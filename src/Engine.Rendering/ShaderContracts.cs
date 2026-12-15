@@ -387,7 +387,7 @@ public sealed class ShaderProgram
         EntryPoint == coverage.EntryPoint && NumericChecks == coverage.NumericChecks &&
         resources.SequenceEqual(coverage.resources) &&
         parameters.Where(p => p.Kind == "uniform").SequenceEqual(coverage.parameters.Where(p => p.Kind == "uniform")) &&
-        glslVaryings.Select(v => (v.Name, v.Type, v.Flat)).SequenceEqual(coverage.glslVaryings.Select(v => (v.Name, v.Type, v.Flat))) &&
+        glslVaryings.Select(v => (v.Name, v.Type, v.Flat, v.Centroid)).SequenceEqual(coverage.glslVaryings.Select(v => (v.Name, v.Type, v.Flat, v.Centroid))) &&
         !coverage.nodes.Any(n => ShaderGlslControl.IsOperation(n) && n.Name == "discard-coverage");
 
     internal ShaderProgram WithThreeShadowCoverage(ShaderProgram? coverage, ShaderDiagnostic? notice = null)

@@ -810,8 +810,10 @@ internal static class ShaderValidation
             bool vertexProgram=program.HasGlslVertex;
             if (varying.Name == ShaderGlslCompiler.ThreeClipOutput &&
                 (!vertexProgram || !program.UsesThreeNumericPolicy || program.DisplacementBound.HasValue ||
-                    varying.Flat || varying.Type != ShaderValueType.Float4 || varying.NodeId is null))
+                    varying.Flat || varying.Centroid || varying.Type != ShaderValueType.Float4 || varying.NodeId is null))
                 throw ShaderErrors.Fail("SHADER_GLSL_VARYING_INTERFACE", "Invalid Three clip-space output.", source: varying.Source);
+            if(varying.Centroid && (varying.Flat || !program.UsesThreeNumericPolicy))
+                throw ShaderErrors.Fail("SHADER_GLSL_VARYING_QUALIFIER", "Centroid requires a smooth Three varying.", source:varying.Source);
             if(!ShaderTypes.Identifier(varying.Name)||
                ShaderGlslVaryings.BoundName(varying.Name)&&!(ThreeVertexInputs.IsThreeProgram(program)&&ThreeVertexInputs.OrdinaryVarying(varying.Name))||
                !varyingNames.Add(varying.Name)||

@@ -41,6 +41,7 @@ public sealed partial class ShaderGlslCompiler
     /// <remarks>Branches that cannot preserve derivatives or cutout coverage stay eager and report a warning.</remarks>
     public bool PreferRuntimeBranches { get; set; }
     internal bool ThreeControlFlow { get; set; }
+    internal bool ThreeComputeUniforms { get; set; }
     internal bool ThreeCutoutColor { get; set; }
     internal bool UseLitVertexColors { get; set; }
     internal ShaderExpr<ShaderFloat3>? LitNormal { get; set; }
@@ -1605,7 +1606,7 @@ public sealed partial class ShaderGlslCompiler
         }
         private Data NumericBinary(string op,Data left,Data right,ShaderSourceSpan at)
         {
-            if(MatrixType(left.Type)||MatrixType(right.Type))return MatrixMultiply(op,left,right,at);
+            if(MatrixType(left.Type)||MatrixType(right.Type))return MatrixBinary(op,left,right,at);
             if(left.Columns is not null||right.Columns is not null)throw TypeError(at,"Aggregate arithmetic requires a matrix or indexed components.",op);
             if (op is "%" or "&" or "|" or "^" or "<<" or ">>"
                 || ShaderGlslTypedNumeric.Integer(left.Number.Type) || ShaderGlslTypedNumeric.Integer(right.Number.Type))
@@ -1618,15 +1619,28 @@ public sealed partial class ShaderGlslCompiler
             var result=math.Binary(op,Numeric(left,at),Numeric(right,at),at);
             return new(result.Type switch {ShaderValueType.Float=>"float",ShaderValueType.Float2=>"vec2",ShaderValueType.Float3=>"vec3",ShaderValueType.Float4=>"vec4",ShaderValueType.Bool=>"bool",_=>throw TypeError(at,"Unsupported result type.")},result);
         }
-        private Data MatrixMultiply(string op,Data left,Data right,ShaderSourceSpan at)
+        private Data MatrixBinary(string op,Data left,Data right,ShaderSourceSpan at)
         {
-            if(op!="*")throw TypeError(at,"Matrix arithmetic currently supports products only.",op);
-            if (MatrixType(left.Type) && MatrixType(right.Type))
+            bool leftMatrix = MatrixType(left.Type), rightMatrix = MatrixType(right.Type);
+            if (op is not ("+" or "-" or "*" or "/"))
+                throw TypeError(at,"Matrices support +, -, * and /.",op);
+            if (leftMatrix && rightMatrix)
             {
                 if (left.Type != right.Type) throw TypeError(at,"Matrix dimensions differ.",left.Type+" / "+right.Type);
-                return new(left.Type, default, right.Columns!.Select(column => MatrixMultiply("*", left, column, at)).ToArray());
+                // Only * is a matrix product. Other arithmetic pairs corresponding columns.
+                return new(left.Type, default, right.Columns!.Select((column, i) => op == "*"
+                    ? MatrixBinary("*", left, column, at)
+                    : NumericBinary(op, left.Columns![i], column, at)).ToArray());
             }
-            var matrix=left.Columns is not null?left:right;var vector=left.Columns is not null?right:left;int width=matrix.Columns!.Length;
+            var matrix = leftMatrix ? left : right;
+            var vector = leftMatrix ? right : left;
+            if (vector.Type == "float")
+                return new(matrix.Type, default, matrix.Columns!.Select(column => leftMatrix
+                    ? NumericBinary(op, column, vector, at)
+                    : NumericBinary(op, vector, column, at)).ToArray());
+            int width = matrix.Columns!.Length;
+            if (op != "*" || vector.Type != "vec" + width)
+                throw TypeError(at,$"Expected a float, {matrix.Type}, or vec{width} for multiplication.",left.Type+" "+op+" "+right.Type);
             var v=Numeric(vector,at);if(math.Width(v)!=width)throw TypeError(at,"Matrix and vector dimensions differ.");
             if (graph.NumericChecks == ShaderNumericChecks.ThreeGpu && ShaderTypes.Numeric(v.Type))
             {

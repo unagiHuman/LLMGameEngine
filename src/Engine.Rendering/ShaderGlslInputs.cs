@@ -33,6 +33,7 @@ public static class GlslInputs
     internal static ShaderGlslCompiler ThreeQuad(ShaderGraphBuilder graph, bool numerical, float depth, Three.THREE.Uniforms uniforms)
     {
         var compiler = numerical ? PassCore(graph, null, uniforms) : PostCore(graph, false, false, uniforms);
+        compiler.ThreeComputeUniforms = numerical;
         BindThreeFullscreenFragCoord(graph, compiler, depth);
         return compiler;
     }
