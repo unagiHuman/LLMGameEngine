@@ -72,6 +72,10 @@ internal static class ShaderGlslTypedNumeric
         string? op = node.Name;
         bool valid = op switch
         {
+            "localIndex" or "localIndexU" => node.Values.Length == 0 &&
+                node.Arguments.Length is >= 3 and <= ShaderGlslSyntax.MaximumArrayLength + 1 &&
+                Type(0) == (op == "localIndex" ? ShaderValueType.Int : ShaderValueType.UInt) &&
+                node.Arguments.Skip(1).All(id => nodes[id].Type == node.Type),
             "literal" => node.Arguments.Length == 0 && node.Values.Length == 2
                 && node.Type is ShaderValueType.Int or ShaderValueType.UInt
                 && node.Values.All(value => value is >= 0 and <= ushort.MaxValue && value == MathF.Truncate(value)),
@@ -134,6 +138,7 @@ internal static class ShaderGlslTypedNumeric
         }
         return node.Name switch
         {
+            "localIndex" or "localIndexU" => LocalIndex(node, argument),
             "literal" => node.Type == ShaderValueType.UInt ? Bits() : "asint(" + Bits() + ")",
             "construct" => Ctor(node.Arguments.Select((_, index) => argument(index)).ToArray()),
             "cast" => Ctor(argument(0)),
@@ -159,6 +164,15 @@ internal static class ShaderGlslTypedNumeric
             _ when node.Name is "any" or "all" or "isnan" or "isinf" || FloatBuiltin(node.Name!) => UnaryCall(node.Name!),
             _ => throw ShaderErrors.Fail("SHADER_GLSL_TYPED_NUMERIC_SIGNATURE", "Unknown typed GLSL numeric operation.", node)
         };
+    }
+
+    private static string LocalIndex(ShaderNode node, Func<int, string> argument)
+    {
+        int length = node.Arguments.Length - 1;
+        string items = string.Join(", ", Enumerable.Range(1, length).Select(argument));
+        string index = node.Name == "localIndexU" ? $"min({argument(0)}, {length - 1}u)"
+            : $"clamp({argument(0)}, 0, {length - 1})";
+        return $"{ShaderTypes.Slang(node.Type)}[{length}]({items})[{index}]";
     }
 
     internal static Vector4 EvaluateVisualFloat(ShaderNode node, ShaderNode[] nodes, Vector4[] values)
@@ -220,6 +234,13 @@ internal static class ShaderGlslTypedNumeric
             "Use GPU Capture for this typed GLSL numerical operation.", node);
         if (operation == "literal") return new(Pattern(((uint)node.Values[1] << 16) | (uint)node.Values[0]), 0, 0, 0);
         if (operation == "select") return values[node.Arguments[values[node.Arguments[0]].X != 0 ? 1 : 2]];
+        if (operation is "localIndex" or "localIndexU")
+        {
+            uint bits = Bits(Value(0, 0));
+            int last = node.Arguments.Length - 2;
+            int item = operation == "localIndexU" ? (int)Math.Min(bits, (uint)last) : Math.Clamp(unchecked((int)bits), 0, last);
+            return values[node.Arguments[1 + item]];
+        }
         Vector4 result = default;
         for (int lane = 0; lane < ShaderTypes.Components(node.Type); lane++)
         {
