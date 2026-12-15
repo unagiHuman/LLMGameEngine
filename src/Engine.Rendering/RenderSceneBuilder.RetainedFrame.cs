@@ -151,6 +151,13 @@ public sealed partial class RenderSceneBuilder
             RenderSceneBudget.Validate(scene);
             scene.ValidateMaterials();
         }
+        // Test the new row's derived matrices against the bounds certified on
+        // the same private mesh. Uncertain bounds still require a vertex scan.
+        bool ProvePose(ForwardInstance instance, Matrix4x4 clip, Matrix4x4 lightClip, Matrix4x4 normal) =>
+            !verifyRetainedFrame && instance.LodCrossfade is null && instance.RetainedGeometry is null &&
+            ReferenceEquals(oldScene.Meshes[instance.MeshIndex], scene.Meshes[instance.MeshIndex]) &&
+            ConservativeMeshProof.Proves(scene.Meshes[instance.MeshIndex], instance.World, scene.Camera, clip, lightClip, normal);
+        Func<ForwardInstance, Matrix4x4, Matrix4x4, Matrix4x4, bool> provePose = ProvePose;
         foreach (int index in changedRows.Order())
         {
             var row = scene.Instances[index];
@@ -161,7 +168,7 @@ public sealed partial class RenderSceneBuilder
             int premultiplied = 0;
             scene.ValidateInstanceMaterial(row, ref premultiplied);
             Matrix4x4.Invert(row.World, out var inverse);
-            ForwardScene.ValidateInstanceVertices(row, mesh, null, scene.Camera, inverse);
+            ForwardScene.ValidateInstanceVertices(row, mesh, null, scene.Camera, inverse, proveBounds: provePose);
         }
         if (deviceBudget is not null)
             deviceBudget.ValidateInput(checked(RenderSceneBudget.OwnedInputBytes(scene) + previous.Frame.OwnedUiBytes));

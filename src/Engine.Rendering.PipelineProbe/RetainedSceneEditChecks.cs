@@ -122,6 +122,26 @@ internal static partial class Program
             row.RenderOrder == 3 && !row.ReceiveShadow && Phase(latest) == 1,
             "Values accumulate on one private row even when the attribute layout and color are unchanged.");
 
+        var poseOwner = new RenderSceneBuilder().AddMesh(ForwardGeometry.Quad("plane"))
+            .AddOpaqueMaterial("solid", Vector4.One).AddCamera("main", ForwardCamera.Game)
+            .AddInstance("left", "plane", "solid", Matrix4x4.Identity, 1, castShadow: false)
+            .AddInstance("right", "plane", "solid", Matrix4x4.Identity, 2, castShadow: false);
+        var origin = poseOwner.BuildRetainedFrame(binding, "main");
+        var pose = Matrix4x4.CreateRotationY(.4f) * Matrix4x4.CreateTranslation(1, 2, 3);
+        var rotate = poseOwner.TryEdit(poseOwner.Revision, edit => edit.SetTransform("left", pose), batchValuesOnly: true);
+        var posed = poseOwner.BuildRetainedFrame(binding, "main");
+        ForwardFrameValidation.Validate(posed.ToForwardFrameInput());
+        var invalidPose = poseOwner.TryEdit(poseOwner.Revision, edit =>
+        {
+            edit.SetTransform("left", Matrix4x4.Identity);
+            edit.SetTransform("right", Matrix4x4.CreateTranslation(1e25f, 0, 0));
+        }, batchValuesOnly: true);
+        Check("retained-pose-bounds", rotate.Applied && !invalidPose.Applied &&
+            invalidPose.Diagnostics[0].Code == "INSTANCE_NONFINITE" &&
+            ReferenceEquals(posed, poseOwner.BuildRetainedFrame(binding, "main")) &&
+            posed.OwnedScene.Instances[0].World == pose && origin.OwnedScene.Instances[0].World.IsIdentity,
+            "A rotation matches full validation. An overflowing eye distance rejects the entire edit.");
+
         long oneAttribute = RenderSceneBudget.InputBytes(changed.Scene);
         var limited = new RenderSceneBuilder(new RenderBudgetPolicy(inputBytes: oneAttribute))
             .AddMesh(ForwardGeometry.Quad("mesh")).AddOpaqueMaterial("material", Vector4.One)
