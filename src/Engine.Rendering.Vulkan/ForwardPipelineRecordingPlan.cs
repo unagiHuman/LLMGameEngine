@@ -7,7 +7,7 @@ public sealed unsafe partial class ForwardRenderer
 {
     private sealed record PipelinePassRecording(GraphBarrier[] Barriers, EffectStep? Effect);
     private sealed record PipelineRecordingPlan(GraphPass[] Passes, GraphBarrier[] Barriers,
-        RenderPipelineShaderPaths Paths, PipelinePassRecording[] Commands);
+        RenderPipelineShaderPaths Paths, PipelinePassRecording[] Commands, bool CanDeferExtraction);
     private PipelineRecordingPlan? _pipelineRecordingPlan;
     private (RenderViews? Views, GraphPass[] Passes, RenderPipelineShaderPaths Paths)? _validatedPostViewInputs;
     private readonly record struct OpaqueDrawRange(int Offset, int Count);
@@ -40,9 +40,34 @@ public sealed unsafe partial class ForwardRenderer
                 string id = graph.Passes[index].Id;
                 commands[index] = new(barriers[id].ToArray(), _effectSteps.Find(step => step.Id == id));
             }
-            _pipelineRecordingPlan = plan = new(graph.Passes, graph.Barriers, _pipelinePaths!, commands);
+            _pipelineRecordingPlan = plan = new(graph.Passes, graph.Barriers, _pipelinePaths!, commands,
+                CanDeferExtraction(graph, commands));
         }
         return plan.Commands;
+    }
+
+    // A logical scene-color edge can bind the resolved image (or its blitted
+    // pyramid) instead of the Float4 buffer. Keep the edge and its barriers.
+    private bool CanDeferExtraction(CompiledRenderGraph graph, PipelinePassRecording[] commands)
+    {
+        if (IsDeferred || _pipelinePaths?.ColorPipeline is null || UpscaleBeforeDisplay ||
+            _pipelinePaths.DevelopmentNonfiniteCompute is not null)
+            return false;
+        bool extract = false;
+        for (int i = 0; i < commands.Length; ++i)
+        {
+            var pass = graph.Passes[i];
+            if (pass.Id == "extract-pass") { extract = true; continue; }
+            if (!pass.Accesses.Any(a => a.ResourceId == "extracted")) continue;
+            if (commands[i].Effect?.Custom is not { Kind: "shader" or "compute", Shader.Program: { UsesThreeGpuMath: true } program } custom)
+                return false;
+            if (custom.AuxiliaryInput == "extracted" || custom.Input == "extracted" &&
+                program.Parameters.Any(p => p.Name is "color" or "auxColor")) return false;
+            foreach (var resource in program.ResourceData)
+                if (custom.Samples[resource.Name].Resource == "extracted" && resource.ThreeSampler is not { IsTarget: true })
+                    return false;
+        }
+        return extract;
     }
 
     private void ValidatePipelinePostViewInputs(RenderViews? views, CompiledRenderGraph graph, bool owned)

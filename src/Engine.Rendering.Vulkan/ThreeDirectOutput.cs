@@ -10,6 +10,7 @@ public sealed unsafe partial class ForwardRenderer
     private string? _threeDirectBlocker;
     private CompiledRenderGraph? _threeDirectBasis, _threeDirectGraph;
     private bool _threeTensorsPending;
+    private bool _extractionPending;
 
     private bool SupportsForwardBlendFormat =>
         _color.Format is Format.R32G32B32A32Sfloat or Format.R16G16B16A16Sfloat ||
@@ -54,6 +55,16 @@ public sealed unsafe partial class ForwardRenderer
     // No temporal, geometry or authored side-effect pass is eligible on this route.
     private void EnsureThreeDisplayTensors()
     {
+        if (_extractionPending)
+        {
+            // The extraction edge already transitioned color for sampling.
+            // No other effect needs to be repeated (especially not history).
+            Wait();
+            Begin();
+            DispatchEffect(_effectSteps.Single(s => s.Id == "extract-pass"), 0);
+            Submit();
+            _extractionPending = false;
+        }
         if (!_threeTensorsPending) return;
         Wait();
         Begin();

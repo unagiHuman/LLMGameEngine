@@ -345,12 +345,15 @@ public sealed unsafe partial class ForwardRenderer
     }
 
     private void PrepareMultisampleViewBackground(RenderViewTarget target)
+        => PrepareMultisampleViewBackground(target.Resolve, target.Pass);
+
+    private void PrepareMultisampleViewBackground(ViewResolve resolve, RenderPass pass)
     {
-        if (_multisampleViewBackgrounds.ContainsKey(target.Resolve)) return;
+        if (_multisampleViewBackgrounds.ContainsKey(resolve)) return;
         CreateSceneEnvironmentLayout();
-        _multisampleViewBackgrounds.Add(target.Resolve, Pipeline(ReadSceneEnvironmentShader("scene-environment-background.vert.spv", 0),
-            ReadSceneEnvironmentShader("scene-environment-background.frag.spv", 4), target.Pass,
-            _sceneEnvironmentLayout, false, false, true, sceneBackground: true, rasterState: new(default, false, Resolve: target.Resolve)));
+        _multisampleViewBackgrounds.Add(resolve, Pipeline(ReadSceneEnvironmentShader("scene-environment-background.vert.spv", 0),
+            ReadSceneEnvironmentShader("scene-environment-background.frag.spv", 4), pass,
+            _sceneEnvironmentLayout, false, false, true, sceneBackground: true, rasterState: new(default, false, Resolve: resolve)));
     }
 
     private void RecordSceneEnvironmentBackground(ForwardScene scene, DescriptorSet frame, ref int draws)

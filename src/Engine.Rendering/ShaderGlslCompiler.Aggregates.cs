@@ -205,9 +205,41 @@ public sealed partial class ShaderGlslCompiler
             if (parts.Length > 1 && !functionBody && index.Number.Type is ShaderValueType.Int or ShaderValueType.UInt &&
                 ArrayType(parent.Type, out _, out _) && UniformRead(parts, index, at) is { } read)
                 return read;
+            if (parts.Length is > 1 and <= MaximumArrayLength && ArrayType(parent.Type, out _, out _) &&
+                CanPackLocal(parts))
+                return LocalRead(parts, TypedInteger(index, at), at);
             var result = parts[^1];
             for (int item = parts.Length - 2; item >= 0; item--) result = Choose(BelowIndex(index, item + 1, at), parts[item], result, at);
             return result;
+        }
+
+        // Locals are SSA values, not addresses. Prove the same field tree and
+        // type for every element before building dense, homogeneous field arrays.
+        // Never infer a stride from node IDs after a copy or a partial assignment.
+        private bool CanPackLocal(Data[] parts)
+        {
+            var first = parts[0];
+            if (parts.Any(p => p.Type != first.Type || p.Columns?.Length != first.Columns?.Length)) return false;
+            if (first.Columns is { } columns)
+            {
+                for (int j = 0; j < columns.Length; ++j)
+                    if (!CanPackLocal(parts.Select(p => p.Columns![j]).ToArray())) return false;
+                return true;
+            }
+            return parts.All(p => p.Resource is null && p.Cube is null && p.Number.Node.Builder == graph &&
+                p.Number.Type == first.Number.Type && p.Number.Integer is null &&
+                graph.Node(p.Number.Node.NodeId).Semantic == ShaderSemantic.None);
+        }
+
+        private Data LocalRead(Data[] parts, Data index, ShaderSourceSpan at)
+        {
+            var first = parts[0];
+            if (first.Columns is { } columns)
+                return new(first.Type, default, Enumerable.Range(0, columns.Length)
+                    .Select(j => LocalRead(parts.Select(p => p.Columns![j]).ToArray(), index, at)).ToArray());
+            string operation = index.Number.Type == ShaderValueType.UInt ? "localIndexU" : "localIndex";
+            return new(first.Type, graph.GlslNumeric(operation, first.Number.Type, at,
+                [index.Number, ..parts.Select(p => p.Number)]));
         }
 
         // A copied or partially overwritten local array need not have this layout.

@@ -1429,6 +1429,11 @@ public sealed unsafe partial class ForwardRenderer
 
     private void DestroyOffscreenViewPasses()
     {
+        foreach (var frame in _mainResolveFrames.Values)
+        {
+            _vk.DestroyFramebuffer(_device, frame, null);
+            Destroyed();
+        }
         foreach (var pass in _multisampleViewPasses.Values)
         {
             _vk.DestroyRenderPass(_device, pass, null);
