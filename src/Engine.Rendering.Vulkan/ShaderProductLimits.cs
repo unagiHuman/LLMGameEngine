@@ -6,7 +6,10 @@ namespace Engine.Rendering.Vulkan;
 internal static class ShaderProductLimits
 {
     internal const int LegacyMaterialFileBytes = 1024 * 1024;
-    internal const int MaximumIrBytes = 2 * 1024 * 1024;
+    internal static int MaximumIrBytes => Array.MaxLength;
+    internal static bool NeedsLargerFile(Exception error) => error is
+        RenderContractException { Code: "SHADER_PRODUCT_BUDGET" } or
+        ShaderBuildException { Diagnostic.Code: "SHADER_SOURCE_BOUNDS" };
     internal static int For(params ShaderProgram[] programs) => checked((int)programs.Max(p =>
         p.Capacity == ShaderCapacity.DeviceBudget ? p.InputBudgetBytes : 1048576L));
     internal static void Check(long bytes, params ShaderProgram[] programs)
@@ -19,8 +22,8 @@ internal static class ShaderProductLimits
         throw new RenderContractException("SHADER_PRODUCT_BUDGET",
             $"{subject}: {Path.GetFileName(file)} is {bytes} bytes; allowed range is 1..{maximum} bytes.")
         {
-            Hint = "Reduce generated shader size by simplifying or splitting GLSL. The game-three limit is " +
-                "automatic and bounded by the shader IR contract; more available Vulkan device memory can raise a smaller device limit."
+            Hint = "Check the declared shader and scene input budgets, available Vulkan memory and host array size. " +
+                "Reduce generated shader size by simplifying or splitting GLSL."
         };
     }
     internal static byte[] Read(string path, int maximum)

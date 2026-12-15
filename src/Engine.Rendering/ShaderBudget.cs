@@ -65,15 +65,23 @@ public sealed partial class ShaderGraphBuilder
     private int NodeLimit => Capacity == ShaderCapacity.DeviceBudget ? int.MaxValue : MaximumNodes;
     private int ResourceLimit => Capacity == ShaderCapacity.DeviceBudget ? int.MaxValue : MaximumResources;
     public ShaderGraphBuilder() : this(ShaderCapacity.Standard) { }
-    public ShaderGraphBuilder(ShaderCapacity capacity, long inputBudgetBytes = 2L * 1024 * 1024)
+    private readonly bool automaticBudget;
+    public ShaderGraphBuilder(ShaderCapacity capacity) : this(capacity, ShaderNumericChecks.PerNode) { }
+    public ShaderGraphBuilder(ShaderCapacity capacity, long inputBudgetBytes)
         : this(capacity, ShaderNumericChecks.PerNode, inputBudgetBytes) { }
-    public ShaderGraphBuilder(ShaderCapacity capacity, ShaderNumericChecks numericChecks) : this(capacity, numericChecks, 2L * 1024 * 1024) { }
+    public ShaderGraphBuilder(ShaderCapacity capacity, ShaderNumericChecks numericChecks)
+        : this(capacity, numericChecks, DefaultBudget(capacity))
+        => automaticBudget = InputBudgetBytes > ShaderProgram.LegacyInputBytes;
+
+    private static long DefaultBudget(ShaderCapacity capacity) =>
+        capacity == ShaderCapacity.DeviceBudget && Engine.Three.THREE.CurrentDataBudget is { ThreeCapabilities: not null } policy
+            ? Math.Min(policy.InputBytes, Array.MaxLength) : ShaderProgram.LegacyInputBytes;
     public ShaderGraphBuilder(ShaderCapacity capacity, long inputBudgetBytes, ShaderNumericChecks numericChecks) : this(capacity, numericChecks, inputBudgetBytes) { }
     public ShaderGraphBuilder(ShaderCapacity capacity, ShaderNumericChecks numericChecks, long inputBudgetBytes)
     {
         if (!Enum.IsDefined(numericChecks)) throw new ArgumentOutOfRangeException(nameof(numericChecks));
         NumericChecks = numericChecks;
-        if (!Enum.IsDefined(capacity) || inputBudgetBytes is < 1 or > 2097152) throw new RenderContractException("SHADER_INPUT_BUDGET");
+        ShaderProgram.ValidateInputBudget(capacity, inputBudgetBytes);
         Capacity = capacity; InputBudgetBytes = inputBudgetBytes;
     }
     private void ChargeDeclaration(long bytes)

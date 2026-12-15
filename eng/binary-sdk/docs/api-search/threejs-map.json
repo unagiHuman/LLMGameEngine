@@ -2992,10 +2992,10 @@
       "category": "Three.js-style authoring",
       "name": "WebGLRenderer.capabilities.getMaxAnisotropy",
       "engine": "Engine.Three.THREE.WebGLCapabilities",
-      "difference": "CPU Cook と初回宣言には固定値、以後の描画では選ばれた Vulkan device の値を使う。",
-      "example": "var renderer = new Engine.Three.THREE.WebGLRenderer();\nvar anisotropy = renderer.capabilities.getMaxAnisotropy();",
+      "difference": "Windows Forward の実機値を Cook で保存。初回の Create と再生中は保存値で分岐し、再生 GPU の能力が不足すると停止する。",
+      "example": "var renderer = new Engine.Three.THREE.WebGLRenderer();\nvar anisotropy = renderer.capabilities.getMaxAnisotropy();\n_ = (renderer.capabilities.maxTextureSize, renderer.capabilities.maxAttributes, renderer.capabilities.maxTextures, renderer.capabilities.maxSamples);",
       "refs": ["P:Engine.Three.THREE.WebGLRenderer.capabilities", "T:Engine.Three.THREE.WebGLCapabilities"],
-      "searchTerms": ["renderer.capabilities", "maxTextureSize", "maxCubemapSize", "maxTextures", "maxVertexTextures", "maxAttributes", "vertexTextures", "isWebGL2", "precision"],
+      "searchTerms": ["renderer.capabilities", "maxTextureSize", "maxCubemapSize", "maxTextures", "maxVertexTextures", "maxAttributes", "maxSamples", "maxVertexUniforms", "maxFragmentUniforms", "maxVaryings", "vertexTextures", "isWebGL2", "precision"],
       "noEquivalent": false,
       "examplePath": "docs/threejs-differences.md"
     },

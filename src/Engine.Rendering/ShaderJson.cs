@@ -389,15 +389,18 @@ internal static class ShaderJson
 
     private static ShaderProgram Read(string json, bool previouslyValidated)
     {
-        var program = ReadCore(json, ShaderCapacity.Standard, 2097152, previouslyValidated, allowSceneEnvelope:true, allowExtentEnvelope:true,
+        if (json is null) throw ShaderErrors.Fail("SHADER_ASSET_BOUNDS", "A shader asset is required.");
+        int bytes = Encoding.UTF8.GetByteCount(json);
+        var program = ReadCore(json, ShaderCapacity.Standard, ShaderProgram.LegacyInputBytes, previouslyValidated, allowSceneEnvelope:true, allowExtentEnvelope:true,
             allowPassEnvelope:true, allowPostViewEnvelope:true, allowNumericEnvelope:true, typedNumericEnvelope: true, topLevel: true);
+        if (bytes > program.InputBudgetBytes)
+            throw ShaderErrors.Fail("SHADER_ASSET_BOUNDS", $"IR is {bytes} bytes, declared limit is {program.InputBudgetBytes} bytes.");
         return program;
     }
     private static ShaderProgram ReadCore(string json,ShaderCapacity capacity,long inputBudgetBytes,bool previouslyValidated,bool deviceMaterialAbi=false,ShaderGraphFunction[]? graphFunctions=null,bool sceneEnvelope=false,bool allowSceneEnvelope=false,bool extentEnvelope=false,bool allowExtentEnvelope=false,bool allowPassEnvelope=false,bool vertexFieldEnvelope=false,bool allowPostViewEnvelope=false,bool allowNumericEnvelope=false,IReadOnlyDictionary<string,NumericTextureLayout>? numericSamplers=null,bool typedNumericEnvelope=false,bool topLevel=false,bool threeRasterEnvelope=false)
     {
         try
         {
-            if (json is null || Encoding.UTF8.GetByteCount(json) > 2097152) throw ShaderErrors.Fail("SHADER_ASSET_BOUNDS", "A shader asset must fit within 2 MiB.");
             using var document = JsonDocument.Parse(json, new() { MaxDepth = 32 }); var root = document.RootElement; Unique(root);
             int schema=root.GetProperty("schemaVersion").GetInt32();
             if (schema == ShaderProgram.ThreeCutoutSchema)
@@ -656,15 +659,18 @@ internal static class ShaderJson
                 if(inner.ColorOutputEncoding!=ColorOutputEncoding.SceneLinear)throw new RenderContractException("COLOR_OUTPUT_ENCODING_DUPLICATE");
                 return inner.WithColorOutputEncoding(ColorOutputEncoding.DisplaySrgb);
             }
-            if(schema is 34 or 35)
+            if(schema is 34 or 35 or ShaderProgram.ExtendedBudgetSchema or ShaderProgram.ExtendedMaterialBudgetSchema)
             {
                 if(capacity!=ShaderCapacity.Standard)throw new RenderContractException("SHADER_BUDGET_ENVELOPE");
                 Keys(root,"schemaVersion","capability","inputBudgetBytes","program");
-                if(String(root,"capability")!=(schema==35?MaterialShaderAuthoring.DeviceMaterialCapability:RenderBudgetPolicy.Capability))throw new RenderContractException("SHADER_BUDGET_CAPABILITY");
+                bool materialBudget = schema is 35 or ShaderProgram.ExtendedMaterialBudgetSchema;
+                if(String(root,"capability")!=(materialBudget?MaterialShaderAuthoring.DeviceMaterialCapability:RenderBudgetPolicy.Capability))throw new RenderContractException("SHADER_BUDGET_CAPABILITY");
                 long limit=root.GetProperty("inputBudgetBytes").GetInt64();
-                if(limit is <1 or >2097152)throw new RenderContractException("SHADER_INPUT_BUDGET");
+                ShaderProgram.ValidateInputBudget(ShaderCapacity.DeviceBudget, limit);
+                if ((schema is 34 or 35) != (limit <= ShaderProgram.LegacyInputBytes))
+                    throw new RenderContractException("SHADER_INPUT_BUDGET", $"Schema {schema} cannot declare {limit} bytes.");
                 RenderDeclarationBudget.Check(Encoding.UTF8.GetByteCount(json),limit);
-                return ReadCore(root.GetProperty("program").GetRawText(),ShaderCapacity.DeviceBudget,limit, previouslyValidated,schema==35,graphFunctions,sceneEnvelope,extentEnvelope:extentEnvelope,vertexFieldEnvelope:vertexFieldEnvelope,numericSamplers:numericSamplers,typedNumericEnvelope:typedNumericEnvelope && !topLevel,threeRasterEnvelope:threeRasterEnvelope);
+                return ReadCore(root.GetProperty("program").GetRawText(),ShaderCapacity.DeviceBudget,limit, previouslyValidated,materialBudget,graphFunctions,sceneEnvelope,extentEnvelope:extentEnvelope,vertexFieldEnvelope:vertexFieldEnvelope,numericSamplers:numericSamplers,typedNumericEnvelope:typedNumericEnvelope && !topLevel,threeRasterEnvelope:threeRasterEnvelope);
             }
             string stageText=String(root,"stage");
             if(schema is not(1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10 or 11 or 12 or 13 or 14 or 15 or 16 or 17 or 18 or 19 or 20 or 21 or 22 or 23 or 24 or 25 or 26 or 27 or 28 or 29 or 30 or 31 or 32 or 33 or 36))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Shader schema 1 through 33 and 36 are supported.");

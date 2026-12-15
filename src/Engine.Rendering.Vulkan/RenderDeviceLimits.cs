@@ -38,6 +38,13 @@ public sealed record RenderDeviceLimits
     public uint MaxFragmentOutputAttachments {get;init;}
     public uint MaxFramebufferWidth {get;init;}
     public uint MaxFramebufferHeight {get;init;}
+    public uint MaxFramebufferSamples { get; init; }
+    public uint MaxVaryingVectors { get; init; }
+    internal Engine.Three.ThreeCapabilityProfile ThreeProfile(int anisotropy) =>
+        new(MaxImageDimension2D, MaxImageDimensionCube,
+            Math.Min(MaxPerStageDescriptorSamplers, MaxPerStageDescriptorSampledImages),
+            MaxVertexInputAttributes, MaxFramebufferSamples, MaxUniformBufferRange / 16, MaxVaryingVectors,
+            anisotropy > 1 ? (uint)Math.Min(anisotropy, TextureSampler.MaximumAnisotropy) : 0);
     public uint MaxVertexInputAttributes {get;init;}
     public uint MaxVertexInputBindings {get;init;}
     public uint MaxVertexInputBindingStride {get;init;}
@@ -76,6 +83,8 @@ public sealed record RenderDeviceLimits
         MaxFragmentOutputAttachments=value.MaxFragmentOutputAttachments,
         MaxFramebufferWidth=value.MaxFramebufferWidth,
         MaxFramebufferHeight=value.MaxFramebufferHeight,
+        MaxFramebufferSamples=1u << System.Numerics.BitOperations.Log2((uint)(value.FramebufferColorSampleCounts & value.FramebufferDepthSampleCounts)),
+        MaxVaryingVectors=Math.Min(value.MaxVertexOutputComponents, value.MaxFragmentInputComponents) / 4,
         MaxVertexInputAttributes=value.MaxVertexInputAttributes,
         MaxVertexInputBindings=value.MaxVertexInputBindings,
         MaxVertexInputBindingStride=value.MaxVertexInputBindingStride,
@@ -127,7 +136,7 @@ public sealed unsafe partial class ForwardRenderer
 
     // Cook runs before Forward has a logical device. Use the same default Forward
     // adapter selection, without allocating render resources or creating a queue.
-    internal static (string Name, RenderDeviceMemory Memory, RenderDeviceLimits Limits)? ProbeForwardCookMemory()
+    internal static (string Name, RenderDeviceMemory Memory, RenderDeviceLimits Limits, int Anisotropy)? ProbeForwardCookMemory()
     {
         if (!OperatingSystem.IsWindows()) return null;
         try
@@ -147,7 +156,9 @@ public sealed unsafe partial class ForwardRenderer
                 var properties = selection.Properties;
                 string name = System.Runtime.InteropServices.Marshal.PtrToStringUTF8((nint)properties.DeviceName) ?? "Vulkan";
                 bool memoryBudgetSupported = SharedGpuNative.DeviceExtensions(vk, selection.Device).Contains("VK_EXT_memory_budget");
-                return (name, QueryDeviceMemory(vk, selection.Device, memoryBudgetSupported), RenderDeviceLimits.From(properties.Limits));
+                vk.GetPhysicalDeviceFeatures(selection.Device, out var features);
+                return (name, QueryDeviceMemory(vk, selection.Device, memoryBudgetSupported), RenderDeviceLimits.From(properties.Limits),
+                    features.SamplerAnisotropy ? (int)properties.Limits.MaxSamplerAnisotropy : 1);
             }
             finally { vk.DestroyInstance(instance, null); }
         }
