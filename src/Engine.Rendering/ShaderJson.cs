@@ -279,6 +279,7 @@ internal static class ShaderJson
                 writer.WriteStartObject();writer.WriteString("name",varying.Name);writer.WriteString("type",varying.Type.ToString());
                 if(varying.NodeId is {} node)writer.WriteNumber("nodeId",node);else writer.WriteNull("nodeId");
                 if(varying.Flat) writer.WriteBoolean("flat", true);
+                if(varying.Centroid) writer.WriteBoolean("centroid", true);
                 writer.WritePropertyName("source");Source(writer,varying.Source);writer.WriteEndObject();
             }
             writer.WriteEndArray();
@@ -594,12 +595,14 @@ internal static class ShaderJson
                 foreach(var value in array.EnumerateArray())
                 {
                     bool flat = value.TryGetProperty("flat", out var interpolation);
+                    bool centroid = value.TryGetProperty("centroid", out var sampling);
                     if (flat) Keys(value,"name","type","nodeId","source","flat");
+                    else if (centroid) Keys(value,"name","type","nodeId","source","centroid");
                     else Keys(value,"name","type","nodeId","source");
                     var id=value.GetProperty("nodeId");
                     varyings.Add(new(String(value,"name"),EnumValue<ShaderValueType>(value,"type"),
                         id.ValueKind==JsonValueKind.Null?null:id.GetInt32(),ReadGlslSpan(value.GetProperty("source")))
-                    { Flat = flat && interpolation.GetBoolean() });
+                    { Flat = flat && interpolation.GetBoolean(), Centroid = centroid && sampling.GetBoolean() });
                 }
                 var program=inner.WithMaterialVertexInterface(restoredNodes,origin,varyings.ToArray(),root.GetProperty("vertexUniforms").GetBoolean(),
                     EnumValue<ShaderNumericChecks>(root,"numericChecks"),displaced?root.GetProperty("displacementBound").GetSingle():null);

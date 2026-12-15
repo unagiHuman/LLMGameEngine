@@ -5,6 +5,8 @@ public sealed record ShaderGlslVarying(string Name, ShaderValueType Type, int? N
 {
     /// <summary>Use the provoking vertex value instead of perspective interpolation.</summary>
     public bool Flat { get; init; }
+    /// <summary>Sample within the covered region of a multisampled pixel.</summary>
+    public bool Centroid { get; init; }
 }
 
 internal static class ShaderGlslVaryings
@@ -40,7 +42,7 @@ internal static class ShaderGlslVaryings
 
     internal static ShaderBuildException Mismatch(ShaderGlslVarying fragment, ShaderGlslVarying? vertex, ShaderSourceSpan source)
     {
-        static string Declaration(ShaderGlslVarying value) => (value.Flat ? "flat " : "") + GlslType(value.Type);
+        static string Declaration(ShaderGlslVarying value) => (value.Flat ? "flat " : value.Centroid ? "centroid " : "") + GlslType(value.Type);
         string written = vertex is null ? "no vertex declaration" :
             $"vertex {Declaration(vertex)} at {vertex.Source.File}:{vertex.Source.Line}" + (vertex.NodeId is null ? " (not written)" : "");
         return ShaderErrors.Fail("SHADER_GLSL_VARYING_MISMATCH",

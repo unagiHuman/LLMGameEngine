@@ -55,7 +55,7 @@ public static partial class MaterialShaderAuthoring
         foreach(var input in fragment.GlslVaryingData)
         {
             var output=vertex.GlslVaryings.FirstOrDefault(v=>v.Name==input.Name);
-            if(output?.NodeId is null||output.Type!=input.Type||output.Flat!=input.Flat)
+            if(output?.NodeId is null||output.Type!=input.Type||output.Flat!=input.Flat||output.Centroid!=input.Centroid)
                 throw ShaderGlslVaryings.Mismatch(input,output,input.Source);
         }
     }
@@ -76,7 +76,7 @@ public static partial class MaterialShaderAuthoring
             var varying=inputs[i];
             int field=Array.FindIndex(outputs,v=>v.Name==varying.Name);
             string type=ShaderTypes.Slang(varying.Type);
-            string interpolation = varying.Flat ? "nointerpolation " : "";
+            string interpolation = varying.Flat ? "nointerpolation " : varying.Centroid ? "centroid " : "";
             declarations.Append(CultureInfo.InvariantCulture,
                 $" [[vk::location({ShaderGlslVaryings.FirstLocation+i})]] {interpolation}{type} _engineVarying{i}:TEXCOORD{6+i};");
             writes.Append(vertex.UsesThreeGpuMath

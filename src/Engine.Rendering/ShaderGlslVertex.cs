@@ -5,7 +5,7 @@ namespace Engine.Rendering;
 public sealed partial class ShaderGlslCompiler
 {
     private static ShaderGlslVarying Varying(Declaration declaration)
-        =>new(declaration.Identifier.Text,ShaderGlslVaryings.Type(declaration.Type.Text,declaration.Type.Span),null,declaration.Identifier.Span) { Flat = declaration.Flat };
+        =>new(declaration.Identifier.Text,ShaderGlslVaryings.Type(declaration.Type.Text,declaration.Type.Span),null,declaration.Identifier.Span) { Flat = declaration.Flat, Centroid = declaration.Centroid };
 
     private static ShaderGlslVarying VertexVarying(Declaration declaration, bool threeBuiltins)
     {
@@ -40,14 +40,14 @@ public sealed partial class ShaderGlslCompiler
                 // Built-in GLSL material varyings retain their existing bindings.
                 if(fragmentBindings.ContainsKey(declaration.Identifier.Text))
                 {
-                    if(declaration.Flat)
+                    if(declaration.Flat || declaration.Centroid)
                         throw ShaderErrors.Fail("SHADER_GLSL_VARYING_QUALIFIER","Built-in material varyings use their fixed interpolation.",
                             source:declaration.Identifier.Span,actual:declaration.Identifier.Text);
                     continue;
                 }
                 var varying=Varying(declaration);
                 var output=outputs.FirstOrDefault(v=>v.Name==varying.Name);
-                if(output is not null&&(output.Type!=varying.Type||output.Flat!=varying.Flat))
+                if(output is not null&&(output.Type!=varying.Type||output.Flat!=varying.Flat||output.Centroid!=varying.Centroid))
                     throw ShaderGlslVaryings.Mismatch(varying,output,declaration.Type.Span);
                 if(!Inputs.TryAdd(varying.Name,new(declaration.Type.Text,()=>Read(varying,output))))
                     throw ShaderErrors.Fail("SHADER_GLSL_VARYING_NAME","Duplicate fragment varying declaration.",source:varying.Source,actual:varying.Name);

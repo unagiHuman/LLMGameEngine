@@ -449,8 +449,11 @@ public static partial class THREE
             {
                 var draw = declaration[i];
                 if (!draw.Hold && draw.Material is { } material)
+                {
+                    bool compute = i < mainDraw || ColorTargetExtent(draw.Target) is not null;
                     foreach (var (name, value) in iterations.Count != 0 && commands[i].QuadValues is { } snapshot ? snapshot : material.ReadValues())
-                        setValue(draw.Target is null ? null : draw.Id, name, value);
+                        setValue(draw.Target is null ? null : draw.Id, name, value.ForPost(compute));
+                }
             }
         }
 

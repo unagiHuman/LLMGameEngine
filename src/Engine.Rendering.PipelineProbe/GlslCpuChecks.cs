@@ -59,6 +59,33 @@ internal static partial class Program
                 return graph.Build("glslCpu",compiler.CompileMaterial(source,"test.glsl"));
             }
             Vector4 Eval(ShaderProgram p,float x,float y)=>ShaderEvaluator.Evaluate(p,new Dictionary<string,Vector4>{{"uv",new(x,y,0,0)}});
+            var weighted = Material("""
+                varying vec2 vUv;
+                void main() {
+                    mat2 a = mat2(1.,2.,3.,4.);
+                    mat2 b = mat2(5.,6.,7.,8.);
+                    mat2 c = a * vUv.x + (1. - vUv.x) * b;
+                    gl_FragColor = vec4(c * vec2(2.,3.), (b - a)[1] / 2.);
+                }
+                """, out _);
+            Check("glsl-weighted-matrix", Eval(ShaderJson.Read(weighted.CanonicalJson), .25f, 0) == new Vector4(26,31,2,2),
+                "Scalar products on either side and matrix sums preserve column order after IR round-trip.");
+            var quotient = Material("""
+                void main() {
+                    mat3 a = mat3(1.,2.,3.,4.,5.,6.,7.,8.,9.);
+                    mat3 b = 10. - a;
+                    mat3 c = (a + b) / (2. + a);
+                    mat4 m = mat4(3.) * 2. - mat4(1.);
+                    gl_FragColor = vec4((c / 2.)[0][2], (10. / a)[1][1], (m * vec4(1.,2.,3.,4.)).zw);
+                }
+                """, out _);
+            Check("glsl-component-matrix", Eval(quotient, 0, 0) == new Vector4(1,2,15,20),
+                "Division is component-wise, scalar subtraction preserves order and mat4 multiplication still transforms a vector.");
+            foreach (var expression in new[] { "mat2(1.) + mat3(1.)", "mat2(1.) + vec2(1.)", "mat3(1.) * vec2(1.)", "mat2(1.) * true" })
+            {
+                try { Material("void main(){mat2 bad=" + expression + ";gl_FragColor=vec4(1.);}", out _); throw new Exception("invalid matrix arithmetic accepted"); }
+                catch (ShaderBuildException error) { Check("glsl-invalid-" + expression, error.Diagnostic.Code == "SHADER_GLSL_TYPE", error.Diagnostic.Message); }
+            }
             const string branch="varying vec2 vUv; float f(float x){ if(x<0.0) return -x; return x; } void main(){ gl_FragColor=vec4(f(vUv.x),vUv.y,0.5,1.0); }";
             var branchProgram=Material(branch,out _);Check("glsl-early-return-negative",Eval(branchProgram,-2,.25f)==new Vector4(2,.25f,.5f,1),"masked early return");
             Check("glsl-early-return-positive",Eval(branchProgram,3,.25f)==new Vector4(3,.25f,.5f,1),"remaining return path");
@@ -200,6 +227,27 @@ internal static partial class Program
                     vertexShader = "varying vec2 tex; void main() { tex = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
                     fragmentShader = "varying vec2 tex; " + helpers + "void main() { " + body + " }"
                 })).Cook();
+            THREE.ThreeMaterialProgram SamplePoint(string prefix) => new THREE.ThreeMaterialRecipe("samplePoint",
+                new THREE.ShaderMaterial(new()
+                {
+                    vertexShader = "centroid varying vec2 coord; void main(){coord=uv;gl_Position=vec4(position,1.);}",
+                    fragmentShader = prefix + "varying vec2 coord; void main(){gl_FragColor=vec4(coord,0.,1.);}"
+                })).Cook();
+            var samplePoint = SamplePoint("centroid ");
+            var sampleFragment = ShaderProgram.ParseJson(samplePoint.Fragment.CanonicalJson);
+            var sampleVertex = ShaderProgram.ParseJson(samplePoint.Vertex!.CanonicalJson);
+            Check("three-centroid", sampleFragment.GlslVaryings.Single().Centroid &&
+                sampleVertex.GlslVaryings.Single(v => v.Name == "coord").Centroid &&
+                ShaderCompiler.GenerateMaterialFragment(sampleFragment, sampleVertex,
+                    MaterialShaderAuthoring.AbiFor(sampleFragment, sampleVertex)).Success,
+                "Centroid survives IR round-trip and links both stages.");
+            try { SamplePoint(""); throw new Exception("centroid mismatch unexpectedly compiled"); }
+            catch (RenderContractException error)
+            {
+                Check("three-centroid-mismatch", error.Code == "THREE_SHADER_GLSL" &&
+                    error.Message.Contains("SHADER_GLSL_VARYING_MISMATCH", StringComparison.Ordinal) &&
+                    error.Message.Contains("vertex centroid vec2", StringComparison.Ordinal), error.Message);
+            }
             var nestedCutout = Cutout("float d=widthOf(tex.x); outer(tex.x); float x=d; if(tex.y>0.5)x=0.0; gl_FragColor=vec4(x,x,x,1.0);",
                 helper + "float widthOf(float x){return abs(dFdx(x));}");
             Check("three-helper-discard-order", nestedCutout.Fragment.ThreeShadowCoverage is not null &&
@@ -586,6 +634,25 @@ internal static partial class Program
             });
             Check("glsl-cpu-aggregate-bindings", aggregateValues == new Vector4(3, 4, 0, 1) && ComputeShaderAuthoring.Generate(aggregatePass).Success,
                 "owned uniform expressions bind vectors and scalars in array/column order");
+            var switchMaterial = new THREE.ShaderMaterial(new()
+            {
+                uniforms = new() { ["enabled"] = new(true) },
+                fragmentShader = "uniform bool enabled; void main(){gl_FragColor=enabled?vec4(1.):vec4(0.);}"
+            });
+            var switchGraph = new ShaderGraphBuilder();
+            var switchCompiler = GlslInputs.ThreeQuad(switchGraph, true, 0, switchMaterial.uniforms);
+            switchMaterial.BindValues(switchGraph, switchCompiler);
+            var switchPass = switchGraph.Build("switchPass", switchCompiler.CompilePass(switchMaterial.FragmentSource()));
+            var switchName = switchPass.Parameters.Single(p => p.Kind == "uniform").Name;
+            Vector4 EvaluateSwitch(bool value)
+            {
+                switchMaterial.uniforms["enabled"].value = value;
+                var input = switchMaterial.InitialValues(switchPass)[switchName].Single();
+                return ShaderEvaluator.Evaluate(switchPass, new Dictionary<string,Vector4> { [switchName] = new(input, 0, 0, 0) });
+            }
+            Check("three-compute-bool", ComputeShaderAuthoring.Generate(switchPass).Success &&
+                EvaluateSwitch(true) == Vector4.One && EvaluateSwitch(false) == Vector4.Zero,
+                "Compute quads retain bool GLSL semantics over the numeric parameter ABI.");
             var unusedMacro = Material("#define F(x) x\nvoid main(){gl_FragColor=vec4(1.0);}", out _);
             Check("glsl-accept-function-macro", Eval(unusedMacro, 0, 0) == Vector4.One, "the original shader still outputs white");
             Rejected("glsl-reject-function-macro-arity", "#define F(x) x\nvoid main(){gl_FragColor=vec4(F(1.0,1.0));}", "SHADER_GLSL_SYNTAX");
