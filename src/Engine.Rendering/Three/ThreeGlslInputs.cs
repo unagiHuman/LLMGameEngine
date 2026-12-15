@@ -11,6 +11,9 @@ internal static class ThreeGlslMath
 public sealed partial class ShaderGraphBuilder
 {
     internal bool ThreeAuthoredGlsl { get; init; }
+    // Both color and numerical quads use CompilePass. Only the latter have a
+    // resolution input. A color wrapper instead supplies pixel coordinates.
+    internal bool ThreeNumericalQuad { get; set; }
     private ShaderExpr<ShaderFloat2>? threeFullscreenUv;
     private ShaderExpr<ShaderFloat2> threeHostUv;
 
@@ -51,15 +54,28 @@ public sealed partial class ShaderGraphBuilder
     // pixel centers of its 2x2 quad, reusing uniforms and loop-invariant subgraphs.
     // No fragment-only derivative instructions or extra textures are required.
     internal ShaderExpr<ShaderFloat> ThreeFullscreenLod(ShaderSampled2D sampler, ShaderExpr<ShaderFloat2> uv,
-        bool numerical, ShaderSourceSpan source)
+        ShaderSourceSpan source)
     {
         var extent = BufferExtent(sampler, Constant(0f, source), source);
+        var gradients = ThreeFullscreenGradients(uv, source);
+        ShaderExpr<ShaderFloat> Squared(ShaderExpr<ShaderFloat2> value)
+        {
+            var diff = Multiply(value, extent);
+            var square = Multiply(diff, diff);
+            return Add(Component(square, 0), Component(square, 1));
+        }
+        return Multiply(Constant(.5f / MathF.Log(2f), source), Log(Max(Constant(1f, source), Max(Squared(gradients.X), Squared(gradients.Y)))));
+    }
+
+    internal (ShaderExpr<ShaderFloat2> X, ShaderExpr<ShaderFloat2> Y) ThreeFullscreenGradients(
+        ShaderExpr<ShaderFloat2> uv, ShaderSourceSpan source)
+    {
         var frag = ReuseInput<ShaderFloat4>(ShaderProgram.GlslPassFragCoordinate, ShaderSemantic.None, source);
         var host = ReuseInput<ShaderFloat2>("uv", ShaderSemantic.None, source);
         var zero = Constant(0f, source);
         var one = Constant(1f, source);
         var pixel = Vector2(Component(frag, 0), Component(frag, 1));
-        var texel = numerical
+        var texel = ThreeNumericalQuad
             ? Divide(Constant(System.Numerics.Vector2.One, source), ReuseInput<ShaderFloat2>("glslResolution", ShaderSemantic.None, source), source)
             : Divide(Vector2(Component(host, 0), Subtract(one, Component(host, 1))), pixel, source);
         EnsureNative(new("threeQuadStep", ShaderValueType.Float, ShaderSemantic.None, [new("p", ShaderValueType.Float)],
@@ -72,7 +88,7 @@ public sealed partial class ShaderGraphBuilder
             if (!needed.Add(index)) continue;
             foreach (int arg in Node(index).Arguments) queue.Push(arg);
         }
-        ShaderExpr<ShaderFloat> DistanceSquared(int axis)
+        ShaderExpr<ShaderFloat2> Gradient(int axis)
         {
             var step = Call<ShaderFloat>("threeQuadStep", source, ShaderValue.From(Component(pixel, axis)));
             var delta = axis == 0 ? Vector2(step, zero) : Vector2(zero, Subtract(zero, step));
@@ -89,11 +105,9 @@ public sealed partial class ShaderGraphBuilder
                 mapped[index] = AppendNode(node.Operation, node.Type, node.Semantic, args, node.Values, node.Name, node.Source);
             }
             var neighbor = new ShaderExpr<ShaderFloat2>(this, mapped.GetValueOrDefault(uv.NodeId, uv.NodeId));
-            var diff = Multiply(Subtract(neighbor, uv), extent);
-            var square = Multiply(diff, diff);
-            return Add(Component(square, 0), Component(square, 1));
+            return Subtract(neighbor, uv);
         }
-        return Multiply(Constant(.5f / MathF.Log(2f), source), Log(Max(one, Max(DistanceSquared(0), DistanceSquared(1)))));
+        return (Gradient(0), Gradient(1));
     }
 
     internal ShaderExpr<ShaderFloat2> ThreeTargetGradient(ShaderExpr<ShaderFloat2> value, ShaderSourceSpan source)

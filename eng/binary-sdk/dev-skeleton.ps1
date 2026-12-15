@@ -204,7 +204,7 @@ if($env:ENGINE_BINARY_SDK_RECEIPT_NONCE -and $env:ENGINE_DEV_READYTORUN_DISABLE 
 }
 # Match Windows x64 NativeAOT vector arithmetic for deterministic delivery comparisons.
 # This JIT option has to be set before the child starts, including after a restart.
-$deliveryComparison=$FixedView -and $null -ne $FixedTick -and !$ProductPacing -and
+$deliveryComparison=$null -ne $FixedTick -and !$ProductPacing -and
     $manifest.templateVariant -ceq 'game-three' -and [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -eq 'X64'
 $preparedEligible=$IsWindows -and $hotCapable -and !$coldRestart -and !$deliveryComparison -and
     !$PresentMode -and
@@ -745,6 +745,10 @@ try{
         $builtHost=$false
     }
     if(@(Changed $accepted (Get-Inputs)).Count){throw 'GAME_DEV_INPUT_CHANGED: retry with stable inputs.'}
+    if($env:ENGINE_DELIVERY_SESSION -ieq $session -and $env:ENGINE_DELIVERY_SIZE -cmatch '^([0-9]+)x([0-9]+)$'){
+        $script:renderWidth=[int]$Matches[1];$script:renderHeight=[int]$Matches[2]
+        Send-Host $script:active "render-resolution $script:renderWidth $script:renderHeight"
+    }
     Send-Host $script:active 'resume'
     Write-Host 'GAME_DEV_READY: send JSON lines {"command":"update","capture":"absolute.ppm","forceProcess":false}, {"command":"add-package","id":"Package.Id","version":"1.2.3","archives":["absolute.nupkg"],"capture":"absolute.ppm"}, {"command":"reset","capture":"absolute.ppm"}, {"command":"resize","width":800,"height":600}, {"command":"present-mode","mode":"Fifo"}, {"command":"render-resolution","width":1280,"height":720}, {"command":"display-inspect"}, {"command":"capture-window","path":"absolute.ppm"}, or {"command":"stop"}.'
     Publish-DevStaticTextures $textureCache (Join-Path $script:active.control 'shader-work/post-cook/validated-texels')
@@ -913,6 +917,11 @@ try{
                 }
             }elseif($null -ne $command.captureTicks){throw 'GAME_DEV_CAPTURE_BATCH: captureTicks requires views.'}
             $inputClock=[Diagnostics.Stopwatch]::StartNew();$scan=Get-UpdateInputs $accepted;$next=$scan.files;$changed=$scan.changed;$inputClock.Stop()
+            if($command.recordCaptureSource){
+                # Use the exact snapshot scanned for this update. Avoid hashing all assets twice.
+                $lines=foreach($path in $next.Keys){$path+':'+$next[$path].ToLowerInvariant()}
+                Write-Host ('GAME_DEV_CAPTURE_SOURCE '+(Get-GameSourceDigest $lines))
+            }
             $detectedUtcTicks=[DateTime]::UtcNow.Ticks
             $lastWriteUtcTicks=0L
             if($command.command -ceq 'update'){

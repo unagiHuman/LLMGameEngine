@@ -528,6 +528,11 @@ public static partial class MaterialShaderAuthoring
             result+=Body(hdr,true);
         }
         if(RenderGrassWind.IsMaterial(fragment))result=RenderGrassWind.WrapVertex(result,RenderGrassPopulationShader.IsQualityWind(fragment));
+        if (fragment.UsesUniformIndex || vertex.UsesUniformIndex)
+        {
+            var slots = UserUniforms(fragment, vertex);
+            result += UniformIndexSource.Helpers(fragment, slots) + UniformIndexSource.Helpers(vertex, slots);
+        }
         result=WrapTemporalSurface(result,fragment);
         return RequiresOpaqueDepth(fragment)||MaterialSceneSampling.ReadsDepth(fragment)?"[[vk::binding(3,0)]] Texture2D<float> _engineOpaqueDepth;\n"+result:result;
     }

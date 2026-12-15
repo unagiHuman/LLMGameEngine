@@ -122,7 +122,7 @@ public static class ComputeShaderAuthoring
         [[vk::binding(2,0)]] RWStructuredBuffer<uint> outputValues;
         [[vk::binding(3,0)]] StructuredBuffer<float> uniformValues;
         [[vk::binding(4,0)]] StructuredBuffer<float> auxValues;
-        """ + "\n" + ColorShaderAuthoring.SamplingSource(program, offset, forceGuard:true,scalarBuffers:scalarBuffers,packedBuffers:packed)+(view?ColorShaderAuthoring.ViewSource(program,offset):"") + """
+        """ + "\n" + UniformIndexSource.Helpers(program) +  ColorShaderAuthoring.SamplingSource(program, offset, forceGuard:true,scalarBuffers:scalarBuffers,packedBuffers:packed)+(view?ColorShaderAuthoring.ViewSource(program,offset):"") + """
         struct Parameters { uint width,height,outWidth,outHeight; uint mode,uiCount,pad0,pad1; float threshold,intensity,exposure,contrast; float saturation,pad2,pad3,pad4; };
         [[vk::push_constant]] ConstantBuffer<Parameters> p;
         [shader("compute")]

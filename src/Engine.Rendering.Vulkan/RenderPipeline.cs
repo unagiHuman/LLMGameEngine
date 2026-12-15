@@ -145,7 +145,14 @@ public sealed unsafe partial class ForwardRenderer
             AddEffect("neural-merge-pass",last,"scaled",12);
         }
         // Mode 5 writes one packed RGBA8 uint per pixel, not a Float4 tensor.
-        if (fusedOutputPack is not null)
+        if (_nativeSizeOutputPackInput is not null && _effectSteps[^1].Custom is
+            { Kind: "shader", AuxiliaryInput: null, Shader: { } displayShader } final && final.Output == last &&
+            ColorShaderAuthoring.CanPackDisplay(displayShader.Program))
+        {
+            _displayPackPass = final.Id;
+            AllocateEffectBuffer("packed", 5, 1, null);
+        }
+        else if (fusedOutputPack is not null)
             AddEffect(FusedOutputPackPass,last,"packed",5,channels:1);
         else
             AddEffect("ui-pack-pass",_nativeSizeOutputPackInput ?? (UpscaleBeforeDisplay ? last : "scaled"),"packed",5,
@@ -361,6 +368,8 @@ public sealed unsafe partial class ForwardRenderer
                     if(binding.IdentityProducer is {} pair){foreach(var resource in new[]{pair.DepthResourceId,pair.ObjectIdResourceId})if(!list.Any(a=>a.ResourceId==resource))list.Add(new(resource,"compute-sampled-read"));}else if(binding.ShadowProducer is not null){foreach(var resource in GenericShadowResources(binding,_pipelinePaths!.ColorPipeline!))if(!list.Any(a=>a.ResourceId==resource))list.Add(new(resource,"compute-sampled-read"));}else { string resource = EffectiveColorSample(step, binding); if (!list.Any(a=>a.ResourceId==resource)) list.Add(new(resource,RenderSurfaceSampling.IsStorageSample(binding.Kind)?"compute-read":"compute-sampled-read")); }
                 accesses=list.ToArray();
             }
+            if (step.Id == _displayPackPass)
+                accesses = [..accesses, new("ui", "compute-read"), new("packed", "compute-write")];
             bool authored=step.Mode==2&&_pipelinePaths!.AuthoredPost is not null;
             passes.Add(new(step.Id,step.Id,accesses,[],step.Mode==15?"ForwardRenderer.RecordPremultipliedLayer":step.Mode==9?"ColorPipelineBuilder.Image":step.Mode==8?"ColorPipelineBuilder.Image.Pack":step.Mode==7?"ColorPipelineBuilder.Copy":step.Custom?.ComputePair is not null?"ColorPipelineBuilder.ComputePair":step.Custom?.Kind=="compute"?"ColorPipelineBuilder.Compute":step.Custom?.Shader is not null?"ColorPipelineBuilder.Shader":step.Mode>=10?"ForwardRenderer.DispatchNeural":authored?"ForwardRenderer.DispatchAuthoredPost":"ForwardRenderer.DispatchEffect",step.Custom?.Shader?.Manifest.BinarySha256??(step.Mode is 7 or 9 or 15?"":step.Mode==8?_imagePackingShaderHash:step.Mode>=10?_neuralShaderHash:step.Mode==4&&(UsesFsr1Upscale||UsesNisUpscale)?_spatialShaderHash:authored?_pipelinePaths!.AuthoredPost!.Manifest.BinarySha256:_effectShaderHash)));
         }
@@ -821,6 +830,7 @@ public sealed unsafe partial class ForwardRenderer
         RecordLocalRenderViewPost(localViewPost);
         if(inlineTaaReset)RecordTaaAppearanceReset();
         RecordDataTextureCopies(postQueries);
+        RecordTargetImages(PreviousTargetImages);
         if(recordPostQueries&&postQueries.Handle!=0)_vk.CmdResetQueryPool(_command,postQueries,0,checked((uint)graph.Passes.Length*2));
         BeginGeometryValidation();
         if(deferredFrame is not null&&HasPreSourceCompute)
@@ -832,6 +842,7 @@ public sealed unsafe partial class ForwardRenderer
                 foreach(var barrier in recordingPlan?[i].Barriers ?? graph.Barriers.Where(b=>b.BeforePass==pass.Id))ApplyPipelineBarrier(barrier,shadow);
                 RecordComputeReuseBarrier(pass.Id);
                 if(!SkipComputeDispatch(pass.Id)&&!RecordGeometryPass(pass.Id)){if(_effectSets.ContainsKey(pass.Id))DispatchEffect(recordingPlan?[i].Effect ?? _effectSteps.Single(s=>s.Id==pass.Id),(uint)input.Ui.Length);else if(!RecordGeneralCopy(pass.Id))throw new RenderContractException("RENDER_SOURCE_PREPASS_IMPLEMENTATION");}
+                RecordTargetImages(pass.Id);
                 if(recordPostQueries&&postQueries.Handle!=0)_vk.CmdWriteTimestamp(_command,PipelineStageFlags.BottomOfPipeBit,postQueries,(uint)i*2+1);
                 cpu[i]=Stopwatch.GetElapsedTime(recordStart).TotalMilliseconds;
             }
@@ -871,7 +882,9 @@ public sealed unsafe partial class ForwardRenderer
                 if (viewReaders is not { Count: > 0 }) InitializeCubeReaders(input.Scene.Views?.CubeCapture);
                 RecordRenderViews(ref viewBoundary, _renderViewTargets.Count, ref draws, ref instanceDraws);
                 RecordCubeAt(viewBoundary, ref draws, ref instanceDraws);
-                RecordMainForward(input, shadow, instances, 0, ref draws, ref instanceDraws);
+                _skipMainObjectId = gpuOnly && !diagnostics && publication.HasValue && ColorOnlyPresentation(graph);
+                try { RecordMainForward(input, shadow, instances, 0, ref draws, ref instanceDraws); }
+                finally { _skipMainObjectId = false; }
                 int viewportWork = BeginGpuWork("output-viewports");
                 RecordOutputViewports(ref draws, ref instanceDraws);
                 EndGpuWork("output-viewports", viewportWork);
@@ -906,6 +919,13 @@ public sealed unsafe partial class ForwardRenderer
             else if(pass.Id=="readback-pass")CopyPipelineReadback();else if(pass.Id=="diagnostic-copy-pass")CopyPipelineDiagnostics(shadow);
             if (pass.Id == "transparent-pass")
                 RecordCubeAt(_renderViewTargets.Count + 1 + _outputViews.Count, ref draws, ref instanceDraws);
+            if (_targetCopies.Count != 0)
+            {
+                bool mip = pass.Id == "extract-pass" && _targetCopies.ContainsKey(pass.Id);
+                if (mip) BeginGpuWork("resolved-mips", statistics: false);
+                RecordTargetImages(pass.Id);
+                if (mip) EndGpuWork("resolved-mips", -1);
+            }
             RecordTransientValidation(pass.Id);
             RecordDevelopmentNonfinite(pass);
             EndGpuWork(pass.Id, passWork);
@@ -1167,7 +1187,7 @@ public sealed unsafe partial class ForwardRenderer
 
     private void DispatchEffect(EffectStep step,uint uiCount,DescriptorSet? preparedSet=null)
     {
-        var s=_pipelineSettings!;bool spatial=step.Mode==4&&(UsesFsr1Upscale||UsesNisUpscale);bool rcas=UsesFsr1Upscale&&step.Id=="scale-pass";bool displayExtent=_displayExtentPasses.Contains(step.Id);bool output=displayExtent || step.Mode is 4 or 5;var extent=step.ResizedExtent??_pipelinePaths?.ColorPipeline?.Buffers.FirstOrDefault(b=>b.Resource==step.Output)?.Extent.Resolve(s.RenderWidth,s.RenderHeight)??(output?s.OutputWidth:s.RenderWidth,output?s.OutputHeight:s.RenderHeight);if(step.Mode==8){var image=_pipelinePaths!.ColorPipeline!.Images.Single(i=>ImagePackingPass(i.Id)==step.Id);extent=image.Extent.Resolve(s.RenderWidth,s.RenderHeight);}var p=new EffectParameters{Width=(uint)(displayExtent||step.Mode==5||rcas?s.OutputWidth:s.RenderWidth),Height=(uint)(displayExtent||step.Mode==5||rcas?s.OutputHeight:s.RenderHeight),OutWidth=(uint)extent.Item1,OutHeight=(uint)extent.Item2,Mode=rcas?5u:step.Mode,UiCount=uiCount,Pad2=spatial?(UsesFsr1Upscale?2f*(1f-_pipelinePaths!.PresentationSharpness):_pipelinePaths!.PresentationSharpness):0f,Pad0=step.Mode==8?(uint)_pipelinePaths!.ColorPipeline!.Images.Single(i=>ImagePackingPass(i.Id)==step.Id).Format:step.Custom?.Kind=="compute"&&ComputeShaderAuthoring.UsesPackedBuffers(step.Custom.Shader!.Manifest.BindingAbi)?(uint)(_pipelinePaths!.ColorPipeline!.Buffers.Single(b=>b.Resource==step.Output).Format):0,Pad1=step.Mode==4&&(s.RenderWidth!=s.OutputWidth||s.RenderHeight!=s.OutputHeight)?(step.Id==DisplayHdrUpscalePass?1u:_pipelinePaths?.PresentationUpscale is {} u?(u==RenderSpatialUpscale.EdgeAware?2u:1u):0u):0u,Threshold=s.BloomThreshold,Intensity=s.BloomIntensity,Exposure=s.Exposure,Contrast=s.Contrast,Saturation=s.Saturation};DescriptorSet set=preparedSet??FrameEffectSet(step.Id);_vk.CmdBindPipeline(_command,PipelineBindPoint.Compute,spatial?_spatialPipeline:step.Mode==8?_imagePackingPipeline:_colorPipelines.TryGetValue(step.Id,out var custom)?custom:step.Mode==2&&_authoredPostPipeline.Handle!=0?_authoredPostPipeline:_effectPipeline);var layout=_colorLayouts.GetValueOrDefault(step.Id,_effectLayout);_vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Compute,layout,0,1,in set,0,null);_vk.CmdPushConstants(_command,layout,ShaderStageFlags.ComputeBit,0,(uint)sizeof(EffectParameters),&p);BudgetDispatch(_command,UsesNisUpscale&&spatial?(p.OutWidth+31)/32:(p.OutWidth+7)/8,UsesNisUpscale&&spatial?(p.OutHeight+23)/24:(p.OutHeight+7)/8,1);
+        var s=_pipelineSettings!;bool spatial=step.Mode==4&&(UsesFsr1Upscale||UsesNisUpscale);bool rcas=UsesFsr1Upscale&&step.Id=="scale-pass";bool displayExtent=_displayExtentPasses.Contains(step.Id);bool output=displayExtent || step.Mode is 4 or 5;var extent=step.ResizedExtent??_pipelinePaths?.ColorPipeline?.Buffers.FirstOrDefault(b=>b.Resource==step.Output)?.Extent.Resolve(s.RenderWidth,s.RenderHeight)??(output?s.OutputWidth:s.RenderWidth,output?s.OutputHeight:s.RenderHeight);if(step.Mode==8){var image=_pipelinePaths!.ColorPipeline!.Images.Single(i=>ImagePackingPass(i.Id)==step.Id);extent=image.Extent.Resolve(s.RenderWidth,s.RenderHeight);}var p=new EffectParameters{Width=(uint)(displayExtent||step.Mode==5||rcas?s.OutputWidth:s.RenderWidth),Height=(uint)(displayExtent||step.Mode==5||rcas?s.OutputHeight:s.RenderHeight),OutWidth=(uint)extent.Item1,OutHeight=(uint)extent.Item2,Mode=step.Id==_displayPackPass?ColorShaderAuthoring.DisplayPackMode:rcas?5u:step.Mode,UiCount=uiCount,Pad2=spatial?(UsesFsr1Upscale?2f*(1f-_pipelinePaths!.PresentationSharpness):_pipelinePaths!.PresentationSharpness):0f,Pad0=step.Mode==8?(uint)_pipelinePaths!.ColorPipeline!.Images.Single(i=>ImagePackingPass(i.Id)==step.Id).Format:step.Custom?.Kind=="compute"&&ComputeShaderAuthoring.UsesPackedBuffers(step.Custom.Shader!.Manifest.BindingAbi)?(uint)(_pipelinePaths!.ColorPipeline!.Buffers.Single(b=>b.Resource==step.Output).Format):0,Pad1=step.Mode==4&&(s.RenderWidth!=s.OutputWidth||s.RenderHeight!=s.OutputHeight)?(step.Id==DisplayHdrUpscalePass?1u:_pipelinePaths?.PresentationUpscale is {} u?(u==RenderSpatialUpscale.EdgeAware?2u:1u):0u):0u,Threshold=s.BloomThreshold,Intensity=s.BloomIntensity,Exposure=s.Exposure,Contrast=s.Contrast,Saturation=s.Saturation};DescriptorSet set=preparedSet??FrameEffectSet(step.Id);_vk.CmdBindPipeline(_command,PipelineBindPoint.Compute,spatial?_spatialPipeline:step.Mode==8?_imagePackingPipeline:_colorPipelines.TryGetValue(step.Id,out var custom)?custom:step.Mode==2&&_authoredPostPipeline.Handle!=0?_authoredPostPipeline:_effectPipeline);var layout=_colorLayouts.GetValueOrDefault(step.Id,_effectLayout);_vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Compute,layout,0,1,in set,0,null);_vk.CmdPushConstants(_command,layout,ShaderStageFlags.ComputeBit,0,(uint)sizeof(EffectParameters),&p);BudgetDispatch(_command,UsesNisUpscale&&spatial?(p.OutWidth+31)/32:(p.OutWidth+7)/8,UsesNisUpscale&&spatial?(p.OutHeight+23)/24:(p.OutHeight+7)/8,1);
         if (step.Custom?.Shader?.Program.NumericTarget.MipFilter is TextureMipFilter.Nearest or TextureMipFilter.Linear)
             RecordNumericMips(_pipelineBuffers[step.Output], layout, p.OutWidth, p.OutHeight);
     }
