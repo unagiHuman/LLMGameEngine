@@ -633,7 +633,7 @@ internal static class ShaderJson
                     foreach (var n in bodyArray.EnumerateArray())
                     {
                         Keys(n, "id", "operation", "type", "semantic", "arguments", "values", "name", "source");
-                        var args = n.GetProperty("arguments"); var values = n.GetProperty("values"); Array(args, 0, 16); Array(values, 0, 4);
+                        var args = n.GetProperty("arguments"); var values = n.GetProperty("values"); Array(args, 0, ArgumentLimit(n)); Array(values, 0, 4);
                         var source = n.GetProperty("source"); Keys(source, "file", "line", "column", "symbol");
                         bodyNodes.Add(new(n.GetProperty("id").GetInt32(), EnumValue<ShaderOperation>(n, "operation"), EnumValue<ShaderValueType>(n, "type"), EnumValue<ShaderSemantic>(n, "semantic"), args.EnumerateArray().Select(x => x.GetInt32()).ToArray(), values.EnumerateArray().Select(x => x.GetSingle()).ToArray(), n.GetProperty("name").ValueKind == JsonValueKind.Null ? null : String(n, "name"), new(String(source, "file"), source.GetProperty("line").GetInt32(), source.GetProperty("column").GetInt32(), String(source, "symbol"))));
                     }
@@ -789,7 +789,7 @@ internal static class ShaderJson
                 var item = nodeArray[i];
 #endif
                 Keys(item, "id", "operation", "type", "semantic", "arguments", "values", "name");
-                var arguments = item.GetProperty("arguments"); var values = item.GetProperty("values"); Array(arguments, 0, 16); Array(values, 0, 4);
+                var arguments = item.GetProperty("arguments"); var values = item.GetProperty("values"); Array(arguments, 0, ArgumentLimit(item)); Array(values, 0, 4);
                 var operation = EnumValue<ShaderOperation>(item, "operation");
                 int[] ids = arguments.EnumerateArray().Select(value => value.GetInt32()).ToArray();
                 float[] literals = values.EnumerateArray().Select(value => operation is ShaderOperation.Components or ShaderOperation.FoldRange ? (float)value.GetInt32() : value.GetSingle()).ToArray();
@@ -922,6 +922,11 @@ internal static class ShaderJson
     private static T EnumValue<T>(JsonElement item, string name) where T : struct, Enum => EnumText<T>(String(item, name));
     private static T EnumText<T>(string? text) where T : struct, Enum => text is not null && Enum.TryParse(text, false, out T value) && Enum.IsDefined(value) && value.ToString() == text
         ? value : throw ShaderErrors.Fail("SHADER_ENUM", "An enum value is unknown.", actual: text);
+    private static int ArgumentLimit(JsonElement node) =>
+        node.GetProperty("operation").ValueEquals("GlslTypedNumeric") &&
+        node.GetProperty("name").GetString() is "localIndex" or "localIndexU"
+            ? ShaderGlslSyntax.MaximumArrayLength + 1 : 16;
+
     private static void Array(JsonElement element, int minimum, int maximum)
     { if (element.ValueKind != JsonValueKind.Array || element.GetArrayLength() < minimum || element.GetArrayLength() > maximum) throw ShaderErrors.Fail("SHADER_ASSET_BOUNDS", "An array exceeds its schema bounds."); }
     private static void Keys(JsonElement element, params string[] names)

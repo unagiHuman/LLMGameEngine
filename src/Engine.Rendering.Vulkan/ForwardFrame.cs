@@ -773,7 +773,7 @@ public sealed unsafe partial class ForwardRenderer
         }
         else if (RecordingViewResolve.Enabled)
         {
-            // The multisample view has no object-ID attachment.
+            // The hardware resolve pass has no object-ID attachment.
             clears[1] = new() { DepthStencil = new(1, 0) };
             clearCount = 2;
         }
@@ -783,6 +783,11 @@ public sealed unsafe partial class ForwardRenderer
         var area = outputViewport is null ? new Rect2D(new(0,0), new(width,height)) : VkRect(outputViewport.Scissor);
         var framebuffer = outputViewport is not null ? _forwardFramebuffer : _recordingRenderView?.Framebuffer ?? _forwardFramebuffer;
         var renderPass = outputViewport is not null ? (outputViewport.Overlay ? _overlayForwardPass : _forwardPass) : _recordingRenderView?.Pass ?? _forwardPass;
+        if (_mainResolve.Enabled)
+        {
+            framebuffer = _mainResolveFrames[_mainResolve];
+            renderPass = MultisampleViewPass(_mainResolve);
+        }
         int setupTiming = _recordMainDrawProfile ? BeginGpuProfileDetail("main-attachments-begin") : -1;
         var pass=new RenderPassBeginInfo{SType=StructureType.RenderPassBeginInfo,RenderPass=renderPass,Framebuffer=framebuffer,RenderArea=area,ClearValueCount=clearCount,PClearValues=clears};_vk.CmdBeginRenderPass(_command,in pass,SubpassContents.Inline);
         EndGpuProfileDetail(setupTiming);
@@ -795,7 +800,7 @@ public sealed unsafe partial class ForwardRenderer
         }
         if (outputViewport is null) Viewport(width, height);
         else ApplyOutputViewport(outputViewport);
-        if (!RecordingSeparateView)
+        if (!RecordingSeparateView && !_mainResolve.Enabled)
             _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, _forwardPipeline);
         DescriptorSet frame=target.Set;_vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Graphics,_pipelineLayout,0,1,in frame,0,null);
         _materialProgramsDrawnForward.Clear();
@@ -875,7 +880,7 @@ public sealed unsafe partial class ForwardRenderer
         int resolveTiming = _recordMainDrawProfile && Msaa != RenderMsaaSamples.Disabled
             ? BeginGpuProfileDetail("main-msaa-guide-resolve") : -1;
         if (mainWork) EndGpuWork("main-background-and-inline", remainderWork);
-        if (!RecordingSeparateView) RecordMsaaGuideResolve(mainWork);
+        if (!RecordingSeparateView && !_mainResolve.Enabled) RecordMsaaGuideResolve(mainWork);
         EndGpuProfileDetail(resolveTiming);
         if (outputViewport is not null && UsesForwardTaa) ExcludeOutputViewportFromTaa(outputViewport);
         int finishTiming = _recordMainDrawProfile ? BeginGpuProfileDetail("main-attachments-end") : -1;

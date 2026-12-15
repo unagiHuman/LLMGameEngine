@@ -5,9 +5,8 @@ namespace Engine.Rendering.Vulkan;
 
 public sealed unsafe partial class ForwardRenderer
 {
-    // Only resolved color and (when requested) depth escape a view. There is no
-    // consumer for the main pass's object IDs or guide subpass here.
-    private readonly record struct ViewResolve(Format Color, SampleCountFlags Samples, bool Depth)
+    // A view without guide readers exports only color and requested depth.
+    private readonly record struct ViewResolve(Format Color, SampleCountFlags Samples, bool Depth, bool Main = false)
     {
         public bool Enabled => Samples != 0;
         public bool HasColor => Color != Format.Undefined;
@@ -16,7 +15,39 @@ public sealed unsafe partial class ForwardRenderer
     private bool _viewRenderPass2;
     private readonly Dictionary<ViewResolve, RenderPass> _multisampleViewPasses = [];
     private readonly Dictionary<ViewResolve, Pipeline> _multisampleViewBackgrounds = [];
-    private ViewResolve RecordingViewResolve => _recordingVolume ? _volumeView!.Resolve : _recordingRenderView?.Resolve ?? default;
+    private ViewResolve RecordingViewResolve => _recordingVolume ? _volumeView!.Resolve : _recordingRenderView?.Resolve ?? _mainResolve;
+    private ViewResolve _mainResolve;
+    private readonly Dictionary<ViewResolve, Framebuffer> _mainResolveFrames = [];
+
+    // A presentation frame can use the same single subpass as a color view.
+    // Keep the regular guide pass and its attachments for subsequent captures.
+    private ViewResolve MainResolve(bool depth, bool background)
+    {
+        if (!_viewRenderPass2 || Msaa == RenderMsaaSamples.Disabled) return default;
+        var resolve = new ViewResolve(_color.Format, ForwardSampleCount, depth, Main: true);
+        if (!_mainResolveFrames.ContainsKey(resolve))
+        {
+            if (depth)
+            {
+                var modes = new PhysicalDeviceDepthStencilResolveProperties { SType = StructureType.PhysicalDeviceDepthStencilResolveProperties };
+                var properties = new PhysicalDeviceProperties2 { SType = StructureType.PhysicalDeviceProperties2, PNext = &modes };
+                _vk.GetPhysicalDeviceProperties2(_physical, &properties);
+                if ((modes.SupportedDepthResolveModes & ResolveModeFlags.SampleZeroBit) == 0) return default;
+            }
+            ImageView* images = stackalloc ImageView[4] { _multisampleAttachments[0].View,
+                _multisampleAttachments[^1].AttachmentView, _color.AttachmentView, _depth.AttachmentView };
+            var create = new FramebufferCreateInfo
+            {
+                SType = StructureType.FramebufferCreateInfo, RenderPass = MultisampleViewPass(resolve),
+                AttachmentCount = depth ? 4u : 3u, PAttachments = images, Width = _renderWidth, Height = _renderHeight, Layers = 1
+            };
+            CandidateCheck(_vk.CreateFramebuffer(_device, in create, null, out var frame), "CreateMainResolveFramebuffer");
+            Created();
+            _mainResolveFrames.Add(resolve, frame);
+        }
+        if (background) PrepareMultisampleViewBackground(resolve, MultisampleViewPass(resolve));
+        return resolve;
+    }
 
     private static ViewResolve ViewResolveFor(RenderViewKey key)
         => new(key.DepthOnly ? Format.Undefined : key.Format switch
@@ -98,7 +129,8 @@ public sealed unsafe partial class ForwardRenderer
             SType = StructureType.AttachmentDescription2, Format = format,
             Samples = result ? SampleCountFlags.Count1Bit : resolve.Samples,
             LoadOp = result ? AttachmentLoadOp.DontCare : AttachmentLoadOp.Clear,
-            StoreOp = result ? AttachmentStoreOp.Store : AttachmentStoreOp.DontCare,
+            // A transparent LOAD pass still needs the original samples.
+            StoreOp = result || resolve.Main && CanSplitMultisampledForward ? AttachmentStoreOp.Store : AttachmentStoreOp.DontCare,
             StencilLoadOp = AttachmentLoadOp.DontCare, StencilStoreOp = AttachmentStoreOp.DontCare,
             InitialLayout = ImageLayout.Undefined,
             FinalLayout = format == _depthFormat ? ImageLayout.DepthStencilAttachmentOptimal : ImageLayout.ColorAttachmentOptimal

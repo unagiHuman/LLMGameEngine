@@ -85,7 +85,7 @@ public sealed unsafe partial class ForwardRenderer
         // Forcing centroid there changes derivatives at partially covered pixels.
         var samples = rasterState.Resolve.Enabled ? rasterState.Resolve.Samples :
             multisampledForward ? ForwardSampleCount : SampleCountFlags.Count1Bit;
-        if (!rasterState.Resolve.Enabled && samples != SampleCountFlags.Count1Bit && !ui && !sceneBackground)
+        if ((!rasterState.Resolve.Enabled || rasterState.Resolve.Main) && samples != SampleCountFlags.Count1Bit && !ui && !sceneBackground)
             fragment = fragment?.WithCentroidInputs();
         bool colorExperiment = rasterState.DepthPhase == ColorDepthPhase.Disabled && _profileColorExperiment is not null && fragment is not null && !shadow && !ui && !sceneBackground &&
             !resolveGuides && surfaceAttachmentCount == 0 && materialBlend == ForwardMaterialBlend.Opaque &&
