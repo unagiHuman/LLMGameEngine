@@ -61,6 +61,8 @@ $output=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($OutputDi
 if($Dotnet -and ($Dotnet.Contains('/') -or $Dotnet.Contains('\'))){$Dotnet=[IO.Path]::GetFullPath($Dotnet)}
 if($BinaryLog){$BinaryLog=[IO.Path]::GetFullPath($BinaryLog)}
 foreach($boundary in @($sdk,$gameRoot)){
+    # The delivery wrapper owns this temporary tree under the game's ignored run directory.
+    if($boundary -ieq $gameRoot -and [IO.Path]::GetRelativePath($gameRoot,$output).Replace('\','/') -cmatch '^\.runs/d-[a-f0-9]{12}/release/product$'){continue}
     if($output -ieq $boundary -or $output.StartsWith($boundary+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase) -or $boundary.StartsWith($output+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'Game products must not overlap the SDK or game sources.'}
 }
 if(Test-Path -LiteralPath $output){throw 'Game products output must be a new directory.'}

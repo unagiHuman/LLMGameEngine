@@ -51,19 +51,16 @@ Use `dev-game.ps1 stats` in the same window to check mean and p95 frame times. P
 
 StateData is saved automatically, including nested properties and fields. Keep serializable state in that type. F5/F9 save/restore; WASD/arrows, Space, R and pointer are inputs to your rules. Existing templates remain available through -Template.
 
-## Verify a product and prepare delivery
+## Deliver
 
-Resolve the SDK pinned by the game, then build and smoke-test the product.
+From the game folder, use its pinned SDK to build, verify, package and place the Windows NativeAOT product in one command. This requires .NET SDK 10.0.403 and the Visual Studio C++ tools.
 
 ~~~powershell
-$locator = Get-Item -LiteralPath 'C:/absolute/path/to/MyGame/sdk-path.txt'
-$sdk = [IO.Path]::GetFullPath(([IO.File]::ReadAllText($locator.FullName)).Trim(), $locator.DirectoryName)
-$game = $locator.DirectoryName
-& "$sdk/build-game.ps1" -Project $game
-& "$sdk/run-game.ps1" -Project $game -Smoke -Frames 120
+$sdk = (Get-Content ./sdk-path.txt -Raw).Trim()
+& "$sdk/release-game.ps1" -Project . -Deliver deliverables
 ~~~
 
-The wrappers select fixed .NET 10.0.403. Build prints a new product directory; use -ProductDirectory to run it again after validation. For NativeAOT delivery, use `release-game.ps1` (requires Visual Studio C++ tools). Keep the manifest/hash binding; the locator discovers it.
+For a game with nine camera presets, add `-Views '1..9' -CaptureSeconds 4 -Size 1920x1080 -Stats 1`. Read `deliverables/summary.txt`, launch the EXE in `product/` or share the ZIP. The SDK checks every product file and the archive. Rerun the same command after an edit. See [capture times and reuse](docs/fast-edit-and-delivery.md#deliver) and the [distribution checklist](docs/distribution-checklist.md).
 
 For a product input check, launch the built executable with `--input-replay input.json --out end.png --state-out end.json`. The product replays keyboard and mouse events in a hidden window and writes the final image and `GameRules.Inspect` state. Use this path for input tests and avoid synthesizing OS keyboard or mouse input. See [product input replay](docs/window-input.md#product-input-replay).
 
@@ -88,7 +85,7 @@ Run these commands on the built executable. It finds `shaders` beside the execut
 - **Compose visuals:** discover water, shadow, tone mapping, FXAA, atmosphere, clouds and all distributed samples in [examples by purpose](docs/examples-by-purpose.md). Visual quality is not certified by an example.
 - **Investigate errors:** use `find-api.ps1 -Code` with a complete indexed diagnostic code; if it has no match, search the related type or guide. See [API discovery](docs/getting-started.md#public-api-entry-points).
 - **Trace shader NaN:** the GLSL skeleton normally checks only final output. A development session automatically re-checks a material that produces a non-finite value. Run `find-api.ps1 -Query "NaN"`.
-- **Deliver:** game-owned adapters and a matching receipt are required after NativeAOT Build; see the [distribution checklist](docs/distribution-checklist.md).
+- **Deliver** with `release-game.ps1 -Project . -Deliver deliverables`. The [distribution checklist](docs/distribution-checklist.md) covers custom checks.
 
 Minimal public building blocks:
 

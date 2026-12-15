@@ -1,5 +1,17 @@
 # Distribution checklist
 
+~~~powershell
+& "$sdk/release-game.ps1" -Project . -Deliver deliverables
+~~~
+
+1. Use a new destination outside the SDK and source, or the reserved `deliverables` child of the game. Relative paths start in your working directory. For a nine-view game, optionally add `-Views '1..9' -CaptureSeconds 4 -Frames 0 -Size 1920x1080 -Stats 1`. See [per-view times](fast-edit-and-delivery.md#deliver).
+2. Read `summary.txt` for the launch path, ZIP, warnings and elapsed time. Double-click `product/<game>.exe` or send the ZIP. The SDK checks the staged file tree and ZIP against verified SHA-256 values. `delivery.json` records the inventory, validation results, image hashes, timings and reuse. Review the actual images and gameplay separately.
+3. Repeat with the same destination after an edit. The SDK stages the replacement before moving aside the previous delivery. An unrelated directory is refused. If files were added or edited, the old tree is retained at the printed backup path. Keep author notes outside this generated tree and add them after the last run.
+
+The game owns the shader cache in `.cache` and validation records in `.runs`. The SDK can be read-only. An unchanged source and asset fingerprint, matching SDK and host, verified delivery tree and NativeAOT receipt allow build and Cook reuse. Full validation also requires matching verification inputs, GPU and driver identities, product bytes and saved reference images. Archive creation, extraction, launch, shader checks and any requested 30-second stats always run. A miss prints its reason. Use `-NoReuse` to force a build and all checks. Failed runs identify the stage and next action.
+
+## Standalone release and additional checks
+
 Before delivery, smoke the normal launch without arguments using `check-game.ps1 -Gpu -Smoke -AsLaunched -Launcher <name>.cmd`; captures that hide UI cannot detect UI limits or defects.
 
 `release-game.ps1` performs a standard distribution check with a new output directory. It builds a Windows NativeAOT candidate, checks the product, writes a `distribution-validation` receipt, creates a ZIP, reads and extracts it, checks all extracted files, and recaptures the declared archive views. Failure returns a nonzero exit code and `result.json`; previous products and archives are not overwritten. The release Shader guard still scans the product before and after validation and scans the ZIP.

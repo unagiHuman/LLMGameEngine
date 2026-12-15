@@ -1,9 +1,27 @@
 #Requires -Version 7.0
 [CmdletBinding()]
-param([string]$Project='.',[string]$Declaration,[string]$ProductDirectory,[Parameter(Mandatory)][string]$OutputDirectory,[string]$Hook,[string]$Dotnet,[switch]$NoReuse)
+param(
+    [string]$Project='.',[string]$Declaration,[string]$ProductDirectory,[string]$OutputDirectory,
+    [string]$Hook,[string]$Dotnet,[switch]$NoReuse,
+    [string]$Deliver,[string[]]$Views,[string[]]$CaptureSeconds=@('0'),
+    [string]$Size='1920x1080',[string]$Stats,[int]$Frames=0
+)
+$ErrorActionPreference='Stop'
+if($PSBoundParameters.ContainsKey('Deliver')){
+    . (Join-Path $PSScriptRoot 'standard-delivery.ps1')
+    try{Invoke-StandardDelivery;exit 0}
+    catch{[Console]::Error.WriteLine(($_.Exception.Message -replace '[\r\n]+',' '));exit 1}
+}
+if(!$OutputDirectory -or $Views -or $Stats -or $PSBoundParameters.ContainsKey('CaptureSeconds') -or
+    $PSBoundParameters.ContainsKey('Size') -or $PSBoundParameters.ContainsKey('Frames')){
+    throw 'Specify -Deliver <directory> for delivery options or -OutputDirectory <new-directory> for a standalone release.'
+}
 $ErrorActionPreference='Stop';$sdk=[IO.Path]::GetFullPath($PSScriptRoot);$project=[IO.Path]::GetFullPath($Project);$game=if([IO.Directory]::Exists($project)){$project}else{[IO.Path]::GetDirectoryName($project)};$output=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($OutputDirectory))
 if(Test-Path -LiteralPath $output){throw 'DISTRIBUTION_OUTPUT_EXISTS'}
-foreach($boundary in @($sdk,$game)+$(if($ProductDirectory){@([IO.Path]::GetFullPath($ProductDirectory))}else{@()})){if($output -ieq $boundary -or $output.StartsWith($boundary+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase) -or $boundary.StartsWith($output+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'DISTRIBUTION_OUTPUT_EXISTS: output overlaps source, SDK or product'}}
+foreach($boundary in @($sdk,$game)+$(if($ProductDirectory){@([IO.Path]::GetFullPath($ProductDirectory))}else{@()})){
+    if($boundary -ieq $game -and [IO.Path]::GetRelativePath($game,$output).Replace('\','/') -cmatch '^\.runs/d-[a-f0-9]{12}/release$'){continue}
+    if($output -ieq $boundary -or $output.StartsWith($boundary+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase) -or $boundary.StartsWith($output+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'DISTRIBUTION_OUTPUT_EXISTS: output overlaps source, SDK or product'}
+}
 for($path=$output;$path;$path=[IO.Path]::GetDirectoryName($path)){if((Test-Path -LiteralPath $path) -and (([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint) -ne 0)){throw 'DISTRIBUTION_PRODUCT_LINK'}}
 [IO.Directory]::CreateDirectory($output)|Out-Null;$resultPath=Join-Path $output 'result.json';$result=[ordered]@{schemaVersion=1;status='failed';stage='declaration';diagnostic=$null;productDirectory=$null;receipt=$null;archive=$null;scope='Product integrity, declared captures and short stats, engine Forward owner resource recovery, logs and optional game hook; excludes gameplay correctness, image quality and long-run 60 FPS.';timings=@{};stages=@{}}
 $clock=[Diagnostics.Stopwatch]::StartNew()
@@ -58,7 +76,10 @@ try{
    foreach($entry in @(Get-ChildItem -LiteralPath $cacheRoot -Directory)){
     try{
      $cachedReceipt=Join-Path $entry.FullName 'receipt.json';if(-not (Test-FullValidationReceipt $cachedReceipt $key)){continue}
-     $record=Get-Content -LiteralPath $cachedReceipt -Raw|ConvertFrom-Json;$cachedResult=Get-Content -LiteralPath (Join-Path $entry.FullName 'result.json') -Raw|ConvertFrom-Json
+     $record=Get-Content -LiteralPath $cachedReceipt -Raw|ConvertFrom-Json
+     $cachedPath=Join-Path $entry.FullName 'result.json'
+     if((Get-FileHash -LiteralPath $cachedPath).Hash.ToLowerInvariant() -cne $record.resultSha256){throw 'validation result missing or changed'}
+     $cachedResult=Get-Content -LiteralPath $cachedPath -Raw|ConvertFrom-Json
      if($cachedResult.status -cne 'passed' -or $cachedResult.productSha256 -cne $identity.sha256 -or @($record.references).Count -ne @($decl.views).Count -or @($cachedResult.captures).Count -ne @($decl.views).Count){throw 'capture list differs'}
      foreach($view in $decl.views){
       $ref=@($record.references|Where-Object id -CEQ $view.id);$cap=@($cachedResult.captures|Where-Object id -CEQ $view.id)
@@ -83,6 +104,7 @@ try{
    $store=Join-Path $cacheRoot ([guid]::NewGuid().ToString('N'));[IO.Directory]::CreateDirectory($store)|Out-Null
    foreach($cap in $validation.captures){Copy-Item -LiteralPath $cap.image -Destination (Join-Path $store ([IO.Path]::GetFileName($cap.image)))}
    $validation|ConvertTo-Json -Depth 20|Set-Content -LiteralPath (Join-Path $store 'result.json') -Encoding utf8
+   $record|Add-Member -NotePropertyName resultSha256 -NotePropertyValue (Get-FileHash -LiteralPath (Join-Path $store 'result.json')).Hash.ToLowerInvariant()
    $record|Add-Member -NotePropertyName references -NotePropertyValue $references;$record|ConvertTo-Json -Depth 20|Set-Content -LiteralPath (Join-Path $store 'receipt.json') -Encoding utf8
   }
   $receipt=Join-Path $output 'distribution-validation.json';[ordered]@{receiptKind='distribution-validation';distributionValidated=$true;status='passed';productDirectory=$product;productSha256=$identity.sha256;productHashAlgorithm=$identity.algorithm;productFiles=$identity.files;scope=$result.scope;validation=$validation}|ConvertTo-Json -Depth 30|Set-Content -LiteralPath $receipt -Encoding utf8

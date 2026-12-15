@@ -1,4 +1,12 @@
 # Shared by build-game and run-game; no engine source is used.
+function Test-GameDelivery([string]$Game) {
+    # Only the reserved, SDK-managed child is output. A folder of source files
+    # with the same name must not silently disappear from the input set.
+    $marker=Join-Path $Game 'deliverables/delivery.json'
+    if(![IO.File]::Exists($marker)){return $false}
+    try{return (Get-Content -LiteralPath $marker -Raw | ConvertFrom-Json).receiptKind -ceq 'sdk-delivery-v1'}
+    catch{return $false}
+}
 function Get-SkeletonHostRecovery {
     'Create a fresh game-skeleton with the pinned SDK, start its standard host, and move game code to GameRules.cs and shader declarations to AuthorShaders. For the custom host, use build-game.ps1 and its product capture or launch workflow. See docs/fast-edit-and-delivery.md#custom-product-hosts.'
 }
@@ -25,6 +33,7 @@ function Format-SkeletonCodeLocation([string]$File, [string]$Source, [int]$Offse
     '{0}:{1}:{2}' -f $File,$line,$column
 }
 function Assert-SkeletonFixedShaders([string]$Game, [string]$Sdk, [string]$TemplateDirectory='', [IO.FileInfo[]]$InputFiles) {
+    $hasDelivery=Test-GameDelivery $Game
     if(-not $PSBoundParameters.ContainsKey('InputFiles')){$InputFiles=Get-ChildItem -LiteralPath $Game -File -Recurse -Force}
     # A game-three game keeps the SDK-owned ThreeSceneRules.cs byte-identical; its author code in
     # AuthorShaders uses Engine.Three names such as THREE.ShaderMaterial, which the bridge check would match.
@@ -46,6 +55,7 @@ function Assert-SkeletonFixedShaders([string]$Game, [string]$Sdk, [string]$Templ
     }
     foreach($file in $InputFiles){
         $relative=[IO.Path]::GetRelativePath($Game,$file.FullName).Replace('\','/')
+        if($hasDelivery -and $relative -match '^deliverables/'){continue}
         if($relative -match '^(work|reference)/'){continue}
         if($relative -match '(^|/)(bin|obj|\.git|\.build|\.runs|\.cache)(/|$)'){continue}
         if($file.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'GAME_PRODUCT_SOURCE_LINK'}
@@ -264,8 +274,10 @@ function Assert-SkeletonFixedBuildInputs([string]$Game) {
 }
 function Get-GameSourceFingerprint([string]$Game,[string]$IgnoreRelativePath='', [switch]$Skeleton) {
     $root=[IO.Path]::GetFullPath($Game)
+    $hasDelivery=Test-GameDelivery $root
     $lines=foreach($file in Get-ChildItem -LiteralPath $root -File -Recurse -Force){
         $relative=[IO.Path]::GetRelativePath($root,$file.FullName).Replace('\','/')
+        if($hasDelivery -and $relative -match '^deliverables/'){continue}
         if($Skeleton -and $relative -match '^(work|reference)/'){continue}
         if($relative -match '(^|/)(bin|obj|\.git|\.build|\.runs|\.cache)(/|$)'){continue}
         if(($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0){throw 'GAME_PRODUCT_SOURCE_LINK'}
