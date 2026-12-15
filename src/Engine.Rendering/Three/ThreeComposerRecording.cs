@@ -144,7 +144,7 @@ public static partial class THREE
                 switch (composer.At(i))
                 {
                     case ShaderPass shader:
-                        foreach (var (name, value) in shader.material.ReadValues()) setValue(id, name, value);
+                        foreach (var (name, value) in shader.material.ReadValues()) setValue(id, name, value.ForPost(composer.TargetExtent is not null));
                         break;
                     case UnrealBloomPass bloom:
                         setValue(PyramidBloomPassIds.Prefilter(id), "threshold", Scalar(bloom.threshold));

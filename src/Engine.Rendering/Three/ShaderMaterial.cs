@@ -254,7 +254,14 @@ public static partial class THREE
         public void BindValues(ShaderGraphBuilder graph, ShaderGlslCompiler glsl)
         {
             foreach (var (name, binding, type) in UniformLayout)
-                ThreeMaterialRecipe.BindUniform(graph, glsl, GlslUniformName(name), binding, type);
+            {
+                // Compute parameters are numeric. Preserve the declared bool in GLSL
+                // and the existing 0/1 component used by InitialValues and snapshots.
+                if (glsl.ThreeComputeUniforms && type == ShaderValueType.Bool)
+                    glsl.Bind(GlslUniformName(name), graph.Less(graph.Constant(0f), graph.Uniform<ShaderFloat>(binding)));
+                else
+                    ThreeMaterialRecipe.BindUniform(graph, glsl, GlslUniformName(name), binding, type);
+            }
             foreach (var (name, columns) in matrixLayout)
                 if (columns.Length == 3)
                     glsl.BindMatrix(name, columns.Select(column => graph.Uniform<ShaderFloat3>(column)).ToArray());
@@ -438,6 +445,9 @@ public static partial class THREE
 
     public readonly record struct ThreeUniformValue(ShaderValueType Type, N.Vector4 Value)
     {
+        internal ThreeUniformValue ForPost(bool compute) =>
+            compute && Type == ShaderValueType.Bool ? this with { Type = ShaderValueType.Float } : this;
+
         internal float[] Components() => Type switch
         {
             ShaderValueType.Float or ShaderValueType.Bool => [Value.X],

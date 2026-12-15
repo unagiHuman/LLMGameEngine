@@ -57,7 +57,7 @@ public static partial class THREE
                 if (match.Groups["direction"].Value != direction) continue;
                 int index = match.Groups["begin"].Success ? match.Groups["begin"].Index : match.Groups["direction"].Index;
 
-                result.Append(source, start, index - start).Append("varying");
+                result.Append(source, start, index - start).Append(match.Groups["begin"].Value.StartsWith("centroid", StringComparison.Ordinal) ? "centroid varying" : "varying");
                 start = match.Index + match.Length;
                 for (int i = index; i < start; i++)
                     if (source[i] == '\n') result.Append('\n');

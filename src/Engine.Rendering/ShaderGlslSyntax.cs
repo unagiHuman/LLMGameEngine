@@ -31,6 +31,7 @@ internal static partial class ShaderGlslSyntax
     {
         internal int? OutputLocation { get; init; }
         internal bool Flat { get; init; }
+        internal bool Centroid { get; init; }
     }
     internal sealed record Parameter(Token Qualifier, Token Type, Token Identifier);
     internal sealed record Structure(Token Identifier, (Token Type, Token Identifier)[] Fields);
@@ -81,7 +82,7 @@ internal static partial class ShaderGlslSyntax
         ArgumentNullException.ThrowIfNull(source); ArgumentNullException.ThrowIfNull(file);
         if (source.Length > 65536) throw Error("SHADER_GLSL_SYNTAX", new("", new(file,1,1)), "GLSL source exceeds 65536 characters.");
         var tokens = Lex(source, file, vertex, three: three);
-        return new Parser(tokens, vertex || linkedMaterial).Parse() with
+        return new Parser(tokens, vertex || linkedMaterial, three).Parse() with
         {
             TokenCount = tokens.Count - 1,
             FragmentDepthSource = tokens.FirstOrDefault(token => token.Text == "gl_FragDepth").Span,
@@ -219,7 +220,7 @@ internal static partial class ShaderGlslSyntax
             : uint.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out value);
     }
 
-    private sealed class Parser(List<Token> tokens,bool varyingContract)
+    private sealed class Parser(List<Token> tokens,bool varyingContract,bool three)
     {
         private int p, depth;
         private readonly HashSet<string> structureNames = new(StringComparer.Ordinal);
@@ -282,9 +283,16 @@ internal static partial class ShaderGlslSyntax
                     if (int.TryParse(index.Text, NumberStyles.None, CultureInfo.InvariantCulture, out int location)) locationIndex = location;
                     if (negative) locationIndex = -locationIndex;
                 }
-                bool flat = false;
+                bool flat = false, centroid = false;
                 if(varyingContract)
                 {
+                    if (three && Current.Text == "centroid")
+                    {
+                        var qualifier = Next();
+                        centroid = true;
+                        if (Current.Text != "varying")
+                            throw Error("SHADER_GLSL_VARYING_QUALIFIER", qualifier, "Use centroid varying on both sides of the Three material interface.");
+                    }
                     if(Current.Text is "noperspective" or "centroid" or "sample" or "patch" or "invariant" or "precise")
                         throw Error("SHADER_GLSL_VARYING_QUALIFIER",Current,"The Forward varying interface supports smooth and flat interpolation.");
                     if(Current.Text is "smooth" or "flat")
@@ -314,7 +322,7 @@ internal static partial class ShaderGlslSyntax
                         var id=Identifier();
                         if (q.Text == "out" && layout is not null && locationIndex is null)
                             throw Error("SHADER_GLSL_OUTPUT_LOCATION", id, "Output location is not an integer.", "Use layout(location=n) with consecutive integer values starting at zero.");
-                        declarations.Add(new(q,ArraySuffix(t,q.Text=="uniform"),id) { OutputLocation = q.Text == "out" ? locationIndex : null, Flat = flat });
+                        declarations.Add(new(q,ArraySuffix(t,q.Text=="uniform"),id) { OutputLocation = q.Text == "out" ? locationIndex : null, Flat = flat, Centroid = centroid });
                     } while(Take(","));Expect(";");continue;
                 }
                 var returnType=Type();var name=Identifier();

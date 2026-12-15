@@ -34,8 +34,15 @@ public static partial class THREE
                 return new(name, array.GetType(), array.Length);
             }
 
-            private string Element(int i) => FormattableString.Invariant($"engineThreeArray{i}_{Name}");
-            private string Column(int i, int j) => FormattableString.Invariant($"engineThreeArray{i}_{j}_{Name}");
+            // The layout is immutable. Keep names only, never the caller's array or its values.
+            private readonly string[] labels = Enumerable.Range(0, Length)
+                .Select(i => FormattableString.Invariant($"{Name}[{i}]")).ToArray();
+            private readonly string[] bindings = ArrayType == typeof(Matrix4[])
+                ? Enumerable.Range(0, Length * 4).Select(k => FormattableString.Invariant($"engineThreeArray{k / 4}_{k % 4}_{Name}")).ToArray()
+                : Enumerable.Range(0, Length).Select(i => FormattableString.Invariant($"engineThreeArray{i}_{Name}")).ToArray();
+
+            private string Element(int i) => bindings[i];
+            private string Column(int i, int j) => bindings[i * 4 + j];
 
             internal void Bind(ShaderGraphBuilder graph, ShaderGlslCompiler glsl)
             {
@@ -63,7 +70,7 @@ public static partial class THREE
                         $"ShaderMaterial.uniforms['{Name}'].value requires {Length} elements, received {array.Length}. Cook the new layout first.");
                 for (int i = 0; i < Length; i++)
                 {
-                    string label = FormattableString.Invariant($"{Name}[{i}]");
+                    string label = labels[i];
                     switch (array)
                     {
                         case float[] floats:
