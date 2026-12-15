@@ -75,13 +75,18 @@ float forwardShadowPlaneDepth(float3 ray, float3 plane, float planeDistance, flo
     return (planes.y - planes.z / axialDepth) / (planes.y - planes.x) + deviceBias - tolerance;
 }
 
-float forwardPerspectiveDepthSlope(float3 planes, float3 plane, float planeDistance, float3 right, float3 down, int size)
+float forwardPerspectiveDepthSlope(float3 planes, float3 plane, float planeDistance, float3 right, float3 down, int2 size)
 {
+    // BEGIN RECTANGULAR SLOPE
+    if (size.x != size.y)
+        return 2 * planes.z * (abs(dot(plane, right)) / size.x + abs(dot(plane, down)) / size.y)
+            / max((planes.y - planes.x) * abs(planeDistance), 1e-8);
+    // END RECTANGULAR SLOPE
     float facing = abs(dot(plane, right)) + abs(dot(plane, down));
-    return 2 * planes.z * facing / max((planes.y - planes.x) * abs(planeDistance) * size, 1e-8);
+    return 2 * planes.z * facing / max((planes.y - planes.x) * abs(planeDistance) * size.x, 1e-8);
 }
 
-float forwardSpotShadowAt(int2 pixel, uint layer, int size, float3 planes,
+float forwardSpotShadowAt(int2 pixel, uint layer, int2 size, float3 planes,
     float3 plane, float planeDistance, float3 right, float3 down, float3 forward, float bias, float slope)
 {
     int2 mapped = clamp(pixel, int2(0), int2(size - 1));
@@ -92,7 +97,7 @@ float forwardSpotShadowAt(int2 pixel, uint layer, int size, float3 planes,
     return corrected <= depth ? 1 : 0;
 }
 
-float forwardPointShadowAt(int2 pixel, uint face, uint layer, int size,
+float forwardPointShadowAt(int2 pixel, uint face, uint layer, int2 size,
     float3 planes, float3 plane, float planeDistance, float bias)
 {
     float2 uv = (float2(pixel) + .5) * (2.0 / size) - 1;
@@ -112,7 +117,7 @@ float forwardPointShadowAt(int2 pixel, uint face, uint layer, int size,
     return corrected <= depth ? 1 : 0;
 }
 
-float forwardLocalShadowPcf(float2 center, uint face, uint layer, int size, float radius,
+float forwardLocalShadowPcf(float2 center, uint face, uint layer, int2 size, float radius,
     float3 planes, bool point, float3 plane, float planeDistance,
     float3 right, float3 down, float3 forward, float bias)
 {
@@ -135,7 +140,7 @@ float forwardLocalShadowPcf(float2 center, uint face, uint layer, int size, floa
     return saturate(visibility * .2);
 }
 
-float forwardDirectionalShadowPcf(float3 projected, uint layer, int size, float radius, float bias, float2 slope)
+float forwardDirectionalShadowPcf(float3 projected, uint layer, int2 size, float radius, float bias, float2 slope)
 {
     float2 center = (projected.xy * .5 + .5) * size;
     float tolerance = 2e-6 + (abs(slope.x) + abs(slope.y)) / 32;
@@ -280,7 +285,14 @@ float forwardLocalShadow(uint index, float3 source, float3 world, float3 normal,
     float3 receiver = world + normal * settings.y;
     float planeDistance = dot(plane, receiver - source);
     bool diskPcf = settings.w < 0;
-    int size = int(abs(settings.w));
+    int2 size = int2(int(abs(settings.w)));
+    // BEGIN RECTANGULAR HEIGHT
+    if (clipPlanes.z < 0)
+    {
+        size.y = int(-clipPlanes.z);
+        clipPlanes.z = clipPlanes.x * clipPlanes.y;
+    }
+    // END RECTANGULAR HEIGHT
     uint firstLayer = uint(clipPlanes.w);
     float near = clipPlanes.x;
     float far = clipPlanes.y;

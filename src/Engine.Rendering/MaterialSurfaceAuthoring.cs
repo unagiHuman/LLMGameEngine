@@ -298,9 +298,12 @@ public static partial class MaterialShaderAuthoring
             (false, true) => GlslLitLegacyLocalShadowsSource.Value,
             _ => GlslLitLegacySceneLightsSource.Value
         };
+        // Keep the exact source of pre-rectangle packages, including Gather and comparison variants.
+        bool rectangular = fragment.EntryPoint.Contains(RectangularShadowMarker, StringComparison.Ordinal) && HasOutputFog(fragment);
+        if (localShadows && !rectangular) sceneLights = SquareShadowSource(sceneLights);
         bool physical = fragment.SurfaceOutputs!.Physical is not null;
         if (localShadows && fragment.EntryPoint.Contains(ThreeSoftSpotMarker, StringComparison.Ordinal) && HasOutputFog(fragment))
-            (surface, sceneLights) = ApplyThreeSoftSpot(surface, sceneLights);
+            (surface, sceneLights) = ApplyThreeSoftSpot(surface, sceneLights, rectangular);
         if (UsesThreePhysicalLighting(fragment))
             sceneLights = ThreePhysicalLights(sceneLights, rectArea);
         if (physical || ClassicLightingModel(fragment) is not null) sceneLights = "#define ENGINE_FORWARD_SCENE_LIGHTS 1\n" + sceneLights;

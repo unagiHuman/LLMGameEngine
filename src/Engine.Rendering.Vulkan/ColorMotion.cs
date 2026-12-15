@@ -230,6 +230,7 @@ public sealed unsafe partial class ForwardRenderer
             {
                 Text(id);
                 Integer(shadow.MapSize);
+                if (shadow.HeightOverride is int height) Integer(height);
                 Integer((int)shadow.Filter);
                 Integer(shadow.CascadeCount);
                 Integer(shadow.DirectionalProjection.HasValue?1:0);

@@ -140,16 +140,16 @@ public sealed unsafe partial class ForwardRenderer
                 throw new RenderContractException("FORWARD_SHADOW_COMPARISON_UNSUPPORTED", $"This device cannot filter {_depthFormat} linearly, which the comparison sampler needs.")
                     { Hint = "Remove WithComparisonSampler; the Interpolated filter gives the same result with depth reads." };
         }
-        uint size = (uint)lighting.LocalShadows.Values.Max(shadow => shadow.MapSize);
+        uint width = (uint)lighting.ShadowWidth, height = (uint)lighting.ShadowHeight;
         int layers = lighting.DirectLights.Lights.Where(light => lighting.LocalShadows.ContainsKey(light.Id))
             .Sum(light => LocalShadowLayerCount(light, lighting.LocalShadows[light.Id]));
         int valueBytes = checked(LocalShadowBaseBytes(lighting) + lighting.LocalShadows.Values.Count(shadow => shadow.CascadeCount != 0 || shadow.PostCompatiblePcf) * RenderDirectionalShadow.CascadeParameterBytes);
         bool attributeFrames = scene.Materials.Any(material => material.AlphaCutoff is not null && StandardVertexColors(material)) ||
             _materialProgramLibrary?.Packages.Any(UsesForwardVertexAttributes) == true;
-        if (size > _deviceLimits.MaxImageDimension2D || layers > _deviceLimits.MaxImageArrayLayers)
-            throw new RenderContractException("FORWARD_LOCAL_SHADOW_DEVICE_EXTENT", $"Local shadow array needs {size}x{size} and {layers} layers, maxImageDimension2D={_deviceLimits.MaxImageDimension2D}, maxImageArrayLayers={_deviceLimits.MaxImageArrayLayers}.");
+        if (Math.Max(width, height) > _deviceLimits.MaxImageDimension2D || layers > _deviceLimits.MaxImageArrayLayers)
+            throw new RenderContractException("FORWARD_LOCAL_SHADOW_DEVICE_EXTENT", $"Local shadow array needs {width}x{height} and {layers} layers, maxImageDimension2D={_deviceLimits.MaxImageDimension2D}, maxImageArrayLayers={_deviceLimits.MaxImageArrayLayers}.");
         _localShadowTargets.TryGetValue(slot, out var previous);
-        if (previous?.Image is { } image && image.Width == size && image.Layers == layers &&
+        if (previous?.Image is { } image && image.Width == width && image.Height == height && image.Layers == layers &&
             previous.Values!.Bytes >= (ulong)valueBytes && (previous.HasAttributeFrames || !attributeFrames))
         {
             _activeLocalShadows = previous;
@@ -167,9 +167,9 @@ public sealed unsafe partial class ForwardRenderer
         {
             var oldImage = _resizeCandidate && _developmentDonor is { } donor
                 ? donor._localShadowTargets.GetValueOrDefault(donor._synchronousLightTarget)?.Image : null;
-            var retained = oldImage is not null && oldImage.Width == size && oldImage.Layers == layers
+            var retained = oldImage is not null && oldImage.Width == width && oldImage.Height == height && oldImage.Layers == layers
                 ? BorrowResizeImage(oldImage) : null;
-            CreateLocalShadowTarget(candidate, size, valueBytes, retained);
+            CreateLocalShadowTarget(candidate, width, height, valueBytes, retained);
         }
         catch
         {
@@ -250,12 +250,12 @@ public sealed unsafe partial class ForwardRenderer
     private static int LocalShadowLayerCount(RenderLight light, ForwardLightShadow shadow)
         => shadow.CascadeCount != 0 ? shadow.CascadeCount : light.Type == RenderLightType.Point ? 6 : 1;
 
-    private void CreateLocalShadowTarget(LocalShadowTarget target, uint size, int valueBytes, NativeImage? retained)
+    private void CreateLocalShadowTarget(LocalShadowTarget target, uint width, uint height, int valueBytes, NativeImage? retained)
     {
         EnsureLocalShadowLayout();
         var usage = ImageUsageFlags.DepthStencilAttachmentBit | ImageUsageFlags.SampledBit;
         if (_localShadowReadbackEnabled) usage |= ImageUsageFlags.TransferSrcBit;
-        var image = target.Image = retained ?? Image(size, size, _depthFormat, usage,
+        var image = target.Image = retained ?? Image(width, height, _depthFormat, usage,
             ImageAspectFlags.DepthBit, arrayLayers: (uint)target.Layers.Length, arrayView: true);
         for (uint layer = 0; layer < target.Layers.Length; layer++)
         {
@@ -267,7 +267,7 @@ public sealed unsafe partial class ForwardRenderer
             Created();
             var view = target.Views[layer];
             var createFramebuffer = new FramebufferCreateInfo { SType = StructureType.FramebufferCreateInfo, RenderPass = _shadowPass,
-                AttachmentCount = 1, PAttachments = &view, Width = size, Height = size, Layers = 1 };
+                AttachmentCount = 1, PAttachments = &view, Width = width, Height = height, Layers = 1 };
             CandidateCheck(_vk.CreateFramebuffer(_device, in createFramebuffer, null, out slice.Depth.Framebuffer), "CreateLocalShadowFramebuffer");
             Created();
             CreateShadowFrameBindings(slice, view, target.HasAttributeFrames);
@@ -387,7 +387,9 @@ public sealed unsafe partial class ForwardRenderer
                 continue;
             }
             float near = shadow.Near, far = shadow.Far;
-            Vector(values, offset, new(near, far, near * far, layer));
+            // A positive near*far retains the square layout. Rectangular receivers reconstruct
+            // that product and use the negative slot for height without another buffer read.
+            Vector(values, offset, new(near, far, shadow.HeightOverride is int h ? -h : near * far, layer));
             // The sign of map size selects disk PCF without changing the legacy descriptor layout.
             float encodedSize = shadow.Filter == ForwardLocalShadowFilter.Legacy ? shadow.MapSize : -shadow.MapSize;
             Vector(values, offset + 4, new(shadow.Bias, shadow.NormalBias, shadow.Radius, encodedSize));
@@ -436,7 +438,7 @@ public sealed unsafe partial class ForwardRenderer
             }
             else
             {
-                var matrix = ForwardLightShadow.SpotProjection(light, near, far);
+                var matrix = ForwardLightShadow.SpotProjection(light, near, far, shadow.Aspect);
                 Matrix(frame, 16, matrix);
                 Matrix(values, offset + 8, Matrix4x4.Transpose(matrix));
                 var layerTarget = target.Layers[layer++];
@@ -557,9 +559,10 @@ public sealed unsafe partial class ForwardRenderer
                     if (RecordShadowWork) _gpuProfileShadows.Add(new(light.Id, face, size, 0, 0) { Update = update });
                     continue;
                 }
+                uint height = (uint)(maps?[face].Size ?? shadow.MapHeight);
                 RecordShadow(input, target.Layers[layer].Depth, instances, size, light.Id, face,
-                    explicitMaps, maps?[face].Layers ?? uint.MaxValue, update);
-                if (_localShadowReadbackEnabled) target.Layers[layer].Depth.LastDrawnSize = size;
+                    explicitMaps, maps?[face].Layers ?? uint.MaxValue, update, height);
+                if (_localShadowReadbackEnabled) target.Layers[layer].Depth.LastDrawnSize = new(size, height);
             }
         }
         PrepareLocalShadowCommit();

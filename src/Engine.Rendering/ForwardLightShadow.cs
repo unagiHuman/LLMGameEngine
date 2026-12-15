@@ -8,6 +8,11 @@ public enum ForwardLocalShadowFilter { Legacy, Pcf, PcfSoft, Variance }
 public sealed record ForwardLightShadow(int MapSize = 512, float Bias = 0, float NormalBias = 0,
     float Radius = 1, float Near = .5f, float Far = 500)
 {
+    // MapSize remains the width and the default height of square maps.
+    internal int? HeightOverride { get; init; }
+    internal int MapHeight => HeightOverride ?? MapSize;
+    internal float Aspect => (float)MapSize / MapHeight;
+
     /// <summary>PCF uses a five-sample disk with bilinear, receiver-plane comparisons. PcfSoft is its r187 alias.</summary>
     public ForwardLocalShadowFilter Filter { get; init; }
     /// <summary>Optional world-to-device shadow matrix for a directional light. Use an orthographic projection and Pcf or PcfSoft.</summary>
@@ -118,6 +123,8 @@ public sealed record ForwardLightShadow(int MapSize = 512, float Bias = 0, float
 
     internal void Validate(RenderLight light, bool deviceBudget = false)
     {
+        if (MapHeight != MapSize && (CascadeCount != 0 || PostCompatiblePcf))
+            throw new RenderContractException("FORWARD_LOCAL_SHADOW_MAP_SIZE", "Cascade and post-compatible PCF maps must be square.");
         if (PostCompatiblePcf) ValidatePostCompatiblePcf();
         if (ExplicitCascades is { } authored)
         {
@@ -153,8 +160,8 @@ public sealed record ForwardLightShadow(int MapSize = 512, float Bias = 0, float
         }
         else if (DirectionalProjection is not null)
             throw new RenderContractException("FORWARD_LOCAL_SHADOW_LIGHT_TYPE", $"DirectionalProjection is only available for directional lights, not '{light.Id}'.");
-        if (deviceBudget ? MapSize < 1 : !ValidMapSize(MapSize))
-            throw new RenderContractException("FORWARD_LOCAL_SHADOW_MAP_SIZE", $"Light '{light.Id}' requires a power-of-two map size from 16 to 4096.");
+        if (deviceBudget ? MapSize < 1 || MapHeight < 1 : !ValidMapSize(MapSize) || MapHeight != MapSize)
+            throw new RenderContractException("FORWARD_LOCAL_SHADOW_MAP_SIZE", deviceBudget ? $"Light '{light.Id}' requires positive dimensions, got {MapSize}x{MapHeight}." : $"Light '{light.Id}' requires a power-of-two map size from 16 to 4096.");
         if (!float.IsFinite(Bias) || !float.IsFinite(NormalBias) || !float.IsFinite(Radius) || Radius is < 0 or > 8 ||
             !float.IsFinite(Near) || !float.IsFinite(Far) || Near <= 0 || Far <= Near ||
             !float.IsFinite(Far * Near) || !float.IsFinite(Far / (Far - Near)) ||
@@ -182,10 +189,10 @@ public sealed record ForwardLightShadow(int MapSize = 512, float Bias = 0, float
 
     private static bool ValidAxis(Vector3 axis) => axis.LengthSquared() >= 1e-12f && float.IsFinite(axis.LengthSquared());
 
-    internal static Matrix4x4 SpotProjection(RenderLight light, float near, float far)
+    internal static Matrix4x4 SpotProjection(RenderLight light, float near, float far, float aspect = 1)
     {
         var up = MathF.Abs(light.Direction.Y) > .99f ? Vector3.UnitZ : Vector3.UnitY;
-        var projection = Matrix4x4.CreatePerspectiveFieldOfView(2 * light.OuterRadians, 1, near, far);
+        var projection = Matrix4x4.CreatePerspectiveFieldOfView(2 * light.OuterRadians, aspect, near, far);
         projection.M22 = -projection.M22;
         return Matrix4x4.CreateLookTo(light.Position, light.Direction, up) * projection;
     }

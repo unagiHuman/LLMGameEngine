@@ -2,11 +2,22 @@ namespace Engine.Rendering;
 
 public static partial class MaterialShaderAuthoring
 {
+    internal const string RectangularShadowMarker = "rSm_";
     internal const string ThreeSoftSpotMarker = "sSp_";
+
+    private static string SquareShadowSource(string source)
+    {
+        string square = System.Text.RegularExpressions.Regex.Replace(source,
+            @"(?m)^    // BEGIN RECTANGULAR (SLOPE|HEIGHT)\r?\n[\s\S]*?^    // END RECTANGULAR \1\r?\n", "");
+        return square.Replace("int2 size = int2(int(abs(settings.w)));", "int size = int(abs(settings.w));", StringComparison.Ordinal)
+            .Replace("int2 size,", "int size,", StringComparison.Ordinal)
+            .Replace("float3 down, int2 size)", "float3 down, int size)", StringComparison.Ordinal)
+            .Replace("abs(planeDistance) * size.x,", "abs(planeDistance) * size,", StringComparison.Ordinal);
+    }
 
     // Only a cooked Three spot receiver opts in. Keep the native Forward PCF/PcfSoft
     // alias and previously saved light sources intact.
-    private static (string Surface, string Lights) ApplyThreeSoftSpot(string surface, string lights)
+    private static (string Surface, string Lights) ApplyThreeSoftSpot(string surface, string lights, bool rectangular)
     {
         const string normal = "float3 geometricNormal=normalizedOr(i.normal,float3(0,0,1));";
         const string receiver = "float3 receiver = world + normal * settings.y;";
@@ -25,7 +36,7 @@ public static partial class MaterialShaderAuthoring
             "_engineSpotNormal=i.normal;" + normal, StringComparison.Ordinal);
         string body = lights[start..projection].Replace(receiver,
             "float3 receiver = world + (lightType == 2 ? _engineSpotNormal : normal) * settings.y;", StringComparison.Ordinal);
-        return (surface, lights[..start] + SoftSpot + "\n" + body + project +
+        return (surface, lights[..start] + (rectangular ? SoftSpot.Replace("int size", "int2 size", StringComparison.Ordinal) : SoftSpot) + "\n" + body + project +
             "\n        if (lightType == 2) return _engineSoftSpot(projected, firstLayer, size, settings.x);" +
             lights[(projection + project.Length)..]);
     }
