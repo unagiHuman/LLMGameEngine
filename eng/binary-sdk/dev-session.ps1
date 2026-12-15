@@ -32,6 +32,41 @@ function Is-Alive($state) {
     } catch {return $false}
     finally {if($process){$process.Dispose()}}
 }
+# Only fixed sessions have a reproducible simulation time. Keep references to the
+# actual files, so a changed comparison image cannot silently become a cache miss.
+function Save-FixedCapture($result,$command,$state,$source) {
+    if(!$result.capture -or !$source){return}
+    $batch=[bool]$command.views
+    if($batch){
+        $rows=@(Import-Csv -LiteralPath (Join-Path $result.capture 'captures.tsv') -Delimiter "`t")
+    }else{
+        $rows=@([pscustomobject]@{view=$command.view;tick=0})
+    }
+    $start=$state.fixedTick
+    for($i=0;$i -lt $rows.Count;$i++){
+        $row=$rows[$i]
+        # captures.tsv holds offsets from the request, while host timings use absolute ticks.
+        $tick=if($batch -and $result.captureTiming.views.Count -eq $rows.Count){
+            [long]$result.captureTiming.views[$i].tick
+        }else{$start+[long]$row.tick}
+        $state.fixedTick=$tick
+        if($row.view -cnotmatch '\A[A-Za-z0-9_-]{1,64}\z'){continue}
+        if($batch -and $row.file -cnotmatch '\Atick-[0-9]+-view-[A-Za-z0-9_-]{1,64}\.(ppm|png)\z'){throw 'Unexpected capture file'}
+        $path=if($batch){Join-Path $result.capture $row.file}else{$result.capture}
+        if($path.EndsWith('.png',[StringComparison]::OrdinalIgnoreCase)){
+            $image=[Drawing.Image]::FromFile($path)
+            try{$size="$($image.Width)x$($image.Height)"}finally{$image.Dispose()}
+        }else{
+            $reader=[IO.File]::OpenText($path)
+            try{
+                if($reader.ReadLine() -cne 'P6' -or $reader.ReadLine() -cnotmatch '^(\d+) (\d+)$'){throw 'Unexpected PPM header'}
+                $size="$($Matches[1])x$($Matches[2])"
+            }finally{$reader.Dispose()}
+        }
+        $entry=@{source=$source;view=$row.view;tick=$tick;size=$size;path=$path;sha256=(Get-FileHash -LiteralPath $path).Hash}
+        Write-Atomic (Join-Path $index "$size-$tick-$($row.view).json") ($entry|ConvertTo-Json -Compress)
+    }
+}
 function One-Line([string]$value) {
     ($value -replace '\s+',' ').Trim()
 }
@@ -377,6 +412,15 @@ if($Action -ceq 'serve') {
     try {
         $manifest=ConvertFrom-Json -InputObject ([IO.File]::ReadAllText((Join-Path $gamePath 'game-sdk-manifest.json')))
         $state.templateId=$manifest.templateId
+        if($manifest.templateId -ceq 'game-skeleton-v1' -and $null -ne $FixedTick -and !$ProductPacing){
+            $state.fixedTick=$FixedTick
+            if($env:ENGINE_DELIVERY_SESSION -ine $session){
+                $index=Join-Path $gamePath '.runs/dev-captures'
+                foreach($dir in (Join-Path $gamePath '.runs'),$index){
+                    if([IO.Directory]::CreateDirectory($dir).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'GAME_PRODUCT_SOURCE_LINK'}
+                }
+            }
+        }
         Write-Atomic $statePath ($state|ConvertTo-Json -Compress)
         $start=[Diagnostics.ProcessStartInfo]::new();$start.FileName=(Get-Command pwsh -CommandType Application).Source;$start.UseShellExecute=$false;$start.CreateNoWindow=$true
         $start.WorkingDirectory=(Get-Location).ProviderPath
@@ -409,6 +453,7 @@ if($Action -ceq 'serve') {
                 if($null -ne $line){
                     [IO.File]::AppendAllText($log,$line+[Environment]::NewLine)
                     if($line.StartsWith('GAME_DEV_READY:')){$state.state='ready';Write-Atomic $statePath ($state|ConvertTo-Json -Compress)}
+                    if($pending -and $line -cmatch '^GAME_DEV_CAPTURE_SOURCE ([a-f0-9]{64})$'){$pendingSource=$Matches[1]}
                     if($state.state -ceq 'starting' -and $line.StartsWith('GAME_DEV_RESULT ')){
                         $startup=$line.Substring(16)|ConvertFrom-Json -AsHashtable
                         if($startup.mode -ceq 'rejected'){
@@ -424,6 +469,13 @@ if($Action -ceq 'serve') {
                         foreach($field in @('buildMs','startMs','captureCommandMs')){if(-not $result.ContainsKey($field)){$result[$field]=$null}}
                         $result.sessionTiming=@{requestReceivedUtcTicks=$pendingReceived;childDispatchedUtcTicks=$pendingDispatched;resultReceivedUtcTicks=[DateTime]::UtcNow.Ticks}
                         Complete-PngCapture $result $pendingPng $pendingRaw $pendingBatch
+                        if($index -and $result.capture -and $pendingSource){
+                            try{
+                                Save-FixedCapture $result $request.command $state $pendingSource
+                                Write-Atomic $statePath ($state|ConvertTo-Json -Compress)
+                            }catch{$result.deliveryIndexError=$_.Exception.Message}
+                        }
+                        $pendingSource=$null
                         if($pendingReview -and $result.capture){Complete-CaptureReview $result $pendingView $pendingBatch $pendingReference $captureHistory $pendingReviewDetailed}
                         if($result.capture){$captureHistory.Add(@{path=$result.capture;view=$pendingView;batch=$pendingBatch})}
                         $pendingPng=$null;$pendingReview=$false;$pendingReviewDetailed=$false;$pendingReference=$null;$pendingView='default';$pendingBatch=$false
@@ -469,6 +521,9 @@ if($Action -ceq 'serve') {
                 $pendingPng=[string]$request.pngOutput;$pendingRaw=[string]$request.command.capture;$pendingBatch=[bool]$request.command.views
                 $pendingReview=[bool]$request.review;$pendingReviewDetailed=[bool]$request.reviewDetailed;$pendingReference=[string]$request.reviewReference
                 $pendingView=if($request.command.view){[string]$request.command.view}else{'default'}
+                if($index -and ($pendingBatch -or $request.command.view)){
+                    $request.command | Add-Member -NotePropertyName recordCaptureSource -NotePropertyValue $true
+                }
                 $child.StandardInput.WriteLine(($request.command|ConvertTo-Json -Depth 20 -Compress));$child.StandardInput.Flush();$pendingDispatched=[DateTime]::UtcNow.Ticks
                 if($request.command.command -ceq 'stop'){$state.state='stopping';Write-Atomic $statePath ($state|ConvertTo-Json -Compress)}
             }

@@ -2,8 +2,9 @@
 [CmdletBinding()]
 param([string]$Project='.',[ValidateSet('CoreCLR','NativeAOT','Wasm')][string]$Runtime='CoreCLR',
       [string]$OutputDirectory,[string]$Dotnet,[string]$BinaryLog,[string]$EmsdkRoot,[string]$CookedDirectory,[string]$PreviousCookedDirectory,[switch]$ShaderIteration,[switch]$Development,[string]$AuthoringDirectory,
-      [switch]$DetailedOutput)
+      [switch]$DetailedOutput,[switch]$DeliveryBuild)
 $ErrorActionPreference='Stop'
+if($DeliveryBuild -and ($Runtime -cne 'NativeAOT' -or $Development)){throw 'Delivery requires a NativeAOT product.'}
 $buildClock=[Diagnostics.Stopwatch]::StartNew();$buildMark=0.0
 function Write-BuildTiming([string]$name){if($env:ENGINE_BUILD_TIMING -eq '1'){$now=$buildClock.Elapsed.TotalMilliseconds;Write-Host ('GAME_BUILD_TIMING {0} {1:F3}ms' -f $name,($now-$script:buildMark));$script:buildMark=$now}}
 function Open-AuthorIdentity([string]$generated,[string]$gameDirectory){
@@ -284,15 +285,22 @@ try {
             $forbidden=@(Get-ChildItem -LiteralPath $output -File -Recurse | Where-Object {$_.Name -match '^(Microsoft\.CodeAnalysis|Engine\.Rendering\.Live|RenderLiveCompiler|slang-worker|Engine\.AuthorShaderCook|author-shader-cook)'})
             if($forbidden.Count){throw ('GAME_SHADER_AUTHOR_PACKAGE: development tools in product: '+($forbidden.Name -join ', '))}
         }
-        if(-not $Development){[ordered]@{schemaVersion=1;receiptKind='build-product';distributionValidated=$false;gameName=$gameName;runtime=$Runtime;profile=$binding.profileId;
+        if(-not $Development){
+            # Delivery compares the entire staged tree, including fixed SDK shaders.
+            if($DeliveryBuild){
+                . (Join-Path $sdk 'distribution-product.ps1')
+                $inventory=(Get-DistributionProductIdentity $output).files
+            }else{$inventory=@(Get-GameProductFiles $output)}
+            [ordered]@{schemaVersion=1;receiptKind='build-product';distributionValidated=$false;gameName=$gameName;runtime=$Runtime;profile=$binding.profileId;
             sdkManifestSha256=$binding.manifestSha256;sourceFingerprint=$sourceAfter;
-            files=@(Get-GameProductFiles $output)} | ConvertTo-Json -Depth 6 |
+            files=$inventory} | ConvertTo-Json -Depth 6 |
             Set-Content -LiteralPath (Join-Path $output 'game-product.json') -Encoding utf8}
         else{Write-Host 'GAME_DEVELOPMENT_NOT_RELEASABLE: no product receipt; launch only through the development host.'}
         Write-BuildTiming 'product-inventory'
         # A normal launch shows the UI, which --capture hides. Run the product's first frame (tick 0, 1280x720, with the UI)
         # through the CPU checks so a UI or render-contract exception stops the build instead of the first normal launch.
-        if(-not $Development -and $Runtime -cne 'Wasm' -and $manifest.templateId -ceq 'game-skeleton-v1' -and
+        # The minimal delivery wrapper launches the staged executable once itself.
+        if(-not $DeliveryBuild -and -not $Development -and $Runtime -cne 'Wasm' -and $manifest.templateId -ceq 'game-skeleton-v1' -and
             [IO.File]::ReadAllText((Join-Path $gameRoot 'Program.cs')).Contains('"--first-frame"')){
             $frameOut=$output+'.first-frame.out.log';$frameErr=$output+'.first-frame.err.log';$oldShaders=$env:MINIGAME_SHADERS
             try{

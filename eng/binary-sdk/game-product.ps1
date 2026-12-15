@@ -284,7 +284,10 @@ function Get-GameSourceFingerprint([string]$Game,[string]$IgnoreRelativePath='',
         if($IgnoreRelativePath -and $relative -ceq $IgnoreRelativePath){continue}
         $relative+':'+(Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
     }
-    $bytes=[Text.Encoding]::UTF8.GetBytes((($lines | Sort-Object -CaseSensitive) -join "`n"))
+    Get-GameSourceDigest $lines
+}
+function Get-GameSourceDigest([string[]]$Lines) {
+    $bytes=[Text.Encoding]::UTF8.GetBytes((($Lines | Sort-Object -CaseSensitive) -join "`n"))
     [Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData($bytes))
 }
 function Get-GameProductFiles([string]$Product) {
