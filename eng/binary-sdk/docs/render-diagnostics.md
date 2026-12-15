@@ -744,6 +744,12 @@ API: `Engine.Gameplay.GameHost`
 
 Example: [skeleton-stream-techniques](../examples/skeleton-stream-techniques/README.md)
 
+## THREE_CAPABILITIES_UNSUPPORTED
+
+The playback GPU does not meet the renderer limits saved by the Windows game-three Cook. Check the reported property, required value and device value. Re-Cook for this adapter. A stronger device keeps the original values for scene branching.
+
+`THREE_CAPABILITIES_FORMAT` indicates invalid saved limits. Rebuild the product. For `THREE_CAPABILITIES_UNAVAILABLE` or `THREE_CAPABILITIES_CHANGED`, restart Cook with a stable Forward adapter.
+
 ## THREE_DATA_BUDGET
 
 Three Cook uses the available bytes of the largest device-local heap for scene input, Canvas and native memory. `DEVICE_BUDGET_INPUT`, `THREE_TEXTURE_BUDGET` and `THREE_CANVAS_SIZE` report the requested resource and bytes. Check the image dimension or layer limit, free memory or remove a lower `skeleton-three-data-budget.txt` limit and rebuild or restart. Runtime allocation checks still account for active owners and upload staging.
@@ -1117,7 +1123,7 @@ The Shader compiler or package check found a missing tool, invalid product, unsu
 
 Fix: Read the first Cook diagnostic, use the pinned SDK and matching target, and trim the named nodes or resources when a budget is exceeded. Regenerate the shader and keep the binary and reflection from one Cook.
 
-For `game-three`, `AUTHORING_COOK_CACHE_CAPACITY` reports the required cache bytes and available device memory. The cache has no separate entry quota on a Forward device. `SHADER_PRODUCT_BUDGET` names the program, file size and applicable shader limit. Give the material a name to locate it. The saved shader IR contract still applies.
+For `game-three`, `AUTHORING_COOK_CACHE_CAPACITY` reports the required cache bytes and available device memory. The cache has no separate entry quota on a Forward device. `SHADER_PRODUCT_BUDGET` names the program, file size and applicable shader limit. Give the material a name to locate it. Extended IR budget schemas 60 and 61 allow more than 2 MiB. Use a matching reader for post package 2 and material packages 33–64. Check explicit input and archive budgets before retrying.
 
 API: `Engine.Rendering.Vulkan.ShaderDevelopmentCooker`
 

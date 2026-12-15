@@ -183,6 +183,17 @@ public sealed class ShaderProgram
     public ShaderStage Stage { get; }
     public ShaderCapacity Capacity {get;}
     public long InputBudgetBytes {get;}
+    internal const int LegacyInputBytes = 2 << 20;
+    internal const int ExtendedBudgetSchema = 60, ExtendedMaterialBudgetSchema = 61;
+    internal bool ExtendedBudget => InputBudgetBytes > LegacyInputBytes;
+    private long AutomaticLimit { get; }
+    private long ConstructionBudget => Math.Max(AutomaticLimit, InputBudgetBytes);
+    internal static void ValidateInputBudget(ShaderCapacity capacity, long bytes)
+    {
+        if (!Enum.IsDefined(capacity) || bytes < 1 ||
+            bytes > (capacity == ShaderCapacity.DeviceBudget ? Array.MaxLength : LegacyInputBytes))
+            throw new RenderContractException("SHADER_INPUT_BUDGET", $"Invalid {capacity} shader file budget: {bytes} bytes.");
+    }
     public bool UsesDeviceMaterialAbi {get;}
     public int IrSchemaVersion => ThreeShadowCoverage is not null ? ThreeCutoutSchema : SurfaceOutputs?.Raster is not null ? ShaderRasterOutputs.Schema : SurfaceOutputs?.ThreePbrFactors is not null ? ThreePbrFactorsSchema : SurfaceOutputs?.Physical is not null ? ShaderPhysicalSurfaceOutputs.Schema : SurfaceOutputs?.FragmentDepth is not null ? 55 : UsesGlslRuntimeControl ? ShaderGlslControl.SchemaVersion : UsesGlslTypedNumeric ? ShaderGlslTypedNumeric.SchemaVersion : LegacyIrSchemaVersion;
     internal const int ThreeCutoutSchema = 58;
@@ -215,7 +226,8 @@ public sealed class ShaderProgram
     internal static bool IsGlslPassDispatchInput(ShaderParameter p) => p.Kind == "input" &&
         p.Semantic == ShaderSemantic.None && (p.Name, p.Type) is
         ("uv", ShaderValueType.Float2) or (GlslPassFragCoordinate or GlslPassRowCoordinate, ShaderValueType.Float4) or ("glslResolution", ShaderValueType.Float2);
-    internal int BudgetSchemaVersion => UsesDeviceMaterialAbi?35:Capacity==ShaderCapacity.DeviceBudget?34:ColorOutputEncoding==ColorOutputEncoding.DisplaySrgb?37:SemanticSchemaVersion;
+    internal int BudgetSchemaVersion => ExtendedBudget ? (UsesDeviceMaterialAbi ? ExtendedMaterialBudgetSchema : ExtendedBudgetSchema) :
+        UsesDeviceMaterialAbi?35:Capacity==ShaderCapacity.DeviceBudget?34:ColorOutputEncoding==ColorOutputEncoding.DisplaySrgb?37:SemanticSchemaVersion;
     public ColorOutputEncoding ColorOutputEncoding { get; }
     public ShaderNumericChecks NumericChecks { get; }
     // Private diagnostic products are verified with this same in-memory program.
@@ -296,7 +308,7 @@ public sealed class ShaderProgram
         bool usesOutlinedComputeValidation=false, bool usesComputeConstantProofs=false,string[]? outlinedComputeNativeFunctions=null,
         ShaderComponentDeclaration[]? componentDeclarations=null,ShaderCapacity capacity=ShaderCapacity.Standard,long inputBudgetBytes=2097152,bool usesDeviceMaterialAbi=false,ColorOutputEncoding colorOutputEncoding=ColorOutputEncoding.SceneLinear,ShaderDiagnostic[]? authoringWarnings=null,ShaderNumericChecks numericChecks=ShaderNumericChecks.PerNode,ShaderGraphFunction[]? graphFunctions=null,int? vertexNormalNodeId=null,
         ShaderSourceSpan? glslVertexSource=null,ShaderGlslVarying[]? glslVaryings=null,bool marksVertexUniforms=false,float? displacementBound=null,ShaderSourceSpan? glslTranslucentSource=null,ShaderSourceSpan? glslPassSource=null,bool usesGlslPostView=false,NumericTextureLayout numericTarget=default,
-        ShaderProgram? threeShadowCoverage = null)
+        ShaderProgram? threeShadowCoverage = null, bool automaticBudget = false)
     {
         if(glslTranslucentSource is not null&&(stage!=ShaderStage.Fragment||surfaceOutputs is null||surfaceOutputs.Temporal is not null||
             !MaterialShaderAuthoring.IsPremultipliedEntry(entry)||MaterialShaderAuthoring.IsTemporalEntry(entry)))
@@ -318,7 +330,13 @@ public sealed class ShaderProgram
         this.authoringWarnings=authoringWarnings?.ToArray()??[];
         Capacity=capacity;InputBudgetBytes=inputBudgetBytes;UsesDeviceMaterialAbi=usesDeviceMaterialAbi;
         if(usesDeviceMaterialAbi&&(capacity!=ShaderCapacity.DeviceBudget||stage!=ShaderStage.Fragment||surfaceOutputs is null))throw new RenderContractException("SHADER_MATERIAL_DEVICE_ABI");
-        if(!Enum.IsDefined(capacity)||inputBudgetBytes is <1 or >2097152)throw new RenderContractException("SHADER_INPUT_BUDGET");
+        ValidateInputBudget(capacity, inputBudgetBytes);
+        // Keep the historical serialization and dependency keys for small implicit Three graphs.
+        if (automaticBudget && inputBudgetBytes > LegacyInputBytes)
+        {
+            AutomaticLimit = inputBudgetBytes;
+            InputBudgetBytes = LegacyInputBytes;
+        }
         if(!Enum.IsDefined(stage))throw ShaderErrors.Fail("SHADER_STAGE_UNSUPPORTED","Unknown Shader stage.");
         if(usesOutlinedComputeValidation&&stage!=ShaderStage.Compute)throw ShaderErrors.Fail("SHADER_COMPUTE_VALIDATION_STAGE","Outlined Compute validation requires the Compute stage.",actual:stage.ToString());
         string[] selected=outlinedComputeNativeFunctions is null?[]:outlinedComputeNativeFunctions.ToArray();
@@ -375,8 +393,30 @@ public sealed class ShaderProgram
         if (threeShadowCoverage is { } coverage && (!CanPairThreeCutout(coverage) || !UsesGlslRuntimeControl))
             throw ShaderErrors.Fail("SHADER_GLSL_CUTOUT_PAIR", "Color and shadow cutout programs must use the same material bindings and compatible fragment outputs.");
         ThreeShadowCoverage = threeShadowCoverage;
-        CanonicalJson = ShaderJson.Write(this); if(capacity==ShaderCapacity.DeviceBudget)RenderDeclarationBudget.Check(System.Text.Encoding.UTF8.GetByteCount(CanonicalJson),inputBudgetBytes); IrSha256 = ShaderTypes.Hash(CanonicalJson);
+        CanonicalJson = ShaderJson.Write(this);
+        if (capacity == ShaderCapacity.DeviceBudget)
+        {
+            int bytes = System.Text.Encoding.UTF8.GetByteCount(CanonicalJson);
+            if (AutomaticLimit > 0 && (bytes > LegacyInputBytes || threeShadowCoverage?.ExtendedBudget == true))
+            {
+                InputBudgetBytes = AutomaticLimit;
+                CanonicalJson = ShaderJson.Write(this);
+                bytes = System.Text.Encoding.UTF8.GetByteCount(CanonicalJson);
+            }
+            RenderDeclarationBudget.Check(bytes, InputBudgetBytes);
+        }
+        IrSha256 = ShaderTypes.Hash(CanonicalJson);
     }
+
+    // The generated source or SPIR-V can outgrow a small IR. Only an implicit budget may be promoted.
+    internal bool CanExpand => AutomaticLimit > InputBudgetBytes;
+    internal ShaderProgram ExpandForCook() => !CanExpand ? this :
+        new ShaderProgram(EntryPoint, OutputNodeId, nodes, nativeFunctions, Stage, resources, SurfaceOutputs, ComputePairOutputs,
+            UsesOutlinedComputeValidation, UsesComputeConstantProofs, outlinedComputeNativeFunctions,
+            HasComponentAuthoringMetadata ? componentDeclarations : null, Capacity, AutomaticLimit, UsesDeviceMaterialAbi,
+            ColorOutputEncoding, authoringWarnings, NumericChecks, graphFunctions, VertexNormalNodeId, GlslVertexSource,
+            glslVaryings, MarksVertexUniforms, DisplacementBound, GlslTranslucentSource, GlslPassSource, UsesGlslPostView,
+            NumericTarget, ThreeShadowCoverage) { DevelopmentCheckedFunction = DevelopmentCheckedFunction };
 
     internal bool CanPairThreeCutout(ShaderProgram coverage) =>
         coverage.ThreeShadowCoverage is null && UsesDeviceMaterialAbi && coverage.UsesDeviceMaterialAbi &&
@@ -393,7 +433,7 @@ public sealed class ShaderProgram
     internal ShaderProgram WithThreeShadowCoverage(ShaderProgram? coverage, ShaderDiagnostic? notice = null)
         => new(EntryPoint, OutputNodeId, nodes, nativeFunctions, Stage, resources, SurfaceOutputs,
             componentDeclarations: HasComponentAuthoringMetadata ? componentDeclarations : null,
-            capacity: Capacity, inputBudgetBytes: InputBudgetBytes, usesDeviceMaterialAbi: UsesDeviceMaterialAbi,
+            capacity: Capacity, inputBudgetBytes: ConstructionBudget, automaticBudget: CanExpand, usesDeviceMaterialAbi: UsesDeviceMaterialAbi,
             authoringWarnings: notice is null ? authoringWarnings :
                 [.. authoringWarnings.Where(d => !ShaderAuthoringInspection.IsEager(d)), notice],
             numericChecks: NumericChecks, graphFunctions: graphFunctions, glslVaryings: glslVaryings,
@@ -409,19 +449,19 @@ public sealed class ShaderProgram
     internal ShaderProgram WithColorOutputEncoding(ColorOutputEncoding encoding)
         => new(EntryPoint, OutputNodeId, nodes, nativeFunctions, Stage, resources, SurfaceOutputs, ComputePairOutputs,
             UsesOutlinedComputeValidation, UsesComputeConstantProofs, outlinedComputeNativeFunctions,
-            HasComponentAuthoringMetadata ? componentDeclarations : null, Capacity, InputBudgetBytes, UsesDeviceMaterialAbi, encoding, authoringWarnings, NumericChecks, graphFunctions,VertexNormalNodeId,GlslVertexSource,glslVaryings,MarksVertexUniforms,DisplacementBound,GlslTranslucentSource,GlslPassSource,UsesGlslPostView,NumericTarget);
+            HasComponentAuthoringMetadata ? componentDeclarations : null, Capacity, ConstructionBudget, UsesDeviceMaterialAbi, encoding, authoringWarnings, NumericChecks, graphFunctions,VertexNormalNodeId,GlslVertexSource,glslVaryings,MarksVertexUniforms,DisplacementBound,GlslTranslucentSource,GlslPassSource,UsesGlslPostView,NumericTarget, automaticBudget: CanExpand);
     internal ShaderProgram WithNumericChecks(ShaderNumericChecks checks, string? developmentCheckedFunction = null)
-        => new(EntryPoint, OutputNodeId, nodes, nativeFunctions, Stage, resources, SurfaceOutputs, ComputePairOutputs, UsesOutlinedComputeValidation, UsesComputeConstantProofs, outlinedComputeNativeFunctions, HasComponentAuthoringMetadata ? componentDeclarations : null, Capacity, InputBudgetBytes, UsesDeviceMaterialAbi, ColorOutputEncoding, authoringWarnings, checks, graphFunctions,VertexNormalNodeId,GlslVertexSource,glslVaryings,MarksVertexUniforms,DisplacementBound,GlslTranslucentSource,GlslPassSource,UsesGlslPostView,NumericTarget,
-            threeShadowCoverage: ThreeShadowCoverage?.WithNumericChecks(checks, developmentCheckedFunction))
+        => new(EntryPoint, OutputNodeId, nodes, nativeFunctions, Stage, resources, SurfaceOutputs, ComputePairOutputs, UsesOutlinedComputeValidation, UsesComputeConstantProofs, outlinedComputeNativeFunctions, HasComponentAuthoringMetadata ? componentDeclarations : null, Capacity, ConstructionBudget, UsesDeviceMaterialAbi, ColorOutputEncoding, authoringWarnings, checks, graphFunctions,VertexNormalNodeId,GlslVertexSource,glslVaryings,MarksVertexUniforms,DisplacementBound,GlslTranslucentSource,GlslPassSource,UsesGlslPostView,NumericTarget,
+            threeShadowCoverage: ThreeShadowCoverage?.WithNumericChecks(checks, developmentCheckedFunction), automaticBudget: CanExpand)
         { DevelopmentCheckedFunction = developmentCheckedFunction };
 
     internal ShaderProgram WithNumericTextures(ShaderResourceBinding[] bindings, NumericTextureLayout target)
         => new(EntryPoint, OutputNodeId, nodes, nativeFunctions, Stage, bindings, SurfaceOutputs, ComputePairOutputs,
             UsesOutlinedComputeValidation, UsesComputeConstantProofs, outlinedComputeNativeFunctions,
-            HasComponentAuthoringMetadata ? componentDeclarations : null, Capacity, InputBudgetBytes,
+            HasComponentAuthoringMetadata ? componentDeclarations : null, Capacity, ConstructionBudget,
             UsesDeviceMaterialAbi, ColorOutputEncoding, authoringWarnings, NumericChecks, graphFunctions,
             VertexNormalNodeId, GlslVertexSource, glslVaryings, MarksVertexUniforms, DisplacementBound,
-            GlslTranslucentSource, GlslPassSource, UsesGlslPostView, target);
+            GlslTranslucentSource, GlslPassSource, UsesGlslPostView, target, automaticBudget: CanExpand);
     internal ShaderProgram WithGlslPostView()
         => new(EntryPoint, OutputNodeId, nodes, nativeFunctions, Stage, resources, SurfaceOutputs, ComputePairOutputs,
             UsesOutlinedComputeValidation, UsesComputeConstantProofs, outlinedComputeNativeFunctions, null,
@@ -442,9 +482,9 @@ public sealed class ShaderProgram
     private ShaderProgram WithSurfaceOutputs(ShaderSurfaceOutputs surface)
         => new(EntryPoint, OutputNodeId, nodes, nativeFunctions, Stage, resources, surface, ComputePairOutputs,
             UsesOutlinedComputeValidation, UsesComputeConstantProofs, outlinedComputeNativeFunctions,
-            HasComponentAuthoringMetadata ? componentDeclarations : null, Capacity, InputBudgetBytes, UsesDeviceMaterialAbi,
+            HasComponentAuthoringMetadata ? componentDeclarations : null, Capacity, ConstructionBudget, UsesDeviceMaterialAbi,
             ColorOutputEncoding, AuthoringWarnings, NumericChecks, graphFunctions, VertexNormalNodeId, GlslVertexSource,
-            glslVaryings, MarksVertexUniforms, DisplacementBound, GlslTranslucentSource, GlslPassSource, UsesGlslPostView, NumericTarget)
+            glslVaryings, MarksVertexUniforms, DisplacementBound, GlslTranslucentSource, GlslPassSource, UsesGlslPostView, NumericTarget, automaticBudget: CanExpand)
         { DevelopmentCheckedFunction = DevelopmentCheckedFunction };
     internal ShaderProgram WithGlslPass(ShaderNode[] restoredNodes, ShaderSourceSpan origin)
         => new(EntryPoint, OutputNodeId, restoredNodes, nativeFunctions, Stage, resources, SurfaceOutputs, ComputePairOutputs,

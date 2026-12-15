@@ -116,6 +116,16 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
     }
     public ShaderCookProduct Cook(ShaderProgram program, RenderShaderKind kind, CancellationToken cancellation = default,bool packedBuffers=false)
     {
+        try { return CookPost(program, kind, cancellation, packedBuffers); }
+        catch (Exception error) when (program.CanExpand && ShaderProductLimits.NeedsLargerFile(error))
+        {
+            // A small graph can generate a large product. Recompute all hashes under the extended IR contract.
+            return CookPost(program.ExpandForCook(), kind, cancellation, packedBuffers);
+        }
+    }
+
+    private ShaderCookProduct CookPost(ShaderProgram program, RenderShaderKind kind, CancellationToken cancellation, bool packedBuffers)
+    {
         Own(); cancellation.ThrowIfCancellationRequested();
         string? subject = CacheBudget.IsThreeScene ? $"pass '{program.EntryPoint}' in ThreeScene.cs" : null;
         int? threeProductBytes = CacheBudget.HasThreeDevice ? CacheBudget.FileBytes : null;
@@ -189,6 +199,17 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
         => CookMaterial(fragment, rasterState, sceneLighting, localShadows, vertex, cancellation, screenData, authorMaterial: null);
 
     internal MaterialCookProduct CookMaterial(ShaderProgram fragment, ForwardRasterState rasterState, bool sceneLighting,
+        bool localShadows, ShaderProgram? vertex, CancellationToken cancellation, bool screenData, string? authorMaterial)
+    {
+        try { return CookMaterialProduct(fragment, rasterState, sceneLighting, localShadows, vertex, cancellation, screenData, authorMaterial); }
+        catch (Exception error) when ((fragment.CanExpand || vertex?.CanExpand == true) && ShaderProductLimits.NeedsLargerFile(error))
+        {
+            return CookMaterialProduct(fragment.ExpandForCook(), rasterState, sceneLighting, localShadows,
+                vertex?.ExpandForCook(), cancellation, screenData, authorMaterial);
+        }
+    }
+
+    private MaterialCookProduct CookMaterialProduct(ShaderProgram fragment, ForwardRasterState rasterState, bool sceneLighting,
         bool localShadows, ShaderProgram? vertex, CancellationToken cancellation, bool screenData, string? authorMaterial)
     {
         Own(); cancellation.ThrowIfCancellationRequested();
@@ -405,7 +426,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
 #endif
             , program: program, postShadowInlining: GlslSpirvInlining.UsesPostShadow(program, kind),
             spirvPostprocessed: spirvPostprocessed, subject: subject);
-        var manifest = new PostShaderManifest(1, "slang-2026.19", HashFile(compiler), "spirv", "spirv_1_3", generated.Manifest!.BindingAbi,
+        var manifest = new PostShaderManifest(program.ExtendedBudget ? 2 : 1, "slang-2026.19", HashFile(compiler), "spirv", "spirv_1_3", generated.Manifest!.BindingAbi,
             "authoredMain", "main", program.IrSha256, HashFile(sourcePath), HashFile(binary), HashFile(binary + ".reflection.json"), ""){ComputePairOutputs=program.ComputePairOutputs};
         manifest = manifest with { CacheKey = PostShaderPackage.ComputeKey(manifest) };
         string path = Path.Combine(output, "package.json");
@@ -663,7 +684,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
             products.Insert(0, CompileEntry(entries[0], vertexPath));
         }
         var manifest = new MaterialShaderManifest(MaterialShaderPackage.SchemaFor(fragment,vertex,screenData), HashFile(compiler), MaterialShaderAuthoring.AbiFor(fragment,vertex), fragment.IrSha256, vertex.IrSha256, HashFile(sourcePath), products.ToArray(), ""){MaskedShadowVersion=masked?1:0,ShadowDepth=shadowDepth,SurfaceSourceSha256=surfaceHash,TextureSamplingVersion=IndependentTextureSampling.Version,FacingSourceSha256=facingHash,SceneLightSourceSha256=lightHashes,ColorShadowReceiver=receiver,ColorDepthSourceSha256=colorDepthHash,RasterOutputNames=MaterialShaderPackage.RasterNames(fragment)};
-        if (threeProductBytes > ShaderProductLimits.LegacyMaterialFileBytes)
+        if (threeProductBytes > ShaderProductLimits.LegacyMaterialFileBytes || fragment.ExtendedBudget || vertex.ExtendedBudget)
         {
             bool Large(string file) => new FileInfo(Path.Combine(output, file)).Length > ShaderProductLimits.LegacyMaterialFileBytes;
             if (Large("material.slang") || surfaceHash is not null && Large("surface.slang") ||

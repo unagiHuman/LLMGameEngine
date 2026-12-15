@@ -7,8 +7,10 @@ namespace Engine.Rendering.Vulkan;
 
 public sealed record MaterialShaderProduct(string Name,string Entry,string Stage,string BinarySha256,string ReflectionSha256);
 public sealed record MaterialShaderManifest(int SchemaVersion,string CompilerSha256,string BindingAbi,string FragmentIrSha256,string VertexIrSha256,string SourceSha256,MaterialShaderProduct[] Products,string CacheKey)
-{private int LegacySchema=>SchemaVersion is >=17 and <=32?SchemaVersion-16:SchemaVersion;
- internal int BaseSchema=>LegacySchema is >=1 and <=16?1+(LegacySchema-1)%4:LegacySchema;
+{
+ internal bool ExtendedBudget => SchemaVersion is >= 33 and <= 64;
+ private int LegacySchema => ExtendedBudget ? SchemaVersion - 32 : SchemaVersion;
+ internal int BaseSchema=>LegacySchema is >=1 and <=32?1+(LegacySchema-1)%4:LegacySchema;
  [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public int MaskedShadowVersion {get;init;}
  [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public ShadowDepthMode ShadowDepth {get;init;}
  [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] public ColorShadowReceiver ColorShadowReceiver {get;init;}
@@ -82,7 +84,7 @@ public sealed class MaterialShaderPackage
             { RasterOutputNames = RasterNames(fragment) },fragment,vertex,new(),"",new()) {DeclarationOnly=true};
     }
     internal static int SchemaFor(ShaderProgram fragment,ShaderProgram vertex,bool screenData)
-        =>(MaterialShaderAuthoring.UsesDeviceAbi(fragment)?(screenData?4:3):(screenData?2:1))+(MaterialSceneSampling.UsesScene(fragment)?12:fragment.HasGlslTranslucentMaterial?8:vertex.HasMaterialVertexInterface||fragment.HasMaterialVertexInterface?4:0)+(fragment.SurfaceOutputs?.Raster is null?0:16);
+        =>(MaterialShaderAuthoring.UsesDeviceAbi(fragment)?(screenData?4:3):(screenData?2:1))+(MaterialSceneSampling.UsesScene(fragment)?12:fragment.HasGlslTranslucentMaterial?8:vertex.HasMaterialVertexInterface||fragment.HasMaterialVertexInterface?4:0)+(fragment.SurfaceOutputs?.Raster is null?0:16)+(fragment.ExtendedBudget||vertex.ExtendedBudget?32:0);
     internal static string[]? RasterNames(ShaderProgram fragment) => fragment.SurfaceOutputs?.Raster is { } raster
         ? [raster.Color, ..raster.Additional().Select(output => output.Name)] : null;
     private MaterialShaderPackage(string path,MaterialShaderManifest m,ShaderProgram fragment,ShaderProgram vertex,Dictionary<string,SpirvAsset> binaries,string reflection,Dictionary<string,byte[]> files)
@@ -96,6 +98,8 @@ public sealed class MaterialShaderPackage
     {
         if (!fragment.CanDiagnoseGlslResult && vertex?.CanDiagnoseGlslResult != true)
             return this;
+        if (Fragment.ExtendedBudget && fragment.CanExpand) fragment = fragment.ExpandForCook();
+        if (Vertex.ExtendedBudget && vertex?.CanExpand == true) vertex = vertex.ExpandForCook();
         if (fragment.IrSha256 != Fragment.IrSha256 || vertex is not null && vertex.IrSha256 != Vertex.IrSha256)
             throw new RenderContractException("SHADER_DEV_MATERIAL_DIAGNOSTIC_SOURCE");
         return new(PackagePath, manifest, Fragment, Vertex, assets, Reflection, ownedFiles)
@@ -149,7 +153,8 @@ public sealed class MaterialShaderPackage
             throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
         if(m.MaskedShadowVersion is not(0 or 1)||m.TextureSamplingVersion is not(0 or 2)||m.BaseSchema is not(1 or 2 or 3 or 4)||m.CompilerSha256!=PostShaderPackage.CompilerBinarySha256||m.BindingAbi is not(MaterialShaderAuthoring.DeviceBindingAbi or MaterialShaderAuthoring.BindingAbi or MaterialShaderAuthoring.StraightAlphaSurfaceBindingAbi or MaterialShaderAuthoring.SurfaceBindingAbi or MaterialShaderAuthoring.BoundSurfaceBindingAbi or MaterialShaderAuthoring.ResourceSurfaceBindingAbi or MaterialShaderAuthoring.ShadowSurfaceBindingAbi or MaterialShaderAuthoring.CascadeShadowSurfaceBindingAbi or MaterialShaderAuthoring.FieldSurfaceBindingAbi or MaterialShaderAuthoring.MaskedSurfaceBindingAbi or MaterialShaderAuthoring.PremultipliedSurfaceBindingAbi or MaterialShaderAuthoring.PremultipliedTemporalBindingAbi)||m.Products is null||m.Products.Length!=(screenData?5:4)+m.MaskedShadowVersion+facingProducts+sceneLightProducts+depthProducts||!screenData&&m.SurfaceSourceSha256 is not null||screenData&&!RenderMath.Hash(m.SurfaceSourceSha256??""))throw new RenderContractException("MATERIAL_PACKAGE_CONTRACT");
         if(!RenderMath.Hash(m.FragmentIrSha256)||!RenderMath.Hash(m.VertexIrSha256)||!RenderMath.Hash(m.SourceSha256)||!RenderMath.Hash(m.CacheKey)||m.Products.Any(p=>p is null||!RenderMath.Hash(p.BinarySha256)||!RenderMath.Hash(p.ReflectionSha256)))throw new RenderContractException("MATERIAL_PACKAGE_HASH");
-        byte[] fragmentBytes=ReadOwned(Path.Combine(folder,"fragment.ir.json"),ShaderProductLimits.MaximumIrBytes),vertexBytes=ReadOwned(Path.Combine(folder,"vertex.ir.json"),ShaderProductLimits.MaximumIrBytes);
+        int irLimit = m.ExtendedBudget ? ShaderProductLimits.MaximumIrBytes : ShaderProgram.LegacyInputBytes;
+        byte[] fragmentBytes=ReadOwned(Path.Combine(folder,"fragment.ir.json"),irLimit),vertexBytes=ReadOwned(Path.Combine(folder,"vertex.ir.json"),irLimit);
         if(HashOwned("fragment.ir.json",fragmentBytes)!=m.FragmentIrSha256||HashOwned("vertex.ir.json",vertexBytes)!=m.VertexIrSha256)throw new RenderContractException("MATERIAL_PACKAGE_HASH");
         var fragment=diagnosticFragment??ReadIr(fragmentBytes);
         var vertex=diagnosticVertex??ReadIr(vertexBytes);
