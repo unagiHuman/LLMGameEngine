@@ -54,6 +54,10 @@ public sealed record RenderView2D(string Id, ForwardCamera Camera, RenderViewExt
     uint Layers = uint.MaxValue, bool ExcludeReaders = false)
 {
     internal bool DepthOnly { get; init; }
+    internal string? AttachmentGroup { get; init; }
+    internal bool Resume { get; init; }
+    internal int ColorCount { get; init; } = 1;
+    internal ThreeAttachmentClear? Clear { get; init; }
     internal RenderMsaaSamples Msaa { get; init; }
     // A cooked Three target with no write this frame. Its extent and ownership still apply.
     internal bool Hold { get; init; }
@@ -76,12 +80,15 @@ public enum RenderViewPlane
 }
 
 // Extent and format are part of the ownership proof. A resized view cannot read its old attachment.
+internal sealed record ThreeAttachmentClear(System.Numerics.Vector4?[] Colors, bool Depth);
+
 internal readonly record struct PreviousRenderView(RenderViewExtent Extent, RenderViewColorFormat Format);
 
 /// <summary>Connect a view image to a named shader sampler, or to standard base color when SampleName is null.</summary>
 public sealed record RenderViewMaterialInput(string MaterialId, string? SampleName, string ViewId,
     RenderViewPlane Plane = RenderViewPlane.Color)
 {
+    internal int ColorIndex { get; init; }
     /// <summary>Optional filtering for a named sampler. Linear depth requires a comparison shader.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public TextureFilter? Filter { get; init; }
@@ -93,6 +100,7 @@ public sealed record RenderViewMaterialInput(string MaterialId, string? SampleNa
 /// <summary>Connect one named post-process image input to a view produced by the same frame.</summary>
 public sealed record RenderViewPostInput(string PassId, string SampleName, string ViewId, RenderViewPlane Plane = RenderViewPlane.Color)
 {
+    internal int ColorIndex { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public TextureFilter? Filter { get; init; }
     internal bool UseFallback { get; init; }
@@ -531,7 +539,7 @@ public sealed class RenderViews
             var (width, height) = view.Extent.Resolve(outputWidth, outputHeight);
             if (width > maximum || height > maximum)
                 throw new RenderContractException("RENDER_VIEW_DIMENSION", $"{view.Id}: {width}x{height}, maximum {maximum}");
-            int pixelBytes = AttachmentPixelBytes(view.ColorFormat, view.Msaa);
+            int pixelBytes = checked(view.ColorCount * AttachmentPixelBytes(view.ColorFormat, view.Msaa));
             if ((long)width * height > (limit - bytes) / pixelBytes)
                 throw new RenderContractException("RENDER_VIEW_ATTACHMENT_BUDGET", $"{view.Id}: maximum {limit} bytes");
             bytes += (long)width * height * pixelBytes;

@@ -75,7 +75,7 @@ public static partial class THREE
 
         private Texture CanonTexture(Texture texture)
             => pingPongCanon.Count != 0 && texture is RenderTargetTexture color && pingPongCanon.TryGetValue(color.Target, out var written)
-                ? written.texture : texture;
+                ? written.textures[color.Location] : texture;
 
         /// <summary>Unroll the declared alternating writes. Each step gets a distinct graph destination;
         /// only the last step is stored as history for the first step of the next frame.</summary>
@@ -92,10 +92,10 @@ public static partial class THREE
                     material.SamplerNames.Any(name => TextureTarget(QuadSampler(pass, material, name)) == target);
                 if (!Reads(draw, b) || !Reads(declaration[i + 1], a)) continue;
                 if (a == b || a.type != b.type || a.format != b.format || a.depthTexture != null ||
-                    a.texture.generateMipmaps || a.textures.Count != 1 || b.textures.Count != 1 ||
+                    a.textures.Count != b.textures.Count || a.samples != b.samples ||
                     draw.Layout != declaration[i + 1].Layout)
                     throw new RenderContractException("THREE_TARGET_SWAP_LAYOUT",
-                        $"{draw.Id}: alternate two distinct single-color targets of equal size, type and sampler without mipmaps or depthTexture.");
+                        $"{draw.Id}: alternate two distinct targets of equal size, attachment count, samples, type and sampler without depthTexture.");
                 int end = i;
                 while (end < mainDraw && declaration[end].Material == material && (declaration[end].Target == a || declaration[end].Target == b))
                 {
@@ -107,7 +107,8 @@ public static partial class THREE
                     foreach (var (name, original) in material.Samplers)
                     {
                         var value = QuadSampler(step, material, name);
-                        if (value != original && !((value == a.texture || value == b.texture) && (original == a.texture || original == b.texture)))
+                        if (value != original && !(value is RenderTargetTexture next && original is RenderTargetTexture prior &&
+                            next.Location == prior.Location && (next.Target == a || next.Target == b) && (prior.Target == a || prior.Target == b)))
                             throw IncompatibleSampler(name);
                     }
                     end++;
@@ -144,12 +145,12 @@ public static partial class THREE
                 {
                     if (QuadSampler(draw, material, name) is not RenderTargetTexture { Target: var partner } || partner == target ||
                         written.Contains(partner) || !resources.Targets.Contains(partner) || partner == composer?.Target) continue;
-                    if (iterations.Any(chain => chain.Includes(target)) || partner.textures.Count != 1 || target.textures.Count != 1 || partner.samples != 0 ||
+                    if (iterations.Any(chain => chain.Includes(target)) || partner.textures.Count != target.textures.Count || partner.samples != target.samples ||
                         partner.width != target.width || partner.height != target.height || partner.type != target.type ||
                         partner.format != target.format || partner.texture.Layout != target.texture.Layout ||
-                        partner.depthTexture is not null || partner.DepthOnly || target.texture.generateMipmaps)
+                        partner.depthTexture is not null || partner.DepthOnly || target.depthTexture is not null)
                         throw new RenderContractException("THREE_TARGET_SWAP_LAYOUT",
-                            $"{draw.Id}/{name} reads the previous frame of a ping-pong pair. Both WebGLRenderTargets need the same size, type, format and sampler, without mipmaps, MSAA or depthTexture.");
+                            $"{draw.Id}/{name} reads the previous frame of a ping-pong pair. Both WebGLRenderTargets need the same size, type, format, samples, attachment count and sampler, without depthTexture.");
                     if (pingPongCanon.TryGetValue(partner, out var other) && other != target)
                         throw new RenderContractException("THREE_TARGET_SWAP",
                             $"{draw.Id}/{name}: a ping-pong target belongs to one pair. Create two targets for each swapped state.");
@@ -167,7 +168,8 @@ public static partial class THREE
         private void ClassifyPreviousReads()
         {
             foreach (var pair in pingPongs)
-                sources.TryAdd(pair.Partner.texture, sources[pair.Written.texture] with { Texture = pair.Partner.texture });
+                foreach (var color in pair.Partner.textures)
+                    sources.TryAdd(color, sources[pair.Written.textures[color.Location]] with { Texture = color });
             for (int i = 0; i < mainDraw; i++)
             {
                 var draw = declaration[i];
@@ -182,7 +184,7 @@ public static partial class THREE
                         if (i < steps.Start)
                             throw new RenderContractException("THREE_SAMPLER_ORDER", $"{draw.Id}/{name}: read this pair after the iteration or in its first step.");
                         if (i == steps.Start)
-                            previousReads.Add((draw.Id, name), declaration[steps.Start + steps.Count - 1].Id);
+                            previousReads.Add((draw.Id, name), AttachmentId(declaration[steps.Start + steps.Count - 1].Id, ((RenderTargetTexture)value).Location));
                         continue;
                     }
                     if (pingPongs.FirstOrDefault(pair => pair.Partner == target || pair.Written == target) is { } pair)
@@ -192,7 +194,7 @@ public static partial class THREE
                             throw new RenderContractException("THREE_SAMPLER_CHANGED",
                                 $"{draw.Id}/{name}: create the ShaderMaterial with one of the two ping-pong textures as the uniform's first value.");
                         if (pair.Partner == target)
-                            previousReads.Add((draw.Id, name), declaration[pair.Writer].Id);
+                            previousReads.Add((draw.Id, name), AttachmentId(declaration[pair.Writer].Id, ((RenderTargetTexture)value).Location));
                         else if (i <= pair.Writer)
                             throw new RenderContractException(i == pair.Writer ? "THREE_TARGET_FEEDBACK" : "THREE_SAMPLER_ORDER",
                                 $"{draw.Id}/{name} reads the ping-pong target written by {declaration[pair.Writer].Id} " +
@@ -205,12 +207,6 @@ public static partial class THREE
                         ? Array.FindIndex(declaration, pass => pass.Target == extra.Target)
                         : Array.FindIndex(declaration, pass => pass.Id == source.Id);
                     if (producer <= i) continue;
-                    if (((RenderTargetTexture)original).Target.textures.Count > 1)
-                        throw new RenderContractException("THREE_TARGET_MRT_HISTORY",
-                            $"{draw.Id}/{name}: read MRT outputs after their producer. Use a single-color pair for feedback across frames.");
-                    if (((RenderTargetTexture)original).Target.texture.generateMipmaps)
-                        throw new RenderContractException("THREE_TARGET_HISTORY_MIP",
-                            $"{draw.Id}/{name} reads the previous frame of {source.Id}, which has mipmaps. The previous frame keeps level 0 only; disable generateMipmaps.");
                     previousReads.Add((draw.Id, name), source.Id);
                 }
             }
@@ -302,7 +298,7 @@ public static partial class THREE
                     {
                         var target = TextureTarget(QuadSampler(commands[j], material, name));
                         if (target != write && target != other) continue;
-                        bool expected = previousReads.TryGetValue((commands[j].Id, name), out string? writer) && writer == declaration[pair.Writer].Id;
+                        bool expected = previousReads.TryGetValue((commands[j].Id, name), out string? writer) && writer == AttachmentId(declaration[pair.Writer].Id, ((RenderTargetTexture)QuadSampler(commands[j], material, name)).Location);
                         if (target == write && (j <= at || expected) || target == other && !expected)
                             throw new RenderContractException(j == at && target == write ? "THREE_TARGET_FEEDBACK" : "THREE_TARGET_SWAP",
                                 $"Draw {j + 1} uniform '{name}' reads the ping-pong target {(target == write ? "written" : "not written")} this frame, " +

@@ -79,6 +79,7 @@ public sealed unsafe partial class ForwardRenderer
         _blockCompressionEnabled = OperatingSystem.IsWindows() && selectedFeatures.TextureCompressionBC;
         _gpuProfilePreciseCoverage = _gpuProfileDrawsEnabled && _gpuProfileCoverageRequested && selectedFeatures.OcclusionQueryPrecise;
         var enabledFeatures=new PhysicalDeviceFeatures{IndependentBlend=_independentBlendEnabled,SamplerAnisotropy=textureAnisotropy,FillModeNonSolid=_wireframeSupported,TextureCompressionBC=_blockCompressionEnabled};
+        enabledFeatures.FragmentStoresAndAtomics = selectedFeatures.FragmentStoresAndAtomics;
         enabledFeatures.OcclusionQueryPrecise = _gpuProfilePreciseCoverage;
         _shadowStatisticsSupported = _shadowStatisticsRequested && !IsDeferred && selectedFeatures.PipelineStatisticsQuery;
         _colorStatisticsSupported = _colorStatisticsRequested && !IsDeferred && selectedFeatures.PipelineStatisticsQuery;

@@ -125,11 +125,15 @@ public static class ComputeShaderAuthoring
         """ + "\n" + UniformIndexSource.Helpers(program) +  ColorShaderAuthoring.SamplingSource(program, offset, forceGuard:true,scalarBuffers:scalarBuffers,packedBuffers:packed)+(view?ColorShaderAuthoring.ViewSource(program,offset):"") + """
         struct Parameters { uint width,height,outWidth,outHeight; uint mode,uiCount,pad0,pad1; float threshold,intensity,exposure,contrast; float saturation,pad2,pad3,pad4; };
         [[vk::push_constant]] ConstantBuffer<Parameters> p;
+
+        """ + (program.FullscreenFragment ? ColorShaderAuthoring.FragmentEntry : """
         [shader("compute")]
         [numthreads(8,8,1)]
         void authoredMain(uint3 tid:SV_DispatchThreadID)
         {
             if(tid.x>=p.outWidth||tid.y>=p.outHeight)return;
+        """) + """
+
             uint index=(tid.y*p.outWidth+tid.x)*4;
             float2 uv=(float2(tid.xy)+.5)/float2(p.outWidth,p.outHeight);
             _engineSampleInvalid=false;

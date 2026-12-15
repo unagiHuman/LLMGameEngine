@@ -66,7 +66,7 @@ public static partial class ColorShaderAuthoring
             int m=uniformFloats+slot*16;
             if (resource.ThreeSampler is not null)
             {
-                ThreeHardwareSampling.Append(text, resource, v, $"{5 + slot},0", fragment: false);
+                ThreeHardwareSampling.Append(text, resource, v, $"{5 + slot},0", fragment: program.FullscreenFragment);
                 slot++;
                 continue;
             }
@@ -99,6 +99,11 @@ public static partial class ColorShaderAuthoring
                     continue;
                 }
                 text.AppendLine($"[[vk::binding({PostImageSampling.FirstSamplerBinding(program) + postImage},0)]] SamplerState {sampler};");
+                if (program.FullscreenFragment)
+                {
+                    text.AppendLine($"float4 _engineLoadBufferTexel_{resource.Name}(float2 p){{return {v}.Load(int3(int2(p),0));}}");
+                    text.AppendLine($"float4 _engineSampleImage_{resource.Name}(float2 uv,float2 dx,float2 dy){{return {v}.SampleGrad({sampler},uv,dx,dy);}}");
+                }
                 string invalid = finalOnly ? "return float4(asfloat(2143289344));" : "_engineSampleInvalid=true;return float4(0);";
                 string valueGuard = finalOnly ? "" : "if(!_engineSampleFinite(value)){_engineSampleInvalid=true;return float4(0);}";
                 text.AppendLine($"float4 _engineSample_{resource.Name}(float2 uv,float lod){{if(!_engineSampleFinite(uv)||!_engineSampleFinite(lod)){{{invalid}}}float4 value={v}.SampleLevel({sampler},uv,lod);{valueGuard}return value;}}");
@@ -117,6 +122,7 @@ public static partial class ColorShaderAuthoring
             // without changing channel order, interpolation, addressing or finite guards.
             string Read(string x,string y,string level)=>buffer
                 ?(packed?$"_enginePackedRead{n}({y}*width+{x})":scalarBuffers?$"float4({v}[({y}*width+{x})*4],{v}[({y}*width+{x})*4+1],{v}[({y}*width+{x})*4+2],{v}[({y}*width+{x})*4+3])":$"{v}[{y}*width+{x}]")
+                :resource.Kind=="depth2D" ? $"float4({v}.Load(int3({x},{y},{level})),0,0,1)"
                 :$"{v}.Load(int3({x},{y},{level}))";
             if(RenderShadowSampling.IsShadow(resource.Kind)){slot++;continue;}
             if(packed)text.AppendLine($"float4 _enginePackedRead{n}(int pixel){{int channels=int(uniformValues[{m+5}]);if(channels==0)channels=4;if(channels!=1&&channels!=2&&channels!=4){{_engineSampleInvalid=true;return float4(0);}}int index=pixel*channels;float4 value=float4({v}[index],0,0,0);if(channels>1)value.y={v}[index+1];if(channels>2)value.z={v}[index+2];if(channels>3)value.w={v}[index+3];return value;}}");
@@ -160,6 +166,14 @@ public static partial class ColorShaderAuthoring
                 text.AppendLine("xy-=.5;int2 origin=int2(floor(xy));float2 weight=frac(xy);int x0=_engineSampleIndex(origin.x,width,repeat),x1=_engineSampleIndex(origin.x+1,width,repeat),y0=_engineSampleIndex(origin.y,height,repeat),y1=_engineSampleIndex(origin.y+1,height,repeat);");
                 text.AppendLine($"return lerp(lerp({Read("x0","y0","level")},{Read("x1","y0","level")},weight.x),lerp({Read("x0","y1","level")},{Read("x1","y1","level")},weight.x),weight.y);}}");
                 string invalid=finalOnly?"return float4(asfloat(2143289344));":"_engineSampleInvalid=true;return float4(0);";
+                // Three's full-size color buffer has just one level. Avoid
+                // evaluating a second four-tap filter for a zero-weight mip.
+                if (program.FullscreenFragment && resource.Kind == "colorBuffer")
+                {
+                    text.AppendLine($"float4 _engineSample_{resource.Name}(float2 uv,float lod){{if(!_engineSampleFinite(uv)||!_engineSampleFinite(lod)){{{invalid}}}return _engineSampleLevel{n}(uv,0);}}");
+                    slot++;
+                    continue;
+                }
                 text.AppendLine($"float4 _engineSample_{resource.Name}(float2 uv,float lod){{if(!_engineSampleFinite(uv)||!_engineSampleFinite(lod)){{{invalid}}}lod=clamp(lod,0,uniformValues[{m+2}]-1);if(uniformValues[{m+3}]==0)return _engineSampleLevel{n}(uv,int(floor(lod+.5))); int lo=int(floor(lod)),hi=min(lo+1,int(uniformValues[{m+2}])-1);return lerp(_engineSampleLevel{n}(uv,lo),_engineSampleLevel{n}(uv,hi),lod-lo);}}");
             }
             slot++;

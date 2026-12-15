@@ -45,6 +45,8 @@ public sealed unsafe partial class ForwardRenderer
     private void ValidateRasterProgram(ShaderProgram program)
     {
         if (program.SurfaceOutputs?.Raster is not { } raster) return;
+        // Three MRT views declare their own attachments at frame preparation.
+        if (program.UsesThreeNumericPolicy && _rasterOutputs.Length == 0) return;
         if (IsDeferred)
             throw new RenderContractException("MATERIAL_RASTER_MRT_DEFERRED", "Select opaque Forward for the raster MRT material.");
         uint location = 1;

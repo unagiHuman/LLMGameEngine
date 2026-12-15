@@ -153,8 +153,15 @@ internal static partial class Program
             Check($"three-view-lod-{ratio}", MathF.Abs((.5f + bias) * slope - .5f) < 1e-6f,
                 "Alternating black and white mips should give mid-gray at half LOD.");
         }
+        var mrt = new THREE.WebGLRenderTarget(64, 64, new()
+        {
+            samples = 4, count = 2, depthTexture = new THREE.DepthTexture(64, 64)
+        });
+        Check("three-view-mrt-samples", mrt.samples == 4 && mrt.textures.Count == 2 &&
+            mrt.textures[0] != mrt.textures[1] && mrt.depthTexture is not null,
+            "A four-sample target keeps both color planes and its depth texture.");
         foreach (var options in new THREE.WebGLRenderTargetOptions[]
-            { new() { samples = 3 }, new() { samples = 4, count = 2, depthTexture = new THREE.DepthTexture(64, 64) } })
+            { new() { samples = 3 }, new() { samples = 5, count = 2, depthTexture = new THREE.DepthTexture(64, 64) } })
         {
             try { _ = new THREE.WebGLRenderTarget(64, 64, options); throw new InvalidOperationException("Accepted unsupported scene samples."); }
             catch (RenderContractException error) when (error.Code == "THREE_TARGET_SAMPLES")

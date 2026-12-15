@@ -131,11 +131,15 @@ public static partial class ColorShaderAuthoring
         """+"\n"+ UniformIndexSource.Helpers(program) + (guarded?SamplingSource(program,uniformFloats,forceGuard:program.UsesTranscendentalExpressions||program.RequiresGraphFunctionChecks,scalarBuffers:scalarBuffers,packedBuffers:ComputeShaderAuthoring.UsesPackedBuffers(generated.Manifest!.BindingAbi)):"")+ViewSource(program,uniformFloats)+"""
         struct Parameters { uint width,height,outWidth,outHeight; uint mode,uiCount,pad0,pad1; float threshold,intensity,exposure,contrast; float saturation,pad2,pad3,pad4; };
         [[vk::push_constant]] ConstantBuffer<Parameters> p;
+
+        """ + (program.FullscreenFragment ? ColorShaderAuthoring.FragmentEntry : """
         [shader("compute")]
         [numthreads(8,8,1)]
         void authoredMain(uint3 tid:SV_DispatchThreadID)
         {
             if(tid.x>=p.outWidth||tid.y>=p.outHeight)return;
+        """) + """
+
             uint index=(tid.y*p.outWidth+tid.x)*4;
             float4 color=float4(inputValues[index],inputValues[index+1],inputValues[index+2],inputValues[index+3]);
             float4 auxColor=float4(auxValues[index],auxValues[index+1],auxValues[index+2],auxValues[index+3]);

@@ -125,7 +125,7 @@ public sealed partial class AuthorShaderComposition
 #if SHADER_DEVELOPMENT_WORKER
         using (DevelopmentSceneSetupTiming.Measure(DevelopmentSceneSetupTiming.Stage.TextureValidation))
 #endif
-        RenderDataTextureDefinition.ValidateValues(extent.Width, extent.Height, values, texture.Declaration.Format);
+        RenderDataTextureDefinition.ValidateValues(extent.Width, extent.Height, values, texture.Declaration.Format, texture.Declaration.DataTexture!.ManualMips);
 #if SHADER_DEVELOPMENT_WORKER
         using (DevelopmentSceneSetupTiming.Measure(DevelopmentSceneSetupTiming.Stage.TextureCopy))
 #endif

@@ -27,10 +27,11 @@ public sealed unsafe partial class ForwardRenderer
             plan.Passes.SingleOrDefault(p => p.OutputResources.Contains(resource))?.Id
                 ?? throw new RenderContractException("THREE_TARGET_WRITER", resource);
         if (definition?.DataTexture is not null ||
+            definition?.MipFilter == TextureMipFilter.None && layout.Sampler.MipFilter != TextureMipFilter.None ||
             (definition is null && history is null) != (layout.Storage == ThreeImageStorage.ColorTarget) ||
             ((definition?.Format ?? history?.Format) == RenderBufferFormat.Rgba16Float) != (layout.Storage == ThreeImageStorage.TargetHalf))
             throw new RenderContractException("THREE_TARGET_FORMAT", resource);
-        var binding = NewTargetImage(resource, layout, size, resolved);
+        var binding = NewTargetImage(resource, layout, size, resolved, history is not null);
         _threeDataImages.Add((resource, layout), binding);
         if (ReferenceEquals(binding.Storage.Image, _color)) return;
         if (!_targetCopies.TryGetValue(writer, out var copies)) _targetCopies.Add(writer, copies = []);
@@ -38,7 +39,7 @@ public sealed unsafe partial class ForwardRenderer
     }
 
     private ThreeDataImageBinding NewTargetImage(string resource, ThreeImageSampler layout,
-        (int Width, int Height) size, bool resolved)
+        (int Width, int Height) size, bool resolved, bool history = false)
     {
         uint width = (uint)size.Width, height = (uint)size.Height;
         var format = resolved ? _color.Format : ThreeDataImageFormat(layout.Storage).Format;
@@ -46,19 +47,28 @@ public sealed unsafe partial class ForwardRenderer
         uint levels = mip ? 1u + (uint)System.Numerics.BitOperations.Log2(Math.Max(width, height)) : 1u;
         // Numerical producers already generate the declared packed pyramid. Copy
         // those levels together so texelFetch and filtered reads see identical data.
-        bool blit = resolved && levels > 1;
+        // Frame history stores only level zero. Rebuild the sampled chain
+        // on its read side after the swap, including after a cold reset.
+        bool blit = (resolved || history) && levels > 1;
         var usage = ThreeImageUsage(blit);
         var features = FormatFeatureFlags.SampledImageBit | FormatFeatureFlags.TransferDstBit;
         if (layout.Sampler.UsesLinear || blit) features |= FormatFeatureFlags.SampledImageFilterLinearBit;
         if (blit) features |= FormatFeatureFlags.TransferSrcBit | FormatFeatureFlags.BlitSrcBit | FormatFeatureFlags.BlitDstBit;
         _vk.GetPhysicalDeviceFormatProperties(_physical, format, out var properties);
+        // Full-size color outputs are RGBA32F. A view of the same allocation
+        // can serve as the next quad's sampler and as this quad's framebuffer.
+        bool attachment = !resolved && layout.Storage == ThreeImageStorage.ColorTarget && levels == 1 &&
+            (properties.OptimalTilingFeatures & (FormatFeatureFlags.ColorAttachmentBit | FormatFeatureFlags.TransferSrcBit)) ==
+                (FormatFeatureFlags.ColorAttachmentBit | FormatFeatureFlags.TransferSrcBit) &&
+            CanAttachFullscreenImage(resource, format, usage, width, height);
+        if (attachment) usage |= ImageUsageFlags.ColorAttachmentBit | ImageUsageFlags.TransferSrcBit;
         if ((properties.OptimalTilingFeatures & features) != features ||
             _vk.GetPhysicalDeviceImageFormatProperties(_physical, format, ImageType.Type2D, ImageTiling.Optimal,
                 usage, 0, out var limits) != Result.Success || limits.MaxMipLevels < levels ||
             limits.MaxExtent.Width < width || limits.MaxExtent.Height < height)
             throw new RenderContractException("THREE_TARGET_IMAGE_FORMAT", $"{resource}: {width}x{height} {format}, {levels} levels, {features}.");
         ValidateTextureAnisotropy(layout.Sampler, resource);
-        var copies = new BufferImageCopy[resolved ? 0 : levels];
+        var copies = new BufferImageCopy[resolved ? 0 : history ? 1 : levels];
         ulong offset = 0;
         for (int i = 0; i < copies.Length; i++)
         {
@@ -73,7 +83,7 @@ public sealed unsafe partial class ForwardRenderer
         {
             var sampler = CreateImageSampler(layout.Sampler, (int)levels, mip,
                 mipLodBias: ThreeMipBias(DeviceInfo.VendorId, layout.Sampler));
-            return new(new(image, copies, 0), sampler);
+            return new(new(image, copies, 0), sampler, attachment);
         }
         catch
         {
@@ -92,10 +102,19 @@ public sealed unsafe partial class ForwardRenderer
     private void RecordTargetImages(string writer)
     {
         if (!_targetCopies.TryGetValue(writer, out var copies)) return;
+        // Held or bypassed draws still update their images from the buffer.
+        NativeImage? rendered = null;
+        if (_fullscreenTargets.TryGetValue(writer, out var target) && target.Drawn)
+        {
+            target.Drawn = false;
+            if (copies.Count == 1) return;
+            rendered = target.Image;
+        }
         foreach (var key in copies)
         {
             var storage = _threeDataImages[key].Storage;
             var image = storage.Image;
+            if (ReferenceEquals(rendered, image)) continue;
             string? timing = RecordingGpuWork && writer != "extract-pass" ? "target-copy/" + key.Resource : null;
             if (timing != null) BeginGpuWork(timing, statistics: false);
             const PipelineStageFlags readers = PipelineStageFlags.VertexShaderBit |
@@ -109,7 +128,7 @@ public sealed unsafe partial class ForwardRenderer
             if (writer == "extract-pass")
             {
                 Transition(_color, ImageLayout.ShaderReadOnlyOptimal, ImageLayout.TransferSrcOptimal,
-                    PipelineStageFlags.ColorAttachmentOutputBit | PipelineStageFlags.ComputeShaderBit, PipelineStageFlags.TransferBit,
+                    PipelineStageFlags.ColorAttachmentOutputBit | EffectStage("compute"), PipelineStageFlags.TransferBit,
                     AccessFlags.ColorAttachmentWriteBit | AccessFlags.ShaderReadBit, AccessFlags.TransferReadBit);
                 var region = new ImageCopy { SrcSubresource = subresource, DstSubresource = subresource, Extent = extent };
                 _vk.CmdCopyImage(_command, _color.Handle, ImageLayout.TransferSrcOptimal, image.Handle,

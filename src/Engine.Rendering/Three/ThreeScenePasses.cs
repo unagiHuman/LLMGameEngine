@@ -223,7 +223,21 @@ public static partial class THREE
             if (draw.Target is null && CompensateScreen)
                 camera = camera with { ThreeDisplay = usesOffscreenCameras,
                     ClearColor = camera.ClearColor is { } color ? ScreenClear(color) : null };
-            return sequences[index] is { } sequence ? camera with { ThreeSequence = sequence } : camera;
+            if (sequences[index] is not { } sequence) return camera;
+            if (draw.Target is null)
+            {
+                ThreeAttachmentClear?[]? clears = null;
+                for (int i = 0; i < sequence.Masks.Length; i++)
+                {
+                    if (commands[index + i].Clear is not { } clear) continue;
+                    clears ??= new ThreeAttachmentClear?[sequence.Masks.Length];
+                    if (CompensateScreen && clear.Colors.FirstOrDefault() is { } color)
+                        clear = new([ScreenClear(color)], clear.Depth);
+                    clears[i] = clear;
+                }
+                if (clears is not null) sequence = sequence with { Clears = clears };
+            }
+            return camera with { ThreeSequence = sequence };
         }
 
         private static bool OffCenter(System.Numerics.Matrix4x4 projection) => projection.M31 != 0 || projection.M32 != 0;

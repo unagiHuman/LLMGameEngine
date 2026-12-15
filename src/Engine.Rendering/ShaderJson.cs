@@ -313,7 +313,7 @@ internal static class ShaderJson
     private static string WriteBudget(ShaderProgram program) => program.Capacity==ShaderCapacity.DeviceBudget ? Json(writer => {writer.WriteStartObject();writer.WriteNumber("schemaVersion",program.BudgetSchemaVersion);writer.WriteString("capability",program.UsesDeviceMaterialAbi?MaterialShaderAuthoring.DeviceMaterialCapability:RenderBudgetPolicy.Capability);writer.WriteNumber("inputBudgetBytes",program.InputBudgetBytes);writer.WritePropertyName("program");writer.WriteRawValue(WriteEncoding(program));writer.WriteEndObject();}) : WriteEncoding(program);
     private static string WriteCore(ShaderProgram program) => Json(writer =>
     {
-        writer.WriteStartObject(); writer.WriteNumber("schemaVersion", program.SemanticSchemaVersion); writer.WriteString("stage", program.Stage.ToString().ToLowerInvariant());
+        writer.WriteStartObject(); writer.WriteNumber("schemaVersion", program.SemanticSchemaVersion); writer.WriteString("stage", program.FullscreenFragment ? "fullscreenFragment" : program.Stage.ToString().ToLowerInvariant());
         if(program.UsesOutlinedComputeValidation)writer.WriteString("computeValidation","FunctionCalls");
         if(program.UsesComputeConstantProofs)writer.WriteString("computeConstantProofs","FiniteLiterals");
         if(program.UsesOutlinedComputeNativeFunctions){writer.WriteStartArray("outlinedComputeNativeFunctions");foreach(string name in program.OutlinedComputeNativeFunctions)writer.WriteStringValue(name);writer.WriteEndArray();}
@@ -673,6 +673,8 @@ internal static class ShaderJson
                 return ReadCore(root.GetProperty("program").GetRawText(),ShaderCapacity.DeviceBudget,limit, previouslyValidated,materialBudget,graphFunctions,sceneEnvelope,extentEnvelope:extentEnvelope,vertexFieldEnvelope:vertexFieldEnvelope,numericSamplers:numericSamplers,typedNumericEnvelope:typedNumericEnvelope && !topLevel,threeRasterEnvelope:threeRasterEnvelope);
             }
             string stageText=String(root,"stage");
+            bool fullscreenFragment = stageText == "fullscreenFragment";
+            if (fullscreenFragment) stageText = "compute";
             if(schema is not(1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10 or 11 or 12 or 13 or 14 or 15 or 16 or 17 or 18 or 19 or 20 or 21 or 22 or 23 or 24 or 25 or 26 or 27 or 28 or 29 or 30 or 31 or 32 or 33 or 36))throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Shader schema 1 through 33 and 36 are supported.");
             if(schema==31&&stageText!="compute")throw ShaderErrors.Fail("SHADER_IDENTITY_STAGE","Identity/Depth pairs require Compute.",actual:stageText);
             if(schema==30&&stageText!="compute")throw ShaderErrors.Fail("SHADER_PREVIOUS_VIEW_STAGE","Previous View rays require Compute.",actual:stageText);
@@ -833,7 +835,7 @@ internal static class ShaderJson
                 {var item=p.GetProperty(name);Keys(item,"name","nodeId");return new(String(item,"name"),item.GetProperty("nodeId").GetInt32());}
                 pair=new(Output("first"),Output("second")) { Third = third ? Output("third") : null, Fourth = fourth ? Output("fourth") : null };
             }
-            var result = new ShaderProgram(entry, root.GetProperty("outputNodeId").GetInt32(), nodes, functions.OrderBy(function => function.Name, StringComparer.Ordinal).ToArray(),stage,resources.ToArray(),surface,pair,usesOutlinedComputeValidation:outlined,usesComputeConstantProofs:constantProofs,outlinedComputeNativeFunctions:outlinedNative,capacity:capacity,inputBudgetBytes:inputBudgetBytes,usesDeviceMaterialAbi:deviceMaterialAbi,graphFunctions:graphFunctions,vertexNormalNodeId:root.TryGetProperty("vertexNormalNodeId",out var vertexNormal)?vertexNormal.GetInt32():null);
+            var result = new ShaderProgram(entry, root.GetProperty("outputNodeId").GetInt32(), nodes, functions.OrderBy(function => function.Name, StringComparer.Ordinal).ToArray(),stage,resources.ToArray(),surface,pair,usesOutlinedComputeValidation:outlined,usesComputeConstantProofs:constantProofs,outlinedComputeNativeFunctions:outlinedNative,capacity:capacity,inputBudgetBytes:inputBudgetBytes,usesDeviceMaterialAbi:deviceMaterialAbi,graphFunctions:graphFunctions,vertexNormalNodeId:root.TryGetProperty("vertexNormalNodeId",out var vertexNormal)?vertexNormal.GetInt32():null, fullscreenFragment: fullscreenFragment);
             if(sceneEnvelope!=MaterialSceneSampling.UsesScene(result))
                 throw ShaderErrors.Fail("SHADER_SCHEMA_UNSUPPORTED","Schema 43 is required exactly when a material uses opaque scene inputs.");
             if (result.UsesFragmentDerivatives && numericSamplers is null)
