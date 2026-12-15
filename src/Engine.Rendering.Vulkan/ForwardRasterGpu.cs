@@ -17,7 +17,21 @@ public sealed unsafe partial class ForwardRenderer
         bool? Write = null, ForwardDepthCompare Compare = ForwardDepthCompare.Less, ForwardPolygonOffset? Offset = null, bool SceneLights = false, bool LocalShadows = false, bool Wireframe = false,
         bool SingleSampleView = false, bool AlphaToCoverage = false, RasterStencil Stencil = default, bool NoColor = false, Format ViewColorFormat = Format.Undefined,
         ColorDepthPhase DepthPhase = ColorDepthPhase.Disabled, ForwardColorBlend? ColorBlend = null, bool DepthOnlyView = false,
-        ViewResolve Resolve = default);
+        ViewResolve Resolve = default, bool SkipObjectId = false);
+
+    // Only a shared presentation submission can omit identity. A diagnostic
+    // recording on the same renderer must still bind the regular raster variant.
+    private bool _skipMainObjectId;
+    private bool ColorOnlyPresentation(CompiledRenderGraph graph)
+    {
+        if (!_independentBlendEnabled || _displayPackPass is null || UsesForwardSurfaceData ||
+            _rasterOutputs.Length != 0 || IsDeferred) return false;
+        foreach (var pass in graph.Passes)
+            foreach (var access in pass.Accesses)
+                if (access.ResourceId == "objectId" && (pass.Id != "forward-pass" || access.Access != "color-write"))
+                    return false;
+        return true;
+    }
 
     private readonly record struct RasterStencil(bool Enabled, ForwardStencilFunc Func, byte Reference, byte CompareMask, byte WriteMask,
         ForwardStencilOp Fail, ForwardStencilOp DepthFail, ForwardStencilOp Pass)
@@ -153,6 +167,8 @@ public sealed unsafe partial class ForwardRenderer
                 singleSampleView, material.AlphaToCoverage && !singleSampleView, RasterStencil.From(material), material.ColorWrite == false,
                 RecordingViewColorFormat, depthPhase, material.ColorBlend, RecordingDepthOnlyView, resolve);
         if (state == default) return basePipeline;
+        if (_skipMainObjectId && !shadow && !singleSampleView && !resolve.Enabled && !state.NoColor)
+            state = state with { SkipObjectId = true };
         var key = (basePipeline.Handle, state);
         if (_rasterVariants.TryGetValue(key, out var pipeline)) return pipeline;
         if (!_rasterRecipes.TryGetValue(basePipeline.Handle, out var recipe))

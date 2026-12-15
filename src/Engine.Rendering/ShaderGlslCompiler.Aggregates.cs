@@ -202,9 +202,34 @@ public sealed partial class ShaderGlslCompiler
         {
             var parts = IndexedParts(parent, at);
             if (IndexConstant(index, parts.Length, at) is int constant) return parts[constant];
+            if (parts.Length > 1 && !functionBody && index.Number.Type is ShaderValueType.Int or ShaderValueType.UInt &&
+                ArrayType(parent.Type, out _, out _) && UniformRead(parts, index, at) is { } read)
+                return read;
             var result = parts[^1];
             for (int item = parts.Length - 2; item >= 0; item--) result = Choose(BelowIndex(index, item + 1, at), parts[item], result, at);
             return result;
+        }
+
+        // A copied or partially overwritten local array need not have this layout.
+        // Prove the entire run before emitting even the first matrix column.
+        private Data? UniformRead(Data[] parts, Data index, ShaderSourceSpan at)
+        {
+            int stride = parts[0].Type == "mat4" ? 4 : 1;
+            if (stride == 1 && parts[0].Columns is not null) return null;
+            Data Column(Data part, int j) => stride == 1 ? part : part.Columns![j];
+            int first = Column(parts[0], 0).Number.Node.NodeId;
+            for (int i = 0; i < parts.Length; i++)
+                for (int j = 0; j < stride; j++)
+                {
+                    var value = Column(parts[i], j).Number;
+                    if (!ShaderTypes.Numeric(value.Type) || value.Node.Builder != graph || value.Node.NodeId != first + i * stride + j ||
+                        graph.Node(value.Node.NodeId) is not { Operation: ShaderOperation.Uniform, Semantic: ShaderSemantic.None })
+                        return null;
+                }
+
+            Data Load(int j) => new(Column(parts[0], j).Type,
+                graph.UniformIndex(index.Number, first + j, stride, parts.Length, at));
+            return stride == 1 ? Load(0) : new("mat4", default, Enumerable.Range(0, 4).Select(Load).ToArray());
         }
 
         private Data WriteIndexed(Data parent, Data index, Data value, ShaderSourceSpan at)

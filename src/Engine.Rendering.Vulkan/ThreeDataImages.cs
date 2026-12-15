@@ -25,6 +25,7 @@ public sealed unsafe partial class ForwardRenderer
     private static (Format Format, int Stride) ThreeDataImageFormat(ThreeImageStorage storage) => storage switch
     {
         ThreeImageStorage.R8 => (Format.R8Unorm, 1),
+        ThreeImageStorage.TargetHalf => (Format.R16G16B16A16Sfloat, 8),
         ThreeImageStorage.R16Float => (Format.R16Sfloat, 2),
         ThreeImageStorage.R32Float => (Format.R32Sfloat, 4),
         ThreeImageStorage.Rgba8 => (Format.R8G8B8A8Unorm, 4),
@@ -70,6 +71,11 @@ public sealed unsafe partial class ForwardRenderer
     {
         foreach (var (resource, layout) in layouts)
         {
+            if (layout.IsTarget)
+            {
+                EnsureTargetImage(resource, layout);
+                continue;
+            }
             if (!_dataTexturesByResource.TryGetValue(resource, out var texture))
                 throw new RenderContractException("THREE_IMAGE_UPLOAD_REQUIRED", $"'{resource}' needs an owned DataTexture upload.");
             var declaration = texture.Declaration;
@@ -231,8 +237,14 @@ public sealed unsafe partial class ForwardRenderer
     private void DestroyThreeDataImages()
     {
         RetireDataTextureUploads();
-        foreach (var image in _threeDataImages.Values)
+        _targetCopies.Clear();
+        foreach (var (key, image) in _threeDataImages)
         {
+            if (key.Layout.IsTarget)
+            {
+                FreeTargetImage(image);
+                continue;
+            }
             _vk.DestroySampler(_device, image.Sampler, null);
             Destroyed();
         }

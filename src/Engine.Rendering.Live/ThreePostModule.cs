@@ -119,7 +119,7 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
                 }
         foreach (var draw in Draws.Take(renderer.MainDrawIndex))
         {
-            if (draw.Scene is not null && !draw.LoadsTarget && draw.Target is { DepthOnly: false, texture.generateMipmaps: true } view)
+            if (draw.Scene is not null && !draw.LoadsTarget && draw.Target is { DepthOnly: false, texture.NeedsResolvedImage: true } view)
             {
                 var field = NumericTarget(draw.Id, view);
                 CopyResolved(draw.Id, field, ColorSampleBinding.RenderViewInput(RenderViewPlane.Color, TextureFilter.Nearest));
@@ -207,14 +207,8 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
         var main = Draws[renderer.MainDrawIndex];
         var input = colors.SceneColor;
         images.Add(main.Id, input);
-        if (main.Target is { texture.generateMipmaps: true } resolved)
-        {
-            // SceneColor is single-sample, including when Forward resolves MSAA. Keep
-            // level zero and all lower levels in the same checked numerical allocation.
-            var dest = PostTarget(colors, main.Id, default, resolved);
-            CopyResolved(main.Id, dest, ColorSampleBinding.Color(input, TextureFilter.Nearest));
-            buffers.Add(main.Id, dest);
-        }
+        // Main color is the resolved attachment. Vulkan builds its sampled mip
+        // chain directly, including after MSAA, without a full-size float pass.
         for (int i = 1; i < renderer.RasterNames.Length; i++)
         {
             var format = main.Target!.type switch
@@ -226,7 +220,7 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
             string id = THREE.WebGLRenderer.AttachmentId(main.Id, i);
             var attachment = colors.RasterOutput(renderer.RasterNames[i], format, main.ClearColor ?? default);
             attachments.Add(id, attachment);
-            if (main.Target.texture.generateMipmaps)
+            if (main.Target.textures[i].NeedsResolvedImage)
             {
                 var dest = PostTarget(colors, id, default, main.Target);
                 CopyResolved(id, dest, ColorSampleBinding.Image(attachment, TextureFilter.Nearest), raster: true);
@@ -306,7 +300,7 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
                 samples.Add(resource.Name, source.Kind switch
                 {
                     THREE.SourceKind.Data => ColorSampleBinding.DataTexture(buffers[source.Id]),
-                    THREE.SourceKind.RasterAttachment when texture.generateMipmaps =>
+                    THREE.SourceKind.RasterAttachment when texture is THREE.RenderTargetTexture { NeedsResolvedImage: true } =>
                         ColorSampleBinding.Buffer(buffers[source.Id], texture.SamplingFilter, texture.SamplingAddress),
                     THREE.SourceKind.RasterAttachment => ColorSampleBinding.Image(attachments[source.Id], texture.SamplingFilter, texture.SamplingAddress),
                     THREE.SourceKind.NumericTarget => ColorSampleBinding.Buffer(buffers[source.Id], texture.SamplingFilter, texture.SamplingAddress),
@@ -332,6 +326,7 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
         var graph = ThreeGlslMath.Graph();
         var output = Compile(graph, GlslInputs.ThreeQuad(graph, numerical: false, draw.Material!.FullscreenDepth, draw.Material.uniforms), draw,
             encodeForDisplay: encoding == ColorOutputEncoding.DisplaySrgb, targetType);
+        graph.UseThreePostBuffers(name => renderer.CanReadPostBuffer(draw, name));
         return graph.Build(draw.Id, GlslOutputs.Color(graph, output, encoding));
     }
 
@@ -348,16 +343,17 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
             if (!graph.ThreeAuthoredGlsl && texture is THREE.DataTexture) texture.CheckSampler("Numerical DataTexture");
             var sampler = source.Kind switch
             {
-                THREE.SourceKind.RasterAttachment when texture.generateMipmaps =>
-                    graph.StorageBuffer(name, texture.SamplingMip, ((THREE.RenderTargetTexture)texture).Target.type == THREE.HalfFloatType),
+                THREE.SourceKind.RasterAttachment when texture is THREE.RenderTargetTexture { NeedsResolvedImage: true } =>
+                    graph.ThreeTargetImage(name, (THREE.RenderTargetTexture)texture),
                 THREE.SourceKind.RasterAttachment => graph.Texture2D(name, ShaderSemantic.None),
                 THREE.SourceKind.Data when graph.ThreeAuthoredGlsl => graph.ThreeUploadedImage(name, texture),
                 THREE.SourceKind.Data => graph.StorageBuffer(name, texture.SamplingMip, texture is THREE.DataTexture { IsHalf: true }),
-                THREE.SourceKind.NumericTarget => graph.StorageBuffer(name, texture.SamplingMip,
-                    ((THREE.RenderTargetTexture)texture).Target.type == THREE.HalfFloatType),
-                THREE.SourceKind.Main or THREE.SourceKind.ColorPass when texture is THREE.RenderTargetTexture color &&
+                THREE.SourceKind.NumericTarget => graph.ThreeTargetImage(name, (THREE.RenderTargetTexture)texture),
+                THREE.SourceKind.ColorPass when texture is THREE.RenderTargetTexture color &&
                     (color.generateMipmaps || renderer.ColorTargetExtent(color.Target) is not null) =>
-                    graph.StorageBuffer(name, color.SamplingMip, color.Target.type == THREE.HalfFloatType),
+                    graph.ThreeTargetImage(name, color),
+                THREE.SourceKind.Main or THREE.SourceKind.ColorPass when texture is THREE.RenderTargetTexture target =>
+                    graph.ThreeTargetImage(name, target, color: true),
                 THREE.SourceKind.View => graph.PostTexture2D(name,
                     source.Plane == RenderViewPlane.Depth ? ShaderSemantic.None : ShaderSemantic.LinearColor),
                 THREE.SourceKind.Main when source.Plane == RenderViewPlane.Depth => graph.Depth2D(name),

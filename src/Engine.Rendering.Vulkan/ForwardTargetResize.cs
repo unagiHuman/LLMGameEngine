@@ -64,6 +64,9 @@ public sealed unsafe partial class ForwardRenderer
             DrainGpuFrames("target-resize");
             var prior = _resizedTargets;
             var old = changed.Keys.ToDictionary(key => key, key => _pipelineBuffers[key]);
+            var images = new Dictionary<(string Resource, ThreeImageSampler Layout), ThreeDataImageBinding>();
+            var oldImages = _threeDataImages.Where(p => p.Key.Layout.IsTarget && changed.ContainsKey(p.Key.Resource))
+                .ToDictionary();
             var staged = new Dictionary<string, NativeBuffer>(changed.Count, StringComparer.Ordinal);
             try
             {
@@ -71,6 +74,12 @@ public sealed unsafe partial class ForwardRenderer
                     staged.Add(key, Buffer(bytes, BufferUsageFlags.StorageBufferBit | BufferUsageFlags.TransferSrcBit |
                         BufferUsageFlags.TransferDstBit | BufferUsageFlags.VertexBufferBit,
                         BufferMemoryRole.GpuStorage, memoryKind: RenderMemoryKind.AuthorTargets));
+                foreach (var key in oldImages.Keys)
+                {
+                    var definition = plan.Buffers.Single(b => b.Resource == key.Resource);
+                    images.Add(key, NewTargetImage(key.Resource, key.Layout, TargetSize(definition, next), false));
+                }
+                foreach (var (key, image) in images) _threeDataImages[key] = image;
                 foreach (var (key, buffer) in staged) _pipelineBuffers[key] = buffer;
                 _resizedTargets = next;
                 RebindTargets(changed.Keys);
@@ -81,16 +90,22 @@ public sealed unsafe partial class ForwardRenderer
                 {
                     if (staged.Count == changed.Count)
                     {
+                        foreach (var (key, image) in oldImages) _threeDataImages[key] = image;
                         foreach (var (key, buffer) in old) _pipelineBuffers[key] = buffer;
                         _resizedTargets = prior;
                         RebindTargets(changed.Keys);
                     }
                 }
-                finally { foreach (var buffer in staged.Values) Free(buffer); }
+                finally
+                {
+                    foreach (var image in images.Values) FreeTargetImage(image);
+                    foreach (var buffer in staged.Values) Free(buffer);
+                }
                 throw;
             }
             _preparedColorSchedules.Clear();
             _activeColorSchedule = null;
+            foreach (var image in oldImages.Values) FreeTargetImage(image);
             foreach (var buffer in old.Values) Free(buffer);
         }
         _selectedTargetExtents = requested;
@@ -152,6 +167,11 @@ public sealed unsafe partial class ForwardRenderer
             }
             WriteImmediate(target.ProgramUniform!, new ReadOnlySpan<byte>(dims, 8), (ulong)offset);
             if (!descriptors) continue;
+            if (resources[index].ThreeSampler is { IsTarget: true } layout)
+            {
+                WriteTargetDescriptor(target.ProgramSet, (uint)MaterialShaderAuthoring.FieldBinding(fragment, index), field.ResourceId, layout);
+                continue;
+            }
             var buffer = _pipelineBuffers[field.ResourceId];
             var info = new DescriptorBufferInfo(buffer.Handle, 0, buffer.Bytes);
             var write = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstSet = target.ProgramSet,

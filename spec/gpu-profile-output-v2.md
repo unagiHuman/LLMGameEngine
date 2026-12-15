@@ -40,6 +40,8 @@
 
 ## ローカル Forward のパス計測
 
+Three の描画先をバッファから画像へ転送する場合、`target-copy/<resource>` はレイアウト遷移とバリアを含む区間、内側の `buffer-to-image/<resource>` はコピー命令の区間。どちらも書き込みパスの時間に含まれる。主色の mip 生成は `resolved-mips` で確認する。
+
 `ENGINE_GPU_PROFILE_INTERVAL_DIRECTORY` と `ENGINE_GPU_PROFILE_PASS_WORK=time` を指定すると、合成パイプラインのパスとビューに `work-start/<id>`／`work-end/<id>` を追加する。既存の提出区間と同じ NDJSON へ記録し、1 フレームと 2 フレームの両方で既存のフェンスの後に取得する。親区間（全 Forward、主ビュー、影など）は内部の区間を含む。区間ごとのタイムスタンプの影響を避けてフレーム全体を比較するには、`ENGINE_GPU_PROFILE_PASS_WORK` を外す。
 
 `ENGINE_GPU_PROFILE_PASS_WORK=statistics` はパス内の Vulkan 計数と発行した draw コマンドの件数を追加する。頂点・フラグメント・compute の値はシェーダーの起動数。入力 primitive 数はクリップ前の値で、対象の Forward メッシュでは三角形数に当たる。draw 件数は CPU 側で数え、indirect は発行単位で数える。親区間の計数は重複する Vulkan クエリを避けるため子区間から集計する。再利用された影の段は draw が発行されず、個別の区間も出ない。デバイス非対応や従来の色／影統計との併用では Vulkan 計数が null になる。走行を分けて time と statistics を採取する。

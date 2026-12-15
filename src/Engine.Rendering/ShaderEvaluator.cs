@@ -159,6 +159,7 @@ public static class ShaderEvaluator
                 ShaderOperation.GlslTypedNumeric when ShaderGlslTypedNumeric.IsVisualFloat(node.Name) => ShaderGlslTypedNumeric.EvaluateVisualFloat(node, activeNodes, values),
                 ShaderOperation.GlslTypedNumeric when invocation is not null => ShaderGlslTypedNumeric.EvaluateControlInteger(node, activeNodes, values),
                 ShaderOperation.GlslTypedNumeric => throw ShaderErrors.Fail("SHADER_REFERENCE_GLSL_TYPED_NUMERIC", "Use GPU Capture to evaluate typed GLSL numerical operations.", node),
+                ShaderOperation.UniformIndex => values[UniformIndexSource.Resolve(node, activeNodes, A(0).X)],
                 ShaderOperation.Constant => Constant(node),
                 ShaderOperation.SampleBufferTexel or ShaderOperation.BufferExtent => throw ShaderErrors.Fail("SHADER_REFERENCE_BUFFER_TEXEL", "Raw buffer texel loads require GPU Capture or a dedicated raw-texel reference; a normalized sampler does not provide the resolved resource extent.", node),
                 ShaderOperation.Add => Zip(A(0), A(1), node.Type, (a, b) => a + b),

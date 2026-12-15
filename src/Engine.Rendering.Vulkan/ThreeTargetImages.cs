@@ -1,0 +1,147 @@
+using Engine.Rendering;
+using Silk.NET.Vulkan;
+
+namespace Engine.Rendering.Vulkan;
+
+public sealed unsafe partial class ForwardRenderer
+{
+    // A sampled target follows the same writer and lifetime as the logical color
+    // edge. Retain the buffer for history, validation, geometry and tensor reads.
+    private readonly Dictionary<string, List<(string Resource, ThreeImageSampler Layout)>> _targetCopies =
+        new(StringComparer.Ordinal);
+
+    // Previous-frame buffers swap after submission. Upload the active read side
+    // after history initialization/reset, before the first pass of the frame.
+    private const string PreviousTargetImages = "history-inputs";
+
+    private void EnsureTargetImage(string resource, ThreeImageSampler layout)
+    {
+        if (_threeDataImages.ContainsKey((resource, layout))) return;
+        var plan = _pipelinePaths!.ColorPipeline!;
+        bool resolved = resource == "extracted" && !IsDeferred;
+        var definition = plan.Buffers.SingleOrDefault(b => b.Resource == resource);
+        var history = plan.Histories.SingleOrDefault(h => h.Resource == resource);
+        var size = history?.Extent.Resolve((int)_renderWidth, (int)_renderHeight) ??
+            (definition is null ? ((int)_renderWidth, (int)_renderHeight) : TargetSize(definition, _resizedTargets));
+        string writer = history is not null ? PreviousTargetImages : resolved ? "extract-pass" :
+            plan.Passes.SingleOrDefault(p => p.OutputResources.Contains(resource))?.Id
+                ?? throw new RenderContractException("THREE_TARGET_WRITER", resource);
+        if (definition?.DataTexture is not null ||
+            (definition is null && history is null) != (layout.Storage == ThreeImageStorage.ColorTarget) ||
+            ((definition?.Format ?? history?.Format) == RenderBufferFormat.Rgba16Float) != (layout.Storage == ThreeImageStorage.TargetHalf))
+            throw new RenderContractException("THREE_TARGET_FORMAT", resource);
+        var binding = NewTargetImage(resource, layout, size, resolved);
+        _threeDataImages.Add((resource, layout), binding);
+        if (ReferenceEquals(binding.Storage.Image, _color)) return;
+        if (!_targetCopies.TryGetValue(writer, out var copies)) _targetCopies.Add(writer, copies = []);
+        copies.Add((resource, layout));
+    }
+
+    private ThreeDataImageBinding NewTargetImage(string resource, ThreeImageSampler layout,
+        (int Width, int Height) size, bool resolved)
+    {
+        uint width = (uint)size.Width, height = (uint)size.Height;
+        var format = resolved ? _color.Format : ThreeDataImageFormat(layout.Storage).Format;
+        bool mip = layout.Sampler.MipFilter != TextureMipFilter.None;
+        uint levels = mip ? 1u + (uint)System.Numerics.BitOperations.Log2(Math.Max(width, height)) : 1u;
+        // Numerical producers already generate the declared packed pyramid. Copy
+        // those levels together so texelFetch and filtered reads see identical data.
+        bool blit = resolved && levels > 1;
+        var usage = ThreeImageUsage(blit);
+        var features = FormatFeatureFlags.SampledImageBit | FormatFeatureFlags.TransferDstBit;
+        if (layout.Sampler.UsesLinear || blit) features |= FormatFeatureFlags.SampledImageFilterLinearBit;
+        if (blit) features |= FormatFeatureFlags.TransferSrcBit | FormatFeatureFlags.BlitSrcBit | FormatFeatureFlags.BlitDstBit;
+        _vk.GetPhysicalDeviceFormatProperties(_physical, format, out var properties);
+        if ((properties.OptimalTilingFeatures & features) != features ||
+            _vk.GetPhysicalDeviceImageFormatProperties(_physical, format, ImageType.Type2D, ImageTiling.Optimal,
+                usage, 0, out var limits) != Result.Success || limits.MaxMipLevels < levels ||
+            limits.MaxExtent.Width < width || limits.MaxExtent.Height < height)
+            throw new RenderContractException("THREE_TARGET_IMAGE_FORMAT", $"{resource}: {width}x{height} {format}, {levels} levels, {features}.");
+        ValidateTextureAnisotropy(layout.Sampler, resource);
+        var copies = new BufferImageCopy[resolved ? 0 : levels];
+        ulong offset = 0;
+        for (int i = 0; i < copies.Length; i++)
+        {
+            uint w = Math.Max(1, width >> i), h = Math.Max(1, height >> i);
+            copies[i] = new() { BufferOffset = offset, ImageSubresource = new(ImageAspectFlags.ColorBit, (uint)i, 0, 1),
+                ImageExtent = new(w, h, 1) };
+            offset = checked(offset + (ulong)w * h * (uint)ThreeDataImageFormat(layout.Storage).Stride);
+        }
+        var image = resolved && levels == 1 ? _color : Image(width, height, format, usage,
+            ImageAspectFlags.ColorBit, levels, memoryKind: RenderMemoryKind.AuthorTargets);
+        try
+        {
+            var sampler = CreateImageSampler(layout.Sampler, (int)levels, mip,
+                mipLodBias: ThreeMipBias(DeviceInfo.VendorId, layout.Sampler));
+            return new(new(image, copies, 0), sampler);
+        }
+        catch
+        {
+            if (!ReferenceEquals(image, _color)) Free(image);
+            throw;
+        }
+    }
+
+    private void FreeTargetImage(ThreeDataImageBinding binding)
+    {
+        _vk.DestroySampler(_device, binding.Sampler, null);
+        Destroyed();
+        if (!ReferenceEquals(binding.Storage.Image, _color)) Free(binding.Storage.Image);
+    }
+
+    private void RecordTargetImages(string writer)
+    {
+        if (!_targetCopies.TryGetValue(writer, out var copies)) return;
+        foreach (var key in copies)
+        {
+            var storage = _threeDataImages[key].Storage;
+            var image = storage.Image;
+            string? timing = RecordingGpuWork && writer != "extract-pass" ? "target-copy/" + key.Resource : null;
+            if (timing != null) BeginGpuWork(timing, statistics: false);
+            const PipelineStageFlags readers = PipelineStageFlags.VertexShaderBit |
+                PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit;
+            // Overwrite the complete pyramid. Wait for previous readers even though
+            // the old contents are discarded, including on a reused command slot.
+            Transition(image, ImageLayout.Undefined, ImageLayout.TransferDstOptimal,
+                readers, PipelineStageFlags.TransferBit, 0, AccessFlags.TransferWriteBit);
+            var subresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1);
+            var extent = new Extent3D(image.Width, image.Height, 1);
+            if (writer == "extract-pass")
+            {
+                Transition(_color, ImageLayout.ShaderReadOnlyOptimal, ImageLayout.TransferSrcOptimal,
+                    PipelineStageFlags.ColorAttachmentOutputBit | PipelineStageFlags.ComputeShaderBit, PipelineStageFlags.TransferBit,
+                    AccessFlags.ColorAttachmentWriteBit | AccessFlags.ShaderReadBit, AccessFlags.TransferReadBit);
+                var region = new ImageCopy { SrcSubresource = subresource, DstSubresource = subresource, Extent = extent };
+                _vk.CmdCopyImage(_command, _color.Handle, ImageLayout.TransferSrcOptimal, image.Handle,
+                    ImageLayout.TransferDstOptimal, 1, in region);
+                Transition(_color, ImageLayout.TransferSrcOptimal, ImageLayout.ShaderReadOnlyOptimal,
+                    PipelineStageFlags.TransferBit, readers, AccessFlags.TransferReadBit, AccessFlags.ShaderReadBit);
+            }
+            else
+            {
+                var buffer = _pipelineBuffers[key.Resource];
+                FiniteValidationBarrier(buffer, PipelineStageFlags.AllCommandsBit, PipelineStageFlags.TransferBit,
+                    AccessFlags.MemoryWriteBit, AccessFlags.TransferReadBit);
+                if (timing != null) BeginGpuWork("buffer-to-image/" + key.Resource, statistics: false);
+                fixed (BufferImageCopy* regions = storage.Copies)
+                    _vk.CmdCopyBufferToImage(_command, buffer.Handle, image.Handle, ImageLayout.TransferDstOptimal,
+                        (uint)storage.Copies.Length, regions);
+                if (timing != null) EndGpuWork("buffer-to-image/" + key.Resource, -1);
+                FiniteValidationBarrier(buffer, PipelineStageFlags.TransferBit, PipelineStageFlags.AllCommandsBit,
+                    AccessFlags.TransferReadBit, AccessFlags.MemoryWriteBit);
+            }
+            if (storage.GenerateMips && image.MipLevels > 1) RecordLinearMips(image);
+            Transition(image, ImageLayout.TransferDstOptimal, ImageLayout.ShaderReadOnlyOptimal,
+                PipelineStageFlags.TransferBit, readers, AccessFlags.TransferWriteBit, AccessFlags.ShaderReadBit);
+            if (timing != null) EndGpuWork(timing, -1);
+        }
+    }
+
+    private void WriteTargetDescriptor(DescriptorSet set, uint slot, string resource, ThreeImageSampler layout)
+    {
+        var descriptor = ThreeImageDescriptor(resource, layout);
+        var write = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = slot,
+            DescriptorCount = 1, DescriptorType = DescriptorType.CombinedImageSampler, PImageInfo = &descriptor };
+        _vk.UpdateDescriptorSets(_device, 1, in write, 0, null);
+    }
+}

@@ -401,7 +401,7 @@ public static partial class THREE
                 var layout = draw.Layout!.Value;
                 bytes += CheckViewAttachmentBudget(draw.Label, layout.Width, layout.Height, ViewFormat(target), (RenderMsaaSamples)target.samples, limit - bytes);
                 if (sources.TryGetValue(target.texture, out var source) && source.Kind != SourceKind.View &&
-                    !(source.Kind == SourceKind.NumericTarget && target.texture.generateMipmaps && source.Id == draw.Id))
+                    !(source.Kind == SourceKind.NumericTarget && target.texture.NeedsResolvedImage && source.Id == draw.Id))
                     throw new RenderContractException("THREE_TARGET_LAYOUT_CHANGED", "A cooked color or numerical target cannot become a scene view.");
                 viewTargets.Add(draw.Id);
                 _ = PerViewCamera(draw);
@@ -460,7 +460,8 @@ public static partial class THREE
             for (int i = 0; i < draws.Length; ++i)
             {
                 var draw = draws[i];
-                if (i == main || draw.LoadsTarget || draw.Target is not { DepthOnly: false, texture.generateMipmaps: true } target)
+                if (i == main || draw.LoadsTarget || draw.Target is not { DepthOnly: false } target ||
+                    !(target.texture.generateMipmaps || i < main && draw.Scene is not null && target.texture.NeedsResolvedImage))
                     continue;
                 var layout = draw.Layout!.Value;
                 var original = cookedTargets[target].Layout;

@@ -66,14 +66,15 @@ public static partial class THREE
         }
 
         internal readonly record struct ProgramShape(Type MaterialType, bool Transparent, bool StraightOutput, bool Flat, bool InstanceColor,
-            SourceKind? MapKind, RenderViewPlane MapPlane, TextureMipFilter Mip, bool Half, ThreeImageLayout? Image, string? Options);
+            SourceKind? MapKind, RenderViewPlane MapPlane, TextureMipFilter Mip, bool Half, ThreeImageLayout? Image, string? Options, ThreeImageSampler? TargetSampler);
 
         internal ProgramShape Shape(ThreeTextureSource? map)
             => new(Material.GetType(), transparent, straightOutput, flat, instanceColor, map?.Kind, map?.Plane ?? default,
                 map?.Texture.SamplingMip ?? default,
                 map?.Texture is DataTexture { IsHalf: true } ||
                     map is { Kind: SourceKind.NumericTarget, Texture: RenderTargetTexture target } && target.Target.type == HalfFloatType,
-                (map?.Texture as ImageTexture)?.ImageLayout(), AdvancedShape(map?.Texture));
+                (map?.Texture as ImageTexture)?.ImageLayout(), AdvancedShape(map?.Texture),
+                map is { Kind: SourceKind.NumericTarget } ? ThreeImageSampler.For(map.Texture) : null);
 
         internal void SyncSampler(ShaderMaterial sampler)
         {
@@ -231,7 +232,8 @@ public static partial class THREE
                 if (sampler.ThreeTarget) uv = g.ToThreeTargetUv(uv);
                 var texel = sampler.ThreeImage is { } image
                     ? SampleImage(g, sampler, image, uv)
-                    : sampler.Binding.Kind == "texture2D" ? g.SampleImage(sampler, uv) : g.Sample(sampler, uv, g.Constant(0f));
+                    : sampler.Binding.Kind == "texture2D" || sampler.Binding.ThreeSampler is not null
+                        ? g.SampleImage(sampler, uv) : g.Sample(sampler, uv, g.Constant(0f));
                 if (texel.Semantic != ShaderSemantic.LinearColor)
                 {
                     g.EnsureNative(new("threeMapLinear", ShaderValueType.Float4, ShaderSemantic.LinearColor,

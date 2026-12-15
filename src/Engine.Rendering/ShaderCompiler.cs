@@ -379,6 +379,10 @@ public static class ShaderCompiler
                 lines.Add("struct _engineComputePair { float4 first; float4 second;" +
                     (multiple.Third is null ? "" : " float4 third;") + (multiple.Fourth is null ? "" : " float4 fourth;") + " };");
             }
+            if (program.UsesUniformIndex)
+                foreach (var read in program.NodeData)
+                    if (read.Operation == ShaderOperation.UniformIndex)
+                        lines.Add(UniformIndexSource.Signature(program, read) + ";");
             int entryLine=lines.Count;
             lines.Add($"{(surface?"_engineSurface":paired?"_engineComputePair":program.VertexNormalNodeId is not null?"_engineVertexResult":"float4")} {program.EntryPoint}({string.Join(", ", program.Parameters.Select(parameter => ShaderTypes.Slang(parameter.Type) + " " + parameter.Name))})");
             lines.Add("{");
@@ -404,7 +408,8 @@ public static class ShaderCompiler
                     map.Add(new(lineStart, lines.Count, node.Id, node.Source));
                     return;
                 }
-                string expression = Expression(node, divideHelper);
+                string expression = node.Operation == ShaderOperation.UniformIndex
+                    ? UniformIndexSource.Call(program, node) : Expression(node, divideHelper);
                 if(coordinates&&(ReconstructOperation(node.Operation)||ProjectOperation(node.Operation)))
                 {
                     bool reconstruct=ReconstructOperation(node.Operation);
@@ -955,6 +960,16 @@ internal static class ShaderValidation
         if (node.Operation is not (ShaderOperation.Input or ShaderOperation.Uniform or ShaderOperation.Native or ShaderOperation.Call or ShaderOperation.Sample2D or ShaderOperation.ThreeDepthCompare or ShaderOperation.SampleImageImplicit or ShaderOperation.Sample2DWhen or ShaderOperation.SampleBufferTexel or ShaderOperation.BufferExtent or ShaderOperation.SampleSurfaceIdentity or ShaderOperation.DirectLighting or ShaderOperation.SampleCube or ShaderOperation.ShadowVisibility or ShaderOperation.DirectLightingShadowed or ShaderOperation.PreviousViewProjectedUv or ShaderOperation.PreviousViewProjectedDepth or ShaderOperation.PreviousViewProjectedValid or ShaderOperation.PreviousViewIncidentDirection or ShaderOperation.PreviousViewIncidentValid)) Require(node.Name is null, "SHADER_OPERATION_SHAPE");
         switch (node.Operation)
         {
+            case ShaderOperation.UniformIndex:
+                Require(node.Arguments.Length == 3 && node.Values is [1f or 4f] &&
+                    A(0).Type is ShaderValueType.Int or ShaderValueType.UInt &&
+                    node.Semantic == ShaderSemantic.None && ShaderTypes.Numeric(node.Type));
+                int stride = (int)node.Values[0];
+                Require(A(1).Id < A(2).Id && (A(2).Id - A(1).Id) % stride == 0);
+                for (int slot = A(1).Id; slot <= A(2).Id; slot += stride)
+                    Require(previous[slot].Operation == ShaderOperation.Uniform && previous[slot].Type == node.Type &&
+                        previous[slot].Semantic == node.Semantic);
+                break;
             case ShaderOperation.Call:
                 if (node.Name is null || graphFunctions is null || !graphFunctions.TryGetValue(node.Name, out var graphFunction))
                     throw ShaderErrors.Fail("SHADER_GRAPH_FUNCTION_UNDEFINED", "Graph call refers to an undeclared or recursive function.", node, actual: node.Name);
@@ -1030,7 +1045,7 @@ internal static class ShaderValidation
                 for (int i = 0; i < node.Arguments.Length; i++) Require(A(i).Type == function.Parameters[i].Type && A(i).Semantic == function.Parameters[i].Semantic, "SHADER_NATIVE_SIGNATURE"); break;
             case ShaderOperation.BufferExtent:
                 Require(node.Name is not null&&resources is not null&&resources.TryGetValue(node.Name,out var extentResource)
-                    &&(extentResource.Kind=="storageBuffer" || (threeRaster || postImageExtent) && extentResource.Kind=="texture2D")
+                    &&(extentResource.Kind=="storageBuffer" || extentResource.ThreeSampler is { IsTarget: true } || (threeRaster || postImageExtent) && extentResource.Kind=="texture2D")
                     &&node.Type==ShaderValueType.Float2&&node.Semantic==ShaderSemantic.None,"SHADER_BUFFER_TEXEL_RESOURCE");
                 Count(resources![node.Name!].HasTexelLevel ? 1 : 0);
                 if (node.Arguments.Length == 1)
@@ -1069,6 +1084,7 @@ internal static class ShaderValidation
                 if (node.Arguments.Length == 2)
                     Require(A(1).Type == ShaderValueType.Float && A(1).Semantic == ShaderSemantic.None, "SHADER_BUFFER_TEXEL_LOD");
                 Require((texelResource.Kind=="storageBuffer" && texelResource.Semantic==ShaderSemantic.None ||
+                    texelResource.ThreeSampler is { IsTarget: true } ||
                     threeRaster && texelResource.Kind=="texture2D") && texelResource.Type==ShaderValueType.Float4 &&
                     node.Type==ShaderValueType.Float4&&node.Semantic==ShaderSemantic.None,"SHADER_BUFFER_TEXEL_RESOURCE");
                 Require(A(0).Type==ShaderValueType.Float2&&A(0).Semantic==ShaderSemantic.None,"SHADER_BUFFER_TEXEL_COORDINATE");break;
@@ -1206,8 +1222,14 @@ internal static class ShaderValidation
         if (resource.ThreeSampler is { } sampler)
         {
             sampler.Sampler.Validate();
-            if (resource.Kind != "storageBuffer" || !Enum.IsDefined(sampler.Storage) ||
-                (sampler.Storage == ThreeImageStorage.R16Float) != resource.NumericTexture.HalfFloat ||
+            if (sampler.Storage == ThreeImageStorage.ColorTarget)
+            {
+                if (resource.Kind != "colorBuffer" || resource.NumericTexture.IsExtended || sampler.FlipRows)
+                    throw ShaderErrors.Fail("SHADER_RESOURCE_DECLARATION", "A resolved color sampler requires a color buffer.", actual: resource.Name);
+                return;
+            }
+            if (resource.Kind != "storageBuffer" || !Enum.IsDefined(sampler.Storage) || (sampler.IsTarget && sampler.FlipRows) ||
+                (sampler.Storage is ThreeImageStorage.R16Float or ThreeImageStorage.TargetHalf) != resource.NumericTexture.HalfFloat ||
                 sampler.Sampler.MipFilter != TextureMipFilter.None && resource.NumericTexture.MipFilter == TextureMipFilter.None)
                 throw ShaderErrors.Fail("SHADER_RESOURCE_DECLARATION", "The Three image sampler must match its uploaded numerical storage layout.", actual: resource.Name);
         }

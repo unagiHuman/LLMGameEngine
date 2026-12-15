@@ -3,10 +3,12 @@ using THREE = Engine.Three.THREE;
 
 namespace Engine.Rendering;
 
-internal enum ThreeImageStorage { Rgba8, Srgb8, R8, Rgba32Float, R32Float, R16Float }
+internal enum ThreeImageStorage { Rgba8, Srgb8, R8, Rgba32Float, R32Float, R16Float, TargetFloat, TargetHalf, ColorTarget }
 
 internal readonly record struct ThreeImageSampler(TextureSampler Sampler, ThreeImageStorage Storage, bool FlipRows = false)
 {
+    internal bool IsTarget => Storage is ThreeImageStorage.TargetFloat or ThreeImageStorage.TargetHalf or ThreeImageStorage.ColorTarget;
+
     internal static ThreeImageSampler For(THREE.Texture texture)
     {
         static TextureWrap Wrap(THREE.Wrapping wrapping) => wrapping switch
@@ -63,6 +65,38 @@ internal static class ThreeHardwareSampling
 
 public sealed partial class ShaderGraphBuilder
 {
+    // Full-size float color passes already write a tightly packed RGBA32F
+    // buffer. Ordinary single-level samples can read it directly. Decide after
+    // GLSL lowering so textureSize, texelFetch and gradients keep their image ABI.
+    internal void UseThreePostBuffers(Func<string, bool> eligible)
+    {
+        var candidates = resources.Values.Where(r => r.ThreeSampler is { Storage: ThreeImageStorage.ColorTarget }
+            && eligible(r.Name)).Select(r => r.Name).ToHashSet(StringComparer.Ordinal);
+        if (candidates.Count == 0) return;
+        foreach (var node in nodes) Check(node);
+        foreach (var function in graphFunctions.Values)
+            foreach (var node in function.NodeData) Check(node);
+        foreach (string name in candidates)
+            resources[name] = resources[name] with { ThreeSampler = null };
+
+        void Check(ShaderNode node)
+        {
+            if (node.Name is not null && node.Operation is ShaderOperation.SampleImageImplicit
+                or ShaderOperation.BufferExtent or ShaderOperation.SampleBufferTexel)
+                candidates.Remove(node.Name);
+        }
+    }
+
+    internal ShaderSampled2D ThreeTargetImage(string name, THREE.RenderTargetTexture texture, bool color = false)
+    {
+        bool half = texture.Target.type == THREE.HalfFloatType;
+        var storage = color ? ThreeImageStorage.ColorTarget :
+            half ? ThreeImageStorage.TargetHalf : ThreeImageStorage.TargetFloat;
+        return Resource(name, color ? "colorBuffer" : "storageBuffer", ShaderValueType.Float4,
+            color ? ShaderSemantic.LinearColor : ShaderSemantic.None,
+            color ? default : new(half, texture.SamplingMip), ThreeImageSampler.For(texture) with { Storage = storage });
+    }
+
     internal ShaderSampled2D ThreeUploadedImage(string name, THREE.Texture texture)
         => Resource(name, "storageBuffer", ShaderValueType.Float4, ShaderSemantic.None,
             new(texture is THREE.DataTexture { IsHalf: true }, texture.SamplingMip), ThreeImageSampler.For(texture));
