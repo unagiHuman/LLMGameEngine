@@ -4,11 +4,21 @@
 & "$sdk/release-game.ps1" -Project . -Deliver deliverables
 ~~~
 
-1. Use a new destination outside the SDK and source, or the reserved `deliverables` child of the game. Relative paths start in your working directory. For a nine-view game, optionally add `-Views '1..9' -CaptureSeconds 4 -Frames 0 -Size 1920x1080 -Stats 1`. See [per-view times](fast-edit-and-delivery.md#deliver).
-2. Read `summary.txt` for the launch path, ZIP, warnings and elapsed time. Double-click `product/<game>.exe` or send the ZIP. The SDK checks the staged file tree and ZIP against verified SHA-256 values. `delivery.json` records the inventory, validation results, image hashes, timings and reuse. Review the actual images and gameplay separately.
-3. Repeat with the same destination after an edit. The SDK stages the replacement before moving aside the previous delivery. An unrelated directory is refused. If files were added or edited, the old tree is retained at the printed backup path. Keep author notes outside this generated tree and add them after the last run.
+1. Use a new destination outside the SDK and source, or the reserved `deliverables` child of the game. Relative paths start in your working directory.
+2. Read `summary.txt`. Double-click `product/<game>.exe`. The default builds or reuses NativeAOT, checks the product inventory and launches the staged product once. The capture uses view 1 at zero seconds unless you specify `-CheckView` or `-CaptureSeconds`. A matching development image must be byte-identical. Without a reference, the check confirms capture only. No ZIP, full validation, extra product views or measurements run by default.
+3. Repeat after edits. The SDK stages the replacement before moving the previous delivery aside. It refuses unrelated destinations and preserves modified trees at the printed backup path. Keep notes outside the generated tree. `delivery.json` records the launch, file hashes, timings and warnings. The game owns caches in `.cache` and receipts in `.runs`.
 
-The game owns the shader cache in `.cache` and validation records in `.runs`. The SDK can be read-only. An unchanged source and asset fingerprint, matching SDK and host, verified delivery tree and NativeAOT receipt allow build and Cook reuse. Full validation also requires matching verification inputs, GPU and driver identities, product bytes and saved reference images. Archive creation, extraction, launch, shader checks and any requested 30-second stats always run. A miss prints its reason. Use `-NoReuse` to force a build and all checks. Failed runs identify the stage and next action.
+Add only what you need.
+
+| Option | Result |
+| --- | --- |
+| `-Views '1..9'` | Development PNGs in `images/`. Matching fixed captures are reused. Missing shots use a running or temporary session. See [times and reuse](fast-edit-and-delivery.md#deliver). |
+| `-ProductCaptures` with `-Views` | Individual NativeAOT captures. A matching launch shot counts once. |
+| `-Stats 1` | Fresh 30-second product measurement in `stats.txt`. |
+| `-Zip` | Local ZIP with file hashes checked. |
+| `-FullCheck` | Standard full validation, including the declaration and optional hook. Add `-Zip` to run the distribution package checks as well. |
+
+An unchanged source and assets, matching SDK and host, product bytes and build receipt allow build and Cook reuse. `-NoReuse` forces a rebuild. For a formal release, use the following workflow.
 
 ## Standalone release and additional checks
 

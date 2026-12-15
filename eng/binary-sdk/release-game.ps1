@@ -4,18 +4,12 @@ param(
     [string]$Project='.',[string]$Declaration,[string]$ProductDirectory,[string]$OutputDirectory,
     [string]$Hook,[string]$Dotnet,[switch]$NoReuse,
     [string]$Deliver,[string[]]$Views,[string[]]$CaptureSeconds=@('0'),
-    [string]$Size='1920x1080',[string]$Stats,[int]$Frames=0
+    [string]$Size='1920x1080',[string]$Stats,[int]$Frames=0,
+    [switch]$Zip,[switch]$FullCheck,[switch]$ProductCaptures,[string]$CheckView='1',
+    [ValidateRange(1,64)][int]$CaptureTicksPerSecond
 )
 $ErrorActionPreference='Stop'
-if($PSBoundParameters.ContainsKey('Deliver')){
-    . (Join-Path $PSScriptRoot 'standard-delivery.ps1')
-    try{Invoke-StandardDelivery;exit 0}
-    catch{[Console]::Error.WriteLine(($_.Exception.Message -replace '[\r\n]+',' '));exit 1}
-}
-if(!$OutputDirectory -or $Views -or $Stats -or $PSBoundParameters.ContainsKey('CaptureSeconds') -or
-    $PSBoundParameters.ContainsKey('Size') -or $PSBoundParameters.ContainsKey('Frames')){
-    throw 'Specify -Deliver <directory> for delivery options or -OutputDirectory <new-directory> for a standalone release.'
-}
+function Invoke-StandardRelease([string]$OutputDirectory,[string]$ProductDirectory,[bool]$CreateArchive){
 $ErrorActionPreference='Stop';$sdk=[IO.Path]::GetFullPath($PSScriptRoot);$project=[IO.Path]::GetFullPath($Project);$game=if([IO.Directory]::Exists($project)){$project}else{[IO.Path]::GetDirectoryName($project)};$output=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($OutputDirectory))
 if(Test-Path -LiteralPath $output){throw 'DISTRIBUTION_OUTPUT_EXISTS'}
 foreach($boundary in @($sdk,$game)+$(if($ProductDirectory){@([IO.Path]::GetFullPath($ProductDirectory))}else{@()})){
@@ -28,7 +22,7 @@ $clock=[Diagnostics.Stopwatch]::StartNew()
 $oldDotnetRoot=$env:DOTNET_ROOT;$oldPath=$env:PATH;$dotnetArgs=@()
 function Mark([string]$Name,[string]$Action='ran'){$seconds=$clock.Elapsed.TotalSeconds;$result.timings[$Name]=$seconds;$result.stages[$Name]=@{action=$Action;seconds=$seconds};Write-Host ('DISTRIBUTION_STAGE {0} {1} {2:F3}s' -f $Name,$Action,$seconds);$clock.Restart()}
 try{
- if($PSBoundParameters.ContainsKey('Dotnet')){
+ if($useDotnet){
   . (Join-Path $sdk 'dotnet-host.ps1');$Dotnet=Resolve-BinarySdkDotnet -SdkRoot $sdk -ExplicitPath $Dotnet
   $env:DOTNET_ROOT=[IO.Path]::GetDirectoryName($Dotnet);$env:PATH=$env:DOTNET_ROOT+[IO.Path]::PathSeparator+$oldPath
   $dotnetArgs=@('-Dotnet',$Dotnet)
@@ -108,11 +102,32 @@ try{
    $record|Add-Member -NotePropertyName references -NotePropertyValue $references;$record|ConvertTo-Json -Depth 20|Set-Content -LiteralPath (Join-Path $store 'receipt.json') -Encoding utf8
   }
   $receipt=Join-Path $output 'distribution-validation.json';[ordered]@{receiptKind='distribution-validation';distributionValidated=$true;status='passed';productDirectory=$product;productSha256=$identity.sha256;productHashAlgorithm=$identity.algorithm;productFiles=$identity.files;scope=$result.scope;validation=$validation}|ConvertTo-Json -Depth 30|Set-Content -LiteralPath $receipt -Encoding utf8
-  $result.receipt=$receipt;Mark 'validation' $(if($reused){'reused'}else{'ran'});$result.stage='package';$zip=Join-Path $output ($manifest.gameName+'.zip')
+  $result.receipt=$receipt;Mark 'validation' $(if($reused){'reused'}else{'ran'})
+  if($CreateArchive){
+  $result.stage='package';$zip=Join-Path $output ($manifest.gameName+'.zip')
   $packageArgs=@();if(-not $NoReuse){$packageArgs=@('-FullValidationReceipt',$fullReceipt)}
   & pwsh -NoProfile -File (Join-Path $sdk 'package-game.ps1') -ProductDirectory $product -Receipt $receipt -OutputZip $zip -FullValidationScript $adapter -PackageVerificationScript (Join-Path $sdk 'standard-release-package.ps1') @packageArgs @dotnetArgs;if($LASTEXITCODE -ne 0){throw 'DISTRIBUTION_PACKAGE_CHECK_FAILED'}
-  $result.archive=$zip;Mark 'package';$result.status='passed';$result.stage='completed'
+  $result.archive=$zip;Mark 'package'
+  }
+  $result.status='passed';$result.stage='completed'
  }finally{$env:ENGINE_STANDARD_RELEASE_CONTEXT=$old}
 }catch{$result.diagnostic=$_.Exception.Message;if(-not $result.stages.ContainsKey($result.stage)){Mark $result.stage 'ran';$result.stages[$result.stage].status='failed'};[Console]::Error.WriteLine($_.Exception.Message)}finally{$env:DOTNET_ROOT=$oldDotnetRoot;$env:PATH=$oldPath}
 $result|ConvertTo-Json -Depth 30|Set-Content -LiteralPath $resultPath -Encoding utf8
-if($result.status -cne 'passed'){exit 1};Write-Output "Standard distribution verification passed: $resultPath";exit 0
+if($result.status -cne 'passed'){throw $result.diagnostic}
+Write-Output "Standard distribution verification passed: $resultPath"
+}
+
+$useDotnet=$PSBoundParameters.ContainsKey('Dotnet')
+if($PSBoundParameters.ContainsKey('Deliver')){
+    . (Join-Path $PSScriptRoot 'standard-delivery.ps1')
+    try{Invoke-StandardDelivery;exit 0}
+    catch{[Console]::Error.WriteLine(($_.Exception.Message -replace '[\r\n]+',' '));exit 1}
+}
+if(!$OutputDirectory -or $Views -or $Stats -or $PSBoundParameters.ContainsKey('CaptureSeconds') -or
+    $PSBoundParameters.ContainsKey('Size') -or $PSBoundParameters.ContainsKey('Frames') -or
+    $Zip -or $FullCheck -or $ProductCaptures -or $PSBoundParameters.ContainsKey('CheckView') -or $CaptureTicksPerSecond){
+    throw 'Specify -Deliver <directory> for delivery options or -OutputDirectory <new-directory> for a standalone release.'
+}
+# Standalone distribution always verifies both the product and the extracted archive.
+Invoke-StandardRelease $OutputDirectory $ProductDirectory $true
+exit 0

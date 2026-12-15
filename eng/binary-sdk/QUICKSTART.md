@@ -1,5 +1,18 @@
 # Quickstart
 
+## Deliver
+
+From a Windows game folder with its pinned SDK, .NET SDK 10.0.403 and the Visual Studio C++ tools, run this in PowerShell 7.
+
+~~~powershell
+$sdk = (Get-Content ./sdk-path.txt -Raw).Trim()
+& "$sdk/release-game.ps1" -Project . -Deliver deliverables
+~~~
+
+Double-click `deliverables/product/<game>.exe`. The command builds or reuses NativeAOT, checks the files and launches the product once to capture view 1 at zero seconds. It compares a matching development image when available. Read the three lines in `summary.txt`. Repeat after edits to replace the entire delivery.
+
+Add `-Views '1..9'` for images from a fixed development session. Use `-ProductCaptures` with views for product images, `-Stats 1` for timing, `-FullCheck` for full validation or `-Zip` for a local archive. Formal distribution uses `-OutputDirectory <new-folder>` with full validation and ZIP checks. See [capture times and reuse](docs/fast-edit-and-delivery.md#deliver) and the [distribution checklist](docs/distribution-checklist.md).
+
 ## Start with game-three
 
 First write the same scene and draw calls in the same order as you would in Three.js. Edit `AuthorShaders/ThreeScene.cs`. Keep the generated `THREE.IScene` class and return the renderer from `Create()`.
@@ -24,7 +37,7 @@ In PowerShell 7, set `$sdk` to the extracted SDK directory. After each C# or GLS
 - Open both `Look` PNGs at 100%. Of views 1–9, see the most changed and the least recently shown. Both rotate if nothing changed.
 - Scan each frame as a photo. Check shapes, colors, repeated patterns, edges and floating objects. Then check the before/after crop and sheet.
 - Make small edits. Use `iterate -View 4` for speed. Add `-Crop '4:x,y,w,h'` for a specific area.
-- Build the product, NativeAOT and `--stats` measurements once, at delivery.
+- Build NativeAOT once at delivery. Measure only when needed.
 
 Find a Three.js name with `& "$sdk/find-api.ps1" -ThreeJs Reflector`, or a technique with `& "$sdk/find-api.ps1" -Query 'foam advection'`. See [examples by purpose](docs/examples-by-purpose.md).
 
@@ -50,17 +63,6 @@ Read `SceneDraw.CaptureView` to choose a camera preset. For flicker, add `-Captu
 Use `dev-game.ps1 stats` in the same window to check mean and p95 frame times. Pause the session before a separate product measurement, then resume it. See [Measure development frame cost](docs/fast-edit-and-delivery.md#measure-development-frame-cost).
 
 StateData is saved automatically, including nested properties and fields. Keep serializable state in that type. F5/F9 save/restore; WASD/arrows, Space, R and pointer are inputs to your rules. Existing templates remain available through -Template.
-
-## Deliver
-
-From the game folder, use its pinned SDK to build, verify, package and place the Windows NativeAOT product in one command. This requires .NET SDK 10.0.403 and the Visual Studio C++ tools.
-
-~~~powershell
-$sdk = (Get-Content ./sdk-path.txt -Raw).Trim()
-& "$sdk/release-game.ps1" -Project . -Deliver deliverables
-~~~
-
-For a game with nine camera presets, add `-Views '1..9' -CaptureSeconds 4 -Size 1920x1080 -Stats 1`. Read `deliverables/summary.txt`, launch the EXE in `product/` or share the ZIP. The SDK checks every product file and the archive. Rerun the same command after an edit. See [capture times and reuse](docs/fast-edit-and-delivery.md#deliver) and the [distribution checklist](docs/distribution-checklist.md).
 
 For a product input check, launch the built executable with `--input-replay input.json --out end.png --state-out end.json`. The product replays keyboard and mouse events in a hidden window and writes the final image and `GameRules.Inspect` state. Use this path for input tests and avoid synthesizing OS keyboard or mouse input. See [product input replay](docs/window-input.md#product-input-replay).
 

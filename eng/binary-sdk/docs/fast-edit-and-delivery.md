@@ -1,4 +1,4 @@
-# Fast edit and full delivery
+# Fast edit and delivery
 
 ## Deliver
 
@@ -6,23 +6,24 @@
 & "$sdk/release-game.ps1" -Project . -Deliver deliverables
 ~~~
 
-Run this once when ready to ship. For a project with camera presets, the same command can also capture and measure the actual NativeAOT executable.
+Open `deliverables/product/<game>.exe` directly. The command builds or reuses NativeAOT, stages a clean product, checks the file list and launches it once. The check captures view 1 at the first `-CaptureSeconds` value (default 0). Use `-CheckView side` to select another declared view. A matching fixed development image must agree byte for byte. If none exists, a successful capture suffices. The three lines in `summary.txt` list the checks, omissions and launch path.
+
+### Include development images
 
 ~~~powershell
-& "$sdk/release-game.ps1" -Project ./MyGame -Deliver ./deliverables -Views '1..3,side' -CaptureSeconds '4,15.5,4,11' -Frames 2 -Size 1920x1080 -Stats 1
+& "$sdk/release-game.ps1" -Project . -Deliver deliverables -Views '1..3,side' -CaptureSeconds '4,15.5,4,11'
 ~~~
 
-- Use the development session's `-Views` syntax, with up to 256 distinct names or ascending ranges. Give one time in seconds for every image (default 0), or one per expanded view in order. Each image starts at tick zero. `-Frames` adds ticks after the requested time on the game's capture clock.
-- To compare a 4-second shot at 60 Hz, start a session with `-FixedTick 0 -FixedView 1`, then update with `-Views 1 -CaptureTicks 240 -CaptureFormat Png -Capture <new-folder>`. Restart at zero for each independent view. For x64 game-three, fixed-view sessions use a fresh CoreCLR host with AVX disabled in that child to match NativeAOT vector math. Ordinary sessions and `-ProductPacing` retain normal CPU settings. Compare at the same render size with deterministic scene inputs.
-- `-Stats 1` chooses view 1 for a fresh 30-second measurement. Close the development session first. `-Size` applies to both options and defaults to 1920×1080. Look in `images/view-<id>.png` and `stats.txt`. Omit both options to run only the standard validation captures and short stats.
-- Read `summary.txt` for warnings, launch path and ZIP. Rerun the command with the same destination to reuse a matching verified product and captures. Review the [replacement and verification rules](distribution-checklist.md) before adding notes to the output.
+- Give one time for all views or one per expanded view in order. Use up to 256 distinct IDs. `-Frames` adds ticks after rounding seconds on the game's clock. The first product capture supplies the observed tick. If a short first time (such as zero) leaves the rate ambiguous for later times, specify `-CaptureTicksPerSecond 60` for a 60 Hz scene or `64` for the skeleton default.
+- For a reusable 4-second shot at 60 Hz, start `dev-game.ps1` with `-FixedTick 0 -FixedView 1`. Run `update -SessionDirectory $session -Views 1 -CaptureTicks 240 -CaptureFormat Png -Capture <new-folder>`. Keep the image in place. Fixed sessions record the latest path by view, absolute tick and size under `.runs/dev-captures`. The source fingerprint must match. PPMs use the same PNG encoder as the product check. A changed image or a byte difference stops replacement. Recapture from tick zero with matching scene inputs, size and view.
+- Delivery fills missing `images/view-<id>.png` files in the latest compatible fixed session. It advances that session by the requested ticks, grouping views at equal times. When no suitable session is available, it starts and stops a temporary one. A batch shares simulation and rendering history. On Windows x64 game-three, fixed sessions use a fresh CoreCLR host with AVX disabled in the child for parity. Real-time and `-ProductPacing` sessions keep normal CPU settings.
+- `-Size` defaults to `1920x1080`. For independent product shots from tick zero, add `-ProductCaptures` with `-Views`. To measure 30 seconds on view 1, close the development window and use `-Stats 1`. Results go to `stats.txt`.
+- `-Zip` adds a local ZIP checked against the product files. `-FullCheck` enables standard validation, including declared captures and short stats. Use both for validated packaging or use `-OutputDirectory <new-directory>` for formal distribution. See the [replacement and verification rules](distribution-checklist.md).
 
 ## Build a Windows product
 <!-- Search terms: build-game product; release-game; NativeAOT package; product folder; game products; SDK build CoreCLR; product verification -->
 
-Use `build-game.ps1 -Project <game>` to compile a CoreCLR product against its pinned SDK. Use the product directory printed by the command for capture, input replay and performance measurements. `release-game.ps1` builds NativeAOT and packages the verified product for delivery.
-
-Use the development session for intermediate checks. Run `release-game.ps1` once for delivery (NativeAOT, full validation and ZIP); after a change run it again. An unchanged product can reuse its matching full-validation receipt and reference images, while packaging always runs. `-NoReuse` runs every check. In a custom flow pair `verify-game.ps1 -ReceiptOut <outside-product-path>` with `package-game.ps1 -FullValidationReceipt <path>`.
+Use `build-game.ps1 -Project <game>` to compile a CoreCLR product against its pinned SDK. Use the product directory printed by the command for capture, input replay and performance measurements. For custom formal verification, pair `verify-game.ps1 -ReceiptOut <outside-product-path>` with `package-game.ps1 -FullValidationReceipt <path>`.
 
 ## Iterate on a scene
 <!-- Search terms: dev-game iterate; one command capture; development loop; build capture sheet; 3x3 sheet; contact sheet; save edit capture; reload shader; dev-game present mode; dev start update; capture views -->
