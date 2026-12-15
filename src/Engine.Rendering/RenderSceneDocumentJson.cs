@@ -72,7 +72,7 @@ public static partial class RenderSceneDocumentJson
                 Vector4[]? colors = streams
                     ? ReadStream(mesh, "vertexColors", vertexArray.Length, extra => bytes = Charge(bytes, extra)) : null;
                 var attributes = streams ? ReadAttributes(mesh, "vertexAttributes", vertexArray.Length,
-                    extra => bytes = Charge(bytes, extra)) : null;
+                    extra => bytes = Charge(bytes, extra), budget) : null;
                 return new ForwardMesh(Text(mesh, "id"), vertexArray, indices, Text(mesh, "assetSha256"), Text(mesh, "sourceSymbol"))
                 {
                     FixedTopologyMotion = schema >= 4 && mesh.GetProperty("fixedTopologyMotion").GetBoolean(),
@@ -143,13 +143,13 @@ public static partial class RenderSceneDocumentJson
                     BatchInstance = instanceStreams && instance.GetProperty("batchInstance").GetBoolean(),
                     InstanceColor = instanceStreams && instance.GetProperty("instanceColor").ValueKind != JsonValueKind.Null
                         ? Vector3Value(instance, "instanceColor") : null,
-                    InstanceAttributes = instanceStreams ? ReadInstanceAttributes(instance, extra => bytes = Charge(bytes, extra)) : null
+                    InstanceAttributes = instanceStreams ? ReadInstanceAttributes(instance, extra => bytes = Charge(bytes, extra), budget) : null
                 };
             }).ToArray();
             var selection = root.GetProperty("directionalShadowSelectionCamera");
             var scene = new ForwardScene(meshes, materials, instances, ReadCamera(root.GetProperty("camera"))) { DeviceBudget=budget,DirectionalShadowSelectionCamera = selection.ValueKind == JsonValueKind.Null ? null : ReadCamera(selection),LodCrossfadeEnabled=schema==7&&root.GetProperty("lodCrossfadeEnabled").GetBoolean(),GpuGrassWindTick=schema>=8?root.GetProperty("gpuGrassWindTick").GetInt64():null,GpuGrassPopulation=schema==9?RenderGrassPopulation.Parse(root.GetProperty("gpuGrassPopulation").GetRawText()):null,
                 Lighting = lighting ? ReadForwardLighting(root.GetProperty("lighting"), budget,
-                    localShadows ? ReadForwardLightShadows(root) : null) : null };
+                    localShadows ? ReadForwardLightShadows(root, budget) : null) : null };
             if (localShadows && !lighting && ReadForwardLightShadows(root).Count != 0)
                 throw new RenderContractException("FORWARD_LOCAL_SHADOW_LIGHT_ID", "Local shadows require scene lights.");
             var result = RenderSceneDocument.FromScene(scene, Vector4Value(root, "clear"), root.GetProperty("shadowEnabled").GetBoolean(), root.TryGetProperty("shadowSceneId", out var shadowId) ? shadowId.GetString() : null);
@@ -245,16 +245,19 @@ public static partial class RenderSceneDocumentJson
         writer.WriteStartObject("lighting");
         writer.WritePropertyName("direct");
         lighting.DirectLights.WriteTo(writer);
-        if (lighting.Hemisphere is { } hemisphere)
+        writer.WritePropertyName("hemisphere");
+        if (lighting.Hemispheres.Count == 0) writer.WriteNullValue();
+        if (lighting.Hemispheres.Count > 1) writer.WriteStartArray();
+        foreach (var hemisphere in lighting.Hemispheres)
         {
-            writer.WriteStartObject("hemisphere");
+            writer.WriteStartObject();
             Numbers(writer, "sky", [hemisphere.SkyColor.X, hemisphere.SkyColor.Y, hemisphere.SkyColor.Z]);
             Numbers(writer, "ground", [hemisphere.GroundColor.X, hemisphere.GroundColor.Y, hemisphere.GroundColor.Z]);
             Numbers(writer, "direction", [hemisphere.Direction.X, hemisphere.Direction.Y, hemisphere.Direction.Z]);
             writer.WriteNumber("intensity", hemisphere.Intensity);
             writer.WriteEndObject();
         }
-        else writer.WriteNull("hemisphere");
+        if (lighting.Hemispheres.Count > 1) writer.WriteEndArray();
         writer.WriteStartArray("falloff");
         foreach (var (id, value) in lighting.Falloff.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
@@ -308,12 +311,17 @@ public static partial class RenderSceneDocumentJson
         if (hasRectangles) fields = [..fields, "rectArea"];
         Fields(value, fields);
         var direct = RenderLighting.ParseJson(value.GetProperty("direct").GetRawText(), budget);
-        RenderHemisphereLight? hemisphere = null;
-        JsonElement hemisphereValue = value.GetProperty("hemisphere");
-        if (hemisphereValue.ValueKind != JsonValueKind.Null)
+        RenderHemisphereLight[] hemispheres = value.GetProperty("hemisphere").ValueKind switch
+        {
+            JsonValueKind.Null => [],
+            JsonValueKind.Array when budget is not null => Array(value, "hemisphere", 2,
+                (int)Math.Min(16_777_216, budget.InputBytes / 64)).Select(ReadHemisphere).ToArray(),
+            _ => [ReadHemisphere(value.GetProperty("hemisphere"))]
+        };
+        static RenderHemisphereLight ReadHemisphere(JsonElement hemisphereValue)
         {
             Fields(hemisphereValue, ["sky", "ground", "direction", "intensity"]);
-            hemisphere = RenderHemisphereLight.Restore(Vector3Value(hemisphereValue, "sky"), Vector3Value(hemisphereValue, "ground"),
+            return RenderHemisphereLight.Restore(Vector3Value(hemisphereValue, "sky"), Vector3Value(hemisphereValue, "ground"),
                 Number(hemisphereValue, "intensity"), Vector3Value(hemisphereValue, "direction"));
         }
         var falloff = new Dictionary<string, ForwardLightFalloff>(StringComparer.Ordinal);
@@ -332,14 +340,14 @@ public static partial class RenderSceneDocumentJson
             }
         var rectangles = new List<RenderRectAreaLight>();
         if (hasRectangles)
-            foreach (var entry in Array(value, "rectArea", 1, ForwardSceneLighting.MaximumRectAreaLights))
+            foreach (var entry in Array(value, "rectArea", 1, budget is null ? ForwardSceneLighting.MaximumRectAreaLights : (int)Math.Min(16_777_216, budget.InputBytes / 64)))
             {
                 Fields(entry, ["id", "position", "right", "up", "color", "width", "height", "intensity"]);
                 rectangles.Add(new(Text(entry, "id"), Vector3Value(entry, "position"), Vector3Value(entry, "right"),
                     Vector3Value(entry, "up"), Number(entry, "width"), Number(entry, "height"),
                     Vector3Value(entry, "color"), Number(entry, "intensity")));
             }
-        return new(direct, hemisphere, falloff, shadows, cookies, rectangles);
+        return new(direct, falloff, shadows, cookies, rectangles, hemispheres);
     }
 
     private static void WriteForwardLightShadows(Utf8JsonWriter writer, ForwardSceneLighting? lighting)
@@ -381,10 +389,10 @@ public static partial class RenderSceneDocumentJson
         writer.WriteEndArray();
     }
 
-    private static Dictionary<string, ForwardLightShadow> ReadForwardLightShadows(JsonElement root)
+    private static Dictionary<string, ForwardLightShadow> ReadForwardLightShadows(JsonElement root, RenderBudgetPolicy? budget = null)
     {
         var shadows = new Dictionary<string, ForwardLightShadow>(StringComparer.Ordinal);
-        foreach (var shadow in Array(root, "localShadows", 0, ForwardSceneLighting.MaximumLocalShadows))
+        foreach (var shadow in Array(root, "localShadows", 0, budget is null ? ForwardSceneLighting.MaximumLocalShadows : (int)Math.Min(16_777_216, budget.InputBytes / 64)))
         {
             string[] fields = ["id", "mapSize", "bias", "normalBias", "radius", "near", "far"];
             bool filtered = shadow.TryGetProperty("filter", out _);

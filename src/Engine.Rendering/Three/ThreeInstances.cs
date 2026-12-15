@@ -109,7 +109,10 @@ public static partial class THREE
                 throw UnsupportedProperty("InstancedMesh.material", "Use a built-in mesh material or ShaderMaterial.");
             if (count < 0 || count > int.MaxValue / 16)
                 throw new RenderContractException("THREE_INSTANCE_COUNT", "InstancedMesh requires a nonnegative capacity.");
-            RenderDeclarationBudget.Check(checked((long)count * 256));
+            long bytes = (long)count * 256;
+            if (bytes > InputLimit)
+                throw new RenderContractException("DEVICE_BUDGET_INPUT",
+                    $"InstancedMesh({count}) needs {bytes} bytes, input limit {InputLimit}, GPU available at Cook {CurrentDataBudget?.NativeBytes} bytes.");
             instanceMatrix = new Float32BufferAttribute(new float[count * 16], 16);
             MemoryMarshal.Cast<float, N.Matrix4x4>(instanceMatrix.array.AsSpan()).Fill(N.Matrix4x4.Identity);
             this.count = count;

@@ -68,7 +68,7 @@ public sealed partial class RenderSceneBuilder
         if (!colors.IsEmpty && colors.Length != worlds.Length)
             throw new RenderContractException("INSTANCE_COLOR_COUNT", $"Instance collection '{id}': {colors.Length} colors for {worlds.Length} matrices.");
         var streams = attributes?.ToArray() ?? [];
-        if (streams.Length > ForwardInstance.MaximumInstanceAttributes)
+        if (deviceBudget is null && streams.Length > ForwardInstance.MaximumInstanceAttributes)
             throw new RenderContractException("INSTANCE_ATTRIBUTE_CAPACITY", $"Instance collection '{id}' has {streams.Length} streams; maximum is four.");
         var names = new HashSet<string>(StringComparer.Ordinal);
         foreach (var stream in streams)

@@ -47,8 +47,6 @@ public static class ThreeShaderSources
                     !item.FullName.Equals(scene, StringComparison.OrdinalIgnoreCase))
                 {
                     extras.Add(item.FullName);
-                    if (extras.Count > RenderLiveCompiler.MaximumSourceFiles - 2)
-                        throw new IOException("LIVE_SOURCE_COUNT: AuthorShaders supports ThreeScene.cs and up to 30 additional C# files.");
                 }
             }
         return [scene, ..extras.OrderBy(path => Relative(scene, path), StringComparer.Ordinal)];
@@ -81,16 +79,14 @@ public static class ThreeShaderSources
         {
             this.scene = Path.GetFullPath(scene);
             paths = Companions(this.scene);
-            long total = 0;
             try
             {
                 foreach (string path in paths)
                 {
                     var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
                     streams.Add(stream);
-                    total = checked(total + stream.Length);
-                    if (stream.Length > RenderLiveCompiler.MaximumSourceBytes || total > RenderLiveCompiler.MaximumTotalSourceBytes)
-                        throw new IOException($"LIVE_SOURCE_SIZE: {path} exceeds the C# source budget.");
+                    if (stream.Length > Array.MaxLength)
+                        throw new IOException($"LIVE_SOURCE_SIZE: {path} needs {stream.Length} bytes, managed array limit {Array.MaxLength}.");
                     hashes.Add(path, SHA256.HashData(stream));
                 }
             }

@@ -8,16 +8,14 @@ public static partial class THREE
     /// <summary>Mesh.material assignments made after a draw was recorded in the current frame.</summary>
     internal static class MaterialAssignments
     {
-        internal const int Capacity = 4096;
         [ThreadStatic] private static List<(Mesh Mesh, Material Previous, int Draws)>? log;
         [ThreadStatic] private static int draws;
-        [ThreadStatic] private static bool overflow;
 
         internal static void Note(Mesh mesh, Material previous)
         {
             if (log is not { } pending || draws == 0) return;
-            if (pending.Count < Capacity) pending.Add((mesh, previous, draws));
-            else overflow = true;
+            CurrentDataBudget?.ValidateInput(24L * (pending.Count + 1L));
+            pending.Add((mesh, previous, draws));
         }
 
         /// <summary>Called after each recorded draw with the number of draws recorded so far.</summary>
@@ -31,10 +29,7 @@ public static partial class THREE
         {
             log = null;
             draws = 0;
-            overflow = false;
         }
-
-        internal static bool Overflow => overflow;
 
         internal static List<(Mesh Mesh, Material Previous, int Draws)>? Pending => log is { Count: > 0 } pending ? pending : null;
     }
@@ -113,10 +108,7 @@ public static partial class THREE
             var pending = MaterialAssignments.Pending;
             if (pending is null && !commands.Any(draw => draw.Materials is not null)) return;
             pending ??= [];
-            if (MaterialAssignments.Overflow)
-                throw new RenderContractException("THREE_MATERIAL_SWAP_IN_FRAME",
-                    $"More than {MaterialAssignments.Capacity} mesh.material assignments between renders in one frame.")
-                { Hint = "Share materials across fewer meshes, or create a second Mesh that shares the geometry for each material." };
+            budget.ValidateInput(24L * pending.Count);
             var resolved = new HashSet<Mesh>();
             for (int i = 0; i < commands.Count; i++)
             {

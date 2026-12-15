@@ -13,7 +13,7 @@ public static partial class THREE
             int width = Math.Max(3, FloorToInt(widthSegments)), height = Math.Max(2, FloorToInt(heightSegments));
             long vertices = checked((width + 1L) * (height + 1L));
             long indexCount = checked((long)width * (height - 1) * 6);
-            RenderDeclarationBudget.Check(checked(vertices * 32 + indexCount * 4));
+            RenderDeclarationBudget.Check(checked(vertices * 32 + indexCount * 4), InputLimit);
             var position = new float[checked((int)(vertices * 3))];
             var normal = new float[position.Length];
             var uv = new float[checked((int)(vertices * 2))];
@@ -53,7 +53,7 @@ public static partial class THREE
             int subdivisions = Math.Max(0, FloorToInt(detail));
             int divisions = checked(subdivisions + 1);
             long count = checked(60L * divisions * divisions);
-            RenderDeclarationBudget.Check(checked(count * 32));
+            RenderDeclarationBudget.Check(checked(count * 32), InputLimit);
             var position = new float[checked((int)(count * 3))];
             var uv = new float[checked((int)(count * 2))];
             float golden = (1 + MathF.Sqrt(5)) / 2;

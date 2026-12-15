@@ -186,17 +186,26 @@ public sealed unsafe partial class ForwardRenderer
                 }
                 committed = next;
             }
+            ulong? availableBytes = null;
             if(policy is not null || checkHeap || _windowPresentationExtent)
             {
                 _vk.GetPhysicalDeviceMemoryProperties(_physical,out var properties);
                 uint heapIndex=properties.MemoryTypes[(int)info.MemoryTypeIndex].HeapIndex;
                 var heap=QueryDeviceMemory().Heaps.Single(h=>h.Index==heapIndex);
                 ulong available=heap.Budget is {} budget?Math.Min(heap.Size,budget)-Math.Min(heap.ProcessUsage??0,Math.Min(heap.Size,budget)):heap.Size;
-                if(info.AllocationSize>available)throw new RenderContractException("DEVICE_BUDGET_HEAP", $"必要量={info.AllocationSize} byte、heap利用可能量={available} byte");
+                availableBytes = available;
+                if(info.AllocationSize>available)throw new RenderContractException("DEVICE_BUDGET_HEAP", $"資源={kind}、必要量={info.AllocationSize} byte、heap[{heapIndex}]利用可能量={available} byte");
                 int allocations = _budgetAllocations.Count + (_developmentDonor?._budgetAllocations.Count ?? 0);
                 if((ulong)allocations>=_deviceLimits.MaxMemoryAllocationCount)throw new RenderContractException("DEVICE_MEMORY_ALLOCATION_COUNT", $"必要件数={allocations+1}、device上限={_deviceLimits.MaxMemoryAllocationCount}");
             }
             Result result=_vk.AllocateMemory(device,in info,callbacks,out memory);
+            if (availableBytes is { } remaining && result is Result.ErrorOutOfDeviceMemory or Result.ErrorOutOfHostMemory)
+            {
+                // Keep the existing mapped-memory retry for device heap exhaustion.
+                memory = default;
+                throw new RenderContractException(result == Result.ErrorOutOfDeviceMemory ? "DEVICE_BUDGET_HEAP" : "DEVICE_BUDGET_MEMORY",
+                    $"vkAllocateMemory: {result}; resource={kind}, requested={bytes} bytes, selected heap available={remaining} bytes.");
+            }
             if (result == Result.Success)
             {
                 var allocation = new RenderMemoryAllocation(bytes, (long)Math.Min(info.AllocationSize, payload ?? info.AllocationSize), kind);

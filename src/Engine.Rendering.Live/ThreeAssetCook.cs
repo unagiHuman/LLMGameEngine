@@ -13,6 +13,7 @@ internal sealed class ThreeAssetCook : IDisposable
     private readonly Func<string, object>? previous;
     private readonly Dictionary<string, object> cooked = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> hashes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly RenderBudgetPolicy? budget = THREE.CurrentDataBudget;
     private long inputBytes;
     private long outputBytes;
     private readonly List<RenderLiveDiagnostic> notices = [];
@@ -34,26 +35,27 @@ internal sealed class ThreeAssetCook : IDisposable
         bool hdr = Path.GetExtension(relative).Equals(".hdr", StringComparison.OrdinalIgnoreCase);
         try
         {
-            if (cooked.Count == 256) throw new RenderContractException("THREE_ASSET_COUNT", "Use at most 256 addon loads in one factory.");
             var bytes = Read(relative);
             object value;
             if (hdr)
             {
-                var image = EnvironmentImageCooker.ReadRadiance(bytes, new RenderBudgetPolicy(inputBytes: 16L << 20));
+                var image = EnvironmentImageCooker.ReadRadiance(bytes, budget ?? new RenderBudgetPolicy(inputBytes: 16L << 20));
                 var light = EnvironmentLighting.Cook(image, new EnvironmentCookOptions(SpecularSize: 64, DiffuseSize: 16, Samples: 64)).Lighting;
                 outputBytes += light.DiffuseCube.LogicalBytes + light.SpecularCube.LogicalBytes;
                 value = light;
             }
             else
             {
-                var model = GltfSceneImporter.Import(bytes, uri => ReadDependency(relative, uri), new(IncludeSkinsAndAnimations: true));
+                var model = GltfSceneImporter.Import(bytes, uri => ReadDependency(relative, uri), new(IncludeSkinsAndAnimations: true) { SourceBudget = budget });
                 var result = Model(model, relative);
                 outputBytes += result.Document?.OwnedBytes ?? 0;
                 foreach (string message in result.Diagnostics)
                     notices.Add(new RenderLiveDiagnostic("THREE_GLTF_IMPORT_NOTICE", "warning", message, relative, 1, 1));
                 value = result;
             }
-            if (outputBytes > 32L << 20) throw new RenderContractException("THREE_ASSET_BUDGET", "Use at most 32 MiB of cooked scene assets.");
+            if (outputBytes > (budget?.InputBytes ?? 32L << 20))
+                throw new RenderContractException("THREE_ASSET_BUDGET",
+                    $"Cooked assets need {outputBytes} bytes, input limit {budget?.InputBytes ?? 32L << 20}, GPU available {budget?.NativeBytes} bytes.");
             Snapshot.Add(relative, value);
             cooked.Add(relative, value);
             return value;
@@ -90,9 +92,10 @@ internal sealed class ThreeAssetCook : IDisposable
             if ((File.GetAttributes(entry) & FileAttributes.ReparsePoint) != 0)
                 throw new RenderContractException("THREE_ASSET_PATH", $"'{relative}' includes a redirected directory or file.");
         using var source = File.OpenRead(path);
-        const long maximumBytes = 64L << 20;
-        if (source.Length > maximumBytes - inputBytes)
-            throw new RenderContractException("THREE_ASSET_BUDGET", "Use at most 64 MiB of encoded input for addon assets.");
+        long maximumBytes = budget?.InputBytes ?? 64L << 20;
+        if (source.Length > maximumBytes - inputBytes || source.Length > Array.MaxLength)
+            throw new RenderContractException("THREE_ASSET_BUDGET",
+                $"'{relative}' needs {source.Length} bytes, {maximumBytes - inputBytes} input bytes remaining, GPU available {budget?.NativeBytes} bytes.");
         var bytes = new byte[(int)source.Length];
         source.ReadExactly(bytes);
         inputBytes += bytes.Length;

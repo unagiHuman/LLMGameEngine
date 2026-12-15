@@ -11,7 +11,7 @@ internal static partial class ShaderGlslSyntax
         private readonly Stack<ConditionalSection> sections = new();
         private readonly List<Token> pending = [];
         private readonly List<Token> output = [];
-        private int expansionSteps;
+        private long expansionSteps;
 
         private bool Active => sections.Count == 0 || sections.Peek().Active;
 
@@ -55,7 +55,7 @@ internal static partial class ShaderGlslSyntax
 
         private void Emit(Token token)
         {
-            if (output.Count == 65536) throw Syntax(token, "Expanded GLSL exceeds the token budget.");
+            if (output.Count == TokenLimit) throw Syntax(token, "Expanded GLSL exceeds the token budget.");
             output.Add(token);
         }
 
@@ -185,7 +185,7 @@ internal static partial class ShaderGlslSyntax
             {
                 var (token, path) = head.Value;
                 input.RemoveFirst();
-                if (++expansionSteps > 1_048_576 || result.Count > 65536)
+                if (++expansionSteps > 16L * TokenLimit || result.Count > TokenLimit)
                     throw Syntax(token, "GLSL macro expansion exceeds the token budget.");
                 if (!macros.TryGetValue(token.Text, out var macro)
                     || macro.Parameters is not null && input.First?.Value.Token.Text != "(")
@@ -214,7 +214,7 @@ internal static partial class ShaderGlslSyntax
                         }
                         for (int j = argument.Count - 1; j >= 0; j--) input.AddFirst((argument[j], expansion));
                     }
-                    if (input.Count > 65536) throw Syntax(token, "Expanded GLSL exceeds the token budget.");
+                    if (input.Count > TokenLimit) throw Syntax(token, "Expanded GLSL exceeds the token budget.");
                 }
             }
             return result;

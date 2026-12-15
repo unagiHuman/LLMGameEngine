@@ -10,7 +10,6 @@ namespace Engine.Three;
 public sealed class ThreeAssetSnapshot
 {
     internal const string FileName = "three-assets.bin";
-    private const int MaximumBytes = 64 << 20;
     private static readonly Encoding Utf8 = new UTF8Encoding(false, true);
     private readonly Dictionary<string, object> assets = new(StringComparer.Ordinal);
 
@@ -23,16 +22,14 @@ public sealed class ThreeAssetSnapshot
     /// <summary>Restore the hash-bound product file produced by AuthorShaderCook.</summary>
     public static ThreeAssetSnapshot Load(string authorFolder, string sha256)
     {
-        using var file = File.OpenRead(Path.Combine(authorFolder, FileName));
-        if (file.Length is < 8 or > MaximumBytes) throw Invalid();
-        var bytes = new byte[(int)file.Length];
-        file.ReadExactly(bytes);
-        if (Convert.ToHexStringLower(SHA256.HashData(bytes)) != sha256) throw Invalid();
-        using var stream = new MemoryStream(bytes, writable: false);
+        using var stream = File.OpenRead(Path.Combine(authorFolder, FileName));
+        if (stream.Length < 8 || stream.Length > Array.MaxLength ||
+            Convert.ToHexStringLower(SHA256.HashData(stream)) != sha256) throw Invalid();
+        stream.Position = 0;
         using var reader = new BinaryReader(stream, Utf8);
         int version = reader.ReadInt32();
         if (version is not (1 or 2)) throw Invalid();
-        int count = Count(reader, 256);
+        int count = Count(reader, (int)(stream.Length - stream.Position) / 2);
         var result = new ThreeAssetSnapshot();
         for (int i = 0; i < count; i++)
         {
@@ -100,7 +97,7 @@ public sealed class ThreeAssetSnapshot
                 WriteCube(writer, environment.SpecularCube);
             }
             else throw Invalid();
-            if (stream.Length > MaximumBytes) throw Invalid();
+            if (stream.Length > Array.MaxLength) throw Invalid();
         }
         var bytes = stream.GetBuffer().AsSpan(0, (int)stream.Length);
         using var file = File.Create(Path.Combine(authorFolder, FileName));

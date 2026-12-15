@@ -40,6 +40,7 @@ public static partial class THREE
     public class ImageTexture : Texture
     {
         private readonly ThreeImage? image;
+        private readonly long inputLimit = InputLimit;
         public string url { get; }
         internal ImageTexture(string url, ThreeImage? image)
         {
@@ -101,7 +102,7 @@ public static partial class THREE
         {
             var (width, height, bytes) = ReadImage();
             RenderDeclarationBudget.Check(checked((long)width * height * 16),
-                this is CanvasTexture { image.InputBudget: { } canvasBudget } ? canvasBudget : RenderBudgetPolicy.DefaultInputBytes);
+                this is CanvasTexture { image.InputBudget: { } canvasBudget } ? canvasBudget : inputLimit);
             var values = new float[bytes.Length];
             int row = width * 4;
             for (int y = 0; y < height; y++)

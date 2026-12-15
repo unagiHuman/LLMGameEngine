@@ -74,7 +74,7 @@ public sealed partial class RenderSceneBuilder
         string id = key.Id;
         BeginEdit(RenderSceneElementKind.Instance, id, key);
         var entry = FindValueRow(id);
-        ForwardInstance.ValidateInstanceValues(id, color, attributes);
+        ForwardInstance.ValidateInstanceValues(id, color, attributes, deviceBudget: deviceBudget is not null);
         var next = entry with { Color = color, Attributes = attributes.Length == 0 ? null : Array.AsReadOnly(attributes) };
         ValueRows[id] = next;
         Changed(RenderSceneChangeImpact.Values);

@@ -7,12 +7,13 @@ namespace Engine.Rendering.Live;
 // or product needs a decoder, a source directory, or a file handle.
 internal sealed class ThreeImageCook : IDisposable
 {
-    private const long InputBytes = 16L << 20;
     private readonly string root;
     private readonly Func<string, THREE.ThreeImage>? previous;
     private readonly Dictionary<string, THREE.ThreeImage> images = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> hashes = new(StringComparer.OrdinalIgnoreCase);
-    private long remaining = InputBytes;
+    private readonly long input = THREE.CurrentDataBudget?.InputBytes ?? (16L << 20);
+    private readonly uint dimension = THREE.CurrentLimits?.Texture ?? 4096;
+    private long used;
     public IReadOnlyDictionary<string, string> Hashes => hashes;
 
     internal ThreeImageCook(string sceneFile)
@@ -35,8 +36,9 @@ internal sealed class ThreeImageCook : IDisposable
                 if ((File.GetAttributes(entry) & FileAttributes.ReparsePoint) != 0)
                     throw new RenderContractException("THREE_TEXTURE_PATH", "Image path includes a redirected file or directory.");
             using var file = File.OpenRead(path);
-            if (file.Length is < 8 or > 64L << 20)
-                throw new RenderContractException("THREE_TEXTURE_BUDGET", "The encoded image must use 8 bytes to 64 MiB.");
+            if (file.Length < 8 || file.Length > Math.Min(input, Array.MaxLength))
+                throw new RenderContractException("THREE_TEXTURE_BUDGET",
+                    $"Encoded image needs {file.Length} bytes, supported range 8..{Math.Min(input, Array.MaxLength)}. Input budget {input} bytes, GPU available at Cook {THREE.CurrentDataBudget?.NativeBytes} bytes.");
             var encoded = new byte[(int)file.Length];
             file.ReadExactly(encoded);
             if (!encoded.AsSpan(0, 8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }) &&
@@ -44,11 +46,15 @@ internal sealed class ThreeImageCook : IDisposable
                 throw new RenderContractException("THREE_TEXTURE_FORMAT", "Expected PNG or JPEG bytes.");
             var (width, height, rgba, sourceHash) = WindowsRgbaImageDecode.Decode(encoded, (w, h) =>
             {
-                if (w is < 1 or > 4096 || h is < 1 or > 4096 || (long)w * h * 16 > remaining)
-                    throw new RenderContractException("THREE_TEXTURE_BUDGET", "Use dimensions up to 4096 and at most 16 MiB total expanded texture input.");
+                long pixels = (long)w * h;
+                if (w < 1 || h < 1 || w > dimension || h > dimension ||
+                    pixels > Array.MaxLength / 4 || pixels > (input - used) / 16)
+                    throw new RenderContractException("THREE_TEXTURE_BUDGET",
+                        $"Image {w}x{h} needs {(decimal)pixels * 16} expanded bytes, {input - used} bytes remaining of {input}, " +
+                        $"maxImageDimension2D={dimension}, GPU available={THREE.CurrentDataBudget?.NativeBytes} bytes.");
                 return (long)w * h * 4;
             });
-            remaining -= (long)width * height * 16;
+            used += (long)width * height * 16;
             var pixels = new THREE.ThreeImage(width, height, rgba);
             images.Add(relative, pixels);
             hashes.Add(relative, sourceHash);

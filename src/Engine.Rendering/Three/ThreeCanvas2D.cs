@@ -57,7 +57,7 @@ public static partial class THREE
 
         public void save()
         {
-            RenderDeclarationBudget.Check(192L * (saved.Count + 1L));
+            RenderDeclarationBudget.Check(192L * (saved.Count + 1L), canvas.InputBudget ?? InputLimit);
             saved.Push(state with { });
         }
 
@@ -177,7 +177,7 @@ public static partial class THREE
             bool evenOdd = EvenOdd(fillRule);
             int count = checked(canvas.Columns * canvas.Rows);
             long held = saved.Select(snapshot => snapshot.Clip).Append(state.Clip).OfType<byte[]>().Distinct().LongCount();
-            RenderDeclarationBudget.Check(checked((held + 1) * count + 4L * count));
+            RenderDeclarationBudget.Check(checked((held + 1) * count + 4L * count), canvas.InputBudget ?? InputLimit);
             var mask = new byte[count];
             var (left, top, right, bottom) = PixelBounds(path.Bounds);
             bool Contains(N.Vector2 point) => path.Contains(point, evenOdd);
@@ -393,6 +393,7 @@ public static partial class THREE
         }
 
         internal List<Contour> Contours { get; } = [];
+        private readonly long inputLimit = InputLimit;
         private int points;
         private N.Vector2 min = new(float.PositiveInfinity), max = new(float.NegativeInfinity);
         internal (N.Vector2 Min, N.Vector2 Max) Bounds => (min, max);
@@ -423,7 +424,7 @@ public static partial class THREE
 
         private void Add(Contour contour, N.Vector2 point)
         {
-            RenderDeclarationBudget.Check(64L * (points + 1L));
+            RenderDeclarationBudget.Check(64L * (points + 1L), inputLimit);
             contour.Points.Add(point);
             points++;
             min = N.Vector2.Min(min, point);

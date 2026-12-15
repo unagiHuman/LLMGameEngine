@@ -220,7 +220,7 @@ public sealed unsafe partial class ForwardRenderer
         }
         var lights=input.Scene.Lighting;
         Lights(lights?.DirectLights);
-        Integer(lights?.Hemisphere is null?0:1);
+        Integer(lights?.Hemispheres.Count ?? 0);
         Integer(lights?.RectAreaLights.Count??0);
         if(lights is not null)
             foreach(var light in lights.RectAreaLights)Text(light.Id);

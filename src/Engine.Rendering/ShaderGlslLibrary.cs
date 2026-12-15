@@ -32,7 +32,7 @@ internal static class ShaderGlslLibrary
     internal static Function[] WithNoise(List<Function> authored, int tokenCount, ShaderSourceSpan include)
     {
         var unit = Noise.Value;
-        if (unit.TokenCount + tokenCount > 65536)
+        if ((long)unit.TokenCount + tokenCount > TokenLimit)
             throw ShaderErrors.Fail("SHADER_GLSL_SYNTAX", "Expanded GLSL exceeds the token budget.", source: include);
         var library = unit.Functions;
         var names = library.ToDictionary(function => function.Identifier.Text, StringComparer.Ordinal);

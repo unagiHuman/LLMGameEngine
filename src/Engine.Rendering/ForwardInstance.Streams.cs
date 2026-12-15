@@ -47,15 +47,15 @@ public sealed partial record ForwardInstance
             throw new RenderContractException("INSTANCE_COLOR_VALUE", $"Instance '{id}' requires finite, nonnegative linear RGB. Use values greater than 1 for HDR tint, or a named InstanceAttribute for signed shader data.");
     }
 
-    internal void ValidateInstanceValues()
-        => ValidateInstanceValues(SourceEntityId, InstanceColor, instanceAttributes);
+    internal void ValidateInstanceValues(bool deviceBudget = false)
+        => ValidateInstanceValues(SourceEntityId, InstanceColor, instanceAttributes, deviceBudget);
 
     internal static void ValidateInstanceValues(string SourceEntityId, Vector3? InstanceColor,
-        IReadOnlyList<ForwardInstanceAttribute>? instanceAttributes)
+        IReadOnlyList<ForwardInstanceAttribute>? instanceAttributes, bool deviceBudget = false)
     {
         if (InstanceColor is { } tint) ValidateTint(SourceEntityId, tint);
         if (instanceAttributes is null) return;
-        if (instanceAttributes.Count > MaximumInstanceAttributes)
+        if (!deviceBudget && instanceAttributes.Count > MaximumInstanceAttributes)
             throw new RenderContractException("INSTANCE_ATTRIBUTE_CAPACITY", $"Instance '{SourceEntityId}' has {instanceAttributes.Count} attributes, maximum {MaximumInstanceAttributes}.");
         for (int i = 0; i < instanceAttributes.Count; i++)
         {

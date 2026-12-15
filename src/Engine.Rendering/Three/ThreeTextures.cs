@@ -101,7 +101,7 @@ public static partial class THREE
         public DataTexture(ushort[] data, double width, double height, Format format = RedFormat, TextureType type = HalfFloatType)
             : this(null, null, data, FloorToInt(width), FloorToInt(height), format, type) { }
 
-        private DataTexture(byte[]? bytes, float[]? floats, ushort[]? halves, int width, int height, Format format, TextureType type)
+        internal DataTexture(byte[]? bytes, float[]? floats, ushort[]? halves, int width, int height, Format format, TextureType type, bool layered = false)
         {
             var storageType = halves is not null ? HalfFloatType : floats is not null ? FloatType : UnsignedByteType;
             if (format is not (RGBAFormat or RedFormat) ||
@@ -113,16 +113,19 @@ public static partial class THREE
                 (bytes?.Length ?? floats?.Length ?? halves?.Length) != (long)components * width * height)
                 throw new RenderContractException("THREE_DATA_TEXTURE_SIZE", $"DataTexture needs width × height × {components} components.");
             long uploadBytes = checked((long)width * height * 16);
+            if (!layered && CurrentLimits is { } limits && (width > limits.Texture || height > limits.Texture))
+                throw new RenderContractException("THREE_TEXTURE_BUDGET",
+                    $"DataTexture {width}x{height} needs {uploadBytes} bytes, maxImageDimension2D={limits.Texture}, GPU available={CurrentDataBudget?.NativeBytes} bytes.");
             if (CurrentDataBudget is { } budget && resourceRegistration is { } resources)
             {
                 long total = checked(resources.DataTextureBytes + uploadBytes);
                 if (total > budget.InputBytes)
                     throw new RenderContractException("DEVICE_BUDGET_INPUT",
-                        $"Three DataTexture uploads require {total} bytes; input budget is {budget.InputBytes} bytes. {DataBudgetHint}")
+                        $"DataTexture {width}x{height} needs {uploadBytes} bytes, total {total}, input limit {budget.InputBytes}, GPU available at Cook {budget.NativeBytes} bytes. {DataBudgetHint}")
                         { Hint = DataBudgetHint };
                 resources.DataTextureBytes = total;
             }
-            else RenderDeclarationBudget.Check(uploadBytes);
+            else RenderDeclarationBudget.Check(uploadBytes, InputLimit);
             (this.bytes, this.floats, this.halves, this.width, this.height, this.format, this.type) =
                 (bytes, floats, halves, width, height, format, type);
             minFilter = magFilter = NearestFilter;

@@ -6,10 +6,8 @@ namespace Engine.Rendering.Live;
 
 internal static class ThreeDataBudget
 {
-    // A second input-sized slice leaves room for computed buffers and images.
-    // The Forward runtime still checks actual GPU and staging allocations independently.
-    internal static long StorageBytes(RenderBudgetPolicy policy) =>
-        Math.Min(policy.NativeBytes, Math.Max(ColorPipelineBuilder.DefaultStorageBufferBudget, 2 * policy.InputBytes));
+    // GPU allocations, staging and owner overlap are checked independently at runtime.
+    internal static long StorageBytes(RenderBudgetPolicy policy) => policy.NativeBytes;
 
     internal static RenderBudgetPolicy? Resolve(ShaderCookCacheBudget cook, string scene)
     {
@@ -17,8 +15,8 @@ internal static class ThreeDataBudget
         string setting = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(scene)!)!, "skeleton-three-data-budget.txt");
         if (!cook.HasThreeDevice && !File.Exists(setting)) return null;
         ulong available = cook.ThreeAvailableBytes;
-        long limit = (long)Math.Min(512UL << 20, available / 16);
-        long input = Math.Min(256L << 20, limit / 2);
+        long limit = cook.HasThreeDevice ? cook.MemoryBytes : 0;
+        long input = limit;
         if (File.Exists(setting))
         {
             var file = new FileInfo(setting);
@@ -32,9 +30,6 @@ internal static class ThreeDataBudget
                     "Remove the file to select the automatic policy.");
             input = requestedMiB * mib;
         }
-        if (input < 1) return null;
-        // A live replacement accounts for both owners and for upload staging before
-        // adoption. Keep that working set inside a quarter of the available heap.
-        return new RenderBudgetPolicy(nativeBytes: (long)Math.Min(2048UL << 20, available / 4), inputBytes: input);
+        return new RenderBudgetPolicy(nativeBytes: limit, inputBytes: input);
     }
 }

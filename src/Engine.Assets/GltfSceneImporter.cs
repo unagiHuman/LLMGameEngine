@@ -10,6 +10,7 @@ public sealed record GltfImportOptions(int? SceneIndex = null, bool IncludeSkins
 {
     /// <summary>Opt into larger CPU skin palettes and a second set of glTF joint weights.</summary>
     public RenderBudgetPolicy? SkinDeviceBudget { get; init; }
+    internal RenderBudgetPolicy? SourceBudget { get; init; }
     /// <summary>Opt into more than eight morph targets per primitive.</summary>
     public RenderBudgetPolicy? MorphDeviceBudget { get; init; }
 }
@@ -25,12 +26,13 @@ public static class GltfSceneImporter
     public static GltfSceneAsset Import(ReadOnlySpan<byte> source, Func<string, byte[]>? resolve = null,
         GltfImportOptions? options = null, IAssetImageDecoder? imageDecoder = null)
     {
-        if (source.Length is < 2 or > AssetInput.MaximumSourceBytes) throw new AssetImportException("GLTF_SOURCE_BUDGET", "$");
+        long limit = options?.SourceBudget?.InputBytes ?? AssetInput.MaximumSourceBytes;
+        if (source.Length < 2 || source.Length > limit) throw new AssetImportException("GLTF_SOURCE_BUDGET", "$");
         var owned = source.ToArray();
         try
         {
-            var (json, binary) = Split(owned); using var document = AssetInput.Json(json);
-            var reader = new GltfReader(document.RootElement, binary, owned.Length, resolve, imageDecoder);
+            var (json, binary) = Split(owned); using var document = AssetInput.Json(json, (int)Math.Min(limit, System.Array.MaxLength));
+            var reader = new GltfReader(document.RootElement, binary, owned.Length, resolve, imageDecoder, limit);
             return reader.Read(AssetInput.Hash(owned), options ?? new());
         }
         catch (Exception error) when (error is JsonException or InvalidOperationException or KeyNotFoundException or FormatException or OverflowException or ArgumentException)
@@ -68,7 +70,7 @@ public static class GltfSceneImporter
 }
 
 internal sealed partial class GltfReader(JsonElement root, byte[]? binary, int sourceBytes,
-    Func<string, byte[]>? resolver, IAssetImageDecoder? imageDecoder)
+    Func<string, byte[]>? resolver, IAssetImageDecoder? imageDecoder, long sourceLimit)
 {
     private long inputBytes = sourceBytes;
     private long cookedBytes;
@@ -117,7 +119,7 @@ internal sealed partial class GltfReader(JsonElement root, byte[]? binary, int s
         var declarations = Array(root, "buffers", 256); buffers = new byte[declarations.Length][];
         for (int i = 0; i < declarations.Length; i++)
         {
-            int size = Integer(declarations[i], "byteLength", 1, AssetInput.MaximumSourceBytes);
+            int size = Integer(declarations[i], "byteLength", 1, (int)Math.Min(sourceLimit, System.Array.MaxLength));
             if (declarations[i].TryGetProperty("uri", out var uri))
             {
                 byte[] data = Resource(uri.GetString()!);
@@ -145,19 +147,19 @@ internal sealed partial class GltfReader(JsonElement root, byte[]? binary, int s
         {
             if (resolver is null) throw new AssetImportException("ASSET_RESOLVER_MISSING", uri);
             var resolved = resolver(uri) ?? throw new AssetImportException("ASSET_RESOURCE_MISSING", uri);
-            if (resolved.Length > AssetInput.MaximumSourceBytes || inputBytes + resolved.Length > AssetInput.MaximumSourceBytes) Fail("ASSET_SOURCE_BUDGET", uri);
+            if (inputBytes + resolved.Length > sourceLimit) Fail("ASSET_SOURCE_BUDGET", uri);
             data = resolved.ToArray();
             dependencies.Add(new(uri, AssetInput.Hash(data), data.Length));
         }
         inputBytes += data.Length;
-        if (data.Length > AssetInput.MaximumSourceBytes || inputBytes > AssetInput.MaximumSourceBytes) Fail("ASSET_SOURCE_BUDGET", "resources");
+        if (inputBytes > sourceLimit) Fail("ASSET_SOURCE_BUDGET", "resources");
         resources.Add(uri, data); return data;
     }
     private (byte[] Buffer, int Offset, int Length, int Stride) View(int index)
     {
         if (index < 0 || index >= views.Length) throw new AssetImportException("GLTF_VIEW_INDEX", "bufferViews");
         var view = views[index]; int buffer = Integer(view, "buffer", 0, buffers.Length - 1), offset = OptionalInt(view, "byteOffset", 0);
-        int length = Integer(view, "byteLength", 1, AssetInput.MaximumSourceBytes), stride = OptionalInt(view, "byteStride", 0);
+        int length = Integer(view, "byteLength", 1, (int)Math.Min(sourceLimit, System.Array.MaxLength)), stride = OptionalInt(view, "byteStride", 0);
         if (offset < 0 || (long)offset + length > buffers[buffer].Length || stride != 0 && (stride < 4 || stride > 252 || stride % 4 != 0)) Fail("GLTF_VIEW_BOUNDS", $"bufferViews[{index}]");
         return (buffers[buffer], offset, length, stride);
     }
@@ -195,7 +197,8 @@ internal sealed partial class GltfReader(JsonElement root, byte[]? binary, int s
     private void CookedBudget(long bytes)
     {
         cookedBytes += bytes;
-        if (cookedBytes > 64L * 1024 * 1024) Fail("GLTF_COOKED_BUDGET", "$", "Decoded image and geometry payload exceeds 64 MiB.");
+        if (cookedBytes > sourceLimit)
+            Fail("GLTF_COOKED_BUDGET", "$", $"Decoded images and geometry need {cookedBytes} bytes, input limit {sourceLimit} bytes.");
     }
 
     private void SkinBudget(long bytes, string path)

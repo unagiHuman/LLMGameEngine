@@ -88,6 +88,8 @@ public static partial class THREE
         {
             if (image.Columns == 0 || image.Rows == 0)
                 throw CanvasError("SIZE", "CanvasTexture requires a canvas with positive width and height.");
+            if (CurrentLimits is { } limits && (image.Columns > limits.Texture || image.Rows > limits.Texture))
+                throw CanvasError("SIZE", $"CanvasTexture {image.Columns}x{image.Rows} exceeds maxImageDimension2D={limits.Texture}.");
             return new(image.Columns, image.Rows, image.Pixels);
         }
     }
@@ -143,7 +145,7 @@ public static partial class THREE
         {
             if (!(offset >= 0 && offset <= 1))
                 throw CanvasError("GRADIENT", "Gradient stop offsets must be in [0, 1].");
-            RenderDeclarationBudget.Check(32L * (stops.Count + 1L));
+            RenderDeclarationBudget.Check(32L * (stops.Count + 1L), InputLimit);
             int i = stops.FindLastIndex(stop => stop.Offset <= offset) + 1;
             stops.Insert(i, (offset, ParseCanvasColor(color)));
         }
@@ -196,7 +198,7 @@ public static partial class THREE
         if (budget is null)
             throw CanvasError("SIZE", "Canvas pixels and their linear upload exceed the CPU declaration budget.");
         throw CanvasError("SIZE",
-            $"Canvas {width}×{height} requires {(decimal)pixels * 24} bytes; the CPU declaration budget is {limit} bytes. {DataBudgetHint}");
+            $"Canvas {width}×{height} requires {(decimal)pixels * 24} bytes; input limit {limit} bytes, GPU available at Cook {CurrentDataBudget?.NativeBytes} bytes. {DataBudgetHint}");
     }
 
     private static RenderContractException CanvasError(string operation, string message) => new("THREE_CANVAS_" + operation, message);

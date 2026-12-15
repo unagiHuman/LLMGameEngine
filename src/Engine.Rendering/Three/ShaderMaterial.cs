@@ -462,6 +462,7 @@ public static partial class THREE
     {
         public string Id { get; } = id;
         public ShaderMaterial Material { get; } = material;
+        private readonly RenderBudgetPolicy? declarationBudget = CurrentDataBudget;
         internal Func<string, ShaderGraphBuilder, ShaderSampled2D>? Sample { get; init; }
         internal InstancedMesh? Instanced { get; init; }
         internal bool PointQuad { get; init; }
@@ -518,6 +519,8 @@ public static partial class THREE
         private (ShaderProgram Fragment, ShaderProgram Vertex) CookShaders()
         {
             if (shaders is { } cached) return cached;
+            // The product lazily resolves vertex attributes after CapturePrograms returns.
+            using var scope = UseDataBudget(declarationBudget ?? CurrentDataBudget);
             if (Standard is { } standard)
             {
                 var program = (standard.CookFragment(this), standard.CookVertex());
