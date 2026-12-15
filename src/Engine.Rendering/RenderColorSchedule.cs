@@ -4,9 +4,13 @@ namespace Engine.Rendering;
 // The backend verifies this selection against the installed plan before changing descriptors.
 internal sealed record RenderColorSchedule(string[] BypassedPasses, RenderColorSampleRoute[] Samples)
 {
+    // Sparse overrides relative to the installed pass declarations. Empty restores the cooked extents.
+    internal RenderTargetExtent[] TargetExtents { get; init; } = [];
     internal string[] OmittedComputes { get; init; } = [];
     internal HeldColorPass[] HeldPasses { get; init; } = [];
 }
+
+internal readonly record struct RenderTargetExtent(string Resource, int Width, int Height);
 
 internal readonly record struct HeldColorPass(string Id, System.Numerics.Vector4 Clear,
     string? CopyFrom = null, bool PreviousFrame = false);

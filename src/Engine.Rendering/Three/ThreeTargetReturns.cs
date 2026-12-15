@@ -43,8 +43,8 @@ public static partial class THREE
                 {
                     if (target.Disposed) throw ReturnError(i, "use a live target");
                     if (step.Version != null && (!target.depthBuffer || target.format != RGBAFormat ||
-                        target.texture.generateMipmaps || target.texture.wrapS != ClampToEdgeWrapping))
-                        throw ReturnError(i, "use a clamped RGBA scene target with depth and no mipmaps");
+                        target.texture.wrapS != ClampToEdgeWrapping || target.texture.wrapT != ClampToEdgeWrapping))
+                        throw ReturnError(i, "use a clamped RGBA scene target with depth");
                     target.texture.CheckSampler(draw.Label);
                 }
                 if (step.LoadsFrom >= 0) CheckLoad(commands, step.LoadsFrom, i);
@@ -94,6 +94,7 @@ public static partial class THREE
                     draw.Layout?.Height ?? viewport.innerHeight, new()
                     {
                         type = target?.type ?? FloatType,
+                        generateMipmaps = target?.texture.generateMipmaps ?? false,
                         minFilter = target?.texture.minFilter ?? NearestFilter,
                         magFilter = target?.texture.magFilter ?? NearestFilter,
                         depthTexture = new DepthTexture(1, 1, target?.depthTexture?.type ?? FloatType)
@@ -104,15 +105,17 @@ public static partial class THREE
                     steps[j] = steps[j] with { Version = version };
                     if (!commands[j].LoadsTarget) break;
                 }
+                string sample = version.texture.generateMipmaps
+                    ? "textureLod(savedColor, vUv, 0.0)" : "texture(savedColor, vUv)";
                 var restore = FullscreenScene(new()
                 {
                     ["savedColor"] = new(version.texture),
                     ["savedDepth"] = new(version.depthTexture!)
-                }, """
+                }, $$"""
                     uniform sampler2D savedColor;
                     uniform sampler2D savedDepth;
                     void main() {
-                        gl_FragColor = texture(savedColor, vUv);
+                        gl_FragColor = {{sample}};
                         gl_FragDepth = texture(savedDepth, vUv).r;
                     }
                     """);

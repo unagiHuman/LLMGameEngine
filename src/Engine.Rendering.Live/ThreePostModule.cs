@@ -141,9 +141,9 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
                 try { program = compiler.CompilePassOutputs(draw.Id, source, stage); }
                 catch (ShaderBuildException error) { throw material.GlslDiagnostic(draw.Id, stage, error, material.DefineLines); }
                 var outputs = new RenderComputeOutputBinding[target.textures.Count];
-                // ComputeOutputs writes simultaneous RGBA32F values. For half storage use an
-                // explicit conversion per attachment, before exposing any of them to readers.
-                bool half = target.type == THREE.HalfFloatType;
+                // The simultaneous write has no per-output mip dispatch. Store level zero
+                // independently for each attachment before building its chain.
+                bool convert = target.type == THREE.HalfFloatType || target.texture.generateMipmaps;
                 var destinations = new RenderStorageBuffer[outputs.Length];
                 destinations[0] = dest;
                 for (int i = 1; i < outputs.Length; i++)
@@ -154,12 +154,12 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
                     destinations[i] = buffer;
                 }
                 for (int i = 0; i < outputs.Length; i++)
-                    outputs[i] = new(material.OutputNames[i], half
+                    outputs[i] = new(material.OutputNames[i], convert
                         ? colors.GlslTarget(draw.Id + "Full" + i, target.width, target.height)
                         : destinations[i]);
                 colors.ComputeOutputs(draw.Id, cooker.Cook(program, RenderShaderKind.Compute).Package, outputs,
                     uniforms: material.InitialValues(program), samples: Samples(draw, program));
-                if (half)
+                if (convert)
                 {
                     for (int i = 0; i < outputs.Length; i++)
                     {
@@ -194,7 +194,9 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
                 var source = renderer.TextureSource(texture);
                 // sampler3D / sampler2DArray read raw texels of their backing DataTexture (filtered in the shader).
                 var sampled = texture is THREE.Data3DTexture or THREE.DataArrayTexture ? source.Texture : texture;
-                if (buffers.TryGetValue(source.Id, out var field))
+                // A resolved mip view and its retained depth share an id, but only the
+                // color becomes a numerical field. Depth still uses the view descriptor.
+                if (source.Plane == RenderViewPlane.Color && buffers.TryGetValue(source.Id, out var field))
                     colors.ThreeMaterialField(recipe.Id, name, field,
                         texture is THREE.ImageTexture image ? image.FieldFilter : sampled.SamplingFilter,
                         texture is THREE.ImageTexture wrapped ? wrapped.FieldAddress : sampled.SamplingAddress);
@@ -221,8 +223,15 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
                 THREE.UnsignedByteType => RenderImageFormat.Rgba8Unorm,
                 _ => RenderImageFormat.Rgba32Float
             };
-            attachments.Add(THREE.WebGLRenderer.AttachmentId(main.Id, i),
-                colors.RasterOutput(renderer.RasterNames[i], format, main.ClearColor ?? default));
+            string id = THREE.WebGLRenderer.AttachmentId(main.Id, i);
+            var attachment = colors.RasterOutput(renderer.RasterNames[i], format, main.ClearColor ?? default);
+            attachments.Add(id, attachment);
+            if (main.Target.texture.generateMipmaps)
+            {
+                var dest = PostTarget(colors, id, default, main.Target);
+                CopyResolved(id, dest, ColorSampleBinding.Image(attachment, TextureFilter.Nearest), raster: true);
+                buffers.Add(id, dest);
+            }
         }
         foreach (var draw in Draws.Skip(renderer.MainDrawIndex + 1).SkipLast(1))
         {
@@ -263,11 +272,11 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
         var finalProgram = BuildShader();
         return new(input, final.InitialValues(finalProgram), Samples(Final, finalProgram));
 
-        void CopyResolved(string id, RenderStorageBuffer dest, ColorSampleBinding source)
+        void CopyResolved(string id, RenderStorageBuffer dest, ColorSampleBinding source, bool raster = false)
         {
             var graph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput);
             var pass = GlslInputs.Pass(graph);
-            pass.BindResource("resolvedColor", source.Kind == "colorBuffer"
+            pass.BindResource("resolvedColor", raster ? graph.Texture2D("resolvedColor", ShaderSemantic.None) : source.Kind == "colorBuffer"
                 ? graph.ColorBuffer("resolvedColor") : graph.PostTexture2D("resolvedColor"));
             var pixel = pass.CompilePass("uniform sampler2D resolvedColor; void main(){ gl_FragColor=texture(resolvedColor,vUv); }");
             var copy = dest.BuildGlslPass(graph, id, pixel);
@@ -297,6 +306,8 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
                 samples.Add(resource.Name, source.Kind switch
                 {
                     THREE.SourceKind.Data => ColorSampleBinding.DataTexture(buffers[source.Id]),
+                    THREE.SourceKind.RasterAttachment when texture.generateMipmaps =>
+                        ColorSampleBinding.Buffer(buffers[source.Id], texture.SamplingFilter, texture.SamplingAddress),
                     THREE.SourceKind.RasterAttachment => ColorSampleBinding.Image(attachments[source.Id], texture.SamplingFilter, texture.SamplingAddress),
                     THREE.SourceKind.NumericTarget => ColorSampleBinding.Buffer(buffers[source.Id], texture.SamplingFilter, texture.SamplingAddress),
                     THREE.SourceKind.ColorPass or THREE.SourceKind.Main when source.Plane == RenderViewPlane.Color &&
@@ -337,6 +348,8 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
             if (!graph.ThreeAuthoredGlsl && texture is THREE.DataTexture) texture.CheckSampler("Numerical DataTexture");
             var sampler = source.Kind switch
             {
+                THREE.SourceKind.RasterAttachment when texture.generateMipmaps =>
+                    graph.StorageBuffer(name, texture.SamplingMip, ((THREE.RenderTargetTexture)texture).Target.type == THREE.HalfFloatType),
                 THREE.SourceKind.RasterAttachment => graph.Texture2D(name, ShaderSemantic.None),
                 THREE.SourceKind.Data when graph.ThreeAuthoredGlsl => graph.ThreeUploadedImage(name, texture),
                 THREE.SourceKind.Data => graph.StorageBuffer(name, texture.SamplingMip, texture is THREE.DataTexture { IsHalf: true }),
@@ -354,7 +367,7 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
             if (source.Kind == THREE.SourceKind.View && !graph.ThreeAuthoredGlsl && texture.SamplingFilter == TextureFilter.Nearest)
                 (graph.ThreeNearestViews ??= []).Add(name);
             if (sampler.Binding.NumericTexture.MipFilter != TextureMipFilter.None &&
-                (readsView || source.Kind is THREE.SourceKind.Main or THREE.SourceKind.ColorPass ||
+                (readsView || source.Kind is THREE.SourceKind.Main or THREE.SourceKind.ColorPass or THREE.SourceKind.RasterAttachment ||
                     Draws.Any(writer => writer.Id == source.Id && writer.Scene is not null)))
                 (graph.ThreeMipTargets ??= []).Add(name);
             sampler.CompareLessOrEqual = texture is THREE.DepthTexture { compareFunction: THREE.LessEqualCompare };

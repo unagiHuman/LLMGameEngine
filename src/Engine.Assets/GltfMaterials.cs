@@ -159,8 +159,8 @@ internal sealed partial class GltfReader
 
     private GltfTextureAsset[] ReadTextures()
     {
-        var images = Array(root, "images", 128);
-        var values = Array(root, "textures", 256);
+        var images = Array(root, "images", Capacity(128, 32));
+        var values = Array(root, "textures", Capacity(256, 32));
         var decoded = new ImageAsset[images.Length];
         var sources = new int[values.Length];
         var ignoredBasisImages = new HashSet<int>();
@@ -194,11 +194,11 @@ internal sealed partial class GltfReader
                 bytes = view.Buffer.AsSpan(view.Offset, view.Length).ToArray();
             }
             if (images[i].TryGetProperty("mimeType", out var mime) && mime.GetString() is not ("image/png" or "image/jpeg")) Fail("GLTF_IMAGE_MIME", path);
-            try { decoded[i] = ImageAssetCooker.Cook(bytes, imageDecoder); }
+            try { decoded[i] = ImageAssetCooker.Cook(bytes, imageDecoder, sourceBudget); }
             catch (AssetImportException error) { throw new AssetImportException(error.Code, path, error.Detail); }
-            CookedBudget(decoded[i].Width * decoded[i].Height * 4L);
+            CookedBudget(decoded[i].Width * 4L * decoded[i].Height);
         }
-        var samplers = Array(root, "samplers", 256); var result = new GltfTextureAsset[values.Length];
+        var samplers = Array(root, "samplers", Capacity(256, 32)); var result = new GltfTextureAsset[values.Length];
         for (int i = 0; i < values.Length; i++)
         {
             int source = sources[i];
@@ -217,7 +217,7 @@ internal sealed partial class GltfReader
     }
     private GltfMaterialAsset[] ReadMaterials()
     {
-        var materials = Array(root, "materials", 512); var result = new GltfMaterialAsset[materials.Length];
+        var materials = Array(root, "materials", Capacity(512, 32)); var result = new GltfMaterialAsset[materials.Length];
         for (int i = 0; i < materials.Length; i++)
         {
             var m = materials[i]; var value = DefaultMaterial(Text(m, "name", "Material " + i));

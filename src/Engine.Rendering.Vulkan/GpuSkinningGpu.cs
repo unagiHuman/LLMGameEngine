@@ -261,18 +261,22 @@ public sealed unsafe partial class ForwardRenderer
         int deltaBytes = morph is null ? 0 : morph.DeltaBytes.Length;
         int paletteBytes = binding is null ? 0 : binding.PaletteBytes.Length;
         int weightBytes = morph is null ? 0 : morph.WeightBytes.Length;
+        var vertices = MemoryMarshal.AsBytes(mesh.Vertices.AsSpan());
+        var tangents = MemoryMarshal.AsBytes(mesh.TangentData);
+        ulong bindBytes = (ulong)vertices.Length + (ulong)tangents.Length;
         ulong inputBytes = (ulong)influenceBytes + (ulong)deltaBytes;
         _vk.GetPhysicalDeviceProperties(_physical, out var properties);
         if (((ulong)target.VertexCount + 63) / 64 > properties.Limits.MaxComputeWorkGroupCount[0] ||
-            inputBytes > properties.Limits.MaxStorageBufferRange)
-            throw new RenderContractException("GPU_SKIN_DEVICE_LIMIT", mesh.Id);
-        var vertices = MemoryMarshal.AsBytes(mesh.Vertices.AsSpan());
-        var tangents = MemoryMarshal.AsBytes(mesh.TangentData);
+            bindBytes > properties.Limits.MaxStorageBufferRange || inputBytes > properties.Limits.MaxStorageBufferRange ||
+            ((ulong)paletteBytes + (ulong)weightBytes) * 2 > properties.Limits.MaxStorageBufferRange)
+            throw new RenderContractException("GPU_SKIN_DEVICE_LIMIT",
+                $"{mesh.Id}: vertices={target.VertexCount}, groups limit={properties.Limits.MaxComputeWorkGroupCount[0]}, " +
+                $"bindPose={bindBytes}, influences+deltas={inputBytes}, double palette+weights={2L * (paletteBytes + (long)weightBytes)}, maxStorageBufferRange={properties.Limits.MaxStorageBufferRange}.");
         var storage = BufferUsageFlags.StorageBufferBit;
         var output = storage | BufferUsageFlags.VertexBufferBit;
         try
         {
-            target.BindPose = Buffer((ulong)(vertices.Length + tangents.Length), storage);
+            target.BindPose = Buffer(bindBytes, storage);
             Write(target.BindPose, vertices);
             if (!tangents.IsEmpty) Write(target.BindPose, tangents, (ulong)vertices.Length);
             target.Influences = Buffer(inputBytes, storage);

@@ -28,7 +28,7 @@ public sealed record RenderCubeCapture(string Id, Vector3 Origin, int FaceSize, 
         if (!RenderMath.Finite(Origin) || !float.IsFinite(Near) || !float.IsFinite(Far) || Near <= 0 || Far <= Near
             || ExcludeObjectId == 0 || (ClearColor is { } clear && !RenderMath.Finite(clear)))
             throw new RenderContractException("RENDER_CUBE_CAMERA", Id);
-        if (FaceSize < 1 || FaceSize > DeviceBudgetMaximumFaceSize || !BitOperations.IsPow2(FaceSize))
+        if (FaceSize < 1 || (decimal)FaceSize * FaceSize * 6 * 96 > long.MaxValue)
             throw new RenderContractException("RENDER_CUBE_FACE_SIZE", Id);
         if (SampleColorFormat is { } format && !Enum.IsDefined(format))
             throw new RenderContractException("RENDER_CUBE_FORMAT", Id);

@@ -28,7 +28,7 @@ public sealed class ThreeAssetSnapshot
         stream.Position = 0;
         using var reader = new BinaryReader(stream, Utf8);
         int version = reader.ReadInt32();
-        if (version is not (1 or 2)) throw Invalid();
+        if (version is not (1 or 2 or 3)) throw Invalid();
         int count = Count(reader, (int)(stream.Length - stream.Position) / 2);
         var result = new ThreeAssetSnapshot();
         for (int i = 0; i < count; i++)
@@ -58,9 +58,11 @@ public sealed class ThreeAssetSnapshot
     {
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream, Utf8, leaveOpen: true);
-        // Version 2 adds skins and animation keys; files without them keep the version 1 bytes.
+        // Version 2 adds skins and keys. Version 3 carries budgeted scenes and morphs.
         bool animated = assets.Values.Any(asset => asset is ThreeGltfData { Skins.Length: > 0 } or ThreeGltfData { Tracks.Length: > 0 });
-        writer.Write(animated ? 2 : 1);
+        bool extended = assets.Values.OfType<ThreeGltfData>().Any(model =>
+            model.Document?.OwnedScene.DeviceBudget is not null || model.Morphs.Count > 0);
+        writer.Write(extended ? 3 : animated ? 2 : 1);
         writer.Write(assets.Count);
         foreach (var (path, asset) in assets.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
@@ -86,7 +88,8 @@ public sealed class ThreeAssetSnapshot
                 }
                 writer.Write(model.Diagnostics.Length);
                 foreach (string diagnostic in model.Diagnostics) writer.Write(diagnostic);
-                if (animated) WriteAnimation(writer, model);
+                if (extended || animated) WriteAnimation(writer, model);
+                if (extended) WriteMorphs(writer, model);
             }
             else if (asset is EnvironmentLighting environment)
             {
@@ -108,8 +111,10 @@ public sealed class ThreeAssetSnapshot
     private static ThreeGltfData ReadModel(BinaryReader reader, int version)
     {
         string json = reader.ReadString();
-        var document = json.Length == 0 ? null : RenderSceneDocumentJson.Parse(json);
-        var nodes = new ThreeGltfNode[Count(reader, 4096)];
+        // The enclosing file's SHA-256 was verified before reading its embedded Cook policy.
+        var document = json.Length == 0 ? null : version < 3 ? RenderSceneDocumentJson.Parse(json) :
+            RenderSceneDocumentJson.ParseCookedModel(json);
+        var nodes = new ThreeGltfNode[Records(reader, 69)];
         for (int i = 0; i < nodes.Length; i++)
         {
             string name = reader.ReadString();
@@ -118,7 +123,7 @@ public sealed class ThreeAssetSnapshot
             float R() => reader.ReadSingle();
             nodes[i] = new(name, parent, new(R(), R(), R(), R(), R(), R(), R(), R(), R(), R(), R(), R(), R(), R(), R(), R()));
         }
-        var placements = new int[Count(reader, 4096)];
+        var placements = new int[Records(reader, 4)];
         if (placements.Length != (document?.OwnedScene.Instances.Length ?? 0)) throw Invalid();
         for (int i = 0; i < placements.Length; i++)
         {
@@ -126,7 +131,7 @@ public sealed class ThreeAssetSnapshot
             if ((uint)index >= (uint)nodes.Length) throw Invalid();
             placements[i] = index;
         }
-        var clips = new GLTFAnimationClip[Count(reader, 256)];
+        var clips = new GLTFAnimationClip[Records(reader, 9)];
         for (int i = 0; i < clips.Length; i++)
         {
             string name = reader.ReadString();
@@ -134,10 +139,11 @@ public sealed class ThreeAssetSnapshot
             if (!double.IsFinite(duration) || duration < 0) throw Invalid();
             clips[i] = new(name, duration);
         }
-        var diagnostics = new string[Count(reader, 4096)];
+        var diagnostics = new string[Records(reader, 1)];
         for (int i = 0; i < diagnostics.Length; i++) diagnostics[i] = reader.ReadString();
         var result = new ThreeGltfData(document, nodes, placements, clips, diagnostics);
-        return version == 1 ? result : ReadAnimation(reader, result);
+        if (version >= 2) result = ReadAnimation(reader, result, version);
+        return version == 3 ? ReadMorphs(reader, result) : result;
     }
 
     private static void WriteAnimation(BinaryWriter writer, ThreeGltfData model)
@@ -185,13 +191,13 @@ public sealed class ThreeAssetSnapshot
         }
     }
 
-    private static ThreeGltfData ReadAnimation(BinaryReader reader, ThreeGltfData model)
+    private static ThreeGltfData ReadAnimation(BinaryReader reader, ThreeGltfData model, int version)
     {
         float R() => reader.ReadSingle();
-        var skins = new ThreeGltfSkin[Count(reader, 4096)];
+        var skins = new ThreeGltfSkin[Records(reader, 4)];
         for (int s = 0; s < skins.Length; s++)
         {
-            int count = Count(reader, 4096);
+            int count = Records(reader, 68);
             var joints = new int[count];
             var inverse = new Matrix4x4[count];
             for (int i = 0; i < count; i++)
@@ -202,7 +208,7 @@ public sealed class ThreeAssetSnapshot
             }
             skins[s] = new(joints, inverse);
         }
-        var placementSkins = new int[Count(reader, 4096)];
+        var placementSkins = new int[Records(reader, 4)];
         if (placementSkins.Length != model.PlacementNodes.Length) throw Invalid();
         for (int i = 0; i < placementSkins.Length; i++)
         {
@@ -210,11 +216,13 @@ public sealed class ThreeAssetSnapshot
             if (placementSkins[i] < -1 || placementSkins[i] >= skins.Length) throw Invalid();
         }
         var skinVertices = new Dictionary<int, SkinVertex[]>();
-        int meshes = Count(reader, 4096);
+        int meshes = Records(reader, 8);
         for (int m = 0; m < meshes; m++)
         {
             int mesh = reader.ReadInt32();
-            var vertices = new SkinVertex[Count(reader, 1 << 22)];
+            var vertices = new SkinVertex[Records(reader, 24)];
+            if (model.Document is null || (uint)mesh >= (uint)model.Document.OwnedScene.Meshes.Length ||
+                vertices.Length != model.Document.OwnedScene.Meshes[mesh].Vertices.Length) throw Invalid();
             for (int v = 0; v < vertices.Length; v++)
             {
                 var joints = new int[4];
@@ -225,24 +233,76 @@ public sealed class ThreeAssetSnapshot
             }
             if (!skinVertices.TryAdd(mesh, vertices)) throw Invalid();
         }
-        var tracks = new ThreeGltfTrack[Count(reader, 256)][];
+        var tracks = new ThreeGltfTrack[Records(reader, 4)][];
         for (int c = 0; c < tracks.Length; c++)
         {
-            tracks[c] = new ThreeGltfTrack[Count(reader, 1 << 16)];
+            tracks[c] = new ThreeGltfTrack[Records(reader, 14)];
             for (int t = 0; t < tracks[c].Length; t++)
             {
                 int node = reader.ReadInt32();
                 byte path = reader.ReadByte();
                 bool step = reader.ReadBoolean();
-                var times = new float[Count(reader, 1 << 20)];
+                var times = new float[Records(reader, 4)];
                 for (int i = 0; i < times.Length; i++) times[i] = reader.ReadSingle();
-                var values = new float[Count(reader, 1 << 22)];
+                var values = new float[Records(reader, 4)];
                 for (int i = 0; i < values.Length; i++) values[i] = reader.ReadSingle();
-                if ((uint)node >= (uint)model.Nodes.Length || path > 2) throw Invalid();
+                if ((uint)node >= (uint)model.Nodes.Length || path > (version >= 3 ? 3 : 2) || times.Length == 0 || values.Length == 0 ||
+                    values.Length % times.Length != 0 || path != 3 && values.Length / times.Length != (path == 1 ? 4 : 3)) throw Invalid();
                 tracks[c][t] = new(node, path, step, times, values);
             }
         }
         return model with { Skins = skins, PlacementSkins = placementSkins, SkinVertices = skinVertices, Tracks = tracks };
+    }
+
+    // Check the minimum encoded stride before allocating even for hash-valid, truncated products.
+    private static int Records(BinaryReader reader, int stride)
+        => Count(reader, (int)((reader.BaseStream.Length - reader.BaseStream.Position - 4) / stride));
+
+    private static void WriteMorphs(BinaryWriter writer, ThreeGltfData model)
+    {
+        writer.Write(model.Morphs.Count);
+        foreach (var (index, morph) in model.Morphs.OrderBy(pair => pair.Key))
+        {
+            writer.Write(index);
+            writer.Write(morph.Names.Length);
+            foreach (var name in morph.Names) writer.Write(name);
+            foreach (var v in morph.Deltas) { writer.Write(v.X); writer.Write(v.Y); writer.Write(v.Z); }
+        }
+        foreach (var weights in model.MorphWeights)
+            foreach (float value in weights) writer.Write(value);
+    }
+
+    private static ThreeGltfData ReadMorphs(BinaryReader reader, ThreeGltfData model)
+    {
+        int count = Records(reader, 8);
+        if (count == 0) return model;
+        var scene = model.Document?.OwnedScene ?? throw Invalid();
+        for (int i = 0; i < count; i++)
+        {
+            int mesh = reader.ReadInt32();
+            if ((uint)mesh >= (uint)scene.Meshes.Length || model.Morphs.ContainsKey(mesh)) throw Invalid();
+            int vertices = scene.Meshes[mesh].Vertices.Length;
+            int targets = Records(reader, checked(1 + vertices * 36));
+            if (targets == 0) throw Invalid();
+            var names = new string[targets];
+            for (int t = 0; t < targets; t++) names[t] = reader.ReadString();
+            var deltas = new Vector4[checked(targets * vertices * 3)];
+            for (int d = 0; d < deltas.Length; d++)
+            {
+                deltas[d] = new(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), 0);
+                if (!RenderMath.Finite(deltas[d])) throw Invalid();
+            }
+            model.Morphs.Add(mesh, new(names, deltas));
+        }
+        var weights = new float[scene.Instances.Length][];
+        for (int i = 0; i < weights.Length; i++)
+        {
+            int targets = model.Morphs.GetValueOrDefault(scene.Instances[i].MeshIndex)?.Names.Length ?? 0;
+            weights[i] = new float[targets];
+            for (int t = 0; t < targets; t++)
+                if (!float.IsFinite(weights[i][t] = reader.ReadSingle())) throw Invalid();
+        }
+        return model with { MorphWeights = weights };
     }
 
     private static int Count(BinaryReader reader, int maximum)
@@ -288,9 +348,16 @@ internal sealed record ThreeGltfData(RenderSceneDocument? Document, ThreeGltfNod
     internal int[] PlacementSkins { get; init; } = [];
     /// <summary>Joint indices and weights per vertex for each skinned mesh index.</summary>
     internal Dictionary<int, SkinVertex[]> SkinVertices { get; init; } = new();
-    /// <summary>Keys per clip, in Animations order. Path: 0 translation, 1 rotation, 2 scale.</summary>
+    internal Dictionary<int, ThreeGltfMorph> Morphs { get; init; } = new();
+    internal float[][] MorphWeights { get; init; } = [];
+    internal long AnimationBytes => Skins.Sum(skin => skin.Joints.LongLength * 68) +
+        SkinVertices.Values.Sum(vertices => vertices.LongLength * 32) +
+        Morphs.Values.Sum(morph => morph.Deltas.LongLength * 16) + MorphWeights.Sum(weights => weights.LongLength * 4) +
+        Tracks.Sum(clip => clip.Sum(track => 4 * (track.Times.LongLength + track.Values.LongLength)));
+    /// <summary>Keys per clip, in Animations order. Path: 0 translation, 1 rotation, 2 scale, 3 weights.</summary>
     internal ThreeGltfTrack[][] Tracks { get; init; } = [];
 }
+internal sealed record ThreeGltfMorph(string[] Names, Vector4[] Deltas);
 internal sealed record ThreeGltfSkin(int[] Joints, Matrix4x4[] InverseBind);
 internal sealed record ThreeGltfTrack(int Node, byte Path, bool Step, float[] Times, float[] Values);
 internal readonly record struct ThreeGltfNode(string Name, int Parent, Matrix4x4 Local);

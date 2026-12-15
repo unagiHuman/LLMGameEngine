@@ -13,7 +13,7 @@ public sealed class RenderGpuSkinning
     public RenderGpuSkinning(ReadOnlySpan<SkinVertex> vertices, ReadOnlySpan<Matrix4x4> inverseBind,
         ReadOnlySpan<Matrix4x4> pose, RenderBudgetPolicy? budget = null)
     {
-        int jointLimit = budget is null ? CpuSkinning.DefaultMaximumJoints : CpuSkinning.BudgetedMaximumJoints;
+        int jointLimit = budget is null ? CpuSkinning.DefaultMaximumJoints : (int)Math.Min(Array.MaxLength, budget.InputBytes / 128);
         int influenceLimit = budget is null ? 4 : CpuSkinning.MaximumInfluences;
         if (vertices.IsEmpty || inverseBind.Length < 1 || inverseBind.Length > jointLimit || inverseBind.Length != pose.Length)
             throw new RenderContractException("SKIN_SHAPE", $"GPU skinning requires at least one vertex and 1..{jointLimit} joints.");

@@ -7,7 +7,7 @@ internal sealed partial class GltfReader
 {
     private (SceneGraph Graph, GltfPrimitivePlacement[] Placements, int SceneIndex) ReadHierarchy(int[][] meshes, GltfPrimitiveAsset[] primitives, GltfImportOptions options)
     {
-        var nodes = Array(root, "nodes", SceneGraph.MaximumNodes - 1); int[] parents = Enumerable.Repeat(-1, nodes.Length).ToArray();
+        var nodes = Array(root, "nodes", Capacity(SceneGraph.MaximumNodes - 1, 64)); int[] parents = Enumerable.Repeat(-1, nodes.Length).ToArray();
         var definitions = new SceneNodeDefinition[nodes.Length];
         for (int i = 0; i < nodes.Length; i++)
         {
@@ -25,8 +25,8 @@ internal sealed partial class GltfReader
         for (int i = 0; i < nodes.Length; i++) definitions[i] = new("node/" + i, parents[i] < 0 ? null : "node/" + parents[i],
             NodeTransform(nodes[i], i), Text(nodes[i], "name", "Node " + i));
         // Validate even an unselected hierarchy: a cycle or multiple parent is never silently accepted.
-        var global = new SceneGraph(); global.AddNodes(definitions);
-        var scenes = Array(root, "scenes", 256); int selected = options.SceneIndex ?? OptionalInt(root, "scene", scenes.Length == 0 ? -1 : 0);
+        var global = NewGraph(); global.AddNodes(definitions);
+        var scenes = Array(root, "scenes", Capacity(256, 16)); int selected = options.SceneIndex ?? OptionalInt(root, "scene", scenes.Length == 0 ? -1 : 0);
         int[] roots;
         if (scenes.Length == 0)
         {
@@ -40,7 +40,12 @@ internal sealed partial class GltfReader
             if (roots.Any(i => i < 0 || i >= nodes.Length || parents[i] != -1) || roots.Distinct().Count() != roots.Length) Fail("GLTF_SCENE_ROOTS", "scenes[" + selected + "]");
         }
         var included = new HashSet<string>(StringComparer.Ordinal);
-        foreach (int index in roots) foreach (string id in global.Subtree("node/" + index)) included.Add(id);
+        var queue = new Queue<int>(roots);
+        while (queue.TryDequeue(out int index))
+        {
+            included.Add("node/" + index);
+            foreach (var child in Array(nodes[index], "children", nodes.Length)) queue.Enqueue(child.GetInt32());
+        }
         var declarations = new List<SceneNodeDefinition> { new("root", null, Matrix4x4.Identity, "Imported scene") };
         var placements = new List<GltfPrimitivePlacement>();
         foreach (var definition in definitions.Where(n => included.Contains(n.Id)))
@@ -54,13 +59,16 @@ internal sealed partial class GltfReader
             if (node.TryGetProperty("mesh", out _))
             {
                 int mesh = Integer(node, "mesh", 0, meshes.Length - 1);
-                int? skin = node.TryGetProperty("skin", out _) ? Integer(node, "skin", 0, Array(root, "skins", 32).Length - 1) : null;
+                int? skin = node.TryGetProperty("skin", out _) ? Integer(node, "skin", 0, Array(root, "skins", Capacity(32, 16)).Length - 1) : null;
                 var morphWeights = NodeMorphWeights(node, meshes, primitives, definition.Id);
                 foreach (int primitive in meshes[mesh])
+                {
+                    if (sourceBudget is not null) CookedBudget(256);
                     placements.Add(new(definition.Id, primitive, skin) { MorphWeights = morphWeights });
+                }
             }
         }
-        var graph = new SceneGraph(); graph.AddNodes(declarations); return (graph, placements.ToArray(), selected);
+        var graph = NewGraph(); graph.AddNodes(declarations); return (graph, placements.ToArray(), selected);
     }
     private static Matrix4x4 NodeTransform(System.Text.Json.JsonElement node, int index)
     {

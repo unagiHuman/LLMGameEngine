@@ -27,8 +27,7 @@ public static partial class THREE
             this.bones = bones.ToArray();
             if (this.bones.Length == 0 || this.bones.Any(bone => bone is null))
                 throw new RenderContractException("THREE_SKELETON_BONES", "Skeleton needs at least one Bone and no null entries.");
-            if (this.bones.Length > CpuSkinning.BudgetedMaximumJoints)
-                throw new RenderContractException("THREE_SKELETON_BONES", $"Skeleton supports at most {CpuSkinning.BudgetedMaximumJoints} bones.");
+            CurrentDataBudget?.ValidateInput(this.bones.Length * 128L);
             if (boneInverses is not null && boneInverses.Count != this.bones.Length)
                 throw new RenderContractException("THREE_SKELETON_INVERSES", "Supply one inverse matrix per bone, or none.");
             this.boneInverses = boneInverses?.Select(m => m.clone()).ToArray() ?? [];
@@ -311,6 +310,7 @@ public static partial class THREE
             int targets = g.morphAttributes.Count, count = forward.Vertices.Length;
             if (positions is not null && normals is not null && positions.Length != normals.Length)
                 throw new RenderContractException("THREE_MORPH_TARGETS", "morphAttributes.position and morphAttributes.normal need the same number of targets.");
+            if (g.ImportedMorph is { } imported) return imported.Deltas;
             var deltas = new N.Vector4[checked(targets * count * 3)];
             bool relative = g.morphTargetsRelative;
             for (int t = 0; t < targets; t++)

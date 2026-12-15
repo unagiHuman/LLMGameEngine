@@ -46,9 +46,16 @@ internal sealed class ThreeAssetCook : IDisposable
             }
             else
             {
-                var model = GltfSceneImporter.Import(bytes, uri => ReadDependency(relative, uri), new(IncludeSkinsAndAnimations: true) { SourceBudget = budget });
+                var model = GltfSceneImporter.Import(bytes, uri => ReadDependency(relative, uri), new(IncludeSkinsAndAnimations: true) {
+                    SourceBudget = budget, SkinDeviceBudget = budget, MorphDeviceBudget = budget
+                });
+                if (THREE.CurrentLimits is { } limits)
+                    foreach (var texture in model.Textures)
+                        if (texture.Image.Width > limits.Texture || texture.Image.Height > limits.Texture)
+                            throw new AssetImportException("IMAGE_EXTENT", relative,
+                                $"{texture.Image.Width}x{texture.Image.Height}, maxImageDimension2D={limits.Texture}.");
                 var result = Model(model, relative);
-                outputBytes += result.Document?.OwnedBytes ?? 0;
+                outputBytes += (result.Document?.OwnedBytes ?? 0) + result.AnimationBytes;
                 foreach (string message in result.Diagnostics)
                     notices.Add(new RenderLiveDiagnostic("THREE_GLTF_IMPORT_NOTICE", "warning", message, relative, 1, 1));
                 value = result;
@@ -106,7 +113,7 @@ internal sealed class ThreeAssetCook : IDisposable
         return bytes;
     }
 
-    private static ThreeGltfData Model(GltfSceneAsset model, string path)
+    private ThreeGltfData Model(GltfSceneAsset model, string path)
     {
         var hierarchy = model.CreateHierarchy();
         var nodeIds = hierarchy.Subtree("root");
@@ -128,12 +135,11 @@ internal sealed class ThreeAssetCook : IDisposable
         var instances = new List<ForwardInstance>();
         var parents = new List<int>();
         var placementSkins = new List<int>();
+        var morphs = new Dictionary<int, ThreeGltfMorph>();
         var skinVertices = new Dictionary<int, SkinVertex[]>();
         foreach (var at in model.Placements)
         {
             var primitive = model.Primitives[at.PrimitiveIndex];
-            if (primitive.MorphTargets is not null)
-                throw new AssetImportException("THREE_GLTF_MORPH_UNSUPPORTED", at.NodeId, "This loader cannot play morph targets.");
             int meshIndex;
             var local = Matrix4x4.Identity;
             if (at.SkinIndex is not null)
@@ -149,6 +155,8 @@ internal sealed class ThreeAssetCook : IDisposable
                 geometryIndices.Add(at.PrimitiveIndex, meshIndex);
                 meshes.Add(primitive.Mesh with { Id = "mesh" + meshIndex });
             }
+            if (primitive.MorphTargets is { } targets && !morphs.ContainsKey(meshIndex))
+                morphs.Add(meshIndex, new(targets.Names.ToArray(), targets.Deltas.ToArray()));
             if (!materialIndices.TryGetValue(primitive.MaterialIndex, out int materialIndex))
             {
                 materialIndex = materials.Count;
@@ -172,19 +180,21 @@ internal sealed class ThreeAssetCook : IDisposable
             foreach (var track in clip.Tracks)
             {
                 if (!indices.TryGetValue(track.NodeId, out int node) || node < 0) continue;
-                if (track.Path == GltfAnimationPath.Weights)
+                int size = track.Path switch
                 {
-                    diagnostics.Add($"THREE_GLTF_MORPH_ANIMATION_UNSUPPORTED at {track.NodeId}: morph weight channels are not played.");
-                    continue;
-                }
-                int size = track.Path == GltfAnimationPath.Rotation ? 4 : 3;
+                    GltfAnimationPath.Weights => track.WeightCount,
+                    GltfAnimationPath.Rotation => 4,
+                    _ => 3
+                };
                 bool cubic = track.Interpolation == GltfAnimationInterpolation.CubicSpline;
                 if (cubic) diagnostics.Add($"THREE_GLTF_CUBICSPLINE_AS_LINEAR at {track.NodeId}: cubic spline keys play with linear interpolation between key values.");
                 var values = new float[track.Times.Count * size];
                 for (int key = 0; key < track.Times.Count; key++)
                 {
-                    var v = track.Values[cubic ? key * 3 + 1 : key];
-                    for (int c = 0; c < size; c++) values[key * size + c] = v[c];
+                    int sample = cubic ? key * 3 + 1 : key;
+                    for (int c = 0; c < size; c++)
+                        values[key * size + c] = track.Path == GltfAnimationPath.Weights
+                            ? track.WeightValues[sample * size + c] : track.Values[sample][c];
                 }
                 list.Add(new(node, (byte)track.Path, track.Interpolation == GltfAnimationInterpolation.Step, track.Times.ToArray(), values));
             }
@@ -193,13 +203,15 @@ internal sealed class ThreeAssetCook : IDisposable
         if (nodeIds.Skip(1).Any(id => hierarchy.Get(id).Components.Any(component => component.TypeId is "gltf.camera" or "gltf.extensions")))
             diagnostics.Add("THREE_GLTF_NODE_EXTRAS: glTF cameras and node extensions are not instantiated.");
         var document = instances.Count == 0 ? null : RenderSceneDocument.FromScene(
-            new(meshes.ToArray(), materials.ToArray(), instances.ToArray(), ForwardCamera.Patch));
+            new(meshes.ToArray(), materials.ToArray(), instances.ToArray(), ForwardCamera.Patch) { DeviceBudget = budget });
         return new(document, nodes.ToArray(), parents.ToArray(),
             model.Animations.Select(clip => new GLTFAnimationClip(clip.Name, clip.Duration)).ToArray(), diagnostics.ToArray())
         {
             Skins = skins,
             PlacementSkins = placementSkins.ToArray(),
             SkinVertices = skinVertices,
+            Morphs = morphs,
+            MorphWeights = morphs.Count == 0 ? [] : model.Placements.Select(at => at.MorphWeights.ToArray()).ToArray(),
             Tracks = tracks.ToArray()
         };
     }

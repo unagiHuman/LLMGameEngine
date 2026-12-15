@@ -28,7 +28,7 @@ public static class CpuSkinning
         ReadOnlySpan<Matrix4x4> pose, Span<ForwardVertex> destination,
         ReadOnlySpan<Vector4> tangents, Span<Vector4> destinationTangents, RenderBudgetPolicy? deviceBudget)
     {
-        int jointLimit = deviceBudget is null ? DefaultMaximumJoints : BudgetedMaximumJoints;
+        int jointLimit = deviceBudget is null ? DefaultMaximumJoints : (int)Math.Min(Array.MaxLength, deviceBudget.InputBytes / 128);
         if (inverseBind.Length < 1 || inverseBind.Length > jointLimit || pose.Length != inverseBind.Length || destination.Length != vertices.Length)
             throw new RenderContractException("SKIN_SHAPE", $"Requires 1..{jointLimit} joints and matching pose and destination lengths.");
         if (tangents.Length != destinationTangents.Length || !tangents.IsEmpty && tangents.Length != vertices.Length)

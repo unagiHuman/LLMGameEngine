@@ -764,11 +764,19 @@ Remove or combine the named inputs in that program. If splitting the work into p
 
 ## Three render targets
 
+Codes: THREE_TARGET_RESIZE_HISTORY, THREE_TARGET_RESIZE_LAYOUT, THREE_CUBE_UPDATE_REQUIRED, THREE_SHADOW_VARIANT, THREE_GLTF_MORPH_TRACK, GLTF_ACCESSOR_COUNT, THREE_CUBE_SIZE, THREE_TARGET_MRT_SAMPLER, THREE_TARGET_MRT_FORMAT, THREE_SHADOW_BUDGET, THREE_ASSET_BUDGET
+
 | Diagnostic | What to check |
 |---|---|
 | `GLSL_SCREEN_TARGET_UNSUPPORTED` | Use Windows Vulkan Forward for screen-relative GLSL targets. Main MSAA can resolve before the reduced or half-precision pass. |
+| `THREE_TARGET_RESIZE_HISTORY`, `THREE_TARGET_RESIZE_LAYOUT` | Redraw every resized mipmapped attachment in that frame. Use matching dimensions for retained history. |
+| `THREE_TARGET_MRT_SAMPLER`, `THREE_TARGET_MRT_FORMAT` | Use matching RGBA, mip and filter settings for every output. Keep the same output to sampler assignments. |
+| `THREE_CUBE_UPDATE_REQUIRED`, `THREE_CUBE_SIZE` | Call CubeCamera.update after setSize. Budget for all six faces and their mips within the device cube extent. |
+| `THREE_SHADOW_VARIANT`, `THREE_SHADOW_BUDGET` | Set a rectangular map before Cook. Each depth layer uses the maximum width and maximum height across lights. |
+| `GLTF_ACCESSOR_COUNT`, `THREE_ASSET_BUDGET`, `IMAGE_EXTENT` | Check the decoded element count, input bytes, scene JSON and texture dimensions. |
+| `GPU_SKIN_DEVICE_LIMIT`, `THREE_GLTF_MORPH_TRACK` | Check storage and dispatch limits for skinning. Each weight key needs one value per target of the animated primitive. |
 | `THREE_TARGET_RASTER_SAMPLER` | Clamp both axes of a scene target. Use `generateMipmaps` with a mip `minFilter` and match its within-level filter to `magFilter`. |
-| `THREE_TARGET_LAYOUT_CHANGED`, `THREE_COLOR_TARGET_CHAIN` | Keep the cooked dimensions of mipmapped offscreen views and numerical targets. Retain the shader, target and sampler sequence for reduced, half or mipmapped post chains. |
+| `THREE_TARGET_LAYOUT_CHANGED`, `THREE_COLOR_TARGET_CHAIN` | Keep the cooked sampler and depth attachment. Redraw mipmapped offscreen and numerical targets after resizing. Retain the shader, target and sampler sequence for reduced, half or mipmapped post chains. |
 | `RENDER_VIEW_POST_SAMPLE`, `RENDER_VIEW_POST_ORDER`, `RENDER_VIEW_READ_ORDER` | Bind a matching view plane and filter. Draw the producing camera before the numerical reader. A shadow caster or earlier view cannot consume a field that still needs that draw. |
 | `THREE_TARGET_FEEDBACK`, `THREE_SAMPLER_ORDER` | Sample a distinct target after its producer. Use separate destinations for each adjacent pair of reads and writes. |
 

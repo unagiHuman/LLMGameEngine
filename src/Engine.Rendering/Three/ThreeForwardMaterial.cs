@@ -17,6 +17,7 @@ public static partial class THREE
         private readonly ThreeDisplay? display;
         private readonly bool perView;
         private readonly bool softSpotShadows;
+        internal bool RectangularShadows { get; init; }
         internal bool VolumeBackground { get; set; }
         private readonly bool instanceColor;
         internal MeshColorMaterial Material { get; }
@@ -281,6 +282,7 @@ public static partial class THREE
                 stem = MaterialShaderAuthoring.ThreeSoftSpotMarker + (transparent ? "" : recipe.Id);
             if (VolumeBackground && !transparent && standard)
                 stem = MaterialShaderAuthoring.ThreeBackdropMarker + stem;
+            if (lit && RectangularShadows) stem = MaterialShaderAuthoring.RectangularShadowMarker + stem;
             string entry = stem + (display is { } output
                 ? ThreeForwardFog.EntrySuffix(output, perView) : MaterialShaderAuthoring.OutputFogSuffix);
             if (transmissionVariant) entry = MaterialShaderAuthoring.ThreeTransmissionMarker + entry;

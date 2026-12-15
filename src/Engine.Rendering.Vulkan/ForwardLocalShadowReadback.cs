@@ -17,7 +17,7 @@ public sealed unsafe partial class ForwardRenderer
             _activeLocalShadows is not { Image: { } image } target)
             throw new RenderContractException("FORWARD_SHADOW_READBACK_UNAVAILABLE");
         if (layer < 0 || layer >= target.Layers.Length || x < 0 || y < 0 || width <= 0 || height <= 0 ||
-            (long)x + width > target.Layers[layer].Depth.LastDrawnSize || (long)y + height > target.Layers[layer].Depth.LastDrawnSize)
+            (long)x + width > target.Layers[layer].Depth.LastDrawnSize.Width || (long)y + height > target.Layers[layer].Depth.LastDrawnSize.Height)
             throw new RenderContractException("FORWARD_SHADOW_READBACK_REGION");
         long bytes = (long)width * height * DepthBytes;
         if (bytes > 4 * 1024 * 1024) throw new RenderContractException("FORWARD_SHADOW_READBACK_BYTES");

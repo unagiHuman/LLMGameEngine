@@ -65,9 +65,10 @@ public sealed unsafe partial class ForwardRenderer
             var field=MaterialShaderAuthoring.FieldResources(package.Fragment,package.Vertex).Single(resource=>resource.Name==input.SampleName);
             var buffer=field.ThreeSampler is null ? _pipelineBuffers[input.ResourceId] : null;
             var image=field.ThreeSampler is { } sampler ? _threeDataImages[(input.ResourceId,sampler)].Storage.Image : null;
-            var bytes=plan.Buffers.Single(b=>b.Resource==input.ResourceId).Bytes(input.Width,input.Height);
-            return new RenderMaterialFieldObservation(input.ProgramId,input.SampleName,input.ResourceId,input.Width,input.Height,
-                input.Filter.ToString(),input.Address.ToString(),buffer?.Handle.Handle??0,checked((ulong)bytes),_completed)
+            var size = _resizedTargets?.GetValueOrDefault(input.ResourceId, (input.Width, input.Height)) ?? (input.Width, input.Height);
+            var bytes=buffer?.Bytes ?? checked((ulong)plan.Buffers.Single(b=>b.Resource==input.ResourceId).Bytes(input.Width,input.Height));
+            return new RenderMaterialFieldObservation(input.ProgramId,input.SampleName,input.ResourceId,size.Width,size.Height,
+                input.Filter.ToString(),input.Address.ToString(),buffer?.Handle.Handle??0,bytes,_completed)
                 {LayerRows=input.LayerRows,SliceHeight=input.SliceHeight,Image=image?.Handle.Handle??0};
         }).ToArray();
     }
@@ -89,7 +90,7 @@ public sealed unsafe partial class ForwardRenderer
             var data=plan.Buffers.Single(b=>b.Resource==field.ResourceId);
             bool matches = resource.ThreeSampler is { } sampler
                 ? HasThreeDataImage(field.ResourceId, sampler, field.Width, field.Height, data.MipFilter)
-                : _pipelineBuffers.TryGetValue(field.ResourceId,out var buffer) && buffer.Bytes==checked((ulong)data.Bytes(field.Width,field.Height));
+                : _pipelineBuffers.TryGetValue(field.ResourceId,out var buffer) && buffer.Bytes==TargetBytes(data, _resizedTargets);
             if(!matches)
                 throw new RenderContractException("MATERIAL_FIELD_OWNER_LAYOUT: "+field.ResourceId);
         }

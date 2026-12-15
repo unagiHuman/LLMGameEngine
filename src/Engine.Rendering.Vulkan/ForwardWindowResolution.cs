@@ -45,7 +45,8 @@ public sealed unsafe partial class ForwardRenderer
         => _resizeCandidate && image is not null && _developmentBorrowedImages.Add(image) ? image : null;
 
     private NativeBuffer? BorrowResizeBuffer(string resource, ulong bytes)
-        => _resizeCandidate && _developmentDonor?._pipelineBuffers.GetValueOrDefault(resource) is { } buffer &&
+        => _resizeCandidate && _developmentDonor?._resizedTargets?.ContainsKey(resource) != true &&
+           _developmentDonor?._pipelineBuffers.GetValueOrDefault(resource) is { } buffer &&
            buffer.Bytes == bytes && buffer.Handle.Handle != 0 && _developmentBorrowedBuffers.Add(buffer) ? buffer : null;
 
     internal string[] ResolutionHistories()

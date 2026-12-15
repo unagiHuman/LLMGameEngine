@@ -56,6 +56,8 @@ public sealed class ForwardSceneLighting
     public IReadOnlyList<RenderHemisphereLight> Hemispheres { get; }
     public IReadOnlyDictionary<string, ForwardLightFalloff> Falloff { get; }
     public const int MaximumLocalShadows = 4;
+    internal int ShadowWidth { get; }
+    internal int ShadowHeight { get; }
     public IReadOnlyDictionary<string, ForwardLightShadow> LocalShadows { get; }
     /// <summary>Color maps projected along spotlights. They can be used with or without shadow maps.</summary>
     public IReadOnlyDictionary<string, Texture2DAsset> SpotCookies { get; }
@@ -135,6 +137,8 @@ public sealed class ForwardSceneLighting
                 {
                     if (value is null) throw new RenderContractException("FORWARD_LOCAL_SHADOW_PROJECTION", $"Light '{light.Id}' requires shadow settings.");
                     value.Validate(light, directLights.DeviceBudget is not null);
+                    ShadowWidth = Math.Max(ShadowWidth, value.MapSize);
+                    ShadowHeight = Math.Max(ShadowHeight, value.MapHeight);
                     shadows.Add(light.Id, value);
                 }
             if (shadows.Count != localShadows.Count)
@@ -212,7 +216,7 @@ public sealed class ForwardSceneLighting
 
     private int PackCookie(int offset, Texture2DAsset texture, RenderLight light, ForwardLightShadow? shadow)
     {
-        var projection = Matrix4x4.Transpose(ForwardLightShadow.SpotProjection(light, shadow?.Near ?? .5f, shadow?.Far ?? 500));
+        var projection = Matrix4x4.Transpose(ForwardLightShadow.SpotProjection(light, shadow?.Near ?? .5f, shadow?.Far ?? 500, shadow?.Aspect ?? 1));
         parameters[offset++] = new(texture.Width, texture.Height, texture.Filter == TextureFilter.Linear ? 1 : 0,
             texture.ColorSpace == TextureColorSpace.Srgb ? 1 : 0);
         parameters[offset++] = new(projection.M11, projection.M12, projection.M13, projection.M14);
