@@ -17,7 +17,7 @@ public sealed unsafe partial class ForwardRenderer
     private static ImageUsageFlags ThreeImageUsage(bool generateMips) =>
         ImageUsageFlags.SampledBit | ImageUsageFlags.TransferDstBit | (generateMips ? ImageUsageFlags.TransferSrcBit : 0);
 
-    private sealed record ThreeDataImageBinding(ThreeDataImage Storage, Sampler Sampler);
+    private sealed record ThreeDataImageBinding(ThreeDataImage Storage, Sampler Sampler, bool ColorAttachment = false);
     private readonly Dictionary<(string Resource, ThreeImageSampler Layout), ThreeDataImageBinding> _threeDataImages = new();
     private sealed record ThreeTextureBindings((string Resource, ThreeImageSampler Layout)[] Layouts,
         HashSet<string> ImageResources, HashSet<string> BufferResources);

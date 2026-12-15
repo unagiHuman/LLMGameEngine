@@ -207,7 +207,7 @@ public sealed unsafe partial class ForwardRenderer
             var stepLayout = _colorLayouts.GetValueOrDefault(step.Id, _effectLayout);
             if (step.Custom.Shader.Program.FullscreenFragment)
             {
-                _colorPipelines.Add(step.Id, CreateFullscreenPipeline(shader, stepLayout));
+                _colorPipelines.Add(step.Id, CreateFullscreenPipeline(step, shader, stepLayout));
                 continue;
             }
 #if SHADER_DEVELOPMENT_WORKER
@@ -1215,7 +1215,7 @@ public sealed unsafe partial class ForwardRenderer
         {
             var fragmentLayout = _colorLayouts[step.Id];
             if (step.Custom.Shader.HasDisplayImage) BindDisplayImage(fragmentLayout, display, PipelineBindPoint.Graphics);
-            DrawFullscreen(_colorPipelines[step.Id], fragmentLayout, set, p);
+            DrawFullscreen(_colorPipelines[step.Id], fragmentLayout, set, p, _fullscreenTargets.GetValueOrDefault(step.Id));
             if (step.Custom.Shader.Program.NumericTarget.MipFilter is TextureMipFilter.Nearest or TextureMipFilter.Linear)
                 RecordNumericMips(_pipelineBuffers[step.Output], fragmentLayout, p.OutWidth, p.OutHeight, _colorPipelines[step.Id], set);
             return;

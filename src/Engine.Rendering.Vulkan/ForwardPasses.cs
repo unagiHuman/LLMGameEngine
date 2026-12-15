@@ -192,9 +192,9 @@ public sealed unsafe partial class ForwardRenderer
                 blendAttachments[1].ColorWriteMask = 0;
             bool multisampledTransparent = UsesMultisampledTransparentPass && pass.Handle == _transparentPass.Handle;
             var blend=new PipelineColorBlendStateCreateInfo{SType=StructureType.PipelineColorBlendStateCreateInfo,AttachmentCount=shadow||rasterState.DepthOnlyView?0u:imageUi||multisampledTransparent||rasterState.Resolve.Enabled?1u:surfaceAttachmentCount>0?surfaceAttachmentCount:pass.Handle==_transparentPass.Handle?ForwardColorAttachmentCount:UsesForwardSurfaceData?3u:2u,PAttachments=blendAttachments};
-            if (pass.Handle != 0 && pass.Handle == _fullscreenPass.Handle)
+            if (pass.Handle != 0 && (pass.Handle == _fullscreenPass.Handle || pass.Handle == _fullscreenColorPass.Handle))
             {
-                blend.AttachmentCount = 0;
+                blend.AttachmentCount = pass.Handle == _fullscreenColorPass.Handle ? 1u : 0u;
                 depth.DepthTestEnable = depth.DepthWriteEnable = false;
             }
             int extraColors = rasterState.Resolve.ColorCount > 1 ? rasterState.Resolve.ColorCount - 1 :

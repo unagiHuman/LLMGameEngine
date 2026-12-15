@@ -110,6 +110,8 @@ public static partial class ColorShaderAuthoring
 
     internal const int DisplayPackMode = 16;
     internal const int DisplayImageMode = 17;
+    internal const int ColorAttachmentMode = 18;
+    internal const string ColorAttachmentEntry = "float4 authoredMain(float4 position:SV_Position):SV_Target0";
     internal const string DisplayImageBinding =
         "[[vk::binding(0,1)]] [[vk::image_format(\"rgba8\")]] RWTexture2D<float4> displayPixels;\n";
     // Keep byte rounding identical to the packed path, including exact half steps.
@@ -146,7 +148,8 @@ public static partial class ColorShaderAuthoring
 
     public static string Wrap(ShaderProgram program, ShaderBuildResult generated)
         =>Wrap(program,generated,LegacyScalarBufferSampling);
-    internal static string Wrap(ShaderProgram program,ShaderBuildResult generated,bool scalarBuffers,bool legacyDisplayDepth=false,bool legacyPack=false)
+    internal static string Wrap(ShaderProgram program,ShaderBuildResult generated,bool scalarBuffers,bool legacyDisplayDepth=false,bool legacyPack=false,
+        bool legacyFragment=false)
     {
         Validate(program);
         if (!generated.Success || generated.Manifest!.IrSha256 != program.IrSha256 || ComputeShaderAuthoring.WithoutPackedBuffers(generated.Manifest.BindingAbi) != AbiFor(program))
@@ -165,6 +168,11 @@ public static partial class ColorShaderAuthoring
         if(UsesView(program))return WrapView(program,generated,args,offset,sampled,scalarBuffers,legacyDisplayDepth);
         bool pack = CanPackDisplay(program);
         bool vectorOutput = VectorOutput(program);
+        bool attachment = !legacyFragment && program.FullscreenFragment && program.UsesThreeGpuMath &&
+            program.ColorOutputEncoding == ColorOutputEncoding.SceneLinear;
+        string fragmentEntry = attachment
+            ? FragmentEntry.Replace("void authoredMain(float4 position:SV_Position)", ColorAttachmentEntry)
+            : FragmentEntry;
         // The generated function remains first so its SourceMap lines keep their original positions.
         return generated.GeneratedSource + "\n" + """
         [[vk::binding(0,0)]] Texture2D<float> depthValues;
@@ -176,7 +184,7 @@ public static partial class ColorShaderAuthoring
             "[[vk::binding(4,0)]] StructuredBuffer<float> auxValues;") + "\n" + UniformIndexSource.Helpers(program) + (guarded?SamplingSource(program,offset,forceGuard:program.UsesTranscendentalExpressions||program.RequiresGraphFunctionChecks,scalarBuffers:scalarBuffers,packedBuffers:ComputeShaderAuthoring.UsesPackedBuffers(generated.Manifest!.BindingAbi)):"") + """
         struct Parameters { uint width,height,outWidth,outHeight; uint mode,uiCount,pad0,pad1; float threshold,intensity,exposure,contrast; float saturation,pad2,pad3,pad4; };
         [[vk::push_constant]] ConstantBuffer<Parameters> p;
-        """ + "\n" + (pack && !legacyPack ? DisplayImageBinding : "") + (program.FullscreenFragment ? FragmentEntry : """
+        """ + "\n" + (pack && !legacyPack ? DisplayImageBinding : "") + (program.FullscreenFragment ? fragmentEntry : """
         [shader("compute")]
         [numthreads(8,8,1)]
         void authoredMain(uint3 tid:SV_DispatchThreadID)
@@ -192,9 +200,11 @@ public static partial class ColorShaderAuthoring
             float depth=depthValues.Load(int3(tid.xy,0));
             float2 uv=(float2(tid.xy)+.5)/float2(p.outWidth,p.outHeight);
         """ + "\n" + (guarded?"    _engineSampleInvalid=false;\n":"") + "    float4 result=" + program.EntryPoint + "(" + args + ");\n" + (pack ? DisplayPackSource(legacyPack) : "") +
+        (attachment ? $"    if (p.mode == {ColorAttachmentMode}u) return result;\n" : "") +
         (vectorOutput ? "    outputValues[index/4]=asuint(result);\n" :
         sampled?(program.UsesThreeGpuMath ? "    uint4 bits=asuint(result);" : "    uint4 bits=(_engineSampleInvalid||!_engineSampleFinite(result))?uint4(0x7fc00000u):asuint(result);")+"\n    outputValues[index]=bits.x;outputValues[index+1]=bits.y;outputValues[index+2]=bits.z;outputValues[index+3]=bits.w;\n":
         program.UsesThreeGpuMath ? "    outputValues[index]=result.x;outputValues[index+1]=result.y;outputValues[index+2]=result.z;outputValues[index+3]=result.w;\n" :
-        guarded?"    float4 checkedResult=(_engineSampleInvalid||!_engineSampleFinite(result))?asfloat(uint4(0x7fc00000u)):result;outputValues[index]=checkedResult.x;outputValues[index+1]=checkedResult.y;outputValues[index+2]=checkedResult.z;outputValues[index+3]=checkedResult.w;\n":"    outputValues[index]=result.x;outputValues[index+1]=result.y;outputValues[index+2]=result.z;outputValues[index+3]=result.w;\n") + "}\n";
+        guarded?"    float4 checkedResult=(_engineSampleInvalid||!_engineSampleFinite(result))?asfloat(uint4(0x7fc00000u)):result;outputValues[index]=checkedResult.x;outputValues[index+1]=checkedResult.y;outputValues[index+2]=checkedResult.z;outputValues[index+3]=checkedResult.w;\n":"    outputValues[index]=result.x;outputValues[index+1]=result.y;outputValues[index+2]=result.z;outputValues[index+3]=result.w;\n") +
+        (attachment ? "    return result;\n" : "") + "}\n";
     }
 }

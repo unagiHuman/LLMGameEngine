@@ -662,11 +662,13 @@ internal static partial class Program
                         + textureGrad(gradient, uv, vec2(0.1), vec2(0.2));
                 }
                 """);
-            postGraph.UseThreePostBuffers(name => name != "retained");
-            var bufferProgram = postGraph.Build("postBuffer", GlslOutputs.Color(postGraph, postResult));
-            Check("three-post-buffer", bufferProgram.Resources.Where(r => r.ThreeSampler == null)
-                .Select(r => r.Name).SequenceEqual(["simple"]) && ColorShaderAuthoring.Generate(bufferProgram).Success,
-                "Only ordinary reads of eligible float targets use the color buffer.");
+            var quad = postGraph.Build("postBuffer", GlslOutputs.Color(postGraph, postResult));
+            var quadShader = ColorShaderAuthoring.Generate(quad);
+            Check("three-post-attachment", quad.Resources.Length == 5 &&
+                quad.Resources.All(r => r.ThreeSampler is { Storage: ThreeImageStorage.ColorTarget }) &&
+                quadShader.Success && ColorShaderAuthoring.Wrap(quad, quadShader)
+                    .Contains(ColorShaderAuthoring.ColorAttachmentEntry, StringComparison.Ordinal),
+                "Ordinary, explicit and gradient samples share the fragment color attachment.");
             foreach (bool generate in new[] { false, true })
             {
                 targetTexture.generateMipmaps = generate;

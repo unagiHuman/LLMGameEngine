@@ -27,7 +27,6 @@ public static partial class THREE
         private readonly Dictionary<WebGLRenderTarget, (string Id, TargetLayout Layout)> cookedTargets = new();
         private readonly HashSet<ShaderMaterial> cookedQuads = [];
         private readonly Dictionary<WebGLRenderTarget, PostTargetExtent> postTargets = new();
-        private readonly HashSet<string> postImageInputs = new(StringComparer.Ordinal);
         private readonly HashSet<WebGLRenderTarget> depthOnlyViews = [];
         private readonly Dictionary<string, WebGLRenderTarget> deferredColorViews = new(StringComparer.Ordinal);
         private readonly HashSet<WebGLRenderTarget> promotedColorViews = [];
@@ -40,15 +39,6 @@ public static partial class THREE
         private bool retainInactiveViews;
         internal PostTargetExtent? ColorTargetExtent(WebGLRenderTarget? target)
             => target is not null && postTargets.TryGetValue(target, out var extent) ? extent : null;
-
-        internal bool CanReadPostBuffer(ThreeDraw draw, string name)
-        {
-            if (PassTexture(draw, name) is not RenderTargetTexture
-                { Target.type: FloatType, NeedsResolvedImage: false } texture ||
-                postTargets.ContainsKey(texture.Target)) return false;
-            var source = TextureSource(texture, draw);
-            return source.Kind == SourceKind.ColorPass && !postImageInputs.Contains(source.Id);
-        }
 
         private void RegisterCookResources()
         {
@@ -144,7 +134,6 @@ public static partial class THREE
         {
             CheckMultipleOutputs();
             postTargets.Clear();
-            postImageInputs.Clear();
             var written = new HashSet<WebGLRenderTarget>();
             for (int i = 0; i < declaration.Length; i++)
             {
@@ -221,10 +210,6 @@ public static partial class THREE
                 {
                     var texture = PassTexture(draw, name);
                     var source = LatestWrite(declaration, i, texture, RequireSource(texture, name));
-                    // A numerical post pass already needs the sampled image. Keep the
-                    // same filtering for color readers of that particular write.
-                    if (source.Kind == SourceKind.ColorPass && draw.Target is { } output && postTargets.ContainsKey(output))
-                        postImageInputs.Add(source.Id);
                     if (source.Kind == SourceKind.Cube)
                         throw new RenderContractException("THREE_CUBE_QUAD", "Use samplerCube on a scene mesh ShaderMaterial.");
                     if (draw.Target is not null && TextureTarget(QuadSampler(draw, material, name)) == draw.Target)

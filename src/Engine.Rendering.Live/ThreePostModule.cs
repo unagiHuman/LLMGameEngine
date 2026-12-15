@@ -332,7 +332,8 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
         var graph = ThreeGlslMath.Graph();
         var output = Compile(graph, GlslInputs.ThreeQuad(graph, numerical: false, draw.Material!.FullscreenDepth, draw.Material.uniforms), draw,
             encodeForDisplay: encoding == ColorOutputEncoding.DisplaySrgb, targetType);
-        graph.UseThreePostBuffers(name => renderer.CanReadPostBuffer(draw, name));
+        // Keep the target sampler even for ordinary single-level texture()
+        // calls so the next quad can read the previous attachment directly.
         return graph.Build(draw.Id, GlslOutputs.Color(graph, output, encoding));
     }
 

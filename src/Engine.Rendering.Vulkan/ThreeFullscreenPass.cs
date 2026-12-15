@@ -1,11 +1,11 @@
+using Engine.Rendering;
 using Silk.NET.Vulkan;
 
 namespace Engine.Rendering.Vulkan;
 
 public sealed unsafe partial class ForwardRenderer
 {
-    // One attachmentless raster pass per device owner. Storage remains in the
-    // original graph resources, including histories, MRT and the display pack.
+    // Numeric targets, histories and the display pack use the storage ABI.
     private RenderPass _fullscreenPass;
     private Framebuffer _fullscreenFramebuffer;
     private SpirvAsset? _fullscreenVertex;
@@ -16,7 +16,7 @@ public sealed unsafe partial class ForwardRenderer
         stage == "compute" && _fullscreenPass.Handle != 0
             ? PipelineStageFlags.ComputeShaderBit | PipelineStageFlags.FragmentShaderBit : Stage(stage);
 
-    private Pipeline CreateFullscreenPipeline(SpirvAsset fragment, PipelineLayout layout)
+    private Pipeline CreateFullscreenPipeline(EffectStep step, SpirvAsset fragment, PipelineLayout layout)
     {
         if (_fullscreenPass.Handle == 0)
         {
@@ -43,14 +43,24 @@ public sealed unsafe partial class ForwardRenderer
             Created();
         }
         _fullscreenVertex ??= _ownedMsaaShaders?.Vertex ?? ReadSceneEnvironmentShader(ForwardMsaaShaderProducts.VertexName, 0);
-        return Pipeline(_fullscreenVertex, fragment, _fullscreenPass, layout, false, false, sceneBackground: true);
+        var pass = CreateFullscreenTarget(step) ? _fullscreenColorPass : _fullscreenPass;
+        return Pipeline(_fullscreenVertex, fragment, pass, layout, false, false, sceneBackground: true);
     }
 
-    private void DrawFullscreen(Pipeline pipeline, PipelineLayout layout, DescriptorSet set, EffectParameters parameters)
+    private void DrawFullscreen(Pipeline pipeline, PipelineLayout layout, DescriptorSet set, EffectParameters parameters,
+        FullscreenTarget? target = null)
     {
+        if (target is not null)
+        {
+            target.Drawn = true;
+            target.Pending = target.ImageOnly && _activeColorSchedule is null && _targetCopies[target.Id].Count == 1;
+            if (target.Pending) parameters.Mode = ColorShaderAuthoring.ColorAttachmentMode;
+            if (RecordingGpuWork) MarkGpuInterval((target.Pending ? "image-only/" : "image-and-buffer/") + target.Id);
+        }
         var begin = new RenderPassBeginInfo
         {
-            SType = StructureType.RenderPassBeginInfo, RenderPass = _fullscreenPass, Framebuffer = _fullscreenFramebuffer,
+            SType = StructureType.RenderPassBeginInfo, RenderPass = target is null ? _fullscreenPass : _fullscreenColorPass,
+            Framebuffer = target?.Frame ?? _fullscreenFramebuffer,
             RenderArea = new(default, new(parameters.OutWidth, parameters.OutHeight))
         };
         _vk.CmdBeginRenderPass(_command, in begin, SubpassContents.Inline);
@@ -64,6 +74,7 @@ public sealed unsafe partial class ForwardRenderer
 
     private void DestroyFullscreenPass()
     {
+        DestroyFullscreenTargets();
         if (_fullscreenFramebuffer.Handle != 0)
         {
             _vk.DestroyFramebuffer(_device, _fullscreenFramebuffer, null);
