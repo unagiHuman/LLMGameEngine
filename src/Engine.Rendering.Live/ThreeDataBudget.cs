@@ -30,6 +30,9 @@ internal static class ThreeDataBudget
                     "Remove the file to select the automatic policy.");
             input = requestedMiB * mib;
         }
-        return new RenderBudgetPolicy(nativeBytes: limit, inputBytes: input);
+        return new RenderBudgetPolicy(nativeBytes: limit, inputBytes: input)
+        {
+            ThreeCapabilities = cook.ThreeLimits?.ThreeProfile(cook.ThreeAnisotropy)
+        };
     }
 }

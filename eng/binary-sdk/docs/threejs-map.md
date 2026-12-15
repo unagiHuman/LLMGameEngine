@@ -16,7 +16,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `BufferGeometryUtils.mergeGeometries / mergeVertices / computeBoundingSphere` | `Engine.Three.Addons.BufferGeometryUtils` | 同じ頂点属性と index 有無の三角形を結合する。法線や UV の境界を保って頂点をまとめる。単一材質の Mesh で描画し、useGroups の範囲は groups に記録する。 | [C#](#example-23) |
 | **Texture** | | | |
 | `RedFormat / DataTexture / WebGLRenderTarget` | `Engine.Three.THREE.DataTexture / Engine.Three.THREE.WebGLRenderTarget` | 入力は 1 成分。byte、float、IEEE binary16 の ushort を受ける。数値ターゲットは固定の fullscreen prepass に限る。shader で .r を読む。 | [C#](#example-50) |
-| `WebGLRenderTarget.generateMipmaps / LinearMipmapLinearFilter / RepeatWrapping` | `Engine.Three.THREE.WebGLRenderTargetOptions` | Windows Forward で単一の RGBA 描画先の texture.generateMipmaps と mip 用の minFilter（段内補間は magFilter と同じ）を指定すると、MSAA 解決後の色から mip を作る。textureLod で段を指定できる。シーンは clamp。追加ビューの mip は固定寸法。主カメラ前の数値 FullScreenQuad は先に描いたビューの色・深度を同じフレームで読める。数値ターゲットは両軸 RepeatWrapping にも対応。 | [C#](#example-51) |
+| `WebGLRenderTarget.generateMipmaps / LinearMipmapLinearFilter / RepeatWrapping` | `Engine.Three.THREE.WebGLRenderTargetOptions` | Windows Forward で RGBA 描画先の texture.generateMipmaps と mip 用の minFilter（段内補間は magFilter と同じ）を指定すると、MSAA 解決後の色から mip を作る。textureLod で段を指定できる。シーンは clamp。MRT は出力ごとに mip を作る。追加ビューと mip 付き数値・後処理の setSize 後はそのフレームで再描画する。単一色・非 MSAA の途中再開では深度と色の原寸を復元し、合成後に mip を更新する。主カメラ前の数値 FullScreenQuad は先に描いたビューの色・深度を同じフレームで読める。数値ターゲットは両軸 RepeatWrapping にも対応。 | [C#](#example-51) |
 | `CanvasTexture / document.createElement / getContext` | `Engine.Three.THREE.CanvasTexture / Engine.Three.THREE.CanvasRenderingContext2D` | CPU の 2D canvas を sRGB の Cooked 画像として使う。パス、塗り、線、変換、クリップ、勾配と RGBA imageData に対応。 | [C#](#example-52) |
 | **Environment and post** | | | |
 | `material.envMap` | `Engine.Three.THREE.MeshStandardMaterial` | game-three の標準材質では撮影した cube を材質ごとに指定できる。CubeCamera.update で描いてから使う。 | [C#](#example-78) |
@@ -32,7 +32,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `InstancedMesh` | `Engine.Three.THREE.InstancedMesh` | ShaderMaterial と組み込み材質の不透明・透過に対応。透過した組み込み材質では opacity と setColorAt を併用できる。バッチ内は行の登録順。 | [C#](#example-199) |
 | `Box3.setFromObject / expandByObject` | `Engine.Three.THREE.Box3` | glTF と instance を含む子孫メッシュの世界座標の頂点から境界を求める。 | [C#](#example-200) |
 | `Object3D.userData / isMesh / castShadow / receiveShadow` | `Engine.Three.THREE.Object3D` | 型フラグと影の設定を traverse 内で使える。userData の数値は double の式に直接渡せる。 | [C#](#example-201) |
-| `WebGLRenderer.capabilities.getMaxAnisotropy` | `Engine.Three.THREE.WebGLCapabilities` | CPU Cook と初回宣言には固定値、以後の描画では選ばれた Vulkan device の値を使う。 | [C#](#example-202) |
+| `WebGLRenderer.capabilities.getMaxAnisotropy` | `Engine.Three.THREE.WebGLCapabilities` | Windows Forward の実機値を Cook で保存。初回の Create と再生中は保存値で分岐し、再生 GPU の能力が不足すると停止する。 | [C#](#example-202) |
 | `Matrix4.decompose / Matrix4.compose / Object3D.quaternion` | `Engine.Three.THREE.Matrix4 / Quaternion` | 列優先・右手系。makeTranslation、makeScale、軸回転、multiplyMatrices、invert、lookAt、makePerspective、makeOrthographic、compose/decompose など。負の行列式は X の負スケールに分け、特異行列の invert はゼロ行列を返す。角度はラジアン。 | [C#](#example-203) |
 | `Uniform.value.set / ShaderPass.uniforms` | `Engine.Three.THREE.UniformValue` | 元の Vector2 または Vector3 をキャストなしで更新する。引数の数と値の型が合わない場合は診断する。 | [C#](#example-204) |
 | `window.location.search` | `Engine.Three.THREE.Window.location / Engine.Three.THREE.Location.search` | ホストが撮影・起動で要求した視点を animation callback の前に反映する。指定なしの場合は空文字列。 | [C#](#example-205) |
@@ -56,7 +56,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `Data3DTexture / sampler3D` | `Engine.Three.THREE.Data3DTexture` | 各軸で RepeatWrapping または ClampToEdgeWrapping。線形補間は端と先頭をまたぐ。texelFetch の整数座標には反復を適用しない。 | [C#](#example-221) |
 | `DataArrayTexture / sampler2DArray` | `Engine.Three.THREE.DataArrayTexture` | 層内で S・T の反復指定が可能。層番号は整数に丸めて範囲内に制限する。wrapR は ClampToEdgeWrapping。 | [C#](#example-222) |
 | `AnimationMixer` | `Engine.Three.THREE.AnimationMixer` | Create で対象とクリップを作り、毎フレーム update に秒数を渡す。SkinnedMesh の骨や通常の Object3D の位置などを動かせる。 | [C#](#example-223) |
-| `WebGLRenderTarget / DepthTexture` | `Engine.Three.THREE.WebGLRenderTarget` | 最初の描画で初期化する。場面の色・深度は後続のパスから読む。場面用は mip なし・clamp。MRT や samples は下層の主ビュー設定とは別。 | [C#](#example-224) |
+| `WebGLRenderTarget / DepthTexture` | `Engine.Three.THREE.WebGLRenderTarget` | 最初の描画で初期化する。場面の色・深度は後続のパスから読む。場面用は clamp。色は MRT を含め mip 対応、深度は原寸のみ。MRT や samples は下層の主ビュー設定とは別。 | [C#](#example-224) |
 | `FullScreenQuad / ping-pong` | `Engine.Three.THREE.FullScreenQuad` | 前回の値を読む処理は場面の前に置く。寸法・形式・フィルターが同じ 2 枚を用意し、書き込み後に交換する。 | [C#](#example-225) |
 | `Clock / setAnimationLoop` | `Engine.Three.THREE.Clock` | Clock.getDelta() は秒。setAnimationLoop の時刻はミリ秒。 | [C#](#example-226) |
 | `EffectComposer / RenderPass / UnrealBloomPass / ShaderPass / OutputPass` | `Engine.Three.Addons.EffectComposer` | RenderPass の後に Bloom や FXAA を置き、最後に OutputPass を置く。SMAAPass は Cook 非対応。 | [C#](#example-227) |
@@ -84,7 +84,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `SpotLight` | `RenderLight.Spot` | Windows Forward。光が進む方向と半角（ラジアン）、強さはカンデラ相当。ForwardLightFalloff で decay と penumbra を指定できる。ForwardLightShadow は透視の2Dマップ。 | [C#](#example-14) |
 | `castShadow` | `RenderSceneBuilder.SetCastShadow` | instance の影の投射を指定。点光源・spot のマップは光ごとに ForwardLightShadow を指定。 | [C#](#example-15) |
 | `receiveShadow` | `ForwardInstance.ReceiveShadow / MaterialProgramBinding.Shadows / ShaderGlslCompiler.BindShadow` | Windows Forward の標準材質では省略時は true。false はカメラの平行光、点光源、spot の影の受光を停止する。GLSL の作者材質は BindShadow と shadowVisibility で明示的に影を評価する。 | [C#](#example-16) |
-| `shadow.mapSize` | `RenderDirectionalShadow.Size / ForwardLightShadow.MapSize` | 正方形。点光源・spot 合計4灯まで。光ごとに2のべき乗のサイズ、bias、normalBias、PCF の radius、near、far を指定。 | [C#](#example-17) |
+| `shadow.mapSize` | `RenderDirectionalShadow.Size / ForwardLightShadow.MapSize` | game-three では Cook 前に light.shadow.mapSize.set(2048, 1024) のように縦横を指定する。共有配列は軸別の最大寸法、描画と参照は各光源の寸法を使う。下層の RenderDirectionalShadow.Size は正方形。 | [C#](#example-17) |
 | **Camera** | | | |
 | `PerspectiveCamera.fov / near / far / aspect / lookAt` | `ForwardCamera.Create / ViewProjection` | fov は rad。Vulkan 用に M22 を反転。 | [C#](#example-18) |
 | `OrbitControls` | `CameraRigController / CameraRigMode.Orbit` | game-three では `Engine.Three.Addons.OrbitControls`（enableZoom／zoomSpeed／mouseButtons と THREE.MOUSE／change 事象）、一人称は `PointerLockControls`。 rig と input binding が操作と既定値を決める。 | [C#](#example-19) |
@@ -131,8 +131,8 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `dFdx / dFdy / fwidth / textureGrad` | `ShaderGlslCompiler.CompileMaterial` | Windows の opaque と半透明の材質フラグメントで使う。dFdx/dFdy/fwidth は float ベクトルの局所変数・式・swizzle に対応。textureGrad の RGBA8 は LOD 0。 [SDK の関数表](glsl-noise-library.md)。 | [C#](#example-56) |
 | `#include <common>` | `ShaderGlslCompiler.CompileMaterial` | 組み込みの固定パスは #include "llmge/noise-v1.glsl"。 [SDK の関数表](glsl-noise-library.md)。 | [C#](#example-57) |
 | **Import and animation** | | | |
-| `GLTFLoader` | `GameAssetCollection.Gltf / GltfSceneAsset.Declare / GltfSceneImporter.ImportFile / GltfRenderBinding.Register` | glTF 2.0 / GLB2。Windows Forward の既定で基本色・MR・法線・AO・発光、MASK・BLEND、UV0 の変換、発光の強さ、両面、KHR_materials_unlit、KHR_materials_ior、KHR_materials_specular、clearcoat、transmission、volume、sheen、anisotropy、iridescence の係数と対応マップを使う。未対応の必須拡張、UV1 以降は診断。Skeleton の SetupScene から draw.Gltf で宣言し、素材の保存で差し替えられる。[例](../examples/skeleton-asset-reload/README.md)。 | [C#](#example-58) |
-| `AnimationMixer / SkinnedMesh` | `GltfAnimationMixer / GltfAnimatedInstance.Register / RegisterGpuSkinned / CpuSkinning` | game-three は THREE.AnimationMixer と THREE.SkinnedMesh を使う。この行は Engine.Gameplay.Scene の別 API。既定の CPU と明示の Vulkan GPU skinning は 32 joint、4 influence。同じ SkinDeviceBudget で 256 joint、8 influence。ApplyAnimations は最大8 action、ApplyAnimationLayers は関節 ID のマスクと加算レイヤーに対応。 | [C#](#example-59) |
+| `GLTFLoader` | `GameAssetCollection.Gltf / GltfSceneAsset.Declare / GltfSceneImporter.ImportFile / GltfRenderBinding.Register` | game-three の GLTFLoader は骨・モーフと重みのアニメーションを読み込む。頂点、index、組込み画像、キー、Scene 文書と JSON は入力・メモリ予算と実機の容量で検査する。glTF 2.0 / GLB2。Windows Forward の既定で基本色・MR・法線・AO・発光、MASK・BLEND、UV0 の変換、発光の強さ、両面、KHR_materials_unlit、KHR_materials_ior、KHR_materials_specular、clearcoat、transmission、volume、sheen、anisotropy、iridescence の係数と対応マップを使う。未対応の必須拡張、UV1 以降は診断。Skeleton の SetupScene から draw.Gltf で宣言し、素材の保存で差し替えられる。[例](../examples/skeleton-asset-reload/README.md)。 | [C#](#example-58) |
+| `AnimationMixer / SkinnedMesh` | `GltfAnimationMixer / GltfAnimatedInstance.Register / RegisterGpuSkinned / CpuSkinning` | game-three は THREE.AnimationMixer と THREE.SkinnedMesh を使い、4 influence と実機のパレット容量で検査する。この行は Engine.Gameplay.Scene の別 API。既定の CPU と明示の Vulkan GPU skinning は 32 joint、4 influence。同じ SkinDeviceBudget で 256 joint、8 influence。ApplyAnimations は最大8 action、ApplyAnimationLayers は関節 ID のマスクと加算レイヤーに対応。 | [C#](#example-59) |
 | `SkinnedMesh GPU skinning` | `GltfAnimatedInstance.RegisterGpuSkinned / ForwardRenderer.InspectGpuSkinning` | Windows Vulkan で関節パレットから compute 変形する。色・影と、前回描画した姿勢を使う deferred deformation motion に対応。WebGPU と Scene Document への書き出しは対象外。 | [C#](#example-60) |
 | **Texture and geometry** | | | |
 | `TextureLoader (PNG / JPG / JPEG)` | `GameAssetCollection.Image / ImageAssetCooker / ImageAsset.ToTexture` | Windows で PNG/JPEG を RGBA8 に展開。既定は1,024 px/辺、ImageAssetCooker の明示予算では最大4,096 px/辺。色は sRGB、数値データは Data。mip 付き画像の GLSL texture() / texture2D() は暗黙 LOD。Skeleton の draw.Assets.Image は素材を内容ハッシュで再利用する。 | [C#](#example-61) |
@@ -157,8 +157,8 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `samplerCube` | `ShaderGlslCompiler.BindCube / RenderShaderBuilder.Cube` | Windows Forward 材質の fragment で線形 HDR cube を読む。texture は暗黙 LOD。vertex、textureProj、textureGrad は診断で拒否。 | [C#](#example-80) |
 | `textureLod (samplerCube)` | `ShaderGlslCompiler.CompileMaterial / BindCube` | 方向 vec3 と明示 float LOD で cube を読む。GLSL 材質は発光出力。作例は Fresnel で混合する。 | [C#](#example-81) |
 | `CubeTexture (scene environment in GLSL)` | `RenderShaderBuilder.GlslMaterial` | 場面に指定した ForwardEnvironment を渡し、鏡面・拡散の cube、鏡面 mip 数、強度、yaw を固定名で読む。 | [C#](#example-82) |
-| `CubeCamera.update / WebGLCubeRenderTarget.texture` | `RenderCubeCapture` | 6面を先に GPU で取得。取得をスキップするフレームは直前のキューブを保持する。 | [C#](#example-83) |
-| `CubeCamera / WebGLCubeRenderTarget` | `RenderCubeCapture / RenderViews.ForCube / ForwardRenderer.InspectRenderCube` | 6面を線形 HDR の GPU cube に描く。CubeCamera.update は Update に対応し、CaptureIfMissing で初回だけ撮影して保持できる。名前付き samplerCube は主ビューの opaqueColor・opaqueViewDepth と併用できる。透過パスに必要な他の材質は cube の Layers から外す。既定は128、明示 DeviceBudget は512まで。CPU の分割撮影には DynamicProbeUpdateJob を使う。 | [C#](#example-84) |
+| `CubeCamera.update / WebGLCubeRenderTarget.texture` | `RenderCubeCapture` | 6 面を GPU で取得。game-three は setSize 後に同じフレームで update すると、全 6 面と mip を更新する。寸法が同じなら取得を省いて直前のキューブを保持できる。 | [C#](#example-83) |
+| `CubeCamera / WebGLCubeRenderTarget` | `RenderCubeCapture / RenderViews.ForCube / ForwardRenderer.InspectRenderCube` | 6面を線形 HDR の GPU cube に描く。CubeCamera.update は Update に対応し、CaptureIfMissing で初回だけ撮影して保持できる。名前付き samplerCube は主ビューの opaqueColor・opaqueViewDepth と併用できる。透過パスに必要な他の材質は cube の Layers から外す。従来の既定は 128 までの 2 のべき乗。DeviceBudget では実機の cube 寸法とメモリで決める。CPU の分割撮影には DynamicProbeUpdateJob を使う。 | [C#](#example-84) |
 | `PMREMGenerator.fromScene` | `ForwardEnvironment.FromScene / RenderCubePrefilter` | game-three の PMREMGenerator に fromScene はない。場面の撮影には CubeCamera.update を使う。下層では同じフレームの撮影から GPU で GGX の mip と拡散光を作り、標準材質の環境光として読む。CPU の EnvironmentLighting.Cook も利用できる。 | [C#](#example-85) |
 | `setPixelRatio / renderer.setSize / drawingBufferSize` | `RenderPipelineSettings.RenderWidth / RenderHeight / OutputWidth / OutputHeight / RenderSpatialUpscale` | 描画と出力の pixel 数を別々に指定。Bilinear・EdgeAware・FSR1・NIS の明示空間拡大は GPU presentation 専用。Windows の骨組みは window resize に追従し、pixel ratio に相当する内部倍率は AuthorRenderScale で指定する。出力の最大寸法と必要な確保量は Vulkan device・surface と予算で検査する。 | [C#](#example-86) |
 | `3D label / CSS2DObject / SDF text` | `WindowsTextRasterizer.Cook / RenderShaderBuilder.BuildPremultipliedSurface` | Windows の文字を bitmap alpha coverage として 3D quad に貼る。遠近に合わせて必要な解像度を指定する。SDF／MSDF は未提供。 | [C#](#example-87) |
@@ -188,7 +188,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `lit translucent GLSL` | `無し` | 標準 Forward 照明を自動適用する GLSL 材質の対象は不透明と二値マスク。半透明は CompileTranslucentMaterial で発光と不透明度を指定する。 計画 G2。 | [詳細](#example-105) |
 | **Geometry** | | | |
 | `InstancedMesh / InstancedMesh.setColorAt / InstancedBufferAttribute` | `RenderSceneBuilder.AddInstances / ForwardInstance.InstanceColor / ForwardInstance.InstanceAttributes / ForwardAttribute / ShaderGraphBuilder.InstanceAttribute / ShaderGlslCompiler.BindInstanceAttribute / RenderSceneFrame.WithShadowInstanceMerging` | 毎フレーム位置が変わる行は SetupScene で AddInstances を一度呼び、UpdateScene で SetInstanceTransforms に変更範囲を渡す。行列・線形 RGB・名前付きストリームを使える。既定は4,096個で、DeviceBudget は明示予算に従う。互換入口 Describe では draw.InstancedMesh でフレームごとに宣言できる。WithShadowInstanceMerging() は影マップごとに mesh・材質・面向きでまとめる。 | [C#](#example-107) |
-| `morphTarget / morphAttributes / morphTargetInfluences / morphTargetDictionary` | `GltfAnimatedInstance.SetMorphWeight / SetMorphWeights / RenderGpuMorph` | glTF の相対 POSITION・NORMAL・TANGENT を Windows Vulkan の compute で適用し、併用時はスキニングより先に計算する。ノード単位の名前・ウェイト、ミキサー、影に対応。既定8、DeviceBudget で64。WebGPU、Scene Document、Forward の変形 motion は対象外。 | [C#](#example-108) |
+| `morphTarget / morphAttributes / morphTargetInfluences / morphTargetDictionary` | `GltfAnimatedInstance.SetMorphWeight / SetMorphWeights / RenderGpuMorph` | glTF の相対 POSITION・NORMAL・TANGENT を Windows Vulkan の compute で適用し、併用時はスキニングより先に計算する。ノード単位の名前・ウェイト、ミキサー、影に対応。下層の glTF importer は既定 8、明示の MorphDeviceBudget で 64。game-three は変位とウェイトのバイト数、GPU の storage 上限で検査する。WebGPU、Scene Document、Forward の変形 motion は対象外。 | [C#](#example-108) |
 | `CylinderGeometry / ConeGeometry / TorusGeometry / RingGeometry / LatheGeometry / ExtrudeGeometry / TubeGeometry` | `PrimitiveFactory.Cylinder / Cone / Torus / Ring / Lathe / Extrude / Tube` | 角度はラジアン、UV は左上原点。Extrude は XY の輪郭と穴を +Z に押し出す。Tube は点列または曲線を取る。 | [C#](#example-109) |
 | `CircleGeometry` | `PrimitiveFactory.Circle` | XY 平面の円板。正面は +Z。角度と分割を指定できる。 | [C#](#example-110) |
 | `CapsuleGeometry` | `PrimitiveFactory.Capsule` | float 版の height は直線部分。既存の Fix64 版は全高を取る。 | [C#](#example-111) |
@@ -2947,6 +2947,7 @@ lamp.position.y = lamp.userData["base"] + 0.6;
 ```csharp
 var renderer = new Engine.Three.THREE.WebGLRenderer();
 var anisotropy = renderer.capabilities.getMaxAnisotropy();
+_ = (renderer.capabilities.maxTextureSize, renderer.capabilities.maxAttributes, renderer.capabilities.maxTextures, renderer.capabilities.maxSamples);
 ```
 
 ## Example 203

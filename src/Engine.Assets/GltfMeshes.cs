@@ -9,11 +9,14 @@ internal sealed partial class GltfReader
 {
     private (GltfPrimitiveAsset[] Primitives, int[][] Meshes) ReadMeshes(ref GltfMaterialAsset[] materials)
     {
-        var meshes = Array(root, "meshes", 1024); var primitives = new List<GltfPrimitiveAsset>(); var result = new int[meshes.Length][];
+        var meshes = Array(root, "meshes", Capacity(1024, 16)); var primitives = new List<GltfPrimitiveAsset>(); var result = new int[meshes.Length][];
+        // Three's SkinnedMesh exposes one vec4 of weights and joints. The lower-level
+        // skin importer can explicitly request a second set.
+        bool secondSet = includeAnimation && skinBudget is not null && sourceBudget is null;
         int defaultMaterial = -1;
         for (int m = 0; m < meshes.Length; m++)
         {
-            var entries = Array(meshes[m], "primitives", 128); var indices = new List<int>();
+            var entries = Array(meshes[m], "primitives", Capacity(128, 128)); var indices = new List<int>();
             if (entries.Length == 0) Fail("GLTF_MESH_UNSUPPORTED", $"meshes[{m}]");
             int targetCount = -1;
             for (int p = 0; p < entries.Length; p++)
@@ -24,7 +27,7 @@ internal sealed partial class GltfReader
                 foreach (var attribute in attributes.EnumerateObject())
                     if (attribute.Name is not ("POSITION" or "NORMAL" or "TEXCOORD_0" or "TANGENT" or "COLOR_0") &&
                         !(includeAnimation && (attribute.Name is "JOINTS_0" or "WEIGHTS_0" ||
-                            skinBudget is not null && attribute.Name is "JOINTS_1" or "WEIGHTS_1")))
+                            secondSet && attribute.Name is ("JOINTS_1" or "WEIGHTS_1"))))
                         Fail("GLTF_ATTRIBUTE_UNSUPPORTED", path + ".attributes." + attribute.Name);
                 var position = Accessor(attributes.GetProperty("POSITION").GetInt32(), 3);
                 if (position.ComponentType != 5126 || position.Normalized) Fail("GLTF_POSITION_TYPE", path);
@@ -44,8 +47,8 @@ internal sealed partial class GltfReader
                 var vertices = new ForwardVertex[position.Count];
                 AccessorValues? joints = includeAnimation ? Attribute(attributes, "JOINTS_0", 4, position.Count) : null;
                 AccessorValues? weights = includeAnimation ? Attribute(attributes, "WEIGHTS_0", 4, position.Count) : null;
-                AccessorValues? joints1 = includeAnimation && skinBudget is not null ? Attribute(attributes, "JOINTS_1", 4, position.Count) : null;
-                AccessorValues? weights1 = includeAnimation && skinBudget is not null ? Attribute(attributes, "WEIGHTS_1", 4, position.Count) : null;
+                AccessorValues? joints1 = secondSet ? Attribute(attributes, "JOINTS_1", 4, position.Count) : null;
+                AccessorValues? weights1 = secondSet ? Attribute(attributes, "WEIGHTS_1", 4, position.Count) : null;
                 ValidateSkinAttributes(joints, weights, path);
                 ValidateSkinAttributes(joints1, weights1, path);
                 if (joints1 is not null && joints is null) Fail("GLTF_SKIN_ATTRIBUTES", path, "JOINTS_1 and WEIGHTS_1 require the first influence set.");
@@ -90,7 +93,7 @@ internal sealed partial class GltfReader
                 }).ToArray();
                 if (normals is null)
                 {
-                    if (triangles.Length > 65536) Fail("GLTF_FLAT_VERTEX_BUDGET", path);
+                    if (triangles.Length > Capacity(65536, 32)) Fail("GLTF_FLAT_VERTEX_BUDGET", path);
                     vertices = triangles.Select(i => vertices[i]).ToArray();
                     if (tangentData.Length > 0) tangentData = triangles.Select(i => tangentData[i]).ToArray();
                     if (colorData.Length > 0) colorData = triangles.Select(i => colorData[i]).ToArray();
@@ -126,14 +129,14 @@ internal sealed partial class GltfReader
                     if (map.TexCoord != 0) Fail("GLTF_UV_SET_UNSUPPORTED", path, $"Texture {map.TextureIndex} selects TEXCOORD_{map.TexCoord}. Windows Forward import exposes TEXCOORD_0.");
                     if (uv is null) Fail("GLTF_TEXTURE_COORDINATE_MISSING", path, "The material references TEXCOORD_0 but the primitive does not provide it.");
                 }
+                CookedBudget(vertices.Length * 32L + triangles.Length * 4L + tangentData.Length * 16L + colorData.Length * 16L);
                 byte[] payload = [..MemoryMarshal.AsBytes(vertices.AsSpan()), ..MemoryMarshal.AsBytes(triangles.AsSpan())];
-                CookedBudget(payload.Length + tangentData.Length * 16L + colorData.Length * 16L);
                 var mesh = new ForwardMesh($"mesh/{m}/primitive/{p}", vertices, triangles, AssetInput.Hash(payload), "GltfSceneImporter." + path)
                 {
                     Tangents = normals is null || tangentData.Length == 0 ? null : tangentData,
                     VertexColors = colorData.Any(color => color != Vector4.One) ? colorData : null
                 };
-                try { mesh.Validate(); } catch (RenderContractException error) { throw new AssetImportException("GLTF_MESH_INVALID", path, error.Code); }
+                try { mesh.Validate(sourceBudget); } catch (RenderContractException error) { throw new AssetImportException("GLTF_MESH_INVALID", path, error.Code); }
                 if (colorData.Any(color => color != Vector4.One))
                 {
                     using var hasher = new RenderMeshContentHasher();
@@ -141,7 +144,7 @@ internal sealed partial class GltfReader
                 }
                 if (skin.Length > 0) CookedBudget(skin.Length * 32L);
                 indices.Add(primitives.Count); primitives.Add(new(mesh, material, colorData, skin, normals is null && tangentData.Length > 0 ? tangentData : null, morph));
-                if (primitives.Count > 4096) Fail("GLTF_PRIMITIVE_BUDGET", "meshes");
+                if (primitives.Count > Capacity(4096, 128)) Fail("GLTF_PRIMITIVE_BUDGET", "meshes");
             }
             result[m] = indices.ToArray();
         }
@@ -162,7 +165,7 @@ internal sealed partial class GltfReader
         if (value.Count != expected) Fail("GLTF_ATTRIBUTE_COUNT", "attributes." + name);
         return value;
     }
-    private static uint[] Triangles(uint[] indices, int mode, string path)
+    private uint[] Triangles(uint[] indices, int mode, string path)
     {
         if (indices.Length < 3) throw new AssetImportException("GLTF_TRIANGLE_COUNT", path);
         if (mode == 4)
@@ -171,7 +174,7 @@ internal sealed partial class GltfReader
             return indices;
         }
         if (mode is not (5 or 6)) throw new AssetImportException("GLTF_PRIMITIVE_MODE", path, "Triangle, triangle strip, and triangle fan are supported.");
-        if ((indices.Length - 2L) * 3 > 196608) throw new AssetImportException("GLTF_INDEX_BUDGET", path);
+        if ((indices.Length - 2L) * 3 > Capacity(196608, sizeof(uint))) throw new AssetImportException("GLTF_INDEX_BUDGET", path);
         var result = new uint[(indices.Length - 2) * 3];
         for (int i = 0; i < indices.Length - 2; i++)
         {

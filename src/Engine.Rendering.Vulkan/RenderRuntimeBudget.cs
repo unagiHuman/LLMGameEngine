@@ -97,6 +97,7 @@ public sealed unsafe partial class ForwardRenderer
     private void ValidateInitialDeviceBudget(ColorPipelinePlan? plan)
     {
         if(plan?.ResourceProfile!=RenderResourceProfile.DeviceBudget)return;
+        plan.BudgetPolicy.ThreeCapabilities?.Require(_deviceLimits.ThreeProfile(Capabilities.MaxTextureAnisotropy), Capabilities.DeviceName);
         var inspection=plan.InspectResourceBudget((int)_renderWidth,(int)_renderHeight,(int)DepthBytes,_materialProgramLibrary);
         long storageBudget = EffectiveStorageBudget(plan);
         var rejected = inspection.Budgets.Select(b => b.Id is ColorPipelinePlan.DeclaredStorageBudgetId or ColorPipelinePlan.GeometryStorageBudgetId
@@ -198,14 +199,7 @@ public sealed unsafe partial class ForwardRenderer
                 int allocations = _budgetAllocations.Count + (_developmentDonor?._budgetAllocations.Count ?? 0);
                 if((ulong)allocations>=_deviceLimits.MaxMemoryAllocationCount)throw new RenderContractException("DEVICE_MEMORY_ALLOCATION_COUNT", $"必要件数={allocations+1}、device上限={_deviceLimits.MaxMemoryAllocationCount}");
             }
-            Result result=_vk.AllocateMemory(device,in info,callbacks,out memory);
-            if (availableBytes is { } remaining && result is Result.ErrorOutOfDeviceMemory or Result.ErrorOutOfHostMemory)
-            {
-                // Keep the existing mapped-memory retry for device heap exhaustion.
-                memory = default;
-                throw new RenderContractException(result == Result.ErrorOutOfDeviceMemory ? "DEVICE_BUDGET_HEAP" : "DEVICE_BUDGET_MEMORY",
-                    $"vkAllocateMemory: {result}; resource={kind}, requested={bytes} bytes, selected heap available={remaining} bytes.");
-            }
+            Result result = AllocateOnDevice(device, in info, callbacks, out memory, availableBytes, kind);
             if (result == Result.Success)
             {
                 var allocation = new RenderMemoryAllocation(bytes, (long)Math.Min(info.AllocationSize, payload ?? info.AllocationSize), kind);
@@ -216,6 +210,20 @@ public sealed unsafe partial class ForwardRenderer
             return result;
         }
     }
+    // A budget query is a snapshot. The driver can still reject the request. Never register
+    // the candidate or retain an undefined output handle after a failed allocation.
+    private Result AllocateOnDevice(Device device, in MemoryAllocateInfo info, AllocationCallbacks* callbacks,
+        out DeviceMemory memory, ulong? availableBytes, RenderMemoryKind kind)
+    {
+        Result result = _vk.AllocateMemory(device, in info, callbacks, out memory);
+        if (result == Result.Success) return result;
+        memory = default;
+        if (availableBytes is { } remaining && result is Result.ErrorOutOfDeviceMemory or Result.ErrorOutOfHostMemory)
+            throw new RenderContractException(result == Result.ErrorOutOfDeviceMemory ? "DEVICE_BUDGET_HEAP" : "DEVICE_BUDGET_MEMORY",
+                $"vkAllocateMemory: {result}; resource={kind}, requested={info.AllocationSize} bytes, selected heap available={remaining} bytes.");
+        return result;
+    }
+
     private void FreeBudgetMemory(Device device,DeviceMemory memory,AllocationCallbacks* callbacks)
     {
         _vk.FreeMemory(device,memory,callbacks);

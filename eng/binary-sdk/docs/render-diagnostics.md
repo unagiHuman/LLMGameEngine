@@ -744,6 +744,12 @@ API: `Engine.Gameplay.GameHost`
 
 Example: [skeleton-stream-techniques](../examples/skeleton-stream-techniques/README.md)
 
+## THREE_CAPABILITIES_UNSUPPORTED
+
+The playback GPU does not meet the renderer limits saved by the Windows game-three Cook. Check the reported property, required value and device value. Re-Cook for this adapter. A stronger device keeps the original values for scene branching.
+
+`THREE_CAPABILITIES_FORMAT` indicates invalid saved limits. Rebuild the product. For `THREE_CAPABILITIES_UNAVAILABLE` or `THREE_CAPABILITIES_CHANGED`, restart Cook with a stable Forward adapter.
+
 ## THREE_DATA_BUDGET
 
 Three Cook uses the available bytes of the largest device-local heap for scene input, Canvas and native memory. `DEVICE_BUDGET_INPUT`, `THREE_TEXTURE_BUDGET` and `THREE_CANVAS_SIZE` report the requested resource and bytes. Check the image dimension or layer limit, free memory or remove a lower `skeleton-three-data-budget.txt` limit and rebuild or restart. Runtime allocation checks still account for active owners and upload staging.
@@ -758,11 +764,19 @@ Remove or combine the named inputs in that program. If splitting the work into p
 
 ## Three render targets
 
+Codes: THREE_TARGET_RESIZE_HISTORY, THREE_TARGET_RESIZE_LAYOUT, THREE_CUBE_UPDATE_REQUIRED, THREE_SHADOW_VARIANT, THREE_GLTF_MORPH_TRACK, GLTF_ACCESSOR_COUNT, THREE_CUBE_SIZE, THREE_TARGET_MRT_SAMPLER, THREE_TARGET_MRT_FORMAT, THREE_SHADOW_BUDGET, THREE_ASSET_BUDGET
+
 | Diagnostic | What to check |
 |---|---|
 | `GLSL_SCREEN_TARGET_UNSUPPORTED` | Use Windows Vulkan Forward for screen-relative GLSL targets. Main MSAA can resolve before the reduced or half-precision pass. |
+| `THREE_TARGET_RESIZE_HISTORY`, `THREE_TARGET_RESIZE_LAYOUT` | Redraw every resized mipmapped attachment in that frame. Use matching dimensions for retained history. |
+| `THREE_TARGET_MRT_SAMPLER`, `THREE_TARGET_MRT_FORMAT` | Use matching RGBA, mip and filter settings for every output. Keep the same output to sampler assignments. |
+| `THREE_CUBE_UPDATE_REQUIRED`, `THREE_CUBE_SIZE` | Call CubeCamera.update after setSize. Budget for all six faces and their mips within the device cube extent. |
+| `THREE_SHADOW_VARIANT`, `THREE_SHADOW_BUDGET` | Set a rectangular map before Cook. Each depth layer uses the maximum width and maximum height across lights. |
+| `GLTF_ACCESSOR_COUNT`, `THREE_ASSET_BUDGET`, `IMAGE_EXTENT` | Check the decoded element count, input bytes, scene JSON and texture dimensions. |
+| `GPU_SKIN_DEVICE_LIMIT`, `THREE_GLTF_MORPH_TRACK` | Check storage and dispatch limits for skinning. Each weight key needs one value per target of the animated primitive. |
 | `THREE_TARGET_RASTER_SAMPLER` | Clamp both axes of a scene target. Use `generateMipmaps` with a mip `minFilter` and match its within-level filter to `magFilter`. |
-| `THREE_TARGET_LAYOUT_CHANGED`, `THREE_COLOR_TARGET_CHAIN` | Keep the cooked dimensions of mipmapped offscreen views and numerical targets. Retain the shader, target and sampler sequence for reduced, half or mipmapped post chains. |
+| `THREE_TARGET_LAYOUT_CHANGED`, `THREE_COLOR_TARGET_CHAIN` | Keep the cooked sampler and depth attachment. Redraw mipmapped offscreen and numerical targets after resizing. Retain the shader, target and sampler sequence for reduced, half or mipmapped post chains. |
 | `RENDER_VIEW_POST_SAMPLE`, `RENDER_VIEW_POST_ORDER`, `RENDER_VIEW_READ_ORDER` | Bind a matching view plane and filter. Draw the producing camera before the numerical reader. A shadow caster or earlier view cannot consume a field that still needs that draw. |
 | `THREE_TARGET_FEEDBACK`, `THREE_SAMPLER_ORDER` | Sample a distinct target after its producer. Use separate destinations for each adjacent pair of reads and writes. |
 
@@ -1117,7 +1131,7 @@ The Shader compiler or package check found a missing tool, invalid product, unsu
 
 Fix: Read the first Cook diagnostic, use the pinned SDK and matching target, and trim the named nodes or resources when a budget is exceeded. Regenerate the shader and keep the binary and reflection from one Cook.
 
-For `game-three`, `AUTHORING_COOK_CACHE_CAPACITY` reports the required cache bytes and available device memory. The cache has no separate entry quota on a Forward device. `SHADER_PRODUCT_BUDGET` names the program, file size and applicable shader limit. Give the material a name to locate it. The saved shader IR contract still applies.
+For `game-three`, `AUTHORING_COOK_CACHE_CAPACITY` reports the required cache bytes and available device memory. The cache has no separate entry quota on a Forward device. `SHADER_PRODUCT_BUDGET` names the program, file size and applicable shader limit. Give the material a name to locate it. Extended IR budget schemas 60 and 61 allow more than 2 MiB. Use a matching reader for post package 2 and material packages 33–64. Check explicit input and archive budgets before retrying.
 
 API: `Engine.Rendering.Vulkan.ShaderDevelopmentCooker`
 

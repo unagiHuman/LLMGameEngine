@@ -32,9 +32,11 @@ internal sealed class ImmutableColorSamplerMetadata(bool enabled)
             ||RenderViewInputs.RequiredUniformFloatCount(program)!=0
             ||samples.Count==0||samples.Count!=program.Resources.Length)return false;
         // Deliberately exclude even immutable texture/Cube inputs in this first implementation.
-        // Fixed buffer declarations alone cannot mutate their sampler extent during this owner.
+        // Three target dimensions (including MRT level-zero temporaries) may diverge after setSize.
         return program.Resources.All(r=>samples.TryGetValue(r.Name,out var sample)
             &&sample.Kind=="storageBuffer"&&sample.BufferProducer is {Extent:{Width:>0,Height:>0,RelativeLevel:0}}
+            &&!(sample.BufferProducer.Id.StartsWith("threePass", StringComparison.Ordinal)
+                &&(sample.BufferProducer.MipFilter != TextureMipFilter.None || sample.BufferProducer.Id.Contains("Full", StringComparison.Ordinal)))
             &&sample.ShadowProducer is null&&sample.HistoryHandle is null&&sample.ImageProducer is null
             &&sample.Asset is null&&sample.CubeAsset is null&&sample.Producer is null&&sample.DepthProducer is null
             &&sample.NormalProducer is null&&sample.RoughnessProducer is null&&sample.MotionProducer is null&&sample.IdentityProducer is null);

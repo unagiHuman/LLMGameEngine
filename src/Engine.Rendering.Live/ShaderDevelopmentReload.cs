@@ -482,6 +482,11 @@ public sealed class ShaderDevelopmentReload : IDisposable
 #endif
                     var source = (SourceRequest)request;
                     Interlocked.Increment(ref requestProgress);
+                    // Both services probe independently. Never let material and post declare different scenes.
+                    if (cacheBudget is not null && source.MaterialBudget is { } postBudget &&
+                        postBudget.ThreeCapabilities != threeDataBudget?.ThreeCapabilities)
+                        throw new RenderContractException("THREE_CAPABILITIES_CHANGED",
+                            "The Forward adapter limits changed between post and material Cook. Restart the session and re-Cook.");
                     using var declarationBudget = Engine.Three.THREE.UseDataBudget(threeDataBudget,
                         cacheBudget?.ThreeLimits is { } limits ? new(limits.MaxImageDimension2D, limits.MaxImageDimension3D,
                             limits.MaxImageArrayLayers, limits.MaxUniformBufferRange, limits.MaxVertexInputAttributes) : null);
@@ -730,6 +735,8 @@ public sealed class ShaderDevelopmentReload : IDisposable
             if (module is ISkeletonRenderBudget declared)
                 budget = declared.RenderBudget ?? throw new RenderContractException("SKELETON_RENDER_BUDGET_REQUIRED",
                     "ISkeletonRenderBudget.RenderBudget returned null. Return new RenderBudgetPolicy(nativeBytes, inputBytes).");
+            if (budget is not null && Engine.Three.THREE.CurrentDataBudget?.ThreeCapabilities is { } profileLimits)
+                budget = budget with { ThreeCapabilities = profileLimits };
             var msaa = (module as ISkeletonMultisampling)?.Msaa ?? RenderMsaaSamples.Disabled;
             var hdrColor = (module as ISkeletonHdrColor)?.HdrColor ?? RenderHdrColorFormat.Rgba32Float;
             bool enableFxaa = (module as ISkeletonAntialiasing)?.EnableFxaa ?? (msaa==RenderMsaaSamples.Disabled);

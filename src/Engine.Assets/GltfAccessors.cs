@@ -12,19 +12,25 @@ internal sealed partial class GltfReader
         var accessor = accessors[index]; string path = $"accessors[{index}]";
         string expected = components == 1 ? "SCALAR" : components == 16 ? "MAT4" : "VEC" + components;
         if (Text(accessor, "type") != expected) Fail("GLTF_ACCESSOR_TYPE", path, "Expected " + expected);
-        int count = Integer(accessor, "count", 1, maximumCount), type = Integer(accessor, "componentType", 5120, 5126), bytes = ComponentBytes(type);
+        int count = Integer(accessor, "count", 1, Capacity(maximumCount, components * sizeof(double))), type = Integer(accessor, "componentType", 5120, 5126), bytes = ComponentBytes(type);
         bool normalized = accessor.TryGetProperty("normalized", out var normalizedJson) && normalizedJson.GetBoolean();
         if (normalized && type is 5125 or 5126) Fail("GLTF_ACCESSOR_NORMALIZED", path);
-        var values = new double[checked(count * components)];
+        if (count > System.Array.MaxLength / components) Fail("GLTF_ACCESSOR_COUNT", path);
+        double[] values;
         int offset = OptionalInt(accessor, "byteOffset", 0);
         if (accessor.TryGetProperty("bufferView", out var viewIndex))
         {
             var view = View(viewIndex.GetInt32()); int stride = view.Stride == 0 ? components * bytes : view.Stride;
             Bounds(view, offset, count, components * bytes, stride, bytes, path);
+            values = new double[count * components];
             for (int i = 0; i < count; i++) for (int c = 0; c < components; c++)
                 values[i * components + c] = Scalar(view.Buffer.AsSpan(view.Offset + offset + i * stride + c * bytes, bytes), type, normalized);
         }
-        else if (offset != 0) Fail("GLTF_ACCESSOR_OFFSET", path);
+        else
+        {
+            if (offset != 0) Fail("GLTF_ACCESSOR_OFFSET", path);
+            values = new double[count * components];
+        }
         if (accessor.TryGetProperty("sparse", out var sparse))
         {
             int sparseCount = Integer(sparse, "count", 1, count); var indices = sparse.GetProperty("indices"); var replacements = sparse.GetProperty("values");

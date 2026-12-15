@@ -18,7 +18,7 @@ public sealed class RenderGpuMorph
     public RenderGpuMorph(int vertexCount, ReadOnlySpan<Vector4> deltas, ReadOnlySpan<float> weights,
         RenderBudgetPolicy? budget = null)
     {
-        int limit = budget is null ? DefaultMaximumTargets : BudgetedMaximumTargets;
+        int limit = budget is null ? DefaultMaximumTargets : (int)Math.Min(Array.MaxLength, budget.InputBytes / (48L * Math.Max(1, vertexCount)));
         if (vertexCount < 1 || weights.Length < 1 || weights.Length > limit ||
             deltas.Length != vertexCount * 3L * weights.Length)
             throw new RenderContractException("GPU_MORPH_SHAPE", $"Supply three deltas per vertex for each of 1..{limit} targets.");

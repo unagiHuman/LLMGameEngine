@@ -8,14 +8,14 @@ internal sealed partial class GltfReader
 {
     private GltfSkinAsset[] ReadSkins(SceneGraph selected, GltfPrimitivePlacement[] placements, GltfPrimitiveAsset[] primitives)
     {
-        var entries = Array(root, "skins", 32); var nodes = Array(root, "nodes", SceneGraph.MaximumNodes - 1);
+        var entries = Array(root, "skins", Capacity(32, 32)); var nodes = Array(root, "nodes", Capacity(SceneGraph.MaximumNodes - 1, 64));
         var parents = new int[nodes.Length]; System.Array.Fill(parents, -1);
         for (int i = 0; i < nodes.Length; i++) foreach (var child in Array(nodes[i], "children", nodes.Length)) parents[child.GetInt32()] = i;
         var result = new GltfSkinAsset[entries.Length];
         for (int s = 0; s < entries.Length; s++)
         {
             var skin = entries[s]; string path = $"skins[{s}]";
-            int jointLimit = skinBudget is null ? CpuSkinning.DefaultMaximumJoints : CpuSkinning.BudgetedMaximumJoints;
+            int jointLimit = skinBudget is null ? CpuSkinning.DefaultMaximumJoints : Capacity(CpuSkinning.BudgetedMaximumJoints, 192);
             var joints = Array(skin, "joints", jointLimit).Select(j => j.GetInt32()).ToArray();
             SkinBudget(joints.Length * 192L, path);
             if (joints.Length == 0 || joints.Any(i => i < 0 || i >= nodes.Length) || joints.Distinct().Count() != joints.Length) Fail("GLTF_SKIN_JOINTS", path);
@@ -48,11 +48,11 @@ internal sealed partial class GltfReader
     }
     private GltfAnimationClip[] ReadAnimations(int[][] meshes, GltfPrimitiveAsset[] primitives)
     {
-        var entries = Array(root, "animations", 64); var nodes = Array(root, "nodes", SceneGraph.MaximumNodes - 1); int keys = 0;
+        var entries = Array(root, "animations", Capacity(64, 32)); var nodes = Array(root, "nodes", Capacity(SceneGraph.MaximumNodes - 1, 64)); long keys = 0;
         var result = new GltfAnimationClip[entries.Length];
         for (int a = 0; a < entries.Length; a++)
         {
-            var entry = entries[a]; var samplers = Array(entry, "samplers", 128); var channels = Array(entry, "channels", 128);
+            var entry = entries[a]; var samplers = Array(entry, "samplers", Capacity(128, 32)); var channels = Array(entry, "channels", Capacity(128, 32));
             if (channels.Length == 0) Fail("GLTF_ANIMATION_CHANNELS", "animations");
             var seen = new HashSet<(int, string)>(); var tracks = new List<GltfAnimationTrack>();
             foreach (var channel in channels)
@@ -66,7 +66,7 @@ internal sealed partial class GltfReader
                 var declaration = samplers[sampler]; string interpolation = Text(declaration, "interpolation", "LINEAR");
                 var kind = interpolation switch { "LINEAR" => GltfAnimationInterpolation.Linear, "STEP" => GltfAnimationInterpolation.Step, "CUBICSPLINE" => GltfAnimationInterpolation.CubicSpline, _ => throw new AssetImportException("GLTF_ANIMATION_INTERPOLATION", interpolation) };
                 var input = Accessor(declaration.GetProperty("input").GetInt32(), 1, 4096); keys += input.Count;
-                if (keys > 65536 || input.ComponentType != 5126 || input.Normalized || input.Values.Any(t => t < 0 || t > 1e9)) Fail("GLTF_ANIMATION_TIME", "input");
+                if (sourceBudget is null && keys > 65536 || input.ComponentType != 5126 || input.Normalized || input.Values.Any(t => t < 0 || sourceBudget is null && t > 1e9)) Fail("GLTF_ANIMATION_TIME", "input");
                 for (int i = 1; i < input.Count; i++) if (input.Values[i] <= input.Values[i - 1]) Fail("GLTF_ANIMATION_TIME", "input");
                 int multiplier = kind == GltfAnimationInterpolation.CubicSpline ? 3 : 1;
                 if (property == GltfAnimationPath.Weights)

@@ -932,8 +932,8 @@ public sealed unsafe partial class ForwardRenderer
         // The descriptor replaces the one-mip fallback. Its LOD guard must read the
         // replacement's mip count, including on frames that retain the same image.
         int offset = binding.CubeMipOffset;
-        if (restore) material.CubeMipCounts?.Remove(offset);
-        else (material.CubeMipCounts ??= [])[offset] = image.MipLevels;
+        if (restore) material.SamplerMetadataOverrides?.Remove(offset);
+        else (material.SamplerMetadataOverrides ??= [])[offset] = image.MipLevels;
         Span<byte> metadata = stackalloc byte[sizeof(float)];
         BinaryPrimitives.WriteSingleLittleEndian(metadata, image.MipLevels);
         // Restoring the descriptor also takes effect if the current local recording is abandoned.

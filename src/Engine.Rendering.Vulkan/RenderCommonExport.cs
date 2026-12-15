@@ -175,7 +175,7 @@ public sealed partial class RenderAuthoringComposer
     private static ShaderProgram RemapKinds(ShaderProgram program,IReadOnlyDictionary<string,string> kinds)
     {
         var root=JsonNode.Parse(program.CanonicalJson)!.AsObject();var json=root;
-        while(json["schemaVersion"]!.GetValue<int>() is 34 or 35 or 37)json=json["program"]!.AsObject();
+        while(json["schemaVersion"]!.GetValue<int>() is 34 or 35 or 37 or ShaderProgram.ExtendedBudgetSchema or ShaderProgram.ExtendedMaterialBudgetSchema)json=json["program"]!.AsObject();
         foreach(var resource in json["resources"]!.AsArray())if(kinds.TryGetValue(resource!["name"]!.GetValue<string>(),out var kind))resource["kind"]=kind;
         if(json["schemaVersion"]!.GetValue<int>()<16&&kinds.Values.Any(RenderSurfaceSampling.IsBufferResource))json["schemaVersion"]=16;
         return ShaderProgram.ParseJson(root.ToJsonString());

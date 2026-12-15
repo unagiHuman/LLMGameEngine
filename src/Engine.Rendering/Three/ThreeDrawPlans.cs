@@ -72,7 +72,7 @@ public static partial class THREE
             => new(draws, main, ends, layers, samplers, materials, post, color,
                 512L + 1280L * draws.Length + 48L * layers.Count + 96L * samplers.Length + 112L * (materials.Length + post.Length) +
                 (color is null ? 0L : 48L * (color.BypassedPasses.Length + color.OmittedComputes.Length) +
-                    80L * color.HeldPasses.Length + 128L * color.Samples.Length) +
+                    80L * color.TargetExtents.Length + 80L * color.HeldPasses.Length + 128L * color.Samples.Length) +
                 (composerSelection?.Length ?? 0))
             { ComposerPasses = composerSelection, ComposerViewport = viewport };
 
@@ -128,6 +128,12 @@ public static partial class THREE
                 var draw = cookDraws[i];
                 if (draw.Target is not { } target || draw.LoadsTarget || i == cookMain) continue;
                 var layout = TargetLayout.Capture(target);
+                if (target.texture.generateMipmaps && !(initialViewPasses && i < cookMain))
+                    foreach (var previous in previousCommands)
+                        if (previous.CookIndex == i && previous.Layout is { } prior &&
+                            (layout.Width, layout.Height) != (prior.Width, prior.Height))
+                            throw new RenderContractException("THREE_TARGET_RESIZE_HISTORY",
+                                $"{draw.Id}: cannot hold {prior.Width}x{prior.Height} at {layout.Width}x{layout.Height}. Draw the resized target first.");
                 commands.Insert(next++, initialViewPasses && i < cookMain
                     ? draw with { Layout = layout }
                     : draw with { Layout = layout, Hold = true, Hidden = null, Materials = null });
@@ -376,7 +382,7 @@ public static partial class THREE
                     int last = i > main && prior < 0 ? Array.FindLastIndex(draws, d => d.Target == draw.Target) : -1;
                     string? source = prior == main ? "extracted" : prior >= 0 ? draws[prior].Id : last > i ? draws[last].Id : null;
                     held.Add(new(draw.Id, draw.ClearColor ?? default, source, last > i));
-                    if (draw.Target is { textures.Count: > 1, type: HalfFloatType } mrt)
+                    if (draw.Target is { textures.Count: > 1 } mrt && (mrt.type == HalfFloatType || mrt.texture.generateMipmaps))
                         for (int plane = 0; plane < mrt.textures.Count; plane++)
                             held.Add(new(draw.Id + "Half" + plane, draw.ClearColor ?? default));
                 }
@@ -394,9 +400,6 @@ public static partial class THREE
                 var target = draw.Target!;
                 var layout = draw.Layout!.Value;
                 bytes += CheckViewAttachmentBudget(draw.Label, layout.Width, layout.Height, ViewFormat(target), (RenderMsaaSamples)target.samples, limit - bytes);
-                if (target.texture.generateMipmaps && (layout.Width != cookedTargets[target].Layout.Width ||
-                    layout.Height != cookedTargets[target].Layout.Height))
-                    throw new RenderContractException("THREE_TARGET_LAYOUT_CHANGED", "Mipmapped offscreen views keep their cooked field dimensions.");
                 if (sources.TryGetValue(target.texture, out var source) && source.Kind != SourceKind.View &&
                     !(source.Kind == SourceKind.NumericTarget && target.texture.generateMipmaps && source.Id == draw.Id))
                     throw new RenderContractException("THREE_TARGET_LAYOUT_CHANGED", "A cooked color or numerical target cannot become a scene view.");
@@ -443,9 +446,34 @@ public static partial class THREE
                             { Filter = original.SamplingFilter, UseFallback = fallback, Previous = fallback ? PreviousView(texture) : null });
                         }
 
+            colorSchedule = WithTargetExtents(draws, main, colorSchedule);
             var plan = MakeDrawPlan(draws, main, ends, SceneLayers(draws), samplers, materialInputs.ToArray(), postInputs.ToArray(), colorSchedule);
             budget.ValidateInput(plan.Bytes);
             return plan;
+        }
+
+        // Called only on a draw-plan cache miss. The main raster and its resolves
+        // follow the window. A resized numerical MRT also replaces every level-zero output.
+        private RenderColorSchedule? WithTargetExtents(ThreeDraw[] draws, int main, RenderColorSchedule? color)
+        {
+            List<RenderTargetExtent>? sizes = null;
+            for (int i = 0; i < draws.Length; ++i)
+            {
+                var draw = draws[i];
+                if (i == main || draw.LoadsTarget || draw.Target is not { DepthOnly: false, texture.generateMipmaps: true } target)
+                    continue;
+                var layout = draw.Layout!.Value;
+                var original = cookedTargets[target].Layout;
+                var expected = i > main ? postTargets[target].Resolve(viewport) : (original.Width, original.Height);
+                if ((layout.Width, layout.Height) == expected) continue;
+                for (int plane = 0; plane < target.textures.Count; ++plane)
+                {
+                    (sizes ??= []).Add(new("user-buffer-" + AttachmentId(draw.Id, plane), layout.Width, layout.Height));
+                    if (target.textures.Count > 1)
+                        sizes.Add(new("user-buffer-" + draw.Id + "Full" + plane, layout.Width, layout.Height));
+                }
+            }
+            return sizes is null ? color : (color ?? new RenderColorSchedule([], [])) with { TargetExtents = sizes.ToArray() };
         }
 
         private static long CheckViewAttachmentBudget(string label, int width, int height, RenderViewColorFormat format, RenderMsaaSamples msaa, long remaining)
@@ -494,7 +522,7 @@ public static partial class THREE
                 while (expected < cookMain && cookDraws[expected].Material is null) expected++;
                 if (expected == cookMain || draw.Material != cookDraws[expected].Material || CanonTarget(draw.Target) != CanonTarget(cookDraws[expected].Target))
                     throw new RenderContractException("THREE_COLOR_PLAN_CHANGED", "Numerical fullscreen passes keep their cooked shader, target and order.");
-                if (draw.Layout != cookDraws[expected].Layout)
+                if (draw.Layout != cookDraws[expected].Layout && draw.Target?.texture.generateMipmaps != true)
                     throw new RenderContractException("THREE_TARGET_LAYOUT_CHANGED", "Numerical fullscreen targets keep their cooked dimensions.");
                 expected++;
             }

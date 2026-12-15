@@ -241,7 +241,7 @@
       "category": "Light and shadow",
       "name": "shadow.mapSize",
       "engine": "RenderDirectionalShadow.Size / ForwardLightShadow.MapSize",
-      "difference": "正方形。点光源・spot 合計4灯まで。光ごとに2のべき乗のサイズ、bias、normalBias、PCF の radius、near、far を指定。",
+      "difference": "game-three では Cook 前に light.shadow.mapSize.set(2048, 1024) のように縦横を指定する。共有配列は軸別の最大寸法、描画と参照は各光源の寸法を使う。下層の RenderDirectionalShadow.Size は正方形。",
       "example": "using Engine.Rendering;\nusing System.Numerics;\nvar camera = ForwardCamera.Create(new(6,5,9), new(), new(5,9,4), new());\nvar light = RenderLight.Directional(\"sun\", camera.DirectionToLight, Vector3.One, 1f, true);\nvar shadow = new RenderDirectionalShadow(\"shadow\", \"scene\", light, camera.LightViewProjection, 1024);",
       "refs": [
         "P:Engine.Rendering.ForwardCamera.LightViewProjection",
@@ -759,7 +759,7 @@
       "category": "Texture",
       "name": "WebGLRenderTarget.generateMipmaps / LinearMipmapLinearFilter / RepeatWrapping",
       "engine": "Engine.Three.THREE.WebGLRenderTargetOptions",
-      "difference": "Windows Forward で単一の RGBA 描画先の texture.generateMipmaps と mip 用の minFilter（段内補間は magFilter と同じ）を指定すると、MSAA 解決後の色から mip を作る。textureLod で段を指定できる。シーンは clamp。追加ビューの mip は固定寸法。主カメラ前の数値 FullScreenQuad は先に描いたビューの色・深度を同じフレームで読める。数値ターゲットは両軸 RepeatWrapping にも対応。",
+      "difference": "Windows Forward で RGBA 描画先の texture.generateMipmaps と mip 用の minFilter（段内補間は magFilter と同じ）を指定すると、MSAA 解決後の色から mip を作る。textureLod で段を指定できる。シーンは clamp。MRT は出力ごとに mip を作る。追加ビューと mip 付き数値・後処理の setSize 後はそのフレームで再描画する。単一色・非 MSAA の途中再開では深度と色の原寸を復元し、合成後に mip を更新する。主カメラ前の数値 FullScreenQuad は先に描いたビューの色・深度を同じフレームで読める。数値ターゲットは両軸 RepeatWrapping にも対応。",
       "example": "var target = new Engine.Three.THREE.WebGLRenderTarget(64, 64, new() { depthBuffer = false, generateMipmaps = true, minFilter = Engine.Three.THREE.LinearMipmapLinearFilter, wrapS = Engine.Three.THREE.RepeatWrapping, wrapT = Engine.Three.THREE.RepeatWrapping });",
       "refs": [
         "T:Engine.Three.THREE.WebGLRenderTargetOptions",
@@ -904,7 +904,7 @@
       "category": "Import and animation",
       "name": "GLTFLoader",
       "engine": "GameAssetCollection.Gltf / GltfSceneAsset.Declare / GltfSceneImporter.ImportFile / GltfRenderBinding.Register",
-      "difference": "glTF 2.0 / GLB2。Windows Forward の既定で基本色・MR・法線・AO・発光、MASK・BLEND、UV0 の変換、発光の強さ、両面、KHR_materials_unlit、KHR_materials_ior、KHR_materials_specular、clearcoat、transmission、volume、sheen、anisotropy、iridescence の係数と対応マップを使う。未対応の必須拡張、UV1 以降は診断。Skeleton の SetupScene から draw.Gltf で宣言し、素材の保存で差し替えられる。[例](../examples/skeleton-asset-reload/README.md)。",
+      "difference": "game-three の GLTFLoader は骨・モーフと重みのアニメーションを読み込む。頂点、index、組込み画像、キー、Scene 文書と JSON は入力・メモリ予算と実機の容量で検査する。glTF 2.0 / GLB2。Windows Forward の既定で基本色・MR・法線・AO・発光、MASK・BLEND、UV0 の変換、発光の強さ、両面、KHR_materials_unlit、KHR_materials_ior、KHR_materials_specular、clearcoat、transmission、volume、sheen、anisotropy、iridescence の係数と対応マップを使う。未対応の必須拡張、UV1 以降は診断。Skeleton の SetupScene から draw.Gltf で宣言し、素材の保存で差し替えられる。[例](../examples/skeleton-asset-reload/README.md)。",
       "example": "using Engine.Assets;\n// GltfSceneAsset asset = GltfSceneImporter.ImportFile(\"static.glb\");\n// using var binding = GltfRenderBinding.Register(asset, scene, \"model\");\n// using var model = binding.Instantiate(\"model-instance\");\nvar options = new GltfImportOptions();",
       "refs": [
         "T:Engine.Assets.GltfSceneImporter",
@@ -929,7 +929,7 @@
       "category": "Import and animation",
       "name": "AnimationMixer / SkinnedMesh",
       "engine": "GltfAnimationMixer / GltfAnimatedInstance.Register / RegisterGpuSkinned / CpuSkinning",
-      "difference": "game-three は THREE.AnimationMixer と THREE.SkinnedMesh を使う。この行は Engine.Gameplay.Scene の別 API。既定の CPU と明示の Vulkan GPU skinning は 32 joint、4 influence。同じ SkinDeviceBudget で 256 joint、8 influence。ApplyAnimations は最大8 action、ApplyAnimationLayers は関節 ID のマスクと加算レイヤーに対応。",
+      "difference": "game-three は THREE.AnimationMixer と THREE.SkinnedMesh を使い、4 influence と実機のパレット容量で検査する。この行は Engine.Gameplay.Scene の別 API。既定の CPU と明示の Vulkan GPU skinning は 32 joint、4 influence。同じ SkinDeviceBudget で 256 joint、8 influence。ApplyAnimations は最大8 action、ApplyAnimationLayers は関節 ID のマスクと加算レイヤーに対応。",
       "example": "using Engine.Assets;\nvar options = new GltfImportOptions(IncludeSkinsAndAnimations: true) { SkinDeviceBudget = new() };\nvar layers = new GltfAnimationLayer[] { new(new(0, .2, .6f)), new(new(1, .2, .4f)), new(new(2, .1, 1), new System.Collections.Generic.HashSet<string> { \"node/7\" }, AdditiveReferenceSeconds: 0) };",
       "refs": [
         "T:Engine.Gameplay.Scene.GltfAnimationMixer",
@@ -1295,7 +1295,7 @@
       "category": "Environment and post",
       "name": "CubeCamera.update / WebGLCubeRenderTarget.texture",
       "engine": "RenderCubeCapture",
-      "difference": "6面を先に GPU で取得。取得をスキップするフレームは直前のキューブを保持する。",
+      "difference": "6 面を GPU で取得。game-three は setSize 後に同じフレームで update すると、全 6 面と mip を更新する。寸法が同じなら取得を省いて直前のキューブを保持できる。",
       "example": "using Engine.Three;\nvar renderer = new THREE.WebGLRenderer();\nvar scene = new THREE.Scene();\nvar target = new THREE.WebGLCubeRenderTarget(32, new() { type = THREE.HalfFloatType,\n    generateMipmaps = true, minFilter = THREE.LinearMipmapLinearFilter });\nvar cube = new THREE.CubeCamera(.1, 30, target);\ncube.position.set(0, 1, 0);\ncube.update(renderer, scene);\nscene.environment = target.texture;\nrenderer.render(scene, new THREE.PerspectiveCamera());\n_ = renderer.CaptureDraws();",
       "refs": [
         "T:Engine.Rendering.RenderCubeCapture"
@@ -1314,7 +1314,7 @@
       "category": "Environment and post",
       "name": "CubeCamera / WebGLCubeRenderTarget",
       "engine": "RenderCubeCapture / RenderViews.ForCube / ForwardRenderer.InspectRenderCube",
-      "difference": "6面を線形 HDR の GPU cube に描く。CubeCamera.update は Update に対応し、CaptureIfMissing で初回だけ撮影して保持できる。名前付き samplerCube は主ビューの opaqueColor・opaqueViewDepth と併用できる。透過パスに必要な他の材質は cube の Layers から外す。既定は128、明示 DeviceBudget は512まで。CPU の分割撮影には DynamicProbeUpdateJob を使う。",
+      "difference": "6面を線形 HDR の GPU cube に描く。CubeCamera.update は Update に対応し、CaptureIfMissing で初回だけ撮影して保持できる。名前付き samplerCube は主ビューの opaqueColor・opaqueViewDepth と併用できる。透過パスに必要な他の材質は cube の Layers から外す。従来の既定は 128 までの 2 のべき乗。DeviceBudget では実機の cube 寸法とメモリで決める。CPU の分割撮影には DynamicProbeUpdateJob を使う。",
       "example": "using Engine.Rendering;\nusing System.Numerics;\nvar capture = new RenderCubeCapture(\"room\", Vector3.Zero, 128, Update: false, Layers: 1) { CaptureIfMissing = true };\nvar views = RenderViews.ForCube(capture, [new(\"mirror\", \"environmentMap\")]);",
       "refs": [
         "T:Engine.Rendering.RenderCubeCapture",
@@ -1671,7 +1671,7 @@
       "category": "Geometry",
       "name": "morphTarget / morphAttributes / morphTargetInfluences / morphTargetDictionary",
       "engine": "GltfAnimatedInstance.SetMorphWeight / SetMorphWeights / RenderGpuMorph",
-      "difference": "glTF の相対 POSITION・NORMAL・TANGENT を Windows Vulkan の compute で適用し、併用時はスキニングより先に計算する。ノード単位の名前・ウェイト、ミキサー、影に対応。既定8、DeviceBudget で64。WebGPU、Scene Document、Forward の変形 motion は対象外。",
+      "difference": "glTF の相対 POSITION・NORMAL・TANGENT を Windows Vulkan の compute で適用し、併用時はスキニングより先に計算する。ノード単位の名前・ウェイト、ミキサー、影に対応。下層の glTF importer は既定 8、明示の MorphDeviceBudget で 64。game-three は変位とウェイトのバイト数、GPU の storage 上限で検査する。WebGPU、Scene Document、Forward の変形 motion は対象外。",
       "example": "using Engine.Assets;\nusing Engine.Rendering;\nSystem.Action<GltfSceneAsset, RenderSceneBuilder, string, string> pose = (asset, scene, node, target) =>\n{\n    using var actor = GltfAnimatedInstance.Register(asset, scene, \"face\");\n    var index = actor.GetMorphTargetDictionary(node)[target];\n    actor.SetMorphWeight(node, target, .75f);\n    var influence = actor.GetMorphTargetInfluences(node)[index];\n    // Build and draw the scene before disposing the actor.\n};\n_ = pose;",
       "refs": [
         "T:Engine.Assets.GltfAnimatedInstance",
@@ -2992,10 +2992,10 @@
       "category": "Three.js-style authoring",
       "name": "WebGLRenderer.capabilities.getMaxAnisotropy",
       "engine": "Engine.Three.THREE.WebGLCapabilities",
-      "difference": "CPU Cook と初回宣言には固定値、以後の描画では選ばれた Vulkan device の値を使う。",
-      "example": "var renderer = new Engine.Three.THREE.WebGLRenderer();\nvar anisotropy = renderer.capabilities.getMaxAnisotropy();",
+      "difference": "Windows Forward の実機値を Cook で保存。初回の Create と再生中は保存値で分岐し、再生 GPU の能力が不足すると停止する。",
+      "example": "var renderer = new Engine.Three.THREE.WebGLRenderer();\nvar anisotropy = renderer.capabilities.getMaxAnisotropy();\n_ = (renderer.capabilities.maxTextureSize, renderer.capabilities.maxAttributes, renderer.capabilities.maxTextures, renderer.capabilities.maxSamples);",
       "refs": ["P:Engine.Three.THREE.WebGLRenderer.capabilities", "T:Engine.Three.THREE.WebGLCapabilities"],
-      "searchTerms": ["renderer.capabilities", "maxTextureSize", "maxCubemapSize", "maxTextures", "maxVertexTextures", "maxAttributes", "vertexTextures", "isWebGL2", "precision"],
+      "searchTerms": ["renderer.capabilities", "maxTextureSize", "maxCubemapSize", "maxTextures", "maxVertexTextures", "maxAttributes", "maxSamples", "maxVertexUniforms", "maxFragmentUniforms", "maxVaryings", "vertexTextures", "isWebGL2", "precision"],
       "noEquivalent": false,
       "examplePath": "docs/threejs-differences.md"
     },
@@ -3233,7 +3233,7 @@
       "category": "Three.js-style authoring",
       "name": "WebGLRenderTarget / DepthTexture",
       "engine": "Engine.Three.THREE.WebGLRenderTarget",
-      "difference": "最初の描画で初期化する。場面の色・深度は後続のパスから読む。場面用は mip なし・clamp。MRT や samples は下層の主ビュー設定とは別。",
+      "difference": "最初の描画で初期化する。場面の色・深度は後続のパスから読む。場面用は clamp。色は MRT を含め mip 対応、深度は原寸のみ。MRT や samples は下層の主ビュー設定とは別。",
       "example": "using Engine.Three;\nvar rt = new THREE.WebGLRenderTarget(512, 512, new() { depthTexture = new THREE.DepthTexture(512, 512) });\nvar renderer = new THREE.WebGLRenderer();\nrenderer.setRenderTarget(rt);\nrenderer.setRenderTarget(null);",
       "refs": [
         "T:Engine.Three.THREE.WebGLRenderTarget"

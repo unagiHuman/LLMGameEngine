@@ -61,6 +61,7 @@ public sealed record GltfImportDiagnostic(string Code, string Path, string Messa
 public sealed partial class GltfSceneAsset
 {
     private readonly string hierarchyJson;
+    private readonly long? hierarchyBudget;
     private readonly RenderBudgetPolicy? skinDeviceBudget;
     internal RenderBudgetPolicy? MorphDeviceBudget { get; }
     private readonly Dictionary<string, GltfPrimitivePlacement> morphPlacements = new(StringComparer.Ordinal);
@@ -83,8 +84,9 @@ public sealed partial class GltfSceneAsset
     internal GltfSceneAsset(string sourceHash, int sceneIndex, SceneGraph hierarchy, AssetDependency[] dependencies,
         GltfPrimitiveAsset[] primitives, GltfMaterialAsset[] materials, GltfTextureAsset[] textures, GltfPrimitivePlacement[] placements,
         GltfSkinAsset[]? skins = null, GltfAnimationClip[]? animations = null, RenderBudgetPolicy? skinDeviceBudget = null,
-        GltfImportDiagnostic[]? diagnostics = null, RenderBudgetPolicy? morphDeviceBudget = null)
+        GltfImportDiagnostic[]? diagnostics = null, RenderBudgetPolicy? morphDeviceBudget = null, long? hierarchyBudget = null)
     {
+        this.hierarchyBudget = hierarchyBudget;
         SourceSha256 = sourceHash; SceneIndex = sceneIndex; hierarchyJson = hierarchy.ToJson();
         this.skinDeviceBudget = skinDeviceBudget;
         MorphDeviceBudget = morphDeviceBudget;
@@ -99,7 +101,7 @@ public sealed partial class GltfSceneAsset
             + string.Join('\n', Dependencies.Select(d => d.Uri + ":" + d.Sha256)) + "\n"
             + string.Join('\n', primitives.Select(p => p.Mesh.AssetSha256)) + "\n" + string.Join('\n', textures.Select(t => t.Image.PixelSha256))));
     }
-    public SceneGraph CreateHierarchy() => SceneGraph.FromJson(hierarchyJson);
+    public SceneGraph CreateHierarchy() => hierarchyBudget is long bytes ? SceneGraph.FromJson(hierarchyJson, bytes) : SceneGraph.FromJson(hierarchyJson);
     public ScenePrefabAsset CreatePrefab() => ScenePrefabAsset.Capture(CreateHierarchy(), "root");
     public SceneGraph SampleAnimation(int clipIndex, double seconds)
     {

@@ -43,8 +43,10 @@ public static partial class THREE
         public void setSize(double size)
         {
             int dimension = FloorToInt(size);
-            if (dimension < 1 || dimension > RenderCubeCapture.DeviceBudgetMaximumFaceSize || !N.BitOperations.IsPow2(dimension))
-                throw new RenderContractException("THREE_CUBE_SIZE", "WebGLCubeRenderTarget size must be a power of two up to 512.");
+            if (dimension < 1 || CurrentLimits is { } limits && dimension > limits.Texture ||
+                (decimal)dimension * dimension * 6 * 24 > (CurrentDataBudget?.NativeBytes ?? long.MaxValue))
+                throw new RenderContractException("THREE_CUBE_SIZE",
+                    $"Cube face {dimension}: check the device extent and memory for six faces. GPU budget {CurrentDataBudget?.NativeBytes} bytes.");
             width = dimension;
         }
 
@@ -179,11 +181,16 @@ public static partial class THREE
 
         private void AcceptCube()
         {
-            if (requestedCube is not { } cube) return;
+            if (requestedCube is not { } cube)
+            {
+                if (acceptedCube is { } prior && prior.Camera.renderTarget.width != prior.Size)
+                    throw new RenderContractException("THREE_CUBE_UPDATE_REQUIRED", "Call CubeCamera.update after changing the face size.");
+                return;
+            }
             if (cookedCube is null || cube.Camera != cookedCube.Camera || cube.Selection.Scene != cookedCube.Selection.Scene)
                 throw new RenderContractException("THREE_CUBE_NOT_COOKED", "Record this CubeCamera and Scene in the first animation frame.");
-            if (cube.Size != cookedCube.Size || cube.Sampler != cookedCube.Sampler)
-                throw new RenderContractException("THREE_CUBE_LAYOUT_CHANGED", "Set cube size and sampler before Cook.");
+            if (cube.Size != cube.Camera.renderTarget.width || cube.Sampler != cookedCube.Sampler)
+                throw new RenderContractException("THREE_CUBE_LAYOUT_CHANGED", "Keep the cooked sampler and resize before CubeCamera.update.");
             acceptedCube = cube;
         }
 
@@ -192,8 +199,8 @@ public static partial class THREE
             if (cookedCube?.Camera.renderTarget != texture.Target)
                 throw new RenderContractException("THREE_CUBE_NOT_COOKED", $"{property} requires the cube texture produced by the first recorded CubeCamera.update.");
             texture.Target.CheckSampler();
-            if (texture.Layout != cookedCube.Sampler || texture.Target.width != cookedCube.Size)
-                throw new RenderContractException("THREE_CUBE_LAYOUT_CHANGED", "Set cube size and sampler before Cook.");
+            if (texture.Layout != cookedCube.Sampler || texture.Target.width != acceptedCube?.Size)
+                throw new RenderContractException("THREE_CUBE_LAYOUT_CHANGED", "Keep the cooked sampler and resize before CubeCamera.update.");
         }
 
         private RenderCubeCapture? SceneCube()

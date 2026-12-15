@@ -88,7 +88,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     private Format _mainDepthFormat;
     private bool UsesStencil=>_pipelineSettings?.Stencil==true;
     private static bool HasStencil(Format format)=>format is Format.D32SfloatS8Uint or Format.D24UnormS8Uint or Format.D16UnormS8Uint;
-    private sealed class ShadowTarget{public NativeImage Image=null!;public Framebuffer Framebuffer;public DescriptorSet Set;public Matrix4x4? CullingProjection;public NativeBuffer? MergedInstances;public ShadowPackingReceipt? PackedRanges;public uint LastDrawnSize;}
+    private sealed class ShadowTarget{public NativeImage Image=null!;public Framebuffer Framebuffer;public DescriptorSet Set;public Matrix4x4? CullingProjection;public NativeBuffer? MergedInstances;public ShadowPackingReceipt? PackedRanges;public Extent2D LastDrawnSize;}
     private sealed class MeshTarget{public NativeBuffer Vertices=null!,Indices=null!;public NativeBuffer? Tangents;public byte[] TangentBytes=[];public uint IndexCount;public string Hash="";public byte[] VertexBytes=[],IndexBytes=[];public ForwardMesh? VertexStreams;public ForwardClipBounds? ClipBounds;
         public bool MutableGeometry;
         public MeshMemoryPlacement Placement;
@@ -109,7 +109,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             set { valueDigest = value; valueHash = null; }
         }
         public string ValueHash => valueHash ??= valueDigest?.Hex() ?? "";
-        public Dictionary<int, uint>? CubeMipCounts;
+        public Dictionary<int, uint>? SamplerMetadataOverrides;
         public string? DiagnosticId, DiagnosticKey, DiagnosticScalars;
         public float[]? DiagnosticInputs;
     }

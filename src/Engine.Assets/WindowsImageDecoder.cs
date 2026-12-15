@@ -10,7 +10,7 @@ public sealed partial class WindowsImageDecoder : IAssetImageDecoder
     public ImageAsset Decode(ReadOnlySpan<byte> encoded, RenderBudgetPolicy? deviceBudget)
     {
         if (!OperatingSystem.IsWindows()) throw new AssetImportException("IMAGE_DECODER_PLATFORM", "$", "Supply a PNG/JPEG decoder or cook images before distribution.");
-        if (encoded.Length is < 8 or > AssetInput.MaximumSourceBytes) throw new AssetImportException("IMAGE_SOURCE_BUDGET", "$");
+        if (encoded.Length < 8 || encoded.Length > (deviceBudget?.InputBytes ?? AssetInput.MaximumSourceBytes)) throw new AssetImportException("IMAGE_SOURCE_BUDGET", "$");
         try
         {
             var (width, height, rgba, sourceHash) = WindowsRgbaImageDecode.Decode(encoded,

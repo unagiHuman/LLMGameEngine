@@ -17,6 +17,7 @@ public sealed record ShaderCookCacheBudget
     internal bool HasThreeDevice { get; init; }
     internal string? ThreeDeviceSummary { get; init; }
     internal RenderDeviceLimits? ThreeLimits { get; init; }
+    internal int ThreeAnisotropy { get; init; }
     internal ulong ThreeAvailableBytes { get; init; }
 
     /// <summary>Select a bounded Cook budget for a game-three scene from the default Forward Vulkan adapter.</summary>
@@ -24,13 +25,8 @@ public sealed record ShaderCookCacheBudget
     {
         var adapter = ForwardRenderer.ProbeForwardCookMemory();
         if (adapter is null)
-        {
-            return Compatibility with
-            {
-                IsThreeScene = true,
-                ThreeDeviceSummary = "Vulkan Forward hardware unavailable; using the compatibility budget."
-            };
-        }
+            throw new RenderContractException("THREE_CAPABILITIES_UNAVAILABLE",
+                "Cannot query the Windows Forward Vulkan adapter. A game-three Cook needs the playback device limits.");
 
         ulong available = 0;
         foreach (var heap in adapter.Value.Memory.Heaps.Where(heap => heap.DeviceLocal))
@@ -50,6 +46,7 @@ public sealed record ShaderCookCacheBudget
             IsThreeScene = true,
             HasThreeDevice = true,
             ThreeLimits = adapter.Value.Limits,
+            ThreeAnisotropy = adapter.Value.Anisotropy,
             ThreeAvailableBytes = available,
             ThreeDeviceSummary = $"{adapter.Value.Name}: {available} device-local bytes available " +
                 $"({(adapter.Value.Memory.HasMemoryBudget ? "VK_EXT_memory_budget" : "heap size")})."

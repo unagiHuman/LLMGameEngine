@@ -78,7 +78,7 @@ public sealed partial class RenderSceneDocument
         }
         scene = owned; ClearColor = clearColor; ShadowEnabled = shadowEnabled; ShadowSceneId = shadowSceneId;
         CanonicalJson = RenderSceneDocumentJson.Write(this);
-        if (Encoding.UTF8.GetByteCount(CanonicalJson) > MaximumJsonUtf8Bytes) throw new RenderContractException("SCENE_DOCUMENT_JSON_BUDGET");
+        if (Encoding.UTF8.GetByteCount(CanonicalJson) > (source.DeviceBudget?.InputBytes ?? MaximumJsonUtf8Bytes)) throw new RenderContractException("SCENE_DOCUMENT_JSON_BUDGET");
         Sha256 = ShaderTypes.Hash(CanonicalJson);
     }
 

@@ -70,9 +70,12 @@ public static partial class THREE
         private static (int Width, int Height) ResolveLevel((int innerWidth, int innerHeight) viewport, int level)
             => (Math.Max(1, viewport.innerWidth >> level), Math.Max(1, viewport.innerHeight >> level));
 
+        internal (int Width, int Height) Resolve((int innerWidth, int innerHeight) viewport)
+            => Width == 0 ? ResolveLevel(viewport, RenderLevel) : (Width, Height);
+
         internal void Check(TargetLayout layout, (int innerWidth, int innerHeight) viewport)
         {
-            var expected = Width == 0 ? ResolveLevel(viewport, RenderLevel) : (Width, Height);
+            var expected = Resolve(viewport);
             if ((layout.Width, layout.Height) != expected)
                 throw new RenderContractException("THREE_COLOR_TARGET_SIZE",
                     $"The post target requires {expected.Item1}×{expected.Item2}. Call setSize using its Cook-time window divisor, or keep its fixed dimensions.");
@@ -373,7 +376,10 @@ public static partial class THREE
                     { Hint = "Create the target with window.innerWidth × window.innerHeight and call rt.setSize in a resize listener. Draw smaller targets before the main scene, or render to the screen last." };
                 if (i > mainDraw && actual.Target is { } target && actual.Layout is { } postLayout)
                 {
-                    if (postTargets.TryGetValue(target, out var extent)) extent.Check(postLayout, viewport);
+                    if (postTargets.TryGetValue(target, out var extent))
+                    {
+                        if (!target.texture.generateMipmaps) extent.Check(postLayout, viewport);
+                    }
                     else if ((postLayout.Width, postLayout.Height) != viewport)
                         throw new RenderContractException("THREE_COLOR_TARGET_SIZE",
                             "This color slot was cooked at window size. Create and draw reduced targets in the initial callback.");

@@ -36,7 +36,7 @@ internal sealed partial class GltfReader
     private GltfMorphTargets? ReadMorphTargets(JsonElement mesh, JsonElement primitive, int vertices,
         bool hasNormals, bool hasTangents, string path)
     {
-        int limit = morphBudget is null ? GltfMorphTargets.DefaultMaximumTargets : GltfMorphTargets.BudgetedMaximumTargets;
+        int limit = morphBudget is null ? GltfMorphTargets.DefaultMaximumTargets : Capacity(GltfMorphTargets.BudgetedMaximumTargets, vertices * 48L);
         if (primitive.TryGetProperty("targets", out var declaration) &&
             (declaration.ValueKind != JsonValueKind.Array || declaration.GetArrayLength() > limit))
             Fail("GLTF_MORPH_TARGET_COUNT", path, $"At most {limit} targets are allowed.");

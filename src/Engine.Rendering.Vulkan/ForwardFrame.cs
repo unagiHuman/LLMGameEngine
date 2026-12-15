@@ -496,9 +496,9 @@ public sealed unsafe partial class ForwardRenderer
             && worldBounds.TryProject(projection, out var clip) && clip.OutsideSides;
     }
     private void RecordShadow(ForwardFrameInput input,ShadowTarget target,List<ForwardInstance> instances,uint? extent=null,
-        string? lightId = null, int face = 0, RenderDirectionalShadow? layered = null, uint layerMask = uint.MaxValue, string? update = null)
+        string? lightId = null, int face = 0, RenderDirectionalShadow? layered = null, uint layerMask = uint.MaxValue, string? update = null, uint? extentHeight = null)
     {
-        uint size=extent??target.Image.Width;
+        uint size=extent??target.Image.Width, height=extentHeight??size;
         bool profileScene = RecordShadowWork;
         int timing = ProfileSceneWork && ProfileViewTimings
             ? BeginGpuProfileDetail($"shadow/{lightId ?? "camera"}/{face}") : -1;
@@ -513,7 +513,7 @@ public sealed unsafe partial class ForwardRenderer
         // The empty map still provides initialized depth for the declared readers and captures.
         if (!input.ShadowEnabled && extent is null)
         {
-            BeginForwardShadowPass(target, size);
+            BeginForwardShadowPass(target, size, height);
             _vk.CmdEndRenderPass(_command);
             if (workId is not null) EndGpuWork(workId, mapWork);
             EndGpuProfileDetail(timing);
@@ -526,8 +526,8 @@ public sealed unsafe partial class ForwardRenderer
         DescriptorSet frame=target.Set;
         int BeginDraws()
         {
-            BeginForwardShadowPass(target, size);
-            Viewport(_profileTinyShadowViewport ? 1u : size);
+            BeginForwardShadowPass(target, size, height);
+            Viewport(_profileTinyShadowViewport ? 1u : size, _profileTinyShadowViewport ? 1u : height);
             int query = BeginShadowStatistics(lightId, face, size);
             _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, _shadowPipeline);
             DescriptorSet set = target.Set;
@@ -671,13 +671,13 @@ public sealed unsafe partial class ForwardRenderer
         }).OrderBy(draw => draw.Cutout).ThenBy(draw => draw.DepthBin).Select(draw => draw.Draw).ToArray();
     }
 
-    private void BeginForwardShadowPass(ShadowTarget target, uint size)
+    private void BeginForwardShadowPass(ShadowTarget target, uint size, uint height)
     {
         var clear = new ClearValue { DepthStencil = new(1, 0) };
         var pass = new RenderPassBeginInfo
         {
             SType = StructureType.RenderPassBeginInfo, RenderPass = _shadowPass, Framebuffer = target.Framebuffer,
-            RenderArea = new(new(0, 0), new(size, size)), ClearValueCount = 1, PClearValues = &clear
+            RenderArea = new(new(0, 0), new(size, height)), ClearValueCount = 1, PClearValues = &clear
         };
         _vk.CmdBeginRenderPass(_command, in pass, SubpassContents.Inline);
     }
