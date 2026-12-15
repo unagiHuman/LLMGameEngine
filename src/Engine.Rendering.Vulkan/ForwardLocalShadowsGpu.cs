@@ -9,7 +9,8 @@ public sealed unsafe partial class ForwardRenderer
 {
     private const uint ForwardLocalShadowSetIndex = 5;
     private const int LocalShadowBytesPerLight = 96;
-    private const int LocalShadowBaseBytes = ForwardSceneLighting.MaximumLocalShadows * LocalShadowBytesPerLight;
+    private static int LocalShadowBaseBytes(ForwardSceneLighting lighting) =>
+        checked(Math.Max(ForwardSceneLighting.MaximumLocalShadows, lighting.LocalShadows.Count) * LocalShadowBytesPerLight);
     internal const string LocalShadowResource = "forward-local-shadow-depth";
     private static readonly (Vector3 Forward, Vector3 Right, Vector3 Down)[] PointShadowFaces =
     [
@@ -142,11 +143,11 @@ public sealed unsafe partial class ForwardRenderer
         uint size = (uint)lighting.LocalShadows.Values.Max(shadow => shadow.MapSize);
         int layers = lighting.DirectLights.Lights.Where(light => lighting.LocalShadows.ContainsKey(light.Id))
             .Sum(light => LocalShadowLayerCount(light, lighting.LocalShadows[light.Id]));
-        int valueBytes = LocalShadowBaseBytes + lighting.LocalShadows.Values.Count(shadow => shadow.CascadeCount != 0 || shadow.PostCompatiblePcf) * RenderDirectionalShadow.CascadeParameterBytes;
+        int valueBytes = checked(LocalShadowBaseBytes(lighting) + lighting.LocalShadows.Values.Count(shadow => shadow.CascadeCount != 0 || shadow.PostCompatiblePcf) * RenderDirectionalShadow.CascadeParameterBytes);
         bool attributeFrames = scene.Materials.Any(material => material.AlphaCutoff is not null && StandardVertexColors(material)) ||
             _materialProgramLibrary?.Packages.Any(UsesForwardVertexAttributes) == true;
         if (size > _deviceLimits.MaxImageDimension2D || layers > _deviceLimits.MaxImageArrayLayers)
-            throw new RenderContractException("FORWARD_LOCAL_SHADOW_DEVICE_EXTENT", $"Local shadow array needs {size}x{size} and {layers} layers.");
+            throw new RenderContractException("FORWARD_LOCAL_SHADOW_DEVICE_EXTENT", $"Local shadow array needs {size}x{size} and {layers} layers, maxImageDimension2D={_deviceLimits.MaxImageDimension2D}, maxImageArrayLayers={_deviceLimits.MaxImageArrayLayers}.");
         _localShadowTargets.TryGetValue(slot, out var previous);
         if (previous?.Image is { } image && image.Width == size && image.Layers == layers &&
             previous.Values!.Bytes >= (ulong)valueBytes && (previous.HasAttributeFrames || !attributeFrames))
@@ -355,9 +356,10 @@ public sealed unsafe partial class ForwardRenderer
             _activeShadowlessFrame = withoutShadow;
         }
         if (_activeLocalShadows is not { } target || input.Scene.Lighting is not { } lighting) return;
-        Span<float> values = stackalloc float[checked((int)target.Values!.Bytes) / sizeof(float)];
+        int floats = checked((int)target.Values!.Bytes) / sizeof(float);
+        Span<float> values = floats <= 1024 ? stackalloc float[floats] : new float[floats];
         values.Clear();
-        int layer = 0, offset = 0, cascadeOffset = LocalShadowBaseBytes / sizeof(float);
+        int layer = 0, offset = 0, cascadeOffset = LocalShadowBaseBytes(lighting) / sizeof(float);
         List<int>? cascadeRadii = null;
         foreach (var light in lighting.DirectLights.Lights)
         {

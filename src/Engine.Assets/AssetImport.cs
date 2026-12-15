@@ -34,9 +34,9 @@ internal static class AssetInput
         }
         catch (GameException error) { throw new AssetImportException("ASSET_PATH_ESCAPE", uri, error.Code); }
     }
-    internal static JsonDocument Json(ReadOnlyMemory<byte> bytes)
+    internal static JsonDocument Json(ReadOnlyMemory<byte> bytes, int maximum = MaximumSourceBytes)
     {
-        try { return GameFormat.ParseStrict(bytes, MaximumSourceBytes); }
+        try { return GameFormat.ParseStrict(bytes, maximum); }
         catch (GameException error) { throw new AssetImportException("ASSET_JSON", "$", error.Code); }
     }
 }

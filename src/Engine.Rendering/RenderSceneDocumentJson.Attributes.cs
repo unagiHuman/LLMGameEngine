@@ -17,9 +17,9 @@ public static partial class RenderSceneDocumentJson
         return result;
     }
 
-    private static ForwardAttribute[] ReadAttributes(JsonElement parent, string key, int count, Action<long> charge)
+    private static ForwardAttribute[] ReadAttributes(JsonElement parent, string key, int count, Action<long> charge, RenderBudgetPolicy? budget)
     {
-        return Array(parent, key, 0, ForwardMesh.MaximumVertexAttributes).Select(element =>
+        return Array(parent, key, 0, budget is null ? ForwardMesh.MaximumVertexAttributes : (int)Math.Min(int.MaxValue, budget.InputBytes / (16L * Math.Max(count, 1)))).Select(element =>
         {
             Fields(element, "name", "type", "values");
             string name = Text(element, "name");
@@ -68,9 +68,9 @@ public static partial class RenderSceneDocumentJson
         writer.WriteEndArray();
     }
 
-    private static ForwardInstanceAttribute[] ReadInstanceAttributes(JsonElement instance, Action<long> charge)
+    private static ForwardInstanceAttribute[] ReadInstanceAttributes(JsonElement instance, Action<long> charge, RenderBudgetPolicy? budget)
     {
-        return Array(instance, "instanceAttributes", 0, ForwardInstance.MaximumInstanceAttributes).Select(element =>
+        return Array(instance, "instanceAttributes", 0, budget is null ? ForwardInstance.MaximumInstanceAttributes : (int)Math.Min(int.MaxValue, budget.InputBytes / 16)).Select(element =>
         {
             Fields(element, "name", "type", "value");
             charge(16);

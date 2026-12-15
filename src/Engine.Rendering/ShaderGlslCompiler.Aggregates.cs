@@ -7,7 +7,7 @@ public sealed partial class ShaderGlslCompiler
     public void BindArray<T>(string name, params ShaderExpr<T>[] elements) where T : struct
     {
         ArgumentNullException.ThrowIfNull(elements);
-        if (elements.Length is < 1 or > MaximumUniformArraySlots)
+        if (elements.Length < 1 || elements.Length > MaximumUniformArraySlots)
             throw ShaderErrors.Fail("SHADER_GLSL_ARRAY_BOUND", $"Bind between 1 and {MaximumUniformArraySlots} array elements.");
         var type = ShaderTypes.Type<T>() switch
         {

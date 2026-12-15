@@ -116,7 +116,7 @@ public sealed record ForwardLightShadow(int MapSize = 512, float Bias = 0, float
 
     private static bool ValidMapSize(int size) => size is >= 16 and <= 4096 && (size & (size - 1)) == 0;
 
-    internal void Validate(RenderLight light)
+    internal void Validate(RenderLight light, bool deviceBudget = false)
     {
         if (PostCompatiblePcf) ValidatePostCompatiblePcf();
         if (ExplicitCascades is { } authored)
@@ -153,7 +153,7 @@ public sealed record ForwardLightShadow(int MapSize = 512, float Bias = 0, float
         }
         else if (DirectionalProjection is not null)
             throw new RenderContractException("FORWARD_LOCAL_SHADOW_LIGHT_TYPE", $"DirectionalProjection is only available for directional lights, not '{light.Id}'.");
-        if (!ValidMapSize(MapSize))
+        if (deviceBudget ? MapSize < 1 : !ValidMapSize(MapSize))
             throw new RenderContractException("FORWARD_LOCAL_SHADOW_MAP_SIZE", $"Light '{light.Id}' requires a power-of-two map size from 16 to 4096.");
         if (!float.IsFinite(Bias) || !float.IsFinite(NormalBias) || !float.IsFinite(Radius) || Radius is < 0 or > 8 ||
             !float.IsFinite(Near) || !float.IsFinite(Far) || Near <= 0 || Far <= Near ||

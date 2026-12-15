@@ -28,6 +28,8 @@ public sealed record DevelopmentSetupDecision(string Decision, string Reason)
 public sealed class DevelopmentDelta : IDisposable
 {
     private const int MaximumSourceFiles = 512;
+    private readonly bool three;
+    private bool ThreeSource(string path) => three && path.StartsWith("AuthorShaders/", StringComparison.OrdinalIgnoreCase);
     private readonly MetadataReference[] references;
     private readonly DevelopmentReferenceSet referenceSet;
     private readonly string assemblyName;
@@ -78,7 +80,9 @@ public sealed class DevelopmentDelta : IDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(assemblyName);
         ArgumentNullException.ThrowIfNull(sources);
         ArgumentNullException.ThrowIfNull(referenceSet);
-        if (sources.Count is < 1 or > MaximumSourceFiles) throw new ArgumentException("LIVE_SOURCE_COUNT");
+        three = sources.Keys.Contains("AuthorShaders/ThreeScene.cs", StringComparer.OrdinalIgnoreCase);
+        if (sources.Count < 1 || sources.Keys.Count(path => !ThreeSource(path)) > MaximumSourceFiles)
+            throw new ArgumentException("LIVE_SOURCE_COUNT");
         this.assemblyName = assemblyName;
         paths = sources.Keys.Order(StringComparer.Ordinal).ToArray();
         this.referenceSet = referenceSet;
@@ -280,6 +284,7 @@ public sealed class DevelopmentDelta : IDisposable
         int total = 0;
         foreach (string path in paths)
         {
+            if (ThreeSource(path)) continue;
             int bytes = Utf8.GetByteCount(sources[path]);
             total = checked(total + bytes);
             if (bytes > 1_048_576 || total > 16 * 1_048_576) throw new ArgumentException("LIVE_SOURCE_SIZE");

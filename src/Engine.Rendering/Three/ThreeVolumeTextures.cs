@@ -9,7 +9,7 @@ public static partial class THREE
     /// (UnsignedByteType, read as value / 255) or float[] (FloatType) in x, then y, then z order, with
     /// RGBAFormat (4 values per texel) or RedFormat (1 value, read as (r, 0, 0, 1)). Set needsUpdate after changing
     /// data or format. min/magFilter: NearestFilter or LinearFilter (trilinear), equal; one mip level; coordinates are
-    /// clamped or repeated independently on S, T and R. At most 512 per side. Create it in ThreeScene.Create().</summary>
+    /// clamped or repeated independently on S, T and R. Device image dimensions and array layer limits apply. Create it in ThreeScene.Create().</summary>
     public sealed class Data3DTexture : Texture
     {
         internal LayeredData Layered { get; }
@@ -63,6 +63,7 @@ public static partial class THREE
     internal sealed class LayeredData
     {
         private readonly Texture owner;
+        private readonly RenderBudgetPolicy? declarationBudget = CurrentDataBudget;
         private readonly bool volume;
         private readonly float[] pixels;
         private int convertedVersion = -1;
@@ -77,10 +78,16 @@ public static partial class THREE
         internal LayeredData(Texture owner, Array? data, int width, int height, int depth, bool volume)
         {
             (this.owner, this.volume, Source, Width, Height, Depth) = (owner, volume, data, width, height, depth);
-            if (width is < 1 or > 512 || height is < 1 or > 512 || depth is < 1 or > 512)
-                throw new RenderContractException("THREE_DATA_TEXTURE_SIZE", $"{Name} needs width, height and depth from 1 to 512.");
+            var limits = CurrentLimits;
+            uint side = (volume ? limits?.Volume : limits?.Texture) ?? (CurrentDataBudget is null ? 512u : int.MaxValue);
+            uint slices = volume ? side : limits?.Layers ?? side;
+            decimal bytes = (decimal)width * height * depth * 16;
+            if (width < 1 || height < 1 || depth < 1 || width > side || height > side || depth > slices ||
+                bytes > InputLimit || bytes / 4 > Array.MaxLength)
+                throw new RenderContractException("THREE_DATA_TEXTURE_SIZE",
+                    $"{Name} {width}x{height}x{depth} needs {bytes} bytes, extent limit {side}x{side}x{slices}, input {InputLimit}, GPU available at Cook {CurrentDataBudget?.NativeBytes} bytes.");
             pixels = new float[checked(width * height * depth * 4)];
-            Backing = new DataTexture(pixels, width, height * depth);
+            Backing = new DataTexture(null, pixels, null, width, height * depth, RGBAFormat, FloatType, layered: true);
         }
 
         /// <summary>The filter and addressing are fixed at the first Cook.</summary>
@@ -88,7 +95,7 @@ public static partial class THREE
         {
             Refresh();
             var sampler = cooked!.Value;
-            return new(Width, Height, Depth, volume, [pixels], sampler.Filter)
+            return new(Width, Height, Depth, volume, [pixels], sampler.Filter, declarationBudget)
             {
                 RepeatX = sampler.S == RepeatWrapping,
                 RepeatY = sampler.T == RepeatWrapping,

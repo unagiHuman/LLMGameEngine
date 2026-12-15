@@ -157,8 +157,6 @@ public static partial class THREE
                 if (HiddenLight(light, scene)) continue;
                 // As in Three.js, a light contributes only when its layers share a channel with the main camera's.
                 if (Layers.NonDefaultCount != 0 && commands[mainDraw].SceneCamera is { } viewer && !light.layers.test(viewer.layers)) continue;
-                if (lightValues.Count == RenderLighting.MaximumLights)
-                    throw new RenderContractException("THREE_LIGHT_CAPACITY", $"Scene supports at most {RenderLighting.MaximumLights} visible lights.");
                 lightValues.Add(ReadLight(light));
             }
             bool sameLights = lightValues.Count == acceptedForward.Lights.Length &&
@@ -286,9 +284,10 @@ public static partial class THREE
         private static void CheckShadowMapSize(ShadowValue shadow)
         {
             float width = shadow.Size.X;
-            if (width != shadow.Size.Y || width is < 16 or > 4096 || width != MathF.Truncate(width) ||
-                !System.Numerics.BitOperations.IsPow2((int)width))
-                throw UnsupportedProperty(shadow.Owner + ".shadow.mapSize", "Use a square power-of-two map from 16 to 4096.");
+            if (!float.IsFinite(width) || width != shadow.Size.Y || width < 1 || width >= int.MaxValue ||
+                width != MathF.Truncate(width) || CurrentLimits is { } limits && width > limits.Texture)
+                throw UnsupportedProperty(shadow.Owner + ".shadow.mapSize",
+                    $"Use a positive square integer map within maxImageDimension2D={CurrentLimits?.Texture}.");
         }
 
         private static ForwardLightShadow MakeShadow(ShadowValue shadow, N.Vector3 eye, N.Vector3 directionToLight)
@@ -321,7 +320,7 @@ public static partial class THREE
             List<string> shadowOwners = [];
             long shadowLayers = 0;
             N.Vector3 ambient = default;
-            LightValue? hemisphere = null;
+            List<RenderHemisphereLight> hemispheres = [];
             for (int i = 0; i < lightValues.Count; i++)
             {
                 var value = lightValues[i];
@@ -332,9 +331,7 @@ public static partial class THREE
                         ambient += value.Color * value.Intensity;
                         break;
                     case LightModel.Hemisphere:
-                        if (hemisphere is not null)
-                            throw UnsupportedProperty("Scene with multiple HemisphereLight objects", "Use one HemisphereLight plus AmbientLight and directional or local lights.");
-                        hemisphere = value;
+                        hemispheres.Add(new(value.Color * value.Intensity, value.Ground * value.Intensity, direction: value.Direction));
                         break;
                     case LightModel.Directional:
                         var directional = RenderLight.Directional(id, value.Direction, value.Color, value.Intensity, value.Shadow is not null);
@@ -374,23 +371,28 @@ public static partial class THREE
                         break;
                 }
             }
-            if (shadows.Count > ForwardSceneLighting.MaximumLocalShadows)
+            if (CurrentLimits is { } limits && shadowLayers > limits.Layers)
                 throw new RenderContractException("THREE_SHADOW_CAPACITY",
-                    $"At most {ForwardSceneLighting.MaximumLocalShadows} lights may cast shadows; {shadows.Count} do: {string.Join(", ", shadowOwners)}.")
-                    { Hint = "Set castShadow = false on the extra lights." };
+                    $"Shadows of {string.Join(", ", shadowOwners)} need {shadowLayers} layers, maxImageArrayLayers={limits.Layers}.");
             if (shadows.Count > 0)
             {
                 // One shared depth array: the largest map size, one layer per directional or spot light and six per point light.
                 long size = shadows.Values.Max(s => s.MapSize);
-                long needed = size * size * shadowLayers * 4;
+                decimal needed = (decimal)size * size * shadowLayers * 4;
                 if (needed > budget.NativeBytes - budget.ReservedInFlightBytes - budget.ReservedUploadBytes)
                     throw new RenderContractException("THREE_SHADOW_BUDGET",
-                        $"Shadows of {string.Join(", ", shadowOwners)} need {shadowLayers} layers of {size}x{size} = {needed} depth bytes. Reduce shadow.mapSize or the number of shadow-casting lights.");
+                        $"Shadows of {string.Join(", ", shadowOwners)} need {shadowLayers} layers of {size}x{size} = {needed} depth bytes, native budget {budget.NativeBytes} bytes. Reduce shadow.mapSize or the number of shadow-casting lights.");
             }
-            var skyGround = hemisphere is { } h
-                ? new RenderHemisphereLight(h.Color * h.Intensity + ambient, h.Ground * h.Intensity + ambient, direction: h.Direction)
-                : ambient == N.Vector3.Zero ? null : new RenderHemisphereLight(ambient, ambient);
-            var result = new ForwardSceneLighting(new RenderLighting(direct), skyGround, falloff, shadows, null, rectangles);
+            if (ambient != N.Vector3.Zero)
+            {
+                if (hemispheres.Count == 0) hemispheres.Add(new(ambient, ambient));
+                else
+                {
+                    var first = hemispheres[0];
+                    hemispheres[0] = RenderHemisphereLight.Restore(first.SkyColor + ambient, first.GroundColor + ambient, 1, first.Direction);
+                }
+            }
+            var result = new ForwardSceneLighting(new RenderLighting(direct, budget), falloff, shadows, null, rectangles, hemispheres.ToArray());
             result.ValidateBudget(budget);
             return result;
         }

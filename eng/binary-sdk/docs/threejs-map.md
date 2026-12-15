@@ -21,7 +21,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | **Environment and post** | | | |
 | `material.envMap` | `Engine.Three.THREE.MeshStandardMaterial` | game-three の標準材質では撮影した cube を材質ごとに指定できる。CubeCamera.update で描いてから使う。 | [C#](#example-78) |
 | **Geometry** | | | |
-| `vertexColors / BufferGeometry.setAttribute (custom) / BufferAttribute` | `Engine.Three.THREE.BufferGeometry.setAttribute / ForwardMesh.VertexAttributes` | Windows Forward。Float32Array の itemSize 1〜4、名前付き頂点属性は最大4本。normalized の float 値はそのまま使う。vertex GLSL で attribute または in と宣言し、fragment へは varying で渡す。配列編集後は needsUpdate。 | [C#](#example-106) |
+| `vertexColors / BufferGeometry.setAttribute (custom) / BufferAttribute` | `Engine.Three.THREE.BufferGeometry.setAttribute / ForwardMesh.VertexAttributes` | Windows Forward。Float32Array の itemSize 1〜4、game-three の名前付き頂点属性とインスタンス属性は GPU の頂点入力数と格納容量で検査する。normalized の float 値はそのまま使う。vertex GLSL で attribute または in と宣言し、fragment へは varying で渡す。配列編集後は needsUpdate。 | [C#](#example-106) |
 | **Draw state** | | | |
 | `renderOrder` | `Engine.Three.THREE.Object3D.renderOrder / ForwardInstance.RenderOrder` | Windows Forward。不透明と半透明それぞれで小さい値から描く。既定値は0で、同値では従来の順序を使う。Group の優先度が先に効く。 | [C#](#example-118) |
 | **Post-processing** | | | |
@@ -166,8 +166,8 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `UnrealBloomPass (multi-scale)` | `MultiScaleBloomAuthoring.Build` | tone map 前の HDR で閾値・強度・狭い／広い半径を指定する additive bloom。骨組みの GLSL Color pass に汎用の半解像度指定はない。個別の downsample／blur は、型付き Compute で SceneColor から RenderBufferExtent.RenderLevel(1) の作業バッファへ縮小し、blur 後に Color pass で原寸へ合成する。Bloom ならこの公開 composition を使う。 | [C#](#example-89) |
 | **Light and shadow** | | | |
 | `HemisphereLight` | `RenderHemisphereLight / ForwardSceneLighting` | Windows Forward。空と地面の線形 RGB を法線方向で混ぜる。既定の軸はワールドの +Y。Ambient と環境光を併用できる。 | [C#](#example-90) |
-| `RectAreaLight` | `RenderRectAreaLight / ForwardSceneLighting` | Windows Vulkan Forward の標準材質、clearcoat、PBR lit GLSL に、片面の矩形光を LTC で積分する。最大8灯。影と発光板の表示は別途。 | [C#](#example-91) |
-| `PointLight.shadow / SpotLight.shadow` | `ForwardLightShadow` | Windows Forward。点光源は6面、spot は透視1面、平行光は正射影1面。配列で最大4灯。 | [C#](#example-92) |
+| `RectAreaLight` | `RenderRectAreaLight / ForwardSceneLighting` | Windows Vulkan Forward の標準材質、clearcoat、PBR lit GLSL に、片面の矩形光を LTC で積分する。game-three の灯数は場面入力と GPU のストレージバッファ容量で決まる。影と発光板の表示は別途。 | [C#](#example-91) |
+| `PointLight.shadow / SpotLight.shadow` | `ForwardLightShadow` | Windows Forward。点光源は6面、spot は透視1面、平行光は正射影1面。game-three の合計面数は GPU の画像配列レイヤー数と空きメモリで決まる。 | [C#](#example-92) |
 | `PCFShadowMap / PCFSoftShadowMap / DirectionalLight.shadow.camera` | `ForwardLightShadow.Directional / ForwardLightShadow.Filter` | Windows Forward の平行・点・spot。平行光は中心と半径で正射影の6面を設定でき、既定で X/Y を texel に丸める。r187 と同様に PCFSoft は PCF の別名。フィルター半径は0〜8 texel。 | [C#](#example-93) |
 | **Unavailable: lighting and material** | | | |
 | `VSMShadowMap` | `無し` | Variance 指定は FORWARD_LOCAL_SHADOW_VSM_UNSUPPORTED。深度のモーメントと blurSamples のパスは未対応。 計画 G9。 | [詳細](#example-94) |

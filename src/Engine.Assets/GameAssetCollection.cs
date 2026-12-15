@@ -6,7 +6,13 @@ namespace Engine.Assets;
 /// <summary>A game-relative asset snapshot with content-based image, glTF and Radiance HDR cooking.</summary>
 public sealed class GameAssetCollection
 {
-    private sealed record Source(byte[] Bytes, string Hash);
+    // Opaque scene files are opened by the game's own reader. Keep the hash proof
+    // without duplicating a large file in the importer. An importer that actually
+    // requests the bytes still observes its original source limit.
+    private sealed record Source(byte[]? Payload, string Hash, string Path)
+    {
+        public byte[] Bytes => Payload ?? throw new AssetImportException("ASSET_SOURCE_BUDGET", Path);
+    }
     private sealed record Model(GltfSceneAsset Asset, Dictionary<string, string> Dependencies);
     private readonly string root;
     private readonly string? environmentCache;
@@ -118,11 +124,19 @@ public sealed class GameAssetCollection
         }
         try
         {
-            byte[] bytes = AssetInput.ReadFile(path);
-            string actual = AssetInput.Hash(bytes);
+            using var stream = File.OpenRead(path);
+            byte[]? bytes = null;
+            if (stream.Length <= AssetInput.MaximumSourceBytes)
+            {
+                bytes = new byte[(int)stream.Length];
+                stream.ReadExactly(bytes);
+            }
+            string actual = bytes is null
+                ? Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(stream))
+                : AssetInput.Hash(bytes);
             if (hash is not null && !string.Equals(actual, hash, StringComparison.OrdinalIgnoreCase))
                 throw new AssetImportException("GAME_DEV_ASSET_INPUT_CHANGED", relative);
-            return new(bytes, actual);
+            return new(bytes, actual, relative);
         }
         catch (IOException error) { throw new AssetImportException("GAME_DEV_ASSET_READ", relative, error.Message); }
     }

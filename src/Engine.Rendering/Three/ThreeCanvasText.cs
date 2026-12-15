@@ -57,8 +57,8 @@ public static partial class THREE
                     : float.NaN;
                 if (float.IsNaN(size) || i == tokens.Length - 1)
                     break;
-                if (size <= 0 || size > 4096)
-                    throw CanvasError("FONT", $"Canvas font size in '{value}' must be in (0, 4096] px.");
+                if (!float.IsFinite(size) || size <= 0 || size > float.MaxValue / ushort.MaxValue)
+                    throw CanvasError("FONT", $"Canvas font size in '{value}' must be positive and representable in glyph coordinates.");
                 return new(value, size, bold, oblique);
             }
             throw CanvasError("FONT",
@@ -371,7 +371,7 @@ public static partial class THREE
                 glyphs.Add((glyph, pen));
                 pen += face.Advance(glyph) * scale + bold;
             }
-            RenderDeclarationBudget.Check(64L * glyphs.Count);
+            RenderDeclarationBudget.Check(64L * glyphs.Count, InputLimit);
             Width = pen;
             float squeeze = 1;
             if (maxWidth is { } limit)
@@ -400,7 +400,7 @@ public static partial class THREE
                     face.Outline(glyph, place, Contours, tolerance);
                     for (int i = before; i < Contours.Count; i++)
                     {
-                        RenderDeclarationBudget.Check(16L * Contours[i].Count);
+                        RenderDeclarationBudget.Check(16L * Contours[i].Count, InputLimit);
                         foreach (var p in Contours[i])
                         {
                             Left = Math.Min(Left, p.X); Right = Math.Max(Right, p.X);

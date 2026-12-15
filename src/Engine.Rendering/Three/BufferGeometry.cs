@@ -347,7 +347,7 @@ public static partial class THREE
                     throw new RenderContractException("THREE_ATTRIBUTE_RATE", $"'{name}' is already a vertex attribute.");
                 if (this is InstancedBufferGeometry)
                 {
-                    if (!inputs.ContainsKey(name) && InstanceAttributes.Count() >= ForwardInstance.MaximumInstanceAttributes)
+                    if (CurrentDataBudget is null && !inputs.ContainsKey(name) && InstanceAttributes.Count() >= ForwardInstance.MaximumInstanceAttributes)
                         throw new RenderContractException("THREE_INSTANCE_ATTRIBUTE_CAPACITY",
                             $"InstancedBufferGeometry supports {ForwardInstance.MaximumInstanceAttributes} instance attributes.");
                     try { ForwardAttribute.ValidateName(name); }
@@ -395,7 +395,7 @@ public static partial class THREE
                 }
                 else
                 {
-                    if (VertexAttributeCount >= ForwardMesh.MaximumVertexAttributes)
+                    if (CurrentDataBudget is null && VertexAttributeCount >= ForwardMesh.MaximumVertexAttributes)
                         throw new RenderContractException("THREE_ATTRIBUTE_CAPACITY",
                             $"BufferGeometry supports {ForwardMesh.MaximumVertexAttributes} custom vertex attributes. Cannot add '{name}'.");
                     VertexAttributeCount++;
@@ -594,7 +594,7 @@ public static partial class THREE
                 vertexCount += (face.X + 1L) * (face.Y + 1L);
                 indexCount += (long)face.X * face.Y * 6;
             }
-            RenderDeclarationBudget.Check(checked(vertexCount * 32 + indexCount * 4));
+            RenderDeclarationBudget.Check(checked(vertexCount * 32 + indexCount * 4), InputLimit);
             var positions = new float[checked((int)vertexCount * 3)];
             var normals = new float[positions.Length];
             var uvs = new float[checked((int)vertexCount * 2)];

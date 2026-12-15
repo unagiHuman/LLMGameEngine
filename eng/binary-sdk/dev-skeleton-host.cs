@@ -451,6 +451,7 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
     {
         hashes = new Dictionary<string, string>(StringComparer.Ordinal);
         var sources = new Dictionary<string, string>(StringComparer.Ordinal);
+        bool three = File.Exists(Path.Combine(game, "AuthorShaders", "ThreeScene.cs"));
         bool assetsAreContent = File.ReadAllText(Path.Combine(game, "Program.cs")).Contains("SKELETON_DEV_ASSETS_V1", StringComparison.Ordinal);
         var directories = new Stack<string>(); directories.Push(game);
         while (directories.TryPop(out string? directory))
@@ -465,9 +466,11 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
                 if ((attributes & FileAttributes.ReparsePoint) != 0) throw new InvalidOperationException("GAME_PRODUCT_SOURCE_LINK");
                 if ((attributes & FileAttributes.Directory) != 0) { directories.Push(path); continue; }
                 if (!path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) || relative is "Program.cs" or "GameShell.cs" or "SceneDraw.cs") continue;
-                if (new FileInfo(path).Length > 1_048_576) throw new InvalidOperationException("LIVE_SOURCE_SIZE");
+                int limit = three && relative.StartsWith("AuthorShaders/", StringComparison.OrdinalIgnoreCase)
+                    ? Array.MaxLength : 1_048_576;
+                if (new FileInfo(path).Length > limit) throw new InvalidOperationException($"LIVE_SOURCE_SIZE: {relative}, limit {limit} bytes.");
                 byte[] bytes = File.ReadAllBytes(path);
-                if (bytes.Length > 1_048_576) throw new InvalidOperationException("LIVE_SOURCE_SIZE");
+                if (bytes.Length > limit) throw new InvalidOperationException($"LIVE_SOURCE_SIZE: {relative}, limit {limit} bytes.");
                 hashes.Add(relative, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)));
                 using var stream = new MemoryStream(bytes, writable: false);
                 using var reader = new StreamReader(stream, new System.Text.UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: true);

@@ -457,7 +457,9 @@ public sealed partial class RenderSceneBuilder
         long bytes=checked(extra+(long)instances.Count*256+(retainedBytes ?? retainedSets.Values.Sum(entry => entry.Set.LogicalBytes))+(long)ui.Count*144+(long)(meshes.Count+materials.Count+textures.Count+cameras.Count)*256
             +meshes.Values.Sum(m=>m.LogicalBytes)+textures.Values.Sum(t=>(long)t.LogicalBytes)
             +materials.Values.Sum(m=>checked(m.Material.StandardTextureBytes+(m.Material.ProgramBinding?.Textures.Values.Sum(t=>(long)t.LogicalBytes)??0)+(m.Material.ProgramBinding?.Cubes.Values.Sum(t=>(long)t.LogicalBytes)??0))));
-        deviceBudget.ValidateInput(bytes);
+        if (bytes < 0 || bytes > deviceBudget.InputBytes)
+            throw new RenderContractException("DEVICE_BUDGET_INPUT",
+                $"Scene registrations need {bytes} bytes including {extra} new bytes, input limit {deviceBudget.InputBytes}, native budget {deviceBudget.NativeBytes} bytes.");
     }
     private static void Transform(Matrix4x4 world, string id, uint? objectId)
     {

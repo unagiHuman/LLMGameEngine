@@ -11,8 +11,10 @@ public sealed partial class DevelopmentPipelinePackage
 {
     private const int BudgetHeaderBytes=80;
     public PipelineArchiveBudget? ArchiveBudget {get;private set;}
+    // Scene inputs can span multiple arrays. A DPV closure is a single byte[] with
+    // 32-bit offsets. Project only the archive budget, keeping the scene policy intact.
     private static PipelineArchiveBudget? ArchiveFor(ColorPipelinePlan? plan)=>plan?.ResourceProfile==RenderResourceProfile.DeviceBudget
-        ?PipelineArchiveBudget.FromInputBytes(plan.BudgetPolicy.InputBytes):null;
+        ?PipelineArchiveBudget.FromInputBytes(Math.Min(int.MaxValue, plan.BudgetPolicy.InputBytes)):null;
     private static void PreflightArchiveExports(MaterialShaderPackage material,PostShaderPackage? post,ColorPipelinePlan? plan,MaterialProgramLibrary? library)
     {
         if(ArchiveFor(plan) is not {} budget)return;
