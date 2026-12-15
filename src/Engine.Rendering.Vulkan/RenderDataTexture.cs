@@ -20,6 +20,7 @@ internal sealed class RenderDataTextureDefinition
     private readonly bool half;
     internal TextureFilter Filter { get; }
     internal TextureAddress Address { get; }
+    internal bool ManualMips { get; }
     internal int ValueCount { get; }
     internal float[] Initial => initial ?? throw new InvalidOperationException("Extended data textures hold encoded storage.");
     internal byte[]? Encoded { get; }
@@ -29,14 +30,15 @@ internal sealed class RenderDataTextureDefinition
     internal string? ConstructionInputs { get; init; }
 
     internal RenderDataTextureDefinition(TextureFilter filter, TextureAddress address, float[] values,
-        int width, int height, RenderBufferFormat format, TextureMipFilter mipFilter)
+        int width, int height, RenderBufferFormat format, TextureMipFilter mipFilter, bool manualMips)
     {
+        ManualMips = manualMips;
         Filter = filter;
         Address = address;
         ValueCount = values.Length;
         half = format == RenderBufferFormat.Rgba16Float;
         if (NumericTextureStorage.Layout(format,mipFilter).IsExtended)
-            Encoded = NumericTextureStorage.Encode(width,height,format,mipFilter,values);
+            Encoded = NumericTextureStorage.Encode(width,height,format,mipFilter,values,manualMips);
         else
             initial = (float[])values.Clone();
         ContentSha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Payload)).ToLowerInvariant();
@@ -49,9 +51,10 @@ internal sealed class RenderDataTextureDefinition
     }
 
     internal static void ValidateValues(int width, int height, ReadOnlySpan<float> values,
-        RenderBufferFormat format = RenderBufferFormat.Rgba32Float)
+        RenderBufferFormat format = RenderBufferFormat.Rgba32Float, bool manualMips = false)
     {
-        long count = checked((long)width * height * 4);
+        long count = manualMips ? NumericTextureStorage.Bytes(width, height, RenderBufferFormat.Rgba32Float, TextureMipFilter.Linear) / sizeof(float)
+            : checked((long)width * height * 4);
         if (values.Length != count)
             throw new RenderContractException("DATA_TEXTURE_LENGTH", $"Expected {count} RGBA32F elements for {width}x{height}, received {values.Length}. First missing or extra element {Position(Math.Min(values.Length, count))}. Use TryApply to change the extent.");
         for (int i = 0; i < values.Length; i++)
@@ -106,9 +109,16 @@ public sealed partial class ColorPipelineBuilder
         return DeclareDataTexture(id, width, height, mipFilter, filter, address, format, null, constructionInputs, build);
     }
 
+    internal RenderStorageBuffer ThreeDataTexture(string id, int width, int height, float[] values, TextureMipFilter mipFilter,
+        TextureFilter filter, TextureAddress address, RenderBufferFormat format, bool manualMips)
+    {
+        if (manualMips && mipFilter == TextureMipFilter.None) throw new RenderContractException("THREE_MANUAL_MIPS");
+        return DeclareDataTexture(id, width, height, mipFilter, filter, address, format, values, null, null, manualMips);
+    }
+
     private RenderStorageBuffer DeclareDataTexture(string id, int width, int height, TextureMipFilter mipFilter,
         TextureFilter filter, TextureAddress address, RenderBufferFormat format, float[]? values,
-        string? constructionInputs, Func<float[]>? build)
+        string? constructionInputs, Func<float[]>? build, bool manualMips = false)
     {
         if (format is not (RenderBufferFormat.Rgba32Float or RenderBufferFormat.Rgba16Float))
             throw new RenderContractException("DATA_TEXTURE_FORMAT", "CPU data textures use RGBA32F or RGBA16F.");
@@ -123,7 +133,7 @@ public sealed partial class ColorPipelineBuilder
         var previous = PreviousStaticDataTextures?.Buffers.FirstOrDefault(buffer =>
             buffer.Id == id && buffer.Extent.Width == width && buffer.Extent.Height == height && buffer.Format == format &&
             buffer.MipFilter == mipFilter && buffer.DataTexture is { } data &&
-            data.ConstructionInputs == constructionInputs && data.Filter == filter && data.Address == address)?.DataTexture;
+            data.ManualMips == manualMips && data.ConstructionInputs == constructionInputs && data.Filter == filter && data.Address == address)?.DataTexture;
         var accepted = build is null ? null : previous;
         if (build is not null && ApproveStaticTextureReuse?.Invoke(id, build, accepted is not null) == false)
             accepted = null;
@@ -136,7 +146,7 @@ public sealed partial class ColorPipelineBuilder
             }
             values ??= build!() ?? throw new RenderContractException("DATA_TEXTURE_CONSTRUCTION_INPUTS", "The factory must supply texels.");
             long validationStart = PreviousStaticDataTextures is not null ? Stopwatch.GetTimestamp() : 0;
-            RenderDataTextureDefinition.ValidateValues(width, height, values, format);
+            RenderDataTextureDefinition.ValidateValues(width, height, values, format, manualMips);
             if (validationStart != 0)
                 DataTextureValidationMilliseconds += Stopwatch.GetElapsedTime(validationStart).TotalMilliseconds;
         }
@@ -157,7 +167,7 @@ public sealed partial class ColorPipelineBuilder
             RenderResourceLifetime.Retained, format)
         {
             MipFilter = mipFilter,
-            DataTexture = accepted ?? new RenderDataTextureDefinition(filter, address, values!, width, height, format, mipFilter)
+            DataTexture = accepted ?? new RenderDataTextureDefinition(filter, address, values!, width, height, format, mipFilter, manualMips)
                 { ConstructionInputs = constructionInputs }
         };
         if (payloadStart != 0)

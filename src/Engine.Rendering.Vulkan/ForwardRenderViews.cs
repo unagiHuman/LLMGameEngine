@@ -21,7 +21,7 @@ public sealed unsafe partial class ForwardRenderer
 {
     private sealed record RenderViewKey(string Id, int Width, int Height, RenderViewColorFormat Format,
         bool RetainDepth, int InstanceCapacity, uint ShadowSize, bool NeedsShadowlessFrame, bool OutputOnly = false, bool DepthOnly = false,
-        RenderMsaaSamples Msaa = RenderMsaaSamples.Disabled);
+        RenderMsaaSamples Msaa = RenderMsaaSamples.Disabled, ThreeViewLayout Attachments = default);
     private sealed record OffscreenInstanceSelection(ForwardScene Main, float[] Displacement, object Order);
 
     private sealed class RenderViewTarget(RenderViewKey key)
@@ -43,7 +43,14 @@ public sealed unsafe partial class ForwardRenderer
         public object? UploadedSelectionOrder;
         public byte[]? UploadedInstanceRows;
         public int MainInstanceStart = -1;
-        public NativeImage Color => Conversion ?? Raster!;
+        public ThreeViewImages? Shared;
+        public ThreeAttachmentClear? Clear;
+        public NativeImage?[]? Published;
+        public NativeImage Color => Conversion ?? Raster ?? Shared!.Images[0];
+        public NativeImage Read(RenderViewPlane plane, int index) => Published is null
+            ? plane == RenderViewPlane.Depth ? Depth! : Color
+            : Published[plane == RenderViewPlane.Depth ? Key.Attachments.Count : index]
+                ?? throw new RenderContractException("THREE_VIEW_UNRESOLVED");
         public ShadowTarget Frame = new();
         public DirectionalShadowMapTarget? ShadowlessFrame;
         public DescriptorPool FramePool;
@@ -60,7 +67,9 @@ public sealed unsafe partial class ForwardRenderer
         public bool Initialized;
         public bool ReverseWinding;
         public ForwardFrameInput? Input;
-        public long NativeBytes => checked((long)((Raster?.Allocation ?? 0) + (Conversion?.Allocation ?? 0)
+        public long NativeBytes => checked((long)((Shared is not null && !Key.Attachments.Resume ? Shared.Bytes : 0)
+            + (Published is not null && Key.Msaa != RenderMsaaSamples.Disabled ? (ulong)Published.Sum(i => (long)(i?.Allocation ?? 0)) : 0)
+            + (Raster?.Allocation ?? 0) + (Conversion?.Allocation ?? 0)
             + (MultisampleColor?.Allocation ?? 0) + (MultisampleDepth?.Allocation ?? 0)
             + (Depth?.Allocation ?? 0) + (ObjectIds?.Allocation ?? 0) + Uniform!.Allocation + (Instances?.Allocation ?? 0)
             + (ShadowlessFrame?.Uniform?.Allocation ?? 0)));
@@ -323,7 +332,8 @@ public sealed unsafe partial class ForwardRenderer
         uint width = (uint)key.Width, height = (uint)key.Height;
         try
         {
-            if (key.Msaa != RenderMsaaSamples.Disabled)
+            if (key.Attachments.Count > 0) CreateThreeView(target);
+            else if (key.Msaa != RenderMsaaSamples.Disabled)
             {
                 if (!key.DepthOnly && _threeViewColorStages.Remove(ViewColorStageKey(key), out var staged))
                 {
@@ -358,7 +368,7 @@ public sealed unsafe partial class ForwardRenderer
                     CreateRenderViewAttachments(target, fullColorCube, retained);
             }
             target.Uniform = Buffer(ColorFrameBytes, BufferUsageFlags.UniformBufferBit);
-            if (!key.OutputOnly && !key.DepthOnly && key.Msaa == RenderMsaaSamples.Disabled)
+            if (!key.OutputOnly && !key.DepthOnly && !target.Resolve.Enabled)
             {
                 ImageView* attachments = stackalloc ImageView[3] { target.Raster!.View, target.ObjectIds!.View, target.Depth!.View };
                 var rasterFormat = target.Raster!.Format;
@@ -548,7 +558,8 @@ public sealed unsafe partial class ForwardRenderer
             {
                 var (width, height) = view.Extent.Resolve(settings.OutputWidth, settings.OutputHeight);
                 var key = new RenderViewKey(view.Id, width, height, view.ColorFormat, view.RetainDepth,
-                    input.Scene.Instances.Length, shadowSize, _needsShadowlessFrame, DepthOnly: view.DepthOnly, Msaa: view.Msaa);
+                    input.Scene.Instances.Length, shadowSize, _needsShadowlessFrame, DepthOnly: view.DepthOnly, Msaa: view.Msaa,
+                    Attachments: ThreeLayout(view, views));
                 // No instance or shadow data is read while held. A membership change in
                 // another scene must not replace an otherwise identical saved image.
                 if (view.Hold && _renderViewTargets.FirstOrDefault(prior =>
@@ -588,6 +599,7 @@ public sealed unsafe partial class ForwardRenderer
                 if (target.Resolve.HasColor && input.Scene.EnvironmentBackground is not null)
                     PrepareMultisampleViewBackground(target);
                 target.Hold = views.Views[i].Hold;
+                target.Clear = views.Views[i].Clear;
                 if (target.Hold)
                 {
                     target.Selection = null;
@@ -755,7 +767,7 @@ public sealed unsafe partial class ForwardRenderer
             var program = material.Program!.Package.Fragment;
             int index = TextureResourceIndex(program, name);
             uint slot = (uint)MaterialShaderAuthoring.TextureBinding(program, index);
-            var image = input.Plane == RenderViewPlane.Depth ? producer.Depth! : producer.Color;
+            var image = producer.Read(input.Plane, input.ColorIndex);
             bindings.Add(new(material.ProgramSet, slot, material.ProgramImages[name], image));
         }
         if (!RecordingLocalFrame) foreach (var input in views.PostInputs)
@@ -764,7 +776,7 @@ public sealed unsafe partial class ForwardRenderer
             if (producer is null) continue;
             var step = _effectSteps.Single(step => step.Id == "user-" + input.PassId).Custom!;
             int index = ViewResourceIndex(step.Shader!.Program, input.SampleName);
-            var image = input.Plane == RenderViewPlane.Depth ? producer.Depth! : producer.Color;
+            var image = producer.Read(input.Plane, input.ColorIndex);
             bindings.Add(new(_effectSets[step.Id], (uint)(5 + index),
                 ColorViewSampleFallback(step, input.SampleName), image));
         }
@@ -879,7 +891,7 @@ public sealed unsafe partial class ForwardRenderer
                 var target = ViewSamplerTarget(input.ViewId, input.Plane, input.UseFallback, input.Previous, _renderViewTargets);
                 if (target is not null)
                     WriteRenderViewProgramImage(set, (uint)(5 + index),
-                        input.Plane == RenderViewPlane.Depth ? target.Depth! : target.Color);
+                        target.Read(input.Plane, input.ColorIndex));
                 ulong offset = checked((ulong)(pass.UniformValues.Length + index * 16) * sizeof(float));
                 extents.Add(new(offset, target?.Key.Width ?? 1, target?.Key.Height ?? 1));
             }
@@ -1298,7 +1310,7 @@ public sealed unsafe partial class ForwardRenderer
         // Earlier numerical fields can be read by this view before the graph's main Forward barrier.
         var visible = new MemoryBarrier { SType = StructureType.MemoryBarrier,
             SrcAccessMask = AccessFlags.ShaderWriteBit | AccessFlags.TransferWriteBit, DstAccessMask = AccessFlags.ShaderReadBit };
-        _vk.CmdPipelineBarrier(_command, PipelineStageFlags.ComputeShaderBit | PipelineStageFlags.TransferBit,
+        _vk.CmdPipelineBarrier(_command, EffectStage("compute") | PipelineStageFlags.TransferBit,
             PipelineStageFlags.VertexShaderBit | PipelineStageFlags.FragmentShaderBit, 0, 1, in visible, 0, null, 0, null);
         RecordRenderViews(ref boundary, end, ref draws, ref instanceDraws);
     }
@@ -1332,7 +1344,8 @@ public sealed unsafe partial class ForwardRenderer
                 : -1;
             string? publicationId = RecordingGpuWork ? "view-publication/" + target.Key.Id : null;
             int publicationWork = publicationId is null ? -1 : BeginGpuWork(publicationId);
-            if (raster is not null && target.Conversion is { } converted)
+            if (target.Shared is not null) PublishThreeView(target, readers);
+            else if (raster is not null && target.Conversion is { } converted)
             {
                 Transition(raster, ImageLayout.ColorAttachmentOptimal, ImageLayout.TransferSrcOptimal,
                     PipelineStageFlags.ColorAttachmentOutputBit, PipelineStageFlags.TransferBit, AccessFlags.ColorAttachmentWriteBit, AccessFlags.TransferReadBit);
@@ -1350,7 +1363,7 @@ public sealed unsafe partial class ForwardRenderer
             else if (raster is not null)
                 Transition(raster, ImageLayout.ColorAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal,
                     PipelineStageFlags.ColorAttachmentOutputBit, readers, AccessFlags.ColorAttachmentWriteBit, AccessFlags.ShaderReadBit);
-            if (target.Key.RetainDepth)
+            if (target.Shared is null && target.Key.RetainDepth)
                 Transition(depth, ImageLayout.DepthStencilAttachmentOptimal, ImageLayout.DepthStencilReadOnlyOptimal,
                     target.Resolve.Enabled ? PipelineStageFlags.ColorAttachmentOutputBit : PipelineStageFlags.EarlyFragmentTestsBit | PipelineStageFlags.LateFragmentTestsBit, readers,
                     target.Resolve.Enabled ? AccessFlags.ColorAttachmentWriteBit : AccessFlags.DepthStencilAttachmentWriteBit, AccessFlags.ShaderReadBit);
@@ -1464,6 +1477,7 @@ public sealed unsafe partial class ForwardRenderer
             _vk.DestroyFramebuffer(_device, target.Framebuffer, null);
             Destroyed();
         }
+        ReleaseThreeView(target);
         foreach (var image in new[] { target.Raster, target.Conversion, target.Depth, target.ObjectIds, target.MultisampleColor, target.MultisampleDepth })
             if (image is not null) Free(image);
         if (target.Uniform is not null) Free(target.Uniform);

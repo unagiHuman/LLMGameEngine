@@ -426,11 +426,11 @@ public static partial class THREE
                 foreach (var (name, original) in recipe.Material.Samplers)
                     if (sources[original].Kind == SourceKind.View)
                     {
-                        var texture = recipe.Material.SamplerValue(name);
+                        var texture = VersionedInput(recipe.Material, name, recipe.Material.SamplerValue(name));
                         var source = RequireCompatibleView(original, texture, name);
                         bool fallback = !viewTargets.Contains(source.Id);
                         materialInputs.Add(new(recipe.Id, name, source.Id, source.Plane)
-                        { Filter = original.SamplingFilter, UseFallback = fallback, Previous = fallback ? PreviousView(texture) : null });
+                        { ColorIndex = (texture as RenderTargetTexture)?.Location ?? 0, Filter = original.SamplingFilter, UseFallback = fallback, Previous = fallback ? PreviousView(texture) : null });
                     }
             var postInputs = new List<RenderViewPostInput>();
             AddMipViewReaders(draws, main, postInputs);
@@ -439,11 +439,11 @@ public static partial class THREE
                     foreach (var (name, original) in material.Samplers)
                         if (sources[original].Kind == SourceKind.View)
                         {
-                            var texture = material.SamplerValue(name);
+                            var texture = VersionedQuad(draw, name) ?? material.SamplerValue(name);
                             var source = RequireCompatibleView(original, texture, name);
                             bool fallback = !viewTargets.Contains(source.Id);
                             postInputs.Add(new(draw.Target is null ? "post" : draw.Id, name, source.Id, source.Plane)
-                            { Filter = original.SamplingFilter, UseFallback = fallback, Previous = fallback ? PreviousView(texture) : null });
+                            { ColorIndex = (texture as RenderTargetTexture)?.Location ?? 0, Filter = original.SamplingFilter, UseFallback = fallback, Previous = fallback ? PreviousView(texture) : null });
                         }
 
             colorSchedule = WithTargetExtents(draws, main, colorSchedule);

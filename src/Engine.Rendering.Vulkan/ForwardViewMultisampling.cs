@@ -7,7 +7,7 @@ public sealed unsafe partial class ForwardRenderer
 {
     // Only resolved color and (when requested) depth escape a view. There is no
     // consumer for the main pass's object IDs or guide subpass here.
-    private readonly record struct ViewResolve(Format Color, SampleCountFlags Samples, bool Depth)
+    private readonly record struct ViewResolve(Format Color, SampleCountFlags Samples, bool Depth, int ColorCount = 0, int Readers = 0, bool Resume = false, int PreviousReaders = 0)
     {
         public bool Enabled => Samples != 0;
         public bool HasColor => Color != Format.Undefined;
@@ -93,6 +93,7 @@ public sealed unsafe partial class ForwardRenderer
     private RenderPass MultisampleViewPass(ViewResolve resolve)
     {
         if (_multisampleViewPasses.TryGetValue(resolve, out var pass)) return pass;
+        if (resolve.ColorCount > 0) return CreateThreeViewPass(resolve);
         AttachmentDescription2 AttachmentFor(Format format, bool result) => new()
         {
             SType = StructureType.AttachmentDescription2, Format = format,

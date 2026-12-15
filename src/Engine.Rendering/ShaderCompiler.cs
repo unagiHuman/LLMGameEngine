@@ -736,7 +736,7 @@ internal static class ShaderValidation
                 throw ShaderErrors.Fail("SHADER_DERIVATIVE_STAGE", "Texture derivatives require a Fragment program.", actual: program.Stage.ToString());
             if (!functions.TryAdd(function.Name, function) || !symbols.Add(function.Name)) throw ShaderErrors.Fail("SHADER_SYMBOL_DUPLICATE", "Shader symbols must be unique.");
         }
-        if (program.UsesGlslFragmentDerivatives && (program.Stage != ShaderStage.Fragment || program.SurfaceOutputs is null))
+        if (!program.FullscreenFragment && program.UsesGlslFragmentDerivatives && (program.Stage != ShaderStage.Fragment || program.SurfaceOutputs is null))
             throw ShaderErrors.Fail("SHADER_GLSL_DERIVATIVE_STAGE", "GLSL derivatives and textureGrad require a rasterized material fragment.");
 
         var graphFunctions = new Dictionary<string, ShaderGraphFunction>(StringComparer.Ordinal);
@@ -757,7 +757,7 @@ internal static class ShaderValidation
                 !(program.Stage == ShaderStage.Fragment && program.SurfaceOutputs is not null ||
                   program.Stage == ShaderStage.Compute && !RenderGBufferSampling.RequiresGBuffer(program)))
                 throw ShaderErrors.Fail("SHADER_GLSL_DEPTH_COMPARE_SAMPLE", "Use linear depth comparison in a Three material fragment or fullscreen pass.", node);
-            if (node.Operation == ShaderOperation.SampleImageImplicit && (program.Stage != ShaderStage.Fragment || program.SurfaceOutputs is null) &&
+            if (!program.FullscreenFragment && node.Operation == ShaderOperation.SampleImageImplicit && (program.Stage != ShaderStage.Fragment || program.SurfaceOutputs is null) &&
                 !(node.Arguments.Length == 3 && program.Stage is ShaderStage.Compute or ShaderStage.Vertex && node.Name is { } imageName &&
                   resources.GetValueOrDefault(imageName)?.ThreeSampler is not null))
                 throw ShaderErrors.Fail("SHADER_FRAGMENT_DERIVATIVE_STAGE", "Implicit image sampling requires a rasterized material fragment.", node);
@@ -765,7 +765,7 @@ internal static class ShaderValidation
                 && (program.Stage != ShaderStage.Fragment || program.SurfaceOutputs is null))
                 throw ShaderErrors.Fail("SHADER_GLSL_CUBE_STAGE", "Implicit cube sampling requires a material fragment.", node);
             if (node.Operation is ShaderOperation.FragmentDerivativeX or ShaderOperation.FragmentDerivativeY or ShaderOperation.TextureFootprintLod
-                && (program.Stage != ShaderStage.Fragment || program.SurfaceOutputs is null))
+                && !program.FullscreenFragment && (program.Stage != ShaderStage.Fragment || program.SurfaceOutputs is null))
                 throw ShaderErrors.Fail("SHADER_FRAGMENT_DERIVATIVE_STAGE", "Screen-space derivatives require a rasterized material fragment.", node);
             if((node.Operation==ShaderOperation.BufferExtent||node.Operation==ShaderOperation.SampleBufferTexel)&&program.Stage!=ShaderStage.Compute && !vertexFields
                 &&(program.Stage!=ShaderStage.Fragment||program.SurfaceOutputs is null||!program.UsesBufferExtent))
@@ -774,7 +774,7 @@ internal static class ShaderValidation
                 throw ShaderErrors.Fail("SHADER_CONDITIONAL_SAMPLE_STAGE","Conditional sampling is available to Color and numerical Compute programs.",node);
             if (node.Id != previous.Count) throw ShaderErrors.Fail("SHADER_NODE_ORDER", "Nodes must use contiguous IDs in dependency order.", node);
             Node(node, previous, functions, resources, graphFunctions,
-                (program.UsesThreeGpuMath || threeRasterEnvelope) && program.Stage == ShaderStage.Fragment && program.SurfaceOutputs is not null,
+                program.FullscreenFragment || (program.UsesThreeGpuMath || threeRasterEnvelope) && program.Stage == ShaderStage.Fragment && program.SurfaceOutputs is not null,
                 postImageExtent: node.Operation == ShaderOperation.BufferExtent && postImages.Contains(node.Name));
             // The physical and Three PBR envelopes are restored after the inner scene-read IR.
             // ValidateSurface additionally requires both the volume marker and PBR factors for this input.
@@ -1045,7 +1045,7 @@ internal static class ShaderValidation
                 for (int i = 0; i < node.Arguments.Length; i++) Require(A(i).Type == function.Parameters[i].Type && A(i).Semantic == function.Parameters[i].Semantic, "SHADER_NATIVE_SIGNATURE"); break;
             case ShaderOperation.BufferExtent:
                 Require(node.Name is not null&&resources is not null&&resources.TryGetValue(node.Name,out var extentResource)
-                    &&(extentResource.Kind=="storageBuffer" || extentResource.ThreeSampler is { IsTarget: true } || (threeRaster || postImageExtent) && extentResource.Kind=="texture2D")
+                    &&(extentResource.Kind=="storageBuffer" || extentResource.ThreeSampler is { IsTarget: true } || (threeRaster || postImageExtent) && extentResource.Kind=="texture2D" || threeRaster && extentResource.Kind=="depth2D")
                     &&node.Type==ShaderValueType.Float2&&node.Semantic==ShaderSemantic.None,"SHADER_BUFFER_TEXEL_RESOURCE");
                 Count(resources![node.Name!].HasTexelLevel ? 1 : 0);
                 if (node.Arguments.Length == 1)
@@ -1083,9 +1083,9 @@ internal static class ShaderValidation
                 Count(texelResource.HasTexelLevel ? 2 : 1);
                 if (node.Arguments.Length == 2)
                     Require(A(1).Type == ShaderValueType.Float && A(1).Semantic == ShaderSemantic.None, "SHADER_BUFFER_TEXEL_LOD");
-                Require((texelResource.Kind=="storageBuffer" && texelResource.Semantic==ShaderSemantic.None ||
+                Require((threeRaster && texelResource.Kind=="depth2D" || (texelResource.Kind=="storageBuffer" && texelResource.Semantic==ShaderSemantic.None ||
                     texelResource.ThreeSampler is { IsTarget: true } ||
-                    threeRaster && texelResource.Kind=="texture2D") && texelResource.Type==ShaderValueType.Float4 &&
+                    threeRaster && texelResource.Kind=="texture2D") && texelResource.Type==ShaderValueType.Float4) &&
                     node.Type==ShaderValueType.Float4&&node.Semantic==ShaderSemantic.None,"SHADER_BUFFER_TEXEL_RESOURCE");
                 Require(A(0).Type==ShaderValueType.Float2&&A(0).Semantic==ShaderSemantic.None,"SHADER_BUFFER_TEXEL_COORDINATE");break;
             case ShaderOperation.SampleImageImplicit:
@@ -1230,7 +1230,7 @@ internal static class ShaderValidation
             }
             if (resource.Kind != "storageBuffer" || !Enum.IsDefined(sampler.Storage) || (sampler.IsTarget && sampler.FlipRows) ||
                 (sampler.Storage is ThreeImageStorage.R16Float or ThreeImageStorage.TargetHalf) != resource.NumericTexture.HalfFloat ||
-                sampler.Sampler.MipFilter != TextureMipFilter.None && resource.NumericTexture.MipFilter == TextureMipFilter.None)
+                !sampler.IsTarget && sampler.Sampler.MipFilter != TextureMipFilter.None && resource.NumericTexture.MipFilter == TextureMipFilter.None)
                 throw ShaderErrors.Fail("SHADER_RESOURCE_DECLARATION", "The Three image sampler must match its uploaded numerical storage layout.", actual: resource.Name);
         }
     }

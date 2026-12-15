@@ -88,8 +88,9 @@ public sealed class PostShaderPackage
         }
         ValidateReflection(System.Text.Encoding.UTF8.GetString(reflection),color,program.Resources.ToArray(),storageCompute,program.ComputePairOutputs is not null,limit,
             program.ComputePairOutputs is { } outputs ? outputs.Ordered().Length - 2 : 0, PostImageSampling.Names(program),
-            program.ThreeComparisonDepthNames, color && !storageCompute && ColorShaderAuthoring.CanPackDisplay(program));
-        var asset=SpirvAsset.Decode(binary,5,path,limit);return new(path,m,asset,program,owned){MapsDisplayDepth=mapsDisplayDepth};
+            program.ThreeComparisonDepthNames, color && !storageCompute && ColorShaderAuthoring.CanPackDisplay(program), program.FullscreenFragment,
+            color && !storageCompute && ColorShaderAuthoring.VectorOutput(program));
+        var asset=SpirvAsset.Decode(binary,program.FullscreenFragment ? 4u : 5u,path,limit);return new(path,m,asset,program,owned){MapsDisplayDepth=mapsDisplayDepth};
     }
     public static string Hash(ReadOnlySpan<byte> bytes)=>Convert.ToHexStringLower(SHA256.HashData(bytes));
     public static string ComputeKey(PostShaderManifest m)=>Hash(System.Text.Encoding.UTF8.GetBytes(string.Join('\n',new[]{m.SchemaVersion.ToString(System.Globalization.CultureInfo.InvariantCulture),m.CompilerId,m.CompilerSha256,m.Target,m.Profile,m.BindingAbi,m.SourceEntry,m.BinaryEntry,m.IrSha256,m.SourceSha256,m.BinarySha256,m.ReflectionSha256})));
@@ -98,7 +99,7 @@ public sealed class PostShaderPackage
         => ValidateReflection(json,color,resources,storageCompute,pairedCompute,maximumBytes,0, [], null);
 
     private static void ValidateReflection(string json,bool color,ShaderResourceBinding[]? resources,bool storageCompute,bool pairedCompute,
-        long maximumBytes,int extras,string[] imageSamplers,IReadOnlySet<string>? depthComparisons,bool displayPack=false)
+        long maximumBytes,int extras,string[] imageSamplers,IReadOnlySet<string>? depthComparisons,bool displayPack=false, bool fullscreenFragment=false, bool vectorOutput=false)
     {
         if(pairedCompute&&(!color||!storageCompute))throw new RenderContractException("POST_DESCRIPTOR");
         if(System.Text.Encoding.UTF8.GetByteCount(json)>maximumBytes)throw new RenderContractException("POST_REFLECTION_SIZE");
@@ -106,7 +107,10 @@ public sealed class PostShaderPackage
         {
             using var doc=JsonDocument.Parse(json);var root=doc.RootElement;var entries=root.GetProperty("entryPoints");
             if(entries.GetArrayLength()!=1)throw new RenderContractException("POST_ENTRY");var entry=entries[0];
-            if(entry.GetProperty("name").GetString()!="authoredMain"||entry.GetProperty("stage").GetString()!="compute"||!entry.GetProperty("threadGroupSize").EnumerateArray().Select(v=>v.GetInt32()).SequenceEqual(new[]{8,8,1}))throw new RenderContractException("POST_ENTRY");
+            if (entry.GetProperty("name").GetString() != "authoredMain" ||
+                entry.GetProperty("stage").GetString() != (fullscreenFragment ? "fragment" : "compute") ||
+                !fullscreenFragment && !entry.GetProperty("threadGroupSize").EnumerateArray().Select(v => v.GetInt32()).SequenceEqual(new[] { 8, 8, 1 }))
+                throw new RenderContractException("POST_ENTRY");
             int resourceCount=resources?.Length??0;
             bool motion=resources?.Any(r=>r.Kind==RenderMotionSampling.Kind)==true;int identityExtra=resources?.Count(r=>r.Kind==RenderIdentitySampling.Kind)??0,shadowExtra=resources?.Any(r=>RenderShadowSampling.IsCascaded(r.Kind))==true?3:0;bool cube=resources?.Any(r=>r.Kind=="textureCube")==true;
             var parameters=root.GetProperty("parameters");if(parameters.GetArrayLength()!=(color?6:3)+resourceCount+(motion?1:0)+identityExtra+shadowExtra+(cube?1:0)+extras+imageSamplers.Length||parameters.EnumerateArray().Select(p=>p.GetProperty("name").GetString()).Distinct(StringComparer.Ordinal).Count()!=parameters.GetArrayLength())throw new RenderContractException("POST_DESCRIPTOR");
@@ -180,7 +184,14 @@ public sealed class PostShaderPackage
                 var p=parameters[i+(color?1:0)];var b=p.GetProperty("binding");var t=p.GetProperty("type");
                 string name=i switch{0=>"inputValues",1=>"outputValues",2=>"uniformValues",_=>pairedCompute?"secondOutputValues":"auxValues"};
                 if(p.GetProperty("name").GetString()!=name||b.GetProperty("kind").GetString()!="descriptorTableSlot"||b.GetProperty("index").GetInt32()!=i+1||(b.TryGetProperty("space",out var space)&&space.GetInt32()!=0)||t.GetProperty("kind").GetString()!="resource"||t.GetProperty("baseShape").GetString()!="structuredBuffer")throw new RenderContractException("POST_DESCRIPTOR");
-                Scalar(t.GetProperty("resultType"),i==1&&(resourceCount>0||storageCompute)||(pairedCompute||displayPack)&&i==3?"uint32":"float32");
+                var element = t.GetProperty("resultType");
+                if (i == 1 && vectorOutput)
+                {
+                    if (element.GetProperty("kind").GetString() != "vector" || element.GetProperty("elementCount").GetInt32() != 4)
+                        throw new RenderContractException("POST_DESCRIPTOR");
+                    element = element.GetProperty("elementType");
+                }
+                Scalar(element,i==1&&(resourceCount>0||storageCompute)||(pairedCompute||displayPack)&&i==3?"uint32":"float32");
                 string? access=t.TryGetProperty("access",out var a)?a.GetString():null;
                 if(i==1||(pairedCompute||displayPack)&&i==3?access!="readWrite":access is not null and not "read")throw new RenderContractException("POST_ACCESS");
                 var slots=t.GetProperty("sizes");if(slots.GetArrayLength()!=1||slots[0].GetProperty("kind").GetString()!="descriptorTableSlot"||slots[0].GetProperty("value").GetInt32()!=1)throw new RenderContractException("POST_DESCRIPTOR");

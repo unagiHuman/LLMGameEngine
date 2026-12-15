@@ -776,15 +776,22 @@ public sealed unsafe partial class ForwardRenderer
             // The multisample view has no object-ID attachment.
             clears[1] = new() { DepthStencil = new(1, 0) };
             clearCount = 2;
+            if (RecordingViewResolve.ColorCount > 0)
+            {
+                clearCount = (uint)RecordingViewResolve.ColorCount + 1;
+                for (int i = 1; i < clearCount - 1; i++) clears[i] = clears[0];
+                clears[clearCount - 1] = new() { DepthStencil = new(1, 0) };
+            }
         }
-        uint width = depthOnly ? (uint)_recordingRenderView!.Key.Width : _recordingRenderView?.Raster?.Width ?? _renderWidth;
-        uint height = depthOnly ? (uint)_recordingRenderView!.Key.Height : _recordingRenderView?.Raster?.Height ?? _renderHeight;
+        uint width = _recordingRenderView is { } view ? (uint)view.Key.Width : _renderWidth;
+        uint height = _recordingRenderView is { } targetView ? (uint)targetView.Key.Height : _renderHeight;
         var outputViewport = _recordingOutputViewport;
         var area = outputViewport is null ? new Rect2D(new(0,0), new(width,height)) : VkRect(outputViewport.Scissor);
         var framebuffer = outputViewport is not null ? _forwardFramebuffer : _recordingRenderView?.Framebuffer ?? _forwardFramebuffer;
         var renderPass = outputViewport is not null ? (outputViewport.Overlay ? _overlayForwardPass : _forwardPass) : _recordingRenderView?.Pass ?? _forwardPass;
         int setupTiming = _recordMainDrawProfile ? BeginGpuProfileDetail("main-attachments-begin") : -1;
         var pass=new RenderPassBeginInfo{SType=StructureType.RenderPassBeginInfo,RenderPass=renderPass,Framebuffer=framebuffer,RenderArea=area,ClearValueCount=clearCount,PClearValues=clears};_vk.CmdBeginRenderPass(_command,in pass,SubpassContents.Inline);
+        if (_recordingRenderView?.Clear is { } clearPlanes) ClearThreeView(clearPlanes, area);
         EndGpuProfileDetail(setupTiming);
         if (_recordingRenderView?.SkipReason is not null ||
             (_gpuProfileActive && _profileColorExperiment == "empty-view" &&
@@ -807,6 +814,7 @@ public sealed unsafe partial class ForwardRenderer
                 ReportThreeDepthPrepassSkip("ordered scene passes", "explicit Three draw and attachment order");
             RecordThreeScenePasses(input, frame, instances, threeSequence, prepassView, ref draws, ref instanceDraws);
             RecordForwardUi(uiCount, ref draws);
+            if (!RecordingSeparateView) RecordMsaaGuideResolve();
             _vk.CmdEndRenderPass(_command);
             return;
         }
@@ -888,8 +896,11 @@ public sealed unsafe partial class ForwardRenderer
     {
         var scene = input.Scene;
         int visible = ForwardGeometryVisibleCount;
-        foreach (uint mask in sequence.Masks)
+        for (int layer = 0; layer < sequence.Masks.Length; layer++)
         {
+            uint mask = sequence.Masks[layer];
+            if (sequence.Clears?[layer] is { } clear)
+                ClearThreeView(clear, new Rect2D(default, new(_renderWidth, _renderHeight)));
             Pipeline current = default;
             if (scene.Camera.ThreeRenderOrder)
             {
@@ -1439,7 +1450,7 @@ public sealed unsafe partial class ForwardRenderer
         }
         if(barrier.ResourceId=="readback")
         {if(barrier.NextAccess=="host-read"){var memory=new MemoryBarrier{SType=StructureType.MemoryBarrier,SrcAccessMask=AccessFlags.TransferWriteBit,DstAccessMask=AccessFlags.HostReadBit};_vk.CmdPipelineBarrier(_command,PipelineStageFlags.TransferBit,PipelineStageFlags.HostBit,0,1,in memory,0,null,0,null);_executedBarriers.Add(new(barrier,0,_readback.Handle.Handle,(uint)PipelineStageFlags.TransferBit,(uint)PipelineStageFlags.HostBit,(uint)AccessFlags.TransferWriteBit,(uint)AccessFlags.HostReadBit,"vkCmdPipelineBarrier-memory"));}else _executedBarriers.Add(new(barrier,0,_readback.Handle.Handle,(uint)Stage(barrier.SourceStage),(uint)Stage(barrier.DestinationStage),(uint)Mask(barrier.SourceMask),(uint)Mask(barrier.DestinationMask),"undefined-buffer-write-after-completed-fence: no prior access dependency"));return;}
-        NativeImage image=barrier.ResourceId switch{"shadow"=>shadow.Image,LocalShadowResource=>_activeLocalShadows!.Image!,"color" or "opaque-color"=>_color,"fxaa-output"=>_defaultFxaaOutput??throw new RenderContractException("FORWARD_FXAA_NOT_CONFIGURED"),"depth"=>_depth,"transmission-depth" or "transmission-depth-copy"=>_transmissionDepth??throw new RenderContractException("MATERIAL_TRANSMISSION_DEPTH_NOT_CONFIGURED"),"opaque-depth"=>_opaqueDepth??throw new RenderContractException("MATERIAL_OPAQUE_DEPTH_NOT_CONFIGURED"),"opaque-color-copy"=>_opaqueColorCopy??throw new RenderContractException("MATERIAL_OPAQUE_COLOR_NOT_CONFIGURED"),"objectId"=>_ids,"transparent-motion" or "transparent-guide" or "transparent-coverage" or "transparent-color"=>TransparentTemporalImage(barrier.ResourceId),"surface-data"=>_surfaceData??throw new RenderContractException("SURFACE_DATA_NOT_CONFIGURED"),_=>throw new RenderContractException("GRAPH_BACKEND_RESOURCE")};var src=Stage(barrier.SourceStage);var dst=Stage(barrier.DestinationStage);var srcAccess=Mask(barrier.SourceMask);var dstAccess=Mask(barrier.DestinationMask);
+        NativeImage image=barrier.ResourceId switch{"shadow"=>shadow.Image,LocalShadowResource=>_activeLocalShadows!.Image!,"color" or "opaque-color"=>_color,"fxaa-output"=>_defaultFxaaOutput??throw new RenderContractException("FORWARD_FXAA_NOT_CONFIGURED"),"depth"=>_depth,"transmission-depth" or "transmission-depth-copy"=>_transmissionDepth??throw new RenderContractException("MATERIAL_TRANSMISSION_DEPTH_NOT_CONFIGURED"),"opaque-depth"=>_opaqueDepth??throw new RenderContractException("MATERIAL_OPAQUE_DEPTH_NOT_CONFIGURED"),"opaque-color-copy"=>_opaqueColorCopy??throw new RenderContractException("MATERIAL_OPAQUE_COLOR_NOT_CONFIGURED"),"objectId"=>_ids,"transparent-motion" or "transparent-guide" or "transparent-coverage" or "transparent-color"=>TransparentTemporalImage(barrier.ResourceId),"surface-data"=>_surfaceData??throw new RenderContractException("SURFACE_DATA_NOT_CONFIGURED"),_=>throw new RenderContractException("GRAPH_BACKEND_RESOURCE")};var src=EffectStage(barrier.SourceStage);var dst=EffectStage(barrier.DestinationStage);var srcAccess=Mask(barrier.SourceMask);var dstAccess=Mask(barrier.DestinationMask);
         if(barrier.ResourceId is "depth" or "transmission-depth" && barrier.BeforePass=="transparent-pass")
         {dst|=PipelineStageFlags.EarlyFragmentTestsBit|PipelineStageFlags.LateFragmentTestsBit;dstAccess|=AccessFlags.DepthStencilAttachmentReadBit;}
         if (UsesForwardPostShadows && barrier.ResourceId == LocalShadowResource && barrier.NextAccess == "sampled-read")

@@ -113,7 +113,8 @@ public static partial class THREE
                 commands.Clear();
                 requestedCube = null;
                 activeTarget = null;
-                clearRequested = false;
+                clearRequested = depthClearRequested = false;
+                colorClears = null;
                 composerSelection = null;
                 double? oldTime = Clock.FrameMilliseconds;
                 Clock.FrameMilliseconds = milliseconds;

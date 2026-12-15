@@ -108,6 +108,10 @@ public static class ColorShaderReplacement
             var before=differences[0].First;var after=differences[0].Second;
             if(before.Id!=after.Id||before.Kind!="shader"||after.Kind!="shader"||before.Shader is null||after.Shader is null)
                 return Reject("COLOR_SHADER_REPLACEMENT_COLOR_PASS_REQUIRED");
+            // The in-place candidate recorder owns a compute-only scratch
+            // pipeline. Rebuild the generation for a fullscreen raster plan.
+            if (accepted.Passes.Concat(candidate.Passes).Any(p => p.Shader?.Program.FullscreenFragment == true))
+                return Reject("COLOR_SHADER_REPLACEMENT_FULLSCREEN_REBUILD");
             bool Simple(ColorPassDefinition p)=>
 #if SHADER_DEVELOPMENT_WORKER
                 p.Shader!.Program.Resources.All(r=>r.Kind is "colorBuffer" or "storageBuffer" or "texture2D" or "depth2D")
