@@ -419,6 +419,9 @@ public static partial class MaterialShaderAuthoring
                     : classic is { } classicModel
                         ? ClassicLightingExpression(fragment, vertex, classicModel)
                         : ";\n float3 linear=(forwardEnvironmentSurface(base,metallic,rough,n,i.world,engineHdrPlane)+_engineAuthoredSurface.emission";
+                // Film.w carries the strength before texture modulation on the Three anisotropic variant.
+                if (UsesThreeAnisotropy(fragment))
+                    forwardLight = Once(forwardLight, "i.uv, anisoDirection,", "i.uv, film.w > 0 ? anisoDirection : float2(0),");
                 if (threePbr)
                     forwardLight = physical
                         ? forwardLight.Replace("engineHdrPlane, 1, f0,", "engineHdrPlane, _engineAuthoredSurface.threePbrFactors.x, f0,", StringComparison.Ordinal)
@@ -568,9 +571,10 @@ public static partial class MaterialShaderAuthoring
     {
         if (UsesThreeBackdrop(fragment)) source = ThreeBackdropLighting(source);
         if (!physical) return source;
+        string extras = MaterialEnvironmentShader.LoadEnvironmentBrdf("forward-physical-extras.slang");
+        if (UsesThreeAnisotropy(fragment)) (source, extras) = ThreeAnisotropicLighting(source, extras);
         return "#define ENGINE_STANDARD_PHYSICAL 1\n#define ENGINE_STANDARD_EXTRAS 1\n#define ENGINE_STANDARD_SHEEN 1\n"
-            + source.Replace("#include \"forward-physical-extras.slang\"",
-                MaterialEnvironmentShader.LoadEnvironmentBrdf("forward-physical-extras.slang"), StringComparison.Ordinal);
+            + source.Replace("#include \"forward-physical-extras.slang\"", extras, StringComparison.Ordinal);
     }
 
     private static readonly Lazy<string> GlslLitEnvironmentSource = new(() =>

@@ -7,6 +7,24 @@ public static partial class MaterialShaderAuthoring
     internal const string ThreePhysicalMarker = "pL_";
     internal const string ThreeSoftPhysicalMarker = ThreeSoftSpotMarker + "P";
     internal const string ThreeBackdropMarker = "vB_";
+    internal const string ThreeAnisotropyFactors = "threeAnisotropyFactors";
+    private static bool UsesThreeAnisotropy(ShaderProgram program) => UsesThreePhysicalLighting(program) &&
+        program.Parameters.Any(p => p.Kind == "uniform" && p.Name == ThreeAnisotropyFactors);
+
+    internal static (string Lighting, string Extras) ThreeAnisotropicLighting(string source, string extras)
+    {
+        // r180 caps correlated visibility at grazing angles. It also selects
+        // the anisotropic BRDF per material, even for texels with zero strength.
+        // A zero frame still falls back to ordinary GGX for degenerate UVs.
+        const string visibility = "return distribution * (.5 / max(gv + gl, 1e-6));";
+        const string branch = "if (extras.anisotropy > 0)";
+        if (!extras.Contains(visibility, StringComparison.Ordinal) || !source.Contains(branch, StringComparison.Ordinal))
+            throw new RenderContractException("THREE_PHYSICAL_LIGHT_SOURCE", "Anisotropic GGX");
+        // The clearcoat's isotropic GGX uses the same expression in a different include.
+        return (source.Replace(branch, "if (any(extras.tangent != 0) || any(extras.bitangent != 0))", StringComparison.Ordinal),
+            extras.Replace(visibility, "return distribution * (.5 / max(gv + gl, .5));", StringComparison.Ordinal));
+    }
+
     private static bool UsesThreeBackdrop(ShaderProgram program) =>
         HasOutputFog(program) && program.EntryPoint.Contains(ThreeBackdropMarker, StringComparison.Ordinal);
 

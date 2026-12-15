@@ -99,7 +99,12 @@ public sealed unsafe partial class ForwardRenderer
             _gpuSkins.Remove(id);
         }
         if (meshes.Length == 0) return;
-        if ((_usesMotion || _pipelinePaths?.ColorPipeline?.Composition?.Profile.HasForwardTaa == true) &&
+        if (UsesForwardTaa)
+            throw new RenderContractException("GPU_SKIN_MOTION_LAYOUT_REQUIRED",
+                $"Forward TAA cannot reproject GPU skinning or morph motion on mesh '{meshes[0].Id}'. " +
+                "In game-three keep TemporalAntialiasing unset and use WebGLRenderer antialias (FXAA or MSAA). " +
+                "Previous deformed positions require the deferred deformation motion layout.");
+        if (_usesMotion &&
             (motion is null || _pipelinePaths?.ColorPipeline?.Deferred?.Layout.UsesDeformationMotion != true))
             throw new RenderContractException("GPU_SKIN_MOTION_LAYOUT_REQUIRED", "Use the deferred deformation motion layout and its previous-world input.");
         foreach (var mesh in meshes)
