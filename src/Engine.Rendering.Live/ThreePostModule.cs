@@ -326,6 +326,7 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
         var graph = ThreeGlslMath.Graph();
         var output = Compile(graph, GlslInputs.ThreeQuad(graph, numerical: false, draw.Material!.FullscreenDepth, draw.Material.uniforms), draw,
             encodeForDisplay: encoding == ColorOutputEncoding.DisplaySrgb, targetType);
+        graph.UseThreePostBuffers(name => renderer.CanReadPostBuffer(draw, name));
         return graph.Build(draw.Id, GlslOutputs.Color(graph, output, encoding));
     }
 

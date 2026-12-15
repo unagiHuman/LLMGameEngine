@@ -96,6 +96,8 @@ public sealed unsafe partial class ForwardRenderer
         {
             var storage = _threeDataImages[key].Storage;
             var image = storage.Image;
+            string? timing = RecordingGpuWork && writer != "extract-pass" ? "target-copy/" + key.Resource : null;
+            if (timing != null) BeginGpuWork(timing, statistics: false);
             const PipelineStageFlags readers = PipelineStageFlags.VertexShaderBit |
                 PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit;
             // Overwrite the complete pyramid. Wait for previous readers even though
@@ -120,15 +122,18 @@ public sealed unsafe partial class ForwardRenderer
                 var buffer = _pipelineBuffers[key.Resource];
                 FiniteValidationBarrier(buffer, PipelineStageFlags.AllCommandsBit, PipelineStageFlags.TransferBit,
                     AccessFlags.MemoryWriteBit, AccessFlags.TransferReadBit);
+                if (timing != null) BeginGpuWork("buffer-to-image/" + key.Resource, statistics: false);
                 fixed (BufferImageCopy* regions = storage.Copies)
                     _vk.CmdCopyBufferToImage(_command, buffer.Handle, image.Handle, ImageLayout.TransferDstOptimal,
                         (uint)storage.Copies.Length, regions);
+                if (timing != null) EndGpuWork("buffer-to-image/" + key.Resource, -1);
                 FiniteValidationBarrier(buffer, PipelineStageFlags.TransferBit, PipelineStageFlags.AllCommandsBit,
                     AccessFlags.TransferReadBit, AccessFlags.MemoryWriteBit);
             }
             if (storage.GenerateMips && image.MipLevels > 1) RecordLinearMips(image);
             Transition(image, ImageLayout.TransferDstOptimal, ImageLayout.ShaderReadOnlyOptimal,
                 PipelineStageFlags.TransferBit, readers, AccessFlags.TransferWriteBit, AccessFlags.ShaderReadBit);
+            if (timing != null) EndGpuWork(timing, -1);
         }
     }
 

@@ -644,6 +644,29 @@ internal static partial class Program
             Check("three-target-filter", targetSampler.MinFilter == TextureFilter.Nearest &&
                 targetSampler.MagFilter == TextureFilter.Linear && targetSampler.MipFilter == TextureMipFilter.None,
                 "Independent minification and magnification without mips.");
+            var postTarget = new THREE.WebGLRenderTarget(32, 16, new() { type = THREE.FloatType });
+            var postGraph = ThreeGlslMath.Graph();
+            var postCompiler = GlslInputs.ThreeQuad(postGraph, false, 0, new());
+            foreach (var name in new[] { "simple", "retained", "sized", "raw", "gradient" })
+            {
+                var sample = postGraph.ThreeTargetImage(name, postTarget.texture, color: true);
+                sample.ThreeTarget = true;
+                postCompiler.BindResource(name, sample);
+            }
+            var postResult = postCompiler.CompilePass("""
+                uniform sampler2D simple, retained, sized, raw, gradient;
+                void main() {
+                    vec2 uv = vec2(0.25);
+                    gl_FragColor = texture2D(simple, uv) + texture2D(retained, uv)
+                        + vec4(vec2(textureSize(sized, 0)), 0., 0.) + texelFetch(raw, ivec2(0), 0)
+                        + textureGrad(gradient, uv, vec2(0.1), vec2(0.2));
+                }
+                """);
+            postGraph.UseThreePostBuffers(name => name != "retained");
+            var bufferProgram = postGraph.Build("postBuffer", GlslOutputs.Color(postGraph, postResult));
+            Check("three-post-buffer", bufferProgram.Resources.Where(r => r.ThreeSampler == null)
+                .Select(r => r.Name).SequenceEqual(["simple"]) && ColorShaderAuthoring.Generate(bufferProgram).Success,
+                "Only ordinary reads of eligible float targets use the color buffer.");
             foreach (bool generate in new[] { false, true })
             {
                 targetTexture.generateMipmaps = generate;

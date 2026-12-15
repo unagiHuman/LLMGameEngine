@@ -65,6 +65,28 @@ internal static class ThreeHardwareSampling
 
 public sealed partial class ShaderGraphBuilder
 {
+    // Full-size float color passes already write a tightly packed RGBA32F
+    // buffer. Ordinary single-level samples can read it directly. Decide after
+    // GLSL lowering so textureSize, texelFetch and gradients keep their image ABI.
+    internal void UseThreePostBuffers(Func<string, bool> eligible)
+    {
+        var candidates = resources.Values.Where(r => r.ThreeSampler is { Storage: ThreeImageStorage.ColorTarget }
+            && eligible(r.Name)).Select(r => r.Name).ToHashSet(StringComparer.Ordinal);
+        if (candidates.Count == 0) return;
+        foreach (var node in nodes) Check(node);
+        foreach (var function in graphFunctions.Values)
+            foreach (var node in function.NodeData) Check(node);
+        foreach (string name in candidates)
+            resources[name] = resources[name] with { ThreeSampler = null };
+
+        void Check(ShaderNode node)
+        {
+            if (node.Name is not null && node.Operation is ShaderOperation.SampleImageImplicit
+                or ShaderOperation.BufferExtent or ShaderOperation.SampleBufferTexel)
+                candidates.Remove(node.Name);
+        }
+    }
+
     internal ShaderSampled2D ThreeTargetImage(string name, THREE.RenderTargetTexture texture, bool color = false)
     {
         bool half = texture.Target.type == THREE.HalfFloatType;
