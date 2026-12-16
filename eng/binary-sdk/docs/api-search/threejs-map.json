@@ -796,15 +796,13 @@
     {
       "category": "Renderer",
       "name": "antialias",
-      "engine": "RenderTargetProfile.WithMsaa / RenderPipelineSettings.Msaa",
-      "difference": "Three.js の antialias: true に対応する選択は Windows Vulkan Forward の4サンプル。game-skeleton の既定は FXAA。MSAA を選ぶと既定 FXAA を外し、両方を明示すると診断を返す。",
-      "example": "using Engine.Rendering;\nusing Engine.Rendering.Vulkan;\nvar profile = RenderTargetProfile.WindowsForwardFxaa.WithMsaa(RenderMsaaSamples.Four);\n_ = profile;",
+      "engine": "Engine.Three.THREE.WebGLRendererParameters.antialias",
+      "difference": "省略時と false は画面 AA なし。true なら端末に応じて画面を 4×、2×、1× の順に選ぶ。Composer を含む中間の描画先は各 WebGLRenderTarget.samples に従う。FXAA は ShaderPass(PostShaders.FXAAShader) で明示する。",
+      "example": "using Engine.Three;\nvar renderer = new THREE.WebGLRenderer(new() { antialias = true });\n_ = renderer;",
       "refs": [
-        "M:Engine.Rendering.Vulkan.RenderTargetProfile.WithMsaa(Engine.Rendering.RenderMsaaSamples)",
-        "P:Engine.Rendering.RenderPipelineSettings.Msaa"
+        "P:Engine.Three.THREE.WebGLRendererParameters.antialias"
       ],
-      "noEquivalent": false,
-      "examplePath": "examples/forward-msaa/README.md"
+      "noEquivalent": false
     },
     {
       "category": "Shader",
@@ -1933,7 +1931,7 @@
       "category": "Renderer",
       "name": "MSAA / WebGLRenderTarget.samples",
       "engine": "RenderPipelineSettings.Msaa / RenderMsaaSamples",
-      "difference": "Windows Forward の主ビューには2・4・8サンプル。追加の 2D ビューは対応する MSAA を個別指定できる。RenderCubeCapture は1サンプルで描く。同じ出力を共有する viewport は併用できない。HDR 色は線形平均、深度・ID・材質ガイドは sample 0。 [AA の費用と比較方法](render-performance.md#antialiasing-cost)。",
+      "difference": "Windows Forward の主ビューには2・4・8サンプル。追加の 2D ビューは対応する MSAA を個別指定できる。RenderCubeCapture は1サンプルで描く。Three の画面を共有するカメラは最後にまとめて解決する。HDR 色は線形平均、参照する深度・ID・材質ガイドは sample 0。 [AA の費用と比較方法](render-performance.md#antialiasing-cost)。",
       "example": "using Engine.Rendering;\n_ = new RenderPipelineSettings(1920, 1080, 1920, 1080) { Msaa = RenderMsaaSamples.Four };",
       "refs": [
         "P:Engine.Rendering.RenderPipelineSettings.Msaa",

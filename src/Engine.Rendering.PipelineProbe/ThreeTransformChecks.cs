@@ -7,6 +7,7 @@ internal static partial class Program
 {
     private static void CheckThreeTransforms()
     {
+        CheckThreeScreenSamples();
         CheckThreeMixedValues();
         CheckThreeMorphValues();
         CheckThreeExhibitMaterials();

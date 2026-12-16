@@ -14,8 +14,8 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
     private THREE.ThreeDraw Final => Draws[^1];
     public RenderBudgetPolicy RenderBudget { get; } = THREE.CurrentDataBudget ??
         new(nativeBytes: 768L << 20, inputBytes: 16L << 20);
-    public RenderMsaaSamples Msaa => (RenderMsaaSamples)(Draws[renderer.MainDrawIndex].Target?.samples ?? renderer.ScreenSamples);
-    public bool EnableFxaa => !renderer.HasComposer && Msaa == RenderMsaaSamples.Disabled && (renderer.Antialias ?? true);
+    public RenderMsaaSamples Msaa => (RenderMsaaSamples)renderer.MainSamples;
+    public bool EnableFxaa => renderer.ImplicitFxaa;
     public RenderHdrColorFormat HdrColor => renderer.HasComposer ? RenderHdrColorFormat.Rgba16Float :
         Draws[renderer.MainDrawIndex].Target?.type switch
     {

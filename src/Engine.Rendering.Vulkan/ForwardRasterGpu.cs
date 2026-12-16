@@ -26,7 +26,8 @@ public sealed unsafe partial class ForwardRenderer
     {
         depth = false;
         if (!_independentBlendEnabled || UsesForwardSurfaceData || UsesForwardTaa || _usesMotion ||
-            _rasterOutputs.Length != 0 || IsDeferred || _outputViews.Count != 0) return false;
+            _rasterOutputs.Length != 0 || IsDeferred ||
+            (_outputViews.Count != 0 && Msaa == RenderMsaaSamples.Disabled)) return false;
         foreach (var pass in graph.Passes)
             foreach (var access in pass.Accesses)
             {

@@ -18,6 +18,8 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `RedFormat / DataTexture / WebGLRenderTarget` | `Engine.Three.THREE.DataTexture / Engine.Three.THREE.WebGLRenderTarget` | 入力は 1 成分。byte、float、IEEE binary16 の ushort を受ける。数値ターゲットは固定の fullscreen prepass に限る。shader で .r を読む。 | [C#](#example-50) |
 | `WebGLRenderTarget.generateMipmaps / LinearMipmapLinearFilter / RepeatWrapping` | `Engine.Three.THREE.WebGLRenderTargetOptions` | Windows Forward では RGBA 描画先の texture.generateMipmaps と mip 用の minFilter を対で指定すると、MSAA 解決後の色から mip を作る。textureLod で段を指定できる。GPU サンプラーで minFilter と magFilter、wrapS と wrapT を独立に指定できる（clamp、repeat、mirrored repeat）。MRT は出力ごとに mip を作る。追加ビューと mip 付き数値・後処理の setSize 後はそのフレームで再描画する。単一色・非 MSAA の途中再開では深度と色の原寸を復元し、合成後に mip を更新する。主カメラ前の数値 FullScreenQuad は先に描いたビューの色・深度を同じフレームで読める。数値ターゲットは両軸 RepeatWrapping にも対応。 | [C#](#example-51) |
 | `CanvasTexture / document.createElement / getContext` | `Engine.Three.THREE.CanvasTexture / Engine.Three.THREE.CanvasRenderingContext2D` | CPU の 2D canvas を sRGB の Cooked 画像として使う。パス、塗り、線、変換、クリップ、勾配と RGBA imageData に対応。 | [C#](#example-52) |
+| **Renderer** | | | |
+| `antialias` | `Engine.Three.THREE.WebGLRendererParameters.antialias` | 省略時と false は画面 AA なし。true なら端末に応じて画面を 4×、2×、1× の順に選ぶ。Composer を含む中間の描画先は各 WebGLRenderTarget.samples に従う。FXAA は ShaderPass(PostShaders.FXAAShader) で明示する。 | [C#](#example-53) |
 | **Environment and post** | | | |
 | `material.envMap` | `Engine.Three.THREE.MeshStandardMaterial` | game-three の標準材質では撮影した cube を材質ごとに指定できる。CubeCamera.update で描いてから使う。 | [C#](#example-78) |
 | **Geometry** | | | |
@@ -123,9 +125,6 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | **Shader** | | | |
 | `depthTexture / post-processing` | `GlslInputs.Post / ShaderGlslCompiler.CompilePost` | opaqueViewDepth は任意 UV の不透明線形深度（背景 1000000）。現在画素は vViewDepth・vWorldPosition・vSurfaceValid、視点は cameraPosition。半透明の奥の面を読む。 | [C#](#example-48) |
 | `DataTexture` | `ColorPipelineBuilder.DataTexture / ForwardRenderer.ReplaceDataTexture` | RGBA32F／RGBA16F の保持数値 field は `ColorPipelineBuilder.DataTexture`。mip 付き field は材質フラグメントで暗黙 LOD を使い、頂点・Compute・Post では明示 LOD を選ぶ。固定 RGBA8 画像は `Texture2DAsset` を Data とし、`glsl.BindResource(name, graph.Texture2D(name, ShaderSemantic.None))` と同名の `MaterialProgramBinding` の `textures` に渡す。post 画像には `PostTexture2D` と `ColorSampleBinding.Texture(asset)` を使う。[画像の結び付け](render-diagnostics.md#material_texture_binding)。 | [C#](#example-49) |
-| **Renderer** | | | |
-| `antialias` | `RenderTargetProfile.WithMsaa / RenderPipelineSettings.Msaa` | Three.js の antialias: true に対応する選択は Windows Vulkan Forward の4サンプル。game-skeleton の既定は FXAA。MSAA を選ぶと既定 FXAA を外し、両方を明示すると診断を返す。 | [C#](#example-53) |
-| **Shader** | | | |
 | `GLSL noise (snoise / fbm)` | `ShaderGlslCompiler.CompileMaterial` | valueNoise2/3 は [0, 1]。gradientNoise2/3、snoise（snoise2/3）、fbm4/6（各 2D/3D 版）は [-1, 1]。hash12/13/22/32/33 は成分ごとに [0, 1)。worley は距離で 0 ≤ F1 ≤ √2、F1 ≤ F2 ≤ √3.25。domainWarp2/3 は変位後の座標で、各成分の変位は [-abs(strength), abs(strength)]。 [SDK の関数表](glsl-noise-library.md)。 | [C#](#example-54) |
 | `Texture tiling / repetition` | `ShaderGlslCompiler.CompileMaterial` | textureNoTile は、repeat のテクスチャ 1 枚から回転・移動した 3 サンプルを読み、元の UV の勾配で LOD を統一する。 [SDK の関数表](glsl-noise-library.md)。 | [C#](#example-55) |
 | `dFdx / dFdy / fwidth / textureGrad` | `ShaderGlslCompiler.CompileMaterial` | Windows の opaque と半透明の材質フラグメントで使う。dFdx/dFdy/fwidth は float ベクトルの局所変数・式・swizzle に対応。textureGrad の RGBA8 は LOD 0。 [SDK の関数表](glsl-noise-library.md)。 | [C#](#example-56) |
@@ -213,7 +212,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `flat varying` | `ShaderGlslVarying.Flat` | Windows Forward のリンク済み GLSL。頂点・断片で flat を揃える。float と vec2/3/4 を先頭頂点の値で描く。 | [C#](#example-127) |
 | `alphaTest / discard + castShadow` | `ShaderGlslCompiler.CompileLitMaterial / ShadowDepthMode` | 通常の GLSL 材質で discard を書き、インスタンスの castShadow を有効にする。Coverage は depth 版で coverage と必要な頂点出力だけを評価する。新しいバイナリ骨組みは CoverageProjectedMip も選ぶ。光源の mip で穴の縁が変化する。 | [C#](#example-128) |
 | **Renderer** | | | |
-| `MSAA / WebGLRenderTarget.samples` | `RenderPipelineSettings.Msaa / RenderMsaaSamples` | Windows Forward の主ビューには2・4・8サンプル。追加の 2D ビューは対応する MSAA を個別指定できる。RenderCubeCapture は1サンプルで描く。同じ出力を共有する viewport は併用できない。HDR 色は線形平均、深度・ID・材質ガイドは sample 0。 [AA の費用と比較方法](render-performance.md#antialiasing-cost)。 | [C#](#example-129) |
+| `MSAA / WebGLRenderTarget.samples` | `RenderPipelineSettings.Msaa / RenderMsaaSamples` | Windows Forward の主ビューには2・4・8サンプル。追加の 2D ビューは対応する MSAA を個別指定できる。RenderCubeCapture は1サンプルで描く。Three の画面を共有するカメラは最後にまとめて解決する。HDR 色は線形平均、参照する深度・ID・材質ガイドは sample 0。 [AA の費用と比較方法](render-performance.md#antialiasing-cost)。 | [C#](#example-129) |
 | **Post-processing** | | | |
 | `TAARenderPass` | `RenderTargetProfile.WindowsForwardTaa / RenderAuthoringComposer.TemporalAntialiasing / SkeletonPostSettings.TemporalAntialiasing` | Windows Forward の主カメラは Halton 8 jitter、剛体とカメラの再投影、深度と近傍で制限した HDR 履歴を使う。RenderViews と主レイヤーを併用でき、追加ビューは未 jitter で描く。PreserveOnValueChange では材質・post の時間と照明値を毎フレーム変えても TAA 履歴が続く。骨組みで TAA を選ぶと既定で保持する。保持済みの主ビュー選別は非ジッター投影を使い、変形のない行の motion を再利用する。細かい葉の静止画では MSAA＋alpha-to-coverage も比較する。 [AA の費用と比較方法](render-performance.md#antialiasing-cost)。 | [C#](#example-130) |
 | **Unavailable: post and target** | | | |
@@ -954,13 +953,10 @@ var texture = new Engine.Three.THREE.CanvasTexture(canvas);
 
 `antialias`
 
-[ゲーム側の作例](../examples/forward-msaa/README.md)
-
 ```csharp
-using Engine.Rendering;
-using Engine.Rendering.Vulkan;
-var profile = RenderTargetProfile.WindowsForwardFxaa.WithMsaa(RenderMsaaSamples.Four);
-_ = profile;
+using Engine.Three;
+var renderer = new THREE.WebGLRenderer(new() { antialias = true });
+_ = renderer;
 ```
 
 ## Example 54
