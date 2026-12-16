@@ -110,6 +110,8 @@ function Get-SkeletonCanonicalHost([string]$Actual,[string]$Expected,[string]$Ki
 function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDirectory='', [switch]$PassThru) {
     # The last host before allocation sampling needs the new development Program.
     $beforeAllocationStats=$true
+    $beforeLiveHud=$true
+    $beforeLiveHudHashes=@{'Program.cs'='c737456636c3a675b73c1c385c0e6fb7dc1fa95b00f954966e26a763b711837b';'GameShell.cs'='cf791926797e8357c9f8589672df6c57764de87810b2f03fb5f8dd1bcc751d91'}
     $beforeAllocationStatsHashes=@{'Program.cs'='594735b7828adb861d4718d868c832bd3618c3038479aa74635aef0d5877369f';'GameShell.cs'='cf791926797e8357c9f8589672df6c57764de87810b2f03fb5f8dd1bcc751d91'}
     $beforeWindowResolution=$true
     $beforeWindowResolutionHashes=@{'Program.cs'='3472bba80559c552320ead95021d22e0dfd4d4cabf49f1d8ba4ab917f031f9a3';'GameShell.cs'='471e7708930f723fa7550b3f2dc94a6138096e49b3fbc025b0bb13428b31b277'}
@@ -204,6 +206,7 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
         if($canonical -cne $expected){$current=$false;$changedHostFiles+=$name}
         $canonicalHash=[Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($canonical)))
         if($canonicalHash -cnotin $beforeSessionOverlapHashes[$name]){$beforeSessionOverlap=$false}
+        if($canonicalHash -cne $beforeLiveHudHashes[$name]){$beforeLiveHud=$false}
         if($canonicalHash -cne $beforeAllocationStatsHashes[$name]){$beforeAllocationStats=$false}
         if($canonicalHash -cne $beforeInputReplayHashes[$name]){$beforeInputReplay=$false}
         if($canonicalHash -cne $beforeCommandProgressHashes[$name]){$beforeCommandProgress=$false}
@@ -247,7 +250,7 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
         if($hash -cne $session1bHashes[$name]){$session1b=$false}
         if($hash -cne $session1cHashes[$name]){$session1c=$false}
     }
-    $useCurrentDevelopmentHost=$beforeAllocationStats -or $beforeSessionOverlap -or $beforeInputReplay -or $beforeCommandProgress -or $beforeMemoryStats -or $beforeThreePresentation -or $beforeThreeDevice -or $beforeThreeAssets -or $privateCombined -or $beforePrivateCombined -or $beforeStartPresentMode -or $beforeProductTiming -or $beforeParallelStartup -or $beforeStartupSplit -or $beforeCombinedUpdate -or $beforeUpdateTiming -or $beforeCandidateReuse -or $beforeRetainedReload -or $beforeSetupAnalysis -or $beforeSetupDelta -or $beforeSetupTiming -or $beforeGlslControl
+    $useCurrentDevelopmentHost=$beforeLiveHud -or $beforeAllocationStats -or $beforeSessionOverlap -or $beforeInputReplay -or $beforeCommandProgress -or $beforeMemoryStats -or $beforeThreePresentation -or $beforeThreeDevice -or $beforeThreeAssets -or $privateCombined -or $beforePrivateCombined -or $beforeStartPresentMode -or $beforeProductTiming -or $beforeParallelStartup -or $beforeStartupSplit -or $beforeCombinedUpdate -or $beforeUpdateTiming -or $beforeCandidateReuse -or $beforeRetainedReload -or $beforeSetupAnalysis -or $beforeSetupDelta -or $beforeSetupTiming -or $beforeGlslControl
     if(-not $current -and -not $beforeCaptureReview -and -not $beforeWindowResolution -and -not $useCurrentDevelopmentHost -and -not $preRelease -and -not $previousSession -and -not $legacy -and -not $stage1 -and -not $stage3Timing -and -not $stage3Resize -and -not $stage3Prewarm -and -not $stage3Focus -and -not $stage3Resolution -and -not $session1b -and -not $session1c -and -not $beforeD1 -and -not $beforeFrameSample -and -not $beforeHdrColor){
         throw "GAME_DEV_REBUILD_REQUIRED: $($changedHostFiles -join ', ') differs from the current standard host outside its editable policy regions. The pair does not match a supported earlier host. $(Get-SkeletonHostRecovery)"
     }

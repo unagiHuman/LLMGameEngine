@@ -11,7 +11,7 @@ public sealed partial class RenderSceneBuilder
     private readonly bool verifyRetainedFrame =
         Environment.GetEnvironmentVariable("ENGINE_GPU_PROFILE_FULL_VALIDATION") == "1";
 
-    private sealed record RetainedFrameOptions(string CameraId, string? LightId, string Profile, bool Shadows,
+    private readonly record struct RetainedFrameOptions(string CameraId, string? LightId, string Profile, bool Shadows,
         bool Instanced, bool AuthorOrder);
 
     private sealed class RetainedFrame(RenderSceneFrame frame, RetainedFrameOptions options, bool canPatch,
@@ -119,7 +119,9 @@ public sealed partial class RenderSceneBuilder
                             }
                         attributeRows = null;
                     }
-                    rows[index] = ResolveFrameInstance(key.Id, edit, old.MeshIndex, old.MaterialIndex);
+                    // A registration change is topological and takes the full path above.
+                    // Keep this incarnation's identity without adding each pose to the weak table.
+                    rows[index] = CreateFrameInstance(key.Id, edit, old.MeshIndex, old.MaterialIndex, old.MotionIdentity);
                 }
                 changedRows.Add(index);
             }
@@ -158,7 +160,9 @@ public sealed partial class RenderSceneBuilder
             ReferenceEquals(oldScene.Meshes[instance.MeshIndex], scene.Meshes[instance.MeshIndex]) &&
             ConservativeMeshProof.Proves(scene.Meshes[instance.MeshIndex], instance.World, scene.Camera, clip, lightClip, normal);
         Func<ForwardInstance, Matrix4x4, Matrix4x4, Matrix4x4, bool> provePose = ProvePose;
-        foreach (int index in changedRows.Order())
+        var orderedRows = changedRows.ToArray();
+        Array.Sort(orderedRows);
+        foreach (int index in orderedRows)
         {
             var row = scene.Instances[index];
             // SetThreeBatchValues already validated attribute payloads. These checks use the invariant row fields.
@@ -173,7 +177,7 @@ public sealed partial class RenderSceneBuilder
         if (deviceBudget is not null)
             deviceBudget.ValidateInput(checked(RenderSceneBudget.OwnedInputBytes(scene) + previous.Frame.OwnedUiBytes));
 
-        return PublishRetainedPatch(previous.Frame, scene, binding, previous, changedMeshes.ToArray(), changedRows.Order().ToArray(), attributeRows);
+        return PublishRetainedPatch(previous.Frame, scene, binding, previous, changedMeshes.ToArray(), orderedRows, attributeRows);
     }
 
     private static bool SameBatchLayout(ForwardInstance row, InstanceEntry edit)

@@ -40,6 +40,10 @@ public sealed class UiLayer
 {
     internal UiLayer(int width, int height, UiImageQuad[] quads,RenderBudgetPolicy? deviceBudget=null)
     { Width = width; Height = height; Quads = Array.AsReadOnly(quads);DeviceBudget=deviceBudget; }
+    // Only the synchronous product HUD opts into a live coverage plane. Ordinary
+    // UiCanvas layers and Texture2DAsset snapshots never expose writable pixels.
+    internal byte[]? LiveCoverage { get; init; }
+    internal long CoverageRevision { get; set; }
     public RenderBudgetPolicy? DeviceBudget {get;}
     public int Width { get; }
     public int Height { get; }

@@ -25,6 +25,8 @@ public sealed unsafe partial class ForwardRenderer
     }
     private readonly ConditionalWeakTable<object, OpaqueDrawPlan> _opaqueDrawPlans = new();
 
+    private EffectStep LookupEffect(string id) => _effectSteps.Single(step => step.Id == id);
+
     private PipelinePassRecording[]? GetPipelineRecordingPlan(CompiledRenderGraph graph)
     {
         if (_fullFrameValidation || _legacyCpuPreparation) return null;

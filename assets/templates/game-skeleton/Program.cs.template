@@ -1459,7 +1459,10 @@ while (window.IsOpen)
         // The validated scene frame goes to the renderer as is, so unchanged meshes keep their validation.
         var allocations = productStats?.Allocations;
         using var preparation = allocations?.BeginPreparation();
-        var scene = game.SceneFrame(FrameWidth(),FrameHeight());
+        var scene = product is not null && releaseCaptureView is null && inputReplay is null && threaded is null
+            ? productStats is null ? game.PresentationSceneFrame(FrameWidth(), FrameHeight())
+                : productStats.SceneFrame(game, FrameWidth(), FrameHeight())
+            : game.SceneFrame(FrameWidth(),FrameHeight());
 #endif
         allocations?.EndScene();
 #if DEBUG
@@ -1763,7 +1766,8 @@ while (window.IsOpen)
             {
                 long presents = productStats.HasPresented ? 0 : (threaded?.Observation().PresentCount ?? synchronous!.Observation().PresentCount);
                 productStats.Add(Stopwatch.GetTimestamp(), presents, threaded?.Pending ?? 0);
-                game.ProductStatsText = productStats.HudText;
+                if ((threaded is not null || inputReplay is not null) && !productStats.HudText.SequenceEqual(game.ProductStatsText))
+                    game.ProductStatsText = productStats.HudText.ToString();
             }
         }
         if (devControl is not null && !devReady) {
@@ -2218,17 +2222,73 @@ internal sealed class SkeletonInputReplay(int ticks, SkeletonInputReplay.Event[]
     }
 }
 
+// Older generated games retain their original GameShell. Instance methods take
+// precedence over this adapter when the live-only fast path is available.
+internal static class SkeletonPresentationCompatibility
+{
+    internal static RenderSceneFrame PresentationSceneFrame(this GameShell game, int width, int height)
+        => game.SceneFrame(width, height);
+}
+
 internal sealed class SkeletonProductStats(double seconds, string presentMode)
 {
     private const double WarmupSeconds = 1;
-    private readonly List<double> intervals = [];
+    private readonly List<double> intervals = new(8192);
+    private double[] ordered = new double[8192];
+    private readonly char[] hud = new char[256];
+    private int hudLength;
     private long firstPresent, start, last, hudUpdated;
     private int threadedPeakPending;
     internal bool HasPresented => firstPresent != 0;
     internal bool Complete { get; private set; }
-    internal string? HudText { get; private set; }
+    internal ReadOnlySpan<char> HudText => hud.AsSpan(0, hudLength);
     internal RenderFrameAllocationStatistics? Allocations { get; private set; }
     private RenderFrameAllocationStatistics.Result allocationResult;
+
+    private WindowsTextRasterizer.WindowHud? windowHud;
+    private (int Width, int Height) hudExtent;
+    private char[]? hudLabel;
+    private readonly TextAssetCache text = new();
+
+    // The synchronous stats host owns the transient overlay, including when
+    // linked with a previous GameShell. Collect the author's HUD exactly once
+    // after scene construction. Replay, capture and queued frames keep snapshots.
+    internal RenderSceneFrame SceneFrame(GameShell game, int width, int height)
+    {
+        if (game.HideCaptureOverlay) return game.PresentationSceneFrame(width, height);
+        RenderSceneFrame frame;
+        game.HideCaptureOverlay = true;
+        try { frame = game.PresentationSceneFrame(width, height); }
+        finally { game.HideCaptureOverlay = false; }
+        var stats = HudText;
+        var lines = new HudLines(); game.Rules.Hud(lines); string label = lines.ToString();
+        if (label.Length == 0) return frame;
+        // Text textures are at most 1024 x 1024 (TEXT_OPTIONS). Keep both caps at or below 1024; the window is 1920 wide by default.
+        int canvasWidth = Math.Min(1000, Math.Max(1, width-32)), canvasHeight = Math.Min(256, Math.Max(1, height-32));
+        if (canvasWidth > 8 && canvasHeight > 8 && label.Length + stats.Length < 16384)
+        {
+            if (windowHud is null || hudExtent != (width, height))
+            {
+                windowHud = new(width, height, new(FontSize: 22, Width: canvasWidth, Height: canvasHeight));
+                hudExtent = (width, height);
+            }
+            hudLabel ??= new char[16384];
+            label.CopyTo(hudLabel);
+            int length = label.Length;
+            if (!stats.IsEmpty)
+            {
+                hudLabel[length++] = '\n';
+                stats.CopyTo(hudLabel.AsSpan(length));
+                length += stats.Length;
+            }
+            if (windowHud.Update(hudLabel.AsSpan(0, length)) is { } overlay) return frame.WithOverlay(overlay);
+        }
+        if (!stats.IsEmpty) label += "\n" + stats.ToString();
+        var advice = WindowsTextRasterizer.FitWithCanvasAdvice(label, new(FontSize: 22, Width: canvasWidth, Height: canvasHeight), 12);
+        if (!advice.Fits) throw new TextAssetException(advice);
+        var ui = new UiDocument(); ui.AddImage("hud", UiRectTransform.Fixed(16,16,canvasWidth,canvasHeight), text.GetOrCook(label, advice.Options).Texture);
+        return frame.WithOverlay(ui.Layout(width,height).Draw(new UiInteraction()));
+    }
 
     internal void Add(long now, long presents, int pending)
     {
@@ -2259,14 +2319,17 @@ internal sealed class SkeletonProductStats(double seconds, string presentMode)
         if (!Complete && Stopwatch.GetElapsedTime(hudUpdated == 0 ? start : hudUpdated, now).TotalSeconds < 1) return;
         hudUpdated = now;
         var (mean, p95) = Summary();
-        HudText = FormattableString.Invariant($"Stats {elapsed:F1}/{seconds:F1} s  {presentMode}  mean {mean:F2} ms  p95 {p95:F2} ms");
+        if (!hud.AsSpan().TryWrite(System.Globalization.CultureInfo.InvariantCulture,
+            $"Stats {elapsed:F1}/{seconds:F1} s  {presentMode}  mean {mean:F2} ms  p95 {p95:F2} ms", out hudLength))
+            throw new InvalidOperationException("GAME_STATS_HUD_LENGTH");
     }
 
     private (double Mean, double P95) Summary()
     {
-        double[] ordered = intervals.ToArray();
-        Array.Sort(ordered);
-        return (Stopwatch.GetElapsedTime(start, last).TotalMilliseconds / ordered.Length, ordered[(int)Math.Ceiling(ordered.Length * .95) - 1]);
+        if (intervals.Count > ordered.Length) Array.Resize(ref ordered, intervals.Capacity);
+        intervals.CopyTo(ordered);
+        ordered.AsSpan(0, intervals.Count).Sort();
+        return (Stopwatch.GetElapsedTime(start, last).TotalMilliseconds / intervals.Count, ordered[(int)Math.Ceiling(intervals.Count * .95) - 1]);
     }
 
     internal void Report(int? gpu1PeakPending, GpuFrameStatistics gpuStatistics)

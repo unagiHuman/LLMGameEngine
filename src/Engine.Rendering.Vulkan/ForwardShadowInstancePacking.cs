@@ -89,6 +89,7 @@ public sealed unsafe partial class ForwardRenderer
         {
             if (!PackShadowDrawRanges(target, instances, draws)) return draws;
             if (source is null) return _packedShadowDraws;
+            PinPackingPayload(source);
             var receipt = new ShadowPackingReceipt(new(source), draws.ToArray(), _packedShadowDraws.ToArray());
             target.PackedRanges = receipt;
             return receipt.Packed;

@@ -365,9 +365,10 @@ public sealed unsafe partial class ForwardRenderer
         }
         _cpuInstancePacks++;
         var bytes=_instanceBytes.AsSpan(0,instances.Count*160);
+        var storage = TakePackingStorage(instances.Count);
         InstancePackingKey[]? keys = null;
         if (retained is not null && retained.Snapshot.TryGetRows(out var retainedRows))
-            keys = ReorderRetainedPacking(scene, instances, bytes, retained, retainedRows);
+            keys = ReorderRetainedPacking(scene, instances, bytes, retained, retainedRows, storage);
         else PackMainInstances(scene, instances, bytes, partial);
         for (int i = 0; i < _activeAttributeOffsets.Length; i++)
         {
@@ -380,7 +381,7 @@ public sealed unsafe partial class ForwardRenderer
             return shareWithViews && _activeAttributeOffsets.Length != 0
                 ? RememberInstancePacking(scene, instances, bytes) : null;
         }
-        var snapshot = RememberInstancePacking(scene, instances, bytes, keys);
+        var snapshot = RememberInstancePacking(scene, instances, bytes, keys, storage);
         if (selection is not null) RememberRetainedPacking(scene, selection.Order, snapshot);
         UploadInstances(snapshot.Bytes, partial);
         return snapshot;
@@ -1021,13 +1022,20 @@ public sealed unsafe partial class ForwardRenderer
     }
 
     private static bool HasForwardRenderOrder(ForwardScene scene, ForwardMaterialBlend blend)
-        => scene.Camera.ThreeRenderOrder
-            ? scene.Instances.Any(instance => instance.RenderOrder != 0 && scene.Materials[instance.MaterialIndex].Blend == blend)
-            : scene.Instances.Any(instance =>
-            (instance.RenderOrder != 0 &&
+    {
+        foreach (var instance in scene.Instances)
+        {
+            if (scene.Camera.ThreeRenderOrder)
+            {
+                if (instance.RenderOrder != 0 && scene.Materials[instance.MaterialIndex].Blend == blend) return true;
+            }
+            else if ((instance.RenderOrder != 0 &&
                 (blend == ForwardMaterialBlend.Premultiplied || !instance.BatchInstance ||
                  !scene.Materials[instance.MaterialIndex].AuthorOrderedPremultiplied)) ||
-            (blend == ForwardMaterialBlend.Premultiplied && instance.TransparentBatch is not null));
+                (blend == ForwardMaterialBlend.Premultiplied && instance.TransparentBatch is not null)) return true;
+        }
+        return false;
+    }
 
     private int ForwardMaterialInstances(ForwardFrameInput input, List<ForwardInstance> instances, int index)
     {

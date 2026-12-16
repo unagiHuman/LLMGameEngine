@@ -107,6 +107,7 @@ public sealed unsafe partial class ForwardRenderer
         if (_resizeCandidate || _legacyCpuPreparation || _developmentDonor is not { _uploadedInstancePayload: { } bytes } donor ||
             donor._instances.Bytes < (ulong)_instanceBytes.Length || !_developmentBorrowedBuffers.Add(donor._instances))
             return null;
+        donor.PinPackingPayload(bytes);
         _uploadedInstancePayload = bytes;
         _developmentReusedInstanceBuffers++;
         return donor._instances;

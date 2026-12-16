@@ -176,7 +176,15 @@ internal sealed record ColorPassDefinition(string Id, string Kind, string Input,
     internal bool ReadsDepth => SortedAlphaLayer is not null || PremultipliedLayer is not null || Shader is not null&&(RenderViewInputs.RequiresImplicitDepth(Shader.Program)||Shader.Program.Parameters.Any(p => p.Kind == "input" && p.Name == "depth")) || Samples.Values.Any(s=>s.Kind is "depth2D" or RenderMotionSampling.Kind);
     internal bool ReadsIdentity => Samples.Values.Any(s=>s.Kind==RenderIdentitySampling.Kind);
     internal bool ReadsSurface => Samples.Values.Any(s=>RenderSurfaceSampling.IsSurfaceResource(s.Kind));
-    internal bool ReadsMotion => Samples.Values.Any(s=>s.Kind==RenderMotionSampling.Kind);
+    internal bool ReadsMotion
+    {
+        get
+        {
+            foreach (var sample in Samples.Values)
+                if (sample.Kind == RenderMotionSampling.Kind) return true;
+            return false;
+        }
+    }
 }
 /// <summary>Owned color DAG at render extent. The final encoded color feeds the existing scale/UI/GPU output.</summary>
 public sealed partial class ColorPipelinePlan
@@ -192,7 +200,8 @@ public sealed partial class ColorPipelinePlan
     public long StorageBufferBudget {get;}
     public RenderResourceProfile ResourceProfile {get;}
     internal bool UsesBufferGuides=>passes.Any(p=>p.Shader is not null&&RenderSurfaceSampling.RequiresBuffer(p.Shader.Program));
-    internal bool UsesForwardShadows => passes.Any(pass => pass.Samples.Values.Any(sample => sample.ForwardShadowLightId is not null));
+    internal bool UsesForwardShadows { get; }
+    internal bool UsesView { get; }
     internal bool UsesGenericShadows=>passes.Any(p=>p.Samples.Values.Any(s=>s.ShadowProducer is not null));
     internal bool UsesCubes=>passes.Any(p=>p.Samples.Values.Any(s=>s.CubeAsset is not null));
     public bool UsesComputeReuse=>passes.Any(p=>p.UpdateMode==RenderComputeUpdateMode.WhenInputsChange);
@@ -219,7 +228,10 @@ public sealed partial class ColorPipelinePlan
     internal IReadOnlyList<ColorHistoryDefinition> Histories => histories;
     internal IReadOnlyList<RenderStorageBufferDefinition> Buffers => buffers;
     internal ColorPipelinePlan(IEnumerable<ColorPassDefinition> definitions, string output,IEnumerable<ColorHistoryDefinition>? histories=null,IEnumerable<RenderStorageBufferDefinition>? buffers=null,long storageBufferBudget=ColorPipelineBuilder.DefaultStorageBufferBudget,IEnumerable<RenderImageDefinition>? images=null,RenderResourceProfile resourceProfile=RenderResourceProfile.Standard,IEnumerable<RenderGeometryBufferInput>? geometryInputs=null,IEnumerable<RenderMaterialFieldInput>? materialInputs=null,RenderBudgetPolicy? budgetPolicy=null)
-    { BudgetPolicy=budgetPolicy??RenderBudgetPolicy.Compatibility; ColorPipelineBuilder.ValidateStorageBudget(storageBufferBudget,resourceProfile);StorageBufferBudget=storageBufferBudget;this.images=images?.ToArray()??[];ResourceProfile=resourceProfile;passes=definitions.ToArray();OutputResource=output;this.histories=histories?.ToArray()??[];this.buffers=buffers?.ToArray()??[];this.geometryInputs=geometryInputs?.ToArray()??[];this.materialInputs=materialInputs?.ToArray()??[];UsesExpandedThreeMaterialInputs=this.materialInputs.Length>32&&ResourceProfile==RenderResourceProfile.DeviceBudget&&this.materialInputs.All(input=>input.UsesThreeBudget);HasDisplaySrgbOutput=ValidateDisplayOutput();(passes, glslPrepassIds)=OrderGlslPasses(passes);ValidateNumericHistoryInputs();geometryPrepassIds=ValidateGeometryInputs();materialPrepassIds=ValidateMaterialInputs();transparentLayerAppearancePassIds=ValidateTransparentLayerHistoryAppearance(); }
+    { BudgetPolicy=budgetPolicy??RenderBudgetPolicy.Compatibility; ColorPipelineBuilder.ValidateStorageBudget(storageBufferBudget,resourceProfile);StorageBufferBudget=storageBufferBudget;this.images=images?.ToArray()??[];ResourceProfile=resourceProfile;passes=definitions.ToArray();OutputResource=output;this.histories=histories?.ToArray()??[];this.buffers=buffers?.ToArray()??[];this.geometryInputs=geometryInputs?.ToArray()??[];this.materialInputs=materialInputs?.ToArray()??[];UsesExpandedThreeMaterialInputs=this.materialInputs.Length>32&&ResourceProfile==RenderResourceProfile.DeviceBudget&&this.materialInputs.All(input=>input.UsesThreeBudget);HasDisplaySrgbOutput=ValidateDisplayOutput();(passes, glslPrepassIds)=OrderGlslPasses(passes);ValidateNumericHistoryInputs();geometryPrepassIds=ValidateGeometryInputs();materialPrepassIds=ValidateMaterialInputs();transparentLayerAppearancePassIds=ValidateTransparentLayerHistoryAppearance();
+        UsesView = passes.Any(p => p.Shader is not null && RenderViewInputs.RequiresView(p.Shader.Program));
+        UsesForwardShadows = passes.Any(pass => pass.Samples.Values.Any(sample => sample.ForwardShadowLightId is not null));
+    }
     private bool ValidateDisplayOutput()
     {
         int display = Array.FindIndex(passes, p => p.Shader?.Program.ColorOutputEncoding == ColorOutputEncoding.DisplaySrgb);

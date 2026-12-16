@@ -34,9 +34,6 @@ public sealed unsafe partial class ForwardRenderer
     private static bool SameVertexStreams(ForwardMesh mesh, MeshTarget target)
         => target.VertexStreams is { } older ? older.SameVertexStreams(mesh) : !mesh.HasVertexStreams;
 
-    private void PrepareAttributeCapacity(ForwardScene scene)
-        => EnsureAttributeStorage(ValidateForwardAttributeInputs(scene, SceneAttributeLayouts(scene)));
-
     private bool StandardVertexColors(ForwardMaterial material)
         => material.VertexColors && HasStandardEnvironmentSurface(material);
 

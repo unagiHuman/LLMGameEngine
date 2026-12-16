@@ -540,9 +540,9 @@ public sealed class RenderSceneFrame
     internal RenderSceneFrame WithRetainedRevision(ForwardScene scene, ForwardBinding binding, long revision,
         RenderSceneChangeImpact impact, RetainedSceneVersion changes)
     {
-        var rebound = WithRetainedBinding(binding);
-        var next = rebound.input with { Scene = scene with { RetainedVersion = changes } };
-        return new(rebound, next, revision, impact);
+        if (!ReferenceEquals(input.Binding, binding)) ForwardFrameValidation.ValidateBinding(binding);
+        var next = input with { Binding = binding, Scene = scene with { RetainedVersion = changes } };
+        return new(this, next, revision, impact);
     }
     // Private counters give the repository's independent probe direct evidence of both paths,
     // without extending the public API or changing validation policy.

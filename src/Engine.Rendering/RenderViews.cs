@@ -120,7 +120,7 @@ public sealed class RenderViews
     public const long DefaultAttachmentBytes = 128L * 1024 * 1024;
     internal const string Capability = "render-views-v1";
 
-    public IReadOnlyList<RenderView2D> Views { get; }
+    public IReadOnlyList<RenderView2D> Views { get; private set; }
     public IReadOnlyList<RenderViewMaterialInput> MaterialInputs { get; }
     public IReadOnlyList<RenderViewInstanceLayers> InstanceLayers { get; }
     public IReadOnlyList<RenderViewPostInput> PostInputs { get; }
@@ -159,6 +159,26 @@ public sealed class RenderViews
         object? inheritedContract = null, IEnumerable<RenderOutputView>? outputViews = null)
         => new(views, materials, layers, post, cube, cubeInputs, outputViews, mainLayers, retainInactive, colorSchedule)
             { inheritedContract = inheritedContract };
+
+    // Only a pose may change here. In particular, keep all visibility, attachment
+    // and sampler declarations immutable for cached validation and queued frames.
+    internal RenderViews? WithThreeCameras(ReadOnlySpan<RenderView2D> next)
+    {
+        if (next.Length != Views.Count || OutputViews.Count != 0) return null;
+        for (int i = 0; i < next.Length; i++)
+        {
+            var before = Views[i];
+            var after = next[i];
+            if (ReferenceEquals(before, after)) continue;
+            if (before != (after with { Camera = before.Camera }) ||
+                after.DepthOnly && after.Camera.ThreeCamera?.OrthographicOffset is null) return null;
+            after.Camera.Validate();
+        }
+        var copy = (RenderViews)MemberwiseClone();
+        copy.inheritedContract = ContractIdentity;
+        copy.Views = Array.AsReadOnly(next.ToArray());
+        return copy;
+    }
 
     /// <summary>Declare a GPU cube followed by optional 2D views of the same scene.</summary>
     public static RenderViews ForCube(RenderCubeCapture cubeCapture, IEnumerable<RenderCubeMaterialInput>? cubeMaterialInputs = null,

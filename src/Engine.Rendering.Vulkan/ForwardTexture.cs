@@ -37,9 +37,19 @@ public sealed unsafe partial class ForwardRenderer
         var target=new MaterialTarget{Hash=TextureHash(material),LogicalBytes=(ulong)texture.LogicalBytes,HasBaseTexture=material.BaseTexture is not null,BaseTextureOpaque=texture.Opaque};_materialCandidates.Add(target);
         target.Image=Image((uint)texture.Width,(uint)texture.Height,TextureFormat(texture,overlay?texture.ColorSpace==TextureColorSpace.Srgb:_hardwareSrgbTextures),ImageUsageFlags.SampledBit|ImageUsageFlags.TransferDstBit,ImageAspectFlags.ColorBit,(uint)texture.MipCount);
         target.Sampler = CreateImageSampler(texture);
-        var bytes=new byte[texture.LogicalBytes];var copies=new BufferImageCopy[texture.MipCount];int offset=0;
-        for(int level=0;level<texture.MipCount;level++){var mip=texture.Mip(level);mip.CopyTo(bytes.AsSpan(offset));var (w,h)=texture.Extent(level);copies[level]=new(){BufferOffset=(ulong)offset,ImageSubresource=new(ImageAspectFlags.ColorBit,(uint)level,0,1),ImageExtent=new((uint)w,(uint)h,1)};offset+=mip.Length;}
-        NativeBuffer staging=Buffer((ulong)bytes.Length,BufferUsageFlags.TransferSrcBit);Write(staging,bytes);Begin();
+        Span<BufferImageCopy> copies = stackalloc BufferImageCopy[texture.MipCount];
+        NativeBuffer staging = Buffer((ulong)texture.LogicalBytes, BufferUsageFlags.TransferSrcBit);
+        int offset = 0;
+        for (int level = 0; level < texture.MipCount; level++)
+        {
+            var mip = texture.Mip(level);
+            Write(staging, mip, (ulong)offset);
+            var (w,h) = texture.Extent(level);
+            copies[level] = new() { BufferOffset = (ulong)offset, ImageSubresource = new(ImageAspectFlags.ColorBit,(uint)level,0,1),
+                ImageExtent = new((uint)w,(uint)h,1) };
+            offset += mip.Length;
+        }
+        Begin();
         Transition(target.Image,ImageLayout.Undefined,ImageLayout.TransferDstOptimal,PipelineStageFlags.TopOfPipeBit,PipelineStageFlags.TransferBit,0,AccessFlags.TransferWriteBit);
         fixed(BufferImageCopy* copy=copies)_vk.CmdCopyBufferToImage(_command,staging.Handle,target.Image.Handle,ImageLayout.TransferDstOptimal,(uint)copies.Length,copy);
         Transition(target.Image,ImageLayout.TransferDstOptimal,ImageLayout.ShaderReadOnlyOptimal,PipelineStageFlags.TransferBit,PipelineStageFlags.FragmentShaderBit,AccessFlags.TransferWriteBit,AccessFlags.ShaderReadBit);Submit();Free(staging);
