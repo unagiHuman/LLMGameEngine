@@ -11,6 +11,12 @@ void TextReject(string code, Action action) { try { action(); throw new Exceptio
 void CacheReject(string code, Action action) { try { action(); throw new Exception("ACCEPTED " + code); } catch (GameException e) when (e.Code == code) { Check(true, code); } }
 var nativeBefore = WindowsTextRasterizer.NativeObservation();
 var options = new TextCookOptions(FontSize: 18, Width: 128, Height: 64);
+var compact = options with { Height = 24, FontSize = 36 };
+var labels = new TextAssetCache();
+var fitted = labels.GetOrCook("Menu", compact);
+Check(fitted.Options == WindowsTextRasterizer.Fit("Menu", compact) && fitted.Options.FontSize < compact.FontSize &&
+    ReferenceEquals(fitted, labels.GetOrCook("Menu", compact)), "overflow fits once and caches under the requested size");
+TextReject("TEXT_LAYOUT_OVERFLOW", () => new TextAssetCache(cooker: WindowsTextRasterizer.Cook).GetOrCook("Menu", compact));
 var cache = new TextAssetCache(2, 2 * 128 * 64 * 4);
 var a = cache.GetOrCook("日本語 A", options); var b = cache.GetOrCook("日本語 B", options);
 var beforeHit = WindowsTextRasterizer.NativeObservation(); var a2 = cache.GetOrCook("日本語 A", options with { });

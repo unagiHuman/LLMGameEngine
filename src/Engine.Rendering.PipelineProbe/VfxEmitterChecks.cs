@@ -335,12 +335,12 @@ internal static partial class Program
                 session.Draw(input);
                 var states=session.InspectColorHistory();var shared=states.Single(h=>h.Id=="shared");var kept=states.Single(h=>h.Id=="kept");var color=states.Single(h=>h.Id=="color");
                 var sharedValues=session.ReadColorHistory("shared");var keptValues=session.ReadColorHistory("kept");
-                Check("appearance-preserved-repro-"+frame,shared.Frames==1&&color.Frames==1&&kept.Frames==frame+1
-                    &&shared.ResetReason=="appearance-change"&&color.ResetReason=="appearance-change"
-                    &&sharedValues.All(v=>v==1)&&keptValues.All(v=>v==frame+1),$"The ordinary pass Uniform resets Shared/color while independent opt-in state advances. shared={shared.Frames}/{shared.ResetReason} [{string.Join(',',sharedValues.Distinct())}], kept={kept.Frames}/{kept.ResetReason} [{string.Join(',',keptValues.Distinct())}], color={color.Frames}/{color.ResetReason}.");
+                Check("appearance-preserved-repro-"+frame,shared.Frames==frame+1&&color.Frames==frame+1&&kept.Frames==frame+1
+                    &&shared.ResetReason=="repro-cold"&&color.ResetReason=="repro-cold"
+                    &&sharedValues.All(v=>v==frame+1)&&keptValues.All(v=>v==frame+1),$"Ordinary uniforms keep authored feedback. shared={shared.Frames}/{shared.ResetReason}, kept={kept.Frames}/{kept.ResetReason}, color={color.Frames}/{color.ResetReason}.");
             }
-            var diagnostic=session.InspectAppearanceReset();Check("appearance-preserved-diagnostic",diagnostic is {ConsecutiveFrames:30,Warning:not null}
-                &&diagnostic.Causes.Contains("pass user-trigger uniform changing")&&diagnostic.Warning.Contains("NumericHistoryInputUniform")&&diagnostic.Warning.Contains("View")&&diagnostic.Warning.Contains("PreserveAppearance"),"Inspect reports the exact cause and actionable repeated-reset warning.");
+            var diagnostic=session.InspectAppearanceReset();Check("appearance-preserved-diagnostic",diagnostic is {ConsecutiveFrames:30,Warning:null}
+                &&diagnostic.Causes.Contains("pass user-trigger uniform changing"),"Inspect identifies the changed input without a false reset warning.");
             foreach(var changed in new[]{input with{Binding=input.Binding with{RunId="new-run"}},input with{Binding=input.Binding with{SimEpoch=input.Binding.SimEpoch+1}},input with{Binding=input.Binding with{RenderEpoch=input.Binding.RenderEpoch+1}}})
             {session.Draw(changed);Check("appearance-preserved-discontinuity-"+changed.Binding.RunId+"-"+changed.Binding.SimEpoch+"-"+changed.Binding.RenderEpoch,session.InspectColorHistory().All(h=>h.Frames==1),"Identity and simulation changes reset all histories.");}
         }
@@ -366,9 +366,9 @@ internal static partial class Program
             session.Capture(fixture.Source.ToForwardFrameInput());var before=session.ReadPipelineTensor("user-buffer-counter");var generation=session.InspectColorHistory().Single().Generation;
             job.SetParameters(session,session.Revision,"user-counter",shader!.WithParameter(parameter!,new Vector4(2)));
             session.Draw(fixture.Source.ToForwardFrameInput());var after=session.ReadPipelineTensor("user-buffer-counter");long next=session.InspectColorHistory().Single().Generation;
-            Check(preserve?"emitter-generic-role-keeps-history":"emitter-ordinary-uniform-resets-history",
-                preserve?next==generation&&after.Zip(before,(a,b)=>a==b+2).All(value=>value):next>generation&&after.All(value=>value==2),
-                preserve?"Explicit numerical input values preserve state without pretending to be clocks.":"Unmarked ordinary Uniform changes keep the original appearance-discontinuity reset contract.");
+            Check(preserve?"emitter-generic-role-keeps-history":"emitter-ordinary-uniform-keeps-history",
+                next==generation&&after.Zip(before,(a,b)=>a==b+2).All(value=>value),
+                "Both ordinary and explicitly marked numerical inputs retain the previous value.");
         }
         finally{session.Dispose();report.Teardowns.Add(session.Resources());}
     }

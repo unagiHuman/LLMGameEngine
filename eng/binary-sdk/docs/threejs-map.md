@@ -59,7 +59,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `DataArrayTexture / sampler2DArray` | `Engine.Three.THREE.DataArrayTexture` | 層内で S・T の反復指定が可能。層番号は整数に丸めて範囲内に制限する。wrapR は ClampToEdgeWrapping。 | [C#](#example-222) |
 | `AnimationMixer` | `Engine.Three.THREE.AnimationMixer` | Create で対象とクリップを作り、毎フレーム update に秒数を渡す。SkinnedMesh の骨や通常の Object3D の位置などを動かせる。 | [C#](#example-223) |
 | `WebGLRenderTarget / DepthTexture` | `Engine.Three.THREE.WebGLRenderTarget` | 最初の描画で初期化する。場面の色・深度は後続のパスから読む。場面用は clamp。色は MRT を含め mip 対応、深度は原寸のみ。MRT や samples は下層の主ビュー設定とは別。 | [C#](#example-224) |
-| `FullScreenQuad / ping-pong` | `Engine.Three.THREE.FullScreenQuad` | 前回の値を読む処理は場面の前に置く。寸法・形式・フィルターが同じ 2 枚を用意し、書き込み後に交換する。 | [C#](#example-225) |
+| `FullScreenQuad / ping-pong` | `Engine.Three.THREE.FullScreenQuad` | 前回の値を読む処理は場面の前に置く。寸法・形式・フィルターが同じ 2 枚を用意し、書き込み後に交換する。uTime を毎フレーム更新しても履歴は残る。[加算例](../examples/three-ping-pong/README.md)。 | [C#](#example-225) |
 | `Clock / setAnimationLoop` | `Engine.Three.THREE.Clock` | Clock.getDelta() は秒。setAnimationLoop の時刻はミリ秒。 | [C#](#example-226) |
 | `EffectComposer / RenderPass / UnrealBloomPass / ShaderPass / OutputPass` | `Engine.Three.Addons.EffectComposer` | RenderPass の後に Bloom や FXAA を置き、最後に OutputPass を置く。SMAAPass は Cook 非対応。 | [C#](#example-227) |
 | `OrbitControls` | `Engine.Three.Addons.OrbitControls` | カメラと renderer.domElement を渡す。減衰中も描画前に update を呼ぶ。 | [C#](#example-228) |
@@ -103,7 +103,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `BufferGeometry.attribute` | `ForwardMesh.Vertices / Indices / ForwardVertex.Position / Normal / Uv` | 頂点は Position・Normal・Uv 固定、index は uint。Windows Vulkan では静的な頂点・index を既定で VRAM に置き、確保できない場合と毎フレーム CPU が書き換えるものは host-mapped の経路を使う。生成・GPU 変形の経路は個別の宣言に従う。65,536 頂点超は skeleton の ISkeletonRenderBudget で予算を宣言（[例](../examples/skeleton-render-budget/README.md)）。 | [C#](#example-26) |
 | `InstancedMesh` | `RetainedInstanceSet / RenderSceneBuilder.AddRetainedInstances / ReplaceRetainedInstances` | 静的な多数の同形状は SetupScene で保持集合として登録し、変わった集合だけ UpdateScene で置き換える。可動行は AddInstances で登録し、SetInstanceTransforms で変更範囲を更新する。半透明の AddInstances は [作者順の C# 例](#example-6) を参照。 | [C#](#example-27) |
 | **Post-processing** | | | |
-| `EffectComposer / RenderPass / ShaderPass / WebGLRenderTarget / ping-pong` | `ShaderGlslCompiler.CompilePost / GlslOutputs.Color / ShaderGlslCompiler.CompilePass / ColorPipelineBuilder.GlslTarget / HistoryClock / HistoryResetScope` | mainImage→Color（SceneLinear 既定、DisplaySrgb 可）。GlslTarget の HalfFloatType は `RenderBufferFormat.Rgba16Float`。主 HDR 色は HalfFloatType main render target の項を参照。generateMipmaps と LinearMipmapLinearFilter は `mipFilter: TextureMipFilter.Linear` と `TextureFilter.Linear` で宣言し、`textureLod` で段を選ぶ。RGBA8 の画像入力は DataTexture の項を参照。ping-pong は毎 frame 1 回で履歴は LOD 0。uTime・uDt は個別の float uniform と HistoryClock で宣言する。gl_FragCoord は pass 左上・post 左下。[half と mip の例](../examples/glsl-numeric-textures/README.md)。 | [C#](#example-28) |
+| `EffectComposer / RenderPass / ShaderPass / WebGLRenderTarget / ping-pong` | `ShaderGlslCompiler.CompilePost / GlslOutputs.Color / ShaderGlslCompiler.CompilePass / ColorPipelineBuilder.GlslTarget / HistoryClock / HistoryResetScope` | mainImage→Color（SceneLinear 既定、DisplaySrgb 可）。GlslTarget の HalfFloatType は `RenderBufferFormat.Rgba16Float`。主 HDR 色は HalfFloatType main render target の項を参照。generateMipmaps と LinearMipmapLinearFilter は `mipFilter: TextureMipFilter.Linear` と `TextureFilter.Linear` で宣言し、`textureLod` で段を選ぶ。RGBA8 の画像入力は DataTexture の項を参照。ping-pong は毎 frame 1 回で履歴は LOD 0。uniform を更新しても作者の履歴は残る。HistoryClock は任意の scalar float 用。gl_FragCoord は pass 左上・post 左下。[half と mip の例](../examples/glsl-numeric-textures/README.md)。 | [C#](#example-28) |
 | `UnrealBloomPass` | `RenderPipelineSettings.Bloom` | 既定は Bloom=false、threshold=1、intensity=0.2。 | [C#](#example-29) |
 | `OutputPass` | `RenderAuthoringComposer.SetToneMap` | 線形 HDR から Reinhard、AgX、Neutral などで sRGB へ。ToneMapForDisplay で後続の DisplaySrgb 作者パスを FXAA の前に接続する。 | [C#](#example-30) |
 | **Tone and color** | | | |
@@ -659,7 +659,6 @@ using Engine.Rendering;
 using Engine.Rendering.Vulkan;
 var targets = new ColorPipelineBuilder();
 var foam = targets.GlslTarget("foam", 256, 128, previousFrame: "tPrev");
-targets.HistoryResetScope(foam.PreviousFrame!, RenderHistoryResetScope.PreserveAppearance);
 var graph = new ShaderGraphBuilder(ShaderCapacity.Standard);
 var pass = GlslInputs.Pass(graph);
 pass.BindResource("tPrev", graph.StorageBuffer("tPrev"));
@@ -682,8 +681,6 @@ void AddFoamPass(Func<ShaderProgram, PostShaderPackage> cookPass)
         new Dictionary<string, float[]> { ["uTime"] = [0f], ["uDt"] = [0f] },
         new Dictionary<string, ColorSampleBinding>
         { ["tPrev"] = ColorSampleBinding.NumericHistory(foam.PreviousFrame!, TextureFilter.Nearest) });
-    targets.HistoryClock("user-foam", "uTime");
-    targets.HistoryClock("user-foam", "uDt");
 }
 _ = (Action<Func<ShaderProgram, PostShaderPackage>>)AddFoamPass;
 // Use the host builder in ConfigureTargets and call AddFoamPass(cookPass).
@@ -3253,7 +3250,7 @@ renderer.setRenderTarget(null);
 
 `FullScreenQuad / ping-pong`
 
-[ゲーム側の作例](../docs/threejs-differences.md)
+[ゲーム側の作例](../examples/three-ping-pong/README.md)
 
 ```csharp
 using Engine.Three;

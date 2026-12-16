@@ -32,7 +32,8 @@ internal static partial class Program
         {
             (ForwardTaaAppearancePolicy.PreserveOnValueChange, false),
             (ForwardTaaAppearancePolicy.PreserveOnValueChange, true),
-            (ForwardTaaAppearancePolicy.ResetOnValueChange, false)
+            (ForwardTaaAppearancePolicy.ResetOnValueChange, false),
+            (ForwardTaaAppearancePolicy.ResetOnValueChange, true)
         })
         {
             bool keep = policy == ForwardTaaAppearancePolicy.PreserveOnValueChange;
@@ -131,11 +132,12 @@ internal static partial class Program
                     motion.Frames == (keep ? 38 : 1) &&
                     histories.Where(h => h.Id.StartsWith("taa-", StringComparison.Ordinal)).All(h => h.Valid && h.Frames == (keep ? 38 : 1)),
                     $"motionFrames={motion.Frames}, matched={motion.MatchedObjects}, reprojection={motion.ReprojectionValid}");
-                bool expectsWarning = authored || !keep;
+                bool expectsWarning = !keep;
                 Check("taa-history-diagnostic-" + label, observation is { ConsecutiveFrames: >= 30 } &&
                     observation.TaaHistoryPreserved == keep &&
                     (expectsWarning
-                        ? observation.Warning?.Contains(keep ? "reset: color history 'author'" : "PreserveOnValueChange", StringComparison.Ordinal) == true
+                        ? observation.Warning?.Contains("PreserveOnValueChange", StringComparison.Ordinal) == true &&
+                            (!authored || observation.Warning.Contains("kept: color history 'author'", StringComparison.Ordinal))
                         : observation.Warning is null),
                     observation?.Warning ?? "no warning");
                 if (expectsWarning)
@@ -147,8 +149,8 @@ internal static partial class Program
                 Check("taa-history-ghost-" + label, before > .85f && maxRed <= 1e-5f,
                     $"red before={before:R}, maximum after first to third frame={maxRed:R}");
                 if (authored)
-                    Check("taa-history-authored-reset", histories.Single(h => h.Id == "author") is
-                        { Frames: 1, ResetReason: "appearance-change" }, "Author History retains its original reset rule.");
+                    Check("taa-history-authored-kept-" + label, histories.Single(h => h.Id == "author") is
+                        { Frames: 38, ResetReason: "created" }, "Only the TAA pair follows its appearance policy.");
                 if (keep)
                 {
                     renderer.CapturePipeline(Frame(37, .3f, "second"));

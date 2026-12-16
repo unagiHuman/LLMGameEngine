@@ -418,7 +418,7 @@ Example: [TAA and render views](../examples/taa-render-views/README.md)
 
 `ForwardRenderer.InspectAppearanceReset()` identifies changed inputs. A warning starts at 30 consecutive frames with the same cause and a History reset. When all histories are retained, the change remains visible in the observation and the warning is empty.
 
-Fix: For continuous inputs, declare a clock, numeric History input, or View input as applicable. Preserve independent authored History explicitly. If only value updates are resetting Forward TAA, select `ForwardTaaAppearancePolicy.PreserveOnValueChange`.
+Fix: Authored History survives changes to uniforms, materials and lighting. For continuous Forward TAA inputs use `AppearancePolicy = ForwardTaaAppearancePolicy.PreserveOnValueChange` and keep the producer programs and bindings stable. Explicit resets, resize and simulation discontinuities can still start new histories.
 
 API: `Engine.Rendering.Vulkan.ForwardRenderer`, `Engine.Rendering.Vulkan.ColorPipelineBuilder`
 
@@ -433,6 +433,24 @@ Fix: Declare the pass first. Use the inspected ID such as `user-foam` for a pass
 API: `Engine.Rendering.Vulkan.ColorPipelineBuilder`
 
 Example: [Foam clock](../examples/glsl-targets-coast/README.md)
+
+## COLOR_HISTORY_CLOCK_UNIFORM
+
+`HistoryClock` requires an existing scalar float with semantic None. A component of a packed vector cannot be declared as a clock.
+
+Fix: Remove the clock declaration to keep a packed uniform. For a separate clock bind `graph.Uniform<ShaderFloat>("uTime")`, then call `targets.HistoryClock("user-foam", "uTime")` after declaring the pass. Ordinary uniforms already keep authored History.
+
+API: `Engine.Rendering.Vulkan.ColorPipelineBuilder`
+
+Example: [Accumulating ping-pong](../examples/three-ping-pong/README.md)
+
+## NUMERIC_HISTORY_INPUT_UNIFORM
+
+Fix: Use an ordinary uniform for feedback. To declare an explicit numeric input in a compute pass sampling Shared NumericHistory, use `builder.NumericHistoryInputUniform("flow", Vector4.Zero)` or mark an existing semantic-None float or vector with `targets.NumericHistoryInput("user-foam", "flow")`. Give each input only one role.
+
+API: `Engine.Rendering.Vulkan.ColorPipelineBuilder`, `Engine.Rendering.Vulkan.RenderShaderBuilder`
+
+Example: [Accumulating ping-pong](../examples/three-ping-pong/README.md)
 
 ## SCENE_BUILDER_REFERENCE
 
@@ -790,9 +808,9 @@ The renderer reports the material ID and reason once per material and reason whe
 
 ## GPU_PRESENT_EXTENT
 
-The regular windowed Forward path was given explicit render or output extents other than 1920×1080.
+The fixed Forward presentation path was given explicit render or output extents other than 1920×1080.
 
-Fix: Use the skeleton's normal presentation extent. For a lower internal resolution with authored DisplaySrgb post, use `GameShell.AuthorRenderScale`. For an offscreen explicit pipeline, set RenderPipelineSettings render and output dimensions independently.
+For window-sized capture, use `ForwardRenderer.CreateWindowPipeline(paths, settings, pipelinePaths)` with matching render and output dimensions of at least 960×540. The generated product accepts `--capture 1 --out shot.png --width 960 --height 540`. For a lower internal resolution with authored DisplaySrgb post, use `GameShell.AuthorRenderScale`.
 
 API: `Engine.Rendering.RenderPipelineSettings`, `Engine.Rendering.Vulkan.ForwardRenderer`
 

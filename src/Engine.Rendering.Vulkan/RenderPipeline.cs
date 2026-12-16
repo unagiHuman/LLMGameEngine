@@ -541,7 +541,7 @@ public sealed unsafe partial class ForwardRenderer
     private readonly record struct PipelineTemporal(ForwardBinding Binding, ForwardCamera Camera, RenderViews? Views,
         RenderMotionFrame? Motion, RenderMotionTable? Table, RigidMotionFrame? Rigid, RenderViewInputs? View,
         byte[]? Appearance, byte[]? TaaIdentity, Dictionary<string, AppearanceDetail>? Details, string[]? Causes,
-        (string Description, bool ResetHistory)? History, bool? TaaPreserved);
+        string? History, bool? TaaPreserved);
 
     private readonly record struct PendingPipeline(PipelineTemporal Temporal, PreparedDeferredFrame? Deferred,
         ComputeReuseFrameReceipt Compute, long HistoryFrames, bool ThreeDirect, bool DeferExtraction, int Draws, int InstanceDraws);
@@ -703,27 +703,29 @@ public sealed unsafe partial class ForwardRenderer
         var taaIdentity=PreservesTaaAppearance?PrepareTaaAppearanceIdentity(input,assignments!):null;
         bool taaIdentityChanged=taaIdentity is not null&&TemporalTaaAppearanceIdentity is {} previousIdentity&&
             !taaIdentity.AsSpan().SequenceEqual(previousIdentity);
-        string? resetReason=TemporalDiscontinuity(input,appearance,taaViewReset);
-        bool resetTaaOnly=resetReason is null&&taaIdentityChanged;
-        if(resetTaaOnly)resetReason="taa-appearance-identity-change";
-        bool appearanceChange=resetReason=="appearance-change"&&input.TemporalResetReason is null;
-        bool preserveTaa=appearanceChange&&PreservesTaaAppearance&&!taaIdentityChanged;
-        bool resetMotion=resetReason is not null&&!preserveTaa;
+        string? resetReason=TemporalDiscontinuity(input,taaViewReset);
+        bool appearanceChange=resetReason is null&&appearance is not null&&TemporalAppearancePrevious is {} oldAppearance&&
+            !appearance.AsSpan().SequenceEqual(oldAppearance);
+        // Changing values advances authored feedback. Only the engine's own TAA
+        // pair and its reprojection can become invalid on an appearance edit.
+        bool resetTaaOnly=resetReason is null&&_privateTaaHistories.Length!=0&&
+            (taaIdentityChanged||appearanceChange&&!PreservesTaaAppearance);
+        if(resetTaaOnly)resetReason=appearanceChange?"appearance-change":"taa-appearance-identity-change";
+        bool resetMotion=resetReason is not null;
         var appearanceDetails=appearance is null?null:AppearanceDetails(input,assignments,appearance);
         if (_recordingGpuFrame is { } reader) reader.AppearanceReader = appearanceDetails;
         var appearanceCauses=appearanceChange&&appearanceDetails is not null?ChangedAppearanceDetails(TemporalAppearanceDetails,appearanceDetails):
             resetTaaOnly?["TAA producer identity"]:null;
         bool viewOnlyReset=_pipelinePaths?.ColorPipeline?.UsesViewHistory==true&&resetReason is not("run-change" or "render-identity-change" or "simulation-discontinuity" or "geometry-correspondence-change" or "taa-main-layers-change" or "taa-view-layout-change");
-        (string Description, bool ResetHistory)? appearanceHistory=appearanceCauses is null?null:DescribeAppearanceHistory(viewOnlyReset,preserveTaa,resetTaaOnly);
-        bool? appearanceTaaPreserved=UsesForwardTaa?preserveTaa:null;
+        string? appearanceHistory=resetTaaOnly?DescribeTaaReset():null;
+        bool? appearanceTaaPreserved=UsesForwardTaa?!resetTaaOnly:null;
         ProfileScenePhase(ref temporalProfile, "appearance");
-        bool inlineTaaReset=appearanceChange&&resetMotion&&!viewOnlyReset&&_recordingGpuFrame is null&&
-            _colorHistories.Count==2&&_privateTaaHistories is [var taaColor,var taaDepth]&&taaColor.Initial==default&&
-            ShouldResetColorHistory(taaColor,false,true)&&ShouldResetColorHistory(taaDepth,false,true);
+        bool inlineTaaReset=appearanceChange&&resetTaaOnly&&!viewOnlyReset&&_recordingGpuFrame is null&&
+            _colorHistories.Count==2&&_privateTaaHistories is [var taaColor,_]&&taaColor.Initial==default;
         if(resetMotion)PrepareGpuSkinning(input,motionFrame);
         if(inlineTaaReset)InvalidateColorHistoryReceipts(_privateTaaHistories,resetReason!);
         else if(resetReason is not null&&(_usesMotion||_colorHistories.Count!=0))
-            ResetFrameTemporalHistory(resetReason,viewOnlyReset,appearanceChange,preserveTaa,resetTaaOnly);
+            ResetFrameTemporalHistory(resetReason,viewOnlyReset,resetTaaOnly);
         // The provisional table is only CPU data. The previous transform must
         // now be the accepted receipt, and any reset still wins after the fence.
         var rigidUpload = PrepareRigidMotionUpload(rigidMotion, !resetMotion);

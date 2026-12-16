@@ -58,22 +58,16 @@ public sealed unsafe partial class ForwardRenderer
     }
     /// <summary>Clear the derived per-renderer cache after a camera cut or simulation branch. Does not change simulation state.</summary>
     public void ResetColorHistory(string reason="explicit")=>ResetColorHistories(reason,false);
-    private static bool ShouldResetColorHistory(ColorHistoryDefinition history,bool viewOnly,bool appearanceOnly,
-        bool preserveTaa=false,bool taaOnly=false)
-        => history.PreserveTaaOnValueChange ? !preserveTaa :
-            !taaOnly&&(!viewOnly||history.ResetScope==RenderHistoryResetScope.View)
-            &&(!appearanceOnly||history.ResetScope!=RenderHistoryResetScope.PreserveAppearance);
-
-    private void ResetColorHistories(string reason,bool viewOnly,bool appearanceOnly=false,bool preserveTaa=false,bool taaOnly=false)
+    private void ResetColorHistories(string reason,bool viewOnly,bool taaOnly=false)
     {
 #if SHADER_DEVELOPMENT_WORKER
         using var trialTiming = FirstFrameStage(DevelopmentFirstFrameTiming.Stage.History);
 #endif
         Own();if(reason is not{Length:>0 and <=128})throw new RenderContractException("COLOR_HISTORY_RESET_REASON");
         if(_colorHistories.Count==0)throw new RenderContractException("COLOR_HISTORY_NOT_CONFIGURED");
-        var selected=_colorHistories.Values.Where(h=>ShouldResetColorHistory(h,viewOnly,appearanceOnly,preserveTaa,taaOnly)).ToArray();
-        if(selected.Length==0&&!appearanceOnly)throw new RenderContractException("VIEW_HISTORY_NOT_CONFIGURED");
-        if(selected.Length==0){if(_usesMotion&&!preserveTaa){Wait();ResetMotionState(reason);}ResetTransparentCamera();return;}
+        var selected=taaOnly?_privateTaaHistories:_colorHistories.Values.Where(h=>
+            !viewOnly||h.PreserveTaaOnValueChange||h.ResetScope==RenderHistoryResetScope.View).ToArray();
+        if(selected.Length==0)throw new RenderContractException("VIEW_HISTORY_NOT_CONFIGURED");
         Wait();var uploads=new List<NativeBuffer>();bool compact=CompactHistoryInitialization;
         long beforeAllocation=_allocation,withUploads=beforeAllocation;ulong targetBytes=0,uploadBytes=0,uploadAllocation=0;
         int copyCommands=0,fillCommands=0,nonzeroHistories=0;
@@ -141,7 +135,7 @@ public sealed unsafe partial class ForwardRenderer
                 _vk.CmdPipelineBarrier(_command,PipelineStageFlags.TransferBit,PipelineStageFlags.ComputeShaderBit|PipelineStageFlags.TransferBit,0,0,null,1,in ready,0,null);
             }
             Submit();
-            InvalidateColorHistoryReceipts(selected,reason,preserveTaa,taaOnly);
+            InvalidateColorHistoryReceipts(selected,reason,taaOnly);
         }
         // An unsuccessful fence wait leaves resources owned by _buffers until terminal device teardown.
         finally{if(!_poisoned&&_submitted==_completed)foreach(var upload in uploads)Free(upload);}
@@ -150,16 +144,18 @@ public sealed unsafe partial class ForwardRenderer
     }
 
     private void InvalidateColorHistoryReceipts(IEnumerable<ColorHistoryDefinition> selected,string reason,
-        bool preserveTaa=false,bool taaOnly=false)
+        bool taaOnly=false)
     {
         foreach(var h in selected)
         {
             var receipt=_historyReceipts[h.Id];
             receipt.Valid=false;receipt.Frames=0;receipt.Generation++;receipt.Reason=reason;
         }
-        if(!taaOnly){_historyValid=false;_historyFrames=0;_historyGeneration++;_historyResetReason=reason;}
+        // Legacy TAA drives jitter from the aggregate frame counter. In mixed
+        // plans each authored history reports its own uninterrupted receipt.
+        if(!taaOnly||!PreservesTaaAppearance){_historyValid=false;_historyFrames=0;_historyGeneration++;_historyResetReason=reason;}
         _pipelineDevelopmentCapture=null;_pipelineRetainedInput=null;
-        if(_usesMotion&&!preserveTaa)ResetMotionState(reason);
+        if(_usesMotion)ResetMotionState(reason);
         if(!taaOnly)ResetTransparentCamera();
         ClearScheduledTemporal();
         foreach(var h in _colorHistories.Values)
@@ -218,7 +214,7 @@ public sealed unsafe partial class ForwardRenderer
     public ColorHistoryState[] InspectColorHistory()
     {
         Own();
-        bool scoped=_pipelinePaths?.ColorPipeline is {} plan&&(plan.UsesViewHistory||plan.UsesAppearancePreservedHistory);
+        bool scoped=_privateTaaHistories.Length!=0||_pipelinePaths?.ColorPipeline is {} plan&&(plan.UsesViewHistory||plan.UsesAppearancePreservedHistory);
         return _colorHistories.Values.Select(h=>
         {
             var receipt=_historyReceipts[h.Id];

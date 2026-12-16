@@ -273,6 +273,8 @@ The simulation ticks at 64 Hz. To author the capture for a 60 Hz scene clock, de
 
 `--capture <seconds>` uses an invariant numeric operand and requires `--out`. The two-argument `--capture <file>` keeps the offscreen PPM path when the operand is nonnumeric. Prefix a numeric filename with a directory component to use that form. The `--capture-views` command also prints review paths by default. Pass `--no-review` to skip that step. The original `captures.tsv` and capture pixels use the same format.
 
+Closing the product window before the final requested shot exits with code 1 and `GAME_CAPTURE_INCOMPLETE`. Keep the window open until capture finishes. A partial batch can contain earlier shots, so retry with a new destination.
+
 Product stats prefer Immediate and fall back to Fifo if the surface does not support it. Set `--present fifo|mailbox|immediate` to select an exact mode, `--fps-cap off|display|<Hz>` to control the cap, and `--gpu1` or `--gpu2` to select the existing presenter. HDR and authored shader products require GPU1. The usual window and capture default is Fifo with no extra cap. The authored DisplaySrgb `GameShell.AuthorRenderScale` can still reconstruct a smaller internal render into the selected output.
 
 ## Inspect captures

@@ -72,7 +72,7 @@ public sealed class OceanCascadeDefinition
 }
 
 /// <summary>Named public producers and owned parameters. WithTime/WithLodEye return actual user-* Pass IDs for
-/// a complete set of shader candidates. Eye is an ordinary Uniform: changing it conservatively resets History.
+/// a complete set of shader candidates. Eye is an ordinary Uniform and can change without discarding authored History.
 /// Clock declarations remain scalar clocks and are never used to hide camera/LOD changes.</summary>
 public sealed class OceanCascadeComposition
 {

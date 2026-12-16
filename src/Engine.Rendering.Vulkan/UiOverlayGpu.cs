@@ -174,17 +174,22 @@ public sealed unsafe partial class ForwardRenderer
         for (int i = 0; i < layer.Quads.Count; i++)
         {
             var texture = layer.Quads[i].Texture;
-            if (_overlayWanted.Add(texture.ContentSha256)) bytes = checked(bytes + texture.LogicalBytes);
+            if (!_overlayWanted.Add(texture.ContentSha256)) continue;
+            ValidateSceneTexture(texture.Width, texture.Height, false);
+            bytes = checked(bytes + texture.LogicalBytes);
         }
-        if (layer.DeviceBudget is null && _overlayWanted.Count > UiCanvas.MaximumTextures)
-            throw new RenderContractException("UI_TEXTURE_CACHE_CAPACITY");
-        if(layer.DeviceBudget is not null)
+        // Each draw binds just one image. The live textures occupy separate device allocations,
+        // not slots in a shared descriptor array. Allocation also checks the current heap budget.
+        if (_overlayWanted.Count > _deviceLimits.MaxMemoryAllocationCount)
+            throw new RenderContractException("UI_TEXTURE_CACHE_CAPACITY",
+                $"UI textures={_overlayWanted.Count}, device allocation limit={_deviceLimits.MaxMemoryAllocationCount}. {UiCanvas.BudgetAdvice}");
+        var policy = ActiveDeviceBudget;
+        if (layer.DeviceBudget is { } declared)
         {
-            var policy=ActiveDeviceBudget??throw RenderBudgetPipelineDiagnostics.PipelineRequired("UI_DEVICE_BUDGET_PIPELINE_REQUIRED",$"UI overlay layer (quads={layer.Quads.Count})");
-            layer.DeviceBudget.ValidateInput(bytes);policy.ValidateInput(bytes);
-            for (int i = 0; i < layer.Quads.Count; i++)
-                ValidateSceneTexture(layer.Quads[i].Texture.Width,layer.Quads[i].Texture.Height,false);
+            if (policy is null) throw RenderBudgetPipelineDiagnostics.PipelineRequired("UI_DEVICE_BUDGET_PIPELINE_REQUIRED",$"UI overlay layer (quads={layer.Quads.Count})");
+            UiCanvas.ValidateBytes(declared, bytes);
         }
+        if (policy is not null) UiCanvas.ValidateBytes(policy, bytes);
     }
     private void PrepareUiOverlay(UiLayer? layer, GpuFrameSlot? slot = null)
     {

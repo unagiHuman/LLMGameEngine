@@ -33,20 +33,36 @@ Check(UiLayer.Compose(canvas.Build(),legacy.Build()).Quads.Count==2,"world sprit
 var full=new UiCanvas(10,10);for(int i=0;i<UiCanvas.MaximumQuads;i++)full.AddPanel(new(0,0,1,1),Vector4.One);Bad("UI_CANVAS_CAPACITY",()=>UiLayer.Compose(full.Build(),new UiCanvas(10,10).AddPanel(new(0,0,1,1),Vector4.One).Build()));
 void Capacity(Action action,string expected){try{action();throw new Exception("capacity accepted");}catch(RenderContractException e)when(e.Code=="UI_CANVAS_CAPACITY"){Check(e.Message.Contains(expected)&&e.Message.Contains("RenderBudgetPolicy")&&e.Message.Contains("reuse",StringComparison.OrdinalIgnoreCase),"capacity detail "+expected);}}
 UiCanvas.ValidateCapacity(0,0);UiCanvas.ValidateCapacity(512,32);
-var emptyCapacity=new UiCanvas(10,10);Check(emptyCapacity.RemainingQuadCapacity==512&&emptyCapacity.RemainingTextureCapacity==32,"empty fixed capacities");
+var emptyCapacity=new UiCanvas(10,10);Check(emptyCapacity.RemainingQuadCapacity==512&&emptyCapacity.RemainingTextureCapacity is null,"only quads have a fixed count");
 var budgetCapacity=new UiCanvas(10,10,new RenderBudgetPolicy());
 for(int i=0;i<513;i++)budgetCapacity.AddPanel(new(0,0,1,1),Vector4.One);
 for(int i=0;i<33;i++)budgetCapacity.AddImage(new Texture2DAsset(1,1,[(byte)i,1,0,255]),new(0,0,1,1));
 Check(budgetCapacity.Count==546&&budgetCapacity.RemainingQuadCapacity is null&&budgetCapacity.RemainingTextureCapacity is null,"budgeted canvas uses input budget instead of fixed counts");
-Capacity(()=>UiCanvas.ValidateCapacity(513,0),"quads=513 maximum=512");Capacity(()=>UiCanvas.ValidateCapacity(0,33),"textures=33 maximum=32");
+Capacity(()=>UiCanvas.ValidateCapacity(513,0),"quads=513 maximum=512");UiCanvas.ValidateCapacity(45,45);
 foreach(var counts in new[]{(-1,0),(0,-1)}){try{UiCanvas.ValidateCapacity(counts.Item1,counts.Item2);throw new Exception("negative accepted");}catch(ArgumentOutOfRangeException){Check(true,"negative capacity");}}
-Check(full.RemainingQuadCapacity==0&&full.RemainingTextureCapacity==31,"remaining fixed capacities");
+Check(full.RemainingQuadCapacity==0&&full.RemainingTextureCapacity is null,"remaining fixed capacities");
 Capacity(()=>full.AddPanel(new(0,0,1,1),Vector4.One),"quads=513 maximum=512");
 Capacity(()=>UiLayer.Compose(full.Build(),new UiCanvas(10,10).AddPanel(new(0,0,1,1),Vector4.One).Build()),"quads=513 maximum=512");
 var texturesCanvas=new UiCanvas(10,10);var textureLayers=new List<UiLayer>();
-for(int i=0;i<33;i++){var t=new Texture2DAsset(1,1,[(byte)i,0,0,255]);var c=new UiCanvas(10,10).AddImage(t,new(0,0,1,1));textureLayers.Add(c.Build());if(i<32)texturesCanvas.AddImage(t,new(0,0,1,1));else{Capacity(()=>texturesCanvas.AddImage(t,new(0,0,1,1)),"textures=33 maximum=32");Capacity(()=>texturesCanvas.AddImageQuad(t,new(new(0,0),new(1,0),new(1,1),new(0,1))),"textures=33 maximum=32");}}
-Check(texturesCanvas.RemainingTextureCapacity==0&&texturesCanvas.Count==32,"texture capacity rejection preserves canvas");
-Capacity(()=>UiLayer.Compose(textureLayers.ToArray()),"textures=33 maximum=32");
+var doc = new UiDocument();
+for (int i=0; i<45; i++)
+{
+    var t = new Texture2DAsset(1,1,[(byte)i,0,0,255]);
+    doc.AddImage($"label{i}", UiRectTransform.Fixed(0,0,1,1), t);
+    textureLayers.Add(new UiCanvas(10,10).AddImage(t,new(0,0,1,1)).Build());
+    if (i%2==0) texturesCanvas.AddImage(t,new(0,0,1,1));
+    else texturesCanvas.AddImageQuad(t,new(new(0,0),new(1,0),new(1,1),new(0,1)));
+}
+var layout = doc.Layout(10,10);
+Check(texturesCanvas.Count==45 && UiLayer.Compose(textureLayers.ToArray()).Quads.Count==45 &&
+    layout.Draw(new UiInteraction()).Quads.Count==45, "distinct images across canvas, composition and document");
+var exact = new RenderBudgetPolicy(inputBytes:45*(192+4));
+Check(layout.Draw(new UiInteraction(),exact).DeviceBudget==exact, "draw accepts the exact input budget");
+var tinyDoc = new UiDocument(new RenderBudgetPolicy(inputBytes:195));
+tinyDoc.AddPanel("test", UiRectTransform.Stretch(), Vector4.One);
+try { tinyDoc.Layout(10,10).Draw(new UiInteraction()); throw new Exception("missing UI budget rejection"); }
+catch (RenderContractException e) when (e.Code=="DEVICE_BUDGET_INPUT")
+{ Check(e.Message.Contains("inputBytes: 196L") && e.Message.Contains("UiDocument(policy)"), "document propagates budget with remedy"); }
 var camera=new Camera2D(Vector2.Zero,10);var viewport=new ScreenViewport(0,0,1000,500);
 Check(camera.WorldToScreen(new(1,1),viewport)==new Vector2(550,200),"camera uses world XY up and physical aspect");
 var rotated=new Camera2D(new(2,3),7,.4f);var offsetViewport=new ScreenViewport(20,30,1000,500);var point=new Vector2(-1,4);Check(Near(rotated.ScreenToWorld(rotated.WorldToScreen(point,offsetViewport),offsetViewport),point),"rotated camera projection is invertible with viewport offsets");

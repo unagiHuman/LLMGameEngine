@@ -60,7 +60,7 @@ export function prepareMotionFrame(host,owner,frame){
   const geometryReset=!!old&&current.objects.some(o=>{if(!o.worldGrid)return false;const p=previous.get(o.objectId);
     return !p||o.sourceEntityId!==p.sourceEntityId||o.motionIdentity!==p.motionIdentity||o.meshHash!==p.meshHash||o.vertexHash!==p.vertexHash
       ||JSON.stringify(o.worldGrid)!==JSON.stringify(p.worldGrid);});
-  if(old){if(a.runId!==b.runId){reason='run-change';bindingReset=true;}else if(a.buildHash!==b.buildHash||a.assetHash!==b.assetHash||a.renderEpoch!==b.renderEpoch){reason='render-identity-change';bindingReset=true;}else if(a.simEpoch!==b.simEpoch||a.tick<b.tick){reason='simulation-discontinuity';bindingReset=true;}else if(geometryReset)reason='geometry-correspondence-change';else if(!reason&&current.view[40]!==old.view[40])reason='projection-mode-change';else if(!reason&&current.appearance!==old.appearance)reason='appearance-change';}
+  if(old){if(a.runId!==b.runId){reason='run-change';bindingReset=true;}else if(a.buildHash!==b.buildHash||a.assetHash!==b.assetHash||a.renderEpoch!==b.renderEpoch){reason='render-identity-change';bindingReset=true;}else if(a.simEpoch!==b.simEpoch||a.tick<b.tick){reason='simulation-discontinuity';bindingReset=true;}else if(geometryReset)reason='geometry-correspondence-change';else if(!reason&&current.view[40]!==old.view[40])reason='projection-mode-change';}
   const valid=!!old&&!reason,data=new Float32Array(motionTableFloatCountFor(host.sceneAssets.scene.instanceCapacity??32)),words=new Uint32Array(data.buffer);
   data.set(current.view.slice(0,16));data.set(old?.view.slice(24,40)||[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],16);
   if(old){data.set(old.view.slice(16,19),32);data.set(old.view.slice(20,23),36);}data[35]=Number(valid);data[39]=current.objects.length;data[40]=host.width;data[41]=host.height;
@@ -93,8 +93,9 @@ export function prepareMotionFrame(host,owner,frame){
     if(!declared.length){zeroStreamUploads++;zeroStreamUploadBytes+=data.byteLength;}
   }
   const tail=44+current.objects.length*20;data.set(old?.view.slice(0,16)||[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],tail);data[tail+16]=old?.view[40]||0;
-  const changes=reason==='appearance-change'&&old?[...new Set([...Object.keys(old.appearanceDetails||{}),...Object.keys(current.appearanceDetails)])].filter(k=>old.appearanceDetails?.[k]!==current.appearanceDetails[k]).sort():[];
-  return{current,data,discontinuity:!!old&&!!reason,appearanceCauses:changes.length?changes:reason==='appearance-change'?['appearance (details unavailable)']:[],
+  const changed=!reason&&old&&current.appearance!==old.appearance;
+  const changes=changed?[...new Set([...Object.keys(old.appearanceDetails||{}),...Object.keys(current.appearanceDetails)])].filter(k=>old.appearanceDetails?.[k]!==current.appearanceDetails[k]).sort():[];
+  return{current,data,discontinuity:!!old&&!!reason,appearanceCauses:changed&&!changes.length?['appearance (details unavailable)']:changes,
     fullHistoryReset:bindingReset||geometryReset||requestedFull,
     observation:{valid,resetReason:reason||'none',objectCount:current.objects.length,matchedObjects:matched,cpuDeformationDeclared:cpuDeclared,cpuDeformationMatched:cpuMatched,cpuDeformationUploadBytes:cpuUploadBytes,zeroStreamUploads,zeroStreamUploadBytes,zeroStreamReuses,currentViewProjection:current.view.slice(24,40),previousViewProjection:old?.view.slice(24,40)||null,currentJitterPixels:current.jitterPixels,previousJitterPixels:old?.jitterPixels||null}};
 }

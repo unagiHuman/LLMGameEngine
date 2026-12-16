@@ -20,7 +20,7 @@ Copy-Item -LiteralPath "$example/AuthorShaders" -Destination $game -Recurse
 | [MaterialModule](AuthorShaders/MaterialModule.cs.txt) | Declares the `terrain` program, which colors the surface by world height from the band texture. |
 | [GameRules.Describe](GameRules.cs) | Adds the large mesh to `draw.Builder`. No code here chooses a budget. |
 
-Pass `draw.RenderBudget` to `new UiCanvas(width, height, draw.RenderBudget)` for UI beyond the fixed 512 quads and 32 textures.
+Pass `draw.RenderBudget` to `new UiCanvas(width, height, draw.RenderBudget)` or `new UiDocument(draw.RenderBudget)` to validate image bytes while drawing and allow more than 512 quads.
 
 Without the declaration, the same `GameRules` is rejected with `MESH_SHAPE`. A scene that builds its own `new RenderSceneBuilder(policy)` while the pipeline has no budget is rejected with `SCENE_DEVICE_BUDGET_PIPELINE_REQUIRED`.
 

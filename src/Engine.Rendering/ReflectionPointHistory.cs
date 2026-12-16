@@ -10,7 +10,7 @@ public static partial class ReflectionHistoryValidation
     /// Check the central reflected point in addition to the receiver donor. Store the existing lossless
     /// ScreenReflectionHitRecord in previousHits. Compare its nearest source texel with the current hit's
     /// rigid-motion prediction in pixels, device depth, exact identity and world normal. This does not
-    /// prove correspondence of every GGX tap or unchanged radiance; accepted appearance changes reset history.
+    /// prove correspondence of every GGX tap or unchanged radiance. Request a temporal reset for abrupt changes in radiance.
     /// </summary>
     public static ShaderTemporalSurface RequirePoint(ShaderGraphBuilder graph, ShaderTemporalSurface receiver,
         ShaderScreenReflectionHit currentHit, ShaderSampled2D previousHits, ShaderSampled2D currentGuide,
