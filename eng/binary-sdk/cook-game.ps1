@@ -18,6 +18,9 @@ for($taskAncestor=$taskOutput;$taskAncestor;$taskAncestor=[IO.Path]::GetDirector
 if(-not$Dotnet){. (Join-Path $taskSdk 'dotnet-host.ps1');$Dotnet=Resolve-BinarySdkDotnet -SdkRoot $taskSdk}
 & $Dotnet (Join-Path $taskSdk 'tools/generator/Engine.Gameplay.SdkGenerator.dll') --verify-binary-sdk $taskSdk --profile browser-surface-v1 --manifest-sha256 $taskManifest.binarySdk.manifestSha256 --use-receipt 1
 if($LASTEXITCODE-ne0){throw 'SDK verification failed'}
+. (Join-Path $taskSdk 'sdk-components.ps1')
+$web=Get-VerifiedSdkComponent $taskSdk web $taskManifest.binarySdk.manifestSha256
+$taskLib=@((Join-Path $taskSdk 'lib/scene-window/coreclr'),(Join-Path $web 'lib'))
 Write-CookTiming 'prepare-and-sdk-verify'
 if(-not$AuthoringDirectory){
     # Reuse only the compiler's obj/bin. Authoring is still executed for every generation.
@@ -34,7 +37,7 @@ if(-not$AuthoringDirectory){
     $taskXml=[xml]'<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework><OutputType>Exe</OutputType><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><EnableDefaultCompileItems>false</EnableDefaultCompileItems><MSBuildEnableWorkloadResolver>false</MSBuildEnableWorkloadResolver></PropertyGroup><ItemGroup /></Project>'
     $taskItems=$taskXml.SelectSingleNode('/Project/ItemGroup')
     foreach($taskFile in @((Join-Path $taskGame 'SurfaceRecipe.cs'),(Join-Path $taskGame 'SceneDemo.cs'),(Join-Path $taskExport 'Export.cs'))){$taskNode=$taskXml.CreateElement('Compile');$taskNode.SetAttribute('Include',$taskFile);$null=$taskItems.AppendChild($taskNode)}
-    foreach($taskDll in Get-ChildItem -LiteralPath (Join-Path $taskSdk 'lib/browser-surface/coreclr') -Filter '*.dll' -File){$taskNode=$taskXml.CreateElement('Reference');$taskNode.SetAttribute('Include',$taskDll.BaseName);$taskHint=$taskXml.CreateElement('HintPath');$taskHint.InnerText=$taskDll.FullName;$null=$taskNode.AppendChild($taskHint);$null=$taskItems.AppendChild($taskNode)}
+    foreach($taskDll in Get-ChildItem -LiteralPath $taskLib -Filter '*.dll' -File){$taskNode=$taskXml.CreateElement('Reference');$taskNode.SetAttribute('Include',$taskDll.BaseName);$taskHint=$taskXml.CreateElement('HintPath');$taskHint.InnerText=$taskDll.FullName;$null=$taskNode.AppendChild($taskHint);$null=$taskItems.AppendChild($taskNode)}
     $taskProject=Join-Path $taskExport 'Export.csproj'
     $taskProjectText=$taskXml.OuterXml
     if(-not [IO.File]::Exists($taskProject) -or [IO.File]::ReadAllText($taskProject) -cne $taskProjectText){[IO.File]::WriteAllText($taskProject,$taskProjectText)}
@@ -51,7 +54,7 @@ File.WriteAllText(Path.Combine(args[0],"scene.json"),RenderSceneDocument.FromSce
     if(-not [IO.File]::Exists($taskCodePath) -or [IO.File]::ReadAllText($taskCodePath) -cne $taskCode){[IO.File]::WriteAllText($taskCodePath,$taskCode)}
     function Get-ExporterInputs {
         $files=@((Join-Path $taskGame 'SurfaceRecipe.cs'),(Join-Path $taskGame 'SceneDemo.cs'),$taskProject,$taskCodePath,(Join-Path $taskSdk 'NuGet.Config'))
-        $files+=@(Get-ChildItem -LiteralPath (Join-Path $taskSdk 'lib/browser-surface/coreclr') -Filter '*.dll' -File | ForEach-Object FullName)
+        $files+=@(Get-ChildItem -LiteralPath $taskLib -Filter '*.dll' -File | ForEach-Object FullName)
         $lines=@($Dotnet)+@($files | Sort-Object | ForEach-Object { $_+' '+(Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash })
         return [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes(($lines -join "`n"))))
     }

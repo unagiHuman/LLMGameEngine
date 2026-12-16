@@ -4,7 +4,7 @@ $ErrorActionPreference='Stop';$taskRoot=Split-Path $PSScriptRoot -Parent
 $taskBaseline=Read-SdkConsumerReport (Join-Path $taskRoot 'artifacts/instant-game-ssgi-mesh-probe-20261023/consumer-v2/report.json')
 $taskSdk=$taskBaseline.sdk;$taskCore=$taskBaseline.runs|Where-Object runtime -CEQ CoreCLR
 $OutputDirectory=[IO.Path]::GetFullPath($OutputDirectory);if(Test-Path $OutputDirectory){throw 'New output required'};$null=[IO.Directory]::CreateDirectory($OutputDirectory)
-$taskRefs=@(Get-ChildItem -LiteralPath (Join-Path $taskSdk 'lib/browser-surface/coreclr') -Filter '*.dll' -File|Where-Object BaseName -CNE 'Engine.Rendering')
+$taskRefs=@(Get-ChildItem -LiteralPath (Join-Path $taskSdk 'lib/scene-window/coreclr') -Filter '*.dll' -File|Where-Object BaseName -CNE 'Engine.Rendering')
 $taskRefs+=Get-Item -LiteralPath (Join-Path $taskRoot 'src/Engine.Rendering/bin/Release/net10.0/Engine.Rendering.dll'),(Join-Path $taskCore.product 'SurfaceGame.dll')
 $taskXml='<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><UseAppHost>false</UseAppHost></PropertyGroup><ItemGroup>'
 foreach($taskFile in $taskRefs){$taskXml+='<Reference Include="'+$taskFile.BaseName+'"><HintPath>'+[Security.SecurityElement]::Escape($taskFile.FullName)+'</HintPath></Reference>'}

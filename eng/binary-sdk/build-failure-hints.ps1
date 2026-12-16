@@ -20,7 +20,8 @@ function Write-SdkCompilerHints([string]$SdkRoot,[string]$CompilerLog,[string[]]
     $pattern="(?im)error\s+CS(?:1061|0117):\s*['‘](?<type>[^'’\r\n]+)['’][^\r\n]*?['‘](?<member>[^'’\r\n]+)['’]"
     $errors=@([regex]::Matches($messages,$pattern) | Select-Object -First 8)
     if (-not $errors.Count) { return }
-    $index=Get-Content -LiteralPath (Join-Path $SdkRoot 'docs/api-index.json') -Raw | ConvertFrom-Json
+    . (Join-Path $PSScriptRoot 'read-api-index.ps1')
+    $index=Read-ApiIndex $SdkRoot
     $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     foreach($errorMatch in $errors) {
         $receiver=$errorMatch.Groups['type'].Value;$missing=$errorMatch.Groups['member'].Value

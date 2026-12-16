@@ -122,14 +122,22 @@ function Confirm-BinaryGameGraph([string]$Name,[string]$Project,[string]$Expecte
     $taskAssetsPath=Join-Path $taskGameRoot 'obj/project.assets.json';$taskAssets=Get-Content -LiteralPath $taskAssetsPath -Raw | ConvertFrom-Json -AsHashtable -Depth 100
     Assert-BinaryGame (@($taskAssets.libraries.Values | Where-Object type -CEQ 'project').Count -eq 0) ('Restore resolved engine source projects: '+$Name)
     $taskFeed=[IO.Path]::GetFullPath((Join-Path $SdkRoot 'packages'))
-    $taskSources=@($taskAssets.project.restore.sources.Keys)
-    Assert-BinaryGame ($taskSources.Count -eq 1 -and [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($taskSources[0])) -ieq $taskFeed) ('Restore used an unexpected package feed: '+$Name)
+    $expectedFeeds=@($taskFeed)
+    if ($ExpectedRuntime -ceq 'NativeAOT' -and $sdkLayout.components) {
+        . (Join-Path $PSScriptRoot 'binary-sdk/sdk-components.ps1')
+        $component=Get-VerifiedSdkComponent $SdkRoot windows-native $taskSdkHash.ToLowerInvariant()
+        $expectedFeeds+=Join-Path $component 'packages'
+    }
+    $taskSources=@($taskAssets.project.restore.sources.Keys | ForEach-Object {
+        [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($_))
+    })
+    Assert-BinaryGame ($taskSources.Count -eq $expectedFeeds.Count -and !(Compare-Object $expectedFeeds $taskSources)) ('Restore used an unexpected package feed: '+$Name)
     foreach($taskFolder in $taskAssets.packageFolders.Keys){Assert-BinaryGame ([IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($taskFolder)) -ieq $taskPackages) ('Restore used an external package cache: '+$taskFolder)}
     $taskDgspecs=@(Get-ChildItem -LiteralPath (Join-Path $taskGameRoot 'obj') -Filter '*.nuget.dgspec.json' -File)
     Assert-BinaryGame ($taskDgspecs.Count -eq 1) ('Expected one private Restore graph: '+$Name)
     $taskDgspec=Get-Content -LiteralPath $taskDgspecs[0].FullName -Raw | ConvertFrom-Json -AsHashtable -Depth 100
     Assert-BinaryGame ($taskDgspec.projects.Count -eq 1 -and @($taskDgspec.projects.Keys)[0] -ieq $Project) ('Restore evaluated additional source projects: '+$Name)
-    $taskGraphChecks.Add([ordered]@{name=$Name;passed=$true;engineProjectReferences=0;restoreProjects=1;packageFeed=$taskFeed;packageRoot=$taskPackages;compileItems=@($taskEvaluation.Items.Compile).Count;evaluation=$taskCommand.stdout;assets=Relative-BinaryGame $taskAssetsPath;assetsSha256=Hash-BinaryGame $taskAssetsPath;restoreGraph=Relative-BinaryGame $taskDgspecs[0].FullName;restoreGraphSha256=Hash-BinaryGame $taskDgspecs[0].FullName})
+    $taskGraphChecks.Add([ordered]@{name=$Name;passed=$true;engineProjectReferences=0;restoreProjects=1;packageFeed=$taskFeed;packageFeeds=$expectedFeeds;packageRoot=$taskPackages;compileItems=@($taskEvaluation.Items.Compile).Count;evaluation=$taskCommand.stdout;assets=Relative-BinaryGame $taskAssetsPath;assetsSha256=Hash-BinaryGame $taskAssetsPath;restoreGraph=Relative-BinaryGame $taskDgspecs[0].FullName;restoreGraphSha256=Hash-BinaryGame $taskDgspecs[0].FullName})
 }
 function Write-BinaryGameGravityTape {
     # Exact public GravityGateModule.Tape("open",160) keyboard fixture. GameInput
@@ -218,6 +226,7 @@ try{
     $taskFeeds=@($taskNuget.SelectNodes('/configuration/packageSources/add'))
     Assert-BinaryGame ($taskNuget.SelectNodes('/configuration/packageSources/clear').Count -eq 1 -and $taskFeeds.Count -eq 1 -and [IO.Path]::GetFullPath([string]$taskFeeds[0].value,$SdkRoot) -ieq (Join-Path $SdkRoot 'packages')) 'SDK NuGet.Config must clear inherited feeds and select only SDK packages.'
     $taskSdkHash=Hash-BinaryGame (Join-Path $SdkRoot 'binary-sdk.json')
+    $sdkLayout=Get-Content -LiteralPath (Join-Path $SdkRoot 'binary-sdk.json') -Raw | ConvertFrom-Json
     $null=Invoke-BinaryGame 'sdk-verify-before' $Dotnet @((Join-Path $SdkRoot 'tools/generator/Engine.Gameplay.SdkGenerator.dll'),'--verify-binary-sdk',$SdkRoot,'--manifest-sha256',$taskSdkHash)
     if(-not $BuildOnly){$taskTape=Write-BinaryGameGravityTape}
     foreach($taskTemplate in $Template){

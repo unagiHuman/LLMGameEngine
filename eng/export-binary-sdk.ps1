@@ -45,6 +45,7 @@ function Write-SdkText([string]$Relative,[string]$Text){
 }
 function Copy-SdkFile([string]$Source,[string]$Relative,[long]$ExpectedBytes=-1,[string]$ExpectedSha256='',[string]$ExpectedContentHash=''){
     if((Get-Item -LiteralPath $Source -Force).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'SDK export rejects redirected files.'}
+    if ($Relative -match '\.pdb$') { return }
     $path=Join-Path $script:SdkOutput $Relative
     $null=[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
     $inputStream=[IO.File]::Open($Source,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
@@ -233,6 +234,7 @@ try{
     $runtimeVersion=[string]$bundled.Project.PropertyGroup.BundledNETCoreAppPackageVersion
     if($downloads.schemaVersion -ne 1 -or $downloads.sdkVersion -cne '10.0.403' -or $downloads.runtimeIdentifier -cne 'win-x64' -or @($downloads.packages).Count -ne 4){throw 'Fixed framework download manifest is invalid.'}
     foreach($package in $downloads.packages){
+        if ($package.name -match '^microsoft\.(aspnetcore|windowsdesktop)\.') { continue }
         if($package.version -cne $runtimeVersion -or $package.name -cnotmatch '^microsoft\.(netcore|windowsdesktop|aspnetcore)\.app\.runtime(\.nativeaot)?\.win-x64$' -or [Convert]::FromBase64String($package.contentHash).Length -ne 64){throw 'Framework download differs from the fixed SDK.'}
         $key=$package.name+'/'+$package.version
         if($script:SdkPackages.ContainsKey($key)){throw 'Duplicate framework download package.'}
@@ -287,6 +289,7 @@ try{
     <_BinaryDotnet Condition="'$(DotNetHostPath)' != ''">$(DotNetHostPath)</_BinaryDotnet>
     <_BinaryDotnet Condition="'$(_BinaryDotnet)' == ''">$(MSBuildToolsPath)/../../dotnet.exe</_BinaryDotnet>
   </PropertyGroup>
+  <Import Project="$(MSBuildThisFileDirectory)components.props" />
   <Target Name="VerifyEngineBinarySdk" BeforeTargets="PrepareForBuild">
     <Error Condition="'$(NETCoreSdkVersion)' != '10.0.403' or '$(TargetFramework)' != 'net10.0'" Text="Binary SDK requires .NET SDK 10.0.403 and net10.0. Use SDK run-game.ps1 or build-game.ps1 to resolve the fixed dotnet host; PATH dotnet may be incompatible." />
     <Error Condition="'$(RuntimeIdentifier)' != '' and '$(RuntimeIdentifier)' != 'win-x64' and !('$(RuntimeIdentifier)' == 'browser-wasm' and '$(EngineBinarySdkAllowWasm)' == 'true' and ('$(EngineBinarySdkProfile)' == 'browser-host-v1' or '$(EngineBinarySdkProfile)' == 'browser-scene-v1' or '$(EngineBinarySdkProfile)' == 'browser-surface-v1'))" Text="This binary SDK profile does not support the selected runtime." />
@@ -390,6 +393,7 @@ try{
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/check-game.ps1') 'check-game.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/check.ps1') 'check.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/window-script.ps1') 'window-script.ps1'
+    foreach ($name in 'read-api-index.ps1','sdk-components.ps1') { Copy-SdkFile (Join-Path $PSScriptRoot "binary-sdk/$name") $name }
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/find-api.ps1') 'find-api.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/find-api-query.ps1') 'find-api-query.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/capture-image.ps1') 'capture-image.ps1'
@@ -424,7 +428,8 @@ try{
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/release-game.ps1') 'release-game.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/standard-delivery.ps1') 'standard-delivery.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/dotnet-host.ps1') 'dotnet-host.ps1'
-    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/framework-downloads.json') 'build/framework-downloads.json'
+    $downloads.packages=@($downloads.packages | Where-Object name -Match '^microsoft\.netcore\.')
+    Write-SdkText 'build/framework-downloads.json' ($downloads | ConvertTo-Json -Depth 5)
     Copy-SdkFile (Join-Path $taskRoot 'global.json') 'global.json'
     foreach($name in @('LICENSE.txt','ThirdPartyNotices.txt')){Copy-SdkFile (Join-Path ([IO.Path]::GetDirectoryName($taskDotnet)) $name) ('notices/dotnet/'+$name)}
     Copy-SdkFile (Join-Path $taskRoot 'LICENSE') 'LICENSE'
@@ -457,7 +462,7 @@ G7 SSGI preset: `new-ssgi-game.ps1 -Name MyGi -OutputDirectory MyGi` creates an 
 
 G7 SSGI temporal preset: new-ssgi-temporal-game.ps1 creates a static-world camera-reprojected GI example. It adds two typed ceil-half histories, exact ObjectId / depth / normal rejection, clamping and a deterministic successful-frame sampling sequence. Windows G / T and browser SSGI / accumulation buttons compare modes. Geometry, lights and LOD changes use conservative history rejection; moving-geometry reprojection, Hi-Z, offscreen GI and full-frame FPS certification remain future work.
 
-G7 Surface Cook / Reload: `new-game.ps1 -Template browser-surface -Name MySurface`, then the normal `build-game.ps1 -Runtime CoreCLR|NativeAOT|Wasm`. This profile automatically compiles the game's SurfaceRecipe / SceneDemo and cooks owned render products with distributed IL and pinned Slang; engine src/sources are not inputs. `cook-game.ps1 -Project MySurface -OutputDirectory <new-generation>` cooks a render update. Native R and the browser render-update control adopt fully prepared candidates and preserve the accepted generation on failure. Code changes use rebuild/restart with explicit checkpoint and camera restoration. See the generated README and docs/getting-started.md. Compiler archive, binaries and bundled notices are included as development tools, not runtime dependencies.
+G7 Surface Cook / Reload: `new-game.ps1 -Template browser-surface -Name MySurface`, then the normal `build-game.ps1 -Runtime CoreCLR|NativeAOT|Wasm`. This profile automatically compiles the game's SurfaceRecipe / SceneDemo and cooks owned render products with distributed IL and pinned Slang; engine src/sources are not inputs. `cook-game.ps1 -Project MySurface -OutputDirectory <new-generation>` cooks a render update. Native R and the browser render-update control adopt fully prepared candidates and preserve the accepted generation on failure. Code changes use rebuild/restart with explicit checkpoint and camera restoration. See the generated README and docs/getting-started.md. Pinned compiler binaries and bundled notices are included as development tools, not runtime dependencies.
 
 G7 portable Web Host: `new-game.ps1 -Template browser-host -Name MyGame`, then `build-game.ps1 -Project MyGame -Runtime CoreCLR|NativeAOT|Wasm`. Wasm needs `-EmsdkRoot <fixed Emscripten 3.1.56>`, and emits a standalone `site/` next to its real WASM product. The SDK contains three engine DLLs for each profile, pinned LLVM packages in the local feed, DOM input and Web Audio adapters. No engine sources are compiled by games. Run CoreCLR/NativeAOT with one new JSON result path; use `tools/browser-host/verify-game.cjs` and `preview.cjs` as described in the generated README. Full Scene Web migration, general template portability and frame performance remain separate work.
 
@@ -477,7 +482,9 @@ For G4 camera rigs, Tween/Curve, world sprites, flipbooks, 2D character physics 
 
 For G5 skeletal clips, crossfade/events and animation state graphs, use `-Template scene-skeletal`, `scene-animation-mixer` or `scene-animation-state`. Each game carries its own GLB and attribution/licenses in Content and runs with `$sdk/shaders new-run-directory [--self-test]`. See `docs/getting-started.md` for controls and bounded contracts.
 
-Public API: start with [getting started](docs/getting-started.md), then [API index](docs/api-index.md) or machine-readable docs/api-index.json. Games use binary engine assemblies. The shader development tool includes its single native worker source as a provenance input; engine edits require a source checkout and a new SDK export.
+Public API: start with [getting started](docs/getting-started.md), then [API index](docs/api-index.md) or machine-readable docs/api-search/lookup.json and compressed JSON shards (read-api-index.ps1). Games use binary engine assemblies. The shader development tool includes its single native worker source as a provenance input; engine edits require a source checkout and a new SDK export.
+
+When relocating this SDK, copy the matching components next to it under components/. Windows NativeAOT uses windows-native. Browser profiles use web and Wasm also needs browser-wasm. See binary-sdk.json for the SHA-256 pins. Paths under lib and tools may share a file on NTFS. Treat all SDK files as immutable.
 
 The binary manifest fixes payload lengths and SHA256. Each generated game pins its exact binary manifest. Changing SDK version requires explicit regeneration/rebinding. .NET/MSVC installations and expanded consumer NuGet caches remain external prerequisites. Existing source-checkout Console / ProjectCli.Open integration is a separate path; this SDK supplies independent generation, build and standalone game execution.
 '@
@@ -508,9 +515,18 @@ The binary manifest fixes payload lengths and SHA256. Each generated game pins i
     $taskSourceKey=Get-EngineBuildHash @($taskSourceFiles | ForEach-Object {$_.path+'|'+$_.sha256+'|'+$_.bytes})
     $taskRevision=(& git -c 'safe.directory=*' -C $taskRoot rev-parse HEAD).Trim()
     if($LASTEXITCODE -ne 0){throw 'Source revision cannot be read.'}
+    # XML on tools is consumed by the indexer above. Only reference assemblies
+    # need XML sidecars in the shipped SDK.
+    foreach ($sidecar in Get-ChildItem (Join-Path $script:SdkOutput 'tools') -File -Recurse -Filter '*.xml') {
+        if ([IO.File]::Exists([IO.Path]::ChangeExtension($sidecar.FullName,'.dll'))) { [IO.File]::Delete($sidecar.FullName) }
+    }
+    . (Join-Path $PSScriptRoot 'private/binary-sdk-layout.ps1')
+    $components=@(Split-SdkComponents $script:SdkOutput (Join-Path $taskEvidence 'components'))
     $files=@(Get-SdkFiles $script:SdkOutput | Where-Object {-not $_.path.StartsWith('sources/',[StringComparison]::Ordinal)})
-    $manifest=[ordered]@{schemaVersion=1;contract='engine-binary-sdk-v1';sdkVersion='10.0.403';targetFramework='net10.0';runtimeIdentifier='win-x64';sourceRevision=$taskRevision;sourceFingerprint=$taskSourceKey;sourcesPath='sources';sourceManifestPath=$null;fixedShaderContract=2;profiles=$taskProfiles;files=$files}
+    $manifest=[ordered]@{schemaVersion=1;contract='engine-binary-sdk-v1';sdkVersion='10.0.403';targetFramework='net10.0';runtimeIdentifier='win-x64';sourceRevision=$taskRevision;sourceFingerprint=$taskSourceKey;sourcesPath='sources';sourceManifestPath=$null;fixedShaderContract=2;profiles=$taskProfiles;files=$files;components=$components}
+    $bytes=Join-SdkPayloadFiles $script:SdkOutput $files
     Write-SdkText 'binary-sdk.json' ($manifest | ConvertTo-Json -Depth 12)
+    Assert-SdkSize $script:SdkOutput $bytes $components
     & $taskDotnet (Join-Path $script:SdkOutput 'tools/generator/Engine.Gameplay.SdkGenerator.dll') --verify-binary-sdk $script:SdkOutput
     if($LASTEXITCODE -ne 0){throw 'Exported SDK payload verification failed.'}
     $taskReport.status='passed'

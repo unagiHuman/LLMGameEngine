@@ -2,7 +2,8 @@
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$SdkRoot)
 $ErrorActionPreference='Stop'
-$index=Get-Content -Raw -LiteralPath (Join-Path $SdkRoot 'docs/api-index.json') | ConvertFrom-Json
+. (Join-Path $PSScriptRoot 'binary-sdk/read-api-index.ps1')
+$index=Read-ApiIndex $SdkRoot
 if($index.schemaVersion -ne 1 -or $index.entries.Count -eq 0){throw 'API_INDEX_EMPTY'}
 foreach($type in @('Engine.Gameplay.InputActionMap','Engine.Rendering.RenderSceneBuilder')){
     $entries=@($index.entries | Where-Object type -EQ $type)

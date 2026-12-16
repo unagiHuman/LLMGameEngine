@@ -166,6 +166,7 @@ if($ThreeJs){
     if($mapped.Count -gt $Limit){Write-Output ('Rows shown '+$result.Count+'/'+$mapped.Count+'; '+$hint)}
     return
 }
+. (Join-Path $PSScriptRoot 'read-api-index.ps1')
 $lookupPath=Join-Path $PSScriptRoot 'docs/api-search/lookup.json'
 $diagnostic = if ($Code) { Get-ApiDiagnostics $Code }
 $diagnosticGuide = if ($diagnostic) {
@@ -197,7 +198,7 @@ if(Test-Path -LiteralPath $lookupPath){
     foreach($shard in @($selectedTypes.shard | Sort-Object -Unique)){
         if($shard -isnot [int] -and $shard -isnot [long] -or $shard -lt 0 -or $shard -ge 256){throw [IO.InvalidDataException]::new('Invalid SDK API search shard.')}
         $file=Join-Path $PSScriptRoot ('docs/api-search/entries-{0:D3}.json' -f [int]$shard)
-        foreach($entry in @(Get-Content -Raw -LiteralPath $file | ConvertFrom-Json)){if($names.Contains([string]$entry.type)){$rows.Add($entry)}}
+        foreach($entry in (Read-ApiShard $file)){if($names.Contains([string]$entry.type)){$rows.Add($entry)}}
     }
     $index=[pscustomobject]@{entries=$rows.ToArray();guides=$lookup.guides;templatePaths=$lookup.templatePaths}
 }else{

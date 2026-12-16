@@ -3,7 +3,7 @@ $ErrorActionPreference='Stop';$taskRoot=Split-Path $PSScriptRoot -Parent
 . (Join-Path $PSScriptRoot 'sdk-consumer-report.ps1');$taskReport=Read-SdkConsumerReport ([IO.Path]::GetFullPath($ConsumerReport));$taskCore=$taskReport.runs|Where-Object runtime -CEQ CoreCLR
 $OutputDirectory=[IO.Path]::GetFullPath($OutputDirectory);if(Test-Path $OutputDirectory){throw 'New query output required'};$null=[IO.Directory]::CreateDirectory($OutputDirectory)
 $taskXml='<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><UseAppHost>false</UseAppHost></PropertyGroup><ItemGroup>'
-foreach($taskFile in Get-ChildItem -LiteralPath (Join-Path $taskReport.sdk 'lib/browser-surface/coreclr') -Filter '*.dll' -File){$taskXml+='<Reference Include="'+$taskFile.BaseName+'"><HintPath>'+[Security.SecurityElement]::Escape($taskFile.FullName)+'</HintPath></Reference>'}
+foreach($taskFile in Get-ChildItem -LiteralPath (Join-Path $taskReport.sdk 'lib/scene-window/coreclr') -Filter '*.dll' -File){$taskXml+='<Reference Include="'+$taskFile.BaseName+'"><HintPath>'+[Security.SecurityElement]::Escape($taskFile.FullName)+'</HintPath></Reference>'}
 $taskXml+='</ItemGroup></Project>';[IO.File]::WriteAllText((Join-Path $OutputDirectory 'Device.csproj'),$taskXml)
 [IO.File]::WriteAllText((Join-Path $OutputDirectory 'Program.cs'),@'
 using System.Text.Json;
