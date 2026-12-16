@@ -75,6 +75,10 @@ public sealed class DevelopmentDelta : IDisposable
 
     public DevelopmentDelta(string assemblyName, IReadOnlyDictionary<string, string> sources, DevelopmentReferenceSet referenceSet,
         bool preflightSkeletonScene)
+        : this(assemblyName, sources, referenceSet, preflightSkeletonScene, optimizeThreeFactory: false) { }
+
+    public DevelopmentDelta(string assemblyName, IReadOnlyDictionary<string, string> sources, DevelopmentReferenceSet referenceSet,
+        bool preflightSkeletonScene, bool optimizeThreeFactory)
     {
         if (!System.Reflection.Metadata.MetadataUpdater.IsSupported) throw new InvalidOperationException("METHOD_UPDATE_DISABLED");
         ArgumentException.ThrowIfNullOrWhiteSpace(assemblyName);
@@ -89,6 +93,10 @@ public sealed class DevelopmentDelta : IDisposable
         references = referenceSet.References;
         compilation = Compile(sources);
         if (preflightSkeletonScene) SkeletonDevelopmentSafety.ValidateStartupDeclarations(compilation);
+        // A combined edit already needs its own assembly. Let the JIT optimize
+        // procedural generation in that owner, including its helper files.
+        if (three && optimizeThreeFactory && !System.Diagnostics.Debugger.IsAttached)
+            compilation = compilation.WithOptions(compilation.Options.WithOptimizationLevel(OptimizationLevel.Release));
         using var pe = new MemoryStream();
         using var pdb = new MemoryStream();
         var emitted = compilation.Emit(pe, pdb, options: new EmitOptions(debugInformationFormat: DebugInformationFormat.PortablePdb, pdbFilePath: assemblyName + ".pdb"));
@@ -138,7 +146,9 @@ public sealed class DevelopmentDelta : IDisposable
         var full = candidate.Emit(image, symbols, options: new EmitOptions(debugInformationFormat: DebugInformationFormat.PortablePdb, pdbFilePath: assemblyName + ".pdb"));
         var diagnostics = full.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(Diagnostic).ToArray();
         if (!full.Success) return new("compile-failed", diagnostics, [], [], null, null, null, null, null, generation, owner);
-        if (!SameMethodShapes(compilation, candidate))
+        // MetadataUpdater cannot patch an optimized assembly. The next logic-only
+        // edit replaces it with the normal editable baseline.
+        if (compilation.Options.OptimizationLevel == OptimizationLevel.Release || !SameMethodShapes(compilation, candidate))
             return new("assembly-swap-required", diagnostics, image.ToArray(), symbols.ToArray(), null, null, null, candidate, null, generation, owner);
         var edits = new List<SemanticEdit>();
         for (int i = 0; i < paths.Length; i++)

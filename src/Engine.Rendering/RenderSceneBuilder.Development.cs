@@ -10,6 +10,41 @@ public sealed partial class RenderSceneBuilder
     // first table across view changes, never a chain of builders or frames.
     private SortedDictionary<string, InstanceEntry>? initialDevelopmentInstances;
 
+    // Only the capture nested in the successful combined update may see this
+    // builder. It owns the validated, immutable meshes from the first Setup.
+    [ThreadStatic] private static CaptureGeometry? captureGeometry;
+
+    public sealed class CaptureGeometry : IDisposable
+    {
+        internal readonly RenderSceneBuilder Source;
+        internal CaptureGeometry(RenderSceneBuilder source) => Source = source;
+        public int Reused { get; internal set; }
+        public void Dispose()
+        {
+            if (ReferenceEquals(captureGeometry, this)) captureGeometry = null;
+        }
+    }
+
+    public CaptureGeometry? BeginDevelopmentCaptureGeometry()
+    {
+        // Legacy validation deliberately builds an unretained frame.
+        if (captureGeometry is not null || transactionActive || staged || retainedFrame is null)
+            return null;
+        return captureGeometry = new(this);
+    }
+
+    internal bool TryAddCaptureGeometry(string id, Engine.Three.THREE.BufferGeometry geometry)
+    {
+        if (captureGeometry is not { Source: var source } scope ||
+            !Equals(deviceBudget, source.deviceBudget) || legacyBuilderValidation != source.legacyBuilderValidation ||
+            !source.meshes.TryGetValue(id, out var mesh) || !geometry.MatchesDevelopmentMesh(mesh)) return false;
+
+        // Run normal registration (including the aggregate budget and ID checks).
+        AddMeshCore(mesh, retained: true);
+        scope.Reused++;
+        return true;
+    }
+
     /// <summary>After private Setup and Update, before the first frame, borrow only
     /// identical immutable registrations. The new builder owns its order, handles,
     /// removals, camera and all mutable state. No reference to the old builder escapes.</summary>
@@ -45,10 +80,9 @@ public sealed partial class RenderSceneBuilder
         var source = previous.initialDevelopmentInstances ?? previous.instances;
         if (sameOwner) initialDevelopmentInstances = source;
         var current = instances;
-        foreach (string id in current.Keys.ToArray())
+        foreach (var (id, old) in source)
         {
-            var next = current[id];
-            if (!source.TryGetValue(id, out var old) ||
+            if (!current.TryGetValue(id, out var next) ||
                 old.MeshId != next.MeshId || old.MaterialId != next.MaterialId || old.ObjectId != next.ObjectId ||
                 old.CastShadow != next.CastShadow || old.ReceiveShadow != next.ReceiveShadow ||
                 old.DisableFrustumCulling != next.DisableFrustumCulling || old.TransparentBatch != next.TransparentBatch ||

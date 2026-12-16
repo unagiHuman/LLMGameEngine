@@ -309,6 +309,13 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
                 );
         files = ExportCookProduct(package, p => p.ExportFiles());
         Store(materialCache, key, files, subject);
+#if SHADER_DEVELOPMENT_WORKER
+        // Keep the validated decoded product under the ordinary receipt budget.
+        // Diagnostic variants contain author programs rather than restored IR.
+        if (stages is not null && CacheBudget.IsThreeScene &&
+            fragment.DevelopmentCheckedFunction is null && vertex.DevelopmentCheckedFunction is null)
+            RetainCookPackage("material", key, package.PortableDevelopmentCopy(), files);
+#endif
         // CookMaterialCore returns a fully loaded and validated package. Publish its receipt
         // with the same bytes so the next process does not repeat source regeneration.
         PublishProductPersistent("material", key, files, ProductCacheFileBytes(fragment, vertex),

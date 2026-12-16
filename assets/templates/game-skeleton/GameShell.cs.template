@@ -304,6 +304,8 @@ public sealed class GameShell : IDisposable
     internal int DevelopmentSetupCount { get; private set; }
     private RenderSceneBuilder? previousRegistrations;
     internal RenderSceneBuilder.DevelopmentReuse? RegistrationReuse { get; private set; }
+    internal RenderSceneBuilder.CaptureGeometry? BeginCaptureGeometry()
+        => sceneBuilder?.BeginDevelopmentCaptureGeometry();
     internal RenderSceneFrame CombinedSceneFrame(GameShell previous, int width, int height)
     {
         previousRegistrations = previous.sceneBuilder;

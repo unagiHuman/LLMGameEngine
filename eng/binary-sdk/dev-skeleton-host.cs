@@ -74,6 +74,7 @@ internal sealed class DevelopmentUpdateTiming
     internal Engine.Rendering.Live.ShaderDevelopmentTiming? Post { get; set; }
     internal Engine.Rendering.RenderSceneBuilder.DevelopmentReuse? Registrations { get; set; }
     internal bool SharedThreeSetup { get; set; }
+    internal int CaptureGeometryReused { get; set; }
     internal Engine.Rendering.Vulkan.RendererInitializationTiming[]? Renderer { get; set; }
     internal IReadOnlyDictionary<string, Engine.Rendering.Vulkan.DevelopmentFirstFrameStage>? CandidateFirstFrame { get; set; }
     internal Engine.Rendering.Vulkan.DriverPipelineCacheObservation? PipelineCache { get; set; }
@@ -103,6 +104,7 @@ internal sealed class DevelopmentUpdateTiming
         if (Post is not null) WriteValue("postModule", Post);
         if (Registrations is not null) WriteValue("registrations", Registrations);
         if (SharedThreeSetup) writer.WriteBoolean("sharedThreeSetup", true);
+        if (CaptureGeometryReused != 0) writer.WriteNumber("captureGeometryReused", CaptureGeometryReused);
         if (Renderer is not null) WriteValue("rendererInitialization", Renderer);
         if (CandidateFirstFrame is not null) WriteValue("candidateFirstFrame", CandidateFirstFrame);
         if (PipelineCache is not null) WriteValue("driverPipelineCache", PipelineCache);
@@ -640,7 +642,9 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
     {
         try
         {
-            return new(CreateOwner(next), next, 2, "logic assembly replacement", hashes)
+            var privateOwner = Activator.CreateInstance(ownerType, "SkeletonRules_" + Guid.NewGuid().ToString("N"),
+                next, referenceSet, false, true)!;
+            return new(privateOwner, next, 2, "logic assembly replacement", hashes)
             {
                 SetupDecision = "affected", SetupReason = "Shared Three scene sources",
                 SetupPathReason = "Declare the combined edit on a private rules owner"

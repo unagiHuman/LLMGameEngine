@@ -830,7 +830,14 @@ string[]? TakeUpdateCapture(string control)
     if (lines.Length != 2 || devFixedTick < 0) throw new ArgumentException("GAME_DEV_UPDATE_CAPTURE_REQUEST");
     return lines;
 }
-devCaptureOne = CaptureOne;
+devCaptureOne = (path, view, preserve) =>
+{
+    // This delegate runs only for an accepted save with an inline capture.
+    using var geometry = devTiming?.SharedThreeSetup == true ? game.BeginCaptureGeometry() : null;
+    var result = CaptureOne(path, view, preserve);
+    if (geometry is not null) devTiming!.CaptureGeometryReused = geometry.Reused;
+    return result;
+};
 T MeasureInitialScene<T>(Func<T> build)
 {
     DevelopmentStartupTiming.MeasureScene = true;

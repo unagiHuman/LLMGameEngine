@@ -655,7 +655,10 @@ public static partial class THREE
                     if (!geometries.TryGetValue(drawGeometry, out var previousGeometry))
                     {
                         string id = freeGeometryIds.Count != 0 ? freeGeometryIds.Dequeue() : Name("threeGeometry", nextGeometryId++);
-                        candidate.AddRetainedMesh(drawGeometry.ToForward(id, budget, ObjectLabel(mesh)));
+#if SHADER_DEVELOPMENT_WORKER
+                        if (!candidate.TryAddCaptureGeometry(id, drawGeometry))
+#endif
+                            candidate.AddRetainedMesh(drawGeometry.ToForward(id, budget, ObjectLabel(mesh)));
                         geometry = GeometryRegistration.From(id, drawGeometry);
                     }
                     else
