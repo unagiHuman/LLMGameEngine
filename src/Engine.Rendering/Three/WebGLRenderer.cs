@@ -131,7 +131,11 @@ public static partial class THREE
                         lastViewport = viewport;
                     }
                     using (RenderCpuPreparationDiagnostics.Measure(RenderCpuPreparationPhase.ThreeAnimationCallback))
-                        animation(milliseconds);
+                    {
+                        if (System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported)
+                            ThreeAnimationObserver.Invoke(animation, milliseconds);
+                        else animation(milliseconds);
+                    }
                     ResolveMaterialSwaps();
                 }
                 finally
