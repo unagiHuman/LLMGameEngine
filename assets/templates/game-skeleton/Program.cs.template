@@ -2338,9 +2338,24 @@ internal sealed class SkeletonProductStats(double seconds, string presentMode)
         if (!Complete && Stopwatch.GetElapsedTime(hudUpdated == 0 ? start : hudUpdated, now).TotalSeconds < 1) return;
         hudUpdated = now;
         var (mean, p95) = Summary();
-        if (!hud.AsSpan().TryWrite(System.Globalization.CultureInfo.InvariantCulture,
-            $"Stats {elapsed:F1}/{seconds:F1} s  {presentMode}  mean {mean:F2} ms  p95 {p95:F2} ms", out hudLength))
+        hudLength = 0;
+        AppendHud("Stats "); AppendTime(elapsed, "F1"); AppendHud("/"); AppendTime(seconds, "F1");
+        AppendHud(" s  "); AppendHud(presentMode); AppendHud("  mean "); AppendTime(mean, "F2");
+        AppendHud(" ms  p95 "); AppendTime(p95, "F2"); AppendHud(" ms");
+    }
+
+    private void AppendHud(string value)
+    {
+        if (!value.AsSpan().TryCopyTo(hud.AsSpan(hudLength)))
             throw new InvalidOperationException("GAME_STATS_HUD_LENGTH");
+        hudLength += value.Length;
+    }
+
+    private void AppendTime(double value, string format)
+    {
+        if (!value.TryFormat(hud.AsSpan(hudLength), out int written, format, System.Globalization.CultureInfo.InvariantCulture))
+            throw new InvalidOperationException("GAME_STATS_HUD_LENGTH");
+        hudLength += written;
     }
 
     private (double Mean, double P95) Summary()

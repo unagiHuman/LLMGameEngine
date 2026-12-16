@@ -197,7 +197,7 @@ public sealed unsafe partial class ForwardRenderer
     }
 
     private static bool SameAdditionalViewMembership(RenderViews previous, RenderViews next)
-        => ReferenceEquals(previous, next) || SameViewLayers(previous, next) &&
+        => ReferenceEquals(previous.ContractIdentity, next.ContractIdentity) || SameViewLayers(previous, next) &&
             previous.MaterialInputs.SequenceEqual(next.MaterialInputs) && previous.CubeMaterialInputs.SequenceEqual(next.CubeMaterialInputs) &&
             previous.Views.Select(view => (view.Id, view.Layers, view.Reflection?.ObjectId, view.ExcludeReaders))
                 .SequenceEqual(next.Views.Select(view => (view.Id, view.Layers, view.Reflection?.ObjectId, view.ExcludeReaders))) &&
@@ -561,7 +561,7 @@ public sealed unsafe partial class ForwardRenderer
                 continue;
             }
             if (prepared is null) PrepareRenderView(input, next[i], views, views.Views[i], shadowSize, displacementBounds,
-                packed: packed, ownedRows: ownedRows);
+                packed: packed, ownedRows: ownedRows, viewIndex: i);
             else ApplyPreparedOffscreenView(next[i], prepared[i], shadowSize, packed);
         }
     }
@@ -1151,7 +1151,7 @@ public sealed unsafe partial class ForwardRenderer
 
     private void PrepareRenderView(ForwardFrameInput main, RenderViewTarget target, RenderViews views,
         RenderView2D view, uint shadowSize, float[] displacementBounds, ForwardInstance[]? selectedInstances = null,
-        InstancePackingSnapshot? packed = null, bool ownedRows = false)
+        InstancePackingSnapshot? packed = null, bool ownedRows = false, int viewIndex = -1)
     {
         long sceneProfile = BeginSceneProfile();
         bool hasPrevious = ownedRows && target.Selection.HasValue;
@@ -1160,8 +1160,19 @@ public sealed unsafe partial class ForwardRenderer
         bool sameMembership = hasPrevious && previousInput is not null && target.SkipReason is null &&
             SameSelectionRows(previous.Main, main.Scene) &&
             SameAdditionalViewMembership(previous.Main.Views!, views) && SameViewMaterials(previous.Main, main.Scene, raster: false);
-        (target.Input, target.SkipReason, target.ReverseWinding) = RenderViewInput(main, views, view, displacementBounds,
-            sameMembership ? previousInput!.Scene.Instances : selectedInstances);
+        if (ownedRows && viewIndex >= 0 && view.Reflection is null && ReferenceEquals(main.Scene.Views, views))
+        {
+            // These targets use the same immutable view declaration and selected rows for
+            // the life of this input. A presentation slot updates their pose in place.
+            var cache = _viewScratch.GetValue(main, static input => new ViewScratch[input.Scene.Views!.Views.Count]);
+            var work = cache[viewIndex] ??= new();
+            target.Input = work.Input ??= RenderViewInput(main, views, view, displacementBounds, null).Input;
+            target.SkipReason = null;
+            target.ReverseWinding = false;
+        }
+        else
+            (target.Input, target.SkipReason, target.ReverseWinding) = RenderViewInput(main, views, view, displacementBounds,
+                sameMembership ? previousInput!.Scene.Instances : selectedInstances);
         bool sameSelection = sameMembership && target.SkipReason is null &&
             ReferenceEquals(previous.Main.Meshes, main.Scene.Meshes) &&
             previous.Displacement.AsSpan().SequenceEqual(displacementBounds) &&
