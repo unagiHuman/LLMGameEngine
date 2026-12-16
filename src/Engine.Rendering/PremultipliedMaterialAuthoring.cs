@@ -9,6 +9,9 @@ public static partial class MaterialShaderAuthoring
     public const string PremultipliedTemporalBindingAbi="engine-premultiplied-temporal-surface-v1";
     public const string TransparentTemporalCapability="forward-transparent-temporal-v1";
     private const string PremultipliedPrefix="enginePremultiplied_";
+    internal const string ThreeBlendCutoutMarker = "tCut_";
+    internal static bool IsThreeBlendCutout(ShaderProgram program) => program.HasGlslTranslucentMaterial &&
+        program.EntryPoint.StartsWith(PremultipliedPrefix + ThreeBlendCutoutMarker, StringComparison.Ordinal);
     private const string UnmultipliedForwardMarker = "engineStraightBlend_";
     internal static string UnmultipliedForwardEntryPoint(string entry) => UnmultipliedForwardMarker + entry;
     internal static bool HasUnmultipliedForwardOutput(ShaderProgram program) =>

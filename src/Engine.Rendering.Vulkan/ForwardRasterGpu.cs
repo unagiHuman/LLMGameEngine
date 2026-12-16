@@ -169,7 +169,9 @@ public sealed unsafe partial class ForwardRenderer
         var state = shadow ? new RasterPipelineState(side, mirrored && side != ForwardSide.Legacy, Wireframe: material.Wireframe)
             : new RasterPipelineState(side, mirrored, material.DepthTest, material.DepthWrite, material.DepthCompare, material.PolygonOffset, sceneLights,
                 sceneLights && receiveShadow && _activeLocalShadows is not null, material.Wireframe,
-                singleSampleView, material.AlphaToCoverage && !singleSampleView, RasterStencil.From(material), material.ColorWrite == false,
+                singleSampleView, material.ThreeAlphaToCoverage
+                    ? (resolve.Enabled ? resolve.Samples != SampleCountFlags.Count1Bit : !singleSampleView && !RecordingDepthOnlyView && Msaa != RenderMsaaSamples.Disabled)
+                    : material.AlphaToCoverage && !singleSampleView, RasterStencil.From(material), material.ColorWrite == false,
                 RecordingViewColorFormat, depthPhase, material.ColorBlend, RecordingDepthOnlyView, resolve);
         if (_skipMainObjectId && !shadow && !singleSampleView && !resolve.Enabled && !state.NoColor)
             state = state with { SkipObjectId = true };

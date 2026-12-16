@@ -64,6 +64,8 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `EffectComposer / RenderPass / UnrealBloomPass / ShaderPass / OutputPass` | `Engine.Three.Addons.EffectComposer` | RenderPass の後に Bloom や FXAA を置き、最後に OutputPass を置く。SMAAPass は Cook 非対応。 | [C#](#example-227) |
 | `OrbitControls` | `Engine.Three.Addons.OrbitControls` | カメラと renderer.domElement を渡す。減衰中も描画前に update を呼ぶ。 | [C#](#example-228) |
 | `Reflector` | `Engine.Three.Addons.Reflector` | 場面内の平面鏡には Reflector を使う。任意のクリップ平面の指定とは異なる。 | [C#](#example-229) |
+| **Shader** | | | |
+| `Material.alphaToCoverage` | `Engine.Three.THREE.Material.alphaToCoverage` | 既定は false。MSAA の描画先で葉などの alphaTest の縁を滑らかにする。ShaderMaterial と RawShaderMaterial は出力 alpha を使う。discard した画素は全標本を失う。画面全体には FXAAShader の pass を追加する。 | [C#](#example-230) |
 
 ## Lower-level engine APIs and other templates
 
@@ -3319,5 +3321,15 @@ var controls = new OrbitControls(new THREE.PerspectiveCamera(), renderer.domElem
 using Engine.Three;
 using Engine.Three.Addons;
 _ = new Reflector(new THREE.PlaneGeometry(2, 2));
+```
+
+## Example 230
+
+`Material.alphaToCoverage`
+
+```csharp
+using Engine.Three;
+var leaf = new THREE.MeshBasicMaterial(new() { alphaTest = .5, alphaToCoverage = true });
+_ = leaf;
 ```
 

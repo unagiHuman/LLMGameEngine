@@ -368,7 +368,8 @@ public static class ShaderCompiler
                 lines.Add("struct _engineVertexResult { float4 position; float3 normal; "+(glslVertex?"uint fault; "+
                     string.Concat(vertexVaryings.Select((v,i)=>UsedVarying(v)?FormattableString.Invariant($"{ShaderTypes.Slang(v.Type)} varying{i}; "):"")):"")+"};");
             var raster = program.SurfaceOutputs?.Raster?.Additional().ToArray();
-            int? threeColor = MaterialShaderAuthoring.IsGlslDiscard(program) && MaterialShaderAuthoring.WritesThreeRgba(program)
+            int? threeColor = MaterialShaderAuthoring.IsThreeBlendCutout(program) ||
+                MaterialShaderAuthoring.IsGlslDiscard(program) && MaterialShaderAuthoring.WritesThreeRgba(program)
                 ? MaterialShaderAuthoring.ThreeCutoutColor(program) : null;
             if(surface)lines.Add("struct _engineSurface { float4 baseColor; "+(threeColor.HasValue ? "float threeAlpha; " : "")+"float metallic; float roughness; float3 emission; float3 normal; "+(program.SurfaceOutputs!.LightingRadiance is not null?"float3 lightingRadiance; ":"")+(program.SurfaceOutputs.Temporal is not null?"float3 previousWorldPosition; bool temporalValid; float temporalIdentity; float temporalReactive; ":"")+(program.SurfaceOutputs.FragmentDepth is not null?"float deviceDepth; ":"")+
                 (program.SurfaceOutputs.ThreePbrFactors is not null ? "float2 threePbrFactors; " : "") + (program.SurfaceOutputs.Physical is not null ? "float4 coatAnisotropy; float3 coatNormal; float4 film; float4 specular; float ior; float4 sheen; " : "")+

@@ -6,8 +6,37 @@ namespace Engine.Rendering.PipelineProbe;
 
 internal static partial class Program
 {
+    private static void CheckThreeAlphaToCoverage()
+    {
+        var renderer = new T.WebGLRenderer(new() { antialias = true, samples = 4 });
+        var scene = new T.Scene();
+        var camera = new T.PerspectiveCamera();
+        camera.position.z = 4;
+        var quad = new T.PlaneGeometry();
+        var hard = new T.MeshLambertMaterial(new() { alphaTest = .4 });
+        var soft = new T.MeshLambertMaterial(new() { alphaTest = .4 }) { alphaToCoverage = true };
+        const string source = "void main(){ if(gl_FragCoord.x<5.)discard; gl_FragColor=vec4(1.,1.,1.,.5); }";
+        var blend = new T.RawShaderMaterial(new() { transparent = true, alphaToCoverage = true, fragmentShader = source });
+        scene.add(new T.Mesh(quad, hard), new T.Mesh(quad, soft), new T.Mesh(quad, blend),
+            new T.Sprite(new()), new T.Sprite(new(new() { alphaTest = .5, alphaToCoverage = true })));
+        renderer.setAnimationLoop(() => renderer.render(scene, camera));
+        var recipes = renderer.CapturePrograms();
+        var shaders = recipes.Select(r => ShaderJson.Read(r.Cook().Fragment.CanonicalJson)).ToArray();
+        Check("three-coverage-raster", !hard.alphaToCoverage && !new T.ShaderMaterial().alphaToCoverage &&
+            recipes[1].Standard!.Raster().ThreeAlphaToCoverage && blend.Forward("raw").RasterState.ThreeAlphaToCoverage,
+            "Mesh and raw materials opt in independently of the renderer.");
+        Check("three-coverage-variants", !MaterialShaderAuthoring.UsesThreeCoverageCutoff(shaders[0]) &&
+            MaterialShaderAuthoring.UsesThreeCoverageCutoff(shaders[1]) && MaterialShaderAuthoring.CastsMaskedShadow(shaders[1]) &&
+            !MaterialShaderAuthoring.UsesThreeCoverageCutoff(shaders[3]) && MaterialShaderAuthoring.UsesThreeCoverageCutoff(shaders[4]),
+            "Sharing keeps distinct threshold variants for meshes and sprites. Shadow maps retain the hard cutoff.");
+        Check("three-coverage-blend", MaterialShaderAuthoring.IsThreeBlendCutout(shaders[2]) &&
+            MaterialShaderAuthoring.IsPremultiplied(shaders[2]) && !MaterialShaderAuthoring.CastsMaskedShadow(shaders[2]),
+            "A transparent discard retains its test separately from the blended alpha after IR round-trip.");
+    }
+
     private static void CheckThreeScreenSamples()
     {
+        CheckThreeAlphaToCoverage();
         static T.WebGLRenderer Scene(T.WebGLRenderer renderer)
         {
             renderer.render(new T.Scene(), new T.PerspectiveCamera());

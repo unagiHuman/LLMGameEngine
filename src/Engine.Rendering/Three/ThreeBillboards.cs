@@ -254,7 +254,7 @@ public static partial class THREE
                 (hasColor ? "varying vec4 pointTint;" : "") + "void main() { vec4 rgba = vec4(billboardColor, billboardOpacity);" +
                 (hasColor ? "rgba *= pointTint;" : "") + mapSample +
                 (hasAlphaMap ? $"rgba.a *= texture2D(alphaMap, {uv}).g;" : "") +
-                (material.alphaTest <= 0 ? "" : material.transparent ? "rgba.a *= step(billboardCutoff, rgba.a);" : "if (rgba.a < billboardCutoff) discard;") +
+                (material.alphaTest <= 0 || material.alphaToCoverage ? "" : material.transparent ? "rgba.a *= step(billboardCutoff, rgba.a);" : "if (rgba.a < billboardCutoff) discard;") +
                 $$"""
                     gl_FragColor = rgba;
                     #include <tonemapping_fragment>
@@ -268,6 +268,7 @@ public static partial class THREE
             var shader = new ShaderMaterial(new()
             {
                 vertexShader = vertex, fragmentShader = fragment, uniforms = uniforms,
+                alphaToCoverage = material.alphaToCoverage,
                 transparent = material.transparent, depthWrite = material.depthWrite, depthTest = material.depthTest, side = DoubleSide,
                 blending = material.blending, blendSrc = material.blendSrc, blendDst = material.blendDst, blendEquation = material.blendEquation,
                 blendSrcAlpha = material.blendSrcAlpha, blendDstAlpha = material.blendDstAlpha, blendEquationAlpha = material.blendEquationAlpha,
@@ -276,7 +277,7 @@ public static partial class THREE
             var recipe = new ThreeMaterialRecipe(Name("threeMaterial", (uint)recipeOrder.Count), shader)
             {
                 PointQuad = points is not null, PerViewCamera = usesOffscreenCameras, OffCenterCamera = offCenterCameras, Billboard = material,
-                DecodeBillboardMap = decodeMap,
+                DecodeBillboardMap = decodeMap, BillboardAlphaTest = material.alphaTest > 0,
                 ScreenOutput = CompensateScreen ? Display : null,
                 Sample = (name, graph) => MaterialSampler(graph, name, shader)
             };
@@ -311,7 +312,7 @@ public static partial class THREE
                 recipe.DecodeBillboardMap != (material.map is DataTexture { colorSpace: SRGBColorSpace }) ||
                 (material.alphaMap is not null) != values.ContainsKey("alphaMap") ||
                 points is not null && points.vertexColors != shader.vertexShader.Contains(PointColor, StringComparison.Ordinal) ||
-                (material.alphaTest > 0) != shader.fragmentShader.Contains("billboardCutoff", StringComparison.Ordinal) ||
+                (material.alphaTest > 0) != recipe.BillboardAlphaTest ||
                 material.transparent != shader.transparent || material.depthWrite != shader.depthWrite || material.depthTest != shader.depthTest ||
                 material.CaptureBlend() != shader.CaptureBlend())
                 throw new RenderContractException("THREE_BILLBOARD_LAYOUT",
