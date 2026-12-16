@@ -40,6 +40,9 @@ internal static partial class Program
         var coverage = new byte[1];
         var hud = new UiLayer(1920, 1080, [quad]) { LiveCoverage = coverage };
         var withHud = materialEdited.WithOverlay(hud);
+        var blank = materialEdited.WithOverlay(new UiLayer(1920, 1080, [quad]));
+        var white = new Texture2DAsset(1, 1, [255, 255, 255, 255], TextureColorSpace.Data, TextureFilter.Linear);
+        var baked = materialEdited.WithOverlay(new UiLayer(1920, 1080, [quad with { Texture = white }]));
         RenderSceneFrame Label(byte alpha)
         {
             coverage[0] = alpha;
@@ -100,9 +103,30 @@ internal static partial class Program
                 Check("local-hud-overlap", pending.SubmittedSerial - pending.CompletedSerial == 2,
                     "Updating coverage did not drain the previous frame.");
                 CheckImage(4);
-                local.Present(materialEdited.WithOverlay(new UiLayer(1920, 1080, [quad])), "world", captureDiagnostic: true);
+                local.Present(blank, "world", captureDiagnostic: true);
                 Check("local-hud-static", expected[3].AsSpan().SequenceEqual(local.CaptureDiagnosticRgba()),
                     "A static transparent texture sharing the initial hash has no residual label.");
+                // Old hosts replace a baked text texture on every score change.
+                // Exercise both native slots, including reuse of an earlier content key.
+                local.BeginPresent(blank, "world");
+                local.BeginPresent(baked, "world");
+                CheckOverlap("local-baked-white");
+                CheckImage(4);
+                local.BeginPresent(baked, "world");
+                local.BeginPresent(blank, "world");
+                CheckOverlap("local-baked-blank");
+                CheckImage(3);
+                local.BeginPresent(Label(255), "world");
+                local.BeginPresent(blank, "world");
+                CheckOverlap("local-live-to-static");
+                CheckImage(3);
+
+                void CheckOverlap(string name)
+                {
+                    var state = candidate.Resources();
+                    Check(name, state.SubmittedSerial - state.CompletedSerial == 2,
+                        "The baked overlay changed without retiring the previous submission.");
+                }
 
                 void CheckImage(int index)
                 {

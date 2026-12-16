@@ -865,7 +865,8 @@ public sealed unsafe partial class ForwardRenderer
         InstancePackingSnapshot? viewRows = shareViewRows ? WriteInstances(input.Scene, instances, shareWithViews: true,
             selection: instanceSelection, attributeLayouts: attributeLayouts) : null;
         if (shareViewRows) ProfileScenePhase(ref sceneProfile, "main-instance-upload");
-        PrepareRenderViews(viewInput, shadow, shadowSize, displacementBounds, sharedPreparation?.Views, viewRows, ownedRows);
+        PrepareRenderViews(viewInput, shadow, shadowSize, displacementBounds, sharedPreparation?.Views, viewRows,
+            ownedRows, preparedFrame?.IsPresentation == true);
         sceneProfile = BeginSceneProfile();
         PrepareForwardCube(viewInput, shadow, shadowSize, displacementBounds, streamedViews ? viewRows : null);
         if (RecordingLocalFrame && additionalViews is not null)
