@@ -2345,6 +2345,26 @@ internal sealed class SkeletonProductStats(double seconds, string presentMode)
             $"GAME_GC gen0={r.Gen0} gen1={r.Gen1} gen2={r.Gen2} allocatedBytes={r.AllocatedBytes} bytesPerFrame={r.BytesPerFrame:F6} pauseMs={r.PauseMs:F6} maxMs={r.MaxMs:F6} overTwiceMean={r.OverTwiceMean} callbackBytes={r.CallbackBytes} preparationBytes={r.PreparationBytes} otherBytes={r.OtherBytes}"));
         Console.WriteLine(FormattableString.Invariant(
             $"GAME_PREPARATION sceneBytes={r.SceneBytes} applyBytes={r.ApplyBytes} submitBytes={r.SubmitBytes} drawPlanBytes={r.DrawPlanBytes} frameValuesBytes={r.FrameValuesBytes} builderBytes={r.BuilderBytes} packingBytes={r.PackingBytes} phaseSamples={r.PhaseSamples}"));
+        // These are development samples supplied by the caller, never product measurements.
+        if (Environment.GetEnvironmentVariable("ENGINE_THREE_DEV_STATUS") is { Length: > 0 } path)
+        {
+            try
+            {
+                using var stream = File.OpenRead(path);
+                if (stream.Length > 1024 * 1024) throw new InvalidDataException();
+                using var status = JsonDocument.Parse(stream);
+                var top = status.RootElement.GetProperty("authorAllocations").GetProperty("top");
+                if (top.ValueKind != JsonValueKind.Array || top.GetArrayLength() > 8) throw new InvalidDataException();
+                using var buffer = new MemoryStream();
+                using (var writer = new Utf8JsonWriter(buffer)) top.WriteTo(writer);
+                Console.WriteLine($"GAME_GC_DEV_SITES source=dev-status top={System.Text.Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length)}");
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException
+                or InvalidDataException or ArgumentException or InvalidOperationException or KeyNotFoundException)
+            {
+                Console.WriteLine("GAME_GC_DEV_SITES source=dev-status unavailable");
+            }
+        }
     }
 }
 
