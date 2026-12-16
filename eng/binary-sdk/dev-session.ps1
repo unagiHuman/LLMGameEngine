@@ -1,10 +1,11 @@
 #Requires -Version 7.0
 [CmdletBinding()]
-param([Parameter(Mandatory)][ValidateSet('start','update','iterate','status','stop','serve','stats','pause','resume')][string]$Action,
+param([Parameter(Mandatory)][ValidateSet('start','update','iterate','status','stop','serve','stats','pause','resume','gui')][string]$Action,
+      [ValidateSet('list','set','export')][string]$GuiOperation,[string]$GuiAssignment,
       [Parameter(Mandatory)][string]$SessionDirectory,[string]$Project='.',[string]$Capture,[string]$View,[string]$Views,[string]$CaptureTicks,[switch]$Watch,
       [string]$AuthoringDirectory,[string]$Dotnet,[Nullable[long]]$FixedTick,[ValidateRange(1,60)][int]$Seconds=5,
       [string]$SdkRoot,[string]$DevToolsDirectory,[string]$DevTemplateDirectory,[switch]$ProductPacing,[string]$ProductStatsLog,
-      [ValidateSet('Ppm','Png')][string]$CaptureFormat,[switch]$RebuildScene,[string]$FixedView,[switch]$Review,[switch]$NoReview,[string]$ReviewReference,
+      [ValidateSet('Ppm','Png')][string]$CaptureFormat,[switch]$RebuildScene,[switch]$WaitVerification,[string]$FixedView,[switch]$Review,[switch]$NoReview,[string]$ReviewReference,
       [ValidateSet('Fifo','Mailbox','Immediate')][string]$PresentMode,
       [switch]$Summary,[switch]$Json,[switch]$NoWait,
       [switch]$Sheet,[ValidateRange(1,16)][int]$SheetColumns=3,[ValidateRange(64,1920)][int]$SheetTileWidth=480,[string]$Crop)
@@ -100,7 +101,46 @@ function Get-CSharpDiagnostic([string]$reason,[string]$compilerLine) {
     if($diagnostic.message -match '\((?<hint>are you [^()]+\?)\)$'){$diagnostic.hint=$Matches.hint}
     return $diagnostic
 }
+function Get-CaptureTimingSummary($result) {
+    $saved=[long]$result.inputTiming.savedUtcTicks
+    $route='{0} verification={1}' -f $result.updatePath,$result.verification
+    if($result.previousVerification -and $result.mode -ne 'unchanged'){
+        $route+=' previousVerification='+$result.previousVerification
+    }
+    if($saved -le 0 -or !$result.capture -or $result.captureError -or ![IO.File]::Exists($result.capture)){
+        if($result.updatePath){"Update $route"}
+        return
+    }
+    $written=[IO.File]::GetLastWriteTimeUtc($result.capture).Ticks
+    if($written -lt $saved){return}
+    # Rank individual operations, excluding enclosing timers and compiler CPU sums.
+    $times=@{detection=$result.saveDetectionMs}
+    $timing=$result.hostTiming
+    foreach($step in 'shaderSwapPreparation','shaderSwapInstallation'){
+        if($timing.$step){$times[$step]=$timing.$step.durationMs}
+    }
+    foreach($part in 'post','material'){
+        $module=$timing."${part}Module"
+        if($module){
+            $times["$part.CSharp"]=$module.cSharpMilliseconds+$module.moduleLoadMilliseconds
+            $times["$part.declare"]=$module.authoringMilliseconds
+            $times["$part.cook"]=$module.cookMilliseconds
+        }
+    }
+    foreach($key in 'csharpBuild','compositionCheck','rendererCreation','candidateCheckpointRestore',
+                     'candidateSceneBuild','candidateShaderBinding','firstFrame','validation','adoption','rendererRetirement'){
+        $times[$key]=$timing.$key.durationMs
+    }
+    foreach($key in 'historyReset','captureScene','renderPresent','readback','imageWrite'){
+        $times[$key]=$result.captureTiming."${key}Ms"
+    }
+    $top=@($times.GetEnumerator() | Where-Object Value -gt 0 | Sort-Object @{Expression='Value';Descending=$true},Name |
+        Select-Object -First 3 | ForEach-Object {'{0} {1:F1} ms' -f $_.Key,$_.Value})
+    $detail=if($top.Count){' | '+($top -join ', ')}
+    'Save to capture {0:F1} ms | {1}{2}' -f (($written-$saved)/10000.0),$route,$detail
+}
 function Format-Update($result) {
+    Get-CaptureTimingSummary $result
     foreach($look in $result.look){
         $reason=if($look.reason -eq 'changed'){'changed'}
             elseif(!$look.iterationsAgo){'first look'}
@@ -640,6 +680,17 @@ try {
     if($state.state -cne 'ready'){throw ('GAME_DEV_SESSION_NOT_READY: '+$state.state)}
     $id=[guid]::NewGuid().ToString('N');$command=@{command=$Action}
     $pngOutput=$null
+    if($Action -ceq 'gui'){
+        if($state.templateId -cne 'game-skeleton-v1'){throw 'THREE_GUI_PROFILE: use a Windows game-three session.'}
+        $command.operation=$GuiOperation
+        if($GuiOperation -ceq 'set'){$command.assignment=$GuiAssignment}
+        if($Capture){
+            if($GuiOperation -cne 'set' -or [IO.Path]::GetExtension($Capture) -ine '.ppm' -or [IO.Path]::Exists($Capture)){
+                throw 'THREE_GUI_CAPTURE: use gui set with a new .ppm path.'
+            }
+            $command.capture=[IO.Path]::GetFullPath($Capture)
+        }
+    }
     if($Action -ceq 'stats'){
         $command.seconds=$Seconds
         if($ProductPacing){$command.productPacing=$true}
@@ -647,6 +698,7 @@ try {
     }
     if($Action -ceq 'update'){
         $command.capture=[IO.Path]::GetFullPath($Capture)
+        if($WaitVerification){$command.waitVerification=$true}
         $templateId=$state.templateId
         if(-not $templateId -and ($CaptureFormat -or $Views -or $RebuildScene)){
             $templateId=(ConvertFrom-Json -InputObject ([IO.File]::ReadAllText((Join-Path $state.project 'game-sdk-manifest.json')))).templateId
@@ -696,8 +748,11 @@ try {
         [Threading.Thread]::Sleep(10)
     }
     $clientReceived=[DateTime]::UtcNow.Ticks;$result=Get-Content -LiteralPath $response -Raw|ConvertFrom-Json -AsHashtable
+    if($Action -ceq 'gui' -and $result.mode -ceq 'gui'){$result.payload;exit 0}
     if($result.sessionTiming){$result.sessionTiming.clientEntryUtcTicks=[long]$env:ENGINE_DEV_CLIENT_ENTRY_UTC_TICKS;$result.sessionTiming.clientRequestUtcTicks=$clientRequest;$result.sessionTiming.clientReceivedUtcTicks=$clientReceived}
     if($Action -ceq 'update'){
+        if(!$result.updatePath){$result.updatePath='full'}
+        if(!$result.verification){$result.verification='none'}
         $clientTiming=$result.sessionTiming
         $clientTiming.clientSetupMs=if($clientTiming.clientEntryUtcTicks -gt 0){($clientRequest-$clientTiming.clientEntryUtcTicks)/10000.0}
         $clientTiming.saveToClientEntryMs=if($result.inputTiming.savedUtcTicks -gt 0 -and $clientTiming.clientEntryUtcTicks -ge $result.inputTiming.savedUtcTicks){($clientTiming.clientEntryUtcTicks-$result.inputTiming.savedUtcTicks)/10000.0}
@@ -751,7 +806,7 @@ try {
         $result|ConvertTo-Json -Depth 32 -Compress
     }
     if($Action -ceq 'stats' -and $result.mode -cne 'stats'){exit 1}
-    if($Action -in @('pause','resume') -and $result.mode -cne $Action){exit 1}
+    if($Action -in @('pause','resume','gui') -and $result.mode -cne $Action){exit 1}
     if($iterate){
         if($result.applied -eq $false -or !$result.sheet -or $result.sheetError -or $result.sheetDiff.error -or $result.reviewError){exit 1}
         exit 0

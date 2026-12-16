@@ -10,6 +10,9 @@ public static partial class THREE
 
     public sealed class Window(double innerWidth, double innerHeight)
     {
+#if SHADER_DEVELOPMENT_WORKER
+        internal DevelopmentGui? Gui;
+#endif
         private readonly EventListeners<KeyboardEvent> keyboard = new();
         private readonly List<Action> resizeListeners = [];
         public double innerWidth { get; private set; } = innerWidth;
@@ -69,6 +72,10 @@ public static partial class THREE
     }
 
     [ThreadStatic] private static Window? currentWindow;
+#if SHADER_DEVELOPMENT_WORKER
+    internal static DevelopmentGui SceneGui =>
+        (currentWindow ?? throw new InvalidOperationException("THREE_GUI_SCENE: register controls in IScene.Create().")).Gui ??= new();
+#endif
     [ThreadStatic] private static WebGLRenderer? lastCreatedRenderer;
     [ThreadStatic] private static Window? fallbackWindow;
     [ThreadStatic] private static bool inAnimationCallback;
@@ -196,6 +203,24 @@ public static partial class THREE
             requestedView = captureView;
         }
 
+#if SHADER_DEVELOPMENT_WORKER
+        // The existing generated adapter calls CreateScene from SetupScene. Allow
+        // exactly one matching call on the owner thread to take the prepared scene.
+        [ThreadStatic] private static PreparedSetup? preparedSetup;
+        private sealed record PreparedSetup(Type Scene, Engine.Rendering.RenderBudgetPolicy? Budget,
+            WebGLRenderer Renderer, Action Taken) : IDisposable
+        {
+            public void Dispose() { if (ReferenceEquals(preparedSetup, this)) preparedSetup = null; }
+        }
+
+        internal static IDisposable BeginDevelopmentSetup(Type scene, Engine.Rendering.RenderBudgetPolicy? budget,
+            WebGLRenderer renderer, Action taken)
+        {
+            if (preparedSetup is not null) throw new InvalidOperationException("THREE_SETUP_PENDING");
+            return preparedSetup = new(scene, budget, renderer, taken);
+        }
+#endif
+
         /// <summary>Create an author scene and attach its resize callbacks to the returned renderer.</summary>
         public static WebGLRenderer CreateScene<TScene>() where TScene : IScene => CreateScene<TScene>(null);
 
@@ -210,6 +235,15 @@ public static partial class THREE
         public static WebGLRenderer CreateScene<TScene>(ThreeAssetSnapshot? assets, string? captureView,
             Engine.Rendering.RenderBudgetPolicy? dataBudget) where TScene : IScene
         {
+#if SHADER_DEVELOPMENT_WORKER
+            if (preparedSetup is { } setup && setup.Scene == typeof(TScene) && assets is null &&
+                captureView is null && Equals(dataBudget, setup.Budget))
+            {
+                preparedSetup = null;
+                setup.Taken();
+                return setup.Renderer;
+            }
+#endif
             using var declarationBudget = UseDataBudget(dataBudget);
             var previousResources = resourceRegistration;
             var previousAssets = productAssets;

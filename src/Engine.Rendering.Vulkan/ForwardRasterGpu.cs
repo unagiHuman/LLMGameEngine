@@ -140,6 +140,9 @@ public sealed unsafe partial class ForwardRenderer
         bool mirrored = false, ForwardSide? sideOverride = null, bool receiveShadow = true, bool singleSampleView = false,
         ColorDepthPhase depthPhase = ColorDepthPhase.Disabled)
     {
+#if SHADER_DEVELOPMENT_WORKER
+        if (developmentSwap?.TryGetValue(basePipeline.Handle, out var preview) == true) basePipeline = preview;
+#endif
         var resolve = shadow ? default : RecordingViewResolve;
         singleSampleView = !shadow && !resolve.Enabled && (singleSampleView || RecordingSeparateView);
         bool requestedLights = !shadow && depthPhase != ColorDepthPhase.Prepass && _activeForwardLights is not null;

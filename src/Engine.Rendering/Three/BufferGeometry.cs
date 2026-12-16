@@ -555,6 +555,52 @@ public static partial class THREE
             return normals;
         }
 
+#if SHADER_DEVELOPMENT_WORKER
+        // A resize callback can mutate public arrays without setting needsUpdate.
+        // Check the actual packed values, including signed zero. Leave generated
+        // normals, imported meshes and any nonstandard layout to ToForward.
+        internal bool MatchesDevelopmentMesh(ForwardMesh mesh)
+        {
+            if (Disposed || importedMesh is not null || mesh.SourceSymbol != "THREE.BufferGeometry" ||
+                mesh.FixedTopologyMotion || mesh.GpuSkinning is not null || mesh.GpuMorph is not null ||
+                !mesh.TangentData.IsEmpty || !mesh.VertexColorData.IsEmpty ||
+                mesh.CustomVertexData.Count != VertexAttributeCount ||
+                getAttribute("position") is not { itemSize: 3 } positions ||
+                getAttribute("normal") is not { itemSize: 3 } normals) return false;
+            int count = mesh.Vertices.Length;
+            var uv = getAttribute("uv");
+            if (positions.count != count || normals.count != count ||
+                uv is not null && (uv.itemSize != 2 || uv.count != count)) return false;
+            if (indices is not null)
+            {
+                if (!indices.AsSpan().SequenceEqual(mesh.Indices)) return false;
+            }
+            else
+            {
+                if (mesh.Indices.Length != count) return false;
+                for (int i = 0; i < count; i++) if (mesh.Indices[i] != i) return false;
+            }
+            for (int i = 0; i < count; i++)
+            {
+                var packed = new ForwardVertex(positions.XYZ(i), normals.XYZ(i), uv?.XY(i) ?? N.Vector2.Zero);
+                if (!SameBits(in packed, in mesh.Vertices[i])) return false;
+            }
+            int slot = 0;
+            foreach (var (name, values) in VertexAttributes)
+            {
+                var stream = mesh.CustomVertexData[slot++];
+                if (stream.Name != name || stream.Type != AttributeType(values.itemSize) || values.count != count) return false;
+                for (int i = 0; i < count; i++)
+                    if (!SameBits(values.Packed(i), in stream.Data[i])) return false;
+            }
+            return true;
+
+            static bool SameBits<T>(in T a, in T b) where T : unmanaged =>
+                MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(in a, 1))
+                    .SequenceEqual(MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(in b, 1)));
+        }
+#endif
+
         internal RetainedForwardMesh ToForward(string id, RenderBudgetPolicy budget, string? owner = null)
         {
             CheckAlive();

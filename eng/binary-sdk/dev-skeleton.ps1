@@ -600,7 +600,7 @@ function Wait-DevHostResponse($hostInfo,[string]$response,[string]$command){
     }
     return $true
 }
-function Send-Host($hostInfo,[string]$command,[switch]$AsJson,[switch]$CaptureTiming){
+function Send-Host($hostInfo,[string]$command,[switch]$AsJson,[switch]$CaptureTiming,[switch]$RawJson){
     if($hostInfo.process.HasExited){throw 'GAME_DEV_HOST_EXITED'}
     $request=Join-Path $hostInfo.control 'request.txt';$response=Join-Path $hostInfo.control 'response.txt'
     if($hostInfo.staleCommand){
@@ -619,6 +619,7 @@ function Send-Host($hostInfo,[string]$command,[switch]$AsJson,[switch]$CaptureTi
         throw "GAME_DEV_COMMAND_TIMEOUT: $command showed no progress for $devCommandIdleSeconds s. The next command waits for it to finish."
     }
     $answer=Invoke-ControlIo {[IO.File]::ReadAllText($response)}
+    if($RawJson -and $answer.StartsWith('{')){return $answer}
     if($CaptureTiming -and $answer.StartsWith('{')){return ($answer|ConvertFrom-Json)}
     if($AsJson){if($answer.StartsWith('ERROR ')){throw "GAME_DEV_HOST_REJECTED: $answer"};return ($answer|ConvertFrom-Json)}
     if($answer -cne 'OK'){throw "GAME_DEV_HOST_REJECTED: $answer"}
@@ -763,6 +764,7 @@ try{
     Publish-DevStaticTextures $textureCache (Join-Path $script:active.control 'shader-work/post-cook/validated-texels')
     if($builtHost -and $key -and $key -ceq (Get-DevHostCacheKey $accepted)){Publish-DevHostProduct $key $product}
     $recovered=$false;$measurementPaused=$false
+    $checkingInputs=$null
     $autoInput=if($autoPrepare){[IO.StreamReader]::new([Console]::OpenStandardInput(),[Console]::InputEncoding)}
     while($true){
         if($autoPrepare){
@@ -775,6 +777,14 @@ try{
         $candidate=$null;$paused=$false;$candidateWasShown=$false;$packageEvidence=$null;$packagePrepared=$false;$fallbackReason=$null;$attemptClock=[Diagnostics.Stopwatch]::StartNew();$attemptTier=if($script:active.hot){1}else{3}
         try{
             $command=$line|ConvertFrom-Json
+            $previousVerification=$null
+            if($checkingInputs -and $command.command -cne 'stop'){
+                # The early response is provisional. Do not compare the next
+                # save against a generation the full transaction rejected.
+                $previousVerification=(Send-Host $script:active 'shader-verification' -AsJson).verification
+                if($previousVerification -in 'matched','replaced'){$accepted=$checkingInputs}
+                $checkingInputs=$null
+            }
             $recoveryPath=Join-Path $script:active.control 'recovery.json'
             if([IO.File]::Exists($recoveryPath)){
                 $recovery=Invoke-ControlIo {[IO.File]::ReadAllText($recoveryPath)} | ConvertFrom-Json
@@ -792,6 +802,13 @@ try{
                 Write-Host ('GAME_DEV_RESULT '+(@{mode=$command.command;pid=$script:active.process.Id;pausedForMeasurement=$measurementPaused}|ConvertTo-Json -Compress));continue
             }
             if($measurementPaused){throw 'GAME_DEV_MEASUREMENT_PAUSED: use dev-game resume before drawing or changing the session.'}
+            if($command.command -ceq 'gui'){
+                if(!$script:active.hot){throw 'THREE_GUI_PROFILE: use a current Windows game-three host.'}
+                [IO.File]::WriteAllText((Join-Path $script:active.control 'gui.json'),($command|ConvertTo-Json -Compress))
+                # Preserve numeric precision and strings that PowerShell would parse as dates.
+                $reply=@{mode='gui';pid=$script:active.process.Id;payload=(Send-Host $script:active 'gui' -RawJson)}
+                Write-Host ('GAME_DEV_RESULT '+($reply|ConvertTo-Json -Compress));continue
+            }
             if($command.command -ceq 'stats'){
                 if(-not $hasFrameSample -or -not $script:active.hot){throw 'GAME_DEV_STATS_UNAVAILABLE: use a current Windows game-skeleton host.'}
                 if($command.seconds -isnot [long] -or $command.seconds -lt 1 -or $command.seconds -gt 60){throw 'GAME_DEV_STATS_SECONDS: use 1 through 60 seconds.'}
@@ -974,6 +991,10 @@ try{
                 $captureClock.Stop()
                 $accepted=$next
                 $reply=@{mode='unchanged';pid=$script:active.process.Id;frameStats=(Get-DevFrameStats $script:active);capture=$capture;captureCommandMs=$captureClock.Elapsed.TotalMilliseconds;captureTiming=$script:devCaptureTiming;inputScanMs=$inputClock.Elapsed.TotalMilliseconds}
+                if($previousVerification){
+                    $reply.previousVerification=$previousVerification
+                    $reply.verification=$previousVerification
+                }
                 Add-MaterialDiagnostic $script:active $reply
                 Write-Host ('GAME_DEV_RESULT '+($reply|ConvertTo-Json -Depth 8 -Compress));continue
             }
@@ -1053,10 +1074,14 @@ try{
                 $kind=if($changedShaders.Count -eq 2){'both'}elseif($changedShaders[0] -ceq $shaderFiles[0]){'material'}else{'post'}
                 [IO.File]::WriteAllText((Join-Path $script:active.control 'combined-shader.txt'),($kind+' '+(($changedShaders|ForEach-Object {Get-DevShaderInputHash $next $_}) -join ' ')))
                 $merged=Set-UpdateCapture $script:active $capture $view $views
+                $swapPolicy=if(!$merged -or $threeSourceChanges.Count -ne $changed.Count){'full'}
+                    elseif($command.waitVerification){'wait'}else{'early'}
+                [IO.File]::WriteAllText((Join-Path $script:active.control 'shader-swap.txt'),$swapPolicy)
                 $applyClock=[Diagnostics.Stopwatch]::StartNew();$result=Send-Host $script:active 'update-combined' -AsJson;$applyClock.Stop()
                 $shot=$null
                 if($result.applied){
-                    $accepted=$next;$recovered=$false
+                    if($result.verification -ceq 'checking'){$checkingInputs=$next}else{$accepted=$next}
+                    $recovered=$false
                     $shot=Complete-UpdateCapture $script:active $result $merged $capture $view $views $captureTicks
                 }
                 if(-not $result.applied -and $result.reason -match '^(Shader: )?GAME_DEV_THREE_ASSET_TIER3:'){
@@ -1065,6 +1090,7 @@ try{
                     Write-Host ('GAME_DEV_TIER3_REQUIRED: '+$fallbackReason)
                 }else{
                     $reply=@{mode='combined';tier=2;pid=$script:active.process.Id;applied=$result.applied;reason=$result.reason;
+                        updatePath=$result.updatePath;verification=$result.verification;previousVerification=$previousVerification;
                         elapsedMs=$result.elapsedMs;presentUtcTicks=$result.presentUtcTicks;retainedPrevious=(-not $result.applied);externalSideEffectsRolledBack=$false;
                         sourceHashes=$sourceHashes;shader=$changedShaders;setupDecision=$result.setupDecision;setupReason=$result.setupReason;setupPath=$result.setupPath;setupPathReason=$result.setupPathReason;setupSceneRan=$result.setupSceneRan;sceneRebuildCommand=$result.sceneRebuildCommand;
                         applyCommandMs=$applyClock.Elapsed.TotalMilliseconds;captureCommandMs=$shot.ms;captureInUpdate=$merged;

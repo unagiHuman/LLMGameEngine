@@ -266,6 +266,15 @@ public sealed partial class AuthorShaderComposition
     }
 
 #if SHADER_DEVELOPMENT_WORKER
+    public bool MatchesDevelopmentValues(AuthorShaderComposition other)
+        => textures.Count == other.textures.Count && textures.All(p =>
+            other.textures.TryGetValue(p.Key, out var value) && EqualUniformBits(p.Value.Values, value.Values)) &&
+           passUniforms.Count == other.passUniforms.Count && passUniforms.All(p =>
+            other.passUniforms.TryGetValue(p.Key, out var value) && EqualUniformBits(p.Value.Values, value.Values)) &&
+           namedMaterials.Count == other.namedMaterials.Count && namedMaterials.All(p =>
+            other.namedMaterials.TryGetValue(p.Key, out var material) && material.Values.Count == p.Value.Values.Count &&
+            p.Value.Values.All(v => material.Values.TryGetValue(v.Key, out var value) && EqualUniformBits(v.Value, value)));
+
     /// <summary>Queue the accepted CPU texture values with compatible declarations for a private renderer.</summary>
     public void InheritDevelopmentDataTextures(AuthorShaderComposition previous)
     {

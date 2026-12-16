@@ -69,6 +69,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | **Three.js-style authoring** | | | |
 | `Vector2 / Vector3 / Vector4 / Quaternion / Matrix4 数値変換` | `Engine.Three.THREE.Vector3` | Engine.Three の追加。5 型の set(value) と toNumerics() は確保なしで System.Numerics の同名の値型と変換する。Matrix4 の対応先は行ベクトル形式の Matrix4x4（平行移動は M41～M43）。position などの参照は維持される。 | [C#](#example-231) |
 | `Raycaster.intersectObjects optionalTarget` | `Engine.Three.THREE.Raycaster` | Engine.Three の追加。intersectObject または intersectObjects の第 3 引数に RaycastResults を渡すと、距離順で結果を追記する。毎回 clear() し、入力配列も再利用すれば容量内で確保しない。添字と Count で読み、point、uv、face.normal は System.Numerics の値型。引数を省くと従来の独立した結果を返す。 | [C#](#example-232) |
+| `lil-gui の書き方` | `Engine.Three.GUI` | Create で GUI.add(object, property, min?, max?, step?) や addColor(object, property) を登録。addFolder、name、onChange、listen に対応。Windows の開発セッションで gui list / set / export を使う。画面パネルはなく、製品の登録は無処理。 | [C#](#example-233) |
 
 ## Lower-level engine APIs and other templates
 
@@ -3361,5 +3362,16 @@ var hits = new THREE.RaycastResults();
 hits.clear();
 caster.intersectObjects(targets, true, hits);
 if (hits.Count != 0) _ = hits[0].point;
+```
+
+## Example 233
+
+`lil-gui の書き方`
+
+```csharp
+using Engine.Three;
+var gui = new GUI();
+var offset = new THREE.Vector3();
+gui.addFolder("camera").add(offset, "x", -10, 10, 0.1).name("offset").listen();
 ```
 

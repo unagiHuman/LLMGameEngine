@@ -128,13 +128,13 @@ public sealed partial class RenderSceneBuilder
             throw new RenderContractException("INSTANCE_RENDER_ORDER", $"Instance '{id}' requires a finite RenderOrder.");
     }
 
-    private static bool SameInstanceValues(InstanceEntry before, Vector3? tint, ForwardInstanceAttribute[]? values, bool batch)
+    private static bool SameInstanceValues(InstanceEntry before, Vector3? tint, IReadOnlyList<ForwardInstanceAttribute>? values, bool batch)
     {
         if (before.Batch != batch || before.Color.HasValue != tint.HasValue ||
             tint is { } color && !Bits(before.Color!.Value, color)) return false;
         var old = before.Attributes;
         if (old is null || values is null) return old is null && values is null;
-        if (old.Count != values.Length) return false;
+        if (old.Count != values.Count) return false;
         for (int i = 0; i < old.Count; i++)
             if (old[i].Name != values[i].Name || old[i].Type != values[i].Type || !Bits(old[i].Value, values[i].Value)) return false;
         return true;

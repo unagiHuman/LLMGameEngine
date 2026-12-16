@@ -23,7 +23,11 @@ public sealed partial class ShaderDevelopmentCooker
         ? ShaderCookDiskCache.Recipe : ShaderCookDiskCache.Recipe + "-reflection-compact-v1")+(BudgetedCache?"-device-budget-v1-abi-v1-"+CacheBudget.Identity:"")+(Profile switch
         {
             ShaderCookProfile.Iteration => "-iteration-O0-v1",
+#if SHADER_DEVELOPMENT_WORKER
+            ShaderCookProfile.ProductParityIteration => "-iteration-O2-stages-v2",
+#else
             ShaderCookProfile.ProductParityIteration => "-iteration-O2-v1",
+#endif
             _ => ""
         });
 
