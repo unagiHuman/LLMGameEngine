@@ -3,15 +3,17 @@ $ErrorActionPreference='Stop';$taskSdk=$PSScriptRoot;$taskGame=[IO.Path]::GetFul
 $taskManifest=Get-Content -LiteralPath (Join-Path $taskGame 'game-sdk-manifest.json') -Raw|ConvertFrom-Json
 if($taskManifest.templateId-cnotin@('browser-host-v1','browser-scene-v1','browser-surface-v1')-or[IO.Path]::GetFullPath((Join-Path $taskGame $taskManifest.binarySdk.sdkRoot))-ine$taskSdk){throw 'Browser game binding required'}
 if((Get-FileHash -LiteralPath (Join-Path $taskSdk 'binary-sdk.json')).Hash.ToLowerInvariant()-cne$taskManifest.binarySdk.manifestSha256){throw 'SDK pin changed'}
+. (Join-Path $taskSdk 'sdk-components.ps1')
+$web=Get-VerifiedSdkComponent $taskSdk web $taskManifest.binarySdk.manifestSha256
 if(Test-Path -LiteralPath $taskOutput){throw 'Publication output exists'}
 $taskName=$taskManifest.gameName
 foreach($taskExtension in @('.js','.wasm')){if(-not(Test-Path -LiteralPath (Join-Path $taskProduct ($taskName+$taskExtension)))){throw 'Actual WASM product required'}}
 $null=New-Item -ItemType Directory -Path $taskOutput
 foreach($taskExtension in @('.js','.wasm')){Copy-Item -LiteralPath (Join-Path $taskProduct ($taskName+$taskExtension)) -Destination $taskOutput}
 Get-ChildItem -LiteralPath (Join-Path $taskGame 'web') -File|Copy-Item -Destination $taskOutput
-Copy-Item -LiteralPath (Join-Path $taskSdk 'web/browser-host/game-host.mjs') -Destination $taskOutput
-if($taskManifest.templateId-ceq'browser-scene-v1'){Get-ChildItem -LiteralPath (Join-Path $taskSdk 'web/browser-scene')|Copy-Item -Destination $taskOutput -Recurse}
-if($taskManifest.templateId-ceq'browser-surface-v1'){Get-ChildItem -LiteralPath (Join-Path $taskSdk 'web/browser-surface')|Copy-Item -Destination $taskOutput -Recurse}
+Copy-Item -LiteralPath (Join-Path $web 'web/browser-host/game-host.mjs') -Destination $taskOutput
+if($taskManifest.templateId-ceq'browser-scene-v1'){Get-ChildItem -LiteralPath (Join-Path $web 'web/browser-scene')|Copy-Item -Destination $taskOutput -Recurse}
+if($taskManifest.templateId-ceq'browser-surface-v1'){Get-ChildItem -LiteralPath (Join-Path $web 'web/browser-surface')|Copy-Item -Destination $taskOutput -Recurse}
 if($taskManifest.templateId-ceq'browser-surface-v1'){
     $taskRender=Join-Path $taskProduct 'render'
     if(-not(Test-Path -LiteralPath (Join-Path $taskRender 'reload.json'))){throw 'Game-owned Cook generation required'}

@@ -70,10 +70,20 @@ internal sealed class ResidentShaderCompiler : IShaderDevelopmentCompiler, IDisp
             if (Hash(executableLock) != r.GetProperty("bridgeSha256").GetString() ||
                 HashFile(Path.Combine(root, "src/Engine.Rendering.Live.Native/slang-worker.cpp")) != r.GetProperty("sourceSha256").GetString())
                 throw new RenderContractException("SHADER_DEV_WORKER_BYTES");
-            using var archive = ZipFile.OpenRead(Path.Combine(root, ".tools/downloads/slang-2026.19-windows-x86_64.zip"));
-            var header = archive.GetEntry("include/slang.h") ?? throw new RenderContractException("SHADER_COMPILER_ARCHIVE");
-            using var stream = header.Open();
-            if (Hash(stream) != r.GetProperty("headerSha256").GetString()) throw new RenderContractException("SHADER_DEV_WORKER_HEADER");
+            using var toolchain = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(root, "eng/shader-toolchain.json")));
+            if (toolchain.RootElement.TryGetProperty("sdkBinaries", out var sdk) && sdk.GetBoolean())
+            {
+                // include/slang.h from the pinned Slang 2026.19 archive.
+                if (r.GetProperty("headerSha256").GetString() != "33881f9c184d44d4a0ce8d2fb5ac1efab57d8b97593cd3c124abda984dcf82d1")
+                    throw new RenderContractException("SHADER_DEV_WORKER_HEADER");
+            }
+            else
+            {
+                using var archive = ZipFile.OpenRead(Path.Combine(root, ".tools/downloads/slang-2026.19-windows-x86_64.zip"));
+                var header = archive.GetEntry("include/slang.h") ?? throw new RenderContractException("SHADER_COMPILER_ARCHIVE");
+                using var stream = header.Open();
+                if (Hash(stream) != r.GetProperty("headerSha256").GetString()) throw new RenderContractException("SHADER_DEV_WORKER_HEADER");
+            }
         }
         catch { executableLock.Dispose(); throw; }
     }

@@ -1,13 +1,9 @@
 <Project>
   <PropertyGroup><EngineBinarySdkAllowWasm>true</EngineBinarySdkAllowWasm></PropertyGroup>
   <Import Project="$(MSBuildThisFileDirectory)Engine.BinarySdk.props" />
-  <PropertyGroup>
-    <_BrowserHostRuntime Condition="'$(RuntimeIdentifier)' == 'browser-wasm'">wasm</_BrowserHostRuntime>
-    <_BrowserHostRuntime Condition="'$(RuntimeIdentifier)' != 'browser-wasm' and '$(PublishAot)' == 'true'">nativeaot</_BrowserHostRuntime>
-    <_BrowserHostRuntime Condition="'$(_BrowserHostRuntime)' == ''">coreclr</_BrowserHostRuntime>
-  </PropertyGroup>
   <ItemGroup>
-    <Reference Include="Engine.Core;Engine.Gameplay;Engine.Gameplay.Browser.Runtime"><HintPath>$(EngineBinarySdkRoot)lib/browser-host/$(_BrowserHostRuntime)/%(Identity).dll</HintPath><Private>true</Private></Reference>
+    <Reference Include="Engine.Gameplay.Browser.Runtime"><HintPath>$(_SdkWeb)/lib/Engine.Gameplay.Browser.Runtime.dll</HintPath><Private>true</Private></Reference>
+    <Reference Include="Engine.Core;Engine.Gameplay"><HintPath>$(EngineBinarySdkRoot)lib/scene-window/coreclr/%(Identity).dll</HintPath><Private>true</Private></Reference>
   </ItemGroup>
   <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'browser-wasm'">
     <OutputType>Library</OutputType><PublishTrimmed>true</PublishTrimmed><SelfContained>true</SelfContained>

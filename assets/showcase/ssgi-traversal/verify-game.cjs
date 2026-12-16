@@ -16,7 +16,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
     assert.deepEqual(a,b,key);
   }
   compare(scene,expected);fs.mkdirSync(output,{recursive:true});fs.writeFileSync(path.join(output,'scene-verification.json'),sceneRaw);fs.writeFileSync(path.join(output,'scene-comparison.json'),JSON.stringify({status:'passed',checks:132,maximumAbsoluteDifference,scope:'Independent real WASM SceneGraph / mesh / material / camera / LOD history; original hashes validated; random Builder owner GUIDs compared with bijective renaming and exact generation suffix, float values compared at 3e-5 absolute + 3e-6 relative.'},null,2));
-  const {WasmGameHost}=await import(require('node:url').pathToFileURL(path.resolve(__dirname,'../../web/browser-host/game-host.mjs')).href);
+  const {WasmGameHost}=await import(require('node:url').pathToFileURL(path.resolve(runtime,'site/game-host.mjs')).href);
   const host=new WasmGameHost(m),packet={timestamp:0,width:1320,height:720,active:true,paused:false,controls:[],pointers:[]};
   const readLights=()=>JSON.parse(m.UTF8ToString(m._host_scene_lights())),originalLights=readLights();
   const setBasis=value=>{const bytes=new TextEncoder().encode(JSON.stringify(value)),p=m._host_alloc(bytes.length);assert(p);try{m.HEAPU8.set(bytes,p);return m._host_scene_light_basis(p,bytes.length);}finally{m._host_free(p);}};

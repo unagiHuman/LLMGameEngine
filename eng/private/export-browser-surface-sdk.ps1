@@ -76,7 +76,9 @@ function Export-BrowserSurfaceSdkPayload {
     Copy-SdkFile (Join-Path $taskRoot 'eng/binary-sdk/cook-game.ps1') 'cook-game.ps1'
     foreach($taskFile in Get-ChildItem -LiteralPath $taskSurfaceTool -File){Copy-SdkFile $taskFile.FullName ('tools/surface-cook/'+$taskFile.Name)}
     $taskCookPrefix='tools/surface-cook/root/'
-    foreach($taskSource in @('eng/shader-toolchain.json','assets/shaders/w66-forward/forward.slang','assets/shaders/pipeline/hdr.slang','assets/shaders/pipeline/effects.slang','.tools/downloads/slang-2026.19-windows-x86_64.zip')){Copy-SdkFile (Join-Path $taskRoot $taskSource) ($taskCookPrefix+$taskSource)}
+    $taskSurfaceLock | Add-Member -NotePropertyName sdkBinaries -NotePropertyValue $true
+    Write-SdkText ($taskCookPrefix+'eng/shader-toolchain.json') ($taskSurfaceLock | ConvertTo-Json -Depth 12)
+    foreach($taskSource in @('assets/shaders/w66-forward/forward.slang','assets/shaders/pipeline/hdr.slang','assets/shaders/pipeline/effects.slang')){Copy-SdkFile (Join-Path $taskRoot $taskSource) ($taskCookPrefix+$taskSource)}
     foreach($taskFile in Get-ChildItem -LiteralPath (Join-Path $taskRoot '.tools/slang-2026.19/bin') -File){Copy-SdkFile $taskFile.FullName ($taskCookPrefix+'.tools/slang-2026.19/bin/'+$taskFile.Name)}
     Copy-SdkFile (Join-Path $taskRoot '.tools/slang-2026.19/LICENSE') 'notices/slang/LICENSE'
 }

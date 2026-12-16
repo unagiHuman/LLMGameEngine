@@ -11,10 +11,12 @@ public sealed record BinarySdkFile(string Path, string Sha256, long Bytes);
 public sealed record BinarySdkProfile(string TemplateId, string PropsPath, string[] PublicAssemblies,
     string BinariesPathCoreClr, string BinariesPathNativeAot,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? BinariesPathWasm = null);
+public sealed record BinarySdkComponent(string Name, string Sha256, long Bytes);
 public sealed record BinarySdkManifest(int SchemaVersion, string Contract, string SdkVersion,
     string TargetFramework, string RuntimeIdentifier, BinarySdkFile[] Files, BinarySdkProfile[] Profiles,
     string SourcesPath, string? SourceRevision = null, string? SourceManifestPath = null, string? SourceFingerprint = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int FixedShaderContract = 0);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int FixedShaderContract = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] BinarySdkComponent[]? Components = null);
 public sealed record GeneratedBinarySdkBinding(string SdkRoot, string ManifestSha256, string ProfileId,
     string PropsPath, string SourcesPath, string? SourceRevision, string? SourceManifestPath, string? SourceFingerprint);
 
@@ -62,6 +64,10 @@ internal sealed class BinarySdkBinding
                 value.SourceManifestPath is not (null or "sources/source-manifest.json") ||
                 (value.SourceFingerprint is not null && !ValidHash(value.SourceFingerprint)) || value.FixedShaderContract is < 0 or > 2)
                 throw new GameException("SDK_BINARY_MANIFEST_SCHEMA");
+            if (value.Components is { } components &&
+                (components.Length != 3 || components.Any(c => c is null || !ValidHash(c.Sha256) || c.Bytes <= 0) ||
+                 components[0].Name != "web" || components[1].Name != "browser-wasm" || components[2].Name != "windows-native"))
+                throw new GameException("SDK_BINARY_COMPONENT_SCHEMA");
             var inventory = new Dictionary<string, BinarySdkFile>(StringComparer.OrdinalIgnoreCase);
             var largeFiles = new List<(FileStream Stream, string Sha256)>();
             long total = 0;
@@ -137,6 +143,16 @@ internal sealed class BinarySdkBinding
                 var assemblies = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (string assembly in item.PublicAssemblies)
                 {
+                    // Web profiles share the verified scene-window closure. Their one
+                    // additional runtime assembly is pinned by the optional web component.
+                    if (value.Components != null && item.BinariesPathWasm != null)
+                    {
+                        if (!ValidAssembly(assembly) || !assemblies.Add(assembly) ||
+                            (assembly != "Engine.Gameplay.Browser.Runtime" &&
+                             !inventory.ContainsKey("lib/scene-window/coreclr/" + assembly + ".dll")))
+                            throw new GameException("SDK_BINARY_PUBLIC_API");
+                        continue;
+                    }
                     if (!ValidAssembly(assembly) || !assemblies.Add(assembly) ||
                         !inventory.ContainsKey(item.BinariesPathCoreClr + "/" + assembly + ".dll") ||
                         !inventory.ContainsKey(item.BinariesPathNativeAot + "/" + assembly + ".dll") ||
@@ -249,7 +265,7 @@ internal sealed class BinarySdkBinding
         File.WriteAllText(Path.Combine(output, "BINARY-SDK.md"),
             "# Binary engine SDK\n\nThis game compiles against the SDK DLLs through `" + propsRelative + "`. " +
             "It has no engine ProjectReference. The SDK manifest SHA256 is pinned in the game project; regenerate explicitly after replacing the SDK.\n\n" +
-            "Read the SDK docs/getting-started.md and docs/api-index.json for public API signatures and XML summaries. Engine sources are not distributed.\n\n" +
+            "Use docs/getting-started.md and find-api.ps1 for public API signatures and XML summaries. Engine sources are not distributed.\n\n" +
             "Build with .NET SDK 10.0.403: `dotnet build -c Release -r win-x64`. " +
             "Publish NativeAOT with `dotnet publish -c Release -r win-x64 -p:PublishAot=true`. " +
             "NativeAOT still requires the installed Windows C++ toolchain and performs whole-program compilation/linking. " +
