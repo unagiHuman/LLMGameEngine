@@ -290,12 +290,22 @@ public sealed partial class RenderSceneBuilder
         bool sparse = batchValuesOnly && !verifyRetainedFrame && retainedSets.Count == 0 &&
             retainedFrame is { CanPatch: true } && retainedChanges is { Count: 0 };
         var scratch = sparse ? batchScratch ??= new() : null;
-        var candidate = sparse ? new RenderSceneBuilder(legacyBuilderValidation, deviceBudget)
+        // Only the private Three value editor can enter this branch. Never recycle a
+        // builder passed to a public callback, which the caller may retain after the edit.
+        RenderSceneBuilder candidate;
+        if (scratch is null) candidate = CloneForEdit();
+        else
         {
-            owner = owner, Revision = Revision, staged = true, retainedFrame = retainedFrame,
-            batchScratch = scratch, retainedChanges = scratch!.Changes, editSubjects = scratch.Subjects,
-            batchValueSource = this
-        } : CloneForEdit();
+            candidate = scratch.Candidate ??= new RenderSceneBuilder(legacyBuilderValidation, deviceBudget)
+            {
+                owner = owner, staged = true, batchScratch = scratch, retainedChanges = scratch.Changes,
+                editSubjects = scratch.Subjects, batchValueSource = this
+            };
+            candidate.Revision = Revision;
+            candidate.retainedFrame = retainedFrame;
+            candidate.stagingClosed = false;
+            candidate.editImpact = RenderSceneChangeImpact.None;
+        }
         transactionActive = true;
         try
         {
@@ -344,7 +354,19 @@ public sealed partial class RenderSceneBuilder
                 diagnostic.Subject, (knownContext ? candidate.diagnosticExpected : null) ?? diagnostic.Expected, (knownContext ? candidate.diagnosticActual : null) ?? diagnostic.Actual,
                 diagnostic.Hint, Revision, diagnostic.Target, diagnostic.ConnectionPath, diagnostic.Source, diagnostic.NodeId)]);
         }
-        finally { candidate.stagingClosed = true; scratch?.Clear(); transactionActive = false; }
+        finally
+        {
+            candidate.stagingClosed = true;
+            if (scratch is not null)
+            {
+                candidate.retainedFrame = null;
+                candidate.meshes.Clear();
+                candidate.diagnosticSubject = candidate.diagnosticExpected = candidate.diagnosticActual = null;
+                candidate.diagnosticPath = [];
+                scratch.Clear();
+            }
+            transactionActive = false;
+        }
     }
 
     public RenderSceneAuthoringInspection InspectAuthoring() => new(Revision, lastChange?.Impact ?? RenderSceneChangeImpact.None,
@@ -400,6 +422,8 @@ public sealed partial class RenderSceneBuilder
         {
             if (!valueEdit) throw new RenderContractException("SCENE_BUILDER_EDIT_SCOPE");
             batchScratch!.AttributesOnly = false;
+            if (kind == RenderSceneElementKind.Instance && id is not null)
+                batch = batchScratch.PathFor(retainedFrame!.Rows, id);
         }
         if (retainedChanges is not null) retainedSubject = (kind, id ?? "");
         diagnosticSubject = batch?.Path[0] ?? (kind is null ? id : kind + ":" + id);
@@ -412,8 +436,8 @@ public sealed partial class RenderSceneBuilder
         if (retainedChanges is { } changes)
             changes[retainedSubject] = changes.GetValueOrDefault(retainedSubject) | impact;
         editImpact |= impact; if (diagnosticSubject is not null) editSubjects.Add(diagnosticSubject);
-        lastChange = new(previous, Revision, impact,
-            batchValueSource is not null ? diagnosticPath : diagnosticSubject is null ? [] : [diagnosticSubject], false);
+        if (batchValueSource is null)
+            lastChange = new(previous, Revision, impact, diagnosticSubject is null ? [] : [diagnosticSubject], false);
         if (!staged) { editImpact = RenderSceneChangeImpact.None; editSubjects.Clear(); }
     }
     private void Register(RenderSceneElementKind kind, string id)

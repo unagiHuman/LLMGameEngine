@@ -130,7 +130,12 @@ public static partial class THREE
                         sceneWindow.DispatchResize();
                         lastViewport = viewport;
                     }
-                    animation(milliseconds);
+                    using (RenderCpuPreparationDiagnostics.Measure(RenderCpuPreparationPhase.ThreeAnimationCallback))
+                    {
+                        if (System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported)
+                            ThreeAnimationObserver.Invoke(animation, milliseconds);
+                        else animation(milliseconds);
+                    }
                     ResolveMaterialSwaps();
                 }
                 finally
@@ -414,10 +419,11 @@ public static partial class THREE
             ArgumentNullException.ThrowIfNull(setUniform);
             if (!initialized) throw new InvalidOperationException("THREE_RENDERER_SETUP: Call WebGLRenderer.Setup before Update.");
 
-            if (!TryAcceptDrawPlan(builder, milliseconds)) return DrawCamera(mainDraw);
+            using (RenderCpuPreparationDiagnostics.Measure(RenderCpuPreparationPhase.ThreeDrawPlan))
+                if (!TryAcceptDrawPlan(builder, milliseconds)) return DrawCamera(mainDraw);
             initialViewPasses = false;
             var render = commands[mainDraw];
-            bool treeChanged = sceneLayers.Keys.Any(scene => scene.TreeRevision != sceneRevisions[scene]);
+            bool treeChanged = SceneTreeChanged();
             if (treeChanged) Collect();
             RefreshWorld(force: treeChanged);
             var view = render.View;
@@ -447,7 +453,8 @@ public static partial class THREE
                     if (SwapInstancesChanged()) topologyChanged = true;
                     else
                     {
-                        swapBatchChanged = swapBatches.Count != 0 && swapBatches.Any(pair => SwapBatchChanged(pair, view));
+                        foreach (var pair in swapBatches)
+                            if (SwapBatchChanged(pair, view)) { swapBatchChanged = true; break; }
                         foreach (var entry in swapInstances.Values)
                         {
                             var world = DrawWorld(entry.Mesh);
@@ -459,12 +466,49 @@ public static partial class THREE
                     }
                 }
             }
-            bool geometryChanged = geometries.Any(static pair => pair.Value.Changed(pair.Key));
+            bool geometryChanged = false;
+            foreach (var (geometry, registration) in geometries)
+                if (registration.Changed(geometry)) { geometryChanged = true; break; }
             bool deformationChanged = CollectDeformations(out bool rebuildDeformation);
-            bool batchChanged = !treeChanged && batches.Values.Any(entry => BatchChanged(entry,
-                BatchCastShadow(entry.Mesh), BatchReceiveShadow(entry.Mesh), BatchOrder(entry.Mesh, view)));
-            topologyChanged |= batches.Values.Any(entry => entry.Geometry != entry.Mesh.geometry ||
-                !MatchesBatchMaterial(batchRecipes[entry.Mesh], entry.Mesh));
+            bool batchChanged = false;
+            foreach (var entry in batches.Values)
+            {
+                if (!treeChanged && !batchChanged)
+                    batchChanged = BatchChanged(entry, BatchCastShadow(entry.Mesh), BatchReceiveShadow(entry.Mesh), BatchOrder(entry.Mesh, view));
+                topologyChanged |= entry.Geometry != entry.Mesh.geometry || !MatchesBatchMaterial(batchRecipes[entry.Mesh], entry.Mesh);
+            }
+            bool sceneChanged = topologyChanged || geometryChanged || batchChanged || swapBatchChanged || deformationChanged;
+            if (sceneChanged || (poseUpdates.Count != 0 && !TrySubmitPoseWorlds(builder)))
+                ApplySceneChanges(builder, view, topologyChanged, geometryChanged, batchChanged, swapBatchChanged, deformationChanged, rebuildDeformation);
+            CacheTransformSlots(render);
+            return SubmitFrameValues(builder, setUniform, render);
+        }
+
+        // The general draw path has already checked registration, order and visibility, including
+        // multi-view draws. Use the same atomic transform proof as the single-draw path.
+        private N.Matrix4x4[] poseWorlds = [];
+        private bool TrySubmitPoseWorlds(RenderSceneBuilder builder)
+        {
+            worldEdits.Clear();
+            if (poseWorlds.Length < poseUpdates.Count) Array.Resize(ref poseWorlds, poseUpdates.Count);
+            foreach (var (entry, world, order) in poseUpdates)
+            {
+                if (order != entry.Order || entry.FrustumCulled != entry.Mesh.frustumCulled ||
+                    entry.CastShadow != CastShadow(entry) || entry.ReceiveShadow != ReceiveShadow(entry) ||
+                    entry.Material.UsesTranslucentProgram) return false;
+                int slot = worldEdits.Count;
+                poseWorlds[slot] = world;
+                worldEdits.Add(new(entry.Id, entry.ObjectId, slot));
+            }
+            if (!builder.TrySetWorlds(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(worldEdits), poseWorlds))
+                return false;
+            foreach (var (entry, world, _) in poseUpdates) entry.World = world;
+            return true;
+        }
+
+        private void ApplySceneChanges(RenderSceneBuilder builder, N.Matrix4x4 view, bool topologyChanged, bool geometryChanged,
+            bool batchChanged, bool swapBatchChanged, bool deformationChanged, bool rebuildDeformation)
+        {
             if (topologyChanged)
             {
                 Dictionary<BufferGeometry, GeometryRegistration>? nextGeometry = null;
@@ -489,7 +533,7 @@ public static partial class THREE
                 RefreshLayers();
                 topologyEdits++;
             }
-            else if (geometryChanged || batchChanged || swapBatchChanged || deformationChanged || poseUpdates.Count != 0)
+            else
             {
                 Dictionary<BufferGeometry, GeometryRegistration>? nextGeometry = null;
                 pendingBatches.Clear();
@@ -558,13 +602,12 @@ public static partial class THREE
                     SetPoseFlags(entry);
                 }
             }
-            CacheTransformSlots(render);
-            return SubmitFrameValues(builder, setUniform, render);
         }
 
         private ForwardCamera SubmitFrameValues(RenderSceneBuilder builder, Action<string, string, ThreeUniformValue> setUniform,
             ThreeDraw render)
         {
+            using var diagnostic = RenderCpuPreparationDiagnostics.Measure(RenderCpuPreparationPhase.ThreeFrameValues);
             var view = render.View;
             SubmitForwardRaster(builder);
             SubmitForwardValues(setUniform);
@@ -778,8 +821,8 @@ public static partial class THREE
             }
             int baseline = Array.BinarySearch(sorted, (0d, 0d));
             // Rank the author numbers to fit the retained Forward float field without tying nearby doubles.
-            renderOrders = orders.ToDictionary(entry => entry.Key,
-                entry => (float)(Array.BinarySearch(sorted, entry.Value) - baseline));
+            renderOrders = new(orders.Count);
+            foreach (var (mesh, order) in orders) renderOrders.Add(mesh, Array.BinarySearch(sorted, order) - baseline);
             orderInputs = orders;
             rankedOrders = renderOrders;
         }

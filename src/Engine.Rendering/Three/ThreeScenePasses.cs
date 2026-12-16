@@ -215,15 +215,35 @@ public static partial class THREE
             return true;
         }
 
+        private readonly record struct CameraCache(ThreeDraw Draw, bool PerView, bool OffCenter, bool Ordered,
+            bool Compensate, ForwardCamera Camera);
+        private CameraCache[] cameraCache = [];
+
         private ForwardCamera DrawCamera(int index)
         {
             var draw = commands[index];
-            var camera = usesOffscreenCameras ? PerViewCamera(draw) : draw.RenderCamera!;
-            if (renderOrders is not null) camera = camera with { ThreeRenderOrder = true };
-            if (draw.Target is null && CompensateScreen)
-                camera = camera with { ThreeDisplay = usesOffscreenCameras,
-                    ClearColor = camera.ClearColor is { } color ? ScreenClear(color) : null };
-            if (sequences[index] is not { } sequence) return camera;
+            bool ordered = renderOrders is not null, compensate = draw.Target is null && CompensateScreen;
+            if (index >= cameraCache.Length) Array.Resize(ref cameraCache, commands.Count);
+            ref var cached = ref cameraCache[index];
+            // Ordered multi-draw clears depend on subsequent commands and must be rebuilt.
+            if (sequences[index] is null && ReferenceEquals(cached.Draw, draw) &&
+                cached.PerView == usesOffscreenCameras && cached.OffCenter == offCenterCameras &&
+                cached.Ordered == ordered && cached.Compensate == compensate) return cached.Camera;
+
+            var camera = draw.RenderCamera!;
+            if (usesOffscreenCameras || ordered || compensate)
+                camera = camera with
+                {
+                    ThreeCamera = usesOffscreenCameras ? PerViewCamera(draw) : camera.ThreeCamera,
+                    ThreeRenderOrder = ordered,
+                    ThreeDisplay = compensate && usesOffscreenCameras,
+                    ClearColor = compensate && camera.ClearColor is { } color ? ScreenClear(color) : camera.ClearColor
+                };
+            if (sequences[index] is not { } sequence)
+            {
+                cached = new(draw, usesOffscreenCameras, offCenterCameras, ordered, compensate, camera);
+                return camera;
+            }
             if (draw.Target is null)
             {
                 ThreeAttachmentClear?[]? clears = null;
@@ -242,7 +262,7 @@ public static partial class THREE
 
         private static bool OffCenter(System.Numerics.Matrix4x4 projection) => projection.M31 != 0 || projection.M32 != 0;
 
-        private ForwardCamera PerViewCamera(ThreeDraw draw)
+        private ThreeCameraFrame PerViewCamera(ThreeDraw draw)
         {
             var view = draw.View;
             var x = new System.Numerics.Vector3(view.M11, view.M12, view.M13);
@@ -268,12 +288,9 @@ public static partial class THREE
                     OffCenter(projection) && !orthographic
                         ? "A camera with filmOffset or setViewOffset in a render sequence with additional cameras must be off-center when the scene is first rendered (Cook). Set it in ThreeScene.Create()."
                         : "Use camera.updateProjectionMatrix() for a render sequence with additional cameras.");
-            return draw.RenderCamera! with
-            {
-                ThreeCamera = new(view, new(projection.M11, projection.M22, projection.M33, projection.M43),
+            return new(view, new(projection.M11, projection.M22, projection.M33, projection.M43),
                     orthographic ? new(projection.M41, projection.M42) : null,
-                    offCenter ? new(projection.M31, projection.M32) : null)
-            };
+                    offCenter ? new(projection.M31, projection.M32) : null);
         }
     }
 }

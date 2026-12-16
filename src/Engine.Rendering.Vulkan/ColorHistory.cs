@@ -186,7 +186,8 @@ public sealed unsafe partial class ForwardRenderer
         if(_recordingGpuFrame is {} frame)
         {
             // Only a free slot is rebound. Never mutate a descriptor used by a pending command.
-            foreach(var step in _effectSteps.Where(s=>frame.EffectSets.ContainsKey(s.Id)))WriteEffectDescriptors(step,frame.EffectSets[step.Id]);
+            foreach (var step in _effectSteps)
+                if (frame.EffectSets.TryGetValue(step.Id, out var set)) WriteEffectDescriptors(step, set);
             return;
         }
         foreach(var step in _effectSteps.Where(s=>s.Custom?.Samples.Values.Any(b=>b.HistoryHandle is not null)==true))

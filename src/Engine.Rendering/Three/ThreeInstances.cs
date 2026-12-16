@@ -265,7 +265,7 @@ public static partial class THREE
                 if (mesh is InstancedMesh || mesh.material is not ShaderMaterial)
                     throw new RenderContractException("THREE_INSTANCE_GEOMETRY_MATERIAL",
                         "Use InstancedBufferGeometry on Mesh with ShaderMaterial.");
-                if (!mesh.geometry.InstanceAttributes.Any())
+                if (!mesh.geometry.HasInstanceAttributes)
                     throw new RenderContractException("THREE_INSTANCE_ATTRIBUTE_LAYOUT",
                         "InstancedBufferGeometry requires at least one InstancedBufferAttribute.");
             }

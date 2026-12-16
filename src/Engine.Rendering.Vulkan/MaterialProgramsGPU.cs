@@ -82,7 +82,7 @@ public sealed unsafe partial class ForwardRenderer
         if(!_fullFrameValidation&&!_legacyCpuPreparation&&!_legacyMaterialValidation&&_materialValidationProofs.TryGetValue(id,out var found)
             &&ReferenceEquals(found.Program,program))
         {
-            if(ReferenceEquals(found.Binding,binding)){proof=found;return true;}
+            if(!binding.IsPresentationCopy&&ReferenceEquals(found.Binding,binding)){proof=found;return true;}
             if(ReferenceEquals(found.Binding.AuthorUniformLayout,binding.AuthorUniformLayout))
             {
                 if(validateValues)MaterialShaderAuthoring.ValidateBindingValues(program,package.Vertex,binding);

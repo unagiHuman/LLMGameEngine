@@ -13,8 +13,8 @@ public sealed unsafe partial class ForwardRenderer
     private sealed record ForwardAttributeLayout(MaterialAttribute[] Vertex, MaterialAttribute[] Instance, bool Color);
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<MaterialShaderPackage, ForwardAttributeLayout> _attributeLayouts = new();
     private static readonly ForwardAttributeLayout StandardColorLayout = new([], [], true);
-    private sealed record RetainedAttributeValidation(ForwardScene Scene, ForwardAttributeLayout?[] Layouts, int Bytes);
-    private sealed record RetainedAttributeUpload(ForwardScene Scene, ForwardAttributeLayout?[] Layouts,
+    private readonly record struct RetainedAttributeValidation(ForwardScene Scene, ForwardAttributeLayout?[] Layouts, int Bytes);
+    private readonly record struct RetainedAttributeUpload(ForwardScene Scene, ForwardAttributeLayout?[] Layouts,
         AttributeOffsets[] Offsets, Vector4[] Values);
 
     private DescriptorSetLayout _attributeFrameLayout;
@@ -33,9 +33,6 @@ public sealed unsafe partial class ForwardRenderer
 
     private static bool SameVertexStreams(ForwardMesh mesh, MeshTarget target)
         => target.VertexStreams is { } older ? older.SameVertexStreams(mesh) : !mesh.HasVertexStreams;
-
-    private void PrepareAttributeCapacity(ForwardScene scene)
-        => EnsureAttributeStorage(ValidateForwardAttributeInputs(scene, SceneAttributeLayouts(scene)));
 
     private bool StandardVertexColors(ForwardMaterial material)
         => material.VertexColors && HasStandardEnvironmentSurface(material);
@@ -116,6 +113,11 @@ public sealed unsafe partial class ForwardRenderer
             _retainedViewAttributeValidation = new(scene, layouts, previous.Bytes);
             return previous.Bytes;
         }
+        return ValidateAllAttributeInputs(scene, layouts, retained);
+    }
+
+    private int ValidateAllAttributeInputs(ForwardScene scene, ForwardAttributeLayout?[] layouts, RetainedSceneVersion? retained)
+    {
         long elements = 0;
         var checkedPairs = new HashSet<(int Mesh, int Material)>();
         var layoutUsers = !_fullFrameValidation && scene.RetainedVersion is { } version &&

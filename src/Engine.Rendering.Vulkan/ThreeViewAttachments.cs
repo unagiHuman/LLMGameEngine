@@ -26,8 +26,10 @@ public sealed unsafe partial class ForwardRenderer
         int previous = 0;
         if (view.Resume && view.Msaa == RenderMsaaSamples.Disabled)
         {
-            var prior = views.Views.TakeWhile(v => v.Id != view.Id).Last(v => v.AttachmentGroup == group);
-            previous = ReaderMask(prior, views);
+            RenderView2D? prior = null;
+            for (int i = 0; i < views.Views.Count && views.Views[i].Id != view.Id; i++)
+                if (views.Views[i].AttachmentGroup == group) prior = views.Views[i];
+            previous = ReaderMask(prior ?? throw new InvalidOperationException("Missing previous attachment"), views);
         }
         return new(group, view.ColorCount, ReaderMask(view, views), view.Resume, previous);
     }

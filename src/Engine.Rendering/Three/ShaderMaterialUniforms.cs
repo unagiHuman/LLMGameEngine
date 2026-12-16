@@ -60,7 +60,7 @@ public static partial class THREE
                         .Select(j => graph.Uniform<ShaderFloat4>(Column(i, j))).ToArray()).ToArray());
             }
 
-            internal IEnumerable<(string Name, ThreeUniformValue Value)> Values(object? value)
+            internal Elements Values(object? value)
             {
                 if (value is not Array array || array.GetType() != ArrayType)
                     throw new RenderContractException("THREE_SHADER_UNIFORM_TYPE",
@@ -68,30 +68,32 @@ public static partial class THREE
                 if (array.Length != Length)
                     throw new RenderContractException("THREE_SHADER_UNIFORM_ARRAY_LENGTH",
                         $"ShaderMaterial.uniforms['{Name}'].value requires {Length} elements, received {array.Length}. Cook the new layout first.");
-                for (int i = 0; i < Length; i++)
+                return new(this, array);
+            }
+
+            // Both the initial snapshot and frame updates walk the same immutable layout.
+            internal struct Elements(UniformArray layout, Array array)
+            {
+                private int slot = -1;
+                public readonly Elements GetEnumerator() => this;
+                public bool MoveNext() => ++slot < layout.bindings.Length;
+                public readonly (string Name, ThreeUniformValue Value) Current
                 {
-                    string label = labels[i];
-                    switch (array)
+                    get
                     {
-                        case float[] floats:
-                            yield return (Element(i), FiniteUniform(label, ShaderValueType.Float, new(floats[i], 0, 0, 0)));
-                            break;
-                        case Vector2[] vectors when vectors[i] is { } vector:
-                            yield return (Element(i), FiniteUniform(label, ShaderValueType.Float2, new(vector.value, 0, 0)));
-                            break;
-                        case Vector3[] vectors when vectors[i] is { } vector:
-                            yield return (Element(i), FiniteUniform(label, ShaderValueType.Float3, new(vector.value, 0)));
-                            break;
-                        case Vector4[] vectors when vectors[i] is { } vector:
-                            yield return (Element(i), FiniteUniform(label, ShaderValueType.Float4, vector.value));
-                            break;
-                        case Matrix4[] matrices when matrices[i] is { } matrix:
-                            for (int j = 0; j < 4; j++)
-                                yield return (Column(i, j), FiniteUniform(label, ShaderValueType.Float4, matrix.Column(j)));
-                            break;
-                        default:
-                            throw new RenderContractException("THREE_SHADER_UNIFORM_TYPE",
-                                $"ShaderMaterial.uniforms['{Name}'].value[{i}] cannot be null.");
+                        int i = array is Matrix4[] ? slot / 4 : slot;
+                        string label = layout.labels[i];
+                        ThreeUniformValue value = array switch
+                        {
+                            float[] f => FiniteUniform(label, ShaderValueType.Float, new(f[i], 0, 0, 0)),
+                            Vector2[] a when a[i] is { } v => FiniteUniform(label, ShaderValueType.Float2, new(v.value, 0, 0)),
+                            Vector3[] a when a[i] is { } v => FiniteUniform(label, ShaderValueType.Float3, new(v.value, 0)),
+                            Vector4[] a when a[i] is { } v => FiniteUniform(label, ShaderValueType.Float4, v.value),
+                            Matrix4[] a when a[i] is { } m => FiniteUniform(label, ShaderValueType.Float4, m.Column(slot % 4)),
+                            _ => throw new RenderContractException("THREE_SHADER_UNIFORM_TYPE",
+                                $"ShaderMaterial.uniforms['{layout.Name}'].value[{i}] cannot be null.")
+                        };
+                        return (layout.bindings[slot], value);
                     }
                 }
             }

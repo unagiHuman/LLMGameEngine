@@ -54,7 +54,26 @@ public static class ForwardFrameValidation
             binding.CanonicalState is null || binding.CanonicalState.Length > 4194304 ||
             binding.Tick < 0 || binding.SimEpoch == 0 || binding.RenderEpoch == 0)
             throw new RenderContractException("FRAME_BINDING");
-        if (Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(binding.CanonicalState))) != binding.StateSha256)
+        Span<byte> hash = stackalloc byte[SHA256.HashSizeInBytes];
+        if (binding.CanonicalState.Length <= 256)
+        {
+            Span<byte> utf8 = stackalloc byte[768];
+            int length = Encoding.UTF8.GetBytes(binding.CanonicalState, utf8);
+            SHA256.HashData(utf8[..length], hash);
+        }
+        else
+        {
+            int length = Encoding.UTF8.GetByteCount(binding.CanonicalState);
+            byte[] buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(length);
+            try
+            {
+                Encoding.UTF8.GetBytes(binding.CanonicalState, buffer);
+                SHA256.HashData(buffer.AsSpan(0, length), hash);
+            }
+            finally { System.Buffers.ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
+        }
+        Span<char> hex = stackalloc char[64];
+        if (!Convert.TryToHexStringLower(hash, hex, out _) || !hex.SequenceEqual(binding.StateSha256))
             throw new RenderContractException("FRAME_STATE_HASH");
     }
 }

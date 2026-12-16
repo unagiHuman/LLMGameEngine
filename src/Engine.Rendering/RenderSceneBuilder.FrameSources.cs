@@ -45,9 +45,15 @@ public sealed partial class RenderSceneBuilder
         var receipt = frameInstances.GetValue(entry, static _ => new());
         if (receipt.Instance is { } prior && receipt.Generation == generation &&
             prior.MeshIndex == mesh && prior.MaterialIndex == material) return prior;
-        var row = new ForwardInstance(entry.ObjectId, mesh, material, entry.World, entry.CastShadow, id)
+        receipt.Generation = generation;
+        return receipt.Instance = CreateFrameInstance(id, entry, mesh, material,
+            owner.MotionId + ":" + generation.ToString(CultureInfo.InvariantCulture));
+    }
+
+    private static ForwardInstance CreateFrameInstance(string id, InstanceEntry entry, int mesh, int material, string? motionIdentity)
+        => new(entry.ObjectId, mesh, material, entry.World, entry.CastShadow, id)
         {
-            MotionIdentity = owner.MotionId + ":" + generation.ToString(CultureInfo.InvariantCulture),
+            MotionIdentity = motionIdentity,
             InstanceColor = entry.Color,
             OwnedInstanceAttributes = entry.Attributes,
             BatchInstance = entry.Batch,
@@ -56,7 +62,4 @@ public sealed partial class RenderSceneBuilder
             ReceiveShadow = entry.ReceiveShadow,
             DisableFrustumCulling = entry.DisableFrustumCulling
         };
-        receipt.Generation = generation;
-        return receipt.Instance = row;
-    }
 }

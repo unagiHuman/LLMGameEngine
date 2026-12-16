@@ -31,13 +31,16 @@ public sealed partial class Texture2DAsset
     public Texture2DAsset(int width,int height,byte[] rgba,TextureColorSpace colorSpace,TextureSampler sampler)
         :this(width,height,rgba,colorSpace,sampler,null){}
     public Texture2DAsset(int width,int height,byte[] rgba,TextureColorSpace colorSpace,TextureSampler sampler,RenderBudgetPolicy? deviceBudget)
+        : this(width, height, rgba, colorSpace, sampler, deviceBudget, takeOwnership: false) { }
+    internal Texture2DAsset(int width,int height,byte[] rgba,TextureColorSpace colorSpace,TextureSampler sampler,
+        RenderBudgetPolicy? deviceBudget, bool takeOwnership)
     {
         RenderSceneBudget.TextureBytes(width,height,1,4,sampler.MipFilter!=TextureMipFilter.None,deviceBudget,1024);
         if(rgba is null||rgba.LongLength!=(long)width*height*4||!Enum.IsDefined(colorSpace))throw new RenderContractException("TEXTURE_SHAPE");
         sampler.Validate(); if(width==1&&height==1)sampler=sampler with{MipFilter=TextureMipFilter.None};
         Width=width;Height=height;ColorSpace=colorSpace;Sampler=sampler;
         bool generateMips=sampler.MipFilter!=TextureMipFilter.None;
-        var levels=new List<byte[]>{rgba.ToArray()};int w=width,h=height;
+        var levels=new List<byte[]>{takeOwnership ? rgba : rgba.ToArray()};int w=width,h=height;
         while(generateMips&&(w>1||h>1))
         {
             int nextW=Math.Max(1,w/2),nextH=Math.Max(1,h/2);var next=new byte[nextW*nextH*4];var previous=levels[^1];

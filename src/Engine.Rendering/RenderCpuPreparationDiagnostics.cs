@@ -17,7 +17,10 @@ public enum RenderCpuPreparationPhase
     MeshContentHash,
     TerrainHeightSampling,
     ForwardInstancePacking,
-    SceneDeclaration
+    SceneDeclaration,
+    ThreeAnimationCallback,
+    ThreeDrawPlan,
+    ThreeFrameValues
 }
 
 /// <summary>Thread-scoped diagnostic hooks. Default scopes have no clock, GC or allocation work.

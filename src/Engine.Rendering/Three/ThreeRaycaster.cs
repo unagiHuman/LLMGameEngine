@@ -36,6 +36,46 @@ public static partial class THREE
         public double? distanceToRay { get; init; }
     }
 
+    /// <summary>Value snapshots for caller-owned raycast results, in the same spaces as RaycastIntersection.</summary>
+    public readonly record struct RaycastHitFace(int a, int b, int c, N.Vector3 normal, int materialIndex = 0);
+    public readonly record struct RaycastHit(double distance, N.Vector3 point, RaycastHitFace? face, int? faceIndex,
+        Object3D @object, N.Vector2? uv, int? instanceId, int? index = null, double? distanceToRay = null)
+    {
+        internal RaycastIntersection Snapshot() => new(distance, new Vector3().set(point),
+            face is { } f ? new(f.a, f.b, f.c, new Vector3().set(f.normal), f.materialIndex) : null,
+            faceIndex, @object, uv is { } tex ? new Vector2().set(tex) : null, instanceId)
+            { index = index, distanceToRay = distanceToRay };
+    }
+
+    /// <summary>Pass as the third argument. Hits accumulate until clear(). Storage grows at high water marks.</summary>
+    public sealed class RaycastResults
+    {
+        internal readonly Stack<Object3D> Pending = new();
+        private readonly List<(RaycastHit Hit, int Order)> entries = [];
+        public int Count => entries.Count;
+        public RaycastHit this[int index] => entries[index].Hit;
+        public void clear() => entries.Clear();
+        internal void Add(RaycastHit hit) => entries.Add((hit, entries.Count));
+
+        internal RaycastResults Sorted()
+        {
+            // Keep traversal order at equal distances, including hits from earlier calls.
+            entries.Sort(static (a, b) =>
+            {
+                int byDistance = a.Hit.distance.CompareTo(b.Hit.distance);
+                return byDistance != 0 ? byDistance : a.Order.CompareTo(b.Order);
+            });
+            return this;
+        }
+
+        internal RaycastIntersection[] Snapshot()
+        {
+            var result = new RaycastIntersection[Count];
+            for (int i = 0; i < Count; i++) result[i] = this[i].Snapshot();
+            return result;
+        }
+    }
+
     public sealed class RaycasterParameters
     {
         public RaycasterPointParameters Points { get; } = new();
@@ -87,18 +127,48 @@ public static partial class THREE
         }
 
         public IReadOnlyList<RaycastIntersection> intersectObject(Object3D target, bool recursive = true)
-            => intersectObjects([target], recursive);
+            => intersectObject(target, recursive, new RaycastResults()).Snapshot();
 
         public IReadOnlyList<RaycastIntersection> intersectObjects(IEnumerable<Object3D> targets, bool recursive = true)
         {
             ArgumentNullException.ThrowIfNull(targets);
+            var hits = new RaycastResults();
+            var direction = ValidateRay();
+            foreach (var root in targets) IntersectRoot(root, recursive, direction, hits);
+            return hits.Sorted().Snapshot();
+        }
+
+        public RaycastResults intersectObject(Object3D target, bool recursive, RaycastResults optionalTarget)
+        {
+            ArgumentNullException.ThrowIfNull(target);
+            ArgumentNullException.ThrowIfNull(optionalTarget);
+            IntersectRoot(target, recursive, ValidateRay(), optionalTarget);
+            return optionalTarget.Sorted();
+        }
+
+        public RaycastResults intersectObjects(IReadOnlyList<Object3D> targets, bool recursive, RaycastResults optionalTarget)
+        {
+            ArgumentNullException.ThrowIfNull(targets);
+            ArgumentNullException.ThrowIfNull(optionalTarget);
+            var direction = ValidateRay();
+            for (int i = 0; i < targets.Count; i++) IntersectRoot(targets[i], recursive, direction, optionalTarget);
+            return optionalTarget.Sorted();
+        }
+
+        private N.Vector3 ValidateRay()
+        {
             var start = ray.origin.value;
             var direction = N.Vector3.Normalize(ray.direction.value);
             if (!RenderMath.Finite(start) || !RenderMath.Finite(direction) || !double.IsFinite(near) || near < 0 || !(far >= near))
                 throw new RenderContractException("THREE_RAYCAST_RANGE", "Raycaster requires a finite origin, a nonzero direction and 0 ≤ near ≤ far.");
-            var hits = new List<RaycastIntersection>();
-            var nodes = new Stack<Object3D>();
-            foreach (var root in targets)
+            return direction;
+        }
+
+        private void IntersectRoot(Object3D root, bool recursive, N.Vector3 direction, RaycastResults hits)
+        {
+            var start = ray.origin.value;
+            var nodes = hits.Pending;
+            try
             {
                 root.RefreshAncestors();
                 nodes.Push(root);
@@ -128,11 +198,11 @@ public static partial class THREE
                     }
                 }
             }
-            return hits.OrderBy(hit => hit.distance).ToArray();
+            finally { nodes.Clear(); }
         }
 
         private void IntersectMesh(Mesh mesh, N.Matrix4x4 world, int? instanceId, N.Vector3 origin,
-            N.Vector3 direction, List<RaycastIntersection> hits)
+            N.Vector3 direction, RaycastResults hits)
         {
             var geometry = mesh.geometry;
             var bounds = geometry.RayBounds();
@@ -171,13 +241,12 @@ public static partial class THREE
                 if (!float.IsFinite(distance) || distance < near || distance > far) continue;
                 N.Vector2? tex = uv is null ? null : uv.XY(a) * (1 - u - v) + uv.XY(b) * u + uv.XY(c) * v;
                 var normal = N.Vector3.Normalize(N.Vector3.Cross(e1, e2));
-                hits.Add(new(distance, new Vector3().set(origin + direction * distance),
-                    new(a, b, c, new Vector3().set(normal)), i / 3, mesh,
-                    tex is { } value ? new(value.X, value.Y) : null, instanceId));
+                hits.Add(new(distance, origin + direction * distance,
+                    new(a, b, c, normal), i / 3, mesh, tex, instanceId));
             }
         }
 
-        private void IntersectPoints(Points points, N.Vector3 origin, N.Vector3 direction, List<RaycastIntersection> hits)
+        private void IntersectPoints(Points points, N.Vector3 origin, N.Vector3 direction, RaycastResults hits)
         {
             var geometry = points.geometry;
             var bounds = geometry.RayBounds();
@@ -206,8 +275,7 @@ public static partial class THREE
                 var point = origin + direction * distance;
                 float gap = N.Vector3.DistanceSquared(position, point);
                 if (gap > threshold * threshold) continue;
-                hits.Add(new(distance, new Vector3().set(point), null, null, points, null, null)
-                    { index = index, distanceToRay = Math.Sqrt(gap) });
+                hits.Add(new(distance, point, null, null, points, null, null, index, Math.Sqrt(gap)));
             }
         }
 

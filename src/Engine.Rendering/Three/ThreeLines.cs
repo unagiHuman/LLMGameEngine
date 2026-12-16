@@ -291,7 +291,7 @@ public static partial class THREE
     {
         /// <summary>Hits every segment whose closest approach to the ray is within threshold (world units).</summary>
         private static void IntersectLine(Line line, N.Vector3 origin, N.Vector3 direction, double near, double far, float threshold,
-            List<RaycastIntersection> hits)
+            RaycastResults hits)
         {
             if (!float.IsFinite(threshold) || threshold < 0)
                 throw new RenderContractException("THREE_RAYCAST_THRESHOLD", "Raycaster.params.Line.threshold must be finite and nonnegative.");
@@ -319,7 +319,7 @@ public static partial class THREE
                 var onSegment = p0 + u * along;
                 float gap = N.Vector3.Distance(onRay, onSegment);
                 if (gap > threshold) continue;
-                hits.Add(new(t, new Vector3().set(onSegment), null, null, line, null, null) { index = a, distanceToRay = gap });
+                hits.Add(new(t, onSegment, null, null, line, null, null, a, gap));
             }
         }
     }

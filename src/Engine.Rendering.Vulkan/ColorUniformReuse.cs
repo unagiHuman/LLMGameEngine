@@ -10,7 +10,7 @@ internal sealed class ImmutableColorSamplerMetadata(bool enabled)
 {
     private readonly Dictionary<string,string> canonicalByBytes=new(StringComparer.Ordinal);
     private readonly Dictionary<string,string> aliases=new(StringComparer.Ordinal);
-    internal string Resolve(string passId)=>aliases.GetValueOrDefault(passId,"user-uniform-"+passId);
+    internal string Resolve(string passId)=>aliases.TryGetValue(passId, out var id) ? id : "user-uniform-" + passId;
     internal string Register(string passId,bool immutable,ReadOnlySpan<byte> bytes)
     {
         string id="user-uniform-"+passId;

@@ -133,6 +133,7 @@ public sealed unsafe partial class ForwardRenderer
 
     private CompiledRenderGraph ComputeReuseGraph(CompiledRenderGraph original)
     {
+        if (_computeReuseOrder.Count == 0) return original;
         bool[] skips=_computeReuseOrder.Select(state=>!state.Execute).ToArray();
         if(!skips.Contains(true))return original;
         if(_computeReuseGraphs.TryGetValue(original,out var existing)&&existing.Skips.AsSpan().SequenceEqual(skips))return existing.Graph;
@@ -162,8 +163,9 @@ public sealed unsafe partial class ForwardRenderer
 
     private bool SkipComputeDispatch(string passId)=>_computeReuse.TryGetValue(passId,out var state)&&!state.Execute;
 
+    private static readonly ComputeReuseFrameReceipt NoComputeUpdates = new([]);
     private ComputeReuseFrameReceipt CaptureComputeReuse()
-        =>new(_computeReuseOrder.Select(state=>new ComputeReuseFrameEntry(state,state.UniformBits.ToArray(),
+        => _computeReuseOrder.Count == 0 ? NoComputeUpdates : new(_computeReuseOrder.Select(state=>new ComputeReuseFrameEntry(state,state.UniformBits.ToArray(),
             state.PendingView.ToArray(),state.PendingProducers.ToArray(),state.Execute,state.PendingGeneration,state.PendingReason)).ToArray());
 
     private void ScheduleComputeReuse(ComputeReuseFrameReceipt receipt)=>_scheduledComputeReuse=receipt;

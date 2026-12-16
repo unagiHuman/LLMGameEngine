@@ -136,6 +136,11 @@ public static partial class THREE
         private void CheckCubeOrder()
         {
             if (requestedCube is not { } cube) return;
+            CheckCubeOrder(cube);
+        }
+
+        private void CheckCubeOrder(CubeDraw cube)
+        {
             int end = CubeBoundary(cube);
             if (end < commands.Count && commands[end].LoadsTarget)
                 throw new RenderContractException("THREE_CUBE_TARGET_LOAD",

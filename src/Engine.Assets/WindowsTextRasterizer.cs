@@ -1,3 +1,4 @@
+using Engine.Rendering;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -50,6 +51,13 @@ public static unsafe partial class WindowsTextRasterizer
     private static (TextAsset? Asset, TextMeasurement Measurement) Layout(string text, TextCookOptions? options, bool measureOnly)
     {
         options ??= new(); options.Validate();
+        if (text is null) throw new TextAssetException("TEXT_STRING");
+        return LayoutCore(text, text, options, measureOnly, null);
+    }
+
+    private static (TextAsset? Asset, TextMeasurement Measurement) LayoutCore(ReadOnlySpan<char> text, string? original,
+        TextCookOptions options, bool measureOnly, DrawContext? live)
+    {
         if (!TextAsset.ValidString(text, 16_384, true)) throw new TextAssetException("TEXT_STRING");
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("TEXT_COOK_WINDOWS");
         nint factory = 0, collection = 0, format = 0, layout = 0;
@@ -84,8 +92,20 @@ public static unsafe partial class WindowsTextRasterizer
             float extraTop = MathF.Max(0, overhang.Top - options.Padding), extraBottom = MathF.Max(0, overhang.Bottom - options.Padding);
             int requiredWidth = checked((int)MathF.Ceiling(MathF.Max(metrics.WidthIncludingTrailingWhitespace, metrics.LayoutWidth + overhang.Left + overhang.Right) + 2 * options.Padding));
             int requiredHeight = checked((int)MathF.Ceiling(MathF.Max(metrics.Height, metrics.LayoutHeight + overhang.Top + overhang.Bottom) + 2 * options.Padding));
+            bool fits = !clipped && requiredWidth <= options.Width && requiredHeight <= options.Height &&
+                extraLeft == 0 && extraRight == 0 && extraTop == 0 && extraBottom == 0;
+            if (live is not null && fits)
+            {
+                Array.Clear(live.Alpha);
+                live.Factory = factory;
+                live.Runs = live.Glyphs = 0;
+                live.Error = null;
+                live.Clipped = false;
+                DrawLayout(layout, live, options.Padding, options.Padding, &DrawGlyphs);
+                if (!live.Clipped) return default;
+            }
             var measurement = new TextMeasurement(requiredWidth, requiredHeight, options.Width, options.Height, checked((int)metrics.LineCount),
-                !clipped && requiredWidth <= options.Width && requiredHeight <= options.Height && extraLeft == 0 && extraRight == 0 && extraTop == 0 && extraBottom == 0)
+                fits)
                 { LeftOverhang=overhang.Left, TopOverhang=overhang.Top, RightOverhang=overhang.Right, BottomOverhang=overhang.Bottom };
             if (measureOnly) return (null, measurement);
             if (clipped && !options.AllowClipping) throw Overflow(options, measurement, "layout exceeds canvas");
@@ -99,10 +119,44 @@ public static unsafe partial class WindowsTextRasterizer
             clipped |= context.Clipped;
             if (clipped && !options.AllowClipping) throw Overflow(options, measurement, "glyph coverage exceeds canvas");
             var publicLines = lines.Select(l => new TextLineMetrics(checked((int)l.Length), checked((int)l.Trailing), checked((int)l.Newline), l.Height, l.Baseline)).ToArray();
-            return (new TextAsset(text, options, new(metrics.Width, metrics.WidthIncludingTrailingWhitespace, metrics.Height,
+            return (new TextAsset(original!, options, new(metrics.Width, metrics.WidthIncludingTrailingWhitespace, metrics.Height,
                 checked((int)metrics.LineCount), context.Runs, context.Glyphs, clipped), publicLines, context.Alpha, "windows-directwrite2-grayscale-v1"), measurement);
         }
         finally { Close(layout); Close(format); Close(collection); Close(factory); }
+    }
+
+    /// <summary>Single-owner DirectWrite surface for a synchronous window HUD. Submit the returned
+    /// layer before the next update. Do not retain, compose or queue it as a snapshot.</summary>
+    public sealed class WindowHud
+    {
+        private readonly TextCookOptions options;
+        private readonly DrawContext context;
+        private readonly UiLayer layer;
+        private readonly char[] previous = new char[16384];
+        private int length = -1;
+
+        public WindowHud(int width, int height, TextCookOptions options)
+        {
+            options.Validate();
+            this.options = options;
+            context = new(options.Width, options.Height) { Scratch = new byte[checked(options.Width * options.Height)] };
+            var texture = new Texture2DAsset(options.Width, options.Height, new byte[checked(context.Alpha.Length * 4)],
+                TextureColorSpace.Data, TextureFilter.Linear);
+            layer = new UiLayer(width, height, [new(texture, new(16, 16, options.Width, options.Height),
+                new(0, 0, 1, 1), System.Numerics.Vector4.One)]) { LiveCoverage = context.Alpha };
+        }
+
+        /// <summary>Returns null when the host needs its normal smaller-font fit and overflow diagnostics.</summary>
+        public UiLayer? Update(ReadOnlySpan<char> text)
+        {
+            if (length == text.Length && text.SequenceEqual(previous.AsSpan(0, length))) return layer;
+            length = -1;
+            if (LayoutCore(text, null, options, true, context).Measurement is not null) return null;
+            text.CopyTo(previous);
+            length = text.Length;
+            layer.CoverageRevision++;
+            return layer;
+        }
     }
 
     private static void DrawLayout(nint layout, LayoutDrawContext context, float x, float y,
@@ -136,6 +190,7 @@ public static unsafe partial class WindowsTextRasterizer
     {
         internal readonly int Width = width, Height = height;
         internal readonly byte[] Alpha = new byte[checked(width * height)];
+        internal byte[]? Scratch;
         internal nint Factory;
         internal int Runs, Glyphs;
         internal bool Clipped;
@@ -181,8 +236,8 @@ public static unsafe partial class WindowsTextRasterizer
             bounds.Top = Math.Clamp(bounds.Top, 0, context.Height); bounds.Bottom = Math.Clamp(bounds.Bottom, 0, context.Height);
             int width = bounds.Right - bounds.Left, height = bounds.Bottom - bounds.Top;
             if (width <= 0 || height <= 0) return 0;
-            byte[] alpha = new byte[checked(width * height)];
-            fixed (byte* buffer = alpha) Check(((delegate* unmanaged[Stdcall]<nint, uint, Rect*, byte*, uint, int>)Table(analysis)[4])(analysis, 0, &bounds, buffer, (uint)alpha.Length));
+            byte[] alpha = context.Scratch ?? new byte[checked(width * height)];
+            fixed (byte* buffer = alpha) Check(((delegate* unmanaged[Stdcall]<nint, uint, Rect*, byte*, uint, int>)Table(analysis)[4])(analysis, 0, &bounds, buffer, (uint)(width * height)));
             for (int row = 0; row < height; row++) for (int column = 0; column < width; column++)
             {
                 int destination = (row + bounds.Top) * context.Width + column + bounds.Left, a = alpha[row * width + column], old = context.Alpha[destination];

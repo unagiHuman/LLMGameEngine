@@ -54,6 +54,12 @@ public sealed unsafe partial class ForwardRenderer
             DestroyOutputViewports();
             return;
         }
+        PrepareOutputTargets(input, shadow, shadowSize, displacementBounds, packed, views);
+    }
+
+    private void PrepareOutputTargets(ForwardFrameInput input, ShadowTarget shadow, uint shadowSize, float[] displacementBounds,
+        InstancePackingSnapshot? packed, RenderViews views)
+    {
         var available = _outputViews.ToDictionary(entry => entry.Target.Key, entry => entry.Target);
         var created = new List<RenderViewTarget>();
         var next = new List<ForwardOutputTarget>();
@@ -212,6 +218,7 @@ public sealed unsafe partial class ForwardRenderer
 
     private void CommitOutputViewports()
     {
+        if (_outputViews.Count == 0) { _outputViewInspection = []; return; }
         _outputViewInspection = _outputViews.Select(output => new ForwardOutputViewInspection(output.Target.Key.Id,
             output.Viewport, output.Scissor, output.Target.VisibleCount, output.Target.CulledCount, output.Target.NativeBytes,
             output.Scissor.Width == 0 || output.Scissor.Height == 0)).ToArray();

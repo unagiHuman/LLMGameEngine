@@ -149,6 +149,14 @@ function Format-Update($result) {
     if($result.crop){"Crop: $($result.crop)"}
     "Result: $($result.resultPath)"
 }
+function Read-AuthorAllocations {
+    try {
+        $active=[IO.File]::ReadAllText((Join-Path $session 'active-control.txt'))
+        if($active -cmatch '^control-[0-9]+$'){
+            [IO.File]::ReadAllText((Join-Path $session "$active/shader-work/author-allocations.json")) | ConvertFrom-Json -AsHashtable
+        }
+    } catch {}
+}
 function Format-Stats($result) {
     $samples=if($result.samples){$result.samples}else{@(@{stats=$result.stats})}
     $summary=foreach($sample in $samples){
@@ -167,6 +175,11 @@ function Format-Stats($result) {
         ' | product delta mean={0:+0.0;-0.0;0.0}% p95={1:+0.0;-0.0;0.0}%' -f $result.comparison.meanDeltaPercent,$result.comparison.p95DeltaPercent
     }
     "Stats: $($summary -join ' | ')$comparison. Result: $($result.resultPath)"
+    if($alloc=$result.authorAllocations){
+        "setAnimationLoop: $($alloc.bytesPerFrame) B/frame ($($alloc.frames) frames)"
+        foreach($site in $alloc.top){"  $($site.file):$($site.line) $($site.method) $($site.type) samples=$($site.samples)"}
+        if($alloc.diagnostic){"$($alloc.diagnostic.code) $($alloc.diagnostic.hint)"}
+    }
     if($result.memory){
         $memory=$result.memory
         $top=@($memory.NativeBreakdown | Select-Object -First 3 | ForEach-Object { "$($_.Category)=$($_.Bytes)" })
@@ -582,7 +595,12 @@ $state=Read-State
 if($iterate -and $PSBoundParameters.ContainsKey('Project') -and [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($Project)) -ine [IO.Path]::TrimEndingDirectorySeparator($state.project)){
     throw 'GAME_DEV_ITERATE_PROJECT: the session belongs to a different project.'
 }
-if($Action -ceq 'status') {if(-not (Is-Alive $state) -and $state.state -in @('starting','ready','stopping')){$state.state='failed'};$state|ConvertTo-Json -Compress;exit}
+if($Action -ceq 'status') {
+    if(-not (Is-Alive $state) -and $state.state -in @('starting','ready','stopping')){$state.state='failed'}
+    if($alloc=Read-AuthorAllocations){$state | Add-Member -NotePropertyName authorAllocations -NotePropertyValue $alloc}
+    $state|ConvertTo-Json -Depth 12 -Compress
+    exit
+}
 if(-not (Is-Alive $state)){throw 'GAME_DEV_SESSION_STOPPED: the recorded development host has exited; start dev-game again before sending updates.'}
 if($Action -ceq 'update' -and -not $Capture){throw 'GAME_DEV_CAPTURE_REQUIRED'}
 if((($Review -or $NoReview -or $ReviewReference) -and $Action -cne 'update') -or ($NoReview -and ($Review -or $ReviewReference))){
@@ -714,6 +732,7 @@ try {
         }
     }
     if($Action -in @('update','stats','pause','resume')){
+        if($Action -ceq 'stats' -and ($alloc=Read-AuthorAllocations)){$result.authorAllocations=$alloc}
         $result.resultPath=Join-Path $control ('client-response-'+$id+'.json')
         Write-Atomic $result.resultPath ($result|ConvertTo-Json -Depth 32 -Compress)
         if($Json){

@@ -353,8 +353,8 @@ public sealed unsafe partial class ForwardRenderer
             return null;
         }
         var retained = selection is null ? null : PreviousRetainedPacking(scene);
-        var reused = retained is not null && ReferenceEquals(retained.Order, selection!.Order) &&
-            _instancePackingSnapshots.Contains(retained.Snapshot) ? retained.Snapshot : null;
+        var reused = retained is { } candidate && ReferenceEquals(candidate.Order, selection!.Order) &&
+            _instancePackingSnapshots.Contains(candidate.Snapshot) ? candidate.Snapshot : null;
         if (reused is not null) _cpuInstancePackReuses++;
         else if (retained is null) reused = ReuseInstancePacking(scene, instances);
         if (reused is not null)
@@ -365,9 +365,10 @@ public sealed unsafe partial class ForwardRenderer
         }
         _cpuInstancePacks++;
         var bytes=_instanceBytes.AsSpan(0,instances.Count*160);
+        var storage = TakePackingStorage(instances.Count);
         InstancePackingKey[]? keys = null;
-        if (retained is not null && retained.Snapshot.TryGetRows(out var retainedRows))
-            keys = ReorderRetainedPacking(scene, instances, bytes, retained, retainedRows);
+        if (retained is { } packing && packing.Snapshot.TryGetRows(out var retainedRows))
+            keys = ReorderRetainedPacking(scene, instances, bytes, packing, retainedRows, storage);
         else PackMainInstances(scene, instances, bytes, partial);
         for (int i = 0; i < _activeAttributeOffsets.Length; i++)
         {
@@ -380,7 +381,7 @@ public sealed unsafe partial class ForwardRenderer
             return shareWithViews && _activeAttributeOffsets.Length != 0
                 ? RememberInstancePacking(scene, instances, bytes) : null;
         }
-        var snapshot = RememberInstancePacking(scene, instances, bytes, keys);
+        var snapshot = RememberInstancePacking(scene, instances, bytes, keys, storage);
         if (selection is not null) RememberRetainedPacking(scene, selection.Order, snapshot);
         UploadInstances(snapshot.Bytes, partial);
         return snapshot;
@@ -610,7 +611,9 @@ public sealed unsafe partial class ForwardRenderer
         }
         if (sortedDraws is not null)
         {
-            sortedDraws.Sort((a, b) =>
+            SortShadowDraws(sortedDraws, instances);
+            static void SortShadowDraws(List<ShadowDrawRange> ranges, List<ForwardInstance> instances)
+                => ranges.Sort((a, b) =>
             {
                 int order = StringComparer.Ordinal.Compare(a.Program, b.Program);
                 if (order != 0) return order;
@@ -631,7 +634,12 @@ public sealed unsafe partial class ForwardRenderer
             if (!ReferenceEquals(draws, sortedDraws))
             {
                 if (profileScene) casterDraws = draws.Count;
-                if (profileWork) cutoutDraws = draws.Count(draw => ProfilesCutoutShadow(input.Scene.Materials[instances[draw.First].ShadowMaterialIndex]));
+                if (profileWork)
+                {
+                    cutoutDraws = 0;
+                    foreach (var draw in draws)
+                        if (ProfilesCutoutShadow(input.Scene.Materials[instances[draw.First].ShadowMaterialIndex])) cutoutDraws++;
+                }
             }
             if (supportsShadowOptimization && coverage && mergeDraws && projection is { } lightProjection)
                 draws = OrderCoverageShadowDraws(input.Scene, instances, draws, lightProjection);
@@ -1027,13 +1035,20 @@ public sealed unsafe partial class ForwardRenderer
     }
 
     private static bool HasForwardRenderOrder(ForwardScene scene, ForwardMaterialBlend blend)
-        => scene.Camera.ThreeRenderOrder
-            ? scene.Instances.Any(instance => instance.RenderOrder != 0 && scene.Materials[instance.MaterialIndex].Blend == blend)
-            : scene.Instances.Any(instance =>
-            (instance.RenderOrder != 0 &&
+    {
+        foreach (var instance in scene.Instances)
+        {
+            if (scene.Camera.ThreeRenderOrder)
+            {
+                if (instance.RenderOrder != 0 && scene.Materials[instance.MaterialIndex].Blend == blend) return true;
+            }
+            else if ((instance.RenderOrder != 0 &&
                 (blend == ForwardMaterialBlend.Premultiplied || !instance.BatchInstance ||
                  !scene.Materials[instance.MaterialIndex].AuthorOrderedPremultiplied)) ||
-            (blend == ForwardMaterialBlend.Premultiplied && instance.TransparentBatch is not null));
+                (blend == ForwardMaterialBlend.Premultiplied && instance.TransparentBatch is not null)) return true;
+        }
+        return false;
+    }
 
     private int ForwardMaterialInstances(ForwardFrameInput input, List<ForwardInstance> instances, int index)
     {
@@ -1153,10 +1168,11 @@ public sealed unsafe partial class ForwardRenderer
         if (hasRenderOrder)
         {
             IEnumerable<int> candidates = additive?.TransparentOffsets ?? Enumerable.Range(0, ForwardGeometryVisibleCount);
-            foreach (int index in candidates
-                .Where(i => input.Scene.Materials[instances[i].MaterialIndex].Blend == blend &&
-                    input.Scene.Materials[instances[i].MaterialIndex].PbrMaps?.UsesTransmission != true)
-                .OrderBy(i => instances[i].RenderOrder))
+            static IEnumerable<int> Ordered(IEnumerable<int> indices, ForwardScene scene, List<ForwardInstance> rows, ForwardMaterialBlend mode)
+                => indices.Where(i => scene.Materials[rows[i].MaterialIndex].Blend == mode &&
+                    scene.Materials[rows[i].MaterialIndex].PbrMaps?.UsesTransmission != true)
+                    .OrderBy(i => rows[i].RenderOrder);
+            foreach (int index in Ordered(candidates, input.Scene, instances, blend))
                 DrawForwardMaterial(input.Scene, target.Set, instances[index], index, 1, ref currentPipeline, ref draws, depthPhase: depthPhase);
             return;
         }
