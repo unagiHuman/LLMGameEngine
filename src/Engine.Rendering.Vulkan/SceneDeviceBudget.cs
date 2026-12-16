@@ -16,9 +16,17 @@ public sealed unsafe partial class ForwardRenderer
             foreach(var slot in _gpuFrames)if(slot.EffectSets.TryGetValue(step.Id,out var frameSet))WriteEffectDescriptors(step,frameSet);
         }
     }
-    private long RetainedSceneNativeBytes() =>
-        checked(_meshes.Values.Sum(m => (long)m.VertexBytes.Length + m.IndexBytes.Length + m.TangentBytes.Length) +
-            _materials.Values.Sum(m => (long)m.LogicalBytes));
+    private long RetainedSceneNativeBytes()
+    {
+        checked
+        {
+            long bytes = 0;
+            foreach (var mesh in _meshes.Values)
+                bytes += (long)mesh.VertexBytes.Length + mesh.IndexBytes.Length + mesh.TangentBytes.Length;
+            foreach (var material in _materials.Values) bytes += (long)material.LogicalBytes;
+            return bytes;
+        }
+    }
 
     private long PipelineSceneCapacity(ForwardScene scene) => scene.DeviceBudget is null
         // Neither cache removes or renames an installed key during the owner's lifetime.

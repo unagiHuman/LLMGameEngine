@@ -122,8 +122,11 @@ public sealed unsafe partial class ForwardRenderer
         if (_fullFrameValidation || _legacyCpuPreparation || _recordingCubeFace ||
             DrawSelectionOrder(instances) is not { } order || !_opaqueDrawPlans.TryGetValue(order, out var plan) ||
             !ReferenceEquals(scene, plan.Scene) || plan.Visible != ForwardGeometryVisibleCount) return null;
-        plan.TransparentOffsets ??= Enumerable.Range(0, plan.Visible)
-            .Where(i => scene.Materials[instances[i].MaterialIndex].Blend != ForwardMaterialBlend.Opaque).ToArray();
+        plan.TransparentOffsets ??= FindTransparentOffsets(scene, instances, plan.Visible);
+
+        static int[] FindTransparentOffsets(ForwardScene source, List<ForwardInstance> rows, int visible)
+            => Enumerable.Range(0, visible)
+                .Where(i => source.Materials[rows[i].MaterialIndex].Blend != ForwardMaterialBlend.Opaque).ToArray();
         return plan;
     }
 
@@ -148,13 +151,22 @@ public sealed unsafe partial class ForwardRenderer
             return prior.Draws;
         }
 
+        return BuildOpaqueRanges(input, instances, threeDepth, order, visible, scene);
+    }
+
+    private readonly List<OpaqueDrawRange> _rangeScratch = [];
+
+    private OpaqueDrawRange[]? BuildOpaqueRanges(ForwardFrameInput input, List<ForwardInstance> instances,
+        bool threeDepth, object order, int visible, ForwardScene scene)
+    {
         bool IsOpaque(int offset)
         {
             var material = scene.Materials[instances[offset].MaterialIndex];
             return material.Blend == ForwardMaterialBlend.Opaque && material.PbrMaps?.UsesTransmission != true;
         }
 
-        var ranges = new List<OpaqueDrawRange>();
+        var ranges = _rangeScratch;
+        ranges.Clear();
         bool ordered = HasForwardRenderOrder(scene, ForwardMaterialBlend.Opaque);
         if (ordered)
         {

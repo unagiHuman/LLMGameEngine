@@ -42,7 +42,7 @@ public sealed class MaterialProgramBinding
     // A routed sampler replaces the original binding before its hash is read.
     // Both the template and uniform payload are immutable, even for concurrent readers.
     private volatile string? contentSha256;
-    public string ContentSha256 => contentSha256 ??= UpdatedContentHash();
+    public string ContentSha256 => IsPresentationCopy ? UpdatedContentHash() : contentSha256 ??= UpdatedContentHash();
     public string StaticContentSha256 => declaration.StaticHash;
     public RenderLighting? Lighting => declaration.Lighting;
     public IReadOnlyDictionary<string,float[]> Uniforms=>uniforms.ToDictionary(p=>p.Key,p=>p.Value.ToArray(),StringComparer.Ordinal);
@@ -335,6 +335,15 @@ public sealed class MaterialProgramBinding
 
     internal MaterialProgramBinding WithAuthorUniformChanges(Dictionary<string, float[]> changes, UniformCopies? copies)
         => new(this, new UniformSnapshot(uniforms, changes, copies));
+    // Private to the window presenter's retired slots. Public snapshots always use UniformSnapshot.
+    internal bool IsPresentationCopy { get; private init; }
+    private MaterialProgramBinding? routedCopy;
+
+    internal MaterialProgramBinding CopyForPresentation() => new(this, Uniforms) { IsPresentationCopy = true };
+
+    internal Span<float> PresentationValue(string name) =>
+        IsPresentationCopy ? uniforms[name] : throw new InvalidOperationException();
+
     internal MaterialProgramBinding WithAuthorUniforms(MaterialProgramBinding source)
     {
         if (ReferenceEquals(AuthorUniformLayout, source.AuthorUniformLayout)) return source;
@@ -342,7 +351,10 @@ public sealed class MaterialProgramBinding
         foreach (var (name, _) in uniformSlots)
             if (!source.uniforms.TryGetValue(name, out var next) || uniforms[name].Length != next.Length)
                 return WithUniforms(source.uniforms);
-        return new(this, source.uniforms);
+        if (!source.IsPresentationCopy) return new(this, source.uniforms);
+        if (source.routedCopy is { } routed && ReferenceEquals(routed.AuthorUniformLayout, AuthorUniformLayout))
+            return routed;
+        return source.routedCopy = new(this, source.uniforms) { IsPresentationCopy = true };
     }
     internal ReadOnlySpan<float> AuthorUniformValue(string name) => uniforms[name];
     internal void ValidateAuthorUniformValues(ShaderProgram program) =>

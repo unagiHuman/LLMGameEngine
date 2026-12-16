@@ -47,7 +47,7 @@ public sealed unsafe partial class ForwardRenderer
             return "frames-in-flight-cube-update";
         // Populate persistent meshes, textures and packed rows with the usual first-frame
         // upload. The pump allocates its slots for subsequent updates.
-        if ((_pipelineSettings is null ? _lastReadbackObservation is null : !_pipelineFrameAvailable) &&
+        if ((_pipelineSettings is null ? _readbackResult is null && _localReadbackSerial is null : !_pipelineFrameAvailable) &&
             Reject("frames-in-flight-initial-frame"))
             return "frames-in-flight-initial-frame";
         if (reasons is null) return null;
@@ -85,7 +85,7 @@ public sealed unsafe partial class ForwardRenderer
     // before the presenter consumes the corresponding publication.
     internal sealed class LocalCompletion
     {
-        internal SharedGpuFrame? Frame;
+        internal LocalGpuFrame? Frame;
         internal System.Runtime.ExceptionServices.ExceptionDispatchInfo? Error;
     }
 
@@ -198,7 +198,7 @@ public sealed unsafe partial class ForwardRenderer
 
     internal void RecordLocalFrameFallback(string? reason) => _lastSharedPreparationSkip = reason;
 
-    internal SharedGpuFrame CompleteLocalFrame(LocalCompletion completion, string reason, long requestingSequence)
+    internal LocalGpuFrame CompleteLocalFrame(LocalCompletion completion, string reason, long requestingSequence)
     {
         CheckOwner();
         if (completion.Frame is null && completion.Error is null) WaitForOldestGpuFrame(reason, requestingSequence);

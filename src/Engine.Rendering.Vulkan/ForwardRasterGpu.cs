@@ -318,7 +318,7 @@ public sealed unsafe partial class ForwardRenderer
         return memo.Requests;
     }
 
-    private sealed record PreparedPipelineRaster(ForwardScene Scene, SharedPreparationDependencies Dependencies,
+    private readonly record struct PreparedPipelineRaster(ForwardScene Scene, SharedPreparationDependencies Dependencies,
         long MaterialRevision, long RecipeRevision, bool Shadows, bool LocalShadows);
     private PreparedPipelineRaster? _preparedPipelineRaster;
     private long _rasterRecipeRevision;
@@ -397,8 +397,9 @@ public sealed unsafe partial class ForwardRenderer
         }
         catch
         {
-            foreach (var key in _rasterVariants.Keys.Where(key => !previous.Contains(key)).ToArray())
+            foreach (var key in _rasterVariants.Keys.ToArray())
             {
+                if (previous.Contains(key)) continue;
                 FreePipeline(_rasterVariants[key]);
                 _rasterVariants.Remove(key);
             }

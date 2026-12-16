@@ -159,7 +159,13 @@ public sealed unsafe partial class ForwardRenderer
             DestroyForwardCube();
             return;
         }
-        var views = input.Scene.Views;
+        PrepareCubeCapture(input, shadow, shadowSize, displacementBounds, packed, capture);
+    }
+
+    private void PrepareCubeCapture(ForwardFrameInput input, ShadowTarget shadow, uint shadowSize, float[] displacementBounds,
+        InstancePackingSnapshot? packed, RenderCubeCapture capture)
+    {
+        var views = input.Scene.Views!;
         var previous = _forwardCube;
         bool update = WillCaptureCube(capture);
         // An updating cube needs private storage until its trial frame passes. A captured

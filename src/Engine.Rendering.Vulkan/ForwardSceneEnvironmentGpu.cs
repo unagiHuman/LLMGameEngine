@@ -76,11 +76,19 @@ public sealed unsafe partial class ForwardRenderer
             }
             else if (environment != lighting) (materialEnvironments ??= []).Add(environment);
         }
-        bool pbr = scene.Materials.Any(material => material.PbrMaps is not null || StandardVertexColors(material));
-        bool needsNamedFallback = lighting is null && scene.Materials.Any(material =>
-            DeclaredMaterialBinding(material) is { } binding &&
-            _materialProgramLibrary?.FindPackage(binding.ProgramId) is { } package &&
-            MaterialShaderAuthoring.IsGlslLit(package.Fragment));
+        bool pbr = false;
+        foreach (var material in scene.Materials)
+            if (material.PbrMaps is not null || StandardVertexColors(material)) { pbr = true; break; }
+        bool needsNamedFallback = false;
+        if (lighting is null)
+            foreach (var material in scene.Materials)
+                if (DeclaredMaterialBinding(material) is { } binding &&
+                    _materialProgramLibrary?.FindPackage(binding.ProgramId) is { } package &&
+                    MaterialShaderAuthoring.IsGlslLit(package.Fragment))
+                {
+                    needsNamedFallback = true;
+                    break;
+                }
         bool needsLitFallback = lighting is null && (pbr || needsNamedFallback);
         bool materialLighting = materialEnvironments is not null || materialCube is not null;
         if (lighting is null && background is null && !needsLitFallback && !materialLighting)

@@ -1,4 +1,3 @@
-#if SHADER_DEVELOPMENT_WORKER
 using Engine.Rendering;
 
 namespace Engine.Rendering.Vulkan;
@@ -12,9 +11,12 @@ internal sealed class ShaderDevelopmentSubmissionLedger
     private int head;
     internal int Count { get; private set; }
     internal void Add(ForwardSubmission value)
+        => Add(value.Serial, value.FenceHandle, value.WaitResult, value.Completed);
+
+    internal void Add(long serial, ulong fence, int result, bool completed)
     {
         if (Count == entries.Length) throw new InvalidOperationException("SHADER_DEV_SUBMISSION_LEDGER_CAPACITY");
-        entries[(head + Count) % entries.Length] = new(value.Serial, value.FenceHandle, value.WaitResult, value.Completed);
+        entries[(head + Count) % entries.Length] = new(serial, fence, result, completed);
         Count++;
     }
     internal void RemoveAt(int index)
@@ -33,6 +35,7 @@ internal sealed class ShaderDevelopmentSubmissionLedger
         return result;
     }
 
+#if SHADER_DEVELOPMENT_WORKER
     internal static int VerifyParity()
     {
         var actual = new ShaderDevelopmentSubmissionLedger();
@@ -51,5 +54,5 @@ internal sealed class ShaderDevelopmentSubmissionLedger
             throw new InvalidOperationException("SHADER_DEV_SUBMISSION_SNAPSHOT_CHANGED");
         return 1040;
     }
-}
 #endif
+}

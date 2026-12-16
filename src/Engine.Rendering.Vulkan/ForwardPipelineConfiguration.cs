@@ -191,6 +191,13 @@ public sealed unsafe partial class ForwardRenderer
         // Field declarations come from the same pipeline plan, and their buffers
         // keep their extent when data changes. The submission guard above still
         // applies. A live shadow or light binding has additional owner state.
+        if (owned && prior is not null && ReferenceEquals(input.Scene, prior.Scene) &&
+            ReferenceEquals(_renderViewProgramBindings, prior.ViewBindings) && prior.Capacity == capacity &&
+            prior.MaterialRevision == _materialCacheRevision && ReferenceEquals(prior.Dependencies, PipelineConfigurationDependencies(input)))
+        {
+            _pipelineSceneConfiguration = prior;
+            return;
+        }
         _pipelineSceneConfiguration = owned && CanReusePipelineConfiguration(input.Scene) &&
             (prior is not null || input.Scene.Materials.All(material =>
                 DeclaredMaterialBinding(material) is null or { Lighting: null, HasShadowBindings: false }))
@@ -238,7 +245,7 @@ public sealed unsafe partial class ForwardRenderer
         {
             var entry = ensured[index];
             var binding = DeclaredMaterialBinding(scene.Materials[index]);
-            if (binding is null || (ReferenceEquals(binding, entry.Target.Binding) && entry.Target.ValueDigest.HasValue)) continue;
+            if (binding is null || (!binding.IsPresentationCopy && ReferenceEquals(binding, entry.Target.Binding) && entry.Target.ValueDigest.HasValue)) continue;
             var digest = UniformDigest.From(binding);
             if (entry.Target.ValueDigest == digest) continue;
             if (entry.Bytes is { } bytes)

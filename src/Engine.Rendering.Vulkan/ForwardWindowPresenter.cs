@@ -111,6 +111,33 @@ public sealed class ForwardWindowPresenter : IDisposable
         BeginSplitFrame(frame, sceneId, fallback);
     }
 
+    private AuthorShaderComposition.PresentationMaterials[]? materialSlots;
+    private int nextMaterialSlot;
+
+    /// <summary>Apply a named multi-view composition and submit it directly. Returns false without
+    /// consuming updates for frames that need the skeleton's separate probe or material path.</summary>
+    public bool TryBeginAuthorPresent(RenderSceneFrame frame, AuthorShaderComposition composition, long tick,
+        RenderFrameAllocationStatistics? statistics)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        if (frame.PrivateViews is null || !composition.HasNamedMaterialPrograms) return false;
+        // At most two accepted frames are outstanding. Rotate only after successful submission.
+        materialSlots ??= [new(), new(), new()];
+        try
+        {
+            var bound = materialSlots[nextMaterialSlot].Apply(composition, renderer, tick, frame);
+            statistics?.EndApply();
+            BeginPresent(bound, AuthorShaderComposition.SceneId);
+            nextMaterialSlot = (nextMaterialSlot + 1) % materialSlots.Length;
+            return true;
+        }
+        catch
+        {
+            materialSlots = null;
+            throw;
+        }
+    }
+
     private void BeginSplitFrame(RenderSceneFrame frame, string sceneId, string? fallback)
     {
         localFrameFallback = pacing.MaxFramesInFlight == 1 ? "frames-in-flight-limit-one" : fallback;
@@ -205,7 +232,7 @@ public sealed class ForwardWindowPresenter : IDisposable
         catch (Exception error) { rejectedNext = ExceptionDispatchInfo.Capture(error); }
     }
 
-    private bool SubmitOverlapping(SharedGpuFrame previous, RenderSceneFrame frame, string? sceneId, long started)
+    private bool SubmitOverlapping(LocalGpuFrame previous, RenderSceneFrame frame, string? sceneId, long started)
     {
         nextFrame = frame;
         nextScene = sceneId;
@@ -237,7 +264,7 @@ public sealed class ForwardWindowPresenter : IDisposable
         return true;
     }
 
-    private SharedGpuFrame TakeLocalFrame(string reason, long requestingSequence = 0)
+    private LocalGpuFrame TakeLocalFrame(string reason, long requestingSequence = 0)
         => renderer.CompleteLocalFrame(localFrames.Dequeue(), reason, requestingSequence);
 
     private SharedGpuPresentObservation? CompleteLocalFrames(bool captureDiagnostic)
@@ -246,7 +273,7 @@ public sealed class ForwardWindowPresenter : IDisposable
         while (localFrames.Count != 0)
         {
             var publication = TakeLocalFrame(captureDiagnostic ? "capture-readback" : "present-drain");
-            var release = presenter.Present(publication, captureDiagnostic && localFrames.Count == 0);
+            var release = presenter.PresentLocal(publication, captureDiagnostic && localFrames.Count == 0);
             renderer.AcknowledgeLocalFrameRelease(release);
         }
         renderer.PauseLocalFrames();
@@ -392,7 +419,7 @@ public sealed class ForwardWindowPresenter : IDisposable
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         while (localFrames.Count != 0)
-            renderer.AcknowledgeLocalFrameRelease(presenter.Discard(TakeLocalFrame("discard-drain")));
+            renderer.AcknowledgeLocalFrameRelease(presenter.Discard(TakeLocalFrame("discard-drain").Export()));
         renderer.PauseLocalFrames();
         if (pendingPresent)
         {

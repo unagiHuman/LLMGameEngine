@@ -482,7 +482,7 @@ public sealed unsafe partial class SharedGpuPresenter
     private void ResumePresentProfile(){if(_gpuProfileEnabled)_gpuProfileCursor=Stopwatch.GetTimestamp();}
     private void ProfileMark(string name){if(!_gpuProfileEnabled)return;long now=Stopwatch.GetTimestamp();_gpuProfilePhases.Add(new(name,GpuProfileOutput.Milliseconds(_gpuProfileCursor,now))
         { EndQpc = _gpuProfileTimeline ? now : 0 });_gpuProfileCursor=now;}
-    private void ProfileFinish(SharedGpuFrame frame)
+    private void ProfileFinish(LocalGpuFrame frame)
     {
         if(!_gpuProfileEnabled)return;
         var record=new GpuConsumerFrameProfile(Environment.ProcessId,frame.ConnectionId,frame.Sequence,GpuProfileOutput.Milliseconds(_gpuProfileStart,Stopwatch.GetTimestamp()),_gpuProfilePhases.ToArray())

@@ -472,10 +472,33 @@ public static partial class THREE
                     batchChanged = BatchChanged(entry, BatchCastShadow(entry.Mesh), BatchReceiveShadow(entry.Mesh), BatchOrder(entry.Mesh, view));
                 topologyChanged |= entry.Geometry != entry.Mesh.geometry || !MatchesBatchMaterial(batchRecipes[entry.Mesh], entry.Mesh);
             }
-            if (topologyChanged || geometryChanged || batchChanged || swapBatchChanged || deformationChanged || poseUpdates.Count != 0)
+            bool sceneChanged = topologyChanged || geometryChanged || batchChanged || swapBatchChanged || deformationChanged;
+            if (sceneChanged || (poseUpdates.Count != 0 && !TrySubmitPoseWorlds(builder)))
                 ApplySceneChanges(builder, view, topologyChanged, geometryChanged, batchChanged, swapBatchChanged, deformationChanged, rebuildDeformation);
             CacheTransformSlots(render);
             return SubmitFrameValues(builder, setUniform, render);
+        }
+
+        // The general draw path has already checked registration, order and visibility, including
+        // multi-view draws. Use the same atomic transform proof as the single-draw path.
+        private N.Matrix4x4[] poseWorlds = [];
+        private bool TrySubmitPoseWorlds(RenderSceneBuilder builder)
+        {
+            worldEdits.Clear();
+            if (poseWorlds.Length < poseUpdates.Count) Array.Resize(ref poseWorlds, poseUpdates.Count);
+            foreach (var (entry, world, order) in poseUpdates)
+            {
+                if (order != entry.Order || entry.FrustumCulled != entry.Mesh.frustumCulled ||
+                    entry.CastShadow != CastShadow(entry) || entry.ReceiveShadow != ReceiveShadow(entry) ||
+                    entry.Material.UsesTranslucentProgram) return false;
+                int slot = worldEdits.Count;
+                poseWorlds[slot] = world;
+                worldEdits.Add(new(entry.Id, entry.ObjectId, slot));
+            }
+            if (!builder.TrySetWorlds(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(worldEdits), poseWorlds))
+                return false;
+            foreach (var (entry, world, _) in poseUpdates) entry.World = world;
+            return true;
         }
 
         private void ApplySceneChanges(RenderSceneBuilder builder, N.Matrix4x4 view, bool topologyChanged, bool geometryChanged,

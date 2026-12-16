@@ -130,7 +130,7 @@ public sealed unsafe partial class ForwardRenderer
     private void CollectLocalGpuInterval(GpuFrameSlot slot)
     {
         if (_gpuIntervalOutputFailed || slot.IntervalCommands is not { } command) return;
-        var frame = slot.Publication.Frame;
+        var frame = slot.Publication.Info;
         var record = new ForwardGpuIntervalFrameRecord(frame.ConnectionId, frame.Sequence, 2,
             _timestampPeriod, _timestampBits, Stopwatch.Frequency, [ReadGpuInterval(command)]);
         WriteGpuIntervalRecord(record);

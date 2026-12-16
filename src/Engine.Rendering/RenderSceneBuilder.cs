@@ -298,7 +298,7 @@ public sealed partial class RenderSceneBuilder
     public RenderSceneBuilder SetTransform(string id, Matrix4x4 world)
     {
         if (ValidatesRetainedCandidate && (retainedFrame is not { CanPatch: true } || retainedChanges?.Count != 0))
-            return ApplyRetainedEdit(candidate => candidate.SetTransform(id, world));
+            return ApplyRetainedTransform(id, world);
         BeginEdit(RenderSceneElementKind.Instance, id, valueEdit: true);
         Id(id);
         var instance = ValueRow(id);
@@ -310,6 +310,9 @@ public sealed partial class RenderSceneBuilder
         Changed(RenderSceneChangeImpact.Values);
         return this;
     }
+
+    private RenderSceneBuilder ApplyRetainedTransform(string id, Matrix4x4 world) =>
+        ApplyRetainedEdit(candidate => candidate.SetTransform(id, world));
 
     public RenderSceneBuilder SetCamera(string id, ForwardCamera camera)
     {
@@ -525,22 +528,41 @@ public sealed partial class RenderSceneBuilder
 /// </summary>
 public sealed class RenderSceneFrame
 {
-    private readonly ForwardFrameInput input;
+    // Attachments are small value edits. Keep one immutable input template and materialize
+    // a complete record only when this particular snapshot is actually consumed.
+    private readonly record struct Attachments(ForwardBinding Binding, ForwardScene Scene,
+        UiLayer? Overlay, bool DepthPrepass, bool ThreeDepthPrepass)
+    {
+        internal Attachments(ForwardFrameInput frame)
+            : this(frame.Binding, frame.Scene, frame.Overlay, frame.DepthPrepass, frame.ThreeDepthPrepass) { }
+    }
+    private readonly ForwardFrameInput template;
+    private readonly Attachments attachments;
+    private ForwardFrameInput? resolved;
+    private ForwardFrameInput input => Volatile.Read(ref resolved) ?? ResolveInput();
+
+    private ForwardFrameInput ResolveInput()
+    {
+        var value = template with { Binding = attachments.Binding, Scene = attachments.Scene,
+            Overlay = attachments.Overlay, DepthPrepass = attachments.DepthPrepass,
+            ThreeDepthPrepass = attachments.ThreeDepthPrepass };
+        return Interlocked.CompareExchange(ref resolved, value, null) ?? value;
+    }
     private readonly CameraValidationProof? cameraProof;
-    internal ForwardScene OwnedScene => input.Scene;
-    internal long OwnedUiBytes => (long)input.Ui.Length * 144;
+    internal ForwardScene OwnedScene => attachments.Scene;
+    internal long OwnedUiBytes => (long)template.Ui.Length * 144;
 
     internal RenderSceneFrame WithRetainedBinding(ForwardBinding binding)
     {
-        if (ReferenceEquals(input.Binding, binding)) return this;
+        if (ReferenceEquals(attachments.Binding, binding)) return this;
         ForwardFrameValidation.ValidateBinding(binding);
-        return new(this, input with { Binding = binding });
+        return new(this, attachments with { Binding = binding });
     }
 
     internal RenderSceneFrame WithRetainedRevision(ForwardScene scene, ForwardBinding binding, long revision,
         RenderSceneChangeImpact impact, RetainedSceneVersion changes)
     {
-        if (!ReferenceEquals(input.Binding, binding)) ForwardFrameValidation.ValidateBinding(binding);
+        if (!ReferenceEquals(attachments.Binding, binding)) ForwardFrameValidation.ValidateBinding(binding);
         var next = input with { Binding = binding, Scene = scene with { RetainedVersion = changes } };
         return new(this, next, revision, impact);
     }
@@ -557,7 +579,8 @@ public sealed class RenderSceneFrame
             this.meshes=meshes;instances=input.Scene.Instances;
             this.vertices=new(vertices,StringComparer.Ordinal);
         }
-        internal bool Matches(ForwardFrameInput input)=>ReferenceEquals(meshes,input.Scene.Meshes)&&ReferenceEquals(instances,input.Scene.Instances);
+        internal bool Matches(ForwardFrameInput input) => Matches(input.Scene);
+        internal bool Matches(ForwardScene scene) => ReferenceEquals(meshes, scene.Meshes) && ReferenceEquals(instances, scene.Instances);
         internal bool ReuseMesh(ForwardMesh mesh)=>Array.Exists(meshes,m=>ReferenceEquals(m,mesh));
         internal bool ReuseVertices(ForwardInstance instance,ForwardScene scene)
         {
@@ -577,7 +600,7 @@ public sealed class RenderSceneFrame
     }
     public string CameraId { get; }
     public string? LightId { get; }
-    public ForwardBinding Binding => input.Binding;
+    public ForwardBinding Binding => attachments.Binding;
     /// <summary>The immutable value-only raster camera of this validated frame.</summary>
     public ForwardCamera Camera => input.Scene.Camera;
     internal bool HasAdditionalLighting => input.Scene.Lighting is { Count: > 0 };
@@ -595,7 +618,9 @@ public sealed class RenderSceneFrame
     {
         // Every constructor path validates the exact private frame before it can issue a render copy.
         if(validated is null)ForwardFrameValidation.Validate(ownedInput);else validated.Require(ownedInput);
-        input = ownedInput; cameraProof=validated is not null&&proof?.Matches(ownedInput)==true?proof:null;
+        template = resolved = ownedInput;
+        attachments = new(ownedInput);
+        cameraProof=validated is not null&&proof?.Matches(ownedInput)==true?proof:null;
         cameraVertexReuses=vertexReuses;cameraVertexScans=vertexScans;cameraMeshReuses=meshReuses;
         CameraId = cameraId; LightId = lightId; AuthoringRevision = authoringRevision; ChangeImpact = changeImpact;
     }
@@ -604,9 +629,17 @@ public sealed class RenderSceneFrame
     // previous snapshot's immutable scene and binding checks.
     private RenderSceneFrame(RenderSceneFrame previous, ForwardFrameInput next,
         long? revision = null, RenderSceneChangeImpact? impact = null)
+        : this(previous, new Attachments(next), revision, impact)
     {
-        input = next;
-        cameraProof = previous.cameraProof?.Matches(next) == true ? previous.cameraProof : null;
+        template = resolved = next;
+    }
+
+    private RenderSceneFrame(RenderSceneFrame previous, Attachments next,
+        long? revision = null, RenderSceneChangeImpact? impact = null)
+    {
+        template = previous.template;
+        attachments = next;
+        cameraProof = previous.cameraProof?.Matches(next.Scene) == true ? previous.cameraProof : null;
         cameraVertexReuses = previous.cameraVertexReuses;
         cameraVertexScans = previous.cameraVertexScans;
         cameraMeshReuses = previous.cameraMeshReuses;
@@ -645,8 +678,8 @@ public sealed class RenderSceneFrame
 
     /// <summary>Use the ordered LessOrEqual prepass for opaque Three scene draws.</summary>
     public RenderSceneFrame WithDepthPrepass(bool enabled, bool threeScene) =>
-        input.DepthPrepass == enabled && input.ThreeDepthPrepass == (enabled && threeScene) ? this
-            : new(this, input with { DepthPrepass = enabled, ThreeDepthPrepass = enabled && threeScene });
+        attachments.DepthPrepass == enabled && attachments.ThreeDepthPrepass == (enabled && threeScene) ? this
+            : new(this, attachments with { DepthPrepass = enabled, ThreeDepthPrepass = enabled && threeScene });
 
     /// <summary>Replace the lighting and background on this validated scene snapshot.</summary>
     public RenderSceneFrame WithEnvironment(ForwardEnvironment? lighting, ForwardEnvironmentBackground? background = null)
@@ -672,10 +705,10 @@ public sealed class RenderSceneFrame
     /// <summary>Attach immutable additional render views to this owned scene snapshot.</summary>
     public RenderSceneFrame WithViews(RenderViews? views)
     {
-        if (ReferenceEquals(views, input.Scene.Views)) return this;
-        var scene = input.Scene with { Views = views };
-        var next = input with { Scene = scene };
-        if (cameraProof is null && input.Scene.RetainedVersion is null) return Revalidated(next);
+        if (ReferenceEquals(views, OwnedScene.Views)) return this;
+        var scene = OwnedScene with { Views = views };
+        if (cameraProof is null && OwnedScene.RetainedVersion is null) return Revalidated(input with { Scene = scene });
+        var next = attachments with { Scene = scene };
         ValidateAttachmentBudget(scene);
         scene.ValidateViewReferences();
         return new(this, next);
@@ -722,25 +755,25 @@ public sealed class RenderSceneFrame
     /// <see cref="ForwardFrameInput.Overlay"/>.</summary>
     public RenderSceneFrame WithOverlay(UiLayer? overlay)
     {
-        if (ReferenceEquals(overlay, input.Overlay)) return this;
-        var next = input with { Overlay = overlay };
-        return cameraProof is null && input.Scene.RetainedVersion is null ? Revalidated(next) : new(this, next);
+        if (ReferenceEquals(overlay, attachments.Overlay)) return this;
+        return cameraProof is null && OwnedScene.RetainedVersion is null
+            ? Revalidated(input with { Overlay = overlay }) : new(this, attachments with { Overlay = overlay });
     }
     // The renderer's author composition binds named Material Programs. Callers must not mutate this array.
-    internal ForwardMaterial[] PrivateMaterials=>input.Scene.Materials;
-    internal ForwardEnvironment? PrivateEnvironment => input.Scene.Environment;
-    internal RenderViews? PrivateViews => input.Scene.Views;
+    internal ForwardMaterial[] PrivateMaterials=>OwnedScene.Materials;
+    internal ForwardEnvironment? PrivateEnvironment => OwnedScene.Environment;
+    internal RenderViews? PrivateViews => OwnedScene.Views;
     internal RenderSceneFrame WithMaterials(ForwardMaterial[] materials)
     {
-        var scene = input.Scene with { Materials = materials };
-        var next = input with { Scene = scene };
-        var previous = input.Scene.Materials;
-        if (materials.Length != previous.Length) return Revalidated(next with { Scene = scene.WithoutRetainedVersion() });
-        if (cameraProof is null && input.Scene.RetainedVersion is null) return Revalidated(next);
+        var scene = OwnedScene with { Materials = materials };
+        var next = attachments with { Scene = scene };
+        var previous = OwnedScene.Materials;
+        if (materials.Length != previous.Length) return Revalidated(input with { Scene = scene.WithoutRetainedVersion() });
+        if (cameraProof is null && OwnedScene.RetainedVersion is null) return Revalidated(input with { Scene = scene });
         bool instanceRulesChanged = false;
         for (int i = 0; i < materials.Length; i++)
         {
-            if (materials[i]?.Id != previous[i].Id) return Revalidated(next with { Scene = scene.WithoutRetainedVersion() });
+            if (materials[i]?.Id != previous[i].Id) return Revalidated(input with { Scene = scene.WithoutRetainedVersion() });
             instanceRulesChanged |= materials[i].Blend != previous[i].Blend ||
                 materials[i].AuthorOrderedPremultiplied != previous[i].AuthorOrderedPremultiplied;
         }
@@ -752,7 +785,7 @@ public sealed class RenderSceneFrame
     }
 
     private void ValidateAttachmentBudget(ForwardScene scene)
-        => RenderSceneBudget.Validate(scene, checked((long)input.Ui.Length * 144));
+        => RenderSceneBudget.Validate(scene, checked((long)template.Ui.Length * 144));
     // Same meshes and instances as this frame: the full frame validation runs again, reusing only the exact
     // private mesh and vertex receipts (as WithCamera does). Without a proof the complete validator runs.
     private RenderSceneFrame Revalidated(ForwardFrameInput next)
@@ -825,7 +858,14 @@ public sealed class RenderSceneFrame
         }
     }
     internal RenderInput CopyForRendering(Func<ForwardMesh[],ForwardMesh[]>? copyMeshes=null,Func<ForwardMaterial[],ForwardMaterial[]>? copyMaterials=null) => RenderInput.Copy(this,copyMeshes,copyMaterials);
-    internal RenderInput BorrowForRendering() => RenderInput.Borrow(this);
+    // An immutable frame always issues the same read-only receipt to the renderer.
+    private RenderInput? borrowed;
+    internal RenderInput BorrowForRendering()
+    {
+        if (Volatile.Read(ref borrowed) is { } prior) return prior;
+        var value = RenderInput.Borrow(this);
+        return Interlocked.CompareExchange(ref borrowed, value, null) ?? value;
+    }
     public RenderSceneFrame WithTemporalReset(string reason)
     {var next=input with{TemporalResetReason=reason};return new(next,CameraId,LightId,AuthoringRevision,ChangeImpact);}
     /// <summary>Keep a declared Cascade selection view separate from this snapshot's raster camera. Null restores the raster-camera contract.</summary>

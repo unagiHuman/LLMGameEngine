@@ -33,7 +33,9 @@ public sealed unsafe partial class ForwardRenderer
         if (changes is not null)
             return new(scene, frame, sources, _developmentEpoch, previous!.SceneRowByObjectOrder, previous.ObjectOrderBySceneRow, changes);
 
-        var order = Enumerable.Range(0, scene.Instances.Length).OrderBy(row => scene.Instances[row].ObjectId).ToArray();
+        var order = ObjectOrder(scene);
+        static int[] ObjectOrder(ForwardScene source) => Enumerable.Range(0, source.Instances.Length)
+            .OrderBy(row => source.Instances[row].ObjectId).ToArray();
         var inverse = new int[order.Length];
         for (int i = 0; i < order.Length; i++) inverse[order[i]] = i;
         return new(scene, frame, sources, _developmentEpoch, order, inverse, null);
