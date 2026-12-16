@@ -92,6 +92,19 @@ public sealed unsafe partial class GameWindow : IDisposable
     /// <summary>Dispatches this window's messages and takes one immutable input snapshot.</summary>
     public InputActionSnapshot PumpEvents()
     {
+        DispatchEvents();
+        return actions.TakeSnapshot();
+    }
+
+    /// <summary>Dispatch window events and return an immutable value snapshot.</summary>
+    public InputActionValues PumpValues()
+    {
+        DispatchEvents();
+        return actions.TakeValues();
+    }
+
+    private void DispatchEvents()
+    {
         Own();
         if (window != 0 && !script.BeginFrame(InspectState)) Close();
         while (window != 0 && WindowNative.Peek(out var message, window, 0, 0, 1) != 0)
@@ -110,7 +123,6 @@ public sealed unsafe partial class GameWindow : IDisposable
                 smokeKeys.Clear(); smokeKeys.UnionWith(smoke.Keys);
             }
         }
-        return actions.TakeSnapshot();
     }
     public void Close() { Own(); if (window != 0) { BeforeClose?.Invoke(); WindowNative.Destroy(window); } }
     public void Dispose()
@@ -217,11 +229,12 @@ public sealed unsafe partial class GameWindow : IDisposable
         int height = minimized ? 0 : Math.Max(0, rect.Bottom - rect.Top);
         if (Width != width || Height != height) { Width = width; Height = height; SizeRevision++; }
     }
+    private static readonly string[] ControllerDevices = ["gamepad0", "gamepad1", "gamepad2", "gamepad3"];
     private void PollControllers()
     {
-        for (uint user = 0; user < 4; user++)
+        for (uint user = 0; user < ControllerDevices.Length; user++)
         {
-            string device = "gamepad" + user.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            string device = ControllerDevices[user];
             if (WindowNative.Controller(user, out var state) != 0)
             { if (connectedControllers.Remove(user)) actions.Cancel(InputSource.Gamepad, device); continue; }
             connectedControllers.Add(user); var pad = state.Pad;

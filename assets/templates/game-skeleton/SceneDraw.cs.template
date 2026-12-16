@@ -8,6 +8,7 @@ using Engine.Rendering.Vulkan;
 public sealed class HudLines
 {
     private readonly List<string> lines = [];
+    internal void Clear() => lines.Clear();
     public void Add(string line) => lines.Add(line);
     public override string ToString() => string.Join('\n', lines);
 }
@@ -90,6 +91,8 @@ public sealed class SceneDraw
     // Register resources and instances in SetupScene. In UpdateScene, edit the existing registrations.
     // In the compatibility Describe callback, declare the complete scene.
     public RenderSceneBuilder Builder { get; internal set; }
+    public ThreePresentation? Presentation { get; internal set; }
+    internal ThreePresentation? WindowFrames;
     // ISkeletonRenderBudget in PostModule sets this; pass it to new UiCanvas(width, height, RenderBudget). Null keeps the Standard limits.
     public RenderBudgetPolicy? RenderBudget { get; }
     /// <summary>Additional current-frame HDR views. Select the hdr-forward render profile.</summary>

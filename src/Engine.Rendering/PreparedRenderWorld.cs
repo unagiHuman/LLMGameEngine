@@ -132,7 +132,7 @@ public sealed class PreparedRenderWorld
         }
         // Renderer inputs have unique ObjectIds. Retain stable ordering for the
         // public extraction entry point, which also accepts unvalidated scenes.
-        if (meshBounds is not null) Array.Sort(visible, 0, VisibleCount, DrawOrder);
+        if (meshBounds is not null) visible.AsSpan(0, VisibleCount).Sort(static (a, b) => Compare(a!, b!));
         if (VisibleCount < previousCount) Array.Clear(visible, VisibleCount, previousCount - VisibleCount);
     }
 

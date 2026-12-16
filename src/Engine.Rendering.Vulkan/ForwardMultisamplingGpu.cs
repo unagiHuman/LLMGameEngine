@@ -46,6 +46,7 @@ public sealed unsafe partial class ForwardRenderer
 
     private (string? Scope, RenderMsaaSamples Samples, bool Direct, string? Description) _msaaScope;
 
+    private CompiledRenderGraph? _msaaSource, _msaaDescription;
     private CompiledRenderGraph DescribeMultisampling(CompiledRenderGraph graph)
     {
         if (Msaa == RenderMsaaSamples.Disabled) return graph;
@@ -53,7 +54,10 @@ public sealed unsafe partial class ForwardRenderer
         if (_msaaScope.Scope != graph.Scope || _msaaScope.Samples != Msaa || _msaaScope.Direct != direct)
             _msaaScope = (graph.Scope, Msaa, direct, graph.Scope +
                 $" Vulkan Forward {(int)Msaa}x, {(direct ? "display RGBA8" : "HDR linear-average")} resolve, depth / object ID / surface sample zero.");
-        return graph with { Scope = _msaaScope.Description! };
+        if (ReferenceEquals(_msaaSource, graph) && _msaaDescription?.Scope == _msaaScope.Description)
+            return _msaaDescription!;
+        _msaaSource = graph;
+        return _msaaDescription = graph with { Scope = _msaaScope.Description! };
     }
 
     private static RenderMsaaSamples SelectMsaa(RenderPipelineSettings? settings, ColorPipelinePlan? plan)

@@ -38,6 +38,7 @@ public sealed unsafe partial class ForwardRenderer
         public NativeBuffer? Uniform;
         public NativeBuffer? Instances;
         public object? InstanceSource;
+        public long InstanceRevision;
         public uint[] InstanceSelection = [];
         public OffscreenInstanceSelection? Selection;
         public object? UploadedSelectionOrder;
@@ -196,7 +197,7 @@ public sealed unsafe partial class ForwardRenderer
     }
 
     private static bool SameAdditionalViewMembership(RenderViews previous, RenderViews next)
-        => ReferenceEquals(previous, next) || SameViewLayers(previous, next) &&
+        => ReferenceEquals(previous.ContractIdentity, next.ContractIdentity) || SameViewLayers(previous, next) &&
             previous.MaterialInputs.SequenceEqual(next.MaterialInputs) && previous.CubeMaterialInputs.SequenceEqual(next.CubeMaterialInputs) &&
             previous.Views.Select(view => (view.Id, view.Layers, view.Reflection?.ObjectId, view.ExcludeReaders))
                 .SequenceEqual(next.Views.Select(view => (view.Id, view.Layers, view.Reflection?.ObjectId, view.ExcludeReaders))) &&
@@ -537,7 +538,8 @@ public sealed unsafe partial class ForwardRenderer
     }
 
     private void PrepareCurrentViews(ForwardFrameInput input, RenderViews views, List<RenderViewTarget> next,
-        uint shadowSize, float[] displacementBounds, PreparedOffscreenView[]? prepared, InstancePackingSnapshot? packed, bool ownedRows)
+        uint shadowSize, float[] displacementBounds, PreparedOffscreenView[]? prepared, InstancePackingSnapshot? packed,
+        bool ownedRows, bool presentation)
     {
         for (int i = 0; i < next.Count; i++)
         {
@@ -559,8 +561,10 @@ public sealed unsafe partial class ForwardRenderer
                     { Camera = camera with { ClearColor = camera.ClearColor ?? new System.Numerics.Vector4(0, 0, 0, 1) }, Views = null, Instances = [] } };
                 continue;
             }
+            // Only rotating presentation slots reuse the input object. An immutable frame
+            // (e.g. a new baked overlay) can still reuse the previous view's selected rows.
             if (prepared is null) PrepareRenderView(input, next[i], views, views.Views[i], shadowSize, displacementBounds,
-                packed: packed, ownedRows: ownedRows);
+                packed: packed, ownedRows: ownedRows, presentationViewIndex: presentation ? i : -1);
             else ApplyPreparedOffscreenView(next[i], prepared[i], shadowSize, packed);
         }
     }
@@ -584,7 +588,7 @@ public sealed unsafe partial class ForwardRenderer
     }
 
     private void PrepareRenderViews(ForwardFrameInput input, ShadowTarget shadow, uint shadowSize, float[] displacementBounds,
-        PreparedOffscreenView[]? prepared = null, InstancePackingSnapshot? packed = null, bool ownedRows = false)
+        PreparedOffscreenView[]? prepared, InstancePackingSnapshot? packed, bool ownedRows, bool presentation)
     {
         if (input.Scene.Views is not { } views)
         {
@@ -602,7 +606,7 @@ public sealed unsafe partial class ForwardRenderer
 #endif
         if (SameViewTargets(views, input.Scene.Instances.Length, shadowSize))
         {
-            try { PrepareCurrentViews(input, views, _renderViewTargets, shadowSize, displacementBounds, prepared, packed, ownedRows); }
+            try { PrepareCurrentViews(input, views, _renderViewTargets, shadowSize, displacementBounds, prepared, packed, ownedRows, presentation); }
             finally { DiscardThreeViewColors(); }
             if (!RecordingLocalFrame) BindRenderViewProgramImages(views, _renderViewTargets);
             return;
@@ -651,7 +655,7 @@ public sealed unsafe partial class ForwardRenderer
                 if (RecordingLocalFrame) RestoreLocalRenderViewBindings();
                 baseSets = CreateRenderViewBaseSets(views.MaterialInputs.Where(input => input.SampleName is null).ToArray(), next, out basePool);
             }
-            PrepareCurrentViews(input, views, next, shadowSize, displacementBounds, prepared, packed, ownedRows);
+            PrepareCurrentViews(input, views, next, shadowSize, displacementBounds, prepared, packed, ownedRows, presentation);
         }
         catch
         {
@@ -998,17 +1002,46 @@ public sealed unsafe partial class ForwardRenderer
         _vk.UpdateDescriptorSets(_device, 1, in write, 0, null);
     }
 
-    internal sealed record PreparedOffscreenView(ForwardFrameInput Input, string? SkipReason, bool ReverseWinding,
+    // A presentation input owns its view rows and cameras for its entire lifetime.
+    // The row objects follow the slot's poses, while culling is refreshed before use.
+    private sealed class ViewScratch
+    {
+        internal ForwardFrameInput? Input;
+        internal ForwardInstance[] Visible = [];
+    }
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<ForwardFrameInput, ViewScratch[]> _viewScratch = new();
+
+    private PreparedOffscreenView PrepareThreeView(ForwardFrameInput main, RenderViews views, int index,
+        float[] displacement, Func<ForwardMesh, ForwardClipBounds?> meshBounds, PreparedOffscreenView? previous,
+        bool sameRows)
+    {
+        var view = views.Views[index];
+        var cache = _viewScratch.GetValue(main, static input => new ViewScratch[input.Scene.Views!.Views.Count]);
+        var work = cache[index] ??= new();
+        var input = work.Input ??= RenderViewInput(main, views, view, displacement, null).Input;
+        if (sameRows && previous is { } prior &&
+            PreparedRenderWorld.ReusesSelection(prior.Input.Scene, input.Scene, displacement, false, meshBounds))
+            return prior with { Input = input, Reused = true };
+
+        _renderViewCulling.Extract(input.Scene, displacement, false, meshBounds);
+        int count = _renderViewCulling.VisibleCount;
+        if (work.Visible.Length < count) Array.Resize(ref work.Visible, Math.Max(count, work.Visible.Length * 2));
+        for (int i = 0; i < count; i++) work.Visible[i] = _renderViewCulling.At(i);
+        return new(input, null, false, work.Visible, _renderViewCulling.CulledCount) { Count = count };
+    }
+
+    internal readonly record struct PreparedOffscreenView(ForwardFrameInput Input, string? SkipReason, bool ReverseWinding,
         ForwardInstance[] Visible, int CulledCount)
     {
         internal bool Reused { get; init; }
+        internal int Count { get; init; } = Visible.Length;
     }
 
     private PreparedOffscreenView PrepareOffscreenView(ForwardFrameInput main, RenderViews views, RenderView2D view,
-        float[] displacementBounds, Func<ForwardMesh, ForwardClipBounds?> meshBounds, PreparedOffscreenView? previous = null,
+        float[] displacementBounds, Func<ForwardMesh, ForwardClipBounds?> meshBounds, PreparedOffscreenView? previousView = null,
         ForwardScene? previousMain = null, bool sameRows = false)
     {
-        if (previous is not null)
+        if (previousView is { } previous)
         {
             // A Three renderer can animate only the offscreen camera or its ordered draws.
             // Keep row/visibility reuse below, but always carry the current view frame.
@@ -1070,8 +1103,8 @@ public sealed unsafe partial class ForwardRenderer
         target.SkipReason = prepared.SkipReason;
         target.ReverseWinding = prepared.ReverseWinding;
         target.Visible.Clear();
-        target.Visible.AddRange(prepared.Visible);
-        target.VisibleCount = prepared.Visible.Length;
+        for (int i = 0; i < prepared.Count; i++) target.Visible.Add(prepared.Visible[i]);
+        target.VisibleCount = prepared.Count;
         target.CulledCount = prepared.CulledCount;
         UploadOffscreenView(target, shadowSize, packed);
     }
@@ -1121,7 +1154,7 @@ public sealed unsafe partial class ForwardRenderer
 
     private void PrepareRenderView(ForwardFrameInput main, RenderViewTarget target, RenderViews views,
         RenderView2D view, uint shadowSize, float[] displacementBounds, ForwardInstance[]? selectedInstances = null,
-        InstancePackingSnapshot? packed = null, bool ownedRows = false)
+        InstancePackingSnapshot? packed = null, bool ownedRows = false, int presentationViewIndex = -1)
     {
         long sceneProfile = BeginSceneProfile();
         bool hasPrevious = ownedRows && target.Selection.HasValue;
@@ -1130,8 +1163,19 @@ public sealed unsafe partial class ForwardRenderer
         bool sameMembership = hasPrevious && previousInput is not null && target.SkipReason is null &&
             SameSelectionRows(previous.Main, main.Scene) &&
             SameAdditionalViewMembership(previous.Main.Views!, views) && SameViewMaterials(previous.Main, main.Scene, raster: false);
-        (target.Input, target.SkipReason, target.ReverseWinding) = RenderViewInput(main, views, view, displacementBounds,
-            sameMembership ? previousInput!.Scene.Instances : selectedInstances);
+        if (ownedRows && presentationViewIndex >= 0 && view.Reflection is null && ReferenceEquals(main.Scene.Views, views))
+        {
+            // These targets use the same immutable view declaration and selected rows for
+            // the life of this input. A presentation slot updates their pose in place.
+            var cache = _viewScratch.GetValue(main, static input => new ViewScratch[input.Scene.Views!.Views.Count]);
+            var work = cache[presentationViewIndex] ??= new();
+            target.Input = work.Input ??= RenderViewInput(main, views, view, displacementBounds, null).Input;
+            target.SkipReason = null;
+            target.ReverseWinding = false;
+        }
+        else
+            (target.Input, target.SkipReason, target.ReverseWinding) = RenderViewInput(main, views, view, displacementBounds,
+                sameMembership ? previousInput!.Scene.Instances : selectedInstances);
         bool sameSelection = sameMembership && target.SkipReason is null &&
             ReferenceEquals(previous.Main.Meshes, main.Scene.Meshes) &&
             previous.Displacement.AsSpan().SequenceEqual(displacementBounds) &&
@@ -1199,7 +1243,7 @@ public sealed unsafe partial class ForwardRenderer
     private bool TryUsePackedViewRows(RenderViewTarget target, InstancePackingSnapshot packed, Dictionary<uint, int> rows)
     {
         var selection = target.InstanceSelection;
-        if (ReferenceEquals(target.InstanceSource, packed.ViewReceipt) && selection.Length == target.VisibleCount)
+        if (ReferenceEquals(target.InstanceSource, packed) && target.InstanceRevision == packed.ViewRevision && selection.Length == target.VisibleCount)
         {
             int index = 0;
             if (target.Selection is { } receipt && ReferenceEquals(receipt.Order, target.UploadedSelectionOrder))
@@ -1239,7 +1283,8 @@ public sealed unsafe partial class ForwardRenderer
         if (selection.Length != target.VisibleCount) selection = new uint[target.VisibleCount];
         for (int i = 0; i < selection.Length; i++) selection[i] = target.Visible[i].ObjectId;
         target.InstanceSelection = selection;
-        target.InstanceSource = packed.ViewReceipt;
+        target.InstanceSource = packed;
+        target.InstanceRevision = packed.ViewRevision;
         target.UploadedSelectionOrder = target.Selection?.Order;
         return true;
     }
@@ -1425,9 +1470,13 @@ public sealed unsafe partial class ForwardRenderer
         if (!target.Resolve.Enabled)
         {
             if (!target.Key.DepthOnly)
-                foreach (var image in new[] { target.Raster!, target.ObjectIds! })
-                    Transition(image, ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal,
-                        PipelineStageFlags.TopOfPipeBit, PipelineStageFlags.ColorAttachmentOutputBit, 0, AccessFlags.ColorAttachmentWriteBit);
+            {
+                StartColor(target.Raster!);
+                StartColor(target.ObjectIds!);
+            }
+            void StartColor(NativeImage image) =>
+                Transition(image, ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal,
+                    PipelineStageFlags.TopOfPipeBit, PipelineStageFlags.ColorAttachmentOutputBit, 0, AccessFlags.ColorAttachmentWriteBit);
             Transition(target.Depth!, ImageLayout.Undefined, ImageLayout.DepthStencilAttachmentOptimal, PipelineStageFlags.TopOfPipeBit,
                 PipelineStageFlags.EarlyFragmentTestsBit | PipelineStageFlags.LateFragmentTestsBit, 0, AccessFlags.DepthStencilAttachmentWriteBit);
         }

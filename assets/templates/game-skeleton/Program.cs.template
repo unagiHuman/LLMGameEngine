@@ -416,7 +416,7 @@ void PresentPointers(ReadOnlySpan<Engine.Gameplay.PointerSample> pointers, doubl
         input.PresentPointerInput(pointers, wheelSteps);
 }
 #if !SKELETON_DEV
-void QueueWindowInput(InputActionSnapshot snapshot, (int X, int Y) pointer)
+void QueueWindowInput(InputActionValues snapshot, (int X, int Y) pointer)
 {
     game.QueueInput(SkeletonProgramPolicy.MapInput(new(
         (snapshot["right"].Active ? 1 : 0) - (snapshot["left"].Active ? 1 : 0),
@@ -1392,7 +1392,7 @@ while (window.IsOpen)
     else devInputs.DrainWindow(window, map, presentPointerInput);
     if (!window.IsOpen) break;
 #else
-    var snapshot = window.PumpEvents(); var pointers = window.TakePointerEvents(); if (!window.IsOpen) break;
+    var snapshot = window.PumpValues(); var pointers = window.TakePointerEvents(); if (!window.IsOpen) break;
     if (!devPaused && devFixedTick < 0)
         PresentPointers(pointers, -snapshot["orbit-wheel"].Value / 120d);
     if (snapshot["exit"].Pressed) { window.Close(); break; }
@@ -1703,7 +1703,7 @@ while (window.IsOpen)
             var replayInput = inputReplay.Advance(replayMap!, window.Width, window.Height,
                 presentation is { UsesNativePresentationInput: true } ? presentation : null);
             PresentPointers(inputReplay.Pointers, -replayInput["orbit-wheel"].Value / 120d);
-            QueueWindowInput(replayInput, inputReplay.PointerPosition);
+            QueueWindowInput(new(replayInput.Frame, replayInput.Actions), inputReplay.PointerPosition);
             game.StepQueued();
         }
 #endif
@@ -2361,6 +2361,7 @@ internal sealed class SkeletonProductStats(double seconds, string presentMode)
 {
     private const double WarmupSeconds = 1;
     private readonly List<double> intervals = new(8192);
+    private readonly Comparison<double> compareIntervals = static (a, b) => a.CompareTo(b);
     private double[] ordered = new double[8192];
     private readonly char[] hud = new char[256];
     private int hudLength;
@@ -2376,6 +2377,9 @@ internal sealed class SkeletonProductStats(double seconds, string presentMode)
     private (int Width, int Height) hudExtent;
     private char[]? hudLabel;
     private readonly TextAssetCache text = new();
+    private readonly HudLines lines = new();
+    private readonly (RenderSceneFrame? Source, UiLayer? Overlay, RenderSceneFrame? Frame)[] overlays = new (RenderSceneFrame?, UiLayer?, RenderSceneFrame?)[3];
+    private int overlayIndex;
 
     // The synchronous stats host owns the transient overlay, including when
     // linked with a previous GameShell. Collect the author's HUD exactly once
@@ -2388,7 +2392,7 @@ internal sealed class SkeletonProductStats(double seconds, string presentMode)
         try { frame = game.PresentationSceneFrame(width, height); }
         finally { game.HideCaptureOverlay = false; }
         var stats = HudText;
-        var lines = new HudLines(); game.Rules.Hud(lines); string label = lines.ToString();
+        lines.Clear(); game.Rules.Hud(lines); string label = lines.ToString();
         if (label.Length == 0) return frame;
         // Text textures are at most 1024 x 1024 (TEXT_OPTIONS). Keep both caps at or below 1024; the window is 1920 wide by default.
         int canvasWidth = Math.Min(1000, Math.Max(1, width-32)), canvasHeight = Math.Min(256, Math.Max(1, height-32));
@@ -2408,7 +2412,14 @@ internal sealed class SkeletonProductStats(double seconds, string presentMode)
                 stats.CopyTo(hudLabel.AsSpan(length));
                 length += stats.Length;
             }
-            if (windowHud.Update(hudLabel.AsSpan(0, length)) is { } overlay) return frame.WithOverlay(overlay);
+            if (windowHud.Update(hudLabel.AsSpan(0, length)) is { } overlay)
+            {
+                ref var slot = ref overlays[overlayIndex];
+                overlayIndex = (overlayIndex + 1) % overlays.Length;
+                if (slot.Source != frame || slot.Overlay != overlay)
+                    slot = (frame, overlay, frame.WithOverlay(overlay));
+                return slot.Frame!;
+            }
         }
         if (!stats.IsEmpty) label += "\n" + stats.ToString();
         var advice = WindowsTextRasterizer.FitWithCanvasAdvice(label, new(FontSize: 22, Width: canvasWidth, Height: canvasHeight), 12);
@@ -2446,16 +2457,33 @@ internal sealed class SkeletonProductStats(double seconds, string presentMode)
         if (!Complete && Stopwatch.GetElapsedTime(hudUpdated == 0 ? start : hudUpdated, now).TotalSeconds < 1) return;
         hudUpdated = now;
         var (mean, p95) = Summary();
-        if (!hud.AsSpan().TryWrite(System.Globalization.CultureInfo.InvariantCulture,
-            $"Stats {elapsed:F1}/{seconds:F1} s  {presentMode}  mean {mean:F2} ms  p95 {p95:F2} ms", out hudLength))
+        hudLength = 0;
+        AppendHud("Stats "); AppendTime(elapsed, "F1"); AppendHud("/"); AppendTime(seconds, "F1");
+        AppendHud(" s  "); AppendHud(presentMode); AppendHud("  mean "); AppendTime(mean, "F2");
+        AppendHud(" ms  p95 "); AppendTime(p95, "F2"); AppendHud(" ms");
+    }
+
+    private void AppendHud(string value)
+    {
+        if (!value.AsSpan().TryCopyTo(hud.AsSpan(hudLength)))
             throw new InvalidOperationException("GAME_STATS_HUD_LENGTH");
+        hudLength += value.Length;
+    }
+
+    private void AppendTime(double value, string format)
+    {
+        if (!value.TryFormat(hud.AsSpan(hudLength), out int written, format, System.Globalization.CultureInfo.InvariantCulture))
+            throw new InvalidOperationException("GAME_STATS_HUD_LENGTH");
+        hudLength += written;
     }
 
     private (double Mean, double P95) Summary()
     {
         if (intervals.Count > ordered.Length) Array.Resize(ref ordered, intervals.Capacity);
         intervals.CopyTo(ordered);
-        ordered.AsSpan(0, intervals.Count).Sort();
+        // The default floating-point Span sort allocates on NativeAOT. Keep
+        // Double.CompareTo ordering with a single cached comparison instead.
+        ordered.AsSpan(0, intervals.Count).Sort(compareIntervals);
         return (Stopwatch.GetElapsedTime(start, last).TotalMilliseconds / intervals.Count, ordered[(int)Math.Ceiling(intervals.Count * .95) - 1]);
     }
 
@@ -2471,7 +2499,7 @@ internal sealed class SkeletonProductStats(double seconds, string presentMode)
         Console.WriteLine(FormattableString.Invariant(
             $"GAME_GC gen0={r.Gen0} gen1={r.Gen1} gen2={r.Gen2} allocatedBytes={r.AllocatedBytes} bytesPerFrame={r.BytesPerFrame:F6} pauseMs={r.PauseMs:F6} maxMs={r.MaxMs:F6} overTwiceMean={r.OverTwiceMean} callbackBytes={r.CallbackBytes} preparationBytes={r.PreparationBytes} otherBytes={r.OtherBytes}"));
         Console.WriteLine(FormattableString.Invariant(
-            $"GAME_PREPARATION sceneBytes={r.SceneBytes} applyBytes={r.ApplyBytes} submitBytes={r.SubmitBytes} drawPlanBytes={r.DrawPlanBytes} frameValuesBytes={r.FrameValuesBytes} builderBytes={r.BuilderBytes} packingBytes={r.PackingBytes} phaseSamples={r.PhaseSamples}"));
+            $"GAME_PREPARATION sceneBytes={r.SceneBytes} applyBytes={r.ApplyBytes} submitBytes={r.SubmitBytes} drawPlanBytes={r.DrawPlanBytes} frameValuesBytes={r.FrameValuesBytes} builderBytes={r.BuilderBytes} packingBytes={r.PackingBytes} phaseSamples={r.PhaseSamples} ENGINE_ALLOC_BYTES_PER_FRAME={r.EngineBytesPerFrame:R}"));
         // These are development samples supplied by the caller, never product measurements.
         if (Environment.GetEnvironmentVariable("ENGINE_THREE_DEV_STATUS") is { Length: > 0 } path)
         {

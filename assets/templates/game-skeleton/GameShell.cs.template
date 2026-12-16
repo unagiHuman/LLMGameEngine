@@ -701,6 +701,9 @@ public sealed class GameShell : IDisposable
         sceneBudget = budget; sceneComposition = shaderOwner.authorComposition; sceneRules = Rules; scenePhysics = Rules.Physics;
         return sceneBuilder;
     }
+    private void DeclareScene(RenderSceneBuilder builder, SceneDraw draw)
+        => builder.Declare(candidate => { draw.Builder = candidate; Rules.Describe(draw); candidate.AddCamera("main", draw.Camera); });
+
     private RenderSceneFrame BuildFrame(int width, int height, GameShell shaderOwner, GameAssetCollection? assetCandidate = null,
         bool resizeTrial = false, bool presentation = false)
     {
@@ -726,6 +729,12 @@ public sealed class GameShell : IDisposable
         var draw = retained is not null && !setup ? retainedDraw! : new SceneDraw(width, height, shaderOwner.RenderBudget, builder,
             WindowOutput ?? (width, height))
         { CaptureView = captureView, IsCapturing = isCapturing, Assets = assets };
+        RenderSceneFrame? presented = null;
+        draw.Presentation = presentation && !setup && retained is ISkeletonThreeAssets && Rules.Physics is null &&
+            draw.Views is not null && draw.Probe is null && !probeActive &&
+            draw.Environment is null && draw.EnvironmentBackground is null && draw.GrassPopulation is null &&
+            draw.RetainedLighting() is null && shaderOwner.authorComposition?.HasNamedMaterialPrograms == true
+            ? draw.WindowFrames ??= new() : null;
         shaderOwner.authorComposition?.BeginFrameValues();
         draw.ShaderComposition = shaderOwner.authorComposition;
         draw.ShaderRejection = shaderOwner.shaderRejection;
@@ -739,7 +748,7 @@ public sealed class GameShell : IDisposable
         try
         {
             if (retained is null)
-                builder.Declare(candidate => { draw.Builder = candidate; Rules.Describe(draw); candidate.AddCamera("main", draw.Camera); });
+                DeclareScene(builder, draw);
             else
             {
                 if (setup)
@@ -767,10 +776,24 @@ public sealed class GameShell : IDisposable
                     three.SetThreeDeviceCapabilities(owner.Capabilities);
                 }
                 retained.UpdateScene(draw);
-                if (camera != draw.Camera) builder.SetCamera("main", draw.Camera);
+                if (draw.Presentation is { Ready: true } frames && draw.Views is not null &&
+                    ReferenceEquals(draw.Views, frames.Views) && draw.Environment is null && draw.EnvironmentBackground is null &&
+                    draw.GrassPopulation is null && draw.RetainedLighting() is null && draw.Probe is null)
+                    presented = frames.Build(builder, draw.Camera, shaderOwner.authorRenderIdentity ?? emptyStateHash,
+                        emptyStateHash, checked((int)Tick), draw.ShadowsEnabled,
+                        shaderOwner.authorComposition!.RequiresAuthorInstanceOrder, shaderOwner.depthPrepass);
+                else if (camera != draw.Camera || draw.WindowFrames is not null) builder.SetCamera("main", draw.Camera);
             }
         }
-        finally { draw.Builder = builder; draw.ShaderComposition = null; draw.ShaderRejection = null; }
+        finally
+        {
+            draw.Presentation?.Cancel();
+            draw.Presentation = null;
+            draw.Builder = builder;
+            draw.ShaderComposition = null;
+            draw.ShaderRejection = null;
+        }
+        if (presented is not null) return WithHud(presented, width, height);
 #if SKELETON_DEV
         if (startup)
         {
@@ -853,8 +876,16 @@ public sealed class GameShell : IDisposable
 #if SKELETON_DEV
         if (startup) DevelopmentStartupTiming.Scene("frame-attachments", startupStage);
 #endif
+        return WithHud(frame, width, height);
+    }
+    private readonly HudLines presentationLines = new();
+    private RenderSceneFrame WithHud(RenderSceneFrame frame, int width, int height)
+    {
         if (HideCaptureOverlay) return frame;
-        var lines = new HudLines(); Rules.Hud(lines); string label = lines.ToString();
+        var lines = presentationLines;
+        lines.Clear();
+        Rules.Hud(lines);
+        string label = lines.ToString();
         if (label.Length == 0) return frame;
         if (ProductStatsText is { } statsText) label += "\n" + statsText;
         // Text textures are at most 1024 x 1024 (TEXT_OPTIONS). Keep both caps at or below 1024; the window is 1920 wide by default.

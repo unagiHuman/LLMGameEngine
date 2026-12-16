@@ -10,7 +10,8 @@ internal static partial class Program
     {
         string Shader(string name) => Path.Combine(shaders, name);
         var paths = new ForwardShaderPaths(Shader("forward.vert.spv"), Shader("hdr.frag.spv"),
-            Shader("shadow.vert.spv"), Shader("ui.vert.spv"), Shader("ui.frag.spv"), Shader("forward.frag.spv.reflection.json"));
+            Shader("shadow.vert.spv"), Shader("ui.vert.spv"), Shader("ui.frag.spv"), Shader("forward.frag.spv.reflection.json"))
+            { OverlayShaders = new(Shader("ui-overlay.vert.spv"), Shader("ui-overlay.frag.spv")) };
         var settings = new RenderPipelineSettings(1920, 1080, 1920, 1080);
         var composition = new RenderTargetCompositionBuilder();
         var source = composition.Forward("geometry", "world", "view");
@@ -32,6 +33,22 @@ internal static partial class Program
         var meshEdited = Frame();
         scene.SetMaterialColor(scene.GetMaterial("paint"), new(.15f, .7f, .3f, 1));
         var materialEdited = Frame();
+        // Same blank texture key for live and immutable UI. Only the live layer
+        // has coverage, and every submission must preserve its own revision.
+        var texture = new Texture2DAsset(1, 1, new byte[4], TextureColorSpace.Data, TextureFilter.Linear);
+        var quad = new UiImageQuad(texture, new(920, 520, 80, 40), new(0, 0, 1, 1), Vector4.One);
+        var coverage = new byte[1];
+        var hud = new UiLayer(1920, 1080, [quad]) { LiveCoverage = coverage };
+        var withHud = materialEdited.WithOverlay(hud);
+        var blank = materialEdited.WithOverlay(new UiLayer(1920, 1080, [quad]));
+        var white = new Texture2DAsset(1, 1, [255, 255, 255, 255], TextureColorSpace.Data, TextureFilter.Linear);
+        var baked = materialEdited.WithOverlay(new UiLayer(1920, 1080, [quad with { Texture = white }]));
+        RenderSceneFrame Label(byte alpha)
+        {
+            coverage[0] = alpha;
+            hud.CoverageRevision++;
+            return withHud;
+        }
         var expected = new List<byte[]>();
         nint window = NativeDemo.Create(0, "STATIC", "Local Forward frames in flight",
             0x10cf0000, 0, 0, 1280, 720, 0, 0, NativeDemo.Module(null), 0);
@@ -52,6 +69,10 @@ internal static partial class Program
                 for (int index = 1; index < expected.Count; index++)
                     Check("local-two-edit-visible-" + index, !expected[index - 1].AsSpan().SequenceEqual(expected[index]),
                         "The edits change visible coverage or color in the one-frame reference.");
+                single.Present(Label(255), "world", captureDiagnostic: true);
+                expected.Add(single.CaptureDiagnosticRgba());
+                Check("local-hud-visible", !expected[3].AsSpan().SequenceEqual(expected[4]),
+                    "A live label covers the background.");
             }
 
             var candidate = Renderer();
@@ -76,6 +97,36 @@ internal static partial class Program
                 local.BeginPresent(meshEdited, "world");
                 local.BeginPresent(materialEdited, "world");
                 CheckImage(3);
+                local.BeginPresent(Label(0), "world");
+                local.BeginPresent(Label(255), "world");
+                var pending = candidate.Resources();
+                Check("local-hud-overlap", pending.SubmittedSerial - pending.CompletedSerial == 2,
+                    "Updating coverage did not drain the previous frame.");
+                CheckImage(4);
+                local.Present(blank, "world", captureDiagnostic: true);
+                Check("local-hud-static", expected[3].AsSpan().SequenceEqual(local.CaptureDiagnosticRgba()),
+                    "A static transparent texture sharing the initial hash has no residual label.");
+                // Old hosts replace a baked text texture on every score change.
+                // Exercise both native slots, including reuse of an earlier content key.
+                local.BeginPresent(blank, "world");
+                local.BeginPresent(baked, "world");
+                CheckOverlap("local-baked-white");
+                CheckImage(4);
+                local.BeginPresent(baked, "world");
+                local.BeginPresent(blank, "world");
+                CheckOverlap("local-baked-blank");
+                CheckImage(3);
+                local.BeginPresent(Label(255), "world");
+                local.BeginPresent(blank, "world");
+                CheckOverlap("local-live-to-static");
+                CheckImage(3);
+
+                void CheckOverlap(string name)
+                {
+                    var state = candidate.Resources();
+                    Check(name, state.SubmittedSerial - state.CompletedSerial == 2,
+                        "The baked overlay changed without retiring the previous submission.");
+                }
 
                 void CheckImage(int index)
                 {

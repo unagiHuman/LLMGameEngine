@@ -82,7 +82,9 @@ public static partial class THREE
 
         private ForwardColorBlend? ReadBlend()
         {
-            if (!Enum.IsDefined(blending))
+            // Checked for every material every frame. NativeAOT can rebuild
+            // Enum.IsDefined metadata after a collection. Mode 3 is not supported.
+            if (blending is not (NoBlending or NormalBlending or AdditiveBlending or MultiplyBlending or CustomBlending))
                 throw new RenderContractException("THREE_BLEND_MODE", "Material.blending requires NoBlending, NormalBlending, AdditiveBlending, MultiplyBlending or CustomBlending.");
             if (!transparent && blending is AdditiveBlending or MultiplyBlending or CustomBlending)
                 throw new RenderContractException("THREE_BLEND_TRANSPARENCY", "Set transparent = true when using additive, multiply or custom blending.");
@@ -91,10 +93,11 @@ public static partial class THREE
                 var sourceAlpha = blendSrcAlpha ?? blendSrc;
                 var destAlpha = blendDstAlpha ?? blendDst;
                 var alphaEquation = blendEquationAlpha ?? blendEquation;
-                if (!Enum.IsDefined(blendSrc) || !Enum.IsDefined(blendDst) || !Enum.IsDefined(sourceAlpha) || !Enum.IsDefined(destAlpha) ||
+                static bool ValidFactor(BlendingFactor factor) => factor is >= ZeroFactor and <= SrcAlphaSaturateFactor;
+                if (!ValidFactor(blendSrc) || !ValidFactor(blendDst) || !ValidFactor(sourceAlpha) || !ValidFactor(destAlpha) ||
                     blendDst == SrcAlphaSaturateFactor || destAlpha == SrcAlphaSaturateFactor)
                     throw new RenderContractException("THREE_BLEND_FACTOR", "CustomBlending requires supported factors. SrcAlphaSaturateFactor is source-only.");
-                if (!Enum.IsDefined(blendEquation) || !Enum.IsDefined(alphaEquation))
+                if (blendEquation is < AddEquation or > MaxEquation || alphaEquation is < AddEquation or > MaxEquation)
                     throw new RenderContractException("THREE_BLEND_EQUATION", "CustomBlending requires AddEquation, SubtractEquation, ReverseSubtractEquation, MinEquation or MaxEquation.");
                 return new(true, Factor(blendSrc), Factor(blendDst), (ForwardBlendOperation)((int)blendEquation - 100),
                     Factor(sourceAlpha, alpha: true), Factor(destAlpha, alpha: true), (ForwardBlendOperation)((int)alphaEquation - 100));

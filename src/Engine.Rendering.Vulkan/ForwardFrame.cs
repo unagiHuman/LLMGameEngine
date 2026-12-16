@@ -354,6 +354,7 @@ public sealed unsafe partial class ForwardRenderer
         }
         var retained = selection is null ? null : PreviousRetainedPacking(scene);
         var reused = retained is { } candidate && ReferenceEquals(candidate.Order, selection!.Order) &&
+            (ReferenceEquals(candidate.Scene.Instances, scene.Instances) || scene.RetainedVersion?.TransformsOnly != true) &&
             _instancePackingSnapshots.Contains(candidate.Snapshot) ? candidate.Snapshot : null;
         if (reused is not null) _cpuInstancePackReuses++;
         else if (retained is null) reused = ReuseInstancePacking(scene, instances);
@@ -979,13 +980,20 @@ public sealed unsafe partial class ForwardRenderer
         bool namedAuthorOrder = sequence is null && _materialProgramLibrary is { IsAuthorComposition: true };
         var plan = sequence is null ? TransparentCandidates(scene, instances) : null;
         var offsets = plan?.TransparentOffsets;
-        if (offsets is { Length: 0 }) return;
-        var declarations = namedAuthorOrder
-            ? plan?.Declarations ?? scene.Instances.Select((instance, index) => (instance.ObjectId, Index: index))
-                .ToDictionary(entry => entry.ObjectId, entry => entry.Index)
-            : null;
-        if (plan is not null) plan.Declarations = declarations;
-        int count = offsets?.Length ?? ForwardGeometryVisibleCount;
+        if (offsets is { Count: 0 }) return;
+        Dictionary<uint, int>? declarations = null;
+        if (namedAuthorOrder)
+        {
+            declarations = plan?.Declarations ?? new(scene.Instances.Length);
+            if (declarations.Count != scene.Instances.Length)
+            {
+                declarations.Clear();
+                for (int i = 0; i < scene.Instances.Length; i++)
+                    declarations.Add(scene.Instances[i].ObjectId, i);
+            }
+            if (plan is not null) plan.Declarations = declarations;
+        }
+        int count = offsets?.Count ?? ForwardGeometryVisibleCount;
         for (int row = 0; row < count; row++)
         {
             int i = offsets is null ? row : offsets[row];
@@ -1072,9 +1080,10 @@ public sealed unsafe partial class ForwardRenderer
     }
 
     private List<OpaqueDrawRange> ThreeOrderedOpaqueRanges(ForwardFrameInput input, List<ForwardInstance> instances,
-        ThreeRasterSequence? sequence = null, uint mask = 0)
+        ThreeRasterSequence? sequence = null, uint mask = 0, List<OpaqueDrawRange>? destination = null)
     {
-        var ranges = new List<OpaqueDrawRange>();
+        var ranges = destination ?? _rangeScratch;
+        ranges.Clear();
         int visible = ForwardGeometryVisibleCount;
         for (int offset = 0; offset < visible;)
         {
@@ -1104,18 +1113,20 @@ public sealed unsafe partial class ForwardRenderer
                     end++;
                 }
             }
-            ranges.Add(new(offset, end - offset));
+            ranges.Add(new(offset, end - offset, first.RenderOrder));
             offset = end;
         }
 
         // Preserve the former stable row sort, including equal-depth ties. Every range
         // represents consecutive packed rows with the same render priority.
-        ranges.Sort((a, b) =>
-        {
-            int order = instances[a.Offset].RenderOrder.CompareTo(instances[b.Offset].RenderOrder);
-            return order != 0 ? order : a.Offset.CompareTo(b.Offset);
-        });
+        ranges.Sort(CompareOpaqueRanges);
         return ranges;
+    }
+
+    private static int CompareOpaqueRanges(OpaqueDrawRange a, OpaqueDrawRange b)
+    {
+        int order = a.RenderOrder.CompareTo(b.RenderOrder);
+        return order != 0 ? order : a.Offset.CompareTo(b.Offset);
     }
 
     private static string? ThreeInstanceSplitReason(ForwardMaterial material, ForwardInstance first, ForwardInstance row,
@@ -1277,7 +1288,7 @@ public sealed unsafe partial class ForwardRenderer
         _transparentBatchDeclarations.Clear();
         _orderedPremultiplied.Clear();
         var offsets = TransparentCandidates(scene, instances)?.TransparentOffsets;
-        int candidateCount = offsets?.Length ?? ForwardGeometryVisibleCount;
+        int candidateCount = offsets?.Count ?? ForwardGeometryVisibleCount;
         for (int row = 0; row < candidateCount; row++)
         {
             int i = offsets is null ? row : offsets[row];

@@ -224,6 +224,10 @@ public sealed record ForwardMaterial(string Id,Vector4 BaseColorLinear,float Met
 }
 public sealed partial record ForwardInstance(uint ObjectId,int MeshIndex,int MaterialIndex,Matrix4x4 World,bool CastShadow,string SourceEntityId)
 {
+    private Matrix4x4 world = World;
+    public Matrix4x4 World { get => world; init => world = value; }
+    internal void SetPresentationWorld(Matrix4x4 value) => world = value;
+
     /// <summary>Keep this instance in view and shadow submissions even when its bounds are outside the frustum.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool DisableFrustumCulling { get; init; }
@@ -241,6 +245,15 @@ public sealed partial record ForwardInstance(uint ObjectId,int MeshIndex,int Mat
 public sealed record ForwardCamera(Matrix4x4 ViewProjection,Vector3 Eye,Vector3 ViewDirection,bool Orthographic,
     Matrix4x4 LightViewProjection,Vector3 DirectionToLight,Vector3 LightColor,float LightIntensity,float Ambient,float Exposure)
 {
+    private Matrix4x4 viewProjection = ViewProjection;
+    private Vector3 eye = Eye, viewDirection = ViewDirection;
+    public Matrix4x4 ViewProjection { get => viewProjection; init => viewProjection = value; }
+    public Vector3 Eye { get => eye; init => eye = value; }
+    public Vector3 ViewDirection { get => viewDirection; init => viewDirection = value; }
+    private ThreeCameraFrame? pose;
+    internal void SetPresentationPose(Matrix4x4 matrix, Vector3 position, Vector3 direction, ThreeCameraFrame? frame)
+        => (viewProjection, eye, viewDirection, pose) = (matrix, position, direction, frame);
+
     [System.Text.Json.Serialization.JsonIgnore] public Vector2 JitterPixels {get;init;}
     /// <summary>Optional per-frame Forward clear color in linear RGB. Omission preserves the standard clear.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -249,7 +262,7 @@ public sealed record ForwardCamera(Matrix4x4 ViewProjection,Vector3 Eye,Vector3 
     [System.Text.Json.Serialization.JsonIgnore] internal Vector4 ViewMaterialValues {get;init;}
     /// <summary>RenderView2D.ShadowPcfRadius of the view this camera draws; null for the main view.</summary>
     [System.Text.Json.Serialization.JsonIgnore] internal int? ViewShadowPcfRadius {get;init;}
-    [System.Text.Json.Serialization.JsonIgnore] internal ThreeCameraFrame? ThreeCamera { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore] internal ThreeCameraFrame? ThreeCamera { get => pose; init => pose = value; }
     [System.Text.Json.Serialization.JsonIgnore] internal Three.THREE.TextureType? ThreeDepthType { get; init; }
     [System.Text.Json.Serialization.JsonIgnore] internal bool ThreeDisplay { get; init; }
     [System.Text.Json.Serialization.JsonIgnore] internal bool ThreeRenderOrder { get; init; }
@@ -274,7 +287,7 @@ public sealed record ForwardCamera(Matrix4x4 ViewProjection,Vector3 Eye,Vector3 
 }
 
 // PerspectiveOffset: the off-center terms (M31, M32) of a perspective projection (Three.js filmOffset / setViewOffset).
-internal sealed record ThreeCameraFrame(Matrix4x4 View, Vector4 Projection, Vector2? OrthographicOffset = null, Vector2? PerspectiveOffset = null);
+internal readonly record struct ThreeCameraFrame(Matrix4x4 View, Vector4 Projection, Vector2? OrthographicOffset = null, Vector2? PerspectiveOffset = null);
 internal sealed record ThreeRasterSequence(uint[] Masks, IReadOnlyDictionary<uint, uint> Layers)
 {
     internal ThreeAttachmentClear?[]? Clears { get; init; }
@@ -522,9 +535,19 @@ public sealed record ForwardScene(ForwardMesh[] Meshes,ForwardMaterial[] Materia
 
 // One bounded link: a missed frame can fall back to the ordinary comparisons without retaining its scene.
 internal sealed record RetainedSceneVersion(object Identity, object? Previous, RetainedSceneLayout Layout,
-    ForwardInstance[] LayoutRows, int[] MeshChanges, int[] RowChanges,
+    ForwardInstance[] LayoutRows, int[] MeshChanges, int[] RowStorage,
     Dictionary<uint, IReadOnlyList<ForwardInstanceAttribute>>? AttributeRows = null)
 {
+    private object? prior = Previous;
+    public object? Previous { get => prior; init => prior = value; }
+    private int rowCount = RowStorage.Length;
+    internal ReadOnlySpan<int> RowChanges => RowStorage.AsSpan(0, rowCount);
+    internal void SetPresentationDelta(object previous, ReadOnlySpan<int> indices)
+    {
+        prior = previous;
+        indices.CopyTo(RowStorage);
+        rowCount = indices.Length;
+    }
     internal bool TransformsOnly { get; init; }
 }
 
@@ -587,7 +610,16 @@ internal sealed class RetainedSceneLayout(ForwardInstance[] rows)
         .Select(p => p.index).ToArray();
 }
 public sealed record UiQuad(float X,float Y,float Width,float Height,Vector4 ColorLinear);
-public sealed record ForwardBinding(string RunId,string BuildHash,string CanonicalState,string StateSha256,string AssetHash,int Tick,uint SimEpoch,uint RenderEpoch);
+public sealed record ForwardBinding(string RunId,string BuildHash,string CanonicalState,string StateSha256,string AssetHash,int Tick,uint SimEpoch,uint RenderEpoch)
+{
+    private int tick = Tick;
+    public int Tick { get => tick; init => tick = value; }
+    internal void SetPresentationTick(int value)
+    {
+        if (value < 0) throw new RenderContractException("FRAME_BINDING");
+        tick = value;
+    }
+}
 public sealed record ForwardFrameInput(ForwardBinding Binding,ForwardScene Scene,string Profile,bool ShadowEnabled,bool Instanced,UiQuad[] Ui)
 {
     /// <summary>Group depth-pass draws by program and mesh. An unset override uses the authored cutout Cook policy.</summary>

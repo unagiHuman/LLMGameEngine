@@ -32,6 +32,7 @@ public sealed partial class RenderSceneBuilder
     public RenderSceneFrame BuildRetainedFrame(ForwardBinding binding, string cameraId, string? lightId = null,
         string profile = "Desktop", bool shadowEnabled = true, bool instanced = true, bool authorOrder = false)
     {
+        ReleasePresentationRows();
         ArgumentNullException.ThrowIfNull(binding);
         var options = new RetainedFrameOptions(cameraId, lightId, profile, shadowEnabled, instanced, authorOrder);
         if (retainedFrame is { } previous && previous.Options == options && !legacyBuilderValidation)

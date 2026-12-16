@@ -37,6 +37,12 @@ public sealed class InputActionSnapshot
     public InputActionState this[string action] => states.TryGetValue(action, out var value) ? value : default;
 }
 
+/// <summary>Immutable window input. The table can be shared until any state or edge changes.</summary>
+public readonly record struct InputActionValues(long Frame, IReadOnlyDictionary<string, InputActionState> Actions)
+{
+    public InputActionState this[string action] => Actions.TryGetValue(action, out var value) ? value : default;
+}
+
 /// <summary>Game-independent action aggregation. Values use Q32.32; Delta bindings retain input units.
 /// Each source/device/control has independent state. Snapshots clear edges/deltas, never held values.</summary>
 public sealed class InputActionMap
@@ -128,6 +134,13 @@ public sealed class InputActionMap
         }
     }
     public InputActionSnapshot TakeSnapshot()
+    {
+        var snapshot = TakeValues();
+        return new(snapshot.Frame, previousStates!);
+    }
+
+    /// <summary>Same immutable state and edge consumption without allocating a snapshot wrapper.</summary>
+    public InputActionValues TakeValues()
     {
         // Snapshots own immutable state. Share the table while every value and edge
         // still matches, never mutate it when clearing deltas or advancing the frame.
