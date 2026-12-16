@@ -160,6 +160,13 @@ public sealed class RenderViews
         => new(views, materials, layers, post, cube, cubeInputs, outputViews, mainLayers, retainInactive, colorSchedule)
             { inheritedContract = inheritedContract };
 
+    internal RenderViews CopyPresentationCameras()
+    {
+        var copy = (RenderViews)MemberwiseClone();
+        copy.Views = Array.AsReadOnly(Views.Select(view => view with { Camera = view.Camera with { } }).ToArray());
+        return copy;
+    }
+
     // Only a pose may change here. In particular, keep all visibility, attachment
     // and sampler declarations immutable for cached validation and queued frames.
     internal RenderViews? WithThreeCameras(ReadOnlySpan<RenderView2D> next)

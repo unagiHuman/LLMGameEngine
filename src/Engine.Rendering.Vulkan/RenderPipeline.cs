@@ -54,7 +54,12 @@ public sealed unsafe partial class ForwardRenderer
     private readonly HashSet<uint> _pipelineUsedIds=[];
     private sealed record PipelineInstanceSelection(ForwardScene Scene, float[] Displacement, bool HasBatch,
         bool HasInstanceValues, bool HasLodCrossfade, object Order, int[]? TransformSlots = null,
-        System.Runtime.CompilerServices.ConditionalWeakTable<ShadowTarget, ShadowBatchRanges>? BatchCasters = null);
+        System.Runtime.CompilerServices.ConditionalWeakTable<ShadowTarget, ShadowBatchRanges>? BatchCasters = null)
+    {
+        // CPU recording owns the current selection; only Order escapes to packing and draw plans.
+        internal ForwardScene Scene { get; set; } = Scene;
+        internal float[] Displacement { get; set; } = Displacement;
+    }
     private PipelineInstanceSelection? _pipelineInstanceSelection;
     private double[] _pipelineCpuTimings=[];
     private sealed record EffectStep(string Id,string Input,string Output,uint Mode,FsrcnnLayer? Layer=null,ColorPassDefinition? Custom=null)
@@ -512,14 +517,14 @@ public sealed unsafe partial class ForwardRenderer
             ValidateMaterialPrograms(input.Scene);
             _cpuMaterialValidations++;
         }
-        else ValidateChangedAuthorMaterialValues(input.Scene, prior.Scene);
+        else ValidateChangedAuthorMaterialValues(input.Scene, prior.Value.Scene);
         ProfileMark("pipeline-material-program-validation");
         ValidateGeneratedGeometryFrame(input);
         var view = ValidateColorView(input.Scene.Camera);
         ValidateMotionInput(input);
         ProfileMark("pipeline-view-motion-validation");
         long capacity = owned && !_fullFrameValidation ? PipelineSceneCapacity(input.Scene) : 0;
-        if (prior is null || capacity != prior.Capacity)
+        if (prior is null || capacity != prior.Value.Capacity)
         {
             if (inputBytes is null && owned && !_fullFrameValidation && input.Scene is { RetainedVersion: not null, DeviceBudget: not null })
                 inputBytes = RenderSceneBudget.OwnedInputBytes(input.Scene);
@@ -649,7 +654,7 @@ public sealed unsafe partial class ForwardRenderer
             // A local frame admitted with the accepted configuration already holds its view contract. The proof
             // stays valid only while no material was replaced and the configuration was not re-accepted since.
             if (RecordingLocalFrame && _localPipelineConfiguration is { } admitted && ownedConfiguration &&
-                ReferenceEquals(admitted, _pipelineSceneConfiguration) && admitted.MaterialRevision == _materialCacheRevision)
+                admitted.Revision == _pipelineSceneConfiguration?.Revision && admitted.MaterialRevision == _materialCacheRevision)
                 priorConfiguration = admitted;
             else
             {
@@ -774,6 +779,12 @@ public sealed unsafe partial class ForwardRenderer
             reuseSelection = false;
         int previousVisibleCount = _prepared.VisibleCount;
         if (!reuseSelection) _pipelineInstanceSelection = null;
+        else if (preparedFrame?.IsPresentation == true && ReferenceEquals(previousSelection!.Scene.Instances, cullScene.Instances))
+        {
+            // Always advance the camera reference, including a stationary tick.
+            // An older slot may be rewritten before the next camera move.
+            previousSelection.Scene = cullScene;
+        }
         else if (!ReferenceEquals(previousSelection!.Scene.Instances, cullScene.Instances))
             _pipelineInstanceSelection = previousSelection with { Scene = cullScene };
         if (!preparedMainSelection)
@@ -786,7 +797,19 @@ public sealed unsafe partial class ForwardRenderer
         // weak geometry proofs. The last accepted selection owns the only main-view rows.
         _nextSharedCull?.ClearSelection();
         var instances = _pipelineInstances;
-        if (!reuseSelection && sameSourceRows && SameVisibleOrder(instances, previousVisibleCount, _prepared))
+        if (!reuseSelection && previousSelection is not null && preparedFrame?.IsPresentation == true &&
+            (sameSourceRows || ConsecutiveRetainedDelta(previousSelection.Scene, cullScene) is { TransformsOnly: true }) &&
+            SameVisibleIds(instances, previousVisibleCount, _prepared))
+        {
+            // Transform-only edits keep the layout, but all references must follow this slot.
+            var layout = cullScene.RetainedVersion!.Layout;
+            for (int i = 0; i < instances.Count; i++)
+                instances[i] = cullScene.Instances[layout.Objects[instances[i].ObjectId]];
+            previousSelection.Scene = cullScene;
+            previousSelection.Displacement = displacementBounds;
+            _pipelineInstanceSelection = previousSelection;
+        }
+        else if (!reuseSelection && sameSourceRows && SameVisibleOrder(instances, previousVisibleCount, _prepared))
         {
             // The source order of the culled suffix is unchanged when the visible prefix is unchanged.
             _pipelineInstanceSelection = previousSelection! with { Scene = cullScene, Displacement = displacementBounds };
@@ -842,7 +865,8 @@ public sealed unsafe partial class ForwardRenderer
         InstancePackingSnapshot? viewRows = shareViewRows ? WriteInstances(input.Scene, instances, shareWithViews: true,
             selection: instanceSelection, attributeLayouts: attributeLayouts) : null;
         if (shareViewRows) ProfileScenePhase(ref sceneProfile, "main-instance-upload");
-        PrepareRenderViews(viewInput, shadow, shadowSize, displacementBounds, sharedPreparation?.Views, viewRows, ownedRows);
+        PrepareRenderViews(viewInput, shadow, shadowSize, displacementBounds, sharedPreparation?.Views, viewRows,
+            ownedRows, preparedFrame?.IsPresentation == true);
         sceneProfile = BeginSceneProfile();
         PrepareForwardCube(viewInput, shadow, shadowSize, displacementBounds, streamedViews ? viewRows : null);
         if (RecordingLocalFrame && additionalViews is not null)

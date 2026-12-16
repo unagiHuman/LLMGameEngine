@@ -21,7 +21,8 @@ public static partial class THREE
         private RenderViewMaterialInput[]? contractMaterialInputs;
         private RenderViewPostInput[]? contractPostInputs;
         private RenderCubeMaterialInput[]? contractCubeInputs;
-        private RenderViews? views;
+        private RenderViews? views, lastPresentationViews;
+        private DrawPlan? lastPresentationPlan;
         private DrawPlan? viewPlan;
         private RenderView2D[] offscreenViews = [];
         private readonly Dictionary<WebGLRenderTarget, (string Id, TargetLayout Layout)> cookedTargets = new();
@@ -486,22 +487,26 @@ public static partial class THREE
             }
         }
 
-        public RenderViews? SceneViews()
+        public RenderViews? SceneViews() => BuildViews(null);
+
+        private RenderViews? BuildViews(ThreePresentation.Slot? slot)
         {
             // A rejected frame keeps the last accepted views. Before the first accepted Update, those are
             // the views of the Cook frame (Setup), which still describe the presented scene's samplers.
-            if (frameRejected && views is not null) return views;
+            if (frameRejected && slot is null && views is not null) return views;
             int count = 0;
-            var previousViews = ReferenceEquals(viewPlan, activePlan) ? views : activePlan.ViewCache;
+            var previousViews = slot is not null ? ReferenceEquals(slot.Plan, activePlan) ? slot.Views : null :
+                ReferenceEquals(viewPlan, activePlan) ? views : activePlan.ViewCache;
+            RenderViews? result;
             uint? mainLayers = useInstanceLayers ? drawLayers[mainDraw] : null;
             var cube = SceneCube();
             bool dirty = previousViews is null || previousViews.CubeCapture != cube || previousViews.MainLayers != mainLayers || previousViews.RetainInactiveViews != retainInactiveViews ||
-                layersChanged && !previousViews.InstanceLayers.SequenceEqual(instanceLayers);
+                (layersChanged || slot is not null) && !SameLayers(previousViews.InstanceLayers, instanceLayers);
             // Membership and sampler routes are owned by the active draw plan. A new
             // camera pose can keep the contract, even though the draw needs a fresh view.
             // The cube capture is part of the contract by value (dirty compares it) and its
             // sampler readers by the plan's array, like the 2D view readers.
-            bool contractChanged = dirty || !ReferenceEquals(viewPlan, activePlan) ||
+            bool contractChanged = dirty || !ReferenceEquals(slot?.Plan ?? viewPlan, activePlan) ||
                 !ReferenceEquals(contractCubeInputs, cubeMaterialInputs) ||
                 !ReferenceEquals(contractMaterialInputs, materialViewInputs) ||
                 !ReferenceEquals(contractPostInputs, postViewInputs);
@@ -543,18 +548,32 @@ public static partial class THREE
                     (overlays ??= []).Add(new(declaration[i].Id, DrawCamera(i), commands[i].ScreenRect ?? new(0, 0, viewport.innerWidth, viewport.innerHeight),
                         Layers: useInstanceLayers ? drawLayers[i] : uint.MaxValue) { Overlay = commands[i].ScreenRect is null });
             AddSplitViews(ref overlays, useInstanceLayers);
-            if (dirty && !contractChanged && overlays is null &&
+            if (dirty && slot is null && !contractChanged && overlays is null &&
                 previousViews?.WithThreeCameras(offscreenViews.AsSpan(0, count)) is { } moved)
-                views = moved;
+                result = moved;
             else if (dirty || (previousViews?.Views.Count ?? 0) != count)
-                views = cube is not null || count > 0 || useInstanceLayers || materialViewInputs.Length > 0 || postViewInputs.Length > 0 || retainInactiveViews || activePlan.Color is not null || overlays is not null
+                result = cube is not null || count > 0 || useInstanceLayers || materialViewInputs.Length > 0 || postViewInputs.Length > 0 || retainInactiveViews || activePlan.Color is not null || overlays is not null
                     ? RenderViews.ForThree(offscreenViews.AsSpan(0, count).ToArray(), materialViewInputs, instanceLayers, postViewInputs,
                         mainLayers, retainInactiveViews, activePlan.Color, cube, cubeMaterialInputs,
                         !contractChanged && previousViews?.Views.Count == count ? previousViews.ContractIdentity : null, overlays)
                     : null;
-            else views = previousViews;
-            if (overlays is not null && views is not null && !views.OutputViews.SequenceEqual(overlays))
-                views = views.WithOutputViews(overlays);
+            else result = previousViews;
+            if (overlays is not null && result is not null && !result.OutputViews.SequenceEqual(overlays))
+                result = result.WithOutputViews(overlays);
+            if (slot is not null)
+            {
+                if (result is not null && !ReferenceEquals(result, previousViews) &&
+                    ReferenceEquals(lastPresentationPlan, activePlan) && lastPresentationViews is { } last &&
+                    overlays is null && cube is null && last.CubeCapture is null &&
+                    last.MainLayers == result.MainLayers && last.RetainInactiveViews == result.RetainInactiveViews &&
+                    last.InstanceLayers.SequenceEqual(result.InstanceLayers) &&
+                    last.MaterialInputs.SequenceEqual(result.MaterialInputs) && last.PostInputs.SequenceEqual(result.PostInputs) &&
+                    ReferenceEquals(last.ColorSchedule, result.ColorSchedule))
+                    result = last.WithThreeCameras(offscreenViews.AsSpan(0, count)) ?? result;
+                lastPresentationPlan = activePlan;
+                return lastPresentationViews = result;
+            }
+            views = result;
             viewPlan = activePlan;
             contractMaterialInputs = materialViewInputs;
             contractPostInputs = postViewInputs;
@@ -562,6 +581,13 @@ public static partial class THREE
             activePlan.ViewCache = activePlan.LayerCache is not null ? views : null;
             layersChanged = false;
             return views;
+        }
+
+        private static bool SameLayers(IReadOnlyList<RenderViewInstanceLayers> previous, RenderViewInstanceLayers[] current)
+        {
+            if (previous.Count != current.Length) return false;
+            for (int i = 0; i < current.Length; i++) if (previous[i] != current[i]) return false;
+            return true;
         }
 
         private static RenderViewColorFormat ViewFormat(WebGLRenderTarget target) => target.type switch

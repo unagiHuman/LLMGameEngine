@@ -43,7 +43,8 @@ public sealed unsafe partial class ForwardRenderer
 
     private static int[]? RigidMotionChanges(ForwardScene previous, ForwardScene current)
     {
-        if (ConsecutiveRetainedDelta(previous, current) is { } delta) return delta.RowChanges;
+        if (ConsecutiveRetainedDelta(previous, current) is { } delta)
+            return delta.RowChanges.Length == delta.RowStorage.Length ? delta.RowStorage : delta.RowChanges.ToArray();
         if (ReferenceEquals(previous.Instances, current.Instances)) return [];
 
         // Describe inputs lack a contiguous journal. Check correspondence before

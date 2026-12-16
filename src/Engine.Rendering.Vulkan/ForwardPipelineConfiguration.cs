@@ -5,10 +5,11 @@ namespace Engine.Rendering.Vulkan;
 
 public sealed unsafe partial class ForwardRenderer
 {
-    internal sealed record PipelineSceneConfiguration(ForwardScene Scene, SharedPreparationDependencies Dependencies,
+    internal readonly record struct PipelineSceneConfiguration(long Revision, ForwardScene Scene, SharedPreparationDependencies Dependencies,
         Dictionary<string, MaterialProgramBinding>? ViewBindings, long MaterialRevision, long Capacity);
 
     private PipelineSceneConfiguration? _pipelineSceneConfiguration;
+    private long _configurationRevision;
     private long _materialCacheRevision;
 
     private SharedPreparationDependencies? _lastDependencies;
@@ -171,12 +172,12 @@ public sealed unsafe partial class ForwardRenderer
             ValidateRenderViews(scene);
             return RenderViewProgramBindings(scene);
         }
-        if (prior.ViewBindings is not { Count: > 0 } oldBindings) return prior.ViewBindings;
+        if (prior.Value.ViewBindings is not { Count: > 0 } oldBindings) return prior.Value.ViewBindings;
         Dictionary<string, MaterialProgramBinding>? refreshed = null;
         for (int index = 0; index < scene.Materials.Length; index++)
         {
             var material = scene.Materials[index];
-            if (ReferenceEquals(material, prior.Scene.Materials[index]) ||
+            if (ReferenceEquals(material, prior.Value.Scene.Materials[index]) ||
                 !oldBindings.TryGetValue(material.Id, out var oldBinding)) continue;
             // The view's sampler routes are part of the contract. Keep their slots
             // and texture metadata, and replace only the accepted author uniforms.
@@ -191,17 +192,10 @@ public sealed unsafe partial class ForwardRenderer
         // Field declarations come from the same pipeline plan, and their buffers
         // keep their extent when data changes. The submission guard above still
         // applies. A live shadow or light binding has additional owner state.
-        if (owned && prior is not null && ReferenceEquals(input.Scene, prior.Scene) &&
-            ReferenceEquals(_renderViewProgramBindings, prior.ViewBindings) && prior.Capacity == capacity &&
-            prior.MaterialRevision == _materialCacheRevision && ReferenceEquals(prior.Dependencies, PipelineConfigurationDependencies(input)))
-        {
-            _pipelineSceneConfiguration = prior;
-            return;
-        }
         _pipelineSceneConfiguration = owned && CanReusePipelineConfiguration(input.Scene) &&
             (prior is not null || input.Scene.Materials.All(material =>
                 DeclaredMaterialBinding(material) is null or { Lighting: null, HasShadowBindings: false }))
-            ? new(input.Scene, PipelineConfigurationDependencies(input), _renderViewProgramBindings, _materialCacheRevision, capacity)
+            ? new(checked(++_configurationRevision), input.Scene, PipelineConfigurationDependencies(input), _renderViewProgramBindings, _materialCacheRevision, capacity)
             : null;
     }
 
@@ -226,7 +220,7 @@ public sealed unsafe partial class ForwardRenderer
     {
         ensured = null!;
         if (prior is null || _ensuredPipelineMaterials is not { } installedMaterials ||
-            !installedMaterials.Dependencies.Matches(prior.Dependencies) ||
+            !installedMaterials.Dependencies.Matches(prior.Value.Dependencies) ||
             !SamePipelineDeclarations(installedMaterials.Scene, scene)) return false;
         ensured = installedMaterials.Entries;
         for (int index = 0; index < ensured.Length; index++)

@@ -39,8 +39,18 @@ public static partial class THREE
         internal bool Overlay { get; init; }
         /// <summary>setViewport/setScissor rectangle of a screen draw (top-left pixels); null covers the screen. See ThreeViewports.cs.</summary>
         internal RenderViewportRect? ScreenRect { get; init; }
-        internal N.Matrix4x4 View { get; init; }
-        internal N.Matrix4x4 Projection { get; init; }
+        private N.Matrix4x4 view, projection;
+        internal N.Matrix4x4 View { get => view; init => view = value; }
+        internal N.Matrix4x4 Projection { get => projection; init => projection = value; }
+        internal void SetPose(N.Matrix4x4 nextView, N.Matrix4x4 nextProjection, Object3D source)
+        {
+            (view, projection) = (nextView, nextProjection);
+            var clip = N.Matrix4x4.Identity;
+            clip.M22 = -1;
+            clip.M33 = clip.M43 = .5f;
+            RenderCamera!.SetPresentationPose(view * projection * clip, source.World.Translation,
+                N.Vector3.Normalize(N.Vector3.TransformNormal(N.Vector3.UnitZ, source.World)), null);
+        }
         internal ForwardCamera? RenderCamera { get; init; }
         internal HashSet<Object3D>? Hidden { get; init; }
         /// <summary>Meshes drawn with the material they had at this render, when it differs from the frame's last assignment.</summary>
@@ -244,7 +254,22 @@ public static partial class THREE
                 ? previousCommands[slot]
                 : frozen && commands.Count < previousCommands.Count ? previousCommands[commands.Count] : null;
             ThreeDraw draw;
-            if (prior is { Hold: false, Resume: false, AttachmentGroup: null, FullscreenCopy: false,
+            // A slot owns its raw pose, including the camera. Never edit the last
+            // accepted recording or the immutable Cook declaration.
+            var rotating = frozen && presentation is not null && source is not null && clear is null && overrides is null;
+            if (rotating && presentation!.Draws.Length <= commands.Count)
+                Array.Resize(ref presentation.Draws, Math.Max(commands.Count + 1, presentation.Draws.Length * 2));
+            if (rotating && presentation!.Draws[commands.Count] is { } saved &&
+                !ReferenceEquals(saved, prior) && saved.CookIndex == slot && saved.Id == id &&
+                saved.Target == activeTarget && saved.Scene == scene && saved.Camera == camera &&
+                saved.OrthographicCamera == orthographic && saved.Material == material && saved.ClearColor == color &&
+                saved.LoadsTarget == load && saved.Overlay == (overlay || split) && saved.ScreenRect == screenRect &&
+                saved.Layout == layout && ReferenceEquals(saved.Hidden, hidden) && saved.RenderCamera!.ThreeDepthType == depthType)
+            {
+                saved.SetPose(view, projection, source!);
+                draw = saved;
+            }
+            else if (!rotating && prior is { Hold: false, Resume: false, AttachmentGroup: null, FullscreenCopy: false,
                     QuadSamplers: null, QuadValues: null, Materials: null, Clear: null } &&
                 prior.CookIndex == slot && prior.Id == id && prior.Target == activeTarget && prior.Scene == scene &&
                 prior.Camera == camera && prior.OrthographicCamera == orthographic && prior.Material == material &&
@@ -266,6 +291,7 @@ public static partial class THREE
                     LoadsTarget = load, Overlay = overlay || split, ScreenRect = screenRect, OrthographicCamera = orthographic,
                     Hidden = hidden, Layout = layout, Materials = overrides, View = view, Projection = projection, RenderCamera = renderCamera
                 };
+                if (rotating) presentation!.Draws[commands.Count] = draw;
             }
             if (scene is not null && Object3D.BeforeRenderCount != 0) CallRenderCallbacks(scene, (Object3D?)camera ?? orthographic!, draw.Hidden, before: true);
             commands.Add(draw);

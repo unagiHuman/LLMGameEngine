@@ -78,7 +78,7 @@ public sealed class RenderStorageBuffer
 {
     internal ColorPipelineBuilder Owner {get;}
     internal string Id {get;}
-    public string ResourceId=>"user-buffer-"+Id;
+    public string ResourceId { get; }
     public RenderBufferExtent Extent {get;}
     public RenderBufferUsage Usage {get;}
     public RenderResourceLifetime Lifetime {get;}
@@ -104,7 +104,7 @@ public sealed class RenderStorageBuffer
     internal TextureFilter GlslPostFilter { get; set; } = TextureFilter.Nearest;
     internal TextureAddress GlslPostAddress { get; set; } = TextureAddress.Clamp;
     internal RenderStorageBuffer(ColorPipelineBuilder owner,string id,RenderBufferExtent extent,RenderBufferUsage usage,RenderResourceLifetime lifetime,RenderBufferFormat format)
-    {Owner=owner;Id=id;Extent=extent;Usage=usage;Lifetime=lifetime;Format=format;}
+    {Owner=owner;Id=id;ResourceId="user-buffer-"+id;Extent=extent;Usage=usage;Lifetime=lifetime;Format=format;}
 }
 public sealed partial class ColorPipelineBuilder
 {

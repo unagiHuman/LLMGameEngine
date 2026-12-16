@@ -15,7 +15,7 @@ public sealed unsafe partial class ForwardRenderer
         => a.ObjectId == b.ObjectId && a.MaterialIndex == b.MaterialIndex && a.CastShadow == b.CastShadow &&
             a.ReceiveShadow == b.ReceiveShadow;
 
-    private static bool SameRowAssignments(int[] rows, ForwardScene prior, ForwardScene scene)
+    private static bool SameRowAssignments(ReadOnlySpan<int> rows, ForwardScene prior, ForwardScene scene)
     {
         foreach (int i in rows)
             if (!SameAssignment(prior.Instances[i], scene.Instances[i])) return false;
