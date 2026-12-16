@@ -247,7 +247,7 @@ public sealed unsafe partial class ForwardRenderer
         foreach(var cube in input.Scene.EnvironmentCubes())Text(cube.ContentSha256);
         return hash.GetHashAndReset();
     }
-    private string? TemporalDiscontinuity(ForwardFrameInput input,byte[]? appearance,string? taaViewReset)
+    private string? TemporalDiscontinuity(ForwardFrameInput input,string? taaViewReset)
     {
         bool scoped=_pipelinePaths?.ColorPipeline?.UsesViewHistory==true;
         // Effect state belongs to the accepted binding/correspondence. A manual Camera cut must
@@ -259,9 +259,7 @@ public sealed unsafe partial class ForwardRenderer
             ||scoped&&TemporalTransparentCamera is {} previousCamera&&input.Scene.Camera.Orthographic!=previousCamera.Orthographic)
             return "projection-mode-change";
         if(!scoped&&TemporalGeometryDiscontinuity(input) is {} geometryReason)return geometryReason;
-        if(taaViewReset is not null)return taaViewReset;
-        if(appearance is not null&&TemporalAppearancePrevious is {} oldAppearance&&!appearance.AsSpan().SequenceEqual(oldAppearance))return "appearance-change";
-        return null;
+        return taaViewReset;
     }
     private string? TemporalBindingDiscontinuity(ForwardFrameInput input)
     {

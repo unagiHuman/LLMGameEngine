@@ -399,7 +399,10 @@ public sealed partial class RenderAuthoringBuilder
         var parameter = pass.Program!.Parameters.SingleOrDefault(p => p.Name == name);
         if (parameter is null || parameter.Kind != "uniform" || parameter.Semantic != ShaderSemantic.None
             || (numeric ? parameter.Type is not (ShaderValueType.Float or ShaderValueType.Float2 or ShaderValueType.Float3 or ShaderValueType.Float4) : parameter.Type != ShaderValueType.Float))
-            throw new RenderContractException(numeric ? "AUTHORING_NUMERIC_HISTORY_INPUT_UNIFORM" : "AUTHORING_HISTORY_CLOCK_UNIFORM");
+            throw new RenderContractException(numeric ? "AUTHORING_NUMERIC_HISTORY_INPUT_UNIFORM" : "AUTHORING_HISTORY_CLOCK_UNIFORM",
+                numeric
+                    ? $"Pass '{passId}': omit NumericHistoryInput(\"{passId}\", \"{name}\") or bind '{name}' as a semantic-None float or vec2/3/4 in a Compute pass sampling numeric History."
+                    : $"Pass '{passId}': omit HistoryClock(\"{passId}\", \"{name}\") to keep ordinary inputs, or bind '{name}' as a separate semantic-None float. Authored History persists across value changes.");
         if (numeric)
         {
             if (pass.Kind != "compute" || pass.OutputSpace != ShaderSemantic.None) throw new RenderContractException("AUTHORING_NUMERIC_HISTORY_INPUT_COMPUTE_REQUIRED");

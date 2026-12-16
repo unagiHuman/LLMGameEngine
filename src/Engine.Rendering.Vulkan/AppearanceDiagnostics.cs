@@ -184,26 +184,22 @@ public sealed unsafe partial class ForwardRenderer
             return _lastChangedAppearanceKeys!;
         return _lastChangedAppearanceKeys = changes.ToArray();
     }
-    private (string Description, bool ResetHistory) DescribeAppearanceHistory(bool viewOnly,bool preserveTaa,bool taaOnly)
+    private string DescribeTaaReset()
     {
         var reset=new List<string>();
         var kept=new List<string>();
         foreach(var history in _colorHistories.Values.OrderBy(h=>h.Id,StringComparer.Ordinal))
         {
             string label=$"{(history.Space==ShaderSemantic.None?"numeric":"color")} history '{history.Id}'";
-            if(ShouldResetColorHistory(history,viewOnly,appearanceOnly:true,preserveTaa,taaOnly))reset.Add(label);
-            else kept.Add(history.PreserveTaaOnValueChange?$"{label} (Forward TAA)":$"{label} ({history.ResetScope})");
+            if(_privateTaaHistories.Contains(history))reset.Add($"{label} (Forward TAA)");
+            else kept.Add($"{label} ({history.ResetScope})");
         }
-        if(_usesMotion)
-        {
-            if(preserveTaa)kept.Add("TAA motion History");
-            else reset.Add("motion History");
-        }
-        return ($"reset: {(reset.Count==0?"none":string.Join(", ",reset))}; kept: {(kept.Count==0?"none":string.Join(", ",kept))}", reset.Count != 0);
+        if(_usesMotion)reset.Add("TAA motion History");
+        return $"reset: {string.Join(", ",reset)}; kept: {(kept.Count==0?"none":string.Join(", ",kept))}";
     }
 
     private void CommitAppearanceDiagnostics(Dictionary<string,AppearanceDetail> current,string[]? causes,
-        (string Description, bool ResetHistory)? history,bool? taaPreserved)
+        string? history,bool? taaPreserved)
     {
         _completedAppearanceDetails=current;
         if(causes is null)
@@ -216,21 +212,21 @@ public sealed unsafe partial class ForwardRenderer
         }
         string cause = _lastAppearanceCause is not null && ReferenceEquals(causes, _appearanceResetObservation?.Causes)
             ? _lastAppearanceCause : string.Join(", ", causes);
-        var change=history.GetValueOrDefault();
-        bool resetHistory=change.ResetHistory;
+        bool resetHistory=history is not null;
         _appearanceResetFrames=cause==_lastAppearanceCause&&taaPreserved==_lastAppearanceTaaPreserved&&resetHistory==_lastAppearanceResetHistory
             ?_appearanceResetFrames+1:1;
         _lastAppearanceCause=cause;_lastAppearanceTaaPreserved=taaPreserved;_lastAppearanceResetHistory=resetHistory;
         string? warning=resetHistory && _appearanceResetFrames>=30
-            ? $"appearance-change: {change.Description}. {_appearanceResetFrames} consecutive frames; changed inputs: {cause}. For continuous inputs use HistoryClock, NumericHistoryInputUniform or View input as applicable, or explicitly select PreserveAppearance for independent History."
+            ? $"appearance-change: {history}. {_appearanceResetFrames} consecutive frames; changed inputs: {cause}. " +
+              (PreservesTaaAppearance
+                ? "Keep the TAA producer, material programs and resource bindings stable. Animate their uniform values instead."
+                : "For continuous value changes set AppearancePolicy = ForwardTaaAppearancePolicy.PreserveOnValueChange on ForwardTemporalAntialiasingSettings.")
             : null;
-        if(warning is not null&&UsesForwardTaa&&!PreservesTaaAppearance)
-            warning+=" To retain Forward TAA across value-only changes, set AppearancePolicy to ForwardTaaAppearancePolicy.PreserveOnValueChange.";
         _appearanceResetObservation=new(causes,_appearanceResetFrames,warning){TaaHistoryPreserved=taaPreserved};
         // A change that resets no History loses nothing; keep it inspectable but off stderr so value-updating scenes stay quiet.
         if(!resetHistory)return;
         // One line per new cause keeps the 30-frame warning visible instead of repeating the same cause every frame.
-        if(_appearanceResetFrames==1)Console.Error.WriteLine($"[render] appearance-change: {change.Description}. Changed inputs: {cause}");
+        if(_appearanceResetFrames==1)Console.Error.WriteLine($"[render] appearance-change: {history}. Changed inputs: {cause}");
         if(warning is not null&&(_appearanceResetFrames==30||_appearanceResetFrames>30&&_appearanceResetFrames%600==0))Console.Error.WriteLine("[render warning] "+warning);
     }
     public RenderAppearanceResetObservation? InspectAppearanceReset()

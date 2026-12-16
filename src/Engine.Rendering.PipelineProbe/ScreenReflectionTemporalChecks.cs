@@ -153,19 +153,21 @@ internal static partial class Program
                 Check("reflection-point-rigid-source", (int)metric["independentMatchedPointsAccepted"] > 100 && session.InspectRenderMotion() is { MatchedObjects: 9, ReprojectionValid: true }, "Source, receiver and Camera share a rigid translation; valid corresponding points retain history.");
                 PngCapture.Write(Path.Combine(output, "rigid-incident.png"), rigidCapture.ColorRgba, HybridWidth, HybridHeight);
                 var before = session.InspectColorHistory(); fixture.Builder.SetMaterialUniform(fixture.Builder.GetMaterial("red"), "radiance", new Vector3(.1f, 2.4f, .25f)); scene = fixture.Frame(5, sceneShift: new(.04f, 0, 0)); _ = session.Capture(scene.ToForwardFrameInput());
-                Check("reflection-point-material-change-cold", session.InspectColorHistory().All(h => h.Frames == 1 && h.Generation > before[0].Generation && h.ResetReason == "appearance-change")
-                    && ReflectionPointRead(session, r) is var changed && changed.Filtered.SequenceEqual(changed.Resolved), "Accepted Material emission Uniform change resets stale derived caches without a manual cut.");
+                Check("reflection-point-material-change-warm", session.InspectColorHistory().All(h =>
+                    before.Single(previous => previous.Id == h.Id) is var prior && h.Generation == prior.Generation && h.Frames == prior.Frames + 1),
+                    "A material emission edit advances the existing reflection histories.");
                 _ = session.Capture(fixture.Frame(6, sceneShift: new(.04f, 0, 0)).ToForwardFrameInput()); before = session.InspectColorHistory(); var beforeLightResources = session.Resources(); int cooks = cooker.CookCount;
                 var light = r.Lighting.WithLighting(new([RenderLight.Directional("sun", new(.4f, 1, .25f), Vector3.One, 2.2f)])); job.SetDeferredLighting(session, session.Revision, light);
                 var afterSetterResources = session.Resources();
                 Check("reflection-point-light-values-no-cook", afterSetterResources.Created == beforeLightResources.Created && afterSetterResources.Live == beforeLightResources.Live
                     && afterSetterResources.AllocationBytes == beforeLightResources.AllocationBytes && cooker.CookCount == cooks,
                     "Light setter reuses native resources; Created=" + beforeLightResources.Created + "->" + afterSetterResources.Created + "; Cook=" + cooks + "->" + cooker.CookCount + ".");
+                session.ResetTemporalHistory("reflection-light-cut");
                 scene = fixture.Frame(7, sceneShift: new(.04f, 0, 0)); _ = session.Capture(scene.ToForwardFrameInput()); var lit = ReflectionPointRead(session, r);
                 var afterLightResources = session.Resources(); var afterLightHistory = session.InspectColorHistory();
-                Check("reflection-point-light-change-cold", afterLightHistory.All(h => h.Frames == 1 && h.Generation > before[0].Generation && h.ResetReason == "appearance-change")
+                Check("reflection-point-light-change-cold", afterLightHistory.All(h => h.Frames == 1 && h.Generation > before[0].Generation && h.ResetReason == "reflection-light-cut")
                     && lit.Filtered.SequenceEqual(lit.Resolved) && afterLightResources.Live == beforeLightResources.Live && afterLightResources.AllocationBytes == beforeLightResources.AllocationBytes && cooker.CookCount == cooks,
-                    "Accepted Light resets stale incident History; temporary reset seed is recovered. Created=" + beforeLightResources.Created + "->" + afterLightResources.Created
+                    "An explicit light cut resets incident History; temporary reset seed is recovered. Created=" + beforeLightResources.Created + "->" + afterLightResources.Created
                     + "; Live=" + beforeLightResources.Live + "->" + afterLightResources.Live + "; Allocation=" + beforeLightResources.AllocationBytes + "->" + afterLightResources.AllocationBytes
                     + "; Cook=" + cooks + "->" + cooker.CookCount + "; History=" + string.Join(",", afterLightHistory.Select(h => h.Id + ":" + h.Frames + "/" + h.Generation + "/" + h.ResetReason)));
                 scene = fixture.Frame(8, sceneShift: new(.04f, 0, 0)); _ = session.Capture(scene.ToForwardFrameInput());

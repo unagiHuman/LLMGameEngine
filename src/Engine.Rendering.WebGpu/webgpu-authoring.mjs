@@ -662,10 +662,11 @@ class Owner {
       if(this.frameHistoryReset?.has(r.id)){r.generation++;r.frames=0;r.resetReason=this.frameResetReason;}
       r.frames++;r.valid=true;
     }
-    const causes=motion?.observation.resetReason==='appearance-change'?motion.appearanceCauses:[...(this.pendingAppearanceCauses||[])].sort();
+    // Value updates are observable, but only explicit resets and discontinuities
+    // discard authored History. WebGPU has no private Forward TAA pair.
+    const causes=motion?.appearanceCauses??[...(this.pendingAppearanceCauses||[])].sort();
     if(causes.length){const key=causes.join(', ');this.appearanceResetFrames=this.lastAppearanceCause===key?(this.appearanceResetFrames||0)+1:1;this.lastAppearanceCause=key;
-      const warning=this.appearanceResetFrames>=30?`${key} has reset History for ${this.appearanceResetFrames} consecutive frames. For continuous inputs use NumericHistoryInputUniform or View input; PreserveAppearance is unsupported on WebGPU.`:null;
-      this.appearanceResetObservation={causes,consecutiveFrames:this.appearanceResetFrames,warning};console.info('[render] appearance-change: '+key);if(this.appearanceResetFrames===30)console.warn('[render warning] '+warning);
+      this.appearanceResetObservation={causes,consecutiveFrames:this.appearanceResetFrames,warning:null};
     }else{this.lastAppearanceCause=null;this.appearanceResetFrames=0;}
     this.pendingAppearanceCauses=null;this.pendingHistoryReset=null;
   }
@@ -677,7 +678,6 @@ class Owner {
     if((p.recipe.historyClocks||[]).includes(name)||(p.recipe.numericHistoryInputs||[]).includes(name))return;
     if(this.motionTable)return; // Compare appearance against the last successful frame.
     (this.pendingAppearanceCauses??=new Set()).add('pass '+id+' uniform '+name);
-    this.resetHistory(this.histories.some(r=>r.definition.resetScope==='View'),'appearance-change');
   }
   group(pass,pipeline=pass.pipeline,bindings=pass.metadata.artifact.bindings,upload=true) {
     const m=pass.metadata,r=pass.recipe;
@@ -847,7 +847,7 @@ export class WebGpuAuthoringRenderer extends WebGpuRenderer {
     }
     const pending=owner.pendingHistoryReset,reset=owner.frameHistoryReset,reason=owner.frameResetReason,oldCauses=owner.pendingAppearanceCauses;
     for(const [p,values] of staged)p.uniforms=values;
-    if(appearance&&!owner.motionTable){const viewOnly=owner.histories.some(r=>r.definition.resetScope==='View');if(!pending||!viewOnly){owner.pendingHistoryReset={reason:'appearance-change',viewOnly};owner.pendingAppearanceCauses=new Set([...(oldCauses||[]),...appearanceCauses]);}}
+    if(appearance&&!owner.motionTable)owner.pendingAppearanceCauses=new Set([...(oldCauses||[]),...appearanceCauses]);
     try{
       for(const w of lightWrites)this.device.queue.writeBuffer(w.buffer,0,w.bytes);
       const result=await this.drawOwned(owner,frame,present,null,meshUpdates);

@@ -38,8 +38,8 @@ public sealed record ColorHistoryInspection(string Id,string Resource,string Sou
 {[System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]public RenderBufferExtent Extent {get;init;}
 [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]public RenderHistoryResetScope ResetScope {get;init;}
 [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]public RenderHistoryAppearanceScope AppearanceScope {get;init;}}
-/// <summary>Shared preserves the original all-History reset contract. View is an explicit camera/appearance cache;
-/// run, owner, render identity and simulation discontinuities still reset every scope.</summary>
+/// <summary>All authored scopes retain values across appearance edits. View participates in camera-only resets.
+/// PreserveAppearance remains readable for existing plans. Run, owner, render identity and simulation discontinuities reset every scope.</summary>
 public enum RenderHistoryResetScope { Shared=0, View=1, PreserveAppearance=2 }
 public sealed record RenderComputeOutputInspection(string Name,string Resource);
 internal sealed record ComputePairBindingDefinition(string FirstName,string SecondName,string SecondResource)
@@ -253,7 +253,7 @@ public sealed partial class ColorPipelinePlan
         {
             if(pass.Kind!="compute"||pass.OutputSpace!=ShaderSemantic.None||pass.Shader is null)
                 throw new RenderContractException("NUMERIC_HISTORY_INPUT_COMPUTE_REQUIRED");
-            _=ColorPipelineBuilder.ValidateNumericHistoryInputUniforms(pass.Shader.Program,pass.NumericHistoryInputUniforms);
+            _=ColorPipelineBuilder.ValidateNumericHistoryInputUniforms(pass.Shader.Program,pass.NumericHistoryInputUniforms,pass.Id);
             if(pass.NumericHistoryInputUniforms.Intersect(pass.HistoryClockUniforms,StringComparer.Ordinal).Any())
                 throw new RenderContractException("NUMERIC_HISTORY_INPUT_CLOCK_OVERLAP");
             if(!pass.Samples.Values.Any(s=>s.Kind=="storageBuffer"&&s.HistoryHandle?.ColorSpace==ShaderSemantic.None
@@ -302,7 +302,7 @@ public sealed partial class ColorPipelineBuilder
     public RenderHistory NumericHistory(string id,Vector4 initial=default)=>CreateHistory(id,ShaderSemantic.None,initial,RenderBufferExtent.Render);
     /// <summary>Explicit same-extent RGBA32 numerical history. RenderLevel uses ceil(render/2^level); the matching retained producer is stored after a completed frame.</summary>
     public RenderHistory NumericHistory(string id,RenderBufferExtent extent,Vector4 initial=default)=>CreateHistory(id,ShaderSemantic.None,initial,extent);
-    /// <summary>Opt in an owned History to camera/appearance-only reset. Numerical state inputs cannot read View histories.</summary>
+    /// <summary>Select View for camera cuts. All authored scopes keep History across value changes.</summary>
     public void HistoryResetScope(RenderHistory history,RenderHistoryResetScope scope)
     {if(history is null||history.Owner!=this)throw new RenderContractException("COLOR_PLAN_OWNER");if(!Enum.IsDefined(scope))throw new RenderContractException("COLOR_HISTORY_RESET_SCOPE");history.ResetScope=scope;}
     private RenderHistory CreateHistory(string id,ShaderSemantic space,Vector4 initial,RenderBufferExtent extent)
@@ -338,7 +338,7 @@ public sealed partial class ColorPipelineBuilder
         }
         var pass=passes[index];
         if(pass.NumericHistoryInputUniforms.Contains(uniformName,StringComparer.Ordinal))
-            throw new RenderContractException("NUMERIC_HISTORY_INPUT_CLOCK_OVERLAP");
+            throw OverlappingHistoryInput(passId,uniformName);
         var clocks=ValidateHistoryClockUniforms(pass.Shader!.Program,pass.HistoryClockUniforms.Append(uniformName),pass.Id);
         passes[index]=pass with{HistoryClockUniforms=clocks};
     }
@@ -352,7 +352,12 @@ public sealed partial class ColorPipelineBuilder
     }
     internal static RenderContractException InvalidHistoryClock(string passId,string name,string reason,string bindingName)
         => new("COLOR_HISTORY_CLOCK_UNIFORM",
-            $"Pass '{passId}', clock '{name}': {reason}. Bind a scalar float with graph.Uniform<ShaderFloat>(\"{bindingName}\") and semantic None; a packed vec4 cannot be a clock.");
+            $"Pass '{passId}', clock '{name}': {reason}. Remove HistoryClock(\"{passId}\", \"{name}\") to keep ordinary uniforms, including packed vectors. Authored History persists automatically. " +
+            $"For an explicit clock, bind a separate scalar float with graph.Uniform<ShaderFloat>(\"{bindingName}\") (semantic None) and call targets.HistoryClock(\"{passId}\", \"{bindingName}\") after declaring the pass.");
+
+    private static RenderContractException OverlappingHistoryInput(string passId,string name)
+        => new("NUMERIC_HISTORY_INPUT_CLOCK_OVERLAP",
+            $"Pass '{passId}', uniform '{name}': remove the duplicate role. Use HistoryClock for a scalar time or NumericHistoryInput for numeric state. Neither is needed to retain authored History.");
 
     internal static string[] ValidateHistoryClockUniforms(ShaderProgram program,IEnumerable<string> names,string passId)
     {
@@ -370,7 +375,7 @@ public sealed partial class ColorPipelineBuilder
                 { Semantic: not ShaderSemantic.None } => $"has semantic {parameter.Semantic}, expected None",
                 _ => null
             };
-            if(reason is not null)throw InvalidHistoryClock(passId,name,reason,name);
+            if(reason is not null)throw InvalidHistoryClock(passId,name,reason,parameter is null ? name : name+"Time");
         }
         return clocks.OrderBy(n=>n,StringComparer.Ordinal).ToArray();
     }
@@ -388,17 +393,20 @@ public sealed partial class ColorPipelineBuilder
     {
         int index=passes.FindIndex(p=>p.Id==passId);
         if(index<0||passes[index].Shader is null||passes[index].Kind!="compute"||passes[index].OutputSpace!=ShaderSemantic.None)
-            throw new RenderContractException("NUMERIC_HISTORY_INPUT_COMPUTE_REQUIRED");
+            throw new RenderContractException("NUMERIC_HISTORY_INPUT_COMPUTE_REQUIRED",
+                $"Remove NumericHistoryInput(\"{passId}\", \"{uniformName}\") for ordinary uniforms. This role requires the inspected user- ID of a declared numerical Compute pass.");
         var pass=passes[index];
         if(!pass.Samples.Values.Any(s=>s.Kind=="storageBuffer"&&s.HistoryHandle?.ColorSpace==ShaderSemantic.None))
-            throw new RenderContractException("NUMERIC_HISTORY_INPUT_SAMPLE_REQUIRED");
+            throw new RenderContractException("NUMERIC_HISTORY_INPUT_SAMPLE_REQUIRED",
+                $"Pass '{passId}' must sample NumericHistory to mark '{uniformName}' as state. Remove NumericHistoryInput(\"{passId}\", \"{uniformName}\") to keep it as an ordinary uniform.");
         if(pass.NumericHistoryInputUniforms.Contains(uniformName,StringComparer.Ordinal))
-            throw new RenderContractException("NUMERIC_HISTORY_INPUT_DUPLICATE");
+            throw new RenderContractException("NUMERIC_HISTORY_INPUT_DUPLICATE",
+                $"Declare NumericHistoryInput(\"{passId}\", \"{uniformName}\") at most once.");
         if(pass.HistoryClockUniforms.Contains(uniformName,StringComparer.Ordinal))
-            throw new RenderContractException("NUMERIC_HISTORY_INPUT_CLOCK_OVERLAP");
-        passes[index]=pass with{NumericHistoryInputUniforms=ValidateNumericHistoryInputUniforms(pass.Shader!.Program,pass.NumericHistoryInputUniforms.Append(uniformName))};
+            throw OverlappingHistoryInput(passId,uniformName);
+        passes[index]=pass with{NumericHistoryInputUniforms=ValidateNumericHistoryInputUniforms(pass.Shader!.Program,pass.NumericHistoryInputUniforms.Append(uniformName),passId)};
     }
-    internal static string[] ValidateNumericHistoryInputUniforms(ShaderProgram program,IEnumerable<string> names)
+    internal static string[] ValidateNumericHistoryInputUniforms(ShaderProgram program,IEnumerable<string> names,string passId)
     {
         var inputs=names.ToArray();
         if((program.Capacity!=ShaderCapacity.DeviceBudget&&inputs.Length>64)||inputs.Distinct(StringComparer.Ordinal).Count()!=inputs.Length)
@@ -409,7 +417,9 @@ public sealed partial class ColorPipelineBuilder
         {
             var parameter=program.Parameters.SingleOrDefault(p=>p.Name==name);
             if(parameter is null||parameter.Kind!="uniform"||parameter.Type is not(ShaderValueType.Float or ShaderValueType.Float2 or ShaderValueType.Float3 or ShaderValueType.Float4)||parameter.Semantic!=ShaderSemantic.None)
-                throw new RenderContractException("NUMERIC_HISTORY_INPUT_UNIFORM");
+                throw new RenderContractException("NUMERIC_HISTORY_INPUT_UNIFORM",
+                    $"Pass '{passId}', uniform '{name}': remove NumericHistoryInput(\"{passId}\", \"{name}\") to keep ordinary inputs. " +
+                    $"For explicit numerical state, bind '{name}' as float or vec2/3/4 with semantic None on a Compute pass sampling NumericHistory, or use builder.NumericHistoryInputUniform(\"{name}\", initialValue) when constructing that shader.");
         }
         return inputs.OrderBy(n=>n,StringComparer.Ordinal).ToArray();
     }

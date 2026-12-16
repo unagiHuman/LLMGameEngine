@@ -23,7 +23,7 @@ public sealed record TemporalSurfaceHistoryOptions
     public float DeviceDepthTolerance { get; init; } = .002f;
     /// <summary>The author threshold is never relaxed. Octahedral quantization subtracts a .003 dot margin; above .997 no donor is accepted.</summary>
     public float NormalCosThreshold { get; init; } = .8f;
-    /// <summary>AllAppearance is the existing reset contract. TransparentLayer is an explicit, structural selection for transparent recipes only.</summary>
+    /// <summary>Select appearance inputs for diagnostics. TransparentLayer is an explicit, structural selection for transparent recipes only.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public RenderHistoryAppearanceScope AppearanceScope { get; init; }
     internal void Validate()
@@ -64,7 +64,7 @@ public sealed class TemporalSurfaceHistoryComposition
         Parameters = new ReadOnlyDictionary<string, RenderShaderParameter<ShaderFloat>>(parameters); Options = options;
         CurrentLayer = currentLayer; ResolvedLayer = resolvedLayer; CurrentLayerImage = currentLayerImage;
     }
-    /// <summary>Return a same-IR resolve definition. Accepted changes follow the existing conservative appearance History reset policy.</summary>
+    /// <summary>Return a same-IR resolve definition. Value edits retain authored History.</summary>
     public RenderShaderDefinition WithOptions(TemporalSurfaceHistoryOptions options)
     {
         ArgumentNullException.ThrowIfNull(options); options.Validate();

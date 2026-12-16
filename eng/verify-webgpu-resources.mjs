@@ -481,9 +481,9 @@ try {
       &&numeric.frames===1&&viewHistory.frames===1&&!owner.pendingHistoryReset);
     await draw();check('geometry-motion-success-adopts-new-incarnation-and-warms',owner.motionObservation.valid&&numeric.frames===2&&numeric.generation===2&&owner.motionPrevious.objects[0].motionIdentity==='fixed-grid:2');
     owner.setUniform('lighting','gain',[2]);await draw();
-    check('geometry-motion-appearance-cut-preserves-numeric-vertices',owner.motionObservation.resetReason==='appearance-change'&&numeric.generation===2&&numeric.frames===3&&viewHistory.generation===3&&viewHistory.frames===1);
+    check('geometry-motion-appearance-keeps-both-histories',owner.motionObservation.valid&&numeric.generation===2&&numeric.frames===3&&viewHistory.generation===2&&viewHistory.frames===3);
     await draw();host.resetViewHistory('camera-cut');await draw();
-    check('geometry-motion-explicit-view-cut-preserves-numeric-history',owner.motionObservation.resetReason==='camera-cut'&&numeric.generation===2&&viewHistory.generation===4
+    check('geometry-motion-explicit-view-cut-preserves-numeric-history',owner.motionObservation.resetReason==='camera-cut'&&numeric.generation===2&&viewHistory.generation===3
       &&sampleBinding(fake.executions.find(e=>e.label===motionId),'storageBuffer').buffer!==numeric.initial);
     await draw();frame.instances[0].sourceEntityId='grid-replacement';await draw();
     check('geometry-motion-source-replacement-invalidates-all-correspondence',owner.motionObservation.resetReason==='geometry-correspondence-change'&&numeric.generation===3&&numeric.frames===1&&!owner.motionObservation.valid);
@@ -1048,7 +1048,7 @@ try {
       try{await host.drawUpdate(frame,[{passId:'lighting',name:'intensity',values:[baseIntensity+.01]}],false);}catch(e){error=e.message;}finally{owner.receiptValid=async()=>{};}
       check('game-batch-failure-preserves-history-bytes-uniforms-and-budgets/'+failure,!!error&&held(before),error);
       await host.drawUpdate(frame,[{passId:'lighting',name:'intensity',values:[baseIntensity+.01]}],false);
-      check('game-batch-retry-commits-reset-once/'+failure,owner.frames===before.frames+1&&owner.generation===before.generation+1&&owner.histories.every(h=>h.frames===1&&h.resetReason==='appearance-change')&&pass.uniforms.intensity[0]===baseIntensity+.01&&host.owned.size===before.owned);
+      check('game-batch-retry-advances-history-once/'+failure,owner.frames===before.frames+1&&owner.generation===before.generation&&owner.histories.every(h=>h.frames===before.frames+1)&&pass.uniforms.intensity[0]===baseIntensity+.01&&host.owned.size===before.owned);
       // Change appearance on the next iteration as well.
       await host.drawUpdate(frame,[{passId:'lighting',name:'intensity',values:[baseIntensity]}],false);
     }

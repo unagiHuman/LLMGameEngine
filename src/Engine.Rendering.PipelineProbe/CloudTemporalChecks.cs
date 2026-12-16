@@ -142,9 +142,10 @@ internal static partial class Program
                 finally { restored.Dispose(); report.Teardowns.Add(restored.Resources()); }
             }
             var appearanceCamera = scene.Camera with { LightIntensity = scene.Camera.LightIntensity + .1f };
+            session.ResetTemporalHistory("cloud-light-cut");
             _ = session.Draw(input with { Scene = input.Scene with { Camera = appearanceCamera } });
-            Check("cloud-temporal-lighting-change-resets", session.InspectColorHistory().All(h => h.ResetReason == "appearance-change")
-                && session.ReadPipelineTensor(temporal.Decision.ResourceId).Where((_, i) => i % 4 == 2).All(v => v == 0f), "Accepted lighting change conservatively resets S/T, anchors and Camera history together.");
+            Check("cloud-temporal-explicit-light-cut", session.InspectColorHistory().All(h => h.ResetReason == "cloud-light-cut")
+                && session.ReadPipelineTensor(temporal.Decision.ResourceId).Where((_, i) => i % 4 == 2).All(v => v == 0f), "An explicit light cut resets S/T, anchors and Camera history together.");
             var changed = Apply("cloud-temporal-medium-change", CloudLutMedium with { Coverage = .4f, SolarIrradiance = CloudLutMedium.SolarIrradiance * 1.5f });
             Check("cloud-temporal-medium-change-cold", changed.Applied && session.ReadPipelineTensor(cloud!.Temporal!.Decision!.ResourceId).Where((_, i) => i % 4 == 2).All(v => v == 0f),
                 "Complete optical-medium and solar update accepts one new declaration with cold histories.");
