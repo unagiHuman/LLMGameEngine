@@ -442,6 +442,8 @@ public static partial class RenderSceneDocumentJson
         bool hasCoverage = value.TryGetProperty("alphaToCoverage", out var coverage);
         if (hasWireframe) fields = [.. fields, "wireframe"];
         if (hasCoverage) fields = [.. fields, "alphaToCoverage"];
+        bool hasThreeCoverage = value.TryGetProperty("threeAlphaToCoverage", out var threeCoverage);
+        if (hasThreeCoverage) fields = [.. fields, "threeAlphaToCoverage"];
         bool hasStencil = value.TryGetProperty("stencil", out var stencil);
         bool hasColorWrite = value.TryGetProperty("colorWrite", out var colorWrite);
         if (hasStencil) fields = [.. fields, "stencil"];
@@ -472,6 +474,7 @@ public static partial class RenderSceneDocumentJson
             ForceSinglePass = value.GetProperty("forceSinglePass").GetBoolean(),
             Wireframe = hasWireframe && wireframe.GetBoolean(),
             AlphaToCoverage = hasCoverage && coverage.GetBoolean(),
+            ThreeAlphaToCoverage = hasThreeCoverage && threeCoverage.GetBoolean(),
             StencilWrite = hasStencil,
             StencilFunc = hasStencil ? EnumValue<ForwardStencilFunc>(stencil, "func") : default,
             StencilRef = hasStencil ? StencilByte("ref") : (byte)0,
@@ -509,6 +512,7 @@ public static partial class RenderSceneDocumentJson
         writer.WriteBoolean("forceSinglePass", state.ForceSinglePass);
         if (state.Wireframe) writer.WriteBoolean("wireframe", true);
         if (state.AlphaToCoverage) writer.WriteBoolean("alphaToCoverage", true);
+        if (state.ThreeAlphaToCoverage) writer.WriteBoolean("threeAlphaToCoverage", true);
         if (state.StencilWrite)
         {
             // Written only when used, so documents without stencil keep their bytes.

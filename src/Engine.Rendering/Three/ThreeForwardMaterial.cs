@@ -116,6 +116,7 @@ public static partial class THREE
                 DepthWrite = (!transmissionVariant || volumeVariant) && material.depthWrite,
                 PolygonOffset = material.polygonOffset ? new ForwardPolygonOffset(
                     Finite(material.polygonOffsetFactor, "polygonOffsetFactor"), Finite(material.polygonOffsetUnits, "polygonOffsetUnits")) : null,
+                ThreeAlphaToCoverage = material.alphaToCoverage,
                 ColorBlend = material.CaptureBlend(),
                 SortBackToFront = transparent && Imported is null
             };
@@ -291,7 +292,8 @@ public static partial class THREE
             if (alphaTestVariant)
             {
                 _ = g.Uniform<ShaderFloat>(MaterialShaderAuthoring.ThreeAlphaTestUniform);
-                entry = MaterialShaderAuthoring.ThreeAlphaTestMarker + entry;
+                entry = (Material.alphaToCoverage ? MaterialShaderAuthoring.ThreeCoverageMarker
+                    : MaterialShaderAuthoring.ThreeAlphaTestMarker) + entry;
             }
             if (transparent)
                 entry = MaterialShaderAuthoring.ForwardPremultipliedEntryPoint(

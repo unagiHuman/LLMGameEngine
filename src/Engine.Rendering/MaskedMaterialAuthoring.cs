@@ -44,9 +44,16 @@ public static partial class MaterialShaderAuthoring
 
     internal const string ThreeAlphaTestUniform = "threeAlphaTest";
     internal const string ThreeAlphaTestMarker = "aT_";
+    internal const string ThreeCoverageMarker = "aC_";
+    internal const string ThreeBillboardCoverageMarker = "bC_";
+    internal static bool UsesThreeCoverageCutoff(ShaderProgram program) =>
+        program.EntryPoint.Contains(ThreeCoverageMarker, StringComparison.Ordinal) && IsThreeAlphaTest(program) ||
+        program.EntryPoint.Contains(ThreeBillboardCoverageMarker, StringComparison.Ordinal) &&
+        program.Parameters.Any(p => p is { Name: "billboardCutoff", Kind: "uniform", Type: ShaderValueType.Float });
     internal const string ThreeTransmissionMarker = "tx_";
     internal static bool IsThreeAlphaTest(ShaderProgram program) => program.SurfaceOutputs is not null &&
-        program.EntryPoint.Contains(ThreeAlphaTestMarker, StringComparison.Ordinal) &&
+        (program.EntryPoint.Contains(ThreeAlphaTestMarker, StringComparison.Ordinal) ||
+         program.EntryPoint.Contains(ThreeCoverageMarker, StringComparison.Ordinal)) &&
         program.Parameters.Any(parameter => parameter is { Name: ThreeAlphaTestUniform, Kind: "uniform", Type: ShaderValueType.Float, Semantic: ShaderSemantic.None });
 
     private static string MaskedCutoff(ShaderProgram fragment, ShaderProgram? vertex) => IsThreeAlphaTest(fragment)
@@ -172,10 +179,12 @@ public static partial class MaterialShaderAuthoring
                 helpers += "\nVertexOutput " + shadowVertex + "(VertexInput i)" + body + "return o;}\n";
             }
         }
+        // The Three depth material uses a binary half-alpha test for a coverage caster.
+        string shadowCutoff = UsesThreeCoverageCutoff(fragment) ? ".5" : MaskedCutoff(fragment, vertex);
         string position = clipOutput && threeCamera ? "" : "o.position=transformRows(float4(o.world,1),frame.lightRows);";
         return source+helpers+"\n[shader(\"vertex\")] VertexOutput maskedShadowMain(VertexInput i){VertexOutput o="+shadowVertex+"(i);"+position+"return o;}\n"
             +"[shader(\"fragment\")] void maskedShadowFragmentMain(VertexOutput i"+(ReadsFrontFacing(fragment)?",bool _engineFrontFacing:SV_IsFrontFace":"")+"){"+evaluation
-            +"if(!_engineSurfaceValid(_engineAuthoredSurface)||_engineAuthoredSurface.baseColor.w<"+MaskedCutoff(fragment, vertex)+")discard;}\n";
+            +"if(!_engineSurfaceValid(_engineAuthoredSurface)||_engineAuthoredSurface.baseColor.w<"+shadowCutoff+")discard;}\n";
     }
 
     internal static int? MaskedShadowAlpha(ShaderProgram fragment)

@@ -122,10 +122,13 @@ public sealed unsafe partial class ForwardRenderer
             views.OutputViews.Any(view => view.Camera.JitterPixels != System.Numerics.Vector2.Zero)))
             throw new RenderContractException("FORWARD_TAA_ADDITIONAL_VIEW_JITTER",
                 "Supply unjittered cameras for additional views. WindowsForwardTaa jitters and resolves the main camera only.");
-        if (Msaa != RenderMsaaSamples.Disabled && views.OutputViews.Count != 0)
+        if (Msaa != RenderMsaaSamples.Disabled && views.OutputViews.Count != 0 &&
+            (views.OutputViews.Any(view => !view.Overlay && view.Camera.ThreeCamera is null) ||
+             views.CubeCapture?.AfterViews is int boundary && boundary > views.Views.Count &&
+             boundary <= views.Views.Count + views.OutputViews.Count))
             throw new RenderContractException("TARGET_RENDER_VIEWPORT_MSAA",
-                "Output viewports share the main attachments. Use a separate offscreen render view with main-view MSAA.");
-        if (UsesOpaqueDepthPhase || _mayReadOpaqueColor || _mayReadOpaqueViewDepth || Msaa != RenderMsaaSamples.Disabled)
+                "MSAA output views require Three cameras or overlays without intervening cube captures.");
+        if (UsesOpaqueDepthPhase || _mayReadOpaqueColor || _mayReadOpaqueViewDepth)
         {
             // Only the main view owns opaque snapshots and a transparent LOAD pass.
             if (views.OutputViews.Count != 0)

@@ -117,8 +117,9 @@ public static partial class THREE
 
     public sealed class WebGLRendererParameters
     {
+        /// <summary>Multisample the screen (normally 4x). Off by default. Targets have their own samples.</summary>
         public bool antialias { get; init; }
-        /// <summary>Explicit desktop screen MSAA (2, 4 or 8) with antialias enabled. Zero keeps FXAA.</summary>
+        /// <summary>Optional desktop screen MSAA override (2, 4 or 8). Zero lets the device choose.</summary>
         public int samples { get; init; }
     }
 
@@ -135,14 +136,36 @@ public static partial class THREE
             Antialias = (parameters ?? throw new ArgumentNullException(nameof(parameters))).antialias;
             if (parameters.samples != 0 && (!parameters.antialias || parameters.samples is not (2 or 4 or 8)))
                 throw new Engine.Rendering.RenderContractException("THREE_SCREEN_SAMPLES",
-                    "Use antialias = true with 2, 4 or 8 samples, or omit samples for FXAA.");
-            ScreenSamples = parameters.samples;
+                    "Use antialias = true with 2, 4 or 8 samples, or omit samples for device selection.");
+            if (Antialias == true)
+            {
+                int automatic = (int)(CurrentDataBudget?.ThreeCapabilities?.ScreenSamples ?? 4);
+                ScreenSamples = parameters.samples != 0 ? parameters.samples :
+                    LegacyScreenFxaa || automatic == 1 ? 0 : automatic;
+            }
             lastCreatedRenderer = this;
         }
 
-        /// <summary>Explicit resize and antialias requests use the desktop host's viewport and FXAA.</summary>
+        /// <summary>The screen request. Null denotes the parameterless constructor.</summary>
         public bool? Antialias { get; }
+        internal bool LegacyScreenFxaa { get; } = CurrentDataBudget?.ThreeCapabilities?.LegacyScreenFxaa == true;
         internal int ScreenSamples { get; }
+
+        // The Forward scene can be an input to a later fullscreen pass. Such
+        // passes cover every sample with the same value, so their terminal
+        // resolve is an identity. Never multisample the input on their behalf.
+        internal int MainSamples
+        {
+            get
+            {
+                CapturePrograms();
+                if (!LegacyScreenFxaa && composer is { Registered.Count: > 1 }) return composer.Target?.samples ?? 0;
+                if (!LegacyScreenFxaa && declaration[mainDraw].Scene == presentationScene) return 0;
+                return declaration[mainDraw].Target?.samples ?? ScreenSamples;
+            }
+        }
+
+        internal bool ImplicitFxaa => LegacyScreenFxaa && !HasComposer && MainSamples == 0 && Antialias != false;
 
         public void setSize(double width, double height)
         {

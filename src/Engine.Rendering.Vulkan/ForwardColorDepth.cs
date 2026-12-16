@@ -34,6 +34,9 @@ public sealed unsafe partial class ForwardRenderer
     private string? ColorDepthPrepassRejection(ForwardMaterial material, ForwardDepthCompare compare, bool threeView = false)
     {
         var raster = material.RasterState;
+        // A binary depth shader would occlude uncovered samples before the color draw.
+        if (raster.ThreeAlphaToCoverage && (RecordingViewResolve.Enabled || !RecordingSeparateView && Msaa != RenderMsaaSamples.Disabled))
+            return "per-sample alpha coverage in the color draw";
         if (raster.DepthTest == false || raster.DepthWrite == false || raster.DepthCompare != compare)
             return "custom depth state";
         if (raster.StencilWrite || raster.ColorWrite == false) return "stencil writes or disabled color writes";

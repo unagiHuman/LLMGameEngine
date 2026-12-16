@@ -786,6 +786,7 @@ public sealed unsafe partial class ForwardRenderer
         uint width = _recordingRenderView is { } view ? (uint)view.Key.Width : _renderWidth;
         uint height = _recordingRenderView is { } targetView ? (uint)targetView.Key.Height : _renderHeight;
         var outputViewport = _recordingOutputViewport;
+        bool inlineOverlay = outputViewport is not null && Msaa != RenderMsaaSamples.Disabled;
         var area = outputViewport is null ? new Rect2D(new(0,0), new(width,height)) : VkRect(outputViewport.Scissor);
         var framebuffer = outputViewport is not null ? _forwardFramebuffer : _recordingRenderView?.Framebuffer ?? _forwardFramebuffer;
         var renderPass = outputViewport is not null ? (outputViewport.Overlay ? _overlayForwardPass : _forwardPass) : _recordingRenderView?.Pass ?? _forwardPass;
@@ -795,14 +796,15 @@ public sealed unsafe partial class ForwardRenderer
             renderPass = MultisampleViewPass(_mainResolve);
         }
         int setupTiming = _recordMainDrawProfile ? BeginGpuProfileDetail("main-attachments-begin") : -1;
-        var pass=new RenderPassBeginInfo{SType=StructureType.RenderPassBeginInfo,RenderPass=renderPass,Framebuffer=framebuffer,RenderArea=area,ClearValueCount=clearCount,PClearValues=clears};_vk.CmdBeginRenderPass(_command,in pass,SubpassContents.Inline);
+        var pass=new RenderPassBeginInfo{SType=StructureType.RenderPassBeginInfo,RenderPass=renderPass,Framebuffer=framebuffer,RenderArea=area,ClearValueCount=clearCount,PClearValues=clears};
+        if (!inlineOverlay) _vk.CmdBeginRenderPass(_command,in pass,SubpassContents.Inline);
         if (_recordingRenderView?.Clear is { } clearPlanes) ClearThreeView(clearPlanes, area);
         EndGpuProfileDetail(setupTiming);
         if (_recordingRenderView?.SkipReason is not null ||
             (_gpuProfileActive && _profileColorExperiment == "empty-view" &&
                 (RecordingSeparateView || Msaa == RenderMsaaSamples.Disabled)))
         {
-            _vk.CmdEndRenderPass(_command);
+            if (!inlineOverlay) _vk.CmdEndRenderPass(_command);
             return;
         }
         if (outputViewport is null) Viewport(width, height);
@@ -819,7 +821,9 @@ public sealed unsafe partial class ForwardRenderer
                 ReportThreeDepthPrepassSkip("ordered scene passes", "explicit Three draw and attachment order");
             RecordThreeScenePasses(input, frame, instances, threeSequence, prepassView, ref draws, ref instanceDraws);
             RecordForwardUi(uiCount, ref draws);
-            if (!RecordingSeparateView) RecordMsaaGuideResolve();
+            if (inlineOverlay) return;
+            RecordMsaaOutputs(ref draws, ref instanceDraws);
+            if (!RecordingSeparateView && !_mainResolve.Enabled) RecordMsaaGuideResolve();
             _vk.CmdEndRenderPass(_command);
             return;
         }
@@ -885,6 +889,8 @@ public sealed unsafe partial class ForwardRenderer
             RecordForwardUi(uiCount,ref draws);
             EndGpuProfileDetail(uiTiming);
         }
+        if (inlineOverlay) return;
+        RecordMsaaOutputs(ref draws, ref instanceDraws);
         int resolveTiming = _recordMainDrawProfile && Msaa != RenderMsaaSamples.Disabled
             ? BeginGpuProfileDetail("main-msaa-guide-resolve") : -1;
         if (mainWork) EndGpuWork("main-background-and-inline", remainderWork);

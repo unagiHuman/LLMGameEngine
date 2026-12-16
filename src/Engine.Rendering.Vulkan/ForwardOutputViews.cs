@@ -40,9 +40,9 @@ public sealed unsafe partial class ForwardRenderer
         {
             view.Viewport.ValidateBounds(settings.OutputWidth, settings.OutputHeight);
             view.Scissor?.ValidateBounds(settings.OutputWidth, settings.OutputHeight);
-            if (view.Overlay && (Msaa != RenderMsaaSamples.Disabled || UsesForwardTaa || UsesTransparentLoadPass))
+            if (view.Overlay && (UsesForwardTaa || UsesTransparentLoadPass))
                 throw new RenderContractException("TARGET_RENDER_OVERLAY_PIPELINE",
-                    $"Overlay view '{view.Id}' draws inline over the main Forward color. Use a profile without MSAA, TAA or a separate transparent pass.");
+                    $"Overlay view '{view.Id}' draws inline over the main Forward color. Use a profile without TAA or a separate transparent pass.");
         }
     }
 
@@ -75,7 +75,7 @@ public sealed unsafe partial class ForwardRenderer
                 var view = new RenderView2D(output.Id, output.Camera, RenderViewExtent.Fixed(rect.Width, rect.Height));
                 // An overlay packs its own rows: its instances are not part of the main view's packed range.
                 PrepareRenderView(input, target, views, view, shadowSize, displacementBounds, picked, output.Overlay ? null : packed);
-                if (output.Overlay && _overlayForwardPass.Handle == 0) CreateOverlayForwardPass();
+                if (output.Overlay && Msaa == RenderMsaaSamples.Disabled && _overlayForwardPass.Handle == 0) CreateOverlayForwardPass();
                 next.Add(new(target, rect, scissor, output.Overlay));
             }
         }
@@ -88,8 +88,34 @@ public sealed unsafe partial class ForwardRenderer
         _outputViews = next;
     }
 
+    // MSAA attachments may be transient. Keep every sample alive until
+    // the last screen draw and let the enclosing pass perform its only resolve.
+    private void RecordMsaaOutputs(ref int draws, ref int instanceDraws)
+    {
+        if (_outputViews.Count == 0 || Msaa == RenderMsaaSamples.Disabled ||
+            _recordingRenderView is not null || _recordingCubeFace || _recordingVolume) return;
+        ClearAttachment* clear = stackalloc ClearAttachment[3];
+        clear[0] = new(ImageAspectFlags.DepthBit, 0, new ClearValue { DepthStencil = new(1, 0) });
+        foreach (var output in _outputViews)
+        {
+            if (output.Scissor.Width <= 0 || output.Scissor.Height <= 0) continue;
+            uint count = 1;
+            if (!output.Overlay)
+            {
+                var c = output.Target.Input!.Scene.Camera.ClearColor ?? new System.Numerics.Vector4(.02f, .025f, .04f, 1);
+                clear[count++] = new(ImageAspectFlags.ColorBit, 0, new ClearValue { Color = new(c.X, c.Y, c.Z, c.W) });
+                if (!_mainResolve.Enabled)
+                    clear[count++] = new(ImageAspectFlags.ColorBit, 1, new ClearValue { Color = new(0u, 0u, 0u, 0u) });
+            }
+            var rect = new ClearRect(VkRect(output.Scissor), 0, 1);
+            _vk.CmdClearAttachments(_command, count, clear, 1, &rect);
+            RecordOutputView(output, ref draws, ref instanceDraws);
+        }
+    }
+
     private void RecordOutputViewports(ref int draws, ref int instanceDraws)
     {
+        if (Msaa != RenderMsaaSamples.Disabled) return;
         int boundary = _renderViewTargets.Count + 1;
         foreach (var output in _outputViews)
         {
@@ -101,14 +127,19 @@ public sealed unsafe partial class ForwardRenderer
             var barrier = new MemoryBarrier { SType = StructureType.MemoryBarrier, SrcAccessMask = writes,
                 DstAccessMask = writes | AccessFlags.ColorAttachmentReadBit | AccessFlags.DepthStencilAttachmentReadBit };
             _vk.CmdPipelineBarrier(_command, raster, raster, DependencyFlags.ByRegionBit, 1, in barrier, 0, null, 0, null);
-            _recordingRenderView = output.Target;
-            _recordingOutputViewport = output;
-            try { RecordForward(output.Target.Input!, output.Target.Frame, output.Target.Visible, 0, ref draws, ref instanceDraws); }
-            finally
-            {
-                _recordingOutputViewport = null;
-                _recordingRenderView = null;
-            }
+            RecordOutputView(output, ref draws, ref instanceDraws);
+        }
+    }
+
+    private void RecordOutputView(ForwardOutputTarget output, ref int draws, ref int instanceDraws)
+    {
+        _recordingRenderView = output.Target;
+        _recordingOutputViewport = output;
+        try { RecordForward(output.Target.Input!, output.Target.Frame, output.Target.Visible, 0, ref draws, ref instanceDraws); }
+        finally
+        {
+            _recordingOutputViewport = null;
+            _recordingRenderView = null;
         }
     }
 

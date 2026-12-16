@@ -210,7 +210,7 @@ public static partial class MaterialShaderAuthoring
 
     internal static void ValidateReflection(string json,ShaderProgram program,ShaderProgram vertex,bool projectedMip,bool threeColorVertex=false)
     {
-        if (IsAlphaToCoverage(program)) json = ValidateAlphaToCoverageReflection(json);
+        if (IsAlphaToCoverage(program) || UsesThreeCoverageCutoff(program)) json = ValidateAlphaToCoverageReflection(json);
         if (IsGlslLit(program)) json = ValidateGlslLitEnvironmentReflection(json);
         if(RequiresOpaqueDepth(program)||MaterialSceneSampling.ReadsDepth(program))json=ValidateOpaqueDepthReflection(json);
         if(MaterialSceneSampling.ReadsColor(program)||MaterialSceneSampling.UsesFrame(program))json=ValidateSceneReadReflection(json,program);

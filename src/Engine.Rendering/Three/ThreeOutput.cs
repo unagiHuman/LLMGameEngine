@@ -36,7 +36,7 @@ public static partial class THREE
 
         private void SelectDirectOutput()
         {
-            if (ScreenSamples != 0 && (HasComposer || declaration[mainDraw].Target is not null))
+            if (LegacyScreenFxaa && ScreenSamples != 0 && (HasComposer || declaration[mainDraw].Target is not null))
                 throw new RenderContractException("THREE_SCREEN_SAMPLES", "Set samples on the main render target instead.");
             var mode = DirectOutputMode();
             if (mode == "0") return;
