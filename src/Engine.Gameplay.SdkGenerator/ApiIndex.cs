@@ -386,30 +386,6 @@ internal static class ApiIndex
         string[] templatePaths = Directory.Exists(templateRoot) ? Directory.GetFiles(templateRoot, "*", SearchOption.AllDirectories)
             .Select(p=>Path.GetRelativePath(sdk,p).Replace('\\','/')).Order(StringComparer.Ordinal).ToArray() : [];
         string output = Path.Combine(sdk, "docs"); Directory.CreateDirectory(output);
-        using (var stream = File.Create(Path.Combine(output, "api-index.json")))
-        using (var json = new Utf8JsonWriter(stream, new() { Indented = true }))
-        {
-            json.WriteStartObject(); json.WriteNumber("schemaVersion", 1);
-            json.WriteString("scope", "Declared public metadata; inherited members are on their declaring type. Empty summary means undocumented.");
-            json.WriteStartArray("entries");
-            foreach (var e in entries)
-            {
-                json.WriteStartObject();
-                json.WriteString("assembly", e.Assembly); json.WriteString("namespace", e.Namespace); json.WriteString("type", e.Type);
-                json.WriteString("category", Category(e.Type)); json.WriteString("kind", e.Kind); json.WriteString("signature", e.Signature);
-                json.WriteString("docId", e.DocId); json.WriteString("summary", e.Summary); json.WriteEndObject();
-            }
-            json.WriteEndArray();
-            json.WriteStartArray("guides");
-            foreach(var guide in Guides)
-            {
-                json.WriteStartObject(); json.WriteStartArray("types"); foreach(var type in guide.Types)json.WriteStringValue(type); json.WriteEndArray();
-                json.WriteStartArray("codes"); foreach(var code in guide.Codes)json.WriteStringValue(code); json.WriteEndArray();
-                json.WriteString("example",guide.Example); json.WriteString("note",guide.Note); json.WriteEndObject();
-            }
-            json.WriteEndArray(); json.WriteStartArray("templatePaths"); foreach(var path in templatePaths)json.WriteStringValue(path); json.WriteEndArray();
-            json.WriteEndObject();
-        }
         WriteSearchIndex(output, entries, templatePaths);
         var md = new StringBuilder("# Public API index\n\n[Start here](getting-started.md). Search a type, member or diagnostic code. Exact assembly paths identify runtime variants; profiles.json maps templates to these assemblies. Inherited members are listed on their declaring type. Empty summaries mean no XML comment exists.\n");
         md.AppendLine("\n## Authoring examples and diagnostics\n\n- [Same Step → display / Inspect / Save / Load](../examples/state-checkpoint/README.md)\n- Existing templates: scene-spawn-wave (Spawn / Wave), scene-physics2d and physics-walk (Character), scene-camera (Camera). Exact profiles: [profiles.json](profiles.json).\n- [Capture extents, factory and PipelineFrameCapture members](getting-started.md#capture-extents-and-return-values)\n- [Smoke key list, InputActionBinding mapping and window-free capture](getting-started.md#smoke-keys-and-failures)\n- [Text / input diagnostics, physics profile limits, renderer construction and scene ids](getting-started.md). Search Held → InputActionState.Active; there is no Held member.\n");
@@ -431,8 +407,7 @@ internal static class ApiIndex
         File.WriteAllText(Path.Combine(output, "api-index.md"), md.ToString());
         File.WriteAllText(Path.Combine(output, "template-paths.md"), templateList);
     }
-    // The complete v1 index remains authoritative for existing consumers. Search shards
-    // are generated from exactly the same entries, preserving every row and type-local order.
+    // A type and all its runtime variants stay together, in metadata order.
     private static void WriteSearchIndex(string output, List<Entry> entries, string[] templatePaths)
     {
         const int count=256;
@@ -447,7 +422,8 @@ internal static class ApiIndex
         }
         for(int shard=0;shard<count;shard++)
         {
-            using var stream=File.Create(Path.Combine(directory,$"entries-{shard:D3}.json"));
+            using var file=File.Create(Path.Combine(directory,$"entries-{shard:D3}.json.br"));
+            using var stream=new System.IO.Compression.BrotliStream(file,System.IO.Compression.CompressionLevel.Optimal);
             using var json=new Utf8JsonWriter(stream);json.WriteStartArray();
             foreach(var e in buckets[shard])
             {

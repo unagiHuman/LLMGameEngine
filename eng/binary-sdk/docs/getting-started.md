@@ -19,7 +19,7 @@ See [Find the pinned SDK from any directory](sdk-location.md).
 
 ## Public API entry points
 
-[API index](api-index.md) groups Scene, Camera, Input, UI / Text, Physics, Save / Inspect and Capture / Renderer. api-index.json lists each assembly path, namespace, type, member signature, XML documentation id and available summary. profiles.json maps template ids to public assemblies and runtime paths. A missing summary means the existing API has no XML summary; signatures come from actual distributed DLL metadata.
+[API index](api-index.md) groups Scene, Camera, Input, UI / Text, Physics, Save / Inspect and Capture / Renderer. Use `find-api.ps1` for lookups. For all signatures, XML documentation ids and summaries, dot-source `read-api-index.ps1` and call `Read-ApiIndex $sdk`. It reads the 256 Brotli JSON shards under `docs/api-search/`. Assembly paths in search results and profiles.json identify logical runtime variants. Browser profiles use the scene-window DLLs plus the web component's runtime. A missing summary means the existing API has no XML summary; signatures come from actual distributed DLL metadata.
 
 Search diagnostic codes in this guide and api-index.md. Exceptions expose Code; keep the code and the full Message when reporting an error. Text, physics, renderer and scene diagnostics describe invalid values. A failed candidate must preserve the previously accepted game / state. The SDK never silently changes a profile or raises its limits.
 
@@ -40,7 +40,7 @@ An incompatible direct PATH dotnet invocation fails in the .NET host before game
 
 ## UI, text and input diagnostics
 
-UiDocument and UiInteraction live in Engine.Gameplay.Scene (see each type's namespace in api-index.json); text cooking lives in Engine.Assets.
+UiDocument and UiInteraction live in Engine.Gameplay.Scene (see each type's namespace in the API index); text cooking lives in Engine.Assets.
 TEXT_OPTIONS reports the offending field/value and allowed range, including Width/Height/Padding relationships. TEXT_LAYOUT_OVERFLOW includes the canvas, required dimensions, font size and wrapping policy.
 Use WindowsTextRasterizer.Measure(text, options) before cooking. It measures at the supplied wrapping width without creating a texture. Choose Fit(text, options) explicitly to shrink the font; keep Wrap=true to wrap; choose AllowClipping=true only when clipping is intended. Fit can still fail at its minimum size and does not raise the 1024px canvas / 256px font limits.
 

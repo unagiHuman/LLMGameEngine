@@ -1,0 +1,22 @@
+<Project>
+  <PropertyGroup>
+    <!-- The fixed games use Microsoft.NETCore.App only. Avoid implicit downloads
+         of ASP.NET Core and Windows Desktop in a clean offline restore. -->
+    <DisableTransitiveFrameworkReferenceDownloads>true</DisableTransitiveFrameworkReferenceDownloads>
+    <_SdkStore>$(MSBuildThisFileDirectory)../../</_SdkStore>
+    <_SdkStore Condition="$([System.IO.Path]::GetFileName($([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../..')))) == 'builds'">$(MSBuildThisFileDirectory)../../../../</_SdkStore>
+    <_SdkWeb>$([System.IO.Path]::GetFullPath('$(_SdkStore)components/@WEB@'))</_SdkWeb>
+    <_SdkWasm>$([System.IO.Path]::GetFullPath('$(_SdkStore)components/@WASM@'))</_SdkWasm>
+    <_SdkNative>$([System.IO.Path]::GetFullPath('$(_SdkStore)components/@NATIVE@'))</_SdkNative>
+    <RestoreAdditionalProjectSources Condition="'$(RuntimeIdentifier)' == 'browser-wasm'">$(RestoreAdditionalProjectSources);$(_SdkWasm)/packages</RestoreAdditionalProjectSources>
+    <RestoreAdditionalProjectSources Condition="'$(PublishAot)' == 'true'">$(RestoreAdditionalProjectSources);$(_SdkNative)/packages</RestoreAdditionalProjectSources>
+  </PropertyGroup>
+  <Target Name="CheckBinarySdkComponents" BeforeTargets="_GenerateRestoreGraphProjectEntry;PrepareForBuild">
+    <Exec Condition="'$(EngineBinarySdkAllowWasm)' == 'true'"
+          Command="pwsh -NoProfile -File &quot;$(EngineBinarySdkRoot)sdk-components.ps1&quot; -Check web -ManifestSha256 &quot;$(EngineBinarySdkManifestSha256)&quot;" />
+    <Exec Condition="'$(RuntimeIdentifier)' == 'browser-wasm'"
+          Command="pwsh -NoProfile -File &quot;$(EngineBinarySdkRoot)sdk-components.ps1&quot; -Check browser-wasm -ManifestSha256 &quot;$(EngineBinarySdkManifestSha256)&quot;" />
+    <Exec Condition="'$(PublishAot)' == 'true'"
+          Command="pwsh -NoProfile -File &quot;$(EngineBinarySdkRoot)sdk-components.ps1&quot; -Check windows-native -ManifestSha256 &quot;$(EngineBinarySdkManifestSha256)&quot;" />
+  </Target>
+</Project>

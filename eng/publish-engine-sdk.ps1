@@ -59,10 +59,20 @@ if (-not (Test-Path -LiteralPath (Join-Path $staging 'binary-sdk.json'))) { thro
 if (Invoke-Git status --porcelain --untracked-files=no) { throw 'The SDK build changed tracked files (for example lock files). Nothing was published.' }
 if ((Invoke-Git ls-files -s -- '*packages*.lock.json' | Out-String) -ne ($locksBefore | Out-String)) { throw 'Lock files changed during the build. Nothing was published.' }
 
+. (Join-Path $PSScriptRoot 'private/binary-sdk-layout.ps1')
+$layout = Get-Content -LiteralPath (Join-Path $staging 'binary-sdk.json') -Raw | ConvertFrom-Json
+if (@($layout.components).Count -ne 3) { throw 'SDK_COMPONENT_PIN: rebuild the candidate with the current exporter.' }
+foreach ($pin in $layout.components) {
+    $source = Confirm-SdkComponent (Get-SdkComponentStore $staging) $pin
+    Install-SdkComponent $source (Join-Path $Destination 'components') $pin
+}
 $null = New-Item -ItemType Directory -Force (Join-Path $Destination 'builds')
 $target = Join-Path $build 'EngineSdk'
 $null = New-Item -ItemType Directory -Force $build
-Copy-Item -LiteralPath $staging -Destination $target -Recurse
+Copy-Item -LiteralPath $staging -Destination $target -Recurse -Force
+$payload = Get-SdkComponentFiles $target | Where-Object path -CNE 'binary-sdk.json'
+$bytes = Join-SdkPayloadFiles $target $payload
+Assert-SdkSize $target $bytes $layout.components
 $dotnet = Join-Path $taskRoot '.tools\dotnet\dotnet.exe'
 & $dotnet (Join-Path $target 'tools\generator\Engine.Gameplay.SdkGenerator.dll') --verify-binary-sdk $target
 if ($LASTEXITCODE -ne 0) { throw "Published copy failed --verify-binary-sdk (exit $LASTEXITCODE). current.json was not changed." }

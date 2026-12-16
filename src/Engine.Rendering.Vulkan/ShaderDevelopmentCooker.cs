@@ -833,6 +833,11 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
     {
         root = Path.GetFullPath(root); using var doc = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(root, "eng", "shader-toolchain.json"))); var t = doc.RootElement;
         if (t.GetProperty("version").GetString() != "2026.19" || t.GetProperty("target").GetString() != "spirv" || t.GetProperty("profile").GetString() != "spirv_1_3") throw new RenderContractException("SHADER_COMPILER_ID");
+        if (t.TryGetProperty("sdkBinaries", out var binaries) && binaries.GetBoolean())
+        {
+            using var verified = VerifiedShaderCompiler.Open(root);
+            return verified.CompilerPath;
+        }
         string archive = Path.Combine(root, ".tools/downloads/slang-2026.19-windows-x86_64.zip"), install = Path.Combine(root, ".tools/slang-2026.19");
         if (HashFile(archive) != "fc922f214b5d115f663932e59e80e0f6b6cc6fae140979cf307da6459b6f8f33") throw new RenderContractException("SHADER_COMPILER_ARCHIVE");
         using var zip = ZipFile.OpenRead(archive); int checkedFiles = 0;

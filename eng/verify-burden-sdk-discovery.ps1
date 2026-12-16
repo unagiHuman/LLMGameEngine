@@ -26,7 +26,8 @@ foreach($case in $cases){
         if($value.code -cne 'API_FIND_EMPTY' -or -not $value.suggestions.Count -or $value.suggestions.Count -gt 8){throw ('Search suggestions: '+$case.name)}
     }elseif($value.shownTypes -ne 2 -or -not $value.truncatedTypes -or @($value.types | Where-Object {$_.members.Count -gt 3}).Count){throw 'Unbounded regex result'}
 }
-$index=Get-Content (Join-Path $SdkRoot 'docs/api-index.json') -Raw | ConvertFrom-Json
+. (Join-Path $PSScriptRoot 'binary-sdk/read-api-index.ps1')
+$index=Read-ApiIndex $SdkRoot
 $api=Join-Path $SdkRoot 'find-api.ps1'
 $plain=(& $pwsh -NoProfile -File $api -Type Engine.Rendering.UiCanvas) -join "`n"
 $json=(& $pwsh -NoProfile -File $api -Type Engine.Rendering.UiCanvas -Json) -join "`n" | ConvertFrom-Json
