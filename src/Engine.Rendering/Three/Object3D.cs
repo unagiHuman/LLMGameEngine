@@ -402,7 +402,7 @@ public static partial class THREE
             return view;
         }
 
-        internal ForwardCamera Forward(N.Matrix4x4 view, N.Matrix4x4 projection)
+        internal ForwardCamera Forward(N.Matrix4x4 view, N.Matrix4x4 projection, N.Vector4? clear = null, TextureType? depth = null)
         {
             // OpenGL clip Y and depth [-w,w] become Vulkan -Y and [0,w].
             var clip = N.Matrix4x4.Identity;
@@ -410,7 +410,8 @@ public static partial class THREE
             clip.M33 = clip.M43 = .5f;
             return new(view * projection * clip, World.Translation,
                 N.Vector3.Normalize(N.Vector3.TransformNormal(N.Vector3.UnitZ, World)),
-                false, N.Matrix4x4.Identity, N.Vector3.UnitY, N.Vector3.Zero, 0, 0, 1);
+                false, N.Matrix4x4.Identity, N.Vector3.UnitY, N.Vector3.Zero, 0, 0, 1)
+                { ClearColor = clear, ThreeDepthType = depth };
         }
     }
 

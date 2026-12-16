@@ -10,7 +10,7 @@ public sealed record RenderViewObservation(int Width,int Height,bool Orthographi
 public sealed unsafe partial class ForwardRenderer
 {
     private RenderViewObservation? _renderView;
-    private bool UsesColorView=>_pipelinePaths?.ColorPipeline?.Passes.Any(p=>p.Shader is not null&&RenderViewInputs.RequiresView(p.Shader.Program))==true;
+    private bool UsesColorView => _pipelinePaths?.ColorPipeline?.UsesView == true;
     private RenderViewInputs? ValidateColorView(ForwardCamera camera)=>UsesColorView?RenderViewInputs.Create(camera):null;
     private void WriteColorView(RenderViewInputs? view)
     {

@@ -240,8 +240,8 @@ internal sealed class DevelopmentProductTiming : IDisposable
     private readonly List<object> results = [];
     private readonly List<double> intervals = [];
     private readonly Stopwatch commandClock = Stopwatch.StartNew();
-    private readonly int[] collections = new int[3];
-    private long warmupStarted, started, last, allocated;
+    internal Engine.Rendering.RenderFrameAllocationStatistics? Allocations { get; private set; }
+    private long warmupStarted, started, last;
     private double sceneBuild;
     private int index;
     private object? sample;
@@ -271,9 +271,7 @@ internal sealed class DevelopmentProductTiming : IDisposable
         if (started == 0)
         {
             if (Stopwatch.GetElapsedTime(warmupStarted, now).TotalSeconds < 1) return;
-            for (int generation = 0; generation < collections.Length; generation++)
-                collections[generation] = GC.CollectionCount(generation);
-            allocated = GC.GetTotalAllocatedBytes(precise: false);
+            Allocations = new();
             started = last = now;
             return;
         }
@@ -284,8 +282,9 @@ internal sealed class DevelopmentProductTiming : IDisposable
         double elapsed = Stopwatch.GetElapsedTime(started, now).TotalSeconds;
         if (elapsed < seconds) return;
 
-        long allocatedBytes = GC.GetTotalAllocatedBytes(precise: false) - allocated;
-        int[] gcCollections = collections.Select((count, generation) => GC.CollectionCount(generation) - count).ToArray();
+        var allocation = Allocations!.Finish(intervals, elapsed * 1000 / intervals.Count);
+        Allocations = null;
+        int[] gcCollections = [allocation.Gen0, allocation.Gen1, allocation.Gen2];
         intervals.Sort();
         int count = intervals.Count;
         double Percentile(double fraction) => intervals[(int)Math.Ceiling(count * fraction) - 1];
@@ -302,7 +301,12 @@ internal sealed class DevelopmentProductTiming : IDisposable
             gpuIntervalMeanMs, gpuIntervalP95Ms, gpuMeanMs, gpuP95Ms,
             measurement = "product-submission",
             meanMs = elapsed * 1000 / count, p50Ms = Percentile(.50), p95Ms = Percentile(.95), p99Ms = Percentile(.99),
-            cpu = new { sceneBuildMs = sceneBuild / count, allocatedBytes, gcCollections },
+            allocation.MaxMs, allocation.OverTwiceMean,
+            cpu = new { sceneBuildMs = sceneBuild / count, allocation.AllocatedBytes, gcCollections,
+                allocation.BytesPerFrame, allocation.PauseMs, allocation.CallbackBytes,
+                allocation.PreparationBytes, allocation.OtherBytes, allocation.SceneBytes, allocation.ApplyBytes,
+                allocation.SubmitBytes, allocation.DrawPlanBytes, allocation.FrameValuesBytes,
+                allocation.BuilderBytes, allocation.PackingBytes, allocation.PhaseSamples },
             differenceFactors = new[] { "coreclr-dev-host", productPacing ? "product-parity-iteration-shaders" : "iteration-shaders",
                 markerPipeline ? "development-pipeline-layout" : null, framePacing.FallbackReason }
                 .OfType<string>().ToArray()

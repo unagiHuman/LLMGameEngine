@@ -48,6 +48,15 @@ public sealed partial class RenderSceneBuilder
         internal readonly Dictionary<string, InstanceEntry> Entries = new(StringComparer.Ordinal);
         internal readonly Dictionary<(RenderSceneElementKind? Kind, string Id), RenderSceneChangeImpact> Changes = [];
         internal bool AttributesOnly = true;
+        internal RenderSceneBuilder? Candidate;
+        private object? layout;
+        private readonly Dictionary<string, BatchKey> paths = new(StringComparer.Ordinal);
+        internal BatchKey PathFor(object currentLayout, string id)
+        {
+            if (layout != currentLayout) { paths.Clear(); layout = currentLayout; }
+            if (!paths.TryGetValue(id, out var key)) paths[id] = key = new(id);
+            return key;
+        }
         internal readonly HashSet<string> Subjects = new(StringComparer.Ordinal);
 
         internal void Clear()

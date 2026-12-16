@@ -27,7 +27,7 @@ public static partial class THREE
 
         internal static void End()
         {
-            log = null;
+            log?.Clear();
             draws = 0;
         }
 

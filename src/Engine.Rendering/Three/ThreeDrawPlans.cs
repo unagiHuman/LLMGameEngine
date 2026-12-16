@@ -134,6 +134,12 @@ public static partial class THREE
                             (layout.Width, layout.Height) != (prior.Width, prior.Height))
                             throw new RenderContractException("THREE_TARGET_RESIZE_HISTORY",
                                 $"{draw.Id}: cannot hold {prior.Width}x{prior.Height} at {layout.Width}x{layout.Height}. Draw the resized target first.");
+                if (!initialViewPasses && next < previousCommands.Count &&
+                    previousCommands[next] is { Hold: true } held && held.CookIndex == i && held.Layout == layout)
+                {
+                    commands.Insert(next++, held);
+                    continue;
+                }
                 commands.Insert(next++, initialViewPasses && i < cookMain
                     ? draw with { Layout = layout }
                     : draw with { Layout = layout, Hold = true, Hidden = null, Materials = null });
@@ -214,13 +220,7 @@ public static partial class THREE
                     {
                         RefreshWorld(force: true);
                         CaptureRenderOrder();
-                        Dictionary<BufferGeometry, GeometryRegistration>? geometry = null;
-                        Dictionary<Mesh, InstanceRegistration>? objects = null;
-                        Dictionary<Mesh, Batch>? groups = null;
-                        ApplyEdit(builder, candidate => ApplyTopology(candidate, commands[mainDraw].View,
-                            out geometry, out objects, out groups));
-                        (geometries, instances, batches) = (geometry!, objects!, groups!);
-                        CommitSwapInstances();
+                        ReplaceDrawTopology(builder);
                         topologyEdits++;
                     }
                 }
@@ -271,6 +271,18 @@ public static partial class THREE
                 if (error.Code is "THREE_PASS_NOT_COOKED" or "THREE_PASS_ORDER") throw;
                 return false;
             }
+        }
+
+        // Keep the edit callback and its captured outputs off the unchanged-plan path.
+        private void ReplaceDrawTopology(RenderSceneBuilder builder)
+        {
+            Dictionary<BufferGeometry, GeometryRegistration>? geometry = null;
+            Dictionary<Mesh, InstanceRegistration>? objects = null;
+            Dictionary<Mesh, Batch>? groups = null;
+            ApplyEdit(builder, candidate => ApplyTopology(candidate, commands[mainDraw].View,
+                out geometry, out objects, out groups));
+            (geometries, instances, batches) = (geometry!, objects!, groups!);
+            CommitSwapInstances();
         }
 
         private Action? StageViewColorPromotions(DrawPlan plan, ViewColorPromotion[] promotions)
@@ -332,10 +344,17 @@ public static partial class THREE
             UpdateTargetColorDiagnostic();
         }
 
+        private bool SceneTreeChanged()
+        {
+            foreach (var scene in sceneLayers.Keys)
+                if (!sceneRevisions.TryGetValue(scene, out int revision) || scene.TreeRevision != revision) return true;
+            return false;
+        }
+
         private void CheckSceneChanges(bool force = false)
         {
             // Check new geometry/material ownership before the retained scene owner can be edited.
-            if (force || sceneLayers.Keys.Any(scene => !sceneRevisions.TryGetValue(scene, out int revision) || scene.TreeRevision != revision))
+            if (force || SceneTreeChanged())
             {
                 Collect();
                 foreach (var (node, _) in nodes)

@@ -21,6 +21,19 @@ public sealed unsafe partial class ForwardRenderer
             RenderEpoch == other.RenderEpoch;
     }
 
+    // The accepted receipt remains readable while the next candidate is checked.
+    // A rejected candidate may only overwrite the other set of tables.
+    private readonly SharedMaterialPreparation _materialScratchA = new(), _materialScratchB = new();
+
+    private SharedMaterialPreparation BeginSharedMaterials(SharedMaterialPreparation? previous,
+        Dictionary<string, MaterialProgramBinding>? bindings)
+    {
+        var scratch = ReferenceEquals(_acceptedSharedPreparation?.Materials, _materialScratchA)
+            ? _materialScratchB : _materialScratchA;
+        scratch.Reset(previous, bindings);
+        return scratch;
+    }
+
     internal sealed class SharedMaterialPreparation
     {
         internal readonly Dictionary<ForwardMaterial, MaterialProgramBinding?> Resolved = new(ReferenceEqualityComparer.Instance);
@@ -28,12 +41,15 @@ public sealed unsafe partial class ForwardRenderer
         internal Dictionary<ForwardMaterial, MaterialProgramBinding?>? PreviousResolved;
         internal Dictionary<ForwardMaterial, string>? PreviousHashes;
         private Dictionary<string, MaterialProgramBinding>? previousViewBindings;
-        internal readonly Dictionary<string, MaterialProgramBinding>? ViewBindings;
+        internal Dictionary<string, MaterialProgramBinding>? ViewBindings;
         internal int ResolvedReuses;
         internal int HashReuses;
 
-        internal SharedMaterialPreparation(SharedMaterialPreparation? previous, Dictionary<string, MaterialProgramBinding>? viewBindings)
+        internal void Reset(SharedMaterialPreparation? previous, Dictionary<string, MaterialProgramBinding>? viewBindings)
         {
+            Resolved.Clear();
+            Hashes.Clear();
+            ResolvedReuses = HashReuses = 0;
             // Carry only the previous frame's entries. The accepted receipt never links older snapshots.
             PreviousResolved = previous?.Resolved;
             PreviousHashes = previous?.Hashes;

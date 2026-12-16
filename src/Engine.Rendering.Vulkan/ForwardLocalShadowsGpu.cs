@@ -141,8 +141,10 @@ public sealed unsafe partial class ForwardRenderer
                     { Hint = "Remove WithComparisonSampler; the Interpolated filter gives the same result with depth reads." };
         }
         uint width = (uint)lighting.ShadowWidth, height = (uint)lighting.ShadowHeight;
-        int layers = lighting.DirectLights.Lights.Where(light => lighting.LocalShadows.ContainsKey(light.Id))
-            .Sum(light => LocalShadowLayerCount(light, lighting.LocalShadows[light.Id]));
+        int layers = 0;
+        foreach (var light in lighting.DirectLights.Lights)
+            if (lighting.LocalShadows.TryGetValue(light.Id, out var definition))
+                layers = checked(layers + LocalShadowLayerCount(light, definition));
         int valueBytes = checked(LocalShadowBaseBytes(lighting) + lighting.LocalShadows.Values.Count(shadow => shadow.CascadeCount != 0 || shadow.PostCompatiblePcf) * RenderDirectionalShadow.CascadeParameterBytes);
         bool attributeFrames = scene.Materials.Any(material => material.AlphaCutoff is not null && StandardVertexColors(material)) ||
             _materialProgramLibrary?.Packages.Any(UsesForwardVertexAttributes) == true;

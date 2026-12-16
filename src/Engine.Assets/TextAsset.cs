@@ -38,20 +38,24 @@ public sealed record TextCookOptions(string FontFamily = "Yu Gothic UI", float F
     /// The default canvas limit is 1024 pixels per axis. A device budget permits up to 4096.</summary>
     public void Validate()
     {
-        static void Require(bool valid, string field, object? value, string allowed, bool hasAdvice = false)
+        static void Require<T>(bool valid, string field, T value, string allowed, bool hasAdvice = false)
         {
-            if (!valid) throw new TextAssetException("TEXT_OPTIONS", $"{field}={value ?? "null"}; allowed={allowed}"
+            if (!valid) throw new TextAssetException("TEXT_OPTIONS", $"{field}={(object?)value ?? "null"}; allowed={allowed}"
                 + (hasAdvice ? "" : $". Set {field} to an allowed value before measuring or cooking text."));
         }
         Require(TextAsset.ValidString(FontFamily, 128, false), nameof(FontFamily), FontFamily, "nonblank valid UTF-16, length 1..128");
         Require(TextAsset.ValidString(Locale, 85, false), nameof(Locale), Locale, "nonblank valid UTF-16, length 1..85");
         Require(float.IsFinite(FontSize) && FontSize is >= 1 and <= 256, nameof(FontSize), FontSize, "finite 1..256 pixels");
-        string canvasAdvice = $"1..{CanvasLimit} pixels; use Wrap=true with width at most {CanvasLimit}, split text across textures, and check with Measure/Fit";
-        Require(Width >= 1 && Width <= CanvasLimit, nameof(Width), Width, canvasAdvice, hasAdvice: true);
-        Require(Height >= 1 && Height <= CanvasLimit, nameof(Height), Height, canvasAdvice, hasAdvice: true);
+        if (Width < 1 || Width > CanvasLimit || Height < 1 || Height > CanvasLimit)
+        {
+            string canvasAdvice = $"1..{CanvasLimit} pixels; use Wrap=true with width at most {CanvasLimit}, split text across textures, and check with Measure/Fit";
+            Require(Width >= 1 && Width <= CanvasLimit, nameof(Width), Width, canvasAdvice, hasAdvice: true);
+            Require(Height >= 1 && Height <= CanvasLimit, nameof(Height), Height, canvasAdvice, hasAdvice: true);
+        }
         try { DeviceBudget?.ValidateInput((long)Width * Height * 4); }
         catch (RenderContractException error) { throw new TextAssetException(error.Code, error.Message); }
-        Require(Padding is >= 0 and <= 128 && 2 * Padding < Width && 2 * Padding < Height, nameof(Padding), Padding, $"0..128; 2*Padding < Width={Width} and Height={Height}");
+        if (Padding is < 0 or > 128 || 2 * Padding >= Width || 2 * Padding >= Height)
+            Require(false, nameof(Padding), Padding, $"0..128; 2*Padding < Width={Width} and Height={Height}");
         Require(Weight is >= 100 and <= 900, nameof(Weight), Weight, "100..900");
         Require(Enum.IsDefined(Alignment), nameof(Alignment), Alignment, "Leading|Trailing|Center");
         Require(Enum.IsDefined(Direction), nameof(Direction), Direction, "LeftToRight|RightToLeft");
@@ -89,11 +93,15 @@ public sealed partial class TextAsset
         if (coverage.Length != rgba.Length / 4) throw new TextAssetException("TEXT_COVERAGE");
         for (int p = 0; p < coverage.Length; p++) { rgba[4 * p] = rgba[4 * p + 1] = rgba[4 * p + 2] = 255; rgba[4 * p + 3] = coverage[p]; }
         Texture = new(options.Width, options.Height, rgba, TextureColorSpace.Data,
-            TextureSampler.Legacy(TextureFilter.Linear, TextureAddress.Clamp, false), options.DeviceBudget);
+            TextureSampler.Legacy(TextureFilter.Linear, TextureAddress.Clamp, false), options.DeviceBudget, takeOwnership: true);
     }
     internal static bool ValidString(string? text, int maximum, bool layout)
     {
-        if (text is null || text.Length > maximum || !layout && string.IsNullOrWhiteSpace(text)) return false;
+        return text is not null && ValidString(text.AsSpan(), maximum, layout);
+    }
+    internal static bool ValidString(ReadOnlySpan<char> text, int maximum, bool layout)
+    {
+        if (text.Length > maximum || !layout && text.IsWhiteSpace()) return false;
         for (int i = 0; i < text.Length; i++)
         {
             char c = text[i];

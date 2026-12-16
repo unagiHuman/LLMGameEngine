@@ -20,6 +20,11 @@ public sealed unsafe partial class ForwardRenderer
     private CompiledRenderGraph SelectColorSchedule(CompiledRenderGraph basis, RenderColorSchedule? schedule)
     {
         if (schedule is null && _activeColorSchedule is null) return basis;
+        return ChangeColorSchedule(basis, schedule);
+    }
+
+    private CompiledRenderGraph ChangeColorSchedule(CompiledRenderGraph basis, RenderColorSchedule? schedule)
+    {
         // A schedule may retain or copy the last unscheduled frame's color.
         if (_activeColorSchedule is null) EnsureFullscreenTensors();
         if (!ReferenceEquals(schedule?.TargetExtents, _selectedTargetExtents))

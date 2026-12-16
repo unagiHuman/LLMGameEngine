@@ -47,15 +47,16 @@ public sealed unsafe partial class ForwardRenderer
         _scheduledRigidMotion=null;
         _scheduledTransparentCamera=null;
     }
-    private Dictionary<string,(NativeBuffer Read,NativeBuffer Write)> ScheduleTemporalFrame(
+    private void ScheduleTemporalFrame(
         RenderMotionFrame? motion,ForwardBinding binding,byte[]? appearance,Dictionary<string,AppearanceDetail>? appearanceDetails,
         byte[]? taaAppearanceIdentity,RenderViews? taaViews,RigidMotionFrame? rigidMotion,
         ForwardCamera camera)
     {
         long history=_scheduledTemporalValid?_scheduledHistoryFrames:_historyFrames;
         long motionFrames=_scheduledTemporalValid?_scheduledMotionFrames:_motionFrames;
-        var result=new Dictionary<string,(NativeBuffer Read,NativeBuffer Write)>(StringComparer.Ordinal);
-        if(!_usesMotion&&_colorHistories.Count==0&&!UsesTransparentTemporal)return result;
+        var result = _recordingGpuFrame!.Histories;
+        result.Clear();
+        if(!_usesMotion&&_colorHistories.Count==0&&!UsesTransparentTemporal)return;
         foreach(var h in _colorHistories.Values)
         {
             (_pipelineBuffers[h.Resource],_pipelineBuffers[h.NextResource])=(_pipelineBuffers[h.NextResource],_pipelineBuffers[h.Resource]);
@@ -70,7 +71,7 @@ public sealed unsafe partial class ForwardRenderer
         if(UsesTransparentTemporal)_scheduledTransparentCamera=camera;
         if(_usesMotion||_colorHistories.Count!=0)
             _scheduledTemporalBinding=new(binding.RunId,binding.BuildHash,binding.AssetHash,binding.Tick,binding.SimEpoch,binding.RenderEpoch);
-        _scheduledTemporalValid=true;return result;
+        _scheduledTemporalValid=true;
     }
     private void CommitScheduledHistories(Dictionary<string,(NativeBuffer Read,NativeBuffer Write)> histories,long frames)
     {

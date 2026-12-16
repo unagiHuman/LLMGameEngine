@@ -79,6 +79,12 @@ public sealed unsafe partial class ForwardRenderer
         var scene = input.Scene;
         _gpuSkinObservation = null;
         if (_gpuSkins.Count == 0 && !Array.Exists(scene.Meshes, mesh => mesh.UsesGpuDeformation)) return;
+        PrepareDeformedSkinning(input, motion, table);
+    }
+
+    private void PrepareDeformedSkinning(ForwardFrameInput input, RenderMotionFrame? motion, RenderMotionTable? table)
+    {
+        var scene = input.Scene;
         if (RecordingLocalFrame && motion is null && CanShareLocalGeometry(scene))
         {
             _gpuSkinObservation = new(_gpuSkins.Count, 0, 0, null)

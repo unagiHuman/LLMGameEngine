@@ -476,8 +476,12 @@ public static partial class THREE
                 if (!draw.Hold && draw.Material is { } material)
                 {
                     bool compute = i < mainDraw || ColorTargetExtent(draw.Target) is not null;
-                    foreach (var (name, value) in iterations.Count != 0 && commands[i].QuadValues is { } snapshot ? snapshot : material.ReadValues())
-                        setValue(draw.Target is null ? null : draw.Id, name, value.ForPost(compute));
+                    string? pass = draw.Target is null ? null : draw.Id;
+                    if (iterations.Count != 0 && commands[i].QuadValues is { } snapshot)
+                    {
+                        foreach (var (name, value) in snapshot) setValue(pass, name, value.ForPost(compute));
+                    }
+                    else material.SubmitPostValues(pass, compute, setValue);
                 }
             }
         }
@@ -539,7 +543,10 @@ public static partial class THREE
                     (overlays ??= []).Add(new(declaration[i].Id, DrawCamera(i), commands[i].ScreenRect ?? new(0, 0, viewport.innerWidth, viewport.innerHeight),
                         Layers: useInstanceLayers ? drawLayers[i] : uint.MaxValue) { Overlay = commands[i].ScreenRect is null });
             AddSplitViews(ref overlays, useInstanceLayers);
-            if (dirty || (previousViews?.Views.Count ?? 0) != count)
+            if (dirty && !contractChanged && overlays is null &&
+                previousViews?.WithThreeCameras(offscreenViews.AsSpan(0, count)) is { } moved)
+                views = moved;
+            else if (dirty || (previousViews?.Views.Count ?? 0) != count)
                 views = cube is not null || count > 0 || useInstanceLayers || materialViewInputs.Length > 0 || postViewInputs.Length > 0 || retainInactiveViews || activePlan.Color is not null || overlays is not null
                     ? RenderViews.ForThree(offscreenViews.AsSpan(0, count).ToArray(), materialViewInputs, instanceLayers, postViewInputs,
                         mainLayers, retainInactiveViews, activePlan.Color, cube, cubeMaterialInputs,

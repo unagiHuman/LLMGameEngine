@@ -62,13 +62,15 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     private PreparedRenderWorld _prepared=new(4096);
     private readonly List<ForwardBarrierExecution> _executedBarriers=[];
     private readonly List<ForwardReadbackCopy> _frameCopies=[];
-    private ForwardReadbackObservation? _lastReadbackObservation;
+    private ForwardReadbackObservation? _readbackResult;
+    private long? _localReadbackSerial;
+    private ForwardReadbackObservation? _lastReadbackObservation
+    {
+        get => _localReadbackSerial is { } serial ? new([], 0, serial, serial) : _readbackResult;
+        set { _readbackResult = value; _localReadbackSerial = null; }
+    }
     private ForwardPreparedPreview? _preparedPreview;
-#if SHADER_DEVELOPMENT_WORKER
     private readonly ShaderDevelopmentSubmissionLedger _submissions = new();
-#else
-    private readonly List<ForwardSubmission> _submissions=[];
-#endif
     private readonly SpirvAsset _vertex,_shadow,_uiVertex,_uiFragment;
     private SpirvAsset _fragment;
     private int _ownerThread=Environment.CurrentManagedThreadId;
@@ -477,7 +479,8 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     public ForwardReadbackObservation? LastReadbackObservation()
     {
         if(_ownerThread!=Environment.CurrentManagedThreadId)throw new RenderContractException("RENDER_THREAD");
-        return _lastReadbackObservation is null?null:_lastReadbackObservation with{Copies=_lastReadbackObservation.Copies.ToArray()};
+        var observation = _lastReadbackObservation;
+        return observation is null ? null : observation with { Copies = observation.Copies.ToArray() };
     }
     private uint MemoryType(uint permitted,MemoryPropertyFlags required)
         => FindMemoryType(permitted, required) ?? throw new NotSupportedException("GPU_MEMORY_TYPE");
@@ -683,7 +686,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
                 using (FirstFrameStage(DevelopmentFirstFrameTiming.Stage.FenceWait))
 #endif
                     result=_vk.WaitForFences(_device,1,in fence,true,10_000_000_000);
-                LatencyFenceEnd(latencyFence);_submissions.Add(new(_submitted,_fence.Handle,(int)result,result==Result.Success));if(_submissions.Count>512)_submissions.RemoveAt(0);if(result!=Result.Success){Poison("Fence: "+result);throw new GpuFailure("RESTART_REQUIRED: "+_poisonReason);}_completed=_submitted;
+                LatencyFenceEnd(latencyFence);_submissions.Add(_submitted,_fence.Handle,(int)result,result==Result.Success);if(_submissions.Count>512)_submissions.RemoveAt(0);if(result!=Result.Success){Poison("Fence: "+result);throw new GpuFailure("RESTART_REQUIRED: "+_poisonReason);}_completed=_submitted;
                 if (_gpuProfileActive)
                 {
                     long observed = Stopwatch.GetTimestamp();

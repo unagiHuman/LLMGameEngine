@@ -96,8 +96,14 @@ public sealed unsafe partial class ForwardRenderer
     private CompiledRenderGraph PrepareOpaqueSceneReads(ForwardScene scene,List<ForwardInstance> instances,bool diagnostics,bool gpuOnly)
     {
         var graph=(gpuOnly?_pipelineGpuGraph:diagnostics?_pipelineDiagnosticGraph:_pipelineGraph)!;
-        bool transmission = _transmissionDepth is not null &&
-            Enumerable.Range(0, ForwardGeometryVisibleCount).Any(index => scene.Materials[instances[index].MaterialIndex].PbrMaps?.UsesTransmission == true);
+        bool transmission = false;
+        if (_transmissionDepth is not null)
+            for (int index = 0; index < ForwardGeometryVisibleCount; index++)
+                if (scene.Materials[instances[index].MaterialIndex].PbrMaps?.UsesTransmission == true)
+                {
+                    transmission = true;
+                    break;
+                }
         if(!transmission&&!_activeTransmission&&!_mayReadOpaqueColor&&!_mayReadOpaqueViewDepth&&!_mayUseSceneReadParameters)return graph;
         bool color=transmission,depth=false,parameters=false,volume=false;
         for(int i=0;i<ForwardGeometryVisibleCount;i++)

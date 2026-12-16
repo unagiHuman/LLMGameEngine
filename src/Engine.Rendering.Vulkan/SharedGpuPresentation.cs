@@ -20,6 +20,8 @@ public sealed unsafe partial class SharedGpuPresenter:IDisposable
     private SharedGpuConnection _connection;
     private readonly SystemVulkanContext _context;
     private readonly Vk _vk;
+    // These device functions remain valid until this presenter's device is destroyed.
+    private nint _acquireNextImage, _queuePresent;
     private Instance _instance;private PhysicalDevice _physical;private Device _device;private Queue _queue;private uint _family;
     private SurfaceKHR _surface;private SwapchainKHR _swapchain;private Image[] _swapImages=[];private bool[] _swapInitialized=[];private Extent2D _extent;private Format _surfaceFormat;
     private CommandPool _pool;private CommandBuffer _command;private Fence _fence;private VkSemaphore _acquired;
@@ -237,9 +239,10 @@ public sealed unsafe partial class SharedGpuPresenter:IDisposable
         return new(_connection.Id, frame.Slot, frame.Sequence, Environment.ProcessId);
     }
 
-    private void ValidateFrame(SharedGpuFrame frame)
+    private void ValidateFrame(SharedGpuFrame frame) => ValidateFrame(LocalGpuFrame.From(frame));
+
+    private void ValidateFrame(LocalGpuFrame frame)
     {
-        ArgumentNullException.ThrowIfNull(frame);
         if (frame.ConnectionId != _connection.Id || frame.Slot < 0 || frame.Slot >= _slots.Count ||
             frame.Sequence <= _lastSequence || frame.Width != _connection.Width || frame.Height != _connection.Height)
             throw new RenderContractException("GPU_SHARED_PRESENT_FRAME");
@@ -257,8 +260,12 @@ public sealed unsafe partial class SharedGpuPresenter:IDisposable
         => PresentCore(frame, false, false, 1, deferRetirement: true, startNext: startNext);
     // Two producer commands use three shared images. Record into the spare image while the
     // present copy consumes the oldest one. The returned release still proves copy completion.
-    internal SharedGpuRelease PresentOverlappingLocalFrame(SharedGpuFrame frame, Action recordNext)
-        => PresentCore(frame, false, false, 1, deferRetirement: true, recordNext: recordNext);
+    internal LocalGpuRelease PresentOverlappingLocalFrame(LocalGpuFrame frame, Action recordNext)
+        => PresentCore(frame, false, false, 1, null, deferRetirement: true, recordNext: recordNext);
+    internal LocalGpuRelease PresentBeforeNextLocalFrame(LocalGpuFrame frame)
+        => PresentCore(frame, false, false, 1, null, deferRetirement: _presentMode == RenderPresentMode.Immediate);
+    internal LocalGpuRelease PresentLocal(LocalGpuFrame frame, bool capture)
+        => PresentCore(frame, capture, false, 1, null);
     /// <summary>Queue a Present using a bounded context ring. Returned release proves the source copy's draw Fence;
     /// PresentCount advances only when its maintenance1 resource-retirement Fence is observed complete;
     /// this is not proof that physical presentation or scanout has finished.</summary>
@@ -268,10 +275,20 @@ public sealed unsafe partial class SharedGpuPresenter:IDisposable
         bool deferRetirement=false, Action<SharedGpuRelease>? startNext=null, bool requirePresent=false,
         Action? recordNext=null)
     {
+        var info = LocalGpuFrame.From(frame);
+        var release = new SharedGpuRelease(_connection.Id, frame.Slot, frame.Sequence, Environment.ProcessId);
+        PresentCore(info, captureDiagnostic, pipelined, contextCount, release, deferRetirement, startNext, requirePresent, recordNext);
+        return release;
+    }
+
+    private LocalGpuRelease PresentCore(LocalGpuFrame frame, bool captureDiagnostic, bool pipelined, int contextCount,
+        SharedGpuRelease? exported, bool deferRetirement = false, Action<SharedGpuRelease>? startNext = null,
+        bool requirePresent = false, Action? recordNext = null)
+    {
         Own(); ValidateFrame(frame);
         _lastFrameTiming=null;long timingStart=FrameTimingClock();
         if(pipelined)PreparePipelinedPresentation(contextCount);
-        var release = new SharedGpuRelease(_connection.Id, frame.Slot, frame.Sequence, Environment.ProcessId);
+        var release = new LocalGpuRelease(_connection.Id, frame.Slot, frame.Sequence, Environment.ProcessId);
         System.Runtime.ExceptionServices.ExceptionDispatchInfo? rejectedNext = null;
         bool presentOutOfDate = false, imageAcquiredForCopy = false;
         try
@@ -280,7 +297,7 @@ public sealed unsafe partial class SharedGpuPresenter:IDisposable
         if(pipelined||deferRetirement)PollPresentContexts();else DrainPresentContexts();
         int contextIndex=pipelined?_presentCursor:0;var context=_presentContexts[contextIndex];
         RetirePresentContext(context,contextIndex,true);if(pipelined)_presentCursor=(contextIndex+1)%_pipelinedContextCount;
-        long contextReady=FrameTimingClock();ProfileMark("present-context-reuse");var slot=_slots[frame.Slot];uint imageIndex=0;var acquire=(delegate* unmanaged<Device,SwapchainKHR,ulong,VkSemaphore,Fence,uint*,Result>)SharedGpuNative.DeviceProc(_vk,_device,"vkAcquireNextImageKHR");Result acquired=acquire(_device,_swapchain,10_000_000_000,_acquired,default,&imageIndex);if(acquired==Result.ErrorOutOfDateKhr){Resize(_connection.Width,_connection.Height);acquired=acquire(_device,_swapchain,10_000_000_000,_acquired,default,&imageIndex);}if(acquired!=Result.Success&&acquired!=Result.SuboptimalKhr)SharedGpuNative.Check(acquired,"AcquireImage");
+        long contextReady=FrameTimingClock();ProfileMark("present-context-reuse");var slot=_slots[frame.Slot];uint imageIndex=0;var acquire=(delegate* unmanaged<Device,SwapchainKHR,ulong,VkSemaphore,Fence,uint*,Result>)(_acquireNextImage != 0 ? _acquireNextImage : _acquireNextImage = SharedGpuNative.DeviceProc(_vk,_device,"vkAcquireNextImageKHR"));Result acquired=acquire(_device,_swapchain,10_000_000_000,_acquired,default,&imageIndex);if(acquired==Result.ErrorOutOfDateKhr){Resize(_connection.Width,_connection.Height);acquired=acquire(_device,_swapchain,10_000_000_000,_acquired,default,&imageIndex);}if(acquired!=Result.Success&&acquired!=Result.SuboptimalKhr)SharedGpuNative.Check(acquired,"AcquireImage");
         imageAcquiredForCopy = true;
         long imageAcquired=FrameTimingClock();ProfileMark("acquire-image");SharedGpuNative.Check(_vk.ResetCommandBuffer(_command,0),"PresenterResetCommand");var begin=new CommandBufferBeginInfo{SType=StructureType.CommandBufferBeginInfo,Flags=CommandBufferUsageFlags.OneTimeSubmitBit};SharedGpuNative.Check(_vk.BeginCommandBuffer(_command,in begin),"PresenterBegin");
         SharedGpuNative.Barrier(_vk,_command,slot.Image,ImageLayout.General,ImageLayout.General,SharedGpuNative.ExternalFamily,_family,0,AccessFlags.TransferReadBit,PipelineStageFlags.TopOfPipeBit,PipelineStageFlags.TransferBit);SharedGpuNative.Barrier(_vk,_command,slot.Image,ImageLayout.General,ImageLayout.TransferSrcOptimal,SharedGpuNative.IgnoredFamily,SharedGpuNative.IgnoredFamily,0,AccessFlags.TransferReadBit,PipelineStageFlags.TopOfPipeBit,PipelineStageFlags.TransferBit);
@@ -298,14 +315,14 @@ public sealed unsafe partial class SharedGpuPresenter:IDisposable
         else if (startNext is not null)
         {
             copyFenceObserved = CompletePresentCopy(fence);
-            try { startNext(release); }
+            try { startNext(exported!); }
             catch (Exception error) { rejectedNext = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error); }
             ResumePresentProfile();
         }
         VkSemaphore rendered=context.Rendered;SwapchainKHR swapchain=_swapchain;Fence presentFence=context.Fence;SharedGpuNative.Check(_vk.ResetFences(_device,1,in presentFence),"PresenterPresentFenceReset");ulong presentId=_presentWaitAvailable?checked(_lastPresentId+1):0;var presentIdInfo=new PresentIdKHR{SType=StructureType.PresentIDKhr,SwapchainCount=1,PPresentIds=&presentId};var presentFenceInfo=new SwapchainPresentFenceInfoKHR{SType=StructureType.SwapchainPresentFenceInfoKhr,PNext=_presentWaitAvailable?&presentIdInfo:null,SwapchainCount=1,PFences=&presentFence};
         PresentModeKHR currentMode=_dynamicPresentModes?SelectPresentMode(_presentMode,_compatiblePresentModes,_connection.DeviceUuid,_connection.DriverUuid):default;
         var presentModeInfo=new SwapchainPresentModeInfoKHR{SType=StructureType.SwapchainPresentModeInfoKhr,PNext=&presentFenceInfo,SwapchainCount=1,PPresentModes=&currentMode};
-        var present=new PresentInfoKHR{SType=StructureType.PresentInfoKhr,PNext=_dynamicPresentModes?(void*)&presentModeInfo:&presentFenceInfo,WaitSemaphoreCount=1,PWaitSemaphores=&rendered,SwapchainCount=1,PSwapchains=&swapchain,PImageIndices=&imageIndex};var presentFn=(delegate* unmanaged<Queue,PresentInfoKHR*,Result>)SharedGpuNative.DeviceProc(_vk,_device,"vkQueuePresentKHR");Result result=presentFn(_queue,&present);if(_presentWaitAvailable&&result is Result.Success or Result.SuboptimalKhr)_lastPresentId=presentId;long presentReturned=FrameTimingClock();ProfileMark("queue-present-call");
+        var present=new PresentInfoKHR{SType=StructureType.PresentInfoKhr,PNext=_dynamicPresentModes?(void*)&presentModeInfo:&presentFenceInfo,WaitSemaphoreCount=1,PWaitSemaphores=&rendered,SwapchainCount=1,PSwapchains=&swapchain,PImageIndices=&imageIndex};var presentFn=(delegate* unmanaged<Queue,PresentInfoKHR*,Result>)(_queuePresent != 0 ? _queuePresent : _queuePresent = SharedGpuNative.DeviceProc(_vk,_device,"vkQueuePresentKHR"));Result result=presentFn(_queue,&present);if(_presentWaitAvailable&&result is Result.Success or Result.SuboptimalKhr)_lastPresentId=presentId;long presentReturned=FrameTimingClock();ProfileMark("queue-present-call");
         LatchFatalPresentFailure(result); // OOM may leave Rendered signalled and unconsumed; this owner can only be disposed.
         context.Pending=result is not(Result.ErrorOutOfHostMemory or Result.ErrorOutOfDeviceMemory or Result.ErrorDeviceLost);context.Countable=result is Result.Success or Result.SuboptimalKhr;context.ConnectionId=frame.ConnectionId;context.Sequence=frame.Sequence;context.SourceSlot=frame.Slot;context.ImageIndex=imageIndex;context.PresentResult=result;if(context.Countable)_queuedPresents++;
         int pending=0;foreach(var c in _presentContexts)if(c.Pending)pending++;_peakPendingPresents=Math.Max(_peakPendingPresents,pending);

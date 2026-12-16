@@ -275,18 +275,24 @@ public static partial class THREE
         }
 
         internal void SubmitValues(string id, Action<string, string, ThreeUniformValue> submit)
+            => SubmitValues(id, submit, static (callback, pass, name, value) => callback(pass!, name, value));
+
+        internal void SubmitPostValues(string? id, bool compute, Action<string?, string, ThreeUniformValue> submit)
+            => SubmitValues(id, (submit, compute), static (state, pass, name, value) => state.submit(pass, name, value.ForPost(state.compute)));
+
+        private void SubmitValues<T>(string? id, T state, Action<T, string?, string, ThreeUniformValue> submit)
         {
             BeforeRead?.Invoke();
-            foreach (var (name, binding, type) in UniformLayout) submit(id, binding, Read(name, type));
+            foreach (var (name, binding, type) in UniformLayout) submit(state, id, binding, Read(name, type));
             foreach (var (name, columns) in matrixLayout)
             {
                 var matrix = ReadMatrix(name, columns.Length);
                 for (int i = 0; i < columns.Length; i++)
-                    submit(id, columns[i], MatrixValue(name, matrix, i));
+                    submit(state, id, columns[i], MatrixValue(name, matrix, i));
             }
             foreach (var array in arrayLayout)
                 foreach (var (name, value) in array.Values(uniforms.GetValueOrDefault(array.Name)?.rawValue))
-                    submit(id, name, value);
+                    submit(state, id, name, value);
         }
 
         private object ReadMatrix(string name, int size)

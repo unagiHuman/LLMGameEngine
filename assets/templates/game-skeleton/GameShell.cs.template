@@ -446,6 +446,10 @@ public sealed class GameShell : IDisposable
     internal bool IsFixedCapture { get; set; }
     internal bool HideCaptureOverlay { get; set; }
     internal string? ProductStatsText { get; set; }
+    private static readonly string emptyStateHash = Convert.ToHexStringLower(SHA256.HashData("{}"u8));
+
+    internal RenderSceneFrame PresentationSceneFrame(int width, int height)
+        => BuildFrame(width, height, this, presentation: true);
     private ISkeletonProductOptions? ProductOptions => (object)Rules as ISkeletonProductOptions;
     internal int ProductCaptureTicksPerSecond => ProductOptions?.CaptureTicksPerSecond ?? 64;
 #if SKELETON_DEV
@@ -671,7 +675,7 @@ public sealed class GameShell : IDisposable
         return sceneBuilder;
     }
     private RenderSceneFrame BuildFrame(int width, int height, GameShell shaderOwner, GameAssetCollection? assetCandidate = null,
-        bool resizeTrial = false)
+        bool resizeTrial = false, bool presentation = false)
     {
 #if SKELETON_DEV
         bool startup = DevelopmentStartupTiming.MeasureScene;
@@ -760,7 +764,12 @@ public sealed class GameShell : IDisposable
             startupStage = System.Diagnostics.Stopwatch.GetTimestamp();
         }
 #endif
-        string state = Inspect(), hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(state)));
+        // Only live Three presentation consumes no state payload. Explicit SceneFrame,
+        // capture, replay, probe baking and inspection retain the full state contract.
+        bool liveThree = presentation && retained is ISkeletonThreeAssets &&
+            draw.Probe is null && !probeActive;
+        string state = liveThree ? "{}" : Inspect();
+        string hash = liveThree ? emptyStateHash : Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(state)));
         // Simulation state changes every tick. History uses the accepted render declaration's identity.
         string renderIdentity = shaderOwner.authorRenderIdentity ?? hash;
         var binding = new ForwardBinding("skeleton", renderIdentity, state, hash, renderIdentity, checked((int)Tick), 1, 1);

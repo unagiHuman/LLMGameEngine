@@ -92,6 +92,7 @@ public sealed partial class AuthorShaderComposition
         pendingUniforms.EnsureCapacity(passUniforms.Count + materialUniforms.Count + namedUniforms.Count);
     }
 
+    private string? postOwner;
     private static string AuthorPassName(string id) => id.StartsWith("user-", StringComparison.Ordinal) ? id[5..] : id;
 
     /// <summary>Queue a custom uniform for the final skeleton post pass. Declare its initial value in SkeletonPostPass.Uniforms.</summary>
@@ -99,7 +100,7 @@ public sealed partial class AuthorShaderComposition
     {
         if (name is "glslTime" or "glslResolution")
             throw new RenderContractException("SKELETON_POST_RESERVED_UNIFORM", $"'{name}' is supplied by the skeleton. Use a different name for an author value.");
-        string owner = AuthorPassName(PostPassId);
+        string owner = postOwner ??= AuthorPassName(PostPassId);
         UniformUpdate? uniform = name is null ? null : passUniforms.GetValueOrDefault((owner, name));
         if (uniform is null)
             throw new RenderContractException("SKELETON_SHADER_VALUE_NAME",
@@ -177,6 +178,12 @@ public sealed partial class AuthorShaderComposition
     /// <summary>Submit pending changes before binding the frame. No work is performed when there are no changes.</summary>
     public void ApplyPendingFrameValues(ForwardRenderer renderer)
     {
+        ApplyUpdates(renderer);
+        FreezeNamedValues();
+    }
+
+    private void ApplyUpdates(ForwardRenderer renderer)
+    {
         if (pendingTextures.Count != 0 || pendingUniforms.Count != 0)
         {
             foreach (var texture in pendingTextures)
@@ -205,28 +212,43 @@ public sealed partial class AuthorShaderComposition
                     var current = (uniform.NamedMaterial?.Values ?? materialValues!)[uniform.Parameter.Name];
                     if (EqualUniformBits(current, uniform.Values)) continue;
                     uniform.Values.CopyTo(current, 0);
-                    if (uniform.NamedMaterial is { } named) named.Changes[uniform.Parameter.Name] = current;
+                    if (uniform.NamedMaterial is { } named)
+                    {
+                        named.Changes[uniform.Parameter.Name] = current;
+                        named.Version++;
+                        pendingSnapshot = true;
+                    }
                     else materialChanged = true;
                 }
             }
             if (materialChanged) materialBinding = materialBinding!.WithAuthorUniforms(materialValues!);
-            try
-            {
-                foreach (var named in namedMaterials.Values)
-                {
-                    if (named.Changes.Count == 0) continue;
-                    named.Binding = named.Binding.WithAuthorUniformChanges(named.Changes, uniformCopies);
-                    named.Changes.Clear();
-                }
-            }
-            finally { uniformCopies.Clear(); }
             BeginFrameValues();
         }
+    }
+
+    // Presentation updates never mutate a binding returned to an author. Materialize any
+    // intervening changes on the first subsequent request for an immutable snapshot.
+    private bool pendingSnapshot;
+    private void FreezeNamedValues()
+    {
+        if (!pendingSnapshot) return;
+        try
+        {
+            foreach (var named in namedMaterials.Values)
+            {
+                if (named.Changes.Count == 0) continue;
+                named.Binding = named.Binding.WithAuthorUniformChanges(named.Changes, uniformCopies);
+                named.Changes.Clear();
+            }
+            pendingSnapshot = false;
+        }
+        finally { uniformCopies.Clear(); }
     }
 
     /// <summary>Bind the composition's accepted values without consuming queued logic from another generation.</summary>
     public ForwardFrameInput BindFrame(ForwardRenderer renderer, long tick, ForwardFrameInput frame)
     {
+        FreezeNamedValues();
         UpdateFrame(renderer, tick);
         if (materialBinding is not null) renderer.SetSkeletonMaterialBinding(materialBinding, materialBlend);
         return namedMaterials.Count == 0 ? frame : BindNamedMaterials(frame);
@@ -237,6 +259,7 @@ public sealed partial class AuthorShaderComposition
     public RenderSceneFrame BindFrame(ForwardRenderer renderer, long tick, RenderSceneFrame frame)
     {
         ArgumentNullException.ThrowIfNull(frame);
+        FreezeNamedValues();
         UpdateFrame(renderer, tick);
         if (materialBinding is not null) renderer.SetSkeletonMaterialBinding(materialBinding, materialBlend);
         return namedMaterials.Count == 0 ? frame : BindNamedMaterials(frame);

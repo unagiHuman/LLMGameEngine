@@ -11,13 +11,24 @@ public sealed unsafe partial class ForwardRenderer
     private (ForwardScene Scene, AppearanceAssignments Assignments)? _taaAssignments;
     private int _profileTaaAssignmentRows, _profileTaaMaterials, _profileTaaUniforms;
 
+    private static bool SameAssignment(ForwardInstance a, ForwardInstance b)
+        => a.ObjectId == b.ObjectId && a.MaterialIndex == b.MaterialIndex && a.CastShadow == b.CastShadow &&
+            a.ReceiveShadow == b.ReceiveShadow;
+
+    private static bool SameRowAssignments(int[] rows, ForwardScene prior, ForwardScene scene)
+    {
+        foreach (int i in rows)
+            if (!SameAssignment(prior.Instances[i], scene.Instances[i])) return false;
+        return true;
+    }
+
     private AppearanceAssignments? PrepareTaaAssignments(ForwardScene scene, bool owned)
     {
         if (!UsesForwardTaa) return null;
         if (owned && !_fullFrameValidation && _taaAssignments is { } prior &&
             (ReferenceEquals(prior.Scene.Instances, scene.Instances) ||
                 ConsecutiveRetainedDelta(prior.Scene, scene) is { } delta &&
-                Array.TrueForAll(delta.RowChanges, i => SameAssignment(prior.Scene.Instances[i], scene.Instances[i])) ||
+                SameRowAssignments(delta.RowChanges, prior.Scene, scene) ||
                 scene.RetainedVersion is null && SameDescribeAssignments(prior.Scene, scene)))
         {
             _taaAssignments = (scene, prior.Assignments);
@@ -40,10 +51,6 @@ public sealed unsafe partial class ForwardRenderer
         var result = new AppearanceAssignments(values.GetHashAndReset(), producers.GetHashAndReset());
         if (owned && !_fullFrameValidation) _taaAssignments = (scene, result);
         return result;
-
-        static bool SameAssignment(ForwardInstance a, ForwardInstance b)
-            => a.ObjectId == b.ObjectId && a.MaterialIndex == b.MaterialIndex && a.CastShadow == b.CastShadow &&
-                a.ReceiveShadow == b.ReceiveShadow;
 
         static bool SameDescribeAssignments(ForwardScene previous, ForwardScene current)
         {

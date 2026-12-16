@@ -3343,6 +3343,26 @@
         "P:Engine.Three.THREE.Material.alphaToCoverage"
       ],
       "noEquivalent": false
+    },
+    {
+      "category": "Three.js-style authoring",
+      "name": "Vector2 / Vector3 / Vector4 / Quaternion / Matrix4 数値変換",
+      "engine": "Engine.Three.THREE.Vector3",
+      "difference": "Engine.Three の追加。5 型の set(value) と toNumerics() は確保なしで System.Numerics の同名の値型と変換する。Matrix4 の対応先は行ベクトル形式の Matrix4x4（平行移動は M41～M43）。position などの参照は維持される。",
+      "example": "using Engine.Three;\nvar obj = new THREE.Group();\nvar p = obj.position.toNumerics();\nobj.position.set(p + System.Numerics.Vector3.UnitY);\nvar matrix = new THREE.Matrix4().set(System.Numerics.Matrix4x4.CreateTranslation(p));\n_ = matrix.toNumerics();",
+      "refs": ["T:Engine.Three.THREE.Vector2", "T:Engine.Three.THREE.Vector3", "T:Engine.Three.THREE.Vector4", "T:Engine.Three.THREE.Quaternion", "T:Engine.Three.THREE.Matrix4"],
+      "searchTerms": ["System.Numerics", "toNumerics", "Matrix4x4", "Vector3.set", "THREE_FRAME_ALLOCATION"],
+      "noEquivalent": false
+    },
+    {
+      "category": "Three.js-style authoring",
+      "name": "Raycaster.intersectObjects optionalTarget",
+      "engine": "Engine.Three.THREE.Raycaster",
+      "difference": "Engine.Three の追加。intersectObject または intersectObjects の第 3 引数に RaycastResults を渡すと、距離順で結果を追記する。毎回 clear() し、入力配列も再利用すれば容量内で確保しない。添字と Count で読み、point、uv、face.normal は System.Numerics の値型。引数を省くと従来の独立した結果を返す。",
+      "example": "using Engine.Three;\nvar caster = new THREE.Raycaster();\nvar targets = new THREE.Object3D[] { new THREE.Group() };\nvar hits = new THREE.RaycastResults();\nhits.clear();\ncaster.intersectObjects(targets, true, hits);\nif (hits.Count != 0) _ = hits[0].point;",
+      "refs": ["T:Engine.Three.THREE.Raycaster"],
+      "searchTerms": ["RaycastResults", "intersectObject", "optionalTarget"],
+      "noEquivalent": false
     }
   ]
 }
