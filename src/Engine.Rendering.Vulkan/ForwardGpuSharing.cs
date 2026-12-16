@@ -21,7 +21,10 @@ public sealed unsafe partial class ForwardRenderer
     // Reservation has no slot mutation. The one returned frame is allocated before any submission,
     // and the value ticket stays on the owner thread through Record -> Submit/Wait -> Commit.
     private readonly record struct SharedGpuPublication(SharedGpuConnection Connection,SharedProducerSlot Slot,int Index,
-        bool Initialized,long PreviousSequence,long BeforeSubmitted,SharedGpuFrame Frame);
+        bool Initialized,long PreviousSequence,long BeforeSubmitted, LocalGpuFrame Info, SharedGpuFrame? Exported)
+    {
+        internal SharedGpuFrame Frame => Exported ?? throw new InvalidOperationException("Local frame cannot be exported.");
+    }
     private long _sharedCopySubmitted;
     public SharedGpuConnection ConfigureGpuSharing(int consumerProcessId,uint width=1920,uint height=1080)
         => ConfigureGpuSharingCore(consumerProcessId,width,height,false);
@@ -69,6 +72,10 @@ public sealed unsafe partial class ForwardRenderer
         Own(); AcknowledgeLocalFrameRelease(acknowledgement);
     }
     internal void AcknowledgeLocalFrameRelease(SharedGpuRelease acknowledgement)
+        => AcknowledgeLocalFrameRelease(new LocalGpuRelease(acknowledgement.ConnectionId, acknowledgement.Slot,
+            acknowledgement.Sequence, acknowledgement.ConsumerProcessId));
+
+    internal void AcknowledgeLocalFrameRelease(LocalGpuRelease acknowledgement)
     {
         CheckOwner();var connection=_sharedConnection??throw new RenderContractException("GPU_SHARED_NOT_CONNECTED");if(acknowledgement.ConnectionId!=connection.Id||acknowledgement.ConsumerProcessId!=connection.ConsumerProcessId||acknowledgement.Slot<0||acknowledgement.Slot>=_sharedSlots.Count)throw new RenderContractException("GPU_SHARED_RELEASE_CONNECTION");var slot=_sharedSlots[acknowledgement.Slot];if(!slot.Outstanding||slot.ReleaseAcknowledged||slot.Sequence!=acknowledgement.Sequence)throw new RenderContractException("GPU_SHARED_RELEASE_SEQUENCE");slot.ReleaseAcknowledged=true;slot.Outstanding=false;
     }
@@ -83,7 +90,7 @@ public sealed unsafe partial class ForwardRenderer
         }
         catch{PoisonSubmittedSharedPublication(publication);throw;}
     }
-    private SharedGpuPublication ReserveSharedGpuPublication(long sequence)
+    private SharedGpuPublication ReserveSharedGpuPublication(long sequence, bool local = false)
     {
         Own();var connection=_sharedConnection??throw new RenderContractException("GPU_SHARED_NOT_CONNECTED");
         if(!_sharedImported)throw new RenderContractException("GPU_SHARED_IMPORT_ACK_REQUIRED");
@@ -91,7 +98,8 @@ public sealed unsafe partial class ForwardRenderer
         int index=-1;for(int n=0;n<_sharedSlots.Count;n++){int candidate=(_sharedCursor+n)%_sharedSlots.Count;if(!_sharedSlots[candidate].Outstanding){index=candidate;break;}}
         if(index<0)throw new RenderContractException("GPU_SHARED_SLOTS_BUSY");
         var slot=_sharedSlots[index];if(slot.Initialized&&!slot.ReleaseAcknowledged)throw new RenderContractException("GPU_SHARED_RELEASE_ACK_REQUIRED");
-        return new(connection,slot,index,slot.Initialized,slot.Sequence,_submitted,new(connection.Id,index,sequence,connection.Width,connection.Height));
+        var info = new LocalGpuFrame(connection.Id, index, sequence, connection.Width, connection.Height);
+        return new(connection, slot, index, slot.Initialized, slot.Sequence, _submitted, info, local ? null : info.Export());
     }
     private void ValidateSharedGpuPublication(SharedGpuPublication publication)
     {
@@ -100,7 +108,7 @@ public sealed unsafe partial class ForwardRenderer
             throw new RenderContractException("GPU_SHARED_CONNECTION");
         var slot=publication.Slot;
         if(slot.Outstanding||slot.Initialized!=publication.Initialized||slot.Sequence!=publication.PreviousSequence
-            ||publication.Frame.Sequence<=_sharedSequence)throw new RenderContractException("GPU_SHARED_FRAME_SEQUENCE");
+            ||publication.Info.Sequence<=_sharedSequence)throw new RenderContractException("GPU_SHARED_FRAME_SEQUENCE");
         if(slot.Initialized&&!slot.ReleaseAcknowledged)throw new RenderContractException("GPU_SHARED_RELEASE_ACK_REQUIRED");
     }
     private static void ValidateSharedGpuSource(Image source,uint sourceWidth,uint sourceHeight)
@@ -156,7 +164,7 @@ public sealed unsafe partial class ForwardRenderer
         if(_recordingGpuFrame is{} pending)
         {
             pending.Serial=_submitted;pending.Submitted=true;pending.SubmittedAt=FrameTimingClock();
-            slot.Initialized=true;slot.Outstanding=true;slot.ReleaseAcknowledged=false;slot.Sequence=publication.Frame.Sequence;
+            slot.Initialized=true;slot.Outstanding=true;slot.ReleaseAcknowledged=false;slot.Sequence=publication.Info.Sequence;
             _sharedSequence=slot.Sequence;_sharedCursor=(publication.Index+1)%_sharedSlots.Count;
         }
         else
@@ -175,7 +183,7 @@ public sealed unsafe partial class ForwardRenderer
     {
         ValidateSharedGpuPublication(publication);
         if(serial<=publication.BeforeSubmitted||_completed<serial)throw new RenderContractException("GPU_SHARED_PUBLICATION_NOT_COMPLETED");
-        var slot=publication.Slot;slot.Initialized=true;slot.Outstanding=true;slot.ReleaseAcknowledged=false;slot.Sequence=publication.Frame.Sequence;
+        var slot=publication.Slot;slot.Initialized=true;slot.Outstanding=true;slot.ReleaseAcknowledged=false;slot.Sequence=publication.Info.Sequence;
         _sharedSequence=slot.Sequence;_sharedCursor=(publication.Index+1)%_sharedSlots.Count;return publication.Frame;
     }
     // Once native Submit was accepted, binary semaphore state cannot be rolled back. No success

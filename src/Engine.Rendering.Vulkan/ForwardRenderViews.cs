@@ -22,7 +22,7 @@ public sealed unsafe partial class ForwardRenderer
     private readonly record struct RenderViewKey(string Id, int Width, int Height, RenderViewColorFormat Format,
         bool RetainDepth, int InstanceCapacity, uint ShadowSize, bool NeedsShadowlessFrame, bool OutputOnly = false, bool DepthOnly = false,
         RenderMsaaSamples Msaa = RenderMsaaSamples.Disabled, ThreeViewLayout Attachments = default);
-    private sealed record OffscreenInstanceSelection(ForwardScene Main, float[] Displacement, object Order);
+    private readonly record struct OffscreenInstanceSelection(ForwardScene Main, float[] Displacement, object Order);
 
     private sealed class RenderViewTarget(RenderViewKey key)
     {
@@ -793,8 +793,9 @@ public sealed unsafe partial class ForwardRenderer
     {
         _nextViewImageBindings.Clear();
         var bindings = RecordingLocalFrame ? _nextViewImageBindings : _renderViewImageBindings;
-        foreach (var input in views.MaterialInputs)
+        for (int i = 0; i < views.MaterialInputs.Count; i++)
         {
+            var input = views.MaterialInputs[i];
             if (input.SampleName is not { } name) continue;
             var producer = ViewSamplerTarget(input.ViewId, input.Plane, input.UseFallback, input.Previous, targets);
             if (producer is null) continue;
@@ -899,9 +900,9 @@ public sealed unsafe partial class ForwardRenderer
         }
     }
 
-    private List<LocalViewPost> PrepareLocalRenderViewPost(RenderViews? views)
+    private List<LocalViewPost>? PrepareLocalRenderViewPost(RenderViews? views)
     {
-        if (views is not { PostInputs.Count: > 0 }) return [];
+        if (views is not { PostInputs.Count: > 0 }) return null;
         var slot = _recordingGpuFrame!;
         var copies = new List<LocalViewPost>();
         foreach (var group in views.PostInputs.Where(input => !input.UseFallback || input.Previous is not null)
@@ -1094,7 +1095,7 @@ public sealed unsafe partial class ForwardRenderer
                 version.Layout.Objects.TryGetValue(reflector.ObjectId, out int row) &&
                 ReferenceEquals(main.Scene.Instances, version.LayoutRows)
                 ? main.Scene.Instances[row]
-                : main.Scene.Instances.Single(instance => instance.ObjectId == reflector.ObjectId);
+                : ReflectionSurface(main.Scene, reflector.ObjectId);
             var plane = reflector.Plane();
             if (System.Numerics.Plane.DotCoordinate(plane, source.Eye) <= 0) skipReason = "back-facing";
             else if (!PreparedRenderWorld.IsVisible(main.Scene, surface, 0,
@@ -1112,6 +1113,9 @@ public sealed unsafe partial class ForwardRenderer
         return (main with { Scene = scene }, skipReason, reverseWinding);
     }
 
+    private static ForwardInstance ReflectionSurface(ForwardScene scene, uint objectId)
+        => scene.Instances.Single(instance => instance.ObjectId == objectId);
+
     private static ForwardInstance[] SelectViewInstances(ForwardScene scene, RenderViews views, RenderView2D view)
         => scene.Instances.Where(instance => views.Includes(view, scene.Materials[instance.MaterialIndex].Id, instance)).ToArray();
 
@@ -1120,15 +1124,16 @@ public sealed unsafe partial class ForwardRenderer
         InstancePackingSnapshot? packed = null, bool ownedRows = false)
     {
         long sceneProfile = BeginSceneProfile();
-        var previous = ownedRows ? target.Selection : null;
+        bool hasPrevious = ownedRows && target.Selection.HasValue;
+        var previous = target.Selection.GetValueOrDefault();
         var previousInput = target.Input;
-        bool sameMembership = previous is not null && previousInput is not null && target.SkipReason is null &&
+        bool sameMembership = hasPrevious && previousInput is not null && target.SkipReason is null &&
             SameSelectionRows(previous.Main, main.Scene) &&
             SameAdditionalViewMembership(previous.Main.Views!, views) && SameViewMaterials(previous.Main, main.Scene, raster: false);
         (target.Input, target.SkipReason, target.ReverseWinding) = RenderViewInput(main, views, view, displacementBounds,
             sameMembership ? previousInput!.Scene.Instances : selectedInstances);
         bool sameSelection = sameMembership && target.SkipReason is null &&
-            ReferenceEquals(previous!.Main.Meshes, main.Scene.Meshes) &&
+            ReferenceEquals(previous.Main.Meshes, main.Scene.Meshes) &&
             previous.Displacement.AsSpan().SequenceEqual(displacementBounds) &&
             PreparedRenderWorld.SameProjection(previousInput!.Scene.Camera.ViewProjection, target.Input.Scene.Camera.ViewProjection);
         bool sameOrder = sameSelection;
@@ -1146,7 +1151,7 @@ public sealed unsafe partial class ForwardRenderer
             target.CulledCount = _renderViewCulling.CulledCount;
         }
         if (ownedRows)
-            target.Selection = new(main.Scene, displacementBounds, sameOrder ? previous!.Order : new object());
+            target.Selection = new(main.Scene, displacementBounds, sameOrder ? previous.Order : new object());
         ProfileScenePhase(ref sceneProfile, "additional-view-visibility");
         UploadOffscreenView(target, shadowSize, packed);
         ProfileScenePhase(ref sceneProfile, "additional-view-instance-upload");

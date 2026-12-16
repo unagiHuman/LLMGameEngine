@@ -135,13 +135,13 @@ void WriteDevUpdate(string control, int tier, bool applied, string reason, long 
 }
 #endif
 // SKELETON_AUTHOR_SHADER_RELEASE_V1
-static void LoadAuthorShaders(GameShell game)
+static AuthorShaderComposition? LoadAuthorShaders(GameShell game)
 {
     string manifest = Path.Combine(AppContext.BaseDirectory, "shaders", "author", "author-shaders.json");
     if (!File.Exists(manifest))
     {
         if (AuthorShaderIdentity.Compiled) throw new InvalidOperationException("GAME_SHADER_AUTHOR_PACKAGE: manifest missing");
-        return;
+        return null;
     }
     try
     {
@@ -171,8 +171,10 @@ static void LoadAuthorShaders(GameShell game)
         if (schema == 2)
         {
             var library = AuthorShaderMaterialProduct.Load(author, root.GetProperty("materialLibrarySha256").GetString()!, plan);
-            game.SetAuthorComposition(AuthorShaderComposition.RestoreNamedMaterials(shaderDirectory, paths, post,
-                plan ?? AuthorShaderComposition.BuildPlan(post, null, null), library));
+            var composition = AuthorShaderComposition.RestoreNamedMaterials(shaderDirectory, paths, post,
+                plan ?? AuthorShaderComposition.BuildPlan(post, null, null), library);
+            game.SetAuthorComposition(composition);
+            return composition;
         }
         else
         {
@@ -181,6 +183,7 @@ static void LoadAuthorShaders(GameShell game)
             game.SetAuthorComposition(plan is not null
                 ? AuthorShaderComposition.CreateCooked(shaderDirectory, paths, material, post, plan)
                 : AuthorShaderComposition.Create(shaderDirectory, paths, material, post));
+            return null;
         }
     }
     catch (Exception error) when (error is not RenderContractException)
@@ -440,7 +443,7 @@ if (devControl is not null && devFixedTick >= 0 && Environment.GetEnvironmentVar
     game.DevelopmentCaptureView = fixedView;
 }
 #endif
-LoadAuthorShaders(game); window.InspectState = game.Inspect;
+var presentationComposition = LoadAuthorShaders(game); window.InspectState = game.Inspect;
 if (!useGpu1 && game.UsesHdrForward) throw new InvalidOperationException(
     "GAME_SHADER_AUTHOR_PACKAGE: HDR Forward requires GPU1. Its HDR, author shader and post resources use the single-submission Forward path. " +
     "Remove --gpu2 to keep HDR and use GPU1's deferred fence wait, or choose the standard Forward profile before enabling GPU2.");
@@ -1518,21 +1521,27 @@ while (window.IsOpen)
             else synchronous!.Present(frame, captureDiagnostic: releaseCaptureNow);
         }
 #else
-        scene = game.ApplyAuthorScene(renderer, scene);
-        allocations?.EndApply();
-        if (threaded is not null)
+        bool submitted = synchronous is not null && threaded is null && game.UsesHdrForward &&
+            releaseCaptureView is null && inputReplay is null && game.PresentationInput is ISkeletonThreeAssets &&
+            presentationComposition is not null && synchronous.TryBeginAuthorPresent(scene, presentationComposition, game.Tick, allocations);
+        if (!submitted)
         {
-            if (!threaded.TrySubmit(scene, AuthorShaderComposition.SceneId)) throw new InvalidOperationException("SKELETON_RENDERER_CLOSED");
+            scene = game.ApplyAuthorScene(renderer, scene);
+            allocations?.EndApply();
+            if (threaded is not null)
+            {
+                if (!threaded.TrySubmit(scene, AuthorShaderComposition.SceneId)) throw new InvalidOperationException("SKELETON_RENDERER_CLOSED");
+            }
+            else if (game.UsesHdrForward)
+            {
+                // Submit without waiting for the GPU: the next frame's Step and Describe overlap this frame's GPU work.
+                // The next BeginPresent (or any renderer call) completes and shows it; a captured frame is completed here.
+                synchronous!.BeginPresent(scene, AuthorShaderComposition.SceneId);
+                if (releaseCaptureNow) synchronous.EndPresent(captureDiagnostic: true);
+            }
+            else if (releaseCaptureNow) synchronous!.Present(scene, captureDiagnostic: true);
+            else synchronous!.BeginPresent(scene);
         }
-        else if (game.UsesHdrForward)
-        {
-            // Submit without waiting for the GPU: the next frame's Step and Describe overlap this frame's GPU work.
-            // The next BeginPresent (or any renderer call) completes and shows it; a captured frame is completed here.
-            synchronous!.BeginPresent(scene, AuthorShaderComposition.SceneId);
-            if (releaseCaptureNow) synchronous.EndPresent(captureDiagnostic: true);
-        }
-        else if (releaseCaptureNow) synchronous!.Present(scene, captureDiagnostic: true);
-        else synchronous!.BeginPresent(scene);
 #endif
         allocations?.EndPreparation();
         if (renderer is not null) game.ValidateAuthorFrame(renderer);

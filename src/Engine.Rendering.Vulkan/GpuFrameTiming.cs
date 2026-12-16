@@ -129,7 +129,7 @@ public sealed unsafe partial class ForwardRenderer
         long observed = ProductGpuStatistics is null ? 0 : Stopwatch.GetTimestamp();
         var (start, end, queryResult) = ReadFrameTiming(slot.TimingQueries);
         if (start is { } first && end is { } last)
-            ProductGpuStatistics?.Add(slot.Publication.Frame.ConnectionId, slot.Publication.Frame.Sequence, observed,
+            ProductGpuStatistics?.Add(slot.Publication.Info.ConnectionId, slot.Publication.Info.Sequence, observed,
                 first, last, _timestampBits, _timestampPeriod);
         if (!trace) return;
         double? milliseconds = start is { } begin && end is { } finish
@@ -143,8 +143,8 @@ public sealed unsafe partial class ForwardRenderer
         GpuProfilePhase[] fenceWaits = slot.Local
             ? [new(_pipelineSettings is null ? "forward-shared-copy" : "post-shared-copy", slot.FenceWaitMilliseconds)]
             : [];
-        var record=new GpuFrameTimingRecord(Environment.ProcessId,slot.Publication.Frame.ConnectionId,
-            slot.Publication.Frame.Sequence,slot.Local ? "local-forward-timestamp-only" : "gpu2-timestamp-only",_renderWidth,_renderHeight,
+        var record=new GpuFrameTimingRecord(Environment.ProcessId,slot.Publication.Info.ConnectionId,
+            slot.Publication.Info.Sequence,slot.Local ? "local-forward-timestamp-only" : "gpu2-timestamp-only",_renderWidth,_renderHeight,
             Ms(slot.PreparationStarted,slot.SubmittedAt),phases,fenceWaits,[],[],milliseconds,milliseconds,start,end,
             _timestampPeriod,_timestampBits,queryResult,calibratedGpu,calibratedQpc,deviation,calibrationResult,
             slot.PreparationStarted,slot.AssetsReady,slot.Prepared,slot.SubmittedAt,fenceObserved,Stopwatch.Frequency)

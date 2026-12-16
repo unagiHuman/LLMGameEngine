@@ -27,6 +27,20 @@ public sealed record SharedGpuConnection(Guid Id,int ProducerProcessId,int Consu
         int closed=0,firstError=0;foreach(long handle in handles){if(SharedGpuNative.CloseHandle((nint)handle))closed++;else if(firstError==0)firstError=Marshal.GetLastWin32Error();}if(firstError!=0)throw new Win32Exception(firstError,"GPU_SHARED_CLOSE_UNIMPORTED: closed "+closed+"/9 handles");return closed;
     }
 }
+// Local presentation never exports its publication or release. Keep the serial
+// in the queue entry itself, independent of the next use of the native slot.
+internal readonly record struct LocalGpuFrame(Guid ConnectionId, int Slot, long Sequence, uint Width, uint Height)
+{
+    internal static LocalGpuFrame From(SharedGpuFrame frame)
+    {
+        ArgumentNullException.ThrowIfNull(frame);
+        return new(frame.ConnectionId, frame.Slot, frame.Sequence, frame.Width, frame.Height);
+    }
+    internal SharedGpuFrame Export() => new(ConnectionId, Slot, Sequence, Width, Height);
+}
+
+internal readonly record struct LocalGpuRelease(Guid ConnectionId, int Slot, long Sequence, int ConsumerProcessId);
+
 public sealed record SharedGpuFrame(Guid ConnectionId,int Slot,long Sequence,uint Width,uint Height);
 public sealed record SharedGpuRelease(Guid ConnectionId,int Slot,long Sequence,int ConsumerProcessId);
 public sealed record SharedGpuResources(long Created,long Destroyed,long Live,long AllocationBytes,long PeakAllocationBytes,long Submitted,long Completed,long PresentCount,long NtHandlesOpened,long NtHandlesClosed,bool DeviceDestroyed,int IdleResult);

@@ -60,10 +60,53 @@ internal static partial class Program
         staging.Clear();
     }
 
-    private static int RenderFrameAllocationApiRun()
+    private static void SteadySubmission(string shaders)
+    {
+        string Shader(string name) => Path.Combine(shaders, name);
+        var paths = new ForwardShaderPaths(Shader("forward.vert.spv"), Shader("hdr.frag.spv"),
+            Shader("shadow.vert.spv"), Shader("ui.vert.spv"), Shader("ui.frag.spv"), Shader("forward.frag.spv.reflection.json"));
+        var composition = new RenderTargetCompositionBuilder();
+        var source = composition.Forward("geometry", "world", "view");
+        var plan = composition.Compile(source.Color, RenderTargetProfile.WindowsLight, TargetDeclaredCapabilities());
+        var effects = new RenderPipelineShaderPaths(Shader("effects.comp.spv")) { ColorPipeline = plan };
+        var scene = new RenderSceneBuilder().AddMesh(ForwardGeometry.Quad("panel", .7f))
+            .AddOpaqueMaterial("paint", new(.7f, .3f, .2f, 1))
+            .AddInstances("panels", "panel", "paint", [System.Numerics.Matrix4x4.Identity], 1, castShadow: false)
+            .AddCamera("view", ForwardCamera.Patch);
+        var binding = Input(Hash("steady-submission"u8)).Binding;
+        var window = NativeDemo.Create(0, "STATIC", "Vulkan allocation check", 0x10cf0000,
+            0, 0, 640, 360, 0, 0, NativeDemo.Module(null), 0);
+        if (window == 0) throw new InvalidOperationException("STEADY_SUBMISSION_WINDOW");
+        try
+        {
+            NativeDemo.Show(window, 5);
+            NativeDemo.Update(window);
+            using var renderer = ForwardRenderer.CreatePipeline(paths, new(1920, 1080, 1920, 1080), effects, gpuPresentation: true);
+            using var presenter = renderer.CreateWindowPresenter(window, RenderPresentMode.Immediate);
+            void Submit() => presenter.BeginPresent(scene.BuildRetainedFrame(binding, "view", shadowEnabled: false), "world");
+            for (int i = 0; i < 32; i++) Submit();
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 128; i++) Submit();
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            presenter.EndPresent();
+            long presents = presenter.Observation().PresentCount;
+            Check("steady-frame-vulkan", bytes == 0 && presents == 160,
+                $"128 retained frames including GPU submission and previous fence retirement: {bytes} B, {presents} presents including warmup.");
+        }
+        finally { NativeDemo.Destroy(window); }
+    }
+
+    private static int RenderFrameAllocationApiRun(string? shaders = null)
     {
         var report=new PipelineReport{GpuStatus="not-requested",Runtime=RuntimeFeature.IsDynamicCodeSupported?"CoreCLR":"NativeAOT"};
-        try{RenderShaderValueReuseChecks();RenderGpuUploadReuseChecks();ThreeFrameAllocationChecks();report.Status="passed";}
+        try
+        {
+            RenderShaderValueReuseChecks();
+            RenderGpuUploadReuseChecks();
+            ThreeFrameAllocationChecks();
+            if (shaders is not null) { SteadySubmission(shaders); report.GpuStatus = "passed"; }
+            report.Status = "passed";
+        }
         catch(Exception error){report.Status="failed";report.Failure=error.ToString();}
         report.Checks=Checks.ToArray();Console.WriteLine(JsonSerializer.Serialize(report,PipelineJson.Default.PipelineReport));
         return report.Status=="passed"?0:1;

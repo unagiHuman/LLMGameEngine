@@ -110,7 +110,7 @@ public sealed unsafe partial class ForwardRenderer
         }
     }
     private readonly List<InstancePackingSnapshot> _instancePackingSnapshots=[];
-    private sealed record RetainedInstancePacking(ForwardScene Scene, object Order, InstancePackingSnapshot Snapshot);
+    private readonly record struct RetainedInstancePacking(ForwardScene Scene, object Order, InstancePackingSnapshot Snapshot);
     private RetainedInstancePacking? _retainedInstancePacking;
     private byte[]? _uploadedInstancePayload;
     private sealed record TransformScratch(object Version, int[] Slots, NativeBuffer Buffer, byte[] Staging,
@@ -159,8 +159,7 @@ public sealed unsafe partial class ForwardRenderer
 
     private RetainedInstancePacking? PreviousRetainedPacking(ForwardScene scene)
     {
-        var previous = _retainedInstancePacking;
-        if (previous is null || !SamePackingMaterials(previous.Scene.Materials, scene.Materials)) return null;
+        if (_retainedInstancePacking is not { } previous || !SamePackingMaterials(previous.Scene.Materials, scene.Materials)) return null;
         if (ReferenceEquals(previous.Scene.Instances, scene.Instances)) return previous;
         return ConsecutiveRetainedDelta(previous.Scene, scene) is { } delta &&
             ReferenceEquals(previous.Scene.RetainedVersion!.Layout, delta.Layout) ? previous : null;

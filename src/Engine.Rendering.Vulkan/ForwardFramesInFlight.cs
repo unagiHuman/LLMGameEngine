@@ -28,6 +28,8 @@ public sealed unsafe partial class ForwardRenderer
         internal QueryPool SharedPipelineQueries;
         internal NativeBuffer? OverlayVertices;
         internal OverlayResult? OverlayObservation;
+        // Refilled only after the owning slot's previous submission has retired.
+        internal readonly Dictionary<string, (NativeBuffer Read, NativeBuffer Write)> Histories = new(StringComparer.Ordinal);
         internal readonly List<NativeBuffer> RetainedUploads = [];
         internal DescriptorPool EffectPool;
         internal readonly Dictionary<string,DescriptorSet> EffectSets=new(StringComparer.Ordinal);
@@ -50,6 +52,7 @@ public sealed unsafe partial class ForwardRenderer
         internal RenderOwnedMaterialCopyCache.Batch? MaterialCopies;
         internal SharedGpuPublication Publication;
         internal Action? Finish;
+        internal PendingPipeline? Pipeline;
         internal Dictionary<string, AppearanceDetail>? AppearanceReader;
         internal long Serial, RendererId, Enqueued, Started;
         internal long PreparationStarted,AssetsReady,Prepared,SubmittedAt;
@@ -193,11 +196,11 @@ public sealed unsafe partial class ForwardRenderer
         slot.PreparationStarted=preparationStarted;slot.AssetsReady=FrameTimingClock();slot.Prepared=0;slot.SubmittedAt=0;
         slot.SubmitStarted=0;slot.FenceWaitMilliseconds=0;slot.PendingBeforeSubmit=_pendingGpuFrames.Count;
         slot.FenceWaitReason = null; slot.FenceRequestedBySequence = 0;
-        slot.Parameters = parameters.Count+uniforms.Count; slot.Submitted = false; slot.Finish = null;slot.OverlayObservation=null;
+        slot.Parameters = parameters.Count+uniforms.Count; slot.Submitted = false; slot.Finish = null; slot.Pipeline = null;slot.OverlayObservation=null;
         _command = slot.Command; _fence = slot.Fence; _recordingGpuFrame = slot;_overlayVertices=slot.OverlayVertices;
         try
         {
-            slot.Publication = ReserveSharedGpuPublication(sequence);
+            slot.Publication = ReserveSharedGpuPublication(sequence, localTicket is not null);
             foreach (var update in parameters) SetShaderParameters(update.PassId, update.Values);
             foreach (var update in uniforms) SetColorUniforms(update.PassId,update.Values);
             // Parameter operations are individually accepted, not an all-pass transaction.
@@ -216,7 +219,7 @@ public sealed unsafe partial class ForwardRenderer
                     foreach (var mesh in input.Scene.Meshes) EnsureMesh(mesh, prepared?.BorrowsSnapshot == true);
                 RecordFrame(input,true,true,true);
             }
-            if (!slot.Submitted || slot.Finish is null) throw new RenderContractException("GPU_FRAMES_NOT_SUBMITTED");
+            if (!slot.Submitted || slot.Finish is null && slot.Pipeline is null) throw new RenderContractException("GPU_FRAMES_NOT_SUBMITTED");
             slot.Uploads.MarkSubmitted();
             slot.PreviousMeshes.Clear();
             var ticket = slot.Completion?.Task;
@@ -232,7 +235,7 @@ public sealed unsafe partial class ForwardRenderer
             _uploadedRigidMotion = null;
             _uploadedAttributeStorage = [];
             foreach(var material in _materials.Values)material.ValueDigest=null;
-            slot.Finish = null; slot.FailTicket(error);slot.MeshCopies=null;slot.MaterialCopies=null;
+            slot.Finish = null; slot.Pipeline = null; slot.FailTicket(error);slot.MeshCopies=null;slot.MaterialCopies=null;
             if (slot.Submitted) { slot.Uploads.FailSubmitted();Poison("GPU frame failed after Submit: " + error.Message); FailGpuFrameTickets(error); }
             else
             {
@@ -415,7 +418,7 @@ public sealed unsafe partial class ForwardRenderer
                 {
                     slot.FenceWaitReason = reason;
                     slot.FenceRequestedBySequence = requestingSequence == 0 ? _localFrameRequest : requestingSequence;
-                    RecordLocalFenceWait(reason, waitTicks, slot.FenceRequestedBySequence, slot.Publication.Frame.Sequence);
+                    RecordLocalFenceWait(reason, waitTicks, slot.FenceRequestedBySequence, slot.Publication.Info.Sequence);
                 }
             }
             Check(result, "GpuFrameDrain");
@@ -427,9 +430,11 @@ public sealed unsafe partial class ForwardRenderer
     {
         long fenceObserved=FrameTimingClock();
         _completed = slot.Serial;
-        _submissions.Add(new(slot.Serial, slot.Fence.Handle, 0, true));
+        _submissions.Add(slot.Serial, slot.Fence.Handle, 0, true);
         if (_submissions.Count > 512) _submissions.RemoveAt(0);
-        slot.Finish!(); slot.Finish = null;
+        if (slot.Pipeline is { } pipeline) CompletePendingPipeline(slot, pipeline);
+        else slot.Finish!();
+        slot.Finish = null; slot.Pipeline = null;
         if(slot.OverlayObservation is{} overlayObservation)_overlayObservation=overlayObservation;
         slot.OverlayObservation=null;
         CollectGpuFrameTiming(slot, fenceObserved);
@@ -439,12 +444,17 @@ public sealed unsafe partial class ForwardRenderer
         slot.MeshCopies=null;slot.MaterialCopies=null;
         slot.Uploads.CompleteFence();ReleaseRetainedGpuUploads(slot);
         slot.AppearanceReader = null;
-        _lastReadbackObservation = new([], 0, slot.Serial, slot.Serial);
+        if (slot.Local)
+        {
+            _readbackResult = null;
+            _localReadbackSerial = slot.Serial;
+        }
+        else _lastReadbackObservation = new([], 0, slot.Serial, slot.Serial);
         long completedAt = Stopwatch.GetTimestamp();
         _pendingGpuFrames.Dequeue(); _gpuFramesCompleted++;
         if (slot.LocalTicket is { } local)
         {
-            local.Frame = slot.Publication.Frame;
+            local.Frame = slot.Publication.Info;
             slot.LocalTicket = null;
             return;
         }
@@ -461,7 +471,7 @@ public sealed unsafe partial class ForwardRenderer
     private void FailGpuFrameTickets(Exception error)
     {
         while (_pendingGpuFrames.TryDequeue(out var slot))
-        { slot.FailTicket(error); slot.Finish = null; slot.MeshCopies=null;slot.MaterialCopies=null;slot.Uploads.FailSubmitted(); }
+        { slot.FailTicket(error); slot.Finish = null; slot.Pipeline = null; slot.MeshCopies=null;slot.MaterialCopies=null;slot.Uploads.FailSubmitted(); }
     }
     private void ReleaseRetainedGpuUploads(GpuFrameSlot slot)
     {foreach(var buffer in slot.RetainedUploads)Free(buffer);slot.RetainedUploads.Clear();}

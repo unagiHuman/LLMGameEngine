@@ -352,13 +352,24 @@ public sealed class RenderViews
         source.Extent.Resolve(1, 1);
     }
 
+    private bool ReadsLaterView(int index, string? excluded)
+    {
+        for (int i = 0; i < MaterialInputs.Count; i++)
+        {
+            var input = MaterialInputs[i];
+            if (!input.UseFallback && viewOrder[input.ViewId] >= index && input.ViewId != excluded) return true;
+        }
+        return false;
+    }
+
     internal void ValidateScene(ForwardScene scene)
     {
         var retained = scene.RetainedVersion is { } version && ReferenceEquals(scene.Instances, version.LayoutRows)
             ? version.Layout : null;
         var materials = retained?.MaterialSlots(scene.Materials) ?? RetainedSceneLayout.IndexMaterials(scene.Materials);
-        foreach (var input in MaterialInputs)
+        for (int i = 0; i < MaterialInputs.Count; i++)
         {
+            var input = MaterialInputs[i];
             if (!materials.TryGetValue(input.MaterialId, out int slot))
                 throw new RenderContractException("RENDER_VIEW_MATERIAL", input.MaterialId);
             var material = scene.Materials[slot];
@@ -373,8 +384,9 @@ public sealed class RenderViews
         if (!knownLayout && CubeCapture?.ExcludeObjectId is { } excluded && !ContainsObject(excluded))
             throw new RenderContractException("RENDER_CUBE_EXCLUDE_OBJECT", excluded.ToString());
         scene.ValidateEnvironmentView();
-        foreach (var input in CubeMaterialInputs)
+        for (int i = 0; i < CubeMaterialInputs.Count; i++)
         {
+            var input = CubeMaterialInputs[i];
             if (!materials.TryGetValue(input.MaterialId, out int slot))
                 throw new RenderContractException("RENDER_CUBE_MATERIAL", input.MaterialId);
             var material = scene.Materials[slot];
@@ -386,7 +398,7 @@ public sealed class RenderViews
             foreach (var entry in InstanceLayers)
                 if (!ContainsObject(entry.ObjectId)) throw new RenderContractException("RENDER_VIEW_INSTANCE", entry.ObjectId.ToString());
             if (CubeCapture is { AfterViews: { } after } ordered &&
-                MaterialInputs.Any(input => !input.UseFallback && viewOrder[input.ViewId] >= after))
+                ReadsLaterView(after, null))
                 foreach (var instance in scene.Instances)
                 {
                     string id = scene.Materials[instance.MaterialIndex].Id;
@@ -401,7 +413,7 @@ public sealed class RenderViews
                 var view = Views[index];
                 if (view.Reflection is { } plane && !ContainsObject(plane.ObjectId))
                     throw new RenderContractException("RENDER_REFLECTOR_OBJECT", view.Id);
-                if (!MaterialInputs.Any(input => !input.UseFallback && viewOrder[input.ViewId] >= index && (!view.ExcludeReaders || input.ViewId != view.Id)))
+                if (!ReadsLaterView(index, view.ExcludeReaders ? view.Id : null))
                     continue;
                 foreach (var instance in scene.Instances)
                 {

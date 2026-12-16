@@ -54,6 +54,15 @@ public sealed partial class RenderSceneBuilder
         return Verify(published);
     }
 
+    private sealed class PatchScratch
+    {
+        internal readonly List<int> Meshes = [];
+        internal readonly HashSet<int> Rows = [];
+        internal readonly HashSet<string> Materials = new(StringComparer.Ordinal);
+    }
+
+    private PatchScratch? patchScratch;
+
     private RenderSceneFrame? TryPatchRetainedFrame(RetainedFrame previous, ForwardBinding binding)
     {
         if (retainedChanges is not { Count: > 0 } changes) return null;
@@ -75,9 +84,13 @@ public sealed partial class RenderSceneBuilder
         ForwardMaterial[]? materialArray = null;
         ForwardInstance[]? rows = null;
         Dictionary<uint, IReadOnlyList<ForwardInstanceAttribute>>? attributeRows = null;
-        var changedMeshes = new List<int>();
-        var changedRows = new HashSet<int>();
-        var changedMaterials = new HashSet<string>(StringComparer.Ordinal);
+        var scratch = patchScratch ??= new();
+        var changedMeshes = scratch.Meshes;
+        var changedRows = scratch.Rows;
+        var changedMaterials = scratch.Materials;
+        changedMeshes.Clear();
+        changedRows.Clear();
+        changedMaterials.Clear();
         foreach (var (key, _) in changes)
         {
             if (key.Kind == RenderSceneElementKind.Geometry)

@@ -109,6 +109,7 @@ internal static partial class Program
         if(args.Length==1&&args[0]=="render-material-hash-api-probe")return RenderMaterialHashApiRun();
         if(args.Length==1&&args[0]=="render-uniform-preparation-api-probe")return RenderUniformPreparationApiRun();
         if(args.Length==1&&args[0]=="render-frame-allocation-api-probe")return RenderFrameAllocationApiRun();
+        if(args.Length==2&&args[0]=="render-frame-allocation-gpu-probe")return RenderFrameAllocationApiRun(args[1]);
         if(args.Length==1&&args[0]=="render-host-publication-api-probe")return RenderHostPublicationApiRun();
         if(args.Length==1&&args[0]=="render-cpu-jobs-api-probe")return RenderCpuJobsApiRun();
         if(args.Length==1&&args[0]=="render-thread-api-probe")return RenderThreadApiRun();

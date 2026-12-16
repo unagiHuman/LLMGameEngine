@@ -61,7 +61,17 @@ public static class ForwardFrameValidation
             int length = Encoding.UTF8.GetBytes(binding.CanonicalState, utf8);
             SHA256.HashData(utf8[..length], hash);
         }
-        else SHA256.HashData(Encoding.UTF8.GetBytes(binding.CanonicalState), hash);
+        else
+        {
+            int length = Encoding.UTF8.GetByteCount(binding.CanonicalState);
+            byte[] buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(length);
+            try
+            {
+                Encoding.UTF8.GetBytes(binding.CanonicalState, buffer);
+                SHA256.HashData(buffer.AsSpan(0, length), hash);
+            }
+            finally { System.Buffers.ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
+        }
         Span<char> hex = stackalloc char[64];
         if (!Convert.TryToHexStringLower(hash, hex, out _) || !hex.SequenceEqual(binding.StateSha256))
             throw new RenderContractException("FRAME_STATE_HASH");

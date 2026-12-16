@@ -25,6 +25,7 @@ public sealed partial class AuthorShaderComposition
         internal readonly bool UsesEnvironment = binding.Cubes.Keys.Any(SceneEnvironmentCubes.Contains)
             || binding.Uniforms.Keys.Any(SceneEnvironmentUniforms.Contains);
         internal MaterialProgramBinding Binding = binding;
+        internal long Version;
         private MaterialProgramBinding? environmentBase, environmentBinding;
         private ForwardEnvironment? lastEnvironment;
         internal readonly Dictionary<string, float[]> Changes = new(StringComparer.Ordinal);
@@ -203,6 +204,51 @@ public sealed partial class AuthorShaderComposition
         => BindNamedMaterials(frame.Scene.Materials, frame.Scene.Environment, owned: false) is { } bound ? frame with { Scene = frame.Scene with { Materials = bound } } : frame;
     private RenderSceneFrame BindNamedMaterials(RenderSceneFrame frame)
         => BindNamedMaterials(frame.PrivateMaterials, frame.PrivateEnvironment, owned: true) is { } bound ? frame.WithMaterials(bound) : frame;
+
+    // Each presenter owns its own slots. These materials can only flow directly into BeginPresent.
+    internal sealed class PresentationMaterials
+    {
+        private AuthorShaderComposition? owner;
+        private ForwardMaterial[]? source, bound;
+        private ForwardEnvironment? environment;
+        private long[] versions = [];
+
+        internal RenderSceneFrame Apply(AuthorShaderComposition composition, ForwardRenderer renderer,
+            long tick, RenderSceneFrame frame)
+        {
+            composition.ApplyUpdates(renderer);
+            composition.UpdateFrame(renderer, tick);
+            if (owner != composition || source != frame.PrivateMaterials || !ReferenceEquals(environment, frame.PrivateEnvironment))
+            {
+                var next = composition.BindNamedMaterials(frame.PrivateMaterials, frame.PrivateEnvironment, owned: true);
+                versions = new long[frame.PrivateMaterials.Length];
+                bound = next;
+                source = frame.PrivateMaterials;
+                environment = frame.PrivateEnvironment;
+                owner = composition;
+            }
+            if (bound is null) return frame;
+            for (int i = 0; i < bound.Length; i++)
+            {
+                var material = bound[i];
+                if (!composition.namedAssignments.TryGetValue(material.Id, out var state) || versions[i] == state.Version)
+                    continue;
+                var binding = material.ProgramBinding!;
+                if (!binding.IsPresentationCopy)
+                {
+                    binding = binding.CopyForPresentation();
+                    bound[i] = material with { ProgramBinding = binding };
+                }
+                foreach (var (name, value) in state.Values)
+                {
+                    if (state.UsesEnvironment && Array.IndexOf(SceneEnvironmentUniforms, name) >= 0) continue;
+                    value.AsSpan().CopyTo(binding.PresentationValue(name));
+                }
+                versions[i] = state.Version;
+            }
+            return frame.WithMaterials(bound);
+        }
+    }
 
     private sealed class BoundFrameMaterial
     {
