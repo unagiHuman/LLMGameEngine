@@ -600,7 +600,7 @@ function Wait-DevHostResponse($hostInfo,[string]$response,[string]$command){
     }
     return $true
 }
-function Send-Host($hostInfo,[string]$command,[switch]$AsJson,[switch]$CaptureTiming){
+function Send-Host($hostInfo,[string]$command,[switch]$AsJson,[switch]$CaptureTiming,[switch]$RawJson){
     if($hostInfo.process.HasExited){throw 'GAME_DEV_HOST_EXITED'}
     $request=Join-Path $hostInfo.control 'request.txt';$response=Join-Path $hostInfo.control 'response.txt'
     if($hostInfo.staleCommand){
@@ -619,6 +619,7 @@ function Send-Host($hostInfo,[string]$command,[switch]$AsJson,[switch]$CaptureTi
         throw "GAME_DEV_COMMAND_TIMEOUT: $command showed no progress for $devCommandIdleSeconds s. The next command waits for it to finish."
     }
     $answer=Invoke-ControlIo {[IO.File]::ReadAllText($response)}
+    if($RawJson -and $answer.StartsWith('{')){return $answer}
     if($CaptureTiming -and $answer.StartsWith('{')){return ($answer|ConvertFrom-Json)}
     if($AsJson){if($answer.StartsWith('ERROR ')){throw "GAME_DEV_HOST_REJECTED: $answer"};return ($answer|ConvertFrom-Json)}
     if($answer -cne 'OK'){throw "GAME_DEV_HOST_REJECTED: $answer"}
@@ -801,6 +802,13 @@ try{
                 Write-Host ('GAME_DEV_RESULT '+(@{mode=$command.command;pid=$script:active.process.Id;pausedForMeasurement=$measurementPaused}|ConvertTo-Json -Compress));continue
             }
             if($measurementPaused){throw 'GAME_DEV_MEASUREMENT_PAUSED: use dev-game resume before drawing or changing the session.'}
+            if($command.command -ceq 'gui'){
+                if(!$script:active.hot){throw 'THREE_GUI_PROFILE: use a current Windows game-three host.'}
+                [IO.File]::WriteAllText((Join-Path $script:active.control 'gui.json'),($command|ConvertTo-Json -Compress))
+                # Preserve numeric precision and strings that PowerShell would parse as dates.
+                $reply=@{mode='gui';pid=$script:active.process.Id;payload=(Send-Host $script:active 'gui' -RawJson)}
+                Write-Host ('GAME_DEV_RESULT '+($reply|ConvertTo-Json -Compress));continue
+            }
             if($command.command -ceq 'stats'){
                 if(-not $hasFrameSample -or -not $script:active.hot){throw 'GAME_DEV_STATS_UNAVAILABLE: use a current Windows game-skeleton host.'}
                 if($command.seconds -isnot [long] -or $command.seconds -lt 1 -or $command.seconds -gt 60){throw 'GAME_DEV_STATS_SECONDS: use 1 through 60 seconds.'}

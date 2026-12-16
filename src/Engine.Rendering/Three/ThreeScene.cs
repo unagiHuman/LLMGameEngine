@@ -10,6 +10,9 @@ public static partial class THREE
 
     public sealed class Window(double innerWidth, double innerHeight)
     {
+#if SHADER_DEVELOPMENT_WORKER
+        internal DevelopmentGui? Gui;
+#endif
         private readonly EventListeners<KeyboardEvent> keyboard = new();
         private readonly List<Action> resizeListeners = [];
         public double innerWidth { get; private set; } = innerWidth;
@@ -69,6 +72,10 @@ public static partial class THREE
     }
 
     [ThreadStatic] private static Window? currentWindow;
+#if SHADER_DEVELOPMENT_WORKER
+    internal static DevelopmentGui SceneGui =>
+        (currentWindow ?? throw new InvalidOperationException("THREE_GUI_SCENE: register controls in IScene.Create().")).Gui ??= new();
+#endif
     [ThreadStatic] private static WebGLRenderer? lastCreatedRenderer;
     [ThreadStatic] private static Window? fallbackWindow;
     [ThreadStatic] private static bool inAnimationCallback;

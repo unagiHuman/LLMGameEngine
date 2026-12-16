@@ -952,6 +952,38 @@ void DispatchDevelopmentCommand(string control, string response, string? command
         switch (command)
         {
 #if SKELETON_DEV
+            case "gui":
+            {
+                if (devPaused || devUpdatePending || developmentShaderPending)
+                    throw new InvalidOperationException("GAME_DEV_COMMAND_PENDING");
+                using var request = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(control, "gui.json")));
+                var root = request.RootElement;
+                var gui = game.SceneGui ?? new Engine.Three.DevelopmentGui();
+                var action = root.GetProperty("operation").GetString();
+                var capture = root.TryGetProperty("capture", out var path) ? path.GetString() : null;
+                if (capture is not null && (action != "set" || File.Exists(capture) || !Directory.Exists(Path.GetDirectoryName(capture))))
+                    throw new ArgumentException("THREE_GUI_CAPTURE: use gui set with a new PPM path in an existing directory.");
+                object result = action switch
+                {
+                    "list" => gui.List(),
+                    "export" => new { changes = gui.Export(devReload.GuiInitializer) },
+                    "set" => new { control = gui.Set(root.GetProperty("assignment").GetString()!) },
+                    _ => throw new ArgumentException("THREE_GUI_COMMAND: use list, set or export.")
+                };
+                // Capture the current view on this same thread, before another frame or save can intervene.
+                var json = JsonSerializer.SerializeToNode(result,
+                    new JsonSerializerOptions { TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver() })!.AsObject();
+                json["mode"] = "gui";
+                json["operation"] = action;
+                json["pid"] = Environment.ProcessId;
+                if (capture is not null)
+                {
+                    json["captureTiming"] = System.Text.Json.Nodes.JsonNode.Parse(CaptureOne(capture, game.DevelopmentCaptureView, preserveSetup: true));
+                    json["capture"] = capture;
+                }
+                answer = json.ToJsonString();
+                break;
+            }
             // SKELETON_DEV_ASSETS_V1
             case "asset-update":
             {
@@ -1030,10 +1062,13 @@ void DispatchDevelopmentCommand(string control, string response, string? command
                 string swapPolicy = Path.Combine(control, "shader-swap.txt");
                 string policy = combinedUpdate && File.Exists(swapPolicy) ? File.ReadAllText(swapPolicy) : "full";
                 devWaitVerification = policy == "wait";
+                // A logic-only delta or shader preview would keep the edited objects alive.
+                bool discardGui = game.SceneGui?.HasEdits == true;
                 devSwapRequest = policy is "early" or "wait" && shaderRequest?.StartsWith("both ", StringComparison.Ordinal) == true &&
-                    devUpdateCapture is not null && game.CanPreviewShader(FrameWidth(), FrameHeight()) ? shaderRequest : null;
+                    devUpdateCapture is not null && !discardGui &&
+                    game.CanPreviewShader(FrameWidth(), FrameHeight()) ? shaderRequest : null;
                 devReload.BeginUpdate(File.ReadAllText(Path.Combine(control,"sources-sha256.json")), supportsSetupDelta: true,
-                    combined: combinedUpdate, preview: devSwapRequest is null ? null : developmentShaders);
+                    combined: combinedUpdate || discardGui, preview: devSwapRequest is null ? null : developmentShaders);
                 devTiming.Record("logicInputScan", devTiming.Started);
                 combinedUpdatePending = combinedUpdate;
                 combinedShaderStartError = null;

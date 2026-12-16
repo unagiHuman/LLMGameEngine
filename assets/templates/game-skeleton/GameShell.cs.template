@@ -302,6 +302,7 @@ public sealed class GameShell : IDisposable
     }
 
     internal int DevelopmentSetupCount { get; private set; }
+    internal Engine.Three.DevelopmentGui? SceneGui => sceneBuilder?.SceneGui;
     internal string? ShaderSwapDifference(GameShell previous)
     {
         if (sceneBuilder is null || previous.sceneBuilder is null ||
@@ -345,6 +346,9 @@ public sealed class GameShell : IDisposable
 
     internal void InheritDevelopmentSceneInputs(GameShell source)
     {
+        // A retained SceneDraw must see the same output extent as a fresh scene.
+        // The presentation window can be smaller than the capture target.
+        WindowOutput = source.WindowOutput;
         assetCollection = source.Assets;
         SetThreeAssets(source.threeAssets);
         DevelopmentCaptureView = source.DevelopmentCaptureView;

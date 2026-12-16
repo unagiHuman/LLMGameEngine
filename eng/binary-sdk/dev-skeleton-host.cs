@@ -541,6 +541,8 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
     private object CreateOwner(Dictionary<string, string> sources, object? candidateReferences = null, bool preflightSkeletonScene = false)
         => Activator.CreateInstance(ownerType, "SkeletonRules_" + Guid.NewGuid().ToString("N"), sources, candidateReferences ?? referenceSet, preflightSkeletonScene)!;
     private Assembly OwnerAssembly(object value) => (Assembly)ownerType.GetProperty("Assembly")!.GetValue(value)!;
+    public string? GuiInitializer(string declaringType, string member) =>
+        (string?)ownerType.GetMethod("GuiInitializer")!.Invoke(owner, [declaringType, member]);
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     private Func<ISkeletonDevelopmentRules> Factory(object value, bool testBadType = false)
     {

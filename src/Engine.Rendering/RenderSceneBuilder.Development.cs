@@ -3,6 +3,8 @@ namespace Engine.Rendering;
 
 public sealed partial class RenderSceneBuilder
 {
+    public Engine.Three.DevelopmentGui? SceneGui { get; internal set; }
+
     public sealed record DevelopmentReuse(int Meshes, int Materials, int Textures, int Instances, long ComparedBytes);
 
     public string? DevelopmentSceneDifference(RenderSceneBuilder previous, DevelopmentReuse? reuse,

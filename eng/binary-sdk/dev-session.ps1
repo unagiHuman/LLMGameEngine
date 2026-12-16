@@ -1,6 +1,7 @@
 #Requires -Version 7.0
 [CmdletBinding()]
-param([Parameter(Mandatory)][ValidateSet('start','update','iterate','status','stop','serve','stats','pause','resume')][string]$Action,
+param([Parameter(Mandatory)][ValidateSet('start','update','iterate','status','stop','serve','stats','pause','resume','gui')][string]$Action,
+      [ValidateSet('list','set','export')][string]$GuiOperation,[string]$GuiAssignment,
       [Parameter(Mandatory)][string]$SessionDirectory,[string]$Project='.',[string]$Capture,[string]$View,[string]$Views,[string]$CaptureTicks,[switch]$Watch,
       [string]$AuthoringDirectory,[string]$Dotnet,[Nullable[long]]$FixedTick,[ValidateRange(1,60)][int]$Seconds=5,
       [string]$SdkRoot,[string]$DevToolsDirectory,[string]$DevTemplateDirectory,[switch]$ProductPacing,[string]$ProductStatsLog,
@@ -679,6 +680,17 @@ try {
     if($state.state -cne 'ready'){throw ('GAME_DEV_SESSION_NOT_READY: '+$state.state)}
     $id=[guid]::NewGuid().ToString('N');$command=@{command=$Action}
     $pngOutput=$null
+    if($Action -ceq 'gui'){
+        if($state.templateId -cne 'game-skeleton-v1'){throw 'THREE_GUI_PROFILE: use a Windows game-three session.'}
+        $command.operation=$GuiOperation
+        if($GuiOperation -ceq 'set'){$command.assignment=$GuiAssignment}
+        if($Capture){
+            if($GuiOperation -cne 'set' -or [IO.Path]::GetExtension($Capture) -ine '.ppm' -or [IO.Path]::Exists($Capture)){
+                throw 'THREE_GUI_CAPTURE: use gui set with a new .ppm path.'
+            }
+            $command.capture=[IO.Path]::GetFullPath($Capture)
+        }
+    }
     if($Action -ceq 'stats'){
         $command.seconds=$Seconds
         if($ProductPacing){$command.productPacing=$true}
@@ -736,6 +748,7 @@ try {
         [Threading.Thread]::Sleep(10)
     }
     $clientReceived=[DateTime]::UtcNow.Ticks;$result=Get-Content -LiteralPath $response -Raw|ConvertFrom-Json -AsHashtable
+    if($Action -ceq 'gui' -and $result.mode -ceq 'gui'){$result.payload;exit 0}
     if($result.sessionTiming){$result.sessionTiming.clientEntryUtcTicks=[long]$env:ENGINE_DEV_CLIENT_ENTRY_UTC_TICKS;$result.sessionTiming.clientRequestUtcTicks=$clientRequest;$result.sessionTiming.clientReceivedUtcTicks=$clientReceived}
     if($Action -ceq 'update'){
         if(!$result.updatePath){$result.updatePath='full'}
@@ -793,7 +806,7 @@ try {
         $result|ConvertTo-Json -Depth 32 -Compress
     }
     if($Action -ceq 'stats' -and $result.mode -cne 'stats'){exit 1}
-    if($Action -in @('pause','resume') -and $result.mode -cne $Action){exit 1}
+    if($Action -in @('pause','resume','gui') -and $result.mode -cne $Action){exit 1}
     if($iterate){
         if($result.applied -eq $false -or !$result.sheet -or $result.sheetError -or $result.sheetDiff.error -or $result.reviewError){exit 1}
         exit 0

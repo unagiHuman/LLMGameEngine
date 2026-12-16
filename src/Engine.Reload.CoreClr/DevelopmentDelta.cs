@@ -60,6 +60,27 @@ public sealed class DevelopmentDelta : IDisposable
     public WeakReference ContextWeakReference { get; }
     public int Generation => generation;
 
+    /// <summary>Locate the declaration in the accepted sources, even if the file on disk has since changed.</summary>
+    public string? GuiInitializer(string declaringType, string member)
+    {
+        EnsureUsable();
+        var type = compilation.Assembly.GetTypeByMetadataName(declaringType);
+        if (type?.GetMembers(member) is not [var symbol]) return null;
+        foreach (var reference in symbol.DeclaringSyntaxReferences)
+        {
+            var value = reference.GetSyntax() switch
+            {
+                VariableDeclaratorSyntax field => field.Initializer?.Value,
+                PropertyDeclarationSyntax property => property.Initializer?.Value,
+                _ => null
+            };
+            if (value is null) continue;
+            var location = value.GetLocation().GetLineSpan();
+            return $"{location.Path}:{location.StartLinePosition.Line + 1}";
+        }
+        return null;
+    }
+
     public static DevelopmentReferenceSet CreateReferenceSet(IEnumerable<string> referencePaths) => new(referencePaths);
 
     /// <summary>Constructs an isolated, immutable set of explicitly hashed managed assemblies.
