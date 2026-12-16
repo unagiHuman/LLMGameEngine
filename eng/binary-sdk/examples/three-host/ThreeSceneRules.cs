@@ -21,6 +21,9 @@ public abstract class ThreeSceneRules<TScene> : IRetainedSceneRules, ISkeletonTh
     private THREE.WebGLRenderer renderer => createdRenderer ??= THREE.WebGLRenderer.CreateScene<TScene>(assets);
     public string? ThreeDirectOutput => createdRenderer?.DirectOutput;
     private SceneDraw draw = null!;
+    private Action<string, string, THREE.ThreeUniformValue>? uniform;
+    private Action<string, float[]>? texture;
+    private Action<string?, string, THREE.ThreeUniformValue>? post;
 
     public void SetThreeAssets(ThreeAssetSnapshot snapshot)
     {
@@ -92,13 +95,17 @@ public abstract class ThreeSceneRules<TScene> : IRetainedSceneRules, ISkeletonTh
         this.draw = draw;
         renderer.SetCaptureView(draw.CaptureView);
         renderer.SetViewport(draw.Width, draw.Height);
-        draw.Camera = renderer.Update(draw.Builder, State.Tick * (1000.0 / 64), SetUniform);
+        double milliseconds = State.Tick * (1000.0 / 64);
+        uniform ??= SetUniform;
+        draw.Camera = draw.Presentation is { } frames
+            ? frames.Update(renderer, draw.Builder, milliseconds, uniform)
+            : renderer.Update(draw.Builder, milliseconds, uniform);
         draw.SceneLighting = renderer.SceneLighting;
         draw.Environment = renderer.SceneEnvironment;
         draw.EnvironmentBackground = renderer.SceneEnvironmentBackground;
-        draw.Views = renderer.SceneViews();
-        renderer.UpdateTextures(SetDataTexture);
-        renderer.UpdatePostValues(SetPostValue);
+        draw.Views = draw.Presentation is { } owner ? owner.Views : renderer.SceneViews();
+        renderer.UpdateTextures(texture ??= SetDataTexture);
+        renderer.UpdatePostValues(post ??= SetPostValue);
     }
 
     private void SetUniform(string program, string name, THREE.ThreeUniformValue value)

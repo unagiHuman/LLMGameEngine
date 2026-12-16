@@ -106,6 +106,13 @@ public sealed unsafe partial class ForwardRenderer
         return null;
     }
 
+    private static bool HasNamedSamples(RenderViews views)
+    {
+        for (int i = 0; i < views.MaterialInputs.Count; i++)
+            if (views.MaterialInputs[i].SampleName is null) return false;
+        return true;
+    }
+
     private static bool SameViewReaders(RenderViews views, ForwardMaterial[] previous, ForwardMaterial[] current)
     {
         if (ReferenceEquals(previous, current)) return true;
@@ -175,7 +182,7 @@ public sealed unsafe partial class ForwardRenderer
             input.Scene.RetainedVersion is { } newVersion && ReferenceEquals(oldVersion.Layout, newVersion.Layout);
         bool sameViewLayout = sameMembership && SameViewLayout(previous!.Views, views) && SameViewMaterials(previous, input.Scene, raster: false);
         bool reuseViewValidation = sameViewLayout && views is { CubeCapture: null } &&
-            !views.MaterialInputs.Any(binding => binding.SampleName is null);
+            HasNamedSamples(views);
         if (configuration is null && !reuseViewValidation) ValidateRenderViews(input.Scene);
         profile?.Mark("view-validation");
         bool reuseViewBindings = configuration is null && reuseViewValidation &&
@@ -220,8 +227,19 @@ public sealed unsafe partial class ForwardRenderer
             {
                 offscreen = work.Views.Length == views.Views.Count ? work.Views : new PreparedOffscreenView[views.Views.Count];
                 for (int i = 0; i < offscreen.Length; i++)
-                    offscreen[i] = PrepareOffscreenView(input, views, views.Views[i], displacement, incomingBounds,
-                        sameDisplacement && sameViewLayout ? prior!.Views[i] : null, previous, sameRows);
+                {
+                    PreparedOffscreenView? old = sameDisplacement && sameViewLayout ? prior!.Views[i] : null;
+                    offscreen[i] = scene.IsPresentation && views.Views[i] is { Reflection: null, Hold: false } &&
+                        views.Views[i].Camera.LightViewProjection == input.Scene.Camera.LightViewProjection &&
+                        views.Views[i].Camera.ViewMaterialValues == views.Views[i].MaterialValues &&
+                        views.Views[i].Camera.ViewShadowPcfRadius == views.Views[i].ShadowPcfRadius &&
+                        views.Views[i].Camera.DirectionToLight == input.Scene.Camera.DirectionToLight &&
+                        views.Views[i].Camera.LightColor == input.Scene.Camera.LightColor &&
+                        views.Views[i].Camera.LightIntensity == input.Scene.Camera.LightIntensity &&
+                        views.Views[i].Camera.Ambient == input.Scene.Camera.Ambient
+                        ? PrepareThreeView(input, views, i, displacement, incomingBounds, old, sameRows)
+                        : PrepareOffscreenView(input, views, views.Views[i], displacement, incomingBounds, old, previous, sameRows);
+                }
             }
             profile?.Mark("offscreen-selection");
             bool reuseMaterials = TryGetEnsuredPipelineMaterials(input.Scene, configuration, out _);

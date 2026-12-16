@@ -16,7 +16,8 @@ public sealed partial class RenderSceneBuilder
 
     /// <summary>Accepted CPU edit revision, independent of Simulation, GPU submissions and Pipeline Session revisions.</summary>
     public long Revision { get; private set; }
-    public RenderSceneChange? LastChange => lastChange is null ? null : lastChange with { Subjects = lastChange.Subjects.ToArray() };
+    public RenderSceneChange? LastChange => lastChange is not null ? lastChange with { Subjects = lastChange.Subjects.ToArray() } :
+        DescribePresentationChange();
 
 
     public RenderGeometryHandle CreateGeometry(ForwardMesh geometry) { AddMesh(geometry); return GetGeometry(geometry.Id); }
@@ -282,6 +283,7 @@ public sealed partial class RenderSceneBuilder
 
     internal RenderSceneEditResult TryEdit(long expectedRevision, Action<RenderSceneBuilder> edit, bool batchValuesOnly)
     {
+        ReleasePresentationRows();
         ArgumentNullException.ThrowIfNull(edit);
         if (transactionActive || staged) return EditFailure("SCENE_BUILDER_EDIT_REENTRANT", "Scene transactions cannot be nested.", expectedRevision);
         if (expectedRevision != Revision) return EditFailure("SCENE_BUILDER_REVISION_CONFLICT", "Expected Scene revision does not match.", expectedRevision);
@@ -369,7 +371,7 @@ public sealed partial class RenderSceneBuilder
         }
     }
 
-    public RenderSceneAuthoringInspection InspectAuthoring() => new(Revision, lastChange?.Impact ?? RenderSceneChangeImpact.None,
+    public RenderSceneAuthoringInspection InspectAuthoring() => new(Revision, lastChange?.Impact ?? (presentationChange is null ? RenderSceneChangeImpact.None : RenderSceneChangeImpact.Values),
         generations.OrderBy(p => p.Key.Kind).ThenBy(p => p.Key.Id, StringComparer.Ordinal).Select(p => new RenderSceneElement(
             p.Key.Kind, p.Key.Id, p.Value, p.Key.Kind switch
             {
@@ -385,6 +387,7 @@ public sealed partial class RenderSceneBuilder
     public RenderSceneBuilder ForkForDevelopment()
     {
         if (transactionActive || staged) throw new RenderContractException("SCENE_BUILDER_EDIT_SCOPE");
+        ReleasePresentationRows();
         var fork = CloneForEdit();
         fork.staged = false;
         fork.lastChange = lastChange;

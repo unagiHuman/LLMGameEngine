@@ -92,6 +92,19 @@ public sealed unsafe partial class GameWindow : IDisposable
     /// <summary>Dispatches this window's messages and takes one immutable input snapshot.</summary>
     public InputActionSnapshot PumpEvents()
     {
+        DispatchEvents();
+        return actions.TakeSnapshot();
+    }
+
+    /// <summary>Dispatch window events and return an immutable value snapshot.</summary>
+    public InputActionValues PumpValues()
+    {
+        DispatchEvents();
+        return actions.TakeValues();
+    }
+
+    private void DispatchEvents()
+    {
         Own();
         if (window != 0 && !script.BeginFrame(InspectState)) Close();
         while (window != 0 && WindowNative.Peek(out var message, window, 0, 0, 1) != 0)
@@ -110,7 +123,6 @@ public sealed unsafe partial class GameWindow : IDisposable
                 smokeKeys.Clear(); smokeKeys.UnionWith(smoke.Keys);
             }
         }
-        return actions.TakeSnapshot();
     }
     public void Close() { Own(); if (window != 0) { BeforeClose?.Invoke(); WindowNative.Destroy(window); } }
     public void Dispose()

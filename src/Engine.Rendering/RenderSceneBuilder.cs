@@ -552,6 +552,10 @@ public sealed class RenderSceneFrame
     internal ForwardScene OwnedScene => attachments.Scene;
     internal long OwnedUiBytes => (long)template.Ui.Length * 144;
 
+    internal bool IsPresentation { get; private init; }
+    internal RenderSceneFrame WithPresentationPose(ForwardCamera camera, ForwardBinding binding)
+        => new(this, attachments with { Binding = binding, Scene = OwnedScene with { Camera = camera } }) { IsPresentation = true };
+
     internal RenderSceneFrame WithRetainedBinding(ForwardBinding binding)
     {
         if (ReferenceEquals(attachments.Binding, binding)) return this;
@@ -609,7 +613,8 @@ public sealed class RenderSceneFrame
     public int MeshCount => input.Scene.Meshes.Length;
     public int MaterialCount => input.Scene.Materials.Length;
     public int InstanceCount => input.Scene.Instances.Length;
-    public long AuthoringRevision { get; }
+    public long AuthoringRevision { get; private set; }
+    internal void AdvancePresentation(long revision) => AuthoringRevision = revision;
     public RenderSceneChangeImpact ChangeImpact { get; }
 
     internal RenderSceneFrame(ForwardFrameInput ownedInput, string cameraId, string? lightId, long authoringRevision,
@@ -637,6 +642,7 @@ public sealed class RenderSceneFrame
     private RenderSceneFrame(RenderSceneFrame previous, Attachments next,
         long? revision = null, RenderSceneChangeImpact? impact = null)
     {
+        IsPresentation = previous.IsPresentation;
         template = previous.template;
         attachments = next;
         cameraProof = previous.cameraProof?.Matches(next.Scene) == true ? previous.cameraProof : null;
@@ -801,12 +807,15 @@ public sealed class RenderSceneFrame
     }
     private ForwardFrameInput CopyInput(Func<ForwardMesh[],ForwardMesh[]>? copyMeshes=null,Func<ForwardMaterial[],ForwardMaterial[]>? copyMaterials=null) => input with
     {
+        Binding = IsPresentation ? input.Binding with { } : input.Binding,
         Scene = input.Scene with
         {
             RetainedVersion = null,
             Meshes = copyMeshes is null?input.Scene.Meshes.Select(RenderSceneBuilder.CopyMesh).ToArray():copyMeshes(input.Scene.Meshes),
             Materials = copyMaterials is null?input.Scene.Materials.Select(RenderSceneBuilder.CopyMaterial).ToArray():copyMaterials(input.Scene.Materials),
-            Instances = input.Scene.CopyRows()
+            Camera = IsPresentation ? input.Scene.Camera with { } : input.Scene.Camera,
+            Views = IsPresentation ? input.Scene.Views?.CopyPresentationCameras() : input.Scene.Views,
+            Instances = IsPresentation ? input.Scene.CopyRows().Select(row => row with { }).ToArray() : input.Scene.CopyRows()
         },
         Ui = input.Ui.ToArray()
     };
@@ -815,6 +824,7 @@ public sealed class RenderSceneFrame
     internal sealed class RenderInput
     {
         internal ForwardFrameInput Input { get; }
+        internal bool IsPresentation => source.IsPresentation;
         internal bool BorrowsSnapshot => ReferenceEquals(Input, source.input);
         private readonly RenderSceneFrame source;
         private RenderInput(RenderSceneFrame source,ForwardFrameInput input) { this.source=source;Input=input; }

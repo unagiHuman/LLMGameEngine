@@ -60,6 +60,104 @@ internal static partial class Program
         staging.Clear();
     }
 
+    private static void MovingThreeFrameAllocationChecks()
+    {
+        var renderer = new THREE.WebGLRenderer();
+        var camera = new THREE.PerspectiveCamera(55, 1, .1, 10);
+        var secondary = new THREE.PerspectiveCamera(50, 1, .1, 10);
+        camera.position.z = secondary.position.z = 3;
+        var tint = new THREE.Vector3();
+        var shader = new THREE.ShaderMaterial(new()
+        {
+            uniforms = new() { ["tint"] = new(tint) },
+            fragmentShader = "uniform vec3 tint; void main(){ gl_FragColor = vec4(tint, 1.0); }"
+        });
+        var mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), shader);
+        var intermittent = new THREE.Mesh(new THREE.PlaneGeometry(.5, .5), shader);
+        var scene = new THREE.Scene();
+        scene.add(mesh);
+        scene.add(intermittent);
+        var view = new THREE.WebGLRenderTarget(64, 64);
+        renderer.setAnimationLoop(() =>
+        {
+            renderer.setRenderTarget(view);
+            renderer.render(scene, secondary);
+            renderer.setRenderTarget(null);
+            renderer.render(scene, camera);
+        });
+        renderer.CapturePrograms();
+        var builder = new RenderSceneBuilder();
+        builder.AddCamera("main", renderer.Setup(builder));
+        string hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData("{}"u8));
+        var binding = new ForwardBinding("allocation", hash, "{}", hash, hash, 0, 1, 1);
+        var original = builder.BuildRetainedFrame(binding, "main", shadowEnabled: false);
+        var host = new ThreePresentation();
+        var target = new UploadReuseTarget(192);
+        var staging = new RenderGpuUploadStaging<UploadReuseTarget>(false);
+        float submitted = 0;
+        Action<string, string, THREE.ThreeUniformValue> update = (_, _, value) =>
+        {
+            if (value.Type == ShaderValueType.Float3) submitted = value.Value.X;
+        };
+        static void RequireNoBytes(long before, int frame, string method)
+        {
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            if (frame > 32 && bytes != 0)
+                throw new InvalidOperationException($"frame {frame}, {method}: {bytes} B");
+        }
+
+        Span<System.Numerics.Matrix4x4> matrices = stackalloc System.Numerics.Matrix4x4[3];
+        RenderSceneFrame? previous = null, older = null;
+        RenderSceneFrame? published = null;
+        ForwardFrameInput? exported = null;
+        for (int i = 1; i <= 160; i++)
+        {
+            float x = i / 512f;
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            mesh.position.x = tint.x = x;
+            intermittent.position.y = (i / 2) / 512f;
+            camera.position.x = -x;
+            secondary.position.y = x;
+            var current = host.Update(renderer, builder, i * 16, update);
+            RequireNoBytes(before, i, "ThreePresentation.Update (WebGLRenderer.Update, ShaderMaterial.SubmitValues, SceneViews)");
+            before = GC.GetAllocatedBytesForCurrentThread();
+            var frame = host.Build(builder, current, hash, hash, i, false, false, false);
+            var input = frame.BorrowForRendering().Input;
+            RequireNoBytes(before, i, "ThreePresentation.Build / RenderSceneFrame.BorrowForRendering");
+            before = GC.GetAllocatedBytesForCurrentThread();
+            var extra = input.Scene.Views!.Views[0].Camera;
+            if (submitted != x || input.Scene.Instances[0].World.M41 != x || current.Eye.X != -x ||
+                input.Scene.Instances[1].World.M42 != (i / 2) / 512f ||
+                extra.Eye.Y != x || input.Binding.Tick != i ||
+                previous is not null && (previous.Binding.Tick != i - 1 || previous.Camera.Eye.X != -(i - 1) / 512f) ||
+                older is not null && (older.Binding.Tick != i - 2 || older.OwnedScene.Instances[0].World.M41 != (i - 2) / 512f ||
+                    older.PrivateViews!.Views[0].Camera.Eye.Y != (i - 2) / 512f))
+                throw new InvalidOperationException($"ThreePresentation ownership or uniform mismatch at {i}: {submitted}/{x}.");
+            older = previous;
+            previous = frame;
+            matrices[0] = current.ViewProjection;
+            matrices[1] = extra.ViewProjection;
+            matrices[2] = input.Scene.Instances[0].World;
+            staging.BeginFrame();
+            staging.Append(target, 0, 192, MemoryMarshal.AsBytes(matrices));
+            ReplayGpuUploadWrites(staging);
+            staging.MarkSubmitted();
+            staging.CompleteFence();
+            RequireNoBytes(before, i, "RenderGpuUploadStaging.Append / MarkSubmitted / CompleteFence");
+            if (i == 8)
+            {
+                exported = frame.ToForwardFrameInput();
+                published = builder.BuildRetainedFrame(binding, "main", shadowEnabled: false);
+            }
+        }
+        Check("three-moving-frame-cpu", original.OwnedScene.Instances[0].World.M41 == 0 &&
+            published!.OwnedScene.Instances[0].World.M41 == 8 / 512f &&
+            exported!.Binding.Tick == 8 && exported.Scene.Instances[0].World.M41 == 8 / 512f &&
+            exported.Scene.Camera.Eye.X == -8 / 512f && exported.Scene.Views!.Views[0].Camera.Eye.Y == 8 / 512f,
+            "32 warmup + 128 moving frames, two cameras, instance, ShaderMaterial uniform and CPU upload submission: 0 B.");
+        staging.Clear();
+    }
+
     private static void SteadySubmission(string shaders)
     {
         string Shader(string name) => Path.Combine(shaders, name);
@@ -104,6 +202,7 @@ internal static partial class Program
             RenderShaderValueReuseChecks();
             RenderGpuUploadReuseChecks();
             ThreeFrameAllocationChecks();
+            MovingThreeFrameAllocationChecks();
             if (shaders is not null) { SteadySubmission(shaders); report.GpuStatus = "passed"; }
             report.Status = "passed";
         }

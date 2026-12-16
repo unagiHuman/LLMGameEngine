@@ -38,6 +38,7 @@ public sealed unsafe partial class ForwardRenderer
         public NativeBuffer? Uniform;
         public NativeBuffer? Instances;
         public object? InstanceSource;
+        public long InstanceRevision;
         public uint[] InstanceSelection = [];
         public OffscreenInstanceSelection? Selection;
         public object? UploadedSelectionOrder;
@@ -998,17 +999,46 @@ public sealed unsafe partial class ForwardRenderer
         _vk.UpdateDescriptorSets(_device, 1, in write, 0, null);
     }
 
-    internal sealed record PreparedOffscreenView(ForwardFrameInput Input, string? SkipReason, bool ReverseWinding,
+    // A presentation input owns its view rows and cameras for its entire lifetime.
+    // The row objects follow the slot's poses, while culling is refreshed before use.
+    private sealed class ViewScratch
+    {
+        internal ForwardFrameInput? Input;
+        internal ForwardInstance[] Visible = [];
+    }
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<ForwardFrameInput, ViewScratch[]> _viewScratch = new();
+
+    private PreparedOffscreenView PrepareThreeView(ForwardFrameInput main, RenderViews views, int index,
+        float[] displacement, Func<ForwardMesh, ForwardClipBounds?> meshBounds, PreparedOffscreenView? previous,
+        bool sameRows)
+    {
+        var view = views.Views[index];
+        var cache = _viewScratch.GetValue(main, static input => new ViewScratch[input.Scene.Views!.Views.Count]);
+        var work = cache[index] ??= new();
+        var input = work.Input ??= RenderViewInput(main, views, view, displacement, null).Input;
+        if (sameRows && previous is { } prior &&
+            PreparedRenderWorld.ReusesSelection(prior.Input.Scene, input.Scene, displacement, false, meshBounds))
+            return prior with { Input = input, Reused = true };
+
+        _renderViewCulling.Extract(input.Scene, displacement, false, meshBounds);
+        int count = _renderViewCulling.VisibleCount;
+        if (work.Visible.Length < count) Array.Resize(ref work.Visible, Math.Max(count, work.Visible.Length * 2));
+        for (int i = 0; i < count; i++) work.Visible[i] = _renderViewCulling.At(i);
+        return new(input, null, false, work.Visible, _renderViewCulling.CulledCount) { Count = count };
+    }
+
+    internal readonly record struct PreparedOffscreenView(ForwardFrameInput Input, string? SkipReason, bool ReverseWinding,
         ForwardInstance[] Visible, int CulledCount)
     {
         internal bool Reused { get; init; }
+        internal int Count { get; init; } = Visible.Length;
     }
 
     private PreparedOffscreenView PrepareOffscreenView(ForwardFrameInput main, RenderViews views, RenderView2D view,
-        float[] displacementBounds, Func<ForwardMesh, ForwardClipBounds?> meshBounds, PreparedOffscreenView? previous = null,
+        float[] displacementBounds, Func<ForwardMesh, ForwardClipBounds?> meshBounds, PreparedOffscreenView? previousView = null,
         ForwardScene? previousMain = null, bool sameRows = false)
     {
-        if (previous is not null)
+        if (previousView is { } previous)
         {
             // A Three renderer can animate only the offscreen camera or its ordered draws.
             // Keep row/visibility reuse below, but always carry the current view frame.
@@ -1070,8 +1100,8 @@ public sealed unsafe partial class ForwardRenderer
         target.SkipReason = prepared.SkipReason;
         target.ReverseWinding = prepared.ReverseWinding;
         target.Visible.Clear();
-        target.Visible.AddRange(prepared.Visible);
-        target.VisibleCount = prepared.Visible.Length;
+        for (int i = 0; i < prepared.Count; i++) target.Visible.Add(prepared.Visible[i]);
+        target.VisibleCount = prepared.Count;
         target.CulledCount = prepared.CulledCount;
         UploadOffscreenView(target, shadowSize, packed);
     }
@@ -1199,7 +1229,7 @@ public sealed unsafe partial class ForwardRenderer
     private bool TryUsePackedViewRows(RenderViewTarget target, InstancePackingSnapshot packed, Dictionary<uint, int> rows)
     {
         var selection = target.InstanceSelection;
-        if (ReferenceEquals(target.InstanceSource, packed.ViewReceipt) && selection.Length == target.VisibleCount)
+        if (ReferenceEquals(target.InstanceSource, packed) && target.InstanceRevision == packed.ViewRevision && selection.Length == target.VisibleCount)
         {
             int index = 0;
             if (target.Selection is { } receipt && ReferenceEquals(receipt.Order, target.UploadedSelectionOrder))
@@ -1239,7 +1269,8 @@ public sealed unsafe partial class ForwardRenderer
         if (selection.Length != target.VisibleCount) selection = new uint[target.VisibleCount];
         for (int i = 0; i < selection.Length; i++) selection[i] = target.Visible[i].ObjectId;
         target.InstanceSelection = selection;
-        target.InstanceSource = packed.ViewReceipt;
+        target.InstanceSource = packed;
+        target.InstanceRevision = packed.ViewRevision;
         target.UploadedSelectionOrder = target.Selection?.Order;
         return true;
     }

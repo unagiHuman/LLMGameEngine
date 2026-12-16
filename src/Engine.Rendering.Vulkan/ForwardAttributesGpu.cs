@@ -173,11 +173,11 @@ public sealed unsafe partial class ForwardRenderer
         return true;
     }
 
-    private static int[]? ChangedAttributeRows(ForwardScene previous, ForwardScene scene)
+    private static ArraySegment<int>? ChangedAttributeRows(ForwardScene previous, ForwardScene scene)
         => ReferenceEquals(previous.Instances, scene.Instances) &&
-            ReferenceEquals(previous.RetainedVersion?.AttributeRows, scene.RetainedVersion?.AttributeRows) ? [] :
+            ReferenceEquals(previous.RetainedVersion?.AttributeRows, scene.RetainedVersion?.AttributeRows) ? ArraySegment<int>.Empty :
             ConsecutiveRetainedDelta(previous, scene) is { } delta && ReferenceEquals(previous.RetainedVersion?.Layout, delta.Layout)
-                ? delta.RowChanges : null;
+                ? new ArraySegment<int>(delta.RowStorage, 0, delta.RowChanges.Length) : (ArraySegment<int>?)null;
 
     private void ValidateAttributeInputBudget(ForwardScene scene, long bytes)
     {
@@ -459,7 +459,7 @@ public sealed unsafe partial class ForwardRenderer
     }
 
     private void UpdateRetainedAttributeRows(ForwardScene scene, ForwardAttributeLayout?[] layouts,
-        AttributeOffsets[] offsets, int[] changedRows)
+        AttributeOffsets[] offsets, ArraySegment<int> changedRows)
     {
         Span<Vector4> row = stackalloc Vector4[ForwardInstance.MaximumInstanceAttributes];
         foreach (int index in changedRows)

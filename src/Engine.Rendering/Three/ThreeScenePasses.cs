@@ -219,10 +219,43 @@ public static partial class THREE
             bool Compensate, ForwardCamera Camera);
         private CameraCache[] cameraCache = [];
 
+        private ThreePresentation.Slot? presentation;
+
+        internal ForwardCamera UpdatePresentation(ThreePresentation.Slot slot, RenderSceneBuilder builder,
+            double milliseconds, Action<string, string, ThreeUniformValue> setUniform)
+        {
+            presentation = slot;
+            try
+            {
+                var camera = Update(builder, milliseconds, setUniform);
+                slot.Views = BuildViews(slot);
+                slot.Plan = activePlan;
+                return camera;
+            }
+            finally { presentation = null; }
+        }
+
         private ForwardCamera DrawCamera(int index)
         {
             var draw = commands[index];
             bool ordered = renderOrders is not null, compensate = draw.Target is null && CompensateScreen;
+            if (presentation is { } slot && sequences[index] is null)
+            {
+                if (index >= slot.Cameras.Length) Array.Resize(ref slot.Cameras, commands.Count);
+                ref var owned = ref slot.Cameras[index];
+                var source = draw.RenderCamera!;
+                var pose = usesOffscreenCameras ? PerViewCamera(draw) : source.ThreeCamera;
+                var clearValue = compensate && source.ClearColor is { } linear ? ScreenClear(linear) : source.ClearColor;
+                if (owned is null || owned.ThreeRenderOrder != ordered || owned.ClearColor != clearValue ||
+                    owned.Orthographic != source.Orthographic || owned.ThreeDepthType != source.ThreeDepthType ||
+                    owned.ThreeDisplay != (compensate && usesOffscreenCameras) ||
+                    owned.ThreeCamera.HasValue != pose.HasValue)
+                    owned = source with { ThreeCamera = pose, ThreeRenderOrder = ordered,
+                        ThreeDisplay = compensate && usesOffscreenCameras, ClearColor = clearValue };
+                else owned.SetPresentationPose(source.ViewProjection, source.Eye, source.ViewDirection, pose);
+                owned.Validate();
+                return owned;
+            }
             if (index >= cameraCache.Length) Array.Resize(ref cameraCache, commands.Count);
             ref var cached = ref cameraCache[index];
             // Ordered multi-draw clears depend on subsequent commands and must be rebuilt.

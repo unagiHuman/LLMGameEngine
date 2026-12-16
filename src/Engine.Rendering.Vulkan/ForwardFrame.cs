@@ -354,6 +354,7 @@ public sealed unsafe partial class ForwardRenderer
         }
         var retained = selection is null ? null : PreviousRetainedPacking(scene);
         var reused = retained is { } candidate && ReferenceEquals(candidate.Order, selection!.Order) &&
+            (ReferenceEquals(candidate.Scene.Instances, scene.Instances) || scene.RetainedVersion?.TransformsOnly != true) &&
             _instancePackingSnapshots.Contains(candidate.Snapshot) ? candidate.Snapshot : null;
         if (reused is not null) _cpuInstancePackReuses++;
         else if (retained is null) reused = ReuseInstancePacking(scene, instances);

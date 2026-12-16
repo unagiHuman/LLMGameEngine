@@ -28,7 +28,7 @@ public sealed partial class AuthorShaderComposition
         internal long Version;
         private MaterialProgramBinding? environmentBase, environmentBinding;
         private ForwardEnvironment? lastEnvironment;
-        internal readonly Dictionary<string, float[]> Changes = new(StringComparer.Ordinal);
+        internal readonly Dictionary<string, float[]> Changes = new(binding.Uniforms.Count, StringComparer.Ordinal);
 
         internal MaterialProgramBinding ForEnvironment(ForwardEnvironment? environment)
         {
@@ -212,6 +212,7 @@ public sealed partial class AuthorShaderComposition
         private ForwardMaterial[]? source, bound;
         private ForwardEnvironment? environment;
         private long[] versions = [];
+        private readonly System.Runtime.CompilerServices.ConditionalWeakTable<RenderSceneFrame, RenderSceneFrame> frames = new();
 
         internal RenderSceneFrame Apply(AuthorShaderComposition composition, ForwardRenderer renderer,
             long tick, RenderSceneFrame frame)
@@ -223,6 +224,7 @@ public sealed partial class AuthorShaderComposition
                 var next = composition.BindNamedMaterials(frame.PrivateMaterials, frame.PrivateEnvironment, owned: true);
                 versions = new long[frame.PrivateMaterials.Length];
                 bound = next;
+                frames.Clear();
                 source = frame.PrivateMaterials;
                 environment = frame.PrivateEnvironment;
                 owner = composition;
@@ -246,7 +248,14 @@ public sealed partial class AuthorShaderComposition
                 }
                 versions[i] = state.Version;
             }
-            return frame.WithMaterials(bound);
+            if (!frame.IsPresentation) return frame.WithMaterials(bound);
+            if (!frames.TryGetValue(frame, out var applied))
+            {
+                applied = frame.WithMaterials(bound);
+                frames.Add(frame, applied);
+            }
+            applied.AdvancePresentation(frame.AuthoringRevision);
+            return applied;
         }
     }
 

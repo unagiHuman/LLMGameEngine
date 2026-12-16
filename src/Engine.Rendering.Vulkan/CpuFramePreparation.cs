@@ -92,7 +92,7 @@ public sealed unsafe partial class ForwardRenderer
     {
         // Shadow and development receipts can outlive both packing cache entries.
         internal bool Pinned;
-        internal object ViewReceipt = new();
+        internal long ViewRevision;
         private Dictionary<uint, int>? rows;
         private bool indexed;
 
@@ -168,6 +168,14 @@ public sealed unsafe partial class ForwardRenderer
     private void RememberRetainedPacking(ForwardScene scene, object order, InstancePackingSnapshot snapshot)
         => _retainedInstancePacking = new(scene, order, snapshot);
 
+    private static bool SameVisibleIds(List<ForwardInstance> previous, int count, PreparedRenderWorld next)
+    {
+        if (count != next.VisibleCount) return false;
+        for (int i = 0; i < count; i++)
+            if (previous[i].ObjectId != next.At(i).ObjectId) return false;
+        return true;
+    }
+
     private static bool SameVisibleOrder(List<ForwardInstance> previous, int count, PreparedRenderWorld next)
     {
         if (count != next.VisibleCount) return false;
@@ -203,7 +211,7 @@ public sealed unsafe partial class ForwardRenderer
             ReferenceEquals(spare.Bytes, _uploadedInstancePayload)) return null;
         _instancePackingSnapshots.RemoveAt(1);
         spare.ResetRows();
-        spare.ViewReceipt = new object();
+        spare.ViewRevision = checked(spare.ViewRevision + 1);
         return spare;
     }
 

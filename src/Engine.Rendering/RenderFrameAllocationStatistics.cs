@@ -10,6 +10,7 @@ public sealed class RenderFrameAllocationStatistics
     private readonly long allocated;
     private long mark, scene, apply, submit, callback, drawPlan, values, builder, packing;
     private long phaseSamples;
+    private readonly long windowStart;
 
     public RenderFrameAllocationStatistics()
     {
@@ -19,6 +20,7 @@ public sealed class RenderFrameAllocationStatistics
         gen2 = GC.CollectionCount(2);
         pause = GC.GetTotalPauseDuration();
         allocated = GC.GetTotalAllocatedBytes(precise: true);
+        windowStart = GC.GetAllocatedBytesForCurrentThread();
     }
 
     /// <summary>Observe one frame from scene construction through submission.
@@ -63,10 +65,16 @@ public sealed class RenderFrameAllocationStatistics
     public readonly record struct Result(int Gen0, int Gen1, int Gen2, double PauseMs, long AllocatedBytes,
         double BytesPerFrame, long CallbackBytes, long PreparationBytes, long OtherBytes,
         long SceneBytes, long ApplyBytes, long SubmitBytes, long DrawPlanBytes, long FrameValuesBytes,
-        long BuilderBytes, long PackingBytes, long PhaseSamples, double MaxMs, int OverTwiceMean);
+        long BuilderBytes, long PackingBytes, long PhaseSamples, double MaxMs, int OverTwiceMean)
+    {
+        /// <summary>Measured window-thread allocations outside the Three animation callback.
+        /// Background work belongs only to the process-wide counters.</summary>
+        public double EngineBytesPerFrame { get; init; }
+    }
 
     public Result Finish(List<double> intervals, double mean)
     {
+        long engine = GC.GetAllocatedBytesForCurrentThread() - windowStart - callback;
         long total = GC.GetTotalAllocatedBytes(precise: true) - allocated;
         double pauseMs = (GC.GetTotalPauseDuration() - pause).TotalMilliseconds;
         int g0 = GC.CollectionCount(0) - gen0, g1 = GC.CollectionCount(1) - gen1, g2 = GC.CollectionCount(2) - gen2;
@@ -79,6 +87,7 @@ public sealed class RenderFrameAllocationStatistics
         }
         long preparation = scene - callback + apply + submit;
         return new(g0, g1, g2, pauseMs, total, (double)total / intervals.Count, callback, preparation,
-            total - callback - preparation, scene - callback, apply, submit, drawPlan, values, builder, packing, phaseSamples, max, slow);
+            total - callback - preparation, scene - callback, apply, submit, drawPlan, values, builder, packing, phaseSamples, max, slow)
+            { EngineBytesPerFrame = (double)engine / intervals.Count };
     }
 }
