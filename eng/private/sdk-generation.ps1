@@ -13,7 +13,12 @@ function Get-SdkGenerationInput {
     $sources=@(foreach($name in 'src','eng','spec','plans','assets','examples','third_party','.agents/skills/llmgameengine-build'){
         Join-Path $taskRoot $name
     })
-    $sources+=@(Get-ChildItem -LiteralPath $taskRoot -File -Force | Where-Object Name -CNE '.git' | ForEach-Object FullName)
+    # Root files: tracked ones only (content hashed, uncommitted edits included). Untracked
+    # root files such as logs being written by a caller never feed the build.
+    $rootFiles=@(& git -C $taskRoot -c safe.directory=* ls-files -z)
+    if($LASTEXITCODE){throw 'SDK_GENERATION_GIT_LS_FILES'}
+    $sources+=@(($rootFiles -join '') -split "`0" | Where-Object { $_ -and $_ -cnotmatch '/' } |
+        ForEach-Object { Join-Path $taskRoot $_ } | Where-Object { [IO.File]::Exists($_) })
     $toolKey=[SdkGeneration]::Digest($tools)
     $key=Get-EngineBuildHash @('sdk-generation-v1','Release','win-x64',"browser=$([bool]$Browser)",$revision,
         $PSVersionTable.PSVersion.ToString(),(Get-EngineBuildNativeSnapshotKey $taskRoot),$toolKey,[SdkGeneration]::Digest($sources))

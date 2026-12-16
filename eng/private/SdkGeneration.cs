@@ -30,7 +30,7 @@ public static class SdkGeneration
         var hashes = new byte[files.Length][];
         Parallel.For(0, files.Length, new ParallelOptions { MaxDegreeOfParallelism = 4 }, i =>
         {
-            using var stream = File.OpenRead(files[i]);
+            using var stream = new FileStream(files[i], FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             hashes[i] = SHA256.HashData(stream);
         });
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
