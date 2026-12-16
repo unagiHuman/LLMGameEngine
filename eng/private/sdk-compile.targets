@@ -17,6 +17,23 @@
       <_SdkStamp>$(IntermediateOutputPath)sdk-compile.sha256</_SdkStamp>
       <_SdkOptions>$(NETCoreSdkVersion)|$(Configuration)|$(TargetFramework)|$(RuntimeIdentifier)|$(PublishAot)|$(EnableGameDevelopment)|$(EnableShaderDevelopmentWorker)|$(LangVersion)|$(Nullable)|$(Optimize)|$(AllowUnsafeBlocks)|$(DefineConstants)</_SdkOptions>
     </PropertyGroup>
+    <!-- ProjectReference builds clear the executable RID. Compare the resulting
+         library inputs, not the parent's restore switches. Ignore just the
+         private obj root in generated source and reference paths. -->
+    <PropertyGroup>
+      <_SdkObjRoot>$([System.IO.Path]::GetFullPath('$(ArtifactsPath)'))</_SdkObjRoot>
+      <_SdkCodegen>$(NETCoreSdkVersion)|$(Configuration)|$(TargetFramework)|$(RuntimeIdentifier)|$(PlatformTarget)|$(OutputType)|$(LangVersion)|$(Nullable)|$(Optimize)|$(AllowUnsafeBlocks)|$(CheckForOverflowUnderflow)|$(DebugType)|$(DefineConstants)</_SdkCodegen>
+    </PropertyGroup>
+    <ItemGroup>
+      <_SdkNormalized Include="@(_SdkDigest)">
+        <KeyPath>$([System.String]::Copy('%(_SdkDigest.FullPath)').Replace('$(_SdkObjRoot)\obj\','obj\'))</KeyPath>
+      </_SdkNormalized>
+    </ItemGroup>
+    <WriteLinesToFile File="$(_SdkStamp).il" Overwrite="true" WriteOnlyWhenDifferent="true"
+                      Lines="$(_SdkCodegen);@(_SdkNormalized->'%(KeyPath)|%(LogicalName)|%(Aliases)|%(FileHash)')" />
+    <GetFileHash Files="$(_SdkStamp).il" Algorithm="SHA256">
+      <Output TaskParameter="Hash" PropertyName="_SdkIlKey" />
+    </GetFileHash>
     <!-- BundledVersions.props pins KnownILCompilerPack even on the managed leg. -->
     <WriteLinesToFile File="$(_SdkStamp).inputs" Overwrite="true" WriteOnlyWhenDifferent="true"
                       Lines="$(_SdkOptions);@(_SdkDigest->'%(FullPath)|%(LogicalName)|%(Aliases)|%(FileHash)')" />
@@ -32,6 +49,30 @@
       <NonExistentFile>$(IntermediateOutputPath)missing-$(_SdkKey)</NonExistentFile>
     </PropertyGroup>
     <Message Importance="High" Text="SDK compile input $(MSBuildProjectName) $(_SdkKey) previous=$(_SdkPreviousKey)" />
+  </Target>
+  <!-- Only the exporter supplies a checked private snapshot. Ordinary MSBuild
+       still resolves references, writes deps.json and copies runtime assets. -->
+  <Target Name="ReuseSdkCompilation" BeforeTargets="CoreCompile" DependsOnTargets="FingerprintSdkCompilation"
+          Condition="'$(SdkSharedIL)' != ''">
+    <PropertyGroup>
+      <_SdkShare>$(SdkSharedIL)/$(MSBuildProjectName)</_SdkShare>
+      <_SdkLocalHit Condition="'$(SdkVerifiedObj)' == 'true' and '$(_SdkKey)' == '$(_SdkPreviousKey)' and Exists('$(IntermediateOutputPath)$(TargetFileName)')">true</_SdkLocalHit>
+    </PropertyGroup>
+    <GetFileHash Files="$(_SdkShare)/sdk-compile.sha256.il" Algorithm="SHA256"
+                 Condition="'$(_SdkLocalHit)' != 'true' and Exists('$(_SdkShare)/sdk-compile.sha256.il')">
+      <Output TaskParameter="Hash" PropertyName="_SdkSharedKey" />
+    </GetFileHash>
+    <ItemGroup Condition="'$(_SdkSharedKey)' == '$(_SdkIlKey)'">
+      <_SdkSharedFile Include="$(TargetFileName);$(TargetName).xml;$(TargetName).pdb;refint/$(TargetFileName)" />
+    </ItemGroup>
+    <Copy Condition="'@(_SdkSharedFile)' != ''"
+          SourceFiles="@(_SdkSharedFile->'$(_SdkShare)/%(Identity)')"
+          DestinationFiles="@(_SdkSharedFile->'$(IntermediateOutputPath)%(Identity)')" />
+    <PropertyGroup Condition="'@(_SdkSharedFile)' != '' or '$(_SdkLocalHit)' == 'true'">
+      <SkipCompilerExecution>true</SkipCompilerExecution>
+    </PropertyGroup>
+    <Message Importance="High" Condition="'@(_SdkSharedFile)' != ''" Text="SDK shared IL $(MSBuildProjectName)" />
+    <Message Importance="High" Condition="'$(_SdkLocalHit)' == 'true'" Text="SDK cached IL $(MSBuildProjectName)" />
   </Target>
   <Target Name="RecordSdkCompilation" AfterTargets="CoreCompile" Condition="'$(_SdkKey)' != ''">
     <WriteLinesToFile File="$(_SdkStamp)" Lines="$(_SdkKey)" Overwrite="true" WriteOnlyWhenDifferent="true" />

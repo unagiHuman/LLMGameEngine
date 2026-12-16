@@ -4,6 +4,9 @@ param([string]$Project='.',[ValidateSet('CoreCLR','NativeAOT','Wasm')][string]$R
       [string]$OutputDirectory,[string]$Dotnet,[string]$BinaryLog,[string]$EmsdkRoot,[string]$CookedDirectory,[string]$PreviousCookedDirectory,[switch]$ShaderIteration,[switch]$Development,[string]$AuthoringDirectory,
       [switch]$DetailedOutput,[switch]$DeliveryBuild)
 $ErrorActionPreference='Stop'
+if(($Runtime -eq 'Wasm') -and (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'binary-sdk.json') -Raw | ConvertFrom-Json).browser -eq $false){
+    throw 'SDK_BROWSER_REQUIRED: この SDK にはブラウザ向けが入っていません。sdk build --browser で作った SDK を使ってください。'
+}
 if($DeliveryBuild -and ($Runtime -cne 'NativeAOT' -or $Development)){throw 'Delivery requires a NativeAOT product.'}
 $buildClock=[Diagnostics.Stopwatch]::StartNew();$buildMark=0.0
 function Write-BuildTiming([string]$name){if($env:ENGINE_BUILD_TIMING -eq '1'){$now=$buildClock.Elapsed.TotalMilliseconds;Write-Host ('GAME_BUILD_TIMING {0} {1:F3}ms' -f $name,($now-$script:buildMark));$script:buildMark=$now}}
@@ -48,6 +51,9 @@ $isGameDirectory=[IO.Directory]::Exists($projectPath)
 if($isGameDirectory){$gameRoot=[IO.Path]::TrimEndingDirectorySeparator($projectPath)}else{$gameRoot=[IO.Path]::GetDirectoryName($projectPath)}
 if(-not $Development){. (Join-Path $sdk 'dev-session-notice.ps1');Write-GameDevelopmentSessionNotice $gameRoot}
 $manifest=Get-Content -LiteralPath (Join-Path $gameRoot 'game-sdk-manifest.json') -Raw | ConvertFrom-Json
+if(($manifest.templateId -like 'browser-*') -and (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'binary-sdk.json') -Raw | ConvertFrom-Json).browser -eq $false){
+    throw 'SDK_BROWSER_REQUIRED: この SDK にはブラウザ向けが入っていません。sdk build --browser で作った SDK を使ってください。'
+}
 if($Development -and -not $ShaderIteration -and $manifest.templateId -cne 'game-skeleton-v1'){throw 'GAME_DEVELOPMENT_REQUIRES_ITERATION: development builds require CoreCLR and ShaderIteration.'}
 $gameName=$manifest.gameName
 $reserved='abstract as base bool break byte case catch char checked class const continue decimal default delegate do double else enum event explicit extern false finally fixed float for foreach goto if implicit in int interface internal is lock long namespace new null object operator out override params private protected public readonly ref return sbyte sealed short sizeof stackalloc static string struct switch this throw true try typeof uint ulong unchecked unsafe ushort using virtual void volatile while Program'.Split(' ')

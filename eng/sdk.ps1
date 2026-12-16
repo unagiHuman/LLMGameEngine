@@ -1,15 +1,16 @@
 #Requires -Version 7.0
-# Human entry point: eng/engine.ps1 sdk setup|build [--output <new-sdk-directory>]
+# Human entry point: eng/engine.ps1 sdk setup|build [--browser] [--output <new-sdk-directory>]
 $ErrorActionPreference='Stop'
 $taskRoot=[IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
 function Show-SdkHelp {
     Write-Output @'
 SDK setup and engine DLL build (Windows x64)
   pwsh -File eng/engine.ps1 sdk setup
-  pwsh -File eng/engine.ps1 sdk build [--output <new-directory>]
+  pwsh -File eng/engine.ps1 sdk build [--browser] [--output <new-directory>]
 
 setup prepares the locked .NET SDK, Shader compiler and dependency packages.
-build compiles/reuses the Gravity/Physics/Scene/Scene-Window engine DLLs and exports a complete SDK.
+build compiles/reuses the Gravity/Physics/Scene/Scene-Window engine DLLs and exports a Windows SDK.
+Add --browser for browser templates, Wasm and browser-surface presets (including SSGI and nature).
 Without --output, build creates a new artifacts/binary-sdk/EngineSdk-* directory.
 The final line prints the SDK's absolute path. Existing SDKs are never replaced.
 Game consumers use that SDK's new-game.ps1 and build-game.ps1.
@@ -22,8 +23,15 @@ try {
     if($taskAction -cnotin @('setup','build')){throw 'Use sdk setup or sdk build. See sdk --help.'}
     $taskExport=@{}
     if($taskAction -ceq 'build'){
-        if($args.Count -ne 1 -and ($args.Count -ne 3 -or $args[1] -cne '--output' -or [string]::IsNullOrWhiteSpace($args[2]))){throw 'Use sdk build [--output <new-directory>].'}
-        if($args.Count -eq 3){$taskExport.OutputDirectory=[IO.Path]::GetFullPath([string]$args[2])}
+        for($i=1;$i -lt $args.Count;$i++){
+            if($args[$i] -ceq '--browser' -and !$taskExport.Browser){$taskExport.Browser=$true;continue}
+            if($args[$i] -ceq '--output' -and !$taskExport.OutputDirectory -and
+               ![string]::IsNullOrWhiteSpace($args[$i+1]) -and $args[$i+1] -notlike '--*'){
+                $taskExport.OutputDirectory=[IO.Path]::GetFullPath([string]$args[++$i])
+                continue
+            }
+            throw 'Use sdk build [--browser] [--output <new-directory>].'
+        }
         & (Join-Path $PSScriptRoot 'export-binary-sdk.ps1') @taskExport
         exit 0
     }

@@ -4,7 +4,8 @@ param(
     [string]$SlangRoot,
     [string]$OutputDirectory = 'artifacts/shader-reload-native-worker',
     [string]$VisualStudioPath,
-    [string]$NuGetPackageRoot
+    [string]$NuGetPackageRoot,
+    [switch]$SdkCache
 )
 $ErrorActionPreference = 'Stop'
 $taskRoot = [IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
@@ -58,10 +59,40 @@ $taskArguments = @('/nologo','/std:c++17','/O2','/EHsc','/MD','/W4','/WX','/wd49
     ('/OUT:' + (Join-Path $taskCandidate 'slang-worker.exe')),('/IMPLIB:' + (Join-Path $taskCandidate 'slang-worker.lib')),
     ('/LIBPATH:' + (Join-Path $taskMsvc.FullName 'lib/x64')),
     ('/LIBPATH:' + (Join-Path $taskSdkLibraries 'ucrt/x64')),('/LIBPATH:' + (Join-Path $taskSdkLibraries 'um/x64')))
-Push-Location -LiteralPath (Split-Path $taskCl -Parent)
-try { & $taskCl @taskArguments }
-finally { Pop-Location; foreach ($taskHeader in $taskHeaderLocks) { $taskHeader.Dispose() } }
-if ($LASTEXITCODE -ne 0) { throw 'Native Slang bridge compilation failed.' }
+$taskCompilerRoot=Split-Path $taskCl -Parent
+Push-Location -LiteralPath $taskCompilerRoot
+try {
+    if ($SdkCache) {
+        . (Join-Path $PSScriptRoot 'private/build-product-cache.ps1')
+        . (Join-Path $PSScriptRoot 'private/sdk-products.ps1')
+        # Hash the actual transitive includes with the same defines and search
+        # order as cl. A newly shadowing header must also invalidate the hit.
+        $preprocessed=Join-Path $taskCandidate 'worker.i'
+        $preprocess=$taskArguments[0..($taskArguments.IndexOf('/link')-1)]
+        & $taskCl @preprocess /P "/Fi$preprocessed"
+        if ($LASTEXITCODE -ne 0) { throw 'Native Slang bridge preprocessing failed.' }
+        $inputs=@($PSCommandPath,$taskSource,$preprocessed)
+        foreach ($name in 'cl.exe','link.exe','c1xx.dll','c2.dll','mspdbcore.dll') { $inputs+=Join-Path $taskCompilerRoot $name }
+        foreach ($name in 'msvcrt.lib','msvcprt.lib','vcruntime.lib','oldnames.lib') { $inputs+=Join-Path $taskMsvc.FullName "lib/x64/$name" }
+        $inputs+=Join-Path $taskSdkLibraries 'ucrt/x64/ucrt.lib'
+        $inputs+=Join-Path $taskSdkLibraries 'um/x64/kernel32.lib'
+        $options=($taskArguments -join '|').Replace($taskCandidate,'<output>')
+        $digests=Get-EngineBuildParallelDigests $inputs
+        $key=Get-EngineBuildHash (@($options,$env:CL,$env:_CL_,$env:LINK,$env:_LINK_,$env:LIB)+@($digests | ForEach-Object {$_.Sha256}))
+        $product=Get-SdkCachedProduct 'slang-worker' $key {
+            param($destination)
+            & $taskCl @taskArguments
+            if ($LASTEXITCODE -ne 0) { throw 'Native Slang bridge compilation failed.' }
+            $null=[IO.Directory]::CreateDirectory($destination)
+            [IO.File]::Move((Join-Path $taskCandidate 'slang-worker.exe'),(Join-Path $destination 'slang-worker.exe'))
+        }
+        [IO.File]::Copy((Join-Path $product.Path 'slang-worker.exe'),(Join-Path $taskCandidate 'slang-worker.exe'))
+        Write-Output "SDK slang-worker cache hit: $($product.CacheHit)"
+    } else {
+        & $taskCl @taskArguments
+        if ($LASTEXITCODE -ne 0) { throw 'Native Slang bridge compilation failed.' }
+    }
+} finally { Pop-Location; foreach ($taskHeader in $taskHeaderLocks) { $taskHeader.Dispose() } }
 $taskCandidateDll = Join-Path $taskCandidate 'slang-worker.exe'
 # Publish only a successful executable. A locked in-use accepted DLL causes a clear failure and stays intact.
 [IO.File]::Move($taskCandidateDll,(Join-Path $taskOutput 'slang-worker.exe'),$false)

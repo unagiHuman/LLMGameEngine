@@ -50,11 +50,35 @@ function Export-DevelopmentReadyToRun([string]$Dotnet,[string]$Evidence,[xml]$Bu
     [IO.File]::WriteAllText((Join-Path $work 'ReadyToRun.cs'),'internal static class ReadyToRunBuild {}')
     $config=Join-Path $work 'offline.config'
     [IO.File]::WriteAllText($config,'<configuration><packageSources><clear /><add key="offline" value="offline-feed" /></packageSources></configuration>')
-    $output=Join-Path $work 'publish'
-    & $Dotnet restore $project --configfile $config -p:ImportDirectoryBuildProps=false -p:ImportDirectoryBuildTargets=false
-    if($LASTEXITCODE -ne 0){throw 'SDK_DEV_READYTORUN: offline restore failed for the installed fixed packs.'}
-    & $Dotnet publish $project -c Release --no-restore -o $output -p:ImportDirectoryBuildProps=false -p:ImportDirectoryBuildTargets=false
-    if($LASTEXITCODE -ne 0){throw 'SDK_DEV_READYTORUN: Crossgen2 compilation failed.'}
+    $inputs=@($PSCommandPath,$Dotnet,$project,$config,(Join-Path $work 'ReadyToRun.cs'))
+    $inputs+=@(Get-EngineShaderCacheFiles $assemblyDirectory)
+    foreach($packRoot in $packDirectory,(Join-Path $env:NUGET_PACKAGES "microsoft.netcore.app.runtime.win-x64/$packVersion")){
+        $inputs+=@(Get-EngineShaderCacheFiles $packRoot)
+    }
+    # A worktree may share .tools through a read-only junction. Check only
+    # descendants of this trusted tool root, as for the P6 shader compiler.
+    $tools=Join-Path $taskRoot '.tools'
+    foreach($folder in "dotnet/packs/Microsoft.NETCore.App.Ref/$packVersion",'dotnet/sdk/10.0.403/Sdks/Microsoft.NET.Sdk'){
+        $directory=Join-Path $tools $folder
+        Assert-EngineShaderToolPath $directory $tools
+        $inputs+=@(foreach($file in Get-ChildItem -LiteralPath $directory -File -Force -Recurse){
+            if($file.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Redirected ReadyToRun input.'}
+            $file.FullName
+        })
+    }
+    $digests=Get-EngineBuildParallelDigests @($inputs | Sort-Object -CaseSensitive)
+    $key=Get-EngineBuildHash (@((Get-EngineBuildNativeSnapshotKey $taskRoot))+@($digests | ForEach-Object {
+        $_.Path.Replace($work,'<work>')+'|'+$_.Sha256
+    }))
+    $product=Get-SdkCachedProduct 'readytorun' $key {
+        param($destination)
+        & $Dotnet restore $project --configfile $config -p:ImportDirectoryBuildProps=false -p:ImportDirectoryBuildTargets=false
+        if($LASTEXITCODE -ne 0){throw 'SDK_DEV_READYTORUN: offline restore failed for the installed fixed packs.'}
+        & $Dotnet publish $project -c Release --no-restore -o $destination -p:ImportDirectoryBuildProps=false -p:ImportDirectoryBuildTargets=false
+        if($LASTEXITCODE -ne 0){throw 'SDK_DEV_READYTORUN: Crossgen2 compilation failed.'}
+    }
+    $output=$product.Path
+    Write-Output "SDK ReadyToRun cache hit: $($product.CacheHit)"
 
     $images=[ordered]@{}
     foreach($name in $originals.Keys){

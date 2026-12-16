@@ -16,7 +16,8 @@ public sealed record BinarySdkManifest(int SchemaVersion, string Contract, strin
     string TargetFramework, string RuntimeIdentifier, BinarySdkFile[] Files, BinarySdkProfile[] Profiles,
     string SourcesPath, string? SourceRevision = null, string? SourceManifestPath = null, string? SourceFingerprint = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int FixedShaderContract = 0,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] BinarySdkComponent[]? Components = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] BinarySdkComponent[]? Components = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Browser = null);
 public sealed record GeneratedBinarySdkBinding(string SdkRoot, string ManifestSha256, string ProfileId,
     string PropsPath, string SourcesPath, string? SourceRevision, string? SourceManifestPath, string? SourceFingerprint);
 
@@ -64,9 +65,13 @@ internal sealed class BinarySdkBinding
                 value.SourceManifestPath is not (null or "sources/source-manifest.json") ||
                 (value.SourceFingerprint is not null && !ValidHash(value.SourceFingerprint)) || value.FixedShaderContract is < 0 or > 2)
                 throw new GameException("SDK_BINARY_MANIFEST_SCHEMA");
-            if (value.Components is { } components &&
-                (components.Length != 3 || components.Any(c => c is null || !ValidHash(c.Sha256) || c.Bytes <= 0) ||
-                 components[0].Name != "web" || components[1].Name != "browser-wasm" || components[2].Name != "windows-native"))
+            // Older manifests either predate components or include all three pins.
+            if (value.Browser.HasValue && value.Components is null ||
+                value.Components is { } components &&
+                (components.Any(c => c is null || !ValidHash(c.Sha256) || c.Bytes <= 0) ||
+                 (value.Browser == false
+                    ? components is not [{ Name: "windows-native" }]
+                    : components is not [{ Name: "web" }, { Name: "browser-wasm" }, { Name: "windows-native" }])))
                 throw new GameException("SDK_BINARY_COMPONENT_SCHEMA");
             var inventory = new Dictionary<string, BinarySdkFile>(StringComparer.OrdinalIgnoreCase);
             var largeFiles = new List<(FileStream Stream, string Sha256)>();
@@ -160,6 +165,9 @@ internal sealed class BinarySdkBinding
                         throw new GameException("SDK_BINARY_PUBLIC_API");
                 }
             }
+            if (value.Browser is bool browser &&
+                value.Profiles.Count(p => p.BinariesPathWasm != null) != (browser ? 3 : 0))
+                throw new GameException("SDK_BINARY_WASM_PROFILE");
             var result = new BinarySdkBinding(root, hash, value);
             if (templateId is not null) result.SelectProfile(templateId);
             return result;
@@ -169,6 +177,8 @@ internal sealed class BinarySdkBinding
 
     internal void SelectProfile(string templateId, string[]? publicAssemblies = null)
     {
+        if (manifest.Browser == false && templateId.StartsWith("browser-", StringComparison.Ordinal))
+            throw new GameException("SDK_BROWSER_REQUIRED: この SDK にはブラウザ向けが入っていません。sdk build --browser で作った SDK を使ってください。");
         profile = manifest.Profiles.SingleOrDefault(p => p.TemplateId == templateId)
             ?? throw new GameException("SDK_BINARY_PROFILE");
         if (publicAssemblies is not null && !profile.PublicAssemblies.SequenceEqual(publicAssemblies))

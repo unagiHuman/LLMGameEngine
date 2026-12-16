@@ -61,7 +61,8 @@ if ((Invoke-Git ls-files -s -- '*packages*.lock.json' | Out-String) -ne ($locksB
 
 . (Join-Path $PSScriptRoot 'private/binary-sdk-layout.ps1')
 $layout = Get-Content -LiteralPath (Join-Path $staging 'binary-sdk.json') -Raw | ConvertFrom-Json
-if (@($layout.components).Count -ne 3) { throw 'SDK_COMPONENT_PIN: rebuild the candidate with the current exporter.' }
+$expectedComponents = if ($layout.browser -eq $false) { 'windows-native' } else { 'web,browser-wasm,windows-native' }
+if (($layout.components.name -join ',') -cne $expectedComponents) { throw 'SDK_COMPONENT_PIN: rebuild the candidate with the current exporter.' }
 foreach ($pin in $layout.components) {
     $source = Confirm-SdkComponent (Get-SdkComponentStore $staging) $pin
     Install-SdkComponent $source (Join-Path $Destination 'components') $pin
