@@ -10,17 +10,14 @@ public sealed unsafe partial class ForwardRenderer
         RenderPipelineShaderPaths Paths, PipelinePassRecording[] Commands, bool CanDeferExtraction);
     private PipelineRecordingPlan? _pipelineRecordingPlan;
     private (RenderViews? Views, GraphPass[] Passes, RenderPipelineShaderPaths Paths)? _validatedPostViewInputs;
-    private readonly record struct OpaqueDrawRange(int Offset, int Count);
-    private sealed class OpaqueDrawPlan(ForwardScene scene, bool instanced, int visible, OpaqueDrawRange[] draws,
-        bool threeDepth, bool ordered)
+    private readonly record struct OpaqueDrawRange(int Offset, int Count, float RenderOrder = 0);
+    private sealed class OpaqueDrawPlan
     {
-        internal ForwardScene Scene = scene;
-        internal readonly bool Instanced = instanced;
-        internal readonly int Visible = visible;
-        internal readonly OpaqueDrawRange[] Draws = draws;
-        internal readonly bool ThreeDepth = threeDepth;
-        internal readonly bool Ordered = ordered;
-        internal int[]? TransparentOffsets;
+        internal ForwardScene? Scene;
+        internal bool Instanced, ThreeDepth, Ordered, TransparentReady;
+        internal int Visible;
+        internal readonly List<OpaqueDrawRange> Draws = [];
+        internal readonly List<int> TransparentOffsets = [];
         internal Dictionary<uint, int>? Declarations;
     }
     private readonly ConditionalWeakTable<object, OpaqueDrawPlan> _opaqueDrawPlans = new();
@@ -122,15 +119,18 @@ public sealed unsafe partial class ForwardRenderer
         if (_fullFrameValidation || _legacyCpuPreparation || _recordingCubeFace ||
             DrawSelectionOrder(instances) is not { } order || !_opaqueDrawPlans.TryGetValue(order, out var plan) ||
             !ReferenceEquals(scene, plan.Scene) || plan.Visible != ForwardGeometryVisibleCount) return null;
-        plan.TransparentOffsets ??= FindTransparentOffsets(scene, instances, plan.Visible);
-
-        static int[] FindTransparentOffsets(ForwardScene source, List<ForwardInstance> rows, int visible)
-            => Enumerable.Range(0, visible)
-                .Where(i => source.Materials[rows[i].MaterialIndex].Blend != ForwardMaterialBlend.Opaque).ToArray();
+        if (!plan.TransparentReady)
+        {
+            plan.TransparentOffsets.Clear();
+            for (int i = 0; i < plan.Visible; i++)
+                if (scene.Materials[instances[i].MaterialIndex].Blend != ForwardMaterialBlend.Opaque)
+                    plan.TransparentOffsets.Add(i);
+            plan.TransparentReady = true;
+        }
         return plan;
     }
 
-    private OpaqueDrawRange[]? PrepareOpaqueDrawRanges(ForwardFrameInput input, List<ForwardInstance> instances,
+    private List<OpaqueDrawRange>? PrepareOpaqueDrawRanges(ForwardFrameInput input, List<ForwardInstance> instances,
         bool threeDepth = false)
     {
         if (_fullFrameValidation || _legacyCpuPreparation || _recordingCubeFace ||
@@ -142,7 +142,8 @@ public sealed unsafe partial class ForwardRenderer
         if (order is null) return null;
         int visible = ForwardGeometryVisibleCount;
         var scene = input.Scene;
-        if (_opaqueDrawPlans.TryGetValue(order, out var prior) && prior.Visible == visible &&
+        var prior = _opaqueDrawPlans.GetValue(order, static _ => new());
+        if (prior.Scene is not null && prior.Visible == visible &&
             prior.Instanced == input.Instanced && prior.ThreeDepth == threeDepth &&
             prior.Scene.Camera.ThreeRenderOrder == scene.Camera.ThreeRenderOrder &&
             SameViewMaterials(prior.Scene, scene, raster: true) && SameOpaqueRanges(prior.Scene, scene))
@@ -151,13 +152,13 @@ public sealed unsafe partial class ForwardRenderer
             return prior.Draws;
         }
 
-        return BuildOpaqueRanges(input, instances, threeDepth, order, visible, scene);
+        return BuildOpaqueRanges(input, instances, threeDepth, prior, visible, scene);
     }
 
     private readonly List<OpaqueDrawRange> _rangeScratch = [];
 
-    private OpaqueDrawRange[]? BuildOpaqueRanges(ForwardFrameInput input, List<ForwardInstance> instances,
-        bool threeDepth, object order, int visible, ForwardScene scene)
+    private List<OpaqueDrawRange> BuildOpaqueRanges(ForwardFrameInput input, List<ForwardInstance> instances,
+        bool threeDepth, OpaqueDrawPlan plan, int visible, ForwardScene scene)
     {
         bool IsOpaque(int offset)
         {
@@ -165,16 +166,24 @@ public sealed unsafe partial class ForwardRenderer
             return material.Blend == ForwardMaterialBlend.Opaque && material.PbrMaps?.UsesTransmission != true;
         }
 
-        var ranges = _rangeScratch;
+        // Only CPU recording reads these lists. Invalidate before editing so a
+        // rejected rebuild cannot expose partial ranges to another raster.
+        plan.Scene = null;
+        plan.TransparentReady = false;
+        plan.Declarations?.Clear();
+        var ranges = plan.Draws;
         ranges.Clear();
         bool ordered = HasForwardRenderOrder(scene, ForwardMaterialBlend.Opaque);
         if (ordered)
         {
             if (scene.Camera.ThreeRenderOrder || threeDepth)
-                ranges = ThreeOrderedOpaqueRanges(input, instances);
+                ThreeOrderedOpaqueRanges(input, instances, destination: ranges);
             else
-                foreach (int index in Enumerable.Range(0, visible).Where(IsOpaque).OrderBy(i => instances[i].RenderOrder))
-                    ranges.Add(new(index, 1));
+            {
+                for (int i = 0; i < visible; i++)
+                    if (IsOpaque(i)) ranges.Add(new(i, 1, instances[i].RenderOrder));
+                ranges.Sort(CompareOpaqueRanges);
+            }
         }
         else
         {
@@ -185,9 +194,11 @@ public sealed unsafe partial class ForwardRenderer
                 index += count;
             }
         }
-        var result = ranges.ToArray();
-        _opaqueDrawPlans.Remove(order);
-        _opaqueDrawPlans.Add(order, new(scene, input.Instanced, visible, result, threeDepth, ordered));
-        return result;
+        plan.Instanced = input.Instanced;
+        plan.Visible = visible;
+        plan.ThreeDepth = threeDepth;
+        plan.Ordered = ordered;
+        plan.Scene = scene;
+        return ranges;
     }
 }

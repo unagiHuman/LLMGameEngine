@@ -83,8 +83,8 @@ public static partial class THREE
                 throw new RenderContractException("THREE_TEXTURE_LAYOUT", $"TextureLoader '{url}': use finite UV transforms and NoColorSpace or SRGBColorSpace.");
             if (!double.IsFinite(anisotropy) || anisotropy is < 1 or > 16 || anisotropy != Math.Truncate(anisotropy))
                 throw new RenderContractException("THREE_TEXTURE_ANISOTROPY", $"TextureLoader '{url}': use a whole anisotropy value in [1,16].");
-            if (!Enum.IsDefined(wrapS) || !Enum.IsDefined(wrapT) ||
-                magFilter is not (LinearFilter or NearestFilter) || !Enum.IsDefined(minFilter))
+            if (wrapS is < RepeatWrapping or > MirroredRepeatWrapping || wrapT is < RepeatWrapping or > MirroredRepeatWrapping ||
+                magFilter is not (LinearFilter or NearestFilter) || minFilter is < NearestFilter or > LinearMipmapLinearFilter)
                 throw new RenderContractException("THREE_TEXTURE_SAMPLER", $"TextureLoader '{url}': invalid filter or wrapping.");
             return new(Layout, colorSpace, flipY, repeat.value, offset.value, center.value, rotationValue, (int)anisotropy);
         }

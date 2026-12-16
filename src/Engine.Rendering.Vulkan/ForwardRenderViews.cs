@@ -1467,9 +1467,13 @@ public sealed unsafe partial class ForwardRenderer
         if (!target.Resolve.Enabled)
         {
             if (!target.Key.DepthOnly)
-                foreach (var image in new[] { target.Raster!, target.ObjectIds! })
-                    Transition(image, ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal,
-                        PipelineStageFlags.TopOfPipeBit, PipelineStageFlags.ColorAttachmentOutputBit, 0, AccessFlags.ColorAttachmentWriteBit);
+            {
+                StartColor(target.Raster!);
+                StartColor(target.ObjectIds!);
+            }
+            void StartColor(NativeImage image) =>
+                Transition(image, ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal,
+                    PipelineStageFlags.TopOfPipeBit, PipelineStageFlags.ColorAttachmentOutputBit, 0, AccessFlags.ColorAttachmentWriteBit);
             Transition(target.Depth!, ImageLayout.Undefined, ImageLayout.DepthStencilAttachmentOptimal, PipelineStageFlags.TopOfPipeBit,
                 PipelineStageFlags.EarlyFragmentTestsBit | PipelineStageFlags.LateFragmentTestsBit, 0, AccessFlags.DepthStencilAttachmentWriteBit);
         }

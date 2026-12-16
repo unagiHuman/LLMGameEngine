@@ -2243,6 +2243,7 @@ internal sealed class SkeletonProductStats(double seconds, string presentMode)
 {
     private const double WarmupSeconds = 1;
     private readonly List<double> intervals = new(8192);
+    private readonly Comparison<double> compareIntervals = static (a, b) => a.CompareTo(b);
     private double[] ordered = new double[8192];
     private readonly char[] hud = new char[256];
     private int hudLength;
@@ -2362,7 +2363,9 @@ internal sealed class SkeletonProductStats(double seconds, string presentMode)
     {
         if (intervals.Count > ordered.Length) Array.Resize(ref ordered, intervals.Capacity);
         intervals.CopyTo(ordered);
-        ordered.AsSpan(0, intervals.Count).Sort();
+        // The default floating-point Span sort allocates on NativeAOT. Keep
+        // Double.CompareTo ordering with a single cached comparison instead.
+        ordered.AsSpan(0, intervals.Count).Sort(compareIntervals);
         return (Stopwatch.GetElapsedTime(start, last).TotalMilliseconds / intervals.Count, ordered[(int)Math.Ceiling(intervals.Count * .95) - 1]);
     }
 

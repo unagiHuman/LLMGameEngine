@@ -229,11 +229,12 @@ public sealed unsafe partial class GameWindow : IDisposable
         int height = minimized ? 0 : Math.Max(0, rect.Bottom - rect.Top);
         if (Width != width || Height != height) { Width = width; Height = height; SizeRevision++; }
     }
+    private static readonly string[] ControllerDevices = ["gamepad0", "gamepad1", "gamepad2", "gamepad3"];
     private void PollControllers()
     {
-        for (uint user = 0; user < 4; user++)
+        for (uint user = 0; user < ControllerDevices.Length; user++)
         {
-            string device = "gamepad" + user.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            string device = ControllerDevices[user];
             if (WindowNative.Controller(user, out var state) != 0)
             { if (connectedControllers.Remove(user)) actions.Cancel(InputSource.Gamepad, device); continue; }
             connectedControllers.Add(user); var pad = state.Pad;

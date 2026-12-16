@@ -27,6 +27,7 @@ public sealed unsafe partial class ForwardRenderer
         internal bool SharedOutputRecorded;
         internal QueryPool SharedPipelineQueries;
         internal NativeBuffer? OverlayVertices;
+        internal NativeBuffer? HudUpload;
         internal OverlayResult? OverlayObservation;
         // Refilled only after the owning slot's previous submission has retired.
         internal readonly Dictionary<string, (NativeBuffer Read, NativeBuffer Write)> Histories = new(StringComparer.Ordinal);
@@ -253,12 +254,15 @@ public sealed unsafe partial class ForwardRenderer
     {
         ValidateUiOverlay(layer);
         if(layer is null || layer.Quads.Count==0)return;
-        bool changed = HudChanged(layer) || _overlayWanted.Count != _overlayTextures.Count;
+        // Only replacing images or descriptors requires retiring their users.
+        // Live coverage changes are ordered on the draw queue instead.
+        bool changed = (_liveHud is not null && layer.LiveCoverage is null) ||
+            _overlayWanted.Count != _overlayTextures.Count;
         foreach (string key in _overlayTextures.Keys)
             if (!_overlayWanted.Contains(key)) { changed = true; break; }
         if (changed) DrainGpuFrames("overlay-textures");
         var previous=_overlayVertices;_overlayVertices=slot.OverlayVertices;
-        try{PrepareUiOverlay(layer);}
+        try{PrepareUiOverlay(layer, slot);}
         finally{slot.OverlayVertices=_overlayVertices;_overlayVertices=previous;}
     }
     private void PrepareGpuFrameAssets(ForwardFrameInput input, RenderSceneFrame.RenderInput? prepared,
@@ -486,6 +490,7 @@ public sealed unsafe partial class ForwardRenderer
             slot.Uploads.Clear();ReleaseRetainedGpuUploads(slot);
             if (slot.Upload is { } upload) Free(upload);
             if (slot.OverlayVertices is { } overlay) Free(overlay);
+            if (slot.HudUpload is { } hud) Free(hud);
             foreach (var receipt in slot.GeometryReceipts.Values) Free(receipt);
             foreach (var buffer in slot.RenderViewPostBuffers.Values) Free(buffer);
             if (_forwardLightTargets.Remove(slot, out var lights)) FreeForwardLightTarget(lights);

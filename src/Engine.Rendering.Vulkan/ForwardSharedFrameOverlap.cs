@@ -476,7 +476,7 @@ public sealed unsafe partial class ForwardRenderer
                 (long)((slot?.SharedFrameUniform?.Allocation ?? 0) + (slot?.SharedOutputUi?.Allocation ?? 0))));
 
         static long AllocationBytes(GpuFrameSlot slot) =>
-            (long)((slot.Upload?.Allocation ?? 0) + (slot.OverlayVertices?.Allocation ?? 0)) +
+            (long)((slot.Upload?.Allocation ?? 0) + (slot.OverlayVertices?.Allocation ?? 0) + (slot.HudUpload?.Allocation ?? 0)) +
             slot.RetainedUploads.Sum(buffer => (long)buffer.Allocation);
     }
 
