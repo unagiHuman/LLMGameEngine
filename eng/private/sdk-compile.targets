@@ -1,0 +1,39 @@
+<Project>
+  <!-- SDK export only. Use MSBuild's evaluated compiler inputs, including the
+       actual reference assemblies, not just the referring project's sources.
+       The caller also verifies the previous obj/bin tree before reusing it. -->
+  <Target Name="FingerprintSdkCompilation" BeforeTargets="CoreCompile">
+    <ItemGroup>
+      <_SdkInput Include="$(MSBuildProjectFullPath);$(DirectoryBuildPropsPath);$(MSBuildThisFileFullPath);
+                         $(MSBuildToolsPath)/Microsoft.NETCoreSdk.BundledVersions.props;
+                         $(MSBuildToolsPath)/Roslyn/bincore/csc.dll;$(MSBuildToolsPath)/Roslyn/bincore/Microsoft.CodeAnalysis.CSharp.dll;
+                         @(Compile);@(_CoreCompileResourceInputs);@(ReferencePathWithRefAssemblies);
+                         @(Analyzer);@(AdditionalFiles);@(EditorConfigFiles);@(EmbeddedFiles);$(SourceLink)" />
+    </ItemGroup>
+    <GetFileHash Files="@(_SdkInput)" Algorithm="SHA256">
+      <Output TaskParameter="Items" ItemName="_SdkDigest" />
+    </GetFileHash>
+    <PropertyGroup>
+      <_SdkStamp>$(IntermediateOutputPath)sdk-compile.sha256</_SdkStamp>
+      <_SdkOptions>$(NETCoreSdkVersion)|$(Configuration)|$(TargetFramework)|$(RuntimeIdentifier)|$(PublishAot)|$(EnableGameDevelopment)|$(EnableShaderDevelopmentWorker)|$(LangVersion)|$(Nullable)|$(Optimize)|$(AllowUnsafeBlocks)|$(DefineConstants)</_SdkOptions>
+    </PropertyGroup>
+    <!-- BundledVersions.props pins KnownILCompilerPack even on the managed leg. -->
+    <WriteLinesToFile File="$(_SdkStamp).inputs" Overwrite="true" WriteOnlyWhenDifferent="true"
+                      Lines="$(_SdkOptions);@(_SdkDigest->'%(FullPath)|%(LogicalName)|%(Aliases)|%(FileHash)')" />
+    <GetFileHash Files="$(_SdkStamp).inputs" Algorithm="SHA256">
+      <Output TaskParameter="Hash" PropertyName="_SdkKey" />
+    </GetFileHash>
+    <ReadLinesFromFile File="$(_SdkStamp)" Condition="Exists('$(_SdkStamp)')">
+      <Output TaskParameter="Lines" PropertyName="_SdkPreviousKey" />
+    </ReadLinesFromFile>
+    <!-- Force Csc even for edits that preserve timestamps. A failed build
+         cannot publish a new tree receipt. Normal MSBuild checks still apply. -->
+    <PropertyGroup Condition="'$(_SdkKey)' != '$(_SdkPreviousKey)'">
+      <NonExistentFile>$(IntermediateOutputPath)missing-$(_SdkKey)</NonExistentFile>
+    </PropertyGroup>
+    <Message Importance="High" Text="SDK compile input $(MSBuildProjectName) $(_SdkKey) previous=$(_SdkPreviousKey)" />
+  </Target>
+  <Target Name="RecordSdkCompilation" AfterTargets="CoreCompile" Condition="'$(_SdkKey)' != ''">
+    <WriteLinesToFile File="$(_SdkStamp)" Lines="$(_SdkKey)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+  </Target>
+</Project>
