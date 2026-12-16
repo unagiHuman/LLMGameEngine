@@ -1448,6 +1448,8 @@ while (window.IsOpen)
         bool overlap = devReady && devFrameSample is null && renderer is { DevelopmentNonfiniteMarkers: false };
         bool useOwnedScene = candidateFrame is null && !pollShader && releaseCaptureView is null
             && (game.UsesHdrForward || overlap || devProductTiming is not null) && synchronous is not null;
+        var allocations = devProductTiming?.Allocations ?? productStats?.Allocations;
+        using var preparation = allocations?.BeginPreparation();
         var ownedScene = useOwnedScene
             ? firstSceneStarted != 0 ? MeasureInitialScene(() => game.SceneFrame(FrameWidth(), FrameHeight())) : game.SceneFrame(FrameWidth(), FrameHeight())
             : null;
@@ -1455,8 +1457,11 @@ while (window.IsOpen)
             (firstSceneStarted != 0 ? MeasureInitialScene(() => game.Frame(FrameWidth(), FrameHeight())) : game.Frame(FrameWidth(), FrameHeight()));
 #else
         // The validated scene frame goes to the renderer as is, so unchanged meshes keep their validation.
+        var allocations = productStats?.Allocations;
+        using var preparation = allocations?.BeginPreparation();
         var scene = game.SceneFrame(FrameWidth(),FrameHeight());
 #endif
+        allocations?.EndScene();
 #if DEBUG
         if (firstSceneStarted != 0) DevelopmentTiming(devControl, "first-scene", firstSceneStarted);
         long firstDrawStarted = firstSceneStarted != 0 ? Stopwatch.GetTimestamp() : 0;
@@ -1472,6 +1477,7 @@ while (window.IsOpen)
         if (ownedScene is not null)
         {
             ownedScene = game.ApplyAuthorScene(renderer, ownedScene);
+            allocations?.EndApply();
             if (devProductTiming is not null)
                 productSceneBuildMs = Stopwatch.GetElapsedTime(sceneBuildStart).TotalMilliseconds;
             if (devProductTiming is { ProfileNextFrame: true })
@@ -1496,6 +1502,7 @@ while (window.IsOpen)
         else
         {
             frame = game.ApplyAuthorFrame(renderer, frame!);
+            allocations?.EndApply();
             if (threaded is not null)
             {
                 if (!threaded.TrySubmit(frame)) throw new InvalidOperationException("SKELETON_RENDERER_CLOSED");
@@ -1509,6 +1516,7 @@ while (window.IsOpen)
         }
 #else
         scene = game.ApplyAuthorScene(renderer, scene);
+        allocations?.EndApply();
         if (threaded is not null)
         {
             if (!threaded.TrySubmit(scene, AuthorShaderComposition.SceneId)) throw new InvalidOperationException("SKELETON_RENDERER_CLOSED");
@@ -1523,6 +1531,7 @@ while (window.IsOpen)
         else if (releaseCaptureNow) synchronous!.Present(scene, captureDiagnostic: true);
         else synchronous!.BeginPresent(scene);
 #endif
+        allocations?.EndPreparation();
         if (renderer is not null) game.ValidateAuthorFrame(renderer);
         if (releaseCaptureNow)
         {
@@ -2218,6 +2227,8 @@ internal sealed class SkeletonProductStats(double seconds, string presentMode)
     internal bool HasPresented => firstPresent != 0;
     internal bool Complete { get; private set; }
     internal string? HudText { get; private set; }
+    internal RenderFrameAllocationStatistics? Allocations { get; private set; }
+    private RenderFrameAllocationStatistics.Result allocationResult;
 
     internal void Add(long now, long presents, int pending)
     {
@@ -2230,13 +2241,21 @@ internal sealed class SkeletonProductStats(double seconds, string presentMode)
         if (start == 0)
         {
             if (Stopwatch.GetElapsedTime(firstPresent, now).TotalSeconds >= WarmupSeconds)
+            {
                 start = last = now;
+                Allocations = new();
+            }
             return;
         }
         intervals.Add(Stopwatch.GetElapsedTime(last, now).TotalMilliseconds);
         last = now;
         double elapsed = Stopwatch.GetElapsedTime(start, now).TotalSeconds;
         Complete = elapsed >= seconds;
+        if (Complete)
+        {
+            allocationResult = Allocations!.Finish(intervals, Stopwatch.GetElapsedTime(start, last).TotalMilliseconds / intervals.Count);
+            Allocations = null;
+        }
         if (!Complete && Stopwatch.GetElapsedTime(hudUpdated == 0 ? start : hudUpdated, now).TotalSeconds < 1) return;
         hudUpdated = now;
         var (mean, p95) = Summary();
@@ -2258,6 +2277,11 @@ internal sealed class SkeletonProductStats(double seconds, string presentMode)
         static string Format(double? value) => value?.ToString("F6", System.Globalization.CultureInfo.InvariantCulture) ?? "n/a";
         Console.WriteLine(FormattableString.Invariant(
             $"GAME_STATS frames={intervals.Count} requestedSeconds={seconds:F6} seconds={Stopwatch.GetElapsedTime(start, last).TotalSeconds:F6} warmupSeconds={Stopwatch.GetElapsedTime(firstPresent, start).TotalSeconds:F6} startQpc={start} endQpc={last} qpcFrequency={Stopwatch.Frequency} meanMs={mean:F6} p95Ms={p95:F6} presentMode={presentMode} peakPending={gpu1PeakPending ?? threadedPeakPending} measurement=product-submission gpuIntervalMeanMs={Format(intervalMean)} gpuIntervalP95Ms={Format(intervalP95)} gpuMeanMs={Format(gpuMean)} gpuP95Ms={Format(gpuP95)}"));
+        var r = allocationResult;
+        Console.WriteLine(FormattableString.Invariant(
+            $"GAME_GC gen0={r.Gen0} gen1={r.Gen1} gen2={r.Gen2} allocatedBytes={r.AllocatedBytes} bytesPerFrame={r.BytesPerFrame:F6} pauseMs={r.PauseMs:F6} maxMs={r.MaxMs:F6} overTwiceMean={r.OverTwiceMean} callbackBytes={r.CallbackBytes} preparationBytes={r.PreparationBytes} otherBytes={r.OtherBytes}"));
+        Console.WriteLine(FormattableString.Invariant(
+            $"GAME_PREPARATION sceneBytes={r.SceneBytes} applyBytes={r.ApplyBytes} submitBytes={r.SubmitBytes} drawPlanBytes={r.DrawPlanBytes} frameValuesBytes={r.FrameValuesBytes} builderBytes={r.BuilderBytes} packingBytes={r.PackingBytes} phaseSamples={r.PhaseSamples}"));
     }
 }
 

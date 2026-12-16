@@ -130,7 +130,8 @@ public static partial class THREE
                         sceneWindow.DispatchResize();
                         lastViewport = viewport;
                     }
-                    animation(milliseconds);
+                    using (RenderCpuPreparationDiagnostics.Measure(RenderCpuPreparationPhase.ThreeAnimationCallback))
+                        animation(milliseconds);
                     ResolveMaterialSwaps();
                 }
                 finally
@@ -413,7 +414,8 @@ public static partial class THREE
             ArgumentNullException.ThrowIfNull(setUniform);
             if (!initialized) throw new InvalidOperationException("THREE_RENDERER_SETUP: Call WebGLRenderer.Setup before Update.");
 
-            if (!TryAcceptDrawPlan(builder, milliseconds)) return DrawCamera(mainDraw);
+            using (RenderCpuPreparationDiagnostics.Measure(RenderCpuPreparationPhase.ThreeDrawPlan))
+                if (!TryAcceptDrawPlan(builder, milliseconds)) return DrawCamera(mainDraw);
             initialViewPasses = false;
             var render = commands[mainDraw];
             bool treeChanged = sceneLayers.Keys.Any(scene => scene.TreeRevision != sceneRevisions[scene]);
@@ -564,6 +566,7 @@ public static partial class THREE
         private ForwardCamera SubmitFrameValues(RenderSceneBuilder builder, Action<string, string, ThreeUniformValue> setUniform,
             ThreeDraw render)
         {
+            using var diagnostic = RenderCpuPreparationDiagnostics.Measure(RenderCpuPreparationPhase.ThreeFrameValues);
             var view = render.View;
             SubmitForwardRaster(builder);
             SubmitForwardValues(setUniform);
