@@ -240,13 +240,21 @@ try {
     if($developmentMarkers){$buildArguments+='-p:SkeletonDevelopmentMarkers=true'}
     if($authorCooked){
         $identity=Join-Path $authorWork 'AuthorShaderIdentity.g.cs'
-        if($Runtime -ceq 'CoreCLR' -and -not $ShaderIteration){
+        if($Runtime -cin 'CoreCLR','NativeAOT' -and -not $ShaderIteration){
             $identityLock=Open-AuthorIdentity $identity $gameRoot
             $identity=$identityLock.Name
         }
         $buildArguments+=('-p:AuthorShaderIdentity='+$identity)
     }
-    if($Runtime -ceq 'NativeAOT'){$buildArguments+=@('-p:Deterministic=true','-p:ContinuousIntegrationBuild=true',('-p:CustomAfterMicrosoftCommonTargets='+ (Join-Path $sdk 'nativeaot-repro.targets')))}
+    if($Runtime -ceq 'NativeAOT'){
+        # Include all product inputs even when Cook yields identical C# or a
+        # previous source version returns with its original file timestamps.
+        $nativeInputs=@($sourceBefore,$binding.manifestSha256,$configuration,$rid)
+        if($identityLock){$nativeInputs+=[IO.Path]::GetFileName($identityLock.Name)}
+        if([IO.File]::Exists($productLock)){$nativeInputs+=(Get-FileHash -LiteralPath $productLock).Hash}
+        $buildArguments+=('-p:GameProductInput='+(Get-GameSourceDigest $nativeInputs))
+        $buildArguments+=@('-p:Deterministic=true','-p:ContinuousIntegrationBuild=true',('-p:CustomAfterMicrosoftCommonTargets='+ (Join-Path $sdk 'nativeaot-repro.targets')))
+    }
     if($skeletonDev){$buildArguments=@($buildArguments | Where-Object {$_ -cne '-nr:false' -and $_ -cne '-p:UseSharedCompilation=false'});$buildArguments+=@('-nr:true','-p:UseSharedCompilation=true')}
     if($BinaryLog){$buildArguments+=('-bl:'+$BinaryLog+';ProjectImports=None')}
     Write-BuildTiming 'author-shader-cook'

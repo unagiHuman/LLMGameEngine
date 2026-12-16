@@ -596,6 +596,7 @@ function Get-EngineCliProduct {
             }
         }
         $taskDirty=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        $verifiedSdkObj=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
         if(-not $taskUnsupported){
             foreach($taskNode in $taskGraph.Projects){
                 $taskStatePath=Join-Path $taskStateRoot ($taskNode.Name+'.json');$taskState=$null
@@ -604,7 +605,15 @@ function Get-EngineCliProduct {
                 if($taskState -and $taskState.binGeneration){
                     if($taskState.binGeneration -cmatch '^products[\\/][a-z0-9-]+[\\/][a-f0-9]{32}$'){$taskStateBin=Join-Path $taskCacheRoot $taskState.binGeneration}else{$taskState=$null}
                 }
-                if(-not $taskState -or $taskState.project -cne $taskNode.Path -or $taskState.globalKey -cne $taskGraph.GlobalKey -or $taskState.inputKey -cne $taskNode.InputKey -or $taskState.closureKey -cne $taskNode.ClosureKey -or -not(Test-EngineBuildTree (Join-Path $taskArtifacts ('obj/'+$taskNode.Name)) $taskState.obj) -or -not(Test-EngineBuildTree $taskStateBin $taskState.bin)){$null=$taskDirty.Add($taskNode.Path)}
+                $trusted=$taskState -and $taskState.project -ceq $taskNode.Path -and $taskState.globalKey -ceq $taskGraph.GlobalKey -and
+                    (Test-EngineBuildTree (Join-Path $taskArtifacts ('obj/'+$taskNode.Name)) $taskState.obj) -and
+                    (Test-EngineBuildTree $taskStateBin $taskState.bin)
+                # SDK graphs hash evaluated references, generated files and source
+                # before CoreCompile. Keep verified ref/obj on source-only edits.
+                if($SdkWorkers -and $trusted -and !$taskNeedRestore){$null=$verifiedSdkObj.Add($taskNode.Path)}
+                if(!$trusted -or $taskState.inputKey -cne $taskNode.InputKey -or $taskState.closureKey -cne $taskNode.ClosureKey){
+                    $null=$taskDirty.Add($taskNode.Path)
+                }
             }
             do{
                 $taskAdded=$false
@@ -612,6 +621,7 @@ function Get-EngineCliProduct {
             }while($taskAdded)
             foreach($taskNode in $taskGraph.Projects | Where-Object {$taskDirty.Contains($_.Path)}){
                 foreach($taskKind in @('obj','bin')){
+                    if($taskKind -eq 'obj' -and $verifiedSdkObj.Contains($taskNode.Path)){continue}
                     $taskPath=[IO.Path]::GetFullPath((Join-Path $taskArtifacts ($taskKind+'/'+$taskNode.Name)))
                     Assert-EngineBuildDirectory $taskPath $taskArtifacts
                     if(Test-Path -LiteralPath $taskPath){
@@ -629,6 +639,7 @@ function Get-EngineCliProduct {
         $taskStageProducts=if($Runtime -ceq 'NativeAOT'){Join-Path $taskCacheRoot ('staging/'+$Identity+'/'+[Guid]::NewGuid().ToString('N'))}else{$taskBin}
         $taskBuildArguments=@($(if($Runtime -ceq 'NativeAOT'){'publish'}else{'build'}),$taskProject,'-c','Release','--no-restore',('-p:PublishAot='+($Runtime -ceq 'NativeAOT').ToString().ToLowerInvariant()))+$taskCommon
         if($Runtime -ceq 'NativeAOT'){$taskBuildArguments+=@('-o',$taskStageProducts)}
+        if($SdkWorkers -and !$taskUnsupported){$taskBuildArguments+='-p:SdkVerifiedObj=true'}
         if($taskUnsupported){$taskBuildArguments+='--no-incremental'}
         if($EvidenceDirectory){$null=New-Item -ItemType Directory -Path $EvidenceDirectory -Force;$taskBuildArguments+=@('-clp:PerformanceSummary',('-bl:'+(Join-Path $EvidenceDirectory 'build.binlog')))}
         $taskStateMs=$taskStateWatch.Elapsed.TotalMilliseconds-$taskRestoreMs

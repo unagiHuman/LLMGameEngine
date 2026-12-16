@@ -53,13 +53,13 @@
   <!-- Only the exporter supplies a checked private snapshot. Ordinary MSBuild
        still resolves references, writes deps.json and copies runtime assets. -->
   <Target Name="ReuseSdkCompilation" BeforeTargets="CoreCompile" DependsOnTargets="FingerprintSdkCompilation"
-          Condition="'$(SdkSharedIL)' != ''">
+          Condition="'$(SdkSharedIL)' != '' or '$(SdkVerifiedObj)' == 'true'">
     <PropertyGroup>
       <_SdkShare>$(SdkSharedIL)/$(MSBuildProjectName)</_SdkShare>
       <_SdkLocalHit Condition="'$(SdkVerifiedObj)' == 'true' and '$(_SdkKey)' == '$(_SdkPreviousKey)' and Exists('$(IntermediateOutputPath)$(TargetFileName)')">true</_SdkLocalHit>
     </PropertyGroup>
     <GetFileHash Files="$(_SdkShare)/sdk-compile.sha256.il" Algorithm="SHA256"
-                 Condition="'$(_SdkLocalHit)' != 'true' and Exists('$(_SdkShare)/sdk-compile.sha256.il')">
+                 Condition="'$(SdkSharedIL)' != '' and '$(_SdkLocalHit)' != 'true' and Exists('$(_SdkShare)/sdk-compile.sha256.il')">
       <Output TaskParameter="Hash" PropertyName="_SdkSharedKey" />
     </GetFileHash>
     <ItemGroup Condition="'$(_SdkSharedKey)' == '$(_SdkIlKey)'">

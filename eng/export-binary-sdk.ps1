@@ -8,6 +8,8 @@ $taskRoot=[IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
 . (Join-Path $PSScriptRoot 'private/shader-build-cache.ps1')
 . (Join-Path $PSScriptRoot 'private/export-development-readytorun.ps1')
 . (Join-Path $PSScriptRoot 'private/sdk-build.ps1')
+. (Join-Path $PSScriptRoot 'private/sdk-generation.ps1')
+if(!('SdkGeneration' -as [type])){Add-Type -Path (Join-Path $PSScriptRoot 'private/SdkGeneration.cs')}
 . (Join-Path $PSScriptRoot 'private/sdk-products.ps1')
 $taskAdapterTokens=$null;$taskAdapterErrors=$null
 $taskAdapterAst=[Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'private/development-build-cache.ps1'),[ref]$taskAdapterTokens,[ref]$taskAdapterErrors)
@@ -43,7 +45,10 @@ function Get-SdkReferencePaths([string]$Root){
 function Write-SdkText([string]$Relative,[string]$Text){
     $path=Join-Path $script:SdkOutput $Relative
     $null=[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
-    [IO.File]::WriteAllText($path,$Text,[Text.UTF8Encoding]::new($false))
+    # Never truncate a file which may already have other names.
+    $temporary=$path+'.'+[Guid]::NewGuid().ToString('N')
+    [IO.File]::WriteAllText($temporary,$Text,[Text.UTF8Encoding]::new($false))
+    [IO.File]::Move($temporary,$path,$true)
 }
 function Copy-SdkFile([string]$Source,[string]$Relative,[long]$ExpectedBytes=-1,[string]$ExpectedSha256='',[string]$ExpectedContentHash=''){
     if((Get-Item -LiteralPath $Source -Force).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'SDK export rejects redirected files.'}
@@ -61,15 +66,22 @@ function Copy-SdkFile([string]$Source,[string]$Relative,[long]$ExpectedBytes=-1,
             finally{$reader.Dispose()}
         }
         $inputStream.Position=0
+        # Components move to a separate store. Never use them as link donors.
+        $share=$Relative -notmatch '^(web|packages)[\\/]'
+        if($share -and $script:SdkCopies.ContainsKey($before)){
+            [SdkGeneration]::Link($path,$script:SdkCopies[$before])
+            $script:SdkLinked[$path]=$before
+            return
+        }
         $outputStream=[IO.File]::Open($path,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
         try{$inputStream.CopyTo($outputStream);$outputStream.Flush($true)}finally{$outputStream.Dispose()}
         if((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() -cne $before){throw 'SDK copy bytes changed.'}
+        if($share){$script:SdkCopies[$before]=$path;$script:SdkLinked[$path]=$before}
     }finally{$inputStream.Dispose()}
 }
 function Get-SdkFiles([string]$Directory){
-    foreach($path in Get-DevelopmentTreePaths $Directory | Sort-Object -CaseSensitive){
-        $item=Get-Item -LiteralPath $path -Force
-        [pscustomobject]@{path=[IO.Path]::GetRelativePath($Directory,$path).Replace('\','/');sha256=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant();bytes=$item.Length}
+    foreach($item in Get-EngineBuildTree $Directory -Parallel | Sort-Object name -CaseSensitive){
+        [pscustomobject]@{path=$item.name.Replace('\','/');sha256=$item.sha256;bytes=$item.bytes}
     }
 }
 function Add-SdkPackagesFromLock([string]$Path){
@@ -123,16 +135,25 @@ function Write-SdkFamilyProps([string]$Family,$Core,$Native){
     Write-SdkText ('build/'+$Family+'.props') $builder.ToString()
 }
 
-if(-not $OutputDirectory){$OutputDirectory=Join-Path $taskRoot ('artifacts/binary-sdk/EngineSdk-'+[DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')+'-'+[Guid]::NewGuid().ToString('N').Substring(0,6))}
+$automatic=!$OutputDirectory
+if($automatic){$OutputDirectory=Join-Path $taskRoot ('artifacts/binary-sdk/EngineSdk-'+[DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')+'-'+[Guid]::NewGuid().ToString('N').Substring(0,6))}
 $script:SdkOutput=[IO.Path]::GetFullPath($OutputDirectory)
 if(-not $script:SdkOutput.StartsWith($taskRoot+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'SDK output must stay in this workspace.'}
 $taskOutputFirst=[IO.Path]::GetRelativePath($taskRoot,$script:SdkOutput).Split([IO.Path]::DirectorySeparatorChar)[0]
 if($taskOutputFirst -in @('src','spec','plans','assets','eng','tests','third_party','.cache','.tools','.git')){throw 'SDK output cannot overlap engine inputs or compiler caches.'}
 Assert-EngineBuildDirectory ([IO.Path]::GetDirectoryName($script:SdkOutput)) $taskRoot -SkipSubtree
 if(Test-Path -LiteralPath $script:SdkOutput){throw 'SDK output must be a new directory.'}
-$null=[IO.Directory]::CreateDirectory($script:SdkOutput)
+$generationCache=Join-Path $taskRoot '.cache/binary-sdk-build'
+Assert-EngineBuildDirectory $generationCache $taskRoot -SkipSubtree
+$null=[IO.Directory]::CreateDirectory($generationCache)
+$generationReceipt=Join-Path $generationCache 'generation.json'
+try{$generationLock=[IO.File]::Open((Join-Path $generationCache 'export.lock'),'OpenOrCreate','ReadWrite','None')}
+catch [IO.IOException]{throw 'SDK_EXPORT_BUSY: another SDK build owns this checkout.'}
+try{
+$script:SdkCopies=@{}
+$script:SdkLinked=@{}
 $taskEvidence=Join-Path $taskRoot ('artifacts/binary-sdk-export/'+[Guid]::NewGuid().ToString('N'))
-$null=[IO.Directory]::CreateDirectory($taskEvidence)
+$exportStarted=$false
 $taskDotnet=Join-Path $taskRoot '.tools/dotnet/dotnet.exe'
 if(-not [IO.File]::Exists($taskDotnet)){throw 'Run pwsh -File eng/engine.ps1 sdk setup once before building the SDK.'}
 $taskNugetTools=@()
@@ -152,10 +173,20 @@ try{
     # the SDK-specific build policy in the existing environment fingerprint.
     $revision=(& git -c 'safe.directory=*' -C $taskRoot rev-parse HEAD).Trim()
     if($LASTEXITCODE -ne 0){throw 'Source revision cannot be read.'}
+    $generationInput=Get-SdkGenerationInput
+    if($automatic){
+        $prior=Find-SdkGeneration $generationReceipt $generationInput.Key
+        if($prior){Write-Output ('SDK reused: '+$prior);return}
+        # Invalidate before any build side effects. Only a verified export commits.
+        [IO.File]::Delete($generationReceipt)
+    }
+    $null=[IO.Directory]::CreateDirectory($script:SdkOutput)
+    $null=[IO.Directory]::CreateDirectory($taskEvidence)
+    $exportStarted=$true
     $env:ENGINE_SDK_BUILD_INPUT=Get-EngineBuildFileKey @(
         (Join-Path $PSScriptRoot 'private/sdk-compile.targets'),
         (Join-Path $PSScriptRoot 'private/sdk-build.ps1')
-    ) $revision
+    ) ($revision+'|'+$generationInput.Tools)
     $workers=Get-SdkBuildWorkers
     Write-Output "Preparing shared engine DLLs ($workers workers)"
     Export-SdkEngineLibraries $workers
@@ -175,13 +206,13 @@ try{
     if(-not(Test-EngineBuildTree $generator.Products $generator.Files)){throw 'Generator products changed during SDK copy.'}
     Write-Output 'Preparing CoreCLR-only skeleton development compiler'
     $skeletonCache=Join-Path $taskRoot '.cache/sdk/sdc/current'
-    $skeletonCompiler=Get-EngineCliProduct -Root $taskRoot -Project 'src/Engine.SkeletonDevelopment/Engine.SkeletonDevelopment.csproj' -Identity 'skeleton-development' -Assembly 'Engine.SkeletonDevelopment' -Runtime CoreCLR -GameDevelopment -RequireSupported -CompactPaths -MaximumCompilerPathLength 260 -SingleProcess -CacheDirectory $skeletonCache -EvidenceDirectory (Join-Path $taskEvidence 'skeleton-development')
+    $skeletonCompiler=Get-EngineCliProduct -Root $taskRoot -Project 'src/Engine.SkeletonDevelopment/Engine.SkeletonDevelopment.csproj' -Identity 'skeleton-development' -Assembly 'Engine.SkeletonDevelopment' -Runtime CoreCLR -GameDevelopment -RequireSupported -CompactPaths -MaximumCompilerPathLength 260 -SdkWorkers 1 -CacheDirectory $skeletonCache -EvidenceDirectory (Join-Path $taskEvidence 'skeleton-development')
     if(-not(Test-EngineBuildTree $skeletonCompiler.Products $skeletonCompiler.Files)){throw 'Skeleton compiler product manifest changed.'}
     foreach($file in $skeletonCompiler.Files){Copy-SdkFile (Join-Path $skeletonCompiler.Products $file.name) ('tools/skeleton-development/'+$file.name) $file.bytes $file.sha256}
     if(-not(Test-EngineBuildTree $skeletonCompiler.Products $skeletonCompiler.Files)){throw 'Skeleton compiler products changed during SDK copy.'}
     Write-Output 'Preparing CoreCLR-only skeleton build server'
     $skeletonBuildCache=Join-Path $taskRoot '.cache/sdk/sbs/current'
-    $skeletonBuild=Get-EngineCliProduct -Root $taskRoot -Project 'src/Engine.SkeletonBuildServer/Engine.SkeletonBuildServer.csproj' -Identity 'skeleton-build-server' -Assembly 'Engine.SkeletonBuildServer' -Runtime CoreCLR -GameDevelopment -RequireSupported -CompactPaths -MaximumCompilerPathLength 260 -SingleProcess -CacheDirectory $skeletonBuildCache -EvidenceDirectory (Join-Path $taskEvidence 'skeleton-build-server')
+    $skeletonBuild=Get-EngineCliProduct -Root $taskRoot -Project 'src/Engine.SkeletonBuildServer/Engine.SkeletonBuildServer.csproj' -Identity 'skeleton-build-server' -Assembly 'Engine.SkeletonBuildServer' -Runtime CoreCLR -GameDevelopment -RequireSupported -CompactPaths -MaximumCompilerPathLength 260 -SdkWorkers 1 -CacheDirectory $skeletonBuildCache -EvidenceDirectory (Join-Path $taskEvidence 'skeleton-build-server')
     if(-not(Test-EngineBuildTree $skeletonBuild.Products $skeletonBuild.Files)){throw 'Skeleton build server product manifest changed.'}
     foreach($file in $skeletonBuild.Files){Copy-SdkFile (Join-Path $skeletonBuild.Products $file.name) ('tools/skeleton-build-server/'+$file.name) $file.bytes $file.sha256}
     if(-not(Test-EngineBuildTree $skeletonBuild.Products $skeletonBuild.Files)){throw 'Skeleton build server products changed during SDK copy.'}
@@ -537,15 +568,23 @@ The binary manifest fixes payload lengths and SHA256. Each generated game pins i
     $components=@(Split-SdkComponents $script:SdkOutput (Join-Path $taskEvidence 'components') -Browser:$Browser)
     $files=@(Get-SdkFiles $script:SdkOutput | Where-Object {-not $_.path.StartsWith('sources/',[StringComparison]::Ordinal)})
     $manifest=[ordered]@{schemaVersion=1;contract='engine-binary-sdk-v1';sdkVersion='10.0.403';targetFramework='net10.0';runtimeIdentifier='win-x64';sourceRevision=$taskRevision;sourceFingerprint=$taskSourceKey;sourcesPath='sources';sourceManifestPath=$null;fixedShaderContract=2;browser=[bool]$Browser;profiles=$taskProfiles;files=$files;components=$components}
-    $bytes=Join-SdkPayloadFiles $script:SdkOutput $files
+    $bytes=Join-SdkPayloadFiles $script:SdkOutput $files $script:SdkLinked
     Write-SdkText 'binary-sdk.json' ($manifest | ConvertTo-Json -Depth 12)
     Assert-SdkSize $script:SdkOutput $bytes $components
+    if($automatic){$generationDigest=Get-SdkGenerationDigest $script:SdkOutput}
     & $taskDotnet (Join-Path $script:SdkOutput 'tools/generator/Engine.Gameplay.SdkGenerator.dll') --verify-binary-sdk $script:SdkOutput
     if($LASTEXITCODE -ne 0){throw 'Exported SDK payload verification failed.'}
+    if($automatic){
+        $env:ENGINE_SDK_BUILD_INPUT=$taskEnvironment.ENGINE_SDK_BUILD_INPUT
+        if((Get-SdkGenerationInput).Key -cne $generationInput.Key){throw 'SDK inputs changed during export. Retry with stable inputs.'}
+        $completedGeneration=@{status='complete';input=$generationInput.Key;name=[IO.Path]::GetFileName($script:SdkOutput);digest=$generationDigest}
+    }
     $taskReport.status='passed'
-    Write-Output ('SDK exported: '+$script:SdkOutput)
 }catch{$taskReport.diagnostic=$_.Exception.Message;throw}
 finally{
     foreach($name in $taskEnvironment.Keys){[Environment]::SetEnvironmentVariable($name,$taskEnvironment[$name],'Process')}
-    [IO.File]::WriteAllText((Join-Path $taskEvidence 'report.json'),($taskReport | ConvertTo-Json -Depth 12),[Text.UTF8Encoding]::new($false))
+    if($exportStarted){[IO.File]::WriteAllText((Join-Path $taskEvidence 'report.json'),($taskReport | ConvertTo-Json -Depth 12),[Text.UTF8Encoding]::new($false))}
 }
+if($automatic){Write-EngineBuildReceipt $generationReceipt $completedGeneration}
+Write-Output ('SDK exported: '+$script:SdkOutput)
+}finally{$generationLock.Dispose()}

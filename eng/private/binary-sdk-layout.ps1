@@ -3,7 +3,7 @@
 # template paths. Never link two independently installed components or versions.
 . (Join-Path $PSScriptRoot '../binary-sdk/sdk-components.ps1')
 
-function Join-SdkPayloadFiles([string]$Root,$Files) {
+function Join-SdkPayloadFiles([string]$Root,$Files,$Linked=@{}) {
     $first=@{}
     [long]$bytes=0
     foreach ($file in $Files) {
@@ -11,7 +11,7 @@ function Join-SdkPayloadFiles([string]$Root,$Files) {
         if (!$first.ContainsKey($file.sha256)) {
             $first[$file.sha256]=$path
             $bytes+=$file.bytes
-        } else {
+        } elseif ($Linked[$path] -cne $file.sha256 -or $Linked[$first[$file.sha256]] -cne $file.sha256) {
             [IO.File]::Delete($path)
             $null=New-Item -ItemType HardLink -Path $path -Target $first[$file.sha256] -ErrorAction Stop
         }

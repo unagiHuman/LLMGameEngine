@@ -11,7 +11,8 @@ SDK setup and engine DLL build (Windows x64)
 setup prepares the locked .NET SDK, Shader compiler and dependency packages.
 build compiles/reuses the Gravity/Physics/Scene/Scene-Window engine DLLs and exports a Windows SDK.
 Add --browser for browser templates, Wasm and browser-surface presets (including SSGI and nature).
-Without --output, build creates a new artifacts/binary-sdk/EngineSdk-* directory.
+Without --output, build reuses the last fully verified SDK when inputs match.
+Use --output for a fresh directory. Treat exported SDK files as immutable.
 The final line prints the SDK's absolute path. Existing SDKs are never replaced.
 Game consumers use that SDK's new-game.ps1 and build-game.ps1.
 NativeAOT games additionally need installed Visual Studio C++ tools.

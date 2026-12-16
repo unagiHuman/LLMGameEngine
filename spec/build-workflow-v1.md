@@ -28,7 +28,7 @@ pwsh -File eng/engine.ps1 sdk setup
 pwsh -File eng/engine.ps1 sdk build
 ```
 
-エンジン変更がなければ受理済み製品を再利用する。出力は `artifacts/binary-sdk/EngineSdk-*` に自動採番し、最後に絶対pathを表示する。このdirを配布先で `EngineSdk` として置ける。既存SDKの更新・上書きは行わない。固定の新規出力が必要なら `sdk build --output <path>` を指定する。相対pathはcaller cwd基準で、Source workspace内に限る。
+通常の SDK build は、作業中のソース・HEAD・構成・工具・依存と直前の出力全件（部品を含む）の SHA-256 が一致すれば同じパスを返す。同じ checkout の同時実行は拒否する。出力は `artifacts/binary-sdk/EngineSdk-*` に自動採番し、最後に絶対pathを表示する。このdirを配布先で `EngineSdk` として置ける。既存SDKの更新・上書きは行わない。固定の新規出力が必要なら `sdk build --output <path>` を指定する。相対pathはcaller cwd基準で、Source workspace内に限る。
 
 既定は Windows 用。ブラウザの 3 雛形・Wasm、browser-surface を使う SSGI と自然環境の作例も必要なら `pwsh -File eng/engine.ps1 sdk build --browser` を使う。Windows でこれらの作例を動かす場合も同じ。収録状況は `binary-sdk.json` の `browser` で確認できる。
 
