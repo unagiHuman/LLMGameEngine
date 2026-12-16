@@ -26,6 +26,7 @@ public static partial class THREE
 
     public abstract class MaterialBlendingParameters
     {
+        public bool alphaToCoverage { get; init; }
         public Blending blending { get; init; } = NormalBlending;
         public BlendingFactor blendSrc { get; init; } = SrcAlphaFactor;
         public BlendingFactor blendDst { get; init; } = OneMinusSrcAlphaFactor;
@@ -38,6 +39,8 @@ public static partial class THREE
 
     public abstract partial class Material
     {
+        /// <summary>Use fragment alpha for sample coverage on multisampled color targets. Set before Cook.</summary>
+        public bool alphaToCoverage { get; set; }
         public Blending blending { get; set; } = NormalBlending;
         public BlendingFactor blendSrc { get; set; } = SrcAlphaFactor;
         public BlendingFactor blendDst { get; set; } = OneMinusSrcAlphaFactor;
@@ -50,9 +53,11 @@ public static partial class THREE
         private ForwardColorBlend? cookedColorBlend;
         private bool blendCooked;
         private bool cookedPremultipliedAlpha;
+        private bool cookedAlphaToCoverage;
 
         internal void InitializeBlend(MaterialBlendingParameters p)
         {
+            alphaToCoverage = p.alphaToCoverage;
             (blending, blendSrc, blendDst, blendEquation) = (p.blending, p.blendSrc, p.blendDst, p.blendEquation);
             (blendSrcAlpha, blendDstAlpha, blendEquationAlpha, premultipliedAlpha) =
                 (p.blendSrcAlpha, p.blendDstAlpha, p.blendEquationAlpha, p.premultipliedAlpha);
@@ -67,6 +72,9 @@ public static partial class THREE
             var state = ReadBlend();
             if (blendCooked && (state != cookedColorBlend || premultipliedAlpha != cookedPremultipliedAlpha))
                 throw new RenderContractException("THREE_BLEND_CHANGED", "Create a material with the desired blending state and assign it to mesh.material.");
+            if (blendCooked && alphaToCoverage != cookedAlphaToCoverage)
+                throw new RenderContractException("THREE_MATERIAL_VARIANT", "Set alphaToCoverage before Cook or assign another cooked material.");
+            cookedAlphaToCoverage = alphaToCoverage;
             blendCooked = true;
             cookedPremultipliedAlpha = premultipliedAlpha;
             return cookedColorBlend = state;

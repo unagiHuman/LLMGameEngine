@@ -198,8 +198,10 @@ public static partial class THREE
                 // Preserve its legacy screen restore for interrupted screen layers.
                 int i = first + 1;
                 while (i <= last && (!commands[i].LoadsTarget || commands[i - 1].Target == commands[i].Target)) i++;
-                if (i > last) return;
-                returnSteps = BuildReturnSteps(first, last);
+                int overlay = commands.FindIndex(draw => draw.Overlay);
+                bool screenCopy = overlay > 0 && commands[overlay - 1] is { Target: null, Material: not null };
+                if (i > last && !screenCopy) return;
+                returnSteps = BuildReturnSteps(first, last, screenCopy ? overlay - 1 : -1);
             }
             if (returnSteps.Length != commands.Count) throw ReturnError(0, "keep the declared draw count");
             if (attachmentGroups is not null) { ApplyAttachments(); return; }
@@ -212,7 +214,7 @@ public static partial class THREE
                 if (draw.Target != original.Target || draw.Scene != original.Scene || draw.Material != original.Material ||
                     draw.SceneCamera != original.SceneCamera || draw.LoadsTarget != original.LoadsTarget ||
                     draw.Layout?.Depth != original.Layout?.Depth || draw.Layout?.Sampler != original.Layout?.Sampler ||
-                    draw.Layout?.DepthSampler != original.Layout?.DepthSampler || draw.Overlay || draw.ScreenRect != null)
+                    draw.Layout?.DepthSampler != original.Layout?.DepthSampler || draw.Overlay != original.Overlay || draw.ScreenRect != null)
                     throw ReturnError(i, "keep the cooked scene, camera, target and clear order");
                 if (draw.Target is { } target)
                 {
@@ -250,7 +252,7 @@ public static partial class THREE
             commands = resolved;
         }
 
-        private ReturnStep[] BuildReturnSteps(int first, int last)
+        private ReturnStep[] BuildReturnSteps(int first, int last, int screenCopy)
         {
             var steps = commands.Select(draw => new ReturnStep(draw, null, null, null, null, -1)).ToArray();
             for (int i = 1; i < commands.Count; i++)
@@ -290,7 +292,10 @@ public static partial class THREE
             {
                 var draw = commands[i];
                 if (draw.Material is not { } material) continue;
-                if (draw.Target is not { textures.Count: 1, depthTexture: null, samples: 0 } || !material.UsesFullscreenVertex() ||
+                // Once another camera draws over the composite, the fullscreen
+                // color is the initial value of each screen sample. Rasterize it
+                // in that same pass so a HUD edge can cover only some samples.
+                if ((i != screenCopy && draw.Target is not { textures.Count: 1, depthTexture: null, samples: 0 }) || !material.UsesFullscreenVertex() ||
                     material.UsesTranslucentProgram || material.OutputNames.Length != 0 || WritesPartially(material))
                     throw ReturnError(i, "use an opaque single-output FullScreenQuad without discard or depthTexture for the copy");
                 CheckCookMaterial(material);
@@ -311,7 +316,7 @@ public static partial class THREE
                 }
                 var camera = new PerspectiveCamera(60, 1, .1, 10);
                 camera.position.z = 2;
-                steps[i] = steps[i] with { Copy = FullscreenScene(uniforms, material.ThreeFragmentSource(false)), CopyCamera = camera };
+                steps[i] = steps[i] with { Copy = FullscreenScene(uniforms, material.ThreeFragmentSource(i == screenCopy)), CopyCamera = camera };
             }
             return steps;
         }

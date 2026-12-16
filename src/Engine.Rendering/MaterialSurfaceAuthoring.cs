@@ -355,6 +355,7 @@ public static partial class MaterialShaderAuthoring
             :defaultInvalid;
         string vertexInvalid=GlslVertexInvalidFragment(vertex);
         bool alphaToCoverage = IsAlphaToCoverage(fragment);
+        bool threeCoverage = UsesThreeCoverageCutoff(fragment);
         if (alphaToCoverage)
         {
             // Preserve the invalid RGB marker even if the coverage pipeline would mask an invalid alpha.
@@ -451,6 +452,24 @@ public static partial class MaterialShaderAuthoring
                 string alpha = IsGlslDiscard(fragment) ? "threeAlpha" : "baseColor.w";
                 output = $" FragmentOutput o;o.color=float4(linear,_engineAuthoredSurface.{alpha});";
             }
+            if (IsThreeBlendCutout(fragment))
+                cutout = " if(_engineAuthoredSurface.baseColor.w<.5)discard; _engineAuthoredSurface.baseColor.w=_engineAuthoredSurface.threeAlpha;\n";
+            if (hdr && threeCoverage)
+            {
+                bool billboard = !IsThreeAlphaTest(fragment);
+                string threshold = billboard
+                    ? BoundArgument(fragment, fragment.Parameters.Single(p => p.Name == "billboardCutoff"), vertex)
+                    : MaskedCutoff(fragment, vertex);
+                // Keep the original single-sample test, including the sprite blend path.
+                if (billboard) cutout = IsPremultiplied(fragment)
+                    ? $" _engineAuthoredSurface.baseColor.w *= step({threshold}, _engineAuthoredSurface.baseColor.w);"
+                    : $" if(_engineAuthoredSurface.baseColor.w < {threshold}) discard;";
+                cutout = " if(_engineMultisampleCoverage){float a=_engineAuthoredSurface.baseColor.w;" +
+                    $"float t={threshold};float width=abs(ddx(a))+abs(ddy(a));" +
+                    "_engineAuthoredSurface.baseColor.w=width>0?smoothstep(t,t+width,a):step(t,a);" +
+                    "if(_engineAuthoredSurface.baseColor.w<=0)discard;}else{" + cutout + "}\n";
+                if (output == tail) output += "if(_engineMultisampleCoverage)o.color.a=_engineAuthoredSurface.baseColor.w;";
+            }
             if (hdr && fragment.UsesThreeGpuMath) output = output.Replace("max(linear,0)", "linear", StringComparison.Ordinal);
             if (writesDepth)
             {
@@ -519,7 +538,7 @@ public static partial class MaterialShaderAuthoring
         forward=Once(forward,insertion,SurfaceSampling+"\n"+bound
             +(fragment.Parameters.Any(p=>p.Kind=="input"&&p.Name=="opaqueRayDistanceGap")?OpaqueRayDistanceHelper+"\n":"")+SceneReadHelpers(fragment)+view+insertion);
         string result=ScopeSurfaceFunctions(fs.GeneratedSource,fragment,"Fragment")+ScopeGlslVertexFunctions(ScopeSurfaceFunctions(vs.GeneratedSource,vertex,"Vertex"),vertex,fs.GeneratedSource)+SurfaceHelpers(fragment.SurfaceOutputs!.LightingRadiance is not null,lit||IsPremultiplied(fragment)||IsMasked(fragment)||IsStraightAlpha(fragment),fragment.UsesTranscendentalExpressions||fragment.RequiresGraphFunctionChecks,fragment.UsesThreeGpuMath)+forward;
-        if (alphaToCoverage) result = "[[vk::constant_id(0)]] const bool _engineMultisampleCoverage = false;\n" + result;
+        if (alphaToCoverage || threeCoverage) result = "[[vk::constant_id(0)]] const bool _engineMultisampleCoverage = false;\n" + result;
         if(fixedHdrSource is not null)
         {
             string hdr=Once(fixedHdrSource.Replace("\r\n","\n"),"#include \"../w66-forward/forward.slang\"","");

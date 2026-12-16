@@ -189,7 +189,7 @@ public static partial class THREE
         {
             if (!UsesMaterialAdditions && !ExpandedMapProgram) return null;
             var baseLayout = map is DataTexture dataMap ? (dataMap.type, dataMap.format, DataMapLayout(dataMap)).ToString() : map?.colorSpace;
-            return (anisotropyVariant ? "anisotropic/" : "") + $"{alphaTestVariant}/{transmissionVariant}/{volumeVariant}/{aoUv1}/{baseLayout}:" + string.Join(";", mapSlots.Select(slot =>
+            return (anisotropyVariant ? "anisotropic/" : "") + $"{alphaTestVariant}/{Material.alphaToCoverage}/{transmissionVariant}/{volumeVariant}/{aoUv1}/{baseLayout}:" + string.Join(";", mapSlots.Select(slot =>
             {
                 var texture = Map(slot)!;
                 return (slot, texture.GetType(), texture.colorSpace, texture.Layout,

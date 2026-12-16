@@ -49,6 +49,7 @@ public static partial class THREE
             }
             """,
         side = (parameters ??= new()).side,
+        alphaToCoverage = parameters.alphaToCoverage,
         visible = parameters.visible,
         depthTest = parameters.depthTest,
         depthWrite = parameters.depthWrite
@@ -76,6 +77,7 @@ public static partial class THREE
             }
             """,
         side = (parameters ??= new()).side,
+        alphaToCoverage = parameters.alphaToCoverage,
         visible = parameters.visible,
         depthTest = parameters.depthTest,
         depthWrite = parameters.depthWrite
@@ -104,6 +106,7 @@ public static partial class THREE
             return new()
             {
                 uniforms = uniforms,
+                alphaToCoverage = p.alphaToCoverage,
                 vertexShader = """
                     varying vec3 vViewNormal;
                     void main() {
