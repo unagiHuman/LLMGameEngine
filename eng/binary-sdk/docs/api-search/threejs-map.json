@@ -3363,6 +3363,16 @@
       "refs": ["T:Engine.Three.THREE.Raycaster"],
       "searchTerms": ["RaycastResults", "intersectObject", "optionalTarget"],
       "noEquivalent": false
+    },
+    {
+      "category": "Three.js-style authoring",
+      "name": "lil-gui の書き方",
+      "engine": "Engine.Three.GUI",
+      "difference": "Create で GUI.add(object, property, min?, max?, step?) や addColor(object, property) を登録。addFolder、name、onChange、listen に対応。Windows の開発セッションで gui list / set / export を使う。画面パネルはなく、製品の登録は無処理。",
+      "example": "using Engine.Three;\nvar gui = new GUI();\nvar offset = new THREE.Vector3();\ngui.addFolder(\"camera\").add(offset, \"x\", -10, 10, 0.1).name(\"offset\").listen();",
+      "refs": ["T:Engine.Three.GUI"],
+      "searchTerms": ["GUI", "gui.add", "addColor", "addFolder", "onChange", "listen", "gui export"],
+      "noEquivalent": false
     }
   ]
 }

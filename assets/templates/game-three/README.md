@@ -10,6 +10,28 @@ Space and R still trigger their usual host actions and also reach the scene. Cho
 
 Keep `ThreeSceneRules.cs` as generated. The standard host supplies input, Inspect, capture and development sessions. See the SDK's `docs/threejs-differences.md` for data limits and the default main depth prepass.
 
+## 値を試しながら決める
+
+`Create()` の `scene.add(ground, box);` の後で調整する値を登録します。毎フレーム読む値はそのまま反映されます。カメラの向きなど、再計算が必要な値には `onChange` を使います。
+
+```csharp
+var gui = new Engine.Three.GUI();
+gui.add(camera.position, "x", -10, 10, 0.1).name("eyeX").listen()
+    .onChange(() => camera.lookAt(0, .6, 0));
+gui.addFolder("box").add(box.position, "y", 0, 4, 0.05);
+```
+
+```powershell
+& "$sdk/dev-game.ps1" gui list -SessionDirectory $session
+& "$sdk/dev-game.ps1" gui set eyeX=2.5 -Capture .\try.ppm -SessionDirectory $session
+& "$sdk/dev-game.ps1" gui set box/y=1 -SessionDirectory $session
+& "$sdk/dev-game.ps1" gui export -SessionDirectory $session
+```
+
+公開フィールド・プロパティの double、float、int、bool、string、THREE.Color に対応します。数値は範囲内で指定し、step は調整幅の目安です。`gui.addColor(light, "color")` で登録した光源の色は sRGB の `#RRGGBB` または線形の `r,g,b` で指定します。list は listen の有無にかかわらず現在値を読みます。
+
+export の色は線形 RGB 配列です。初期化子の位置（不明なら登録行）と新旧の値を確認して、自分でコードに反映してください。再構築すると試した値は破棄されます。製品には操作経路もパネルもありません。
+
 ## 毎フレームの確保と GC
 
 `Vector3`、`Matrix4`、`Quaternion` は参照型です。作業用の入れ物はループの外で一度作り、`mesh.getWorldPosition(target)` のように渡します。計算には値型を使い、最後に `set` で戻せます。

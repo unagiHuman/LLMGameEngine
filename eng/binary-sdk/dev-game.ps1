@@ -1,14 +1,25 @@
 #Requires -Version 7.0
 [CmdletBinding()]
-param([Parameter(Position=0)][ValidateSet('start','update','iterate','status','stop','stats','pause','resume','prepare-host','stop-prepared-host')][string]$Command,[string]$Project='.',[string]$SessionDirectory,[string]$Capture,[string]$View,[string[]]$Views,[string]$CaptureTicks,[switch]$Watch,[string]$AuthoringDirectory,[string]$Dotnet,[Nullable[long]]$FixedTick,
-      [Parameter(Position=1)][ValidateRange(1,60)][int]$Seconds=5,
-      [switch]$ProductPacing,[string]$ProductStatsLog,[ValidateSet('Ppm','Png')][string]$CaptureFormat,[switch]$RebuildScene,[string]$FixedView,
+param([Parameter(Position=0)][ValidateSet('start','update','iterate','status','stop','stats','pause','resume','gui','prepare-host','stop-prepared-host')][string]$Command,[string]$Project='.',[string]$SessionDirectory,[string]$Capture,[string]$View,[string[]]$Views,[string]$CaptureTicks,[switch]$Watch,[string]$AuthoringDirectory,[string]$Dotnet,[Nullable[long]]$FixedTick,
+      [Parameter(Position=1)][string]$Argument,[Parameter(Position=2)][string]$Assignment,[ValidateRange(1,60)][int]$Seconds=5,
+      [switch]$ProductPacing,[string]$ProductStatsLog,[ValidateSet('Ppm','Png')][string]$CaptureFormat,[switch]$RebuildScene,[switch]$WaitVerification,[string]$FixedView,
       [string]$SdkRoot,[string]$DevToolsDirectory,[string]$DevTemplateDirectory,
       [ValidateSet('Fifo','Mailbox','Immediate')][string]$PresentMode,
       [ValidateRange(1,300)][int]$PreparedHostLifetime=120,[switch]$Review,[switch]$NoReview,[string]$ReviewReference,
       [switch]$Summary,[switch]$Json,[switch]$NoWait,
       [switch]$Sheet,[ValidateRange(1,16)][int]$SheetColumns,[ValidateRange(64,1920)][int]$SheetTileWidth,[string]$Crop)
 $ErrorActionPreference='Stop'
+if($Command -eq 'gui'){
+    if($Argument -cnotin 'list','set','export' -or $PSBoundParameters.ContainsKey('Seconds') -or $View -or
+       ($Argument -ceq 'set' -and (!$Assignment -or $Assignment.IndexOf('=') -lt 1)) -or
+       ($Argument -cne 'set' -and ($Capture -or $PSBoundParameters.ContainsKey('Assignment')))){
+        throw 'THREE_GUI_COMMAND: use gui list, gui export or gui set name=value [-Capture file.ppm].'
+    }
+}elseif($PSBoundParameters.ContainsKey('Assignment')){throw 'GAME_DEV_UNEXPECTED_ARGUMENT'}
+elseif($PSBoundParameters.ContainsKey('Argument')){
+    if($Command -ne 'stats' -or $PSBoundParameters.ContainsKey('Seconds')){throw 'GAME_DEV_STATS_SECONDS'}
+    $Seconds=[int]$Argument
+}
 $env:ENGINE_DEV_CLIENT_ENTRY_UTC_TICKS=[DateTime]::UtcNow.Ticks.ToString()
 if($env:ENGINE_BUILD_TIMING -eq '1' -and (!$Command -or $Command -ceq 'start')){
     $entry=if($Command){'cli'}else{'wrapper'}
@@ -36,6 +47,7 @@ if((($Review -or $NoReview -or $ReviewReference) -and !$update) -or ($NoReview -
     throw 'GAME_DEV_CAPTURE_REVIEW: use update -Capture <new-path> with optional -NoReview or -Review [-ReviewReference <folder>].'
 }
 if($RebuildScene -and !$update){throw 'GAME_DEV_SCENE_REBUILD_COMMAND: pass -RebuildScene to update or iterate.'}
+if($WaitVerification -and !$update){throw 'GAME_DEV_VERIFY_COMMAND: pass -WaitVerification to update or iterate.'}
 if(($Sheet -or $SheetColumns -or $SheetTileWidth) -and (!$update -or -not $Views -or -not $Sheet)){
     throw 'GAME_DEV_SHEET: use update -Capture <new-directory> -Views <list, e.g. 1..9> -Sheet [-SheetColumns 3] [-SheetTileWidth 480].'
 }
@@ -54,10 +66,12 @@ if($Command -and !$preparedAction){
     $forward=@{Action=$Command.ToLowerInvariant();SessionDirectory=$SessionDirectory}
     if(!$iterate -or $PSBoundParameters.ContainsKey('Project')){$forward.Project=$Project}
     if($Command -ceq 'stats'){$forward.Seconds=$Seconds}
+    if($Command -eq 'gui'){$forward.GuiOperation=$Argument;$forward.GuiAssignment=$Assignment}
     foreach($name in @('Capture','View','CaptureTicks','Watch','AuthoringDirectory','Dotnet','FixedTick','FixedView','SdkRoot','DevToolsDirectory','DevTemplateDirectory','ProductPacing','ProductStatsLog','CaptureFormat','RebuildScene','PresentMode')){if($PSBoundParameters.ContainsKey($name)){$forward[$name]=Get-Variable -Name $name -ValueOnly}}
     if($Views){$forward.Views=$Views -join ','}
     if($PSBoundParameters.ContainsKey('Review')){$forward.Review=$Review}
     if($NoReview){$forward.NoReview=$true}
+    if($WaitVerification){$forward.WaitVerification=$true}
     if($ReviewReference){$forward.ReviewReference=$ReviewReference}
     if($Summary){$forward.Summary=$true}
     if($Json){$forward.Json=$true}

@@ -93,6 +93,18 @@ public sealed class MaterialShaderPackage
     internal ShaderProgram? DevelopmentFragment { get; private init; }
     internal ShaderProgram? DevelopmentVertex { get; private init; }
 
+    // Load(path) and LoadFiles validate the same owned bytes. Give only the cache
+    // the latter's provenance, keeping the original paths on the cold result.
+    internal MaterialShaderPackage PortableDevelopmentCopy()
+    {
+        string path = Path.GetFullPath("portable-material/package.json");
+        var binaries = assets.ToDictionary(p => p.Key, p => p.Value with { Path = path }, StringComparer.Ordinal);
+        return new(path, manifest, Fragment, Vertex, binaries, Reflection, ownedFiles)
+        {
+            HasRectAreaLights = HasRectAreaLights
+        };
+    }
+
     /// <summary>Retain the authored source spans for a dev-session proof. Saved material IR keeps its existing format.</summary>
     public MaterialShaderPackage WithDevelopmentSource(ShaderProgram fragment, ShaderProgram? vertex)
     {

@@ -64,8 +64,20 @@ public static partial class THREE
     {
         public Uniforms uniforms { get; }
         public Dictionary<string, object?> defines { get; }
+#if SHADER_DEVELOPMENT_WORKER
+        public string vertexShader { get; private set; }
+        public string fragmentShader { get; private set; }
+        internal ShaderMaterial DevelopmentCopy(string vertex, string fragment)
+        {
+            var copy = (ShaderMaterial)MemberwiseClone();
+            copy.vertexShader = vertex;
+            copy.fragmentShader = fragment;
+            return copy;
+        }
+#else
         public string vertexShader { get; }
         public string fragmentShader { get; }
+#endif
         public string? glslVersion { get; }
         public bool depthWrite { get; }
         public bool depthTest { get; }
@@ -472,7 +484,24 @@ public static partial class THREE
     public sealed class ThreeMaterialRecipe(string id, ShaderMaterial material)
     {
         public string Id { get; } = id;
+#if SHADER_DEVELOPMENT_WORKER
+        public ShaderMaterial Material { get; private set; } = material;
+
+        // The worker owns this declaration. Reuse its sampler/attribute bindings
+        // without mutating the cached graphs or reading live animation values.
+        public (ShaderProgram Fragment, ShaderProgram Vertex) DevelopmentShaders(string vertex, string fragment)
+        {
+            if (Standard is not null || Billboard is not null || SharedProgram is not null)
+                throw new RenderContractException("THREE_DEVELOPMENT_SHARED_PROGRAM");
+            var copy = (ThreeMaterialRecipe)MemberwiseClone();
+            copy.Material = Material.DevelopmentCopy(vertex, fragment);
+            copy.shaders = null;
+            copy.vertexAttributeLayout = null;
+            return copy.CookShaders();
+        }
+#else
         public ShaderMaterial Material { get; } = material;
+#endif
         private readonly RenderBudgetPolicy? declarationBudget = CurrentDataBudget;
         internal Func<string, ShaderGraphBuilder, ShaderSampled2D>? Sample { get; init; }
         internal InstancedMesh? Instanced { get; init; }

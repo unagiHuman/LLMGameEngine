@@ -6,9 +6,15 @@ namespace Engine.Rendering.Live;
 
 /// <summary>Compile recorded fullscreen draws and data sources through the skeleton color pipeline.</summary>
 public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing, ISkeletonRenderBudget, ISkeletonHdrColor, ISkeletonAntialiasing, ISkeletonMultisampling
+#if SHADER_DEVELOPMENT_WORKER
+    , IDevelopmentThreeModule
+#endif
     where TScene : THREE.IScene
 {
     private THREE.WebGLRenderer? capturedRenderer;
+#if SHADER_DEVELOPMENT_WORKER
+    THREE.WebGLRenderer IDevelopmentThreeModule.SharedRenderer { set => capturedRenderer = value; }
+#endif
     private THREE.WebGLRenderer renderer => capturedRenderer ??= THREE.WebGLRenderer.CreateScene<TScene>();
     private IReadOnlyList<THREE.ThreeDraw> Draws => renderer.CaptureDraws();
     private THREE.ThreeDraw Final => Draws[^1];

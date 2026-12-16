@@ -319,6 +319,9 @@ function Get-DevelopmentEngineBundle {
     Assert-DevelopmentBundleGamePackages $Xml $taskDefinition.Packages
     # Validate all copied lock transforms before the first possible engine build.
     $null=Get-DevelopmentBundleLockPlans $taskMirror $taskDefinition.Packages $taskDefinition.LockProjects ($RestoreMode -ceq 'Locked')
+    Get-DevelopmentEngineProduct $taskRoot $taskDefinition $Runtime $RestoreMode $EvidenceDirectory
+}
+function Get-DevelopmentEngineProduct([string]$taskRoot,$taskDefinition,[string]$Runtime,[string]$RestoreMode,[string]$EvidenceDirectory,[int]$SdkWorkers=0){
     $taskScope=(Get-EngineBuildHash (@('engine-bundle-source-v1')+$taskDefinition.Direct)).Substring(0,32)
     $taskEngineRoot=Join-Path $taskRoot '.cache/eb';$taskSource=Join-Path $taskEngineRoot ('sources/'+$taskScope)
     Assert-EngineBuildDirectory $taskEngineRoot $taskRoot
@@ -347,7 +350,7 @@ function Get-DevelopmentEngineBundle {
         Write-DevelopmentBytes $taskProject ([Text.Encoding]::UTF8.GetBytes($taskAggregate.OuterXml)) $taskSource
         Write-DevelopmentBytes (Join-Path $taskSource 'Program.cs') ([Text.Encoding]::UTF8.GetBytes("// Managed engine bundle host; never used as a game Runner.`ninternal static class Program { private static void Main() { } }`n")) $taskSource
         Write-DevelopmentBytes (Join-Path $taskSource 'engine-package-proof.json') ([Text.Encoding]::UTF8.GetBytes($taskPackageProof.Json+"`n")) $taskSource
-        $taskProduct=Get-EngineCliProduct -Root $taskRoot -Project $taskProject -Identity 'engine' -Assembly 'Engine.GameBundle' -Runtime CoreCLR -GameDevelopment -RestoreMode PrivateOffline -RequireSupported -CompactPaths -MaximumCompilerPathLength 260 -CacheDirectory $taskCache -EvidenceDirectory $EvidenceDirectory
+        $taskProduct=Get-EngineCliProduct -Root $taskRoot -Project $taskProject -Identity 'engine' -Assembly 'Engine.GameBundle' -Runtime CoreCLR -GameDevelopment -RestoreMode PrivateOffline -RequireSupported -CompactPaths -MaximumCompilerPathLength 260 -CacheDirectory $taskCache -EvidenceDirectory $EvidenceDirectory -SdkWorkers $SdkWorkers
         if(-not $taskProduct.ReuseSupported){throw 'BUILD_CACHE_UNSUPPORTED: engine bundle profile was not accepted.'}
         try{Assert-DevelopmentBundlePackageInventory -Root $taskRoot -EngineProjects $taskDefinition.Projects -PackageProof $taskPackageProof}
         catch{throw ('Engine package inputs changed or became unreadable after bundle preparation; previous products remain available. '+$_.Exception.Message)}

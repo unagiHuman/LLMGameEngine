@@ -418,6 +418,10 @@ public static partial class THREE
             ArgumentNullException.ThrowIfNull(builder);
             ArgumentNullException.ThrowIfNull(setUniform);
             if (!initialized) throw new InvalidOperationException("THREE_RENDERER_SETUP: Call WebGLRenderer.Setup before Update.");
+#if SHADER_DEVELOPMENT_WORKER
+            // The scene builder is adopted or discarded together with the rules owner.
+            builder.SceneGui = sceneWindow.Gui;
+#endif
 
             using (RenderCpuPreparationDiagnostics.Measure(RenderCpuPreparationPhase.ThreeDrawPlan))
                 if (!TryAcceptDrawPlan(builder, milliseconds)) return DrawCamera(mainDraw);
@@ -698,7 +702,10 @@ public static partial class THREE
                     if (!geometries.TryGetValue(drawGeometry, out var previousGeometry))
                     {
                         string id = freeGeometryIds.Count != 0 ? freeGeometryIds.Dequeue() : Name("threeGeometry", nextGeometryId++);
-                        candidate.AddRetainedMesh(drawGeometry.ToForward(id, budget, ObjectLabel(mesh)));
+#if SHADER_DEVELOPMENT_WORKER
+                        if (!candidate.TryAddCaptureGeometry(id, drawGeometry))
+#endif
+                            candidate.AddRetainedMesh(drawGeometry.ToForward(id, budget, ObjectLabel(mesh)));
                         geometry = GeometryRegistration.From(id, drawGeometry);
                     }
                     else
