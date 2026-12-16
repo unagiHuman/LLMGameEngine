@@ -33,4 +33,6 @@ var canvas = new UiCanvas(width, height);
 int? quadsAvailable = canvas.RemainingQuadCapacity, texturesAvailable = canvas.RemainingTextureCapacity;
 ```
 
-The fixed limits are 512 quads and 32 distinct textures. Reuse identical text textures. Pass the renderer's `RenderBudgetPolicy` to `new UiCanvas(width, height, policy)` to replace the fixed count limits with budget validation; the remaining fixed capacities are then null.
+The standard canvas accepts 512 quads. Texture capacity depends on device resources and the active renderer budget, so `RemainingTextureCapacity` is always null. Pass the renderer's `RenderBudgetPolicy` to `new UiCanvas(width, height, policy)`, `new UiDocument(policy)` or `layout.Draw(interaction, policy)` for input validation during drawing. Allow 192 bytes per visible quad plus the logical bytes of each distinct texture once per layer. An explicit policy also replaces the quad count limit.
+
+The default `TextAssetCache.GetOrCook` uses `Fit` on layout overflow and retains the original canvas. Read the effective font size from `asset.Options.FontSize`. Use `new TextAssetCache(cooker: WindowsTextRasterizer.Cook)` to reject overflow at the requested font size.

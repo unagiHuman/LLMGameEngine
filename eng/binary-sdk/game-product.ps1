@@ -110,6 +110,8 @@ function Get-SkeletonCanonicalHost([string]$Actual,[string]$Expected,[string]$Ki
 function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDirectory='', [switch]$PassThru) {
     # Published host, shared-declaration host and their integration. Keep exact pairs.
     $beforeSwap=@{
+        # Last standard host before incomplete capture detection.
+        '134a8327cce68b8db8806395db169ccb3f5544cad4c29d9c473a959f22d8d6ca'='f707ae1a3f7e975262b2ac4f257d6d3f6437c47ed4228d119e2a6783bb54931c'
         '66057839576f0745c0a79342b5128a0f2133bed5f78fe8b2fb0abdc9b888add5'='c07ab836037995361bed04c4d8a1940cbff1f89ad552bffdcfd75b769510ab7d'
         '399d62ef0dc107f855aff7c910045fb268400984e71d45044d8dea0ab7dd4840'='90a91e8cb63259ea58addaca5c3fe9a5acf5fe2766f50c19a0c4d439d2b47846'
         '6ce5e7f39f95378253d7f7f328d8a29e135b7292158d463c44b47f0914609da5'='ef674408dbbc73026e7bb04d27c7d99f951176e13fcca8e9d073a110ce4b4cf6'

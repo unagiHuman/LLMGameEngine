@@ -62,8 +62,9 @@ public sealed record UiResolvedWidget(UiWidgetHandle Handle, UiWidgetKind Kind, 
 public sealed class UiLayoutFrame
 {
     private readonly Dictionary<UiWidgetHandle, UiResolvedWidget> lookup;
-    internal UiLayoutFrame(int width, int height, UiResolvedWidget[] nodes)
-    { Width = width; Height = height; Nodes = Array.AsReadOnly(nodes); lookup = nodes.ToDictionary(n => n.Handle); }
+    private readonly RenderBudgetPolicy? deviceBudget;
+    internal UiLayoutFrame(int width, int height, UiResolvedWidget[] nodes, RenderBudgetPolicy? deviceBudget)
+    { Width = width; Height = height; Nodes = Array.AsReadOnly(nodes); lookup = nodes.ToDictionary(n => n.Handle); this.deviceBudget = deviceBudget; }
     public int Width { get; }
     public int Height { get; }
     public ReadOnlyCollection<UiResolvedWidget> Nodes { get; }
@@ -79,9 +80,11 @@ public sealed class UiLayoutFrame
         return null;
     }
     /// <summary>Draws the same clipped rectangles used for hit testing. Labels retain native pixel size and clip to button padding.</summary>
-    public UiLayer Draw(UiInteraction interaction)
+    public UiLayer Draw(UiInteraction interaction) => Draw(interaction, deviceBudget);
+    /// <summary>Draw with the renderer's input budget, overriding the document default for this layer.</summary>
+    public UiLayer Draw(UiInteraction interaction, RenderBudgetPolicy? deviceBudget)
     {
-        ArgumentNullException.ThrowIfNull(interaction); var canvas = new UiCanvas(Width, Height);
+        ArgumentNullException.ThrowIfNull(interaction); var canvas = new UiCanvas(Width, Height, deviceBudget);
         foreach (var node in Nodes)
         {
             if (node.VisibleBounds.Width <= 0 || node.VisibleBounds.Height <= 0) continue;
@@ -115,6 +118,10 @@ public sealed class UiLayoutFrame
 /// <summary>Small retained UI tree. Handles include document and lifetime; remove/recreate cannot inherit an old press.</summary>
 public sealed class UiDocument
 {
+    private readonly RenderBudgetPolicy? deviceBudget;
+    public UiDocument() : this(null) { }
+    /// <summary>Use the same policy as UiCanvas for all layouts drawn from this document.</summary>
+    public UiDocument(RenderBudgetPolicy? deviceBudget) => this.deviceBudget = deviceBudget;
     public const int MaximumNodes = 128;
     private sealed class Node
     {
@@ -170,7 +177,7 @@ public sealed class UiDocument
         if (width is < 1 or > 32768 || height is < 1 or > 32768) throw new GameException("UI_LAYOUT_EXTENT");
         var list = new List<UiResolvedWidget>(); var root = new UiBounds(0, 0, width, height);
         foreach (var node in roots) Visit(node, root, root, true);
-        return new(width, height, list.ToArray());
+        return new(width, height, list.ToArray(), deviceBudget);
         void Visit(Node node, UiBounds parentBounds, UiBounds inheritedClip, bool enabled)
         {
             if (!node.Visible) return;

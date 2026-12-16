@@ -14,7 +14,7 @@ public sealed class TextAssetCache
     private readonly object gate = new();
     private readonly int capacity;
     private readonly long maximumTextureBytes;
-    private readonly Func<string, TextCookOptions, TextAsset> cooker;
+    private readonly Func<string, TextCookOptions, TextAsset>? cooker;
     private readonly Dictionary<Key, LinkedListNode<Entry>> entries = [];
     private readonly LinkedList<Entry> lru = new();
     private long bytes, hits, misses, calls, evictions, bypassed;
@@ -23,8 +23,10 @@ public sealed class TextAssetCache
         Func<string, TextCookOptions, TextAsset>? cooker = null)
     {
         if (capacity is < 1 or > 4096 || maximumTextureBytes is < 1 or > 256 * 1024 * 1024) throw new TextAssetException("TEXT_CACHE_LIMITS");
-        this.capacity = capacity; this.maximumTextureBytes = maximumTextureBytes; this.cooker = cooker ?? WindowsTextRasterizer.Cook;
+        this.capacity = capacity; this.maximumTextureBytes = maximumTextureBytes; this.cooker = cooker;
     }
+    /// <summary>The default cache fits overflowing labels inside the requested canvas. Asset.Options
+    /// reports the effective font size. Supply WindowsTextRasterizer.Cook as cooker for strict sizing.</summary>
     public TextAsset GetOrCook(string text, TextCookOptions? options = null)
     {
         options ??= new(); options.Validate(); if (!TextAsset.ValidString(text, 16_384, true)) throw new TextAssetException("TEXT_STRING");
@@ -36,7 +38,20 @@ public sealed class TextAssetCache
             { hits++; lru.Remove(existing); lru.AddFirst(existing); return existing.Value.Asset; }
             misses++; calls++; TextAsset asset;
             cooking = true;
-            try { asset = cooker(text, options); }
+            try
+            {
+                if (cooker is not null) asset = cooker(text, options);
+                else
+                {
+                    try { asset = WindowsTextRasterizer.Cook(text, options); }
+                    catch (TextAssetException error) when (error.Code == "TEXT_LAYOUT_OVERFLOW" && !options.AllowClipping)
+                    {
+                        // Keep the requested size in the cache key so repeated draws do not remeasure.
+                        options = WindowsTextRasterizer.Fit(text, options);
+                        asset = WindowsTextRasterizer.Cook(text, options);
+                    }
+                }
+            }
             finally { cooking = false; }
             if (asset is null || asset.Text != text || asset.Options != options) throw new TextAssetException("TEXT_CACHE_COOK_RESULT");
             long size = checked((long)asset.Texture.Width * asset.Texture.Height * 4);
