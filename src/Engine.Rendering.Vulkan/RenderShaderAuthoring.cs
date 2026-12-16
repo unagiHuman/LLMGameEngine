@@ -392,7 +392,7 @@ public sealed class RenderShaderDefinition
     public IReadOnlyDictionary<string, RenderDirectionalShadow> Shadows => new Dictionary<string, RenderDirectionalShadow>(shadows, StringComparer.Ordinal);
     /// <summary>Explicit animation clock Uniforms excluded only from the temporal appearance signature.</summary>
     public IReadOnlyList<string> HistoryClockUniforms => Array.AsReadOnly(historyClocks.ToArray());
-    /// <summary>Explicit finite state-input Uniforms excluded from NumericHistory appearance resets.</summary>
+    /// <summary>Explicit finite state-input Uniforms excluded from the temporal appearance signature.</summary>
     public IReadOnlyList<string> NumericHistoryInputUniforms => Array.AsReadOnly(numericHistoryInputs.ToArray());
     // Engine-only read access to immutable private values. No array or mutable container is returned.
     internal int OwnedUniformCount=>uniforms.Count;
@@ -414,14 +414,15 @@ public sealed class RenderShaderDefinition
         this.cubes = cubes is null ? new(StringComparer.Ordinal) : new(cubes, StringComparer.Ordinal);
         this.shadows=shadows is null?new(StringComparer.Ordinal):new(shadows,StringComparer.Ordinal);
         this.historyClocks = ColorPipelineBuilder.ValidateHistoryClockUniforms(program, historyClocks ?? [], program.EntryPoint);
-        this.numericHistoryInputs = ColorPipelineBuilder.ValidateNumericHistoryInputUniforms(program, numericHistoryInputs ?? []);
+        this.numericHistoryInputs = ColorPipelineBuilder.ValidateNumericHistoryInputUniforms(program, numericHistoryInputs ?? [], program.EntryPoint);
         if (this.historyClocks.Length > 0 && kind is not (RenderShaderKind.Color or RenderShaderKind.Compute))
             throw new RenderContractException("AUTHORING_HISTORY_CLOCK_KIND");
         if (this.numericHistoryInputs.Length > 0)
         {
             if (kind != RenderShaderKind.Compute) throw new RenderContractException("AUTHORING_NUMERIC_HISTORY_INPUT_KIND");
             if (!samples.Values.Any(s=>s.Kind=="storageBuffer"&&s.HistoryHandle?.ColorSpace==ShaderSemantic.None))
-                throw new RenderContractException("NUMERIC_HISTORY_INPUT_SAMPLE_REQUIRED");
+                throw new RenderContractException("NUMERIC_HISTORY_INPUT_SAMPLE_REQUIRED",
+                    $"Compute shader '{program.EntryPoint}' must sample NumericHistory. For ordinary inputs ({string.Join(", ", this.numericHistoryInputs)}) use Uniform instead of NumericHistoryInputUniform.");
             if (this.numericHistoryInputs.Intersect(this.historyClocks,StringComparer.Ordinal).Any())
                 throw new RenderContractException("NUMERIC_HISTORY_INPUT_CLOCK_OVERLAP");
         }

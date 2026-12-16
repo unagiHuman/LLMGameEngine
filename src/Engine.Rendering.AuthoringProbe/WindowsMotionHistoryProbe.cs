@@ -67,7 +67,7 @@ internal static class WindowsMotionHistoryProbe
                 var cut = moved with { Binding = moved.Binding with { Tick = 3 }, TemporalResetReason = "camera-cut" }; Execute("camera-cut", cut, 3, 1, Reset.View, "camera-cut");
                 var afterCut = cut with { Binding = cut.Binding with { Tick = 4 }, TemporalResetReason = null }; Execute("cut-recovery", afterCut, 4, 1);
                 var materials = afterCut.Scene.Materials.ToArray(); materials[0] = materials[0] with { BaseColorLinear = new(.8f, .45f, .25f, 1) };
-                var appearance = afterCut with { Binding = afterCut.Binding with { Tick = 5 }, Scene = afterCut.Scene with { Materials = materials } }; Execute("appearance", appearance, 5, 1, Reset.View, "appearance-change");
+                var appearance = afterCut with { Binding = afterCut.Binding with { Tick = 5 }, Scene = afterCut.Scene with { Materials = materials } }; Execute("appearance", appearance, 5, 1);
                 var numericInput = appearance with { Binding = appearance.Binding with { Tick = 6 } }; Execute("numeric-input-and-clock-update", numericInput, 6, 2);
                 Check("windows-motion-history-numeric-input-and-clock-preserve-both-scopes", observations[^1].ValidMotionPixels > 0 && observations[^1].Counter == 11);
                 var projected = numericInput with { Binding = numericInput.Binding with { Tick = 7 }, Scene = numericInput.Scene with { Camera = ForwardCamera.Create(new(0, 0, 4), Vector3.Zero, new(0, 0, 4), Vector3.Zero) with { LightIntensity = 0, Ambient = 1, Exposure = 1 } } };

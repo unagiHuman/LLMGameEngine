@@ -190,8 +190,8 @@ internal static partial class Program
                 Check("water-foam-long-gap-empty",session.ReadPipelineTensor(acceptedFoam.Field.ResourceId).Where((_,i)=>i%4==0).All(f=>f==0),"A missing interval beyond MaximumDeltaSeconds is rejected as empty instead of unbounded integration.");
                 var changed=acceptedFoam.Shader.WithParameter(acceptedGain,.5f).WithParameter(acceptedFoam.Time,.15f);
                 job.SetParameters(session,session.Revision,acceptedFoam.PassId,changed);session.Draw(input);
-                Check("water-foam-real-appearance-reset",session.InspectColorHistory().Single().Generation>generation&&session.InspectColorHistory().Single().ResetReason=="appearance-change"
-                    &&session.ReadPipelineTensor(acceptedFoam.Field.ResourceId).Where((_,i)=>i%4==0).All(f=>f==0),"Ordinary source-value edits still cold-reset; Clock role does not suppress appearance changes.");
+                Check("water-foam-gain-keeps-history",session.InspectColorHistory().Single().Generation==generation
+                    &&session.ReadPipelineTensor(acceptedFoam.Field.ResourceId).Where((_,i)=>i%4==0).All(f=>f==0),"The gain update keeps History. The shader rejects the reversed clock itself.");
                 long branchGeneration=session.InspectColorHistory().Single().Generation;var branch=input with{Binding=input.Binding with{SimEpoch=input.Binding.SimEpoch+1}};session.Draw(branch);
                 Check("water-foam-branch-without-motion",session.InspectColorHistory().Single().Generation>branchGeneration&&session.InspectColorHistory().Single().ResetReason=="simulation-discontinuity", "Run/branch identity is checked even when world History has no Motion consumer.");
             }

@@ -80,21 +80,11 @@ public sealed unsafe partial class ForwardRenderer
         _historyValid=true;_historyFrames=frames;foreach(var receipt in _historyReceipts.Values){receipt.Valid=true;receipt.Frames++;}
         // The scheduling map may already point at a later accepted frame. Do not swap it here.
     }
-    private void ResetFrameTemporalHistory(string reason,bool viewOnly=false,bool appearanceOnly=false,
-        bool preserveTaa=false,bool taaOnly=false)
+    private void ResetFrameTemporalHistory(string reason,bool viewOnly,bool taaOnly)
     {
-        // With no selected history, an appearance change only resets unpreserved
-        // motion and the transparent camera. If neither applies, draining the
-        // previous frame would serialize an otherwise empty reset.
-        if(RecordingLocalFrame&&appearanceOnly&&_colorHistories.Count!=0&&
-            (preserveTaa||!_usesMotion)&&!UsesTransparentTemporal&&
-            !_colorHistories.Values.Any(history=>ShouldResetColorHistory(history,viewOnly,appearanceOnly,preserveTaa,taaOnly)))
-            return;
-
         void Reset()
         {
-            if((appearanceOnly||taaOnly)&&_colorHistories.Count>0)
-                ResetColorHistories(reason,viewOnly,appearanceOnly,preserveTaa,taaOnly);
+            if(taaOnly)ResetColorHistories(reason,false,taaOnly:true);
             else if(viewOnly)ResetViewHistory(reason);
             else ResetTemporalHistory(reason);
         }

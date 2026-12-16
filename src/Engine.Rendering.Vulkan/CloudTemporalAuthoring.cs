@@ -23,7 +23,7 @@ public sealed class CloudTemporalComposition
 
 /// <summary>Static-world cloud history. Compose physical S and T before the existing depth-aware full-resolution composite.
 /// Uses previous completed Camera metadata only; object/surface Motion is never used as cloud velocity.
-/// Medium, density, solar and shadow changes belong to a complete candidate; accepted Uniform changes also cause the existing conservative appearance reset.</summary>
+/// Medium, density, solar and shadow changes belong to a complete candidate. Request a temporal reset for abrupt lighting cuts.</summary>
 public static class CloudTemporalAuthoring
 {
     public static CloudTemporalComposition Build(RenderAuthoringComposer composer, IRenderScreenOutputs source,
