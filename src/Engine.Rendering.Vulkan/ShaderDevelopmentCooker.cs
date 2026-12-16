@@ -32,6 +32,8 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
     internal Action<ShaderProgram, ShaderGlslControlInspection>? ObserveGlslControl { get; set; }
 #if SHADER_DEVELOPMENT_WORKER
     private IShaderDevelopmentCompiler? developmentCompiler;
+    private DevelopmentStageCache? stages;
+    public int DevelopmentStageHits => stages?.Hits ?? 0;
     public double DevelopmentMaterialPackageCheckMilliseconds { get; private set; }
 #endif
     public ShaderCookCacheBudget CacheBudget {get;}=ShaderCookCacheBudget.Compatibility;
@@ -65,6 +67,10 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
         CacheBudget=cacheBudget??ShaderCookCacheBudget.Compatibility;BudgetedCache=cacheBudget is not null;FlowCompatibilityLimits=flowBudget;
         if (!Enum.IsDefined(profile)) throw new RenderContractException("AUTHORING_SHADER_PROFILE");
         Profile=profile;
+#if SHADER_DEVELOPMENT_WORKER
+        if (profile == ShaderCookProfile.ProductParityIteration)
+            stages = new(Math.Min(32L << 20, CacheBudget.MemoryBytes / 16));
+#endif
         if (!Enum.IsDefined(reflectionEncoding)) throw new RenderContractException("AUTHORING_REFLECTION_ENCODING");
         ReflectionEncoding = reflectionEncoding;
         this.engineRoot = Path.GetFullPath(engineRoot); outputRoot = Path.GetFullPath(outputDirectory);
@@ -166,7 +172,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
         using (MeasureCpu(CookCpuStage.ColdCook))
             package = CookPostCore(program, kind, engineRoot, output, cancellation, compiler, CompilerStarted, CompilerCompleted,packedBuffers, ReflectionEncoding, dependency.ScalarBuffers,Profile
 #if SHADER_DEVELOPMENT_WORKER
-                ,developmentCompiler
+                ,developmentCompiler, stages
 #endif
                 , spirvPostprocessed: RecordSpirvPostprocess, threeProductBytes: threeProductBytes, subject: subject);
         files = ExportCookProduct(package, p => p.ExportFiles()); Store(postCache, key, files, subject); PublishProductPersistent("post", key, files, ProductCacheFileBytes(program)); CookCount++; return Product(package, key, false);
@@ -296,7 +302,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
         using (MeasureCpu(CookCpuStage.ColdCook))
             package = CookMaterialCore(fragment, vertex, engineRoot, output, cancellation, compiler, screenData, CompilerStarted, CompilerCompleted, ReflectionEncoding,Profile
 #if SHADER_DEVELOPMENT_WORKER
-                ,developmentCompiler, ms => DevelopmentMaterialPackageCheckMilliseconds = ms
+                ,developmentCompiler, ms => DevelopmentMaterialPackageCheckMilliseconds = ms, stages
 #endif
                 , facing: facing, sceneLights: sceneLights, localShadows: localShadows, shadowDepth: shadowDepth, receiver: receiver, colorDepth: colorDepth,
                 spirvPostprocessed: RecordSpirvPostprocess, threeProductBytes: threeProductBytes, subject: subject
@@ -391,7 +397,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
         CancellationToken cancellation, string verifiedCompiler, Action? compilerStarted = null, Action<double,string,string,string>? compilerCompleted = null,bool packedBuffers=false,
         ShaderCookReflectionEncoding reflectionEncoding = ShaderCookReflectionEncoding.CompilerJson, bool? scalarBuffers = null, ShaderCookProfile profile = ShaderCookProfile.Standard
 #if SHADER_DEVELOPMENT_WORKER
-        ,IShaderDevelopmentCompiler? developmentCompiler = null
+        ,IShaderDevelopmentCompiler? developmentCompiler = null, DevelopmentStageCache? stages = null
 #endif
         , Action<long>? spirvPostprocessed = null, int? threeProductBytes = null, string? subject = null
         )
@@ -423,7 +429,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
             }, compilerStarted: compilerStarted, compilerCompleted: compilerCompleted,
             reflectionEncoding: reflectionEncoding,productMaximum:maximum,profile:profile
 #if SHADER_DEVELOPMENT_WORKER
-            ,developmentCompiler:developmentCompiler
+            ,developmentCompiler:developmentCompiler, stages: stages
 #endif
             , program: program, postShadowInlining: GlslSpirvInlining.UsesPostShadow(program, kind),
             spirvPostprocessed: spirvPostprocessed, subject: subject);
@@ -472,7 +478,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
         string outputDirectory, CancellationToken cancellation, string verifiedCompiler,bool screenData=false, Action? compilerStarted = null, Action<double,string,string,string>? compilerCompleted = null,
         ShaderCookReflectionEncoding reflectionEncoding = ShaderCookReflectionEncoding.CompilerJson, ShaderCookProfile profile = ShaderCookProfile.Standard
 #if SHADER_DEVELOPMENT_WORKER
-        ,IShaderDevelopmentCompiler? developmentCompiler = null, Action<double>? packageTiming = null
+        ,IShaderDevelopmentCompiler? developmentCompiler = null, Action<double>? packageTiming = null, DevelopmentStageCache? stages = null
 #endif
         , bool facing = false, bool sceneLights = false, bool localShadows = false, ShadowDepthMode shadowDepth = ShadowDepthMode.Legacy,
         ColorShadowReceiver receiver = ColorShadowReceiver.Legacy, bool colorDepth = false, Action<long>? spirvPostprocessed = null,
@@ -513,6 +519,21 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
         {
             var (name, entry, stage) = item;
             string binary = Path.Combine(output, name + ".spv");
+#if SHADER_DEVELOPMENT_WORKER
+            if (stages is not null && (stage == "vertex" || name is "shadow-fragment" or "color-depth"))
+            {
+                var input = variantSource ?? sourcePath;
+                var original = File.ReadAllText(input);
+                var evaluation = name == "vertex" ? fragment : fragment.ThreeShadowCoverage ?? fragment;
+                var specialized = StageSource(original, evaluation, stage == "vertex");
+                if (!ReferenceEquals(original, specialized))
+                {
+                    variantSource = Path.Combine(output, name + ".stage.slang");
+                    CheckSource(variantSource, specialized);
+                    File.WriteAllText(variantSource, specialized, new UTF8Encoding(false));
+                }
+            }
+#endif
             Compile(compiler, variantSource ?? sourcePath, binary, entry, stage, Path.Combine(output, name + ".compiler.log"), cancellation, (log, line) =>
             {
                 var origin = sourceMap.FirstOrDefault(m => line >= m.GeneratedLineStart && line <= m.GeneratedLineEnd);
@@ -520,7 +541,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
                     Hint: "Product=" + name + "; stage=" + (origin?.Stage.ToString() ?? stage) + "; generatedLine=" + line);
             }, Path.Combine(output,name+".reflection.json"), compilerStarted, compilerCompleted, reflectionEncoding,maximum,profile
 #if SHADER_DEVELOPMENT_WORKER
-                ,developmentCompiler
+                ,developmentCompiler, stages
 #endif
                 , program: stage == "vertex" ? vertex : name is "shadow-fragment" or "color-depth" ? fragment.ThreeShadowCoverage ?? fragment : fragment,
                 spirvPostprocessed: spirvPostprocessed, subject: subject);
@@ -611,7 +632,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
                 Compile(compiler,surfacePath,binary,"fragmentSurfaceMain","fragment",Path.Combine(output,"surface.compiler.log"),cancellation,
                     (log,line)=>{var origin=sourceMap.FirstOrDefault(m=>line>=m.GeneratedLineStart&&line<=m.GeneratedLineEnd);return new("MATERIAL_COMPILER","error",log,origin?.NodeId,origin?.Source,Hint:"Product=surface; generatedLine="+line);},reflection, compilerStarted, compilerCompleted, reflectionEncoding,maximum,profile
 #if SHADER_DEVELOPMENT_WORKER
-                    ,developmentCompiler
+                    ,developmentCompiler, stages
 #endif
                     , program: fragment, subject: subject);
                 return new("surface","fragmentSurfaceMain","fragment",HashFile(binary),HashFile(reflection));
@@ -626,7 +647,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
                 Compile(compiler,shadowSourcePath ?? sourcePath,binary,"maskedShadowFragmentMain","fragment",Path.Combine(output,"shadow-fragment.compiler.log"),cancellation,
                     (log,line)=>new("MATERIAL_COMPILER","error",log,Hint:"masked shadow; line="+line),reflection,compilerStarted,compilerCompleted,reflectionEncoding,maximum,profile
 #if SHADER_DEVELOPMENT_WORKER
-                    ,developmentCompiler
+                    ,developmentCompiler, stages
 #endif
                     , program: coverage, subject: subject);
                 return new("shadow-fragment","maskedShadowFragmentMain","fragment",HashFile(binary),HashFile(reflection));
@@ -726,7 +747,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
         CancellationToken cancellation, Func<string, int, ShaderDiagnostic> diagnostic, string? reflectionOutput = null, Action? compilerStarted = null, Action<double,string,string,string>? compilerCompleted = null,
         ShaderCookReflectionEncoding reflectionEncoding = ShaderCookReflectionEncoding.CompilerJson,int productMaximum=1048576,ShaderCookProfile profile=ShaderCookProfile.Standard
 #if SHADER_DEVELOPMENT_WORKER
-        ,IShaderDevelopmentCompiler? developmentCompiler=null
+        ,IShaderDevelopmentCompiler? developmentCompiler=null, DevelopmentStageCache? stages = null
 #endif
         ,ShaderProgram? program = null, bool postShadowInlining = false, Action<long>? spirvPostprocessed = null,
         string? subject = null
@@ -734,6 +755,15 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
     {
         cancellation.ThrowIfCancellationRequested();
         if (HashFile(compiler) != PostShaderPackage.CompilerBinarySha256) throw new RenderContractException("SHADER_COMPILER_BYTES");
+        string reflection = reflectionOutput ?? binary + ".reflection.json";
+        string[] options = ["-target", "spirv", "-profile", "spirv_1_3", "-entry", entry, "-stage", stage,
+            profile == ShaderCookProfile.Iteration ? "-O0" : "-O2"];
+#if SHADER_DEVELOPMENT_WORKER
+        // Only compiler output is shared. Reapply the current IR's inlining policy, marker,
+        // reflection encoding and package checks, even on a hit.
+        string? stageKey = stages?.Key(source, options);
+        bool reused = stageKey is not null && stages!.Restore(stageKey, binary, reflection, productMaximum, subject);
+#endif
         var clock = Stopwatch.StartNew();
         long spirvStart = 0;
         try
@@ -741,7 +771,8 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
             string log; bool success;
             int? compilerExit = null;
 #if SHADER_DEVELOPMENT_WORKER
-            if (developmentCompiler is not null)
+            if (reused) { log = ""; success = true; }
+            else if (developmentCompiler is not null)
             {
                 var result = developmentCompiler.Compile(compiler, source, entry, stage, productMaximum, cancellation, compilerStarted);
                 log = result.Diagnostic; success = result.Success;
@@ -757,7 +788,9 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
 #endif
             {
                 var start = new ProcessStartInfo(compiler) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-                foreach (string arg in new[] { source, "-target", "spirv", "-profile", "spirv_1_3", "-entry", entry, "-stage", stage, profile==ShaderCookProfile.Iteration?"-O0":"-O2", "-o", binary, "-reflection-json", reflectionOutput??binary+".reflection.json" }) start.ArgumentList.Add(arg);
+                start.ArgumentList.Add(source);
+                foreach (string arg in options) start.ArgumentList.Add(arg);
+                foreach (string arg in new[] { "-o", binary, "-reflection-json", reflection }) start.ArgumentList.Add(arg);
                 using var process = Process.Start(start) ?? throw new IOException("SHADER_COMPILER_START"); compilerStarted?.Invoke();
                 var stdout = process.StandardOutput.ReadToEndAsync(); var stderr = process.StandardError.ReadToEndAsync();
                 while (!process.WaitForExit(50))
@@ -779,6 +812,9 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
                 if (spirvPostprocessed is not null) spirvStart = Stopwatch.GetTimestamp();
                 foreach(string product in new[]{binary,reflectionOutput??binary+".reflection.json"})
                     ShaderProductLimits.CheckFile(new FileInfo(product).Length, productMaximum, product, subject);
+#if SHADER_DEVELOPMENT_WORKER
+                if (!reused && stageKey is not null) stages!.Store(stageKey, binary, reflection);
+#endif
                 if (program is not null && (program.UsesGlslNoiseLibrary || postShadowInlining))
                     GlslSpirvInlining.PermitInlining(binary, productMaximum, program, postShadowInlining);
                 if (profile != ShaderCookProfile.Standard)
@@ -811,7 +847,10 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
         finally
         {
             if (spirvStart != 0) spirvPostprocessed!(Stopwatch.GetTimestamp() - spirvStart);
-            compilerCompleted?.Invoke(clock.Elapsed.TotalMilliseconds,entry,stage,source);
+#if SHADER_DEVELOPMENT_WORKER
+            if (!reused)
+#endif
+                compilerCompleted?.Invoke(clock.Elapsed.TotalMilliseconds,entry,stage,source);
         }
     }
 

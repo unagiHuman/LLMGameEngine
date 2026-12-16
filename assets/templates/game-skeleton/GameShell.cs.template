@@ -302,6 +302,14 @@ public sealed class GameShell : IDisposable
     }
 
     internal int DevelopmentSetupCount { get; private set; }
+    private RenderSceneBuilder? previousRegistrations;
+    internal RenderSceneBuilder.DevelopmentReuse? RegistrationReuse { get; private set; }
+    internal RenderSceneFrame CombinedSceneFrame(GameShell previous, int width, int height)
+    {
+        previousRegistrations = previous.sceneBuilder;
+        try { return SceneFrame(width, height); }
+        finally { previousRegistrations = null; }
+    }
     private long developmentRetainedTick = -1;
 
     internal bool CanReuseFixedCaptureScene(int width, int height, string view)
@@ -755,6 +763,17 @@ public sealed class GameShell : IDisposable
         string renderIdentity = shaderOwner.authorRenderIdentity ?? hash;
         var binding = new ForwardBinding("skeleton", renderIdentity, state, hash, renderIdentity, checked((int)Tick), 1, 1);
         bool authorOrder = shaderOwner.authorComposition?.RequiresAuthorInstanceOrder == true;
+#if SKELETON_DEV
+        // Recreate the view-dependent draw plan at the current viewport, even
+        // on a fixed tick. Its targets may still have their declaration sizes.
+        if (setup && retained is ISkeletonThreeAssets && assetCandidate is null && !resizeTrial &&
+            (previousRegistrations is not null || retainedDraw is not null) &&
+            (previousRegistrations ?? sceneBuilder) is { } previousBuilder)
+        {
+            var reuse = builder.ReuseDevelopmentRegistrations(previousBuilder, sameOwner: previousRegistrations is null);
+            if (previousRegistrations is not null) RegistrationReuse = reuse;
+        }
+#endif
         var frame = retained is null ? BuildScene(builder, binding, authorOrder, draw.ShadowsEnabled)
             : builder.BuildRetainedFrame(binding, "main", shadowEnabled: draw.ShadowsEnabled, authorOrder: authorOrder);
 #if SKELETON_DEV

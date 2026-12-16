@@ -176,6 +176,8 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
     $changedHostFiles=@()
     # The last synchronous session host uses the same shell. Compile the current
     # development host for this exact pair without editing the game's files.
+    $beforeSharedDeclaration=$true
+    $beforeSharedDeclarationHashes=@{'Program.cs'='594735b7828adb861d4718d868c832bd3618c3038479aa74635aef0d5877369f';'GameShell.cs'='cf791926797e8357c9f8589672df6c57764de87810b2f03fb5f8dd1bcc751d91'}
     $beforeSessionOverlap=$true
     $beforeSessionOverlapHashes=@{'Program.cs'=@('8242c0f60a4da541bc63c0db85b6dbc81acfed232d92d6b52ce192ec12fc73e1',
         '470e63b5c1fe28b2bdf59c2d046ffce3e644a3624067c0673a3549b29af09dd4');'GameShell.cs'='c8c75fb6399622e7f7b6eef09d43c740b055319710880a351f51af075116689d'}
@@ -201,6 +203,7 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
         if($canonical -cne $expected){$current=$false;$changedHostFiles+=$name}
         $canonicalHash=[Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($canonical)))
         if($canonicalHash -cnotin $beforeSessionOverlapHashes[$name]){$beforeSessionOverlap=$false}
+        if($canonicalHash -cne $beforeSharedDeclarationHashes[$name]){$beforeSharedDeclaration=$false}
         if($canonicalHash -cne $beforeInputReplayHashes[$name]){$beforeInputReplay=$false}
         if($canonicalHash -cne $beforeCommandProgressHashes[$name]){$beforeCommandProgress=$false}
         if($canonicalHash -cne $beforeMemoryStatsHashes[$name]){$beforeMemoryStats=$false}
@@ -243,7 +246,7 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
         if($hash -cne $session1bHashes[$name]){$session1b=$false}
         if($hash -cne $session1cHashes[$name]){$session1c=$false}
     }
-    $useCurrentDevelopmentHost=$beforeSessionOverlap -or $beforeInputReplay -or $beforeCommandProgress -or $beforeMemoryStats -or $beforeThreePresentation -or $beforeThreeDevice -or $beforeThreeAssets -or $privateCombined -or $beforePrivateCombined -or $beforeStartPresentMode -or $beforeProductTiming -or $beforeParallelStartup -or $beforeStartupSplit -or $beforeCombinedUpdate -or $beforeUpdateTiming -or $beforeCandidateReuse -or $beforeRetainedReload -or $beforeSetupAnalysis -or $beforeSetupDelta -or $beforeSetupTiming -or $beforeGlslControl
+    $useCurrentDevelopmentHost=$beforeSharedDeclaration -or $beforeSessionOverlap -or $beforeInputReplay -or $beforeCommandProgress -or $beforeMemoryStats -or $beforeThreePresentation -or $beforeThreeDevice -or $beforeThreeAssets -or $privateCombined -or $beforePrivateCombined -or $beforeStartPresentMode -or $beforeProductTiming -or $beforeParallelStartup -or $beforeStartupSplit -or $beforeCombinedUpdate -or $beforeUpdateTiming -or $beforeCandidateReuse -or $beforeRetainedReload -or $beforeSetupAnalysis -or $beforeSetupDelta -or $beforeSetupTiming -or $beforeGlslControl
     if(-not $current -and -not $beforeCaptureReview -and -not $beforeWindowResolution -and -not $useCurrentDevelopmentHost -and -not $preRelease -and -not $previousSession -and -not $legacy -and -not $stage1 -and -not $stage3Timing -and -not $stage3Resize -and -not $stage3Prewarm -and -not $stage3Focus -and -not $stage3Resolution -and -not $session1b -and -not $session1c -and -not $beforeD1 -and -not $beforeFrameSample -and -not $beforeHdrColor){
         throw "GAME_DEV_REBUILD_REQUIRED: $($changedHostFiles -join ', ') differs from the current standard host outside its editable policy regions. The pair does not match a supported earlier host. $(Get-SkeletonHostRecovery)"
     }

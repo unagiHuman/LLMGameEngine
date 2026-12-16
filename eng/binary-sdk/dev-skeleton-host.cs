@@ -72,6 +72,8 @@ internal sealed class DevelopmentUpdateTiming
     private readonly Dictionary<string, (long Start, long End)> stages = new(StringComparer.Ordinal);
     internal Engine.Rendering.Live.ShaderDevelopmentTiming? Material { get; set; }
     internal Engine.Rendering.Live.ShaderDevelopmentTiming? Post { get; set; }
+    internal Engine.Rendering.RenderSceneBuilder.DevelopmentReuse? Registrations { get; set; }
+    internal bool SharedThreeSetup { get; set; }
     internal Engine.Rendering.Vulkan.RendererInitializationTiming[]? Renderer { get; set; }
     internal IReadOnlyDictionary<string, Engine.Rendering.Vulkan.DevelopmentFirstFrameStage>? CandidateFirstFrame { get; set; }
     internal Engine.Rendering.Vulkan.DriverPipelineCacheObservation? PipelineCache { get; set; }
@@ -99,6 +101,8 @@ internal sealed class DevelopmentUpdateTiming
         };
         if (Material is not null) WriteValue("materialModule", Material);
         if (Post is not null) WriteValue("postModule", Post);
+        if (Registrations is not null) WriteValue("registrations", Registrations);
+        if (SharedThreeSetup) writer.WriteBoolean("sharedThreeSetup", true);
         if (Renderer is not null) WriteValue("rendererInitialization", Renderer);
         if (CandidateFirstFrame is not null) WriteValue("candidateFirstFrame", CandidateFirstFrame);
         if (PipelineCache is not null) WriteValue("driverPipelineCache", PipelineCache);
@@ -596,7 +600,19 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
         expected.Count == actual.Count && expected.All(pair => actual.TryGetValue(pair.Key, out var hash) &&
             StringComparer.OrdinalIgnoreCase.Equals(pair.Value, hash));
 
-    public void BeginUpdate(string expectedSourceHashes, bool supportsSetupDelta = false)
+    internal Engine.Rendering.Live.DevelopmentThreeDeclaration? PendingThreeDeclaration()
+    {
+        if (pending is not { } build || !accepted.ContainsKey("AuthorShaders/ThreeScene.cs")) return null;
+        return new(() =>
+        {
+            var candidate = build.GetAwaiter().GetResult();
+            if (candidate is not { Owner: { } next, Delta: null, Sources: { } sources } ||
+                OwnerAssembly(next).GetType("ThreeScene") is not { } scene) return null;
+            return (scene, sources);
+        });
+    }
+
+    public void BeginUpdate(string expectedSourceHashes, bool supportsSetupDelta = false, bool combined = false)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (pending is not null) throw new InvalidOperationException("GAME_DEV_COMMAND_PENDING");
@@ -612,9 +628,25 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
         pending = Task.Run(() =>
         {
             long started = System.Diagnostics.Stopwatch.GetTimestamp();
-            var prepared = Prepare(previous, next, expectedSourceHashes, supportsSetupDelta);
+            // Never execute an in-place delta on a compiler thread. A combined
+            // Three edit needs a private type for the CPU declaration and callbacks.
+            var prepared = combined && next.ContainsKey("AuthorShaders/ThreeScene.cs")
+                ? PrepareThreeOwner(next, expectedSourceHashes)
+                : Prepare(previous, next, expectedSourceHashes, supportsSetupDelta);
             return prepared with { BuildStarted = started, BuildFinished = System.Diagnostics.Stopwatch.GetTimestamp() };
         });
+    }
+    private Preparation PrepareThreeOwner(Dictionary<string, string> next, string hashes)
+    {
+        try
+        {
+            return new(CreateOwner(next), next, 2, "logic assembly replacement", hashes)
+            {
+                SetupDecision = "affected", SetupReason = "Shared Three scene sources",
+                SetupPathReason = "Declare the combined edit on a private rules owner"
+            };
+        }
+        catch (Exception e) { return new(null, null, 2, Unwrap(e), hashes); }
     }
     // The caller must authenticate the package closure and retain its read locks.
     // This prepares a private owner; it never alters the current generation.

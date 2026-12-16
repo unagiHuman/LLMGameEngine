@@ -988,7 +988,7 @@ void DispatchDevelopmentCommand(string control, string response, string? command
                 devSetupDecision = null; devSetupReason = null; devSetupSceneRan = null;
                 devSetupPath = null; devSetupPathReason = null;
                 devUpdateCapture = TakeUpdateCapture(control);
-                devReload.BeginUpdate(File.ReadAllText(Path.Combine(control,"sources-sha256.json")), supportsSetupDelta: true);
+                devReload.BeginUpdate(File.ReadAllText(Path.Combine(control,"sources-sha256.json")), supportsSetupDelta: true, combined: combinedUpdate);
                 devTiming.Record("logicInputScan", devTiming.Started);
                 combinedUpdatePending = combinedUpdate;
                 combinedShaderStartError = null;
@@ -997,7 +997,8 @@ void DispatchDevelopmentCommand(string control, string response, string? command
                     try
                     {
                         int separator = shaderRequest.IndexOf(' ');
-                        developmentShaders!.Begin(shaderRequest[..separator], shaderRequest[(separator + 1)..], devTiming);
+                        developmentShaders!.Begin(shaderRequest[..separator], shaderRequest[(separator + 1)..], devTiming,
+                            devReload.PendingThreeDeclaration());
                     }
                     catch (Exception e) { combinedShaderStartError = "Shader: " + e.Message; }
                 }
@@ -1445,8 +1446,10 @@ while (window.IsOpen)
         WindowFrameTimings? productProfile = null;
         bool pollShader = developmentShaderPending && developmentShaders!.ReadyToPoll;
         if (pollShader) synchronous!.DrainForDevelopmentChange();
-        bool overlap = devReady && devFrameSample is null && renderer is { DevelopmentNonfiniteMarkers: false };
-        bool useOwnedScene = candidateFrame is null && !pollShader && releaseCaptureView is null
+        bool overlap = !pollShader && devReady && devFrameSample is null && renderer is { DevelopmentNonfiniteMarkers: false };
+        // A combined edit binds its own complete frame, including the overlay.
+        // Avoid copying every accepted mesh to a public frame just to poll it.
+        bool useOwnedScene = candidateFrame is null && (!pollShader || combinedLogic is not null) && releaseCaptureView is null
             && (game.UsesHdrForward || overlap || devProductTiming is not null) && synchronous is not null;
         var ownedScene = useOwnedScene
             ? firstSceneStarted != 0 ? MeasureInitialScene(() => game.SceneFrame(FrameWidth(), FrameHeight())) : game.SceneFrame(FrameWidth(), FrameHeight())
@@ -1591,7 +1594,7 @@ while (window.IsOpen)
                 renderer = next;
                 game.SetAuthorComposition(composition);
                 if (logic is not null) devReload.AcceptPrivateCandidate(logic, game, pendingShell!.Value!);
-            }, frame!.Overlay, game.DevelopmentCandidateScene,
+            }, frame?.Overlay, game.DevelopmentCandidateScene,
                 bindCombined: logic?.Owner is null ? null : (owner, composition) =>
                 {
                     try
@@ -1609,7 +1612,8 @@ while (window.IsOpen)
                         shell.InheritDevelopmentSceneInputs(game);
                         if (logic.PreserveSetup) shell.ForkDevelopmentScene(game, shell);
                         started = Stopwatch.GetTimestamp();
-                        var candidate = shell.SceneFrame(FrameWidth(), FrameHeight());
+                        var candidate = shell.CombinedSceneFrame(game, FrameWidth(), FrameHeight());
+                        if (devTiming is not null) devTiming.Registrations = shell.RegistrationReuse;
                         devSetupSceneRan = shell.DevelopmentSetupCount != 0;
                         devTiming?.Record("candidateSceneBuild", started);
                         started = Stopwatch.GetTimestamp();

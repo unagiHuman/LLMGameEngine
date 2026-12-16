@@ -112,6 +112,10 @@ public sealed record ShaderDevelopmentTiming(double CSharpMilliseconds, double M
     public int ReusedDataTexturePayloads { get; init; }
     public double DataTextureValidationMilliseconds { get; init; }
     public double DataTexturePayloadMilliseconds { get; init; }
+#if SHADER_DEVELOPMENT_WORKER
+    public int StageCacheHits { get; init; }
+    public bool SharedDeclaration { get; init; }
+#endif
 }
 
 /// <summary>Private prepared data. A successful result has not yet changed the renderer or presented an image.</summary>
@@ -163,6 +167,9 @@ public sealed class ShaderDevelopmentReload : IDisposable
     private sealed record SourceRequest(long Sequence, TaskCompletionSource<ShaderDevelopmentResult> Completion,
         CancellationToken Token, bool ScreenData, RenderBudgetPolicy? MaterialBudget, ColorPipelinePlan? AcceptedPost, bool SkeletonMaterial) : Request
     {
+#if SHADER_DEVELOPMENT_WORKER
+        internal DevelopmentThreeDeclaration? Declaration { get; init; }
+#endif
         internal override void Fail(Exception error)
         {
             if (error is OperationCanceledException && Token.IsCancellationRequested) Completion.TrySetCanceled(Token);
@@ -295,8 +302,20 @@ public sealed class ShaderDevelopmentReload : IDisposable
         return Enqueue(changedFile, cancellation, screenData, budget, skeletonMaterial: true);
     }
 
+#if SHADER_DEVELOPMENT_WORKER
+    public Task<ShaderDevelopmentResult> RequestThreeAsync(string changedFile, DevelopmentThreeDeclaration declaration,
+        ShaderDevelopmentResult post)
+        => kind == ShaderDevelopmentKind.Color
+            ? Enqueue(changedFile, default, false, null, post.SkeletonTargets, declaration: declaration)
+            : Enqueue(changedFile, default, post.RequiresSkeletonScreenData, post.SkeletonDeviceBudget,
+                skeletonMaterial: true, declaration: declaration);
+#endif
     private Task<ShaderDevelopmentResult> Enqueue(string changedFile, CancellationToken cancellation, bool screenData,
-        RenderBudgetPolicy? budget, ColorPipelinePlan? acceptedPost = null, bool skeletonMaterial = false)
+        RenderBudgetPolicy? budget, ColorPipelinePlan? acceptedPost = null, bool skeletonMaterial = false
+#if SHADER_DEVELOPMENT_WORKER
+        , DevelopmentThreeDeclaration? declaration = null
+#endif
+        )
     {
         cancellation.ThrowIfCancellationRequested();
         ArgumentException.ThrowIfNullOrWhiteSpace(changedFile);
@@ -310,7 +329,13 @@ public sealed class ShaderDevelopmentReload : IDisposable
             if (applying) throw new InvalidOperationException("SHADER_DEV_BUSY: an apply is in progress.");
             long id = checked(sequence + 1);
             var promise = new TaskCompletionSource<ShaderDevelopmentResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-            if (!requests.TryAdd(new SourceRequest(id, promise, cancellation, screenData, budget, acceptedPost, skeletonMaterial))) throw new InvalidOperationException("SHADER_DEV_BUSY: one request is already waiting.");
+            var request = new SourceRequest(id, promise, cancellation, screenData, budget, acceptedPost, skeletonMaterial)
+            {
+#if SHADER_DEVELOPMENT_WORKER
+                Declaration = declaration
+#endif
+            };
+            if (!requests.TryAdd(request)) throw new InvalidOperationException("SHADER_DEV_BUSY: one request is already waiting.");
             sequence = id; latestPrepared = null; return promise.Task;
         }
     }
@@ -490,7 +515,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
                     using var declarationBudget = Engine.Three.THREE.UseDataBudget(threeDataBudget,
                         cacheBudget?.ThreeLimits is { } limits ? new(limits.MaxImageDimension2D, limits.MaxImageDimension3D,
                             limits.MaxImageArrayLayers, limits.MaxUniformBufferRange, limits.MaxVertexInputAttributes) : null);
-                    var result = Prepare(live, cooker, source.Sequence, source.Token, source.ScreenData, source.MaterialBudget, source.AcceptedPost, source.SkeletonMaterial);
+                    var result = Prepare(live, cooker, source);
                     lock (stateGate) { if (source.Sequence == sequence) latestPrepared = result; }
                     source.Completion.TrySetResult(result);
                 }
@@ -535,9 +560,9 @@ public sealed class ShaderDevelopmentReload : IDisposable
                 "In skeleton-color-shadow-receiver.txt, select Legacy or SelectedCascade.")
         };
 
-    private ShaderDevelopmentResult Prepare(RenderLiveCompiler live, ShaderDevelopmentCooker cooker, long id, CancellationToken cancellation,
-        bool screenData, RenderBudgetPolicy? materialBudget, ColorPipelinePlan? acceptedPost, bool skeletonMaterial)
+    private ShaderDevelopmentResult Prepare(RenderLiveCompiler live, ShaderDevelopmentCooker cooker, SourceRequest request)
     {
+        var (id, _, cancellation, screenData, materialBudget, acceptedPost, skeletonMaterial) = request;
         cancellation.ThrowIfCancellationRequested();
         long startedTimestamp = Stopwatch.GetTimestamp();
         var all = Stopwatch.StartNew(); var compile = live.Compile(string.Create(System.Globalization.CultureInfo.CurrentCulture, $"shader-dev-{id}"));
@@ -573,6 +598,8 @@ public sealed class ShaderDevelopmentReload : IDisposable
         }
 #if SHADER_DEVELOPMENT_WORKER
         long previousCompilerCount = cooker.CompilerCompletions;
+        int previousStageHits = cooker.DevelopmentStageHits;
+        bool sharedDeclaration = false;
 #endif
         WeakReference? retired = compile.RejectedLoadContext;
         int reusedStaticDataTextures = 0;
@@ -585,6 +612,10 @@ public sealed class ShaderDevelopmentReload : IDisposable
             cooker.PersistentCacheHits - disk, cooker.CacheHits - memory, all.Elapsed.TotalMilliseconds)
         {
             SpirvPostprocessMilliseconds = cooker.SpirvPostprocessMilliseconds - spirvMs,
+#if SHADER_DEVELOPMENT_WORKER
+            StageCacheHits = cooker.DevelopmentStageHits - previousStageHits,
+            SharedDeclaration = sharedDeclaration,
+#endif
             CompilerVerificationMilliseconds = cooker.CompilerVerificationMilliseconds - compilerVerificationMs,
             InputReadAndHashMilliseconds = compile.InputMilliseconds,
             DiskMisses = cooker.PersistentCacheMisses - misses,
@@ -614,6 +645,11 @@ public sealed class ShaderDevelopmentReload : IDisposable
             using var imageCook = threeSceneFile is null ? null : new ThreeImageCook(threeSceneFile);
             using var addonCook = threeSceneFile is null ? null : new ThreeAssetCook(threeSceneFile);
             var stage = Stopwatch.StartNew(); var module = candidate.RequireModule<IShaderDevelopmentModule>();
+#if SHADER_DEVELOPMENT_WORKER
+            if (request.Declaration is { } declarationOwner && threeSceneFile is not null)
+                sharedDeclaration = declarationOwner.Bind(module, live.GetCompiledSource(compile.SourceSha256),
+                    file, kind == ShaderDevelopmentKind.Color);
+#endif
             if (module is ISkeletonPostProcessing or ISkeletonSceneComposition)
             {
                 if (kind != ShaderDevelopmentKind.Color)
@@ -809,6 +845,10 @@ public sealed class ShaderDevelopmentReload : IDisposable
             cookMs = stage.Elapsed.TotalMilliseconds;
             var notices=shader.AuthoringWarnings.Where(d => d.Severity == "warning").Select(d => AuthoringWarning(d, file));
             if (ShadowDepthNotice(material) is { } notice) notices = notices.Append(notice);
+#if SHADER_DEVELOPMENT_WORKER
+            if (imageCook?.Hashes.Count > 0 || addonCook?.Hashes.Count > 0)
+                request.Declaration?.RequireAssetReplay();
+#endif
             return new(id, file, true, null, [..compile.Diagnostics,..notices,..passNotices.Distinct(), ..(addonCook?.Notices ?? [])], compile.SourceSha256, Timing(), color, material, retired)
                 { SkeletonTargets = targets, SkeletonDeferredDefault = deferredDefault, GlslControl = shaderControl, SourceBytesSha256 = compile.SingleSourceBytesSha256,
                     ThreeImageInputs = imageCook?.Hashes,

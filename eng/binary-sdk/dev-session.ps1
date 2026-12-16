@@ -100,7 +100,36 @@ function Get-CSharpDiagnostic([string]$reason,[string]$compilerLine) {
     if($diagnostic.message -match '\((?<hint>are you [^()]+\?)\)$'){$diagnostic.hint=$Matches.hint}
     return $diagnostic
 }
+function Get-CaptureTimingSummary($result) {
+    $saved=[long]$result.inputTiming.savedUtcTicks
+    if($saved -le 0 -or !$result.capture -or $result.captureError -or ![IO.File]::Exists($result.capture)){return}
+    $written=[IO.File]::GetLastWriteTimeUtc($result.capture).Ticks
+    if($written -lt $saved){return}
+    # Rank individual operations, excluding enclosing timers and compiler CPU sums.
+    $times=@{detection=$result.saveDetectionMs}
+    $timing=$result.hostTiming
+    foreach($part in 'post','material'){
+        $module=$timing."${part}Module"
+        if($module){
+            $times["$part.CSharp"]=$module.cSharpMilliseconds+$module.moduleLoadMilliseconds
+            $times["$part.declare"]=$module.authoringMilliseconds
+            $times["$part.cook"]=$module.cookMilliseconds
+        }
+    }
+    foreach($key in 'csharpBuild','compositionCheck','rendererCreation','candidateCheckpointRestore',
+                     'candidateSceneBuild','candidateShaderBinding','firstFrame','validation','adoption','rendererRetirement'){
+        $times[$key]=$timing.$key.durationMs
+    }
+    foreach($key in 'historyReset','captureScene','renderPresent','readback','imageWrite'){
+        $times[$key]=$result.captureTiming."${key}Ms"
+    }
+    $top=@($times.GetEnumerator() | Where-Object Value -gt 0 | Sort-Object @{Expression='Value';Descending=$true},Name |
+        Select-Object -First 3 | ForEach-Object {'{0} {1:F1} ms' -f $_.Key,$_.Value})
+    $detail=if($top.Count){' | '+($top -join ', ')}
+    'Save to capture {0:F1} ms{1}' -f (($written-$saved)/10000.0),$detail
+}
 function Format-Update($result) {
+    Get-CaptureTimingSummary $result
     foreach($look in $result.look){
         $reason=if($look.reason -eq 'changed'){'changed'}
             elseif(!$look.iterationsAgo){'first look'}

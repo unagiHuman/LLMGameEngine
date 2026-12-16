@@ -25,6 +25,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
     private bool profileInitialization, screenDataRecook;
     private string? pipelineCache;
     private DevelopmentUpdateTiming? timing;
+    private DevelopmentThreeDeclaration? declaration;
     // The session client times out an update only when this count stops changing.
     private readonly string progressFile;
     private System.Threading.Timer? progressTimer;
@@ -138,7 +139,9 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
     }
 
     private Task<ShaderDevelopmentResult> RequestMaterial(ShaderDevelopmentResult nextPost) =>
-        material.RequestSkeletonMaterialAsync(materialFile, nextPost.RequiresSkeletonScreenData, nextPost.SkeletonDeviceBudget);
+        declaration is null
+            ? material.RequestSkeletonMaterialAsync(materialFile, nextPost.RequiresSkeletonScreenData, nextPost.SkeletonDeviceBudget)
+            : material.RequestThreeAsync(materialFile, declaration, nextPost);
 
     private AuthorShaderComposition CreateComposition(ShaderDevelopmentResult nextMaterial, ShaderDevelopmentResult nextPost,
         MaterialProgramLibrary? unchangedLibrary = null)
@@ -277,10 +280,13 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
         composition.ValidateInitial(renderer);
     }
 
-    public void Begin(string kind, string hash, DevelopmentUpdateTiming? timing = null)
+    public void Begin(string kind, string hash, DevelopmentUpdateTiming? timing = null,
+        DevelopmentThreeDeclaration? combinedDeclaration = null)
     {
         if (materialRequest is not null || postRequest is not null || materialCandidate is not null || colorCandidate is not null) throw new InvalidOperationException("SHADER_DEV_BUSY");
         this.timing = timing;
+        declaration = kind == "both" && threeSceneFile is not null && acceptedPost.ThreeAssets is null &&
+            acceptedPost.ThreeImageInputs?.Count == 0 ? combinedDeclaration : null;
         var hashes = hash.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (kind == "material" || kind == "both")
         {
@@ -290,7 +296,8 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
         if (kind == "post" || kind == "both")
         {
             postHash = hashes[kind == "both" ? 1 : 0];
-            postRequest = post.RequestSkeletonPostAsync(postFile, acceptedPost.SkeletonTargets);
+            postRequest = declaration is null ? post.RequestSkeletonPostAsync(postFile, acceptedPost.SkeletonTargets)
+                : post.RequestThreeAsync(postFile, declaration, acceptedPost);
         }
         if (kind is not ("material" or "post" or "both")) throw new InvalidOperationException("SHADER_DEV_KIND");
         StartProgress();
@@ -441,10 +448,15 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                             timing.PipelineCache = candidateRenderer.DriverPipelineCacheObservation();
                         }
                         long bindStart = System.Diagnostics.Stopwatch.GetTimestamp();
-                        var candidateFrame = bindCombined is not null
-                            ? bindCombined(candidateRenderer, next)
-                            : next.BindDevelopmentCandidateFrame(candidateRenderer,
-                                (sceneInOrder?.Invoke(next.RequiresAuthorInstanceOrder) ?? scene).WithOverlay(overlay));
+                        RenderSceneFrame candidateFrame;
+                        if (bindCombined is not null)
+                        {
+                            using var setup = declaration?.BeginSetup();
+                            candidateFrame = bindCombined(candidateRenderer, next);
+                            if (timing is not null) timing.SharedThreeSetup = declaration?.SharedSetup == true;
+                        }
+                        else candidateFrame = next.BindDevelopmentCandidateFrame(candidateRenderer,
+                            (sceneInOrder?.Invoke(next.RequiresAuthorInstanceOrder) ?? scene).WithOverlay(overlay));
                         timing?.Record("candidateFrameBinding", bindStart);
                         InstallStep();
                         long frameStart = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -627,6 +639,6 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
         Finish(false, false, FormatDiagnostic(diagnostic), diagnostic);
 
     private (bool, bool, string, RenderLiveDiagnostic?) Finish(bool applied, bool fallback, string reason, RenderLiveDiagnostic? diagnostic = null)
-    { StopProgress(); materialRequest = null; postRequest = null; materialPrepared = null; postPrepared = null; materialCandidate = null; colorCandidate = null; materialHash = null; postHash = null; screenDataRecook = false; timing = null; return (applied, fallback, reason, diagnostic); }
+    { StopProgress(); declaration = null; materialRequest = null; postRequest = null; materialPrepared = null; postPrepared = null; materialCandidate = null; colorCandidate = null; materialHash = null; postHash = null; screenDataRecook = false; timing = null; return (applied, fallback, reason, diagnostic); }
     public void Dispose() { StopProgress(); material.Dispose(); post.Dispose(); }
 }
