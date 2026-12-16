@@ -11,9 +11,17 @@ public sealed unsafe partial class ForwardRenderer
     private PipelineSceneConfiguration? _pipelineSceneConfiguration;
     private long _materialCacheRevision;
 
-    private SharedPreparationDependencies PipelineConfigurationDependencies(ForwardFrameInput input) =>
-        new(_pipelinePaths!, _materialProgramLibrary, _defaultMaterialPackage, _skeletonMaterialBinding,
-            ActiveDeviceBudget, _developmentEpoch, input.Binding.RenderEpoch);
+    private SharedPreparationDependencies? _lastDependencies;
+    private SharedPreparationDependencies PipelineConfigurationDependencies(ForwardFrameInput input)
+    {
+        var budget = ActiveDeviceBudget;
+        if (_lastDependencies is { } prior && ReferenceEquals(prior.Paths, _pipelinePaths) &&
+            ReferenceEquals(prior.Library, _materialProgramLibrary) && ReferenceEquals(prior.DefaultMaterial, _defaultMaterialPackage) &&
+            ReferenceEquals(prior.SkeletonBinding, _skeletonMaterialBinding) && ReferenceEquals(prior.PipelineBudget, budget) &&
+            prior.DevelopmentEpoch == _developmentEpoch && prior.RenderEpoch == input.Binding.RenderEpoch) return prior;
+        return _lastDependencies = new(_pipelinePaths!, _materialProgramLibrary, _defaultMaterialPackage,
+            _skeletonMaterialBinding, budget, _developmentEpoch, input.Binding.RenderEpoch);
+    }
 
     private bool CanReusePipelineConfiguration(ForwardScene scene) =>
         !_fullFrameValidation && !_legacyCpuPreparation && !_legacyMaterialValidation && !IsDeferred &&
@@ -88,6 +96,18 @@ public sealed unsafe partial class ForwardRenderer
         return true;
     }
 
+    // Attributes are checked by layout and the world matrix by winding below.
+    // Compare every remaining ForwardInstance field without cloning the row.
+    private static bool SamePipelineRow(ForwardInstance a, ForwardInstance b) =>
+        a.ObjectId == b.ObjectId && a.MeshIndex == b.MeshIndex && a.MaterialIndex == b.MaterialIndex &&
+        a.CastShadow == b.CastShadow && a.SourceEntityId == b.SourceEntityId &&
+        a.DisableFrustumCulling == b.DisableFrustumCulling && a.ReceiveShadow == b.ReceiveShadow &&
+        a.RenderOrder == b.RenderOrder && a.GpuGrassWind == b.GpuGrassWind &&
+        a.MotionIdentity == b.MotionIdentity && a.LodCrossfade == b.LodCrossfade &&
+        a.InstanceColor == b.InstanceColor && a.BatchInstance == b.BatchInstance &&
+        a.TransparentBatch == b.TransparentBatch && a.RetainedDraw == b.RetainedDraw &&
+        a.RetainedGeometry == b.RetainedGeometry;
+
     private static bool SamePipelineRows(ForwardScene before, ForwardScene after, bool raster)
     {
         if (ReferenceEquals(before.Instances, after.Instances)) return true;
@@ -109,7 +129,7 @@ public sealed unsafe partial class ForwardRenderer
             var oldRow = before.Instances[index];
             var row = after.Instances[index];
             if (!SameAttributeLayout(oldRow, row) ||
-                oldRow != (row with { World = oldRow.World, OwnedInstanceAttributes = oldRow.InstanceAttributes }) ||
+                !SamePipelineRow(oldRow, row) ||
                 raster && UsesMirroredFaces(after.Materials[row.MaterialIndex], oldRow) !=
                     UsesMirroredFaces(after.Materials[row.MaterialIndex], row))
                 return false;
@@ -125,6 +145,22 @@ public sealed unsafe partial class ForwardRenderer
             !SamePipelineDeclarations(prior.Scene, scene) || !SamePipelineRows(prior.Scene, scene, raster: false))
             return null;
         return prior;
+    }
+
+    private readonly Dictionary<string, MaterialProgramBinding> _viewBindingsA = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, MaterialProgramBinding> _viewBindingsB = new(StringComparer.Ordinal);
+
+    // The accepted shader preparation and pipeline configuration can refer to
+    // different frames after a retry. Leave both intact until acceptance.
+    private Dictionary<string, MaterialProgramBinding> CopyViewBindings(Dictionary<string, MaterialProgramBinding> source)
+    {
+        var accepted = _acceptedSharedPreparation?.ViewBindings;
+        var copy = source != _viewBindingsA && accepted != _viewBindingsA ? _viewBindingsA :
+            source != _viewBindingsB && accepted != _viewBindingsB ? _viewBindingsB : null;
+        if (copy is null) return new(source, StringComparer.Ordinal);
+        copy.Clear();
+        foreach (var pair in source) copy.Add(pair.Key, pair.Value);
+        return copy;
     }
 
     private Dictionary<string, MaterialProgramBinding>? PreparePipelineViewContract(ForwardScene scene,
@@ -144,7 +180,7 @@ public sealed unsafe partial class ForwardRenderer
                 !oldBindings.TryGetValue(material.Id, out var oldBinding)) continue;
             // The view's sampler routes are part of the contract. Keep their slots
             // and texture metadata, and replace only the accepted author uniforms.
-            refreshed ??= new(oldBindings, StringComparer.Ordinal);
+            refreshed ??= CopyViewBindings(oldBindings);
             refreshed[material.Id] = oldBinding.WithAuthorUniforms(material.ProgramBinding!);
         }
         return refreshed ?? oldBindings;

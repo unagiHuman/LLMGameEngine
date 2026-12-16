@@ -30,7 +30,10 @@ public sealed unsafe partial class ForwardRenderer
     }
     private bool RecordAuthoredImageCopy(string id)
     {
-        var step=_effectSteps.FirstOrDefault(s=>s.Id==id&&s.Mode==9);if(step is null)return false;
+        EffectStep? step = null;
+        foreach (var s in _effectSteps)
+            if (s.Id==id&&s.Mode==9) { step = s; break; }
+        if(step is null)return false;
         var image=_authoredImages[step.Output];var source=_pipelineBuffers[step.Input];
         var copy=new BufferImageCopy{ImageSubresource=new(ImageAspectFlags.ColorBit,0,0,1),ImageExtent=new(image.Width,image.Height,1)};
         _vk.CmdCopyBufferToImage(_command,source.Handle,image.Handle,ImageLayout.TransferDstOptimal,1,in copy);return true;

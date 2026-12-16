@@ -437,20 +437,24 @@ public static partial class THREE
 
         private void SubmitForwardRaster(RenderSceneBuilder builder)
         {
-            bool Changed(int index) => !forwardRecipeOrder[index].Standard!.UsesNativeGltf
+            int first = 0;
+            while (first < submittedMaterials.Length && !ForwardRasterChanged(first)) first++;
+            if (first < submittedMaterials.Length) ApplyForwardRaster(builder, first);
+        }
+
+        private bool ForwardRasterChanged(int index) => !forwardRecipeOrder[index].Standard!.UsesNativeGltf
                 ? submittedMaterials[index].Raster != acceptedForward.Materials[index].Raster ||
                     submittedMaterials[index].Uniforms.EnvironmentIntensity != acceptedForward.Materials[index].Uniforms.EnvironmentIntensity ||
                     submittedMaterials[index].Uniforms.Environment != acceptedForward.Materials[index].Uniforms.Environment
                 : submittedMaterials[index] != acceptedForward.Materials[index];
-            int first = 0;
-            while (first < submittedMaterials.Length && !Changed(first)) first++;
-            if (first == submittedMaterials.Length) return;
 
+        private void ApplyForwardRaster(RenderSceneBuilder builder, int first)
+        {
             ApplyEdit(builder, candidate =>
             {
                 for (int index = first; index < submittedMaterials.Length; index++)
                 {
-                    if (!Changed(index)) continue;
+                    if (!ForwardRasterChanged(index)) continue;
                     var value = acceptedForward.Materials[index];
                     var recipe = forwardRecipeOrder[index];
                     candidate.SetMaterial(recipe.Id, recipe.Standard!.Forward(recipe.Id, value.Raster, value.Uniforms));

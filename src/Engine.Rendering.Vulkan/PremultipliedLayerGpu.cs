@@ -88,7 +88,9 @@ public sealed unsafe partial class ForwardRenderer
     private bool RecordPremultipliedLayer(string passId,ForwardFrameInput input,ShadowTarget frame,List<ForwardInstance> instances,ref int draws)
     {
         if(!UsesLateTransparentLayer)return false;
-        var step=_effectSteps.FirstOrDefault(s=>s.Id==passId&&(s.Custom?.PremultipliedLayer is not null||s.Custom?.SortedAlphaLayer is not null));
+        EffectStep? step = null;
+        foreach (var s in _effectSteps)
+            if (s.Id==passId&&(s.Custom?.PremultipliedLayer is not null||s.Custom?.SortedAlphaLayer is not null)) { step = s; break; }
         if(step is null)return false;
         var selected=LateTransparentSelection.ObjectIds;
         // Keep the author's Scene order separate from the prepared GPU slot order.

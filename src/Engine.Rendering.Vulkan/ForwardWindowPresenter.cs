@@ -82,7 +82,9 @@ public sealed class ForwardWindowPresenter : IDisposable
     private ForwardRenderer renderer;
     private readonly SharedGpuPresenter presenter;
     private readonly RenderFramePacing pacing;
-    private readonly Queue<Task<RenderFrameCompletion>> localFrames = new(2);
+    private readonly Queue<ForwardRenderer.LocalCompletion> localFrames = new(2);
+    private readonly ForwardRenderer.LocalCompletion[] receipts = [new(), new()];
+    private int nextReceipt;
     private long sequence;
     private bool disposed, pendingPresent;
     private string? localFrameFallback;
@@ -106,6 +108,11 @@ public sealed class ForwardWindowPresenter : IDisposable
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (TryBeginLocalFrame(frame, sceneId, out var fallback)) return;
+        BeginSplitFrame(frame, sceneId, fallback);
+    }
+
+    private void BeginSplitFrame(RenderSceneFrame frame, string sceneId, string? fallback)
+    {
         localFrameFallback = pacing.MaxFramesInFlight == 1 ? "frames-in-flight-limit-one" : fallback;
         CompleteLocalFrames(captureDiagnostic: false);
         var prepared = pendingPresent && presenter.IsImmediate
@@ -152,7 +159,7 @@ public sealed class ForwardWindowPresenter : IDisposable
             if (pendingPresent) CompletePresent(captureDiagnostic: false, nextFrame: true);
             if (localFrames.Count < 2)
             {
-                if (!Submit()) return BudgetFallback(out fallback);
+                if (!SubmitLocalFrame(frame, sceneId, started)) return BudgetFallback(out fallback);
                 // A pose change must wait for all readers of the current vertex buffers.
                 // Show the older frame after submitting its successor so that the next
                 // pose update encounters at most one outstanding draw.
@@ -166,26 +173,16 @@ public sealed class ForwardWindowPresenter : IDisposable
             var previous = TakeLocalFrame("local-slot-reuse", checked(sequence + 1));
             if (presenter.IsImmediate)
             {
-                bool submitted = false;
-                ExceptionDispatchInfo? rejected = null;
-                var release = presenter.PresentOverlappingLocalFrame(previous, () =>
-                {
-                    try { submitted = Submit(); }
-                    catch (Exception error) { rejected = ExceptionDispatchInfo.Capture(error); }
-                });
-                try { renderer.AcknowledgeLocalFrameRelease(release); }
-                finally { rejected?.Throw(); }
-                if (submitted) return true;
+                if (SubmitOverlapping(previous, frame, sceneId, started)) return true;
             }
             else
             {
                 renderer.AcknowledgeLocalFrameRelease(presenter.PresentBeforeNextLocalFrame(previous));
-                if (Submit()) return true;
+                if (SubmitLocalFrame(frame, sceneId, started)) return true;
             }
         }
         return BudgetFallback(out fallback);
 
-        bool Submit() => SubmitLocalFrame(frame, sceneId, started);
         static bool BudgetFallback(out string? reason)
         {
             reason = "frames-in-flight-budget";
@@ -193,10 +190,47 @@ public sealed class ForwardWindowPresenter : IDisposable
         }
     }
 
+    // PresentCore calls back synchronously on this owner. Reuse the delegate
+    // and drop the borrowed scene even when presentation or submission fails.
+    private Action? recordNext;
+    private RenderSceneFrame? nextFrame;
+    private string? nextScene;
+    private long nextStarted;
+    private bool submittedNext;
+    private ExceptionDispatchInfo? rejectedNext;
+
+    private void RecordNext()
+    {
+        try { submittedNext = SubmitLocalFrame(nextFrame!, nextScene, nextStarted); }
+        catch (Exception error) { rejectedNext = ExceptionDispatchInfo.Capture(error); }
+    }
+
+    private bool SubmitOverlapping(SharedGpuFrame previous, RenderSceneFrame frame, string? sceneId, long started)
+    {
+        nextFrame = frame;
+        nextScene = sceneId;
+        nextStarted = started;
+        submittedNext = false;
+        try
+        {
+            var release = presenter.PresentOverlappingLocalFrame(previous, recordNext ??= RecordNext);
+            try { renderer.AcknowledgeLocalFrameRelease(release); }
+            finally { rejectedNext?.Throw(); }
+            return submittedNext;
+        }
+        finally
+        {
+            nextFrame = null;
+            nextScene = null;
+            rejectedNext = null;
+        }
+    }
+
     private bool SubmitLocalFrame(RenderSceneFrame frame, string? sceneId, long started)
     {
-        var completion = renderer.SubmitLocalFrame(frame, sceneId, checked(sequence + 1), started);
-        if (completion is null) return false;
+        var completion = receipts[nextReceipt];
+        if (!renderer.SubmitLocalFrame(frame, sceneId, checked(sequence + 1), started, completion)) return false;
+        nextReceipt ^= 1;
         localFrameFallback = null;
         sequence++;
         localFrames.Enqueue(completion);

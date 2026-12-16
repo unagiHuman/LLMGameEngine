@@ -232,24 +232,41 @@ public static partial class THREE
             N.Matrix4x4 view = default, projection = default;
             ForwardCamera? renderCamera = null;
             var depthType = (activeTarget ?? composer?.Target)?.depthTexture?.type;
-            if (camera is not null)
+            var source = (Object3D?)camera ?? orthographic;
+            if (source is not null)
             {
-                view = camera.View();
-                projection = camera.projectionMatrix.value;
-                renderCamera = camera.Forward(view, projection) with { ClearColor = color, ThreeDepthType = depthType };
+                view = camera is not null ? camera.View() : orthographic!.View();
+                projection = camera is not null ? camera.projectionMatrix.value : orthographic!.projectionMatrix.value;
             }
-            if (orthographic is not null)
+            // Only reuse a complete, unmodified recording. Later phases may have replaced
+            // a command (sampler snapshots, split attachments, material swaps, held targets).
+            var prior = frozen && slot < previousCommands.Count && previousCommands[slot].CookIndex == slot
+                ? previousCommands[slot]
+                : frozen && commands.Count < previousCommands.Count ? previousCommands[commands.Count] : null;
+            ThreeDraw draw;
+            if (prior is { Hold: false, Resume: false, AttachmentGroup: null, FullscreenCopy: false,
+                    QuadSamplers: null, QuadValues: null, Materials: null, Clear: null } &&
+                prior.CookIndex == slot && prior.Id == id && prior.Target == activeTarget && prior.Scene == scene &&
+                prior.Camera == camera && prior.OrthographicCamera == orthographic && prior.Material == material &&
+                prior.ClearColor == color && prior.LoadsTarget == load && prior.Overlay == (overlay || split) &&
+                prior.ScreenRect == screenRect && prior.Layout == layout && ReferenceEquals(prior.Hidden, hidden) &&
+                clear is null && overrides is null && prior.View == view && prior.Projection == projection &&
+                (source is null ? prior.RenderCamera is null : prior.RenderCamera is { } recorded &&
+                    recorded.ThreeDepthType == depthType && recorded.ClearColor == color &&
+                    recorded.Eye == source.World.Translation &&
+                    recorded.ViewDirection == N.Vector3.Normalize(N.Vector3.TransformNormal(N.Vector3.UnitZ, source.World))))
+                draw = prior;
+            else
             {
-                view = orthographic.View();
-                projection = orthographic.projectionMatrix.value;
-                renderCamera = orthographic.Forward(view, projection) with { ClearColor = color, ThreeDepthType = depthType };
+                if (camera is not null) renderCamera = camera.Forward(view, projection, color, depthType);
+                if (orthographic is not null) renderCamera = orthographic.Forward(view, projection, color, depthType);
+                draw = new ThreeDraw(id, activeTarget, scene, camera, material, color)
+                {
+                    CookIndex = slot, Clear = clear,
+                    LoadsTarget = load, Overlay = overlay || split, ScreenRect = screenRect, OrthographicCamera = orthographic,
+                    Hidden = hidden, Layout = layout, Materials = overrides, View = view, Projection = projection, RenderCamera = renderCamera
+                };
             }
-            var draw = new ThreeDraw(id, activeTarget, scene, camera, material, color)
-            {
-                CookIndex = slot, Clear = clear,
-                LoadsTarget = load, Overlay = overlay || split, ScreenRect = screenRect, OrthographicCamera = orthographic,
-                Hidden = hidden, Layout = layout, Materials = overrides, View = view, Projection = projection, RenderCamera = renderCamera
-            };
             if (scene is not null && Object3D.BeforeRenderCount != 0) CallRenderCallbacks(scene, (Object3D?)camera ?? orthographic!, draw.Hidden, before: true);
             commands.Add(draw);
             MaterialAssignments.Begin(commands.Count);

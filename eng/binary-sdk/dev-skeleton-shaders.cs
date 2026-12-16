@@ -7,6 +7,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
 {
     private readonly string materialFile, postFile, shaders, validator;
     private readonly string diagnosticReceipt;
+    private readonly DevelopmentAuthorAllocations? authorAllocations;
     private readonly ForwardShaderPaths original;
     private readonly bool supportsNamedMaterials;
     private readonly ShaderDevelopmentReload material, post;
@@ -98,6 +99,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
             paths = composition.Forward;
             StopProgress();
             DevelopmentStartupTiming.Mark("shader-modules-ready");
+            if (threeSceneFile is not null) authorAllocations = new(work);
         }
         catch { Dispose(); throw; }
     }
@@ -627,6 +629,103 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
         Finish(false, false, FormatDiagnostic(diagnostic), diagnostic);
 
     private (bool, bool, string, RenderLiveDiagnostic?) Finish(bool applied, bool fallback, string reason, RenderLiveDiagnostic? diagnostic = null)
-    { StopProgress(); materialRequest = null; postRequest = null; materialPrepared = null; postPrepared = null; materialCandidate = null; colorCandidate = null; materialHash = null; postHash = null; screenDataRecook = false; timing = null; return (applied, fallback, reason, diagnostic); }
-    public void Dispose() { StopProgress(); material.Dispose(); post.Dispose(); }
+    {
+        if (applied && !screenDataRecook) authorAllocations?.Reset();
+        StopProgress(); materialRequest = null; postRequest = null; materialPrepared = null; postPrepared = null; materialCandidate = null; colorCandidate = null; materialHash = null; postHash = null; screenDataRecook = false; timing = null; return (applied, fallback, reason, diagnostic);
+    }
+    public void Dispose() { authorAllocations?.Dispose(); StopProgress(); material.Dispose(); post.Dispose(); }
+}
+
+// Stack walks are bounded and kept out of the byte counter. Keep strings only:
+// retaining MethodBase, StackFrame or an author delegate prevents assembly unload.
+internal sealed class DevelopmentAuthorAllocations(string work) : ThreeAnimationObserver
+{
+    private const int Warmup = 30, Window = 30, Threshold = 4096, SampleLimit = 48;
+    private readonly string path = Path.Combine(work, "author-allocations.json");
+    private readonly Dictionary<(string File, int Line, string Method, string Type), int> sites = new();
+    private int frames, samples, hotWindows;
+    private long windowBytes, warmBytes, earlyBytes, started;
+    private bool warned, notificationSent, earlyComplete;
+    private int earlyFrames;
+    private double earlySeconds;
+
+    public void Reset()
+    {
+        frames = samples = hotWindows = earlyFrames = 0;
+        windowBytes = warmBytes = earlyBytes = started = 0;
+        earlySeconds = 0;
+        earlyComplete = warned = Sampling = false;
+        sites.Clear();
+        try { File.Delete(path); } catch { }
+    }
+
+    protected override void OnSample(string type)
+    {
+        if (++samples >= SampleLimit) Sampling = false;
+        foreach (var frame in new System.Diagnostics.StackTrace(true).GetFrames())
+        {
+            // The running scene belongs to the reloadable rules assembly. Shader
+            // compilation also sees these files, but does not own the window loop.
+            if (frame.GetFileName() is not { } file || frame.GetFileLineNumber() <= 0 ||
+                !file.Replace('\\', '/').StartsWith("AuthorShaders/", StringComparison.OrdinalIgnoreCase) ||
+                frame.GetMethod() is not { } method ||
+                method.Module.Assembly.GetName().Name?.StartsWith("SkeletonRules_", StringComparison.Ordinal) != true)
+                continue;
+            var key = (Path.GetFileName(file), frame.GetFileLineNumber(), method.Name, type);
+            sites[key] = sites.GetValueOrDefault(key) + 1;
+        }
+    }
+
+    protected override void OnFrame(long bytes)
+    {
+        // Setup and the first presentation may be separated by a long pipeline build.
+        if (++frames <= 2) return;
+        if (frames == 3) started = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (!earlyComplete)
+        {
+            earlyBytes += bytes;
+            earlyFrames++;
+            earlySeconds = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalSeconds;
+            earlyComplete = earlySeconds >= 2;
+        }
+        if (frames <= Warmup) return;
+        warmBytes += bytes;
+        windowBytes += bytes;
+        int count = frames - Warmup;
+        if (count % Window != 0) return;
+        long average = windowBytes / Window;
+        windowBytes = 0;
+        hotWindows = average >= Threshold ? hotWindows + 1 : 0;
+        Sampling = !warned && samples < SampleLimit && average >= Threshold;
+        bool warn = !warned && hotWindows >= 2;
+        if (warn) { warned = true; Sampling = false; }
+        // Avoid I/O on the steady rendering path. Publish once more when the
+        // initial two seconds are complete, including on slow machines.
+        if (count > 2 * Window && !warn && earlyComplete && frames - earlyFrames >= Window) return;
+        var top = sites.OrderByDescending(pair => pair.Value).ThenBy(pair => pair.Key.Method.StartsWith('<')).Take(8).Select(pair => new
+        {
+            file = pair.Key.File, line = pair.Key.Line, method = pair.Key.Method, type = pair.Key.Type, samples = pair.Value
+        }).ToArray();
+        string location = top.Length == 0 ? "setAnimationLoop" : $"{top[0].file}:{top[0].line} {top[0].method} ({top[0].type})";
+        var diagnostic = !warned ? null : new
+        {
+            code = "THREE_FRAME_ALLOCATION", severity = "Warning", location,
+            hint = "Reuse Vector3, Matrix4 and Quaternion scratch objects created outside the loop. Pass a target to getWorldPosition(target). Compute with System.Numerics values and apply with set(value)."
+        };
+        if (warn && !notificationSent)
+        {
+            notificationSent = true;
+            Console.WriteLine($"THREE_FRAME_ALLOCATION Warning {location} {average} B/frame. {diagnostic!.hint}");
+        }
+        var report = new
+        {
+            frames = count, bytesPerFrame = (double)warmBytes / count, lastWindowBytesPerFrame = average,
+            earlyFrames, earlySeconds, earlyBytesPerFrame = (double)earlyBytes / earlyFrames,
+            samples, top, diagnostic
+        };
+        byte[] data = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(report, new System.Text.Json.JsonSerializerOptions
+            { TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver() });
+        File.WriteAllBytes(path + ".tmp", data);
+        File.Move(path + ".tmp", path, true);
+    }
 }

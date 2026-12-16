@@ -19,7 +19,7 @@ public sealed record ForwardRenderViewInspection(string Id, int Width, int Heigh
 
 public sealed unsafe partial class ForwardRenderer
 {
-    private sealed record RenderViewKey(string Id, int Width, int Height, RenderViewColorFormat Format,
+    private readonly record struct RenderViewKey(string Id, int Width, int Height, RenderViewColorFormat Format,
         bool RetainDepth, int InstanceCapacity, uint ShadowSize, bool NeedsShadowlessFrame, bool OutputOnly = false, bool DepthOnly = false,
         RenderMsaaSamples Msaa = RenderMsaaSamples.Disabled, ThreeViewLayout Attachments = default);
     private sealed record OffscreenInstanceSelection(ForwardScene Main, float[] Displacement, object Order);
@@ -37,7 +37,7 @@ public sealed unsafe partial class ForwardRenderer
         public ViewResolve Resolve;
         public NativeBuffer? Uniform;
         public NativeBuffer? Instances;
-        public byte[]? InstanceSource;
+        public object? InstanceSource;
         public uint[] InstanceSelection = [];
         public OffscreenInstanceSelection? Selection;
         public object? UploadedSelectionOrder;
@@ -87,7 +87,9 @@ public sealed unsafe partial class ForwardRenderer
     private readonly List<RenderViewImageBinding> _renderViewImageBindings = [];
     private readonly Dictionary<string, NativeBuffer> _renderViewPostBuffers = new(StringComparer.Ordinal);
     private readonly List<(DescriptorSet Set, NativeBuffer Original)> _renderViewPostBufferBindings = [];
-    private ForwardRenderViewInspection[] _renderViewInspection = [];
+    private readonly record struct ViewObservation(RenderViewKey Key, RenderViewColorFormat Format, int Visible,
+        int Culled, long Bytes, string? Skip);
+    private ViewObservation[] _renderViewInspection = [];
     private RenderPass _offscreenViewPass, _offscreenViewDepthPass, _fullColorCubePass, _fullColorViewDepthPass;
     private RenderPass _byteColorViewPass, _byteColorViewDepthPass;
     private readonly List<RenderViewImageBinding> _nextViewImageBindings = [];
@@ -108,7 +110,9 @@ public sealed unsafe partial class ForwardRenderer
     public ForwardRenderViewInspection[] InspectRenderViews()
     {
         Own();
-        return _renderViewInspection.ToArray();
+        return _renderViewInspection.Select(v => new ForwardRenderViewInspection(v.Key.Id, v.Key.Width,
+            v.Key.Height, v.Format, v.Key.RetainDepth, v.Visible, v.Culled, v.Bytes)
+            { SkipReason = v.Skip, Msaa = v.Key.Msaa }).ToArray();
     }
 
     private void ValidateRenderViews(ForwardScene scene)
@@ -532,6 +536,53 @@ public sealed unsafe partial class ForwardRenderer
         _threeViewColorStages.Clear();
     }
 
+    private void PrepareCurrentViews(ForwardFrameInput input, RenderViews views, List<RenderViewTarget> next,
+        uint shadowSize, float[] displacementBounds, PreparedOffscreenView[]? prepared, InstancePackingSnapshot? packed, bool ownedRows)
+    {
+        for (int i = 0; i < next.Count; i++)
+        {
+            var target = next[i];
+            if (target.Resolve.HasColor && input.Scene.EnvironmentBackground is not null)
+                PrepareMultisampleViewBackground(target);
+            target.Hold = views.Views[i].Hold;
+            target.Clear = views.Views[i].Clear;
+            if (target.Hold)
+            {
+                target.Selection = null;
+                target.Visible.Clear();
+                target.VisibleCount = target.CulledCount = 0;
+                target.SkipReason = "conditional render";
+                // The first use performs only the attachment clears. Use the declared
+                // clear color (opaque black by default) and the usual far depth.
+                var camera = views.Views[i].Camera;
+                target.Input = target.Initialized ? null : input with { Scene = input.Scene with
+                    { Camera = camera with { ClearColor = camera.ClearColor ?? new System.Numerics.Vector4(0, 0, 0, 1) }, Views = null, Instances = [] } };
+                continue;
+            }
+            if (prepared is null) PrepareRenderView(input, next[i], views, views.Views[i], shadowSize, displacementBounds,
+                packed: packed, ownedRows: ownedRows);
+            else ApplyPreparedOffscreenView(next[i], prepared[i], shadowSize, packed);
+        }
+    }
+
+    private RenderViewKey ViewKey(RenderView2D view, RenderViews views, int capacity, uint shadowSize)
+    {
+        var (width, height) = view.Extent.Resolve(_pipelineSettings!.OutputWidth, _pipelineSettings.OutputHeight);
+        return new(view.Id, width, height, view.ColorFormat, view.RetainDepth, capacity, shadowSize,
+            _needsShadowlessFrame, DepthOnly: view.DepthOnly, Msaa: view.Msaa, Attachments: ThreeLayout(view, views));
+    }
+
+    private bool SameViewTargets(RenderViews views, int capacity, uint shadowSize)
+    {
+        if (_renderViewTargets.Count != views.Views.Count || _renderViewBaseInputs.Length != views.MaterialInputs.Count ||
+            !views.RetainInactiveViews && _inactiveRenderViews.Count != 0) return false;
+        for (int i = 0; i < _renderViewBaseInputs.Length; i++)
+            if (_renderViewBaseInputs[i] != views.MaterialInputs[i]) return false;
+        for (int i = 0; i < views.Views.Count; i++)
+            if (_renderViewTargets[i].Key != ViewKey(views.Views[i], views, capacity, shadowSize)) return false;
+        return true;
+    }
+
     private void PrepareRenderViews(ForwardFrameInput input, ShadowTarget shadow, uint shadowSize, float[] displacementBounds,
         PreparedOffscreenView[]? prepared = null, InstancePackingSnapshot? packed = null, bool ownedRows = false)
     {
@@ -549,6 +600,13 @@ public sealed unsafe partial class ForwardRenderer
             !views.Views.Any(view => view.Camera.ThreeCamera is not null) &&
             views.MaterialInputs.All(input => input.Previous is null) && views.PostInputs.All(input => input.Previous is null);
 #endif
+        if (SameViewTargets(views, input.Scene.Instances.Length, shadowSize))
+        {
+            try { PrepareCurrentViews(input, views, _renderViewTargets, shadowSize, displacementBounds, prepared, packed, ownedRows); }
+            finally { DiscardThreeViewColors(); }
+            if (!RecordingLocalFrame) BindRenderViewProgramImages(views, _renderViewTargets);
+            return;
+        }
         var old = _renderViewTargets.ToDictionary(target => target.Key);
         var created = new List<RenderViewTarget>();
         var reused = new List<RenderViewTarget>();
@@ -559,10 +617,7 @@ public sealed unsafe partial class ForwardRenderer
         {
             foreach (var view in views.Views)
             {
-                var (width, height) = view.Extent.Resolve(settings.OutputWidth, settings.OutputHeight);
-                var key = new RenderViewKey(view.Id, width, height, view.ColorFormat, view.RetainDepth,
-                    input.Scene.Instances.Length, shadowSize, _needsShadowlessFrame, DepthOnly: view.DepthOnly, Msaa: view.Msaa,
-                    Attachments: ThreeLayout(view, views));
+                var key = ViewKey(view, views, input.Scene.Instances.Length, shadowSize);
                 // No instance or shadow data is read while held. A membership change in
                 // another scene must not replace an otherwise identical saved image.
                 if (view.Hold && _renderViewTargets.FirstOrDefault(prior =>
@@ -596,30 +651,7 @@ public sealed unsafe partial class ForwardRenderer
                 if (RecordingLocalFrame) RestoreLocalRenderViewBindings();
                 baseSets = CreateRenderViewBaseSets(views.MaterialInputs.Where(input => input.SampleName is null).ToArray(), next, out basePool);
             }
-            for (int i = 0; i < next.Count; i++)
-            {
-                var target = next[i];
-                if (target.Resolve.HasColor && input.Scene.EnvironmentBackground is not null)
-                    PrepareMultisampleViewBackground(target);
-                target.Hold = views.Views[i].Hold;
-                target.Clear = views.Views[i].Clear;
-                if (target.Hold)
-                {
-                    target.Selection = null;
-                    target.Visible.Clear();
-                    target.VisibleCount = target.CulledCount = 0;
-                    target.SkipReason = "conditional render";
-                    // The first use performs only the attachment clears. Use the declared
-                    // clear color (opaque black by default) and the usual far depth.
-                    var camera = views.Views[i].Camera;
-                    target.Input = target.Initialized ? null : input with { Scene = input.Scene with
-                        { Camera = camera with { ClearColor = camera.ClearColor ?? new System.Numerics.Vector4(0, 0, 0, 1) }, Views = null, Instances = [] } };
-                    continue;
-                }
-                if (prepared is null) PrepareRenderView(input, next[i], views, views.Views[i], shadowSize, displacementBounds,
-                    packed: packed, ownedRows: ownedRows);
-                else ApplyPreparedOffscreenView(next[i], prepared[i], shadowSize, packed);
-            }
+            PrepareCurrentViews(input, views, next, shadowSize, displacementBounds, prepared, packed, ownedRows);
         }
         catch
         {
@@ -1047,7 +1079,11 @@ public sealed unsafe partial class ForwardRenderer
         ForwardFrameInput main, RenderViews views, RenderView2D view, float[] displacementBounds, ForwardInstance[]? selectedInstances)
     {
         var source = main.Scene.Camera;
-        var camera = view.Camera with { LightViewProjection = source.LightViewProjection, DirectionToLight = source.DirectionToLight,
+        var camera = view.Camera;
+        if (camera.LightViewProjection != source.LightViewProjection || camera.DirectionToLight != source.DirectionToLight ||
+            camera.LightColor != source.LightColor || camera.LightIntensity != source.LightIntensity || camera.Ambient != source.Ambient ||
+            camera.ViewMaterialValues != view.MaterialValues || camera.ViewShadowPcfRadius != view.ShadowPcfRadius)
+            camera = camera with { LightViewProjection = source.LightViewProjection, DirectionToLight = source.DirectionToLight,
             LightColor = source.LightColor, LightIntensity = source.LightIntensity, Ambient = source.Ambient,
             ViewMaterialValues = view.MaterialValues, ViewShadowPcfRadius = view.ShadowPcfRadius };
         string? skipReason = null;
@@ -1072,10 +1108,12 @@ public sealed unsafe partial class ForwardRenderer
             }
         }
         var scene = main.Scene with { Camera = camera, DirectionalShadowSelectionCamera = main.Scene.DirectionalShadowSelectionCamera ?? source,
-            Views = null, Instances = skipReason is not null ? [] : selectedInstances ?? main.Scene.Instances.Where(instance =>
-                views.Includes(view, main.Scene.Materials[instance.MaterialIndex].Id, instance)).ToArray() };
+            Views = null, Instances = skipReason is not null ? [] : selectedInstances ?? SelectViewInstances(main.Scene, views, view) };
         return (main with { Scene = scene }, skipReason, reverseWinding);
     }
+
+    private static ForwardInstance[] SelectViewInstances(ForwardScene scene, RenderViews views, RenderView2D view)
+        => scene.Instances.Where(instance => views.Includes(view, scene.Materials[instance.MaterialIndex].Id, instance)).ToArray();
 
     private void PrepareRenderView(ForwardFrameInput main, RenderViewTarget target, RenderViews views,
         RenderView2D view, uint shadowSize, float[] displacementBounds, ForwardInstance[]? selectedInstances = null,
@@ -1156,7 +1194,7 @@ public sealed unsafe partial class ForwardRenderer
     private bool TryUsePackedViewRows(RenderViewTarget target, InstancePackingSnapshot packed, Dictionary<uint, int> rows)
     {
         var selection = target.InstanceSelection;
-        if (ReferenceEquals(target.InstanceSource, packed.Bytes) && selection.Length == target.VisibleCount)
+        if (ReferenceEquals(target.InstanceSource, packed.ViewReceipt) && selection.Length == target.VisibleCount)
         {
             int index = 0;
             if (target.Selection is { } receipt && ReferenceEquals(receipt.Order, target.UploadedSelectionOrder))
@@ -1196,7 +1234,7 @@ public sealed unsafe partial class ForwardRenderer
         if (selection.Length != target.VisibleCount) selection = new uint[target.VisibleCount];
         for (int i = 0; i < selection.Length; i++) selection[i] = target.Visible[i].ObjectId;
         target.InstanceSelection = selection;
-        target.InstanceSource = packed.Bytes;
+        target.InstanceSource = packed.ViewReceipt;
         target.UploadedSelectionOrder = target.Selection?.Order;
         return true;
     }
@@ -1466,12 +1504,16 @@ public sealed unsafe partial class ForwardRenderer
 
     private void CommitRenderViewInspection()
     {
-        foreach (var target in _renderViewTargets) target.Initialized = true;
-        _renderViewInspection = _renderViewTargets.Select(target => new ForwardRenderViewInspection(
-            target.Key.Id, target.Key.Width, target.Key.Height,
-            target.Key.DepthOnly || target.Key.Format == RenderViewColorFormat.Rgba8Unorm ? target.Key.Format :
-                target.Color.Format == Format.R16G16B16A16Sfloat ? RenderViewColorFormat.Rgba16Float : RenderViewColorFormat.Rgba32Float, target.Key.RetainDepth,
-            target.VisibleCount, target.CulledCount, target.NativeBytes) { SkipReason = target.SkipReason, Msaa = target.Key.Msaa }).ToArray();
+        if (_renderViewInspection.Length != _renderViewTargets.Count)
+            _renderViewInspection = new ViewObservation[_renderViewTargets.Count];
+        for (int i = 0; i < _renderViewTargets.Count; i++)
+        {
+            var target = _renderViewTargets[i];
+            target.Initialized = true;
+            var format = target.Key.DepthOnly || target.Key.Format == RenderViewColorFormat.Rgba8Unorm ? target.Key.Format :
+                target.Color.Format == Format.R16G16B16A16Sfloat ? RenderViewColorFormat.Rgba16Float : RenderViewColorFormat.Rgba32Float;
+            _renderViewInspection[i] = new(target.Key, format, target.VisibleCount, target.CulledCount, target.NativeBytes, target.SkipReason);
+        }
     }
 
     private void DestroyRenderViewTarget(RenderViewTarget target)

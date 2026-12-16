@@ -849,9 +849,10 @@ public sealed unsafe partial class ForwardRenderer
             {
                 var pass=graph.Passes[i];if(!IsSourcePrepass(pass.Id))continue;
                 long recordStart=Stopwatch.GetTimestamp();if(recordPostQueries&&postQueries.Handle!=0)_vk.CmdWriteTimestamp(_command,PipelineStageFlags.TopOfPipeBit,postQueries,(uint)i*2);
-                foreach(var barrier in recordingPlan?[i].Barriers ?? graph.Barriers.Where(b=>b.BeforePass==pass.Id))ApplyPipelineBarrier(barrier,shadow);
+                foreach (var barrier in recordingPlan?[i].Barriers ?? graph.Barriers)
+                    if (recordingPlan is not null || barrier.BeforePass == pass.Id) ApplyPipelineBarrier(barrier, shadow);
                 RecordComputeReuseBarrier(pass.Id);
-                if(!SkipComputeDispatch(pass.Id)&&!RecordGeometryPass(pass.Id)){if(_effectSets.ContainsKey(pass.Id))DispatchEffect(recordingPlan?[i].Effect ?? _effectSteps.Single(s=>s.Id==pass.Id),(uint)input.Ui.Length);else if(!RecordGeneralCopy(pass.Id))throw new RenderContractException("RENDER_SOURCE_PREPASS_IMPLEMENTATION");}
+                if(!SkipComputeDispatch(pass.Id)&&!RecordGeometryPass(pass.Id)){if(_effectSets.ContainsKey(pass.Id))DispatchEffect(recordingPlan?[i].Effect ?? LookupEffect(pass.Id),(uint)input.Ui.Length);else if(!RecordGeneralCopy(pass.Id))throw new RenderContractException("RENDER_SOURCE_PREPASS_IMPLEMENTATION");}
                 RecordTargetImages(pass.Id);
                 if(recordPostQueries&&postQueries.Handle!=0)_vk.CmdWriteTimestamp(_command,PipelineStageFlags.BottomOfPipeBit,postQueries,(uint)i*2+1);
                 cpu[i]=Stopwatch.GetElapsedTime(recordStart).TotalMilliseconds;
@@ -879,8 +880,8 @@ public sealed unsafe partial class ForwardRenderer
             int passWork = BeginGpuWork(pass.Id, pass.Id is not ("forward-pass" or "shadow-pass") &&
                 !(pass.Id == "ui-pack-pass" && earlyOutput));
             long barrierStart = commandSetup == 0 ? 0 : Stopwatch.GetTimestamp();
-            foreach(var barrier in recordingPlan?[i].Barriers ?? graph.Barriers.Where(b=>b.BeforePass==pass.Id))
-                if ((!directSharedOutput || barrier.ResourceId != "output") &&
+            foreach (var barrier in recordingPlan?[i].Barriers ?? graph.Barriers)
+                if ((recordingPlan is not null || barrier.BeforePass == pass.Id) && (!directSharedOutput || barrier.ResourceId != "output") &&
                     (!directDisplay || barrier.ResourceId != "packed"))
                     ApplyPipelineBarrier(barrier, shadow, earlyOutput ? sharedSlot!.SharedOutputUi : null);
             RecordTransientReuseBarrier(pass.Id);
@@ -924,7 +925,7 @@ public sealed unsafe partial class ForwardRenderer
             else if (RecordScheduledColorCopy(pass.Id)) { }
             else if (RecordFusedPostEffect(pass.Id)) { }
             else if (pass.Id == VolumeBackground) RecordVolumeView(input, shadow, instances, ref draws, ref instanceDraws);
-            else if(pass.Id=="opaque-depth-snapshot")RecordOpaqueDepthSnapshot();else if(pass.Id=="opaque-color-snapshot")RecordOpaqueColorSnapshot();else if(pass.Id=="transmission-depth-snapshot")RecordTransmissionDepthSnapshot();else if(pass.Id=="transparent-pass")RecordTransparentForward(input,shadow,instances,0,ref draws,ref instanceDraws);else if(RecordPremultipliedLayer(pass.Id,input,shadow,instances,ref draws)){}else if(_effectSets.ContainsKey(pass.Id)){var step=recordingPlan?[i].Effect ?? _effectSteps.Single(step=>step.Id==pass.Id);if(step.Mode>=10)DispatchNeural(step);else DispatchEffect(step,(uint)input.Ui.Length);}else if(RecordAuthoredImageCopy(pass.Id)){}else if(RecordGeneralCopy(pass.Id)){}else if(RecordColorHistory(pass.Id)){}
+            else if(pass.Id=="opaque-depth-snapshot")RecordOpaqueDepthSnapshot();else if(pass.Id=="opaque-color-snapshot")RecordOpaqueColorSnapshot();else if(pass.Id=="transmission-depth-snapshot")RecordTransmissionDepthSnapshot();else if(pass.Id=="transparent-pass")RecordTransparentForward(input,shadow,instances,0,ref draws,ref instanceDraws);else if(RecordPremultipliedLayer(pass.Id,input,shadow,instances,ref draws)){}else if(_effectSets.ContainsKey(pass.Id)){var step=recordingPlan?[i].Effect ?? LookupEffect(pass.Id);if(step.Mode>=10)DispatchNeural(step);else DispatchEffect(step,(uint)input.Ui.Length);}else if(RecordAuthoredImageCopy(pass.Id)){}else if(RecordGeneralCopy(pass.Id)){}else if(RecordColorHistory(pass.Id)){}
             else if(pass.Id=="output-copy-pass")
             {
                 if (directDisplay) { } // Ownership was released by the final shader.
@@ -1228,7 +1229,10 @@ public sealed unsafe partial class ForwardRenderer
     }
     private bool RecordGeneralCopy(string id)
     {
-        var step=_effectSteps.FirstOrDefault(s=>s.Id==id&&s.Mode==7);if(step is null)return false;
+        EffectStep? step = null;
+        foreach (var s in _effectSteps)
+            if (s.Id==id&&s.Mode==7) { step = s; break; }
+        if(step is null)return false;
         var source=_pipelineBuffers[step.Input];var destination=_pipelineBuffers[step.Output];if(source.Bytes!=destination.Bytes)throw new RenderContractException("RENDER_BUFFER_COPY_EXTENT");
         var copy=new BufferCopy(0,0,source.Bytes);_vk.CmdCopyBuffer(_command,source.Handle,destination.Handle,1,in copy);return true;
     }

@@ -3,7 +3,7 @@ namespace Engine.Rendering.Vulkan;
 /// <summary>Producer GPU timestamps collected when a frame's existing fence has completed.</summary>
 public sealed class GpuFrameStatistics
 {
-    private readonly List<(long Observed, double Duration, double? Interval)> samples = [];
+    private readonly List<(long Observed, double Duration, double? Interval)> samples = new(8192);
     private (Guid Connection, long Sequence, ulong End)? previous;
 
     internal void Add(Guid connection, long sequence, long observed, ulong start, ulong end, uint bits, float period)

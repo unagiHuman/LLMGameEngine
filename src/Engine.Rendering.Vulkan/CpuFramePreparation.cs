@@ -90,15 +90,22 @@ public sealed unsafe partial class ForwardRenderer
         float Filter,float Address,uint ObjectId,Vector2 LodMask,uint Grass);
     private sealed record InstancePackingSnapshot(InstancePackingKey[] Keys, byte[] Bytes)
     {
+        // Shadow and development receipts can outlive both packing cache entries.
+        internal bool Pinned;
+        internal object ViewReceipt = new();
         private Dictionary<uint, int>? rows;
+        private bool indexed;
+
+        internal void ResetRows() => indexed = false;
 
         internal bool TryGetRows(out Dictionary<uint, int> result)
         {
-            if (rows is not null) { result = rows; return true; }
-            result = new(Keys.Length);
+            if (indexed) { result = rows!; return true; }
+            result = rows ??= new(Keys.Length);
+            result.Clear();
             for (int i = 0; i < Keys.Length; i++)
                 if (!result.TryAdd(Keys[i].ObjectId, i)) return false;
-            rows = result;
+            indexed = true;
             return true;
         }
     }
@@ -185,10 +192,26 @@ public sealed unsafe partial class ForwardRenderer
         return true;
     }
 
-    private InstancePackingKey[] ReorderRetainedPacking(ForwardScene scene, List<ForwardInstance> instances, Span<byte> bytes,
-        RetainedInstancePacking previous, Dictionary<uint, int> previousRows)
+    // Only evict the secondary entry. CPU command recording snapshots the data
+    // on Write, but retained order, uploaded bytes and shadow comparisons may
+    // still consult an older entry. Never recycle one referenced by those paths.
+    private InstancePackingSnapshot? TakePackingStorage(int count)
     {
-        var keys = new InstancePackingKey[instances.Count];
+        if (_instancePackingSnapshots.Count != 2 || _legacyCpuPreparation) return null;
+        var spare = _instancePackingSnapshots[1];
+        if (spare.Pinned || spare.Keys.Length != count ||
+            ReferenceEquals(spare, _retainedInstancePacking?.Snapshot) ||
+            ReferenceEquals(spare.Bytes, _uploadedInstancePayload)) return null;
+        _instancePackingSnapshots.RemoveAt(1);
+        spare.ResetRows();
+        spare.ViewReceipt = new object();
+        return spare;
+    }
+
+    private InstancePackingKey[] ReorderRetainedPacking(ForwardScene scene, List<ForwardInstance> instances, Span<byte> bytes,
+        RetainedInstancePacking previous, Dictionary<uint, int> previousRows, InstancePackingSnapshot? storage)
+    {
+        var keys = storage?.Keys ?? new InstancePackingKey[instances.Count];
         bool sameRows = ReferenceEquals(previous.Scene.Instances, scene.Instances);
         var layout = scene.RetainedVersion!.Layout;
         bytes.Clear();
@@ -249,19 +272,26 @@ public sealed unsafe partial class ForwardRenderer
         return null;
     }
     private InstancePackingSnapshot RememberInstancePacking(ForwardScene scene,List<ForwardInstance> instances,ReadOnlySpan<byte> bytes,
-        InstancePackingKey[]? keys = null)
+        InstancePackingKey[]? keys = null, InstancePackingSnapshot? storage = null)
     {
         if (keys is null)
         {
-            keys = new InstancePackingKey[instances.Count];
+            keys = storage?.Keys ?? new InstancePackingKey[instances.Count];
             for (int i = 0; i < keys.Length; i++) keys[i] = InstanceKey(scene, instances[i]);
         }
-        var snapshot=new InstancePackingSnapshot(keys,bytes.ToArray());
+        var snapshot = storage ?? new InstancePackingSnapshot(keys, bytes.ToArray());
+        if (storage is not null) bytes.CopyTo(storage.Bytes);
         // Source original order and Post extraction order can differ. Keep at most those two private payloads;
         // arbitrary motion does not create an accumulating scene or frame cache.
         if(_instancePackingSnapshots.Count==2)_instancePackingSnapshots.RemoveAt(1);
         _instancePackingSnapshots.Insert(0,snapshot);return snapshot;
     }
+    private void PinPackingPayload(byte[] source)
+    {
+        foreach (var entry in _instancePackingSnapshots)
+            if (ReferenceEquals(source, entry.Bytes)) entry.Pinned = true;
+    }
+
     private static Vector4 InstanceFactor(ForwardMaterial material, ForwardInstance instance)
         => instance.InstanceColor is { } color ? material.BaseColorLinear * new Vector4(color, 1) : material.BaseColorLinear;
 

@@ -236,6 +236,11 @@ public static partial class THREE
         private Action? CheckPingPongs()
         {
             if (pingPongs.Count == 0 && iterations.Count == 0) return null;
+            return PreparePingPongSwap();
+        }
+
+        private Action PreparePingPongSwap()
+        {
             var last = new WebGLRenderTarget[iterations.Count];
             for (int k = 0; k < iterations.Count; k++)
             {

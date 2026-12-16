@@ -29,7 +29,9 @@ public sealed class InputActionSnapshot
 {
     private readonly IReadOnlyDictionary<string, InputActionState> states;
     internal InputActionSnapshot(long frame, Dictionary<string, InputActionState> states)
-    { Frame = frame; this.states = new ReadOnlyDictionary<string, InputActionState>(states); }
+        : this(frame, new ReadOnlyDictionary<string, InputActionState>(states)) { }
+    internal InputActionSnapshot(long frame, ReadOnlyDictionary<string, InputActionState> states)
+    { Frame = frame; this.states = states; }
     public long Frame { get; }
     public IReadOnlyDictionary<string, InputActionState> Actions => states;
     public InputActionState this[string action] => states.TryGetValue(action, out var value) ? value : default;
@@ -54,6 +56,7 @@ public sealed class InputActionMap
     private readonly Dictionary<string, InputActionMode> modes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, long> values = new(StringComparer.Ordinal);
     private readonly HashSet<string> pressed = new(StringComparer.Ordinal), released = new(StringComparer.Ordinal), cancelled = new(StringComparer.Ordinal);
+    private ReadOnlyDictionary<string, InputActionState>? previousStates;
     private long frame;
     public InputActionMap(IEnumerable<InputActionBinding> bindings)
     {
@@ -126,11 +129,22 @@ public sealed class InputActionMap
     }
     public InputActionSnapshot TakeSnapshot()
     {
-        var result = new Dictionary<string, InputActionState>(StringComparer.Ordinal);
-        foreach (var entry in values) result.Add(entry.Key, new(entry.Value, pressed.Contains(entry.Key), released.Contains(entry.Key), cancelled.Contains(entry.Key)));
+        // Snapshots own immutable state. Share the table while every value and edge
+        // still matches, never mutate it when clearing deltas or advancing the frame.
+        InputActionState State(KeyValuePair<string, long> entry) =>
+            new(entry.Value, pressed.Contains(entry.Key), released.Contains(entry.Key), cancelled.Contains(entry.Key));
+        if (previousStates is not null)
+            foreach (var entry in values)
+                if (previousStates[entry.Key] != State(entry)) { previousStates = null; break; }
+        if (previousStates is null)
+        {
+            var result = new Dictionary<string, InputActionState>(values.Count, StringComparer.Ordinal);
+            foreach (var entry in values) result.Add(entry.Key, State(entry));
+            previousStates = new(result);
+        }
         foreach (string action in modes.Keys) if (modes[action] == InputActionMode.Delta) values[action] = 0;
         pressed.Clear(); released.Clear(); cancelled.Clear();
-        return new(++frame, result);
+        return new(++frame, previousStates);
     }
     private void UpdateValue(string action, bool cancel)
     {

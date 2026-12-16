@@ -136,14 +136,15 @@ public sealed class PreparedRenderWorld
         if (VisibleCount < previousCount) Array.Clear(visible, VisibleCount, previousCount - VisibleCount);
     }
 
-    internal (int Index, ForwardInstance Row)[]? PrepareMovedRows(ForwardScene previous, ForwardScene next,
+    internal List<(int Index, ForwardInstance Row)>? PrepareMovedRows(ForwardScene previous, ForwardScene next,
+        List<(int Index, ForwardInstance Row)> updates,
         ReadOnlySpan<float> displacement, Func<ForwardMesh, ForwardClipBounds?> bounds)
     {
         if (next.RetainedVersion is not { Previous: not null } delta ||
             !ReferenceEquals(previous.RetainedVersion?.Identity, delta.Previous) ||
             !ReferenceEquals(next.Instances, delta.LayoutRows) || !ReferenceEquals(previous.Meshes, next.Meshes) ||
             !SameProjection(previous.Camera.ViewProjection, next.Camera.ViewProjection)) return null;
-        var updates = new List<(int, ForwardInstance)>(delta.RowChanges.Length);
+        updates.Clear();
         foreach (int index in delta.RowChanges)
         {
             var before = previous.Instances[index];
@@ -156,10 +157,10 @@ public sealed class PreparedRenderWorld
             if (isVisible != (visibleIndex >= 0)) return null;
             if (isVisible) updates.Add((visibleIndex, after));
         }
-        return updates.ToArray();
+        return updates;
     }
 
-    internal void ApplyMovedRows((int Index, ForwardInstance Row)[] updates)
+    internal void ApplyMovedRows(List<(int Index, ForwardInstance Row)> updates)
     {
         foreach (var (index, row) in updates) visible[index] = row;
     }

@@ -49,9 +49,12 @@ public sealed unsafe partial class ForwardRenderer
         internal SharedPreparationDependencies? Dependencies { get; init; }
         internal SharedMaterialPreparation? Materials { get; init; }
         internal bool ReuseMainSelection { get; init; }
-        internal (int Index, ForwardInstance Row)[]? MovedMainRows { get; init; }
+        internal List<(int Index, ForwardInstance Row)>? MovedMainRows { get; init; }
         internal ForwardCamera? TaaSelectionCamera { get; init; }
     }
+    // Like _nextSharedCull, these rows are consumed synchronously at recording.
+    // Keep the accepted receipt intact even when the next preparation fails.
+    private readonly List<(int Index, ForwardInstance Row)> _movesA = [], _movesB = [];
     private PreparedRenderWorld? _nextSharedCull;
     private const int SharedViewCullCapacity = 4096;
 
@@ -78,6 +81,19 @@ public sealed unsafe partial class ForwardRenderer
         // the cube keeps the original order.
         if (views?.CubeCapture is { } cube && WillCaptureCube(cube)) return "cube-capture";
         return null;
+    }
+
+    private static bool SameViewReaders(RenderViews views, ForwardMaterial[] previous, ForwardMaterial[] current)
+    {
+        if (ReferenceEquals(previous, current)) return true;
+        for (int i = 0; i < views.MaterialInputs.Count; i++)
+        {
+            string id = views.MaterialInputs[i].MaterialId;
+            // SameViewMaterials has already established the ID at every index.
+            for (int j = 0; j < current.Length; j++)
+                if (current[j].Id == id && !ReferenceEquals(previous[j], current[j])) return false;
+        }
+        return true;
     }
 
     internal PreparedSharedViewFrame? PrepareNextSharedViewFrame(RenderSceneFrame scene, string sceneId)
@@ -139,14 +155,13 @@ public sealed unsafe partial class ForwardRenderer
             !views.MaterialInputs.Any(binding => binding.SampleName is null);
         if (configuration is null && !reuseViewValidation) ValidateRenderViews(input.Scene);
         profile?.Mark("view-validation");
-        bool reuseViewBindings = reuseViewValidation && views!.MaterialInputs.All(binding =>
-            ReferenceEquals(Array.Find(previous!.Materials, material => material.Id == binding.MaterialId),
-                Array.Find(input.Scene.Materials, material => material.Id == binding.MaterialId)));
+        bool reuseViewBindings = configuration is null && reuseViewValidation &&
+            SameViewReaders(views!, previous!.Materials, input.Scene.Materials);
         var bindings = configuration is not null ? PreparePipelineViewContract(input.Scene, configuration) :
             reuseViewBindings ? prior!.ViewBindings : RenderViewProgramBindings(input.Scene);
         profile?.Mark("view-bindings");
         _renderViewProgramBindings = bindings;
-        var materialPreparation = dependencies is null ? null : new SharedMaterialPreparation(prior?.Materials, bindings);
+        var materialPreparation = dependencies is null ? null : BeginSharedMaterials(prior?.Materials, bindings);
         _preparingSharedMaterials = materialPreparation;
         try
         {
@@ -182,18 +197,25 @@ public sealed unsafe partial class ForwardRenderer
             bool reuseMainSelection = prepareMain && sameBounds && sameMainLayers &&
                 PreparedRenderWorld.ReusesSelection(previousCull!, cullInput, displacement, true, IncomingBounds);
             var movedMainRows = prepareMain && !sameRows && sameDisplacement && sameMainLayers
-                ? _prepared.PrepareMovedRows(previousCull!, cullInput, displacement, IncomingBounds) : null;
+                ? _prepared.PrepareMovedRows(previousCull!, cullInput,
+                    ReferenceEquals(_acceptedSharedPreparation?.MovedMainRows, _movesA) ? _movesB : _movesA, displacement, IncomingBounds) : null;
             reuseMainSelection |= movedMainRows is not null;
             if (prepareMain && !reuseMainSelection)
                 (_nextSharedCull ??= new(SharedViewCullCapacity)).Extract(cullInput, displacement, true, IncomingBounds);
             profile?.Mark("main-selection");
-            var offscreen = views is null ? [] : views.Views.Select((v, i) => PrepareOffscreenView(input, views, v,
-                displacement, IncomingBounds, sameDisplacement && sameViewLayout ? prior!.Views[i] : null, previous,
-                sameRows)).ToArray();
+            PreparedOffscreenView[] offscreen = [];
+            if (views is { Views.Count: > 0 })
+            {
+                offscreen = new PreparedOffscreenView[views.Views.Count];
+                for (int i = 0; i < offscreen.Length; i++)
+                    offscreen[i] = PrepareOffscreenView(input, views, views.Views[i], displacement, IncomingBounds,
+                        sameDisplacement && sameViewLayout ? prior!.Views[i] : null, previous, sameRows);
+            }
             profile?.Mark("offscreen-selection");
             bool reuseMaterials = TryGetEnsuredPipelineMaterials(input.Scene, configuration, out _);
-            var hashes = reuseMaterials ? _ensuredPipelineMaterials!.Hashes :
-                input.Scene.Materials.Select(material => MaterialNativeHash(material)).ToArray();
+            var hashes = reuseMaterials ? _ensuredPipelineMaterials!.Hashes : new string[input.Scene.Materials.Length];
+            if (!reuseMaterials)
+                for (int i = 0; i < hashes.Length; i++) hashes[i] = MaterialNativeHash(input.Scene.Materials[i]);
             profile?.Mark("material-hashes");
             PreparedMaterialValues?[]? materialValues = null;
             if (!reuseMaterials)
@@ -244,7 +266,6 @@ public sealed unsafe partial class ForwardRenderer
             profile?.Mark("early-commands");
             long ended = started == 0 ? 0 : Stopwatch.GetTimestamp();
             double milliseconds = started == 0 ? 0 : GpuProfileOutput.Milliseconds(started, ended);
-            materialPreparation?.ReleasePrevious();
             return new(snapshot, bindings, view, uniforms, displacement, offscreen, milliseconds)
             {
                 CommandIndex = commandIndex, UploadUniform = upload, Motion = motion, MaterialHashes = hashes,
@@ -270,7 +291,7 @@ public sealed unsafe partial class ForwardRenderer
             _nextSharedCull?.ClearSelection();
             throw;
         }
-        finally { _preparingSharedMaterials = null; _renderViewProgramBindings = null; }
+        finally { materialPreparation?.ReleasePrevious(); _preparingSharedMaterials = null; _renderViewProgramBindings = null; }
     }
 
     internal void BeginDrawSharedGpuFrame(RenderSceneFrame scene, string sceneId, long sequence,

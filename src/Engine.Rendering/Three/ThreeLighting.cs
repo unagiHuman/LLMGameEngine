@@ -147,14 +147,15 @@ public static partial class THREE
             return view;
         }
 
-        internal ForwardCamera Forward(N.Matrix4x4 view, N.Matrix4x4 projection)
+        internal ForwardCamera Forward(N.Matrix4x4 view, N.Matrix4x4 projection, N.Vector4? clear = null, TextureType? depth = null)
         {
             var clip = N.Matrix4x4.Identity;
             clip.M22 = -1;
             clip.M33 = clip.M43 = .5f;
             return new(view * projection * clip, World.Translation,
                 N.Vector3.Normalize(N.Vector3.TransformNormal(N.Vector3.UnitZ, World)),
-                true, N.Matrix4x4.Identity, N.Vector3.UnitY, N.Vector3.Zero, 0, 0, 1);
+                true, N.Matrix4x4.Identity, N.Vector3.UnitY, N.Vector3.Zero, 0, 0, 1)
+                { ClearColor = clear, ThreeDepthType = depth };
         }
 
         internal ShadowLens Lens() => new(ToFloat(left), ToFloat(right), ToFloat(bottom), ToFloat(top), ToFloat(near), ToFloat(far));

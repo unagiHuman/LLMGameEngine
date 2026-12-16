@@ -224,17 +224,57 @@ public sealed class MaterialProgramBinding
     // all bytes (including the sign of zero) before sharing immutable data.
     internal sealed class UniformCopies
     {
-        private readonly float[][]?[] slots = new float[256][][];
-        internal float[][] Single(float[] value)
+        private readonly float[]?[] slots = new float[1024][];
+        internal float[] Copy(float[] value)
         {
             var bits = System.Runtime.InteropServices.MemoryMarshal.Cast<float, int>(value);
-            int hash = 0;
-            foreach (int part in bits) hash = unchecked(hash * 31 + part);
-            ref var slot = ref slots[(hash ^ (hash >> 8) ^ (hash >> 16) ^ (hash >> 24)) & 255];
-            if (slot is not null && bits.SequenceEqual(System.Runtime.InteropServices.MemoryMarshal.Cast<float, int>(slot[0]))) return slot;
-            return slot = [(float[])value.Clone()];
+            uint hash = 2166136261;
+            foreach (int part in bits) hash = unchecked((hash ^ (uint)part) * 16777619);
+            int start = (int)(hash >> 22);
+            for (int offset = 0; offset < 4; offset++)
+            {
+                ref var slot = ref slots[(start + offset) & 1023];
+                if (slot is null) return slot = (float[])value.Clone();
+                if (bits.SequenceEqual(System.Runtime.InteropServices.MemoryMarshal.Cast<float, int>(slot))) return slot;
+            }
+            return slots[start] = (float[])value.Clone();
         }
-        internal void Clear() => Array.Clear(slots);
+
+        // Multiple passes often submit the same array (e.g. a skeleton). Compare
+        // complete rows in slot order, including unchanged columns, before sharing.
+        // Only the scratch array can be overwritten; snapshots escape to callers.
+        private float[][] scratch = [];
+        private readonly float[][]?[] tables = new float[64][][];
+        internal float[][] Scratch(int count)
+        {
+            if (scratch.Length < count) scratch = new float[count][];
+            return scratch;
+        }
+
+        internal float[][] Freeze(int count)
+        {
+            int hash = count;
+            for (int i = 0; i < count; i++)
+                hash = unchecked(hash * 31 + (scratch[i].Length == 0 ? 0 : BitConverter.SingleToInt32Bits(scratch[i][0])));
+            ref var candidate = ref tables[(hash ^ (hash >> 16)) & 63];
+            if (candidate is not null && candidate.Length == count)
+            {
+                int i = 0;
+                for (; i < count; i++)
+                    if (!ReferenceEquals(candidate[i], scratch[i]) &&
+                        !System.Runtime.InteropServices.MemoryMarshal.AsBytes<float>(candidate[i]).SequenceEqual(
+                            System.Runtime.InteropServices.MemoryMarshal.AsBytes<float>(scratch[i]))) break;
+                if (i == count) return candidate;
+            }
+            return candidate = scratch.AsSpan(0, count).ToArray();
+        }
+
+        internal void Clear()
+        {
+            Array.Clear(slots);
+            Array.Clear(tables);
+            Array.Clear(scratch);
+        }
     }
 
     // Preserve the original enumeration order and share the name index between
@@ -263,19 +303,11 @@ public sealed class MaterialProgramBinding
                 if (ReferenceEquals(prior?.indices, indices)) indices = new(indices, StringComparer.Ordinal);
                 indices.Add(key, indices.Count);
             }
-            // A clock-only material can also share the one-element table.
-            if (copies is not null && indices.Count == 1 && changes.Count == 1)
-            {
-                foreach (var pair in changes)
-                {
-                    values = copies.Single(pair.Value);
-                    return;
-                }
-            }
-            values = new float[indices.Count][];
-            prior?.values.CopyTo(values, 0);
+            var rows = copies?.Scratch(indices.Count) ?? new float[indices.Count][];
+            prior?.values.CopyTo(rows, 0);
             foreach (var (key, value) in changes)
-                values[indices[key]] = copies?.Single(value)[0] ?? (float[])value.Clone();
+                rows[indices[key]] = copies?.Copy(value) ?? (float[])value.Clone();
+            values = copies?.Freeze(indices.Count) ?? rows;
         }
 
         public int Count => original.Count;

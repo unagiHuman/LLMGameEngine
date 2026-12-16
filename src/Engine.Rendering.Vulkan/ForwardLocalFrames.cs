@@ -80,7 +80,16 @@ public sealed unsafe partial class ForwardRenderer
         }
     }
 
-    internal Task<RenderFrameCompletion>? SubmitLocalFrame(RenderSceneFrame scene, string? sceneId, long sequence, long started)
+    // Local presentation has one owner thread and at most two outstanding frames.
+    // Keep its receipt separate from the native slot: a fence can retire the slot
+    // before the presenter consumes the corresponding publication.
+    internal sealed class LocalCompletion
+    {
+        internal SharedGpuFrame? Frame;
+        internal System.Runtime.ExceptionServices.ExceptionDispatchInfo? Error;
+    }
+
+    internal bool SubmitLocalFrame(RenderSceneFrame scene, string? sceneId, long sequence, long started, LocalCompletion ticket)
     {
         CheckOwner();
         var plan = _pipelinePaths?.ColorPipeline;
@@ -107,17 +116,19 @@ public sealed unsafe partial class ForwardRenderer
                     ? PreparePipelineViewContract(snapshot.Input.Scene, configuration)
                     : RenderViewProgramBindings(snapshot.Input.Scene);
             }
-            var ticket = SubmitGpuFrame(snapshot.Input, sequence, [], [], 0, started, snapshot,
-                preparationStarted, null, null, sharedPreparation: prepared);
+            ticket.Frame = null;
+            ticket.Error = null;
+            SubmitGpuFrame(snapshot.Input, sequence, [], [], 0, started, snapshot,
+                preparationStarted, null, null, sharedPreparation: prepared, localTicket: ticket);
             AcceptSharedPreparation(prepared);
             _lastSharedPreparationSkip = null;
-            return ticket;
+            return true;
         }
         catch (RenderContractException error) when (!_poisoned &&
             (ShadowOptionalAllocationUnavailable(error) || error.Code == "GPU_FRAMES_UPLOAD_BUDGET"))
         {
             RetireRejectedLocalSlots("frames-in-flight-budget");
-            return null;
+            return false;
         }
         catch
         {
@@ -187,11 +198,12 @@ public sealed unsafe partial class ForwardRenderer
 
     internal void RecordLocalFrameFallback(string? reason) => _lastSharedPreparationSkip = reason;
 
-    internal SharedGpuFrame CompleteLocalFrame(Task<RenderFrameCompletion> completion, string reason, long requestingSequence)
+    internal SharedGpuFrame CompleteLocalFrame(LocalCompletion completion, string reason, long requestingSequence)
     {
         CheckOwner();
-        if (!completion.IsCompleted) WaitForOldestGpuFrame(reason, requestingSequence);
-        return completion.GetAwaiter().GetResult().Frame;
+        if (completion.Frame is null && completion.Error is null) WaitForOldestGpuFrame(reason, requestingSequence);
+        completion.Error?.Throw();
+        return completion.Frame ?? throw new RenderContractException("GPU_LOCAL_FRAME_INCOMPLETE");
     }
 
     internal void PauseLocalFrames()

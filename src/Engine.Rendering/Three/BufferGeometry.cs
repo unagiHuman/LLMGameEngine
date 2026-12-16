@@ -260,6 +260,15 @@ public static partial class THREE
                 set => geometry.setAttribute(name, value);
             }
         }
+        internal bool HasInstanceAttributes
+        {
+            get
+            {
+                foreach (var attribute in inputs.Values)
+                    if (attribute is InstancedBufferAttribute) return true;
+                return false;
+            }
+        }
         internal IEnumerable<KeyValuePair<string, InstancedBufferAttribute>> InstanceAttributes
             => inputs.Where(pair => pair.Value is InstancedBufferAttribute)
                 .Select(pair => KeyValuePair.Create(pair.Key, (InstancedBufferAttribute)pair.Value));

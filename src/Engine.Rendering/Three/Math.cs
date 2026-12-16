@@ -19,14 +19,21 @@ public static partial class THREE
         public double this[int index] { get => Storage[index]; set => Storage[index] = ToFloat(value); }
     }
 
-    public sealed class Vector2(double x = 0, double y = 0)
+    public sealed class Vector2
     {
-        private N.Vector2 current = new(ToFloat(x), ToFloat(y));
+        private N.Vector2 current;
+        public Vector2(double x = 0, double y = 0)
+        {
+            current = new(ToFloat(x), ToFloat(y));
+            ThreeAnimationObserver.Constructed(nameof(Vector2));
+        }
         public double x { get => current.X; set => current.X = ToFloat(value); }
         public double y { get => current.Y; set => current.Y = ToFloat(value); }
         public double width { get => x; set => x = value; }
         public double height { get => y; set => y = value; }
         internal N.Vector2 value => current;
+        public N.Vector2 toNumerics() => current;
+        public Vector2 set(N.Vector2 v) { current = v; return this; }
         public Vector2 setComponent(int index, double value)
         {
             current[index] = ToFloat(value);
@@ -93,9 +100,14 @@ public static partial class THREE
     }
 
     /// <summary>A mutable XYZ vector. Matrix elements follow the Three.js column order.</summary>
-    public sealed class Vector3(double x = 0, double y = 0, double z = 0)
+    public sealed class Vector3
     {
-        private N.Vector3 standalone = new(ToFloat(x), ToFloat(y), ToFloat(z));
+        private N.Vector3 standalone;
+        public Vector3(double x = 0, double y = 0, double z = 0)
+        {
+            standalone = new(ToFloat(x), ToFloat(y), ToFloat(z));
+            ThreeAnimationObserver.Constructed(nameof(Vector3));
+        }
         private N.Vector3[]? column;
         private TransformTable? table;
         private int slot;
@@ -116,7 +128,8 @@ public static partial class THREE
         public double z { get => current.Z; set { current.Z = ToFloat(value); table?.Mark(slot); } }
         internal N.Vector3 value => current;
 
-        internal Vector3 set(N.Vector3 v)
+        public N.Vector3 toNumerics() => current;
+        public Vector3 set(N.Vector3 v)
         {
             current = v;
             table?.Mark(slot);
@@ -205,9 +218,14 @@ public static partial class THREE
     }
 
     /// <summary>A mutable XYZW vector with float32 components.</summary>
-    public sealed class Vector4(double x = 0, double y = 0, double z = 0, double w = 1)
+    public sealed class Vector4
     {
-        private N.Vector4 current = new(ToFloat(x), ToFloat(y), ToFloat(z), ToFloat(w));
+        private N.Vector4 current;
+        public Vector4(double x = 0, double y = 0, double z = 0, double w = 1)
+        {
+            current = new(ToFloat(x), ToFloat(y), ToFloat(z), ToFloat(w));
+            ThreeAnimationObserver.Constructed(nameof(Vector4));
+        }
         public double x { get => current.X; set => current.X = ToFloat(value); }
         public double y { get => current.Y; set => current.Y = ToFloat(value); }
         public double z { get => current.Z; set => current.Z = ToFloat(value); }
@@ -215,6 +233,8 @@ public static partial class THREE
         public double width { get => z; set => z = value; }
         public double height { get => w; set => w = value; }
         internal N.Vector4 value => current;
+        public N.Vector4 toNumerics() => current;
+        public Vector4 set(N.Vector4 v) { current = v; return this; }
         public Vector4 setComponent(int index, double value)
         {
             current[index] = ToFloat(value);
@@ -273,7 +293,11 @@ public static partial class THREE
         internal N.Vector4 Column(int index) => new(storage[index * 4], storage[index * 4 + 1],
             storage[index * 4 + 2], storage[index * 4 + 3]);
 
-        public Matrix4() => elements = new(storage);
+        public Matrix4()
+        {
+            elements = new(storage);
+            ThreeAnimationObserver.Constructed(nameof(Matrix4));
+        }
         public Matrix4(double n11, double n12, double n13, double n14, double n21, double n22, double n23, double n24,
             double n31, double n32, double n33, double n34, double n41, double n42, double n43, double n44) : this()
             => set(n11, n12, n13, n14, n21, n22, n23, n24, n31, n32, n33, n34, n41, n42, n43, n44);
@@ -302,7 +326,9 @@ public static partial class THREE
             storage[8], storage[9], storage[10], storage[11],
             storage[12], storage[13], storage[14], storage[15]);
 
-        internal Matrix4 set(N.Matrix4x4 m)
+        /// <summary>Row-vector form. Translation is M41, M42, M43.</summary>
+        public N.Matrix4x4 toNumerics() => value;
+        public Matrix4 set(N.Matrix4x4 m)
         {
             elements.Written();
             return WriteLocal(m);
@@ -515,13 +541,19 @@ public static partial class THREE
         internal Action? Changed;
         internal N.Quaternion value => current;
 
-        public Quaternion(double x = 0, double y = 0, double z = 0, double w = 1) => current = new(ToFloat(x), ToFloat(y), ToFloat(z), ToFloat(w));
+        public Quaternion(double x = 0, double y = 0, double z = 0, double w = 1)
+        {
+            current = new(ToFloat(x), ToFloat(y), ToFloat(z), ToFloat(w));
+            ThreeAnimationObserver.Constructed(nameof(Quaternion));
+        }
         public double x { get => current.X; set => set(value, y, z, w); }
         public double y { get => current.Y; set => set(x, value, z, w); }
         public double z { get => current.Z; set => set(x, y, value, w); }
         public double w { get => current.W; set => set(x, y, z, value); }
 
-        internal Quaternion set(N.Quaternion q, bool notify = true)
+        public N.Quaternion toNumerics() => current;
+        public Quaternion set(N.Quaternion q) => set(q, notify: true);
+        internal Quaternion set(N.Quaternion q, bool notify)
         {
             current = q;
             table?.Mark(slot);
