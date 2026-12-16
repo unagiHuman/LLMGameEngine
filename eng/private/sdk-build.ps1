@@ -167,7 +167,7 @@ function Build-SdkCookTools([int]$Workers,[switch]$Browser){
             $obj=Join-Path $using:root $_.artifacts
             $options=$_.options
             $watch=[Diagnostics.Stopwatch]::StartNew()
-            & $using:taskDotnet build $project -c Release @options -p:RestoreLockedMode=true --artifacts-path $obj -m:1 -nr:false -p:UseSharedCompilation=false "-p:CustomAfterMicrosoftCommonTargets=$using:targets" "-p:SdkSharedIL=$using:sharedIL" "-p:SdkVerifiedObj=$using:verified" -o $output *> $log
+            & $using:taskDotnet build $project -c Release @options -p:RestoreLockedMode=true --artifacts-path $obj -m:1 -nr:false -p:UseSharedCompilation=true "-p:CustomAfterMicrosoftCommonTargets=$using:targets" "-p:SdkSharedIL=$using:sharedIL" "-p:SdkVerifiedObj=$using:verified" -o $output *> $log
             [pscustomobject]@{tool=$_.id;exitCode=$LASTEXITCODE;ms=$watch.ElapsedMilliseconds;log=$log}
         }
         if(@($builds).Count -ne $tools.Count){throw 'SDK tool build did not complete.'}

@@ -2,4 +2,13 @@
   <ItemGroup>
     <LinkerArg Include="/Brepro" />
   </ItemGroup>
+  <Target Name="TrackNativeGameInputs" BeforeTargets="CoreCompile" Condition="'$(GameProductInput)' != ''">
+    <PropertyGroup>
+      <_GameStamp>$(IntermediateOutputPath)game-product.sha256</_GameStamp>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(_GameStamp)" Lines="$(GameProductInput)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <CustomAdditionalCompileInputs Include="$(_GameStamp)" />
+    </ItemGroup>
+  </Target>
 </Project>
