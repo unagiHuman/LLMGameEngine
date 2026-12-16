@@ -5,7 +5,7 @@ $taskReport=Read-SdkConsumerReport ([IO.Path]::GetFullPath($ConsumerReport));$ta
 if($taskReport.status-cne'passed'-or(Test-Path $taskOutput)){throw 'Verified consumer and new output required'}
 $null=[IO.Directory]::CreateDirectory($taskOutput);$taskSdk=$taskReport.sdk;$taskCore=$taskReport.runs|Where-Object runtime -CEQ CoreCLR
 $taskDotnet=Join-Path $taskRoot '.tools/dotnet/dotnet.exe'
-$taskRefs=@(Get-ChildItem -LiteralPath (Join-Path $taskSdk 'lib/browser-surface/coreclr') -Filter '*.dll' -File)+@(Get-Item -LiteralPath (Join-Path $taskCore.product 'SurfaceGame.dll'))
+$taskRefs=@(Get-ChildItem -LiteralPath (Join-Path $taskSdk 'lib/scene-window/coreclr') -Filter '*.dll' -File)+@(Get-Item -LiteralPath (Join-Path $taskCore.product 'SurfaceGame.dll'))
 $taskRefs+=@(Get-Item -LiteralPath (Join-Path $taskSdk 'tools/surface-cook/Engine.Rendering.WebGpu.Tool.dll'),(Join-Path $taskSdk 'tools/surface-cook/Engine.Rendering.WebGpu.Cook.dll'))
 $taskXml='<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><UseAppHost>false</UseAppHost></PropertyGroup><ItemGroup>'
 foreach($f in $taskRefs){$taskXml+='<Reference Include="'+[Security.SecurityElement]::Escape($f.BaseName)+'"><HintPath>'+[Security.SecurityElement]::Escape($f.FullName)+'</HintPath></Reference>'}

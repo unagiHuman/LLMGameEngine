@@ -30,7 +30,8 @@ $sourceMap=Join-Path $PSScriptRoot 'binary-sdk/docs/api-search/threejs-map.json'
 if((Get-FileHash -LiteralPath $sourceMap).Hash -cne (Get-FileHash -LiteralPath (Join-Path $sdk 'docs/api-search/threejs-map.json')).Hash){throw 'SDK mapping source differs from checkout.'}
 & (Join-Path $PSScriptRoot 'generate-threejs-map.ps1') -Check
 if((Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'binary-sdk/docs/threejs-map.md')).Hash -cne (Get-FileHash -LiteralPath (Join-Path $sdk 'docs/threejs-map.md')).Hash){throw 'SDK mapping markdown differs from generated checkout.'}
-$index=Get-Content -Raw -LiteralPath (Join-Path $sdk 'docs/api-index.json') | ConvertFrom-Json
+. (Join-Path $PSScriptRoot 'binary-sdk/read-api-index.ps1')
+$index=Read-ApiIndex $sdk
 $ids=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
 $types=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
 $members=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)

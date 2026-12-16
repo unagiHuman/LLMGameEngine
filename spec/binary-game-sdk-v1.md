@@ -155,3 +155,15 @@ Current normal exports omit sources/; its manifest fields remain reserved for v1
 run-game.ps1 resolves the fixed host, pinned binding, new product and SDK shaders. GameWindow and the default Gravity host implement bounded smoke / scheduled keyboard controls; unsupported legacy Physics smoke and CPU-only window launches reject explicitly. The generic examples/state-checkpoint sources demonstrate owned game state and saved input/phase; generated games compile those as game code only.
 
 For explicit no-cleanup operation, ENGINE_BUILD_KEEP_INTERMEDIATES=1 uses a new checked compiler generation on cache misses, retaining old compiler folders and all input/product/lock checks. eng/publish-engine-sdk.ps1 -KeepStaging retains the SDK staging tree. Normal publication integrity and current.json adoption remain unchanged.
+
+## 配布時の共有
+
+Windows の SDK 本体は SHA-256 が等しいファイルを同じ版内で NTFS ハードリンクにする。.NET のプローブ、MSBuild の HintPath、XML 補完、テンプレートの相対パスを維持できる。ファイルを直接編集すると同じ実体の別名にも及ぶため、配布物は不変として扱う。異なる版や部品同士はリンクしない。普通のファイルコピーでも利用できるが、ハードリンクを保たないコピーはその分だけ大きくなる。
+
+`binary-sdk.json` の `components` に `name`、`sha256`、`bytes` を記録する。部品内の相対パス（区切りは /）を ordinal 順に並べ、各行を小文字 SHA-256、半角空白、パス、LF とした UTF-8 の SHA-256 で識別する。ローカル出力では SDK と同じ親の `components/`、公開先では `builds/<id>/EngineSdk` に対し `builds` と同じ親の `components/` に置く。移設時は必要な部品もこの配置でコピーする。欠落・改変は利用時に拒否し、取得は行わない。
+
+- `web` はブラウザー用ランタイムと補完 XML、Web 出力を含む。LLVM の固定パッケージは別の `browser-wasm` 部品に置き、Web の DLL やシェーダーだけが変わっても再利用する。検索結果のブラウザー用のアセンブリ名は従来の論理名を保ち、実ファイルは部品内の `lib/` と本体の `lib/scene-window/coreclr/` を使う。書き出し時に全バイナリの一致を照合する。
+- `windows-native` は Windows SDK CPP と NativeAOT 専用の runtime・ILCompiler。通常の Windows CoreCLR ゲームには部品不要。固定テンプレートが使わない ASP.NET Core と Windows Desktop の間接取得を無効にし、復元先はローカル feed に限定する。
+- 検索の本文は `docs/api-search/entries-*.json.br`。全件は `. "$sdk/read-api-index.ps1"` の後に `Read-ApiIndex $sdk` で取得する。旧単一 JSON の読み出しにも対応する。
+
+本体の公開上限は 460,000,000 B。各 SHA-256 のデータ長を一度ずつ数え、マニフェストを加える。2026-12-16 の IL 版約 394 MB に、同日の公開版の ReadyToRun 追加分 42,219,374 B を見込み、通常の変動に約 5% の余裕を設けた。部品のサイズは別に表示する。

@@ -15,7 +15,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
     assert.deepEqual(a,b,key);
   }
   compare(scene,expected);fs.mkdirSync(output,{recursive:true});fs.writeFileSync(path.join(output,'scene-verification.json'),sceneRaw);fs.writeFileSync(path.join(output,'scene-comparison.json'),JSON.stringify({status:'passed',checks:8,maximumAbsoluteDifference,scope:'Independent real WASM SceneGraph / mesh / material / camera packets; hashes validated, float values compared at 3e-5 absolute + 3e-6 relative.'},null,2));
-  const {WasmGameHost}=await import(require('node:url').pathToFileURL(path.resolve(__dirname,'../../web/browser-host/game-host.mjs')).href);
+  const {WasmGameHost}=await import(require('node:url').pathToFileURL(path.resolve(runtime,'site/game-host.mjs')).href);
   const host=new WasmGameHost(m),packet={timestamp:0,width:1280,height:720,active:true,paused:false,controls:[],pointers:[]};
   host.advance(packet);host.advance({...packet,timestamp:1000,controls:[{source:0,control:'Space',value:1}]});
   const state=host.advance({...packet,timestamp:50000});assert.equal(state.shots,1);assert.equal(state.tick,3);

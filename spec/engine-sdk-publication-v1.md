@@ -20,6 +20,7 @@ pwsh -NoProfile -File eng/publish-engine-sdk.ps1
   - `builds/<UTC時刻>-<commit7>/EngineSdk/` … 公開した SDK 本体（`binary-sdk.json` を含む）。
   - `builds/<id>/publish.json`、`current.json` … commit・SDK path・`binary-sdk.json` の SHA256・公開時刻。
   - `history.jsonl` … 公開履歴（追記のみ）。
+  - `components/<名前>-<SHA-256 の先頭16桁>/` … 版間で共有する Web と Windows NativeAOT のオフライン部品。公開時に一時ディレクトリで照合してから追加する。既存部品も全件照合し、不一致なら上書きせずに止める。版の削除時に共用部品を削除しない。配置と容量は [配布契約](binary-game-sdk-v1.md#配布時の共有) を参照。
 - スクリプトは `git fetch origin engine` の後に実際の HEAD と `origin/engine` の一致を確認し、通常 `sdk build` を作業フォルダ内で実行する。許可するのは `engine` ブランチと一致する detached HEAD だけで、他の名前付きブランチは拒否する。不一致でも worktree を自動更新しない。
 - detached HEAD では `-AllowUnpushed` を必ず拒否する。従来の `engine -AllowUnpushed` は手元での確認用として維持するが、本番公開では省略する。
 - 最終候補を検証済みで、統合の tree がその候補と同一の場合は `-VerifiedCandidate <確認記録.json>` で再 Build せず公開できる。確認記録には候補の `commit`、`tree`、`sdk`、`builtIn`、`binarySdkJsonSha256` を残す。公開スクリプトは push 済み統合の第2親・tree・コピー前後の manifest を照合し、候補ファイルは削除しない。

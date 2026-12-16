@@ -84,6 +84,12 @@ $skeletonDev=$Development -and $manifest.templateId -ceq 'game-skeleton-v1'
 if($skeletonDev -and ($ShaderIteration -or $AuthoringDirectory -or $CookedDirectory -or $PreviousCookedDirectory)){throw 'GAME_DEV_RENDER_PLAN_FORMAT: skeleton development modules use AuthorShaders; external render plans require another host.'}
 if($skeletonDev){. (Join-Path $sdk 'game-product.ps1');Assert-SkeletonFixedShaders $gameRoot $sdk;Assert-SkeletonFixedHost $gameRoot $sdk;Assert-SkeletonFixedBuildInputs $gameRoot}
 if($Runtime -ceq 'Wasm' -and $binding.profileId -cnotin @('browser-host-v1','browser-scene-v1','browser-surface-v1')){throw 'This template has no WASM profile.'}
+if ($binding.profileId -like 'browser-*' -or $Runtime -ceq 'NativeAOT') {
+    . (Join-Path $sdk 'sdk-components.ps1')
+    if ($binding.profileId -like 'browser-*') { $null=Get-VerifiedSdkComponent $sdk web $binding.manifestSha256 }
+    if ($Runtime -ceq 'Wasm') { $null=Get-VerifiedSdkComponent $sdk browser-wasm $binding.manifestSha256 }
+    if ($Runtime -ceq 'NativeAOT') { $null=Get-VerifiedSdkComponent $sdk windows-native $binding.manifestSha256 }
+}
 if($Runtime -ceq 'Wasm'){
     . (Join-Path $sdk 'webgpu-environment.ps1')
     Set-WebGpuEmscriptenEnvironment $sdk $EmsdkRoot

@@ -6,7 +6,7 @@ if(Test-Path -LiteralPath $OutputDirectory){throw 'New output required'}
 $null=New-Item -ItemType Directory -Path $OutputDirectory
 $taskXml='<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><IsAotCompatible>false</IsAotCompatible><EnableDefaultCompileItems>false</EnableDefaultCompileItems></PropertyGroup><ItemGroup>'
 foreach($taskReference in @('Engine.Core','Engine.Rendering','Engine.Rendering.Vulkan','Silk.NET.Vulkan')){
-    $taskLibrary=Join-Path $SdkRoot ('lib/browser-scene/coreclr/'+$taskReference+'.dll')
+    $taskLibrary=Join-Path $SdkRoot ('lib/scene-window/coreclr/'+$taskReference+'.dll')
     if(-not(Test-Path -LiteralPath $taskLibrary)){throw ('Missing '+$taskLibrary)}
     $taskXml+='<Reference Include="'+$taskReference+'"><HintPath>'+[Security.SecurityElement]::Escape($taskLibrary)+'</HintPath></Reference>'
 }
