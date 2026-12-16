@@ -756,7 +756,7 @@ public sealed class GameShell : IDisposable
 #endif
         // Only live Three presentation consumes no state payload. Explicit SceneFrame,
         // capture, replay, probe baking and inspection retain the full state contract.
-        bool liveThree = presentation && retained is ISkeletonThreeAssets && shaderOwner.authorRenderIdentity is not null &&
+        bool liveThree = presentation && retained is ISkeletonThreeAssets &&
             draw.Probe is null && !probeActive;
         string state = liveThree ? "{}" : Inspect();
         string hash = liveThree ? emptyStateHash : Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(state)));
