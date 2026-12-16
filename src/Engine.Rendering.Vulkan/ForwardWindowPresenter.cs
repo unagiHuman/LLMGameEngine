@@ -64,7 +64,7 @@ public sealed unsafe partial class ForwardRenderer
         // importing constructor. Its failure cleanup closes pending/imported handles, so the producer
         // must not revoke those same NT handle values a second time.
         ConnectionImported(connection.Id);
-        try { return new(this, new SharedGpuPresenter(window, connection, true, presentMode, false, enableDynamicPresentModes, profileInitialization), pacing); }
+        try { return new(this, new SharedGpuPresenter(window, connection, true, presentMode, false, enableDynamicPresentModes, profileInitialization), pacing, window); }
         catch { DisconnectGpuSharing(); throw; }
     }
 }
@@ -81,6 +81,7 @@ public sealed class ForwardWindowPresenter : IDisposable
 {
     private ForwardRenderer renderer;
     private readonly SharedGpuPresenter presenter;
+    private readonly nint window;
     private readonly RenderFramePacing pacing;
     private readonly Queue<ForwardRenderer.LocalCompletion> localFrames = new(2);
     private readonly ForwardRenderer.LocalCompletion[] receipts = [new(), new()];
@@ -89,8 +90,8 @@ public sealed class ForwardWindowPresenter : IDisposable
     private bool disposed, pendingPresent;
     private string? localFrameFallback;
     private readonly bool distributionAuditRegistered;
-    internal ForwardWindowPresenter(ForwardRenderer renderer, SharedGpuPresenter presenter, RenderFramePacing pacing)
-    { this.renderer = renderer; this.presenter = presenter; this.pacing = pacing; distributionAuditRegistered=DistributionResourceAudit.Enabled; if(distributionAuditRegistered) DistributionResourceAudit.PresenterStarted(); }
+    internal ForwardWindowPresenter(ForwardRenderer renderer, SharedGpuPresenter presenter, RenderFramePacing pacing, nint window)
+    { this.renderer = renderer; this.presenter = presenter; this.pacing = pacing; this.window = window; distributionAuditRegistered=DistributionResourceAudit.Enabled; if(distributionAuditRegistered) DistributionResourceAudit.PresenterStarted(); }
 
     /// <summary>Enable collection before submitting the first frame.</summary>
     public void MeasureGpuFrames(GpuFrameStatistics statistics)
@@ -552,7 +553,11 @@ public sealed class ForwardWindowPresenter : IDisposable
         if (disposed) return;
         try
         {
-            EndPresent();
+            // Older hosts can destroy the HWND with a BeginPresent still outstanding.
+            // Retire the submitted work without acquiring another image from a lost surface.
+            if ((pendingPresent || localFrames.Count != 0) && LocalWindowNative.IsWindow(window) == 0)
+                DiscardPendingFrames();
+            else EndPresent();
             renderer.TraceLocalFramePacing(pacing.MaxFramesInFlight, localFrameFallback);
         }
         finally { presenter.Dispose(); renderer.DisconnectGpuSharing(); disposed = true; }

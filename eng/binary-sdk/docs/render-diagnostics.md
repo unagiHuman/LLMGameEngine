@@ -808,9 +808,9 @@ The renderer reports the material ID and reason once per material and reason whe
 
 ## GPU_PRESENT_EXTENT
 
-The regular windowed Forward path was given explicit render or output extents other than 1920×1080.
+The fixed Forward presentation path was given explicit render or output extents other than 1920×1080.
 
-Fix: Use the skeleton's normal presentation extent. For a lower internal resolution with authored DisplaySrgb post, use `GameShell.AuthorRenderScale`. For an offscreen explicit pipeline, set RenderPipelineSettings render and output dimensions independently.
+For window-sized capture, use `ForwardRenderer.CreateWindowPipeline(paths, settings, pipelinePaths)` with matching render and output dimensions of at least 960×540. The generated product accepts `--capture 1 --out shot.png --width 960 --height 540`. For a lower internal resolution with authored DisplaySrgb post, use `GameShell.AuthorRenderScale`.
 
 API: `Engine.Rendering.RenderPipelineSettings`, `Engine.Rendering.Vulkan.ForwardRenderer`
 

@@ -302,8 +302,9 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             }
             else if(settings is not null&&(settings.RenderWidth!=1920||settings.RenderHeight!=1080||settings.OutputWidth!=1920||settings.OutputHeight!=1080))
                 throw new RenderContractException("GPU_PRESENT_EXTENT",
-                    $"Present requires 1920x1080 render and output extents on this route; received {settings.RenderWidth}x{settings.RenderHeight} render and {settings.OutputWidth}x{settings.OutputHeight} output. " +
-                    "Keep those extents for the regular skeleton window. For lower internal resolution with an authored DisplaySrgb post, use GameShell.AuthorRenderScale.");
+                    $"The fixed GPU presentation route requires 1920x1080. Requested render={settings.RenderWidth}x{settings.RenderHeight}, output={settings.OutputWidth}x{settings.OutputHeight}. " +
+                    "For window-sized output or capture, call ForwardRenderer.CreateWindowPipeline(paths, settings, pipelinePaths) instead of CreatePipeline(..., gpuPresentation: true). " +
+                    "Use matching dimensions of at least 960x540. For lower internal resolution with an authored DisplaySrgb post, use GameShell.AuthorRenderScale.");
         }
         else { if(pipelinePaths?.PresentationUpscale is not null)throw new RenderContractException("GPU_PRESENT_UPSCALE_ONLY");settings?.Validate(); }
         var plan = pipelinePaths?.ColorPipeline;
