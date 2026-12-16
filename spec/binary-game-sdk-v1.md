@@ -4,6 +4,8 @@
 
 # 独立ゲーム用 binary SDK v1
 
+2026-12-16：既定の `sdk build` は Windows 用（`binary-sdk.json` の `browser: false`、部品は `windows-native`）。`sdk build --browser` または `export-binary-sdk.ps1 -Browser` では `browser: true` とし、従来の web、browser-wasm、windows-native の順で固定する。SSGI と自然環境の browser-surface 作例もこの指定が必要。旧版のフィールド省略を引き続き読み取る。
+
 2026-10-21：[G7 Browser Host profile](browser-host-sdk-v1.md)を追加した。`browser-host`／schema32と[既存Sceneの `browser-scene`／schema33](browser-scene-sdk-v1.md)はCoreCLR／Windows NativeAOT／NativeAOT-LLVM browser-wasmの3Runtimeに対応する。[材質・影のbrowser-surface／schema34](browser-surface-sdk-v1.md)も3Runtimeへ対応する。新profileの `binariesPathWasm` は任意の後方互換fieldで、他の既存profileにWASMを許可しない。対象templateは計33種。エンジンsource不要の新SDKと、既存gameのSDK pinは分けて扱う。
 
 2026-10-07。Windows x64 の固定ゲームテンプレートを、エンジンの source checkout に依存せず生成・Buildする配布契約。エンジンは検査済み IL DLL として配布し、ゲーム側の C# と生成コードを Compile する。AI と人間向けのエンジン source snapshot を同梱するが、ゲームの Build 入力には含めない。

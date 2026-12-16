@@ -1,9 +1,5 @@
-# Cook at SDK export; consumers load only owned binaries and shader products.
-function Export-BrowserSurfaceSdkPayload {
-    $taskSurfaceStage=Join-Path $taskEvidence 'browser-surface'
-    $taskSurfaceTool=Join-Path $taskSurfaceStage 'tool'
-    $taskSurfaceFixed=Join-Path $taskSurfaceStage 'fixed'
-    & (Join-Path $taskRoot 'eng/build-pipeline-shaders.ps1') -OutputDirectory $taskSurfaceFixed
+# These pipeline shaders and Slang inputs also serve native games.
+function Export-SdkPipelinePayload([string]$taskSurfaceFixed){
     Copy-SdkFile (Join-Path $taskSurfaceFixed 'a/effects.comp.spv') 'shaders/effects.comp.spv'
     Copy-SdkFile (Join-Path $taskSurfaceFixed 'a/fsr1-upscale.comp.spv') 'shaders/fsr1-upscale.comp.spv'
     Copy-SdkFile (Join-Path $taskSurfaceFixed 'a/nis-upscale.comp.spv') 'shaders/nis-upscale.comp.spv'
@@ -49,6 +45,19 @@ function Export-BrowserSurfaceSdkPayload {
     foreach($taskSpatial in @('amd-fidelityfx-fsr1-1.0.2','nvidia-image-scaling-1.0.3')){foreach($taskFile in @('LICENSE.md','provenance.json')){Copy-SdkFile (Join-Path $taskRoot ('third_party/'+$taskSpatial+'/'+$taskFile)) ('notices/'+$taskSpatial+'/'+$taskFile)}}
     Copy-SdkFile (Join-Path $taskSurfaceFixed 'a/hdr-alpha.frag.spv') 'shaders/hdr-alpha.frag.spv'
     Copy-SdkFile (Join-Path $taskSurfaceFixed 'a/hdr-alpha.frag.spv.reflection.json') 'shaders/hdr-alpha.frag.spv.reflection.json'
+    $taskSurfaceLock=Get-Content -LiteralPath (Join-Path $taskRoot 'eng/shader-toolchain.json') -Raw | ConvertFrom-Json
+    $taskCookPrefix='tools/surface-cook/root/'
+    $taskSurfaceLock | Add-Member -NotePropertyName sdkBinaries -NotePropertyValue $true
+    Write-SdkText ($taskCookPrefix+'eng/shader-toolchain.json') ($taskSurfaceLock | ConvertTo-Json -Depth 12)
+    foreach($taskSource in @('assets/shaders/w66-forward/forward.slang','assets/shaders/pipeline/hdr.slang','assets/shaders/pipeline/effects.slang')){Copy-SdkFile (Join-Path $taskRoot $taskSource) ($taskCookPrefix+$taskSource)}
+    foreach($taskFile in Get-ChildItem -LiteralPath (Join-Path $taskRoot '.tools/slang-2026.19/bin') -File){Copy-SdkFile $taskFile.FullName ($taskCookPrefix+'.tools/slang-2026.19/bin/'+$taskFile.Name)}
+    Copy-SdkFile (Join-Path $taskRoot '.tools/slang-2026.19/LICENSE') 'notices/slang/LICENSE'
+}
+
+# Cook at SDK export; consumers load only owned binaries and shader products.
+function Export-BrowserSurfaceSdkPayload {
+    $taskSurfaceStage=Join-Path $taskEvidence 'browser-surface'
+    $taskSurfaceTool=Join-Path $taskSurfaceStage 'tool'
     # Build-SdkCookTools prepared the RID-less locked cooker in this export.
     $taskSurfaceLock=Get-Content -LiteralPath (Join-Path $taskRoot 'eng/shader-toolchain.json') -Raw|ConvertFrom-Json
     $taskCompiler=Join-Path $taskRoot ('.tools/slang-'+$taskSurfaceLock.version+'/bin/slangc.exe')
@@ -73,10 +82,4 @@ function Export-BrowserSurfaceSdkPayload {
     # Cook host and pinned compiler are development tools, never runtime game dependencies.
     Copy-SdkFile (Join-Path $taskRoot 'eng/binary-sdk/cook-game.ps1') 'cook-game.ps1'
     foreach($taskFile in Get-ChildItem -LiteralPath $taskSurfaceTool -File){Copy-SdkFile $taskFile.FullName ('tools/surface-cook/'+$taskFile.Name)}
-    $taskCookPrefix='tools/surface-cook/root/'
-    $taskSurfaceLock | Add-Member -NotePropertyName sdkBinaries -NotePropertyValue $true
-    Write-SdkText ($taskCookPrefix+'eng/shader-toolchain.json') ($taskSurfaceLock | ConvertTo-Json -Depth 12)
-    foreach($taskSource in @('assets/shaders/w66-forward/forward.slang','assets/shaders/pipeline/hdr.slang','assets/shaders/pipeline/effects.slang')){Copy-SdkFile (Join-Path $taskRoot $taskSource) ($taskCookPrefix+$taskSource)}
-    foreach($taskFile in Get-ChildItem -LiteralPath (Join-Path $taskRoot '.tools/slang-2026.19/bin') -File){Copy-SdkFile $taskFile.FullName ($taskCookPrefix+'.tools/slang-2026.19/bin/'+$taskFile.Name)}
-    Copy-SdkFile (Join-Path $taskRoot '.tools/slang-2026.19/LICENSE') 'notices/slang/LICENSE'
 }

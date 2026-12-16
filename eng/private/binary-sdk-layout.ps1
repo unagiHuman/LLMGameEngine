@@ -46,40 +46,43 @@ function Install-SdkComponent([string]$Directory,[string]$Store,$Pin) {
     $null=Confirm-SdkComponent $Store $Pin
 }
 
-function Split-SdkComponents([string]$Sdk,[string]$Work) {
+function Split-SdkComponents([string]$Sdk,[string]$Work,[switch]$Browser) {
     $store=Get-SdkComponentStore $Sdk
     $web=Join-Path $Work 'web'
     $wasm=Join-Path $Work 'browser-wasm'
     $native=Join-Path $Work 'windows-native'
-    foreach ($dir in $wasm,$native) { $null=[IO.Directory]::CreateDirectory((Join-Path $dir 'packages')) }
-    # The logical assembly names in the search index remain stable. Verify
-    # every runtime variant before substituting a single shared HintPath.
-    $runtime='Engine.Gameplay.Browser.Runtime'
-    $shared=Join-Path $Sdk 'lib/scene-window/coreclr'
-    $null=[IO.Directory]::CreateDirectory((Join-Path $web 'lib'))
-    foreach ($ext in 'dll','xml') {
-        Copy-Item -LiteralPath (Join-Path $Sdk "lib/browser-host/coreclr/$runtime.$ext") -Destination (Join-Path $web 'lib')
-    }
-    foreach ($family in 'browser-host','browser-scene','browser-surface') {
-        $directory=Join-Path $Sdk "lib/$family"
-        foreach ($item in Get-ChildItem -LiteralPath $directory -Recurse -File) {
-            $root=if ($item.BaseName -ceq $runtime) { Join-Path $web 'lib' } else { $shared }
-            $peer=Join-Path $root $item.Name
-            if ((Get-FileHash -LiteralPath $item.FullName).Hash -cne (Get-FileHash -LiteralPath $peer).Hash) {
-                throw "SDK_BROWSER_ASSEMBLY_MISMATCH: $item"
-            }
+    $parts=if ($Browser) { $web,$wasm,$native } else { $native }
+    foreach ($dir in $parts | Where-Object { $_ -ne $web }) { $null=[IO.Directory]::CreateDirectory((Join-Path $dir 'packages')) }
+    if ($Browser) {
+        # The logical assembly names in the search index remain stable. Verify
+        # every runtime variant before substituting a single shared HintPath.
+        $runtime='Engine.Gameplay.Browser.Runtime'
+        $shared=Join-Path $Sdk 'lib/scene-window/coreclr'
+        $null=[IO.Directory]::CreateDirectory((Join-Path $web 'lib'))
+        foreach ($ext in 'dll','xml') {
+            Copy-Item -LiteralPath (Join-Path $Sdk "lib/browser-host/coreclr/$runtime.$ext") -Destination (Join-Path $web 'lib')
         }
-        Remove-Item -LiteralPath $directory -Recurse -Force
+        foreach ($family in 'browser-host','browser-scene','browser-surface') {
+            $directory=Join-Path $Sdk "lib/$family"
+            foreach ($item in Get-ChildItem -LiteralPath $directory -Recurse -File) {
+                $root=if ($item.BaseName -ceq $runtime) { Join-Path $web 'lib' } else { $shared }
+                $peer=Join-Path $root $item.Name
+                if ((Get-FileHash -LiteralPath $item.FullName).Hash -cne (Get-FileHash -LiteralPath $peer).Hash) {
+                    throw "SDK_BROWSER_ASSEMBLY_MISMATCH: $item"
+                }
+            }
+            Remove-Item -LiteralPath $directory -Recurse -Force
+        }
+        Move-Item -LiteralPath (Join-Path $Sdk 'web') -Destination $web
     }
-    Move-Item -LiteralPath (Join-Path $Sdk 'web') -Destination $web
     foreach ($item in Get-ChildItem -LiteralPath (Join-Path $Sdk 'packages') -File) {
-        if ($item.Name -match '\.ilcompiler\.llvm\.') { $dest=$wasm }
+        if ($item.Name -match '\.ilcompiler\.llvm\.') { if (!$Browser) { throw 'Unexpected Wasm package in Windows SDK.' }; $dest=$wasm }
         elseif ($item.Name -match '^microsoft\.windows\.sdk\.cpp\.|\.ilcompiler\.|\.runtime\.nativeaot\.') { $dest=$native }
         else { continue }
         Move-Item -LiteralPath $item.FullName -Destination (Join-Path $dest 'packages')
     }
     $props=[IO.File]::ReadAllText((Join-Path $PSScriptRoot '../binary-sdk/components.props'))
-    foreach ($dir in $web,$wasm,$native) {
+    foreach ($dir in $parts) {
         $name=Split-Path $dir -Leaf
         $digest=Get-SdkComponentDigest $dir
         $pin=[ordered]@{name=$name;sha256=$digest.sha256;bytes=$digest.bytes}
@@ -87,6 +90,13 @@ function Split-SdkComponents([string]$Sdk,[string]$Work) {
         $token=if ($dir -eq $web) { '@WEB@' } elseif ($dir -eq $wasm) { '@WASM@' } else { '@NATIVE@' }
         $props=$props.Replace($token,($name+'-'+$digest.sha256.Substring(0,16)))
         $pin
+    }
+    if (!$Browser) {
+        [xml]$windows=$props
+        foreach ($node in $windows.SelectNodes('//_SdkWeb | //_SdkWasm | //RestoreAdditionalProjectSources[contains(@Condition,"browser-wasm")] | //Exec[contains(@Command,"-Check web ") or contains(@Command,"-Check browser-wasm ")]')) {
+            $null=$node.ParentNode.RemoveChild($node)
+        }
+        $props=$windows.OuterXml
     }
     Write-SdkText 'build/components.props' $props
 }

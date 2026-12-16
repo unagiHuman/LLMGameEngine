@@ -82,7 +82,30 @@ function Get-SdkBuildWorkers {
     return [Math]::Max(1,[int][Math]::Min(4,[Math]::Min([Math]::Floor(($cores-1)/2),[Math]::Floor(($free-2GB)/3GB))))
 }
 
-function Build-SdkCookTools([int]$Workers){
+# Offer only checked project intermediates. The consuming MSBuild graph must
+# independently obtain the same IL key before it can skip its compiler.
+function Copy-SdkSharedIL($Bundle,[string]$Destination){
+    $null=[IO.Directory]::CreateDirectory($Destination)
+    foreach($project in $Bundle.EngineProjects){
+        $name=$project.Name
+        $statePath=Join-Path $Bundle.CacheRoot "states/a/$name.json"
+        if(![IO.File]::Exists($statePath)){continue}
+        $state=Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
+        $obj=Join-Path $Bundle.CacheRoot "a/obj/$name"
+        if($state.project -cne $project.Path -or $state.globalKey -cne $Bundle.Product.InputDiagnostics.globalKey -or
+           !(Test-EngineBuildTree $obj $state.obj)){continue}
+        $release=Join-Path $obj 'release'
+        $files=@('sdk-compile.sha256.il',"$name.dll","$name.xml","$name.pdb","refint/$name.dll")
+        if(@($files | Where-Object {![IO.File]::Exists((Join-Path $release $_))}).Count){continue}
+        $dll=$Bundle.References | Where-Object Name -CEQ $name
+        if((Get-FileHash -LiteralPath (Join-Path $release "$name.dll")).Hash -ine $dll.Sha256){continue}
+        $target=Join-Path $Destination $name
+        $null=[IO.Directory]::CreateDirectory((Join-Path $target 'refint'))
+        foreach($file in $files){[IO.File]::Copy((Join-Path $release $file),(Join-Path $target $file))}
+    }
+}
+
+function Build-SdkCookTools([int]$Workers,[switch]$Browser){
     # These locked builds differ in RID, package graph or shader defines.
     # Only intermediates persist. Every output and log belongs to this export.
     $tools=@(
@@ -93,6 +116,9 @@ function Build-SdkCookTools([int]$Workers){
         @{id='author-shader-cook';project='Engine.AuthorShaderCook';artifacts='author-shader-cook-build';output='author-shader-cook'
           options=@('-r','win-x64')}
     )
+    if(!$Browser){$tools=@($tools | Where-Object id -CNE 'surface-tool')}
+    $tools+=@(@{id='pipeline';output='pipeline'},@{id='worker';output='shader-dev-worker'})
+    $p6Key=$shaders.InputKey
     $cache=Join-Path $taskRoot '.cache/binary-sdk-compilers'
     Assert-EngineBuildDirectory $cache $taskRoot
     $null=[IO.Directory]::CreateDirectory($cache)
@@ -104,22 +130,44 @@ function Build-SdkCookTools([int]$Workers){
         if([IO.File]::Exists($receipt)){
             try{$saved=Get-Content -LiteralPath $receipt -Raw | ConvertFrom-Json}catch{}
         }
+        $verified=$false
         $generation=[Guid]::NewGuid().ToString('N')
         if($saved.key -ceq $key -and $saved.generation -cmatch '^[0-9a-f]{32}$' -and
            (Test-EngineBuildTree (Join-Path $cache $saved.generation) $saved.files)){
             $generation=$saved.generation
+            $verified=$true
         }
         $root=Join-Path $cache $generation
         $targets=Join-Path $taskRoot 'eng/private/sdk-compile.targets'
         $builds=$tools | ForEach-Object -ThrottleLimit $Workers -Parallel {
             $ErrorActionPreference='Stop'
+            if($_.id -in 'pipeline','worker'){
+                $taskRoot=$using:taskRoot
+                $log=Join-Path $using:taskEvidence ($_.id+'.log')
+                $output=Join-Path $using:taskEvidence $_.output
+                $watch=[Diagnostics.Stopwatch]::StartNew()
+                if($_.id -eq 'worker'){
+                    & (Join-Path $taskRoot 'eng/build-shader-dev-worker.ps1') -OutputDirectory $output -SdkCache *> $log
+                }else{
+                    . (Join-Path $taskRoot 'eng/private/build-product-cache.ps1')
+                    . (Join-Path $taskRoot 'eng/private/shader-build-cache.ps1')
+                    . (Join-Path $taskRoot 'eng/private/sdk-products.ps1')
+                    $product=Get-SdkPipelineProduct $using:p6Key 6> $log
+                    $null=[IO.Directory]::CreateDirectory($output)
+                    # Copy only the independently verified pipeline outputs.
+                    Copy-Item -LiteralPath (Join-Path $product.Path 'a') -Destination (Join-Path $output 'a') -Recurse
+                    "SDK pipeline cache hit: $($product.CacheHit)" | Set-Content -LiteralPath $log
+                }
+                [pscustomobject]@{tool=$_.id;exitCode=0;ms=$watch.ElapsedMilliseconds;log=$log}
+                return
+            }
             $project=Join-Path $using:taskRoot ("src/"+$_.project+"/"+$_.project+".csproj")
             $output=Join-Path $using:taskEvidence $_.output
             $log=Join-Path $using:taskEvidence ($_.id+'.log')
             $obj=Join-Path $using:root $_.artifacts
             $options=$_.options
             $watch=[Diagnostics.Stopwatch]::StartNew()
-            & $using:taskDotnet build $project -c Release @options -p:RestoreLockedMode=true --artifacts-path $obj -m:1 -nr:false -p:UseSharedCompilation=false "-p:CustomAfterMicrosoftCommonTargets=$using:targets" -o $output *> $log
+            & $using:taskDotnet build $project -c Release @options -p:RestoreLockedMode=true --artifacts-path $obj -m:1 -nr:false -p:UseSharedCompilation=false "-p:CustomAfterMicrosoftCommonTargets=$using:targets" "-p:SdkSharedIL=$using:sharedIL" "-p:SdkVerifiedObj=$using:verified" -o $output *> $log
             [pscustomobject]@{tool=$_.id;exitCode=$LASTEXITCODE;ms=$watch.ElapsedMilliseconds;log=$log}
         }
         if(@($builds).Count -ne $tools.Count){throw 'SDK tool build did not complete.'}

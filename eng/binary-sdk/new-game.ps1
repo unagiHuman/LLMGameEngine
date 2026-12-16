@@ -1,8 +1,12 @@
 #Requires -Version 7.0
 [CmdletBinding()]
 param([ValidateSet('gravity-gate','gravity-gate-development','physics-walk','physics-walk-development','physics-mutable-development-legacy-v1','physics-mutable-development-legacy-v2','physics-mutable-development','physics-mutable-controller-development','scene-game','scene-window','scene-ui','scene-audio','scene-events','scene-kit','scene-flow','scene-camera','scene-tween','scene-sprite','scene-flipbook','scene-physics2d','scene-tilemap','scene-skeletal','scene-animation-mixer','scene-animation-state','scene-navigation-npc','scene-combat','scene-spawn-wave','scene-inventory','scene-dialogue','scene-host','game-skeleton','game-three','browser-host','browser-scene','browser-surface')][string]$Template='game-skeleton',
-      [Parameter(Mandatory)][string]$Name,[string]$OutputDirectory,[string]$Dotnet,[switch]$Physics)
+      [string]$Name,[string]$OutputDirectory,[string]$Dotnet,[switch]$Physics)
 $ErrorActionPreference='Stop'
+if(($Template -like 'browser-*') -and (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'binary-sdk.json') -Raw | ConvertFrom-Json).browser -eq $false){
+    throw 'SDK_BROWSER_REQUIRED: この SDK にはブラウザ向けが入っていません。sdk build --browser で作った SDK を使ってください。'
+}
+if([string]::IsNullOrWhiteSpace($Name)){throw 'Specify -Name for the new game.'}
 $newClock=[Diagnostics.Stopwatch]::StartNew()
 # Keep dotnet first-run from appending <DOTNET_CLI_HOME>\.dotnet\tools to the user PATH (per-task homes bloat it past 32K chars).
 $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
