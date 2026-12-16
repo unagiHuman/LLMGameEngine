@@ -10,6 +10,22 @@ Space and R still trigger their usual host actions and also reach the scene. Cho
 
 Keep `ThreeSceneRules.cs` as generated. The standard host supplies input, Inspect, capture and development sessions. See the SDK's `docs/threejs-differences.md` for data limits and the default main depth prepass.
 
+## 毎フレームの確保と GC
+
+`Vector3`、`Matrix4`、`Quaternion` は参照型です。作業用の入れ物はループの外で一度作り、`mesh.getWorldPosition(target)` のように渡します。計算には値型を使い、最後に `set` で戻せます。
+
+```csharp
+var target = new THREE.Vector3();
+renderer.setAnimationLoop(ms =>
+{
+    mesh.getWorldPosition(target);
+    marker.position.set(target.toNumerics() + System.Numerics.Vector3.UnitY);
+    renderer.render(scene, camera);
+});
+```
+
+`dev-game.ps1 status` と `stats -Json` の `authorAllocations` で、同期コールバック全体の B/回と、上記 3 型・Vector2・Vector4 の生成時に標本を取った呼び出し元（ファイル、行、型）を確認できます。1 標本に複数の呼び出し元が含まれ、回数はバイト比を表しません。最初の 30 回を除き、30 回平均が 2 区間連続で 4 KiB 以上なら `THREE_FRAME_ALLOCATION` を 1 回通知します。製品は標本を取らず、`--stats` の `GAME_GC callbackBytes` を `GAME_STATS frames` で割ると B/フレームが分かります。
+
 Start with the pinned SDK's `docs/threejs-differences.md` and use `find-api.ps1 -ThreeJs ShaderMaterial` to find the authoring API.
 
 To review every view after an edit, run `dev-game.ps1 iterate -Project $game -SessionDirectory $session`. It starts the session if needed and produces the nine-view sheet and a difference image once there is a previous capture with the same layout. Use `-View 4` for a single view or `-Crop '4:800,400,320,180'` for a native-resolution crop.

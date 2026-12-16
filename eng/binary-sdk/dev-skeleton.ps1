@@ -132,6 +132,14 @@ if($PresentMode -and (!$hotCapable -or ![IO.File]::ReadAllText($(if($hostTargets
     throw 'GAME_DEV_PRESENT_MODE: regenerate or refresh the Windows game-skeleton host.'
 }
 function New-DevPath([string]$prefix){$script:sequence++;Join-Path $session ('{0}-{1:D5}' -f $prefix,$script:sequence)}
+function Publish-ActiveControl {
+    # The accepted host owns the report. A rejected replacement must not publish its samples.
+    try {
+        $path=Join-Path $session 'active-control.txt'
+        [IO.File]::WriteAllText($path+'.tmp',[IO.Path]::GetFileName($script:active.control))
+        [IO.File]::Move($path+'.tmp',$path,$true)
+    } catch {}
+}
 function Get-DevScannedFiles([switch]$Ignored) {
     $pending=[Collections.Generic.Stack[IO.DirectoryInfo]]::new()
     $pending.Push([IO.DirectoryInfo]::new($game))
@@ -750,6 +758,7 @@ try{
         Send-Host $script:active "render-resolution $script:renderWidth $script:renderHeight"
     }
     Send-Host $script:active 'resume'
+    Publish-ActiveControl
     Write-Host 'GAME_DEV_READY: send JSON lines {"command":"update","capture":"absolute.ppm","forceProcess":false}, {"command":"add-package","id":"Package.Id","version":"1.2.3","archives":["absolute.nupkg"],"capture":"absolute.ppm"}, {"command":"reset","capture":"absolute.ppm"}, {"command":"resize","width":800,"height":600}, {"command":"present-mode","mode":"Fifo"}, {"command":"render-resolution","width":1280,"height":720}, {"command":"display-inspect"}, {"command":"capture-window","path":"absolute.ppm"}, or {"command":"stop"}.'
     Publish-DevStaticTextures $textureCache (Join-Path $script:active.control 'shader-work/post-cook/validated-texels')
     if($builtHost -and $key -and $key -ceq (Get-DevHostCacheKey $accepted)){Publish-DevHostProduct $key $product}
@@ -981,6 +990,7 @@ try{
                 $captureClock.Stop()
                 if(@(Changed $checked (Get-Inputs)).Count){throw 'GAME_DEV_INPUT_CHANGED'}
                 $script:active=$candidate;$candidate=$null;$accepted=$checked;$recovered=$false
+                Publish-ActiveControl
                 $reply=@{mode='restart';tier=3;applied=$true;reason='SDK_DEV_COLD_RESTART';pid=$script:active.process.Id;retiredPid=$old.process.Id;retiredExitCode=$old.process.ExitCode;capture=$capture;buildMs=$buildClock.Elapsed.TotalMilliseconds;startMs=$startClock.Elapsed.TotalMilliseconds;captureCommandMs=$captureClock.Elapsed.TotalMilliseconds}
                 Add-DevGlslControl $script:active $reply
                 Write-Host ('GAME_DEV_RESULT '+($reply|ConvertTo-Json -Depth 12 -Compress));continue
@@ -1218,6 +1228,7 @@ try{
             $old=$script:active;Stop-Host $old
             if(-not $old.process.HasExited){throw 'GAME_DEV_RETIRE_FAILED: old process did not exit.'}
             $script:active=$candidate;$candidate=$null;$paused=$false;$accepted=$checked;$recovered=$false
+            Publish-ActiveControl
             if($old.process.ExitCode -ne 0){Write-Warning "GAME_DEV_RETIRE_FAILED: old process exited $($old.process.ExitCode); inspect resource cleanup."}
             $reply=@{mode='restart';tier=3;applied=$true;reason=$fallbackReason;setupDecision='unknown';setupReason=$fallbackReason;pid=$script:active.process.Id;frameStats=(Get-DevFrameStats $script:active);retiredPid=$old.process.Id;retiredExitCode=$old.process.ExitCode;capture=$capture;buildMs=$buildClock.Elapsed.TotalMilliseconds;startMs=$startClock.Elapsed.TotalMilliseconds;captureCommandMs=$captureClock.Elapsed.TotalMilliseconds}
             Add-DevGlslControl $script:active $reply

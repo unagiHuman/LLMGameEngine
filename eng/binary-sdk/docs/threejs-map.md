@@ -66,6 +66,9 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `Reflector` | `Engine.Three.Addons.Reflector` | 場面内の平面鏡には Reflector を使う。任意のクリップ平面の指定とは異なる。 | [C#](#example-229) |
 | **Shader** | | | |
 | `Material.alphaToCoverage` | `Engine.Three.THREE.Material.alphaToCoverage` | 既定は false。MSAA の描画先で葉などの alphaTest の縁を滑らかにする。ShaderMaterial と RawShaderMaterial は出力 alpha を使う。discard した画素は全標本を失う。画面全体には FXAAShader の pass を追加する。 | [C#](#example-230) |
+| **Three.js-style authoring** | | | |
+| `Vector2 / Vector3 / Vector4 / Quaternion / Matrix4 数値変換` | `Engine.Three.THREE.Vector3` | Engine.Three の追加。5 型の set(value) と toNumerics() は確保なしで System.Numerics の同名の値型と変換する。Matrix4 の対応先は行ベクトル形式の Matrix4x4（平行移動は M41～M43）。position などの参照は維持される。 | [C#](#example-231) |
+| `Raycaster.intersectObjects optionalTarget` | `Engine.Three.THREE.Raycaster` | Engine.Three の追加。intersectObject または intersectObjects の第 3 引数に RaycastResults を渡すと、距離順で結果を追記する。毎回 clear() し、入力配列も再利用すれば容量内で確保しない。添字と Count で読み、point、uv、face.normal は System.Numerics の値型。引数を省くと従来の独立した結果を返す。 | [C#](#example-232) |
 
 ## Lower-level engine APIs and other templates
 
@@ -3331,5 +3334,32 @@ _ = new Reflector(new THREE.PlaneGeometry(2, 2));
 using Engine.Three;
 var leaf = new THREE.MeshBasicMaterial(new() { alphaTest = .5, alphaToCoverage = true });
 _ = leaf;
+```
+
+## Example 231
+
+`Vector2 / Vector3 / Vector4 / Quaternion / Matrix4 数値変換`
+
+```csharp
+using Engine.Three;
+var obj = new THREE.Group();
+var p = obj.position.toNumerics();
+obj.position.set(p + System.Numerics.Vector3.UnitY);
+var matrix = new THREE.Matrix4().set(System.Numerics.Matrix4x4.CreateTranslation(p));
+_ = matrix.toNumerics();
+```
+
+## Example 232
+
+`Raycaster.intersectObjects optionalTarget`
+
+```csharp
+using Engine.Three;
+var caster = new THREE.Raycaster();
+var targets = new THREE.Object3D[] { new THREE.Group() };
+var hits = new THREE.RaycastResults();
+hits.clear();
+caster.intersectObjects(targets, true, hits);
+if (hits.Count != 0) _ = hits[0].point;
 ```
 
