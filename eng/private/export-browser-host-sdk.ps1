@@ -4,7 +4,7 @@ function Export-BrowserHostSdkPayload {
     $script:SdkBrowserInputs=@(Get-ChildItem -LiteralPath $taskBrowserDirectory -File|ForEach-Object{[pscustomobject]@{path=$_.FullName;sha256=(Get-FileHash -LiteralPath $_.FullName).Hash}})
     $taskBrowserStage=Join-Path $taskEvidence 'browser-host';$null=New-Item -ItemType Directory -Path $taskBrowserStage
     $taskBrowserLib=Join-Path $taskBrowserStage 'lib'
-    & $taskDotnet build (Join-Path $taskBrowserDirectory 'Engine.Gameplay.Browser.Runtime.csproj') -c Release -p:PublishAot=false -p:NuGetAudit=false -p:NuGetLockFilePath=packages.host.lock.json -p:RestoreLockedMode=true "-p:EngineProductRoot=$(Join-Path $script:SdkOutput 'lib/scene-window/coreclr')" --artifacts-path (Join-Path $taskBrowserStage 'build') -m:1 -nr:false -p:UseSharedCompilation=false -o $taskBrowserLib 2>&1|Tee-Object (Join-Path $taskBrowserStage 'build.log')
+    & $taskDotnet build (Join-Path $taskBrowserDirectory 'Engine.Gameplay.Browser.Runtime.csproj') -c Release -p:PublishAot=false -p:NuGetAudit=false -p:NuGetLockFilePath=packages.host.lock.json -p:RestoreLockedMode=true "-p:EngineProductRoot=$(Join-Path $script:SdkOutput 'lib/scene-window/coreclr')" --artifacts-path (Join-Path $taskBrowserStage 'build') -m:1 -nr:false -p:UseSharedCompilation=true -o $taskBrowserLib 2>&1|Tee-Object (Join-Path $taskBrowserStage 'build.log')
     if($LASTEXITCODE-ne0){throw 'Browser Host DLL build failed'}
     foreach($taskBrowserRuntime in @('coreclr','nativeaot','wasm')){
         foreach($taskBrowserDll in @('Engine.Core.dll','Engine.Gameplay.dll','Engine.Gameplay.Browser.Runtime.dll')){
