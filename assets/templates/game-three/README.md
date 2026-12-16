@@ -2,6 +2,8 @@
 
 Edit `AuthorShaders/ThreeScene.cs` to change this scene. Its `Create()` method builds the scene and returns the renderer. Put scene helpers in additional `.cs` files under `AuthorShaders/` so development updates and the product Cook see them.
 
+`new THREE.WebGLRenderer()` and `antialias = false` leave screen AA off. This template requests `antialias = true` for screen MSAA (normally 4×, falling back to 2× or 1×). Set `samples` on each `WebGLRenderTarget` independently, including the target passed to `EffectComposer`. To filter the image with FXAA, add `composer.addPass(new ShaderPass(PostShaders.FXAAShader))` before the output pass.
+
 Register scene input in `Create()` with `THREE.window.addEventListener("keydown", e => ...)` or `renderer.domElement.addEventListener("wheel", (THREE.WheelEvent e) => ...)`. Pointer listeners take `THREE.PointerEvent`. Use the same delegate to remove a listener.
 
 Space and R still trigger their usual host actions and also reach the scene. Choose other keys when you need an independent action.

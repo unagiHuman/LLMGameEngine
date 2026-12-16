@@ -15,7 +15,8 @@ public sealed unsafe partial class ForwardRenderer
     private bool _viewRenderPass2;
     private readonly Dictionary<ViewResolve, RenderPass> _multisampleViewPasses = [];
     private readonly Dictionary<ViewResolve, Pipeline> _multisampleViewBackgrounds = [];
-    private ViewResolve RecordingViewResolve => _recordingVolume ? _volumeView!.Resolve : _recordingRenderView?.Resolve ?? _mainResolve;
+    private ViewResolve RecordingViewResolve => _recordingVolume ? _volumeView!.Resolve :
+        _recordingOutputViewport is not null ? _mainResolve : _recordingRenderView?.Resolve ?? _mainResolve;
     private ViewResolve _mainResolve;
     private readonly Dictionary<ViewResolve, Framebuffer> _mainResolveFrames = [];
 

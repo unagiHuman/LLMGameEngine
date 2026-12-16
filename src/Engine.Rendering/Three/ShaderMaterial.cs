@@ -55,6 +55,10 @@ public static partial class THREE
         public float? displacementBound { get; init; }
     }
 
+    /// <summary>Author-provided shaders using the same typed GLSL subset and raster state as ShaderMaterial.</summary>
+    public sealed class RawShaderMaterial(ShaderMaterialParameters? parameters = null,
+        [CallerFilePath] string file = "", [CallerLineNumber] int line = 0) : ShaderMaterial(parameters, file, line);
+
     /// <summary>A named Forward shader recipe. Source and pipeline state are selected at Cook time.</summary>
     public partial class ShaderMaterial : Material
     {
@@ -437,6 +441,7 @@ public static partial class THREE
                 DepthTest = depthTest ? null : false,
                 DepthWrite = depthWrite,
                 ForceSinglePass = forceSinglePass,
+                ThreeAlphaToCoverage = alphaToCoverage,
                 ColorBlend = CaptureBlend(),
                 SortBackToFront = UsesTranslucentProgram
             }
@@ -468,6 +473,7 @@ public static partial class THREE
         internal bool PointQuad { get; init; }
         internal BillboardMaterial? Billboard { get; init; }
         internal bool DecodeBillboardMap { get; init; }
+        internal bool BillboardAlphaTest { get; init; }
         internal bool PerViewCamera { get; init; }
         /// <summary>A per-view camera of this Cook has an off-center perspective (filmOffset / setViewOffset).</summary>
         internal bool OffCenterCamera { get; init; }
@@ -565,6 +571,8 @@ public static partial class THREE
                 var fragmentSource = Material.ThreeFragmentSource(ScreenOutput.HasValue);
                 bool translucent = Material.UsesTranslucentProgram;
                 var entry = Material.CaptureBlend() is null ? Id : MaterialShaderAuthoring.UnmultipliedForwardEntryPoint(Id);
+                if (BillboardAlphaTest && Material.alphaToCoverage)
+                    entry = MaterialShaderAuthoring.ThreeBillboardCoverageMarker + entry;
                 ShaderProgram CookFragment(bool cutoutColor)
                 {
                     var graph = ThreeGlslMath.Graph();
@@ -598,6 +606,13 @@ public static partial class THREE
                     // Forward light, so keep exposure and coverage without evaluating GGX and PCF.
                     if (graph.NumericChecks == ShaderNumericChecks.ThreeGpu)
                         surface = surface with { LightingRadiance = graph.Constant(N.Vector3.Zero, ShaderSemantic.LinearColor) };
+                    // A discarded transparent fragment must not write depth, even when blending
+                    // is disabled. Carry the binary test separately from the author's alpha.
+                    if (translucent && surface.GlslCoverage is { } keep)
+                    {
+                        surface = surface with { GlslCoverage = null, BaseColor = graph.Compose(graph.Rgb(surface.BaseColor), keep) };
+                        return graph.BuildSurface(MaterialShaderAuthoring.ThreeBlendCutoutMarker + entry, surface, deviceMaterialAbi: true);
+                    }
                     return graph.BuildSurface(entry, surface, deviceMaterialAbi: true);
                 }
 

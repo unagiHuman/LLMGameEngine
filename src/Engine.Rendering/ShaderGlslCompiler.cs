@@ -598,7 +598,7 @@ public sealed partial class ShaderGlslCompiler
                         break;
                     case Jump {Value:not null} jump:foreach(var call in Calls(jump.Value))yield return call;break;
                     case Discard cut:
-                        if (!materialFragment || translucentMaterial)
+                        if (!materialFragment || translucentMaterial && !ThreeControlFlow)
                             throw Error("SHADER_GLSL_DISCARD_STAGE", cut.Span,
                                 "discard requires an opaque CompileMaterial or CompileLitMaterial fragment.");
                         if (functionName != "main") functionsWithDiscard.Add(functionName);

@@ -39,12 +39,14 @@ public sealed record RenderDeviceLimits
     public uint MaxFramebufferWidth {get;init;}
     public uint MaxFramebufferHeight {get;init;}
     public uint MaxFramebufferSamples { get; init; }
+    internal uint ThreeScreenSamples { get; init; } = 1;
     public uint MaxVaryingVectors { get; init; }
     internal Engine.Three.ThreeCapabilityProfile ThreeProfile(int anisotropy) =>
         new(MaxImageDimension2D, MaxImageDimensionCube,
             Math.Min(MaxPerStageDescriptorSamplers, MaxPerStageDescriptorSampledImages),
             MaxVertexInputAttributes, MaxFramebufferSamples, MaxUniformBufferRange / 16, MaxVaryingVectors,
-            anisotropy > 1 ? (uint)Math.Min(anisotropy, TextureSampler.MaximumAnisotropy) : 0);
+            anisotropy > 1 ? (uint)Math.Min(anisotropy, TextureSampler.MaximumAnisotropy) : 0)
+        { ScreenSamples = ThreeScreenSamples };
     public uint MaxVertexInputAttributes {get;init;}
     public uint MaxVertexInputBindings {get;init;}
     public uint MaxVertexInputBindingStride {get;init;}
@@ -157,7 +159,21 @@ public sealed unsafe partial class ForwardRenderer
                 string name = System.Runtime.InteropServices.Marshal.PtrToStringUTF8((nint)properties.DeviceName) ?? "Vulkan";
                 bool memoryBudgetSupported = SharedGpuNative.DeviceExtensions(vk, selection.Device).Contains("VK_EXT_memory_budget");
                 vk.GetPhysicalDeviceFeatures(selection.Device, out var features);
-                return (name, QueryDeviceMemory(vk, selection.Device, memoryBudgetSupported), RenderDeviceLimits.From(properties.Limits),
+                // Counts need not be contiguous. Check the images required by the
+                // Forward framebuffer (including its diagnostic variant) at Cook.
+                SampleCountFlags Supported(Format format, ImageUsageFlags usage) =>
+                    vk.GetPhysicalDeviceImageFormatProperties(selection.Device, format, ImageType.Type2D,
+                        ImageTiling.Optimal, usage, 0, out var image) == Result.Success ? image.SampleCounts : 0;
+                var counts = properties.Limits.FramebufferColorSampleCounts & properties.Limits.FramebufferDepthSampleCounts
+                    & Supported(Format.R32G32B32A32Sfloat, MultisampleColorUsage)
+                    & Supported(Format.R32Uint, MultisampleGuideUsage)
+                    & Supported(selection.Depth, MultisampleDepthUsage | ImageUsageFlags.TransientAttachmentBit);
+                var limits = RenderDeviceLimits.From(properties.Limits) with
+                {
+                    ThreeScreenSamples = (counts & SampleCountFlags.Count4Bit) != 0 ? 4u :
+                        (counts & SampleCountFlags.Count2Bit) != 0 ? 2u : 1u
+                };
+                return (name, QueryDeviceMemory(vk, selection.Device, memoryBudgetSupported), limits,
                     features.SamplerAnisotropy ? (int)properties.Limits.MaxSamplerAnisotropy : 1);
             }
             finally { vk.DestroyInstance(instance, null); }

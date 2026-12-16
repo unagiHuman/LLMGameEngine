@@ -31,6 +31,8 @@ public readonly record struct ForwardRasterState
     public bool Wireframe { get; init; }
     /// <summary>Converts fragment alpha to a sample mask in the multisampled Forward main view.</summary>
     public bool AlphaToCoverage { get; init; }
+    // Three uses the actual output alpha. The legacy masked API has a fixed .5 single-sample fallback.
+    internal bool ThreeAlphaToCoverage { get; init; }
 
     /// <summary>Run the stencil test and operations below (Three.js <c>material.stencilWrite</c>). The renderer must be created
     /// with a stencil buffer: <c>RenderPipelineSettings.Stencil</c>, in a game skeleton <c>hdr-forward stencil</c> in skeleton-render-profile.txt

@@ -22,7 +22,7 @@ API: `Engine.Three.THREE.MeshStandardMaterial`, `Engine.Three.THREE.BufferGeomet
 
 ## GPU_SKIN_MOTION_LAYOUT_REQUIRED
 
-Forward TAA cannot reproject GPU skinning or morph deformation. In `game-three`, leave `TemporalAntialiasing` unset and select FXAA with `antialias = true`. Previous deformed positions require a deferred layout with deformation motion and a compatible vertex program.
+Forward TAA cannot reproject GPU skinning or morph deformation. In `game-three`, leave `TemporalAntialiasing` unset and select screen MSAA with `antialias = true`. Previous deformed positions require a deferred layout with deformation motion and a compatible vertex program.
 
 API: `Engine.Three.THREE.SkinnedMesh`, `Engine.Three.THREE.WebGLRenderer`
 
