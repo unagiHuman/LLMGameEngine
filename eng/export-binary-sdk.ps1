@@ -1,6 +1,6 @@
 #Requires -Version 7.0
 [CmdletBinding()]
-param([string]$OutputDirectory)
+param([string]$OutputDirectory,[switch]$Browser)
 $ErrorActionPreference='Stop'
 $taskRoot=[IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
 . (Join-Path $PSScriptRoot 'private/cli-build-cache.ps1')
@@ -8,6 +8,7 @@ $taskRoot=[IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
 . (Join-Path $PSScriptRoot 'private/shader-build-cache.ps1')
 . (Join-Path $PSScriptRoot 'private/export-development-readytorun.ps1')
 . (Join-Path $PSScriptRoot 'private/sdk-build.ps1')
+. (Join-Path $PSScriptRoot 'private/sdk-products.ps1')
 $taskAdapterTokens=$null;$taskAdapterErrors=$null
 $taskAdapterAst=[Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'private/development-build-cache.ps1'),[ref]$taskAdapterTokens,[ref]$taskAdapterErrors)
 if($taskAdapterErrors.Count){throw 'Console adapter helper cannot be parsed.'}
@@ -158,13 +159,17 @@ try{
     $workers=Get-SdkBuildWorkers
     Write-Output "Preparing shared engine DLLs ($workers workers)"
     Export-SdkEngineLibraries $workers
-    Write-Output 'Preparing browser host'
-    . (Join-Path $PSScriptRoot 'private/export-browser-host-sdk.ps1')
-    Export-BrowserHostSdkPayload
-    . (Join-Path $PSScriptRoot 'private/export-browser-scene-sdk.ps1')
-    Export-BrowserSceneSdkPayload
+    $sharedIL=Join-Path $taskEvidence 'shared'
+    Copy-SdkSharedIL $script:SdkEngineBundle $sharedIL
+    if($Browser){
+        Write-Output 'Preparing browser host'
+        . (Join-Path $PSScriptRoot 'private/export-browser-host-sdk.ps1')
+        Export-BrowserHostSdkPayload
+        . (Join-Path $PSScriptRoot 'private/export-browser-scene-sdk.ps1')
+        Export-BrowserSceneSdkPayload
+    }
     Write-Output 'Preparing independent game generator'
-    $generator=Get-EngineCliProduct -Root $taskRoot -Project 'src/Engine.Gameplay.SdkGenerator/Engine.Gameplay.SdkGenerator.csproj' -Identity 'binary-sdk-generator' -Assembly 'Engine.Gameplay.SdkGenerator' -Runtime CoreCLR -SdkWorkers $workers -EvidenceDirectory (Join-Path $taskEvidence 'generator')
+    $generator=Get-EngineCliProduct -Root $taskRoot -Project 'src/Engine.Gameplay.SdkGenerator/Engine.Gameplay.SdkGenerator.csproj' -Identity 'binary-sdk-generator' -Assembly 'Engine.Gameplay.SdkGenerator' -Runtime CoreCLR -SdkWorkers $workers -SdkSharedIL $sharedIL -EvidenceDirectory (Join-Path $taskEvidence 'generator')
     if(-not(Test-EngineBuildTree $generator.Products $generator.Files)){throw 'Generator product manifest changed.'}
     foreach($file in $generator.Files){Copy-SdkFile (Join-Path $generator.Products $file.name) ('tools/generator/'+$file.name) $file.bytes $file.sha256}
     if(-not(Test-EngineBuildTree $generator.Products $generator.Files)){throw 'Generator products changed during SDK copy.'}
@@ -189,10 +194,18 @@ try{
     if($LASTEXITCODE -ne 0){throw 'Default Scene Material cook failed.'}
     foreach($file in Get-SdkFiles $sceneMaterial){Copy-SdkFile (Join-Path $sceneMaterial $file.path) ('shaders/material-default/'+$file.path)}
     Write-Output 'Preparing independent shader tools'
-    Build-SdkCookTools $workers
-    Write-Output 'Preparing browser surface'
+    Build-SdkCookTools $workers -Browser:$Browser
     . (Join-Path $PSScriptRoot 'private/export-browser-surface-sdk.ps1')
-    Export-BrowserSurfaceSdkPayload
+    Export-SdkPipelinePayload (Join-Path $taskEvidence 'pipeline')
+    if($Browser){
+        Write-Output 'Preparing browser surface'
+        Export-BrowserSurfaceSdkPayload
+    }else{
+        $alpha=Join-Path $taskEvidence 'material-alpha'
+        & $taskDotnet (Join-Path $script:SdkOutput 'tools/generator/Engine.Gameplay.SdkGenerator.dll') --prepare-alpha-material $taskRoot --output $alpha
+        if($LASTEXITCODE -ne 0){throw 'Scene alpha shader cook failed'}
+        foreach($file in Get-SdkFiles $alpha){Copy-SdkFile (Join-Path $alpha $file.path) ('shaders/material-alpha/'+$file.path)}
+    }
     # The development host and native worker live only under tools; no game profile
     # references them. Keep the compiler provenance inputs used by the existing verifier.
     Write-Output 'Preparing isolated CoreCLR shader development tools'
@@ -201,8 +214,6 @@ try{
     $authorCook=Join-Path $taskEvidence 'author-shader-cook'
     foreach($file in Get-SdkFiles $authorCook){Copy-SdkFile (Join-Path $authorCook $file.path) ('tools/author-shader-cook/'+$file.path)}
     $shaderWorker=Join-Path $taskEvidence 'shader-dev-worker'
-    & (Join-Path $PSScriptRoot 'build-shader-dev-worker.ps1') -OutputDirectory $shaderWorker
-    if($LASTEXITCODE -ne 0){throw 'Shader development worker build failed.'}
     foreach($file in Get-SdkFiles $shaderWorker){Copy-SdkFile (Join-Path $shaderWorker $file.path) ('tools/shader-dev-worker/'+$file.path)}
     Copy-SdkFile (Join-Path $taskRoot 'src/Engine.Rendering.Live.Native/slang-worker.cpp') 'tools/surface-cook/root/src/Engine.Rendering.Live.Native/slang-worker.cpp'
     foreach($name in @('PostModule.cs.txt','MaterialModule.cs.txt')){
@@ -236,6 +247,7 @@ try{
     Export-DevelopmentReadyToRun $taskDotnet $taskEvidence $bundled
     $taskProfiles=@()
     foreach($directory in @('gravity-gate','gravity-gate-development','physics-walk','physics-walk-development','physics-mutable-development-legacy-v1','physics-mutable-development-legacy-v2','physics-mutable-development','physics-mutable-controller-development','scene-game','scene-window','scene-ui','scene-audio','scene-events','scene-kit','scene-flow','scene-camera','scene-tween','scene-sprite','scene-flipbook','scene-physics2d','scene-tilemap','scene-skeletal','scene-animation-mixer','scene-animation-state','scene-navigation-npc','scene-combat','scene-spawn-wave','scene-inventory','scene-dialogue','scene-host','game-skeleton','browser-host','browser-scene','browser-surface')){
+        if(!$Browser -and $directory -like 'browser-*'){continue}
         $template=Join-Path $taskRoot ('assets/templates/'+$directory)
         $descriptor=Get-Content -LiteralPath (Join-Path $template 'sdk-template.json') -Raw | ConvertFrom-Json
         foreach($file in Get-SdkFiles $template){Copy-SdkFile (Join-Path $template $file.path) ('templates/'+$directory+'/'+$file.path)}
@@ -288,85 +300,94 @@ try{
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-game.ps1') 'new-game.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/build-failure-hints.ps1') 'build-failure-hints.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/verify-game.ps1') 'verify-game.ps1'
-    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-ssgi-game.ps1') 'new-ssgi-game.ps1'
-    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-ssgi-temporal-game.ps1') 'new-ssgi-temporal-game.ps1'
-    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-ssgi-motion-game.ps1') 'new-ssgi-motion-game.ps1'
-    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-ssgi-hiz-game.ps1') 'new-ssgi-hiz-game.ps1'
-    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-ssgi-traversal-game.ps1') 'new-ssgi-traversal-game.ps1'
-    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-ssgi-interval-game.ps1') 'new-ssgi-interval-game.ps1'
-    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-ssgi-interval-web-game.ps1') 'new-ssgi-interval-web-game.ps1'
-    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-ssgi-mesh-probe-game.ps1') 'new-ssgi-mesh-probe-game.ps1'
-    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-ssgi-mesh-importance-game.ps1') 'new-ssgi-mesh-importance-game.ps1'
-    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-ssgi-surface-filter-game.ps1') 'new-ssgi-surface-filter-game.ps1'
-    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-nature-vegetation-game.ps1') 'new-nature-vegetation-game.ps1'
-    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-nature-gpu-grass-game.ps1') 'new-nature-gpu-grass-game.ps1'
-    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-nature-gpu-grass-indirect-game.ps1') 'new-nature-gpu-grass-indirect-game.ps1'
-    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-nature-grass-quality-game.ps1') 'new-nature-grass-quality-game.ps1'
-    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-nature-grass-quality-v2-game.ps1') 'new-nature-grass-quality-v2-game.ps1'
-    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-nature-grass-quality-v3-game.ps1') 'new-nature-grass-quality-v3-game.ps1'
-    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-nature-grass-quality-v4-game.ps1') 'new-nature-grass-quality-v4-game.ps1'
-    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-nature-grass-performance-game.ps1') 'new-nature-grass-performance-game.ps1'
-    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-nature-tree-quality-v2-game.ps1') 'new-nature-tree-quality-v2-game.ps1'
-    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-nature-tree-quality-game.ps1') 'new-nature-tree-quality-game.ps1'
-    foreach($taskGpuGrassFile in @('SurfaceRecipe.cs','SceneDemo.cs','HostLab.cs','BrowserExports.cs','Verification.cs','SceneVerification.cs','Desktop.cs','Program.cs','Png.cs','verify-game.cjs','scene-profile.json','web/main.mjs','web/gpu-scene.mjs','web/index.html')){
-        Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/nature-gpu-grass/'+$taskGpuGrassFile)) ('tools/nature-gpu-grass/'+$taskGpuGrassFile)
-        Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/nature-gpu-grass-indirect/'+$taskGpuGrassFile)) ('tools/nature-gpu-grass-indirect/'+$taskGpuGrassFile)
-        Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/nature-grass-quality/'+$taskGpuGrassFile)) ('tools/nature-grass-quality/'+$taskGpuGrassFile)
-        Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/nature-grass-quality-v2/'+$taskGpuGrassFile)) ('tools/nature-grass-quality-v2/'+$taskGpuGrassFile)
-        Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/nature-grass-quality-v3/'+$taskGpuGrassFile)) ('tools/nature-grass-quality-v3/'+$taskGpuGrassFile)
-        Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/nature-grass-quality-v4/'+$taskGpuGrassFile)) ('tools/nature-grass-quality-v4/'+$taskGpuGrassFile)
-        Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/nature-grass-performance/'+$taskGpuGrassFile)) ('tools/nature-grass-performance/'+$taskGpuGrassFile)
-        Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/nature-tree-quality-v2/'+$taskGpuGrassFile)) ('tools/nature-tree-quality-v2/'+$taskGpuGrassFile)
-        Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/nature-tree-quality/'+$taskGpuGrassFile)) ('tools/nature-tree-quality/'+$taskGpuGrassFile)
-    }
-    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-nature-vegetation-transition-game.ps1') 'new-nature-vegetation-transition-game.ps1'
-    foreach($taskVegetationTransitionFile in @('SurfaceRecipe.cs','SceneDemo.cs','HostLab.cs','BrowserExports.cs','Verification.cs','SceneVerification.cs','Desktop.cs','Program.cs','Png.cs','verify-game.cjs','scene-profile.json','web/main.mjs','web/gpu-scene.mjs','web/index.html')){
-        Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/nature-vegetation-transition/'+$taskVegetationTransitionFile)) ('tools/nature-vegetation-transition/'+$taskVegetationTransitionFile)
-    }
-    foreach($taskVegetationFile in @('SurfaceRecipe.cs','SceneDemo.cs','HostLab.cs','BrowserExports.cs','Verification.cs','SceneVerification.cs','Desktop.cs','Program.cs','Png.cs','verify-game.cjs','scene-profile.json','web/main.mjs','web/gpu-scene.mjs','web/index.html')){
-        Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/nature-vegetation/'+$taskVegetationFile)) ('tools/nature-vegetation/'+$taskVegetationFile)
-    }
-    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-nature-terrain-game.ps1') 'new-nature-terrain-game.ps1'
-    foreach($taskNatureFile in @('SurfaceRecipe.cs','SceneDemo.cs','HostLab.cs','BrowserExports.cs','Verification.cs','SceneVerification.cs','Desktop.cs','Program.cs','Png.cs','verify-game.cjs','scene-profile.json','web/main.mjs','web/gpu-scene.mjs','web/index.html')){
-        Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/nature-terrain/'+$taskNatureFile)) ('tools/nature-terrain/'+$taskNatureFile)
-    }
-    foreach($ssgiFile in @('SurfaceRecipe.cs','Desktop.cs','SceneVerification.cs','SsgiVerification.cs','SceneDemo.cs','verify-game.cjs','web/main.mjs','web/gpu-scene.mjs','web/index.html')){
-        Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/ssgi-surface-filter/'+$ssgiFile)) ('tools/ssgi-surface-filter/'+$ssgiFile)
-    }
-    foreach($ssgiFile in @('SurfaceRecipe.cs','Desktop.cs','SceneVerification.cs','SsgiVerification.cs','SceneDemo.cs','verify-game.cjs','web/main.mjs','web/gpu-scene.mjs','web/index.html')){
-        Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/ssgi-mesh-importance/'+$ssgiFile)) ('tools/ssgi-mesh-importance/'+$ssgiFile)
-    }
-    foreach($ssgiFile in @('SurfaceRecipe.cs','Desktop.cs','SceneVerification.cs','SsgiVerification.cs','SceneDemo.cs','verify-game.cjs','web/main.mjs','web/gpu-scene.mjs','web/index.html')){
-        Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/ssgi-mesh-probe/'+$ssgiFile)) ('tools/ssgi-mesh-probe/'+$ssgiFile)
-    }
-    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-ssgi-importance-game.ps1') 'new-ssgi-importance-game.ps1'
-    foreach($ssgiFile in @('SurfaceRecipe.cs','Desktop.cs','SceneVerification.cs','SsgiVerification.cs','SceneDemo.cs','verify-game.cjs','web/main.mjs','web/gpu-scene.mjs','web/index.html')){
-        Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/ssgi-importance/'+$ssgiFile)) ('tools/ssgi-importance/'+$ssgiFile)
-    }
-    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-ssgi-offscreen-game.ps1') 'new-ssgi-offscreen-game.ps1'
-    foreach($ssgiFile in @('SurfaceRecipe.cs','Desktop.cs','SceneVerification.cs','SsgiVerification.cs','SceneDemo.cs','verify-game.cjs','web/main.mjs','web/gpu-scene.mjs','web/index.html')){
-        Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/ssgi-offscreen/'+$ssgiFile)) ('tools/ssgi-offscreen/'+$ssgiFile)
-    }
-    foreach($ssgiFile in @('SurfaceRecipe.cs','Desktop.cs','SceneVerification.cs','SceneDemo.cs','SsgiVerification.cs','verify-game.cjs','web/main.mjs','web/gpu-scene.mjs','web/index.html')){
-        Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/ssgi-interval-web/'+$ssgiFile)) ('tools/ssgi-interval-web/'+$ssgiFile)
-    }
-    foreach($ssgiFile in @('SurfaceRecipe.cs','Desktop.cs','SceneVerification.cs','SceneDemo.cs','SsgiVerification.cs','verify-game.cjs','web/main.mjs','web/gpu-scene.mjs','web/index.html')){
-        Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/ssgi-interval/'+$ssgiFile)) ('tools/ssgi-interval/'+$ssgiFile)
-    }
-    foreach($ssgiFile in @('SurfaceRecipe.cs','Desktop.cs','SceneDemo.cs','SceneVerification.cs','SsgiVerification.cs','verify-game.cjs','web/main.mjs','web/gpu-scene.mjs','web/index.html')){
-        Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/ssgi-traversal/'+$ssgiFile)) ('tools/ssgi-traversal/'+$ssgiFile)
-    }
-    foreach($ssgiFile in @('SurfaceRecipe.cs','Desktop.cs','SceneDemo.cs','SceneVerification.cs','SsgiVerification.cs','verify-game.cjs','web/main.mjs','web/gpu-scene.mjs','web/index.html')){
-        Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/ssgi-hiz/'+$ssgiFile)) ('tools/ssgi-hiz/'+$ssgiFile)
-    }
-    foreach($ssgiFile in @('SurfaceRecipe.cs','Desktop.cs','SceneDemo.cs','SceneVerification.cs','SsgiVerification.cs','verify-game.cjs','web/main.mjs','web/gpu-scene.mjs','web/index.html')){
-        Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/ssgi-motion/'+$ssgiFile)) ('tools/ssgi-motion/'+$ssgiFile)
-    }
-    foreach($ssgiFile in @('SurfaceRecipe.cs','Desktop.cs','SceneVerification.cs','SsgiVerification.cs','verify-game.cjs','web/main.mjs','web/gpu-scene.mjs','web/index.html')){
-        Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/ssgi-temporal/'+$ssgiFile)) ('tools/ssgi-temporal/'+$ssgiFile)
-    }
-    foreach($ssgiFile in @('SurfaceRecipe.cs','Desktop.cs','SceneVerification.cs','SsgiVerification.cs','verify-game.cjs','web/main.mjs','web/gpu-scene.mjs','web/index.html')){
-        Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/ssgi/'+$ssgiFile)) ('tools/ssgi/'+$ssgiFile)
+    if($Browser){
+        Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-ssgi-game.ps1') 'new-ssgi-game.ps1'
+        Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-ssgi-temporal-game.ps1') 'new-ssgi-temporal-game.ps1'
+        Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-ssgi-motion-game.ps1') 'new-ssgi-motion-game.ps1'
+        Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-ssgi-hiz-game.ps1') 'new-ssgi-hiz-game.ps1'
+        Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-ssgi-traversal-game.ps1') 'new-ssgi-traversal-game.ps1'
+        Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-ssgi-interval-game.ps1') 'new-ssgi-interval-game.ps1'
+        Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-ssgi-interval-web-game.ps1') 'new-ssgi-interval-web-game.ps1'
+        Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-ssgi-mesh-probe-game.ps1') 'new-ssgi-mesh-probe-game.ps1'
+        Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-ssgi-mesh-importance-game.ps1') 'new-ssgi-mesh-importance-game.ps1'
+        Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-ssgi-surface-filter-game.ps1') 'new-ssgi-surface-filter-game.ps1'
+        Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-nature-vegetation-game.ps1') 'new-nature-vegetation-game.ps1'
+        Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-nature-gpu-grass-game.ps1') 'new-nature-gpu-grass-game.ps1'
+        Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-nature-gpu-grass-indirect-game.ps1') 'new-nature-gpu-grass-indirect-game.ps1'
+        Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-nature-grass-quality-game.ps1') 'new-nature-grass-quality-game.ps1'
+        Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-nature-grass-quality-v2-game.ps1') 'new-nature-grass-quality-v2-game.ps1'
+        Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-nature-grass-quality-v3-game.ps1') 'new-nature-grass-quality-v3-game.ps1'
+        Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-nature-grass-quality-v4-game.ps1') 'new-nature-grass-quality-v4-game.ps1'
+        Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-nature-grass-performance-game.ps1') 'new-nature-grass-performance-game.ps1'
+        Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-nature-tree-quality-v2-game.ps1') 'new-nature-tree-quality-v2-game.ps1'
+        Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-nature-tree-quality-game.ps1') 'new-nature-tree-quality-game.ps1'
+        foreach($taskGpuGrassFile in @('SurfaceRecipe.cs','SceneDemo.cs','HostLab.cs','BrowserExports.cs','Verification.cs','SceneVerification.cs','Desktop.cs','Program.cs','Png.cs','verify-game.cjs','scene-profile.json','web/main.mjs','web/gpu-scene.mjs','web/index.html')){
+            Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/nature-gpu-grass/'+$taskGpuGrassFile)) ('tools/nature-gpu-grass/'+$taskGpuGrassFile)
+            Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/nature-gpu-grass-indirect/'+$taskGpuGrassFile)) ('tools/nature-gpu-grass-indirect/'+$taskGpuGrassFile)
+            Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/nature-grass-quality/'+$taskGpuGrassFile)) ('tools/nature-grass-quality/'+$taskGpuGrassFile)
+            Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/nature-grass-quality-v2/'+$taskGpuGrassFile)) ('tools/nature-grass-quality-v2/'+$taskGpuGrassFile)
+            Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/nature-grass-quality-v3/'+$taskGpuGrassFile)) ('tools/nature-grass-quality-v3/'+$taskGpuGrassFile)
+            Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/nature-grass-quality-v4/'+$taskGpuGrassFile)) ('tools/nature-grass-quality-v4/'+$taskGpuGrassFile)
+            Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/nature-grass-performance/'+$taskGpuGrassFile)) ('tools/nature-grass-performance/'+$taskGpuGrassFile)
+            Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/nature-tree-quality-v2/'+$taskGpuGrassFile)) ('tools/nature-tree-quality-v2/'+$taskGpuGrassFile)
+            Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/nature-tree-quality/'+$taskGpuGrassFile)) ('tools/nature-tree-quality/'+$taskGpuGrassFile)
+        }
+        Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-nature-vegetation-transition-game.ps1') 'new-nature-vegetation-transition-game.ps1'
+        foreach($taskVegetationTransitionFile in @('SurfaceRecipe.cs','SceneDemo.cs','HostLab.cs','BrowserExports.cs','Verification.cs','SceneVerification.cs','Desktop.cs','Program.cs','Png.cs','verify-game.cjs','scene-profile.json','web/main.mjs','web/gpu-scene.mjs','web/index.html')){
+            Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/nature-vegetation-transition/'+$taskVegetationTransitionFile)) ('tools/nature-vegetation-transition/'+$taskVegetationTransitionFile)
+        }
+        foreach($taskVegetationFile in @('SurfaceRecipe.cs','SceneDemo.cs','HostLab.cs','BrowserExports.cs','Verification.cs','SceneVerification.cs','Desktop.cs','Program.cs','Png.cs','verify-game.cjs','scene-profile.json','web/main.mjs','web/gpu-scene.mjs','web/index.html')){
+            Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/nature-vegetation/'+$taskVegetationFile)) ('tools/nature-vegetation/'+$taskVegetationFile)
+        }
+        Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-nature-terrain-game.ps1') 'new-nature-terrain-game.ps1'
+        foreach($taskNatureFile in @('SurfaceRecipe.cs','SceneDemo.cs','HostLab.cs','BrowserExports.cs','Verification.cs','SceneVerification.cs','Desktop.cs','Program.cs','Png.cs','verify-game.cjs','scene-profile.json','web/main.mjs','web/gpu-scene.mjs','web/index.html')){
+            Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/nature-terrain/'+$taskNatureFile)) ('tools/nature-terrain/'+$taskNatureFile)
+        }
+        foreach($ssgiFile in @('SurfaceRecipe.cs','Desktop.cs','SceneVerification.cs','SsgiVerification.cs','SceneDemo.cs','verify-game.cjs','web/main.mjs','web/gpu-scene.mjs','web/index.html')){
+            Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/ssgi-surface-filter/'+$ssgiFile)) ('tools/ssgi-surface-filter/'+$ssgiFile)
+        }
+        foreach($ssgiFile in @('SurfaceRecipe.cs','Desktop.cs','SceneVerification.cs','SsgiVerification.cs','SceneDemo.cs','verify-game.cjs','web/main.mjs','web/gpu-scene.mjs','web/index.html')){
+            Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/ssgi-mesh-importance/'+$ssgiFile)) ('tools/ssgi-mesh-importance/'+$ssgiFile)
+        }
+        foreach($ssgiFile in @('SurfaceRecipe.cs','Desktop.cs','SceneVerification.cs','SsgiVerification.cs','SceneDemo.cs','verify-game.cjs','web/main.mjs','web/gpu-scene.mjs','web/index.html')){
+            Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/ssgi-mesh-probe/'+$ssgiFile)) ('tools/ssgi-mesh-probe/'+$ssgiFile)
+        }
+        Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-ssgi-importance-game.ps1') 'new-ssgi-importance-game.ps1'
+        foreach($ssgiFile in @('SurfaceRecipe.cs','Desktop.cs','SceneVerification.cs','SsgiVerification.cs','SceneDemo.cs','verify-game.cjs','web/main.mjs','web/gpu-scene.mjs','web/index.html')){
+            Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/ssgi-importance/'+$ssgiFile)) ('tools/ssgi-importance/'+$ssgiFile)
+        }
+        Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/new-ssgi-offscreen-game.ps1') 'new-ssgi-offscreen-game.ps1'
+        foreach($ssgiFile in @('SurfaceRecipe.cs','Desktop.cs','SceneVerification.cs','SsgiVerification.cs','SceneDemo.cs','verify-game.cjs','web/main.mjs','web/gpu-scene.mjs','web/index.html')){
+            Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/ssgi-offscreen/'+$ssgiFile)) ('tools/ssgi-offscreen/'+$ssgiFile)
+        }
+        foreach($ssgiFile in @('SurfaceRecipe.cs','Desktop.cs','SceneVerification.cs','SceneDemo.cs','SsgiVerification.cs','verify-game.cjs','web/main.mjs','web/gpu-scene.mjs','web/index.html')){
+            Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/ssgi-interval-web/'+$ssgiFile)) ('tools/ssgi-interval-web/'+$ssgiFile)
+        }
+        foreach($ssgiFile in @('SurfaceRecipe.cs','Desktop.cs','SceneVerification.cs','SceneDemo.cs','SsgiVerification.cs','verify-game.cjs','web/main.mjs','web/gpu-scene.mjs','web/index.html')){
+            Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/ssgi-interval/'+$ssgiFile)) ('tools/ssgi-interval/'+$ssgiFile)
+        }
+        foreach($ssgiFile in @('SurfaceRecipe.cs','Desktop.cs','SceneDemo.cs','SceneVerification.cs','SsgiVerification.cs','verify-game.cjs','web/main.mjs','web/gpu-scene.mjs','web/index.html')){
+            Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/ssgi-traversal/'+$ssgiFile)) ('tools/ssgi-traversal/'+$ssgiFile)
+        }
+        foreach($ssgiFile in @('SurfaceRecipe.cs','Desktop.cs','SceneDemo.cs','SceneVerification.cs','SsgiVerification.cs','verify-game.cjs','web/main.mjs','web/gpu-scene.mjs','web/index.html')){
+            Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/ssgi-hiz/'+$ssgiFile)) ('tools/ssgi-hiz/'+$ssgiFile)
+        }
+        foreach($ssgiFile in @('SurfaceRecipe.cs','Desktop.cs','SceneDemo.cs','SceneVerification.cs','SsgiVerification.cs','verify-game.cjs','web/main.mjs','web/gpu-scene.mjs','web/index.html')){
+            Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/ssgi-motion/'+$ssgiFile)) ('tools/ssgi-motion/'+$ssgiFile)
+        }
+        foreach($ssgiFile in @('SurfaceRecipe.cs','Desktop.cs','SceneVerification.cs','SsgiVerification.cs','verify-game.cjs','web/main.mjs','web/gpu-scene.mjs','web/index.html')){
+            Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/ssgi-temporal/'+$ssgiFile)) ('tools/ssgi-temporal/'+$ssgiFile)
+        }
+        foreach($ssgiFile in @('SurfaceRecipe.cs','Desktop.cs','SceneVerification.cs','SsgiVerification.cs','verify-game.cjs','web/main.mjs','web/gpu-scene.mjs','web/index.html')){
+            Copy-SdkFile (Join-Path $taskRoot ('assets/showcase/ssgi/'+$ssgiFile)) ('tools/ssgi/'+$ssgiFile)
+        }
+    }else{
+        # Keep command names available even without their presets or mandatory parameters.
+        $unavailable="throw 'SDK_BROWSER_REQUIRED: この SDK にはブラウザ向けが入っていません。sdk build --browser で作った SDK を使ってください。'"
+        foreach($entry in Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'binary-sdk') -File -Filter 'new-*-game.ps1'){
+            if($entry.Name -match '^new-(ssgi|nature)-'){Write-SdkText $entry.Name $unavailable}
+        }
+        foreach($entry in 'cook-game.ps1','publish-browser-game.ps1'){Write-SdkText $entry $unavailable}
     }
     foreach($example in Get-SdkFiles (Join-Path $PSScriptRoot 'binary-sdk/examples')){
         Copy-SdkFile (Join-Path $PSScriptRoot ('binary-sdk/examples/'+$example.path)) ('examples/'+$example.path)
@@ -384,7 +405,12 @@ try{
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/capture-review.ps1') 'capture-review.ps1'
     Copy-SdkFile (Join-Path $taskRoot 'src/Engine.Gameplay.Scene/CaptureReview.cs') 'capture-review-core.cs'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/verify-api-search.ps1') 'verify-api-search.ps1'
-    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/QUICKSTART.md') 'QUICKSTART.md'
+    $quick=Join-Path $PSScriptRoot 'binary-sdk/QUICKSTART.md'
+    if($Browser){Copy-SdkFile $quick 'QUICKSTART.md'}else{
+        $browserNote='This Windows SDK omits browser-host, browser-scene, browser-surface, Wasm, Surface Cook and the SSGI and nature presets. For these features use an SDK built with `pwsh -File eng/engine.ps1 sdk build --browser`.'
+        $guide=[IO.File]::ReadAllText($quick) -replace ' `browser-surface` supports [^\r\n]+',''
+        Write-SdkText 'QUICKSTART.md' ($browserNote+"`n`n"+$guide)
+    }
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/game-product.ps1') 'game-product.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/build-game.ps1') 'build-game.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/command-output.ps1') 'command-output.ps1'
@@ -420,7 +446,7 @@ try{
     Copy-SdkFile (Join-Path $taskRoot 'src/Engine.Rendering/Fonts/OFL.txt') 'notices/lato/OFL.txt'
     Write-SdkText 'THIRD-PARTY-NOTICES.md' "# Third-party payloads`n`nThe package archives in packages/ retain their original vendor license and notice files. Engine runtime dependencies include Silk.NET and its package dependencies. Roslyn DLLs and satellites come from the fixed .NET SDK; the SDK license and third-party notices are in notices/dotnet/. .NET and Visual Studio installations remain external prerequisites.`n"
     Write-SdkText 'NuGet.Config' '<?xml version="1.0" encoding="utf-8"?><configuration><packageSources><clear /><add key="sdk" value="packages" /></packageSources></configuration>'
-    Write-SdkText 'README.md' @'
+    $readme=@'
 # Engine binary SDK (Windows x64 / Browser Host)
 
 Start with [QUICKSTART](QUICKSTART.md). Find [examples by purpose](docs/examples-by-purpose.md), [render performance](docs/render-performance.md), [local iteration](docs/fast-edit-and-delivery.md), and the [distribution checklist](docs/distribution-checklist.md).
@@ -470,6 +496,11 @@ When relocating this SDK, copy the matching components next to it under componen
 
 The binary manifest fixes payload lengths and SHA256. Each generated game pins its exact binary manifest. Changing SDK version requires explicit regeneration/rebinding. .NET/MSVC installations and expanded consumer NuGet caches remain external prerequisites. Existing source-checkout Console / ProjectCli.Open integration is a separate path; this SDK supplies independent generation, build and standalone game execution.
 '@
+    if(!$Browser){
+        $readme=$readme.Replace('Windows x64 / Browser Host','Windows x64').Replace(' Browser profiles use web and Wasm also needs browser-wasm.','')
+        $readme=$readme.Substring(0,$readme.IndexOf('G7 SSGI preset:'))+$browserNote+"`n`n"+$readme.Substring($readme.IndexOf('G7 shared Host:'))
+    }
+    Write-SdkText 'README.md' $readme
     # Hash source inputs for provenance, but never distribute engine source snapshots.
     $sourcePaths=@(Get-SdkReferencePaths $taskRoot | Sort-Object -CaseSensitive)
     $taskSourceFiles=@(foreach($source in $sourcePaths){
@@ -503,9 +534,9 @@ The binary manifest fixes payload lengths and SHA256. Each generated game pins i
         if ([IO.File]::Exists([IO.Path]::ChangeExtension($sidecar.FullName,'.dll'))) { [IO.File]::Delete($sidecar.FullName) }
     }
     . (Join-Path $PSScriptRoot 'private/binary-sdk-layout.ps1')
-    $components=@(Split-SdkComponents $script:SdkOutput (Join-Path $taskEvidence 'components'))
+    $components=@(Split-SdkComponents $script:SdkOutput (Join-Path $taskEvidence 'components') -Browser:$Browser)
     $files=@(Get-SdkFiles $script:SdkOutput | Where-Object {-not $_.path.StartsWith('sources/',[StringComparison]::Ordinal)})
-    $manifest=[ordered]@{schemaVersion=1;contract='engine-binary-sdk-v1';sdkVersion='10.0.403';targetFramework='net10.0';runtimeIdentifier='win-x64';sourceRevision=$taskRevision;sourceFingerprint=$taskSourceKey;sourcesPath='sources';sourceManifestPath=$null;fixedShaderContract=2;profiles=$taskProfiles;files=$files;components=$components}
+    $manifest=[ordered]@{schemaVersion=1;contract='engine-binary-sdk-v1';sdkVersion='10.0.403';targetFramework='net10.0';runtimeIdentifier='win-x64';sourceRevision=$taskRevision;sourceFingerprint=$taskSourceKey;sourcesPath='sources';sourceManifestPath=$null;fixedShaderContract=2;browser=[bool]$Browser;profiles=$taskProfiles;files=$files;components=$components}
     $bytes=Join-SdkPayloadFiles $script:SdkOutput $files
     Write-SdkText 'binary-sdk.json' ($manifest | ConvertTo-Json -Depth 12)
     Assert-SdkSize $script:SdkOutput $bytes $components

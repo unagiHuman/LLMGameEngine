@@ -4,9 +4,9 @@
 
 # エンジンとゲームのビルド操作
 
-G7の `browser-scene`／schema33は、既存Scene Graph／Primitive／Texture・ForwardSceneをCoreCLR／NativeAOTのWindows表示とLLVM WASM／WebGPUへ接続する。通常SDKから `-Template browser-scene` で生成し、同じ `build-game.ps1 -Runtime CoreCLR|NativeAOT|Wasm` を使う。詳しくは[Scene Web SDK契約](browser-scene-sdk-v1.md)。
+G7の `browser-scene`／schema33は、既存Scene Graph／Primitive／Texture・ForwardSceneをCoreCLR／NativeAOTのWindows表示とLLVM WASM／WebGPUへ接続する。`sdk build --browser` で作った SDK から `-Template browser-scene` で生成し、同じ `build-game.ps1 -Runtime CoreCLR|NativeAOT|Wasm` を使う。詳しくは[Scene Web SDK契約](browser-scene-sdk-v1.md)。
 
-G7の `browser-host` templateは、同じ生成gameに `-Runtime CoreCLR`／`NativeAOT`／`Wasm` を指定できる。Wasmには外部の固定Emscripten3.1.56を `-EmsdkRoot <path>` で渡す。LLVM packageとengineの3DLL、入力／音声JSはSDK内にあり、gameはengine sourceをCompileしない。通常の `eng/engine.ps1 sdk build` に含まれる。詳しくは[Web SDK契約](browser-host-sdk-v1.md)。既存30templateのWASM対応を意味しない。
+G7の `browser-host` templateは、同じ生成gameに `-Runtime CoreCLR`／`NativeAOT`／`Wasm` を指定できる。Wasmには外部の固定Emscripten3.1.56を `-EmsdkRoot <path>` で渡す。LLVM packageとengineの3DLL、入力／音声JSはSDK内にあり、gameはengine sourceをCompileしない。`eng/engine.ps1 sdk build --browser` で追加する。詳しくは[Web SDK契約](browser-host-sdk-v1.md)。既存30templateのWASM対応を意味しない。
 
 人が通常覚える入口を「SDK準備／SDK Build」「ゲーム生成」「ゲームBuild」にまとめる。低水準のcache、MSBuild、manifest検査は既存の仕組みで維持する。
 
@@ -29,6 +29,8 @@ pwsh -File eng/engine.ps1 sdk build
 ```
 
 エンジン変更がなければ受理済み製品を再利用する。出力は `artifacts/binary-sdk/EngineSdk-*` に自動採番し、最後に絶対pathを表示する。このdirを配布先で `EngineSdk` として置ける。既存SDKの更新・上書きは行わない。固定の新規出力が必要なら `sdk build --output <path>` を指定する。相対pathはcaller cwd基準で、Source workspace内に限る。
+
+既定は Windows 用。ブラウザの 3 雛形・Wasm、browser-surface を使う SSGI と自然環境の作例も必要なら `pwsh -File eng/engine.ps1 sdk build --browser` を使う。Windows でこれらの作例を動かす場合も同じ。収録状況は `binary-sdk.json` の `browser` で確認できる。
 
 ここで作るのはGravity／Physics／Scene／Scene Windowの対応profile用エンジンIL、生成tool、依存packageと固定Shader。Scene profileは[scene-game template](scene-game-sdk-v1.md)とversion2 default Materialを含み、[scene-window](scene-window-sdk-v1.md)は汎用操作Window／Input／Free Cameraを同梱する。全Engine project／全Targetを一括Build・認証する入口ではない。通常CLIとConsoleのtoolsは、それぞれの起動入口で必要時に自動Buildする。
 

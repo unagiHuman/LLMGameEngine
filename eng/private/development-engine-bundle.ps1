@@ -374,7 +374,7 @@ function Get-DevelopmentEngineProduct([string]$taskRoot,$taskDefinition,[string]
             }
         }
         $taskSuccess=$true
-        [pscustomobject]@{Project=$taskProject;InputKey=$taskProduct.InputKey;Products=$taskProduct.Products;Files=$taskProduct.Files;CacheHit=$taskProduct.CacheHit;Streams=@($taskStreams.Values);PackageProof=$taskPackageProof;EngineProjects=$taskDefinition.Projects;References=$taskReferences.ToArray();Sidecars=$taskSidecars.ToArray();Packages=$taskDefinition.Packages;DirectReferences=$taskDefinition.Direct;OriginalDirectNames=$taskDefinition.AllDirect;AllowedLockProjects=$taskDefinition.LockProjects;Proof=$taskProof;Runtime=$Runtime;RestoreMode=$RestoreMode;Product=$taskProduct;Contract='fixed-profile-CoreCLR-IL-whole-locked-engine-packages-selected-SDK-tools-v1'}
+        [pscustomobject]@{Project=$taskProject;CacheRoot=$taskCache;InputKey=$taskProduct.InputKey;Products=$taskProduct.Products;Files=$taskProduct.Files;CacheHit=$taskProduct.CacheHit;Streams=@($taskStreams.Values);PackageProof=$taskPackageProof;EngineProjects=$taskDefinition.Projects;References=$taskReferences.ToArray();Sidecars=$taskSidecars.ToArray();Packages=$taskDefinition.Packages;DirectReferences=$taskDefinition.Direct;OriginalDirectNames=$taskDefinition.AllDirect;AllowedLockProjects=$taskDefinition.LockProjects;Proof=$taskProof;Runtime=$Runtime;RestoreMode=$RestoreMode;Product=$taskProduct;Contract='fixed-profile-CoreCLR-IL-whole-locked-engine-packages-selected-SDK-tools-v1'}
     }finally{
         if($null -ne $taskLock){$taskLock.Dispose()}
         if(-not $taskSuccess){foreach($taskStream in $taskStreams.Values){$taskStream.Dispose()}}

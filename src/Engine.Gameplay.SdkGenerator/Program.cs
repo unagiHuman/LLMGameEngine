@@ -43,6 +43,15 @@ public static class Program
                 Engine.Rendering.Vulkan.ShaderReleaseGuard.VerifyZip(Arg(args,"--verify-release-shader-zip"));
                 return 0;
             }
+            if(args.Contains("--prepare-alpha-material",StringComparer.Ordinal))
+            {
+                ValidateBinaryArguments(args,["--prepare-alpha-material","--output"]);
+                using var cooker = new Engine.Rendering.Vulkan.ShaderDevelopmentCooker(Arg(args,"--prepare-alpha-material"), Arg(args,"--output") + "-cache");
+                var package = cooker.CookMaterial(Engine.Rendering.MaterialShaderAuthoring.StraightAlphaFragment()).Package;
+                string output = Directory.CreateDirectory(Arg(args,"--output")).FullName;
+                foreach (var file in package.ExportFiles()) File.WriteAllBytes(Path.Combine(output, file.Key), file.Value);
+                return 0;
+            }
             if(args.Contains("--prepare-scene-material",StringComparer.Ordinal))
             {
                 ValidateBinaryArguments(args,["--prepare-scene-material","--output"]);

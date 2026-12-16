@@ -56,6 +56,7 @@ function Get-VerifiedSdkComponent([string]$Sdk,[string]$Name,[string]$ExpectedHa
         throw 'SDK_BINARY_MANIFEST_HASH'
     }
     $manifest=[Text.Encoding]::UTF8.GetString($bytes) | ConvertFrom-Json
+    if ($Name -in 'web','browser-wasm' -and $manifest.browser -eq $false) { throw 'SDK_BROWSER_REQUIRED: この SDK にはブラウザ向けが入っていません。sdk build --browser で作った SDK を使ってください。' }
     $pin=@($manifest.components | Where-Object name -CEQ $Name)
     if ($pin.Count -ne 1) { throw "SDK_COMPONENT_PIN: $Name" }
     Confirm-SdkComponent (Get-SdkComponentStore $Sdk) $pin[0]
