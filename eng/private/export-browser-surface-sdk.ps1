@@ -49,9 +49,7 @@ function Export-BrowserSurfaceSdkPayload {
     foreach($taskSpatial in @('amd-fidelityfx-fsr1-1.0.2','nvidia-image-scaling-1.0.3')){foreach($taskFile in @('LICENSE.md','provenance.json')){Copy-SdkFile (Join-Path $taskRoot ('third_party/'+$taskSpatial+'/'+$taskFile)) ('notices/'+$taskSpatial+'/'+$taskFile)}}
     Copy-SdkFile (Join-Path $taskSurfaceFixed 'a/hdr-alpha.frag.spv') 'shaders/hdr-alpha.frag.spv'
     Copy-SdkFile (Join-Path $taskSurfaceFixed 'a/hdr-alpha.frag.spv.reflection.json') 'shaders/hdr-alpha.frag.spv.reflection.json'
-    # Select the RID-less Cook locks for the entire project closure, preserving the normal AOT locks.
-    & $taskDotnet build (Join-Path $taskRoot 'src/Engine.Rendering.WebGpu.Tool/Engine.Rendering.WebGpu.Tool.csproj') -c Release -p:PublishAot=false -p:NuGetAudit=false -p:NuGetLockFilePath=packages.webgpu-cook.lock.json -p:RestoreLockedMode=true --artifacts-path (Join-Path $taskSurfaceStage 'build') -m:1 -nr:false -p:UseSharedCompilation=false -o $taskSurfaceTool 2>&1|Tee-Object (Join-Path $taskEvidence 'surface-tool.log')
-    if($LASTEXITCODE-ne0){throw 'Surface SDK cooker build failed'}
+    # Build-SdkCookTools prepared the RID-less locked cooker in this export.
     $taskSurfaceLock=Get-Content -LiteralPath (Join-Path $taskRoot 'eng/shader-toolchain.json') -Raw|ConvertFrom-Json
     $taskCompiler=Join-Path $taskRoot ('.tools/slang-'+$taskSurfaceLock.version+'/bin/slangc.exe')
     if(-not$taskCompiler){throw 'Pinned shader compiler missing'}

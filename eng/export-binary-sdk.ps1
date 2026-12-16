@@ -7,6 +7,7 @@ $taskRoot=[IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
 . (Join-Path $PSScriptRoot 'private/development-engine-bundle.ps1')
 . (Join-Path $PSScriptRoot 'private/shader-build-cache.ps1')
 . (Join-Path $PSScriptRoot 'private/export-development-readytorun.ps1')
+. (Join-Path $PSScriptRoot 'private/sdk-build.ps1')
 $taskAdapterTokens=$null;$taskAdapterErrors=$null
 $taskAdapterAst=[Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'private/development-build-cache.ps1'),[ref]$taskAdapterTokens,[ref]$taskAdapterErrors)
 if($taskAdapterErrors.Count){throw 'Console adapter helper cannot be parsed.'}
@@ -139,60 +140,42 @@ foreach($name in @('NuGet.Common','NuGet.Versioning','NuGet.Frameworks','NuGet.P
     $null=[Reflection.Assembly]::LoadFrom($path)
     $taskNugetTools+=@([pscustomobject]@{path=$path;sha256=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()})
 }
-$taskEnvironment=@{};foreach($name in @('DOTNET_CLI_HOME','NUGET_PACKAGES','NUGET_HTTP_CACHE_PATH','NUGET_SCRATCH','NUGET_PLUGINS_CACHE_PATH')){$taskEnvironment[$name]=[Environment]::GetEnvironmentVariable($name,'Process')}
+$taskEnvironment=@{};foreach($name in @('DOTNET_CLI_HOME','NUGET_PACKAGES','NUGET_HTTP_CACHE_PATH','NUGET_SCRATCH','NUGET_PLUGINS_CACHE_PATH','ENGINE_SDK_BUILD_INPUT')){$taskEnvironment[$name]=[Environment]::GetEnvironmentVariable($name,'Process')}
 $taskReport=[ordered]@{schemaVersion=1;status='failed';output=$script:SdkOutput;nugetContentHashTools=$taskNugetTools;bundles=@();packages=@();sourceFiles=0;diagnostic=$null}
 $script:SdkPackages=@{}
 try{
     $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
     $env:DOTNET_CLI_HOME=Join-Path $taskRoot '.cache/dotnet-home';$env:NUGET_PACKAGES=Join-Path $taskRoot '.cache/nuget/packages'
     $env:NUGET_HTTP_CACHE_PATH=Join-Path $taskRoot '.cache/nuget/http';$env:NUGET_SCRATCH=Join-Path $taskRoot '.cache/nuget/scratch';$env:NUGET_PLUGINS_CACHE_PATH=Join-Path $taskRoot '.cache/nuget/plugins'
-    $taskBundles=@{}
-    foreach($family in @('gravity','physics','scene','scene-window')){
-        $sample=if($family -ceq 'gravity'){'Samples.GravityGate'}elseif($family -ceq 'physics'){'Samples.PhysicsWalk'}elseif($family -ceq 'scene'){'Samples.Scene'}else{'Samples.SceneWindow'}
-        $projectDirectory=Join-Path $taskRoot ('src/'+$sample)
-        foreach($runtime in @('CoreCLR','NativeAOT')){
-            Write-Output ('Preparing '+$family+' '+$runtime+' engine DLLs')
-            [xml]$xml=Get-Content -LiteralPath (Join-Path $projectDirectory ($sample+'.csproj')) -Raw
-            foreach($reference in $xml.SelectNodes('//ProjectReference')){$reference.SetAttribute('Include',[IO.Path]::GetFullPath((Join-Path $projectDirectory ([string]$reference.Include))))}
-            $mirror=Join-Path $taskRoot ('.cache/binary-sdk-build/'+$family+'-'+$runtime)
-            $null=[IO.Directory]::CreateDirectory($mirror)
-            $bundle=Get-DevelopmentEngineBundle -Root $taskRoot -Xml $xml -MirrorDirectory $mirror -Runtime $runtime -RestoreMode PrivateOffline -EvidenceDirectory (Join-Path $taskEvidence ($family+'-'+$runtime))
-            try{
-                if(-not(Test-EngineBuildTree $bundle.Products $bundle.Files)){throw 'Engine bundle differs from its accepted product manifest.'}
-                $name=if($runtime -ceq 'CoreCLR'){'coreclr'}else{'nativeaot'}
-                foreach($file in $bundle.Files){
-                    if($file.name -match '^Engine\.GameBundle\.'){continue}
-                    Copy-SdkFile (Join-Path $bundle.Products $file.name) ('lib/'+$family+'/'+$name+'/'+$file.name) $file.bytes $file.sha256
-                }
-                if(-not(Test-EngineBuildTree $bundle.Products $bundle.Files)){throw 'Engine bundle changed during SDK copy.'}
-                Test-DevelopmentEngineBundleCurrent -Root $taskRoot -Bundle $bundle
-                $taskBundles[$family+'-'+$runtime]=$bundle
-                $taskReport.bundles+=@([ordered]@{family=$family;runtime=$runtime;inputKey=$bundle.InputKey;cacheHit=$bundle.CacheHit;projects=@($bundle.EngineProjects.Name)})
-                foreach($p in $bundle.EngineProjects){Add-SdkPackagesFromLock $p.Lock}
-            }finally{foreach($stream in $bundle.Streams){$stream.Dispose()}}
-        }
-        Write-SdkFamilyProps $family $taskBundles[$family+'-CoreCLR'] $taskBundles[$family+'-NativeAOT']
-        foreach($lock in @('packages.development-coreclr.lock.json','packages.development-native.lock.json')){Add-SdkPackagesFromLock (Join-Path $projectDirectory $lock)}
-    }
+    # InformationalVersion and SourceLink both consume HEAD. Include it and
+    # the SDK-specific build policy in the existing environment fingerprint.
+    $revision=(& git -c 'safe.directory=*' -C $taskRoot rev-parse HEAD).Trim()
+    if($LASTEXITCODE -ne 0){throw 'Source revision cannot be read.'}
+    $env:ENGINE_SDK_BUILD_INPUT=Get-EngineBuildFileKey @(
+        (Join-Path $PSScriptRoot 'private/sdk-compile.targets'),
+        (Join-Path $PSScriptRoot 'private/sdk-build.ps1')
+    ) $revision
+    $workers=Get-SdkBuildWorkers
+    Write-Output "Preparing shared engine DLLs ($workers workers)"
+    Export-SdkEngineLibraries $workers
+    Write-Output 'Preparing browser host'
     . (Join-Path $PSScriptRoot 'private/export-browser-host-sdk.ps1')
     Export-BrowserHostSdkPayload
     . (Join-Path $PSScriptRoot 'private/export-browser-scene-sdk.ps1')
     Export-BrowserSceneSdkPayload
     Write-Output 'Preparing independent game generator'
-    $generator=Get-EngineCliProduct -Root $taskRoot -Project 'src/Engine.Gameplay.SdkGenerator/Engine.Gameplay.SdkGenerator.csproj' -Identity 'binary-sdk-generator' -Assembly 'Engine.Gameplay.SdkGenerator' -Runtime CoreCLR -EvidenceDirectory (Join-Path $taskEvidence 'generator')
+    $generator=Get-EngineCliProduct -Root $taskRoot -Project 'src/Engine.Gameplay.SdkGenerator/Engine.Gameplay.SdkGenerator.csproj' -Identity 'binary-sdk-generator' -Assembly 'Engine.Gameplay.SdkGenerator' -Runtime CoreCLR -SdkWorkers $workers -EvidenceDirectory (Join-Path $taskEvidence 'generator')
     if(-not(Test-EngineBuildTree $generator.Products $generator.Files)){throw 'Generator product manifest changed.'}
     foreach($file in $generator.Files){Copy-SdkFile (Join-Path $generator.Products $file.name) ('tools/generator/'+$file.name) $file.bytes $file.sha256}
     if(-not(Test-EngineBuildTree $generator.Products $generator.Files)){throw 'Generator products changed during SDK copy.'}
     Write-Output 'Preparing CoreCLR-only skeleton development compiler'
-    $skeletonCache=Join-Path $taskRoot ('artifacts/sdc/'+[Guid]::NewGuid().ToString('N').Substring(0,8))
-    if(Test-Path -LiteralPath $skeletonCache){throw 'Skeleton compiler cache output must be new.'}
+    $skeletonCache=Join-Path $taskRoot '.cache/sdk/sdc/current'
     $skeletonCompiler=Get-EngineCliProduct -Root $taskRoot -Project 'src/Engine.SkeletonDevelopment/Engine.SkeletonDevelopment.csproj' -Identity 'skeleton-development' -Assembly 'Engine.SkeletonDevelopment' -Runtime CoreCLR -GameDevelopment -RequireSupported -CompactPaths -MaximumCompilerPathLength 260 -SingleProcess -CacheDirectory $skeletonCache -EvidenceDirectory (Join-Path $taskEvidence 'skeleton-development')
     if(-not(Test-EngineBuildTree $skeletonCompiler.Products $skeletonCompiler.Files)){throw 'Skeleton compiler product manifest changed.'}
     foreach($file in $skeletonCompiler.Files){Copy-SdkFile (Join-Path $skeletonCompiler.Products $file.name) ('tools/skeleton-development/'+$file.name) $file.bytes $file.sha256}
     if(-not(Test-EngineBuildTree $skeletonCompiler.Products $skeletonCompiler.Files)){throw 'Skeleton compiler products changed during SDK copy.'}
     Write-Output 'Preparing CoreCLR-only skeleton build server'
-    $skeletonBuildCache=Join-Path $taskRoot ('artifacts/sbs/'+[Guid]::NewGuid().ToString('N').Substring(0,8))
-    if(Test-Path -LiteralPath $skeletonBuildCache){throw 'Skeleton build server cache output must be new.'}
+    $skeletonBuildCache=Join-Path $taskRoot '.cache/sdk/sbs/current'
     $skeletonBuild=Get-EngineCliProduct -Root $taskRoot -Project 'src/Engine.SkeletonBuildServer/Engine.SkeletonBuildServer.csproj' -Identity 'skeleton-build-server' -Assembly 'Engine.SkeletonBuildServer' -Runtime CoreCLR -GameDevelopment -RequireSupported -CompactPaths -MaximumCompilerPathLength 260 -SingleProcess -CacheDirectory $skeletonBuildCache -EvidenceDirectory (Join-Path $taskEvidence 'skeleton-build-server')
     if(-not(Test-EngineBuildTree $skeletonBuild.Products $skeletonBuild.Files)){throw 'Skeleton build server product manifest changed.'}
     foreach($file in $skeletonBuild.Files){Copy-SdkFile (Join-Path $skeletonBuild.Products $file.name) ('tools/skeleton-build-server/'+$file.name) $file.bytes $file.sha256}
@@ -205,18 +188,17 @@ try{
     & $taskDotnet (Join-Path $script:SdkOutput 'tools/generator/Engine.Gameplay.SdkGenerator.dll') --prepare-scene-material $taskRoot --output $sceneMaterial
     if($LASTEXITCODE -ne 0){throw 'Default Scene Material cook failed.'}
     foreach($file in Get-SdkFiles $sceneMaterial){Copy-SdkFile (Join-Path $sceneMaterial $file.path) ('shaders/material-default/'+$file.path)}
+    Write-Output 'Preparing independent shader tools'
+    Build-SdkCookTools $workers
+    Write-Output 'Preparing browser surface'
     . (Join-Path $PSScriptRoot 'private/export-browser-surface-sdk.ps1')
     Export-BrowserSurfaceSdkPayload
     # The development host and native worker live only under tools; no game profile
     # references them. Keep the compiler provenance inputs used by the existing verifier.
     Write-Output 'Preparing isolated CoreCLR shader development tools'
     $shaderDev=Join-Path $taskEvidence 'shader-dev'
-    & $taskDotnet build (Join-Path $taskRoot 'src/Engine.GraphicsShowcase.Live/Engine.GraphicsShowcase.Live.csproj') -c Release -r win-x64 -p:RestoreLockedMode=true -p:EnableShaderDevelopmentWorker=true --artifacts-path (Join-Path $taskEvidence 'shader-dev-build') -m:1 -nr:false -p:UseSharedCompilation=false --output $shaderDev
-    if($LASTEXITCODE -ne 0){throw 'Shader development host build failed.'}
     foreach($file in Get-SdkFiles $shaderDev){Copy-SdkFile (Join-Path $shaderDev $file.path) ('tools/shader-dev/'+$file.path)}
     $authorCook=Join-Path $taskEvidence 'author-shader-cook'
-    & $taskDotnet build (Join-Path $taskRoot 'src/Engine.AuthorShaderCook/Engine.AuthorShaderCook.csproj') -c Release -r win-x64 -p:RestoreLockedMode=true --artifacts-path (Join-Path $taskEvidence 'author-shader-cook-build') -m:1 -nr:false -p:UseSharedCompilation=false --output $authorCook
-    if($LASTEXITCODE -ne 0){throw 'Author Shader Cook tool build failed'}
     foreach($file in Get-SdkFiles $authorCook){Copy-SdkFile (Join-Path $authorCook $file.path) ('tools/author-shader-cook/'+$file.path)}
     $shaderWorker=Join-Path $taskEvidence 'shader-dev-worker'
     & (Join-Path $PSScriptRoot 'build-shader-dev-worker.ps1') -OutputDirectory $shaderWorker
@@ -507,14 +489,14 @@ The binary manifest fixes payload lengths and SHA256. Each generated game pins i
         if((Get-FileHash -LiteralPath (Join-Path $taskRoot $source.path) -Algorithm SHA256).Hash.ToLowerInvariant() -cne $source.sha256){throw 'Source inputs changed during export.'}
     }
     if(($sourcePaths -join [Environment]::NewLine) -cne (@(Get-SdkReferencePaths $taskRoot | Sort-Object -CaseSensitive) -join [Environment]::NewLine)){throw 'Source input file list changed during export.'}
-    foreach($bundle in $taskBundles.Values){Test-DevelopmentEngineBundleCurrent -Root $taskRoot -Bundle $bundle}
+    Test-DevelopmentEngineBundleCurrent -Root $taskRoot -Bundle $script:SdkEngineBundle
     foreach($taskBrowserInput in $script:SdkBrowserInputs){if((Get-FileHash -LiteralPath $taskBrowserInput.path).Hash-cne$taskBrowserInput.sha256){throw 'Browser Host inputs changed during export'}}
     $generatorCurrent=Get-EngineCliInputGraph $taskRoot (Join-Path $taskRoot 'src/Engine.Gameplay.SdkGenerator/Engine.Gameplay.SdkGenerator.csproj') $taskDotnet CoreCLR $false '' Locked $false
     if($generatorCurrent.InputKey -cne $generator.InputKey){throw 'Generator source/tool/package inputs changed during SDK export.'}
     foreach($tool in $taskNugetTools){if((Get-FileHash -LiteralPath $tool.path -Algorithm SHA256).Hash.ToLowerInvariant() -cne $tool.sha256){throw 'NuGet content hash tools changed during export.'}}
     $taskSourceKey=Get-EngineBuildHash @($taskSourceFiles | ForEach-Object {$_.path+'|'+$_.sha256+'|'+$_.bytes})
     $taskRevision=(& git -c 'safe.directory=*' -C $taskRoot rev-parse HEAD).Trim()
-    if($LASTEXITCODE -ne 0){throw 'Source revision cannot be read.'}
+    if($LASTEXITCODE -ne 0 -or $revision -cne $taskRevision){throw 'Source revision changed during SDK export.'}
     # XML on tools is consumed by the indexer above. Only reference assemblies
     # need XML sidecars in the shipped SDK.
     foreach ($sidecar in Get-ChildItem (Join-Path $script:SdkOutput 'tools') -File -Recurse -Filter '*.xml') {
