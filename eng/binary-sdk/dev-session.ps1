@@ -4,7 +4,7 @@ param([Parameter(Mandatory)][ValidateSet('start','update','iterate','status','st
       [Parameter(Mandatory)][string]$SessionDirectory,[string]$Project='.',[string]$Capture,[string]$View,[string]$Views,[string]$CaptureTicks,[switch]$Watch,
       [string]$AuthoringDirectory,[string]$Dotnet,[Nullable[long]]$FixedTick,[ValidateRange(1,60)][int]$Seconds=5,
       [string]$SdkRoot,[string]$DevToolsDirectory,[string]$DevTemplateDirectory,[switch]$ProductPacing,[string]$ProductStatsLog,
-      [ValidateSet('Ppm','Png')][string]$CaptureFormat,[switch]$RebuildScene,[string]$FixedView,[switch]$Review,[switch]$NoReview,[string]$ReviewReference,
+      [ValidateSet('Ppm','Png')][string]$CaptureFormat,[switch]$RebuildScene,[switch]$WaitVerification,[string]$FixedView,[switch]$Review,[switch]$NoReview,[string]$ReviewReference,
       [ValidateSet('Fifo','Mailbox','Immediate')][string]$PresentMode,
       [switch]$Summary,[switch]$Json,[switch]$NoWait,
       [switch]$Sheet,[ValidateRange(1,16)][int]$SheetColumns=3,[ValidateRange(64,1920)][int]$SheetTileWidth=480,[string]$Crop)
@@ -102,12 +102,22 @@ function Get-CSharpDiagnostic([string]$reason,[string]$compilerLine) {
 }
 function Get-CaptureTimingSummary($result) {
     $saved=[long]$result.inputTiming.savedUtcTicks
-    if($saved -le 0 -or !$result.capture -or $result.captureError -or ![IO.File]::Exists($result.capture)){return}
+    $route='{0} verification={1}' -f $result.updatePath,$result.verification
+    if($result.previousVerification -and $result.mode -ne 'unchanged'){
+        $route+=' previousVerification='+$result.previousVerification
+    }
+    if($saved -le 0 -or !$result.capture -or $result.captureError -or ![IO.File]::Exists($result.capture)){
+        if($result.updatePath){"Update $route"}
+        return
+    }
     $written=[IO.File]::GetLastWriteTimeUtc($result.capture).Ticks
     if($written -lt $saved){return}
     # Rank individual operations, excluding enclosing timers and compiler CPU sums.
     $times=@{detection=$result.saveDetectionMs}
     $timing=$result.hostTiming
+    foreach($step in 'shaderSwapPreparation','shaderSwapInstallation'){
+        if($timing.$step){$times[$step]=$timing.$step.durationMs}
+    }
     foreach($part in 'post','material'){
         $module=$timing."${part}Module"
         if($module){
@@ -126,7 +136,7 @@ function Get-CaptureTimingSummary($result) {
     $top=@($times.GetEnumerator() | Where-Object Value -gt 0 | Sort-Object @{Expression='Value';Descending=$true},Name |
         Select-Object -First 3 | ForEach-Object {'{0} {1:F1} ms' -f $_.Key,$_.Value})
     $detail=if($top.Count){' | '+($top -join ', ')}
-    'Save to capture {0:F1} ms{1}' -f (($written-$saved)/10000.0),$detail
+    'Save to capture {0:F1} ms | {1}{2}' -f (($written-$saved)/10000.0),$route,$detail
 }
 function Format-Update($result) {
     Get-CaptureTimingSummary $result
@@ -676,6 +686,7 @@ try {
     }
     if($Action -ceq 'update'){
         $command.capture=[IO.Path]::GetFullPath($Capture)
+        if($WaitVerification){$command.waitVerification=$true}
         $templateId=$state.templateId
         if(-not $templateId -and ($CaptureFormat -or $Views -or $RebuildScene)){
             $templateId=(ConvertFrom-Json -InputObject ([IO.File]::ReadAllText((Join-Path $state.project 'game-sdk-manifest.json')))).templateId
@@ -727,6 +738,8 @@ try {
     $clientReceived=[DateTime]::UtcNow.Ticks;$result=Get-Content -LiteralPath $response -Raw|ConvertFrom-Json -AsHashtable
     if($result.sessionTiming){$result.sessionTiming.clientEntryUtcTicks=[long]$env:ENGINE_DEV_CLIENT_ENTRY_UTC_TICKS;$result.sessionTiming.clientRequestUtcTicks=$clientRequest;$result.sessionTiming.clientReceivedUtcTicks=$clientReceived}
     if($Action -ceq 'update'){
+        if(!$result.updatePath){$result.updatePath='full'}
+        if(!$result.verification){$result.verification='none'}
         $clientTiming=$result.sessionTiming
         $clientTiming.clientSetupMs=if($clientTiming.clientEntryUtcTicks -gt 0){($clientRequest-$clientTiming.clientEntryUtcTicks)/10000.0}
         $clientTiming.saveToClientEntryMs=if($result.inputTiming.savedUtcTicks -gt 0 -and $clientTiming.clientEntryUtcTicks -ge $result.inputTiming.savedUtcTicks){($clientTiming.clientEntryUtcTicks-$result.inputTiming.savedUtcTicks)/10000.0}

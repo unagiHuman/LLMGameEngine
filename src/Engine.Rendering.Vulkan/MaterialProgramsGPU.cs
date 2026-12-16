@@ -775,6 +775,9 @@ public sealed unsafe partial class ForwardRenderer
     }
     private void DestroyMaterialProgramPipelines()
     {
+#if SHADER_DEVELOPMENT_WORKER
+        FreeDevelopmentSwap();
+#endif
         _materialHashes.Clear();_materialHashContext=null;
         _materialBlendHashes.Clear();_materialBlendHashRemovals.Clear();_materialBlendHashRemovals.Capacity=0;
         var pipelines = new HashSet<ulong>();

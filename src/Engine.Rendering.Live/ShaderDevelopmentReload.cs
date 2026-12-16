@@ -144,6 +144,8 @@ public sealed record ShaderDevelopmentResult(long Sequence, string File, bool Pr
     public ShaderNodeInspection[] AuthoringNodes { get; init; } = [];
     public ShaderCookCompilerTiming[] CompilerEntries { get; init; } = [];
     public double MaterialPackageCheckMilliseconds { get; init; }
+    internal IReadOnlyList<Engine.Three.THREE.ThreeMaterialRecipe>? ThreePrograms { get; init; }
+    public IReadOnlyDictionary<string, DevelopmentHdrFragment>? PreviewFragments { get; internal init; }
 #endif
 }
 
@@ -156,7 +158,7 @@ public sealed class ShaderDevelopmentRejectedException(RenderLiveDiagnostic diag
 /// authoring and Cook never execute on the renderer owner. Callers must keep a valid GPU lock around Cook.
 /// Results are bounded to one active and one queued request. A renderer is changed only through its existing
 /// candidate API; preparation alone never replaces the accepted generation.</summary>
-public sealed class ShaderDevelopmentReload : IDisposable
+public sealed partial class ShaderDevelopmentReload : IDisposable
 {
     // A rejected candidate never replaces the proof attached to the accepted plan.
     private readonly ConditionalWeakTable<ColorPipelinePlan, Dictionary<string, string?>> staticTextureProofs = new();
@@ -169,6 +171,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
     {
 #if SHADER_DEVELOPMENT_WORKER
         internal DevelopmentThreeDeclaration? Declaration { get; init; }
+        internal SwapInput? Swap { get; init; }
 #endif
         internal override void Fail(Exception error)
         {
@@ -313,7 +316,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
     private Task<ShaderDevelopmentResult> Enqueue(string changedFile, CancellationToken cancellation, bool screenData,
         RenderBudgetPolicy? budget, ColorPipelinePlan? acceptedPost = null, bool skeletonMaterial = false
 #if SHADER_DEVELOPMENT_WORKER
-        , DevelopmentThreeDeclaration? declaration = null
+        , DevelopmentThreeDeclaration? declaration = null, SwapInput? swap = null
 #endif
         )
     {
@@ -332,7 +335,7 @@ public sealed class ShaderDevelopmentReload : IDisposable
             var request = new SourceRequest(id, promise, cancellation, screenData, budget, acceptedPost, skeletonMaterial)
             {
 #if SHADER_DEVELOPMENT_WORKER
-                Declaration = declaration
+                Declaration = declaration, Swap = swap
 #endif
             };
             if (!requests.TryAdd(request)) throw new InvalidOperationException("SHADER_DEV_BUSY: one request is already waiting.");
@@ -515,6 +518,14 @@ public sealed class ShaderDevelopmentReload : IDisposable
                     using var declarationBudget = Engine.Three.THREE.UseDataBudget(threeDataBudget,
                         cacheBudget?.ThreeLimits is { } limits ? new(limits.MaxImageDimension2D, limits.MaxImageDimension3D,
                             limits.MaxImageArrayLayers, limits.MaxUniformBufferRange, limits.MaxVertexInputAttributes) : null);
+#if SHADER_DEVELOPMENT_WORKER
+                    if (source.Swap is { } swap)
+                    {
+                        cooker.BeginJob();
+                        source.Completion.TrySetResult(PrepareSwap(cooker, swap));
+                        continue;
+                    }
+#endif
                     var result = Prepare(live, cooker, source);
                     lock (stateGate) { if (source.Sequence == sequence) latestPrepared = result; }
                     source.Completion.TrySetResult(result);
@@ -728,6 +739,9 @@ public sealed class ShaderDevelopmentReload : IDisposable
                 cookMs = stage.Elapsed.TotalMilliseconds;
                 return new(id, file, true, null, diagnostics.ToArray(), compile.SourceSha256, Timing(), null, null, retired)
                     { SkeletonMaterials = programs, GlslControl = control, SourceBytesSha256 = compile.SingleSourceBytesSha256,
+#if SHADER_DEVELOPMENT_WORKER
+                        ThreePrograms = (module as IDevelopmentThreePrograms)?.Recipes,
+#endif
                         ThreeImageInputs = imageCook?.Hashes, ThreeAddonInputs = addonCook?.Hashes };
             }
             ShaderProgram? vertex = null;

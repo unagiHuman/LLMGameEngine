@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param([Parameter(Position=0)][ValidateSet('start','update','iterate','status','stop','stats','pause','resume','prepare-host','stop-prepared-host')][string]$Command,[string]$Project='.',[string]$SessionDirectory,[string]$Capture,[string]$View,[string[]]$Views,[string]$CaptureTicks,[switch]$Watch,[string]$AuthoringDirectory,[string]$Dotnet,[Nullable[long]]$FixedTick,
       [Parameter(Position=1)][ValidateRange(1,60)][int]$Seconds=5,
-      [switch]$ProductPacing,[string]$ProductStatsLog,[ValidateSet('Ppm','Png')][string]$CaptureFormat,[switch]$RebuildScene,[string]$FixedView,
+      [switch]$ProductPacing,[string]$ProductStatsLog,[ValidateSet('Ppm','Png')][string]$CaptureFormat,[switch]$RebuildScene,[switch]$WaitVerification,[string]$FixedView,
       [string]$SdkRoot,[string]$DevToolsDirectory,[string]$DevTemplateDirectory,
       [ValidateSet('Fifo','Mailbox','Immediate')][string]$PresentMode,
       [ValidateRange(1,300)][int]$PreparedHostLifetime=120,[switch]$Review,[switch]$NoReview,[string]$ReviewReference,
@@ -36,6 +36,7 @@ if((($Review -or $NoReview -or $ReviewReference) -and !$update) -or ($NoReview -
     throw 'GAME_DEV_CAPTURE_REVIEW: use update -Capture <new-path> with optional -NoReview or -Review [-ReviewReference <folder>].'
 }
 if($RebuildScene -and !$update){throw 'GAME_DEV_SCENE_REBUILD_COMMAND: pass -RebuildScene to update or iterate.'}
+if($WaitVerification -and !$update){throw 'GAME_DEV_VERIFY_COMMAND: pass -WaitVerification to update or iterate.'}
 if(($Sheet -or $SheetColumns -or $SheetTileWidth) -and (!$update -or -not $Views -or -not $Sheet)){
     throw 'GAME_DEV_SHEET: use update -Capture <new-directory> -Views <list, e.g. 1..9> -Sheet [-SheetColumns 3] [-SheetTileWidth 480].'
 }
@@ -58,6 +59,7 @@ if($Command -and !$preparedAction){
     if($Views){$forward.Views=$Views -join ','}
     if($PSBoundParameters.ContainsKey('Review')){$forward.Review=$Review}
     if($NoReview){$forward.NoReview=$true}
+    if($WaitVerification){$forward.WaitVerification=$true}
     if($ReviewReference){$forward.ReviewReference=$ReviewReference}
     if($Summary){$forward.Summary=$true}
     if($Json){$forward.Json=$true}

@@ -69,6 +69,10 @@ bool? devSetupSceneRan = null;
 string? devSetupDecision = null, devSetupReason = null;
 string? devSetupPath = null, devSetupPathReason = null;
 string[]? devUpdateCapture = null;
+string? devSwapRequest = null;
+bool devWaitVerification = false, devChecking = false;
+string? devSceneDifference = null;
+string devVerification = "none";
 Func<string, string, bool, string>? devCaptureOne = null;
 Func<object>? devFrameStatsSnapshot = null;
 bool devIncludeUpdateStats = false;
@@ -91,6 +95,8 @@ void WriteDevUpdate(string control, int tier, bool applied, string reason, long 
     using (var writer = new System.Text.Json.Utf8JsonWriter(stream))
     {
         writer.WriteStartObject(); writer.WriteNumber("tier", tier); writer.WriteBoolean("applied", applied);
+        writer.WriteString("updatePath", devVerification == "none" ? "full" : "shader-swap");
+        writer.WriteString("verification", devVerification);
         writer.WriteString("reason", reason); writer.WriteNumber("elapsedMs", devUpdateClock?.Elapsed.TotalMilliseconds ?? 0);
         writer.WriteNumber("presentUtcTicks", presentTicks); writer.WriteBoolean("restored", restored); writer.WriteBoolean("externalSideEffectsRolledBack", false);
         if (devSetupSceneRan is { } setup) writer.WriteBoolean("setupSceneRan", setup);
@@ -835,12 +841,33 @@ string[]? TakeUpdateCapture(string control)
 }
 devCaptureOne = (path, view, preserve) =>
 {
+    if (devChecking)
+    {
+        string previous = game.DevelopmentCaptureView;
+        game.SetShaderPreviewView(view);
+        try { return CaptureOne(path, view, preserveSetup: true); }
+        finally { game.SetShaderPreviewView(previous); }
+    }
     // This delegate runs only for an accepted save with an inline capture.
     using var geometry = devTiming?.SharedThreeSetup == true ? game.BeginCaptureGeometry() : null;
     var result = CaptureOne(path, view, preserve);
     if (geometry is not null) devTiming!.CaptureGeometryReused = geometry.Reused;
     return result;
 };
+
+void FinishVerification(bool applied, string reason)
+{
+    if (!devChecking) return;
+    devChecking = false;
+    if (!applied) developmentShaders!.EndSwap(synchronous!, renderer!);
+    else developmentShaders!.AcceptFullRenderer();
+    string? difference = developmentShaders.PreviewDifference ?? devSceneDifference;
+    devVerification = !applied ? "rejected" : difference is null ? "matched" : "replaced";
+    string message = "GAME_DEV_SHADER_VERIFICATION " + devVerification;
+    if (applied && difference is not null) message += " difference=" + difference;
+    if (!applied) message += " " + reason.Split('\n')[0];
+    Console.WriteLine(message);
+}
 T MeasureInitialScene<T>(Func<T> build)
 {
     DevelopmentStartupTiming.MeasureScene = true;
@@ -998,11 +1025,19 @@ void DispatchDevelopmentCommand(string control, string response, string? command
                 devSetupDecision = null; devSetupReason = null; devSetupSceneRan = null;
                 devSetupPath = null; devSetupPathReason = null;
                 devUpdateCapture = TakeUpdateCapture(control);
-                devReload.BeginUpdate(File.ReadAllText(Path.Combine(control,"sources-sha256.json")), supportsSetupDelta: true, combined: combinedUpdate);
+                devVerification = "none";
+                devSceneDifference = "unverified";
+                string swapPolicy = Path.Combine(control, "shader-swap.txt");
+                string policy = combinedUpdate && File.Exists(swapPolicy) ? File.ReadAllText(swapPolicy) : "full";
+                devWaitVerification = policy == "wait";
+                devSwapRequest = policy is "early" or "wait" && shaderRequest?.StartsWith("both ", StringComparison.Ordinal) == true &&
+                    devUpdateCapture is not null && game.CanPreviewShader(FrameWidth(), FrameHeight()) ? shaderRequest : null;
+                devReload.BeginUpdate(File.ReadAllText(Path.Combine(control,"sources-sha256.json")), supportsSetupDelta: true,
+                    combined: combinedUpdate, preview: devSwapRequest is null ? null : developmentShaders);
                 devTiming.Record("logicInputScan", devTiming.Started);
                 combinedUpdatePending = combinedUpdate;
                 combinedShaderStartError = null;
-                if (shaderRequest is not null)
+                if (shaderRequest is not null && devSwapRequest is null)
                 {
                     try
                     {
@@ -1014,11 +1049,16 @@ void DispatchDevelopmentCommand(string control, string response, string? command
                 }
                 devUpdatePending = true;
                 answer = null; break;
+            case "shader-verification":
+                answer = JsonSerializer.Serialize(new { verification = devVerification },
+                    new JsonSerializerOptions { TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver() });
+                break;
             case "shader-material":
             case "shader-post":
             case "shader-both":
                 if (devPaused || devUpdatePending || developmentShaderPending || developmentShaders is null) throw new InvalidOperationException("SHADER_DEV_UNAVAILABLE");
                 devIncludeUpdateStats = false;
+                devVerification = "none";
                 devUpdateClock = Stopwatch.StartNew();
                 devTiming = new();
                 devSetupDecision = "unaffected"; devSetupReason = "No C# changes"; devSetupSceneRan = null;
@@ -1029,6 +1069,7 @@ void DispatchDevelopmentCommand(string control, string response, string? command
             case "update-packages":
                 if (devPaused || devUpdatePending) throw new InvalidOperationException("GAME_DEV_COMMAND_PENDING");
                 devIncludeUpdateStats = false;
+                devVerification = "none";
                 string packagePath = Path.Combine(control,"package-assemblies.json");
                 string packageInputs = Path.Combine(control,"package-inputs.json");
                 if (new FileInfo(packagePath).Length > 1_048_576 || new FileInfo(packageInputs).Length > 1_048_576) throw new InvalidOperationException("GAME_DEV_PACKAGE_INPUT_SIZE");
@@ -1329,7 +1370,11 @@ while (window.IsOpen)
     if (devControl is not null)
     {
         string request = Path.Combine(devControl,"request.txt"), response = Path.Combine(devControl,"response.txt");
-        if (developmentResponse is null && File.Exists(request))
+        if (developmentResponse is null && File.Exists(request)
+#if SKELETON_DEV
+            && !devChecking
+#endif
+            )
         {
             if (TryTakeDevelopmentRequest(request, out string? command))
             {
@@ -1382,7 +1427,25 @@ while (window.IsOpen)
         bool deltaApplied = false;
         GameShell? candidateShell = null;
         Engine.Rendering.ForwardFrameInput? candidateFrame = null;
-        if (devUpdatePending && devReload.TryTake(out prepared))
+        if (devUpdatePending && devSwapRequest is { } swap && developmentShaders!.PreviewReady)
+        {
+            devSwapRequest = null;
+            devTiming?.Record("shaderSwapPreparation", devTiming.Started);
+            long swapStart = Stopwatch.GetTimestamp();
+            if (developmentShaders.InstallSwap(swap, synchronous!, renderer!))
+            {
+                devTiming?.Record("shaderSwapInstallation", swapStart);
+                devChecking = true;
+                devVerification = "checking";
+                devSetupSceneRan = false;
+                if (!devWaitVerification)
+                    WriteDevUpdate(devControl!, 2, true, "SHADER_DEV_VERIFYING", DateTime.UtcNow.Ticks);
+            }
+            devReload.BeginVerification();
+            try { developmentShaders.Begin("both", swap[5..], devTiming, devReload.PendingThreeDeclaration()); }
+            catch (Exception e) { combinedShaderStartError = "Shader: " + e.Message; }
+        }
+        if (devUpdatePending && devSwapRequest is null && devReload.TryTake(out prepared))
         {
             devSetupSceneRan = false;
             devSetupDecision = prepared!.SetupDecision; devSetupReason = prepared.SetupReason;
@@ -1396,7 +1459,9 @@ while (window.IsOpen)
                 if (combinedShaderStartError is { } error)
                 {
                     devReload.Reject(prepared);
-                    WriteDevUpdate(devControl!, 2, false, prepared.Owner is null ? "C#: " + prepared.Reason + " | " + error : error);
+                    bool reply = !devChecking || devWaitVerification;
+                    FinishVerification(false, error);
+                    if (reply) WriteDevUpdate(devControl!, 2, false, prepared.Owner is null ? "C#: " + prepared.Reason + " | " + error : error);
                 }
                 else
                 {
@@ -1647,6 +1712,11 @@ while (window.IsOpen)
                         started = Stopwatch.GetTimestamp();
                         composition.InheritDevelopmentDataTextures(developmentShaders!.Composition);
                         var bound = shell.ApplyAuthorScene(owner, candidate);
+                        if (devChecking)
+                        {
+                            try { devSceneDifference = shell.ShaderSwapDifference(game); }
+                            catch (Exception error) { devSceneDifference = error.GetType().Name; }
+                        }
                         devTiming?.Record("candidateShaderBinding", started);
                         return bound;
                     }
@@ -1671,7 +1741,9 @@ while (window.IsOpen)
                     if (combinedDeltaApplied) devReload.RejectCombinedDelta(game, previousRecovery);
                     devReload.Reject(logic);
                 }
-                WriteDevUpdate(devControl!, logic is not null ? 2 : completed.Fallback ? 3 : 0, completed.Applied,
+                bool reply = !devChecking || devWaitVerification;
+                FinishVerification(completed.Applied, completed.Reason);
+                if (reply) WriteDevUpdate(devControl!, logic is not null ? 2 : completed.Fallback ? 3 : 0, completed.Applied,
                      logic?.Owner is not null && !completed.Applied && !completed.Reason.Contains("GAME_DEV_COMBINED_CSHARP", StringComparison.Ordinal)
                         ? "Shader: " + completed.Reason : completed.Reason,
                     completed.Applied ? DateTime.UtcNow.Ticks : 0, restored: logic is not null && !completed.Applied,

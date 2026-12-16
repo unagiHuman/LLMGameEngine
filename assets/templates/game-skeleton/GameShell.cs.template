@@ -302,6 +302,29 @@ public sealed class GameShell : IDisposable
     }
 
     internal int DevelopmentSetupCount { get; private set; }
+    internal string? ShaderSwapDifference(GameShell previous)
+    {
+        if (sceneBuilder is null || previous.sceneBuilder is null ||
+            DevelopmentLastScene is not { } current || previous.DevelopmentLastScene is not { } accepted) return "scene";
+        if (sceneBuilder.DevelopmentSceneDifference(previous.sceneBuilder, RegistrationReuse, current, accepted) is { } difference)
+            return difference;
+        return authorComposition!.MatchesDevelopmentValues(previous.authorComposition!) ? null : "shader-values";
+    }
+
+    // The Three host sets the capture view during UpdateScene. For a shader
+    // preview, keep the same viewport and already registered geometry.
+    internal bool CanPreviewShader(int width, int height)
+        => Rules.RetainedScene is ISkeletonThreeAssets && CanReuseFixedCaptureScene(width, height, DevelopmentCaptureView);
+
+    internal void SetShaderPreviewView(string view)
+    {
+        retainedDraw!.CaptureView = view;
+        retainedDraw.IsCapturing = IsFixedCapture || view.Length != 0;
+        // The key uses the frame extent. SceneDraw.Width/Height describe
+        // the output window and can differ from the frame dimensions.
+        retainedDrawKey.CaptureView = view;
+        retainedDrawKey.IsCapturing = retainedDraw.IsCapturing;
+    }
     private RenderSceneBuilder? previousRegistrations;
     internal RenderSceneBuilder.DevelopmentReuse? RegistrationReuse { get; private set; }
     internal RenderSceneBuilder.CaptureGeometry? BeginCaptureGeometry()

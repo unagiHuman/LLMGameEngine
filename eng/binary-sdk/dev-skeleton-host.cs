@@ -373,6 +373,7 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
     private object owner;
     private Dictionary<string, string> accepted;
     private Task<Preparation>? pending;
+    private Func<Preparation>? deferredVerification;
     private readonly object retiredGate = new();
     private readonly Queue<WeakReference> retired = new();
     private readonly Queue<WeakReference> retiredAssemblies = new();
@@ -618,10 +619,11 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
         });
     }
 
-    public void BeginUpdate(string expectedSourceHashes, bool supportsSetupDelta = false, bool combined = false)
+    public void BeginUpdate(string expectedSourceHashes, bool supportsSetupDelta = false, bool combined = false,
+        DevelopmentSkeletonShaders? preview = null)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
-        if (pending is not null) throw new InvalidOperationException("GAME_DEV_COMMAND_PENDING");
+        if (pending is not null || deferredVerification is not null) throw new InvalidOperationException("GAME_DEV_COMMAND_PENDING");
         var expected = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(expectedSourceHashes, JsonOptions)
             ?? throw new InvalidOperationException("GAME_DEV_SOURCE_HASH");
         if (expected.Any(pair => pair.Value is null || pair.Value.Length != 64 || pair.Value.Any(c => !Uri.IsHexDigit(c))))
@@ -631,7 +633,12 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
         if (quarantinedSources is not null && SourcesEqual(quarantinedSources, next))
             throw new InvalidOperationException("GAME_DEV_GENERATION_QUARANTINED: edit the failed source before retrying");
         var previous = accepted;
-        pending = Task.Run(() =>
+        preview?.PrepareSwap(previous, next);
+        // The preview needs only the two snapshots. Start the usual P88b
+        // compilation after the swap, including when the preview fell back.
+        if (preview is null) pending = Task.Run(Build);
+        else deferredVerification = Build;
+        Preparation Build()
         {
             long started = System.Diagnostics.Stopwatch.GetTimestamp();
             // Never execute an in-place delta on a compiler thread. A combined
@@ -640,7 +647,12 @@ internal sealed class DevelopmentSkeletonHost : IDisposable
                 ? PrepareThreeOwner(next, expectedSourceHashes)
                 : Prepare(previous, next, expectedSourceHashes, supportsSetupDelta);
             return prepared with { BuildStarted = started, BuildFinished = System.Diagnostics.Stopwatch.GetTimestamp() };
-        });
+        }
+    }
+    public void BeginVerification()
+    {
+        pending = Task.Run(deferredVerification ?? throw new InvalidOperationException("GAME_DEV_NO_VERIFICATION"));
+        deferredVerification = null;
     }
     private Preparation PrepareThreeOwner(Dictionary<string, string> next, string hashes)
     {

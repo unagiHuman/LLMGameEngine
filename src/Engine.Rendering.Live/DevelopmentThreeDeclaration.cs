@@ -17,6 +17,8 @@ public sealed class DevelopmentThreeDeclaration(
 {
     private const string Post = "public sealed class PostModule : Engine.Rendering.Live.ThreePostModule<ThreeScene> { public PostModule(string identity) { } }";
     private const string Material = "public sealed class MaterialModule : Engine.Rendering.Live.ThreeMaterialModule<ThreeScene> { public MaterialModule(string identity) { } }";
+    internal static bool StandardAdapters(string material, string post) =>
+        File.ReadAllText(material).Trim() == Material && File.ReadAllText(post).Trim() == Post;
     private THREE.WebGLRenderer? renderer;
     private RenderBudgetPolicy? budget;
     private Type? scene;

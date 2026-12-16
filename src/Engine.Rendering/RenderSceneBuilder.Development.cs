@@ -5,6 +5,54 @@ public sealed partial class RenderSceneBuilder
 {
     public sealed record DevelopmentReuse(int Meshes, int Materials, int Textures, int Instances, long ComparedBytes);
 
+    public string? DevelopmentSceneDifference(RenderSceneBuilder previous, DevelopmentReuse? reuse,
+        RenderSceneFrame current, RenderSceneFrame accepted)
+    {
+        // ReuseDevelopmentRegistrations compared the individual rows, including
+        // matrix, attribute and texture bits. Also check removals and additions.
+        if (reuse is null) return "registrations";
+        if (reuse.Meshes != meshes.Count || reuse.Meshes != previous.meshes.Count) return "meshes";
+        if (reuse.Materials != materials.Count || reuse.Materials != previous.materials.Count) return "materials";
+        if (reuse.Textures != textures.Count || reuse.Textures != previous.textures.Count) return "textures";
+        if (reuse.Instances != instances.Count || reuse.Instances != previous.instances.Count) return "instances";
+        var a = current.OwnedScene;
+        var b = accepted.OwnedScene;
+        if (!SameCamera(a.Camera, b.Camera) || !SameCamera(a.DirectionalShadowSelectionCamera, b.DirectionalShadowSelectionCamera))
+            return "camera";
+        if (a.Environment != b.Environment && !(a.Environment is { } e && b.Environment is { } f &&
+            e.Lighting.ContentSha256 == f.Lighting.ContentSha256 && (e with { Lighting = f.Lighting }) == f)) return "environment";
+        if (a.EnvironmentBackground != b.EnvironmentBackground && !(a.EnvironmentBackground is { } g && b.EnvironmentBackground is { } h &&
+            g.Cube.ContentSha256 == h.Cube.ContentSha256 && (g with { Cube = h.Cube }) == h)) return "background";
+        if (a.Lighting != b.Lighting && !(a.Lighting is { } l && b.Lighting is { } m &&
+            l.BufferData.SequenceEqual(m.BufferData) && l.LocalShadows.SequenceEqual(m.LocalShadows) &&
+            l.SpotCookies.Count == m.SpotCookies.Count && l.SpotCookies.All(pair =>
+                m.SpotCookies.TryGetValue(pair.Key, out var cookie) && pair.Value.ContentSha256 == cookie.ContentSha256))) return "lighting";
+        if (a.Views == b.Views) return null;
+        if (a.Views is not { } x || b.Views is not { } y || x.MainLayers != y.MainLayers ||
+            x.RetainInactiveViews != y.RetainInactiveViews || x.CubeCapture != y.CubeCapture ||
+            !x.MaterialInputs.SequenceEqual(y.MaterialInputs) || !x.PostInputs.SequenceEqual(y.PostInputs) ||
+            !x.InstanceLayers.SequenceEqual(y.InstanceLayers) || !x.CubeMaterialInputs.SequenceEqual(y.CubeMaterialInputs) ||
+            x.Views.Count != y.Views.Count || x.OutputViews.Count != y.OutputViews.Count) return "view-layout";
+        foreach (var (u, v) in x.Views.Zip(y.Views))
+            if (!SameCamera(u.Camera, v.Camera) || !SameClear(u.Clear, v.Clear) ||
+                (u with { Camera = v.Camera, Clear = v.Clear }) != v) return "view-" + u.Id;
+        foreach (var (u, v) in x.OutputViews.Zip(y.OutputViews))
+            if (!SameCamera(u.Camera, v.Camera) || (u with { Camera = v.Camera }) != v) return "output-" + u.Id;
+        if (x.ColorSchedule != y.ColorSchedule && !(x.ColorSchedule is { } p && y.ColorSchedule is { } q &&
+            p.BypassedPasses.SequenceEqual(q.BypassedPasses) && p.Samples.SequenceEqual(q.Samples) &&
+            p.TargetExtents.SequenceEqual(q.TargetExtents) && p.OmittedComputes.SequenceEqual(q.OmittedComputes) &&
+            p.HeldPasses.SequenceEqual(q.HeldPasses))) return "schedule";
+        return null;
+
+        static bool SameClear(ThreeAttachmentClear? x, ThreeAttachmentClear? y) =>
+            x == y || x is not null && y is not null && x.Depth == y.Depth && x.Colors.SequenceEqual(y.Colors);
+        static bool SameCamera(ForwardCamera? x, ForwardCamera? y) =>
+            x == y || x?.ThreeSequence is { } s && y?.ThreeSequence is { } t &&
+            (x with { ThreeSequence = t }) == y && s.Masks.SequenceEqual(t.Masks) && s.Layers.SequenceEqual(t.Layers) &&
+            (s.Clears == t.Clears || s.Clears is { } c && t.Clears is { } d && c.Length == d.Length &&
+                c.Zip(d).All(pair => SameClear(pair.First, pair.Second)));
+    }
+
     // Repeated Setup on the same Three renderer allocates new object IDs. The
     // next private renderer starts from the first IDs again. Keep only that
     // first table across view changes, never a chain of builders or frames.

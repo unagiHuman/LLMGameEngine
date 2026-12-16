@@ -108,6 +108,13 @@ function Get-SkeletonCanonicalHost([string]$Actual,[string]$Expected,[string]$Ki
     return $Actual.Substring(0,$a+$begin.Length)+$Expected.Substring($x+$begin.Length,$y-$x-$begin.Length)+$Actual.Substring($b)
 }
 function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDirectory='', [switch]$PassThru) {
+    # Published host, shared-declaration host and their integration. Keep exact pairs.
+    $beforeSwap=@{
+        '399d62ef0dc107f855aff7c910045fb268400984e71d45044d8dea0ab7dd4840'='90a91e8cb63259ea58addaca5c3fe9a5acf5fe2766f50c19a0c4d439d2b47846'
+        '6ce5e7f39f95378253d7f7f328d8a29e135b7292158d463c44b47f0914609da5'='ef674408dbbc73026e7bb04d27c7d99f951176e13fcca8e9d073a110ce4b4cf6'
+        'de1ac0f36b3edcdb07e4c3e15219dd289720016adeb71977dbc773cc3eda71e7'='72c872eedcbe8160a54c39e051488fd638cea447c659d972174d11b6a6a0b2a0'
+    }
+    $hostPair=@{}
     # The last host before allocation sampling needs the new development Program.
     $beforeAllocationStats=$true
     $beforeLiveHud=$true
@@ -206,6 +213,7 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
         if($canonical -cne $expected){$current=$false;$changedHostFiles+=$name}
         $canonicalHash=[Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($canonical)))
         if($canonicalHash -cnotin $beforeSessionOverlapHashes[$name]){$beforeSessionOverlap=$false}
+        $hostPair[$name]=$canonicalHash
         if($canonicalHash -cne $beforeLiveHudHashes[$name]){$beforeLiveHud=$false}
         if($canonicalHash -cne $beforeAllocationStatsHashes[$name]){$beforeAllocationStats=$false}
         if($canonicalHash -cne $beforeInputReplayHashes[$name]){$beforeInputReplay=$false}
@@ -251,6 +259,7 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
         if($hash -cne $session1cHashes[$name]){$session1c=$false}
     }
     $useCurrentDevelopmentHost=$beforeLiveHud -or $beforeAllocationStats -or $beforeSessionOverlap -or $beforeInputReplay -or $beforeCommandProgress -or $beforeMemoryStats -or $beforeThreePresentation -or $beforeThreeDevice -or $beforeThreeAssets -or $privateCombined -or $beforePrivateCombined -or $beforeStartPresentMode -or $beforeProductTiming -or $beforeParallelStartup -or $beforeStartupSplit -or $beforeCombinedUpdate -or $beforeUpdateTiming -or $beforeCandidateReuse -or $beforeRetainedReload -or $beforeSetupAnalysis -or $beforeSetupDelta -or $beforeSetupTiming -or $beforeGlslControl
+    if($beforeSwap[$hostPair['Program.cs']] -ceq $hostPair['GameShell.cs']){$useCurrentDevelopmentHost=$true}
     if(-not $current -and -not $beforeCaptureReview -and -not $beforeWindowResolution -and -not $useCurrentDevelopmentHost -and -not $preRelease -and -not $previousSession -and -not $legacy -and -not $stage1 -and -not $stage3Timing -and -not $stage3Resize -and -not $stage3Prewarm -and -not $stage3Focus -and -not $stage3Resolution -and -not $session1b -and -not $session1c -and -not $beforeD1 -and -not $beforeFrameSample -and -not $beforeHdrColor){
         throw "GAME_DEV_REBUILD_REQUIRED: $($changedHostFiles -join ', ') differs from the current standard host outside its editable policy regions. The pair does not match a supported earlier host. $(Get-SkeletonHostRecovery)"
     }
