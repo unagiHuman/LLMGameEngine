@@ -27,7 +27,6 @@ public static partial class THREE
         private readonly Dictionary<WebGLRenderTarget, (string Id, TargetLayout Layout)> cookedTargets = new();
         private readonly HashSet<ShaderMaterial> cookedQuads = [];
         private readonly Dictionary<WebGLRenderTarget, PostTargetExtent> postTargets = new();
-        private readonly HashSet<string> postImageInputs = new(StringComparer.Ordinal);
         private readonly HashSet<WebGLRenderTarget> depthOnlyViews = [];
         private readonly Dictionary<string, WebGLRenderTarget> deferredColorViews = new(StringComparer.Ordinal);
         private readonly HashSet<WebGLRenderTarget> promotedColorViews = [];
@@ -40,15 +39,6 @@ public static partial class THREE
         private bool retainInactiveViews;
         internal PostTargetExtent? ColorTargetExtent(WebGLRenderTarget? target)
             => target is not null && postTargets.TryGetValue(target, out var extent) ? extent : null;
-
-        internal bool CanReadPostBuffer(ThreeDraw draw, string name)
-        {
-            if (PassTexture(draw, name) is not RenderTargetTexture
-                { Target.type: FloatType, NeedsResolvedImage: false } texture ||
-                postTargets.ContainsKey(texture.Target)) return false;
-            var source = TextureSource(texture, draw);
-            return source.Kind == SourceKind.ColorPass && !postImageInputs.Contains(source.Id);
-        }
 
         private void RegisterCookResources()
         {
@@ -137,14 +127,13 @@ public static partial class THREE
         internal Texture PassTexture(ThreeDraw draw, string name)
         {
             var material = draw.Material!;
-            return iterations.Count > 0 && pingPongQuads.Contains(material) ? QuadSampler(draw, material, name) : material.Samplers[name];
+            return VersionedQuad(draw, name) ?? (iterations.Count > 0 && pingPongQuads.Contains(material) ? QuadSampler(draw, material, name) : material.Samplers[name]);
         }
 
         private void FreezeResources()
         {
             CheckMultipleOutputs();
             postTargets.Clear();
-            postImageInputs.Clear();
             var written = new HashSet<WebGLRenderTarget>();
             for (int i = 0; i < declaration.Length; i++)
             {
@@ -154,7 +143,8 @@ public static partial class THREE
                 if (!written.Add(target))
                 {
                     if (i < mainDraw && draw.Material is not null)
-                        sources[target.texture] = sources[target.texture] with { Id = draw.Id };
+                        foreach (var plane in target.textures)
+                            sources[plane] = sources[plane] with { Id = AttachmentId(draw.Id, plane.Location) };
                     continue;
                 }
                 var kind = i == mainDraw ? SourceKind.Main : i > mainDraw ? SourceKind.ColorPass
@@ -167,7 +157,7 @@ public static partial class THREE
                     postTargets.Add(target, PostTargetExtent.Capture(draw.Layout!.Value, viewport));
                 if (!target.DepthOnly)
                     foreach (var color in target.textures)
-                        sources.Add(color, new(AttachmentId(draw.Id, color.Location),
+                        sources.Add(color, new(kind == SourceKind.View && !sampledView ? draw.Id : AttachmentId(draw.Id, color.Location),
                             color.Location != 0 && kind == SourceKind.Main ? SourceKind.RasterAttachment :
                             sampledView ? SourceKind.NumericTarget : kind, color, RenderViewPlane.Color));
                 if (target.depthTexture is { } depth)
@@ -186,11 +176,11 @@ public static partial class THREE
             foreach (var recipe in recipeOrder)
                 foreach (var (name, texture) in recipe.Material.Samplers)
                 {
-                    var source = RequireSource(texture, name);
+                    var source = RequireSource(VersionedInput(recipe.Material, name, texture), name);
                     if (source.Kind == SourceKind.View)
                         readers.Add(new(recipe.Id, name, source.Id, source.Plane)
                         {
-                            Filter = texture.SamplingFilter, UseFallback = !declaration.Any(draw => draw.Id == source.Id),
+                            ColorIndex = (texture as RenderTargetTexture)?.Location ?? 0, Filter = texture.SamplingFilter, UseFallback = !declaration.Any(draw => draw.Id == source.Id),
                             Previous = declaration.Any(draw => draw.Id == source.Id) ? null : PreviousView(texture)
                         });
                     else if (source.Kind == SourceKind.Cube) cubeReaders.Add(new(recipe.Id, name));
@@ -220,13 +210,9 @@ public static partial class THREE
                 {
                     var texture = PassTexture(draw, name);
                     var source = LatestWrite(declaration, i, texture, RequireSource(texture, name));
-                    // A numerical post pass already needs the sampled image. Keep the
-                    // same filtering for color readers of that particular write.
-                    if (source.Kind == SourceKind.ColorPass && draw.Target is { } output && postTargets.ContainsKey(output))
-                        postImageInputs.Add(source.Id);
                     if (source.Kind == SourceKind.Cube)
                         throw new RenderContractException("THREE_CUBE_QUAD", "Use samplerCube on a scene mesh ShaderMaterial.");
-                    if (draw.Target is not null && TextureTarget(QuadSampler(draw, material, name)) == draw.Target && (numerical || draw.Target.textures.Count > 1))
+                    if (draw.Target is not null && TextureTarget(QuadSampler(draw, material, name)) == draw.Target)
                         throw new RenderContractException("THREE_TARGET_FEEDBACK", $"{draw.Id}/{name}: do not read any attachment of the destination. Swap two different targets before the next draw.");
                     int producer = texture is RenderTargetTexture { Location: > 0 } attachment
                         ? Array.FindIndex(declaration, pass => pass.Target == attachment.Target)
@@ -245,7 +231,7 @@ public static partial class THREE
                     if (source.Kind == SourceKind.View)
                         postReaders.Add(new(draw.Target is null ? "post" : draw.Id, name, source.Id, source.Plane)
                         {
-                            Filter = texture.SamplingFilter, UseFallback = producer < 0,
+                            ColorIndex = (texture as RenderTargetTexture)?.Location ?? 0, Filter = texture.SamplingFilter, UseFallback = producer < 0,
                             Previous = producer < 0 ? PreviousView(texture) : null
                         });
                 }
@@ -267,13 +253,25 @@ public static partial class THREE
             if (ScreenBackground is { } background) _ = RequireSource(background, "Scene.background");
         }
 
-        private static void AddMipViewReaders(ThreeDraw[] draws, int main, List<RenderViewPostInput> readers)
+        internal bool NeedsViewCopy(ThreeDraw draw, RenderTargetTexture plane)
+        {
+            if (draw.AttachmentGroup is null) return true;
+            return recipeOrder.Any(recipe => recipe.Material.Samplers.Any(pair =>
+                    VersionedInput(recipe.Material, pair.Key, pair.Value) == plane)) ||
+                declaration.Any(reader => reader.Material is { } material &&
+                    material.SamplerNames.Any(name => PassTexture(reader, name) == plane));
+        }
+
+        private void AddMipViewReaders(ThreeDraw[] draws, int main, List<RenderViewPostInput> readers)
         {
             for (int i = 0; i < main; i++)
             {
                 var draw = draws[i];
                 if (draw.Scene is null || draw.LoadsTarget || draw.Target is not { DepthOnly: false, texture.NeedsResolvedImage: true }) continue;
-                readers.Add(new(draw.Id, "resolvedColor", draw.Id) { Filter = TextureFilter.Nearest });
+                foreach (var plane in draw.Target.textures)
+                    if (NeedsViewCopy(draw, plane))
+                        readers.Add(new(AttachmentId(draw.Id, plane.Location), "resolvedColor", draw.Id)
+                            { ColorIndex = plane.Location, Filter = TextureFilter.Nearest });
             }
         }
 
@@ -415,7 +413,7 @@ public static partial class THREE
                 _ = sources[layered.Backing];
                 return graph.StorageBuffer(name, layered.Backing.SamplingMip);
             }
-            var source = sources[material.Samplers[name]];
+            var source = sources[VersionedInput(material, name, material.Samplers[name])];
             if (!graph.ThreeAuthoredGlsl && !auxiliaryMap && source.Texture is DataTexture data) data.CheckSampler("DataTexture");
             var sampler = source.Kind switch
             {
@@ -457,7 +455,7 @@ public static partial class THREE
             foreach (var (data, cached) in dataLayouts)
             {
                 if (data.Version == cached.Version) continue;
-                setData(sources[data].Id, data.CopyPixels());
+                setData(sources[data].Id, data.UploadPixels());
                 dataLayouts[data] = (cached.Layout, cached.FlipRows, cached.Anisotropy, data.Version);
             }
             foreach (var (canvas, cached) in canvasLayouts)
@@ -517,13 +515,14 @@ public static partial class THREE
                 uint layers = draw.Hold ? 0 : useInstanceLayers ? drawLayers[i] : uint.MaxValue;
                 bool depthOnly = target.DepthOnly || draw.OrthographicCamera is not null &&
                     depthOnlyViews.Contains(target) && !promotedColorViews.Contains(target);
-                if (previous is null || previous.Id != id || previous.Camera != cameraValue || previous.Extent != extent ||
+                if (previous is null || previous.Clear != draw.Clear || previous.Id != id || previous.Camera != cameraValue || previous.Extent != extent ||
                     previous.Layers != layers || previous.DepthOnly != depthOnly || previous.Hold != draw.Hold ||
                     previous.Msaa != (RenderMsaaSamples)target.samples)
                 {
                     offscreenViews[count] = new(id, cameraValue, extent, format,
                         RetainDepth: layout.Depth is not null, Layers: layers,
-                        ExcludeReaders: true) { DepthOnly = depthOnly, Hold = draw.Hold, Msaa = (RenderMsaaSamples)target.samples };
+                        ExcludeReaders: true) { DepthOnly = depthOnly, Hold = draw.Hold, Msaa = (RenderMsaaSamples)target.samples,
+                        AttachmentGroup = draw.AttachmentGroup, Resume = draw.Resume, ColorCount = target.textures.Count, Clear = draw.Clear };
                     contractChanged |= previous is null || previous.Id != id || previous.Extent != extent ||
                         previous.Layers != layers || previous.DepthOnly != depthOnly || previous.ColorFormat != format ||
                         previous.RetainDepth != (layout.Depth is not null) || previous.Msaa != (RenderMsaaSamples)target.samples ||

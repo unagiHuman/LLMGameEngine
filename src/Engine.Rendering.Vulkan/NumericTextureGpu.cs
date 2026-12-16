@@ -6,22 +6,27 @@ namespace Engine.Rendering.Vulkan;
 public sealed unsafe partial class ForwardRenderer
 {
     // The producer's cooked pipeline owns the mip code and already has this exact descriptor set bound.
-    private void RecordNumericMips(NativeBuffer buffer, PipelineLayout layout, uint width, uint height)
+    private void RecordNumericMips(NativeBuffer buffer, PipelineLayout layout, uint width, uint height, Pipeline fragment = default, DescriptorSet set = default)
     {
+        var stage = fragment.Handle == 0 ? PipelineStageFlags.ComputeShaderBit : PipelineStageFlags.FragmentShaderBit;
         uint offset = 0;
         while (width > 1 || height > 1)
         {
             uint nextWidth = Math.Max(1, width / 2), nextHeight = Math.Max(1, height / 2);
             uint nextOffset = checked(offset + width * height);
-            FiniteValidationBarrier(buffer, PipelineStageFlags.ComputeShaderBit, PipelineStageFlags.ComputeShaderBit,
+            FiniteValidationBarrier(buffer, stage, stage,
                 AccessFlags.ShaderWriteBit, AccessFlags.ShaderReadBit | AccessFlags.ShaderWriteBit);
             var parameters = new EffectParameters
             {
                 Width = width, Height = height, OutWidth = nextWidth, OutHeight = nextHeight,
                 Mode = 255, UiCount = offset, Pad1 = nextOffset
             };
-            _vk.CmdPushConstants(_command, layout, ShaderStageFlags.ComputeBit, 0, (uint)sizeof(EffectParameters), &parameters);
-            BudgetDispatch(_command, (nextWidth + 7) / 8, (nextHeight + 7) / 8, 1);
+            if (fragment.Handle != 0) DrawFullscreen(fragment, layout, set, parameters);
+            else
+            {
+                _vk.CmdPushConstants(_command, layout, ShaderStageFlags.ComputeBit, 0, (uint)sizeof(EffectParameters), &parameters);
+                BudgetDispatch(_command, (nextWidth + 7) / 8, (nextHeight + 7) / 8, 1);
+            }
             (width, height, offset) = (nextWidth, nextHeight, nextOffset);
         }
     }

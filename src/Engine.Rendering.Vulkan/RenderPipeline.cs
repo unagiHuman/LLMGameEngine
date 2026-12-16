@@ -205,6 +205,11 @@ public sealed unsafe partial class ForwardRenderer
         {
             var shader = step.Custom!.Shader!.Asset();
             var stepLayout = _colorLayouts.GetValueOrDefault(step.Id, _effectLayout);
+            if (step.Custom.Shader.UsesFragmentStage)
+            {
+                _colorPipelines.Add(step.Id, CreateFullscreenPipeline(step, shader, stepLayout));
+                continue;
+            }
 #if SHADER_DEVELOPMENT_WORKER
             if (step.Custom.Kind == "shader" && BorrowDevelopmentColorPipeline(step.Id, shader, stepLayout) is { } borrowed)
             {
@@ -1205,7 +1210,17 @@ public sealed unsafe partial class ForwardRenderer
 
     private void DispatchEffect(EffectStep step,uint uiCount,DescriptorSet? preparedSet=null,SharedGpuPublication? display=null)
     {
-        var s=_pipelineSettings!;bool spatial=step.Mode==4&&(UsesFsr1Upscale||UsesNisUpscale);bool rcas=UsesFsr1Upscale&&step.Id=="scale-pass";bool displayExtent=_displayExtentPasses.Contains(step.Id);bool output=displayExtent || step.Mode is 4 or 5;var extent=step.ResizedExtent??_pipelinePaths?.ColorPipeline?.Buffers.FirstOrDefault(b=>b.Resource==step.Output)?.Extent.Resolve(s.RenderWidth,s.RenderHeight)??(output?s.OutputWidth:s.RenderWidth,output?s.OutputHeight:s.RenderHeight);if(step.Mode==8){var image=_pipelinePaths!.ColorPipeline!.Images.Single(i=>ImagePackingPass(i.Id)==step.Id);extent=image.Extent.Resolve(s.RenderWidth,s.RenderHeight);}var p=new EffectParameters{Width=(uint)(displayExtent||step.Mode==5||rcas?s.OutputWidth:s.RenderWidth),Height=(uint)(displayExtent||step.Mode==5||rcas?s.OutputHeight:s.RenderHeight),OutWidth=(uint)extent.Item1,OutHeight=(uint)extent.Item2,Mode=display.HasValue?ColorShaderAuthoring.DisplayImageMode:step.Id==_displayPackPass?ColorShaderAuthoring.DisplayPackMode:rcas?5u:step.Mode,UiCount=uiCount,Pad2=spatial?(UsesFsr1Upscale?2f*(1f-_pipelinePaths!.PresentationSharpness):_pipelinePaths!.PresentationSharpness):0f,Pad0=step.Mode==8?(uint)_pipelinePaths!.ColorPipeline!.Images.Single(i=>ImagePackingPass(i.Id)==step.Id).Format:step.Custom?.Kind=="compute"&&ComputeShaderAuthoring.UsesPackedBuffers(step.Custom.Shader!.Manifest.BindingAbi)?(uint)(_pipelinePaths!.ColorPipeline!.Buffers.Single(b=>b.Resource==step.Output).Format):0,Pad1=step.Mode==4&&(s.RenderWidth!=s.OutputWidth||s.RenderHeight!=s.OutputHeight)?(step.Id==DisplayHdrUpscalePass?1u:_pipelinePaths?.PresentationUpscale is {} u?(u==RenderSpatialUpscale.EdgeAware?2u:1u):0u):0u,Threshold=s.BloomThreshold,Intensity=s.BloomIntensity,Exposure=s.Exposure,Contrast=s.Contrast,Saturation=s.Saturation};DescriptorSet set=preparedSet??FrameEffectSet(step.Id);_vk.CmdBindPipeline(_command,PipelineBindPoint.Compute,spatial?_spatialPipeline:step.Mode==8?_imagePackingPipeline:_colorPipelines.TryGetValue(step.Id,out var custom)?custom:step.Mode==2&&_authoredPostPipeline.Handle!=0?_authoredPostPipeline:_effectPipeline);var layout=_colorLayouts.GetValueOrDefault(step.Id,_effectLayout);_vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Compute,layout,0,1,in set,0,null);
+        var s=_pipelineSettings!;bool spatial=step.Mode==4&&(UsesFsr1Upscale||UsesNisUpscale);bool rcas=UsesFsr1Upscale&&step.Id=="scale-pass";bool displayExtent=_displayExtentPasses.Contains(step.Id);bool output=displayExtent || step.Mode is 4 or 5;var extent=step.ResizedExtent??_pipelinePaths?.ColorPipeline?.Buffers.FirstOrDefault(b=>b.Resource==step.Output)?.Extent.Resolve(s.RenderWidth,s.RenderHeight)??(output?s.OutputWidth:s.RenderWidth,output?s.OutputHeight:s.RenderHeight);if(step.Mode==8){var image=_pipelinePaths!.ColorPipeline!.Images.Single(i=>ImagePackingPass(i.Id)==step.Id);extent=image.Extent.Resolve(s.RenderWidth,s.RenderHeight);}var p=new EffectParameters{Width=(uint)(displayExtent||step.Mode==5||rcas?s.OutputWidth:s.RenderWidth),Height=(uint)(displayExtent||step.Mode==5||rcas?s.OutputHeight:s.RenderHeight),OutWidth=(uint)extent.Item1,OutHeight=(uint)extent.Item2,Mode=display.HasValue?ColorShaderAuthoring.DisplayImageMode:step.Id==_displayPackPass?ColorShaderAuthoring.DisplayPackMode:rcas?5u:step.Mode,UiCount=uiCount,Pad2=spatial?(UsesFsr1Upscale?2f*(1f-_pipelinePaths!.PresentationSharpness):_pipelinePaths!.PresentationSharpness):0f,Pad0=step.Mode==8?(uint)_pipelinePaths!.ColorPipeline!.Images.Single(i=>ImagePackingPass(i.Id)==step.Id).Format:step.Custom?.Kind=="compute"&&ComputeShaderAuthoring.UsesPackedBuffers(step.Custom.Shader!.Manifest.BindingAbi)?(uint)(_pipelinePaths!.ColorPipeline!.Buffers.Single(b=>b.Resource==step.Output).Format):0,Pad1=step.Mode==4&&(s.RenderWidth!=s.OutputWidth||s.RenderHeight!=s.OutputHeight)?(step.Id==DisplayHdrUpscalePass?1u:_pipelinePaths?.PresentationUpscale is {} u?(u==RenderSpatialUpscale.EdgeAware?2u:1u):0u):0u,Threshold=s.BloomThreshold,Intensity=s.BloomIntensity,Exposure=s.Exposure,Contrast=s.Contrast,Saturation=s.Saturation};DescriptorSet set=preparedSet??FrameEffectSet(step.Id);
+        if (step.Custom?.Shader?.UsesFragmentStage == true)
+        {
+            var fragmentLayout = _colorLayouts[step.Id];
+            if (step.Custom.Shader.HasDisplayImage) BindDisplayImage(fragmentLayout, display, PipelineBindPoint.Graphics);
+            DrawFullscreen(_colorPipelines[step.Id], fragmentLayout, set, p, _fullscreenTargets.GetValueOrDefault(step.Id));
+            if (step.Custom.Shader.Program.NumericTarget.MipFilter is TextureMipFilter.Nearest or TextureMipFilter.Linear)
+                RecordNumericMips(_pipelineBuffers[step.Output], fragmentLayout, p.OutWidth, p.OutHeight, _colorPipelines[step.Id], set);
+            return;
+        }
+        _vk.CmdBindPipeline(_command,PipelineBindPoint.Compute,spatial?_spatialPipeline:step.Mode==8?_imagePackingPipeline:_colorPipelines.TryGetValue(step.Id,out var custom)?custom:step.Mode==2&&_authoredPostPipeline.Handle!=0?_authoredPostPipeline:_effectPipeline);var layout=_colorLayouts.GetValueOrDefault(step.Id,_effectLayout);_vk.CmdBindDescriptorSets(_command,PipelineBindPoint.Compute,layout,0,1,in set,0,null);
         if (step.Custom?.Shader?.HasDisplayImage == true) BindDisplayImage(layout, display);
         _vk.CmdPushConstants(_command,layout,ShaderStageFlags.ComputeBit,0,(uint)sizeof(EffectParameters),&p);BudgetDispatch(_command,UsesNisUpscale&&spatial?(p.OutWidth+31)/32:(p.OutWidth+7)/8,UsesNisUpscale&&spatial?(p.OutHeight+23)/24:(p.OutHeight+7)/8,1);
         if (step.Custom?.Shader?.Program.NumericTarget.MipFilter is TextureMipFilter.Nearest or TextureMipFilter.Linear)
@@ -1427,7 +1442,7 @@ public sealed unsafe partial class ForwardRenderer
         if(ApplyDirectionalShadowBarrier(b))return;
         if(b.ResourceId is "transparent-motion" or "transparent-guide" or "transparent-coverage" or "transparent-color"){Apply(b,shadow);return;}
         if(b.ResourceId is "shadow" or LocalShadowResource or "depth" or "objectId" or "surface-data" or "opaque-color" or "opaque-depth" or "opaque-color-copy" or "transmission-depth" or "transmission-depth-copy"){Apply(b,shadow);return;}
-        PipelineStageFlags src=b.SourceStage=="compute"?PipelineStageFlags.ComputeShaderBit:Stage(b.SourceStage),dst=b.DestinationStage=="compute"?PipelineStageFlags.ComputeShaderBit:Stage(b.DestinationStage);AccessFlags sa=b.SourceMask=="shader-write"?AccessFlags.ShaderWriteBit:b.SourceMask=="host-write"?AccessFlags.HostWriteBit:Mask(b.SourceMask),da=b.DestinationMask=="shader-write"?AccessFlags.ShaderWriteBit:Mask(b.DestinationMask);
+        PipelineStageFlags src=EffectStage(b.SourceStage),dst=EffectStage(b.DestinationStage);AccessFlags sa=b.SourceMask=="shader-write"?AccessFlags.ShaderWriteBit:b.SourceMask=="host-write"?AccessFlags.HostWriteBit:Mask(b.SourceMask),da=b.DestinationMask=="shader-write"?AccessFlags.ShaderWriteBit:Mask(b.DestinationMask);
         if(b.ResourceId is "color" or "output"||_colorSampleImages.ContainsKey(b.ResourceId)||_authoredImages.ContainsKey(b.ResourceId)||_deferredAttachmentImages.ContainsKey(b.ResourceId)){var image=b.ResourceId=="color"?_color:b.ResourceId=="output"?_pipelineOutput!:_deferredAttachmentImages.GetValueOrDefault(b.ResourceId)??_authoredImages.GetValueOrDefault(b.ResourceId)??_colorSampleImages[b.ResourceId];Transition(image,Layout(b.OldLayout),Layout(b.NewLayout),src,dst,sa,da);NoteBarrier(b,image.Handle.Handle,0,(uint)src,(uint)dst,(uint)sa,(uint)da,"vkCmdPipelineBarrier-image");return;}
         NativeBuffer buffer=b.ResourceId=="diagnostic-readback"?_readback:b.ResourceId=="pipeline-readback"?_pipelineReadback!:b.ResourceId=="ui"?preparedUi??_pipelineUi!:b.ResourceId=="model-weights"?_neuralWeights!:_pipelineBuffers[b.ResourceId];var barrier=new BufferMemoryBarrier{SType=StructureType.BufferMemoryBarrier,SrcAccessMask=sa,DstAccessMask=da,SrcQueueFamilyIndex=Vk.QueueFamilyIgnored,DstQueueFamilyIndex=Vk.QueueFamilyIgnored,Buffer=buffer.Handle,Offset=0,Size=buffer.Bytes};_vk.CmdPipelineBarrier(_command,src,dst,0,0,null,1,in barrier,0,null);NoteBarrier(b,0,buffer.Handle.Handle,(uint)src,(uint)dst,(uint)sa,(uint)da,"vkCmdPipelineBarrier-buffer");
     }
@@ -1456,6 +1471,7 @@ public sealed unsafe partial class ForwardRenderer
             Destroyed();
         }
         _colorPipelines.Clear();
+        DestroyFullscreenPass();
         foreach(var layout in _colorLayouts.Values){_vk.DestroyPipelineLayout(_device,layout,null);Destroyed();}_colorLayouts.Clear();
         DestroyDisplaySets();
         foreach(var layout in _colorDescriptorLayouts.Values){_vk.DestroyDescriptorSetLayout(_device,layout,null);Destroyed();}_colorDescriptorLayouts.Clear();

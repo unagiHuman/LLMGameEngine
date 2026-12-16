@@ -662,11 +662,48 @@ internal static partial class Program
                         + textureGrad(gradient, uv, vec2(0.1), vec2(0.2));
                 }
                 """);
-            postGraph.UseThreePostBuffers(name => name != "retained");
-            var bufferProgram = postGraph.Build("postBuffer", GlslOutputs.Color(postGraph, postResult));
-            Check("three-post-buffer", bufferProgram.Resources.Where(r => r.ThreeSampler == null)
-                .Select(r => r.Name).SequenceEqual(["simple"]) && ColorShaderAuthoring.Generate(bufferProgram).Success,
-                "Only ordinary reads of eligible float targets use the color buffer.");
+            var quad = postGraph.Build("postBuffer", GlslOutputs.Color(postGraph, postResult));
+            var quadShader = ColorShaderAuthoring.Generate(quad);
+            Check("three-post-attachment", quad.Resources.Length == 5 &&
+                quad.Resources.All(r => r.ThreeSampler is { Storage: ThreeImageStorage.ColorTarget }) &&
+                quadShader.Success && ColorShaderAuthoring.Wrap(quad, quadShader)
+                    .Contains(ColorShaderAuthoring.ColorAttachmentEntry, StringComparison.Ordinal),
+                "Ordinary, explicit and gradient samples share the fragment color attachment.");
+            ShaderProgram DisplayFilter(string offset, string extraColor = "")
+            {
+                var graph = ThreeGlslMath.Graph();
+                var compiler = GlslInputs.ThreeQuad(graph, false, 0, new());
+                var image = graph.ThreeTargetImage("sceneMap", postTarget.texture, color: true);
+                image.ThreeTarget = true;
+                compiler.BindResource("sceneMap", image);
+                compiler.BindResource("depthMap", graph.Depth2D("depthMap"));
+                var result = compiler.CompilePass($$"""
+                    uniform sampler2D sceneMap, depthMap;
+                    varying vec2 vUv;
+                    void main() {
+                        float a = texture(depthMap, vUv).x;
+                        float b = texture(depthMap, vUv + vec2({{offset}}, 0.)).x;
+                        gl_FragColor = texture(sceneMap, vUv) * (a + b) {{extraColor}};
+                    }
+                    """);
+                return graph.Build("displayFilter", GlslOutputs.Color(graph, result, ColorOutputEncoding.DisplaySrgb));
+            }
+            var filter = DisplayFilter("0.01");
+            var restoredFilter = ShaderProgram.ParseJson(filter.CanonicalJson);
+            var generatedFilter = ColorShaderAuthoring.Generate(restoredFilter);
+            Check("three-display-depth-filter", restoredFilter.FullscreenFragment &&
+                restoredFilter.IrSha256 == filter.IrSha256 &&
+                ColorShaderAuthoring.Wrap(restoredFilter, generatedFilter).Contains("SV_DispatchThreadID", StringComparison.Ordinal) &&
+                ColorShaderAuthoring.Wrap(restoredFilter, generatedFilter, false, legacyDisplayFragment: true)
+                    .Contains(ColorShaderAuthoring.FragmentEntry, StringComparison.Ordinal),
+                "A depth filter can dispatch without changing the saved fullscreen program or losing the old wrapper.");
+            var rasterFilter = DisplayFilter("dFdx(vUv.x)");
+            Check("three-display-depth-derivative", ColorShaderAuthoring.Wrap(rasterFilter, ColorShaderAuthoring.Generate(rasterFilter))
+                .Contains(ColorShaderAuthoring.FragmentEntry, StringComparison.Ordinal),
+                "A depth filter with a screen derivative still rasterizes.");
+            var colorFilter = DisplayFilter("0.01", "+ texture(sceneMap, vUv * 0.5) + texture(sceneMap, vUv * 0.25)");
+            Check("three-display-color-filter", !ColorShaderAuthoring.DispatchDisplayFilter(colorFilter),
+                "Color-dominated composites retain the fullscreen fragment path.");
             foreach (bool generate in new[] { false, true })
             {
                 targetTexture.generateMipmaps = generate;

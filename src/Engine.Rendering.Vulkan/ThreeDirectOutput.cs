@@ -55,6 +55,7 @@ public sealed unsafe partial class ForwardRenderer
     // No temporal, geometry or authored side-effect pass is eligible on this route.
     private void EnsureThreeDisplayTensors()
     {
+        EnsureFullscreenTensors();
         if (_extractionPending)
         {
             // The extraction edge already transitioned color for sampling.

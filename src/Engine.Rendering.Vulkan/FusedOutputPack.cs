@@ -30,11 +30,12 @@ public sealed unsafe partial class ForwardRenderer
         bool directScreen = _pipelinePaths!.ColorPipeline?.Passes.LastOrDefault()?.Shader?.Program is
             { EntryPoint: "threeScreenOutput" or "threeComposerOutput", ColorOutputEncoding: ColorOutputEncoding.DisplaySrgb };
         var final = _pipelinePaths.ColorPipeline?.Passes.LastOrDefault();
-        // Preserve the existing filtered scale on chains whose primary color
-        // was produced by an earlier full-resolution color shader. Bypassing it
-        // changes quantization at pixel centers even at 1:1.
-        bool authored = final is { Kind: "shader", Input: "extracted", AuxiliaryInput: null, Shader: { } shader } &&
-            final.Output == input && ColorShaderAuthoring.CanPackDisplay(shader.Program);
+        // A native-size chain of fullscreen attachments already samples at
+        // pixel centers. Its final shader can pack UI and publish directly.
+        // Keep the old filtered scale for mixed extents and legacy packages.
+        bool authored = final is { Kind: "shader", AuxiliaryInput: null, Shader: { } shader } &&
+            final.Output == input && ColorShaderAuthoring.CanPackDisplay(shader.Program) &&
+            (final.Input == "extracted" || shader.HasDisplayImage && NativeAttachmentChain(_pipelinePaths.ColorPipeline!, final));
         if (choice is null ? !directScreen && !authored : choice != "1") return false;
 
         var settings = _pipelineSettings!;
@@ -45,6 +46,21 @@ public sealed unsafe partial class ForwardRenderer
             buffer.Format == RenderBufferFormat.Rgba32Float && buffer.MipFilter == TextureMipFilter.None &&
             buffer.Extent.Resolve(extent.RenderWidth, extent.RenderHeight) == extent) &&
             _pipelineBuffers[input].Bytes == (ulong)extent.RenderWidth * (uint)extent.RenderHeight * 16;
+    }
+
+    private bool NativeAttachmentChain(ColorPipelinePlan plan, ColorPassDefinition final)
+    {
+        string previous = "extracted";
+        foreach (var pass in plan.Passes)
+        {
+            if (pass.Input != previous || pass.AuxiliaryInput is not null) return false;
+            if (pass == final) return pass.Shader!.Program.FullscreenFragment;
+            if (pass.Shader?.HasColorAttachment != true ||
+                !_targetCopies.TryGetValue(pass.Id, out var copies) || copies.Count != 1 ||
+                !_threeDataImages[copies[0]].ColorAttachment) return false;
+            previous = pass.Output;
+        }
+        return false;
     }
 
     private SpirvAsset? SelectFusedOutputPack(string effectsHash, bool allowDevelopmentMarkers = false)

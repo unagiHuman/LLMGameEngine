@@ -55,12 +55,12 @@ public sealed unsafe partial class ForwardRenderer
             (format ?? declaration.Format) != declaration.Format ||
             (filter ?? data.Filter) != data.Filter || (address ?? data.Address) != data.Address)
             throw new RenderContractException("DATA_TEXTURE_REPLACEMENT_LAYOUT", "Replacing texels requires the same extent, format, filter and address. Use TryApply to change the declaration.");
-        RenderDataTextureDefinition.ValidateValues(declaration.Extent.Width, declaration.Extent.Height, values, declaration.Format);
+        RenderDataTextureDefinition.ValidateValues(declaration.Extent.Width, declaration.Extent.Height, values, declaration.Format, data.ManualMips);
 #if SHADER_DEVELOPMENT_WORKER
         if (BorrowsDataTexture(texture))
         {
             var encoded = texture.Encoded is null ? null : NumericTextureStorage.Encode(declaration.Extent.Width,
-                declaration.Extent.Height, declaration.Format, declaration.MipFilter, values);
+                declaration.Extent.Height, declaration.Format, declaration.MipFilter, values, data.ManualMips);
             bool equal = encoded is null ? MemoryMarshal.AsBytes(values).SequenceEqual(MemoryMarshal.AsBytes(texture.Values.AsSpan()))
                 : encoded.AsSpan().SequenceEqual(texture.Encoded);
             if (equal) return;
@@ -68,7 +68,7 @@ public sealed unsafe partial class ForwardRenderer
         }
 #endif
         if (texture.Encoded is not null)
-            texture.Encoded = NumericTextureStorage.Encode(declaration.Extent.Width, declaration.Extent.Height, declaration.Format, declaration.MipFilter, values);
+            texture.Encoded = NumericTextureStorage.Encode(declaration.Extent.Width, declaration.Extent.Height, declaration.Format, declaration.MipFilter, values, data.ManualMips);
         else if (ReferenceEquals(texture.Values, texture.SubmittedValues))
             texture.Values = values.ToArray();
         else
