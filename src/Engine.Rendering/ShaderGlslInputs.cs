@@ -31,8 +31,17 @@ public static class GlslInputs
         => PostCore(graph, true, displayColor);
 
     internal static ShaderGlslCompiler ThreeQuad(ShaderGraphBuilder graph, bool numerical, float depth, Three.THREE.Uniforms uniforms)
+        => ThreeQuad(graph, numerical, depth, uniforms, null);
+
+    internal static ShaderGlslCompiler ThreeQuad(ShaderGraphBuilder graph, bool numerical, float depth, Three.THREE.Uniforms uniforms, string? varying)
     {
         var compiler = numerical ? PassCore(graph, null, uniforms) : PostCore(graph, false, false, uniforms);
+        // A screen-plane vertex shader may name its uv varying freely (varying vec2 U; U = uv;).
+        if (varying is not null and not ("vUv" or "uv") && !uniforms.ContainsKey(varying))
+        {
+            compiler.BindDeferred(varying, graph.ThreeFullscreenUv);
+            compiler.ThreeFullscreenVarying = varying;
+        }
         compiler.ThreeComputeUniforms = numerical;
         graph.FullscreenFragment = true;
         BindThreeFullscreenFragCoord(graph, compiler, depth);

@@ -146,7 +146,7 @@ public static partial class THREE
                 resolved.Add(draw with { CookIndex = resolved.Count });
                 if (presentationAfter == i)
                     resolved.Add(draw with { Id = "threePresentation", CookIndex = resolved.Count, Scene = presentationScene,
-                        Target = null, Layout = null, AttachmentGroup = null, Resume = false, Clear = null, Hidden = null, Materials = null });
+                        Target = null, Layout = null, AttachmentGroup = null, Resume = false, Clear = null, Hidden = null, Members = null, Materials = null });
             }
             commands = resolved;
         }
@@ -245,7 +245,7 @@ public static partial class THREE
                         RenderCamera = camera.Forward(view, projection), QuadSamplers = null, QuadValues = null };
                 }
                 if (step.Restore is { } restore)
-                    resolved.Add(draw with { Scene = restore, LoadsTarget = false, Hidden = null, Materials = null });
+                    resolved.Add(draw with { Scene = restore, LoadsTarget = false, Hidden = null, Members = null, Materials = null });
                 resolved.Add(draw);
             }
             for (int i = 0; i < resolved.Count; i++) resolved[i] = resolved[i] with { Id = Name("threePass", (uint)i), CookIndex = i };

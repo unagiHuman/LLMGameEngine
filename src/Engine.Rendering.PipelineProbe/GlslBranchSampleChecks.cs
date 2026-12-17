@@ -215,6 +215,36 @@ internal static class GlslBranchSampleChecks
             ShaderAuthoringInspection.InspectGlslControl(ImplicitHelper("", "p", "readLayer(vUv) + readLayer(vUv * 3.0)"))
                 is { Branches: 0, Eager: > 0 },
             "A region with multiple implicit footprints keeps the original filtering.");
+        ShaderProgram ParameterHelper(string body)
+        {
+            var graph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.ThreeGpu);
+            var glsl = GlslInputs.Material(graph, graph.Constant(0f));
+            glsl.ThreeControlFlow = true;
+            glsl.BindResource("image", graph.Texture2D("image"));
+            var rgba = glsl.CompileMaterial($$"""
+                uniform sampler2D image;
+                varying vec2 vUv;
+                float average(sampler2D map, vec2 p, float step) {
+                    {{body}}
+                    return 0.5 * (texture2D(map, p).r + texture2D(map, p + vec2(step, 0.0)).r);
+                }
+                void main() {
+                    float light = 1.0;
+                    if (vUv.y > 0.5) light *= average(image, vUv * 2.0, 0.01);
+                    gl_FragColor = vec4(vec3(light), 1.0);
+                }
+                """, "parameter-helper-branch.glsl");
+            return graph.BuildSurface("parameterHelper", GlslOutputs.Material(graph, rgba), deviceMaterialAbi: true);
+        }
+        foreach (var (id, body) in new[] { ("helper-sampler-parameter", ""), ("helper-sampler-parameter-return", "if (p.x > 1.5) return 1.0;") })
+        {
+            var parameterHelper = ParameterHelper(body);
+            int parameterBranch = parameterHelper.Nodes.First(n => n.Name == "if").Id;
+            var parameterSamples = parameterHelper.Nodes.Where(n => n.Operation == nameof(ShaderOperation.SampleImageImplicit)).ToArray();
+            Check(id, ShaderAuthoringInspection.InspectGlslControl(parameterHelper) is { Eager: 0, Branches: > 0 } &&
+                parameterSamples.Length == 2 && parameterSamples.All(n => n.Id > parameterBranch),
+                "A helper's sampler2D parameter is read inside the branch with implicit LOD, as in WebGL, instead of evaluating both arms.");
+        }
         foreach (bool cutout in new[] { false, true })
         foreach (bool unitAlpha in new[] { true, false })
         {

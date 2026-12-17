@@ -142,7 +142,7 @@ public static partial class THREE
                 }
                 commands.Insert(next++, initialViewPasses && i < cookMain
                     ? draw with { Layout = layout }
-                    : draw with { Layout = layout, Hold = true, Hidden = null, Materials = null });
+                    : draw with { Layout = layout, Hold = true, Hidden = null, Members = null, Materials = null });
             }
         }
 
