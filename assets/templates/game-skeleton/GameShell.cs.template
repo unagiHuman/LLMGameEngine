@@ -44,6 +44,8 @@ public interface ISkeletonProductOptions
 {
     IReadOnlyList<string> ViewNames => [];
     int CaptureTicksPerSecond => 64;
+    /// <summary>0 steps and draws every tick up to a capture. N jumps the rule ticks and draws only the last N frames.</summary>
+    int CaptureSeekFrames => 0;
 }
 
 #if SKELETON_DEV
@@ -480,6 +482,21 @@ public sealed class GameShell : IDisposable
         => BuildFrame(width, height, this, presentation: true);
     private ISkeletonProductOptions? ProductOptions => (object)Rules as ISkeletonProductOptions;
     internal int ProductCaptureTicksPerSecond => ProductOptions?.CaptureTicksPerSecond ?? 64;
+    // Frames drawn before a capture tick. 0 keeps the default of drawing every tick from the start.
+    internal int CaptureSeekFrames
+    {
+        get
+        {
+#if SKELETON_DEV
+            int frames = Rules.ProductOptions?.CaptureSeekFrames ?? 0;
+#else
+            int frames = ProductOptions?.CaptureSeekFrames ?? 0;
+#endif
+            if (frames is < 0 or > 38_400)
+                throw new ArgumentException("GAME_CAPTURE_SEEK_FRAMES: CaptureSeekFrames must be 0 (draw every tick) or 1..38400 frames drawn before the capture.");
+            return frames;
+        }
+    }
 #if SKELETON_DEV
     internal string? DevelopmentStatsView { get; set; }
     internal string? DevelopmentDefaultView => Rules.ProductOptions?.ViewNames.FirstOrDefault();

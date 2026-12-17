@@ -25,6 +25,16 @@ public sealed class DevelopmentThreeDeclaration(
     private IReadOnlyDictionary<string, string>? sources;
     public bool SharedMaterial { get; private set; }
     public bool SharedSetup { get; private set; }
+    // The material worker may compile its module while the post worker still prepares.
+    // It binds only after the post worker has finished with this declaration.
+    private readonly TaskCompletionSource postFinished = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    internal void PostFinished() => postFinished.TrySetResult();
+    internal void WaitForPost(CancellationToken cancellation)
+    {
+        // A post request that never runs leaves the renderer unbound; Bind then declines to share.
+        if (!postFinished.Task.Wait(TimeSpan.FromMinutes(5), cancellation))
+            throw new TimeoutException("SHADER_DEV_POST_PENDING: the post module did not finish preparing the shared Three declaration.");
+    }
 
     internal bool Bind(IShaderDevelopmentModule module, CSharpCompilation compilation, string file, bool post)
     {

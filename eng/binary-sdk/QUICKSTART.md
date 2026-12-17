@@ -80,6 +80,7 @@ If a workspace supplies a formal self-check, see [workspace self-check](docs/eva
 | --- | --- |
 | Choose a named camera | `--view 1` selects a name declared by `ISkeletonProductOptions.ViewNames`. Read it in `SceneDraw.CaptureView`. |
 | Save a still or motion frame | `--view 1 --capture 5 --frames 2 --out still.png` draws from tick 0, advances History and skips the host HUD. |
+| Jump straight to the capture time | A scene posed only by its clock (the `setAnimationLoop` time) can declare `public int CaptureSeekFrames => 1;` beside `ViewNames`: `--capture` and `-CaptureTicks` then step the rules without drawing and draw only the last frame. Keep the default 0 for physics, History or accumulating effects. See [seek captures](docs/fast-edit-and-delivery.md#seek-captures). |
 | Test keyboard and mouse | `--input-replay input.json --out end.png --state-out end.json` replays the test inside the product and saves the result. |
 | Set window and image dimensions | `--width 1280 --height 720` sets the window and its output pixels at launch. |
 | Measure the running product | `--view 1 --stats` measures 30 seconds after the first Present and warmup, and prints mean, p95, present mode and peak pending frames. |

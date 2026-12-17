@@ -54,4 +54,6 @@ Start with the pinned SDK's `docs/threejs-differences.md` and use `find-api.ps1 
 
 `dev-game.ps1 iterate -Project $game -SessionDirectory $session` starts the session if needed and prints full-resolution PNG paths and change counts in view order. The default views are `1..9`. `-View 4` selects one view. `-Sheet` adds a grid, `-BeforeAfter` adds a comparison of the most changed area and `-Crop '4:800,400,320,180'` adds a native-resolution crop.
 
+If the picture depends only on the `setAnimationLoop` time, add `public int CaptureSeekFrames => 1;` to `GameRules` so `--capture 22` and `-CaptureTicks` jump to the time and draw one frame instead of every frame from 0; leave it out for physics, History or effects that accumulate (see the SDK's `docs/fast-edit-and-delivery.md#seek-captures`).
+
 Test the built product with `--input-replay input.json --out end.png --state-out end.json`. The replay sends input to the scene listeners and saves the final image and Inspect state. Use product replay and avoid synthesizing OS keyboard or mouse input. See the pinned SDK's `docs/window-input.md` for the file format.
