@@ -31,7 +31,7 @@ public sealed unsafe partial class ForwardRenderer
                 SType = StructureType.ApplicationInfo, PApplicationName = namePointer,
                 // Offscreen targets are declared after device creation. Allow core depth
                 // resolve when available without raising the ordinary device selection floor.
-                PEngineName = namePointer, ApplicationVersion = 1, EngineVersion = 1, ApiVersion = Math.Min(loaderVersion, Vk.MakeVersion(1, 2, 0))
+                PEngineName = namePointer, ApplicationVersion = 1, EngineVersion = 1, ApiVersion = FrameRecorderInstanceApi(loaderVersion)
             };
             var create = new InstanceCreateInfo { SType = StructureType.InstanceCreateInfo, PApplicationInfo = &application };
             long instanceStart = InitializationStart();
@@ -110,8 +110,15 @@ public sealed unsafe partial class ForwardRenderer
             else _pipelineStatsUnavailable=PipelineStatisticsUnavailable(true,true,false);
         }
         else if(_pipelineStatsRequested)_pipelineStatsUnavailable=PipelineStatisticsUnavailable(true,false,false);
+        // An attached frame recorder (opt-in) adds its features here. Without one nothing below changes.
+        PhysicalDeviceVulkan13Features recorder13 = default; PhysicalDeviceVulkan14Features recorder14 = default; PhysicalDeviceDepthClipControlFeaturesEXT recorderClip = default;
+        string[] recorderExtensions = _frameRecorder is null ? [] : FrameRecorderDeviceFeatures(Math.Min(loaderVersion, selectedProperties.ApiVersion),
+            extensions.ToHashSet(StringComparer.Ordinal), &recorder13, &recorder14, &recorderClip, ref deviceCreate, Marshal.PtrToStringUTF8((nint)selectedProperties.DeviceName)!);
+        nint[] recorderNames = recorderExtensions.Select(name => Marshal.StringToHGlobalAnsi(name)).ToArray();
         long deviceStart = InitializationStart();
-        fixed(byte* memoryName=memoryExtension)fixed(byte* semaphoreName=semaphoreExtension)fixed(byte* budgetName=budgetExtension)fixed(byte* statsName=statsExtension)fixed(byte* timingName=timingExtension){byte** names=stackalloc byte*[5];uint extensionCount=0;if(_gpuSharingSupported){names[extensionCount++]=memoryName;names[extensionCount++]=semaphoreName;}if(_memoryBudgetSupported)names[extensionCount++]=budgetName;if(_pipelineStatsEnabled)names[extensionCount++]=statsName;if(_gpuFrameCalibrated)names[extensionCount++]=timingName;deviceCreate.EnabledExtensionCount=extensionCount;deviceCreate.PpEnabledExtensionNames=names;Check(_vk.CreateDevice(_physical, in deviceCreate, null, out _device), "CreateDevice");}
+        try {
+        fixed(byte* memoryName=memoryExtension)fixed(byte* semaphoreName=semaphoreExtension)fixed(byte* budgetName=budgetExtension)fixed(byte* statsName=statsExtension)fixed(byte* timingName=timingExtension){byte** names=stackalloc byte*[8];uint extensionCount=0;if(_gpuSharingSupported){names[extensionCount++]=memoryName;names[extensionCount++]=semaphoreName;}if(_memoryBudgetSupported)names[extensionCount++]=budgetName;if(_pipelineStatsEnabled)names[extensionCount++]=statsName;if(_gpuFrameCalibrated)names[extensionCount++]=timingName;foreach(var recorderName in recorderNames)names[extensionCount++]=(byte*)recorderName;deviceCreate.EnabledExtensionCount=extensionCount;deviceCreate.PpEnabledExtensionNames=names;Check(_vk.CreateDevice(_physical, in deviceCreate, null, out _device), "CreateDevice");}
+        } finally { foreach (var recorderName in recorderNames) Marshal.FreeHGlobal(recorderName); }
         InitializationEnd("vulkan-device", deviceStart);
         Created();
         _vk.GetDeviceQueue(_device, selectedFamily, 0, out _queue);
@@ -124,6 +131,7 @@ public sealed unsafe partial class ForwardRenderer
         string[] enabledExtensions=_gpuSharingSupported?(_memoryBudgetSupported?[SharedGpuNative.MemoryExtension,SharedGpuNative.SemaphoreExtension,"VK_EXT_memory_budget"]:[SharedGpuNative.MemoryExtension,SharedGpuNative.SemaphoreExtension]):_memoryBudgetSupported?["VK_EXT_memory_budget"]:[];
         if(_pipelineStatsEnabled)enabledExtensions=[..enabledExtensions,"VK_KHR_pipeline_executable_properties"];
         if(_gpuFrameCalibrated)enabledExtensions=[..enabledExtensions,"VK_EXT_calibrated_timestamps"];
+        if(recorderExtensions.Length!=0)enabledExtensions=[..enabledExtensions,..recorderExtensions];
         DeviceInfo = new(deviceName, selectedProperties.DeviceType.ToString(), selectedProperties.VendorID,
             selectedProperties.DeviceID, selectedProperties.DriverVersion, VersionText(selectedProperties.ApiVersion),
             VersionText(loaderVersion), selectedFamily, VersionText(required), enabledExtensions, "not-enabled-unverified",

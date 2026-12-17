@@ -218,6 +218,7 @@ public sealed unsafe partial class ForwardRenderer
         }
         if(gpuOnly&&_defaultFxaaOutput is {} fxaaOutput)Transition(fxaaOutput,ImageLayout.TransferDstOptimal,ImageLayout.ColorAttachmentOptimal,PipelineStageFlags.TransferBit,PipelineStageFlags.ColorAttachmentOutputBit,AccessFlags.TransferWriteBit,AccessFlags.ColorAttachmentReadBit|AccessFlags.ColorAttachmentWriteBit);
         var output=_defaultFxaaOutput??_color;
+        RecordFrameRecorder(output);
         ProfileMark("graph-command-record");
         if(_recordingGpuFrame is{} frame)
         {

@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- J3: three.js (or any WebGL2 page script) in libnode on the game thread; its gl writes the shared command ring
+       that Engine.Rendering.WebGL2 records on the engine render thread. Minimal browser surface in js/dom.js. -->
+  <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Nullable>disable</Nullable>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Engine.Rendering.WebGL2/Engine.Rendering.WebGL2.csproj" />
+    <ProjectReference Include="../Engine.Gameplay/Engine.Gameplay.csproj" />
+    <PackageReference Include="Microsoft.JavaScript.NodeApi" Version="[0.9.47]" />
+    <PackageReference Include="Microsoft.JavaScript.LibNode.win-x64" Version="[26.3.27]" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="js/**" Pack="false" />
+  </ItemGroup>
+</Project>

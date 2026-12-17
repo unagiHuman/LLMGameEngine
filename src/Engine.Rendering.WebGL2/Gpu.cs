@@ -1,0 +1,161 @@
+using Engine.Rendering.Vulkan;
+using Silk.NET.Vulkan;
+using Silk.NET.Vulkan.Extensions.KHR;
+using VkBuffer = Silk.NET.Vulkan.Buffer;
+
+namespace Engine.Rendering.WebGL2;
+
+// J3: the engine's device. Memory goes through ForwardRenderer.AllocateRecorderMemory under the backend owner Guid,
+// commands go into the engine frame's command buffer, and released objects retire with the engine slot fence.
+unsafe sealed class Gpu {
+    public readonly Vk vk;
+    public readonly ForwardRenderer Renderer;
+    public readonly Guid Owner;
+    public Instance Instance; public PhysicalDevice Phys; public Device Device;
+    public PhysicalDeviceProperties Props; PhysicalDeviceMemoryProperties mem;
+    public bool ClipControl = true, Core14; KhrPushDescriptor pushKhr;
+    public string DeviceName, Driver;
+    public CommandBuffer Cmd;
+    public int Slot = -1;
+    // Per engine GPU slot: retired objects and the host rings this slot's commands read.
+    readonly List<Action>[] garbage = { new(), new() };
+    readonly HostRing[] staging = new HostRing[2], uniforms = new HostRing[2];
+    readonly QueryPool[] queries = new QueryPool[2];
+    readonly bool[] queried = new bool[2];
+    public double[] SlotGpuMs = new double[2];
+    public long Generation; // changes whenever a uniform ring buffer is replaced or reset
+    public HostRing Staging => staging[Slot];
+    public HostRing Uniforms => uniforms[Slot];
+
+    public Gpu(ForwardRenderer renderer, Guid owner) {
+        Renderer = renderer; Owner = owner;
+        vk = renderer.RecorderVk; Device = renderer.RecorderDevice; Phys = renderer.RecorderPhysicalDevice; Instance = renderer.RecorderInstance;
+        PhysicalDeviceProperties p; vk.GetPhysicalDeviceProperties(Phys, &p); Props = p;
+        PhysicalDeviceMemoryProperties mp; vk.GetPhysicalDeviceMemoryProperties(Phys, &mp); mem = mp;
+        DeviceName = Silk.NET.Core.Native.SilkMarshal.PtrToString((nint)p.DeviceName);
+        Driver = $"{p.DriverVersion >> 22}.{(p.DriverVersion >> 14) & 0xFF} api {p.ApiVersion >> 22}.{(p.ApiVersion >> 12) & 0x3FF}.{p.ApiVersion & 0xFFF}";
+        Core14 = renderer.RecorderPushDescriptorCore;
+        if (!Core14 && !vk.TryGetDeviceExtension(Instance, Device, out pushKhr)) throw new Exception("VK_KHR_push_descriptor entry points");
+    }
+    public static void Check(Result r) { if (r != Result.Success) throw new Exception("Vulkan " + r); }
+
+    // Called at the start of recording into an engine slot (the slot's previous submission has completed).
+    public void BeginSlot(int slot, CommandBuffer cmd) {
+        Slot = slot; Cmd = cmd;
+        if (staging[slot] == null) {
+            staging[slot] = new HostRing(this, 8 << 20, BufferUsageFlags.TransferSrcBit, 16);
+            uniforms[slot] = new HostRing(this, 4 << 20, BufferUsageFlags.UniformBufferBit | BufferUsageFlags.VertexBufferBit, Math.Max(16, Props.Limits.MinUniformBufferOffsetAlignment));
+            var qpci = new QueryPoolCreateInfo { SType = StructureType.QueryPoolCreateInfo, QueryType = QueryType.Timestamp, QueryCount = 2 };
+            QueryPool qp; Check(vk.CreateQueryPool(Device, &qpci, null, &qp)); queries[slot] = qp;
+        }
+        Generation++;
+        vk.CmdResetQueryPool(cmd, queries[slot], 0, 2);
+        vk.CmdWriteTimestamp(cmd, PipelineStageFlags.TopOfPipeBit, queries[slot], 0);
+    }
+    public void EndSlot() {
+        vk.CmdWriteTimestamp(Cmd, PipelineStageFlags.BottomOfPipeBit, queries[Slot], 1);
+        queried[Slot] = true;
+        Slot = -1; Cmd = default;
+    }
+    // The engine fence of this slot's frame completed: read its GPU time, release retired objects, rewind its rings.
+    public void CompleteSlot(int slot) {
+        if (queried[slot]) {
+            ulong* ts = stackalloc ulong[2];
+            if (vk.GetQueryPoolResults(Device, queries[slot], 0, 2, (nuint)16, ts, 8, QueryResultFlags.Result64Bit) == Result.Success)
+                SlotGpuMs[slot] = (ts[1] - ts[0]) * (double)Props.Limits.TimestampPeriod / 1e6;
+            queried[slot] = false;
+        }
+        foreach (var g in garbage[slot]) g();
+        garbage[slot].Clear();
+        staging[slot]?.Reset(); uniforms[slot]?.Reset();
+        Generation++;
+    }
+
+    public uint MemoryType(uint bits, MemoryPropertyFlags want) {
+        for (int i = 0; i < mem.MemoryTypeCount; i++)
+            if ((bits & (1u << i)) != 0 && (mem.MemoryTypes[i].PropertyFlags & want) == want) return (uint)i;
+        throw new Exception("memory type " + want);
+    }
+    DeviceMemory Allocate(MemoryRequirements req, MemoryPropertyFlags flags) {
+        var mai = new MemoryAllocateInfo { SType = StructureType.MemoryAllocateInfo, AllocationSize = req.Size, MemoryTypeIndex = MemoryType(req.MemoryTypeBits, flags) };
+        Check(Renderer.AllocateRecorderMemory(in mai, Owner, out var m));
+        return m;
+    }
+    public (VkBuffer, DeviceMemory, nint) CreateBuffer(ulong size, BufferUsageFlags usage, bool host) {
+        var bci = new BufferCreateInfo { SType = StructureType.BufferCreateInfo, Size = Math.Max(size, 4), Usage = usage, SharingMode = SharingMode.Exclusive };
+        VkBuffer b; Check(vk.CreateBuffer(Device, &bci, null, &b));
+        MemoryRequirements req; vk.GetBufferMemoryRequirements(Device, b, &req);
+        var m = Allocate(req, host ? MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit : MemoryPropertyFlags.DeviceLocalBit);
+        Check(vk.BindBufferMemory(Device, b, m, 0));
+        void* ptr = null;
+        if (host) Check(vk.MapMemory(Device, m, 0, Vk.WholeSize, 0, &ptr));
+        return (b, m, (nint)ptr);
+    }
+    public void DestroyBuffer(VkBuffer b, DeviceMemory m) { vk.DestroyBuffer(Device, b, null); Renderer.FreeRecorderMemory(m); }
+    public void FreeMemory(DeviceMemory m) => Renderer.FreeRecorderMemory(m);
+    public (Image, DeviceMemory) CreateImage(ImageType type, Format f, uint w, uint h, uint d, uint layers, uint levels, ImageUsageFlags usage, ImageCreateFlags flags) {
+        var ici = new ImageCreateInfo {
+            SType = StructureType.ImageCreateInfo, ImageType = type, Format = f, Extent = new Extent3D(w, h, d), MipLevels = levels, ArrayLayers = layers,
+            Samples = SampleCountFlags.Count1Bit, Tiling = ImageTiling.Optimal, Usage = usage, SharingMode = SharingMode.Exclusive, InitialLayout = ImageLayout.Undefined, Flags = flags
+        };
+        Image img; Check(vk.CreateImage(Device, &ici, null, &img));
+        MemoryRequirements req; vk.GetImageMemoryRequirements(Device, img, &req);
+        var m = Allocate(req, MemoryPropertyFlags.DeviceLocalBit);
+        Check(vk.BindImageMemory(Device, img, m, 0));
+        return (img, m);
+    }
+    public ImageView CreateView(Image img, ImageViewType type, Format f, ImageAspectFlags aspect, uint baseLevel, uint levels, uint baseLayer, uint layers) {
+        var vci = new ImageViewCreateInfo {
+            SType = StructureType.ImageViewCreateInfo, Image = img, ViewType = type, Format = f,
+            SubresourceRange = new ImageSubresourceRange(aspect, baseLevel, levels, baseLayer, layers)
+        };
+        ImageView v; Check(vk.CreateImageView(Device, &vci, null, &v)); return v;
+    }
+    // Released while recording slot k: freed when slot k's engine fence completes. Outside a frame: immediately (device idle).
+    public void Later(Action a) { if (Slot >= 0) garbage[Slot].Add(a); else a(); }
+    public void PushDescriptors(PipelineLayout layout, uint count, WriteDescriptorSet* writes) {
+        if (Core14) vk.CmdPushDescriptorSet(Cmd, PipelineBindPoint.Graphics, layout, 0, count, writes);
+        else pushKhr.CmdPushDescriptorSet(Cmd, PipelineBindPoint.Graphics, layout, 0, count, writes);
+    }
+    public Pipeline CreatePipeline(GraphicsPipelineCreateInfo* ci) {
+        Pipeline pipe;
+        var cache = Renderer.RecorderPipelineCache;
+        if (cache.Handle == 0) Check(vk.CreateGraphicsPipelines(Device, default, 1, ci, null, &pipe));
+        else lock (Renderer.RecorderPipelineCacheAccess) Check(vk.CreateGraphicsPipelines(Device, cache, 1, ci, null, &pipe));
+        return pipe;
+    }
+    // Device idle: everything.
+    public void Dispose() {
+        for (int s = 0; s < 2; s++) {
+            foreach (var g in garbage[s]) g(); garbage[s].Clear();
+            staging[s]?.Dispose(); uniforms[s]?.Dispose();
+            if (queries[s].Handle != 0) vk.DestroyQueryPool(Device, queries[s], null);
+        }
+    }
+}
+
+// Host-visible linear allocator for one engine slot, rewound when the slot's fence completes.
+// When full mid-frame it switches to a larger buffer; the old one retires with the slot.
+unsafe sealed class HostRing : IDisposable {
+    readonly Gpu gpu; public VkBuffer Buffer; DeviceMemory mem; public byte* Ptr; public ulong Size, Used; readonly ulong align;
+    readonly BufferUsageFlags usage;
+    public HostRing(Gpu g, ulong size, BufferUsageFlags usage, ulong align) { gpu = g; this.usage = usage; this.align = align; Alloc(size); }
+    void Alloc(ulong size) { (Buffer, mem, var p) = gpu.CreateBuffer(size, usage, true); Ptr = (byte*)p; Size = size; Used = 0; }
+    // Makes room for n bytes in one buffer (switching buffers if needed). Returns true if the buffer changed.
+    public bool Reserve(ulong n) {
+        ulong off = (Used + align - 1) / align * align;
+        if (off + n <= Size) return false;
+        var (ob, om) = (Buffer, mem);
+        gpu.Later(() => gpu.DestroyBuffer(ob, om));
+        Alloc(Math.Max(Size * 2, (n + align) * 2));
+        gpu.Generation++;
+        return true;
+    }
+    public ulong TryAlloc(ulong n) {
+        Reserve(n);
+        ulong off = (Used + align - 1) / align * align;
+        Used = off + n; return off;
+    }
+    public void Reset() => Used = 0;
+    public void Dispose() => gpu.DestroyBuffer(Buffer, mem);
+}

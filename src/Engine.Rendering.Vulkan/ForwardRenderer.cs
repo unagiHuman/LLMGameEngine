@@ -211,8 +211,9 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     internal ForwardRenderer(ForwardShaderPaths paths,RenderPipelineSettings? settings,RenderPipelineShaderPaths? pipelinePaths,FsrcnnModel? model,bool gpuPresentation,bool profileInitialization,string? pipelineCacheDirectory,string? gpuFrameTimingDirectory)
         : this(paths,settings,pipelinePaths,model,gpuPresentation,profileInitialization,pipelineCacheDirectory,gpuFrameTimingDirectory,null) { }
     internal ForwardRenderer(ForwardShaderPaths paths,RenderPipelineSettings? settings,RenderPipelineShaderPaths? pipelinePaths,FsrcnnModel? model,bool gpuPresentation,bool profileInitialization,string? pipelineCacheDirectory,string? gpuFrameTimingDirectory,(int Width,int Height)? presentationExtent,
-        ForwardRenderer? developmentDonor = null, bool resizeCandidate = false)
+        ForwardRenderer? developmentDonor = null, bool resizeCandidate = false, ForwardFrameRecorder? frameRecorder = null)
     {
+        ValidateFrameRecorderArguments(frameRecorder, settings, gpuPresentation, developmentDonor); _frameRecorder = frameRecorder;
         _gpuFrameTimingDirectory = string.IsNullOrWhiteSpace(gpuFrameTimingDirectory)
             ? GpuFrameTimingEnvironment() : Path.GetFullPath(gpuFrameTimingDirectory);
         _forwardShaderDirectory = string.IsNullOrEmpty(paths.Fragment) ? "" : Path.GetDirectoryName(Path.GetFullPath(paths.Fragment))!;
@@ -414,7 +415,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             // Deferred uses its authored G-buffer. Keep only ABI-compatible placeholders for the
             // unused Forward attachments; source images and authored lighting shadows stay full size.
             uint forwardWidth=CompactDeferredAllocations?1u:_renderWidth,forwardHeight=CompactDeferredAllocations?1u:_renderHeight;
-            _color=Image(forwardWidth,forwardHeight,settings is null?Format.R8G8B8A8Unorm:HdrAttachmentFormat,HdrAttachmentUsage,ImageAspectFlags.ColorBit,mutableSrgb:(settings is null||threeDirect)&&_overlayShaderPaths is not null);
+            _color=Image(forwardWidth,forwardHeight,settings is null?Format.R8G8B8A8Unorm:HdrAttachmentFormat,_frameRecorder is null?HdrAttachmentUsage:HdrAttachmentUsage|ImageUsageFlags.TransferDstBit,ImageAspectFlags.ColorBit,mutableSrgb:(settings is null||threeDirect)&&_overlayShaderPaths is not null);
             _ids=Image(forwardWidth,forwardHeight,Format.R32Uint,ImageUsageFlags.ColorAttachmentBit|ImageUsageFlags.TransferSrcBit|(_usesMotion?ImageUsageFlags.SampledBit:0),ImageAspectFlags.ColorBit);
             if(UsesSurfaceImage&&!UsesDirectDeferredGuide)_surfaceData=Image(_renderWidth,_renderHeight,Format.R32G32B32A32Sfloat,ImageUsageFlags.TransferSrcBit|ImageUsageFlags.SampledBit|(IsDeferred?ImageUsageFlags.TransferDstBit:ImageUsageFlags.ColorAttachmentBit),ImageAspectFlags.ColorBit);
             _depth=Image(forwardWidth,forwardHeight,_mainDepthFormat,ImageUsageFlags.DepthStencilAttachmentBit|ImageUsageFlags.TransferSrcBit|(pipelinePaths?.ColorPipeline is not null?ImageUsageFlags.SampledBit:0),ImageAspectFlags.DepthBit);
@@ -449,6 +450,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             SaveDriverPipelineCache();
             InitializationStage("driver-cache-save",ref initializationStage);_initializing=false;
             if(DistributionResourceAudit.Enabled){DistributionResourceAudit.RendererStarted();_distributionAuditRegistered=true;}
+            _frameRecorder?.Attach(this);
         }
         catch(Exception error){Dispose();error.Data["RendererCandidateTeardown"]=Resources();throw;}
     }
@@ -714,6 +716,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         if(_device.Handle!=0)
         {
             Result result=_vk.DeviceWaitIdle(_device);_developmentIdleResult=(int)result;if(result is not(Result.Success or Result.ErrorDeviceLost)){Poison("TEARDOWN_UNSAFE: "+result);throw new GpuFailure("RESTART_REQUIRED_RESOURCES_RETAINED_UNTIL_PROCESS_EXIT");}if(result==Result.Success){_completed=_submitted;_developmentTeardownFenceClaim=true;}else Poison("DeviceWaitIdle: "+result+"; terminal device teardown without completed-fence claim");
+            _frameRecorder?.Detach(this);
             foreach(var material in _materials.Values.Concat(_materialCandidates))FreeMaterialDescriptors(material);
             DestroyGpuSkinning();
             DestroyGpuProfileDetails();
