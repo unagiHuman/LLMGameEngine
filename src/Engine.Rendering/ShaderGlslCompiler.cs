@@ -432,6 +432,8 @@ public sealed partial class ShaderGlslCompiler
         private readonly FunctionCatalog catalog;
         private readonly Dictionary<string,Bound> bindings;
         private readonly bool functionBody;
+        // sampler2D parameters of the helpers being inlined, innermost last.
+        private readonly List<string> inlinedSamplerParameters = [];
         private readonly bool materialFragment;
         private readonly bool includeNoise;
         private readonly bool libraryBody;
@@ -1956,6 +1958,7 @@ public sealed partial class ShaderGlslCompiler
                     var writeback = function.Parameters.Any(p => p.Qualifier.Text != "in");
                     var results = writeback ? new Data?[arguments.Length] : null;
                     Data returned;
+                    int samplerParameterFloor = inlinedSamplerParameters.Count;
                     Push();scopeFloors.Push(scopes.Count-1);try
                     {
                         for (int i = 0; i < arguments.Length; i++)
@@ -1966,6 +1969,7 @@ public sealed partial class ShaderGlslCompiler
                                 parameter.Type.Text is "sampler2D" or "samplerCube";
                             Declare(parameter.Identifier, parameter.Type.Text,
                                 Convert(arguments[i], parameter.Type.Text, parameter.Identifier.Span), constant: samplerInput);
+                            if (samplerInput && parameter.Type.Text == "sampler2D") inlinedSamplerParameters.Add(parameter.Identifier.Text);
                         }
                         var frame=new Frame(function.Type.Text,function.Type.Text=="void"?null:Zero(function.Type.Text,at));frames.Push(frame);
                         // Local parameters belong to this invocation. Mask external side effects with
@@ -1977,7 +1981,7 @@ public sealed partial class ShaderGlslCompiler
                             for (int i = 0; i < results.Length; i++)
                                 if (function.Parameters[i].Qualifier.Text != "in") results[i] = Lookup(function.Parameters[i].Identifier).Value;
                         returned = frame.Result??new Data("void",default);
-                    }finally{scopeFloors.Pop();Pop();}
+                    }finally{scopeFloors.Pop();Pop();inlinedSamplerParameters.RemoveRange(samplerParameterFloor, inlinedSamplerParameters.Count - samplerParameterFloor);}
                     if (results is not null)
                         for (int i = 0; i < results.Length; i++)
                             if (results[i] is { } updated) WriteTarget(call.Arguments[i], updated, expressionMask, call.Arguments[i].Span);
