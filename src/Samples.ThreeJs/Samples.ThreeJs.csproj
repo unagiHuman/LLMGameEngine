@@ -6,6 +6,9 @@
     <Nullable>disable</Nullable>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <!-- NativeAOT: Silk.NET.Core's DefaultPathResolver reads Assembly.Location/DependencyContext (single-file analysis
+         IL3000/IL3002). shaderc_shared.dll / libnode.dll sit beside the exe, which the resolver also searches. -->
+    <WarningsNotAsErrors Condition="'$(PublishAot)' == 'true'">$(WarningsNotAsErrors);IL3000;IL3002</WarningsNotAsErrors>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Engine.Js/Engine.Js.csproj" />
