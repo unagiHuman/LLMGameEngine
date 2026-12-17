@@ -24,6 +24,13 @@ unsafe sealed class Gpu {
     readonly QueryPool[] queries = new QueryPool[Slots];
     readonly bool[] queried = new bool[Slots];
     public double[] SlotGpuMs = new double[Slots];
+    // Optional per-section GPU timestamps (WebGl2BackendOptions.PassTimestamps; off by default, nothing recorded then).
+    // Mark(label) writes a bottom-of-pipe timestamp: the section it opens lasts until the next mark or the end of the frame.
+    public bool Timing, DrawTiming;
+    public const int MaxMarks = 1024;
+    readonly List<string>[] marks = { new(), new(), new() };
+    public readonly List<KeyValuePair<string, double>>[] SlotSections = { new(), new(), new() };
+    uint QueryCount => Timing ? 2u + MaxMarks : 2u;
     public long Generation; // changes whenever a uniform ring buffer is replaced or reset
     public HostRing Staging => staging[Slot];
     public HostRing Uniforms => uniforms[Slot];
@@ -46,12 +53,20 @@ unsafe sealed class Gpu {
         if (staging[slot] == null) {
             staging[slot] = new HostRing(this, 8 << 20, BufferUsageFlags.TransferSrcBit, 16);
             uniforms[slot] = new HostRing(this, 4 << 20, BufferUsageFlags.UniformBufferBit | BufferUsageFlags.VertexBufferBit, Math.Max(16, Props.Limits.MinUniformBufferOffsetAlignment));
-            var qpci = new QueryPoolCreateInfo { SType = StructureType.QueryPoolCreateInfo, QueryType = QueryType.Timestamp, QueryCount = 2 };
+            var qpci = new QueryPoolCreateInfo { SType = StructureType.QueryPoolCreateInfo, QueryType = QueryType.Timestamp, QueryCount = QueryCount };
             QueryPool qp; Check(vk.CreateQueryPool(Device, &qpci, null, &qp)); queries[slot] = qp;
         }
         Generation++;
-        vk.CmdResetQueryPool(cmd, queries[slot], 0, 2);
+        vk.CmdResetQueryPool(cmd, queries[slot], 0, QueryCount);
         vk.CmdWriteTimestamp(cmd, PipelineStageFlags.TopOfPipeBit, queries[slot], 0);
+        marks[slot].Clear();
+    }
+    public void Mark(string label) {
+        if (!Timing || Slot < 0) return;
+        var m = marks[Slot];
+        if (m.Count >= MaxMarks) return;
+        vk.CmdWriteTimestamp(Cmd, PipelineStageFlags.BottomOfPipeBit, queries[Slot], (uint)(2 + m.Count));
+        m.Add(label);
     }
     public void EndSlot() {
         vk.CmdWriteTimestamp(Cmd, PipelineStageFlags.BottomOfPipeBit, queries[Slot], 1);
@@ -64,6 +79,17 @@ unsafe sealed class Gpu {
             ulong* ts = stackalloc ulong[2];
             if (vk.GetQueryPoolResults(Device, queries[slot], 0, 2, (nuint)16, ts, 8, QueryResultFlags.Result64Bit) == Result.Success)
                 SlotGpuMs[slot] = (ts[1] - ts[0]) * (double)Props.Limits.TimestampPeriod / 1e6;
+            var sections = SlotSections[slot]; sections.Clear();
+            var m = marks[slot];
+            if (Timing && m.Count > 0) {
+                var all = new ulong[2 + m.Count];
+                fixed (ulong* pa = all)
+                    if (vk.GetQueryPoolResults(Device, queries[slot], 0, (uint)all.Length, (nuint)(8 * all.Length), pa, 8, QueryResultFlags.Result64Bit) == Result.Success) {
+                        double period = Props.Limits.TimestampPeriod / 1e6;
+                        sections.Add(new("frame start", (all[2] - all[0]) * period));
+                        for (int k = 0; k < m.Count; k++) sections.Add(new(m[k], ((k + 1 < m.Count ? all[3 + k] : all[1]) - all[2 + k]) * period));
+                    }
+            }
             queried[slot] = false;
         }
         foreach (var g in garbage[slot]) g();

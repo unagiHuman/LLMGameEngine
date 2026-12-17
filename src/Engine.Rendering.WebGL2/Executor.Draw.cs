@@ -237,6 +237,7 @@ unsafe sealed partial class Executor {
             ColorAttachmentCount = c.view.Handle != 0 ? 1u : 0u, PColorAttachments = &ca,
             PDepthAttachment = d.view.Handle != 0 ? &da : null, PStencilAttachment = d.view.Handle != 0 && d.stencil ? &da : null
         };
+        if (g.Timing) Mark(passLabel = $"pass fb{drawFb} {w}x{h} s{(c.view.Handle != 0 ? c.samples : d.samples)} {(c.view.Handle != 0 ? c.fmt : "-")}/{(d.view.Handle != 0 ? d.fmt : "-")}");
         vk.CmdBeginRendering(g.Cmd, &ri);
         inRendering = true; renderFb = drawFb; renderExtent = new Extent2D(w, h);
         renderFlip = drawFb == 0 && DefaultColor.External;
@@ -267,7 +268,9 @@ unsafe sealed partial class Executor {
         if (n == 0) return;
         var rect = new ClearRect(ScissorRect(), 0, 1);
         if (rect.Rect.Extent.Width == 0 || rect.Rect.Extent.Height == 0) return;
+        if (g.Timing) Mark("clear " + (n == 2 ? "color+depth" : atts[0].AspectMask == ImageAspectFlags.ColorBit ? "color" : "depth") + " in " + passLabel);
         vk.CmdClearAttachments(g.Cmd, n, atts, 1, &rect);
+        if (g.Timing) Mark(passLabel + " draws");
     }
     static Format AttrFormat(int type, int size, bool norm, bool integer) {
         int s = size - 1;
@@ -377,6 +380,7 @@ unsafe sealed partial class Executor {
         var p = program;
         if (p == null || !p.Ok || count == 0 || instances == 0) return;
         EnsureRendering();
+        if (g.DrawTiming) Mark($"draw n{count}x{instances} m{mode}");
         int layout = VertexLayout(p);
         // One uniform buffer for this draw: reserve everything first (the ring may switch buffers only here).
         if (p.Epoch != g.Generation) { p.VsDirty = p.FsDirty = true; }
@@ -467,6 +471,7 @@ unsafe sealed partial class Executor {
         if (depth && (dd.view.Handle == 0 || dd.fmt != sd.fmt || dd.w != w || dd.h != h || dd.samples != 1)) throw new Exception($"blitFramebuffer resolve: depth {sd.fmt} -> {dd.fmt} (GL: INVALID_OPERATION)");
         EndRendering();
         if (needBarrier) FullBarrier();
+        if (g.Timing) Mark($"resolve {w}x{h} {(color ? sc.fmt.ToString() : "")}{(depth ? " depth " + sd.fmt : "")}");
         // An empty dynamic-rendering instance whose attachments resolve at its end.
         var ca = new RenderingAttachmentInfo { SType = StructureType.RenderingAttachmentInfo, ImageView = sc.view, ImageLayout = ImageLayout.General, LoadOp = AttachmentLoadOp.Load, StoreOp = AttachmentStoreOp.Store,
             ResolveMode = ResolveModeFlags.AverageBit, ResolveImageView = dc.view, ResolveImageLayout = ImageLayout.General };
@@ -489,7 +494,7 @@ unsafe sealed partial class Executor {
         var t = a.Rb ? rbs[a.Id] : textures[a.Id];
         if (t.Samples > 1) throw new Exception("readPixels from a multisampled framebuffer (GL: INVALID_OPERATION)");
         if (t.Fmt != Format.R8G8B8A8Unorm && t.Fmt != Format.R8G8B8A8Srgb) throw new Exception("readPixels from " + t.Fmt);
-        BeforeTransfer();
+        BeforeTransfer(); Mark("readPixels");
         ulong n = (ulong)(w * h * 4);
         // Sized to the request (reused while readPixels keeps its size), so a larger canvas's buffer does not stay behind.
         if (readbackSize != n) {

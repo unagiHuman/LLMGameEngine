@@ -29,6 +29,7 @@ namespace Samples.ThreeJs;
 //   overlap <mode> <frames> <out.json>                        game/render/GPU timing (hidden window, Immediate if offered)
 //   lifetime <out.json>                                       T4 with 10 canvas sizes and 100 texture recreations
 //   orbit <outDir>                                            T3 + OrbitControls; drag and wheel from GameWindow-shaped values
+//   page-passes <gameDir> <query> <out.json> [--frames N] [--warm N] [--immediate] [--draw-timestamps]   J6: GPU time per section
 //   page / page-controls / page-stats <gameDir> ...             J4: a game page (HTML + entry module) unchanged; see Page.cs
 //   ecs-e1 / ecs-e2 / ecs-only / ecs-speed ...                  J5: EcsWorld drawn by three.js (Engine.Js.Ecs); see EcsSample.cs
 // Shaders: THREEJS_SAMPLE_SHADERS (engine SDK shaders directory), else <exe>/shaders.
@@ -56,6 +57,7 @@ internal static class Program
                 "page" => Page.Check(args),
                 "page-controls" => Page.Controls(args),
                 "page-stats" => Page.Stats(args),
+                "page-passes" => Page.Passes(args),
                 "ecs-e1" => EcsSample.E1(args),
                 "ecs-e2" => EcsSample.E2(args),
                 "ecs-only" => EcsSample.Only(args),
@@ -75,7 +77,7 @@ internal static class Program
         var r = new List<string>();
         for (int i = 0; i < args.Length; i++)
         {
-            if (args[i] is "--size" or "--pipeline-cache" or "--spirv-cache" or "--spirv-cache-max" or "--atlas" or "--atlas-from" or "--replay" or "--fps" or "--ticks" or "--seconds" or "--per-tick" or "--max-ticks" or "--warm-ticks") { i++; continue; }
+            if (args[i] is "--size" or "--pipeline-cache" or "--spirv-cache" or "--spirv-cache-max" or "--atlas" or "--atlas-from" or "--replay" or "--fps" or "--ticks" or "--seconds" or "--per-tick" or "--max-ticks" or "--warm-ticks" or "--frames" or "--warm") { i++; continue; }
             if (!args[i].StartsWith("--")) r.Add(args[i]);
         }
         return r.ToArray();

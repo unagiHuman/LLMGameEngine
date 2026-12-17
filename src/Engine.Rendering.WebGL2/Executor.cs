@@ -329,7 +329,7 @@ unsafe sealed partial class Executor : IDisposable {
     // End of a whole-frame engine frame: leave the output in ColorAttachmentOptimal for the overlay and publication.
     public void EndOutput() {
         if (!DefaultColor.External) { CopyCanvasTo(output, outputW, outputH, ImageLayout.General); return; }
-        EndRendering();
+        EndRendering(); Mark("output end");
         var range = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, 1);
         var back = new ImageMemoryBarrier { SType = StructureType.ImageMemoryBarrier, OldLayout = ImageLayout.General, NewLayout = ImageLayout.ColorAttachmentOptimal, Image = output, SubresourceRange = range,
             SrcQueueFamilyIndex = Vk.QueueFamilyIgnored, DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
@@ -341,7 +341,7 @@ unsafe sealed partial class Executor : IDisposable {
     // End of the engine frame: copy the canvas into the engine output (row 0 of the canvas is the GL bottom row,
     // row 0 of the output is the top), leaving the output in ColorAttachmentOptimal for the overlay and publication.
     public void CopyCanvasTo(Image output, uint ow, uint oh, ImageLayout outputLayout = ImageLayout.ColorAttachmentOptimal) {
-        EndRendering(); FullBarrier();
+        EndRendering(); FullBarrier(); Mark("canvas copy");
         var range = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, 1);
         var toDst = new ImageMemoryBarrier { SType = StructureType.ImageMemoryBarrier, OldLayout = outputLayout, NewLayout = ImageLayout.TransferDstOptimal, Image = output, SubresourceRange = range,
             SrcQueueFamilyIndex = Vk.QueueFamilyIgnored, DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
@@ -402,6 +402,12 @@ unsafe sealed partial class Executor : IDisposable {
         FullBarrier();
     }
     void BeforeTransfer() { EndRendering(); if (needBarrier) FullBarrier(); }
+    // Diagnostics (PassTimestamps): a timestamp starts a section; consecutive uploads are one section.
+    string lastMark, passLabel;
+    void Mark(string label) {
+        if (!g.Timing || (label == "upload" && lastMark == "upload")) return;
+        lastMark = label; g.Mark(label);
+    }
     ulong Stage(ReadOnlySpan<byte> data, out byte* dst) => Stage((ulong)data.Length, out dst);
     ulong Stage(ulong n, out byte* dst) {
         ulong off = g.Staging.TryAlloc(n);
@@ -411,7 +417,7 @@ unsafe sealed partial class Executor : IDisposable {
     void UploadBuffer(GlBuffer b, ulong dst, ReadOnlySpan<byte> data) {
         if (data.Length == 0) return;
         if (dst + (ulong)data.Length > b.Size) throw new Exception("bufferSubData out of range");
-        BeforeTransfer();
+        BeforeTransfer(); Mark("upload");
         ulong off = Stage(data, out var p);
         data.CopyTo(new Span<byte>(p, data.Length));
         var region = new BufferCopy(off, dst, (ulong)data.Length);
@@ -472,7 +478,7 @@ unsafe sealed partial class Executor : IDisposable {
         throw new Exception($"renderbufferStorageMultisample: {requested} samples not offered for {vf}");
     }
     GlTexture NewImage(int ifmt, Format vf, int target, uint w, uint h, uint d, uint levels, float clearDepthTo = 0, int samples = 1) {
-        BeforeTransfer();
+        BeforeTransfer(); Mark("create image");
         bool depth = IsDepth(vf), cube = target == 0x8513, is3d = target == 0x806F, arr = target == 0x8C1A;
         var feats = Features(vf);
         var usage = ImageUsageFlags.SampledBit | ImageUsageFlags.TransferDstBit | ImageUsageFlags.TransferSrcBit;
@@ -516,7 +522,7 @@ unsafe sealed partial class Executor : IDisposable {
         int srcRow = (rowLen * srcBpp + unpackAlign - 1) / unpackAlign * unpackAlign;
         int dstRow = w * dstBpp;
         ulong n = (ulong)(dstRow * h * d);
-        BeforeTransfer();
+        BeforeTransfer(); Mark("upload");
         ulong off = Stage(n, out var p);
         for (int z = 0; z < d; z++)
             for (int r = 0; r < h; r++) {
@@ -553,6 +559,7 @@ unsafe sealed partial class Executor : IDisposable {
     void GenerateMipmap(GlTexture t) {
         if (t.Levels <= 1) return;
         BeforeTransfer();
+        if (g.Timing) Mark($"mipmap {t.W}x{t.H} {t.Fmt} {t.Levels} levels");
         for (uint l = 1; l < t.Levels; l++) {
             var b = new ImageBlit {
                 SrcSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, l - 1, 0, t.Layers),

@@ -22,6 +22,8 @@ public sealed class WebGl2CommandFrame
     public long RecordEndTicks { get; internal set; }
     public int Slot { get; internal set; } = -1;
     public double GpuMilliseconds { get; internal set; }
+    /// <summary>GPU time of each section of this frame in record order (label, ms), when <see cref="WebGl2BackendOptions.PassTimestamps"/> is on.</summary>
+    public IReadOnlyList<KeyValuePair<string, double>> GpuSections { get; internal set; } = [];
     public bool Completed { get; internal set; }
     /// <summary>Render thread: when the engine observed this frame's fence (Stopwatch ticks).</summary>
     public long CompletedTicks { get; internal set; }
@@ -51,6 +53,11 @@ public sealed record WebGl2BackendOptions
     public string SpirvCacheDirectory { get; init; }
     /// <summary>Byte limit of the SPIR-V disk cache (oldest files go first). Default 64 MiB.</summary>
     public long SpirvCacheMaxBytes { get; init; } = SpirvDiskCache.DefaultMaxBytes;
+    /// <summary>Diagnostics: a GPU timestamp at every section of the frame (render pass, clear, resolve, mipmap, upload,
+    /// output), read into <see cref="WebGl2CommandFrame.GpuSections"/>. Off by default. Timestamps serialize the sections.</summary>
+    public bool PassTimestamps { get; init; }
+    /// <summary>Diagnostics, with <see cref="PassTimestamps"/>: also a timestamp before every draw (label "draw n{count}x{instances} m{mode}").</summary>
+    public bool DrawTimestamps { get; init; }
     /// <summary>Further Vulkan device extensions to require (enabled with the backend's own features; none by default).</summary>
     public IReadOnlyList<string> AdditionalDeviceExtensions { get; init; }
 }
@@ -71,7 +78,7 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
     private readonly int initialWidth, initialHeight;
     private readonly ManualResetEventSlim attached = new();
     private readonly WebGl2CommandFrame[] slotFrames = new WebGl2CommandFrame[Gpu.Slots];
-    private readonly bool wholeFrame;
+    private readonly bool wholeFrame, timing, drawTiming;
     private Gpu gpu;
     private Executor executor;
     private string info;
@@ -111,6 +118,7 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
     public WebGl2Backend(WebGl2BackendOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
+        timing = options.PassTimestamps; drawTiming = options.PassTimestamps && options.DrawTimestamps;
         initialWidth = options.CanvasWidth; initialHeight = options.CanvasHeight; glslDirectory = options.GlslDirectory; wholeFrame = options.DrawsWholeFrame;
         compiler = new ShaderCompiler(options.SpirvCacheDirectory, options.SpirvCacheMaxBytes);
         request = new("WebGL2 backend", true, true, true, options.AdditionalDeviceExtensions?.ToArray());
@@ -126,7 +134,7 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
     {
         try
         {
-            gpu = new Gpu(renderer, Owner);
+            gpu = new Gpu(renderer, Owner) { Timing = timing, DrawTiming = drawTiming };
             deviceKey = renderer.RecorderDeviceKey;
             var lim = gpu.Props.Limits;
             info = Json(new()
@@ -208,7 +216,7 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
     {
         int slot = Slot(engineSlot);
         gpu.CompleteSlot(slot);
-        if (slotFrames[slot] is { } work) { work.GpuMilliseconds = gpu.SlotGpuMs[slot]; work.CompletedTicks = Stopwatch.GetTimestamp(); work.Completed = true; slotFrames[slot] = null; }
+        if (slotFrames[slot] is { } work) { work.GpuMilliseconds = gpu.SlotGpuMs[slot]; if (timing) work.GpuSections = gpu.SlotSections[slot].ToArray(); work.CompletedTicks = Stopwatch.GetTimestamp(); work.Completed = true; slotFrames[slot] = null; }
     }
 
     internal override void Detach(ForwardRenderer renderer)

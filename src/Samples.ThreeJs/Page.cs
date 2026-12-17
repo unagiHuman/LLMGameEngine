@@ -179,4 +179,62 @@ internal static class Page
         return frameStats.ValueKind == JsonValueKind.Object ? 0 : 3;
     }
     private static double Ms(long ticks) => ticks * 1000.0 / Stopwatch.Frequency;
+
+    // J6: GPU time of every section of the frame (WebGl2BackendOptions.PassTimestamps), shown window 1920x1080, real time.
+    // After the page is ready and --warm frames (60), --frames frames (300) are kept; the medians are per section (frames with
+    // the most common section list) and per kind (sum over the frame). --draw-timestamps adds a section per draw.
+    // (The J6 report's in-process A/B, alternating 20 frames with and without a change, used a temporary switch that is not kept.)
+    internal static int Passes(string[] all)
+    {
+        var args = Program.Positional(all);
+        int frames = 300, warm = 60;
+        for (int k = 0; k < all.Length - 1; k++) { if (all[k] == "--frames") frames = int.Parse(all[k + 1]); if (all[k] == "--warm") warm = int.Parse(all[k + 1]); }
+        var engineGpu = new GpuFrameStatistics();
+        var o = SessionOptions.Parse(all, new() { PageDir = args[1], PageQuery = args[2], Width = PW, Height = PH, Visible = true, RealTime = true, GpuStatistics = engineGpu });
+        o.PassTimestamps = !all.Contains("--no-timestamps");
+        long keptStart = 0;
+        using var s = new ThreeJsSession(o);
+        var kept = new List<WebGl2CommandFrame>();
+        int i = 0; bool ready = false; long t0 = Stopwatch.GetTimestamp();
+        while (s.Window.IsOpen && kept.Count < frames)
+        {
+            s.Window.PumpEvents();
+            var f = s.CallFrame(i++);
+            s.SubmitFrame(f, false);
+            s.Js.RunEventLoop();
+            if (!ready) { ready = Eval(s, "window.ready === true") == "true"; if (!ready && Since(t0) > 120000) throw new InvalidOperationException("PAGE_NOT_READY"); continue; }
+            if (warm-- > 0) continue;
+            if (keptStart == 0) keptStart = Stopwatch.GetTimestamp();
+            if (f != null) kept.Add(f);
+        }
+        long keptEnd = Stopwatch.GetTimestamp();
+        s.Drain();
+        var (gi, gi95, gm, gp95) = engineGpu.Summarize(keptStart, keptEnd);
+        var done = kept.Where(f => f.Completed).ToList();
+        static string Kind(string label) => label.StartsWith("pass") ? "pass" : label.Split(' ')[0] switch { "create" => "create image", "output" => "output end", "frame" => "frame start", var k => k };
+        var bySignature = done.GroupBy(f => string.Join("|", f.GpuSections.Select(x => x.Key))).OrderByDescending(g => g.Count()).ToList();
+        var main = bySignature.FirstOrDefault()?.ToList() ?? [];
+        var sections = new List<Dictionary<string, object>>();
+        if (main.Count > 0)
+            for (int k = 0; k < main[0].GpuSections.Count; k++)
+            {
+                int kk = k;
+                sections.Add(new() { ["index"] = k, ["label"] = main[0].GpuSections[k].Key, ["ms"] = Program.Stats(main.Select(f => f.GpuSections[kk].Value)) });
+            }
+        var kinds = done.SelectMany(f => f.GpuSections.Select(x => Kind(x.Key))).Distinct().ToList();
+        var perKind = kinds.ToDictionary(kind => kind, kind => (object)Program.Stats(done.Select(f => f.GpuSections.Where(x => Kind(x.Key) == kind).Sum(x => x.Value))));
+        var logs = JsonDocument.Parse(s.Js.Call("takeLogs")).RootElement;
+        File.WriteAllText(args[3], s.Summary(new()
+        {
+            ["query"] = o.PageQuery, ["timestamps"] = o.PassTimestamps, ["framesKept"] = kept.Count, ["framesCompleted"] = done.Count,
+            ["drawsPerFrame (whole run)"] = (double)s.Backend.Draws / Math.Max(1, i),
+            ["gpuFrameMs (backend part of the engine frame)"] = Program.Stats(done.Select(f => f.GpuMilliseconds)),
+            ["engineGpu (whole engine frame)"] = new Dictionary<string, object> { ["gpuMeanMs"] = gm, ["gpuP95Ms"] = gp95, ["gpuIntervalMeanMs"] = gi, ["gpuIntervalP95Ms"] = gi95 },
+            ["sectionSumMs"] = Program.Stats(done.Select(f => f.GpuSections.Sum(x => x.Value))),
+            ["perKindMs"] = perKind,
+            ["signatures"] = bySignature.Select(g => new Dictionary<string, object> { ["frames"] = g.Count(), ["sections"] = g.First().GpuSections.Count }).ToList(),
+            ["sections (most common list)"] = sections, ["console"] = logs,
+        }));
+        return 0;
+    }
 }

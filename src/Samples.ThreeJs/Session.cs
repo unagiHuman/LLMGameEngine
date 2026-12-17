@@ -38,6 +38,8 @@ internal sealed class SessionOptions
     /// <summary>J5: another entry module under js/ (the canvas is then the output size) and extra globals before it loads.</summary>
     public string Entry;
     public Action<JSValue> Globals;
+    /// <summary>J6 diagnostics: GPU timestamps per section (WebGl2BackendOptions.PassTimestamps).</summary>
+    public bool PassTimestamps, DrawTimestamps;
 
     public static SessionOptions Parse(IEnumerable<string> args, SessionOptions o = null)
     {
@@ -51,6 +53,8 @@ internal sealed class SessionOptions
                 case "--copy": o.CopyCanvas = true; if (o.Width < 960) (o.Width, o.Height) = (Program.OW, Program.OH); break;
                 case "--baseline": o.Baseline = true; break;
                 case "--immediate": o.Present = RenderPresentMode.Immediate; break;
+                case "--pass-timestamps": o.PassTimestamps = true; break;
+                case "--draw-timestamps": o.PassTimestamps = o.DrawTimestamps = true; break;
                 case "--size": { var wh = a[++i].Split('x'); o.Width = int.Parse(wh[0]); o.Height = int.Parse(wh[1]); break; }
                 case "--pipeline-cache": o.PipelineCacheDirectory = a[++i]; break;
                 case "--spirv-cache": o.SpirvCacheDirectory = a[++i]; break;
@@ -92,6 +96,7 @@ internal sealed class ThreeJsSession : IDisposable
                 // A page's canvas starts at the HTML default 300x150; the sample scenes' at 800x600.
                 CanvasWidth = o.PageDir != null ? 300 : o.Entry != null ? o.Width : Program.W, CanvasHeight = o.PageDir != null ? 150 : o.Entry != null ? o.Height : Program.H, DrawsWholeFrame = !o.CopyCanvas,
                 GlslDirectory = Environment.GetEnvironmentVariable("THREEJS_SAMPLE_GLSL"), SpirvCacheDirectory = o.SpirvCacheDirectory, SpirvCacheMaxBytes = o.SpirvCacheMaxBytes,
+                PassTimestamps = o.PassTimestamps, DrawTimestamps = o.DrawTimestamps,
             });
         var paths = ShaderPaths();
         (input, sceneFrame) = PlaceholderScene();
