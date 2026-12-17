@@ -40,6 +40,8 @@ internal sealed class SessionOptions
     public Action<JSValue> Globals;
     /// <summary>J6 diagnostics: GPU timestamps per section (WebGl2BackendOptions.PassTimestamps).</summary>
     public bool PassTimestamps, DrawTimestamps;
+    /// <summary>J7: GPU1 window presentation on a second device (default) or on the renderer's own device.</summary>
+    public WindowPresentPath PresentPath = WindowPresentPath.SeparateDevice;
 
     public static SessionOptions Parse(IEnumerable<string> args, SessionOptions o = null)
     {
@@ -53,6 +55,8 @@ internal sealed class SessionOptions
                 case "--copy": o.CopyCanvas = true; if (o.Width < 960) (o.Width, o.Height) = (Program.OW, Program.OH); break;
                 case "--baseline": o.Baseline = true; break;
                 case "--immediate": o.Present = RenderPresentMode.Immediate; break;
+                case "--mailbox": o.Present = RenderPresentMode.Mailbox; break;
+                case "--present-path": o.PresentPath = Enum.Parse<WindowPresentPath>(a[++i], ignoreCase: true); break;
                 case "--pass-timestamps": o.PassTimestamps = true; break;
                 case "--draw-timestamps": o.PassTimestamps = o.DrawTimestamps = true; break;
                 case "--size": { var wh = a[++i].Split('x'); o.Width = int.Parse(wh[0]); o.Height = int.Parse(wh[1]); break; }
@@ -63,7 +67,7 @@ internal sealed class SessionOptions
             }
         return o;
     }
-    public string Describe() => $"{(Gpu2 ? "GPU2" : "GPU1")} {(Baseline ? "baseline (no recorder)" : CopyCanvas ? "copy (J3 shape)" : "whole frame")} {Width}x{Height}";
+    public string Describe() => $"{(Gpu2 ? "GPU2" : "GPU1")}{(PresentPath == WindowPresentPath.RendererDevice ? " renderer-device" : "")} {(Baseline ? "baseline (no recorder)" : CopyCanvas ? "copy (J3 shape)" : "whole frame")} {Width}x{Height}";
 }
 
 /// <summary>One window + engine presenter (GPU1 or GPU2) + WebGL2 backend + three.js host.</summary>
@@ -172,8 +176,8 @@ internal sealed class ThreeJsSession : IDisposable
             return;
         }
         // GPU1 as the game template builds it: an owner-thread renderer and CreateWindowPresenter (local frames).
-        Renderer = Backend is null ? ForwardRenderer.CreateDefaultPresentation(paths, o.Width, o.Height, pipelineCacheDirectory: o.PipelineCacheDirectory)
-                                   : ForwardRenderer.CreateWindowRenderer(paths, o.Width, o.Height, Backend, o.PipelineCacheDirectory);
+        Renderer = Backend is null ? ForwardRenderer.CreateDefaultPresentation(paths, o.Width, o.Height, o.PresentPath, pipelineCacheDirectory: o.PipelineCacheDirectory)
+                                   : ForwardRenderer.CreateWindowRenderer(paths, o.Width, o.Height, Backend, o.PresentPath, o.PipelineCacheDirectory);
         Synchronous = Renderer.CreateWindowPresenter(Window.Handle, present);
         if (o.GpuStatistics is { } stats) Synchronous.MeasureGpuFrames(stats);
     }
