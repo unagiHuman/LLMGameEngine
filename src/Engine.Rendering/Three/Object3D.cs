@@ -152,6 +152,9 @@ public static partial class THREE
         {
             if (nodes.Remove(child))
             {
+                Object3D root = this;
+                while (root.parent is { } up) root = up;
+                MaterialAssignments.NoteRemoved(child, root);
                 child.parent = null;
                 if (child.transforms is not null) child.traverse(static node => node.UnbindTransforms());
                 MarkTree(-child.HiddenSubtreeCount);

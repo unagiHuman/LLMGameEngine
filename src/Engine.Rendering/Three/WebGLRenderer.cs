@@ -137,6 +137,7 @@ public static partial class THREE
                         else animation(milliseconds);
                     }
                     ResolveMaterialSwaps();
+                    ResolveTreeMoves();
                 }
                 finally
                 {

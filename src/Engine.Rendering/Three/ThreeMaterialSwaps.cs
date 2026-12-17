@@ -28,8 +28,22 @@ public static partial class THREE
         internal static void End()
         {
             log?.Clear();
+            moves?.Clear();
             draws = 0;
         }
+
+        [ThreadStatic] private static List<(Object3D Child, Object3D Root, int Draws)>? moves;
+
+        /// <summary>Three.js draws each render with the scene tree of that call. A subtree removed from a
+        /// root after a draw of this frame was part of that root for the earlier draws.</summary>
+        internal static void NoteRemoved(Object3D child, Object3D root)
+        {
+            if (log is null || draws == 0) return;
+            CurrentDataBudget?.ValidateInput(24L * ((moves?.Count ?? 0) + 1L));
+            (moves ??= []).Add((child, root, draws));
+        }
+
+        internal static List<(Object3D Child, Object3D Root, int Draws)>? Moves => moves is { Count: > 0 } pending ? pending : null;
 
         internal static List<(Mesh Mesh, Material Previous, int Draws)>? Pending => log is { Count: > 0 } pending ? pending : null;
     }

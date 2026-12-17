@@ -53,6 +53,8 @@ public static partial class THREE
         }
         internal ForwardCamera? RenderCamera { get; init; }
         internal HashSet<Object3D>? Hidden { get; init; }
+        /// <summary>Meshes that were in <see cref="Scene"/> at this render and moved to another root later in the frame.</summary>
+        internal HashSet<Object3D>? Members { get; init; }
         /// <summary>Meshes drawn with the material they had at this render, when it differs from the frame's last assignment.</summary>
         internal Dictionary<Mesh, Material>? Materials { get; init; }
         internal TargetLayout? Layout { get; init; }
