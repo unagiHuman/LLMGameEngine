@@ -31,7 +31,7 @@ public sealed class ForwardPreparedPreview
 public sealed unsafe partial class ForwardRenderer:IDisposable
 {
     public const uint Width=256,Height=256;
-    private readonly uint _renderWidth=Width,_renderHeight=Height;
+    private uint _renderWidth=Width,_renderHeight=Height;
     private readonly bool _gpuPresentation;
     private readonly string? _defaultFxaaShaderPath;
     private readonly bool _legacyDeferredAllocations;

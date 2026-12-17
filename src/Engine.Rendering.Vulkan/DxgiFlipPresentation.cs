@@ -31,8 +31,9 @@ internal sealed unsafe partial class DxgiFlipSwapchain : IDisposable
     private readonly bool[] _copyPending = new bool[3];
     private bool _disposed;
     internal bool TearingSupported { get; }
-    internal uint Width { get; }
-    internal uint Height { get; }
+    internal uint Width { get; private set; }
+    internal uint Height { get; private set; }
+    private uint _swapchainFlags;
     internal long Presents { get; private set; }
     internal long Occluded { get; private set; }
     internal long Created { get; private set; }
@@ -97,9 +98,17 @@ internal sealed unsafe partial class DxgiFlipSwapchain : IDisposable
             };
             nint swapchain = 0; // IDXGIFactory2::CreateSwapChainForHwnd (15)
             Hr(((delegate* unmanaged[Stdcall]<nint, nint, nint, SwapChainDesc1*, void*, nint, nint*, int>)(*(nint**)_factory)[15])(_factory, _device, hwnd, &desc, null, 0, &swapchain), "CreateSwapChainForHwnd");
-            _swapchain = swapchain; Created++;
+            _swapchain = swapchain; Created++; _swapchainFlags = desc.Flags;
             // IDXGIFactory::MakeWindowAssociation (8): DXGI_MWA_NO_ALT_ENTER
             ((delegate* unmanaged[Stdcall]<nint, nint, uint, int>)(*(nint**)_factory)[8])(_factory, hwnd, 2);
+            CreateTargets(width, height);
+        }
+        catch { Dispose(); throw; }
+    }
+
+    // The back buffer reference and the three shared slot textures (with their copy queries).
+    private void CreateTargets(uint width, uint height)
+    {
             nint back = 0; var texIid = IidTexture2D; // IDXGISwapChain::GetBuffer (9)
             Hr(((delegate* unmanaged[Stdcall]<nint, uint, Guid*, nint*, int>)(*(nint**)_swapchain)[9])(_swapchain, 0, &texIid, &back), "GetBuffer");
             _backBuffer = back; Created++;
@@ -118,8 +127,30 @@ internal sealed unsafe partial class DxgiFlipSwapchain : IDisposable
                 Hr(((delegate* unmanaged[Stdcall]<nint, QueryDesc*, nint*, int>)(*(nint**)_device)[24])(_device, &query, &q), "CreateQuery");
                 _queries[i] = q; Created++;
             }
+    }
+    private void ReleaseTargets()
+    {
+        for (int i = 0; i < 3; i++)
+        {
+            if (_queries[i] != 0) { ComRelease(_queries[i]); _queries[i] = 0; Released++; }
+            if (_textures[i] != 0) { ComRelease(_textures[i]); _textures[i] = 0; Released++; }
+            _copyPending[i] = false;
         }
-        catch { Dispose(); throw; }
+        if (_backBuffer != 0) { ComRelease(_backBuffer); _backBuffer = 0; Released++; }
+    }
+
+    /// <summary>J7 step 3: new buffer size (IDXGISwapChain::ResizeBuffers) and new shared slot textures. The caller has
+    /// released the Vulkan imports of the old textures.</summary>
+    internal void Resize(uint width, uint height)
+    {
+        Drain();
+        ReleaseTargets();
+        ((delegate* unmanaged[Stdcall]<nint, void>)(*(nint**)_context)[110])(_context); // ClearState
+        ((delegate* unmanaged[Stdcall]<nint, void>)(*(nint**)_context)[111])(_context); // Flush
+        // IDXGISwapChain::ResizeBuffers (13)
+        Hr(((delegate* unmanaged[Stdcall]<nint, uint, uint, uint, int, uint, int>)(*(nint**)_swapchain)[13])(_swapchain, 3, width, height, DXGI_FORMAT_R8G8B8A8_UNORM, _swapchainFlags), "ResizeBuffers");
+        Width = width; Height = height;
+        CreateTargets(width, height);
     }
 
     /// <summary>A new NT handle to slot texture <paramref name="index"/> (the caller closes it after the Vulkan import).</summary>
@@ -175,8 +206,7 @@ internal sealed unsafe partial class DxgiFlipSwapchain : IDisposable
         if (_disposed) return;
         _disposed = true;
         if (_context != 0) { try { Drain(); } catch (RenderContractException) { } ((delegate* unmanaged[Stdcall]<nint, void>)(*(nint**)_context)[110])(_context); } // ClearState
-        for (int i = 0; i < 3; i++) { if (_queries[i] != 0) { ComRelease(_queries[i]); Released++; } if (_textures[i] != 0) { ComRelease(_textures[i]); Released++; } }
-        if (_backBuffer != 0) { ComRelease(_backBuffer); Released++; }
+        ReleaseTargets();
         if (_swapchain != 0) { ComRelease(_swapchain); Released++; }
         if (_context != 0) { ComRelease(_context); Released++; }
         if (_device != 0) { ComRelease(_device); Released++; }
