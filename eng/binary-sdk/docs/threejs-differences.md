@@ -25,7 +25,6 @@ This page lists only the differences that do not stop the game: the scene runs a
 - A mesh without `normal` gets normals computed from its triangles.
 - `ExtrudeGeometry` side walls are smooth and split where the outline turns more than 40°. Side UVs are (distance along the outline, z). Outline points closer than a quarter of the bevel merge.
 - `Box3.setFromObject` uses vertex bounds for both values of `precise`.
-- `Raycaster` does not hit `Sprite`.
 - Numbers written as `double` are stored as float32 in transforms, colors and uniforms.
 
 ## Materials, light and shadow

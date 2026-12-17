@@ -75,8 +75,8 @@ public static partial class THREE
             return copy;
         }
 #else
-        public string vertexShader { get; }
-        public string fragmentShader { get; }
+        public string vertexShader { get; private set; }
+        public string fragmentShader { get; private set; }
 #endif
         public string? glslVersion { get; }
         public bool depthWrite { get; }
@@ -85,9 +85,11 @@ public static partial class THREE
         public bool fog { get; set; }
         public bool toneMapped { get; }
         public float? displacementBound { get; }
-        internal (string Name, string Binding, ShaderValueType Type)[] UniformLayout { get; }
-        private readonly (string Name, string[] Columns)[] matrixLayout;
-        private readonly UniformArray[] arrayLayout;
+        internal (string Name, string Binding, ShaderValueType Type)[] UniformLayout { get; private set; }
+        private (string Name, string[] Columns)[] matrixLayout;
+        private UniformArray[] arrayLayout;
+        // The uniforms entries (names and value kinds) that the layout was captured from.
+        private string layoutSource;
         private int inactiveSamplers;
         public IReadOnlyDictionary<string, Texture> Samplers { get; private set; }
         internal string[] SamplerNames { get; private set; }
@@ -152,6 +154,17 @@ public static partial class THREE
             InitializeBlend(parameters);
             (cookedSide, cookedTransparent, visible, opacity) = (side, transparent, parameters.visible, parameters.opacity);
             toneMapped = parameters.toneMapped;
+            CheckUniformNames();
+            // Sources with #include keep every texture uniform, since an included chunk may name it.
+            activeSamplersOnly = register && parameters.fragmentShader is not null &&
+                !vertexShader.Contains("#include", StringComparison.Ordinal) && !fragmentShader.Contains("#include", StringComparison.Ordinal);
+            (Samplers, SamplerNames) = SelectSamplers();
+            (matrixLayout, arrayLayout, UniformLayout, layoutSource) = CaptureUniformLayout();
+            if (register) resourceRegistration?.Materials.Add(this);
+        }
+
+        private void CheckUniformNames()
+        {
             foreach (string name in uniforms.Keys)
             {
                 if (!ShaderTypes.Identifier(name) || name.StartsWith("engineThree", StringComparison.Ordinal) || name.StartsWith("gl_", StringComparison.Ordinal) ||
@@ -160,20 +173,49 @@ public static partial class THREE
                         "sampled" or "factor" or "metallic" or "roughness" or "worldTangent" or "worldBitangent" or "worldViewDirection")
                     throw new RenderContractException("THREE_SHADER_UNIFORM_NAME", $"ShaderMaterial.uniforms['{name}'] conflicts with a built-in or is not a GLSL identifier.");
             }
-            // Sources with #include keep every texture uniform, since an included chunk may name it.
-            activeSamplersOnly = register && parameters.fragmentShader is not null &&
-                !vertexShader.Contains("#include", StringComparison.Ordinal) && !fragmentShader.Contains("#include", StringComparison.Ordinal);
-            (Samplers, SamplerNames) = SelectSamplers();
-            matrixLayout = uniforms.Where(pair => pair.Value?.rawValue is Matrix3 or Matrix4)
+        }
+
+        private ((string Name, string[] Columns)[], UniformArray[], (string Name, string Binding, ShaderValueType Type)[], string) CaptureUniformLayout()
+        {
+            var matrices = uniforms.Where(pair => pair.Value?.rawValue is Matrix3 or Matrix4)
                 .Select(pair => (pair.Key, Enumerable.Range(0, pair.Value.rawValue is Matrix3 ? 3 : 4)
                     .Select(i => MatrixColumn(pair.Key, i)).ToArray())).ToArray();
-            arrayLayout = uniforms.Where(pair => pair.Value?.rawValue is Array)
+            var arrays = uniforms.Where(pair => pair.Value?.rawValue is Array)
                 .Select(pair => UniformArray.Capture(pair.Key, (Array)pair.Value.rawValue!)).ToArray();
             // A null value that no sampler declaration claims is ignored, as WebGL ignores an inactive uniform.
-            UniformLayout = uniforms.Where(pair => !Samplers.ContainsKey(pair.Key) && pair.Value is not { rawValue: null } &&
+            var values = uniforms.Where(pair => !Samplers.ContainsKey(pair.Key) && pair.Value is not { rawValue: null } &&
                     pair.Value?.rawValue is not (Texture or Matrix3 or Matrix4 or Array))
                 .Select(pair => (pair.Key, UniformBinding(pair.Key), ReadUniform(pair.Key, pair.Value).Type)).ToArray();
-            if (register) resourceRegistration?.Materials.Add(this);
+            return (matrices, arrays, values, LayoutSource());
+        }
+
+        private string LayoutSource()
+        {
+            var text = new System.Text.StringBuilder();
+            foreach (var (name, uniform) in uniforms)
+                text.Append(name).Append('=').Append(uniform?.rawValue switch
+                {
+                    null => "null",
+                    Texture => "texture",
+                    Array array => array.GetType().Name + "[" + array.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + "]",
+                    var value => value.GetType().Name
+                }).Append(';');
+            return text.ToString();
+        }
+
+        /// <summary>
+        /// WebGL compiles a program at its first draw with the uniforms the material holds then. Entries added to the
+        /// uniforms dictionary (often one shared by several materials) after construction and before the end of
+        /// ThreeScene.Create() are part of the cooked layout. Later layout changes are still rejected by CheckLayout.
+        /// </summary>
+        private void RefreshCookLayout()
+        {
+            if (LayoutSource() == layoutSource) return;
+            CheckUniformNames();
+            (vertexShader, fragmentShader) = (IntUniforms(vertexShader), IntUniforms(fragmentShader));
+            passUnnamed = null;
+            (Samplers, SamplerNames) = SelectSamplers();
+            (matrixLayout, arrayLayout, UniformLayout, layoutSource) = CaptureUniformLayout();
         }
 
         // As in WebGL, a texture uniform that the GLSL never names is not an active sampler: it is neither bound
@@ -234,6 +276,7 @@ public static partial class THREE
         /// </summary>
         internal void RefreshCookDefinesAndDefaults(Action<DataTexture> register)
         {
+            RefreshCookLayout();
             definesCooked = true;
             checkedDefineRevision = Revision;
             var (source, lines) = FormatDefines(defines);
@@ -337,7 +380,8 @@ public static partial class THREE
                 throw ThreeContract.Unsupported("ShaderMaterial.side, transparent or opacity changed", "Set raster options at construction and write alpha in fragmentShader.");
             if (uniforms.Count != UniformLayout.Length + matrixLayout.Length + arrayLayout.Length + Samplers.Count - missingSamplers + inactiveSamplers +
                 IgnoredNullUniforms())
-                throw ThreeContract.Unsupported("ShaderMaterial.uniforms layout changed", "Cook the new layout before rendering.");
+                throw ThreeContract.Unsupported("ShaderMaterial.uniforms layout changed",
+                    "Add or remove uniforms entries before the end of Create(); Cook reads the uniforms dictionary then, like WebGL's first compile.");
         }
 
         private int IgnoredNullUniforms()
@@ -510,6 +554,9 @@ public static partial class THREE
 
         internal string[] OutputNames { get; } = [];
         internal string CookVertexSource => definePrefix + vertexShader;
+        /// <summary>Vertex source of a built-in material on instances: it applies instanceMatrix as the Three.js material does.</summary>
+        internal virtual string? InstancedVertexShader => null;
+        internal string? CookInstancedVertexSource => InstancedVertexShader is { } source ? definePrefix + source : null;
         internal int DefineLines => defineLines;
         internal bool InvertFrontFacing => cookedSide == BackSide && (fragmentShader.Contains("gl_FrontFacing", StringComparison.Ordinal)
             || definePrefix.Contains("gl_FrontFacing", StringComparison.Ordinal));
@@ -727,7 +774,8 @@ public static partial class THREE
             string stage = Id + ".vert";
             try
             {
-                string vertexSource = Material.CookVertexSource;
+                string vertexSource = Instanced is not null && Material.CookInstancedVertexSource is { } instancedSource
+                    ? instancedSource : Material.CookVertexSource;
                 if (Instanced is { } mesh && vertexSource.Contains("USE_INSTANCING", StringComparison.Ordinal))
                 {
                     prefixLines += mesh.HasInstanceColor ? 2 : 1;
