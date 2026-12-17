@@ -153,8 +153,11 @@ public sealed partial class RigidContactWorld
         var contacts = new List<RigidContact>();
         bool boundedShapes = bodies.Any(b=>b.Geometry is not null);
         if (!validatedBodies) ValidatePairBodies(bodies);
+        var sample = RigidCostSample.Current;
+        long start = sample?.Start() ?? 0;
         index ??= new RigidSpatialIndex(); index.Sync(bodies);
         var pairs = index.PairsBounded(physicalAllowed, false, candidateCapacity);
+        if (sample is not null) start = sample.Mark(start, ref sample.Broad);
         if (RigidContactBatchScope.Current is not { } batch
             || !batch.TryAppendPairs(pairs, bodies, indices, excluded, contacts, boundedShapes, contactCapacity))
         {
@@ -176,6 +179,7 @@ public sealed partial class RigidContactWorld
             if ((boundedShapes || contactCapacity != RigidDynamicsWorld.MaximumCache) && contacts.Count > contactCapacity)
                 throw new RigidBodyException(boundedShapes ? "SHAPE_CONTACT_COUNT" : "WORLD_SCALE_CONTACT_COUNT");
         }
+        if (sample is not null) sample.Mark(start, ref sample.Narrow);
         return contacts.OrderBy(x => x.BodyA).ThenBy(x => x.BodyB).ThenBy(x => x.ChildA).ThenBy(x => x.ChildB).ThenBy(x => x.FeatureId).ToArray();
     }
     private static void ValidatePairBodies(ContactBody[] bodies)

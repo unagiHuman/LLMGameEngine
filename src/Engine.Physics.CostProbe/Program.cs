@@ -27,6 +27,8 @@ internal static class Program
         {
             if (Environment.GetEnvironmentVariable("DOTNET_TieredCompilation") != "0")
                 throw new ArgumentException("Set DOTNET_TieredCompilation=0 for the fixed-JIT comparison.");
+            if (args is ["--boxes", var scene, var world, var ticks, var output])
+                return FallingBoxChecks.Run(scene, world, int.Parse(ticks, System.Globalization.CultureInfo.InvariantCulture), output);
             var options = new Dictionary<string, string>(StringComparer.Ordinal);
             for (int i = 0; i < args.Length; i += 2)
                 if (i + 1 >= args.Length || !options.TryAdd(args[i], args[i + 1])) throw new ArgumentException("Use complete unique options.");

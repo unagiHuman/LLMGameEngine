@@ -81,8 +81,17 @@ public sealed partial class RigidDynamicsWorld
             var change = error / normalMetrics[i]; long next = Math.Max(0, checked(normal[i] + change.Raw));
             if (next > 512 * S) throw new RigidBodyException("DYNAMICS_IMPULSE_BOUNDS");
             var impulse = c.Normal * Fix64.FromRaw(next - normal[i]);
-            columns.Apply(ai, ref va, ref la, -impulse, c.Point, shapeMode);
-            columns.Apply(bi, ref vb, ref lb, impulse, c.Point, shapeMode);
+            try
+            {
+                columns.Apply(ai, ref va, ref la, -impulse, c.Point, shapeMode);
+                columns.Apply(bi, ref vb, ref lb, impulse, c.Point, shapeMode);
+            }
+            catch (RigidBodyException) when (RigidCostSample.Current is { } sample)
+            {
+                int pairs = contacts.Count(other => other.BodyA == c.BodyA && other.BodyB == c.BodyB);
+                sample.Failure = $"pairRows={pairs} contact={c} impulse={impulse} k={normalMetrics[i].Raw} error={error.Raw} rows={contactCount} a={columns.Body(ai)} b={columns.Body(bi)}";
+                throw;
+            }
             bool authored = AuthoredContactMaterial(c);
             var material = authored ? ContactMaterial(c) : new PhysicsMaterial(_settings.FrictionRaw, _settings.FrictionRaw);
             var metric = frictionMetrics[i];

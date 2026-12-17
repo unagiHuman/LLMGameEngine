@@ -277,7 +277,20 @@ public sealed partial class BatchedRigidWorld
                             _candidate.Position[i] += _candidate.Velocity[i] * h;
                         }
                         _candidate.RefreshAdapter();
-                        foreach (var body in _candidate.Adapter) RigidContactSolver.Validate(body);
+                        try
+                        {
+                            foreach (var body in _candidate.Adapter) RigidContactSolver.Validate(body);
+                        }
+                        catch (RigidBodyException error) when (RigidCostSample.Current is { } sample)
+                        {
+                            foreach (var contact in contacts)
+                                if (error.Message.Contains($"body={contact.BodyA};") || error.Message.Contains($"body={contact.BodyB};"))
+                                {
+                                    sample.Failure = $"attempt={attempt} substep={substep} contact={contact}";
+                                    break;
+                                }
+                            throw;
+                        }
                         phaseClock?.Record(BatchedMeasuredPhase.IntegrationAndValidation, phaseStarted);
                     }
                     phaseStarted = phaseClock?.Start() ?? 0;

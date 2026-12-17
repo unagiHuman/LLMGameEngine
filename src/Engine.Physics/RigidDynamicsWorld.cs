@@ -553,6 +553,8 @@ public sealed partial class RigidDynamicsWorld
             if (_convergedBoxPosition16Enabled && CertifyConvergedBoxPosition16(candidate)) break;
         }
         var residual=ContactsFor(candidate).FirstOrDefault(c=>c.PenetrationRaw>RigidContactWorld.MaximumResidualRaw);
+        if (residual.PenetrationRaw>RigidContactWorld.MaximumResidualRaw && RigidCostSample.Current is { } sample)
+            sample.Failure = $"residual={residual} a={Read(candidate, residual.BodyA)} b={Read(candidate, residual.BodyB)}";
         if (residual.PenetrationRaw>RigidContactWorld.MaximumResidualRaw)
             throw new RigidBodyException("DYNAMICS_CONTACT_RESIDUAL",candidate.Any(b=>b.Geometry is not null)?$"Tick={Tick},pair={residual.BodyA}/{residual.BodyB},child={residual.ChildA}/{residual.ChildB},depthRaw={residual.PenetrationRaw}":null);
         foreach (var d in _joints)

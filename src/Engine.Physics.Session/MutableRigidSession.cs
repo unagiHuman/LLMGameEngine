@@ -276,17 +276,35 @@ public sealed partial class MutableRigidSession
         Outside(); _busy = true;
         try
         {
+            var sample = RigidCostSample.Current;
+            long start = sample?.Start() ?? 0;
             var ecs = _ecs.Fork(); var physics = _physics.Fork();
             var jointLifetimes = new Dictionary<uint, ulong>(_jointLifetimes); ulong nextJointGeneration = _nextJointGeneration;
             var structural = new List<MutableRigidTopologyEvent>();
             ApplyPending(ref ecs, ref physics, structural, jointLifetimes, ref nextJointGeneration);
+            if (sample is not null)
+            {
+                sample.Mark(start, ref sample.Topology);
+                physics.EnableStepTiming();
+            }
             var dynamics = scheduler is null ? physics.Step(wrenches, impulses) : physics.StepJobs(scheduler, wrenches, impulses);
+            if (sample is not null)
+            {
+                sample.Physics = physics.LastStepTiming;
+                physics.EnableStepTiming(false);
+                start = sample.Start();
+            }
             var mirror = MirrorPoses(ecs, physics);
             EcsStepResult? result = null;
             if (captureFullResult) result = scheduler is null ? ecs.Step(systems) : ecs.StepJobs(scheduler, systems);
             else _ = ecs.StepWithoutResultCapture(systems, scheduler);
-            Validate(ecs, physics, mirror); _ = ValidateSnapshotSizeCandidate(ecs, physics, [], jointLifetimes, nextJointGeneration);
+            if (sample is not null) start = sample.Mark(start, ref sample.Mirror);
+            Validate(ecs, physics, mirror);
+            if (sample is not null) start = sample.Mark(start, ref sample.Validation);
+            _ = ValidateSnapshotSizeCandidate(ecs, physics, [], jointLifetimes, nextJointGeneration);
+            if (sample is not null) start = sample.Mark(start, ref sample.Size);
             var accepted = captureResult(dynamics, ecs, result, structural.ToArray());
+            if (sample is not null) sample.Mark(start, ref sample.Capture);
             _ecs = ecs; _physics = physics; _pending = []; _jointLifetimes = jointLifetimes; _nextJointGeneration = nextJointGeneration; return accepted;
         }
         finally { _busy = false; }
