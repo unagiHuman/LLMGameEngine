@@ -16,6 +16,11 @@ Use `renderer.setAnimationLoop` and call `renderer.render(scene, camera)` in dra
 
 There is no WebGL context, extension list, browser debug object, `compileAsync` or arbitrary CPU readback. Keep intermediate data on the GPU by sampling `target.texture` in the next pass. Generate CPU tables in C# if the game logic needs the values. Use `--capture 1 --out frame.png` for a final image.
 
+## Pixel source
+<!-- Search terms: inspect; inspect pixel; dev-game inspect; pixel source; object ID; draw ID; 画素; 描画元; THREE_INSPECT_PIXEL -->
+
+The Windows game-three session command [dev-game inspect](fast-edit-and-delivery.md#inspect-a-pixel) reports the main raster object, material, shader, vertex count, depth, world position, visible bounds and later fullscreen passes. It reflects authored vertex displacement, skinning and instances. Per-pixel contributions after the main raster are unknown.
+
 ## Keyboard and pointer events
 <!-- Search terms: KeyboardEvent; Digit1; Digit2; KeyW; keyboard code; keyboard dispatch; pointer events; mouse drag; addEventListener -->
 

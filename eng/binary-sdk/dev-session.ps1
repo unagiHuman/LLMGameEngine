@@ -1,6 +1,6 @@
 #Requires -Version 7.0
 [CmdletBinding()]
-param([Parameter(Mandatory)][ValidateSet('start','update','iterate','status','stop','serve','stats','pause','resume','gui')][string]$Action,
+param([Parameter(Mandatory)][ValidateSet('start','update','iterate','status','stop','serve','stats','pause','resume','gui','inspect')][string]$Action,
       [ValidateSet('list','set','export')][string]$GuiOperation,[string]$GuiAssignment,
       [Parameter(Mandatory)][string]$SessionDirectory,[string]$Project='.',[string]$Capture,[string]$View,[string]$Views,[string]$CaptureTicks,[switch]$Watch,
       [string]$AuthoringDirectory,[string]$Dotnet,[Nullable[long]]$FixedTick,[ValidateRange(1,60)][int]$Seconds=5,
@@ -8,7 +8,8 @@ param([Parameter(Mandatory)][ValidateSet('start','update','iterate','status','st
       [ValidateSet('Ppm','Png')][string]$CaptureFormat,[switch]$RebuildScene,[switch]$WaitVerification,[string]$FixedView,[switch]$Review,[switch]$NoReview,[string]$ReviewReference,
       [ValidateSet('Fifo','Mailbox','Immediate')][string]$PresentMode,
       [switch]$Summary,[switch]$Json,[switch]$NoWait,[long]$RestartTicks,
-      [switch]$Sheet,[ValidateRange(1,16)][int]$SheetColumns=3,[ValidateRange(64,1920)][int]$SheetTileWidth=480,[string]$Crop)
+      [switch]$Sheet,[ValidateRange(1,16)][int]$SheetColumns=3,[ValidateRange(64,1920)][int]$SheetTileWidth=480,[string]$Crop,
+      [string]$Pixel)
 . (Join-Path $PSScriptRoot 'sdk-path.ps1')
 if($AuthoringDirectory){$AuthoringDirectory=Resolve-SdkPath $AuthoringDirectory}
 if($SdkRoot){$SdkRoot=Resolve-SdkPath $SdkRoot}
@@ -818,6 +819,11 @@ try {
     }
     if($state.state -cne 'ready'){throw ('GAME_DEV_SESSION_NOT_READY: '+$state.state)}
     $id=[guid]::NewGuid().ToString('N');$command=@{command=$Action}
+    if($Action -ceq 'inspect'){
+        if($state.templateId -cne 'game-skeleton-v1'){throw 'THREE_INSPECT_PROFILE: use a Windows game-three session.'}
+        if($View){if($View -cnotmatch '\A[a-zA-Z0-9_-]{1,64}\z'){throw 'GAME_DEV_VIEW_INVALID'};$command.view=$View}
+        $command.pixel=$Pixel
+    }
     $pngOutput=$null
     if($Action -ceq 'gui'){
         if($state.templateId -cne 'game-skeleton-v1'){throw 'THREE_GUI_PROFILE: use a Windows game-three session.'}
@@ -888,6 +894,15 @@ try {
     }
     $clientReceived=[DateTime]::UtcNow.Ticks;$result=Get-Content -LiteralPath $response -Raw|ConvertFrom-Json -AsHashtable
     if($Action -ceq 'gui' -and $result.mode -ceq 'gui'){$result.payload;exit 0}
+    if($Action -ceq 'inspect' -and $result.mode -ceq 'inspect'){
+        if(!$Json){
+            $info=($result.payload|ConvertFrom-Json).inspection
+            foreach($point in $info.pixels){Write-Host $point.summary}
+            Write-Host ("Later fullscreen passes: {0}. {1}" -f $info.laterFullscreenPasses.Count,$info.scope)
+        }
+        if(!$Summary -or $Json){$result.payload}
+        exit 0
+    }
     if($result.sessionTiming){$result.sessionTiming.clientEntryUtcTicks=[long]$env:ENGINE_DEV_CLIENT_ENTRY_UTC_TICKS;$result.sessionTiming.clientRequestUtcTicks=$clientRequest;$result.sessionTiming.clientReceivedUtcTicks=$clientReceived}
     if($Action -ceq 'update'){
         if(!$result.updatePath){$result.updatePath='full'}
@@ -945,7 +960,7 @@ try {
         $result|ConvertTo-Json -Depth 32 -Compress
     }
     if($Action -ceq 'stats' -and $result.mode -cne 'stats'){exit 1}
-    if($Action -in @('pause','resume','gui') -and $result.mode -cne $Action){exit 1}
+    if($Action -in @('pause','resume','gui','inspect') -and $result.mode -cne $Action){exit 1}
     if($iterate){
         if($result.applied -eq $false -or !$result.sheet -or $result.sheetError -or $result.sheetDiff.error -or $result.reviewError){exit 1}
         exit 0

@@ -805,6 +805,12 @@ try{
                 Write-Host ('GAME_DEV_RESULT '+(@{mode=$command.command;pid=$script:active.process.Id;pausedForMeasurement=$measurementPaused}|ConvertTo-Json -Compress));continue
             }
             if($measurementPaused){throw 'GAME_DEV_MEASUREMENT_PAUSED: use dev-game resume before drawing or changing the session.'}
+            if($command.command -ceq 'inspect'){
+                if(!$script:active.hot){throw 'THREE_INSPECT_PROFILE: use a current Windows game-three host.'}
+                [IO.File]::WriteAllText((Join-Path $script:active.control 'inspect.json'),($command|ConvertTo-Json -Compress))
+                $reply=@{mode='inspect';pid=$script:active.process.Id;payload=(Send-Host $script:active 'inspect-pixels' -RawJson)}
+                Write-Host ('GAME_DEV_RESULT '+($reply|ConvertTo-Json -Compress));continue
+            }
             if($command.command -ceq 'gui'){
                 if(!$script:active.hot){throw 'THREE_GUI_PROFILE: use a current Windows game-three host.'}
                 [IO.File]::WriteAllText((Join-Path $script:active.control 'gui.json'),($command|ConvertTo-Json -Compress))

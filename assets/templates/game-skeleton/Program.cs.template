@@ -953,6 +953,36 @@ void DispatchDevelopmentCommand(string control, string response, string? command
         switch (command)
         {
 #if SKELETON_DEV
+            case "inspect-pixels":
+            {
+                if (devPaused || devUpdatePending || developmentShaderPending || synchronous is null || renderer is null)
+                    throw new InvalidOperationException("GAME_DEV_COMMAND_PENDING");
+                using var request = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(control, "inspect.json")));
+                var root = request.RootElement;
+                string previous = game.DevelopmentCaptureView;
+                string view = root.TryGetProperty("view", out var pixelView) ? pixelView.GetString()! : previous;
+                var points = root.GetProperty("pixel").GetString()!.Split(';').Select(pair =>
+                {
+                    var xy = pair.Split(',');
+                    if (xy.Length != 2 || !int.TryParse(xy[0], out int x) || !int.TryParse(xy[1], out int y))
+                        throw new ArgumentException("THREE_INSPECT_PIXEL");
+                    return (x, y);
+                }).ToArray();
+                try
+                {
+                    if (view.Length != 0) game.ValidateProductView(view, allowUndeclared: true);
+                    game.DevelopmentCaptureView = view;
+                    BeginDevelopmentCapture();
+                    synchronous.DrainForDevelopmentChange();
+                    var frame = game.ApplyAuthorScene(renderer, game.SceneFrame(FrameWidth(), FrameHeight()));
+                    var inspection = renderer.InspectDevelopmentPixels(frame, game.DevelopmentSceneBuilder, points);
+                    answer = JsonSerializer.Serialize(new { mode = "inspect", view, tick = game.Tick, inspection },
+                        new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+                            TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver() });
+                }
+                finally { game.DevelopmentCaptureView = previous; }
+                break;
+            }
             case "gui":
             {
                 if (devPaused || devUpdatePending || developmentShaderPending)

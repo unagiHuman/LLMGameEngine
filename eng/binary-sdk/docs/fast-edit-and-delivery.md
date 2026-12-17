@@ -281,6 +281,13 @@ Closing the product window before the final requested shot exits with code 1 and
 
 Product stats prefer Immediate and fall back to Fifo if the surface does not support it. Set `--present fifo|mailbox|immediate` to select an exact mode, `--fps-cap off|display|<Hz>` to control the cap, and `--gpu1` or `--gpu2` to select the existing presenter. HDR and authored shader products require GPU1. The usual window and capture default is Fifo with no extra cap. The authored DisplaySrgb `GameShell.AuthorRenderScale` can still reconstruct a smaller internal render into the selected output.
 
+## Inspect a pixel
+<!-- Search terms: dev-game inspect; inspect pixel; pixel source; object ID; world position; 画素; 描画元 -->
+
+`dev-game.ps1 inspect -SessionDirectory $session -Pixel '480,270;500,300' [-View name]` returns one Windows game-three frame at the session tick. Each of 1–8 output coordinates (top left is 0,0) has a short summary and JSON. `-Json` returns JSON alone and `-Summary` returns text alone.
+
+The last main raster ID identifies the object (name or type and scene index), material, shader and vertex count. Depth is in [0,1]. World coordinates come from inverse camera projection. The inclusive rectangle, pixel count and world bounds cover matching raster pixels across the object's instances. The result includes output and raster sizes and later fullscreen pass IDs. Missing IDs and unavailable positions are null. Transparent, UI and post contributions at the final pixel are unknown.
+
 ## Inspect captures
 <!-- Search terms: capture-image; capture png; crop screenshot; zoom capture; image diff; frame difference; compare screenshots; screenshot review; compare with reference; color check; capture review -->
 
