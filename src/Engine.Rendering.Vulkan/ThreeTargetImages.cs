@@ -14,6 +14,11 @@ public sealed unsafe partial class ForwardRenderer
     // after history initialization/reset, before the first pass of the frame.
     private const string PreviousTargetImages = "history-inputs";
 
+    // Images that already hold their buffer. A held writer leaves its buffer
+    // unchanged, so a target that is not drawn this frame keeps its image, as a
+    // WebGL render target keeps its last content.
+    private readonly HashSet<NativeImage> _currentTargetImages = new(ReferenceEqualityComparer.Instance);
+
     private void EnsureTargetImage(string resource, ThreeImageSampler layout)
     {
         if (_threeDataImages.ContainsKey((resource, layout))) return;
@@ -107,14 +112,19 @@ public sealed unsafe partial class ForwardRenderer
         if (_fullscreenTargets.TryGetValue(writer, out var target) && target.Drawn)
         {
             target.Drawn = false;
+            _currentTargetImages.Remove(target.Image);
             if (copies.Count == 1) return;
             rendered = target.Image;
         }
+        bool unchanged = _colorTargetsInitialized && _activeColorSchedule is { } schedule &&
+            schedule.Held.TryGetValue(writer, out var held) && Array.TrueForAll(held, output => output.Source is null);
         foreach (var key in copies)
         {
             var storage = _threeDataImages[key].Storage;
             var image = storage.Image;
             if (ReferenceEquals(rendered, image)) continue;
+            if (!unchanged) _currentTargetImages.Remove(image);
+            else if (!_currentTargetImages.Add(image)) continue;
             string? timing = RecordingGpuWork && writer != "extract-pass" ? "target-copy/" + key.Resource : null;
             if (timing != null) BeginGpuWork(timing, statistics: false);
             const PipelineStageFlags readers = PipelineStageFlags.VertexShaderBit |
