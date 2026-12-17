@@ -59,6 +59,12 @@ internal static partial class PresentLife
             s.SubmitFrame(s.Js.CallFrame("setSize", o.Width, o.Height), false);
             Frames(30); s.Drain(); Note("start");
             CaptureEqual("start");
+            // What the screen shows (PrintWindow of the client, as DWM composed it): the same output through each path.
+            for (int k = 0; k < 5; k++) s.Frame(i++);
+            s.Drain(); Thread.Sleep(100);
+            var screen = Extra.CaptureClient(s.Window.Handle, out int sw, out int sh);
+            PngCapture.Write(Path.Combine(dir, "screen-start.png"), screen, sw, sh);
+            Note("screen", new() { ["screenSize"] = $"{sw}x{sh}", ["screenSha256"] = Program.Sha(screen) });
             foreach (var (w, h) in new[] { (1280, 720), (1000, 700), (o.Width, o.Height) })
             {
                 Extra.SetClientSize(s.Window.Handle, w, h);

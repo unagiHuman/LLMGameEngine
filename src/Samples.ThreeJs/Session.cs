@@ -57,6 +57,7 @@ internal sealed class SessionOptions
             switch (a[i])
             {
                 case "--gpu2": o.Gpu2 = true; break;
+                case "--double-slot-wait": ThreeJsSession.DoubleSlotWait = true; break;
                 case "--gpu1": o.Gpu2 = false; break;
                 case "--copy": o.CopyCanvas = true; if (o.Width < 960) (o.Width, o.Height) = (Program.OW, Program.OH); break;
                 case "--baseline": o.Baseline = true; break;
@@ -210,7 +211,10 @@ internal sealed class ThreeJsSession : IDisposable
     {
         if (Threaded is { } t)
         {
-            t.WaitForFrameSlot();
+            // One WaitForFrameSlot per submitted frame (the engine contract): a second call before TrySubmit would
+            // present the next ready frame early and pair frames up under FIFO (J7 step 7).
+            if (!slotWaited || DoubleSlotWait) t.WaitForFrameSlot();
+            slotWaited = false;
             if (frame != null) Backend.Enqueue(frame);
             if (!t.TrySubmit(input)) throw new InvalidOperationException("ENGINE_FRAME_NOT_ACCEPTED");
             if (wait || DrainEachFrame) t.Drain();
@@ -222,9 +226,17 @@ internal sealed class ThreeJsSession : IDisposable
     }
 
     /// <summary>Wait time before JS may write the next frame (GPU2: a free GPU frame slot; GPU1: none).</summary>
-    public void WaitForFrameSlot() => Threaded?.WaitForFrameSlot();
+    public void WaitForFrameSlot() { if (Threaded is { } t) { t.WaitForFrameSlot(); slotWaited = true; } }
+    private bool slotWaited;
+    /// <summary>Diagnostic (--double-slot-wait): the J3b–J6 loop, which waited again inside SubmitFrame.</summary>
+    public static bool DoubleSlotWait;
 
-    public WebGl2CommandFrame CallFrame(int i) => Js?.CallFrame("frame", i * 1000.0 / 60, i);
+    // GPU2: JS writes the frame into a ring part that must be free, so the frame slot is waited for first (once).
+    public WebGl2CommandFrame CallFrame(int i)
+    {
+        if (Threaded != null && !slotWaited) WaitForFrameSlot();
+        return Js?.CallFrame("frame", i * 1000.0 / 60, i);
+    }
 
     public void Frame(int i)
     {

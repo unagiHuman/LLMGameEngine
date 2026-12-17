@@ -79,7 +79,7 @@ internal static class Program
         var r = new List<string>();
         for (int i = 0; i < args.Length; i++)
         {
-            if (args[i] is "--size" or "--pipeline-cache" or "--spirv-cache" or "--spirv-cache-max" or "--atlas" or "--atlas-from" or "--replay" or "--fps" or "--ticks" or "--seconds" or "--per-tick" or "--max-ticks" or "--warm-ticks" or "--frames" or "--warm" or "--present-path" or "--dpr" or "--sizes") { i++; continue; }
+            if (args[i] is "--size" or "--pipeline-cache" or "--spirv-cache" or "--spirv-cache-max" or "--atlas" or "--atlas-from" or "--replay" or "--fps" or "--ticks" or "--seconds" or "--per-tick" or "--max-ticks" or "--warm-ticks" or "--frames" or "--warm" or "--present-path" or "--dpr" or "--sizes" or "--page") { i++; continue; }
             if (!args[i].StartsWith("--")) r.Add(args[i]);
         }
         return r.ToArray();
@@ -148,10 +148,20 @@ internal static class Program
         var args = Positional(all);
         int frames = args.Length > 2 ? int.Parse(args[2]) : 600;
         var stats = new GpuFrameStatistics();
-        var o = SessionOptions.Parse(all, new() { Scenario = 3, Visible = true, Width = OW, Height = OH, GpuStatistics = stats });
+        // --page <dir>: the same loop over a page (e.g. the deer), measured after window.ready (J7 step 7).
+        int pageAt = Array.IndexOf(all, "--page");
+        var o = pageAt >= 0
+            ? SessionOptions.Parse(all, new() { PageDir = all[pageAt + 1], PageQuery = "", Visible = true, RealTime = true, Width = 1920, Height = 1080, GpuStatistics = stats })
+            : SessionOptions.Parse(all, new() { Scenario = 3, Visible = true, Width = OW, Height = OH, GpuStatistics = stats });
         using var s = new ThreeJsSession(o);
-        if (s.Js != null) s.SubmitFrame(s.Js.CallFrame("setSize", o.Width, o.Height), false);
+        if (pageAt >= 0)
+        {
+            for (int k = 0; s.Window.IsOpen && s.Js.Call("evaluate", "window.ready === true") != "true"; k++) s.Frame(-1 - k);
+            frames += 60;
+        }
+        else if (s.Js != null) s.SubmitFrame(s.Js.CallFrame("setSize", o.Width, o.Height), false);
         var rows = new List<double[]>(); // interval, slotWait, pump, js, submit(+present wait), eventLoop
+        var ticks = new System.Text.StringBuilder("frame,loopStart,slotWaitEnd,pumpEnd,jsEnd,submitEnd,end\n"); // raw Stopwatch ticks, same clock as ENGINE_PRESENT_TRACE
         long last = Stopwatch.GetTimestamp(), measureStart = 0;
         for (int i = 0; i < frames && s.Window.IsOpen; i++)
         {
@@ -168,10 +178,12 @@ internal static class Program
             s.Js?.RunEventLoop();
             long t5 = Stopwatch.GetTimestamp();
             rows.Add([Ms(t5 - last), Ms(t1 - t0), Ms(t2 - t1), Ms(t3 - t2), Ms(t4 - t3), Ms(t5 - t4)]);
+            ticks.Append($"{i},{t0},{t1},{t2},{t3},{t4},{t5}\n");
             last = t5;
         }
         long measureEnd = Stopwatch.GetTimestamp();
         s.Drain();
+        if (Environment.GetEnvironmentVariable("ENGINE_PRESENT_TRACE") is not null) File.WriteAllText(Path.ChangeExtension(args[1], ".frames.csv"), ticks.ToString());
         var (intervalMean, intervalP95, gpuMean, gpuP95) = stats.Summarize(measureStart, Stopwatch.GetTimestamp());
         var warm = rows.Skip(60).ToList();
         string[] names = ["frameInterval", "slotWait", "pumpEvents", "jsFrame", "submitAndPresent", "eventLoop"];
