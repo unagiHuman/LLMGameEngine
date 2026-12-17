@@ -3,8 +3,10 @@
 param([Parameter(Mandatory)][string]$Project,[Parameter(Mandatory)][string]$Script,
       [string]$ScriptArgumentsJson='[]',[string]$SdkRoot=$PSScriptRoot,[string]$Dotnet,[Nullable[int]]$ShaderCacheFileBytes,
       [switch]$DevelopmentVerificationCache,[hashtable]$DevelopmentArguments)
+. (Join-Path $PSScriptRoot 'sdk-path.ps1')
+if($Dotnet -and $Dotnet -match '[\\/]'){$Dotnet=Resolve-SdkPath $Dotnet}
 $ErrorActionPreference='Stop'
-$sdk=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($SdkRoot));$game=[IO.Path]::GetFullPath($Project);$scriptPath=[IO.Path]::GetFullPath($Script)
+$sdk=[IO.Path]::TrimEndingDirectorySeparator((Resolve-SdkPath $SdkRoot));$game=Resolve-SdkPath $Project;$scriptPath=Resolve-SdkPath $Script
 if(-not [IO.File]::Exists($scriptPath) -or [IO.Path]::GetExtension($scriptPath) -ine '.ps1'){throw 'SDK_FLOW_SCRIPT: an existing PowerShell script is required.'}
 $arguments=ConvertFrom-Json -InputObject $ScriptArgumentsJson -NoEnumerate
 if($arguments -isnot [array] -or @($arguments|Where-Object {$_ -isnot [string]}).Count){throw 'SDK_FLOW_ARGUMENTS: supply a JSON array of strings.'}

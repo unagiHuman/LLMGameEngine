@@ -20,22 +20,23 @@ param(
     [ValidateRange(64,1920)][int]$TileWidth=480,
     [string]$Views
 )
+. (Join-Path $PSScriptRoot 'sdk-path.ps1')
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'capture-review.ps1')
 if($Command -ieq 'review'){
     if($Second){throw 'CAPTURE_REVIEW_PREVIOUS: supply -Previous for review.'}
-    $reviewArgs=@{InputFile=[IO.Path]::GetFullPath($InputPath);Output=[IO.Path]::GetFullPath($Output);
+    $reviewArgs=@{InputFile=Resolve-SdkPath $InputPath;Output=Resolve-SdkPath $Output;
         Regions=$Regions;Threshold=$Threshold;Gain=$Gain}
-    if($Previous){$reviewArgs.Previous=[IO.Path]::GetFullPath($Previous)}
-    if($Reference){$reviewArgs.Reference=[IO.Path]::GetFullPath($Reference)}
-    if($PatternFrame){$reviewArgs.PatternFrame=[IO.Path]::GetFullPath($PatternFrame)}
+    if($Previous){$reviewArgs.Previous=Resolve-SdkPath $Previous}
+    if($Reference){$reviewArgs.Reference=Resolve-SdkPath $Reference}
+    if($PatternFrame){$reviewArgs.PatternFrame=Resolve-SdkPath $PatternFrame}
     $result=Invoke-CaptureReviewExport @reviewArgs
     return ($result | ConvertTo-Json -Depth 12)
 }
 if($Previous -or $Reference -or $Regions -or $PatternFrame){throw 'CAPTURE_REVIEW_OPTIONS: pass -Previous, -Reference, -Regions and -PatternFrame to review.'}
 Initialize-CaptureImage
-$inputFile=[IO.Path]::GetFullPath($InputPath)
-$outputFile=[IO.Path]::GetFullPath($Output)
+$inputFile=Resolve-SdkPath $InputPath
+$outputFile=Resolve-SdkPath $Output
 if([IO.Path]::Exists($outputFile)){throw 'CAPTURE_IMAGE_EXISTS: choose a new output path.'}
 if($Command -ieq 'convert-batch'){
     $rows=@(Import-Csv -Delimiter "`t" -LiteralPath (Join-Path $inputFile 'captures.tsv'))
@@ -91,7 +92,7 @@ if($Columns -ne 3 -or $PSBoundParameters.ContainsKey('TileWidth') -or $Views){th
 $image=[CaptureImage]::Open($inputFile)
 if($Command -ieq 'diff'){
     if(-not $Second){throw 'CAPTURE_IMAGE_SECOND: supply -Second for diff.'}
-    $other=[CaptureImage]::Open([IO.Path]::GetFullPath($Second))
+    $other=[CaptureImage]::Open((Resolve-SdkPath $Second))
     $image.Compare($other,$outputFile,$Threshold,$Gain) | ConvertTo-Json -Depth 4
 }else{
     if($Command -ieq 'crop'){$image=$image.Crop($X,$Y,$Width,$Height,$Scale)}

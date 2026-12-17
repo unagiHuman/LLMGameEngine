@@ -4,11 +4,15 @@ param([string]$Project='.',[switch]$Gpu,[switch]$Smoke,[string]$Script,
       [ValidateSet('CoreCLR','NativeAOT')][string]$Runtime='CoreCLR',[string]$SelfCheckScript,[string]$Dotnet,
       [switch]$AsLaunched,[string[]]$ProductArguments,[string]$Launcher,
       [ValidateRange(1,4096)][int]$Frames=120,[string]$Keys='')
+. (Join-Path $PSScriptRoot 'sdk-path.ps1')
+if($SelfCheckScript){$SelfCheckScript=Resolve-SdkPath $SelfCheckScript}
+if($Script){$Script=Resolve-SdkPath $Script}
+if($Dotnet -and $Dotnet -match '[\\/]'){$Dotnet=Resolve-SdkPath $Dotnet}
 $ErrorActionPreference='Stop'
 # Keep dotnet first-run from appending <DOTNET_CLI_HOME>\.dotnet\tools to the user PATH (per-task homes bloat it past 32K chars).
 $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
 $sdk=$PSScriptRoot
-$projectPath=[IO.Path]::GetFullPath($Project)
+$projectPath=Resolve-SdkPath $Project
 $game=if([IO.Directory]::Exists($projectPath)){$projectPath}else{Split-Path $projectPath}
 . (Join-Path $sdk 'dev-session-notice.ps1');Write-GameDevelopmentSessionNotice $game
 $manifest=Get-Content (Join-Path $game 'game-sdk-manifest.json') -Raw|ConvertFrom-Json

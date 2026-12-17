@@ -2,6 +2,8 @@
 [CmdletBinding()]
 param([ValidateSet('gravity-gate','gravity-gate-development','physics-walk','physics-walk-development','physics-mutable-development-legacy-v1','physics-mutable-development-legacy-v2','physics-mutable-development','physics-mutable-controller-development','scene-game','scene-window','scene-ui','scene-audio','scene-events','scene-kit','scene-flow','scene-camera','scene-tween','scene-sprite','scene-flipbook','scene-physics2d','scene-tilemap','scene-skeletal','scene-animation-mixer','scene-animation-state','scene-navigation-npc','scene-combat','scene-spawn-wave','scene-inventory','scene-dialogue','scene-host','game-skeleton','game-three','browser-host','browser-scene','browser-surface')][string]$Template='game-skeleton',
       [string]$Name,[string]$OutputDirectory,[string]$Dotnet,[switch]$Physics)
+. (Join-Path $PSScriptRoot 'sdk-path.ps1')
+if($Dotnet -and $Dotnet -match '[\\/]'){$Dotnet=Resolve-SdkPath $Dotnet}
 $ErrorActionPreference='Stop'
 if(($Template -like 'browser-*') -and (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'binary-sdk.json') -Raw | ConvertFrom-Json).browser -eq $false){
     throw 'SDK_BROWSER_REQUIRED: この SDK にはブラウザ向けが入っていません。sdk build --browser で作った SDK を使ってください。'
@@ -13,7 +15,7 @@ $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
 if($Physics -and $Template -cne 'game-skeleton'){throw 'SDK_PHYSICS_TEMPLATE: -Physics requires game-skeleton'}
 $sdk=[IO.Path]::GetFullPath($PSScriptRoot)
 if(-not $OutputDirectory){$OutputDirectory=Join-Path (Get-Location).Path $Name}
-$output=[IO.Path]::GetFullPath($OutputDirectory)
+$output=Resolve-SdkPath $OutputDirectory
 if(-not $PSBoundParameters.ContainsKey('Dotnet')){
     . (Join-Path $sdk 'dotnet-host.ps1')
     $Dotnet=Resolve-BinarySdkDotnet -SdkRoot $sdk

@@ -1,11 +1,14 @@
 #Requires -Version 7.0
 [CmdletBinding()]param([string]$Project='.',[Parameter(Mandatory)][string]$OutputDirectory,[string]$AuthoringDirectory,[string]$PreviousCookedDirectory,[string]$Dotnet,[switch]$NoShaderCache,[Nullable[int]]$ShaderCacheFileBytes,[switch]$ShaderIteration)
+. (Join-Path $PSScriptRoot 'sdk-path.ps1')
+if($AuthoringDirectory){$AuthoringDirectory=Resolve-SdkPath $AuthoringDirectory}
+if($Dotnet -and $Dotnet -match '[\\/]'){$Dotnet=Resolve-SdkPath $Dotnet}
 $ErrorActionPreference='Stop'
 $cookClock=[Diagnostics.Stopwatch]::StartNew();$cookMark=0.0
 function Write-CookTiming([string]$name){if($env:ENGINE_BUILD_TIMING -eq '1'){$now=$cookClock.Elapsed.TotalMilliseconds;Write-Host ('GAME_COOK_TIMING {0} {1:F3}ms' -f $name,($now-$script:cookMark));$script:cookMark=$now}}
 # Keep dotnet first-run from appending <DOTNET_CLI_HOME>\.dotnet\tools to the user PATH (per-task homes bloat it past 32K chars).
 $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
-$taskSdk=[IO.Path]::GetFullPath($PSScriptRoot);$taskGame=[IO.Path]::GetFullPath($Project);$taskOutput=[IO.Path]::GetFullPath($OutputDirectory)
+$taskSdk=[IO.Path]::GetFullPath($PSScriptRoot);$taskGame=Resolve-SdkPath $Project;$taskOutput=Resolve-SdkPath $OutputDirectory
 $taskManifest=Get-Content -LiteralPath (Join-Path $taskGame 'game-sdk-manifest.json') -Raw|ConvertFrom-Json
 if($taskManifest.binarySdk.profileId-cne'browser-surface-v1'-or[IO.Path]::GetFullPath((Join-Path $taskGame $taskManifest.binarySdk.sdkRoot))-ine$taskSdk){throw 'Game Cook requires a browser-surface game bound to this SDK'}
 foreach($taskBoundary in @($taskSdk,$taskGame)){
@@ -78,7 +81,7 @@ File.WriteAllText(Path.Combine(args[0],"scene.json"),RenderSceneDocument.FromSce
 }
 $taskCookRoot=Join-Path $taskSdk 'tools/surface-cook/root'
 $taskArgs=@('surface-game',$taskCookRoot,(Join-Path $taskSdk 'shaders'),$taskOutput,(Join-Path $taskCookRoot '.tools/slang-2026.19/bin/slangc.exe'),(Join-Path $AuthoringDirectory 'plan.json'),(Join-Path $AuthoringDirectory 'scene.json'))
-if($PreviousCookedDirectory){$taskArgs += [IO.Path]::GetFullPath($PreviousCookedDirectory)}elseif(-not $NoShaderCache -or $null -ne $ShaderCacheFileBytes -or $ShaderIteration){$taskArgs += '-'}
+if($PreviousCookedDirectory){$taskArgs += (Resolve-SdkPath $PreviousCookedDirectory)}elseif(-not $NoShaderCache -or $null -ne $ShaderCacheFileBytes -or $ShaderIteration){$taskArgs += '-'}
 if(-not $NoShaderCache){
     $cacheFolder=if($ShaderIteration){if($null -ne $ShaderCacheFileBytes){'.cache/shader-iteration-budget'}else{'.cache/shader-iteration'}}elseif($null -ne $ShaderCacheFileBytes){'.cache/shader-budget'}else{'.cache/shader'}
     if(-not $ShaderIteration -and $null -eq $ShaderCacheFileBytes){

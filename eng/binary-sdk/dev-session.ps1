@@ -7,11 +7,35 @@ param([Parameter(Mandatory)][ValidateSet('start','update','iterate','status','st
       [string]$SdkRoot,[string]$DevToolsDirectory,[string]$DevTemplateDirectory,[switch]$ProductPacing,[string]$ProductStatsLog,
       [ValidateSet('Ppm','Png')][string]$CaptureFormat,[switch]$RebuildScene,[switch]$WaitVerification,[string]$FixedView,[switch]$Review,[switch]$NoReview,[string]$ReviewReference,
       [ValidateSet('Fifo','Mailbox','Immediate')][string]$PresentMode,
-      [switch]$Summary,[switch]$Json,[switch]$NoWait,
+      [switch]$Summary,[switch]$Json,[switch]$NoWait,[long]$RestartTicks,
       [switch]$Sheet,[ValidateRange(1,16)][int]$SheetColumns=3,[ValidateRange(64,1920)][int]$SheetTileWidth=480,[string]$Crop)
+. (Join-Path $PSScriptRoot 'sdk-path.ps1')
+if($AuthoringDirectory){$AuthoringDirectory=Resolve-SdkPath $AuthoringDirectory}
+if($SdkRoot){$SdkRoot=Resolve-SdkPath $SdkRoot}
+if($DevToolsDirectory){$DevToolsDirectory=Resolve-SdkPath $DevToolsDirectory}
+if($DevTemplateDirectory){$DevTemplateDirectory=Resolve-SdkPath $DevTemplateDirectory}
+if($ProductStatsLog){$ProductStatsLog=Resolve-SdkPath $ProductStatsLog}
+if($Capture){$Capture=Resolve-SdkPath $Capture}
+if($Dotnet -and $Dotnet -match '[\\/]'){$Dotnet=Resolve-SdkPath $Dotnet}
 $ErrorActionPreference='Stop'
-$session=[IO.Path]::GetFullPath($SessionDirectory)
+$session=[IO.Path]::TrimEndingDirectorySeparator((Resolve-SdkPath $SessionDirectory))
 $control=$session+'.commands'
+$Project=[IO.Path]::TrimEndingDirectorySeparator((Resolve-SdkPath $Project))
+$sdk=[IO.Path]::TrimEndingDirectorySeparator(($SdkRoot ? $SdkRoot : $PSScriptRoot))
+$temporary=$env:ENGINE_DELIVERY_SESSION -ieq $session
+$statePath=Join-Path $control 'state.json'
+$launchOptions='AuthoringDirectory','Dotnet','SdkRoot','DevToolsDirectory','DevTemplateDirectory','FixedView','PresentMode'
+if($Action -in 'start','serve'){
+    . (Join-Path $PSScriptRoot 'dev-session-notice.ps1')
+    $key=Get-DevSessionKey $Project $sdk
+    $registry=Join-Path $Project '.cache/dev-sessions'
+    $marker=Join-Path $registry "$key.json"
+}
+function Get-RetryCommand {
+    $path=Join-Path $PSScriptRoot 'dev-game.ps1'
+    $fresh=$session+'-'+[guid]::NewGuid().ToString('N').Substring(0,8)
+    "& '$($path.Replace("'","''"))' start -Project '$($Project.Replace("'","''"))' -SessionDirectory '$($fresh.Replace("'","''"))'"
+}
 function Write-Atomic([string]$path,[string]$value) {
     $tmp=$path+'.'+[guid]::NewGuid().ToString('N')+'.tmp'
     [IO.File]::WriteAllText($tmp,$value,[Text.UTF8Encoding]::new($false))
@@ -190,9 +214,10 @@ function Format-Update($result) {
 }
 function Read-AuthorAllocations {
     try {
-        $active=[IO.File]::ReadAllText((Join-Path $session 'active-control.txt'))
+        $workspace=$state.workspace ?? $session
+        $active=[IO.File]::ReadAllText((Join-Path $workspace 'active-control.txt'))
         if($active -cmatch '^control-[0-9]+$'){
-            [IO.File]::ReadAllText((Join-Path $session "$active/shader-work/author-allocations.json")) | ConvertFrom-Json -AsHashtable
+            [IO.File]::ReadAllText((Join-Path $workspace "$active/shader-work/author-allocations.json")) | ConvertFrom-Json -AsHashtable
         }
     } catch {}
 }
@@ -391,34 +416,60 @@ function Complete-CaptureReview([hashtable]$result,[string]$view,[bool]$batch,[s
     }finally{$result.reviewMs=$timer.Elapsed.TotalMilliseconds}
 }
 if($Action -ceq 'start') {
-    if($PresentMode){
-        $manifest=Get-Content -LiteralPath (Join-Path $Project 'game-sdk-manifest.json') -Raw|ConvertFrom-Json
-        if($manifest.templateId -cne 'game-skeleton-v1'){throw 'GAME_DEV_PRESENT_MODE: use a Windows game-skeleton session.'}
+    $manifest=Get-Content -LiteralPath (Join-Path $Project 'game-sdk-manifest.json') -Raw|ConvertFrom-Json
+    if(!$manifest.binarySdk -or [IO.Path]::GetFullPath((Join-Path $Project $manifest.binarySdk.sdkRoot)) -ine $sdk){throw 'GAME_DEV_SESSION_BINDING'}
+    if($PresentMode -and $manifest.templateId -cne 'game-skeleton-v1'){throw 'GAME_DEV_PRESENT_MODE: use a Windows game-skeleton session.'}
+    foreach($boundary in $Project,$sdk){
+        if($session -ieq $boundary -or $session.StartsWith($boundary+'\',[StringComparison]::OrdinalIgnoreCase) -or
+            $boundary.StartsWith($session+'\',[StringComparison]::OrdinalIgnoreCase)){throw 'GAME_DEV_SESSION_OVERLAP'}
     }
-    if([IO.Directory]::Exists($control) -or [IO.File]::Exists($control) -or [IO.Directory]::Exists($session) -or [IO.File]::Exists($session)){throw 'GAME_DEV_SESSION_EXISTS'}
-    $null=[IO.Directory]::CreateDirectory($control)
-    $reservation=[IO.File]::Open((Join-Path $control 'reservation'),[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None);$reservation.Dispose()
-    $args=@('-NoProfile','-File',$PSCommandPath,'-Action','serve','-SessionDirectory',$session,'-Project',[IO.Path]::GetFullPath($Project))
-    foreach($name in @('AuthoringDirectory','Dotnet','SdkRoot','DevToolsDirectory','DevTemplateDirectory','FixedView','PresentMode')){if($PSBoundParameters.ContainsKey($name) -and (Get-Variable -Name $name -ValueOnly)){$args+=@(('-'+$name),(Get-Variable -Name $name -ValueOnly))}}
-    if($null -ne $FixedTick){$args+=@('-FixedTick',$FixedTick.ToString())}
-    if($Watch){$args+='-Watch'}
-    if($ProductPacing){$args+='-ProductPacing'}
-    if($env:ENGINE_BUILD_TIMING -eq '1'){
-        Write-Host ('GAME_DEV_STARTUP_ENTRY supervisor-dispatch timestamp={0} frequency={1}' -f
-            [Diagnostics.Stopwatch]::GetTimestamp(),[Diagnostics.Stopwatch]::Frequency)
-    }
-    $process=Start-Process -FilePath (Get-Command pwsh -CommandType Application).Source -ArgumentList @($args | ForEach-Object { '"'+($_ -replace '"','\"')+'"' }) -WorkingDirectory (Get-Location).ProviderPath -WindowStyle Hidden -PassThru
-    $clock=[Diagnostics.Stopwatch]::StartNew()
-    $statePath=Join-Path $control 'state.json'
+    $process=$startLock=$restartLock=$null
     try {
-        while(-not [IO.File]::Exists($statePath) -and !$process.HasExited -and $clock.Elapsed.TotalSeconds -lt 15){
-            Start-Sleep -Milliseconds 50
+        # Serialize replacement through publication of the new supervisor's identity.
+        if(!$temporary){
+            foreach($dir in (Join-Path $Project '.cache'),$registry){
+                if([IO.Directory]::CreateDirectory($dir).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'GAME_PRODUCT_SOURCE_LINK'}
+            }
+            $startLock=[IO.File]::Open("$marker.lock",'OpenOrCreate','Write','None')
         }
-        $state=if([IO.File]::Exists($statePath)){
-            . (Join-Path $PSScriptRoot 'dev-session-notice.ps1')
-            Register-GameDevelopmentSession ([IO.Path]::GetFullPath($Project)) $statePath
-            Read-State
-        }else{[pscustomobject]@{state='failed';error=$null}}
+        if($RestartTicks){
+            $restartLock=[IO.File]::Open((Join-Path $control 'client.lock'),'OpenOrCreate','ReadWrite','None')
+            $old=Read-State
+            if($old.startTicks -ne $RestartTicks -or $old.session -ine $session -or $old.project -ine $Project -or
+                $old.sdk -ine $sdk -or $old.temporary -or (Is-Alive $old)){throw 'GAME_DEV_SESSION_RESTART_CONFLICT'}
+            # Preserve previous images, logs and workspace. Never dispatch an old request.
+            $request=Join-Path $control 'request.json'
+            if([IO.File]::Exists($request)){[IO.File]::Move($request,"$request.$RestartTicks")}
+        }elseif([IO.Path]::Exists($control) -or [IO.Path]::Exists($session)){throw 'GAME_DEV_SESSION_EXISTS'}
+        if(!$temporary){Stop-PreviousDevSession $marker $key $Project}
+        if(!$RestartTicks){
+            $null=[IO.Directory]::CreateDirectory($control)
+            [IO.File]::Open((Join-Path $control 'reservation'),'CreateNew','Write','None').Dispose()
+        }
+        $args=@('-NoProfile','-File',$PSCommandPath,'-Action','serve','-SessionDirectory',$session,'-Project',$Project)
+        foreach($name in $launchOptions){if($PSBoundParameters.ContainsKey($name) -and (Get-Variable -Name $name -ValueOnly)){$args+=@(('-'+$name),(Get-Variable -Name $name -ValueOnly))}}
+        if($RestartTicks){$args+=@('-RestartTicks',$RestartTicks.ToString())}
+        if($null -ne $FixedTick){$args+=@('-FixedTick',$FixedTick.ToString())}
+        if($Watch){$args+='-Watch'}
+        if($ProductPacing){$args+='-ProductPacing'}
+        if($env:ENGINE_BUILD_TIMING -eq '1'){
+            Write-Host ('GAME_DEV_STARTUP_ENTRY supervisor-dispatch timestamp={0} frequency={1}' -f
+                [Diagnostics.Stopwatch]::GetTimestamp(),[Diagnostics.Stopwatch]::Frequency)
+        }
+        $process=Start-Process -FilePath (Get-Command pwsh -CommandType Application).Source -ArgumentList @($args | ForEach-Object { '"'+($_ -replace '"','\"')+'"' }) -WorkingDirectory (Get-Location).ProviderPath -WindowStyle Hidden -PassThru
+        $clock=[Diagnostics.Stopwatch]::StartNew()
+        $ticks=$process.StartTime.ToUniversalTime().Ticks
+        do {
+            if([IO.File]::Exists($statePath)){
+                $state=Read-State
+                if($state.pid -eq $process.Id -and $state.startTicks -eq $ticks){break}
+            }
+            $state=$null
+            Start-Sleep -Milliseconds 50
+        }while(!$process.HasExited -and $clock.Elapsed.TotalSeconds -lt 15)
+        if(!$state){$state=[pscustomobject]@{state='failed';error=$null}}
+        if($restartLock){$restartLock.Dispose()}
+        if($startLock){$startLock.Dispose()}
         while(!$NoWait -and $state.state -ceq 'starting' -and !$state.error -and !$process.HasExited -and $clock.Elapsed.TotalSeconds -lt 300){
             Start-Sleep -Milliseconds 50
             $state=Read-State
@@ -443,25 +494,36 @@ if($Action -ceq 'start') {
         }
         if($state.state -ceq 'failed'){exit 1}
     }finally{
-        $process.Dispose()
+        if($process){$process.Dispose()}
+        if($restartLock){$restartLock.Dispose()}
+        if($startLock){$startLock.Dispose()}
     }
     exit 0
 }
 if($Action -ceq 'serve') {
     $serveStarted=[Diagnostics.Stopwatch]::GetTimestamp()
     $self=Get-Process -Id $PID
-    $policyRoot=if($SdkRoot){[IO.Path]::GetFullPath($SdkRoot)}else{$PSScriptRoot}
-    $policy=if([IO.File]::Exists((Join-Path $policyRoot 'dev-session-policy.json'))){'cold-restart'}else{'in-place'}
-    $gamePath=[IO.Path]::GetFullPath($Project)
-    $state=[ordered]@{pid=$PID;startTicks=$self.StartTime.ToUniversalTime().Ticks;state='starting';project=$gamePath;session=$session;reloadPolicy=$policy}
+    $policy=if([IO.File]::Exists((Join-Path $sdk 'dev-session-policy.json'))){'cold-restart'}else{'in-place'}
+    $gamePath=$Project
+    $workspace=if($RestartTicks){Join-Path $session ('run-'+[guid]::NewGuid().ToString('N').Substring(0,8))}else{$session}
+    $state=[ordered]@{pid=$PID;startTicks=$self.StartTime.ToUniversalTime().Ticks;state='starting';project=$gamePath;session=$session;reloadPolicy=$policy
+        sdk=$sdk;temporary=$temporary;workspace=$workspace;launch=@{FixedTick=$FixedTick;FixedView=$FixedView;PresentMode=$PresentMode
+            Watch=[bool]$Watch;ProductPacing=[bool]$ProductPacing;AuthoringDirectory=$AuthoringDirectory}}
     if($FixedView){$state.fixedView=$FixedView}
-    $statePath=Join-Path $control 'state.json';$log=Join-Path $control 'session.log'
+    $log=Join-Path $control 'session.log'
+    $owner=Join-Path $control "owner-$PID-$($state.startTicks)"
+    $retire=$null
     $child=$null;$pending=$null;$pendingPng=$null;$pendingRaw=$null;$pendingBatch=$false;$watcher=$null;$watchSubscriptions=@();$watchPrefix='dev-session-'+[guid]::NewGuid().ToString('N');$lastChange=$null
     $captureHistory=[Collections.Generic.List[object]]::new()
     $pendingReview=$false;$pendingReviewDetailed=$false;$pendingReference=$null;$pendingView='default'
     $program=Join-Path $state.project 'Program.cs'
     $watchAssets=[IO.File]::Exists($program) -and [IO.File]::ReadAllText($program).Contains('SKELETON_DEV_ASSETS_V1')
     try {
+        [IO.File]::Open($owner,'CreateNew','Write','None').Dispose()
+        if(!$temporary){
+            $retire=[Threading.EventWaitHandle]::new($false,'ManualReset',(Get-DevStopEventName $key $state))
+            Write-Atomic $marker (@{key=$key;game=$Project;state=$statePath;pid=$PID;startTicks=$state.startTicks}|ConvertTo-Json -Compress)
+        }
         $manifest=ConvertFrom-Json -InputObject ([IO.File]::ReadAllText((Join-Path $gamePath 'game-sdk-manifest.json')))
         $state.templateId=$manifest.templateId
         if($manifest.templateId -ceq 'game-skeleton-v1' -and $null -ne $FixedTick -and !$ProductPacing){
@@ -479,8 +541,8 @@ if($Action -ceq 'serve') {
         $start.RedirectStandardInput=$true;$start.RedirectStandardOutput=$true;$start.RedirectStandardError=$true
         $start.StandardOutputEncoding=[Text.Encoding]::UTF8;$start.StandardErrorEncoding=[Text.Encoding]::UTF8
         $start.Environment['NO_COLOR']='1'
-        foreach($arg in @('-NoProfile','-File',(Join-Path $PSScriptRoot 'dev-game.ps1'),'-Project',$state.project,'-SessionDirectory',$session)){$null=$start.ArgumentList.Add($arg)}
-        foreach($name in @('AuthoringDirectory','Dotnet','SdkRoot','DevToolsDirectory','DevTemplateDirectory','FixedView','PresentMode')){if($PSBoundParameters.ContainsKey($name) -and (Get-Variable -Name $name -ValueOnly)){$null=$start.ArgumentList.Add('-'+$name);$null=$start.ArgumentList.Add((Get-Variable -Name $name -ValueOnly))}}
+        foreach($arg in @('-NoProfile','-File',(Join-Path $PSScriptRoot 'dev-game.ps1'),'-Project',$state.project,'-SessionDirectory',$workspace)){$null=$start.ArgumentList.Add($arg)}
+        foreach($name in $launchOptions){if($PSBoundParameters.ContainsKey($name) -and (Get-Variable -Name $name -ValueOnly)){$null=$start.ArgumentList.Add('-'+$name);$null=$start.ArgumentList.Add((Get-Variable -Name $name -ValueOnly))}}
         if($null -ne $FixedTick){$null=$start.ArgumentList.Add('-FixedTick');$null=$start.ArgumentList.Add($FixedTick.ToString())}
         if($ProductPacing){$null=$start.ArgumentList.Add('-ProductPacing')}
         $child=[Diagnostics.Process]::Start($start);$stdout=$child.StandardOutput.ReadLineAsync();$stderr=$child.StandardError.ReadLineAsync()
@@ -499,7 +561,34 @@ if($Action -ceq 'serve') {
             }
             $watcher.EnableRaisingEvents=$true
         }
+        $health=[Diagnostics.Stopwatch]::StartNew()
+        $missingSince=$null;$nextCheck=0;$workspaceSeen=$false
+        $activeControl=Join-Path $workspace 'active-control.txt'
+        $activeSeen=$false
         while(-not $child.HasExited -or $stdout.IsCompleted -or $stderr.IsCompleted){
+            if($health.ElapsedMilliseconds -ge $nextCheck){
+                $nextCheck=$health.ElapsedMilliseconds+250
+                $visible=[IO.Directory]::Exists($workspace)
+                $workspaceSeen=$workspaceSeen -or $visible -or $state.state -ceq 'ready'
+                # On Windows a loaded product can prevent removal of the last
+                # directory even after its active control file has gone.
+                if([IO.File]::Exists($activeControl)){$activeSeen=$true}
+                elseif($activeSeen){$visible=$false}
+                if([IO.File]::Exists($owner) -and (!$workspaceSeen -or $visible)){$missingSince=$null}
+                else{$missingSince ??= $health.ElapsedMilliseconds}
+                if(($retire -and $retire.WaitOne(0)) -or
+                    ($null -ne $missingSince -and $health.ElapsedMilliseconds-$missingSince -ge 15000)){
+                    $state.state='stopped'
+                    if(!$child.HasExited){
+                        $child.StandardInput.WriteLine('{"command":"stop"}')
+                        $child.StandardInput.Flush()
+                        [void]$child.WaitForExit(5000)
+                    }
+                    return
+                }
+            }
+            # A transient rename must not recreate the control directory or lose output.
+            if($null -ne $missingSince){[Threading.Thread]::Sleep(100);continue}
             if($stdout.IsCompleted){
                 $line=$stdout.GetAwaiter().GetResult()
                 if($null -ne $line){
@@ -589,8 +678,19 @@ if($Action -ceq 'serve') {
             if($diagnostic){$state.diagnostic=$diagnostic}
         }
         $state.state=if($child.ExitCode -eq 0 -and !$state.error){'stopped'}else{'failed'};$state.exitCode=$child.ExitCode
-    } catch {$state.state='failed';$state.error=$_.Exception.Message;[IO.File]::AppendAllText($log,'ERROR: '+$state.error+[Environment]::NewLine)}
-    finally {if($watcher){$watcher.Dispose()};foreach($subscription in $watchSubscriptions){Unregister-Event -SubscriptionId $subscription.Id -ErrorAction SilentlyContinue};if($child -and -not $child.HasExited){$child.Kill($true);$child.WaitForExit()};Write-Atomic $statePath ($state|ConvertTo-Json -Depth 12 -Compress)}
+    } catch {
+        $state.state='failed';$state.error=$_.Exception.Message
+        if([IO.File]::Exists($owner)){[IO.File]::AppendAllText($log,'ERROR: '+$state.error+[Environment]::NewLine)}
+    } finally {
+        if($watcher){$watcher.Dispose()}
+        foreach($subscription in $watchSubscriptions){Unregister-Event -SubscriptionId $subscription.Id -ErrorAction SilentlyContinue}
+        if($child -and -not $child.HasExited){$child.Kill($true);$child.WaitForExit()}
+        if($retire){$retire.Dispose()}
+        if([IO.File]::Exists($owner)){
+            Write-Atomic $statePath ($state|ConvertTo-Json -Depth 12 -Compress)
+            [IO.File]::Delete($owner)
+        }
+    }
     exit
 }
 $iterate=$Action -ceq 'iterate'
@@ -598,7 +698,7 @@ if($iterate){
     $iterationClock=[Diagnostics.Stopwatch]::StartNew()
     $started=$false
     if(!$Capture){$Capture=Join-Path $control ('capture-'+[guid]::NewGuid().ToString('N'))}
-    $Capture=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($Capture))
+    $Capture=[IO.Path]::TrimEndingDirectorySeparator($Capture)
     $sheetBase=Join-Path ([IO.Path]::GetDirectoryName($Capture)) ([IO.Path]::GetFileNameWithoutExtension($Capture))
     if([IO.Path]::Exists($Capture) -or [IO.Path]::Exists($sheetBase+'-sheet.png') -or [IO.Path]::Exists($sheetBase+'-sheet-diff.png')){
         throw 'GAME_DEV_CAPTURE_EXISTS: choose a new capture directory and sheet prefix.'
@@ -607,32 +707,73 @@ if($iterate){
     $Sheet=$true
     $nativeDetail=!$NoReview -and !$PSBoundParameters.ContainsKey('Review') -and !$ReviewReference
     if($nativeDetail){$NoReview=$true} # Skip the host's per-view review. Compare the batch on the client.
-    if(![IO.Path]::Exists($control) -and ![IO.Path]::Exists($session)){
-        $manifest=Get-Content -LiteralPath (Join-Path $Project 'game-sdk-manifest.json') -Raw | ConvertFrom-Json
-        if($manifest.templateId -cne 'game-skeleton-v1'){throw 'GAME_DEV_ITERATE_PROFILE: use a Windows game-skeleton session.'}
-        $launch=@{Action='start';SessionDirectory=$session;Project=$Project;Json=$true}
-        foreach($name in @('AuthoringDirectory','Dotnet','SdkRoot','DevToolsDirectory','DevTemplateDirectory','FixedTick','FixedView','PresentMode','Watch','ProductPacing')){
-            if($PSBoundParameters.ContainsKey($name)){$launch[$name]=Get-Variable -Name $name -ValueOnly}
+    $Action='update'
+}
+if($Action -ceq 'update' -and !$Capture){throw 'GAME_DEV_CAPTURE_REQUIRED'}
+$fresh=$iterate -and ![IO.Path]::Exists($control) -and ![IO.Path]::Exists($session)
+if(!$fresh){
+    try{$state=Read-State}
+    catch{
+        if($Action -ceq 'update'){throw "$($_.Exception.Message) Next: $(Get-RetryCommand)"}
+        throw
+    }
+}
+if($Action -ceq 'update'){
+    if(!$iterate){$iterationClock=[Diagnostics.Stopwatch]::StartNew()}
+    if(!$fresh){
+        if($PSBoundParameters.ContainsKey('Project') -and $Project -ine $state.project){
+            throw "GAME_DEV_ITERATE_PROJECT: the session belongs to a different project. Next: $(Get-RetryCommand)"
         }
-        $startResult=& $PSCommandPath @launch | ConvertFrom-Json -AsHashtable
+        $Project=$state.project
+        # stop and compile rejection can publish a response just before the
+        # supervisor exits. Never reuse the directory underneath that process.
+        if($state.state -in 'stopping','stopped','failed' -or $state.error){
+            $closing=[Diagnostics.Stopwatch]::StartNew()
+            while((Is-Alive $state) -and $closing.Elapsed.TotalSeconds -lt 10){Start-Sleep -Milliseconds 50}
+            $state=Read-State
+            if(Is-Alive $state){throw "GAME_DEV_SESSION_CLOSING. Next: $(Get-RetryCommand)"}
+        }
+    }
+    if($fresh -or !(Is-Alive $state)){
+        try {
+            if($iterate){
+                $manifest=Get-Content -LiteralPath (Join-Path $Project 'game-sdk-manifest.json') -Raw | ConvertFrom-Json
+                if($manifest.templateId -cne 'game-skeleton-v1'){throw 'GAME_DEV_ITERATE_PROFILE: use a Windows game-skeleton session.'}
+            }
+            $launch=@{Action='start';SessionDirectory=$session;Project=$Project;Json=$true}
+            if(!$fresh){
+                if(!$state.startTicks -or $state.sdk -ine $sdk -or $state.session -ine $session -or $state.temporary){
+                    throw 'GAME_DEV_SESSION_RESTART_CONFLICT'
+                }
+                $launch.RestartTicks=$state.startTicks
+                # Keep the initial clock (not the last capture tick). Executable
+                # and SDK overrides must come from the caller, never state.json.
+                foreach($name in 'FixedTick','FixedView','PresentMode','Watch','ProductPacing','AuthoringDirectory'){
+                    $value=$state.launch.$name
+                    if($value -or ($name -eq 'FixedTick' -and $null -ne $value)){$launch[$name]=$value}
+                }
+            }
+            foreach($name in $launchOptions+@('FixedTick','Watch','ProductPacing')){
+                if($PSBoundParameters.ContainsKey($name)){$launch[$name]=Get-Variable -Name $name -ValueOnly}
+            }
+            $startResult=& $PSCommandPath @launch | ConvertFrom-Json -AsHashtable
+        }catch{throw "$($_.Exception.Message) Next: $(Get-RetryCommand)"}
         if($LASTEXITCODE -ne 0){
             $startResult.elapsedMs=$iterationClock.Elapsed.TotalMilliseconds
             $startResult.sessionLog=Join-Path $control 'session.log'
+            $startResult.nextCommand=Get-RetryCommand
             if($Json){$startResult | ConvertTo-Json -Depth 12 -Compress}
             else{
                 "Start: $($startResult.state) after $($iterationClock.ElapsedMilliseconds) ms. $(Short-Reason $startResult.error)"
                 Format-Diagnostic $startResult.diagnostic
                 "Log: $($startResult.sessionLog)"
+                "Next: $($startResult.nextCommand)"
             }
             exit 1
         }
         $started=$true
+        $state=Read-State
     }
-    $Action='update'
-}
-$state=Read-State
-if($iterate -and $PSBoundParameters.ContainsKey('Project') -and [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($Project)) -ine [IO.Path]::TrimEndingDirectorySeparator($state.project)){
-    throw 'GAME_DEV_ITERATE_PROJECT: the session belongs to a different project.'
 }
 if($Action -ceq 'status') {
     if(-not (Is-Alive $state) -and $state.state -in @('starting','ready','stopping')){$state.state='failed'}
@@ -641,13 +782,12 @@ if($Action -ceq 'status') {
     exit
 }
 if(-not (Is-Alive $state)){throw 'GAME_DEV_SESSION_STOPPED: the recorded development host has exited; start dev-game again before sending updates.'}
-if($Action -ceq 'update' -and -not $Capture){throw 'GAME_DEV_CAPTURE_REQUIRED'}
 if((($Review -or $NoReview -or $ReviewReference) -and $Action -cne 'update') -or ($NoReview -and ($Review -or $ReviewReference))){
     throw 'GAME_DEV_CAPTURE_REVIEW: use update -Capture <new-path> with optional -NoReview or -Review [-ReviewReference <folder>].'
 }
 $reviewEnabled=$Action -ceq 'update' -and -not $NoReview -and ($ReviewReference -or -not $PSBoundParameters.ContainsKey('Review') -or $Review)
 if($ReviewReference){
-    $ReviewReference=[IO.Path]::GetFullPath($ReviewReference)
+    $ReviewReference=Resolve-SdkPath $ReviewReference
     if(-not [IO.Directory]::Exists($ReviewReference)){throw 'GAME_DEV_CAPTURE_REVIEW_REFERENCE: supply an existing reference folder.'}
 }
 $productStats=$null
@@ -687,7 +827,7 @@ try {
             if($GuiOperation -cne 'set' -or [IO.Path]::GetExtension($Capture) -ine '.ppm' -or [IO.Path]::Exists($Capture)){
                 throw 'THREE_GUI_CAPTURE: use gui set with a new .ppm path.'
             }
-            $command.capture=[IO.Path]::GetFullPath($Capture)
+            $command.capture=$Capture
         }
     }
     if($Action -ceq 'stats'){
@@ -696,7 +836,7 @@ try {
         if($Views){$command.views=$Views}
     }
     if($Action -ceq 'update'){
-        $command.capture=[IO.Path]::GetFullPath($Capture)
+        $command.capture=$Capture
         if($WaitVerification){$command.waitVerification=$true}
         $templateId=$state.templateId
         if(-not $templateId -and ($CaptureFormat -or $Views -or $RebuildScene)){

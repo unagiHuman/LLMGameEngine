@@ -736,7 +736,7 @@ Example: [glsl-numeric-textures](../examples/glsl-numeric-textures/README.md)
 
 The recorded development host has exited. Commands from an old session cannot update the abandoned host.
 
-Fix: Start dev-game again and wait for the new session to be ready before sending updates. Run product builds and captures without targeting the old session.
+`iterate` and `update` can start a new host at the recorded session path. `status` reports the recorded state without starting a host.
 
 API: `Engine.Gameplay.GameHost`
 
@@ -1221,7 +1221,7 @@ Codes: GAME_DEV_CAPTURE, GAME_DEV_CAPTURE_EXISTS, GAME_DEV_CAPTURE_FORMAT, GAME_
 
 The development supervisor could not start, reach or update the requested host or generation.
 
-Fix: Read the session log and status. Wait for ready before sending one update. Fix the first named input or host error, use a fresh session path when restarting, and keep the accepted state while checking a failed candidate.
+The session log and status record startup errors. After a failed start or a stop, `iterate` and `update` restart the recorded project at the same session path. A rejected edit leaves the accepted state running.
 
 API: `Engine.Gameplay.GameHost`
 

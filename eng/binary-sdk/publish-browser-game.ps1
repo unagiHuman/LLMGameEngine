@@ -1,5 +1,6 @@
 [CmdletBinding()]param([Parameter(Mandatory)][string]$Project,[Parameter(Mandatory)][string]$Product,[Parameter(Mandatory)][string]$OutputDirectory)
-$ErrorActionPreference='Stop';$taskSdk=$PSScriptRoot;$taskGame=[IO.Path]::GetFullPath($Project);$taskProduct=[IO.Path]::GetFullPath($Product);$taskOutput=[IO.Path]::GetFullPath($OutputDirectory)
+. (Join-Path $PSScriptRoot 'sdk-path.ps1')
+$ErrorActionPreference='Stop';$taskSdk=$PSScriptRoot;$taskGame=Resolve-SdkPath $Project;$taskProduct=Resolve-SdkPath $Product;$taskOutput=Resolve-SdkPath $OutputDirectory
 $taskManifest=Get-Content -LiteralPath (Join-Path $taskGame 'game-sdk-manifest.json') -Raw|ConvertFrom-Json
 if($taskManifest.templateId-cnotin@('browser-host-v1','browser-scene-v1','browser-surface-v1')-or[IO.Path]::GetFullPath((Join-Path $taskGame $taskManifest.binarySdk.sdkRoot))-ine$taskSdk){throw 'Browser game binding required'}
 if((Get-FileHash -LiteralPath (Join-Path $taskSdk 'binary-sdk.json')).Hash.ToLowerInvariant()-cne$taskManifest.binarySdk.manifestSha256){throw 'SDK pin changed'}
