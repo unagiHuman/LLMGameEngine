@@ -8,7 +8,7 @@ param([Parameter(Position=0)][ValidateSet('start','update','iterate','status','s
       [ValidateRange(1,300)][int]$PreparedHostLifetime=120,[switch]$Review,[switch]$NoReview,[string]$ReviewReference,
       [switch]$Summary,[switch]$Json,[switch]$NoWait,
       [switch]$Sheet,[ValidateRange(1,16)][int]$SheetColumns,[ValidateRange(64,1920)][int]$SheetTileWidth,[string]$Crop,
-      [string[]]$Pixel)
+      [switch]$BeforeAfter,[string[]]$Pixel)
 . (Join-Path $PSScriptRoot 'sdk-path.ps1')
 if($SdkRoot){$SdkRoot=Resolve-SdkPath $SdkRoot}
 if($DevToolsDirectory){$DevToolsDirectory=Resolve-SdkPath $DevToolsDirectory}
@@ -38,11 +38,10 @@ if($env:ENGINE_BUILD_TIMING -eq '1' -and (!$Command -or $Command -ceq 'start')){
         $entry,[Diagnostics.Stopwatch]::GetTimestamp(),[Diagnostics.Stopwatch]::Frequency)
 }
 $iterate=$Command -eq 'iterate'
+if($BeforeAfter -and !$iterate){throw 'GAME_DEV_BEFORE_AFTER: pass -BeforeAfter to iterate.'}
 if($iterate){
     if($View -and $Views){throw 'GAME_DEV_ITERATE_VIEWS: pass either -View or -Views.'}
     if(!$Views){$Views=if($View){@($View)}else{@('1..9')};$View=$null;$null=$PSBoundParameters.Remove('View')}
-    $Sheet=$true
-    # Leave review switches unbound so the session can distinguish the default from explicit -NoReview.
 }
 $update=$Command -in @('update','iterate')
 $statsViews=$Command -ceq 'stats' -and $ProductPacing -and $Views -and -not $View -and -not $CaptureTicks
@@ -90,6 +89,7 @@ if($Command -and !$preparedAction){
     if($NoWait){$forward.NoWait=$true}
     foreach($name in @('SheetColumns','SheetTileWidth','Crop')){if($PSBoundParameters.ContainsKey($name)){$forward[$name]=Get-Variable -Name $name -ValueOnly}}
     if($Sheet){$forward.Sheet=$true}
+    if($BeforeAfter){$forward.BeforeAfter=$true}
     & (Join-Path $PSScriptRoot 'dev-session.ps1') @forward
     exit $LASTEXITCODE
 }

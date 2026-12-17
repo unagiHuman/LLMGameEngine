@@ -37,15 +37,19 @@ Use `build-game.ps1 -Project <game>` to compile a CoreCLR product against its pi
 ## Iterate on a scene
 <!-- Search terms: dev-game iterate; one command capture; development loop; build capture sheet; 3x3 sheet; contact sheet; save edit capture; reload shader; dev-game present mode; dev start update; capture views -->
 
-After saving an edit, run `dev-game.ps1 iterate`. It starts a Windows skeleton session if needed, applies the edit and captures views `1..9`. Use `-View 2` or `-Views '1,3,7'` for a subset and `-Crop '2:x,y,w,h'` for a specific area.
+`dev-game.ps1 iterate` starts a Windows skeleton session if needed, applies the edit and captures views `1..9` by default. `-View 2` selects one view. `-Views '3,2'` selects views 3 and 2 in that order.
 
 ~~~powershell
-& "$sdk/dev-game.ps1" iterate -Project $game -SessionDirectory $session -FixedTick 0
+& "$sdk/dev-game.ps1" iterate -Project $game -SessionDirectory $session -FixedTick 0 -Views '3,2'
 ~~~
 
-The two `Look` PNGs are full frames from the same capture. With matching views, ticks and layout, the view with the largest sum of absolute RGB differences comes first. The other view is the one shown least recently in this session. Unseen views come first, with ties in capture order. On the first run or with no pixel changes, both views rotate this way. Only captured views participate, so `-View 2` gives one path.
+For each requested tick, `iterate` prints one full-resolution PNG path per view in capture order, for example `View 3: C:\shots\tick-00000-view-3.png (changed 12345 px)`. The count includes every pixel whose RGB value differs from the previous `iterate` capture of that view and tick offset in the session. The line ends with `(unchanged)` for zero changes or `(first capture)` if there is no matching image of the same size.
 
-Below the paths, check the most changed 384×384 area (smaller on small images), before on the left and after on the right. Coordinates start at the top left. The sheet and its diff give context. Use `-Json` for `look` and `nativeChange`, `-NoReview` for the sheet alone or `-Review` for full per-view reviews.
+- `-Sheet` adds a grid and a diff against the previous sheet with the same layout, views and ticks, as in `update -Sheet`.
+- `-BeforeAfter` adds a 1:1 pair when pixels changed. The frame with the largest sum of absolute RGB differences supplies the most changed 384×384 area (smaller on small images), before on the left and after on the right.
+- `-Crop '2:x,y,w,h'` adds a rectangle from view 2 in native pixels measured from the top left.
+- `-Review` adds detailed per-view reviews. `-ReviewReference <folder>` includes reference comparisons. `-NoReview` skips reviews, the default for `iterate`.
+- `-Json` returns the ordered `frames` array with view, tick, path and changedPixels (null for a first capture). `-BeforeAfter` also returns `nativeChange`.
 
 Files go under `<session>.commands` unless you specify a new `-Capture` directory. A rejected edit leaves the accepted version running. After a failed start or a stop, `iterate` and `update` restart the recorded project at the same session path. Earlier captures remain available. The new host starts at the original fixed tick if one was set. `-FixedTick` and `-PresentMode Immediate` configure a new session.
 
@@ -291,7 +295,7 @@ The last main raster ID identifies the object (name or type and scene index), ma
 ## Inspect captures
 <!-- Search terms: capture-image; capture png; crop screenshot; zoom capture; image diff; frame difference; compare screenshots; screenshot review; compare with reference; color check; capture review -->
 
-Development `update -Capture` and product `--capture-views` return review paths by default in a sibling directory ending in `.review`. Locate the crops in `overview.png` and inspect `crop-*.png` at 100%. The reduced overview can hide 1–2 pixel patterns. Use `-NoReview` or `--no-review` to skip review.
+Development `update -Capture` and product `--capture-views` return review paths by default in a sibling directory ending in `.review`. The review includes `overview.png` and native-resolution `crop-*.png` files. `-NoReview` or `--no-review` skips review. For `iterate`, `-Review` enables it.
 
 Use `capture-image.ps1 review` for an existing capture or add `-Review` to a development update for the detailed color and previous-frame difference report. `-ReviewReference <folder>` also enables the detailed report.
 

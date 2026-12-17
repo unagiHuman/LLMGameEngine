@@ -38,10 +38,10 @@ In PowerShell 7, set `$sdk` to the extracted SDK directory. After each C# or GLS
 
 ## What iterate shows
 
-- Two `Look` PNG paths: full frames of the most changed view and of the view shown least recently. Both rotate if nothing changed.
-- The most changed area before and after at 1:1, and a sheet of the captured views.
-- `iterate -View 4` captures one view. `-Crop '4:x,y,w,h'` adds an area at 1:1.
-- `release-game.ps1 -Deliver` builds the NativeAOT product.
+- `iterate -View 4` or `iterate -Views '3,2'` prints one full-resolution PNG path per view in the requested order. The default views are `1..9`.
+- Each line ends with `(first capture)`, `(unchanged)` or a count such as `(changed 12345 px)`.
+- `-Sheet` adds a grid and a diff when a matching sheet exists. `-BeforeAfter` adds the most changed area before and after at 1:1. `-Crop '4:x,y,w,h'` adds a specific rectangle from view 4.
+- `-Review` adds detailed per-view reviews. `-NoReview` skips them, the default for `iterate`.
 
 In a Windows game-three session, `dev-game.ps1 inspect -SessionDirectory $session -Pixel '480,270' -View 1` returns a summary and JSON with the main draw, depth, world position, visible bounds and later fullscreen passes. [Pixel coordinates and scope](docs/fast-edit-and-delivery.md#inspect-a-pixel).
 
