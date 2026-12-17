@@ -55,6 +55,7 @@ internal static class Program
                 "resize" => Extra.Resize(args),
                 "events" => Extra.Events(args),
                 "page" => Page.Check(args),
+                "present-life" => PresentLife.Run(args),
                 "page-controls" => Page.Controls(args),
                 "page-stats" => Page.Stats(args),
                 "page-passes" => Page.Passes(args),

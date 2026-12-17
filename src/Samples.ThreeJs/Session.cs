@@ -42,6 +42,8 @@ internal sealed class SessionOptions
     public bool PassTimestamps, DrawTimestamps;
     /// <summary>J7: GPU1 window presentation on a second device (default) or on the renderer's own device.</summary>
     public WindowPresentPath PresentPath = WindowPresentPath.SeparateDevice;
+    /// <summary>The GPU1 presenter accepts SetPresentMode (CreateWindowPresenter enableDynamicPresentModes).</summary>
+    public bool DynamicPresentModes;
 
     public static SessionOptions Parse(IEnumerable<string> args, SessionOptions o = null)
     {
@@ -67,7 +69,7 @@ internal sealed class SessionOptions
             }
         return o;
     }
-    public string Describe() => $"{(Gpu2 ? "GPU2" : "GPU1")}{(PresentPath == WindowPresentPath.RendererDevice ? " renderer-device" : "")} {(Baseline ? "baseline (no recorder)" : CopyCanvas ? "copy (J3 shape)" : "whole frame")} {Width}x{Height}";
+    public string Describe() => $"{(Gpu2 ? "GPU2" : "GPU1")}{(PresentPath != WindowPresentPath.SeparateDevice ? " " + PresentPath : "")} {(Baseline ? "baseline (no recorder)" : CopyCanvas ? "copy (J3 shape)" : "whole frame")} {Width}x{Height}";
 }
 
 /// <summary>One window + engine presenter (GPU1 or GPU2) + WebGL2 backend + three.js host.</summary>
@@ -178,7 +180,7 @@ internal sealed class ThreeJsSession : IDisposable
         // GPU1 as the game template builds it: an owner-thread renderer and CreateWindowPresenter (local frames).
         Renderer = Backend is null ? ForwardRenderer.CreateDefaultPresentation(paths, o.Width, o.Height, o.PresentPath, pipelineCacheDirectory: o.PipelineCacheDirectory)
                                    : ForwardRenderer.CreateWindowRenderer(paths, o.Width, o.Height, Backend, o.PresentPath, o.PipelineCacheDirectory);
-        Synchronous = Renderer.CreateWindowPresenter(Window.Handle, present);
+        Synchronous = Renderer.CreateWindowPresenter(Window.Handle, present, o.DynamicPresentModes);
         if (o.GpuStatistics is { } stats) Synchronous.MeasureGpuFrames(stats);
     }
     private void DisposePresenter()
