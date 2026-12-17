@@ -8,7 +8,7 @@ using Engine.Simulation;
 
 namespace Engine.Physics.CostProbe;
 
-// --boxes P0|P0clear|P0small|P0smallClear|P1|P2|P1flat|P2flat rigid|batched ticks newDirectory
+// --boxes P0|P0clear|P0small|P0smallClear|P1|P2|P1flat|P2flat rigid|batched|faces|resume ticks newDirectory
 // P0 repeats the two E2 rates. Flat controls isolate stack convergence
 // from the physical angular speed of an off-centre impact.
 internal static class FallingBoxChecks
@@ -64,7 +64,7 @@ internal static class FallingBoxChecks
     internal static int Run(string scene, string product, int ticks, string output)
     {
         if (scene is not ("P0" or "P0clear" or "P0small" or "P0smallClear" or "P1" or "P2" or "P1flat" or "P2flat") ||
-            product is not ("rigid" or "batched") || ticks is < 1 or > 600 || scene.StartsWith("P0", StringComparison.Ordinal) && ticks > 480 || Path.Exists(output) || !Path.IsPathFullyQualified(output))
+            product is not ("rigid" or "batched" or "faces" or "resume") || ticks is < 1 or > 600 || scene.StartsWith("P0", StringComparison.Ordinal) && ticks > 480 || Path.Exists(output) || !Path.IsPathFullyQualified(output))
             throw new ArgumentException("Invalid box scene, world, tick count or output directory.");
         Directory.CreateDirectory(output);
         bool batch = product == "batched", pit = scene.StartsWith("P0", StringComparison.Ordinal);
@@ -77,6 +77,7 @@ internal static class FallingBoxChecks
         if (!pit) bindings.Add(new(EntityId.Parse("e2000000-0000-4000-9000-000000000002"), 2));
         var session = new MutableRigidSession(new([Sentinel], floor, new(Gravity, 0, 0, WarmStart: false),
             scaleProfile: RigidWorldScaleProfile.Test4096), bindings, [Schema], seed: 5);
+        MutableRigidStepChangesResult Step() => product == "rigid" ? session.StepChanges() : session.StepChangesWithBoxFaces();
         var settings = new BatchedSolverSettings { FrictionRaw = 0 };
         var bulk = new BatchedRigidWorld([Sentinel], floor, null, Gravity, settings);
         var fallen = new List<EcsEntityHandle>();
@@ -125,7 +126,7 @@ internal static class FallingBoxChecks
                 }
                 else
                 {
-                    var result = session.StepChanges();
+                    var result = Step();
                     stepped = Stopwatch.GetTimestamp();
                     events = result.Dynamics.Events.Length;
                     count += births - result.Ecs.DestroyedEntities.Length;
@@ -145,7 +146,7 @@ internal static class FallingBoxChecks
                 // neither the pending FIFO nor any accepted byte has changed.
                 try
                 {
-                    if (batch) bulk.Step(); else session.StepChanges();
+                    if (batch) bulk.Step(); else Step();
                     throw new InvalidOperationException("Rejected tick unexpectedly succeeded.");
                 }
                 catch (RigidBodyException retry) when (retry.Code == error.Code)
@@ -170,7 +171,13 @@ internal static class FallingBoxChecks
             long bytes = GC.GetAllocatedBytesForCurrentThread() - allocation;
             g0 = GC.CollectionCount(0) - g0; g1 = GC.CollectionCount(1) - g1; g2 = GC.CollectionCount(2) - g2;
             long save = Stopwatch.GetTimestamp();
-            string hash = Hash(batch ? bulk.Save() : session.Save());
+            byte[] snapshot = batch ? bulk.Save() : session.Save();
+            string hash = Hash(snapshot);
+            if (product == "resume" && tick == ticks / 2)
+            {
+                session = MutableRigidSession.Load(snapshot);
+                if (!snapshot.AsSpan().SequenceEqual(session.Save())) throw new InvalidOperationException("Load changed bytes.");
+            }
             double saveMs = Ms(Stopwatch.GetTimestamp() - save);
             var t = sample.Physics;
             if (batch)

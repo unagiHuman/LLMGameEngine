@@ -136,7 +136,7 @@ public sealed partial class RigidDynamicsWorld
         finally { _kinematicStepMoving=null; _kinematicCcdResponders=null; }
     }
     private DynamicsStepResult StepCandidate(IEnumerable<BodyWrench>? wrenches, IEnumerable<BodyImpulse>? impulses,
-        JobScheduler? scheduler=null,SolverJobStatisticsBuilder? jobStatistics=null)
+        JobScheduler? scheduler=null,SolverJobStatisticsBuilder? jobStatistics=null, bool boxFaces=false)
     {
         int diagnosticSubstep = -1; // -1 means input/pre-step validation.
         try
@@ -265,7 +265,9 @@ public sealed partial class RigidDynamicsWorld
             }
             else for (int j = 0; j < states.Length; j++) states[j] = new(_joints[j].Id, default, default, 0, 0);
             timing?.Boundary(StepTimingPhase.Preparation);
-            if (_stabilizationV19Enabled && (_controllerExecutionPolicy == ControllerExecutionPolicy.Dynamic16 || StabilizedPublicPrimitiveContactScope(candidate))
+            if (boxFaces && SymmetricFaces(candidate, contacts))
+                SolveBoxFaces(candidate, contacts, normal);
+            else if (_stabilizationV19Enabled && (_controllerExecutionPolicy == ControllerExecutionPolicy.Dynamic16 || StabilizedPublicPrimitiveContactScope(candidate))
                 && _joints.Length == 0 && _meshes.Length == 0 && NoContactRestitution && AnyContactFriction
                 && !contacts.Any(c => ActiveKinematic(c.BodyA) || ActiveKinematic(c.BodyB)))
             {
@@ -304,7 +306,7 @@ public sealed partial class RigidDynamicsWorld
             continuousCount += Drift(candidate, HRaw, substep, events,activity,states);
             WakeComponents(candidate,activity);
             timing?.Boundary(StepTimingPhase.Drift);
-            int positionIterations = PositionSolve(candidate,activity,substep,events,forces,kicks,scheduler,jobStatistics,positionWorkspace,noChangePositionMemo);
+            int positionIterations = boxFaces && ProjectBoxFaces(candidate) ? 0 : PositionSolve(candidate,activity,substep,events,forces,kicks,scheduler,jobStatistics,positionWorkspace,noChangePositionMemo);
             if (_convergedJointPosition64Enabled) convergedPositionIterations += positionIterations;
             if (_convergedBoxPosition16Enabled) convergedBoxPositionIterations += positionIterations;
             timing?.Boundary(StepTimingPhase.Position);

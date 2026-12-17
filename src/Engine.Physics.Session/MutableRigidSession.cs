@@ -257,6 +257,13 @@ public sealed partial class MutableRigidSession
         IEnumerable<BodyImpulse>? impulses = null, IEnumerable<EcsSystemInvocation>? systems = null)
         => StepCore(wrenches, impulses, systems, null, captureFullResult: false,
             (dynamics, ecs, _, events) => new MutableRigidStepChangesResult(dynamics, ecs.ChangesFromAccepted(_ecs), events));
+    /// <summary>One atomic StepChanges with RigidDynamicsWorld.StepWithBoxFaces.
+    /// This per-tick solver selection must also be supplied on replay.</summary>
+    public MutableRigidStepChangesResult StepChangesWithBoxFaces()
+        => StepCore(null, null, null, null, captureFullResult: false,
+            (dynamics, ecs, _, events) => new MutableRigidStepChangesResult(dynamics, ecs.ChangesFromAccepted(_ecs), events),
+            boxFaces: true);
+
     public MutableRigidStepChangesResult StepChangesJobs(JobScheduler scheduler, IEnumerable<BodyWrench>? wrenches = null,
         IEnumerable<BodyImpulse>? impulses = null, IEnumerable<EcsSystemInvocation>? systems = null)
     {
@@ -271,7 +278,7 @@ public sealed partial class MutableRigidSession
             (dynamics, _, result, events) => new MutableRigidStepResult(dynamics, result!, events));
     private TResult StepCore<TResult>(IEnumerable<BodyWrench>? wrenches,
         IEnumerable<BodyImpulse>? impulses, IEnumerable<EcsSystemInvocation>? systems, JobScheduler? scheduler,
-        bool captureFullResult, Func<DynamicsStepResult, EcsWorld, EcsStepResult?, MutableRigidTopologyEvent[], TResult> captureResult)
+        bool captureFullResult, Func<DynamicsStepResult, EcsWorld, EcsStepResult?, MutableRigidTopologyEvent[], TResult> captureResult, bool boxFaces = false)
     {
         Outside(); _busy = true;
         try
@@ -287,7 +294,8 @@ public sealed partial class MutableRigidSession
                 sample.Mark(start, ref sample.Topology);
                 physics.EnableStepTiming();
             }
-            var dynamics = scheduler is null ? physics.Step(wrenches, impulses) : physics.StepJobs(scheduler, wrenches, impulses);
+            var dynamics = boxFaces ? physics.StepWithBoxFaces()
+                : scheduler is null ? physics.Step(wrenches, impulses) : physics.StepJobs(scheduler, wrenches, impulses);
             if (sample is not null)
             {
                 sample.Physics = physics.LastStepTiming;
