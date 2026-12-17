@@ -103,7 +103,13 @@ public static partial class THREE
         /// root it had at each earlier draw: those draws list it in Members, or in Hidden when it arrived later.</summary>
         private void ResolveTreeMoves()
         {
-            if (MaterialAssignments.Moves is not { } moves) return;
+            // The lambda below captures method-scope locals; keep it in a separate method so the common
+            // frame without tree moves does not allocate its closure (steady frames allocate 0 B).
+            if (MaterialAssignments.Moves is { } moves) ResolveTreeMoves(moves);
+        }
+
+        private void ResolveTreeMoves(List<(Object3D Child, Object3D Root, int Draws)> moves)
+        {
             var seen = new HashSet<Object3D>();
             for (int i = 0; i < commands.Count; i++)
             {
