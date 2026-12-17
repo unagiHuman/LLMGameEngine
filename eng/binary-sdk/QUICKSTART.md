@@ -36,12 +36,12 @@ For realistic water, start with [flow, previous-frame foam and depth compositing
 
 In PowerShell 7, set `$sdk` to the extracted SDK directory. After each C# or GLSL edit, run `dev-game.ps1 iterate`.
 
-## Review loop
+## What iterate shows
 
-- Open both `Look` PNGs at 100%. Of views 1–9, see the most changed and the least recently shown. Both rotate if nothing changed.
-- Scan each frame as a photo. Check shapes, colors, repeated patterns, edges and floating objects. Then check the before/after crop and sheet.
-- Make small edits. Use `iterate -View 4` for speed. Add `-Crop '4:x,y,w,h'` for a specific area.
-- Build NativeAOT once at delivery. Measure only when needed.
+- Two `Look` PNG paths: full frames of the most changed view and of the view shown least recently. Both rotate if nothing changed.
+- The most changed area before and after at 1:1, and a sheet of the captured views.
+- `iterate -View 4` captures one view. `-Crop '4:x,y,w,h'` adds an area at 1:1.
+- `release-game.ps1 -Deliver` builds the NativeAOT product.
 
 Find a Three.js name with `& "$sdk/find-api.ps1" -ThreeJs Reflector`, or a technique with `& "$sdk/find-api.ps1" -Query 'foam advection'`. See [examples by purpose](docs/examples-by-purpose.md).
 
