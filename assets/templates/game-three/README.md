@@ -52,6 +52,6 @@ renderer.setAnimationLoop(ms =>
 
 Start with the pinned SDK's `docs/threejs-differences.md` and use `find-api.ps1 -ThreeJs ShaderMaterial` to find the authoring API.
 
-To review every view after an edit, run `dev-game.ps1 iterate -Project $game -SessionDirectory $session`. It starts the session if needed and produces the nine-view sheet and a difference image once there is a previous capture with the same layout. Use `-View 4` for a single view or `-Crop '4:800,400,320,180'` for a native-resolution crop.
+`dev-game.ps1 iterate -Project $game -SessionDirectory $session` starts the session if needed and prints full-resolution PNG paths and change counts in view order. The default views are `1..9`. `-View 4` selects one view. `-Sheet` adds a grid, `-BeforeAfter` adds a comparison of the most changed area and `-Crop '4:800,400,320,180'` adds a native-resolution crop.
 
 Test the built product with `--input-replay input.json --out end.png --state-out end.json`. The replay sends input to the scene listeners and saves the final image and Inspect state. Use product replay and avoid synthesizing OS keyboard or mouse input. See the pinned SDK's `docs/window-input.md` for the file format.

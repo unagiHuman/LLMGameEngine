@@ -4,7 +4,7 @@ In the pinned SDK, use `find-api.ps1 -ThreeJs Reflector` for a Three.js name or 
 
 ## Edit and review the scene
 
-Open PowerShell 7 in the game directory. Save an edit to `GameRules.cs` or the GLSL in `AuthorShaders` and run `iterate`. It will start the development session if needed and show a sheet with the changes.
+Open PowerShell 7 in the game directory. Save an edit to `GameRules.cs` or the GLSL in `AuthorShaders` and run `iterate`. It starts the development session if needed and prints full-resolution PNG paths and change counts in view order.
 
 ~~~powershell
 $sdk = [IO.Path]::GetFullPath((Get-Content ./sdk-path.txt -Raw).Trim(), $PWD.Path)
@@ -13,9 +13,9 @@ $session = [IO.Path]::GetFullPath('../MyGame-dev-session', $PWD.Path)
 & "$sdk/dev-game.ps1" stop -SessionDirectory $session
 ~~~
 
-Open the sheet and its difference from the previous matching capture. Add `-Review` for original-size crops or `-ReviewReference <folder>` for a reference comparison.
+`-Sheet` adds a grid and its difference from the previous matching sheet. `-BeforeAfter` adds a comparison of the most changed area. `-Crop '2:x,y,w,h'` adds a rectangle from view 2. `-Review` adds detailed reviews and `-ReviewReference <folder>` includes reference comparisons.
 
-Read `SceneDraw.CaptureView` in `SetupScene` to choose each camera. Use `-Views 'wide,near'` for named presets or `-CaptureTicks '0..3'` for consecutive ticks. Look for `captures.tsv` and the PPMs in the capture directory. For large static meshes, opt in by reusing a `RetainedForwardMesh` and calling `draw.Builder.AddRetainedMesh`. Find the commands with `find-api.ps1 -Code scene-capture` and the API with `find-api.ps1 -Type RenderSceneBuilder -Member AddRetainedMesh`.
+Read `SceneDraw.CaptureView` in `SetupScene` to choose each camera. Use `-Views 'wide,near'` for named presets or `-CaptureTicks '0..3'` for consecutive ticks. The capture directory contains `captures.tsv` and the images. For large static meshes, opt in by reusing a `RetainedForwardMesh` and calling `draw.Builder.AddRetainedMesh`. Find the commands with `find-api.ps1 -Code scene-capture` and the API with `find-api.ps1 -Type RenderSceneBuilder -Member AddRetainedMesh`.
 
 Use `build-game.ps1` and `check-game.ps1 -Smoke` when checking a standalone product. Use `release-game.ps1` to build, verify and package NativeAOT for delivery. See [scene capture and delivery](../../docs/fast-edit-and-delivery.md#capture-scene-views-and-frames).
 

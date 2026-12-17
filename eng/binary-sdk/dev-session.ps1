@@ -9,7 +9,7 @@ param([Parameter(Mandatory)][ValidateSet('start','update','iterate','status','st
       [ValidateSet('Fifo','Mailbox','Immediate')][string]$PresentMode,
       [switch]$Summary,[switch]$Json,[switch]$NoWait,[long]$RestartTicks,
       [switch]$Sheet,[ValidateRange(1,16)][int]$SheetColumns=3,[ValidateRange(64,1920)][int]$SheetTileWidth=480,[string]$Crop,
-      [string]$Pixel)
+      [switch]$BeforeAfter,[string]$Pixel)
 . (Join-Path $PSScriptRoot 'sdk-path.ps1')
 if($AuthoringDirectory){$AuthoringDirectory=Resolve-SdkPath $AuthoringDirectory}
 if($SdkRoot){$SdkRoot=Resolve-SdkPath $SdkRoot}
@@ -166,22 +166,21 @@ function Get-CaptureTimingSummary($result) {
 }
 function Format-Update($result) {
     Get-CaptureTimingSummary $result
-    foreach($look in $result.look){
-        $reason=if($look.reason -eq 'changed'){'changed'}
-            elseif(!$look.iterationsAgo){'first look'}
-            elseif($look.iterationsAgo -eq 1){'shown last iteration'}
-            else{"last shown $($look.iterationsAgo) iterations ago"}
-        "Look: view $($look.view) ($reason) $($look.path)"
+    foreach($frame in $result.frames){
+        $note=if($null -eq $frame.changedPixels){'first capture'}
+            elseif($frame.changedPixels){"changed $($frame.changedPixels) px"}
+            else{'unchanged'}
+        "View $($frame.view): $($frame.path) ($note)"
     }
+    if($result.framesError){"framesError: $(Short-Reason $result.framesError)"}
     $change=$result.nativeChange
     if($change.status -eq 'changed'){
         $pair=$change.pair
-        "View $($change.view) tick $($change.tick) ($($change.changedPixels) pixels changed, RGB absolute sum $($change.absoluteDifference)): $($change.path)"
-        "Before | after (1:1, x,y,w,h=$($pair.x),$($pair.y),$($pair.width),$($pair.height)): $($pair.path)"
+        "Before | after (view $($change.view), tick $($change.tick), 1:1, x,y,w,h=$($pair.x),$($pair.y),$($pair.width),$($pair.height)): $($pair.path)"
     }elseif($change.status -eq 'unchanged'){
-        "No native pixels changed. Sheet: $($result.sheet)"
+        "No native pixels changed."
     }elseif($change.status -eq 'no-previous'){
-        "No matching previous capture. Sheet: $($result.sheet)"
+        "No matching previous capture."
     }
     $applied=if($null -ne $result.applied){([string]$result.applied).ToLowerInvariant()}elseif($result.mode -ceq 'restart'){'true'}else{'false'}
     $code=Result-Code $result
@@ -273,64 +272,57 @@ function Complete-PngCapture([hashtable]$result,[string]$pngOutput,[string]$rawC
         }
     }
 }
-function Get-NativeChange([string]$current,[string]$previous,$rows) {
-    if(!$previous -or ![IO.File]::Exists((Join-Path $previous 'captures.tsv'))){return @{status='no-previous'}}
-    $prior=@(Get-CaptureReviewRows $previous -SkipMissing)
-    if($rows.Count -ne $prior.Count){return @{status='no-previous'}}
+function Complete-IterationFrames([hashtable]$result) {
+    . (Join-Path $PSScriptRoot 'capture-review.ps1')
+    $rows=@(Get-CaptureReviewRows $result.capture)
+    # The client lock protects the last accepted PNG per view and tick, independent of sheet layout.
+    $indexPath=Join-Path $control 'last-frames.json'
+    $paths=if([IO.File]::Exists($indexPath)){[IO.File]::ReadAllText($indexPath) | ConvertFrom-Json -AsHashtable}
+        else{@{}}
     $best=0L
-    for($i=0;$i -lt $rows.Count;$i++){
-        $row=$rows[$i]
-        if($row.view -cne $prior[$i].view -or $row.tick -ne $prior[$i].tick){return @{status='no-previous'}}
-        $after=[CaptureImage]::Open($row.path)
-        $before=[CaptureImage]::Open($prior[$i].path)
-        if($after.Width -ne $before.Width -or $after.Height -ne $before.Height){return @{status='no-previous'}}
-        $pixels=0
-        $score=$after.AbsoluteDifference($before,[ref]$pixels)
-        if($score -le $best){continue}
-        $best=$score
-        $winner=$after
-        $original=$before
-        $change=@{status='changed';view=$row.view;tick=$row.tick;previous=$prior[$i].path;path=$row.path;
-            changedPixels=$pixels;absoluteDifference=$score}
-    }
-    if(!$best){return @{status='unchanged';changedPixels=0;absoluteDifference=0}}
-    if([IO.Path]::GetExtension($change.path) -ine '.png'){
-        $change.path=Join-Path $current 'detail.png'
-        $winner.Save($change.path)
-    }
-    $change.pair=$winner.SaveChangePair($original,(Join-Path $current 'before-after.png'))
-    return $change
-}
-function Get-IterationLooks($rows,$change) {
-    # The client lock covers this session-wide history, including changes of layout or view subset.
-    $path=Join-Path $control 'last-shown.json'
-    $history=if([IO.File]::Exists($path)){[IO.File]::ReadAllText($path) | ConvertFrom-Json -AsHashtable}
-        else{@{iteration=0;shown=@{}}}
-    $history.iteration++
-    $looks=@()
-    if($change.status -eq 'changed'){
-        $looks+=@{view=$change.view;tick=$change.tick;path=$change.path;reason='changed'}
-    }
-    # An unseen view ranks before any shown view. Keep capture order for ties and repeated ticks.
-    while($looks.Count -lt 2){
-        $next=$null
-        foreach($row in $rows){
-            if($row.view -in $looks.view){continue}
-            if(!$next -or [long]$history.shown[$row.view] -lt [long]$history.shown[$next.view]){$next=$row}
-        }
-        if(!$next){break}
-        $png=$next.path
+    $frames=@(foreach($row in $rows){
+        $key="$($row.tick)/$($row.view)"
+        $previous=$paths[$key]
+        $png=$row.path
+        $after=$null
         if([IO.Path]::GetExtension($png) -ine '.png'){
+            # Explicit -CaptureFormat Ppm keeps its original receipt and files.
+            Initialize-CaptureImage
+            $after=[CaptureImage]::Open($row.path)
             $png=[IO.Path]::ChangeExtension($png,'.png')
-            [CaptureImage]::Open($next.path).Save($png)
+            $after.Save($png)
         }
-        $last=$history.shown[$next.view]
-        $looks+=@{view=$next.view;tick=$next.tick;path=$png;reason='rotation'
-            iterationsAgo=if($last){$history.iteration-$last}}
+        $frame=@{view=$row.view;tick=$row.tick;path=$png;changedPixels=$null}
+        if($previous -and [IO.File]::Exists($previous)){
+            Initialize-CaptureImage
+            if(!$after){$after=[CaptureImage]::Open($png)}
+            $before=[CaptureImage]::Open($previous)
+            if($after.Width -eq $before.Width -and $after.Height -eq $before.Height){
+                $pixels=0
+                $score=$after.AbsoluteDifference($before,[ref]$pixels)
+                $frame.changedPixels=$pixels
+                if($BeforeAfter -and $score -gt $best){
+                    $best=$score
+                    $winner=$after
+                    $original=$before
+                    $change=$frame + @{status='changed';previous=$previous;absoluteDifference=$score}
+                }
+            }
+        }
+        $paths[$key]=$png
+        $frame
+    })
+    $result.frames=$frames
+    Write-Atomic $indexPath ($paths | ConvertTo-Json -Compress)
+    if(!$BeforeAfter){return}
+    if($best){
+        $change.pair=$winner.SaveChangePair($original,(Join-Path $result.capture 'before-after.png'))
+        $result.nativeChange=$change
+    }elseif($frames | Where-Object changedPixels -EQ 0){
+        $result.nativeChange=@{status='unchanged';changedPixels=0;absoluteDifference=0}
+    }else{
+        $result.nativeChange=@{status='no-previous'}
     }
-    foreach($look in $looks){$history.shown[$look.view]=$history.iteration}
-    Write-Atomic $path ($history | ConvertTo-Json -Compress)
-    return $looks
 }
 function Complete-SheetAndCrop([hashtable]$result,[bool]$batch) {
     # Client-side views of the capture: a downscaled grid of every captured view, its difference from the
@@ -355,17 +347,6 @@ function Complete-SheetAndCrop([hashtable]$result,[bool]$batch) {
                 }catch{$result.sheetDiff=@{previous=$previous;error=$_.Exception.Message}}
             }else{$result.sheetDiff=@{status='no-previous'}}
             Write-Atomic $last $layout.output
-            if($iterate -and $result.applied -ne $false){
-                $lastCapture=Join-Path $control "last-capture-$layoutHash.txt"
-                if($nativeDetail){
-                    $prior=if([IO.File]::Exists($lastCapture)){[IO.File]::ReadAllText($lastCapture)}
-                    . (Join-Path $PSScriptRoot 'capture-review.ps1')
-                    $rows=@(Get-CaptureReviewRows $result.capture)
-                    $result.nativeChange=Get-NativeChange $result.capture $prior $rows
-                    $result.look=@(Get-IterationLooks $rows $result.nativeChange)
-                }
-                Write-Atomic $lastCapture $result.capture
-            }
         }
         if($Crop){
             $view=$null;$rect=$Crop
@@ -695,19 +676,19 @@ if($Action -ceq 'serve') {
     exit
 }
 $iterate=$Action -ceq 'iterate'
+if($BeforeAfter -and !$iterate){throw 'GAME_DEV_BEFORE_AFTER: pass -BeforeAfter to iterate.'}
 if($iterate){
     $iterationClock=[Diagnostics.Stopwatch]::StartNew()
     $started=$false
     if(!$Capture){$Capture=Join-Path $control ('capture-'+[guid]::NewGuid().ToString('N'))}
     $Capture=[IO.Path]::TrimEndingDirectorySeparator($Capture)
     $sheetBase=Join-Path ([IO.Path]::GetDirectoryName($Capture)) ([IO.Path]::GetFileNameWithoutExtension($Capture))
-    if([IO.Path]::Exists($Capture) -or [IO.Path]::Exists($sheetBase+'-sheet.png') -or [IO.Path]::Exists($sheetBase+'-sheet-diff.png')){
+    if([IO.Path]::Exists($Capture) -or ($Sheet -and ([IO.Path]::Exists($sheetBase+'-sheet.png') -or [IO.Path]::Exists($sheetBase+'-sheet-diff.png')))){
         throw 'GAME_DEV_CAPTURE_EXISTS: choose a new capture directory and sheet prefix.'
     }
     if(!$Views){$Views='1..9'}
-    $Sheet=$true
-    $nativeDetail=!$NoReview -and !$PSBoundParameters.ContainsKey('Review') -and !$ReviewReference
-    if($nativeDetail){$NoReview=$true} # Skip the host's per-view review. Compare the batch on the client.
+    if(!$CaptureFormat){$CaptureFormat='Png'}
+    if(!$Review -and !$ReviewReference){$NoReview=$true}
     $Action='update'
 }
 if($Action -ceq 'update' -and !$Capture){throw 'GAME_DEV_CAPTURE_REQUIRED'}
@@ -913,6 +894,10 @@ try {
         $clientTiming.requestQueueMs=if($clientTiming.childDispatchedUtcTicks -gt 0){($clientTiming.childDispatchedUtcTicks-$clientRequest)/10000.0}
         $clientTiming.dispatchToDetectionMs=if($result.inputTiming.detectedUtcTicks -gt 0){($result.inputTiming.detectedUtcTicks-$clientTiming.childDispatchedUtcTicks)/10000.0}
         $clientTiming.responseWaitMs=if($clientTiming.resultReceivedUtcTicks -gt 0){($clientReceived-($clientTiming.responsePublishedUtcTicks ?? $clientTiming.resultReceivedUtcTicks))/10000.0}
+        if($iterate -and $result.capture -and $result.applied -ne $false){
+            try{Complete-IterationFrames $result}
+            catch{$result.framesError=$_.Exception.Message}
+        }
         Complete-SheetAndCrop $result ([bool]$Views)
         . (Join-Path $PSScriptRoot 'command-output.ps1')
         $result.warnings=@(Get-SdkCommandWarnings $sessionLog $logOffset)
@@ -962,7 +947,8 @@ try {
     if($Action -ceq 'stats' -and $result.mode -cne 'stats'){exit 1}
     if($Action -in @('pause','resume','gui','inspect') -and $result.mode -cne $Action){exit 1}
     if($iterate){
-        if($result.applied -eq $false -or !$result.sheet -or $result.sheetError -or $result.sheetDiff.error -or $result.reviewError){exit 1}
+        if($result.applied -eq $false -or !$result.frames -or $result.framesError -or $result.captureError -or
+           ($Sheet -and !$result.sheet) -or $result.sheetError -or $result.sheetDiff.error -or $result.reviewError){exit 1}
         exit 0
     }
 } finally {$clientLock.Dispose()}
