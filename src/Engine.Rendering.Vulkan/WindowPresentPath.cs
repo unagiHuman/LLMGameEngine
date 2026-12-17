@@ -18,11 +18,18 @@ public enum WindowPresentPath
     /// selected device, and a graphics queue that can present to the window. Window renderers only (GPU1, owner thread);
     /// a renderer replacement (ReplaceRenderer / ReplaceWindowResolution) is rejected.</summary>
     RendererDevice = 1,
+    /// <summary>A DXGI flip-model swapchain (FLIP_DISCARD) on a D3D11 device of the renderer's adapter (same LUID).
+    /// The renderer's three output slots are D3D11 shared textures imported into Vulkan; each frame is copied into the
+    /// back buffer on the D3D11 context and presented (Immediate: DXGI_PRESENT_ALLOW_TEARING, Mailbox: sync 0, Fifo: sync 1).
+    /// The window shows the output stretched to its client area. Needs VK_KHR_external_memory_win32 with D3D11 texture
+    /// import and a D3D11 device on the same adapter; window renderers only (GPU1); a renderer replacement is rejected.</summary>
+    DxgiFlip = 2,
 }
 
 public sealed unsafe partial class ForwardRenderer
 {
     private WindowPresentPath _windowPresentPath;
+    private long _deviceLuid;
     private string _rendererPresentMaintenance = "";
 
     /// <summary>The window presenter device this renderer was created for.</summary>
@@ -68,14 +75,14 @@ public sealed unsafe partial class ForwardRenderer
     internal RendererPresentContext RendererPresentContext()
     {
         Own();
-        if (_windowPresentPath != WindowPresentPath.RendererDevice) throw new RenderContractException("GPU_PRESENT_RENDERER_DEVICE_REQUIRED");
-        if (_sharedSlots.Count != 3 || !_sharedPlainSlots) throw new RenderContractException("GPU_SHARED_NOT_CONNECTED");
+        if (_windowPresentPath == WindowPresentPath.SeparateDevice) throw new RenderContractException("GPU_PRESENT_RENDERER_DEVICE_REQUIRED");
+        if (_sharedSlots.Count != 3) throw new RenderContractException("GPU_SHARED_NOT_CONNECTED");
         return new(_vk, _instance, _physical, _device, _queue, DeviceInfo.QueueFamily, _rendererPresentMaintenance,
             _sharedSlots.Select(s => (s.Image, s.Ready, s.Released)).ToArray());
     }
 
     // Slots of a same-device connection are plain images and semaphores of this device: no queue family transfer.
-    private bool _sharedPlainSlots;
+    private bool _sharedPlainSlots, _sharedDxgiSlots;
     private uint SlotAcquireFamily => _sharedPlainSlots ? SharedGpuNative.IgnoredFamily : SharedGpuNative.ExternalFamily;
     private uint SlotOwnerFamily => _sharedPlainSlots ? SharedGpuNative.IgnoredFamily : DeviceInfo.QueueFamily;
 }

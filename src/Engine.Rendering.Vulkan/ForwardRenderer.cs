@@ -220,7 +220,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         WindowPresentPath presentPath = WindowPresentPath.SeparateDevice)
     {
         ValidateFrameRecorderArguments(frameRecorder, settings, gpuPresentation, developmentDonor); _frameRecorder = frameRecorder;
-        if (presentPath != WindowPresentPath.SeparateDevice && (presentPath != WindowPresentPath.RendererDevice || !gpuPresentation || developmentDonor is not null))
+        if (presentPath != WindowPresentPath.SeparateDevice && (presentPath is not (WindowPresentPath.RendererDevice or WindowPresentPath.DxgiFlip) || !gpuPresentation || developmentDonor is not null))
             throw new RenderContractException("GPU_PRESENT_RENDERER_DEVICE_UNSUPPORTED", $"WindowPresentPath {presentPath} needs a window renderer that creates its own device.");
         _windowPresentPath = presentPath;
         _gpuFrameTimingDirectory = string.IsNullOrWhiteSpace(gpuFrameTimingDirectory)

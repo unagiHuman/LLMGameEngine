@@ -59,6 +59,21 @@ public sealed unsafe partial class ForwardRenderer
         if (window == 0 || LocalWindowNative.IsWindow(window) == 0) throw new ArgumentException("WINDOW_HANDLE", nameof(window));
         uint thread = LocalWindowNative.WindowThread(window, out uint process);
         if (process != (uint)Environment.ProcessId || thread != LocalWindowNative.CurrentThread()) throw new RenderContractException("WINDOW_OWNER_THREAD");
+        if (_windowPresentPath == WindowPresentPath.DxgiFlip)
+        {
+            // J7 F2: a DXGI flip-model swapchain on this adapter; its shared textures become the output slots.
+            if (!_gpuSharingSupported) throw new RenderContractException("GPU_PRESENT_DXGI_UNSUPPORTED", "The device lacks VK_KHR_external_memory_win32 / VK_KHR_external_semaphore_win32.");
+            if (_deviceLuid == 0) throw new RenderContractException("GPU_PRESENT_DXGI_ADAPTER", "The Vulkan device reports no LUID.");
+            var extent = LocalSharingExtent();
+            var dxgi = new DxgiFlipSwapchain(window, _deviceLuid, extent.Width, extent.Height, presentMode == RenderPresentMode.Immediate);
+            try
+            {
+                var dxgiConnection = ConfigureLocalGpuSharing(dxgi);
+                ConnectionImported(dxgiConnection.Id);
+                return new(this, new SharedGpuPresenter(window, dxgiConnection, RendererPresentContext(), dxgi, presentMode, enableDynamicPresentModes, profileInitialization), pacing, window);
+            }
+            catch { dxgi.Dispose(); if (_sharedConnection is not null) DisconnectGpuSharing(); throw; }
+        }
         var connection = ConfigureLocalGpuSharing();
         if (_windowPresentPath == WindowPresentPath.RendererDevice)
         {

@@ -93,10 +93,81 @@ public sealed unsafe partial class SharedGpuPresenter:IDisposable
             CreateSwapchain(connection.Width,connection.Height,validateExtent:true);StartupStage("presenter-swapchain",ref stage);
         }catch{Dispose();throw;}
     }
-    /// <summary>True when this presenter uses the renderer's device (WindowPresentPath.RendererDevice).</summary>
+    /// <summary>J7 F2: present through a DXGI flip-model swapchain (WindowPresentPath.DxgiFlip). The renderer's slots are the
+    /// swapchain's D3D11 shared textures; the Vulkan side only consumes each slot's Ready semaphore on the renderer's queue
+    /// and signals Released once the D3D11 copy of that slot has finished.</summary>
+    internal SharedGpuPresenter(nint hwnd,SharedGpuConnection connection,RendererPresentContext device,DxgiFlipSwapchain dxgi,RenderPresentMode presentMode,bool dynamicPresentModes=false,bool profileInitialization=false)
+    {
+        if(!OperatingSystem.IsWindows())throw new NotSupportedException("GPU_SHARED_WINDOWS_ONLY");
+        if(hwnd==0||connection.ConsumerProcessId!=Environment.ProcessId||connection.ProducerProcessId!=Environment.ProcessId||connection.Id==Guid.Empty||connection.Slots.Length!=3||device.Slots.Length!=3)throw new RenderContractException("GPU_SHARED_CONNECTION_METADATA");
+        _borrowedDevice=true;_dxgi=dxgi;_localPresentation=true;_presentMode=presentMode;_swapchainBaseMode=presentMode;_dynamicPresentModes=dynamicPresentModes;_connection=connection with{Slots=connection.Slots.ToArray()};
+        _vk=device.Vk;_instance=device.Instance;_physical=device.Physical;_device=device.Device;_queue=device.Queue;_family=device.Family;_maintenanceExtension="DXGI";
+        PresentModeKHR[] offered=dxgi.TearingSupported?[PresentModeKHR.FifoKhr,PresentModeKHR.MailboxKhr,PresentModeKHR.ImmediateKhr]:[PresentModeKHR.FifoKhr,PresentModeKHR.MailboxKhr];
+        SelectPresentMode(presentMode,offered,_connection.DeviceUuid,_connection.DriverUuid);
+        _compatiblePresentModes=dynamicPresentModes?offered:[];
+        _extent=new(connection.Width,connection.Height);_created+=dxgi.Created;
+        long stage=profileInitialization?System.Diagnostics.Stopwatch.GetTimestamp():0;
+        try{
+            foreach(var s in device.Slots)_slots.Add(new ConsumerSlot{Image=s.Image,Ready=s.Ready,Released=s.Released,Borrowed=true});
+            CreateCommands();StartupStage("presenter-commands",ref stage);
+        }catch{Dispose();throw;}
+    }
+    private readonly DxgiFlipSwapchain? _dxgi;
+    private readonly bool[] _dxgiReleasePending=new bool[3];
+    /// <summary>True when this presenter uses the renderer's device (WindowPresentPath.RendererDevice or DxgiFlip).</summary>
     internal bool RendererDevice => _borrowedDevice;
-    private uint SlotAcquireFamily => _borrowedDevice ? SharedGpuNative.IgnoredFamily : SharedGpuNative.ExternalFamily;
-    private uint SlotOwnerFamily => _borrowedDevice ? SharedGpuNative.IgnoredFamily : _family;
+    // Plain same-device slots need no queue family transfer; D3D11 shared textures keep the external transfers.
+    private uint SlotAcquireFamily => _borrowedDevice && _dxgi is null ? SharedGpuNative.IgnoredFamily : SharedGpuNative.ExternalFamily;
+    private uint SlotOwnerFamily => _borrowedDevice && _dxgi is null ? SharedGpuNative.IgnoredFamily : _family;
+
+    // Signal Released only after the D3D11 copy of that slot has finished, so the producer cannot overwrite it early.
+    // The copies were queued at least one present earlier.
+    private void ReleaseDxgiCopies()
+    {
+        VkSemaphore* signals=stackalloc VkSemaphore[3];uint count=0;
+        for(int i=0;i<3;i++)if(_dxgiReleasePending[i]){_dxgi!.CopyFinished(i,wait:true);signals[count++]=_slots[i].Released;_dxgiReleasePending[i]=false;}
+        if(count==0)return;
+        var submit=new SubmitInfo{SType=StructureType.SubmitInfo,SignalSemaphoreCount=count,PSignalSemaphores=signals};
+        SharedGpuNative.Check(_vk.QueueSubmit(_queue,1,in submit,default),"DxgiReleaseSubmit");_submitted++;_completed=_submitted;
+    }
+
+    private LocalGpuRelease PresentDxgi(LocalGpuFrame frame, bool captureDiagnostic, SharedGpuRelease? exported,
+        Action<SharedGpuRelease>? startNext, Action? recordNext)
+    {
+        _lastFrameTiming=null;ProfileStart();_lastPresentationPipelined=false;
+        var release=new LocalGpuRelease(_connection.Id,frame.Slot,frame.Sequence,Environment.ProcessId);
+        System.Runtime.ExceptionServices.ExceptionDispatchInfo? rejectedNext=null;
+        try
+        {
+            ReleaseDxgiCopies();
+            var slot=_slots[frame.Slot];
+            VkSemaphore ready=slot.Ready;var stage=PipelineStageFlags.AllCommandsBit;CommandBuffer command=_command;Fence fence=default;
+            var submit=new SubmitInfo{SType=StructureType.SubmitInfo,WaitSemaphoreCount=1,PWaitSemaphores=&ready,PWaitDstStageMask=&stage};
+            if(captureDiagnostic)
+            {
+                SharedGpuNative.Check(_vk.ResetCommandBuffer(_command,0),"PresenterResetCommand");var begin=new CommandBufferBeginInfo{SType=StructureType.CommandBufferBeginInfo,Flags=CommandBufferUsageFlags.OneTimeSubmitBit};SharedGpuNative.Check(_vk.BeginCommandBuffer(_command,in begin),"PresenterBegin");
+                SharedGpuNative.Barrier(_vk,_command,slot.Image,ImageLayout.General,ImageLayout.General,SlotAcquireFamily,SlotOwnerFamily,0,AccessFlags.TransferReadBit,PipelineStageFlags.TopOfPipeBit,PipelineStageFlags.TransferBit);SharedGpuNative.Barrier(_vk,_command,slot.Image,ImageLayout.General,ImageLayout.TransferSrcOptimal,SharedGpuNative.IgnoredFamily,SharedGpuNative.IgnoredFamily,0,AccessFlags.TransferReadBit,PipelineStageFlags.TopOfPipeBit,PipelineStageFlags.TransferBit);
+                EnsureDiagnosticBuffer();var region=new BufferImageCopy{ImageSubresource=new(ImageAspectFlags.ColorBit,0,0,1),ImageExtent=new(_connection.Width,_connection.Height,1)};_vk.CmdCopyImageToBuffer(_command,slot.Image,ImageLayout.TransferSrcOptimal,_diagnosticBuffer,1,in region);var hostBarrier=new BufferMemoryBarrier{SType=StructureType.BufferMemoryBarrier,Buffer=_diagnosticBuffer,Size=Vk.WholeSize,SrcQueueFamilyIndex=SharedGpuNative.IgnoredFamily,DstQueueFamilyIndex=SharedGpuNative.IgnoredFamily,SrcAccessMask=AccessFlags.TransferWriteBit,DstAccessMask=AccessFlags.HostReadBit};_vk.CmdPipelineBarrier(_command,PipelineStageFlags.TransferBit,PipelineStageFlags.HostBit,0,0,null,1,&hostBarrier,0,null);
+                SharedGpuNative.Barrier(_vk,_command,slot.Image,ImageLayout.TransferSrcOptimal,ImageLayout.General,SharedGpuNative.IgnoredFamily,SharedGpuNative.IgnoredFamily,AccessFlags.TransferReadBit,0,PipelineStageFlags.TransferBit,PipelineStageFlags.BottomOfPipeBit);SharedGpuNative.Barrier(_vk,_command,slot.Image,ImageLayout.General,ImageLayout.General,SlotOwnerFamily,SlotAcquireFamily,AccessFlags.TransferReadBit,0,PipelineStageFlags.TransferBit,PipelineStageFlags.BottomOfPipeBit);
+                SharedGpuNative.Check(_vk.EndCommandBuffer(_command),"PresenterEnd");
+                submit.CommandBufferCount=1;submit.PCommandBuffers=&command;fence=_fence;SharedGpuNative.Check(_vk.ResetFences(_device,1,in fence),"PresenterResetFence");
+            }
+            SharedGpuNative.Check(_vk.QueueSubmit(_queue,1,in submit,fence),"DxgiReadySubmit");_submitted++;
+            if(captureDiagnostic)CompletePresentCopy(fence);else _completed=_submitted;
+            ProfileMark("queue-submit");
+            if(recordNext is not null){recordNext();ResumePresentProfile();}
+            else if(startNext is not null){try{startNext(exported!);}catch(Exception error){rejectedNext=System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error);}ResumePresentProfile();}
+            _dxgi!.Present(frame.Slot,_presentMode);_dxgiReleasePending[frame.Slot]=true;
+            ProfileMark("queue-present-call");
+            _queuedPresents++;if(++_presents==1)DistributionResourceAudit.FirstPresent();
+            _lastSequence=frame.Sequence;_lastSlot=frame.Slot;_lastCompletedSequence=frame.Sequence;_lastCompletedSlot=frame.Slot;
+            if(captureDiagnostic)ReadDiagnostic(frame.Sequence);
+            ProfileMark("present-result");ProfileFinish(frame);
+        }
+        catch{_fatalPresentFailure=true;throw;}
+        rejectedNext?.Throw();
+        return release;
+    }
     private void StartupStage(string name,ref long start)
     {if(start==0)return;_initializationTimings.Add(new(name,System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds));start=System.Diagnostics.Stopwatch.GetTimestamp();}
     /// <summary>Optional CPU wall-time observations of the presenter's startup stages.</summary>
@@ -241,7 +312,7 @@ public sealed unsafe partial class SharedGpuPresenter:IDisposable
         if(!modes.Contains(requested))throw new RenderContractException("GPU_PRESENT_MODE_UNSUPPORTED",$"requested={mode}; available={string.Join(',',modes)}; device={device}; driver={driver}");
         return requested;
     }
-    public void Resize(uint width,uint height){Own();DrainPresentContexts();SharedGpuNative.Check(_vk.DeviceWaitIdle(_device),"PresenterResizeIdle");DestroySwapchain();CreateSwapchain(width,height);}
+    public void Resize(uint width,uint height){Own();if(_dxgi is not null)return;/* DXGI stretches the output-sized buffers to the client area. */DrainPresentContexts();SharedGpuNative.Check(_vk.DeviceWaitIdle(_device),"PresenterResizeIdle");DestroySwapchain();CreateSwapchain(width,height);}
     internal SharedGpuRelease Discard(SharedGpuFrame frame)
     {
         Own();
@@ -310,6 +381,7 @@ public sealed unsafe partial class SharedGpuPresenter:IDisposable
         bool requirePresent = false, Action? recordNext = null)
     {
         Own(); ValidateFrame(frame);
+        if(_dxgi is not null)return PresentDxgi(frame,captureDiagnostic,exported,startNext,recordNext);
         _lastFrameTiming=null;long timingStart=FrameTimingClock();
         if(pipelined)PreparePipelinedPresentation(contextCount);
         var release = new LocalGpuRelease(_connection.Id, frame.Slot, frame.Sequence, Environment.ProcessId);
@@ -451,7 +523,7 @@ public sealed unsafe partial class SharedGpuPresenter:IDisposable
     {
         if(_disposed)return;if(Environment.CurrentManagedThreadId!=_ownerThread)throw new RenderContractException("GPU_SHARED_PRESENT_THREAD");_disposed=true;ClosePending();if(_device.Handle!=0)
         {
-            Result idle=_vk.DeviceWaitIdle(_device);_idleResult=(int)idle;if(idle!=Result.Success&&idle!=Result.ErrorDeviceLost)throw new InvalidOperationException("GPU_SHARED_TEARDOWN_UNSAFE: "+idle);if(idle==Result.Success){_completed=_submitted;DrainPresentContexts();}else foreach(var context in _presentContexts)context.Pending=false;DestroySwapchain();if(_acquired.Handle!=0){_vk.DestroySemaphore(_device,_acquired,null);Destroyed();}foreach(var context in _presentContexts)DestroyPresentContext(context);if(_fence.Handle!=0){_vk.DestroyFence(_device,_fence,null);Destroyed();}if(_pool.Handle!=0){_vk.DestroyCommandPool(_device,_pool,null);Destroyed();}if(_diagnosticBuffer.Handle!=0){_vk.DestroyBuffer(_device,_diagnosticBuffer,null);Destroyed();}if(_diagnosticMemory.Handle!=0){_vk.FreeMemory(_device,_diagnosticMemory,null);Destroyed();_allocation-=(long)_diagnosticAllocation;}
+            Result idle=_vk.DeviceWaitIdle(_device);_idleResult=(int)idle;if(idle!=Result.Success&&idle!=Result.ErrorDeviceLost)throw new InvalidOperationException("GPU_SHARED_TEARDOWN_UNSAFE: "+idle);if(idle==Result.Success){_completed=_submitted;DrainPresentContexts();}else foreach(var context in _presentContexts)context.Pending=false;if(_dxgi is not null){_dxgi.Dispose();_destroyed+=_dxgi.Released;}DestroySwapchain();if(_acquired.Handle!=0){_vk.DestroySemaphore(_device,_acquired,null);Destroyed();}foreach(var context in _presentContexts)DestroyPresentContext(context);if(_fence.Handle!=0){_vk.DestroyFence(_device,_fence,null);Destroyed();}if(_pool.Handle!=0){_vk.DestroyCommandPool(_device,_pool,null);Destroyed();}if(_diagnosticBuffer.Handle!=0){_vk.DestroyBuffer(_device,_diagnosticBuffer,null);Destroyed();}if(_diagnosticMemory.Handle!=0){_vk.FreeMemory(_device,_diagnosticMemory,null);Destroyed();_allocation-=(long)_diagnosticAllocation;}
             if(_preparedConnection is{} prepared){DestroyConnectionSlots(prepared.Slots);_preparedConnection=null;}DestroyConnectionSlots(_slots);if(!_borrowedDevice){_vk.DestroyDevice(_device,null);Destroyed();_deviceDestroyed=true;}
         }
         if(_surface.Handle!=0){var destroy=(delegate* unmanaged<Instance,SurfaceKHR,AllocationCallbacks*,void>)SharedGpuNative.InstanceProc(_vk,_instance,"vkDestroySurfaceKHR");destroy(_instance,_surface,null);Destroyed();}if(!_borrowedDevice){if(_instance.Handle!=0){_vk.DestroyInstance(_instance,null);Destroyed();}_vk.Dispose();_context!.Dispose();}DisposeGpuProfileOutput();
