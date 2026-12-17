@@ -31,11 +31,22 @@ public sealed unsafe partial class ForwardRenderer
                 SType = StructureType.ApplicationInfo, PApplicationName = namePointer,
                 // Offscreen targets are declared after device creation. Allow core depth
                 // resolve when available without raising the ordinary device selection floor.
-                PEngineName = namePointer, ApplicationVersion = 1, EngineVersion = 1, ApiVersion = Math.Min(loaderVersion, Vk.MakeVersion(1, 2, 0))
+                PEngineName = namePointer, ApplicationVersion = 1, EngineVersion = 1, ApiVersion = FrameRecorderInstanceApi(loaderVersion)
             };
             var create = new InstanceCreateInfo { SType = StructureType.InstanceCreateInfo, PApplicationInfo = &application };
+            // J7: WindowPresentPath.RendererDevice creates the window surface and swapchain on this instance and device.
+            string[] surfaceExtensions = _windowPresentPath == WindowPresentPath.RendererDevice ? RendererPresentInstanceExtensions() : [];
+            nint[] surfaceNames = surfaceExtensions.Select(n => Marshal.StringToHGlobalAnsi(n)).ToArray();
             long instanceStart = InitializationStart();
-            Check(_vk.CreateInstance(in create, null, out _instance), "CreateInstance");
+            try
+            {
+                fixed (nint* names = surfaceNames)
+                {
+                    create.EnabledExtensionCount = (uint)surfaceNames.Length; create.PpEnabledExtensionNames = surfaceNames.Length == 0 ? null : (byte**)names;
+                    Check(_vk.CreateInstance(in create, null, out _instance), "CreateInstance");
+                }
+            }
+            finally { foreach (var n in surfaceNames) Marshal.FreeHGlobal(n); }
             InitializationEnd("vulkan-instance", instanceStart);
             Created();
         }
@@ -96,7 +107,7 @@ public sealed unsafe partial class ForwardRenderer
         {
             SType = StructureType.DeviceCreateInfo, QueueCreateInfoCount = 1, PQueueCreateInfos = &queueCreate, PEnabledFeatures=&enabledFeatures
         };
-        var extensions=SharedGpuNative.DeviceExtensions(_vk,_physical);_memoryBudgetSupported=extensions.Contains("VK_EXT_memory_budget");_deviceLimits=RenderDeviceLimits.From(selectedProperties.Limits);var deviceId=new PhysicalDeviceIDProperties{SType=StructureType.PhysicalDeviceIDProperties};var identity=new PhysicalDeviceProperties2{SType=StructureType.PhysicalDeviceProperties2,PNext=&deviceId};_vk.GetPhysicalDeviceProperties2(_physical,&identity);_memoryDeviceKey=Convert.ToHexString(new ReadOnlySpan<byte>(deviceId.DeviceUuid,16));_gpuSharingSupported=extensions.Contains(SharedGpuNative.MemoryExtension)&&extensions.Contains(SharedGpuNative.SemaphoreExtension);
+        var extensions=SharedGpuNative.DeviceExtensions(_vk,_physical);_memoryBudgetSupported=extensions.Contains("VK_EXT_memory_budget");_deviceLimits=RenderDeviceLimits.From(selectedProperties.Limits);var deviceId=new PhysicalDeviceIDProperties{SType=StructureType.PhysicalDeviceIDProperties};var identity=new PhysicalDeviceProperties2{SType=StructureType.PhysicalDeviceProperties2,PNext=&deviceId};_vk.GetPhysicalDeviceProperties2(_physical,&identity);_memoryDeviceKey=Convert.ToHexString(new ReadOnlySpan<byte>(deviceId.DeviceUuid,16));_deviceLuid=deviceId.DeviceLuidvalid?*(long*)deviceId.DeviceLuid:0;_gpuSharingSupported=extensions.Contains(SharedGpuNative.MemoryExtension)&&extensions.Contains(SharedGpuNative.SemaphoreExtension);
         byte[] memoryExtension=Encoding.UTF8.GetBytes(SharedGpuNative.MemoryExtension+"\0"),semaphoreExtension=Encoding.UTF8.GetBytes(SharedGpuNative.SemaphoreExtension+"\0");byte[] budgetExtension=Encoding.UTF8.GetBytes("VK_EXT_memory_budget\0");
         byte[] statsExtension=Encoding.UTF8.GetBytes("VK_KHR_pipeline_executable_properties\0");
         byte[] timingExtension=Encoding.UTF8.GetBytes("VK_EXT_calibrated_timestamps\0");
@@ -110,8 +121,19 @@ public sealed unsafe partial class ForwardRenderer
             else _pipelineStatsUnavailable=PipelineStatisticsUnavailable(true,true,false);
         }
         else if(_pipelineStatsRequested)_pipelineStatsUnavailable=PipelineStatisticsUnavailable(true,false,false);
+        // An attached frame recorder (opt-in) adds its features here. Without one nothing below changes.
+        PhysicalDeviceVulkan13Features recorder13 = default; PhysicalDeviceVulkan14Features recorder14 = default; PhysicalDeviceDepthClipControlFeaturesEXT recorderClip = default;
+        string[] recorderExtensions = _frameRecorder is null ? [] : FrameRecorderDeviceFeatures(Math.Min(loaderVersion, selectedProperties.ApiVersion),
+            extensions.ToHashSet(StringComparer.Ordinal), &recorder13, &recorder14, &recorderClip, ref deviceCreate, Marshal.PtrToStringUTF8((nint)selectedProperties.DeviceName)!);
+        // J7: the renderer-device window presenter needs the swapchain and its present fence (maintenance1).
+        var swapchainMaintenance = new PhysicalDeviceSwapchainMaintenance1FeaturesKHR { SType = StructureType.PhysicalDeviceSwapchainMaintenance1FeaturesKhr };
+        string[] presentExtensions = _windowPresentPath == WindowPresentPath.RendererDevice ? RendererPresentDeviceExtensions(extensions, &swapchainMaintenance, ref deviceCreate) : [];
+        recorderExtensions = [..recorderExtensions, ..presentExtensions];
+        nint[] recorderNames = recorderExtensions.Select(name => Marshal.StringToHGlobalAnsi(name)).ToArray();
         long deviceStart = InitializationStart();
-        fixed(byte* memoryName=memoryExtension)fixed(byte* semaphoreName=semaphoreExtension)fixed(byte* budgetName=budgetExtension)fixed(byte* statsName=statsExtension)fixed(byte* timingName=timingExtension){byte** names=stackalloc byte*[5];uint extensionCount=0;if(_gpuSharingSupported){names[extensionCount++]=memoryName;names[extensionCount++]=semaphoreName;}if(_memoryBudgetSupported)names[extensionCount++]=budgetName;if(_pipelineStatsEnabled)names[extensionCount++]=statsName;if(_gpuFrameCalibrated)names[extensionCount++]=timingName;deviceCreate.EnabledExtensionCount=extensionCount;deviceCreate.PpEnabledExtensionNames=names;Check(_vk.CreateDevice(_physical, in deviceCreate, null, out _device), "CreateDevice");}
+        try {
+        fixed(byte* memoryName=memoryExtension)fixed(byte* semaphoreName=semaphoreExtension)fixed(byte* budgetName=budgetExtension)fixed(byte* statsName=statsExtension)fixed(byte* timingName=timingExtension){byte** names=stackalloc byte*[16];uint extensionCount=0;if(_gpuSharingSupported){names[extensionCount++]=memoryName;names[extensionCount++]=semaphoreName;}if(_memoryBudgetSupported)names[extensionCount++]=budgetName;if(_pipelineStatsEnabled)names[extensionCount++]=statsName;if(_gpuFrameCalibrated)names[extensionCount++]=timingName;foreach(var recorderName in recorderNames)names[extensionCount++]=(byte*)recorderName;deviceCreate.EnabledExtensionCount=extensionCount;deviceCreate.PpEnabledExtensionNames=names;Check(_vk.CreateDevice(_physical, in deviceCreate, null, out _device), "CreateDevice");}
+        } finally { foreach (var recorderName in recorderNames) Marshal.FreeHGlobal(recorderName); }
         InitializationEnd("vulkan-device", deviceStart);
         Created();
         _vk.GetDeviceQueue(_device, selectedFamily, 0, out _queue);
@@ -124,6 +146,7 @@ public sealed unsafe partial class ForwardRenderer
         string[] enabledExtensions=_gpuSharingSupported?(_memoryBudgetSupported?[SharedGpuNative.MemoryExtension,SharedGpuNative.SemaphoreExtension,"VK_EXT_memory_budget"]:[SharedGpuNative.MemoryExtension,SharedGpuNative.SemaphoreExtension]):_memoryBudgetSupported?["VK_EXT_memory_budget"]:[];
         if(_pipelineStatsEnabled)enabledExtensions=[..enabledExtensions,"VK_KHR_pipeline_executable_properties"];
         if(_gpuFrameCalibrated)enabledExtensions=[..enabledExtensions,"VK_EXT_calibrated_timestamps"];
+        if(recorderExtensions.Length!=0)enabledExtensions=[..enabledExtensions,..recorderExtensions];
         DeviceInfo = new(deviceName, selectedProperties.DeviceType.ToString(), selectedProperties.VendorID,
             selectedProperties.DeviceID, selectedProperties.DriverVersion, VersionText(selectedProperties.ApiVersion),
             VersionText(loaderVersion), selectedFamily, VersionText(required), enabledExtensions, "not-enabled-unverified",

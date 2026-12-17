@@ -1,0 +1,273 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text;
+using Engine.Gameplay;
+using Engine.Rendering.WebGL2;
+using Microsoft.JavaScript.NodeApi;
+using Microsoft.JavaScript.NodeApi.Runtime;
+
+namespace Engine.Js;
+
+/// <summary>Hands one command frame to the engine. wait: return only after the engine has completed it (readPixels).</summary>
+public delegate void WebGl2FrameSubmitter(WebGl2CommandFrame frame, bool wait);
+
+/// <summary>Game-thread JS host for a WebGL2 page script (for example three.js) on the engine WebGL2 backend.
+/// The script's gl writes words into a shared ring split into one part per GPU frame slot. Each JS frame becomes one
+/// <see cref="WebGl2CommandFrame"/>; the engine render thread records it while the script writes the next part.
+/// Data over 256 KiB is copied here, at the gl call, into that part's upload arena. Create, call and dispose on one thread.</summary>
+public sealed class JsWebGl2Host : IDisposable
+{
+    private readonly WebGl2Backend backend;
+    private readonly WebGl2FrameSubmitter submit;
+    private readonly int parts, partWords;
+    private readonly int[] ring;
+    private readonly byte[][] arenas;
+    private readonly int[] arenaUsed;
+    private readonly NodeEmbeddingPlatform platform;
+    private readonly NodeEmbeddingRuntime runtime;
+    private readonly int owner = Environment.CurrentManagedThreadId;
+    private List<int[]> overflow = [];
+    private int part = -1;
+    private long sequence;
+    private PointerButtons buttons;
+    private bool inFrame, firstFrameKeepsPart;
+
+    /// <summary>Game-thread C# time spent inside gl callbacks (big-data copies, ring overflow, GLSL link), Stopwatch ticks.</summary>
+    public long CallbackTicks { get; private set; }
+    /// <summary>Bytes copied by C# into upload arenas at gl calls.</summary>
+    public long CopiedBytes { get; private set; }
+    /// <summary>The pixels of the last readPixels (GL row order: bottom row first).</summary>
+    public byte[] LastReadback { get; private set; } = [];
+    public int RingParts => parts;
+
+    public JsWebGl2Host(WebGl2Backend backend, WebGl2FrameSubmitter submit, string libnodePath, int ringParts = 2, int partBytes = 8 << 20)
+    {
+        ArgumentNullException.ThrowIfNull(backend); ArgumentNullException.ThrowIfNull(submit);
+        if (ringParts < 1) throw new ArgumentOutOfRangeException(nameof(ringParts));
+        this.backend = backend; this.submit = submit;
+        parts = ringParts; partWords = partBytes / 4;
+        ring = GC.AllocateArray<int>(parts * partWords, pinned: true);
+        arenas = new byte[parts][]; arenaUsed = new int[parts];
+        for (int i = 0; i < parts; i++) arenas[i] = new byte[1 << 20];
+        platform = new NodeEmbeddingPlatform(new() { LibNodePath = libnodePath });
+        // The embedder main script only has built-in modules; keep a require for js/engine/import.cjs (see Run).
+        runtime = NodeEmbeddingRuntime.Create(platform, new() { MainScript = "globalThis.__engineRequire = require('module').createRequire(process.execPath);" });
+    }
+
+    /// <summary>Longest wait for the entry module (and a page's load-time work) to settle.</summary>
+    public TimeSpan LoadTimeout { get; set; } = TimeSpan.FromSeconds(60);
+    /// <summary>Import the page's entry ES module (a file path) with Node's module loader: its imports, including bare
+    /// specifiers such as 'three', resolve as Node resolves them (node_modules, package "exports"). No bundler, no hooks.
+    /// <paramref name="globals"/> may set more globals before the module is evaluated.</summary>
+    public void Run(string entryModule, Action<JSValue> globals = null)
+    {
+        Own();
+        NextPart(); // init words (gl state set while the module loads) go into part 0 and reach the first frame
+        string url = new Uri(Path.GetFullPath(entryModule)).AbsoluteUri;
+        bool settled = false; string failure = null;
+        // Writes while the module loads (a page that draws at load time) belong to the first frame, large uploads too.
+        inFrame = true;
+        try { Load(url, globals, ref settled, ref failure); } finally { inFrame = false; }
+        firstFrameKeepsPart = true;
+        if (failure != null) throw new InvalidOperationException("JS_MODULE_LOAD_FAILED: " + url + "\n" + failure);
+    }
+    private void Load(string url, Action<JSValue> globals, ref bool settled, ref string failure)
+    {
+        if (!File.Exists(ImportHelper)) throw new FileNotFoundException("JS_IMPORT_HELPER_MISSING", ImportHelper);
+        using (var scope = new NodeEmbeddingNodeApiScope(runtime))
+        {
+            var host = JSValue.CreateObject();
+            host["info"] = JSValue.CreateFunction("info", a => JSValue.CreateStringUtf16(backend.Info));
+            host["link"] = JSValue.CreateFunction("link", a =>
+            {
+                long t = Stopwatch.GetTimestamp();
+                try { return JSValue.CreateStringUtf16(backend.Link(a[0].GetValueInt32(), (string)a[1], (string)a[2])); }
+                finally { CallbackTicks += Stopwatch.GetTimestamp() - t; }
+            });
+            host["big"] = JSValue.CreateFunction("big", a =>
+            {
+                long t = Stopwatch.GetTimestamp();
+                // Large data belongs to the frame being written (its upload arena).
+                if (!inFrame) throw new InvalidOperationException("JS_GL_LARGE_DATA_OUTSIDE_FRAME: upload over 256 KiB outside a frame call");
+                var data = a[0].GetTypedArrayData<byte>();
+                int off = (arenaUsed[part] + 15) & ~15, end = checked(off + data.Length);
+                if (end > arenas[part].Length)
+                {
+                    var grown = new byte[Math.Max(end, arenas[part].Length * 2)];
+                    arenas[part].AsSpan(0, arenaUsed[part]).CopyTo(grown);
+                    arenas[part] = grown;
+                }
+                data.CopyTo(arenas[part].AsSpan(off));
+                arenaUsed[part] = end; CopiedBytes += data.Length;
+                CallbackTicks += Stopwatch.GetTimestamp() - t;
+                return JSValue.CreateNumber(off);
+            });
+            host["overflow"] = JSValue.CreateFunction("overflow", a =>
+            {
+                long t = Stopwatch.GetTimestamp();
+                int b = a[0].GetValueInt32(), p = a[1].GetValueInt32();
+                overflow.Add(ring.AsSpan(b, p - b).ToArray());
+                CallbackTicks += Stopwatch.GetTimestamp() - t;
+                return JSValue.Undefined;
+            });
+            host["readPixels"] = JSValue.CreateFunction("readPixels", a =>
+            {
+                // Synchronous like WebGL: the frame so far goes to the engine, which completes it; then a new ring part.
+                var frame = Take(a[1].GetValueInt32());
+                submit(frame, true);
+                var dst = a[2].GetTypedArrayData<byte>();
+                frame.CopyReadback(dst);
+                LastReadback = dst.ToArray();
+                return JSValue.CreateNumber(NextPart());
+            });
+            var global = JSValue.Global;
+            global["__host"] = host;
+            global["__ring"] = JSValue.CreateExternalArrayBuffer<int>(ring.AsMemory());
+            global["__partWords"] = partWords;
+            globals?.Invoke(global);
+            // Node drains its nextTick and promise queues after libuv callbacks; a 1 ms interval keeps the loader moving
+            // while this thread pumps the loop, and is cleared when the import settles.
+            JSValue.RunScript("globalThis.__engineLoad = undefined; globalThis.__engineKeep = setInterval(() => {}, 1);" +
+                $"__engineRequire({Js(ImportHelper)})({Js(url)}).then(() => {{ globalThis.__engineLoad = 'ok'; }}, " +
+                "e => { globalThis.__engineLoad = 'failed: ' + (e && e.stack || e); }).finally(() => clearInterval(globalThis.__engineKeep));");
+        }
+        var deadline = Stopwatch.StartNew();
+        while (!settled)
+        {
+            if (deadline.Elapsed > LoadTimeout) throw new InvalidOperationException("JS_MODULE_LOAD_TIMEOUT: " + url);
+            // The module body calls C# host functions (info, link) from loop callbacks: they need this parent scope.
+            using var scope = new NodeEmbeddingNodeApiScope(runtime);
+            runtime.RunEventLoopOnce();
+            var state = JSValue.Global["__engineLoad"];
+            if (state.IsUndefined()) continue;
+            settled = true;
+            string text = (string)state.CoerceToString();
+            if (text != "ok") failure = text;
+        }
+    }
+
+    /// <summary>Call a script function that draws: it receives <paramref name="args"/> then the ring part base, and returns
+    /// the end of its words. Returns the command frame to submit (one engine frame per command frame).</summary>
+    public WebGl2CommandFrame CallFrame(string function, params object[] args)
+    {
+        Own();
+        // The first frame after the load stays in the load's ring part: its words and large data (arena) go with it.
+        int b = firstFrameKeepsPart ? part * partWords : NextPart();
+        firstFrameKeepsPart = false;
+        using var scope = new NodeEmbeddingNodeApiScope(runtime);
+        var argv = new JSValue[args.Length + 1];
+        for (int i = 0; i < args.Length; i++) argv[i] = Value(args[i]);
+        argv[^1] = b;
+        inFrame = true;
+        try { return Take(JSValue.Global.CallMethod(function, argv).GetValueInt32()); }
+        finally { inFrame = false; }
+    }
+
+    /// <summary>Call a script function with string/number arguments (no drawing). Returns its result as a string.</summary>
+    public string Call(string function, params object[] args)
+    {
+        Own();
+        using var scope = new NodeEmbeddingNodeApiScope(runtime);
+        var argv = args.Select(Value).ToArray();
+        var r = JSValue.Global.CallMethod(function, argv);
+        return r.IsUndefined() || r.IsNull() ? null : (string)r.CoerceToString();
+    }
+
+    /// <summary>js/engine/import.cjs beside the app (Engine.Js content).</summary>
+    private static string ImportHelper => Path.Combine(AppContext.BaseDirectory, "js", "engine", "import.cjs");
+    private static string Js(string s) => System.Text.Json.JsonSerializer.Serialize(s, JsStringContext.Default.String);
+
+    private static JSValue Value(object x) => x switch
+    {
+        string s => (JSValue)s, int i => (JSValue)i, double d => (JSValue)d, float f => (JSValue)(double)f, bool v => (JSValue)v,
+        null => JSValue.Null, _ => throw new ArgumentException(x.GetType().Name),
+    };
+
+    /// <summary>Let libnode run due timers and promise jobs (once per frame).</summary>
+    public void RunEventLoop() { Own(); runtime.RunEventLoopNoWait(); }
+
+    // ---- input: DOM-shaped events from GameWindow values (no OS input synthesis) ----
+    /// <summary>A GameWindow pointer sample as pointerdown/pointermove/pointerup on the canvas (client pixels).</summary>
+    public bool Pointer(PointerSample sample)
+    {
+        var (type, button) = sample.Kind switch
+        {
+            PointerEventKind.Down => ("pointerdown", sample.Button),
+            PointerEventKind.Up => ("pointerup", sample.Button),
+            PointerEventKind.Move => ("pointermove", sample.Button),
+            _ => ("pointercancel", sample.Button),
+        };
+        var bit = button switch { PointerButton.Secondary => PointerButtons.Secondary, PointerButton.Middle => PointerButtons.Middle, _ => PointerButtons.Primary };
+        if (sample.Kind == PointerEventKind.Down) buttons |= bit;
+        else if (sample.Kind is PointerEventKind.Up) buttons &= ~bit;
+        else if (sample.Kind is PointerEventKind.Cancel or PointerEventKind.CancelAll) buttons = 0;
+        int domButton = sample.Kind == PointerEventKind.Move ? -1 : button switch { PointerButton.Secondary => 2, PointerButton.Middle => 1, _ => 0 };
+        return Dispatch(type, "canvas", $"{{\"clientX\":{F(sample.Position.X)},\"clientY\":{F(sample.Position.Y)},\"button\":{domButton},\"buttons\":{(int)buttons},\"pointerId\":1,\"pointerType\":\"mouse\"}}");
+    }
+    /// <summary>A GameWindow wheel delta (Windows units, 120 per notch, positive away from the user) as a DOM wheel event
+    /// (deltaMode 0, 100 pixels per notch, positive toward the user as browsers report it).</summary>
+    public bool Wheel(int windowsDelta, float clientX, float clientY)
+        => Dispatch("wheel", "canvas", $"{{\"deltaY\":{F(-windowsDelta * 100.0 / 120.0)},\"deltaMode\":0,\"clientX\":{F(clientX)},\"clientY\":{F(clientY)},\"buttons\":{(int)buttons}}}");
+    /// <summary>keydown / keyup on the document (key and code as the DOM names them).</summary>
+    public bool Key(bool down, string key, string code, bool repeat = false)
+        => Dispatch(down ? "keydown" : "keyup", "document", $"{{\"key\":{Q(key)},\"code\":{Q(code)},\"repeat\":{(repeat ? "true" : "false")}}}");
+    /// <summary>The window client size changed: innerWidth/innerHeight and a window 'resize' event.</summary>
+    public void Resize(int width, int height)
+    {
+        Own();
+        using var scope = new NodeEmbeddingNodeApiScope(runtime);
+        JSValue.Global["__dom"].CallMethod("resize", width, height);
+    }
+    /// <summary>The window client size changed (CSS pixels) together with window.devicePixelRatio, then a 'resize' event.</summary>
+    public void Resize(int width, int height, double devicePixelRatio)
+    {
+        Own();
+        using var scope = new NodeEmbeddingNodeApiScope(runtime);
+        JSValue.Global["__dom"].CallMethod("resize", width, height, devicePixelRatio);
+    }
+    private bool Dispatch(string type, string target, string json)
+    {
+        Own();
+        using var scope = new NodeEmbeddingNodeApiScope(runtime);
+        return (bool)JSValue.Global["__dom"].CallMethod("dispatch", type, target, json);
+    }
+    private static string F(double v) => v.ToString("R", CultureInfo.InvariantCulture);
+    private static string Q(string s)
+    {
+        var b = new StringBuilder("\"");
+        foreach (char c in s ?? "") { if (c is '"' or '\\') b.Append('\\'); b.Append(c); }
+        return b.Append('"').ToString();
+    }
+
+    private int NextPart()
+    {
+        part = (part + 1) % parts;
+        arenaUsed[part] = 0;
+        return part * partWords;
+    }
+    private WebGl2CommandFrame Take(int end)
+    {
+        int b = part * partWords;
+        if (end < b || end > b + partWords) throw new InvalidOperationException($"JS_RING_END end={end} part={part}");
+        // Words written after this point (between frames) start a new list, carried into the next frame.
+        var segments = overflow; overflow = [];
+        return new WebGl2CommandFrame
+        {
+            Words = ring.AsMemory(b, end - b), Overflow = segments, Arena = arenas[part].AsMemory(0, arenaUsed[part]),
+            Sequence = ++sequence,
+        };
+    }
+    private void Own()
+    {
+        if (Environment.CurrentManagedThreadId != owner) throw new InvalidOperationException("JS_HOST_THREAD");
+    }
+    public void Dispose()
+    {
+        runtime.Dispose();
+        platform.Dispose();
+    }
+    [Flags] private enum PointerButtons { Primary = 1, Secondary = 2, Middle = 4 }
+}
+
+[System.Text.Json.Serialization.JsonSerializable(typeof(string))]
+internal sealed partial class JsStringContext : System.Text.Json.Serialization.JsonSerializerContext { }
