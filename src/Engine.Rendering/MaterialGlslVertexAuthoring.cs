@@ -153,8 +153,16 @@ public static partial class MaterialShaderAuthoring
 
         const string entry = "[shader(\"vertex\")]\nfloat4 shadowMain(VertexInput i):SV_Position";
         int start = source.IndexOf(entry, StringComparison.Ordinal);
-        int end = start < 0 ? -1 : source.IndexOf('}', start);
-        if (end < 0) throw new RenderContractException("MATERIAL_WRAPPER_SOURCE");
+        // This generated wrapper can contain nested blocks (notably the vertex fault fallback).
+        int open = start < 0 ? -1 : source.IndexOf('{', start + entry.Length);
+        if (open < 0) throw new RenderContractException("MATERIAL_WRAPPER_SOURCE");
+        int end = open, depth = 1;
+        while (++end < source.Length)
+        {
+            if (source[end] == '{') depth++;
+            if (source[end] == '}' && --depth == 0) break;
+        }
+        if (depth != 0) throw new RenderContractException("MATERIAL_WRAPPER_SOURCE");
         string body = ThreeClipShadowBody(ShadowVertexBody(source), vertex, out string helpers);
         return source[..start] + helpers + entry + body + "return o.position;}"+ source[(end + 1)..];
     }

@@ -466,6 +466,7 @@ try{
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/standard-release-package.ps1') 'standard-release-package.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/release-game.ps1') 'release-game.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/standard-delivery.ps1') 'standard-delivery.ps1'
+    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/sdk-path.ps1') 'sdk-path.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/dotnet-host.ps1') 'dotnet-host.ps1'
     $downloads.packages=@($downloads.packages | Where-Object name -Match '^microsoft\.netcore\.')
     Write-SdkText 'build/framework-downloads.json' ($downloads | ConvertTo-Json -Depth 5)

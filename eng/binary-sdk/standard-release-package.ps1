@@ -1,8 +1,9 @@
 #Requires -Version 7.0
 param([Parameter(Mandatory)][string]$ProductDirectory,[Parameter(Mandatory)][string]$OutputZip)
+. (Join-Path $PSScriptRoot 'sdk-path.ps1')
 $ErrorActionPreference='Stop';$contextPath=$env:ENGINE_STANDARD_RELEASE_CONTEXT
 if(-not $contextPath -or -not(Test-Path -LiteralPath $contextPath)){throw 'DISTRIBUTION_DECLARATION: standard release context missing'}
-$c=Get-Content -LiteralPath $contextPath -Raw|ConvertFrom-Json;$product=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($ProductDirectory));$zip=[IO.Path]::GetFullPath($OutputZip)
+$c=Get-Content -LiteralPath $contextPath -Raw|ConvertFrom-Json;$product=[IO.Path]::TrimEndingDirectorySeparator((Resolve-SdkPath $ProductDirectory));$zip=Resolve-SdkPath $OutputZip
 if($product -ine $c.productDirectory){throw 'DISTRIBUTION_RECEIPT_PRODUCT'}
 . (Join-Path $PSScriptRoot 'distribution-product.ps1');. (Join-Path $PSScriptRoot 'standard-release-common.ps1')
 $attempt=Join-Path $c.evidenceDirectory ('package-'+[guid]::NewGuid().ToString('N'));[IO.Directory]::CreateDirectory($attempt)|Out-Null

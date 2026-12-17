@@ -5,11 +5,14 @@ param([Parameter(Mandatory)][string]$Project,[string]$SessionDirectory,[Paramete
       [ValidateSet('Fifo','Mailbox','Immediate')][string]$PresentMode,
       [ValidateSet('prepare-host','stop-prepared-host')][string]$PreparedHostAction,
       [ValidateRange(1,300)][int]$PreparedHostLifetime=120)
+. (Join-Path $PSScriptRoot 'sdk-path.ps1')
+if($SdkRoot){$SdkRoot=Resolve-SdkPath $SdkRoot}
+if($Dotnet -and $Dotnet -match '[\\/]'){$Dotnet=Resolve-SdkPath $Dotnet}
 $ErrorActionPreference='Stop'
-$sdk=[IO.Path]::GetFullPath($(if($SdkRoot){$SdkRoot}else{$PSScriptRoot}));$game=[IO.Path]::GetFullPath($Project);$session=if($SessionDirectory){[IO.Path]::GetFullPath($SessionDirectory)}
+$sdk=if($SdkRoot){$SdkRoot}else{$PSScriptRoot};$game=Resolve-SdkPath $Project;$session=if($SessionDirectory){(Resolve-SdkPath $SessionDirectory)}
 if(!$session -and !$PreparedHostAction){throw 'GAME_DEV_SESSION_DIRECTORY_REQUIRED'}
-$tools=if($DevToolsDirectory){[IO.Path]::GetFullPath($DevToolsDirectory)}else{Join-Path $sdk 'tools/skeleton-development'}
-$template=if($DevTemplateDirectory){[IO.Path]::GetFullPath($DevTemplateDirectory)}else{Join-Path $sdk 'templates/game-skeleton'}
+$tools=if($DevToolsDirectory){(Resolve-SdkPath $DevToolsDirectory)}else{Join-Path $sdk 'tools/skeleton-development'}
+$template=if($DevTemplateDirectory){(Resolve-SdkPath $DevTemplateDirectory)}else{Join-Path $sdk 'templates/game-skeleton'}
 if($SdkRoot -or $DevToolsDirectory -or $DevTemplateDirectory){
     $checkout=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
     if(-not (Test-Path -LiteralPath (Join-Path $checkout '.git'))){throw 'GAME_DEV_OVERRIDE_CHECKOUT_REQUIRED'}
@@ -334,7 +337,7 @@ function Invoke-ResidentBuild([string]$product,[bool]$hot){
     if(-not [IO.File]::Exists($serverDll)){return $false}
     if($script:buildServer -and $script:buildServer.HasExited){$script:buildServer.Dispose();$script:buildServer=$null}
     if(-not $script:buildServer -or $script:buildServer.HasExited){
-        $dotnetPath=if([IO.File]::Exists($Dotnet)){[IO.Path]::GetFullPath($Dotnet)}else{(Get-Command $Dotnet -CommandType Application -ErrorAction Stop).Source}
+        $dotnetPath=if([IO.File]::Exists($Dotnet)){(Resolve-SdkPath $Dotnet)}else{(Get-Command $Dotnet -CommandType Application -ErrorAction Stop).Source}
         $sdkDirectory=Join-Path ([IO.Path]::GetDirectoryName($dotnetPath)) 'sdk/10.0.403'
         if(-not [IO.File]::Exists((Join-Path $sdkDirectory 'MSBuild.dll'))){throw 'GAME_DEV_BUILD_SDK: fixed SDK 10.0.403 not found.'}
         $start=[Diagnostics.ProcessStartInfo]::new();$start.FileName=$dotnetPath;$start.UseShellExecute=$false;$start.CreateNoWindow=$true
@@ -802,6 +805,12 @@ try{
                 Write-Host ('GAME_DEV_RESULT '+(@{mode=$command.command;pid=$script:active.process.Id;pausedForMeasurement=$measurementPaused}|ConvertTo-Json -Compress));continue
             }
             if($measurementPaused){throw 'GAME_DEV_MEASUREMENT_PAUSED: use dev-game resume before drawing or changing the session.'}
+            if($command.command -ceq 'inspect'){
+                if(!$script:active.hot){throw 'THREE_INSPECT_PROFILE: use a current Windows game-three host.'}
+                [IO.File]::WriteAllText((Join-Path $script:active.control 'inspect.json'),($command|ConvertTo-Json -Compress))
+                $reply=@{mode='inspect';pid=$script:active.process.Id;payload=(Send-Host $script:active 'inspect-pixels' -RawJson)}
+                Write-Host ('GAME_DEV_RESULT '+($reply|ConvertTo-Json -Compress));continue
+            }
             if($command.command -ceq 'gui'){
                 if(!$script:active.hot){throw 'THREE_GUI_PROFILE: use a current Windows game-three host.'}
                 [IO.File]::WriteAllText((Join-Path $script:active.control 'gui.json'),($command|ConvertTo-Json -Compress))

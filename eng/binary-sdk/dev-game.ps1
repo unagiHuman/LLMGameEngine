@@ -1,14 +1,25 @@
 #Requires -Version 7.0
 [CmdletBinding()]
-param([Parameter(Position=0)][ValidateSet('start','update','iterate','status','stop','stats','pause','resume','gui','prepare-host','stop-prepared-host')][string]$Command,[string]$Project='.',[string]$SessionDirectory,[string]$Capture,[string]$View,[string[]]$Views,[string]$CaptureTicks,[switch]$Watch,[string]$AuthoringDirectory,[string]$Dotnet,[Nullable[long]]$FixedTick,
+param([Parameter(Position=0)][ValidateSet('start','update','iterate','status','stop','stats','pause','resume','gui','inspect','prepare-host','stop-prepared-host')][string]$Command,[string]$Project='.',[string]$SessionDirectory,[string]$Capture,[string]$View,[string[]]$Views,[string]$CaptureTicks,[switch]$Watch,[string]$AuthoringDirectory,[string]$Dotnet,[Nullable[long]]$FixedTick,
       [Parameter(Position=1)][string]$Argument,[Parameter(Position=2)][string]$Assignment,[ValidateRange(1,60)][int]$Seconds=5,
       [switch]$ProductPacing,[string]$ProductStatsLog,[ValidateSet('Ppm','Png')][string]$CaptureFormat,[switch]$RebuildScene,[switch]$WaitVerification,[string]$FixedView,
       [string]$SdkRoot,[string]$DevToolsDirectory,[string]$DevTemplateDirectory,
       [ValidateSet('Fifo','Mailbox','Immediate')][string]$PresentMode,
       [ValidateRange(1,300)][int]$PreparedHostLifetime=120,[switch]$Review,[switch]$NoReview,[string]$ReviewReference,
       [switch]$Summary,[switch]$Json,[switch]$NoWait,
-      [switch]$Sheet,[ValidateRange(1,16)][int]$SheetColumns,[ValidateRange(64,1920)][int]$SheetTileWidth,[string]$Crop)
+      [switch]$Sheet,[ValidateRange(1,16)][int]$SheetColumns,[ValidateRange(64,1920)][int]$SheetTileWidth,[string]$Crop,
+      [string[]]$Pixel)
+. (Join-Path $PSScriptRoot 'sdk-path.ps1')
+if($SdkRoot){$SdkRoot=Resolve-SdkPath $SdkRoot}
+if($DevToolsDirectory){$DevToolsDirectory=Resolve-SdkPath $DevToolsDirectory}
+if($DevTemplateDirectory){$DevTemplateDirectory=Resolve-SdkPath $DevTemplateDirectory}
+if($Dotnet -and $Dotnet -match '[\\/]'){$Dotnet=Resolve-SdkPath $Dotnet}
 $ErrorActionPreference='Stop'
+if($Command -eq 'inspect'){
+    if($Capture -or ($Pixel -join ',') -cnotmatch '\A[0-9]{1,6},[0-9]{1,6}(;[0-9]{1,6},[0-9]{1,6}){0,7}\z'){
+        throw "THREE_INSPECT_PIXEL: inspect -Pixel 'x,y[;x,y...]' [-View name] (1–8 points)."
+    }
+}elseif($PSBoundParameters.ContainsKey('Pixel')){throw 'THREE_INSPECT_PIXEL: -Pixel requires inspect.'}
 if($Command -eq 'gui'){
     if($Argument -cnotin 'list','set','export' -or $PSBoundParameters.ContainsKey('Seconds') -or $View -or
        ($Argument -ceq 'set' -and (!$Assignment -or $Assignment.IndexOf('=') -lt 1)) -or
@@ -64,8 +75,9 @@ if($preparedAction -and ($SessionDirectory -or $SdkRoot -or $DevToolsDirectory -
 }
 if($Command -and !$preparedAction){
     $forward=@{Action=$Command.ToLowerInvariant();SessionDirectory=$SessionDirectory}
-    if(!$iterate -or $PSBoundParameters.ContainsKey('Project')){$forward.Project=$Project}
+    if($PSBoundParameters.ContainsKey('Project')){$forward.Project=$Project}
     if($Command -ceq 'stats'){$forward.Seconds=$Seconds}
+    if($Command -eq 'inspect'){$forward.Pixel=$Pixel -join ','}
     if($Command -eq 'gui'){$forward.GuiOperation=$Argument;$forward.GuiAssignment=$Assignment}
     foreach($name in @('Capture','View','CaptureTicks','Watch','AuthoringDirectory','Dotnet','FixedTick','FixedView','SdkRoot','DevToolsDirectory','DevTemplateDirectory','ProductPacing','ProductStatsLog','CaptureFormat','RebuildScene','PresentMode')){if($PSBoundParameters.ContainsKey($name)){$forward[$name]=Get-Variable -Name $name -ValueOnly}}
     if($Views){$forward.Views=$Views -join ','}
@@ -82,7 +94,7 @@ if($Command -and !$preparedAction){
     exit $LASTEXITCODE
 }
 if([Console]::IsOutputRedirected){[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)}
-$sdk=[IO.Path]::GetFullPath($(if($SdkRoot){$SdkRoot}else{$PSScriptRoot}));$game=[IO.Path]::GetFullPath($Project);$session=if($SessionDirectory){[IO.Path]::GetFullPath($SessionDirectory)}
+$sdk=if($SdkRoot){$SdkRoot}else{$PSScriptRoot};$game=Resolve-SdkPath $Project;$session=if($SessionDirectory){(Resolve-SdkPath $SessionDirectory)}
 $policyPath=Join-Path $sdk 'dev-session-policy.json';$coldRestart=[IO.File]::Exists($policyPath)
 if($coldRestart){$policy=Get-Content -LiteralPath $policyPath -Raw|ConvertFrom-Json -AsHashtable;if($policy.Count -ne 1 -or -not $policy.ContainsKey('inPlaceSwap') -or $policy.inPlaceSwap -isnot [bool] -or $policy.inPlaceSwap){throw 'SDK_DEV_POLICY_INVALID'}}
 if($SdkRoot -or $DevToolsDirectory -or $DevTemplateDirectory){
@@ -90,7 +102,7 @@ if($SdkRoot -or $DevToolsDirectory -or $DevTemplateDirectory){
     $checkout=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
     if(-not (Test-Path -LiteralPath (Join-Path $checkout '.git'))){throw 'GAME_DEV_OVERRIDE_CHECKOUT_REQUIRED'}
     $expectedTemplate=[IO.Path]::GetFullPath((Join-Path $checkout 'assets/templates/game-skeleton'))
-    if($DevTemplateDirectory -and [IO.Path]::GetFullPath($DevTemplateDirectory) -ine $expectedTemplate){throw 'GAME_DEV_OVERRIDE_TEMPLATE'}
+    if($DevTemplateDirectory -and $DevTemplateDirectory -ine $expectedTemplate){throw 'GAME_DEV_OVERRIDE_TEMPLATE'}
     if($DevToolsDirectory){
         foreach($name in @('dev-skeleton-host.cs','dev-skeleton-rules.cs','dev-skeleton-shaders.cs')){
             if((Get-FileHash -LiteralPath (Join-Path $DevToolsDirectory $name) -Algorithm SHA256).Hash -cne (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $name) -Algorithm SHA256).Hash){throw "GAME_DEV_OVERRIDE_TOOLS: $name"}
@@ -99,7 +111,7 @@ if($SdkRoot -or $DevToolsDirectory -or $DevTemplateDirectory){
 }
 if($session -and (Test-Path -LiteralPath $session)){throw 'GAME_DEV_SESSION_EXISTS: choose a new session directory.'}
 if($session){foreach($boundary in @($sdk,$game)){if($session -ieq $boundary -or $session.StartsWith($boundary+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase) -or $boundary.StartsWith($session+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'GAME_DEV_SESSION_OVERLAP'}}}
-if($AuthoringDirectory){$AuthoringDirectory=[IO.Path]::GetFullPath($AuthoringDirectory)}
+if($AuthoringDirectory){$AuthoringDirectory=Resolve-SdkPath $AuthoringDirectory}
 if(-not $Dotnet){. (Join-Path $sdk 'dotnet-host.ps1');$Dotnet=Resolve-BinarySdkDotnet -SdkRoot $sdk}
 . (Join-Path $sdk 'game-product.ps1')
 $manifest=Get-Content -LiteralPath (Join-Path $game 'game-sdk-manifest.json') -Raw|ConvertFrom-Json
@@ -122,8 +134,8 @@ if($manifest.templateId -ceq 'game-skeleton-v1'){
         if($ProductPacing){$devArgs+='-ProductPacing'}
         if($PresentMode){$devArgs+=@('-PresentMode',$PresentMode)}
         if($SdkRoot){$devArgs+=@('-SdkRoot',$sdk)}
-        if($DevToolsDirectory){$devArgs+=@('-DevToolsDirectory',[IO.Path]::GetFullPath($DevToolsDirectory))}
-        if($DevTemplateDirectory){$devArgs+=@('-DevTemplateDirectory',[IO.Path]::GetFullPath($DevTemplateDirectory))}
+        if($DevToolsDirectory){$devArgs+=@('-DevToolsDirectory',$DevToolsDirectory)}
+        if($DevTemplateDirectory){$devArgs+=@('-DevTemplateDirectory',$DevTemplateDirectory)}
         $scriptArgumentsJson=ConvertTo-Json -InputObject $devArgs -Compress
         & $verify -Project $game -Script $hostScript -ScriptArgumentsJson $scriptArgumentsJson -Dotnet $Dotnet
     }else{

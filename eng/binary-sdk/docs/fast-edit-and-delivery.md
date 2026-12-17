@@ -11,6 +11,8 @@ $sdk = (Get-Content ./sdk-path.txt -Raw).Trim()
 & "$sdk/release-game.ps1" -Project . -Deliver deliverables
 ~~~
 
+Relative project and output paths use the current PowerShell location, including after `Set-Location`. In this example, `deliverables` is inside the current game directory.
+
 The command builds or reuses NativeAOT, stages a clean product, checks every file and launches the product once with `--stats`. The default is `-Stats 1` (30 seconds on view 1). Choose another view with `-Stats side`. The summary reports GPU frame time (mean and p95, or `n/a` when unavailable) and FPS from measured frames divided by elapsed seconds. See `stats.txt` for the raw output. A failed launch, missing Present or incomplete measurement stops replacement.
 
 Use `-Stats 0` to replace timing with one short product capture. Use `-LaunchCheck` to include the capture alongside timing. The capture uses view 1 at the first `-CaptureSeconds` value (default 0). Specifying `-CheckView side` also enables this check. A matching fixed development image must agree byte for byte. If none exists, a successful capture suffices.
@@ -45,7 +47,9 @@ The two `Look` PNGs are full frames from the same capture. With matching views, 
 
 Below the paths, check the most changed 384×384 area (smaller on small images), before on the left and after on the right. Coordinates start at the top left. The sheet and its diff give context. Use `-Json` for `look` and `nativeChange`, `-NoReview` for the sheet alone or `-Review` for full per-view reviews.
 
-Files go under `<session>.commands` unless you specify a new `-Capture` directory. A rejected edit leaves the accepted version running. Use a fresh session path after stopping. `-FixedTick` and `-PresentMode Immediate` configure a new session.
+Files go under `<session>.commands` unless you specify a new `-Capture` directory. A rejected edit leaves the accepted version running. After a failed start or a stop, `iterate` and `update` restart the recorded project at the same session path. Earlier captures remain available. The new host starts at the original fixed tick if one was set. `-FixedTick` and `-PresentMode Immediate` configure a new session.
+
+Starting another interactive session for the same project with the same SDK stops the previous host. Other projects and temporary delivery sessions are independent. The supervisor shuts down its host if the session workspace or its `.commands` directory disappears for 15 seconds.
 
 To run the steps separately, `start` waits for the host by default, `-NoWait` returns during startup, and `update` waits for readiness before applying edits and capturing.
 
@@ -276,6 +280,13 @@ The simulation ticks at 64 Hz. To author the capture for a 60 Hz scene clock, de
 Closing the product window before the final requested shot exits with code 1 and `GAME_CAPTURE_INCOMPLETE`. Keep the window open until capture finishes. A partial batch can contain earlier shots, so retry with a new destination.
 
 Product stats prefer Immediate and fall back to Fifo if the surface does not support it. Set `--present fifo|mailbox|immediate` to select an exact mode, `--fps-cap off|display|<Hz>` to control the cap, and `--gpu1` or `--gpu2` to select the existing presenter. HDR and authored shader products require GPU1. The usual window and capture default is Fifo with no extra cap. The authored DisplaySrgb `GameShell.AuthorRenderScale` can still reconstruct a smaller internal render into the selected output.
+
+## Inspect a pixel
+<!-- Search terms: dev-game inspect; inspect pixel; pixel source; object ID; world position; 画素; 描画元 -->
+
+`dev-game.ps1 inspect -SessionDirectory $session -Pixel '480,270;500,300' [-View name]` returns one Windows game-three frame at the session tick. Each of 1–8 output coordinates (top left is 0,0) has a short summary and JSON. `-Json` returns JSON alone and `-Summary` returns text alone.
+
+The last main raster ID identifies the object (name or type and scene index), material, shader and vertex count. Depth is in [0,1]. World coordinates come from inverse camera projection. The inclusive rectangle, pixel count and world bounds cover matching raster pixels across the object's instances. The result includes output and raster sizes and later fullscreen pass IDs. Missing IDs and unavailable positions are null. Transparent, UI and post contributions at the final pixel are unknown.
 
 ## Inspect captures
 <!-- Search terms: capture-image; capture png; crop screenshot; zoom capture; image diff; frame difference; compare screenshots; screenshot review; compare with reference; color check; capture review -->

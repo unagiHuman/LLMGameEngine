@@ -8,11 +8,12 @@ param(
     [switch]$Zip,[switch]$FullCheck,[switch]$ProductCaptures,[string]$CheckView='1',
     [ValidateRange(1,64)][int]$CaptureTicksPerSecond,[switch]$LaunchCheck
 )
+. (Join-Path $PSScriptRoot 'sdk-path.ps1')
 $ErrorActionPreference='Stop'
 function Invoke-StandardRelease([string]$OutputDirectory,[string]$ProductDirectory,[bool]$CreateArchive){
-$ErrorActionPreference='Stop';$sdk=[IO.Path]::GetFullPath($PSScriptRoot);$project=[IO.Path]::GetFullPath($Project);$game=if([IO.Directory]::Exists($project)){$project}else{[IO.Path]::GetDirectoryName($project)};$output=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($OutputDirectory))
+$ErrorActionPreference='Stop';$sdk=[IO.Path]::GetFullPath($PSScriptRoot);$project=Resolve-SdkPath $Project;$game=if([IO.Directory]::Exists($project)){$project}else{[IO.Path]::GetDirectoryName($project)};$output=[IO.Path]::TrimEndingDirectorySeparator((Resolve-SdkPath $OutputDirectory))
 if(Test-Path -LiteralPath $output){throw 'DISTRIBUTION_OUTPUT_EXISTS'}
-foreach($boundary in @($sdk,$game)+$(if($ProductDirectory){@([IO.Path]::GetFullPath($ProductDirectory))}else{@()})){
+foreach($boundary in @($sdk,$game)+$(if($ProductDirectory){@((Resolve-SdkPath $ProductDirectory))}else{@()})){
     if($boundary -ieq $game -and [IO.Path]::GetRelativePath($game,$output).Replace('\','/') -cmatch '^\.runs/d-[a-f0-9]{12}/release$'){continue}
     if($output -ieq $boundary -or $output.StartsWith($boundary+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase) -or $boundary.StartsWith($output+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'DISTRIBUTION_OUTPUT_EXISTS: output overlaps source, SDK or product'}
 }
@@ -38,14 +39,14 @@ try{
 
  if($manifest.gameName -cnotmatch '^[A-Za-z][A-Za-z0-9_]{0,63}$'){throw 'DISTRIBUTION_DECLARATION: invalid game name'}
  if(-not $Declaration){$candidate=Join-Path $game 'distribution-validation.json';if(Test-Path -LiteralPath $candidate){$Declaration=$candidate}}
- if($Declaration){$Declaration=[IO.Path]::GetFullPath($Declaration)}
+ if($Declaration){$Declaration=Resolve-SdkPath $Declaration}
  $decl=Read-StandardDeclaration $Declaration $manifest.templateId
- if($Hook){$Hook=[IO.Path]::GetFullPath($Hook);if(-not(Test-Path -LiteralPath $Hook -PathType Leaf) -or [IO.Path]::GetExtension($Hook) -ine '.ps1'){throw 'DISTRIBUTION_DECLARATION: invalid hook'}}
+ if($Hook){$Hook=Resolve-SdkPath $Hook;if(-not(Test-Path -LiteralPath $Hook -PathType Leaf) -or [IO.Path]::GetExtension($Hook) -ine '.ps1'){throw 'DISTRIBUTION_DECLARATION: invalid hook'}}
  Mark 'declaration';$result.stage='build'
  if(-not $ProductDirectory){
   $product=Join-Path $output 'product';$build=@{Project=$game;Runtime='NativeAOT';OutputDirectory=$product};if($Dotnet){$build.Dotnet=$Dotnet}
   & (Join-Path $sdk 'build-game.ps1') @build;if($LASTEXITCODE -ne 0){throw 'DISTRIBUTION_BUILD_FAILED'}
- }else{$product=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($ProductDirectory))}
+ }else{$product=[IO.Path]::TrimEndingDirectorySeparator((Resolve-SdkPath $ProductDirectory))}
  $skeleton=$manifest.templateId -ceq 'game-skeleton-v1'
  if($skeleton){Add-SkeletonRuntimeShaders $sdk $product $manifest.binarySdk.manifestSha256 $false}
  $sdkFiles=@($decl.sdkFiles|Where-Object {$_})

@@ -4,6 +4,7 @@ param([string]$Project='.',[ValidateSet('CoreCLR','NativeAOT')][string]$Runtime=
       [switch]$Smoke,[ValidateRange(1,4096)][int]$Frames=120,[string]$Keys='',
       [string]$ProductDirectory,[string]$OutputDirectory,[string]$Dotnet,[string]$Script,
       [switch]$AsLaunched,[string[]]$ProductArguments,[string]$Launcher)
+. (Join-Path $PSScriptRoot 'sdk-path.ps1')
 $ErrorActionPreference='Stop'
 # Keep dotnet first-run from appending <DOTNET_CLI_HOME>\.dotnet\tools to the user PATH (per-task homes bloat it past 32K chars).
 $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
@@ -28,7 +29,7 @@ trap {
     exit $runFailureExit
 }
 $sdk=[IO.Path]::GetFullPath($PSScriptRoot)
-$projectPath=[IO.Path]::GetFullPath($Project)
+$projectPath=Resolve-SdkPath $Project
 $game=if([IO.Directory]::Exists($projectPath)){$projectPath}else{[IO.Path]::GetDirectoryName($projectPath)}
 $manifest=Get-Content -Raw -LiteralPath (Join-Path $game 'game-sdk-manifest.json') | ConvertFrom-Json
 if(-not $manifest.binarySdk -or [IO.Path]::GetFullPath((Join-Path $game $manifest.binarySdk.sdkRoot)) -ine $sdk){throw 'GAME_RUN_BINDING: select the SDK pinned by the game.'}
@@ -42,13 +43,13 @@ if($Script){
     if($Smoke -or $Keys){throw 'GAME_SCRIPT_MODE: -Script is separate from -Smoke/-Keys.'}
     if(-not $IsWindows){throw 'GAME_SCRIPT_WINDOWS_ONLY'}
     . (Join-Path $sdk 'window-script.ps1')
-    $inputScript=Read-WindowInputScript ([IO.Path]::GetFullPath($Script))
+    $inputScript=Read-WindowInputScript ((Resolve-SdkPath $Script))
 }
 if($Keys -and -not $Smoke){throw 'GAME_RUN_KEYS: -Keys requires -Smoke'}
 # Establish a new wrapper receipt before Build/host launch; child .smoke.json remains unchanged.
 if(-not $OutputDirectory){$OutputDirectory=Join-Path ([IO.Path]::GetDirectoryName($game)) ('.runs/'+$manifest.gameName+'/'+[Guid]::NewGuid().ToString('N'))}
-$output=[IO.Path]::GetFullPath($OutputDirectory)
-foreach($boundary in @($sdk,$game)+$(if($ProductDirectory){@([IO.Path]::GetFullPath($ProductDirectory))}else{@()})){
+$output=Resolve-SdkPath $OutputDirectory
+foreach($boundary in @($sdk,$game)+$(if($ProductDirectory){@((Resolve-SdkPath $ProductDirectory))}else{@()})){
     if($output -ieq $boundary -or $output.StartsWith($boundary+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase) -or $boundary.StartsWith($output+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'GAME_RUN_OUTPUT: run output must not overlap SDK, game or products.'}
 }
 foreach($artifact in @($output,$output+'.run.json',$output+'.smoke.json',$output+'.smoke.json.progress.json',$output+'.stdout.log',$output+'.stderr.log',$output+'.build.log')){
@@ -63,7 +64,7 @@ $runState=[ordered]@{schemaVersion=1;status='running';stage='Preflight';project=
 Write-GameRunReceipt
 
 if(-not $Dotnet){. (Join-Path $sdk 'dotnet-host.ps1');$Dotnet=Resolve-BinarySdkDotnet -SdkRoot $sdk}
-$Dotnet=[IO.Path]::GetFullPath($Dotnet)
+$Dotnet=Resolve-SdkPath $Dotnet
 Push-Location -LiteralPath $sdk
 try{if((& $Dotnet --version) -cne "10.0.403" -or $LASTEXITCODE -ne 0){throw "GAME_RUN_DOTNET: use the fixed .NET 10.0.403 host via -Dotnet <dotnet.exe>; PATH dotnet is incompatible."}}finally{Pop-Location}
 $profile=$manifest.binarySdk.profileId
@@ -93,11 +94,11 @@ if(-not $ProductDirectory){
     if($LASTEXITCODE -ne 0){$runFailureExit=$LASTEXITCODE;throw "GAME_RUN_BUILD_FAILED: exit=$LASTEXITCODE; rebuild: $rebuildCommand; see $output.build.log"}
 }
 $runState.stage='ProductValidation'
-$ProductDirectory=[IO.Path]::GetFullPath($ProductDirectory)
+$ProductDirectory=Resolve-SdkPath $ProductDirectory
 $runState.productDirectory=$ProductDirectory;Write-GameRunReceipt
 if($Launcher){
     try{
-        $launcherPath=if([IO.Path]::IsPathRooted($Launcher)){[IO.Path]::GetFullPath($Launcher)}else{[IO.Path]::GetFullPath($Launcher,$ProductDirectory)}
+        $launcherPath=if([IO.Path]::IsPathRooted($Launcher)){(Resolve-SdkPath $Launcher)}else{[IO.Path]::GetFullPath($Launcher,$ProductDirectory)}
         $prefix=$ProductDirectory.TrimEnd([IO.Path]::DirectorySeparatorChar,[IO.Path]::AltDirectorySeparatorChar)+[IO.Path]::DirectorySeparatorChar
         if(-not $launcherPath.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase) -or -not [IO.File]::Exists($launcherPath) -or [IO.Path]::GetExtension($launcherPath) -notin @('.exe','.cmd')){throw 'invalid path or extension'}
         # Resolve each component, including junctions; the final target must remain inside the product.
@@ -132,7 +133,7 @@ foreach($file in $product.files){
 & $Dotnet (Join-Path $sdk 'tools/generator/Engine.Gameplay.SdkGenerator.dll') --verify-binary-sdk $sdk --profile $profile --manifest-sha256 $manifest.binarySdk.manifestSha256
 if($LASTEXITCODE -ne 0){$runFailureExit=$LASTEXITCODE;throw "GAME_RUN_SDK_FAILED: verification exit=$LASTEXITCODE"}
 if(-not $OutputDirectory){$OutputDirectory=Join-Path ([IO.Path]::GetDirectoryName($game)) ('.runs/'+$manifest.gameName+'/'+[Guid]::NewGuid().ToString('N'))}
-$output=[IO.Path]::GetFullPath($OutputDirectory)
+$output=Resolve-SdkPath $OutputDirectory
 foreach($boundary in @($sdk,$game,$ProductDirectory)){
     if($output -ieq $boundary -or $output.StartsWith($boundary+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase) -or $boundary.StartsWith($output+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'GAME_RUN_OUTPUT: run output must not overlap SDK, game or products.'}
 }

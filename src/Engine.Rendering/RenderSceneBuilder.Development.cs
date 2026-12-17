@@ -4,6 +4,7 @@ namespace Engine.Rendering;
 public sealed partial class RenderSceneBuilder
 {
     public Engine.Three.DevelopmentGui? SceneGui { get; internal set; }
+    internal Engine.Three.THREE.WebGLRenderer? DevelopmentScene { get; set; }
 
     public sealed record DevelopmentReuse(int Meshes, int Materials, int Textures, int Instances, long ComparedBytes);
 

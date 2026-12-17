@@ -1124,6 +1124,10 @@ public sealed unsafe partial class ForwardRenderer
         ulong diagnosticBytes=0;
         if(diagnostics)
         {
+#if SHADER_DEVELOPMENT_WORKER
+            // Keep the camera that actually went to the rasterizer, including any temporal jitter.
+            _diagnosticCamera = input.Scene.Camera;
+#endif
             int pixels=checked(s.RenderWidth*s.RenderHeight);diagnosticBytes=(ulong)pixels*(DepthBytes+4)+(ulong)shadowSize*shadowSize*DepthBytes;
             byte[] raw=Readback(diagnosticBytes);_pipelineDepth=Depth(raw.AsSpan(0,pixels*(int)DepthBytes));_pipelineIds=new uint[pixels];
             int idOffset=pixels*(int)DepthBytes;for(int i=0;i<pixels;i++)_pipelineIds[i]=BinaryPrimitives.ReadUInt32LittleEndian(raw.AsSpan(idOffset+i*4,4));

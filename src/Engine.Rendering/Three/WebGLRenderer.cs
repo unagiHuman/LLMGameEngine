@@ -409,6 +409,9 @@ public static partial class THREE
             afterInitialCube = false;
             if (initialized) RecordRebuild("the skeleton created another scene owner");
             initialized = true;
+#if SHADER_DEVELOPMENT_WORKER
+            builder.DevelopmentScene = this;
+#endif
             return DrawCamera(mainDraw);
         }
 

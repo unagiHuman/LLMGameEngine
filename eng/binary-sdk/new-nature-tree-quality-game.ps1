@@ -1,6 +1,7 @@
 #Requires -Version 7.0
 [CmdletBinding()]param([string]$Name='SurfaceGame',[Parameter(Mandatory)][string]$OutputDirectory,[string]$Dotnet)
-$ErrorActionPreference='Stop';$taskSdk=[IO.Path]::GetFullPath($PSScriptRoot);$taskGame=[IO.Path]::GetFullPath($OutputDirectory)
+. (Join-Path $PSScriptRoot 'sdk-path.ps1')
+$ErrorActionPreference='Stop';$taskSdk=[IO.Path]::GetFullPath($PSScriptRoot);$taskGame=Resolve-SdkPath $OutputDirectory
 $taskArgs=@{Template='browser-surface';Name=$Name;OutputDirectory=$taskGame};if($Dotnet){$taskArgs.Dotnet=$Dotnet}
 & (Join-Path $taskSdk 'new-game.ps1') @taskArgs
 if($LASTEXITCODE-ne0){throw 'Base game generation failed'}

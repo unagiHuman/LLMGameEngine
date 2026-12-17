@@ -1,7 +1,8 @@
 #Requires -Version 7.0
 [CmdletBinding()]param([string]$Name='SurfaceGame',[Parameter(Mandatory)][string]$OutputDirectory,[string]$Dotnet)
+. (Join-Path $PSScriptRoot 'sdk-path.ps1')
 $ErrorActionPreference='Stop'
-$taskSdk=[IO.Path]::GetFullPath($PSScriptRoot);$taskGame=[IO.Path]::GetFullPath($OutputDirectory)
+$taskSdk=[IO.Path]::GetFullPath($PSScriptRoot);$taskGame=Resolve-SdkPath $OutputDirectory
 $taskArguments=@{Template='browser-surface';Name=$Name;OutputDirectory=$taskGame}
 if($Dotnet){$taskArguments.Dotnet=$Dotnet}
 & (Join-Path $taskSdk 'new-game.ps1') @taskArguments
