@@ -311,12 +311,15 @@ public sealed partial class RigidDynamicsWorld
             if (_convergedBoxPosition16Enabled) convergedBoxPositionIterations += positionIterations;
             timing?.Boundary(StepTimingPhase.Position);
             if(activity is not null || JointCcdProfile || _jointTypesProfileEnabled || _discreteJointPosition64Enabled)RefreshActivityLimits(candidate,states);
-            var refreshed = new List<PersistentContact>();
-            var solvedIdentity = new RigidContactIdentityLookup(solved);
-            foreach (var c in ContactsFor(candidate))
+            var refreshed = new List<PersistentContact>(solved.Length);
+            var current = ContactsFor(candidate);
+            var solvedIdentity = SameUniqueContactOrder(solved, current) ? null : new RigidContactIdentityLookup(solved);
+            int ordinal = -1;
+            foreach (var c in current)
             {
                 var a = Read(candidate, c.BodyA); var b = Read(candidate, c.BodyB);
-                for (int solvedIndex = solvedIdentity.First(c); solvedIndex >= 0; solvedIndex = solvedIdentity.Next(solvedIndex))
+                ordinal++;
+                for (int solvedIndex = solvedIdentity?.First(c) ?? ordinal; solvedIndex >= 0; solvedIndex = solvedIdentity?.Next(solvedIndex) ?? -1)
                 {
                     var p = solved[solvedIndex];
                     if (Compatible(p, c, a, b) && (p.NormalImpulseRaw > 0 || p.TangentImpulse != default))
@@ -668,6 +671,7 @@ public sealed partial class RigidDynamicsWorld
         // transpose: every signed polynomial and nearest-even result agrees.
         var inverse = body.State.Orientation.Conjugate();
         var relative = point - body.State.Position;
+        if (inverse == PhysicsQuaternion.Identity) return relative;
         return !RigidSolverPreparationPolicy.Legacy && body.Geometry is { } geometry
             ? geometry.MatrixForOrientation(body.State.Orientation).Transpose().Transform(relative)
             : inverse.Rotate(relative);
@@ -754,12 +758,29 @@ public sealed partial class RigidDynamicsWorld
         }
         return count;
     }
+    // Contact arrays are sorted by full identity. When every key matches
+    // exactly once, ordinal lookup is the same as building singleton chains.
+    private static bool SameUniqueContactOrder(PersistentContact[] cache, RigidContact[] contacts)
+    {
+        if (cache.Length != contacts.Length) return false;
+        for (int i = 0; i < cache.Length; i++)
+        {
+            if (!Same(cache[i], contacts[i])) return false;
+            if (i == 0) continue;
+            var a = contacts[i - 1]; var b = contacts[i];
+            if ((a.BodyA, a.BodyB, a.ChildA, a.ChildB, a.FeatureId)
+                .CompareTo((b.BodyA, b.BodyB, b.ChildA, b.ChildB, b.FeatureId)) >= 0) return false;
+        }
+        return true;
+    }
+
     private void ValidateState(ContactBody[] bodies, PersistentContact[] cache, JointState[] states)
     {
         foreach (var b in bodies) RigidContactSolver.Validate(b);
         if (cache.Length > ContactCacheCapacity || states.Length != _joints.Length) throw new RigidBodyException("DYNAMICS_STATE_COUNT");
         var geometry = ContactsFor(bodies); (uint, uint, uint, uint, ulong)? previous = null;
-        var geometryIdentity = new RigidContactIdentityLookup(geometry);
+        var geometryIdentity = cache.Length == 0 || SameUniqueContactOrder(cache, geometry) ? null : new RigidContactIdentityLookup(geometry);
+        int ordinal = 0;
         foreach (var p in cache)
         {
             var key = (p.BodyA, p.BodyB, p.ChildA, p.ChildB, p.FeatureId);
@@ -768,7 +789,7 @@ public sealed partial class RigidDynamicsWorld
             DynamicsMath.Bound(p.TangentImpulse, 512 * S);
             if (Math.Abs(PhysicsVector3.Dot(p.TangentImpulse, p.Normal).Raw) > 64 || p.TangentImpulse.LengthRaw() > (Fix64.FromRaw(p.NormalImpulseRaw) * Fix64.FromRaw(ResolveContactMaterial(p.BodyA, p.BodyB).StaticFrictionRaw)).Raw + 64)
                 throw new RigidBodyException("DYNAMICS_CACHE_FRICTION");
-            var matching = geometryIdentity.Matching(p);
+            var matching = geometryIdentity?.Matching(p) ?? (Count: 1, First: ordinal++);
             if (matching.Count != 1) throw new RigidBodyException("DYNAMICS_CACHE_GEOMETRY"); var c = geometry[matching.First];
             if (p.Normal != c.Normal || (p.LocalAnchorA - Local(Read(bodies, c.BodyA), c.Point)).LengthRaw() > 64 || (p.LocalAnchorB - Local(Read(bodies, c.BodyB), c.Point)).LengthRaw() > 64)
                 throw new RigidBodyException("DYNAMICS_CACHE_GEOMETRY");

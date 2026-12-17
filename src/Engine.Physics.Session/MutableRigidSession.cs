@@ -345,11 +345,13 @@ public sealed partial class MutableRigidSession
         if (physics.ContinuousBodies.Length != 0 || physics.KinematicProfile
             || physics.SleepConfiguration is not null || physics.Meshes.Length != 0
             || bodies.Any(body => !InitialCreationPrimitive(body))
-            || physics.Tick != 0 && !CanBatchPrimitiveBoundary(physics, bodies)) return false;
+            || physics.Tick != 0 && !CanBatchPrimitiveBoundary(physics, bodies, adding: true)) return false;
         var additions = new BodyTopologyAddition[end - begin];
         for (int i = begin; i < end; i++)
         {
             additions[i - begin] = BodyAddition(_pending[i]);
+            if (physics.Tick != 0 && (additions[i - begin].Body.Geometry is not null || additions[i - begin].Filter is not null)
+                && physics.ContactCache.Length != 0) return false;
             if (additions[i - begin].Continuous || additions[i - begin].Body.IsKinematic
                 || !InitialCreationPrimitive(additions[i - begin].Body)
                 || physics.Tick != 0 && additions[i - begin].Filter is { IsTrigger: true }) return false;
@@ -359,7 +361,7 @@ public sealed partial class MutableRigidSession
             // Add-only capacity is monotonic. WithBodyChanges rejects all BodyId
             // conflicts; CreateEntities checks UUID/reference lifetime in order.
             // Their candidates remain private until both complete checks pass.
-            var changed = physics.WithBodyChanges(additions, []);
+            var changed = physics.WithSessionBodyChanges(additions, []);
             if (changed.TriggerEvents.Length != 0) return false;
             var mirror = new PhysicsMirror(changed.World);
             var entities = Enumerable.Range(begin, end - begin).Select(i => RootEntity(_pending[i].Ecs.Entity!.Id,
@@ -394,7 +396,7 @@ public sealed partial class MutableRigidSession
             }
             // Both trials remain private. Any duplicate, stale generation, last
             // Body removal or later error returns to the original FIFO boundaries.
-            var changed = physics.WithBodyChanges([], removed);
+            var changed = physics.WithSessionBodyChanges([], removed);
             if (changed.TriggerEvents.Length != 0) return false;
             var trialEcs = ecs.Fork(); trialEcs.DestroyEntities(handles);
             ecs = trialEcs; physics = changed.World; return true;
@@ -402,10 +404,15 @@ public sealed partial class MutableRigidSession
         catch (Exception failure) when (failure is EcsException or RigidBodyException or ArithmeticException)
         { return false; }
     }
-    private static bool CanBatchPrimitiveBoundary(RigidDynamicsWorld physics, ContactBody[] bodies)
+    private static bool CanBatchPrimitiveBoundary(RigidDynamicsWorld physics, ContactBody[] bodies, bool adding = false)
         => physics.ScaleProfileEnabled && physics.ContinuousBodies.Length == 0 && !physics.KinematicProfile
             && physics.PendingKinematicTargets.Length == 0 && physics.SleepConfiguration is null && physics.Meshes.Length == 0
-            && physics.Joints.Length == 0 && physics.JointStates.Length == 0 && physics.ContactCache.Length == 0
+            && physics.Joints.Length == 0 && physics.JointStates.Length == 0
+            // Adding a new ID cannot remove or modify a surviving pair's
+            // contact feature in this flat unfiltered world. Counts only
+            // grow; a failed trial still takes the original FIFO path.
+            && (physics.ContactCache.Length == 0 || adding && physics.LargeScaleProfileEnabled &&
+                physics.CollisionConfiguration is null && !physics.MaterialProfileEnabled && bodies.All(b => b.Geometry is null))
             && physics.TriggerPairs.Length == 0 && !physics.ContactManifoldCcdProfile && !physics.StabilizationV19Enabled
             && physics.CollisionConfiguration?.Filters.Any(filter => filter.IsTrigger) != true
             && bodies.All(InitialCreationPrimitive);

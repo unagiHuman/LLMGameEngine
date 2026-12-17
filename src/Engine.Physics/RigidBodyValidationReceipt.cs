@@ -29,8 +29,21 @@ internal sealed class RigidBodyValidationReceipt : IDisposable
     internal static RigidBodyValidationReceipt Begin(int capacity) => new(capacity);
 
     internal bool TryReuse(ContactBody body, bool validateAngularSpeed)
-        => _bodies.TryGetValue(body.State.Definition.Id, out var entry)
-            && Same(entry.Body, body) && (!validateAngularSpeed || entry.AngularSpeedValidated);
+    {
+        if (!_bodies.TryGetValue(body.State.Definition.Id, out var entry) ||
+            validateAngularSpeed && !entry.AngularSpeedValidated) return false;
+        if (Same(entry.Body, body)) return true;
+        // In the raw dynamic path only V and position can change without
+        // affecting orientation, inverse inertia or omega. A miss (including
+        // either bound) must replay the complete validator in its old order.
+        if (body.IsStatic || body.IsKinematic || body.Geometry is not null ||
+            !Same(entry.Body, body with { State = body.State with {
+                Velocity = entry.Body.State.Velocity, Position = entry.Body.State.Position } })) return false;
+        return Within(body.State.Position, 1024L << 32) && Within(body.State.Velocity, 32L << 32);
+
+        static bool Within(PhysicsVector3 value, long max) => value.XRaw >= -max && value.XRaw <= max &&
+            value.YRaw >= -max && value.YRaw <= max && value.ZRaw >= -max && value.ZRaw <= max;
+    }
 
     // A completed Body validation also proves its immutable definition and
     // exact pose. Velocity and momentum remain unproved after either changes;

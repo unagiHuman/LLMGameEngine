@@ -180,13 +180,27 @@ public sealed class FreeRigidBodyWorld
     internal static void Validate(FreeRigidBody b, bool validateAngularSpeed = true)
     {
         ValidateDefinition(b.Definition); Bound(b.Position, 1024 * S); Bound(b.Velocity, 32 * S); Bound(b.AngularMomentum, 4096 * S);
+        PhysicsMatrix3 rotation;
         try
         {
-            _ = b.Orientation.ToMatrix3();
+            rotation = b.Orientation.ToMatrix3();
             if (b.Orientation != b.Orientation.Canonicalize()) throw new RigidBodyException("RIGID_ORIENTATION");
         }
         catch (ArgumentException) { throw new RigidBodyException("RIGID_ORIENTATION"); }
-        if (validateAngularSpeed && AngularVelocity(b).LengthRaw() > 16 * S) throw AngularSpeedError(b, AngularVelocity(b), "free-rigid");
+        if (!validateAngularSpeed || b.AngularMomentum == default) return;
+        // The accepted definition guarantees strictly positive principal
+        // inertias. Reuse the validated matrix and preserve both roundings.
+        var inverse = BodyInverseInertia(b.Definition);
+        var omega = b.Definition.Shape == RigidShape.Sphere
+            ? b.AngularMomentum * Fix64.FromRaw(inverse.XRaw)
+            : rotation.Transform(PhysicsMatrix3.Diagonal(inverse.XRaw, inverse.YRaw, inverse.ZRaw)
+                .Transform(rotation.Transpose().Transform(b.AngularMomentum)));
+        // Nearest integer sqrt(n) <= L iff n <= L^2 + L. Keep the
+        // original failing length calculation (including its overflow).
+        const long limit = 16 * S;
+        UInt128 square = checked((UInt128)((Int128)omega.XRaw * omega.XRaw) +
+            (UInt128)((Int128)omega.YRaw * omega.YRaw) + (UInt128)((Int128)omega.ZRaw * omega.ZRaw));
+        if (square > (UInt128)limit * limit + limit) throw AngularSpeedError(b, omega, "free-rigid");
     }
 
     internal static FreeRigidBody AdvanceSubstep(FreeRigidBody b, PhysicsVector3 acceleration, PhysicsVector3 torque)

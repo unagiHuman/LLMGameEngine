@@ -89,23 +89,30 @@ public sealed partial class RigidDynamicsWorld
         if (contacts.Length == 0) return true;
         if (!SymmetricFaces(bodies, contacts)) return false;
         var offsets = new long[bodies.Length];
+        var rows = new (int A, int B, long Sign, Fix64 Ia, Fix64 Ib)[contacts.Length / 4];
+        for (int row = 0; row < rows.Length; row++)
+        {
+            var c = contacts[4 * row];
+            int a = _indices[c.BodyA], b = _indices.GetValueOrDefault(c.BodyB, -1);
+            rows[row] = (a, b, c.Normal.YRaw / S, RigidContactSolver.InverseMass(bodies[a]),
+                b < 0 ? Fix64.Zero : RigidContactSolver.InverseMass(bodies[b]));
+        }
         for (int pass = 0; pass < 64; pass++)
         {
             bool moved = false;
             for (int i = 0; i < contacts.Length; i += 4)
             {
                 var c = contacts[i];
-                int ai = _indices[c.BodyA];
-                bool hasB = _indices.TryGetValue(c.BodyB, out int bi);
-                long sign = c.Normal.YRaw / S;
+                var (ai, bi, sign, ia, ib) = rows[i / 4];
+                bool hasB = bi >= 0;
                 long depth = c.PenetrationRaw + sign * (offsets[ai] - (hasB ? offsets[bi] : 0));
                 if (depth > RigidContactWorld.MaximumOverlapRaw || c.PenetrationRaw > RigidContactWorld.MaximumOverlapRaw)
                     throw new RigidBodyException("DYNAMICS_DEEP_OVERLAP");
                 if (depth <= RigidContactWorld.SlopRaw) continue;
-                var ia = RigidContactSolver.InverseMass(bodies[ai]);
-                var ib = hasB ? RigidContactSolver.InverseMass(bodies[bi]) : Fix64.Zero;
                 var correction = Fix64.FromRaw(Math.Min(S / 4, (Fix64.FromRaw(depth - RigidContactWorld.SlopRaw) * Fix64.FromRaw(3 * S / 4)).Raw));
-                long da = ib.Raw == 0 ? correction.Raw : (correction * ia / (ia + ib)).Raw;
+                long da = ib.Raw == 0 ? correction.Raw :
+                    ia.Raw == S && ib.Raw == S ? (correction * Fix64.FromRaw(S / 2)).Raw :
+                    (correction * ia / (ia + ib)).Raw;
                 long db = correction.Raw - da;
                 offsets[ai] -= sign * da;
                 if (hasB) offsets[bi] += sign * db;
