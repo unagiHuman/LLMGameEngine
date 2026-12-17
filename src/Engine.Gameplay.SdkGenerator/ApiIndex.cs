@@ -21,7 +21,7 @@ internal static class ApiIndex
             "A post input list contains a null entry."),
         new(["Engine.Rendering.RenderView2D", "Engine.Rendering.ShaderGlslCompiler"],
             ["DepthTexture", "sampler2DShadow", "hardware PCF", "THREE_DEPTH_SAMPLER", "THREE_DEPTH_TARGET", "THREE_DEPTH_COMPARE_SOURCE", "THREE_DEPTH_COMPARE_DEVICE"],
-            "docs/threejs-differences.md#render-targets-and-light-depth",
+            "docs/threejs-reference.md#render-targets-and-light-depth",
             "For comparison filtering, draw an offscreen scene to a DepthTexture with LessEqualCompare and matching LinearFilter. Read it as sampler2DShadow."),
         new(["Engine.Rendering.RenderDirectionalShadow", "Engine.Rendering.RenderShadowCascadeFitting"], ["RENDER_SHADOW_CASCADE_SPLITS"], "docs/render-diagnostics.md#render_shadow_cascade_splits",
             "Custom cascade depth ranges are invalid, or cascade fitting received a map size out of range. G1's 3072 map was rejected here."),

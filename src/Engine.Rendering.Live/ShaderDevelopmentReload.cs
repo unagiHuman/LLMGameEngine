@@ -934,7 +934,7 @@ public sealed partial class ShaderDevelopmentReload : IDisposable
             return diagnostic;
         string? hint = diagnostic.Message switch
         {
-            var m when m.Contains("'GPUComputationRenderer'") => "Use THREE.FullScreenQuad with two WebGLRenderTargets before the first scene draw. See docs/threejs-differences.md#fullscreen-passes-and-feedback.",
+            var m when m.Contains("'GPUComputationRenderer'") => "Use THREE.FullScreenQuad with two WebGLRenderTargets before the first scene draw. See docs/threejs-reference.md#fullscreen-passes-and-feedback.",
             var m when m.Contains("'addUpdateRange'") && m.Contains("BufferAttribute") => "Edit the array and set needsUpdate = true to upload the entire attribute.",
             var m when m.Contains("'onBeforeCompile'") => "Set vertexShader and fragmentShader on a THREE.ShaderMaterial in Create().",
             var m when m.Contains("'fromScene'") && m.Contains("PMREMGenerator") => "Use CubeCamera.update for scene capture or fromEquirectangular for HDR input.",
