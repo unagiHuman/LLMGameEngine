@@ -89,7 +89,7 @@ export function browser({width, height}) {
     // From C#: one DOM event (props as JSON). Returns whether preventDefault was called.
     dispatch: (type, target, json) => dispatch(type, target, json ? JSON.parse(json) : {}),
     // From C#: the window client size changed (CSS pixels); fires 'resize' like a browser.
-    resize(w, h) { cssW = w; cssH = h; dispatch('resize', 'window', {}); },
+    resize(w, h, dpr) { cssW = w; cssH = h; if (dpr !== undefined) win.devicePixelRatio = dpr; dispatch('resize', 'window', {}); },
     // From C#: run the requestAnimationFrame callbacks queued for this frame.
     runAnimationFrame(t) { const list = [...rafs.values()]; rafs = new Map(); for (const fn of list) fn(t); },
   };

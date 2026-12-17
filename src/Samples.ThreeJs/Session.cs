@@ -44,6 +44,10 @@ internal sealed class SessionOptions
     public WindowPresentPath PresentPath = WindowPresentPath.SeparateDevice;
     /// <summary>The GPU1 presenter accepts SetPresentMode (CreateWindowPresenter enableDynamicPresentModes).</summary>
     public bool DynamicPresentModes;
+    /// <summary>J7: the engine output follows the window client (WindowOutputSize.FollowClient); Dpr is a diagnostic
+    /// device pixel ratio override (output = client x Dpr, devicePixelRatio = window DPI / 96 x Dpr).</summary>
+    public bool FollowWindow;
+    public double Dpr = 1;
 
     public static SessionOptions Parse(IEnumerable<string> args, SessionOptions o = null)
     {
@@ -59,6 +63,8 @@ internal sealed class SessionOptions
                 case "--immediate": o.Present = RenderPresentMode.Immediate; break;
                 case "--mailbox": o.Present = RenderPresentMode.Mailbox; break;
                 case "--present-path": o.PresentPath = Enum.Parse<WindowPresentPath>(a[++i], ignoreCase: true); break;
+                case "--follow-window": o.FollowWindow = true; break;
+                case "--dpr": o.Dpr = double.Parse(a[++i], System.Globalization.CultureInfo.InvariantCulture); break;
                 case "--pass-timestamps": o.PassTimestamps = true; break;
                 case "--draw-timestamps": o.PassTimestamps = o.DrawTimestamps = true; break;
                 case "--size": { var wh = a[++i].Split('x'); o.Width = int.Parse(wh[0]); o.Height = int.Parse(wh[1]); break; }
@@ -69,7 +75,7 @@ internal sealed class SessionOptions
             }
         return o;
     }
-    public string Describe() => $"{(Gpu2 ? "GPU2" : "GPU1")}{(PresentPath != WindowPresentPath.SeparateDevice ? " " + PresentPath : "")} {(Baseline ? "baseline (no recorder)" : CopyCanvas ? "copy (J3 shape)" : "whole frame")} {Width}x{Height}";
+    public string Describe() => $"{(Gpu2 ? "GPU2" : "GPU1")}{(PresentPath != WindowPresentPath.SeparateDevice ? " " + PresentPath : "")}{(FollowWindow ? $" follow-window(dpr x{Dpr})" : "")} {(Baseline ? "baseline (no recorder)" : CopyCanvas ? "copy (J3 shape)" : "whole frame")} {Width}x{Height}";
 }
 
 /// <summary>One window + engine presenter (GPU1 or GPU2) + WebGL2 backend + three.js host.</summary>
@@ -106,6 +112,7 @@ internal sealed class ThreeJsSession : IDisposable
             });
         var paths = ShaderPaths();
         (input, sceneFrame) = PlaceholderScene();
+        DevicePixelRatio = GetDpiForWindow(Window.Handle) / 96.0 * (o.FollowWindow ? o.Dpr : 1);
         try { CreatePresenter(paths, o.Present); PresentMode = o.Present.ToString(); }
         catch (RenderContractException e) when (e.Code == "GPU_PRESENT_MODE_UNSUPPORTED" && o.Present != RenderPresentMode.Fifo)
         { DisposePresenter(); CreatePresenter(paths, RenderPresentMode.Fifo); PresentMode = "Fifo (" + o.Present + " not offered)"; }
@@ -123,7 +130,8 @@ internal sealed class ThreeJsSession : IDisposable
             string config = J.Write(new Dictionary<string, object>
             {
                 ["html"] = File.ReadAllText(html), ["url"] = new Uri(Path.GetFullPath(html)).AbsoluteUri + o.PageQuery, ["entry"] = Path.GetFullPath(entry),
-                ["width"] = o.Width, ["height"] = o.Height, ["realTime"] = o.RealTime,
+                ["width"] = o.FollowWindow ? Css(Synchronous.OutputExtent.Width) : o.Width, ["height"] = o.FollowWindow ? Css(Synchronous.OutputExtent.Height) : o.Height,
+                ["devicePixelRatio"] = o.FollowWindow ? DevicePixelRatio : 1, ["realTime"] = o.RealTime,
                 ["atlasFrom"] = o.AtlasFrom,
             });
             Js.Run(Path.Combine(AppContext.BaseDirectory, "js", "page-entry.js"), g => g["__pageConfig"] = config);
@@ -164,8 +172,14 @@ internal sealed class ThreeJsSession : IDisposable
     {
         int w = Window.Width, h = Window.Height;
         if (Threaded is { } t) t.Resize((uint)w, (uint)h); else Synchronous.Resize((uint)w, (uint)h);
-        Js?.Resize(w, h);
+        // J7 --follow-window: the output is now client x Dpr; the page sees CSS pixels and devicePixelRatio (like a browser).
+        if (Options.FollowWindow) Js?.Resize(Css(Synchronous.OutputExtent.Width), Css(Synchronous.OutputExtent.Height), DevicePixelRatio);
+        else Js?.Resize(w, h);
     }
+    /// <summary>window.devicePixelRatio the page sees (1 without --follow-window).</summary>
+    public double DevicePixelRatio { get; }
+    private int Css(int devicePixels) => (int)Math.Round(devicePixels / DevicePixelRatio, MidpointRounding.AwayFromZero);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern uint GetDpiForWindow(nint hwnd);
     public string Events() => Js.Call("takeEvents");
 
     private void CreatePresenter(ForwardShaderPaths paths, RenderPresentMode present)
@@ -180,7 +194,8 @@ internal sealed class ThreeJsSession : IDisposable
         // GPU1 as the game template builds it: an owner-thread renderer and CreateWindowPresenter (local frames).
         Renderer = Backend is null ? ForwardRenderer.CreateDefaultPresentation(paths, o.Width, o.Height, o.PresentPath, pipelineCacheDirectory: o.PipelineCacheDirectory)
                                    : ForwardRenderer.CreateWindowRenderer(paths, o.Width, o.Height, Backend, o.PresentPath, o.PipelineCacheDirectory);
-        Synchronous = Renderer.CreateWindowPresenter(Window.Handle, present, o.DynamicPresentModes);
+        Synchronous = o.FollowWindow ? Renderer.CreateWindowPresenter(Window.Handle, present, WindowOutputSize.FollowClient, o.Dpr, o.DynamicPresentModes)
+                                     : Renderer.CreateWindowPresenter(Window.Handle, present, o.DynamicPresentModes);
         if (o.GpuStatistics is { } stats) Synchronous.MeasureGpuFrames(stats);
     }
     private void DisposePresenter()
@@ -260,6 +275,8 @@ internal sealed class ThreeJsSession : IDisposable
         {
             ["runtime"] = System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported ? "CoreCLR" : "NativeAOT",
             ["mode"] = mode, ["setup"] = Options.Describe(), ["presentMode"] = PresentMode,
+            ["output"] = Synchronous is { } p ? $"{p.OutputExtent.Width}x{p.OutputExtent.Height}" : $"{Options.Width}x{Options.Height}", ["devicePixelRatio"] = DevicePixelRatio,
+            ["outputResizes"] = Renderer?.OutputResizes ?? 0,
         };
         if (Backend != null)
         {

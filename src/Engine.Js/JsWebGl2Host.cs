@@ -218,6 +218,13 @@ public sealed class JsWebGl2Host : IDisposable
         using var scope = new NodeEmbeddingNodeApiScope(runtime);
         JSValue.Global["__dom"].CallMethod("resize", width, height);
     }
+    /// <summary>The window client size changed (CSS pixels) together with window.devicePixelRatio, then a 'resize' event.</summary>
+    public void Resize(int width, int height, double devicePixelRatio)
+    {
+        Own();
+        using var scope = new NodeEmbeddingNodeApiScope(runtime);
+        JSValue.Global["__dom"].CallMethod("resize", width, height, devicePixelRatio);
+    }
     private bool Dispatch(string type, string target, string json)
     {
         Own();

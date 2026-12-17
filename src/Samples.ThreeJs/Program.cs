@@ -56,6 +56,7 @@ internal static class Program
                 "events" => Extra.Events(args),
                 "page" => Page.Check(args),
                 "present-life" => PresentLife.Run(args),
+                "page-sizes" => PageSizes.Run(args),
                 "page-controls" => Page.Controls(args),
                 "page-stats" => Page.Stats(args),
                 "page-passes" => Page.Passes(args),
@@ -78,7 +79,7 @@ internal static class Program
         var r = new List<string>();
         for (int i = 0; i < args.Length; i++)
         {
-            if (args[i] is "--size" or "--pipeline-cache" or "--spirv-cache" or "--spirv-cache-max" or "--atlas" or "--atlas-from" or "--replay" or "--fps" or "--ticks" or "--seconds" or "--per-tick" or "--max-ticks" or "--warm-ticks" or "--frames" or "--warm" or "--present-path") { i++; continue; }
+            if (args[i] is "--size" or "--pipeline-cache" or "--spirv-cache" or "--spirv-cache-max" or "--atlas" or "--atlas-from" or "--replay" or "--fps" or "--ticks" or "--seconds" or "--per-tick" or "--max-ticks" or "--warm-ticks" or "--frames" or "--warm" or "--present-path" or "--dpr" or "--sizes") { i++; continue; }
             if (!args[i].StartsWith("--")) r.Add(args[i]);
         }
         return r.ToArray();

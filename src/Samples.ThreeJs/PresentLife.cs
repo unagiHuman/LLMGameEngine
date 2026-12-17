@@ -33,6 +33,7 @@ internal static partial class PresentLife
             var d = new Dictionary<string, object>
             {
                 ["after"] = what, ["frame"] = i, ["client"] = $"{s.Window.Width}x{s.Window.Height}", ["presentMode"] = presenter.Observation().PresentMode,
+                ["output"] = $"{presenter.OutputExtent.Width}x{presenter.OutputExtent.Height}",
                 ["rendererLive"] = r.Live, ["rendererAllocation"] = r.AllocationBytes, ["rendererPeakAllocation"] = r.PeakAllocationBytes,
                 ["presenterLive"] = p.Live, ["presenterPresents"] = p.PresentCount, ["ledgerBytes"] = backend.LedgerBytes,
             };
@@ -43,10 +44,11 @@ internal static partial class PresentLife
         {
             var window = s.FrameWithWindowCapture(i++);
             s.Capture(null); s.Drain();
-            var gl = s.Js.LastReadback; int W = o.Width, H = o.Height;
+            var gl = s.Js.LastReadback; var (W, H) = presenter.OutputExtent;
             var top = new byte[gl.Length];
             for (int y = 0; y < H; y++) gl.AsSpan((H - 1 - y) * W * 4, W * 4).CopyTo(top.AsSpan(y * W * 4));
             bool equal = window.AsSpan().SequenceEqual(top);
+            (W, H) = presenter.OutputExtent;
             if (window.Length == W * H * 4) PngCapture.Write(Path.Combine(dir, name + ".png"), window, W, H);
             Note("capture " + name, new() { ["windowBytes"] = window.Length, ["equalsReadPixels"] = equal, ["sha256"] = Program.Sha(window) });
             if (!equal) failures.Add("capture " + name);
@@ -79,6 +81,13 @@ internal static partial class PresentLife
             {
                 try { presenter.SetPresentMode(mode); Frames(30); s.Drain(); Note("SetPresentMode " + mode); }
                 catch (RenderContractException e) { Note("SetPresentMode " + mode, new() { ["rejected"] = e.Code }); if (mode == RenderPresentMode.Fifo) failures.Add("fifo rejected"); }
+            }
+            if (o.FollowWindow)
+            {
+                // A size the device rejects (maxImageDimension2D): a diagnostic, and the previous output keeps working.
+                try { presenter.ResizeOutput(100000, 1000); failures.Add("oversized output accepted"); }
+                catch (RenderContractException e) { Note("ResizeOutput 100000x1000", new() { ["rejected"] = e.Code, ["message"] = e.Message }); }
+                Frames(10); s.Drain();
             }
             CaptureEqual("end");
             PostMessage(s.Window.Handle, 0x0010, 0, 0); // WM_CLOSE like a user; BeforeClose drains the presenter

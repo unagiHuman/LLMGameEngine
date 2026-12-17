@@ -9,7 +9,7 @@ const info = JSON.parse(host.info());
 const cfg = JSON.parse(globalThis.__pageConfig);
 const zlib = process.getBuiltinModule('node:zlib'), fs = process.getBuiltinModule('node:fs'), url = process.getBuiltinModule('node:url');
 let env = null;
-const pg = page({html: cfg.html, url: cfg.url, width: cfg.width, height: cfg.height, makeGl(canvas, attrs) {
+const pg = page({html: cfg.html, url: cfg.url, width: cfg.width, height: cfg.height, devicePixelRatio: cfg.devicePixelRatio ?? 1, makeGl(canvas, attrs) {
   if (env) throw Error('a second WebGL2 canvas is not in the Engine.Js browser surface');
   env = environment({host, ring: globalThis.__ring, partWords: globalThis.__partWords, info, width: canvas.width, height: canvas.height, canvas});
   env.attributes = attrs || {};

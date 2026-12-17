@@ -255,7 +255,7 @@ function parse(html, doc) {
 }
 
 // The page: document from HTML, the window globals a page script reads, and the inputs C# sends.
-export function page({html, url, width, height, makeGl}) {
+export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
   const win = globalThis;
   const winTarget = new Target();
   globalThis.__pageWindow = winTarget;
@@ -264,7 +264,7 @@ export function page({html, url, width, height, makeGl}) {
   document.readyState = 'complete';
   let cssW = width, cssH = height, rafId = 0, rafs = new Map();
   const u = new URL(url);
-  Object.assign(win, {window: win, self: win, document, devicePixelRatio: 1, top: win, parent: win,
+  Object.assign(win, {window: win, self: win, document, devicePixelRatio, top: win, parent: win,
     location: {href: u.href, protocol: u.protocol, host: u.host, hostname: u.hostname, port: u.port, pathname: u.pathname, search: u.search, hash: u.hash, origin: u.origin, toString: () => u.href},
     HTMLElement: Element, Element, HTMLCanvasElement: Canvas, HTMLInputElement: Input, HTMLSelectElement: Select, HTMLOptionElement: OptionElement,
     Option: function Option(text = '', value, defaultSelected = false, selected = false) {
@@ -315,7 +315,7 @@ export function page({html, url, width, height, makeGl}) {
     canvases: () => document.getElementsByTagName('canvas'),
     notes: () => [...document._notes],
     dispatch: (type, target, json) => dispatch(type, target, json ? JSON.parse(json) : {}),
-    resize(w, h) { cssW = w; cssH = h; document._dispatch(document.makeEvent('resize', {}), winTarget); },
+    resize(w, h, dpr) { cssW = w; cssH = h; if (dpr !== undefined) win.devicePixelRatio = dpr; document._dispatch(document.makeEvent('resize', {}), winTarget); },
     runAnimationFrame(t) { const list = [...rafs.values()]; rafs = new Map(); for (const fn of list) fn(t); },
   };
 }
