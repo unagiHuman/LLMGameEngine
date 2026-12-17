@@ -35,6 +35,9 @@ internal sealed class SessionOptions
     public bool RealTime;
     /// <summary>Diagnostic: a PNG that WebGL receives instead of the page's 2D canvas pixels (same size).</summary>
     public string AtlasFrom;
+    /// <summary>J5: another entry module under js/ (the canvas is then the output size) and extra globals before it loads.</summary>
+    public string Entry;
+    public Action<JSValue> Globals;
 
     public static SessionOptions Parse(IEnumerable<string> args, SessionOptions o = null)
     {
@@ -87,7 +90,7 @@ internal sealed class ThreeJsSession : IDisposable
             Backend = new WebGl2Backend(new WebGl2BackendOptions
             {
                 // A page's canvas starts at the HTML default 300x150; the sample scenes' at 800x600.
-                CanvasWidth = o.PageDir != null ? 300 : Program.W, CanvasHeight = o.PageDir != null ? 150 : Program.H, DrawsWholeFrame = !o.CopyCanvas,
+                CanvasWidth = o.PageDir != null ? 300 : o.Entry != null ? o.Width : Program.W, CanvasHeight = o.PageDir != null ? 150 : o.Entry != null ? o.Height : Program.H, DrawsWholeFrame = !o.CopyCanvas,
                 GlslDirectory = Environment.GetEnvironmentVariable("THREEJS_SAMPLE_GLSL"), SpirvCacheDirectory = o.SpirvCacheDirectory, SpirvCacheMaxBytes = o.SpirvCacheMaxBytes,
             });
         var paths = ShaderPaths();
@@ -114,10 +117,12 @@ internal sealed class ThreeJsSession : IDisposable
             });
             Js.Run(Path.Combine(AppContext.BaseDirectory, "js", "page-entry.js"), g => g["__pageConfig"] = config);
         }
-        else Js.Run(Path.Combine(AppContext.BaseDirectory, "js", "host-entry.js"), g =>
+        else Js.Run(Path.Combine(AppContext.BaseDirectory, "js", o.Entry ?? "host-entry.js"), g =>
         {
             g["scenario"] = mode; g["flipY"] = o.FlipY; g["orbit"] = o.Orbit;
+            g["outputWidth"] = o.Width; g["outputHeight"] = o.Height;
             if (mode == 5) g["shared"] = JSValue.CreateExternalArrayBuffer<float>(matrices.AsMemory());
+            o.Globals?.Invoke(g);
         });
         ScriptLoadMs = Stopwatch.GetElapsedTime(scriptStart).TotalMilliseconds;
         ScriptLoadedMs = (DateTime.Now - Process.GetCurrentProcess().StartTime).TotalMilliseconds;

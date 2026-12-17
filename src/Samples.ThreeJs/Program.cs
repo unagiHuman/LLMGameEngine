@@ -30,6 +30,7 @@ namespace Samples.ThreeJs;
 //   lifetime <out.json>                                       T4 with 10 canvas sizes and 100 texture recreations
 //   orbit <outDir>                                            T3 + OrbitControls; drag and wheel from GameWindow-shaped values
 //   page / page-controls / page-stats <gameDir> ...             J4: a game page (HTML + entry module) unchanged; see Page.cs
+//   ecs-e1 / ecs-e2 / ecs-only / ecs-speed ...                  J5: EcsWorld drawn by three.js (Engine.Js.Ecs); see EcsSample.cs
 // Shaders: THREEJS_SAMPLE_SHADERS (engine SDK shaders directory), else <exe>/shaders.
 internal static class Program
 {
@@ -55,17 +56,26 @@ internal static class Program
                 "page" => Page.Check(args),
                 "page-controls" => Page.Controls(args),
                 "page-stats" => Page.Stats(args),
+                "ecs-e1" => EcsSample.E1(args),
+                "ecs-e2" => EcsSample.E2(args),
+                "ecs-only" => EcsSample.Only(args),
+                "ecs-speed" => EcsSample.Speed(args),
                 _ => 2,
             };
         }
-        catch (Exception e) { Console.Error.WriteLine(e); return 1; }
+        catch (Exception e)
+        {
+            // A JS error's stack is read from the JS scope, closed here: print the type, the message and the C# stack.
+            Console.Error.WriteLine(e.GetType().Name + ": " + e.Message + "\n" + new StackTrace(e, true));
+            return 1;
+        }
     }
     internal static string[] Positional(string[] args)
     {
         var r = new List<string>();
         for (int i = 0; i < args.Length; i++)
         {
-            if (args[i] is "--size" or "--pipeline-cache" or "--spirv-cache" or "--spirv-cache-max" or "--atlas" or "--atlas-from") { i++; continue; }
+            if (args[i] is "--size" or "--pipeline-cache" or "--spirv-cache" or "--spirv-cache-max" or "--atlas" or "--atlas-from" or "--replay" or "--fps" or "--ticks" or "--seconds" or "--per-tick" or "--max-ticks" or "--warm-ticks") { i++; continue; }
             if (!args[i].StartsWith("--")) r.Add(args[i]);
         }
         return r.ToArray();

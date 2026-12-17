@@ -13,6 +13,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Engine.Js/Engine.Js.csproj" />
+    <ProjectReference Include="../Engine.Js.Ecs/Engine.Js.Ecs.csproj" />
     <ProjectReference Include="../Engine.Platform.Windows/Engine.Platform.Windows.csproj" />
     <Content Include="js/**" Link="js/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../third_party/three/r174/**" Exclude="../../third_party/three/r174/README.md;../../third_party/three/r174/SHA256SUMS.txt"

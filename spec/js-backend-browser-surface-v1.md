@@ -13,6 +13,7 @@ J4 で A の鹿（ゲーム側 `src/shell.html` と `src/index.js`、一字も�
   - `js/engine/canvas2d.js`：Canvas 2D の部分集合。
   - `js/engine/gl.js`：WebGL2。
   - ページの入口は `Samples.ThreeJs/js/page-entry.js`。
+  - J5：`js/engine/ecs.js`（Engine.Js.Ecs）。C# の `EcsWorld` を描くページが使う。DOM の部品は使わない。仕様は [js-backend-ecs-bridge-v1.md](js-backend-ecs-bridge-v1.md)。
 
 ## 部品
 

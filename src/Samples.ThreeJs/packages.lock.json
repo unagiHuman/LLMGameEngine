@@ -68,6 +68,9 @@
           "Silk.NET.Vulkan": "2.23.0"
         }
       },
+      "engine.contracts": {
+        "type": "Project"
+      },
       "engine.core": {
         "type": "Project"
       },
@@ -84,6 +87,27 @@
           "Engine.Rendering.WebGL2": "[1.0.0, )",
           "Microsoft.JavaScript.LibNode.win-x64": "[26.3.27, 26.3.27]",
           "Microsoft.JavaScript.NodeApi": "[0.9.47, 0.9.47]"
+        }
+      },
+      "engine.js.ecs": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Physics.Session": "[1.0.0, )",
+          "Engine.Simulation": "[1.0.0, )"
+        }
+      },
+      "engine.physics": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Core": "[1.0.0, )"
+        }
+      },
+      "engine.physics.session": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Contracts": "[1.0.0, )",
+          "Engine.Physics": "[1.0.0, )",
+          "Engine.Simulation": "[1.0.0, )"
         }
       },
       "engine.platform.windows": {
@@ -111,6 +135,13 @@
           "Silk.NET.Shaderc.Native": "[2.23.0, 2.23.0]",
           "Silk.NET.Vulkan": "[2.23.0, 2.23.0]",
           "Silk.NET.Vulkan.Extensions.KHR": "[2.23.0, 2.23.0]"
+        }
+      },
+      "engine.simulation": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Contracts": "[1.0.0, )",
+          "Engine.Core": "[1.0.0, )"
         }
       }
     },
