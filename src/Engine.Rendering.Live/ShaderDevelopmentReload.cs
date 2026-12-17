@@ -526,7 +526,13 @@ public sealed partial class ShaderDevelopmentReload : IDisposable
                         continue;
                     }
 #endif
-                    var result = Prepare(live, cooker, source);
+                    ShaderDevelopmentResult result;
+#if SHADER_DEVELOPMENT_WORKER
+                    try { result = Prepare(live, cooker, source); }
+                    finally { if (kind == ShaderDevelopmentKind.Color) source.Declaration?.PostFinished(); }
+#else
+                    result = Prepare(live, cooker, source);
+#endif
                     lock (stateGate) { if (source.Sequence == sequence) latestPrepared = result; }
                     source.Completion.TrySetResult(result);
                 }
@@ -655,6 +661,11 @@ public sealed partial class ShaderDevelopmentReload : IDisposable
         {
             using var imageCook = threeSceneFile is null ? null : new ThreeImageCook(threeSceneFile);
             using var addonCook = threeSceneFile is null ? null : new ThreeAssetCook(threeSceneFile);
+#if SHADER_DEVELOPMENT_WORKER
+            // A material request started beside the post request compiles in parallel, then
+            // loads its module only after the post worker has bound the shared declaration.
+            if (kind != ShaderDevelopmentKind.Color) request.Declaration?.WaitForPost(cancellation);
+#endif
             var stage = Stopwatch.StartNew(); var module = candidate.RequireModule<IShaderDevelopmentModule>();
 #if SHADER_DEVELOPMENT_WORKER
             if (request.Declaration is { } declarationOwner && threeSceneFile is not null)
