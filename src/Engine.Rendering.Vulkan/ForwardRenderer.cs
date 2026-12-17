@@ -142,6 +142,11 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         bool profileInitialization = false, string? pipelineCacheDirectory = null)
         => new(paths, null, null, null, true, profileInitialization, pipelineCacheDirectory, null, (width, height));
 
+    /// <summary>As <see cref="CreateDefaultPresentation(ForwardShaderPaths,int,int,bool,string?)"/>, with the device that presents to the window.</summary>
+    public static ForwardRenderer CreateDefaultPresentation(ForwardShaderPaths paths, int width, int height, WindowPresentPath presentPath,
+        bool profileInitialization = false, string? pipelineCacheDirectory = null)
+        => new(paths, null, null, null, true, profileInitialization, pipelineCacheDirectory, null, (width, height), presentPath: presentPath);
+
     /// <summary>Create an HDR pipeline with a window-sized output and optional authored DisplaySrgb reconstruction.</summary>
     public static ForwardRenderer CreateWindowPipeline(ForwardShaderPaths paths, RenderPipelineSettings settings,
         RenderPipelineShaderPaths pipelinePaths, bool profileInitialization = false, string? pipelineCacheDirectory = null)
@@ -211,9 +216,13 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     internal ForwardRenderer(ForwardShaderPaths paths,RenderPipelineSettings? settings,RenderPipelineShaderPaths? pipelinePaths,FsrcnnModel? model,bool gpuPresentation,bool profileInitialization,string? pipelineCacheDirectory,string? gpuFrameTimingDirectory)
         : this(paths,settings,pipelinePaths,model,gpuPresentation,profileInitialization,pipelineCacheDirectory,gpuFrameTimingDirectory,null) { }
     internal ForwardRenderer(ForwardShaderPaths paths,RenderPipelineSettings? settings,RenderPipelineShaderPaths? pipelinePaths,FsrcnnModel? model,bool gpuPresentation,bool profileInitialization,string? pipelineCacheDirectory,string? gpuFrameTimingDirectory,(int Width,int Height)? presentationExtent,
-        ForwardRenderer? developmentDonor = null, bool resizeCandidate = false, ForwardFrameRecorder? frameRecorder = null)
+        ForwardRenderer? developmentDonor = null, bool resizeCandidate = false, ForwardFrameRecorder? frameRecorder = null,
+        WindowPresentPath presentPath = WindowPresentPath.SeparateDevice)
     {
         ValidateFrameRecorderArguments(frameRecorder, settings, gpuPresentation, developmentDonor); _frameRecorder = frameRecorder;
+        if (presentPath != WindowPresentPath.SeparateDevice && (presentPath != WindowPresentPath.RendererDevice || !gpuPresentation || developmentDonor is not null))
+            throw new RenderContractException("GPU_PRESENT_RENDERER_DEVICE_UNSUPPORTED", $"WindowPresentPath {presentPath} needs a window renderer that creates its own device.");
+        _windowPresentPath = presentPath;
         _gpuFrameTimingDirectory = string.IsNullOrWhiteSpace(gpuFrameTimingDirectory)
             ? GpuFrameTimingEnvironment() : Path.GetFullPath(gpuFrameTimingDirectory);
         _forwardShaderDirectory = string.IsNullOrEmpty(paths.Fragment) ? "" : Path.GetDirectoryName(Path.GetFullPath(paths.Fragment))!;

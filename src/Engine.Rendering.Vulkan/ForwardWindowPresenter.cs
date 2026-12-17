@@ -60,6 +60,13 @@ public sealed unsafe partial class ForwardRenderer
         uint thread = LocalWindowNative.WindowThread(window, out uint process);
         if (process != (uint)Environment.ProcessId || thread != LocalWindowNative.CurrentThread()) throw new RenderContractException("WINDOW_OWNER_THREAD");
         var connection = ConfigureLocalGpuSharing();
+        if (_windowPresentPath == WindowPresentPath.RendererDevice)
+        {
+            // J7: the renderer's device and queue copy and present; the slots are this device's plain images.
+            ConnectionImported(connection.Id);
+            try { return new(this, new SharedGpuPresenter(window, connection, RendererPresentContext(), presentMode, enableDynamicPresentModes, profileInitialization), pacing, window); }
+            catch { DisconnectGpuSharing(); throw; }
+        }
         // This private path produces all metadata and transfers the complete nine-handle set to the
         // importing constructor. Its failure cleanup closes pending/imported handles, so the producer
         // must not revoke those same NT handle values a second time.
@@ -436,6 +443,8 @@ public sealed class ForwardWindowPresenter : IDisposable
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         ArgumentNullException.ThrowIfNull(build);
+        if (presenter.RendererDevice)
+            throw new RenderContractException("GPU_PRESENT_RENDERER_DEVICE_REPLACE", "A renderer replacement needs WindowPresentPath.SeparateDevice: the swapchain belongs to the current renderer's device.");
         if (!ForwardRenderer.IsWindowResizeExtent(width, height))
             throw new RenderContractException("GPU_PRESENT_WINDOW_EXTENT", $"requested {width}x{height}; minimum 16x16.");
         presenter.ValidatePresentationExtent((uint)width, (uint)height);

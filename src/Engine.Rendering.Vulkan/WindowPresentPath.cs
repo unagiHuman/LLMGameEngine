@@ -1,0 +1,85 @@
+using Engine.Rendering;
+using Silk.NET.Vulkan;
+using VkSemaphore = Silk.NET.Vulkan.Semaphore;
+
+namespace Engine.Rendering.Vulkan;
+
+/// <summary>How a GPU1 window renderer's frames reach its window (which device copies and presents them).
+/// Choose it when creating the renderer (it decides the instance and device extensions); CreateWindowPresenter follows it.
+/// GPU2 (the render thread) and cross-process sharing keep the separate-device path.</summary>
+public enum WindowPresentPath
+{
+    /// <summary>Default. A second Vulkan device in the same process imports the renderer's three shared slots
+    /// (external memory and semaphores, NT handles), copies the finished frame and presents it.</summary>
+    SeparateDevice = 0,
+    /// <summary>The renderer's own device and queue create the swapchain, copy each finished frame and present it:
+    /// one GPU context, no second device and no NT handles. Needs VK_KHR_surface, VK_KHR_win32_surface,
+    /// VK_KHR_get_surface_capabilities2, surface_maintenance1, VK_KHR_swapchain and swapchain_maintenance1 on the
+    /// selected device, and a graphics queue that can present to the window. Window renderers only (GPU1, owner thread);
+    /// a renderer replacement (ReplaceRenderer / ReplaceWindowResolution) is rejected.</summary>
+    RendererDevice = 1,
+}
+
+public sealed unsafe partial class ForwardRenderer
+{
+    private WindowPresentPath _windowPresentPath;
+    private string _rendererPresentMaintenance = "";
+
+    /// <summary>The window presenter device this renderer was created for.</summary>
+    public WindowPresentPath WindowPresentPath => _windowPresentPath;
+
+    private string[] RendererPresentInstanceExtensions()
+    {
+        if (!OperatingSystem.IsWindows()) throw new RenderContractException("GPU_PRESENT_RENDERER_DEVICE_UNSUPPORTED", "WindowPresentPath.RendererDevice is available on Windows only.");
+        if (!_gpuPresentation) throw new RenderContractException("GPU_PRESENT_RENDERER_DEVICE_UNSUPPORTED", "WindowPresentPath.RendererDevice needs a window renderer (gpuPresentation).");
+        var available = SharedGpuNative.InstanceExtensions(_vk);
+        string[] required = ["VK_KHR_surface", "VK_KHR_win32_surface", "VK_KHR_get_surface_capabilities2"];
+        var missing = required.Where(n => !available.Contains(n)).ToList();
+        string? maintenance = available.Contains("VK_KHR_surface_maintenance1") ? "VK_KHR_surface_maintenance1"
+            : available.Contains("VK_EXT_surface_maintenance1") ? "VK_EXT_surface_maintenance1" : null;
+        if (maintenance is null) missing.Add("VK_KHR_surface_maintenance1|VK_EXT_surface_maintenance1");
+        if (missing.Count != 0)
+            throw new RenderContractException("GPU_PRESENT_RENDERER_DEVICE_UNSUPPORTED", $"The Vulkan loader lacks instance extensions: {string.Join(", ", missing)}. Use WindowPresentPath.SeparateDevice.");
+        _rendererPresentMaintenance = maintenance!;
+        return [.. required, maintenance!];
+    }
+
+    private string[] RendererPresentDeviceExtensions(IReadOnlyCollection<string> extensions,
+        PhysicalDeviceSwapchainMaintenance1FeaturesKHR* maintenance, ref DeviceCreateInfo create)
+    {
+        string swapchainMaintenance = _rendererPresentMaintenance == "VK_KHR_surface_maintenance1"
+            ? "VK_KHR_swapchain_maintenance1" : "VK_EXT_swapchain_maintenance1";
+        var missing = new[] { "VK_KHR_swapchain", swapchainMaintenance }.Where(n => !extensions.Contains(n)).ToList();
+        if (missing.Count == 0)
+        {
+            var query = new PhysicalDeviceFeatures2 { SType = StructureType.PhysicalDeviceFeatures2, PNext = maintenance };
+            _vk.GetPhysicalDeviceFeatures2(_physical, &query);
+            if (!maintenance->SwapchainMaintenance1) missing.Add("swapchainMaintenance1 feature");
+        }
+        if (missing.Count != 0)
+            throw new RenderContractException("GPU_PRESENT_RENDERER_DEVICE_UNSUPPORTED", $"The selected device lacks {string.Join(", ", missing)}. Use WindowPresentPath.SeparateDevice.");
+        maintenance->PNext = create.PNext;
+        create.PNext = maintenance;
+        _rendererPresentMaintenance = swapchainMaintenance;
+        return ["VK_KHR_swapchain", swapchainMaintenance];
+    }
+
+    /// <summary>The renderer's device, as the same-device window presenter borrows it (never destroyed by the presenter).</summary>
+    internal RendererPresentContext RendererPresentContext()
+    {
+        Own();
+        if (_windowPresentPath != WindowPresentPath.RendererDevice) throw new RenderContractException("GPU_PRESENT_RENDERER_DEVICE_REQUIRED");
+        if (_sharedSlots.Count != 3 || !_sharedPlainSlots) throw new RenderContractException("GPU_SHARED_NOT_CONNECTED");
+        return new(_vk, _instance, _physical, _device, _queue, DeviceInfo.QueueFamily, _rendererPresentMaintenance,
+            _sharedSlots.Select(s => (s.Image, s.Ready, s.Released)).ToArray());
+    }
+
+    // Slots of a same-device connection are plain images and semaphores of this device: no queue family transfer.
+    private bool _sharedPlainSlots;
+    private uint SlotAcquireFamily => _sharedPlainSlots ? SharedGpuNative.IgnoredFamily : SharedGpuNative.ExternalFamily;
+    private uint SlotOwnerFamily => _sharedPlainSlots ? SharedGpuNative.IgnoredFamily : DeviceInfo.QueueFamily;
+}
+
+/// <summary>The renderer's Vulkan objects lent to a same-device window presenter, and its three slots.</summary>
+internal sealed record RendererPresentContext(Vk Vk, Instance Instance, PhysicalDevice Physical, Device Device, Queue Queue,
+    uint Family, string SwapchainMaintenance, (Image Image, VkSemaphore Ready, VkSemaphore Released)[] Slots);

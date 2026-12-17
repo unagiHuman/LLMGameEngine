@@ -34,8 +34,19 @@ public sealed unsafe partial class ForwardRenderer
                 PEngineName = namePointer, ApplicationVersion = 1, EngineVersion = 1, ApiVersion = FrameRecorderInstanceApi(loaderVersion)
             };
             var create = new InstanceCreateInfo { SType = StructureType.InstanceCreateInfo, PApplicationInfo = &application };
+            // J7: WindowPresentPath.RendererDevice creates the window surface and swapchain on this instance and device.
+            string[] surfaceExtensions = _windowPresentPath == WindowPresentPath.RendererDevice ? RendererPresentInstanceExtensions() : [];
+            nint[] surfaceNames = surfaceExtensions.Select(n => Marshal.StringToHGlobalAnsi(n)).ToArray();
             long instanceStart = InitializationStart();
-            Check(_vk.CreateInstance(in create, null, out _instance), "CreateInstance");
+            try
+            {
+                fixed (nint* names = surfaceNames)
+                {
+                    create.EnabledExtensionCount = (uint)surfaceNames.Length; create.PpEnabledExtensionNames = surfaceNames.Length == 0 ? null : (byte**)names;
+                    Check(_vk.CreateInstance(in create, null, out _instance), "CreateInstance");
+                }
+            }
+            finally { foreach (var n in surfaceNames) Marshal.FreeHGlobal(n); }
             InitializationEnd("vulkan-instance", instanceStart);
             Created();
         }
@@ -114,10 +125,14 @@ public sealed unsafe partial class ForwardRenderer
         PhysicalDeviceVulkan13Features recorder13 = default; PhysicalDeviceVulkan14Features recorder14 = default; PhysicalDeviceDepthClipControlFeaturesEXT recorderClip = default;
         string[] recorderExtensions = _frameRecorder is null ? [] : FrameRecorderDeviceFeatures(Math.Min(loaderVersion, selectedProperties.ApiVersion),
             extensions.ToHashSet(StringComparer.Ordinal), &recorder13, &recorder14, &recorderClip, ref deviceCreate, Marshal.PtrToStringUTF8((nint)selectedProperties.DeviceName)!);
+        // J7: the renderer-device window presenter needs the swapchain and its present fence (maintenance1).
+        var swapchainMaintenance = new PhysicalDeviceSwapchainMaintenance1FeaturesKHR { SType = StructureType.PhysicalDeviceSwapchainMaintenance1FeaturesKhr };
+        string[] presentExtensions = _windowPresentPath == WindowPresentPath.RendererDevice ? RendererPresentDeviceExtensions(extensions, &swapchainMaintenance, ref deviceCreate) : [];
+        recorderExtensions = [..recorderExtensions, ..presentExtensions];
         nint[] recorderNames = recorderExtensions.Select(name => Marshal.StringToHGlobalAnsi(name)).ToArray();
         long deviceStart = InitializationStart();
         try {
-        fixed(byte* memoryName=memoryExtension)fixed(byte* semaphoreName=semaphoreExtension)fixed(byte* budgetName=budgetExtension)fixed(byte* statsName=statsExtension)fixed(byte* timingName=timingExtension){byte** names=stackalloc byte*[8];uint extensionCount=0;if(_gpuSharingSupported){names[extensionCount++]=memoryName;names[extensionCount++]=semaphoreName;}if(_memoryBudgetSupported)names[extensionCount++]=budgetName;if(_pipelineStatsEnabled)names[extensionCount++]=statsName;if(_gpuFrameCalibrated)names[extensionCount++]=timingName;foreach(var recorderName in recorderNames)names[extensionCount++]=(byte*)recorderName;deviceCreate.EnabledExtensionCount=extensionCount;deviceCreate.PpEnabledExtensionNames=names;Check(_vk.CreateDevice(_physical, in deviceCreate, null, out _device), "CreateDevice");}
+        fixed(byte* memoryName=memoryExtension)fixed(byte* semaphoreName=semaphoreExtension)fixed(byte* budgetName=budgetExtension)fixed(byte* statsName=statsExtension)fixed(byte* timingName=timingExtension){byte** names=stackalloc byte*[16];uint extensionCount=0;if(_gpuSharingSupported){names[extensionCount++]=memoryName;names[extensionCount++]=semaphoreName;}if(_memoryBudgetSupported)names[extensionCount++]=budgetName;if(_pipelineStatsEnabled)names[extensionCount++]=statsName;if(_gpuFrameCalibrated)names[extensionCount++]=timingName;foreach(var recorderName in recorderNames)names[extensionCount++]=(byte*)recorderName;deviceCreate.EnabledExtensionCount=extensionCount;deviceCreate.PpEnabledExtensionNames=names;Check(_vk.CreateDevice(_physical, in deviceCreate, null, out _device), "CreateDevice");}
         } finally { foreach (var recorderName in recorderNames) Marshal.FreeHGlobal(recorderName); }
         InitializationEnd("vulkan-device", deviceStart);
         Created();

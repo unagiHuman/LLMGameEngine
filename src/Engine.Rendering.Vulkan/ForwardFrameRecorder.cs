@@ -9,7 +9,7 @@ namespace Engine.Rendering.Vulkan;
 
 /// <summary>
 /// An opt-in recorder that writes its own commands into each window frame (render-thread GPU2 frames, and the
-/// owner-thread GPU1 renderer from <see cref="ForwardRenderer.CreateWindowRenderer"/>), after the Forward graph and
+/// owner-thread GPU1 renderer from <see cref="ForwardRenderer.CreateWindowRenderer(ForwardShaderPaths, int, int, ForwardFrameRecorder, string?)"/>), after the Forward graph and
 /// before the UI overlay and the shared-GPU publication. A recorder that owns the whole frame replaces the scene passes.
 /// Only engine backends can implement it (its members are internal). Null (the default) leaves device creation and
 /// every frame unchanged.
@@ -53,6 +53,15 @@ public sealed unsafe partial class ForwardRenderer
     {
         ArgumentNullException.ThrowIfNull(frameRecorder);
         return new(paths, null, null, null, true, false, pipelineCacheDirectory, null, (width, height), frameRecorder: frameRecorder);
+    }
+
+    /// <summary>As <see cref="CreateWindowRenderer(ForwardShaderPaths,int,int,ForwardFrameRecorder,string?)"/>, with the device that
+    /// presents to the window (<see cref="WindowPresentPath.RendererDevice"/>: the renderer's own device and queue).</summary>
+    public static ForwardRenderer CreateWindowRenderer(ForwardShaderPaths paths, int width, int height, ForwardFrameRecorder frameRecorder,
+        WindowPresentPath presentPath, string? pipelineCacheDirectory = null)
+    {
+        ArgumentNullException.ThrowIfNull(frameRecorder);
+        return new(paths, null, null, null, true, false, pipelineCacheDirectory, null, (width, height), frameRecorder: frameRecorder, presentPath: presentPath);
     }
     private readonly Dictionary<ulong, (Guid Owner, RenderMemoryAllocation Allocation)> _recorderAllocations = new();
 
