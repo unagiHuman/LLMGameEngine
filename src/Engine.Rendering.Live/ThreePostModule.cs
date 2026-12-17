@@ -142,7 +142,7 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
             var dest = previousWriters.Count != 0 ? buffers[draw.Id] : NumericTarget(draw.Id, target);
             var graph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget,
                 target.textures.Count > 1 ? ShaderNumericChecks.PerNode : ShaderNumericChecks.FinalOutput);
-            var compiler = GlslInputs.ThreeQuad(graph, numerical: true, material.FullscreenDepth, material.uniforms);
+            var compiler = GlslInputs.ThreeQuad(graph, numerical: true, material.FullscreenDepth, material.uniforms, material.FullscreenVarying);
             ShaderProgram program;
             if (target.textures.Count > 1)
             {
@@ -246,7 +246,7 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
             {
                 var dest = PostTarget(colors, draw.Id, extent, draw.Target!);
                 var graph = ThreeGlslMath.Graph();
-                var output = Compile(graph, GlslInputs.ThreeQuad(graph, numerical: true, draw.Material!.FullscreenDepth, draw.Material.uniforms), draw);
+                var output = Compile(graph, GlslInputs.ThreeQuad(graph, numerical: true, draw.Material!.FullscreenDepth, draw.Material.uniforms, draw.Material.FullscreenVarying), draw);
                 var compute = dest.BuildGlslPass(graph, draw.Id, output);
                 colors.Compute(draw.Id, cooker.Cook(compute, RenderShaderKind.Compute).Package, dest,
                     material.InitialValues(compute), Samples(draw, compute));
@@ -336,7 +336,7 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
     private ShaderProgram ColorProgram(THREE.ThreeDraw draw, ColorOutputEncoding encoding, THREE.TextureType? targetType = null)
     {
         var graph = ThreeGlslMath.Graph();
-        var output = Compile(graph, GlslInputs.ThreeQuad(graph, numerical: false, draw.Material!.FullscreenDepth, draw.Material.uniforms), draw,
+        var output = Compile(graph, GlslInputs.ThreeQuad(graph, numerical: false, draw.Material!.FullscreenDepth, draw.Material.uniforms, draw.Material.FullscreenVarying), draw,
             encodeForDisplay: encoding == ColorOutputEncoding.DisplaySrgb, targetType);
         // Keep the target sampler even for ordinary single-level texture()
         // calls so the next quad can read the previous attachment directly.
@@ -346,7 +346,7 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
     private void BindInputs(ShaderGraphBuilder graph, ShaderGlslCompiler glsl, THREE.ThreeDraw draw, THREE.TextureType? targetType = null)
     {
         var material = draw.Material!;
-        material.BindValues(graph, glsl);
+        material.BindPassValues(graph, glsl);
         foreach (var name in material.SamplerNames)
         {
             var texture = renderer.PassTexture(draw, name);

@@ -16,6 +16,8 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
     private ForwardShaderPaths paths;
     private Task<ShaderDevelopmentResult>? materialRequest, postRequest;
     private ShaderDevelopmentResult? materialPrepared, postPrepared;
+    // The accepted post whose screen-data and budget a material request started beside the post request assumes.
+    private ShaderDevelopmentResult? materialAssumedPost;
     private BackgroundMaterialShaderCandidate? materialCandidate;
     private BackgroundColorShaderCandidate? colorCandidate;
     private string? materialHash, postHash;
@@ -359,6 +361,13 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
             postHash = hashes[kind == "both" ? 1 : 0];
             postRequest = declaration is null ? post.RequestSkeletonPostAsync(postFile, acceptedPost.SkeletonTargets)
                 : post.RequestThreeAsync(postFile, declaration, acceptedPost);
+            // A shared Three declaration lets the material module compile while the post module prepares.
+            // It assumes the accepted post's screen data and budget; Poll prepares again if the new post differs.
+            if (kind == "both" && declaration is not null)
+            {
+                materialAssumedPost = acceptedPost;
+                materialRequest = RequestMaterial(acceptedPost);
+            }
         }
         if (kind is not ("material" or "post" or "both")) throw new InvalidOperationException("SHADER_DEV_KIND");
         StartProgress();
@@ -423,6 +432,16 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
                 }
                 materialRequest = null; postRequest = null;
                 InstallStep();
+                if (materialAssumedPost is { } assumed)
+                {
+                    materialAssumedPost = null;
+                    // Keep the early material only when the new post asks for the same inputs. A failed
+                    // post is reported as before, when the material waited for it.
+                    if (postPrepared is not { Prepared: true } ||
+                        postPrepared.RequiresSkeletonScreenData != assumed.RequiresSkeletonScreenData ||
+                        !Equals(postPrepared.SkeletonDeviceBudget, assumed.SkeletonDeviceBudget))
+                        materialPrepared = null;
+                }
                 if (logicRejection is not null)
                 {
                     var failed = materialPrepared is { Prepared: false } ? materialPrepared :
@@ -703,7 +722,7 @@ internal sealed class DevelopmentSkeletonShaders : IDisposable
     private (bool, bool, string, RenderLiveDiagnostic?) Finish(bool applied, bool fallback, string reason, RenderLiveDiagnostic? diagnostic = null)
     {
         if (applied && !screenDataRecook) authorAllocations?.Reset();
-        StopProgress(); declaration = null; materialRequest = null; postRequest = null; materialPrepared = null; postPrepared = null; materialCandidate = null; colorCandidate = null; materialHash = null; postHash = null; screenDataRecook = false; timing = null; return (applied, fallback, reason, diagnostic);
+        StopProgress(); declaration = null; materialAssumedPost = null; materialRequest = null; postRequest = null; materialPrepared = null; postPrepared = null; materialCandidate = null; colorCandidate = null; materialHash = null; postHash = null; screenDataRecook = false; timing = null; return (applied, fallback, reason, diagnostic);
     }
     public void Dispose() { authorAllocations?.Dispose(); StopProgress(); material.Dispose(); post.Dispose(); }
 }

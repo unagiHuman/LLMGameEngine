@@ -77,6 +77,7 @@ public sealed partial class ShaderGlslCompiler
             var helperSites = new List<(Call Call, FootprintCall Invocation, ShaderSampled2D? Resource)>();
             var helperPath = new HashSet<string>(StringComparer.Ordinal);
             FootprintCall? invocation = null;
+            var helperCalls = new List<(Call Call, Function Function)>();
             int inspectedLoopDepth = 0;
 
             void RecordWrite(string name)
@@ -128,7 +129,7 @@ public sealed partial class ShaderGlslCompiler
                 {
                     case Name input when ThreeControlFlow && (vertexEntry && input.Value.Text is
                         "instanceMatrix" or "modelViewMatrix" or "normalMatrix" or "engineThreeWorldToLocal" or "engineThreeViewToWorld" ||
-                        passEntry && input.Value.Text is "uv" or "vUv"):
+                        passEntry && (input.Value.Text is "uv" or "vUv" || input.Value.Text == ThreeFullscreenVarying)):
                         derivedInputs.Add(input.Value.Text);
                         break;
                     case Unary unary:
@@ -168,7 +169,9 @@ public sealed partial class ShaderGlslCompiler
                                 bool previous = independent;
                                 independent = false;
                                 invocation = scoped ? new(call, function, caller, existing) : null;
+                                helperCalls.Add((call, function));
                                 InspectStatement(function.Body);
+                                helperCalls.RemoveAt(helperCalls.Count - 1);
                                 invocation = caller;
                                 independent = previous;
                                 if (scoped) helperPath.Remove(name);
@@ -205,6 +208,14 @@ public sealed partial class ShaderGlslCompiler
                         // A helper parameter has no stable binding in the caller. Declared module
                         // samplers can still be inspected for explicitly non-mipped reads.
                         var slot = (independent ? FindLocal(sampler.Value.Text) : null) ?? globals.GetValueOrDefault(sampler.Value.Text);
+                        // WebGL samples a helper's sampler parameter where the helper reads it, inside
+                        // the branch, with the driver's implicit LOD. Do the same instead of evaluating both
+                        // arms when its footprint cannot move ahead of the branch: a parameter that plain
+                        // arguments bind to a module sampler2D, or an inlined parameter read inside GPU
+                        // control flow. Regions whose footprint could move keep their established form.
+                        if (ThreeControlFlow && (slot is null ? ArgumentSampler(sampler.Value.Text) is { Type: "sampler2D" }
+                            : independent && (runtimeConstructionDepth != 0 || loopDepth != 0) &&
+                              inlinedSamplerParameters.Contains(sampler.Value.Text))) break;
                         if (slot is null)
                         {
                             RejectFootprint("implicit LOD is evaluated with a helper parameter", call.Span);
@@ -223,6 +234,17 @@ public sealed partial class ShaderGlslCompiler
                         }
                         break;
                 }
+            }
+            Slot? ArgumentSampler(string name)
+            {
+                for (int depth = helperCalls.Count - 1; depth >= 0; depth--)
+                {
+                    var (call, function) = helperCalls[depth];
+                    int index = Array.FindIndex(function.Parameters, parameter => parameter.Identifier.Text == name);
+                    if (index < 0 || index >= call.Arguments.Length || call.Arguments[index] is not Name argument) return null;
+                    name = argument.Value.Text;
+                }
+                return helperCalls.Count == 0 ? null : globals.GetValueOrDefault(name);
             }
             void AddSite(Call call, ShaderSampled2D? resource)
             {

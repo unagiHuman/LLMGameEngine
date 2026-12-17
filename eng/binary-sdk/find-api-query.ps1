@@ -86,13 +86,67 @@ function Find-ApiGuidance([string]$Text, [string]$Path='docs/render-performance.
     }
 }
 
+# One row, bullet or paragraph of the Three.js differences list or reference that names a Three.js identifier.
+# -ThreeJs returns these items instead of whole sections.
+function Find-ThreeJsDocItems([string]$Name, [int]$Maximum = 3) {
+    $names = @($Name.Trim())
+    if ($Name -match '\.') { $names += ($Name -split '\.')[-1] }
+    $patterns = @($names | Where-Object { $_ } | ForEach-Object {
+        $words = $_ -split '\s+' | Where-Object { $_ }
+        , @($words | ForEach-Object { [regex]::new('(?<![\w])' + [regex]::Escape($_) + '(?![\w])', 'IgnoreCase') })
+    })
+    $found = [Collections.Generic.List[object]]::new()
+    $order = 0
+    foreach ($doc in @(@{ path = 'docs/threejs-differences.md'; kind = 'Differences' }, @{ path = 'docs/threejs-reference.md'; kind = 'Reference' })) {
+        $full = Join-Path $PSScriptRoot $doc.path
+        if (-not (Test-Path -LiteralPath $full)) { continue }
+        foreach ($section in Get-ApiSearchSections $full) {
+            $anchor = $section.title.ToLowerInvariant() -replace '[^\p{L}\p{Nd} -]', '' -replace ' ', '-'
+            $items = [Collections.Generic.List[object]]::new()
+            $paragraph = [Collections.Generic.List[string]]::new()
+            $fence = $false
+            foreach ($line in ($section.body -split '\r?\n') + '') {
+                if ($line -match '^\s*(```|~~~)') { $fence = -not $fence; continue }
+                if ($fence -or $line -match '^<!--') { continue }
+                $row = [regex]::Match($line, '^\|\s*(?<title>[^|]+?)\s*\|\s*(?<text>.+?)\s*\|\s*$')
+                if ($row.Success -or $line -match '^- ' -or -not $line.Trim()) {
+                    if ($paragraph.Count) { $items.Add(@{ title = $section.title; text = ($paragraph -join ' ') }); $paragraph.Clear() }
+                    if ($row.Success) {
+                        $title = $row.Groups['title'].Value.Trim('`')
+                        if ($title -notmatch '^-+$' -and $title -cnotin 'Area', 'Addon', 'Diagnostic', 'JavaScript', 'Option') {
+                            $items.Add(@{ title = $title; text = $row.Groups['text'].Value })
+                        }
+                    } elseif ($line -match '^- ') { $items.Add(@{ title = $section.title; text = $line.Substring(2) }) }
+                } else { $paragraph.Add($line.Trim()) }
+            }
+            foreach ($item in $items) {
+                $score = 0
+                foreach ($words in $patterns) {
+                    $all = "$($item.title) $($item.text)"
+                    if (@($words | Where-Object { -not $_.IsMatch($all) }).Count) { continue }
+                    $code = (@([regex]::Matches($item.text, '`([^`]+)`') | ForEach-Object { $_.Groups[1].Value }) -join ' ')
+                    $candidate = if (@($words | Where-Object { -not $_.IsMatch($item.title) }).Count -eq 0) { 3 }
+                        elseif (@($words | Where-Object { -not $_.IsMatch($code) }).Count -eq 0) { 2 } else { 1 }
+                    if ($words.Count -eq 1 -and $words[0].ToString() -ne $patterns[0][0].ToString()) { $candidate -= 0.5 }
+                    $score = [Math]::Max($score, $candidate)
+                }
+                if ($score -gt 0) {
+                    $found.Add([pscustomobject]@{ score = $score; order = $order++; kind = $doc.kind; title = $item.title
+                        text = $item.text; path = "$($doc.path)#$anchor"; related = @(Get-ApiSearchLinks $item.text) })
+                }
+            }
+        }
+    }
+    $found | Sort-Object -Stable @{ Expression = 'score'; Descending = $true }, order | Select-Object -First $Maximum
+}
+
 function Find-ApiText([string]$Text) {
     $normalized = ConvertTo-ApiSearchText $Text
     if (-not $normalized) { return }
     $terms = @($normalized.Split(' ') | Select-Object -Unique)
     Find-ApiGuidance $Text
     Find-ApiGuidance $Text 'docs/fast-edit-and-delivery.md'
-    Find-ApiGuidance $Text 'docs/threejs-differences.md'
+    Find-ApiGuidance $Text 'docs/threejs-reference.md'
     Find-ApiGuidance $Text 'docs/window-input.md'
     Find-ApiGuidance $Text 'docs/examples-by-purpose.md'
     $diagnostics = @(Get-ApiDiagnostics $Text -IncludeTextGuides)

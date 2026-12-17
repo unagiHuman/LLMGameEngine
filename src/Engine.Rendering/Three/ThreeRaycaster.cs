@@ -96,6 +96,8 @@ public static partial class THREE
         public double near { get; set; } = near;
         public double far { get; set; } = far;
         public RaycasterParameters @params { get; } = new();
+        /// <summary>The camera that sprites face during the test. setFromCamera sets it.</summary>
+        public Object3D? camera { get; set; }
 
         public void set(Vector3 origin, Vector3 direction) => ray.set(origin, direction);
 
@@ -103,6 +105,7 @@ public static partial class THREE
         {
             ArgumentNullException.ThrowIfNull(pointer);
             camera.RefreshAncestors();
+            this.camera = camera;
             var projection = camera switch
             {
                 PerspectiveCamera perspective => perspective.projectionMatrix.value,
@@ -176,7 +179,8 @@ public static partial class THREE
                 {
                     if (node is Points points) IntersectPoints(points, start, direction, hits);
                     else if (node is Line line) IntersectLine(line, start, direction, near, far, ToFloat(@params.Line.threshold), hits);
-                    else if (node is Mesh mesh && node is not Sprite)
+                    else if (node is Sprite sprite) IntersectSprite(sprite, start, direction, hits);
+                    else if (node is Mesh mesh)
                     {
                         if (mesh is InstancedMesh instances)
                         {
@@ -243,6 +247,55 @@ public static partial class THREE
                 var normal = N.Vector3.Normalize(N.Vector3.Cross(e1, e2));
                 hits.Add(new(distance, origin + direction * distance,
                     new(a, b, c, normal), i / 3, mesh, tex, instanceId));
+            }
+        }
+
+        /// <summary>A sprite is the camera-facing quad that the renderer draws: centered by Sprite.center, sized by the
+        /// world scale (times view depth without sizeAttenuation) and turned by SpriteMaterial.rotation.</summary>
+        private void IntersectSprite(Sprite sprite, N.Vector3 origin, N.Vector3 direction, RaycastResults hits)
+        {
+            if (camera is null)
+                throw new RenderContractException("THREE_RAYCAST_CAMERA",
+                    $"Raycaster.camera is required to hit Sprite '{sprite.name}'. Call setFromCamera or set raycaster.camera.");
+            camera.RefreshAncestors();
+            var view = camera.World;
+            var right = N.Vector3.Normalize(new N.Vector3(view.M11, view.M12, view.M13));
+            var up = N.Vector3.Normalize(new N.Vector3(view.M21, view.M22, view.M23));
+            var forward = -N.Vector3.Normalize(new N.Vector3(view.M31, view.M32, view.M33));
+            var world = sprite.World;
+            var position = world.Translation;
+            var size = new N.Vector2(new N.Vector3(world.M11, world.M12, world.M13).Length(), new N.Vector3(world.M21, world.M22, world.M23).Length());
+            var material = sprite.material as SpriteMaterial;
+            if (material is { sizeAttenuation: false } && camera is PerspectiveCamera)
+                size *= N.Vector3.Dot(position - view.Translation, forward);
+            double angle = material?.rotation ?? 0;
+            float sin = (float)Math.Sin(angle), cos = (float)Math.Cos(angle);
+            var center = sprite.center.value;
+            N.Vector3 Corner(N.Vector2 uv)
+            {
+                var offset = (uv - center) * size;
+                return position + right * (cos * offset.X - sin * offset.Y) + up * (sin * offset.X + cos * offset.Y);
+            }
+            N.Vector2[] uvs = [new(0, 0), new(1, 0), new(1, 1), new(0, 1)];
+            foreach (var (a, b, c) in new[] { (0, 1, 2), (0, 2, 3) })
+            {
+                var p = Corner(uvs[a]);
+                var e1 = Corner(uvs[b]) - p;
+                var e2 = Corner(uvs[c]) - p;
+                var across = N.Vector3.Cross(direction, e2);
+                float determinant = N.Vector3.Dot(e1, across);
+                if (determinant == 0) continue;
+                var offset = origin - p;
+                float u = N.Vector3.Dot(offset, across) / determinant;
+                if (u < 0 || u > 1) continue;
+                var cross = N.Vector3.Cross(offset, e1);
+                float v = N.Vector3.Dot(direction, cross) / determinant;
+                if (v < 0 || u + v > 1) continue;
+                float distance = N.Vector3.Dot(e2, cross) / determinant;
+                if (!float.IsFinite(distance) || distance < near || distance > far) continue;
+                hits.Add(new(distance, origin + direction * distance, null, null, sprite,
+                    uvs[a] * (1 - u - v) + uvs[b] * u + uvs[c] * v, null));
+                return;
             }
         }
 

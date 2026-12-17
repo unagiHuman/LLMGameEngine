@@ -21,6 +21,7 @@ public sealed partial class ShaderGlslCompiler
         internal bool KeepLegacyControl { get; init; }
         internal bool PreferRuntimeBranches { get; init; }
         internal bool ThreeControlFlow { get; init; }
+        internal string? ThreeFullscreenVarying { get; init; }
 
         private bool WantsRuntimeBranch(If branch)
         {

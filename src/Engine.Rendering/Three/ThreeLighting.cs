@@ -123,6 +123,8 @@ public static partial class THREE
         }
 
         public Matrix4 projectionMatrix { get; } = new();
+        /// <summary>The inverse of projectionMatrix, updated by updateProjectionMatrix as in Three.js.</summary>
+        public Matrix4 projectionMatrixInverse { get; } = new();
         public Matrix4 matrixWorldInverse { get; } = new();
         public void updateProjectionMatrix()
         {
@@ -134,6 +136,7 @@ public static partial class THREE
             matrix.M33 *= 2;
             matrix.M43 = matrix.M43 * 2 - 1;
             projectionMatrix.set(matrix);
+            projectionMatrixInverse.copy(projectionMatrix).invert();
         }
 
         public override void updateMatrixWorld() => _ = View();

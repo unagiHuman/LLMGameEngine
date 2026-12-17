@@ -92,9 +92,63 @@ public static partial class THREE
         }
 
         private static bool SameSelection(ThreeDraw first, ThreeDraw second)
-            => first.Scene == second.Scene && (first.Hidden is { } hidden
-                ? second.Hidden is { } other && hidden.SetEquals(other)
-                : second.Hidden is null) && SameMaterials(first.Materials, second.Materials);
+            => first.Scene == second.Scene && SameSet(first.Hidden, second.Hidden) && SameSet(first.Members, second.Members) &&
+                SameMaterials(first.Materials, second.Materials);
+
+        private static bool SameSet(HashSet<Object3D>? first, HashSet<Object3D>? second)
+            => first is { } set ? second is { } other && set.SetEquals(other) : second is null;
+
+        /// <summary>Three.js draws each render with the scene tree of that call. A subtree moved to another root
+        /// later in the frame (for example a group added to a private shadow Scene, drawn, and added back) keeps the
+        /// root it had at each earlier draw: those draws list it in Members, or in Hidden when it arrived later.</summary>
+        private void ResolveTreeMoves()
+        {
+            // The lambda below captures method-scope locals; keep it in a separate method so the common
+            // frame without tree moves does not allocate its closure (steady frames allocate 0 B).
+            if (MaterialAssignments.Moves is { } moves) ResolveTreeMoves(moves);
+        }
+
+        private void ResolveTreeMoves(List<(Object3D Child, Object3D Root, int Draws)> moves)
+        {
+            var seen = new HashSet<Object3D>();
+            for (int i = 0; i < commands.Count; i++)
+            {
+                var draw = commands[i];
+                if (draw.Scene is not { } scene) continue;
+                HashSet<Object3D>? members = null, absent = null;
+                seen.Clear();
+                foreach (var (child, root, recorded) in moves)
+                {
+                    // The first removal after draw i of a subtree holding the mesh names the root the mesh had at draw i.
+                    if (recorded <= i) continue;
+                    child.traverse(node =>
+                    {
+                        if (node is not Mesh || !seen.Add(node)) return;
+                        var end = node;
+                        while (end.parent is { } up) end = up;
+                        if (root == scene && end != scene)
+                        {
+                            if (!commands.Any(other => other.Scene == end))
+                                throw new RenderContractException("THREE_SCENE_MOVE_DETACHED",
+                                    $"{ObjectLabel(node)} was drawn by render {i + 1} ({draw.Label}) and is in no rendered Scene at the end of the frame.")
+                                {
+                                    Hint = "Add the object back to a Scene that this frame renders (as after shadowScene.add(group); renderer.render(shadowScene, camera); scene.add(group))."
+                                };
+                            (members ??= []).Add(node);
+                        }
+                        else if (root != scene && end == scene) (absent ??= []).Add(node);
+                    });
+                }
+                if (members is null && absent is null) continue;
+                var hidden = draw.Hidden;
+                if (absent is not null)
+                {
+                    hidden = hidden is null ? absent : new HashSet<Object3D>(hidden);
+                    if (!ReferenceEquals(hidden, absent)) hidden.UnionWith(absent);
+                }
+                commands[i] = draw with { Members = members, Hidden = hidden };
+            }
+        }
 
         private ThreeDraw? layerCubeSelection;
 
@@ -102,7 +156,7 @@ public static partial class THREE
         {
             var cube = acceptedCube?.Selection;
             if (commands.Count + (cube is null ? 0 : 1) <= 32 ||
-                cube?.Hidden is null && !commands.Any(draw => draw.Hidden is not null)) return;
+                cube?.Hidden is null && !commands.Any(draw => draw.Hidden is not null || draw.Members is not null)) return;
             var selections = new List<ThreeDraw>();
             foreach (var draw in commands.Append(cube).OfType<ThreeDraw>())
             {
@@ -125,7 +179,8 @@ public static partial class THREE
                 return;
             }
 
-            bool hasHidden = commands.Any(draw => draw.Hidden is not null || draw.Materials is not null) || acceptedCube?.Selection.Hidden is not null;
+            bool hasHidden = commands.Any(draw => draw.Hidden is not null || draw.Members is not null || draw.Materials is not null) ||
+                acceptedCube?.Selection.Hidden is not null;
             // Reuse the Scene masks when visibility is unmodified. Otherwise assign one bit
             // per distinct draw selection so the same scene can have different visible objects.
             var selections = new List<ThreeDraw>();
@@ -160,7 +215,8 @@ public static partial class THREE
                     if (node is not Mesh) continue;
                     uint mask = hasHidden ? 0 : sceneLayers[root];
                     for (int i = 0; i < selections.Count; i++)
-                        if (selections[i].Scene == root && selections[i].Hidden?.Contains(node) != true &&
+                        if ((selections[i].Scene == root || selections[i].Members?.Contains(node) == true) &&
+                            selections[i].Hidden?.Contains(node) != true &&
                             selections[i].Materials?.ContainsKey((Mesh)node) != true) mask |= 1u << i;
                     if (node is Mesh batch && IsBatch(batch))
                     {

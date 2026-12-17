@@ -3072,7 +3072,7 @@
       "noEquivalent": false
     },
     {"category": "Three.js-style authoring", "name": "Points / PointsMaterial (Three)", "engine": "Engine.Three.THREE.Points", "difference": "Create の中で作る。1 つの Points は 1 draw。engine が各点を画面に向いた四角形へ展開する。size・sizeAttenuation（画面の高さの半分で割る）・color・map・alphaMap・vertexColors・opacity・blending・depthWrite・alphaTest。ShaderMaterial では gl_PointSize（画素）と gl_PointCoord（左上原点）を使える。影は落とさない。", "example": "using Engine.Three;\nvar geometry = new THREE.BufferGeometry();\ngeometry.setAttribute(\"position\", new THREE.Float32BufferAttribute(new float[] { 0, 0, 0, 1, 0, 0 }, 3));\nvar points = new THREE.Points(geometry, new THREE.PointsMaterial(new() { size = 0.1, transparent = true, depthWrite = false, blending = THREE.AdditiveBlending }));", "refs": ["T:Engine.Three.THREE.Points", "T:Engine.Three.THREE.PointsMaterial"], "searchTerms": ["THREE.Points", "PointsMaterial", "sizeAttenuation", "gl_PointSize", "gl_PointCoord", "particles"], "noEquivalent": false, "examplePath": "docs/threejs-differences.md"},
-    {"category": "Three.js-style authoring", "name": "Raycaster", "engine": "Engine.Three.THREE.Raycaster", "difference": "CPU で author の geometry に当てる。setFromCamera（透視・直交）、intersectObject／intersectObjects（recursive）、near／far、params.Points.threshold。距離順に distance・point・face・faceIndex・object・uv・instanceId（InstancedMesh）・index（Points）を返す。Line は THREE_RAYCAST_LINE。", "example": "using Engine.Three;\nvar camera = new THREE.PerspectiveCamera(50, 16.0 / 9, 0.1, 100);\nvar ray = new THREE.Raycaster();\nray.setFromCamera(new THREE.Vector2(0, 0), camera);\nvar hits = ray.intersectObjects(new THREE.Object3D[] { new THREE.Group() });", "refs": ["T:Engine.Three.THREE.Raycaster", "T:Engine.Three.THREE.RaycastIntersection"], "searchTerms": ["setFromCamera", "intersectObject", "intersectObjects", "picking", "instanceId", "faceIndex"], "noEquivalent": false, "examplePath": "docs/threejs-differences.md"},
+    {"category": "Three.js-style authoring", "name": "Raycaster", "engine": "Engine.Three.THREE.Raycaster", "difference": "CPU で author の geometry に当てる。setFromCamera（透視・直交）、intersectObject／intersectObjects（recursive）、near／far、params.Points.threshold。距離順に distance・point・face・faceIndex・object・uv・instanceId（InstancedMesh）・index（Points）を返す。Sprite は描く四角形に当てる（raycaster.camera が要る。setFromCamera が設定する）。Line は THREE_RAYCAST_LINE。", "example": "using Engine.Three;\nvar camera = new THREE.PerspectiveCamera(50, 16.0 / 9, 0.1, 100);\nvar ray = new THREE.Raycaster();\nray.setFromCamera(new THREE.Vector2(0, 0), camera);\nvar hits = ray.intersectObjects(new THREE.Object3D[] { new THREE.Group() });", "refs": ["T:Engine.Three.THREE.Raycaster", "T:Engine.Three.THREE.RaycastIntersection"], "searchTerms": ["setFromCamera", "intersectObject", "intersectObjects", "picking", "instanceId", "faceIndex"], "noEquivalent": false, "examplePath": "docs/threejs-differences.md"},
     {"category": "Three.js-style authoring", "name": "Sprite / SpriteMaterial", "engine": "Engine.Three.THREE.Sprite", "difference": "camera を向く四角形。center・rotation・sizeAttenuation・map・color・transparent・depthTest。同じ材質の Sprite は 1 つの材質で描く。HUD は depthTest = false と sizeAttenuation = false の Sprite で作る。", "example": "using Engine.Three;\nvar label = new THREE.Sprite(new THREE.SpriteMaterial(new() { color = new(0xffffff), depthTest = false }));\nlabel.scale.set(1.6, 0.4, 1);\nlabel.center.set(0.5, 0);", "refs": ["T:Engine.Three.THREE.Sprite", "T:Engine.Three.THREE.SpriteMaterial"], "searchTerms": ["THREE.Sprite", "SpriteMaterial", "billboard", "label", "HUD"], "noEquivalent": false, "examplePath": "docs/threejs-differences.md"},
     {"category": "Three.js-style authoring", "name": "LOD", "engine": "Engine.Three.THREE.LOD", "difference": "addLevel(object, distance, hysteresis)・autoUpdate・getCurrentLevel・update(camera)。renderer.render の前に camera までの距離で 1 段だけ visible にする。", "example": "using Engine.Three;\nvar lod = new THREE.LOD();\nlod.addLevel(new THREE.Group(), 0);\nlod.addLevel(new THREE.Group(), 20);\nint level = lod.getCurrentLevel();", "refs": ["T:Engine.Three.THREE.LOD"], "searchTerms": ["THREE.LOD", "addLevel", "getCurrentLevel", "level of detail"], "noEquivalent": false, "examplePath": "docs/threejs-differences.md"},
     {"category": "Three.js-style authoring", "name": "BufferGeometry.dispose / Texture.dispose / WebGLRenderTarget.dispose", "engine": "Engine.Three.THREE.BufferGeometry.dispose", "difference": "scene.remove の後に呼ぶ。外した geometry の GPU 領域は次の topology 変更で再利用・解放される。dispose した物を再び描くと THREE_GEOMETRY_DISPOSED・THREE_TEXTURE_DISPOSED・THREE_TARGET_DISPOSED。Cook 済み texture と target の GPU 領域は renderer を作り直すまで scene が持つ。", "example": "using Engine.Three;\nvar geometry = new THREE.BoxGeometry(1, 1, 1);\nvar mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial());\nvar scene = new THREE.Scene();\nscene.add(mesh);\nscene.remove(mesh);\ngeometry.dispose();", "refs": ["M:Engine.Three.THREE.BufferGeometry.dispose", "M:Engine.Three.THREE.Texture.dispose", "M:Engine.Three.THREE.WebGLRenderTarget.dispose"], "searchTerms": ["dispose", "geometry.dispose", "texture.dispose", "renderTarget.dispose", "memory leak"], "noEquivalent": false, "examplePath": "docs/threejs-differences.md"},
@@ -3164,6 +3164,102 @@
         "BufferAttribute.clone",
         "addUpdateRange",
         "clearUpdateRanges"
+      ],
+      "noEquivalent": false,
+      "examplePath": "docs/threejs-differences.md"
+    },
+    {
+      "category": "Three.js-style authoring",
+      "name": "InterleavedBuffer / InterleavedBufferAttribute",
+      "engine": "Engine.Three.THREE.InterleavedBufferAttribute",
+      "difference": "stride と offset で 1 本の配列から複数の頂点属性を取り出す。GPU へは属性ごとの別ストリームとして送る。buffer.array を書き換えたら buffer.needsUpdate = true で、その buffer から作った全属性を更新する。",
+      "example": "using Engine.Three;\nvar data = new THREE.InterleavedBuffer(new float[] { 0, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0 }, 6);\nvar geometry = new THREE.BufferGeometry();\ngeometry.setAttribute(\"position\", new THREE.InterleavedBufferAttribute(data, 3, 0));\ngeometry.setAttribute(\"normal\", new THREE.InterleavedBufferAttribute(data, 3, 3));\ndata.array[0] = .5f;\ndata.needsUpdate = true;",
+      "refs": [
+        "T:Engine.Three.THREE.InterleavedBuffer",
+        "T:Engine.Three.THREE.InterleavedBufferAttribute"
+      ],
+      "searchTerms": [
+        "InterleavedBuffer",
+        "InterleavedBufferAttribute",
+        "interleaved",
+        "stride"
+      ],
+      "noEquivalent": false,
+      "examplePath": "docs/threejs-differences.md"
+    },
+    {
+      "category": "Three.js-style authoring",
+      "name": "Camera.projectionMatrixInverse",
+      "engine": "Engine.Three.THREE.PerspectiveCamera",
+      "difference": "updateProjectionMatrix() が projectionMatrix と同時に更新する。PerspectiveCamera と OrthographicCamera にある。",
+      "example": "using Engine.Three;\nvar camera = new THREE.PerspectiveCamera(60, 16.0 / 9, .1, 100);\ncamera.updateProjectionMatrix();\nvar rays = new THREE.Matrix4().multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);",
+      "refs": [
+        "T:Engine.Three.THREE.PerspectiveCamera"
+      ],
+      "searchTerms": [
+        "projectionMatrixInverse"
+      ],
+      "noEquivalent": false,
+      "examplePath": "docs/threejs-differences.md"
+    },
+    {
+      "category": "Three.js-style authoring",
+      "name": "PointerEvent.movementX / WheelEvent.shiftKey / window blur",
+      "engine": "Engine.Three.THREE.PointerEvent",
+      "difference": "movementX／movementY は前の pointer event からの移動量（client pixel）。WheelEvent は deltaX と shiftKey・ctrlKey・altKey・metaKey を持つ。window の blur は窓が focus を失った時に呼ばれる（keyup は来ないので押下中のキーを消す）。",
+      "example": "using Engine.Three;\nvar keys = new System.Collections.Generic.HashSet<string>();\nvar renderer = new THREE.WebGLRenderer();\nTHREE.window.addEventListener(\"blur\", () => keys.Clear());\nrenderer.domElement.addEventListener(\"pointermove\", (THREE.PointerEvent e) => { if (e.buttons != 0) _ = e.movementX + e.movementY; });\nrenderer.domElement.addEventListener(\"wheel\", (THREE.WheelEvent e) => { if (e.shiftKey) _ = e.deltaY != 0 ? e.deltaY : e.deltaX; });",
+      "refs": [
+        "T:Engine.Three.THREE.PointerEvent",
+        "T:Engine.Three.THREE.WheelEvent"
+      ],
+      "searchTerms": [
+        "movementX",
+        "movementY",
+        "shiftKey",
+        "ctrlKey",
+        "altKey",
+        "deltaX",
+        "blur",
+        "focus loss"
+      ],
+      "noEquivalent": false,
+      "examplePath": "docs/threejs-differences.md"
+    },
+    {
+      "category": "Three.js-style authoring",
+      "name": "ShaderMaterial.defines (after construction)",
+      "engine": "Engine.Three.THREE.ShaderMaterial",
+      "difference": "ThreeScene.Create() の終わりまでに material.defines へ入れた値で Cook する（WebGL の最初の compile と同じ時点）。それ以降に変えて needsUpdate = true にすると THREE_SHADER_DEFINES_CHANGED。実行中に切り替えるなら define ごとに材質を作って mesh.material を差し替える。",
+      "example": "using Engine.Three;\nvar material = new THREE.ShaderMaterial(new() { fragmentShader = \"void main(){\\n#ifdef RIGGING\\ngl_FragColor=vec4(1.0);\\n#else\\ngl_FragColor=vec4(0.0);\\n#endif\\n}\" });\nmaterial.defines[\"RIGGING\"] = 1;",
+      "refs": [
+        "T:Engine.Three.THREE.ShaderMaterial"
+      ],
+      "searchTerms": [
+        "material.defines",
+        "defines after construction",
+        "THREE_SHADER_DEFINES_CHANGED"
+      ],
+      "noEquivalent": false,
+      "examplePath": "docs/threejs-differences.md"
+    },
+    {
+      "category": "Three.js-style authoring",
+      "name": "ShaderMaterial uniforms not in GLSL / sampler value null",
+      "engine": "Engine.Three.THREE.ShaderMaterial",
+      "difference": "WebGL と同じく、GLSL が宣言しない uniform と、sampler 以外の null 値は無視する（ShaderMaterial、FullScreenQuad、ShaderPass）。材質と pass で uniforms を共有してよい。GLSL が宣言した sampler2D の値が null か uniforms に無い場合は 1×1 の透明な黒を読む。",
+      "example": "using Engine.Three;\nvar shared = new THREE.Uniforms { [\"time\"] = new(0.0), [\"unusedHere\"] = new(1.0), [\"mask\"] = new(null) };\nvar pass = new THREE.FullScreenQuad(new THREE.ShaderMaterial(new() { uniforms = shared,\n    fragmentShader = \"uniform float time; uniform sampler2D mask; uniform sampler2D notInUniforms; void main(){gl_FragColor=texture(mask,vUv)+texture(notInUniforms,vUv)+vec4(time);}\" }));",
+      "refs": [
+        "T:Engine.Three.THREE.ShaderMaterial",
+        "T:Engine.Three.THREE.FullScreenQuad"
+      ],
+      "searchTerms": [
+        "unused uniform",
+        "uniform not declared",
+        "COLOR_PLAN_UNIFORMS",
+        "sampler null",
+        "value null",
+        "default texture",
+        "SHADER_GLSL_SYMBOL sampler"
       ],
       "noEquivalent": false,
       "examplePath": "docs/threejs-differences.md"

@@ -889,11 +889,18 @@ string CaptureDevelopmentBatch(string control)
     long batchStarted = Stopwatch.GetTimestamp();
     long startTick = game.Tick;
     string acceptedView = game.DevelopmentCaptureView;
+    int seekFrames = game.CaptureSeekFrames;
+    long skippedTicks = 0, framesBetween = 0, mark;
+    double beginMs, betweenSceneMs = 0, betweenPresentMs = 0, validateMs = 0, endMs;
     try
     {
         BeginDevelopmentCapture();
+        beginMs = Stopwatch.GetElapsedTime(batchStarted).TotalMilliseconds;
         while (true)
         {
+            // CaptureSeekFrames > 0: step the rules without drawing up to the last frames before the next shot.
+            if (seekFrames > 0)
+                for (long target = startTick + batch.Tick - seekFrames + 1; game.Tick < target; skippedTicks++) game.Step(default);
             // Each presented tick is capture progress for the session client's no-progress limit.
             DevelopmentCommandProgress.Advance(control);
             game.ValidateProductView(batch.View, allowUndeclared: true);
@@ -913,7 +920,15 @@ string CaptureDevelopmentBatch(string control)
                 sceneReady = Stopwatch.GetTimestamp();
                 synchronous.Present(captureFrame, captureDiagnostic: shot);
             }
+            mark = Stopwatch.GetTimestamp();
             game.ValidateAuthorFrame(renderer!);
+            validateMs += Stopwatch.GetElapsedTime(mark).TotalMilliseconds;
+            if (!shot)
+            {
+                framesBetween++;
+                betweenSceneMs += Stopwatch.GetElapsedTime(sceneStarted, sceneReady).TotalMilliseconds;
+                betweenPresentMs += Stopwatch.GetElapsedTime(sceneReady, mark).TotalMilliseconds;
+            }
             if (shot)
             {
                 long readbackStarted = Stopwatch.GetTimestamp();
@@ -935,11 +950,15 @@ string CaptureDevelopmentBatch(string control)
     }
     finally
     {
+        mark = Stopwatch.GetTimestamp();
         synchronous.EndPresent();
+        endMs = Stopwatch.GetElapsedTime(mark).TotalMilliseconds;
         game.DevelopmentCaptureView = acceptedView;
         debt = 0; last = clock.Elapsed.TotalSeconds;
     }
-    return System.Text.Json.JsonSerializer.Serialize(new { totalMs = Stopwatch.GetElapsedTime(batchStarted).TotalMilliseconds, views = captureStages },
+    // Breakdown: frames drawn before a shot (scene build, then present) and the per-frame author check.
+    return System.Text.Json.JsonSerializer.Serialize(new { totalMs = Stopwatch.GetElapsedTime(batchStarted).TotalMilliseconds, views = captureStages,
+        seekFrames, skippedTicks, beginMs, framesBetween, betweenSceneMs, betweenPresentMs, validateMs, endMs },
         new System.Text.Json.JsonSerializerOptions { TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver() });
 }
 #endif
@@ -1484,6 +1503,15 @@ while (window.IsOpen)
     if (window.Width > 0 && window.Height > 0 && (!devPaused || !devReady))
 #endif
     {
+        // SKELETON_CAPTURE_SEEK_V1: a game that declares CaptureSeekFrames > 0 steps its rules without
+        // drawing up to that many frames before the capture tick, like seeking a clock-driven scene.
+        if (releaseCaptureView is not null && inputReplay is null && game.Tick < releaseCaptureTicks && game.CaptureSeekFrames is > 0 and int releaseSeekFrames)
+        {
+            long seekStart = game.Tick;
+            while (game.Tick < releaseCaptureTicks - releaseSeekFrames + 1) game.Step(default);
+            if (game.Tick != seekStart)
+                Console.WriteLine(FormattableString.Invariant($"GAME_CAPTURE_SEEK view={game.ReleaseCaptureView} tick={releaseCaptureTicks} skippedTicks={game.Tick - seekStart} drawnFrames={releaseCaptureTicks - game.Tick + 1}"));
+        }
 #if DEBUG
         long firstSceneStarted = developmentTiming && devControl is not null && !devReady ? Stopwatch.GetTimestamp() : 0;
 #endif

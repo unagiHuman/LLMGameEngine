@@ -56,6 +56,14 @@ public static partial class THREE
     }, register: true)
     {
         public bool isMeshNormalMaterial => true;
+
+        internal override string? InstancedVertexShader => """
+            varying vec3 vViewNormal;
+            void main() {
+                vViewNormal = normalMatrix * (mat3(instanceMatrix) * normal);
+                gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+            }
+            """;
     }
 
     /// <summary>White near the camera and black at the far plane: rgb = 1 - window depth (BasicDepthPacking).</summary>
@@ -84,6 +92,15 @@ public static partial class THREE
     }, register: true)
     {
         public bool isMeshDepthMaterial => true;
+
+        internal override string? InstancedVertexShader => """
+            varying vec2 vClipDepth;
+            void main() {
+                vec4 clip = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+                vClipDepth = clip.zw;
+                gl_Position = clip;
+            }
+            """;
         /// <summary>Only THREE.BasicDepthPacking (0) is drawn.</summary>
         public int depthPacking { get => 0; set { if (value != 0) throw ThreeContract.Unsupported("MeshDepthMaterial.depthPacking " + value, "Use BasicDepthPacking."); } }
     }
@@ -95,6 +112,14 @@ public static partial class THREE
             => color = (Color)uniforms["matcapColor"].rawValue!;
 
         public bool isMeshMatcapMaterial => true;
+
+        internal override string? InstancedVertexShader => """
+            varying vec3 vViewNormal;
+            void main() {
+                vViewNormal = normalMatrix * (mat3(instanceMatrix) * normal);
+                gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+            }
+            """;
         public Color color { get; }
         public Texture? matcap => uniforms.TryGetValue("matcap", out var value) ? value.rawValue as Texture : null;
 

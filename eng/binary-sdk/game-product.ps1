@@ -110,6 +110,8 @@ function Get-SkeletonCanonicalHost([string]$Actual,[string]$Expected,[string]$Ki
 function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDirectory='', [switch]$PassThru) {
     # Published host, shared-declaration host and their integration. Keep exact pairs.
     $beforeSwap=@{
+        # Standard host before capture seek (CaptureSeekFrames). Use the current development host for the command.
+        'd29f9d1730b0e15bd5663598b629071f4686db24c1606f776604ad32974a0dc4'='0f0d08b84c28d71e1a8e5367ae0b0ff268ec31907b986269aa7266459b357b0a'
         # Standard host before pixel inspection. Use the current development host for the command.
         '0939a084300062bc647331d1d9e9dd8f71e216f357da12e9fc31bb4305ca6e92'='f707ae1a3f7e975262b2ac4f257d6d3f6437c47ed4228d119e2a6783bb54931c'
         # Last standard host before incomplete capture detection.

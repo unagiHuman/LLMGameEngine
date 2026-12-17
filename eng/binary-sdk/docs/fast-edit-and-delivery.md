@@ -279,6 +279,20 @@ With `--stats`, `GAME_GC` covers the same submission window as `GAME_STATS`. It 
 
 The simulation ticks at 64 Hz. To author the capture for a 60 Hz scene clock, declare `public int CaptureTicksPerSecond => 60;` on the same options interface and derive animated scene time from your rule tick divided by `60.0` when `draw.IsCapturing` is true. The requested 5 seconds then selects tick 300, and `--frames 2` selects tick 302. The engine still runs each simulation step at 1/64 second. Clock rates from 1 through 64 are supported, with a total cap of 38,400 capture ticks.
 
+### Seek captures
+<!-- Search terms: capture seek; jump to capture time; CaptureSeekFrames; slow capture; seek(t); capture without drawing every frame -->
+
+By default a capture draws and presents every tick from the start, so `--capture 22` at 60 Hz draws 1,320 frames. A scene whose image depends only on its clock (the `setAnimationLoop` time and the rule tick) can declare `public int CaptureSeekFrames => 1;` on `ISkeletonProductOptions`. The product `--capture`, `--capture-views` with ticks and the development `-CaptureTicks` then step the rules with empty input but skip the scene update and drawing, and draw only the last N frames up to each shot. The product prints `GAME_CAPTURE_SEEK view=… tick=… skippedTicks=… drawnFrames=…`; development `captureTiming` reports `seekFrames` and `skippedTicks`. Input replay always steps and draws every frame.
+
+The skipped ticks do not run the animation callback or any GPU pass. Choose N from what the image reads from earlier frames:
+
+* Clock-only pose, no History, ping-pong or callback state: `1`.
+* A ping-pong or History pass that reads the frame k frames back: `k + 1`.
+* An exponential blend with weight `a` on the previous result (feedback, trails, temporal smoothing): `ceil(ln(0.01) / ln(a))` frames to come within 1 % of the converged value, e.g. 44 for `a = 0.9`. The image is then close to, not byte-identical with, the image drawn every tick.
+* Physics, particles stepped in the callback, or any state accumulated per drawn frame: keep `0`.
+
+With `N > 1` the first drawn frame starts from the History state the host gives a fresh capture; compare one capture with `0` and with your `N` before relying on it.
+
 `--capture <seconds>` uses an invariant numeric operand and requires `--out`. The two-argument `--capture <file>` keeps the offscreen PPM path when the operand is nonnumeric. Prefix a numeric filename with a directory component to use that form. The `--capture-views` command also prints review paths by default. Pass `--no-review` to skip that step. The original `captures.tsv` and capture pixels use the same format.
 
 Closing the product window before the final requested shot exits with code 1 and `GAME_CAPTURE_INCOMPLETE`. Keep the window open until capture finishes. A partial batch can contain earlier shots, so retry with a new destination.

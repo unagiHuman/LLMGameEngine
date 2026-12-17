@@ -1,6 +1,6 @@
 # Three.js の render target、石、後処理
 
-render target と後処理の API を示す作例です。水の色や石の形は見た目の手本ではありません。写実的な水面には[流れの場・前フレームの泡・深度合成](../../docs/threejs-differences.md#river-water)と[Skeleton stream techniques](../skeleton-stream-techniques/README.md)を参照してください。
+render target と後処理の API を示す作例です。水の色や石の形は見た目の手本ではありません。写実的な水面には[流れの場・前フレームの泡・深度合成](../../docs/threejs-reference.md#river-water)と[Skeleton stream techniques](../skeleton-stream-techniques/README.md)を参照してください。
 
 Windows の `game-skeleton` にこの作例の `GameRules.cs`、`AuthorShaders/`、
 `skeleton-render-profile.txt` と、隣の `three-host/ThreeSceneRules.cs` をコピーします。

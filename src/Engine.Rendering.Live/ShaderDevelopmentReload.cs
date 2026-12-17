@@ -526,7 +526,13 @@ public sealed partial class ShaderDevelopmentReload : IDisposable
                         continue;
                     }
 #endif
-                    var result = Prepare(live, cooker, source);
+                    ShaderDevelopmentResult result;
+#if SHADER_DEVELOPMENT_WORKER
+                    try { result = Prepare(live, cooker, source); }
+                    finally { if (kind == ShaderDevelopmentKind.Color) source.Declaration?.PostFinished(); }
+#else
+                    result = Prepare(live, cooker, source);
+#endif
                     lock (stateGate) { if (source.Sequence == sequence) latestPrepared = result; }
                     source.Completion.TrySetResult(result);
                 }
@@ -655,6 +661,11 @@ public sealed partial class ShaderDevelopmentReload : IDisposable
         {
             using var imageCook = threeSceneFile is null ? null : new ThreeImageCook(threeSceneFile);
             using var addonCook = threeSceneFile is null ? null : new ThreeAssetCook(threeSceneFile);
+#if SHADER_DEVELOPMENT_WORKER
+            // A material request started beside the post request compiles in parallel, then
+            // loads its module only after the post worker has bound the shared declaration.
+            if (kind != ShaderDevelopmentKind.Color) request.Declaration?.WaitForPost(cancellation);
+#endif
             var stage = Stopwatch.StartNew(); var module = candidate.RequireModule<IShaderDevelopmentModule>();
 #if SHADER_DEVELOPMENT_WORKER
             if (request.Declaration is { } declarationOwner && threeSceneFile is not null)
@@ -923,7 +934,7 @@ public sealed partial class ShaderDevelopmentReload : IDisposable
             return diagnostic;
         string? hint = diagnostic.Message switch
         {
-            var m when m.Contains("'GPUComputationRenderer'") => "Use THREE.FullScreenQuad with two WebGLRenderTargets before the first scene draw. See docs/threejs-differences.md#fullscreen-passes-and-feedback.",
+            var m when m.Contains("'GPUComputationRenderer'") => "Use THREE.FullScreenQuad with two WebGLRenderTargets before the first scene draw. See docs/threejs-reference.md#fullscreen-passes-and-feedback.",
             var m when m.Contains("'addUpdateRange'") && m.Contains("BufferAttribute") => "Edit the array and set needsUpdate = true to upload the entire attribute.",
             var m when m.Contains("'onBeforeCompile'") => "Set vertexShader and fragmentShader on a THREE.ShaderMaterial in Create().",
             var m when m.Contains("'fromScene'") && m.Contains("PMREMGenerator") => "Use CubeCamera.update for scene capture or fromEquirectangular for HDR input.",

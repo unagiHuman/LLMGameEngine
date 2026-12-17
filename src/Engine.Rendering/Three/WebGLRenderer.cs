@@ -98,6 +98,15 @@ public static partial class THREE
         {
             ArgumentNullException.ThrowIfNull(scene);
             ArgumentNullException.ThrowIfNull(camera);
+            if (activeTarget is not null && ScreenPlane(scene) is { } plane)
+            {
+                // The plane's vertex shader ignores the camera and the mesh matrices, so the draw
+                // writes every texel of the target from the plane's uv: the same draw as a FullScreenQuad.
+                plane.CheckAlive();
+                AddDraw(null, null, plane);
+                SnapshotQuadSamplers(plane);
+                return;
+            }
             bool overlay = activeTarget is null && depthClearRequested && !autoClear;
             if (activeTarget?.depthTexture is null && !overlay)
                 throw new RenderContractException("THREE_ORTHOGRAPHIC_TARGET",
@@ -137,6 +146,7 @@ public static partial class THREE
                         else animation(milliseconds);
                     }
                     ResolveMaterialSwaps();
+                    ResolveTreeMoves();
                 }
                 finally
                 {
@@ -176,7 +186,11 @@ public static partial class THREE
                 imageLayouts.Clear();
                 canvasLayouts.Clear();
                 if (createdResources is { } created)
-                    foreach (var material in created.Materials) material.RefreshCookSamplers();
+                    foreach (var material in created.Materials)
+                    {
+                        material.RefreshCookDefinesAndDefaults(empty => { if (!created.Textures.Contains(empty)) created.Textures.Add(empty); });
+                        material.RefreshCookSamplers();
+                    }
                 Advance(0);
                 Display = DisplaySettings();
                 declaration = commands.ToArray();
@@ -363,10 +377,17 @@ public static partial class THREE
             var oldInstances = instances;
             var oldBatches = batches;
             var oldDeformations = deformations;
+            var oldSwapInstances = swapInstances;
+            var oldSwapBatches = swapBatches;
             geometries = new();
             instances = new();
             batches = new();
             deformations = new();
+            // Per-render material copies (Scene.overrideMaterial, swaps between renders) belong to the
+            // replaced owner as well. Keeping them registered only there left the new builder without
+            // those instances while their old object IDs stayed in the view layers (RENDER_VIEW_INSTANCE).
+            swapInstances = new();
+            swapBatches = new();
             // A repeated Setup declares a new scene owner. Its geometry takes the ids of the
             // replaced owner in their original order, so the renderer replaces (or keeps
             // byte-identical) meshes instead of adding a new id for every geometry each time.
@@ -395,6 +416,8 @@ public static partial class THREE
                 instances = oldInstances;
                 batches = oldBatches;
                 deformations = oldDeformations;
+                swapInstances = oldSwapInstances;
+                swapBatches = oldSwapBatches;
                 freeGeometryIds.Clear();
                 foreach (var id in oldFreeGeometryIds) freeGeometryIds.Enqueue(id);
                 throw;

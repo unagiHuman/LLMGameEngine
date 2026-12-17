@@ -238,6 +238,7 @@ public sealed unsafe partial class ForwardRenderer
     {
         RetireDataTextureUploads();
         _targetCopies.Clear();
+        _currentTargetImages.Clear();
         foreach (var (key, image) in _threeDataImages)
         {
             if (key.Layout.IsTarget)
