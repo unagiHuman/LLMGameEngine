@@ -389,6 +389,9 @@ public sealed partial class RenderSceneBuilder
         if (transactionActive || staged) throw new RenderContractException("SCENE_BUILDER_EDIT_SCOPE");
         ReleasePresentationRows();
         var fork = CloneForEdit();
+#if SHADER_DEVELOPMENT_WORKER
+        fork.DevelopmentScene = DevelopmentScene;
+#endif
         fork.staged = false;
         fork.lastChange = lastChange;
         return fork;

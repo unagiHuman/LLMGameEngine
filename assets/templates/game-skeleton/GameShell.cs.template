@@ -303,6 +303,7 @@ public sealed class GameShell : IDisposable
 
     internal int DevelopmentSetupCount { get; private set; }
     internal Engine.Three.DevelopmentGui? SceneGui => sceneBuilder?.SceneGui;
+    internal RenderSceneBuilder DevelopmentSceneBuilder => sceneBuilder ?? throw new InvalidOperationException("THREE_INSPECT_SCENE");
     internal string? ShaderSwapDifference(GameShell previous)
     {
         if (sceneBuilder is null || previous.sceneBuilder is null ||

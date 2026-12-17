@@ -43,6 +43,8 @@ In PowerShell 7, set `$sdk` to the extracted SDK directory. After each C# or GLS
 - `iterate -View 4` captures one view. `-Crop '4:x,y,w,h'` adds an area at 1:1.
 - `release-game.ps1 -Deliver` builds the NativeAOT product.
 
+In a Windows game-three session, `dev-game.ps1 inspect -SessionDirectory $session -Pixel '480,270' -View 1` returns a summary and JSON with the main draw, depth, world position, visible bounds and later fullscreen passes. [Pixel coordinates and scope](docs/fast-edit-and-delivery.md#inspect-a-pixel).
+
 Find a Three.js name with `& "$sdk/find-api.ps1" -ThreeJs Reflector`, or a technique with `& "$sdk/find-api.ps1" -Query 'foam advection'`. See [examples by purpose](docs/examples-by-purpose.md).
 
 Porting a Three.js scene? Start with [geometry and instancing](docs/threejs-differences.md#geometry-and-instancing), [shader materials](docs/threejs-differences.md#shadermaterial-and-uniforms), [depth targets](docs/threejs-differences.md#render-targets-and-light-depth), [fullscreen passes](docs/threejs-differences.md#fullscreen-passes-and-feedback) or [input events](docs/threejs-differences.md#keyboard-and-pointer-events).
