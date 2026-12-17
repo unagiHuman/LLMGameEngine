@@ -98,6 +98,10 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
         ["readMs"] = d.ReadMs, ["writeMs"] = d.WriteMs, ["notes"] = d.Notes.ToArray(),
     };
     public int CanvasResizes => executor?.CanvasResizes ?? 0;
+    /// <summary>Multisample resolves (blitFramebuffer) recorded so far.</summary>
+    public int MultisampleResolves => executor?.Resolves ?? 0;
+    /// <summary>Pipelines made with the y-flipped fragment stage (gl_FragCoord / dFdy drawn straight into the engine output).</summary>
+    public int FlippedPipelines => executor?.FlippedPipelines ?? 0;
     public string[] Unsupported() { lock (frames) return executor?.Unsupported.Order().ToArray() ?? []; }
     public bool Detached { get; private set; }
 

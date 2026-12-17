@@ -14,6 +14,8 @@ sealed class Vao { public Attrib[] A = Enumerable.Range(0, 16).Select(_ => new A
 sealed class GlTexture {
     public int Id, Target; public Image Img; public DeviceMemory Mem; public ImageView View; public Format Fmt; public uint W, H, D, Layers, Levels;
     public ImageViewType ViewType; public bool Depth, Stencil;
+    /// <summary>Samples per pixel (renderbufferStorageMultisample); 1 otherwise.</summary>
+    public int Samples = 1;
     /// <summary>The engine output (not owned): only views are destroyed.</summary>
     public bool External;
     public int MinF = 0x2702, MagF = 0x2601, WrapS = 0x2901, WrapT = 0x2901, WrapR = 0x2901, CompareMode, CompareFunc = 0x203, Aniso = 1;
@@ -32,8 +34,10 @@ sealed class GlProgram {
     public List<IoVar> Inputs = new(); public List<SamplerBinding> Samplers = new();
     public double CompileMs; public string VsFile, FsFile; public uint[] VsWords, FsWords; public long Epoch = -1;
     public bool UsesWindowY;
+    /// <summary>The fragment stage for the y-flipped engine output: gl_FragCoord.y and dFdy as GL has them (window height by specialization constant 7).</summary>
+    public uint[] FsFlipWords; public ShaderModule FsFlip;
 }
-readonly record struct PipeKey(int Program, int Layout, int Blend, int BlendFuncs, int DepthRaster, int ColorFmt, int DepthFmt, int Topology);
+readonly record struct PipeKey(int Program, int Layout, int Blend, int BlendFuncs, int DepthRaster, int ColorFmt, int DepthFmt, int Topology, int Samples, int FlipHeight);
 
 unsafe sealed partial class Executor : IDisposable {
     readonly Gpu g; readonly Vk vk; readonly Func<int, GlProgram> linked;
@@ -185,12 +189,11 @@ unsafe sealed partial class Executor : IDisposable {
                 case Op.BIND_RENDERBUFFER: i++; boundRb = w[i++]; break;
                 case Op.RB_STORAGE: {
                     int samples = w[i++], ifmt = w[i++], rw = w[i++], rh = w[i++];
-                    if (samples > 0) Unsupported.Add("renderbufferStorageMultisample");
                     var rb = rbs[boundRb];
                     EndRendering();
                     if (rb.Img.Handle != 0) Destroy(rb);
                     var (vf, _, _, _) = MapFormat(ifmt, 0, 0);
-                    var nr = NewImage(ifmt, vf, 0x0DE1, (uint)rw, (uint)rh, 1, 1);
+                    var nr = NewImage(ifmt, vf, 0x0DE1, (uint)rw, (uint)rh, 1, 1, samples: SampleCount(vf, samples));
                     nr.Id = rb.Id; rbs[boundRb] = nr;
                     break;
                 }
@@ -265,6 +268,11 @@ unsafe sealed partial class Executor : IDisposable {
                 case Op.READ_PIXELS: {
                     int x = w[i++], y = w[i++], rw = w[i++], rh = w[i++]; i++;
                     ReadPixels(x, y, rw, rh);
+                    break;
+                }
+                case Op.BLIT_FRAMEBUFFER: {
+                    int s0 = w[i++], s1 = w[i++], s2 = w[i++], s3 = w[i++], d0 = w[i++], d1 = w[i++], d2 = w[i++], d3 = w[i++], mask = w[i++]; i++; // filter
+                    BlitFramebuffer(s0, s1, s2, s3, d0, d1, d2, d3, mask);
                     break;
                 }
                 case Op.CANVAS_SIZE: { // width then height setters send two; only the last of a run recreates the canvas
@@ -456,15 +464,23 @@ unsafe sealed partial class Executor : IDisposable {
         t.Img = n.Img; t.Mem = n.Mem; t.View = n.View; t.Fmt = n.Fmt; t.W = n.W; t.H = n.H; t.D = n.D; t.Layers = n.Layers; t.Levels = n.Levels;
         t.ViewType = n.ViewType; t.Depth = n.Depth; t.Stencil = n.Stencil; t.Target = target; t.AttViews = new();
     }
-    GlTexture NewImage(int ifmt, Format vf, int target, uint w, uint h, uint d, uint levels, float clearDepthTo = 0) {
+    // GL samples -> a Vulkan count the device offers for this attachment format (GL: at least the request, up to MAX_SAMPLES).
+    int SampleCount(Format vf, int requested) {
+        if (requested <= 1) return 1;
+        uint offered = (uint)(IsDepth(vf) ? g.Props.Limits.FramebufferDepthSampleCounts : g.Props.Limits.FramebufferColorSampleCounts);
+        for (int s = 1; s <= 64; s <<= 1) if (s >= requested && (offered & (uint)s) != 0) return s;
+        throw new Exception($"renderbufferStorageMultisample: {requested} samples not offered for {vf}");
+    }
+    GlTexture NewImage(int ifmt, Format vf, int target, uint w, uint h, uint d, uint levels, float clearDepthTo = 0, int samples = 1) {
         BeforeTransfer();
         bool depth = IsDepth(vf), cube = target == 0x8513, is3d = target == 0x806F, arr = target == 0x8C1A;
         var feats = Features(vf);
         var usage = ImageUsageFlags.SampledBit | ImageUsageFlags.TransferDstBit | ImageUsageFlags.TransferSrcBit;
+        if (samples > 1) usage = ImageUsageFlags.TransferDstBit; // multisampled renderbuffer: drawn and resolved only
         if (depth) usage |= ImageUsageFlags.DepthStencilAttachmentBit;
         else if ((feats & FormatFeatureFlags.ColorAttachmentBit) != 0 && !is3d) usage |= ImageUsageFlags.ColorAttachmentBit;
         uint layers = cube ? 6 : arr ? d : 1;
-        var (img, mem) = g.CreateImage(is3d ? ImageType.Type3D : ImageType.Type2D, vf, w, h, is3d ? d : 1, layers, levels, usage, cube ? ImageCreateFlags.CreateCubeCompatibleBit : 0);
+        var (img, mem) = g.CreateImage(is3d ? ImageType.Type3D : ImageType.Type2D, vf, w, h, is3d ? d : 1, layers, levels, usage, cube ? ImageCreateFlags.CreateCubeCompatibleBit : 0, (SampleCountFlags)samples);
         var aspect = depth ? ImageAspectFlags.DepthBit : ImageAspectFlags.ColorBit;
         var vt = cube ? ImageViewType.TypeCube : is3d ? ImageViewType.Type3D : arr ? ImageViewType.Type2DArray : ImageViewType.Type2D;
         var view = g.CreateView(img, vt, vf, aspect, 0, levels, 0, layers);
@@ -477,7 +493,7 @@ unsafe sealed partial class Executor : IDisposable {
         if (depth) { var c = new ClearDepthStencilValue(clearDepthTo, 0); vk.CmdClearDepthStencilImage(g.Cmd, img, ImageLayout.General, &c, 1, &range); }
         else { var c = new ClearColorValue(0, 0, 0, 0); vk.CmdClearColorImage(g.Cmd, img, ImageLayout.General, &c, 1, &range); }
         needBarrier = true;
-        return new GlTexture { Img = img, Mem = mem, View = view, Fmt = vf, W = w, H = h, D = is3d ? d : 1, Layers = layers, Levels = levels, ViewType = vt, Depth = depth, Stencil = HasStencil(vf), Target = target };
+        return new GlTexture { Img = img, Mem = mem, View = view, Fmt = vf, W = w, H = h, D = is3d ? d : 1, Layers = layers, Levels = levels, ViewType = vt, Depth = depth, Stencil = HasStencil(vf), Target = target, Samples = samples };
     }
     void Destroy(GlTexture t) {
         if (t.Img.Handle == 0) return;

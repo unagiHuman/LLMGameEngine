@@ -1,6 +1,6 @@
 // Engine.Js (J3): the minimum browser surface three.js and its examples touch: window, document, one canvas,
 // requestAnimationFrame (driven by the C# frame loop), and DOM-shaped input events fed from GameWindow by C#.
-class Target {
+export class Target {
   constructor() { this._l = new Map(); }
   addEventListener(type, fn, opts) {
     if (!fn) return;

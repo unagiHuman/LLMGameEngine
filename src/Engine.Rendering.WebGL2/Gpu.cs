@@ -94,10 +94,10 @@ unsafe sealed class Gpu {
     }
     public void DestroyBuffer(VkBuffer b, DeviceMemory m) { vk.DestroyBuffer(Device, b, null); Renderer.FreeRecorderMemory(m); }
     public void FreeMemory(DeviceMemory m) => Renderer.FreeRecorderMemory(m);
-    public (Image, DeviceMemory) CreateImage(ImageType type, Format f, uint w, uint h, uint d, uint layers, uint levels, ImageUsageFlags usage, ImageCreateFlags flags) {
+    public (Image, DeviceMemory) CreateImage(ImageType type, Format f, uint w, uint h, uint d, uint layers, uint levels, ImageUsageFlags usage, ImageCreateFlags flags, SampleCountFlags samples = SampleCountFlags.Count1Bit) {
         var ici = new ImageCreateInfo {
             SType = StructureType.ImageCreateInfo, ImageType = type, Format = f, Extent = new Extent3D(w, h, d), MipLevels = levels, ArrayLayers = layers,
-            Samples = SampleCountFlags.Count1Bit, Tiling = ImageTiling.Optimal, Usage = usage, SharingMode = SharingMode.Exclusive, InitialLayout = ImageLayout.Undefined, Flags = flags
+            Samples = samples, Tiling = ImageTiling.Optimal, Usage = usage, SharingMode = SharingMode.Exclusive, InitialLayout = ImageLayout.Undefined, Flags = flags
         };
         Image img; Check(vk.CreateImage(Device, &ici, null, &img));
         MemoryRequirements req; vk.GetImageMemoryRequirements(Device, img, &req);

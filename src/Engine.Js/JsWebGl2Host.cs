@@ -30,7 +30,7 @@ public sealed class JsWebGl2Host : IDisposable
     private int part = -1;
     private long sequence;
     private PointerButtons buttons;
-    private bool inFrame;
+    private bool inFrame, firstFrameKeepsPart;
 
     /// <summary>Game-thread C# time spent inside gl callbacks (big-data copies, ring overflow, GLSL link), Stopwatch ticks.</summary>
     public long CallbackTicks { get; private set; }
@@ -54,6 +54,8 @@ public sealed class JsWebGl2Host : IDisposable
         runtime = NodeEmbeddingRuntime.Create(platform, new() { MainScript = "globalThis.__engineRequire = require('module').createRequire(process.execPath);" });
     }
 
+    /// <summary>Longest wait for the entry module (and a page's load-time work) to settle.</summary>
+    public TimeSpan LoadTimeout { get; set; } = TimeSpan.FromSeconds(60);
     /// <summary>Import the page's entry ES module (a file path) with Node's module loader: its imports, including bare
     /// specifiers such as 'three', resolve as Node resolves them (node_modules, package "exports"). No bundler, no hooks.
     /// <paramref name="globals"/> may set more globals before the module is evaluated.</summary>
@@ -63,6 +65,14 @@ public sealed class JsWebGl2Host : IDisposable
         NextPart(); // init words (gl state set while the module loads) go into part 0 and reach the first frame
         string url = new Uri(Path.GetFullPath(entryModule)).AbsoluteUri;
         bool settled = false; string failure = null;
+        // Writes while the module loads (a page that draws at load time) belong to the first frame, large uploads too.
+        inFrame = true;
+        try { Load(url, globals, ref settled, ref failure); } finally { inFrame = false; }
+        firstFrameKeepsPart = true;
+        if (failure != null) throw new InvalidOperationException("JS_MODULE_LOAD_FAILED: " + url + "\n" + failure);
+    }
+    private void Load(string url, Action<JSValue> globals, ref bool settled, ref string failure)
+    {
         if (!File.Exists(ImportHelper)) throw new FileNotFoundException("JS_IMPORT_HELPER_MISSING", ImportHelper);
         using (var scope = new NodeEmbeddingNodeApiScope(runtime))
         {
@@ -124,7 +134,7 @@ public sealed class JsWebGl2Host : IDisposable
         var deadline = Stopwatch.StartNew();
         while (!settled)
         {
-            if (deadline.Elapsed > TimeSpan.FromSeconds(60)) throw new InvalidOperationException("JS_MODULE_LOAD_TIMEOUT: " + url);
+            if (deadline.Elapsed > LoadTimeout) throw new InvalidOperationException("JS_MODULE_LOAD_TIMEOUT: " + url);
             // The module body calls C# host functions (info, link) from loop callbacks: they need this parent scope.
             using var scope = new NodeEmbeddingNodeApiScope(runtime);
             runtime.RunEventLoopOnce();
@@ -134,7 +144,6 @@ public sealed class JsWebGl2Host : IDisposable
             string text = (string)state.CoerceToString();
             if (text != "ok") failure = text;
         }
-        if (failure != null) throw new InvalidOperationException("JS_MODULE_LOAD_FAILED: " + url + "\n" + failure);
     }
 
     /// <summary>Call a script function that draws: it receives <paramref name="args"/> then the ring part base, and returns
@@ -142,7 +151,9 @@ public sealed class JsWebGl2Host : IDisposable
     public WebGl2CommandFrame CallFrame(string function, params object[] args)
     {
         Own();
-        int b = NextPart();
+        // The first frame after the load stays in the load's ring part: its words and large data (arena) go with it.
+        int b = firstFrameKeepsPart ? part * partWords : NextPart();
+        firstFrameKeepsPart = false;
         using var scope = new NodeEmbeddingNodeApiScope(runtime);
         var argv = new JSValue[args.Length + 1];
         for (int i = 0; i < args.Length; i++) argv[i] = Value(args[i]);

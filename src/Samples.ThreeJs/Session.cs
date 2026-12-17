@@ -29,6 +29,12 @@ internal sealed class SessionOptions
     public string PipelineCacheDirectory, SpirvCacheDirectory;
     public long SpirvCacheMaxBytes = SpirvDiskCache.DefaultMaxBytes;
     public GpuFrameStatistics GpuStatistics;
+    /// <summary>Page mode (J4): a game folder whose src/shell.html and src/index.js run unchanged; the URL query.</summary>
+    public string PageDir, PageQuery = "";
+    /// <summary>requestAnimationFrame receives performance.now() (a browser's frame time) instead of frame * 1000/60.</summary>
+    public bool RealTime;
+    /// <summary>Diagnostic: a PNG that WebGL receives instead of the page's 2D canvas pixels (same size).</summary>
+    public string AtlasFrom;
 
     public static SessionOptions Parse(IEnumerable<string> args, SessionOptions o = null)
     {
@@ -46,6 +52,7 @@ internal sealed class SessionOptions
                 case "--pipeline-cache": o.PipelineCacheDirectory = a[++i]; break;
                 case "--spirv-cache": o.SpirvCacheDirectory = a[++i]; break;
                 case "--spirv-cache-max": o.SpirvCacheMaxBytes = long.Parse(a[++i]); break;
+                case "--atlas-from": o.AtlasFrom = Path.GetFullPath(a[++i]); break;
             }
         return o;
     }
@@ -79,7 +86,8 @@ internal sealed class ThreeJsSession : IDisposable
         if (!o.Baseline)
             Backend = new WebGl2Backend(new WebGl2BackendOptions
             {
-                CanvasWidth = Program.W, CanvasHeight = Program.H, DrawsWholeFrame = !o.CopyCanvas,
+                // A page's canvas starts at the HTML default 300x150; the sample scenes' at 800x600.
+                CanvasWidth = o.PageDir != null ? 300 : Program.W, CanvasHeight = o.PageDir != null ? 150 : Program.H, DrawsWholeFrame = !o.CopyCanvas,
                 GlslDirectory = Environment.GetEnvironmentVariable("THREEJS_SAMPLE_GLSL"), SpirvCacheDirectory = o.SpirvCacheDirectory, SpirvCacheMaxBytes = o.SpirvCacheMaxBytes,
             });
         var paths = ShaderPaths();
@@ -94,7 +102,19 @@ internal sealed class ThreeJsSession : IDisposable
         // GPU1 records each frame inside BeginPresent on this thread: one ring part is enough. GPU2 overlaps two.
         Js = new JsWebGl2Host(Backend, SubmitFrame, Path.Combine(AppContext.BaseDirectory, "libnode.dll"), ringParts: o.Gpu2 ? 2 : 1);
         long scriptStart = Stopwatch.GetTimestamp();
-        Js.Run(Path.Combine(AppContext.BaseDirectory, "js", "host-entry.js"), g =>
+        if (o.PageDir != null)
+        {
+            Js.LoadTimeout = TimeSpan.FromMinutes(5);
+            string html = Path.Combine(o.PageDir, "src", "shell.html"), entry = Path.Combine(o.PageDir, "src", "index.js");
+            string config = J.Write(new Dictionary<string, object>
+            {
+                ["html"] = File.ReadAllText(html), ["url"] = new Uri(Path.GetFullPath(html)).AbsoluteUri + o.PageQuery, ["entry"] = Path.GetFullPath(entry),
+                ["width"] = o.Width, ["height"] = o.Height, ["realTime"] = o.RealTime,
+                ["atlasFrom"] = o.AtlasFrom,
+            });
+            Js.Run(Path.Combine(AppContext.BaseDirectory, "js", "page-entry.js"), g => g["__pageConfig"] = config);
+        }
+        else Js.Run(Path.Combine(AppContext.BaseDirectory, "js", "host-entry.js"), g =>
         {
             g["scenario"] = mode; g["flipY"] = o.FlipY; g["orbit"] = o.Orbit;
             if (mode == 5) g["shared"] = JSValue.CreateExternalArrayBuffer<float>(matrices.AsMemory());
@@ -232,7 +252,7 @@ internal sealed class ThreeJsSession : IDisposable
             o["shadersCompiled"] = Backend.ShadersCompiled; o["shaderCompileMs"] = Backend.ShaderCompileMilliseconds;
             o["spirvCache"] = Backend.SpirvCacheSummary(); o["driverPipelineCache"] = Options.PipelineCacheDirectory; o["backendUsesDriverPipelineCache"] = Backend.UsesDriverPipelineCache;
             o["pipelines"] = Backend.PipelinesCreated; o["pipelineCreateMs"] = Backend.PipelineCreateMilliseconds;
-            o["canvasResizes"] = Backend.CanvasResizes; o["ledgerBytes"] = Backend.LedgerBytes;
+            o["canvasResizes"] = Backend.CanvasResizes; o["multisampleResolves"] = Backend.MultisampleResolves; o["flippedPipelines"] = Backend.FlippedPipelines; o["ledgerBytes"] = Backend.LedgerBytes;
             o["copiedBytes"] = Js.CopiedBytes; o["unsupported"] = Backend.Unsupported(); o["linkNotes"] = Backend.LinkNotes.Order().ToArray();
             o["js"] = JsonDocument.Parse(Js.Call("finish")).RootElement;
         }

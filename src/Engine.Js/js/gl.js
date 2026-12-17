@@ -113,7 +113,10 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     texStorage2D(t, levels, ifmt, w, h) { wN(OP.TEX_STORAGE, t, levels, ifmt, w, h, 1); },
     texStorage3D(t, levels, ifmt, w, h, d) { wN(OP.TEX_STORAGE, t, levels, ifmt, w, h, d); },
     texImage2D(t, level, ifmt, w, h, border, format, type, pixels, srcOffset = 0) {
-      if (arguments.length === 6) throw Error('texImage2D(image source) not supported in J2');
+      if (arguments.length === 6) { // (target, level, internalformat, format, type, source)
+        const src = imageSource(border), f = w, ty = h;
+        return withData(OP.TEX_IMAGE, [t, level, ifmt, src.width, src.height, 1, f, ty], sourceBytes(src, f, ty));
+      }
       const b = pixels ? u8of(pixels, srcOffset) : null;
       withData(OP.TEX_IMAGE, [t, level, ifmt, w, h, 1, format, type], b);
     },
@@ -122,7 +125,10 @@ export function environment({host, ring, partWords, info, width, height, canvas}
       withData(OP.TEX_IMAGE, [t, level, ifmt, w, h, d, format, type], b);
     },
     texSubImage2D(t, level, x, y, w, h, format, type, pixels, srcOffset = 0) {
-      if (arguments.length === 7) throw Error('texSubImage2D(image source) not supported in J2');
+      if (arguments.length === 7) { // (target, level, x, y, format, type, source)
+        const src = imageSource(format), f = w, ty = h;
+        return withData(OP.TEX_SUB_IMAGE, [t, level, x, y, 0, src.width, src.height, 1, f, ty], sourceBytes(src, f, ty));
+      }
       withData(OP.TEX_SUB_IMAGE, [t, level, x, y, 0, w, h, 1, format, type], u8of(pixels, srcOffset));
     },
     texSubImage3D(t, level, x, y, z, w, h, d, format, type, pixels, srcOffset = 0) {
@@ -143,6 +149,7 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     checkFramebufferStatus: () => GL.FRAMEBUFFER_COMPLETE,
     drawBuffers(list) { if (list.length > 1) unknown.add('drawBuffers(MRT)'); },
     readBuffer() {},
+    blitFramebuffer(s0, s1, s2, s3, d0, d1, d2, d3, mask, filter) { wN(OP.BLIT_FRAMEBUFFER, s0, s1, s2, s3, d0, d1, d2, d3, mask, filter); },
     invalidateFramebuffer() {},
     // shaders
     createShader(type) { const o = new Obj('shader'); o.type = type; o.source = ''; return o; },
@@ -271,6 +278,18 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     },
     flush() {}, finish() {},
   };
+  // DOM image sources: only a canvas with a 2D context (its pixels, top row first, not premultiplied, as a browser
+  // hands them to WebGL; UNPACK_FLIP_Y / UNPACK_PREMULTIPLY_ALPHA then apply as to array data).
+  function imageSource(src) {
+    if (src && typeof src.__pixels === 'function') return src;
+    const name = src && src.constructor ? src.constructor.name : typeof src;
+    throw Error('tex(Sub)Image2D from ' + name + ' is not in the Engine.Js browser surface (only a canvas with a 2D context)');
+  }
+  function sourceBytes(src, format, type) {
+    if (format !== GL.RGBA || type !== GL.UNSIGNED_BYTE) throw Error('tex(Sub)Image2D from a canvas: only RGBA/UNSIGNED_BYTE in the Engine.Js browser surface');
+    stats['image:canvas2d'] = (stats['image:canvas2d'] || 0) + 1;
+    return src.__pixels();
+  }
   function uvec(op, l, comps, v, o = 0, n = 0) {
     const len = n || (v.length - o), count = (len / comps) | 0;
     room(4 + len); ops++;

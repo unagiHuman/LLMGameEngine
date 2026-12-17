@@ -29,12 +29,20 @@ unsafe sealed partial class Executor {
         var sw = Stopwatch.GetTimestamp();
         string rv = null, rf = null; double vms = 0, fms = 0;
         try {
-            var vs = compiler.Compile(vsSrc, true, out vms, out rv);
-            var fs = compiler.Compile(fsSrc, false, out fms, out rf);
-            vs = (uint[])vs.Clone(); fs = (uint[])fs.Clone();
+            var vs0 = compiler.Compile(vsSrc, true, out vms, out rv);
+            var fs0 = compiler.Compile(fsSrc, false, out fms, out rf);
+            var vs = (uint[])vs0.Clone(); var fs = (uint[])fs0.Clone();
             BuildProgram(p, vs, fs, notes);
             p.VsWords = vs; p.FsWords = fs;
             p.UsesWindowY = UsesWindowY(fs);
+            if (p.UsesWindowY) {
+                // A second fragment stage for drawing straight into the y-flipped engine output; same interface, so the
+                // same reflection patches apply (BuildProgram on copies).
+                var ff = (uint[])compiler.Compile(FlipWindowY(fsSrc), false, out double flipMs, out _).Clone();
+                fms += flipMs;
+                BuildProgram(new GlProgram { Id = id }, (uint[])vs0.Clone(), ff, new HashSet<string>());
+                p.FsFlipWords = ff;
+            }
             p.Ok = true;
         } catch (Exception e) when (e is ShaderError || e.Message.Contains("unsupported") || e.Message.Contains("J2")) {
             p.Ok = false; p.Log = e.Message;
@@ -54,6 +62,16 @@ unsafe sealed partial class Executor {
         var path = Path.Combine(glslDir, name);
         if (!File.Exists(path)) File.WriteAllText(path, src);
         return name;
+    }
+    // GL's window y points up: gl_FragCoord.y = height - Vulkan's y, and dFdy changes sign. The flipped variant reads the
+    // height from specialization constant 7 (set per pipeline to the render height).
+    internal static string FlipWindowY(string src) {
+        var lines = src.Split('\n').ToList();
+        int at = 0;
+        for (int k = 0; k < lines.Count; k++) { var t = lines[k].TrimStart(); if (t.StartsWith("#version") || t.StartsWith("#extension")) at = k + 1; }
+        lines.Insert(at, "layout(constant_id = 7) const highp float j2_windowHeight = 1.0;\n" +
+            "#define gl_FragCoord vec4(gl_FragCoord.x, j2_windowHeight - gl_FragCoord.y, gl_FragCoord.z, gl_FragCoord.w)\n#define dFdy(x) (-dFdy(x))");
+        return string.Join('\n', lines);
     }
     static void BuildProgram(GlProgram p, uint[] vsw, uint[] fsw, HashSet<string> Unsupported) {
         var vs = new Spirv(vsw); var fs = new Spirv(fsw);
@@ -112,6 +130,7 @@ unsafe sealed partial class Executor {
     // Render thread: modules and layouts for a linked program.
     void CreateProgramObjects(GlProgram p) {
         p.Vs = Module(p.VsWords); p.Fs = Module(p.FsWords);
+        if (p.FsFlipWords != null) p.FsFlip = Module(p.FsFlipWords);
         var binds = new List<DescriptorSetLayoutBinding>();
         if (p.VsData != null) binds.Add(new DescriptorSetLayoutBinding(0, DescriptorType.UniformBuffer, 1, ShaderStageFlags.VertexBit));
         if (p.FsData != null) binds.Add(new DescriptorSetLayoutBinding(1, DescriptorType.UniformBuffer, 1, ShaderStageFlags.FragmentBit));
@@ -139,6 +158,7 @@ unsafe sealed partial class Executor {
     void DestroyProgram(GlProgram p) {
         if (p.Vs.Handle != 0) vk.DestroyShaderModule(g.Device, p.Vs, null);
         if (p.Fs.Handle != 0) vk.DestroyShaderModule(g.Device, p.Fs, null);
+        if (p.FsFlip.Handle != 0) vk.DestroyShaderModule(g.Device, p.FsFlip, null);
         if (p.Layout.Handle != 0) vk.DestroyPipelineLayout(g.Device, p.Layout, null);
         if (p.SetLayout.Handle != 0) vk.DestroyDescriptorSetLayout(g.Device, p.SetLayout, null);
     }
@@ -186,7 +206,7 @@ unsafe sealed partial class Executor {
     }
 
     // ---------------- rendering ----------------
-    (ImageView view, Format fmt, uint w, uint h, bool stencil) Resolve(Attachment a) {
+    (ImageView view, Format fmt, uint w, uint h, bool stencil, int samples) Resolve(Attachment a) {
         if (a == null) return default;
         var t = a.Rb ? rbs[a.Id] : textures[a.Id];
         if (t.Img.Handle == 0) return default;
@@ -195,12 +215,12 @@ unsafe sealed partial class Executor {
             if (t.Levels == 1 && t.Layers == 1) {
                 long key = -1;
                 if (!t.AttViews.TryGetValue(key, out var v0)) t.AttViews[key] = v0 = g.CreateView(t.Img, ImageViewType.Type2D, t.Fmt, t.Depth ? ImageAspectFlags.DepthBit | (t.Stencil ? ImageAspectFlags.StencilBit : 0) : ImageAspectFlags.ColorBit, 0, 1, 0, 1);
-                return (v0, t.Fmt, w, h, t.Stencil);
+                return (v0, t.Fmt, w, h, t.Stencil, t.Samples);
             }
         }
         long k = ((long)a.Level << 32) | (uint)a.Layer;
         if (!t.AttViews.TryGetValue(k, out var v)) t.AttViews[k] = v = g.CreateView(t.Img, ImageViewType.Type2D, t.Fmt, t.Depth ? ImageAspectFlags.DepthBit | (t.Stencil ? ImageAspectFlags.StencilBit : 0) : ImageAspectFlags.ColorBit, (uint)a.Level, 1, (uint)a.Layer, 1);
-        return (v, t.Fmt, w, h, t.Stencil);
+        return (v, t.Fmt, w, h, t.Stencil, t.Samples);
     }
     void EnsureRendering() {
         if (inRendering && renderFb == drawFb) return;
@@ -222,6 +242,8 @@ unsafe sealed partial class Executor {
         renderFlip = drawFb == 0 && DefaultColor.External;
         renderColorFmt = c.view.Handle != 0 ? c.fmt : Format.Undefined;
         renderDepthFmt = d.view.Handle != 0 ? d.fmt : Format.Undefined;
+        renderSamples = c.view.Handle != 0 ? c.samples : d.view.Handle != 0 ? d.samples : 1;
+        if (c.view.Handle != 0 && d.view.Handle != 0 && c.samples != d.samples) throw new Exception("framebuffer attachments with different samples (GL: FRAMEBUFFER_INCOMPLETE_MULTISAMPLE)");
         boundPipeline = default;
     }
     Rect2D ScissorRect() {
@@ -306,12 +328,16 @@ unsafe sealed partial class Executor {
         int funcs = 0;
         int dr = (depthTest ? 1 : 0) | (depthMask ? 2 : 0) | (depthFunc & 7) << 2 | (cull ? (cullMode == 0x404 ? 1 : cullMode == 0x405 ? 2 : 3) : 0) << 5
                  | (FrontFaceCw ? 0 : 1) << 7 | colorMask << 8 | (polyOffset ? 1 : 0) << 12;
-        var key = new PipeKey(p.Id, layout, blendBits, funcs, dr, (int)renderColorFmt, (int)renderDepthFmt, mode);
+        var key = new PipeKey(p.Id, layout, blendBits, funcs, dr, (int)renderColorFmt, (int)renderDepthFmt, mode, renderSamples, renderFlip && p.FsFlip.Handle != 0 ? (int)renderExtent.Height : 0);
         if (pipelines.TryGetValue(key, out var pipe)) return pipe;
         var (bs, at) = layouts[layout];
         var stages = stackalloc PipelineShaderStageCreateInfo[2];
         stages[0] = new PipelineShaderStageCreateInfo { SType = StructureType.PipelineShaderStageCreateInfo, Stage = ShaderStageFlags.VertexBit, Module = p.Vs, PName = (byte*)Main };
         stages[1] = new PipelineShaderStageCreateInfo { SType = StructureType.PipelineShaderStageCreateInfo, Stage = ShaderStageFlags.FragmentBit, Module = p.Fs, PName = (byte*)Main };
+        float flipHeight = key.FlipHeight;
+        var flipEntry = new SpecializationMapEntry(7, 0, 4);
+        var flipSpec = new SpecializationInfo(1, &flipEntry, 4, &flipHeight);
+        if (key.FlipHeight != 0) { stages[1].Module = p.FsFlip; stages[1].PSpecializationInfo = &flipSpec; FlippedPipelines++; }
         fixed (VertexInputBindingDescription* pb = bs) fixed (VertexInputAttributeDescription* pa = at) {
             var vi = new PipelineVertexInputStateCreateInfo { SType = StructureType.PipelineVertexInputStateCreateInfo, VertexBindingDescriptionCount = (uint)bs.Length, PVertexBindingDescriptions = pb, VertexAttributeDescriptionCount = (uint)at.Length, PVertexAttributeDescriptions = pa };
             var ia = new PipelineInputAssemblyStateCreateInfo { SType = StructureType.PipelineInputAssemblyStateCreateInfo, Topology = Topology(mode) };
@@ -323,7 +349,7 @@ unsafe sealed partial class Executor {
                 // GL window y == framebuffer y (no flip), so GL's CCW is Vulkan's clockwise; the flipped engine output inverts it.
                 FrontFace = FrontFaceCw ? FrontFace.Clockwise : FrontFace.CounterClockwise
             };
-            var msaa = new PipelineMultisampleStateCreateInfo { SType = StructureType.PipelineMultisampleStateCreateInfo, RasterizationSamples = SampleCountFlags.Count1Bit };
+            var msaa = new PipelineMultisampleStateCreateInfo { SType = StructureType.PipelineMultisampleStateCreateInfo, RasterizationSamples = (SampleCountFlags)renderSamples };
             var ds = new PipelineDepthStencilStateCreateInfo { SType = StructureType.PipelineDepthStencilStateCreateInfo, DepthTestEnable = depthTest, DepthWriteEnable = depthTest && depthMask, DepthCompareOp = (CompareOp)(depthFunc - 0x200) };
             var cba = new PipelineColorBlendAttachmentState {
                 BlendEnable = blend, SrcColorBlendFactor = blend ? Factor(srcRgb) : BlendFactor.One, DstColorBlendFactor = blend ? Factor(dstRgb) : BlendFactor.Zero, ColorBlendOp = Eq(eqRgb),
@@ -362,7 +388,6 @@ unsafe sealed partial class Executor {
         if (pipe.Handle != boundPipeline.Handle) { vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, pipe); boundPipeline = pipe; }
         // The engine output is top row first: GL's y-up default framebuffer is drawn with a negative-height viewport.
         var viewport = renderFlip ? new Viewport(vx, renderExtent.Height - vy, vw, -vh, 0, 1) : new Viewport(vx, vy, vw, vh, 0, 1);
-        if (renderFlip && p.UsesWindowY) Unsupported.Add("dFdy/gl_FragCoord on the default framebuffer drawn directly into the engine output (y flipped)");
         vk.CmdSetViewport(cmd, 0, 1, &viewport);
         var sc = ScissorRect(); vk.CmdSetScissor(cmd, 0, 1, &sc);
         vk.CmdSetDepthBias(cmd, polyOffset ? polyUnits : 0, 0, polyOffset ? polyFactor : 0);
@@ -422,10 +447,47 @@ unsafe sealed partial class Executor {
     }
     // Records the copy; the game thread reads ReadbackPtr after this frame's engine fence (no wait here).
     public byte* ReadbackPtr; public int ReadbackBytes;
+    int renderSamples = 1;
+    public int FlippedPipelines;
+    // blitFramebuffer: the multisample resolve three.js does after drawing into a multisampled render target
+    // (whole image, same rectangle, color average / depth sample 0, as resolve hardware does). Other blits stop here by name.
+    void BlitFramebuffer(int s0, int s1, int s2, int s3, int d0, int d1, int d2, int d3, int mask) {
+        var src = fbos[readFb]; var dst = fbos[drawFb];
+        bool color = (mask & 0x4000) != 0, depth = (mask & 0x100) != 0;
+        if ((mask & 0x400) != 0) throw new Exception("blitFramebuffer(STENCIL_BUFFER_BIT) is not in the Engine.WebGL2 surface");
+        var sc = color ? Resolve(src.Color) : default; var sd = depth ? Resolve(src.Depth ?? src.Stencil) : default;
+        var dc = color ? Resolve(dst.Color) : default; var dd = depth ? Resolve(dst.Depth ?? dst.Stencil) : default;
+        int samples = color ? sc.samples : sd.samples;
+        if (samples <= 1) throw new Exception("blitFramebuffer between single-sample framebuffers is not in the Engine.WebGL2 surface (only the multisample resolve)");
+        uint w = color ? sc.w : sd.w, h = color ? sc.h : sd.h;
+        if (s0 != 0 || s1 != 0 || s2 != w || s3 != h || d0 != 0 || d1 != 0 || d2 != w || d3 != h)
+            throw new Exception($"blitFramebuffer resolve of part of the image ({s0},{s1})-({s2},{s3}) -> ({d0},{d1})-({d2},{d3}) is not in the Engine.WebGL2 surface");
+        if (drawFb == 0 && DefaultColor.External) throw new Exception("blitFramebuffer into the drawn-directly canvas is not in the Engine.WebGL2 surface");
+        if (color && (dc.view.Handle == 0 || dc.fmt != sc.fmt || dc.w != w || dc.h != h || dc.samples != 1)) throw new Exception($"blitFramebuffer resolve: color {sc.fmt} {w}x{h} -> {dc.fmt} {dc.w}x{dc.h} (GL: INVALID_OPERATION)");
+        if (depth && (dd.view.Handle == 0 || dd.fmt != sd.fmt || dd.w != w || dd.h != h || dd.samples != 1)) throw new Exception($"blitFramebuffer resolve: depth {sd.fmt} -> {dd.fmt} (GL: INVALID_OPERATION)");
+        EndRendering();
+        if (needBarrier) FullBarrier();
+        // An empty dynamic-rendering instance whose attachments resolve at its end.
+        var ca = new RenderingAttachmentInfo { SType = StructureType.RenderingAttachmentInfo, ImageView = sc.view, ImageLayout = ImageLayout.General, LoadOp = AttachmentLoadOp.Load, StoreOp = AttachmentStoreOp.Store,
+            ResolveMode = ResolveModeFlags.AverageBit, ResolveImageView = dc.view, ResolveImageLayout = ImageLayout.General };
+        var da = new RenderingAttachmentInfo { SType = StructureType.RenderingAttachmentInfo, ImageView = sd.view, ImageLayout = ImageLayout.General, LoadOp = AttachmentLoadOp.Load, StoreOp = AttachmentStoreOp.Store,
+            ResolveMode = ResolveModeFlags.SampleZeroBit, ResolveImageView = dd.view, ResolveImageLayout = ImageLayout.General };
+        var ri = new RenderingInfo {
+            SType = StructureType.RenderingInfo, RenderArea = new Rect2D(new Offset2D(0, 0), new Extent2D(w, h)), LayerCount = 1,
+            ColorAttachmentCount = color ? 1u : 0u, PColorAttachments = &ca,
+            PDepthAttachment = depth ? &da : null, PStencilAttachment = depth && sd.stencil ? &da : null
+        };
+        vk.CmdBeginRendering(g.Cmd, &ri);
+        vk.CmdEndRendering(g.Cmd);
+        FullBarrier();
+        Resolves++;
+    }
+    public int Resolves;
     void ReadPixels(int x, int y, int w, int h) {
         var fb = fbos[readFb];
         var a = fb.Color ?? throw new Exception("readPixels without color attachment");
         var t = a.Rb ? rbs[a.Id] : textures[a.Id];
+        if (t.Samples > 1) throw new Exception("readPixels from a multisampled framebuffer (GL: INVALID_OPERATION)");
         if (t.Fmt != Format.R8G8B8A8Unorm && t.Fmt != Format.R8G8B8A8Srgb) throw new Exception("readPixels from " + t.Fmt);
         BeforeTransfer();
         ulong n = (ulong)(w * h * 4);

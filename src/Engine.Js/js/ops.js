@@ -58,4 +58,5 @@ export const OP={
   DRAW:57,
   READ_PIXELS:58,
   CANVAS_SIZE:59,
+  BLIT_FRAMEBUFFER:60,
 };

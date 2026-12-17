@@ -29,6 +29,7 @@ namespace Samples.ThreeJs;
 //   overlap <mode> <frames> <out.json>                        game/render/GPU timing (hidden window, Immediate if offered)
 //   lifetime <out.json>                                       T4 with 10 canvas sizes and 100 texture recreations
 //   orbit <outDir>                                            T3 + OrbitControls; drag and wheel from GameWindow-shaped values
+//   page / page-controls / page-stats <gameDir> ...             J4: a game page (HTML + entry module) unchanged; see Page.cs
 // Shaders: THREEJS_SAMPLE_SHADERS (engine SDK shaders directory), else <exe>/shaders.
 internal static class Program
 {
@@ -51,6 +52,9 @@ internal static class Program
                 "diagnostics" => Extra.Diagnostics(args),
                 "resize" => Extra.Resize(args),
                 "events" => Extra.Events(args),
+                "page" => Page.Check(args),
+                "page-controls" => Page.Controls(args),
+                "page-stats" => Page.Stats(args),
                 _ => 2,
             };
         }
@@ -61,7 +65,7 @@ internal static class Program
         var r = new List<string>();
         for (int i = 0; i < args.Length; i++)
         {
-            if (args[i] is "--size" or "--pipeline-cache" or "--spirv-cache" or "--spirv-cache-max") { i++; continue; }
+            if (args[i] is "--size" or "--pipeline-cache" or "--spirv-cache" or "--spirv-cache-max" or "--atlas" or "--atlas-from") { i++; continue; }
             if (!args[i].StartsWith("--")) r.Add(args[i]);
         }
         return r.ToArray();

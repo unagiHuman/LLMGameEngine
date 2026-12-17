@@ -1,0 +1,182 @@
+using System.Diagnostics;
+using System.Numerics;
+using System.Text.Json;
+using Engine.Gameplay;
+using Engine.Rendering;
+using Engine.Rendering.Vulkan;
+using Engine.Rendering.WebGL2;
+using PointerSample = Engine.Gameplay.PointerSample;
+
+namespace Samples.ThreeJs;
+
+// J4 page modes: a game's page (src/shell.html + src/index.js, unchanged) on the engine. The game folder is only read.
+//   page <gameDir> <query> <out.png> <out.json> [--atlas atlas.png] [--size WxH] [--copy]   load, wait for window.ready, readPixels
+//   page-controls <gameDir> <outDir>        A's checkUI flow with GameWindow-shaped input from C#
+//   page-stats <gameDir> <out.json> [--immediate]   ?stats=1 shown 1920x1080: the page's own 30 s mean/p95 and an engine breakdown
+internal static class Page
+{
+    private const int PW = 1920, PH = 1080;
+
+    private static string Eval(ThreeJsSession s, string expr) => s.Js.Call("evaluate", expr);
+    private static double Since(long t) => Stopwatch.GetElapsedTime(t).TotalMilliseconds;
+    private static double ProcessMs() => (DateTime.Now - Process.GetCurrentProcess().StartTime).TotalMilliseconds;
+
+    internal static int Check(string[] all)
+    {
+        var args = Program.Positional(all);
+        string atlas = null;
+        for (int k = 0; k < all.Length - 1; k++) if (all[k] == "--atlas") atlas = all[k + 1];
+        var o = SessionOptions.Parse(all, new() { PageDir = args[1], PageQuery = args[2], Width = PW, Height = PH });
+        long t0 = Stopwatch.GetTimestamp();
+        using var s = new ThreeJsSession(o);
+        double loadedMs = ProcessMs();
+        int i = 0;
+        // Frames run the page's requestAnimationFrame callbacks until it sets window.ready (a capture query is ready at load).
+        while (Eval(s, "window.ready === true") != "true")
+        {
+            if (i > 600) throw new InvalidOperationException("PAGE_NOT_READY after 600 frames");
+            s.Frame(i++);
+        }
+        double readyMs = ProcessMs();
+        s.Frame(i++); // the frame that carries the load-time drawing (or the next page frame)
+        s.Drain();
+        double firstFrameMs = ProcessMs();
+        s.Capture(args[3]);
+        s.Drain();
+        string atlasInfo = atlas != null ? s.Js.Call("dumpCanvas2D", atlas) : null;
+        var logs = JsonDocument.Parse(s.Js.Call("takeLogs")).RootElement;
+        File.WriteAllText(args[4], s.Summary(new()
+        {
+            ["page"] = Path.GetFullPath(o.PageDir), ["query"] = o.PageQuery, ["framesUntilReady"] = i - 1,
+            ["startup"] = new Dictionary<string, object> { ["processToPageLoadedMs"] = loadedMs, ["processToReadyMs"] = readyMs, ["processToFirstFrameDoneMs"] = firstFrameMs, ["pageLoadMs"] = s.ScriptLoadMs },
+            ["png"] = args[3], ["sha256"] = Program.Sha(File.ReadAllBytes(args[3])),
+            ["atlas"] = atlasInfo is null or "none" ? atlasInfo : JsonDocument.Parse(atlasInfo).RootElement,
+            ["three"] = ThreeBuild(o.PageDir), ["console"] = logs,
+        }));
+        return 0;
+    }
+
+    // three.js the page imports: its build files against the engine's r174 copy.
+    private static Dictionary<string, object> ThreeBuild(string dir)
+    {
+        var r = new Dictionary<string, object>();
+        string root = Path.Combine(dir, "node_modules", "three");
+        r["version"] = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "package.json"))).RootElement.GetProperty("version").GetString();
+        foreach (var f in new[] { "three.module.js", "three.core.js" })
+        {
+            string p = Path.Combine(root, "build", f);
+            if (File.Exists(p)) r[f] = Program.Sha(File.ReadAllBytes(p));
+        }
+        return r;
+    }
+
+    // A's checkUI: Space, 3 -> #track 4; ArrowRight -> 4.016667; h -> panel hidden; drag turns, w held 320 ms moves;
+    // window 1134x656 -> canvas 1134x656. Keys and pointer as GameWindow values; DOM values read by evaluating JS.
+    internal static int Controls(string[] all)
+    {
+        var args = Program.Positional(all);
+        string dir = args[2]; Directory.CreateDirectory(dir);
+        var o = SessionOptions.Parse(all, new() { PageDir = args[1], PageQuery = "", Width = PW, Height = PH, Visible = true, RealTime = true });
+        using var s = new ThreeJsSession(o);
+        int i = 0;
+        var steps = new List<Dictionary<string, object>>();
+        void Run(double ms) { long t = Stopwatch.GetTimestamp(); do s.Frame(i++); while (Since(t) < ms); }
+        void Key(bool down, string key, string code) => s.Js.Key(down, key, code);
+        void Press(string key, string code) { Key(true, key, code); Key(false, key, code); }
+        double Track() => double.Parse(JsonDocument.Parse(Eval(s, "document.getElementById('track').value")).RootElement.GetString(), System.Globalization.CultureInfo.InvariantCulture);
+        string Shot(string name) { string p = Path.Combine(dir, name); s.Capture(p); s.Drain(); return Program.Sha(s.Js.LastReadback); }
+        void Step(string name, object value, bool ok) { steps.Add(new() { ["step"] = name, ["value"] = value, ["ok"] = ok }); Console.WriteLine($"{name}: {value} {(ok ? "ok" : "FAILED")}"); }
+
+        while (Eval(s, "window.ready === true") != "true") { if (i > 600) throw new InvalidOperationException("PAGE_NOT_READY"); s.Frame(i++); }
+        Run(200);
+        Shot("ui.png");
+        Press(" ", "Space"); Press("3", "Digit3");
+        Run(140);
+        double t1 = Track(); Step("Space, 3 -> #track", t1, t1 == 4);
+        Press("ArrowRight", "ArrowRight");
+        Run(120);
+        double t2 = Track(); Step("ArrowRight -> #track", t2, Math.Abs(t2 - 4.016667) < .001);
+        Press("h", "KeyH");
+        Run(50);
+        string hidden = Eval(s, "document.getElementById('panel').hidden");
+        Step("h -> panel hidden", hidden, hidden == "true");
+        string before = Shot("before.png");
+        // Drag from (360,370) to (458,399) in 10 steps, as A's checkUI moves the mouse.
+        var mouse = new PointerKey(InputSource.Mouse, "mouse0");
+        long seq = 0;
+        void P(PointerEventKind kind, float x, float y) => s.Js.Pointer(new PointerSample(++seq, mouse, kind, new Vector2(x, y), PointerButton.Primary, PW, PH));
+        P(PointerEventKind.Move, 360, 370); P(PointerEventKind.Down, 360, 370); s.Frame(i++);
+        for (int k = 1; k <= 10; k++) { P(PointerEventKind.Move, 360 + 98f * k / 10, 370 + 29f * k / 10); s.Frame(i++); }
+        P(PointerEventKind.Up, 458, 399); Run(50);
+        string turn = Shot("turn.png");
+        Step("drag turns the view (image changes)", turn != before, turn != before);
+        Key(true, "w", "KeyW"); Run(320); Key(false, "w", "KeyW"); Run(50);
+        string move = Shot("move.png");
+        Step("w held 320 ms moves (image changes)", move != turn, move != turn);
+        Extra.SetClientSize(s.Window.Handle, 1134, 656);
+        for (int k = 0; k < 100 && (s.Window.Width, s.Window.Height) != (1134, 656); k++) { s.Window.PumpEvents(); Thread.Sleep(2); }
+        s.FollowWindow();
+        Run(350);
+        string size = Eval(s, "[document.querySelector('canvas').width, document.querySelector('canvas').height]");
+        Step("window 1134x656 -> canvas", size, size.Replace(" ", "").Replace("\n", "") == "[1134,656]");
+        s.Drain();
+        var logs = JsonDocument.Parse(s.Js.Call("takeLogs")).RootElement;
+        File.WriteAllText(Path.Combine(dir, "controls.json"), s.Summary(new() { ["steps"] = steps, ["frames"] = i, ["console"] = logs }));
+        return steps.All(x => (bool)x["ok"]) ? 0 : 3;
+    }
+
+    // ?stats=1: the page measures 30 s of requestAnimationFrame intervals and console.logs mean/p95 (window.frameStats).
+    internal static int Stats(string[] all)
+    {
+        var args = Program.Positional(all);
+        var gpu = new GpuFrameStatistics();
+        var o = SessionOptions.Parse(all, new() { PageDir = args[1], PageQuery = "?stats=1", Width = PW, Height = PH, Visible = true, RealTime = true, GpuStatistics = gpu });
+        long t0 = Stopwatch.GetTimestamp();
+        using var s = new ThreeJsSession(o);
+        double loadedMs = ProcessMs();
+        var rows = new List<(double interval, double js, double callbacks, double submit, double loop, WebGl2CommandFrame frame)>();
+        int i = 0; double readyMs = double.NaN; long last = Stopwatch.GetTimestamp(), start = 0;
+        while (s.Window.IsOpen)
+        {
+            long a = Stopwatch.GetTimestamp();
+            s.Window.PumpEvents();
+            long cb = s.Js.CallbackTicks;
+            var f = s.CallFrame(i++);
+            long b = Stopwatch.GetTimestamp();
+            double callbacks = (s.Js.CallbackTicks - cb) * 1000.0 / Stopwatch.Frequency;
+            s.SubmitFrame(f, false);
+            long c = Stopwatch.GetTimestamp();
+            s.Js.RunEventLoop();
+            long d = Stopwatch.GetTimestamp();
+            if (double.IsNaN(readyMs) && Eval(s, "window.ready === true") == "true") { readyMs = ProcessMs(); start = d; }
+            if (start != 0) rows.Add((Ms(d - last), Ms(b - a) - callbacks, callbacks, Ms(c - b), Ms(d - c), f));
+            last = d;
+            if (Eval(s, "window.frameStats !== undefined") == "true") break;
+            if (start != 0 && Ms(d - start) > 60000) break;
+        }
+        long end = Stopwatch.GetTimestamp();
+        s.Drain();
+        var frameStats = JsonDocument.Parse(Eval(s, "window.frameStats ?? null")).RootElement;
+        var (gi, gi95, gm, gp95) = gpu.Summarize(start, end);
+        var done = rows.Where(r => r.frame?.Completed == true).ToList();
+        var logs = JsonDocument.Parse(s.Js.Call("takeLogs")).RootElement;
+        File.WriteAllText(args[2], s.Summary(new()
+        {
+            ["pageFrameStats"] = frameStats, ["console"] = logs,
+            ["startup"] = new Dictionary<string, object> { ["processToPageLoadedMs"] = loadedMs, ["processToReadyMs"] = readyMs },
+            ["frames"] = rows.Count,
+            ["engineMs"] = new Dictionary<string, object>
+            {
+                ["loopInterval"] = Program.Stats(rows.Select(r => r.interval)),
+                ["jsFrame (rAF callbacks writing commands)"] = Program.Stats(rows.Select(r => r.js)),
+                ["commandCopy (C# callbacks: overflow and large-data copies, links)"] = Program.Stats(rows.Select(r => r.callbacks)),
+                ["submitAndPresent (GPU1 BeginPresent: record + present wait)"] = Program.Stats(rows.Select(r => r.submit)),
+                ["record (WebGL2 commands -> Vulkan)"] = Program.Stats(done.Select(r => Ms(r.frame.RecordEndTicks - r.frame.RecordStartTicks))),
+                ["eventLoop"] = Program.Stats(rows.Select(r => r.loop)),
+            },
+            ["engineGpu"] = new Dictionary<string, object> { ["gpuMeanMs"] = gm, ["gpuP95Ms"] = gp95, ["gpuIntervalMeanMs"] = gi, ["gpuIntervalP95Ms"] = gi95 },
+        }));
+        return frameStats.ValueKind == JsonValueKind.Object ? 0 : 3;
+    }
+    private static double Ms(long ticks) => ticks * 1000.0 / Stopwatch.Frequency;
+}
