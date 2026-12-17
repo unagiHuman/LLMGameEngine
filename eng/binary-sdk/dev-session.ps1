@@ -148,7 +148,6 @@ function Format-Update($result) {
             else{"last shown $($look.iterationsAgo) iterations ago"}
         "Look: view $($look.view) ($reason) $($look.path)"
     }
-    if($result.look){"Check the whole frame as a photo. Look for unnatural shapes, colors, repeating patterns, edges or floating objects."}
     $change=$result.nativeChange
     if($change.status -eq 'changed'){
         $pair=$change.pair
