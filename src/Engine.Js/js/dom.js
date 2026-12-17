@@ -59,7 +59,7 @@ export function browser({width, height}) {
   win.devicePixelRatio = 1;
   Object.defineProperty(win, 'innerWidth', {get: () => cssW, configurable: true});
   Object.defineProperty(win, 'innerHeight', {get: () => cssH, configurable: true});
-  win.navigator = win.navigator || {userAgent: 'LLMGameEngine Engine.Js'};
+  if (!win.navigator) win.navigator = {userAgent: 'LLMGameEngine Engine.Js'}; // Node 21+ has a getter-only navigator
   let rafId = 0, rafs = new Map();
   win.requestAnimationFrame = fn => { rafs.set(++rafId, fn); return rafId; };
   win.cancelAnimationFrame = id => { rafs.delete(id); };

@@ -14,6 +14,7 @@
     <PackageReference Include="Microsoft.JavaScript.LibNode.win-x64" Version="[26.3.27]" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="js/**" Pack="false" />
+    <!-- The JS side (ES modules) goes to <output>/js/engine/; a page script imports './engine/gl.js' and './engine/dom.js'. -->
+    <Content Include="js/**" Link="js/engine/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Pack="false" />
   </ItemGroup>
 </Project>

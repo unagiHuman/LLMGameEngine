@@ -1,8 +1,0 @@
-{
-  "name": "three",
-  "version": "0.174.0",
-  "type": "module",
-  "module": "./build/three.module.js",
-  "license": "MIT",
-  "note": "Subset of three.js r174 (unmodified files) used as Samples.ThreeJs input; see ../THREE-LICENSE.txt"
-}

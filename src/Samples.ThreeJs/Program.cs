@@ -19,7 +19,7 @@ namespace Samples.ThreeJs;
 //   var backend = new WebGl2Backend(800, 600);                       // WebGL2 commands -> engine Vulkan device
 //   var presenter = RenderThreadWindowPresenter.CreateDefault(window.Handle, paths,
 //       new() { Width = 800, Height = 600, FrameRecorder = backend }); // the product window path, render thread, 2 GPU frame slots
-//   var js = new JsWebGl2Host(backend, submit, libnode); js.Run(bundle); // three.js on this (game) thread
+//   var js = new JsWebGl2Host(backend, submit, libnode); js.Run("js/host-entry.js"); // ES modules, three.js on this (game) thread
 //   per frame: presenter.WaitForFrameSlot(); backend.Enqueue(js.CallFrame("frame", t, i)); presenter.TrySubmit(input);
 // Modes (args):
 //   check <mode 1..5> <frames> <out.png> <out.json> [flipY]   readPixels PNG after the frames (hidden window)
@@ -56,10 +56,12 @@ internal static class Program
         int mode = int.Parse(args[1]), frames = int.Parse(args[2]);
         bool flipY = args.Length > 5 && args[5] == "flipY";
         using var s = new ThreeJsSession(mode, visible: false, flipY: flipY);
-        for (int i = 0; i < frames; i++) s.Frame(i);
+        s.Frame(0); s.Drain();
+        double firstFrameMs = (DateTime.Now - Process.GetCurrentProcess().StartTime).TotalMilliseconds;
+        for (int i = 1; i < frames; i++) s.Frame(i);
         s.Capture(args[3]);
         s.Drain();
-        File.WriteAllText(args[4], s.Summary(new() { ["frames"] = frames, ["png"] = args[3], ["sha256"] = Sha(File.ReadAllBytes(args[3])) }));
+        File.WriteAllText(args[4], s.Summary(new() { ["frames"] = frames, ["startup"] = new Dictionary<string, object> { ["processToScriptLoadedMs"] = s.ScriptLoadedMs, ["scriptLoadMs"] = s.ScriptLoadMs, ["processToFirstFrameMs"] = firstFrameMs }, ["png"] = args[3], ["sha256"] = Sha(File.ReadAllBytes(args[3])) }));
         return 0;
     }
 
@@ -303,13 +305,18 @@ internal sealed class ThreeJsSession : IDisposable
         matrices = mode == 5 ? GC.AllocateArray<float>(Program.N5 * 16, pinned: true) : [];
         if (mode == 5) Fill(matrices, 0);
         Js = new JsWebGl2Host(Backend, Submit, Path.Combine(AppContext.BaseDirectory, "libnode.dll"));
-        Js.Run(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "host.bundle.js")), g =>
+        long scriptStart = Stopwatch.GetTimestamp();
+        Js.Run(Path.Combine(AppContext.BaseDirectory, "js", "host-entry.js"), g =>
         {
             g["scenario"] = mode; g["flipY"] = flipY; g["orbit"] = orbit;
             if (mode == 5) g["shared"] = JSValue.CreateExternalArrayBuffer<float>(matrices.AsMemory());
         });
+        ScriptLoadMs = Stopwatch.GetElapsedTime(scriptStart).TotalMilliseconds;
+        ScriptLoadedMs = (DateTime.Now - Process.GetCurrentProcess().StartTime).TotalMilliseconds;
     }
     public string PresentMode { get; private set; }
+    public double ScriptLoadMs { get; }
+    public double ScriptLoadedMs { get; }
     private RenderThreadWindowPresenter Create(ForwardShaderPaths paths, RenderPresentMode present)
         => RenderThreadWindowPresenter.CreateDefault(Window.Handle, paths, new() { Width = Program.OW, Height = Program.OH, PresentMode = present, FrameRecorder = Backend });
 

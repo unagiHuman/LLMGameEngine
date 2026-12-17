@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- J3 sample: three.js r174 (unmodified, ./three) on the engine WebGL2 backend, shown through RenderThreadWindowPresenter. -->
+  <!-- three.js r174 (unmodified, third_party/three/r174) on the engine WebGL2 backend. The page script is plain ES modules:
+       js/ is copied to the output js/, three.js to js/node_modules/three/ (Node resolves 'three' and 'three/addons/*' itself). -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -13,8 +14,9 @@
   <ItemGroup>
     <ProjectReference Include="../Engine.Js/Engine.Js.csproj" />
     <ProjectReference Include="../Engine.Platform.Windows/Engine.Platform.Windows.csproj" />
-    <Content Include="host.bundle.js" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <None Include="js/**;three/**;bundle.ps1;THREE-LICENSE.txt" />
+    <Content Include="js/**" Link="js/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../third_party/three/r174/**" Exclude="../../third_party/three/r174/README.md;../../third_party/three/r174/SHA256SUMS.txt"
+             Link="js/node_modules/three/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <PropertyGroup Condition="'$(PublishAot)' == 'true'"><_LockedWindowsSdkRoot>$(NuGetPackageRoot)/microsoft.windows.sdk.cpp.x64/$(WindowsSdkPackageVersion)/c</_LockedWindowsSdkRoot></PropertyGroup>
   <ItemGroup Condition="'$(PublishAot)' == 'true'"><AdditionalNativeLibraryDirectories Include="$(_LockedWindowsSdkRoot)/um/x64" /><AdditionalNativeLibraryDirectories Include="$(_LockedWindowsSdkRoot)/ucrt/x64" /></ItemGroup>

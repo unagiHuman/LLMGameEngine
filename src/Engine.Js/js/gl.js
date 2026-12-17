@@ -1,6 +1,6 @@
 // Engine.Js (J3): WebGL2 that records commands into a C#-owned ring. The ring is split into one part per GPU frame slot;
 // C# hands each frame's part to the engine render thread, which records it with Vulkan while JS writes the next part.
-import GL from './glconst.json';
+import GL from './glconst.json' with {type: 'json'};
 import {OP} from './ops.js';
 
 export function environment({host, ring, partWords, info, width, height, canvas}) {

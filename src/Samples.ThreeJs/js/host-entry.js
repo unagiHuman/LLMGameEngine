@@ -1,9 +1,9 @@
 // Samples.ThreeJs entry: three.js r174 (unmodified) on the engine WebGL2 backend through Engine.Js.
-import {browser} from '../../Engine.Js/js/dom.js';
-import {environment} from '../../Engine.Js/js/gl.js';
+import {browser} from './engine/dom.js';
+import {environment} from './engine/gl.js';
 import {createScene, W, H, N5} from './scene.js';
 import * as THREE from 'three';
-import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 const host = globalThis.__host;
 const info = JSON.parse(host.info());
 const dom = browser({width: W, height: H});
