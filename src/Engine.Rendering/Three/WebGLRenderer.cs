@@ -98,6 +98,15 @@ public static partial class THREE
         {
             ArgumentNullException.ThrowIfNull(scene);
             ArgumentNullException.ThrowIfNull(camera);
+            if (activeTarget is not null && ScreenPlane(scene) is { } plane)
+            {
+                // The plane's vertex shader ignores the camera and the mesh matrices, so the draw
+                // writes every texel of the target from the plane's uv: the same draw as a FullScreenQuad.
+                plane.CheckAlive();
+                AddDraw(null, null, plane);
+                SnapshotQuadSamplers(plane);
+                return;
+            }
             bool overlay = activeTarget is null && depthClearRequested && !autoClear;
             if (activeTarget?.depthTexture is null && !overlay)
                 throw new RenderContractException("THREE_ORTHOGRAPHIC_TARGET",

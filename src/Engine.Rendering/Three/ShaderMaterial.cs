@@ -411,9 +411,19 @@ public static partial class THREE
                 RegexOptions.Multiline);
         }
 
-        internal bool UsesFullscreenVertex()
-            => !CustomVertexShader || Regex.Replace(vertexShader, @"\s+", "") ==
-                "varyingvec2vUv;voidmain(){vUv=uv;gl_Position=vec4(position.xy,0.0,1.0);}";
+        internal bool UsesFullscreenVertex() => FullscreenVarying is not null;
+
+        // The common screen-plane vertex shader: one vec2 varying set to uv and
+        // gl_Position = vec4(position.xy, 0, 1). It ignores the mesh and camera
+        // matrices, so a 2x2 PlaneGeometry covers the target exactly as a fullscreen pass.
+        private static readonly Regex ScreenPlaneVertex = new(
+            @"^varyingvec2([A-Za-z_][A-Za-z0-9_]*);voidmain\(\)\{\1=uv;gl_Position=vec4\(position\.xy,0(?:\.0*)?,1(?:\.0*)?\);\}$",
+            RegexOptions.CultureInvariant);
+
+        /// <summary>The fragment varying that carries the fullscreen uv, or null when the vertex shader is not a fullscreen one.</summary>
+        internal string? FullscreenVarying
+            => !CustomVertexShader ? "vUv" : ScreenPlaneVertex.Match(Regex.Replace(vertexShader, @"\s+", "")) is { Success: true } match
+                ? match.Groups[1].Value : null;
 
         internal float FullscreenDepth => CustomVertexShader && UsesFullscreenVertex() ? .5f : 0f;
 

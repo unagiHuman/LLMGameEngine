@@ -41,6 +41,8 @@ public sealed partial class ShaderGlslCompiler
     /// <remarks>Branches that cannot preserve derivatives or cutout coverage stay eager and report a warning.</remarks>
     public bool PreferRuntimeBranches { get; set; }
     internal bool ThreeControlFlow { get; set; }
+    /// <summary>A screen-plane vertex shader's uv varying, read like vUv at the pass entry.</summary>
+    internal string? ThreeFullscreenVarying { get; set; }
     internal bool ThreeComputeUniforms { get; set; }
     internal bool ThreeCutoutColor { get; set; }
     internal bool UseLitVertexColors { get; set; }
@@ -266,7 +268,7 @@ public sealed partial class ShaderGlslCompiler
         {
             LitNormal = LitNormal, LitPhysical = physical, KeepLegacyControl = KeepLegacyControlForTest,
             PreferRuntimeBranches = PreferRuntimeBranches, ThreeControlFlow = ThreeControlFlow, ThreeColorChunk = ThreeColorChunk,
-            ThreeCutoutColor = ThreeCutoutColor
+            ThreeCutoutColor = ThreeCutoutColor, ThreeFullscreenVarying = ThreeFullscreenVarying
         };
         try
         {

@@ -128,7 +128,7 @@ public sealed partial class ShaderGlslCompiler
                 {
                     case Name input when ThreeControlFlow && (vertexEntry && input.Value.Text is
                         "instanceMatrix" or "modelViewMatrix" or "normalMatrix" or "engineThreeWorldToLocal" or "engineThreeViewToWorld" ||
-                        passEntry && input.Value.Text is "uv" or "vUv"):
+                        passEntry && (input.Value.Text is "uv" or "vUv" || input.Value.Text == ThreeFullscreenVarying)):
                         derivedInputs.Add(input.Value.Text);
                         break;
                     case Unary unary:

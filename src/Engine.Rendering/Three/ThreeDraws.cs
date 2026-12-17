@@ -307,6 +307,48 @@ public static partial class THREE
         private static bool WritesPartially(ShaderMaterial material)
             => System.Text.RegularExpressions.Regex.IsMatch(material.fragmentShader ?? "", @"\bdiscard\b");
 
+        /// <summary>
+        /// The material of a scene that only holds a visible 2x2 PlaneGeometry mesh whose ShaderMaterial uses a
+        /// screen-plane vertex shader (varying vec2 U; U = uv; gl_Position = vec4(position.xy, 0, 1)), or null.
+        /// </summary>
+        private static ShaderMaterial? ScreenPlane(Scene scene)
+        {
+            if (scene.background is not null || scene.overrideMaterial is not null || !scene.visible) return null;
+            ShaderMaterial? found = null;
+            int count = 0;
+            bool other = false;
+            void Visit(Object3D node)
+            {
+                foreach (var child in node.children)
+                {
+                    if (!child.visible) continue;
+                    if (child is Mesh { material: ShaderMaterial material } mesh && mesh.GetType() == typeof(Mesh) && material.visible &&
+                        material.CustomVertexShader && material.FullscreenVarying is not null && CoversScreen(mesh.geometry))
+                    {
+                        found = material;
+                        count++;
+                    }
+                    else if (child is Mesh) other = true;
+                    Visit(child);
+                }
+            }
+            Visit(scene);
+            return count == 1 && !other ? found : null;
+        }
+
+        internal static bool CoversScreen(BufferGeometry geometry)
+        {
+            if (geometry is not PlaneGeometry || geometry.getAttribute("position") is not { itemSize: 3 } position) return false;
+            float minX = float.MaxValue, minY = float.MaxValue, maxX = float.MinValue, maxY = float.MinValue;
+            var values = position.array;
+            for (int i = 0; i + 2 < values.Length; i += 3)
+            {
+                minX = Math.Min(minX, values[i]); maxX = Math.Max(maxX, values[i]);
+                minY = Math.Min(minY, values[i + 1]); maxY = Math.Max(maxY, values[i + 1]);
+            }
+            return minX == -1 && maxX == 1 && minY == -1 && maxY == 1;
+        }
+
         internal void RenderQuad(FullScreenQuad quad)
         {
             quad.material.CheckAlive();

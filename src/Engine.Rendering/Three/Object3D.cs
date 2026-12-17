@@ -286,7 +286,16 @@ public static partial class THREE
             get;
             set { if (!ReferenceEquals(field, value)) InvalidateDraw(); field = value; }
         } = geometry ?? throw new ArgumentNullException(nameof(geometry));
-        private Material assignedMaterial = material ?? throw new ArgumentNullException(nameof(material));
+        private Material assignedMaterial = MarkScreenPlane(geometry, material ?? throw new ArgumentNullException(nameof(material)));
+
+        // A screen-plane mesh created in ThreeScene.Create() is cooked as a fullscreen pass (see WebGLRenderer.render).
+        private static Material MarkScreenPlane(BufferGeometry? geometry, Material material)
+        {
+            if (resourceRegistration is not null && geometry is not null && material is ShaderMaterial { CustomVertexShader: true } shader &&
+                shader.FullscreenVarying is not null && WebGLRenderer.CoversScreen(geometry))
+                shader.UsedAsQuad = true;
+            return material;
+        }
         public Material material
         {
             get => assignedMaterial;
