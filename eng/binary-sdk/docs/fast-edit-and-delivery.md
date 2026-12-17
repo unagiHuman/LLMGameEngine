@@ -11,6 +11,8 @@ $sdk = (Get-Content ./sdk-path.txt -Raw).Trim()
 & "$sdk/release-game.ps1" -Project . -Deliver deliverables
 ~~~
 
+Relative project and output paths use the current PowerShell location, including after `Set-Location`. In this example, `deliverables` is inside the current game directory.
+
 The command builds or reuses NativeAOT, stages a clean product, checks every file and launches the product once with `--stats`. The default is `-Stats 1` (30 seconds on view 1). Choose another view with `-Stats side`. The summary reports GPU frame time (mean and p95, or `n/a` when unavailable) and FPS from measured frames divided by elapsed seconds. See `stats.txt` for the raw output. A failed launch, missing Present or incomplete measurement stops replacement.
 
 Use `-Stats 0` to replace timing with one short product capture. Use `-LaunchCheck` to include the capture alongside timing. The capture uses view 1 at the first `-CaptureSeconds` value (default 0). Specifying `-CheckView side` also enables this check. A matching fixed development image must agree byte for byte. If none exists, a successful capture suffices.
@@ -45,7 +47,9 @@ The two `Look` PNGs are full frames from the same capture. With matching views, 
 
 Below the paths, check the most changed 384×384 area (smaller on small images), before on the left and after on the right. Coordinates start at the top left. The sheet and its diff give context. Use `-Json` for `look` and `nativeChange`, `-NoReview` for the sheet alone or `-Review` for full per-view reviews.
 
-Files go under `<session>.commands` unless you specify a new `-Capture` directory. A rejected edit leaves the accepted version running. Use a fresh session path after stopping. `-FixedTick` and `-PresentMode Immediate` configure a new session.
+Files go under `<session>.commands` unless you specify a new `-Capture` directory. A rejected edit leaves the accepted version running. After a failed start or a stop, `iterate` and `update` restart the recorded project at the same session path. Earlier captures remain available. The new host starts at the original fixed tick if one was set. `-FixedTick` and `-PresentMode Immediate` configure a new session.
+
+Starting another interactive session for the same project with the same SDK stops the previous host. Other projects and temporary delivery sessions are independent. The supervisor shuts down its host if the session workspace or its `.commands` directory disappears for 15 seconds.
 
 To run the steps separately, `start` waits for the host by default, `-NoWait` returns during startup, and `update` waits for readiness before applying edits and capturing.
 

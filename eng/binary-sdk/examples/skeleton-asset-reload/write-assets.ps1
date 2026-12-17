@@ -5,8 +5,9 @@ param(
     [ValidateSet('All','Image','Model','Hdr')][string]$Only = 'All',
     [ValidateRange(0,1)][int]$Variant = 0
 )
+. (Join-Path $PSScriptRoot '../../sdk-path.ps1')
 $ErrorActionPreference = 'Stop'
-$gameRoot = [IO.Path]::GetFullPath($Game)
+$gameRoot = (Resolve-SdkPath $Game)
 if (-not [IO.File]::Exists((Join-Path $gameRoot 'game-sdk-manifest.json'))) { throw 'Generate a new game-skeleton first.' }
 $directory = [IO.Directory]::CreateDirectory((Join-Path $gameRoot 'assets')).FullName
 

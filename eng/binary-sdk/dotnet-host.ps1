@@ -1,10 +1,11 @@
 #Requires -Version 7.0
 # Keep dotnet first-run from appending <DOTNET_CLI_HOME>\.dotnet\tools to the user PATH (per-task homes bloat it past 32K chars).
+. (Join-Path $PSScriptRoot 'sdk-path.ps1')
 $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
 function Resolve-BinarySdkDotnet {
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$SdkRoot,[string]$ExplicitPath)
-    $sdk=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($SdkRoot))
+    $sdk=[IO.Path]::TrimEndingDirectorySeparator((Resolve-SdkPath $SdkRoot))
     $candidates=[Collections.Generic.List[string]]::new()
     if($PSBoundParameters.ContainsKey('ExplicitPath')){
         if(-not [string]::IsNullOrWhiteSpace($ExplicitPath)){$candidates.Add($ExplicitPath)}
@@ -19,7 +20,7 @@ function Resolve-BinarySdkDotnet {
     $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     $clock=[Diagnostics.Stopwatch]::StartNew()
     foreach($candidate in $candidates){
-        try{$hostPath=[IO.Path]::GetFullPath($candidate)}catch{continue}
+        try{$hostPath=Resolve-SdkPath $candidate}catch{continue}
         if(-not $seen.Add($hostPath) -or -not [IO.File]::Exists($hostPath)){continue}
         $remaining=[int][Math]::Max(0,30000-$clock.ElapsedMilliseconds)
         if($remaining -eq 0){break}

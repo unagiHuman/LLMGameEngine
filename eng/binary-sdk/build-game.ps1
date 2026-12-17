@@ -3,6 +3,11 @@
 param([string]$Project='.',[ValidateSet('CoreCLR','NativeAOT','Wasm')][string]$Runtime='CoreCLR',
       [string]$OutputDirectory,[string]$Dotnet,[string]$BinaryLog,[string]$EmsdkRoot,[string]$CookedDirectory,[string]$PreviousCookedDirectory,[switch]$ShaderIteration,[switch]$Development,[string]$AuthoringDirectory,
       [switch]$DetailedOutput,[switch]$DeliveryBuild)
+. (Join-Path $PSScriptRoot 'sdk-path.ps1')
+if($EmsdkRoot){$EmsdkRoot=Resolve-SdkPath $EmsdkRoot}
+if($CookedDirectory){$CookedDirectory=Resolve-SdkPath $CookedDirectory}
+if($PreviousCookedDirectory){$PreviousCookedDirectory=Resolve-SdkPath $PreviousCookedDirectory}
+if($AuthoringDirectory){$AuthoringDirectory=Resolve-SdkPath $AuthoringDirectory}
 $ErrorActionPreference='Stop'
 if(($Runtime -eq 'Wasm') -and (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'binary-sdk.json') -Raw | ConvertFrom-Json).browser -eq $false){
     throw 'SDK_BROWSER_REQUIRED: この SDK にはブラウザ向けが入っていません。sdk build --browser で作った SDK を使ってください。'
@@ -46,7 +51,7 @@ if($ShaderIteration -and $Runtime -cne 'CoreCLR'){throw 'GAME_SHADER_ITERATION_N
 if($Development -and $Runtime -cne 'CoreCLR'){throw 'GAME_DEVELOPMENT_REQUIRES_ITERATION: development builds require CoreCLR and ShaderIteration.'}
 if($AuthoringDirectory -and (-not $Development -or $CookedDirectory)){throw 'GAME_DEVELOPMENT_AUTHORING: AuthoringDirectory requires a development build with an internal Cook.'}
 $sdk=[IO.Path]::GetFullPath($PSScriptRoot)
-$projectPath=[IO.Path]::GetFullPath($Project)
+$projectPath=Resolve-SdkPath $Project
 $isGameDirectory=[IO.Directory]::Exists($projectPath)
 if($isGameDirectory){$gameRoot=[IO.Path]::TrimEndingDirectorySeparator($projectPath)}else{$gameRoot=[IO.Path]::GetDirectoryName($projectPath)}
 if(-not $Development){. (Join-Path $sdk 'dev-session-notice.ps1');Write-GameDevelopmentSessionNotice $gameRoot}
@@ -64,9 +69,9 @@ if(-not $OutputDirectory){
     $productName=$Runtime+'-'+[DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')+'-'+[Guid]::NewGuid().ToString('N').Substring(0,8)
     $OutputDirectory=Join-Path ([IO.Path]::GetDirectoryName($gameRoot)) ('.build/'+$gameName+'/'+$productName)
 }
-$output=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($OutputDirectory))
-if($Dotnet -and ($Dotnet.Contains('/') -or $Dotnet.Contains('\'))){$Dotnet=[IO.Path]::GetFullPath($Dotnet)}
-if($BinaryLog){$BinaryLog=[IO.Path]::GetFullPath($BinaryLog)}
+$output=[IO.Path]::TrimEndingDirectorySeparator((Resolve-SdkPath $OutputDirectory))
+if($Dotnet -and ($Dotnet.Contains('/') -or $Dotnet.Contains('\'))){$Dotnet=Resolve-SdkPath $Dotnet}
+if($BinaryLog){$BinaryLog=Resolve-SdkPath $BinaryLog}
 foreach($boundary in @($sdk,$gameRoot)){
     # The delivery wrapper owns this temporary tree under the game's ignored run directory.
     if($boundary -ieq $gameRoot -and [IO.Path]::GetRelativePath($gameRoot,$output).Replace('\','/') -cmatch '^\.runs/d-[a-f0-9]{12}/release/product$'){continue}
@@ -168,7 +173,6 @@ try {
             if(-not $?){throw 'Game Cook failed'}
             Write-BuildTiming 'cook-wrapper'
         }
-        $CookedDirectory=[IO.Path]::GetFullPath($CookedDirectory)
         if(-not(Test-Path -LiteralPath (Join-Path $CookedDirectory 'reload.json'))){throw 'Complete Cook generation required'}
         if(-not $ShaderIteration){& $Dotnet (Join-Path $sdk 'tools/generator/Engine.Gameplay.SdkGenerator.dll') --verify-release-shaders $CookedDirectory;if($LASTEXITCODE-ne0){throw 'GAME_SHADER_ITERATION_NOT_RELEASABLE: cooked Shader scan failed.'}}
     }

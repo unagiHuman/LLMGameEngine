@@ -1,4 +1,5 @@
 # Local delivery stages a complete replacement before touching the last successful output.
+. (Join-Path $PSScriptRoot 'sdk-path.ps1')
 . (Join-Path $PSScriptRoot 'game-product.ps1')
 . (Join-Path $PSScriptRoot 'distribution-product.ps1')
 . (Join-Path $PSScriptRoot 'standard-release-common.ps1')
@@ -308,9 +309,9 @@ function Invoke-StandardDelivery {
     $sdk=$PSScriptRoot
     try{
         if(!$Deliver -or $ProductDirectory -or $OutputDirectory){throw 'Use -Deliver by itself instead of -ProductDirectory or -OutputDirectory'}
-        $game=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($Project))
+        $game=[IO.Path]::TrimEndingDirectorySeparator((Resolve-SdkPath $Project))
         if([IO.File]::Exists($game)){$game=[IO.Path]::GetDirectoryName($game)}
-        $destination=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($Deliver))
+        $destination=[IO.Path]::TrimEndingDirectorySeparator((Resolve-SdkPath $Deliver))
         $inside=$destination -ieq (Join-Path $game 'deliverables')
         foreach($root in $game,$sdk){
             if($root -ieq $game -and $inside){continue}

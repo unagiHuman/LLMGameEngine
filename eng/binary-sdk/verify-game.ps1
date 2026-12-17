@@ -1,13 +1,14 @@
 #Requires -Version 7.0
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$ProductDirectory,[Parameter(Mandatory)][string]$FullValidationScript,[string]$Dotnet,[string]$ReceiptOut)
+. (Join-Path $PSScriptRoot 'sdk-path.ps1')
 $ErrorActionPreference='Stop'
-$product=[IO.Path]::GetFullPath($ProductDirectory);$adapter=[IO.Path]::GetFullPath($FullValidationScript)
+$product=Resolve-SdkPath $ProductDirectory;$adapter=Resolve-SdkPath $FullValidationScript
 if(-not [IO.Directory]::Exists($product)){throw 'DISTRIBUTION_PRODUCT_REQUIRED'}
 for($p=$product;$p;$p=[IO.Path]::GetDirectoryName($p)){if(([IO.File]::GetAttributes($p) -band [IO.FileAttributes]::ReparsePoint) -ne 0){throw 'DISTRIBUTION_PRODUCT_LINK'}}
 if(-not [IO.File]::Exists($adapter) -or [IO.Path]::GetExtension($adapter) -ine '.ps1'){throw 'DISTRIBUTION_FULL_CHECK_REQUIRED'}
 if($ReceiptOut){
-    $ReceiptOut=[IO.Path]::GetFullPath($ReceiptOut);$prefix=[IO.Path]::TrimEndingDirectorySeparator($product)+[IO.Path]::DirectorySeparatorChar
+    $ReceiptOut=Resolve-SdkPath $ReceiptOut;$prefix=[IO.Path]::TrimEndingDirectorySeparator($product)+[IO.Path]::DirectorySeparatorChar
     if($ReceiptOut -ieq $product -or $ReceiptOut.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)){throw 'DISTRIBUTION_RECEIPT_PRODUCT: receipt must be outside product'}
     for($p=[IO.Path]::GetDirectoryName($ReceiptOut);$p;$p=[IO.Path]::GetDirectoryName($p)){if((Test-Path -LiteralPath $p) -and ([IO.File]::GetAttributes($p) -band [IO.FileAttributes]::ReparsePoint)){throw 'DISTRIBUTION_PRODUCT_LINK'}}
     if(Test-Path -LiteralPath $ReceiptOut){throw 'DISTRIBUTION_OUTPUT_EXISTS: receipt already exists'}
