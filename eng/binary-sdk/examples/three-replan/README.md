@@ -1,6 +1,6 @@
 # 描画の切り替えと残像
 
-この作例は旧方式の比較用です。現在の `game-three` でそのまま動かすと、100 tick で初めて呼ぶ描画が `THREE_PASS_NOT_COOKED` になります。新規ゲームでは[条件付き描画の例](../../docs/threejs-differences.md#conditional-render)に従い、時刻 0 の初期視点で、交互に使う描画先も含めて必要な描画をすべて呼んでください。
+この作例は旧方式の比較用です。現在の `game-three` でそのまま動かすと、100 tick で初めて呼ぶ描画が `THREE_PASS_NOT_COOKED` になります。新規ゲームでは[条件付き描画の例](../../docs/threejs-reference.md#conditional-render)に従い、時刻 0 の初期視点で、交互に使う描画先も含めて必要な描画をすべて呼んでください。
 
 `new-game.ps1 -Template game-three -Name Replan` で作成し、このフォルダの `AuthorShaders/ThreeScene.cs` をゲームにコピーします。ゲームの `build-game.ps1` または `dev-game.ps1` から実行できます。
 

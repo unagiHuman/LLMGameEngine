@@ -101,9 +101,13 @@ if ($Query) {
 if($ThreeJs){
     $mapped=@(Find-ThreeJsRows $ThreeJs ([bool]$Regex))
     if(-not $Regex){
-        # A porting guide can answer a named element more directly than an incidental map match.
-        $guides=@(Find-ApiGuidance $ThreeJs 'docs/threejs-differences.md' -ExactAlias)
-        if(!$mapped -and !$guides){$guides=@(Find-ApiGuidance $ThreeJs)}
+        # The differences list and the reference answer a named element with the one matching row, not a whole section.
+        $items=@(Find-ThreeJsDocItems $ThreeJs)
+        $mapped += @($items | ForEach-Object {
+            [pscustomobject]@{path=$_.path;row=@{name=$_.title;category=$_.kind;engine=$_.path;difference=$_.text;examplePath=$_.related;noEquivalent=$false}}
+        })
+        $guides=@()
+        if(!$mapped){$guides=@(Find-ApiGuidance $ThreeJs)}
         if($guides){
             $guideRows=@($guides | Sort-Object @{Expression='score';Descending=$true}, title | ForEach-Object {
                 $guide=$_
@@ -123,17 +127,19 @@ if($ThreeJs){
     # Keep the existing flat JSON list and apply the limit only after grouping.
     $key=Get-ThreeJsKey $ThreeJs
     $mapped=@($mapped | Sort-Object -Stable @{
-        Expression={ if($_.row.engine -clike 'Engine.Three.*' -or $_.path -like 'docs/threejs-differences.md*'){0}else{1} }
+        Expression={ if($_.row.engine -clike 'Engine.Three.*' -or $_.path -match '^docs/threejs-(?:differences|reference)\.md'){0}else{1} }
     }, @{
         Expression={
             if($Regex){return 0}
+            # Document rows follow the mapping rows of the same scope.
+            if($_.row.category -in 'Differences','Reference'){return 3}
             if((Get-ThreeJsKey $_.row.name) -ceq $key){return 0}
             $names=$_.row.name -split ' / '
             if((Get-ThreeJsKey $names[0]) -ceq $key){return 1}
             foreach($term in @($names)+@($_.row.searchTerms)){
                 if((Get-ThreeJsKey $term) -ceq $key){return 2}
             }
-            if($_.row.category -eq 'Guide'){return 3}
+            if($_.row.category -in 'Guide','Differences','Reference'){return 3}
             return 4
         }
     })
@@ -143,7 +149,7 @@ if($ThreeJs){
         if($row.examplePath){$paths+=@($row.examplePath)}
         $item=[ordered]@{type=$row.name;category=$row.category;assemblies=@();members=@([ordered]@{kind='mapping';signature=$row.engine;summary=$row.difference});totalMembers=1;truncatedMembers=$false;examples=$paths;diagnostics=@();notes=@($row.difference);engine=$row.engine;difference=$row.difference;examplePath=$match.path;noEquivalent=$row.noEquivalent}
         if($row.plannedGroup){$item['plannedGroup']=$row.plannedGroup}
-        $item['scope']=if($row.engine -clike 'Engine.Three.*' -or $match.path -like 'docs/threejs-differences.md*'){'game-three'}else{'engine'}
+        $item['scope']=if($row.engine -clike 'Engine.Three.*' -or $match.path -match '^docs/threejs-(?:differences|reference)\.md'){'game-three'}else{'engine'}
         if($item.scope -eq 'game-three' -and $row.example){$item['example']=$row.example}
         $item
     })
@@ -157,6 +163,12 @@ if($ThreeJs){
             else{Write-Output '--- Lower-level engine APIs and other templates ---'}
         }
         Write-Output ($item.type+' ['+$item.category+']')
+        if($item.category -in 'Differences','Reference'){
+            Write-Output ('  '+$item.difference)
+            Write-Output ('  See: '+$item.engine)
+            foreach($path in @($item.examples | Select-Object -Skip 1)){Write-Output ('  Example: '+$path)}
+            continue
+        }
         Write-Output ('  Engine: '+$item.engine)
         Write-Output ('  Difference: '+$item.difference)
         if($item.example){Write-Output $item.example}

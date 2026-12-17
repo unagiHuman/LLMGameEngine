@@ -1,6 +1,6 @@
 # Three.js concepts and the public engine API
 
-If you already use Three.js, start with [Three.js differences](threejs-differences.md) and the `game-three` template.
+If you already use Three.js, start with [Three.js differences](threejs-differences.md), the [reference](threejs-reference.md) and the `game-three` template.
 
 Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; edit the JSON source. Examples construct declarations; rendering additionally requires the appropriate scene, pipeline, Cook and host. ShaderGlslCompiler accepts the documented GLSL subset; the expression compiler remains a separate typed-expression entry.
 
