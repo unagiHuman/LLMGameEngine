@@ -429,7 +429,8 @@ unsafe sealed partial class Executor {
         if (t.Fmt != Format.R8G8B8A8Unorm && t.Fmt != Format.R8G8B8A8Srgb) throw new Exception("readPixels from " + t.Fmt);
         BeforeTransfer();
         ulong n = (ulong)(w * h * 4);
-        if (readbackSize < n) {
+        // Sized to the request (reused while readPixels keeps its size), so a larger canvas's buffer does not stay behind.
+        if (readbackSize != n) {
             if (readback.Handle != 0) { var (ob, om) = (readback, readbackMem); g.Later(() => g.DestroyBuffer(ob, om)); }
             (readback, readbackMem, var ptr) = g.CreateBuffer(n, BufferUsageFlags.TransferDstBit, true); readbackPtr = (byte*)ptr; readbackSize = n;
         }

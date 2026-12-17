@@ -27,6 +27,20 @@ globalThis.frame = (t, frame, base) => {
   s.render(t, frame);
   return env.endFrame();
 };
+// Events from C# (GameWindow values): what JS received, read back per frame with takeEvents().
+const received = [];
+const note = e => received.push(e.type === 'resize' ? {type: e.type, innerWidth: window.innerWidth, innerHeight: window.innerHeight}
+  : {type: e.type, code: e.code, key: e.key, repeat: e.repeat});
+dom.document.addEventListener('keydown', note);
+dom.document.addEventListener('keyup', note);
+// Like a page: the canvas (drawing buffer) follows the window, and the camera its aspect.
+window.addEventListener('resize', e => {
+  note(e);
+  s.renderer.setSize(window.innerWidth, window.innerHeight, false);
+  s.camera.aspect = window.innerWidth / window.innerHeight; s.camera.updateProjectionMatrix();
+});
+globalThis.takeEvents = () => JSON.stringify({received: received.splice(0), canvas: [dom.canvas.width, dom.canvas.height],
+  drawingBuffer: [env.gl.drawingBufferWidth, env.gl.drawingBufferHeight]});
 // three.js-side resize like a page: the canvas follows the window (CSS) size.
 globalThis.setSize = (w, h, base) => { env.begin(base); s.renderer.setSize(w, h, false); s.camera.aspect = w / h; s.camera.updateProjectionMatrix(); return env.endFrame(); };
 // T4 lifetime: replace the left texture with a new one (old one disposed through gl.deleteTexture).

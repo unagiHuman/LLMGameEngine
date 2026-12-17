@@ -51,6 +51,8 @@ public sealed record WebGl2BackendOptions
     public string SpirvCacheDirectory { get; init; }
     /// <summary>Byte limit of the SPIR-V disk cache (oldest files go first). Default 64 MiB.</summary>
     public long SpirvCacheMaxBytes { get; init; } = SpirvDiskCache.DefaultMaxBytes;
+    /// <summary>Further Vulkan device extensions to require (enabled with the backend's own features; none by default).</summary>
+    public IReadOnlyList<string> AdditionalDeviceExtensions { get; init; }
 }
 
 /// <summary>
@@ -61,7 +63,7 @@ public sealed record WebGl2BackendOptions
 /// </summary>
 public sealed class WebGl2Backend : ForwardFrameRecorder
 {
-    private static readonly ForwardRecorderDeviceRequest Request = new("WebGL2 backend", true, true, true);
+    private readonly ForwardRecorderDeviceRequest request;
     private readonly ConcurrentQueue<WebGl2CommandFrame> frames = new();
     private readonly ConcurrentDictionary<int, GlProgram> programs = new();
     private readonly ShaderCompiler compiler;
@@ -107,10 +109,11 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
         ArgumentNullException.ThrowIfNull(options);
         initialWidth = options.CanvasWidth; initialHeight = options.CanvasHeight; glslDirectory = options.GlslDirectory; wholeFrame = options.DrawsWholeFrame;
         compiler = new ShaderCompiler(options.SpirvCacheDirectory, options.SpirvCacheMaxBytes);
+        request = new("WebGL2 backend", true, true, true, options.AdditionalDeviceExtensions?.ToArray());
         if (glslDirectory != null) Directory.CreateDirectory(glslDirectory);
     }
 
-    internal override ForwardRecorderDeviceRequest DeviceRequest => Request;
+    internal override ForwardRecorderDeviceRequest DeviceRequest => request;
     internal override bool OwnsWholeFrame => wholeFrame;
     /// <summary>True while the WebGL default framebuffer is the engine output (whole-frame mode, canvas size == output size).</summary>
     public bool DrawsDirectly => executor?.Direct ?? false;

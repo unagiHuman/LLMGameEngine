@@ -48,17 +48,20 @@ internal static class Program
                 "overlap" => Overlap(args),
                 "lifetime" => Lifetime(args),
                 "orbit" => Orbit(args),
+                "diagnostics" => Extra.Diagnostics(args),
+                "resize" => Extra.Resize(args),
+                "events" => Extra.Events(args),
                 _ => 2,
             };
         }
         catch (Exception e) { Console.Error.WriteLine(e); return 1; }
     }
-    private static string[] Positional(string[] args)
+    internal static string[] Positional(string[] args)
     {
         var r = new List<string>();
         for (int i = 0; i < args.Length; i++)
         {
-            if (args[i] is "--size" or "--pipeline-cache" or "--spirv-cache") { i++; continue; }
+            if (args[i] is "--size" or "--pipeline-cache" or "--spirv-cache" or "--spirv-cache-max") { i++; continue; }
             if (!args[i].StartsWith("--")) r.Add(args[i]);
         }
         return r.ToArray();

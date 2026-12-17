@@ -27,6 +27,7 @@ internal sealed class SessionOptions
     /// <summary>Engine output and window client size.</summary>
     public int Width = Program.W, Height = Program.H;
     public string PipelineCacheDirectory, SpirvCacheDirectory;
+    public long SpirvCacheMaxBytes = SpirvDiskCache.DefaultMaxBytes;
     public GpuFrameStatistics GpuStatistics;
 
     public static SessionOptions Parse(IEnumerable<string> args, SessionOptions o = null)
@@ -44,6 +45,7 @@ internal sealed class SessionOptions
                 case "--size": { var wh = a[++i].Split('x'); o.Width = int.Parse(wh[0]); o.Height = int.Parse(wh[1]); break; }
                 case "--pipeline-cache": o.PipelineCacheDirectory = a[++i]; break;
                 case "--spirv-cache": o.SpirvCacheDirectory = a[++i]; break;
+                case "--spirv-cache-max": o.SpirvCacheMaxBytes = long.Parse(a[++i]); break;
             }
         return o;
     }
@@ -78,19 +80,10 @@ internal sealed class ThreeJsSession : IDisposable
             Backend = new WebGl2Backend(new WebGl2BackendOptions
             {
                 CanvasWidth = Program.W, CanvasHeight = Program.H, DrawsWholeFrame = !o.CopyCanvas,
-                GlslDirectory = Environment.GetEnvironmentVariable("THREEJS_SAMPLE_GLSL"), SpirvCacheDirectory = o.SpirvCacheDirectory,
+                GlslDirectory = Environment.GetEnvironmentVariable("THREEJS_SAMPLE_GLSL"), SpirvCacheDirectory = o.SpirvCacheDirectory, SpirvCacheMaxBytes = o.SpirvCacheMaxBytes,
             });
-        string shaders = Environment.GetEnvironmentVariable("THREEJS_SAMPLE_SHADERS") ?? Path.Combine(AppContext.BaseDirectory, "shaders");
-        string S(string name) => Path.Combine(shaders, name);
-        var paths = new ForwardShaderPaths(S("forward.vert.spv"), S("forward.frag.spv"), S("shadow.vert.spv"), S("ui.vert.spv"), S("ui.frag.spv"), S("forward.frag.spv.reflection.json"))
-        { MaterialPackage = MaterialShaderPackage.Load(S("material-default/package.json")), OverlayShaders = new(S("ui-overlay.vert.spv"), S("ui-overlay.frag.spv")) };
-        // The engine scene: one tiny quad (the whole-frame backend skips it; the J3 shape and the baseline draw it).
-        string state = "threejs-sample";
-        var binding = new ForwardBinding("threejs", new string('c', 64), state, Program.Sha(Encoding.UTF8.GetBytes(state)), new string('a', 64), 0, 1, 1);
-        var material = new ForwardMaterial("unused", new(1, 1, 1, 1), 0, 1, [255, 255, 255, 255], new string('b', 64), "Samples.ThreeJs");
-        input = new(binding, new ForwardScene([ForwardGeometry.Quad()], [material], [new(1, 0, 0, Matrix4x4.CreateScale(0.001f), false, "unused")], ForwardCamera.Patch), "Desktop", false, true, []);
-        sceneFrame = new RenderSceneBuilder().AddMesh(ForwardGeometry.Quad()).AddMaterial(material).AddCamera("camera", ForwardCamera.Patch)
-            .AddInstance("quad", "quad", "unused", Matrix4x4.CreateScale(0.001f), 1u).BuildFrame(binding, "camera", shadowEnabled: false);
+        var paths = ShaderPaths();
+        (input, sceneFrame) = PlaceholderScene();
         try { CreatePresenter(paths, o.Present); PresentMode = o.Present.ToString(); }
         catch (RenderContractException e) when (e.Code == "GPU_PRESENT_MODE_UNSUPPORTED" && o.Present != RenderPresentMode.Fifo)
         { DisposePresenter(); CreatePresenter(paths, RenderPresentMode.Fifo); PresentMode = "Fifo (" + o.Present + " not offered)"; }
@@ -109,6 +102,35 @@ internal sealed class ThreeJsSession : IDisposable
         ScriptLoadMs = Stopwatch.GetElapsedTime(scriptStart).TotalMilliseconds;
         ScriptLoadedMs = (DateTime.Now - Process.GetCurrentProcess().StartTime).TotalMilliseconds;
     }
+
+    internal static ForwardShaderPaths ShaderPaths()
+    {
+        string shaders = Environment.GetEnvironmentVariable("THREEJS_SAMPLE_SHADERS") ?? Path.Combine(AppContext.BaseDirectory, "shaders");
+        string S(string name) => Path.Combine(shaders, name);
+        return new ForwardShaderPaths(S("forward.vert.spv"), S("forward.frag.spv"), S("shadow.vert.spv"), S("ui.vert.spv"), S("ui.frag.spv"), S("forward.frag.spv.reflection.json"))
+        { MaterialPackage = MaterialShaderPackage.Load(S("material-default/package.json")), OverlayShaders = new(S("ui-overlay.vert.spv"), S("ui-overlay.frag.spv")) };
+    }
+    /// <summary>The engine scene: one tiny quad (the whole-frame backend skips it; the J3 shape and the baseline draw it).</summary>
+    internal static (ForwardFrameInput Input, RenderSceneFrame Frame) PlaceholderScene()
+    {
+        string state = "threejs-sample";
+        var binding = new ForwardBinding("threejs", new string('c', 64), state, Program.Sha(Encoding.UTF8.GetBytes(state)), new string('a', 64), 0, 1, 1);
+        var material = new ForwardMaterial("unused", new(1, 1, 1, 1), 0, 1, [255, 255, 255, 255], new string('b', 64), "Samples.ThreeJs");
+        var input = new ForwardFrameInput(binding, new ForwardScene([ForwardGeometry.Quad()], [material], [new(1, 0, 0, Matrix4x4.CreateScale(0.001f), false, "unused")], ForwardCamera.Patch), "Desktop", false, true, []);
+        var frame = new RenderSceneBuilder().AddMesh(ForwardGeometry.Quad()).AddMaterial(material).AddCamera("camera", ForwardCamera.Patch)
+            .AddInstance("quad", "quad", "unused", Matrix4x4.CreateScale(0.001f), 1u).BuildFrame(binding, "camera", shadowEnabled: false);
+        return (input, frame);
+    }
+
+    /// <summary>The window client changed size: the presenter's swapchain follows it; the engine output keeps its size
+    /// (a recorder's output is not replaced) and the canvas follows the window through the page's resize event.</summary>
+    public void FollowWindow()
+    {
+        int w = Window.Width, h = Window.Height;
+        if (Threaded is { } t) t.Resize((uint)w, (uint)h); else Synchronous.Resize((uint)w, (uint)h);
+        Js?.Resize(w, h);
+    }
+    public string Events() => Js.Call("takeEvents");
 
     private void CreatePresenter(ForwardShaderPaths paths, RenderPresentMode present)
     {
@@ -208,7 +230,7 @@ internal sealed class ThreeJsSession : IDisposable
             o["backend"] = JsonDocument.Parse(Backend.Info).RootElement;
             o["drawsDirectlyIntoEngineOutput"] = Backend.DrawsDirectly;
             o["shadersCompiled"] = Backend.ShadersCompiled; o["shaderCompileMs"] = Backend.ShaderCompileMilliseconds;
-            o["spirvCache"] = Backend.SpirvCacheSummary();
+            o["spirvCache"] = Backend.SpirvCacheSummary(); o["driverPipelineCache"] = Options.PipelineCacheDirectory; o["backendUsesDriverPipelineCache"] = Backend.UsesDriverPipelineCache;
             o["pipelines"] = Backend.PipelinesCreated; o["pipelineCreateMs"] = Backend.PipelineCreateMilliseconds;
             o["canvasResizes"] = Backend.CanvasResizes; o["ledgerBytes"] = Backend.LedgerBytes;
             o["copiedBytes"] = Js.CopiedBytes; o["unsupported"] = Backend.Unsupported(); o["linkNotes"] = Backend.LinkNotes.Order().ToArray();

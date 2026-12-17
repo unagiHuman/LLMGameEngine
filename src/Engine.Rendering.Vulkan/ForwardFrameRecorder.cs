@@ -33,8 +33,10 @@ public abstract class ForwardFrameRecorder
     internal abstract void Detach(ForwardRenderer renderer);
 }
 
-/// <summary>Vulkan features requested only by an attached recorder.</summary>
-internal sealed record ForwardRecorderDeviceRequest(string Name, bool Vulkan13DynamicRendering, bool PushDescriptor, bool DepthClipControl);
+/// <summary>Vulkan features requested only by an attached recorder. Extensions: further device extensions it needs
+/// (each must be offered by the device, else FRAME_RECORDER_DEVICE_UNSUPPORTED).</summary>
+internal sealed record ForwardRecorderDeviceRequest(string Name, bool Vulkan13DynamicRendering, bool PushDescriptor, bool DepthClipControl,
+    IReadOnlyList<string>? Extensions = null);
 
 /// <summary>The engine output of the frame being recorded. Slot -1: a synchronous GPU1 frame.</summary>
 internal readonly record struct ForwardRecorderFrame(CommandBuffer Command, int Slot, Image Output, uint Width, uint Height, Format Format, ImageLayout OutputLayout);
@@ -139,6 +141,9 @@ public sealed unsafe partial class ForwardRenderer
             if (clipExt && qClip.DepthClipControl) names.Add("VK_EXT_depth_clip_control");
             else missing.Add("VK_EXT_depth_clip_control");
         }
+        foreach (var name in request.Extensions ?? [])
+            if (extensions.Contains(name)) { if (!names.Contains(name)) names.Add(name); }
+            else missing.Add(name);
         if (missing.Count != 0)
             throw new RenderContractException("FRAME_RECORDER_DEVICE_UNSUPPORTED",
                 $"{request.Name} needs {string.Join(", ", missing)} on {deviceName}. No fallback is used.");
