@@ -276,9 +276,9 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             _renderWidth=(uint)(presentationExtent?.Width??1920);_renderHeight=(uint)(presentationExtent?.Height??1080);
             if (presentationExtent is { } extent)
             {
-                if (!(resizeCandidate ? IsWindowResizeExtent(extent.Width, extent.Height) : IsWindowPresentationExtent(extent.Width, extent.Height)))
+                if (!(resizeCandidate || RecorderOwnsWholeFrame ? IsWindowResizeExtent(extent.Width, extent.Height) : IsWindowPresentationExtent(extent.Width, extent.Height)))
                     throw new RenderContractException("GPU_PRESENT_WINDOW_EXTENT",
-                        $"requested {extent.Width}x{extent.Height}; minimum {(resizeCandidate ? "16x16" : "960x540")}.");
+                        $"requested {extent.Width}x{extent.Height}; minimum {(resizeCandidate || RecorderOwnsWholeFrame ? "16x16" : "960x540")}.");
                 if (settings is not null && (settings.RenderWidth != extent.Width || settings.RenderHeight != extent.Height))
                 {
                     if (pipelinePaths?.PresentationUpscale is null ||
@@ -415,7 +415,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             // Deferred uses its authored G-buffer. Keep only ABI-compatible placeholders for the
             // unused Forward attachments; source images and authored lighting shadows stay full size.
             uint forwardWidth=CompactDeferredAllocations?1u:_renderWidth,forwardHeight=CompactDeferredAllocations?1u:_renderHeight;
-            _color=Image(forwardWidth,forwardHeight,settings is null?Format.R8G8B8A8Unorm:HdrAttachmentFormat,_frameRecorder is null?HdrAttachmentUsage:HdrAttachmentUsage|ImageUsageFlags.TransferDstBit,ImageAspectFlags.ColorBit,mutableSrgb:(settings is null||threeDirect)&&_overlayShaderPaths is not null);
+            _color=Image(forwardWidth,forwardHeight,settings is null?Format.R8G8B8A8Unorm:HdrAttachmentFormat,_frameRecorder is null?HdrAttachmentUsage:HdrAttachmentUsage|ImageUsageFlags.TransferDstBit|ImageUsageFlags.TransferSrcBit,ImageAspectFlags.ColorBit,mutableSrgb:(settings is null||threeDirect)&&_overlayShaderPaths is not null);
             _ids=Image(forwardWidth,forwardHeight,Format.R32Uint,ImageUsageFlags.ColorAttachmentBit|ImageUsageFlags.TransferSrcBit|(_usesMotion?ImageUsageFlags.SampledBit:0),ImageAspectFlags.ColorBit);
             if(UsesSurfaceImage&&!UsesDirectDeferredGuide)_surfaceData=Image(_renderWidth,_renderHeight,Format.R32G32B32A32Sfloat,ImageUsageFlags.TransferSrcBit|ImageUsageFlags.SampledBit|(IsDeferred?ImageUsageFlags.TransferDstBit:ImageUsageFlags.ColorAttachmentBit),ImageAspectFlags.ColorBit);
             _depth=Image(forwardWidth,forwardHeight,_mainDepthFormat,ImageUsageFlags.DepthStencilAttachmentBit|ImageUsageFlags.TransferSrcBit|(pipelinePaths?.ColorPipeline is not null?ImageUsageFlags.SampledBit:0),ImageAspectFlags.DepthBit);

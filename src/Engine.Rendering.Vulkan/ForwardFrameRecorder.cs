@@ -8,20 +8,26 @@ using Silk.NET.Vulkan;
 namespace Engine.Rendering.Vulkan;
 
 /// <summary>
-/// An opt-in recorder that writes its own commands into each threaded window frame, after the Forward
-/// graph and before the UI overlay and the shared-GPU publication. Only engine backends can implement it
-/// (its members are internal). Null (the default) leaves device creation and every frame unchanged.
+/// An opt-in recorder that writes its own commands into each window frame (render-thread GPU2 frames, and the
+/// owner-thread GPU1 renderer from <see cref="ForwardRenderer.CreateWindowRenderer"/>), after the Forward graph and
+/// before the UI overlay and the shared-GPU publication. A recorder that owns the whole frame replaces the scene passes.
+/// Only engine backends can implement it (its members are internal). Null (the default) leaves device creation and
+/// every frame unchanged.
 /// </summary>
 public abstract class ForwardFrameRecorder
 {
     internal ForwardFrameRecorder() { }
     /// <summary>Device features requested by this recorder. Enabled only when a recorder is attached.</summary>
     internal abstract ForwardRecorderDeviceRequest DeviceRequest { get; }
-    /// <summary>Called once on the render thread after the renderer is constructed.</summary>
+    /// <summary>True: the engine records no scene pass (shadow, forward, FXAA) and the recorder writes the whole output.
+    /// It then receives the output in <see cref="ForwardRecorderFrame.OutputLayout"/> (Undefined on its first frame).</summary>
+    internal virtual bool OwnsWholeFrame => false;
+    /// <summary>Called once on the renderer's owner thread after the renderer is constructed.</summary>
     internal abstract void Attach(ForwardRenderer renderer);
     /// <summary>Called inside the frame recording. The frame output is in ColorAttachmentOptimal and must be left so.</summary>
     internal abstract void Record(ForwardRenderer renderer, in ForwardRecorderFrame frame);
-    /// <summary>The frame previously recorded into <paramref name="slot"/> completed its engine fence.</summary>
+    /// <summary>The frame previously recorded into <paramref name="slot"/> completed its engine fence (-1: the synchronous
+    /// GPU1 frame, completed before its draw call returns).</summary>
     internal abstract void Complete(ForwardRenderer renderer, int slot);
     /// <summary>The device is idle; release everything owned by the recorder.</summary>
     internal abstract void Detach(ForwardRenderer renderer);
@@ -30,13 +36,22 @@ public abstract class ForwardFrameRecorder
 /// <summary>Vulkan features requested only by an attached recorder.</summary>
 internal sealed record ForwardRecorderDeviceRequest(string Name, bool Vulkan13DynamicRendering, bool PushDescriptor, bool DepthClipControl);
 
-/// <summary>The engine output of the frame being recorded.</summary>
-internal readonly record struct ForwardRecorderFrame(CommandBuffer Command, int Slot, Image Output, uint Width, uint Height, Format Format);
+/// <summary>The engine output of the frame being recorded. Slot -1: a synchronous GPU1 frame.</summary>
+internal readonly record struct ForwardRecorderFrame(CommandBuffer Command, int Slot, Image Output, uint Width, uint Height, Format Format, ImageLayout OutputLayout);
 
 public sealed unsafe partial class ForwardRenderer
 {
     private ForwardFrameRecorder? _frameRecorder;
-    private bool _recorderPushDescriptorCore;
+    private bool _recorderPushDescriptorCore, _recorderOutputDefined, _recorderSynchronousPending;
+    private bool RecorderOwnsWholeFrame => _frameRecorder?.OwnsWholeFrame == true;
+
+    /// <summary>GPU1: an owner-thread window renderer (use <see cref="CreateWindowPresenter(nint, RenderPresentMode)"/>)
+    /// whose frames carry <paramref name="frameRecorder"/>. A recorder that owns the whole frame allows outputs from 16x16.</summary>
+    public static ForwardRenderer CreateWindowRenderer(ForwardShaderPaths paths, int width, int height, ForwardFrameRecorder frameRecorder, string? pipelineCacheDirectory = null)
+    {
+        ArgumentNullException.ThrowIfNull(frameRecorder);
+        return new(paths, null, null, null, true, false, pipelineCacheDirectory, null, (width, height), frameRecorder: frameRecorder);
+    }
     private readonly Dictionary<ulong, (Guid Owner, RenderMemoryAllocation Allocation)> _recorderAllocations = new();
 
     internal Vk RecorderVk => _vk;
@@ -49,18 +64,29 @@ public sealed unsafe partial class ForwardRenderer
     internal string RecorderDeviceKey => _memoryDeviceKey;
     internal int RecorderOwnerThread => _ownerThread;
 
-    /// <summary>Records the attached recorder into the current threaded frame (no-op without a recorder).</summary>
-    private void RecordFrameRecorder(NativeImage output)
+    /// <summary>Records the attached recorder into the current window frame (no-op without a recorder).</summary>
+    private void RecordFrameRecorder(NativeImage output, bool gpuOnly)
     {
         if (_frameRecorder is null) return;
-        if (_recordingGpuFrame is not { } slot)
-            throw new RenderContractException("FRAME_RECORDER_THREADED_PRESENTER_REQUIRED",
-                $"{_frameRecorder.DeviceRequest.Name} records only in RenderThreadWindowPresenter frames (two GPU frame slots).");
-        _frameRecorder.Record(this, new ForwardRecorderFrame(_command, _gpuFrames.IndexOf(slot), output.Handle, output.Width, output.Height, output.Format));
+        if (!gpuOnly)
+            throw new RenderContractException("FRAME_RECORDER_CAPTURE_UNSUPPORTED",
+                $"{_frameRecorder.DeviceRequest.Name}: CPU capture frames (Capture, CaptureColor) are not recorded; use the window presenter and its diagnostic capture.");
+        int slot = _recordingGpuFrame is { } frame ? _gpuFrames.IndexOf(frame) : -1;
+        var layout = RecorderOwnsWholeFrame && !_recorderOutputDefined ? ImageLayout.Undefined : ImageLayout.ColorAttachmentOptimal;
+        _frameRecorder.Record(this, new ForwardRecorderFrame(_command, slot, output.Handle, output.Width, output.Height, output.Format, layout));
+        _recorderOutputDefined = true;
+        _recorderSynchronousPending = slot < 0;
     }
     private void CompleteFrameRecorder(GpuFrameSlot slot) => _frameRecorder?.Complete(this, _gpuFrames.IndexOf(slot));
+    /// <summary>The synchronous frame's Submit waited for its fence.</summary>
+    private void CompleteSynchronousFrameRecorder()
+    {
+        if (!_recorderSynchronousPending) return;
+        _recorderSynchronousPending = false;
+        _frameRecorder!.Complete(this, -1);
+    }
 
-    /// <summary>Rejects a recorder on paths that do not run the threaded window frame.</summary>
+    /// <summary>Rejects a recorder on paths that do not run a window frame.</summary>
     private static void ValidateFrameRecorderArguments(ForwardFrameRecorder? recorder, RenderPipelineSettings? settings, bool gpuPresentation, ForwardRenderer? donor)
     {
         if (recorder is null) return;

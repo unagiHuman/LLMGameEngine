@@ -1,0 +1,231 @@
+using System.Diagnostics;
+using System.Numerics;
+using System.Text;
+using System.Text.Json;
+using Engine.Gameplay;
+using Engine.Js;
+using Engine.Platform.Windows;
+using Engine.Rendering;
+using Engine.Rendering.Vulkan;
+using Engine.Rendering.WebGL2;
+using Microsoft.JavaScript.NodeApi;
+
+namespace Samples.ThreeJs;
+
+/// <summary>How a sample run is set up (from the command line flags).</summary>
+internal sealed class SessionOptions
+{
+    public int Scenario = 1;
+    public bool Visible, FlipY, Orbit;
+    public RenderPresentMode Present = RenderPresentMode.Fifo;
+    /// <summary>GPU2: render thread with two GPU frame slots. Default GPU1 (the template's default): owner-thread renderer.</summary>
+    public bool Gpu2;
+    /// <summary>J3 shape: the engine Forward pass runs and the canvas is copied over the output.</summary>
+    public bool CopyCanvas;
+    /// <summary>No recorder and no JS: the engine's placeholder scene only (pacing baseline).</summary>
+    public bool Baseline;
+    /// <summary>Engine output and window client size.</summary>
+    public int Width = Program.W, Height = Program.H;
+    public string PipelineCacheDirectory, SpirvCacheDirectory;
+    public GpuFrameStatistics GpuStatistics;
+
+    public static SessionOptions Parse(IEnumerable<string> args, SessionOptions o = null)
+    {
+        o ??= new SessionOptions();
+        var a = args.ToList();
+        for (int i = 0; i < a.Count; i++)
+            switch (a[i])
+            {
+                case "--gpu2": o.Gpu2 = true; break;
+                case "--gpu1": o.Gpu2 = false; break;
+                case "--copy": o.CopyCanvas = true; if (o.Width < 960) (o.Width, o.Height) = (Program.OW, Program.OH); break;
+                case "--baseline": o.Baseline = true; break;
+                case "--immediate": o.Present = RenderPresentMode.Immediate; break;
+                case "--size": { var wh = a[++i].Split('x'); o.Width = int.Parse(wh[0]); o.Height = int.Parse(wh[1]); break; }
+                case "--pipeline-cache": o.PipelineCacheDirectory = a[++i]; break;
+                case "--spirv-cache": o.SpirvCacheDirectory = a[++i]; break;
+            }
+        return o;
+    }
+    public string Describe() => $"{(Gpu2 ? "GPU2" : "GPU1")} {(Baseline ? "baseline (no recorder)" : CopyCanvas ? "copy (J3 shape)" : "whole frame")} {Width}x{Height}";
+}
+
+/// <summary>One window + engine presenter (GPU1 or GPU2) + WebGL2 backend + three.js host.</summary>
+internal sealed class ThreeJsSession : IDisposable
+{
+    public GameWindow Window { get; }
+    public WebGl2Backend Backend { get; }
+    public JsWebGl2Host Js { get; }
+    public SessionOptions Options { get; }
+    public RenderThreadWindowPresenter Threaded { get; private set; }
+    public ForwardRenderer Renderer { get; private set; }
+    public ForwardWindowPresenter Synchronous { get; private set; }
+    public bool DrainEachFrame { get; init; }
+    public string PresentMode { get; private set; }
+    public double ScriptLoadMs { get; }
+    public double ScriptLoadedMs { get; }
+    private readonly ForwardFrameInput input;
+    private readonly RenderSceneFrame sceneFrame;
+    private readonly float[] matrices;
+    private readonly int mode;
+
+    public ThreeJsSession(SessionOptions o)
+    {
+        Options = o; mode = o.Scenario;
+        Window = new GameWindow(new InputActionMap([new InputActionBinding("close", InputSource.Keyboard, "Escape")]),
+            new GameWindowOptions("Samples.ThreeJs (three.js r174 on the engine)", o.Width, o.Height, o.Visible) { Resizable = false, DeviceSizedClient = true });
+        if (!o.Baseline)
+            Backend = new WebGl2Backend(new WebGl2BackendOptions
+            {
+                CanvasWidth = Program.W, CanvasHeight = Program.H, DrawsWholeFrame = !o.CopyCanvas,
+                GlslDirectory = Environment.GetEnvironmentVariable("THREEJS_SAMPLE_GLSL"), SpirvCacheDirectory = o.SpirvCacheDirectory,
+            });
+        string shaders = Environment.GetEnvironmentVariable("THREEJS_SAMPLE_SHADERS") ?? Path.Combine(AppContext.BaseDirectory, "shaders");
+        string S(string name) => Path.Combine(shaders, name);
+        var paths = new ForwardShaderPaths(S("forward.vert.spv"), S("forward.frag.spv"), S("shadow.vert.spv"), S("ui.vert.spv"), S("ui.frag.spv"), S("forward.frag.spv.reflection.json"))
+        { MaterialPackage = MaterialShaderPackage.Load(S("material-default/package.json")), OverlayShaders = new(S("ui-overlay.vert.spv"), S("ui-overlay.frag.spv")) };
+        // The engine scene: one tiny quad (the whole-frame backend skips it; the J3 shape and the baseline draw it).
+        string state = "threejs-sample";
+        var binding = new ForwardBinding("threejs", new string('c', 64), state, Program.Sha(Encoding.UTF8.GetBytes(state)), new string('a', 64), 0, 1, 1);
+        var material = new ForwardMaterial("unused", new(1, 1, 1, 1), 0, 1, [255, 255, 255, 255], new string('b', 64), "Samples.ThreeJs");
+        input = new(binding, new ForwardScene([ForwardGeometry.Quad()], [material], [new(1, 0, 0, Matrix4x4.CreateScale(0.001f), false, "unused")], ForwardCamera.Patch), "Desktop", false, true, []);
+        sceneFrame = new RenderSceneBuilder().AddMesh(ForwardGeometry.Quad()).AddMaterial(material).AddCamera("camera", ForwardCamera.Patch)
+            .AddInstance("quad", "quad", "unused", Matrix4x4.CreateScale(0.001f), 1u).BuildFrame(binding, "camera", shadowEnabled: false);
+        try { CreatePresenter(paths, o.Present); PresentMode = o.Present.ToString(); }
+        catch (RenderContractException e) when (e.Code == "GPU_PRESENT_MODE_UNSUPPORTED" && o.Present != RenderPresentMode.Fifo)
+        { DisposePresenter(); CreatePresenter(paths, RenderPresentMode.Fifo); PresentMode = "Fifo (" + o.Present + " not offered)"; }
+        Window.BeforeClose = () => { Threaded?.Drain(); Synchronous?.EndPresent(); };
+        matrices = mode == 5 ? GC.AllocateArray<float>(Program.N5 * 16, pinned: true) : [];
+        if (mode == 5) Fill(matrices, 0);
+        if (o.Baseline) return;
+        // GPU1 records each frame inside BeginPresent on this thread: one ring part is enough. GPU2 overlaps two.
+        Js = new JsWebGl2Host(Backend, SubmitFrame, Path.Combine(AppContext.BaseDirectory, "libnode.dll"), ringParts: o.Gpu2 ? 2 : 1);
+        long scriptStart = Stopwatch.GetTimestamp();
+        Js.Run(Path.Combine(AppContext.BaseDirectory, "js", "host-entry.js"), g =>
+        {
+            g["scenario"] = mode; g["flipY"] = o.FlipY; g["orbit"] = o.Orbit;
+            if (mode == 5) g["shared"] = JSValue.CreateExternalArrayBuffer<float>(matrices.AsMemory());
+        });
+        ScriptLoadMs = Stopwatch.GetElapsedTime(scriptStart).TotalMilliseconds;
+        ScriptLoadedMs = (DateTime.Now - Process.GetCurrentProcess().StartTime).TotalMilliseconds;
+    }
+
+    private void CreatePresenter(ForwardShaderPaths paths, RenderPresentMode present)
+    {
+        var o = Options;
+        if (o.Gpu2)
+        {
+            Threaded = RenderThreadWindowPresenter.CreateDefault(Window.Handle, paths, new()
+            { Width = o.Width, Height = o.Height, PresentMode = present, FrameRecorder = Backend, PipelineCacheDirectory = o.PipelineCacheDirectory, GpuStatistics = o.GpuStatistics });
+            return;
+        }
+        // GPU1 as the game template builds it: an owner-thread renderer and CreateWindowPresenter (local frames).
+        Renderer = Backend is null ? ForwardRenderer.CreateDefaultPresentation(paths, o.Width, o.Height, pipelineCacheDirectory: o.PipelineCacheDirectory)
+                                   : ForwardRenderer.CreateWindowRenderer(paths, o.Width, o.Height, Backend, o.PipelineCacheDirectory);
+        Synchronous = Renderer.CreateWindowPresenter(Window.Handle, present);
+        if (o.GpuStatistics is { } stats) Synchronous.MeasureGpuFrames(stats);
+    }
+    private void DisposePresenter()
+    {
+        Threaded?.Dispose(); Threaded = null;
+        Synchronous?.Dispose(); Synchronous = null;
+        Renderer?.Dispose(); Renderer = null;
+    }
+
+    /// <summary>One engine frame per command frame. wait: complete it before returning (readPixels).</summary>
+    public void SubmitFrame(WebGl2CommandFrame frame, bool wait)
+    {
+        if (Threaded is { } t)
+        {
+            t.WaitForFrameSlot();
+            if (frame != null) Backend.Enqueue(frame);
+            if (!t.TrySubmit(input)) throw new InvalidOperationException("ENGINE_FRAME_NOT_ACCEPTED");
+            if (wait || DrainEachFrame) t.Drain();
+            return;
+        }
+        if (frame != null) Backend.Enqueue(frame);
+        Synchronous.BeginPresent(sceneFrame);
+        if (wait || DrainEachFrame) Synchronous.EndPresent();
+    }
+
+    /// <summary>Wait time before JS may write the next frame (GPU2: a free GPU frame slot; GPU1: none).</summary>
+    public void WaitForFrameSlot() => Threaded?.WaitForFrameSlot();
+
+    public WebGl2CommandFrame CallFrame(int i) => Js?.CallFrame("frame", i * 1000.0 / 60, i);
+
+    public void Frame(int i)
+    {
+        WaitForFrameSlot();
+        Window.PumpEvents();
+        var f = CallFrame(i);
+        SubmitFrame(f, false);
+        Js?.RunEventLoop();
+        if (mode == 5) Fill(matrices, i + 1);
+    }
+    public void FillNext(int frame) { if (mode == 5) Fill(matrices, frame); }
+    public void Capture(string png) => SubmitFrame(Js.CallFrame("capture", png), false);
+    public void Drain() { Threaded?.Drain(); Synchronous?.EndPresent(); }
+
+    /// <summary>Draw frame i and present it with a diagnostic capture of the window image (RGBA, top row first).</summary>
+    public byte[] FrameWithWindowCapture(int i)
+    {
+        Drain();
+        var f = CallFrame(i);
+        if (Threaded is { } t)
+        {
+            t.WaitForFrameSlot(); Backend.Enqueue(f);
+            if (!t.TrySubmit(input)) throw new InvalidOperationException("ENGINE_FRAME_NOT_ACCEPTED");
+            if (!t.TryPresentNext(true, out _, captureDiagnostic: true)) throw new InvalidOperationException("PRESENT");
+            return t.CaptureDiagnosticRgba();
+        }
+        Backend.Enqueue(f);
+        Synchronous.BeginPresent(sceneFrame);
+        Synchronous.EndPresent(captureDiagnostic: true);
+        return Synchronous.CaptureDiagnosticRgba();
+    }
+
+    private static void Fill(Span<float> data, int frame) // same as J1 S3 / J2
+    {
+        float shift = MathF.Sin(frame / 60f) * 0.06f;
+        for (int y = 0, k = 0; y < 250; y++)
+            for (int x = 0; x < 400; x++, k += 16)
+            {
+                var m = data.Slice(k, 16); m.Clear();
+                m[0] = m[5] = m[10] = m[15] = 1;
+                m[12] = (x - 199.5f) * 0.014f + shift; m[13] = (y - 124.5f) * 0.014f; m[14] = frame / 10000f;
+            }
+    }
+
+    public string Summary(Dictionary<string, object> extra)
+    {
+        var o = new Dictionary<string, object>
+        {
+            ["runtime"] = System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported ? "CoreCLR" : "NativeAOT",
+            ["mode"] = mode, ["setup"] = Options.Describe(), ["presentMode"] = PresentMode,
+        };
+        if (Backend != null)
+        {
+            o["backend"] = JsonDocument.Parse(Backend.Info).RootElement;
+            o["drawsDirectlyIntoEngineOutput"] = Backend.DrawsDirectly;
+            o["shadersCompiled"] = Backend.ShadersCompiled; o["shaderCompileMs"] = Backend.ShaderCompileMilliseconds;
+            o["spirvCache"] = Backend.SpirvCacheSummary();
+            o["pipelines"] = Backend.PipelinesCreated; o["pipelineCreateMs"] = Backend.PipelineCreateMilliseconds;
+            o["canvasResizes"] = Backend.CanvasResizes; o["ledgerBytes"] = Backend.LedgerBytes;
+            o["copiedBytes"] = Js.CopiedBytes; o["unsupported"] = Backend.Unsupported(); o["linkNotes"] = Backend.LinkNotes.Order().ToArray();
+            o["js"] = JsonDocument.Parse(Js.Call("finish")).RootElement;
+        }
+        if (Threaded != null) o["gpuInFlight"] = Threaded.InspectGpuInFlight();
+        foreach (var (k, v) in extra) o[k] = v;
+        return J.Write(o);
+    }
+
+    public void Dispose()
+    {
+        if (Window.IsOpen) { try { Drain(); } catch { } }
+        Window.BeforeClose = null;
+        DisposePresenter();
+        Js?.Dispose();
+        Backend?.DisposeCompiler();
+        Window.Dispose();
+    }
+}

@@ -17,12 +17,13 @@ unsafe sealed class Gpu {
     public string DeviceName, Driver;
     public CommandBuffer Cmd;
     public int Slot = -1;
-    // Per engine GPU slot: retired objects and the host rings this slot's commands read.
-    readonly List<Action>[] garbage = { new(), new() };
-    readonly HostRing[] staging = new HostRing[2], uniforms = new HostRing[2];
-    readonly QueryPool[] queries = new QueryPool[2];
-    readonly bool[] queried = new bool[2];
-    public double[] SlotGpuMs = new double[2];
+    // Per engine GPU slot (0, 1) and the synchronous GPU1 frame (2): retired objects and the host rings its commands read.
+    public const int Slots = 3, SynchronousSlot = 2;
+    readonly List<Action>[] garbage = { new(), new(), new() };
+    readonly HostRing[] staging = new HostRing[Slots], uniforms = new HostRing[Slots];
+    readonly QueryPool[] queries = new QueryPool[Slots];
+    readonly bool[] queried = new bool[Slots];
+    public double[] SlotGpuMs = new double[Slots];
     public long Generation; // changes whenever a uniform ring buffer is replaced or reset
     public HostRing Staging => staging[Slot];
     public HostRing Uniforms => uniforms[Slot];
@@ -117,16 +118,20 @@ unsafe sealed class Gpu {
         if (Core14) vk.CmdPushDescriptorSet(Cmd, PipelineBindPoint.Graphics, layout, 0, count, writes);
         else pushKhr.CmdPushDescriptorSet(Cmd, PipelineBindPoint.Graphics, layout, 0, count, writes);
     }
+    public double PipelineMs; public bool UsesDriverCache;
     public Pipeline CreatePipeline(GraphicsPipelineCreateInfo* ci) {
         Pipeline pipe;
+        long t = System.Diagnostics.Stopwatch.GetTimestamp();
         var cache = Renderer.RecorderPipelineCache;
+        UsesDriverCache = cache.Handle != 0;
         if (cache.Handle == 0) Check(vk.CreateGraphicsPipelines(Device, default, 1, ci, null, &pipe));
         else lock (Renderer.RecorderPipelineCacheAccess) Check(vk.CreateGraphicsPipelines(Device, cache, 1, ci, null, &pipe));
+        PipelineMs += System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds;
         return pipe;
     }
     // Device idle: everything.
     public void Dispose() {
-        for (int s = 0; s < 2; s++) {
+        for (int s = 0; s < Slots; s++) {
             foreach (var g in garbage[s]) g(); garbage[s].Clear();
             staging[s]?.Dispose(); uniforms[s]?.Dispose();
             if (queries[s].Handle != 0) vk.DestroyQueryPool(Device, queries[s], null);

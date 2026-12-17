@@ -35,6 +35,24 @@ public sealed class WebGl2CommandFrame
     }
 }
 
+/// <summary>Options of <see cref="WebGl2Backend"/>.</summary>
+public sealed record WebGl2BackendOptions
+{
+    /// <summary>Initial canvas (drawing buffer) size; three.js setSize and canvas.width/height change it later.</summary>
+    public int CanvasWidth { get; init; } = 800;
+    public int CanvasHeight { get; init; } = 600;
+    /// <summary>The backend draws the whole engine frame: the engine records no scene pass (shadow, forward, FXAA) and the
+    /// WebGL default framebuffer is the engine output itself while the canvas has the output's size (else the canvas is
+    /// scaled into it). Off (the default): the canvas is copied over the output after the engine's own passes.</summary>
+    public bool DrawsWholeFrame { get; init; }
+    /// <summary>Optional folder for the translated GLSL of every program (diagnostics).</summary>
+    public string GlslDirectory { get; init; }
+    /// <summary>Optional SPIR-V disk cache folder (off by default). Keyed by the translated GLSL; see <see cref="SpirvDiskCache"/>.</summary>
+    public string SpirvCacheDirectory { get; init; }
+    /// <summary>Byte limit of the SPIR-V disk cache (oldest files go first). Default 64 MiB.</summary>
+    public long SpirvCacheMaxBytes { get; init; } = SpirvDiskCache.DefaultMaxBytes;
+}
+
 /// <summary>
 /// The WebGL2 backend: runs WebGL2 command streams (from three.js through Engine.Js) on the engine's Vulkan device,
 /// inside the engine's GPU frame slots, and copies its canvas into the engine output before overlay and publication.
@@ -46,11 +64,12 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
     private static readonly ForwardRecorderDeviceRequest Request = new("WebGL2 backend", true, true, true);
     private readonly ConcurrentQueue<WebGl2CommandFrame> frames = new();
     private readonly ConcurrentDictionary<int, GlProgram> programs = new();
-    private readonly ShaderCompiler compiler = new();
+    private readonly ShaderCompiler compiler;
     private readonly string glslDirectory;
     private readonly int initialWidth, initialHeight;
     private readonly ManualResetEventSlim attached = new();
-    private readonly WebGl2CommandFrame[] slotFrames = new WebGl2CommandFrame[2];
+    private readonly WebGl2CommandFrame[] slotFrames = new WebGl2CommandFrame[Gpu.Slots];
+    private readonly bool wholeFrame;
     private Gpu gpu;
     private Executor executor;
     private string info;
@@ -66,17 +85,35 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
     public double ShaderCompileMilliseconds => compiler.TotalMs;
     public int Draws => executor?.Draws ?? 0;
     public int PipelinesCreated => executor?.PipelinesCreated ?? 0;
+    /// <summary>Render-thread time in vkCreateGraphicsPipelines (through the engine's driver pipeline cache when it has one).</summary>
+    public double PipelineCreateMilliseconds => gpu?.PipelineMs ?? 0;
+    /// <summary>Whether the engine renderer offered a driver pipeline cache to the backend's pipelines.</summary>
+    public bool UsesDriverPipelineCache => gpu?.UsesDriverCache ?? false;
+    /// <summary>SPIR-V disk cache counters, or null when it is off.</summary>
+    public Dictionary<string, object> SpirvCacheSummary() => compiler.Disk is not { } d ? null : new()
+    {
+        ["directory"] = d.Directory, ["maxBytes"] = d.MaxBytes, ["hits"] = d.Hits, ["misses"] = d.Misses, ["rejected"] = d.Rejected, ["evicted"] = d.Evicted,
+        ["readMs"] = d.ReadMs, ["writeMs"] = d.WriteMs, ["notes"] = d.Notes.ToArray(),
+    };
     public int CanvasResizes => executor?.CanvasResizes ?? 0;
     public string[] Unsupported() { lock (frames) return executor?.Unsupported.Order().ToArray() ?? []; }
     public bool Detached { get; private set; }
 
     public WebGl2Backend(int canvasWidth, int canvasHeight, string glslDirectory = null)
+        : this(new WebGl2BackendOptions { CanvasWidth = canvasWidth, CanvasHeight = canvasHeight, GlslDirectory = glslDirectory }) { }
+
+    public WebGl2Backend(WebGl2BackendOptions options)
     {
-        initialWidth = canvasWidth; initialHeight = canvasHeight; this.glslDirectory = glslDirectory;
+        ArgumentNullException.ThrowIfNull(options);
+        initialWidth = options.CanvasWidth; initialHeight = options.CanvasHeight; glslDirectory = options.GlslDirectory; wholeFrame = options.DrawsWholeFrame;
+        compiler = new ShaderCompiler(options.SpirvCacheDirectory, options.SpirvCacheMaxBytes);
         if (glslDirectory != null) Directory.CreateDirectory(glslDirectory);
     }
 
     internal override ForwardRecorderDeviceRequest DeviceRequest => Request;
+    internal override bool OwnsWholeFrame => wholeFrame;
+    /// <summary>True while the WebGL default framebuffer is the engine output (whole-frame mode, canvas size == output size).</summary>
+    public bool DrawsDirectly => executor?.Direct ?? false;
 
     internal override void Attach(ForwardRenderer renderer)
     {
@@ -135,12 +172,14 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
     internal override unsafe void Record(ForwardRenderer renderer, in ForwardRecorderFrame frame)
     {
         long start = Stopwatch.GetTimestamp();
-        gpu.BeginSlot(frame.Slot, frame.Command);
+        int slot = Slot(frame.Slot);
+        gpu.BeginSlot(slot, frame.Command);
         executor ??= new Executor(gpu, id => programs[id], initialWidth, initialHeight);
+        if (wholeFrame) executor.BeginOutput(frame.Output, frame.Width, frame.Height, frame.OutputLayout);
         frames.TryDequeue(out var work);
         if (work != null)
         {
-            work.Slot = frame.Slot; work.RecordStartTicks = start;
+            work.Slot = slot; work.RecordStartTicks = start;
             executor.ReadbackPtr = null; executor.ReadbackBytes = 0;
             lock (frames)
             {
@@ -149,14 +188,18 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
             }
             work.ReadbackPointer = executor.ReadbackPtr; work.ReadbackBytes = executor.ReadbackBytes;
         }
-        executor.CopyCanvasTo(frame.Output, frame.Width, frame.Height);
+        if (wholeFrame) executor.EndOutput(); else executor.CopyCanvasTo(frame.Output, frame.Width, frame.Height);
         gpu.EndSlot();
-        slotFrames[frame.Slot] = work;
+        slotFrames[slot] = work;
         if (work != null) work.RecordEndTicks = Stopwatch.GetTimestamp();
     }
 
-    internal override void Complete(ForwardRenderer renderer, int slot)
+    // Engine slots 0/1 (threaded or local GPU frames); -1 is a synchronous GPU1 frame, completed before its draw returns.
+    private static int Slot(int engineSlot) => engineSlot < 0 ? Gpu.SynchronousSlot : engineSlot;
+
+    internal override void Complete(ForwardRenderer renderer, int engineSlot)
     {
+        int slot = Slot(engineSlot);
         gpu.CompleteSlot(slot);
         if (slotFrames[slot] is { } work) { work.GpuMilliseconds = gpu.SlotGpuMs[slot]; work.CompletedTicks = Stopwatch.GetTimestamp(); work.Completed = true; slotFrames[slot] = null; }
     }

@@ -15,23 +15,25 @@ using PointerSample = Engine.Gameplay.PointerSample;
 
 namespace Samples.ThreeJs;
 
-// J3 sample: three.js r174 (unmodified) drawn by the engine. The minimum public C# use is in ThreeJsSession:
-//   var backend = new WebGl2Backend(800, 600);                       // WebGL2 commands -> engine Vulkan device
-//   var presenter = RenderThreadWindowPresenter.CreateDefault(window.Handle, paths,
-//       new() { Width = 800, Height = 600, FrameRecorder = backend }); // the product window path, render thread, 2 GPU frame slots
-//   var js = new JsWebGl2Host(backend, submit, libnode); js.Run("js/host-entry.js"); // ES modules, three.js on this (game) thread
-//   per frame: presenter.WaitForFrameSlot(); backend.Enqueue(js.CallFrame("frame", t, i)); presenter.TrySubmit(input);
-// Modes (args):
+// Sample: three.js r174 (unmodified, plain ES modules) drawn by the engine. The minimum public C# use (GPU1, the template default):
+//   var backend = new WebGl2Backend(new() { CanvasWidth = 800, CanvasHeight = 600, DrawsWholeFrame = true });
+//   var renderer = ForwardRenderer.CreateWindowRenderer(paths, 800, 600, backend);   // engine device, backend features on
+//   var presenter = renderer.CreateWindowPresenter(window.Handle, RenderPresentMode.Fifo);
+//   var js = new JsWebGl2Host(backend, submit, libnode, ringParts: 1); js.Run("js/host-entry.js");
+//   per frame: backend.Enqueue(js.CallFrame("frame", t, i)); presenter.BeginPresent(sceneFrame);
+// GPU2 (--gpu2): RenderThreadWindowPresenter.CreateDefault(..., new() { FrameRecorder = backend }), two ring parts.
+// Modes (args), flags anywhere after the mode: --gpu2 --copy (J3 shape) --baseline (no recorder) --immediate --size WxH
 //   check <mode 1..5> <frames> <out.png> <out.json> [flipY]   readPixels PNG after the frames (hidden window)
-//   window <outDir> [frames]                                  T3 shown 600 frames; window capture vs readPixels; WM_CLOSE
-//   overlap <mode> <slots 1|2> <frames> <out.json>            game/render/GPU timing (hidden window, Immediate if offered)
+//   window <outDir> [frames]                                  T3 shown, FIFO; window capture vs readPixels; WM_CLOSE
+//   pace <out.json> [frames]                                  T3 shown, FIFO: frame interval distribution and waits
+//   overlap <mode> <frames> <out.json>                        game/render/GPU timing (hidden window, Immediate if offered)
 //   lifetime <out.json>                                       T4 with 10 canvas sizes and 100 texture recreations
 //   orbit <outDir>                                            T3 + OrbitControls; drag and wheel from GameWindow-shaped values
 // Shaders: THREEJS_SAMPLE_SHADERS (engine SDK shaders directory), else <exe>/shaders.
 internal static class Program
 {
     internal const int W = 800, H = 600, N5 = 100000;
-    // Engine output / window client (the engine output minimum is 960x540). The canvas is copied over it.
+    // Engine output / window client of the J3 shape and the pacing runs (the engine output minimum without a whole-frame recorder is 960x540).
     internal const int OW = 960, OH = 720;
 
     private static int Main(string[] args)
@@ -42,6 +44,7 @@ internal static class Program
             {
                 "check" => Check(args),
                 "window" => Window(args),
+                "pace" => Pace(args),
                 "overlap" => Overlap(args),
                 "lifetime" => Lifetime(args),
                 "orbit" => Orbit(args),
@@ -50,12 +53,23 @@ internal static class Program
         }
         catch (Exception e) { Console.Error.WriteLine(e); return 1; }
     }
-
-    private static int Check(string[] args)
+    private static string[] Positional(string[] args)
     {
+        var r = new List<string>();
+        for (int i = 0; i < args.Length; i++)
+        {
+            if (args[i] is "--size" or "--pipeline-cache" or "--spirv-cache") { i++; continue; }
+            if (!args[i].StartsWith("--")) r.Add(args[i]);
+        }
+        return r.ToArray();
+    }
+
+    private static int Check(string[] all)
+    {
+        var args = Positional(all);
         int mode = int.Parse(args[1]), frames = int.Parse(args[2]);
-        bool flipY = args.Length > 5 && args[5] == "flipY";
-        using var s = new ThreeJsSession(mode, visible: false, flipY: flipY);
+        var o = SessionOptions.Parse(all, new() { Scenario = mode, FlipY = args.Length > 5 && args[5] == "flipY" });
+        using var s = new ThreeJsSession(o);
         s.Frame(0); s.Drain();
         double firstFrameMs = (DateTime.Now - Process.GetCurrentProcess().StartTime).TotalMilliseconds;
         for (int i = 1; i < frames; i++) s.Frame(i);
@@ -65,14 +79,16 @@ internal static class Program
         return 0;
     }
 
-    private static int Window(string[] args)
+    private static int Window(string[] all)
     {
+        var args = Positional(all);
         string dir = args[1]; int frames = args.Length > 2 ? int.Parse(args[2]) : 600;
         Directory.CreateDirectory(dir);
-        using var s = new ThreeJsSession(3, visible: true, flipY: false, present: RenderPresentMode.Fifo);
-        // The canvas follows the window (like a page): 960x720, so the engine copy is 1:1.
-        s.Submit(s.Js.CallFrame("setSize", OW, OH), false);
-        const int W = OW, H = OH;
+        var o = SessionOptions.Parse(all, new() { Scenario = 3, Visible = true, Width = OW, Height = OH });
+        using var s = new ThreeJsSession(o);
+        // The canvas follows the window (like a page), so the backend draws the engine output directly.
+        s.SubmitFrame(s.Js.CallFrame("setSize", o.Width, o.Height), false);
+        int W = o.Width, H = o.Height;
         int captureAt = frames / 2; bool equal = false; int diff = -1;
         var times = new List<double>();
         long last = Stopwatch.GetTimestamp();
@@ -81,11 +97,9 @@ internal static class Program
             if (i == captureAt)
             {
                 // The same frame through both paths: engine window capture (CaptureDiagnosticRgba) and three.js readPixels.
-                s.Presenter.Drain();
-                s.Frame(i, present: false);
-                if (!s.Presenter.TryPresentNext(true, out _, captureDiagnostic: true)) throw new InvalidOperationException("PRESENT");
-                var window = s.Presenter.CaptureDiagnosticRgba();
+                var window = s.FrameWithWindowCapture(i);
                 s.Capture(Path.Combine(dir, "readpixels-t3.png"));
+                s.Drain();
                 var gl = s.Js.LastReadback; // bottom row first
                 var top = new byte[gl.Length];
                 for (int y = 0; y < H; y++) gl.AsSpan((H - 1 - y) * W * 4, W * 4).CopyTo(top.AsSpan(y * W * 4));
@@ -107,78 +121,133 @@ internal static class Program
         return closed && equal ? 0 : 3;
     }
 
-    private static int Overlap(string[] args)
+    // Step 3: T3 shown with FIFO; the frame interval and where the loop waited, for the recorder and the no-recorder baseline.
+    private static int Pace(string[] all)
     {
-        int mode = int.Parse(args[1]), slots = int.Parse(args[2]), frames = int.Parse(args[3]);
-        using var s = new ThreeJsSession(mode, visible: false, flipY: false, present: RenderPresentMode.Immediate) { DrainEachFrame = slots == 1 };
+        var args = Positional(all);
+        int frames = args.Length > 2 ? int.Parse(args[2]) : 600;
+        var stats = new GpuFrameStatistics();
+        var o = SessionOptions.Parse(all, new() { Scenario = 3, Visible = true, Width = OW, Height = OH, GpuStatistics = stats });
+        using var s = new ThreeJsSession(o);
+        if (s.Js != null) s.SubmitFrame(s.Js.CallFrame("setSize", o.Width, o.Height), false);
+        var rows = new List<double[]>(); // interval, slotWait, pump, js, submit(+present wait), eventLoop
+        long last = Stopwatch.GetTimestamp(), measureStart = 0;
+        for (int i = 0; i < frames && s.Window.IsOpen; i++)
+        {
+            if (i == 60) measureStart = Stopwatch.GetTimestamp();
+            long t0 = Stopwatch.GetTimestamp();
+            s.WaitForFrameSlot();
+            long t1 = Stopwatch.GetTimestamp();
+            s.Window.PumpEvents();
+            long t2 = Stopwatch.GetTimestamp();
+            var f = s.CallFrame(i);
+            long t3 = Stopwatch.GetTimestamp();
+            s.SubmitFrame(f, false);
+            long t4 = Stopwatch.GetTimestamp();
+            s.Js?.RunEventLoop();
+            long t5 = Stopwatch.GetTimestamp();
+            rows.Add([Ms(t5 - last), Ms(t1 - t0), Ms(t2 - t1), Ms(t3 - t2), Ms(t4 - t3), Ms(t5 - t4)]);
+            last = t5;
+        }
+        long measureEnd = Stopwatch.GetTimestamp();
+        s.Drain();
+        var (intervalMean, intervalP95, gpuMean, gpuP95) = stats.Summarize(measureStart, Stopwatch.GetTimestamp());
+        var warm = rows.Skip(60).ToList();
+        string[] names = ["frameInterval", "slotWait", "pumpEvents", "jsFrame", "submitAndPresent", "eventLoop"];
+        var buckets = new Dictionary<string, object>
+        {
+            ["<12"] = warm.Count(r => r[0] < 12), ["12-20 (~16.7)"] = warm.Count(r => r[0] >= 12 && r[0] < 20), ["20-28"] = warm.Count(r => r[0] >= 20 && r[0] < 28),
+            ["28-40 (~33.3)"] = warm.Count(r => r[0] >= 28 && r[0] < 40), [">=40"] = warm.Count(r => r[0] >= 40),
+        };
+        File.WriteAllText(args[1], s.Summary(new()
+        {
+            ["frames"] = frames, ["measuredFrames"] = warm.Count, ["measuredSeconds"] = Ms(measureEnd - measureStart) / 1000,
+            ["ms"] = names.Select((n, k) => (n, k)).ToDictionary(x => x.n, x => (object)Stats(warm.Select(r => r[x.k]))),
+            ["frameIntervalHistogram"] = buckets,
+            ["engineGpu"] = new Dictionary<string, object> { ["gpuMeanMs"] = gpuMean, ["gpuP95Ms"] = gpuP95, ["gpuIntervalMeanMs"] = intervalMean, ["gpuIntervalP95Ms"] = intervalP95 },
+            ["note"] = "slotWait: GPU2 waits for a free GPU frame slot (GPU1: none). submitAndPresent: GPU2 TrySubmit; GPU1 BeginPresent, which records this frame and shows the previous one (FIFO waits there).",
+        }));
+        return 0;
+    }
+    private static double Ms(long ticks) => ticks * 1000.0 / Stopwatch.Frequency;
+
+    private static int Overlap(string[] all)
+    {
+        var args = Positional(all);
+        int mode = int.Parse(args[1]), frames = int.Parse(args[2]);
+        var stats = new GpuFrameStatistics();
+        var o = SessionOptions.Parse(all, new() { Scenario = mode, Present = RenderPresentMode.Immediate, GpuStatistics = stats });
+        using var s = new ThreeJsSession(o);
+        if (!o.CopyCanvas && (o.Width, o.Height) != (W, H)) s.SubmitFrame(s.Js.CallFrame("setSize", o.Width, o.Height), false);
         var rows = new List<(long start, long jsEnd, long callback, WebGl2CommandFrame frame, long submitted)>();
+        long measureStart = 0;
         for (int i = 0; i < frames; i++)
         {
+            if (i == 30) measureStart = Stopwatch.GetTimestamp();
             long cb0 = s.Js.CallbackTicks;
-            long start = Stopwatch.GetTimestamp();
-            s.Presenter.WaitForFrameSlot();
+            s.WaitForFrameSlot();
             long ready = Stopwatch.GetTimestamp();
-            var f = s.Js.CallFrame("frame", i * 1000.0 / 60, i);
+            var f = s.CallFrame(i);
             long jsEnd = Stopwatch.GetTimestamp();
-            s.Submit(f, false);
+            s.SubmitFrame(f, false);
             s.Js.RunEventLoop();
             if (mode == 5) s.FillNext(i + 1);
             rows.Add((ready, jsEnd, s.Js.CallbackTicks - cb0, f, Stopwatch.GetTimestamp()));
-            _ = start;
         }
+        long measureEnd = Stopwatch.GetTimestamp();
         s.Drain();
+        var (intervalMean, intervalP95, gpuMean, gpuP95) = stats.Summarize(measureStart, Stopwatch.GetTimestamp());
         double ms(long t) => t * 1000.0 / Stopwatch.Frequency;
         var list = new List<Dictionary<string, double>>();
         int overlapped = 0, measured = 0;
         for (int i = 0; i < rows.Count; i++)
         {
             var r = rows[i];
-            double next = i + 1 < rows.Count ? ms(rows[i + 1].start - rows[0].start) : double.NaN;
             list.Add(new()
             {
                 ["jsStart"] = ms(r.start - rows[0].start), ["jsEnd"] = ms(r.jsEnd - rows[0].start),
                 ["js"] = ms(r.jsEnd - r.start - r.callback), ["csCopy"] = ms(r.callback),
                 ["recordStart"] = ms(r.frame.RecordStartTicks - rows[0].start), ["recordEnd"] = ms(r.frame.RecordEndTicks - rows[0].start),
                 ["render"] = ms(r.frame.RecordEndTicks - r.frame.RecordStartTicks),
-                ["fenceObserved"] = ms(r.frame.CompletedTicks - rows[0].start), ["gpu"] = r.frame.GpuMilliseconds,
+                ["fenceObserved"] = ms(r.frame.CompletedTicks - rows[0].start), ["backendGpu"] = r.frame.GpuMilliseconds,
                 ["frame"] = i + 1 < rows.Count ? ms(rows[i + 1].start - r.start) : double.NaN,
             });
-            // Overlap: the next frame's JS ran while this frame was on the render thread or GPU.
             if (i >= 30 && i + 1 < rows.Count)
             {
                 measured++;
                 var n = rows[i + 1];
                 if (n.start < r.frame.CompletedTicks && n.jsEnd > r.frame.RecordStartTicks) overlapped++;
             }
-            _ = next;
         }
         var warm = list.Skip(30).Where(x => !double.IsNaN(x["frame"])).ToList();
         var summary = new Dictionary<string, object>
         {
-            ["mode"] = mode, ["gpuFrameSlots"] = slots, ["slot1IsEmulated"] = slots == 1, ["frames"] = frames,
-            ["median"] = new[] { "js", "csCopy", "render", "gpu", "frame" }.ToDictionary(k => k, k => Median(warm.Select(x => x[k]))),
+            ["frames"] = frames, ["measuredSeconds"] = ms(measureEnd - measureStart) / 1000,
+            ["median"] = new[] { "js", "csCopy", "render", "backendGpu", "frame" }.ToDictionary(k => k, k => Median(warm.Select(x => x[k]))),
+            ["engineGpu"] = new Dictionary<string, object> { ["gpuMeanMs"] = gpuMean, ["gpuP95Ms"] = gpuP95, ["gpuIntervalMeanMs"] = intervalMean, ["gpuIntervalP95Ms"] = intervalP95 },
             ["framesWithNextJsOverlappingThisFrame"] = overlapped, ["framesMeasured"] = measured,
             ["timeline"] = list.Skip(100).Take(6).ToList(),
         };
-        File.WriteAllText(args[4], s.Summary(summary));
+        File.WriteAllText(args[3], s.Summary(summary));
         return 0;
     }
 
-    private static int Lifetime(string[] args)
+    private static int Lifetime(string[] all)
     {
+        var args = Positional(all);
         var ledger = new List<Dictionary<string, object>>();
-        ThreeJsSession s = new(4, visible: false, flipY: false);
+        ThreeJsSession s = new(SessionOptions.Parse(all, new() { Scenario = 4 }));
         WebGl2Backend backend = s.Backend;
         try
         {
             int i = 0;
-            void Note(string what) => ledger.Add(new() { ["after"] = what, ["frame"] = i, ["ledgerBytes"] = s.Backend.LedgerBytes, ["canvasResizes"] = s.Backend.CanvasResizes });
+            void Note(string what) => ledger.Add(new() { ["after"] = what, ["frame"] = i, ["ledgerBytes"] = s.Backend.LedgerBytes, ["canvasResizes"] = s.Backend.CanvasResizes, ["direct"] = s.Backend.DrawsDirectly });
             for (; i < 30; i++) s.Frame(i);
             s.Drain(); Note("warm-up");
             (int w, int h)[] sizes = [(640, 480), (1024, 768), (800, 600), (960, 540), (1280, 720), (700, 500), (1100, 650), (820, 620), (1000, 700), (800, 600)];
             foreach (var (w, h) in sizes)
             {
-                s.Submit(s.Js.CallFrame("setSize", w, h), false);
+                s.SubmitFrame(s.Js.CallFrame("setSize", w, h), false);
                 for (int k = 0; k < 3; k++, i++) s.Frame(i);
                 s.Drain(); Note($"canvas {w}x{h}");
             }
@@ -201,10 +270,11 @@ internal static class Program
         finally { s?.Dispose(); }
     }
 
-    private static int Orbit(string[] args)
+    private static int Orbit(string[] all)
     {
+        var args = Positional(all);
         string dir = args[1]; Directory.CreateDirectory(dir);
-        using var s = new ThreeJsSession(3, visible: false, flipY: false, orbit: true);
+        using var s = new ThreeJsSession(SessionOptions.Parse(all, new() { Scenario = 3, Orbit = true }));
         int i = 0;
         for (; i < 30; i++) s.Frame(i);
         string before = s.Js.Call("cameraState");
@@ -234,10 +304,10 @@ internal static class Program
 
     internal static string Sha(byte[] b) => Convert.ToHexStringLower(SHA256.HashData(b));
     private static double Median(IEnumerable<double> v) { var a = v.Where(x => !double.IsNaN(x)).Order().ToArray(); return a.Length == 0 ? double.NaN : a[a.Length / 2]; }
-    private static Dictionary<string, double> Stats(IEnumerable<double> v)
+    internal static Dictionary<string, double> Stats(IEnumerable<double> v)
     {
         var a = v.Order().ToArray();
-        return a.Length == 0 ? new() : new() { ["median"] = a[a.Length / 2], ["p95"] = a[(int)(a.Length * .95)], ["max"] = a[^1] };
+        return a.Length == 0 ? new() : new() { ["median"] = a[a.Length / 2], ["p95"] = a[(int)(a.Length * .95)], ["max"] = a[^1], ["mean"] = a.Average() };
     }
     [DllImport("user32.dll")] private static extern int PostMessageW(nint hwnd, uint msg, nint wParam, nint lParam);
 }
@@ -271,113 +341,3 @@ internal static class J
     }
 }
 
-/// <summary>One window + engine presenter + WebGL2 backend + three.js host.</summary>
-internal sealed class ThreeJsSession : IDisposable
-{
-    public GameWindow Window { get; }
-    public WebGl2Backend Backend { get; }
-    public RenderThreadWindowPresenter Presenter { get; private set; }
-    public JsWebGl2Host Js { get; }
-    public bool DrainEachFrame { get; init; }
-    private readonly ForwardFrameInput input;
-    private readonly float[] matrices;
-    private readonly int mode;
-
-    public ThreeJsSession(int mode, bool visible, bool flipY, bool orbit = false, RenderPresentMode present = RenderPresentMode.Fifo)
-    {
-        this.mode = mode;
-        Window = new GameWindow(new InputActionMap([new InputActionBinding("close", InputSource.Keyboard, "Escape")]),
-            new GameWindowOptions("Samples.ThreeJs (three.js r174 on the engine)", Program.OW, Program.OH, visible) { Resizable = false, DeviceSizedClient = true });
-        Backend = new WebGl2Backend(Program.W, Program.H, Environment.GetEnvironmentVariable("THREEJS_SAMPLE_GLSL"));
-        string shaders = Environment.GetEnvironmentVariable("THREEJS_SAMPLE_SHADERS") ?? Path.Combine(AppContext.BaseDirectory, "shaders");
-        string S(string name) => Path.Combine(shaders, name);
-        var paths = new ForwardShaderPaths(S("forward.vert.spv"), S("forward.frag.spv"), S("shadow.vert.spv"), S("ui.vert.spv"), S("ui.frag.spv"), S("forward.frag.spv.reflection.json"))
-        { MaterialPackage = MaterialShaderPackage.Load(S("material-default/package.json")), OverlayShaders = new(S("ui-overlay.vert.spv"), S("ui-overlay.frag.spv")) };
-        try { Presenter = Create(paths, present); }
-        catch (RenderContractException e) when (e.Code == "GPU_PRESENT_MODE_UNSUPPORTED" && present != RenderPresentMode.Fifo) { Presenter = Create(paths, RenderPresentMode.Fifo); PresentMode = "Fifo (" + present + " not offered)"; }
-        PresentMode ??= present.ToString();
-        Window.BeforeClose = () => Presenter?.Drain();
-        // The engine Forward pass runs with a minimal placeholder scene (one tiny quad); the canvas copy covers the whole output.
-        string state = "threejs-sample";
-        var binding = new ForwardBinding("threejs", new string('c', 64), state, Program.Sha(Encoding.UTF8.GetBytes(state)), new string('a', 64), 0, 1, 1);
-        var material = new ForwardMaterial("unused", new(1, 1, 1, 1), 0, 1, [255, 255, 255, 255], new string('b', 64), "Samples.ThreeJs");
-        input = new(binding, new ForwardScene([ForwardGeometry.Quad()], [material], [new(1, 0, 0, Matrix4x4.CreateScale(0.001f), false, "unused")], ForwardCamera.Patch), "Desktop", false, true, []);
-        matrices = mode == 5 ? GC.AllocateArray<float>(Program.N5 * 16, pinned: true) : [];
-        if (mode == 5) Fill(matrices, 0);
-        Js = new JsWebGl2Host(Backend, Submit, Path.Combine(AppContext.BaseDirectory, "libnode.dll"));
-        long scriptStart = Stopwatch.GetTimestamp();
-        Js.Run(Path.Combine(AppContext.BaseDirectory, "js", "host-entry.js"), g =>
-        {
-            g["scenario"] = mode; g["flipY"] = flipY; g["orbit"] = orbit;
-            if (mode == 5) g["shared"] = JSValue.CreateExternalArrayBuffer<float>(matrices.AsMemory());
-        });
-        ScriptLoadMs = Stopwatch.GetElapsedTime(scriptStart).TotalMilliseconds;
-        ScriptLoadedMs = (DateTime.Now - Process.GetCurrentProcess().StartTime).TotalMilliseconds;
-    }
-    public string PresentMode { get; private set; }
-    public double ScriptLoadMs { get; }
-    public double ScriptLoadedMs { get; }
-    private RenderThreadWindowPresenter Create(ForwardShaderPaths paths, RenderPresentMode present)
-        => RenderThreadWindowPresenter.CreateDefault(Window.Handle, paths, new() { Width = Program.OW, Height = Program.OH, PresentMode = present, FrameRecorder = Backend });
-
-    /// <summary>One engine frame per command frame. wait: complete it before returning (readPixels).</summary>
-    public void Submit(WebGl2CommandFrame frame, bool wait)
-    {
-        Presenter.WaitForFrameSlot();
-        Backend.Enqueue(frame);
-        if (!Presenter.TrySubmit(input)) throw new InvalidOperationException("ENGINE_FRAME_NOT_ACCEPTED");
-        if (wait || DrainEachFrame) Presenter.Drain();
-    }
-
-    public void Frame(int i, bool present = true)
-    {
-        Presenter.WaitForFrameSlot();
-        Window.PumpEvents();
-        var f = Js.CallFrame("frame", i * 1000.0 / 60, i);
-        if (present) Submit(f, false);
-        else { Backend.Enqueue(f); if (!Presenter.TrySubmit(input)) throw new InvalidOperationException("ENGINE_FRAME_NOT_ACCEPTED"); }
-        Js.RunEventLoop();
-        if (mode == 5) Fill(matrices, i + 1);
-    }
-    public void FillNext(int frame) { if (mode == 5) Fill(matrices, frame); }
-    public void Capture(string png) => Submit(Js.CallFrame("capture", png), false);
-    public void Drain() => Presenter.Drain();
-
-    private static void Fill(Span<float> data, int frame) // same as J1 S3 / J2
-    {
-        float shift = MathF.Sin(frame / 60f) * 0.06f;
-        for (int y = 0, k = 0; y < 250; y++)
-            for (int x = 0; x < 400; x++, k += 16)
-            {
-                var m = data.Slice(k, 16); m.Clear();
-                m[0] = m[5] = m[10] = m[15] = 1;
-                m[12] = (x - 199.5f) * 0.014f + shift; m[13] = (y - 124.5f) * 0.014f; m[14] = frame / 10000f;
-            }
-    }
-
-    public string Summary(Dictionary<string, object> extra)
-    {
-        var o = new Dictionary<string, object>
-        {
-            ["runtime"] = System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported ? "CoreCLR" : "NativeAOT",
-            ["mode"] = mode, ["presentMode"] = PresentMode, ["backend"] = JsonDocument.Parse(Backend.Info).RootElement,
-            ["shadersCompiled"] = Backend.ShadersCompiled, ["shaderCompileMs"] = Backend.ShaderCompileMilliseconds,
-            ["pipelines"] = Backend.PipelinesCreated, ["canvasResizes"] = Backend.CanvasResizes, ["ledgerBytes"] = Backend.LedgerBytes,
-            ["copiedBytes"] = Js.CopiedBytes, ["unsupported"] = Backend.Unsupported(), ["linkNotes"] = Backend.LinkNotes.Order().ToArray(),
-            ["js"] = JsonDocument.Parse(Js.Call("finish")).RootElement,
-            ["gpuInFlight"] = Presenter.InspectGpuInFlight(),
-        };
-        foreach (var (k, v) in extra) o[k] = v;
-        return J.Write(o);
-    }
-
-    public void Dispose()
-    {
-        if (Window.IsOpen) { try { Presenter?.Drain(); } catch { } }
-        Window.BeforeClose = null;
-        Presenter?.Dispose(); Presenter = null;
-        Js.Dispose();
-        Backend.DisposeCompiler();
-        Window.Dispose();
-    }
-}

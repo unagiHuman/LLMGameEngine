@@ -14,6 +14,8 @@ sealed class Vao { public Attrib[] A = Enumerable.Range(0, 16).Select(_ => new A
 sealed class GlTexture {
     public int Id, Target; public Image Img; public DeviceMemory Mem; public ImageView View; public Format Fmt; public uint W, H, D, Layers, Levels;
     public ImageViewType ViewType; public bool Depth, Stencil;
+    /// <summary>The engine output (not owned): only views are destroyed.</summary>
+    public bool External;
     public int MinF = 0x2702, MagF = 0x2601, WrapS = 0x2901, WrapT = 0x2901, WrapR = 0x2901, CompareMode, CompareFunc = 0x203, Aniso = 1;
     public Dictionary<long, ImageView> AttViews = new();
 }
@@ -29,6 +31,7 @@ sealed class GlProgram {
     public List<(UniformInfo u, int element)> Locs = new(); public Dictionary<string, int> LocByName = new();
     public List<IoVar> Inputs = new(); public List<SamplerBinding> Samplers = new();
     public double CompileMs; public string VsFile, FsFile; public uint[] VsWords, FsWords; public long Epoch = -1;
+    public bool UsesWindowY;
 }
 readonly record struct PipeKey(int Program, int Layout, int Blend, int BlendFuncs, int DepthRaster, int ColorFmt, int DepthFmt, int Topology);
 
@@ -51,7 +54,8 @@ unsafe sealed partial class Executor : IDisposable {
     readonly float[] generic = new float[64];
     // Vulkan side
     public int Width, Height; public GlTexture DefaultColor, DefaultDepth;
-    bool inRendering, needBarrier; int renderFb = -1; Extent2D renderExtent; Format renderColorFmt, renderDepthFmt;
+    bool inRendering, needBarrier, renderFlip; int renderFb = -1;
+    bool FrontFaceCw => (frontFace == 0x901) != renderFlip; Extent2D renderExtent; Format renderColorFmt, renderDepthFmt;
     Pipeline boundPipeline; readonly Dictionary<PipeKey, Pipeline> pipelines = new();
     readonly Dictionary<string, int> layoutIds = new(); readonly List<(VertexInputBindingDescription[] b, VertexInputAttributeDescription[] a)> layouts = new();
     readonly Dictionary<(int, int, int, int, int, int, int, int), Sampler> samplers = new();
@@ -279,18 +283,59 @@ unsafe sealed partial class Executor : IDisposable {
         EndRendering();
         Destroy(DefaultColor); Destroy(DefaultDepth);
         Width = w; Height = h;
-        DefaultColor = NewImage(0x8058, Format.R8G8B8A8Unorm, 0x0DE1, (uint)w, (uint)h, 1, 1);
+        DefaultColor = output.Handle != 0 && w == outputW && h == outputH ? WrapOutput() : NewImage(0x8058, Format.R8G8B8A8Unorm, 0x0DE1, (uint)w, (uint)h, 1, 1);
         DefaultDepth = NewImage(0x88F0, Format.D24UnormS8Uint, 0x0DE1, (uint)w, (uint)h, 1, 1, clearDepthTo: 1);
         rbs[-1] = DefaultColor; rbs[-2] = DefaultDepth;
         CanvasResizes++;
     }
     public int CanvasResizes;
+
+    // ---------------- whole-frame mode: the default framebuffer is the engine output ----------------
+    Image output; uint outputW, outputH;
+    /// <summary>True while the default framebuffer is the engine output (drawn directly, y flipped).</summary>
+    public bool Direct => DefaultColor.External;
+    GlTexture WrapOutput() {
+        var t = new GlTexture { Id = -1, Target = 0x0DE1, Img = output, Fmt = Format.R8G8B8A8Unorm, W = outputW, H = outputH, D = 1, Layers = 1, Levels = 1,
+            ViewType = ImageViewType.Type2D, External = true };
+        t.View = g.CreateView(output, ImageViewType.Type2D, Format.R8G8B8A8Unorm, ImageAspectFlags.ColorBit, 0, 1, 0, 1);
+        return t;
+    }
+    // Start of a whole-frame engine frame: the output (Undefined on its first frame, else ColorAttachmentOptimal) becomes
+    // General like every backend image. When the canvas has the output's size the default framebuffer is the output itself.
+    public void BeginOutput(Image image, uint w, uint h, ImageLayout layout) {
+        EndRendering();
+        if (image.Handle != output.Handle || w != outputW || h != outputH) {
+            output = image; outputW = w; outputH = h;
+            if (DefaultColor.External) { Destroy(DefaultColor); DefaultColor = Width == w && Height == h ? WrapOutput() : NewImage(0x8058, Format.R8G8B8A8Unorm, 0x0DE1, (uint)Width, (uint)Height, 1, 1); }
+            else if (Width == w && Height == h) { Destroy(DefaultColor); DefaultColor = WrapOutput(); }
+            rbs[-1] = DefaultColor;
+        }
+        var range = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, 1);
+        var toGeneral = new ImageMemoryBarrier { SType = StructureType.ImageMemoryBarrier, OldLayout = layout, NewLayout = ImageLayout.General, Image = image, SubresourceRange = range,
+            SrcQueueFamilyIndex = Vk.QueueFamilyIgnored, DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
+            SrcAccessMask = AccessFlags.MemoryReadBit | AccessFlags.MemoryWriteBit, DstAccessMask = AccessFlags.MemoryReadBit | AccessFlags.MemoryWriteBit };
+        vk.CmdPipelineBarrier(g.Cmd, PipelineStageFlags.AllCommandsBit, PipelineStageFlags.AllCommandsBit, 0, 0, null, 0, null, 1, &toGeneral);
+        if (layout == ImageLayout.Undefined) { var c = new ClearColorValue(0, 0, 0, 0); vk.CmdClearColorImage(g.Cmd, image, ImageLayout.General, &c, 1, &range); }
+        FullBarrier();
+    }
+    // End of a whole-frame engine frame: leave the output in ColorAttachmentOptimal for the overlay and publication.
+    public void EndOutput() {
+        if (!DefaultColor.External) { CopyCanvasTo(output, outputW, outputH, ImageLayout.General); return; }
+        EndRendering();
+        var range = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, 1);
+        var back = new ImageMemoryBarrier { SType = StructureType.ImageMemoryBarrier, OldLayout = ImageLayout.General, NewLayout = ImageLayout.ColorAttachmentOptimal, Image = output, SubresourceRange = range,
+            SrcQueueFamilyIndex = Vk.QueueFamilyIgnored, DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
+            SrcAccessMask = AccessFlags.MemoryWriteBit, DstAccessMask = AccessFlags.MemoryReadBit | AccessFlags.MemoryWriteBit };
+        vk.CmdPipelineBarrier(g.Cmd, PipelineStageFlags.AllCommandsBit, PipelineStageFlags.AllCommandsBit, 0, 0, null, 0, null, 1, &back);
+        // The next frame's writes to the output wait for the engine's reads (publication copy) by this frame's barrier chain.
+        needBarrier = true;
+    }
     // End of the engine frame: copy the canvas into the engine output (row 0 of the canvas is the GL bottom row,
     // row 0 of the output is the top), leaving the output in ColorAttachmentOptimal for the overlay and publication.
-    public void CopyCanvasTo(Image output, uint ow, uint oh) {
+    public void CopyCanvasTo(Image output, uint ow, uint oh, ImageLayout outputLayout = ImageLayout.ColorAttachmentOptimal) {
         EndRendering(); FullBarrier();
         var range = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, 1);
-        var toDst = new ImageMemoryBarrier { SType = StructureType.ImageMemoryBarrier, OldLayout = ImageLayout.ColorAttachmentOptimal, NewLayout = ImageLayout.TransferDstOptimal, Image = output, SubresourceRange = range,
+        var toDst = new ImageMemoryBarrier { SType = StructureType.ImageMemoryBarrier, OldLayout = outputLayout, NewLayout = ImageLayout.TransferDstOptimal, Image = output, SubresourceRange = range,
             SrcQueueFamilyIndex = Vk.QueueFamilyIgnored, DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
             SrcAccessMask = AccessFlags.ColorAttachmentWriteBit | AccessFlags.ColorAttachmentReadBit, DstAccessMask = AccessFlags.TransferWriteBit };
         vk.CmdPipelineBarrier(g.Cmd, PipelineStageFlags.ColorAttachmentOutputBit, PipelineStageFlags.TransferBit, 0, 0, null, 0, null, 1, &toDst);
@@ -436,6 +481,11 @@ unsafe sealed partial class Executor : IDisposable {
     }
     void Destroy(GlTexture t) {
         if (t.Img.Handle == 0) return;
+        if (t.External) {
+            var (v, av) = (t.View, t.AttViews.Values.ToArray());
+            g.Later(() => { foreach (var a in av) vk.DestroyImageView(g.Device, a, null); vk.DestroyImageView(g.Device, v, null); });
+            t.Img = default; return;
+        }
         var (img, mem, view, atts) = (t.Img, t.Mem, t.View, t.AttViews.Values.ToArray());
         g.Later(() => { foreach (var a in atts) vk.DestroyImageView(g.Device, a, null); vk.DestroyImageView(g.Device, view, null); vk.DestroyImage(g.Device, img, null); g.FreeMemory(mem); });
         t.Img = default;

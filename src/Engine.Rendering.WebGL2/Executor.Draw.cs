@@ -11,6 +11,18 @@ namespace Engine.Rendering.WebGL2;
 unsafe sealed partial class Executor {
     // ---------------- programs ----------------
     // Game thread, at linkProgram: GLSL -> SPIR-V, reflection and patching (no GPU). The render thread creates the Vulkan objects.
+    // dFdy and gl_FragCoord.y change sign/origin when the default framebuffer is the y-flipped engine output.
+    // Read from the compiled fragment SPIR-V: OpDPdy/OpDPdyFine/OpDPdyCoarse, or a BuiltIn FragCoord decoration.
+    static bool UsesWindowY(uint[] spv) {
+        for (int i = 5; i < spv.Length;) {
+            int n = (int)(spv[i] >> 16), op = (int)(spv[i] & 0xFFFF);
+            if (n == 0) break;
+            if (op is 208 or 211 or 214) return true;
+            if (op == 71 && n >= 4 && spv[i + 2] == 11 && spv[i + 3] == 15) return true;
+            i += n;
+        }
+        return false;
+    }
     public static GlProgram Link(ShaderCompiler compiler, int id, string vsSrc, string fsSrc, string glslDir, HashSet<string> notes, List<object> log) {
         var p = new GlProgram { Id = id };
         if (glslDir != null) { p.VsFile = SaveGlsl(vsSrc, "vert", glslDir); p.FsFile = SaveGlsl(fsSrc, "frag", glslDir); }
@@ -22,6 +34,7 @@ unsafe sealed partial class Executor {
             vs = (uint[])vs.Clone(); fs = (uint[])fs.Clone();
             BuildProgram(p, vs, fs, notes);
             p.VsWords = vs; p.FsWords = fs;
+            p.UsesWindowY = UsesWindowY(fs);
             p.Ok = true;
         } catch (Exception e) when (e is ShaderError || e.Message.Contains("unsupported") || e.Message.Contains("J2")) {
             p.Ok = false; p.Log = e.Message;
@@ -206,6 +219,7 @@ unsafe sealed partial class Executor {
         };
         vk.CmdBeginRendering(g.Cmd, &ri);
         inRendering = true; renderFb = drawFb; renderExtent = new Extent2D(w, h);
+        renderFlip = drawFb == 0 && DefaultColor.External;
         renderColorFmt = c.view.Handle != 0 ? c.fmt : Format.Undefined;
         renderDepthFmt = d.view.Handle != 0 ? d.fmt : Format.Undefined;
         boundPipeline = default;
@@ -214,6 +228,7 @@ unsafe sealed partial class Executor {
         if (!scissorTest) return new Rect2D(new Offset2D(0, 0), renderExtent);
         int x0 = Math.Clamp(sx, 0, (int)renderExtent.Width), y0 = Math.Clamp(sy, 0, (int)renderExtent.Height);
         int x1 = Math.Clamp(sx + sw, 0, (int)renderExtent.Width), y1 = Math.Clamp(sy + sh, 0, (int)renderExtent.Height);
+        if (renderFlip) (y0, y1) = ((int)renderExtent.Height - y1, (int)renderExtent.Height - y0);
         return new Rect2D(new Offset2D(x0, y0), new Extent2D((uint)Math.Max(0, x1 - x0), (uint)Math.Max(0, y1 - y0)));
     }
     void Clear(int bits) {
@@ -290,7 +305,7 @@ unsafe sealed partial class Executor {
         int blendBits = blend ? 1 | FI(srcRgb) << 1 | FI(dstRgb) << 5 | FI(srcA) << 9 | FI(dstA) << 13 | EI(eqRgb) << 17 | EI(eqA) << 20 : 0;
         int funcs = 0;
         int dr = (depthTest ? 1 : 0) | (depthMask ? 2 : 0) | (depthFunc & 7) << 2 | (cull ? (cullMode == 0x404 ? 1 : cullMode == 0x405 ? 2 : 3) : 0) << 5
-                 | (frontFace == 0x900 ? 1 : 0) << 7 | colorMask << 8 | (polyOffset ? 1 : 0) << 12;
+                 | (FrontFaceCw ? 0 : 1) << 7 | colorMask << 8 | (polyOffset ? 1 : 0) << 12;
         var key = new PipeKey(p.Id, layout, blendBits, funcs, dr, (int)renderColorFmt, (int)renderDepthFmt, mode);
         if (pipelines.TryGetValue(key, out var pipe)) return pipe;
         var (bs, at) = layouts[layout];
@@ -305,8 +320,8 @@ unsafe sealed partial class Executor {
             var rs = new PipelineRasterizationStateCreateInfo {
                 SType = StructureType.PipelineRasterizationStateCreateInfo, PolygonMode = PolygonMode.Fill, LineWidth = 1, DepthBiasEnable = polyOffset,
                 CullMode = !cull ? CullModeFlags.None : cullMode == 0x404 ? CullModeFlags.FrontBit : cullMode == 0x405 ? CullModeFlags.BackBit : CullModeFlags.FrontAndBack,
-                // GL window y == framebuffer y here (no flip), so GL's CCW is Vulkan's clockwise.
-                FrontFace = frontFace == 0x901 ? FrontFace.Clockwise : FrontFace.CounterClockwise
+                // GL window y == framebuffer y (no flip), so GL's CCW is Vulkan's clockwise; the flipped engine output inverts it.
+                FrontFace = FrontFaceCw ? FrontFace.Clockwise : FrontFace.CounterClockwise
             };
             var msaa = new PipelineMultisampleStateCreateInfo { SType = StructureType.PipelineMultisampleStateCreateInfo, RasterizationSamples = SampleCountFlags.Count1Bit };
             var ds = new PipelineDepthStencilStateCreateInfo { SType = StructureType.PipelineDepthStencilStateCreateInfo, DepthTestEnable = depthTest, DepthWriteEnable = depthTest && depthMask, DepthCompareOp = (CompareOp)(depthFunc - 0x200) };
@@ -345,7 +360,9 @@ unsafe sealed partial class Executor {
         var pipe = GetPipeline(p, layout, mode);
         var cmd = g.Cmd;
         if (pipe.Handle != boundPipeline.Handle) { vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, pipe); boundPipeline = pipe; }
-        var viewport = new Viewport(vx, vy, vw, vh, 0, 1);
+        // The engine output is top row first: GL's y-up default framebuffer is drawn with a negative-height viewport.
+        var viewport = renderFlip ? new Viewport(vx, renderExtent.Height - vy, vw, -vh, 0, 1) : new Viewport(vx, vy, vw, vh, 0, 1);
+        if (renderFlip && p.UsesWindowY) Unsupported.Add("dFdy/gl_FragCoord on the default framebuffer drawn directly into the engine output (y flipped)");
         vk.CmdSetViewport(cmd, 0, 1, &viewport);
         var sc = ScissorRect(); vk.CmdSetScissor(cmd, 0, 1, &sc);
         vk.CmdSetDepthBias(cmd, polyOffset ? polyUnits : 0, 0, polyOffset ? polyFactor : 0);
@@ -416,8 +433,16 @@ unsafe sealed partial class Executor {
             if (readback.Handle != 0) { var (ob, om) = (readback, readbackMem); g.Later(() => g.DestroyBuffer(ob, om)); }
             (readback, readbackMem, var ptr) = g.CreateBuffer(n, BufferUsageFlags.TransferDstBit, true); readbackPtr = (byte*)ptr; readbackSize = n;
         }
-        var region = new BufferImageCopy { BufferOffset = 0, ImageSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, (uint)a.Level, (uint)a.Layer, 1), ImageOffset = new Offset3D(x, y, 0), ImageExtent = new Extent3D((uint)w, (uint)h, 1) };
-        vk.CmdCopyImageToBuffer(g.Cmd, t.Img, ImageLayout.General, readback, 1, &region);
+        if (t.External) {
+            // The engine output is top row first: return GL rows (bottom first) by copying each row to its GL position.
+            var rows = new BufferImageCopy[h];
+            for (int k = 0; k < h; k++)
+                rows[k] = new BufferImageCopy { BufferOffset = (ulong)(k * w * 4), ImageSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1), ImageOffset = new Offset3D(x, (int)t.H - 1 - (y + k), 0), ImageExtent = new Extent3D((uint)w, 1, 1) };
+            fixed (BufferImageCopy* r = rows) vk.CmdCopyImageToBuffer(g.Cmd, t.Img, ImageLayout.General, readback, (uint)h, r);
+        } else {
+            var region = new BufferImageCopy { BufferOffset = 0, ImageSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, (uint)a.Level, (uint)a.Layer, 1), ImageOffset = new Offset3D(x, y, 0), ImageExtent = new Extent3D((uint)w, (uint)h, 1) };
+            vk.CmdCopyImageToBuffer(g.Cmd, t.Img, ImageLayout.General, readback, 1, &region);
+        }
         var hb = new MemoryBarrier { SType = StructureType.MemoryBarrier, SrcAccessMask = AccessFlags.TransferWriteBit, DstAccessMask = AccessFlags.HostReadBit };
         vk.CmdPipelineBarrier(g.Cmd, PipelineStageFlags.TransferBit, PipelineStageFlags.HostBit, 0, 1, &hb, 0, null, 0, null);
         // GL order: first row returned is the bottom row == image row 0 here (no flip anywhere).

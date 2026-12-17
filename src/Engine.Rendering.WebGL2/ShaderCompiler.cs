@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Security.Cryptography;
 using System.Text;
 using Silk.NET.Shaderc;
 
@@ -12,8 +13,11 @@ unsafe sealed class ShaderCompiler : IDisposable {
     readonly Dictionary<string, uint[]> cache = new();
     public int Compiled, CacheHits; public double TotalMs;
     public readonly List<string> Rewrites = new();
+    readonly SpirvDiskCache disk;
+    public SpirvDiskCache Disk => disk;
 
-    public ShaderCompiler() {
+    public ShaderCompiler(string cacheDirectory = null, long cacheMaxBytes = SpirvDiskCache.DefaultMaxBytes) {
+        if (cacheDirectory != null) disk = new SpirvDiskCache(cacheDirectory, cacheMaxBytes);
         compiler = sc.CompilerInitialize();
         options = sc.CompileOptionsInitialize();
         sc.CompileOptionsSetSourceLanguage(options, SourceLanguage.Glsl);
@@ -37,6 +41,7 @@ unsafe sealed class ShaderCompiler : IDisposable {
         var t = Stopwatch.GetTimestamp();
         string key = (vertex ? "v:" : "f:") + src;
         if (cache.TryGetValue(key, out var hit)) { CacheHits++; ms = 0; return hit; }
+        if (disk?.TryRead(key) is { } stored) { cache[key] = stored; ms = Stopwatch.GetElapsedTime(t).TotalMilliseconds; return stored; }
         var bytes = Encoding.UTF8.GetBytes(src);
         CompilationResult* r;
         fixed (byte* p = bytes) r = sc.CompileIntoSpv(compiler, p, (nuint)bytes.Length, vertex ? ShaderKind.VertexShader : ShaderKind.FragmentShader, vertex ? "three.vert" : "three.frag", "main", options);
@@ -52,6 +57,7 @@ unsafe sealed class ShaderCompiler : IDisposable {
             ms = Stopwatch.GetElapsedTime(t).TotalMilliseconds;
             TotalMs += ms; Compiled++;
             cache[key] = words;
+            disk?.Write(key, words);
             return words;
         } finally { sc.ResultRelease(r); }
     }
@@ -59,3 +65,78 @@ unsafe sealed class ShaderCompiler : IDisposable {
     public void Dispose() { sc.CompileOptionsRelease(options); sc.CompilerRelease(compiler); sc.Dispose(); }
 }
 sealed class ShaderError(string m) : Exception(m);
+
+/// <summary>SPIR-V of translated GLSL on disk. The file name is the SHA-256 of the translated GLSL (and stage); the header
+/// carries the shaderc build (SHA-256 of shaderc_shared.dll) and the translation rule version. A damaged file or one from
+/// another version is not used: the GLSL is compiled again, the file replaced, and one note is added. Oldest files go
+/// first when the folder passes its byte limit.</summary>
+public sealed class SpirvDiskCache {
+    public const long DefaultMaxBytes = 64L << 20;
+    /// <summary>Changes whenever ShaderCompiler's GLSL rewriting or compile options change.</summary>
+    public const string RulesVersion = "webgl2-glsl-1: 300es->310es, average->j2_average, vulkan1.3, O0, relaxed, auto-bind, auto-map";
+    static readonly byte[] Magic = "WGL2SPV1"u8.ToArray();
+    readonly string dir; readonly long maxBytes; readonly byte[] versionHash;
+    public int Hits, Misses, Rejected, Evicted;
+    public double ReadMs, WriteMs;
+    public readonly List<string> Notes = new();
+    public string Directory => dir;
+    public long MaxBytes => maxBytes;
+
+    public SpirvDiskCache(string directory, long maxBytes = DefaultMaxBytes) {
+        if (maxBytes <= 0) throw new ArgumentOutOfRangeException(nameof(maxBytes));
+        dir = Path.GetFullPath(directory); this.maxBytes = maxBytes;
+        System.IO.Directory.CreateDirectory(dir);
+        string shaderc = Path.Combine(AppContext.BaseDirectory, "shaderc_shared.dll");
+        byte[] lib = File.Exists(shaderc) ? SHA256.HashData(File.ReadAllBytes(shaderc)) : new byte[32];
+        versionHash = SHA256.HashData([.. lib, .. Encoding.UTF8.GetBytes(RulesVersion)]);
+    }
+    string FileFor(string key) => Path.Combine(dir, Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(key))) + ".spv");
+
+    // Layout: magic(8) version(32) words(4) payload(4*n) sha256(payload)(32)
+    public uint[] TryRead(string key) {
+        var t = Stopwatch.GetTimestamp();
+        string file = FileFor(key);
+        try {
+            if (!File.Exists(file)) { Misses++; return null; }
+            var b = File.ReadAllBytes(file);
+            string reason = null;
+            if (b.Length < 76 || !b.AsSpan(0, 8).SequenceEqual(Magic)) reason = "not a cache file";
+            else if (!b.AsSpan(8, 32).SequenceEqual(versionHash)) reason = "another shaderc build or rule version";
+            else {
+                int n = BitConverter.ToInt32(b, 40);
+                if (n <= 0 || b.Length != 44 + 4 * n + 32) reason = "size";
+                else if (!SHA256.HashData(b.AsSpan(44, 4 * n)).AsSpan().SequenceEqual(b.AsSpan(44 + 4 * n, 32))) reason = "checksum";
+                else if (BitConverter.ToUInt32(b, 44) != 0x07230203) reason = "not SPIR-V";
+                else {
+                    var words = new uint[n];
+                    Buffer.BlockCopy(b, 44, words, 0, 4 * n);
+                    File.SetLastWriteTimeUtc(file, DateTime.UtcNow); // recently used
+                    Hits++;
+                    return words;
+                }
+            }
+            Rejected++;
+            Notes.Add($"WEBGL2_SPIRV_CACHE_REJECTED {Path.GetFileName(file)}: {reason}; compiled again");
+            return null;
+        } finally { ReadMs += Stopwatch.GetElapsedTime(t).TotalMilliseconds; }
+    }
+
+    public void Write(string key, uint[] words) {
+        var t = Stopwatch.GetTimestamp();
+        string file = FileFor(key), temp = file + "." + Environment.ProcessId + ".tmp";
+        var b = new byte[44 + 4 * words.Length + 32];
+        Magic.CopyTo(b, 0); versionHash.CopyTo(b, 8); BitConverter.TryWriteBytes(b.AsSpan(40), words.Length);
+        Buffer.BlockCopy(words, 0, b, 44, 4 * words.Length);
+        SHA256.HashData(b.AsSpan(44, 4 * words.Length)).CopyTo(b, 44 + 4 * words.Length);
+        File.WriteAllBytes(temp, b);
+        File.Move(temp, file, overwrite: true);
+        var files = new DirectoryInfo(dir).GetFiles("*.spv").OrderBy(f => f.LastWriteTimeUtc).ToList();
+        long total = files.Sum(f => f.Length);
+        foreach (var f in files) {
+            if (total <= maxBytes) break;
+            if (f.FullName == file) continue;
+            total -= f.Length; f.Delete(); Evicted++;
+        }
+        WriteMs += Stopwatch.GetElapsedTime(t).TotalMilliseconds;
+    }
+}
