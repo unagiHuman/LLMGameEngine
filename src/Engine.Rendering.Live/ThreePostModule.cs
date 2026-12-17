@@ -346,7 +346,7 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
     private void BindInputs(ShaderGraphBuilder graph, ShaderGlslCompiler glsl, THREE.ThreeDraw draw, THREE.TextureType? targetType = null)
     {
         var material = draw.Material!;
-        material.BindValues(graph, glsl);
+        material.BindPassValues(graph, glsl);
         foreach (var name in material.SamplerNames)
         {
             var texture = renderer.PassTexture(draw, name);

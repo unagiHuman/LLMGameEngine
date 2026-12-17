@@ -309,6 +309,8 @@ public static partial class THREE
         public double near { get => nearPlane; set => nearPlane = ToFloat(value); }
         public double far { get => farPlane; set => farPlane = ToFloat(value); }
         public Matrix4 projectionMatrix { get; } = new();
+        /// <summary>The inverse of projectionMatrix, updated by updateProjectionMatrix as in Three.js.</summary>
+        public Matrix4 projectionMatrixInverse { get; } = new();
         public Matrix4 matrixWorldInverse { get; } = new();
 
         public PerspectiveCamera(double fov = 50, double aspect = 1, double near = .1, double far = 2000)
@@ -329,6 +331,7 @@ public static partial class THREE
             {
                 var y = 1 / MathF.Tan(fov * (MathF.PI / 360));
                 projectionMatrix.set(new N.Matrix4x4(y / aspect, 0, 0, 0, 0, y, 0, 0, 0, 0, a, -1, 0, 0, b, 0));
+                projectionMatrixInverse.copy(projectionMatrix).invert();
                 return;
             }
             if (!(zoom > 0) || !double.IsFinite(zoom) || !double.IsFinite(filmOffset))
@@ -349,6 +352,7 @@ public static partial class THREE
                 0, (float)(2 * near / height), 0, 0,
                 (float)((right + left) / width), (float)((top + bottom) / height), a, -1,
                 0, 0, b, 0));
+            projectionMatrixInverse.copy(projectionMatrix).invert();
         }
 
         internal sealed record ViewOffset(double FullWidth, double FullHeight, double OffsetX, double OffsetY, double Width, double Height);

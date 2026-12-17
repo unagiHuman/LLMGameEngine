@@ -57,8 +57,9 @@ public abstract class ThreeSceneRules<TScene> : IRetainedSceneRules, ISkeletonTh
 
     public void PresentPointerSample(Engine.Gameplay.PointerSample pointer)
     {
+        // The desktop window cancels every pointer when it loses focus: that is the scene window's blur.
+        if (pointer.Kind == PointerEventKind.CancelAll) { createdRenderer?.DispatchBlur(); return; }
         if (createdRenderer?.domElement is not { } surface || pointer.Pointer.Source != InputSource.Mouse ||
-            pointer.Kind == PointerEventKind.CancelAll ||
             (pointer.SurfaceHeight <= 0 && pointer.Kind is PointerEventKind.Down or PointerEventKind.Move)) return;
         var action = pointer.Kind switch
         {

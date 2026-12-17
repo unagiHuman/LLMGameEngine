@@ -68,7 +68,7 @@ public abstract partial class ThreePostModule<TScene> where TScene : THREE.IScen
         var graph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput);
         var glsl = GlslInputs.ThreeQuad(graph, numerical: true, material.FullscreenDepth, material.uniforms);
         glsl.QuantizeThreeColorTarget = target.type == THREE.UnsignedByteType;
-        material.BindValues(graph, glsl);
+        material.BindPassValues(graph, glsl);
         var source = input?.Sampler(graph, shader.textureID) ?? graph.ColorBuffer(shader.textureID);
         source.ThreeTarget = true;
         glsl.BindResource(shader.textureID, source);
@@ -125,7 +125,7 @@ public abstract partial class ThreePostModule<TScene> where TScene : THREE.IScen
         glsl.BindDeferred("uv", graph.ThreeFullscreenUv);
         glsl.BindDeferred("vUv", graph.ThreeFullscreenUv);
         GlslInputs.BindThreeFullscreenFragCoord(graph, glsl, material.FullscreenDepth);
-        material.BindValues(graph, glsl);
+        material.BindPassValues(graph, glsl);
         var source = graph.ColorBuffer(shader.textureID);
         source.ThreeTarget = true;
         glsl.BindResource(shader.textureID, source);

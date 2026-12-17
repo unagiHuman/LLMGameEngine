@@ -238,10 +238,12 @@ public static class ColorPipelineJson
                     if (pass.TryGetProperty("uniforms", out var u))
                     {
                         if (u.ValueKind != JsonValueKind.Object) throw new RenderContractException("COLOR_PLAN_UNIFORMS");
+                        // No count cap here: the builder accepts what the cooked program declares and ValidateUniforms
+                        // names any difference, so a development session and its product accept the same plan.
                         foreach (var item in u.EnumerateObject())
                         {
-                            if (uniforms.Count >= 64 || item.Value.ValueKind != JsonValueKind.Array || item.Value.GetArrayLength() is < 1 or > 4 || !uniforms.TryAdd(item.Name, item.Value.EnumerateArray().Select(v => v.GetSingle()).ToArray()))
-                                throw new RenderContractException("COLOR_PLAN_UNIFORMS");
+                            if (item.Value.ValueKind != JsonValueKind.Array || item.Value.GetArrayLength() is < 1 or > 4 || !uniforms.TryAdd(item.Name, item.Value.EnumerateArray().Select(v => v.GetSingle()).ToArray()))
+                                throw new RenderContractException("COLOR_PLAN_UNIFORMS", $"Pass '{id}' uniform '{item.Name}' requires one array of 1 to 4 numbers and a unique name.");
                         }
                     }
                     string package = pass.GetProperty("package").GetString() ?? throw new RenderContractException("COLOR_PLAN_PACKAGE");
