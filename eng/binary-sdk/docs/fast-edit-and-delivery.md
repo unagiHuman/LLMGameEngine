@@ -41,7 +41,7 @@ After saving an edit, run `dev-game.ps1 iterate`. It starts a Windows skeleton s
 & "$sdk/dev-game.ps1" iterate -Project $game -SessionDirectory $session -FixedTick 0
 ~~~
 
-Open the two `Look` PNGs at 100%. Scan each whole frame as a photo for unnatural shapes, colors, repeating patterns, edges or floating objects. These images come from the same capture. With matching views, ticks and layout, the view with the largest sum of absolute RGB differences comes first. The other view is the one shown least recently in this session. Unseen views come first, with ties in capture order. On the first run or with no pixel changes, both views rotate this way. Only captured views participate, so `-View 2` gives one path.
+The two `Look` PNGs are full frames from the same capture. With matching views, ticks and layout, the view with the largest sum of absolute RGB differences comes first. The other view is the one shown least recently in this session. Unseen views come first, with ties in capture order. On the first run or with no pixel changes, both views rotate this way. Only captured views participate, so `-View 2` gives one path.
 
 Below the paths, check the most changed 384×384 area (smaller on small images), before on the left and after on the right. Coordinates start at the top left. The sheet and its diff give context. Use `-Json` for `look` and `nativeChange`, `-NoReview` for the sheet alone or `-Review` for full per-view reviews.
 
