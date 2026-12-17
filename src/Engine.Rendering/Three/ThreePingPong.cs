@@ -52,7 +52,7 @@ public static partial class THREE
             commands[^1] = commands[^1] with
             {
                 QuadSamplers = values,
-                QuadValues = !frozen || iterations.Count != 0 ? material.ReadValues().ToArray() : null
+                QuadValues = !frozen || iterations.Count != 0 ? material.ReadValues(pass: true).ToArray() : null
             };
         }
 

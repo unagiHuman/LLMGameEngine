@@ -107,7 +107,7 @@ public static partial class THREE
                 foreach (var (name, texture) in shader.material.Samplers)
                     if (name != shader.textureID && shader.material.SamplerValue(name) != texture)
                         throw IncompatibleSampler(name);
-                foreach (var _ in shader.material.ReadValues()) { }
+                foreach (var _ in shader.material.ReadValues(pass: true)) { }
             }
         }
 
@@ -144,7 +144,7 @@ public static partial class THREE
                 switch (composer.At(i))
                 {
                     case ShaderPass shader:
-                        foreach (var (name, value) in shader.material.ReadValues()) setValue(id, name, value.ForPost(composer.TargetExtent is not null));
+                        foreach (var (name, value) in shader.material.ReadValues(pass: true)) setValue(id, name, value.ForPost(composer.TargetExtent is not null));
                         break;
                     case UnrealBloomPass bloom:
                         setValue(PyramidBloomPassIds.Prefilter(id), "threshold", Scalar(bloom.threshold));

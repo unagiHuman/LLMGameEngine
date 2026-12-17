@@ -5,9 +5,17 @@ public static partial class THREE
     public enum PointerAction { Down, Move, Up, Cancel }
     public enum MouseButton { Left, Middle, Right }
     public readonly record struct KeyboardEvent(string code, string key, bool repeat);
+    /// <summary>A vertical wheel step. deltaX and deltaZ are 0 (the host reports vertical steps). The modifier
+    /// flags report the keys held according to the window's keydown/keyup events.</summary>
     public readonly record struct WheelEvent(double deltaY)
     {
         public int deltaMode => 0;
+        public double deltaX { get; init; }
+        public double deltaZ { get; init; }
+        public bool shiftKey { get; init; }
+        public bool ctrlKey { get; init; }
+        public bool altKey { get; init; }
+        public bool metaKey { get; init; }
     }
     public readonly record struct PointerEvent(PointerAction Action, MouseButton Button, double X, double Y, double Height)
     {
@@ -15,6 +23,13 @@ public static partial class THREE
         public double clientY => Y;
         public int button { get; init; } = -1;
         public int buttons { get; init; }
+        /// <summary>Client pixels moved since the previous pointer event on this surface (0 for the first one).</summary>
+        public double movementX { get; init; }
+        public double movementY { get; init; }
+        public bool shiftKey { get; init; }
+        public bool ctrlKey { get; init; }
+        public bool altKey { get; init; }
+        public bool metaKey { get; init; }
     }
 
     private sealed class EventListeners<T>
@@ -55,6 +70,8 @@ public static partial class THREE
         private readonly EventListeners<PointerEvent> pointerListeners = new();
         private readonly EventListeners<WheelEvent> wheelListeners = new();
         private int mouseButtons;
+        private double lastX, lastY;
+        private bool hasLast;
         internal Window? SceneWindow { get; set; }
         public bool HasListeners => Pointer is not null || Wheel is not null ||
             pointerListeners.HasListeners || wheelListeners.HasListeners;
@@ -85,6 +102,13 @@ public static partial class THREE
                 _ => mouseButtons
             };
             Pointer?.Invoke(input);
+            var modifiers = SceneWindow?.Modifiers ?? default;
+            input = input with
+            {
+                movementX = hasLast ? input.X - lastX : 0, movementY = hasLast ? input.Y - lastY : 0,
+                shiftKey = modifiers.Shift, ctrlKey = modifiers.Control, altKey = modifiers.Alt, metaKey = modifiers.Meta
+            };
+            (lastX, lastY, hasLast) = (input.X, input.Y, input.Action != PointerAction.Cancel);
             string type = input.Action switch
             {
                 PointerAction.Down when before == 0 => "pointerdown",
@@ -102,7 +126,11 @@ public static partial class THREE
         public void DispatchWheel(double steps)
         {
             Wheel?.Invoke(steps);
-            Dispatch(wheelListeners, "wheel", new(100 * steps));
+            var modifiers = SceneWindow?.Modifiers ?? default;
+            Dispatch(wheelListeners, "wheel", new(100 * steps)
+            {
+                shiftKey = modifiers.Shift, ctrlKey = modifiers.Control, altKey = modifiers.Alt, metaKey = modifiers.Meta
+            });
         }
 
         private void Dispatch<T>(EventListeners<T> listeners, string type, T value)

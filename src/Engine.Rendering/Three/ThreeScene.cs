@@ -15,6 +15,11 @@ public static partial class THREE
 #endif
         private readonly EventListeners<KeyboardEvent> keyboard = new();
         private readonly List<Action> resizeListeners = [];
+        private readonly List<Action> blurListeners = [];
+        private readonly HashSet<string> heldModifiers = new(StringComparer.Ordinal);
+        internal (bool Shift, bool Control, bool Alt, bool Meta) Modifiers =>
+            (Held("ShiftLeft", "ShiftRight"), Held("ControlLeft", "ControlRight"), Held("AltLeft", "AltRight"), Held("MetaLeft", "MetaRight"));
+        private bool Held(string left, string right) => heldModifiers.Contains(left) || heldModifiers.Contains(right);
         public double innerWidth { get; private set; } = innerWidth;
         public double innerHeight { get; private set; } = innerHeight;
         public double devicePixelRatio => 1;
@@ -26,19 +31,26 @@ public static partial class THREE
         public void Deconstruct(out double innerWidth, out double innerHeight)
             => (innerWidth, innerHeight) = (this.innerWidth, this.innerHeight);
 
+        /// <summary>resize, or blur (the game window lost keyboard focus; held keys get no keyup).</summary>
         public void addEventListener(string type, Action callback)
         {
             ArgumentNullException.ThrowIfNull(callback);
-            if (type != "resize") throw ThreeContract.Unsupported($"window event '{type}'", "Use resize.");
-            if (!resizeListeners.Contains(callback)) resizeListeners.Add(callback);
+            var listeners = Listeners(type);
+            if (!listeners.Contains(callback)) listeners.Add(callback);
         }
 
         public void removeEventListener(string type, Action callback)
         {
             ArgumentNullException.ThrowIfNull(callback);
-            if (type != "resize") throw ThreeContract.Unsupported($"window event '{type}'", "Use resize.");
-            resizeListeners.Remove(callback);
+            Listeners(type).Remove(callback);
         }
+
+        private List<Action> Listeners(string type) => type switch
+        {
+            "resize" => resizeListeners,
+            "blur" => blurListeners,
+            _ => throw ThreeContract.Unsupported($"window event '{type}'", "Use resize or blur.")
+        };
 
         public void addEventListener(string type, Action<KeyboardEvent> callback)
             => keyboard.Add(KeyboardType(type), callback);
@@ -54,8 +66,26 @@ public static partial class THREE
                 if (resizeListeners.Contains(callback)) callback();
         }
 
+        internal void DispatchBlur()
+        {
+            heldModifiers.Clear();
+            var previous = currentWindow;
+            currentWindow = this;
+            try
+            {
+                foreach (var callback in blurListeners.ToArray())
+                    if (blurListeners.Contains(callback)) callback();
+            }
+            finally { currentWindow = previous; }
+        }
+
         internal void DispatchKeyboard(bool down, KeyboardEvent input)
         {
+            if (input.code is "ShiftLeft" or "ShiftRight" or "ControlLeft" or "ControlRight" or "AltLeft" or "AltRight" or "MetaLeft" or "MetaRight")
+            {
+                if (down) heldModifiers.Add(input.code);
+                else heldModifiers.Remove(input.code);
+            }
             var previous = currentWindow;
             currentWindow = this;
             try { keyboard.Dispatch(down ? "keydown" : "keyup", input); }
@@ -194,6 +224,9 @@ public static partial class THREE
 
         /// <summary>Deliver a focused desktop key event to this scene's window.</summary>
         public void DispatchKeyboard(bool down, KeyboardEvent input) => sceneWindow.DispatchKeyboard(down, input);
+
+        /// <summary>Deliver a desktop focus loss to this scene's window as its blur event.</summary>
+        public void DispatchBlur() => sceneWindow.DispatchBlur();
 
         /// <summary>Set the host's view for the next animation callback. An empty view clears the query.</summary>
         public void SetCaptureView(string? captureView)

@@ -186,7 +186,11 @@ public static partial class THREE
                 imageLayouts.Clear();
                 canvasLayouts.Clear();
                 if (createdResources is { } created)
-                    foreach (var material in created.Materials) material.RefreshCookSamplers();
+                    foreach (var material in created.Materials)
+                    {
+                        material.RefreshCookDefinesAndDefaults(empty => { if (!created.Textures.Contains(empty)) created.Textures.Add(empty); });
+                        material.RefreshCookSamplers();
+                    }
                 Advance(0);
                 Display = DisplaySettings();
                 declaration = commands.ToArray();
