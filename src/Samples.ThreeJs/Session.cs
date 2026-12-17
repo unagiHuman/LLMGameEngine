@@ -214,7 +214,8 @@ internal sealed class ThreeJsSession : IDisposable
             o["copiedBytes"] = Js.CopiedBytes; o["unsupported"] = Backend.Unsupported(); o["linkNotes"] = Backend.LinkNotes.Order().ToArray();
             o["js"] = JsonDocument.Parse(Js.Call("finish")).RootElement;
         }
-        if (Threaded != null) o["gpuInFlight"] = Threaded.InspectGpuInFlight();
+        if (Threaded != null) { o["gpuInFlight"] = Threaded.InspectGpuInFlight(); o["presentObservation"] = Threaded.Observation(); }
+        if (Synchronous != null) { o["framePacing"] = Synchronous.InspectFramePacing(); o["presentObservation"] = Synchronous.Observation(); }
         foreach (var (k, v) in extra) o[k] = v;
         return J.Write(o);
     }
