@@ -32,6 +32,7 @@ public sealed unsafe partial class SharedGpuPresenter:IDisposable
     private readonly bool _presentWaitRequested;
     private bool _presentWaitAvailable;
     private ulong _lastPresentId;
+    private long _lastPresentQueuedTicks;
     private long _presentWaitCompleted,_presentWaitTimeouts;
     private long _presentFenceWaits,_presentFenceCompletions,_queuedPresents,_lastCompletedSequence;
     private int _lastCompletedSlot=-1,_presentCursor,_pipelinedContextCount,_peakPendingPresents;
@@ -447,7 +448,7 @@ public sealed unsafe partial class SharedGpuPresenter:IDisposable
         VkSemaphore rendered=context.Rendered;SwapchainKHR swapchain=_swapchain;Fence presentFence=context.Fence;SharedGpuNative.Check(_vk.ResetFences(_device,1,in presentFence),"PresenterPresentFenceReset");ulong presentId=_presentWaitAvailable?checked(_lastPresentId+1):0;var presentIdInfo=new PresentIdKHR{SType=StructureType.PresentIDKhr,SwapchainCount=1,PPresentIds=&presentId};var presentFenceInfo=new SwapchainPresentFenceInfoKHR{SType=StructureType.SwapchainPresentFenceInfoKhr,PNext=_presentWaitAvailable?&presentIdInfo:null,SwapchainCount=1,PFences=&presentFence};
         PresentModeKHR currentMode=_dynamicPresentModes?SelectPresentMode(_presentMode,_compatiblePresentModes,_connection.DeviceUuid,_connection.DriverUuid):default;
         var presentModeInfo=new SwapchainPresentModeInfoKHR{SType=StructureType.SwapchainPresentModeInfoKhr,PNext=&presentFenceInfo,SwapchainCount=1,PPresentModes=&currentMode};
-        var present=new PresentInfoKHR{SType=StructureType.PresentInfoKhr,PNext=_dynamicPresentModes?(void*)&presentModeInfo:&presentFenceInfo,WaitSemaphoreCount=1,PWaitSemaphores=&rendered,SwapchainCount=1,PSwapchains=&swapchain,PImageIndices=&imageIndex};var presentFn=(delegate* unmanaged<Queue,PresentInfoKHR*,Result>)(_queuePresent != 0 ? _queuePresent : _queuePresent = SharedGpuNative.DeviceProc(_vk,_device,"vkQueuePresentKHR"));Result result=presentFn(_queue,&present);if(_presentWaitAvailable&&result is Result.Success or Result.SuboptimalKhr)_lastPresentId=presentId;long presentReturned=FrameTimingClock();ProfileMark("queue-present-call");
+        var present=new PresentInfoKHR{SType=StructureType.PresentInfoKhr,PNext=_dynamicPresentModes?(void*)&presentModeInfo:&presentFenceInfo,WaitSemaphoreCount=1,PWaitSemaphores=&rendered,SwapchainCount=1,PSwapchains=&swapchain,PImageIndices=&imageIndex};var presentFn=(delegate* unmanaged<Queue,PresentInfoKHR*,Result>)(_queuePresent != 0 ? _queuePresent : _queuePresent = SharedGpuNative.DeviceProc(_vk,_device,"vkQueuePresentKHR"));Result result=presentFn(_queue,&present);if(_presentWaitAvailable&&result is Result.Success or Result.SuboptimalKhr){_lastPresentId=presentId;_lastPresentQueuedTicks=System.Diagnostics.Stopwatch.GetTimestamp();}long presentReturned=FrameTimingClock();ProfileMark("queue-present-call");
         LatchFatalPresentFailure(result); // OOM may leave Rendered signalled and unconsumed; this owner can only be disposed.
         context.Pending=result is not(Result.ErrorOutOfHostMemory or Result.ErrorOutOfDeviceMemory or Result.ErrorDeviceLost);context.Countable=result is Result.Success or Result.SuboptimalKhr;context.ConnectionId=frame.ConnectionId;context.Sequence=frame.Sequence;context.SourceSlot=frame.Slot;context.ImageIndex=imageIndex;context.PresentResult=result;if(context.Countable)_queuedPresents++;
         int pending=0;foreach(var c in _presentContexts)if(c.Pending)pending++;_peakPendingPresents=Math.Max(_peakPendingPresents,pending);
@@ -463,6 +464,7 @@ public sealed unsafe partial class SharedGpuPresenter:IDisposable
         if ((!requirePresent || !presentOutOfDate) && (presentOutOfDate || result == Result.SuboptimalKhr || acquired == Result.SuboptimalKhr))
             Resize(_connection.Width,_connection.Height);
         ProfileMark("present-result");ProfileFinish(frame);if(_frameTimingEnabled)_lastFrameTiming=new(frame.Sequence,timingStart,contextReady,imageAcquired,recorded,submitted,presentReturned,copyFenceObserved,retirementChecked,FrameTimingClock(),System.Diagnostics.Stopwatch.Frequency);
+        if(PresentTrace is not null){TracePresentFrame(frame.Sequence,presentId,acquired,result);TracePollPresents();}
         }
         catch
         {
@@ -515,8 +517,19 @@ public sealed unsafe partial class SharedGpuPresenter:IDisposable
     {
         Own();if(!_presentWaitAvailable||_lastPresentId==0)return;
         var fn=(delegate* unmanaged<Device,SwapchainKHR,ulong,ulong,Result>)SharedGpuNative.DeviceProc(_vk,_device,"vkWaitForPresentKHR");
-        Result result=fn(_device,_swapchain,_lastPresentId,16_666_667);
+        TracePollPresents();long traceStart=PresentTrace is null?0:System.Diagnostics.Stopwatch.GetTimestamp();
+        Result result=fn(_device,_swapchain,_lastPresentId,PresentWaitTimeoutNs());
+        if(PresentTrace is not null)TracePresentWait(traceStart,System.Diagnostics.Stopwatch.GetTimestamp(),_lastPresentId,result);
         HandlePresentWaitResult(result);
+    }
+    // The deadline counts from when the awaited Present was queued, not from this call: 1.5 refresh periods at 60 Hz.
+    // A paced frame is queued just after the previous one is shown and is shown about one period later (measured
+    // 16.5 ms median, 17.9 ms p95), so a 16.67 ms wait from the call timed out on the jitter (J7 step 7).
+    private const long PresentWaitDeadlineNs=25_000_000;
+    internal ulong PresentWaitTimeoutNs()
+    {
+        long elapsedNs=(long)((System.Diagnostics.Stopwatch.GetTimestamp()-_lastPresentQueuedTicks)*(1e9/System.Diagnostics.Stopwatch.Frequency));
+        return (ulong)Math.Clamp(PresentWaitDeadlineNs-elapsedNs,0,PresentWaitDeadlineNs);
     }
     // The probe injects result codes here to exercise swapchain recreation on a real device.
     internal void HandlePresentWaitResult(Result result)
@@ -547,10 +560,10 @@ public sealed unsafe partial class SharedGpuPresenter:IDisposable
     public SharedGpuResources Resources()=>new(_created+(_dxgi?.Created??0),_destroyed+(_dxgi?.Released??0),_created+(_dxgi?.Created??0)-_destroyed-(_dxgi?.Released??0),_allocation,_peakAllocation,_submitted,_completed,_presents,_opened,_closed,_deviceDestroyed,_idleResult);
     public SharedGpuPresentObservation Observation()
     {int pending=0;foreach(var c in _presentContexts)if(c.Pending)pending++;return new(_extent.Width,_extent.Height,_presents,_lastSequence,_lastSlot,0,0,_connection.DeviceUuid,_connection.DriverUuid,_presentMode.ToString().ToUpperInvariant()){PresentFenceExtension=_maintenanceExtension,PresentFenceWaits=_presentFenceWaits,PresentFenceCompletions=_presentFenceCompletions,QueuedPresentCount=_queuedPresents,PendingPresentCount=pending,PresentContextCount=_presentContexts.Count,PeakPendingPresentCount=_peakPendingPresents,LastCompletedSequence=_lastCompletedSequence,LastCompletedSlot=_lastCompletedSlot,PresentationMode=_lastPresentationPipelined?"pipelined-present-synchronous-draw":"synchronous",PresentWaitStatus=!_presentWaitRequested?"disabled":_presentWaitAvailable?"available":"unavailable",PresentWaitCompleted=_presentWaitCompleted,PresentWaitTimeouts=_presentWaitTimeouts,SwapchainImageCount=_swapImages.Length};}
-    private void DestroySwapchain(){if(_swapchain.Handle!=0){DrainPresentContexts();var destroy=(delegate* unmanaged<Device,SwapchainKHR,AllocationCallbacks*,void>)SharedGpuNative.DeviceProc(_vk,_device,"vkDestroySwapchainKHR");destroy(_device,_swapchain,null);Destroyed();_swapchain=default;_lastPresentId=0;_swapImages=[];_swapInitialized=[];}}
+    private void DestroySwapchain(){if(_swapchain.Handle!=0){DrainPresentContexts();var destroy=(delegate* unmanaged<Device,SwapchainKHR,AllocationCallbacks*,void>)SharedGpuNative.DeviceProc(_vk,_device,"vkDestroySwapchainKHR");destroy(_device,_swapchain,null);Destroyed();_swapchain=default;TraceMark("swapchain-destroyed",System.Diagnostics.Stopwatch.GetTimestamp(),(long)_lastPresentId);_lastPresentId=0;_presentTraceDoneId=0;_swapImages=[];_swapInitialized=[];}}
     public void Dispose()
     {
-        if(_disposed)return;if(Environment.CurrentManagedThreadId!=_ownerThread)throw new RenderContractException("GPU_SHARED_PRESENT_THREAD");_disposed=true;ClosePending();if(_device.Handle!=0)
+        if(_disposed)return;if(Environment.CurrentManagedThreadId!=_ownerThread)throw new RenderContractException("GPU_SHARED_PRESENT_THREAD");_disposed=true;FlushPresentTrace();ClosePending();if(_device.Handle!=0)
         {
             Result idle=_vk.DeviceWaitIdle(_device);_idleResult=(int)idle;if(idle!=Result.Success&&idle!=Result.ErrorDeviceLost)throw new InvalidOperationException("GPU_SHARED_TEARDOWN_UNSAFE: "+idle);if(idle==Result.Success){_completed=_submitted;DrainPresentContexts();}else foreach(var context in _presentContexts)context.Pending=false;_dxgi?.Dispose();DestroySwapchain();if(_acquired.Handle!=0){_vk.DestroySemaphore(_device,_acquired,null);Destroyed();}foreach(var context in _presentContexts)DestroyPresentContext(context);if(_fence.Handle!=0){_vk.DestroyFence(_device,_fence,null);Destroyed();}if(_pool.Handle!=0){_vk.DestroyCommandPool(_device,_pool,null);Destroyed();}if(_diagnosticBuffer.Handle!=0){_vk.DestroyBuffer(_device,_diagnosticBuffer,null);Destroyed();}if(_diagnosticMemory.Handle!=0){_vk.FreeMemory(_device,_diagnosticMemory,null);Destroyed();_allocation-=(long)_diagnosticAllocation;}
             if(_preparedConnection is{} prepared){DestroyConnectionSlots(prepared.Slots);_preparedConnection=null;}DestroyConnectionSlots(_slots);if(!_borrowedDevice){_vk.DestroyDevice(_device,null);Destroyed();_deviceDestroyed=true;}
