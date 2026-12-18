@@ -1,0 +1,82 @@
+namespace Engine.Simulation.Fast;
+
+/// <summary>
+/// The worker threads of one world: threads - 1 dedicated threads plus the calling thread take chunk numbers from one
+/// counter. Which thread runs a chunk does not matter: a chunk writes only its own rows and its own per-chunk slots, and
+/// everything that combines chunks (commands, clamp counts, a system's Finish) does so in chunk order afterwards. So the
+/// result has the same bits for every thread count and every schedule (spec/ecs-fast-path-v1.md section 4).
+/// No allocation per run.
+/// </summary>
+internal sealed class FastJobs : IDisposable
+{
+    private readonly Thread[] workers;
+    private readonly ManualResetEventSlim[] go;
+    private readonly ManualResetEventSlim done = new(false);
+    private FastWorld? world;
+    private int system, chunkCount, nextChunk, pending;
+    private volatile bool stopping;
+    private Exception? crash;
+
+    public FastJobs(int threads)
+    {
+        Threads = threads;
+        workers = new Thread[threads - 1];
+        go = new ManualResetEventSlim[threads - 1];
+        for (int i = 0; i < workers.Length; i++)
+        {
+            go[i] = new ManualResetEventSlim(false);
+            int index = i;
+            workers[i] = new Thread(() => Loop(index)) { IsBackground = true, Name = "fast-ecs-" + (index + 1) };
+            workers[i].Start();
+        }
+    }
+
+    public int Threads { get; }
+
+    public void Run(FastWorld w, int sys, int chunks)
+    {
+        if (workers.Length == 0 || chunks <= 1)
+        {
+            for (int i = 0; i < chunks; i++) w.RunChunk(sys, i);
+            return;
+        }
+        world = w; system = sys; chunkCount = chunks; nextChunk = 0;
+        pending = workers.Length;
+        done.Reset();
+        for (int i = 0; i < go.Length; i++) go[i].Set();
+        try { Work(); }
+        finally { done.Wait(); world = null; }
+        var e = Interlocked.Exchange(ref crash, null);
+        if (e is not null) throw new InvalidOperationException("fast ECS worker failed outside a system", e);
+    }
+
+    private void Work()
+    {
+        var w = world!;
+        int sys = system, n = chunkCount;
+        for (int i = Interlocked.Increment(ref nextChunk) - 1; i < n; i = Interlocked.Increment(ref nextChunk) - 1) w.RunChunk(sys, i);
+    }
+
+    private void Loop(int index)
+    {
+        var signal = go[index];
+        while (true)
+        {
+            signal.Wait();
+            signal.Reset();
+            if (stopping) return;
+            try { Work(); }
+            catch (Exception e) { Interlocked.CompareExchange(ref crash, e, null); }
+            finally { if (Interlocked.Decrement(ref pending) == 0) done.Set(); }
+        }
+    }
+
+    public void Dispose()
+    {
+        stopping = true;
+        foreach (var g in go) g.Set();
+        foreach (var t in workers) t.Join();
+        foreach (var g in go) g.Dispose();
+        done.Dispose();
+    }
+}
