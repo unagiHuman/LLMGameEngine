@@ -213,6 +213,8 @@ internal static class EcsSample
          EcsRenderKind.WhereField(3, "chrome", new(FallingBoxes.LookId, FallingBoxes.LookKind), 3, 512)],
         [("select", 2)]);
 
+    // ecs-e2 <directory> --floor [--floor-grid] --ticks 600 --fps 64
+    // The grid control separates every rotating box from its neighbours.
     internal static int E2(string[] all)
     {
         var args = Program.Positional(all);
@@ -220,14 +222,18 @@ internal static class EcsSample
         string replay = null; int fps = 60, ticks = 600;
         for (int k = 0; k < all.Length - 1; k++) { if (all[k] == "--replay") replay = all[k + 1]; if (all[k] == "--fps") fps = int.Parse(all[k + 1]); if (all[k] == "--ticks") ticks = int.Parse(all[k + 1]); }
         var recorded = replay != null ? FallingBoxes.ReadRequests(replay) : null;
-        var game = new FallingBoxes();
+        bool grid = all.Contains("--floor-grid");
+        bool floor = grid || all.Contains("--floor");
+        var game = floor ? new FallingBoxes(40, 75, long.MaxValue, 3000, true, grid) : new FallingBoxes();
+        using var timings = floor ? new StreamWriter(Path.Combine(dir, "floor.csv")) { AutoFlush = true } : null;
+        timings?.WriteLine("tick,count,stepMs,clamps,clampedBodies,peakOmegaRaw,minBottomRaw,maxAbsVyRaw");
         var bridge = E2Bridge(game);
         bridge.Rebuild(game.Session.World);
-        var o = SessionOptions.Parse(all, new() { Entry = "ecs-entry.js", Width = 1280, Height = 720, Globals = g => { g["ecsScene"] = "e2"; Expose(g, bridge); } });
+        var o = SessionOptions.Parse(all, new() { Entry = "ecs-entry.js", Width = 1280, Height = 720, Visible = floor, Globals = g => { g["ecsScene"] = "e2"; if (grid) g["ecsFloorGrid"] = true; Expose(g, bridge); } });
         var hashes = new List<string>(); var log = new List<EcsBridgeRequest>(); var verify = new List<Dictionary<string, object>>();
         var shots = new Dictionary<string, object>(); Dictionary<string, object> pick = null;
         var applyAlloc = new List<long>(); var writeAlloc = new List<long>();
-        int[] verifyAt = [60, 200, 300, 480, 545, ticks]; int[] shotAt = [150, 300];
+        int[] verifyAt = [60, 200, 300, 480, 545, ticks]; int[] shotAt = floor ? [300] : [150, 300];
         using (var s = new ThreeJsSession(o))
         {
             int frame = 0;
@@ -252,7 +258,24 @@ internal static class EcsSample
                     reqs.Clear();
                     if (recorded != null) reqs.AddRange(recorded.Where(r => r.Tick == game.Tick + 1));
                     else { bridge.TakeRequests(game.Tick + 1, reqs); log.AddRange(reqs); }
+                    long started = floor ? Stopwatch.GetTimestamp() : 0;
                     var ch = game.Step(reqs);
+                    if (floor)
+                    {
+                        double elapsed = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+                        var world = game.Session.Physics;
+                        var stats = world.LastStatistics;
+                        long min = long.MaxValue, speed = 0;
+                        foreach (var b in world.Bodies)
+                        {
+                            if (b.IsStatic) continue;
+                            min = Math.Min(min, RigidCollision.Bounds(b.State).Min.YRaw);
+                            speed = Math.Max(speed, Math.Abs(b.State.Velocity.YRaw));
+                        }
+                        timings.WriteLine(FormattableString.Invariant($"{game.Tick},{game.BodyCount},{elapsed:F5},{stats.AngularClampCount},{stats.AngularClampedBodyCount},{stats.MaximumPreClampAngularSpeedRaw},{min},{speed}"));
+                        if (min < -(7L << 31) - RigidContactWorld.MaximumResidualRaw || game.BodyCount != Math.Min(3000L, game.Tick * 40))
+                            throw new InvalidOperationException("Floor diagnostic lost support or a box.");
+                    }
                     long a0 = GC.GetAllocatedBytesForCurrentThread(); bridge.Apply(ch); applyAlloc.Add(GC.GetAllocatedBytesForCurrentThread() - a0);
                     hashes.Add(game.Tick + " " + game.SaveHash());
                     if (verifyAt.Contains((int)game.Tick)) check = true;
@@ -476,14 +499,18 @@ internal sealed class FallingBoxes
     public long Spawned { get; private set; }
     public long Destroyed { get; private set; }
 
-    public FallingBoxes(int perTick = 40, long spawnUntil = 480, long clearAt = 540, int maxBodies = 4000)
+    private readonly bool floorGrid;
+    public FallingBoxes(int perTick = 40, long spawnUntil = 480, long clearAt = 540, int maxBodies = 4000,
+        bool floor = false, bool floorGrid = false)
     {
         this.perTick = perTick; this.spawnUntil = spawnUntil; this.clearAt = clearAt; this.maxBodies = maxBodies;
-        // The session needs one body at the start: a static sentinel far below (like LargeMutableScene). The boxes never
-        // touch anything: with contacts (a floor, piles) this physics stops at RIGID_ANGULAR_SPEED or DYNAMICS_CONTACT_RESIDUAL.
+        this.floorGrid = floorGrid;
+        // The ordinary pit keeps its original sentinel and birth/death schedule.
         var sentinel = new ContactBody(new FreeRigidBody(new(1, RigidShape.Sphere, S, new(S / 2, 0, 0)), new(0, -1000 * S, 0), default, PhysicsQuaternion.Identity, default), IsStatic: true);
-        var world = new RigidDynamicsWorld([sentinel], null, settings: new(new(0, -5 * S, 0), 0, 0, WarmStart: false), scaleProfile: RigidWorldScaleProfile.Test4096);
-        Session = new MutableRigidSession(world, [new PhysicsEntityBinding(EntityId.Parse("e2000000-0000-4000-9000-000000000001"), 1)], [LookSchema], seed: 5);
+        var world = new RigidDynamicsWorld([sentinel], floor ? [new RigidPlane(2, PhysicsVector3.UnitY, -7 * S / 2)] : null, settings: new(new(0, -5 * S, 0), 0, 0, WarmStart: false), scaleProfile: RigidWorldScaleProfile.Test4096);
+        var bindings = new List<PhysicsEntityBinding> { new(EntityId.Parse("e2000000-0000-4000-9000-000000000001"), 1) };
+        if (floor) bindings.Add(new(EntityId.Parse("e2000000-0000-4000-9000-000000000002"), 2));
+        Session = new MutableRigidSession(world, bindings, [LookSchema], seed: 5);
     }
     private static ulong Mix(ulong z) { z += 0x9E3779B97F4A7C15; z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9; z = (z ^ (z >> 27)) * 0x94D049BB133111EB; return z ^ (z >> 31); }
 
@@ -507,9 +534,10 @@ internal sealed class FallingBoxes
             {
                 ulong h = Mix((ulong)tick * 64 + (ulong)i), ordinal = (ulong)tick * 64 + (ulong)i + 16;
                 // 1 m cells of a 24 x 24 m area, visited with a stride, so the births of a tick spread over the pit.
-                long cell = ((tick * perTick + i) * 337) % 576;
-                long x = (cell % 24 - 12) * S + S / 2 + (long)((h & 0xFFFF) * (ulong)(S / 5) >> 16) - S / 10;
-                long z = (cell / 24 - 12) * S + S / 2 + (long)(((h >> 16) & 0xFFFF) * (ulong)(S / 5) >> 16) - S / 10;
+                int side = floorGrid ? 56 : 24;
+                long cell = ((tick * perTick + i) * 337) % (side * side);
+                long x = (cell % side - side / 2) * S + S / 2 + (long)((h & 0xFFFF) * (ulong)(S / 5) >> 16) - S / 10;
+                long z = (cell / side - side / 2) * S + S / 2 + (long)(((h >> 16) & 0xFFFF) * (ulong)(S / 5) >> 16) - S / 10;
                 long y = 5 * S + (long)(((h >> 32) & 0xFFFF) * (ulong)(S / 2) >> 16);
                 long lx = ((long)((h >> 48) & 0xFF) - 128) * (S / 1280), lz = ((long)((h >> 40) & 0xFF) - 128) * (S / 1280);
                 long kind = ordinal % 50 == 0 ? 3 : (long)((h >> 58) & 1);

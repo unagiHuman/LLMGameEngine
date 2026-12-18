@@ -40,15 +40,20 @@ if (which === 'e1') {
   scene.background = new THREE.Color(0x9fb6cc);
   scene.fog = new THREE.Fog(0x9fb6cc, 40, 90);
   camera.position.set(0, 17, 27); camera.lookAt(0, -0.5, 0);
+  const wideFloor = globalThis.ecsFloorGrid === true;
+  if (wideFloor) {
+    camera.position.set(0, 37, 58); camera.lookAt(0, -2, 0);
+    scene.fog = new THREE.Fog(0x9fb6cc, 76, 130);
+  }
   // A pit (24 m square) with a dark surface at y = -3.5: boxes are destroyed in C# below y = -4.
   const ground = new THREE.MeshStandardMaterial({color: 0x6f7b68, roughness: 0.95}), wall = new THREE.MeshStandardMaterial({color: 0x4a4f55, roughness: 0.9});
-  for (const [x, z, w, d] of [[0, -20, 64, 16], [0, 20, 64, 16], [-20, 0, 16, 24], [20, 0, 16, 24]]) {
+  if (!wideFloor) for (const [x, z, w, d] of [[0, -20, 64, 16], [0, 20, 64, 16], [-20, 0, 16, 24], [20, 0, 16, 24]]) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.5, d), ground); m.position.set(x, -0.25, z); scene.add(m);
   }
-  for (const [x, z, w, d] of [[0, -12.1, 24.4, 0.2], [0, 12.1, 24.4, 0.2], [-12.1, 0, 0.2, 24], [12.1, 0, 0.2, 24]]) {
+  if (!wideFloor) for (const [x, z, w, d] of [[0, -12.1, 24.4, 0.2], [0, 12.1, 24.4, 0.2], [-12.1, 0, 0.2, 24], [12.1, 0, 0.2, 24]]) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, 3.5, d), wall); m.position.set(x, -1.75, z); scene.add(m);
   }
-  const surface = new THREE.Mesh(new THREE.PlaneGeometry(24, 24), new THREE.MeshStandardMaterial({color: 0x10202c, roughness: 0.3, metalness: 0.2}));
+  const surface = new THREE.Mesh(new THREE.PlaneGeometry(wideFloor ? 56 : 24, wideFloor ? 56 : 24), new THREE.MeshStandardMaterial({color: 0x10202c, roughness: 0.3, metalness: 0.2}));
   surface.rotation.x = -Math.PI / 2; surface.position.y = -3.5; scene.add(surface);
   const cube = new THREE.BoxGeometry(0.4, 0.4, 0.4);
   const mats = [0xe07a2f, 0x2f7de0, 0xffd21f].map((c, i) => new THREE.MeshStandardMaterial({color: c, roughness: 0.55, emissive: i === 2 ? 0x664400 : 0x000000}));
