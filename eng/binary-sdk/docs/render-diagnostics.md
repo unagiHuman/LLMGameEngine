@@ -1324,3 +1324,15 @@ API: `Engine.Js.Ecs.Fast.FastRequest`, `Engine.Js.Ecs.Fast.FastRequestValue`, `E
 Guide: [ECS fast path](ecs-fast.md)
 
 Codes: ECS_BRIDGE_REQUEST_ARGS, ECS_BRIDGE_REQUEST_RANGE, ECS_BRIDGE_REQUEST_NOT_FINITE, ECS_BRIDGE_REQUEST_TYPE, ECS_BRIDGE_REQUEST_FORM, ECS_BRIDGE_REQUEST_OVERRUN
+
+## ECS fast path step overlap
+
+The world was read or changed while its `Step` ran on another thread (`JsGameOptions.Step`): `Write` of a bridge that never took a snapshot, `Snapshot()` called inside `Step`, or `Create` / `Destroy` / `Set` from another thread during the step. `ECS_BRIDGE_WRITE_THREADS`: `WriteThreads` outside 1..64.
+
+Fix: In `Step`, call `world.Step()` and then `bridge.Snapshot()` on the same thread; call `bridge.Sync()` in `AfterStep`, `bridge.Write(alpha)` in `BeforeFrame`, and put world changes (`TakeRequests` → `world.Set`) in `Tick` or `AfterStep`.
+
+API: `Engine.Js.Ecs.Fast.FastRenderBridge`, `Engine.Simulation.Fast.FastWorld`, `Engine.Js.Game.JsGameOptions`
+
+Guide: [ECS fast path](ecs-fast.md)
+
+Codes: ECS_BRIDGE_IN_STEP, ECS_FAST_IN_STEP, ECS_BRIDGE_WRITE_THREADS

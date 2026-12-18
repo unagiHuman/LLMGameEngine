@@ -82,6 +82,12 @@ public sealed partial class FastWorld : IDisposable
     public int Threads => jobs.Threads;
     public int LogCapacity => logCapacity;
     public FastStepStatistics LastStatistics { get; private set; }
+    /// <summary>J17b: true while <see cref="Step"/> runs (on any thread). A host that runs Step on another thread than the
+    /// one that draws (JsGameOptions.Step) reads the world only when this is false; FastRenderBridge.Write checks it.</summary>
+    public bool InStep => Volatile.Read(ref inStep);
+    /// <summary>J17b: managed bytes the world's worker threads allocated while running chunks, since the world was made
+    /// (the thread that calls Step is not counted: its caller measures it). For --stats; 0 in the steady state.</summary>
+    public long WorkerAllocatedBytes => jobs.AllocatedBytes;
 
     internal FastWorld(FastWorldBuilder b, int threads, int logCapacity)
     {
@@ -485,8 +491,8 @@ public sealed partial class FastWorld : IDisposable
     private void Enter()
     {
         ObjectDisposedException.ThrowIf(disposed, this);
-        if (inStep) throw new FastWorldException("ECS_FAST_IN_STEP", "the world is inside Step (a system may not call world methods; use the chunk)");
-        inStep = true;
+        if (inStep) throw new FastWorldException("ECS_FAST_IN_STEP", "the world is inside Step (a system may not call world methods; use the chunk. With JsGameOptions.Step, other threads wait for AfterStep)");
+        Volatile.Write(ref inStep, true);
     }
 
     public void Dispose()
