@@ -23,7 +23,10 @@ internal static unsafe partial class WindowsRgbaImageDecode
             {
                 byte* data = (byte*)pin.AddrOfPinnedObject();
                 Hr(((delegate* unmanaged[Stdcall]<nint, byte*, uint, int>)Vtable(stream)[16])(stream, data, (uint)owned.Length));
-                Hr(((delegate* unmanaged[Stdcall]<nint, nint, Guid*, uint, nint*, int>)Vtable(factory)[4])(factory, stream, null, 1, &decoder));
+                // WICDecodeMetadataCacheOnDemand (0): only the pixels are read here. With CacheOnLoad (1) WIC parses every metadata
+                // block first and refuses a JPEG whose Photoshop APP13 resource has an odd size without its pad byte
+                // (E_INVALIDARG), a file browsers show (J16c: Poly Haven coast_sand_rocks_02).
+                Hr(((delegate* unmanaged[Stdcall]<nint, nint, Guid*, uint, nint*, int>)Vtable(factory)[4])(factory, stream, null, 0, &decoder));
                 uint frames = 0;
                 Hr(((delegate* unmanaged[Stdcall]<nint, uint*, int>)Vtable(decoder)[12])(decoder, &frames));
                 if (frames != 1) throw new RenderContractException("IMAGE_FRAMES", "A texture is a single image.");

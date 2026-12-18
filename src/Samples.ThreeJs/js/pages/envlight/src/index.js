@@ -12,7 +12,10 @@
 //         WebGL starts a new depth attachment at 1.0, so the quad shows for Z <= 1 (LessEqual)
 //   &at=N   make the environment (or the rt) at frame N instead of at load (diagnosis only)
 //   ?stage=image            J16c: textures from <img> (TextureLoader): img/ramp.jpg (RGB, sRGB, magnified and minified with
-//         mipmaps), img/wheel.png (RGBA, alpha blended over a colour; flipY true and false). ready once both have loaded
+//         mipmaps), img/wheel.png (RGBA, alpha blended over a colour; flipY true and false), img/app13.jpg (a JPEG with a
+//         Photoshop APP13 block whose odd-sized resource has no pad byte: Chrome shows it, WIC's metadata reader refused it)
+//         drawn by a RawShaderMaterial in GLSL ES 1.00 (no #version: attribute, varying, texture2D, gl_FragColor; as
+//         three's OutputPass) and by a MeshBasicMaterial. ready once all three have loaded
 import * as THREE from 'three';
 
 const q = new URLSearchParams(location.search);
@@ -122,6 +125,17 @@ if (stage === 'scene') {
     put(t, 640 * s, 40 * s, 64 * s, 64 * s, {transparent: true});        // minified with alpha
     info.wheel = [t.image.width, t.image.height]; info.loaded++;
   });
+  loader.load(new URL('./img/app13.jpg', import.meta.url).href, t => {
+    const raw = new THREE.RawShaderMaterial({uniforms: {tDiffuse: {value: t}},
+      vertexShader: 'precision highp float;\nuniform mat4 modelViewMatrix;\nuniform mat4 projectionMatrix;\nattribute vec3 position;\nattribute vec2 uv;\n' +
+        'varying vec2 vUv;\nvoid main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: 'precision highp float;\nuniform sampler2D tDiffuse;\nvarying vec2 vUv;\n' +
+        'void main() { vec4 c = texture2D(tDiffuse, vUv); gl_FragColor = vec4(c.bgr, 1.0); }'});
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(256 * s, 256 * s), raw);
+    m.position.set((760 + 128) * s, (40 + 128) * s, 0); scene.add(m);           // GLSL ES 1.00, channels swapped
+    put(t, 1040 * s, 40 * s, 192 * s, 192 * s);                               // the same image through MeshBasicMaterial
+    info.app13 = [t.image.width, t.image.height]; info.loaded++;
+  });
 } else if (stage === 'source') {
   scene.add(room());
   camera.fov = 90; camera.aspect = W / H; camera.updateProjectionMatrix(); camera.position.set(0, 0, 0); camera.lookAt(1, 0.3, 0.6);
@@ -133,7 +147,7 @@ let frames = 0;
 function frame() {
   if (envTex.draw && at > 0 && frames === at) envTex.draw();
   renderer.render(scene, camera);
-  if (frames >= at + 3 && (stage !== 'image' || info.loaded === 2)) window.ready = true;
+  if (frames >= at + 3 && (stage !== 'image' || info.loaded === 3)) window.ready = true;
   ++frames;
   requestAnimationFrame(frame);
 }
