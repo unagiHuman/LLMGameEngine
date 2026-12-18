@@ -67,7 +67,7 @@ SoftStep と同じ float32＋機種をまたぐ決定論の規則（`spec/physic
    - 容量を超える生成は落として数える（`CreatesDropped`）。
    - 構造の変更（生成・破棄・行の移動）は表ごとの log の環に入る。
 
-**確保**：定常状態で 1 tick 0 B。区切りの数が増えた時だけ、命令の buffer を広げる。worker の待ちの kernel event は Build の時に作る。
+**確保**：定常状態で 1 tick 0 B。区切りの数が増えた時だけ、命令の buffer を広げる。worker の合図は kernel の event（AutoResetEvent）。ManualResetEventSlim の managed lock は、NativeAOT で初めて待ちに入る競合の時に確保する。
 
 **捨てる時**（旧状態を保つ）：
 

@@ -27,7 +27,7 @@ internal static class Program
             {
                 "boids" => Boids(args),
                 "selftest" => SelfTests.Run(Option(args, "--out") ?? throw new ArgumentException("--out")),
-                "example" => Example.Run(),
+                "example" => Example.Run(args.Contains("--describe")),
                 _ => Usage(),
             };
         }

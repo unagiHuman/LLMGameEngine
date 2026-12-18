@@ -6,7 +6,7 @@ namespace Engine.Simulation.Fast.Probe;
 /// centre, on 4 threads, 64 ticks. Same code, same bits on 1 thread.</summary>
 internal static class Example
 {
-    internal static int Run()
+    internal static int Run(bool describe)
     {
         var b = new FastWorldBuilder();
         var bee = b.Table("bee", 10_000);
@@ -22,6 +22,7 @@ internal static class Example
         }
         for (int tick = 0; tick < 64; tick++) world.Step();
         Console.WriteLine($"tick {world.Tick}, bee 0 at ({world.Current(px)[0]}, {world.Current(py)[0]}), save {world.Save().Length} bytes");
+        if (describe) Console.WriteLine(world.Describe());   // the diagnostic entry: tables, columns, systems, tick, statistics
         return 0;
     }
 

@@ -34,7 +34,7 @@ internal static class SelfTests
         SaveLoad();
         Threads();
         Allocation();
-        Check("example runs", Example.Run() == 0);
+        Check("example runs", Example.Run(false) == 0);
         string text = $"runtime {Program.Runtime()} {System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription}\n" + string.Join('\n', Lines) + $"\n{Lines.Count - failures} passed, {failures} failed\n";
         File.WriteAllText(Path.Combine(output, $"selftest-{Program.Runtime()}.txt"), text);
         Console.Write(text);
