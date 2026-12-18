@@ -29,10 +29,23 @@ public static partial class THREE
         private ThreeDraw[] cookDraws = [];
         private int cookMain;
         private string[] intermediatePasses = [];
-        private (ShaderMaterial Material, string Name, Texture Texture)[] samplerSlots = [];
+        /// <summary>A cooked sampler binding. <c>Draw</c> is the Cook draw of a per-call quad (see QuadCall), or -1 for the material's binding.</summary>
+        private readonly record struct SamplerSlot(ShaderMaterial Material, string Name, Texture Texture, int Draw);
+        private SamplerSlot[] samplerSlots = [];
+
+        private Texture SlotValue(in SamplerSlot slot)
+            => slot.Draw < 0 ? slot.Material.SamplerValue(slot.Name) : quadCalls![slot.Draw]!.Sampler(slot.Name);
         private List<ThreeDraw> previousCommands = [];
         private bool frameRejected;
+        private string? frameRejectionReason;
         private long drawPlanBytes;
+        /// <summary>
+        /// The contract message (code first) that rejected this frame's draws, or null when the frame was accepted.
+        /// A rejected frame keeps showing the last accepted frame; hosts report it (GAME_RENDER_REJECTED).
+        /// </summary>
+        public string? frameRejection => frameRejected ? frameRejectionReason : null;
+        /// <summary>Frames rejected since the renderer was created. Each kept the last accepted frame on screen.</summary>
+        public long rejectedFrames { get; private set; }
         public long threeReplans { get; private set; }
         public long threePlanCacheHits { get; private set; }
         public double threeLastReplanMilliseconds { get; private set; }
@@ -49,7 +62,15 @@ public static partial class THREE
                 .Concat(optionalColors.Select(variant => variant.Id)).ToArray();
             var materials = recipeOrder.Select(recipe => recipe.Material).Concat(cookedQuads)
                 .Concat(optionalColors.Select(variant => variant.Material)).Distinct();
-            samplerSlots = materials.SelectMany(material => material.Samplers.Select(pair => (material, pair.Key, pair.Value))).ToArray();
+            InitializeQuadCalls();
+            var perCall = quadCalls is { } calls
+                ? calls.Select((call, index) => (call, index)).Where(entry => entry.call is not null).ToArray()
+                : [];
+            samplerSlots = materials.Where(material => !perCall.Any(entry => entry.call!.Material == material))
+                .SelectMany(material => material.Samplers.Select(pair => new SamplerSlot(material, pair.Key, pair.Value, -1)))
+                .Concat(perCall.SelectMany(entry => entry.call!.Material.SamplerNames.Select(name =>
+                    new SamplerSlot(entry.call.Material, name, QuadSampler(cookDraws[entry.index], entry.call.Material, name), entry.index))))
+                .ToArray();
             FreezeTargetColorUsage();
             var color = composer is not null ? ComposerSchedule() : optionalColors.Length == 0 ? null
                 : new RenderColorSchedule(optionalColors.Select(variant => variant.Id).ToArray(), []);
@@ -128,7 +149,9 @@ public static partial class THREE
                 var draw = cookDraws[i];
                 if (draw.Target is not { } target || draw.LoadsTarget || i == cookMain) continue;
                 var layout = TargetLayout.Capture(target);
-                if (target.texture.generateMipmaps && !(initialViewPasses && i < cookMain))
+                // WebGL2 discards the contents of a resized target. A held (undrawn) attachment
+                // would show texels of the old extent, so a resized target must be drawn first.
+                if ((target.texture.generateMipmaps || i < cookMain && draw.Material is not null) && !(initialViewPasses && i < cookMain))
                     foreach (var previous in previousCommands)
                         if (previous.CookIndex == i && previous.Layout is { } prior &&
                             (layout.Width, layout.Height) != (prior.Width, prior.Height))
@@ -159,10 +182,7 @@ public static partial class THREE
                     return false;
             }
             for (int i = 0; i < samplerSlots.Length; i++)
-            {
-                var (material, name, _) = samplerSlots[i];
-                if (SamplerState.Capture(CanonTexture(material.SamplerValue(name))) != plan.Samplers[i]) return false;
-            }
+                if (SamplerState.Capture(CanonTexture(SlotValue(samplerSlots[i]))) != plan.Samplers[i]) return false;
             return true;
         }
 
@@ -267,6 +287,8 @@ public static partial class THREE
                 acceptedCube = previousCube;
                 composerSelection = activePlan.ComposerPasses;
                 lastDiagnostic = error.Message;
+                frameRejectionReason = error.Message;
+                rejectedFrames++;
                 frameRejected = true;
                 if (error.Code is "THREE_PASS_NOT_COOKED" or "THREE_PASS_ORDER") throw;
                 return false;
@@ -430,8 +452,8 @@ public static partial class THREE
             var samplers = new SamplerState[samplerSlots.Length];
             for (int i = 0; i < samplers.Length; i++)
             {
-                var (material, name, original) = samplerSlots[i];
-                var texture = material.SamplerValue(name);
+                var (_, name, original, _) = samplerSlots[i];
+                var texture = SlotValue(samplerSlots[i]);
                 samplers[i] = SamplerState.Capture(CanonTexture(texture));
                 var source = sources[original];
                 if (source.Kind == SourceKind.View)
@@ -455,10 +477,10 @@ public static partial class THREE
             AddMipViewReaders(draws, main, postInputs);
             foreach (var draw in draws)
                 if (draw.Material is { } material)
-                    foreach (var (name, original) in material.Samplers)
-                        if (sources[original].Kind == SourceKind.View)
+                    foreach (var name in material.SamplerNames)
+                        if (CookSampler(CookCall(draw.CookIndex), material, name) is var original && sources[original].Kind == SourceKind.View)
                         {
-                            var texture = VersionedQuad(draw, name) ?? material.SamplerValue(name);
+                            var texture = VersionedQuad(draw, name) ?? DrawSampler(draw, material, name);
                             var source = RequireCompatibleView(original, texture, name);
                             bool fallback = !viewTargets.Contains(source.Id);
                             postInputs.Add(new(draw.Target is null ? "post" : draw.Id, name, source.Id, source.Plane)
@@ -479,21 +501,43 @@ public static partial class THREE
             for (int i = 0; i < draws.Length; ++i)
             {
                 var draw = draws[i];
+                bool numerical = i < main && draw.Material is not null;
                 if (i == main || draw.LoadsTarget || draw.Target is not { DepthOnly: false } target ||
-                    !(target.texture.generateMipmaps || i < main && draw.Scene is not null && target.texture.NeedsResolvedImage))
+                    !(target.texture.generateMipmaps || numerical || i < main && draw.Scene is not null && target.texture.NeedsResolvedImage))
                     continue;
                 var layout = draw.Layout!.Value;
                 var original = cookedTargets[target].Layout;
                 var expected = i > main ? postTargets[target].Resolve(viewport) : (original.Width, original.Height);
                 if ((layout.Width, layout.Height) == expected) continue;
+                // setSize on a numerical fullscreen target replaces its storage, like WebGL2 recreating the texture.
+                // The pass writes every texel before readers sample it. A previous-frame copy (ping-pong
+                // History) or an alternating chain would still need the old extent, so those keep their size.
+                if (numerical && !target.texture.generateMipmaps && KeepsPreviousFrame(draw, target))
+                    throw new RenderContractException("THREE_TARGET_RESIZE_HISTORY",
+                        $"{draw.Label}: resizing a numerical target whose earlier contents are read again (ping-pong pair or alternating chain) " +
+                        $"is not supported; it keeps its Cook size {original.Width}x{original.Height}. WebGL2 would restart the resized pair from zero. " +
+                        "Give the pair a size that does not follow the window.");
+                // A numerical MRT stores level zero through a "Full" copy only when it converts (HalfFloat or mips; see ThreePostModule).
+                bool converted = target.textures.Count > 1 && (!numerical || target.type == HalfFloatType || target.texture.generateMipmaps);
                 for (int plane = 0; plane < target.textures.Count; ++plane)
                 {
                     (sizes ??= []).Add(new("user-buffer-" + AttachmentId(draw.Id, plane), layout.Width, layout.Height));
-                    if (target.textures.Count > 1)
+                    if (converted)
                         sizes.Add(new("user-buffer-" + draw.Id + "Full" + plane, layout.Width, layout.Height));
                 }
             }
             return sizes is null ? color : (color ?? new RenderColorSchedule([], [])) with { TargetExtents = sizes.ToArray() };
+        }
+
+        private bool KeepsPreviousFrame(ThreeDraw draw, WebGLRenderTarget target)
+        {
+            if (pingPongCanon.ContainsKey(target) || pingPongs.Any(pair => pair.Written == target || pair.Partner == target) ||
+                iterations.Any(iteration => iteration.Includes(target)))
+                return true;
+            var writers = PreviousFrameWriters;
+            for (int plane = 0; plane < target.textures.Count; ++plane)
+                if (writers.Contains(AttachmentId(draw.Id, plane))) return true;
+            return false;
         }
 
         private static long CheckViewAttachmentBudget(string label, int width, int height, RenderViewColorFormat format, RenderMsaaSamples msaa, long remaining)
@@ -542,8 +586,7 @@ public static partial class THREE
                 while (expected < cookMain && cookDraws[expected].Material is null) expected++;
                 if (expected == cookMain || draw.Material != cookDraws[expected].Material || CanonTarget(draw.Target) != CanonTarget(cookDraws[expected].Target))
                     throw new RenderContractException("THREE_COLOR_PLAN_CHANGED", "Numerical fullscreen passes keep their cooked shader, target and order.");
-                if (draw.Layout != cookDraws[expected].Layout && draw.Target?.texture.generateMipmaps != true)
-                    throw new RenderContractException("THREE_TARGET_LAYOUT_CHANGED", "Numerical fullscreen targets keep their cooked dimensions.");
+                // setSize may change the extent (WithTargetExtents); the sampler and depth layout were checked in PrepareDrawPlan.
                 expected++;
             }
             while (expected < cookMain && cookDraws[expected].Material is null) expected++;
@@ -559,10 +602,14 @@ public static partial class THREE
                 {
                     var draw = draws[i];
                     var cooked = cookDraws[cookMain + i - main];
-                    if (draw.Material != cooked.Material || draw.Target != cooked.Target ||
-                        draw.Material is { } shader && shader.Samplers.Any(slot =>
-                            sources[slot.Value].Kind != SourceKind.View && shader.SamplerValue(slot.Key) != slot.Value))
+                    if (draw.Material != cooked.Material || draw.Target != cooked.Target)
                         throw new RenderContractException("THREE_COLOR_TARGET_CHAIN", "Keep the cooked shaders, targets and non-view sampler bindings in the fullscreen pass chain.");
+                    if (draw.Material is not { } shader) continue;
+                    // Compare each call's samplers with the binding Cook made for that call (WebGL reads them at the draw).
+                    foreach (var name in shader.SamplerNames)
+                        if (CookSampler(cooked, shader, name) is var bound && sources[bound].Kind != SourceKind.View && DrawSampler(draw, shader, name) != bound)
+                            throw new RenderContractException("THREE_COLOR_TARGET_CHAIN",
+                                $"Draw {i + 1} ({cooked.Id}) uniform '{name}': keep the cooked shaders, targets and non-view sampler bindings in the fullscreen pass chain.");
                 }
                 return optionalColors.Length == 0 ? null : new(optionalColors.Select(variant => variant.Id).ToArray(), []);
             }
@@ -581,16 +628,17 @@ public static partial class THREE
                     pass = draw.Id;
                     active.Add(pass);
                 }
-                foreach (var (name, original) in material.Samplers)
+                int cookedReader = pass == "post" ? cookDraws.Length - 1 : Array.FindIndex(cookDraws, item => item.Id == pass);
+                foreach (var name in material.SamplerNames)
                 {
+                    var original = cookedReader < 0 ? material.Samplers[name] : CookSampler(cookDraws[cookedReader], material, name);
                     var source = sources[original];
                     if (source.Kind is not (SourceKind.Main or SourceKind.ColorPass) || source.Plane != RenderViewPlane.Color) continue;
-                    if (material.SamplerValue(name) is not RenderTargetTexture texture ||
+                    if (DrawSampler(draw, material, name) is not RenderTargetTexture texture ||
                         !produced.TryGetValue(texture.Target, out string? producer))
                         throw new RenderContractException("THREE_SAMPLER_ORDER", $"Draw the color target for sampler '{name}' before reading it.");
                     if (texture.Layout != original.Layout) throw IncompatibleSampler(name);
                     // Compare with the producer the cooked pass samples, which is the latest earlier write of its target.
-                    int cookedReader = pass == "post" ? cookDraws.Length - 1 : Array.FindIndex(cookDraws, item => item.Id == pass);
                     var cookedSource = cookedReader < 0 ? source : LatestWrite(cookDraws, cookedReader, original, source);
                     if (producer != (cookedSource.Kind == SourceKind.Main ? null : cookedSource.Id)) routes.Add(new(pass, name, producer));
                 }

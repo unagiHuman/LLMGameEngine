@@ -45,6 +45,7 @@ public static partial class THREE
 
         private void SnapshotQuadSamplers(ShaderMaterial material)
         {
+            if (frozen) CaptureQuadCall(material);
             if (material.Samplers.Count == 0 || frozen && returnSteps is null && !pingPongQuads.Contains(material)) return;
             var values = new Texture[material.Samplers.Count];
             int index = 0;
@@ -239,22 +240,35 @@ public static partial class THREE
             return PreparePingPongSwap();
         }
 
+        private bool HeldChain(Iteration chain)
+        {
+            for (int j = chain.Start; j < chain.Start + chain.Count; j++)
+                if (!commands[j].Hold || commands[j].CookIndex != j) return false;
+            return true;
+        }
+
         private Action PreparePingPongSwap()
         {
-            var last = new WebGLRenderTarget[iterations.Count];
+            var last = new WebGLRenderTarget?[iterations.Count];
             for (int k = 0; k < iterations.Count; k++)
             {
                 var chain = iterations[k];
+                // A frame that skips the whole chain (a bake drawn once) keeps both targets, as WebGL does:
+                // readers keep the target written last. KeepSkippedTargets holds the Cook steps, whose
+                // last buffer holds that result, so the reader route follows the last accepted swap.
+                bool held = commands.Count == cookDraws.Length && HeldChain(chain);
                 if (commands.Count != cookDraws.Length || commands[chain.Start].Target is not { } first ||
-                    !chain.Includes(first) || first == chain.LastWrite)
+                    !chain.Includes(first) || !held && first == chain.LastWrite)
                     throw new RenderContractException("THREE_TARGET_SWAP", "Keep the declared iteration count and start by reading the last accepted result.");
-                bool flipped = first != chain.First;
+                var cookLast = cookDraws[chain.Start + chain.Count - 1].Target;
+                bool flipped = held ? chain.LastWrite is { } kept && kept != cookLast : first != chain.First;
                 WebGLRenderTarget? Expected(WebGLRenderTarget? target) => !flipped || !chain.Includes(target) ? target :
                     target == chain.First ? chain.Second : chain.First;
                 for (int j = 0; j < commands.Count; j++)
                 {
                     var actual = commands[j];
                     var cooked = cookDraws[j];
+                    if (held && j >= chain.Start && j < chain.Start + chain.Count) continue;
                     if ((chain.Includes(cooked.Target) || chain.Includes(actual.Target)) &&
                         (actual.Target != Expected(cooked.Target) || actual.Material != cooked.Material || actual.Layout != cooked.Layout))
                         throw new RenderContractException("THREE_TARGET_SWAP", $"Draw {j + 1}: keep the cooked ping-pong order and layout.");
@@ -274,7 +288,7 @@ public static partial class THREE
                     foreach (var (name, texture) in recipe.Material.Samplers)
                         if (chain.Includes(TextureTarget(texture)) && TextureTarget(recipe.Material.SamplerValue(name)) != Expected(TextureTarget(texture)))
                             throw IncompatibleSampler(name);
-                last[k] = commands[chain.Start + chain.Count - 1].Target!;
+                last[k] = held ? chain.LastWrite : commands[chain.Start + chain.Count - 1].Target!;
             }
             var writes = new WebGLRenderTarget?[pingPongs.Count];
             for (int k = 0; k < pingPongs.Count; k++)

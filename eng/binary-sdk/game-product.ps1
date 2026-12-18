@@ -51,7 +51,8 @@ function Assert-SkeletonFixedShaders([string]$Game, [string]$Sdk, [string]$Templ
             $adapterHash -cin @('5756E5E8BBE44EA6EDC716D35ACA0D828FE34D5F25F9D11EDEB791FFEBD3D49B',
                 'B9C9645F006C7FBADFE8D756ED08AEBE31B91581212117BB3C5A4EAB633DB656',
                 '915D61DB25EC7C5A4AF72B6D350031AB9E41CEC5C28D8C0D4781FF2A2C9646C9',
-                'BE573D844AA111BA5A0FA6D27F2B10F29F9F34D2D083440F027E65C7EBC324DE')
+                'BE573D844AA111BA5A0FA6D27F2B10F29F9F34D2D083440F027E65C7EBC324DE',
+                '499105A69FD9D5646BFC6F1697D6E3E340C202D5A2984C26CE37BD4CC1C3F70B')
     }
     foreach($file in $InputFiles){
         $relative=[IO.Path]::GetRelativePath($Game,$file.FullName).Replace('\','/')
@@ -120,6 +121,8 @@ function Assert-SkeletonFixedHost([string]$Game,[string]$Sdk,[string]$TemplateDi
         '399d62ef0dc107f855aff7c910045fb268400984e71d45044d8dea0ab7dd4840'='90a91e8cb63259ea58addaca5c3fe9a5acf5fe2766f50c19a0c4d439d2b47846'
         '6ce5e7f39f95378253d7f7f328d8a29e135b7292158d463c44b47f0914609da5'='ef674408dbbc73026e7bb04d27c7d99f951176e13fcca8e9d073a110ce4b4cf6'
         'de1ac0f36b3edcdb07e4c3e15219dd289720016adeb71977dbc773cc3eda71e7'='72c872eedcbe8160a54c39e051488fd638cea447c659d972174d11b6a6a0b2a0'
+        # Standard host before rejected-frame reporting (GAME_RENDER_REJECTED). Use the current development host for the command.
+        'daa0d7462a691a933a58633502fd2a97100d349c87e2a5b8c3265d0239a86e41'='cae383a0914ffa4684902142338c81ceeee8bf931f1b768b40fd3635376049fc'
     }
     $hostPair=@{}
     # The last host before allocation sampling needs the new development Program.
