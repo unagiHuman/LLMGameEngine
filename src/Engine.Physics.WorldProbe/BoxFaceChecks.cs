@@ -1,3 +1,4 @@
+#if BOX_FACE_CHECKS
 using System.Security.Cryptography;
 using System.Text.Json;
 using Engine.Core.Numerics.Prototypes;
@@ -26,6 +27,12 @@ internal static class BoxFaceChecks
                 if (!saved.AsSpan().SequenceEqual(world.Save())) throw new InvalidOperationException("Failure changed Save");
             }
         }
+        // X-/X+ and Z-/Z+ side bits must survive the coincident face shortcut.
+        var lower = Box(1, S / 5, 0);
+        var upper = Box(2, 3 * (S / 5), 0);
+        var corners = RigidCollision.Between(lower.State, upper.State);
+        if (!corners.Select(c => c.FeatureId & 15).SequenceEqual(new ulong[] { 5, 6, 9, 10 }))
+            throw new InvalidOperationException("Missing clip boundary provenance");
         var hit = Box(1, S / 5, -8 * S);
         var world = new RigidDynamicsWorld([hit], [floor], settings);
         Reject(world, "RIGID_ANGULAR_SPEED", false);
@@ -51,3 +58,4 @@ internal static class BoxFaceChecks
         writer.WriteString("saveSequenceSha256", Convert.ToHexStringLower(digest.GetHashAndReset()));
     }
 }
+#endif

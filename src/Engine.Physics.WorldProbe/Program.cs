@@ -55,7 +55,9 @@ internal static class Program
             switch (mode)
             {
                 case "capabilities": break;
+#if BOX_FACE_CHECKS
                 case "box-faces": BoxFaceChecks.Verify(writer); break;
+#endif
                 case "verify": Verify(writer); break;
                 case "stats": DiagnoseStatistics(writer); break;
                 case "feedback-verify": WorldEngineFeedbackChecks.Verify(writer); break;

@@ -1,3 +1,4 @@
+#if BOX_FACE_CHECKS
 using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
@@ -192,3 +193,4 @@ internal static class FallingBoxChecks
         return 0;
     }
 }
+#endif

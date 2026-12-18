@@ -10,4 +10,8 @@
     <ProjectReference Include="../Engine.Physics.Session/Engine.Physics.Session.csproj" />
     <Compile Include="../Samples.PhysicsController/RagdollMixedScene.cs" Link="RagdollMixedScene.cs" />
   </ItemGroup>
+  <!-- Historical comparisons overlay current diagnostics on older engines. -->
+  <PropertyGroup Condition="Exists('FallingBoxChecks.cs') and Exists('../Engine.Physics/RigidBoxFaces.cs')">
+    <DefineConstants>$(DefineConstants);BOX_FACE_CHECKS</DefineConstants>
+  </PropertyGroup>
 </Project>
