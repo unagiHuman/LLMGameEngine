@@ -110,8 +110,10 @@ for bit. Not saved: thread count, statistics, the structural log, `Previous()` (
 ```csharp
 var bridge = new FastRenderBridge(world, [new FastRenderKind(0, "bee", bee.Handle, new FastRenderPose(px, py, pz))]);
 // JsGameOptions: Setup = ctx => { bridge.Rebuild(); ctx.ExposeEcs(bridge); }
-//                Tick = ctx => { world.Step(); bridge.Sync(); }
+//                Step = ctx => { world.Step(); bridge.Snapshot(); }     // tick thread (see "Overlapping the step")
+//                AfterStep = ctx => bridge.Sync()
 //                BeforeFrame = (ctx, alpha) => bridge.Write(alpha)
+// (Without overlap: Tick = ctx => { world.Step(); bridge.Sync(); } and no Snapshot.)
 ```
 
 ```js
@@ -126,6 +128,50 @@ scene.add(mesh);                                                      // each fr
   memory (position linear, orientation short-arc nlerp, scale linear). No allocation.
 - The shared layout is that of `EcsRenderBridge`, so the page uses the same `EcsBridge` (`js/engine/ecs.js`). The bridge
   never writes the world; page requests come out with `TakeRequests` at a tick boundary.
+
+### Overlapping the step with the frames (`JsGameOptions.Step`)
+
+With only `Tick`, JsGame runs the tick and the frame (page, drawing, present) one after the other on the main thread.
+When the two together take longer than a display refresh (16.7 ms), the present waits for several frames at once and a
+frame now and then takes about 50 ms, although the average stays near 60 fps. `Step` runs the step on a tick thread of
+its own while the main thread draws and presents:
+
+```csharp
+JsGame.Run(args, new JsGameOptions
+{
+    TicksPerSecond = 64,
+    Setup = ctx => { bridge.Rebuild(); ctx.ExposeEcs(bridge); },
+    Tick = ctx => { /* main thread, at the tick boundary: TakeRequests, world.Set */ },
+    Step = ctx => { world.Step(); bridge.Snapshot(); },          // tick thread
+    AfterStep = ctx => bridge.Sync(),                            // main thread, when the tick is due
+    BeforeFrame = (ctx, alpha) => bridge.Write(alpha),          // reads the snapshot, not the world
+    StepWorkerAllocatedBytes = () => world.WorkerAllocatedBytes, // --stats: the worker threads' bytes
+});
+```
+
+- Order per tick: `Tick` (main) → `Step` (tick thread) → `AfterStep` (main). In live play the next tick's `Tick` and
+  `Step` start right after `AfterStep`, so the step runs one tick ahead, during the frames before its tick. `--capture`
+  and `--self-test` run the three at once (same order and pictures as `Tick` alone). The first tick runs at once.
+- `bridge.Snapshot()` copies the drawn columns (pose and attributes, `Previous()` and `Current()`) right after the step.
+  From the first call on, `Write` reads only snapshots and never the world, with the same bits as reading the world.
+  `Sync()` makes the latest snapshot the one `Write` reads. Memory: `SnapshotBytes` (two sets; the fish school with
+  100,000 fish: about 18 MB), allocated once.
+- `bridge.WriteThreads = 4` (default 1) splits `Write`'s rows into chunks of 4096 over that many threads (the calling
+  thread included); the bits do not change. With 100,000 fish `Write` took about 5 ms on the main thread, and a main
+  thread busy that long before each present made the frames uneven again; count these threads with the step's threads
+  against the machine's. `ECS_BRIDGE_WRITE_THREADS` outside 1..64.
+- Between `Tick` and `AfterStep` the main thread does not touch the world (`world.InStep` is true while it steps;
+  `Create` / `Destroy` / `Set` then stop with `ECS_FAST_IN_STEP`, and `Write` without snapshots with
+  `ECS_BRIDGE_IN_STEP`). Put world changes in `Tick` or `AfterStep`.
+- Latency: the picture at a given time is the same as without overlap; page requests enter one tick (1/64 s) later.
+  Determinism does not change: input still enters at a tick boundary, with its tick number.
+- Late ticks: as before, every due tick runs (a second one in the same frame is waited for), and after more than 250 ms
+  behind the clock jumps to now.
+- A step that throws stops the game at the next tick boundary, as an exception in `Tick` does.
+- `--stats` adds `tickOverlap`, `tickWaitMs` (how long the main thread waited for a step), `beforeFrameMs` and
+  `presentCallMs`; `tickAllocatedBytes` then counts per thread: the main-thread hooks, the tick thread and
+  `StepWorkerAllocatedBytes` (the page allocates on the main thread at the same time, so a process-wide count would not
+  be the tick's).
 
 ### Instance attributes (per-row values for the shader)
 
@@ -189,7 +235,9 @@ ecs.request('pointer', 1, x, y, z);   // one value per type letter: i = int32, f
 | `ECS_FAST_ENTITY`, `_ROW`, `_TABLE_FULL`, `_IN_STEP` | dead entity, no such row, `Create` on a full table, changing the world inside `Step` |
 | `ECS_FAST_INTERNAL_NONFINITE`, `_SYSTEM_FAILED` | the tick was rejected (non-finite written value with table/column/row; a system threw) |
 | `ECS_FAST_SAVE_MAGIC`, `_CONTRACT`, `_DEFINITION`, `_CORRUPT`, `_NONFINITE`, `_RANGE`, `_SIZE` | `Load` rejected (nothing changed); Save too large |
-| `ECS_BRIDGE_SYNC` | `Write` after the world changed rows without `Sync` |
+| `ECS_BRIDGE_SYNC` | `Write` after the world changed rows without `Sync` (with snapshots: the snapshot and `Sync` saw different rows) |
+| `ECS_BRIDGE_WRITE_THREADS` | `WriteThreads` outside 1..64 |
+| `ECS_BRIDGE_IN_STEP` | `Write` without snapshots while another thread runs `Step`, or `Snapshot()` inside `Step` (overlap: `Snapshot()` right after `world.Step()`, `Sync()` in `AfterStep`) |
 | `ECS_BRIDGE_ATTRIBUTE_NAME`, `_TABLE`, `_SIZE`, `_COUNT`, `_PERIOD` | instance attribute: bad or three.js name, another table's column, 0 or 5+ columns or interpolations not one per column, more than 8, `Cyclic` period not positive finite |
 | `ECS_BRIDGE_REQUEST_ARGS`, `_RANGE`, `_NOT_FINITE`, `_TYPE`, `_FORM`, `_OVERRUN` | typed request: bad type letters (i/f, at most 8), bad declared range or a float outside it, a non-finite float, `Int`/`Float` on the other letter, a value count unlike the declaration, too many requests in one tick |
 
