@@ -54,6 +54,11 @@ function Start-Session {
     & pwsh -NoProfile -File (Join-Path $sdk 'build-game.ps1') -Project $Game -Runtime CoreCLR -OutputDirectory $product -Dotnet $Dotnet
     if($LASTEXITCODE -ne 0){throw 'JS_DEV_BUILD_FAILED: see the build output above.'}
     $logOut=Join-Path $Game '.cache/js-dev-output.log';$logErr=Join-Path $Game '.cache/js-dev-errors.log'
+    # The window outlives this script. Start-Process with redirection lets the new process inherit every inheritable
+    # handle, the caller's output pipes too, so a caller that reads this script's output would wait until the window
+    # closes. Make this process's standard handles non-inheritable first.
+    if(-not ('JsDevHost.Handles' -as [type])){Add-Type -Namespace JsDevHost -Name Handles -MemberDefinition '[DllImport("kernel32.dll")] public static extern System.IntPtr GetStdHandle(int n); [DllImport("kernel32.dll")] public static extern bool SetHandleInformation(System.IntPtr h, int mask, int flags);'}
+    foreach($n in -10,-11,-12){$h=[JsDevHost.Handles]::GetStdHandle($n);if($h -ne [IntPtr]::Zero -and $h -ne [IntPtr]::new(-1)){$null=[JsDevHost.Handles]::SetHandleInformation($h,1,0)}}
     $p=Start-Process -FilePath $Dotnet -ArgumentList @((Join-Path $product ($manifest.gameName+'.dll')),'--dev',$Game) -PassThru `
         -RedirectStandardOutput $logOut -RedirectStandardError $logErr -WindowStyle Hidden
     $s=[ordered]@{processId=$p.Id;startedTicks=$p.StartTime.ToUniversalTime().Ticks;product=$product;output=$logOut;errors=$logErr}
