@@ -468,6 +468,10 @@ internal sealed class JsGameHost : IDisposable
     {
         var clock = Stopwatch.StartNew();
         double tickMs = 1000.0 / Math.Max(1, options.TicksPerSecond), lastTick = 0;
+        // Presentation state over the measured span (monitor, foreground, DWM clock, DXGI presentation modes): tells a run
+        // whose presents waited for vblank from one whose presents did not (docs: render-diagnostics.md).
+        var presentState = args.Stats != null ? new JsPresentState(window.Handle) : null;
+        DxgiPresentationStatistics dxgiStart = null;
         var intervals = new List<double>(4096); var pageMs = new List<double>(4096); var tickTimes = new List<double>(4096);
         var tickWaits = new List<double>(4096); var presentMs = new List<double>(4096); var beforeMs = new List<double>(4096);
         long tickBytes = 0; double tickFrom = -1;
@@ -530,7 +534,8 @@ internal sealed class JsGameHost : IDisposable
             if (args.Stats != null)
             {
                 double t = clock.Elapsed.TotalMilliseconds;
-                if (frame > 30) { intervals.Add(t - last); pageMs.Add(page); presentMs.Add(lastPresentMs); beforeMs.Add(lastBeforeFrameMs); }
+                if (frame == 31) { presentState.Begin(); dxgiStart = presenter.DxgiPresentation(); }
+                if (frame > 30) { intervals.Add(t - last); pageMs.Add(page); presentMs.Add(lastPresentMs); beforeMs.Add(lastBeforeFrameMs); presentState.Sample(); }
                 last = t;
                 if (t >= statsEnd + 500) break;
             }
@@ -549,6 +554,7 @@ internal sealed class JsGameHost : IDisposable
                 ["mode"] = "stats", ["frames"] = intervals.Count, ["frameIntervalMs"] = Percentiles(intervals), ["pageAndSubmitMs"] = Percentiles(pageMs),
                 ["output"] = $"{presenter.OutputExtent.Width}x{presenter.OutputExtent.Height}",
                 ["beforeFrameMs"] = Percentiles(beforeMs), ["presentCallMs"] = Percentiles(presentMs),
+                ["presentation"] = presentState.Describe(DxgiSpan(dxgiStart, presenter.DxgiPresentation())),
             };
             if (Ticking)
             {
@@ -569,6 +575,20 @@ internal sealed class JsGameHost : IDisposable
             Console.WriteLine("JS_GAME_STATS " + args.Stats);
         }
         return 0;
+    }
+
+    // The DXGI flip path's presentation modes over the measured span (end minus start); null on the other paths.
+    private static Dictionary<string, object> DxgiSpan(DxgiPresentationStatistics a, DxgiPresentationStatistics b)
+    {
+        if (b == null) return null;
+        a ??= new(b.Available, 0, 0, 0, 0, 0, 0, 0, 0);
+        return new()
+        {
+            ["available"] = b.Available, ["composed"] = b.Composed - a.Composed, ["overlay"] = b.Overlay - a.Overlay,
+            ["independentFlip"] = b.IndependentFlip - a.IndependentFlip, ["compositionFailure"] = b.CompositionFailure - a.CompositionFailure,
+            ["disjoint"] = b.Disjoint - a.Disjoint, ["failed"] = b.Failed - a.Failed, ["occluded"] = b.Occluded - a.Occluded,
+            ["refreshesPerPresent"] = b.RefreshesPerPresent,
+        };
     }
 
     private void Guard(Action a)
@@ -667,6 +687,9 @@ internal sealed class JsGameConfig
 [System.Text.Json.Serialization.JsonSerializable(typeof(Dictionary<string, double>))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(JsonElement))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(string[]))]
+[System.Text.Json.Serialization.JsonSerializable(typeof(int[]))]
+[System.Text.Json.Serialization.JsonSerializable(typeof(uint))]
+[System.Text.Json.Serialization.JsonSerializable(typeof(ulong))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(int))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(long))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(double))]

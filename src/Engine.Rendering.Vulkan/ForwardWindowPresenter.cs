@@ -634,6 +634,9 @@ public sealed class ForwardWindowPresenter : IDisposable
     }
     public SharedGpuResources Resources() => presenter.Resources();
     public SharedGpuPresentObservation Observation() => presenter.Observation();
+    /// <summary>Diagnostics of the DXGI flip path (WindowPresentPath.DxgiFlip): presentation mode counts (DWM composed,
+    /// overlay, independent flip) and refreshes per present so far; null on the other present paths.</summary>
+    public DxgiPresentationStatistics? DxgiPresentation() => presenter.Dxgi?.Statistics();
     /// <summary>Observe pacing without waiting for the next frame's fence.</summary>
     public LocalFramePacingObservation InspectFramePacing()
         => renderer.InspectLocalFramePacing(pacing.MaxFramesInFlight, localFrameFallback);
