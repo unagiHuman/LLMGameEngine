@@ -34,7 +34,7 @@ internal static class SceneRunner
         float g = -scene.Gravity;
         double f = 1000.0 / Stopwatch.Frequency;
         var csv = new StringBuilder();
-        csv.AppendLine("tick,count,stepMs,broadMs,narrowMs,refreshMs,prepareMs,solveMs,integrateMs,pairs,newPairs,removedPairs,refits,refreshedPairs,manifolds,points,speculative,warm,linearClamps,angularClamps,positionClamps,carry,maxPenetration,q4Penetration,q4bPenetration,energy,energyRise,maxAbsVy,minBottom,below,deep,hash");
+        csv.AppendLine("tick,count,stepMs,broadMs,narrowMs,refreshMs,prepareMs,solveMs,integrateMs,pairs,newPairs,removedPairs,refits,refreshedPairs,manifolds,points,speculative,warm,linearClamps,angularClamps,positionClamps,carry,maxPenetration,q4Penetration,q4bPenetration,energy,energyRise,maxAbsVy,minBottom,below,deep,hash,stateHash");
         var steps = new List<double>();
         var totals = new double[7];
         float last60Vy = 0f, last60Pen = 0f, allPen = 0f, minBottomAll = float.MaxValue, q4 = 0f, q4b = 0f;
@@ -77,11 +77,11 @@ internal static class SceneRunner
             double ms = (Stopwatch.GetTimestamp() - start) * f;
             lastTick = tick;
             if (world.BodyCount != scene.ExpectedCount(tick)) throw new InvalidOperationException("body count");
-            string h = "";
+            string h = ",";
             if (hash || resumeAt == tick)
             {
                 byte[] save = world.Save();
-                h = Program.Hash(save);
+                h = Program.Hash(save) + "," + Program.StateHash(world);
                 if (resumeAt == tick)
                 {
                     var loaded = SoftWorld.Load(save);
