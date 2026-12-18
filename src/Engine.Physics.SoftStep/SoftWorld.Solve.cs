@@ -230,7 +230,7 @@ public sealed partial class SoftWorld
 }
 
 /// <summary>One contact point of the last accepted tick, for diagnostics.</summary>
-public readonly record struct SoftContactPoint(uint BodyA, uint BodyB, uint Feature, SoftVector3 Normal, SoftVector3 AnchorA, float Separation, float NormalImpulse, bool Speculative);
+public readonly record struct SoftContactPoint(uint BodyA, uint BodyB, uint Feature, SoftVector3 Normal, SoftVector3 AnchorA, float Separation, float NormalImpulse, bool Speculative, float InitialSeparation);
 
 public sealed partial class SoftWorld
 {
@@ -251,7 +251,7 @@ public sealed partial class SoftWorld
             {
                 ref readonly SoftSolverPoint p = ref points[k];
                 list.Add(new((uint)(key >> 32), (uint)key, p.Feature, new(m.Nx, m.Ny, m.Nz), new(p.RAx, p.RAy, p.RAz),
-                    Separation(m, p), p.NormalImpulse, p.InitialSeparation > 0f));
+                    Separation(m, p), p.NormalImpulse, p.InitialSeparation > 0f, p.InitialSeparation));
             }
         }
         return list.ToArray();

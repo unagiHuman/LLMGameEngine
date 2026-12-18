@@ -39,6 +39,8 @@ public sealed partial class SoftWorld
     private SoftSolverManifold[] manifolds = new SoftSolverManifold[256];
     private SoftSolverPoint[] points = new SoftSolverPoint[1024];
     private int manifoldCount, pointCount;
+    private int[] pairManifold = new int[256];   // candidate pair -> manifold index or -1
+    private float softBias, softMass, softImpulse, staticBias, staticMass, staticImpulse;
 
     /// <summary>Statistics of the last accepted tick (not saved; zero after Load).</summary>
     public SoftStepStatistics LastStatistics { get; private set; }
@@ -92,7 +94,7 @@ public sealed partial class SoftWorld
             && Positive(s.ContactHertz) && Positive(s.ContactDampingRatio) && Positive(s.MaxPushOutSpeed)
             && NonNegative(s.LinearSlop) && NonNegative(s.SpeculativeDistance) && NonNegative(s.AabbMargin)
             && NonNegative(s.RestitutionThreshold) && Positive(s.MaxLinearSpeed) && Positive(s.MaxAngularSpeed)
-            && Positive(s.WorldHalfExtent) && s.WorldHalfExtent <= 1e6f;
+            && Positive(s.WorldHalfExtent) && s.WorldHalfExtent <= 1e6f && NonNegative(s.RotationRefreshDistance);
         if (!ok) throw new SoftPhysicsException("SOFT_SETTINGS_RANGE", "world settings must be finite, rates 1..1024 Hz, substeps 1..16, and the limits positive.");
         static bool Positive(float x) => SoftMath.IsFinite(x) && x > 0f;
         static bool NonNegative(float x) => SoftMath.IsFinite(x) && x >= 0f;
@@ -422,7 +424,9 @@ public readonly record struct SoftStepStatistics(
     long PrepareTicks,
     long SolveTicks,
     long IntegrateTicks,
-    long TotalTicks)
+    long TotalTicks,
+    int RefreshedPairCount,
+    long RefreshTicks)
 {
     /// <summary>Stopwatch ticks per second (for converting the phase times).</summary>
     public static long Frequency => Stopwatch.Frequency;

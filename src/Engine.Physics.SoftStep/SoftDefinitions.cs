@@ -100,6 +100,12 @@ public sealed record SoftWorldSettings
     public float MaxAngularSpeed { get; init; } = 0.25f * SoftMath.Pi * 256f;
     /// <summary>Half size of the world cube; positions outside are clamped and counted, m.</summary>
     public float WorldHalfExtent { get; init; } = 16384f;
+    /// <summary>
+    /// Mid-tick contact refresh: a pair whose rotation sweeps more than this per tick
+    /// ((|ωA| rA + |ωB| rB) dt, bounding radii) gets a new manifold after each substep but the
+    /// last. 0 refreshes every pair; a large value turns the refresh off. m.
+    /// </summary>
+    public float RotationRefreshDistance { get; init; } = 0.02f;
 }
 
 /// <summary>An author input or save the SoftStep world rejected. <see cref="Code"/> starts with SOFT_.</summary>

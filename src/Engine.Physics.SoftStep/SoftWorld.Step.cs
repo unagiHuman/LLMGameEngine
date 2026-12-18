@@ -4,7 +4,7 @@ namespace Engine.Physics.SoftStep;
 
 public sealed partial class SoftWorld
 {
-    private int statRefits, statNewPairs, statRemovedPairs, statSpeculative, statWarm;
+    private int statRefits, statNewPairs, statRemovedPairs, statSpeculative, statWarm, statRefreshed;
     private int statLinearClamps, statAngularClamps, statPositionClamps;
     private float statMaxLinear, statMaxAngular;
 
@@ -21,7 +21,7 @@ public sealed partial class SoftWorld
         b.ClearWorldSlot();
         int n = b.Count;
         scratch.Reserve(b.Capacity);
-        statRefits = statNewPairs = statRemovedPairs = statSpeculative = statWarm = 0;
+        statRefits = statNewPairs = statRemovedPairs = statSpeculative = statWarm = statRefreshed = 0;
         statLinearClamps = statAngularClamps = statPositionClamps = 0;
         statMaxLinear = statMaxAngular = 0f;
 
@@ -37,7 +37,7 @@ public sealed partial class SoftWorld
 
         int substeps = settings.Substeps;
         float h = dt / substeps;
-        long integrateTicks = 0, solveTicks = 0;
+        long integrateTicks = 0, solveTicks = 0, refreshTicks = 0;
         for (int s = 0; s < substeps; s++)
         {
             long a = Stopwatch.GetTimestamp();
@@ -47,10 +47,13 @@ public sealed partial class SoftWorld
             Solve(b, h, true);
             long d = Stopwatch.GetTimestamp();
             IntegratePositions(b, n, h);
+            long e0 = Stopwatch.GetTimestamp();
+            if (s < substeps - 1) RefreshFastPairs(b, n, pairCount, (substeps - 1 - s) * h, dt);
             long e = Stopwatch.GetTimestamp();
+            refreshTicks += e - e0;
             Solve(b, h, false);
             long g = Stopwatch.GetTimestamp();
-            integrateTicks += (c - a) + (e - d);
+            integrateTicks += (c - a) + (e0 - d);
             solveTicks += (d - c) + (g - e);
         }
         long t5 = Stopwatch.GetTimestamp();
@@ -68,7 +71,7 @@ public sealed partial class SoftWorld
         tick++;
         LastStatistics = new SoftStepStatistics(tick, n, pairCount, statNewPairs, statRemovedPairs, statRefits, manifoldCount, pointCount,
             statSpeculative, statWarm, statLinearClamps, statAngularClamps, statPositionClamps, carry, maxPenetration, statMaxLinear, statMaxAngular,
-            t2 - t1, t3 - t2, (t4 - t3) + (t1 - t0), solveTicks + (t6 - t5), integrateTicks, t6 - t0);
+            t2 - t1, (t3 - t2) + refreshTicks, (t4 - t3) + (t1 - t0), solveTicks + (t6 - t5), integrateTicks, t6 - t0, statRefreshed, refreshTicks);
         return LastStatistics;
     }
 
@@ -213,6 +216,7 @@ public sealed partial class SoftWorld
         pointCount = 0;
         if (manifolds.Length < pairCount) manifolds = new SoftSolverManifold[pairCount * 2];
         if (points.Length < pairCount * 4) points = new SoftSolverPoint[pairCount * 8];
+        if (pairManifold.Length < pairCount) pairManifold = new int[pairCount * 2];
         var old = contacts;
         int oldIndex = 0;
         float spec = settings.SpeculativeDistance;
@@ -228,96 +232,203 @@ public sealed partial class SoftWorld
             if (oldIndex < old.Count && old.Keys[oldIndex] == key) previous = oldIndex++;
             else statNewPairs++;
 
-            // Speculative margin: base distance plus the relative motion bound of the tick.
-            float rvx = f[SoftBodyColumns.Vx][ib] - f[SoftBodyColumns.Vx][ia];
-            float rvy = f[SoftBodyColumns.Vy][ib] - f[SoftBodyColumns.Vy][ia];
-            float rvz = f[SoftBodyColumns.Vz][ib] - f[SoftBodyColumns.Vz][ia];
-            float wa = SoftMath.Sqrt(f[SoftBodyColumns.Wx][ia] * f[SoftBodyColumns.Wx][ia] + f[SoftBodyColumns.Wy][ia] * f[SoftBodyColumns.Wy][ia] + f[SoftBodyColumns.Wz][ia] * f[SoftBodyColumns.Wz][ia]);
-            float wb = SoftMath.Sqrt(f[SoftBodyColumns.Wx][ib] * f[SoftBodyColumns.Wx][ib] + f[SoftBodyColumns.Wy][ib] * f[SoftBodyColumns.Wy][ib] + f[SoftBodyColumns.Wz][ib] * f[SoftBodyColumns.Wz][ib]);
-            float motion = (SoftMath.Sqrt(rvx * rvx + rvy * rvy + rvz * rvz) + wa * scratch.Radius[ia] + wb * scratch.Radius[ib]) * dt;
-            float margin = SoftMath.Min(spec + motion, 1f);
-
-            ref readonly SoftShapeInfo sb = ref scratch.Shape[ib];
-            int reference = 0;
-            if (plane >= 0)
-            {
-                SoftPlane p = planes[plane];
-                if (sb.Kind == SoftShapeKind.Box) SoftCollide.PlaneBox(p.Normal, p.Offset, sb, margin, ref m);
-                else SoftCollide.PlaneSphere(p.Normal, p.Offset, sb, margin, ref m);
-            }
-            else
-            {
-                ref readonly SoftShapeInfo sa = ref scratch.Shape[ia];
-                if (sa.Kind == SoftShapeKind.Box && sb.Kind == SoftShapeKind.Box)
-                {
-                    SoftCollide.BoxBox(sa, sb, margin, ref m);
-                    reference = m.Count > 0 && (m.Feature[0] & SoftCollide.FlagReferenceB) != 0 ? 2 : 1;
-                }
-                else if (sa.Kind == SoftShapeKind.Sphere && sb.Kind == SoftShapeKind.Sphere) SoftCollide.SphereSphere(sa, sb, margin, ref m);
-                else if (sa.Kind == SoftShapeKind.Box) { SoftCollide.BoxSphere(sa, sb, true, margin, ref m); reference = 1; }
-                else { SoftCollide.BoxSphere(sb, sa, false, margin, ref m); reference = 2; }
-            }
-
+            float margin = SoftMath.Min(spec + PairMotion(f, ia, ib) * dt, 1f);
+            int reference = Collide(ia, ib, plane, margin, ref m);
             next.Keys[k] = key;
             next.PointCount[k] = (byte)m.Count;
+            pairManifold[k] = -1;
             if (m.Count == 0) continue;
 
-            float friction, restitution;
-            if (plane >= 0)
+            int mi = manifoldCount++;
+            pairManifold[k] = mi;
+            FillManifold(f, mi, k, ia, ib, plane, ref m, reference);
+            ref SoftSolverManifold sm = ref manifolds[mi];
+            pointCount += m.Count;
+            if (previous < 0) continue;
+            // Warm start: impulses of the previous tick with the same feature id.
+            SoftVector3 t1 = new(sm.T1x, sm.T1y, sm.T1z), t2 = new(sm.T2x, sm.T2y, sm.T2z);
+            int pc = old.PointCount[previous];
+            for (int q = 0; q < sm.Count; q++)
             {
-                SoftPlane p = planes[plane];
-                friction = SoftMath.Sqrt(p.Material.Friction * f[SoftBodyColumns.Friction][ib]);
-                restitution = SoftMath.Max(p.Material.Restitution, f[SoftBodyColumns.Restitution][ib]);
-            }
-            else
-            {
-                friction = SoftMath.Sqrt(f[SoftBodyColumns.Friction][ia] * f[SoftBodyColumns.Friction][ib]);
-                restitution = SoftMath.Max(f[SoftBodyColumns.Restitution][ia], f[SoftBodyColumns.Restitution][ib]);
-            }
-            ref SoftSolverManifold sm = ref manifolds[manifoldCount++];
-            sm.A = ia; sm.B = ib; sm.First = pointCount; sm.Count = m.Count; sm.Pair = k;
-            sm.Nx = m.Normal.X; sm.Ny = m.Normal.Y; sm.Nz = m.Normal.Z;
-            sm.Friction = friction; sm.Restitution = restitution;
-            sm.Reference = reference;
-            sm.BaseX = f[SoftBodyColumns.Px][ib] - f[SoftBodyColumns.Px][ia];
-            sm.BaseY = f[SoftBodyColumns.Py][ib] - f[SoftBodyColumns.Py][ia];
-            sm.BaseZ = f[SoftBodyColumns.Pz][ib] - f[SoftBodyColumns.Pz][ia];
-            // Tangent basis: a fixed function of the normal.
-            SoftVector3 nn = m.Normal;
-            SoftVector3 t1 = SoftMath.Abs(nn.X) >= 0.57735f ? new SoftVector3(nn.Y, -nn.X, 0f) : new SoftVector3(0f, nn.Z, -nn.Y);
-            t1 = t1.NormalizeOr(new SoftVector3(1f, 0f, 0f));
-            SoftVector3 t2 = SoftVector3.Cross(nn, t1);
-            sm.T1x = t1.X; sm.T1y = t1.Y; sm.T1z = t1.Z;
-            sm.T2x = t2.X; sm.T2y = t2.Y; sm.T2z = t2.Z;
-            for (int q = 0; q < m.Count; q++)
-            {
-                ref SoftSolverPoint sp = ref points[pointCount++];
-                sp = default;
-                SoftVector3 x = m.Point[q];
-                sp.Feature = m.Feature[q];
-                sp.RAx = x.X - f[SoftBodyColumns.Px][ia]; sp.RAy = x.Y - f[SoftBodyColumns.Py][ia]; sp.RAz = x.Z - f[SoftBodyColumns.Pz][ia];
-                sp.RBx = x.X - f[SoftBodyColumns.Px][ib]; sp.RBy = x.Y - f[SoftBodyColumns.Py][ib]; sp.RBz = x.Z - f[SoftBodyColumns.Pz][ib];
-                float s0 = m.Separation[q];
-                sp.InitialSeparation = s0;
-                sp.AdjustedSeparation = s0 - ((sp.RBx - sp.RAx) * nn.X + (sp.RBy - sp.RAy) * nn.Y + (sp.RBz - sp.RAz) * nn.Z);
-                if (s0 > 0f) statSpeculative++;
-                if (previous >= 0)
+                ref SoftSolverPoint sp = ref points[sm.First + q];
+                for (int r = 0; r < pc; r++)
                 {
-                    int pc = old.PointCount[previous];
-                    for (int r = 0; r < pc; r++)
-                    {
-                        ref readonly SoftStoredPoint op = ref old.Points[previous * 4 + r];
-                        if (op.Feature != sp.Feature) continue;
-                        sp.NormalImpulse = op.NormalImpulse;
-                        sp.TangentImpulse1 = SoftVector3.Dot(op.FrictionImpulse, t1);
-                        sp.TangentImpulse2 = SoftVector3.Dot(op.FrictionImpulse, t2);
-                        statWarm++;
-                        break;
-                    }
+                    ref readonly SoftStoredPoint op = ref old.Points[previous * 4 + r];
+                    if (op.Feature != sp.Feature) continue;
+                    sp.NormalImpulse = op.NormalImpulse;
+                    sp.TangentImpulse1 = SoftVector3.Dot(op.FrictionImpulse, t1);
+                    sp.TangentImpulse2 = SoftVector3.Dot(op.FrictionImpulse, t2);
+                    statWarm++;
+                    break;
                 }
             }
         }
         while (oldIndex < old.Count) { oldIndex++; statRemovedPairs++; }
+    }
+
+    // Relative motion bound of a pair per second: linear speed plus each ω × bounding radius.
+    private float PairMotion(float[][] f, int ia, int ib)
+    {
+        float rvx = f[SoftBodyColumns.Vx][ib] - f[SoftBodyColumns.Vx][ia];
+        float rvy = f[SoftBodyColumns.Vy][ib] - f[SoftBodyColumns.Vy][ia];
+        float rvz = f[SoftBodyColumns.Vz][ib] - f[SoftBodyColumns.Vz][ia];
+        return SoftMath.Sqrt(rvx * rvx + rvy * rvy + rvz * rvz) + AngularSweep(f, ia) + AngularSweep(f, ib);
+    }
+
+    private float AngularSweep(float[][] f, int i)
+    {
+        float wx = f[SoftBodyColumns.Wx][i], wy = f[SoftBodyColumns.Wy][i], wz = f[SoftBodyColumns.Wz][i];
+        return SoftMath.Sqrt(wx * wx + wy * wy + wz * wz) * scratch.Radius[i];
+    }
+
+    // Contact manifold of one pair from scratch.Shape (start of tick or refreshed). Returns
+    // the depth-update reference: 0 fixed normal, 1 turns with A, 2 turns with B.
+    private int Collide(int ia, int ib, int plane, float margin, ref SoftManifoldOut m)
+    {
+        ref readonly SoftShapeInfo sb = ref scratch.Shape[ib];
+        if (plane >= 0)
+        {
+            SoftPlane p = planes[plane];
+            if (sb.Kind == SoftShapeKind.Box) SoftCollide.PlaneBox(p.Normal, p.Offset, sb, margin, ref m);
+            else SoftCollide.PlaneSphere(p.Normal, p.Offset, sb, margin, ref m);
+            return 0;
+        }
+        ref readonly SoftShapeInfo sa = ref scratch.Shape[ia];
+        if (sa.Kind == SoftShapeKind.Box && sb.Kind == SoftShapeKind.Box)
+        {
+            SoftCollide.BoxBox(sa, sb, margin, ref m);
+            return m.Count > 0 && (m.Feature[0] & SoftCollide.FlagReferenceB) != 0 ? 2 : 1;
+        }
+        if (sa.Kind == SoftShapeKind.Sphere && sb.Kind == SoftShapeKind.Sphere) { SoftCollide.SphereSphere(sa, sb, margin, ref m); return 0; }
+        if (sa.Kind == SoftShapeKind.Box) { SoftCollide.BoxSphere(sa, sb, true, margin, ref m); return 1; }
+        SoftCollide.BoxSphere(sb, sa, false, margin, ref m);
+        return 2;
+    }
+
+    // Writes manifold mi (points at mi * 4) from a collision result at the current positions.
+    // The depth terms are relative to the current delta positions, so the same code serves
+    // the start of the tick (delta 0) and a refresh within the substeps.
+    private void FillManifold(float[][] f, int mi, int k, int ia, int ib, int plane, ref SoftManifoldOut m, int reference)
+    {
+        var sc = scratch;
+        float friction, restitution;
+        if (plane >= 0)
+        {
+            SoftPlane p = planes[plane];
+            friction = SoftMath.Sqrt(p.Material.Friction * f[SoftBodyColumns.Friction][ib]);
+            restitution = SoftMath.Max(p.Material.Restitution, f[SoftBodyColumns.Restitution][ib]);
+        }
+        else
+        {
+            friction = SoftMath.Sqrt(f[SoftBodyColumns.Friction][ia] * f[SoftBodyColumns.Friction][ib]);
+            restitution = SoftMath.Max(f[SoftBodyColumns.Restitution][ia], f[SoftBodyColumns.Restitution][ib]);
+        }
+        ref SoftSolverManifold sm = ref manifolds[mi];
+        sm.A = ia; sm.B = ib; sm.First = mi * 4; sm.Count = m.Count; sm.Pair = k;
+        sm.Nx = m.Normal.X; sm.Ny = m.Normal.Y; sm.Nz = m.Normal.Z;
+        sm.Friction = friction; sm.Restitution = restitution;
+        sm.Reference = reference;
+        float ddx = sc.Dx[ib] - sc.Dx[ia], ddy = sc.Dy[ib] - sc.Dy[ia], ddz = sc.Dz[ib] - sc.Dz[ia];
+        sm.BaseX = (f[SoftBodyColumns.Px][ib] - f[SoftBodyColumns.Px][ia]) - ddx;
+        sm.BaseY = (f[SoftBodyColumns.Py][ib] - f[SoftBodyColumns.Py][ia]) - ddy;
+        sm.BaseZ = (f[SoftBodyColumns.Pz][ib] - f[SoftBodyColumns.Pz][ia]) - ddz;
+        // Tangent basis: a fixed function of the normal.
+        SoftVector3 nn = m.Normal;
+        SoftVector3 t1 = SoftMath.Abs(nn.X) >= 0.57735f ? new SoftVector3(nn.Y, -nn.X, 0f) : new SoftVector3(0f, nn.Z, -nn.Y);
+        t1 = t1.NormalizeOr(new SoftVector3(1f, 0f, 0f));
+        SoftVector3 t2 = SoftVector3.Cross(nn, t1);
+        sm.T1x = t1.X; sm.T1y = t1.Y; sm.T1z = t1.Z;
+        sm.T2x = t2.X; sm.T2y = t2.Y; sm.T2z = t2.Z;
+        for (int q = 0; q < m.Count; q++)
+        {
+            ref SoftSolverPoint sp = ref points[sm.First + q];
+            sp = default;
+            SoftVector3 x = m.Point[q];
+            sp.Feature = m.Feature[q];
+            sp.RAx = x.X - f[SoftBodyColumns.Px][ia]; sp.RAy = x.Y - f[SoftBodyColumns.Py][ia]; sp.RAz = x.Z - f[SoftBodyColumns.Pz][ia];
+            sp.RBx = x.X - f[SoftBodyColumns.Px][ib]; sp.RBy = x.Y - f[SoftBodyColumns.Py][ib]; sp.RBz = x.Z - f[SoftBodyColumns.Pz][ib];
+            float s0 = m.Separation[q];
+            sp.InitialSeparation = s0;
+            sp.AdjustedSeparation = s0 - ((ddx + sp.RBx - sp.RAx) * nn.X + (ddy + sp.RBy - sp.RAy) * nn.Y + (ddz + sp.RBz - sp.RAz) * nn.Z);
+            if (s0 > 0f) statSpeculative++;
+        }
+    }
+
+    // Mid-tick refresh (spec §2): after the positions of a substep, pairs whose rotation
+    // sweeps more than RotationRefreshDistance per tick get a new manifold from the current
+    // poses, so a corner that turns in during the tick has a point. Impulses carry over by
+    // feature id. Pairs are visited in key order; new manifolds are appended.
+    private void RefreshFastPairs(SoftBodyColumns b, int n, int pairCount, float remaining, float dt)
+    {
+        var f = b.F;
+        var sc = scratch;
+        float limit = settings.RotationRefreshDistance;
+        float spec = settings.SpeculativeDistance;
+        // Current shapes (positions and rotations of this substep).
+        for (int i = 0; i < n; i++)
+        {
+            if (b.Static[i] != 0) continue;
+            ref SoftShapeInfo s = ref sc.Shape[i];
+            s.Center = new(f[SoftBodyColumns.Px][i], f[SoftBodyColumns.Py][i], f[SoftBodyColumns.Pz][i]);
+            s.Rotation = new SoftMatrix3(sc.R00[i], sc.R01[i], sc.R02[i], sc.R10[i], sc.R11[i], sc.R12[i], sc.R20[i], sc.R21[i], sc.R22[i]);
+        }
+        Span<SoftSolverPoint> keep = stackalloc SoftSolverPoint[4];
+        Span<SoftVector3> keepFriction = stackalloc SoftVector3[4];
+        SoftManifoldOut m = default;
+        var next = nextContacts;
+        for (int k = 0; k < pairCount; k++)
+        {
+            int slot = candidateSort[k];
+            int ia = candidateA[slot], ib = candidateB[slot], plane = candidatePlane[slot];
+            float sweep = (AngularSweep(f, ia) + AngularSweep(f, ib)) * dt;
+            if (!(sweep > limit) && limit != 0f) continue;
+            float margin = SoftMath.Min(spec + PairMotion(f, ia, ib) * remaining, 1f);
+            int reference = Collide(ia, ib, plane, margin, ref m);
+            int mi = pairManifold[k];
+            int kept = 0;
+            if (mi >= 0)
+            {
+                ref SoftSolverManifold old = ref manifolds[mi];
+                kept = old.Count;
+                for (int q = 0; q < kept; q++)
+                {
+                    keep[q] = points[old.First + q];
+                    keepFriction[q] = new SoftVector3(
+                        old.T1x * keep[q].TangentImpulse1 + old.T2x * keep[q].TangentImpulse2,
+                        old.T1y * keep[q].TangentImpulse1 + old.T2y * keep[q].TangentImpulse2,
+                        old.T1z * keep[q].TangentImpulse1 + old.T2z * keep[q].TangentImpulse2);
+                }
+                pointCount -= kept;
+            }
+            else
+            {
+                if (m.Count == 0) continue;
+                mi = manifoldCount++;
+                pairManifold[k] = mi;
+            }
+            statRefreshed++;
+            next.PointCount[k] = (byte)m.Count;
+            if (m.Count == 0) { manifolds[mi].Count = 0; continue; }
+            FillManifold(f, mi, k, ia, ib, plane, ref m, reference);
+            ref SoftSolverManifold sm = ref manifolds[mi];
+            pointCount += m.Count;
+            SoftVector3 t1 = new(sm.T1x, sm.T1y, sm.T1z), t2 = new(sm.T2x, sm.T2y, sm.T2z);
+            PrepareManifold(f, mi);
+            for (int q = 0; q < sm.Count; q++)
+            {
+                ref SoftSolverPoint sp = ref points[sm.First + q];
+                for (int r = 0; r < kept; r++)
+                {
+                    if (keep[r].Feature != sp.Feature) continue;
+                    sp.NormalImpulse = keep[r].NormalImpulse;
+                    sp.TangentImpulse1 = SoftVector3.Dot(keepFriction[r], t1);
+                    sp.TangentImpulse2 = SoftVector3.Dot(keepFriction[r], t2);
+                    sp.MaxNormalImpulse = keep[r].MaxNormalImpulse;
+                    sp.RelativeVelocity = keep[r].RelativeVelocity;   // approach speed before the impact (restitution)
+                    break;
+                }
+            }
+        }
     }
 
     // ------------------------------------------------------------------ prepare
@@ -325,55 +436,57 @@ public sealed partial class SoftWorld
     private void Prepare(SoftBodyColumns b)
     {
         var f = b.F;
-        var sc = scratch;
         float h = 1f / (settings.TickRate * settings.Substeps);
-        Softness(settings.ContactHertz, h, out float biasRate, out float massScale, out float impulseScale);
-        Softness(settings.ContactHertz * 2f, h, out float staticBias, out float staticMass, out float staticImpulse);
+        Softness(settings.ContactHertz, h, out softBias, out softMass, out softImpulse);
+        Softness(settings.ContactHertz * 2f, h, out staticBias, out staticMass, out staticImpulse);
+        for (int mi = 0; mi < manifoldCount; mi++) PrepareManifold(f, mi);
+    }
+
+    private void PrepareManifold(float[][] f, int mi)
+    {
+        var sc = scratch;
         float[] im = f[SoftBodyColumns.InvMass];
-        for (int mi = 0; mi < manifoldCount; mi++)
+        ref SoftSolverManifold m = ref manifolds[mi];
+        int a = m.A, bb = m.B;
+        float ima = im[a], imb = im[bb];
+        bool stat = ima == 0f || imb == 0f;
+        m.BiasRate = stat ? staticBias : softBias;
+        m.MassScale = stat ? staticMass : softMass;
+        m.ImpulseScale = stat ? staticImpulse : softImpulse;
+        float nx = m.Nx, ny = m.Ny, nz = m.Nz;
+        if (m.Reference != 0)
         {
-            ref SoftSolverManifold m = ref manifolds[mi];
-            int a = m.A, bb = m.B;
-            float ima = im[a], imb = im[bb];
-            bool stat = ima == 0f || imb == 0f;
-            m.BiasRate = stat ? staticBias : biasRate;
-            m.MassScale = stat ? staticMass : massScale;
-            m.ImpulseScale = stat ? staticImpulse : impulseScale;
-            float nx = m.Nx, ny = m.Ny, nz = m.Nz;
-            if (m.Reference != 0)
-            {
-                int r = m.Reference == 1 ? a : bb;
-                m.NLx = sc.R00[r] * nx + sc.R10[r] * ny + sc.R20[r] * nz;
-                m.NLy = sc.R01[r] * nx + sc.R11[r] * ny + sc.R21[r] * nz;
-                m.NLz = sc.R02[r] * nx + sc.R12[r] * ny + sc.R22[r] * nz;
-            }
-            float vax = f[SoftBodyColumns.Vx][a], vay = f[SoftBodyColumns.Vy][a], vaz = f[SoftBodyColumns.Vz][a];
-            float wax = f[SoftBodyColumns.Wx][a], way = f[SoftBodyColumns.Wy][a], waz = f[SoftBodyColumns.Wz][a];
-            float vbx = f[SoftBodyColumns.Vx][bb], vby = f[SoftBodyColumns.Vy][bb], vbz = f[SoftBodyColumns.Vz][bb];
-            float wbx = f[SoftBodyColumns.Wx][bb], wby = f[SoftBodyColumns.Wy][bb], wbz = f[SoftBodyColumns.Wz][bb];
-            for (int k = m.First, end = m.First + m.Count; k < end; k++)
-            {
-                ref SoftSolverPoint p = ref points[k];
-                // Body-space anchors for the depth update: Rᵀ r. With a turning normal the
-                // anchors are the two surface points (midpoint ∓ s0/2 n), so the depth is
-                // n(t)·(surface point of B − surface point of A).
-                float half = m.Reference != 0 ? 0.5f * p.InitialSeparation : 0f;
-                float qax = p.RAx - nx * half, qay = p.RAy - ny * half, qaz = p.RAz - nz * half;
-                float qbx = p.RBx + nx * half, qby = p.RBy + ny * half, qbz = p.RBz + nz * half;
-                p.LAx = sc.R00[a] * qax + sc.R10[a] * qay + sc.R20[a] * qaz;
-                p.LAy = sc.R01[a] * qax + sc.R11[a] * qay + sc.R21[a] * qaz;
-                p.LAz = sc.R02[a] * qax + sc.R12[a] * qay + sc.R22[a] * qaz;
-                p.LBx = sc.R00[bb] * qbx + sc.R10[bb] * qby + sc.R20[bb] * qbz;
-                p.LBy = sc.R01[bb] * qbx + sc.R11[bb] * qby + sc.R21[bb] * qbz;
-                p.LBz = sc.R02[bb] * qbx + sc.R12[bb] * qby + sc.R22[bb] * qbz;
-                p.NormalMass = EffectiveMass(a, bb, ima, imb, p.RAx, p.RAy, p.RAz, p.RBx, p.RBy, p.RBz, nx, ny, nz);
-                p.TangentMass1 = EffectiveMass(a, bb, ima, imb, p.RAx, p.RAy, p.RAz, p.RBx, p.RBy, p.RBz, m.T1x, m.T1y, m.T1z);
-                p.TangentMass2 = EffectiveMass(a, bb, ima, imb, p.RAx, p.RAy, p.RAz, p.RBx, p.RBy, p.RBz, m.T2x, m.T2y, m.T2z);
-                float dvx = (vbx + (wby * p.RBz - wbz * p.RBy)) - (vax + (way * p.RAz - waz * p.RAy));
-                float dvy = (vby + (wbz * p.RBx - wbx * p.RBz)) - (vay + (waz * p.RAx - wax * p.RAz));
-                float dvz = (vbz + (wbx * p.RBy - wby * p.RBx)) - (vaz + (wax * p.RAy - way * p.RAx));
-                p.RelativeVelocity = dvx * nx + dvy * ny + dvz * nz;
-            }
+            int r = m.Reference == 1 ? a : bb;
+            m.NLx = sc.R00[r] * nx + sc.R10[r] * ny + sc.R20[r] * nz;
+            m.NLy = sc.R01[r] * nx + sc.R11[r] * ny + sc.R21[r] * nz;
+            m.NLz = sc.R02[r] * nx + sc.R12[r] * ny + sc.R22[r] * nz;
+        }
+        float vax = f[SoftBodyColumns.Vx][a], vay = f[SoftBodyColumns.Vy][a], vaz = f[SoftBodyColumns.Vz][a];
+        float wax = f[SoftBodyColumns.Wx][a], way = f[SoftBodyColumns.Wy][a], waz = f[SoftBodyColumns.Wz][a];
+        float vbx = f[SoftBodyColumns.Vx][bb], vby = f[SoftBodyColumns.Vy][bb], vbz = f[SoftBodyColumns.Vz][bb];
+        float wbx = f[SoftBodyColumns.Wx][bb], wby = f[SoftBodyColumns.Wy][bb], wbz = f[SoftBodyColumns.Wz][bb];
+        for (int k = m.First, end = m.First + m.Count; k < end; k++)
+        {
+            ref SoftSolverPoint p = ref points[k];
+            // Body-space anchors for the depth update: Rᵀ r. With a turning normal the
+            // anchors are the two surface points (midpoint ∓ s0/2 n), so the depth is
+            // n(t)·(surface point of B − surface point of A).
+            float half = m.Reference != 0 ? 0.5f * p.InitialSeparation : 0f;
+            float qax = p.RAx - nx * half, qay = p.RAy - ny * half, qaz = p.RAz - nz * half;
+            float qbx = p.RBx + nx * half, qby = p.RBy + ny * half, qbz = p.RBz + nz * half;
+            p.LAx = sc.R00[a] * qax + sc.R10[a] * qay + sc.R20[a] * qaz;
+            p.LAy = sc.R01[a] * qax + sc.R11[a] * qay + sc.R21[a] * qaz;
+            p.LAz = sc.R02[a] * qax + sc.R12[a] * qay + sc.R22[a] * qaz;
+            p.LBx = sc.R00[bb] * qbx + sc.R10[bb] * qby + sc.R20[bb] * qbz;
+            p.LBy = sc.R01[bb] * qbx + sc.R11[bb] * qby + sc.R21[bb] * qbz;
+            p.LBz = sc.R02[bb] * qbx + sc.R12[bb] * qby + sc.R22[bb] * qbz;
+            p.NormalMass = EffectiveMass(a, bb, ima, imb, p.RAx, p.RAy, p.RAz, p.RBx, p.RBy, p.RBz, nx, ny, nz);
+            p.TangentMass1 = EffectiveMass(a, bb, ima, imb, p.RAx, p.RAy, p.RAz, p.RBx, p.RBy, p.RBz, m.T1x, m.T1y, m.T1z);
+            p.TangentMass2 = EffectiveMass(a, bb, ima, imb, p.RAx, p.RAy, p.RAz, p.RBx, p.RBy, p.RBz, m.T2x, m.T2y, m.T2z);
+            float dvx = (vbx + (wby * p.RBz - wbz * p.RBy)) - (vax + (way * p.RAz - waz * p.RAy));
+            float dvy = (vby + (wbz * p.RBx - wbx * p.RBz)) - (vay + (waz * p.RAx - wax * p.RAz));
+            float dvz = (vbz + (wbx * p.RBy - wby * p.RBx)) - (vaz + (wax * p.RAy - way * p.RAx));
+            p.RelativeVelocity = dvx * nx + dvy * ny + dvz * nz;
         }
     }
 

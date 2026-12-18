@@ -14,7 +14,7 @@ namespace Engine.Physics.SoftStep;
 public static class SoftSave
 {
     /// <summary>Contract of this solver's numbers and order (changes when the results may change).</summary>
-    public const string ContractId = "engine.physics.softstep/v1 s1 float32 2026-12-18";
+    public const string ContractId = "engine.physics.softstep/v1 s2 float32 2026-12-18";
     /// <summary>First eight bytes of a SoftStep save.</summary>
     public static ReadOnlySpan<byte> Magic => "PHYSOFT1"u8;
     /// <summary>First eight bytes of a RigidDynamicsWorld save (rejected with SOFT_SAVE_OLD_SOLVER).</summary>
@@ -42,7 +42,7 @@ public sealed partial class SoftWorld
         w.I(s.TickRate); w.I(s.Substeps);
         w.F(s.ContactHertz); w.F(s.ContactDampingRatio); w.F(s.MaxPushOutSpeed); w.F(s.LinearSlop); w.F(s.SpeculativeDistance);
         w.F(s.AabbMargin); w.F(s.RestitutionThreshold); w.F(s.MaxLinearSpeed); w.F(s.MaxAngularSpeed); w.F(s.WorldHalfExtent);
-        w.F(0f);   // reserved (keeps 16 settings words)
+        w.F(s.RotationRefreshDistance);
         w.L(tick);
         w.I(planes.Length);
         foreach (var p in planes)
@@ -100,8 +100,8 @@ public sealed partial class SoftWorld
             MaxLinearSpeed = r.F(),
             MaxAngularSpeed = r.F(),
             WorldHalfExtent = r.F(),
+            RotationRefreshDistance = r.F(),
         };
-        r.F();
         long tick = r.L();
         int planeCount = r.Count(28);
         var planes = new SoftPlane[planeCount];
