@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- J14: the ECS fast path (Engine.Simulation.Fast) -> three.js. FastRenderBridge reads the world's columns directly
+       (current and previous tick, row order) and writes three.js-shaped matrices into pinned memory with the same layout
+       as EcsRenderBridge (Engine.Js.Ecs), so the page uses the same js/engine/ecs.js. EcsRenderBridge is not changed. -->
+  <ItemGroup>
+    <ProjectReference Include="../Engine.Simulation.Fast/Engine.Simulation.Fast.csproj" />
+  </ItemGroup>
+</Project>
