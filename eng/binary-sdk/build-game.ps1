@@ -99,7 +99,7 @@ if ($binding.profileId -like 'browser-*' -or $Runtime -ceq 'NativeAOT') {
     . (Join-Path $sdk 'sdk-components.ps1')
     if ($binding.profileId -like 'browser-*') { $null=Get-VerifiedSdkComponent $sdk web $binding.manifestSha256 }
     if ($Runtime -ceq 'Wasm') { $null=Get-VerifiedSdkComponent $sdk browser-wasm $binding.manifestSha256 }
-    if ($Runtime -ceq 'NativeAOT') { $null=Get-VerifiedSdkComponent $sdk windows-native $binding.manifestSha256 }
+    if ($Runtime -ceq 'NativeAOT') { $nativeComponent=Get-VerifiedSdkComponent $sdk windows-native $binding.manifestSha256 }
 }
 if($Runtime -ceq 'Wasm'){
     . (Join-Path $sdk 'webgpu-environment.ps1')
@@ -177,7 +177,17 @@ try {
         if(-not $ShaderIteration){& $Dotnet (Join-Path $sdk 'tools/generator/Engine.Gameplay.SdkGenerator.dll') --verify-release-shaders $CookedDirectory;if($LASTEXITCODE-ne0){throw 'GAME_SHADER_ITERATION_NOT_RELEASABLE: cooked Shader scan failed.'}}
     }
     $rid=if($Runtime -ceq 'Wasm'){'browser-wasm'}else{'win-x64'}
-    $arguments=@('restore',$projectPath,'-r',$rid,('-p:RuntimeIdentifier='+$rid),('-p:PublishAot='+$aot),'--configfile',(Join-Path $sdk $(if($manifest.templateId -like 'js-*'){'NuGet.js.Config'}else{'NuGet.Config'})),'-p:NuGetAudit=false')
+    # JS games (js-*): NuGet.js.Config maps only libnode and native shaderc to nuget.org. For NativeAOT the windows-native
+    # component's packages need a mapped source too, so the game gets its own copy of the config with that source added.
+    $restoreConfig=Join-Path $sdk $(if($manifest.templateId -like 'js-*'){'NuGet.js.Config'}else{'NuGet.Config'})
+    if($manifest.templateId -like 'js-*' -and $Runtime -ceq 'NativeAOT'){
+        [xml]$jsConfig=Get-Content -Raw -LiteralPath $restoreConfig
+        foreach($s in $jsConfig.configuration.packageSources.add){if($s.value -notmatch '^[a-z]+://'){$s.value=[IO.Path]::GetFullPath((Join-Path $sdk $s.value))}}
+        $native=$jsConfig.CreateElement('add');$native.SetAttribute('key','EngineWindowsNative');$native.SetAttribute('value',(Join-Path $nativeComponent 'packages'));[void]$jsConfig.configuration.packageSources.AppendChild($native)
+        $map=$jsConfig.CreateElement('packageSource');$map.SetAttribute('key','EngineWindowsNative');$all=$jsConfig.CreateElement('package');$all.SetAttribute('pattern','*');[void]$map.AppendChild($all);[void]$jsConfig.configuration.packageSourceMapping.AppendChild($map)
+        $restoreConfig=Join-Path $gameRoot '.cache/NuGet.js.nativeaot.config';[void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($restoreConfig));$jsConfig.Save($restoreConfig)
+    }
+    $arguments=@('restore',$projectPath,'-r',$rid,('-p:RuntimeIdentifier='+$rid),('-p:PublishAot='+$aot),'--configfile',$restoreConfig,'-p:NuGetAudit=false')
     $lockName=if($Runtime -ceq 'NativeAOT'){'packages.binary-nativeaot.lock.json'}elseif($Runtime -ceq 'Wasm'){'packages.binary-wasm.lock.json'}else{'packages.binary-coreclr.lock.json'}
     $sourceLock=Join-Path $gameRoot $lockName
     . (Join-Path $sdk 'game-product.ps1')
