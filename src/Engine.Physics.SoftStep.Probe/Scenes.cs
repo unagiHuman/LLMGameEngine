@@ -34,10 +34,12 @@ internal sealed class Scene
     }
 
     internal static readonly string[] Names = ["box1", "box1rot", "P2", "P2flat", "P1", "P1flat", "floor3000", "P2fric", "floor3000fric",
-        "pyramid20", "tower10", "bounce-box", "bounce-sphere", "spheres"];
+        "pyramid20", "tower10", "bounce-box", "bounce-sphere", "spheres", "floor3000fric-flat"];
 
     /// <summary>Friction 0 scenes take Q5′ instead of Q5 (spec §7.1, user decision 2026-12-18).</summary>
     internal bool Frictionless => Material.Friction == 0f;
+    /// <summary>P2fric / floor3000fric: piles; Q5″ (1,200 ticks) and Q6′ replace Q5 and Q6 (spec §7.2).</summary>
+    internal bool IsPile => Name is "P2fric" or "floor3000fric";
     internal bool IsStack => kind is Kind.Pyramid or Kind.Tower;
     internal bool IsBounce => kind is Kind.BounceBox or Kind.BounceSphere;
     internal bool HasSpheres => kind is Kind.BounceSphere or Kind.Spheres;
@@ -65,6 +67,7 @@ internal sealed class Scene
             "floor3000" => new(name, Kind.Spawn, 40, 24, 75, false, true, -3.5f, -5f, none),
             "P2fric" => new(name, Kind.Spawn, 4, 4, 16, false, false, 0f, -5f, fric),
             "floor3000fric" => new(name, Kind.Spawn, 40, 24, 75, false, true, -3.5f, -5f, fric),
+            "floor3000fric-flat" => new(name, Kind.Spawn, 40, 55, 75, false, true, -3.5f, -5f, fric),
             "pyramid20" => new(name, Kind.Pyramid, 0, 0, 1, true, false, 0f, -9.81f, fric),
             "tower10" => new(name, Kind.Tower, 0, 0, 1, true, false, 0f, -9.81f, fric),
             "bounce-box" => new(name, Kind.BounceBox, 0, 0, 1, true, false, 0f, -9.81f, bounce),

@@ -11,7 +11,7 @@ internal static class Render
 {
     private const int W = 1280, H = 720;
 
-    internal static void Boxes(string path, ReadOnlySpan<SoftVector3> pos, ReadOnlySpan<SoftQuaternion> rot, float half, float floorY, bool wide)
+    internal static void Boxes(string path, ReadOnlySpan<SoftVector3> pos, ReadOnlySpan<SoftQuaternion> rot, float half, float floorY, bool wide, bool extraWide = false)
     {
         var color = new byte[W * H * 3];
         var depth = new float[W * H];
@@ -24,7 +24,7 @@ internal static class Render
             }
         // Camera looking at the pile from above and in front.
         var target = new V(0, floorY + (wide ? 0.0 : 0.6), wide ? 0.0 : 0.0);
-        var eye = wide ? new V(0, floorY + 19, 23) : new V(0, floorY + 9, 12);
+        var eye = extraWide ? new V(0, floorY + 30, 40) : wide ? new V(0, floorY + 19, 23) : new V(0, floorY + 9, 12);
         var fwd = (target - eye).N();
         var right = V.Cross(fwd, new V(0, 1, 0)).N();
         var up = V.Cross(right, fwd);
@@ -67,7 +67,7 @@ internal static class Render
         }
 
         // Floor: checker tiles of 1 m.
-        int extent = wide ? 20 : 10;
+        int extent = extraWide ? 30 : wide ? 20 : 10;
         for (int gx = -extent; gx < extent; gx++)
             for (int gz = -extent; gz < extent; gz++)
             {

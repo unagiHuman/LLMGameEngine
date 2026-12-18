@@ -167,7 +167,7 @@ internal static class SceneRunner
             {
                 var boxPos = new List<SoftVector3>(); var boxRot = new List<SoftQuaternion>();
                 for (int i = 0; i < n; i++) if (infos[i].Shape == SoftShapeKind.Box && !infos[i].Static) { boxPos.Add(pos[i]); boxRot.Add(rot[i]); }
-                Render.Boxes(Path.Combine(output, $"t{tick}.png"), boxPos.ToArray(), boxRot.ToArray(), 0.2f, scene.FloorY, scene.Floor3000);
+                Render.Boxes(Path.Combine(output, $"t{tick}.png"), boxPos.ToArray(), boxRot.ToArray(), 0.2f, scene.FloorY, scene.Floor3000, scene.Side > 24);
             }
         }
         File.WriteAllText(Path.Combine(output, "ticks.csv"), csv.ToString());
@@ -176,6 +176,16 @@ internal static class SceneRunner
         int count = world.BodyCount;
         world.CopyPoses(pos, rot);
         int[] tiltBins = new int[5];   // <=0.5°, <=1°, <=5°, <=20°, >20°
+        // Q6′ (spec §7.2): boxes tilted over 5° must touch another box (tick-end separation ≤ 2 slop).
+        var touchesBox = new HashSet<uint>();
+        foreach (var p in world.ContactDiagnostics())
+        {
+            if (p.Separation > Slop2) continue;
+            bool aBox = scene.Bodies.TryGetValue(p.BodyA, out var ia) && !ia.Static && ia.Shape == SoftShapeKind.Box;
+            bool bBox = scene.Bodies.TryGetValue(p.BodyB, out var ib) && !ib.Static && ib.Shape == SoftShapeKind.Box;
+            if (aBox && bBox) { touchesBox.Add(p.BodyA); touchesBox.Add(p.BodyB); }
+        }
+        int tiltedFloorOrNone = 0, tiltedHeld = 0;
         int boxes = 0;
         double maxTilt = 0, maxShift = 0, maxDropRatio = 0;
         int stackViolations = 0;
@@ -189,6 +199,7 @@ internal static class SceneRunner
             double deg = Math.Acos(Math.Min(1.0, up)) * 180.0 / Math.PI;
             maxTilt = Math.Max(maxTilt, deg);
             tiltBins[deg <= 0.5 ? 0 : deg <= 1 ? 1 : deg <= 5 ? 2 : deg <= 20 ? 3 : 4]++;
+            if (deg > 5) { if (touchesBox.Contains(info.Id)) tiltedHeld++; else tiltedFloorOrNone++; }
             if (scene.IsStack)
             {
                 double shift = Math.Max(Math.Abs(pos[i].X - info.Start.X), Math.Abs(pos[i].Z - info.Start.Z));
@@ -211,9 +222,12 @@ internal static class SceneRunner
         string q2 = Verdict(belowEver == 0 && deepEver == 0);
         string q3 = Verdict(last60Pen <= Slop2);
         string q4v = speedOnly ? "n/a" : Verdict(q4 <= 0.05f);
-        string q5 = scene.Frictionless ? "n/a (Q5′)" : Verdict(last60Vy <= 0.05f);
+        string q5 = scene.Frictionless ? "n/a (Q5′)"
+            : scene.IsPile ? (ticks >= 1200 ? Verdict(last60Vy <= 0.05f) : "n/a (Q5″ needs 1200 ticks)")
+            : Verdict(last60Vy <= 0.05f);
         string q5p = speedOnly ? "n/a" : scene.Frictionless ? Verdict(q5pViolations == 0) : "n/a";
-        string q6 = !double.IsNaN(allDeg) ? Verdict(maxTilt <= allDeg)
+        string q6 = scene.IsPile ? (ticks >= 1200 ? Verdict(tiltedFloorOrNone == 0) : "n/a (Q6′ needs 1200 ticks)")
+            : !double.IsNaN(allDeg) ? Verdict(maxTilt <= allDeg)
             : !double.IsNaN(pctDeg) ? Verdict(tiltBins[0] + tiltBins[1] + tiltBins[2] >= 0.95 * boxes) : "n/a";
         string q9 = scene.IsStack ? Verdict(stackViolations == 0) : "n/a";
         string q10 = scene.IsBounce ? Verdict(bounceApex >= 0.225f && bounceApex <= 0.275f) : "n/a";
@@ -222,13 +236,13 @@ internal static class SceneRunner
         json.Append('{');
         json.Append(C, $"\"scene\":\"{name}\",\"runtime\":\"{Program.Runtime()}\",\"simd\":\"{world.SimdMode}\",\"ticks\":{ticks},\"completedTicks\":{lastTick},\"stopped\":{(stopped is null ? "null" : "\"" + stopped.Replace("\"", "'") + "\"")},");
         json.Append(C, $"\"bodies\":{count},\"boxes\":{boxes},\"frictionless\":{(scene.Frictionless ? "true" : "false")},");
-        json.Append(C, $"\"verdict\":{{\"Q1\":\"{q1}\",\"Q2\":\"{q2}\",\"Q3\":\"{q3}\",\"Q4\":\"{q4v}\",\"Q5\":\"{q5}\",\"Q5p\":\"{q5p}\",\"Q6\":\"{q6}\",\"Q9\":\"{q9}\",\"Q10\":\"{q10}\"}},");
+        json.Append(C, $"\"verdict\":{{\"Q1\":\"{q1}\",\"Q2\":\"{q2}\",\"Q3\":\"{q3}\",\"Q4\":\"{q4v}\",\"Q5\":\"{q5}\",\"Q5Rule\":\"{(scene.IsPile ? "Q5″" : "Q5")}\",\"Q6Rule\":\"{(scene.IsPile ? "Q6′" : "Q6")}\",\"Q5p\":\"{q5p}\",\"Q6\":\"{q6}\",\"Q9\":\"{q9}\",\"Q10\":\"{q10}\"}},");
         json.Append(C, $"\"last60MaxAbsVy\":{last60Vy:R},\"last60MaxPenetration\":{last60Pen:R},\"maxPenetrationAnyTick\":{allPen:R},");
         json.Append(C, $"\"q4\":{q4:R},\"q4Tick\":{q4Tick},\"q4Pair\":\"{q4Pair}\",\"q4b\":{q4b:R},\"bornOverlappingPairs\":{bornPairs},");
         json.Append(C, $"\"q5p\":{{\"violations\":{q5pViolations},\"firstTick\":{q5pFirstTick},\"maxRise\":{Num(q5pMaxRise)},\"bTicksOverAllowance\":{q5pbTicks},\"bMaxRise\":{Num(q5pbMaxRise)},\"finalEnergy\":{energyPrev:F3}}},");
         json.Append(C, $"\"minBottomAnyTick\":{minBottomAll:R},\"maxBelowFloorCentres\":{belowEver},\"maxDeepBottoms\":{deepEver},");
         json.Append(C, $"\"linearClamps\":{clampsL},\"angularClamps\":{clampsA},\"positionClamps\":{clampsP},\"penetrationCarry\":{carryAll},\"penetrationCarryLast60\":{carryLast60},\"refreshedPairs\":{refreshedAll},");
-        json.Append(C, $"\"tilt\":{{\"le0_5\":{tiltBins[0]},\"le1\":{tiltBins[1]},\"le5\":{tiltBins[2]},\"le20\":{tiltBins[3]},\"gt20\":{tiltBins[4]},\"max\":{maxTilt:F3}}},");
+        json.Append(C, $"\"tilt\":{{\"le0_5\":{tiltBins[0]},\"le1\":{tiltBins[1]},\"le5\":{tiltBins[2]},\"le20\":{tiltBins[3]},\"gt20\":{tiltBins[4]},\"gt5HeldByBox\":{tiltedHeld},\"gt5FloorOrNone\":{tiltedFloorOrNone},\"max\":{maxTilt:F3}}},");
         json.Append(C, $"\"stack\":{{\"maxShift\":{maxShift:F5},\"maxDropRatio\":{maxDropRatio:F3},\"violations\":{stackViolations}}},\"bounceApex\":{bounceApex:R},");
         json.Append(C, $"\"stepMs\":{{\"median\":{Pct(sorted, 0.5):F4},\"p95\":{Pct(sorted, 0.95):F4},\"max\":{Pct(sorted, 1):F4},\"afterSpawnMedian\":{Pct(tail, 0.5):F4},\"afterSpawnP95\":{Pct(tail, 0.95):F4}}},");
         json.Append(C, $"\"phaseMsTotal\":{{\"broad\":{totals[0]:F3},\"narrow\":{totals[1]:F3},\"refresh\":{totals[2]:F3},\"prepare\":{totals[3]:F3},\"solve\":{totals[4]:F3},\"integrate\":{totals[5]:F3},\"step\":{totals[6]:F3}}},");
