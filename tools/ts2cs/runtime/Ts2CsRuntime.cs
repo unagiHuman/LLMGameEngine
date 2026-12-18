@@ -37,6 +37,14 @@ public static class Js
 
     public static int idx(double x) => (int)x;
 
+    /// <summary>Index data for BufferGeometry.setIndex (Engine.Three takes int[]).</summary>
+    public static int[] indices(uint[] a)
+    {
+        var r = new int[a.Length];
+        for (int i = 0; i < a.Length; i++) r[i] = checked((int)a[i]);
+        return r;
+    }
+
     /// <summary>JS Number#toString for concatenation and template strings.</summary>
     public static string str(double x)
     {
@@ -138,6 +146,35 @@ public static class JsArray
         return r;
     }
 
+    public static List<R> map<R>(this double[] a, Func<double, double, R> f)
+    {
+        var r = new List<R>(a.Length);
+        for (int i = 0; i < a.Length; i++) r.Add(f(a[i], i));
+        return r;
+    }
+
+    public static List<R> map<R>(this double[] a, Func<double, R> f)
+    {
+        var r = new List<R>(a.Length);
+        for (int i = 0; i < a.Length; i++) r.Add(f(a[i]));
+        return r;
+    }
+
+    /// <summary>number[] results stay double[] (TS number[]).</summary>
+    public static double[] map<T>(this List<T> a, Func<T, double, double> f)
+    {
+        var r = new double[a.Count];
+        for (int i = 0; i < a.Count; i++) r[i] = f(a[i], i);
+        return r;
+    }
+
+    public static double[] map<T>(this List<T> a, Func<T, double> f)
+    {
+        var r = new double[a.Count];
+        for (int i = 0; i < a.Count; i++) r[i] = f(a[i]);
+        return r;
+    }
+
     public static List<R> map<T, R>(this List<T> a, Func<T, double, R> f)
     {
         var r = new List<R>(a.Count);
@@ -197,6 +234,8 @@ public static class JsArray
     public static string join<T>(this List<T> a, string sep = ",") => string.Join(sep, a);
     public static List<T> sort<T>(this List<T> a, Func<T, T, double> f) { a.Sort((x, y) => Math.Sign(f(x, y))); return a; }
     public static double[] fill(this double[] a, double v) { Array.Fill(a, v); return a; }
+    public static float[] subarray(this float[] a, double start, double end) => a[(int)start..(int)end];
+    public static uint[] subarray(this uint[] a, double start, double end) => a[(int)start..(int)end];
     public static void set(this float[] a, float[] from, double offset = 0) => Array.Copy(from, 0, a, (int)offset, from.Length);
     public static void set(this uint[] a, uint[] from, double offset = 0) => Array.Copy(from, 0, a, (int)offset, from.Length);
 }

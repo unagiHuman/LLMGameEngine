@@ -16,5 +16,12 @@
   ],
   "Color.constructor/1": [
     0
+  ],
+  "InterleavedBufferAttribute.constructor": [
+    1,
+    2
+  ],
+  "InterleavedBuffer.constructor": [
+    1
   ]
 }
