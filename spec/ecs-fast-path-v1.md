@@ -79,6 +79,63 @@ SoftStep と同じ float32＋機種をまたぐ決定論の規則（`spec/physic
 
 **tick の外の変更**：`Create`／`Destroy`／`Set` は Step の間に呼ぶ（Step の中では `ECS_FAST_IN_STEP`）。`Set` は今と前の両方を変える（瞬間移動。補間しない）。
 
+### 4.1 tick と frame を重ねる（J17b）
+
+JsGame は既定で、tick（`Tick` の hook）と frame（page・描画の準備・present）を main thread で順に回す。1 frame の仕事が 16.7 ms を超えると、FIFO の present が数 frame 分まとめて待ち、間隔の p95 が約 50 ms になる（J14・J16b）。
+
+`JsGameOptions.Step` を置くと、tick を 3 つに分けて、Step を JsGame の tick thread で回す。
+
+| 段 | thread | 速い道での中身 |
+|---|---|---|
+| `Tick` | main | tick の境の入力：`TakeRequests`、`world.Set` |
+| `Step` | tick thread | `world.Step()`、続けて `bridge.Snapshot()` |
+| `AfterStep` | main | `bridge.Sync()`（構造の変更を page の event へ、snapshot を差し替え） |
+
+**流れ（実時間の再生・`--stats`・`--dev`）**：
+
+- 時計が tick T に届いた時、tick T の Step はもう前の frame の間に走っている。main はそれを待ち（`tickWaitMs`）、`AfterStep`、`Tick` の数を 1 進める。
+- 続けて、すぐ tick T+1 の `Tick`（入力）を取り、Step を tick thread で始める。main はそのまま frame（`BeforeFrame`＝`Write(alpha)`、page、present）へ進む。
+- 最初の tick だけは重ねずにその場で回す（`Write` が初めて snapshot を読む前に、snapshot を 1 つ作るため）。
+- 遅れの規則：250 ms を超えて遅れたら時計を今へ合わせて残りを捨てる（前と同じ）。重ねる時だけ、1 frame で進める tick は 2 つまでとし、残りは次の frame からに回す（`alpha` は 1 で止まる）。2 つ目はその場で回して待つ。理由：present が 40〜50 ms 止まった後に届いた 3〜4 つの tick を続けて待つと（Step 7〜10 ms × 2〜3）、その frame も 16.7 ms を超え、次の present がまた止まる、という揺れが続いた（魚群 10 万匹、12 thread、同じ設定で 3 回に 1 回ほど p95 42〜45 ms）。64 tick/s と 60 frame/s では 2 つ届く frame は普通にある（約 15 frame に 1 回）ので、上限は 2 とし、遅れは 1 frame に約 1 tick ずつ取り戻す。tick の順と中身、入力を取る境目は変わらない。
+- `--capture`・`--self-test`（決まった刻み）は重ねない：`Tick`→`Step`→待つ→`AfterStep` を順に回す（前と同じ順、同じ絵）。thread の受け渡しと snapshot の経路は同じ。
+- development の再読み込みと終わりは、走っている Step を待つ。Setup（`Rebuild`）は Step の外で回る。
+
+**同期の点**：
+
+- tick thread への合図と待ちは kernel の event 2 つ（AutoResetEvent。確保なし）。
+- `Tick` と `AfterStep` の間（Step が走りうる間）、main thread は world に触らない。`Write` は snapshot だけを読み、`TakeRequests` は page の要求の環だけを読む。
+- `FastWorld.InStep`（J17b）：Step の間 true。snapshot を使わない `Write` は、これが true なら `ECS_BRIDGE_IN_STEP` で止まる。Step の間の `Create`／`Destroy`／`Set` は今まで通り `ECS_FAST_IN_STEP`。
+- Step の例外は待ちの所で main へ投げ直す（前に `Tick` が投げたのと同じ所でゲームが止まる）。
+
+**snapshot**（`FastRenderBridge.Snapshot()`）：
+
+- Step の直後（同じ thread）に、描く列（姿勢の列と instance 属性の列、重複を除く）の `Previous()` と `Current()`、表ごとの行数と log の位置を写す。
+- 前の値が要らない列（`Current` 補間だけの属性）は今の値だけ。`Previous()` が `Current()` と同じ buffer の列（書かれなかった列・Load の後・捨てた tick）は 1 回だけ写す。
+- 組は 2 つ：shown（`Write` が読む）と pending（`Snapshot` が書く）。`Sync` が pending を shown にする。pending が `Sync` の見た world と違えば（Snapshot の後に行が変わった、Snapshot が無い）、`Sync` はその場で shown を取り直す。
+- 一度でも `Snapshot()` を呼んだ bridge は、それ以後 `Write` で world を読まない。呼ばない bridge は前と同じ（world の `Previous`／`Current` を読む）。
+- `Write` は同じ値から同じ式で書くので、行列と属性は world から読んだ時と同じ bit。
+- `Snapshot()` の後の `Set` は次の tick から絵に出る（`Write` は Step の直後の値を読む）。
+
+**Write の並列**（`FastRenderBridge.WriteThreads`、既定 1＝前と同じ）：
+
+- 重ねても、main thread の `Write` が長いと絵が乱れる。魚群 10 万匹で `Write` は約 5 ms。main の 1 frame の仕事が約 6.5 ms になり、present が約 42 ms ずつまとめて待った（GPU の使用率は約 45%）。`Write` を止めると間隔の p95 は 16.9 ms になった（診断用の一時の build）。
+- `WriteThreads` = N なら、行を 4096 行の区切りに分け、呼んだ thread と N−1 本の補助 thread が 1 つの番号札から取る（FastJobs と同じ形、kernel の event、確保なし）。どの区切りも同じ式で同じ値から書くので、bit は thread 数によらない。
+- Step の thread と同時に走るので、合わせた数を機械の thread 数に収める。
+
+**メモリ**：snapshot は 2 組 ×（前と今）× 描く列の数 × 容量 × 4 byte（`SnapshotBytes`）。魚群 10 万匹（表 3 つ、描く列 12、うち前の値が要る 11）で 2 × 23 × 10 万 × 4 ≈ 18 MB。最初の `Snapshot()` で確保し、以後は確保しない。
+
+**遅延**：
+
+- 絵：時計の時刻 t に描く状態は前と同じ（tick T−1 と T の間を alpha で補間）。
+- 入力：page の要求は 1 tick（1/64 s ≈ 15.6 ms）遅れて入る。tick T+1 の入力は時計が tick T に届いた frame の頭で取るため。決定論の契約は変わらない（入力は tick の境で取り込み、記録と再生は tick の番号つき）。
+- tick thread で `Step` が 1 tick より長くかかる時は、main が待つ（重ねない時と同じく、その frame が遅れる）。
+
+**確保**：
+
+- 定常状態の tick の確保は 0 B（main の hook、tick thread、world の worker）。
+- `FastWorld.WorkerAllocatedBytes`（J17b）：worker thread が区切りを回す間に確保した byte（呼んだ thread は含まない）。`GC.GetAllocatedBytesForCurrentThread` の差を worker ごとの枠に足す（確保なし）。
+- `--stats` は重ねる時、page と同時に確保する main thread を除くため、thread ごとに数える：main の `Tick`・`AfterStep`、tick thread の `Step`、`JsGameOptions.StepWorkerAllocatedBytes`（worker）。
+
 ## 5. 決定論の契約
 
 契約 ID `engine.simulation.fast/v1 float32 2026-12-18`（`FastWorld.ContractId`）。同じ宣言・同じ入力・同じ Save からは、次の組み合わせで同じ bit になる。
@@ -173,6 +230,7 @@ sealed class Swarm(FastColumn<float> px, FastColumn<float> py, FastColumn<float>
   - C# 側も同じ検査をする。非有限・範囲外の要求は使わず数え（`RejectedRequests`）、他を全部取った後で最初の 1 つを `ECS_BRIDGE_REQUEST_NOT_FINITE`／`_RANGE` で投げる。型の違う読みは `_TYPE`。
   - 決定論：取り込みは tick の境だけ。記録・再生は bit のまま。要求は Save に入らない。続く値（pointer の位置）は作者が表の列に `Set` して Save に入れる。
   - 今の `(名前, 整数の数)` の宣言と `int[]` の `TakeRequests` はそのまま（float の要求は bit を int で返し、同じ検査をする）。`Describe()` は float を含む要求にだけ `types`・`min`・`max` を足すので、今の宣言の JSON は同じ。
+- **snapshot**（J17b、§4.1）：`Snapshot()` を Step の直後に呼ぶと、`Write` はその写しを読み、world に触らない。`Sync()` が写しを差し替える。`SnapshotBytes`、`Snapshots`。
 - `EcsRenderBridge` に入口を足さず別の型にしたのは、今の型の constructor と表が EcsWorld の schema と `EcsComponent` に結び付いていて、足すと今の入口の中身が変わるため。
 
 ## 10. 未対応・限界
