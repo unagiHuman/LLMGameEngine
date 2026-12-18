@@ -32,6 +32,7 @@ internal static class Program
                 "body" => BodyTrace.Run(args),
                 "origin" => Origin.Run(args),
                 "energy" => Energy.Run(args),
+                "spheres" => Spheres.Run(),
                 _ => Usage(),
             };
         }
@@ -365,6 +366,42 @@ internal static class Energy
             previous = e;
             if (t % every == 0) Console.WriteLine($"t{t} E {e:F3} kinLin {kl:F3} kinRot {kr:F3} pot {pe:F3} sumOfRises {rises:F3}");
         }
+        return 0;
+    }
+}
+
+internal static class Spheres
+{
+    // soft-probe spheres: the shapes the J11 scenes do not use. Sphere on the floor, on a
+    // static box, a sphere stack, a box on a sphere-free floor next to a sphere, a sphere
+    // rolling off a tilted static box onto the floor. 600 ticks at 64 Hz, friction 0.6.
+    // Prints the last 60 ticks' |vy| max and the deepest point of any tick (spec §7 Q3/Q4/Q5 style).
+    internal static int Run()
+    {
+        var m = SoftMaterial.Default;
+        var world = new SoftWorld(new SoftWorldSettings { Gravity = new(0f, -9.81f, 0f) }, [new SoftPlane(1, SoftVector3.UnitY, 0f, m)]);
+        world.AddBody(SoftBodyDefinition.Sphere(10, 0.25f, 1f, m), new SoftBodyState(new(0f, 2f, 0f), SoftQuaternion.Identity, new(0f, -3f, 0f), default));
+        world.AddBody(SoftBodyDefinition.StaticBox(11, new(0.5f, 0.25f, 0.5f), m), SoftBodyState.At(new(3f, 0.25f, 0f)));
+        world.AddBody(SoftBodyDefinition.Sphere(12, 0.3f, 2f, m), SoftBodyState.At(new(3.1f, 1.5f, 0.05f)));
+        for (uint k = 0; k < 4; k++)
+            world.AddBody(SoftBodyDefinition.Sphere(20 + k, 0.2f, 1f, m), SoftBodyState.At(new(-3f + 0.002f * k, 0.5f + 0.5f * k, 0f)));
+        world.AddBody(SoftBodyDefinition.Box(30, new(0.2f, 0.2f, 0.2f), 1f, m), SoftBodyState.At(new(0f, 1f, 3f)));
+        world.AddBody(SoftBodyDefinition.Sphere(31, 0.2f, 1f, m), new SoftBodyState(new(0.3f, 3f, 3f), SoftQuaternion.Identity, new(0f, -2f, 0f), default));
+        world.AddBody(SoftBodyDefinition.StaticBox(40, new(1f, 0.05f, 0.5f), m), new SoftBodyState(new(-3f, 1f, 4f), SoftQuaternion.FromAxisAngle(new(0f, 0f, 1f), 0.3f)));
+        world.AddBody(SoftBodyDefinition.Sphere(41, 0.2f, 1f, m), SoftBodyState.At(new(-2.6f, 2f, 4f)));
+        float deepest = 0f, vy60 = 0f;
+        for (int t = 1; t <= 600; t++)
+        {
+            var st = world.Step();
+            deepest = MathF.Max(deepest, st.MaxPenetration);
+            if (t > 540) foreach (uint id in world.BodyIds()) vy60 = MathF.Max(vy60, MathF.Abs(world.GetVelocity(id).Linear.Y));
+        }
+        foreach (uint id in world.BodyIds())
+        {
+            var p = world.GetPose(id).Position;
+            Console.WriteLine($"body {id} at ({p.X:F3},{p.Y:F3},{p.Z:F3})");
+        }
+        Console.WriteLine($"spheres: maxPenetrationAnyTick {deepest:F4} last60MaxAbsVy {vy60:G3}");
         return 0;
     }
 }
