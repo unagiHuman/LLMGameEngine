@@ -268,9 +268,17 @@ internal sealed class BinarySdkBinding
         File.WriteAllText(Path.Combine(output, "global.json"), "{\n  \"sdk\": {\n    \"version\": \"10.0.403\",\n    \"rollForward\": \"disable\",\n    \"allowPrerelease\": false\n  }\n}\n", new UTF8Encoding(false));
         File.WriteAllText(Path.Combine(output, "Directory.Build.props"), "<Project />\n", new UTF8Encoding(false));
         File.WriteAllText(Path.Combine(output, "Directory.Build.targets"), "<Project />\n", new UTF8Encoding(false));
+        bool js = selected.TemplateId.StartsWith("js-", StringComparison.Ordinal);
         var nuget = new XDocument(new XElement("configuration", new XElement("packageSources",
             new XElement("clear"), new XElement("add", new XAttribute("key", "EngineBinarySdk"),
-                new XAttribute("value", relative + "/packages")))));
+                new XAttribute("value", relative + "/packages")),
+            js ? new XElement("add", new XAttribute("key", "nuget.org"), new XAttribute("value", "https://api.nuget.org/v3/index.json")) : null),
+            // JS games: libnode and the native shaderc come from nuget.org (not in the SDK); everything else from the SDK feed.
+            js ? new XElement("packageSourceMapping",
+                new XElement("packageSource", new XAttribute("key", "nuget.org"),
+                    new XElement("package", new XAttribute("pattern", "Microsoft.JavaScript.LibNode.win-x64")),
+                    new XElement("package", new XAttribute("pattern", "Silk.NET.Shaderc.Native"))),
+                new XElement("packageSource", new XAttribute("key", "EngineBinarySdk"), new XElement("package", new XAttribute("pattern", "*")))) : null));
         nuget.Save(Path.Combine(output, "NuGet.Config"));
         File.WriteAllText(Path.Combine(output, "BINARY-SDK.md"),
             "# Binary engine SDK\n\nThis game compiles against the SDK DLLs through `" + propsRelative + "`. " +
@@ -279,7 +287,8 @@ internal sealed class BinarySdkBinding
             "Build with .NET SDK 10.0.403: `dotnet build -c Release -r win-x64`. " +
             "Publish NativeAOT with `dotnet publish -c Release -r win-x64 -p:PublishAot=true`. " +
             "NativeAOT still requires the installed Windows C++ toolchain and performs whole-program compilation/linking. " +
-            "NuGet.Config uses only the SDK's packaged feed.\n", new UTF8Encoding(false));
+            (js ? "NuGet.Config uses the SDK's packaged feed, and nuget.org only for Microsoft.JavaScript.LibNode.win-x64 and Silk.NET.Shaderc.Native.\n"
+                : "NuGet.Config uses only the SDK's packaged feed.\n"), new UTF8Encoding(false));
     }
 
     internal GeneratedBinarySdkBinding Describe(string output)

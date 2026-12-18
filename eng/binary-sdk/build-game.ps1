@@ -177,7 +177,7 @@ try {
         if(-not $ShaderIteration){& $Dotnet (Join-Path $sdk 'tools/generator/Engine.Gameplay.SdkGenerator.dll') --verify-release-shaders $CookedDirectory;if($LASTEXITCODE-ne0){throw 'GAME_SHADER_ITERATION_NOT_RELEASABLE: cooked Shader scan failed.'}}
     }
     $rid=if($Runtime -ceq 'Wasm'){'browser-wasm'}else{'win-x64'}
-    $arguments=@('restore',$projectPath,'-r',$rid,('-p:RuntimeIdentifier='+$rid),('-p:PublishAot='+$aot),'--configfile',(Join-Path $sdk 'NuGet.Config'),'-p:NuGetAudit=false')
+    $arguments=@('restore',$projectPath,'-r',$rid,('-p:RuntimeIdentifier='+$rid),('-p:PublishAot='+$aot),'--configfile',(Join-Path $sdk $(if($manifest.templateId -like 'js-*'){'NuGet.js.Config'}else{'NuGet.Config'})),'-p:NuGetAudit=false')
     $lockName=if($Runtime -ceq 'NativeAOT'){'packages.binary-nativeaot.lock.json'}elseif($Runtime -ceq 'Wasm'){'packages.binary-wasm.lock.json'}else{'packages.binary-coreclr.lock.json'}
     $sourceLock=Join-Path $gameRoot $lockName
     . (Join-Path $sdk 'game-product.ps1')

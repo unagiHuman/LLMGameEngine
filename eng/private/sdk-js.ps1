@@ -1,0 +1,111 @@
+# J9a: the JS backend in the binary SDK (templates js-three and js-ecs).
+# The four JS projects compile against the scene-window family DLLs this export already wrote (their IL is the same
+# for CoreCLR and NativeAOT), so the SDK adds only Engine.Rendering.WebGL2 / Engine.Js / Engine.Js.Ecs /
+# Engine.Js.Game, the JS modules and three.js r174. libnode (Microsoft.JavaScript.LibNode.win-x64) and the native
+# shaderc (Silk.NET.Shaderc.Native) are not in the SDK: a JS game's restore fetches them from nuget.org
+# (NuGet.js.Config maps only those two IDs there). Games of other templates never reference them.
+$script:SdkJsAssemblies=@('Engine.Rendering.WebGL2','Engine.Js','Engine.Js.Ecs','Engine.Js.Game')
+$script:SdkJsFetched=@('microsoft.javascript.libnode.win-x64','silk.net.shaderc.native')
+
+function Export-SdkJsPayload([string]$Dotnet){
+    $shared=Join-Path $script:SdkOutput 'lib/scene-window/coreclr'
+    foreach($runtime in 'coreclr','nativeaot'){
+        foreach($dll in Get-ChildItem -LiteralPath (Join-Path $script:SdkOutput "lib/scene-window/$runtime") -Filter 'Engine.*.dll'){
+            if((Get-FileHash -LiteralPath $dll.FullName).Hash -cne (Get-FileHash -LiteralPath (Join-Path $shared $dll.Name)).Hash){
+                throw "SDK_JS_SHARED_IL: lib/scene-window/$runtime/$($dll.Name) differs from coreclr; the JS family compiles once against coreclr."
+            }
+        }
+    }
+    $artifacts=Join-Path $taskRoot '.cache/binary-sdk-build/js'
+    Assert-EngineBuildDirectory $artifacts $taskRoot
+    $bin=Join-Path $artifacts 'bin'
+    if(Test-Path -LiteralPath $bin){Remove-Item -LiteralPath $bin -Recurse -Force}
+    $log=Join-Path $taskEvidence 'js-build.log'
+    & $Dotnet build (Join-Path $taskRoot 'src/Engine.Js.Game/Engine.Js.Game.csproj') -c Release -r win-x64 -nologo -v:q -m:1 -nr:false `
+        "-p:EngineSdkLibraries=$shared" '-p:UseArtifactsOutput=true' "-p:ArtifactsPath=$artifacts" '-p:RestoreLockedMode=true' `
+        '-p:NuGetAudit=false' '-p:UseSharedCompilation=false' *> $log
+    if($LASTEXITCODE -ne 0){Get-Content -LiteralPath $log -Tail 40 | Write-Host; throw 'SDK_JS_BUILD_FAILED: see '+$log}
+    $output=Join-Path $bin 'Engine.Js.Game/release_win-x64'
+    foreach($runtime in 'coreclr','nativeaot'){
+        foreach($name in $script:SdkJsAssemblies){
+            foreach($ext in 'dll','xml'){
+                Copy-SdkFile (Join-Path $output "$name.$ext") "lib/js/$runtime/$name.$ext"
+            }
+        }
+    }
+    foreach($file in Get-SdkFiles (Join-Path $output 'js/engine')){Copy-SdkFile (Join-Path $output ('js/engine/'+$file.path)) ('js/engine/'+$file.path)}
+    $three=Join-Path $taskRoot 'third_party/three/r174'
+    foreach($file in Get-SdkFiles $three){Copy-SdkFile (Join-Path $three $file.path) ('js/three/r174/'+$file.path)}
+    foreach($project in $script:SdkJsAssemblies){
+        $lock=Get-Content -LiteralPath (Join-Path $taskRoot "src/$project/packages.sdk-js.lock.json") -Raw | ConvertFrom-Json -AsHashtable -NoEnumerate
+        foreach($target in $lock.dependencies.Values){
+            foreach($entry in @($target.GetEnumerator() | Where-Object {([string]$_.Key).ToLowerInvariant() -cin $script:SdkJsFetched})){$target.Remove($entry.Key)}
+        }
+        $filtered=Join-Path $taskEvidence "js-$project.lock.json"
+        $lock | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $filtered -Encoding utf8NoBOM
+        Add-SdkPackagesFromLock $filtered
+    }
+    Write-SdkJsProps
+    Write-SdkText 'NuGet.js.Config' @'
+<?xml version="1.0" encoding="utf-8"?>
+<!-- JS games (js-three, js-ecs): the SDK feed, plus nuget.org for libnode and the native shaderc only. -->
+<configuration>
+  <packageSources>
+    <clear />
+    <add key="EngineBinarySdk" value="packages" />
+    <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
+  </packageSources>
+  <packageSourceMapping>
+    <packageSource key="nuget.org">
+      <package pattern="Microsoft.JavaScript.LibNode.win-x64" />
+      <package pattern="Silk.NET.Shaderc.Native" />
+    </packageSource>
+    <packageSource key="EngineBinarySdk">
+      <package pattern="*" />
+    </packageSource>
+  </packageSourceMapping>
+</configuration>
+'@
+}
+
+function Write-SdkJsProps {
+    $b=[Text.StringBuilder]::new()
+    $null=$b.AppendLine('<Project>')
+    $null=$b.AppendLine('  <!-- JS games: the scene-window engine DLLs, the four JS assemblies, the JS modules, three.js r174 (unless the game')
+    $null=$b.AppendLine('       has node_modules/three), the fixed shaders, and libnode / native shaderc from nuget.org (NuGet.js.Config). -->')
+    $null=$b.AppendLine('  <Import Project="$(MSBuildThisFileDirectory)scene-window.props" />')
+    foreach($runtime in @(@{Name='coreclr';Condition="'`$(PublishAot)' != 'true'"},@{Name='nativeaot';Condition="'`$(PublishAot)' == 'true'"})){
+        $null=$b.AppendLine('  <ItemGroup Condition="'+[Security.SecurityElement]::Escape($runtime.Condition)+'">')
+        foreach($name in $script:SdkJsAssemblies){
+            $null=$b.AppendLine('    <Reference Include="'+$name+'"><HintPath>$(EngineBinarySdkRoot)lib/js/'+$runtime.Name+'/'+$name+'.dll</HintPath><Private>true</Private></Reference>')
+        }
+        $null=$b.AppendLine('  </ItemGroup>')
+    }
+    $null=$b.AppendLine(@'
+  <ItemGroup>
+    <PackageReference Include="Microsoft.JavaScript.NodeApi" Version="[0.9.47]" />
+    <PackageReference Include="Microsoft.JavaScript.LibNode.win-x64" Version="[26.3.27]" />
+    <PackageReference Include="Silk.NET.Vulkan.Extensions.KHR" Version="[2.23.0]" />
+    <PackageReference Include="Silk.NET.Shaderc" Version="[2.23.0]" />
+    <PackageReference Include="Silk.NET.Shaderc.Native" Version="[2.23.0]" />
+  </ItemGroup>
+  <PropertyGroup>
+    <_EngineJsThree Condition="!Exists('$(MSBuildProjectDirectory)/node_modules/three/package.json')">$(EngineBinarySdkRoot)js/three/r174/</_EngineJsThree>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(PublishAot)' == 'true'">
+    <!-- NodeApi's runtime-code paths are not taken by the JS host (no JSExport marshalling of game types). -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL3000;IL3002</WarningsNotAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Remove="src/**;node_modules/**" />
+    <Content Include="src/**" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(EngineBinarySdkRoot)js/engine/**" Link="js/engine/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(_EngineJsThree)**" Exclude="$(_EngineJsThree)README.md;$(_EngineJsThree)SHA256SUMS.txt" Condition="'$(_EngineJsThree)' != ''" Link="node_modules/three/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="node_modules/**" Condition="'$(_EngineJsThree)' == ''" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(EngineBinarySdkRoot)shaders/forward.*;$(EngineBinarySdkRoot)shaders/shadow.*;$(EngineBinarySdkRoot)shaders/ui.*;$(EngineBinarySdkRoot)shaders/ui-overlay.*" Link="shaders/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(EngineBinarySdkRoot)shaders/material-default/**" Link="shaders/material-default/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
+'@)
+    Write-SdkText 'build/js.props' $b.ToString()
+}

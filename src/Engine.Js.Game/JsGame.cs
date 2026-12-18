@@ -189,6 +189,7 @@ internal sealed class JsGameHost : IDisposable
         if (args.Dev != null) dev = new JsDevWatcher(args.Dev, root, options.Html);
         js = Load(1, out string failure);
         if (js == null) throw new JsGameException(failure);
+        dev?.Loaded();
     }
 
     private static string TitleOf(string page)
@@ -384,7 +385,7 @@ internal sealed class JsGameHost : IDisposable
             }
             if (dev != null && frame % 10 == 0)
             {
-                if (dev.TakeCapture() is { } request) DevCapture(request);
+                if (!dev.Pending && dev.TakeCapture() is { } request) DevCapture(request);
                 if (dev.StopRequested()) break;
             }
         }

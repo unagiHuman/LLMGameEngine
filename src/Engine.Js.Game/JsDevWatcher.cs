@@ -52,8 +52,13 @@ internal sealed class JsDevWatcher : IDisposable
         FileSystemEventHandler on = (_, _) => { lock (gate) { dirty = true; lastEvent = Stopwatch.GetTimestamp(); } };
         watcher.Changed += on; watcher.Created += on; watcher.Deleted += on; watcher.Renamed += (s, e) => on(s, e);
         watcher.EnableRaisingEvents = true;
-        status.Generation = 1; status.Ok = true; Write();
     }
+
+    /// <summary>The first page loaded: dev-game.ps1 start waits for this status.</summary>
+    public void Loaded() { status.Generation = 1; status.Ok = true; Write(); }
+
+    /// <summary>A saved change not yet reloaded (captures wait for it).</summary>
+    public bool Pending { get { lock (gate) return dirty; } }
 
     /// <summary>A settled change (no new event for 100 ms): mirror it and return the changed files.</summary>
     public bool Changed(out IReadOnlyList<string> changed)

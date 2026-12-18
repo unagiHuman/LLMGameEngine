@@ -1,0 +1,3 @@
+// The C# side of a JS game only starts the engine: the game is src/index.html and its module script (three.js).
+// Command line: (none) play | --capture out.png [--frames N] [--size WxH] | --self-test | --stats out.json [--seconds S]
+return Engine.Js.Game.JsGame.Run(args, new Engine.Js.Game.JsGameOptions { Title = "JsThreeGame" });
