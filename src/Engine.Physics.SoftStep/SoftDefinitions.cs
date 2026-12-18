@@ -1,0 +1,110 @@
+namespace Engine.Physics.SoftStep;
+
+/// <summary>Shapes of the SoftStep S1 world. Others stop at the entry with SOFT_SOLVER_UNSUPPORTED_SHAPE.</summary>
+public enum SoftShapeKind : byte
+{
+    /// <summary>Oriented box given by half extents.</summary>
+    Box = 0,
+    /// <summary>Sphere given by its radius (HalfExtents.X).</summary>
+    Sphere = 1,
+}
+
+/// <summary>Friction coefficient and restitution of a body or plane. Pairs combine with sqrt(a*b) and max(a, b).</summary>
+public readonly record struct SoftMaterial(float Friction, float Restitution)
+{
+    /// <summary>Friction 0.6, restitution 0.</summary>
+    public static SoftMaterial Default => new(0.6f, 0f);
+}
+
+/// <summary>
+/// Author definition of one body. <paramref name="Mass"/> is ignored for static bodies.
+/// For a sphere, HalfExtents.X is the radius and Y, Z must be zero.
+/// </summary>
+public readonly record struct SoftBodyDefinition(
+    uint Id,
+    SoftShapeKind Shape,
+    SoftVector3 HalfExtents,
+    float Mass,
+    SoftMaterial Material,
+    bool IsStatic = false)
+{
+    /// <summary>Dynamic box.</summary>
+    public static SoftBodyDefinition Box(uint id, SoftVector3 halfExtents, float mass, SoftMaterial material) =>
+        new(id, SoftShapeKind.Box, halfExtents, mass, material);
+    /// <summary>Dynamic sphere.</summary>
+    public static SoftBodyDefinition Sphere(uint id, float radius, float mass, SoftMaterial material) =>
+        new(id, SoftShapeKind.Sphere, new(radius, 0f, 0f), mass, material);
+    /// <summary>Static box (never moves, infinite mass).</summary>
+    public static SoftBodyDefinition StaticBox(uint id, SoftVector3 halfExtents, SoftMaterial material) =>
+        new(id, SoftShapeKind.Box, halfExtents, 0f, material, true);
+}
+
+/// <summary>Initial state of a body: position, rotation, linear and angular velocity (world space).</summary>
+public readonly record struct SoftBodyState(
+    SoftVector3 Position,
+    SoftQuaternion Rotation,
+    SoftVector3 LinearVelocity = default,
+    SoftVector3 AngularVelocity = default)
+{
+    /// <summary>At rest at <paramref name="position"/> without rotation.</summary>
+    public static SoftBodyState At(SoftVector3 position) => new(position, SoftQuaternion.Identity);
+}
+
+/// <summary>Static infinite plane: points x with Dot(Normal, x) &gt;= Offset are outside.</summary>
+public readonly record struct SoftPlane(uint Id, SoftVector3 Normal, float Offset, SoftMaterial Material);
+
+/// <summary>Pose of a body after the last accepted tick.</summary>
+public readonly record struct SoftPose(SoftVector3 Position, SoftQuaternion Rotation);
+
+/// <summary>Velocity of a body after the last accepted tick.</summary>
+public readonly record struct SoftVelocity(SoftVector3 Linear, SoftVector3 Angular);
+
+/// <summary>Which code path integrates bodies. Both give the same bits; it is not saved.</summary>
+public enum SoftSimdMode
+{
+    /// <summary>Fixed-width Vector128 lanes over four bodies.</summary>
+    Vector128 = 0,
+    /// <summary>One body at a time.</summary>
+    Scalar = 1,
+}
+
+/// <summary>
+/// World settings. All of them are saved; a loaded world continues with the saved values.
+/// Defaults: 64 Hz, 4 substeps, contact 30 Hz / damping ratio 10, push-out at most 3 m/s.
+/// </summary>
+public sealed record SoftWorldSettings
+{
+    /// <summary>Gravity in m/s².</summary>
+    public SoftVector3 Gravity { get; init; } = new(0f, -9.81f, 0f);
+    /// <summary>Ticks per second (1..1024).</summary>
+    public int TickRate { get; init; } = 64;
+    /// <summary>Substeps per tick (1..16).</summary>
+    public int Substeps { get; init; } = 4;
+    /// <summary>Contact stiffness in Hz (capped at a quarter of the substep rate).</summary>
+    public float ContactHertz { get; init; } = 30f;
+    /// <summary>Contact damping ratio.</summary>
+    public float ContactDampingRatio { get; init; } = 10f;
+    /// <summary>Largest push-out speed for penetration in m/s.</summary>
+    public float MaxPushOutSpeed { get; init; } = 3f;
+    /// <summary>Penetration allowed without push-out in m.</summary>
+    public float LinearSlop { get; init; } = 0.005f;
+    /// <summary>Contact points closer than this (plus the relative motion of the tick) are kept as speculative points, m.</summary>
+    public float SpeculativeDistance { get; init; } = 0.02f;
+    /// <summary>Extra margin of the persistent broad-phase boxes, m.</summary>
+    public float AabbMargin { get; init; } = 0.1f;
+    /// <summary>Normal approach speed above which restitution applies, m/s.</summary>
+    public float RestitutionThreshold { get; init; } = 1f;
+    /// <summary>Linear speed limit (clamped and counted), m/s.</summary>
+    public float MaxLinearSpeed { get; init; } = 100f;
+    /// <summary>Angular speed limit (clamped and counted), rad/s. Default: a quarter turn per substep at 64 Hz x 4.</summary>
+    public float MaxAngularSpeed { get; init; } = 0.25f * SoftMath.Pi * 256f;
+    /// <summary>Half size of the world cube; positions outside are clamped and counted, m.</summary>
+    public float WorldHalfExtent { get; init; } = 16384f;
+}
+
+/// <summary>An author input or save the SoftStep world rejected. <see cref="Code"/> starts with SOFT_.</summary>
+public sealed class SoftPhysicsException(string code, string message) : Exception(code + ": " + message)
+{
+    /// <summary>Stable diagnostic code.</summary>
+    public string Code { get; } = code;
+}
