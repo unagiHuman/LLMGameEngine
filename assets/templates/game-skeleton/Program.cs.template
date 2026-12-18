@@ -261,6 +261,8 @@ if (args.Length == 2 && args[0] == "--capture" && !SkeletonProductOptions.IsCapt
 // passes advance) and reads the window back only on the frame at round(s*64) ticks. Options such as --present follow.
 string? releaseCaptureView = null, releaseCapturePath = null;
 bool releaseCaptureComplete = false;
+// A capture whose frame was rejected shows an older accepted frame: report it and fail the run.
+bool releaseCaptureRejected = false;
 long releaseCaptureTicks = 0;
 SkeletonCaptureBatch? releaseBatch = null;
 SkeletonProductOptions? product = null;
@@ -825,6 +827,8 @@ string CaptureOne(string path, string view, bool preserveSetup = false)
             }
             image.Write(rgb);
         }
+        if (game.FrameRejected)
+            throw new InvalidOperationException($"GAME_CAPTURE_REJECTED_FRAME view={view} tick={game.Tick}: the renderer rejected this frame, so {path} shows the last accepted frame ({game.LastAcceptedFrame}). {game.FrameRejection}");
         long finished = Stopwatch.GetTimestamp();
         return FormattableString.Invariant($"{{\"captureFrameMs\":{Stopwatch.GetElapsedTime(started, readbackStart).TotalMilliseconds:R},\"historyResetMs\":{Stopwatch.GetElapsedTime(started, sceneStart).TotalMilliseconds:R},\"captureSceneMs\":{Stopwatch.GetElapsedTime(sceneStart, presentStart).TotalMilliseconds:R},\"renderPresentMs\":{Stopwatch.GetElapsedTime(presentStart, readbackStart).TotalMilliseconds:R},\"readbackMs\":{Stopwatch.GetElapsedTime(readbackStart, writeStart).TotalMilliseconds:R},\"imageWriteMs\":{Stopwatch.GetElapsedTime(writeStart, finished).TotalMilliseconds:R},\"totalMs\":{Stopwatch.GetElapsedTime(started, finished).TotalMilliseconds:R},\"frames\":1,\"setupSceneRan\":{(game.DevelopmentSetupCount != captureSetupCount ? "true" : "false")},\"reusedRetainedScene\":{(reusedRetainedScene ? "true" : "false")}}}");
     }
@@ -886,6 +890,7 @@ string CaptureDevelopmentBatch(string control)
     if (synchronous is null) throw new InvalidOperationException("GAME_DEV_CAPTURE_WINDOW_UNAVAILABLE");
     using var receipt = batch.Open();
     var captureStages = new List<object>();
+    List<string>? rejectedShots = null;
     long batchStarted = Stopwatch.GetTimestamp();
     long startTick = game.Tick;
     string acceptedView = game.DevelopmentCaptureView;
@@ -933,6 +938,7 @@ string CaptureDevelopmentBatch(string control)
             {
                 long readbackStarted = Stopwatch.GetTimestamp();
                 batch.Write(synchronous.DiagnosticObservation(), synchronous.CaptureDiagnosticRgba());
+                if (game.FrameRejected) (rejectedShots ??= []).Add($"view={batch.View} tick={game.Tick}: {game.FrameRejection}");
                 captureStages.Add(new
                 {
                     view = batch.View, tick = game.Tick,
@@ -947,6 +953,8 @@ string CaptureDevelopmentBatch(string control)
             game.Step(default);
         }
         batch.Complete(receipt);
+        if (rejectedShots is not null)
+            throw new InvalidOperationException("GAME_CAPTURE_REJECTED_FRAME: the renderer rejected these shots, so their images show the last accepted frame. " + string.Join(" | ", rejectedShots));
     }
     finally
     {
@@ -1735,6 +1743,11 @@ while (window.IsOpen)
                 }
             }
             else releaseBatch.Write(capture, pixels);
+            if (game.FrameRejected)
+            {
+                releaseCaptureRejected = true;
+                Console.Error.WriteLine($"GAME_CAPTURE_REJECTED_FRAME view={game.ReleaseCaptureView} tick={game.Tick}: the renderer rejected this frame, so the image shows the last accepted frame ({game.LastAcceptedFrame}). {game.FrameRejection}");
+            }
             // A History reset by the same input on every frame discards History effects; report it with the capture.
             if (renderer?.InspectAppearanceReset()?.Warning is { } historyWarning)
             {
@@ -2017,6 +2030,7 @@ while (window.IsOpen)
 #if SKELETON_DEV
 EndProductTiming(restoreView: false);
 #endif
+game.ReportFrameRejections();
 File.WriteAllText(Path.Combine(output,"inspect.json"), game.Inspect());
 if (productStats is not null && game.ThreeDirectOutput is { } decision)
     Console.WriteLine("threeDirectOutput=" + decision);
@@ -2030,6 +2044,11 @@ if (releaseCaptureView is not null && !releaseCaptureComplete)
 {
     Console.Error.WriteLine($"GAME_CAPTURE_INCOMPLETE: window closed before capture finished (view={game.ReleaseCaptureView}, target tick={releaseCaptureTicks}, output={outputWidth}x{outputHeight}). Keep the window open until capture completes.");
     Environment.ExitCode = 1;
+    return;
+}
+if (releaseCaptureRejected)
+{
+    Environment.ExitCode = 2;
     return;
 }
 if (releaseBatch?.ReviewEnabled == true)

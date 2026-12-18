@@ -32,7 +32,15 @@ public static partial class THREE
         private (ShaderMaterial Material, string Name, Texture Texture)[] samplerSlots = [];
         private List<ThreeDraw> previousCommands = [];
         private bool frameRejected;
+        private string? frameRejectionReason;
         private long drawPlanBytes;
+        /// <summary>
+        /// The contract message (code first) that rejected this frame's draws, or null when the frame was accepted.
+        /// A rejected frame keeps showing the last accepted frame; hosts report it (GAME_RENDER_REJECTED).
+        /// </summary>
+        public string? frameRejection => frameRejected ? frameRejectionReason : null;
+        /// <summary>Frames rejected since the renderer was created. Each kept the last accepted frame on screen.</summary>
+        public long rejectedFrames { get; private set; }
         public long threeReplans { get; private set; }
         public long threePlanCacheHits { get; private set; }
         public double threeLastReplanMilliseconds { get; private set; }
@@ -128,7 +136,9 @@ public static partial class THREE
                 var draw = cookDraws[i];
                 if (draw.Target is not { } target || draw.LoadsTarget || i == cookMain) continue;
                 var layout = TargetLayout.Capture(target);
-                if (target.texture.generateMipmaps && !(initialViewPasses && i < cookMain))
+                // WebGL2 discards the contents of a resized target. A held (undrawn) attachment
+                // would show texels of the old extent, so a resized target must be drawn first.
+                if ((target.texture.generateMipmaps || i < cookMain && draw.Material is not null) && !(initialViewPasses && i < cookMain))
                     foreach (var previous in previousCommands)
                         if (previous.CookIndex == i && previous.Layout is { } prior &&
                             (layout.Width, layout.Height) != (prior.Width, prior.Height))
@@ -267,6 +277,8 @@ public static partial class THREE
                 acceptedCube = previousCube;
                 composerSelection = activePlan.ComposerPasses;
                 lastDiagnostic = error.Message;
+                frameRejectionReason = error.Message;
+                rejectedFrames++;
                 frameRejected = true;
                 if (error.Code is "THREE_PASS_NOT_COOKED" or "THREE_PASS_ORDER") throw;
                 return false;
@@ -479,21 +491,43 @@ public static partial class THREE
             for (int i = 0; i < draws.Length; ++i)
             {
                 var draw = draws[i];
+                bool numerical = i < main && draw.Material is not null;
                 if (i == main || draw.LoadsTarget || draw.Target is not { DepthOnly: false } target ||
-                    !(target.texture.generateMipmaps || i < main && draw.Scene is not null && target.texture.NeedsResolvedImage))
+                    !(target.texture.generateMipmaps || numerical || i < main && draw.Scene is not null && target.texture.NeedsResolvedImage))
                     continue;
                 var layout = draw.Layout!.Value;
                 var original = cookedTargets[target].Layout;
                 var expected = i > main ? postTargets[target].Resolve(viewport) : (original.Width, original.Height);
                 if ((layout.Width, layout.Height) == expected) continue;
+                // setSize on a numerical fullscreen target replaces its storage, like WebGL2 recreating the texture.
+                // The pass writes every texel before readers sample it. A previous-frame copy (ping-pong
+                // History) or an alternating chain would still need the old extent, so those keep their size.
+                if (numerical && !target.texture.generateMipmaps && KeepsPreviousFrame(draw, target))
+                    throw new RenderContractException("THREE_TARGET_RESIZE_HISTORY",
+                        $"{draw.Label}: resizing a numerical target whose earlier contents are read again (ping-pong pair or alternating chain) " +
+                        $"is not supported; it keeps its Cook size {original.Width}x{original.Height}. WebGL2 would restart the resized pair from zero. " +
+                        "Give the pair a size that does not follow the window.");
+                // A numerical MRT stores level zero through a "Full" copy only when it converts (HalfFloat or mips; see ThreePostModule).
+                bool converted = target.textures.Count > 1 && (!numerical || target.type == HalfFloatType || target.texture.generateMipmaps);
                 for (int plane = 0; plane < target.textures.Count; ++plane)
                 {
                     (sizes ??= []).Add(new("user-buffer-" + AttachmentId(draw.Id, plane), layout.Width, layout.Height));
-                    if (target.textures.Count > 1)
+                    if (converted)
                         sizes.Add(new("user-buffer-" + draw.Id + "Full" + plane, layout.Width, layout.Height));
                 }
             }
             return sizes is null ? color : (color ?? new RenderColorSchedule([], [])) with { TargetExtents = sizes.ToArray() };
+        }
+
+        private bool KeepsPreviousFrame(ThreeDraw draw, WebGLRenderTarget target)
+        {
+            if (pingPongCanon.ContainsKey(target) || pingPongs.Any(pair => pair.Written == target || pair.Partner == target) ||
+                iterations.Any(iteration => iteration.Includes(target)))
+                return true;
+            var writers = PreviousFrameWriters;
+            for (int plane = 0; plane < target.textures.Count; ++plane)
+                if (writers.Contains(AttachmentId(draw.Id, plane))) return true;
+            return false;
         }
 
         private static long CheckViewAttachmentBudget(string label, int width, int height, RenderViewColorFormat format, RenderMsaaSamples msaa, long remaining)
@@ -542,8 +576,7 @@ public static partial class THREE
                 while (expected < cookMain && cookDraws[expected].Material is null) expected++;
                 if (expected == cookMain || draw.Material != cookDraws[expected].Material || CanonTarget(draw.Target) != CanonTarget(cookDraws[expected].Target))
                     throw new RenderContractException("THREE_COLOR_PLAN_CHANGED", "Numerical fullscreen passes keep their cooked shader, target and order.");
-                if (draw.Layout != cookDraws[expected].Layout && draw.Target?.texture.generateMipmaps != true)
-                    throw new RenderContractException("THREE_TARGET_LAYOUT_CHANGED", "Numerical fullscreen targets keep their cooked dimensions.");
+                // setSize may change the extent (WithTargetExtents); the sampler and depth layout were checked in PrepareDrawPlan.
                 expected++;
             }
             while (expected < cookMain && cookDraws[expected].Material is null) expected++;

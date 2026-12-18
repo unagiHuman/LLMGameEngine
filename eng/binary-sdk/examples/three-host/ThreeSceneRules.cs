@@ -20,6 +20,7 @@ public abstract class ThreeSceneRules<TScene> : IRetainedSceneRules, ISkeletonTh
     private THREE.WebGLRenderer? createdRenderer;
     private THREE.WebGLRenderer renderer => createdRenderer ??= THREE.WebGLRenderer.CreateScene<TScene>(assets);
     public string? ThreeDirectOutput => createdRenderer?.DirectOutput;
+    public string? ThreeFrameRejection => createdRenderer?.frameRejection;
     private SceneDraw draw = null!;
     private Action<string, string, THREE.ThreeUniformValue>? uniform;
     private Action<string, float[]>? texture;

@@ -59,9 +59,13 @@ internal static partial class Program
             "Size and orientation invalidate the retained light without mutating the previous frame.");
         void Reject(string test, string code)
         {
+            long rejected = renderer.rejectedFrames;
             Update();
             Check(test, renderer.lastDiagnostic?.Contains(code, StringComparison.Ordinal) == true &&
                 ReferenceEquals(changed, renderer.SceneLighting!.RectAreaLights.Single()), renderer.lastDiagnostic ?? "No rejection");
+            // Hosts print the rejection (GAME_RENDER_REJECTED) from frameRejection and count rejectedFrames.
+            Check(test + "-reported", renderer.frameRejection?.StartsWith(code, StringComparison.Ordinal) == true &&
+                renderer.rejectedFrames == rejected + 1, renderer.frameRejection ?? "frameRejection is null");
         }
         panel.width = 0;
         Reject("three-rectangle-size", "FORWARD_RECT_AREA_VALUE");
@@ -78,6 +82,8 @@ internal static partial class Program
         Reject("three-volume-attenuation", "THREE_MATERIAL_PARAMETER");
         glass.attenuationDistance = double.PositiveInfinity;
         Update();
+        Check("three-frame-rejection-cleared", renderer.frameRejection is null && renderer.rejectedFrames == 5,
+            $"An accepted frame clears frameRejection and keeps the count: {renderer.frameRejection} / {renderer.rejectedFrames}");
 
         var soft = new T.WebGLRenderer();
         soft.shadowMap.enabled = true;

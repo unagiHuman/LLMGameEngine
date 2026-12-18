@@ -35,6 +35,8 @@ public interface ISkeletonPresentationInput
 public interface ISkeletonThreeAssets
 {
     string? ThreeDirectOutput => null;
+    /// <summary>The contract message that rejected the last UpdateScene, or null when it was accepted. A rejected frame keeps the previous image.</summary>
+    string? ThreeFrameRejection => null;
     void SetThreeAssets(Engine.Three.ThreeAssetSnapshot assets);
     void SetThreeDeviceCapabilities(RenderDeviceCapabilities capabilities) { }
 }
@@ -383,6 +385,34 @@ public sealed class GameShell : IDisposable
         if (ThreeDirectOutput is { } decision) writer.WriteString("threeDirectOutput", decision);
         writer.WriteEndObject(); writer.Flush();
         return Encoding.UTF8.GetString(stream.ToArray());
+    }
+    // A rejected frame keeps the last accepted image on screen. Report each reason once and count repeats.
+    internal bool FrameRejected { get; private set; }
+    internal string? FrameRejection { get; private set; }
+    internal long RejectedFrames { get; private set; }
+    internal long LastAcceptedTick { get; private set; } = -1;
+    internal string LastAcceptedFrame => LastAcceptedTick < 0 ? "the Cook frame; no later frame was accepted" : $"tick {LastAcceptedTick}";
+    private Dictionary<string, long>? rejectedReasons;
+    private void NoteFrameRejection(string? reason)
+    {
+        FrameRejected = reason is not null;
+        FrameRejection = reason;
+        if (reason is null) { LastAcceptedTick = Tick; return; }
+        RejectedFrames++;
+        rejectedReasons ??= new(StringComparer.Ordinal);
+        if (rejectedReasons.TryGetValue(reason, out long count)) { rejectedReasons[reason] = count + 1; return; }
+        rejectedReasons.Add(reason, 1);
+        Console.Error.WriteLine("GAME_RENDER_REJECTED " + reason + $" (tick {Tick}: this frame kept the previous image; repeats are counted at exit)");
+    }
+    internal void ReportFrameRejections()
+    {
+        if (rejectedReasons is null) return;
+        Console.Error.WriteLine($"GAME_RENDER_REJECTED_FRAMES {RejectedFrames}");
+        foreach (var (reason, count) in rejectedReasons)
+        {
+            int end = reason.IndexOf(':');
+            Console.Error.WriteLine($"GAME_RENDER_REJECTED_FRAMES {count} {(end > 0 ? reason[..end] : reason)}");
+        }
     }
     private AuthorShaderComposition? authorComposition;
     private Engine.Three.ThreeAssetSnapshot? threeAssets;
@@ -794,6 +824,7 @@ public sealed class GameShell : IDisposable
                     three.SetThreeDeviceCapabilities(owner.Capabilities);
                 }
                 retained.UpdateScene(draw);
+                NoteFrameRejection((retained as ISkeletonThreeAssets)?.ThreeFrameRejection);
                 if (draw.Presentation is { Ready: true } frames && draw.Views is not null &&
                     ReferenceEquals(draw.Views, frames.Views) && draw.Environment is null && draw.EnvironmentBackground is null &&
                     draw.GrassPopulation is null && draw.RetainedLighting() is null && draw.Probe is null)
