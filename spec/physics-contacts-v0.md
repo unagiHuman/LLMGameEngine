@@ -2,6 +2,8 @@
 
 2026-10-03、ユーザーの「回転Boxの衝突判定と接触時の角Impulseよろしく」に対応。原P4 W31〜33/W37の限定部分。[回転v0](physics-rotation-v0.md)のraw契約・旧Save・予算を維持し、新しい接触Worldを追加する。独立C#、固定Tick、CPUのみ。
 
+2026-12-18 ユーザー決定（J11b）。作者入力だけで 16 rad/s を超える場合は入口で拒否する。solver・積分の結果は [回転 v0](physics-rotation-v0.md#j11b) に従って 16 rad/s 以内に切り詰める。
+
 ## 形状と幾何
 
 Geometry ID: `physics-obb-sat15-manifold4-q32.32-v0`。Sphere–Sphere、Sphere–回転Box、Box–Box、Sphere/Box–Planeを扱う。Body定義/座標/qは回転v0の範囲。Planeはnonzero uint ID、unit normal（norm²差inclusive64raw）、`n·x=offset`、負側がsolid、offset±1024m。すべて同じID namespaceで重複を拒否。
@@ -37,7 +39,7 @@ kのnorm²項は量子化unitの誤差を含める。Box inverse inertiaはR*(Ib
 
 Tick=1/64、4substep=1/256を維持。各substepは全dynamic自由積分→SAP/幾何→pair/feature順8velocity反復→16position反復。Positionはpairごとの最大depthに対しmass比で**COM位置だけ**補正する（q/L/vを変えない）。Slop=1/4096m、係数3/4、1反復補正cap1/4m、depth>1/2mは明示拒否。最後の残差≤1/2048m。回転による位置補正/摩擦/stack安定化は別工程。
 
-入力はforce/torque/COM-relative world impulseを回転v0と同範囲で同期消費。staticへの入力を拒否。全candidate/substep/最終範囲検証が通過してからbodyとTickをcommit。k≤0、範囲/角速度/深いoverlap/残差超過を含む失敗では全旧Save保持。
+入力はforce/torque/COM-relative world impulseを回転v0と同範囲で同期消費。staticへの入力を拒否。全candidate/substep/最終範囲検証が通過してからbodyとTickをcommit。k≤0、範囲/作者入力の角速度/深いoverlap/残差超過を含む失敗では全旧Save保持。
 
 ## 保存と観測
 

@@ -5,6 +5,7 @@
 - `ContactBody.Geometry` がnullなら従来Sphere/Box。非nullならSphere/Box/Capsule/flat Compoundの所有形状を使用する。Body definitionのShapeとDimensionsも一致させる。Geometryはimmutable、子配列はコピー、構造的同値でTopologyを確認。
 - Sphere半径/Box半extent/Capsule半径は1/8〜4m、CapsuleのローカルY軸の半中心線長は0〜4m。Dimensions=(radius,halfSegment,0)。Compoundは1〜8個のprimitive、再帰Compoundを拒否。非zero uint ChildIdは一意・昇順、offset各軸±8m、weightは1/8〜8、local bound各軸±16m、各childのoffset長さ＋形状外接半径≤16m。重なった子も質量は加算する。
 - Compoundの重心は Σ(weight*offset)/Σweight を整数有理演算/RNEで求め、各成分64raw以内だけ原点へsnapして許可する。大きい偏りを拒否し、位置とJoint anchorの意味を暗黙に変えない。子の丸め済み質量を配分する方式は使わない。
+- 2026-12-18 ユーザー決定（J11b）。作者入力だけで 16 rad/s を超える場合は入口で拒否する。solver・積分の結果は [回転 v0](physics-rotation-v0.md#j11b) に従って 16 rad/s 以内に切り詰める。
 - 質量1〜16kg、位置±1024m、速度各軸±32m/s、world L各軸±4096、omega長さ≤16rad/s、force/torque/Impulse、摩擦/Joint/接触残余の上限はv1を継続。
 - Capsuleは一様密度の円柱＋二半球。円柱/球の質量比は3h:2r。Y慣性は wc*r²/2 + ws*2r²/5、X/Zは wc*(r²/4+h²/3)+ws*(2r²/5+h²+3hr/4)。h=0はSphere。unit mass tensorは有理演算/RNE。Compoundは子tensorの局所回転とparallel axis `(d·d)1-ddᵀ` を正符号/負off-diagonalで加え、weight比を一度丸める。対称tensorを正principal minors検査後、整数cofactor/determinantで逆行列化。body tensor=unit tensor*mass、body inverse=unit inverse/mass、world inverse=R*body inverse*Rᵀ。全接触・摩擦・Joint・姿勢補正・omega検査に使用。
 - Capsule対Sphere/Capsuleは有限線分距離、Capsule対Boxは有限線分と実OBBの距離。expanded AABBを接触形状にしない。中心線がBoxに入る場合は中心線全体の面脱出距離を選び、tieは−X,+X,−Y,+Y,−Z,+Z。一致軸・zero lengthも固定tie。Planeは中心線端点から最大2接触。従来query skin64rawを維持。
@@ -18,6 +19,6 @@ Windows x64 CoreCLR/NativeAOTで全raw payload、全Snapshot、接触/Jointイ�
 
 unit/body慣性oracleの要素誤差≤2048raw、inverse*tensor単位残余≤4096raw、解析omega/角Impulse≤8192raw（反復軌跡と混同しない）。Capsule/Compoundの床上256Tickと小型ragdollの2m高・gravity−8m/s²からの落下512Tickは、有限状態、contact深さ≤S/2048、Joint anchor/axis≤S/1024、limit違反≤S/512をv1同値で確認する。ragdollは胴体Compound・頭Sphere・腕脚Capsule、Ball/Hinge、床接触、非隣接の自衝突を含める。contactだけでなくJointと非zero warm cacheを保存した途中点から128Tickを同process/別PIDで再開する。
 
-入力配列隔離、無効寸法/weight/COM/child ID/再帰、CCD設定、rehashed Snapshot破損、違うTopology、失敗Tickの完全旧状態保持も確認。3m高/gravity−8の初期候補のomega上限拒否、2m高/gravity−8の接触・Joint競合による残差拒否のrunを保持する。連立補正を追加後、別2m高/gravity−2を先に確認し、2m高/gravity−8の固定fixtureへ戻して再検証する。高energy落下の一般安定性を認証しない。32rowを超える拘束全体/Islandのblock補正は後続課題に残す。上限16rad/s・残差・質量等は緩めない。実行証拠は新runへ保存し、失敗runを上書きしない。ハーネス時間はsolver性能/G5の証拠としない。ARM64/他OS/GPU/全旧回帰/fresh clone/CI/正式保存点は今回の受入外。
+入力配列隔離、無効寸法/weight/COM/child ID/再帰、CCD設定、rehashed Snapshot破損、違うTopology、失敗Tickの完全旧状態保持も確認。J11b 以前の 3m 高/gravity−8 の初期候補の omega 上限拒否、2m高/gravity−8の接触・Joint競合による残差拒否のrunを保持する。連立補正を追加後、別2m高/gravity−2を先に確認し、2m高/gravity−8の固定fixtureへ戻して再検証する。高energy落下の一般安定性を認証しない。32rowを超える拘束全体/Islandのblock補正は後続課題に残す。上限16rad/s・残差・質量等は緩めない。実行証拠は新runへ保存し、失敗runを上書きしない。ハーネス時間はsolver性能/G5の証拠としない。ARM64/他OS/GPU/全旧回帰/fresh clone/CI/正式保存点は今回の受入外。
 
 幾何の参考: [有限線分と長方形の距離の一次資料](https://www.geometrictools.com/Documentation/DistanceLine3Rectangle3.pdf)。質量・重心・慣性tensorの一般定義: [Geometric Tools mass properties](https://www.geometrictools.com/Documentation/PolyhedralMassProperties.pdf)。上記Capsuleは円柱/半球の積分から定義し、独立oracleと照合する。

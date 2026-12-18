@@ -59,7 +59,7 @@ Call RigidDynamicsWorld.ValidateBody(contactBody) for body settings, or Validate
 | Stabilization v19 | contactManifoldCcd=true, zero World and material restitution, no meshes. Dynamic/kinematic shape Sphere, Box or Capsule; static nonkinematic shapes retain existing validation. |
 | WithBodyStateChanges | Discrete dynamic primitive Sphere/Box/Capsule; legacy BallSocket/Hinge joints. No continuous bodies, manifold/v19, kinematic targets, sleep, meshes or advanced-joint profile. Definitions and identity stay fixed. |
 
-RIGID_ANGULAR_SPEED identifies body, actual angular speed, maximum and shape profile. STABILIZATION_V19_* identifies the incompatible setting / envelope. BODY_STATE_WORLD_PROFILE_UNSUPPORTED lists active flags, body ids/shapes and the supported combination. None of these diagnostics authorizes changing a limit.
+RIGID_ANGULAR_SPEED identifies an invalid authored input, its body, actual angular speed, maximum and shape profile. STABILIZATION_V19_* identifies the incompatible setting / envelope. BODY_STATE_WORLD_PROFILE_UNSUPPORTED lists active flags, body ids/shapes and the supported combination. None of these diagnostics authorizes changing a limit.
 
 ## Renderer construction
 
@@ -122,7 +122,7 @@ GAME_RUN_TIMEOUT reports reached/requested pump frames; a custom host that never
 
 1. Before constructing a RigidGeometry or mesh Primitive, call `RigidGeometry.ValidatePrimitiveDimensions(kind, dimensions)`; inspect IsValid / Code / Message. These raw Q32.32 dimensions are metres: Sphere=(radius,0,0), Box=(halfX,halfY,halfZ), Capsule=(radius,halfSegment,0). Radius/box half extents remain 0.125..4m, capsule halfSegment 0..4m. Compound and convex hull have separate creation contracts, not primitive dimension preflight.
 2. For an existing PrimitiveAsset call `PrimitivePhysics.ValidateBodyDimensions(primitive)` before `CreateBody`. PrimitiveFactory.Box takes full width/height/depth and retains half extents; Capsule takes radius and total tip-to-tip height, retaining radius and halfSegment=height/2-radius. These retained dimensions are fixed shape dimensions; do not feed render mesh floats back into physics. Plane uses CreatePlane.
-3. After ContactBody creation call `RigidDynamicsWorld.ValidateBody(body)` for mass/pose/velocity/angular speed. It cannot inspect dimensions before a geometry has been created.
+3. After ContactBody creation call `RigidDynamicsWorld.ValidateBody(body)` for mass/pose/velocity/angular speed. It cannot inspect dimensions before a geometry has been created. Authored states, definition edits, external impulses and torques that exceed 16 rad/s on their own are rejected at entry (`RIGID_ANGULAR_SPEED`). Since the 2026-12-18 decision, completed solver and integration results instead clamp angular momentum to keep speed at or below 16 rad/s. Inspect `world.LastStatistics.AngularClampedBodyCount`, `AngularClampCount` and `MaximumPreClampAngularSpeedRaw` (Q32.32) for the last accepted tick. These counters are not saved. Contact and joint residuals can still reject a tick.
 4. Call `RigidDynamicsWorld.ValidateConfiguration(bodies, ...)` with the proposed World arguments before adopting the World. Failure retains the previous accepted owner/state. Shape success does not imply body/profile success or predict future contacts.
 
 ```csharp

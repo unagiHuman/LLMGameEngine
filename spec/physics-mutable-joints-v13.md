@@ -8,7 +8,7 @@
 
 v13は数値側の `ContactManifoldCcdProfile` を所有する。新worldの最終optional `contactManifoldCcd` または `WithContactManifoldCcd()` で明示でき、v13 Sessionでは自動的に独立copyへ適用する。PHYPAT13は従来の完全Physics保存を外包し、専用数値fingerprint・長さ・SHA・canonical nested保存を検査し、二重wrapperとRestoreのprofile違いを拒否する。Body／Joint候補変更後もこのflagを保持する。旧Physics形式とv12は旧解法のままで、数値更新を同fingerprintへ隠さない。
 
-新CCDは認証済みTOI poseの該当primitive leaf pairに対し、独立SAT／Plane検査で4096raw band内のBox面manifoldを回収する。sweepの丸めoverlap witnessが持つ斜めのGJK normalではなく、この幾何検査のnormalを使う。既存discrete contact／queryの64raw marginは変えない。決定順で独立normal basis（最大32）を解き、省略した点も全normal残差を検査する。Joint0でも同じ面解決を使い、位置補正1/4096m、角速度16rad/s、8impact batch、32row等の既存上限は緩めない。任意形状・任意回転・CCD全場面の成功を約束する契約ではない。
+新CCDは認証済みTOI poseの該当primitive leaf pairに対し、独立SAT／Plane検査で4096raw band内のBox面manifoldを回収する。sweepの丸めoverlap witnessが持つ斜めのGJK normalではなく、この幾何検査のnormalを使う。既存discrete contact／queryの64raw marginは変えない。決定順で独立normal basis（最大32）を解き、省略した点も全normal残差を検査する。Joint0でも同じ面解決を使い、位置補正1/4096m、角速度16rad/s、8impact batch、32row等の既存上限は緩めない。2026-12-18 ユーザー決定（J11b）。作者入力だけで 16 rad/s を超える場合は入口で拒否する。solver・積分の結果は [回転 v0](physics-rotation-v0.md#j11b) に従って 16 rad/s 以内に切り詰める。任意形状・任意回転・CCD全場面の成功を約束する契約ではない。
 
 初期bandではGJKの単一証人が離反を示しても、SAT／Planeの実contact点にclosingがあれば先にfraction0の面応答へ渡す。固定法線の全leaf support gapから初期深さを検査し、3072rawを超える場合は `CCD_MANIFOLD_INITIAL_DEPTH` で拒否する。深い点を除いた浅い部分だけで面を認証しない。既存の8batchとnormal impulseの進捗検査を維持する。Box–Sphereの曲面接触とSAT edgeも、この独立primitive幾何検査の対応範囲に含む。
 

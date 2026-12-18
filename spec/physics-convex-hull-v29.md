@@ -40,7 +40,7 @@ Hullを含む内側shape保存は`PHYCVX29` version29。Cook／接触／Query／
 
 一般`MutableRigidSession.QueueCreateBody`でHullのpending生成を所有し、Step境界でECS世代／Pose／Queryへ接続できる。source SDK9も同じ公開Engine.Physics APIを参照する。既存primitive CAS編集とControllerのprimitive限定profileはHullを具体拒否する。CompoundのHull子は未対応で拒否する。
 
-高速な平面衝突は`contactManifoldCcd:true`で面の複数接触を応答へ使う。従来の単一点CCDは角で大きな角Impulseを生み、32m/sの小Hullでは既存16rad/s上限を超えてStepを原子拒否する確認例がある。上限を緩めず、モードと確認範囲を明示する。初期の回転接触が離れる一方で別頂点が接近する条件は、全頂点の速度上界を検査し、継続を解けない場合にSHAPE_SWEEP_INITIAL_ROTATION_PROXIMITYで原子拒否する。一般Hullのこの近接継続回復は後続。
+高速な平面衝突は`contactManifoldCcd:true`で面の複数接触を応答へ使う。J11b 以前の単一点CCDには角で大きな角Impulseを生み、32m/sの小Hullで角速度上限を超えてStepを拒否した記録がある。2026-12-18 ユーザー決定（J11b）。作者入力だけで 16 rad/s を超える場合は入口で拒否する。solver・積分の結果は [回転 v0](physics-rotation-v0.md#j11b) に従って 16 rad/s 以内に切り詰める。上限を緩めず、モードと確認範囲を明示する。初期の回転接触が離れる一方で別頂点が接近する条件は、全頂点の速度上界を検査し、継続を解けない場合にSHAPE_SWEEP_INITIAL_ROTATION_PROXIMITYで原子拒否する。一般Hullのこの近接継続回復は後続。
 
 ## 可視Lab
 

@@ -9,7 +9,7 @@ using Engine.Simulation;
 
 namespace Engine.Physics.CostProbe;
 
-// --boxes P0|P0clear|P0small|P0smallClear|P1|P2|P1flat|P2flat rigid|batched|faces|resume ticks newDirectory
+// --boxes P0|P0clear|P0small|P0smallClear|P1|P2|P1flat|P2flat rigid|batched|faces|resume|default|default-resume ticks newDirectory
 // P0 repeats the two E2 rates. Flat controls isolate stack convergence
 // from the physical angular speed of an off-centre impact.
 internal static class FallingBoxChecks
@@ -62,13 +62,20 @@ internal static class FallingBoxChecks
     private static double Ms(long ticks) => ticks * (1000d / Stopwatch.Frequency);
     private static string Hash(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
 
+#if BOX_PROBE_ONLY
+    private static int Main(string[] args) => args is ["--boxes", var scene, var mode, var ticks, var output]
+        ? Run(scene, mode, int.Parse(ticks, CultureInfo.InvariantCulture), output) : 1;
+#endif
+
     internal static int Run(string scene, string product, int ticks, string output)
     {
         if (scene is not ("P0" or "P0clear" or "P0small" or "P0smallClear" or "P1" or "P2" or "P1flat" or "P2flat") ||
-            product is not ("rigid" or "batched" or "faces" or "resume") || ticks is < 1 or > 600 || scene.StartsWith("P0", StringComparison.Ordinal) && ticks > 480 || Path.Exists(output) || !Path.IsPathFullyQualified(output))
+            product is not ("rigid" or "batched" or "faces" or "resume" or "default" or "default-resume") || ticks is < 1 or > 600 || scene.StartsWith("P0", StringComparison.Ordinal) && ticks > 480 || Path.Exists(output) || !Path.IsPathFullyQualified(output))
             throw new ArgumentException("Invalid box scene, world, tick count or output directory.");
         Directory.CreateDirectory(output);
         bool batch = product == "batched", pit = scene.StartsWith("P0", StringComparison.Ordinal);
+        bool full = product is "default" or "default-resume";
+        if (full && pit) throw new ArgumentException("Use rigid for the P0 change stream.");
         bool clear = scene is "P0clear" or "P0smallClear";
         int rate = scene is "P0" or "P0clear" ? 40 : 4, side = pit ? (clear ? 48 : 24) : scene.StartsWith("P2", StringComparison.Ordinal) ? 4 : 16;
         bool flat = scene.EndsWith("flat", StringComparison.Ordinal);
@@ -84,7 +91,7 @@ internal static class FallingBoxChecks
         var fallen = new List<EcsEntityHandle>();
         int count = 0;
         using var log = new StreamWriter(Path.Combine(output, "ticks.csv"));
-        log.WriteLine("tick,count,total,queue,step,topology,physics,broad,narrow,prep,velocity,position,drift,validation,ecs,size,capture,bytes,gc0,gc1,gc2,saveHashMs,hash,events");
+        log.WriteLine("tick,count,total,queue,step,topology,physics,broad,narrow,prep,velocity,position,drift,validation,ecs,size,capture,bytes,gc0,gc1,gc2,saveHashMs,hash,events,clamps,bodiesClamped,peakOmegaRaw,minBottomRaw,minYRaw,maxYRaw,maxVyRaw,meanAbsVyRaw,maxOmegaRaw");
         for (int tick = 1; tick <= ticks; tick++)
         {
             var sample = new RigidCostSample();
@@ -125,6 +132,13 @@ internal static class FallingBoxChecks
                     stepped = Stopwatch.GetTimestamp();
                     events = bulk.LastStatistics.ContactCount;
                 }
+                else if (full)
+                {
+                    var result = session.Step();
+                    stepped = Stopwatch.GetTimestamp();
+                    events = result.Dynamics.Events.Length;
+                    count += births;
+                }
                 else
                 {
                     var result = Step();
@@ -147,7 +161,7 @@ internal static class FallingBoxChecks
                 // neither the pending FIFO nor any accepted byte has changed.
                 try
                 {
-                    if (batch) bulk.Step(); else Step();
+                    if (batch) bulk.Step(); else if (full) session.Step(); else Step();
                     throw new InvalidOperationException("Rejected tick unexpectedly succeeded.");
                 }
                 catch (RigidBodyException retry) when (retry.Code == error.Code)
@@ -179,12 +193,27 @@ internal static class FallingBoxChecks
             long save = Stopwatch.GetTimestamp();
             byte[] snapshot = batch ? bulk.Save() : session.Save();
             string hash = Hash(snapshot);
-            if (product == "resume" && tick == ticks / 2)
+            double saveMs = Ms(Stopwatch.GetTimestamp() - save);
+            var world = batch ? null : session.Physics;
+            if ((product is "resume" or "default-resume") && tick == ticks / 2)
             {
                 session = MutableRigidSession.Load(snapshot);
                 if (!snapshot.AsSpan().SequenceEqual(session.Save())) throw new InvalidOperationException("Load changed bytes.");
             }
-            double saveMs = Ms(Stopwatch.GetTimestamp() - save);
+            long lowest = long.MaxValue, minY = long.MaxValue, maxY = long.MinValue;
+            long maxVy = 0, totalVy = 0, maxOmega = 0;
+            var stats = world?.LastStatistics ?? default;
+            foreach (var body in world?.Bodies ?? bulk.Bodies)
+            {
+                if (body.IsStatic) continue;
+                lowest = Math.Min(lowest, RigidCollision.Bounds(body.State).Min.YRaw);
+                minY = Math.Min(minY, body.State.Position.YRaw);
+                maxY = Math.Max(maxY, body.State.Position.YRaw);
+                maxVy = Math.Max(maxVy, Math.Abs(body.State.Velocity.YRaw));
+                totalVy = checked(totalVy + Math.Abs(body.State.Velocity.YRaw));
+                maxOmega = Math.Max(maxOmega, RigidContactSolver.AngularVelocity(body).LengthRaw());
+            }
+            if (maxOmega > 16 * S) throw new InvalidOperationException("Accepted angular overspeed");
             var t = sample.Physics;
             if (batch)
             {
@@ -193,7 +222,7 @@ internal static class FallingBoxChecks
                     Phase(BatchedMeasuredPhase.Solver), Phase(BatchedMeasuredPhase.IntegrationAndValidation), 0,
                     Phase(BatchedMeasuredPhase.FinalQuality), bulk.PhaseClockForProbe!.TotalMilliseconds);
             }
-            log.WriteLine(FormattableString.Invariant($"{tick},{count},{Ms(end-start):F5},{Ms(queued-start):F5},{Ms(stepped-queued):F5},{Ms(sample.Topology):F5},{t.TotalMilliseconds:F5},{Ms(sample.Broad):F5},{Ms(sample.Narrow):F5},{t.PreparationMilliseconds:F5},{t.VelocityMilliseconds:F5},{t.PositionMilliseconds:F5},{t.DriftMilliseconds:F5},{t.ValidationMilliseconds+Ms(sample.Validation):F5},{Ms(sample.Mirror):F5},{Ms(sample.Size):F5},{Ms(sample.Capture):F5},{bytes},{g0},{g1},{g2},{saveMs:F5},{hash},{events}"));
+            log.WriteLine(FormattableString.Invariant($"{tick},{count},{Ms(end-start):F5},{Ms(queued-start):F5},{Ms(stepped-queued):F5},{Ms(sample.Topology):F5},{t.TotalMilliseconds:F5},{Ms(sample.Broad):F5},{Ms(sample.Narrow):F5},{t.PreparationMilliseconds:F5},{t.VelocityMilliseconds:F5},{t.PositionMilliseconds:F5},{t.DriftMilliseconds:F5},{t.ValidationMilliseconds+Ms(sample.Validation):F5},{Ms(sample.Mirror):F5},{Ms(sample.Size):F5},{Ms(sample.Capture):F5},{bytes},{g0},{g1},{g2},{saveMs:F5},{hash},{events},{stats.AngularClampCount},{stats.AngularClampedBodyCount},{stats.MaximumPreClampAngularSpeedRaw},{lowest},{minY},{maxY},{maxVy},{totalVy / count},{maxOmega}"));
         }
         return 0;
     }
