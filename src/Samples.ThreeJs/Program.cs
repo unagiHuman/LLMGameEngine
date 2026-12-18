@@ -32,6 +32,7 @@ namespace Samples.ThreeJs;
 //   page-passes <gameDir> <query> <out.json> [--frames N] [--warm N] [--immediate] [--draw-timestamps]   J6: GPU time per section
 //   page / page-controls / page-stats <gameDir> ...             J4: a game page (HTML + entry module) unchanged; see Page.cs
 //   ecs-e1 / ecs-e2 / ecs-only / ecs-speed ...                  J5: EcsWorld drawn by three.js (Engine.Js.Ecs); see EcsSample.cs
+//   ecs-scale / ecs-scale-cpu / ecs-scale-limits ...           J12: 10k-100k boids (EcsWorld shards, Q32.32) drawn by InstancedMesh; see EcsScale.cs
 // Shaders: THREEJS_SAMPLE_SHADERS (engine SDK shaders directory), else <exe>/shaders.
 internal static class Program
 {
@@ -64,6 +65,9 @@ internal static class Program
                 "ecs-e2" => EcsSample.E2(args),
                 "ecs-only" => EcsSample.Only(args),
                 "ecs-speed" => EcsSample.Speed(args),
+                "ecs-scale" => EcsScale.Window(args),
+                "ecs-scale-cpu" => EcsScale.Cpu(args),
+                "ecs-scale-limits" => EcsScale.Limits(args),
                 _ => 2,
             };
         }
@@ -79,7 +83,7 @@ internal static class Program
         var r = new List<string>();
         for (int i = 0; i < args.Length; i++)
         {
-            if (args[i] is "--size" or "--pipeline-cache" or "--spirv-cache" or "--spirv-cache-max" or "--atlas" or "--atlas-from" or "--replay" or "--fps" or "--ticks" or "--seconds" or "--per-tick" or "--max-ticks" or "--warm-ticks" or "--frames" or "--warm" or "--present-path" or "--dpr" or "--sizes" or "--page") { i++; continue; }
+            if (args[i] is "--size" or "--pipeline-cache" or "--spirv-cache" or "--spirv-cache-max" or "--atlas" or "--atlas-from" or "--replay" or "--fps" or "--ticks" or "--seconds" or "--per-tick" or "--max-ticks" or "--warm-ticks" or "--frames" or "--warm" or "--present-path" or "--dpr" or "--sizes" or "--page" or "--count" or "--camera" or "--min-ticks" or "--shot" or "--hash-ticks" or "--noop-ticks" or "--max-seconds") { i++; continue; }
             if (!args[i].StartsWith("--")) r.Add(args[i]);
         }
         return r.ToArray();
