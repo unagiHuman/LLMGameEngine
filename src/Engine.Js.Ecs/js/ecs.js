@@ -9,6 +9,10 @@
 //   ecs.define(1, {parent: scene, create: entity => new THREE.Mesh(g, m)}); // few: one object per entity
 //   per frame, before renderer.render: ecs.update();
 //   ecs.request('select', entity.index, entity.generation);       // integers only
+// J16b (FastRenderBridge): a kind may declare instance attributes (C# FastRenderAttribute) and a request may declare
+// float32 values (C# FastRequest "ifff"):
+//   ecs.define(0, {instanced: true, geometry, material, attributes: ['swim']});   // geometry gets InstancedBufferAttribute 'swim'
+//   ecs.request('pointer', mode, x, y, z);                         // one value per declared type letter (i or f)
 import * as THREE from 'three';
 
 const CREATE = 1, DESTROY = 2, MOVE = 3, RESET = 4;
@@ -31,13 +35,18 @@ export class EcsBridge {
       table: i, kind: k.kind, name: k.name, capacity: k.capacity,
       matrices: new Float32Array(shared.matrices[i]), entities: new Int32Array(shared.entities[i]),
       def: null, mesh: null, objects: [], rows: [],   // rows[row] = {index, generation} from the events
+      attributes: (k.attributes ?? []).map(a => ({name: a.name, itemSize: a.itemSize, interpolation: a.interpolation,
+        buffer: shared.attributes?.[i]?.[a.name]})),
+      instanceAttributes: [],                         // the InstancedBufferAttributes define() made
     }));
     this.byKind = new Map(this.tables.map(t => [t.kind, t]));
     this.counts = new Int32Array(shared.counts);
     this.events = new Int32Array(shared.events);
     this.read = 0;
     this.requests = new Int32Array(shared.requests);
-    this.requestNames = new Map(d.requests.map((r, i) => [r.name, {index: i, args: r.args}]));
+    this.requestFloats = new Float32Array(shared.requests);   // the same ring: a float32 value is written as its bits
+    this.requestNames = new Map(d.requests.map((r, i) => [r.name, {index: i, args: r.args, types: r.types ?? 'i'.repeat(r.args),
+      min: r.min ?? -3.4028234663852886e38, max: r.max ?? 3.4028234663852886e38}]));
     this.stats = {events: 0, resyncs: 0, created: 0, destroyed: 0};
   }
   table(kind) {
@@ -45,11 +54,16 @@ export class EcsBridge {
     if (!t) throw Error(`EcsBridge: kind ${kind} is not declared in C# (declared: ${this.tables.map(x => x.kind + ' ' + x.name).join(', ')})`);
     return t;
   }
-  /** instanced: {instanced: true, geometry, material, max?} returns the InstancedMesh (add it to the scene).
+  /** instanced: {instanced: true, geometry, material, max?, attributes?: [names]} returns the InstancedMesh (add it to
+   *  the scene). attributes: instance attributes C# declared for the kind (FastRenderAttribute); each becomes an
+   *  InstancedBufferAttribute of the geometry on the shared array (C# writes it every frame, like the matrices).
    *  individual: {create(entity) -> Object3D, parent, dispose?(object)} adds and removes objects itself. */
   define(kind, opts) {
     const t = this.table(kind);
     if (t.def) throw Error(`EcsBridge: kind ${kind} (${t.name}) is already defined`);
+    const wanted = opts.attributes ?? [];
+    if (!Array.isArray(wanted)) throw Error(`EcsBridge: kind ${t.name}: attributes is a list of names`);
+    if (wanted.length > 0 && !opts.instanced) throw Error(`EcsBridge: kind ${t.name}: attributes need {instanced: true} (an individual object has no instance attributes)`);
     if (opts.instanced) {
       const max = opts.max ?? t.capacity;
       if (!Number.isInteger(max) || max < 1 || max > t.capacity) throw Error(`EcsBridge: kind ${t.name} max ${max} (1..${t.capacity}, the C# capacity)`);
@@ -60,6 +74,18 @@ export class EcsBridge {
       mesh.count = 0;
       mesh.frustumCulled = false; // instances move every frame; the bounding sphere is computed only for raycasts
       mesh.userData.ecsKind = kind;
+      for (const name of wanted) {
+        const a = t.attributes.find(x => x.name === name);
+        if (!a) throw Error(`EcsBridge: kind ${t.name}: attribute '${name}' is not declared in C# (declared: ${t.attributes.map(x => x.name).join(', ') || 'none'})`);
+        if (!a.buffer) throw Error(`EcsBridge: kind ${t.name}: attribute '${name}' has no shared memory (FastJsGame.ExposeEcs sets it)`);
+        if (wanted.indexOf(name) !== wanted.lastIndexOf(name)) throw Error(`EcsBridge: kind ${t.name}: attribute '${name}' is listed twice`);
+        const own = opts.geometry.getAttribute(name);
+        if (own && own.itemSize !== a.itemSize) throw Error(`EcsBridge: kind ${t.name}: the geometry already has attribute '${name}' with itemSize ${own.itemSize}; C# declares ${a.itemSize}`);
+        const attr = new THREE.InstancedBufferAttribute(new Float32Array(a.buffer, 0, max * a.itemSize), a.itemSize);
+        attr.setUsage(THREE.DynamicDrawUsage);
+        opts.geometry.setAttribute(name, attr);
+        t.instanceAttributes.push(attr);
+      }
       t.def = {instanced: true, max}; t.mesh = mesh;
       return mesh;
     }
@@ -104,6 +130,10 @@ export class EcsBridge {
         const a = t.mesh.instanceMatrix;
         a.clearUpdateRanges();
         if (n > 0) { a.addUpdateRange(0, n * 16); a.needsUpdate = true; }
+        for (const x of t.instanceAttributes) {
+          x.clearUpdateRanges();
+          if (n > 0) { x.addUpdateRange(0, n * x.itemSize); x.needsUpdate = true; }
+        }
       } else {
         for (let row = 0; row < n; row++) {
           const o = t.objects[row];
@@ -138,17 +168,28 @@ export class EcsBridge {
     for (let o = hit.object; o; o = o.parent) if (o.userData.entity) return {...o.userData.entity};
     return null;
   }
-  /** Integers to C#, taken at the next tick boundary and recorded there. Floats are not carried. */
+  /** Values to C#, taken at the next tick boundary and recorded there. Integers, and (J16b, C# FastRequest) float32
+   *  values where the declared types say f: one value per type letter, in order. */
   request(name, ...ints) {
     const r = this.requestNames.get(name);
     if (!r) throw Error(`EcsBridge: request '${name}' is not declared in C# (declared: ${[...this.requestNames.keys()].join(', ') || 'none'})`);
-    if (ints.length !== r.args) throw Error(`EcsBridge: request '${name}' takes ${r.args} integers, got ${ints.length}`);
-    for (const v of ints) if (!Number.isInteger(v) || v < -2147483648 || v > 2147483647) throw Error(`EcsBridge: request '${name}': ${v} is not a 32-bit integer (only integers and entity ids go to C#)`);
+    const typed = r.types.includes('f');
+    if (ints.length !== r.args) throw Error(typed ? `EcsBridge: request '${name}' takes ${r.args} values (types '${r.types}'), got ${ints.length}` : `EcsBridge: request '${name}' takes ${r.args} integers, got ${ints.length}`);
+    for (let i = 0; i < ints.length; i++) {
+      const v = ints[i];
+      if (r.types[i] === 'f') {
+        const f = typeof v === 'number' ? Math.fround(v) : NaN;
+        if (!Number.isFinite(f)) throw Error(`EcsBridge: request '${name}' value ${i}: ${v} is not a finite float32 (types '${r.types}')`);
+        if (f < r.min || f > r.max) throw Error(`EcsBridge: request '${name}' value ${i}: ${v} is outside [${r.min}, ${r.max}] (declared in C#)`);
+      } else if (!Number.isInteger(v) || v < -2147483648 || v > 2147483647) {
+        throw Error(typed ? `EcsBridge: request '${name}' value ${i}: ${v} is not a 32-bit integer (types '${r.types}')` : `EcsBridge: request '${name}': ${v} is not a 32-bit integer (only integers and entity ids go to C#)`);
+      }
+    }
     const q = this.requests, cap = q[1], w = q[0];
     if (w - q[3] >= cap) throw Error(`EcsBridge: ${cap} requests are waiting for the next tick`);
     const b = 4 + (w % cap) * 10;
     q[b] = r.index; q[b + 1] = ints.length;
-    for (let i = 0; i < ints.length; i++) q[b + 2 + i] = ints[i];
+    for (let i = 0; i < ints.length; i++) { if (r.types[i] === 'f') this.requestFloats[b + 2 + i] = ints[i]; else q[b + 2 + i] = ints[i]; }
     q[0] = w + 1;
   }
 }

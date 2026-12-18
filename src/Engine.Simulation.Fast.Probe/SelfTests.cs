@@ -251,6 +251,34 @@ internal static class SelfTests
         Check("a later system reads what an earlier system wrote this tick", w.Current(x)[5] == 2f && w.Current(y)[5] == 3f && w.Current(z)[5] == 4f,
             $"{w.Current(x)[5]} {w.Current(y)[5]} {w.Current(z)[5]}");
         Check("Previous is the tick before", w.Previous(x)[5] == 1f && w.Previous(z)[5] == 3f);
+        WriteLess();
+    }
+
+    // J16b: a system that writes no column (only its Prepare builds scratch others read, e.g. a shared grid).
+    private sealed class SumAll(FastColumn<float> src) : IFastSystem
+    {
+        public float Sum;
+        public void Prepare(in FastSystemContext c) { var s = c.Read(src); float a = 0; for (int i = 0; i < s.Length; i++) a += s[i]; Sum = a; }
+        public void Run(in FastChunk c) { }
+    }
+
+    private sealed class UseSum(SumAll grid, FastColumn<float> dst) : IFastSystem
+    {
+        public void Run(in FastChunk c) { var o = c.Write(dst); for (int r = 0; r < c.Count; r++) o[r] = grid.Sum; }
+    }
+
+    private static void WriteLess()
+    {
+        var b = new FastWorldBuilder(); var t = b.Table("a", 8); var x = t.Float("x", 2f); var y = t.Float("y");
+        var grid = new SumAll(x);
+        b.System("grid", t.Handle, grid, [x], []);
+        b.System("use", t.Handle, new UseSum(grid, y), [], [y]);
+        using var w = b.Build(2);
+        for (int i = 0; i < 8; i++) w.Create(t.Handle);
+        var before = w.Current(x).ToArray();
+        w.Step();
+        Check("a system without writes runs (its Prepare feeds a later system)", w.Current(y)[3] == 16f && w.Current(x).SequenceEqual(before) && w.Tick == 1,
+            $"y {w.Current(y)[3]}");
     }
 
     private static void SaveLoad()
