@@ -15,7 +15,7 @@ if($DevToolsDirectory){$DevToolsDirectory=Resolve-SdkPath $DevToolsDirectory}
 if($DevTemplateDirectory){$DevTemplateDirectory=Resolve-SdkPath $DevTemplateDirectory}
 if($Dotnet -and $Dotnet -match '[\\/]'){$Dotnet=Resolve-SdkPath $Dotnet}
 $ErrorActionPreference='Stop'
-# JS games (js-three, js-ecs) have their own development session: dev-js.ps1.
+# JS games (js-three, js-ecs, js-ecs-fast) have their own development session: dev-js.ps1.
 $jsGame=Resolve-SdkPath $Project; if(-not [IO.Directory]::Exists($jsGame)){$jsGame=Split-Path $jsGame}
 $jsManifestPath=Join-Path $jsGame 'game-sdk-manifest.json'
 if((Test-Path -LiteralPath $jsManifestPath) -and ((Get-Content -LiteralPath $jsManifestPath -Raw | ConvertFrom-Json).templateId -like 'js-*')){
