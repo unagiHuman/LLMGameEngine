@@ -249,13 +249,13 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
                 var output = Compile(graph, GlslInputs.ThreeQuad(graph, numerical: true, draw.Material!.FullscreenDepth, draw.Material.uniforms, draw.Material.FullscreenVarying), draw);
                 var compute = dest.BuildGlslPass(graph, draw.Id, output);
                 colors.Compute(draw.Id, cooker.Cook(compute, RenderShaderKind.Compute).Package, dest,
-                    material.InitialValues(compute), Samples(draw, compute));
+                    CallValues(draw, material, compute), Samples(draw, compute));
                 buffers.Add(draw.Id, dest);
                 continue;
             }
             var program = ColorProgram(draw, ColorOutputEncoding.SceneLinear);
             input = colors.Shader(draw.Id, input, cooker.Cook(program, RenderShaderKind.Color).Package,
-                material.InitialValues(program), samples: Samples(draw, program));
+                CallValues(draw, material, program), samples: Samples(draw, program));
             images.Add(draw.Id, input);
         }
 
@@ -296,6 +296,13 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
             return colors.GlslTarget(id, target.width, target.height, texture.SamplingFilter, texture.SamplingAddress,
                 texture.SamplingMip, target.type == THREE.HalfFloatType ? RenderBufferFormat.Rgba16Float : RenderBufferFormat.Rgba32Float);
         }
+
+        // A material drawn more than once per frame starts each call with the values that call read in the Cook frame.
+        IReadOnlyDictionary<string, float[]> CallValues(THREE.ThreeDraw draw, THREE.ShaderMaterial material, ShaderProgram program)
+            => renderer.DrawsPerCall(material) && draw.QuadValues is { } snapshot
+                ? snapshot.Where(input => program.Parameters.Any(p => p.Kind == "uniform" && p.Name == input.Name))
+                    .ToDictionary(input => input.Name, input => input.Value.Components(), StringComparer.Ordinal)
+                : material.InitialValues(program);
 
         Dictionary<string, ColorSampleBinding> Samples(THREE.ThreeDraw draw, ShaderProgram program)
         {

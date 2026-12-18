@@ -57,6 +57,7 @@ public static partial class THREE
                     throw new RenderContractException("THREE_TARGET_NOT_COOKED", "Create WebGLRenderTarget inside ThreeScene.Create().");
                 cookedTargets.TryAdd(target, (draw.Id, draw.Layout!.Value));
             }
+            FindPerCallQuads();
             DetectPingPongs();
             if (createdResources is not { } resources) return;
             int index = 0;
@@ -128,7 +129,8 @@ public static partial class THREE
         internal Texture PassTexture(ThreeDraw draw, string name)
         {
             var material = draw.Material!;
-            return VersionedQuad(draw, name) ?? (iterations.Count > 0 && pingPongQuads.Contains(material) ? QuadSampler(draw, material, name) : material.Samplers[name]);
+            return VersionedQuad(draw, name) ?? (iterations.Count > 0 && pingPongQuads.Contains(material) ? QuadSampler(draw, material, name)
+                : perCallQuads.Contains(material) ? DrawSampler(draw, material, name) : material.Samplers[name]);
         }
 
         private void FreezeResources()
@@ -294,7 +296,7 @@ public static partial class THREE
             // output use separate attachments. Any feedback read also needs a sampler slot.
             var direct = new Dictionary<WebGLRenderTarget, string>();
             string? switchable = null;
-            foreach (var (_, name, texture) in samplerSlots)
+            foreach (var (_, name, texture, _) in samplerSlots)
             {
                 if (texture is not RenderTargetTexture color || sources[texture].Kind != SourceKind.View) continue;
                 direct.TryAdd(color.Target, name);
@@ -478,6 +480,7 @@ public static partial class THREE
                 {
                     bool compute = i < mainDraw || ColorTargetExtent(draw.Target) is not null;
                     string? pass = draw.Target is null ? null : draw.Id;
+                    if (SubmitQuadCall(draw.CookIndex, pass, compute, setValue)) continue;
                     if (iterations.Count != 0 && commands[i].QuadValues is { } snapshot)
                     {
                         foreach (var (name, value) in snapshot) setValue(pass, name, value.ForPost(compute));

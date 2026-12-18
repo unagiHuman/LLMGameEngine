@@ -9,6 +9,8 @@ internal static partial class Program
     private static void CheckThreeExhibitMaterials()
     {
         CheckThreeAnisotropy();
+        CheckThreePerCallQuads();
+        CheckThreeSkippedChain();
         RectAreaLightUniformsLib.init();
         var renderer = new T.WebGLRenderer();
         renderer.shadowMap.enabled = true;
@@ -180,5 +182,158 @@ internal static partial class Program
         fibre.anisotropyMap = map;
         plain.anisotropy = .25;
         Reject("variant", "THREE_MATERIAL_VARIANT");
+    }
+
+    // One blur material drawn three times per frame, each call with its own input and step (WebGL reads uniforms at the draw).
+    private sealed class PerCallQuadScene : T.IScene
+    {
+        internal static T.Uniform Input = null!;
+        internal static T.Vector2 Step = null!;
+        internal static T.WebGLRenderTarget? Swapped;
+        public static T.WebGLRenderer Create()
+        {
+            var renderer = new T.WebGLRenderer();
+            var scene = new T.Scene();
+            scene.add(new T.Mesh(new T.BoxGeometry(), new T.MeshBasicMaterial()));
+            var camera = new T.PerspectiveCamera(50, 16.0 / 9, .1, 10);
+            camera.position.z = 3;
+            var main = new T.WebGLRenderTarget(1280, 720, new() { type = T.HalfFloatType });
+            T.WebGLRenderTarget Reduced() => new(320, 180, new() { type = T.HalfFloatType, depthBuffer = false });
+            var (a, b, c) = (Reduced(), Reduced(), Reduced());
+            Input = new T.Uniform(null);
+            Step = new T.Vector2();
+            var blur = new T.FullScreenQuad(new T.ShaderMaterial(new()
+            {
+                uniforms = new() { ["tex"] = Input, ["stepUV"] = new(Step), ["unbound"] = new T.Uniform(null) },
+                fragmentShader = """
+                    uniform sampler2D tex, unbound;
+                    uniform vec2 stepUV;
+                    void main() { gl_FragColor = texture2D(tex, vUv + stepUV) + texture2D(unbound, vUv); }
+                    """
+            }));
+            var final = new T.FullScreenQuad(new T.ShaderMaterial(new()
+            {
+                uniforms = new() { ["tColor"] = new(main.texture), ["tGlow"] = new(c.texture) },
+                fragmentShader = """
+                    uniform sampler2D tColor, tGlow;
+                    void main() { gl_FragColor = texture2D(tColor, vUv) + texture2D(tGlow, vUv); }
+                    """
+            }));
+            renderer.setAnimationLoop(milliseconds =>
+            {
+                renderer.setRenderTarget(main);
+                renderer.render(scene, camera);
+                double scale = milliseconds == 0 ? 1 : 2;
+                foreach (var (input, output, x) in new[] { (main, a, 1.0), (a, b, 2.0), (b, c, 3.0) })
+                {
+                    Input.value = output == c && Swapped is not null ? Swapped.texture : input.texture;
+                    Step.set(x * scale, -x);
+                    renderer.setRenderTarget(output);
+                    blur.render(renderer);
+                }
+                renderer.setRenderTarget(null);
+                final.render(renderer);
+            });
+            return renderer;
+        }
+    }
+
+    private static void CheckThreePerCallQuads()
+    {
+        var renderer = T.WebGLRenderer.CreateScene<PerCallQuadScene>();
+        var draws = renderer.CaptureDraws();
+        var calls = draws.Where(draw => draw.Material is not null && draw.Material.uniforms.ContainsKey("stepUV")).ToArray();
+        var reads = calls.Select(draw => renderer.TextureSource(renderer.PassTexture(draw, "tex"), draw)).ToArray();
+        var empty = calls.Select(draw => renderer.TextureSource(renderer.PassTexture(draw, "unbound"), draw)).ToArray();
+        Check("three-per-call-cook", calls.Length == 3 && reads[0].Kind == T.SourceKind.Main &&
+            reads[1].Id == calls[0].Id && reads[2].Id == calls[1].Id && empty.All(source => source.Kind == T.SourceKind.Data),
+            "A sampler that is null at the end of Create() binds the texture each call holds in the recording frame; one that stays null keeps the 1x1 default: " +
+            string.Join(", ", reads.Select(source => source.Kind + ":" + source.Id)));
+        var builder = new RenderSceneBuilder();
+        builder.AddCamera("view", renderer.Setup(builder));
+        var values = new Dictionary<(string?, string), Vector4>();
+        void Update(double milliseconds)
+        {
+            renderer.Update(builder, milliseconds, (_, _, _) => { });
+            values.Clear();
+            renderer.UpdatePostValues((pass, name, value) => values[(pass, name)] = value.Value);
+        }
+        Update(16);
+        bool Steps(float scale) => calls.Select((draw, i) => values.TryGetValue((draw.Id, "stepUV"), out var v) &&
+            v.X == (i + 1) * scale && v.Y == -(i + 1)).All(ok => ok);
+        Check("three-per-call-values", renderer.frameRejection is null && Steps(2),
+            renderer.frameRejection ?? "Each call of one material submits the stepUV it had at its draw: " +
+            string.Join(", ", calls.Select(draw => values.GetValueOrDefault((draw.Id, "stepUV")))));
+        PerCallQuadScene.Swapped = calls.Select(draw => draw.Target!).First();
+        Update(32);
+        Check("three-per-call-rebind", renderer.frameRejection?.StartsWith("THREE_COLOR_TARGET_CHAIN", StringComparison.Ordinal) == true &&
+            renderer.frameRejection.Contains("'tex'", StringComparison.Ordinal),
+            renderer.frameRejection ?? "A call that samples another producer than its cooked call is rejected.");
+        PerCallQuadScene.Swapped = null;
+        Update(48);
+        Check("three-per-call-restored", renderer.frameRejection is null && Steps(2), renderer.frameRejection ?? "Restored calls are accepted.");
+    }
+
+    // A numerical alternating chain drawn only in the first frame (a bake), then skipped: readers keep the last result.
+    private sealed class SkippedChainScene : T.IScene
+    {
+        public static T.WebGLRenderer Create()
+        {
+            var renderer = new T.WebGLRenderer();
+            var a = new T.WebGLRenderTarget(64, 64, new() { type = T.FloatType });
+            var b = new T.WebGLRenderTarget(64, 64, new() { type = T.FloatType });
+            var stage = new T.Uniform(0.0);
+            var src = new T.Uniform(b.texture);
+            var bake = new T.FullScreenQuad(new T.ShaderMaterial(new()
+            {
+                uniforms = new() { ["src"] = src, ["stage"] = stage },
+                fragmentShader = """
+                    uniform sampler2D src;
+                    uniform float stage;
+                    void main() { gl_FragColor = stage < 0.5 ? vec4(vUv, 0.0, 1.0) : texture2D(src, vUv) * 0.5; }
+                    """
+            }));
+            var scene = new T.Scene();
+            var camera = new T.PerspectiveCamera(50, 16.0 / 9, .1, 10);
+            camera.position.z = 2;
+            scene.add(new T.Mesh(new T.PlaneGeometry(2, 1), new T.ShaderMaterial(new()
+            {
+                uniforms = new() { ["baked"] = new(a.texture) },
+                fragmentShader = "uniform sampler2D baked; void main() { gl_FragColor = texture2D(baked, vUv); }"
+            })));
+            bool dirty = true;
+            renderer.setAnimationLoop(() =>
+            {
+                if (dirty)
+                {
+                    for (int i = 0; i < 3; i++)
+                    {
+                        stage.value = i;
+                        src.value = i == 1 ? a.texture : b.texture;
+                        renderer.setRenderTarget(i == 1 ? b : a);
+                        bake.render(renderer);
+                    }
+                    dirty = false;
+                }
+                renderer.setRenderTarget(null);
+                renderer.render(scene, camera);
+            });
+            return renderer;
+        }
+    }
+
+    private static void CheckThreeSkippedChain()
+    {
+        var renderer = T.WebGLRenderer.CreateScene<SkippedChainScene>();
+        var builder = new RenderSceneBuilder();
+        builder.AddCamera("view", renderer.Setup(builder));
+        string? rejection = null;
+        for (int frame = 1; frame <= 4 && rejection is null; frame++)
+        {
+            renderer.Update(builder, 16 * frame, (_, _, _) => { });
+            rejection = renderer.frameRejection;
+        }
+        Check("three-skipped-chain", rejection is null && renderer.rejectedFrames == 0,
+            rejection ?? "An alternating chain drawn once and then skipped keeps its last result for the readers.");
     }
 }
