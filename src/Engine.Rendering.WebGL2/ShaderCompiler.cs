@@ -37,6 +37,18 @@ unsafe sealed class ShaderCompiler : IDisposable {
             // glslang (Vulkan target) declares a built-in named "average" that collides with three.js common.glsl; rename three's.
             src = "#version 310 es\n#define average j2_average" + src["#version 300 es".Length..];
             rewrite = "#version 300 es -> 310 es; #define average j2_average";
+        } else if (Essl100Body(src) is { } body) {
+            // GLSL ES 1.00 (no #version, or "#version 100"): WebGL2 takes it as WebGL1 does (three's RawShaderMaterial without
+            // glslVersion, e.g. OutputPass). Lower it to ES 3.10 the way three's own GLSL3 prefix does: attribute/varying
+            // to in/out, texture2D/textureCube to texture, gl_FragColor to one output at location 0 (gl_FragData is refused).
+            src = "#version 310 es\n#define average j2_average\n" + (vertex
+                ? "#define attribute in\n#define varying out\n"
+                : "#define varying in\nlayout(location = 0) out highp vec4 j2_FragColor;\n#define gl_FragColor j2_FragColor\n")
+                + "#define texture2D texture\n#define textureCube texture\n#define texture2DProj textureProj\n#define texture2DLodEXT textureLod\n"
+                + "#define textureCubeLodEXT textureLod\n#define texture2DGradEXT textureGrad\n#define textureCubeGradEXT textureGrad\n#line 1\n" + body;
+            rewrite = "GLSL ES 1.00 -> 310 es (attribute/varying/texture2D/gl_FragColor)";
+            if (!vertex && body.Contains("gl_FragData"))
+                throw new ShaderError("fragment: GLSL ES 1.00 gl_FragData is not lowered (use gl_FragColor, or #version 300 es with an out variable)");
         }
         var t = Stopwatch.GetTimestamp();
         string key = (vertex ? "v:" : "f:") + src;
@@ -61,6 +73,22 @@ unsafe sealed class ShaderCompiler : IDisposable {
             return words;
         } finally { sc.ResultRelease(r); }
     }
+    // The shader's text without its "#version 100" line, or null when it declares another version. Only comments and blank
+    // space may come before #version (GLSL ES 1.00 section 3.4); none at all means 1.00.
+    static string Essl100Body(string src) {
+        int i = 0;
+        while (i < src.Length) {
+            if (char.IsWhiteSpace(src[i])) { i++; continue; }
+            if (src.AsSpan(i).StartsWith("//")) { int e = src.IndexOf('\n', i); if (e < 0) return src; i = e + 1; continue; }
+            if (src.AsSpan(i).StartsWith("/*")) { int e = src.IndexOf("*/", i + 2, StringComparison.Ordinal); if (e < 0) return src; i = e + 2; continue; }
+            break;
+        }
+        if (i >= src.Length || !src.AsSpan(i).StartsWith("#version")) return src;
+        int end = src.IndexOf('\n', i); string line = end < 0 ? src[i..] : src[i..end];
+        if (line.Split((char[])[' ', '\t', '\r'], StringSplitOptions.RemoveEmptyEntries) is ["#version", "100"])
+            return src[..i] + (end < 0 ? "" : src[end..]);
+        return null;
+    }
     static string Marshal_PtrToString(byte* p) { if (p == null) return ""; int n = 0; while (p[n] != 0) n++; return Encoding.UTF8.GetString(p, n); }
     public void Dispose() { sc.CompileOptionsRelease(options); sc.CompilerRelease(compiler); sc.Dispose(); }
 }
@@ -73,7 +101,7 @@ sealed class ShaderError(string m) : Exception(m);
 public sealed class SpirvDiskCache {
     public const long DefaultMaxBytes = 64L << 20;
     /// <summary>Changes whenever ShaderCompiler's GLSL rewriting or compile options change.</summary>
-    public const string RulesVersion = "webgl2-glsl-1: 300es->310es, average->j2_average, vulkan1.3, O0, relaxed, auto-bind, auto-map";
+    public const string RulesVersion = "webgl2-glsl-2: 300es->310es, essl100->310es, average->j2_average, vulkan1.3, O0, relaxed, auto-bind, auto-map";
     static readonly byte[] Magic = "WGL2SPV1"u8.ToArray();
     readonly string dir; readonly long maxBytes; readonly byte[] versionHash;
     public int Hits, Misses, Rejected, Evicted;

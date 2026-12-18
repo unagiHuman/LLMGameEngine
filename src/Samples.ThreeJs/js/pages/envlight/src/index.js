@@ -11,6 +11,11 @@
 //         &depth=rb|tex&z=Z   the target also has a depth renderbuffer / DepthTexture that is never cleared, the quad at depth Z:
 //         WebGL starts a new depth attachment at 1.0, so the quad shows for Z <= 1 (LessEqual)
 //   &at=N   make the environment (or the rt) at frame N instead of at load (diagnosis only)
+//   ?stage=image            J16c: textures from <img> (TextureLoader): img/ramp.jpg (RGB, sRGB, magnified and minified with
+//         mipmaps), img/wheel.png (RGBA, alpha blended over a colour; flipY true and false), img/app13.jpg (a JPEG with a
+//         Photoshop APP13 block whose odd-sized resource has no pad byte: Chrome shows it, WIC's metadata reader refused it)
+//         drawn by a RawShaderMaterial in GLSL ES 1.00 (no #version: attribute, varying, texture2D, gl_FragColor; as
+//         three's OutputPass) and by a MeshBasicMaterial. ready once all three have loaded
 import * as THREE from 'three';
 
 const q = new URLSearchParams(location.search);
@@ -49,6 +54,8 @@ if (stage === 'rt') {
     renderer.setRenderTarget(rt); renderer.render(s, cam);
     renderer.setRenderTarget(null); renderer.autoClear = ac;
   };
+} else if (stage === 'image') {
+  envTex = {image: {width: 0, height: 0}};
 } else {
   const pmrem = new THREE.PMREMGenerator(renderer);
   // &steps=faces: only PMREM's face render (_sceneToCubeUV), no blur (diagnosis; private three.js methods, called as fromScene does)
@@ -91,6 +98,44 @@ if (stage === 'scene') {
       'void main(){ float band = floor((1.0 - vUv.y) * 6.0); float v = fract((1.0 - vUv.y) * 6.0);' +
       ' float phi = vUv.x * 6.2831853, th = v * 3.1415927; vec3 d = vec3(sin(th) * cos(phi), cos(th), sin(th) * sin(phi));' +
       ' gl_FragColor = vec4(textureCubeUV(envMap, d, band / 5.0).rgb, 1.0); }'}));
+} else if (stage === 'image') {
+  scene.background = new THREE.Color(0x3060a0);
+  const cam = new THREE.OrthographicCamera(0, W, H, 0, -1, 1);
+  camera.copy(cam);
+  const loader = new THREE.TextureLoader();
+  const put = (tex, x, y, w, h, opts = {}) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({map: tex, transparent: !!opts.transparent}));
+    m.position.set(x + w / 2, y + h / 2, 0); scene.add(m);
+  };
+  const s = W / 1280;
+  info.loaded = 0;
+  loader.load(new URL('./img/ramp.jpg', import.meta.url).href, t => {
+    t.colorSpace = THREE.SRGBColorSpace;
+    put(t, 40 * s, 360 * s, 640 * s, 320 * s);                          // magnified 2.5x (linear)
+    put(t, 720 * s, 560 * s, 96 * s, 48 * s);                           // minified (mipmaps)
+    const n = t.clone(); n.magFilter = THREE.NearestFilter; n.minFilter = THREE.NearestFilter; n.generateMipmaps = false;
+    put(n, 720 * s, 360 * s, 512 * s, 160 * s);                          // nearest
+    info.ramp = [t.image.width, t.image.height]; info.loaded++;
+  });
+  loader.load(new URL('./img/wheel.png', import.meta.url).href, t => {
+    t.colorSpace = THREE.SRGBColorSpace;
+    put(t, 40 * s, 40 * s, 256 * s, 256 * s, {transparent: true});       // alpha blended, flipY true (default)
+    const f = t.clone(); f.flipY = false;
+    put(f, 340 * s, 40 * s, 256 * s, 256 * s, {transparent: true});      // flipY false
+    put(t, 640 * s, 40 * s, 64 * s, 64 * s, {transparent: true});        // minified with alpha
+    info.wheel = [t.image.width, t.image.height]; info.loaded++;
+  });
+  loader.load(new URL('./img/app13.jpg', import.meta.url).href, t => {
+    const raw = new THREE.RawShaderMaterial({uniforms: {tDiffuse: {value: t}},
+      vertexShader: 'precision highp float;\nuniform mat4 modelViewMatrix;\nuniform mat4 projectionMatrix;\nattribute vec3 position;\nattribute vec2 uv;\n' +
+        'varying vec2 vUv;\nvoid main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: 'precision highp float;\nuniform sampler2D tDiffuse;\nvarying vec2 vUv;\n' +
+        'void main() { vec4 c = texture2D(tDiffuse, vUv); gl_FragColor = vec4(c.bgr, 1.0); }'});
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(256 * s, 256 * s), raw);
+    m.position.set((760 + 128) * s, (40 + 128) * s, 0); scene.add(m);           // GLSL ES 1.00, channels swapped
+    put(t, 1040 * s, 40 * s, 192 * s, 192 * s);                               // the same image through MeshBasicMaterial
+    info.app13 = [t.image.width, t.image.height]; info.loaded++;
+  });
 } else if (stage === 'source') {
   scene.add(room());
   camera.fov = 90; camera.aspect = W / H; camera.updateProjectionMatrix(); camera.position.set(0, 0, 0); camera.lookAt(1, 0.3, 0.6);
@@ -102,7 +147,7 @@ let frames = 0;
 function frame() {
   if (envTex.draw && at > 0 && frames === at) envTex.draw();
   renderer.render(scene, camera);
-  if (frames >= at + 3) window.ready = true;
+  if (frames >= at + 3 && (stage !== 'image' || info.loaded === 3)) window.ready = true;
   ++frames;
   requestAnimationFrame(frame);
 }

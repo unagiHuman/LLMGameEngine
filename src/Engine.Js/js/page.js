@@ -161,7 +161,45 @@ export class Canvas extends Element {
   releasePointerCapture(id) { if (this.ownerDocument._capture.get(id) === this) this.ownerDocument._capture.delete(id); }
   hasPointerCapture(id) { return this.ownerDocument._capture.get(id) === this; }
 }
-const CLASSES = {input: Input, option: OptionElement, select: Select, canvas: Canvas};
+// <img>: src is read and decoded off the current call (the engine's WIC decoder, js/../JsWebGl2Host decodeImage), then
+// 'load' (or 'error') fires as in a browser. As a texImage2D source it gives RGBA8, not premultiplied, top row first, like
+// a canvas; UNPACK_FLIP_Y / UNPACK_PREMULTIPLY_ALPHA then apply as to array data. file: and data: URLs only (J16c).
+class ImageElement extends Element {
+  constructor(doc, tag) { super(doc, tag); this._src = ''; this._data = null; this._w = 0; this._h = 0; this._done = true; this._gen = 0; this.crossOrigin = null; this.decoding = 'auto'; }
+  get src() { return this._src; }
+  set src(v) {
+    const gen = ++this._gen, doc = this.ownerDocument;
+    let url; try { url = new URL(String(v), doc._baseUrl); } catch { url = null; }
+    this._src = url ? url.href : String(v); this._done = false; this._data = null; this._w = this._h = 0;
+    setTimeout(() => {
+      if (gen !== this._gen) return;
+      let error = null;
+      try {
+        let bytes;
+        if (!url) throw Error('not a URL');
+        if (url.protocol === 'file:') bytes = process.getBuiltinModule('node:fs').readFileSync(url);
+        else if (url.protocol === 'data:') { const m = /^data:[^,]*?(;base64)?,(.*)$/s.exec(url.href); bytes = m[1] ? Buffer.from(m[2], 'base64') : Buffer.from(decodeURIComponent(m[2]), 'latin1'); }
+        else throw Error(url.protocol + ' URLs are not in the Engine.Js browser surface (file: and data: only)');
+        const r = globalThis.__host.decodeImage(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+        if (r.error) throw Error(r.error);
+        this._data = new Uint8Array(r.data); this._w = r.width; this._h = r.height;
+      } catch (e) { error = e; }
+      if (gen !== this._gen) return;
+      this._done = true;
+      if (error) console.error('JS_IMAGE_LOAD_FAILED: ' + this._src + ': ' + (error.message || error));
+      this.dispatchEvent(d => d.makeEvent(error ? 'error' : 'load', {}));
+    }, 0);
+  }
+  get complete() { return this._done; }
+  get naturalWidth() { return this._w; } get naturalHeight() { return this._h; }
+  get width() { return this.hasAttribute('width') ? +this.getAttribute('width') : this._w; } set width(v) { this.setAttribute('width', v); }
+  get height() { return this.hasAttribute('height') ? +this.getAttribute('height') : this._h; } set height(v) { this.setAttribute('height', v); }
+  decode() { return this._done ? (this._data ? Promise.resolve() : Promise.reject(Error('EncodingError'))) : new Promise((ok, no) => {
+    const f = ev => { this.removeEventListener('load', f); this.removeEventListener('error', f); ev.type === 'load' ? ok() : no(Error('EncodingError')); };
+    this.addEventListener('load', f); this.addEventListener('error', f); }); }
+  __pixels() { if (!this._data) throw Error('texImage2D from an <img> that has not loaded (' + this._src + ')'); return this._data; }
+}
+const CLASSES = {input: Input, option: OptionElement, select: Select, canvas: Canvas, img: ImageElement};
 
 class Document extends Target {
   constructor(makeGl) {
@@ -265,9 +303,12 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
   document.readyState = 'complete';
   let cssW = width, cssH = height, rafId = 0, rafs = new Map();
   const u = new URL(url);
+  document._baseUrl = u.href;
   Object.assign(win, {window: win, self: win, document, devicePixelRatio, top: win, parent: win,
     location: {href: u.href, protocol: u.protocol, host: u.host, hostname: u.hostname, port: u.port, pathname: u.pathname, search: u.search, hash: u.hash, origin: u.origin, toString: () => u.href},
     HTMLElement: Element, Element, HTMLCanvasElement: Canvas, HTMLInputElement: Input, HTMLSelectElement: Select, HTMLOptionElement: OptionElement,
+    HTMLImageElement: ImageElement,
+    Image: function Image(width, height) { const i = document.createElement('img'); if (width !== undefined) i.width = width; if (height !== undefined) i.height = height; return i; },
     Option: function Option(text = '', value, defaultSelected = false, selected = false) {
       const o = document.createElement('option'); if (text !== '') o.textContent = String(text); if (value !== undefined) o.setAttribute('value', value);
       if (defaultSelected) o.setAttribute('selected', ''); return o;
