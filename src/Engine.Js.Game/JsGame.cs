@@ -26,8 +26,25 @@ public sealed class JsGameOptions
     public int Height { get; init; } = 720;
     /// <summary>Before each page load (also after a development reload): set globals, expose an ECS bridge.</summary>
     public Action<JsGameContext> Setup { get; init; }
-    /// <summary>A fixed simulation step (<see cref="TicksPerSecond"/>), before the frames that follow it.</summary>
+    /// <summary>A fixed simulation step (<see cref="TicksPerSecond"/>), before the frames that follow it. With
+    /// <see cref="Step"/> (J17b): only the main-thread part at the tick boundary before the step (take the page's requests,
+    /// <c>world.Set</c> them).</summary>
     public Action<JsGameContext> Tick { get; init; }
+    /// <summary>J17b: the simulation step, run on a tick thread of its own so that it overlaps the page, the drawing and the
+    /// present of the frames before it (live play, --stats, --dev; --capture and --self-test run it at once, as before).
+    /// Order per tick: <see cref="Tick"/> (main thread) → Step (tick thread) → <see cref="AfterStep"/> (main thread). In
+    /// live play the step of the next tick starts right after AfterStep (one tick ahead; the first tick runs at once), so
+    /// the page's requests enter one tick later than without Step. Between Tick and AfterStep the main thread
+    /// (<see cref="BeforeFrame"/>, the page, Setup) does not touch what Step changes: for the ECS fast path, Step is
+    /// <c>world.Step(); bridge.Snapshot();</c>, AfterStep is <c>bridge.Sync()</c> and BeforeFrame's
+    /// <c>bridge.Write(alpha)</c> reads the snapshot. A development reload and the end wait for a running step.</summary>
+    public Action<JsGameContext> Step { get; init; }
+    /// <summary>J17b: on the main thread after <see cref="Step"/> finished (before the tick counts): bring what the page
+    /// reads up to the step (bridge.Sync()).</summary>
+    public Action<JsGameContext> AfterStep { get; init; }
+    /// <summary>J17b, optional, for --stats: managed bytes allocated so far by the threads <see cref="Step"/> uses besides
+    /// the tick thread (FastWorld.WorkerAllocatedBytes). --stats adds the change over each step.</summary>
+    public Func<long> StepWorkerAllocatedBytes { get; init; }
     /// <summary>Before each page frame, with the fraction of a tick since the last <see cref="Tick"/> (0..1).</summary>
     public Action<JsGameContext, double> BeforeFrame { get; init; }
     public int TicksPerSecond { get; init; } = 60;
@@ -82,8 +99,10 @@ public sealed class JsGameContext
 /// (and out.png.json): the canvas, with the page's visible HTML over it when there is any.</item>
 /// <item><c>--query "?a=1"</c>: the page's location.search (and hash).</item>
 /// <item><c>--self-test [--frames 120]</c>: hidden; fails on a load error, an uncaught exception, console.error or no draw.</item>
-/// <item><c>--stats out.json [--seconds 10]</c>: shown, real time; frame intervals and the page's frame time, and with a
-/// <see cref="JsGameOptions.Tick"/> the tick time, ticks per second and the managed bytes allocated while ticking.</item>
+/// <item><c>--stats out.json [--seconds 10]</c>: shown, real time; frame intervals, the page's frame time, the time in
+/// BeforeFrame and in the present call, and with a <see cref="JsGameOptions.Tick"/> or <see cref="JsGameOptions.Step"/> the
+/// tick time, ticks per second and the managed bytes allocated while ticking (with Step: the wait for it, and the bytes of
+/// the main-thread hooks, the tick thread and <see cref="JsGameOptions.StepWorkerAllocatedBytes"/>).</item>
 /// <item><c>--dev &lt;gameDir&gt;</c>: play, and reload the page when a file under gameDir/src changes (dev-game.ps1).</item>
 /// <item><c>--present-path rendererdevice|dxgiflip</c>: how the engine output reaches the window (default RendererDevice;
 /// SeparateDevice cannot follow the window size and stops with GPU_PRESENT_OUTPUT_RESIZE_UNSUPPORTED).</item>
@@ -179,10 +198,17 @@ internal sealed class JsGameHost : IDisposable
     private int generation;
     private long sizeRevision;
     private readonly JsDevWatcher dev;
+    // J17b: the tick thread (JsGameOptions.Step) and where the current tick is.
+    private enum TickState { Idle, Running, Done }
+    private readonly JsTickThread tickThread;
+    private TickState tickState;
+    private long launchMainBytes, launchWorkerBytes; private double launchMainMs;
+    private double lastPresentMs, lastBeforeFrameMs;
 
     public JsGameHost(JsGameOptions options, JsGameArgs args)
     {
         this.options = options; this.args = args;
+        if (options.Step != null) tickThread = new JsTickThread(options.Step, context);
         root = AppContext.BaseDirectory;
         html = Path.GetFullPath(Path.Combine(root, options.Html));
         if (!File.Exists(html)) throw new JsGameException("JS_GAME_HTML_MISSING: " + html);
@@ -242,7 +268,9 @@ internal sealed class JsGameHost : IDisposable
     private void Submit(WebGl2CommandFrame frame, bool wait)
     {
         if (frame != null) backend.Enqueue(frame);
+        long p0 = Stopwatch.GetTimestamp();
         presenter.BeginPresent(current);
+        lastPresentMs = Stopwatch.GetElapsedTime(p0).TotalMilliseconds;
         if (wait) presenter.EndPresent();
     }
 
@@ -340,10 +368,55 @@ internal sealed class JsGameHost : IDisposable
         return Play();
     }
 
+    private bool Ticking => options.Tick != null || options.Step != null;
+
+    // J17b: the main-thread part of a tick boundary, then the step on the tick thread.
+    private void LaunchTick()
+    {
+        long m0 = GC.GetAllocatedBytesForCurrentThread(), t0 = Stopwatch.GetTimestamp();
+        options.Tick?.Invoke(context);
+        launchMainMs = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
+        launchMainBytes = GC.GetAllocatedBytesForCurrentThread() - m0;
+        launchWorkerBytes = options.StepWorkerAllocatedBytes?.Invoke() ?? 0;
+        tickThread.Start();
+        tickState = TickState.Running;
+    }
+
+    // Wait for a running step (it stays to be applied at its tick). Returns the wait in ms.
+    private double FinishStep()
+    {
+        if (tickState != TickState.Running) return 0;
+        long t0 = Stopwatch.GetTimestamp();
+        tickState = TickState.Done;   // also when the step threw: the exception ends the game, as from Tick before
+        tickThread.Wait();
+        return Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
+    }
+
+    // J17b: the tick the clock reached: its step (started earlier, or now), then AfterStep. (work ms, wait ms, bytes)
+    private (double Work, double Wait, long Bytes) ApplyTick()
+    {
+        if (tickState == TickState.Idle) LaunchTick();
+        double wait = FinishStep();
+        long workers = (options.StepWorkerAllocatedBytes?.Invoke() ?? 0) - launchWorkerBytes;
+        long m0 = GC.GetAllocatedBytesForCurrentThread(), t0 = Stopwatch.GetTimestamp();
+        options.AfterStep?.Invoke(context);
+        double after = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
+        long bytes = launchMainBytes + tickThread.LastBytes + workers + GC.GetAllocatedBytesForCurrentThread() - m0;
+        context.Tick++;
+        tickState = TickState.Idle;
+        return (launchMainMs + tickThread.LastMs + after, wait, bytes);
+    }
+
     private void Step(int frame, double timeMs, double alpha, bool tick)
     {
-        if (tick && options.Tick is { } t) { t(context); context.Tick++; }
-        options.BeforeFrame?.Invoke(context, alpha);
+        if (tick && options.Step != null) ApplyTick();
+        else if (tick && options.Tick is { } t) { t(context); context.Tick++; }
+        if (options.BeforeFrame is { } before)
+        {
+            long b0 = Stopwatch.GetTimestamp();
+            before(context, alpha);
+            lastBeforeFrameMs = Stopwatch.GetElapsedTime(b0).TotalMilliseconds;
+        }
         var f = js.CallFrame("frame", timeMs, frame);
         UpdateUi();
         Submit(f, false);
@@ -396,9 +469,11 @@ internal sealed class JsGameHost : IDisposable
         var clock = Stopwatch.StartNew();
         double tickMs = 1000.0 / Math.Max(1, options.TicksPerSecond), lastTick = 0;
         var intervals = new List<double>(4096); var pageMs = new List<double>(4096); var tickTimes = new List<double>(4096);
+        var tickWaits = new List<double>(4096); var presentMs = new List<double>(4096); var beforeMs = new List<double>(4096);
         long tickBytes = 0; double tickFrom = -1;
         double last = 0, statsEnd = args.Stats != null ? args.Seconds * 1000 : double.PositiveInfinity;
         int frame = 0;
+        bool overlap = options.Step != null;
         while (window.IsOpen)
         {
             window.PumpEvents();
@@ -411,25 +486,42 @@ internal sealed class JsGameHost : IDisposable
                 uiForce = true;
                 Guard(() => js.Resize(CssWidth, CssHeight, dpr));
             }
-            if (dev != null && dev.Changed(out var changed)) Reload(changed);
+            if (dev != null && dev.Changed(out var changed)) { FinishStep(); Reload(changed); }
             double now = clock.Elapsed.TotalMilliseconds;
             bool any = false;
-            while (now - lastTick >= tickMs && options.Tick != null)
+            int applied = 0;
+            while (now - lastTick >= tickMs && Ticking)
             {
+                // J17b: overlapping, at most 2 ticks a frame (the second is waited for); the rest from the next frames.
+                // Waiting for 3-4 steps after a long present made that frame long too, and the present stalled again.
+                if (overlap && applied == 2) break;
+                applied++;
                 bool measure = args.Stats != null && frame > 30;
-                long a0 = measure ? GC.GetTotalAllocatedBytes(false) : 0, k0 = Stopwatch.GetTimestamp();
-                options.Tick(context); context.Tick++; lastTick += tickMs; any = true;
-                if (measure)
+                if (overlap)
                 {
-                    tickTimes.Add(Stopwatch.GetElapsedTime(k0).TotalMilliseconds);
-                    tickBytes += GC.GetTotalAllocatedBytes(false) - a0;
-                    if (tickFrom < 0) tickFrom = now;
+                    var (work, wait, bytes) = ApplyTick();
+                    if (measure) { tickTimes.Add(work); tickWaits.Add(wait); tickBytes += bytes; if (tickFrom < 0) tickFrom = now; }
                 }
+                else
+                {
+                    long a0 = measure ? GC.GetTotalAllocatedBytes(false) : 0, k0 = Stopwatch.GetTimestamp();
+                    options.Tick(context); context.Tick++;
+                    if (measure)
+                    {
+                        tickTimes.Add(Stopwatch.GetElapsedTime(k0).TotalMilliseconds);
+                        tickBytes += GC.GetTotalAllocatedBytes(false) - a0;
+                        if (tickFrom < 0) tickFrom = now;
+                    }
+                }
+                lastTick += tickMs; any = true;
                 if (now - lastTick > 250) lastTick = now; // a long stall: do not run every missed tick
             }
+            // J17b: the next tick's step runs while this frame is drawn and presented (after the first tick).
+            if (overlap && tickState == TickState.Idle && context.Tick > 0) LaunchTick();
             _ = any;
-            double alpha = options.Tick == null ? 1 : Math.Clamp((now - lastTick) / tickMs, 0, 1);
+            double alpha = !Ticking ? 1 : Math.Clamp((now - lastTick) / tickMs, 0, 1);
             long t0 = Stopwatch.GetTimestamp();
+            lastBeforeFrameMs = 0; lastPresentMs = 0;
             try { Step(frame, now, alpha, false); }
             catch (Exception e) when (dev != null) { Console.Error.WriteLine("JS_GAME_FRAME_FAILED: " + dev.SourcePaths(e.Message)); }
             double page = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
@@ -438,7 +530,7 @@ internal sealed class JsGameHost : IDisposable
             if (args.Stats != null)
             {
                 double t = clock.Elapsed.TotalMilliseconds;
-                if (frame > 30) { intervals.Add(t - last); pageMs.Add(page); }
+                if (frame > 30) { intervals.Add(t - last); pageMs.Add(page); presentMs.Add(lastPresentMs); beforeMs.Add(lastBeforeFrameMs); }
                 last = t;
                 if (t >= statsEnd + 500) break;
             }
@@ -448,6 +540,7 @@ internal sealed class JsGameHost : IDisposable
                 if (dev.StopRequested()) break;
             }
         }
+        FinishStep();
         if (window.IsOpen) presenter.EndPresent();
         if (args.Stats != null)
         {
@@ -455,8 +548,9 @@ internal sealed class JsGameHost : IDisposable
             {
                 ["mode"] = "stats", ["frames"] = intervals.Count, ["frameIntervalMs"] = Percentiles(intervals), ["pageAndSubmitMs"] = Percentiles(pageMs),
                 ["output"] = $"{presenter.OutputExtent.Width}x{presenter.OutputExtent.Height}",
+                ["beforeFrameMs"] = Percentiles(beforeMs), ["presentCallMs"] = Percentiles(presentMs),
             };
-            if (options.Tick != null)
+            if (Ticking)
             {
                 // Measured over the same window as the frames (after the first 30 frames). Allocation: managed bytes of the
                 // whole process (all threads) while Tick ran, so a C# simulation's worker threads count too.
@@ -465,6 +559,11 @@ internal sealed class JsGameHost : IDisposable
                 summary["ticksPerSecond"] = new Dictionary<string, object> { ["target"] = options.TicksPerSecond, ["measured"] = seconds > 0 ? Math.Round(tickTimes.Count / seconds, 2) : 0 };
                 summary["tickMs"] = Percentiles(tickTimes);
                 summary["tickAllocatedBytes"] = new Dictionary<string, object> { ["total"] = tickBytes, ["perTick"] = tickTimes.Count > 0 ? Math.Round((double)tickBytes / tickTimes.Count, 1) : 0 };
+                // J17b: with Step, tickMs is the work (Tick + Step + AfterStep), tickWaitMs the main thread's wait for the step,
+                // and the bytes are those of the main-thread hooks, the tick thread and StepWorkerAllocatedBytes (exact,
+                // per thread: the page allocates on the main thread at the same time).
+                summary["tickOverlap"] = overlap;
+                if (overlap) summary["tickWaitMs"] = Percentiles(tickWaits);
             }
             File.WriteAllText(args.Stats, Summary(summary));
             Console.WriteLine("JS_GAME_STATS " + args.Stats);
@@ -539,6 +638,7 @@ internal sealed class JsGameHost : IDisposable
 
     public void Dispose()
     {
+        tickThread?.Dispose();
         try { if (window.IsOpen) presenter.EndPresent(); } catch { }
         window.BeforeClose = null;
         presenter?.Dispose();
@@ -574,3 +674,61 @@ internal sealed class JsGameConfig
 [System.Text.Json.Serialization.JsonSerializable(typeof(bool))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(JsDevStatus))]
 internal sealed partial class JsGameJson : System.Text.Json.Serialization.JsonSerializerContext { }
+
+/// <summary>J17b: the thread that runs <see cref="JsGameOptions.Step"/>. One step at a time: Start, then Wait on the main
+/// thread. Kernel events (as FastJobs): Set and WaitOne allocate nothing. The time and the managed bytes of the last step
+/// are measured on this thread.</summary>
+internal sealed class JsTickThread : IDisposable
+{
+    private readonly Thread thread;
+    private readonly AutoResetEvent go = new(false), done = new(false);
+    private readonly Action<JsGameContext> step;
+    private readonly JsGameContext context;
+    private Exception error;
+    private volatile bool stopping;
+    private bool disposed;
+    public double LastMs;
+    public long LastBytes;
+
+    public JsTickThread(Action<JsGameContext> step, JsGameContext context)
+    {
+        this.step = step; this.context = context;
+        thread = new Thread(Loop) { IsBackground = true, Name = "js-game-tick" };
+        thread.Start();
+    }
+
+    public void Start() => go.Set();
+
+    /// <summary>Waits for the step Start began; an exception of the step is thrown here.</summary>
+    public void Wait()
+    {
+        done.WaitOne();
+        if (error is { } e) { error = null; System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e).Throw(); }
+    }
+
+    private void Loop()
+    {
+        while (true)
+        {
+            go.WaitOne();
+            if (stopping) return;
+            long a0 = GC.GetAllocatedBytesForCurrentThread(), t0 = Stopwatch.GetTimestamp();
+            try { step(context); }
+            catch (Exception e) { error = e; }
+            LastMs = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
+            LastBytes = GC.GetAllocatedBytesForCurrentThread() - a0;
+            done.Set();
+        }
+    }
+
+    /// <summary>Lets a running step finish, then stops the thread.</summary>
+    public void Dispose()
+    {
+        if (disposed) return;
+        disposed = true;
+        stopping = true;
+        go.Set();
+        thread.Join();
+        go.Dispose(); done.Dispose();
+    }
+}
