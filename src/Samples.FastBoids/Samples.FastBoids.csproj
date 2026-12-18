@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    J14: the J12 flock (boids) on the ECS fast path, float32 with the SoftStep numeric rules (checked before
+    compilation, SOFT_NUMERIC_RULE). Used by the probe (Engine.Simulation.Fast.Probe: speed, determinism) and by
+    Samples.ThreeJs (ecs-fast: drawn through FastRenderBridge).
+  -->
+  <PropertyGroup>
+    <NuGetLockFilePath Condition="'$(PublishAot)' == 'true'">packages.native.lock.json</NuGetLockFilePath>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Engine.Simulation.Fast/Engine.Simulation.Fast.csproj" />
+  </ItemGroup>
+  <Import Project="../Engine.Physics.SoftStep/SoftNumericRules.targets" />
+</Project>

@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Probe and determinism bench of the ECS fast path (spec/ecs-fast-path-v1.md): self tests (diagnostics, conversions,
+    discarded ticks, Save→Load, structural changes, 1 vs N threads, allocation), the minimal public example, and the
+    J12 flock (Samples.FastBoids) with per-tick timings and Save hashes. Builds for CoreCLR and NativeAOT.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <NuGetLockFilePath Condition="'$(PublishAot)' == 'true'">packages.native.lock.json</NuGetLockFilePath>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Samples.FastBoids/Samples.FastBoids.csproj" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'win-x64' and '$(PublishAot)' == 'true'">
+    <_LockedWindowsSdkRoot>$(NuGetPackageRoot)/microsoft.windows.sdk.cpp.x64/$(WindowsSdkPackageVersion)/c</_LockedWindowsSdkRoot>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'win-x64' and '$(PublishAot)' == 'true'">
+    <AdditionalNativeLibraryDirectories Include="$(_LockedWindowsSdkRoot)/um/x64" />
+    <AdditionalNativeLibraryDirectories Include="$(_LockedWindowsSdkRoot)/ucrt/x64" />
+  </ItemGroup>
+</Project>

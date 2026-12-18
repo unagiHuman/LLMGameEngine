@@ -96,6 +96,12 @@
           "Engine.Simulation": "[1.0.0, )"
         }
       },
+      "engine.js.ecs.fast": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Simulation.Fast": "[1.0.0, )"
+        }
+      },
       "engine.physics": {
         "type": "Project",
         "dependencies": {
@@ -109,6 +115,9 @@
           "Engine.Physics": "[1.0.0, )",
           "Engine.Simulation": "[1.0.0, )"
         }
+      },
+      "engine.physics.softstep": {
+        "type": "Project"
       },
       "engine.platform.windows": {
         "type": "Project",
@@ -142,6 +151,18 @@
         "dependencies": {
           "Engine.Contracts": "[1.0.0, )",
           "Engine.Core": "[1.0.0, )"
+        }
+      },
+      "engine.simulation.fast": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Physics.SoftStep": "[1.0.0, )"
+        }
+      },
+      "samples.fastboids": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Simulation.Fast": "[1.0.0, )"
         }
       }
     },
