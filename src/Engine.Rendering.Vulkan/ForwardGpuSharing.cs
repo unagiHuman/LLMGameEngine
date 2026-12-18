@@ -28,11 +28,13 @@ public sealed unsafe partial class ForwardRenderer
     private long _sharedCopySubmitted;
     public SharedGpuConnection ConfigureGpuSharing(int consumerProcessId,uint width=1920,uint height=1080)
         => ConfigureGpuSharingCore(consumerProcessId,width,height,false);
-    internal SharedGpuConnection ConfigureLocalGpuSharing()
-        => ConfigureGpuSharingCore(Environment.ProcessId,
-            _windowPresentationExtent || UpscaleBeforeDisplay ? (uint)(_pipelineSettings?.OutputWidth ?? (int)_renderWidth) : _renderWidth,
-            _windowPresentationExtent || UpscaleBeforeDisplay ? (uint)(_pipelineSettings?.OutputHeight ?? (int)_renderHeight) : _renderHeight, true);
-    private SharedGpuConnection ConfigureGpuSharingCore(int consumerProcessId,uint width,uint height,bool localPresentation)
+    internal SharedGpuConnection ConfigureLocalGpuSharing(DxgiFlipSwapchain? dxgi = null)
+        => ConfigureGpuSharingCore(Environment.ProcessId, LocalSharingExtent().Width, LocalSharingExtent().Height, true, dxgi);
+    internal (uint Width, uint Height) LocalSharingExtent()
+        => (_windowPresentationExtent || UpscaleBeforeDisplay ? (uint)(_pipelineSettings?.OutputWidth ?? (int)_renderWidth) : _renderWidth,
+            _windowPresentationExtent || UpscaleBeforeDisplay ? (uint)(_pipelineSettings?.OutputHeight ?? (int)_renderHeight) : _renderHeight);
+    internal long DeviceLuid => _deviceLuid;
+    private SharedGpuConnection ConfigureGpuSharingCore(int consumerProcessId,uint width,uint height,bool localPresentation,DxgiFlipSwapchain? dxgi=null)
     {
         Own();if(!_gpuSharingSupported)throw new NotSupportedException("GPU_SHARED_DEVICE_EXTENSIONS");if(consumerProcessId<=0||consumerProcessId==Environment.ProcessId&&!localPresentation)throw new RenderContractException("GPU_SHARED_CONSUMER_PID");if(_sharedConnection is not null)throw new RenderContractException("GPU_SHARED_ALREADY_CONNECTED");SharedGpuNative.ValidateCapabilities(_vk,_physical,width,height,localPresentation);
         bool storage = localPresentation && !_legacyOutputSharedCopy && _displayPackPass is not null &&
@@ -44,6 +46,11 @@ public sealed unsafe partial class ForwardRenderer
             catch (RenderContractException ex) when (ex.Message.Contains("GPU_SHARED_IMAGE_EXTENT", StringComparison.Ordinal))
             { storage = false; }
         }
+        // J7: a same-device window presenter reads plain slots of this device; nothing is exported.
+        _sharedPlainSlots = localPresentation && _windowPresentPath == WindowPresentPath.RendererDevice;
+        if (_sharedPlainSlots) return ConfigurePlainSlots(width, height, storage);
+        if (localPresentation && _windowPresentPath == WindowPresentPath.DxgiFlip)
+            return ConfigureDxgiSlots(dxgi ?? throw new RenderContractException("GPU_PRESENT_DXGI_REQUIRED"), width, height);
         _sharedConsumerProcess=SharedGpuNative.OpenProcess(0x40,false,consumerProcessId);if(_sharedConsumerProcess==0)throw new System.ComponentModel.Win32Exception(System.Runtime.InteropServices.Marshal.GetLastWin32Error(),"GPU_SHARED_OPEN_CONSUMER");_sharedProcessOpened++;
         var uuids=SharedGpuNative.Uuids(_vk,_physical);try
         {
@@ -59,6 +66,78 @@ public sealed unsafe partial class ForwardRenderer
             _sharedSequence=0;_sharedCursor=0;_sharedImported=false;return _sharedConnection=new(Guid.NewGuid(),Environment.ProcessId,consumerProcessId,uuids.Device,uuids.Driver,width,height,_sharedSlots.Select(s=>s.Descriptor!).ToArray()) { StorageOutput = storage };
         }
         catch{DestroyGpuSharing();throw;}
+    }
+    private SharedGpuConnection ConfigurePlainSlots(uint width, uint height, bool storage)
+    {
+        var uuids = SharedGpuNative.Uuids(_vk, _physical);
+        try
+        {
+            for (int index = 0; index < 3; index++)
+            {
+                var slot = new SharedProducerSlot(); _sharedSlots.Add(slot);
+                var imageCreate = SharedGpuNative.ImageInfo(width, height, null, storage);
+                Check(_vk.CreateImage(_device, in imageCreate, null, out slot.Image), "SharedCreateImage"); Created();
+                _vk.GetImageMemoryRequirements(_device, slot.Image, out var requirements);
+                uint memoryType = MemoryType(requirements.MemoryTypeBits, MemoryPropertyFlags.DeviceLocalBit);
+                var dedicated = new MemoryDedicatedAllocateInfo { SType = StructureType.MemoryDedicatedAllocateInfo, Image = slot.Image };
+                var allocation = new MemoryAllocateInfo { SType = StructureType.MemoryAllocateInfo, PNext = &dedicated, AllocationSize = requirements.Size, MemoryTypeIndex = memoryType };
+                Check(AllocateBudgetMemory(_device, in allocation, null, out slot.Memory, kind: RenderMemoryKind.FrameCopies, payload: (ulong)width * height * 4), "SharedAllocateMemory"); Created();
+                slot.Allocation = requirements.Size; AddAllocation(requirements.Size);
+                Check(_vk.BindImageMemory(_device, slot.Image, slot.Memory, 0), "SharedBindImage");
+                if (storage) CreateDisplayView(slot, index);
+                var semaphoreCreate = new SemaphoreCreateInfo { SType = StructureType.SemaphoreCreateInfo };
+                Check(_vk.CreateSemaphore(_device, in semaphoreCreate, null, out slot.Ready), "SharedReady"); Created();
+                Check(_vk.CreateSemaphore(_device, in semaphoreCreate, null, out slot.Released), "SharedReleased"); Created();
+                slot.Descriptor = new(index, 0, 0, 0, requirements.Size, memoryType);
+            }
+            _sharedSequence = 0; _sharedCursor = 0; _sharedImported = false;
+            return _sharedConnection = new(Guid.NewGuid(), Environment.ProcessId, Environment.ProcessId, uuids.Device, uuids.Driver, width, height,
+                _sharedSlots.Select(s => s.Descriptor!).ToArray()) { StorageOutput = storage };
+        }
+        catch { DestroyGpuSharing(); throw; }
+    }
+    // J7 F2: the slots are D3D11 shared textures (NT handles) imported into this device. They keep the external queue
+    // family transfers of the separate-device path; the plain semaphores stay on this device.
+    private SharedGpuConnection ConfigureDxgiSlots(DxgiFlipSwapchain dxgi, uint width, uint height)
+    {
+        if (dxgi.Width != width || dxgi.Height != height) throw new RenderContractException("GPU_PRESENT_DXGI_EXTENT", $"swapchain {dxgi.Width}x{dxgi.Height}; output {width}x{height}.");
+        var uuids = SharedGpuNative.Uuids(_vk, _physical);
+        var getProperties = (delegate* unmanaged<Device, ExternalMemoryHandleTypeFlags, nint, MemoryWin32HandlePropertiesKHR*, Result>)SharedGpuNative.DeviceProc(_vk, _device, "vkGetMemoryWin32HandlePropertiesKHR");
+        try
+        {
+            for (int index = 0; index < 3; index++)
+            {
+                var slot = new SharedProducerSlot(); _sharedSlots.Add(slot);
+                var external = new ExternalMemoryImageCreateInfo { SType = StructureType.ExternalMemoryImageCreateInfo, HandleTypes = ExternalMemoryHandleTypeFlags.D3D11TextureBit };
+                var imageCreate = SharedGpuNative.ImageInfo(width, height, &external);
+                Check(_vk.CreateImage(_device, in imageCreate, null, out slot.Image), "SharedCreateImage"); Created();
+                _vk.GetImageMemoryRequirements(_device, slot.Image, out var requirements);
+                nint handle = dxgi.CreateSharedHandle(index);
+                uint memoryType;
+                try
+                {
+                    var properties = new MemoryWin32HandlePropertiesKHR { SType = StructureType.MemoryWin32HandlePropertiesKhr };
+                    Result query = getProperties(_device, ExternalMemoryHandleTypeFlags.D3D11TextureBit, handle, &properties);
+                    if (query != Result.Success) throw new RenderContractException("GPU_PRESENT_DXGI_IMPORT", $"vkGetMemoryWin32HandlePropertiesKHR(D3D11_TEXTURE) returned {query}.");
+                    memoryType = MemoryType(requirements.MemoryTypeBits & properties.MemoryTypeBits, MemoryPropertyFlags.DeviceLocalBit);
+                    var dedicated = new MemoryDedicatedAllocateInfo { SType = StructureType.MemoryDedicatedAllocateInfo, Image = slot.Image };
+                    var import = new ImportMemoryWin32HandleInfoKHR { SType = StructureType.ImportMemoryWin32HandleInfoKhr, PNext = &dedicated, HandleType = ExternalMemoryHandleTypeFlags.D3D11TextureBit, Handle = handle };
+                    var allocation = new MemoryAllocateInfo { SType = StructureType.MemoryAllocateInfo, PNext = &import, AllocationSize = requirements.Size, MemoryTypeIndex = memoryType };
+                    Check(AllocateBudgetMemory(_device, in allocation, null, out slot.Memory, kind: RenderMemoryKind.FrameCopies, payload: (ulong)width * height * 4), "SharedImportD3D11"); Created();
+                }
+                finally { SharedGpuNative.CloseHandle(handle); }
+                slot.Allocation = requirements.Size; AddAllocation(requirements.Size);
+                Check(_vk.BindImageMemory(_device, slot.Image, slot.Memory, 0), "SharedBindImage");
+                var semaphoreCreate = new SemaphoreCreateInfo { SType = StructureType.SemaphoreCreateInfo };
+                Check(_vk.CreateSemaphore(_device, in semaphoreCreate, null, out slot.Ready), "SharedReady"); Created();
+                Check(_vk.CreateSemaphore(_device, in semaphoreCreate, null, out slot.Released), "SharedReleased"); Created();
+                slot.Descriptor = new(index, 0, 0, 0, requirements.Size, memoryType);
+            }
+            _sharedSequence = 0; _sharedCursor = 0; _sharedImported = false; _sharedDxgiSlots = true;
+            return _sharedConnection = new(Guid.NewGuid(), Environment.ProcessId, Environment.ProcessId, uuids.Device, uuids.Driver, width, height,
+                _sharedSlots.Select(s => s.Descriptor!).ToArray());
+        }
+        catch { DestroyGpuSharing(); throw; }
     }
     private long ExportDuplicate(nint localHandle)
     {if(localHandle==0)throw new RenderContractException("GPU_SHARED_ZERO_HANDLE");_sharedExportOpened++;try{long duplicated=(long)SharedGpuNative.DuplicateForConsumer(_sharedConsumerProcess,localHandle);_sharedRemoteDuplicated++;return duplicated;}finally{if(SharedGpuNative.CloseHandle(localHandle))_sharedExportClosed++;}}
@@ -125,7 +204,7 @@ public sealed unsafe partial class ForwardRenderer
         var slot=publication.Slot;var connection=publication.Connection;
         if(slot.Initialized)
         {
-            SharedGpuNative.Barrier(_vk,_command,slot.Image,ImageLayout.General,ImageLayout.General,SharedGpuNative.ExternalFamily,DeviceInfo.QueueFamily,0,AccessFlags.TransferWriteBit,PipelineStageFlags.TopOfPipeBit,PipelineStageFlags.TransferBit);SharedGpuNative.Barrier(_vk,_command,slot.Image,ImageLayout.General,ImageLayout.TransferDstOptimal,SharedGpuNative.IgnoredFamily,SharedGpuNative.IgnoredFamily,0,AccessFlags.TransferWriteBit,PipelineStageFlags.TopOfPipeBit,PipelineStageFlags.TransferBit);
+            SharedGpuNative.Barrier(_vk,_command,slot.Image,ImageLayout.General,ImageLayout.General,SlotAcquireFamily,SlotOwnerFamily,0,AccessFlags.TransferWriteBit,PipelineStageFlags.TopOfPipeBit,PipelineStageFlags.TransferBit);SharedGpuNative.Barrier(_vk,_command,slot.Image,ImageLayout.General,ImageLayout.TransferDstOptimal,SharedGpuNative.IgnoredFamily,SharedGpuNative.IgnoredFamily,0,AccessFlags.TransferWriteBit,PipelineStageFlags.TopOfPipeBit,PipelineStageFlags.TransferBit);
         }
         else SharedGpuNative.Barrier(_vk,_command,slot.Image,ImageLayout.Undefined,ImageLayout.TransferDstOptimal,SharedGpuNative.IgnoredFamily,SharedGpuNative.IgnoredFamily,0,AccessFlags.TransferWriteBit,PipelineStageFlags.TopOfPipeBit,PipelineStageFlags.TransferBit);
         if (packed is not null)
@@ -136,7 +215,7 @@ public sealed unsafe partial class ForwardRenderer
             SharedGpuNative.Blit(_vk,_command,source,sourceWidth,sourceHeight,slot.Image,connection.Width,connection.Height);
             if(sourceLayout!=ImageLayout.TransferSrcOptimal)SharedGpuNative.Barrier(_vk,_command,source,ImageLayout.TransferSrcOptimal,sourceLayout,SharedGpuNative.IgnoredFamily,SharedGpuNative.IgnoredFamily,AccessFlags.TransferReadBit,AccessFlags.MemoryReadBit|AccessFlags.MemoryWriteBit,PipelineStageFlags.TransferBit,PipelineStageFlags.AllCommandsBit);
         }
-        SharedGpuNative.Barrier(_vk,_command,slot.Image,ImageLayout.TransferDstOptimal,ImageLayout.General,SharedGpuNative.IgnoredFamily,SharedGpuNative.IgnoredFamily,AccessFlags.TransferWriteBit,0,PipelineStageFlags.TransferBit,PipelineStageFlags.BottomOfPipeBit);SharedGpuNative.Barrier(_vk,_command,slot.Image,ImageLayout.General,ImageLayout.General,DeviceInfo.QueueFamily,SharedGpuNative.ExternalFamily,AccessFlags.TransferWriteBit,0,PipelineStageFlags.TransferBit,PipelineStageFlags.BottomOfPipeBit);
+        SharedGpuNative.Barrier(_vk,_command,slot.Image,ImageLayout.TransferDstOptimal,ImageLayout.General,SharedGpuNative.IgnoredFamily,SharedGpuNative.IgnoredFamily,AccessFlags.TransferWriteBit,0,PipelineStageFlags.TransferBit,PipelineStageFlags.BottomOfPipeBit);SharedGpuNative.Barrier(_vk,_command,slot.Image,ImageLayout.General,ImageLayout.General,SlotOwnerFamily,SlotAcquireFamily,AccessFlags.TransferWriteBit,0,PipelineStageFlags.TransferBit,PipelineStageFlags.BottomOfPipeBit);
         EndGpuProfileDetail(timing);
         MarkGpuInterval("presentation-copy-end");
     }
@@ -197,10 +276,10 @@ public sealed unsafe partial class ForwardRenderer
     {
         foreach(var slot in _sharedSlots)
         {
-            if(!_sharedImported&&slot.Descriptor is not null){RevokeSharedRemote(slot.Descriptor.MemoryHandle);RevokeSharedRemote(slot.Descriptor.ReadyHandle);RevokeSharedRemote(slot.Descriptor.ReleasedHandle);}
+            if(!_sharedImported&&slot.Descriptor is not null&&!_sharedPlainSlots&&!_sharedDxgiSlots){RevokeSharedRemote(slot.Descriptor.MemoryHandle);RevokeSharedRemote(slot.Descriptor.ReadyHandle);RevokeSharedRemote(slot.Descriptor.ReleasedHandle);}
             if (slot.DisplayView.Handle != 0) { _vk.DestroyImageView(_device, slot.DisplayView, null); Destroyed(); }
             if(slot.Ready.Handle!=0){_vk.DestroySemaphore(_device,slot.Ready,null);Destroyed();}if(slot.Released.Handle!=0){_vk.DestroySemaphore(_device,slot.Released,null);Destroyed();}if(slot.Image.Handle!=0){_vk.DestroyImage(_device,slot.Image,null);Destroyed();}if(slot.Memory.Handle!=0){FreeBudgetMemory(_device,slot.Memory,null);Destroyed();_allocation-=(long)slot.Allocation;}
         }
-        _sharedSlots.Clear();_sharedConnection=null;_sharedImported=false;if(_sharedConsumerProcess!=0){if(SharedGpuNative.CloseHandle(_sharedConsumerProcess))_sharedProcessClosed++;_sharedConsumerProcess=0;}
+        _sharedSlots.Clear();_sharedConnection=null;_sharedImported=false;_sharedPlainSlots=false;_sharedDxgiSlots=false;if(_sharedConsumerProcess!=0){if(SharedGpuNative.CloseHandle(_sharedConsumerProcess))_sharedProcessClosed++;_sharedConsumerProcess=0;}
     }
 }

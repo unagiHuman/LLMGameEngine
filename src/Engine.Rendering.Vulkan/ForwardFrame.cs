@@ -202,7 +202,7 @@ public sealed unsafe partial class ForwardRenderer
         BeginGpuIntervalPasses();
         for(int p=0;p<graph.Passes.Length;p++)
         {
-            string pass=graph.Passes[p].Id;if(gpuOnly&&pass is "readback-pass" or "host-pass")continue;var watch=Stopwatch.StartNew();if(_recordingGpuFrame is null&&_queries.Handle!=0)_vk.CmdWriteTimestamp(_command,PipelineStageFlags.TopOfPipeBit,_queries,(uint)(p*2));
+            string pass=graph.Passes[p].Id;if(gpuOnly&&pass is "readback-pass" or "host-pass")continue;if(RecorderOwnsWholeFrame&&pass is "shadow-pass" or "forward-pass" or "forward-fxaa-pass" or "forward-fxaa-copy")continue;var watch=Stopwatch.StartNew();if(_recordingGpuFrame is null&&_queries.Handle!=0)_vk.CmdWriteTimestamp(_command,PipelineStageFlags.TopOfPipeBit,_queries,(uint)(p*2));
             foreach(var barrier in graph.Barriers.Where(barrier=>barrier.BeforePass==pass))Apply(barrier,shadowTarget);
             switch(pass)
             {
@@ -216,8 +216,9 @@ public sealed unsafe partial class ForwardRenderer
             }
             if(_recordingGpuFrame is null&&_queries.Handle!=0)_vk.CmdWriteTimestamp(_command,PipelineStageFlags.BottomOfPipeBit,_queries,(uint)(p*2+1));cpu[p]=watch.Elapsed.TotalMilliseconds;
         }
-        if(gpuOnly&&_defaultFxaaOutput is {} fxaaOutput)Transition(fxaaOutput,ImageLayout.TransferDstOptimal,ImageLayout.ColorAttachmentOptimal,PipelineStageFlags.TransferBit,PipelineStageFlags.ColorAttachmentOutputBit,AccessFlags.TransferWriteBit,AccessFlags.ColorAttachmentReadBit|AccessFlags.ColorAttachmentWriteBit);
-        var output=_defaultFxaaOutput??_color;
+        if(gpuOnly&&!RecorderOwnsWholeFrame&&_defaultFxaaOutput is {} fxaaOutput)Transition(fxaaOutput,ImageLayout.TransferDstOptimal,ImageLayout.ColorAttachmentOptimal,PipelineStageFlags.TransferBit,PipelineStageFlags.ColorAttachmentOutputBit,AccessFlags.TransferWriteBit,AccessFlags.ColorAttachmentReadBit|AccessFlags.ColorAttachmentWriteBit);
+        var output=RecorderOwnsWholeFrame?_color:_defaultFxaaOutput??_color;
+        RecordFrameRecorder(output,gpuOnly);
         ProfileMark("graph-command-record");
         if(_recordingGpuFrame is{} frame)
         {
@@ -227,7 +228,7 @@ public sealed unsafe partial class ForwardRenderer
         }
         else
         {
-            Submit();draws+=ExecuteUiOverlay(input.Overlay,output,gpuOnly?ImageLayout.ColorAttachmentOptimal:ImageLayout.TransferSrcOptimal,gpuOnly?null:_readback);ProfileMark("draw-submit-and-fence");if(gpuOnly)ProfileGpuPasses(graph,cpu,_queries);_activeMaterialIds=input.Scene.Materials.Select(m=>m.Id).ToArray();
+            Submit();CompleteSynchronousFrameRecorder();draws+=ExecuteUiOverlay(input.Overlay,output,gpuOnly?ImageLayout.ColorAttachmentOptimal:ImageLayout.TransferSrcOptimal,gpuOnly?null:_readback);ProfileMark("draw-submit-and-fence");if(gpuOnly)ProfileGpuPasses(graph,cpu,_queries);_activeMaterialIds=input.Scene.Materials.Select(m=>m.Id).ToArray();
         }
         return new(graph,cpu,shadowSize,draws,instanceDraws);
     }

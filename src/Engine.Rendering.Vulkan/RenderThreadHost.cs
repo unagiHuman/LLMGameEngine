@@ -18,6 +18,7 @@ public sealed class RenderThreadRendererDescriptor
     public string? GpuFrameTimingDirectory { get; }
     internal GpuFrameStatistics? GpuStatistics { get; init; }
     internal (int Width, int Height)? WindowExtent { get; init; }
+    internal ForwardFrameRecorder? FrameRecorder { get; init; }
     public RenderThreadRendererDescriptor(ForwardShaderPaths paths, RenderPipelineSettings? settings = null,
         RenderPipelineShaderPaths? pipelinePaths = null, bool gpuPresentation = false,
         bool profileInitialization = false, string? pipelineCacheDirectory = null, int gpuFramesInFlight = 1)
@@ -238,7 +239,7 @@ public sealed class RenderThreadHost : IDisposable, IAsyncDisposable
             var renderer = new ForwardRenderer(descriptor.OwnedPaths, descriptor.Settings, descriptor.PipelinePaths, model:null,
                 gpuPresentation: descriptor.GpuPresentation, profileInitialization: descriptor.ProfileInitialization,
                 pipelineCacheDirectory: descriptor.PipelineCacheDirectory, gpuFrameTimingDirectory: descriptor.GpuFrameTimingDirectory,
-                presentationExtent: descriptor.WindowExtent)
+                presentationExtent: descriptor.WindowExtent, frameRecorder: descriptor.FrameRecorder)
             { ProductGpuStatistics = descriptor.GpuStatistics };
             return RegisterRenderer(s, renderer, descriptor.GpuFramesInFlight);
         });

@@ -1,0 +1,250 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json;
+using Engine.Rendering.Vulkan;
+using Silk.NET.Vulkan;
+
+namespace Engine.Rendering.WebGL2;
+
+/// <summary>One frame of WebGL2 commands written on the game thread (JS) and recorded on the render thread.</summary>
+public sealed class WebGl2CommandFrame
+{
+    /// <summary>Ring words of the frame's final segment (a slice of the ring part owned by this frame).</summary>
+    public ReadOnlyMemory<int> Words { get; init; }
+    /// <summary>Earlier segments copied out when the ring part filled up mid-frame.</summary>
+    public IReadOnlyList<int[]> Overflow { get; init; } = [];
+    /// <summary>Large payloads (over 256 KiB) copied at the gl call, addressed by (offset, length) in the words.</summary>
+    public ReadOnlyMemory<byte> Arena { get; init; }
+    public long Sequence { get; init; }
+    // Filled on the render thread; read by the game thread after the engine fence of this frame.
+    public long RecordStartTicks { get; internal set; }
+    public long RecordEndTicks { get; internal set; }
+    public int Slot { get; internal set; } = -1;
+    public double GpuMilliseconds { get; internal set; }
+    /// <summary>GPU time of each section of this frame in record order (label, ms), when <see cref="WebGl2BackendOptions.PassTimestamps"/> is on.</summary>
+    public IReadOnlyList<KeyValuePair<string, double>> GpuSections { get; internal set; } = [];
+    public bool Completed { get; internal set; }
+    /// <summary>Render thread: when the engine observed this frame's fence (Stopwatch ticks).</summary>
+    public long CompletedTicks { get; internal set; }
+    internal unsafe byte* ReadbackPointer;
+    internal int ReadbackBytes;
+    /// <summary>Copies the readPixels result of this frame (valid after its completion).</summary>
+    public unsafe void CopyReadback(Span<byte> destination)
+    {
+        if (!Completed || ReadbackPointer == null) throw new InvalidOperationException("WEBGL2_READBACK_NOT_READY");
+        new ReadOnlySpan<byte>(ReadbackPointer, ReadbackBytes).CopyTo(destination);
+    }
+}
+
+/// <summary>Options of <see cref="WebGl2Backend"/>.</summary>
+public sealed record WebGl2BackendOptions
+{
+    /// <summary>Initial canvas (drawing buffer) size; three.js setSize and canvas.width/height change it later.</summary>
+    public int CanvasWidth { get; init; } = 800;
+    public int CanvasHeight { get; init; } = 600;
+    /// <summary>The backend draws the whole engine frame: the engine records no scene pass (shadow, forward, FXAA) and the
+    /// WebGL default framebuffer is the engine output itself while the canvas has the output's size (else the canvas is
+    /// scaled into it). Off (the default): the canvas is copied over the output after the engine's own passes.</summary>
+    public bool DrawsWholeFrame { get; init; }
+    /// <summary>Optional folder for the translated GLSL of every program (diagnostics).</summary>
+    public string GlslDirectory { get; init; }
+    /// <summary>Optional SPIR-V disk cache folder (off by default). Keyed by the translated GLSL; see <see cref="SpirvDiskCache"/>.</summary>
+    public string SpirvCacheDirectory { get; init; }
+    /// <summary>Byte limit of the SPIR-V disk cache (oldest files go first). Default 64 MiB.</summary>
+    public long SpirvCacheMaxBytes { get; init; } = SpirvDiskCache.DefaultMaxBytes;
+    /// <summary>Diagnostics: a GPU timestamp at every section of the frame (render pass, clear, resolve, mipmap, upload,
+    /// output), read into <see cref="WebGl2CommandFrame.GpuSections"/>. Off by default. Timestamps serialize the sections.</summary>
+    public bool PassTimestamps { get; init; }
+    /// <summary>Diagnostics, with <see cref="PassTimestamps"/>: also a timestamp before every draw (label "draw n{count}x{instances} m{mode}").</summary>
+    public bool DrawTimestamps { get; init; }
+    /// <summary>Further Vulkan device extensions to require (enabled with the backend's own features; none by default).</summary>
+    public IReadOnlyList<string> AdditionalDeviceExtensions { get; init; }
+}
+
+/// <summary>
+/// The WebGL2 backend: runs WebGL2 command streams (from three.js through Engine.Js) on the engine's Vulkan device,
+/// inside the engine's GPU frame slots, and copies its canvas into the engine output before overlay and publication.
+/// Pass it as <see cref="RenderWindowPresentationOptions.FrameRecorder"/>. Device features (Vulkan 1.3/1.4,
+/// dynamic rendering, push descriptors, depth clip control) are enabled only for that renderer.
+/// </summary>
+public sealed class WebGl2Backend : ForwardFrameRecorder
+{
+    private readonly ForwardRecorderDeviceRequest request;
+    private readonly ConcurrentQueue<WebGl2CommandFrame> frames = new();
+    private readonly ConcurrentDictionary<int, GlProgram> programs = new();
+    private readonly ShaderCompiler compiler;
+    private readonly string glslDirectory;
+    private readonly int initialWidth, initialHeight;
+    private readonly ManualResetEventSlim attached = new();
+    private readonly WebGl2CommandFrame[] slotFrames = new WebGl2CommandFrame[Gpu.Slots];
+    private readonly bool wholeFrame, timing, drawTiming;
+    private Gpu gpu;
+    private Executor executor;
+    private string info;
+    private string deviceKey;
+    private Exception attachFailure;
+    /// <summary>Ledger owner of every native allocation made by this backend.</summary>
+    public Guid Owner { get; } = Guid.NewGuid();
+    /// <summary>Notes from linking (game thread).</summary>
+    public HashSet<string> LinkNotes { get; } = [];
+    /// <summary>Per-program compile log (game thread).</summary>
+    public List<object> ProgramLog { get; } = [];
+    public int ShadersCompiled => compiler.Compiled;
+    public double ShaderCompileMilliseconds => compiler.TotalMs;
+    public int Draws => executor?.Draws ?? 0;
+    public int PipelinesCreated => executor?.PipelinesCreated ?? 0;
+    /// <summary>Render-thread time in vkCreateGraphicsPipelines (through the engine's driver pipeline cache when it has one).</summary>
+    public double PipelineCreateMilliseconds => gpu?.PipelineMs ?? 0;
+    /// <summary>Whether the engine renderer offered a driver pipeline cache to the backend's pipelines.</summary>
+    public bool UsesDriverPipelineCache => gpu?.UsesDriverCache ?? false;
+    /// <summary>SPIR-V disk cache counters, or null when it is off.</summary>
+    public Dictionary<string, object> SpirvCacheSummary() => compiler.Disk is not { } d ? null : new()
+    {
+        ["directory"] = d.Directory, ["maxBytes"] = d.MaxBytes, ["hits"] = d.Hits, ["misses"] = d.Misses, ["rejected"] = d.Rejected, ["evicted"] = d.Evicted,
+        ["readMs"] = d.ReadMs, ["writeMs"] = d.WriteMs, ["notes"] = d.Notes.ToArray(),
+    };
+    public int CanvasResizes => executor?.CanvasResizes ?? 0;
+    /// <summary>Multisample resolves (blitFramebuffer) recorded so far.</summary>
+    public int MultisampleResolves => executor?.Resolves ?? 0;
+    /// <summary>Pipelines made with the y-flipped fragment stage (gl_FragCoord / dFdy drawn straight into the engine output).</summary>
+    public int FlippedPipelines => executor?.FlippedPipelines ?? 0;
+    public string[] Unsupported() { lock (frames) return executor?.Unsupported.Order().ToArray() ?? []; }
+    public bool Detached { get; private set; }
+
+    public WebGl2Backend(int canvasWidth, int canvasHeight, string glslDirectory = null)
+        : this(new WebGl2BackendOptions { CanvasWidth = canvasWidth, CanvasHeight = canvasHeight, GlslDirectory = glslDirectory }) { }
+
+    public WebGl2Backend(WebGl2BackendOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        timing = options.PassTimestamps; drawTiming = options.PassTimestamps && options.DrawTimestamps;
+        initialWidth = options.CanvasWidth; initialHeight = options.CanvasHeight; glslDirectory = options.GlslDirectory; wholeFrame = options.DrawsWholeFrame;
+        compiler = new ShaderCompiler(options.SpirvCacheDirectory, options.SpirvCacheMaxBytes);
+        request = new("WebGL2 backend", true, true, true, options.AdditionalDeviceExtensions?.ToArray());
+        if (glslDirectory != null) Directory.CreateDirectory(glslDirectory);
+    }
+
+    internal override ForwardRecorderDeviceRequest DeviceRequest => request;
+    internal override bool OwnsWholeFrame => wholeFrame;
+    /// <summary>True while the WebGL default framebuffer is the engine output (whole-frame mode, canvas size == output size).</summary>
+    public bool DrawsDirectly => executor?.Direct ?? false;
+
+    internal override void Attach(ForwardRenderer renderer)
+    {
+        try
+        {
+            gpu = new Gpu(renderer, Owner) { Timing = timing, DrawTiming = drawTiming };
+            deviceKey = renderer.RecorderDeviceKey;
+            var lim = gpu.Props.Limits;
+            info = Json(new()
+            {
+                ["device"] = gpu.DeviceName,
+                ["driver"] = gpu.Driver,
+                ["params"] = new Dictionary<string, object>
+                {
+                    // From the Vulkan limits, never below the WebGL2 minimums.
+                    ["MAX_TEXTURE_IMAGE_UNITS"] = 16, ["MAX_VERTEX_TEXTURE_IMAGE_UNITS"] = 16, ["MAX_COMBINED_TEXTURE_IMAGE_UNITS"] = 32,
+                    ["MAX_TEXTURE_SIZE"] = Math.Max(2048, (int)lim.MaxImageDimension2D), ["MAX_CUBE_MAP_TEXTURE_SIZE"] = Math.Max(2048, (int)lim.MaxImageDimensionCube),
+                    ["MAX_3D_TEXTURE_SIZE"] = Math.Max(256, (int)lim.MaxImageDimension3D), ["MAX_ARRAY_TEXTURE_LAYERS"] = Math.Max(256, (int)lim.MaxImageArrayLayers),
+                    ["MAX_RENDERBUFFER_SIZE"] = Math.Max(2048, (int)lim.MaxImageDimension2D),
+                    ["MAX_VERTEX_ATTRIBS"] = 16, ["MAX_VERTEX_UNIFORM_VECTORS"] = Math.Max(256, (int)lim.MaxUniformBufferRange / 16),
+                    ["MAX_FRAGMENT_UNIFORM_VECTORS"] = Math.Max(224, (int)lim.MaxUniformBufferRange / 16),
+                    ["MAX_VARYING_VECTORS"] = Math.Max(15, (int)Math.Min(lim.MaxVertexOutputComponents, lim.MaxFragmentInputComponents) / 4),
+                    ["MAX_SAMPLES"] = 4, ["MAX_TEXTURE_MAX_ANISOTROPY_EXT"] = (int)lim.MaxSamplerAnisotropy,
+                }
+            });
+        }
+        catch (Exception e) { attachFailure = e; throw; }
+        finally { attached.Set(); }
+    }
+
+    /// <summary>Device and limits as JSON for the JS gl (valid once the presenter exists).</summary>
+    public string Info
+    {
+        get
+        {
+            if (!attached.Wait(TimeSpan.FromSeconds(30))) throw new InvalidOperationException("WEBGL2_BACKEND_NOT_ATTACHED");
+            if (attachFailure != null) throw new InvalidOperationException("WEBGL2_BACKEND_ATTACH_FAILED", attachFailure);
+            return info;
+        }
+    }
+
+    /// <summary>Game thread, at linkProgram: compile and reflect (no GPU). Returns the program description for the JS gl.</summary>
+    public string Link(int id, string vertexSource, string fragmentSource)
+    {
+        var p = Executor.Link(compiler, id, vertexSource, fragmentSource, glslDirectory, LinkNotes, ProgramLog);
+        programs[id] = p;
+        return Executor.ProgramInfo(p);
+    }
+
+    /// <summary>Game thread: queue one frame's commands. Submit one engine frame per queued command frame.</summary>
+    public void Enqueue(WebGl2CommandFrame frame) => frames.Enqueue(frame);
+
+    /// <summary>Native bytes currently recorded under <see cref="Owner"/> in the engine device ledger.</summary>
+    public long LedgerBytes => deviceKey is null ? 0 : ForwardRenderer.RecorderLedgerBytes(deviceKey, Owner);
+
+    internal override unsafe void Record(ForwardRenderer renderer, in ForwardRecorderFrame frame)
+    {
+        long start = Stopwatch.GetTimestamp();
+        int slot = Slot(frame.Slot);
+        gpu.BeginSlot(slot, frame.Command);
+        executor ??= new Executor(gpu, id => programs[id], initialWidth, initialHeight);
+        if (wholeFrame) executor.BeginOutput(frame.Output, frame.Width, frame.Height, frame.OutputLayout);
+        frames.TryDequeue(out var work);
+        if (work != null)
+        {
+            work.Slot = slot; work.RecordStartTicks = start;
+            executor.ReadbackPtr = null; executor.ReadbackBytes = 0;
+            lock (frames)
+            {
+                foreach (var segment in work.Overflow) executor.Execute(segment, work.Arena.Span);
+                executor.Execute(work.Words.Span, work.Arena.Span);
+            }
+            work.ReadbackPointer = executor.ReadbackPtr; work.ReadbackBytes = executor.ReadbackBytes;
+        }
+        if (wholeFrame) executor.EndOutput(); else executor.CopyCanvasTo(frame.Output, frame.Width, frame.Height);
+        gpu.EndSlot();
+        slotFrames[slot] = work;
+        if (work != null) work.RecordEndTicks = Stopwatch.GetTimestamp();
+    }
+
+    // Engine slots 0/1 (threaded or local GPU frames); -1 is a synchronous GPU1 frame, completed before its draw returns.
+    private static int Slot(int engineSlot) => engineSlot < 0 ? Gpu.SynchronousSlot : engineSlot;
+
+    internal override void Complete(ForwardRenderer renderer, int engineSlot)
+    {
+        int slot = Slot(engineSlot);
+        gpu.CompleteSlot(slot);
+        if (slotFrames[slot] is { } work) { work.GpuMilliseconds = gpu.SlotGpuMs[slot]; if (timing) work.GpuSections = gpu.SlotSections[slot].ToArray(); work.CompletedTicks = Stopwatch.GetTimestamp(); work.Completed = true; slotFrames[slot] = null; }
+    }
+
+    internal override void Detach(ForwardRenderer renderer)
+    {
+        if (Detached) return;
+        executor?.Dispose();
+        gpu?.Dispose();
+        executor = null;
+        Detached = true;
+    }
+
+    /// <summary>Releases the shader compiler (after the presenter is disposed).</summary>
+    public void DisposeCompiler() => compiler.Dispose();
+
+    private static string Json(Dictionary<string, object> d)
+    {
+        using var ms = new MemoryStream();
+        using (var j = new Utf8JsonWriter(ms)) Write(j, d);
+        return Encoding.UTF8.GetString(ms.ToArray());
+        static void Write(Utf8JsonWriter j, object v)
+        {
+            switch (v)
+            {
+                case Dictionary<string, object> o: j.WriteStartObject(); foreach (var (k, x) in o) { j.WritePropertyName(k); Write(j, x); } j.WriteEndObject(); break;
+                case string s: j.WriteStringValue(s); break;
+                case bool b: j.WriteBooleanValue(b); break;
+                default: j.WriteNumberValue(Convert.ToDouble(v)); break;
+            }
+        }
+    }
+}

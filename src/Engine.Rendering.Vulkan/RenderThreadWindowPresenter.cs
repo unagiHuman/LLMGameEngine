@@ -17,6 +17,9 @@ public sealed record RenderWindowPresentationOptions(int GpuFramesInFlight = 2,s
     public int Width { get; init; } = 1920;
     /// <summary>Default Forward output height in pixels.</summary>
     public int Height { get; init; } = 1080;
+    /// <summary>Optional backend that records into every frame after the Forward graph (for example the WebGL2 backend).
+    /// Null, the default, leaves the device and each frame unchanged.</summary>
+    public ForwardFrameRecorder? FrameRecorder { get; init; }
 }
 
 public sealed partial class DevelopmentPipelinePackage
@@ -76,7 +79,8 @@ public sealed class RenderThreadWindowPresenter : IDisposable
             var descriptor=new RenderThreadRendererDescriptor(paths with{OverlayShaders=options.OverlayShaders??paths.OverlayShaders},null,null,true,false,options.PipelineCacheDirectory,2,options.GpuFrameTimingDirectory)
             {
                 WindowExtent = options.Width == 1920 && options.Height == 1080 ? null : (options.Width, options.Height),
-                GpuStatistics = options.GpuStatistics
+                GpuStatistics = options.GpuStatistics,
+                FrameRecorder = options.FrameRecorder
             };
             renderer=host.CreateRendererAsync(descriptor).GetAwaiter().GetResult();
             connection=renderer.ConfigureLocalGpuSharingAsync().GetAwaiter().GetResult();
