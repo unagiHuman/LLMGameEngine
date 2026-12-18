@@ -29,7 +29,7 @@ public sealed class ThreeScene : THREE.IScene
         camera.position.set(0, 1.5, 4);
         tint = 0.25 + 0.5 * Util.next();
         steps = 3;
-        material = new THREE.ShaderMaterial(new() { uniforms = new() { ["uTime"] = new THREE.Uniform(0), ["uTint"] = new THREE.Uniform(new THREE.Color(tint, 0.6, 0.4)) }, vertexShader = """
+        material = new THREE.ShaderMaterial(new() { uniforms = new() { ["uTime"] = new THREE.Uniform(0.0), ["uTint"] = new THREE.Uniform(new THREE.Color(tint, 0.6, 0.4)) }, vertexShader = """
 
 varying vec3 vNormal;
 void main() {

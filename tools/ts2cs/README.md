@@ -20,6 +20,7 @@ node tools/ts2cs/tests/run.mjs --typescript ... --three-types ...   # fixture（
 | TS | C# |
 | --- | --- |
 | `number` / `boolean` / `string` | `double` / `bool` / `string` |
+| 整数の形の数のリテラル | 行き先が数・整数の引数ならそのまま。`any`・`object`・`THREE.Uniform(v)`・`{ value: 0 }`（`IUniform`）・`u.value = 0` など数でない行き先では `0.0`（C# の int のままだと GLSL の float と型が合わない） |
 | `number[]`、数だけの tuple | `double[]`（長さ固定。`push` などは `TS2CS_ARRAY_GROW`） |
 | 他の `T[]`、同じ型の tuple | `List<T>`（`push`/`map`/`forEach` などは runtime の拡張 method） |
 | 型の混ざる tuple | `ValueTuple`（`t[0]` → `t.Item1`、分割代入は添字） |

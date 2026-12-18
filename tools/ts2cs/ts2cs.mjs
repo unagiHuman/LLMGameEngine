@@ -258,6 +258,46 @@ function lit(text) {
   if (/\.e/i.test(t)) t = t.replace('.', '.0');
   return t;
 }
+// A TS number is a double. An integer-looking literal stays a C# int only where the target is a number
+// (C# widens it) or an integer slot. Where the target is not a number (any, a type parameter such as
+// THREE.Uniform<T>, object, a union), C# would keep an int, so write a double literal (0 -> 0.0).
+function numberLiteral(n) {
+  const text = lit(n.getText());
+  if (/[.eE]/.test(text) || /^0[xX]/.test(text)) return text;
+  const at = ts.isPrefixUnaryExpression(n.parent) && n.parent.operator === ts.SyntaxKind.MinusToken ? n.parent : n;
+  if (uniformValue(at)) return text + '.0';
+  const target = declaredParameterType(at) ?? checker.getContextualType(at);
+  return target && !numberTarget(target) ? text + '.0' : text;
+}
+// { value: 0 } typed IUniform becomes new THREE.Uniform(0), and u.value = 0 sets THREE.Uniform.value: both are object in C#.
+function isUniformType(t) {
+  const sym = t && (t.aliasSymbol ?? t.getSymbol());
+  return !!sym && sym.getName() === 'IUniform' && isThreeFile(declFile(sym));
+}
+function uniformValue(at) {
+  const p = at.parent;
+  if (ts.isPropertyAssignment(p) && p.initializer === at && p.name.getText() === 'value' && ts.isObjectLiteralExpression(p.parent))
+    return isUniformType(contextOrOwn(p.parent));
+  if (ts.isBinaryExpression(p) && p.right === at && p.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+      ts.isPropertyAccessExpression(p.left) && p.left.name.text === 'value')
+    return isUniformType(checker.getTypeAtLocation(p.left.expression));
+  return false;
+}
+// The declared (uninstantiated) parameter type: inference gives Uniform<T> the number type, while the C# parameter is object.
+function declaredParameterType(arg) {
+  const call = arg.parent;
+  if (!(ts.isCallExpression(call) || ts.isNewExpression(call)) || !call.arguments) return undefined;
+  const index = call.arguments.indexOf(arg);
+  const declaration = index < 0 ? undefined : checker.getResolvedSignature(call)?.declaration;
+  const parameter = declaration?.parameters?.[Math.min(index, declaration.parameters.length - 1)];
+  return parameter ? checker.getTypeAtLocation(parameter) : undefined;
+}
+function numberTarget(t) {
+  if (t.flags & (ts.TypeFlags.NumberLike | ts.TypeFlags.BooleanLike | ts.TypeFlags.StringLike | ts.TypeFlags.EnumLike)) return true;
+  if (t.getCallSignatures?.().length || t.symbol?.name === 'Array') return true;
+  if (t.isUnion()) return t.types.every(u => u.flags & (ts.TypeFlags.NumberLike | ts.TypeFlags.Undefined | ts.TypeFlags.Null));
+  return false;
+}
 function isCsInt(n) {
   n = skipParens(n);
   if (ts.isNumericLiteral(n)) return !/[.eE]/.test(n.getText()) || /^0[xX]/.test(n.getText());
@@ -298,7 +338,7 @@ function ex(node) {
 }
 function ex0(n) {
   switch (n.kind) {
-    case ts.SyntaxKind.NumericLiteral: return lit(n.getText());
+    case ts.SyntaxKind.NumericLiteral: return numberLiteral(n);
     case ts.SyntaxKind.StringLiteral: return str(n.text);
     case ts.SyntaxKind.NoSubstitutionTemplateLiteral: return rawString(n.text);
     case ts.SyntaxKind.TemplateExpression: {
