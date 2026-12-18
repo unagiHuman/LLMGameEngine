@@ -18,15 +18,24 @@ internal sealed unsafe partial class DxgiFlipSwapchain : IDisposable
     private static readonly Guid IidAdapter = new("2411e7e1-12ac-4ccf-bd14-9798e8534dc0");
     private static readonly Guid IidResource1 = new("30961379-4609-4a41-998e-54fe567ee0c1");
     private static readonly Guid IidTexture2D = new("6f15aaf2-d208-4e89-9ab4-489535d34f9c");
+    private static readonly Guid IidSwapChainMedia = new("dd95b90b-f05f-4f6a-bd65-25bfb264bd84");
+    private const int DXGI_ERROR_FRAME_STATISTICS_DISJOINT = unchecked((int)0x887A000B);
 
     [StructLayout(LayoutKind.Sequential)] private struct SwapChainDesc1 { public uint Width, Height; public int Format; public int Stereo; public uint SampleCount, SampleQuality, BufferUsage, BufferCount; public int Scaling, SwapEffect, AlphaMode; public uint Flags; }
     [StructLayout(LayoutKind.Sequential)] private struct Texture2DDesc { public uint Width, Height, MipLevels, ArraySize; public int Format; public uint SampleCount, SampleQuality; public int Usage; public uint BindFlags, CpuAccessFlags, MiscFlags; }
     [StructLayout(LayoutKind.Sequential)] private struct QueryDesc { public int Query; public uint MiscFlags; }
+    [StructLayout(LayoutKind.Sequential)] private struct FrameStatisticsMedia { public uint PresentCount, PresentRefreshCount, SyncRefreshCount; public long SyncQpcTime, SyncGpuTime; public int CompositionMode; public uint ApprovedPresentDuration; }
 
     [LibraryImport("dxgi.dll")] private static partial int CreateDXGIFactory2(uint flags, Guid* riid, nint* factory);
     [LibraryImport("d3d11.dll")] private static partial int D3D11CreateDevice(nint adapter, int driverType, nint software, uint flags, int* levels, uint count, uint sdk, nint* device, int* level, nint* context);
 
-    private nint _factory, _adapter, _device, _context, _swapchain, _backBuffer;
+    private nint _factory, _adapter, _device, _context, _swapchain, _backBuffer, _media;
+    // Presentation mode of each present the statistics reported (IDXGISwapChainMedia::GetFrameStatisticsMedia):
+    // [0] composed by DWM, [1] hardware overlay, [2] independent flip (none), [3] composition failure; plus disjoint
+    // samples (no statistics yet or the swapchain changed) and failed calls. Diagnostics only.
+    private readonly long[] _modes = new long[4];
+    private long _mediaDisjoint, _mediaFailed;
+    private uint _lastStatisticsPresent, _firstSyncRefresh, _lastSyncRefresh, _firstStatisticsPresent;
     private readonly nint[] _textures = new nint[3], _queries = new nint[3];
     private readonly bool[] _copyPending = new bool[3];
     private bool _disposed;
@@ -99,6 +108,8 @@ internal sealed unsafe partial class DxgiFlipSwapchain : IDisposable
             nint swapchain = 0; // IDXGIFactory2::CreateSwapChainForHwnd (15)
             Hr(((delegate* unmanaged[Stdcall]<nint, nint, nint, SwapChainDesc1*, void*, nint, nint*, int>)(*(nint**)_factory)[15])(_factory, _device, hwnd, &desc, null, 0, &swapchain), "CreateSwapChainForHwnd");
             _swapchain = swapchain; Created++; _swapchainFlags = desc.Flags;
+            try { _media = QueryInterface(_swapchain, IidSwapChainMedia, "IDXGISwapChainMedia"); } // not counted in Created/Released (diagnostics only)
+            catch (RenderContractException) { _media = 0; } // diagnostics only: absent on old systems
             // IDXGIFactory::MakeWindowAssociation (8): DXGI_MWA_NO_ALT_ENTER
             ((delegate* unmanaged[Stdcall]<nint, nint, uint, int>)(*(nint**)_factory)[8])(_factory, hwnd, 2);
             CreateTargets(width, height);
@@ -196,6 +207,29 @@ internal sealed unsafe partial class DxgiFlipSwapchain : IDisposable
         if (hr == DXGI_STATUS_OCCLUDED) { Occluded++; return; }
         Hr(hr, "IDXGISwapChain::Present");
         Presents++;
+        SampleMedia();
+    }
+
+    private void SampleMedia()
+    {
+        if (_media == 0) return;
+        FrameStatisticsMedia stats; // IDXGISwapChainMedia::GetFrameStatisticsMedia (3)
+        int hr = ((delegate* unmanaged[Stdcall]<nint, FrameStatisticsMedia*, int>)(*(nint**)_media)[3])(_media, &stats);
+        if (hr == DXGI_ERROR_FRAME_STATISTICS_DISJOINT) { _mediaDisjoint++; return; }
+        if (hr < 0) { _mediaFailed++; return; }
+        if (stats.PresentCount == _lastStatisticsPresent) return; // the same present seen again
+        if (_firstStatisticsPresent == 0) { _firstStatisticsPresent = stats.PresentCount; _firstSyncRefresh = stats.SyncRefreshCount; }
+        _lastStatisticsPresent = stats.PresentCount; _lastSyncRefresh = stats.SyncRefreshCount;
+        if ((uint)stats.CompositionMode < 4) _modes[stats.CompositionMode]++;
+    }
+
+    /// <summary>Diagnostics: the presentation mode counts so far and the refreshes per present between the first and
+    /// last statistics (1.0 = every present shown on its own vblank at FIFO).</summary>
+    internal DxgiPresentationStatistics Statistics()
+    {
+        uint presents = _lastStatisticsPresent - _firstStatisticsPresent, refreshes = _lastSyncRefresh - _firstSyncRefresh;
+        return new(_media != 0, _modes[0], _modes[1], _modes[2], _modes[3], _mediaDisjoint, _mediaFailed, Occluded,
+            presents > 0 ? Math.Round((double)refreshes / presents, 3) : 0);
     }
 
     /// <summary>Waits for every outstanding D3D11 copy.</summary>
@@ -207,6 +241,7 @@ internal sealed unsafe partial class DxgiFlipSwapchain : IDisposable
         _disposed = true;
         if (_context != 0) { try { Drain(); } catch (RenderContractException) { } ((delegate* unmanaged[Stdcall]<nint, void>)(*(nint**)_context)[110])(_context); } // ClearState
         ReleaseTargets();
+        if (_media != 0) { ComRelease(_media); _media = 0; }
         if (_swapchain != 0) { ComRelease(_swapchain); Released++; }
         if (_context != 0) { ComRelease(_context); Released++; }
         if (_device != 0) { ComRelease(_device); Released++; }
@@ -214,3 +249,11 @@ internal sealed unsafe partial class DxgiFlipSwapchain : IDisposable
         if (_factory != 0) { ComRelease(_factory); Released++; }
     }
 }
+
+/// <summary>Diagnostics of a DXGI flip presenter (WindowPresentPath.DxgiFlip): how many of the presents the frame
+/// statistics saw were composed by DWM, shown through a hardware overlay or by independent flip (no composition), or
+/// failed composition; disjoint and failed statistics calls; occluded presents; and the refreshes per present over the
+/// span (1.0 at FIFO when every present is shown on its own vblank). Available is false when the system has no
+/// IDXGISwapChainMedia.</summary>
+public sealed record DxgiPresentationStatistics(bool Available, long Composed, long Overlay, long IndependentFlip,
+    long CompositionFailure, long Disjoint, long Failed, long Occluded, double RefreshesPerPresent);

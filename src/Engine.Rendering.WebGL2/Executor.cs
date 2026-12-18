@@ -50,7 +50,7 @@ unsafe sealed partial class Executor : IDisposable {
     // GL state
     int arrayBuffer, otherBuffer; Vao vao; GlProgram program; int drawFb, readFb, boundRb;
     int activeUnit; readonly int[,] units = new int[32, 4]; // 0=2D 1=cube 2=3D 3=2DArray
-    bool blend, depthTest, cull, scissorTest, polyOffset, stencilTest;
+    bool blend, depthTest, cull, scissorTest, polyOffset, stencilTest, alphaToCoverage;
     int eqRgb = 0x8006, eqA = 0x8006, srcRgb = 1, dstRgb = 0, srcA = 1, dstA = 0, depthFunc = 0x201, cullMode = 0x405, frontFace = 0x901, colorMask = 15;
     bool depthMask = true; float polyFactor, polyUnits; readonly float[] blendColor = new float[4];
     int vx, vy, vw, vh, sx, sy, sw, sh; readonly float[] clearColor = new float[4]; float clearDepth = 1; int clearStencil;
@@ -226,6 +226,7 @@ unsafe sealed partial class Executor : IDisposable {
                     switch (cap) {
                         case 0x0BE2: blend = on; break; case 0x0B71: depthTest = on; break; case 0x0B44: cull = on; break;
                         case 0x0C11: scissorTest = on; break; case 0x8037: polyOffset = on; break;
+                        case 0x809E: alphaToCoverage = on; break; // SAMPLE_ALPHA_TO_COVERAGE (J16d: three's Material.alphaToCoverage)
                         case 0x0B90: stencilTest = on; if (on) Unsupported.Add("STENCIL_TEST"); break;
                         case 0x0BD0: break; // dither
                         default: if (on) Unsupported.Add("enable 0x" + cap.ToString("X")); break;
@@ -477,7 +478,9 @@ unsafe sealed partial class Executor : IDisposable {
         for (int s = 1; s <= 64; s <<= 1) if (s >= requested && (offered & (uint)s) != 0) return s;
         throw new Exception($"renderbufferStorageMultisample: {requested} samples not offered for {vf}");
     }
-    GlTexture NewImage(int ifmt, Format vf, int target, uint w, uint h, uint d, uint levels, float clearDepthTo = 0, int samples = 1) {
+    // A new image starts like WebGL's: colour 0, depth 1.0 (the default clearDepth), stencil 0. Chrome clears a new depth renderbuffer
+    // or depth texture that way before its first use; three.js PMREMGenerator.fromScene draws into a depth buffer it never clears (J17a).
+    GlTexture NewImage(int ifmt, Format vf, int target, uint w, uint h, uint d, uint levels, float clearDepthTo = 1, int samples = 1) {
         BeforeTransfer(); Mark("create image");
         bool depth = IsDepth(vf), cube = target == 0x8513, is3d = target == 0x806F, arr = target == 0x8C1A;
         var feats = Features(vf);
@@ -490,7 +493,7 @@ unsafe sealed partial class Executor : IDisposable {
         var aspect = depth ? ImageAspectFlags.DepthBit : ImageAspectFlags.ColorBit;
         var vt = cube ? ImageViewType.TypeCube : is3d ? ImageViewType.Type3D : arr ? ImageViewType.Type2DArray : ImageViewType.Type2D;
         var view = g.CreateView(img, vt, vf, aspect, 0, levels, 0, layers);
-        // UNDEFINED -> GENERAL, then zero-initialize like WebGL
+        // UNDEFINED -> GENERAL, then initialize like WebGL (colour and stencil 0, depth clearDepthTo)
         var full = depth ? ImageAspectFlags.DepthBit | (HasStencil(vf) ? ImageAspectFlags.StencilBit : 0) : ImageAspectFlags.ColorBit;
         var range = new ImageSubresourceRange(full, 0, levels, 0, layers);
         var ib = new ImageMemoryBarrier { SType = StructureType.ImageMemoryBarrier, OldLayout = ImageLayout.Undefined, NewLayout = ImageLayout.General, Image = img, SubresourceRange = range,
@@ -601,7 +604,7 @@ unsafe sealed partial class Executor : IDisposable {
         int k = shadow ? 4 : dim switch { 1 => 0, 3 => 1, 2 => 2, _ => 3 };
         if (dummies[k] != null) return dummies[k];
         int target = dim switch { 3 => 0x8513, 2 => 0x806F, 4 => 0x8C1A, _ => 0x0DE1 };
-        var t = NewImage(shadow ? 0x81A6 : 0x8058, shadow ? Format.X8D24UnormPack32 : Format.R8G8B8A8Unorm, target, 1, 1, 1, 1);
+        var t = NewImage(shadow ? 0x81A6 : 0x8058, shadow ? Format.X8D24UnormPack32 : Format.R8G8B8A8Unorm, target, 1, 1, 1, 1, clearDepthTo: 0); // unbound shadow sampler: as before
         if (shadow) t.CompareMode = 0x884E;
         return dummies[k] = t;
     }

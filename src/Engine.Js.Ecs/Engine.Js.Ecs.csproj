@@ -7,11 +7,18 @@
     <Nullable>disable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <!-- <output>/js/engine/ecs.js next to Engine.Js's gl.js and dom.js; it imports 'three' as the page does. -->
+    <Content Include="js/**" Link="js/engine/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Pack="false" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(EngineSdkLibraries)' == ''">
     <ProjectReference Include="../Engine.Simulation/Engine.Simulation.csproj" />
     <ProjectReference Include="../Engine.Physics.Session/Engine.Physics.Session.csproj" />
   </ItemGroup>
-  <ItemGroup>
-    <!-- <output>/js/engine/ecs.js next to Engine.Js's gl.js and dom.js; it imports 'three' as the page does. -->
-    <Content Include="js/**" Link="js/engine/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Pack="false" />
+  <!-- SDK build (eng/private/sdk-js.ps1): the engine DLLs come from the SDK's scene-window family, not from source. -->
+  <PropertyGroup Condition="'$(EngineSdkLibraries)' != ''">
+    <NuGetLockFilePath>packages.sdk-js.lock.json</NuGetLockFilePath>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(EngineSdkLibraries)' != ''">
+    <Reference Include="$(EngineSdkLibraries)/Engine.*.dll" Private="false" />
   </ItemGroup>
 </Project>

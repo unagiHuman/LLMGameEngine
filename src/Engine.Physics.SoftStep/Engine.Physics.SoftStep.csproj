@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    SoftStep: float32 rigid solver beside RigidDynamicsWorld (spec/physics-softstep-numeric-v1.md).
+    No reference to the existing physics projects: S1 has its own author definitions.
+  -->
+  <PropertyGroup>
+    <NuGetLockFilePath Condition="'$(PublishAot)' == 'true'">packages.native.lock.json</NuGetLockFilePath>
+  </PropertyGroup>
+
+  <!--
+    Cross-machine determinism rules (SOFT_NUMERIC_RULE). Before compilation every source
+    file of this project is read with comments and string literals removed; a forbidden
+    API fails the build. The rules and SoftMath live in Engine.Numerics.Deterministic (shared with the ECS fast path).
+  -->
+  <ItemGroup>
+    <ProjectReference Include="../Engine.Numerics.Deterministic/Engine.Numerics.Deterministic.csproj" />
+  </ItemGroup>
+  <Import Project="../Engine.Numerics.Deterministic/SoftNumericRules.targets" />
+</Project>

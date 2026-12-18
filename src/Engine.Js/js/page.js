@@ -43,7 +43,7 @@ function compile(selector) {
       if (p[0] === '#') return el.id === p.slice(1);
       if (p[0] === '.') return el.classList.contains(p.slice(1));
       if (p[0] === '[') { const [n, v] = p.slice(1, -1).split('='); return v === undefined ? el.hasAttribute(n) : el.getAttribute(n) === v.replace(/^["']|["']$/g, ''); }
-      if (p === ':hover') { el.ownerDocument._notes.add(':hover is always false (no layout, no pointer position over elements)'); return false; }
+      if (p === ':hover') { const h = el.ownerDocument._hover; if (h) return h(el); el.ownerDocument._notes.add(':hover is always false (no layout, no pointer position over elements)'); return false; }
       if (p[0] === ':') throw Error('selector ' + p + ' is not in the Engine.Js browser surface');
       return el.localName === p.toLowerCase();
     });
@@ -70,6 +70,7 @@ export class Element extends Target {
   get firstChild() { return this.childNodes[0] || null; }
   get parentElement() { return this.parentNode instanceof Element ? this.parentNode : null; }
   get isConnected() { let n = this; while (n.parentNode) n = n.parentNode; return n === this.ownerDocument; }
+  getRootNode() { let n = this; while (n.parentNode) n = n.parentNode; return n; }
   append(...nodes) { for (const n of nodes) this.appendChild(typeof n === 'string' ? new Text(n) : n); }
   appendChild(n) { if (n.parentNode) n.parentNode.removeChild(n); n.parentNode = this; this.childNodes.push(n); return n; }
   insertBefore(n, ref) { if (!ref) return this.appendChild(n); if (n.parentNode) n.parentNode.removeChild(n); n.parentNode = this; this.childNodes.splice(this.childNodes.indexOf(ref), 0, n); return n; }
@@ -160,7 +161,45 @@ export class Canvas extends Element {
   releasePointerCapture(id) { if (this.ownerDocument._capture.get(id) === this) this.ownerDocument._capture.delete(id); }
   hasPointerCapture(id) { return this.ownerDocument._capture.get(id) === this; }
 }
-const CLASSES = {input: Input, option: OptionElement, select: Select, canvas: Canvas};
+// <img>: src is read and decoded off the current call (the engine's WIC decoder, js/../JsWebGl2Host decodeImage), then
+// 'load' (or 'error') fires as in a browser. As a texImage2D source it gives RGBA8, not premultiplied, top row first, like
+// a canvas; UNPACK_FLIP_Y / UNPACK_PREMULTIPLY_ALPHA then apply as to array data. file: and data: URLs only (J16c).
+class ImageElement extends Element {
+  constructor(doc, tag) { super(doc, tag); this._src = ''; this._data = null; this._w = 0; this._h = 0; this._done = true; this._gen = 0; this.crossOrigin = null; this.decoding = 'auto'; }
+  get src() { return this._src; }
+  set src(v) {
+    const gen = ++this._gen, doc = this.ownerDocument;
+    let url; try { url = new URL(String(v), doc._baseUrl); } catch { url = null; }
+    this._src = url ? url.href : String(v); this._done = false; this._data = null; this._w = this._h = 0;
+    setTimeout(() => {
+      if (gen !== this._gen) return;
+      let error = null;
+      try {
+        let bytes;
+        if (!url) throw Error('not a URL');
+        if (url.protocol === 'file:') bytes = process.getBuiltinModule('node:fs').readFileSync(url);
+        else if (url.protocol === 'data:') { const m = /^data:[^,]*?(;base64)?,(.*)$/s.exec(url.href); bytes = m[1] ? Buffer.from(m[2], 'base64') : Buffer.from(decodeURIComponent(m[2]), 'latin1'); }
+        else throw Error(url.protocol + ' URLs are not in the Engine.Js browser surface (file: and data: only)');
+        const r = globalThis.__host.decodeImage(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+        if (r.error) throw Error(r.error);
+        this._data = new Uint8Array(r.data); this._w = r.width; this._h = r.height;
+      } catch (e) { error = e; }
+      if (gen !== this._gen) return;
+      this._done = true;
+      if (error) console.error('JS_IMAGE_LOAD_FAILED: ' + this._src + ': ' + (error.message || error));
+      this.dispatchEvent(d => d.makeEvent(error ? 'error' : 'load', {}));
+    }, 0);
+  }
+  get complete() { return this._done; }
+  get naturalWidth() { return this._w; } get naturalHeight() { return this._h; }
+  get width() { return this.hasAttribute('width') ? +this.getAttribute('width') : this._w; } set width(v) { this.setAttribute('width', v); }
+  get height() { return this.hasAttribute('height') ? +this.getAttribute('height') : this._h; } set height(v) { this.setAttribute('height', v); }
+  decode() { return this._done ? (this._data ? Promise.resolve() : Promise.reject(Error('EncodingError'))) : new Promise((ok, no) => {
+    const f = ev => { this.removeEventListener('load', f); this.removeEventListener('error', f); ev.type === 'load' ? ok() : no(Error('EncodingError')); };
+    this.addEventListener('load', f); this.addEventListener('error', f); }); }
+  __pixels() { if (!this._data) throw Error('texImage2D from an <img> that has not loaded (' + this._src + ')'); return this._data; }
+}
+const CLASSES = {input: Input, option: OptionElement, select: Select, canvas: Canvas, img: ImageElement};
 
 class Document extends Target {
   constructor(makeGl) {
@@ -264,9 +303,12 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
   document.readyState = 'complete';
   let cssW = width, cssH = height, rafId = 0, rafs = new Map();
   const u = new URL(url);
+  document._baseUrl = u.href;
   Object.assign(win, {window: win, self: win, document, devicePixelRatio, top: win, parent: win,
     location: {href: u.href, protocol: u.protocol, host: u.host, hostname: u.hostname, port: u.port, pathname: u.pathname, search: u.search, hash: u.hash, origin: u.origin, toString: () => u.href},
     HTMLElement: Element, Element, HTMLCanvasElement: Canvas, HTMLInputElement: Input, HTMLSelectElement: Select, HTMLOptionElement: OptionElement,
+    HTMLImageElement: ImageElement,
+    Image: function Image(width, height) { const i = document.createElement('img'); if (width !== undefined) i.width = width; if (height !== undefined) i.height = height; return i; },
     Option: function Option(text = '', value, defaultSelected = false, selected = false) {
       const o = document.createElement('option'); if (text !== '') o.textContent = String(text); if (value !== undefined) o.setAttribute('value', value);
       if (defaultSelected) o.setAttribute('selected', ''); return o;
@@ -287,8 +329,12 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
     altKey: mods.has('AltLeft') || mods.has('AltRight'), metaKey: mods.has('MetaLeft') || mods.has('MetaRight')});
   // The element under the pointer: no layout, so the last canvas in the body (the page's full-window canvas).
   const pointed = () => { const c = document.body.getElementsByTagName('canvas'); return c[c.length - 1] || document.body; };
+  // An optional visible UI (Engine.Js.Game ui.js): it hit-tests its boxes, may take the pointer (an open select list)
+  // and runs the default actions of its controls after the event went through the DOM.
+  let ui = null;
   function dispatch(type, targetName, props) {
     props = {...props};
+    if (ui && targetName === 'canvas' && ui.intercept(type, props)) return false;
     let target;
     if (targetName === 'document') {
       target = document.activeElement || document.body;
@@ -296,7 +342,7 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
     } else if (targetName === 'window') target = winTarget;
     else {
       const id = props.pointerId ?? 1;
-      target = document._capture.get(id) || pointed();
+      target = document._capture.get(id) || (ui && 'clientX' in props && ui.hit(props.clientX, props.clientY)) || pointed();
       if ('clientX' in props) {
         const p = last.get(id);
         if (type === 'pointermove' && p) { props.movementX = props.clientX - p[0]; props.movementY = props.clientY - p[1]; }
@@ -306,6 +352,7 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
     }
     const ev = document.makeEvent(type, {...modProps(), ...props});
     const result = document._dispatch(ev, target);
+    if (ui && targetName === 'canvas') ui.after(type, target, ev, props);
     // After pointerup the capture is released (implicit release), as browsers do.
     if (type === 'pointerup' || type === 'pointercancel') document._capture.delete(props.pointerId ?? 1);
     return !result;
@@ -314,8 +361,13 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
     document,
     canvases: () => document.getElementsByTagName('canvas'),
     notes: () => [...document._notes],
+    setUi(u) { ui = u; document._hover = u ? el => u.hovered(el) : null; },
     dispatch: (type, target, json) => dispatch(type, target, json ? JSON.parse(json) : {}),
     resize(w, h, dpr) { cssW = w; cssH = h; if (dpr !== undefined) win.devicePixelRatio = dpr; document._dispatch(document.makeEvent('resize', {}), winTarget); },
-    runAnimationFrame(t) { const list = [...rafs.values()]; rafs = new Map(); for (const fn of list) fn(t); },
+    // With globalThis.__pageError (Engine.Js.Game), an exception in one callback is reported and the others still run.
+    runAnimationFrame(t) {
+      const list = [...rafs.values()]; rafs = new Map();
+      for (const fn of list) { if (!globalThis.__pageError) fn(t); else try { fn(t); } catch (e) { globalThis.__pageError(e); } }
+    },
   };
 }

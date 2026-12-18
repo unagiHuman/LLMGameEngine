@@ -68,6 +68,13 @@
           "Silk.NET.Vulkan": "2.23.0"
         }
       },
+      "engine.assets": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Gameplay": "[1.0.0, )",
+          "Engine.Rendering": "[1.0.0, )"
+        }
+      },
       "engine.contracts": {
         "type": "Project"
       },
@@ -95,6 +102,25 @@
           "Engine.Physics.Session": "[1.0.0, )",
           "Engine.Simulation": "[1.0.0, )"
         }
+      },
+      "engine.js.ecs.fast": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Js.Game": "[1.0.0, )",
+          "Engine.Simulation.Fast": "[1.0.0, )"
+        }
+      },
+      "engine.js.game": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Assets": "[1.0.0, )",
+          "Engine.Js": "[1.0.0, )",
+          "Engine.Js.Ecs": "[1.0.0, )",
+          "Engine.Platform.Windows": "[1.0.0, )"
+        }
+      },
+      "engine.numerics.deterministic": {
+        "type": "Project"
       },
       "engine.physics": {
         "type": "Project",
@@ -142,6 +168,18 @@
         "dependencies": {
           "Engine.Contracts": "[1.0.0, )",
           "Engine.Core": "[1.0.0, )"
+        }
+      },
+      "engine.simulation.fast": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Numerics.Deterministic": "[1.0.0, )"
+        }
+      },
+      "samples.fastboids": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Simulation.Fast": "[1.0.0, )"
         }
       }
     },

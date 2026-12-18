@@ -787,7 +787,7 @@ Codes: THREE_TARGET_RESIZE_HISTORY, THREE_TARGET_RESIZE_LAYOUT, THREE_CUBE_UPDAT
 | Diagnostic | What to check |
 |---|---|
 | `GLSL_SCREEN_TARGET_UNSUPPORTED` | Use Windows Vulkan Forward for screen-relative GLSL targets. Main MSAA can resolve before the reduced or half-precision pass. |
-| `THREE_TARGET_RESIZE_HISTORY`, `THREE_TARGET_RESIZE_LAYOUT` | Redraw every resized mipmapped attachment in that frame. Use matching dimensions for retained history. |
+| `THREE_TARGET_RESIZE_HISTORY`, `THREE_TARGET_RESIZE_LAYOUT` | Redraw every resized mipmapped or numerical attachment in that frame. Use matching dimensions for retained history, ping-pong pairs and alternating chains. |
 | `THREE_TARGET_MRT_SAMPLER`, `THREE_TARGET_MRT_FORMAT` | Use matching RGBA, mip and filter settings for every output. Keep the same output to sampler assignments. |
 | `THREE_CUBE_UPDATE_REQUIRED`, `THREE_CUBE_SIZE` | Call CubeCamera.update after setSize. Budget for all six faces and their mips within the device cube extent. |
 | `THREE_SHADOW_VARIANT`, `THREE_SHADOW_BUDGET` | Set a rectangular map before Cook. Each depth layer uses the maximum width and maximum height across lights. |
@@ -1300,3 +1300,39 @@ API: SDK command named in the diagnostic.
 Guide: [SDK setup and commands](../QUICKSTART.md)
 
 Codes: SDK_DEV_READYTORUN, SDK_DEV_VERIFICATION_CACHE_FILE_VERSION, SDK_DEV_VERIFICATION_CACHE_LINK, SDK_DEV_VERIFICATION_CACHE_PATH, SDK_ENGINE_MISSING, SDK_FLOW_ARGUMENTS, SDK_FLOW_BINDING, SDK_FLOW_LOCK_BOUNDS, SDK_FLOW_LOCK_PATH, SDK_FLOW_LOCK_UNAVAILABLE, SDK_FLOW_RECEIPT_OWNERSHIP, SDK_FLOW_SCRIPT, SDK_MSBUILD_BINDING, SDK_PUBLIC_API, SDK_TEMP_ALREADY_EXISTS, SDK_TEMP_OWNER_MISMATCH, SDK_TEMP_PROCESS_REFERENCE, SDK_TEMP_READONLY_SHARED, SDK_TEMP_RECENT, SDK_TEMP_REPARSE, SDK_TEMP_SCOPE, SDK_WRAPPER_CHANGED, SDK_XML_MISSING
+
+## ECS fast path instance attributes
+
+A `FastRenderAttribute` of a `FastRenderKind` cannot become an instance attribute of the page's `InstancedMesh`. The message names the kind, the attribute and the column or component.
+
+Fix: Use a GLSL name that three.js does not use itself (not `position`, `normal`, `uv`, `color`, `instanceMatrix` …), 1 to 4 float columns of the kind's own table with one `FastInterpolation` each, a positive finite `Cyclic` period, and at most 8 attributes per kind. On the page, list only declared names in `ecs.define(kind, {instanced: true, geometry, material, attributes: [...]})`.
+
+API: `Engine.Js.Ecs.Fast.FastRenderAttribute`, `Engine.Js.Ecs.Fast.FastInterpolation`, `Engine.Js.Ecs.Fast.FastRenderBridge`
+
+Guide: [ECS fast path](ecs-fast.md)
+
+Codes: ECS_BRIDGE_ATTRIBUTE_NAME, ECS_BRIDGE_ATTRIBUTE_TABLE, ECS_BRIDGE_ATTRIBUTE_SIZE, ECS_BRIDGE_ATTRIBUTE_COUNT, ECS_BRIDGE_ATTRIBUTE_PERIOD
+
+## ECS fast path typed requests
+
+A page request does not match its `FastRequest` declaration, or a float value is not finite or outside the declared range. `TakeRequests` leaves such a request out, counts it in `RejectedRequests`, takes the others, then throws naming the first one.
+
+Fix: Declare the request with one type letter per value (`i` int32, `f` float32, at most 8) and a finite `Min` / `Max`. Send it with `ecs.request(name, ...values)` in the declared order; the page stops a non-finite or out-of-range float before it reaches C#. Read values with `FastRequestValue.Int(k)` / `Float(k)` matching the letter.
+
+API: `Engine.Js.Ecs.Fast.FastRequest`, `Engine.Js.Ecs.Fast.FastRequestValue`, `Engine.Js.Ecs.Fast.FastRenderBridge`
+
+Guide: [ECS fast path](ecs-fast.md)
+
+Codes: ECS_BRIDGE_REQUEST_ARGS, ECS_BRIDGE_REQUEST_RANGE, ECS_BRIDGE_REQUEST_NOT_FINITE, ECS_BRIDGE_REQUEST_TYPE, ECS_BRIDGE_REQUEST_FORM, ECS_BRIDGE_REQUEST_OVERRUN
+
+## ECS fast path step overlap
+
+The world was read or changed while its `Step` ran on another thread (`JsGameOptions.Step`): `Write` of a bridge that never took a snapshot, `Snapshot()` called inside `Step`, or `Create` / `Destroy` / `Set` from another thread during the step. `ECS_BRIDGE_WRITE_THREADS`: `WriteThreads` outside 1..64.
+
+Fix: In `Step`, call `world.Step()` and then `bridge.Snapshot()` on the same thread; call `bridge.Sync()` in `AfterStep`, `bridge.Write(alpha)` in `BeforeFrame`, and put world changes (`TakeRequests` → `world.Set`) in `Tick` or `AfterStep`.
+
+API: `Engine.Js.Ecs.Fast.FastRenderBridge`, `Engine.Simulation.Fast.FastWorld`, `Engine.Js.Game.JsGameOptions`
+
+Guide: [ECS fast path](ecs-fast.md)
+
+Codes: ECS_BRIDGE_IN_STEP, ECS_FAST_IN_STEP, ECS_BRIDGE_WRITE_THREADS

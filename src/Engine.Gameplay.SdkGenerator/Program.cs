@@ -111,6 +111,7 @@ public static class Program
         binary?.PrepareOutput(output);
         if(descriptor.SchemaVersion==10){SceneGameTemplate.GenerateInto(descriptor,bytes,template,engineRoot,name,output,binary);return;}
         if(descriptor.SchemaVersion==36){GameSkeletonTemplate.GenerateInto(descriptor,bytes,template,engineRoot,name,output,binary);return;}
+        if(descriptor.SchemaVersion==37){JsTemplate.GenerateInto(descriptor,bytes,template,engineRoot,name,output,binary);return;}
         if(descriptor.SchemaVersion==31){SceneHostTemplate.GenerateInto(descriptor,bytes,template,engineRoot,name,output,binary);return;}
         if(descriptor.SchemaVersion==33){BrowserSceneTemplate.GenerateInto(descriptor,bytes,template,engineRoot,name,output,binary);return;}
         if(descriptor.SchemaVersion==34){BrowserSurfaceTemplate.GenerateInto(descriptor,bytes,template,engineRoot,name,output,binary);return;}

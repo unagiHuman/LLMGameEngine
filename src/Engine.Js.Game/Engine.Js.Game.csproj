@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- J9a: the host of a JS game (src/index.html and its module script, three.js) for the SDK templates js-three and
+       js-ecs: window, GPU1 presenter following the window, WebGL2 backend, input, capture, self-test, stats and the
+       development reload. js/game.js goes to <output>/js/engine/ beside Engine.Js's gl.js and page.js. -->
+  <PropertyGroup>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <Nullable>disable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Engine.Js/Engine.Js.csproj" />
+    <ProjectReference Include="../Engine.Js.Ecs/Engine.Js.Ecs.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="js/**" Link="js/engine/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Pack="false" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(EngineSdkLibraries)' == ''">
+    <ProjectReference Include="../Engine.Platform.Windows/Engine.Platform.Windows.csproj" />
+    <ProjectReference Include="../Engine.Assets/Engine.Assets.csproj" />
+  </ItemGroup>
+  <!-- SDK build (eng/private/sdk-js.ps1): the engine DLLs come from the SDK's scene-window family, not from source. -->
+  <PropertyGroup Condition="'$(EngineSdkLibraries)' != ''">
+    <NuGetLockFilePath>packages.sdk-js.lock.json</NuGetLockFilePath>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(EngineSdkLibraries)' != ''">
+    <Reference Include="$(EngineSdkLibraries)/Engine.*.dll" Private="false" />
+  </ItemGroup>
+</Project>

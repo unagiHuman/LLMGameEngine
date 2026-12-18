@@ -15,6 +15,15 @@ if($DevToolsDirectory){$DevToolsDirectory=Resolve-SdkPath $DevToolsDirectory}
 if($DevTemplateDirectory){$DevTemplateDirectory=Resolve-SdkPath $DevTemplateDirectory}
 if($Dotnet -and $Dotnet -match '[\\/]'){$Dotnet=Resolve-SdkPath $Dotnet}
 $ErrorActionPreference='Stop'
+# JS games (js-three, js-ecs, js-ecs-fast) have their own development session: dev-js.ps1.
+$jsGame=Resolve-SdkPath $Project; if(-not [IO.Directory]::Exists($jsGame)){$jsGame=Split-Path $jsGame}
+$jsManifestPath=Join-Path $jsGame 'game-sdk-manifest.json'
+if((Test-Path -LiteralPath $jsManifestPath) -and ((Get-Content -LiteralPath $jsManifestPath -Raw | ConvertFrom-Json).templateId -like 'js-*')){
+    if($Command -cnotin 'start','iterate','status','update','stop'){throw "JS_DEV_COMMAND: JS games support start, iterate [-Capture file.png], status, update and stop (got $Command)."}
+    $jsArgs=@{Command=$Command;Game=$jsGame}; if($Capture){$jsArgs.Capture=$Capture}; if($Dotnet){$jsArgs.Dotnet=$Dotnet}
+    & (Join-Path $PSScriptRoot 'dev-js.ps1') @jsArgs
+    exit $(if($?){0}else{1})
+}
 if($Command -eq 'inspect'){
     if($Capture -or ($Pixel -join ',') -cnotmatch '\A[0-9]{1,6},[0-9]{1,6}(;[0-9]{1,6},[0-9]{1,6}){0,7}\z'){
         throw "THREE_INSPECT_PIXEL: inspect -Pixel 'x,y[;x,y...]' [-View name] (1–8 points)."

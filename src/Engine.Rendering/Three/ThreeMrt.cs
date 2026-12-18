@@ -57,9 +57,10 @@ public static partial class THREE
                     !cookDraws.Any(original => CanonTarget(original.Target) == CanonTarget(target) && original.Material == draw.Material))
                     throw new RenderContractException("THREE_TARGET_MRT_VIEW",
                         "Keep the cooked MRT producer. Use a single-output target for optional fullscreen passes.");
-            foreach (var (shader, name, texture) in samplerSlots)
+            foreach (var slot in samplerSlots)
             {
-                var current = shader.SamplerValue(name);
+                var (_, name, texture, _) = slot;
+                var current = SlotValue(slot);
                 if (CanonTexture(current) != CanonTexture(texture) && (texture is RenderTargetTexture { Target.textures.Count: > 1 } ||
                     current is RenderTargetTexture { Target.textures.Count: > 1 }))
                     throw new RenderContractException("THREE_TARGET_MRT_SAMPLER",

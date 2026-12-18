@@ -1,0 +1,14 @@
+// C# owns the game state (EcsWorld, fixed 60 Hz ticks); the page (src/index.js, three.js) only draws it.
+// The bridge writes three.js matrices of the accepted ECS state into shared memory that js/engine/ecs.js reads.
+using Engine.Js.Game;
+using Samples.JsEcs;
+
+var world = GameWorld.Create();
+var bridge = GameWorld.Bridge(world);
+return JsGame.Run(args, new JsGameOptions
+{
+    Title = "JsEcsGame",
+    Setup = ctx => { bridge.Rebuild(world); ctx.ExposeEcs(bridge); },   // also after a development reload
+    Tick = ctx => bridge.Apply(world.StepChanges(GameWorld.Systems)),
+    BeforeFrame = (ctx, alpha) => bridge.Write(alpha),                     // alpha: 0..1 between the last two ticks
+});

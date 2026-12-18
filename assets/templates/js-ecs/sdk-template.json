@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 37,
+  "id": "js-ecs-v1",
+  "targetFramework": "net10.0",
+  "runtime": "win-x64",
+  "factory": "JsGame.Run",
+  "serializer": "none",
+  "saveMigration": "none",
+  "sourceFiles": [
+    "Program.cs.template",
+    "GameWorld.cs.template"
+  ],
+  "contentFiles": [
+    "src/index.html",
+    "src/index.js"
+  ],
+  "publicProjects": [
+    "Engine.Rendering.WebGL2",
+    "Engine.Js",
+    "Engine.Js.Ecs",
+    "Engine.Js.Game"
+  ],
+  "shaderFiles": []
+}

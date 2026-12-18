@@ -192,6 +192,12 @@ try{
     Export-SdkEngineLibraries $workers
     $sharedIL=Join-Path $taskEvidence 'shared'
     Copy-SdkSharedIL $script:SdkEngineBundle $sharedIL
+    Write-Output 'Preparing JS backend (js family: WebGL2, Engine.Js, three.js r174)'
+    . (Join-Path $PSScriptRoot 'private/sdk-js.ps1')
+    Export-SdkJsPayload $taskDotnet
+    Write-Output 'Preparing ECS fast path and SoftStep (js-ecs-fast: Engine.Simulation.Fast, Engine.Physics.SoftStep)'
+    . (Join-Path $PSScriptRoot 'private/sdk-fast-soft.ps1')
+    Export-SdkFastSoftPayload $taskDotnet
     if($Browser){
         Write-Output 'Preparing browser host'
         . (Join-Path $PSScriptRoot 'private/export-browser-host-sdk.ps1')
@@ -277,15 +283,17 @@ try{
     }
     Export-DevelopmentReadyToRun $taskDotnet $taskEvidence $bundled
     $taskProfiles=@()
-    foreach($directory in @('gravity-gate','gravity-gate-development','physics-walk','physics-walk-development','physics-mutable-development-legacy-v1','physics-mutable-development-legacy-v2','physics-mutable-development','physics-mutable-controller-development','scene-game','scene-window','scene-ui','scene-audio','scene-events','scene-kit','scene-flow','scene-camera','scene-tween','scene-sprite','scene-flipbook','scene-physics2d','scene-tilemap','scene-skeletal','scene-animation-mixer','scene-animation-state','scene-navigation-npc','scene-combat','scene-spawn-wave','scene-inventory','scene-dialogue','scene-host','game-skeleton','browser-host','browser-scene','browser-surface')){
+    foreach($directory in @('gravity-gate','gravity-gate-development','physics-walk','physics-walk-development','physics-mutable-development-legacy-v1','physics-mutable-development-legacy-v2','physics-mutable-development','physics-mutable-controller-development','scene-game','scene-window','scene-ui','scene-audio','scene-events','scene-kit','scene-flow','scene-camera','scene-tween','scene-sprite','scene-flipbook','scene-physics2d','scene-tilemap','scene-skeletal','scene-animation-mixer','scene-animation-state','scene-navigation-npc','scene-combat','scene-spawn-wave','scene-inventory','scene-dialogue','scene-host','game-skeleton','browser-host','browser-scene','browser-surface','js-three','js-ecs','js-ecs-fast')){
         if(!$Browser -and $directory -like 'browser-*'){continue}
         $template=Join-Path $taskRoot ('assets/templates/'+$directory)
         $descriptor=Get-Content -LiteralPath (Join-Path $template 'sdk-template.json') -Raw | ConvertFrom-Json
         foreach($file in Get-SdkFiles $template){Copy-SdkFile (Join-Path $template $file.path) ('templates/'+$directory+'/'+$file.path)}
-        $family=if($directory -ceq 'browser-surface'){'browser-surface'}elseif($directory -ceq 'browser-scene'){'browser-scene'}elseif($directory -ceq 'browser-host'){'browser-host'}elseif($directory.StartsWith('gravity-')){'gravity'}elseif($directory -ceq 'scene-game'){'scene'}elseif($directory -cin @('scene-window','scene-ui','scene-audio','scene-events','scene-kit','scene-flow','scene-camera','scene-tween','scene-sprite','scene-flipbook','scene-physics2d','scene-tilemap','scene-skeletal','scene-animation-mixer','scene-animation-state','scene-navigation-npc','scene-combat','scene-spawn-wave','scene-inventory','scene-dialogue','scene-host','game-skeleton','browser-host','browser-scene','browser-surface')){'scene-window'}else{'physics'}
+        $family=if($directory -ceq 'js-ecs-fast'){'ecs-fast'}elseif($directory -like 'js-*'){'js'}elseif($directory -ceq 'browser-surface'){'browser-surface'}elseif($directory -ceq 'browser-scene'){'browser-scene'}elseif($directory -ceq 'browser-host'){'browser-host'}elseif($directory.StartsWith('gravity-')){'gravity'}elseif($directory -ceq 'scene-game'){'scene'}elseif($directory -cin @('scene-window','scene-ui','scene-audio','scene-events','scene-kit','scene-flow','scene-camera','scene-tween','scene-sprite','scene-flipbook','scene-physics2d','scene-tilemap','scene-skeletal','scene-animation-mixer','scene-animation-state','scene-navigation-npc','scene-combat','scene-spawn-wave','scene-inventory','scene-dialogue','scene-host','game-skeleton','browser-host','browser-scene','browser-surface')){'scene-window'}else{'physics'}
+        # ecs-fast: its own props (build/ecs-fast.props imports js.props); its DLLs sit in lib/js beside the JS family's.
+        $lib=if($family -ceq 'ecs-fast'){'js'}else{$family}
         $props='build/profiles/'+$descriptor.id+'.props'
         Write-SdkText $props ('<Project><Import Project="$(MSBuildThisFileDirectory)../'+$family+'.props" /></Project>')
-        $taskProfile=[ordered]@{templateId=$descriptor.id;propsPath=$props;publicAssemblies=@($descriptor.publicProjects);binariesPathCoreClr=('lib/'+$family+'/coreclr');binariesPathNativeAot=('lib/'+$family+'/nativeaot')}
+        $taskProfile=[ordered]@{templateId=$descriptor.id;propsPath=$props;publicAssemblies=@($descriptor.publicProjects);binariesPathCoreClr=('lib/'+$lib+'/coreclr');binariesPathNativeAot=('lib/'+$lib+'/nativeaot')}
         if($family -cin @('browser-host','browser-scene','browser-surface')){$taskProfile.binariesPathWasm=('lib/'+$family+'/wasm')}
         $taskProfiles+=@($taskProfile)
     }
@@ -447,6 +455,7 @@ try{
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/command-output.ps1') 'command-output.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/invoke-verified-sdk.ps1') 'invoke-verified-sdk.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/dev-game.ps1') 'dev-game.ps1'
+    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/dev-js.ps1') 'dev-js.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/dev-session.ps1') 'dev-session.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/dev-session-notice.ps1') 'dev-session-notice.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/dev-skeleton.ps1') 'dev-skeleton.ps1'
@@ -483,7 +492,7 @@ try{
 
 Start with [QUICKSTART](QUICKSTART.md). Find [examples by purpose](docs/examples-by-purpose.md), [render performance](docs/render-performance.md), [local iteration](docs/fast-edit-and-delivery.md), and the [distribution checklist](docs/distribution-checklist.md).
 
-If you already use Three.js, see [Three.js differences](docs/threejs-differences.md) and create a game with `new-game.ps1 -Template game-three -Name MyGame`.
+If you already use Three.js, see [Three.js differences](docs/threejs-differences.md) and create a game with `new-game.ps1 -Template game-three -Name MyGame`. To run three.js itself (unmodified r174 in JavaScript) on the engine, see [JS backend](docs/js-backend.md): `new-game.ps1 -Template js-three` (JS only), `js-ecs` (C# ECS + JS) or `js-ecs-fast` (the C# ECS fast path, tens of thousands of entities on several threads: [ECS fast path](docs/ecs-fast.md); [SoftStep physics](docs/softstep.md)).
 
 Set `$sdk` to the absolute path of this extracted SDK directory. Search: `& "$sdk/find-api.ps1" -Type RenderPipelineSettings`, `-Category Input`, or `-Code SHAPE_DIMENSIONS`. See the [distributed template paths](docs/template-paths.md).
 

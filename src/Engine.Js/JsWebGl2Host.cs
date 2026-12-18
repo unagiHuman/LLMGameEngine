@@ -23,14 +23,17 @@ public sealed class JsWebGl2Host : IDisposable
     private readonly int[] ring;
     private readonly byte[][] arenas;
     private readonly int[] arenaUsed;
-    private readonly NodeEmbeddingPlatform platform;
     private readonly NodeEmbeddingRuntime runtime;
+    // Node initializes once per process: one platform for every host (a reloaded page gets a new runtime on it).
+    private static NodeEmbeddingPlatform platform;
+    private static string platformLibnode;
+    private static readonly object platformLock = new();
     private readonly int owner = Environment.CurrentManagedThreadId;
     private List<int[]> overflow = [];
     private int part = -1;
     private long sequence;
     private PointerButtons buttons;
-    private bool inFrame, firstFrameKeepsPart;
+    private bool inFrame, firstFrameKeepsPart, resetPending;
 
     /// <summary>Game-thread C# time spent inside gl callbacks (big-data copies, ring overflow, GLSL link), Stopwatch ticks.</summary>
     public long CallbackTicks { get; private set; }
@@ -40,8 +43,11 @@ public sealed class JsWebGl2Host : IDisposable
     public byte[] LastReadback { get; private set; } = [];
     public int RingParts => parts;
 
-    public JsWebGl2Host(WebGl2Backend backend, WebGl2FrameSubmitter submit, string libnodePath, int ringParts = 2, int partBytes = 8 << 20)
+    public JsWebGl2Host(WebGl2Backend backend, WebGl2FrameSubmitter submit, string libnodePath, int ringParts = 2, int partBytes = 8 << 20, bool replacesPage = false)
     {
+        // A page that replaces an earlier one (a reload): it links into its own program map
+        // (WebGl2Backend.BeginContext) and its first frame resets the backend's GL context.
+        resetPending = replacesPage;
         ArgumentNullException.ThrowIfNull(backend); ArgumentNullException.ThrowIfNull(submit);
         if (ringParts < 1) throw new ArgumentOutOfRangeException(nameof(ringParts));
         this.backend = backend; this.submit = submit;
@@ -49,7 +55,12 @@ public sealed class JsWebGl2Host : IDisposable
         ring = GC.AllocateArray<int>(parts * partWords, pinned: true);
         arenas = new byte[parts][]; arenaUsed = new int[parts];
         for (int i = 0; i < parts; i++) arenas[i] = new byte[1 << 20];
-        platform = new NodeEmbeddingPlatform(new() { LibNodePath = libnodePath });
+        lock (platformLock)
+        {
+            if (platform is null) { platform = new NodeEmbeddingPlatform(new() { LibNodePath = libnodePath }); platformLibnode = Path.GetFullPath(libnodePath); }
+            else if (!string.Equals(platformLibnode, Path.GetFullPath(libnodePath), StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("JS_LIBNODE_MISMATCH: libnode is already loaded from " + platformLibnode);
+        }
         // The embedder main script only has built-in modules; keep a require for js/engine/import.cjs (see Run).
         runtime = NodeEmbeddingRuntime.Create(platform, new() { MainScript = "globalThis.__engineRequire = require('module').createRequire(process.execPath);" });
     }
@@ -109,6 +120,21 @@ public sealed class JsWebGl2Host : IDisposable
                 overflow.Add(ring.AsSpan(b, p - b).ToArray());
                 CallbackTicks += Stopwatch.GetTimestamp() - t;
                 return JSValue.Undefined;
+            });
+            // An <img> of the page (js/engine/page.js): the encoded file's bytes -> {width, height, data} RGBA8, not premultiplied,
+            // top row first (as a browser hands an image to WebGL), or {error}. Windows WIC: PNG, JPEG, BMP, GIF (one frame).
+            host["decodeImage"] = JSValue.CreateFunction("decodeImage", a =>
+            {
+                var o = JSValue.CreateObject();
+                try
+                {
+                    var bytes = a[0].GetTypedArrayData<byte>().ToArray();
+                    var (w, h, rgba, _) = Engine.Rendering.WindowsRgbaImageDecode.Decode(bytes, (x, y) =>
+                        x == 0 || y == 0 || x > 16384 || y > 16384 ? throw new Engine.Rendering.RenderContractException("IMAGE_EXTENT", $"{x}x{y}: an image is 1..16384 pixels on a side") : (long)x * y * 4);
+                    o["width"] = w; o["height"] = h; o["data"] = JSValue.CreateExternalArrayBuffer(rgba.AsMemory());
+                }
+                catch (Exception e) when (e is Engine.Rendering.RenderContractException or InvalidOperationException) { o["error"] = JSValue.CreateStringUtf16(e.Message); }
+                return o;
             });
             host["readPixels"] = JSValue.CreateFunction("readPixels", a =>
             {
@@ -183,8 +209,9 @@ public sealed class JsWebGl2Host : IDisposable
         null => JSValue.Null, _ => throw new ArgumentException(x.GetType().Name),
     };
 
-    /// <summary>Let libnode run due timers and promise jobs (once per frame).</summary>
-    public void RunEventLoop() { Own(); runtime.RunEventLoopNoWait(); }
+    /// <summary>Let libnode run due timers and promise jobs (once per frame). A timer may call C# host functions (an img element
+    /// decoding): they need this parent scope, as while the module loads.</summary>
+    public void RunEventLoop() { Own(); using var scope = new NodeEmbeddingNodeApiScope(runtime); runtime.RunEventLoopNoWait(); }
 
     // ---- input: DOM-shaped events from GameWindow values (no OS input synthesis) ----
     /// <summary>A GameWindow pointer sample as pointerdown/pointermove/pointerup on the canvas (client pixels).</summary>
@@ -251,21 +278,25 @@ public sealed class JsWebGl2Host : IDisposable
         if (end < b || end > b + partWords) throw new InvalidOperationException($"JS_RING_END end={end} part={part}");
         // Words written after this point (between frames) start a new list, carried into the next frame.
         var segments = overflow; overflow = [];
+        bool reset = resetPending; resetPending = false;
         return new WebGl2CommandFrame
         {
             Words = ring.AsMemory(b, end - b), Overflow = segments, Arena = arenas[part].AsMemory(0, arenaUsed[part]),
-            Sequence = ++sequence,
+            Sequence = ++sequence, ResetContext = reset,
         };
     }
     private void Own()
     {
         if (Environment.CurrentManagedThreadId != owner) throw new InvalidOperationException("JS_HOST_THREAD");
     }
+    /// <summary>Disposes this page's runtime. The process-wide Node platform stays for later hosts.</summary>
     public void Dispose()
     {
+        if (disposed) return;
+        disposed = true;
         runtime.Dispose();
-        platform.Dispose();
     }
+    private bool disposed;
     [Flags] private enum PointerButtons { Primary = 1, Secondary = 2, Middle = 4 }
 }
 

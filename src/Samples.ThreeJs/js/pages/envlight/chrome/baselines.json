@@ -1,0 +1,29 @@
+{
+ "made": "2026-12-18, games/envlight-repro/shot.cjs (Chrome shown, DPR 1, --use-angle=d3d11 --force_high_performance_gpu), canvas clip of the screenshot",
+ "cases": {
+  "cubeuv": {
+   "query": "stage=cubeuv&w=640&h=360",
+   "errors": []
+  },
+  "depth-start": {
+   "query": "stage=rt&depth=rb&z=0.5&w=640&h=360",
+   "errors": []
+  },
+  "scene-env": {
+   "query": "stage=scene&w=640&h=360",
+   "errors": []
+  },
+  "image": {
+   "query": "stage=image&w=640&h=360",
+   "errors": [],
+   "made": "2026-12-18 J16c, the same shot.cjs"
+  },
+  "a2c": {
+   "query": "stage=a2c&w=640&h=360",
+   "errors": [],
+   "made": "2026-12-18 J16d, the same shot.cjs"
+  }
+ },
+ "chrome": "Chrome/158.0.8127.109",
+ "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Laptop GPU (0x00002820) Direct3D11 vs_5_0 ps_5_0, D3D11)"
+}

@@ -1,0 +1,69 @@
+namespace Engine.Physics.SoftStep;
+
+/// <summary>Impulse remembered for one contact point (warm start of the next tick).</summary>
+internal struct SoftStoredPoint
+{
+    internal uint Feature;
+    internal float NormalImpulse;
+    internal SoftVector3 FrictionImpulse;   // world space, projected onto the new tangents
+    internal byte HasAnchor;                // 1: the point stuck last tick; the anchors below hold
+    internal SoftVector3 AnchorA, AnchorB;  // friction anchor in the body spaces of A and B
+}
+
+/// <summary>
+/// Persistent pair list in ascending key order: body/body key = (lower id &lt;&lt; 32) | higher id,
+/// plane/body key = (plane id &lt;&lt; 32) | body id. Every pair owns four point slots.
+/// This is the part of the contact state that changes the next tick, and it is saved.
+/// </summary>
+internal sealed class SoftContactSet
+{
+    internal int Count;
+    internal ulong[] Keys = new ulong[64];
+    internal byte[] PointCount = new byte[64];
+    internal SoftStoredPoint[] Points = new SoftStoredPoint[256];
+
+    internal void Reserve(int count)
+    {
+        if (count <= Keys.Length) return;
+        int capacity = Math2.Max(count, Keys.Length * 2);
+        Array.Resize(ref Keys, capacity);
+        Array.Resize(ref PointCount, capacity);
+        Array.Resize(ref Points, capacity * 4);
+    }
+
+    internal void CopyFrom(SoftContactSet source)
+    {
+        Reserve(source.Count);
+        Count = source.Count;
+        Array.Copy(source.Keys, Keys, Count);
+        Array.Copy(source.PointCount, PointCount, Count);
+        Array.Copy(source.Points, Points, Count * 4);
+    }
+
+    /// <summary>Drops every pair that names <paramref name="id"/> (body removal), keeping the order.</summary>
+    internal void RemoveId(uint id)
+    {
+        int w = 0;
+        for (int r = 0; r < Count; r++)
+        {
+            ulong k = Keys[r];
+            if ((uint)(k >> 32) == id || (uint)k == id) continue;
+            if (w != r)
+            {
+                Keys[w] = k;
+                PointCount[w] = PointCount[r];
+                Array.Copy(Points, r * 4, Points, w * 4, 4);
+            }
+            w++;
+        }
+        Count = w;
+    }
+
+    /// <summary>Total remembered points.</summary>
+    internal int TotalPoints()
+    {
+        int n = 0;
+        for (int i = 0; i < Count; i++) n += PointCount[i];
+        return n;
+    }
+}

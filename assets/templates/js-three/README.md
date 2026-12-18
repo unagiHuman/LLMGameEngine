@@ -1,0 +1,16 @@
+# js-three
+
+A three.js page on the engine. Edit `src/index.html` and `src/index.js` as for a browser: `import * as THREE from 'three'`
+and `three/addons/...` resolve from `node_modules` (the SDK's three.js r174 unless this folder has its own
+`node_modules/three`). `Program.cs` only starts the engine.
+
+```powershell
+& "$sdk/dev-game.ps1" start                      # build once, open the window; saving src/*.js or *.html reloads the page
+& "$sdk/dev-game.ps1" iterate -Capture shot.png  # the picture now, and whether the last reload failed
+& "$sdk/dev-game.ps1" stop
+& "$sdk/check-game.ps1" -Gpu                     # build, self-test (120 frames), capture
+& "$sdk/build-game.ps1" -Runtime NativeAOT       # product: exe + js/ + node_modules/three + libnode.dll
+```
+
+The product also takes `--capture out.png [--frames N] [--size WxH]`, `--self-test` and `--stats out.json [--seconds S]`.
+Supported browser features, what stops with a named diagnostic and what differs silently: the SDK's `docs/js-backend.md`.
