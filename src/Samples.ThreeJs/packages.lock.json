@@ -102,6 +102,9 @@
           "Engine.Simulation.Fast": "[1.0.0, )"
         }
       },
+      "engine.numerics.deterministic": {
+        "type": "Project"
+      },
       "engine.physics": {
         "type": "Project",
         "dependencies": {
@@ -115,9 +118,6 @@
           "Engine.Physics": "[1.0.0, )",
           "Engine.Simulation": "[1.0.0, )"
         }
-      },
-      "engine.physics.softstep": {
-        "type": "Project"
       },
       "engine.platform.windows": {
         "type": "Project",
@@ -156,7 +156,7 @@
       "engine.simulation.fast": {
         "type": "Project",
         "dependencies": {
-          "Engine.Physics.SoftStep": "[1.0.0, )"
+          "Engine.Numerics.Deterministic": "[1.0.0, )"
         }
       },
       "samples.fastboids": {

@@ -39,7 +39,7 @@ foreach (var item in Sources)
         if (!m.Success) continue;
         Failures++;
         Log.LogError(null, "SOFT_NUMERIC_RULE", null, path, 0, 0, 0, 0,
-            "SOFT_NUMERIC_RULE: {0}: '{1}' is not allowed in the SoftStep solver (spec/physics-softstep-numeric-v1.md).", rule.Name, m.Value);
+            "SOFT_NUMERIC_RULE: {0}: '{1}' is not allowed in deterministic simulation code (spec/physics-softstep-numeric-v1.md).", rule.Name, m.Value);
     }
 }
 

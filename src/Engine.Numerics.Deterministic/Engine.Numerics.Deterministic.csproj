@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Float32 numbers that give the same bits on every machine (spec/physics-softstep-numeric-v1.md section 2):
+    SoftMath, the only place that touches floating-point library functions, and SoftNumericRules.targets, the
+    build-time check (SOFT_NUMERIC_RULE) that the SoftStep solver and the ECS fast path import. Shared by
+    Engine.Physics.SoftStep and Engine.Simulation.Fast, which do not reference each other.
+  -->
+  <PropertyGroup>
+    <NuGetLockFilePath Condition="'$(PublishAot)' == 'true'">packages.native.lock.json</NuGetLockFilePath>
+  </PropertyGroup>
+  <Import Project="SoftNumericRules.targets" />
+</Project>

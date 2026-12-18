@@ -2,7 +2,7 @@
   <!--
     The ECS fast path (J14, spec/ecs-fast-path-v1.md): column storage, numeric change lists, fixed chunks that may
     run on several threads, its own Save. Beside EcsWorld (src/Engine.Simulation), which it does not reference or
-    change. Float32 with the SoftStep cross-machine rules: SoftMath (Engine.Physics.SoftStep) is the only place that
+    change. Float32 with the SoftStep cross-machine rules: SoftMath (Engine.Numerics.Deterministic) is the only place that
     touches floating-point library functions, and SoftNumericRules.targets checks every source file here before
     compilation (SOFT_NUMERIC_RULE).
   -->
@@ -10,7 +10,7 @@
     <NuGetLockFilePath Condition="'$(PublishAot)' == 'true'">packages.native.lock.json</NuGetLockFilePath>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../Engine.Physics.SoftStep/Engine.Physics.SoftStep.csproj" />
+    <ProjectReference Include="../Engine.Numerics.Deterministic/Engine.Numerics.Deterministic.csproj" />
   </ItemGroup>
-  <Import Project="../Engine.Physics.SoftStep/SoftNumericRules.targets" />
+  <Import Project="../Engine.Numerics.Deterministic/SoftNumericRules.targets" />
 </Project>

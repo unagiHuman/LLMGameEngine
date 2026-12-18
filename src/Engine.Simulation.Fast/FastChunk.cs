@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using Engine.Physics.SoftStep;
 
 namespace Engine.Simulation.Fast;
 

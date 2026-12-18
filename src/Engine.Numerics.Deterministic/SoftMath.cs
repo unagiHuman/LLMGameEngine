@@ -1,16 +1,16 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 
-namespace Engine.Physics.SoftStep;
+namespace Engine.Numerics.Deterministic;
 
 /// <summary>
-/// The only place where the SoftStep solver touches floating-point library functions
-/// (spec/physics-softstep-numeric-v1.md). Every operation here is either a single
+/// The only place where deterministic simulation code (the SoftStep solver, the ECS fast path) touches floating-point
+/// library functions (spec/physics-softstep-numeric-v1.md). Every operation here is either a single
 /// correctly rounded IEEE 754 binary32 operation (add, subtract, multiply, divide, square
 /// root, comparison) or a fixed sequence of them, so x64 and ARM64, CoreCLR and NativeAOT
 /// produce the same bits. Rules: no fused multiply-add, no library transcendental
 /// functions, no estimates, no variable-width vectors. To move to a fixed-point format
-/// later (survey risk 1), replace this file and the value types beside it.
+/// later (survey risk 1), replace this file and the value types beside it (SoftVector3 etc. in Engine.Physics.SoftStep).
 /// </summary>
 public static class SoftMath
 {
