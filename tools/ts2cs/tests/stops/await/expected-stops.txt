@@ -1,0 +1,2 @@
+TS2CS_AWAIT src/index.ts:5:1
+TS2CS_AWAIT src/index.ts:6:11

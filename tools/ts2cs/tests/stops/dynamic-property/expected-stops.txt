@@ -1,0 +1,2 @@
+TS2CS_DYNAMIC_PROPERTY src/index.ts:6:1
+TS2CS_CAST src/index.ts:8:2
