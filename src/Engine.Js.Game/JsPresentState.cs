@@ -5,8 +5,8 @@ namespace Engine.Js.Game;
 
 /// <summary>What the window's presentation ran under during --stats, so a fast and a slow run can be told apart from the
 /// summary alone: the monitor the window is on (device, refresh rate, bounds), the window rectangle, whether the window
-/// was the foreground window (sampled every measured frame; who held the foreground otherwise), the DWM composition
-/// clock over the measured span (refreshes and composed frames) and the power source. Win32 only; a failed call is
+/// was the foreground window (sampled every measured frame; who held the foreground otherwise), DWM's composition
+/// rate at the start and end and the power source. Win32 only; a failed call is
 /// recorded as such, never guessed. Owner thread only.</summary>
 internal sealed unsafe class JsPresentState
 {
@@ -14,7 +14,7 @@ internal sealed unsafe class JsPresentState
     private long frames, foreground, iconic;
     private readonly Dictionary<string, long> otherForeground = new();
     private Dictionary<string, object> start;
-    private (bool Ok, ulong Refresh, ulong Frame, ulong Dropped, ulong Missed, long Qpc) dwmStart;
+    private (bool Ok, double Hz) dwmStart;
 
     public JsPresentState(nint hwnd) { this.hwnd = hwnd; }
 
@@ -46,7 +46,7 @@ internal sealed unsafe class JsPresentState
     public Dictionary<string, object> Describe(Dictionary<string, object> dxgi)
     {
         var end = Snapshot();
-        (bool Ok, ulong Refresh, ulong Frame, ulong Dropped, ulong Missed, long Qpc) dwmEnd = Dwm();
+        var dwmEnd = Dwm();
         var o = new Dictionary<string, object>
         {
             ["start"] = start ?? new Dictionary<string, object> { ["error"] = "not begun" }, ["end"] = end,
@@ -54,18 +54,11 @@ internal sealed unsafe class JsPresentState
             ["iconicFrames"] = iconic,
             ["otherForeground"] = otherForeground.ToDictionary(kv => kv.Key, kv => (object)kv.Value),
         };
-        if (dwmStart.Ok && dwmEnd.Ok && dwmEnd.Qpc > dwmStart.Qpc)
-        {
-            double seconds = (double)(dwmEnd.Qpc - dwmStart.Qpc) / Stopwatch.Frequency;
-            o["dwm"] = new Dictionary<string, object>
-            {
-                ["seconds"] = Math.Round(seconds, 3),
-                ["refreshes"] = dwmEnd.Refresh - dwmStart.Refresh, ["composedFrames"] = dwmEnd.Frame - dwmStart.Frame,
-                ["refreshHz"] = Math.Round((dwmEnd.Refresh - dwmStart.Refresh) / seconds, 2),
-                ["composedHz"] = Math.Round((dwmEnd.Frame - dwmStart.Frame) / seconds, 2),
-                ["framesDropped"] = dwmEnd.Dropped - dwmStart.Dropped, ["framesMissed"] = dwmEnd.Missed - dwmStart.Missed,
-            };
-        }
+        // DWM's own clock (rateRefresh: the rate DWM composes at, which follows one monitor; with monitors of different
+        // rates it can differ from the window's monitor). The refresh and frame counters of DWM_TIMING_INFO are not kept
+        // current on recent Windows (they move by one or two over seconds), so they are not reported.
+        if (dwmStart.Ok && dwmEnd.Ok)
+            o["dwm"] = new Dictionary<string, object> { ["refreshHzStart"] = dwmStart.Hz, ["refreshHzEnd"] = dwmEnd.Hz };
         else o["dwm"] = new Dictionary<string, object> { ["error"] = "DwmGetCompositionTimingInfo failed" };
         if (dxgi != null) o["dxgi"] = dxgi;
         return o;
@@ -109,16 +102,15 @@ internal sealed unsafe class JsPresentState
         catch (InvalidOperationException) { return "pid " + pid; }
     }
 
-    // DWM_TIMING_INFO is byte-packed (pshpack1 in dwmapi.h): 292 bytes. Offsets of the fields read here:
-    // cRefresh 36, cFrame 56, cFramesDropped 212, cFramesMissed 220.
-    private static (bool Ok, ulong Refresh, ulong Frame, ulong Dropped, ulong Missed, long Qpc) Dwm()
+    // DWM_TIMING_INFO is byte-packed (pshpack1 in dwmapi.h): 292 bytes; rateRefresh (UNSIGNED_RATIO) at offset 4.
+    private static (bool Ok, double Hz) Dwm()
     {
         byte* t = stackalloc byte[292];
         new Span<byte>(t, 292).Clear();
         *(uint*)t = 292;
-        long qpc = Stopwatch.GetTimestamp();
-        if (DwmGetCompositionTimingInfo(0, t) < 0) return (false, 0, 0, 0, 0, 0);
-        return (true, *(ulong*)(t + 36), *(ulong*)(t + 56), *(ulong*)(t + 212), *(ulong*)(t + 220), qpc);
+        if (DwmGetCompositionTimingInfo(0, t) < 0) return (false, 0);
+        uint num = *(uint*)(t + 4), den = *(uint*)(t + 8);
+        return (true, den == 0 ? 0 : Math.Round((double)num / den, 2));
     }
 
     [StructLayout(LayoutKind.Sequential)] private struct Rect { public int L, T, R, B; }

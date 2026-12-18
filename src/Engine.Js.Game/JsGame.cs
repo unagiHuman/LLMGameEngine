@@ -555,6 +555,7 @@ internal sealed class JsGameHost : IDisposable
                 ["output"] = $"{presenter.OutputExtent.Width}x{presenter.OutputExtent.Height}",
                 ["beforeFrameMs"] = Percentiles(beforeMs), ["presentCallMs"] = Percentiles(presentMs),
                 ["presentation"] = presentState.Describe(DxgiSpan(dxgiStart, presenter.DxgiPresentation())),
+                ["presenter"] = PresenterState(),
             };
             if (Ticking)
             {
@@ -575,6 +576,18 @@ internal sealed class JsGameHost : IDisposable
             Console.WriteLine("JS_GAME_STATS " + args.Stats);
         }
         return 0;
+    }
+
+    // The presenter's own account of how it presents (present mode it chose, present-fence extension, queue depth).
+    private Dictionary<string, object> PresenterState()
+    {
+        var o = presenter.Observation();
+        return new()
+        {
+            ["presentMode"] = o.PresentMode ?? "", ["presentFenceExtension"] = o.PresentFenceExtension ?? "",
+            ["presentFenceWaits"] = o.PresentFenceWaits, ["queuedPresents"] = o.QueuedPresentCount,
+            ["peakPendingPresents"] = o.PeakPendingPresentCount, ["presentContexts"] = o.PresentContextCount,
+        };
     }
 
     // The DXGI flip path's presentation modes over the measured span (end minus start); null on the other paths.
