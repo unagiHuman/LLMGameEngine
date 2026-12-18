@@ -36,6 +36,7 @@ internal static class Program
                 "warm" => WarmLoss.Run(args),
                 "lean" => Lean.Run(args),
                 "erise" => EnergyRise.Run(args),
+                "roll" => Roll.Run(args),
                 _ => Usage(),
             };
         }
@@ -400,6 +401,34 @@ internal static class EnergyRise
             foreach (var p in cs.Where(p => p.BodyA == id || p.BodyB == id))
                 Console.WriteLine($"    pair {p.BodyA}/{p.BodyB} f {p.Feature:x8} sep {p.Separation:F4} s0 {p.InitialSeparation:F4} n ({p.Normal.X:F3},{p.Normal.Y:F3},{p.Normal.Z:F3}) λ {p.NormalImpulse:F4}");
         }
+        return 0;
+    }
+}
+
+internal static class Roll
+{
+    // soft-probe roll <resistance>: a sphere (r 0.2, m 1) rolling at 2 m/s on the floor
+    // (friction 0.6, g 9.81). Prints speed and travel; theory for a solid sphere:
+    // a = resistance g / 1.4 (stops after v / a, travel v^2 / 2a).
+    internal static int Run(string[] args)
+    {
+        var c = System.Globalization.CultureInfo.InvariantCulture;
+        float mu = float.Parse(args[1], c);
+        var m = new SoftMaterial(0.6f, 0f, mu);
+        var world = new SoftWorld(new SoftWorldSettings { Gravity = new(0f, -9.81f, 0f) }, [new SoftPlane(1, SoftVector3.UnitY, 0f, new SoftMaterial(0.6f, 0f))]);
+        world.AddBody(SoftBodyDefinition.Sphere(10, 0.2f, 1f, m), new SoftBodyState(new(0f, 0.2f, 0f), SoftQuaternion.Identity, new(2f, 0f, 0f), new(0f, 0f, -10f)));
+        double a = mu * 9.81 / 1.4;
+        Console.WriteLine(mu > 0 ? $"theory: stop after {2.0 / a:F2} s, travel {4.0 / (2 * a):F3} m" : "theory: rolls on at 2 m/s");
+        int stop = 0;
+        for (int t = 1; t <= 640; t++)
+        {
+            world.Step();
+            var v = world.GetVelocity(10); var p = world.GetPose(10);
+            if (stop == 0 && Math.Abs(v.Linear.X) < 0.001f) stop = t;
+            if (t % 64 == 0) Console.WriteLine($"t {t / 64.0:F2} s x {p.Position.X:F3} vx {v.Linear.X:F4} wz {v.Angular.Z:F3} y {p.Position.Y:F4}");
+        }
+        var e = world.GetPose(10);
+        Console.WriteLine($"stopped at {(stop > 0 ? (stop / 64.0).ToString("F2", c) + " s" : "-")}, x {e.Position.X:F3}");
         return 0;
     }
 }

@@ -9,8 +9,13 @@ public enum SoftShapeKind : byte
     Sphere = 1,
 }
 
-/// <summary>Friction coefficient and restitution of a body or plane. Pairs combine with sqrt(a*b) and max(a, b).</summary>
-public readonly record struct SoftMaterial(float Friction, float Restitution)
+/// <summary>
+/// Friction coefficient, restitution and rolling resistance of a body or plane. Pairs combine
+/// friction with sqrt(a*b), restitution and rolling resistance with max(a, b). Rolling
+/// resistance (0..1, default 0) acts only in pairs with a sphere: the rolling torque is
+/// limited to RollingResistance x radius x normal force.
+/// </summary>
+public readonly record struct SoftMaterial(float Friction, float Restitution, float RollingResistance = 0f)
 {
     /// <summary>Friction 0.6, restitution 0.</summary>
     public static SoftMaterial Default => new(0.6f, 0f);

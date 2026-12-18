@@ -13,7 +13,8 @@ internal sealed class SoftBodyColumns
     internal const int Px = 10, Py = 11, Pz = 12, Qx = 13, Qy = 14, Qz = 15, Qw = 16, Vx = 17, Vy = 18, Vz = 19, Wx = 20, Wy = 21, Wz = 22;
     internal const int Fx = 23, Fy = 24, Fz = 25, Tx = 26, Ty = 27, Tz = 28;
     internal const int FatMinX = 29, FatMinY = 30, FatMinZ = 31, FatMaxX = 32, FatMaxY = 33, FatMaxZ = 34;
-    internal const int FloatColumns = 35;
+    internal const int RollingResistance = 35;
+    internal const int FloatColumns = 36;
 
     internal int Count;
     internal uint[] Id;

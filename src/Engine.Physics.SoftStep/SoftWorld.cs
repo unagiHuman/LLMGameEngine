@@ -102,8 +102,9 @@ public sealed partial class SoftWorld
 
     private static void ValidateMaterial(uint id, SoftMaterial m)
     {
-        if (!SoftMath.IsFinite(m.Friction) || !SoftMath.IsFinite(m.Restitution) || m.Friction < 0f || m.Friction > 10f || m.Restitution < 0f || m.Restitution > 1f)
-            throw new SoftPhysicsException("SOFT_MATERIAL_RANGE", $"body {id}: friction must be 0..10 and restitution 0..1.");
+        if (!SoftMath.IsFinite(m.Friction) || !SoftMath.IsFinite(m.Restitution) || !SoftMath.IsFinite(m.RollingResistance)
+            || m.Friction < 0f || m.Friction > 10f || m.Restitution < 0f || m.Restitution > 1f || m.RollingResistance < 0f || m.RollingResistance > 1f)
+            throw new SoftPhysicsException("SOFT_MATERIAL_RANGE", $"body {id}: friction must be 0..10, restitution 0..1 and rolling resistance 0..1.");
     }
 
     /// <summary>Adds a body at the tick boundary. Ids are unique across bodies and planes.</summary>
@@ -166,6 +167,7 @@ public sealed partial class SoftWorld
         f[SoftBodyColumns.InvIx][i] = inertia.X; f[SoftBodyColumns.InvIy][i] = inertia.Y; f[SoftBodyColumns.InvIz][i] = inertia.Z;
         f[SoftBodyColumns.Friction][i] = definition.Material.Friction;
         f[SoftBodyColumns.Restitution][i] = definition.Material.Restitution;
+        f[SoftBodyColumns.RollingResistance][i] = definition.Material.RollingResistance;
         SoftQuaternion q = state.Rotation.Normalize();
         f[SoftBodyColumns.Px][i] = state.Position.X; f[SoftBodyColumns.Py][i] = state.Position.Y; f[SoftBodyColumns.Pz][i] = state.Position.Z;
         f[SoftBodyColumns.Qx][i] = q.X; f[SoftBodyColumns.Qy][i] = q.Y; f[SoftBodyColumns.Qz][i] = q.Z; f[SoftBodyColumns.Qw][i] = q.W;

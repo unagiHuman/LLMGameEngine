@@ -320,17 +320,19 @@ public sealed partial class SoftWorld
     private void FillManifold(float[][] f, int mi, int k, int ia, int ib, int plane, ref SoftManifoldOut m, int reference)
     {
         var sc = scratch;
-        float friction, restitution;
+        float friction, restitution, rolling;
         if (plane >= 0)
         {
             SoftPlane p = planes[plane];
             friction = SoftMath.Sqrt(p.Material.Friction * f[SoftBodyColumns.Friction][ib]);
             restitution = SoftMath.Max(p.Material.Restitution, f[SoftBodyColumns.Restitution][ib]);
+            rolling = SoftMath.Max(p.Material.RollingResistance, f[SoftBodyColumns.RollingResistance][ib]);
         }
         else
         {
             friction = SoftMath.Sqrt(f[SoftBodyColumns.Friction][ia] * f[SoftBodyColumns.Friction][ib]);
             restitution = SoftMath.Max(f[SoftBodyColumns.Restitution][ia], f[SoftBodyColumns.Restitution][ib]);
+            rolling = SoftMath.Max(f[SoftBodyColumns.RollingResistance][ia], f[SoftBodyColumns.RollingResistance][ib]);
         }
         ref SoftSolverManifold sm = ref manifolds[mi];
         sm.A = ia; sm.B = ib; sm.First = mi * 4; sm.Count = m.Count; sm.Pair = k;
@@ -338,6 +340,11 @@ public sealed partial class SoftWorld
         sm.Friction = friction; sm.Restitution = restitution;
         sm.Reference = reference;
         sm.Anchored = sc.Shape[ib].Kind != SoftShapeKind.Sphere && (plane >= 0 || sc.Shape[ia].Kind != SoftShapeKind.Sphere) ? 1 : 0;
+        // Rolling radius: the sphere's (the mean of both for two spheres).
+        bool sphereA = plane < 0 && sc.Shape[ia].Kind == SoftShapeKind.Sphere, sphereB = sc.Shape[ib].Kind == SoftShapeKind.Sphere;
+        sm.Rolling = sphereA || sphereB ? rolling : 0f;
+        sm.RollRadius = sphereA && sphereB ? 0.5f * (sc.Radius[ia] + sc.Radius[ib]) : sphereA ? sc.Radius[ia] : sphereB ? sc.Radius[ib] : 0f;
+        sm.RollImpulse1 = 0f; sm.RollImpulse2 = 0f;
         float ddx = sc.Dx[ib] - sc.Dx[ia], ddy = sc.Dy[ib] - sc.Dy[ia], ddz = sc.Dz[ib] - sc.Dz[ia];
         sm.BaseX = (f[SoftBodyColumns.Px][ib] - f[SoftBodyColumns.Px][ia]) - ddx;
         sm.BaseY = (f[SoftBodyColumns.Py][ib] - f[SoftBodyColumns.Py][ia]) - ddy;
@@ -391,6 +398,7 @@ public sealed partial class SoftWorld
             s.Rotation = new SoftMatrix3(sc.R00[i], sc.R01[i], sc.R02[i], sc.R10[i], sc.R11[i], sc.R12[i], sc.R20[i], sc.R21[i], sc.R22[i]);
         }
         Span<SoftSolverPoint> keep = stackalloc SoftSolverPoint[4];
+        float keepRollZ = 0f;
         Span<SoftVector3> keepFriction = stackalloc SoftVector3[4];
         SoftManifoldOut m = default;
         var next = nextContacts;
@@ -405,10 +413,15 @@ public sealed partial class SoftWorld
             int prefer = mi >= 0 && manifolds[mi].Count > 0 ? Preferred(points[manifolds[mi].First].Feature) : -1;
             int reference = Collide(ia, ib, plane, margin, ref m, prefer);
             int kept = 0;
+            float roll1 = 0f, roll2 = 0f; keepRollZ = 0f;
             if (mi >= 0)
             {
                 ref SoftSolverManifold old = ref manifolds[mi];
                 kept = old.Count;
+                roll1 = old.RollImpulse1; roll2 = old.RollImpulse2;
+                // Keep the world angular impulse through the new tangents.
+                float lx = old.T1x * roll1 + old.T2x * roll2, ly = old.T1y * roll1 + old.T2y * roll2, lz = old.T1z * roll1 + old.T2z * roll2;
+                roll1 = lx; roll2 = ly; keepRollZ = lz;
                 for (int q = 0; q < kept; q++)
                 {
                     keep[q] = points[old.First + q];
@@ -433,6 +446,9 @@ public sealed partial class SoftWorld
             pointCount += m.Count;
             SoftVector3 t1 = new(sm.T1x, sm.T1y, sm.T1z), t2 = new(sm.T2x, sm.T2y, sm.T2z);
             PrepareManifold(f, mi);
+            sm.RollImpulse1 = roll1 * sm.T1x + roll2 * sm.T1y + keepRollZ * sm.T1z;
+            sm.RollImpulse2 = roll1 * sm.T2x + roll2 * sm.T2y + keepRollZ * sm.T2z;
+            keepRollZ = 0f;
             for (int q = 0; q < sm.Count; q++)
             {
                 ref SoftSolverPoint sp = ref points[sm.First + q];
@@ -510,6 +526,11 @@ public sealed partial class SoftWorld
             float dvz = (vbz + (wbx * p.RBy - wby * p.RBx)) - (vaz + (wax * p.RAy - way * p.RAx));
             p.RelativeVelocity = dvx * nx + dvy * ny + dvz * nz;
         }
+        if (m.Rolling > 0f)
+        {
+            m.RollMass1 = AngularMass(a, bb, m.T1x, m.T1y, m.T1z);
+            m.RollMass2 = AngularMass(a, bb, m.T2x, m.T2y, m.T2z);
+        }
         if (m.Count >= 2)
         {
             float cax = 0f, cay = 0f, caz = 0f, cbx = 0f, cby = 0f, cbz = 0f;
@@ -522,6 +543,16 @@ public sealed partial class SoftWorld
             m.CAx = cax * inv; m.CAy = cay * inv; m.CAz = caz * inv; m.CBx = cbx * inv; m.CBy = cby * inv; m.CBz = cbz * inv;
             m.CentroidMass = EffectiveMass(a, bb, ima, imb, m.CAx, m.CAy, m.CAz, m.CBx, m.CBy, m.CBz, nx, ny, nz);
         }
+    }
+
+    // 1 / (t (IA^-1 + IB^-1) t): angular mass about the axis t.
+    private float AngularMass(int a, int b, float tx, float ty, float tz)
+    {
+        var sc = scratch;
+        float ia = tx * (sc.I00[a] * tx + sc.I01[a] * ty + sc.I02[a] * tz) + ty * (sc.I01[a] * tx + sc.I11[a] * ty + sc.I12[a] * tz) + tz * (sc.I02[a] * tx + sc.I12[a] * ty + sc.I22[a] * tz);
+        float ib = tx * (sc.I00[b] * tx + sc.I01[b] * ty + sc.I02[b] * tz) + ty * (sc.I01[b] * tx + sc.I11[b] * ty + sc.I12[b] * tz) + tz * (sc.I02[b] * tx + sc.I12[b] * ty + sc.I22[b] * tz);
+        float k = ia + ib;
+        return k > 0f ? 1f / k : 0f;
     }
 
     private float EffectiveMass(int a, int b, float ima, float imb, float rax, float ray, float raz, float rbx, float rby, float rbz, float dx, float dy, float dz)

@@ -14,6 +14,19 @@ public sealed partial class SoftWorld
         {
             ref SoftSolverManifold m = ref manifolds[mi];
             int a = m.A, bb = m.B;
+            if (m.Rolling > 0f)
+            {
+                var sc = scratch;
+                float lx = m.T1x * m.RollImpulse1 + m.T2x * m.RollImpulse2;
+                float ly = m.T1y * m.RollImpulse1 + m.T2y * m.RollImpulse2;
+                float lz = m.T1z * m.RollImpulse1 + m.T2z * m.RollImpulse2;
+                wx[a] = wx[a] - (sc.I00[a] * lx + sc.I01[a] * ly + sc.I02[a] * lz);
+                wy[a] = wy[a] - (sc.I01[a] * lx + sc.I11[a] * ly + sc.I12[a] * lz);
+                wz[a] = wz[a] - (sc.I02[a] * lx + sc.I12[a] * ly + sc.I22[a] * lz);
+                wx[bb] = wx[bb] + (sc.I00[bb] * lx + sc.I01[bb] * ly + sc.I02[bb] * lz);
+                wy[bb] = wy[bb] + (sc.I01[bb] * lx + sc.I11[bb] * ly + sc.I12[bb] * lz);
+                wz[bb] = wz[bb] + (sc.I02[bb] * lx + sc.I12[bb] * ly + sc.I22[bb] * lz);
+            }
             for (int k = m.First, end = m.First + m.Count; k < end; k++)
             {
                 ref SoftSolverPoint p = ref points[k];
@@ -81,6 +94,39 @@ public sealed partial class SoftWorld
     // accumulator. A flat face that lands or rests evenly is then stopped as a whole
     // before the point rows, which only correct the differences; a single sequential pass
     // over the points would leave a spin from the order of the points.
+    // Rolling resistance: the relative angular velocity about the two tangents is stopped,
+    // with the accumulated angular impulse limited to resistance x radius x normal impulse.
+    private void RollingRow(ref SoftSolverManifold m, float[] wx, float[] wy, float[] wz)
+    {
+        var sc = scratch;
+        int a = m.A, bb = m.B;
+        float dwx = wx[bb] - wx[a], dwy = wy[bb] - wy[a], dwz = wz[bb] - wz[a];
+        float w1 = dwx * m.T1x + dwy * m.T1y + dwz * m.T1z;
+        float w2 = dwx * m.T2x + dwy * m.T2y + dwz * m.T2z;
+        float load = 0f;
+        for (int k = m.First, end = m.First + m.Count; k < end; k++) load += points[k].NormalImpulse;
+        float limit = m.Rolling * m.RollRadius * load;
+        float r1 = m.RollImpulse1 - m.RollMass1 * w1;
+        float r2 = m.RollImpulse2 - m.RollMass2 * w2;
+        float l2 = r1 * r1 + r2 * r2;
+        if (l2 > limit * limit)
+        {
+            float scale = l2 > 0f ? limit / SoftMath.Sqrt(l2) : 0f;
+            r1 = r1 * scale;
+            r2 = r2 * scale;
+        }
+        float d1 = r1 - m.RollImpulse1, d2 = r2 - m.RollImpulse2;
+        m.RollImpulse1 = r1;
+        m.RollImpulse2 = r2;
+        float lx = m.T1x * d1 + m.T2x * d2, ly = m.T1y * d1 + m.T2y * d2, lz = m.T1z * d1 + m.T2z * d2;
+        wx[a] = wx[a] - (sc.I00[a] * lx + sc.I01[a] * ly + sc.I02[a] * lz);
+        wy[a] = wy[a] - (sc.I01[a] * lx + sc.I11[a] * ly + sc.I12[a] * lz);
+        wz[a] = wz[a] - (sc.I02[a] * lx + sc.I12[a] * ly + sc.I22[a] * lz);
+        wx[bb] = wx[bb] + (sc.I00[bb] * lx + sc.I01[bb] * ly + sc.I02[bb] * lz);
+        wy[bb] = wy[bb] + (sc.I01[bb] * lx + sc.I11[bb] * ly + sc.I12[bb] * lz);
+        wz[bb] = wz[bb] + (sc.I02[bb] * lx + sc.I12[bb] * ly + sc.I22[bb] * lz);
+    }
+
     private void CentroidRow(ref SoftSolverManifold m, float[] vx, float[] vy, float[] vz, float[] wx, float[] wy, float[] wz, float[] im, float target)
     {
         int a = m.A, bb = m.B;
@@ -156,6 +202,7 @@ public sealed partial class SoftWorld
                 p.MaxNormalImpulse = SoftMath.Max(p.MaxNormalImpulse, impulse);
                 ApplyPair(vx, vy, vz, wx, wy, wz, im, a, bb, p.RAx, p.RAy, p.RAz, p.RBx, p.RBy, p.RBz, nx * impulse, ny * impulse, nz * impulse);
             }
+            if (m.Rolling > 0f) RollingRow(ref m, wx, wy, wz);
             float mu = m.Friction;
             if (!(mu > 0f)) continue;
             for (int k = m.First; k < end; k++)

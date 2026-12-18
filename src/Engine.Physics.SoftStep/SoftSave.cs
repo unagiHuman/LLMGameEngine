@@ -32,7 +32,7 @@ public sealed partial class SoftWorld
         var b = bodies;
         var c = contacts;
         int points = c.TotalPoints();
-        int size = 8 + 32 + 16 * 4 + 8 + 4 + planes.Length * 28 + 4 + b.Count * (4 + 2 + SoftBodyColumns.FloatColumns * 4)
+        int size = 8 + 32 + 16 * 4 + 8 + 4 + planes.Length * 32 + 4 + b.Count * (4 + 2 + SoftBodyColumns.FloatColumns * 4)
             + 4 + c.Count * 9 + points * 45;
         var w = new Writer(new byte[size]);
         w.Bytes(SoftSave.Magic);
@@ -47,7 +47,7 @@ public sealed partial class SoftWorld
         w.I(planes.Length);
         foreach (var p in planes)
         {
-            w.U(p.Id); w.F(p.Normal.X); w.F(p.Normal.Y); w.F(p.Normal.Z); w.F(p.Offset); w.F(p.Material.Friction); w.F(p.Material.Restitution);
+            w.U(p.Id); w.F(p.Normal.X); w.F(p.Normal.Y); w.F(p.Normal.Z); w.F(p.Offset); w.F(p.Material.Friction); w.F(p.Material.Restitution); w.F(p.Material.RollingResistance);
         }
         w.I(b.Count);
         for (int i = 0; i < b.Count; i++)
@@ -105,10 +105,10 @@ public sealed partial class SoftWorld
             ContactRefreshDistance = r.F(),
         };
         long tick = r.L();
-        int planeCount = r.Count(28);
+        int planeCount = r.Count(32);
         var planes = new SoftPlane[planeCount];
         for (int i = 0; i < planeCount; i++)
-            planes[i] = new(r.U(), new(r.F(), r.F(), r.F()), r.F(), new(r.F(), r.F()));
+            planes[i] = new(r.U(), new(r.F(), r.F(), r.F()), r.F(), new(r.F(), r.F(), r.F()));
         SoftWorld world;
         try { world = new SoftWorld(settings, planes); }
         catch (SoftPhysicsException e) { throw new SoftPhysicsException("SOFT_SAVE_INVALID", e.Message); }

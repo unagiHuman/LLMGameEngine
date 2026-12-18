@@ -13,6 +13,7 @@ internal struct SoftSolverManifold
     internal float BaseX, BaseY, BaseZ; // xB - xA at the start of the tick (Reference 1, 2)
     internal int Pair;             // index in the new contact set
     internal int Anchored;         // 1: friction holds the points at anchors (no sphere in the pair)
+    internal float Rolling, RollRadius, RollMass1, RollMass2, RollImpulse1, RollImpulse2;   // rolling resistance (pairs with a sphere)
     internal float CAx, CAy, CAz, CBx, CBy, CBz, CentroidMass;   // mean anchor of the points and its normal mass
 }
 
