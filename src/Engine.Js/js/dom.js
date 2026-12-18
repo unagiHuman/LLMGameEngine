@@ -19,7 +19,9 @@ export class Target {
     for (const e of [...list]) {
       if (capturePhase !== null && e.capture !== capturePhase) continue;
       ev.currentTarget = this;
-      if (typeof e.fn === 'function') e.fn.call(this, ev); else e.fn.handleEvent(ev);
+      // With globalThis.__pageError (Engine.Js.Game) a listener's exception is reported and dispatch goes on (a browser's way).
+      if (!globalThis.__pageError) { if (typeof e.fn === 'function') e.fn.call(this, ev); else e.fn.handleEvent(ev); }
+      else try { if (typeof e.fn === 'function') e.fn.call(this, ev); else e.fn.handleEvent(ev); } catch (err) { globalThis.__pageError(err); }
       if (ev._stopped) return;
     }
   }

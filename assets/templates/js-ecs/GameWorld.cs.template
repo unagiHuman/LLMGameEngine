@@ -1,0 +1,58 @@
+using System.Numerics;
+using Engine.Contracts;
+using Engine.Js.Ecs;
+using Engine.Simulation;
+
+namespace Samples.JsEcs;
+
+/// <summary>The game state: boxes on a ring, turned by one ECS system each tick. Values are Q32.32 integers.</summary>
+public static class GameWorld
+{
+    public const int Boxes = 8;
+    static readonly ComponentId PoseId = ComponentId.Parse("4a530000-0000-4000-8000-000000000001");
+    static readonly ComponentId LookId = ComponentId.Parse("4a530000-0000-4000-8000-000000000002");
+    static FieldId F(int n) => FieldId.Parse($"4a530000-0000-4000-8000-{n:x12}");
+    static readonly FieldId[] PoseFields = [F(0x101), F(0x102), F(0x103), F(0x104), F(0x105), F(0x106), F(0x107)];
+    static readonly string[] PoseNames = ["positionX", "positionY", "positionZ", "orientationX", "orientationY", "orientationZ", "orientationW"];
+    static readonly FieldId LookKind = F(0x201);
+    static readonly EcsComponentSchema PoseSchema = new(PoseId, "pose", 1,
+        PoseFields.Select((f, i) => new EcsFieldSchema(f, PoseNames[i], EcsValueKind.Int64, EcsValue.FromInt64(i == 6 ? 1L << 32 : 0))));
+    static readonly EcsComponentSchema LookSchema = new(LookId, "look", 1,
+        [new EcsFieldSchema(LookKind, "kind", EcsValueKind.Int64, EcsValue.FromInt64(0), 0, 1)]);
+    static readonly EcsSystemDefinition Ring = new("ring", [PoseId, LookId], [PoseId]);
+
+    /// <summary>Run each tick: every box moves along the ring and turns.</summary>
+    public static readonly EcsSystemInvocation[] Systems = [new("ring", ctx =>
+    {
+        foreach (var id in ctx.Query(PoseId, LookId))
+            ctx.Set(id, Pose(Index(ctx.Get(id, PoseId)), ctx.Tick));
+    })];
+
+    public static EcsWorld Create()
+    {
+        var world = new EcsWorld([PoseSchema, LookSchema], [Ring], seed: 1);
+        for (int i = 0; i < Boxes; i++)
+            world.Create(new(EntityId.Parse($"4a530000-0000-4000-9000-{i:x12}"), "box/" + i,
+                [Pose(i, 0), new EcsComponent(LookId, [new EcsFieldValue(LookKind, EcsValue.FromInt64(i % 2))])]));
+        return world;
+    }
+
+    /// <summary>Kind 0 / 1 (the look field) become the page's ecs.define(0) / ecs.define(1).</summary>
+    public static EcsRenderBridge Bridge(EcsWorld world) => new(world.Schemas,
+        new EcsRenderPose(new(PoseId, PoseFields[0]), new(PoseId, PoseFields[1]), new(PoseId, PoseFields[2]))
+        {
+            OrientationX = new(PoseId, PoseFields[3]), OrientationY = new(PoseId, PoseFields[4]),
+            OrientationZ = new(PoseId, PoseFields[5]), OrientationW = new(PoseId, PoseFields[6]),
+        },
+        [EcsRenderKind.WhereField(0, "orange", new(LookId, LookKind), 0, Boxes), EcsRenderKind.WhereField(1, "blue", new(LookId, LookKind), 1, Boxes)]);
+
+    // Box i at tick t. The ring index is kept in the pose's y (0.5 + i / 1024) so the system needs no other state.
+    static int Index(EcsComponent pose) => (int)Math.Round((pose.Get(PoseFields[1]).Raw / 4294967296.0 - 0.5) * 1024);
+    static EcsComponent Pose(int i, long t)
+    {
+        double a = t * 2 * Math.PI / 600 + i * 2 * Math.PI / Boxes, turn = t * 2 * Math.PI / 240;
+        var q = Quaternion.CreateFromYawPitchRoll((float)turn, (float)(turn * 0.5), 0);
+        double[] v = [Math.Cos(a) * 2.5, 0.5 + i / 1024.0, Math.Sin(a) * 2.5, q.X, q.Y, q.Z, q.W];
+        return new(PoseId, PoseFields.Select((f, k) => new EcsFieldValue(f, EcsValue.FromInt64((long)Math.Round(v[k] * 4294967296.0)))));
+    }
+}

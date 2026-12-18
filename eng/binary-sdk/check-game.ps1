@@ -53,6 +53,10 @@ if(-not $failed){
     elseif($manifest.templateId -ceq 'game-skeleton-v1'){
         Stage 'SelfCheck' { if($Runtime -eq 'CoreCLR'){& $Dotnet (Join-Path $product ($manifest.gameName+'.dll')) --self-test}else{& (Join-Path $product ($manifest.gameName+'.exe')) --self-test} }
     }
+    elseif($manifest.templateId -like 'js-*'){
+        # A JS page only runs on the GPU: the self-test loads the page and draws 120 frames in a hidden window.
+        Stage 'SelfCheck' { if($Runtime -eq 'CoreCLR'){& $Dotnet (Join-Path $product ($manifest.gameName+'.dll')) --self-test}else{& (Join-Path $product ($manifest.gameName+'.exe')) --self-test} }
+    }
 }
 # The product's first presented frame (HUD, default client size) through the renderer's checks before distribution.
 # Without -Gpu only the CPU checks run; the GPU renderer part is reported as skipped, never as passed.
@@ -70,6 +74,8 @@ if(-not $failed -and $manifest.templateId -ceq 'game-skeleton-v1'){
 if(-not $failed -and $Gpu -and -not $SelfCheckScript){
     if($manifest.templateId -ceq 'game-skeleton-v1'){
         Stage 'Gpu' { $env:MINIGAME_SHADERS=Join-Path $sdk 'shaders'; if($Runtime -eq 'CoreCLR'){& $Dotnet (Join-Path $product ($manifest.gameName+'.dll')) --capture (Join-Path $root 'capture.ppm')}else{& (Join-Path $product ($manifest.gameName+'.exe')) --capture (Join-Path $root 'capture.ppm')} }
+    }elseif($manifest.templateId -like 'js-*'){
+        Stage 'Gpu' { if($Runtime -eq 'CoreCLR'){& $Dotnet (Join-Path $product ($manifest.gameName+'.dll')) --capture (Join-Path $root 'capture.png')}else{& (Join-Path $product ($manifest.gameName+'.exe')) --capture (Join-Path $root 'capture.png')} }
     }else{Stage 'Gpu' { throw 'GAME_CHECK_GPU_UNSUPPORTED: provide self-test.ps1 -ProductDirectory -Gpu for this template.' }}
 }
 if(-not $failed -and ($Smoke -or $Script)){

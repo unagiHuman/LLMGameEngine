@@ -7,10 +7,19 @@
     <NoWarn>$(NoWarn);CS8500;CS0649;CS0169;CS1591;CS1573</NoWarn>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../Engine.Rendering.Vulkan/Engine.Rendering.Vulkan.csproj" />
     <PackageReference Include="Silk.NET.Vulkan" Version="[2.23.0]" />
     <PackageReference Include="Silk.NET.Vulkan.Extensions.KHR" Version="[2.23.0]" />
     <PackageReference Include="Silk.NET.Shaderc" Version="[2.23.0]" />
     <PackageReference Include="Silk.NET.Shaderc.Native" Version="[2.23.0]" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(EngineSdkLibraries)' == ''">
+    <ProjectReference Include="../Engine.Rendering.Vulkan/Engine.Rendering.Vulkan.csproj" />
+  </ItemGroup>
+  <!-- SDK build (eng/private/sdk-js.ps1): the engine DLLs come from the SDK's scene-window family, not from source. -->
+  <PropertyGroup Condition="'$(EngineSdkLibraries)' != ''">
+    <NuGetLockFilePath>packages.sdk-js.lock.json</NuGetLockFilePath>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(EngineSdkLibraries)' != ''">
+    <Reference Include="$(EngineSdkLibraries)/Engine.*.dll" Private="false" />
   </ItemGroup>
 </Project>

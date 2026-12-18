@@ -17,6 +17,11 @@ public sealed class WebGl2CommandFrame
     /// <summary>Large payloads (over 256 KiB) copied at the gl call, addressed by (offset, length) in the words.</summary>
     public ReadOnlyMemory<byte> Arena { get; init; }
     public long Sequence { get; init; }
+    /// <summary>A new page replaces the previous one (a reload): before this frame runs, the backend drops every GL object,
+    /// all GL state and the programs of the previous page, and draws with the programs linked since
+    /// <see cref="WebGl2Backend.BeginContext"/>. false: the normal case.</summary>
+    public bool ResetContext { get; init; }
+    internal ConcurrentDictionary<int, GlProgram> Programs;
     // Filled on the render thread; read by the game thread after the engine fence of this frame.
     public long RecordStartTicks { get; internal set; }
     public long RecordEndTicks { get; internal set; }
@@ -72,7 +77,10 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
 {
     private readonly ForwardRecorderDeviceRequest request;
     private readonly ConcurrentQueue<WebGl2CommandFrame> frames = new();
-    private readonly ConcurrentDictionary<int, GlProgram> programs = new();
+    // The drawing page's programs (render thread), and where the game thread links: the same map, or the map of a page
+    // that loads beside the drawing one (BeginContext) until its first frame replaces the context.
+    private ConcurrentDictionary<int, GlProgram> programs = new();
+    private ConcurrentDictionary<int, GlProgram> linking;
     private readonly ShaderCompiler compiler;
     private readonly string glslDirectory;
     private readonly int initialWidth, initialHeight;
@@ -174,12 +182,22 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
     public string Link(int id, string vertexSource, string fragmentSource)
     {
         var p = Executor.Link(compiler, id, vertexSource, fragmentSource, glslDirectory, LinkNotes, ProgramLog);
-        programs[id] = p;
+        (linking ?? programs)[id] = p;
         return Executor.ProgramInfo(p);
     }
 
     /// <summary>Game thread: queue one frame's commands. Submit one engine frame per queued command frame.</summary>
-    public void Enqueue(WebGl2CommandFrame frame) => frames.Enqueue(frame);
+    public void Enqueue(WebGl2CommandFrame frame)
+    {
+        if (frame.ResetContext) { frame.Programs = linking ?? new(); linking = null; }
+        frames.Enqueue(frame);
+    }
+
+    /// <summary>Game thread: a new page loads beside the drawing one. Its programs link into a separate map, which its
+    /// first frame (<see cref="WebGl2CommandFrame.ResetContext"/>) makes current. <see cref="AbandonContext"/> if it fails.</summary>
+    public void BeginContext() => linking = new();
+    /// <summary>Game thread: the loading page failed; the drawing page keeps its programs and state.</summary>
+    public void AbandonContext() => linking = null;
 
     /// <summary>Native bytes currently recorded under <see cref="Owner"/> in the engine device ledger.</summary>
     public long LedgerBytes => deviceKey is null ? 0 : ForwardRenderer.RecorderLedgerBytes(deviceKey, Owner);
@@ -189,9 +207,10 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
         long start = Stopwatch.GetTimestamp();
         int slot = Slot(frame.Slot);
         gpu.BeginSlot(slot, frame.Command);
+        frames.TryDequeue(out var work);
+        if (work != null && work.ResetContext) ResetContext(work.Programs);
         executor ??= new Executor(gpu, id => programs[id], initialWidth, initialHeight);
         if (wholeFrame) executor.BeginOutput(frame.Output, frame.Width, frame.Height, frame.OutputLayout);
-        frames.TryDequeue(out var work);
         if (work != null)
         {
             work.Slot = slot; work.RecordStartTicks = start;
@@ -208,6 +227,19 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
         slotFrames[slot] = work;
         if (work != null) work.RecordEndTicks = Stopwatch.GetTimestamp();
     }
+
+    // A reload: a fresh executor (default GL state, no objects); the previous one is destroyed when this slot completes.
+    private void ResetContext(ConcurrentDictionary<int, GlProgram> next)
+    {
+        var old = executor;
+        executor = null;
+        if (old != null) gpu.Later(old.Dispose);
+        programs = next;
+        ContextResets++;
+    }
+    /// <summary>Reloads applied (<see cref="WebGl2CommandFrame.ResetContext"/>).</summary>
+    public int ContextResets { get; private set; }
+
 
     // Engine slots 0/1 (threaded or local GPU frames); -1 is a synchronous GPU1 frame, completed before its draw returns.
     private static int Slot(int engineSlot) => engineSlot < 0 ? Gpu.SynchronousSlot : engineSlot;
