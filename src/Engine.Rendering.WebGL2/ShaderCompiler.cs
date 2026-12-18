@@ -11,7 +11,7 @@ unsafe sealed class ShaderCompiler : IDisposable {
     readonly Compiler* compiler;
     readonly CompileOptions* options;
     readonly Dictionary<string, uint[]> cache = new();
-    public int Compiled, CacheHits; public double TotalMs;
+    public int Compiled, CacheHits, ZeroInitialized, NoContraction; public double TotalMs;
     public readonly List<string> Rewrites = new();
     readonly SpirvDiskCache disk;
     public SpirvDiskCache Disk => disk;
@@ -66,6 +66,9 @@ unsafe sealed class ShaderCompiler : IDisposable {
             nuint len = sc.ResultGetLength(r);
             var words = new uint[(int)len / 4];
             fixed (uint* d = words) Buffer.MemoryCopy(sc.ResultGetBytes(r), d, (long)len, (long)len);
+            // WebGL's zero-initialized locals and unfused float arithmetic (SpirvWebGlRules)
+            words = SpirvWebGlRules.Apply(words, out var rules);
+            ZeroInitialized += rules.ZeroInitialized; NoContraction += rules.NoContraction;
             ms = Stopwatch.GetElapsedTime(t).TotalMilliseconds;
             TotalMs += ms; Compiled++;
             cache[key] = words;
@@ -101,7 +104,7 @@ sealed class ShaderError(string m) : Exception(m);
 public sealed class SpirvDiskCache {
     public const long DefaultMaxBytes = 64L << 20;
     /// <summary>Changes whenever ShaderCompiler's GLSL rewriting or compile options change.</summary>
-    public const string RulesVersion = "webgl2-glsl-2: 300es->310es, essl100->310es, average->j2_average, vulkan1.3, O0, relaxed, auto-bind, auto-map";
+    public const string RulesVersion = "webgl2-glsl-3: 300es->310es, essl100->310es, average->j2_average, vulkan1.3, O0, relaxed, auto-bind, auto-map, zero-init locals, NoContraction";
     static readonly byte[] Magic = "WGL2SPV1"u8.ToArray();
     readonly string dir; readonly long maxBytes; readonly byte[] versionHash;
     public int Hits, Misses, Rejected, Evicted;

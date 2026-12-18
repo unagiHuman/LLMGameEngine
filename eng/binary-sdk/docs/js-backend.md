@@ -105,6 +105,10 @@ canvas, image sources other than 2D canvases (no image/model loading yet), other
 Silently different (full list: engine spec `js-backend-browser-surface-v1.md`): the visible HTML above, no
 mouse events and no `click` on the canvas synthesized from pointers, Canvas 2D antialiasing differs, rAF time is the
 frame start.
+Shaders behave as in a browser in two ways a plain Vulkan driver does not (as ANGLE does for WebGL): uninitialized
+variables read as zero (three.js relies on it, e.g. the physical material's iridescence fields), and float arithmetic
+is not fused into FMA or regrouped (`precise` on every operation), so float hashes such as `fract(p * 233.34)` give the
+same value for the same input everywhere (no seams in value noise).
 
 The ECS bridge (`js-ecs`): C# writes three.js column-major matrices for each kind into shared memory; the page's
 `EcsBridge` places objects (`define(kind, {parent, create})`) or InstancedMeshes (`{instanced: true, geometry, material}`).
