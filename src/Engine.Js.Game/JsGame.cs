@@ -104,8 +104,11 @@ public sealed class JsGameContext
 /// tick time, ticks per second and the managed bytes allocated while ticking (with Step: the wait for it, and the bytes of
 /// the main-thread hooks, the tick thread and <see cref="JsGameOptions.StepWorkerAllocatedBytes"/>).</item>
 /// <item><c>--dev &lt;gameDir&gt;</c>: play, and reload the page when a file under gameDir/src changes (dev-game.ps1).</item>
-/// <item><c>--present-path rendererdevice|dxgiflip</c>: how the engine output reaches the window (default RendererDevice;
-/// SeparateDevice cannot follow the window size and stops with GPU_PRESENT_OUTPUT_RESIZE_UNSUPPORTED).</item>
+/// <item><c>--present-path rendererdevice|dxgiflip</c>: how the engine output reaches the window. Default DxgiFlip: it keeps
+/// 60 Hz pacing when another window is in front (shown through a hardware overlay), where RendererDevice's presents stop
+/// waiting for vblank once DWM composes the window. Without the flag, a system that cannot create the DXGI path (no D3D11
+/// texture import) uses RendererDevice and says so on stderr and in --stats (presentPathFallback); an explicit path is
+/// never replaced. SeparateDevice cannot follow the window size and stops with GPU_PRESENT_OUTPUT_RESIZE_UNSUPPORTED.</item>
 /// </list>
 /// </summary>
 public static class JsGame
@@ -138,7 +141,8 @@ internal sealed class JsGameArgs
     public bool SelfTest, Hidden;
     public int Frames = -1, Width, Height;
     public double Seconds = 10;
-    public WindowPresentPath PresentPath = WindowPresentPath.RendererDevice;
+    public WindowPresentPath PresentPath = WindowPresentPath.DxgiFlip;
+    public bool PresentPathGiven;
     public bool Deterministic => Capture != null || SelfTest;
     public static JsGameArgs Parse(string[] args)
     {
@@ -158,6 +162,7 @@ internal sealed class JsGameArgs
                 case "--present-path":
                     {
                         string v = Next(ref i, "--present-path");
+                        a.PresentPathGiven = true;
                         if (!Enum.TryParse(v, true, out a.PresentPath) || !Enum.IsDefined(a.PresentPath))
                             throw new ArgumentException("JS_GAME_ARGUMENT: --present-path rendererdevice|dxgiflip|separatedevice (got " + v + ")");
                         break;
@@ -198,6 +203,7 @@ internal sealed class JsGameHost : IDisposable
     private int generation;
     private long sizeRevision;
     private readonly JsDevWatcher dev;
+    private readonly string presentPathFallback;
     // J17b: the tick thread (JsGameOptions.Step) and where the current tick is.
     private enum TickState { Idle, Running, Done }
     private readonly JsTickThread tickThread;
@@ -221,8 +227,21 @@ internal sealed class JsGameHost : IDisposable
         backend = new WebGl2Backend(new WebGl2BackendOptions { CanvasWidth = 300, CanvasHeight = 150, DrawsWholeFrame = true });
         placeholder = current = Placeholder();
         ui = new JsHtmlUi { Note = n => Console.Error.WriteLine("warn: " + n) };
-        renderer = ForwardRenderer.CreateWindowRenderer(Shaders(), window.Width, window.Height, backend, args.PresentPath);
-        presenter = renderer.CreateWindowPresenter(window.Handle, RenderPresentMode.Fifo, WindowOutputSize.FollowClient, 1);
+        try
+        {
+            renderer = ForwardRenderer.CreateWindowRenderer(Shaders(), window.Width, window.Height, backend, args.PresentPath);
+            presenter = renderer.CreateWindowPresenter(window.Handle, RenderPresentMode.Fifo, WindowOutputSize.FollowClient, 1);
+        }
+        catch (RenderContractException e) when (!args.PresentPathGiven && args.PresentPath == WindowPresentPath.DxgiFlip)
+        {
+            // The default only: this system cannot present through DXGI; the renderer's own device presents instead.
+            presentPathFallback = e.Code + ": " + e.Message;
+            Console.Error.WriteLine("warn: JS_GAME_PRESENT_PATH_FALLBACK DxgiFlip -> RendererDevice (" + presentPathFallback + ")");
+            renderer?.Dispose(); renderer = null;
+            args.PresentPath = WindowPresentPath.RendererDevice;
+            renderer = ForwardRenderer.CreateWindowRenderer(Shaders(), window.Width, window.Height, backend, args.PresentPath);
+            presenter = renderer.CreateWindowPresenter(window.Handle, RenderPresentMode.Fifo, WindowOutputSize.FollowClient, 1);
+        }
         sizeRevision = window.SizeRevision;
         window.BeforeClose = () => presenter.EndPresent();
         window.Keyboard += k => input.Enqueue(() => js?.Key(k.Down, k.Key, k.Code, k.Repeat));
@@ -468,6 +487,10 @@ internal sealed class JsGameHost : IDisposable
     {
         var clock = Stopwatch.StartNew();
         double tickMs = 1000.0 / Math.Max(1, options.TicksPerSecond), lastTick = 0;
+        // Presentation state over the measured span (monitor, foreground, DWM clock, DXGI presentation modes): tells a run
+        // whose presents waited for vblank from one whose presents did not (docs: render-diagnostics.md).
+        var presentState = args.Stats != null ? new JsPresentState(window.Handle) : null;
+        DxgiPresentationStatistics dxgiStart = null;
         var intervals = new List<double>(4096); var pageMs = new List<double>(4096); var tickTimes = new List<double>(4096);
         var tickWaits = new List<double>(4096); var presentMs = new List<double>(4096); var beforeMs = new List<double>(4096);
         long tickBytes = 0; double tickFrom = -1;
@@ -530,7 +553,8 @@ internal sealed class JsGameHost : IDisposable
             if (args.Stats != null)
             {
                 double t = clock.Elapsed.TotalMilliseconds;
-                if (frame > 30) { intervals.Add(t - last); pageMs.Add(page); presentMs.Add(lastPresentMs); beforeMs.Add(lastBeforeFrameMs); }
+                if (frame == 31) { presentState.Begin(); dxgiStart = presenter.DxgiPresentation(); }
+                if (frame > 30) { intervals.Add(t - last); pageMs.Add(page); presentMs.Add(lastPresentMs); beforeMs.Add(lastBeforeFrameMs); presentState.Sample(); }
                 last = t;
                 if (t >= statsEnd + 500) break;
             }
@@ -549,6 +573,8 @@ internal sealed class JsGameHost : IDisposable
                 ["mode"] = "stats", ["frames"] = intervals.Count, ["frameIntervalMs"] = Percentiles(intervals), ["pageAndSubmitMs"] = Percentiles(pageMs),
                 ["output"] = $"{presenter.OutputExtent.Width}x{presenter.OutputExtent.Height}",
                 ["beforeFrameMs"] = Percentiles(beforeMs), ["presentCallMs"] = Percentiles(presentMs),
+                ["presentation"] = presentState.Describe(DxgiSpan(dxgiStart, presenter.DxgiPresentation())),
+                ["presenter"] = PresenterState(),
             };
             if (Ticking)
             {
@@ -569,6 +595,32 @@ internal sealed class JsGameHost : IDisposable
             Console.WriteLine("JS_GAME_STATS " + args.Stats);
         }
         return 0;
+    }
+
+    // The presenter's own account of how it presents (present mode it chose, present-fence extension, queue depth).
+    private Dictionary<string, object> PresenterState()
+    {
+        var o = presenter.Observation();
+        return new()
+        {
+            ["presentMode"] = o.PresentMode ?? "", ["presentFenceExtension"] = o.PresentFenceExtension ?? "",
+            ["presentFenceWaits"] = o.PresentFenceWaits, ["queuedPresents"] = o.QueuedPresentCount,
+            ["peakPendingPresents"] = o.PeakPendingPresentCount, ["presentContexts"] = o.PresentContextCount,
+        };
+    }
+
+    // The DXGI flip path's presentation modes over the measured span (end minus start); null on the other paths.
+    private static Dictionary<string, object> DxgiSpan(DxgiPresentationStatistics a, DxgiPresentationStatistics b)
+    {
+        if (b == null) return null;
+        a ??= new(b.Available, 0, 0, 0, 0, 0, 0, 0, 0);
+        return new()
+        {
+            ["available"] = b.Available, ["composed"] = b.Composed - a.Composed, ["overlay"] = b.Overlay - a.Overlay,
+            ["independentFlip"] = b.IndependentFlip - a.IndependentFlip, ["compositionFailure"] = b.CompositionFailure - a.CompositionFailure,
+            ["disjoint"] = b.Disjoint - a.Disjoint, ["failed"] = b.Failed - a.Failed, ["occluded"] = b.Occluded - a.Occluded,
+            ["refreshesPerPresent"] = b.RefreshesPerPresent,
+        };
     }
 
     private void Guard(Action a)
@@ -625,7 +677,7 @@ internal sealed class JsGameHost : IDisposable
         var o = new Dictionary<string, object>
         {
             ["runtime"] = System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported ? "CoreCLR" : "NativeAOT",
-            ["output"] = $"{presenter.OutputExtent.Width}x{presenter.OutputExtent.Height}", ["devicePixelRatio"] = dpr, ["presentPath"] = args.PresentPath.ToString(),
+            ["output"] = $"{presenter.OutputExtent.Width}x{presenter.OutputExtent.Height}", ["devicePixelRatio"] = dpr, ["presentPath"] = args.PresentPath.ToString(), ["presentPathFallback"] = presentPathFallback ?? "",
             ["draws"] = backend.Draws, ["pipelines"] = backend.PipelinesCreated, ["shadersCompiled"] = backend.ShadersCompiled,
             ["unsupported"] = backend.Unsupported(), ["linkNotes"] = backend.LinkNotes.Order().ToArray(), ["contextResets"] = backend.ContextResets,
             ["page"] = JsonDocument.Parse(js.Call("finish")).RootElement,
@@ -667,6 +719,9 @@ internal sealed class JsGameConfig
 [System.Text.Json.Serialization.JsonSerializable(typeof(Dictionary<string, double>))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(JsonElement))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(string[]))]
+[System.Text.Json.Serialization.JsonSerializable(typeof(int[]))]
+[System.Text.Json.Serialization.JsonSerializable(typeof(uint))]
+[System.Text.Json.Serialization.JsonSerializable(typeof(ulong))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(int))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(long))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(double))]

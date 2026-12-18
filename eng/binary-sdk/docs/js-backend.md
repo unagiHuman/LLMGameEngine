@@ -29,7 +29,15 @@ game thread; its WebGL2 calls run on the engine's Vulkan device and draw the win
   `--present-path rendererdevice|dxgiflip`.
 - The window's client size is the engine output (`WindowOutputSize.FollowClient`); `innerWidth`/`innerHeight` are the
   client size in CSS pixels and `devicePixelRatio` is the window's DPI / 96. The default present path is
-  `RendererDevice`: `SeparateDevice` cannot follow the window and stops with `GPU_PRESENT_OUTPUT_RESIZE_UNSUPPORTED`.
+  `DxgiFlip`: it keeps 60 Hz pacing when another window is in front, where `RendererDevice` stops waiting for vblank
+  once the desktop composes the window. Without `--present-path`, a system that cannot create the DXGI path uses
+  `RendererDevice` and says so (`JS_GAME_PRESENT_PATH_FALLBACK` on stderr, `presentPathFallback` in `--stats`); a path
+  given on the command line is never replaced. `SeparateDevice` cannot follow the window and stops with
+  `GPU_PRESENT_OUTPUT_RESIZE_UNSUPPORTED`.
+- `--stats` also writes `presentation` (the window's monitor and refresh rate, the share of measured frames the window
+  was in front and who was in front otherwise, DWM's composition rate, and on `DxgiFlip` how many presents were composed,
+  shown through an overlay or by independent flip) and `presenter` (present mode, present fence, queue depth). Compare
+  speed runs only when `presentation.foregroundShare` is the same: a window behind another one also gets less CPU.
 - Input: keys, pointer and wheel go to the page as DOM events (`keydown`, `pointerdown/move/up`, `wheel`): the pointer
   to the HTML element under it, else to the canvas. Esc does not close the window.
 
