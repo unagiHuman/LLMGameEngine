@@ -110,8 +110,8 @@ public sealed partial class RigidDynamicsWorld
             }
             // Static/kinematic bodies and synthetic supports are shared reads.
             // A same-value struct assignment is still a concurrent write.
-            if (!a.IsStatic) Store(candidate, a);
-            if (!b.IsStatic) Store(candidate, b);
+            if (!a.IsStatic) Store(candidate, RigidAngularLimit.Finish(a, _angularClamps));
+            if (!b.IsStatic) Store(candidate, RigidAngularLimit.Finish(b, _angularClamps));
         });
         ownerMemo?.RememberIteration(originals, candidate);
         ReportPositionWaves(plan, statistics); return true;

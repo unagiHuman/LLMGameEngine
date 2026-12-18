@@ -16,6 +16,7 @@ public sealed partial class RigidDynamicsWorld
     // and reset every unserialized Step cursor to the fresh-Load state.
     private RigidDynamicsWorld(RigidDynamicsWorld accepted)
     {
+        LastStatistics = accepted.LastStatistics;
         _bodyPages = accepted._bodyPages;
         _planes = accepted._planes;
         _settings = accepted._settings;

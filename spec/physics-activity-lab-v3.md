@@ -7,7 +7,7 @@
 
 旧SphereCCD v1は維持し、Geometryを持つSceneへ opt-in の `ContinuousBodies` を追加する。
 Sphere/Box/Capsule/最大8子Compoundの全primitive pair、Plane、両側移動、回転を扱う。
-Poseは既存Substep driftと同じ固定ωの正規化Euler。速度32m/s、ω16rad/s、座標1024m、1/256秒まで。
+Poseは既存Substep driftと同じ固定ωの正規化Euler。速度32m/s、ω16rad/s、座標1024m、1/256秒まで。2026-12-18 ユーザー決定（J11b）。作者入力だけで 16 rad/s を超える場合は入口で拒否する。solver・積分の結果は [回転 v0](physics-rotation-v0.md#j11b) に従って 16 rad/s 以内に切り詰める。
 GJKのexact BigInteger Voronoiと整数の距離区間、運動の上界からconservative advancementする。
 最大64 GJK/64 advancement、丸め済みoverlap predicateを検出した場合は最大32 bisection、数値predicateのFraction bracket幅4096raw。
 量子化guard1024raw、距離区間幅3072raw、近接帯4096raw。曲面supportの丸めで実形状firsttouchとは区別が必要なため、全hitを

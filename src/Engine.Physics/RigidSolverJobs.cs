@@ -162,8 +162,8 @@ public sealed partial class RigidDynamicsWorld
                 long next = Math.Max(0, checked(normal[i] + change.Raw));
                 if (next > 512 * S) throw new RigidBodyException("DYNAMICS_IMPULSE_BOUNDS");
                 var impulse = c.Normal * Fix64.FromRaw(next - normal[i]); normal[i] = next;
-                a = RigidContactSolver.Apply(a, -impulse, c.Point, shapeMode); b = RigidContactSolver.Apply(b, impulse, c.Point, shapeMode);
-                SolveContactFrictionPrepared(ref a, ref b, c, next, ref tangent[i], shapeMode, ref frictionMetrics[i]);
+                a = RigidContactSolver.Apply(a, -impulse, c.Point, true); b = RigidContactSolver.Apply(b, impulse, c.Point, true);
+                SolveContactFrictionPrepared(ref a, ref b, c, next, ref tangent[i], true, ref frictionMetrics[i]);
                 if (ai > 0) { candidate[ai - 1] = a; candidate[bi - 1] = b; }
                 else { Store(candidate, a, layout); Store(candidate, b, layout); }
             }
@@ -172,12 +172,8 @@ public sealed partial class RigidDynamicsWorld
                 int j = jointOrder[jointRow];
                 int stateIndex = layout is null ? j : jointRow;
                 var d = _joints[j]; var a = Read(candidate, d.BodyA, layout); var b = Read(candidate, d.BodyB, layout);
-                if (shapeMode)
-                {
-                    if (jointPreparations is null) RigidJointSolver.SolveVelocityCandidate(d, ref a, ref b, ref states[stateIndex], HRaw);
-                    else RigidJointSolver.SolveVelocityCandidate(d, ref a, ref b, ref states[stateIndex], HRaw, ref jointPreparations[jointRow]);
-                }
-                else RigidJointSolver.SolveVelocity(d, ref a, ref b, ref states[stateIndex], HRaw);
+                if (!shapeMode || jointPreparations is null) RigidJointSolver.SolveVelocityCandidate(d, ref a, ref b, ref states[stateIndex], HRaw);
+                else RigidJointSolver.SolveVelocityCandidate(d, ref a, ref b, ref states[stateIndex], HRaw, ref jointPreparations[jointRow]);
                 Store(candidate, a, layout); Store(candidate, b, layout);
             }
             unchangedIteration = iterationMemo?.Unchanged(candidate, normal, tangent) == true;

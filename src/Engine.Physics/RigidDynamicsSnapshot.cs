@@ -145,6 +145,7 @@ public sealed partial class RigidDynamicsWorld
             || !_bodies.Select(Topology).SequenceEqual(candidate._bodies.Select(Topology))) throw new RigidBodyException("DYNAMICS_SNAPSHOT_TOPOLOGY");
         _planeContactRows = null;
         _bodies = candidate._bodies; _jointStates = candidate._jointStates; _cache = candidate._cache; _sleepStates=candidate._sleepStates; _triggerPairs=candidate._triggerPairs; _pendingKinematicTargets=candidate._pendingKinematicTargets; Tick = candidate.Tick;
+        LastStatistics = default;
         ClearRagdollSnapshotReceipt();
         ClearIdleTickProof();
     }

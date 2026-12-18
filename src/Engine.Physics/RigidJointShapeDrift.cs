@@ -282,6 +282,8 @@ public sealed partial class RigidDynamicsWorld
                 }
                 foreach(var body in local)Store(bodies,body);
             }
+            for (int i = 0; i < bodies.Length; i++)
+                bodies[i] = RigidAngularLimit.Finish(bodies[i], _angularClamps);
             foreach(var body in bodies)
             {try{RigidContactSolver.Validate(body);}catch(RigidBodyException e){var detail=string.Join(';',simultaneous.Select(h=>$"{h.BodyA}/{h.BodyB}:{h.Point}:{h.Normal}"));throw e.WithContext($"tick={Tick}; substep={substep}; body={body.State.Definition.Id}; omegaRaw={RigidContactSolver.AngularVelocity(body).LengthRaw()}; manifold={ContactManifoldCcdProfile}; contacts={allContacts.Length}; basis={contacts.Length}; hits={detail}");}}
             foreach(int j in joints)

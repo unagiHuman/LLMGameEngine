@@ -334,8 +334,10 @@ internal static partial class RigidShapeJointProjection
             Array.Copy(next,bodies,next.Length);Array.Copy(pending,states,pending.Length);
         }
 
-        internal void CorrectJoints(ContactBody[] candidate)
+        internal AngularClampTracker? AngularClamps { get; set; }
+        internal void CorrectJoints(ContactBody[] candidate, AngularClampTracker tracker)
         {
+            AngularClamps = tracker;
             var firstJointSolution = _firstJointSolution;
             _firstJointSolution = null;
             using var workspaceUse = _workspacePreparation?.Workspace.Enter(_workspacePreparation, _workspaceGeneration);
@@ -345,7 +347,7 @@ internal static partial class RigidShapeJointProjection
             var workspace = _workspacePreparation?.Workspace;
             var amounts = firstJointSolution is not null && _coupledFactor?.SolveGeneration == _firstJointSolveGeneration
                 ? firstJointSolution : SolveRows(rhs);
-            Apply(candidate, CombineRows(amounts, candidate.Length, workspace?.Combined, workspace?.Sums),_poseGuard,workspace?.Next);
+            Apply(candidate, CombineRows(amounts, candidate.Length, workspace?.Combined, workspace?.Sums),_poseGuard,workspace?.Next, AngularClamps);
         }
         internal void CorrectContact(ContactBody[] candidate, RigidContact contact, PhysicsVector3 pointA, PhysicsVector3 pointB, long depth,long activationRaw=RigidContactWorld.SlopRaw)
         {
@@ -368,7 +370,7 @@ internal static partial class RigidShapeJointProjection
             if (effective <= PivotGuardRaw) throw new RigidBodyException("DYNAMICS_POSITION_EFFECTIVE_MASS");
             var lambda = Fix64.FromRaw(Math.Min(PoseCapRaw, depth)) / Fix64.FromRaw(effective);
             for (int i = 0; i < projected.Length; i++) projected[i] = new(projected[i].Linear * lambda, projected[i].Angular * lambda);
-            Apply(candidate, projected,_poseGuard,_workspacePreparation?.Workspace.Next);
+            Apply(candidate, projected,_poseGuard,_workspacePreparation?.Workspace.Next, AngularClamps);
         }
         private void CheckIndices(ContactBody[] candidate)
         {
@@ -484,7 +486,7 @@ internal static partial class RigidShapeJointProjection
         }
         return true;
     }
-    private static void Apply(ContactBody[] candidate, Motion[] motion,Action<ContactBody[],ContactBody[]>? poseGuard,ContactBody[]? scratch=null)
+    private static void Apply(ContactBody[] candidate, Motion[] motion,Action<ContactBody[],ContactBody[]>? poseGuard,ContactBody[]? scratch, AngularClampTracker? tracker)
     {
         long maximum = 0;
         foreach (var m in motion) maximum = Math.Max(maximum, Math.Max(RigidShapeGeometry.LengthCeiling(m.Linear), RigidShapeGeometry.LengthCeiling(m.Angular)));
@@ -512,6 +514,11 @@ internal static partial class RigidShapeJointProjection
         // Pose changes enter the private candidate together; root World performs
         // all state/residual checks before committing the authoritative Tick.
         poseGuard?.Invoke(candidate,next);
+        // A pose correction can rotate a non-spherical inertia tensor under
+        // unchanged world momentum. Recheck only changed orientations.
+        for (int i = 0; i < next.Length; i++)
+            if (candidate[i].State.Orientation != next[i].State.Orientation)
+                next[i] = RigidAngularLimit.Finish(next[i], tracker);
         Array.Copy(next, candidate, next.Length);
     }
     private static PhysicsVector3 Unit(PhysicsVector3 v)

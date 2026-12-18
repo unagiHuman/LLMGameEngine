@@ -10,4 +10,20 @@
     <ProjectReference Include="../Engine.Physics.Session/Engine.Physics.Session.csproj" />
     <Compile Include="../Samples.PhysicsController/RagdollMixedScene.cs" Link="RagdollMixedScene.cs" />
   </ItemGroup>
+  <!-- Historical comparisons overlay current diagnostics on older engines. -->
+  <PropertyGroup Condition="Exists('FallingBoxChecks.cs') and Exists('../Engine.Physics/RigidAngularLimit.cs')">
+    <DefineConstants>$(DefineConstants);BOX_FACE_CHECKS</DefineConstants>
+  </PropertyGroup>
+  <!-- Isolate the same box runner from the reflection-based historical product loader for AOT. -->
+  <PropertyGroup Condition="'$(BoxProbeOnly)' == 'true'">
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <DefineConstants>$(DefineConstants);BOX_PROBE_ONLY</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(BoxProbeOnly)' == 'true'">
+    <Compile Include="FallingBoxChecks.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(BoxProbeOnly)' == 'true' and '$(PublishAot)' == 'true' and '$(RuntimeIdentifier)' == 'win-x64'">
+    <AdditionalNativeLibraryDirectories Include="$(NuGetPackageRoot)/microsoft.windows.sdk.cpp.x64/$(WindowsSdkPackageVersion)/c/um/x64" />
+    <AdditionalNativeLibraryDirectories Include="$(NuGetPackageRoot)/microsoft.windows.sdk.cpp.x64/$(WindowsSdkPackageVersion)/c/ucrt/x64" />
+  </ItemGroup>
 </Project>

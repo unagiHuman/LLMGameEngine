@@ -56,9 +56,9 @@ public sealed partial class RigidDynamicsWorld
     }
     private FrictionImpactResult ResolveMaterialImpact(ContactBody a, ContactBody b, RigidContact contact)
     {
-        if (!AuthoredContactMaterial(contact)) return RigidFrictionSolver.ResolveImpact(a, b, contact, _settings.RestitutionRaw, _settings.FrictionRaw);
+        if (!AuthoredContactMaterial(contact)) return RigidFrictionSolver.ResolveImpact(a, b, contact, _settings.RestitutionRaw, _settings.FrictionRaw, _angularClamps);
         var material = ContactMaterial(contact);
-        return RigidFrictionSolver.ResolveMaterialImpact(a, b, contact, material);
+        return RigidFrictionSolver.ResolveMaterialImpact(a, b, contact, material, _angularClamps);
     }
     private ColliderMaterialBinding[] ValidateMaterialBindings(IEnumerable<ColliderMaterialBinding>? bindings)
     {

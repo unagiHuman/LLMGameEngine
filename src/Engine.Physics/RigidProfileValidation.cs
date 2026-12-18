@@ -10,7 +10,9 @@ public sealed partial class RigidDynamicsWorld
         $"manifold={ContactManifoldCcdProfile}; stabilizationV19={_stabilizationV19Enabled}; continuousBodies=[{string.Join(',', _continuousBodies)}]; kinematic={KinematicProfile}; pendingKinematicTargets={_pendingKinematicTargets.Length}; sleep={_sleepSettings is not null}; meshes={_meshes.Length}; advancedJoints={_jointTypesProfileEnabled}; execution={_controllerExecutionPolicy}; bodies=[{string.Join(',', _bodies.Select(b => b.State.Definition.Id + ":" + (b.Geometry?.ShapeKind.ToString() ?? b.State.Definition.Shape.ToString())))}]";
 
     /// <summary>Validate one body's shape, pose, mass and angular speed with the same production checks as World construction.
-    /// RIGID_ANGULAR_SPEED retains the 16 rad/s bound; static body velocity/momentum restrictions also apply.</summary>
+    /// 2026-12-18: authored angular speed above 16 rad/s is rejected at entry
+    /// (RIGID_ANGULAR_SPEED). Solver and integration results are limited to 16 rad/s.
+    /// Static body velocity/momentum restrictions also apply.</summary>
     public static RigidProfileValidation ValidateBody(ContactBody body)
     {
         try { RigidContactSolver.Validate(body); return new(true, null, null); }

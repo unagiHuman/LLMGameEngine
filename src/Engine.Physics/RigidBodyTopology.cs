@@ -53,7 +53,16 @@ public sealed partial class RigidDynamicsWorld
     /// filters, contact cache, activity, pending targets or snapshot state.
     /// </exception>
     public BodyTopologyChangeResult WithBodyChanges(IEnumerable<BodyTopologyAddition> additions,
-        IEnumerable<uint> removals)
+        IEnumerable<uint> removals) => WithBodyChangesCore(additions, removals, false);
+
+    internal BodyTopologyChangeResult WithSessionBodyChanges(BodyTopologyAddition[] additions, uint[] removals)
+        => WithBodyChangesCore(additions, removals, true);
+
+    private static readonly bool VerifyTopologyRoundTrip =
+        Environment.GetEnvironmentVariable("ENGINE_PHYSICS_VERIFY_TOPOLOGY_ROUNDTRIP") == "1";
+
+    private BodyTopologyChangeResult WithBodyChangesCore(IEnumerable<BodyTopologyAddition> additions,
+        IEnumerable<uint> removals, bool session)
     {
         ArgumentNullException.ThrowIfNull(additions);
         ArgumentNullException.ThrowIfNull(removals);
@@ -131,6 +140,21 @@ public sealed partial class RigidDynamicsWorld
         candidate.ValidateState(candidate._bodies, candidate._cache, candidate._jointStates);
         candidate.ValidateActivity(candidate._bodies, candidate._sleepStates, candidate.Tick);
         candidate.ValidateTriggerState();
+        // Only a private session candidate of the flat, raw, fixed-width
+        // codec can use this proof. The constructor has canonicalized and
+        // checked every body/plane and we compared all input bits above.
+        // Survivors keep their ordered, validated cache rows. No nested
+        // descriptors, filters, sleep, pending targets or other encodings.
+        // The real writer checks all counts, current geometry and byte limits.
+        // Public edits and diagnostic runs retain the full byte round trip.
+        if (session && !VerifyTopologyRoundTrip && candidate.LargeScaleProfileEnabled &&
+            candidate.LargePrimitivePreparationProfile() && candidate._collision is null &&
+            candidate._sleepSettings is null && !candidate._materialProfileEnabled &&
+            !candidate._convergedBoxPosition16Enabled && candidate._bodies.All(b => b.Geometry is null))
+        {
+            _ = candidate.MeasureSnapshotLength();
+            return new(candidate, events);
+        }
         var saved = candidate.Save();
         var loaded = Load(saved);
         if (!loaded.Save().AsSpan().SequenceEqual(saved))

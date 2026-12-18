@@ -23,7 +23,16 @@ Tick=1/64s、固定4substep、h=1/256s。各bodyの更新順:
 2. `L += torque*h`。
 3. Sphereは `omega=L*Iinv`。Boxは `omega=R * (IbodyInv * (R^T * L))`（括弧順固定、Diagonal Transform）。
 4. `q = Canonicalize(Normalize(q + ([omega,0]*q)*(h/2)))`。毎substep正規化。
-5. 範囲とunit/canonicalを検証。速度component±32、位置component±1024、L component±4096、nearest raw omega length≤16。入力force/torque各component±128、impulse各component±32、world offset各component±16。超過は旧State保持で拒否。全範囲で長期安定性や物理精度を保証したとは扱わない。
+5. 範囲とunit/canonicalを検証。速度component±32、位置component±1024、L component±4096、nearest raw omega length≤16。入力force/torque各component±128、impulse各component±32、world offset各component±16。以下の J11b で規定する内部の角速度を除き、超過は旧State保持で拒否。全範囲で長期安定性や物理精度を保証したとは扱わない。
+
+## J11b
+
+2026-12-18 ユーザー決定。FreeRigidBodyWorld、RigidContactWorld、RigidDynamicsWorld とその形状経路に適用する。BatchedRigidWorld は従来の再試行・拒否を維持する。
+
+- 作者の状態設置・定義変更・外部 Impulse は入口で検査する。トルクも外部 Impulse 適用後の状態から接触や Joint を含めず同じ 4 substep で検査する。入力だけで角速度 16 rad/s を超えれば `RIGID_ANGULAR_SPEED` で拒否する。
+- 接触・摩擦・Joint は未公開の速度反復を終えてから、積分はトルク適用後と姿勢更新後に、上限を超えた角速度だけを切り詰める。姿勢補正で逆慣性が変わる場合も検査する。形状付き world では上限違反を生む warm の行を従来どおり破棄し、両端を元に戻して蓄積ゼロから解く。各演算の overflow、速度・角運動量成分、残差の検査は維持する。
+- Q32.32 の上限を M = 16 × 2³²、角速度 raw の二乗和を n とする。既存の最近整数判定 n ≤ M² + M なら変更しない。超過時は L の全成分に共通の比 M / ceil(√n) を掛けてゼロ方向に整数化する。実際の逆慣性で再計算し、丸めで超える場合は元の L に対して分子を 1、2、4、… raw 減らして再検査する。切り詰め時は角運動量・回転エネルギーの保存を保証しない。
+- `LastStatistics` は直近の成功 tick のみ。AngularClampedBodyCount は異なる BodyId 数、AngularClampCount は延べ回数、MaximumPreClampAngularSpeedRaw は切り詰め前の最大 raw（未発生は 0）。拒否時は旧値保持。Save に含めず、Load・Restore 成功直後はゼロ。保存形式・版・契約 ID は維持する。
 
 ## Snapshot
 

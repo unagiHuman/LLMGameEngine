@@ -66,6 +66,7 @@ public sealed partial class RigidContactWorld
             || !_bodies.Select(FixedDefinition).SequenceEqual(candidate._bodies.Select(FixedDefinition)))
             throw new RigidBodyException("CONTACT_SNAPSHOT_TOPOLOGY");
         _bodies = candidate._bodies; Tick = candidate.Tick;
+        LastStatistics = default;
     }
     private static (RigidBodyDefinition Definition, bool IsStatic, PhysicsVector3 Position, PhysicsQuaternion Orientation) FixedDefinition(ContactBody b) =>
         (b.State.Definition, b.IsStatic, b.IsStatic ? b.State.Position : default, b.IsStatic ? b.State.Orientation : default);

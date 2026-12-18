@@ -189,17 +189,52 @@ internal sealed class RigidSpatialIndex
         var box = state.Fat[ids[start]];
         for (int i = 1; i < length; i++) box = Union(box, state.Fat[ids[start + i]]);
         int axis = LongestAxis(box);
-        Array.Sort(ids, start, length, Comparer<int>.Create((a, b) =>
-        {
-            int comparison = Center(state.Fat[a], axis).CompareTo(Center(state.Fat[b], axis));
-            return comparison != 0 ? comparison : state.Witnesses[a].Definition.Id.CompareTo(state.Witnesses[b].Definition.Id);
-        }));
         int half = length / 2;
+        Partition(state, ids.AsSpan(start, length), axis, half);
         int left = BuildNode(state, ids, start, half, slot, nodes, leaves, ref next);
         int right = BuildNode(state, ids, start + half, length - half, slot, nodes, leaves, ref next);
         nodes[slot] = new() { Box = Union(nodes[left].Box, nodes[right].Box), Parent = parent, Left = left, Right = right, Body = -1 };
         return slot;
     }
+    // The two child sets (not their internal order) determine this node.
+    // Center plus unique ID is a total order, so selecting the same median
+    // gives exactly the old recursive tree, including coincident centers.
+    private static void Partition(State state, Span<int> ids, int axis, int middle)
+    {
+        int budget = 2 * System.Numerics.BitOperations.Log2((uint)ids.Length);
+        while (ids.Length > 1)
+        {
+            if (budget-- == 0)
+            {
+                ids.Sort(new CenterComparer(state, axis));
+                return;
+            }
+            int pivot = ids[ids.Length / 2];
+            int first = 0, last = ids.Length - 1;
+            var order = new CenterComparer(state, axis);
+            while (first <= last)
+            {
+                while (order.Compare(ids[first], pivot) < 0) first++;
+                while (order.Compare(ids[last], pivot) > 0) last--;
+                if (first > last) break;
+                (ids[first], ids[last]) = (ids[last], ids[first]);
+                first++; last--;
+            }
+            if (middle >= last + 1 && middle <= first) return;
+            if (middle < last + 1) ids = ids[..(last + 1)];
+            else { ids = ids[first..]; middle -= first; }
+        }
+    }
+
+    private readonly struct CenterComparer(State state, int axis) : IComparer<int>
+    {
+        public int Compare(int a, int b)
+        {
+            int order = Center(state.Fat[a], axis).CompareTo(Center(state.Fat[b], axis));
+            return order != 0 ? order : state.Witnesses[a].Definition.Id.CompareTo(state.Witnesses[b].Definition.Id);
+        }
+    }
+
     private static void Refit(Tree tree, int leaf, PhysicsAabb bounds)
     {
         tree.Nodes[leaf].Box = bounds; int parent = tree.Nodes[leaf].Parent;
@@ -234,5 +269,8 @@ internal sealed class RigidSpatialIndex
 
 public sealed partial class RigidDynamicsWorld
 {
-    private RigidSpatialIndex _physicalBodyIndex = new();
+    // Only ContactsForAcceptedTopology uses this index. Its input has
+    // already passed current canonical body validation before every Sync.
+    private RigidSpatialIndex _physicalBodyIndex = new(static body => body.Geometry is null
+        ? RigidCollision.BoundsValidated(body.State) : RigidShapeCollision.Bounds(body));
 }

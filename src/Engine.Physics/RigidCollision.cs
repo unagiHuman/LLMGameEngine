@@ -53,6 +53,11 @@ public static partial class RigidCollision
     {
         body = CanonicalBody(body);
         FreeRigidBodyWorld.Validate(body);
+        return BoundsValidated(body);
+    }
+
+    internal static PhysicsAabb BoundsValidated(FreeRigidBody body)
+    {
         PhysicsVector3 radius;
         if (body.Definition.Shape == RigidShape.Sphere)
             radius = new(body.Definition.Dimensions.XRaw, body.Definition.Dimensions.XRaw, body.Definition.Dimensions.XRaw);
@@ -114,6 +119,17 @@ public static partial class RigidCollision
             OffsetRaw = (Fix64.FromRaw(plane.OffsetRaw) / Fix64.FromRaw(authoredLength)).Raw
         };
         var normal = -plane.Normal;
+        // Identity box over an exact horizontal plane: bottom vertices
+        // 0,1,4,5 are already in feature order. Deep overlap (both faces)
+        // still uses the complete reducer.
+        if (body.Definition.Shape == RigidShape.Box && body.Orientation == PhysicsQuaternion.Identity &&
+            plane.Normal == PhysicsVector3.UnitY && body.Definition.Dimensions is { XRaw: > 0, YRaw: > 0, ZRaw: > 0 } d)
+        {
+            long bottom = checked(body.Position.YRaw - d.YRaw - plane.OffsetRaw);
+            if (bottom > marginRaw) return [];
+            if (checked(body.Position.YRaw + d.YRaw - plane.OffsetRaw) > marginRaw)
+                return HorizontalFace(body.Definition.Id, plane.Id, MakeBox(body), 0, PlaneFeature, normal, bottom);
+        }
         var candidates = new List<RigidContact>(8);
         if (body.Definition.Shape == RigidShape.Sphere)
         {
@@ -216,7 +232,10 @@ public static partial class RigidCollision
         var best = new SatResult(-1, PhysicsVector3.Zero, long.MinValue);
         // Strictly greater signed gap replaces the winner. Exact ties retain
         // A X/Y/Z, B X/Y/Z, then AXxBX, AXxBY ... AZxBZ in this order.
-        for (int index = 0; index < 15; index++)
+        // For two identity frames all later axes either vanish or repeat
+        // the first three after canonicalization. Strict ties keep A's axis.
+        int axisCount = a.Body.Orientation == PhysicsQuaternion.Identity && b.Body.Orientation == PhysicsQuaternion.Identity ? 3 : 15;
+        for (int index = 0; index < axisCount; index++)
         {
             PhysicsVector3 axis;
             if (index < 3) axis = Normalize(a.Axis(index));
@@ -243,6 +262,26 @@ public static partial class RigidCollision
         return PhysicsMath.RoundProductSum(sum);
     }
 
+    // The unclipped incident rectangle contributes four distinct corners.
+    // Preserve the ordinary vertex masks, midpoint rounding and sort keys.
+    private static RigidContact[] HorizontalFace(uint a, uint b, Box incident, int faceBits, ulong feature,
+        PhysicsVector3 normal, long gap, bool boundaryX = false, bool boundaryZ = false)
+    {
+        var result = new RigidContact[4];
+        for (int i = 0; i < 4; i++)
+        {
+            int bits = faceBits | (i & 1) | ((i & 2) << 1);
+            var vertex = incident.Vertex(bits);
+            ulong key = feature == PlaneFeature ? feature | (uint)bits : feature | (1UL << (bits + 8));
+            // Clip retains provenance for a corner exactly on a side.
+            if (boundaryX) key |= 1UL << (bits & 1);
+            if (boundaryZ) key |= 1UL << (2 + (bits >> 2));
+            var other = vertex - (feature == PlaneFeature ? -normal : normal) * Fix64.FromRaw(gap);
+            result[i] = Contact(a, b, key, vertex, other, normal, gap);
+        }
+        return result;
+    }
+
     private static RigidContact[] FaceContacts(Box a, Box b, SatResult sat, long marginRaw)
     {
         bool referenceA = sat.AxisIndex < 3;
@@ -263,6 +302,15 @@ public static partial class RigidCollision
         int incidentFace = incidentAxis * 2 + (incidentSign > 0 ? 1 : 0);
         var tangent = OtherAxes(incidentAxis);
         int faceBits = incidentSign > 0 ? 1 << incidentAxis : 0;
+        if (sat.AxisIndex == 1 && a.Body.Orientation == PhysicsQuaternion.Identity &&
+            b.Body.Orientation == PhysicsQuaternion.Identity &&
+            a.Body.Position.XRaw == b.Body.Position.XRaw && a.Body.Position.ZRaw == b.Body.Position.ZRaw &&
+            b.Extent(0) > 0 && b.Extent(2) > 0 && b.Extent(0) <= a.Extent(0) && b.Extent(2) <= a.Extent(2))
+        {
+            ulong feature = FaceFeature | (1UL << 32) | (ulong)referenceFace << 24 | (ulong)incidentFace << 20;
+            return HorizontalFace(a.Body.Definition.Id, b.Body.Definition.Id, b, faceBits, feature, sat.Normal, sat.GapRaw,
+                b.Extent(0) == a.Extent(0), b.Extent(2) == a.Extent(2));
+        }
         int[] corners = [faceBits, faceBits | 1 << tangent.First, faceBits | 1 << tangent.First | 1 << tangent.Second, faceBits | 1 << tangent.Second];
         var polygon = new List<ClipVertex>(8);
         foreach (int bits in corners) polygon.Add(new(incident.Vertex(bits), (byte)(1 << bits), 0));

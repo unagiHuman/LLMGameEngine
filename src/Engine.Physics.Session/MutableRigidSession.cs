@@ -257,6 +257,13 @@ public sealed partial class MutableRigidSession
         IEnumerable<BodyImpulse>? impulses = null, IEnumerable<EcsSystemInvocation>? systems = null)
         => StepCore(wrenches, impulses, systems, null, captureFullResult: false,
             (dynamics, ecs, _, events) => new MutableRigidStepChangesResult(dynamics, ecs.ChangesFromAccepted(_ecs), events));
+    /// <summary>One atomic StepChanges with RigidDynamicsWorld.StepWithBoxFaces.
+    /// This per-tick solver selection must also be supplied on replay.</summary>
+    public MutableRigidStepChangesResult StepChangesWithBoxFaces()
+        => StepCore(null, null, null, null, captureFullResult: false,
+            (dynamics, ecs, _, events) => new MutableRigidStepChangesResult(dynamics, ecs.ChangesFromAccepted(_ecs), events),
+            boxFaces: true);
+
     public MutableRigidStepChangesResult StepChangesJobs(JobScheduler scheduler, IEnumerable<BodyWrench>? wrenches = null,
         IEnumerable<BodyImpulse>? impulses = null, IEnumerable<EcsSystemInvocation>? systems = null)
     {
@@ -271,22 +278,41 @@ public sealed partial class MutableRigidSession
             (dynamics, _, result, events) => new MutableRigidStepResult(dynamics, result!, events));
     private TResult StepCore<TResult>(IEnumerable<BodyWrench>? wrenches,
         IEnumerable<BodyImpulse>? impulses, IEnumerable<EcsSystemInvocation>? systems, JobScheduler? scheduler,
-        bool captureFullResult, Func<DynamicsStepResult, EcsWorld, EcsStepResult?, MutableRigidTopologyEvent[], TResult> captureResult)
+        bool captureFullResult, Func<DynamicsStepResult, EcsWorld, EcsStepResult?, MutableRigidTopologyEvent[], TResult> captureResult, bool boxFaces = false)
     {
         Outside(); _busy = true;
         try
         {
+            var sample = RigidCostSample.Current;
+            long start = sample?.Start() ?? 0;
             var ecs = _ecs.Fork(); var physics = _physics.Fork();
             var jointLifetimes = new Dictionary<uint, ulong>(_jointLifetimes); ulong nextJointGeneration = _nextJointGeneration;
             var structural = new List<MutableRigidTopologyEvent>();
             ApplyPending(ref ecs, ref physics, structural, jointLifetimes, ref nextJointGeneration);
-            var dynamics = scheduler is null ? physics.Step(wrenches, impulses) : physics.StepJobs(scheduler, wrenches, impulses);
+            if (sample is not null)
+            {
+                sample.Mark(start, ref sample.Topology);
+                physics.EnableStepTiming();
+            }
+            var dynamics = boxFaces ? physics.StepWithBoxFaces()
+                : scheduler is null ? physics.Step(wrenches, impulses) : physics.StepJobs(scheduler, wrenches, impulses);
+            if (sample is not null)
+            {
+                sample.Physics = physics.LastStepTiming;
+                physics.EnableStepTiming(false);
+                start = sample.Start();
+            }
             var mirror = MirrorPoses(ecs, physics);
             EcsStepResult? result = null;
             if (captureFullResult) result = scheduler is null ? ecs.Step(systems) : ecs.StepJobs(scheduler, systems);
             else _ = ecs.StepWithoutResultCapture(systems, scheduler);
-            Validate(ecs, physics, mirror); _ = ValidateSnapshotSizeCandidate(ecs, physics, [], jointLifetimes, nextJointGeneration);
+            if (sample is not null) start = sample.Mark(start, ref sample.Mirror);
+            Validate(ecs, physics, mirror);
+            if (sample is not null) start = sample.Mark(start, ref sample.Validation);
+            _ = ValidateSnapshotSizeCandidate(ecs, physics, [], jointLifetimes, nextJointGeneration);
+            if (sample is not null) start = sample.Mark(start, ref sample.Size);
             var accepted = captureResult(dynamics, ecs, result, structural.ToArray());
+            if (sample is not null) sample.Mark(start, ref sample.Capture);
             _ecs = ecs; _physics = physics; _pending = []; _jointLifetimes = jointLifetimes; _nextJointGeneration = nextJointGeneration; return accepted;
         }
         finally { _busy = false; }
@@ -319,11 +345,13 @@ public sealed partial class MutableRigidSession
         if (physics.ContinuousBodies.Length != 0 || physics.KinematicProfile
             || physics.SleepConfiguration is not null || physics.Meshes.Length != 0
             || bodies.Any(body => !InitialCreationPrimitive(body))
-            || physics.Tick != 0 && !CanBatchPrimitiveBoundary(physics, bodies)) return false;
+            || physics.Tick != 0 && !CanBatchPrimitiveBoundary(physics, bodies, adding: true)) return false;
         var additions = new BodyTopologyAddition[end - begin];
         for (int i = begin; i < end; i++)
         {
             additions[i - begin] = BodyAddition(_pending[i]);
+            if (physics.Tick != 0 && (additions[i - begin].Body.Geometry is not null || additions[i - begin].Filter is not null)
+                && physics.ContactCache.Length != 0) return false;
             if (additions[i - begin].Continuous || additions[i - begin].Body.IsKinematic
                 || !InitialCreationPrimitive(additions[i - begin].Body)
                 || physics.Tick != 0 && additions[i - begin].Filter is { IsTrigger: true }) return false;
@@ -333,7 +361,7 @@ public sealed partial class MutableRigidSession
             // Add-only capacity is monotonic. WithBodyChanges rejects all BodyId
             // conflicts; CreateEntities checks UUID/reference lifetime in order.
             // Their candidates remain private until both complete checks pass.
-            var changed = physics.WithBodyChanges(additions, []);
+            var changed = physics.WithSessionBodyChanges(additions, []);
             if (changed.TriggerEvents.Length != 0) return false;
             var mirror = new PhysicsMirror(changed.World);
             var entities = Enumerable.Range(begin, end - begin).Select(i => RootEntity(_pending[i].Ecs.Entity!.Id,
@@ -368,7 +396,7 @@ public sealed partial class MutableRigidSession
             }
             // Both trials remain private. Any duplicate, stale generation, last
             // Body removal or later error returns to the original FIFO boundaries.
-            var changed = physics.WithBodyChanges([], removed);
+            var changed = physics.WithSessionBodyChanges([], removed);
             if (changed.TriggerEvents.Length != 0) return false;
             var trialEcs = ecs.Fork(); trialEcs.DestroyEntities(handles);
             ecs = trialEcs; physics = changed.World; return true;
@@ -376,10 +404,15 @@ public sealed partial class MutableRigidSession
         catch (Exception failure) when (failure is EcsException or RigidBodyException or ArithmeticException)
         { return false; }
     }
-    private static bool CanBatchPrimitiveBoundary(RigidDynamicsWorld physics, ContactBody[] bodies)
+    private static bool CanBatchPrimitiveBoundary(RigidDynamicsWorld physics, ContactBody[] bodies, bool adding = false)
         => physics.ScaleProfileEnabled && physics.ContinuousBodies.Length == 0 && !physics.KinematicProfile
             && physics.PendingKinematicTargets.Length == 0 && physics.SleepConfiguration is null && physics.Meshes.Length == 0
-            && physics.Joints.Length == 0 && physics.JointStates.Length == 0 && physics.ContactCache.Length == 0
+            && physics.Joints.Length == 0 && physics.JointStates.Length == 0
+            // Adding a new ID cannot remove or modify a surviving pair's
+            // contact feature in this flat unfiltered world. Counts only
+            // grow; a failed trial still takes the original FIFO path.
+            && (physics.ContactCache.Length == 0 || adding && physics.LargeScaleProfileEnabled &&
+                physics.CollisionConfiguration is null && !physics.MaterialProfileEnabled && bodies.All(b => b.Geometry is null))
             && physics.TriggerPairs.Length == 0 && !physics.ContactManifoldCcdProfile && !physics.StabilizationV19Enabled
             && physics.CollisionConfiguration?.Filters.Any(filter => filter.IsTrigger) != true
             && bodies.All(InitialCreationPrimitive);

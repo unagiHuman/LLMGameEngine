@@ -8,6 +8,8 @@ Managed C#、既存Q32.32/checked/RNE、world角momentum所有、local→world q
 
 最大64body、16plane、64joint。bodyのmass/寸法/位置/速度/L/omegaとforce/torque/impulseは旧回転範囲を維持。gravity成分±16、restitution[0,1]、共有摩擦係数mu[0,2]。staticはinverse mass/inertia0でv/L0。Body/Plane共有ID、Joint独立非zeroID。接触depth最大1/2m、slop1/4096m、残差1/2048m。Joint最終anchor/axis残差各1/1024（m/軸の距離）を超えたTickは拒否。最大各constraint accumulator成分/normal512Ns、warm contact最大8192点。極端な組み合わせ全域の安定性を保証せず、決まったbounds/residual拒否を返す。
 
+2026-12-18 ユーザー決定（J11b）。作者入力だけで 16 rad/s を超える場合は入口で拒否する。solver・積分の結果は [回転 v0](physics-rotation-v0.md#j11b) に従って 16 rad/s 以内に切り詰める。
+
 ## 摩擦と永続接触
 
 normal方向A→B、共有world接触点。相対速度にomega cross rを含める。normal lambda>=0。接線basisはnormalの絶対成分が最小のX/Y/Z（同値はこの順）からcrossをmax成分rescaleしてunitにし、第2軸n cross t1。2×2接線有効質量を解き、**蓄積**world接線Impulseを長さmu*normal lambdaの円へ射影する（丸め余裕64raw）。反対向きJとr cross Jを両bodyへ適用。static/kineticの係数は共有1値で、rolling/torsional摩擦は未対応。

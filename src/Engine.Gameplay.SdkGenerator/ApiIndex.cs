@@ -356,7 +356,7 @@ internal static class ApiIndex
             "Smoke keys a..z, 0..9, space/enter/escape/left/up/right/down; GameWindow adds shift/control/alt/tab. Match InputActionBinding.Control; key-* and f1..f24 unsupported by smoke."),
         new(["Engine.Physics.RigidGeometry","Engine.Physics.RigidDynamicsWorld","Engine.Gameplay.Scene.PrimitivePhysics"],
             ["SHAPE_DIMENSIONS","RIGID_ANGULAR_SPEED","BODY_STATE_WORLD_PROFILE_UNSUPPORTED"], "docs/getting-started.md#shape-creation-preflight-order",
-            "ValidatePrimitiveDimensions before shape/mesh; ValidateBodyDimensions before Primitive CreateBody; ValidateBody after body creation; ValidateConfiguration before World adoption."),
+            "ValidatePrimitiveDimensions before shape/mesh; ValidateBodyDimensions before Primitive CreateBody; ValidateBody after body creation; ValidateConfiguration before World adoption. 2026-12-18: authored angular speed above 16 rad/s is rejected at entry. Solver results clamp to 16 rad/s. Inspect RigidDynamicsWorld.LastStatistics."),
         new(["Engine.Assets.TextCookOptions","Engine.Assets.WindowsTextRasterizer","Engine.Assets.TextFitAdvice","Engine.Gameplay.Scene.UiDocument"],
             ["TEXT_OPTIONS","TEXT_LAYOUT_OVERFLOW"], "docs/text-input-preflight.md",
             "Canvas at most 1024x1024. Validate, Measure, explicit FitWithCanvasAdvice, then Cook. On minimum-font failure inspect RequiredCanvasWidth/Height; adopt SuggestedCanvasOptions only after viewport checks. Example: examples/small-text/README.md. UiDocument uses AddImage/AddButton and Layout, with text as a texture."),

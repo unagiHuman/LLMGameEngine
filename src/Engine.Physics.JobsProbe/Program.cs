@@ -218,19 +218,32 @@ internal static class Program
     private static void Vector(BinaryWriter writer, PhysicsVector3 v) { writer.Write(v.XRaw); writer.Write(v.YRaw); writer.Write(v.ZRaw); }
 
 #if !JOBS_BASELINE
-    private static RigidDynamicsWorld Failing() => new(
+    private static RigidDynamicsWorld Impact(bool overflow) => new(
         [Legacy(1, RigidShape.Sphere, new(S / 2, 0, 0), new(10 * S, 0, 0), PhysicsVector3.UnitX),
          Legacy(2, RigidShape.Sphere, new(S / 2, 0, 0), new(11 * S, 0, 0), -PhysicsVector3.UnitX),
-         Legacy(3, RigidShape.Box, new(S / 8, S / 8, S / 8), default, mass: 16 * S),
-         Legacy(4, RigidShape.Sphere, new(S / 8, 0, 0), new(S / 4, S / 16, 0), new(-32 * S, 0, 0))], settings: new(default, S));
+         Legacy(3, RigidShape.Box, new(S / 8, S / 8, S / 8), default, overflow ? new(8 * S, 0, 0) : default, mass: 16 * S),
+         Legacy(4, RigidShape.Sphere, new(S / 8, 0, 0), new(S / 4, overflow ? 0 : S / 16, 0), new(-32 * S, 0, 0))], settings: new(default, S));
     private static string Fail(Action action)
     { try { action(); } catch (RigidBodyException error) { return error.Code; } throw new InvalidOperationException("Expected physics rejection."); }
     private static void WorkerFailure()
     {
-        var serial = Failing(); byte[] initial = serial.Save(); string expected = Fail(() => serial.Step());
+        // J11b: the original off-centre collision now completes on both paths.
+        using var scheduler = new JobScheduler(4);
+        var limited = Impact(false); var parallel = RigidDynamicsWorld.Load(limited.Save());
+        var serialHit = limited.Step(); var jobHit = parallel.StepJobs(scheduler);
+        Check("worker-angular-solver-limited", limited.LastStatistics.AngularClampCount > 0 &&
+            limited.LastStatistics.MaximumPreClampAngularSpeedRaw > 16 * S &&
+            limited.LastStatistics.AngularClampedBodyCount > 0 && parallel.LastStatistics == limited.LastStatistics &&
+            parallel.Bodies.All(b => RigidContactSolver.AngularVelocity(b).LengthRaw() <= 16 * S));
+        Same("worker-angular-state", limited.Save(), parallel.Save());
+        Same("worker-angular-events", Events(serialHit), Events(jobHit));
+
+        // Keep real worker failure, drain and recovery coverage with a head-on
+        // elastic collision exceeding the unchanged linear velocity bound.
+        var serial = Impact(true); byte[] initial = serial.Save(); string expected = Fail(() => serial.Step());
         Same("worker-failure-serial-state-held", initial, serial.Save());
-        Check("worker-failure-real-solver-rejection", expected == "RIGID_ANGULAR_SPEED");
-        using var scheduler = new JobScheduler(4); var candidate = RigidDynamicsWorld.Load(initial);
+        Check("worker-failure-real-solver-rejection", expected == "RIGID_BOUNDS");
+        var candidate = RigidDynamicsWorld.Load(initial);
         Check("worker-failure-original-diagnostic", Fail(() => candidate.StepJobs(scheduler)) == expected);
         Same("worker-failure-complete-world-held", initial, candidate.Save());
         Check("worker-failure-last-success-statistics-held", candidate.LastSolverJobStatistics == default);

@@ -100,6 +100,8 @@ public sealed class FreeRigidBodyWorld
             .Transform(rotation.Transpose().Transform(body.AngularMomentum)));
     }
 
+    public RigidStepStatistics LastStatistics { get; private set; }
+
     public void Step(IEnumerable<BodyWrench>? wrenches = null, IEnumerable<BodyImpulse>? impulses = null)
     {
         if (Tick == long.MaxValue) throw new RigidBodyException("RIGID_TICK");
@@ -132,6 +134,8 @@ public sealed class FreeRigidBodyWorld
             };
             Validate(b); candidate[index] = b;
         }
+        var clamps = new AngularClampTracker();
+        foreach (var input in forces) RigidAngularLimit.ValidateTorque(new(candidate[Index(input.BodyId)]), input.Torque);
         int forceIndex = 0;
         for (int i = 0; i < candidate.Length; i++)
         {
@@ -141,11 +145,11 @@ public sealed class FreeRigidBodyWorld
             var acceleration = force / Fix64.FromRaw(b.Definition.MassRaw);
             for (int substep = 0; substep < 4; substep++)
             {
-                b = AdvanceSubstep(b, acceleration, torque);
+                b = AdvanceSubstep(b, acceleration, torque, clamps);
             }
             candidate[i] = b;
         }
-        _bodies = candidate; Tick++;
+        _bodies = candidate; Tick++; LastStatistics = clamps.Result;
     }
 
     private int Index(uint id)
@@ -161,7 +165,7 @@ public sealed class FreeRigidBodyWorld
     }
 
     internal static RigidBodyException AngularSpeedError(FreeRigidBody body, PhysicsVector3 omega, string profile) =>
-        new("RIGID_ANGULAR_SPEED", $"body={body.Definition.Id}; actualRaw={omega.LengthRaw()}; maximumRaw={16 * S}; maximum=16 rad/s; omegaRaw=({omega.XRaw},{omega.YRaw},{omega.ZRaw}); profile={profile}; reduce momentum or choose supported mass/geometry, not a higher limit");
+        new("RIGID_ANGULAR_SPEED", $"body={body.Definition.Id}; actualRaw={omega.LengthRaw()}; maximumRaw={16 * S}; maximum=16 rad/s; omegaRaw=({omega.XRaw},{omega.YRaw},{omega.ZRaw}); profile={profile}; authored input exceeds the angular speed limit; reduce input momentum, offset or torque");
 
     private static void ValidateDefinition(RigidBodyDefinition d)
     {
@@ -180,16 +184,27 @@ public sealed class FreeRigidBodyWorld
     internal static void Validate(FreeRigidBody b, bool validateAngularSpeed = true)
     {
         ValidateDefinition(b.Definition); Bound(b.Position, 1024 * S); Bound(b.Velocity, 32 * S); Bound(b.AngularMomentum, 4096 * S);
+        PhysicsMatrix3 rotation;
         try
         {
-            _ = b.Orientation.ToMatrix3();
+            rotation = b.Orientation.ToMatrix3();
             if (b.Orientation != b.Orientation.Canonicalize()) throw new RigidBodyException("RIGID_ORIENTATION");
         }
         catch (ArgumentException) { throw new RigidBodyException("RIGID_ORIENTATION"); }
-        if (validateAngularSpeed && AngularVelocity(b).LengthRaw() > 16 * S) throw AngularSpeedError(b, AngularVelocity(b), "free-rigid");
+        if (!validateAngularSpeed || b.AngularMomentum == default) return;
+        // The accepted definition guarantees strictly positive principal
+        // inertias. Reuse the validated matrix and preserve both roundings.
+        var inverse = BodyInverseInertia(b.Definition);
+        var omega = b.Definition.Shape == RigidShape.Sphere
+            ? b.AngularMomentum * Fix64.FromRaw(inverse.XRaw)
+            : rotation.Transform(PhysicsMatrix3.Diagonal(inverse.XRaw, inverse.YRaw, inverse.ZRaw)
+                .Transform(rotation.Transpose().Transform(b.AngularMomentum)));
+        // Nearest integer sqrt(n) <= L iff n <= L^2 + L. Keep the
+        // original failing length calculation (including its overflow).
+        if (RigidAngularLimit.Exceeds(omega)) throw AngularSpeedError(b, omega, "free-rigid");
     }
 
-    internal static FreeRigidBody AdvanceSubstep(FreeRigidBody b, PhysicsVector3 acceleration, PhysicsVector3 torque)
+    internal static FreeRigidBody AdvanceSubstep(FreeRigidBody b, PhysicsVector3 acceleration, PhysicsVector3 torque, AngularClampTracker clamps)
     {
         b = b with
         {
@@ -197,12 +212,13 @@ public sealed class FreeRigidBodyWorld
             Velocity = b.Velocity + acceleration * H,
             AngularMomentum = b.AngularMomentum + torque * H
         };
+        b = RigidAngularLimit.Finish(new(b), clamps).State;
         var omega = AngularVelocity(b);
-        if (omega.LengthRaw() > 16 * S) throw AngularSpeedError(b, omega, "free-rigid-substep");
         var derivative = new PhysicsQuaternion(omega.XRaw, omega.YRaw, omega.ZRaw, 0) * b.Orientation;
         var q = b.Orientation + derivative * HalfH;
         if (!q.TryNormalize(out q)) throw new RigidBodyException("RIGID_ORIENTATION");
-        b = b with { Orientation = q.Canonicalize() }; Validate(b); return b;
+        b = RigidAngularLimit.Finish(new(b with { Orientation = q.Canonicalize() }), clamps).State;
+        Validate(b); return b;
     }
 
     public byte[] Save()
@@ -254,6 +270,7 @@ public sealed class FreeRigidBodyWorld
         if (!_bodies.Select(x => x.Definition).SequenceEqual(candidate._bodies.Select(x => x.Definition)))
             throw new RigidBodyException("RIGID_SNAPSHOT_TOPOLOGY");
         _bodies = candidate._bodies; Tick = candidate.Tick;
+        LastStatistics = default;
     }
     private static void WriteRaw(Span<byte> bytes, ref int offset, long value)
     { BinaryPrimitives.WriteInt64LittleEndian(bytes[offset..], value); offset += 8; }

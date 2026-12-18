@@ -564,7 +564,7 @@ internal static partial class RigidShapeJointProjection
                 if (!Certified()) continue;
                 var motion = Combine(responses, amounts, candidate.Length,workspace?.Combined);
                 CheckCoupledNullspace(motion, target);
-                Apply(candidate, motion, _poseGuard,workspace?.Next);
+                Apply(candidate, motion, _poseGuard,workspace?.Next, AngularClamps);
                 return preparedWithJobs;
             }
             // No pose has changed. The caller restores the whole pre-Joint

@@ -76,4 +76,8 @@
   <Target Name="CheckLockedWindowsSdk" BeforeTargets="LinkNative" Condition="'$(RuntimeIdentifier)' == 'win-x64' and '$(PublishAot)' == 'true'">
     <Error Condition="!Exists('$(_LockedWindowsSdkRoot)/um/x64/AdvAPI32.Lib') or !Exists('$(_LockedWindowsSdkRoot)/ucrt/x64/ucrt.lib')" Text="The pinned Windows SDK libraries must exist in the shared NuGet cache before NativeAOT publish." />
   </Target>
+  <!-- Historical comparisons overlay current diagnostics on older engines. -->
+  <PropertyGroup Condition="Exists('BoxFaceChecks.cs') and Exists('../Engine.Physics/RigidAngularLimit.cs')">
+    <DefineConstants>$(DefineConstants);BOX_FACE_CHECKS</DefineConstants>
+  </PropertyGroup>
 </Project>
