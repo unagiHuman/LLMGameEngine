@@ -10,7 +10,8 @@ namespace Samples.ThreeJs;
 // mean |diff| <= 1.0 level, pixels with a channel > 8 levels <= 0.5 %, > 32 levels <= 0.05 %. Exit 1 when a case is outside.
 // Cases: scene-env (spheres lit only by scene.environment), cubeuv (textureCubeUV over all directions and 6 roughnesses),
 // depth-start (a quad at depth 0.5 drawn into a target whose depth renderbuffer is never cleared: WebGL starts it at 1.0),
-// image (J16c: TextureLoader <img> textures, a JPEG and an RGBA PNG: sRGB, mipmaps, nearest, alpha blending, flipY true/false).
+// image (J16c: TextureLoader <img> textures, a JPEG and an RGBA PNG: sRGB, mipmaps, nearest, alpha blending, flipY true/false),
+// a2c (J16d: Material.alphaToCoverage into a 4x multisampled target).
 internal static class EnvLight
 {
     private const double MeanMax = 1.0, Over8Max = 0.005, Over32Max = 0.0005;

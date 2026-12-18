@@ -16,6 +16,9 @@
 //         Photoshop APP13 block whose odd-sized resource has no pad byte: Chrome shows it, WIC's metadata reader refused it)
 //         drawn by a RawShaderMaterial in GLSL ES 1.00 (no #version: attribute, varying, texture2D, gl_FragColor; as
 //         three's OutputPass) and by a MeshBasicMaterial. ready once all three have loaded
+//   ?stage=a2c              J16d: Material.alphaToCoverage (SAMPLE_ALPHA_TO_COVERAGE) into a 4x multisampled target (as fins in
+//         an EffectComposer target): a ShaderMaterial with alpha 0, 1/4 .. 1 in steps, a MeshBasicMaterial at opacity 0.5 over
+//         it, a turned quad at alpha 1 (multisampled edges); the resolved target shown texel by texel
 import * as THREE from 'three';
 
 const q = new URLSearchParams(location.search);
@@ -54,6 +57,20 @@ if (stage === 'rt') {
     renderer.setRenderTarget(rt); renderer.render(s, cam);
     renderer.setRenderTarget(null); renderer.autoClear = ac;
   };
+} else if (stage === 'a2c') {
+  const rt = new THREE.WebGLRenderTarget(W, H, {samples: 4});
+  envTex = rt.texture;
+  const s = new THREE.Scene(), cam = new THREE.OrthographicCamera(0, 1, 1, 0, -1, 1);
+  s.background = new THREE.Color(0x203048);
+  const stepsMat = new THREE.ShaderMaterial({alphaToCoverage: true,
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'varying vec2 vUv; void main(){ gl_FragColor = vec4(0.95, 0.55, 0.2, floor(vUv.x * 5.0) / 4.0); }'});
+  const a = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.3), stepsMat); a.position.set(0.5, 0.68, 0); s.add(a);
+  const b = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.55), new THREE.MeshBasicMaterial({color: 0x40c0ff, opacity: 0.5, alphaToCoverage: true}));
+  b.position.set(0.32, 0.45, 0.2); s.add(b);
+  const c = new THREE.Mesh(new THREE.PlaneGeometry(0.25, 0.25), new THREE.MeshBasicMaterial({color: 0xf0f0f0, alphaToCoverage: true}));
+  c.position.set(0.75, 0.25, 0.1); c.rotation.z = 0.4; s.add(c);
+  envTex.draw = () => { renderer.setRenderTarget(rt); renderer.render(s, cam); renderer.setRenderTarget(null); };
 } else if (stage === 'image') {
   envTex = {image: {width: 0, height: 0}};
 } else {
@@ -84,7 +101,7 @@ if (stage === 'scene') {
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(8, 3), new THREE.MeshStandardMaterial({color: 0xb0b0b0, roughness: 0.9}));
   floor.rotation.x = -Math.PI / 2; floor.position.y = -1.0; scene.add(floor);
   camera.position.set(0, 0.6, 5.2); camera.lookAt(0, -0.1, 0);
-} else if (stage === 'atlas' || stage === 'rt') {
+} else if (stage === 'atlas' || stage === 'rt' || stage === 'a2c') {
   const s = Number(q.get('scale') || 1);
   atlasU = {t: {value: envTex.isTexture ? envTex : null}, s: {value: s}};
   quad(new THREE.ShaderMaterial({uniforms: atlasU, vertexShader: 'void main(){ gl_Position = vec4(position.xy, 0.0, 1.0); }',

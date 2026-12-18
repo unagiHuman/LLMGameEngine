@@ -330,7 +330,7 @@ unsafe sealed partial class Executor {
         int blendBits = blend ? 1 | FI(srcRgb) << 1 | FI(dstRgb) << 5 | FI(srcA) << 9 | FI(dstA) << 13 | EI(eqRgb) << 17 | EI(eqA) << 20 : 0;
         int funcs = 0;
         int dr = (depthTest ? 1 : 0) | (depthMask ? 2 : 0) | (depthFunc & 7) << 2 | (cull ? (cullMode == 0x404 ? 1 : cullMode == 0x405 ? 2 : 3) : 0) << 5
-                 | (FrontFaceCw ? 0 : 1) << 7 | colorMask << 8 | (polyOffset ? 1 : 0) << 12;
+                 | (FrontFaceCw ? 0 : 1) << 7 | colorMask << 8 | (polyOffset ? 1 : 0) << 12 | (alphaToCoverage && renderSamples > 1 ? 1 : 0) << 13;
         var key = new PipeKey(p.Id, layout, blendBits, funcs, dr, (int)renderColorFmt, (int)renderDepthFmt, mode, renderSamples, renderFlip && p.FsFlip.Handle != 0 ? (int)renderExtent.Height : 0);
         if (pipelines.TryGetValue(key, out var pipe)) return pipe;
         var (bs, at) = layouts[layout];
@@ -352,7 +352,8 @@ unsafe sealed partial class Executor {
                 // GL window y == framebuffer y (no flip), so GL's CCW is Vulkan's clockwise; the flipped engine output inverts it.
                 FrontFace = FrontFaceCw ? FrontFace.Clockwise : FrontFace.CounterClockwise
             };
-            var msaa = new PipelineMultisampleStateCreateInfo { SType = StructureType.PipelineMultisampleStateCreateInfo, RasterizationSamples = (SampleCountFlags)renderSamples };
+            // GL: alpha to coverage only acts on a multisampled framebuffer (with one sample it has no effect).
+            var msaa = new PipelineMultisampleStateCreateInfo { SType = StructureType.PipelineMultisampleStateCreateInfo, RasterizationSamples = (SampleCountFlags)renderSamples, AlphaToCoverageEnable = alphaToCoverage && renderSamples > 1 };
             var ds = new PipelineDepthStencilStateCreateInfo { SType = StructureType.PipelineDepthStencilStateCreateInfo, DepthTestEnable = depthTest, DepthWriteEnable = depthTest && depthMask, DepthCompareOp = (CompareOp)(depthFunc - 0x200) };
             var cba = new PipelineColorBlendAttachmentState {
                 BlendEnable = blend, SrcColorBlendFactor = blend ? Factor(srcRgb) : BlendFactor.One, DstColorBlendFactor = blend ? Factor(dstRgb) : BlendFactor.Zero, ColorBlendOp = Eq(eqRgb),

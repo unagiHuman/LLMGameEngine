@@ -50,7 +50,7 @@ unsafe sealed partial class Executor : IDisposable {
     // GL state
     int arrayBuffer, otherBuffer; Vao vao; GlProgram program; int drawFb, readFb, boundRb;
     int activeUnit; readonly int[,] units = new int[32, 4]; // 0=2D 1=cube 2=3D 3=2DArray
-    bool blend, depthTest, cull, scissorTest, polyOffset, stencilTest;
+    bool blend, depthTest, cull, scissorTest, polyOffset, stencilTest, alphaToCoverage;
     int eqRgb = 0x8006, eqA = 0x8006, srcRgb = 1, dstRgb = 0, srcA = 1, dstA = 0, depthFunc = 0x201, cullMode = 0x405, frontFace = 0x901, colorMask = 15;
     bool depthMask = true; float polyFactor, polyUnits; readonly float[] blendColor = new float[4];
     int vx, vy, vw, vh, sx, sy, sw, sh; readonly float[] clearColor = new float[4]; float clearDepth = 1; int clearStencil;
@@ -226,6 +226,7 @@ unsafe sealed partial class Executor : IDisposable {
                     switch (cap) {
                         case 0x0BE2: blend = on; break; case 0x0B71: depthTest = on; break; case 0x0B44: cull = on; break;
                         case 0x0C11: scissorTest = on; break; case 0x8037: polyOffset = on; break;
+                        case 0x809E: alphaToCoverage = on; break; // SAMPLE_ALPHA_TO_COVERAGE (J16d: three's Material.alphaToCoverage)
                         case 0x0B90: stencilTest = on; if (on) Unsupported.Add("STENCIL_TEST"); break;
                         case 0x0BD0: break; // dither
                         default: if (on) Unsupported.Add("enable 0x" + cap.ToString("X")); break;
