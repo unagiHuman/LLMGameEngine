@@ -4,6 +4,7 @@
 import {page} from './page.js';
 import {environment} from './gl.js';
 import {png} from './png.js';
+import {installUi} from './ui.js';
 const host = globalThis.__host;
 const info = JSON.parse(host.info());
 const cfg = JSON.parse(globalThis.__gameConfig);
@@ -31,6 +32,19 @@ const pg = page({html: cfg.html, url: cfg.url, width: cfg.width, height: cfg.hei
   return env.gl;
 }});
 globalThis.__dom = pg;
+// The page's visible HTML through the engine UI (JsGameOptions.HtmlUi): C# takes the display list after each frame.
+let ui = null, notesShown = 0;
+if (cfg.ui) {
+  ui = installUi({document, win: globalThis, measure: globalThis.__uiMeasure, Element: globalThis.HTMLElement, Input: globalThis.HTMLInputElement, Select: globalThis.HTMLSelectElement});
+  pg.setUi(ui);
+}
+globalThis.uiTake = force => {
+  if (!ui) return null;
+  const json = ui.frame(force);
+  const notes = pg.notes();
+  for (; notesShown < notes.length; notesShown++) console.warn(notes[notesShown]);
+  return json;
+};
 globalThis.takeLogs = () => JSON.stringify(logs.splice(0));
 globalThis.errorCount = () => errors;
 globalThis.frame = (t, frame, base) => {

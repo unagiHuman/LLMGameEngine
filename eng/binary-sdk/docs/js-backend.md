@@ -19,15 +19,18 @@ game thread; its WebGL2 calls run on the engine's Vulkan device and draw the win
 ## C# entry: `Engine.Js.Game.JsGame.Run(args, JsGameOptions)`
 
 - `JsGameOptions`: `Title`, `Html` (default `src/index.html`), `Width`/`Height` (initial client size), `Setup` (before
-  each page load: `ctx.SetGlobal`, `ctx.ExposeEcs(bridge)`), `Tick` (fixed steps, `TicksPerSecond`), `BeforeFrame(ctx, alpha)`.
+  each page load: `ctx.SetGlobal`, `ctx.ExposeEcs(bridge)`), `Tick` (fixed steps, `TicksPerSecond`), `BeforeFrame(ctx, alpha)`,
+  `HtmlUi` (default true: draw the page's visible HTML, below).
 - Product command line: none (play) · `--capture out.png [--frames N] [--size WxH]` (hidden window, fixed time steps
-  t = frame × 1000/60, writes out.png and out.png.json) · `--self-test [--frames 120]` (fails on a load error, an
+  t = frame × 1000/60, writes out.png and out.png.json; the window image with the visible HTML when the page shows any,
+  else the canvas) · `--query "?a=1"` (`location.search`) · `--self-test [--frames 120]` (fails on a load error, an
   uncaught exception, `console.error` or no draw; prints `JS_GAME_SELF_TEST PASS`) · `--stats out.json [--seconds 10]` ·
   `--present-path rendererdevice|dxgiflip`.
 - The window's client size is the engine output (`WindowOutputSize.FollowClient`); `innerWidth`/`innerHeight` are the
   client size in CSS pixels and `devicePixelRatio` is the window's DPI / 96. The default present path is
   `RendererDevice`: `SeparateDevice` cannot follow the window and stops with `GPU_PRESENT_OUTPUT_RESIZE_UNSUPPORTED`.
-- Input: keys, pointer and wheel go to the page as DOM events (`keydown`, `pointerdown/move/up`, `wheel`). Esc does not close the window.
+- Input: keys, pointer and wheel go to the page as DOM events (`keydown`, `pointerdown/move/up`, `wheel`): the pointer
+  to the HTML element under it, else to the canvas. Esc does not close the window.
 
 ## Development reload
 
@@ -55,17 +58,41 @@ libnode (`Microsoft.JavaScript.LibNode.win-x64` 26.3.27, about 41 MB) and the na
 the SDK feed. The first build therefore needs the network (later builds use the NuGet cache). Products contain
 `libnode.dll` and run when copied elsewhere. Games of other templates never reference them.
 
+## Visible HTML (panels, info text, controls)
+
+The page's HTML is drawn by the engine UI over the canvas, from a CSS subset; text uses the engine UI font
+(Yu Gothic UI), not the CSS font-family.
+
+- Elements: div, span, p, a, button, `input` range / checkbox / radio / button, select, label, h1–h3, b, small, nav, br.
+- CSS from `<style>`, `style=""` and `element.style`: position static / relative / absolute / fixed, top / left / right /
+  bottom / inset, width / height (min / max), margin, padding, box-sizing, border, border-radius (one value),
+  background-color, `linear-gradient` (vertical / horizontal), color, font-size, font-weight, `font`, line-height,
+  display block / inline / inline-block / flex / none, `hidden`, opacity, visibility, pointer-events, text-align,
+  white-space, flex-direction / grow / shrink / basis, gap, align-items, justify-content, overflow (clip), z-index,
+  accent-color, `@media` width/height, `var()`. Selectors: tag, #id, .class, [attr], descendant, `>`, `:hover`,
+  `:active`, `:focus`, `:checked`, `:disabled`, `:first-child`, `:last-child`, `:not()`.
+- Pointer over a panel goes to that element (with `:hover`); elsewhere to the canvas. A press and release on the same
+  element fires `click`; button, range drag (`input`, then `change`), checkbox / radio, label → control, and select
+  (an engine-drawn option list; `input` + `change`) work. The pressed element takes the focus.
+- Outside the subset is named once in the log, not dropped silently: `warn: JS_UI_CSS_UNSUPPORTED <property>`
+  (e.g. transition, text-shadow, box-shadow, letter-spacing, grid), `JS_UI_SELECTOR_UNSUPPORTED` (`+`, `~`,
+  `::before`, other pseudo-classes: the rule is not used), `JS_UI_ELEMENT_UNSUPPORTED` (img, svg, video, table,
+  textarea, text inputs, a visible 2D canvas), `JS_UI_QUAD_LIMIT` (over 512 engine UI quads).
+- Silently different: text metrics and wrapping, vertical centering instead of baselines, no parent/child margin
+  collapsing, one stacking context, linear-light blending, what a browser paints before the WebGL2 canvas (html / body
+  backgrounds) is not drawn, no keyboard default actions (Space/Enter on buttons, Tab, arrow keys on range/select),
+  no text input. `JsGameOptions.HtmlUi = false` draws only the canvas and sends every pointer event to it.
+
 ## Browser surface
 
-Supported: HTML parsed into a DOM tree (no layout), events with capture/bubble, `requestAnimationFrame`, `innerWidth`,
+Supported: HTML parsed into a DOM tree, events with capture/bubble, `requestAnimationFrame`, `innerWidth`,
 `resize`, `location`, `console`, range/select form values, a Canvas 2D subset (paths, fill, stroke, text is not
 drawn), 2D canvases as textures, WebGL2 (three.js r174's use, multisampled renderbuffers, blit resolve).
-Stops with a named diagnostic: Canvas 2D outside the subset, `getComputedStyle`, compound selectors, a second WebGL2
+Stops with a named diagnostic: Canvas 2D outside the subset, compound selectors in `querySelector`, a second WebGL2
 canvas, image sources other than 2D canvases (no image/model loading yet), other `blitFramebuffer` forms.
-Silently different (full list: engine spec `js-backend-browser-surface-v1.md`): HTML/CSS is not drawn (panels are
-invisible), `:hover` is false and pointer events always go to the canvas, no default actions (button keys, Tab, scroll,
-select lists, range drag), no mouse/click events synthesized from pointers, Canvas 2D antialiasing differs, rAF time
-is the frame start.
+Silently different (full list: engine spec `js-backend-browser-surface-v1.md`): the visible HTML above, no
+mouse events and no `click` on the canvas synthesized from pointers, Canvas 2D antialiasing differs, rAF time is the
+frame start.
 
 The ECS bridge (`js-ecs`): C# writes three.js column-major matrices for each kind into shared memory; the page's
 `EcsBridge` places objects (`define(kind, {parent, create})`) or InstancedMeshes (`{instanced: true, geometry, material}`).

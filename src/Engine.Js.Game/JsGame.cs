@@ -31,6 +31,10 @@ public sealed class JsGameOptions
     /// <summary>Before each page frame, with the fraction of a tick since the last <see cref="Tick"/> (0..1).</summary>
     public Action<JsGameContext, double> BeforeFrame { get; init; }
     public int TicksPerSecond { get; init; } = 60;
+    /// <summary>Draw the page's visible HTML (panels, text, buttons, range, checkbox, select; the CSS subset of
+    /// docs/js-backend.md) with the engine UI over the canvas, and send pointer events to the element under the pointer.
+    /// false: only the canvas is drawn and every pointer event goes to the canvas.</summary>
+    public bool HtmlUi { get; init; } = true;
 }
 
 /// <summary>What the C# side of a JS game sees in its hooks.</summary>
@@ -71,7 +75,9 @@ public sealed class JsGameContext
 /// whose engine output follows the client size. Command line of the product:
 /// <list type="bullet">
 /// <item>(none): play.</item>
-/// <item><c>--capture out.png [--frames 60] [--size WxH]</c>: hidden window, fixed time steps, then the canvas as a PNG (and out.png.json).</item>
+/// <item><c>--capture out.png [--frames 60] [--size WxH]</c>: hidden window, fixed time steps, then the window image as a PNG
+/// (and out.png.json): the canvas, with the page's visible HTML over it when there is any.</item>
+/// <item><c>--query "?a=1"</c>: the page's location.search (and hash).</item>
 /// <item><c>--self-test [--frames 120]</c>: hidden; fails on a load error, an uncaught exception, console.error or no draw.</item>
 /// <item><c>--stats out.json [--seconds 10]</c>: shown, real time; frame intervals and the page's frame time.</item>
 /// <item><c>--dev &lt;gameDir&gt;</c>: play, and reload the page when a file under gameDir/src changes (dev-game.ps1).</item>
@@ -105,7 +111,7 @@ public sealed class JsGameException(string message) : Exception(message);
 
 internal sealed class JsGameArgs
 {
-    public string Capture, Stats, Dev;
+    public string Capture, Stats, Dev, Query = "";
     public bool SelfTest, Hidden;
     public int Frames = -1, Width, Height;
     public double Seconds = 10;
@@ -125,6 +131,7 @@ internal sealed class JsGameArgs
                 case "--frames": a.Frames = int.Parse(Next(ref i, "--frames"), CultureInfo.InvariantCulture); break;
                 case "--dev": a.Dev = Path.GetFullPath(Next(ref i, "--dev")); break;
                 case "--hidden": a.Hidden = true; break;
+                case "--query": a.Query = Next(ref i, "--query"); if (a.Query.Length > 0 && a.Query[0] is not ('?' or '#')) a.Query = "?" + a.Query; break;
                 case "--present-path":
                     {
                         string v = Next(ref i, "--present-path");
@@ -139,7 +146,7 @@ internal sealed class JsGameArgs
                             throw new ArgumentException("JS_GAME_ARGUMENT: --size WxH (at least 16x16)");
                         break;
                     }
-                default: throw new ArgumentException("JS_GAME_ARGUMENT: unknown " + args[i] + " (--capture, --self-test, --stats, --frames, --seconds, --size, --dev, --hidden, --present-path)");
+                default: throw new ArgumentException("JS_GAME_ARGUMENT: unknown " + args[i] + " (--capture, --self-test, --stats, --frames, --seconds, --size, --dev, --hidden, --present-path, --query)");
             }
         if ((a.Capture != null ? 1 : 0) + (a.SelfTest ? 1 : 0) + (a.Stats != null ? 1 : 0) + (a.Dev != null ? 1 : 0) > 1)
             throw new ArgumentException("JS_GAME_ARGUMENT: choose one of --capture, --self-test, --stats, --dev");
@@ -157,6 +164,10 @@ internal sealed class JsGameHost : IDisposable
     private readonly ForwardRenderer renderer;
     private readonly ForwardWindowPresenter presenter;
     private readonly RenderSceneFrame placeholder;
+    private RenderSceneFrame current;
+    private UiLayer uiLayer;
+    private readonly JsHtmlUi ui;
+    private bool uiForce;
     private readonly JsGameContext context = new();
     private readonly double dpr;
     private readonly Queue<Action> input = new();
@@ -178,7 +189,8 @@ internal sealed class JsGameHost : IDisposable
             new GameWindowOptions(title, w, h, visible) { Resizable = !args.Deterministic, DeviceSizedClient = true });
         dpr = args.Deterministic ? 1 : Math.Max(1, GetDpiForWindow(window.Handle) / 96.0);
         backend = new WebGl2Backend(new WebGl2BackendOptions { CanvasWidth = 300, CanvasHeight = 150, DrawsWholeFrame = true });
-        placeholder = Placeholder();
+        placeholder = current = Placeholder();
+        ui = new JsHtmlUi { Note = n => Console.Error.WriteLine("warn: " + n) };
         renderer = ForwardRenderer.CreateWindowRenderer(Shaders(), window.Width, window.Height, backend, args.PresentPath);
         presenter = renderer.CreateWindowPresenter(window.Handle, RenderPresentMode.Fifo, WindowOutputSize.FollowClient, 1);
         sizeRevision = window.SizeRevision;
@@ -226,7 +238,7 @@ internal sealed class JsGameHost : IDisposable
     private void Submit(WebGl2CommandFrame frame, bool wait)
     {
         if (frame != null) backend.Enqueue(frame);
-        presenter.BeginPresent(placeholder);
+        presenter.BeginPresent(current);
         if (wait) presenter.EndPresent();
     }
 
@@ -237,7 +249,8 @@ internal sealed class JsGameHost : IDisposable
         string page = File.ReadAllText(html);
         string config = JsonSerializer.Serialize(new JsGameConfig
         {
-            Html = page, Url = new Uri(html).AbsoluteUri, Width = CssWidth, Height = CssHeight, DevicePixelRatio = dpr, RealTime = !args.Deterministic,
+            Html = page, Url = new Uri(html).AbsoluteUri + args.Query, Width = CssWidth, Height = CssHeight, DevicePixelRatio = dpr, RealTime = !args.Deterministic,
+            Ui = options.HtmlUi,
         }, JsGameJson.Default.JsGameConfig);
         if (gen > 1) backend.BeginContext();
         var next = new JsWebGl2Host(backend, Submit, Path.Combine(root, "libnode.dll"), ringParts: 1, replacesPage: gen > 1);
@@ -248,6 +261,7 @@ internal sealed class JsGameHost : IDisposable
             next.Run(Path.Combine(root, "js", "engine", "game.js"), g =>
             {
                 g["__gameConfig"] = config;
+                if (options.HtmlUi) g["__uiMeasure"] = JSValue.CreateFunction("uiMeasure", a => JSValue.CreateStringUtf16(JsHtmlUi.Measure((string)a[0], a[1].GetValueDouble(), a[2].GetValueInt32())));
                 if (options.Setup is { } setup) { context.Enter(g); try { setup(context); } finally { context.Leave(); } }
             });
             PrintLogs(next);
@@ -285,6 +299,34 @@ internal sealed class JsGameHost : IDisposable
         }
     }
 
+    // The page's visible HTML (ui.js display list) as the engine UI layer over the canvas; kept while unchanged.
+    private void UpdateUi()
+    {
+        if (!options.HtmlUi) return;
+        string json = js.Call("uiTake", uiForce);
+        uiForce = false;
+        if (json == null) return;
+        var layer = ui.Build(json, (int)presenter.OutputExtent.Width, (int)presenter.OutputExtent.Height, dpr);
+        uiLayer = layer;
+        current = placeholder.WithOverlay(layer);
+    }
+
+    // One more page frame, presented with the engine's diagnostic readback: the window image (canvas and HTML).
+    private void CaptureWindow(string png, int frame, double timeMs)
+    {
+        var f = js.CallFrame("frame", timeMs, frame);
+        UpdateUi();
+        presenter.EndPresent();
+        backend.Enqueue(f);
+        presenter.Present(current, captureDiagnostic: true);
+        var rgba = presenter.CaptureDiagnosticRgba();
+        js.RunEventLoop();
+        context.Frame++;
+        PrintLogs(js);
+        Directory.CreateDirectory(Path.GetDirectoryName(png)!);
+        File.WriteAllBytes(png, Png.Encode(rgba, (int)presenter.OutputExtent.Width, (int)presenter.OutputExtent.Height));
+    }
+
     private int ErrorCount() => int.Parse(js.Call("errorCount"), CultureInfo.InvariantCulture);
 
     public int Run()
@@ -299,6 +341,7 @@ internal sealed class JsGameHost : IDisposable
         if (tick && options.Tick is { } t) { t(context); context.Tick++; }
         options.BeforeFrame?.Invoke(context, alpha);
         var f = js.CallFrame("frame", timeMs, frame);
+        UpdateUi();
         Submit(f, false);
         js.RunEventLoop();
         context.Frame++;
@@ -320,7 +363,9 @@ internal sealed class JsGameHost : IDisposable
     {
         int frames = args.Frames >= 0 ? args.Frames : 60;
         Deterministic(frames);
-        Submit(js.CallFrame("capture", args.Capture), false);
+        // A page with visible HTML: the window image of one more frame. Else the canvas (readPixels), as before.
+        if (uiLayer != null) CaptureWindow(args.Capture, frames, frames * 1000.0 / 60);
+        else Submit(js.CallFrame("capture", args.Capture), false);
         presenter.EndPresent();
         PrintLogs(js);
         File.WriteAllText(args.Capture + ".json", Summary(new() { ["mode"] = "capture", ["frames"] = frames, ["png"] = args.Capture }));
@@ -358,6 +403,7 @@ internal sealed class JsGameHost : IDisposable
             {
                 sizeRevision = window.SizeRevision;
                 presenter.Resize((uint)window.Width, (uint)window.Height);
+                uiForce = true;
                 Guard(() => js.Resize(CssWidth, CssHeight, dpr));
             }
             if (dev != null && dev.Changed(out var changed)) Reload(changed);
@@ -424,6 +470,7 @@ internal sealed class JsGameHost : IDisposable
         }
         var old = js; js = next;
         old.Dispose();
+        uiForce = true; current = placeholder; uiLayer = null;
         Guard(() => js.Resize(CssWidth, CssHeight, dpr));
         Console.WriteLine($"JS_GAME_RELOADED generation={generation} load={ms:F0} ms ({string.Join(", ", changed)})");
         dev.Report(true, generation, ms, null, changed);
@@ -434,7 +481,8 @@ internal sealed class JsGameHost : IDisposable
         presenter.EndPresent();
         try
         {
-            Submit(js.CallFrame("capture", request.Png), false);
+            if (uiLayer != null) CaptureWindow(request.Png, (int)context.Frame, 0);
+            else Submit(js.CallFrame("capture", request.Png), false);
             presenter.EndPresent();
             dev.CaptureDone(request, null, context.Frame, generation);
         }
@@ -486,6 +534,7 @@ internal sealed class JsGameConfig
     public int Height { get; set; }
     public double DevicePixelRatio { get; set; }
     public bool RealTime { get; set; }
+    public bool Ui { get; set; }
 }
 
 [System.Text.Json.Serialization.JsonSourceGenerationOptions(PropertyNamingPolicy = System.Text.Json.Serialization.JsonKnownNamingPolicy.CamelCase, WriteIndented = true)]

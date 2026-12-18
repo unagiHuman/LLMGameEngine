@@ -68,6 +68,13 @@
           "Silk.NET.Vulkan": "2.23.0"
         }
       },
+      "engine.assets": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Gameplay": "[1.0.0, )",
+          "Engine.Rendering": "[1.0.0, )"
+        }
+      },
       "engine.contracts": {
         "type": "Project"
       },

@@ -16,6 +16,7 @@
   </ItemGroup>
   <ItemGroup Condition="'$(EngineSdkLibraries)' == ''">
     <ProjectReference Include="../Engine.Platform.Windows/Engine.Platform.Windows.csproj" />
+    <ProjectReference Include="../Engine.Assets/Engine.Assets.csproj" />
   </ItemGroup>
   <!-- SDK build (eng/private/sdk-js.ps1): the engine DLLs come from the SDK's scene-window family, not from source. -->
   <PropertyGroup Condition="'$(EngineSdkLibraries)' != ''">

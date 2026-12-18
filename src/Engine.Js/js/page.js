@@ -43,7 +43,7 @@ function compile(selector) {
       if (p[0] === '#') return el.id === p.slice(1);
       if (p[0] === '.') return el.classList.contains(p.slice(1));
       if (p[0] === '[') { const [n, v] = p.slice(1, -1).split('='); return v === undefined ? el.hasAttribute(n) : el.getAttribute(n) === v.replace(/^["']|["']$/g, ''); }
-      if (p === ':hover') { el.ownerDocument._notes.add(':hover is always false (no layout, no pointer position over elements)'); return false; }
+      if (p === ':hover') { const h = el.ownerDocument._hover; if (h) return h(el); el.ownerDocument._notes.add(':hover is always false (no layout, no pointer position over elements)'); return false; }
       if (p[0] === ':') throw Error('selector ' + p + ' is not in the Engine.Js browser surface');
       return el.localName === p.toLowerCase();
     });
@@ -288,8 +288,12 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
     altKey: mods.has('AltLeft') || mods.has('AltRight'), metaKey: mods.has('MetaLeft') || mods.has('MetaRight')});
   // The element under the pointer: no layout, so the last canvas in the body (the page's full-window canvas).
   const pointed = () => { const c = document.body.getElementsByTagName('canvas'); return c[c.length - 1] || document.body; };
+  // An optional visible UI (Engine.Js.Game ui.js): it hit-tests its boxes, may take the pointer (an open select list)
+  // and runs the default actions of its controls after the event went through the DOM.
+  let ui = null;
   function dispatch(type, targetName, props) {
     props = {...props};
+    if (ui && targetName === 'canvas' && ui.intercept(type, props)) return false;
     let target;
     if (targetName === 'document') {
       target = document.activeElement || document.body;
@@ -297,7 +301,7 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
     } else if (targetName === 'window') target = winTarget;
     else {
       const id = props.pointerId ?? 1;
-      target = document._capture.get(id) || pointed();
+      target = document._capture.get(id) || (ui && 'clientX' in props && ui.hit(props.clientX, props.clientY)) || pointed();
       if ('clientX' in props) {
         const p = last.get(id);
         if (type === 'pointermove' && p) { props.movementX = props.clientX - p[0]; props.movementY = props.clientY - p[1]; }
@@ -307,6 +311,7 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
     }
     const ev = document.makeEvent(type, {...modProps(), ...props});
     const result = document._dispatch(ev, target);
+    if (ui && targetName === 'canvas') ui.after(type, target, ev, props);
     // After pointerup the capture is released (implicit release), as browsers do.
     if (type === 'pointerup' || type === 'pointercancel') document._capture.delete(props.pointerId ?? 1);
     return !result;
@@ -315,6 +320,7 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
     document,
     canvases: () => document.getElementsByTagName('canvas'),
     notes: () => [...document._notes],
+    setUi(u) { ui = u; document._hover = u ? el => u.hovered(el) : null; },
     dispatch: (type, target, json) => dispatch(type, target, json ? JSON.parse(json) : {}),
     resize(w, h, dpr) { cssW = w; cssH = h; if (dpr !== undefined) win.devicePixelRatio = dpr; document._dispatch(document.makeEvent('resize', {}), winTarget); },
     // With globalThis.__pageError (Engine.Js.Game), an exception in one callback is reported and the others still run.
