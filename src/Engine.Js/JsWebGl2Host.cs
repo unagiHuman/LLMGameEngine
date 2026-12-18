@@ -121,6 +121,21 @@ public sealed class JsWebGl2Host : IDisposable
                 CallbackTicks += Stopwatch.GetTimestamp() - t;
                 return JSValue.Undefined;
             });
+            // An <img> of the page (js/engine/page.js): the encoded file's bytes -> {width, height, data} RGBA8, not premultiplied,
+            // top row first (as a browser hands an image to WebGL), or {error}. Windows WIC: PNG, JPEG, BMP, GIF (one frame).
+            host["decodeImage"] = JSValue.CreateFunction("decodeImage", a =>
+            {
+                var o = JSValue.CreateObject();
+                try
+                {
+                    var bytes = a[0].GetTypedArrayData<byte>().ToArray();
+                    var (w, h, rgba, _) = Engine.Rendering.WindowsRgbaImageDecode.Decode(bytes, (x, y) =>
+                        x == 0 || y == 0 || x > 16384 || y > 16384 ? throw new Engine.Rendering.RenderContractException("IMAGE_EXTENT", $"{x}x{y}: an image is 1..16384 pixels on a side") : (long)x * y * 4);
+                    o["width"] = w; o["height"] = h; o["data"] = JSValue.CreateExternalArrayBuffer(rgba.AsMemory());
+                }
+                catch (Exception e) when (e is Engine.Rendering.RenderContractException or InvalidOperationException) { o["error"] = JSValue.CreateStringUtf16(e.Message); }
+                return o;
+            });
             host["readPixels"] = JSValue.CreateFunction("readPixels", a =>
             {
                 // Synchronous like WebGL: the frame so far goes to the engine, which completes it; then a new ring part.
@@ -194,8 +209,9 @@ public sealed class JsWebGl2Host : IDisposable
         null => JSValue.Null, _ => throw new ArgumentException(x.GetType().Name),
     };
 
-    /// <summary>Let libnode run due timers and promise jobs (once per frame).</summary>
-    public void RunEventLoop() { Own(); runtime.RunEventLoopNoWait(); }
+    /// <summary>Let libnode run due timers and promise jobs (once per frame). A timer may call C# host functions (an img element
+    /// decoding): they need this parent scope, as while the module loads.</summary>
+    public void RunEventLoop() { Own(); using var scope = new NodeEmbeddingNodeApiScope(runtime); runtime.RunEventLoopNoWait(); }
 
     // ---- input: DOM-shaped events from GameWindow values (no OS input synthesis) ----
     /// <summary>A GameWindow pointer sample as pointerdown/pointermove/pointerup on the canvas (client pixels).</summary>

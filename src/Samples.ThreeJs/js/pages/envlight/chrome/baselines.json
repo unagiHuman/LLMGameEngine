@@ -12,6 +12,11 @@
   "scene-env": {
    "query": "stage=scene&w=640&h=360",
    "errors": []
+  },
+  "image": {
+   "query": "stage=image&w=640&h=360",
+   "errors": [],
+   "made": "2026-12-18 J16c, the same shot.cjs"
   }
  },
  "chrome": "Chrome/158.0.8127.109",

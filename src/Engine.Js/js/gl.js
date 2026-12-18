@@ -278,16 +278,17 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     },
     flush() {}, finish() {},
   };
-  // DOM image sources: only a canvas with a 2D context (its pixels, top row first, not premultiplied, as a browser
-  // hands them to WebGL; UNPACK_FLIP_Y / UNPACK_PREMULTIPLY_ALPHA then apply as to array data).
+  // DOM image sources: a canvas with a 2D context or a loaded <img> (their pixels, top row first, not premultiplied, as a
+  // browser hands them to WebGL; UNPACK_FLIP_Y / UNPACK_PREMULTIPLY_ALPHA then apply as to array data).
   function imageSource(src) {
     if (src && typeof src.__pixels === 'function') return src;
     const name = src && src.constructor ? src.constructor.name : typeof src;
-    throw Error('tex(Sub)Image2D from ' + name + ' is not in the Engine.Js browser surface (only a canvas with a 2D context)');
+    throw Error('tex(Sub)Image2D from ' + name + ' is not in the Engine.Js browser surface (a canvas with a 2D context or an <img>)');
   }
   function sourceBytes(src, format, type) {
-    if (format !== GL.RGBA || type !== GL.UNSIGNED_BYTE) throw Error('tex(Sub)Image2D from a canvas: only RGBA/UNSIGNED_BYTE in the Engine.Js browser surface');
-    stats['image:canvas2d'] = (stats['image:canvas2d'] || 0) + 1;
+    const kind = src.localName === 'img' ? 'img' : 'canvas2d';
+    if (format !== GL.RGBA || type !== GL.UNSIGNED_BYTE) throw Error('tex(Sub)Image2D from ' + (kind === 'img' ? 'an <img>' : 'a canvas') + ': only RGBA/UNSIGNED_BYTE in the Engine.Js browser surface');
+    stats['image:' + kind] = (stats['image:' + kind] || 0) + 1;
     return src.__pixels();
   }
   function uvec(op, l, comps, v, o = 0, n = 0) {

@@ -27,7 +27,8 @@ J4 で A の鹿（ゲーム側 `src/shell.html` と `src/index.js`、一字も�
 | window | `innerWidth`／`innerHeight`（窓の client）、`resize` 事件、`devicePixelRatio = 1`、`location`、`requestAnimationFrame`（engine の frame ごと。時刻は `performance.now()`） |
 | console | `console.log`・`info`・`warn`・`error` を C# にも渡す（`takeLogs`） |
 | Canvas 2D | `save`／`restore`／`translate`、`beginPath`／`moveTo`／`lineTo`／`quadraticCurveTo`／`rect`／`closePath`。<br>`fill`（nonzero）、`stroke`（butt cap、subpath 1本ごとに線分1本）、`clip`（画素境界の矩形1つ）。<br>`fillStyle`・`strokeStyle`（`rgb()`・`rgba()`・`#rrggbb`）、`lineWidth`、`globalAlpha`。<br>8bit の sRGB を premultiplied で持つ。被覆は画素ごとの正確な面積 |
-| 画像の upload | `texImage2D`／`texSubImage2D` に 2D の canvas を渡せる。premultiply を外した RGBA を上の行から渡す。`UNPACK_FLIP_Y`／`UNPACK_PREMULTIPLY_ALPHA` は配列の時と同じに効く |
+| 画像の upload | `texImage2D`／`texSubImage2D` に 2D の canvas と読み込んだ `<img>` を渡せる。premultiply を外した RGBA を上の行から渡す。`UNPACK_FLIP_Y`／`UNPACK_PREMULTIPLY_ALPHA` は配列の時と同じに効く |
+| `<img>`（J16c） | `document.createElement('img')`・`new Image()`。`src` の file: と data: の URL を読み、engine の WIC（PNG・JPEG・BMP・1 枚の GIF）で RGBA8 にし、次の event loop で `load`（失敗は console の `JS_IMAGE_LOAD_FAILED` と `error`）。`naturalWidth/Height`・`complete`・`decode()`。three.js の `TextureLoader` がそのまま動く。色の profile（ICC）は使わない |
 | WebGL2 | `renderbufferStorageMultisample` で本物の多標本（Vulkan の sample 数）。<br>`blitFramebuffer` は多標本の解決だけ：画像全体を同じ矩形で、色は平均、深度は sample 0。dynamic rendering の resolve で行う |
 | 上下反転 | engine の出力へ直接描く時、`gl_FragCoord` か `dFdy` を使う fragment shader には別版を使う。別版では `gl_FragCoord.y = 高さ − y`、`dFdy` は符号を反転する。高さは specialization constant 7 で与える |
 | 読み込み中の描画 | 読み込み中の命令（256 KiB を超える data も）は最初の frame に入る。最初の frame は読み込みと同じ ring の part を使う |
@@ -36,7 +37,7 @@ J4 で A の鹿（ゲーム側 `src/shell.html` と `src/index.js`、一字も�
 
 - Canvas 2D：部分集合にない method・property、`fill('evenodd')`、継ぎ目のある stroke、矩形以外の clip、画素境界にない clip、色以外の style
 - `getComputedStyle`（J9a の JS のゲームでは計算した値を返す）、`querySelector` 等の組み合わせを含む selector と `:hover` 以外の疑似 class（CSS の規則の selector は上の「見える HTML」の範囲）
-- 2つ目の WebGL2 canvas、2D の canvas 以外の画像 source、RGBA／UNSIGNED_BYTE 以外の canvas upload
+- 2つ目の WebGL2 canvas、2D の canvas と `<img>` 以外の画像 source（`ImageBitmap`・`createImageBitmap`・video）、RGBA／UNSIGNED_BYTE 以外の画像 upload、http(s)／blob の URL の `<img>`、`fetch`
 - `blitFramebuffer`：解決以外の形（単標本どうし、画像の一部、stencil、直接描く canvas への blit）
 - 多標本の framebuffer からの `readPixels`、sample 数の違う attachment
 

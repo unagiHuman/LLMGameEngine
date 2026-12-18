@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Engine.Assets")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Engine.Js")]
 
 namespace Engine.Rendering;
 
