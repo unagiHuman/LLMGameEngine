@@ -22,7 +22,7 @@ function Get-Session {
     if(-not (Test-Path -LiteralPath $sessionFile)){return $null}
     $s=Get-Content -LiteralPath $sessionFile -Raw | ConvertFrom-Json
     $p=Get-Process -Id $s.processId -ErrorAction SilentlyContinue
-    if(-not $p -or $p.StartTime.ToUniversalTime().ToString('O') -cne $s.started){Remove-Item -LiteralPath $sessionFile -Force;return $null}
+    if(-not $p -or $p.StartTime.ToUniversalTime().Ticks -ne [long]$s.startedTicks){Remove-Item -LiteralPath $sessionFile -Force;return $null}
     return $s
 }
 function Get-Status {
@@ -56,7 +56,7 @@ function Start-Session {
     $logOut=Join-Path $Game '.cache/js-dev-output.log';$logErr=Join-Path $Game '.cache/js-dev-errors.log'
     $p=Start-Process -FilePath $Dotnet -ArgumentList @((Join-Path $product ($manifest.gameName+'.dll')),'--dev',$Game) -PassThru `
         -RedirectStandardOutput $logOut -RedirectStandardError $logErr -WindowStyle Hidden
-    $s=[ordered]@{processId=$p.Id;started=$p.StartTime.ToUniversalTime().ToString('O');product=$product;output=$logOut;errors=$logErr}
+    $s=[ordered]@{processId=$p.Id;startedTicks=$p.StartTime.ToUniversalTime().Ticks;product=$product;output=$logOut;errors=$logErr}
     [IO.File]::WriteAllText($sessionFile,($s|ConvertTo-Json),[Text.UTF8Encoding]::new($false))
     $watch=[Diagnostics.Stopwatch]::StartNew()
     while($true){
