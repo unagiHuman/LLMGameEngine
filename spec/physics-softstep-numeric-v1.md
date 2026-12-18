@@ -27,7 +27,7 @@
 
 ### build 時の検査（`SOFT_NUMERIC_RULE`）
 
-`src/Engine.Physics.SoftStep/SoftNumericRules.targets`。CoreCompile の前に、project の全 source（生成物を含む、`Link` 付きを除く）から comment と文字列・文字の literal を取り除き、正規表現で禁止の API を探す。見つかれば `SOFT_NUMERIC_RULE: <規則>: '<一致した綴り>'` の error で build が止まる。`SoftMath.cs` だけは `MathF.Sqrt` を許す。検査そのものが働く事は、禁止の API を 1 行足した写しで build が止まる事で確かめる（報告）。
+`src/Engine.Numerics.Deterministic/SoftNumericRules.targets`（J14b で `SoftMath.cs` と共に共有の project へ移した。SoftStep と ECS の速い道が読む）。CoreCompile の前に、project の全 source（生成物を含む、`Link` 付きを除く）から comment と文字列・文字の literal を取り除き、正規表現で禁止の API を探す。見つかれば `SOFT_NUMERIC_RULE: <規則>: '<一致した綴り>'` の error で build が止まる。`SoftMath.cs` だけは `MathF.Sqrt` を許す。検査そのものが働く事は、禁止の API を 1 行足した写しで build が止まる事で確かめる（報告）。
 
 限界：正規表現の検査なので、別名（`using X = System.Math`）や reflection は見ない。綴りを変えた抜け道は review と、実際の bit 比較（3 節）で捕まえる。
 

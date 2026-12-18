@@ -10,7 +10,10 @@
   <!--
     Cross-machine determinism rules (SOFT_NUMERIC_RULE). Before compilation every source
     file of this project is read with comments and string literals removed; a forbidden
-    API fails the build. The rules live in SoftNumericRules.targets.
+    API fails the build. The rules and SoftMath live in Engine.Numerics.Deterministic (shared with the ECS fast path).
   -->
-  <Import Project="SoftNumericRules.targets" />
+  <ItemGroup>
+    <ProjectReference Include="../Engine.Numerics.Deterministic/Engine.Numerics.Deterministic.csproj" />
+  </ItemGroup>
+  <Import Project="../Engine.Numerics.Deterministic/SoftNumericRules.targets" />
 </Project>

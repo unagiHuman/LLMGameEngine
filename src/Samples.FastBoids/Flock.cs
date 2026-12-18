@@ -1,4 +1,3 @@
-using Engine.Physics.SoftStep;
 using Engine.Simulation.Fast;
 
 namespace Samples.FastBoids;

@@ -8,6 +8,7 @@
 
 | project | 中身 |
 |---|---|
+| `src/Engine.Numerics.Deterministic` | `SoftMath` と数の規則の検査（`SoftNumericRules.targets`）。SoftStep と共有 |
 | `src/Engine.Simulation.Fast` | `FastWorldBuilder`・`FastWorld`・`IFastSystem`・`FastChunk`・`FastQ32`。数の規則の検査（`SOFT_NUMERIC_RULE`）を build の前に通す |
 | `src/Engine.Js.Ecs.Fast` | `FastRenderBridge`：速い道の列を直接読んで three.js の行列を書く。共有の配置は `EcsRenderBridge` と同じで、page は `js/engine/ecs.js` をそのまま使う |
 | `src/Samples.FastBoids` | J12 の群れを速い道で書いた例（`Flock`）。数の規則の検査あり |
@@ -37,9 +38,8 @@ FastChunk.Read(column) 全行 / Write(column) 自分の行 / Entity(table, row) 
 SoftStep と同じ float32＋機種をまたぐ決定論の規則（`spec/physics-softstep-numeric-v1.md` 2 節、2026-12-18 ユーザー決定）。
 
 - FMA なし。`Math`／`MathF` を直接呼ばない（平方根・sin/cos は `SoftMath`）。`Vector<T>` なし。`double`・`decimal` なし。`Dictionary`／`HashSet`・`Parallel`／`Task`／`ThreadPool`・時刻・乱数なし。
-- `Engine.Simulation.Fast` と `Samples.FastBoids` は `../Engine.Physics.SoftStep/SoftNumericRules.targets` を読み、全 source を build の前に検査する（`SOFT_NUMERIC_RULE`）。
-  - `SoftMath` は `Engine.Physics.SoftStep` を参照して使う。
-  - 規則と `SoftMath` を物理の外の共有の場所へ移す事は、統合の時に行う（報告）。
+- `Engine.Simulation.Fast` と `Samples.FastBoids` は `../Engine.Numerics.Deterministic/SoftNumericRules.targets` を読み、全 source を build の前に検査する（`SOFT_NUMERIC_RULE`）。
+  - `SoftMath` と規則は共有の project `Engine.Numerics.Deterministic` にある（J14b で物理の project から移した。数の結果は 1 bit も変わらない）。速い道は物理を参照しない。
 - 並列は `Thread` と `Interlocked` で自前に作る。区切りの大きさと合わせる順が固定なので、scheduling は結果に入らない（4 節）。
 - 状態は bit のまま保存・比較する。-0 もそのまま持つ。
 - **今の ECS の Q32.32 との変換は `FastQ32`**：
@@ -171,5 +171,5 @@ sealed class Swarm(FastColumn<float> px, FastColumn<float> py, FastColumn<float>
 - 1 表 1 種類の描画。同じ表の中の見た目の違いは、表を分けて作る。
 - Prepare は 1 thread（10 万の格子で約 1 ms）。
 - world ごとに専用の worker thread を持つ。複数の world で thread を共有する仕組みは無い。
-- ARM64 は未確認。`SoftMath` と数の規則は物理の project にある（統合の時に共有の場所へ移す）。
-- SDK（`eng/private/sdk-js.ps1` の family）には未登録。
+- ARM64 は未確認。
+- SDK（J14b）：`eng/private/sdk-fast-soft.ps1` が 4 つの DLL（`Engine.Numerics.Deterministic`・`Engine.Simulation.Fast`・`Engine.Js.Ecs.Fast`・`Engine.Physics.SoftStep`）を `lib/js/<runtime>` に置き、template `js-ecs-fast` の `build/ecs-fast.props` だけが参照する。page へは `JsGameContext.ExposeEcs(FastRenderBridge)`（拡張、Engine.Js.Ecs.Fast）。game の code の数の規則の検査は opt-in（`EngineNumericRules=true`）。SDK の docs は `docs/ecs-fast.md`・`docs/softstep.md`。

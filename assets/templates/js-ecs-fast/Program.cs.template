@@ -1,0 +1,15 @@
+// C# moves the particles on the ECS fast path (Swarm.cs: FastWorld on several threads, 64 Hz); the page (src/index.js,
+// three.js) draws them as one InstancedMesh from the matrices FastRenderBridge writes into shared memory.
+using Engine.Js.Ecs.Fast;
+using Engine.Js.Game;
+using Samples.JsEcs;
+
+using var swarm = new Swarm();
+return JsGame.Run(args, new JsGameOptions
+{
+    Title = "JsEcsFastGame",
+    TicksPerSecond = 64,                                                     // Swarm.Dt is 1/64 s
+    Setup = ctx => { swarm.Bridge.Rebuild(); ctx.ExposeEcs(swarm.Bridge); },   // also after a development reload
+    Tick = ctx => { swarm.World.Step(); swarm.Bridge.Sync(); },
+    BeforeFrame = (ctx, alpha) => swarm.Bridge.Write(alpha),                 // alpha: 0..1 between the last two ticks
+});

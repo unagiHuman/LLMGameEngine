@@ -3,6 +3,7 @@
 If you already use Three.js, start with [Three.js differences](threejs-differences.md) and create a game with `new-game.ps1 -Template game-three -Name MyGame`. Find other Three.js concepts in [the mapping](threejs-map.md).
 
 To run three.js itself (JavaScript, unmodified r174) on the engine, see [JS backend](js-backend.md) and create a game with `new-game.ps1 -Template js-three -Name MyGame` (or `js-ecs` for a C# ECS world drawn by the page).
+For tens of thousands of C# entities on several threads, use `js-ecs-fast` ([ECS fast path](ecs-fast.md)); for many falling and stacked boxes with float32 cross-machine determinism, see [SoftStep physics](softstep.md).
 
 [GPU2 local-window presentation](gpu2-local-window.md) explains supported paths, diagnostics and timing. New game-skeleton games use GPU1/FIFO with no extra cap by default. After the shader and output paths, `--gpu1` or `--gpu2`, `--present fifo|mailbox|immediate`, and `--fps-cap display|off|number` select the presentation path and frame cap. Measure your own workload.
 

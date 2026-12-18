@@ -1,0 +1,65 @@
+using Engine.Js.Ecs.Fast;
+using Engine.Numerics.Deterministic;
+using Engine.Simulation.Fast;
+
+namespace Samples.JsEcs;
+
+/// <summary>The game state on the ECS fast path: particles circling the centre, each at its own radius and speed.
+/// float32 with the same bits on every thread count, runtime and machine (SoftMath, no Math/MathF; docs/ecs-fast.md).</summary>
+public sealed class Swarm : IDisposable
+{
+    public const int Count = 20_000;   // the page draws them all with one InstancedMesh; try 100_000
+    public const int Threads = 6;      // 1 gives the same bits, only slower
+    public const float Dt = 1f / 64f;  // Program.cs ticks at 64 Hz
+
+    public FastWorld World { get; }
+    public FastRenderBridge Bridge { get; }
+
+    public Swarm()
+    {
+        var b = new FastWorldBuilder();
+        var t = b.Table("particle", Count);
+        var px = t.Float("px"); var py = t.Float("py"); var pz = t.Float("pz");
+        var angle = t.Float("angle"); var radius = t.Float("radius"); var speed = t.Float("speed");
+        b.System("orbit", t.Handle, new Orbit(px, py, pz, angle, radius, speed), reads: [angle, radius, speed], writes: [px, py, pz, angle]);
+        World = b.Build(Threads);
+        for (int i = 0; i < Count; i++)
+        {
+            var e = World.Create(t.Handle);
+            uint h = (uint)i * 2654435761u;   // an integer hash spreads the start angles (no Random: same bits everywhere)
+            float r = 1.5f + 8f * (i % 1000) / 1000f, a = SoftMath.TwoPi * (h >> 8) / 16777216f - SoftMath.Pi;
+            World.Set(e, radius, r); World.Set(e, speed, 0.3f + 2f / r); World.Set(e, angle, a);
+            Orbit.Place(a, r, out float x, out float y, out float z);
+            World.Set(e, px, x); World.Set(e, py, y); World.Set(e, pz, z);
+        }
+        Bridge = new FastRenderBridge(World, [new FastRenderKind(0, "particle", t.Handle, new FastRenderPose(px, py, pz))]);
+    }
+
+    public void Dispose() { Bridge.Dispose(); World.Dispose(); }
+
+    /// <summary>One system: runs on every chunk of rows, on any thread. It writes only its own rows.</summary>
+    private sealed class Orbit(FastColumn<float> px, FastColumn<float> py, FastColumn<float> pz,
+        FastColumn<float> angle, FastColumn<float> radius, FastColumn<float> speed) : IFastSystem
+    {
+        public void Run(in FastChunk c)
+        {
+            var a = c.Read(angle); var r = c.Read(radius); var w = c.Read(speed);
+            var oa = c.Write(angle); var ox = c.Write(px); var oy = c.Write(py); var oz = c.Write(pz);
+            for (int k = 0; k < c.Count; k++)
+            {
+                int i = c.Start + k;
+                float next = a[i] + w[i] * Dt;
+                if (next > SoftMath.Pi) next -= SoftMath.TwoPi;
+                oa[k] = next;
+                Place(next, r[i], out ox[k], out oy[k], out oz[k]);
+            }
+        }
+
+        public static void Place(float angle, float radius, out float x, out float y, out float z)
+        {
+            SoftMath.SinCos(angle, out float s, out float c);
+            x = radius * c; z = radius * s;
+            y = 0.6f + 0.4f * SoftMath.Sin(3f * angle + radius);
+        }
+    }
+}

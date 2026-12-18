@@ -1,5 +1,5 @@
 #Requires -Version 7.0
-# Development session of a JS game (templates js-three, js-ecs); dev-game.ps1 forwards here.
+# Development session of a JS game (templates js-three, js-ecs, js-ecs-fast); dev-game.ps1 forwards here.
 #   start    build the CoreCLR product once, open its window, reload the page when src/ changes
 #   iterate  [-Capture file.png]  the picture of the page as it is now (after any pending reload) and the page state
 #   status   the session's state (generation, last reload error, save-to-frame time)

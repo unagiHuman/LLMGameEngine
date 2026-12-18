@@ -10,5 +10,5 @@
   <ItemGroup>
     <ProjectReference Include="../Engine.Simulation.Fast/Engine.Simulation.Fast.csproj" />
   </ItemGroup>
-  <Import Project="../Engine.Physics.SoftStep/SoftNumericRules.targets" />
+  <Import Project="../Engine.Numerics.Deterministic/SoftNumericRules.targets" />
 </Project>
