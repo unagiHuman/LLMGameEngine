@@ -104,8 +104,18 @@ public static partial class RigidJointSolver
 
     public static void WarmStart(JointDefinition definition, ref ContactBody a, ref ContactBody b, ref JointState state, long hRaw)
     {
-        if (AdvancedKind(definition.Kind)) { WarmAdvanced(definition, ref a, ref b, ref state, hRaw); return; }
-        Validate(definition, a, b); StepSize(hRaw);
+        Validate(definition, a, b);
+        var ca = a; var cb = b; var next = state;
+        _ = TryWarmStart(definition, ref ca, ref cb, ref next, hRaw, false);
+        FinishVelocity(ref ca, ref cb);
+        a = ca; b = cb; state = next;
+    }
+
+    internal static bool TryWarmStart(JointDefinition definition, ref ContactBody a, ref ContactBody b,
+        ref JointState state, long hRaw, bool discardOverspeed)
+    {
+        if (AdvancedKind(definition.Kind)) return WarmAdvanced(definition, ref a, ref b, ref state, hRaw, discardOverspeed);
+        ValidateCore(definition, a, b, false); StepSize(hRaw);
         if (state.JointId != definition.Id) throw new RigidBodyException("JOINT_STATE_ID");
         var ca = a; var cb = b; var next = state; var f = MakeFrame(definition, ca, cb);
         if (definition.Kind == JointKind.Hinge)
@@ -124,9 +134,12 @@ public static partial class RigidJointSolver
             next = next with { MotorImpulseRaw = definition.MotorEnabled ? Math.Clamp(next.MotorImpulseRaw, -cap, cap) : 0 };
         }
         else next = next with { AlignmentImpulse = default, LimitImpulseRaw = 0, MotorImpulseRaw = 0 };
-        ApplyPoint(ref ca, ref cb, f.OffsetA, f.OffsetB, next.LinearImpulse);
-        ApplyAngular(ref ca, ref cb, next.AlignmentImpulse + f.AxisA * Fix64.FromRaw(checked(next.LimitImpulseRaw + next.MotorImpulseRaw)));
+        ApplyPoint(ref ca, ref cb, f.OffsetA, f.OffsetB, next.LinearImpulse, true);
+        if (discardOverspeed && (RigidAngularLimit.Exceeds(ca) || RigidAngularLimit.Exceeds(cb))) return false;
+        ApplyAngular(ref ca, ref cb, next.AlignmentImpulse + f.AxisA * Fix64.FromRaw(checked(next.LimitImpulseRaw + next.MotorImpulseRaw)), true);
+        if (discardOverspeed && (RigidAngularLimit.Exceeds(ca) || RigidAngularLimit.Exceeds(cb))) return false;
         CheckStateBounds(next); a = ca; b = cb; state = next;
+        return true;
     }
 
     public static void SolveVelocity(JointDefinition definition, ref ContactBody a, ref ContactBody b, ref JointState state, long hRaw)
@@ -147,7 +160,7 @@ public static partial class RigidJointSolver
         if (state.JointId != definition.Id) throw new RigidBodyException("JOINT_STATE_ID");
         var ca = a; var cb = b; var next = state;
         var f = preparation is null ? MakeFrame(definition, ca, cb) : preparation.ReadFrame(definition, ca, cb);
-        bool deferAngularSpeed = worldCandidate || ca.Geometry is not null || cb.Geometry is not null;
+        const bool deferAngularSpeed = true;
         var va = ca.State.Velocity + PhysicsVector3.Cross(RigidContactSolver.AngularVelocity(ca), f.OffsetA);
         var vb = cb.State.Velocity + PhysicsVector3.Cross(RigidContactSolver.AngularVelocity(cb), f.OffsetB);
         var linear = preparation is null ? Solve(PointMass(ca, cb, f.OffsetA, f.OffsetB), va - vb)
@@ -189,18 +202,27 @@ public static partial class RigidJointSolver
             }
             else next = next with { LimitImpulseRaw = 0 };
         }
-        if (deferAngularSpeed && !worldCandidate)
-        {
-            try { RigidContactSolver.Validate(ca);RigidContactSolver.Validate(cb); }
-            catch (RigidBodyException e) when(e.Code=="RIGID_ANGULAR_SPEED")
-            { throw e.WithContext($"joint={definition.Id}; kind={definition.Kind}; omegaA={RigidContactSolver.AngularVelocity(ca).LengthRaw()}; omegaB={RigidContactSolver.AngularVelocity(cb).LengthRaw()}"); }
-        }
+        if (!worldCandidate) FinishVelocity(ref ca, ref cb);
         CheckStateBounds(next); a = ca; b = cb; state = next;
+    }
+
+    // Standalone calls publish both endpoints together. World candidates
+    // remain private until every row of the velocity phase has run.
+    private static void FinishVelocity(ref ContactBody a, ref ContactBody b)
+    {
+        a = RigidAngularLimit.Finish(a, null);
+        b = RigidAngularLimit.Finish(b, null);
+        RigidContactSolver.Validate(a);
+        RigidContactSolver.Validate(b);
     }
 
     public static void SolvePosition(JointDefinition definition, ref ContactBody a, ref ContactBody b)
     {
-        if (AdvancedKind(definition.Kind)) { SolveAdvancedPosition(definition, ref a, ref b); return; }
+        SolvePosition(definition, ref a, ref b, null);
+    }
+    internal static void SolvePosition(JointDefinition definition, ref ContactBody a, ref ContactBody b, AngularClampTracker? tracker)
+    {
+        if (AdvancedKind(definition.Kind)) { SolveAdvancedPosition(definition, ref a, ref b, tracker); return; }
         Validate(definition, a, b); var ca = a; var cb = b; var f = MakeFrame(definition, ca, cb);
         var relaxation=Fix64.FromRaw(ca.Geometry is not null||cb.Geometry is not null?S:3*S/4);
         var correction = ClampLength(-f.Error * relaxation, S / 4);
@@ -229,6 +251,8 @@ public static partial class RigidJointSolver
                 }
             }
         }
+        ca = RigidAngularLimit.Finish(ca, tracker);
+        cb = RigidAngularLimit.Finish(cb, tracker);
         RigidContactSolver.Validate(ca); RigidContactSolver.Validate(cb); a = ca; b = cb;
     }
 

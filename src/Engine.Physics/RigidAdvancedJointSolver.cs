@@ -205,9 +205,9 @@ public static partial class RigidJointSolver
         }
         return new(d.Id,linearError.LengthRaw(),angularError.LengthRaw(),0){SoftErrorRaw=soft,LinearCoordinate=linear,AngularCoordinate=angular};
     }
-    private static void WarmAdvanced(JointDefinition d,ref ContactBody a,ref ContactBody b,ref JointState state,long h)
+    private static bool WarmAdvanced(JointDefinition d,ref ContactBody a,ref ContactBody b,ref JointState state,long h,bool discardOverspeed)
     {
-        Validate(d,a,b);StepSize(h);CheckAdvancedHeader(d,state);
+        ValidateAdvanced(d,a,b,false);StepSize(h);CheckAdvancedHeader(d,state);
         var ca=a;var cb=b;var next=state;var axes=d.Advanced!.Value.Axes;
         foreach(var r in AdvancedRows(d,ca,cb))
         {
@@ -219,7 +219,9 @@ public static partial class RigidJointSolver
             next=next with{Advanced=SetAccumulator(SetAccumulator(next.Advanced,r.Axis,false,hard),r.Axis,true,drive)};
             ApplyAdvanced(r,ref ca,ref cb,checked(hard+drive),true);
         }
-        RigidContactSolver.Validate(ca);RigidContactSolver.Validate(cb);CheckAdvancedBounds(next);a=ca;b=cb;state=next;
+        if (discardOverspeed && (RigidAngularLimit.Exceeds(ca) || RigidAngularLimit.Exceeds(cb))) return false;
+        CheckAdvancedBounds(next);a=ca;b=cb;state=next;
+        return true;
     }
     private static void SolveAdvancedVelocity(JointDefinition d,ref ContactBody a,ref ContactBody b,ref JointState state,long h,bool candidate,long remaining,bool drives)
     {
@@ -253,9 +255,9 @@ public static partial class RigidJointSolver
             if(limit.Side==1)value=Math.Max(0,value);else if(limit.Side==-1)value=Math.Min(0,value);
             ApplyAdvanced(r,ref ca,ref cb,checked(value-old),true);next=next with{Advanced=SetAccumulator(next.Advanced,r.Axis,false,value)};
         }
-        CheckAdvancedBounds(next);if(!candidate){RigidContactSolver.Validate(ca);RigidContactSolver.Validate(cb);}a=ca;b=cb;state=next;
+        CheckAdvancedBounds(next);if(!candidate)FinishVelocity(ref ca, ref cb);a=ca;b=cb;state=next;
     }
-    private static void SolveAdvancedPosition(JointDefinition d,ref ContactBody a,ref ContactBody b)
+    private static void SolveAdvancedPosition(JointDefinition d,ref ContactBody a,ref ContactBody b,AngularClampTracker? tracker)
     {
         Validate(d,a,b);var ca=a;var cb=b;var axes=d.Advanced!.Value.Axes;
         for(int i=0;i<(d.Kind is JointKind.Distance or JointKind.Spring?1:6);i++)
@@ -266,6 +268,8 @@ public static partial class RigidJointSolver
             if(!ca.IsStatic)ca=ca with{State=ca.State with{Position=ca.State.Position+r.LinearA*lambda*RigidContactSolver.InverseMass(ca),Orientation=Rotate(ca.State.Orientation,RigidContactSolver.WorldInverseInertia(ca,r.AngularA*lambda))}};
             if(!cb.IsStatic)cb=cb with{State=cb.State with{Position=cb.State.Position+r.LinearB*lambda*RigidContactSolver.InverseMass(cb),Orientation=Rotate(cb.State.Orientation,RigidContactSolver.WorldInverseInertia(cb,r.AngularB*lambda))}};
         }
+        ca = RigidAngularLimit.Finish(ca, tracker);
+        cb = RigidAngularLimit.Finish(cb, tracker);
         RigidContactSolver.Validate(ca);RigidContactSolver.Validate(cb);a=ca;b=cb;
     }
     internal static (AdvancedRow Row,long Error)[] AdvancedProjectionRows(JointDefinition d,ContactBody a,ContactBody b,bool velocityMetric)

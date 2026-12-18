@@ -53,12 +53,8 @@ public sealed partial class RigidDynamicsWorld
             {
                 int local = row - contactCount, j = jointOrder[local], stateIndex = layout is null ? j : local;
                 var a = columns.Body(ai); var b = columns.Body(bi); var state = states[stateIndex];
-                if (shapeMode)
-                {
-                    if (preparations is null) RigidJointSolver.SolveVelocityCandidate(_joints[j], ref a, ref b, ref state, HRaw);
-                    else RigidJointSolver.SolveVelocityCandidate(_joints[j], ref a, ref b, ref state, HRaw, ref preparations[local]);
-                }
-                else RigidJointSolver.SolveVelocity(_joints[j], ref a, ref b, ref state, HRaw);
+                if (!shapeMode || preparations is null) RigidJointSolver.SolveVelocityCandidate(_joints[j], ref a, ref b, ref state, HRaw);
+                else RigidJointSolver.SolveVelocityCandidate(_joints[j], ref a, ref b, ref state, HRaw, ref preparations[local]);
                 if (columns.Writable(ai)) columns.Write(ai, a.State.Velocity, a.State.AngularMomentum);
                 if (columns.Writable(bi)) columns.Write(bi, b.State.Velocity, b.State.AngularMomentum);
                 states[stateIndex] = state;
@@ -83,8 +79,8 @@ public sealed partial class RigidDynamicsWorld
             var impulse = c.Normal * Fix64.FromRaw(next - normal[i]);
             try
             {
-                columns.Apply(ai, ref va, ref la, -impulse, c.Point, shapeMode);
-                columns.Apply(bi, ref vb, ref lb, impulse, c.Point, shapeMode);
+                columns.Apply(ai, ref va, ref la, -impulse, c.Point, true);
+                columns.Apply(bi, ref vb, ref lb, impulse, c.Point, true);
             }
             catch (RigidBodyException) when (RigidCostSample.Current is { } sample)
             {
@@ -115,8 +111,8 @@ public sealed partial class RigidDynamicsWorld
             long dy = DynamicsMath.Divide(checked(((Int128)vx * kxy - (Int128)vy * kxx) * S), determinant);
             var nextTangent = RigidFrictionSolver.ClampMaterial(tangent[i] + x * Fix64.FromRaw(dx) + y * Fix64.FromRaw(dy), c.Normal, next, material.StaticFrictionRaw, material.DynamicFrictionRaw);
             DynamicsMath.Bound(nextTangent, 512 * S); var tangentChange = nextTangent - tangent[i];
-            columns.Apply(ai, ref va, ref la, -tangentChange, c.Point, shapeMode);
-            columns.Apply(bi, ref vb, ref lb, tangentChange, c.Point, shapeMode);
+            columns.Apply(ai, ref va, ref la, -tangentChange, c.Point, true);
+            columns.Apply(bi, ref vb, ref lb, tangentChange, c.Point, true);
             // A failed row never publishes a partial normal/friction update.
             if (columns.Writable(ai)) columns.Write(ai, va, la); if (columns.Writable(bi)) columns.Write(bi, vb, lb);
             normal[i] = next; tangent[i] = nextTangent; frictionMetrics[i] = new(x, y, kxx, kyy, kxy, determinant);

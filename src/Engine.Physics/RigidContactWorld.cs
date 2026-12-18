@@ -194,6 +194,8 @@ public sealed partial class RigidContactWorld
         }
     }
 
+    public RigidStepStatistics LastStatistics { get; private set; }
+
     public ContactImpulseEvent[] Step(IEnumerable<BodyWrench>? wrenches = null, IEnumerable<BodyImpulse>? impulses = null)
     {
         if (_bodies.Any(b => b.Geometry is not null)) throw new RigidBodyException("CONTACT_NEW_SHAPE_USE_DYNAMICS");
@@ -219,6 +221,8 @@ public sealed partial class RigidContactWorld
             int index = _indices[kick.BodyId]; var b = candidate[index];
             candidate[index] = RigidContactSolver.Apply(b, kick.Impulse, b.State.Position + kick.WorldOffset);
         }
+        var clamps = new AngularClampTracker();
+        foreach (var input in forces) RigidAngularLimit.ValidateTorque(candidate[_indices[input.BodyId]], input.Torque);
         var events = new List<ContactImpulseEvent>();
         for (int substep = 0; substep < 4; substep++)
         {
@@ -229,7 +233,7 @@ public sealed partial class RigidContactWorld
                 var acceleration = _settings.Gravity; PhysicsVector3 torque = default;
                 if (forceIndex < forces.Length && forces[forceIndex].BodyId == b.State.Definition.Id)
                 { acceleration += forces[forceIndex].Force / Fix64.FromRaw(b.State.Definition.MassRaw); torque = forces[forceIndex].Torque; forceIndex++; }
-                candidate[i] = new(FreeRigidBodyWorld.AdvanceSubstep(b.State, acceleration, torque));
+                candidate[i] = new(FreeRigidBodyWorld.AdvanceSubstep(b.State, acceleration, torque, clamps));
             }
             var contacts = BuildContacts(candidate);
             if (contacts.Any(x => x.PenetrationRaw > MaximumOverlapRaw)) throw new RigidBodyException("CONTACT_DEEP_OVERLAP");
@@ -247,15 +251,17 @@ public sealed partial class RigidContactWorld
                 var change = (targets[i] - RigidContactSolver.NormalVelocity(a, b, c)) / RigidContactSolver.EffectiveMass(a, b, c);
                 var amount = lambdas[i] + change; if (amount.Raw < 0) amount = Fix64.Zero;
                 var impulse = c.Normal * (amount - lambdas[i]); lambdas[i] = amount;
-                Store(candidate, RigidContactSolver.Apply(a, -impulse, c.Point)); Store(candidate, RigidContactSolver.Apply(b, impulse, c.Point));
+                Store(candidate, RigidContactSolver.Apply(a, -impulse, c.Point, true)); Store(candidate, RigidContactSolver.Apply(b, impulse, c.Point, true));
             }
             for (int i = 0; i < contacts.Length; i++) if (lambdas[i].Raw > 0) events.Add(new(substep, contacts[i], lambdas[i].Raw));
+            for (int i = 0; i < candidate.Length; i++)
+                candidate[i] = RigidAngularLimit.Finish(candidate[i], clamps);
             PositionSolve(candidate);
             foreach (var body in candidate) RigidContactSolver.Validate(body);
         }
         // Materialize the externally returned array BEFORE committing; even an
         // allocation failure cannot acknowledge a partially committed result.
-        var returned = events.ToArray(); _bodies = candidate; Tick++; return returned;
+        var returned = events.ToArray(); _bodies = candidate; Tick++; LastStatistics = clamps.Result; return returned;
     }
 
     private void PositionSolve(ContactBody[] candidate)

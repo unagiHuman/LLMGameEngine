@@ -167,13 +167,16 @@ public static class RigidFrictionSolver
         a = RigidContactSolver.Apply(a, -change, c.Point, deferAngularSpeed); b = RigidContactSolver.Apply(b, change, c.Point, deferAngularSpeed); accumulated = next;
     }
     public static FrictionImpactResult ResolveMaterialImpact(ContactBody a, ContactBody b, RigidContact c, PhysicsMaterial material)
+        => ResolveMaterialImpact(a, b, c, material, null);
+
+    internal static FrictionImpactResult ResolveMaterialImpact(ContactBody a, ContactBody b, RigidContact c, PhysicsMaterial material, AngularClampTracker? tracker)
     {
-        material.Validate(); var normal = RigidContactSolver.ResolveImpact(a, b, c, material.RestitutionRaw);
+        material.Validate(); var normal = RigidContactSolver.ResolveNormalCandidate(a, b, c, material.RestitutionRaw);
         a = normal.BodyA; b = normal.BodyB;
         if (normal.ImpulseRaw > 512 * S) throw new RigidBodyException("DYNAMICS_IMPULSE_BOUNDS");
         PhysicsVector3 tangent = default;
-        SolveMaterial(ref a, ref b, c, normal.ImpulseRaw, material.StaticFrictionRaw, material.DynamicFrictionRaw, ref tangent);
-        return new(a, b, normal.ImpulseRaw, tangent);
+        SolveMaterial(ref a, ref b, c, normal.ImpulseRaw, material.StaticFrictionRaw, material.DynamicFrictionRaw, ref tangent, true);
+        return new(RigidAngularLimit.Finish(a, tracker), RigidAngularLimit.Finish(b, tracker), normal.ImpulseRaw, tangent);
     }
     internal static void Solve(ref ContactBody a, ref ContactBody b, RigidContact c, long normalRaw, long frictionRaw, ref PhysicsVector3 accumulated, bool deferAngularSpeed = false)
     {
@@ -197,11 +200,14 @@ public static class RigidFrictionSolver
         a = RigidContactSolver.Apply(a, -change, c.Point,deferAngularSpeed); b = RigidContactSolver.Apply(b, change, c.Point,deferAngularSpeed); accumulated = next;
     }
     public static FrictionImpactResult ResolveImpact(ContactBody a, ContactBody b, RigidContact c, long restitutionRaw, long frictionRaw)
+        => ResolveImpact(a, b, c, restitutionRaw, frictionRaw, null);
+
+    internal static FrictionImpactResult ResolveImpact(ContactBody a, ContactBody b, RigidContact c, long restitutionRaw, long frictionRaw, AngularClampTracker? tracker)
     {
         if (frictionRaw < 0 || frictionRaw > 2 * S) throw new RigidBodyException("DYNAMICS_FRICTION");
-        var normal = RigidContactSolver.ResolveImpact(a, b, c, restitutionRaw); a = normal.BodyA; b = normal.BodyB;
+        var normal = RigidContactSolver.ResolveNormalCandidate(a, b, c, restitutionRaw); a = normal.BodyA; b = normal.BodyB;
         if (normal.ImpulseRaw > 512 * S) throw new RigidBodyException("DYNAMICS_IMPULSE_BOUNDS");
-        PhysicsVector3 tangent = default; Solve(ref a, ref b, c, normal.ImpulseRaw, frictionRaw, ref tangent);
-        return new(a, b, normal.ImpulseRaw, tangent);
+        PhysicsVector3 tangent = default; Solve(ref a, ref b, c, normal.ImpulseRaw, frictionRaw, ref tangent, true);
+        return new(RigidAngularLimit.Finish(a, tracker), RigidAngularLimit.Finish(b, tracker), normal.ImpulseRaw, tangent);
     }
 }

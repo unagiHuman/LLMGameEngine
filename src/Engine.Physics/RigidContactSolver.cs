@@ -124,12 +124,18 @@ public static class RigidContactSolver
     /// <summary>Resolves one impact without integration/position correction. Inputs remain independently owned.</summary>
     public static ContactImpulseResult ResolveImpact(ContactBody a, ContactBody b, RigidContact contact, long restitutionRaw)
     {
+        var normal = ResolveNormalCandidate(a, b, contact, restitutionRaw);
+        return normal with { BodyA = RigidAngularLimit.Finish(normal.BodyA, null), BodyB = RigidAngularLimit.Finish(normal.BodyB, null) };
+    }
+
+    internal static ContactImpulseResult ResolveNormalCandidate(ContactBody a, ContactBody b, RigidContact contact, long restitutionRaw)
+    {
         Validate(a); Validate(b); ValidateContact(a, b, contact);
         if (restitutionRaw < 0 || restitutionRaw > S) throw new RigidBodyException("CONTACT_RESTITUTION");
         var k = EffectiveMass(a, b, contact); var vn = NormalVelocity(a, b, contact);
         if (vn.Raw >= 0) return new(a, b, 0, k.Raw);
         var amount = -(Fix64.One + Fix64.FromRaw(restitutionRaw)) * vn / k;
         var impulse = contact.Normal * amount;
-        return new(Apply(a, -impulse, contact.Point), Apply(b, impulse, contact.Point), amount.Raw, k.Raw);
+        return new(Apply(a, -impulse, contact.Point, true), Apply(b, impulse, contact.Point, true), amount.Raw, k.Raw);
     }
 }
