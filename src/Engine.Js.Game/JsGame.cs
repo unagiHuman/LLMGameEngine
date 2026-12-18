@@ -109,6 +109,10 @@ public sealed class JsGameContext
 /// waiting for vblank once DWM composes the window. Without the flag, a system that cannot create the DXGI path (no D3D11
 /// texture import) uses RendererDevice and says so on stderr and in --stats (presentPathFallback); an explicit path is
 /// never replaced. SeparateDevice cannot follow the window size and stops with GPU_PRESENT_OUTPUT_RESIZE_UNSUPPORTED.</item>
+/// <item>Power throttling: at start the game asks Windows not to slow its process for power saving (EcoQoS, the
+/// execution-speed power throttling that also places threads on efficiency cores), so its threads keep their speed when
+/// another window is in front. Only this process changes; no system setting. <c>--allow-power-throttling</c> leaves
+/// Windows' choice (for comparison). --stats writes the outcome as powerThrottling.</item>
 /// </list>
 /// </summary>
 public static class JsGame
@@ -119,6 +123,7 @@ public static class JsGame
         JsGameArgs a;
         try { a = JsGameArgs.Parse(args); }
         catch (ArgumentException e) { Console.Error.WriteLine(e.Message); return 2; }
+        a.PowerThrottling = a.AllowPowerThrottling ? "allowed (--allow-power-throttling)" : JsProcessPower.KeepExecutionSpeed();
         try
         {
             using var host = new JsGameHost(options, a);
@@ -143,6 +148,8 @@ internal sealed class JsGameArgs
     public double Seconds = 10;
     public WindowPresentPath PresentPath = WindowPresentPath.DxgiFlip;
     public bool PresentPathGiven;
+    public bool AllowPowerThrottling;
+    public string PowerThrottling = "";
     public bool Deterministic => Capture != null || SelfTest;
     public static JsGameArgs Parse(string[] args)
     {
@@ -158,6 +165,7 @@ internal sealed class JsGameArgs
                 case "--frames": a.Frames = int.Parse(Next(ref i, "--frames"), CultureInfo.InvariantCulture); break;
                 case "--dev": a.Dev = Path.GetFullPath(Next(ref i, "--dev")); break;
                 case "--hidden": a.Hidden = true; break;
+                case "--allow-power-throttling": a.AllowPowerThrottling = true; break;
                 case "--query": a.Query = Next(ref i, "--query"); if (a.Query.Length > 0 && a.Query[0] is not ('?' or '#')) a.Query = "?" + a.Query; break;
                 case "--present-path":
                     {
@@ -174,7 +182,7 @@ internal sealed class JsGameArgs
                             throw new ArgumentException("JS_GAME_ARGUMENT: --size WxH (at least 16x16)");
                         break;
                     }
-                default: throw new ArgumentException("JS_GAME_ARGUMENT: unknown " + args[i] + " (--capture, --self-test, --stats, --frames, --seconds, --size, --dev, --hidden, --present-path, --query)");
+                default: throw new ArgumentException("JS_GAME_ARGUMENT: unknown " + args[i] + " (--capture, --self-test, --stats, --frames, --seconds, --size, --dev, --hidden, --present-path, --allow-power-throttling, --query)");
             }
         if ((a.Capture != null ? 1 : 0) + (a.SelfTest ? 1 : 0) + (a.Stats != null ? 1 : 0) + (a.Dev != null ? 1 : 0) > 1)
             throw new ArgumentException("JS_GAME_ARGUMENT: choose one of --capture, --self-test, --stats, --dev");
@@ -677,7 +685,7 @@ internal sealed class JsGameHost : IDisposable
         var o = new Dictionary<string, object>
         {
             ["runtime"] = System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported ? "CoreCLR" : "NativeAOT",
-            ["output"] = $"{presenter.OutputExtent.Width}x{presenter.OutputExtent.Height}", ["devicePixelRatio"] = dpr, ["presentPath"] = args.PresentPath.ToString(), ["presentPathFallback"] = presentPathFallback ?? "",
+            ["output"] = $"{presenter.OutputExtent.Width}x{presenter.OutputExtent.Height}", ["devicePixelRatio"] = dpr, ["presentPath"] = args.PresentPath.ToString(), ["presentPathFallback"] = presentPathFallback ?? "", ["powerThrottling"] = args.PowerThrottling,
             ["draws"] = backend.Draws, ["pipelines"] = backend.PipelinesCreated, ["shadersCompiled"] = backend.ShadersCompiled,
             ["unsupported"] = backend.Unsupported(), ["linkNotes"] = backend.LinkNotes.Order().ToArray(), ["contextResets"] = backend.ContextResets,
             ["page"] = JsonDocument.Parse(js.Call("finish")).RootElement,

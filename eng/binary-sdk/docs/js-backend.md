@@ -38,6 +38,9 @@ game thread; its WebGL2 calls run on the engine's Vulkan device and draw the win
   was in front and who was in front otherwise, DWM's composition rate, and on `DxgiFlip` how many presents were composed,
   shown through an overlay or by independent flip) and `presenter` (present mode, present fence, queue depth). Compare
   speed runs only when `presentation.foregroundShare` is the same: a window behind another one also gets less CPU.
+- At start the game asks Windows not to slow its own process for power saving (execution-speed power throttling, EcoQoS),
+  so its simulation threads keep their speed when another window is in front; no system setting changes.
+  `--allow-power-throttling` leaves it to Windows (for comparison); `--stats` writes the outcome as `powerThrottling`.
 - Input: keys, pointer and wheel go to the page as DOM events (`keydown`, `pointerdown/move/up`, `wheel`): the pointer
   to the HTML element under it, else to the canvas. Esc does not close the window.
 
