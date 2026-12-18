@@ -20,6 +20,7 @@
 - **entity**：`FastEntity(Table, Slot, Generation)`。slot は生きている間は変わらず、行は移る。破棄で generation が上がり、古い値は `ECS_FAST_ENTITY` で止まる。空いた slot は後入れ先出しで再利用する（Save に入る）。
 - **上限**：表の容量は作者が決める（`Table(name, capacity)`）。engine の固定の小さい上限は無い。.NET の配列の大きさ（4 byte の値で約 5.4 億行）と、Build の時に process が使えるメモリの半分（`ECS_FAST_CAPACITY_MEMORY`）で止める。列は 1 表に 64 まで。
 - **system**：`IFastSystem` を実装し、表・読む列（どの表でも）・書く列（自分の表だけ）・区切りの行数（既定 1024）を宣言する。1 列を書く system は 1 つだけ。
+- **書く列の無い system**（J16b で決定、許す）：書く列が空の system も宣言できる。`Prepare` が読む列から作業領域（例：複数の表をまとめた格子）を作り、後の system が同じ object を通して読む。作業領域は毎 tick 作り直し、Save に入らない（5 節の決まりの通り）。読む列は宣言するので、宣言していない読みの検査は今のまま働く。`Run` を 1 回にしたい時は区切りの行数を大きくする。selftest「a system without writes runs」。
 
 ```text
 FastWorldBuilder.Table(name, capacity) → FastTableBuilder.Float(name[, initial]) / Float(name, min, max, initial) / Int(name[, initial])
@@ -160,7 +161,18 @@ sealed class Swarm(FastColumn<float> px, FastColumn<float> py, FastColumn<float>
 - 1 つの種類（kind）が 1 つの表を描く。表の行 i が instance の行 i で、10 万体なら 1 つの `InstancedMesh`、1 draw になる。
 - `Sync()` は world の構造の変更の log を page の event（create／destroy／move／reset）に変える。遅れが log の環を超えたら、または Load の後は作り直す。
 - `Write(alpha)` は `Previous()` と `Current()` の姿勢の列を補間し、`Matrix4.compose` の行列を書く。式は `EcsRenderBridge` と同じ（位置は線形、向きは短い弧の nlerp、大きさは線形）。確保は無い。
-- world を書かない。page からの要求（整数だけ）は `TakeRequests` で tick の境に取り、入力として記録する。
+- world を書かない。page からの要求は `TakeRequests` で tick の境に取り、入力として記録する。
+- **instance 属性**（J16b）：`FastRenderKind.Attributes` に `FastRenderAttribute(name, 列 1〜4, 補間)` を置くと、page の `ecs.define(kind, {instanced: true, …, attributes: [name]})` が geometry に同じ名前の `InstancedBufferAttribute`（vec1〜4）を付ける。
+  - 補間は成分ごと：`Linear`（前→今）、`Cyclic(period)`（短い向き、結果は [0, period)）、`Current`（今の値）。式は double で計算して float に 1 回丸める（行列と同じ）。`Write` の中で行列の後に書き、確保は無い。
+  - 共有の配列は種類ごと・属性ごとに 容量 × 成分数 の float（`LedgerBytes` に入る）。`ExposeEcs` は `__ecs.attributes[種類][名前]` に置く（属性の無い world では置かない）。
+  - Save に入らない（元の列が入る）。行の移動は列ごと動くので属性も付いて行く。
+  - 検査：`ECS_BRIDGE_ATTRIBUTE_NAME`（GLSL の名前でない・three.js が使う名前・重複）、`_TABLE`（他の表の列）、`_SIZE`（0 個か 5 個以上の列、補間の数が列と違う）、`_COUNT`（1 種類に 9 個以上。WebGL2 の頂点属性 16 のうち行列 4 と位置・法線・uv などを残す）、`_PERIOD`（`Cyclic` の周期が正の有限でない）。page は宣言の無い名前・geometry の同じ名前の別の大きさ・instanced でない種類を止める。
+- **型付きの要求**（J16b）：`new FastRenderBridge(world, kinds, [new FastRequest("pointer", "ifff") { Min, Max }])`。型の文字は `i`（int32）・`f`（float32）で合わせて 8 個まで。枠の配置は今のまま（`RequestInts` = 2 + 8）で、f は float32 の bit を int の枠に入れる。
+  - page は `ecs.request('pointer', mode, x, y, z)`（型の文字ごとに 1 つ）。`Math.fround` で float32 に丸め、非有限・範囲外をそこで止める。
+  - `TakeRequests(tick, List<FastRequestValue>)` は確保なし（list に余裕がある時）。`FastRequestValue` は tick・要求の番号と名前・型・bit を値で持ち、`Int(k)`／`Float(k)`／`Bits(k)` で読む。記録した値は `FastRequestValue.FromBits` で同じ bit に戻る。
+  - C# 側も同じ検査をする。非有限・範囲外の要求は使わず数え（`RejectedRequests`）、他を全部取った後で最初の 1 つを `ECS_BRIDGE_REQUEST_NOT_FINITE`／`_RANGE` で投げる。型の違う読みは `_TYPE`。
+  - 決定論：取り込みは tick の境だけ。記録・再生は bit のまま。要求は Save に入らない。続く値（pointer の位置）は作者が表の列に `Set` して Save に入れる。
+  - 今の `(名前, 整数の数)` の宣言と `int[]` の `TakeRequests` はそのまま（float の要求は bit を int で返し、同じ検査をする）。`Describe()` は float を含む要求にだけ `types`・`min`・`max` を足すので、今の宣言の JSON は同じ。
 - `EcsRenderBridge` に入口を足さず別の型にしたのは、今の型の constructor と表が EcsWorld の schema と `EcsComponent` に結び付いていて、足すと今の入口の中身が変わるため。
 
 ## 10. 未対応・限界
@@ -168,7 +180,7 @@ sealed class Swarm(FastColumn<float> px, FastColumn<float> py, FastColumn<float>
 - 実行中に列を足す・外すことと、entity が別の表へ移ること（archetype の変更）。表は Build の時に決まる。
 - 1 列を書く system は 1 つ。同じ列を順に書き重ねる system の鎖は無い（別の列を使う）。
 - query（条件で行を選ぶ）、並べ替え、表をまたぐ参照の型（entity の列は int 2 本で持つ）。
-- 1 表 1 種類の描画。同じ表の中の見た目の違いは、表を分けて作る。
+- 1 表 1 種類の描画。同じ表の中の見た目の違いは、表を分けて作る（行ごとの値は instance 属性で渡せる）。
 - Prepare は 1 thread（10 万の格子で約 1 ms）。
 - world ごとに専用の worker thread を持つ。複数の world で thread を共有する仕組みは無い。
 - ARM64 は未確認。

@@ -36,7 +36,8 @@ IFastSystem.Finish(in FastSystemContext)   once per tick, one thread (combine pe
 - **Entity**: `FastEntity(Table, Slot, Generation)`. The slot stays while the entity lives; a stale entity stops with
   `ECS_FAST_ENTITY`.
 - **System**: declares its table, the columns it reads (any table) and writes (its own table only), and the chunk size.
-  Only one system writes a column.
+  Only one system writes a column. A system may write no column: its `Prepare` builds per-tick scratch (a grid of
+  several tables) that later systems read through the shared object. Give it a large `chunkRows` so `Run` is called once.
 
 Minimal example (the template's `Swarm.cs` is the same shape):
 
@@ -124,7 +125,50 @@ scene.add(mesh);                                                      // each fr
 - `Write(alpha)` interpolates `Previous()` → `Current()` and writes three.js `Matrix4.compose` matrices into shared
   memory (position linear, orientation short-arc nlerp, scale linear). No allocation.
 - The shared layout is that of `EcsRenderBridge`, so the page uses the same `EcsBridge` (`js/engine/ecs.js`). The bridge
-  never writes the world; page requests (integers only) come out with `TakeRequests` at a tick boundary.
+  never writes the world; page requests come out with `TakeRequests` at a tick boundary.
+
+### Instance attributes (per-row values for the shader)
+
+```csharp
+var kind = new FastRenderKind(0, "fish", fish.Handle, pose)
+{
+    Attributes = [new FastRenderAttribute("swim", [phase, speed, turn, variant],
+        [FastInterpolation.Cyclic(1f), FastInterpolation.Linear, FastInterpolation.Linear, FastInterpolation.Current])],
+};
+```
+
+```js
+const mesh = ecs.define(0, {instanced: true, geometry, material, attributes: ['swim']});
+// the vertex shader reads `attribute vec4 swim;` (one value per instance)
+```
+
+- 1 to 4 float columns of the kind's table become one `InstancedBufferAttribute` (vec1..vec4) of the geometry. At most 8
+  per kind; names are GLSL names that three.js does not use itself.
+- `Write(alpha)` interpolates each component as declared: `Linear`, `Cyclic(period)` (the shorter way round, result in
+  [0, period): phases, angles) or `Current` (ids, variants). No allocation. `ecs.update()` uploads the live rows.
+- Not saved (the columns are). After `Load` or a rejected tick the first frame is not interpolated, as for the matrices.
+
+### Typed requests (floats from the page)
+
+```csharp
+var bridge = new FastRenderBridge(world, kinds, [new FastRequest("pointer", "ifff") { Min = -1000, Max = 1000 }]);
+var taken = new List<FastRequestValue>(64);          // reuse: no allocation once it has room
+// Tick: taken.Clear(); bridge.TakeRequests(world.Tick, taken);
+//       foreach (var r in taken) { int mode = r.Int(0); float x = r.Float(1); ... }   then world.Set(...); world.Step();
+```
+
+```js
+ecs.request('pointer', 1, x, y, z);   // one value per type letter: i = int32, f = float32
+```
+
+- A float travels as its float32 bits (`Math.fround` on the page): record `FastRequestValue` (or
+  `FastRequestValue.FromBits`) and a replay gives the same bits. Requests enter at the tick boundary where they are
+  taken; a value the page sends mid-frame enters the next tick.
+- The page stops a non-finite value or one outside [`Min`, `Max`] at `ecs.request`. `TakeRequests` checks again: it
+  leaves such a request out, counts it (`RejectedRequests`), takes the rest, then throws
+  `ECS_BRIDGE_REQUEST_NOT_FINITE` / `ECS_BRIDGE_REQUEST_RANGE`.
+- Requests are not saved. A value that must last (a pointer that stays where it is) belongs in a column the host sets
+  between ticks (`world.Set`), so Save holds it. The old form `(name, int count)` and the `int[]` `TakeRequests` stay.
 
 `JsGame --stats out.json` adds `tickMs` (median, p95, p99, max, mean), `ticksPerSecond` (target, measured) and
 `tickAllocatedBytes` (managed bytes of the whole process while `Tick` ran, total and per tick) when the game has a
@@ -146,6 +190,8 @@ scene.add(mesh);                                                      // each fr
 | `ECS_FAST_INTERNAL_NONFINITE`, `_SYSTEM_FAILED` | the tick was rejected (non-finite written value with table/column/row; a system threw) |
 | `ECS_FAST_SAVE_MAGIC`, `_CONTRACT`, `_DEFINITION`, `_CORRUPT`, `_NONFINITE`, `_RANGE`, `_SIZE` | `Load` rejected (nothing changed); Save too large |
 | `ECS_BRIDGE_SYNC` | `Write` after the world changed rows without `Sync` |
+| `ECS_BRIDGE_ATTRIBUTE_NAME`, `_TABLE`, `_SIZE`, `_COUNT`, `_PERIOD` | instance attribute: bad or three.js name, another table's column, 0 or 5+ columns or interpolations not one per column, more than 8, `Cyclic` period not positive finite |
+| `ECS_BRIDGE_REQUEST_ARGS`, `_RANGE`, `_NOT_FINITE`, `_TYPE`, `_FORM`, `_OVERRUN` | typed request: bad type letters (i/f, at most 8), bad declared range or a float outside it, a non-finite float, `Int`/`Float` on the other letter, a value count unlike the declaration, too many requests in one tick |
 
 After a rejected tick the tick number, columns, entities and Save bytes stay as before. `FastWorld.Describe()` returns
 JSON: tables (rows, capacity, columns, writing system), systems (reads, writes, chunk size), tick, threads, contract,
@@ -156,5 +202,6 @@ declaration fingerprint and the last tick's statistics.
 - Adding or removing columns at run time, moving an entity to another table (tables are fixed at `Build`).
 - Two systems writing one column in sequence (use another column), queries, sorting, typed cross-table references
   (store an entity as two int columns).
-- One look per kind (split tables for different looks). `Prepare` is single-threaded. Worker threads are per world.
+- One look per kind (split tables for different looks; per-row values go to instance attributes). `Prepare` is
+  single-threaded. Worker threads are per world.
 - Not connected to SoftStep physics or `EcsWorld`; ARM64 not checked.

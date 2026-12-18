@@ -8,7 +8,7 @@ namespace Engine.Js.Ecs.Fast;
 public static class FastJsGame
 {
     /// <summary>The bridge's shared arrays as globalThis.__ecs (describe, matrices[], entities[], counts, events,
-    /// requests; the EcsRenderBridge layout), which js/engine/ecs.js (EcsBridge) reads. Call it in
+    /// requests; the EcsRenderBridge layout; J16b: attributes[] when a kind declares instance attributes), which js/engine/ecs.js (EcsBridge) reads. Call it in
     /// JsGameOptions.Setup (also on a development reload), after FastRenderBridge.Rebuild().</summary>
     public static void ExposeEcs(this JsGameContext context, FastRenderBridge bridge)
     {
@@ -21,6 +21,20 @@ public static class FastJsGame
         o["matrices"] = m; o["entities"] = e;
         o["counts"] = JSValue.CreateExternalArrayBuffer(bridge.Counts); o["events"] = JSValue.CreateExternalArrayBuffer(bridge.Events);
         o["requests"] = JSValue.CreateExternalArrayBuffer(bridge.Requests);
+        // J16b: per kind {name: ArrayBuffer} of its instance attributes (only when a kind declares some).
+        bool any = false;
+        for (int i = 0; i < bridge.KindCount; i++) any |= bridge.AttributeCount(i) > 0;
+        if (any)
+        {
+            var at = JSValue.CreateArray(bridge.KindCount);
+            for (int i = 0; i < bridge.KindCount; i++)
+            {
+                var byName = JSValue.CreateObject();
+                for (int a = 0; a < bridge.AttributeCount(i); a++) byName[bridge.AttributeName(i, a)] = JSValue.CreateExternalArrayBuffer(bridge.AttributeValues(i, a));
+                at[i] = byName;
+            }
+            o["attributes"] = at;
+        }
         context.SetGlobal("__ecs", o);
     }
 }
