@@ -31,6 +31,7 @@ internal static class Program
                 "fast" => Fast.Run(args),
                 "body" => BodyTrace.Run(args),
                 "origin" => Origin.Run(args),
+                "energy" => Energy.Run(args),
                 _ => Usage(),
             };
         }
@@ -329,6 +330,41 @@ internal static class Origin
         }
         int bornPairs = born.Values.Count(v => v);
         Console.WriteLine($"{{\"scene\":\"{args[1]}\",\"pairsSeen\":{born.Count},\"bornOverlappingPairs\":{bornPairs},\"bornOverlappingMax\":{bornMax.ToString("R", c)},\"bornTick\":{bornTick},\"bornPair\":\"{bornKey >> 32}/{bornKey & 0xFFFFFFFF}\",\"otherMax\":{motionMax.ToString("R", c)},\"otherTick\":{motionTick},\"otherPair\":\"{motionKey >> 32}/{motionKey & 0xFFFFFFFF}\"}}");
+        return 0;
+    }
+}
+
+internal static class Energy
+{
+    // soft-probe energy <scene> [--every n]: total mechanical energy (linear + rotational
+    // kinetic + potential above the floor) after the last birth. With restitution 0 it can
+    // only fall unless the solver adds energy (push-out). Cubes of half 0.2, mass 1 only.
+    internal static int Run(string[] args)
+    {
+        var c = System.Globalization.CultureInfo.InvariantCulture;
+        var scene = Scene.Create(args[1]);
+        int every = int.Parse(Program.Option(args, "--every") ?? "25", c);
+        var world = scene.CreateWorld();
+        const float inertia = 1f / 12f * (0.16f + 0.16f);
+        double previous = double.NaN, rises = 0;
+        for (int t = 1; t <= 600; t++)
+        {
+            scene.Births(world, t);
+            world.Step();
+            if (t <= scene.LastBirth) continue;
+            double kl = 0, kr = 0, pe = 0;
+            foreach (uint id in world.BodyIds())
+            {
+                var v = world.GetVelocity(id); var p = world.GetPose(id);
+                kl += 0.5 * (v.Linear.X * v.Linear.X + v.Linear.Y * v.Linear.Y + v.Linear.Z * v.Linear.Z);
+                kr += 0.5 * inertia * (v.Angular.X * v.Angular.X + v.Angular.Y * v.Angular.Y + v.Angular.Z * v.Angular.Z);
+                pe += 5.0 * (p.Position.Y - scene.FloorY);
+            }
+            double e = kl + kr + pe;
+            if (!double.IsNaN(previous) && e > previous) rises += e - previous;
+            previous = e;
+            if (t % every == 0) Console.WriteLine($"t{t} E {e:F3} kinLin {kl:F3} kinRot {kr:F3} pot {pe:F3} sumOfRises {rises:F3}");
+        }
         return 0;
     }
 }
