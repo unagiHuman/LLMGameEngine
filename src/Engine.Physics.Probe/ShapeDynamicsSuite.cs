@@ -108,12 +108,23 @@ internal static partial class Program
         RigidJointSolver.SolveVelocity(hinge,ref ha,ref hb,ref hs,S/256);
         Check("shape-hinge-atomic-rows-analytic",Math.Abs(hb.State.Velocity.XRaw-QuantizeRational(160*(BigInteger)S,7))<=8192&&LengthOracle(RigidContactSolver.AngularVelocity(hb))<=8192);
         Check("shape-hinge-atomic-accumulators",Math.Abs(hs.LinearImpulse.XRaw-QuantizeRational(-64*(BigInteger)S,7))<=8192&&Math.Abs(hs.AlignmentImpulse.ZRaw-QuantizeRational(-8*(BigInteger)S,7))<=8192);
-        var ba=warmWorld.Bodies[0];var bb=warmWorld.Bodies[1] with {State=warmWorld.Bodies[1].State with {Velocity=new(32*S,0,0)}};var bs=new JointState(1,default,default,0,0);var baBefore=ba;var bbBefore=bb;var bsBefore=bs;
-        ShapeRejected("shape-ball-final-omega-reject",()=>RigidJointSolver.SolveVelocity(warmJoint,ref ba,ref bb,ref bs,S/256));Check("shape-ball-ref-atomic-on-final-reject",ba==baBefore&&bb==bbBefore&&bs==bsBefore);
-        var finalRejectWorld=new RigidDynamicsWorld([ba,bb],joints:[warmJoint]);var finalRejectBefore=finalRejectWorld.Save();
-        try {finalRejectWorld.Step();Check("shape-world-final-omega-reject",false);}
-        catch(RigidBodyException e){Check("shape-world-final-omega-reject",e.Code=="RIGID_ANGULAR_SPEED"&&e.Message.Contains("finalOmega=",StringComparison.Ordinal));}
-        Check("shape-world-final-omega-atomic",finalRejectBefore.AsSpan().SequenceEqual(finalRejectWorld.Save()));
+        var ba=warmWorld.Bodies[0];var bb=warmWorld.Bodies[1] with {State=warmWorld.Bodies[1].State with {Velocity=new(32*S,0,0)}};var bs=new JointState(1,default,default,0,0);
+        // J11b: both the standalone ball solve and a whole world sweep limit
+        // solver momentum, while the original authored 32 m/s input is legal.
+        var limitedWorld = new RigidDynamicsWorld([ba,bb],joints:[warmJoint]);
+        var replay = RigidDynamicsWorld.Load(limitedWorld.Save());
+        var fixedEndpoint = ba;
+        RigidJointSolver.SolveVelocity(warmJoint,ref ba,ref bb,ref bs,S/256);
+        var limitedSpeed = RigidContactSolver.AngularVelocity(bb).LengthRaw();
+        Check("shape-ball-final-omega-limited", limitedSpeed <= 16*S && limitedSpeed >= 16*S-256);
+        Check("shape-ball-ref-complete", ba == fixedEndpoint && bs.LinearImpulse != default && bb.State.AngularMomentum != default);
+        limitedWorld.Step(); replay.Step();
+        var clamps = limitedWorld.LastStatistics;
+        Check("shape-world-final-omega-limited", limitedWorld.Tick == 1 && clamps.AngularClampedBodyCount == 1 &&
+            clamps.AngularClampCount > 0 && clamps.MaximumPreClampAngularSpeedRaw > 16*S &&
+            limitedWorld.Bodies.All(b => RigidContactSolver.AngularVelocity(b).LengthRaw() <= 16*S));
+        Check("shape-world-final-omega-replayed", limitedWorld.Save().AsSpan().SequenceEqual(replay.Save()) &&
+            clamps == replay.LastStatistics && RigidDynamicsWorld.Load(replay.Save()).LastStatistics == default);
         var contactWorld=new RigidDynamicsWorld([ShapeBody(1,RigidGeometry.Sphere(S/2),new(-S/2,0,0),S),ShapeBody(2,warmBody,new(S/8,0,0),S)],settings:new(default,0,S,true));
         var emptyContact=contactWorld.Save();var contactSnapshot=new byte[emptyContact.Length+128];emptyContact.AsSpan(0,emptyContact.Length-32).CopyTo(contactSnapshot);
         BinaryPrimitives.WriteUInt32LittleEndian(contactSnapshot.AsSpan(105),1);int cOffset=emptyContact.Length-32;

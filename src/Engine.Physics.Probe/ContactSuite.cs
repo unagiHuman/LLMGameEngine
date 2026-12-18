@@ -302,7 +302,16 @@ internal static partial class Program
             new(GBody(3,RigidShape.Box,new(S/8,S/8,S/8),mass:16*S)),
             new(GBody(4,RigidShape.Sphere,new(S/8,0,0),new(S/4,S/16,0),mass:S,velocity:new(-32*S,0,0)))
         ],settings:new(default,S));
-        RejectContact("contact-late-angular-after-impulse", lateContact, () => lateContact.Step(), "RIGID_ANGULAR_SPEED");
+        // J11b: a contact-generated overspeed is limited at the end of the sweep.
+        var lateBefore = lateContact.Save();
+        var lateReplay = RigidContactWorld.Load(lateBefore);
+        lateContact.Step(); lateReplay.Step();
+        var limits = lateContact.LastStatistics;
+        Check("contact-late-angular-after-impulse-clamped", lateContact.Tick == 1 && limits.AngularClampCount > 0 &&
+            limits.AngularClampedBodyCount > 0 && limits.MaximumPreClampAngularSpeedRaw > 16 * S &&
+            lateContact.Bodies.All(b => RigidContactSolver.AngularVelocity(b).LengthRaw() <= 16 * S));
+        Check("contact-late-angular-after-impulse-replayed", limits == lateReplay.LastStatistics &&
+            lateContact.Save().AsSpan().SequenceEqual(lateReplay.Save()) && RigidContactWorld.Load(lateContact.Save()).LastStatistics == default);
         var deep = new RigidContactWorld([new(GBody(1, RigidShape.Box, new(S, S, S))), new(GBody(2, RigidShape.Box, new(S, S, S)))]);
         RejectContact("contact-deep-overlap", deep, () => deep.Step(), "CONTACT_DEEP_OVERLAP");
         var resumedWorld = new RigidContactWorld([new(GBody(1, RigidShape.Box, new(S, S, S), new(0, S, 0))), new(GBody(2, RigidShape.Sphere, new(S / 2, 0, 0), new(4 * S, 3 * S / 2, 0), mass: 5 * S)), staticBox], [plane], new(new(0, -8 * S, 0)));
