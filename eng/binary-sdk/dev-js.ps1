@@ -13,7 +13,8 @@ $ErrorActionPreference='Stop'
 $sdk=$PSScriptRoot
 $manifest=Get-Content -LiteralPath (Join-Path $Game 'game-sdk-manifest.json') -Raw | ConvertFrom-Json
 $control=Join-Path $Game '.cache/js-dev'
-$product=Join-Path $Game '.cache/js-dev-product'
+# build-game refuses products inside the game folder: the dev product sits beside the game's other products.
+$product=Join-Path ([IO.Path]::GetDirectoryName([IO.Path]::TrimEndingDirectorySeparator($Game))) ('.build/'+$manifest.gameName+'/js-dev')
 $sessionFile=Join-Path $Game '.cache/js-dev-session.json'
 if(-not $Dotnet){. (Join-Path $sdk 'dotnet-host.ps1');$Dotnet=Resolve-BinarySdkDotnet -SdkRoot $sdk}
 
