@@ -68,6 +68,13 @@
           "Silk.NET.Vulkan": "2.23.0"
         }
       },
+      "engine.assets": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Gameplay": "[1.0.0, )",
+          "Engine.Rendering": "[1.0.0, )"
+        }
+      },
       "engine.contracts": {
         "type": "Project"
       },
@@ -99,7 +106,17 @@
       "engine.js.ecs.fast": {
         "type": "Project",
         "dependencies": {
+          "Engine.Js.Game": "[1.0.0, )",
           "Engine.Simulation.Fast": "[1.0.0, )"
+        }
+      },
+      "engine.js.game": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Assets": "[1.0.0, )",
+          "Engine.Js": "[1.0.0, )",
+          "Engine.Js.Ecs": "[1.0.0, )",
+          "Engine.Platform.Windows": "[1.0.0, )"
         }
       },
       "engine.numerics.deterministic": {

@@ -172,4 +172,4 @@ sealed class Swarm(FastColumn<float> px, FastColumn<float> py, FastColumn<float>
 - Prepare は 1 thread（10 万の格子で約 1 ms）。
 - world ごとに専用の worker thread を持つ。複数の world で thread を共有する仕組みは無い。
 - ARM64 は未確認。
-- SDK（`eng/private/sdk-js.ps1` の family）には未登録。
+- SDK（J14b）：`eng/private/sdk-fast-soft.ps1` が 4 つの DLL（`Engine.Numerics.Deterministic`・`Engine.Simulation.Fast`・`Engine.Js.Ecs.Fast`・`Engine.Physics.SoftStep`）を `lib/js/<runtime>` に置き、template `js-ecs-fast` の `build/ecs-fast.props` だけが参照する。page へは `JsGameContext.ExposeEcs(FastRenderBridge)`（拡張、Engine.Js.Ecs.Fast）。game の code の数の規則の検査は opt-in（`EngineNumericRules=true`）。SDK の docs は `docs/ecs-fast.md`・`docs/softstep.md`。

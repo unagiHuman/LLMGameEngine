@@ -1,0 +1,60 @@
+# J14b: the ECS fast path and SoftStep in the binary SDK (template js-ecs-fast).
+# Four assemblies beside the JS family's in lib/js/{coreclr,nativeaot} (their IL is the same for both runtimes):
+#   Engine.Numerics.Deterministic  SoftMath and the float32 rules shared by the two below
+#   Engine.Simulation.Fast         the ECS fast path (FastWorld)
+#   Engine.Js.Ecs.Fast             FastRenderBridge and JsGameContext.ExposeEcs(FastRenderBridge)
+#   Engine.Physics.SoftStep        the SoftStep rigid-body solver (SoftWorld)
+# Only build/ecs-fast.props (profile js-ecs-fast-v1) references them. build/js.props (js-three, js-ecs) and every other
+# family are unchanged, so games of other templates never reference them. The float32 rule check (SOFT_NUMERIC_RULE,
+# build/SoftNumericRules.targets) is opt-in for game code: <EngineNumericRules>true</EngineNumericRules>.
+$script:SdkFastSoftAssemblies=@('Engine.Numerics.Deterministic','Engine.Simulation.Fast','Engine.Js.Ecs.Fast','Engine.Physics.SoftStep')
+
+function Export-SdkFastSoftPayload([string]$Dotnet){
+    $shared=Join-Path $script:SdkOutput 'lib/scene-window/coreclr'
+    $artifacts=Join-Path $taskRoot '.cache/binary-sdk-build/fast-soft'
+    Assert-EngineBuildDirectory $artifacts $taskRoot
+    $bin=Join-Path $artifacts 'bin'
+    if(Test-Path -LiteralPath $bin){Remove-Item -LiteralPath $bin -Recurse -Force}
+    foreach($project in 'Engine.Js.Ecs.Fast','Engine.Physics.SoftStep'){
+        $log=Join-Path $taskEvidence "fast-soft-$project.log"
+        & $Dotnet build (Join-Path $taskRoot "src/$project/$project.csproj") -c Release -r win-x64 -nologo -v:q -m:1 -nr:false `
+            "-p:EngineSdkLibraries=$shared" '-p:UseArtifactsOutput=true' "-p:ArtifactsPath=$artifacts" '-p:RestoreLockedMode=true' `
+            '-p:NuGetAudit=false' '-p:UseSharedCompilation=false' *> $log
+        if($LASTEXITCODE -ne 0){Get-Content -LiteralPath $log -Tail 40 | Write-Host; throw 'SDK_FAST_SOFT_BUILD_FAILED: see '+$log}
+    }
+    $outputs=@{
+        'Engine.Numerics.Deterministic'=(Join-Path $bin 'Engine.Js.Ecs.Fast/release_win-x64')
+        'Engine.Simulation.Fast'=(Join-Path $bin 'Engine.Js.Ecs.Fast/release_win-x64')
+        'Engine.Js.Ecs.Fast'=(Join-Path $bin 'Engine.Js.Ecs.Fast/release_win-x64')
+        'Engine.Physics.SoftStep'=(Join-Path $bin 'Engine.Physics.SoftStep/release_win-x64')
+    }
+    foreach($runtime in 'coreclr','nativeaot'){
+        foreach($name in $script:SdkFastSoftAssemblies){
+            foreach($ext in 'dll','xml'){Copy-SdkFile (Join-Path $outputs[$name] "$name.$ext") "lib/js/$runtime/$name.$ext"}
+        }
+    }
+    # The same packages as the JS family (NodeApi etc.); nothing new is fetched.
+    $lock=Get-Content -LiteralPath (Join-Path $taskRoot 'src/Engine.Js.Ecs.Fast/packages.sdk-js.lock.json') -Raw | ConvertFrom-Json -AsHashtable -NoEnumerate
+    foreach($target in $lock.dependencies.Values){
+        foreach($entry in @($target.GetEnumerator() | Where-Object {([string]$_.Key).ToLowerInvariant() -cin $script:SdkJsFetched})){$target.Remove($entry.Key)}
+    }
+    $filtered=Join-Path $taskEvidence 'fast-soft-Engine.Js.Ecs.Fast.lock.json'
+    $lock | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $filtered -Encoding utf8NoBOM
+    Add-SdkPackagesFromLock $filtered
+    Copy-SdkFile (Join-Path $taskRoot 'src/Engine.Numerics.Deterministic/SoftNumericRules.targets') 'build/SoftNumericRules.targets'
+    $b=[Text.StringBuilder]::new()
+    $null=$b.AppendLine('<Project>')
+    $null=$b.AppendLine('  <!-- js-ecs-fast games: everything of build/js.props, plus the ECS fast path and SoftStep (docs/ecs-fast.md,')
+    $null=$b.AppendLine('       docs/softstep.md). EngineNumericRules=true in the game project checks its C# sources with the float32 rules. -->')
+    $null=$b.AppendLine('  <Import Project="$(MSBuildThisFileDirectory)js.props" />')
+    foreach($runtime in @(@{Name='coreclr';Condition="'`$(PublishAot)' != 'true'"},@{Name='nativeaot';Condition="'`$(PublishAot)' == 'true'"})){
+        $null=$b.AppendLine('  <ItemGroup Condition="'+[Security.SecurityElement]::Escape($runtime.Condition)+'">')
+        foreach($name in $script:SdkFastSoftAssemblies){
+            $null=$b.AppendLine('    <Reference Include="'+$name+'"><HintPath>$(EngineBinarySdkRoot)lib/js/'+$runtime.Name+'/'+$name+'.dll</HintPath><Private>true</Private></Reference>')
+        }
+        $null=$b.AppendLine('  </ItemGroup>')
+    }
+    $null=$b.AppendLine('  <Import Project="$(MSBuildThisFileDirectory)SoftNumericRules.targets" Condition="''$(EngineNumericRules)'' == ''true''" />')
+    $null=$b.AppendLine('</Project>')
+    Write-SdkText 'build/ecs-fast.props' $b.ToString()
+}

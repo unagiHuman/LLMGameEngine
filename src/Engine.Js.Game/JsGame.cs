@@ -55,6 +55,9 @@ public sealed class JsGameContext
     public void SetGlobal(string name, string value) { var g = Global; g[name] = value; }
     public void SetGlobal(string name, double value) { var g = Global; g[name] = value; }
     public void SetGlobal(string name, bool value) { var g = Global; g[name] = value; }
+    /// <summary>globalThis[name] for the page: any JS value made in Setup (an object, an external ArrayBuffer). Used by
+    /// other bridges, e.g. the ECS fast path's <c>ExposeEcs(FastRenderBridge)</c> (Engine.Js.Ecs.Fast).</summary>
+    public void SetGlobal(string name, JSValue value) { var g = Global; g[name] = value; }
     /// <summary>The bridge's shared arrays as globalThis.__ecs, which js/engine/ecs.js (EcsBridge) reads.</summary>
     public void ExposeEcs(EcsRenderBridge bridge)
     {
@@ -79,7 +82,8 @@ public sealed class JsGameContext
 /// (and out.png.json): the canvas, with the page's visible HTML over it when there is any.</item>
 /// <item><c>--query "?a=1"</c>: the page's location.search (and hash).</item>
 /// <item><c>--self-test [--frames 120]</c>: hidden; fails on a load error, an uncaught exception, console.error or no draw.</item>
-/// <item><c>--stats out.json [--seconds 10]</c>: shown, real time; frame intervals and the page's frame time.</item>
+/// <item><c>--stats out.json [--seconds 10]</c>: shown, real time; frame intervals and the page's frame time, and with a
+/// <see cref="JsGameOptions.Tick"/> the tick time, ticks per second and the managed bytes allocated while ticking.</item>
 /// <item><c>--dev &lt;gameDir&gt;</c>: play, and reload the page when a file under gameDir/src changes (dev-game.ps1).</item>
 /// <item><c>--present-path rendererdevice|dxgiflip</c>: how the engine output reaches the window (default RendererDevice;
 /// SeparateDevice cannot follow the window size and stops with GPU_PRESENT_OUTPUT_RESIZE_UNSUPPORTED).</item>
@@ -391,7 +395,8 @@ internal sealed class JsGameHost : IDisposable
     {
         var clock = Stopwatch.StartNew();
         double tickMs = 1000.0 / Math.Max(1, options.TicksPerSecond), lastTick = 0;
-        var intervals = new List<double>(4096); var pageMs = new List<double>(4096);
+        var intervals = new List<double>(4096); var pageMs = new List<double>(4096); var tickTimes = new List<double>(4096);
+        long tickBytes = 0; double tickFrom = -1;
         double last = 0, statsEnd = args.Stats != null ? args.Seconds * 1000 : double.PositiveInfinity;
         int frame = 0;
         while (window.IsOpen)
@@ -411,7 +416,15 @@ internal sealed class JsGameHost : IDisposable
             bool any = false;
             while (now - lastTick >= tickMs && options.Tick != null)
             {
+                bool measure = args.Stats != null && frame > 30;
+                long a0 = measure ? GC.GetTotalAllocatedBytes(false) : 0, k0 = Stopwatch.GetTimestamp();
                 options.Tick(context); context.Tick++; lastTick += tickMs; any = true;
+                if (measure)
+                {
+                    tickTimes.Add(Stopwatch.GetElapsedTime(k0).TotalMilliseconds);
+                    tickBytes += GC.GetTotalAllocatedBytes(false) - a0;
+                    if (tickFrom < 0) tickFrom = now;
+                }
                 if (now - lastTick > 250) lastTick = now; // a long stall: do not run every missed tick
             }
             _ = any;
@@ -438,11 +451,22 @@ internal sealed class JsGameHost : IDisposable
         if (window.IsOpen) presenter.EndPresent();
         if (args.Stats != null)
         {
-            File.WriteAllText(args.Stats, Summary(new()
+            var summary = new Dictionary<string, object>
             {
                 ["mode"] = "stats", ["frames"] = intervals.Count, ["frameIntervalMs"] = Percentiles(intervals), ["pageAndSubmitMs"] = Percentiles(pageMs),
                 ["output"] = $"{presenter.OutputExtent.Width}x{presenter.OutputExtent.Height}",
-            }));
+            };
+            if (options.Tick != null)
+            {
+                // Measured over the same window as the frames (after the first 30 frames). Allocation: managed bytes of the
+                // whole process (all threads) while Tick ran, so a C# simulation's worker threads count too.
+                double seconds = tickFrom < 0 ? 0 : (clock.Elapsed.TotalMilliseconds - tickFrom) / 1000;
+                summary["ticks"] = tickTimes.Count;
+                summary["ticksPerSecond"] = new Dictionary<string, object> { ["target"] = options.TicksPerSecond, ["measured"] = seconds > 0 ? Math.Round(tickTimes.Count / seconds, 2) : 0 };
+                summary["tickMs"] = Percentiles(tickTimes);
+                summary["tickAllocatedBytes"] = new Dictionary<string, object> { ["total"] = tickBytes, ["perTick"] = tickTimes.Count > 0 ? Math.Round((double)tickBytes / tickTimes.Count, 1) : 0 };
+            }
+            File.WriteAllText(args.Stats, Summary(summary));
             Console.WriteLine("JS_GAME_STATS " + args.Stats);
         }
         return 0;
@@ -544,6 +568,7 @@ internal sealed class JsGameConfig
 [System.Text.Json.Serialization.JsonSerializable(typeof(JsonElement))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(string[]))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(int))]
+[System.Text.Json.Serialization.JsonSerializable(typeof(long))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(double))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(string))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(bool))]
