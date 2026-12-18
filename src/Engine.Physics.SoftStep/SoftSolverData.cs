@@ -7,6 +7,10 @@ internal struct SoftSolverManifold
     internal int First, Count;     // points in the point array
     internal float Nx, Ny, Nz, T1x, T1y, T1z, T2x, T2y, T2z;
     internal float Friction, Restitution, BiasRate, MassScale, ImpulseScale;
+    // Depth update: 0 = fixed world normal; 1 = the normal turns with A; 2 = with B.
+    internal int Reference;
+    internal float NLx, NLy, NLz;       // normal in the reference body space (Reference 1, 2)
+    internal float BaseX, BaseY, BaseZ; // xB - xA at the start of the tick (Reference 1, 2)
     internal int Pair;             // index in the new contact set
 }
 
@@ -15,7 +19,8 @@ internal struct SoftSolverPoint
 {
     internal float RAx, RAy, RAz, RBx, RBy, RBz;   // anchors at the start of the tick (Jacobian)
     internal float LAx, LAy, LAz, LBx, LBy, LBz;   // the same anchors in body space (depth update)
-    internal float AdjustedSeparation;             // s0 - dot(n, rB - rA)
+    internal float AdjustedSeparation;             // s0 - dot(n, rB - rA) (Reference 0)
+    internal float InitialSeparation;              // s0 from the narrow phase
     internal float NormalMass, TangentMass1, TangentMass2;
     internal float NormalImpulse, TangentImpulse1, TangentImpulse2;
     internal float MaxNormalImpulse, RelativeVelocity;

@@ -26,6 +26,11 @@ internal static class Program
                 "selftest" => SelfTests.Run(Option(args, "--out") ?? throw new ArgumentException("--out")),
                 "isa" => Isa.Run(Option(args, "--out") ?? throw new ArgumentException("--out")),
                 "example" => Example.Run(),
+                "deep" => Debug.Deep(args),
+                "trace" => Trace.Run(args),
+                "fast" => Fast.Run(args),
+                "body" => BodyTrace.Run(args),
+                "origin" => Origin.Run(args),
                 _ => Usage(),
             };
         }
@@ -183,5 +188,147 @@ internal static class Program
     {
         var r = SoftMatrix3.FromRotation(q);
         return p.Y - e * (Math.Abs(r.M10) + Math.Abs(r.M11) + Math.Abs(r.M12));
+    }
+}
+
+internal static class Debug
+{
+    // soft-probe deep <scene> <tick>: run to the tick and print the deepest contacts and their bodies.
+    internal static int Deep(string[] args)
+    {
+        var scene = Scene.Create(args[1]);
+        int until = int.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture);
+        var world = scene.CreateWorld();
+        for (int t = 1; t <= until; t++) { scene.Births(world, t); world.Step(); }
+        var pts = world.ContactDiagnostics().OrderBy(p => p.Separation).Take(int.Parse(Program.Option(args, "--top") ?? "8", System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+        foreach (var p in pts)
+        {
+            Console.WriteLine($"pair {p.BodyA}/{p.BodyB} feature 0x{p.Feature:x8} sep {p.Separation:F4} n ({p.Normal.X:F3},{p.Normal.Y:F3},{p.Normal.Z:F3}) λ {p.NormalImpulse:F4} spec0 {p.Speculative}");
+            foreach (uint id in new[] { p.BodyA, p.BodyB })
+            {
+                if (!world.Contains(id)) continue;
+                var pose = world.GetPose(id); var vel = world.GetVelocity(id);
+                Console.WriteLine($"   body {id} p ({pose.Position.X:F3},{pose.Position.Y:F3},{pose.Position.Z:F3}) q ({pose.Rotation.X:F3},{pose.Rotation.Y:F3},{pose.Rotation.Z:F3},{pose.Rotation.W:F3}) v ({vel.Linear.X:F3},{vel.Linear.Y:F3},{vel.Linear.Z:F3}) w ({vel.Angular.X:F3},{vel.Angular.Y:F3},{vel.Angular.Z:F3})");
+            }
+        }
+        return 0;
+    }
+}
+
+internal static class Trace
+{
+    // soft-probe trace <scene> <from> <to> <idA> <idB>: every point of one pair per tick.
+    internal static int Run(string[] args)
+    {
+        var c = System.Globalization.CultureInfo.InvariantCulture;
+        var scene = Scene.Create(args[1]);
+        int from = int.Parse(args[2], c), to = int.Parse(args[3], c);
+        uint a = uint.Parse(args[4], c), b = uint.Parse(args[5], c);
+        var world = scene.CreateWorld();
+        for (int t = 1; t <= to; t++)
+        {
+            scene.Births(world, t);
+            world.Step();
+            if (t < from) continue;
+            var pts = world.ContactDiagnostics().Where(p => p.BodyA == a && p.BodyB == b).ToArray();
+            ulong key = ((ulong)a << 32) | b;
+            var pair = world.PairsForDiagnostics().Where(x => x.Key == key).ToArray();
+            var fa = world.FatBoxForDiagnostics(a); var fb = world.FatBoxForDiagnostics(b);
+            var sa = world.GetVelocity(a);
+            Console.WriteLine($"    pair {(pair.Length > 0 ? "yes " + pair[0].Points : "no")} fatA y {fa.Min.Y:F3}..{fa.Max.Y:F3} fatB y {fb.Min.Y:F3}..{fb.Max.Y:F3} vA ({sa.Linear.X:F2},{sa.Linear.Y:F2},{sa.Linear.Z:F2}) wA ({sa.Angular.X:F2},{sa.Angular.Y:F2},{sa.Angular.Z:F2})");
+            var pa = world.GetPose(a); var pb = world.GetPose(b); var wb = world.GetVelocity(b);
+            Console.WriteLine($"t{t} A y {pa.Position.Y:F3} B ({pb.Position.X:F3},{pb.Position.Y:F3},{pb.Position.Z:F3}) vB ({wb.Linear.X:F2},{wb.Linear.Y:F2},{wb.Linear.Z:F2}) wB ({wb.Angular.X:F2},{wb.Angular.Y:F2},{wb.Angular.Z:F2}) points {pts.Length}");
+            foreach (var p in pts)
+                Console.WriteLine($"    0x{p.Feature:x8} sep {p.Separation:F4} n ({p.Normal.X:F3},{p.Normal.Y:F3},{p.Normal.Z:F3}) λ {p.NormalImpulse:F4} spec0 {p.Speculative}");
+        }
+        return 0;
+    }
+}
+
+internal static class Fast
+{
+    // soft-probe fast <scene> <tick> [--top n]: the bodies with the largest |vy| and their contacts.
+    internal static int Run(string[] args)
+    {
+        var c = System.Globalization.CultureInfo.InvariantCulture;
+        var scene = Scene.Create(args[1]);
+        int until = int.Parse(args[2], c);
+        int top = int.Parse(Program.Option(args, "--top") ?? "3", c);
+        var world = scene.CreateWorld();
+        for (int t = 1; t <= until; t++) { scene.Births(world, t); world.Step(); }
+        var ids = world.BodyIds().OrderByDescending(id => MathF.Abs(world.GetVelocity(id).Linear.Y)).Take(top).ToArray();
+        var all = world.ContactDiagnostics();
+        foreach (uint id in ids)
+        {
+            var pose = world.GetPose(id); var vel = world.GetVelocity(id);
+            Console.WriteLine($"body {id} p ({pose.Position.X:F3},{pose.Position.Y:F3},{pose.Position.Z:F3}) q ({pose.Rotation.X:F3},{pose.Rotation.Y:F3},{pose.Rotation.Z:F3},{pose.Rotation.W:F3}) v ({vel.Linear.X:F3},{vel.Linear.Y:F3},{vel.Linear.Z:F3}) w ({vel.Angular.X:F3},{vel.Angular.Y:F3},{vel.Angular.Z:F3})");
+            foreach (var p in all.Where(p => p.BodyA == id || p.BodyB == id))
+                Console.WriteLine($"   pair {p.BodyA}/{p.BodyB} f 0x{p.Feature:x8} sep {p.Separation:F4} n ({p.Normal.X:F3},{p.Normal.Y:F3},{p.Normal.Z:F3}) λ {p.NormalImpulse:F4}");
+        }
+        return 0;
+    }
+}
+
+internal static class BodyTrace
+{
+    // soft-probe body <scene> <from> <to> <id>: one body per tick with its contacts.
+    internal static int Run(string[] args)
+    {
+        var c = System.Globalization.CultureInfo.InvariantCulture;
+        var scene = Scene.Create(args[1]);
+        int from = int.Parse(args[2], c), to = int.Parse(args[3], c);
+        uint id = uint.Parse(args[4], c);
+        bool points = Program.Option(args, "--points") is not null;
+        var world = scene.CreateWorld();
+        for (int t = 1; t <= to; t++)
+        {
+            scene.Births(world, t);
+            world.Step();
+            if (t < from || !world.Contains(id)) continue;
+            var pose = world.GetPose(id); var vel = world.GetVelocity(id);
+            var cs = world.ContactDiagnostics().Where(p => p.BodyA == id || p.BodyB == id).ToArray();
+            float ke = 0.5f * (vel.Linear.X * vel.Linear.X + vel.Linear.Y * vel.Linear.Y + vel.Linear.Z * vel.Linear.Z);
+            Console.WriteLine($"t{t} p ({pose.Position.X:F3},{pose.Position.Y:F3},{pose.Position.Z:F3}) v ({vel.Linear.X:F3},{vel.Linear.Y:F3},{vel.Linear.Z:F3}) w ({vel.Angular.X:F2},{vel.Angular.Y:F2},{vel.Angular.Z:F2}) ke {ke:F3} pts {cs.Length} minSep {(cs.Length > 0 ? cs.Min(p => p.Separation) : 0f):F4} sumλ {cs.Sum(p => p.NormalImpulse):F4}");
+            if (points)
+                foreach (var p in cs)
+                    Console.WriteLine($"   pair {p.BodyA}/{p.BodyB} f 0x{p.Feature:x8} sep {p.Separation:F4} n ({p.Normal.X:F3},{p.Normal.Y:F3},{p.Normal.Z:F3}) λ {p.NormalImpulse:F4}");
+        }
+        return 0;
+    }
+}
+
+internal static class Origin
+{
+    // soft-probe origin <scene> [--ticks n]: splits the Q4 maximum by where the depth came
+    // from. A pair "born overlapping" had a point deeper than 2 slop in the first tick it
+    // had points (the bodies were created overlapping); every other pair got its depth
+    // from the motion and the solver. Diagnostic only: the Q4 verdict uses all pairs.
+    internal static int Run(string[] args)
+    {
+        var c = System.Globalization.CultureInfo.InvariantCulture;
+        var scene = Scene.Create(args[1]);
+        int ticks = int.Parse(Program.Option(args, "--ticks") ?? "600", c);
+        var world = scene.CreateWorld();
+        var born = new SortedDictionary<ulong, bool>();
+        float bornMax = 0f, motionMax = 0f; int bornTick = 0, motionTick = 0; ulong bornKey = 0, motionKey = 0;
+        for (int t = 1; t <= ticks; t++)
+        {
+            scene.Births(world, t);
+            world.Step();
+            foreach (var g in world.ContactDiagnostics().GroupBy(p => ((ulong)p.BodyA << 32) | p.BodyB))
+            {
+                float deepest = g.Min(p => p.Separation);
+                if (!born.TryGetValue(g.Key, out bool overlapped))
+                {
+                    overlapped = deepest < -0.01f && g.Key >> 32 != 2; // the floor plane is id 2
+                    born[g.Key] = overlapped;
+                }
+                if (overlapped) { if (-deepest > bornMax) { bornMax = -deepest; bornTick = t; bornKey = g.Key; } }
+                else if (-deepest > motionMax) { motionMax = -deepest; motionTick = t; motionKey = g.Key; }
+            }
+        }
+        int bornPairs = born.Values.Count(v => v);
+        Console.WriteLine($"{{\"scene\":\"{args[1]}\",\"pairsSeen\":{born.Count},\"bornOverlappingPairs\":{bornPairs},\"bornOverlappingMax\":{bornMax.ToString("R", c)},\"bornTick\":{bornTick},\"bornPair\":\"{bornKey >> 32}/{bornKey & 0xFFFFFFFF}\",\"otherMax\":{motionMax.ToString("R", c)},\"otherTick\":{motionTick},\"otherPair\":\"{motionKey >> 32}/{motionKey & 0xFFFFFFFF}\"}}");
+        return 0;
     }
 }

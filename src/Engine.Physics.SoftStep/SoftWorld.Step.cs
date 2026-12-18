@@ -238,6 +238,7 @@ public sealed partial class SoftWorld
             float margin = SoftMath.Min(spec + motion, 1f);
 
             ref readonly SoftShapeInfo sb = ref scratch.Shape[ib];
+            int reference = 0;
             if (plane >= 0)
             {
                 SoftPlane p = planes[plane];
@@ -247,10 +248,14 @@ public sealed partial class SoftWorld
             else
             {
                 ref readonly SoftShapeInfo sa = ref scratch.Shape[ia];
-                if (sa.Kind == SoftShapeKind.Box && sb.Kind == SoftShapeKind.Box) SoftCollide.BoxBox(sa, sb, margin, ref m);
+                if (sa.Kind == SoftShapeKind.Box && sb.Kind == SoftShapeKind.Box)
+                {
+                    SoftCollide.BoxBox(sa, sb, margin, ref m);
+                    reference = m.Count > 0 && (m.Feature[0] & SoftCollide.FlagReferenceB) != 0 ? 2 : 1;
+                }
                 else if (sa.Kind == SoftShapeKind.Sphere && sb.Kind == SoftShapeKind.Sphere) SoftCollide.SphereSphere(sa, sb, margin, ref m);
-                else if (sa.Kind == SoftShapeKind.Box) SoftCollide.BoxSphere(sa, sb, true, margin, ref m);
-                else SoftCollide.BoxSphere(sb, sa, false, margin, ref m);
+                else if (sa.Kind == SoftShapeKind.Box) { SoftCollide.BoxSphere(sa, sb, true, margin, ref m); reference = 1; }
+                else { SoftCollide.BoxSphere(sb, sa, false, margin, ref m); reference = 2; }
             }
 
             next.Keys[k] = key;
@@ -273,6 +278,10 @@ public sealed partial class SoftWorld
             sm.A = ia; sm.B = ib; sm.First = pointCount; sm.Count = m.Count; sm.Pair = k;
             sm.Nx = m.Normal.X; sm.Ny = m.Normal.Y; sm.Nz = m.Normal.Z;
             sm.Friction = friction; sm.Restitution = restitution;
+            sm.Reference = reference;
+            sm.BaseX = f[SoftBodyColumns.Px][ib] - f[SoftBodyColumns.Px][ia];
+            sm.BaseY = f[SoftBodyColumns.Py][ib] - f[SoftBodyColumns.Py][ia];
+            sm.BaseZ = f[SoftBodyColumns.Pz][ib] - f[SoftBodyColumns.Pz][ia];
             // Tangent basis: a fixed function of the normal.
             SoftVector3 nn = m.Normal;
             SoftVector3 t1 = SoftMath.Abs(nn.X) >= 0.57735f ? new SoftVector3(nn.Y, -nn.X, 0f) : new SoftVector3(0f, nn.Z, -nn.Y);
@@ -289,6 +298,7 @@ public sealed partial class SoftWorld
                 sp.RAx = x.X - f[SoftBodyColumns.Px][ia]; sp.RAy = x.Y - f[SoftBodyColumns.Py][ia]; sp.RAz = x.Z - f[SoftBodyColumns.Pz][ia];
                 sp.RBx = x.X - f[SoftBodyColumns.Px][ib]; sp.RBy = x.Y - f[SoftBodyColumns.Py][ib]; sp.RBz = x.Z - f[SoftBodyColumns.Pz][ib];
                 float s0 = m.Separation[q];
+                sp.InitialSeparation = s0;
                 sp.AdjustedSeparation = s0 - ((sp.RBx - sp.RAx) * nn.X + (sp.RBy - sp.RAy) * nn.Y + (sp.RBz - sp.RAz) * nn.Z);
                 if (s0 > 0f) statSpeculative++;
                 if (previous >= 0)
@@ -330,6 +340,13 @@ public sealed partial class SoftWorld
             m.MassScale = stat ? staticMass : massScale;
             m.ImpulseScale = stat ? staticImpulse : impulseScale;
             float nx = m.Nx, ny = m.Ny, nz = m.Nz;
+            if (m.Reference != 0)
+            {
+                int r = m.Reference == 1 ? a : bb;
+                m.NLx = sc.R00[r] * nx + sc.R10[r] * ny + sc.R20[r] * nz;
+                m.NLy = sc.R01[r] * nx + sc.R11[r] * ny + sc.R21[r] * nz;
+                m.NLz = sc.R02[r] * nx + sc.R12[r] * ny + sc.R22[r] * nz;
+            }
             float vax = f[SoftBodyColumns.Vx][a], vay = f[SoftBodyColumns.Vy][a], vaz = f[SoftBodyColumns.Vz][a];
             float wax = f[SoftBodyColumns.Wx][a], way = f[SoftBodyColumns.Wy][a], waz = f[SoftBodyColumns.Wz][a];
             float vbx = f[SoftBodyColumns.Vx][bb], vby = f[SoftBodyColumns.Vy][bb], vbz = f[SoftBodyColumns.Vz][bb];
@@ -337,13 +354,18 @@ public sealed partial class SoftWorld
             for (int k = m.First, end = m.First + m.Count; k < end; k++)
             {
                 ref SoftSolverPoint p = ref points[k];
-                // Body-space anchors for the depth update: Rᵀ r.
-                p.LAx = sc.R00[a] * p.RAx + sc.R10[a] * p.RAy + sc.R20[a] * p.RAz;
-                p.LAy = sc.R01[a] * p.RAx + sc.R11[a] * p.RAy + sc.R21[a] * p.RAz;
-                p.LAz = sc.R02[a] * p.RAx + sc.R12[a] * p.RAy + sc.R22[a] * p.RAz;
-                p.LBx = sc.R00[bb] * p.RBx + sc.R10[bb] * p.RBy + sc.R20[bb] * p.RBz;
-                p.LBy = sc.R01[bb] * p.RBx + sc.R11[bb] * p.RBy + sc.R21[bb] * p.RBz;
-                p.LBz = sc.R02[bb] * p.RBx + sc.R12[bb] * p.RBy + sc.R22[bb] * p.RBz;
+                // Body-space anchors for the depth update: Rᵀ r. With a turning normal the
+                // anchors are the two surface points (midpoint ∓ s0/2 n), so the depth is
+                // n(t)·(surface point of B − surface point of A).
+                float half = m.Reference != 0 ? 0.5f * p.InitialSeparation : 0f;
+                float qax = p.RAx - nx * half, qay = p.RAy - ny * half, qaz = p.RAz - nz * half;
+                float qbx = p.RBx + nx * half, qby = p.RBy + ny * half, qbz = p.RBz + nz * half;
+                p.LAx = sc.R00[a] * qax + sc.R10[a] * qay + sc.R20[a] * qaz;
+                p.LAy = sc.R01[a] * qax + sc.R11[a] * qay + sc.R21[a] * qaz;
+                p.LAz = sc.R02[a] * qax + sc.R12[a] * qay + sc.R22[a] * qaz;
+                p.LBx = sc.R00[bb] * qbx + sc.R10[bb] * qby + sc.R20[bb] * qbz;
+                p.LBy = sc.R01[bb] * qbx + sc.R11[bb] * qby + sc.R21[bb] * qbz;
+                p.LBz = sc.R02[bb] * qbx + sc.R12[bb] * qby + sc.R22[bb] * qbz;
                 p.NormalMass = EffectiveMass(a, bb, ima, imb, p.RAx, p.RAy, p.RAz, p.RBx, p.RBy, p.RBz, nx, ny, nz);
                 p.TangentMass1 = EffectiveMass(a, bb, ima, imb, p.RAx, p.RAy, p.RAz, p.RBx, p.RBy, p.RBz, m.T1x, m.T1y, m.T1z);
                 p.TangentMass2 = EffectiveMass(a, bb, ima, imb, p.RAx, p.RAy, p.RAz, p.RBx, p.RBy, p.RBz, m.T2x, m.T2y, m.T2z);

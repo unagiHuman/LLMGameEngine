@@ -103,19 +103,71 @@ internal static class SoftCollide
         const float FaceTolerance = 0.0005f, EdgeTolerance = 0.005f;
         bool referenceB = bestB > bestA + FaceTolerance;
         float bestFace = referenceB ? bestB : bestA;
-        if (bestE > bestFace + EdgeTolerance)
+        bool edgeFirst = bestE > bestFace + EdgeTolerance;
+        bool hasEdge = bestE > -3.4e38f;
+        // Preferred manifold first; when it has no point within the margin (the closest
+        // features lie outside the clipped faces), fall back: other face, edge-axis clip,
+        // closest edge points. A close pair always gets at least one point.
+        if (edgeFirst) EdgeClip(a, b, edgeN, d, margin, ref m);
+        else Face(a, b, referenceB, referenceB ? axisB : axisA, margin, ref m);
+        if (m.Count == 0 && !edgeFirst) Face(a, b, !referenceB, referenceB ? axisA : axisB, margin, ref m);
+        if (m.Count == 0 && !edgeFirst && hasEdge) EdgeClip(a, b, edgeN, d, margin, ref m);
+        if (m.Count == 0 && hasEdge) BoxEdgeEdge(a, b, edgeA, edgeB, edgeN, d, ref m);
+        if (m.Count == 0) SupportPoint(a, b, referenceB, referenceB ? axisB : axisA, bestFace, ref m);
+        // The largest axis separation bounds the true distance from below: no point may
+        // claim a deeper penetration (fallback manifolds measure along other axes).
+        float bound = SoftMath.Max(bestFace, bestE);
+        for (int k = 0; k < m.Count; k++) m.Separation[k] = SoftMath.Max(m.Separation[k], bound);
+        if (m.Count > 4) Reduce(ref m);
+    }
+
+    // Last resort (parallel boxes touching at a corner region): the deepest vertex of the
+    // incident box along the best face normal, with the face separation.
+    private static void SupportPoint(in SoftShapeInfo a, in SoftShapeInfo b, bool referenceB, int axis, float separation, ref SoftManifoldOut m)
+    {
+        SoftVector3 d = b.Center - a.Center;
+        SoftVector3 face = referenceB ? b.Rotation.Column(axis) : a.Rotation.Column(axis);
+        SoftVector3 n = face * SoftMath.SignNonZero(SoftVector3.Dot(d, face));
+        // Incident vertex: of B furthest along -n, or of A furthest along +n.
+        SoftShapeInfo inc = referenceB ? a : b;
+        float toward = referenceB ? 1f : -1f;
+        SoftVector3 v = inc.Center;
+        uint id = 0;
+        for (int k = 0; k < 3; k++)
         {
-            BoxEdgeEdge(a, b, edgeA, edgeB, edgeN, d, ref m);
-            return;
+            SoftVector3 bk = inc.Rotation.Column(k);
+            float s = toward * SoftMath.SignNonZero(SoftVector3.Dot(n, bk));
+            v = v + bk * (s * inc.Extent[k]);
+            if (s > 0f) id |= 1u << k;
         }
-        if (!referenceB) BoxFace(a, b, axisA, margin, false, ref m);
+        m.Count = 0;
+        m.Normal = n;
+        m.Add(v + n * (toward * 0.5f * separation), separation, (referenceB ? FlagReferenceB : 0u) | (1u << 29) | id);
+    }
+
+    private static void Face(in SoftShapeInfo a, in SoftShapeInfo b, bool referenceB, int axis, float margin, ref SoftManifoldOut m)
+    {
+        if (!referenceB) BoxFace(a, b, axis, margin, 0u, default, false, ref m);
         else
         {
             // Build with B as the reference, then express the normal from A to B.
-            BoxFace(b, a, axisB, margin, true, ref m);
+            BoxFace(b, a, axis, margin, FlagReferenceB, default, false, ref m);
             m.Normal = -m.Normal;
         }
-        if (m.Count > 4) Reduce(ref m);
+    }
+
+    // Edge axis: clip the two supporting faces along the edge normal (up to four
+    // points), so a corner that rotates in during the tick is represented.
+    private static void EdgeClip(in SoftShapeInfo a, in SoftShapeInfo b, SoftVector3 edgeN, SoftVector3 d, float margin, ref SoftManifoldOut m)
+    {
+        SoftVector3 n = SoftVector3.Dot(edgeN, d) < 0f ? -edgeN : edgeN;
+        int fa = MostAligned(a.Rotation, n, out float alignA), fb = MostAligned(b.Rotation, n, out float alignB);
+        if (alignA >= alignB) BoxFace(a, b, fa, margin, FlagEdge, n, true, ref m);
+        else
+        {
+            BoxFace(b, a, fb, margin, FlagEdge | FlagReferenceB, -n, true, ref m);
+            m.Normal = -m.Normal;
+        }
     }
 
     [InlineArray(9)]
@@ -124,13 +176,28 @@ internal static class SoftCollide
         private float element;
     }
 
-    // Reference face of r on axis i, incident face on o; normal from r to o.
-    private static void BoxFace(in SoftShapeInfo r, in SoftShapeInfo o, int i, float margin, bool referenceB, ref SoftManifoldOut m)
+    private static int MostAligned(in SoftMatrix3 rotation, SoftVector3 n, out float alignment)
+    {
+        int best = 0; alignment = -1f;
+        for (int k = 0; k < 3; k++)
+        {
+            float a = SoftMath.Abs(SoftVector3.Dot(rotation.Column(k), n));
+            if (a > alignment) { alignment = a; best = k; }
+        }
+        return best;
+    }
+
+    // Reference face of r on axis i, incident face on o; normal from r to o. With
+    // useAlong the manifold normal is <paramref name="along"/> (an edge axis) and each
+    // point's separation is its distance to the reference face measured along it.
+    private static void BoxFace(in SoftShapeInfo r, in SoftShapeInfo o, int i, float margin, uint flags, SoftVector3 along, bool useAlong, ref SoftManifoldOut m)
     {
         SoftVector3 d = o.Center - r.Center;
         SoftVector3 ri = r.Rotation.Column(i);
-        float sign = SoftMath.SignNonZero(SoftVector3.Dot(d, ri));
-        SoftVector3 n = ri * sign;
+        float sign = SoftMath.SignNonZero(SoftVector3.Dot(useAlong ? along : d, ri));
+        SoftVector3 face = ri * sign;
+        SoftVector3 n = useAlong ? along : face;
+        float faceAlong = useAlong ? SoftVector3.Dot(face, n) : 1f;
         // Incident face: the face of o whose normal is most anti-parallel to n.
         int j = 0; float bestDot = -1f, dj = 0f;
         for (int k = 0; k < 3; k++)
@@ -161,16 +228,16 @@ internal static class SoftCollide
         Clip(ref poly, ref next, s2, c2 + e2, 2); poly = next;
         Clip(ref poly, ref next, -s2, -c2 + e2, 3); poly = next;
 
-        float faceOffset = SoftVector3.Dot(n, r.Center) + r.Extent[i];
+        float faceOffset = SoftVector3.Dot(face, r.Center) + r.Extent[i];
         uint refFace = (uint)(i * 2 + (sign > 0f ? 0 : 1));
         uint incFace = (uint)(j * 2 + (incSign > 0f ? 0 : 1));
-        uint baseId = (referenceB ? FlagReferenceB : 0u) | (refFace << 20) | (incFace << 16);
+        uint baseId = flags | (refFace << 20) | (incFace << 16);
         m.Normal = n;
         m.Count = 0;
         for (int k = 0; k < poly.Count; k++)
         {
             SoftVector3 x = poly.P[k];
-            float sep = SoftVector3.Dot(n, x) - faceOffset;
+            float sep = (SoftVector3.Dot(face, x) - faceOffset) / faceAlong;
             if (sep > margin) continue;
             m.Add(x - n * (0.5f * sep), sep, baseId | (poly.Id[k] & 0xFFFFu));
         }

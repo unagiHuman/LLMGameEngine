@@ -47,6 +47,10 @@ internal sealed class Scene
     internal SoftWorld CreateWorld()
     {
         var settings = new SoftWorldSettings { Gravity = new(0f, -5f, 0f), TickRate = 64, Substeps = 4 };
+        // Experiment knobs (probe only; reports name them when used).
+        if (Environment.GetEnvironmentVariable("SOFT_X_SUBSTEPS") is { } xs) settings = settings with { Substeps = int.Parse(xs) };
+        if (Environment.GetEnvironmentVariable("SOFT_X_HZ") is { } xh) settings = settings with { ContactHertz = float.Parse(xh, System.Globalization.CultureInfo.InvariantCulture) };
+        if (Environment.GetEnvironmentVariable("SOFT_X_PUSH") is { } xp) settings = settings with { MaxPushOutSpeed = float.Parse(xp, System.Globalization.CultureInfo.InvariantCulture) };
         return new SoftWorld(settings, [new SoftPlane(2, SoftVector3.UnitY, FloorY, Material)]);
     }
 

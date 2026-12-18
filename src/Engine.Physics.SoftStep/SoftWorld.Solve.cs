@@ -44,19 +44,33 @@ public sealed partial class SoftWorld
     }
 
     // Current separation from the delta position and current rotation of both bodies.
-    private float Separation(int a, int b, in SoftSolverPoint p, float nx, float ny, float nz)
+    // Reference 0: fixed world normal with the start-of-tick offset. Reference 1 or 2:
+    // the normal turns with that body (a spinning face keeps its constraint).
+    private float Separation(in SoftSolverManifold m, in SoftSolverPoint p)
+        => Separation(m, p, out _, out _, out _, out _, out _, out _);
+
+    // The same, with the current lever arms (R L) of both anchors.
+    private float Separation(in SoftSolverManifold m, in SoftSolverPoint p,
+        out float cax, out float cay, out float caz, out float cbx, out float cby, out float cbz)
     {
         var sc = scratch;
-        float cax = sc.R00[a] * p.LAx + sc.R01[a] * p.LAy + sc.R02[a] * p.LAz;
-        float cay = sc.R10[a] * p.LAx + sc.R11[a] * p.LAy + sc.R12[a] * p.LAz;
-        float caz = sc.R20[a] * p.LAx + sc.R21[a] * p.LAy + sc.R22[a] * p.LAz;
-        float cbx = sc.R00[b] * p.LBx + sc.R01[b] * p.LBy + sc.R02[b] * p.LBz;
-        float cby = sc.R10[b] * p.LBx + sc.R11[b] * p.LBy + sc.R12[b] * p.LBz;
-        float cbz = sc.R20[b] * p.LBx + sc.R21[b] * p.LBy + sc.R22[b] * p.LBz;
+        int a = m.A, b = m.B;
+        float nx = m.Nx, ny = m.Ny, nz = m.Nz;
+        cax = sc.R00[a] * p.LAx + sc.R01[a] * p.LAy + sc.R02[a] * p.LAz;
+        cay = sc.R10[a] * p.LAx + sc.R11[a] * p.LAy + sc.R12[a] * p.LAz;
+        caz = sc.R20[a] * p.LAx + sc.R21[a] * p.LAy + sc.R22[a] * p.LAz;
+        cbx = sc.R00[b] * p.LBx + sc.R01[b] * p.LBy + sc.R02[b] * p.LBz;
+        cby = sc.R10[b] * p.LBx + sc.R11[b] * p.LBy + sc.R12[b] * p.LBz;
+        cbz = sc.R20[b] * p.LBx + sc.R21[b] * p.LBy + sc.R22[b] * p.LBz;
         float dx = (sc.Dx[b] + cbx) - (sc.Dx[a] + cax);
         float dy = (sc.Dy[b] + cby) - (sc.Dy[a] + cay);
         float dz = (sc.Dz[b] + cbz) - (sc.Dz[a] + caz);
-        return (dx * nx + dy * ny + dz * nz) + p.AdjustedSeparation;
+        if (m.Reference == 0) return (dx * nx + dy * ny + dz * nz) + p.AdjustedSeparation;
+        int r = m.Reference == 1 ? a : b;
+        float cx = sc.R00[r] * m.NLx + sc.R01[r] * m.NLy + sc.R02[r] * m.NLz;
+        float cy = sc.R10[r] * m.NLx + sc.R11[r] * m.NLy + sc.R12[r] * m.NLz;
+        float cz = sc.R20[r] * m.NLx + sc.R21[r] * m.NLy + sc.R22[r] * m.NLz;
+        return (m.BaseX + dx) * cx + (m.BaseY + dy) * cy + (m.BaseZ + dz) * cz;
     }
 
     // One Gauss-Seidel pass over every manifold: normal rows first, then friction.
@@ -79,7 +93,7 @@ public sealed partial class SoftWorld
             for (int k = m.First; k < end; k++)
             {
                 ref SoftSolverPoint p = ref points[k];
-                float s = Separation(a, bb, p, nx, ny, nz);
+                float s = Separation(m, p);
                 float bias, massScale, impulseScale;
                 if (s > 0f) { bias = s * invH; massScale = 1f; impulseScale = 0f; }
                 else if (useBias)
@@ -189,7 +203,7 @@ public sealed partial class SoftWorld
             ref SoftSolverManifold m = ref manifolds[mi];
             for (int k = m.First, end = m.First + m.Count; k < end; k++)
             {
-                float s = Separation(m.A, m.B, points[k], m.Nx, m.Ny, m.Nz);
+                float s = Separation(m, points[k]);
                 if (s < deepest) deepest = s;
                 if (s < limit) carry++;
             }
@@ -212,5 +226,54 @@ public sealed partial class SoftWorld
                 if (!SoftMath.IsFinite(col[i])) return false;
         }
         return true;
+    }
+}
+
+/// <summary>One contact point of the last accepted tick, for diagnostics.</summary>
+public readonly record struct SoftContactPoint(uint BodyA, uint BodyB, uint Feature, SoftVector3 Normal, SoftVector3 AnchorA, float Separation, float NormalImpulse, bool Speculative);
+
+public sealed partial class SoftWorld
+{
+    /// <summary>
+    /// Contact points of the last accepted tick with their end-of-tick separation
+    /// (negative = penetration). A diagnostic entry: it reads the solver's last manifolds
+    /// and changes nothing. BodyA is the plane id for plane contacts.
+    /// </summary>
+    public SoftContactPoint[] ContactDiagnostics()
+    {
+        var list = new List<SoftContactPoint>(pointCount);
+        var keys = contacts.Keys;
+        for (int mi = 0; mi < manifoldCount; mi++)
+        {
+            ref readonly SoftSolverManifold m = ref manifolds[mi];
+            ulong key = keys[m.Pair];
+            for (int k = m.First; k < m.First + m.Count; k++)
+            {
+                ref readonly SoftSolverPoint p = ref points[k];
+                list.Add(new((uint)(key >> 32), (uint)key, p.Feature, new(m.Nx, m.Ny, m.Nz), new(p.RAx, p.RAy, p.RAz),
+                    Separation(m, p), p.NormalImpulse, p.InitialSeparation > 0f));
+            }
+        }
+        return list.ToArray();
+    }
+}
+
+public sealed partial class SoftWorld
+{
+    /// <summary>Diagnostic: pair keys of the last accepted tick (ascending) and their point counts.</summary>
+    internal (ulong Key, int Points)[] PairsForDiagnostics()
+    {
+        var r = new (ulong, int)[contacts.Count];
+        for (int i = 0; i < contacts.Count; i++) r[i] = (contacts.Keys[i], contacts.PointCount[i]);
+        return r;
+    }
+
+    /// <summary>Diagnostic: fat box of a body.</summary>
+    internal (SoftVector3 Min, SoftVector3 Max) FatBoxForDiagnostics(uint id)
+    {
+        int i = Find(id);
+        var f = bodies.F;
+        return (new(f[SoftBodyColumns.FatMinX][i], f[SoftBodyColumns.FatMinY][i], f[SoftBodyColumns.FatMinZ][i]),
+                new(f[SoftBodyColumns.FatMaxX][i], f[SoftBodyColumns.FatMaxY][i], f[SoftBodyColumns.FatMaxZ][i]));
     }
 }
