@@ -1,0 +1,54 @@
+<Project>
+  <!--
+    SOFT_NUMERIC_RULE: build-time check of the float32 determinism rules
+    (spec/physics-softstep-numeric-v1.md section 2). A rule names the forbidden
+    pattern and the files it applies to. Comments and string/char literals are removed
+    before matching, so prose may name the forbidden APIs.
+  -->
+  <UsingTask TaskName="SoftNumericRuleCheck" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Sources ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+      <Failures ParameterType="System.Int32" Output="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.Text.RegularExpressions" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+var strip = new Regex(@"//[^\r\n]*|/\*[\s\S]*?\*/|@""(?:[^""]|"""")*""|""(?:[^""\\\r\n]|\\.)*""|'(?:[^'\\\r\n]|\\.)+'");
+// (rule name, pattern, applies to SoftMath.cs, applies to other files)
+var rules = new (string Name, Regex Pattern, bool InMath, bool Elsewhere)[]
+{
+    ("fused or estimated arithmetic", new Regex(@"FusedMultiplyAdd|MultiplyAdd|\bFma\b|Estimate\b"), true, true),
+    ("variable-width or wide vector", new Regex(@"\bVector\s*<|\bVector64\b|\bVector256\b|\bVector512\b"), true, true),
+    ("System.Numerics or ISA-specific intrinsics", new Regex(@"System\.Numerics|\bVector[234]\b|\bQuaternion\b|\bMatrix[34]x[234]\b|System\.Runtime\.Intrinsics\.(X86|Arm|Wasm)|\b(Sse\d*|Avx\w*|AdvSimd)\s*\."), true, true),
+    ("static float/double method, double or decimal arithmetic", new Regex(@"\b(float|double|Single|Double|Half)\s*\.\s*[A-Z]\w*\s*\(|\bdouble\b|\bdecimal\b|\bHalf\b"), true, true),
+    ("hash order, scheduling, clock or randomness", new Regex(@"\bDictionary\s*<|\bHashSet\s*<|\bGetHashCode\b|\bParallel\s*\.|\bTask\s*\.|\bThreadPool\b|\bRandom\b|\bDateTime\b|\bTickCount\b|\bAsParallel\b"), true, true),
+    ("Math/MathF outside SoftMath.cs", new Regex(@"\bMathF?\s*\."), false, true),
+    ("MathF other than Sqrt in SoftMath.cs", new Regex(@"\bMath\s*\.|\bMathF\s*\.\s*(?!Sqrt\b)\w+"), true, false),
+};
+Failures = 0;
+foreach (var item in Sources)
+{
+    string path = item.GetMetadata("FullPath");
+    string code = strip.Replace(File.ReadAllText(path), " ");
+    bool isMath = Path.GetFileName(path) == "SoftMath.cs";
+    foreach (var rule in rules)
+    {
+        if (isMath ? !rule.InMath : !rule.Elsewhere) continue;
+        var m = rule.Pattern.Match(code);
+        if (!m.Success) continue;
+        Failures++;
+        Log.LogError(null, "SOFT_NUMERIC_RULE", null, path, 0, 0, 0, 0,
+            "SOFT_NUMERIC_RULE: {0}: '{1}' is not allowed in the SoftStep solver (spec/physics-softstep-numeric-v1.md).", rule.Name, m.Value);
+    }
+}
+
+]]></Code>
+    </Task>
+  </UsingTask>
+
+  <Target Name="SoftNumericRules" BeforeTargets="CoreCompile" Inputs="@(Compile)" Outputs="$(IntermediateOutputPath)softstep-rules.ok">
+    <SoftNumericRuleCheck Sources="@(Compile->WithMetadataValue('Link', ''))" />
+    <Touch Files="$(IntermediateOutputPath)softstep-rules.ok" AlwaysCreate="true" />
+  </Target>
+</Project>
