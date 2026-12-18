@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text;
 using Engine.Simulation.Fast;
 
@@ -144,6 +145,7 @@ public sealed class FastRenderBridge : IDisposable
         public required FastInterpolationMode[] Modes;
         public required double[] Periods;
         public required float[] Data;       // shared: row * Columns.Length
+        public int[] Snap = [];             // J17b: snapshot column per component
     }
 
     private sealed class Table
@@ -154,6 +156,20 @@ public sealed class FastRenderBridge : IDisposable
         public required int[] Entities;     // shared: row * 2 = slot, generation
         public required AttributeState[] Attributes;
         public long LogRead;
+        public int[] PoseSnap = [];         // J17b: snapshot column per pose slot (-1: none)
+    }
+
+    /// <summary>J17b: the pose and attribute columns of one tick (Previous and Current), copied right after Step so that
+    /// Write can run while the next Step changes the world (JsGameOptions.Step). Two sets: shown (Write reads it) and
+    /// pending (Snapshot fills it on the step thread; Sync swaps it in on the draw thread).</summary>
+    private sealed class SnapshotSet
+    {
+        public required float[][] Prev, Cur;  // per snapshot column (Prev is null when no use needs the previous value)
+        public required bool[] Same;          // Previous was Current (column not written this tick, Load, a discarded tick)
+        public required int[] Rows;           // per table
+        public required long[] Log;           // per table: world.LogWritten when taken
+        public long Tick;
+        public bool Ready;
     }
 
     private readonly FastWorld world;
@@ -166,6 +182,10 @@ public sealed class FastRenderBridge : IDisposable
     private readonly int eventCapacity;
     private int requestRead;
     private bool built, disposed;
+    // J17b snapshot columns (unique over the kinds' pose slots and attribute columns), allocated at the first Snapshot().
+    private FastColumn<float>[] snapColumns = [];
+    private bool[] snapNeedsPrev = [];
+    private SnapshotSet? shown, pending;
 
     /// <summary>Pinned bytes this bridge owns; 0 after Dispose.</summary>
     public long LedgerBytes { get; private set; }
@@ -174,6 +194,10 @@ public sealed class FastRenderBridge : IDisposable
     /// <summary>Requests <see cref="TakeRequests(long, List{FastRequestValue})"/> left out because a float was not finite
     /// or outside the declared range (since the bridge was made).</summary>
     public long RejectedRequests { get; private set; }
+    /// <summary>J17b: true once <see cref="Snapshot"/> was called: <see cref="Write"/> reads the snapshot, not the world.</summary>
+    public bool Snapshots => shown is not null;
+    /// <summary>J17b: managed bytes of the two snapshot sets (0 before the first <see cref="Snapshot"/>).</summary>
+    public long SnapshotBytes { get; private set; }
 
     public FastRenderBridge(FastWorld world, IEnumerable<FastRenderKind> kinds, IEnumerable<(string Name, int Args)>? requests = null,
         int eventCapacity = 65536, int requestCapacity = 256)
@@ -217,6 +241,8 @@ public sealed class FastRenderBridge : IDisposable
             }).ToArray();
             return new Table { Declaration = k, Pose = k.Pose.Slots(), Matrices = Pinned<float>(cap * 16), Entities = Pinned<int>(cap * 2), Attributes = attributes };
         }).ToArray();
+        IndexSnapshotColumns();
+        writeRows = new int[tables.Length];
         ArgumentNullException.ThrowIfNull(requests);
         var req = requests.ToArray();
         if (req.Length > 64) throw new FastRenderBridgeException("ECS_BRIDGE_REQUEST_COUNT", $"{req.Length} request names (at most 64)");
@@ -365,6 +391,7 @@ public sealed class FastRenderBridge : IDisposable
             counts[ti] = n;
         }
         built = true;
+        if (shown is not null) { Take(shown); pending!.Ready = false; }
     }
 
     /// <summary>Takes the world's structural changes since the last call (create / destroy / row moves) as page events.
@@ -399,6 +426,97 @@ public sealed class FastRenderBridge : IDisposable
             }
             counts[ti] = world.Count(table);
         }
+        if (shown is not null) Swap();
+    }
+
+    // ---- J17b: snapshot (Write while the next Step runs) ----
+
+    /// <summary>J17b: copies the pose and attribute columns (Previous and Current) of the world's last tick into the bridge.
+    /// Call it right after <c>world.Step()</c>, on the same thread, before anything else changes the world (with
+    /// JsGameOptions.Step: in the Step hook). The next <see cref="Sync"/> makes it the one <see cref="Write"/> reads, and from
+    /// the first call on, Write reads only snapshots: it never touches the world, so it can run on the draw thread while the
+    /// next Step runs. Same values, same bits as reading the world. Memory: 2 sets of Previous and Current per used column
+    /// (<see cref="SnapshotBytes"/>), allocated by the first call; no allocation afterwards.</summary>
+    public void Snapshot()
+    {
+        Live();
+        if (world.InStep) throw new FastRenderBridgeException("ECS_BRIDGE_IN_STEP", "Snapshot() inside Step (call it after world.Step() returns, on the same thread)");
+        if (shown is null)
+        {
+            shown = NewSnapshot(); pending = NewSnapshot();
+            if (built) Take(shown);
+        }
+        Take(pending!);
+    }
+
+    private void IndexSnapshotColumns()
+    {
+        var list = new List<FastColumn<float>>(); var prev = new List<bool>();
+        int Index(FastColumn<float> c, bool needsPrev)
+        {
+            int i = list.IndexOf(c);
+            if (i < 0) { list.Add(c); prev.Add(needsPrev); return list.Count - 1; }
+            prev[i] |= needsPrev;
+            return i;
+        }
+        foreach (var t in tables)
+        {
+            t.PoseSnap = new int[t.Pose.Length];
+            for (int i = 0; i < t.Pose.Length; i++) t.PoseSnap[i] = t.Pose[i] is { } c ? Index(c, true) : -1;
+            foreach (var at in t.Attributes)
+            {
+                at.Snap = new int[at.Columns.Length];
+                for (int k = 0; k < at.Columns.Length; k++) at.Snap[k] = Index(at.Columns[k], at.Modes[k] != FastInterpolationMode.Current);
+            }
+        }
+        snapColumns = list.ToArray(); snapNeedsPrev = prev.ToArray();
+    }
+
+    private SnapshotSet NewSnapshot()
+    {
+        var s = new SnapshotSet
+        {
+            Prev = new float[snapColumns.Length][], Cur = new float[snapColumns.Length][], Same = new bool[snapColumns.Length],
+            Rows = new int[tables.Length], Log = new long[tables.Length],
+        };
+        for (int j = 0; j < snapColumns.Length; j++)
+        {
+            int cap = world.Capacity(new FastTable(snapColumns[j].Table));
+            s.Cur[j] = new float[cap];
+            if (snapNeedsPrev[j]) s.Prev[j] = new float[cap];
+            SnapshotBytes += (long)cap * 4 * (snapNeedsPrev[j] ? 2 : 1);
+        }
+        return s;
+    }
+
+    private void Take(SnapshotSet s)
+    {
+        for (int ti = 0; ti < tables.Length; ti++) { var table = tables[ti].Declaration.Table; s.Rows[ti] = world.Count(table); s.Log[ti] = world.LogWritten(table); }
+        for (int j = 0; j < snapColumns.Length; j++)
+        {
+            var cur = world.Current(snapColumns[j]);
+            cur.CopyTo(s.Cur[j]);
+            if (s.Prev[j] is not { } p) continue;
+            var prev = world.Previous(snapColumns[j]);
+            s.Same[j] = System.Runtime.CompilerServices.Unsafe.AreSame(ref MemoryMarshal.GetReference(prev), ref MemoryMarshal.GetReference(cur));
+            if (!s.Same[j]) prev.CopyTo(p);
+        }
+        s.Tick = world.Tick;
+        s.Ready = true;
+    }
+
+    // In Sync: the pending snapshot when it is of the world as Sync saw it; else (the world changed after Snapshot, or no
+    // Snapshot since the last Sync and rows changed) a new one of the world now, so Write stays aligned with the rows.
+    private void Swap()
+    {
+        var p = pending!;
+        bool same = p.Ready && p.Tick == world.Tick;
+        for (int ti = 0; ti < tables.Length && same; ti++) same = p.Log[ti] == tables[ti].LogRead;
+        if (same) { pending = shown; shown = p; pending!.Ready = false; return; }
+        p.Ready = false;
+        bool stale = shown!.Tick != world.Tick;
+        for (int ti = 0; ti < tables.Length && !stale; ti++) stale = shown.Log[ti] != tables[ti].LogRead;
+        if (stale) Take(shown);
     }
 
     private void Emit(int type, int table, int row, int index, int generation, int aux)
@@ -418,58 +536,129 @@ public sealed class FastRenderBridge : IDisposable
         Live();
         if (!built) throw new FastRenderBridgeException("ECS_BRIDGE_REBUILD_REQUIRED", "Rebuild() or Sync() first");
         if (!(alpha >= 0 && alpha <= 1)) throw new FastRenderBridgeException("ECS_BRIDGE_ALPHA", alpha.ToString(CultureInfo.InvariantCulture));
-        foreach (var t in tables)
+        var snap = shown;
+        if (snap is null && world.InStep) throw new FastRenderBridgeException("ECS_BRIDGE_IN_STEP", "Write() while the world is in Step on another thread (call Snapshot() after world.Step(); Write then reads the snapshot)");
+        int chunks = 0;
+        for (int ti = 0; ti < tables.Length; ti++)
         {
+            var t = tables[ti];
             var table = t.Declaration.Table;
-            if (world.LogWritten(table) != t.LogRead) throw new FastRenderBridgeException("ECS_BRIDGE_SYNC", $"kind {t.Declaration.Name}: the world changed rows since Sync()");
-            var p = t.Pose;
-            var px0 = world.Previous(p[0]!.Value); var py0 = world.Previous(p[1]!.Value); var pz0 = world.Previous(p[2]!.Value);
-            var px1 = world.Current(p[0]!.Value); var py1 = world.Current(p[1]!.Value); var pz1 = world.Current(p[2]!.Value);
-            bool rot = p[3] is not null, scl = p[7] is not null;
-            ReadOnlySpan<float> qx0 = rot ? world.Previous(p[3]!.Value) : default, qy0 = rot ? world.Previous(p[4]!.Value) : default, qz0 = rot ? world.Previous(p[5]!.Value) : default, qw0 = rot ? world.Previous(p[6]!.Value) : default;
-            ReadOnlySpan<float> qx1 = rot ? world.Current(p[3]!.Value) : default, qy1 = rot ? world.Current(p[4]!.Value) : default, qz1 = rot ? world.Current(p[5]!.Value) : default, qw1 = rot ? world.Current(p[6]!.Value) : default;
-            ReadOnlySpan<float> sx0 = scl ? world.Previous(p[7]!.Value) : default, sy0 = scl ? world.Previous(p[8]!.Value) : default, sz0 = scl ? world.Previous(p[9]!.Value) : default;
-            ReadOnlySpan<float> sx1 = scl ? world.Current(p[7]!.Value) : default, sy1 = scl ? world.Current(p[8]!.Value) : default, sz1 = scl ? world.Current(p[9]!.Value) : default;
-            var m = t.Matrices.AsSpan();
-            double a = alpha;
-            for (int row = 0; row < px1.Length; row++)
+            if (snap is null)
             {
-                double px = px0[row] + (px1[row] - (double)px0[row]) * a, py = py0[row] + (py1[row] - (double)py0[row]) * a, pz = pz0[row] + (pz1[row] - (double)pz0[row]) * a;
-                double x = 0, y = 0, z = 0, w = 1, sx = 1, sy = 1, sz = 1;
-                if (rot)
-                {
-                    double ax = qx0[row], ay = qy0[row], az = qz0[row], aw = qw0[row], bx = qx1[row], by = qy1[row], bz = qz1[row], bw = qw1[row];
-                    double sign = ax * bx + ay * by + az * bz + aw * bw < 0 ? -1 : 1;
-                    x = ax + (sign * bx - ax) * a; y = ay + (sign * by - ay) * a; z = az + (sign * bz - az) * a; w = aw + (sign * bw - aw) * a;
-                    double n = Math.Sqrt(x * x + y * y + z * z + w * w);
-                    if (n > 0) { x /= n; y /= n; z /= n; w /= n; } else { x = y = z = 0; w = 1; }
-                }
-                if (scl) { sx = sx0[row] + (sx1[row] - (double)sx0[row]) * a; sy = sy0[row] + (sy1[row] - (double)sy0[row]) * a; sz = sz0[row] + (sz1[row] - (double)sz0[row]) * a; }
-                double x2 = x + x, y2 = y + y, z2 = z + z, xx = x * x2, xy = x * y2, xz = x * z2, yy = y * y2, yz = y * z2, zz = z * z2, wx = w * x2, wy = w * y2, wz = w * z2;
-                var te = m.Slice(row * 16, 16);
-                te[0] = (float)((1 - (yy + zz)) * sx); te[1] = (float)((xy + wz) * sx); te[2] = (float)((xz - wy) * sx); te[3] = 0;
-                te[4] = (float)((xy - wz) * sy); te[5] = (float)((1 - (xx + zz)) * sy); te[6] = (float)((yz + wx) * sy); te[7] = 0;
-                te[8] = (float)((xz + wy) * sz); te[9] = (float)((yz - wx) * sz); te[10] = (float)((1 - (xx + yy)) * sz); te[11] = 0;
-                te[12] = (float)px; te[13] = (float)py; te[14] = (float)pz; te[15] = 1;
+                if (world.LogWritten(table) != t.LogRead) throw new FastRenderBridgeException("ECS_BRIDGE_SYNC", $"kind {t.Declaration.Name}: the world changed rows since Sync()");
+                writeRows[ti] = world.Count(table);
             }
-            foreach (var at in t.Attributes) WriteAttribute(at, px1.Length, a);
+            else
+            {
+                if (snap.Log[ti] != t.LogRead) throw new FastRenderBridgeException("ECS_BRIDGE_SYNC", $"kind {t.Declaration.Name}: the snapshot and Sync() saw different rows (Snapshot() right after Step, Sync() after it)");
+                writeRows[ti] = snap.Rows[ti];
+            }
+            chunks += (writeRows[ti] + WriteChunkRows - 1) / WriteChunkRows;
+        }
+        if (writeJobs is null || chunks <= 1)
+        {
+            for (int ti = 0; ti < tables.Length; ti++) WriteRows(ti, 0, writeRows[ti], alpha, snap);
+            return;
+        }
+        // J17b: rows in fixed chunks over WriteThreads threads. Each row is written by the same code from the same values,
+        // so the bits do not depend on the thread count.
+        if (chunkTable.Length < chunks) { chunkTable = new int[chunks * 2]; chunkStart = new int[chunks * 2]; }
+        int n = 0;
+        for (int ti = 0; ti < tables.Length; ti++)
+            for (int r = 0; r < writeRows[ti]; r += WriteChunkRows) { chunkTable[n] = ti; chunkStart[n] = r; n++; }
+        writeAlpha = alpha; writeSnap = snap;
+        try { writeJobs.Run(this, n); }
+        finally { writeSnap = null; }
+    }
+
+    /// <summary>J17b: threads that <see cref="Write"/> uses (the calling thread included), 1..64. Default 1 (Write runs on
+    /// the calling thread, as before). More threads split the rows in fixed chunks of 4096; the bits do not change. With
+    /// JsGameOptions.Step the step's threads run at the same time: count both against the machine's threads.</summary>
+    public int WriteThreads
+    {
+        get => writeJobs?.Threads ?? 1;
+        set
+        {
+            Live();
+            if (value is < 1 or > 64) throw new FastRenderBridgeException("ECS_BRIDGE_WRITE_THREADS", $"{value} (1..64)");
+            if (value == WriteThreads) return;
+            writeJobs?.Dispose();
+            writeJobs = value == 1 ? null : new FastWriteJobs(value);
         }
     }
 
+    internal const int WriteChunkRows = 4096;
+    private FastWriteJobs? writeJobs;
+    private int[] writeRows = [], chunkTable = [], chunkStart = [];
+    private double writeAlpha;
+    private SnapshotSet? writeSnap;
+
+    internal void WriteChunk(int chunk)
+    {
+        int ti = chunkTable[chunk], start = chunkStart[chunk];
+        WriteRows(ti, start, Math.Min(start + WriteChunkRows, writeRows[ti]), writeAlpha, writeSnap);
+    }
+
+    private void WriteRows(int ti, int start, int end, double a, SnapshotSet? snap)
+    {
+        var t = tables[ti];
+        int rows = writeRows[ti];
+        var px0 = Pose(t, 0, true, snap, rows); var py0 = Pose(t, 1, true, snap, rows); var pz0 = Pose(t, 2, true, snap, rows);
+        var px1 = Pose(t, 0, false, snap, rows); var py1 = Pose(t, 1, false, snap, rows); var pz1 = Pose(t, 2, false, snap, rows);
+        var p = t.Pose;
+        bool rot = p[3] is not null, scl = p[7] is not null;
+        ReadOnlySpan<float> qx0 = rot ? Pose(t, 3, true, snap, rows) : default, qy0 = rot ? Pose(t, 4, true, snap, rows) : default, qz0 = rot ? Pose(t, 5, true, snap, rows) : default, qw0 = rot ? Pose(t, 6, true, snap, rows) : default;
+        ReadOnlySpan<float> qx1 = rot ? Pose(t, 3, false, snap, rows) : default, qy1 = rot ? Pose(t, 4, false, snap, rows) : default, qz1 = rot ? Pose(t, 5, false, snap, rows) : default, qw1 = rot ? Pose(t, 6, false, snap, rows) : default;
+        ReadOnlySpan<float> sx0 = scl ? Pose(t, 7, true, snap, rows) : default, sy0 = scl ? Pose(t, 8, true, snap, rows) : default, sz0 = scl ? Pose(t, 9, true, snap, rows) : default;
+        ReadOnlySpan<float> sx1 = scl ? Pose(t, 7, false, snap, rows) : default, sy1 = scl ? Pose(t, 8, false, snap, rows) : default, sz1 = scl ? Pose(t, 9, false, snap, rows) : default;
+        var m = t.Matrices.AsSpan();
+        for (int row = start; row < end; row++)
+        {
+            double px = px0[row] + (px1[row] - (double)px0[row]) * a, py = py0[row] + (py1[row] - (double)py0[row]) * a, pz = pz0[row] + (pz1[row] - (double)pz0[row]) * a;
+            double x = 0, y = 0, z = 0, w = 1, sx = 1, sy = 1, sz = 1;
+            if (rot)
+            {
+                double ax = qx0[row], ay = qy0[row], az = qz0[row], aw = qw0[row], bx = qx1[row], by = qy1[row], bz = qz1[row], bw = qw1[row];
+                double sign = ax * bx + ay * by + az * bz + aw * bw < 0 ? -1 : 1;
+                x = ax + (sign * bx - ax) * a; y = ay + (sign * by - ay) * a; z = az + (sign * bz - az) * a; w = aw + (sign * bw - aw) * a;
+                double n = Math.Sqrt(x * x + y * y + z * z + w * w);
+                if (n > 0) { x /= n; y /= n; z /= n; w /= n; } else { x = y = z = 0; w = 1; }
+            }
+            if (scl) { sx = sx0[row] + (sx1[row] - (double)sx0[row]) * a; sy = sy0[row] + (sy1[row] - (double)sy0[row]) * a; sz = sz0[row] + (sz1[row] - (double)sz0[row]) * a; }
+            double x2 = x + x, y2 = y + y, z2 = z + z, xx = x * x2, xy = x * y2, xz = x * z2, yy = y * y2, yz = y * z2, zz = z * z2, wx = w * x2, wy = w * y2, wz = w * z2;
+            var te = m.Slice(row * 16, 16);
+            te[0] = (float)((1 - (yy + zz)) * sx); te[1] = (float)((xy + wz) * sx); te[2] = (float)((xz - wy) * sx); te[3] = 0;
+            te[4] = (float)((xy - wz) * sy); te[5] = (float)((1 - (xx + zz)) * sy); te[6] = (float)((yz + wx) * sy); te[7] = 0;
+            te[8] = (float)((xz + wy) * sz); te[9] = (float)((yz - wx) * sz); te[10] = (float)((1 - (xx + yy)) * sz); te[11] = 0;
+            te[12] = (float)px; te[13] = (float)py; te[14] = (float)pz; te[15] = 1;
+        }
+        foreach (var at in t.Attributes) WriteAttribute(at, start, end, rows, a, snap);
+    }
+
+    // A pose column: the world's Previous / Current, or the snapshot's copy of them (the same values).
+    private ReadOnlySpan<float> Pose(Table t, int slot, bool previous, SnapshotSet? snap, int rows) =>
+        Values(t.Pose[slot]!.Value, t.PoseSnap[slot], previous, snap, rows);
+
+    private ReadOnlySpan<float> Values(FastColumn<float> column, int j, bool previous, SnapshotSet? snap, int rows)
+    {
+        if (snap is null) return previous ? world.Previous(column) : world.Current(column);
+        return (previous && !snap.Same[j] ? snap.Prev[j] : snap.Cur[j]).AsSpan(0, rows);
+    }
+
     /// <summary>One attribute: each component interpolated as declared (double, rounded to float once, like the matrices).</summary>
-    private void WriteAttribute(AttributeState at, int rows, double a)
+    private void WriteAttribute(AttributeState at, int start, int end, int rows, double a, SnapshotSet? snap)
     {
         int size = at.Columns.Length;
         var o = at.Data.AsSpan();
         for (int k = 0; k < size; k++)
         {
-            var v1 = world.Current(at.Columns[k]);
+            var v1 = Values(at.Columns[k], at.Snap[k], false, snap, rows);
             var mode = at.Modes[k];
-            if (mode == FastInterpolationMode.Current) { for (int row = 0; row < rows; row++) o[row * size + k] = v1[row]; continue; }
-            var v0 = world.Previous(at.Columns[k]);
-            if (mode == FastInterpolationMode.Linear) { for (int row = 0; row < rows; row++) o[row * size + k] = (float)(v0[row] + (v1[row] - (double)v0[row]) * a); continue; }
+            if (mode == FastInterpolationMode.Current) { for (int row = start; row < end; row++) o[row * size + k] = v1[row]; continue; }
+            var v0 = Values(at.Columns[k], at.Snap[k], true, snap, rows);
+            if (mode == FastInterpolationMode.Linear) { for (int row = start; row < end; row++) o[row * size + k] = (float)(v0[row] + (v1[row] - (double)v0[row]) * a); continue; }
             double period = at.Periods[k];
-            for (int row = 0; row < rows; row++)
+            for (int row = start; row < end; row++)
             {
                 double p0 = v0[row], d = v1[row] - p0;
                 d -= period * Math.Floor(d / period + 0.5);          // the shorter way round
@@ -550,6 +739,77 @@ public sealed class FastRenderBridge : IDisposable
         disposed = true;
         foreach (var t in tables) { t.Matrices = null!; t.Entities = null!; foreach (var a in t.Attributes) a.Data = null!; }
         events = counts = requests = null!;
-        LedgerBytes = 0;
+        shown = pending = null;
+        writeJobs?.Dispose(); writeJobs = null;
+        LedgerBytes = 0; SnapshotBytes = 0;
+    }
+}
+
+/// <summary>J17b: the helper threads of <see cref="FastRenderBridge.Write"/> (FastRenderBridge.WriteThreads - 1 of them
+/// plus the calling thread take chunk numbers from one counter), as FastJobs: kernel events, no allocation per run.</summary>
+internal sealed class FastWriteJobs : IDisposable
+{
+    private readonly Thread[] workers;
+    private readonly AutoResetEvent[] go;
+    private readonly AutoResetEvent done = new(false);
+    private FastRenderBridge? bridge;
+    private int chunkCount, nextChunk, pending;
+    private volatile bool stopping;
+    private Exception? crash;
+
+    public FastWriteJobs(int threads)
+    {
+        Threads = threads;
+        workers = new Thread[threads - 1];
+        go = new AutoResetEvent[threads - 1];
+        for (int i = 0; i < workers.Length; i++)
+        {
+            go[i] = new AutoResetEvent(false);
+            int index = i;
+            workers[i] = new Thread(() => Loop(index)) { IsBackground = true, Name = "fast-bridge-write-" + (index + 1) };
+            workers[i].Start();
+        }
+    }
+
+    public int Threads { get; }
+
+    public void Run(FastRenderBridge b, int chunks)
+    {
+        bridge = b; chunkCount = chunks; nextChunk = 0;
+        pending = workers.Length;
+        for (int i = 0; i < go.Length; i++) go[i].Set();
+        try { Work(); }
+        finally { done.WaitOne(); bridge = null; }
+        var e = Interlocked.Exchange(ref crash, null);
+        if (e is not null) throw new InvalidOperationException("fast bridge write worker failed", e);
+    }
+
+    private void Work()
+    {
+        var b = bridge!;
+        int n = chunkCount;
+        for (int i = Interlocked.Increment(ref nextChunk) - 1; i < n; i = Interlocked.Increment(ref nextChunk) - 1) b.WriteChunk(i);
+    }
+
+    private void Loop(int index)
+    {
+        var signal = go[index];
+        while (true)
+        {
+            signal.WaitOne();
+            if (stopping) return;
+            try { Work(); }
+            catch (Exception e) { Interlocked.CompareExchange(ref crash, e, null); }
+            finally { if (Interlocked.Decrement(ref pending) == 0) done.Set(); }
+        }
+    }
+
+    public void Dispose()
+    {
+        stopping = true;
+        foreach (var g in go) g.Set();
+        foreach (var t in workers) t.Join();
+        foreach (var g in go) g.Dispose();
+        done.Dispose();
     }
 }
