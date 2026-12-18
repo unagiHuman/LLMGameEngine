@@ -160,3 +160,35 @@ floor3000fric-flat には §7 の基準を緩めずにそのまま当てる（Q1
 - 重なった点は soft な接触で押し出す：1 substep の押し出しの速さは biasRate×（めり込み − slop）で、上限は `MaxPushOutSpeed`（既定 3 m/s）。relax でこの速さは消すので、押し出しの後に body が飛んで行く事はない。1 tick に離れる量は最大で約 3 m/s × 1/64 s ≈ 0.047 m（めり込みが深いほど上限に当たる）。0.2 m 重ねて置くと、離れるまでに数 tick かかり、その間は重なりが見える。
 - 押し出しは位置を変えるので、上へ押し出された body の位置のエネルギーは増える（§7.1 の Q5′b）。
 - 同じ規則は生成の時だけでなく、どの重なりにも当たる。生成を重ねないのは利用者の側の仕事で、SoftStep は場面の式を直さない（J11b の floor3000 の式は重ねて置く）。
+
+## 10. S3：眠り・island、body の増減、session（2026-12-19。この節の基準は測る前に書く）
+
+作業指示 `plans/physics-softstep-s3-workorder.md`。
+
+### 10.1 眠りの既定値（`SoftWorldSettings`、Save に入る）
+
+| 設定 | 既定 | 意味 |
+|---|---|---|
+| `SleepEnabled` | true | false で眠りを全て切る（S2 と同じ動き） |
+| `SleepSpeed` | 0.05 m/s | body が「静か」：\|v\| ≤ SleepSpeed かつ \|ω\|·(外接半径) ≤ SleepSpeed |
+| `SleepTime` | 0.5 s | island の全 body が静かな時間がこれ以上で、island ごと眠る（64 Hz で 32 tick） |
+
+- island：tick の終わりに 1 点以上（投機の点を含む）を持つ manifold で結ばれた、動く body の集まり。静的な body と平面は island をつながない。
+- 眠る時：island の全 body の速度・角速度を 0 にし、眠りの印と island の番号（その island の最も小さい body id）を持つ。接触の点と impulse・錨は残す（起きた時の warm start）。
+- 眠った body：狭域・解・積分をしない。広域の順（(min x, id)）には残す。眠った body どうし・眠った body と静的な物の組は、前の tick の接触をそのまま持ち越す。
+- 起きる：(1) 起きている body と眠った body の組が狭域で 1 点以上を持った（その tick の広域・狭域を、起きた island を含めてやり直す）、(2) 作者の impulse・力・速度の設定、(3) 接していた body の削除、(4) 静的な body の追加・削除（その AABB に重なる眠った island）。起きた island の全 body の静かな時間は 0 に戻す。
+- 起きる・眠るは決まった順（body id の昇順）で行う。眠りの状態（印、island の番号、静かな時間）は Save に入れる。契約 ID は `engine.physics.softstep/v1 s3 float32 2026-12-19`、S2 の Save は `SOFT_SAVE_CONTRACT` で拒否する。
+
+### 10.2 基準（全て満たして合格。届かなければ値を記録して報告し、基準は緩めない）
+
+| # | 項目 | 基準 |
+|---|---|---|
+| S1 | 眠りなしは S2 と同じ | `SleepEnabled = false` で、15 場面（§7・§7.1・§7.2 の場面）の全 600 tick の状態の hash（id 順の姿勢・速度の bit と、覚えている接触点の数。probe の `stateHash`）が、S2 の library（commit `6620cad7` の probe で作った基準）と一致 |
+| S2 | 眠りで悪くならない | 眠りありで 15 場面の Q1〜Q10（§7〜§7.2 の判定、P2fric・floor3000fric は §7.2 の Q5″・Q6′ を 1,200 tick で）が、S2 で合格した項目は全て合格のまま。眠った後に箱が沈む（最も低い点が下がり続ける）・浮く・傾いたまま固まる、が画像と数で無い |
+| S3 | 全部が眠る | floor3000（摩擦 0）を除く場面で、全ての動く body が眠る tick を記録（基準は「1,200 tick までに全部眠る」：floor3000fric-flat・pyramid20・tower10・P2fric・spheres・bounce の 2 場面）。floor3000 は摩擦 0 で滑り続ける箱があるので、眠った数だけ記録 |
+| S4 | 眠った後の費用 | 全部が眠った後の 1 tick の Step が、3,000 個（floor3000fric-flat）で中央値 1 ms 未満（目標。届かなければ値と内訳） |
+| S5 | 一部だけ起きる | 眠った pyramid20 の上に箱を 1 個落とすと、その箱が触れた island だけが起き（起きた body の数を記録）、また眠る。触れていない island（別に置いた塔）は眠ったまま |
+| S6 | 決定論 | §7 の Q8 と同じ 6 構成で、眠りありの 15 場面の全 tick の Save の hash が一致。加えて、眠っている最中の tick と、起きる途中の tick で Save→Load して続けた結果も一致 |
+| S7 | E2 を接触ありで | J5 の E2 の生成（毎 tick 40 個、24×24 m、高さ 5〜5.5 m）を `SoftRigidSession` で、静的な傾いた床（箱と同じ材質、箱は床から滑り落ちて y < −4 で破棄）と箱どうしの接触ありで 600 tick 止まらない。tick ごとの `Save()` の hash が、bridge を通した実行（60 fps の alpha 列で `Apply`・`Write`）と ECS だけの実行で一致。tick の時間（中央値・p95）と生きている body の数を記録 |
+| S8 | 入口の診断 | 変換できない作者の定義（capsule、Joint、CCD の指定）が `SOFT_SOLVER_UNSUPPORTED_<機能>` で止まり、session の Save の hash が前と同じ |
+| S9 | 既存 | `MutableRigidSession` と今の物理の file・Save・probe、`EcsRenderBridge` を変えていない（diff） |
