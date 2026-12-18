@@ -9,9 +9,12 @@ namespace Engine.Simulation.Fast;
 /// </summary>
 internal sealed class FastJobs : IDisposable
 {
+    // Kernel events, not ManualResetEventSlim: the slim event's managed lock, when contended under NativeAOT, creates its
+    // wait object lazily on the first contention that blocks (56 B, seen once in about 1000 ticks). A kernel event's
+    // Set/WaitOne allocate nothing. One Set per run on each side, so auto-reset events keep the count exact.
     private readonly Thread[] workers;
-    private readonly ManualResetEventSlim[] go;
-    private readonly ManualResetEventSlim done = new(false);
+    private readonly AutoResetEvent[] go;
+    private readonly AutoResetEvent done = new(false);
     private FastWorld? world;
     private int system, chunkCount, nextChunk, pending;
     private volatile bool stopping;
@@ -20,13 +23,11 @@ internal sealed class FastJobs : IDisposable
     public FastJobs(int threads)
     {
         Threads = threads;
-        _ = done.WaitHandle;
         workers = new Thread[threads - 1];
-        go = new ManualResetEventSlim[threads - 1];
+        go = new AutoResetEvent[threads - 1];
         for (int i = 0; i < workers.Length; i++)
         {
-            go[i] = new ManualResetEventSlim(false);
-            _ = go[i].WaitHandle;   // the kernel event now, not lazily on the first wait that blocks (no allocation inside a tick)
+            go[i] = new AutoResetEvent(false);
             int index = i;
             workers[i] = new Thread(() => Loop(index)) { IsBackground = true, Name = "fast-ecs-" + (index + 1) };
             workers[i].Start();
@@ -44,10 +45,9 @@ internal sealed class FastJobs : IDisposable
         }
         world = w; system = sys; chunkCount = chunks; nextChunk = 0;
         pending = workers.Length;
-        done.Reset();
         for (int i = 0; i < go.Length; i++) go[i].Set();
         try { Work(); }
-        finally { done.Wait(); world = null; }
+        finally { done.WaitOne(); world = null; }
         var e = Interlocked.Exchange(ref crash, null);
         if (e is not null) throw new InvalidOperationException("fast ECS worker failed outside a system", e);
     }
@@ -64,8 +64,7 @@ internal sealed class FastJobs : IDisposable
         var signal = go[index];
         while (true)
         {
-            signal.Wait();
-            signal.Reset();
+            signal.WaitOne();
             if (stopping) return;
             try { Work(); }
             catch (Exception e) { Interlocked.CompareExchange(ref crash, e, null); }

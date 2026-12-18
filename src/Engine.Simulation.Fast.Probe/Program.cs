@@ -66,7 +66,7 @@ internal static class Program
         var flock = new Flock(count, threads, chunk);
         double createMs = Ms(Stopwatch.GetTimestamp() - c0);
         var step = new List<double>(); var prepare = new List<double>(); var run = new List<double>(); var finish = new List<double>(); var commit = new List<double>();
-        var alloc = new List<double>(); var hashes = new List<string>(); var metrics = new List<Dictionary<string, object>>();
+        var alloc = new List<double>(); var allocTicks = new List<object>(); var hashes = new List<string>(); var metrics = new List<Dictionary<string, object>>();
         int gc0 = 0, gc1 = 0, gc2 = 0; TimeSpan pause0 = TimeSpan.Zero; double cpu0 = 0; long wall0 = 0;
         var proc = Process.GetCurrentProcess();
         string? resume = null;
@@ -77,16 +77,17 @@ internal static class Program
                 gc0 = GC.CollectionCount(0); gc1 = GC.CollectionCount(1); gc2 = GC.CollectionCount(2); pause0 = GC.GetTotalPauseDuration();
                 proc.Refresh(); cpu0 = proc.TotalProcessorTime.TotalMilliseconds; wall0 = Stopwatch.GetTimestamp();
             }
-            long a0 = GC.GetTotalAllocatedBytes(true);
+            long a0 = GC.GetTotalAllocatedBytes(true), ta0 = GC.GetAllocatedBytesForCurrentThread();
             long s0 = Stopwatch.GetTimestamp();
             flock.Step();
             long s1 = Stopwatch.GetTimestamp();
-            long a1 = GC.GetTotalAllocatedBytes(true);
+            long a1 = GC.GetTotalAllocatedBytes(true), ta1 = GC.GetAllocatedBytesForCurrentThread();
             if (t > warm)
             {
                 var st = flock.World.LastStatistics;
                 step.Add(Ms(s1 - s0)); prepare.Add(Ms(st.PrepareTicks)); run.Add(Ms(st.RunTicks)); finish.Add(Ms(st.FinishTicks)); commit.Add(Ms(st.CommitTicks));
                 alloc.Add(a1 - a0);
+                if (a1 != a0 && allocTicks.Count < 32) allocTicks.Add(new Dictionary<string, object> { ["tick"] = t, ["allThreads"] = a1 - a0, ["stepThread"] = ta1 - ta0 });
             }
             if (t is 64 or 300 or 600 or 664) metrics.Add(Metrics(flock));
             if (hash) hashes.Add(t.ToString(C) + " " + Convert.ToHexStringLower(SHA256.HashData(flock.World.Save())));
@@ -117,6 +118,7 @@ internal static class Program
                 ["finish"] = Stats(finish), ["commit (swap, structural changes)"] = Stats(commit),
             },
             ["allocBytesPerTick"] = Stats(alloc),
+            ["allocTicks (process total, all threads; first 32)"] = allocTicks,
             ["dotnetGc"] = new Dictionary<string, object> { ["gen0"] = GC.CollectionCount(0) - gc0, ["gen1"] = GC.CollectionCount(1) - gc1, ["gen2"] = GC.CollectionCount(2) - gc2, ["pauseMsTotal"] = pause, ["pauseMsPerTick"] = pause / measured },
             ["cpu"] = new Dictionary<string, object> { ["processCpuMs"] = cpuMs, ["wallMs"] = wall, ["coresBusy"] = cpuMs / wall },
             ["ticksPerSecondPossible"] = 1000 / Stats(step)["median"],
