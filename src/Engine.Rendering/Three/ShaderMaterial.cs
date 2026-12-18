@@ -358,6 +358,59 @@ public static partial class THREE
             if (next is not null) Samplers = new System.Collections.ObjectModel.ReadOnlyDictionary<string, Texture>(next);
         }
 
+        /// <summary>
+        /// WebGL reads a sampler uniform at each draw. A declared sampler2D that was still null at the end of
+        /// ThreeScene.Create() (cooked as the 1x1 default) but holds a texture when the recording frame draws
+        /// is bound to that texture. <paramref name="recorded"/> returns the value at the first draw (or null).
+        /// Returns the defaults that no longer bind this material's sampler. After this, setting the uniform
+        /// back to null is rejected: the cooked binding reads the recorded texture, not an empty one.
+        /// </summary>
+        internal List<Texture>? BindRecordedSamplers(Func<string, Texture?> recorded)
+        {
+            List<Texture>? released = null;
+            List<string>? bound = null;
+            Dictionary<string, Texture>? next = null;
+            foreach (string name in defaultSamplers)
+            {
+                if (!uniforms.ContainsKey(name) || Samplers[name] is not DataTexture cooked) continue;
+                if (recorded(name) is not { } value || value == cooked || value == UnboundSampler) continue;
+                (next ??= new(Samplers, StringComparer.Ordinal))[name] = value;
+                (released ??= []).Add(cooked);
+                (bound ??= []).Add(name);
+            }
+            if (next is null) return null;
+            foreach (string name in bound!) defaultSamplers.Remove(name);
+            Samplers = new System.Collections.ObjectModel.ReadOnlyDictionary<string, Texture>(next);
+            return released;
+        }
+
+        /// <summary>The current texture of a sampler uniform, or null when it holds none.</summary>
+        internal Texture? CurrentTexture(string name)
+            => uniforms.TryGetValue(name, out var uniform) && uniform?.rawValue is Texture texture ? texture : null;
+
+        /// <summary>Fixed storage for the values one fullscreen draw call reads (see WebGLRenderer.QuadCall).</summary>
+        internal sealed class PassValueSink(ThreeUniformValue[] values)
+        {
+            internal readonly ThreeUniformValue[] Values = values;
+            internal int Count;
+        }
+
+        /// <summary>Copy the values a fullscreen pass binds, in <see cref="ReadValues"/> order, without allocating.</summary>
+        internal void CapturePassValues(PassValueSink sink)
+        {
+            sink.Count = 0;
+            SubmitValues<PassValueSink>(null, sink, static (target, _, _, value) =>
+            {
+                if (target.Count == target.Values.Length)
+                    throw ThreeContract.Unsupported("ShaderMaterial.uniforms layout changed",
+                        "Add or remove uniforms entries before the end of Create(); Cook reads the uniforms dictionary then, like WebGL's first compile.");
+                target.Values[target.Count++] = value;
+            }, pass: true);
+            if (sink.Count != sink.Values.Length)
+                throw ThreeContract.Unsupported("ShaderMaterial.uniforms layout changed",
+                    "Add or remove uniforms entries before the end of Create(); Cook reads the uniforms dictionary then, like WebGL's first compile.");
+        }
+
         internal Texture SamplerValue(string name)
             => uniforms.TryGetValue(name, out var uniform) && uniform?.rawValue is Texture texture ? texture
                 : defaultSamplers.Contains(name) && uniform?.rawValue is null ? Samplers[name]

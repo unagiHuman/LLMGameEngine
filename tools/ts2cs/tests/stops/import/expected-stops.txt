@@ -1,0 +1,2 @@
+TS2CS_TSC src/index.ts:5:22
+TS2CS_IMPORT src/index.ts:5:1

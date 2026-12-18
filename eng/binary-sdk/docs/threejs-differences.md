@@ -13,7 +13,7 @@ This page lists only the differences that do not stop the game: the scene runs a
 
 ## Draws in one frame
 
-- A `ShaderMaterial` has one set of uniform values per frame. Changing `uniforms[...].value` between two `render` calls draws both with the last value. A second material with its own uniforms gives a second value.
+- A `ShaderMaterial` on a mesh has one set of uniform values per frame. Changing `uniforms[...].value` between two scene `render` calls draws both with the last value. A second material with its own uniforms gives a second value. Fullscreen passes (`FullScreenQuad`, or a screen plane with an `OrthographicCamera` into a target) draw each call with the values it held, as in WebGL.
 - A draw that uses a per-render material (`mesh.material` changed between renders, or `scene.overrideMaterial`) casts no shadow.
 - Lights are selected by the layers of the main screen camera, also in offscreen renders.
 - `onBeforeRender` and `onAfterRender` also run for meshes that frustum culling later removes.

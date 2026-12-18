@@ -194,6 +194,7 @@ public static partial class THREE
                 Advance(0);
                 Display = DisplaySettings();
                 declaration = commands.ToArray();
+                BindRecordedSamplers();
                 ScreenBackground = ReadScreenBackground(declaration);
                 (mainDraw, groupEnds, usesOffscreenCameras) = DescribeDraws(declaration);
                 offCenterCameras = declaration.Any(draw => draw.Camera is not null && OffCenter(draw.Projection));

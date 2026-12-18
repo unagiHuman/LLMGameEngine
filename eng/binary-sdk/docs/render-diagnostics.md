@@ -787,7 +787,7 @@ Codes: THREE_TARGET_RESIZE_HISTORY, THREE_TARGET_RESIZE_LAYOUT, THREE_CUBE_UPDAT
 | Diagnostic | What to check |
 |---|---|
 | `GLSL_SCREEN_TARGET_UNSUPPORTED` | Use Windows Vulkan Forward for screen-relative GLSL targets. Main MSAA can resolve before the reduced or half-precision pass. |
-| `THREE_TARGET_RESIZE_HISTORY`, `THREE_TARGET_RESIZE_LAYOUT` | Redraw every resized mipmapped attachment in that frame. Use matching dimensions for retained history. |
+| `THREE_TARGET_RESIZE_HISTORY`, `THREE_TARGET_RESIZE_LAYOUT` | Redraw every resized mipmapped or numerical attachment in that frame. Use matching dimensions for retained history, ping-pong pairs and alternating chains. |
 | `THREE_TARGET_MRT_SAMPLER`, `THREE_TARGET_MRT_FORMAT` | Use matching RGBA, mip and filter settings for every output. Keep the same output to sampler assignments. |
 | `THREE_CUBE_UPDATE_REQUIRED`, `THREE_CUBE_SIZE` | Call CubeCamera.update after setSize. Budget for all six faces and their mips within the device cube extent. |
 | `THREE_SHADOW_VARIANT`, `THREE_SHADOW_BUDGET` | Set a rectangular map before Cook. Each depth layer uses the maximum width and maximum height across lights. |

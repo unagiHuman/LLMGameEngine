@@ -1,0 +1,27 @@
+{
+  "BufferAttribute.constructor": [
+    1
+  ],
+  "Float32BufferAttribute.constructor": [
+    1
+  ],
+  "Uint32BufferAttribute.constructor": [
+    1
+  ],
+  "Uint16BufferAttribute.constructor": [
+    1
+  ],
+  "Color.setHex": [
+    0
+  ],
+  "Color.constructor/1": [
+    0
+  ],
+  "InterleavedBufferAttribute.constructor": [
+    1,
+    2
+  ],
+  "InterleavedBuffer.constructor": [
+    1
+  ]
+}
