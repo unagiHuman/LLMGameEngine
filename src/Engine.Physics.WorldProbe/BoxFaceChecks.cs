@@ -83,6 +83,16 @@ internal static class BoxFaceChecks
                 RigidDynamicsWorld.Load(accepted).LastStatistics != default)
                 throw new InvalidOperationException("Clamp counters escaped their accepted tick");
         }
+        // A successful restore has no saved counters, even on a reused instance.
+        var contact = new RigidContactWorld([new(spin), new(other)]);
+        contact.Step();
+        if (contact.LastStatistics != limited) throw new InvalidOperationException("Contact integration counters");
+        contact.Restore(contact.Save());
+        free.Restore(free.Save());
+        dynamics.Restore(accepted);
+        if (contact.LastStatistics != default || free.LastStatistics != default || dynamics.LastStatistics != default ||
+            !accepted.AsSpan().SequenceEqual(dynamics.Save()))
+            throw new InvalidOperationException("Restore retained transient counters");
         writer.WriteNumber("integrationClamps", limited.AngularClampCount);
         writer.WriteNumber("integrationPeakRaw", limited.MaximumPreClampAngularSpeedRaw);
         var hit = Box(1, S / 5, -8 * S);

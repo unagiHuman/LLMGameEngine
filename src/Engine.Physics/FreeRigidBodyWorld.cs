@@ -270,6 +270,7 @@ public sealed class FreeRigidBodyWorld
         if (!_bodies.Select(x => x.Definition).SequenceEqual(candidate._bodies.Select(x => x.Definition)))
             throw new RigidBodyException("RIGID_SNAPSHOT_TOPOLOGY");
         _bodies = candidate._bodies; Tick = candidate.Tick;
+        LastStatistics = default;
     }
     private static void WriteRaw(Span<byte> bytes, ref int offset, long value)
     { BinaryPrimitives.WriteInt64LittleEndian(bytes[offset..], value); offset += 8; }

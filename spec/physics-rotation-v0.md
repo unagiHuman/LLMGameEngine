@@ -32,7 +32,7 @@ Tick=1/64s、固定4substep、h=1/256s。各bodyの更新順:
 - 作者の状態設置・定義変更・外部 Impulse は入口で検査する。トルクも外部 Impulse 適用後の状態から接触や Joint を含めず同じ 4 substep で検査する。入力だけで角速度 16 rad/s を超えれば `RIGID_ANGULAR_SPEED` で拒否する。
 - 接触・摩擦・Joint は未公開の速度反復を終えてから、積分はトルク適用後と姿勢更新後に、上限を超えた角速度だけを切り詰める。姿勢補正で逆慣性が変わる場合も検査する。形状付き world では上限違反を生む warm の行を従来どおり破棄し、両端を元に戻して蓄積ゼロから解く。各演算の overflow、速度・角運動量成分、残差の検査は維持する。
 - Q32.32 の上限を M = 16 × 2³²、角速度 raw の二乗和を n とする。既存の最近整数判定 n ≤ M² + M なら変更しない。超過時は L の全成分に共通の比 M / ceil(√n) を掛けてゼロ方向に整数化する。実際の逆慣性で再計算し、丸めで超える場合は元の L に対して分子を 1、2、4、… raw 減らして再検査する。切り詰め時は角運動量・回転エネルギーの保存を保証しない。
-- `LastStatistics` は直近の成功 tick のみ。AngularClampedBodyCount は異なる BodyId 数、AngularClampCount は延べ回数、MaximumPreClampAngularSpeedRaw は切り詰め前の最大 raw（未発生は 0）。拒否時は旧値保持。Save に含めず、Load 直後はゼロ。保存形式・版・契約 ID は維持する。
+- `LastStatistics` は直近の成功 tick のみ。AngularClampedBodyCount は異なる BodyId 数、AngularClampCount は延べ回数、MaximumPreClampAngularSpeedRaw は切り詰め前の最大 raw（未発生は 0）。拒否時は旧値保持。Save に含めず、Load・Restore 成功直後はゼロ。保存形式・版・契約 ID は維持する。
 
 ## Snapshot
 
