@@ -1,15 +1,16 @@
-# SoftStep world v1（S1：箱が落ちて止まる最小の world、1 thread）
+# SoftStep world v1（S1・S2：箱・球の落下と積み重ね、1 thread）
 
-2026-12-18。数の規則は `spec/physics-softstep-numeric-v1.md`。作業指示 `plans/physics-softstep-s0-s1-workorder.md`。今の solver（`RigidDynamicsWorld`）と並べて置く opt-in の world で、既定は変えない。
+2026-12-18。数の規則は `spec/physics-softstep-numeric-v1.md`。作業指示 `plans/physics-softstep-s0-s1-workorder.md`、`plans/physics-softstep-s2-workorder.md`。今の solver（`RigidDynamicsWorld`）と並べて置く opt-in の world で、既定は変えない。
 
 ## 1. 範囲
 
 | 入る | 入らない（入口で具体的な診断、または API が無い） |
 |---|---|
-| 動く箱・球、静的な箱、静的な無限平面。材質は摩擦（組は √(a·b)）と反発（組は max） | capsule・凸包・mesh・Joint・CCD・controller・ragdoll（`SOFT_SOLVER_UNSUPPORTED_SHAPE`、他は API なし） |
+| 動く箱・球、静的な箱、静的な無限平面。材質は摩擦（組は √(a·b)）、反発（組は max）、転がり抵抗（組は max、球を含む組だけ、既定 0） | capsule・凸包・mesh・Joint・CCD・controller・ragdoll（`SOFT_SOLVER_UNSUPPORTED_SHAPE`、他は API なし） |
 | 広域：持続する太らせた AABB（動いて外れた body だけ作り直す）、(min x, id) の順の sweep、新しい組・消えた組の数 | 眠り・island（S3）、並列・SIMD の本格化（S4） |
-| 狭域（tick に 1 回）：箱と箱は分離軸 15 本＋面の切り取りで最大 4 点（特徴 ID 付き）。辺の軸は辺の法線に沿って支える面どうしを切り取り（最大 4 点）、点が無ければ他の面→辺と辺の 1 点→最も深い頂点の順に代える（近い組は必ず 1 点以上）。点の分離は分離軸の最大より深くしない。球と箱・球と球・平面と箱（頂点）・平面と球。投機的な接触（近いが離れている点） | `MutableRigidSession`・ECS・SDK への接続（S3） |
-| soft step：4 substep、各 substep で速度の積分 → warm start → bias 付きの解 1 回 → 位置の積分 → relax 1 回。反発は最後に 1 回 | |
+| 狭域（tick に 1 回）：箱と箱は分離軸 15 本＋面の切り取りで最大 4 点（特徴 ID 付き）。辺の軸は辺の法線に沿って支える面どうしを切り取り（最大 4 点）、点が無ければ他の面→辺と辺の 1 点→最も深い頂点の順に代える（近い組は必ず 1 点以上）。点の分離は分離軸の最大（面 A・面 B・辺の三つの族の最大）より深くしない。前の tick の基準面は 0.002 m 良い面が出るまで保つ。切り取りの側面は 0.005 m 広げる（端の揃った面で点の ID が変わらない）。球と箱・球と球・平面と箱（頂点）・平面と球。投機的な接触（近いが離れている点） | `MutableRigidSession`・ECS・SDK への接続（S3） |
+| soft step：4 substep、各 substep で速度の積分 → warm start → bias 付きの解 1 回 → 位置の積分 → 速い組の接触の作り直し → relax 1 回。反発は最後に 1 回 | |
+| 摩擦の錨（球を含まない組）：止まっている点を、前の tick から続く body 局所の錨へ位置で戻す。滑った点は次の tick に錨を置き直す | |
 | 接触点は body の局所座標で持ち、substep ごとに深さだけ更新（位置の差分と今の回転から）。箱が相手の組では法線も基準の箱と一緒に回す（平面・球と球は世界で固定） | |
 | warm start：前の tick の impulse を特徴 ID で引き継ぐ（摩擦は世界座標の vector で持ち、新しい接線へ射影） | |
 | body の追加・削除（tick の境目）、外からの impulse（重心・点）と力・torque（次の tick だけ）、照会（姿勢・速度）、Save／Load、`Describe()` | |
@@ -19,31 +20,32 @@
 1. 作業用の状態へ受理済みの状態を写す（二重の SoA）。
 2. tick の初めの回転行列・世界の逆慣性（body ごとに 1 回）。
 3. 広域：太らせた AABB が「速度で掃いた tight な AABB＋投機の距離＋回転の分」を含まなくなった body だけ AABB を作り直す（余白 0.1 m）。持続する順を (min x, id) で挿入整列し、sweep で組を出す。平面は全ての動く body と AABB で比べる。組の鍵（小さい id << 32 | 大きい id、平面は 平面 id << 32 | body id）で整列。
-4. 狭域：組ごとに投機の余白 = 0.02 m＋(相対速度＋各 ω×外接半径)×dt（上限 1 m）。点は 2 面の中点。前の tick の組と鍵で突き合わせ、特徴 ID が同じ点の impulse を引き継ぐ。
-5. 準備：点の腕（tick の初め）、局所座標の腕、有効質量（法線・接線 2 本）、`adjusted = s0 − n·(rB − rA)`、法線の相対速度（反発用）。法線が回る組（基準が箱）では、局所座標の腕を 2 つの表面の点（中点 ∓ s0/2·n）に置き、法線を基準の箱の局所座標で持つ。soft の係数（静的な相手は 2 倍の Hz）。
+4. 狭域：組ごとに投機の余白 = 0.02 m＋(相対速度＋各 ω×外接半径)×dt（上限 1 m）。点は 2 面の中点。前の tick の組と鍵で突き合わせ、特徴 ID が同じ点の impulse と摩擦の錨を引き継ぐ（錨の無い点は今の点を両 body の局所座標で錨にする）。
+5. 準備：点の腕（tick の初め）、局所座標の腕、有効質量（法線・接線 2 本）、`adjusted = s0 − n·(rB − rA)`、法線の相対速度（反発用）。法線が回る組（基準が箱）では、局所座標の腕を 2 つの表面の点（中点 ∓ s0/2·n）に置き、法線を基準の箱の局所座標で持つ。soft の係数（静的な相手は 2 倍の Hz）。2 点以上の manifold は点の平均の腕と、その法線の有効質量。転がり抵抗のある組は接線 2 軸の角の有効質量。
 6. substep ×4（h = 1/256 s）：
    - 速度：v += h(g + F/m)、ω += h I⁻¹τ。速さ・角速度の上限で切り詰めて数える。
    - warm start：蓄積した impulse を当てる。
-   - 解（bias あり）：s = n·((ΔpB + RB lB) − (ΔpA + RA lA)) + adjusted。法線が回る組は s = (R_ref n_local)·((xB0 − xA0) + (ΔpB + RB lB) − (ΔpA + RA lA))（速度の行は tick の初めの n と腕のまま）。s > 0 は投機（bias = s/h、硬い）。s ≤ 0 は soft：bias = max(biasRate·min(0, s + slop), −3 m/s)。法線 impulse は 0 以上に切り詰め。続けて摩擦（円錐を円で切る、μ·λn）。
+   - 解（bias あり）：manifold ごとに、まず全点の s を一度だけ求める（pass の中で位置は動かない）。全点が投機（s > 0）なら、点の行の前に**平均点の行**を 1 回（平均の腕で法線の相対速度を目標へ。impulse を点の数で割って全点の蓄積へ足す、全点が 0 以上に残る範囲で）。s = n·((ΔpB + RB lB) − (ΔpA + RA lA)) + adjusted。法線が回る組は s = (R_ref n_local)·((xB0 − xA0) + (ΔpB + RB lB) − (ΔpA + RA lA))（速度の行は tick の初めの n と腕のまま）。s > 0 は投機（bias = s/h、硬い）。s ≤ 0 は soft：bias = max(biasRate·min(0, s + slop), −3 m/s)。法線 impulse は 0 以上に切り詰め。続けて転がり抵抗（相対角速度の接線 2 成分、角 impulse を 抵抗 × 半径 × Σλn で円に切る）、摩擦（円錐を円で切る、μ·λn）。錨のある組の摩擦は bias ありの解で soft な位置の行：e = (xB0 − xA0) + (ΔpB + RB fB) − (ΔpA + RA fA) の接線成分に biasRate を掛けて（±3 m/s で切る）目標にする。
    - 位置：p += h v、q を h ω で進めて正規化。
-   - relax：同じ解を bias なしで（投機の分だけ残す）。
-7. 反発：近づく速さ > 1 m/s で接触した点に 1 回。
-8. impulse を保存（次の tick の warm start）、めり込みを測る、力を消す、全 body の有限を検査。
+   - 作り直し：相対運動 (|vB − vA| + |ωA| rA + |ωB| rB)·dt が `ContactRefreshDistance`（既定 0.04 m）を超える組を、今の姿勢で狭域からやり直す（余白は 0.02 m＋運動×残りの substep、最後の substep でも 1 substep 分）。impulse・錨・転がりの角 impulse は特徴 ID で引き継ぐ。点の無かった組は manifold を後ろへ足す。組は鍵の順。
+   - relax：同じ解を bias なしで（投機の分だけ残す。平均点の行は全点で行う）。relax の摩擦が円錐に当たった点は「滑った」とし、錨を保存しない。
+7. 反発：近づく速さ > 1 m/s で接触した点に 1 回。manifold の全点が条件を満たすときは先に平均点の行（目標 −e × 平均の近づく速さ）。
+8. impulse と錨を保存（次の tick の warm start。錨は止まっていて荷重のある点だけ）、めり込みを測る、力を消す、全 body の有限を検査。
 9. 受理：二重の状態と組の集合を入れ替える。非有限なら捨てて `SOFT_INTERNAL_NONFINITE`（旧状態・統計・tick はそのまま）。
 
-既定値：64 Hz、4 substep、接触 30 Hz（substep の 1/4 で上限）、減衰比 10、押し戻し 3 m/s、slop 0.005 m、投機 0.02 m、AABB 余白 0.1 m、反発の閾値 1 m/s、速さの上限 100 m/s、角速度の上限 0.25π×256 rad/s、世界の半径 16384 m。全て Save に入る。
+既定値：64 Hz、4 substep、接触 45 Hz（S1 は 30 Hz。substep の 1/4 で上限、静的な相手の 90 Hz は 64 Hz に切られる）、作り直し 0.04 m、減衰比 10、押し戻し 3 m/s、slop 0.005 m、投機 0.02 m、AABB 余白 0.1 m、反発の閾値 1 m/s、速さの上限 100 m/s、角速度の上限 0.25π×256 rad/s、世界の半径 16384 m。全て Save に入る。
 
 ## 3. 統計（保存しない、Load 後は 0）
 
-`LastStatistics`：組の数、新しい組・消えた組、AABB の作り直し、manifold・点・投機の点・warm start できた点、速さ・角速度・位置の切り詰めの回数と切り詰め前の最大、**持ち越しためり込み**（tick の終わりに slop の 2 倍より深い点の数）と最大のめり込み、相ごとの時間（広域・狭域・準備・解・積分）。
+`LastStatistics`：組の数、新しい組・消えた組、AABB の作り直し、manifold・点・投機の点・warm start できた点、速さ・角速度・位置の切り詰めの回数と切り詰め前の最大、**持ち越しためり込み**（tick の終わりに slop の 2 倍より深い点の数）と最大のめり込み、相ごとの時間（広域・狭域・準備・解・積分。狭域は作り直しを含む）、作り直した組の数と作り直しの時間（S2）。
 
 ## 4. Save（`PHYSOFT1`）
 
-magic `PHYSOFT1`、契約 ID の SHA-256、設定 16 語、tick、平面、body（id・形・静的・寸法・質量・逆質量・逆慣性・材質・姿勢・速度・保留の力と torque・太らせた AABB）、組（鍵・点の数・点ごとの特徴 ID・法線 impulse・摩擦 impulse の vector）。float は bit のまま。広域の順と id の照会は Load で一意な整列から作り直す（挿入整列と同じ結果）。`PHYDYN01`（今の solver）は `SOFT_SAVE_OLD_SOLVER`、他の magic は `SOFT_SAVE_MAGIC`、別の契約は `SOFT_SAVE_CONTRACT`、短い物は `SOFT_SAVE_TRUNCATED`、壊れた値は `SOFT_SAVE_INVALID`。
+magic `PHYSOFT1`、契約 ID の SHA-256（S2：`engine.physics.softstep/v1 s2 float32 2026-12-18`。S1 の保存は `SOFT_SAVE_CONTRACT` で拒否）、設定 16 語（16 語目は `ContactRefreshDistance`）、tick、平面（材質に転がり抵抗）、body（id・形・静的・寸法・質量・逆質量・逆慣性・材質（転がり抵抗を含む）・姿勢・速度・保留の力と torque・太らせた AABB）、組（鍵・点の数・点ごとの特徴 ID・法線 impulse・摩擦 impulse の vector・錨の有無（0／1）・錨 2 つ）。float は bit のまま。広域の順と id の照会は Load で一意な整列から作り直す（挿入整列と同じ結果）。`PHYDYN01`（今の solver）は `SOFT_SAVE_OLD_SOLVER`、他の magic は `SOFT_SAVE_MAGIC`、別の契約は `SOFT_SAVE_CONTRACT`、短い物は `SOFT_SAVE_TRUNCATED`、壊れた値は `SOFT_SAVE_INVALID`。
 
 ## 5. 入口の診断
 
-`SOFT_BODY_ID_ZERO`、`SOFT_BODY_DUPLICATE`（body・平面で共通の id）、`SOFT_BODY_UNKNOWN`、`SOFT_BODY_STATIC`（静的な body への impulse）、`SOFT_SOLVER_UNSUPPORTED_SHAPE`、`SOFT_SHAPE_RANGE`（箱の半寸法 0.005〜100 m、球の半径 0.01〜100 m）、`SOFT_MASS_RANGE`（0.001〜1e6 kg）、`SOFT_MATERIAL_RANGE`（摩擦 0〜10、反発 0〜1）、`SOFT_ROTATION_NOT_UNIT`、`SOFT_POSITION_RANGE`、`SOFT_VELOCITY_RANGE`、`SOFT_STATIC_VELOCITY`、`SOFT_INPUT_NOT_FINITE`、`SOFT_PLANE_NORMAL_NOT_UNIT`、`SOFT_SETTINGS_RANGE`。
+`SOFT_BODY_ID_ZERO`、`SOFT_BODY_DUPLICATE`（body・平面で共通の id）、`SOFT_BODY_UNKNOWN`、`SOFT_BODY_STATIC`（静的な body への impulse）、`SOFT_SOLVER_UNSUPPORTED_SHAPE`、`SOFT_SHAPE_RANGE`（箱の半寸法 0.005〜100 m、球の半径 0.01〜100 m）、`SOFT_MASS_RANGE`（0.001〜1e6 kg）、`SOFT_MATERIAL_RANGE`（摩擦 0〜10、反発 0〜1、転がり抵抗 0〜1）、`SOFT_ROTATION_NOT_UNIT`、`SOFT_POSITION_RANGE`、`SOFT_VELOCITY_RANGE`、`SOFT_STATIC_VELOCITY`、`SOFT_INPUT_NOT_FINITE`、`SOFT_PLANE_NORMAL_NOT_UNIT`、`SOFT_SETTINGS_RANGE`。
 
 ## 6. 公開 C# の最小例
 
@@ -123,6 +125,15 @@ S2 で正式に足す場面（全て 64 Hz・600 tick・4 substep、床は y=0 �
 - 点の無い組：切り取りの点が全て余白の外のとき、他の面→辺と辺→最も深い頂点の順に代える（近い組で点が 0 になり、次の tick に深く入っていた）。
 - 法線を回す：基準の箱が速く回ると、固定した法線では面が拘束から外れる（1 tick に 10° 以上）。深さの式だけ回る法線にした。P2flat の最後の 60 tick の |vy| が 0.65 → 1e-4。
 - 試して戻した物：substep ごとに腕と法線を今の回転で作り直す（P2 のめり込みが悪化）、substep を 8・16 へ（P2 のめり込みはほぼ同じ）。残るめり込みは「tick に 1 回の狭域では、tick の中で回り込む角が点に無い」ことによる（S2 の課題）。
+
+### 8.1 S2 の測定の後に変えた所（2026-12-18、基準 §7・§7.1 は変えていない）
+
+- 速い組の接触の作り直し（作業指示 1 の (a)）。最初は回転の掃き (|ωA| rA + |ωB| rB)·dt > 0.02 m・最後の substep を除く形で入れ、P2 0.059 → 0.033、P1 0.072 → 0.030 m。残った floor3000 の最大（0.052 m）は 8.9 m/s で落ちた箱が角で当たって 22 rad/s で回る組で、並進も条件に入れ、最後の substep の後にも行う形（既定 0.04 m）にした。全組を毎回作り直す（0 m）と floor3000 の 1 tick が約 1.7 倍。(b) 回転で掃いた投機の点は採らなかった：tick の初めに無い角（回り込む角）は掃きの範囲を広げても点にならず、点の位置が tick の中で大きく変わる組では深さの式の誤差が残るため。
+- 端の揃った面（積み）：点の ID が毎 tick 変わり warm start が外れていた（ピラミッドで 100 tick に約 1,600 回）。基準面の保持（0.002 m）と切り取りの余裕（0.005 m）で止めた。点の深さの下限は三つの族の最大にした。
+- 平均点の行：点を順に 1 回解くと、平らに当たる箱に点の順の回転が残る（反発 0.5 の箱が 2.3 rad/s で回り、最も低い点の頂点 0.12 m）。剛な行（relax・全点投機・反発）にだけ入れ、0.231 m、塔の傾き 0.6° → 0°。
+- 摩擦の錨：速度だけの摩擦では荷重の下で約 1 mm/s のずれが続いた（ピラミッドの横ずれ 0.016 m）。錨で 0.002 m。球を含む組には付けない（転がりを止めないため）。
+- 接触 45 Hz：30 Hz では 9 個の荷重の下の点が 0.0104 m（Q3 の 0.010 を超える）。45 Hz で 0.0072 m。60 Hz も試し、P2flat のエネルギーの増加が出たので 45 Hz にした。
+- 試して戻した物：点の解く順を逆・交互にする（積みのずれが場面で増減し、解決にならない）。
 
 ## 9. 重なって置かれた body（生成時の重なり、利用者に見える挙動）
 
