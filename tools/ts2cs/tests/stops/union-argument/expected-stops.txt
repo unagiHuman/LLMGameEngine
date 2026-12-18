@@ -1,0 +1,2 @@
+TS2CS_UNION src/index.ts:5:15
+TS2CS_TYPEOF src/index.ts:5:71

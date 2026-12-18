@@ -1,0 +1,3 @@
+TS2CS_DOM_API src/index.ts:5:17
+TS2CS_DOM_API src/index.ts:6:1
+TS2CS_DOM_API src/index.ts:7:55

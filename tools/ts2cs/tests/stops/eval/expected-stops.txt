@@ -1,0 +1,2 @@
+TS2CS_ANY src/index.ts:5:7
+TS2CS_EVAL src/index.ts:5:11
