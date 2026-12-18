@@ -12,6 +12,8 @@ public sealed unsafe partial class ForwardRenderer
     internal ForwardRenderer CreateWindowResizeCandidate(int width, int height)
     {
         Own();
+        if (_frameRecorder is not null)
+            throw new RenderContractException("FRAME_RECORDER_RESIZE_UNSUPPORTED", $"{_frameRecorder.DeviceRequest.Name}: the canvas follows the window; the engine output keeps its first size.");
         if (_windowShaderPaths is null || IsDeferred)
             throw new RenderContractException("GPU_PRESENT_RESIZE_PROFILE", "Live output replacement requires Windows Forward.");
         var settings = _pipelineSettings;

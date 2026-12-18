@@ -24,10 +24,11 @@ public sealed unsafe partial class SharedGpuPresenter
     internal void PrepareLocalConnection(SharedGpuConnection connection)
         => PrepareConnectionCore(connection, true);
     internal void AssertCanPrepareLocal()
-    {Own();if(_connection.ProducerProcessId!=Environment.ProcessId || _connection.ConsumerProcessId!=Environment.ProcessId)throw new RenderContractException("GPU_SHARED_RECONNECT_PROCESS");}
+    {Own();if(_borrowedDevice)throw new RenderContractException("GPU_PRESENT_RENDERER_DEVICE_REPLACE","A renderer replacement needs WindowPresentPath.SeparateDevice: the swapchain belongs to the current renderer's device.");if(_connection.ProducerProcessId!=Environment.ProcessId || _connection.ConsumerProcessId!=Environment.ProcessId)throw new RenderContractException("GPU_SHARED_RECONNECT_PROCESS");}
     private void PrepareConnectionCore(SharedGpuConnection connection, bool local)
     {
         Own(); ArgumentNullException.ThrowIfNull(connection);
+        if (_borrowedDevice) throw new RenderContractException("GPU_PRESENT_RENDERER_DEVICE_REPLACE", "A renderer replacement needs WindowPresentPath.SeparateDevice: the swapchain belongs to the current renderer's device.");
         if (connection.ConsumerProcessId != Environment.ProcessId || connection.ProducerProcessId != _connection.ProducerProcessId)
             throw new RenderContractException("GPU_SHARED_RECONNECT_PROCESS");
         var descriptors = connection.Slots?.ToArray() ?? [];
@@ -104,6 +105,7 @@ public sealed unsafe partial class SharedGpuPresenter
     {
         foreach (var slot in slots)
         {
+            if (slot.Borrowed) continue;
             if (slot.Ready.Handle != 0) { _vk.DestroySemaphore(_device, slot.Ready, null); Destroyed(); }
             if (slot.Released.Handle != 0) { _vk.DestroySemaphore(_device, slot.Released, null); Destroyed(); }
             if (slot.Image.Handle != 0) { _vk.DestroyImage(_device, slot.Image, null); Destroyed(); }

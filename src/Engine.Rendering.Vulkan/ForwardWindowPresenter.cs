@@ -50,6 +50,26 @@ public sealed unsafe partial class ForwardRenderer
         => CreateWindowPresenter(window, presentMode, RenderFramePacing.Default(), enableDynamicPresentModes, profileInitialization);
 
     /// <summary>Attaches a window with an explicit limit on local Forward submissions.</summary>
+    /// <summary>J7: a window presenter whose output size follows the window (<see cref="WindowOutputSize.FollowClient"/>):
+    /// the output becomes the client size times <paramref name="outputScale"/> now, and again whenever
+    /// <see cref="ForwardWindowPresenter.Resize"/> reports a new client. <see cref="WindowOutputSize.Fixed"/> is the
+    /// default presenter. outputScale is a diagnostic override of the device pixel ratio (1: the client's own pixels).</summary>
+    public ForwardWindowPresenter CreateWindowPresenter(nint window, RenderPresentMode presentMode, WindowOutputSize outputSize,
+        double outputScale = 1, bool enableDynamicPresentModes = false)
+    {
+        if (outputSize == WindowOutputSize.Fixed) return CreateWindowPresenter(window, presentMode, enableDynamicPresentModes);
+        Own();
+        if (outputSize != WindowOutputSize.FollowClient) throw new ArgumentOutOfRangeException(nameof(outputSize));
+        if (!double.IsFinite(outputScale) || outputScale <= 0) throw new RenderContractException("GPU_PRESENT_OUTPUT_SCALE", $"outputScale {outputScale}; a finite value above 0.");
+        if (OutputResizeUnsupported() is { } reason) throw new RenderContractException("GPU_PRESENT_OUTPUT_RESIZE_UNSUPPORTED", reason);
+        if (window == 0 || LocalWindowNative.IsWindow(window) == 0) throw new ArgumentException("WINDOW_HANDLE", nameof(window));
+        var client = LocalWindowNative.ClientSize(window);
+        ResizeRecorderOutput(ForwardWindowPresenter.Scaled(client.Width, outputScale), ForwardWindowPresenter.Scaled(client.Height, outputScale));
+        var presenter = CreateWindowPresenter(window, presentMode, enableDynamicPresentModes);
+        presenter.FollowClient(outputScale);
+        return presenter;
+    }
+
     public ForwardWindowPresenter CreateWindowPresenter(nint window, RenderPresentMode presentMode, RenderFramePacing pacing,
         bool enableDynamicPresentModes = false, bool profileInitialization = false)
     {
@@ -59,7 +79,29 @@ public sealed unsafe partial class ForwardRenderer
         if (window == 0 || LocalWindowNative.IsWindow(window) == 0) throw new ArgumentException("WINDOW_HANDLE", nameof(window));
         uint thread = LocalWindowNative.WindowThread(window, out uint process);
         if (process != (uint)Environment.ProcessId || thread != LocalWindowNative.CurrentThread()) throw new RenderContractException("WINDOW_OWNER_THREAD");
+        if (_windowPresentPath == WindowPresentPath.DxgiFlip)
+        {
+            // J7 F2: a DXGI flip-model swapchain on this adapter; its shared textures become the output slots.
+            if (!_gpuSharingSupported) throw new RenderContractException("GPU_PRESENT_DXGI_UNSUPPORTED", "The device lacks VK_KHR_external_memory_win32 / VK_KHR_external_semaphore_win32.");
+            if (_deviceLuid == 0) throw new RenderContractException("GPU_PRESENT_DXGI_ADAPTER", "The Vulkan device reports no LUID.");
+            var extent = LocalSharingExtent();
+            var dxgi = new DxgiFlipSwapchain(window, _deviceLuid, extent.Width, extent.Height, presentMode == RenderPresentMode.Immediate);
+            try
+            {
+                var dxgiConnection = ConfigureLocalGpuSharing(dxgi);
+                ConnectionImported(dxgiConnection.Id);
+                return new(this, new SharedGpuPresenter(window, dxgiConnection, RendererPresentContext(), dxgi, presentMode, enableDynamicPresentModes, profileInitialization), pacing, window);
+            }
+            catch { dxgi.Dispose(); if (_sharedConnection is not null) DisconnectGpuSharing(); throw; }
+        }
         var connection = ConfigureLocalGpuSharing();
+        if (_windowPresentPath == WindowPresentPath.RendererDevice)
+        {
+            // J7: the renderer's device and queue copy and present; the slots are this device's plain images.
+            ConnectionImported(connection.Id);
+            try { return new(this, new SharedGpuPresenter(window, connection, RendererPresentContext(), presentMode, enableDynamicPresentModes, profileInitialization), pacing, window); }
+            catch { DisconnectGpuSharing(); throw; }
+        }
         // This private path produces all metadata and transfers the complete nine-handle set to the
         // importing constructor. Its failure cleanup closes pending/imported handles, so the producer
         // must not revoke those same NT handle values a second time.
@@ -69,8 +111,11 @@ public sealed unsafe partial class ForwardRenderer
     }
 }
 
-internal static partial class LocalWindowNative
+internal static unsafe partial class LocalWindowNative
 {
+    [System.Runtime.InteropServices.LibraryImport("user32.dll", EntryPoint="GetClientRect")] private static partial int GetClientRect(nint window, int* rect);
+    internal static (int Width, int Height) ClientSize(nint window)
+    { int* r = stackalloc int[4]; if (GetClientRect(window, r) == 0) return (0, 0); return (r[2] - r[0], r[3] - r[1]); }
     [System.Runtime.InteropServices.LibraryImport("user32.dll", EntryPoint="IsWindow")] internal static partial int IsWindow(nint window);
     [System.Runtime.InteropServices.LibraryImport("user32.dll", EntryPoint="GetWindowThreadProcessId")] internal static partial uint WindowThread(nint window, out uint process);
     [System.Runtime.InteropServices.LibraryImport("kernel32.dll", EntryPoint="GetCurrentThreadId")] internal static partial uint CurrentThread();
@@ -412,8 +457,55 @@ public sealed class ForwardWindowPresenter : IDisposable
         return new(draw.PreparationMs, draw.FenceMs, present, draw.Passes)
         { ShadowPasses = draw.ShadowPasses, GpuProfile = draw.GpuProfile };
     }
+    /// <summary>The window client changed size: the swapchain follows it, and with <see cref="WindowOutputSize.FollowClient"/>
+    /// the output too (<see cref="ResizeOutput"/>).</summary>
     public void Resize(uint width, uint height)
-    { ObjectDisposedException.ThrowIf(disposed, this); if (width == 0 || height == 0) throw new ArgumentException("WINDOW_EXTENT"); EndPresent(); presenter.Resize(width, height); }
+    {
+        ObjectDisposedException.ThrowIf(disposed, this); if (width == 0 || height == 0) throw new ArgumentException("WINDOW_EXTENT"); EndPresent(); presenter.Resize(width, height);
+        if (outputSize == WindowOutputSize.FollowClient) ResizeOutput(Scaled((int)width, outputScale), Scaled((int)height, outputScale));
+    }
+
+    private WindowOutputSize outputSize;
+    private double outputScale = 1;
+    internal void FollowClient(double scale) { outputSize = WindowOutputSize.FollowClient; outputScale = scale; }
+    internal static int Scaled(int pixels, double scale) => (int)Math.Round(pixels * scale, MidpointRounding.AwayFromZero);
+    /// <summary>How the output size relates to the window (set at creation).</summary>
+    public WindowOutputSize OutputSize => outputSize;
+    /// <summary>The diagnostic device pixel ratio override given at creation (1 by default).</summary>
+    public double OutputScale => outputScale;
+    /// <summary>The size the renderer draws at.</summary>
+    public (int Width, int Height) OutputExtent => renderer.OutputExtent;
+
+    /// <summary>J7: change the output size in place: the same renderer object, its frame recorder and resources stay;
+    /// the output targets, the three output slots (and DxgiFlip's buffers) are replaced after the queued frames are
+    /// shown. Needs a whole-frame recorder renderer and WindowPresentPath.RendererDevice or DxgiFlip. A size the device
+    /// or the DeviceBudget rejects throws after returning to the previous size.</summary>
+    public void ResizeOutput(int width, int height)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        renderer.ValidateOutputResize(width, height);
+        if (!presenter.RendererDevice) throw new RenderContractException("GPU_PRESENT_OUTPUT_RESIZE_UNSUPPORTED", "Use WindowPresentPath.RendererDevice or DxgiFlip.");
+        if (renderer.OutputExtent == (width, height)) return;
+        EndPresent(); presenter.DrainPresents();
+        var previous = renderer.OutputExtent;
+        try { ResizeOutputCore(width, height); }
+        catch (Exception error)
+        {
+            try { ResizeOutputCore(previous.Width, previous.Height); }
+            catch (Exception restore) { throw new AggregateException("GPU_PRESENT_OUTPUT_RESIZE_RESTORE_FAILED", error, restore); }
+            throw;
+        }
+    }
+    private void ResizeOutputCore(int width, int height)
+    {
+        presenter.ReleaseBorrowedSlots();
+        renderer.DisconnectGpuSharing();
+        renderer.ResizeRecorderOutput(width, height);
+        if (presenter.Dxgi is { } dxgi && (dxgi.Width, dxgi.Height) != ((uint)width, (uint)height)) dxgi.Resize((uint)width, (uint)height);
+        var connection = renderer.ConfigureLocalGpuSharing(presenter.Dxgi);
+        renderer.ConnectionImported(connection.Id);
+        presenter.RebindBorrowedSlots(connection, renderer.RendererPresentContext());
+    }
 
     /// <summary>Retire queued producer frames without touching the window surface, including when it is minimized.</summary>
     public void DiscardPendingFrames()
@@ -436,6 +528,8 @@ public sealed class ForwardWindowPresenter : IDisposable
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         ArgumentNullException.ThrowIfNull(build);
+        if (presenter.RendererDevice)
+            throw new RenderContractException("GPU_PRESENT_RENDERER_DEVICE_REPLACE", "A renderer replacement needs WindowPresentPath.SeparateDevice: the swapchain belongs to the current renderer's device.");
         if (!ForwardRenderer.IsWindowResizeExtent(width, height))
             throw new RenderContractException("GPU_PRESENT_WINDOW_EXTENT", $"requested {width}x{height}; minimum 16x16.");
         presenter.ValidatePresentationExtent((uint)width, (uint)height);

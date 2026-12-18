@@ -1,0 +1,326 @@
+// Engine.Js (J3): WebGL2 that records commands into a C#-owned ring. The ring is split into one part per GPU frame slot;
+// C# hands each frame's part to the engine render thread, which records it with Vulkan while JS writes the next part.
+import GL from './glconst.json' with {type: 'json'};
+import {OP} from './ops.js';
+
+export function environment({host, ring, partWords, info, width, height, canvas}) {
+  const I = new Int32Array(ring), F = new Float32Array(ring), U8 = new Uint8Array(ring);
+  const INLINE_MAX = 256 * 1024;
+  let base = 0, end = partWords - 64, p = 0, ops = 0, ringBytes = 0, extBytes = 0, syncCalls = 0;
+  const unknown = new Set(), stats = Object.create(null);
+  let nextId = 1;
+  const room = n => { if (p + n > end) flush(); };
+  // The part is full mid-frame: C# copies [base, p) out as an earlier segment of this frame.
+  function flush() { ringBytes += (p - base) * 4; host.overflow(base, p); p = base; }
+  // A new frame's ring part. Words written since the last frame (script init, event handlers, dispose) go first.
+  function begin(b) { if (p !== base) host.overflow(base, p); base = p = b; end = b + partWords - 64; }
+  const u8of = (v, off = 0, len = 0) => {
+    if (v instanceof ArrayBuffer) return new Uint8Array(v);
+    const es = v.BYTES_PER_ELEMENT || 1;
+    const count = len || (v.length - off);
+    return new Uint8Array(v.buffer, v.byteOffset + off * es, count * es);
+  };
+  // op + header words + byte payload (inline when small, else passed by reference on a flush)
+  function withData(op, header, bytes) {
+    ops++;
+    const n = bytes ? bytes.length : 0, words = (n + 3) >> 2;
+    if (bytes && n > INLINE_MAX) { // copied by C# into this frame's arena now; JS may change the array afterwards
+      room(header.length + 4);
+      const off = host.big(bytes);
+      I[p++] = op; for (const h of header) I[p++] = h; I[p++] = -1; I[p++] = off; I[p++] = n;
+      extBytes += n;
+      return;
+    }
+    room(header.length + 2 + words);
+    I[p++] = op; for (const h of header) I[p++] = h; I[p++] = bytes ? n : -2;
+    if (n) { U8.set(bytes, p * 4); p += words; }
+  }
+  const w1 = (op, a) => { if (p + 2 > end) flush(); ops++; I[p++] = op; I[p++] = a; };
+  const w2 = (op, a, b) => { if (p + 3 > end) flush(); ops++; I[p++] = op; I[p++] = a; I[p++] = b; };
+  const w3 = (op, a, b, c) => { if (p + 4 > end) flush(); ops++; I[p++] = op; I[p++] = a; I[p++] = b; I[p++] = c; };
+  const w4 = (op, a, b, c, d) => { if (p + 5 > end) flush(); ops++; I[p++] = op; I[p++] = a; I[p++] = b; I[p++] = c; I[p++] = d; };
+  const wN = (op, ...a) => { room(a.length + 1); ops++; I[p++] = op; for (const x of a) I[p++] = x; };
+  const f4 = (op, a, b, c, d) => { if (p + 5 > end) flush(); ops++; I[p++] = op; F[p++] = a; F[p++] = b; F[p++] = c; F[p++] = d; };
+  const id = o => (o ? o.id : 0);
+
+  class Obj { constructor(kind) { this.id = nextId++; this.kind = kind; } }
+  const programs = new Map();
+  function linkInfo(prog) { return prog.info; }
+
+  const limits = info.params;
+  const extensions = {
+    EXT_color_buffer_float: {},
+    EXT_color_buffer_half_float: {RGBA16F_EXT: GL.RGBA16F, RGB16F_EXT: GL.RGB16F, FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE_EXT: 0x8211, UNSIGNED_NORMALIZED_EXT: 0x8C17},
+    OES_texture_float_linear: {},
+    EXT_float_blend: {},
+    EXT_texture_filter_anisotropic: {TEXTURE_MAX_ANISOTROPY_EXT: 0x84FE, MAX_TEXTURE_MAX_ANISOTROPY_EXT: 0x84FF},
+  };
+  const params = new Map([
+    [GL.VERSION, 'WebGL 2.0 (engine Vulkan backend J3)'],
+    [GL.SHADING_LANGUAGE_VERSION, 'WebGL GLSL ES 3.00'],
+    [GL.VENDOR, 'LLMGameEngine'], [GL.RENDERER, 'Engine Vulkan ' + info.device],
+    [GL.MAX_TEXTURE_IMAGE_UNITS, limits.MAX_TEXTURE_IMAGE_UNITS],
+    [GL.MAX_VERTEX_TEXTURE_IMAGE_UNITS, limits.MAX_VERTEX_TEXTURE_IMAGE_UNITS],
+    [GL.MAX_COMBINED_TEXTURE_IMAGE_UNITS, limits.MAX_COMBINED_TEXTURE_IMAGE_UNITS],
+    [GL.MAX_TEXTURE_SIZE, limits.MAX_TEXTURE_SIZE], [GL.MAX_CUBE_MAP_TEXTURE_SIZE, limits.MAX_CUBE_MAP_TEXTURE_SIZE],
+    [GL.MAX_3D_TEXTURE_SIZE, limits.MAX_3D_TEXTURE_SIZE], [GL.MAX_ARRAY_TEXTURE_LAYERS, limits.MAX_ARRAY_TEXTURE_LAYERS],
+    [GL.MAX_RENDERBUFFER_SIZE, limits.MAX_RENDERBUFFER_SIZE],
+    [GL.MAX_VERTEX_ATTRIBS, limits.MAX_VERTEX_ATTRIBS],
+    [GL.MAX_VERTEX_UNIFORM_VECTORS, limits.MAX_VERTEX_UNIFORM_VECTORS],
+    [GL.MAX_FRAGMENT_UNIFORM_VECTORS, limits.MAX_FRAGMENT_UNIFORM_VECTORS],
+    [GL.MAX_VARYING_VECTORS, limits.MAX_VARYING_VECTORS],
+    [GL.MAX_SAMPLES, limits.MAX_SAMPLES], [GL.MAX_UNIFORM_BUFFER_BINDINGS, 24],
+    [GL.MAX_DRAW_BUFFERS, 1], [GL.MAX_COLOR_ATTACHMENTS, 1],
+    [0x84FF, limits.MAX_TEXTURE_MAX_ANISOTROPY_EXT],
+    [GL.IMPLEMENTATION_COLOR_READ_FORMAT, GL.RGBA], [GL.IMPLEMENTATION_COLOR_READ_TYPE, GL.UNSIGNED_BYTE],
+  ]);
+  let viewport = new Int32Array([0, 0, width, height]), scissor = new Int32Array([0, 0, width, height]);
+  let unpackFlipY = false;
+
+  const gl = {
+    ...GL,
+    drawingBufferWidth: width, drawingBufferHeight: height, drawingBufferColorSpace: 'srgb',
+    canvas,
+    getContextAttributes: () => ({alpha: true, depth: true, stencil: false, antialias: false, premultipliedAlpha: true,
+      preserveDrawingBuffer: true, powerPreference: 'default', failIfMajorPerformanceCaveat: false, desynchronized: false}),
+    isContextLost: () => false,
+    getError: () => 0,
+    getExtension(name) { stats['ext:' + name] = extensions[name] ? 'yes' : 'no'; return extensions[name] || null; },
+    getSupportedExtensions: () => Object.keys(extensions),
+    getParameter(k) {
+      if (k === GL.VIEWPORT) return viewport.slice();
+      if (k === GL.SCISSOR_BOX) return scissor.slice();
+      if (!params.has(k)) { unknown.add('getParameter:' + k); return 0; }
+      return params.get(k);
+    },
+    getShaderPrecisionFormat: () => ({rangeMin: 127, rangeMax: 127, precision: 23}),
+    // objects
+    createBuffer() { const o = new Obj('buffer'); w1(OP.CREATE_BUFFER, o.id); return o; },
+    deleteBuffer(o) { if (o) w1(OP.DELETE_BUFFER, o.id); },
+    bindBuffer(t, o) { w2(OP.BIND_BUFFER, t, id(o)); },
+    bufferData(t, src, usage, srcOffset = 0, length = 0) {
+      if (typeof src === 'number') withData(OP.BUFFER_DATA, [t, src], null);
+      else { const b = u8of(src, srcOffset, length); withData(OP.BUFFER_DATA, [t, b.length], b); }
+    },
+    bufferSubData(t, dst, src, srcOffset = 0, length = 0) { const b = u8of(src, srcOffset, length); withData(OP.BUFFER_SUB_DATA, [t, dst], b); },
+    createTexture() { const o = new Obj('texture'); w1(OP.CREATE_TEXTURE, o.id); return o; },
+    deleteTexture(o) { if (o) w1(OP.DELETE_TEXTURE, o.id); },
+    bindTexture(t, o) { w2(OP.BIND_TEXTURE, t, id(o)); },
+    activeTexture(u) { w1(OP.ACTIVE_TEXTURE, u - GL.TEXTURE0); },
+    texParameteri(t, pname, v) { w3(OP.TEX_PARAMETER, t, pname, v); },
+    texParameterf(t, pname, v) { w3(OP.TEX_PARAMETER, t, pname, Math.round(v)); },
+    pixelStorei(pname, v) { if (pname === GL.UNPACK_FLIP_Y_WEBGL) unpackFlipY = !!v; w2(OP.PIXEL_STORE, pname, +v); },
+    texStorage2D(t, levels, ifmt, w, h) { wN(OP.TEX_STORAGE, t, levels, ifmt, w, h, 1); },
+    texStorage3D(t, levels, ifmt, w, h, d) { wN(OP.TEX_STORAGE, t, levels, ifmt, w, h, d); },
+    texImage2D(t, level, ifmt, w, h, border, format, type, pixels, srcOffset = 0) {
+      if (arguments.length === 6) { // (target, level, internalformat, format, type, source)
+        const src = imageSource(border), f = w, ty = h;
+        return withData(OP.TEX_IMAGE, [t, level, ifmt, src.width, src.height, 1, f, ty], sourceBytes(src, f, ty));
+      }
+      const b = pixels ? u8of(pixels, srcOffset) : null;
+      withData(OP.TEX_IMAGE, [t, level, ifmt, w, h, 1, format, type], b);
+    },
+    texImage3D(t, level, ifmt, w, h, d, border, format, type, pixels, srcOffset = 0) {
+      const b = pixels ? u8of(pixels, srcOffset) : null;
+      withData(OP.TEX_IMAGE, [t, level, ifmt, w, h, d, format, type], b);
+    },
+    texSubImage2D(t, level, x, y, w, h, format, type, pixels, srcOffset = 0) {
+      if (arguments.length === 7) { // (target, level, x, y, format, type, source)
+        const src = imageSource(format), f = w, ty = h;
+        return withData(OP.TEX_SUB_IMAGE, [t, level, x, y, 0, src.width, src.height, 1, f, ty], sourceBytes(src, f, ty));
+      }
+      withData(OP.TEX_SUB_IMAGE, [t, level, x, y, 0, w, h, 1, format, type], u8of(pixels, srcOffset));
+    },
+    texSubImage3D(t, level, x, y, z, w, h, d, format, type, pixels, srcOffset = 0) {
+      withData(OP.TEX_SUB_IMAGE, [t, level, x, y, z, w, h, d, format, type], u8of(pixels, srcOffset));
+    },
+    generateMipmap(t) { w1(OP.GENERATE_MIPMAP, t); },
+    createFramebuffer() { const o = new Obj('framebuffer'); w1(OP.CREATE_FRAMEBUFFER, o.id); return o; },
+    deleteFramebuffer(o) { if (o) w1(OP.DELETE_FRAMEBUFFER, o.id); },
+    bindFramebuffer(t, o) { w2(OP.BIND_FRAMEBUFFER, t, id(o)); },
+    framebufferTexture2D(t, att, tt, tex, level) { wN(OP.FB_TEXTURE, t, att, tt, id(tex), level, 0); },
+    framebufferTextureLayer(t, att, tex, level, layer) { wN(OP.FB_TEXTURE, t, att, 0, id(tex), level, layer); },
+    createRenderbuffer() { const o = new Obj('renderbuffer'); w1(OP.CREATE_RENDERBUFFER, o.id); return o; },
+    deleteRenderbuffer(o) { if (o) w1(OP.DELETE_RENDERBUFFER, o.id); },
+    bindRenderbuffer(t, o) { w2(OP.BIND_RENDERBUFFER, t, id(o)); },
+    renderbufferStorage(t, ifmt, w, h) { wN(OP.RB_STORAGE, 0, ifmt, w, h); },
+    renderbufferStorageMultisample(t, s, ifmt, w, h) { wN(OP.RB_STORAGE, s, ifmt, w, h); },
+    framebufferRenderbuffer(t, att, rt, rb) { w3(OP.FB_RENDERBUFFER, t, att, id(rb)); },
+    checkFramebufferStatus: () => GL.FRAMEBUFFER_COMPLETE,
+    drawBuffers(list) { if (list.length > 1) unknown.add('drawBuffers(MRT)'); },
+    readBuffer() {},
+    blitFramebuffer(s0, s1, s2, s3, d0, d1, d2, d3, mask, filter) { wN(OP.BLIT_FRAMEBUFFER, s0, s1, s2, s3, d0, d1, d2, d3, mask, filter); },
+    invalidateFramebuffer() {},
+    // shaders
+    createShader(type) { const o = new Obj('shader'); o.type = type; o.source = ''; return o; },
+    shaderSource(s, src) { s.source = src; },
+    compileShader() {},
+    deleteShader() {},
+    getShaderParameter(s, pname) { return pname === GL.SHADER_TYPE ? s.type : pname === GL.DELETE_STATUS ? false : true; },
+    getShaderSource: s => s.source,
+    createProgram() { const o = new Obj('program'); o.shaders = []; programs.set(o.id, o); return o; },
+    attachShader(prog, s) { prog.shaders.push(s); },
+    detachShader() {},
+    bindAttribLocation() { unknown.add('bindAttribLocation'); },
+    linkProgram(prog) {
+      const vs = prog.shaders.find(s => s.type === GL.VERTEX_SHADER), fs = prog.shaders.find(s => s.type === GL.FRAGMENT_SHADER);
+      // GLSL -> SPIR-V and reflection run now on this (game) thread in C#; the render thread makes the Vulkan objects.
+      syncCalls++;
+      prog.info = JSON.parse(host.link(prog.id, vs.source, fs.source));
+      prog.locs = new Map();
+      for (const [name, loc] of Object.entries(prog.info.locs)) prog.locs.set(name, {id: loc, program: prog});
+      w1(OP.LINK_PROGRAM, prog.id);
+    },
+    deleteProgram(prog) { if (prog) w1(OP.DELETE_PROGRAM, prog.id); },
+    useProgram(prog) { w1(OP.USE_PROGRAM, id(prog)); },
+    getProgramParameter(prog, pname) {
+      const i = linkInfo(prog);
+      if (pname === GL.LINK_STATUS) return i.ok;
+      if (pname === GL.ACTIVE_UNIFORMS) return i.uniforms.length;
+      if (pname === GL.ACTIVE_ATTRIBUTES) return i.attribs.length;
+      if (pname === GL.VALIDATE_STATUS) return true;
+      if (pname === GL.DELETE_STATUS) return false;
+      if (pname === GL.ATTACHED_SHADERS) return prog.shaders.length;
+      if (pname === 0x91B1 /*COMPLETION_STATUS_KHR*/) return true;
+      unknown.add('getProgramParameter:' + pname); return 0;
+    },
+    getProgramInfoLog: prog => linkInfo(prog).log,
+    getShaderInfoLog: () => '',
+    getActiveUniform(prog, i) { const u = linkInfo(prog).uniforms[i]; return u && {name: u[0], type: u[1], size: u[2]}; },
+    getActiveAttrib(prog, i) { const a = linkInfo(prog).attribs[i]; return a && {name: a[0], type: a[1], size: a[2]}; },
+    getAttribLocation(prog, name) { const a = linkInfo(prog).attribs.find(x => x[0] === name); return a ? a[3] : -1; },
+    getUniformLocation(prog, name) { linkInfo(prog); return prog.locs.get(name) || null; },
+    getUniformBlockIndex() { unknown.add('getUniformBlockIndex'); return 0xFFFFFFFF; },
+    // vertex arrays
+    createVertexArray() { const o = new Obj('vao'); w1(OP.CREATE_VAO, o.id); return o; },
+    deleteVertexArray(o) { if (o) w1(OP.DELETE_VAO, o.id); },
+    bindVertexArray(o) { w1(OP.BIND_VAO, id(o)); },
+    enableVertexAttribArray(i) { w1(OP.ENABLE_VAA, i); },
+    disableVertexAttribArray(i) { w1(OP.DISABLE_VAA, i); },
+    vertexAttribPointer(i, size, type, norm, stride, off) { wN(OP.VAP, i, size, type, norm ? 1 : 0, stride, off, 0); },
+    vertexAttribIPointer(i, size, type, stride, off) { wN(OP.VAP, i, size, type, 0, stride, off, 1); },
+    vertexAttribDivisor(i, d) { w2(OP.VA_DIVISOR, i, d); },
+    vertexAttrib1f(i, x) { gl.vertexAttrib4f(i, x, 0, 0, 1); },
+    vertexAttrib2f(i, x, y) { gl.vertexAttrib4f(i, x, y, 0, 1); },
+    vertexAttrib3f(i, x, y, z) { gl.vertexAttrib4f(i, x, y, z, 1); },
+    vertexAttrib4f(i, x, y, z, w) { room(6); ops++; I[p++] = OP.VERTEX_ATTRIB; I[p++] = i; F[p++] = x; F[p++] = y; F[p++] = z; F[p++] = w; },
+    vertexAttrib1fv(i, v) { gl.vertexAttrib4f(i, v[0], 0, 0, 1); },
+    vertexAttrib2fv(i, v) { gl.vertexAttrib4f(i, v[0], v[1], 0, 1); },
+    vertexAttrib3fv(i, v) { gl.vertexAttrib4f(i, v[0], v[1], v[2], 1); },
+    vertexAttrib4fv(i, v) { gl.vertexAttrib4f(i, v[0], v[1], v[2], v[3]); },
+    // fixed-function state
+    enable(cap) { w1(OP.ENABLE, cap); },
+    disable(cap) { w1(OP.DISABLE, cap); },
+    blendEquation(m) { w2(OP.BLEND_EQUATION, m, m); },
+    blendEquationSeparate(a, b) { w2(OP.BLEND_EQUATION, a, b); },
+    blendFunc(s, d) { w4(OP.BLEND_FUNC, s, d, s, d); },
+    blendFuncSeparate(a, b, c, d) { w4(OP.BLEND_FUNC, a, b, c, d); },
+    blendColor(r, g, b, a) { f4(OP.BLEND_COLOR, r, g, b, a); },
+    depthFunc(f) { w1(OP.DEPTH_FUNC, f); },
+    depthMask(b) { w1(OP.DEPTH_MASK, b ? 1 : 0); },
+    colorMask(r, g, b, a) { w1(OP.COLOR_MASK, (r ? 1 : 0) | (g ? 2 : 0) | (b ? 4 : 0) | (a ? 8 : 0)); },
+    cullFace(m) { w1(OP.CULL_FACE, m); },
+    frontFace(m) { w1(OP.FRONT_FACE, m); },
+    polygonOffset(f, u) { room(3); ops++; I[p++] = OP.POLYGON_OFFSET; F[p++] = f; F[p++] = u; },
+    lineWidth() {},
+    stencilMask(m) { w1(OP.STENCIL, 0); },
+    stencilMaskSeparate() { w1(OP.STENCIL, 0); },
+    stencilFunc() { w1(OP.STENCIL, 0); },
+    stencilFuncSeparate() { w1(OP.STENCIL, 0); },
+    stencilOp() { w1(OP.STENCIL, 0); },
+    stencilOpSeparate() { w1(OP.STENCIL, 0); },
+    viewport(x, y, w, h) { viewport = new Int32Array([x, y, w, h]); w4(OP.VIEWPORT, x, y, w, h); },
+    scissor(x, y, w, h) { scissor = new Int32Array([x, y, w, h]); w4(OP.SCISSOR, x, y, w, h); },
+    clearColor(r, g, b, a) { f4(OP.CLEAR_COLOR, r, g, b, a); },
+    clearDepth(d) { room(2); ops++; I[p++] = OP.CLEAR_DEPTH; F[p++] = d; },
+    clearStencil(s) { w1(OP.CLEAR_STENCIL, s); },
+    clear(bits) { w1(OP.CLEAR, bits); },
+    // uniforms: loc.id; values copied into the ring
+    uniform1f(l, x) { if (!l) return; room(5); ops++; I[p++] = OP.UNIFORM_F; I[p++] = l.id; I[p++] = 1; I[p++] = 1; F[p++] = x; },
+    uniform2f(l, x, y) { if (!l) return; room(6); ops++; I[p++] = OP.UNIFORM_F; I[p++] = l.id; I[p++] = 2; I[p++] = 1; F[p++] = x; F[p++] = y; },
+    uniform3f(l, x, y, z) { if (!l) return; room(7); ops++; I[p++] = OP.UNIFORM_F; I[p++] = l.id; I[p++] = 3; I[p++] = 1; F[p++] = x; F[p++] = y; F[p++] = z; },
+    uniform4f(l, x, y, z, w) { if (!l) return; room(8); ops++; I[p++] = OP.UNIFORM_F; I[p++] = l.id; I[p++] = 4; I[p++] = 1; F[p++] = x; F[p++] = y; F[p++] = z; F[p++] = w; },
+    uniform1i(l, x) { if (!l) return; room(5); ops++; I[p++] = OP.UNIFORM_I; I[p++] = l.id; I[p++] = 1; I[p++] = 1; I[p++] = x; },
+    uniform2i(l, x, y) { if (!l) return; uvec(OP.UNIFORM_I, l, 2, [x, y]); },
+    uniform3i(l, x, y, z) { if (!l) return; uvec(OP.UNIFORM_I, l, 3, [x, y, z]); },
+    uniform4i(l, x, y, z, w) { if (!l) return; uvec(OP.UNIFORM_I, l, 4, [x, y, z, w]); },
+    uniform1ui(l, x) { if (!l) return; uvec(OP.UNIFORM_I, l, 1, [x]); },
+    uniform2ui(l, x, y) { if (!l) return; uvec(OP.UNIFORM_I, l, 2, [x, y]); },
+    uniform3ui(l, x, y, z) { if (!l) return; uvec(OP.UNIFORM_I, l, 3, [x, y, z]); },
+    uniform4ui(l, x, y, z, w) { if (!l) return; uvec(OP.UNIFORM_I, l, 4, [x, y, z, w]); },
+    uniform1fv(l, v, o, n) { if (l) uvec(OP.UNIFORM_F, l, 1, v, o, n); },
+    uniform2fv(l, v, o, n) { if (l) uvec(OP.UNIFORM_F, l, 2, v, o, n); },
+    uniform3fv(l, v, o, n) { if (l) uvec(OP.UNIFORM_F, l, 3, v, o, n); },
+    uniform4fv(l, v, o, n) { if (l) uvec(OP.UNIFORM_F, l, 4, v, o, n); },
+    uniform1iv(l, v, o, n) { if (l) uvec(OP.UNIFORM_I, l, 1, v, o, n); },
+    uniform2iv(l, v, o, n) { if (l) uvec(OP.UNIFORM_I, l, 2, v, o, n); },
+    uniform3iv(l, v, o, n) { if (l) uvec(OP.UNIFORM_I, l, 3, v, o, n); },
+    uniform4iv(l, v, o, n) { if (l) uvec(OP.UNIFORM_I, l, 4, v, o, n); },
+    uniform1uiv(l, v, o, n) { if (l) uvec(OP.UNIFORM_I, l, 1, v, o, n); },
+    uniform2uiv(l, v, o, n) { if (l) uvec(OP.UNIFORM_I, l, 2, v, o, n); },
+    uniform3uiv(l, v, o, n) { if (l) uvec(OP.UNIFORM_I, l, 3, v, o, n); },
+    uniform4uiv(l, v, o, n) { if (l) uvec(OP.UNIFORM_I, l, 4, v, o, n); },
+    uniformMatrix2fv(l, t, v, o, n) { if (l) umat(l, 2, 2, t, v, o, n); },
+    uniformMatrix3fv(l, t, v, o, n) { if (l) umat(l, 3, 3, t, v, o, n); },
+    uniformMatrix4fv(l, t, v, o, n) { if (l) umat(l, 4, 4, t, v, o, n); },
+    // draws
+    drawArrays(m, first, count) { wN(OP.DRAW, m, first, count, 0, -1, 1); },
+    drawArraysInstanced(m, first, count, inst) { wN(OP.DRAW, m, first, count, 0, -1, inst); },
+    drawElements(m, count, type, off) { wN(OP.DRAW, m, off, count, type, 1, 1); },
+    drawElementsInstanced(m, count, type, off, inst) { wN(OP.DRAW, m, off, count, type, 1, inst); },
+    readPixels(x, y, w, h, format, type, dst, dstOffset = 0) {
+      if (format !== GL.RGBA || type !== GL.UNSIGNED_BYTE) throw Error('readPixels: only RGBA/UNSIGNED_BYTE');
+      room(6); ops++; I[p++] = OP.READ_PIXELS; I[p++] = x; I[p++] = y; I[p++] = w; I[p++] = h; I[p++] = 0;
+      syncCalls++; ringBytes += (p - base) * 4;
+      // Synchronous: C# submits the frame so far to the engine, waits for its fence and copies the pixels; a new ring part follows.
+      const next = host.readPixels(base, p, u8of(dst, dstOffset, w * h * 4 / (dst.BYTES_PER_ELEMENT || 1)));
+      base = p; begin(next);
+    },
+    flush() {}, finish() {},
+  };
+  // DOM image sources: only a canvas with a 2D context (its pixels, top row first, not premultiplied, as a browser
+  // hands them to WebGL; UNPACK_FLIP_Y / UNPACK_PREMULTIPLY_ALPHA then apply as to array data).
+  function imageSource(src) {
+    if (src && typeof src.__pixels === 'function') return src;
+    const name = src && src.constructor ? src.constructor.name : typeof src;
+    throw Error('tex(Sub)Image2D from ' + name + ' is not in the Engine.Js browser surface (only a canvas with a 2D context)');
+  }
+  function sourceBytes(src, format, type) {
+    if (format !== GL.RGBA || type !== GL.UNSIGNED_BYTE) throw Error('tex(Sub)Image2D from a canvas: only RGBA/UNSIGNED_BYTE in the Engine.Js browser surface');
+    stats['image:canvas2d'] = (stats['image:canvas2d'] || 0) + 1;
+    return src.__pixels();
+  }
+  function uvec(op, l, comps, v, o = 0, n = 0) {
+    const len = n || (v.length - o), count = (len / comps) | 0;
+    room(4 + len); ops++;
+    I[p++] = op; I[p++] = l.id; I[p++] = comps; I[p++] = count;
+    if (op === OP.UNIFORM_F) { for (let k = 0; k < len; k++) F[p++] = v[o + k]; }
+    else { for (let k = 0; k < len; k++) I[p++] = +v[o + k]; }
+  }
+  function umat(l, c, r, transpose, v, o = 0, n = 0) {
+    if (transpose) throw Error('uniformMatrix transpose=true');
+    const len = n || (v.length - o), count = (len / (c * r)) | 0;
+    room(5 + len); ops++;
+    I[p++] = OP.UNIFORM_MAT; I[p++] = l.id; I[p++] = c; I[p++] = r; I[p++] = count;
+    for (let k = 0; k < len; k++) F[p++] = v[o + k];
+  }
+  const proxy = new Proxy(gl, {get(t, k) {
+    if (k in t) return t[k];
+    if (typeof k === 'string') unknown.add(k);
+    return undefined;
+  }});
+  // canvas.width/height: the drawing buffer follows (recreated on the render thread)
+  canvas.resizeDrawingBuffer = (w, h) => {
+    if (w === gl.drawingBufferWidth && h === gl.drawingBufferHeight) return;
+    gl.drawingBufferWidth = w; gl.drawingBufferHeight = h; w2(OP.CANVAS_SIZE, w, h);
+  };
+  canvas.getContext = name => (name === 'webgl2' ? proxy : null);
+  return {
+    canvas, gl: proxy, begin,
+    // end of frame: the absolute end of this frame's words in the ring
+    endFrame() { ringBytes += (p - base) * 4; base = p; return p; },
+    take() { const r = {ops, ringBytes, extBytes, syncCalls}; ops = ringBytes = extBytes = syncCalls = 0; return r; },
+    unknown: () => [...unknown],
+    stats: () => stats,
+  };
+}

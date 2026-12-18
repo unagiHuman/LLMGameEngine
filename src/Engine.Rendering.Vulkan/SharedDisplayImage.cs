@@ -89,13 +89,13 @@ public sealed unsafe partial class ForwardRenderer
             ? PipelineStageFlags.FragmentShaderBit : PipelineStageFlags.ComputeShaderBit;
         SharedGpuNative.Barrier(_vk, _command, slot.Image,
             slot.Initialized ? ImageLayout.General : ImageLayout.Undefined, ImageLayout.General,
-            slot.Initialized ? SharedGpuNative.ExternalFamily : SharedGpuNative.IgnoredFamily,
-            slot.Initialized ? DeviceInfo.QueueFamily : SharedGpuNative.IgnoredFamily,
+            slot.Initialized ? SlotAcquireFamily : SharedGpuNative.IgnoredFamily,
+            slot.Initialized ? SlotOwnerFamily : SharedGpuNative.IgnoredFamily,
             0, AccessFlags.ShaderWriteBit, PipelineStageFlags.TopOfPipeBit, stage);
         DispatchEffect(step, uiCount, display: target);
         MarkGpuInterval("presentation-copy-start");
         SharedGpuNative.Barrier(_vk, _command, slot.Image, ImageLayout.General, ImageLayout.General,
-            DeviceInfo.QueueFamily, SharedGpuNative.ExternalFamily, AccessFlags.ShaderWriteBit, 0,
+            SlotOwnerFamily, SlotAcquireFamily, AccessFlags.ShaderWriteBit, 0,
             stage, PipelineStageFlags.BottomOfPipeBit);
         MarkGpuInterval("presentation-copy-end");
     }

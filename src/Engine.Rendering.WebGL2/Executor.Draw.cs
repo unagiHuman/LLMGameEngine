@@ -1,0 +1,519 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Silk.NET.Vulkan;
+using VkBuffer = Silk.NET.Vulkan.Buffer;
+
+namespace Engine.Rendering.WebGL2;
+
+unsafe sealed partial class Executor {
+    // ---------------- programs ----------------
+    // Game thread, at linkProgram: GLSL -> SPIR-V, reflection and patching (no GPU). The render thread creates the Vulkan objects.
+    // dFdy and gl_FragCoord.y change sign/origin when the default framebuffer is the y-flipped engine output.
+    // Read from the compiled fragment SPIR-V: OpDPdy/OpDPdyFine/OpDPdyCoarse, or a BuiltIn FragCoord decoration.
+    static bool UsesWindowY(uint[] spv) {
+        for (int i = 5; i < spv.Length;) {
+            int n = (int)(spv[i] >> 16), op = (int)(spv[i] & 0xFFFF);
+            if (n == 0) break;
+            if (op is 208 or 211 or 214) return true;
+            if (op == 71 && n >= 4 && spv[i + 2] == 11 && spv[i + 3] == 15) return true;
+            i += n;
+        }
+        return false;
+    }
+    public static GlProgram Link(ShaderCompiler compiler, int id, string vsSrc, string fsSrc, string glslDir, HashSet<string> notes, List<object> log) {
+        var p = new GlProgram { Id = id };
+        if (glslDir != null) { p.VsFile = SaveGlsl(vsSrc, "vert", glslDir); p.FsFile = SaveGlsl(fsSrc, "frag", glslDir); }
+        var sw = Stopwatch.GetTimestamp();
+        string rv = null, rf = null; double vms = 0, fms = 0;
+        try {
+            var vs0 = compiler.Compile(vsSrc, true, out vms, out rv);
+            var fs0 = compiler.Compile(fsSrc, false, out fms, out rf);
+            var vs = (uint[])vs0.Clone(); var fs = (uint[])fs0.Clone();
+            BuildProgram(p, vs, fs, notes);
+            p.VsWords = vs; p.FsWords = fs;
+            p.UsesWindowY = UsesWindowY(fs);
+            if (p.UsesWindowY) {
+                // A second fragment stage for drawing straight into the y-flipped engine output; same interface, so the
+                // same reflection patches apply (BuildProgram on copies).
+                var ff = (uint[])compiler.Compile(FlipWindowY(fsSrc), false, out double flipMs, out _).Clone();
+                fms += flipMs;
+                BuildProgram(new GlProgram { Id = id }, (uint[])vs0.Clone(), ff, new HashSet<string>());
+                p.FsFlipWords = ff;
+            }
+            p.Ok = true;
+        } catch (Exception e) when (e is ShaderError || e.Message.Contains("unsupported") || e.Message.Contains("J2")) {
+            p.Ok = false; p.Log = e.Message;
+            notes.Add("link failed: " + e.Message.Split('\n')[0]);
+        }
+        p.CompileMs = Stopwatch.GetElapsedTime(sw).TotalMilliseconds;
+        log.Add(new Dictionary<string, object> {
+            ["id"] = id, ["ok"] = p.Ok, ["vs"] = p.VsFile ?? "", ["fs"] = p.FsFile ?? "", ["linkMs"] = p.CompileMs, ["vsCompileMs"] = vms, ["fsCompileMs"] = fms,
+            ["rewrite"] = rv ?? rf ?? "", ["uniforms"] = p.Uniforms.Count, ["attribs"] = p.Attribs.Count, ["samplers"] = p.Samplers.Count,
+            ["vsUbo"] = p.VsData?.Length ?? 0, ["fsUbo"] = p.FsData?.Length ?? 0, ["log"] = p.Log
+        });
+        return p;
+    }
+    static string SaveGlsl(string src, string ext, string glslDir) {
+        var h = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(src)))[..12].ToLowerInvariant();
+        var name = h + "." + ext;
+        var path = Path.Combine(glslDir, name);
+        if (!File.Exists(path)) File.WriteAllText(path, src);
+        return name;
+    }
+    // GL's window y points up: gl_FragCoord.y = height - Vulkan's y, and dFdy changes sign. The flipped variant reads the
+    // height from specialization constant 7 (set per pipeline to the render height).
+    internal static string FlipWindowY(string src) {
+        var lines = src.Split('\n').ToList();
+        int at = 0;
+        for (int k = 0; k < lines.Count; k++) { var t = lines[k].TrimStart(); if (t.StartsWith("#version") || t.StartsWith("#extension")) at = k + 1; }
+        lines.Insert(at, "layout(constant_id = 7) const highp float j2_windowHeight = 1.0;\n" +
+            "#define gl_FragCoord vec4(gl_FragCoord.x, j2_windowHeight - gl_FragCoord.y, gl_FragCoord.z, gl_FragCoord.w)\n#define dFdy(x) (-dFdy(x))");
+        return string.Join('\n', lines);
+    }
+    static void BuildProgram(GlProgram p, uint[] vsw, uint[] fsw, HashSet<string> Unsupported) {
+        var vs = new Spirv(vsw); var fs = new Spirv(fsw);
+        // varyings: match fragment inputs to vertex outputs by name, patch locations
+        var vouts = vs.Io(3);
+        var outs = vouts.ToDictionary(v => v.Name);
+        int spare = vouts.Count == 0 ? 0 : vouts.Max(v => v.Location + v.Locations);
+        foreach (var inp in fs.Io(1)) {
+            if (!outs.TryGetValue(inp.Name, out var o)) {
+                // GL only requires statically used inputs to match; an unmatched one gets its own location (value undefined, as in GL).
+                fsw[inp.LocAt] = (uint)spare; spare += inp.Locations;
+                Unsupported.Add("note: fragment input without vertex output (left unmatched): " + inp.Name);
+                continue;
+            }
+            if (o.Location != inp.Location) { fsw[inp.LocAt] = (uint)o.Location; Unsupported.Add("note: patched varying location " + inp.Name); }
+        }
+        // uniform blocks -> set 0 binding 0 (vertex) / 1 (fragment)
+        var vb = vs.UniformBlock(); var fb = fs.UniformBlock();
+        if (vb is { } v) { vsw[v.bindingAt] = 0; vsw[v.setAt] = 0; p.VsData = new byte[v.size]; }
+        if (fb is { } f) { fsw[f.bindingAt] = 1; fsw[f.setAt] = 0; p.FsData = new byte[f.size]; }
+        var byName = new Dictionary<string, UniformInfo>();
+        void AddLeaves(List<Leaf> leaves, int stage) {
+            foreach (var lf in leaves) {
+                if (!byName.TryGetValue(lf.Name, out var u)) { byName[lf.Name] = u = new UniformInfo { Name = lf.Name, GlType = lf.GlType, Size = lf.Size }; p.Uniforms.Add(u); }
+                u.Targets.Add((stage, lf));
+            }
+        }
+        if (vb is { } v2) AddLeaves(v2.leaves, 0);
+        if (fb is { } f2) AddLeaves(f2.leaves, 1);
+        // samplers: shared binding by name across stages, from binding 2
+        uint next = 2;
+        var sb = new Dictionary<string, SamplerBinding>();
+        foreach (var (spv, words) in new[] { (vs, vsw), (fs, fsw) })
+            foreach (var s in spv.Samplers()) {
+                if (!sb.TryGetValue(s.Name, out var b)) {
+                    sb[s.Name] = b = new SamplerBinding { Name = s.Name, Binding = next++, Count = s.Count, Dim = s.Dim, Shadow = s.Shadow, Units = new int[s.Count], GlType = s.GlType };
+                    p.Samplers.Add(b);
+                    var name = s.IsArray ? s.Name + "[0]" : s.Name; // GL names arrays (even of length 1) "x[0]"
+                    var u = new UniformInfo { Name = name, GlType = s.GlType, Size = s.Count, Sampler = b };
+                    byName[name] = u; p.Uniforms.Add(u);
+                }
+                words[s.BindingAt] = b.Binding; words[s.SetAt] = 0;
+            }
+        // GL-style locations: "a", "a[0]".."a[n-1]"
+        foreach (var u in p.Uniforms) {
+            if (u.Name.EndsWith("[0]")) {
+                var bse = u.Name[..^3];
+                for (int k = 0; k < u.Size; k++) AddLoc(p, bse + "[" + k + "]", u, k);
+                AddLoc(p, bse, u, 0);
+            } else AddLoc(p, u.Name, u, 0);
+        }
+        // attributes
+        p.Inputs = vs.Io(1);
+        foreach (var a in p.Inputs) p.Attribs.Add((a.Name, a.GlType, 1, a.Location));
+    }
+    // Render thread: modules and layouts for a linked program.
+    void CreateProgramObjects(GlProgram p) {
+        p.Vs = Module(p.VsWords); p.Fs = Module(p.FsWords);
+        if (p.FsFlipWords != null) p.FsFlip = Module(p.FsFlipWords);
+        var binds = new List<DescriptorSetLayoutBinding>();
+        if (p.VsData != null) binds.Add(new DescriptorSetLayoutBinding(0, DescriptorType.UniformBuffer, 1, ShaderStageFlags.VertexBit));
+        if (p.FsData != null) binds.Add(new DescriptorSetLayoutBinding(1, DescriptorType.UniformBuffer, 1, ShaderStageFlags.FragmentBit));
+        foreach (var s in p.Samplers) binds.Add(new DescriptorSetLayoutBinding(s.Binding, DescriptorType.CombinedImageSampler, (uint)s.Count, ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit));
+        var arr = binds.ToArray();
+        fixed (DescriptorSetLayoutBinding* pb = arr) {
+            var ci = new DescriptorSetLayoutCreateInfo { SType = StructureType.DescriptorSetLayoutCreateInfo, Flags = DescriptorSetLayoutCreateFlags.PushDescriptorBitKhr, BindingCount = (uint)arr.Length, PBindings = pb };
+            DescriptorSetLayout dsl; Gpu.Check(vk.CreateDescriptorSetLayout(g.Device, &ci, null, &dsl)); p.SetLayout = dsl;
+        }
+        var sl = p.SetLayout;
+        var pci = new PipelineLayoutCreateInfo { SType = StructureType.PipelineLayoutCreateInfo, SetLayoutCount = 1, PSetLayouts = &sl };
+        PipelineLayout pl; Gpu.Check(vk.CreatePipelineLayout(g.Device, &pci, null, &pl)); p.Layout = pl;
+    }
+    static void AddLoc(GlProgram p, string name, UniformInfo u, int element) {
+        if (p.LocByName.ContainsKey(name)) return;
+        p.LocByName[name] = p.Id * 65536 + p.Locs.Count;
+        p.Locs.Add((u, element));
+    }
+    ShaderModule Module(uint[] words) {
+        fixed (uint* pw = words) {
+            var ci = new ShaderModuleCreateInfo { SType = StructureType.ShaderModuleCreateInfo, CodeSize = (nuint)(words.Length * 4), PCode = pw };
+            ShaderModule m; Gpu.Check(vk.CreateShaderModule(g.Device, &ci, null, &m)); return m;
+        }
+    }
+    void DestroyProgram(GlProgram p) {
+        if (p.Vs.Handle != 0) vk.DestroyShaderModule(g.Device, p.Vs, null);
+        if (p.Fs.Handle != 0) vk.DestroyShaderModule(g.Device, p.Fs, null);
+        if (p.FsFlip.Handle != 0) vk.DestroyShaderModule(g.Device, p.FsFlip, null);
+        if (p.Layout.Handle != 0) vk.DestroyPipelineLayout(g.Device, p.Layout, null);
+        if (p.SetLayout.Handle != 0) vk.DestroyDescriptorSetLayout(g.Device, p.SetLayout, null);
+    }
+    public static string ProgramInfo(GlProgram p) {
+        using var ms = new MemoryStream();
+        using (var j = new Utf8JsonWriter(ms)) {
+            j.WriteStartObject();
+            j.WriteBoolean("ok", p.Ok); j.WriteString("log", p.Ok ? "" : p.Log);
+            j.WriteStartArray("uniforms");
+            foreach (var u in p.Uniforms) { j.WriteStartArray(); j.WriteStringValue(u.Name); j.WriteNumberValue(u.GlType); j.WriteNumberValue(u.Size); j.WriteEndArray(); }
+            j.WriteEndArray();
+            j.WriteStartArray("attribs");
+            foreach (var a in p.Attribs) { j.WriteStartArray(); j.WriteStringValue(a.name); j.WriteNumberValue(a.type); j.WriteNumberValue(a.size); j.WriteNumberValue(a.loc); j.WriteEndArray(); }
+            j.WriteEndArray();
+            j.WriteStartObject("locs");
+            foreach (var (k, v) in p.LocByName) j.WriteNumber(k, v);
+            j.WriteEndObject();
+            j.WriteEndObject();
+        }
+        return Encoding.UTF8.GetString(ms.ToArray());
+    }
+
+    // ---------------- uniforms ----------------
+    void SetUniform(int loc, bool isFloat, int cols, int rows, int count, ReadOnlySpan<int> data) {
+        var p = programs[loc >> 16];
+        var (u, element) = p.Locs[loc & 0xFFFF];
+        if (u.Sampler != null) { for (int k = 0; k < count && element + k < u.Sampler.Count; k++) u.Sampler.Units[element + k] = data[k]; return; }
+        foreach (var (stage, lf) in u.Targets) {
+            var dst = stage == 0 ? p.VsData : p.FsData;
+            if (stage == 0) p.VsDirty = true; else p.FsDirty = true;
+            int n = Math.Min(count, lf.Size - element), src = 0;
+            int lc = lf.Cols, lr = lf.Rows;
+            for (int e = 0; e < n; e++) {
+                int b = lf.Offset + (element + e) * lf.ArrayStride;
+                for (int c = 0; c < cols; c++)
+                    for (int r = 0; r < rows; r++, src++) {
+                        if (c >= lc || r >= lr) continue;
+                        int v = data[src];
+                        if (!isFloat && lf.Kind == 0) v = BitConverter.SingleToInt32Bits(v);
+                        else if (isFloat && lf.Kind != 0) v = (int)BitConverter.Int32BitsToSingle(v);
+                        MemoryMarshal.Write(dst.AsSpan(b + c * lf.MatrixStride + r * 4), v);
+                    }
+            }
+        }
+    }
+
+    // ---------------- rendering ----------------
+    (ImageView view, Format fmt, uint w, uint h, bool stencil, int samples) Resolve(Attachment a) {
+        if (a == null) return default;
+        var t = a.Rb ? rbs[a.Id] : textures[a.Id];
+        if (t.Img.Handle == 0) return default;
+        uint w = Math.Max(1, t.W >> a.Level), h = Math.Max(1, t.H >> a.Level);
+        if (a.Rb || t.Levels == 1 && t.Layers == 1 && t.ViewType == ImageViewType.Type2D) {
+            if (t.Levels == 1 && t.Layers == 1) {
+                long key = -1;
+                if (!t.AttViews.TryGetValue(key, out var v0)) t.AttViews[key] = v0 = g.CreateView(t.Img, ImageViewType.Type2D, t.Fmt, t.Depth ? ImageAspectFlags.DepthBit | (t.Stencil ? ImageAspectFlags.StencilBit : 0) : ImageAspectFlags.ColorBit, 0, 1, 0, 1);
+                return (v0, t.Fmt, w, h, t.Stencil, t.Samples);
+            }
+        }
+        long k = ((long)a.Level << 32) | (uint)a.Layer;
+        if (!t.AttViews.TryGetValue(k, out var v)) t.AttViews[k] = v = g.CreateView(t.Img, ImageViewType.Type2D, t.Fmt, t.Depth ? ImageAspectFlags.DepthBit | (t.Stencil ? ImageAspectFlags.StencilBit : 0) : ImageAspectFlags.ColorBit, (uint)a.Level, 1, (uint)a.Layer, 1);
+        return (v, t.Fmt, w, h, t.Stencil, t.Samples);
+    }
+    void EnsureRendering() {
+        if (inRendering && renderFb == drawFb) return;
+        EndRendering();
+        if (needBarrier) FullBarrier();
+        var fb = fbos[drawFb];
+        var c = Resolve(fb.Color); var d = Resolve(fb.Depth ?? fb.Stencil);
+        uint w = c.view.Handle != 0 ? c.w : d.w, h = c.view.Handle != 0 ? c.h : d.h;
+        if (c.view.Handle != 0 && d.view.Handle != 0) { w = Math.Min(c.w, d.w); h = Math.Min(c.h, d.h); }
+        var ca = new RenderingAttachmentInfo { SType = StructureType.RenderingAttachmentInfo, ImageView = c.view, ImageLayout = ImageLayout.General, LoadOp = AttachmentLoadOp.Load, StoreOp = AttachmentStoreOp.Store };
+        var da = new RenderingAttachmentInfo { SType = StructureType.RenderingAttachmentInfo, ImageView = d.view, ImageLayout = ImageLayout.General, LoadOp = AttachmentLoadOp.Load, StoreOp = AttachmentStoreOp.Store };
+        var ri = new RenderingInfo {
+            SType = StructureType.RenderingInfo, RenderArea = new Rect2D(new Offset2D(0, 0), new Extent2D(w, h)), LayerCount = 1,
+            ColorAttachmentCount = c.view.Handle != 0 ? 1u : 0u, PColorAttachments = &ca,
+            PDepthAttachment = d.view.Handle != 0 ? &da : null, PStencilAttachment = d.view.Handle != 0 && d.stencil ? &da : null
+        };
+        if (g.Timing) Mark(passLabel = $"pass fb{drawFb} {w}x{h} s{(c.view.Handle != 0 ? c.samples : d.samples)} {(c.view.Handle != 0 ? c.fmt : "-")}/{(d.view.Handle != 0 ? d.fmt : "-")}");
+        vk.CmdBeginRendering(g.Cmd, &ri);
+        inRendering = true; renderFb = drawFb; renderExtent = new Extent2D(w, h);
+        renderFlip = drawFb == 0 && DefaultColor.External;
+        renderColorFmt = c.view.Handle != 0 ? c.fmt : Format.Undefined;
+        renderDepthFmt = d.view.Handle != 0 ? d.fmt : Format.Undefined;
+        renderSamples = c.view.Handle != 0 ? c.samples : d.view.Handle != 0 ? d.samples : 1;
+        if (c.view.Handle != 0 && d.view.Handle != 0 && c.samples != d.samples) throw new Exception("framebuffer attachments with different samples (GL: FRAMEBUFFER_INCOMPLETE_MULTISAMPLE)");
+        boundPipeline = default;
+    }
+    Rect2D ScissorRect() {
+        if (!scissorTest) return new Rect2D(new Offset2D(0, 0), renderExtent);
+        int x0 = Math.Clamp(sx, 0, (int)renderExtent.Width), y0 = Math.Clamp(sy, 0, (int)renderExtent.Height);
+        int x1 = Math.Clamp(sx + sw, 0, (int)renderExtent.Width), y1 = Math.Clamp(sy + sh, 0, (int)renderExtent.Height);
+        if (renderFlip) (y0, y1) = ((int)renderExtent.Height - y1, (int)renderExtent.Height - y0);
+        return new Rect2D(new Offset2D(x0, y0), new Extent2D((uint)Math.Max(0, x1 - x0), (uint)Math.Max(0, y1 - y0)));
+    }
+    void Clear(int bits) {
+        EnsureRendering();
+        var atts = stackalloc ClearAttachment[2]; uint n = 0;
+        if ((bits & 0x4000) != 0 && renderColorFmt != Format.Undefined && colorMask != 0) {
+            if (colorMask != 15) Unsupported.Add("clear with partial colorMask");
+            atts[n++] = new ClearAttachment(ImageAspectFlags.ColorBit, 0, new ClearValue(new ClearColorValue(clearColor[0], clearColor[1], clearColor[2], clearColor[3])));
+        }
+        var aspect = (ImageAspectFlags)0;
+        if ((bits & 0x100) != 0 && depthMask && renderDepthFmt != Format.Undefined) aspect |= ImageAspectFlags.DepthBit;
+        if ((bits & 0x400) != 0 && HasStencil(renderDepthFmt)) aspect |= ImageAspectFlags.StencilBit;
+        if (aspect != 0) atts[n++] = new ClearAttachment(aspect, 0, new ClearValue(depthStencil: new ClearDepthStencilValue(clearDepth, (uint)clearStencil)));
+        if (n == 0) return;
+        var rect = new ClearRect(ScissorRect(), 0, 1);
+        if (rect.Rect.Extent.Width == 0 || rect.Rect.Extent.Height == 0) return;
+        if (g.Timing) Mark("clear " + (n == 2 ? "color+depth" : atts[0].AspectMask == ImageAspectFlags.ColorBit ? "color" : "depth") + " in " + passLabel);
+        vk.CmdClearAttachments(g.Cmd, n, atts, 1, &rect);
+        if (g.Timing) Mark(passLabel + " draws");
+    }
+    static Format AttrFormat(int type, int size, bool norm, bool integer) {
+        int s = size - 1;
+        Format Pick(Format a, Format b, Format c, Format d) => s switch { 0 => a, 1 => b, 2 => c, _ => d };
+        return type switch {
+            0x1406 => Pick(Format.R32Sfloat, Format.R32G32Sfloat, Format.R32G32B32Sfloat, Format.R32G32B32A32Sfloat),
+            0x140B => Pick(Format.R16Sfloat, Format.R16G16Sfloat, Format.R16G16B16Sfloat, Format.R16G16B16A16Sfloat),
+            0x1401 => integer ? Pick(Format.R8Uint, Format.R8G8Uint, Format.R8G8B8Uint, Format.R8G8B8A8Uint) : norm ? Pick(Format.R8Unorm, Format.R8G8Unorm, Format.R8G8B8Unorm, Format.R8G8B8A8Unorm) : Pick(Format.R8Uscaled, Format.R8G8Uscaled, Format.R8G8B8Uscaled, Format.R8G8B8A8Uscaled),
+            0x1400 => integer ? Pick(Format.R8Sint, Format.R8G8Sint, Format.R8G8B8Sint, Format.R8G8B8A8Sint) : norm ? Pick(Format.R8SNorm, Format.R8G8SNorm, Format.R8G8B8SNorm, Format.R8G8B8A8SNorm) : Pick(Format.R8Sscaled, Format.R8G8Sscaled, Format.R8G8B8Sscaled, Format.R8G8B8A8Sscaled),
+            0x1403 => integer ? Pick(Format.R16Uint, Format.R16G16Uint, Format.R16G16B16Uint, Format.R16G16B16A16Uint) : norm ? Pick(Format.R16Unorm, Format.R16G16Unorm, Format.R16G16B16Unorm, Format.R16G16B16A16Unorm) : Pick(Format.R16Uscaled, Format.R16G16Uscaled, Format.R16G16B16Uscaled, Format.R16G16B16A16Uscaled),
+            0x1402 => integer ? Pick(Format.R16Sint, Format.R16G16Sint, Format.R16G16B16Sint, Format.R16G16B16A16Sint) : norm ? Pick(Format.R16SNorm, Format.R16G16SNorm, Format.R16G16B16SNorm, Format.R16G16B16A16SNorm) : Pick(Format.R16Sscaled, Format.R16G16Sscaled, Format.R16G16B16Sscaled, Format.R16G16B16A16Sscaled),
+            0x1405 => Pick(Format.R32Uint, Format.R32G32Uint, Format.R32G32B32Uint, Format.R32G32B32A32Uint),
+            0x1404 => Pick(Format.R32Sint, Format.R32G32Sint, Format.R32G32B32Sint, Format.R32G32B32A32Sint),
+            _ => throw new Exception("vertex attribute type 0x" + type.ToString("X")),
+        };
+    }
+    static int TypeSize(int type) => type switch { 0x1400 or 0x1401 => 1, 0x1402 or 0x1403 or 0x140B => 2, _ => 4 };
+    int VertexLayout(GlProgram p) {
+        if (vao.CacheProgram == p.Id && vao.CacheVersion == vao.Version) return vao.CacheLayout;
+        var sbKey = new StringBuilder();
+        var bs = new List<VertexInputBindingDescription>(); var at = new List<VertexInputAttributeDescription>();
+        foreach (var inp in p.Inputs)
+            for (int k = 0; k < inp.Locations; k++) {
+                int loc = inp.Location + k; var a = vao.A[loc];
+                if (a.Enabled) {
+                    var fmt = AttrFormat(a.Type, a.Size, a.Norm, a.Integer);
+                    int stride = a.Stride != 0 ? a.Stride : a.Size * TypeSize(a.Type);
+                    bs.Add(new VertexInputBindingDescription((uint)loc, (uint)stride, a.Divisor > 0 ? VertexInputRate.Instance : VertexInputRate.Vertex));
+                    at.Add(new VertexInputAttributeDescription((uint)loc, (uint)loc, fmt, 0));
+                    if (a.Divisor > 1) Unsupported.Add("vertexAttribDivisor > 1");
+                    sbKey.Append(loc).Append(':').Append((int)fmt).Append(':').Append(stride).Append(':').Append(a.Divisor).Append(';');
+                } else {
+                    bs.Add(new VertexInputBindingDescription((uint)loc, 0, VertexInputRate.Vertex));
+                    at.Add(new VertexInputAttributeDescription((uint)loc, (uint)loc, Format.R32G32B32A32Sfloat, 0));
+                    sbKey.Append(loc).Append(":g;");
+                }
+            }
+        var key = sbKey.ToString();
+        if (!layoutIds.TryGetValue(key, out int id)) { id = layouts.Count; layouts.Add((bs.ToArray(), at.ToArray())); layoutIds[key] = id; }
+        vao.CacheProgram = p.Id; vao.CacheVersion = vao.Version; vao.CacheLayout = id;
+        return id;
+    }
+    static BlendFactor Factor(int f) => f switch {
+        0 => BlendFactor.Zero, 1 => BlendFactor.One, 0x300 => BlendFactor.SrcColor, 0x301 => BlendFactor.OneMinusSrcColor, 0x302 => BlendFactor.SrcAlpha,
+        0x303 => BlendFactor.OneMinusSrcAlpha, 0x304 => BlendFactor.DstAlpha, 0x305 => BlendFactor.OneMinusDstAlpha, 0x306 => BlendFactor.DstColor,
+        0x307 => BlendFactor.OneMinusDstColor, 0x308 => BlendFactor.SrcAlphaSaturate, 0x8001 => BlendFactor.ConstantColor, 0x8002 => BlendFactor.OneMinusConstantColor,
+        0x8003 => BlendFactor.ConstantAlpha, 0x8004 => BlendFactor.OneMinusConstantAlpha, _ => throw new Exception("blend factor 0x" + f.ToString("X"))
+    };
+    static BlendOp Eq(int e) => e switch { 0x8006 => BlendOp.Add, 0x800A => BlendOp.Subtract, 0x800B => BlendOp.ReverseSubtract, 0x8007 => BlendOp.Min, 0x8008 => BlendOp.Max, _ => throw new Exception("blend eq") };
+    static PrimitiveTopology Topology(int m) => m switch {
+        0 => PrimitiveTopology.PointList, 1 => PrimitiveTopology.LineList, 3 => PrimitiveTopology.LineStrip, 4 => PrimitiveTopology.TriangleList,
+        5 => PrimitiveTopology.TriangleStrip, 6 => PrimitiveTopology.TriangleFan, _ => throw new Exception("draw mode " + m)
+    };
+    Pipeline GetPipeline(GlProgram p, int layout, int mode) {
+        static int FI(int f) => f switch { 0 => 0, 1 => 1, >= 0x300 and <= 0x308 => 2 + f - 0x300, >= 0x8001 and <= 0x8004 => 11 + f - 0x8001, _ => 15 };
+        static int EI(int e) => e switch { 0x8006 => 0, 0x800A => 1, 0x800B => 2, 0x8007 => 3, _ => 4 };
+        int blendBits = blend ? 1 | FI(srcRgb) << 1 | FI(dstRgb) << 5 | FI(srcA) << 9 | FI(dstA) << 13 | EI(eqRgb) << 17 | EI(eqA) << 20 : 0;
+        int funcs = 0;
+        int dr = (depthTest ? 1 : 0) | (depthMask ? 2 : 0) | (depthFunc & 7) << 2 | (cull ? (cullMode == 0x404 ? 1 : cullMode == 0x405 ? 2 : 3) : 0) << 5
+                 | (FrontFaceCw ? 0 : 1) << 7 | colorMask << 8 | (polyOffset ? 1 : 0) << 12;
+        var key = new PipeKey(p.Id, layout, blendBits, funcs, dr, (int)renderColorFmt, (int)renderDepthFmt, mode, renderSamples, renderFlip && p.FsFlip.Handle != 0 ? (int)renderExtent.Height : 0);
+        if (pipelines.TryGetValue(key, out var pipe)) return pipe;
+        var (bs, at) = layouts[layout];
+        var stages = stackalloc PipelineShaderStageCreateInfo[2];
+        stages[0] = new PipelineShaderStageCreateInfo { SType = StructureType.PipelineShaderStageCreateInfo, Stage = ShaderStageFlags.VertexBit, Module = p.Vs, PName = (byte*)Main };
+        stages[1] = new PipelineShaderStageCreateInfo { SType = StructureType.PipelineShaderStageCreateInfo, Stage = ShaderStageFlags.FragmentBit, Module = p.Fs, PName = (byte*)Main };
+        float flipHeight = key.FlipHeight;
+        var flipEntry = new SpecializationMapEntry(7, 0, 4);
+        var flipSpec = new SpecializationInfo(1, &flipEntry, 4, &flipHeight);
+        if (key.FlipHeight != 0) { stages[1].Module = p.FsFlip; stages[1].PSpecializationInfo = &flipSpec; FlippedPipelines++; }
+        fixed (VertexInputBindingDescription* pb = bs) fixed (VertexInputAttributeDescription* pa = at) {
+            var vi = new PipelineVertexInputStateCreateInfo { SType = StructureType.PipelineVertexInputStateCreateInfo, VertexBindingDescriptionCount = (uint)bs.Length, PVertexBindingDescriptions = pb, VertexAttributeDescriptionCount = (uint)at.Length, PVertexAttributeDescriptions = pa };
+            var ia = new PipelineInputAssemblyStateCreateInfo { SType = StructureType.PipelineInputAssemblyStateCreateInfo, Topology = Topology(mode) };
+            var clip = new PipelineViewportDepthClipControlCreateInfoEXT { SType = StructureType.PipelineViewportDepthClipControlCreateInfoExt, NegativeOneToOne = true };
+            var vp = new PipelineViewportStateCreateInfo { SType = StructureType.PipelineViewportStateCreateInfo, ViewportCount = 1, ScissorCount = 1, PNext = g.ClipControl ? &clip : null };
+            var rs = new PipelineRasterizationStateCreateInfo {
+                SType = StructureType.PipelineRasterizationStateCreateInfo, PolygonMode = PolygonMode.Fill, LineWidth = 1, DepthBiasEnable = polyOffset,
+                CullMode = !cull ? CullModeFlags.None : cullMode == 0x404 ? CullModeFlags.FrontBit : cullMode == 0x405 ? CullModeFlags.BackBit : CullModeFlags.FrontAndBack,
+                // GL window y == framebuffer y (no flip), so GL's CCW is Vulkan's clockwise; the flipped engine output inverts it.
+                FrontFace = FrontFaceCw ? FrontFace.Clockwise : FrontFace.CounterClockwise
+            };
+            var msaa = new PipelineMultisampleStateCreateInfo { SType = StructureType.PipelineMultisampleStateCreateInfo, RasterizationSamples = (SampleCountFlags)renderSamples };
+            var ds = new PipelineDepthStencilStateCreateInfo { SType = StructureType.PipelineDepthStencilStateCreateInfo, DepthTestEnable = depthTest, DepthWriteEnable = depthTest && depthMask, DepthCompareOp = (CompareOp)(depthFunc - 0x200) };
+            var cba = new PipelineColorBlendAttachmentState {
+                BlendEnable = blend, SrcColorBlendFactor = blend ? Factor(srcRgb) : BlendFactor.One, DstColorBlendFactor = blend ? Factor(dstRgb) : BlendFactor.Zero, ColorBlendOp = Eq(eqRgb),
+                SrcAlphaBlendFactor = blend ? Factor(srcA) : BlendFactor.One, DstAlphaBlendFactor = blend ? Factor(dstA) : BlendFactor.Zero, AlphaBlendOp = Eq(eqA),
+                ColorWriteMask = (ColorComponentFlags)colorMask
+            };
+            var cb = new PipelineColorBlendStateCreateInfo { SType = StructureType.PipelineColorBlendStateCreateInfo, AttachmentCount = renderColorFmt != Format.Undefined ? 1u : 0u, PAttachments = &cba };
+            var dyn = stackalloc DynamicState[] { DynamicState.Viewport, DynamicState.Scissor, DynamicState.DepthBias, DynamicState.BlendConstants };
+            var dy = new PipelineDynamicStateCreateInfo { SType = StructureType.PipelineDynamicStateCreateInfo, DynamicStateCount = 4, PDynamicStates = dyn };
+            var cf = renderColorFmt;
+            var rinfo = new PipelineRenderingCreateInfo {
+                SType = StructureType.PipelineRenderingCreateInfo, ColorAttachmentCount = cf != Format.Undefined ? 1u : 0u, PColorAttachmentFormats = &cf,
+                DepthAttachmentFormat = renderDepthFmt, StencilAttachmentFormat = HasStencil(renderDepthFmt) ? renderDepthFmt : Format.Undefined
+            };
+            var ci = new GraphicsPipelineCreateInfo {
+                SType = StructureType.GraphicsPipelineCreateInfo, PNext = &rinfo, StageCount = 2, PStages = stages, PVertexInputState = &vi, PInputAssemblyState = &ia,
+                PViewportState = &vp, PRasterizationState = &rs, PMultisampleState = &msaa, PDepthStencilState = &ds, PColorBlendState = &cb, PDynamicState = &dy, Layout = p.Layout
+            };
+            pipe = g.CreatePipeline(&ci);
+        }
+        pipelines[key] = pipe; PipelinesCreated++;
+        return pipe;
+    }
+    void Draw(int mode, int first, int count, int type, bool indexed, int instances) {
+        var p = program;
+        if (p == null || !p.Ok || count == 0 || instances == 0) return;
+        EnsureRendering();
+        if (g.DrawTiming) Mark($"draw n{count}x{instances} m{mode}");
+        int layout = VertexLayout(p);
+        // One uniform buffer for this draw: reserve everything first (the ring may switch buffers only here).
+        if (p.Epoch != g.Generation) { p.VsDirty = p.FsDirty = true; }
+        ulong need = 16UL * 16 + (ulong)(p.VsData?.Length ?? 0) + (ulong)(p.FsData?.Length ?? 0) + 4 * (ulong)Math.Max(16, g.Props.Limits.MinUniformBufferOffsetAlignment);
+        if (g.Uniforms.Reserve(need)) p.VsDirty = p.FsDirty = true;
+        if (p.Epoch != g.Generation) { p.VsDirty = p.FsDirty = true; p.Epoch = g.Generation; }
+        var pipe = GetPipeline(p, layout, mode);
+        var cmd = g.Cmd;
+        if (pipe.Handle != boundPipeline.Handle) { vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, pipe); boundPipeline = pipe; }
+        // The engine output is top row first: GL's y-up default framebuffer is drawn with a negative-height viewport.
+        var viewport = renderFlip ? new Viewport(vx, renderExtent.Height - vy, vw, -vh, 0, 1) : new Viewport(vx, vy, vw, vh, 0, 1);
+        vk.CmdSetViewport(cmd, 0, 1, &viewport);
+        var sc = ScissorRect(); vk.CmdSetScissor(cmd, 0, 1, &sc);
+        vk.CmdSetDepthBias(cmd, polyOffset ? polyUnits : 0, 0, polyOffset ? polyFactor : 0);
+        fixed (float* bc = blendColor) vk.CmdSetBlendConstants(cmd, bc);
+        // vertex buffers: binding == location
+        var (bs, _) = layouts[layout];
+        int nb = bs.Length;
+        var bufs = stackalloc VkBuffer[Math.Max(nb, 1)]; var offs = stackalloc ulong[Math.Max(nb, 1)];
+        for (int k = 0; k < nb; k++) {
+            int loc = (int)bs[k].Binding; var a = vao.A[loc];
+            if (a.Enabled) {
+                var b = buffers.GetValueOrDefault(a.Buffer);
+                if (b == null || b.Buf.Handle == 0) { Unsupported.Add("draw with missing vertex buffer"); return; }
+                bufs[k] = b.Buf; offs[k] = (ulong)a.Offset;
+            } else {
+                ulong o = UniformAlloc(16);
+                fixed (float* gv = &generic[loc * 4]) System.Buffer.MemoryCopy(gv, g.Uniforms.Ptr + o, 16, 16);
+                bufs[k] = g.Uniforms.Buffer; offs[k] = o;
+            }
+        }
+        // bind each binding separately (bindings are sparse locations)
+        for (int k = 0; k < nb; k++) vk.CmdBindVertexBuffers(cmd, bs[k].Binding, 1, &bufs[k], &offs[k]);
+        // uniforms
+        if (p.VsData != null && p.VsDirty) { p.VsOff = UniformAlloc((ulong)p.VsData.Length); p.VsData.CopyTo(new Span<byte>(g.Uniforms.Ptr + p.VsOff, p.VsData.Length)); p.VsDirty = false; }
+        if (p.FsData != null && p.FsDirty) { p.FsOff = UniformAlloc((ulong)p.FsData.Length); p.FsData.CopyTo(new Span<byte>(g.Uniforms.Ptr + p.FsOff, p.FsData.Length)); p.FsDirty = false; }
+        int nw = 2 + p.Samplers.Count, nimg = 0;
+        foreach (var s in p.Samplers) nimg += s.Count;
+        var writes = stackalloc WriteDescriptorSet[nw]; var bi = stackalloc DescriptorBufferInfo[2]; var ii = stackalloc DescriptorImageInfo[Math.Max(nimg, 1)];
+        uint wc = 0;
+        if (p.VsData != null) { bi[0] = new DescriptorBufferInfo(g.Uniforms.Buffer, p.VsOff, (ulong)p.VsData.Length); writes[wc++] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstBinding = 0, DescriptorCount = 1, DescriptorType = DescriptorType.UniformBuffer, PBufferInfo = &bi[0] }; }
+        if (p.FsData != null) { bi[1] = new DescriptorBufferInfo(g.Uniforms.Buffer, p.FsOff, (ulong)p.FsData.Length); writes[wc++] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstBinding = 1, DescriptorCount = 1, DescriptorType = DescriptorType.UniformBuffer, PBufferInfo = &bi[1] }; }
+        int ic = 0;
+        foreach (var s in p.Samplers) {
+            int start = ic;
+            for (int e = 0; e < s.Count; e++) {
+                int unit = s.Units[e];
+                int slot = s.Dim switch { 1 => 0, 3 => 1, 2 => 2, _ => 3 };
+                int tid = unit >= 0 && unit < 32 ? units[unit, slot] : 0;
+                var t = tid != 0 ? textures[tid] : null;
+                if (t == null || t.Img.Handle == 0) t = Dummy(s.Dim, s.Shadow);
+                ii[ic++] = new DescriptorImageInfo(SamplerFor(t), t.View, ImageLayout.General);
+            }
+            writes[wc++] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstBinding = s.Binding, DescriptorCount = (uint)s.Count, DescriptorType = DescriptorType.CombinedImageSampler, PImageInfo = &ii[start] };
+        }
+        if (wc > 0) g.PushDescriptors(p.Layout, wc, writes);
+        if (indexed) {
+            var ib = buffers.GetValueOrDefault(vao.Element);
+            if (ib == null || ib.Buf.Handle == 0) { Unsupported.Add("drawElements without index buffer"); return; }
+            if (type == 0x1401) { Unsupported.Add("UNSIGNED_BYTE indices"); return; }
+            vk.CmdBindIndexBuffer(cmd, ib.Buf, (ulong)first, type == 0x1405 ? IndexType.Uint32 : IndexType.Uint16);
+            vk.CmdDrawIndexed(cmd, (uint)count, (uint)instances, 0, 0, 0);
+        } else vk.CmdDraw(cmd, (uint)count, (uint)instances, (uint)first, 0);
+        Draws++;
+    }
+    ulong UniformAlloc(ulong n) {
+        return g.Uniforms.TryAlloc(n);
+    }
+    // Records the copy; the game thread reads ReadbackPtr after this frame's engine fence (no wait here).
+    public byte* ReadbackPtr; public int ReadbackBytes;
+    int renderSamples = 1;
+    public int FlippedPipelines;
+    // blitFramebuffer: the multisample resolve three.js does after drawing into a multisampled render target
+    // (whole image, same rectangle, color average / depth sample 0, as resolve hardware does). Other blits stop here by name.
+    void BlitFramebuffer(int s0, int s1, int s2, int s3, int d0, int d1, int d2, int d3, int mask) {
+        var src = fbos[readFb]; var dst = fbos[drawFb];
+        bool color = (mask & 0x4000) != 0, depth = (mask & 0x100) != 0;
+        if ((mask & 0x400) != 0) throw new Exception("blitFramebuffer(STENCIL_BUFFER_BIT) is not in the Engine.WebGL2 surface");
+        var sc = color ? Resolve(src.Color) : default; var sd = depth ? Resolve(src.Depth ?? src.Stencil) : default;
+        var dc = color ? Resolve(dst.Color) : default; var dd = depth ? Resolve(dst.Depth ?? dst.Stencil) : default;
+        int samples = color ? sc.samples : sd.samples;
+        if (samples <= 1) throw new Exception("blitFramebuffer between single-sample framebuffers is not in the Engine.WebGL2 surface (only the multisample resolve)");
+        uint w = color ? sc.w : sd.w, h = color ? sc.h : sd.h;
+        if (s0 != 0 || s1 != 0 || s2 != w || s3 != h || d0 != 0 || d1 != 0 || d2 != w || d3 != h)
+            throw new Exception($"blitFramebuffer resolve of part of the image ({s0},{s1})-({s2},{s3}) -> ({d0},{d1})-({d2},{d3}) is not in the Engine.WebGL2 surface");
+        if (drawFb == 0 && DefaultColor.External) throw new Exception("blitFramebuffer into the drawn-directly canvas is not in the Engine.WebGL2 surface");
+        if (color && (dc.view.Handle == 0 || dc.fmt != sc.fmt || dc.w != w || dc.h != h || dc.samples != 1)) throw new Exception($"blitFramebuffer resolve: color {sc.fmt} {w}x{h} -> {dc.fmt} {dc.w}x{dc.h} (GL: INVALID_OPERATION)");
+        if (depth && (dd.view.Handle == 0 || dd.fmt != sd.fmt || dd.w != w || dd.h != h || dd.samples != 1)) throw new Exception($"blitFramebuffer resolve: depth {sd.fmt} -> {dd.fmt} (GL: INVALID_OPERATION)");
+        EndRendering();
+        if (needBarrier) FullBarrier();
+        if (g.Timing) Mark($"resolve {w}x{h} {(color ? sc.fmt.ToString() : "")}{(depth ? " depth " + sd.fmt : "")}");
+        // An empty dynamic-rendering instance whose attachments resolve at its end.
+        var ca = new RenderingAttachmentInfo { SType = StructureType.RenderingAttachmentInfo, ImageView = sc.view, ImageLayout = ImageLayout.General, LoadOp = AttachmentLoadOp.Load, StoreOp = AttachmentStoreOp.Store,
+            ResolveMode = ResolveModeFlags.AverageBit, ResolveImageView = dc.view, ResolveImageLayout = ImageLayout.General };
+        var da = new RenderingAttachmentInfo { SType = StructureType.RenderingAttachmentInfo, ImageView = sd.view, ImageLayout = ImageLayout.General, LoadOp = AttachmentLoadOp.Load, StoreOp = AttachmentStoreOp.Store,
+            ResolveMode = ResolveModeFlags.SampleZeroBit, ResolveImageView = dd.view, ResolveImageLayout = ImageLayout.General };
+        var ri = new RenderingInfo {
+            SType = StructureType.RenderingInfo, RenderArea = new Rect2D(new Offset2D(0, 0), new Extent2D(w, h)), LayerCount = 1,
+            ColorAttachmentCount = color ? 1u : 0u, PColorAttachments = &ca,
+            PDepthAttachment = depth ? &da : null, PStencilAttachment = depth && sd.stencil ? &da : null
+        };
+        vk.CmdBeginRendering(g.Cmd, &ri);
+        vk.CmdEndRendering(g.Cmd);
+        FullBarrier();
+        Resolves++;
+    }
+    public int Resolves;
+    void ReadPixels(int x, int y, int w, int h) {
+        var fb = fbos[readFb];
+        var a = fb.Color ?? throw new Exception("readPixels without color attachment");
+        var t = a.Rb ? rbs[a.Id] : textures[a.Id];
+        if (t.Samples > 1) throw new Exception("readPixels from a multisampled framebuffer (GL: INVALID_OPERATION)");
+        if (t.Fmt != Format.R8G8B8A8Unorm && t.Fmt != Format.R8G8B8A8Srgb) throw new Exception("readPixels from " + t.Fmt);
+        BeforeTransfer(); Mark("readPixels");
+        ulong n = (ulong)(w * h * 4);
+        // Sized to the request (reused while readPixels keeps its size), so a larger canvas's buffer does not stay behind.
+        if (readbackSize != n) {
+            if (readback.Handle != 0) { var (ob, om) = (readback, readbackMem); g.Later(() => g.DestroyBuffer(ob, om)); }
+            (readback, readbackMem, var ptr) = g.CreateBuffer(n, BufferUsageFlags.TransferDstBit, true); readbackPtr = (byte*)ptr; readbackSize = n;
+        }
+        if (t.External) {
+            // The engine output is top row first: return GL rows (bottom first) by copying each row to its GL position.
+            var rows = new BufferImageCopy[h];
+            for (int k = 0; k < h; k++)
+                rows[k] = new BufferImageCopy { BufferOffset = (ulong)(k * w * 4), ImageSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1), ImageOffset = new Offset3D(x, (int)t.H - 1 - (y + k), 0), ImageExtent = new Extent3D((uint)w, 1, 1) };
+            fixed (BufferImageCopy* r = rows) vk.CmdCopyImageToBuffer(g.Cmd, t.Img, ImageLayout.General, readback, (uint)h, r);
+        } else {
+            var region = new BufferImageCopy { BufferOffset = 0, ImageSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, (uint)a.Level, (uint)a.Layer, 1), ImageOffset = new Offset3D(x, y, 0), ImageExtent = new Extent3D((uint)w, (uint)h, 1) };
+            vk.CmdCopyImageToBuffer(g.Cmd, t.Img, ImageLayout.General, readback, 1, &region);
+        }
+        var hb = new MemoryBarrier { SType = StructureType.MemoryBarrier, SrcAccessMask = AccessFlags.TransferWriteBit, DstAccessMask = AccessFlags.HostReadBit };
+        vk.CmdPipelineBarrier(g.Cmd, PipelineStageFlags.TransferBit, PipelineStageFlags.HostBit, 0, 1, &hb, 0, null, 0, null);
+        // GL order: first row returned is the bottom row == image row 0 here (no flip anywhere).
+        ReadbackPtr = readbackPtr; ReadbackBytes = (int)n;
+    }
+}

@@ -182,7 +182,7 @@ Unityのプロフェッショナル
 - 方式やエフェクトを固定した便利APIは汎用の公開契約の上に置く。未対応の入力・形式・Stage・Targetは具体的な診断を返し、無視や暗黙の代替をしない。現在のProfile制限を将来の設計上限にしない。
 - 所有権、色空間、資源の依存・寿命、候補失敗時の旧版保持を公開境界で検査する。Cook済み実行とNativeAOTを維持し、GPU結果を権威あるSimulationへ直接戻さない。
 - 描画機能の追加時は、ゲーム側だけで制作できる最小例とCLI/Inspectによる発見方法を残す。専用エフェクトだけを増やして公開の組み立てAPIを後回しにしない。
-- 2026-10-04の設計見直しに従い、標準C#の制作API→型付き宣言→実行計画→開発支援の四層を維持する。通常の制作のCook/Package/Binding/同期は自動化する方向とし、詳細制御用の公開Pass/Resourceも同じ検査・保存・候補交換へ接続する。Three.js互換を装わず、短い記法より契約と読みやすさを優先する。ただし2026-12-07のユーザー承認（「three.jsの記憶が活かせるようにしたいのだが」「始めてよい」）により、公開契約の上の入口`Engine.Three`だけは、LLMのThree.jsの記憶をそのまま使えるよう、Three.jsと同じ綴り・既定値・振る舞いにする（[設計](plans/threejs-shaped-entry-design-v1.md)は作業checkoutの計画、範囲は`docs/threejs-differences.md`）。振る舞いを合わせられない所は同じ名前で違う動きをさせず、`THREE_*`の診断で拒否する。下の層の型・名前・検査はこの入口のために変えない。
+- 2026-10-04の設計見直しに従い、標準C#の制作API→型付き宣言→実行計画→開発支援の四層を維持する。通常の制作のCook/Package/Binding/同期は自動化する方向とし、詳細制御用の公開Pass/Resourceも同じ検査・保存・候補交換へ接続する。Three.js 向けの入口（Engine.Three）は、Three.js（WebGL2）の綴りと挙動に合わせる（2026-12 のユーザー方針）。合わせられない所は黙って違えず、変更の入口で具体的に止めるか、「黙って違う所」の一覧に載せる。エンジン独自の能力も、同じ契約・検査・保存へ接続する。
 - 新しい描画能力の優先選定では、制作工程の自動化、自然な変更API、実装に一致する探索・修正用診断、一般Pass/Resource・画面データの公開を確認する。実装済みの限定Compute/BufferやTarget offline Compileを未実装として再開しない。Godotを参考にしたScene再利用はゲーム制作層の別工程として扱う。
 - LLM向け能力は同じ制作課題の成功率・修正回数・操作数・完成時間で評価する。GPU数値検査と制作評価を区別し、未測定を改善済みとしない。評価問題/検証器/承認baselineを評価Agentが書き換えて成功扱いしない。詳細は上記ロードマップを参照する。
 - 2026-10-04の新規引継ぎ[公開Render Graph・Target構成案](spec/render-target-composition-proposal.md)に従い、既存Pipelineを公開宣言から生成する実行計画へ段階的に一般化する。Forward等は公開契約上の構成テンプレートとし、Scene/Material/Shaderを共通に保ち、表現要求・実Device Capability・公開Target Profileから選ぶ。独自Passを暗黙に削除・置換せず、必須不足・許可されない代替を具体的に拒否する。実装済みの初回範囲は[公開Forward・Target Profile v1](spec/render-target-composition-v1.md)で、一般Pass/RHI・新方式・他Targetの完成とは区別する。

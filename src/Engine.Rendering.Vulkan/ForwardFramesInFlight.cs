@@ -449,6 +449,7 @@ public sealed unsafe partial class ForwardRenderer
         if(slot.MaterialCopies is{} materialCopies)_ownedMaterialCopies!.Commit(materialCopies);
         slot.MeshCopies=null;slot.MaterialCopies=null;
         slot.Uploads.CompleteFence();ReleaseRetainedGpuUploads(slot);
+        CompleteFrameRecorder(slot);
         slot.AppearanceReader = null;
         if (slot.Local)
         {

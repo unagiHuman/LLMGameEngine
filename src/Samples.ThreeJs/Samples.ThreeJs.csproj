@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- three.js r174 (unmodified, third_party/three/r174) on the engine WebGL2 backend. The page script is plain ES modules:
+       js/ is copied to the output js/, three.js to js/node_modules/three/ (Node resolves 'three' and 'three/addons/*' itself). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Nullable>disable</Nullable>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <!-- NativeAOT: Silk.NET.Core's DefaultPathResolver reads Assembly.Location/DependencyContext (single-file analysis
+         IL3000/IL3002). shaderc_shared.dll / libnode.dll sit beside the exe, which the resolver also searches. -->
+    <WarningsNotAsErrors Condition="'$(PublishAot)' == 'true'">$(WarningsNotAsErrors);IL3000;IL3002</WarningsNotAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Engine.Js/Engine.Js.csproj" />
+    <ProjectReference Include="../Engine.Js.Ecs/Engine.Js.Ecs.csproj" />
+    <ProjectReference Include="../Engine.Platform.Windows/Engine.Platform.Windows.csproj" />
+    <Content Include="js/**" Link="js/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../third_party/three/r174/**" Exclude="../../third_party/three/r174/README.md;../../third_party/three/r174/SHA256SUMS.txt"
+             Link="js/node_modules/three/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(PublishAot)' == 'true'"><_LockedWindowsSdkRoot>$(NuGetPackageRoot)/microsoft.windows.sdk.cpp.x64/$(WindowsSdkPackageVersion)/c</_LockedWindowsSdkRoot></PropertyGroup>
+  <ItemGroup Condition="'$(PublishAot)' == 'true'"><AdditionalNativeLibraryDirectories Include="$(_LockedWindowsSdkRoot)/um/x64" /><AdditionalNativeLibraryDirectories Include="$(_LockedWindowsSdkRoot)/ucrt/x64" /></ItemGroup>
+</Project>
