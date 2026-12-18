@@ -43,6 +43,11 @@ node tools/ts2cs/tests/run.mjs --typescript ... --three-types ...   # fixture（
 | 分割代入 | 添字か field の読み出し（一時変数 `_tN`） |
 | 入れ子の `function`、`const f=()=>` | local function（block 内の同名は `_2` を付ける） |
 | `x ** y` | `JsMath.pow` |
+| 引数の少ない関数・ラムダを、引数の多い関数型へ渡す | 余る引数を足したラムダ（C# の method group と delegate は数が合う必要がある。標準 library の callback と、写せない型の引数（`XRFrame`）は足さない） |
+| 型の違う three の class の条件式（`let m: Material = c ? a : b`） | 宣言した型への cast |
+| three の `any` の引数への object リテラル（`defines`） | `new() { ["K"] = v }`（`Dictionary<string, object?>`） |
+| `class`（src の中で継承されない物） | `sealed`。継承される物は method を `virtual`／`override` |
+| `setIndex(new BufferAttribute(Uint32Array, 1))` | `setIndex(Js.indices(…))`（Engine.Three は `int[]`。報告の `bridged`） |
 
 ## 許可するブラウザの API（`Engine.Three` の実物から）
 
@@ -85,10 +90,12 @@ node tools/ts2cs/tests/run.mjs --typescript ... --three-types ...   # fixture（
 
 ## 報告（`--report`）
 
-`stops`（code ごとの行数）、`lines`（file ごとの行と停止した行）、`omittedHtml`、`dropped`、`closures`（関数の局所変数を捕まえるラムダ）、`allocations`（`setAnimationLoop` から届く関数の `new`・配列・object リテラル・閉包の場所。TS 側の確保はそのまま残す）。
+`stops`（code ごとの行数）、`lines`（file ごとの行と停止した行）、`omittedHtml`、`dropped`、`bridged`（形を変えて渡した所）、`closures`（関数の局所変数を捕まえるラムダ）、`allocations`（`setAnimationLoop` から届く関数の `new`・配列・object リテラル・閉包の場所。TS 側の確保はそのまま残す）。
 
 ## 既知の制限
 
 - `Engine.Three` の int の引数は `int-params.json` の表で `(int)` を付ける。表に無い所は C# の build で分かる。
 - `List.Sort` は安定でない（JS の `sort` は安定）。
+- 出力は `#nullable enable annotations`（`?` の注釈は付けるが、null の警告は出さない。TS の `strict` が null を確かめる）。
+- `allocations` は直接呼ぶ関数だけを辿る（object の property に入れた関数、例えば `ctx.render` の中は数えない）。
 - `--emit-js` は型を外した JS（`js-three` で同じ TS を動かす比較用）。
