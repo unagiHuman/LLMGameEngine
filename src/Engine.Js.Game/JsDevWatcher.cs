@@ -1,0 +1,171 @@
+using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text.Json;
+
+namespace Engine.Js.Game;
+
+internal sealed record JsDevCapture(string Id, string Png);
+
+/// <summary>dev-game.ps1 reads this (gameDir/.cache/js-dev/status.json) after each load or reload.</summary>
+internal sealed class JsDevStatus
+{
+    public int ProcessId { get; set; }
+    public int Generation { get; set; }
+    public bool Ok { get; set; }
+    public string Error { get; set; }
+    public double LoadMs { get; set; }
+    /// <summary>From the newest saved source file's write time to the end of the first frame of the reloaded page.</summary>
+    public double SaveToFrameMs { get; set; }
+    public string[] Changed { get; set; } = [];
+    public long Frame { get; set; }
+    public int Reloads { get; set; }
+    public int FailedReloads { get; set; }
+    public string Utc { get; set; }
+}
+
+/// <summary>Development session of a JS game: gameDir/src is mirrored into the product's src (so 'three' resolves from
+/// the product's node_modules exactly as in the release), and a change reloads the page. Requests from dev-game.ps1
+/// (capture) arrive as files in gameDir/.cache/js-dev/.</summary>
+internal sealed class JsDevWatcher : IDisposable
+{
+    private readonly string source, mirror, control;
+    private readonly FileSystemWatcher watcher;
+    private readonly object gate = new();
+    private long lastEvent;
+    private bool dirty;
+    private readonly JsDevStatus status = new() { ProcessId = Environment.ProcessId };
+    private DateTime pendingSaveUtc;
+    private bool pendingFrame;
+
+    public JsDevWatcher(string gameDir, string productDir, string html)
+    {
+        source = Path.Combine(gameDir, "src");
+        mirror = Path.Combine(productDir, "src");
+        if (!Directory.Exists(source)) throw new JsGameException("JS_GAME_DEV_SOURCE_MISSING: " + source);
+        if (!Path.GetFullPath(Path.Combine(productDir, html)).StartsWith(mirror + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            throw new JsGameException("JS_GAME_DEV_HTML: the development reload watches src/; the page must be under src/");
+        control = Path.Combine(gameDir, ".cache", "js-dev");
+        Directory.CreateDirectory(control);
+        foreach (var f in Directory.EnumerateFiles(control)) File.Delete(f);
+        Mirror(); // the product's copy is the build-time one; start from the current sources
+        watcher = new FileSystemWatcher(source) { IncludeSubdirectories = true, NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size };
+        FileSystemEventHandler on = (_, _) => { lock (gate) { dirty = true; lastEvent = Stopwatch.GetTimestamp(); } };
+        watcher.Changed += on; watcher.Created += on; watcher.Deleted += on; watcher.Renamed += (s, e) => on(s, e);
+        watcher.EnableRaisingEvents = true;
+        status.Generation = 1; status.Ok = true; Write();
+    }
+
+    /// <summary>A settled change (no new event for 100 ms): mirror it and return the changed files.</summary>
+    public bool Changed(out IReadOnlyList<string> changed)
+    {
+        changed = [];
+        lock (gate)
+        {
+            if (!dirty || Stopwatch.GetElapsedTime(lastEvent).TotalMilliseconds < 100) return false;
+            dirty = false;
+        }
+        var list = Mirror();
+        if (list.Count == 0) return false;
+        changed = list;
+        pendingSaveUtc = list.Select(p => File.Exists(Path.Combine(source, p)) ? File.GetLastWriteTimeUtc(Path.Combine(source, p)) : DateTime.UtcNow).Max();
+        return true;
+    }
+
+    // Copy new or different files, delete files gone from the source. Returns the changed relative paths.
+    private List<string> Mirror()
+    {
+        var changed = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (int attempt = 0; ; attempt++)
+        {
+            try
+            {
+                foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+                {
+                    string rel = Path.GetRelativePath(source, file);
+                    seen.Add(rel);
+                    string target = Path.Combine(mirror, rel);
+                    byte[] bytes = File.ReadAllBytes(file);
+                    if (File.Exists(target) && SHA256.HashData(bytes).AsSpan().SequenceEqual(SHA256.HashData(File.ReadAllBytes(target)))) continue;
+                    Directory.CreateDirectory(Path.GetDirectoryName(target));
+                    File.WriteAllBytes(target, bytes);
+                    changed.Add(rel.Replace('\\', '/'));
+                }
+                break;
+            }
+            catch (IOException) when (attempt < 5) { Thread.Sleep(30); changed.Clear(); seen.Clear(); } // the editor is still writing
+        }
+        if (Directory.Exists(mirror))
+            foreach (var file in Directory.EnumerateFiles(mirror, "*", SearchOption.AllDirectories))
+            {
+                string rel = Path.GetRelativePath(mirror, file);
+                if (seen.Contains(rel)) continue;
+                File.Delete(file);
+                changed.Add(rel.Replace('\\', '/') + " (deleted)");
+            }
+        return changed;
+    }
+
+    public void Report(bool ok, int generation, double loadMs, string error, IReadOnlyList<string> changed)
+    {
+        status.Ok = ok; status.Error = error; status.LoadMs = loadMs; status.Changed = [.. changed]; status.Generation = generation;
+        if (ok) { status.Reloads++; pendingFrame = true; status.SaveToFrameMs = 0; }
+        else { status.FailedReloads++; Write(); }
+    }
+
+    /// <summary>After each frame: the first frame of a reloaded page completes the save-to-frame time.</summary>
+    public void Presented(Stopwatch clock, long frame, int generation)
+    {
+        status.Frame = frame;
+        if (!pendingFrame) return;
+        pendingFrame = false;
+        status.SaveToFrameMs = (DateTime.UtcNow - pendingSaveUtc).TotalMilliseconds;
+        Console.WriteLine($"JS_GAME_SAVE_TO_FRAME {status.SaveToFrameMs:F0} ms (generation {generation})");
+        Write();
+    }
+
+    /// <summary>dev-game.ps1 stop: gameDir/.cache/js-dev/stop.request.</summary>
+    public bool StopRequested() => File.Exists(Path.Combine(control, "stop.request"));
+
+    public JsDevCapture TakeCapture()
+    {
+        foreach (var req in Directory.EnumerateFiles(control, "capture-*.request"))
+        {
+            string id = Path.GetFileNameWithoutExtension(req)["capture-".Length..];
+            string png;
+            try { png = File.ReadAllText(req).Trim(); File.Delete(req); } catch (IOException) { continue; }
+            return new JsDevCapture(id, png);
+        }
+        return null;
+    }
+
+    public void CaptureDone(JsDevCapture request, string error, long frame, int generation)
+    {
+        var o = new Dictionary<string, object> { ["png"] = request.Png, ["ok"] = error == null, ["error"] = error, ["frame"] = frame, ["generation"] = generation, ["pageOk"] = status.Ok, ["pageError"] = status.Error };
+        string path = Path.Combine(control, "capture-" + request.Id + ".done");
+        File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(o, JsGameJson.Default.DictionaryStringObject));
+        File.Move(path + ".tmp", path, true);
+    }
+
+    /// <summary>Product mirror paths in messages back to the game's source paths.</summary>
+    public string SourcePaths(string text)
+    {
+        if (text == null) return null;
+        string mirrorUrl = new Uri(mirror + Path.DirectorySeparatorChar).AbsoluteUri, sourceUrl = new Uri(source + Path.DirectorySeparatorChar).AbsoluteUri;
+        return text.Replace(mirrorUrl, sourceUrl, StringComparison.OrdinalIgnoreCase).Replace(mirror, source, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void Write()
+    {
+        status.Utc = DateTime.UtcNow.ToString("O");
+        string path = Path.Combine(control, "status.json");
+        File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(status, JsGameJson.Default.JsDevStatus));
+        File.Move(path + ".tmp", path, true);
+    }
+
+    public void Dispose()
+    {
+        watcher.Dispose();
+        try { File.Delete(Path.Combine(control, "status.json")); File.Delete(Path.Combine(control, "stop.request")); } catch { }
+    }
+}

@@ -1,0 +1,112 @@
+// Engine.Js.Game (J9a): a game's page on the engine. C# sets __gameConfig {html, url, width, height, devicePixelRatio,
+// realTime}. The HTML becomes the DOM tree of page.js; its <script type="module" src> is imported with Node's resolver,
+// so a bare 'three' comes from the game's node_modules (the SDK's r174 copy when the game has none).
+import {page} from './page.js';
+import {environment} from './gl.js';
+import {png} from './png.js';
+const host = globalThis.__host;
+const info = JSON.parse(host.info());
+const cfg = JSON.parse(globalThis.__gameConfig);
+const zlib = process.getBuiltinModule('node:zlib'), fs = process.getBuiltinModule('node:fs'), url = process.getBuiltinModule('node:url');
+const path = process.getBuiltinModule('node:path');
+
+// The page's console and errors go to C# (takeLogs) as well as stdout.
+const logs = [];
+let errors = 0;
+const text = a => a.map(v => typeof v === 'string' ? v : (v && v.stack) || String(v)).join(' ');
+for (const level of ['log', 'info', 'warn', 'error', 'debug']) {
+  // C# prints these (dev: with the game's source paths), after load and after each frame.
+  console[level] = (...a) => { if (level === 'error') errors++; logs.push({level, text: text(a)}); };
+}
+// Like a browser, an exception in one animation frame callback or event listener is reported and the others still run.
+globalThis.__pageError = e => { errors++; logs.push({level: 'error', text: 'Uncaught ' + ((e && e.stack) || String(e))}); };
+globalThis.reportError = globalThis.__pageError;
+process.on?.('unhandledRejection', e => globalThis.__pageError(e));
+
+let env = null;
+const pg = page({html: cfg.html, url: cfg.url, width: cfg.width, height: cfg.height, devicePixelRatio: cfg.devicePixelRatio ?? 1, makeGl(canvas, attrs) {
+  if (env) throw Error('a second WebGL2 canvas is not in the Engine.Js browser surface');
+  env = environment({host, ring: globalThis.__ring, partWords: globalThis.__partWords, info, width: canvas.width, height: canvas.height, canvas});
+  env.attributes = attrs || {};
+  return env.gl;
+}});
+globalThis.__dom = pg;
+globalThis.takeLogs = () => JSON.stringify(logs.splice(0));
+globalThis.errorCount = () => errors;
+globalThis.frame = (t, frame, base) => {
+  if (!env) { pg.runAnimationFrame(cfg.realTime ? performance.now() : t); return base; }
+  env.begin(base);
+  pg.runAnimationFrame(cfg.realTime ? performance.now() : t);
+  return env.endFrame();
+};
+// readPixels of the page's WebGL2 canvas through the command ring, written as a PNG.
+globalThis.capture = (file, base) => {
+  if (!env) throw Error('JS_GAME_NO_WEBGL2_CANVAS: the page made no WebGL2 canvas to capture');
+  env.begin(base);
+  const w = env.gl.drawingBufferWidth, h = env.gl.drawingBufferHeight, px = new Uint8Array(w * h * 4);
+  env.gl.readPixels(0, 0, w, h, env.gl.RGBA, env.gl.UNSIGNED_BYTE, px);
+  fs.mkdirSync(path.dirname(file), {recursive: true});
+  fs.writeFileSync(file, png(px, w, h, zlib));
+  return env.endFrame();
+};
+globalThis.evaluate = src => JSON.stringify((0, eval)(src)) ?? 'undefined';
+let three = null;
+globalThis.finish = () => JSON.stringify({node: process.version, three, unknown: env ? env.unknown() : [], ext: env ? env.stats() : {},
+  canvas: env ? [env.gl.drawingBufferWidth, env.gl.drawingBufferHeight] : null, pageNotes: pg.notes(), title: document.title, errors});
+
+// The entry: the page's module scripts with src, in document order. Inline and classic scripts are not run.
+const scripts = document.getElementsByTagName('script');
+const entries = [];
+for (const s of scripts) {
+  const type = (s.getAttribute('type') || '').trim().toLowerCase();
+  if (type === 'module' && s.hasAttribute('src')) entries.push(new URL(s.getAttribute('src'), cfg.url).href);
+  else if (type === 'importmap') throw Error('JS_GAME_IMPORTMAP: <script type="importmap"> is not read; bare imports resolve from node_modules (Node)');
+  else if (type === 'module') throw Error('JS_GAME_INLINE_MODULE: an inline <script type="module"> is not run; move it into a file with src');
+  else if (s.hasAttribute('src') || s.textContent.trim()) throw Error('JS_GAME_CLASSIC_SCRIPT: only <script type="module" src="..."> is run (found ' + (s.getAttribute('src') || 'an inline classic script') + ')');
+}
+if (!entries.length) throw Error('JS_GAME_NO_ENTRY: ' + cfg.url + ' has no <script type="module" src="...">');
+try { for (const e of entries) await import(e); }
+catch (e) { throw located(e); }
+
+// Node reports a module's syntax error without its file and line: find them by parsing the page's .js files as
+// scripts (import/export lines blanked, the body inside an async function so top-level await parses).
+function located(e) {
+  if (!(e instanceof SyntaxError) || /\.m?js:\d+/.test(String(e.stack))) return e;
+  const vm = process.getBuiltinModule('node:vm');
+  const dir = path.dirname(url.fileURLToPath(cfg.url));
+  const files = fs.readdirSync(dir, {recursive: true}).filter(f => /\.m?js$/.test(f) && !/node_modules/.test(f));
+  for (const f of files) {
+    const file = path.join(dir, f);
+    const code = fs.readFileSync(file, 'utf8')
+      .replace(/^\s*import\s+[^;'"]*?(['"][^'"]+['"])\s*;?/gm, m => m.replace(/[^\n]/g, ' '))
+      .replace(/^\s*export\s+default\s+/gm, m => ' '.repeat(m.length - 5) + 'void ')
+      .replace(/^\s*export\s+(?=(const|let|var|function|class|async)\b)/gm, m => ' '.repeat(m.length))
+      .replace(/^\s*export\s*\{[^}]*\}\s*(from\s*['"][^'"]+['"])?\s*;?/gm, m => m.replace(/[^\n]/g, ' '));
+    try { new vm.Script('(async function () {' + code + '\n})', {filename: url.pathToFileURL(file).href}); }
+    catch (s) {
+      if (!(s instanceof SyntaxError)) continue;
+      const where = String(s.stack).split('\n').slice(0, 3).join('\n');
+      const err = new SyntaxError(e.message + '\n' + where);
+      err.stack = 'SyntaxError: ' + e.message + '\n    at ' + where.split('\n')[0] + '\n' + where.split('\n').slice(1).join('\n');
+      return err;
+    }
+  }
+  return e;
+}
+
+// The three.js the page resolved (the same module instance when the page imported 'three'): log its revision.
+const threeDir = (() => {
+  for (let d = path.dirname(url.fileURLToPath(entries[0])); ; d = path.dirname(d)) {
+    const p = path.join(d, 'node_modules', 'three', 'package.json');
+    if (fs.existsSync(p)) return path.dirname(p);
+    if (path.dirname(d) === d) return null;
+  }
+})();
+if (threeDir) {
+  const pkg = JSON.parse(fs.readFileSync(path.join(threeDir, 'package.json'), 'utf8'));
+  const build = path.join(threeDir, 'build', 'three.module.js');
+  let revision = null;
+  if (fs.existsSync(build)) { try { revision = (await import(url.pathToFileURL(build).href)).REVISION; } catch { } }
+  three = {version: pkg.version, revision, path: threeDir};
+  console.log(`[engine] three.js r${revision ?? '?'} (${pkg.version}) from ${threeDir}` + (revision === '174' ? '' : ' (not checked: the engine checks r174)'));
+}

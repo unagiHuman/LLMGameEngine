@@ -70,6 +70,7 @@ export class Element extends Target {
   get firstChild() { return this.childNodes[0] || null; }
   get parentElement() { return this.parentNode instanceof Element ? this.parentNode : null; }
   get isConnected() { let n = this; while (n.parentNode) n = n.parentNode; return n === this.ownerDocument; }
+  getRootNode() { let n = this; while (n.parentNode) n = n.parentNode; return n; }
   append(...nodes) { for (const n of nodes) this.appendChild(typeof n === 'string' ? new Text(n) : n); }
   appendChild(n) { if (n.parentNode) n.parentNode.removeChild(n); n.parentNode = this; this.childNodes.push(n); return n; }
   insertBefore(n, ref) { if (!ref) return this.appendChild(n); if (n.parentNode) n.parentNode.removeChild(n); n.parentNode = this; this.childNodes.splice(this.childNodes.indexOf(ref), 0, n); return n; }
@@ -316,6 +317,10 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
     notes: () => [...document._notes],
     dispatch: (type, target, json) => dispatch(type, target, json ? JSON.parse(json) : {}),
     resize(w, h, dpr) { cssW = w; cssH = h; if (dpr !== undefined) win.devicePixelRatio = dpr; document._dispatch(document.makeEvent('resize', {}), winTarget); },
-    runAnimationFrame(t) { const list = [...rafs.values()]; rafs = new Map(); for (const fn of list) fn(t); },
+    // With globalThis.__pageError (Engine.Js.Game), an exception in one callback is reported and the others still run.
+    runAnimationFrame(t) {
+      const list = [...rafs.values()]; rafs = new Map();
+      for (const fn of list) { if (!globalThis.__pageError) fn(t); else try { fn(t); } catch (e) { globalThis.__pageError(e); } }
+    },
   };
 }
