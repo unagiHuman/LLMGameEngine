@@ -6,6 +6,8 @@ internal struct SoftStoredPoint
     internal uint Feature;
     internal float NormalImpulse;
     internal SoftVector3 FrictionImpulse;   // world space, projected onto the new tangents
+    internal byte HasAnchor;                // 1: the point stuck last tick; the anchors below hold
+    internal SoftVector3 AnchorA, AnchorB;  // friction anchor in the body spaces of A and B
 }
 
 /// <summary>

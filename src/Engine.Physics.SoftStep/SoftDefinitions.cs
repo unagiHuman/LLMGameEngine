@@ -70,7 +70,7 @@ public enum SoftSimdMode
 
 /// <summary>
 /// World settings. All of them are saved; a loaded world continues with the saved values.
-/// Defaults: 64 Hz, 4 substeps, contact 30 Hz / damping ratio 10, push-out at most 3 m/s.
+/// Defaults: 64 Hz, 4 substeps, contact 45 Hz / damping ratio 10, push-out at most 3 m/s.
 /// </summary>
 public sealed record SoftWorldSettings
 {
@@ -81,7 +81,7 @@ public sealed record SoftWorldSettings
     /// <summary>Substeps per tick (1..16).</summary>
     public int Substeps { get; init; } = 4;
     /// <summary>Contact stiffness in Hz (capped at a quarter of the substep rate).</summary>
-    public float ContactHertz { get; init; } = 30f;
+    public float ContactHertz { get; init; } = 45f;
     /// <summary>Contact damping ratio.</summary>
     public float ContactDampingRatio { get; init; } = 10f;
     /// <summary>Largest push-out speed for penetration in m/s.</summary>
@@ -101,11 +101,12 @@ public sealed record SoftWorldSettings
     /// <summary>Half size of the world cube; positions outside are clamped and counted, m.</summary>
     public float WorldHalfExtent { get; init; } = 16384f;
     /// <summary>
-    /// Mid-tick contact refresh: a pair whose rotation sweeps more than this per tick
-    /// ((|ωA| rA + |ωB| rB) dt, bounding radii) gets a new manifold after each substep but the
-    /// last. 0 refreshes every pair; a large value turns the refresh off. m.
+    /// Mid-tick contact refresh: a pair whose relative motion per tick
+    /// ((|vB - vA| + |ωA| rA + |ωB| rB) dt, bounding radii) exceeds this gets a new manifold
+    /// from the current poses after every substep. 0 refreshes every pair; a large value
+    /// turns the refresh off. m.
     /// </summary>
-    public float RotationRefreshDistance { get; init; } = 0.02f;
+    public float ContactRefreshDistance { get; init; } = 0.04f;
 }
 
 /// <summary>An author input or save the SoftStep world rejected. <see cref="Code"/> starts with SOFT_.</summary>

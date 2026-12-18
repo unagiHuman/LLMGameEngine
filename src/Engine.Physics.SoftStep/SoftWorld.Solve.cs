@@ -76,6 +76,37 @@ public sealed partial class SoftWorld
     // One Gauss-Seidel pass over every manifold: normal rows first, then friction.
     // useBias: soft push-out of penetration; without it (relax) only the speculative
     // gap closing remains, which removes the push-out velocity.
+    // Mean-anchor pass of one manifold (rigid rows only). An impulse P at the mean anchor
+    // equals P/n at every point (same force and torque), so it is added to every point's
+    // accumulator. A flat face that lands or rests evenly is then stopped as a whole
+    // before the point rows, which only correct the differences; a single sequential pass
+    // over the points would leave a spin from the order of the points.
+    private void CentroidRow(ref SoftSolverManifold m, float[] vx, float[] vy, float[] vz, float[] wx, float[] wy, float[] wz, float[] im, float target)
+    {
+        int a = m.A, bb = m.B;
+        float dvx = (vx[bb] + (wy[bb] * m.CBz - wz[bb] * m.CBy)) - (vx[a] + (wy[a] * m.CAz - wz[a] * m.CAy));
+        float dvy = (vy[bb] + (wz[bb] * m.CBx - wx[bb] * m.CBz)) - (vy[a] + (wz[a] * m.CAx - wx[a] * m.CAz));
+        float dvz = (vz[bb] + (wx[bb] * m.CBy - wy[bb] * m.CBx)) - (vz[a] + (wx[a] * m.CAy - wy[a] * m.CAx));
+        float vn = dvx * m.Nx + dvy * m.Ny + dvz * m.Nz;
+        float per = -m.CentroidMass * (vn - target) / m.Count;
+        int end = m.First + m.Count;
+        if (per < 0f)
+        {
+            float least = float.MaxValue;
+            for (int k = m.First; k < end; k++) least = SoftMath.Min(least, points[k].NormalImpulse);
+            per = SoftMath.Max(per, -least);
+        }
+        if (per == 0f) return;
+        for (int k = m.First; k < end; k++)
+        {
+            ref SoftSolverPoint p = ref points[k];
+            p.NormalImpulse = p.NormalImpulse + per;
+            p.MaxNormalImpulse = SoftMath.Max(p.MaxNormalImpulse, per);
+        }
+        float total = per * m.Count;
+        ApplyPair(vx, vy, vz, wx, wy, wz, im, a, bb, m.CAx, m.CAy, m.CAz, m.CBx, m.CBy, m.CBz, m.Nx * total, m.Ny * total, m.Nz * total);
+    }
+
     private void Solve(SoftBodyColumns b, float h, bool useBias)
     {
         var f = b.F;
@@ -90,10 +121,21 @@ public sealed partial class SoftWorld
             int a = m.A, bb = m.B;
             float nx = m.Nx, ny = m.Ny, nz = m.Nz;
             int end = m.First + m.Count;
+            // The depth is constant within a pass (positions move only between passes).
+            float gap = 0f; bool rigid = true;
+            for (int k = m.First; k < end; k++)
+            {
+                float s = Separation(m, points[k]);
+                points[k].CurrentSeparation = s;
+                if (s > 0f) gap += s;
+                else if (useBias) rigid = false;
+            }
+            // Rigid rows only: the relax pass, or every point still apart (speculative).
+            if (rigid && m.Count >= 2) CentroidRow(ref m, vx, vy, vz, wx, wy, wz, im, -gap * invH / m.Count);
             for (int k = m.First; k < end; k++)
             {
                 ref SoftSolverPoint p = ref points[k];
-                float s = Separation(m, p);
+                float s = p.CurrentSeparation;
                 float bias, massScale, impulseScale;
                 if (s > 0f) { bias = s * invH; massScale = 1f; impulseScale = 0f; }
                 else if (useBias)
@@ -124,8 +166,31 @@ public sealed partial class SoftWorld
                 float dvz = (vz[bb] + (wx[bb] * p.RBy - wy[bb] * p.RBx)) - (vz[a] + (wx[a] * p.RAy - wy[a] * p.RAx));
                 float vt1 = dvx * m.T1x + dvy * m.T1y + dvz * m.T1z;
                 float vt2 = dvx * m.T2x + dvy * m.T2y + dvz * m.T2z;
-                float n1 = p.TangentImpulse1 - p.TangentMass1 * vt1;
-                float n2 = p.TangentImpulse2 - p.TangentMass2 * vt2;
+                float n1, n2;
+                if (useBias && m.Anchored != 0)
+                {
+                    // Static friction at position level: the two body-fixed copies of the
+                    // anchor are pulled together like the soft normal row (tangent part only).
+                    var sc = scratch;
+                    float ax = sc.R00[a] * p.FAx + sc.R01[a] * p.FAy + sc.R02[a] * p.FAz;
+                    float ay = sc.R10[a] * p.FAx + sc.R11[a] * p.FAy + sc.R12[a] * p.FAz;
+                    float az = sc.R20[a] * p.FAx + sc.R21[a] * p.FAy + sc.R22[a] * p.FAz;
+                    float bx = sc.R00[bb] * p.FBx + sc.R01[bb] * p.FBy + sc.R02[bb] * p.FBz;
+                    float by = sc.R10[bb] * p.FBx + sc.R11[bb] * p.FBy + sc.R12[bb] * p.FBz;
+                    float bz = sc.R20[bb] * p.FBx + sc.R21[bb] * p.FBy + sc.R22[bb] * p.FBz;
+                    float ex = (m.BaseX + (sc.Dx[bb] - sc.Dx[a])) + (bx - ax);
+                    float ey = (m.BaseY + (sc.Dy[bb] - sc.Dy[a])) + (by - ay);
+                    float ez = (m.BaseZ + (sc.Dz[bb] - sc.Dz[a])) + (bz - az);
+                    float b1 = SoftMath.Max(SoftMath.Min(m.BiasRate * (ex * m.T1x + ey * m.T1y + ez * m.T1z), maxPush), -maxPush);
+                    float b2 = SoftMath.Max(SoftMath.Min(m.BiasRate * (ex * m.T2x + ey * m.T2y + ez * m.T2z), maxPush), -maxPush);
+                    n1 = p.TangentImpulse1 - p.TangentMass1 * m.MassScale * (vt1 + b1) - m.ImpulseScale * p.TangentImpulse1;
+                    n2 = p.TangentImpulse2 - p.TangentMass2 * m.MassScale * (vt2 + b2) - m.ImpulseScale * p.TangentImpulse2;
+                }
+                else
+                {
+                    n1 = p.TangentImpulse1 - p.TangentMass1 * vt1;
+                    n2 = p.TangentImpulse2 - p.TangentMass2 * vt2;
+                }
                 float limit = mu * p.NormalImpulse;
                 float l2 = n1 * n1 + n2 * n2;
                 if (l2 > limit * limit)
@@ -133,6 +198,7 @@ public sealed partial class SoftWorld
                     float scale = l2 > 0f ? limit / SoftMath.Sqrt(l2) : 0f;
                     n1 = n1 * scale;
                     n2 = n2 * scale;
+                    if (!useBias) p.Slipped = 1;
                 }
                 float d1 = n1 - p.TangentImpulse1, d2 = n2 - p.TangentImpulse2;
                 p.TangentImpulse1 = n1;
@@ -156,6 +222,17 @@ public sealed partial class SoftWorld
             float e = m.Restitution;
             if (!(e > 0f)) continue;
             int a = m.A, bb = m.B;
+            if (m.Count >= 2)
+            {
+                bool all = true; float rel = 0f;
+                for (int k = m.First, end = m.First + m.Count; k < end; k++)
+                {
+                    ref SoftSolverPoint p = ref points[k];
+                    if (!(p.RelativeVelocity < -threshold) || !(p.MaxNormalImpulse > 0f)) { all = false; break; }
+                    rel += p.RelativeVelocity;
+                }
+                if (all) CentroidRow(ref m, vx, vy, vz, wx, wy, wz, im, -e * rel / m.Count);
+            }
             for (int k = m.First, end = m.First + m.Count; k < end; k++)
             {
                 ref SoftSolverPoint p = ref points[k];
@@ -190,6 +267,10 @@ public sealed partial class SoftWorld
                     m.T1x * p.TangentImpulse1 + m.T2x * p.TangentImpulse2,
                     m.T1y * p.TangentImpulse1 + m.T2y * p.TangentImpulse2,
                     m.T1z * p.TangentImpulse1 + m.T2z * p.TangentImpulse2);
+                // A point that slid (or carries no load) takes a new anchor next tick.
+                s.HasAnchor = (byte)(m.Anchored != 0 && p.Slipped == 0 && p.NormalImpulse > 0f ? 1 : 0);
+                s.AnchorA = new(p.FAx, p.FAy, p.FAz);
+                s.AnchorB = new(p.FBx, p.FBy, p.FBz);
             }
         }
     }

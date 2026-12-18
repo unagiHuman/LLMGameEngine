@@ -33,6 +33,9 @@ internal static class Program
                 "origin" => Origin.Run(args),
                 "energy" => Energy.Run(args),
                 "drift" => Drift.Run(args),
+                "warm" => WarmLoss.Run(args),
+                "lean" => Lean.Run(args),
+                "erise" => EnergyRise.Run(args),
                 _ => Usage(),
             };
         }
@@ -267,6 +270,135 @@ internal static class Drift
             }
             var wp = world.GetPose(worst).Position; var wv = world.GetVelocity(worst);
             Console.WriteLine($"t{t} maxShift {shift:F5} (body {worst} level {scene.Bodies[worst].Level} x {wp.X:F4} vx {wv.Linear.X:F5}) maxDrop {drop:F5} maxTilt {tilt:F3} pen {world.LastStatistics.MaxPenetration:F4}");
+        }
+        return 0;
+    }
+}
+
+internal static class WarmLoss
+{
+    // soft-probe warm <scene> <from> <to>: pairs whose feature ids change between ticks
+    // (their points lose the warm start).
+    internal static int Run(string[] args)
+    {
+        var c = System.Globalization.CultureInfo.InvariantCulture;
+        var scene = Scene.Create(args[1]);
+        int from = int.Parse(args[2], c), to = int.Parse(args[3], c);
+        var world = scene.CreateWorld();
+        Dictionary<ulong, SoftContactPoint[]>? prev = null;
+        var counts = new Dictionary<string, int>();
+        for (int t = 1; t <= to; t++)
+        {
+            scene.Births(world, t);
+            world.Step();
+            var now = world.ContactDiagnostics().GroupBy(p => ((ulong)p.BodyA << 32) | p.BodyB).ToDictionary(g => g.Key, g => g.ToArray());
+            if (t > from && prev is not null)
+                foreach (var (key, pts) in now)
+                {
+                    if (!prev.TryGetValue(key, out var old)) continue;
+                    var a = string.Join(' ', old.Select(p => p.Feature.ToString("x8")));
+                    var b = string.Join(' ', pts.Select(p => p.Feature.ToString("x8")));
+                    if (a == b) continue;
+                    string kind = $"{old.Length}->{pts.Length} refB {(old[0].Feature >> 31)}->{(pts[0].Feature >> 31)} edge {((old[0].Feature >> 30) & 1)}->{((pts[0].Feature >> 30) & 1)}";
+                    counts[kind] = counts.GetValueOrDefault(kind) + 1;
+                    if (t <= from + 3)
+                        Console.WriteLine($"t{t} {key >> 32}/{key & 0xFFFFFFFF} [{a}] -> [{b}] n ({pts[0].Normal.X:F3},{pts[0].Normal.Y:F3},{pts[0].Normal.Z:F3}) sep {string.Join(' ', pts.Select(p => p.Separation.ToString("F4", c)))}");
+                }
+            prev = now;
+        }
+        foreach (var (k, v) in counts.OrderByDescending(x => x.Value)) Console.WriteLine($"{v,6} {k}");
+        return 0;
+    }
+}
+
+internal static class Lean
+{
+    // soft-probe lean <scene> [--ticks n]: at the end, the boxes leaning over 20 degrees by
+    // what holds them (floor only / other boxes), and the moving bodies.
+    internal static int Run(string[] args)
+    {
+        var c = System.Globalization.CultureInfo.InvariantCulture;
+        var scene = Scene.Create(args[1]);
+        int ticks = int.Parse(Program.Option(args, "--ticks") ?? "600", c);
+        var world = scene.CreateWorld();
+        for (int t = 1; t <= ticks; t++) { scene.Births(world, t); world.Step(); }
+        var contacts = world.ContactDiagnostics().Where(p => p.Separation <= 0.01f).ToArray();
+        var touch = new Dictionary<uint, HashSet<uint>>();
+        foreach (var p in contacts)
+        {
+            (touch.TryGetValue(p.BodyA, out var sa) ? sa : touch[p.BodyA] = new()).Add(p.BodyB);
+            (touch.TryGetValue(p.BodyB, out var sb) ? sb : touch[p.BodyB] = new()).Add(p.BodyA);
+        }
+        int floorOnly = 0, withBoxes = 0, none = 0, moving = 0, movingLean = 0;
+        var heights = new int[6];
+        var lines = new List<string>();
+        foreach (uint id in world.BodyIds())
+        {
+            var pose = world.GetPose(id); var v = world.GetVelocity(id);
+            var r = SoftMatrix3.FromRotation(pose.Rotation);
+            double up = Math.Max(Math.Abs(r.M10), Math.Max(Math.Abs(r.M11), Math.Abs(r.M12)));
+            double deg = Math.Acos(Math.Min(1.0, up)) * 180.0 / Math.PI;
+            double speed = Math.Sqrt(v.Linear.X * v.Linear.X + v.Linear.Y * v.Linear.Y + v.Linear.Z * v.Linear.Z);
+            double spin = Math.Sqrt(v.Angular.X * v.Angular.X + v.Angular.Y * v.Angular.Y + v.Angular.Z * v.Angular.Z);
+            bool isMoving = speed > 0.05 || spin > 0.25;
+            if (isMoving) { moving++; if (lines.Count < 12) lines.Add($"  moving id {id} tilt {deg:F1} y {pose.Position.Y - scene.FloorY:F3} v ({v.Linear.X:F3},{v.Linear.Y:F3},{v.Linear.Z:F3}) w {spin:F2} touching [{string.Join(',', touch.GetValueOrDefault(id) ?? new HashSet<uint>())}]"); }
+            if (deg <= 20) continue;
+            if (isMoving) movingLean++;
+            var set = touch.GetValueOrDefault(id) ?? new HashSet<uint>();
+            bool floor = set.Contains(2u) || set.Contains(1u);
+            int boxes = set.Count(x => x > 2);
+            if (boxes > 0) withBoxes++; else if (floor) floorOnly++; else none++;
+            int level = (int)Math.Clamp((pose.Position.Y - scene.FloorY) / 0.4, 0, 5);
+            heights[level]++;
+            if (boxes == 0 && lines.Count < 12)
+                lines.Add($"  id {id} tilt {deg:F1} y {pose.Position.Y - scene.FloorY:F3} v {speed:F3} w {spin:F2} touching [{string.Join(',', set)}]");
+        }
+        Console.WriteLine($"lean>20: held by boxes {withBoxes}, floor only {floorOnly}, no contact {none}; moving bodies {moving} (leaning {movingLean}); lean by centre height /0.4 m: {string.Join(' ', heights)}");
+        foreach (var l in lines) Console.WriteLine(l);
+        return 0;
+    }
+}
+
+internal static class EnergyRise
+{
+    // soft-probe erise <scene> <tick>: per-body energy change in that tick (largest gains)
+    // with the body's contacts after the tick.
+    internal static int Run(string[] args)
+    {
+        var c = System.Globalization.CultureInfo.InvariantCulture;
+        var scene = Scene.Create(args[1]);
+        int at = int.Parse(args[2], c);
+        var world = scene.CreateWorld();
+        float g = -scene.Gravity;
+        Dictionary<uint, (double E, SoftVector3 V, SoftVector3 W, float Y)> Snap()
+        {
+            var d = new Dictionary<uint, (double, SoftVector3, SoftVector3, float)>();
+            foreach (uint id in world.BodyIds())
+            {
+                var b = scene.Bodies[id];
+                if (b.Static) continue;
+                var p = world.GetPose(id); var v = world.GetVelocity(id);
+                double e = 0.5 * b.Mass * ((double)v.Linear.X * v.Linear.X + (double)v.Linear.Y * v.Linear.Y + (double)v.Linear.Z * v.Linear.Z)
+                    + 0.5 * b.Inertia * ((double)v.Angular.X * v.Angular.X + (double)v.Angular.Y * v.Angular.Y + (double)v.Angular.Z * v.Angular.Z)
+                    + b.Mass * g * ((double)p.Position.Y - scene.FloorY);
+                d[id] = (e, v.Linear, v.Angular, p.Position.Y);
+            }
+            return d;
+        }
+        for (int t = 1; t < at; t++) { scene.Births(world, t); world.Step(); }
+        scene.Births(world, at);
+        var before = Snap();
+        var st = world.Step();
+        var after = Snap();
+        double total = after.Sum(x => x.Value.E) - before.Sum(x => x.Value.E);
+        Console.WriteLine($"tick {at}: total change {total:F5} J, refreshed pairs {st.RefreshedPairCount}, points {st.PointCount}");
+        var cs = world.ContactDiagnostics();
+        foreach (var (id, a) in after.OrderByDescending(x => x.Value.E - before[x.Key].E).Take(4))
+        {
+            var b = before[id];
+            Console.WriteLine($" body {id} dE {a.E - b.E:F5} v ({b.V.X:F3},{b.V.Y:F3},{b.V.Z:F3})->({a.V.X:F3},{a.V.Y:F3},{a.V.Z:F3}) w ({b.W.X:F2},{b.W.Y:F2},{b.W.Z:F2})->({a.W.X:F2},{a.W.Y:F2},{a.W.Z:F2}) y {b.Y:F4}->{a.Y:F4}");
+            foreach (var p in cs.Where(p => p.BodyA == id || p.BodyB == id))
+                Console.WriteLine($"    pair {p.BodyA}/{p.BodyB} f {p.Feature:x8} sep {p.Separation:F4} s0 {p.InitialSeparation:F4} n ({p.Normal.X:F3},{p.Normal.Y:F3},{p.Normal.Z:F3}) λ {p.NormalImpulse:F4}");
         }
         return 0;
     }

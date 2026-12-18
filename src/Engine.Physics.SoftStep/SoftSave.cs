@@ -33,7 +33,7 @@ public sealed partial class SoftWorld
         var c = contacts;
         int points = c.TotalPoints();
         int size = 8 + 32 + 16 * 4 + 8 + 4 + planes.Length * 28 + 4 + b.Count * (4 + 2 + SoftBodyColumns.FloatColumns * 4)
-            + 4 + c.Count * 9 + points * 20;
+            + 4 + c.Count * 9 + points * 45;
         var w = new Writer(new byte[size]);
         w.Bytes(SoftSave.Magic);
         w.Bytes(SoftSave.ContractFingerprint());
@@ -42,7 +42,7 @@ public sealed partial class SoftWorld
         w.I(s.TickRate); w.I(s.Substeps);
         w.F(s.ContactHertz); w.F(s.ContactDampingRatio); w.F(s.MaxPushOutSpeed); w.F(s.LinearSlop); w.F(s.SpeculativeDistance);
         w.F(s.AabbMargin); w.F(s.RestitutionThreshold); w.F(s.MaxLinearSpeed); w.F(s.MaxAngularSpeed); w.F(s.WorldHalfExtent);
-        w.F(s.RotationRefreshDistance);
+        w.F(s.ContactRefreshDistance);
         w.L(tick);
         w.I(planes.Length);
         foreach (var p in planes)
@@ -65,6 +65,8 @@ public sealed partial class SoftWorld
             {
                 ref readonly SoftStoredPoint sp = ref c.Points[k * 4 + q];
                 w.U(sp.Feature); w.F(sp.NormalImpulse); w.F(sp.FrictionImpulse.X); w.F(sp.FrictionImpulse.Y); w.F(sp.FrictionImpulse.Z);
+                w.B(sp.HasAnchor);
+                w.F(sp.AnchorA.X); w.F(sp.AnchorA.Y); w.F(sp.AnchorA.Z); w.F(sp.AnchorB.X); w.F(sp.AnchorB.Y); w.F(sp.AnchorB.Z);
             }
         }
         if (w.Position != size) throw new InvalidOperationException("SoftStep save size mismatch.");
@@ -100,7 +102,7 @@ public sealed partial class SoftWorld
             MaxLinearSpeed = r.F(),
             MaxAngularSpeed = r.F(),
             WorldHalfExtent = r.F(),
-            RotationRefreshDistance = r.F(),
+            ContactRefreshDistance = r.F(),
         };
         long tick = r.L();
         int planeCount = r.Count(28);
@@ -156,6 +158,10 @@ public sealed partial class SoftWorld
                 sp.Feature = r.U();
                 sp.NormalImpulse = r.F();
                 sp.FrictionImpulse = new(r.F(), r.F(), r.F());
+                sp.HasAnchor = r.B();
+                if (sp.HasAnchor > 1) throw new SoftPhysicsException("SOFT_SAVE_INVALID", "a friction anchor flag is not 0 or 1.");
+                sp.AnchorA = new(r.F(), r.F(), r.F());
+                sp.AnchorB = new(r.F(), r.F(), r.F());
             }
         }
         if (!r.AtEnd) throw new SoftPhysicsException("SOFT_SAVE_INVALID", "trailing bytes after the contact list.");

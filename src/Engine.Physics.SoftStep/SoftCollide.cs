@@ -45,10 +45,23 @@ internal static class SoftCollide
 {
     internal const uint FlagReferenceB = 1u << 31;
     internal const uint FlagEdge = 1u << 30;
+    /// <summary>A reference face kept from the last manifold yields only to one better by this much, m.</summary>
+    internal const float HoldTolerance = 0.002f;
+    /// <summary>
+    /// Incident vertices up to this far outside the reference face are kept as they are
+    /// (not cut): faces with coinciding edges (stacked boxes) keep the same points and ids
+    /// while the edges move across each other by rounding, m.
+    /// </summary>
+    internal const float ClipSkin = 0.005f;
 
     // ---------- box / box ----------
 
-    internal static void BoxBox(in SoftShapeInfo a, in SoftShapeInfo b, float margin, ref SoftManifoldOut m)
+    /// <summary>
+    /// <paramref name="prefer"/>: the reference face of the pair in the last manifold (0 A, 1 B,
+    /// -1 none). The other face takes over only when it is better by <see cref="HoldTolerance"/>,
+    /// so nearly parallel faces do not swap every tick (that would change every feature id).
+    /// </summary>
+    internal static void BoxBox(in SoftShapeInfo a, in SoftShapeInfo b, float margin, ref SoftManifoldOut m, int prefer = -1)
     {
         m.Count = 0;
         SoftVector3 d = b.Center - a.Center;
@@ -101,7 +114,12 @@ internal static class SoftCollide
         }
 
         const float FaceTolerance = 0.0005f, EdgeTolerance = 0.005f;
-        bool referenceB = bestB > bestA + FaceTolerance;
+        bool referenceB = prefer switch
+        {
+            1 => !(bestA > bestB + HoldTolerance),
+            0 => bestB > bestA + HoldTolerance,
+            _ => bestB > bestA + FaceTolerance,
+        };
         float bestFace = referenceB ? bestB : bestA;
         bool edgeFirst = bestE > bestFace + EdgeTolerance;
         bool hasEdge = bestE > -3.4e38f;
@@ -116,7 +134,7 @@ internal static class SoftCollide
         if (m.Count == 0) SupportPoint(a, b, referenceB, referenceB ? axisB : axisA, bestFace, ref m);
         // The largest axis separation bounds the true distance from below: no point may
         // claim a deeper penetration (fallback manifolds measure along other axes).
-        float bound = SoftMath.Max(bestFace, bestE);
+        float bound = SoftMath.Max(SoftMath.Max(bestA, bestB), bestE);
         for (int k = 0; k < m.Count; k++) m.Separation[k] = SoftMath.Max(m.Separation[k], bound);
         if (m.Count > 4) Reduce(ref m);
     }
@@ -223,6 +241,7 @@ internal static class SoftCollide
         float e1 = r.Extent[i1], e2 = r.Extent[i2];
         float c1 = SoftVector3.Dot(s1, r.Center), c2 = SoftVector3.Dot(s2, r.Center);
         // Side planes: dot(s, x) <= c + e and -dot(s, x) <= -c + e.
+        e1 += ClipSkin; e2 += ClipSkin;
         Clip(ref poly, ref next, s1, c1 + e1, 0); poly = next;
         Clip(ref poly, ref next, -s1, -c1 + e1, 1); poly = next;
         Clip(ref poly, ref next, s2, c2 + e2, 2); poly = next;

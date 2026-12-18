@@ -94,7 +94,7 @@ public sealed partial class SoftWorld
             && Positive(s.ContactHertz) && Positive(s.ContactDampingRatio) && Positive(s.MaxPushOutSpeed)
             && NonNegative(s.LinearSlop) && NonNegative(s.SpeculativeDistance) && NonNegative(s.AabbMargin)
             && NonNegative(s.RestitutionThreshold) && Positive(s.MaxLinearSpeed) && Positive(s.MaxAngularSpeed)
-            && Positive(s.WorldHalfExtent) && s.WorldHalfExtent <= 1e6f && NonNegative(s.RotationRefreshDistance);
+            && Positive(s.WorldHalfExtent) && s.WorldHalfExtent <= 1e6f && NonNegative(s.ContactRefreshDistance);
         if (!ok) throw new SoftPhysicsException("SOFT_SETTINGS_RANGE", "world settings must be finite, rates 1..1024 Hz, substeps 1..16, and the limits positive.");
         static bool Positive(float x) => SoftMath.IsFinite(x) && x > 0f;
         static bool NonNegative(float x) => SoftMath.IsFinite(x) && x >= 0f;

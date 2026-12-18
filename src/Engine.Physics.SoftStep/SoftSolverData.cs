@@ -12,6 +12,8 @@ internal struct SoftSolverManifold
     internal float NLx, NLy, NLz;       // normal in the reference body space (Reference 1, 2)
     internal float BaseX, BaseY, BaseZ; // xB - xA at the start of the tick (Reference 1, 2)
     internal int Pair;             // index in the new contact set
+    internal int Anchored;         // 1: friction holds the points at anchors (no sphere in the pair)
+    internal float CAx, CAy, CAz, CBx, CBy, CBz, CentroidMass;   // mean anchor of the points and its normal mass
 }
 
 /// <summary>One contact point prepared for the substeps of one tick (not saved).</summary>
@@ -24,6 +26,9 @@ internal struct SoftSolverPoint
     internal float NormalMass, TangentMass1, TangentMass2;
     internal float NormalImpulse, TangentImpulse1, TangentImpulse2;
     internal float MaxNormalImpulse, RelativeVelocity;
+    internal float CurrentSeparation;              // depth in the running pass
+    internal float FAx, FAy, FAz, FBx, FBy, FBz;   // friction anchors in the body spaces
+    internal int Slipped;                          // the friction reached the cone in a relax pass
     internal uint Feature;
 }
 
