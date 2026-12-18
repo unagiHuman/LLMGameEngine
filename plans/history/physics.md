@@ -2,6 +2,8 @@
 
 AGENTS.md から原文の段落を移動。日付の新しい順（同日は元の順）。原文の相対リンクは repository root 起点。過去の現在地・次・受入範囲は記録時点のもの。
 
+2026-12-18：[J11b 角速度の制限](../physics-angular-clamp-j11b-progress.md)。作者入力の検査、既存の上限と保存形式を維持し、速度解・積分後の角運動量を制限。既定の P1・P2 は 4 条件とも接触残差で停止。水平四点解と E2 の独立配置は 600 tick 完走。密集配置・64 Hz は未達。作業枝での確認のみ。
+
 2026-12-18：[J11 箱の接触と処理時間](../physics-boxes-contact-speed-j11-progress.md)。対称四点の同時解を明示選択で追加。水平 1,000／64 箱で 600 tick と保存復元を確認。初期回転ありは物理的に角速度上限を超え、拒否を維持。接触なし 3,640 箱の Step は約 236→104 ms。64 Hz 未達、枝内の確認のみ。
 
 2026-10-19：[2D Collider／Trigger／Character](plans/instant-game-physics2d-progress.md)を追加。既存v15と固定物理をXYへ接続し、Circle／Box／Capsule・平行移動床・世代handle／Query・Sprite同期・全保存を公開。Scene1DLLのみ4限定Build・各警告0error0、他14DLL同byte。両runtime各40条件・独立DLL例各180Present、jump／carry／wall・共通Trigger36件・保存復元・近遠／Camera移動、通常最終画像転送0・renderer1522/1522＋presenter23/23・handle9/9／Font2328/2328回収。保存12組・PNG11組同byte、旧Flipbook52もpassed。1Character／64Collider限定、dynamic2D・構造編集／厳密Boxcast面Normal・新SDK／Webは残す。次はTilemap・G4 SDK、49カテゴリを継続。
