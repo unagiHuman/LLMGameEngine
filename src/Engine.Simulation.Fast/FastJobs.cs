@@ -20,11 +20,13 @@ internal sealed class FastJobs : IDisposable
     public FastJobs(int threads)
     {
         Threads = threads;
+        _ = done.WaitHandle;
         workers = new Thread[threads - 1];
         go = new ManualResetEventSlim[threads - 1];
         for (int i = 0; i < workers.Length; i++)
         {
             go[i] = new ManualResetEventSlim(false);
+            _ = go[i].WaitHandle;   // the kernel event now, not lazily on the first wait that blocks (no allocation inside a tick)
             int index = i;
             workers[i] = new Thread(() => Loop(index)) { IsBackground = true, Name = "fast-ecs-" + (index + 1) };
             workers[i].Start();
