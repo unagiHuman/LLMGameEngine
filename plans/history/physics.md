@@ -2,6 +2,8 @@
 
 AGENTS.md から原文の段落を移動。日付の新しい順（同日は元の順）。原文の相対リンクは repository root 起点。過去の現在地・次・受入範囲は記録時点のもの。
 
+2026-12-18：[J11 箱の接触と処理時間](../physics-boxes-contact-speed-j11-progress.md)。対称四点の同時解を明示選択で追加。水平 1,000／64 箱で 600 tick と保存復元を確認。初期回転ありは物理的に角速度上限を超え、拒否を維持。接触なし 3,640 箱の Step は約 236→104 ms。64 Hz 未達、枝内の確認のみ。
+
 2026-10-19：[2D Collider／Trigger／Character](plans/instant-game-physics2d-progress.md)を追加。既存v15と固定物理をXYへ接続し、Circle／Box／Capsule・平行移動床・世代handle／Query・Sprite同期・全保存を公開。Scene1DLLのみ4限定Build・各警告0error0、他14DLL同byte。両runtime各40条件・独立DLL例各180Present、jump／carry／wall・共通Trigger36件・保存復元・近遠／Camera移動、通常最終画像転送0・renderer1522/1522＋presenter23/23・handle9/9／Font2328/2328回収。保存12組・PNG11組同byte、旧Flipbook52もpassed。1Character／64Collider限定、dynamic2D・構造編集／厳密Boxcast面Normal・新SDK／Webは残す。次はTilemap・G4 SDK、49カテゴリを継続。
 
 2026-10-15の[一般Batched Joint対角共有の試行](plans/physics-batched-joint-diagonal-progress.md)／[契約](spec/physics-batched-joint-diagonal-v1.md)：MakeRowの成功kを既存Inverse scratchへ保持しBall3/Hinge5のself metricを省く案を検証。追加field/array/ScalarRowサイズ0、softness/相互項/limit/checked順と品質を維持したが、一次ABBA mean rag1+1.15%／rag4+10.01%／chain43−2.29%、全3条件でB1遅化/B2短縮と変動し通常不採用。Physics2fileは親`2aff1d3`へ戻し[patch・再現・集計](prototypes/physics-batched-joint-diagonal/README.md)を保持。最終6reportで304検証Tick/208Load-Fork Step/384Replay Tick/192計時標本のSave hash/全24統計/品質一致、Joint chain実late拒否/drain/修復・recovery拒否保持が合格。GC/throttle0、225sourceと製品固定、patchから両225入力byte同一復元。Scalar初稿gate失敗原本を保持し正規の実関節行へ修正、旧Octagon接触gateを維持。2full+4Probe Build警告/error0、Physics DLLは全Probe再buildで不変。次は旧RigidContactWorldの有効質量共有（未検証）。Windows/GPU/NativeAOT/SDK/他CPU/長期は対象外。以下は各時点の履歴。
