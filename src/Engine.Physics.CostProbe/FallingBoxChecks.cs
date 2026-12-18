@@ -158,10 +158,15 @@ internal static class FallingBoxChecks
                 }
                 using var failure = new StreamWriter(Path.Combine(output, "failure.txt"));
                 failure.WriteLine(detail);
+                // Residual diagnostics carry pair=A/B rather than a contact
+                // record. Retain both pre-step bodies even in that case.
+                int pair = error.Message.IndexOf("pair=", StringComparison.Ordinal);
+                var pairIds = pair < 0 ? Array.Empty<string>() : error.Message[(pair + 5)..].Split(',', ']')[0].Split('/');
                 foreach (var body in prior)
                 {
                     uint id = body.State.Definition.Id;
-                    if (detail.Contains($"body={id};") || detail.Contains($"BodyA = {id},") || detail.Contains($"BodyB = {id},"))
+                    if (pairIds.Contains(id.ToString(CultureInfo.InvariantCulture)) ||
+                        detail.Contains($"body={id};") || detail.Contains($"BodyA = {id},") || detail.Contains($"BodyB = {id},"))
                         failure.WriteLine($"previous={body} omega={RigidContactSolver.AngularVelocity(body)}");
                 }
                 Console.Error.WriteLine(detail);
