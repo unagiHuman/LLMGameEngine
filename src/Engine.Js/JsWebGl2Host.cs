@@ -257,7 +257,24 @@ public sealed class JsWebGl2Host : IDisposable
 
     /// <summary>Let libnode run due timers and promise jobs (once per frame). A timer may call C# host functions (an img element
     /// decoding): they need this parent scope, as while the module loads.</summary>
-    public void RunEventLoop() { Own(); using var scope = scopes.Enter(); runtime.RunEventLoopNoWait(); }
+    public void RunEventLoop() { Own(); using var scope = scopes.Enter(); RunTicks(); runtime.RunEventLoopNoWait(); }
+
+    /// <summary>J23: run the promise jobs and nextTick callbacks that are due (a browser's microtask checkpoint): after the
+    /// page's input events and after each frame (<see cref="RunEventLoop"/>). Node runs them by itself only after its own
+    /// loop callbacks (timers, I/O), so a <c>.then</c> or <c>queueMicrotask</c> from an animation frame or an input event
+    /// otherwise waited for the next such callback.</summary>
+    public void RunMicrotasks() { Own(); using var scope = scopes.Enter(); RunTicks(); }
+    private JSReference tickCallback;
+    private void RunTicks()
+    {
+        if (tickCallback == null)
+        {
+            var f = JSValue.Global["process"]["_tickCallback"];
+            if (!f.IsFunction()) return;
+            tickCallback = new JSReference(f);
+        }
+        tickCallback.GetValue().Call(JSValue.Undefined);
+    }
 
     // ---- input: DOM-shaped events from GameWindow values (no OS input synthesis) ----
     /// <summary>A GameWindow pointer sample as pointerdown/pointermove/pointerup on the canvas (client pixels).</summary>
@@ -291,6 +308,22 @@ public sealed class JsWebGl2Host : IDisposable
         Own();
         using var scope = scopes.Enter();
         JSValue.Global["__dom"].CallMethod("focus", focused);
+    }
+    /// <summary>J23: the window's pointer lock state (the answer to the page's __pointerLockHost request, or a loss: Escape,
+    /// focus): pointerlockchange / pointerlockerror and the request's promise. <paramref name="error"/>: the refusal's code.</summary>
+    public void PointerLock(bool locked, string error)
+    {
+        Own();
+        using var scope = scopes.Enter();
+        JSValue.Global["__dom"].CallMethod("pointerLock", locked, error is null ? JSValue.Null : (JSValue)error);
+    }
+    /// <summary>J23: relative mouse movement while the pointer is locked (CSS pixels): pointermove and mousemove with
+    /// movementX/Y on the locked element.</summary>
+    public void Movement(double dx, double dy)
+    {
+        Own();
+        using var scope = scopes.Enter();
+        JSValue.Global["__dom"].CallMethod("movement", dx, dy, (int)buttons);
     }
     /// <summary>The window client size changed: innerWidth/innerHeight and a window 'resize' event.</summary>
     public void Resize(int width, int height)
@@ -348,6 +381,7 @@ public sealed class JsWebGl2Host : IDisposable
     {
         if (disposed) return;
         disposed = true;
+        if (tickCallback != null) { using (scopes.Enter()) tickCallback.Dispose(); tickCallback = null; }
         scopes.Dispose();
         runtime.Dispose();
     }

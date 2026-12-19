@@ -143,10 +143,12 @@ export class Element extends Target {
   get isConnected() { let n = this; while (n.parentNode) n = n.parentNode; return n === this.ownerDocument; }
   getRootNode() { let n = this; while (n.parentNode) n = n.parentNode; return n; }
   contains(n) { for (; n; n = n.parentNode) if (n === this) return true; return false; }
-  // Pointer lock (J9b-2) is not in the surface (the engine window does not capture the OS cursor): the request is named on
-  // the console and fails as a denied lock does in a browser ('pointerlockerror' on the document, a rejected promise).
-  requestPointerLock() {
+  // Pointer lock (J23): with a host that locks the window's cursor (Engine.Js.Game), as in a browser (page() below).
+  // Without one (J9b-2, Samples.ThreeJs) it is not in the surface: the request is named on the console and fails as a
+  // denied lock does in a browser ('pointerlockerror' on the document, a rejected promise).
+  requestPointerLock(options) {
     const d = this.ownerDocument;
+    if (d._requestLock) return d._requestLock(this, options);
     console.error('JS_POINTER_LOCK_UNSUPPORTED: requestPointerLock() (the engine window does not lock the pointer; pointerLockElement stays null)');
     queueMicrotask(() => d._dispatch(d.makeEvent('pointerlockerror', {}), d));
     const p = Promise.reject(new DOMException('Pointer lock is not supported by Engine.Js', 'NotSupportedError'));
@@ -156,7 +158,11 @@ export class Element extends Target {
   append(...nodes) { for (const n of nodes) this.appendChild(typeof n === 'string' ? new Text(n) : n); }
   appendChild(n) { if (n.parentNode) n.parentNode.removeChild(n); n.parentNode = this; this.childNodes.push(n); return n; }
   insertBefore(n, ref) { if (!ref) return this.appendChild(n); if (n.parentNode) n.parentNode.removeChild(n); n.parentNode = this; this.childNodes.splice(this.childNodes.indexOf(ref), 0, n); return n; }
-  removeChild(n) { const i = this.childNodes.indexOf(n); if (i >= 0) this.childNodes.splice(i, 1); n.parentNode = null; return n; }
+  removeChild(n) {
+    const i = this.childNodes.indexOf(n); if (i >= 0) this.childNodes.splice(i, 1); n.parentNode = null;
+    const d = this.ownerDocument; if (d?._lockRemoved && d.pointerLockElement && n.contains?.(d.pointerLockElement)) d._lockRemoved(); // J23
+    return n;
+  }
   remove() { if (this.parentNode) this.parentNode.removeChild(this); }
   get textContent() { return this.childNodes.map(n => n.textContent).join(''); }
   set textContent(v) { for (const n of this.childNodes) n.parentNode = null; this.childNodes = []; if (v !== '' && v != null) this.appendChild(new Text(String(v))); }
@@ -458,21 +464,78 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
   // events (not click) until the pointer is up. A second button pressed while one is down is a pointermove (chorded);
   // a button that had another pressed after it gives mouseup detail 0 and no click.
   let clicks = 0, lastDown = null, downTarget = null, suppress = false, focused = true;
+  // J23: pointer lock through globalThis.__pointerLockHost(kind) ('lock', 'unadjusted', 'unlock'; Engine.Js.Game), whose
+  // answer comes back as pointerLock(locked, error). As in Chrome: a request needs transient user activation (a keydown
+  // other than Escape, a mouse button down, a touch up in the last 5 s) unless the page itself ended the last lock with
+  // exitPointerLock(); pointerlockchange / pointerlockerror on the document; the promise resolves when the lock is in
+  // place. While locked, mouse events go to the locked element, clientX/Y stay where the pointer was when it locked and
+  // movementX/Y are the mouse's relative movement (pointermove and mousemove).
+  const lockHost = globalThis.__pointerLockHost;
+  let lockPending = null, lockAt = [0, 0], lastActivation = -Infinity, unlockedByPage = false, exitRequested = false;
+  const lockEvent = type => document._dispatch(document.makeEvent(type, {bubbles: true, cancelable: false}), document);
+  if (typeof lockHost === 'function') {
+    // The locked element left the document: the lock ends (not counted as the page's own exitPointerLock).
+    document._lockRemoved = () => lockHost('unlock');
+    document.exitPointerLock = () => { if (document.pointerLockElement || lockPending) { exitRequested = true; lockHost('unlock'); } };
+    document._requestLock = (el, options) => {
+      const fail = (name, message) => {
+        queueMicrotask(() => lockEvent('pointerlockerror'));
+        const p = Promise.reject(new DOMException(message, name)); p.catch(() => { }); return p;
+      };
+      if (!el.isConnected || !focused) return fail('WrongDocumentError', 'The root document of this element is not valid for pointer lock.');
+      if (lockPending) return fail('InvalidStateError', 'Pointer lock is pending.');
+      if (!document.pointerLockElement && !unlockedByPage && !(performance.now() - lastActivation <= 5000))
+        return fail('NotAllowedError', 'A user gesture is required to request Pointer Lock.');
+      return new Promise((resolve, reject) => { lockPending = {el, resolve, reject}; lockHost(options?.unadjustedMovement ? 'unadjusted' : 'lock'); });
+    };
+  }
+  function pointerLock(locked, error) {
+    const p = lockPending; lockPending = null;
+    if (error) {
+      // macOS: named on the console (not built there); a window without the focus is a browser's ordinary denial.
+      if (/UNSUPPORTED/.test(error)) console.error('JS_POINTER_LOCK_UNSUPPORTED: ' + error);
+      lockEvent('pointerlockerror');
+      p?.reject(new DOMException(/UNSUPPORTED/.test(error) ? 'Pointer lock is not supported here (' + error + ')' : 'The root document of this element is not valid for pointer lock.',
+        /UNSUPPORTED/.test(error) ? 'NotSupportedError' : 'WrongDocumentError'));
+      return;
+    }
+    if (locked) {
+      const el = p ? p.el : document.pointerLockElement;
+      if (!el || !el.isConnected) { lockHost('unlock'); p?.reject(new DOMException('The element is no longer in the document.', 'WrongDocumentError')); return; }
+      if (!document.pointerLockElement) lockAt = last.get(1) ?? [cssW / 2, cssH / 2];
+      document.pointerLockElement = el; unlockedByPage = false; exitRequested = false;
+      lockEvent('pointerlockchange'); p?.resolve();
+      return;
+    }
+    if (p) { p.reject(new DOMException('The user has exited the lock before this request was completed.', 'NotAllowedError')); lockEvent('pointerlockerror'); }
+    if (document.pointerLockElement) {
+      document.pointerLockElement = null; unlockedByPage = exitRequested; exitRequested = false;
+      lockEvent('pointerlockchange');
+    }
+  }
   const interrupted = new Set();
   const BIT = [1, 4, 2];
   function dispatch(type, targetName, props) {
     props = {...props};
-    if (ui && targetName === 'canvas' && ui.intercept(type, props)) return false;
+    const locked = targetName === 'canvas' && document.pointerLockElement;
+    if (ui && targetName === 'canvas' && !locked && ui.intercept(type, props)) return false;
     let target;
     const mouse = targetName === 'canvas' && (props.pointerType ?? 'mouse') === 'mouse' && /^pointer(down|up|move)$/.test(type);
     if (targetName === 'document') {
       target = document.activeElement || document.body;
       if (type === 'keydown') mods.add(props.code); else if (type === 'keyup') mods.delete(props.code);
+      if (type === 'keydown' && props.key !== 'Escape') lastActivation = performance.now();
     } else if (targetName === 'window') target = winTarget;
     else {
       const id = props.pointerId ?? 1;
-      target = document._capture.get(id) || (ui && 'clientX' in props && ui.hit(props.clientX, props.clientY)) || pointed();
-      if ('clientX' in props) {
+      target = locked || document._capture.get(id) || (ui && 'clientX' in props && ui.hit(props.clientX, props.clientY)) || pointed();
+      if (locked) {
+        // Locked: the position stays; movement only from the host's relative moves (movement()).
+        if (!props._movement) { props.movementX = 0; props.movementY = 0; }
+        delete props._movement;
+        [props.clientX, props.clientY] = lockAt;
+        props.offsetX = props.pageX = props.screenX = props.clientX; props.offsetY = props.pageY = props.screenY = props.clientY;
+      } else if ('clientX' in props) {
         const p = last.get(id);
         if (type === 'pointermove' && p) { props.movementX = props.clientX - p[0]; props.movementY = props.clientY - p[1]; }
         last.set(id, [props.clientX, props.clientY]);
@@ -484,6 +547,7 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
       const bit = BIT[props.button] ?? 0, others = (props.buttons ?? 0) & ~bit;
       if (others) type = 'pointermove'; // chorded button: Chrome sends pointermove (button set), not a second pointerdown/up
       if (mouseType === 'mousedown') {
+        lastActivation = performance.now();
         for (let b = 0; b < 3; b++) if (b !== props.button && (others & BIT[b])) interrupted.add(b);
         interrupted.delete(props.button);
         const now = performance.now();
@@ -505,7 +569,8 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
       }
       if (mouseType === 'mousedown') downTarget = target;
     }
-    if (ui && targetName === 'canvas') ui.after(type, target, ev, props);
+    if (type === 'pointerup' && (props.pointerType ?? 'mouse') !== 'mouse') lastActivation = performance.now();
+    if (ui && targetName === 'canvas' && !locked) ui.after(type, target, ev, props);
     if (mouse && mouseType === 'mouseup') {
       // click on the common ancestor of the down and up targets; the visible UI (ui.js) clicks its own elements.
       let common = downTarget;
@@ -543,6 +608,9 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
     setUi(u) { ui = u; document._hover = u ? el => u.hovered(el) : null; },
     dispatch: (type, target, json) => dispatch(type, target, json ? JSON.parse(json) : {}),
     focus: on => setFocus(on),
+    // J23: the host's pointer lock answer, and relative mouse movement while locked (CSS pixels).
+    pointerLock: (locked, error) => pointerLock(!!locked, error || null),
+    movement: (dx, dy, buttons) => { if (document.pointerLockElement) dispatch('pointermove', 'canvas', {movementX: dx, movementY: dy, buttons, button: -1, pointerId: 1, pointerType: 'mouse', isPrimary: true, _movement: true}); },
     resize(w, h, dpr) { cssW = w; cssH = h; if (dpr !== undefined) win.devicePixelRatio = dpr; document._dispatch(document.makeEvent('resize', {}), winTarget); },
     // With globalThis.__pageError (Engine.Js.Game), an exception in one callback is reported and the others still run.
     runAnimationFrame(t) {

@@ -147,6 +147,8 @@ public sealed class JsGameException(string message) : Exception(message);
 internal sealed class JsGameArgs
 {
     public string Capture, Stats, Dev, Query = "";
+    /// <summary>J23: --input-replay file.json (with --capture or --self-test): input through the window's own handlers.</summary>
+    public string InputReplay;
     public bool SelfTest, Hidden;
     public int Frames = -1, Width, Height;
     public double Seconds = 10;
@@ -173,6 +175,7 @@ internal sealed class JsGameArgs
                 case "--seconds": a.Seconds = double.Parse(Next(ref i, "--seconds"), CultureInfo.InvariantCulture); break;
                 case "--frames": a.Frames = int.Parse(Next(ref i, "--frames"), CultureInfo.InvariantCulture); break;
                 case "--dev": a.Dev = Path.GetFullPath(Next(ref i, "--dev")); break;
+                case "--input-replay": a.InputReplay = Path.GetFullPath(Next(ref i, "--input-replay")); break;
                 case "--hidden": a.Hidden = true; break;
                 case "--present-overlap":
                     {
@@ -240,6 +243,7 @@ internal sealed class JsGameHost : IDisposable
     // J22: the page's Web Audio (one per load; a reload disposes the old page's threads and devices).
     private Audio.WebAudioHost audio, loadedAudio;
     private int generation;
+    private readonly JsInputReplay replay;
     // What the page extensions said while the page loaded (dev status shows them).
     private readonly List<string> loadNotices = [];
     private long sizeRevision;
@@ -274,6 +278,12 @@ internal sealed class JsGameHost : IDisposable
         if (MainThreadWindow) { CreateWindow(title, w, h, visible); present.Invoke(CreatePresenter); }
         else present.Invoke(() => { CreateWindow(title, w, h, visible); CreatePresenter(); });
         if (args.Dev != null) dev = new JsDevWatcher(args.Dev, root, options.Html);
+        if (args.InputReplay != null)
+        {
+            if (!args.Deterministic) throw new JsGameException("JS_GAME_INPUT_REPLAY_MODE: --input-replay runs with --capture or --self-test");
+            replay = JsInputReplay.Load(args.InputReplay);
+            OnWindowThread(window.BeginInputReplay);
+        }
         js = Load(1, out string failure);
         if (js == null) throw new JsGameException(failure);
         audio = loadedAudio;
@@ -292,7 +302,14 @@ internal sealed class JsGameHost : IDisposable
         dpr = args.Deterministic ? 1 : WindowScale();
         sizeRevision = window.SizeRevision;
         window.BeforeClose = MainThreadWindow ? () => present.Invoke(endPresent) : endPresent;
-        window.Keyboard += k => input.Enqueue(() => js?.Key(k.Down, k.Key, k.Code, k.Repeat));
+        // J23: Escape ends the pointer lock (the browser's unlock gesture) and does not reach the page.
+        window.Keyboard += k =>
+        {
+            if (k.Down && k.Code == "Escape" && window.PointerLocked) { window.RequestPointerLock(false); return; }
+            input.Enqueue(() => js?.Key(k.Down, k.Key, k.Code, k.Repeat));
+        };
+        window.PointerLockChanged += (locked, error) => input.Enqueue(() => js?.PointerLock(locked, error));
+        window.PointerMovement += (dx, dy) => input.Enqueue(() => js?.Movement(dx / dpr, dy / dpr));
         window.PresentationPointer += p => input.Enqueue(() => js?.Pointer(p with { Position = p.Position / (float)dpr }));
         window.PresentationWheel += d => { var (x, y) = window.PointerPosition; input.Enqueue(() => js?.Wheel(d, (float)(x / dpr), (float)(y / dpr))); };
     }
@@ -404,6 +421,13 @@ internal sealed class JsGameHost : IDisposable
             {
                 g["__gameConfig"] = config;
                 g["__audio"] = pageAudio.Bind();
+                // J23: the page's requestPointerLock / exitPointerLock (page.js); the answer comes as window.PointerLockChanged.
+                g["__pointerLockHost"] = JSValue.CreateFunction("pointerLock", a =>
+                {
+                    string kind = (string)a[0];
+                    window.RequestPointerLock(kind != "unlock", kind == "unadjusted");
+                    return JSValue.Undefined;
+                });
                 if (options.HtmlUi) g["__uiMeasure"] = JSValue.CreateFunction("uiMeasure", a => JSValue.CreateStringUtf16(JsHtmlUi.Measure((string)a[0], a[1].GetValueDouble(), a[2].GetValueInt32())));
                 loadNotices.Clear();
                 foreach (var x in JsPageExtensions.All) x.Setup(new JsPageExtensionContext(g, root, html, args.Dev != null, args.Deterministic, gen, args.Extension, loadNotices));
@@ -547,8 +571,18 @@ internal sealed class JsGameHost : IDisposable
     // Fixed steps: one tick and one frame each, at t = frame * 1000/60.
     private int Deterministic(int frames)
     {
+        bool replayFocused = true;
         for (int i = 0; i < frames; i++)
         {
+            // J23: --input-replay events of this frame through the window's handlers, then what they queued for the page.
+            if (replay != null)
+            {
+                int frame = i;
+                OnWindowThread(() => replay.Apply(window, frame));
+                if (window.Focused != replayFocused) { replayFocused = window.Focused; Guard(() => js.Focus(replayFocused)); }
+            }
+            while (input.TryDequeue(out var a)) Guard(a);
+            Guard(js.RunMicrotasks); // J23: the promise jobs the input events queued, before the frame (as in a browser)
             Step(i, i * 1000.0 / 60, 1, true); // Submit pumps the window's messages
             // Fixed steps: the page's sound renders here, 1/60 s a frame (no device; ENGINE_JS_AUDIO_PCM gets it).
             audio?.Step(1 / 60.0);
@@ -566,6 +600,7 @@ internal sealed class JsGameHost : IDisposable
         EndPresent();
         PrintLogs(js);
         var extra = new Dictionary<string, object> { ["mode"] = "capture", ["frames"] = frames, ["png"] = args.Capture };
+        if (replay != null) extra["inputReplay"] = replay.ToString();
         bool extOk = FinishExtensions(extra);
         File.WriteAllText(args.Capture + ".json", Summary(extra));
         Console.WriteLine("JS_GAME_CAPTURE " + args.Capture);
@@ -579,7 +614,9 @@ internal sealed class JsGameHost : IDisposable
         EndPresent();
         PrintLogs(js);
         int errors = ErrorCount(), draws = backend.Draws;
-        string summary = Summary(new() { ["mode"] = "self-test", ["frames"] = frames });
+        var selfTest = new Dictionary<string, object> { ["mode"] = "self-test", ["frames"] = frames };
+        if (replay != null) selfTest["inputReplay"] = replay.ToString();
+        string summary = Summary(selfTest);
         bool pass = errors == 0 && draws > 0;
         Console.WriteLine((pass ? "JS_GAME_SELF_TEST PASS " : "JS_GAME_SELF_TEST FAIL ") + $"frames={frames} draws={draws} errors={errors}" + (draws == 0 ? " (the page drew nothing)" : ""));
         Console.WriteLine(summary);
@@ -606,6 +643,7 @@ internal sealed class JsGameHost : IDisposable
         {
             // The window's messages are pumped by the present thread at each frame (Submit).
             while (input.TryDequeue(out var a)) Guard(a);
+            Guard(js.RunMicrotasks); // J23: the promise jobs the input events queued, before the frame (as in a browser)
             // J9b: the window's focus as the page's window focus/blur and document.hasFocus() (shown windows only: a hidden
             // capture or self-test window never has the OS focus, and the page keeps hasFocus() true like a headless browser).
             if (!(args.Deterministic || args.Hidden) && window.Focused != pageFocused) { pageFocused = window.Focused; Guard(() => js.Focus(pageFocused)); }
@@ -769,6 +807,7 @@ internal sealed class JsGameHost : IDisposable
         }
         var old = js; js = next;
         old.Dispose();
+        window.RequestPointerLock(false); // J23: a new page starts unlocked, as after a navigation
         audio?.Dispose(); audio = loadedAudio;
         uiForce = true; current = placeholder; uiLayer = null;
         Guard(() => js.Resize(CssWidth, CssHeight, dpr));

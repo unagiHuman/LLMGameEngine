@@ -107,6 +107,7 @@ public sealed unsafe partial class GameWindow : IDisposable
     private void DispatchEvents()
     {
         Own();
+        TakeLockRequest();
         if (window != 0 && !script.BeginFrame(InspectState)) Close();
         if (window != 0 && OperatingSystem.IsMacOS()) PumpMac();
         else while (window != 0 && WindowNative.Peek(out var message, window, 0, 0, 1) != 0)
@@ -148,7 +149,10 @@ public sealed unsafe partial class GameWindow : IDisposable
     {
         if (message == 0x10) { Close(); return true; }
         if (message == 2) { LoseFocus(); windows.TryRemove(window, out _); window = 0; return true; }
-        if (message == 5) { UpdateSize(minimized: key == 1); return false; }
+        if (message == 5) { UpdateSize(minimized: key == 1); if (pointerLocked && !replayInput) ClipToClient(); return false; }
+        if (message == 3) { if (pointerLocked && !replayInput) ClipToClient(); return false; }
+        if (message == 0x20 && pointerLocked && !replayInput && ((long)parameter & 0xffff) == 1) { LockNative.SetCursor(0); return true; }
+        if (message == 0xff) { RawInput(parameter); return false; }
         if (message == 7) { focused = true; return false; }
         if (message == 8 || message == 0x1c && key == 0) { LoseFocus(); return false; }
         if (message == 0x215 || message == 0x1f) { if (!releasingCapture) EndMouse(); return false; }
@@ -165,8 +169,10 @@ public sealed unsafe partial class GameWindow : IDisposable
         }
         if (message is >= 0x200 and <= 0x20e)
         {
-            if (((long)WindowNative.ExtraInfo() & 0xffffff80L) == 0xff515700L) return false;
+            if (!replayInput && ((long)WindowNative.ExtraInfo() & 0xffffff80L) == 0xff515700L) return false;
             int x = (short)((long)parameter & 0xffff), y = (short)(((long)parameter >> 16) & 0xffff);
+            if (message == 0x200 && pointerLocked) { if (focused) LockedMove(x, y); pointerX = x; pointerY = y; return true; }
+            if (pointerLocked) (x, y) = LockCentre; // J23: buttons while locked are at the lock's centre
             if (message == 0x200)
             {
                 if (dragging && focused)
@@ -177,7 +183,7 @@ public sealed unsafe partial class GameWindow : IDisposable
             if (bit != 0)
             {
                 bool down = message is 0x201 or 0x204 or 0x207;
-                if (down) { WindowNative.Focus(window); pointerX = x; pointerY = y; mouseButtons |= bit; dragging = true; WindowNative.Capture(window); }
+                if (down) { if (!replayInput) WindowNative.Focus(window); pointerX = x; pointerY = y; mouseButtons |= bit; dragging = true; if (!replayInput) WindowNative.Capture(window); }
                 else { mouseButtons &= ~bit; pointerX = x; pointerY = y; }
                 if (focused) Sample(InputSource.Mouse, "mouse0", bit == 1 ? "left" : bit == 2 ? "right" : "middle", down ? 1 : 0);
                 if (focused) Pointer(down ? PointerEventKind.Down : PointerEventKind.Up, new(x,y), bit == 1 ? PointerButton.Primary : bit == 2 ? PointerButton.Secondary : PointerButton.Middle);
@@ -216,7 +222,7 @@ public sealed unsafe partial class GameWindow : IDisposable
     }
     private void Sample(InputSource source, string device, string control, int value)
     { if (actions.Accepts(source, control)) actions.Submit(new(source, device, control, value)); }
-    private void LoseFocus() { focused = false; EndMouse(); actions.Cancel(); connectedControllers.Clear(); Pointer(PointerEventKind.CancelAll, Vector2.Zero); }
+    private void LoseFocus() { focused = false; if (pointerLocked) Unlock(); EndMouse(); actions.Cancel(); connectedControllers.Clear(); Pointer(PointerEventKind.CancelAll, Vector2.Zero); }
     private void EndMouse(bool cancelPointer = true)
     {
         dragging = false; mouseButtons = 0; actions.Cancel(InputSource.Mouse);

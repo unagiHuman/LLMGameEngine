@@ -45,6 +45,15 @@ game thread; its WebGL2 calls run on the engine's Vulkan device and draw the win
   to the HTML element under it, else to the canvas. Mouse events follow the pointer events in Chrome's order
   (`mousemove`, `mousedown`, `mouseup`, `click` / `auxclick`, `contextmenu`, `dblclick`). The window's focus fires
   `window` `focus` / `blur` and sets `document.hasFocus()`. Esc does not close the window.
+- Pointer lock (Windows): `element.requestPointerLock()` (after a click or key, as in a browser), `exitPointerLock()`,
+  `pointerlockchange` and `movementX/Y` work, so three.js `PointerLockControls` (shipped as
+  `three/addons/controls/PointerLockControls.js`) turns the camera with the mouse. The cursor is hidden and kept in the
+  window; Esc, a focus loss or a reload ends the lock. macOS refuses with `JS_POINTER_LOCK_UNSUPPORTED`.
+- `--input-replay input.json` with `--capture` or `--self-test`: keys, mouse buttons and moves, relative mouse movement
+  and focus changes go through the window's own input path at fixed frames, without OS input. Version 1:
+  `{"version":1,"events":[{"frame":5,"type":"pointerDown","button":"left","x":320,"y":180},{"frame":10,"type":"movement","dx":20,"dy":0},{"frame":20,"type":"keyDown","code":"Escape"}]}`.
+  Types: `keyDown` / `keyUp` (`code`, optional `key`), `pointerDown` / `pointerUp` (`button`, `x`, `y`), `pointerMove`
+  (`x`, `y`), `movement` (`dx`, `dy`), `focus` (`focused`). Pages log what they check with `console.log`.
 
 ## Development reload
 
@@ -131,8 +140,8 @@ WebGL2 (three.js r174's use, multisampled renderbuffers, blit resolve).
 - `querySelector(All)`: tag, #id, .class, [attr], descendant and `>` combinators, comma lists.
   `element.style.setProperty` / `getPropertyValue` / `removeProperty` keep values (lil-gui works unchanged).
 Stops with a named diagnostic: Canvas 2D outside the subset (gradients, patterns, shadows, dashes, `drawImage` under a
-rotation), sibling combinators (`+`, `~`) in `querySelector`, `requestPointerLock()` (`JS_POINTER_LOCK_UNSUPPORTED`, a
-`pointerlockerror` event and a rejected promise; first-person mouse look needs another control), a second WebGL2 canvas, video, other `blitFramebuffer` forms, Web Audio,
+rotation), sibling combinators (`+`, `~`) in `querySelector`, `requestPointerLock()` on macOS (`JS_POINTER_LOCK_UNSUPPORTED`),
+a second WebGL2 canvas, video, other `blitFramebuffer` forms, Web Audio,
 workers, wasm loaders.
 Silently different (full list: engine spec `js-backend-browser-surface-v1.md`): the visible HTML above, no
 `mouseover` / `mouseenter` family, Canvas 2D antialiasing differs (text edges are thinner than Chrome's hinted glyphs; no
