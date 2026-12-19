@@ -58,6 +58,19 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     EXT_float_blend: {},
     EXT_texture_filter_anisotropic: {TEXTURE_MAX_ANISOTROPY_EXT: 0x84FE, MAX_TEXTURE_MAX_ANISOTROPY_EXT: 0x84FF},
   };
+  // J23: the compressed texture extensions of the device's BC formats (as Chrome on Windows offers them).
+  const compressedFamilies = new Set((info.compressed || '').split(',').filter(Boolean));
+  const COMPRESSED = {
+    s3tc: ['WEBGL_compressed_texture_s3tc', {COMPRESSED_RGB_S3TC_DXT1_EXT: 0x83F0, COMPRESSED_RGBA_S3TC_DXT1_EXT: 0x83F1, COMPRESSED_RGBA_S3TC_DXT3_EXT: 0x83F2, COMPRESSED_RGBA_S3TC_DXT5_EXT: 0x83F3}],
+    s3tc_srgb: ['WEBGL_compressed_texture_s3tc_srgb', {COMPRESSED_SRGB_S3TC_DXT1_EXT: 0x8C4C, COMPRESSED_SRGB_ALPHA_S3TC_DXT1_EXT: 0x8C4D, COMPRESSED_SRGB_ALPHA_S3TC_DXT3_EXT: 0x8C4E, COMPRESSED_SRGB_ALPHA_S3TC_DXT5_EXT: 0x8C4F}],
+    bptc: ['EXT_texture_compression_bptc', {COMPRESSED_RGBA_BPTC_UNORM_EXT: 0x8E8C, COMPRESSED_SRGB_ALPHA_BPTC_UNORM_EXT: 0x8E8D, COMPRESSED_RGB_BPTC_SIGNED_FLOAT_EXT: 0x8E8E, COMPRESSED_RGB_BPTC_UNSIGNED_FLOAT_EXT: 0x8E8F}],
+    rgtc: ['EXT_texture_compression_rgtc', {COMPRESSED_RED_RGTC1_EXT: 0x8DBB, COMPRESSED_SIGNED_RED_RGTC1_EXT: 0x8DBC, COMPRESSED_RED_GREEN_RGTC2_EXT: 0x8DBD, COMPRESSED_SIGNED_RED_GREEN_RGTC2_EXT: 0x8DBE}],
+  };
+  const compressedFormats = [];
+  for (const [family, [name, constants]] of Object.entries(COMPRESSED)) {
+    if (!compressedFamilies.has(family)) continue;
+    extensions[name] = constants; compressedFormats.push(...Object.values(constants));
+  }
   const params = new Map([
     [GL.VERSION, 'WebGL 2.0 (engine Vulkan backend J3)'],
     [GL.SHADING_LANGUAGE_VERSION, 'WebGL GLSL ES 3.00'],
@@ -75,6 +88,7 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     [GL.MAX_SAMPLES, limits.MAX_SAMPLES], [GL.MAX_UNIFORM_BUFFER_BINDINGS, 24],
     [GL.MAX_DRAW_BUFFERS, 1], [GL.MAX_COLOR_ATTACHMENTS, 1],
     [0x84FF, limits.MAX_TEXTURE_MAX_ANISOTROPY_EXT],
+    [GL.COMPRESSED_TEXTURE_FORMATS ?? 0x86A3, new Uint32Array(compressedFormats)],
     [GL.IMPLEMENTATION_COLOR_READ_FORMAT, GL.RGBA], [GL.IMPLEMENTATION_COLOR_READ_TYPE, GL.UNSIGNED_BYTE],
   ]);
   let viewport = new Int32Array([0, 0, width, height]), scissor = new Int32Array([0, 0, width, height]);
@@ -143,6 +157,19 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     },
     texSubImage3D(t, level, x, y, z, w, h, d, format, type, pixels, srcOffset = 0) {
       withData(OP.TEX_SUB_IMAGE, [t, level, x, y, z, w, h, d, format, type], u8of(pixels, srcOffset));
+    },
+    // J23: compressed data (the extensions above), passed as is.
+    compressedTexImage2D(t, level, ifmt, w, h, border, data, srcOffset = 0, srcLengthOverride = 0) {
+      withData(OP.COMPRESSED_TEX_IMAGE, [t, level, ifmt, w, h, 1], u8of(data, srcOffset, srcLengthOverride));
+    },
+    compressedTexImage3D(t, level, ifmt, w, h, d, border, data, srcOffset = 0, srcLengthOverride = 0) {
+      withData(OP.COMPRESSED_TEX_IMAGE, [t, level, ifmt, w, h, d], u8of(data, srcOffset, srcLengthOverride));
+    },
+    compressedTexSubImage2D(t, level, x, y, w, h, format, data, srcOffset = 0, srcLengthOverride = 0) {
+      withData(OP.COMPRESSED_TEX_SUB_IMAGE, [t, level, x, y, 0, w, h, 1, format], u8of(data, srcOffset, srcLengthOverride));
+    },
+    compressedTexSubImage3D(t, level, x, y, z, w, h, d, format, data, srcOffset = 0, srcLengthOverride = 0) {
+      withData(OP.COMPRESSED_TEX_SUB_IMAGE, [t, level, x, y, z, w, h, d, format], u8of(data, srcOffset, srcLengthOverride));
     },
     generateMipmap(t) { w1(OP.GENERATE_MIPMAP, t); },
     createFramebuffer() { const o = new Obj('framebuffer'); w1(OP.CREATE_FRAMEBUFFER, o.id); return o; },

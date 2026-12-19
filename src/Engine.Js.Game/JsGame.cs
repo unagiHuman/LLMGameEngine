@@ -135,7 +135,9 @@ public static class JsGame
         }
         catch (Exception e)
         {
-            Console.Error.WriteLine(e is InvalidOperationException or IOException or JsGameException ? e.Message : e.ToString());
+            // A JS error's stack is read from its JS value, which is gone once the page is disposed (J23): its message only.
+            Console.Error.WriteLine(e is InvalidOperationException or IOException or JsGameException ? e.Message
+                : e is Microsoft.JavaScript.NodeApi.JSException ? "JS_GAME_FAILED: " + e.Message : e.ToString());
             return 1;
         }
     }
@@ -847,6 +849,8 @@ internal sealed class JsGameHost : IDisposable
             ["page"] = JsonDocument.Parse(js.Call("finish")).RootElement,
         };
         if (audio?.Stats() is { } a) o["audio"] = a;
+        // J23: the page's Workers, when it started any.
+        if (js.WorkerStats() is { } ws && JsonDocument.Parse(ws).RootElement is var w && w.GetProperty("started").GetInt32() > 0) o["workers"] = w;
         foreach (var (k, v) in extra) o[k] = v;
         return JsonSerializer.Serialize(o, JsGameJson.Default.DictionaryStringObject);
     }

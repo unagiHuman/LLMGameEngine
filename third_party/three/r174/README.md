@@ -7,6 +7,12 @@ license は MIT（`LICENSE`）。各 file の SHA-256 は `SHA256SUMS.txt`。
 - `examples/jsm/controls/OrbitControls.js`：`three/addons/controls/OrbitControls.js` として読む。
 - `examples/jsm/controls/PointerLockControls.js`（J23）：`three/addons/controls/PointerLockControls.js`。pointer lock で視点を回す。
 - `examples/jsm/loaders/GLTFLoader.js`、`examples/jsm/utils/BufferGeometryUtils.js`（J9b）：GLTFLoader と、それが import する util。glTF の読み込みの確認（`j9b-check`）に使う。
+- J23：worker と WebAssembly の decoder。`examples/jsm/loaders/DRACOLoader.js`、`KTX2Loader.js`、`examples/jsm/utils/WorkerPool.js`、
+  `examples/jsm/math/ColorSpaces.js`（KTX2Loader が import する）、`examples/jsm/libs/` の `draco/`（wasm の wrapper と decoder、
+  既定と `gltf/` の 2 種）、`basis/`（transcoder の js と wasm）、`ktx-parse.module.js`、`zstddec.module.js`、`meshopt_decoder.module.js`。
+  `libs/` の file は three の MIT ではなく、各々の license（Draco・Basis は Apache-2.0、meshopt・ktx-parse・zstddec は MIT、zstd は BSD）。
+  一覧は `examples/jsm/libs/LICENSES.md`、Apache-2.0 の本文は `examples/jsm/libs/Apache-2.0.txt`（この 2 つは three の file ではない）。
+  asm.js の `draco_decoder.js` と encoder は置かない。
 - `package.json`：元のまま。Node は `exports` と `"type": "module"` でこの package を解決する。
 
 使い方：`src/Samples.ThreeJs` の build が、出力の `js/node_modules/three/` へ写す。Engine.Js は入口の module を

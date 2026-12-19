@@ -376,11 +376,27 @@ public sealed class JsWebGl2Host : IDisposable
     {
         if (Environment.CurrentManagedThreadId != owner) throw new InvalidOperationException("JS_HOST_THREAD");
     }
+    /// <summary>J23: the page's Worker counts as JSON (started, live, terminated, scriptErrors, uncaught); null without page.js.</summary>
+    public string WorkerStats()
+    {
+        Own();
+        using var scope = scopes.Enter();
+        var f = JSValue.Global["__workerStats"];
+        return f.IsFunction() ? (string)f.Call() : null;
+    }
     /// <summary>Disposes this page's runtime. The process-wide Node platform stays for later hosts.</summary>
     public void Dispose()
     {
         if (disposed) return;
         disposed = true;
+        // J23: the page's workers stop before its runtime goes (Node would join them at its exit as well).
+        try
+        {
+            using var scope = scopes.Enter();
+            var shutdown = JSValue.Global["__engineShutdown"];
+            if (shutdown.IsFunction()) shutdown.Call();
+        }
+        catch (Exception e) { Console.Error.WriteLine("JS_WORKER_SHUTDOWN_FAILED: " + e.Message); }
         if (tickCallback != null) { using (scopes.Enter()) tickCallback.Dispose(); tickCallback = null; }
         scopes.Dispose();
         runtime.Dispose();

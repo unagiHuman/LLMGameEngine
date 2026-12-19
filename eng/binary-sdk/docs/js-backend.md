@@ -128,8 +128,17 @@ WebGL2 (three.js r174's use, multisampled renderbuffers, blit resolve).
   `JS_FETCH_NETWORK`: there is no network), `Blob`, `URL.createObjectURL`, `<img>` (PNG, JPEG, BMP, GIF),
   `createImageBitmap` / `ImageBitmap` (from a Blob, `<img>`, 2D canvas or ImageBitmap; `imageOrientation`,
   `premultiplyAlpha`). three.js `TextureLoader`, `ImageBitmapLoader`, `CubeTextureLoader`, `FileLoader` and
-  `GLTFLoader` (`.glb`, `.gltf` with outside `.bin` and images) work unchanged. Models that need wasm or worker decoders
-  stop when fetched: `JS_LOADER_UNSUPPORTED_DRACO` / `_KTX2` / `_MESHOPT`.
+  `GLTFLoader` (`.glb`, `.gltf` with outside `.bin` and images) work unchanged. `DRACOLoader`, `KTX2Loader` (Basis
+  transcoder) and `MeshoptDecoder` work unchanged too (Draco, `KHR_texture_basisu`, `EXT_meshopt_compression`): their
+  wasm decoders are in the SDK's three at `three/examples/jsm/libs/` (wasm builds only; licenses in `libs/LICENSES.md`),
+  e.g. `dracoLoader.setDecoderPath('../node_modules/three/examples/jsm/libs/draco/gltf/')` from `src/index.html`.
+- Workers: `new Worker(url, {type})` (classic or module; file:, data: or blob: URLs, so loaders' Blob workers work),
+  `postMessage` with transfer, `onmessage` / `onerror`, `terminate()`; inside: `self`, `postMessage`, `close()`,
+  `importScripts`, `fetch`, `WebAssembly`, and `console` (it reaches the page's console). Each worker is a real thread.
+  Reload and closing the window stop them; `--stats` counts them under `workers`.
+- Compressed textures: `WEBGL_compressed_texture_s3tc` (and `_srgb`), `EXT_texture_compression_bptc`,
+  `EXT_texture_compression_rgtc` when the GPU has BC formats (as Chrome on Windows), with `compressedTexImage2D` /
+  `compressedTexSubImage2D` (and 3D).
 - Canvas 2D subset: paths (lines, quadratic and cubic curves, arcs, ellipses, rects), transforms, fill (nonzero), stroke
   (caps, joins), `fillRect` / `strokeRect` / `clearRect`, rect clips, CSS colors, and text: `font`, `fillText`,
   `strokeText` (with `maxWidth`), `measureText`, `textAlign`, `textBaseline`. Fonts are the Windows fonts found by family
@@ -141,8 +150,8 @@ WebGL2 (three.js r174's use, multisampled renderbuffers, blit resolve).
   `element.style.setProperty` / `getPropertyValue` / `removeProperty` keep values (lil-gui works unchanged).
 Stops with a named diagnostic: Canvas 2D outside the subset (gradients, patterns, shadows, dashes, `drawImage` under a
 rotation), sibling combinators (`+`, `~`) in `querySelector`, `requestPointerLock()` on macOS (`JS_POINTER_LOCK_UNSUPPORTED`),
-a second WebGL2 canvas, video, other `blitFramebuffer` forms, Web Audio,
-workers, wasm loaders.
+a second WebGL2 canvas, video, other `blitFramebuffer` forms, Web Audio nodes outside the built set,
+`SharedWorker` / `ServiceWorker` (absent), http(s) in workers.
 Silently different (full list: engine spec `js-backend-browser-surface-v1.md`): the visible HTML above, no
 `mouseover` / `mouseenter` family, Canvas 2D antialiasing differs (text edges are thinner than Chrome's hinted glyphs; no
 kerning or ligatures), rAF time is the frame start.

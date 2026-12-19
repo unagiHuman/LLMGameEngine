@@ -6,6 +6,7 @@
 import {Target} from './dom.js';
 import {Context2D, ImageData} from './canvas2d.js';
 import {installResources, resource, decodeImage} from './resources.js';
+import {installWorkers, workerStats, shutdownWorkers} from './worker.js';
 
 const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
 const RAW = new Set(['script', 'style', 'textarea', 'title']);
@@ -430,6 +431,9 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
   const u = new URL(url);
   document._baseUrl = u.href;
   installResources(u.href);
+  installWorkers(); // J23
+  globalThis.__workerStats = () => JSON.stringify(workerStats());
+  globalThis.__engineShutdown = () => shutdownWorkers();
   Object.assign(win, {window: win, self: win, document, devicePixelRatio, top: win, parent: win,
     location: {href: u.href, protocol: u.protocol, host: u.host, hostname: u.hostname, port: u.port, pathname: u.pathname, search: u.search, hash: u.hash, origin: u.origin, toString: () => u.href},
     HTMLElement: Element, Element, HTMLCanvasElement: Canvas, HTMLInputElement: Input, HTMLSelectElement: Select, HTMLOptionElement: OptionElement,
