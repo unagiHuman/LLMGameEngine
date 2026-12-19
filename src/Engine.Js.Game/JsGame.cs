@@ -150,6 +150,8 @@ internal sealed class JsGameArgs
     public bool PresentPathGiven;
     public bool AllowPowerThrottling;
     public string PowerThrottling = "";
+    /// <summary>J18: --offload-&lt;key&gt; &lt;value&gt; for a page extension (Engine.Js.Offload reads them).</summary>
+    public readonly Dictionary<string, string> Extension = new(StringComparer.Ordinal);
     public bool Deterministic => Capture != null || SelfTest;
     public static JsGameArgs Parse(string[] args)
     {
@@ -182,7 +184,9 @@ internal sealed class JsGameArgs
                             throw new ArgumentException("JS_GAME_ARGUMENT: --size WxH (at least 16x16)");
                         break;
                     }
-                default: throw new ArgumentException("JS_GAME_ARGUMENT: unknown " + args[i] + " (--capture, --self-test, --stats, --frames, --seconds, --size, --dev, --hidden, --present-path, --allow-power-throttling, --query)");
+                case var x when x.StartsWith("--offload-", StringComparison.Ordinal) && x.Length > "--offload-".Length:
+                    a.Extension[x[2..]] = Next(ref i, x); break;
+                default: throw new ArgumentException("JS_GAME_ARGUMENT: unknown " + args[i] + " (--capture, --self-test, --stats, --frames, --seconds, --size, --dev, --hidden, --present-path, --allow-power-throttling, --query, --offload-*)");
             }
         if ((a.Capture != null ? 1 : 0) + (a.SelfTest ? 1 : 0) + (a.Stats != null ? 1 : 0) + (a.Dev != null ? 1 : 0) > 1)
             throw new ArgumentException("JS_GAME_ARGUMENT: choose one of --capture, --self-test, --stats, --dev");
@@ -321,6 +325,7 @@ internal sealed class JsGameHost : IDisposable
             {
                 g["__gameConfig"] = config;
                 if (options.HtmlUi) g["__uiMeasure"] = JSValue.CreateFunction("uiMeasure", a => JSValue.CreateStringUtf16(JsHtmlUi.Measure((string)a[0], a[1].GetValueDouble(), a[2].GetValueInt32())));
+                foreach (var x in JsPageExtensions.All) x.Setup(new JsPageExtensionContext(g, root, html, args.Dev != null, args.Deterministic, gen, args.Extension));
                 if (options.Setup is { } setup) { context.Enter(g); try { setup(context); } finally { context.Leave(); } }
             });
             PrintLogs(next);
@@ -472,9 +477,11 @@ internal sealed class JsGameHost : IDisposable
         else Submit(js.CallFrame("capture", args.Capture), false);
         presenter.EndPresent();
         PrintLogs(js);
-        File.WriteAllText(args.Capture + ".json", Summary(new() { ["mode"] = "capture", ["frames"] = frames, ["png"] = args.Capture }));
+        var extra = new Dictionary<string, object> { ["mode"] = "capture", ["frames"] = frames, ["png"] = args.Capture };
+        bool extOk = FinishExtensions(extra);
+        File.WriteAllText(args.Capture + ".json", Summary(extra));
         Console.WriteLine("JS_GAME_CAPTURE " + args.Capture);
-        return ErrorCount() == 0 ? 0 : 1;
+        return ErrorCount() == 0 && extOk ? 0 : 1;
     }
 
     private int SelfTest()
@@ -603,10 +610,23 @@ internal sealed class JsGameHost : IDisposable
                 summary["tickOverlap"] = overlap;
                 if (overlap) summary["tickWaitMs"] = Percentiles(tickWaits);
             }
+            FinishExtensions(summary);
             File.WriteAllText(args.Stats, Summary(summary));
             Console.WriteLine("JS_GAME_STATS " + args.Stats);
         }
         return 0;
+    }
+
+    // J18: page extensions add their part of the summary (and may write their own report); false: a check failed.
+    private bool FinishExtensions(Dictionary<string, object> summary)
+    {
+        bool ok = true;
+        foreach (var x in JsPageExtensions.All)
+        {
+            try { ok &= js.InScope(() => x.Finish(new JsPageExtensionContext(JSValue.Global, root, html, args.Dev != null, args.Deterministic, generation, args.Extension), summary)); }
+            catch (Exception e) { Console.Error.WriteLine(e.Message); ok = false; }
+        }
+        return ok;
     }
 
     // The presenter's own account of how it presents (present mode it chose, present-fence extension, queue depth).
@@ -797,5 +817,40 @@ internal sealed class JsTickThread : IDisposable
         go.Set();
         thread.Join();
         go.Dispose(); done.Dispose();
+    }
+}
+
+/// <summary>J18: an addition to every JS game page, registered before <see cref="JsGame.Run"/> (Engine.Js.Offload registers
+/// one from a game's generated code). <see cref="Setup"/> runs on every load (also a development reload) before the page's
+/// scripts; <see cref="Finish"/> after a capture or a stats run, with the summary JSON to add to.</summary>
+public interface IJsPageExtension
+{
+    void Setup(JsPageExtensionContext context);
+    /// <returns>false when a check of the extension failed (the capture then exits with 1).</returns>
+    bool Finish(JsPageExtensionContext context, Dictionary<string, object> summary);
+}
+
+/// <summary>Where a page extension runs: the page's global object, the product folder, the page file, the mode and the
+/// --offload-&lt;key&gt; &lt;value&gt; arguments (key without "--").</summary>
+public sealed class JsPageExtensionContext(JSValue global, string root, string html, bool development, bool deterministic, int generation, IReadOnlyDictionary<string, string> options)
+{
+    public JSValue Global { get; } = global;
+    public string Root { get; } = root;
+    public string Html { get; } = html;
+    public bool Development { get; } = development;
+    public bool Deterministic { get; } = deterministic;
+    public int Generation { get; } = generation;
+    public IReadOnlyDictionary<string, string> Options { get; } = options;
+}
+
+/// <summary>The registered page extensions (in registration order).</summary>
+public static class JsPageExtensions
+{
+    private static readonly List<IJsPageExtension> list = [];
+    internal static IReadOnlyList<IJsPageExtension> All => list;
+    public static void Add(IJsPageExtension extension)
+    {
+        ArgumentNullException.ThrowIfNull(extension);
+        if (!list.Contains(extension)) list.Add(extension);
     }
 }

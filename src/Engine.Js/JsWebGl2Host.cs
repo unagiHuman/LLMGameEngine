@@ -222,6 +222,15 @@ public sealed class JsWebGl2Host : IDisposable
         return r.IsUndefined() || r.IsNull() ? null : (string)r.CoerceToString();
     }
 
+    /// <summary>Runs <paramref name="body"/> on the JS thread inside a Node-API scope (JSValue calls outside a frame, e.g. a page
+    /// extension's end-of-run report).</summary>
+    public T InScope<T>(Func<T> body)
+    {
+        Own();
+        using var scope = new NodeEmbeddingNodeApiScope(runtime);
+        return body();
+    }
+
     /// <summary>js/engine/import.cjs beside the app (Engine.Js content).</summary>
     private static string ImportHelper => Path.Combine(AppContext.BaseDirectory, "js", "engine", "import.cjs");
     private static string Js(string s) => System.Text.Json.JsonSerializer.Serialize(s, JsStringContext.Default.String);

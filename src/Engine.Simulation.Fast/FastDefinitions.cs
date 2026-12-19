@@ -74,7 +74,7 @@ internal sealed class SystemDecl
 
 /// <summary>
 /// Declares a fast world: tables with their columns, then systems in run order. Every author error stops here
-/// with an ECS_FAST_* code. <see cref="Build"/> allocates every array once (no allocation per tick afterwards).
+/// with an ECS_FAST_* code. <see cref="Build(int, int)"/> allocates every array once (no allocation per tick afterwards).
 /// </summary>
 public sealed class FastWorldBuilder
 {
@@ -127,6 +127,22 @@ public sealed class FastWorldBuilder
     /// moves) a reader such as the render bridge can be behind by before it has to rebuild.</summary>
     public FastWorld Build(int threads = 1, int logCapacity = 65536)
     {
+        CheckBuild(logCapacity, threads);
+        built = true;
+        return new FastWorld(this, new FastJobs(threads), ownsJobs: true, logCapacity);
+    }
+
+    /// <summary>J18: the world on a shared <see cref="FastJobPool"/> (the world does not dispose the pool).</summary>
+    public FastWorld Build(FastJobPool pool, int logCapacity = 65536)
+    {
+        ArgumentNullException.ThrowIfNull(pool);
+        CheckBuild(logCapacity, pool.Threads);
+        built = true;
+        return new FastWorld(this, pool.Jobs, ownsJobs: false, logCapacity);
+    }
+
+    private void CheckBuild(int logCapacity, int threads)
+    {
         Open();
         if (Tables.Count == 0) throw new FastWorldException("ECS_FAST_TABLE_UNKNOWN", "no table declared");
         if (threads < 1 || threads > 256) throw new FastWorldException("ECS_FAST_THREADS", $"{threads} threads (1..256)");
@@ -141,8 +157,6 @@ public sealed class FastWorldBuilder
         long available = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
         if (available > 0 && bytes > available / 2)
             throw new FastWorldException("ECS_FAST_CAPACITY_MEMORY", $"the tables need {bytes} bytes; the process can use {available} (at most half for one world)");
-        built = true;
-        return new FastWorld(this, threads, logCapacity);
     }
 
     private void CheckColumn(string system, FastColumnRef c, string list)

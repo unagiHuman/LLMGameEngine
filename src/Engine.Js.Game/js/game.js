@@ -74,6 +74,20 @@ globalThis.finish = () => JSON.stringify({node: process.version, three, unknown:
 const scriptsOfPage = pageScripts(document, cfg.url, 'JS_GAME');
 const entries = scriptsOfPage.entries;
 if (!entries.length) throw Error('JS_GAME_NO_ENTRY: ' + cfg.url + ' has no <script type="module">');
+// J18: a page extension (Engine.Js.Offload) may add text to the end of the page's own modules as they load
+// (globalThis.__pageModuleAppend(url, source) -> string or null): the module runs unchanged, then the added lines in its
+// scope.
+if (typeof globalThis.__pageModuleAppend === 'function') {
+  process.getBuiltinModule('node:module').registerHooks({
+    load(u, context, next) {
+      const r = next(u, context);
+      if (r.format !== 'module' || !u.startsWith('file:') || /\/node_modules\//.test(u)) return r;
+      const text = typeof r.source === 'string' ? r.source : new TextDecoder().decode(r.source);
+      const add = globalThis.__pageModuleAppend(u, text);
+      return add ? {...r, source: text + add} : r;
+    },
+  });
+}
 try { for (const e of entries) await import(e); }
 catch (e) { throw located(e); }
 

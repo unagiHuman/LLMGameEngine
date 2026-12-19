@@ -48,6 +48,17 @@ internal sealed class FastJobs : IDisposable
 
     public void Run(FastWorld w, int sys, int chunks)
     {
+        // J18: worlds built on one FastJobPool share these workers; they step one at a time (not at the same time).
+        if (Interlocked.Exchange(ref busy, 1) != 0)
+            throw new FastWorldException("ECS_FAST_POOL_BUSY", "two worlds of one FastJobPool stepped at the same time (step them one after another)");
+        try { RunOne(w, sys, chunks); }
+        finally { Volatile.Write(ref busy, 0); }
+    }
+
+    private int busy;
+
+    private void RunOne(FastWorld w, int sys, int chunks)
+    {
         if (workers.Length == 0 || chunks <= 1)
         {
             for (int i = 0; i < chunks; i++) w.RunChunk(sys, i);
@@ -95,4 +106,28 @@ internal sealed class FastJobs : IDisposable
         foreach (var g in go) g.Dispose();
         done.Dispose();
     }
+}
+
+/// <summary>
+/// J18: worker threads that several worlds share (for example one world per loop of a converted JS method). A world built
+/// with <see cref="FastWorldBuilder.Build(FastJobPool, int)"/> runs its chunks on the pool and does not dispose it. The
+/// worlds of one pool step one after another (ECS_FAST_POOL_BUSY if two step at the same time). Chunk sizes and every
+/// order stay fixed, so the thread count still only changes speed.
+/// </summary>
+public sealed class FastJobPool : IDisposable
+{
+    internal readonly FastJobs Jobs;
+
+    public FastJobPool(int threads)
+    {
+        if (threads < 1 || threads > 256) throw new FastWorldException("ECS_FAST_THREADS", $"{threads} threads (1..256)");
+        Jobs = new FastJobs(threads);
+    }
+
+    public int Threads => Jobs.Threads;
+
+    /// <summary>Managed bytes the worker threads (not the calling thread) allocated while running chunks.</summary>
+    public long WorkerAllocatedBytes => Jobs.AllocatedBytes;
+
+    public void Dispose() => Jobs.Dispose();
 }
