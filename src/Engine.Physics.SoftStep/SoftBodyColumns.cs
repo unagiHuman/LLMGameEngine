@@ -85,6 +85,24 @@ internal sealed class SoftBodyColumns
         F[Qw][w] = 1f;
     }
 
+    // Removes the marked bodies (mark[i] != 0), keeping the order of the rest.
+    internal void RemoveMarked(byte[] mark)
+    {
+        int n = Count, w = 0;
+        for (int r = 0; r < n; r++)
+        {
+            if (mark[r] != 0) continue;
+            if (w != r)
+            {
+                Id[w] = Id[r]; Kind[w] = Kind[r]; Static[w] = Static[r]; Asleep[w] = Asleep[r]; Quiet[w] = Quiet[r]; Island[w] = Island[r];
+                for (int c = 0; c < FloatColumns; c++) F[c][w] = F[c][r];
+            }
+            w++;
+        }
+        Count = w;
+        ClearWorldSlot();
+    }
+
     /// <summary>Removes the body at <paramref name="index"/> and shifts the later bodies down by one.</summary>
     internal void RemoveAt(int index)
     {

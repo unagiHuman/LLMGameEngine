@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- J18: methods of a JS game's TypeScript classes, converted once during development (tools/offload) into C#, run as
+       Fast ECS systems (Engine.Simulation.Fast) on the data of the page's own typed arrays. The game's generated code
+       (offload/*.g.cs) registers here; JsGame loads offload/offload.json, checks the converted files' hashes
+       (JS_OFFLOAD_STALE) and swaps the page's methods for the C# ones. Docs: spec/js-ts-offload-v1.md. -->
+  <PropertyGroup>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Engine.Simulation.Fast/Engine.Simulation.Fast.csproj" />
+    <ProjectReference Include="../Engine.Js.Game/Engine.Js.Game.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="js/offload.js" LogicalName="offload.js" />
+  </ItemGroup>
+  <!-- SDK build: the engine DLLs come from the SDK's scene-window family, not from source. -->
+  <PropertyGroup Condition="'$(EngineSdkLibraries)' != ''">
+    <NuGetLockFilePath>packages.sdk-js.lock.json</NuGetLockFilePath>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(EngineSdkLibraries)' != ''">
+    <Reference Include="$(EngineSdkLibraries)/Engine.*.dll" Private="false" />
+  </ItemGroup>
+</Project>

@@ -69,6 +69,7 @@ public sealed partial class FastWorld : IDisposable
     internal readonly TableState[] tables;
     internal readonly SystemState[] systems;
     private readonly FastJobs jobs;
+    private readonly bool ownsJobs;   // J18: false for a world on a shared FastJobPool
     private readonly int logCapacity;
     private readonly byte[] fingerprint;
     private bool inStep, disposed;
@@ -89,8 +90,9 @@ public sealed partial class FastWorld : IDisposable
     /// (the thread that calls Step is not counted: its caller measures it). For --stats; 0 in the steady state.</summary>
     public long WorkerAllocatedBytes => jobs.AllocatedBytes;
 
-    internal FastWorld(FastWorldBuilder b, int threads, int logCapacity)
+    internal FastWorld(FastWorldBuilder b, FastJobs jobs, bool ownsJobs, int logCapacity)
     {
+        this.ownsJobs = ownsJobs;
         this.logCapacity = logCapacity;
         tables = new TableState[b.Tables.Count];
         for (int t = 0; t < tables.Length; t++)
@@ -129,7 +131,7 @@ public sealed partial class FastWorld : IDisposable
             foreach (var w in s.Decl.Writes) s.Access[w.Table][w.Index] = AccessWrite;
         }
         fingerprint = Fingerprint(b);
-        jobs = new FastJobs(threads);
+        this.jobs = jobs;
     }
 
     // ---------------------------------------------------------------------------------------------------------------
@@ -499,7 +501,7 @@ public sealed partial class FastWorld : IDisposable
     {
         if (disposed) return;
         disposed = true;
-        jobs.Dispose();
+        if (ownsJobs) jobs.Dispose();
     }
 }
 

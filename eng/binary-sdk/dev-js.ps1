@@ -36,6 +36,7 @@ function Write-Status($st){
     $state=if($st.ok){'ok'}else{'RELOAD FAILED (the previous page keeps running)'}
     Write-Output ("JS_DEV_STATUS generation={0} page={1} reloads={2} failedReloads={3} lastLoadMs={4:F0} saveToFrameMs={5:F0} frame={6}" -f $st.generation,$state,$st.reloads,$st.failedReloads,$st.loadMs,$st.saveToFrameMs,$st.frame)
     if(-not $st.ok -and $st.error){Write-Output $st.error}
+    foreach($n in @($st.notices)){if($n){Write-Output $n}}
 }
 function Stop-Session {
     $s=Get-Session

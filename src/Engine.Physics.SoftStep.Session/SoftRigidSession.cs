@@ -64,7 +64,21 @@ public sealed class SoftRigidSession
     private byte[] _asleep = [];
     private SoftVector3[] _pos = [], _lin = [], _ang = [];
     private SoftQuaternion[] _rot = [];
-    private readonly HashSet<uint> _awakeBefore = [];
+    // S4: the physics world of the next tick is the previous accepted one, overwritten (CopyStateFrom), so its
+    // arrays and per-tick buffers are kept. Null until the first tick or after a load.
+    private SoftWorld? _spare;
+    private readonly HashSet<uint> _createdIds = [];
+    private readonly Dictionary<uint, int> _createdIndex = [];
+    private readonly List<uint> _removeBatch = [];
+    // S4 pose mirror: the pose rows this session last published, per collider (the pose component is written by the
+    // session only, spec §11.4). _poseSlot: collider -> row in _poseRaw (10 raw values); free rows are reused.
+    private readonly Dictionary<uint, int> _poseSlot = [];
+    private long[] _poseRaw = new long[160];
+    private readonly Stack<int> _poseFree = new();
+    private int _poseRows;
+    // Rows of this tick to remember when it is published: collider ids and their 10 values each.
+    private readonly List<uint> _cacheIds = [];
+    private readonly List<long> _cacheValues = [];
 
     /// <summary>Creates an empty session: a SoftStep world (settings, static planes) and an ECS world with the physics
     /// binding and pose schemas plus <paramref name="extraSchemas"/>.</summary>
@@ -89,6 +103,16 @@ public sealed class SoftRigidSession
 
     /// <summary>Accepted ticks (the ECS and the physics tick are equal).</summary>
     public long Tick => _soft.Tick;
+
+    /// <summary>
+    /// Worker threads of the physics tick (S4, spec §11.1): null or one worker runs on the calling thread. The result is
+    /// the same bits for every scheduler; the scheduler must not run another graph during <see cref="Step"/>.
+    /// </summary>
+    public Engine.Core.Jobs.JobScheduler? Scheduler
+    {
+        get => _soft.Scheduler;
+        set { Outside(); _soft.Scheduler = value; if (_spare is not null) _spare.Scheduler = value; }
+    }
     /// <summary>Queued commands.</summary>
     public int PendingCount => _pending.Count;
     /// <summary>A copy of the accepted ECS world.</summary>
@@ -283,7 +307,7 @@ public sealed class SoftRigidSession
     {
         var (stats, ecs, soft, poseChanges, created) = Advance(systems, changes: true, out _, out var stepChanges);
         long t = System.Diagnostics.Stopwatch.GetTimestamp();
-        var merged = MergeChanges(stepChanges!, poseChanges, ecs);
+        var merged = MergeChanges(stepChanges!, poseChanges);
         double mergeMs = Since(ref t);
         Publish(ecs, soft);
         LastTimings = new(_forkMs, _commandsMs, _physicsMs, _mirrorMs, _ecsMs, mergeMs, Since(ref t));
@@ -298,22 +322,25 @@ public sealed class SoftRigidSession
         {
             long t = System.Diagnostics.Stopwatch.GetTimestamp();
             // A private copy: published only when the whole tick succeeds.
-            var physics = _soft.Fork();
+            SoftWorld physics;
+            if (_spare is null) physics = _soft.Fork();
+            else { physics = _spare; physics.CopyStateFrom(_soft); }
+            _spare = null;   // in use; given back by Publish (a failed tick drops it)
             var ecs = _ecs.Fork();
             _forkMs = Since(ref t);
-            // Awake before the tick: their poses may change.
-            _awakeBefore.Clear();
-            CopyDense(physics);
-            for (int i = 0; i < _ids.Length && i < physics.BodyCount; i++) if (_asleep[i] == 0) _awakeBefore.Add(_ids[i]);
-            // 1. Physics side of the queued commands, in queue order.
-            var createdIds = new HashSet<uint>();
+            // 1. Physics side of the queued commands, in queue order. Consecutive destroys are one RemoveBodies (the
+            // same result as one RemoveBody each, spec §11.4).
+            var createdIds = _createdIds;
+            createdIds.Clear();
+            _removeBatch.Clear();
             foreach (var c in _pending)
             {
+                if (c.Kind != Kind.Destroy) FlushRemovals(physics);
                 switch (c.Kind)
                 {
                     case Kind.CreateBody: physics.AddBody(c.Body, c.State); createdIds.Add(c.Body.Id); break;
                     case Kind.Destroy:
-                        if (ColliderOfHandle(c.Handle) is uint id) physics.RemoveBody(id);
+                        if (ColliderOfHandle(c.Handle) is uint id) _removeBatch.Add(id);
                         break;
                     case Kind.SetVelocity: physics.SetVelocity(ColliderOfHandle(c.Handle) ?? throw NotBody(c.Handle), c.Velocity); break;
                     case Kind.Impulse:
@@ -323,14 +350,18 @@ public sealed class SoftRigidSession
                         break;
                 }
             }
+            FlushRemovals(physics);
             _commandsMs = Since(ref t);
             // 2. The physics tick.
             var stats = physics.Step();
             _physicsMs = Since(ref t);
             // 3. ECS commands in queue order; created bodies carry their pose after this tick.
             CopyDense(physics);
-            var index = new Dictionary<uint, int>(createdIds.Count);
-            for (int i = 0; i < physics.BodyCount; i++) if (createdIds.Contains(_ids[i])) index[_ids[i]] = i;
+            var index = _createdIndex;
+            index.Clear();
+            _cacheIds.Clear(); _cacheValues.Clear();
+            if (createdIds.Count != 0)
+                for (int i = 0; i < physics.BodyCount; i++) if (createdIds.Contains(_ids[i])) index[_ids[i]] = i;
             var commands = new List<EcsCommand>(_pending.Count);
             var createdEntities = new HashSet<EntityId>();
             foreach (var c in _pending)
@@ -341,6 +372,7 @@ public sealed class SoftRigidSession
                         int i = index[c.Body.Id];
                         var components = c.Entity!.Components.Append(Binding(c.Body.Id))
                             .Append(PoseComponent(_pos[i], _rot[i], _lin[i]));
+                        RememberPose(c.Body.Id, i);
                         commands.Add(new(EcsCommandKind.Create, Entity: new EcsEntityDefinition(c.Entity.Id, c.Entity.Name, components)));
                         createdEntities.Add(c.Entity.Id);
                         break;
@@ -356,7 +388,15 @@ public sealed class SoftRigidSession
             _mirrorMs = Since(ref t);
             if (commands.Count != 0) ecs.QueueCommands(commands);
             full = null; stepChanges = null;
-            if (changes) stepChanges = ecs.StepChanges(systems);
+            if (changes)
+            {
+                // The EcsComponents of the mirrored poses are made on the scheduler's workers while this thread runs
+                // the ECS step (they read only the physics result).
+                var poseJobs = StartPoseChanges();
+                try { stepChanges = ecs.StepChanges(systems); }
+                finally { poseJobs?.Complete(); }
+                FinishPoseChanges(poseChanges);
+            }
             else full = ecs.Step(systems);
             if (ecs.Tick != physics.Tick) throw new SoftPhysicsException("SOFT_SESSION_TICK", $"ECS tick {ecs.Tick} and physics tick {physics.Tick} differ.");
             _ecsMs = Since(ref t);
@@ -383,10 +423,15 @@ public sealed class SoftRigidSession
             throw new SoftPhysicsException("SOFT_SESSION_BINDINGS", $"{_byCollider.Count - destroyed + created.Count} body entities for {soft.BodyCount} bodies.");
         foreach (var c in _pending)
             if (c.Kind == Kind.Destroy && _colliderByHandle.Remove(c.Handle, out uint id))
-            { _colliderByEntity.Remove(_byCollider[id].Entity); _byCollider.Remove(id); }
+            {
+                _colliderByEntity.Remove(_byCollider[id].Entity); _byCollider.Remove(id);
+                if (_poseSlot.Remove(id, out int row)) _poseFree.Push(row);
+            }
         foreach (var (id, h, entity) in created) Bind(id, h, entity);
+        CommitPoses();
+        _spare = ReferenceEquals(soft, _soft) ? null : _soft;
         _ecs = ecs; _soft = soft;
-        _pending = []; _pendingBodyIds.Clear();
+        _pending.Clear(); _pendingBodyIds.Clear();
     }
 
     private void Bind(uint id, EcsEntityHandle handle, EntityId entity)
@@ -395,46 +440,164 @@ public sealed class SoftRigidSession
     private readonly List<EcsEntityHandle> _rowHandles = [];
     private readonly List<long> _rowValues = [];
 
+    // Pose rows of the bodies whose pose differs from the row this session last published (S4: compared with the
+    // session's copy instead of reading the ECS row; a collider without a copy, after a load, reads its row once).
+    // Bodies created this tick carry their pose in the create command.
     private List<EcsComponentChange> MirrorPoses(EcsWorld ecs, SoftWorld physics, HashSet<uint> createdIds, bool changes)
     {
-        var list = new List<EcsComponentChange>();
+        var list = _mirrorChanges;
+        list.Clear();
+        _changed.Clear();
         var rowHandles = _rowHandles; rowHandles.Clear();
         var values = _rowValues; values.Clear();
         Span<long> actual = stackalloc long[10], expected = stackalloc long[10];
         int n = physics.BodyCount;
+        bool anyCreated = createdIds.Count != 0;
         for (int i = 0; i < n; i++)
         {
             uint id = _ids[i];
-            if (createdIds.Contains(id)) continue;
-            if (_asleep[i] != 0 && !_awakeBefore.Contains(id)) continue;   // asleep before and after: unchanged
+            if (anyCreated && createdIds.Contains(id)) continue;
+            WriteRaw(expected, _pos[i], _rot[i], _lin[i]);
+            if (_poseSlot.TryGetValue(id, out int row))
+            {
+                if (_poseRaw.AsSpan(row * 10, 10).SequenceEqual(expected)) continue;
+            }
+            else
+            {
+                if (!_byCollider.ContainsKey(id)) continue;
+                ecs.CopyNumericRow(_byCollider[id].Handle, EcsPhysicsSession.PoseComponentId, actual);
+                if (actual.SequenceEqual(expected)) { RememberRaw(id, expected); continue; }
+            }
             if (!_byCollider.TryGetValue(id, out var bound)) continue;
             var handle = bound.Handle;
-            WriteRaw(expected, _pos[i], _rot[i], _lin[i]);
-            ecs.CopyNumericRow(handle, EcsPhysicsSession.PoseComponentId, actual);
-            if (actual.SequenceEqual(expected)) continue;
             rowHandles.Add(handle);
             foreach (long v in expected) values.Add(v);
-            if (changes) list.Add(new(bound.Entity, handle, EcsPhysicsSession.PoseComponentId, PoseComponent(_pos[i], _rot[i], _lin[i])));
+            RememberRaw(id, expected);
+            if (changes) _changed.Add(i);
         }
+
         if (rowHandles.Count != 0)
             ecs.SetNumericRows(EcsPhysicsSession.PoseComponentId, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(rowHandles),
                 System.Runtime.InteropServices.CollectionsMarshal.AsSpan(values));
         return list;
     }
 
+    private readonly List<EcsComponentChange> _mirrorChanges = [];
+    private readonly List<int> _changed = [];
+    private EcsComponent[] _poseComponents = [];
+    private Engine.Core.Jobs.JobGraph? _poseGraph;
+    private Engine.Core.Jobs.JobScheduler? _poseGraphScheduler;
+    private int _poseJobs;
+
+    // The changes for EcsRenderBridge need one EcsComponent per changed pose (the ECS API is not changed, spec §11.4).
+    // With a scheduler they are made on its workers, each a fixed slice written to its own entries (null: made here
+    // already); FinishPoseChanges then lists them in body order as before.
+    private Engine.Core.Jobs.JobCompletion? StartPoseChanges()
+    {
+        int count = _changed.Count;
+        if (count == 0) return null;
+        if (_poseComponents.Length < count) _poseComponents = new EcsComponent[Math.Max(count, _poseComponents.Length * 2)];
+        var scheduler = _soft.Scheduler;
+        int workers = scheduler?.WorkerCount ?? 1;
+        if (workers > 1 && count >= 256)
+        {
+            if (_poseGraph is null || !ReferenceEquals(_poseGraphScheduler, scheduler))
+            {
+                var g = new Engine.Core.Jobs.JobGraph();
+                for (int j = 0; j < workers; j++) { int slice = j; g.Add(() => BuildPoseSlice(slice)); }
+                _poseGraph = g; _poseGraphScheduler = scheduler; _poseJobs = workers;
+            }
+            return scheduler!.Schedule(_poseGraph);
+        }
+        for (int k = 0; k < count; k++) _poseComponents[k] = PoseAt(_changed[k]);
+        return null;
+    }
+
+    private void FinishPoseChanges(List<EcsComponentChange> list)
+    {
+        int count = _changed.Count;
+        for (int k = 0; k < count; k++)
+        {
+            int i = _changed[k];
+            var bound = _byCollider[_ids[i]];
+            list.Add(new(bound.Entity, bound.Handle, EcsPhysicsSession.PoseComponentId, _poseComponents[k]));
+            _poseComponents[k] = null!;
+        }
+        _changed.Clear();
+    }
+
+    private void BuildPoseSlice(int slice)
+    {
+        int count = _changed.Count, start = (int)((long)count * slice / _poseJobs), end = (int)((long)count * (slice + 1) / _poseJobs);
+        for (int k = start; k < end; k++) _poseComponents[k] = PoseAt(_changed[k]);
+    }
+
+    private EcsComponent PoseAt(int i) => PoseComponent(_pos[i], _rot[i], _lin[i]);
+
+    // The pose of dense body i, to remember when the tick is published.
+    private void RememberPose(uint id, int i)
+    {
+        Span<long> raw = stackalloc long[10];
+        WriteRaw(raw, _pos[i], _rot[i], _lin[i]);
+        RememberRaw(id, raw);
+    }
+
+    private void RememberRaw(uint id, ReadOnlySpan<long> raw)
+    {
+        _cacheIds.Add(id);
+        foreach (long v in raw) _cacheValues.Add(v);
+    }
+
+    // Publish: the remembered rows become the session's copy.
+    private void CommitPoses()
+    {
+        for (int k = 0; k < _cacheIds.Count; k++)
+        {
+            uint id = _cacheIds[k];
+            if (!_poseSlot.TryGetValue(id, out int row))
+            {
+                row = _poseFree.Count != 0 ? _poseFree.Pop() : _poseRows++;
+                if (_poseRaw.Length < (row + 1) * 10) Array.Resize(ref _poseRaw, Math.Max((row + 1) * 10, _poseRaw.Length * 2));
+                _poseSlot.Add(id, row);
+            }
+            for (int v = 0; v < 10; v++) _poseRaw[row * 10 + v] = _cacheValues[k * 10 + v];
+        }
+        _cacheIds.Clear(); _cacheValues.Clear();
+    }
+
+    private void FlushRemovals(SoftWorld physics)
+    {
+        if (_removeBatch.Count == 0) return;
+        physics.RemoveBodies(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_removeBatch));
+        _removeBatch.Clear();
+    }
+
     // The ECS step's own differences plus the mirrored poses (written before the ECS step, so the step does not see
     // them as its changes), in the ECS order: entity id, then component id.
-    private static EcsStepChangesResult MergeChanges(EcsStepChangesResult step, List<EcsComponentChange> poses, EcsWorld ecs)
+    private EcsStepChangesResult MergeChanges(EcsStepChangesResult step, List<EcsComponentChange> poses)
     {
         if (poses.Count == 0) return step;
-        var destroyed = new HashSet<EntityId>(step.DestroyedEntities.Select(d => d.EntityId));
-        var all = new List<EcsComponentChange>(step.ComponentChanges.Length + poses.Count);
+        var destroyed = _mergeDestroyed;
+        destroyed.Clear();
+        foreach (var d in step.DestroyedEntities) destroyed.Add(d.EntityId);
+        var all = _mergeAll;
+        all.Clear();
         all.AddRange(step.ComponentChanges);
         foreach (var p in poses) if (!destroyed.Contains(p.EntityId)) all.Add(p);
-        var order = ecs.Schemas.Select((s, i) => (s.Id, i)).ToDictionary(x => x.Id, x => x.i);
-        all.Sort((a, b) => a.EntityId != b.EntityId ? a.EntityId.CompareTo(b.EntityId) : order[a.ComponentId].CompareTo(order[b.ComponentId]));
+        if (_schemaOrder.Count == 0)
+        {
+            var schemas = _ecs.Schemas;   // the schemas never change
+            for (int i = 0; i < schemas.Length; i++) _schemaOrder[schemas[i].Id] = i;
+        }
+        _changeOrder ??= (a, b) => a.EntityId != b.EntityId ? a.EntityId.CompareTo(b.EntityId) : _schemaOrder[a.ComponentId].CompareTo(_schemaOrder[b.ComponentId]);
+        all.Sort(_changeOrder);
         return step with { ComponentChanges = all.ToArray() };
     }
+
+    private readonly HashSet<EntityId> _mergeDestroyed = [];
+    private readonly List<EcsComponentChange> _mergeAll = [];
+    private readonly Dictionary<ComponentId, int> _schemaOrder = [];
+    private Comparison<EcsComponentChange>? _changeOrder;
 
     // ------------------------------------------------------------------ save
 
@@ -494,7 +657,8 @@ public sealed class SoftRigidSession
             int c = Math.Max(n, _pos.Length * 2);
             _pos = new SoftVector3[c]; _lin = new SoftVector3[c]; _ang = new SoftVector3[c]; _rot = new SoftQuaternion[c]; _asleep = new byte[c];
         }
-        _ids = w.BodyIds();
+        if (_ids.Length < _pos.Length) _ids = new uint[_pos.Length];
+        w.CopyBodyIds(_ids);
         w.CopyPoses(_pos, _rot);
         w.CopyVelocities(_lin, _ang);
         w.CopySleepFlags(_asleep);
@@ -527,13 +691,24 @@ public sealed class SoftRigidSession
         [new(EcsPhysicsSession.ColliderIdField, EcsValue.FromInt64(id)), new(EcsPhysicsSession.ColliderKindField, EcsValue.FromInt64(1)),
          new(EcsPhysicsSession.KinematicField, EcsValue.FromBoolean(false))]);
 
-    private static EcsComponent PoseComponent(SoftVector3 p, SoftQuaternion q, SoftVector3 v) => new(EcsPhysicsSession.PoseComponentId,
-        [new(EcsPhysicsSession.PositionXField, EcsValue.FromInt64(Raw(p.X))), new(EcsPhysicsSession.PositionYField, EcsValue.FromInt64(Raw(p.Y))),
-         new(EcsPhysicsSession.PositionZField, EcsValue.FromInt64(Raw(p.Z))),
-         new(EcsPhysicsSession.OrientationXField, EcsValue.FromInt64(Raw(q.X))), new(EcsPhysicsSession.OrientationYField, EcsValue.FromInt64(Raw(q.Y))),
-         new(EcsPhysicsSession.OrientationZField, EcsValue.FromInt64(Raw(q.Z))), new(EcsPhysicsSession.OrientationWField, EcsValue.FromInt64(Raw(q.W))),
-         new(EcsPhysicsSession.VelocityXField, EcsValue.FromInt64(Raw(v.X))), new(EcsPhysicsSession.VelocityYField, EcsValue.FromInt64(Raw(v.Y))),
-         new(EcsPhysicsSession.VelocityZField, EcsValue.FromInt64(Raw(v.Z)))]);
+    // The constructor copies the fields (sorted) into its own array, so the input array is a per-thread scratch.
+    [ThreadStatic] private static EcsFieldValue[]? t_poseFields;
+
+    private static EcsComponent PoseComponent(SoftVector3 p, SoftQuaternion q, SoftVector3 v)
+    {
+        var f = t_poseFields ??= new EcsFieldValue[10];
+        f[0] = new(EcsPhysicsSession.PositionXField, EcsValue.FromInt64(Raw(p.X)));
+        f[1] = new(EcsPhysicsSession.PositionYField, EcsValue.FromInt64(Raw(p.Y)));
+        f[2] = new(EcsPhysicsSession.PositionZField, EcsValue.FromInt64(Raw(p.Z)));
+        f[3] = new(EcsPhysicsSession.OrientationXField, EcsValue.FromInt64(Raw(q.X)));
+        f[4] = new(EcsPhysicsSession.OrientationYField, EcsValue.FromInt64(Raw(q.Y)));
+        f[5] = new(EcsPhysicsSession.OrientationZField, EcsValue.FromInt64(Raw(q.Z)));
+        f[6] = new(EcsPhysicsSession.OrientationWField, EcsValue.FromInt64(Raw(q.W)));
+        f[7] = new(EcsPhysicsSession.VelocityXField, EcsValue.FromInt64(Raw(v.X)));
+        f[8] = new(EcsPhysicsSession.VelocityYField, EcsValue.FromInt64(Raw(v.Y)));
+        f[9] = new(EcsPhysicsSession.VelocityZField, EcsValue.FromInt64(Raw(v.Z)));
+        return new(EcsPhysicsSession.PoseComponentId, f);
+    }
 
     // Field order of EcsPhysicsSession.PoseSchema: position xyz, orientation xyzw, velocity xyz.
     private static void WriteRaw(Span<long> values, SoftVector3 p, SoftQuaternion q, SoftVector3 v)

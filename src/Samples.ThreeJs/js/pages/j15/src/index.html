@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>J15Plain</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #101418; }
+  </style>
+  <!-- the same relative path works in the engine product (node_modules/three beside src/) and in Chrome opening the product's src -->
+  <script type="importmap">{"imports": {"three": "../node_modules/three/build/three.module.js"}}</script>
+</head>
+<body>
+  <script type="module" src="./index.js"></script>
+</body>
+</html>
