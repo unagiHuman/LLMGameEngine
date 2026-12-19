@@ -38,7 +38,7 @@ internal static class SceneRunner
         float g = -scene.Gravity;
         double f = 1000.0 / Stopwatch.Frequency;
         var csv = new StringBuilder();
-        csv.AppendLine("tick,count,stepMs,broadMs,narrowMs,refreshMs,prepareMs,solveMs,integrateMs,pairs,newPairs,removedPairs,refits,refreshedPairs,manifolds,points,speculative,warm,linearClamps,angularClamps,positionClamps,carry,maxPenetration,q4Penetration,q4bPenetration,energy,energyRise,maxAbsVy,minBottom,below,deep,hash,stateHash,awake,woken,slept,maxV,maxWr,allocBytes,colors,overflow,colorMs");
+        csv.AppendLine("tick,count,stepMs,broadMs,narrowMs,refreshMs,prepareMs,solveMs,integrateMs,pairs,newPairs,removedPairs,refits,refreshedPairs,manifolds,points,speculative,warm,linearClamps,angularClamps,positionClamps,carry,maxPenetration,q4Penetration,q4bPenetration,energy,energyRise,maxAbsVy,minBottom,below,deep,hash,stateHash,awake,woken,slept,maxV,maxWr,allocBytes,colors,overflow,colorMs,orderMs,sweepMs,finishMs");
         var steps = new List<double>();
         var totals = new double[7];
         float last60Vy = 0f, last60Pen = 0f, allPen = 0f, minBottomAll = float.MaxValue, q4 = 0f, q4b = 0f;
@@ -172,7 +172,7 @@ internal static class SceneRunner
             totals[4] += st.SolveTicks * f; totals[5] += st.IntegrateTicks * f; totals[6] += ms;
             csv.Append(C, $"{tick},{n},{ms:F4},{st.BroadTicks * f:F4},{st.NarrowTicks * f - refreshMs:F4},{refreshMs:F4},{st.PrepareTicks * f:F4},{st.SolveTicks * f:F4},{st.IntegrateTicks * f:F4},");
             csv.Append(C, $"{st.PairCount},{st.NewPairCount},{st.RemovedPairCount},{st.RefitCount},{st.RefreshedPairCount},{st.ManifoldCount},{st.PointCount},{st.SpeculativePointCount},{st.WarmStartedPointCount},");
-            csv.Append(C, $"{st.LinearClampCount},{st.AngularClampCount},{st.PositionClampCount},{st.PenetrationCarryCount},{st.MaxPenetration:R},{tickQ4:R},{tickQ4b:R},{energy:F4},{rise:R},{maxVy:R},{minBottom:R},{below},{deep},{h},{st.AwakeBodyCount},{st.WokenIslandCount},{st.SleptIslandCount},{maxV:R},{maxWr:R},{allocBytes},{st.ColorCount},{st.OverflowPairCount},{st.ColorTicks * f:F4}\n");
+            csv.Append(C, $"{st.LinearClampCount},{st.AngularClampCount},{st.PositionClampCount},{st.PenetrationCarryCount},{st.MaxPenetration:R},{tickQ4:R},{tickQ4b:R},{energy:F4},{rise:R},{maxVy:R},{minBottom:R},{below},{deep},{h},{st.AwakeBodyCount},{st.WokenIslandCount},{st.SleptIslandCount},{maxV:R},{maxWr:R},{allocBytes},{st.ColorCount},{st.OverflowPairCount},{st.ColorTicks * f:F4},{st.BroadOrderTicks * f:F4},{st.BroadSweepTicks * f:F4},{st.BroadFinishTicks * f:F4}\n");
             if (tick == pngAt)
             {
                 var boxPos = new List<SoftVector3>(); var boxRot = new List<SoftQuaternion>();

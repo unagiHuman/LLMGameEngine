@@ -227,7 +227,16 @@ internal sealed class SoftCandidateList
 {
     internal ulong[] Keys = new ulong[256];
     internal int[] A = new int[256], B = new int[256], Plane = new int[256];
+    // After Sort: Keys ascending, Order[k] the entry of A, B, Plane for key k.
+    internal int[] Order = new int[256];
     internal int Count;
+
+    internal void Sort()
+    {
+        if (Order.Length < Keys.Length) Order = new int[Keys.Length];
+        for (int k = 0; k < Count; k++) Order[k] = k;
+        Array.Sort(Keys, Order, 0, Count);
+    }
 
     internal void Add(ulong key, int a, int b, int plane)
     {

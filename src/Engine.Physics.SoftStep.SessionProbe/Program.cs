@@ -119,7 +119,7 @@ internal static class Program
         int[] verifyAt = [60, 200, 300, 480, 545, ticks];
         int nextPick = 0;
         using var csv = new StreamWriter(Path.Combine(dir, "ticks.csv"));
-        csv.WriteLine("tick,live,bodies,awake,manifolds,points,stepMs,physicsMs,forkMs,commandsMs,sessionPhysicsMs,mirrorMs,ecsStepMs,mergeMs,publishMs,sessionAllocBytes,broadMs,narrowMs,prepareMs,solveMs,integrateMs,colors,overflow,workers");
+        csv.WriteLine("tick,live,bodies,awake,manifolds,points,stepMs,physicsMs,forkMs,commandsMs,sessionPhysicsMs,mirrorMs,ecsStepMs,mergeMs,publishMs,sessionAllocBytes,broadMs,narrowMs,prepareMs,solveMs,integrateMs,colors,overflow,workers,orderMs,sweepMs,finishMs,colorMs");
         for (int f = 0; game.Tick < ticks; f++)
         {
             long target = Math.Min(ticks, (long)f * 64 / fps); double alpha = (f * 64 % fps) / (double)fps;
@@ -136,7 +136,7 @@ internal static class Program
                 hashes.Add(game.Tick + " " + game.SaveHash());
                 var st = step.Physics; var tm = game.Session.LastTimings;
                 timings.Add(tm);
-                csv.WriteLine(FormattableString.Invariant($"{game.Tick},{game.BodyCount},{st.BodyCount},{st.AwakeBodyCount},{st.ManifoldCount},{st.PointCount},{ms:F4},{Ms(st.TotalTicks):F4},{tm.ForkMs:F4},{tm.CommandsMs:F4},{tm.PhysicsMs:F4},{tm.MirrorMs:F4},{tm.EcsStepMs:F4},{tm.MergeMs:F4},{tm.PublishMs:F4},{game.LastSessionAllocBytes},{Ms(st.BroadTicks):F4},{Ms(st.NarrowTicks):F4},{Ms(st.PrepareTicks):F4},{Ms(st.SolveTicks):F4},{Ms(st.IntegrateTicks):F4},{st.ColorCount},{st.OverflowPairCount},{st.Workers}"));
+                csv.WriteLine(FormattableString.Invariant($"{game.Tick},{game.BodyCount},{st.BodyCount},{st.AwakeBodyCount},{st.ManifoldCount},{st.PointCount},{ms:F4},{Ms(st.TotalTicks):F4},{tm.ForkMs:F4},{tm.CommandsMs:F4},{tm.PhysicsMs:F4},{tm.MirrorMs:F4},{tm.EcsStepMs:F4},{tm.MergeMs:F4},{tm.PublishMs:F4},{game.LastSessionAllocBytes},{Ms(st.BroadTicks):F4},{Ms(st.NarrowTicks):F4},{Ms(st.PrepareTicks):F4},{Ms(st.SolveTicks):F4},{Ms(st.IntegrateTicks):F4},{st.ColorCount},{st.OverflowPairCount},{st.Workers},{Ms(st.BroadOrderTicks):F4},{Ms(st.BroadSweepTicks):F4},{Ms(st.BroadFinishTicks):F4},{Ms(st.ColorTicks):F4}"));
                 liveCounts.Add(game.BodyCount);
                 if (verifyAt.Contains((int)game.Tick)) check = true;
                 if (game.Tick == pngAt) shot = true;

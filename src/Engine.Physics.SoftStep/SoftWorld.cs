@@ -465,6 +465,13 @@ public readonly record struct SoftStepStatistics(
     public int OverflowPairCount { get; init; }
     /// <summary>Stopwatch ticks of the colouring (one worker; inside PrepareTicks).</summary>
     public long ColorTicks { get; init; }
+    /// <summary>Broad phase parts (inside BroadTicks): order sort (one worker), sweep and plane tests with the per-worker
+    /// sort (all workers), merge of the lists, carried and previous pairs (one worker).</summary>
+    public long BroadOrderTicks { get; init; }
+    /// <inheritdoc cref="BroadOrderTicks"/>
+    public long BroadSweepTicks { get; init; }
+    /// <inheritdoc cref="BroadOrderTicks"/>
+    public long BroadFinishTicks { get; init; }
 
     /// <summary>Stopwatch ticks per second (for converting the phase times).</summary>
     public static long Frequency => Stopwatch.Frequency;

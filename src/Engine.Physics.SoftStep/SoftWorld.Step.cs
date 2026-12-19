@@ -25,6 +25,7 @@ public sealed partial class SoftWorld
     // Solver copies of the bodies (index n: the world slot), see SoftSolverBody.
     private SoftSolverBody[] solverBodies = new SoftSolverBody[64];
     // Phase times of the running tick, written by worker 0 after the barriers.
+    private long tOrder, tSweep;
     private long tBegin, tBroad, tNarrow, tColor, tPrepare, tSubsteps, tEnd, integrateTicks, solveTicks, refreshTicks;
 
     /// <summary>
@@ -73,6 +74,7 @@ public sealed partial class SoftWorld
         {
             Workers = workers, ColorCount = colorUsed, OverflowPairCount = colorStart[MaxColors + 1] - colorStart[MaxColors],
             ColorTicks = tColor - tNarrow,
+            BroadOrderTicks = tOrder - tBegin, BroadSweepTicks = tSweep - tOrder, BroadFinishTicks = tBroad - tSweep,
         };
         return LastStatistics;
     }
@@ -104,13 +106,16 @@ public sealed partial class SoftWorld
         // whatever list a candidate was found in.
         if (ClaimSingle()) SortOrder(b, n);
         Barrier(ref phase);
+        if (w == 0) tOrder = Stopwatch.GetTimestamp();
         workerCandidates[w].Count = 0;
         for (int blk = Claim(), blocks = Blocks(n, BodyBlock); blk < blocks; blk = Claim())
         {
             int s = blk * BodyBlock;
             SweepBlock(b, n, s, Math2.Min(s + BodyBlock, n), workerCandidates[w]);
         }
+        workerCandidates[w].Sort();   // this worker's list is complete: no block is left
         Barrier(ref phase);
+        if (w == 0) tSweep = Stopwatch.GetTimestamp();
         if (ClaimSingle()) BroadFinish(b, n);
         Barrier(ref phase);
         if (w == 0) tBroad = Stopwatch.GetTimestamp();
@@ -412,14 +417,25 @@ public sealed partial class SoftWorld
     // arrays of this tick and the merge walk over the previous (sorted) pairs (one worker).
     private void BroadFinish(SoftBodyColumns b, int n)
     {
+        // Merge of the workers' sorted lists (keys are unique: one result).
         int count = 0;
-        for (int w = 0; w < workers; w++)
+        Span<int> head = stackalloc int[workers];
+        head.Clear();
+        while (true)
         {
-            var list = workerCandidates[w];
-            for (int k = 0; k < list.Count; k++) AddCandidate(ref count, list.Keys[k], list.A[k], list.B[k], list.Plane[k]);
+            int best = -1;
+            ulong bestKey = 0;
+            for (int w = 0; w < workers; w++)
+            {
+                var list = workerCandidates[w];
+                if (head[w] < list.Count && (best < 0 || list.Keys[head[w]] < bestKey)) { best = w; bestKey = list.Keys[head[w]]; }
+            }
+            if (best < 0) break;
+            var l = workerCandidates[best];
+            int at = l.Order[head[best]++];
+            AddCandidate(ref count, bestKey, l.A[at], l.B[at], l.Plane[at]);
         }
         for (int k = 0; k < count; k++) candidateSort[k] = k;
-        Array.Sort(candidateKeys, candidateSort, 0, count);
         if (settings.SleepEnabled) count = MergeCarriedPairs(b, n, count);
 
         // Per-pair arrays of this tick, and the merge walk over the previous (sorted) pairs.
