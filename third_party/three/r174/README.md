@@ -5,6 +5,7 @@ license は MIT（`LICENSE`）。各 file の SHA-256 は `SHA256SUMS.txt`。
 
 - `build/three.module.js`、`build/three.core.js`：本体（ES module）。
 - `examples/jsm/controls/OrbitControls.js`：`three/addons/controls/OrbitControls.js` として読む。
+- `examples/jsm/loaders/GLTFLoader.js`、`examples/jsm/utils/BufferGeometryUtils.js`（J9b）：GLTFLoader と、それが import する util。glTF の読み込みの確認（`j9b-check`）に使う。
 - `package.json`：元のまま。Node は `exports` と `"type": "module"` でこの package を解決する。
 
 使い方：`src/Samples.ThreeJs` の build が、出力の `js/node_modules/three/` へ写す。Engine.Js は入口の module を

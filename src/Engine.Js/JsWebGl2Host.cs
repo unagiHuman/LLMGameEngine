@@ -31,6 +31,9 @@ public sealed class JsWebGl2Host : IDisposable
     private readonly int owner = Environment.CurrentManagedThreadId;
     private List<int[]> overflow = [];
     private int part = -1;
+    // Large data written between frames, for the next frame's arena (offsets from its start).
+    private byte[] pending = [];
+    private int pendingUsed;
     private long sequence;
     private PointerButtons buttons;
     private bool inFrame, firstFrameKeepsPart, resetPending;
@@ -98,9 +101,18 @@ public sealed class JsWebGl2Host : IDisposable
             host["big"] = JSValue.CreateFunction("big", a =>
             {
                 long t = Stopwatch.GetTimestamp();
-                // Large data belongs to the frame being written (its upload arena).
-                if (!inFrame) throw new InvalidOperationException("JS_GL_LARGE_DATA_OUTSIDE_FRAME: upload over 256 KiB outside a frame call");
+                // Large data belongs to the frame being written (its upload arena). Between frames (a loader's callback that
+                // draws, as browsers allow) it waits for the next frame's arena: the words that refer to it go with that frame.
                 var data = a[0].GetTypedArrayData<byte>();
+                if (!inFrame && !firstFrameKeepsPart)
+                {
+                    int at = (pendingUsed + 15) & ~15, stop = checked(at + data.Length);
+                    if (stop > pending.Length) Array.Resize(ref pending, Math.Max(stop, pending.Length * 2));
+                    data.CopyTo(pending.AsSpan(at));
+                    pendingUsed = stop; CopiedBytes += data.Length;
+                    CallbackTicks += Stopwatch.GetTimestamp() - t;
+                    return JSValue.CreateNumber(at);
+                }
                 int off = (arenaUsed[part] + 15) & ~15, end = checked(off + data.Length);
                 if (end > arenas[part].Length)
                 {
@@ -136,6 +148,11 @@ public sealed class JsWebGl2Host : IDisposable
                 catch (Exception e) when (e is Engine.Rendering.RenderContractException or InvalidOperationException) { o["error"] = JSValue.CreateStringUtf16(e.Message); }
                 return o;
             });
+            // Canvas 2D text (js/engine/canvas2d.js, J9b): an OS font by family name through DirectWrite, its metrics and the
+            // glyph outlines of a string (JsFontOutlines).
+            host["font"] = JSValue.CreateFunction("font", a => JSValue.CreateStringUtf16(JsFontOutlines.Font((string)a[0], a[1].GetValueInt32(), a[2].GetValueInt32())));
+            host["glyphs"] = JSValue.CreateFunction("glyphs", a =>
+                JSValue.CreateStringUtf16(JsFontOutlines.Glyphs((string)a[0], a[1].GetValueInt32(), a[2].GetValueInt32(), (string)a[3])));
             host["readPixels"] = JSValue.CreateFunction("readPixels", a =>
             {
                 // Synchronous like WebGL: the frame so far goes to the engine, which completes it; then a new ring part.
@@ -180,6 +197,12 @@ public sealed class JsWebGl2Host : IDisposable
         // The first frame after the load stays in the load's ring part: its words and large data (arena) go with it.
         int b = firstFrameKeepsPart ? part * partWords : NextPart();
         firstFrameKeepsPart = false;
+        if (pendingUsed > 0)
+        {
+            if (pendingUsed > arenas[part].Length) arenas[part] = new byte[Math.Max(pendingUsed, arenas[part].Length * 2)];
+            pending.AsSpan(0, pendingUsed).CopyTo(arenas[part]);
+            arenaUsed[part] = pendingUsed; pendingUsed = 0;
+        }
         using var scope = new NodeEmbeddingNodeApiScope(runtime);
         var argv = new JSValue[args.Length + 1];
         for (int i = 0; i < args.Length; i++) argv[i] = Value(args[i]);
@@ -238,6 +261,14 @@ public sealed class JsWebGl2Host : IDisposable
     /// <summary>keydown / keyup on the document (key and code as the DOM names them).</summary>
     public bool Key(bool down, string key, string code, bool repeat = false)
         => Dispatch(down ? "keydown" : "keyup", "document", $"{{\"key\":{Q(key)},\"code\":{Q(code)},\"repeat\":{(repeat ? "true" : "false")}}}");
+    /// <summary>The window gained or lost the OS focus: window focus/blur (and blur/focus of the focused element) and
+    /// document.hasFocus(), as a browser does when its window is activated or deactivated. Only changes fire events.</summary>
+    public void Focus(bool focused)
+    {
+        Own();
+        using var scope = new NodeEmbeddingNodeApiScope(runtime);
+        JSValue.Global["__dom"].CallMethod("focus", focused);
+    }
     /// <summary>The window client size changed: innerWidth/innerHeight and a window 'resize' event.</summary>
     public void Resize(int width, int height)
     {

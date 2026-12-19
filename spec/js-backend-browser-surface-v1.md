@@ -1,4 +1,4 @@
-# JS backend のブラウザ面 v1（J4）
+# JS backend のブラウザ面 v1（J4、J9b で広げた）
 
 Engine.Js が three.js のページに見せるブラウザの部品と、Chrome と黙って違う所の一覧。
 J4 で A の鹿（ゲーム側 `src/shell.html` と `src/index.js`、一字も変えない）を動かすために足した範囲が対象。
@@ -20,27 +20,39 @@ J4 で A の鹿（ゲーム側 `src/shell.html` と `src/index.js`、一字も�
 | 部品 | 中身 |
 | --- | --- |
 | HTML | タグ・属性・文字を木にする。`<script>`・`<style>` は文字のまま持ち、実行も適用もしない。html／head／body は文書自身のものへまとめる。描画・layout はしない |
-| 要素 | `getElementById`、`querySelector(All)`。selector は単純なもの（tag、#id、.class、[attr]、`:hover`）だけ。<br>`append`、`appendChild`、`remove`、`hidden`、`textContent`、`classList`、`getAttribute` 系、`matches`、`closest`、`focus`／`blur`、`style`（値を持つだけ） |
+| ページの script（J9b-2） | JS のゲーム（`Engine.Js.Game`）と `Samples.ThreeJs j9b-example` は、ページの `<script>` をブラウザと同じ順に扱う（`js/engine/scripts.js`）。`<script type="importmap">` の `imports`・`scopes`（完全一致と `/` で終わる前置き、長い方を先、scope は import する側の URL）で specifier を解いてから Node の解決へ。`<script type="module">` は `src` も inline も文書の順に import する（inline の URL はページの URL ＋ `#inline-module-N`、相対 import はページから）。型の分からない `<script>`（`x-shader/x-vertex` 等）は data block として実行しない。import map か inline の module がある時、`node_modules` の外の `.js`／`.mjs` は ES module として読む（ブラウザと同じ。Node の CommonJS の推測と警告をしない）。three.js の公式の例の形（importmap ＋ inline の module）がそのまま開く |
+| 要素 | `getElementById`、`querySelector(All)`。selector は tag、#id、.class、[attr]、[attr=v]、`:hover` と、その子孫（空白）・子（`>`）の組み合わせ、`,` の列（J9b-2）。<br>`append`、`appendChild`、`remove`、`hidden`、`textContent`、`classList`、`getAttribute` 系、`matches`、`closest`、`focus`／`blur`、`style`（値を持つだけ。`setProperty`／`getPropertyValue`／`removeProperty` も値を書き読みするだけ、J9b-2） |
 | フォーム | `input type=range` の `value` は HTML の規則どおり min・max・step に丸めた文字列。<br>`select.add`、`value`、`selectedIndex`、`new Option(text, value)` |
 | canvas | 既定は 300×150。`getContext('webgl2')` は engine の WebGL2、`getContext('2d')` は下の部分集合を返す。<br>`width`／`height` を変えると drawing buffer、または 2D の bitmap を作り直す |
 | 事件 | window → document → 祖先 → target の capture、target、bubble。`on<type>` の handler も呼ぶ。<br>key は `document.activeElement`（既定は body）へ、pointer と wheel は canvas へ送る。<br>`setPointerCapture`／`hasPointerCapture`。pointerup の後で capture を解く。<br>`movementX/Y` は前の位置との差。`shiftKey` 等は押されている key から付ける |
+| mouse 系の事件（J9b） | pointer（mouse）から Chrome（Windows）と同じ順で作る：`pointermove`→`mousemove`、`pointerdown`→`mousedown`、`pointerup`→`mouseup`→`click`（左）または `auxclick`（中・右）→右なら `contextmenu`、2 回目の click の後に `dblclick`（500 ms・4 px の内）。`button`（mousemove は 0）・`buttons`・`clientX/Y`・`offsetX/Y`・`movementX/Y`・`detail`（click の回数、pointer 系は 0）・修飾 key。<br>`pointerdown` の `preventDefault` は pointer が上がるまで mouse 系を止める（`click` は出る）。2 つ目の button は `pointermove`（和音）と `mousedown`。和音の後の button は `mouseup` の `detail` が 0 で `click` を出さない。capture 中は capture 先へ。`click` は down と up の共通の祖先へ（J9a の見える HTML の要素の `click` は UI の側が出し、二重にしない）。Chrome と同じ入力を送り、事件の列 66 件が一致（`Samples.ThreeJs j9b-check`） |
+| 窓の focus（J9b） | GameWindow の focus を `window` の `focus`／`blur`（focus のある要素があれば、その `blur`／`focus` も）と `document.hasFocus()` へつなぐ（JS のゲーム `Engine.Js.Game` の見える窓。隠れた窓の capture・self-test では `hasFocus()` は true のまま）。C# の `JsWebGl2Host.Focus(bool)` |
+| `fetch`（J9b） | GET。`file:`・`data:`・`blob:` の URL、相対 URL は page の位置から解く。`Response` は Node のもの（`ok`・`status` 200・`url`・`headers`（`content-type` は拡張子から、`content-length`）・`arrayBuffer()`・`text()`・`json()`・`blob()`・`body.getReader()`）。無い file は `TypeError: Failed to fetch` で reject し console に `JS_FETCH_NOT_FOUND`（Chrome の file 読みと同じ形）。http(s) は network を使わず同じ形で reject し、console と `cause` に `JS_FETCH_NETWORK`。three.js の `FileLoader` がそのまま動く |
+| `Blob`・object URL（J9b） | Node の `Blob`、`URL.createObjectURL`／`revokeObjectURL`。`blob:` の URL を `fetch` と `<img>` の `src` で読める。取り消した URL は無い file と同じ失敗 |
+| `createImageBitmap`／`ImageBitmap`（J9b） | source は `Blob`・`<img>`・2D の canvas・`ImageBitmap`。options の `imageOrientation`（`from-image`／`none`／`flipY`）・`premultiplyAlpha`（`default` は premultiply）・`colorSpaceConversion`。`width`／`height`／`close()`。`texImage2D`／`texSubImage2D` に渡すと、WebGL と同じく `UNPACK_FLIP_Y`／`UNPACK_PREMULTIPLY_ALPHA` を無視して bitmap のまま送る。Chrome と並べた 8 通りの絵が全画素一致 |
+| model の読み込み（J9b） | three.js の `GLTFLoader`（`ImageBitmapLoader` の道）で `.glb`（中の画像）と `.gltf`（外の `.bin` と画像）、`CubeTextureLoader`（`<img>`）。Khronos の Fox で Chrome と平均差 0（`third_party/three/r174` に `GLTFLoader.js`・`BufferGeometryUtils.js` を足した。npm の three 0.174.0 のまま） |
 | window | `innerWidth`／`innerHeight`（窓の client）、`resize` 事件、`devicePixelRatio = 1`、`location`、`requestAnimationFrame`（engine の frame ごと。時刻は `performance.now()`） |
 | console | `console.log`・`info`・`warn`・`error` を C# にも渡す（`takeLogs`） |
-| Canvas 2D | `save`／`restore`／`translate`、`beginPath`／`moveTo`／`lineTo`／`quadraticCurveTo`／`rect`／`closePath`。<br>`fill`（nonzero）、`stroke`（butt cap、subpath 1本ごとに線分1本）、`clip`（画素境界の矩形1つ）。<br>`fillStyle`・`strokeStyle`（`rgb()`・`rgba()`・`#rrggbb`）、`lineWidth`、`globalAlpha`。<br>8bit の sRGB を premultiplied で持つ。被覆は画素ごとの正確な面積 |
-| 画像の upload | `texImage2D`／`texSubImage2D` に 2D の canvas と読み込んだ `<img>` を渡せる。premultiply を外した RGBA を上の行から渡す。`UNPACK_FLIP_Y`／`UNPACK_PREMULTIPLY_ALPHA` は配列の時と同じに効く |
-| `<img>`（J16c） | `document.createElement('img')`・`new Image()`。`src` の file: と data: の URL を読み、engine の WIC（PNG・JPEG・BMP・1 枚の GIF）で RGBA8 にし、次の event loop で `load`（失敗は console の `JS_IMAGE_LOAD_FAILED` と `error`）。`naturalWidth/Height`・`complete`・`decode()`。three.js の `TextureLoader` がそのまま動く。色の profile（ICC）と metadata（EXIF・IPTC 等）は読まない（WIC の metadata の検査で、ブラウザが表示する JPEG を拒まないため） |
+| Canvas 2D | `save`／`restore`、`translate`／`scale`／`rotate`／`transform`／`setTransform`／`resetTransform`／`getTransform`、`beginPath`／`moveTo`／`lineTo`／`quadraticCurveTo`／`bezierCurveTo`／`arc`／`ellipse`／`rect`／`closePath`。<br>`fill`（nonzero）、`stroke`（`lineCap` butt／round／square、`lineJoin` miter／round／bevel、`miterLimit`）、`fillRect`／`strokeRect`／`clearRect`、`clip`（画素境界の矩形1つ）。<br>`fillStyle`・`strokeStyle`（`rgb()`・`rgba()`・`hsl()`・`hsla()`・`#rgb`・`#rgba`・`#rrggbb`・`#rrggbbaa`・名前の色の一部・`transparent`）、`lineWidth`、`globalAlpha`。<br>`drawImage`（引数 3・5・9。source は 2D の canvas・`ImageBitmap`・読み込んだ `<img>`。変換は軸に沿った正の拡大縮小と移動だけ。bilinear、等倍で画素に揃えば写すだけ、J9b-2）、`createImageData`・`getImageData`・`putImageData`・`ImageData`（J9b-2）。<br>8bit の sRGB を premultiplied で持つ。被覆は画素ごとの正確な面積 |
+| Canvas 2D の文字（J9b） | `font`（CSS の短縮形：style・weight・px／pt の size・family の列）、`fillText`／`strokeText`（`maxWidth` は横に縮める）、`measureText`（`width`・`actualBoundingBox*`・`fontBoundingBox*`・`emHeight*`・baseline）、`textAlign`、`textBaseline`（6 種、Chrome の計算：top／middle／bottom は OS/2 の typo の値を em に合わせた物、hanging は ascent の 8 割、ascent・descent は整数に丸める）、`direction` は `ltr` だけ。<br>font は OS の font を DirectWrite で family 名から引き（`JsFontOutlines`）、字形の輪郭を上の被覆で塗る。generic の family は、この PC の Chrome（日本語）と同じ font：sans-serif→Noto Sans JP、serif→Noto Serif JP、monospace→MS Gothic、cursive→Comic Sans MS、fantasy→Impact、system-ui→Yu Gothic UI（無ければ英語の既定）。無い family は sans-serif の font に落とし、page の notes に1回 `JS_FONT_FALLBACK <名前>`（Chrome も sans-serif の font に落とす）。font に無い文字は文字ごとに sans-serif の font・Yu Gothic UI へ。幅は明示の family で Chrome と 0.1 px 以内 |
+| 画像の upload | `texImage2D`／`texSubImage2D` に 2D の canvas と読み込んだ `<img>` を渡せる。premultiply を外した RGBA を上の行から渡す。`UNPACK_FLIP_Y`／`UNPACK_PREMULTIPLY_ALPHA` は配列の時と同じに効く。`ImageBitmap` は上の行 |
+| `<img>`（J16c） | `document.createElement('img')`・`new Image()`。`src` の file: と data: と blob:（J9b）の URL を読み、engine の WIC（PNG・JPEG・BMP・1 枚の GIF）で RGBA8 にし、次の event loop で `load`（失敗は console の `JS_IMAGE_LOAD_FAILED` と `error`）。`naturalWidth/Height`・`complete`・`decode()`。three.js の `TextureLoader` がそのまま動く。色の profile（ICC）と metadata（EXIF・IPTC 等）は読まない（WIC の metadata の検査で、ブラウザが表示する JPEG を拒まないため） |
 | GLSL ES 1.00 の shader（J16c） | `#version` の無い（または `#version 100` の）shader を WebGL2 と同じく受ける。three.js の GLSL3 の prefix と同じ置き換えで ES 3.10 にする（`attribute`／`varying` → `in`／`out`、`texture2D`／`textureCube` → `texture`、`gl_FragColor` → location 0 の出力）。`gl_FragData` は compile の失敗にする（理由は shader の info log）。three.js の `OutputPass` 等の `RawShaderMaterial` |
 | alpha to coverage（J16d） | `enable(SAMPLE_ALPHA_TO_COVERAGE)` を WebGL2 と同じく受ける。多標本の描画先では fragment の alpha を標本の覆いに変える（Vulkan の `alphaToCoverageEnable`）。1 標本の描画先では効かない（GL と同じ）。three.js の `Material.alphaToCoverage`（薄いひれ等の並べ替えの要らない半透明） |
 | shader の初期値と演算（J16e 修正） | WebGL（ANGLE）と同じく、初期化しない変数は 0 から始まる（SPIR-V の Function／Private 変数に `OpConstantNull` の初期値）。浮動小数の演算は FMA への融合や組み替えをしない（演算すべてに `NoContraction`、GLSL の `precise` と同じ）。three.js の物理材質の iridescence の欄は条件付きでしか書かれず、Vulkan では不定値が NaN の黒い点になった。float の hash（`fract(p * 233.34)` 等）は同じ入力で場所により最後の bit が変わり、値ノイズの cell の縁に継ぎ目が出た。SPIR-V の disk cache の規則の版を上げた（旧 cache は使わない）。 |
 | WebGL2 | `renderbufferStorageMultisample` で本物の多標本（Vulkan の sample 数）。<br>`blitFramebuffer` は多標本の解決だけ：画像全体を同じ矩形で、色は平均、深度は sample 0。dynamic rendering の resolve で行う |
 | 上下反転 | engine の出力へ直接描く時、`gl_FragCoord` か `dFdy` を使う fragment shader には別版を使う。別版では `gl_FragCoord.y = 高さ − y`、`dFdy` は符号を反転する。高さは specialization constant 7 で与える |
 | 読み込み中の描画 | 読み込み中の命令（256 KiB を超える data も）は最初の frame に入る。最初の frame は読み込みと同じ ring の part を使う |
+| frame の間の描画（J9b） | loader の callback（event loop）で描いた命令は次の frame の前に入る。256 KiB を超える data も次の frame の arena へ写す（前は `JS_GL_LARGE_DATA_OUTSIDE_FRAME` で止まった。`GLTFLoader` の読み込み後に `render()` する普通の書き方） |
 
 ## 止まる所（名前を出して止める）
 
-- Canvas 2D：部分集合にない method・property、`fill('evenodd')`、継ぎ目のある stroke、矩形以外の clip、画素境界にない clip、色以外の style
-- `getComputedStyle`（J9a の JS のゲームでは計算した値を返す）、`querySelector` 等の組み合わせを含む selector と `:hover` 以外の疑似 class（CSS の規則の selector は上の「見える HTML」の範囲）
-- 2つ目の WebGL2 canvas、2D の canvas と `<img>` 以外の画像 source（`ImageBitmap`・`createImageBitmap`・video）、RGBA／UNSIGNED_BYTE 以外の画像 upload、http(s)／blob の URL の `<img>`、`fetch`
+- Canvas 2D：部分集合にない method・property（gradient・pattern・shadow・`setLineDash` 等）、回転・傾き・鏡映を含む変換での `drawImage`、`fill('evenodd')`、矩形以外の clip、画素境界にない clip、色以外の style、`direction` の `rtl`、font の size の em・rem・%
+- model の読み込み：wasm・worker の decoder の要る形は、取りに行った時に `JS_LOADER_UNSUPPORTED_DRACO`・`_KTX2`・`_MESHOPT`（`.glb`／`.gltf` の `extensionsUsed`、`.drc`・`.ktx2` の file）
+- `getComputedStyle`（J9a の JS のゲームでは計算した値を返す）、`querySelector` 等の兄弟の組み合わせ（`+`・`~`）と `:hover` 以外の疑似 class（CSS の規則の selector は上の「見える HTML」の範囲）
+- 古典的な script（type なし・JavaScript の型）は `JS_GAME_CLASSIC_SCRIPT`（`Samples.ThreeJs` は `JS_PAGE_…`）。`<script type="importmap" src>`、module の後の import map、壊れた import map の JSON は `…_IMPORTMAP_SRC`・`_IMPORTMAP_LATE`・`_IMPORTMAP_INVALID`
+- pointer lock：`requestPointerLock()` は console.error に `JS_POINTER_LOCK_UNSUPPORTED`、document へ `pointerlockerror`、promise は `NotSupportedError` で拒む。`pointerLockElement` は null のまま（J9b-2、games_fps で確認）
+- 2つ目の WebGL2 canvas、2D の canvas・`<img>`・`ImageBitmap` 以外の画像 source（video 等）、RGBA／UNSIGNED_BYTE 以外の画像 upload、http(s) の URL の `<img>`（`JS_IMAGE_LOAD_FAILED`）、`fetch` の GET 以外、`createImageBitmap` の切り抜き（引数 5 つ）
 - `blitFramebuffer`：解決以外の形（単標本どうし、画像の一部、stencil、直接描く canvas への blit）
 - 多標本の framebuffer からの `readPixels`、sample 数の違う attachment
 
@@ -83,9 +95,11 @@ JS のゲーム（template `js-three`・`js-ecs`、`JsGameOptions.HtmlUi` が既
    - key で range・select の値を変えること
    - 文字の入力
    - J4 の入口では、select の一覧・range の drag・利用者の操作からの `input`／`change` もしない
-4. pointer から mouse 系（`mousedown` 等）を作らない。canvas の上では `click` も作らない（J9b）。panel の上の `click` は UI の側で出す（上の節）。
-5. 窓の focus を失っても `window` の `blur`／`focus` が来ない（GameWindow の focus は繋いでいない）。
+4. mouse 系（J9b）：`mouseover`／`mouseout`／`mouseenter`／`mouseleave`（と pointer の同類）は作らない（要素の箱が無い）。wheel の 1 notch は `deltaY` 100（Chrome は画面の拡大率で変わる。この PC の CDP の入力では 1.25 倍だった。実 notch は未確認）。最初の move の `movementX/Y` は 0（Chrome は前の OS の cursor の位置との差）。
+5. 窓の focus（J9b）：隠れた窓（capture・self-test）は OS の focus を持たないが、`hasFocus()` は true のまま（headless の Chrome と同じ）。`visibilitychange` は来ない。Chrome との事件の比べは未（CDP で窓の focus を外す手が無い）。engine の側の順は確かめた。
 6. Canvas 2D の antialias は面積の被覆で、Chrome とは方式が違う。鹿の atlas 2048² で、premultiplied の差は平均 1.2 段、16段を超える画素が 1.7%。いずれも縁だけ。1px 未満の線は面積で薄くなる（Chrome は hairline として描くことがある）。
+   - 文字（J9b）：字形は hinting なしの輪郭を面積で塗る。Chrome（DirectWrite の grayscale・hinting・contrast の強め）より縁が細く薄い。j9b の文字の page で平均 3.2 段、32 段を超える画素 4.2%（縁だけ。位置と形は同じ）。kerning・ligature・複雑な文字の整形はしない（Segoe UI の太字の 1 行で幅 0.1 px の差）。`actualBoundingBox*` は輪郭そのものの箱で、Chrome（hinting した字形の画素に丸めた箱）と 1 px 未満違う。MS Gothic の `fontBoundingBox` は 1 px 違う。
+   - stroke の継ぎ目と cap は部品ごとの多角形の和（nonzero）。縁で重なる所の被覆が少し濃くなりうる。変換に拡大縮小の差（縦横で違う）がある時、線の太さは面積の平方根の倍率で一様にする（Chrome は形を変える）。
 7. engine の出力へ直接描く時は上下を反転して rasterize するので、三角形の縁が同点になった時の画素の取り方が鏡写しになる。canvas を写す形（`--copy`）と比べて、0.1% ほどの画素が最大 6 段違う。
 8. `invalidateFramebuffer`・`readBuffer` は何もしない（ヒントなので結果は変わらない）。
 9. requestAnimationFrame の時刻は engine の frame を始めた時の `performance.now()`。vsync の時刻ではない。
@@ -95,3 +109,7 @@ JS のゲーム（template `js-three`・`js-ecs`、`JsGameOptions.HtmlUi` が既
 13. 型を書いていない `package.json` の下の `.js` は、Node が CommonJS として読みかけてから ES module として読み直す。その時の警告が console.error に出る（Chrome は bundle を読む）。
 14. `MAX_SAMPLES` は 4。多標本の深度の解決は sample 0（ANGLE／D3D11 の方式は未確認）。
 15. HTML の `<option selected>` を読まない（`select` は最初の option が選ばれる）。
+16. `fetch` の `file:` の応答は `status` 200（Chrome の file 読みと同じかは未確認。three.js は 200 と 0 を受ける）。`createImageBitmap` の `from-image` は EXIF の向きを読まない（WIC の metadata を読まないため）。色の profile も読まない。
+17. `GLTFLoader` は `navigator.userAgent` が Node の物なので Safari・Firefox の分岐に入らず、`ImageBitmapLoader` を使う（Chrome と同じ道）。
+18. import map に無い bare の specifier は、ブラウザなら失敗するが、Node の `node_modules` の解決で読む（J9a の JS のゲームの既定）。inline の module の `import.meta.url` は `#inline-module-N` の付いたページの URL（ブラウザはページの URL）。
+19. WebGL2 の GLSL の `sampler` という名前（three.js の transmission の引数）は Vulkan の GLSL では型の語なので、engine は compile の前に `j2_sampler` へ置き換える（`average` と同じ）。関数の引数・局所の名前なら外から見えない。uniform・attribute の名前が `sampler` の時の見え方（`getActiveUniform` 等）は未確認。

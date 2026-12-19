@@ -18,6 +18,8 @@
     <ProjectReference Include="../Samples.FastBoids/Samples.FastBoids.csproj" />
     <ProjectReference Include="../Engine.Platform.Windows/Engine.Platform.Windows.csproj" />
     <Content Include="js/**" Link="js/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- J9b: the Khronos Fox (assets/models/fox, CC-BY 4.0 / CC0) for the j9b page's GLTFLoader stage. -->
+    <Content Include="../../assets/models/fox/Fox.glb" Link="js/pages/j9b/src/models/Fox.glb" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../third_party/three/r174/**" Exclude="../../third_party/three/r174/README.md;../../third_party/three/r174/SHA256SUMS.txt"
              Link="js/node_modules/three/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>

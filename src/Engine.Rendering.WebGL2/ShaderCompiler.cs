@@ -35,13 +35,16 @@ unsafe sealed class ShaderCompiler : IDisposable {
         // Vulkan GLSL needs ES 310+; three.js emits "#version 300 es".
         if (src.StartsWith("#version 300 es")) {
             // glslang (Vulkan target) declares a built-in named "average" that collides with three.js common.glsl; rename three's.
-            src = "#version 310 es\n#define average j2_average" + src["#version 300 es".Length..];
-            rewrite = "#version 300 es -> 310 es; #define average j2_average";
+            // Vulkan GLSL also makes "sampler" a type keyword; WebGL's GLSL does not, and three.js names a parameter so
+            // (transmission's textureBicubic( sampler2D sampler, ... ), J9b-2): rename it too.
+            // "#line 2" (the next line is the source's line 2) keeps the compiler's line numbers those of the page's source (three.js prints the lines around an error).
+            src = "#version 310 es\n#define average j2_average\n#define sampler j2_sampler\n#line 2" + src["#version 300 es".Length..];
+            rewrite = "#version 300 es -> 310 es; #define average j2_average; #define sampler j2_sampler";
         } else if (Essl100Body(src) is { } body) {
             // GLSL ES 1.00 (no #version, or "#version 100"): WebGL2 takes it as WebGL1 does (three's RawShaderMaterial without
             // glslVersion, e.g. OutputPass). Lower it to ES 3.10 the way three's own GLSL3 prefix does: attribute/varying
             // to in/out, texture2D/textureCube to texture, gl_FragColor to one output at location 0 (gl_FragData is refused).
-            src = "#version 310 es\n#define average j2_average\n" + (vertex
+            src = "#version 310 es\n#define average j2_average\n#define sampler j2_sampler\n" + (vertex
                 ? "#define attribute in\n#define varying out\n"
                 : "#define varying in\nlayout(location = 0) out highp vec4 j2_FragColor;\n#define gl_FragColor j2_FragColor\n")
                 + "#define texture2D texture\n#define textureCube texture\n#define texture2DProj textureProj\n#define texture2DLodEXT textureLod\n"
