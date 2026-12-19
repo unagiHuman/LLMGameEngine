@@ -3,7 +3,7 @@
        js-ecs: window, GPU1 presenter following the window, WebGL2 backend, input, capture, self-test, stats and the
        development reload. js/game.js goes to <output>/js/engine/ beside Engine.Js's gl.js and page.js. -->
   <PropertyGroup>
-    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <RuntimeIdentifier>$(EngineHostRid)</RuntimeIdentifier>
     <Nullable>disable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>

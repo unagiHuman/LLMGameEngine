@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace Samples.ThreeJs;
 
 // J17a check: three.js environment light (PMREMGenerator -> CubeUV -> MeshStandardMaterial) against Chrome.
-//   envlight-check <out.json> [--save <dir>]
+//   envlight-check <out.json> [--save <dir>] [--cases a,b]   (--cases: only these; the report lists what was skipped)
 // The page js/pages/envlight (plain three.js r174) is drawn for each case of js/pages/envlight/chrome/baselines.json and compared
 // with Chrome's screenshot of the same page and query (ANGLE D3D11, same PC). Tolerance, fixed before the J17a fix:
 // mean |diff| <= 1.0 level, pixels with a channel > 8 levels <= 0.5 %, > 32 levels <= 0.05 %. Exit 1 when a case is outside.
@@ -19,16 +19,18 @@ internal static class EnvLight
     internal static int Check(string[] all)
     {
         var args = Program.Positional(all);
-        string save = null;
-        for (int k = 0; k < all.Length - 1; k++) if (all[k] == "--save") save = all[k + 1];
+        string save = null; string[] only = null;
+        for (int k = 0; k < all.Length - 1; k++) { if (all[k] == "--save") save = all[k + 1]; if (all[k] == "--cases") only = all[k + 1].Split(','); }
         string page = Path.Combine(AppContext.BaseDirectory, "js", "pages", "envlight");
         var baselines = JsonDocument.Parse(File.ReadAllText(Path.Combine(page, "chrome", "baselines.json"))).RootElement;
         string tmp = save ?? Path.Combine(Path.GetTempPath(), "envlight-check-" + Environment.ProcessId);
         Directory.CreateDirectory(tmp);
         var results = new Dictionary<string, object>();
+        var skipped = new List<string>();
         bool ok = true;
         foreach (var c in baselines.GetProperty("cases").EnumerateObject())
         {
+            if (only != null && !only.Contains(c.Name)) { skipped.Add(c.Name); continue; }
             string query = "?" + c.Value.GetProperty("query").GetString(), png = Path.Combine(tmp, c.Name + ".png");
             var o = SessionOptions.Parse(all, new() { PageDir = page, PageQuery = query, Width = 1280, Height = 720 });
             using (var s = new ThreeJsSession(o))
@@ -64,7 +66,7 @@ internal static class EnvLight
         File.WriteAllText(args[1], J.Write(new Dictionary<string, object>
         {
             ["pass"] = ok, ["tolerance"] = new Dictionary<string, object> { ["meanMax"] = MeanMax, ["over8MaxShare"] = Over8Max, ["over32MaxShare"] = Over32Max },
-            ["chrome"] = baselines.GetProperty("chrome").GetString(), ["renderer"] = baselines.GetProperty("renderer").GetString(), ["cases"] = results,
+            ["chrome"] = baselines.GetProperty("chrome").GetString(), ["renderer"] = baselines.GetProperty("renderer").GetString(), ["cases"] = results, ["skipped"] = skipped,
         }));
         Console.WriteLine(ok ? "envlight-check: PASS" : "envlight-check: FAIL");
         return ok ? 0 : 1;

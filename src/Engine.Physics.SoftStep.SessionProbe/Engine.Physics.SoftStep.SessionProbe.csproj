@@ -6,7 +6,7 @@
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <RuntimeIdentifier>$(EngineHostRid)</RuntimeIdentifier>
     <InvariantGlobalization>true</InvariantGlobalization>
     <Nullable>enable</Nullable>
   </PropertyGroup>

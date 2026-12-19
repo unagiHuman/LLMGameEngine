@@ -52,10 +52,11 @@ const hex = c => c[3] === 1 ? '#' + c.slice(0, 3).map(v => v.toString(16).padSta
 // The generic families as Chrome (Japanese, Windows 11) resolves them on the engine's reference PC (measured 2026-12-19:
 // the same widths and font boxes), each with the English defaults after it when the first is not installed. A family
 // the OS lacks falls back to the sans-serif font, as in Chrome, with a page note.
-const GENERIC = {'sans-serif': ['Noto Sans JP', 'Arial'], serif: ['Noto Serif JP', 'Times New Roman'], monospace: ['MS Gothic', 'Consolas'],
-  cursive: ['Comic Sans MS'], fantasy: ['Impact'], 'system-ui': ['Yu Gothic UI', 'Segoe UI'], 'ui-sans-serif': ['Yu Gothic UI', 'Segoe UI'],
-  'ui-serif': ['Noto Serif JP', 'Times New Roman'], 'ui-monospace': ['MS Gothic', 'Consolas']};
-const FALLBACK = 'Yu Gothic UI';
+const GENERIC = {'sans-serif': ['Noto Sans JP', 'Arial'], serif: ['Noto Serif JP', 'Times New Roman'], monospace: ['MS Gothic', 'Consolas', 'Menlo'],
+  cursive: ['Comic Sans MS'], fantasy: ['Impact'], 'system-ui': ['Yu Gothic UI', 'Segoe UI', 'Hiragino Sans'], 'ui-sans-serif': ['Yu Gothic UI', 'Segoe UI', 'Hiragino Sans'],
+  'ui-serif': ['Noto Serif JP', 'Times New Roman'], 'ui-monospace': ['MS Gothic', 'Consolas', 'Menlo']};
+// The last names of each list are macOS fonts: Windows does not have them, so its choice is unchanged.
+const FALLBACKS = ['Yu Gothic UI', 'Hiragino Sans'];
 const WEIGHTS = {normal: 400, bold: 700, lighter: 300, bolder: 700};
 function parseFont(v) {
   const s = String(v).trim();
@@ -94,7 +95,7 @@ function resolveFont(spec, notes) {
     const f = first(GENERIC[name.toLowerCase()] || [name]);
     if (f) return (spec._face = f);
   }
-  const f = first([...GENERIC['sans-serif'], FALLBACK]);
+  const f = first([...GENERIC['sans-serif'], ...FALLBACKS]);
   notes?.add('JS_FONT_FALLBACK ' + spec.families.join(', ') + ' (no such OS font; ' + f.family + ', the sans-serif font, is used as in Chrome)');
   return (spec._face = f);
 }
@@ -115,7 +116,7 @@ function glyphsOf(font, text) {
   for (const c of cps) {
     let g = font.glyphs.get(c), f = font;
     if (g.gid === 0 && !/\s/.test(c)) {
-      for (const name of [...GENERIC['sans-serif'], FALLBACK]) {
+      for (const name of [...GENERIC['sans-serif'], ...FALLBACKS]) {
         if (name === font.family) continue;
         const fb = openFont(name, font.weight, font.style), h = fb && glyphsOf(fb, c)[0];
         if (h && h.glyph.gid !== 0) { g = h.glyph; f = fb; break; }

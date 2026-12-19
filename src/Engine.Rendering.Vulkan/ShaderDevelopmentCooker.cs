@@ -879,7 +879,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
     {
         root = Path.GetFullPath(root); using var doc = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(root, "eng", "shader-toolchain.json"))); var t = doc.RootElement;
         if (t.GetProperty("version").GetString() != "2026.19" || t.GetProperty("target").GetString() != "spirv" || t.GetProperty("profile").GetString() != "spirv_1_3") throw new RenderContractException("SHADER_COMPILER_ID");
-        if (t.TryGetProperty("sdkBinaries", out var binaries) && binaries.GetBoolean())
+        if (OperatingSystem.IsMacOS() || t.TryGetProperty("sdkBinaries", out var binaries) && binaries.GetBoolean())
         {
             using var verified = VerifiedShaderCompiler.Open(root);
             return verified.CompilerPath;

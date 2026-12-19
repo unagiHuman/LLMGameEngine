@@ -1,0 +1,168 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0": {
+      "Microsoft.NET.ILLink.Tasks": {
+        "type": "Direct",
+        "requested": "[10.0.14, )",
+        "resolved": "10.0.14",
+        "contentHash": "YlTamXppEQls6DYWt7RdUuwWDb0lyw/vXCaGeQpLCpsLmfwGuCkOz/vIGgMTV7ECsJcavkCOkxZXv9s8rdAHkQ=="
+      },
+      "Microsoft.DotNet.PlatformAbstractions": {
+        "type": "Transitive",
+        "resolved": "3.1.6",
+        "contentHash": "jek4XYaQ/PGUwDKKhwR8K47Uh1189PFzMeLqO83mXrXQVIpARZCcfuDedH50YDTepBkfijCZN5U/vZi++erxtg=="
+      },
+      "Microsoft.Extensions.DependencyModel": {
+        "type": "Transitive",
+        "resolved": "9.0.9",
+        "contentHash": "fNGvKct2De8ghm0Bpfq0iWthtzIWabgOTi+gJhNOPhNJIowXNEUE2eZNW/zNCzrHVA3PXg2yZ+3cWZndC2IqYA=="
+      },
+      "Microsoft.JavaScript.LibNode.osx-arm64": {
+        "type": "Transitive",
+        "resolved": "26.3.27",
+        "contentHash": "g8dOx07u1b7K0EhadokiOSGF8bu2Tq/9fIVdFl99U1Dm0TxvaRp4z6/oK8O8ORYbvWZaMc93qjx+e4gfm5Mg6w=="
+      },
+      "Microsoft.JavaScript.NodeApi": {
+        "type": "Transitive",
+        "resolved": "0.9.47",
+        "contentHash": "A+K3iZ/Agr6PdNQrfASY4cqWqeX7JfSAm78wA6qV6YzDk0MBQ+puuFbtdoJPTSWTQJFY1JGKs7KL7kwZbR8X1w=="
+      },
+      "Silk.NET.Core": {
+        "type": "Transitive",
+        "resolved": "2.23.0",
+        "contentHash": "D7AT/nnwlB+4RZ84XY8QNGBZMJI5z9l4CSSETIJ1wCfRJzRt/341y3MRZ4HbnFz4r/IGaWOEZr86iE+0/65yyQ==",
+        "dependencies": {
+          "Microsoft.DotNet.PlatformAbstractions": "3.1.6",
+          "Microsoft.Extensions.DependencyModel": "9.0.9"
+        }
+      },
+      "Silk.NET.Shaderc": {
+        "type": "Transitive",
+        "resolved": "2.23.0",
+        "contentHash": "+pXfOhmSCeeMECOo9HMi3C63LVbQ7FBxPFgxPKOT6mXD8Gg/90Wt4fLX4LqUuVbGid5LW6BXAUu1g17XQoawdA==",
+        "dependencies": {
+          "Silk.NET.Core": "2.23.0",
+          "Silk.NET.Shaderc.Native": "2.23.0"
+        }
+      },
+      "Silk.NET.Shaderc.Native": {
+        "type": "Transitive",
+        "resolved": "2.23.0",
+        "contentHash": "H6OMLIWdh2HITvkmj+ALs8LTIdQvQ2/JTtkDXinVbJ3xxrQIBXhVmc9jnuTQ67YDybGlENSMrgthzhLwK0rjnQ=="
+      },
+      "Silk.NET.Vulkan": {
+        "type": "Transitive",
+        "resolved": "2.23.0",
+        "contentHash": "3/irtlSWXZ3eTi8N6nelI6L34NTB8ZJHpqVMNzZx2aX7Ek9YEQ34NoQW8/Tljrtmkg8KRhHW8hKTEzZaKV8PgA==",
+        "dependencies": {
+          "Silk.NET.Core": "2.23.0"
+        }
+      },
+      "Silk.NET.Vulkan.Extensions.KHR": {
+        "type": "Transitive",
+        "resolved": "2.23.0",
+        "contentHash": "uRaf4j+SmH3DumjSSSUbFg33BnsGZUyXGj93O9NgGKZSJN3OTmNmQDxRew+/KiVLcgH6qzbto8aNGZ++j9GFWg==",
+        "dependencies": {
+          "Silk.NET.Core": "2.23.0",
+          "Silk.NET.Vulkan": "2.23.0"
+        }
+      },
+      "engine.assets": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Gameplay": "[1.0.0, )",
+          "Engine.Rendering": "[1.0.0, )"
+        }
+      },
+      "engine.contracts": {
+        "type": "Project"
+      },
+      "engine.core": {
+        "type": "Project"
+      },
+      "engine.gameplay": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Core": "[1.0.0, )"
+        }
+      },
+      "engine.js": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Gameplay": "[1.0.0, )",
+          "Engine.Rendering.WebGL2": "[1.0.0, )",
+          "Microsoft.JavaScript.LibNode.osx-arm64": "[26.3.27, 26.3.27]",
+          "Microsoft.JavaScript.NodeApi": "[0.9.47, 0.9.47]"
+        }
+      },
+      "engine.js.ecs": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Physics.Session": "[1.0.0, )",
+          "Engine.Simulation": "[1.0.0, )"
+        }
+      },
+      "engine.physics": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Core": "[1.0.0, )"
+        }
+      },
+      "engine.physics.session": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Contracts": "[1.0.0, )",
+          "Engine.Physics": "[1.0.0, )",
+          "Engine.Simulation": "[1.0.0, )"
+        }
+      },
+      "engine.platform.windows": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Gameplay": "[1.0.0, )"
+        }
+      },
+      "engine.rendering": {
+        "type": "Project"
+      },
+      "engine.rendering.vulkan": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Core": "[1.0.0, )",
+          "Engine.Rendering": "[1.0.0, )",
+          "Silk.NET.Vulkan": "[2.23.0, 2.23.0]"
+        }
+      },
+      "engine.rendering.webgl2": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Rendering.Vulkan": "[1.0.0, )",
+          "Silk.NET.Shaderc": "[2.23.0, 2.23.0]",
+          "Silk.NET.Shaderc.Native": "[2.23.0, 2.23.0]",
+          "Silk.NET.Vulkan": "[2.23.0, 2.23.0]",
+          "Silk.NET.Vulkan.Extensions.KHR": "[2.23.0, 2.23.0]"
+        }
+      },
+      "engine.simulation": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Contracts": "[1.0.0, )",
+          "Engine.Core": "[1.0.0, )"
+        }
+      }
+    },
+    "net10.0/osx-arm64": {
+      "Microsoft.JavaScript.LibNode.osx-arm64": {
+        "type": "Transitive",
+        "resolved": "26.3.27",
+        "contentHash": "g8dOx07u1b7K0EhadokiOSGF8bu2Tq/9fIVdFl99U1Dm0TxvaRp4z6/oK8O8ORYbvWZaMc93qjx+e4gfm5Mg6w=="
+      },
+      "Silk.NET.Shaderc.Native": {
+        "type": "Transitive",
+        "resolved": "2.23.0",
+        "contentHash": "H6OMLIWdh2HITvkmj+ALs8LTIdQvQ2/JTtkDXinVbJ3xxrQIBXhVmc9jnuTQ67YDybGlENSMrgthzhLwK0rjnQ=="
+      }
+    }
+  }
+}

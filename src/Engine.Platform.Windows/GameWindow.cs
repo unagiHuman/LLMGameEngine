@@ -60,13 +60,14 @@ public sealed unsafe partial class GameWindow : IDisposable
     public GameWindow(InputActionMap actions, GameWindowOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(actions); options ??= new();
-        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("WINDOW_WINDOWS_ONLY");
+        if (!OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS()) throw new PlatformNotSupportedException("WINDOW_WINDOWS_ONLY");
         bool validExtent = options.DeviceSizedClient
             ? options.Width >= 16 && options.Height >= 16 && options.Width < int.MaxValue - 65536 && options.Height < int.MaxValue - 65536
             : options.Width is >= 320 and <= 7680 && options.Height is >= 200 and <= 4320;
         if (string.IsNullOrWhiteSpace(options.Title) || options.Title.Length > 512 || !validExtent)
             throw new ArgumentException("WINDOW_OPTIONS", nameof(options));
         this.actions = actions;
+        if (OperatingSystem.IsMacOS()) { CreateMac(options); return; }
         nint instance = WindowNative.Module(null);
         fixed (char* name = className)
         {
@@ -107,10 +108,11 @@ public sealed unsafe partial class GameWindow : IDisposable
     {
         Own();
         if (window != 0 && !script.BeginFrame(InspectState)) Close();
-        while (window != 0 && WindowNative.Peek(out var message, window, 0, 0, 1) != 0)
+        if (window != 0 && OperatingSystem.IsMacOS()) PumpMac();
+        else while (window != 0 && WindowNative.Peek(out var message, window, 0, 0, 1) != 0)
         { WindowNative.Translate(ref message); WindowNative.Dispatch(ref message); }
         if (callbackError is { } error) { callbackError = null; throw new InvalidOperationException("WINDOW_CALLBACK", error); }
-        if (focused && window != 0) PollControllers();
+        if (focused && window != 0 && !OperatingSystem.IsMacOS()) PollControllers();
         if (window != 0 && smoke.Enabled)
         {
             if (!smoke.TryBeginFrame()) Close();
@@ -124,11 +126,11 @@ public sealed unsafe partial class GameWindow : IDisposable
             }
         }
     }
-    public void Close() { Own(); if (window != 0) { BeforeClose?.Invoke(); WindowNative.Destroy(window); } }
+    public void Close() { Own(); if (window != 0) { BeforeClose?.Invoke(); if (OperatingSystem.IsMacOS()) DestroyMac(); else WindowNative.Destroy(window); } }
     public void Dispose()
     {
         if (disposed) return; Own();
-        Close(); WindowNative.Unregister(className, WindowNative.Module(null)); disposed = true;
+        Close(); if (!OperatingSystem.IsMacOS()) WindowNative.Unregister(className, WindowNative.Module(null)); disposed = true;
     }
     private void Own()
     { ObjectDisposedException.ThrowIf(disposed, this); if (Environment.CurrentManagedThreadId != owner) throw new InvalidOperationException("WINDOW_OWNER_THREAD"); }
@@ -219,7 +221,7 @@ public sealed unsafe partial class GameWindow : IDisposable
     {
         dragging = false; mouseButtons = 0; actions.Cancel(InputSource.Mouse);
         if (cancelPointer) Pointer(PointerEventKind.Cancel, new(pointerX,pointerY));
-        if (window != 0 && WindowNative.Captured() == window)
+        if (window != 0 && !OperatingSystem.IsMacOS() && WindowNative.Captured() == window)
         { releasingCapture = true; try { WindowNative.Release(); } finally { releasingCapture = false; } }
     }
     private void UpdateSize(bool minimized = false)

@@ -204,7 +204,7 @@ internal sealed class WebAudioHost : IDisposable
         if (rt != null)
         {
             o["sampleRate"] = rt.Graph.SampleRate; o["renderedFrames"] = rt.Graph.Frame; o["nodes"] = rt.Graph.Nodes.Count;
-            o["mode"] = rt.Output != null ? "wasapi" : "fixed-step";
+            o["mode"] = rt.Output != null ? OperatingSystem.IsMacOS() ? "audioqueue" : "wasapi" : "fixed-step";
             if (rt.Output is { } w)
             {
                 o["device"] = w.Device; o["deviceError"] = w.Error ?? ""; o["mixRate"] = w.MixRate; o["bufferFrames"] = w.BufferFrames;

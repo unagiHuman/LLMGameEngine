@@ -3,7 +3,7 @@
   <PropertyGroup>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Nullable>disable</Nullable>
-    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <RuntimeIdentifier>$(EngineHostRid)</RuntimeIdentifier>
     <NoWarn>$(NoWarn);CS8500;CS0649;CS0169;CS1591;CS1573</NoWarn>
   </PropertyGroup>
   <ItemGroup>
