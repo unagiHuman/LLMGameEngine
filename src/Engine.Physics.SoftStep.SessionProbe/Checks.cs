@@ -19,15 +19,16 @@ internal static class Checks
     // ------------------------------------------------------------------ partial wake
 
     /// <summary>
-    /// A 21-box pyramid at x = -3 and a 6-box tower at x = +3 on a floor plane (separate islands). Tick 1: created. They
-    /// sleep. Tick 600: one box is dropped onto the pyramid (only the pyramid's island may wake; it sleeps again).
+    /// The probe's pyramid20 (210 boxes of 0.4 m, rows 20..1, centred on x = 0) and its tower10 placed apart at x = 8, on a
+    /// floor plane, friction 0.6, gravity -9.81 (separate islands). Tick 1: created. They sleep. Tick 600: one box is
+    /// dropped onto the pyramid's top (only the pyramid's island may wake; it sleeps again).
     /// Tick 1200: that box is destroyed (its neighbours wake, then sleep again). Then Save→Load at 590 (asleep), 610
     /// (waking) and 1205 (after the removal): every later Save hash equals the straight run.
     /// </summary>
     internal static int Wake(string dir)
     {
         Directory.CreateDirectory(dir);
-        var straight = RunWake(-1, out var rows, out var tower, out var pyramid);
+        var straight = RunWake(-1, out var rows, out var tower, out var pyramid, dir);
         File.WriteAllLines(Path.Combine(dir, "hashes.txt"), straight);
         using (var csv = new StreamWriter(Path.Combine(dir, "ticks.csv")))
         {
@@ -55,7 +56,9 @@ internal static class Checks
             ["runtime"] = Program.Runtime(), ["pyramidBodies"] = pyramid, ["towerBodies"] = tower,
             ["allAsleepTick"] = sleep1, ["dropAt"] = DropAt, ["pyramidWokeTick"] = pyramidWokeAtDrop, ["allAsleepAgainTick"] = sleep2,
             ["removeAt"] = RemoveAt, ["pyramidWokeAfterRemoveTick"] = pyramidWokeAtRemove, ["allAsleepAfterRemoveTick"] = sleep3,
-            ["towerAwakeTicksAfterFirstSleep"] = towerWokeAfterSleep, ["stepMsAllAsleep"] = Program.Stats(allAsleepMs),
+            ["towerAwakeTicksAfterFirstSleep"] = towerWokeAfterSleep,
+            ["mostAwakeAfterDrop"] = rows.Where(r => r.Tick >= DropAt && r.Tick < RemoveAt).Max(r => r.Awake),
+            ["mostAwakeAfterRemove"] = rows.Where(r => r.Tick >= RemoveAt).Max(r => r.Awake), ["stepMsAllAsleep"] = Program.Stats(allAsleepMs),
             ["stepMsPyramidAwakeTowerAsleep"] = Program.Stats(partialMs), ["resume"] = resumes, ["ok"] = ok,
         };
         File.WriteAllText(Path.Combine(dir, "wake.json"), Program.Json(summary));
@@ -65,24 +68,25 @@ internal static class Checks
 
     private readonly record struct WakeRow(int Tick, int Awake, int PyramidAwake, int TowerAwake, int Woken, int Slept, double Ms);
 
-    private static List<string> RunWake(int reloadAt, out List<WakeRow> rows, out int towerCount, out int pyramidCount)
+    private static List<string> RunWake(int reloadAt, out List<WakeRow> rows, out int towerCount, out int pyramidCount, string? picturesTo = null)
     {
         var session = new SoftRigidSession(null, [new SoftPlane(1000, SoftVector3.UnitY, 0f, SoftMaterial.Default)]);
         var creations = new List<SoftBodyCreation>();
         var pyramidIds = new HashSet<uint>(); var towerIds = new HashSet<uint>();
-        int k = 0;
-        for (int row = 0; row < 6; row++)
-            for (int col = 0; col < 6 - row; col++)
+        var box = new SoftVector3(0.2f, 0.2f, 0.2f);
+        for (int row = 0, k = 0; row < 20; row++)
+            for (int i = 0; i < 20 - row; i++, k++)
             {
-                uint id = (uint)(10 + k);
-                float x = -3f + (col - (5 - row) * 0.5f) * 0.51f, y = 0.25f + row * 0.5f;
-                creations.Add(new(new EcsEntityDefinition(Entity(k), "pyramid/" + k, []), SoftBodyDefinition.Box(id, new(0.25f, 0.25f, 0.25f), 1f, SoftMaterial.Default), SoftBodyState.At(new(x, y, 0f))));
-                pyramidIds.Add(id); k++;
+                uint id = (uint)(100 + k);
+                creations.Add(new(new EcsEntityDefinition(Entity(1000 + k), "pyramid/" + k, []), SoftBodyDefinition.Box(id, box, 1f, SoftMaterial.Default),
+                    SoftBodyState.At(new((i - (19 - row) * 0.5f) * 0.4f, 0.2f + 0.4f * row, 0f))));
+                pyramidIds.Add(id);
             }
-        for (int level = 0; level < 6; level++)
+        for (int level = 0; level < 10; level++)
         {
-            uint id = (uint)(100 + level);
-            creations.Add(new(new EcsEntityDefinition(Entity(100 + level), "tower/" + level, []), SoftBodyDefinition.Box(id, new(0.25f, 0.25f, 0.25f), 1f, SoftMaterial.Default), SoftBodyState.At(new(3f, 0.25f + level * 0.5f, 0f))));
+            uint id = (uint)(2000 + level);
+            creations.Add(new(new EcsEntityDefinition(Entity(2000 + level), "tower/" + level, []), SoftBodyDefinition.Box(id, box, 1f, SoftMaterial.Default),
+                SoftBodyState.At(new(8f, 0.2f + 0.4f * level, 0f))));
             towerIds.Add(id);
         }
         towerCount = towerIds.Count; pyramidCount = pyramidIds.Count;
@@ -94,8 +98,8 @@ internal static class Checks
             if (session.Tick == reloadAt) session = SoftRigidSession.Load(session.Save());
             long next = session.Tick + 1;
             if (next == DropAt)
-                session.QueueCreateBody(new EcsEntityDefinition(DropEntity, "drop", []), SoftBodyDefinition.Box(999, new(0.25f, 0.25f, 0.25f), 1f, SoftMaterial.Default),
-                    new SoftBodyState(new(-3f, 4f, 0f), SoftQuaternion.FromAxisAngle(new(0f, 1f, 0f), 0.3f)));
+                session.QueueCreateBody(new EcsEntityDefinition(DropEntity, "drop", []), SoftBodyDefinition.Box(999, new(0.2f, 0.2f, 0.2f), 1f, SoftMaterial.Default),
+                    new SoftBodyState(new(0f, 9.5f, 0f), SoftQuaternion.FromAxisAngle(new(0f, 1f, 0f), 0.3f)));
             if (next == RemoveAt && session.TryGetHandle(DropEntity, out var drop)) session.QueueDestroy(drop);
             long t0 = Stopwatch.GetTimestamp();
             var result = session.Step();
@@ -110,6 +114,8 @@ internal static class Checks
             var st = result.Physics;
             rows.Add(new((int)session.Tick, st.AwakeBodyCount, pyramidAwake, towerAwake, st.WokenIslandCount, st.SleptIslandCount, ms));
             hashes.Add(session.Tick + " " + Program.Sha(session.Save()));
+            if (reloadAt < 0 && picturesTo is { } dir && session.Tick is 590 or 1190 or 1800)
+                Program.Picture(Path.Combine(dir, $"wake-t{session.Tick}.png"), session.Physics, floorY: 0f, extraWide: false, half: _ => box);
         }
         return hashes;
     }
