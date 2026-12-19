@@ -198,9 +198,10 @@ internal sealed class JsGameArgs
                             throw new ArgumentException("JS_GAME_ARGUMENT: --size WxH (at least 16x16)");
                         break;
                     }
-                case var x when x.StartsWith("--offload-", StringComparison.Ordinal) && x.Length > "--offload-".Length:
+                case var x when (x.StartsWith("--offload-", StringComparison.Ordinal) && x.Length > "--offload-".Length)
+                    || (x.StartsWith("--physics-", StringComparison.Ordinal) && x.Length > "--physics-".Length):   // J24: Engine.Js.Physics
                     a.Extension[x[2..]] = Next(ref i, x); break;
-                default: throw new ArgumentException("JS_GAME_ARGUMENT: unknown " + args[i] + " (--capture, --self-test, --stats, --frames, --seconds, --size, --dev, --hidden, --present-path, --present-overlap, --allow-power-throttling, --query, --offload-*)");
+                default: throw new ArgumentException("JS_GAME_ARGUMENT: unknown " + args[i] + " (--capture, --self-test, --stats, --frames, --seconds, --size, --dev, --hidden, --present-path, --present-overlap, --allow-power-throttling, --query, --offload-*, --physics-*)");
             }
         if ((a.Capture != null ? 1 : 0) + (a.SelfTest ? 1 : 0) + (a.Stats != null ? 1 : 0) + (a.Dev != null ? 1 : 0) > 1)
             throw new ArgumentException("JS_GAME_ARGUMENT: choose one of --capture, --self-test, --stats, --dev");
