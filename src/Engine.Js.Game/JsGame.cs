@@ -109,6 +109,10 @@ public sealed class JsGameContext
 /// waiting for vblank once DWM composes the window. Without the flag, a system that cannot create the DXGI path (no D3D11
 /// texture import) uses RendererDevice and says so on stderr and in --stats (presentPathFallback); an explicit path is
 /// never replaced. SeparateDevice cannot follow the window size and stops with GPU_PRESENT_OUTPUT_RESIZE_UNSUPPORTED.</item>
+/// <item><c>--present-overlap on|off</c>: J21, default on. A present thread owns the window, the renderer and the presenter
+/// (macOS: the window stays on the main thread); it pumps the window's messages, then records and presents frame N while the page writes frame N+1 (the frame interval is
+/// the larger of the two, not their sum). off: the page waits for each frame (the earlier order). --stats has presentOverlap
+/// and presentWaitMs (the page thread's wait for the previous frame).</item>
 /// <item>Power throttling: at start the game asks Windows not to slow its process for power saving (EcoQoS, the
 /// execution-speed power throttling that also places threads on efficiency cores), so its threads keep their speed when
 /// another window is in front. Only this process changes; no system setting. <c>--allow-power-throttling</c> leaves
@@ -151,6 +155,8 @@ internal sealed class JsGameArgs
     public bool PresentPathGiven;
     public bool AllowPowerThrottling;
     public string PowerThrottling = "";
+    /// <summary>J21: frame N is recorded and presented while the page writes frame N+1 (default). off: one after the other.</summary>
+    public bool PresentOverlap = true;
     /// <summary>J18: --offload-&lt;key&gt; &lt;value&gt; for a page extension (Engine.Js.Offload reads them).</summary>
     public readonly Dictionary<string, string> Extension = new(StringComparer.Ordinal);
     public bool Deterministic => Capture != null || SelfTest;
@@ -168,6 +174,13 @@ internal sealed class JsGameArgs
                 case "--frames": a.Frames = int.Parse(Next(ref i, "--frames"), CultureInfo.InvariantCulture); break;
                 case "--dev": a.Dev = Path.GetFullPath(Next(ref i, "--dev")); break;
                 case "--hidden": a.Hidden = true; break;
+                case "--present-overlap":
+                    {
+                        string v = Next(ref i, "--present-overlap");
+                        if (v is not ("on" or "off")) throw new ArgumentException("JS_GAME_ARGUMENT: --present-overlap on|off (got " + v + ")");
+                        a.PresentOverlap = v == "on";
+                        break;
+                    }
                 case "--allow-power-throttling": a.AllowPowerThrottling = true; break;
                 case "--query": a.Query = Next(ref i, "--query"); if (a.Query.Length > 0 && a.Query[0] is not ('?' or '#')) a.Query = "?" + a.Query; break;
                 case "--present-path":
@@ -187,7 +200,7 @@ internal sealed class JsGameArgs
                     }
                 case var x when x.StartsWith("--offload-", StringComparison.Ordinal) && x.Length > "--offload-".Length:
                     a.Extension[x[2..]] = Next(ref i, x); break;
-                default: throw new ArgumentException("JS_GAME_ARGUMENT: unknown " + args[i] + " (--capture, --self-test, --stats, --frames, --seconds, --size, --dev, --hidden, --present-path, --allow-power-throttling, --query, --offload-*)");
+                default: throw new ArgumentException("JS_GAME_ARGUMENT: unknown " + args[i] + " (--capture, --self-test, --stats, --frames, --seconds, --size, --dev, --hidden, --present-path, --present-overlap, --allow-power-throttling, --query, --offload-*)");
             }
         if ((a.Capture != null ? 1 : 0) + (a.SelfTest ? 1 : 0) + (a.Stats != null ? 1 : 0) + (a.Dev != null ? 1 : 0) > 1)
             throw new ArgumentException("JS_GAME_ARGUMENT: choose one of --capture, --self-test, --stats, --dev");
@@ -200,10 +213,20 @@ internal sealed class JsGameHost : IDisposable
     private readonly JsGameOptions options;
     private readonly JsGameArgs args;
     private readonly string root, html;
-    private readonly GameWindow window;
+    // J21: the window, the renderer and the presenter belong to the present thread (made, called and disposed there).
+    private GameWindow window;
+    private nint hwnd;
     private readonly WebGl2Backend backend;
-    private readonly ForwardRenderer renderer;
-    private readonly ForwardWindowPresenter presenter;
+    private ForwardRenderer renderer;
+    private ForwardWindowPresenter presenter;
+    private readonly JsPresentThread present;
+    // J21: frame N is recorded and presented on the present thread while the page writes frame N+1 (--present-overlap off:
+    // the main thread waits for each frame, as before J21). The frame item and what it reads (set before it starts).
+    private readonly bool presentOverlap;
+    private readonly Action presentFrame, endPresent;
+    private RenderSceneFrame frameScene;
+    private bool framePump, frameWait;
+    private double presentMs;
     private readonly RenderSceneFrame placeholder;
     private RenderSceneFrame current;
     private UiLayer uiLayer;
@@ -211,20 +234,23 @@ internal sealed class JsGameHost : IDisposable
     private bool uiForce;
     private readonly JsGameContext context = new();
     private double dpr;
-    private readonly Queue<Action> input = new();
+    // Filled by the window's event handlers on the present thread, run on the main thread.
+    private readonly System.Collections.Concurrent.ConcurrentQueue<Action> input = new();
     private JsWebGl2Host js;
+    // J22: the page's Web Audio (one per load; a reload disposes the old page's threads and devices).
+    private Audio.WebAudioHost audio, loadedAudio;
     private int generation;
     // What the page extensions said while the page loaded (dev status shows them).
     private readonly List<string> loadNotices = [];
     private long sizeRevision;
     private readonly JsDevWatcher dev;
-    private readonly string presentPathFallback;
+    private string presentPathFallback;
     // J17b: the tick thread (JsGameOptions.Step) and where the current tick is.
     private enum TickState { Idle, Running, Done }
     private readonly JsTickThread tickThread;
     private TickState tickState;
     private long launchMainBytes, launchWorkerBytes; private double launchMainMs;
-    private double lastPresentMs, lastBeforeFrameMs;
+    private double lastPresentMs, lastPresentWaitMs, lastBeforeFrameMs;
 
     public JsGameHost(JsGameOptions options, JsGameArgs args)
     {
@@ -236,16 +262,48 @@ internal sealed class JsGameHost : IDisposable
         string title = options.Title ?? TitleOf(File.ReadAllText(html)) ?? Path.GetFileNameWithoutExtension(Environment.ProcessPath ?? "game");
         int w = args.Width > 0 ? args.Width : options.Width, h = args.Height > 0 ? args.Height : options.Height;
         bool visible = !(args.Deterministic || args.Hidden);
-        window = new GameWindow(new InputActionMap([new InputActionBinding("unused", InputSource.Keyboard, "Escape")]),
-            new GameWindowOptions(title, w, h, visible) { Resizable = !args.Deterministic, DeviceSizedClient = true });
-        dpr = args.Deterministic ? 1 : WindowScale();
         backend = new WebGl2Backend(new WebGl2BackendOptions { CanvasWidth = 300, CanvasHeight = 150, DrawsWholeFrame = true });
         placeholder = current = Placeholder();
         ui = new JsHtmlUi { Note = n => Console.Error.WriteLine("warn: " + n) };
+        presentOverlap = args.PresentOverlap;
+        presentFrame = PresentFrame;
+        endPresent = () => presenter?.EndPresent();
+        present = new JsPresentThread();
+        // macOS keeps windows and their events on the process's main thread: there this thread owns the window and pumps it
+        // between frames, and the present thread owns the renderer and the presenter.
+        if (MainThreadWindow) { CreateWindow(title, w, h, visible); present.Invoke(CreatePresenter); }
+        else present.Invoke(() => { CreateWindow(title, w, h, visible); CreatePresenter(); });
+        if (args.Dev != null) dev = new JsDevWatcher(args.Dev, root, options.Html);
+        js = Load(1, out string failure);
+        if (js == null) throw new JsGameException(failure);
+        audio = loadedAudio;
+        dev?.Loaded(loadNotices);
+    }
+
+    private static bool MainThreadWindow => OperatingSystem.IsMacOS();
+    // The window's owner thread (see the constructor).
+    private void OnWindowThread(Action a) { if (MainThreadWindow) { present.Wait(); a(); } else present.Invoke(a); }
+
+    private void CreateWindow(string title, int w, int h, bool visible)
+    {
+        window = new GameWindow(new InputActionMap([new InputActionBinding("unused", InputSource.Keyboard, "Escape")]),
+            new GameWindowOptions(title, w, h, visible) { Resizable = !args.Deterministic, DeviceSizedClient = true });
+        hwnd = window.Handle;
+        dpr = args.Deterministic ? 1 : WindowScale();
+        sizeRevision = window.SizeRevision;
+        window.BeforeClose = MainThreadWindow ? () => present.Invoke(endPresent) : endPresent;
+        window.Keyboard += k => input.Enqueue(() => js?.Key(k.Down, k.Key, k.Code, k.Repeat));
+        window.PresentationPointer += p => input.Enqueue(() => js?.Pointer(p with { Position = p.Position / (float)dpr }));
+        window.PresentationWheel += d => { var (x, y) = window.PointerPosition; input.Enqueue(() => js?.Wheel(d, (float)(x / dpr), (float)(y / dpr))); };
+    }
+
+    // Present thread: the renderer and the window presenter (their owner thread).
+    private void CreatePresenter()
+    {
         try
         {
             renderer = ForwardRenderer.CreateWindowRenderer(Shaders(), window.Width, window.Height, backend, args.PresentPath);
-            presenter = renderer.CreateWindowPresenter(window.Handle, RenderPresentMode.Fifo, WindowOutputSize.FollowClient, 1);
+            presenter = renderer.CreateWindowPresenter(hwnd, RenderPresentMode.Fifo, WindowOutputSize.FollowClient, 1);
         }
         catch (RenderContractException e) when (!args.PresentPathGiven && args.PresentPath == WindowPresentPath.DxgiFlip)
         {
@@ -255,20 +313,11 @@ internal sealed class JsGameHost : IDisposable
             renderer?.Dispose(); renderer = null;
             args.PresentPath = WindowPresentPath.RendererDevice;
             renderer = ForwardRenderer.CreateWindowRenderer(Shaders(), window.Width, window.Height, backend, args.PresentPath);
-            presenter = renderer.CreateWindowPresenter(window.Handle, RenderPresentMode.Fifo, WindowOutputSize.FollowClient, 1);
+            presenter = renderer.CreateWindowPresenter(hwnd, RenderPresentMode.Fifo, WindowOutputSize.FollowClient, 1);
         }
-        sizeRevision = window.SizeRevision;
-        window.BeforeClose = () => presenter.EndPresent();
-        window.Keyboard += k => input.Enqueue(() => js?.Key(k.Down, k.Key, k.Code, k.Repeat));
-        window.PresentationPointer += p => input.Enqueue(() => js?.Pointer(p with { Position = p.Position / (float)dpr }));
-        window.PresentationWheel += d => { var (x, y) = window.PointerPosition; input.Enqueue(() => js?.Wheel(d, (float)(x / dpr), (float)(y / dpr))); };
-        if (args.Dev != null) dev = new JsDevWatcher(args.Dev, root, options.Html);
-        js = Load(1, out string failure);
-        if (js == null) throw new JsGameException(failure);
-        dev?.Loaded(loadNotices);
     }
 
-    private double WindowScale() => Math.Max(1, OperatingSystem.IsWindows() ? GetDpiForWindow(window.Handle) / 96.0 : window.PixelScale);
+    private double WindowScale() => Math.Max(1, OperatingSystem.IsWindows() ? GetDpiForWindow(hwnd) / 96.0 : window.PixelScale);
 
     private static string TitleOf(string page)
     {
@@ -300,15 +349,39 @@ internal sealed class JsGameHost : IDisposable
     private int CssWidth => (int)Math.Round(presenter.OutputExtent.Width / dpr, MidpointRounding.AwayFromZero);
     private int CssHeight => (int)Math.Round(presenter.OutputExtent.Height / dpr, MidpointRounding.AwayFromZero);
 
-    // One engine frame per command frame. wait: complete it (readPixels).
+    // One engine frame per command frame. wait: complete it (readPixels). J21: the present thread pumps the window's
+    // messages, then records and presents the frame; this returns once the messages are pumped (the page reads their
+    // input next) and the page writes its next frame meanwhile. The previous frame is waited for first: its ring part is
+    // then free, and the engine queue holds one frame at a time.
     private void Submit(WebGl2CommandFrame frame, bool wait)
     {
+        long w0 = Stopwatch.GetTimestamp();
+        bool waited = present.Busy;
+        present.Wait();
+        lastPresentWaitMs = waited ? Stopwatch.GetElapsedTime(w0).TotalMilliseconds : 0;
+        lastPresentMs = presentMs;
         if (frame != null) backend.Enqueue(frame);
-        long p0 = Stopwatch.GetTimestamp();
-        presenter.BeginPresent(current);
-        lastPresentMs = Stopwatch.GetElapsedTime(p0).TotalMilliseconds;
-        if (wait) presenter.EndPresent();
+        frameScene = current; framePump = !wait && !MainThreadWindow; frameWait = wait;
+        if (!wait && MainThreadWindow && window.IsOpen) window.PumpEvents();
+        present.Begin(presentFrame);
+        present.WaitPumped();
+        if (wait || !presentOverlap) { present.Wait(); lastPresentMs = presentMs; }
     }
+
+    // Present thread: one frame (the window's messages first; a closed window presents nothing more).
+    private void PresentFrame()
+    {
+        try { if (framePump && window.IsOpen) window.PumpEvents(); }
+        finally { present.Pumped(); }
+        if (!window.IsOpen) return;
+        long p0 = Stopwatch.GetTimestamp();
+        presenter.BeginPresent(frameScene);
+        if (frameWait) presenter.EndPresent();
+        presentMs = Stopwatch.GetElapsedTime(p0).TotalMilliseconds;
+    }
+
+    // Main thread: complete the presented frame (after the one in flight).
+    private void EndPresent() => present.Invoke(endPresent);
 
     // A page in a new Node runtime. A reload loads beside the running page, which is replaced only when this succeeds.
     private JsWebGl2Host Load(int gen, out string failure)
@@ -321,7 +394,8 @@ internal sealed class JsGameHost : IDisposable
             Ui = options.HtmlUi,
         }, JsGameJson.Default.JsGameConfig);
         if (gen > 1) backend.BeginContext();
-        var next = new JsWebGl2Host(backend, Submit, Path.Combine(root, JsWebGl2Host.LibNodeFileName), ringParts: 1, replacesPage: gen > 1);
+        var next = new JsWebGl2Host(backend, Submit, Path.Combine(root, JsWebGl2Host.LibNodeFileName), ringParts: presentOverlap ? 2 : 1, replacesPage: gen > 1);
+        var pageAudio = new Audio.WebAudioHost(args.Deterministic, gen);
         next.LoadTimeout = TimeSpan.FromMinutes(2);
         context.Reloading = gen > 1;
         try
@@ -329,6 +403,7 @@ internal sealed class JsGameHost : IDisposable
             next.Run(Path.Combine(root, "js", "engine", "game.js"), g =>
             {
                 g["__gameConfig"] = config;
+                g["__audio"] = pageAudio.Bind();
                 if (options.HtmlUi) g["__uiMeasure"] = JSValue.CreateFunction("uiMeasure", a => JSValue.CreateStringUtf16(JsHtmlUi.Measure((string)a[0], a[1].GetValueDouble(), a[2].GetValueInt32())));
                 loadNotices.Clear();
                 foreach (var x in JsPageExtensions.All) x.Setup(new JsPageExtensionContext(g, root, html, args.Dev != null, args.Deterministic, gen, args.Extension, loadNotices));
@@ -336,6 +411,7 @@ internal sealed class JsGameHost : IDisposable
             });
             PrintLogs(next);
             generation = gen;
+            loadedAudio = pageAudio;
             return next;
         }
         catch (Exception e)
@@ -352,6 +428,7 @@ internal sealed class JsGameHost : IDisposable
                 .Where(l => !(l.TrimStart().StartsWith("at ", StringComparison.Ordinal) && l.Contains("node:", StringComparison.Ordinal))));
             try { PrintLogs(next); } catch { }
             next.Dispose();
+            pageAudio.Dispose();
             if (gen > 1) backend.AbandonContext();
             return null;
         }
@@ -386,10 +463,14 @@ internal sealed class JsGameHost : IDisposable
     {
         var f = js.CallFrame("frame", timeMs, frame);
         UpdateUi();
-        presenter.EndPresent();
-        backend.Enqueue(f);
-        presenter.Present(current, captureDiagnostic: true);
-        var rgba = presenter.CaptureDiagnosticRgba();
+        var scene = current;
+        var rgba = present.Invoke(() =>
+        {
+            presenter.EndPresent();
+            backend.Enqueue(f);
+            presenter.Present(scene, captureDiagnostic: true);
+            return presenter.CaptureDiagnosticRgba();
+        });
         js.RunEventLoop();
         context.Frame++;
         PrintLogs(js);
@@ -468,8 +549,9 @@ internal sealed class JsGameHost : IDisposable
     {
         for (int i = 0; i < frames; i++)
         {
-            window.PumpEvents();
-            Step(i, i * 1000.0 / 60, 1, true);
+            Step(i, i * 1000.0 / 60, 1, true); // Submit pumps the window's messages
+            // Fixed steps: the page's sound renders here, 1/60 s a frame (no device; ENGINE_JS_AUDIO_PCM gets it).
+            audio?.Step(1 / 60.0);
         }
         return frames;
     }
@@ -481,7 +563,7 @@ internal sealed class JsGameHost : IDisposable
         // A page with visible HTML: the window image of one more frame. Else the canvas (readPixels), as before.
         if (uiLayer != null) CaptureWindow(args.Capture, frames, frames * 1000.0 / 60);
         else Submit(js.CallFrame("capture", args.Capture), false);
-        presenter.EndPresent();
+        EndPresent();
         PrintLogs(js);
         var extra = new Dictionary<string, object> { ["mode"] = "capture", ["frames"] = frames, ["png"] = args.Capture };
         bool extOk = FinishExtensions(extra);
@@ -494,7 +576,7 @@ internal sealed class JsGameHost : IDisposable
     {
         int frames = args.Frames >= 0 ? args.Frames : 120;
         Deterministic(frames);
-        presenter.EndPresent();
+        EndPresent();
         PrintLogs(js);
         int errors = ErrorCount(), draws = backend.Draws;
         string summary = Summary(new() { ["mode"] = "self-test", ["frames"] = frames });
@@ -510,10 +592,11 @@ internal sealed class JsGameHost : IDisposable
         double tickMs = 1000.0 / Math.Max(1, options.TicksPerSecond), lastTick = 0;
         // Presentation state over the measured span (monitor, foreground, DWM clock, DXGI presentation modes): tells a run
         // whose presents waited for vblank from one whose presents did not (docs: render-diagnostics.md).
-        var presentState = args.Stats != null ? new JsPresentState(window.Handle, () => window.Focused) : null;
+        var presentState = args.Stats != null ? new JsPresentState(hwnd, () => window.Focused) : null;
         DxgiPresentationStatistics dxgiStart = null;
         var intervals = new List<double>(4096); var pageMs = new List<double>(4096); var tickTimes = new List<double>(4096);
         var tickWaits = new List<double>(4096); var presentMs = new List<double>(4096); var beforeMs = new List<double>(4096);
+        var presentWaits = new List<double>(4096);
         long tickBytes = 0; double tickFrom = -1;
         double last = 0, statsEnd = args.Stats != null ? args.Seconds * 1000 : double.PositiveInfinity;
         int frame = 0;
@@ -521,8 +604,7 @@ internal sealed class JsGameHost : IDisposable
         bool pageFocused = true;
         while (window.IsOpen)
         {
-            window.PumpEvents();
-            if (!window.IsOpen) break;
+            // The window's messages are pumped by the present thread at each frame (Submit).
             while (input.TryDequeue(out var a)) Guard(a);
             // J9b: the window's focus as the page's window focus/blur and document.hasFocus() (shown windows only: a hidden
             // capture or self-test window never has the OS focus, and the page keeps hasFocus() true like a headless browser).
@@ -531,7 +613,7 @@ internal sealed class JsGameHost : IDisposable
             {
                 sizeRevision = window.SizeRevision;
                 if (!OperatingSystem.IsWindows()) dpr = WindowScale(); // moved to a display with another scale
-                presenter.Resize((uint)window.Width, (uint)window.Height);
+                present.Invoke(() => presenter.Resize((uint)window.Width, (uint)window.Height));
                 uiForce = true;
                 Guard(() => js.Resize(CssWidth, CssHeight, dpr));
             }
@@ -570,7 +652,7 @@ internal sealed class JsGameHost : IDisposable
             _ = any;
             double alpha = !Ticking ? 1 : Math.Clamp((now - lastTick) / tickMs, 0, 1);
             long t0 = Stopwatch.GetTimestamp();
-            lastBeforeFrameMs = 0; lastPresentMs = 0;
+            lastBeforeFrameMs = 0; lastPresentMs = 0; lastPresentWaitMs = 0;
             try { Step(frame, now, alpha, false); }
             catch (Exception e) when (dev != null) { Console.Error.WriteLine("JS_GAME_FRAME_FAILED: " + dev.SourcePaths(e.Message)); }
             double page = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
@@ -579,8 +661,8 @@ internal sealed class JsGameHost : IDisposable
             if (args.Stats != null)
             {
                 double t = clock.Elapsed.TotalMilliseconds;
-                if (frame == 31) { presentState.Begin(); dxgiStart = presenter.DxgiPresentation(); }
-                if (frame > 30) { intervals.Add(t - last); pageMs.Add(page); presentMs.Add(lastPresentMs); beforeMs.Add(lastBeforeFrameMs); presentState.Sample(); }
+                if (frame == 31) { presentState.Begin(); dxgiStart = present.Invoke(() => presenter.DxgiPresentation()); }
+                if (frame > 30) { intervals.Add(t - last); pageMs.Add(page); presentMs.Add(lastPresentMs); presentWaits.Add(lastPresentWaitMs); beforeMs.Add(lastBeforeFrameMs); presentState.Sample(); }
                 last = t;
                 if (t >= statsEnd + 500) break;
             }
@@ -591,7 +673,7 @@ internal sealed class JsGameHost : IDisposable
             }
         }
         FinishStep();
-        if (window.IsOpen) presenter.EndPresent();
+        present.Invoke(() => { if (window.IsOpen) presenter.EndPresent(); });
         if (args.Stats != null)
         {
             var summary = new Dictionary<string, object>
@@ -599,8 +681,11 @@ internal sealed class JsGameHost : IDisposable
                 ["mode"] = "stats", ["frames"] = intervals.Count, ["frameIntervalMs"] = Percentiles(intervals), ["pageAndSubmitMs"] = Percentiles(pageMs),
                 ["output"] = $"{presenter.OutputExtent.Width}x{presenter.OutputExtent.Height}",
                 ["beforeFrameMs"] = Percentiles(beforeMs), ["presentCallMs"] = Percentiles(presentMs),
-                ["presentation"] = presentState.Describe(DxgiSpan(dxgiStart, presenter.DxgiPresentation())),
-                ["presenter"] = PresenterState(),
+                // J21: presentCallMs is the present thread's record + submit + present of a frame (of the previous frame,
+                // as each frame reads it); presentWaitMs the main thread's wait for it before handing over the next one.
+                ["presentOverlap"] = presentOverlap, ["presentWaitMs"] = Percentiles(presentWaits),
+                ["presentation"] = presentState.Describe(DxgiSpan(dxgiStart, present.Invoke(() => presenter.DxgiPresentation()))),
+                ["presenter"] = present.Invoke(PresenterState),
             };
             if (Ticking)
             {
@@ -672,7 +757,7 @@ internal sealed class JsGameHost : IDisposable
     private void Reload(IReadOnlyList<string> changed)
     {
         long t0 = Stopwatch.GetTimestamp();
-        presenter.EndPresent();
+        EndPresent();
         var next = Load(generation + 1, out string failure);
         double ms = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
         if (next == null)
@@ -684,6 +769,7 @@ internal sealed class JsGameHost : IDisposable
         }
         var old = js; js = next;
         old.Dispose();
+        audio?.Dispose(); audio = loadedAudio;
         uiForce = true; current = placeholder; uiLayer = null;
         Guard(() => js.Resize(CssWidth, CssHeight, dpr));
         Console.WriteLine($"JS_GAME_RELOADED generation={generation} load={ms:F0} ms ({string.Join(", ", changed)})");
@@ -692,12 +778,12 @@ internal sealed class JsGameHost : IDisposable
 
     private void DevCapture(JsDevCapture request)
     {
-        presenter.EndPresent();
+        EndPresent();
         try
         {
             if (uiLayer != null) CaptureWindow(request.Png, (int)context.Frame, 0);
             else Submit(js.CallFrame("capture", request.Png), false);
-            presenter.EndPresent();
+            EndPresent();
             dev.CaptureDone(request, null, context.Frame, generation);
         }
         catch (Exception e) { dev.CaptureDone(request, e.Message, context.Frame, generation); }
@@ -721,6 +807,7 @@ internal sealed class JsGameHost : IDisposable
             ["unsupported"] = backend.Unsupported(), ["linkNotes"] = backend.LinkNotes.Order().ToArray(), ["contextResets"] = backend.ContextResets,
             ["page"] = JsonDocument.Parse(js.Call("finish")).RootElement,
         };
+        if (audio?.Stats() is { } a) o["audio"] = a;
         foreach (var (k, v) in extra) o[k] = v;
         return JsonSerializer.Serialize(o, JsGameJson.Default.DictionaryStringObject);
     }
@@ -730,14 +817,14 @@ internal sealed class JsGameHost : IDisposable
     public void Dispose()
     {
         tickThread?.Dispose();
-        try { if (window.IsOpen) presenter.EndPresent(); } catch { }
-        window.BeforeClose = null;
-        presenter?.Dispose();
-        renderer?.Dispose();
+        try { present.Invoke(() => { if (window.IsOpen) presenter.EndPresent(); }); } catch { }
+        present.Invoke(() => { window.BeforeClose = null; presenter?.Dispose(); renderer?.Dispose(); });
         js?.Dispose();
+        audio?.Dispose(); loadedAudio?.Dispose();
         backend?.DisposeCompiler();
         dev?.Dispose();
-        window.Dispose();
+        OnWindowThread(window.Dispose);
+        present.Dispose();
     }
 }
 

@@ -191,6 +191,15 @@ unsafe sealed partial class Executor {
             if (stage == 0) p.VsDirty = true; else p.FsDirty = true;
             int n = Math.Min(count, lf.Size - element), src = 0;
             int lc = lf.Cols, lr = lf.Rows;
+            if (cols == lc && rows == lr && isFloat == (lf.Kind == 0)) {
+                // J21: the same shape and number type (three.js's matrices and vectors): each column is one copy.
+                var bytes = MemoryMarshal.AsBytes(data);
+                for (int e = 0; e < n; e++) {
+                    int b = lf.Offset + (element + e) * lf.ArrayStride;
+                    for (int c = 0; c < cols; c++, src += rows) bytes.Slice(src * 4, rows * 4).CopyTo(dst.AsSpan(b + c * lf.MatrixStride));
+                }
+                continue;
+            }
             for (int e = 0; e < n; e++) {
                 int b = lf.Offset + (element + e) * lf.ArrayStride;
                 for (int c = 0; c < cols; c++)
@@ -245,8 +254,14 @@ unsafe sealed partial class Executor {
         renderDepthFmt = d.view.Handle != 0 ? d.fmt : Format.Undefined;
         renderSamples = c.view.Handle != 0 ? c.samples : d.view.Handle != 0 ? d.samples : 1;
         if (c.view.Handle != 0 && d.view.Handle != 0 && c.samples != d.samples) throw new Exception("framebuffer attachments with different samples (GL: FRAMEBUFFER_INCOMPLETE_MULTISAMPLE)");
-        boundPipeline = default;
+        boundPipeline = default; ForgetCommandState();
     }
+    // J21: the command buffer's state set by the last draw (viewport, scissor, depth bias, blend constants, vertex and index
+    // buffers): a draw records only what changed. Forgotten at every render pass start (a frame's first draw included).
+    Viewport cmdViewport; Rect2D cmdScissor; float cmdBiasUnits = float.NaN, cmdBiasFactor; float cmdB0, cmdB1, cmdB2, cmdB3;
+    readonly ulong[] cmdVb = new ulong[16], cmdVbOff = new ulong[16];
+    ulong cmdIb, cmdIbOff; IndexType cmdIbType; bool cmdStateKnown;
+    void ForgetCommandState() { cmdStateKnown = false; Array.Clear(cmdVb); cmdIb = 0; }
     Rect2D ScissorRect() {
         if (!scissorTest) return new Rect2D(new Offset2D(0, 0), renderExtent);
         int x0 = Math.Clamp(sx, 0, (int)renderExtent.Width), y0 = Math.Clamp(sy, 0, (int)renderExtent.Height);
@@ -383,6 +398,7 @@ unsafe sealed partial class Executor {
         EnsureRendering();
         if (g.DrawTiming) Mark($"draw n{count}x{instances} m{mode}");
         int layout = VertexLayout(p);
+        if (Breakdown != null) Lap(1);
         // One uniform buffer for this draw: reserve everything first (the ring may switch buffers only here).
         if (p.Epoch != g.Generation) { p.VsDirty = p.FsDirty = true; }
         ulong need = 16UL * 16 + (ulong)(p.VsData?.Length ?? 0) + (ulong)(p.FsData?.Length ?? 0) + 4 * (ulong)Math.Max(16, g.Props.Limits.MinUniformBufferOffsetAlignment);
@@ -391,12 +407,23 @@ unsafe sealed partial class Executor {
         var pipe = GetPipeline(p, layout, mode);
         var cmd = g.Cmd;
         if (pipe.Handle != boundPipeline.Handle) { vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, pipe); boundPipeline = pipe; }
+        if (Breakdown != null) Lap(2);
         // The engine output is top row first: GL's y-up default framebuffer is drawn with a negative-height viewport.
         var viewport = renderFlip ? new Viewport(vx, renderExtent.Height - vy, vw, -vh, 0, 1) : new Viewport(vx, vy, vw, vh, 0, 1);
-        vk.CmdSetViewport(cmd, 0, 1, &viewport);
-        var sc = ScissorRect(); vk.CmdSetScissor(cmd, 0, 1, &sc);
-        vk.CmdSetDepthBias(cmd, polyOffset ? polyUnits : 0, 0, polyOffset ? polyFactor : 0);
-        fixed (float* bc = blendColor) vk.CmdSetBlendConstants(cmd, bc);
+        var sc = ScissorRect();
+        float biasUnits = polyOffset ? polyUnits : 0, biasFactor = polyOffset ? polyFactor : 0;
+        bool known = cmdStateKnown;
+        if (!known || !SameViewport(viewport, cmdViewport)) { vk.CmdSetViewport(cmd, 0, 1, &viewport); cmdViewport = viewport; }
+        if (!known || sc.Offset.X != cmdScissor.Offset.X || sc.Offset.Y != cmdScissor.Offset.Y || sc.Extent.Width != cmdScissor.Extent.Width || sc.Extent.Height != cmdScissor.Extent.Height)
+        { vk.CmdSetScissor(cmd, 0, 1, &sc); cmdScissor = sc; }
+        if (!known || biasUnits != cmdBiasUnits || biasFactor != cmdBiasFactor) { vk.CmdSetDepthBias(cmd, biasUnits, 0, biasFactor); cmdBiasUnits = biasUnits; cmdBiasFactor = biasFactor; }
+        if (!known || blendColor[0] != cmdB0 || blendColor[1] != cmdB1 || blendColor[2] != cmdB2 || blendColor[3] != cmdB3)
+        {
+            fixed (float* bc = blendColor) vk.CmdSetBlendConstants(cmd, bc);
+            (cmdB0, cmdB1, cmdB2, cmdB3) = (blendColor[0], blendColor[1], blendColor[2], blendColor[3]);
+        }
+        cmdStateKnown = true;
+        if (Breakdown != null) Lap(3);
         // vertex buffers: binding == location
         var (bs, _) = layouts[layout];
         int nb = bs.Length;
@@ -414,7 +441,13 @@ unsafe sealed partial class Executor {
             }
         }
         // bind each binding separately (bindings are sparse locations)
-        for (int k = 0; k < nb; k++) vk.CmdBindVertexBuffers(cmd, bs[k].Binding, 1, &bufs[k], &offs[k]);
+        for (int k = 0; k < nb; k++) {
+            uint binding = bs[k].Binding;
+            if (cmdVb[binding] == bufs[k].Handle && cmdVbOff[binding] == offs[k]) continue;
+            vk.CmdBindVertexBuffers(cmd, binding, 1, &bufs[k], &offs[k]);
+            cmdVb[binding] = bufs[k].Handle; cmdVbOff[binding] = offs[k];
+        }
+        if (Breakdown != null) Lap(4);
         // uniforms
         if (p.VsData != null && p.VsDirty) { p.VsOff = UniformAlloc((ulong)p.VsData.Length); p.VsData.CopyTo(new Span<byte>(g.Uniforms.Ptr + p.VsOff, p.VsData.Length)); p.VsDirty = false; }
         if (p.FsData != null && p.FsDirty) { p.FsOff = UniformAlloc((ulong)p.FsData.Length); p.FsData.CopyTo(new Span<byte>(g.Uniforms.Ptr + p.FsOff, p.FsData.Length)); p.FsDirty = false; }
@@ -438,15 +471,22 @@ unsafe sealed partial class Executor {
             writes[wc++] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstBinding = s.Binding, DescriptorCount = (uint)s.Count, DescriptorType = DescriptorType.CombinedImageSampler, PImageInfo = &ii[start] };
         }
         if (wc > 0) g.PushDescriptors(p.Layout, wc, writes);
+        if (Breakdown != null) Lap(5);
         if (indexed) {
             var ib = buffers.GetValueOrDefault(vao.Element);
             if (ib == null || ib.Buf.Handle == 0) { Unsupported.Add("drawElements without index buffer"); return; }
             if (type == 0x1401) { Unsupported.Add("UNSIGNED_BYTE indices"); return; }
-            vk.CmdBindIndexBuffer(cmd, ib.Buf, (ulong)first, type == 0x1405 ? IndexType.Uint32 : IndexType.Uint16);
+            var it = type == 0x1405 ? IndexType.Uint32 : IndexType.Uint16;
+            if (cmdIb != ib.Buf.Handle || cmdIbOff != (ulong)first || cmdIbType != it) { vk.CmdBindIndexBuffer(cmd, ib.Buf, (ulong)first, it); cmdIb = ib.Buf.Handle; cmdIbOff = (ulong)first; cmdIbType = it; }
             vk.CmdDrawIndexed(cmd, (uint)count, (uint)instances, 0, 0, 0);
         } else vk.CmdDraw(cmd, (uint)count, (uint)instances, (uint)first, 0);
         Draws++;
     }
+    // Bitwise: the same values (a NaN too) are not recorded again.
+    static bool SameViewport(in Viewport a, in Viewport b) =>
+        BitConverter.SingleToInt32Bits(a.X) == BitConverter.SingleToInt32Bits(b.X) && BitConverter.SingleToInt32Bits(a.Y) == BitConverter.SingleToInt32Bits(b.Y) &&
+        BitConverter.SingleToInt32Bits(a.Width) == BitConverter.SingleToInt32Bits(b.Width) && BitConverter.SingleToInt32Bits(a.Height) == BitConverter.SingleToInt32Bits(b.Height) &&
+        a.MinDepth == b.MinDepth && a.MaxDepth == b.MaxDepth;
     ulong UniformAlloc(ulong n) {
         return g.Uniforms.TryAlloc(n);
     }

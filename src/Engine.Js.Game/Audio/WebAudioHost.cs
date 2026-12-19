@@ -1,0 +1,222 @@
+using Microsoft.JavaScript.NodeApi;
+
+namespace Engine.Js.Game.Audio;
+
+/// <summary>J22: the page's audio (globalThis.__audio, used by js/engine/audio.js). One per page load: a reload makes a
+/// new one and disposes the old (its threads and devices stop). Nothing starts until the page makes an AudioContext:
+/// a page without audio has no audio thread and opens no device.
+/// Realtime contexts render on their own thread into WASAPI. In a fixed-step run (--capture, --self-test) a realtime
+/// context renders on the page's thread, 1/60 s per frame, into no device (the PCM tap still gets it), so the result is
+/// the same on every run. ENGINE_JS_AUDIO_PCM=&lt;path.wav&gt; writes what the first realtime context sends to the device.</summary>
+internal sealed class WebAudioHost : IDisposable
+{
+    private sealed class Context
+    {
+        public WebAudioGraph Graph;
+        public WasapiOutput Output;
+        public bool Offline, Closed, Stepped;
+        public PcmTap Tap;
+        public readonly Dictionary<int, AudioBufferData> Buffers = [];
+        public double StepCarry;
+    }
+    private readonly List<Context> contexts = [];
+    private readonly bool stepped;
+    private readonly string tapPath;
+    private static (double Rate, string Device)? probed;
+    public int Decoded, DecodeFailures, OfflineRenders;
+    private readonly float[] stepLeft = new float[WebAudioGraph.Quantum], stepRight = new float[WebAudioGraph.Quantum], stepMix = new float[WebAudioGraph.Quantum * 2];
+
+    /// <param name="generation">The page load (a development reload is 2, 3, ...): its tap file is &lt;name&gt;-gen&lt;n&gt;.wav.</param>
+    public WebAudioHost(bool stepped, int generation = 1)
+    {
+        this.stepped = stepped;
+        string tap = Environment.GetEnvironmentVariable("ENGINE_JS_AUDIO_PCM");
+        tapPath = string.IsNullOrEmpty(tap) || generation <= 1 ? tap : Path.ChangeExtension(tap, null) + "-gen" + generation + Path.GetExtension(tap);
+    }
+
+    public JSValue Bind()
+    {
+        var o = JSValue.CreateObject();
+        o["context"] = JSValue.CreateFunction("context", a => Create(a[0].GetValueDouble(), a[1].IsBoolean() && (bool)a[1]));
+        o["post"] = JSValue.CreateFunction("post", a =>
+        {
+            var c = contexts[a[0].GetValueInt32()];
+            if (c.Closed) return JSValue.Undefined;
+            c.Graph.Post(new AudioCommand
+            {
+                Op = (AudioOp)a[1].GetValueInt32(), A = a[2].GetValueInt32(), B = a[3].GetValueInt32(), C = a[4].GetValueInt32(),
+                X = a[5].GetValueDouble(), Y = a[6].GetValueDouble(), Z = a[7].GetValueDouble(), W = a[8].GetValueDouble(),
+            });
+            return JSValue.Undefined;
+        });
+        // A buffer for a source (the JS AudioBuffer's channels, copied: a later change to them is not heard, listed).
+        o["buffer"] = JSValue.CreateFunction("buffer", a =>
+        {
+            var c = contexts[a[0].GetValueInt32()];
+            int node = a[1].GetValueInt32();
+            AudioBufferData data = null;
+            if (!a[2].IsNull() && !a[2].IsUndefined())
+            {
+                var arr = a[2]; int n = arr.GetArrayLength();
+                var ch = new float[n][];
+                for (int k = 0; k < n; k++) ch[k] = arr[k].GetTypedArrayData<float>().ToArray();
+                data = new AudioBufferData(ch, a[3].GetValueDouble());
+            }
+            c.Graph.Post(new AudioCommand { Op = AudioOp.Attr, A = node, B = 0, Obj = data });
+            return JSValue.Undefined;
+        });
+        o["time"] = JSValue.CreateFunction("time", a => contexts[a[0].GetValueInt32()].Graph.CurrentTime);
+        o["param"] = JSValue.CreateFunction("param", a =>
+        {
+            var g = contexts[a[0].GetValueInt32()].Graph; int node = a[1].GetValueInt32(), index = a[2].GetValueInt32();
+            if (node < 0) return g.Listener.All[index].Last;
+            var n = g.Find(node);
+            return n == null || index >= n.Params.Length ? double.NaN : n.Params[index].Last;
+        });
+        o["ended"] = JSValue.CreateFunction("ended", a =>
+        {
+            var g = contexts[a[0].GetValueInt32()].Graph;
+            var list = new List<int>();
+            while (g.TakeEnded(out int id)) list.Add(id);
+            if (list.Count == 0) return JSValue.Null;
+            var r = JSValue.CreateArray(list.Count);
+            for (int i = 0; i < list.Count; i++) r[i] = list[i];
+            return r;
+        });
+        o["analyser"] = JSValue.CreateFunction("analyser", a =>
+        {
+            var g = contexts[a[0].GetValueInt32()].Graph;
+            if (g.Find(a[1].GetValueInt32()) is not AnalyserNode n) return JSValue.Undefined;
+            int kind = a[2].GetValueInt32();
+            if (kind is 0 or 2) n.Read(kind, a[3].GetTypedArrayData<float>(), default);
+            else n.Read(kind, default, a[3].GetTypedArrayData<byte>());
+            return JSValue.Undefined;
+        });
+        o["decode"] = JSValue.CreateFunction("decode", a =>
+        {
+            var bytes = a[0].GetTypedArrayData<byte>().ToArray();
+            try
+            {
+                var b = AudioDecode.Decode(bytes, a[1].GetValueDouble());
+                Decoded++;
+                var r = JSValue.CreateArray(b.Channels.Length);
+                for (int k = 0; k < b.Channels.Length; k++) r[k] = JSValue.CreateExternalArrayBuffer<float>(b.Channels[k].AsMemory());
+                return r;
+            }
+            catch (AudioDecodeException e) { DecodeFailures++; return JSValue.CreateStringUtf16(e.Message); }
+        });
+        o["render"] = JSValue.CreateFunction("render", a => RenderOffline(a[0].GetValueInt32(), a[1].GetValueInt32()));
+        o["state"] = JSValue.CreateFunction("state", a =>
+        {
+            var c = contexts[a[0].GetValueInt32()]; string s = (string)a[1];
+            switch (s)
+            {
+                case "suspend": if (c.Output != null) c.Output.Suspended = true; c.Stepped = false; break;
+                case "resume": if (c.Output != null) c.Output.Suspended = false; c.Stepped = stepped && !c.Offline; break;
+                case "close": Close(c); break;
+            }
+            return JSValue.Undefined;
+        });
+        o["info"] = JSValue.CreateFunction("info", a =>
+        {
+            var c = contexts[a[0].GetValueInt32()]; var r = JSValue.CreateObject();
+            r["sampleRate"] = c.Graph.SampleRate;
+            r["baseLatency"] = WebAudioGraph.Quantum / c.Graph.SampleRate;
+            r["outputLatency"] = c.Output == null ? 0 : c.Output.StreamLatency + c.Output.BufferFrames / Math.Max(1, c.Output.MixRate);
+            r["error"] = c.Output?.Error ?? "";
+            return r;
+        });
+        return o;
+    }
+
+    private JSValue Create(double rate, bool offline)
+    {
+        var c = new Context { Offline = offline };
+        if (!offline)
+        {
+            if (rate <= 0)
+            {
+                // Chrome: the device's mix rate. A fixed-step run does not open the device; it still asks for its rate.
+                probed ??= WasapiOutput.Probe();
+                rate = probed.Value.Rate;
+            }
+            c.Graph = new WebAudioGraph(rate);
+            bool first = !contexts.Exists(x => !x.Offline);
+            if (stepped) { c.Stepped = true; if (first && !string.IsNullOrEmpty(tapPath)) c.Tap = new PcmTap(tapPath) { Rate = (int)rate }; }
+            else c.Output = WasapiOutput.Start(c.Graph, first ? tapPath : null);
+        }
+        else c.Graph = new WebAudioGraph(rate);
+        contexts.Add(c);
+        return contexts.Count - 1;
+    }
+
+    private JSValue RenderOffline(int id, int frames)
+    {
+        var c = contexts[id]; var g = c.Graph;
+        int quanta = (frames + WebAudioGraph.Quantum - 1) / WebAudioGraph.Quantum;
+        var l = new float[quanta * WebAudioGraph.Quantum]; var r = new float[l.Length];
+        for (int q = 0; q < quanta; q++) g.Render(l.AsSpan(q * WebAudioGraph.Quantum, WebAudioGraph.Quantum), r.AsSpan(q * WebAudioGraph.Quantum, WebAudioGraph.Quantum));
+        OfflineRenders++;
+        var res = JSValue.CreateArray(2);
+        res[0] = JSValue.CreateExternalArrayBuffer<float>(l.AsMemory(0, frames));
+        res[1] = JSValue.CreateExternalArrayBuffer<float>(r.AsMemory(0, frames));
+        return res;
+    }
+
+    /// <summary>A fixed-step run: the realtime contexts render seconds of sound on this (the page's) thread.</summary>
+    public void Step(double seconds)
+    {
+        foreach (var c in contexts)
+        {
+            if (!c.Stepped || c.Closed) continue;
+            c.StepCarry += seconds * c.Graph.SampleRate;
+            while (c.StepCarry >= WebAudioGraph.Quantum)
+            {
+                c.Graph.Render(stepLeft, stepRight);
+                if (c.Tap != null)
+                {
+                    for (int i = 0; i < WebAudioGraph.Quantum; i++) { stepMix[2 * i] = stepLeft[i]; stepMix[2 * i + 1] = stepRight[i]; }
+                    c.Tap.Write(stepMix);
+                }
+                c.StepCarry -= WebAudioGraph.Quantum;
+            }
+        }
+    }
+
+    private static void Close(Context c)
+    {
+        if (c.Closed) return;
+        c.Closed = true;
+        c.Output?.Dispose();
+        c.Tap?.Dispose();
+    }
+
+    /// <summary>For the summary JSON (null when the page made no realtime context).</summary>
+    public Dictionary<string, object> Stats()
+    {
+        if (contexts.Count == 0 && Decoded == 0 && DecodeFailures == 0) return null;
+        var o = new Dictionary<string, object>
+        {
+            ["audioThreadsLive"] = WasapiOutput.Live, ["audioThreadsStarted"] = WasapiOutput.Started,
+            ["contexts"] = contexts.Count(c => !c.Offline), ["offlineContexts"] = contexts.Count(c => c.Offline), ["decoded"] = Decoded, ["decodeFailures"] = DecodeFailures,
+        };
+        var rt = contexts.FirstOrDefault(c => !c.Offline);
+        if (rt != null)
+        {
+            o["sampleRate"] = rt.Graph.SampleRate; o["renderedFrames"] = rt.Graph.Frame; o["nodes"] = rt.Graph.Nodes.Count;
+            o["mode"] = rt.Output != null ? OperatingSystem.IsMacOS() ? "audioqueue" : "wasapi" : "fixed-step";
+            if (rt.Output is { } w)
+            {
+                o["device"] = w.Device; o["deviceError"] = w.Error ?? ""; o["mixRate"] = w.MixRate; o["bufferFrames"] = w.BufferFrames;
+                o["wasapiWrites"] = w.Writes; o["wasapiFrames"] = w.FramesWritten; o["waitTimeouts"] = w.Underruns; o["blockAllocatedBytes"] = w.BlockBytes;
+            }
+            o["peak"] = Math.Round((double)rt.Graph.Peak, 6);
+        }
+        return o;
+    }
+
+    public void Dispose()
+    {
+        foreach (var c in contexts) Close(c);
+    }
+}
