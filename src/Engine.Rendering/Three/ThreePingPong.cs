@@ -247,9 +247,19 @@ public static partial class THREE
             return true;
         }
 
+        // The accepted frame's swap state, published by acceptPingPongSwap. Kept between frames so the
+        // steady check allocates nothing (CheckPingPongs runs once per accepted or rejected frame).
+        private WebGLRenderTarget?[] pendingIterationWrites = [], pendingPingPongWrites = [];
+        private Action? acceptPingPongSwap;
+
+        private static WebGLRenderTarget? Expected(Iteration chain, bool flipped, WebGLRenderTarget? target)
+            => !flipped || !chain.Includes(target) ? target : target == chain.First ? chain.Second : chain.First;
+
         private Action PreparePingPongSwap()
         {
-            var last = new WebGLRenderTarget?[iterations.Count];
+            if (pendingIterationWrites.Length != iterations.Count) pendingIterationWrites = new WebGLRenderTarget?[iterations.Count];
+            if (pendingPingPongWrites.Length != pingPongs.Count) pendingPingPongWrites = new WebGLRenderTarget?[pingPongs.Count];
+            var last = pendingIterationWrites;
             for (int k = 0; k < iterations.Count; k++)
             {
                 var chain = iterations[k];
@@ -262,15 +272,13 @@ public static partial class THREE
                     throw new RenderContractException("THREE_TARGET_SWAP", "Keep the declared iteration count and start by reading the last accepted result.");
                 var cookLast = cookDraws[chain.Start + chain.Count - 1].Target;
                 bool flipped = held ? chain.LastWrite is { } kept && kept != cookLast : first != chain.First;
-                WebGLRenderTarget? Expected(WebGLRenderTarget? target) => !flipped || !chain.Includes(target) ? target :
-                    target == chain.First ? chain.Second : chain.First;
                 for (int j = 0; j < commands.Count; j++)
                 {
                     var actual = commands[j];
                     var cooked = cookDraws[j];
                     if (held && j >= chain.Start && j < chain.Start + chain.Count) continue;
                     if ((chain.Includes(cooked.Target) || chain.Includes(actual.Target)) &&
-                        (actual.Target != Expected(cooked.Target) || actual.Material != cooked.Material || actual.Layout != cooked.Layout))
+                        (actual.Target != Expected(chain, flipped, cooked.Target) || actual.Material != cooked.Material || actual.Layout != cooked.Layout))
                         throw new RenderContractException("THREE_TARGET_SWAP", $"Draw {j + 1}: keep the cooked ping-pong order and layout.");
                     if (actual.Material != cooked.Material)
                         throw new RenderContractException("THREE_TARGET_SWAP", $"Draw {j + 1}: keep the fullscreen reader order fixed when iterating.");
@@ -279,18 +287,21 @@ public static partial class THREE
                     {
                         var from = TextureTarget(QuadSampler(cooked, shader, name));
                         var to = TextureTarget(QuadSampler(actual, shader, name));
-                        if (chain.Includes(from) || chain.Includes(to) ? to != Expected(from) :
+                        if (chain.Includes(from) || chain.Includes(to) ? to != Expected(chain, flipped, from) :
                             chain.Includes(actual.Target) && QuadSampler(actual, shader, name) != QuadSampler(cooked, shader, name))
                             throw new RenderContractException("THREE_TARGET_SWAP", $"Draw {j + 1}/{name}: keep the cooked read and swap the targets after every write.");
                     }
                 }
                 foreach (var recipe in recipeOrder)
-                    foreach (var (name, texture) in recipe.Material.Samplers)
-                        if (chain.Includes(TextureTarget(texture)) && TextureTarget(recipe.Material.SamplerValue(name)) != Expected(TextureTarget(texture)))
+                    foreach (var name in recipe.Material.SamplerNames)
+                    {
+                        var texture = recipe.Material.Samplers[name];
+                        if (chain.Includes(TextureTarget(texture)) && TextureTarget(recipe.Material.SamplerValue(name)) != Expected(chain, flipped, TextureTarget(texture)))
                             throw IncompatibleSampler(name);
+                    }
                 last[k] = held ? chain.LastWrite : commands[chain.Start + chain.Count - 1].Target!;
             }
-            var writes = new WebGLRenderTarget?[pingPongs.Count];
+            var writes = pendingPingPongWrites;
             for (int k = 0; k < pingPongs.Count; k++)
             {
                 var pair = pingPongs[k];
@@ -331,10 +342,10 @@ public static partial class THREE
                                 $"{recipe.Id}/{name} reads the ping-pong target that is not written this frame. Set it to the target written this frame.");
                 writes[k] = write;
             }
-            return () =>
+            return acceptPingPongSwap ??= () =>
             {
-                for (int k = 0; k < writes.Length; k++) pingPongs[k].LastWrite = writes[k];
-                for (int k = 0; k < last.Length; k++) iterations[k].LastWrite = last[k];
+                for (int k = 0; k < pendingPingPongWrites.Length; k++) pingPongs[k].LastWrite = pendingPingPongWrites[k];
+                for (int k = 0; k < pendingIterationWrites.Length; k++) iterations[k].LastWrite = pendingIterationWrites[k];
             };
         }
     }

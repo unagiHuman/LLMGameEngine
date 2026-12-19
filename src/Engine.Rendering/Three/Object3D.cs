@@ -16,6 +16,9 @@ public static partial class THREE
         private int slot;
         private sealed class DetachedPose { internal N.Matrix4x4 Local, World; }
         private DetachedPose? detached = new();
+        // Kept while bound, so a subtree moved between scenes every frame (shadowScene.add(group); render; scene.add(group))
+        // does not allocate a pose per node on each removal.
+        private DetachedPose? sparePose;
         private ref N.Matrix4x4 local => ref (transforms is null ? ref detached!.Local : ref transforms.Local[slot]);
         private bool initialized, isVisible = true;
 
@@ -89,6 +92,10 @@ public static partial class THREE
         public Object3D? parent { get; private set; }
         public IReadOnlyList<Object3D> children => childView;
         internal int TreeRevision { get; private set; }
+        /// <summary>Bound to row <paramref name="index"/> of <paramref name="table"/>.</summary>
+        internal bool BoundTo(TransformTable table, int index) => ReferenceEquals(transforms, table) && slot == index;
+        /// <summary>Holds its pose outside any renderer table (removed from its scene since the last Collect).</summary>
+        internal bool TransformsDetached => transforms is null;
         internal int HiddenSubtreeCount { get; private set; }
         internal N.Matrix4x4 World => transforms is null ? detached!.World : transforms.World[slot];
 
@@ -100,6 +107,7 @@ public static partial class THREE
             position.Bind(table, table.Position, index);
             quaternion.Bind(table, index);
             scale.Bind(table, table.Scale, index);
+            sparePose = detached ?? sparePose;
             (transforms, slot, detached) = (table, index, null);
             if (exposedMatrix is not null)
             {
@@ -114,12 +122,20 @@ public static partial class THREE
         {
             if (transforms is null) return;
             transforms.Displaced = true;
-            detached = new() { Local = local, World = World };
+            var pose = sparePose ?? new();
+            (pose.Local, pose.World) = (local, World);
+            (detached, sparePose) = (pose, null);
             position.Unbind();
             quaternion.Unbind();
             scale.Unbind();
             if (exposedMatrix is not null) exposedMatrix.elements.Table = null;
             transforms = null;
+        }
+
+        private void UnbindSubtree()
+        {
+            UnbindTransforms();
+            foreach (var child in nodes) child.UnbindSubtree();
         }
 
         public Object3D()
@@ -156,7 +172,7 @@ public static partial class THREE
                 while (root.parent is { } up) root = up;
                 MaterialAssignments.NoteRemoved(child, root);
                 child.parent = null;
-                if (child.transforms is not null) child.traverse(static node => node.UnbindTransforms());
+                if (child.transforms is not null) child.UnbindSubtree();
                 MarkTree(-child.HiddenSubtreeCount);
             }
             return this;
