@@ -44,6 +44,10 @@ public sealed partial class SoftWorld
     private readonly int[] colorStart = new int[MaxColors + 2];
     private ulong[] colorBits = new ulong[MaxColors];
     private int colorUsed;
+    // Overflow pairs without points at colouring: colorPairs[overflowEmpty .. overflow end). Those with points after the
+    // last refresh: late[0 .. lateCount), in key order.
+    private int overflowEmpty, lateCount;
+    private int[] late = new int[256];
 
     // Broad-phase candidates found by each worker (the order of the lists does not matter: they are sorted by key).
     private SoftCandidateList[] workerCandidates = [new()];
@@ -211,15 +215,24 @@ public sealed partial class SoftWorld
         int start = 0;
         for (int c = 0; c <= MaxColors; c++) { colorStart[c] = start; start += counts[c]; }
         colorStart[MaxColors + 1] = start;
-        // Colours above the used ones are empty: their start is the overflow's start.
+        // Colours above the used ones are empty: their start is the overflow's start. The overflow holds first the
+        // pairs with points (small colours, colour overflow) in key order, then from overflowEmpty the pairs without
+        // points in key order; of those only the ones a refresh gave points are solved (overflowLate).
         Span<int> fill = stackalloc int[MaxColors + 1];
         for (int c = 0; c <= MaxColors; c++) fill[c] = colorStart[c];
+        int empty = 0;
+        for (int k = 0; k < pairs; k++) if (pairColor[k] == MaxColors && pairActive[k] == 0) empty++;
+        overflowEmpty = colorStart[MaxColors + 1] - empty;
+        int emptyFill = overflowEmpty;
         for (int k = 0; k < pairs; k++)
         {
             int c = pairColor[k];
-            if (c >= 0) colorPairs[fill[c]++] = k;
+            if (c < 0) continue;
+            if (c == MaxColors && pairActive[k] == 0) colorPairs[emptyFill++] = k;
+            else colorPairs[fill[c]++] = k;
         }
         colorUsed = used;
+        lateCount = 0;
     }
 }
 

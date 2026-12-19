@@ -238,17 +238,37 @@ public sealed partial class SoftWorld
         int os = colorStart[MaxColors], oe = colorStart[MaxColors + 1];
         if (oe > os)
         {
-            if (ClaimSingle()) SolveRange(os, oe, pass, h);
+            if (ClaimSingle())
+            {
+                SolveRange(os, overflowEmpty, pass, h);
+                // Points appear only in the refresh, which runs just before the relax pass of each substep.
+                if (pass == SolvePass.Relax) GatherLate(overflowEmpty, oe);
+                for (int i = 0; i < lateCount; i++) SolvePair(late[i], pass, h);
+            }
             Barrier(ref phase);
+        }
+    }
+
+    private void GatherLate(int s, int e)
+    {
+        if (late.Length < e - s) late = new int[(e - s) * 2];
+        lateCount = 0;
+        for (int i = s; i < e; i++)
+        {
+            int k = colorPairs[i];
+            if (pairActive[k] != 0) late[lateCount++] = k;
         }
     }
 
     private void SolveRange(int s, int e, SolvePass pass, float h)
     {
-        for (int i = s; i < e; i++)
+        for (int i = s; i < e; i++) SolvePair(colorPairs[i], pass, h);
+    }
+
+    private void SolvePair(int k, SolvePass pass, float h)
+    {
         {
-            int k = colorPairs[i];
-            if (pairActive[k] == 0) continue;
+            if (pairActive[k] == 0) return;
             switch (pass)
             {
                 case SolvePass.WarmStart: WarmStartManifold(k); break;
