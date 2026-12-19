@@ -6,7 +6,7 @@
     The existing physics (MutableRigidSession, RigidDynamicsWorld) is not changed; the converter reads its author types.
   -->
   <PropertyGroup>
-    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <RuntimeIdentifier>$(EngineHostRid)</RuntimeIdentifier>
     <NuGetLockFilePath Condition="'$(PublishAot)' == 'true'">packages.native.lock.json</NuGetLockFilePath>
   </PropertyGroup>
   <ItemGroup>

@@ -80,7 +80,7 @@ public sealed unsafe partial class SharedGpuPresenter:IDisposable
     /// renderer's plain images and semaphores; the copy and the present are submitted to the renderer's queue.</summary>
     internal SharedGpuPresenter(nint hwnd,SharedGpuConnection connection,RendererPresentContext device,RenderPresentMode presentMode,bool dynamicPresentModes=false,bool profileInitialization=false)
     {
-        if(!OperatingSystem.IsWindows())throw new NotSupportedException("GPU_SHARED_WINDOWS_ONLY");
+        if(!OperatingSystem.IsWindows()&&!OperatingSystem.IsMacOS())throw new NotSupportedException("GPU_SHARED_WINDOWS_ONLY");
         if(hwnd==0||connection.ConsumerProcessId!=Environment.ProcessId||connection.ProducerProcessId!=Environment.ProcessId||connection.Id==Guid.Empty||connection.Slots.Length!=3||device.Slots.Length!=3)throw new RenderContractException("GPU_SHARED_CONNECTION_METADATA");
         _borrowedDevice=true;_localPresentation=true;_presentMode=presentMode;_swapchainBaseMode=presentMode;_dynamicPresentModes=dynamicPresentModes;_connection=connection with{Slots=connection.Slots.ToArray()};
         _vk=device.Vk;_instance=device.Instance;_physical=device.Physical;_device=device.Device;_queue=device.Queue;_family=device.Family;_maintenanceExtension=device.SwapchainMaintenance;
@@ -212,7 +212,15 @@ public sealed unsafe partial class SharedGpuPresenter:IDisposable
         nint[] names=_enabledInstanceExtensions.Select(Marshal.StringToCoTaskMemUTF8).ToArray();try{byte[] app=Encoding.UTF8.GetBytes("LLMGameEngine-GpuGameView\0");fixed(byte* appName=app)fixed(nint* pointers=names){var application=new ApplicationInfo{SType=StructureType.ApplicationInfo,PApplicationName=appName,PEngineName=appName,ApiVersion=Vk.MakeVersion(1,1,0)};var create=new InstanceCreateInfo{SType=StructureType.InstanceCreateInfo,PApplicationInfo=&application,EnabledExtensionCount=(uint)names.Length,PpEnabledExtensionNames=(byte**)pointers};SharedGpuNative.Check(_vk.CreateInstance(in create,null,out _instance),"PresenterInstance");Created();}}finally{foreach(nint name in names)Marshal.FreeCoTaskMem(name);}
     }
     private void CreateSurface(nint hwnd)
-    {var create=new Win32SurfaceCreateInfoKHR{SType=StructureType.Win32SurfaceCreateInfoKhr,Hinstance=SharedGpuNative.GetModuleHandleW(null),Hwnd=hwnd};var fn=(delegate* unmanaged<Instance,Win32SurfaceCreateInfoKHR*,AllocationCallbacks*,SurfaceKHR*,Result>)SharedGpuNative.InstanceProc(_vk,_instance,"vkCreateWin32SurfaceKHR");SurfaceKHR surface=default;SharedGpuNative.Check(fn(_instance,&create,null,&surface),"Win32Surface");_surface=surface;Created();}
+    {
+        if(OperatingSystem.IsMacOS())
+        {
+            // macOS: the window handle is the window's CAMetalLayer.
+            var metal=new MetalSurfaceCreateInfoEXT{SType=StructureType.MetalSurfaceCreateInfoExt,PLayer=(nint*)hwnd};
+            var createMetal=(delegate* unmanaged<Instance,MetalSurfaceCreateInfoEXT*,AllocationCallbacks*,SurfaceKHR*,Result>)SharedGpuNative.InstanceProc(_vk,_instance,"vkCreateMetalSurfaceEXT");
+            SurfaceKHR metalSurface=default;SharedGpuNative.Check(createMetal(_instance,&metal,null,&metalSurface),"MetalSurface");_surface=metalSurface;Created();return;
+        }
+        var create=new Win32SurfaceCreateInfoKHR{SType=StructureType.Win32SurfaceCreateInfoKhr,Hinstance=SharedGpuNative.GetModuleHandleW(null),Hwnd=hwnd};var fn=(delegate* unmanaged<Instance,Win32SurfaceCreateInfoKHR*,AllocationCallbacks*,SurfaceKHR*,Result>)SharedGpuNative.InstanceProc(_vk,_instance,"vkCreateWin32SurfaceKHR");SurfaceKHR surface=default;SharedGpuNative.Check(fn(_instance,&create,null,&surface),"Win32Surface");_surface=surface;Created();}
     private void CreateDevice()
     {
         uint count=0;SharedGpuNative.Check(_vk.EnumeratePhysicalDevices(_instance,ref count,null),"PresenterPhysicalCount");var devices=new PhysicalDevice[count];fixed(PhysicalDevice* p=devices)SharedGpuNative.Check(_vk.EnumeratePhysicalDevices(_instance,ref count,p),"PresenterPhysical");

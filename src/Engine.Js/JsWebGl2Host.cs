@@ -24,8 +24,15 @@ public sealed class JsWebGl2Host : IDisposable
     private readonly byte[][] arenas;
     private readonly int[] arenaUsed;
     private readonly NodeEmbeddingRuntime runtime;
+    private readonly JsPageScopes scopes;
     // Node initializes once per process: one platform for every host (a reloaded page gets a new runtime on it).
     private static NodeEmbeddingPlatform platform;
+    // macOS: .NET suspends threads with SIGUSR1. Node would otherwise reset every signal handler at start and open its
+    // debugger port on that signal.
+    private static NodejsRuntime.NodeEmbeddingPlatformFlags? PlatformFlags => OperatingSystem.IsMacOS()
+        ? NodejsRuntime.NodeEmbeddingPlatformFlags.NoDefaultSignalHandling : null;
+    private static NodejsRuntime.NodeEmbeddingRuntimeFlags? RuntimeFlags => OperatingSystem.IsMacOS()
+        ? NodejsRuntime.NodeEmbeddingRuntimeFlags.DefaultFlags | NodejsRuntime.NodeEmbeddingRuntimeFlags.NoStartDebugSignalHandler : null;
     private static string platformLibnode;
     private static readonly object platformLock = new();
     /// <summary>Extra node / V8 command-line options for the process's one libnode platform (diagnostics, e.g. "--trace-opt",
@@ -63,13 +70,17 @@ public sealed class JsWebGl2Host : IDisposable
         for (int i = 0; i < parts; i++) arenas[i] = new byte[1 << 20];
         lock (platformLock)
         {
-            if (platform is null) { platform = new NodeEmbeddingPlatform(NodeArgs is { Length: > 0 } ? new() { LibNodePath = libnodePath, Args = ["node", .. NodeArgs] } : new() { LibNodePath = libnodePath }); platformLibnode = Path.GetFullPath(libnodePath); }
+            if (platform is null) { platform = new NodeEmbeddingPlatform(new() { LibNodePath = libnodePath, Args = NodeArgs is { Length: > 0 } ? ["node", .. NodeArgs] : null, PlatformFlags = PlatformFlags }); platformLibnode = Path.GetFullPath(libnodePath); }
             else if (!string.Equals(platformLibnode, Path.GetFullPath(libnodePath), StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("JS_LIBNODE_MISMATCH: libnode is already loaded from " + platformLibnode);
         }
         // The embedder main script only has built-in modules; keep a require for js/engine/import.cjs (see Run).
-        runtime = NodeEmbeddingRuntime.Create(platform, new() { MainScript = "globalThis.__engineRequire = require('module').createRequire(process.execPath);" });
+        runtime = NodeEmbeddingRuntime.Create(platform, new() { RuntimeFlags = RuntimeFlags, MainScript = "globalThis.__engineRequire = require('module').createRequire(process.execPath);" });
+        scopes = new JsPageScopes(runtime);
     }
+
+    /// <summary>The libnode file name of this platform (it sits beside the executable).</summary>
+    public static string LibNodeFileName => OperatingSystem.IsMacOS() ? "libnode.dylib" : "libnode.dll";
 
     /// <summary>Longest wait for the entry module (and a page's load-time work) to settle.</summary>
     public TimeSpan LoadTimeout { get; set; } = TimeSpan.FromSeconds(60);
@@ -91,7 +102,7 @@ public sealed class JsWebGl2Host : IDisposable
     private void Load(string url, Action<JSValue> globals, ref bool settled, ref string failure)
     {
         if (!File.Exists(ImportHelper)) throw new FileNotFoundException("JS_IMPORT_HELPER_MISSING", ImportHelper);
-        using (var scope = new NodeEmbeddingNodeApiScope(runtime))
+        using (var scope = scopes.Enter())
         {
             var host = JSValue.CreateObject();
             host["info"] = JSValue.CreateFunction("info", a => JSValue.CreateStringUtf16(backend.Info));
@@ -182,7 +193,7 @@ public sealed class JsWebGl2Host : IDisposable
         {
             if (deadline.Elapsed > LoadTimeout) throw new InvalidOperationException("JS_MODULE_LOAD_TIMEOUT: " + url);
             // The module body calls C# host functions (info, link) from loop callbacks: they need this parent scope.
-            using var scope = new NodeEmbeddingNodeApiScope(runtime);
+            using var scope = scopes.Enter();
             runtime.RunEventLoopOnce();
             var state = JSValue.Global["__engineLoad"];
             if (state.IsUndefined()) continue;
@@ -206,7 +217,7 @@ public sealed class JsWebGl2Host : IDisposable
             pending.AsSpan(0, pendingUsed).CopyTo(arenas[part]);
             arenaUsed[part] = pendingUsed; pendingUsed = 0;
         }
-        using var scope = new NodeEmbeddingNodeApiScope(runtime);
+        using var scope = scopes.Enter();
         var argv = new JSValue[args.Length + 1];
         for (int i = 0; i < args.Length; i++) argv[i] = Value(args[i]);
         argv[^1] = b;
@@ -219,7 +230,7 @@ public sealed class JsWebGl2Host : IDisposable
     public string Call(string function, params object[] args)
     {
         Own();
-        using var scope = new NodeEmbeddingNodeApiScope(runtime);
+        using var scope = scopes.Enter();
         var argv = args.Select(Value).ToArray();
         var r = JSValue.Global.CallMethod(function, argv);
         return r.IsUndefined() || r.IsNull() ? null : (string)r.CoerceToString();
@@ -230,7 +241,7 @@ public sealed class JsWebGl2Host : IDisposable
     public T InScope<T>(Func<T> body)
     {
         Own();
-        using var scope = new NodeEmbeddingNodeApiScope(runtime);
+        using var scope = scopes.Enter();
         return body();
     }
 
@@ -246,7 +257,7 @@ public sealed class JsWebGl2Host : IDisposable
 
     /// <summary>Let libnode run due timers and promise jobs (once per frame). A timer may call C# host functions (an img element
     /// decoding): they need this parent scope, as while the module loads.</summary>
-    public void RunEventLoop() { Own(); using var scope = new NodeEmbeddingNodeApiScope(runtime); runtime.RunEventLoopNoWait(); }
+    public void RunEventLoop() { Own(); using var scope = scopes.Enter(); runtime.RunEventLoopNoWait(); }
 
     // ---- input: DOM-shaped events from GameWindow values (no OS input synthesis) ----
     /// <summary>A GameWindow pointer sample as pointerdown/pointermove/pointerup on the canvas (client pixels).</summary>
@@ -278,27 +289,27 @@ public sealed class JsWebGl2Host : IDisposable
     public void Focus(bool focused)
     {
         Own();
-        using var scope = new NodeEmbeddingNodeApiScope(runtime);
+        using var scope = scopes.Enter();
         JSValue.Global["__dom"].CallMethod("focus", focused);
     }
     /// <summary>The window client size changed: innerWidth/innerHeight and a window 'resize' event.</summary>
     public void Resize(int width, int height)
     {
         Own();
-        using var scope = new NodeEmbeddingNodeApiScope(runtime);
+        using var scope = scopes.Enter();
         JSValue.Global["__dom"].CallMethod("resize", width, height);
     }
     /// <summary>The window client size changed (CSS pixels) together with window.devicePixelRatio, then a 'resize' event.</summary>
     public void Resize(int width, int height, double devicePixelRatio)
     {
         Own();
-        using var scope = new NodeEmbeddingNodeApiScope(runtime);
+        using var scope = scopes.Enter();
         JSValue.Global["__dom"].CallMethod("resize", width, height, devicePixelRatio);
     }
     private bool Dispatch(string type, string target, string json)
     {
         Own();
-        using var scope = new NodeEmbeddingNodeApiScope(runtime);
+        using var scope = scopes.Enter();
         return (bool)JSValue.Global["__dom"].CallMethod("dispatch", type, target, json);
     }
     private static string F(double v) => v.ToString("R", CultureInfo.InvariantCulture);
@@ -337,6 +348,7 @@ public sealed class JsWebGl2Host : IDisposable
     {
         if (disposed) return;
         disposed = true;
+        scopes.Dispose();
         runtime.Dispose();
     }
     private bool disposed;

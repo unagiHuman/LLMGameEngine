@@ -13,6 +13,9 @@
     <IsAotCompatible>true</IsAotCompatible>
     <NuGetLockFilePath Condition="'$(EnableGameDevelopment)' == 'true' and '$(PublishAot)' != 'true'">packages.development-coreclr.lock.json</NuGetLockFilePath>
     <NuGetLockFilePath Condition="'$(EnableGameDevelopment)' == 'true' and '$(PublishAot)' == 'true'">packages.development-native.lock.json</NuGetLockFilePath>
+    <!-- The host RID of projects with native packages. Windows is unchanged; a Mac builds osx-arm64. -->
+    <EngineHostRid>win-x64</EngineHostRid>
+    <EngineHostRid Condition="$([MSBuild]::IsOSPlatform('OSX'))">osx-arm64</EngineHostRid>
     <WindowsSdkPackageVersion>10.0.26100.9169</WindowsSdkPackageVersion>
   </PropertyGroup>
   <PropertyGroup Condition="'$(EnableShaderDevelopmentWorker)' == 'true' and '$(PublishAot)' != 'true'">

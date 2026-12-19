@@ -56,7 +56,7 @@ internal static class J20
         if (aff != null) SetThreadAffinityMask(GetCurrentThread(), (nuint)Convert.ToUInt64(aff, 16));
         var args = new List<string> { "node" };
         if (v8 != null) args.AddRange(v8.Split(' ', StringSplitOptions.RemoveEmptyEntries));
-        var platform = new NodeEmbeddingPlatform(new() { LibNodePath = Path.Combine(AppContext.BaseDirectory, "libnode.dll"), Args = args.ToArray() });
+        var platform = new NodeEmbeddingPlatform(new() { LibNodePath = Path.Combine(AppContext.BaseDirectory, Engine.Js.JsWebGl2Host.LibNodeFileName), Args = args.ToArray() });
         var runtime = NodeEmbeddingRuntime.Create(platform, new() { MainScript = "globalThis.__engineRequire = require('module').createRequire(process.execPath);" });
         uint cpuBefore = GetCurrentProcessorNumber();
         string json;

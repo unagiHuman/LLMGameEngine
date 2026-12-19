@@ -8,7 +8,9 @@ namespace Engine.Rendering.Vulkan;
 /// <summary>Windows development Job owns read locks on every verified tool byte, rather than trusting only metadata.</summary>
 internal sealed class VerifiedShaderCompiler : IDisposable
 {
-    internal const string ArchiveSha256 = "fc922f214b5d115f663932e59e80e0f6b6cc6fae140979cf307da6459b6f8f33";
+    private const string WindowsArchiveSha256 = "fc922f214b5d115f663932e59e80e0f6b6cc6fae140979cf307da6459b6f8f33";
+    private const string MacArchiveSha256 = "fa46822c92d81404a7951de3746093985c1e6f520f4b533e2aa3bea576f0f2f0";
+    internal static string ArchiveSha256 => OperatingSystem.IsMacOS() ? MacArchiveSha256 : WindowsArchiveSha256;
     private readonly List<FileStream> retained = [];
     internal string CompilerPath { get; private set; } = "";
     private VerifiedShaderCompiler() { }
@@ -34,8 +36,27 @@ internal sealed class VerifiedShaderCompiler : IDisposable
     }
     private static string Hash(FileStream stream)
     { stream.Position = 0; string hash = Convert.ToHexStringLower(SHA256.HashData(stream)); stream.Position = 0; return hash; }
+    // SHA-256 of the files of the pinned slang-2026.19-macos-aarch64.tar.gz that slangc loads.
+    private void VerifyMac(string root)
+    {
+        (string Name, string Sha256)[] pins =
+        [
+            ("bin/slangc", "d1d7dd986a765023b269efae76442107e521f2497f5145245dd87cd6e25e22cc"),
+            ("lib/libslang-compiler.0.2026.19.dylib", "4647f4bfa92233fc3aa65d855bb6ec8b454bb57e64b3f8c6c60349cc139b0f48"),
+            ("lib/libslang-glsl-module-2026.19.dylib", "b1b0b54055b5ac5f49972fc8eabbeedaaa8ee6459e4453d64cbab39cc5693f7b"),
+            ("lib/libslang-glslang-2026.19.dylib", "f8bf5f42b89d2dfd56a0d77738057b0b2a988306b2577b7d08118c89299ad9e1"),
+            ("lib/libslang-llvm.dylib", "25c46256a3b39d4c06d10ace26525b3c9a752d64ba59ba9d6c3d5f6b31e65b01"),
+            ("lib/libslang-rt.0.2026.19.dylib", "b865febe1bfd87f713e6ccfd3a049360673ba56d64ab2768ca4b687f8399ac80"),
+        ];
+        string install = Path.Combine(root, ".tools/slang-2026.19-macos-aarch64");
+        foreach (var pin in pins)
+            if (Hash(Lock(Path.Combine(install, pin.Name))) != pin.Sha256)
+                throw new RenderContractException("SHADER_COMPILER_BYTES");
+        CompilerPath = Path.Combine(install, "bin/slangc");
+    }
     private void Verify(string root)
     {
+        if (OperatingSystem.IsMacOS()) { VerifyMac(root); return; }
         if (!OperatingSystem.IsWindows()) throw new RenderContractException("SHADER_COMPILER_HOST");
         var manifest = Lock(Path.Combine(root, "eng/shader-toolchain.json"));
         if (manifest.Length is <= 0 or > 65536) throw new RenderContractException("SHADER_COMPILER_ID");

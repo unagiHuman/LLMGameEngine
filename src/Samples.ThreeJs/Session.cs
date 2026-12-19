@@ -118,7 +118,7 @@ internal sealed class ThreeJsSession : IDisposable
             });
         var paths = ShaderPaths();
         (input, sceneFrame) = PlaceholderScene();
-        DevicePixelRatio = GetDpiForWindow(Window.Handle) / 96.0 * (o.FollowWindow ? o.Dpr : 1);
+        DevicePixelRatio = (OperatingSystem.IsWindows() ? GetDpiForWindow(Window.Handle) : 96) / 96.0 * (o.FollowWindow ? o.Dpr : 1);
         try { CreatePresenter(paths, o.Present); PresentMode = o.Present.ToString(); }
         catch (RenderContractException e) when (e.Code == "GPU_PRESENT_MODE_UNSUPPORTED" && o.Present != RenderPresentMode.Fifo)
         { DisposePresenter(); CreatePresenter(paths, RenderPresentMode.Fifo); PresentMode = "Fifo (" + o.Present + " not offered)"; }
@@ -127,7 +127,7 @@ internal sealed class ThreeJsSession : IDisposable
         if (mode == 5) Fill(matrices, 0);
         if (o.Baseline) return;
         // GPU1 records each frame inside BeginPresent on this thread: one ring part is enough. GPU2 overlaps two.
-        Js = new JsWebGl2Host(Backend, SubmitFrame, Path.Combine(AppContext.BaseDirectory, "libnode.dll"), ringParts: o.Gpu2 ? 2 : 1);
+        Js = new JsWebGl2Host(Backend, SubmitFrame, Path.Combine(AppContext.BaseDirectory, JsWebGl2Host.LibNodeFileName), ringParts: o.Gpu2 ? 2 : 1);
         long scriptStart = Stopwatch.GetTimestamp();
         if (o.PageDir != null)
         {

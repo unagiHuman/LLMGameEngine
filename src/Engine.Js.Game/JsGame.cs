@@ -146,7 +146,8 @@ internal sealed class JsGameArgs
     public bool SelfTest, Hidden;
     public int Frames = -1, Width, Height;
     public double Seconds = 10;
-    public WindowPresentPath PresentPath = WindowPresentPath.DxgiFlip;
+    // macOS has no DXGI: its one path is the renderer's own device.
+    public WindowPresentPath PresentPath = OperatingSystem.IsMacOS() ? WindowPresentPath.RendererDevice : WindowPresentPath.DxgiFlip;
     public bool PresentPathGiven;
     public bool AllowPowerThrottling;
     public string PowerThrottling = "";
@@ -209,7 +210,7 @@ internal sealed class JsGameHost : IDisposable
     private readonly JsHtmlUi ui;
     private bool uiForce;
     private readonly JsGameContext context = new();
-    private readonly double dpr;
+    private double dpr;
     private readonly Queue<Action> input = new();
     private JsWebGl2Host js;
     private int generation;
@@ -237,7 +238,7 @@ internal sealed class JsGameHost : IDisposable
         bool visible = !(args.Deterministic || args.Hidden);
         window = new GameWindow(new InputActionMap([new InputActionBinding("unused", InputSource.Keyboard, "Escape")]),
             new GameWindowOptions(title, w, h, visible) { Resizable = !args.Deterministic, DeviceSizedClient = true });
-        dpr = args.Deterministic ? 1 : Math.Max(1, GetDpiForWindow(window.Handle) / 96.0);
+        dpr = args.Deterministic ? 1 : WindowScale();
         backend = new WebGl2Backend(new WebGl2BackendOptions { CanvasWidth = 300, CanvasHeight = 150, DrawsWholeFrame = true });
         placeholder = current = Placeholder();
         ui = new JsHtmlUi { Note = n => Console.Error.WriteLine("warn: " + n) };
@@ -266,6 +267,8 @@ internal sealed class JsGameHost : IDisposable
         if (js == null) throw new JsGameException(failure);
         dev?.Loaded(loadNotices);
     }
+
+    private double WindowScale() => Math.Max(1, OperatingSystem.IsWindows() ? GetDpiForWindow(window.Handle) / 96.0 : window.PixelScale);
 
     private static string TitleOf(string page)
     {
@@ -318,7 +321,7 @@ internal sealed class JsGameHost : IDisposable
             Ui = options.HtmlUi,
         }, JsGameJson.Default.JsGameConfig);
         if (gen > 1) backend.BeginContext();
-        var next = new JsWebGl2Host(backend, Submit, Path.Combine(root, "libnode.dll"), ringParts: 1, replacesPage: gen > 1);
+        var next = new JsWebGl2Host(backend, Submit, Path.Combine(root, JsWebGl2Host.LibNodeFileName), ringParts: 1, replacesPage: gen > 1);
         next.LoadTimeout = TimeSpan.FromMinutes(2);
         context.Reloading = gen > 1;
         try
@@ -507,7 +510,7 @@ internal sealed class JsGameHost : IDisposable
         double tickMs = 1000.0 / Math.Max(1, options.TicksPerSecond), lastTick = 0;
         // Presentation state over the measured span (monitor, foreground, DWM clock, DXGI presentation modes): tells a run
         // whose presents waited for vblank from one whose presents did not (docs: render-diagnostics.md).
-        var presentState = args.Stats != null ? new JsPresentState(window.Handle) : null;
+        var presentState = args.Stats != null ? new JsPresentState(window.Handle, () => window.Focused) : null;
         DxgiPresentationStatistics dxgiStart = null;
         var intervals = new List<double>(4096); var pageMs = new List<double>(4096); var tickTimes = new List<double>(4096);
         var tickWaits = new List<double>(4096); var presentMs = new List<double>(4096); var beforeMs = new List<double>(4096);
@@ -527,6 +530,7 @@ internal sealed class JsGameHost : IDisposable
             if (window.SizeRevision != sizeRevision)
             {
                 sizeRevision = window.SizeRevision;
+                if (!OperatingSystem.IsWindows()) dpr = WindowScale(); // moved to a display with another scale
                 presenter.Resize((uint)window.Width, (uint)window.Height);
                 uiForce = true;
                 Guard(() => js.Resize(CssWidth, CssHeight, dpr));
