@@ -252,4 +252,5 @@ declaration fingerprint and the last tick's statistics.
   (store an entity as two int columns).
 - One look per kind (split tables for different looks; per-row values go to instance attributes). `Prepare` is
   single-threaded. Worker threads are per world.
-- Not connected to SoftStep physics or `EcsWorld`; ARM64 not checked.
+- Not connected to `EcsWorld`; ARM64 not checked. SoftStep physics runs as a system of a `FastWorld` with
+  `SoftFastSession` ([SoftStep physics](softstep.md#softfastsession-softstep-as-a-system-of-a-fastworld)).

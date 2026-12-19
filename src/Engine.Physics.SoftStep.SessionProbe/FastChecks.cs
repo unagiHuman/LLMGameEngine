@@ -169,3 +169,23 @@ internal static class FastChecks
     private static string Hash2(SoftFastSession s) => Program.Sha(s.World.Save()) + "|" + Program.Sha(s.Physics.Save());
     private static string First(string m) => m.Length > 160 ? m[..160] : m;
 }
+
+// The SDK docs example of SoftFastSession (docs/softstep.md), without the render bridge: fdoc
+internal static class FastDocExample
+{
+    public static int Run()
+    {
+        var b = new FastWorldBuilder();
+        var t = b.Table("box", 4096);
+        var body = SoftFastBodies.Declare(t);
+        var look = t.Int("look");
+        using var session = SoftFastSession.Create(b, body, new SoftWorldSettings(),
+            [new SoftPlane(1_000_000, SoftVector3.UnitY, 0f, SoftMaterial.Default)], threads: 6);
+        session.QueueCreateBody(SoftBodyDefinition.Box(1, new(0.25f, 0.25f, 0.25f), 1f, SoftMaterial.Default),
+            SoftBodyState.At(new(0f, 3f, 0f))).Set(look, 2);
+        for (int k = 0; k < 128; k++) session.Step();
+        FastEntity e = session.EntityOf(1);
+        Console.WriteLine($"fdoc y {session.World.Get(e, body.PositionY):R} look {session.World.Get(e, look)} tick {session.Tick}");
+        return 0;
+    }
+}

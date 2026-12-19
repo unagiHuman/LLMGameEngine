@@ -47,6 +47,7 @@ internal static class Program
                 "fe2" => FastRuns.E2(Out(), Int("--ticks", 600), threads, scheduler, args.Contains("--hash"), args.Contains("--physhash"), args.Contains("--checkbirths"), heap, sleep),
                 "fe2resume" => FastRuns.Resume(Out(), Int("--at", 300), Int("--ticks", 600), threads, scheduler, Opt("--compare"), heap),
                 "fcheck" => FastChecks.Run(Out()),
+                "fdoc" => FastDocExample.Run(),
                 "wake" => Checks.Wake(Out()),
                 "diag" => Checks.Diagnostics(Out()),
                 "example" => Example.Run(),
