@@ -84,6 +84,8 @@ internal sealed class Scene
         if (Environment.GetEnvironmentVariable("SOFT_X_SUBSTEPS") is { } xs) settings = settings with { Substeps = int.Parse(xs) };
         if (Environment.GetEnvironmentVariable("SOFT_X_HZ") is { } xh) settings = settings with { ContactHertz = float.Parse(xh, System.Globalization.CultureInfo.InvariantCulture) };
         if (Environment.GetEnvironmentVariable("SOFT_X_PUSH") is { } xp) settings = settings with { MaxPushOutSpeed = float.Parse(xp, System.Globalization.CultureInfo.InvariantCulture) };
+        // S3: SOFT_X_SLEEP=0 turns sleep off (the S2 behaviour, spec §10.2 S1).
+        if (Environment.GetEnvironmentVariable("SOFT_X_SLEEP") is { } xsl) settings = settings with { SleepEnabled = xsl != "0" };
         if (Environment.GetEnvironmentVariable("SOFT_X_REFRESH") is { } xr) settings = settings with { ContactRefreshDistance = float.Parse(xr, System.Globalization.CultureInfo.InvariantCulture) };
         var floor = new SoftPlane(kind == Kind.Spawn ? 2u : 1u, SoftVector3.UnitY, FloorY, IsBounce ? new SoftMaterial(0.6f, 0f) : Material);
         return new SoftWorld(settings, [floor]);

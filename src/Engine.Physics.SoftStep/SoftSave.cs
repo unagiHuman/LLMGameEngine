@@ -7,14 +7,14 @@ namespace Engine.Physics.SoftStep;
 /// <summary>
 /// Save format of the SoftStep world: magic "PHYSOFT1", SHA-256 of the contract id, then
 /// every value that changes the next tick (settings, tick, planes, bodies with pending
-/// forces and persistent broad-phase boxes, pairs with remembered impulses). Floats are
+/// forces, persistent broad-phase boxes and sleep state, pairs with remembered impulses). Floats are
 /// stored as their bits (little endian). The broad-phase order and the id lookup are
 /// rebuilt on Load by a unique sort, so they are not stored.
 /// </summary>
 public static class SoftSave
 {
     /// <summary>Contract of this solver's numbers and order (changes when the results may change).</summary>
-    public const string ContractId = "engine.physics.softstep/v1 s2 float32 2026-12-18";
+    public const string ContractId = "engine.physics.softstep/v1 s3 float32 2026-12-19";
     /// <summary>First eight bytes of a SoftStep save.</summary>
     public static ReadOnlySpan<byte> Magic => "PHYSOFT1"u8;
     /// <summary>First eight bytes of a RigidDynamicsWorld save (rejected with SOFT_SAVE_OLD_SOLVER).</summary>
@@ -32,7 +32,7 @@ public sealed partial class SoftWorld
         var b = bodies;
         var c = contacts;
         int points = c.TotalPoints();
-        int size = 8 + 32 + 16 * 4 + 8 + 4 + planes.Length * 32 + 4 + b.Count * (4 + 2 + SoftBodyColumns.FloatColumns * 4)
+        int size = 8 + 32 + 16 * 4 + 9 + 8 + 4 + planes.Length * 32 + 4 + b.Count * BodyRecordBytes
             + 4 + c.Count * 9 + points * 45;
         var w = new Writer(new byte[size]);
         w.Bytes(SoftSave.Magic);
@@ -43,6 +43,7 @@ public sealed partial class SoftWorld
         w.F(s.ContactHertz); w.F(s.ContactDampingRatio); w.F(s.MaxPushOutSpeed); w.F(s.LinearSlop); w.F(s.SpeculativeDistance);
         w.F(s.AabbMargin); w.F(s.RestitutionThreshold); w.F(s.MaxLinearSpeed); w.F(s.MaxAngularSpeed); w.F(s.WorldHalfExtent);
         w.F(s.ContactRefreshDistance);
+        w.B(s.SleepEnabled ? (byte)1 : (byte)0); w.F(s.SleepSpeed); w.F(s.SleepTime);
         w.L(tick);
         w.I(planes.Length);
         foreach (var p in planes)
@@ -54,6 +55,7 @@ public sealed partial class SoftWorld
         {
             w.U(b.Id[i]); w.B(b.Kind[i]); w.B(b.Static[i]);
             for (int col = 0; col < SoftBodyColumns.FloatColumns; col++) w.F(b.F[col][i]);
+            w.B(b.Asleep[i]); w.I(b.Quiet[i]); w.U(b.Island[i]);
         }
         w.I(c.Count);
         for (int k = 0; k < c.Count; k++)
@@ -103,6 +105,9 @@ public sealed partial class SoftWorld
             MaxAngularSpeed = r.F(),
             WorldHalfExtent = r.F(),
             ContactRefreshDistance = r.F(),
+            SleepEnabled = SleepFlag(r.B()),
+            SleepSpeed = r.F(),
+            SleepTime = r.F(),
         };
         long tick = r.L();
         int planeCount = r.Count(32);
@@ -115,7 +120,7 @@ public sealed partial class SoftWorld
         // The constructor normalises plane normals; restore the saved bits exactly.
         world.planes = planes;
         world.tick = tick;
-        int count = r.Count(4 + 2 + SoftBodyColumns.FloatColumns * 4);
+        int count = r.Count(BodyRecordBytes);
         var b = world.bodies;
         b.Reserve(count);
         b.Count = count;
@@ -125,6 +130,10 @@ public sealed partial class SoftWorld
             b.Kind[i] = r.B();
             b.Static[i] = r.B();
             for (int col = 0; col < SoftBodyColumns.FloatColumns; col++) b.F[col][i] = r.F();
+            b.Asleep[i] = r.B(); b.Quiet[i] = r.I(); b.Island[i] = r.U();
+            if (b.Asleep[i] > 1 || b.Quiet[i] < 0 || (b.Asleep[i] != 0) != (b.Island[i] != 0) || (b.Static[i] != 0 && b.Asleep[i] != 0)
+                || (b.Asleep[i] != 0 && !settings.SleepEnabled))
+                throw new SoftPhysicsException("SOFT_SAVE_INVALID", $"body record {i} has an invalid sleep state.");
             if (b.Kind[i] > 1 || b.Static[i] > 1 || b.Id[i] == 0) throw new SoftPhysicsException("SOFT_SAVE_INVALID", $"body record {i} is damaged.");
             for (int col = 0; col < SoftBodyColumns.FloatColumns; col++)
                 if (!SoftMath.IsFinite(b.F[col][i])) throw new SoftPhysicsException("SOFT_SAVE_INVALID", $"body {b.Id[i]} has a non-finite value.");
@@ -167,6 +176,11 @@ public sealed partial class SoftWorld
         if (!r.AtEnd) throw new SoftPhysicsException("SOFT_SAVE_INVALID", "trailing bytes after the contact list.");
         return world;
     }
+
+    private const int BodyRecordBytes = 4 + 2 + SoftBodyColumns.FloatColumns * 4 + 1 + 4 + 4;
+
+    private static bool SleepFlag(byte v) =>
+        v <= 1 ? v == 1 : throw new SoftPhysicsException("SOFT_SAVE_INVALID", "the sleep flag is not 0 or 1.");
 
     private ref struct Writer(byte[] buffer)
     {

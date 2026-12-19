@@ -5,6 +5,7 @@ namespace Engine.Physics.SoftStep;
 // Integration of all bodies, written twice: one body at a time, and four bodies per
 // Vector128 lane group. Both use the same operations in the same order, so they produce
 // the same bits (checked by the determinism bench, spec/physics-softstep-numeric-v1.md).
+// Static and sleeping bodies (scratch.Frozen) are skipped.
 public sealed partial class SoftWorld
 {
     private void IntegrateVelocities(SoftBodyColumns b, int n, float h)
@@ -28,7 +29,7 @@ public sealed partial class SoftWorld
         float[] im = f[SoftBodyColumns.InvMass];
         for (int i = start; i < n; i++)
         {
-            if (b.Static[i] != 0) continue;
+            if (sc.Frozen[i] != 0) continue;
             float m = im[i];
             float nvx = vx[i] + h * (gx + fx[i] * m);
             float nvy = vy[i] + h * (gy + fy[i] * m);
@@ -80,7 +81,7 @@ public sealed partial class SoftWorld
         int i = 0;
         for (; i + 4 <= n; i += 4)
         {
-            var dyn = DynamicMask(b.Static, i);
+            var dyn = DynamicMask(sc.Frozen, i);
             if (dyn == Vector128<float>.Zero) continue;
             var m = L(im, i);
             var Tx = L(tx, i); var Ty = L(ty, i); var Tz = L(tz, i);
@@ -134,7 +135,7 @@ public sealed partial class SoftWorld
         float[] wx = f[SoftBodyColumns.Wx], wy = f[SoftBodyColumns.Wy], wz = f[SoftBodyColumns.Wz];
         for (int i = start; i < n; i++)
         {
-            if (b.Static[i] != 0) continue;
+            if (sc.Frozen[i] != 0) continue;
             float mx = h * vx[i], my = h * vy[i], mz = h * vz[i];
             float npx = px[i] + mx, npy = py[i] + my, npz = pz[i] + mz;
             sc.Dx[i] = sc.Dx[i] + mx; sc.Dy[i] = sc.Dy[i] + my; sc.Dz[i] = sc.Dz[i] + mz;
@@ -177,7 +178,7 @@ public sealed partial class SoftWorld
         int i = 0;
         for (; i + 4 <= n; i += 4)
         {
-            var dyn = DynamicMask(b.Static, i);
+            var dyn = DynamicMask(sc.Frozen, i);
             if (dyn == Vector128<float>.Zero) continue;
             var Vx = L(vx, i); var Vy = L(vy, i); var Vz = L(vz, i);
             var mx = H * Vx; var my = H * Vy; var mz = H * Vz;

@@ -62,6 +62,27 @@ internal static class Program
     internal static string Runtime() => RuntimeFeature.IsDynamicCodeSupported ? "CoreCLR" : "NativeAOT";
 
     internal static string Hash(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
+
+    /// <summary>State hash from public queries only (independent of the Save layout and contract): per body in id
+    /// order the id and the bits of position, rotation, linear and angular velocity, then the remembered point count.
+    /// Used to compare builds whose Save formats differ (S3 with sleep off against S2).</summary>
+    internal static string StateHash(SoftWorld world)
+    {
+        var ids = world.BodyIds();
+        Array.Sort(ids);
+        var buffer = new byte[ids.Length * 56 + 4];
+        int o = 0;
+        foreach (uint id in ids)
+        {
+            var p = world.GetPose(id); var v = world.GetVelocity(id);
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(buffer.AsSpan(o), id); o += 4;
+            foreach (float x in (ReadOnlySpan<float>)[p.Position.X, p.Position.Y, p.Position.Z, p.Rotation.X, p.Rotation.Y, p.Rotation.Z, p.Rotation.W,
+                v.Linear.X, v.Linear.Y, v.Linear.Z, v.Angular.X, v.Angular.Y, v.Angular.Z])
+            { System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(buffer.AsSpan(o), x); o += 4; }
+        }
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(buffer.AsSpan(o), world.RememberedContactPoints);
+        return Hash(buffer);
+    }
 }
 
 internal static class Debug

@@ -365,7 +365,9 @@ public sealed partial class SoftWorld
     /// <summary>
     /// Contact points of the last accepted tick with their end-of-tick separation
     /// (negative = penetration). A diagnostic entry: it reads the solver's last manifolds
-    /// and changes nothing. BodyA is the plane id for plane contacts.
+    /// and changes nothing. BodyA is the plane id for plane contacts. Pairs of two sleeping or
+    /// static bodies are not solved; their points are measured from the current poses
+    /// (separation = initial separation) with the remembered normal impulse.
     /// </summary>
     public SoftContactPoint[] ContactDiagnostics()
     {
@@ -382,6 +384,7 @@ public sealed partial class SoftWorld
                     Separation(m, p), p.NormalImpulse, p.InitialSeparation > 0f, p.InitialSeparation));
             }
         }
+        AddFrozenPairDiagnostics(list);
         return list.ToArray();
     }
 }
