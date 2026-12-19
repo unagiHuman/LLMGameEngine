@@ -297,6 +297,26 @@ public sealed partial class SoftWorld
         return new(new(f[SoftBodyColumns.Vx][i], f[SoftBodyColumns.Vy][i], f[SoftBodyColumns.Vz][i]), Angular(i));
     }
 
+    /// <summary>S5: the dense index of a body (the order of <see cref="CopyBodyIds"/>), or -1. Valid until the next
+    /// AddBody, RemoveBodies or Step.</summary>
+    public int IndexOf(uint id) => Find(id);
+
+    /// <summary>S5: pose and velocity of the body at a dense index (no allocation; any thread while nothing changes the world).</summary>
+    public void ReadBody(int index, out SoftPose pose, out SoftVelocity velocity)
+    {
+        if ((uint)index >= (uint)bodies.Count) throw new SoftPhysicsException("SOFT_BODY_UNKNOWN", $"dense index {index} (bodies {bodies.Count}).");
+        var f = bodies.F;
+        pose = new(new(f[SoftBodyColumns.Px][index], f[SoftBodyColumns.Py][index], f[SoftBodyColumns.Pz][index]), Rotation(bodies, index));
+        velocity = new(new(f[SoftBodyColumns.Vx][index], f[SoftBodyColumns.Vy][index], f[SoftBodyColumns.Vz][index]), Angular(index));
+    }
+
+    /// <summary>S5: whether the body at a dense index is static.</summary>
+    public bool IsStaticAt(int index)
+    {
+        if ((uint)index >= (uint)bodies.Count) throw new SoftPhysicsException("SOFT_BODY_UNKNOWN", $"dense index {index} (bodies {bodies.Count}).");
+        return bodies.Static[index] != 0;
+    }
+
     /// <summary>Body ids in dense (insertion) order.</summary>
     public uint[] BodyIds()
     {

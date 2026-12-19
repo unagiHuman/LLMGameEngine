@@ -364,6 +364,22 @@ public sealed partial class FastWorld : IDisposable
     }
 
     public int Count(FastTable table) => Table(table.Index).Count;
+
+    /// <summary>S5: the range of a float column (HasRange false: any finite value), to check a value before a later Set.</summary>
+    public (bool HasRange, float Min, float Max) ColumnRange(FastColumn<float> column)
+    {
+        var c = Column(column.Table, column.Index, FastValueKind.Float32);
+        return (c.Decl.HasRange, c.Decl.Min, c.Decl.Max);
+    }
+
+    /// <summary>S5: the name of the system that writes a column, or null when no system writes it.</summary>
+    public string? WriterOf(FastColumnRef column)
+    {
+        if ((uint)column.Table >= (uint)tables.Length || (uint)column.Index >= (uint)tables[column.Table].Columns.Length)
+            throw new FastWorldException("ECS_FAST_COLUMN_UNKNOWN", $"column {column.Table}/{column.Index}");
+        int w = tables[column.Table].Columns[column.Index].Writer;
+        return w < 0 ? null : systems[w].Decl.Name;
+    }
     public int Capacity(FastTable table) => Table(table.Index).Decl.Capacity;
 
     /// <summary>Replaces a value between ticks (a teleport: Previous() gets the same value, no interpolation).

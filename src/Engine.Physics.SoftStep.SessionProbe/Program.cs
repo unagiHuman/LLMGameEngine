@@ -42,8 +42,10 @@ internal static class Program
             return args.FirstOrDefault() switch
             {
                 "e2" => E2Bridge(Out(), Int("--fps", 60), Int("--ticks", 600), sleep, heap, Int("--png", 300)),
-                "only" => E2Only(Out(), Opt("--replay") ?? throw new ArgumentException("--replay"), Int("--ticks", 600), sleep, heap, Opt("--compare")),
+                "only" => E2Only(Out(), Opt("--replay") ?? throw new ArgumentException("--replay"), Int("--ticks", 600), sleep, heap, Opt("--compare"), args.Contains("--physhash")),
                 "e2resume" => E2Resume(Out(), Opt("--replay") ?? throw new ArgumentException("--replay"), Int("--at", 300), Int("--ticks", 600), heap, Opt("--compare")),
+                "fe2" => FastRuns.E2(Out(), Int("--ticks", 600), threads, scheduler, args.Contains("--hash"), args.Contains("--physhash"), args.Contains("--checkbirths"), heap, sleep),
+                "fe2resume" => FastRuns.Resume(Out(), Int("--at", 300), Int("--ticks", 600), threads, scheduler, Opt("--compare"), heap),
                 "wake" => Checks.Wake(Out()),
                 "diag" => Checks.Diagnostics(Out()),
                 "example" => Example.Run(),
@@ -240,19 +242,21 @@ internal static class Program
         JsonDocument.Parse(File.ReadAllText(path)).RootElement.EnumerateArray()
             .Select(e => new EcsBridgeRequest(e.GetProperty("tick").GetInt64(), e.GetProperty("name").GetString()!, e.GetProperty("args").EnumerateArray().Select(a => a.GetInt32()).ToArray())).ToList();
 
-    private static int E2Only(string dir, string replay, int ticks, bool sleep, bool heap, string? compare)
+    private static int E2Only(string dir, string replay, int ticks, bool sleep, bool heap, string? compare, bool physHash = false)
     {
         Directory.CreateDirectory(dir);
         var recorded = ReadRequests(replay);
         var game = new SoftE2(heap, sleep: sleep);
-        var hashes = new List<string>(); var reqs = new List<EcsBridgeRequest>(); var stepMs = new List<double>();
+        var hashes = new List<string>(); var reqs = new List<EcsBridgeRequest>(); var stepMs = new List<double>(); var phys = new List<string>();
         while (game.Tick < ticks)
         {
             reqs.Clear(); reqs.AddRange(recorded.Where(r => r.Tick == game.Tick + 1));
             long t0 = Stopwatch.GetTimestamp(); game.Step(reqs); stepMs.Add(Ms(Stopwatch.GetTimestamp() - t0));
             hashes.Add(game.Tick + " " + game.SaveHash());
+            if (physHash) phys.Add(game.Tick + " " + Sha(game.Session.Physics.Save()));
         }
         File.WriteAllLines(Path.Combine(dir, "hashes.txt"), hashes);
+        if (physHash) File.WriteAllLines(Path.Combine(dir, "physics-hashes.txt"), phys);
         var summary = new Dictionary<string, object>
         {
             ["runtime"] = Runtime(), ["threads"] = SoftE2.Scheduler?.WorkerCount ?? 1, ["ticks"] = ticks, ["sleep"] = sleep, ["requests"] = recorded.Count,
