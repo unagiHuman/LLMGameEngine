@@ -176,11 +176,16 @@ unsafe sealed class HostRing : IDisposable {
     public bool Reserve(ulong n) {
         ulong off = (Used + align - 1) / align * align;
         if (off + n <= Size) return false;
+        Grow(n);
+        return true;
+    }
+    // J21: apart from Reserve, which runs at every draw: a lambda's captured locals are allocated at the start of the
+    // method that declares them (about 40 bytes per call, even when the buffer is not replaced).
+    void Grow(ulong n) {
         var (ob, om) = (Buffer, mem);
         gpu.Later(() => gpu.DestroyBuffer(ob, om));
         Alloc(Math.Max(Size * 2, (n + align) * 2));
         gpu.Generation++;
-        return true;
     }
     public ulong TryAlloc(ulong n) {
         Reserve(n);

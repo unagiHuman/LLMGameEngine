@@ -44,6 +44,8 @@ internal sealed class SessionOptions
     public Action<JSValue> Globals;
     /// <summary>J6 diagnostics: GPU timestamps per section (WebGl2BackendOptions.PassTimestamps).</summary>
     public bool PassTimestamps, DrawTimestamps;
+    /// <summary>J21 diagnostics: the record time by part (WebGl2BackendOptions.RecordBreakdown).</summary>
+    public bool RecordBreakdown;
     /// <summary>J7: GPU1 window presentation on a second device (default) or on the renderer's own device.</summary>
     public WindowPresentPath PresentPath = WindowPresentPath.SeparateDevice;
     /// <summary>The GPU1 presenter accepts SetPresentMode (CreateWindowPresenter enableDynamicPresentModes).</summary>
@@ -73,6 +75,7 @@ internal sealed class SessionOptions
                 case "--dpr": o.Dpr = double.Parse(a[++i], System.Globalization.CultureInfo.InvariantCulture); break;
                 case "--pass-timestamps": o.PassTimestamps = true; break;
                 case "--draw-timestamps": o.PassTimestamps = o.DrawTimestamps = true; break;
+                case "--record-breakdown": o.RecordBreakdown = true; break;
                 case "--size": { var wh = a[++i].Split('x'); o.Width = int.Parse(wh[0]); o.Height = int.Parse(wh[1]); break; }
                 case "--pipeline-cache": o.PipelineCacheDirectory = a[++i]; break;
                 case "--spirv-cache": o.SpirvCacheDirectory = a[++i]; break;
@@ -114,7 +117,7 @@ internal sealed class ThreeJsSession : IDisposable
                 // A page's canvas starts at the HTML default 300x150; the sample scenes' at 800x600.
                 CanvasWidth = o.PageDir != null ? 300 : o.Entry != null ? o.Width : Program.W, CanvasHeight = o.PageDir != null ? 150 : o.Entry != null ? o.Height : Program.H, DrawsWholeFrame = !o.CopyCanvas,
                 GlslDirectory = Environment.GetEnvironmentVariable("THREEJS_SAMPLE_GLSL"), SpirvCacheDirectory = o.SpirvCacheDirectory, SpirvCacheMaxBytes = o.SpirvCacheMaxBytes,
-                PassTimestamps = o.PassTimestamps, DrawTimestamps = o.DrawTimestamps,
+                PassTimestamps = o.PassTimestamps, DrawTimestamps = o.DrawTimestamps, RecordBreakdown = o.RecordBreakdown,
             });
         var paths = ShaderPaths();
         (input, sceneFrame) = PlaceholderScene();

@@ -33,11 +33,12 @@ class ClassList {
   toString() { return this.value; }
 }
 
-// Selectors: compound selectors of tag, #id, .class, [attr], [attr=value], :hover (never: nothing is laid out), joined by
-// the descendant (space) and child (>) combinators (J9b-2), in comma lists. Sibling combinators (+ ~) and other
+// Selectors: compound selectors of tag, #id, .class, [attr], [attr=value], :hover (never: nothing is laid out) and the
+// structural pseudo-classes (J21b: :empty, :root, :first-child, :nth-child(an+b), ...; structuralPseudo), joined by the
+// descendant (space) and child (>) combinators (J9b-2), in comma lists. Sibling combinators (+ ~) and other
 // pseudo-classes stop with a name.
 function compound(s) {
-  const parts = s.match(/(^[a-z][\w-]*|\*|#[\w-]+|\.[\w-]+|\[[^\]]+\]|:[\w-]+)/gi) || [];
+  const parts = s.match(/(^[a-z][\w-]*|\*|#[\w-]+|\.[\w-]+|\[[^\]]+\]|:[\w-]+(\([^)]*\))?)/gi) || [];
   if (!s || parts.join('') !== s) throw Error('selector "' + s + '" is not in the Engine.Js browser surface');
   return el => parts.every(p => {
     if (p === '*') return true;
@@ -45,10 +46,52 @@ function compound(s) {
     if (p[0] === '.') return el.classList.contains(p.slice(1));
     if (p[0] === '[') { const [n, v] = p.slice(1, -1).split('='); return v === undefined ? el.hasAttribute(n) : el.getAttribute(n) === v.replace(/^["']|["']$/g, ''); }
     if (p === ':hover') { const h = el.ownerDocument._hover; if (h) return h(el); el.ownerDocument._notes.add(':hover is always false (no layout, no pointer position over elements)'); return false; }
-    if (p[0] === ':') throw Error('selector ' + p + ' is not in the Engine.Js browser surface');
+    if (p[0] === ':') {
+      const t = structuralPseudo(p.slice(1).replace(/\(.*$/, '').toLowerCase(), (/\((.*)\)$/.exec(p) || [])[1]);
+      if (typeof t === 'function') return t(el);
+      throw Error('selector ' + p + ' is not in the Engine.Js browser surface' + (t ? ' (' + t + ')' : ''));
+    }
     return el.localName === p.toLowerCase();
   });
 }
+
+// J21b: the structural pseudo-classes as a browser matches them, for querySelector here and for the visible UI's CSS
+// (ui.js). Returns a test, a reason (string) for a known name with an argument outside the subset, or null for other names.
+// :empty: no element child and no text (comments are not kept in the tree; whitespace is text, as in Chrome).
+export function structuralPseudo(name, arg) {
+  const siblings = el => el.parentElement ? el.parentElement.children : null;
+  const ofType = el => { const c = siblings(el); return c && c.filter(x => x.localName === el.localName); };
+  const nth = (list, back) => {
+    const ab = anPlusB(arg);
+    if (!ab) return 'an+b argument "' + (arg ?? '') + '" (odd, even, an+b; no "of S")';
+    return el => { const c = list(el); if (!c) return false; const i = back ? c.length - c.indexOf(el) : c.indexOf(el) + 1; return nthMatch(ab[0], ab[1], i); };
+  };
+  switch (name) {
+    case 'empty': return el => !el.childNodes.some(n => n instanceof Element || (n.nodeType === 3 && n.data.length > 0));
+    case 'root': return el => el === el.ownerDocument.documentElement;
+    case 'first-child': return el => { const c = siblings(el); return !!c && c[0] === el; };
+    case 'last-child': return el => { const c = siblings(el); return !!c && c[c.length - 1] === el; };
+    case 'only-child': return el => { const c = siblings(el); return !!c && c.length === 1; };
+    case 'first-of-type': return el => { const c = ofType(el); return !!c && c[0] === el; };
+    case 'last-of-type': return el => { const c = ofType(el); return !!c && c[c.length - 1] === el; };
+    case 'only-of-type': return el => { const c = ofType(el); return !!c && c.length === 1; };
+    case 'nth-child': return nth(siblings, false);
+    case 'nth-last-child': return nth(siblings, true);
+    case 'nth-of-type': return nth(ofType, false);
+    case 'nth-last-of-type': return nth(ofType, true);
+  }
+  return null;
+}
+function anPlusB(arg) {
+  const s = String(arg ?? '').replace(/\s+/g, '').toLowerCase();
+  if (s === 'odd') return [2, 1];
+  if (s === 'even') return [2, 0];
+  if (/^[+-]?\d+$/.test(s)) return [0, +s];
+  const m = /^([+-]?\d*)n([+-]\d+)?$/.exec(s);
+  if (!m) return null;
+  return [m[1] === '' || m[1] === '+' ? 1 : m[1] === '-' ? -1 : +m[1], m[2] ? +m[2] : 0];
+}
+const nthMatch = (a, b, i) => a === 0 ? i === b : (i - b) / a >= 0 && (i - b) % a === 0;
 function compile(selector) {
   return selector.split(',').map(s => s.trim()).map(s => {
     if (/[+~]/.test(s.replace(/\[[^\]]*\]/g, ''))) throw Error('selector "' + s + '" (sibling combinators) is not in the Engine.Js browser surface');
@@ -94,7 +137,6 @@ export class Element extends Target {
   removeAttribute(n) { this._attrs.delete(n); }
   toggleAttribute(n, force) { const want = force === undefined ? !this.hasAttribute(n) : !!force; want ? this.setAttribute(n, '') : this.removeAttribute(n); return want; }
   get hidden() { return this.hasAttribute('hidden'); } set hidden(v) { v ? this.setAttribute('hidden', '') : this.removeAttribute('hidden'); }
-  get title() { return this.getAttribute('title') || ''; }
   get children() { return this.childNodes.filter(n => n instanceof Element); }
   get firstChild() { return this.childNodes[0] || null; }
   get parentElement() { return this.parentNode instanceof Element ? this.parentNode : null; }
@@ -135,14 +177,16 @@ export class Element extends Target {
 
 class Input extends Element {
   constructor(doc, tag) { super(doc, tag); this._value = null; }
-  get type() { return (this.getAttribute('type') || 'text').toLowerCase(); }
-  get min() { return this.getAttribute('min') ?? ''; } get max() { return this.getAttribute('max') ?? ''; } get step() { return this.getAttribute('step') ?? ''; }
   get value() {
     const raw = this._value ?? this.getAttribute('value');
+    // J21b: HTML value sanitization of range (below) and number (a valid floating-point number, else "").
+    if (this.type === 'number') return /^-?(\d+(\.\d+)?|\.\d+)([eE][+-]?\d+)?$/.test(raw ?? '') ? raw : '';
     return this.type === 'range' ? this._range(raw) : raw ?? '';
   }
   set value(v) { this._value = String(v); }
-  get valueAsNumber() { return +this.value; }
+  // J21b: a number input's or a range's value as a number (NaN when empty), and setting it sets the value.
+  get valueAsNumber() { const v = this.value; return v === '' ? NaN : +v; }
+  set valueAsNumber(v) { if (this.type !== 'number' && this.type !== 'range') throw new DOMException('valueAsNumber is not settable for type ' + this.type, 'InvalidStateError'); this.value = Number.isFinite(v) ? String(v) : ''; }
   // HTML range sanitization: a number clamped to [min, max] and to a multiple of step from min (default 0, 100, 1).
   _range(raw) {
     const min = Number.isFinite(parseFloat(this.min)) ? parseFloat(this.min) : 0;
@@ -159,6 +203,8 @@ class OptionElement extends Element {
   get value() { return this.getAttribute('value') ?? this.textContent; } set value(v) { this.setAttribute('value', v); }
   get text() { return this.textContent; } set text(v) { this.textContent = v; }
   get selected() { const s = this.closest('select'); return !!s && s.selectedIndex >= 0 && s.options[s.selectedIndex] === this; }
+  // J21b: selecting an option selects it in its <select>; unselecting the selected one leaves the select's default (the first).
+  set selected(v) { const s = this.closest('select'); if (!s) return; if (v) s._selected = this; else if (this.selected) s._selected = null; }
 }
 class Select extends Element {
   constructor(doc, tag) { super(doc, tag); this._selected = null; }
@@ -239,6 +285,36 @@ class ImageElement extends Element {
 }
 const CLASSES = {input: Input, option: OptionElement, select: Select, canvas: Canvas, img: ImageElement};
 
+// J21b: reflected attributes (HTML's IDL attributes): each property reads and writes its content attribute, with the
+// browser's name and conversion (a string, a boolean for presence, an enumerated or integer value with its default).
+function reflect(cls, prop, get, set) { Object.defineProperty(cls.prototype, prop, {get, set, enumerable: true, configurable: true}); }
+const reflectString = (cls, prop, attr = prop.toLowerCase()) =>
+  reflect(cls, prop, function () { return this.getAttribute(attr) ?? ''; }, function (v) { this.setAttribute(attr, String(v)); });
+const reflectBool = (cls, prop, attr = prop.toLowerCase()) =>
+  reflect(cls, prop, function () { return this.hasAttribute(attr); }, function (v) { v ? this.setAttribute(attr, '') : this.removeAttribute(attr); });
+for (const p of ['title', 'lang', 'accessKey']) reflectString(Element, p);
+for (const p of ['autofocus', 'inert']) reflectBool(Element, p);
+reflect(Element, 'dir', function () { const v = (this.getAttribute('dir') ?? '').toLowerCase(); return v === 'ltr' || v === 'rtl' || v === 'auto' ? v : ''; },
+  function (v) { this.setAttribute('dir', String(v)); });
+// tabIndex: the attribute as an integer, else 0 for the elements a browser focuses by default and -1 for others (Chrome).
+const FOCUSABLE = new Set(['a', 'area', 'button', 'frame', 'iframe', 'input', 'object', 'select', 'textarea', 'summary']);
+reflect(Element, 'tabIndex', function () { const v = /^\s*[+-]?\d+/.exec(this.getAttribute('tabindex') ?? ''); return v ? parseInt(v[0], 10) : FOCUSABLE.has(this.localName) ? 0 : -1; },
+  function (v) { this.setAttribute('tabindex', String(Math.trunc(Number(v)) || 0)); });
+// draggable: "true" / "false", else true for <img> and <a href>, false for others.
+reflect(Element, 'draggable', function () { const v = (this.getAttribute('draggable') ?? '').toLowerCase(); return v === 'true' ? true : v === 'false' ? false : this.localName === 'img' || (this.localName === 'a' && this.hasAttribute('href')); },
+  function (v) { this.setAttribute('draggable', v ? 'true' : 'false'); });
+// <input>: type (an unknown or missing type reads "text", as in a browser), the string and boolean attributes, defaultValue.
+const INPUT_TYPES = new Set(['text', 'search', 'tel', 'url', 'email', 'password', 'date', 'month', 'week', 'time', 'datetime-local', 'number', 'range', 'color', 'checkbox', 'radio', 'file', 'submit', 'image', 'reset', 'button', 'hidden']);
+reflect(Input, 'type', function () { const v = (this.getAttribute('type') ?? '').toLowerCase(); return INPUT_TYPES.has(v) ? v : 'text'; }, function (v) { this.setAttribute('type', String(v)); });
+for (const p of ['min', 'max', 'step', 'name', 'placeholder']) reflectString(Input, p);
+reflectString(Input, 'defaultValue', 'value');
+for (const [p, a] of [['disabled', 'disabled'], ['readOnly', 'readonly'], ['required', 'required'], ['multiple', 'multiple'], ['defaultChecked', 'checked']]) reflectBool(Input, p, a);
+for (const p of ['name']) reflectString(Select, p);
+reflectBool(Select, 'disabled');
+reflectBool(OptionElement, 'disabled');
+reflectBool(OptionElement, 'defaultSelected', 'selected');
+reflect(OptionElement, 'label', function () { return this.getAttribute('label') ?? this.textContent; }, function (v) { this.setAttribute('label', String(v)); });
+
 class Document extends Target {
   constructor(makeGl) {
     super();
@@ -249,8 +325,12 @@ class Document extends Target {
     this.body = this.documentElement.appendChild(this.createElement('body'));
     this.pointerLockElement = null; this.exitPointerLock = () => { };
     this.activeElement = this.body; this.hidden = false; this.visibilityState = 'visible'; this.readyState = 'loading'; this.title = '';
+    this.currentScript = null; // J21b: the classic <script> element while it runs (scripts.js), else null (as for modules)
   }
   createElement(tag) { const C = CLASSES[tag.toLowerCase()] || Element; return new C(this, tag); }
+  // J21b: the page is parsed before its scripts run, so text written into the parser cannot land where a browser puts it.
+  write() { throw Error('JS_DOCUMENT_WRITE_UNSUPPORTED: document.write() (the engine parses the whole page before its scripts run, so written text has no place in the parser; build the elements with createElement and appendChild)'); }
+  writeln() { this.write(); }
   createElementNS(ns, tag) { return this.createElement(tag); }
   createTextNode(t) { return new Text(String(t)); }
   getElementById(id) { for (const e of this.documentElement._walk()) if (e.id === id) return e; return null; }

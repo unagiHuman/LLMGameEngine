@@ -14,6 +14,7 @@ namespace Samples.ThreeJs;
 //   page-controls <gameDir> <outDir>        A's checkUI flow with GameWindow-shaped input from C#
 //   page-stats <gameDir> <out.json> [--immediate]   ?stats=1 shown 1920x1080: the page's own 30 s mean/p95 and an engine breakdown
 //              [--query "?stats=1&..."]  J15: another query (it must keep stats=1); the managed bytes allocated per frame are added
+//              [--record-breakdown] [--alloc-types]  J21: the record time by part; the GC's allocation samples by type
 internal static class Page
 {
     private const int PW = 1920, PH = 1080;
@@ -138,10 +139,15 @@ internal static class Page
         double loadedMs = ProcessMs();
         var rows = new List<(double interval, double js, double callbacks, double submit, double loop, WebGl2CommandFrame frame)>();
         var allocated = new List<double>();
+        // J21: the managed bytes by phase (JS frame, submit = record on GPU1, event loop + the harness's Evals), and with
+        // --alloc-types the GC's allocation samples (about one per 100 KB) by type name.
+        var allocJs = new List<double>(); var allocSubmit = new List<double>(); var allocRest = new List<double>();
+        using var allocTypes = Array.IndexOf(all, "--alloc-types") >= 0 ? new J21AllocTypes() : null;
         int pi = Array.IndexOf(all, "--js-profile");
         string profile = pi >= 0 ? all[pi + 1] : null; // J20: V8 CPU profile (.cpuprofile) of the frames after the page is ready
         var cpus = new List<uint>(); // J20: the game (JS) thread's logical processor at the start and end of each JS frame
         int i = 0; double readyMs = double.NaN; long last = Stopwatch.GetTimestamp(), start = 0;
+        KeyValuePair<string, long>[] breakdown0 = null; int draws0 = 0; // J21 --record-breakdown: at the first measured frame
         while (s.Window.IsOpen)
         {
             long a = Stopwatch.GetTimestamp(), bytes0 = GC.GetTotalAllocatedBytes(false);
@@ -149,22 +155,38 @@ internal static class Page
             long cb = s.Js.CallbackTicks;
             uint cpu0 = J20.Cpu();
             var f = s.CallFrame(i++);
-            long b = Stopwatch.GetTimestamp();
+            long b = Stopwatch.GetTimestamp(), bytes1 = GC.GetTotalAllocatedBytes(false);
             if (start != 0) { cpus.Add(cpu0); cpus.Add(J20.Cpu()); }
             double callbacks = (s.Js.CallbackTicks - cb) * 1000.0 / Stopwatch.Frequency;
             s.SubmitFrame(f, false);
-            long c = Stopwatch.GetTimestamp();
+            long c = Stopwatch.GetTimestamp(), bytes2 = GC.GetTotalAllocatedBytes(false);
             s.Js.RunEventLoop();
             long d = Stopwatch.GetTimestamp();
-            if (double.IsNaN(readyMs) && Eval(s, "window.ready === true") == "true") { readyMs = ProcessMs(); start = d; if (profile != null) ProfileStart(s); }
+            if (double.IsNaN(readyMs) && Eval(s, "window.ready === true") == "true")
+            {
+                readyMs = ProcessMs(); start = d; if (profile != null) ProfileStart(s);
+                if (s.Options.RecordBreakdown) { s.Drain(); breakdown0 = s.Backend.RecordBreakdown(); draws0 = s.Backend.Draws; }
+                allocTypes?.Start();
+            }
             if (start != 0) { rows.Add((Ms(d - last), Ms(b - a) - callbacks, callbacks, Ms(c - b), Ms(d - c), f)); allocated.Add(GC.GetTotalAllocatedBytes(false) - bytes0); }
             last = d;
-            if (Eval(s, "window.frameStats !== undefined") == "true") break;
+            bool finished = Eval(s, "window.frameStats !== undefined") == "true";
+            if (start != 0) { long e = GC.GetTotalAllocatedBytes(false); allocJs.Add(bytes1 - bytes0); allocSubmit.Add(bytes2 - bytes1); allocRest.Add(e - bytes2); }
+            if (finished) break;
             if (start != 0 && Ms(d - start) > 60000) break;
         }
         long end = Stopwatch.GetTimestamp();
         if (profile != null) ProfileStop(s, profile);
         s.Drain();
+        Dictionary<string, object> breakdown = null;
+        if (breakdown0 != null)
+        {
+            // Per recorded frame (the frames after the first measured one), and per draw in ns.
+            var b1 = s.Backend.RecordBreakdown(); int frames = Math.Max(1, rows.Count - 1), draws = Math.Max(1, s.Backend.Draws - draws0);
+            breakdown = new() { ["frames"] = frames, ["drawsPerFrame"] = (double)draws / frames };
+            for (int k = 0; k < b1.Length; k++)
+                breakdown[b1[k].Key] = new Dictionary<string, object> { ["msPerFrame"] = Math.Round(Ms(b1[k].Value - breakdown0[k].Value) / frames, 4), ["nsPerDraw"] = Math.Round(Ms(b1[k].Value - breakdown0[k].Value) * 1e6 / draws, 1) };
+        }
         var frameStats = JsonDocument.Parse(Eval(s, "window.frameStats ?? null")).RootElement;
         var (gi, gi95, gm, gp95) = gpu.Summarize(start, end);
         var done = rows.Where(r => r.frame?.Completed == true).ToList();
@@ -184,6 +206,9 @@ internal static class Page
                 ["eventLoop"] = Program.Stats(rows.Select(r => r.loop)),
             },
             ["managedBytesPerFrame"] = Program.Stats(allocated),
+            ["managedBytesPerFrameByPhase"] = new Dictionary<string, object> { ["js (pump + rAF)"] = Program.Stats(allocJs), ["submit (record on GPU1)"] = Program.Stats(allocSubmit), ["eventLoop + harness"] = Program.Stats(allocRest) },
+            ["allocationSamplesByType"] = allocTypes?.Top(15),
+            ["recordBreakdown"] = breakdown,
             ["jsThreadCpus"] = CpuShares(cpus),
             ["engineGpu"] = new Dictionary<string, object> { ["gpuMeanMs"] = gm, ["gpuP95Ms"] = gp95, ["gpuIntervalMeanMs"] = gi, ["gpuIntervalP95Ms"] = gi95 },
         }));
@@ -269,5 +294,32 @@ internal static class Page
             ["sections (most common list)"] = sections, ["console"] = logs,
         }));
         return 0;
+    }
+}
+
+/// <summary>J21 page-stats --alloc-types: the runtime's GC AllocationTick events (one per ~100 KB allocated, with the type
+/// that crossed the mark) counted by type name, from the first measured frame on. A diagnostic: which types make the
+/// managed bytes per frame.</summary>
+sealed class J21AllocTypes : System.Diagnostics.Tracing.EventListener
+{
+    readonly Dictionary<string, (long count, long bytes)> types = new();
+    volatile bool on;
+    public void Start() => on = true;
+    protected override void OnEventSourceCreated(System.Diagnostics.Tracing.EventSource source)
+    {
+        if (source.Name == "Microsoft-Windows-DotNETRuntime") EnableEvents(source, System.Diagnostics.Tracing.EventLevel.Verbose, (System.Diagnostics.Tracing.EventKeywords)0x1);
+    }
+    protected override void OnEventWritten(System.Diagnostics.Tracing.EventWrittenEventArgs e)
+    {
+        if (!on || e.EventName == null || !e.EventName.StartsWith("GCAllocationTick", StringComparison.Ordinal) || e.PayloadNames == null) return;
+        int ti = e.PayloadNames.IndexOf("TypeName"), ai = e.PayloadNames.IndexOf("AllocationAmount64");
+        string type = ti >= 0 ? e.Payload[ti] as string ?? "?" : "?";
+        long amount = ai >= 0 ? Convert.ToInt64(e.Payload[ai]) : 0;
+        lock (types) { types.TryGetValue(type, out var v); types[type] = (v.count + 1, v.bytes + amount); }
+    }
+    public List<Dictionary<string, object>> Top(int n)
+    {
+        lock (types) return types.OrderByDescending(kv => kv.Value.count).Take(n)
+            .Select(kv => new Dictionary<string, object> { ["type"] = kv.Key, ["samples"] = kv.Value.count, ["bytes"] = kv.Value.bytes }).ToList();
     }
 }
