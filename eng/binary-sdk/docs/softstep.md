@@ -2,12 +2,14 @@
 
 A rigid-body world for falling and stacked boxes and spheres: float32 with the same bits on every machine (the rules of
 [the ECS fast path](ecs-fast.md#determinism-contract)), a Box2D v3-style soft step (4 substeps, one solve and one relax
-each), multi-point contacts that are kept from tick to tick, and its own Save. One thread. It is **opt-in and sits
+each), multi-point contacts that are kept from tick to tick, islands and sleep, and its own Save. One thread. It is **opt-in and sits
 beside the current solver** (`RigidDynamicsWorld` / `MutableRigidSession` in Engine.Physics, used by the `physics-*`
 and `scene-*` templates), which is unchanged and stays the default.
 
 In the SDK it is referenced by games of the `js-ecs-fast` template (`build/ecs-fast.props`); other templates do not
-reference it. It is not connected to the ECS, the fast path or a renderer: your code reads poses and draws them.
+reference it. Use it directly (`SoftWorld`: your code reads poses and draws them) or behind the ECS with
+`SoftRigidSession` (`Engine.Physics.SoftStep.Session`, [below](#softrigidsession-softstep-behind-the-ecs)): bodies are
+`EcsWorld` entities with the same binding and pose components as `MutableRigidSession`, so `EcsRenderBridge` draws them.
 
 ## Minimal example: drop a box and read its position
 
@@ -55,16 +57,32 @@ pose columns.
 - `Step()` advances one tick and returns `SoftStepStatistics` (also `LastStatistics`): pairs, contact points, clamps,
   carried penetration, time per phase. Statistics are not saved.
 - Between ticks: `AddBody`, `RemoveBody`, `ApplyLinearImpulse`, `ApplyImpulseAtPoint`, `ApplyForce(force, torque)` (the
-  next tick only).
+  next tick only), `SetVelocity(id, SoftVelocity)`, `WakeBody(id)`. `CheckBody(definition, state)` runs the checks of
+  `AddBody` without adding. `Fork()` copies the world.
 - Reading: `GetPose(id)`, `GetVelocity(id)`, `BodyIds()`, `CopyPoses(positions, rotations)`,
   `CopyVelocities(linear, angular)`, `Tick`, `BodyCount`, `Describe()` (JSON).
 - A tick that produced a non-finite value is rejected with `SOFT_INTERNAL_NONFINITE`; the previous state, tick and
   statistics stay.
 
+## Islands and sleep
+
+Bodies touching each other (through contact points) form an island; static bodies and planes do not join islands. An
+island sleeps when all its bodies have stayed below `SleepSpeed` (0.01 m/s, and the same speed at the body's corner for
+turning) for `SleepTime` (0.5 s = 32 ticks): their velocities become zero and they cost almost nothing (3,000 sleeping
+boxes: about 0.002 ms per tick). Sleeping bodies stay in the broad phase and keep their contacts.
+
+An island wakes, all at once, when an awake body touches it, when your code calls `ApplyLinearImpulse`,
+`ApplyImpulseAtPoint`, `ApplyForce`, `SetVelocity` or `WakeBody` on one of its bodies, when a body touching it is
+removed, or when a static body overlapping it is added or removed. Reading: `GetSleepState(id)` (`Asleep`, `Island` =
+the smallest body id of the island, `QuietTicks`), `CopySleepFlags(span)`, `AwakeBodyCount`; the statistics count
+awake bodies, woken and slept islands. `SleepEnabled = false` turns it off: the result is then the same, bit for bit,
+as without islands.
+
 ## Save
 
-`world.Save()` writes magic `PHYSOFT1`, the SHA-256 of the contract `engine.physics.softstep/v1 s2 float32 2026-12-18`,
-all settings, the tick, planes, bodies (with pending forces) and the remembered contacts, floats bit for bit.
+`world.Save()` writes magic `PHYSOFT1`, the SHA-256 of the contract `engine.physics.softstep/v1 s3 float32 2026-12-19`,
+all settings, the tick, planes, bodies (with pending forces and sleep state) and the remembered contacts, floats bit
+for bit. Saves of the previous contract (s2) stop with `SOFT_SAVE_CONTRACT`.
 `SoftWorld.Load(bytes)` continues bit for bit. Saves of the current solver (`PHYDYN01`) stop with `SOFT_SAVE_OLD_SOLVER`;
 other rejections: `SOFT_SAVE_MAGIC`, `SOFT_SAVE_CONTRACT`, `SOFT_SAVE_TRUNCATED`, `SOFT_SAVE_INVALID`.
 
@@ -75,6 +93,7 @@ other rejections: `SOFT_SAVE_MAGIC`, `SOFT_SAVE_CONTRACT`, `SOFT_SAVE_TRUNCATED`
 | Numbers | float32, same bits across machines, runtimes and SIMD paths | Q32.32 integers |
 | Contacts | multi-point manifolds (up to 4) kept between ticks, soft step | deepest point per pair, rebuilt within the tick |
 | Shapes | box, sphere, static box, static plane | the shapes, controllers and other features of the `physics-*` templates |
+| Sleep | islands sleep after 0.5 s below 0.01 m/s | — |
 | Save | `PHYSOFT1` | `PHYDYN01` (each rejects the other) |
 | Speed (measured) | 3,000 boxes on a floor: about 14 ms per tick (NativeAOT, one thread) | the same scene: about 1.2 s per tick |
 
@@ -82,9 +101,58 @@ Use SoftStep for many falling or stacked boxes and spheres where the current sol
 the game needs float32 cross-machine determinism. Keep the current solver for character controllers, ragdolls, the
 existing templates and their saves.
 
-Not supported: joints, capsules, convex hulls, meshes, CCD, sleeping and islands, controllers, several threads, a
-connection to the ECS or `MutableRigidSession`. A shape other than box or sphere stops with
-`SOFT_SOLVER_UNSUPPORTED_SHAPE`; the others have no API.
+Not supported: joints, capsules, convex hulls, meshes, CCD, kinematic bodies, triggers and collision filters,
+controllers, several threads. A shape other than box or sphere stops with `SOFT_SOLVER_UNSUPPORTED_SHAPE`; through
+`SoftRigidSession` each stops with its own `SOFT_SOLVER_UNSUPPORTED_<feature>` code (below).
+
+## SoftRigidSession: SoftStep behind the ECS
+
+`Engine.Physics.SoftStep.Session.SoftRigidSession` keeps an `EcsWorld` and a `SoftWorld` in step, with the method names
+of `MutableRigidSession`. Each body is a root entity carrying your gameplay components plus the physics binding
+(`EcsPhysicsSession.BindingComponentId`, collider id) and the pose mirror (`EcsPhysicsSession.PoseComponentId`,
+Q32.32 position, orientation and velocity) that the session writes after every tick. `StepChanges().Ecs` goes straight
+to `EcsRenderBridge.Apply` with `EcsRenderPose.Physics`.
+
+```csharp
+using Engine.Contracts;
+using Engine.Physics.SoftStep;
+using Engine.Physics.SoftStep.Session;
+using Engine.Simulation;
+
+// Physics: a floor plane (id 1) at y = 0. ECS: the binding and pose components are added by the session.
+var session = new SoftRigidSession(new SoftWorldSettings(), [new SoftPlane(1, SoftVector3.UnitY, 0f, SoftMaterial.Default)]);
+
+// One 0.5 m box of 1 kg, 2 m above the floor: an entity (gameplay components only) and its body.
+var crate = EntityId.Parse("c0000000-0000-4000-8000-000000000001");
+uint id = session.AllocateColliderIds(1)[0];   // the smallest free id: 2
+session.QueueCreateBody(new EcsEntityDefinition(crate, "crate", []),
+    SoftBodyDefinition.Box(id, new(0.25f, 0.25f, 0.25f), 1f, SoftMaterial.Default), SoftBodyState.At(new(0f, 2f, 0f)));
+
+// Step until it sleeps; StepChanges().Ecs is what EcsRenderBridge.Apply takes.
+do session.StepChanges(); while (session.AwakeBodyCount > 0);   // asleep at tick 72
+SoftPose pose = session.GetPose(crate);                          // y = 0.2494
+SoftBodySleep sleep = session.SleepStates[0];                    // collider 2, Asleep = true
+SoftRigidSession again = SoftRigidSession.Load(session.Save());  // SOFTSES1: continues bit for bit
+```
+
+- Commands are queued and applied at the start of the next `Step` / `StepChanges`, in queue order: `QueueCreateBody`,
+  `QueueCreateBodies`, `QueueCreate` (an entity without body), `QueueDestroy`, `QueueDestroyBodies`, `QueueAdd`,
+  `QueueSet`, `QueueRemove`, `QueueSetVelocity`, `QueueImpulse`. Creations are checked when queued (values, id unique
+  among bodies, planes and queued creations). `AllocateColliderIds(n)` returns the smallest free ids: ids of
+  destroyed bodies are reused, smallest first.
+- A tick is all or nothing: both worlds are copied, the commands, the physics tick, the pose mirror and the ECS step
+  run on the copies, which are kept only when everything succeeded. The binding and pose components are written by the
+  session only (`SOFT_SESSION_PROTECTED_COMPONENT`); ECS systems may not write them or change structure.
+- Reading: `Tick`, `Entities`, `Query`, `Get`, `GetComponent`, `TryGetHandle`, `PhysicsBindings`, `SleepStates`,
+  `AwakeBodyCount`, `GetColliderId`, `GetPose`, `GetVelocity`, `World` and `Physics` (copies), `LastPhysicsStatistics`.
+- The old author types convert: `QueueCreateBody(entity, BodyTopologyAddition)` and
+  `QueueCreateBodies(IEnumerable<MutableRigidBodyCreation>)` take dynamic and static boxes and spheres (Q32.32 values
+  become the nearest float; angular momentum becomes angular velocity), `SoftAuthoring.ToSoft(RigidPlane)` planes.
+  Everything else stops at the call, with the session unchanged: `SOFT_SOLVER_UNSUPPORTED_CAPSULE`, `_CONVEX_HULL`,
+  `_COMPOUND`, `_MESH`, `_JOINT` (`QueueCreateJoint`), `_KINEMATIC` (`SetKinematicTargets`, kinematic bodies), `_CCD`
+  (`Continuous`), `_TRIGGER`, `_COLLISION_FILTER`. There is no fallback to the current solver.
+- `Save()` (no queued commands, else `SOFT_SESSION_PENDING`) writes `SOFTSES1`, the contract hash, the ECS save and the
+  SoftStep save; `SoftRigidSession.Load(bytes)` checks that every binding names a body.
 
 ## Diagnostics (`SoftPhysicsException.Code`)
 
@@ -92,4 +160,7 @@ connection to the ECS or `MutableRigidSession`. A shape other than box or sphere
 `SOFT_SOLVER_UNSUPPORTED_SHAPE`, `SOFT_SHAPE_RANGE`, `SOFT_MASS_RANGE`, `SOFT_MATERIAL_RANGE` (friction 0–10,
 restitution 0–1, rolling resistance 0–1), `SOFT_ROTATION_NOT_UNIT`, `SOFT_POSITION_RANGE`, `SOFT_VELOCITY_RANGE`,
 `SOFT_STATIC_VELOCITY`, `SOFT_INPUT_NOT_FINITE`, `SOFT_PLANE_NORMAL_NOT_UNIT`, `SOFT_SETTINGS_RANGE`,
-`SOFT_INTERNAL_NONFINITE`, and the Save codes above.
+`SOFT_INTERNAL_NONFINITE`, and the Save codes above. `SoftRigidSession` adds the `SOFT_SOLVER_UNSUPPORTED_*` codes
+above, `SOFT_SESSION_PROTECTED_COMPONENT`, `SOFT_SESSION_NOT_BODY`, `SOFT_SESSION_DESTROY_TWICE`,
+`SOFT_SESSION_PENDING`, `SOFT_SESSION_PENDING_COUNT`, `SOFT_SESSION_SYSTEM_STRUCTURE`, `SOFT_SESSION_REENTRANT`,
+`SOFT_SESSION_BINDINGS` and `SOFT_SESSION_SAVE_MAGIC`.

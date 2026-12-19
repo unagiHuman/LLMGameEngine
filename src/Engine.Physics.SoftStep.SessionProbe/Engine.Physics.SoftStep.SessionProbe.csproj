@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    S3 checks of SoftRigidSession (spec/physics-softstep-world-v1.md section 10): E2 with contacts through EcsRenderBridge
+    at 60 fps and as an ECS-only replay (per-tick Save hash), partial wake of a sleeping pile, Save/Load while asleep and
+    while waking, entry diagnostics, the docs example. CPU only (no page, no GPU); images through the probe's rasteriser.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Engine.Physics.SoftStep.Session/Engine.Physics.SoftStep.Session.csproj" />
+    <ProjectReference Include="../Engine.Js.Ecs/Engine.Js.Ecs.csproj" />
+    <Compile Include="../Engine.Physics.SoftStep.Probe/Render.cs" Link="Render.cs" />
+  </ItemGroup>
+</Project>
