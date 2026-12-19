@@ -50,6 +50,8 @@ public sealed class MaterialProgramBinding
     public IReadOnlyDictionary<string,TextureCubeAsset> Cubes=>new Dictionary<string,TextureCubeAsset>(cubes,StringComparer.Ordinal);
     public IReadOnlyDictionary<string,RenderDirectionalShadow> Shadows=>new Dictionary<string,RenderDirectionalShadow>(shadows,StringComparer.Ordinal);
     public IReadOnlyDictionary<string,RenderMaterialFieldBinding> Fields=>new Dictionary<string,RenderMaterialFieldBinding>(fields,StringComparer.Ordinal);
+    // Read-only view for the renderer's per-frame checks. Fields copies for external callers.
+    internal Dictionary<string,RenderMaterialFieldBinding> FieldBindings => fields;
     internal bool HasShadowBindings => shadows.Count != 0;
     internal bool HasShadowOrFieldBindings => shadows.Count != 0 || fields.Count != 0;
     internal bool HasTexture(string name) => textures.ContainsKey(name);

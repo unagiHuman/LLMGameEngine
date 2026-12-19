@@ -150,6 +150,11 @@ public sealed unsafe partial class ForwardRenderer
     {
         Own(); AcknowledgeLocalFrameRelease(acknowledgement);
     }
+    // Same checks as the public overload, for a release the presenter passes by value.
+    internal void AcknowledgeSplitRelease(LocalGpuRelease acknowledgement)
+    {
+        Own(); AcknowledgeLocalFrameRelease(acknowledgement);
+    }
     internal void AcknowledgeLocalFrameRelease(SharedGpuRelease acknowledgement)
         => AcknowledgeLocalFrameRelease(new LocalGpuRelease(acknowledgement.ConnectionId, acknowledgement.Slot,
             acknowledgement.Sequence, acknowledgement.ConsumerProcessId));

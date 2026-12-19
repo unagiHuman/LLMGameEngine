@@ -186,12 +186,19 @@ public sealed unsafe partial class ForwardRenderer
                 if (frame.EffectSets.TryGetValue(step.Id, out var set)) WriteEffectDescriptors(step, set);
             return;
         }
-        foreach(var step in _effectSteps.Where(s=>s.Custom?.Samples.Values.Any(b=>b.HistoryHandle is not null)==true))
-            WriteColorSampleDescriptors(step,_effectSets[step.Id]);
+        foreach(var step in _effectSteps)
+        {
+            if(step.Custom is not {} custom)continue;
+            bool history=false;
+            foreach(var binding in custom.Samples.Values)if(binding.HistoryHandle is not null){history=true;break;}
+            if(history)WriteColorSampleDescriptors(step,_effectSets[step.Id]);
+        }
     }
     private bool RecordColorHistory(string passId)
     {
-        foreach(var h in _colorHistories.Values)if(passId=="history-store-"+h.Id)
+        const string store="history-store-";
+        if(!passId.StartsWith(store,StringComparison.Ordinal))return false;
+        foreach(var h in _colorHistories.Values)if(passId.AsSpan(store.Length).SequenceEqual(h.Id))
         {
             var source=_pipelineBuffers[h.Source];var target=_pipelineBuffers[h.NextResource];
             if(source.Bytes<target.Bytes)throw new RenderContractException("COLOR_HISTORY_EXTENT");

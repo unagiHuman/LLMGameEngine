@@ -95,8 +95,13 @@ public sealed unsafe partial class ForwardRenderer
     {
         if(!_usesMotion&&_colorHistories.Count==0)return null;
         if(_pipelinePaths?.ColorPipeline is {UsesTransparentLayerHistoryAppearance:true} layerPlan)return PrepareTransparentLayerAppearance(input,layerPlan);
-        using var initial=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        // One hash object is reused across frames. It is reset below whenever this call does not end with
+        // GetHashAndReset on it (a resumed row continuation or an exception).
+        var initial=_motionAppearanceHash??=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var hash = initial;
+        bool hashed = false;
+        try
+        {
         void Integer(int value)
         {Span<int> data=stackalloc int[1];data[0]=value;hash.AppendData(MemoryMarshal.AsBytes(data));}
         void Text(ReadOnlySpan<char> value)
@@ -146,16 +151,35 @@ public sealed unsafe partial class ForwardRenderer
                 foreach (var entry in accepted) { Text(entry.Key); hash.AppendData(entry.Hash); }
                 continue;
             }
-            var declaration=_pipelinePaths?.ColorPipeline?.Passes.FirstOrDefault(p=>p.Id==pass.Key);
+            var declaration=ColorPassDeclaration(pass.Key);
             var clocks=declaration?.HistoryClockUniforms;
             var inputs=declaration?.NumericHistoryInputUniforms;
             Text(pass.Key);Integer(pass.Value.Count-(clocks?.Length??0)-(inputs?.Length??0));
             foreach(var uniform in pass.Value)
-                if(clocks?.Contains(uniform.Key,StringComparer.Ordinal)!=true&&inputs?.Contains(uniform.Key,StringComparer.Ordinal)!=true){Text(uniform.Key);Floats(uniform.Value);}
+                if(!(clocks is not null&&Array.IndexOf(clocks,uniform.Key)>=0)&&!(inputs is not null&&Array.IndexOf(inputs,uniform.Key)>=0)){Text(uniform.Key);Floats(uniform.Value);}
         }
         Integer(_directionalShadowValues.Count);
         foreach(var shadow in _directionalShadowValues){Text(shadow.Key);Text(shadow.Value.ContentSha256);}
-        return hash.GetHashAndReset();
+        var result=hash.GetHashAndReset();hashed=ReferenceEquals(hash,initial);return result;
+        }
+        finally
+        {
+            if(!hashed)
+            {
+                try{initial.GetHashAndReset(_motionAppearanceDiscard);}
+                catch{_motionAppearanceHash=null;initial.Dispose();}
+            }
+        }
+    }
+
+    private IncrementalHash? _motionAppearanceHash;
+    private readonly byte[] _motionAppearanceDiscard=new byte[SHA256.HashSizeInBytes];
+
+    private ColorPassDefinition? ColorPassDeclaration(string id)
+    {
+        if(_pipelinePaths?.ColorPipeline?.Passes is not {} passes)return null;
+        for(int i=0;i<passes.Count;i++)if(passes[i].Id==id)return passes[i];
+        return null;
     }
 
     // Hash topology and accepted producers. Projection and lighting parameters

@@ -353,6 +353,8 @@ public sealed unsafe partial class ForwardRenderer
     private void ReleaseCpuPreparationData()
     {
         _appearanceRows.Dispose();
+        _motionAppearanceHash?.Dispose();
+        _motionAppearanceHash = null;
         _frameRows.Clear();
         _acceptedSharedPreparation = null;
         _pipelineInstanceSelection = null;

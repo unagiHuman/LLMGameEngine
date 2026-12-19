@@ -216,7 +216,7 @@ public sealed unsafe partial class ForwardRenderer
                 writes[i].PImageInfo = &images[i];
             }
             else if(binding.ShadowProducer is not null)
-            {var maps=GenericShadowImages(binding);images[i]=new(){ImageView=maps[0].View,ImageLayout=ImageLayout.DepthStencilReadOnlyOptimal};writes[i].DescriptorType=DescriptorType.SampledImage;writes[i].PImageInfo=&images[i];}
+            {var maps=GenericShadowMaps(binding);images[i]=new(){ImageView=maps[0].Depth.Image.View,ImageLayout=ImageLayout.DepthStencilReadOnlyOptimal};writes[i].DescriptorType=DescriptorType.SampledImage;writes[i].PImageInfo=&images[i];}
             else if(RenderSurfaceSampling.IsStorageSample(binding.Kind))
             { var buffer=_pipelineBuffers[EffectiveColorSample(step,binding)];
 #if SHADER_DEVELOPMENT_WORKER
@@ -250,14 +250,14 @@ public sealed unsafe partial class ForwardRenderer
         {var pair=step.Custom.Samples[resource.Name].IdentityProducer??throw new RenderContractException("DEFERRED_LAYER_IDENTITY_REQUIRED");int index=identityIndex++;images[index]=new(){ImageView=PipelineIdentityResource(pair.ObjectIdResourceId).View,ImageLayout=ImageLayout.ShaderReadOnlyOptimal};writes[index]=new(){SType=StructureType.WriteDescriptorSet,DstSet=set,DstBinding=(uint)(5+index),DescriptorCount=1,DescriptorType=DescriptorType.SampledImage,PImageInfo=&images[index]};}
         if (shadowExtra != 0)
         {
-            var binding = step.Custom.Samples.Values.Single(sample => RenderShadowSampling.IsShadow(sample.Kind));
-            var maps = binding.ShadowProducer is not null ? GenericShadowImages(binding) : null;
+            var binding = SingleShadowSample(step.Custom);
+            var maps = binding.ShadowProducer is not null ? GenericShadowMaps(binding) : null;
             int first = resources + (step.Custom.ReadsMotion ? 1 : 0) + identityExtra;
             for (int i = 0; i < shadowExtra; i++)
             {
                 int index = first + i;
                 images[index] = maps is null ? PostShadowDescriptor(forwardShadowViews, i + 1)
-                    : new() { ImageView = maps[Math.Min(i + 1, maps.Length - 1)].View, ImageLayout = ImageLayout.DepthStencilReadOnlyOptimal };
+                    : new() { ImageView = maps[Math.Min(i + 1, maps.Length - 1)].Depth.Image.View, ImageLayout = ImageLayout.DepthStencilReadOnlyOptimal };
                 writes[index] = new() { SType = StructureType.WriteDescriptorSet, DstSet = set, DstBinding = (uint)(5 + index),
                     DescriptorCount = 1, DescriptorType = DescriptorType.SampledImage, PImageInfo = &images[index] };
             }
@@ -276,6 +276,19 @@ public sealed unsafe partial class ForwardRenderer
         _vk.UpdateDescriptorSets(_device,checked((uint)count),writes,0,null);}
     }
 
+    // Same result and exceptions as Samples.Values.Single(sample => RenderShadowSampling.IsShadow(sample.Kind)),
+    // without a boxed enumerator per descriptor write.
+    private static ColorSampleBinding SingleShadowSample(ColorPassDefinition pass)
+    {
+        ColorSampleBinding? found = null;
+        foreach (var sample in pass.Samples.Values)
+        {
+            if (!RenderShadowSampling.IsShadow(sample.Kind)) continue;
+            if (found is not null) throw new InvalidOperationException("Sequence contains more than one matching element");
+            found = sample;
+        }
+        return found ?? throw new InvalidOperationException("Sequence contains no matching element");
+    }
     private NativeImage ColorViewSampleFallback(ColorPassDefinition pass, string name)
         => ThreeDepthCompareSampling.Uses(pass.Shader!.Program, name)
             ? _threePostDepthFallback! : _colorSampleImages[pass.Samples[name].Resource];

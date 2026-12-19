@@ -43,10 +43,17 @@ public sealed unsafe partial class ForwardRenderer
             else if ((uint)index >= view.ColorCount) throw new RenderContractException("THREE_VIEW_ATTACHMENT");
             mask |= 1 << index;
         }
-        foreach (var input in views.MaterialInputs)
+        // Indexed loops: this runs for every view on every frame (ViewKey).
+        for (int i = 0; i < views.MaterialInputs.Count; i++)
+        {
+            var input = views.MaterialInputs[i];
             if (input.ViewId == view.Id && !input.UseFallback) Read(input.Plane, input.ColorIndex);
-        foreach (var input in views.PostInputs)
+        }
+        for (int i = 0; i < views.PostInputs.Count; i++)
+        {
+            var input = views.PostInputs[i];
             if (input.ViewId == view.Id && !input.UseFallback) Read(input.Plane, input.ColorIndex);
+        }
         return mask;
     }
 
