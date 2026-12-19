@@ -388,7 +388,15 @@ public sealed class SoftRigidSession
             _mirrorMs = Since(ref t);
             if (commands.Count != 0) ecs.QueueCommands(commands);
             full = null; stepChanges = null;
-            if (changes) stepChanges = ecs.StepChanges(systems);
+            if (changes)
+            {
+                // The EcsComponents of the mirrored poses are made on the scheduler's workers while this thread runs
+                // the ECS step (they read only the physics result).
+                var poseJobs = StartPoseChanges();
+                try { stepChanges = ecs.StepChanges(systems); }
+                finally { poseJobs?.Complete(); }
+                FinishPoseChanges(poseChanges);
+            }
             else full = ecs.Step(systems);
             if (ecs.Tick != physics.Tick) throw new SoftPhysicsException("SOFT_SESSION_TICK", $"ECS tick {ecs.Tick} and physics tick {physics.Tick} differ.");
             _ecsMs = Since(ref t);
@@ -439,6 +447,7 @@ public sealed class SoftRigidSession
     {
         var list = _mirrorChanges;
         list.Clear();
+        _changed.Clear();
         var rowHandles = _rowHandles; rowHandles.Clear();
         var values = _rowValues; values.Clear();
         Span<long> actual = stackalloc long[10], expected = stackalloc long[10];
@@ -464,8 +473,9 @@ public sealed class SoftRigidSession
             rowHandles.Add(handle);
             foreach (long v in expected) values.Add(v);
             RememberRaw(id, expected);
-            if (changes) list.Add(new(bound.Entity, handle, EcsPhysicsSession.PoseComponentId, PoseComponent(_pos[i], _rot[i], _lin[i])));
+            if (changes) _changed.Add(i);
         }
+
         if (rowHandles.Count != 0)
             ecs.SetNumericRows(EcsPhysicsSession.PoseComponentId, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(rowHandles),
                 System.Runtime.InteropServices.CollectionsMarshal.AsSpan(values));
@@ -473,6 +483,56 @@ public sealed class SoftRigidSession
     }
 
     private readonly List<EcsComponentChange> _mirrorChanges = [];
+    private readonly List<int> _changed = [];
+    private EcsComponent[] _poseComponents = [];
+    private Engine.Core.Jobs.JobGraph? _poseGraph;
+    private Engine.Core.Jobs.JobScheduler? _poseGraphScheduler;
+    private int _poseJobs;
+
+    // The changes for EcsRenderBridge need one EcsComponent per changed pose (the ECS API is not changed, spec §11.4).
+    // With a scheduler they are made on its workers, each a fixed slice written to its own entries (null: made here
+    // already); FinishPoseChanges then lists them in body order as before.
+    private Engine.Core.Jobs.JobCompletion? StartPoseChanges()
+    {
+        int count = _changed.Count;
+        if (count == 0) return null;
+        if (_poseComponents.Length < count) _poseComponents = new EcsComponent[Math.Max(count, _poseComponents.Length * 2)];
+        var scheduler = _soft.Scheduler;
+        int workers = scheduler?.WorkerCount ?? 1;
+        if (workers > 1 && count >= 256)
+        {
+            if (_poseGraph is null || !ReferenceEquals(_poseGraphScheduler, scheduler))
+            {
+                var g = new Engine.Core.Jobs.JobGraph();
+                for (int j = 0; j < workers; j++) { int slice = j; g.Add(() => BuildPoseSlice(slice)); }
+                _poseGraph = g; _poseGraphScheduler = scheduler; _poseJobs = workers;
+            }
+            return scheduler!.Schedule(_poseGraph);
+        }
+        for (int k = 0; k < count; k++) _poseComponents[k] = PoseAt(_changed[k]);
+        return null;
+    }
+
+    private void FinishPoseChanges(List<EcsComponentChange> list)
+    {
+        int count = _changed.Count;
+        for (int k = 0; k < count; k++)
+        {
+            int i = _changed[k];
+            var bound = _byCollider[_ids[i]];
+            list.Add(new(bound.Entity, bound.Handle, EcsPhysicsSession.PoseComponentId, _poseComponents[k]));
+            _poseComponents[k] = null!;
+        }
+        _changed.Clear();
+    }
+
+    private void BuildPoseSlice(int slice)
+    {
+        int count = _changed.Count, start = (int)((long)count * slice / _poseJobs), end = (int)((long)count * (slice + 1) / _poseJobs);
+        for (int k = start; k < end; k++) _poseComponents[k] = PoseAt(_changed[k]);
+    }
+
+    private EcsComponent PoseAt(int i) => PoseComponent(_pos[i], _rot[i], _lin[i]);
 
     // The pose of dense body i, to remember when the tick is published.
     private void RememberPose(uint id, int i)
