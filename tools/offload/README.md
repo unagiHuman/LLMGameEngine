@@ -11,6 +11,10 @@ dev-game.ps1 offload check -Project game [-Verify]                # still matche
 dev-game.ps1 offload remove ts/school.ts:School.step -Project game
 ```
 
+`scan` wraps every method of the page's classes with a timer: a method called millions of times a frame (a small helper
+such as `ShadeGrid.key`) carries the timer's own cost, which also shows in its callers' inclusive time. Compare the
+methods with `--offload-profile on` after `add` (loop wall and work time).
+
 Builds never convert. When a converted file changes (its compiled `src/*.js`), the game prints
 `JS_OFFLOAD_STALE <file>:<Class>.<method>` and that method runs as JavaScript until `offload add` converts it again.
 `offload/offload.json` records each method, the hashes it was made from and the match check's result; only methods
