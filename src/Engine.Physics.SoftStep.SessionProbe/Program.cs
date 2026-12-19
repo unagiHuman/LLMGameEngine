@@ -46,6 +46,7 @@ internal static class Program
                 "e2resume" => E2Resume(Out(), Opt("--replay") ?? throw new ArgumentException("--replay"), Int("--at", 300), Int("--ticks", 600), heap, Opt("--compare")),
                 "fe2" => FastRuns.E2(Out(), Int("--ticks", 600), threads, scheduler, args.Contains("--hash"), args.Contains("--physhash"), args.Contains("--checkbirths"), heap, sleep),
                 "fe2resume" => FastRuns.Resume(Out(), Int("--at", 300), Int("--ticks", 600), threads, scheduler, Opt("--compare"), heap),
+                "fcheck" => FastChecks.Run(Out()),
                 "wake" => Checks.Wake(Out()),
                 "diag" => Checks.Diagnostics(Out()),
                 "example" => Example.Run(),
