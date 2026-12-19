@@ -4,7 +4,7 @@
 // the tree with capture and bubble phases and on<type> handlers, like a browser. What differs from a browser is
 // listed in spec/js-backend-browser-surface-v1.md ("黙って違う所").
 import {Target} from './dom.js';
-import {Context2D} from './canvas2d.js';
+import {Context2D, ImageData} from './canvas2d.js';
 import {installResources, resource, decodeImage} from './resources.js';
 
 const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
@@ -33,29 +33,57 @@ class ClassList {
   toString() { return this.value; }
 }
 
-// Simple selectors only: tag, #id, .class, [attr], [attr=value], :hover (never: nothing is laid out), comma lists.
+// Selectors: compound selectors of tag, #id, .class, [attr], [attr=value], :hover (never: nothing is laid out), joined by
+// the descendant (space) and child (>) combinators (J9b-2), in comma lists. Sibling combinators (+ ~) and other
+// pseudo-classes stop with a name.
+function compound(s) {
+  const parts = s.match(/(^[a-z][\w-]*|\*|#[\w-]+|\.[\w-]+|\[[^\]]+\]|:[\w-]+)/gi) || [];
+  if (!s || parts.join('') !== s) throw Error('selector "' + s + '" is not in the Engine.Js browser surface');
+  return el => parts.every(p => {
+    if (p === '*') return true;
+    if (p[0] === '#') return el.id === p.slice(1);
+    if (p[0] === '.') return el.classList.contains(p.slice(1));
+    if (p[0] === '[') { const [n, v] = p.slice(1, -1).split('='); return v === undefined ? el.hasAttribute(n) : el.getAttribute(n) === v.replace(/^["']|["']$/g, ''); }
+    if (p === ':hover') { const h = el.ownerDocument._hover; if (h) return h(el); el.ownerDocument._notes.add(':hover is always false (no layout, no pointer position over elements)'); return false; }
+    if (p[0] === ':') throw Error('selector ' + p + ' is not in the Engine.Js browser surface');
+    return el.localName === p.toLowerCase();
+  });
+}
 function compile(selector) {
   return selector.split(',').map(s => s.trim()).map(s => {
-    if (/[\s>+~]/.test(s)) throw Error('selector "' + s + '" (combinators) is not in the Engine.Js browser surface');
-    const parts = s.match(/(^[a-z][\w-]*|\*|#[\w-]+|\.[\w-]+|\[[^\]]+\]|:[\w-]+)/gi) || [];
-    if (parts.join('') !== s) throw Error('selector "' + s + '" is not in the Engine.Js browser surface');
-    return el => parts.every(p => {
-      if (p === '*') return true;
-      if (p[0] === '#') return el.id === p.slice(1);
-      if (p[0] === '.') return el.classList.contains(p.slice(1));
-      if (p[0] === '[') { const [n, v] = p.slice(1, -1).split('='); return v === undefined ? el.hasAttribute(n) : el.getAttribute(n) === v.replace(/^["']|["']$/g, ''); }
-      if (p === ':hover') { const h = el.ownerDocument._hover; if (h) return h(el); el.ownerDocument._notes.add(':hover is always false (no layout, no pointer position over elements)'); return false; }
-      if (p[0] === ':') throw Error('selector ' + p + ' is not in the Engine.Js browser surface');
-      return el.localName === p.toLowerCase();
-    });
+    if (/[+~]/.test(s.replace(/\[[^\]]*\]/g, ''))) throw Error('selector "' + s + '" (sibling combinators) is not in the Engine.Js browser surface');
+    const tokens = s.replace(/\s*>\s*/g, ' > ').split(/\s+/).filter(Boolean);
+    const chain = [];
+    for (let k = 0, comb = null; k < tokens.length; k++) {
+      if (tokens[k] === '>') { if (!chain.length || comb) throw Error('selector "' + s + '" is not in the Engine.Js browser surface'); comb = '>'; continue; }
+      chain.push({test: compound(tokens[k]), comb: chain.length ? (comb || ' ') : null}); comb = null;
+    }
+    if (!chain.length) throw Error('selector "' + s + '" is not in the Engine.Js browser surface');
+    const match = (el, i) => {
+      if (!chain[i].test(el)) return false;
+      if (i === 0) return true;
+      if (chain[i].comb === '>') { const p = el.parentElement; return !!p && match(p, i - 1); }
+      for (let p = el.parentElement; p; p = p.parentElement) if (match(p, i - 1)) return true;
+      return false;
+    };
+    return el => match(el, chain.length - 1);
   });
+}
+
+// element.style: values are kept as own properties (camelCase, custom properties as "--name"), as J4 / J9a read them.
+// setProperty / getPropertyValue / removeProperty (J9b-2, e.g. lil-gui) live on the prototype, so Object.keys sees values only.
+const camelCase = p => p.startsWith('--') ? p : p.replace(/-([a-z])/g, (m, c) => c.toUpperCase());
+class Style {
+  setProperty(name, value) { const k = camelCase(String(name)); if (value === null || value === '') delete this[k]; else this[k] = String(value); }
+  getPropertyValue(name) { return this[camelCase(String(name))] ?? ''; }
+  removeProperty(name) { const k = camelCase(String(name)), v = this[k] ?? ''; delete this[k]; return v; }
 }
 
 export class Element extends Target {
   constructor(doc, tag) {
     super();
     this.ownerDocument = doc; this.localName = tag.toLowerCase(); this.tagName = this.nodeName = tag.toUpperCase();
-    this.nodeType = 1; this._attrs = new Map(); this.childNodes = []; this.parentNode = null; this.style = {};
+    this.nodeType = 1; this._attrs = new Map(); this.childNodes = []; this.parentNode = null; this.style = new Style();
     this.classList = new ClassList(this);
   }
   get id() { return this.getAttribute('id') || ''; } set id(v) { this.setAttribute('id', v); }
@@ -73,6 +101,16 @@ export class Element extends Target {
   get isConnected() { let n = this; while (n.parentNode) n = n.parentNode; return n === this.ownerDocument; }
   getRootNode() { let n = this; while (n.parentNode) n = n.parentNode; return n; }
   contains(n) { for (; n; n = n.parentNode) if (n === this) return true; return false; }
+  // Pointer lock (J9b-2) is not in the surface (the engine window does not capture the OS cursor): the request is named on
+  // the console and fails as a denied lock does in a browser ('pointerlockerror' on the document, a rejected promise).
+  requestPointerLock() {
+    const d = this.ownerDocument;
+    console.error('JS_POINTER_LOCK_UNSUPPORTED: requestPointerLock() (the engine window does not lock the pointer; pointerLockElement stays null)');
+    queueMicrotask(() => d._dispatch(d.makeEvent('pointerlockerror', {}), d));
+    const p = Promise.reject(new DOMException('Pointer lock is not supported by Engine.Js', 'NotSupportedError'));
+    p.catch(() => { });
+    return p;
+  }
   append(...nodes) { for (const n of nodes) this.appendChild(typeof n === 'string' ? new Text(n) : n); }
   appendChild(n) { if (n.parentNode) n.parentNode.removeChild(n); n.parentNode = this; this.childNodes.push(n); return n; }
   insertBefore(n, ref) { if (!ref) return this.appendChild(n); if (n.parentNode) n.parentNode.removeChild(n); n.parentNode = this; this.childNodes.splice(this.childNodes.indexOf(ref), 0, n); return n; }
@@ -209,6 +247,7 @@ class Document extends Target {
     this.documentElement = this.createElement('html'); this.documentElement.parentNode = this; this.childNodes.push(this.documentElement);
     this.head = this.documentElement.appendChild(this.createElement('head'));
     this.body = this.documentElement.appendChild(this.createElement('body'));
+    this.pointerLockElement = null; this.exitPointerLock = () => { };
     this.activeElement = this.body; this.hidden = false; this.visibilityState = 'visible'; this.readyState = 'loading'; this.title = '';
   }
   createElement(tag) { const C = CLASSES[tag.toLowerCase()] || Element; return new C(this, tag); }
@@ -308,7 +347,7 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
   Object.assign(win, {window: win, self: win, document, devicePixelRatio, top: win, parent: win,
     location: {href: u.href, protocol: u.protocol, host: u.host, hostname: u.hostname, port: u.port, pathname: u.pathname, search: u.search, hash: u.hash, origin: u.origin, toString: () => u.href},
     HTMLElement: Element, Element, HTMLCanvasElement: Canvas, HTMLInputElement: Input, HTMLSelectElement: Select, HTMLOptionElement: OptionElement,
-    HTMLImageElement: ImageElement,
+    HTMLImageElement: ImageElement, ImageData,
     Image: function Image(width, height) { const i = document.createElement('img'); if (width !== undefined) i.width = width; if (height !== undefined) i.height = height; return i; },
     Option: function Option(text = '', value, defaultSelected = false, selected = false) {
       const o = document.createElement('option'); if (text !== '') o.textContent = String(text); if (value !== undefined) o.setAttribute('value', value);
