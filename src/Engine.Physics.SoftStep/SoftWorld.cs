@@ -108,13 +108,32 @@ public sealed partial class SoftWorld
             throw new SoftPhysicsException("SOFT_MATERIAL_RANGE", $"body {id}: friction must be 0..10, restitution 0..1 and rolling resistance 0..1.");
     }
 
-    /// <summary>Adds a body at the tick boundary. Ids are unique across bodies and planes.</summary>
-    public void AddBody(SoftBodyDefinition definition, SoftBodyState state)
+    /// <summary>
+    /// Checks a body as <see cref="AddBody"/> would (every code and message the same) without
+    /// adding it. The id must be new among the bodies and planes now.
+    /// </summary>
+    public void CheckBody(SoftBodyDefinition definition, SoftBodyState state)
     {
         uint id = definition.Id;
         if (id == 0) throw new SoftPhysicsException("SOFT_BODY_ID_ZERO", "body id 0 is reserved.");
         if (Find(id) >= 0) throw new SoftPhysicsException("SOFT_BODY_DUPLICATE", $"body id {id} already exists.");
         foreach (var p in planes) if (p.Id == id) throw new SoftPhysicsException("SOFT_BODY_DUPLICATE", $"body id {id} is a plane id.");
+        ValidateBodyValues(definition, state);
+    }
+
+    /// <summary>Adds a body at the tick boundary. Ids are unique across bodies and planes.</summary>
+    public void AddBody(SoftBodyDefinition definition, SoftBodyState state)
+    {
+        CheckBody(definition, state);
+        uint id = definition.Id;
+        SoftVector3 h = definition.HalfExtents;
+        bool sphere = definition.Shape == SoftShapeKind.Sphere;
+        AddChecked(definition, state, id, h, sphere);
+    }
+
+    private void ValidateBodyValues(SoftBodyDefinition definition, SoftBodyState state)
+    {
+        uint id = definition.Id;
         if (definition.Shape is not (SoftShapeKind.Box or SoftShapeKind.Sphere))
             throw new SoftPhysicsException("SOFT_SOLVER_UNSUPPORTED_SHAPE", $"body {id}: shape {(int)definition.Shape} is not supported by SoftStep S1 (box, sphere).");
         SoftVector3 h = definition.HalfExtents;
@@ -139,7 +158,10 @@ public sealed partial class SoftWorld
             throw new SoftPhysicsException("SOFT_VELOCITY_RANGE", $"body {id}: speed above the world limits ({settings.MaxLinearSpeed} m/s, {settings.MaxAngularSpeed} rad/s).");
         if (definition.IsStatic && (state.LinearVelocity.LengthSquared() != 0f || state.AngularVelocity.LengthSquared() != 0f))
             throw new SoftPhysicsException("SOFT_STATIC_VELOCITY", $"body {id}: static bodies have zero velocity.");
+    }
 
+    private void AddChecked(SoftBodyDefinition definition, SoftBodyState state, uint id, SoftVector3 h, bool sphere)
+    {
         var b = bodies;
         b.Reserve(b.Count + 1);
         int i = b.Count;

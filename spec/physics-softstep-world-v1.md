@@ -170,9 +170,10 @@ floor3000fric-flat には §7 の基準を緩めずにそのまま当てる（Q1
 | 設定 | 既定 | 意味 |
 |---|---|---|
 | `SleepEnabled` | true | false で眠りを全て切る（S2 と同じ動き） |
-| `SleepSpeed` | 0.05 m/s | body が「静か」：\|v\| ≤ SleepSpeed かつ \|ω\|·(外接半径) ≤ SleepSpeed |
+| `SleepSpeed` | 0.01 m/s（初め 0.05、下の注） | body が「静か」：\|v\| ≤ SleepSpeed かつ \|ω\|·(外接半径) ≤ SleepSpeed |
 | `SleepTime` | 0.5 s | island の全 body が静かな時間がこれ以上で、island ごと眠る（64 Hz で 32 tick） |
 
+- 注（2026-12-19、測った後の設計の変更）：初めの既定 0.05 m/s（Box2D v3 の既定と同じ）では、tower10 が tick 77、pyramid20 が tick 89 に、まだ 0.02〜0.06 m/s でゆっくり立ち直っている途中で眠り、§10.2 S2 の Q6・Q9 が S2 より悪くなった（tower10 の横ずれ 0.024 m・傾き 0.97°、S2 は 0.00002 m・0°）。SoftStep の柔らかい接触は立ち直りに 3〜5 s かかるため。既定を Box2D v2 の線速度の許容と同じ 0.01 m/s に改めた。§10.2 の基準は変えない。
 - island：tick の終わりに 1 点以上（投機の点を含む）を持つ manifold で結ばれた、動く body の集まり。静的な body と平面は island をつながない。
 - 眠る時：island の全 body の速度・角速度を 0 にし、眠りの印と island の番号（その island の最も小さい body id）を持つ。接触の点と impulse・錨は残す（起きた時の warm start）。
 - 眠った body：狭域・解・積分をしない。広域の順（(min x, id)）には残す。眠った body どうし・眠った body と静的な物の組は、前の tick の接触をそのまま持ち越す。

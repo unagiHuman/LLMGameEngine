@@ -119,7 +119,7 @@ public sealed record SoftWorldSettings
     /// </summary>
     public bool SleepEnabled { get; init; } = true;
     /// <summary>A body is quiet when |v| and |ω| x bounding radius are both at most this, m/s.</summary>
-    public float SleepSpeed { get; init; } = 0.05f;
+    public float SleepSpeed { get; init; } = 0.01f;
     /// <summary>Quiet time before an island sleeps, s (rounded up to whole ticks: 32 at 64 Hz).</summary>
     public float SleepTime { get; init; } = 0.5f;
 }
