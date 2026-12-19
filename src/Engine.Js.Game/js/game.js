@@ -69,11 +69,11 @@ let three = null;
 globalThis.finish = () => JSON.stringify({node: process.version, three, unknown: env ? env.unknown() : [], ext: env ? env.stats() : {},
   canvas: env ? [env.gl.drawingBufferWidth, env.gl.drawingBufferHeight] : null, pageNotes: pg.notes(), title: document.title, errors});
 
-// The entry: the page's scripts as a browser runs them (scripts.js): the import map, then the module scripts (src or
-// inline) in document order. Data blocks are not run; classic scripts stop with JS_GAME_CLASSIC_SCRIPT.
+// The entry: the page's scripts as a browser runs them (scripts.js): the import map, then the classic and module scripts
+// (src or inline) in a browser's order (J21b: classic scripts in the global scope, defer / async). Data blocks are not run.
 const scriptsOfPage = pageScripts(document, cfg.url, 'JS_GAME');
 const entries = scriptsOfPage.entries;
-if (!entries.length) throw Error('JS_GAME_NO_ENTRY: ' + cfg.url + ' has no <script type="module">');
+if (!scriptsOfPage.steps.length) throw Error('JS_GAME_NO_ENTRY: ' + cfg.url + ' has no <script> to run (module or classic)');
 // J18: a page extension (Engine.Js.Offload) may add text to the end of the page's own modules as they load
 // (globalThis.__pageModuleAppend(url, source) -> string or null): the module runs unchanged, then the added lines in its
 // scope.
@@ -88,7 +88,7 @@ if (typeof globalThis.__pageModuleAppend === 'function') {
     },
   });
 }
-try { for (const e of entries) await import(e); }
+try { await scriptsOfPage.run(u => import(u)); }
 catch (e) { throw located(e); }
 
 // Node reports a module's syntax error without its file and line: find them by parsing the page's .js files as
@@ -118,9 +118,10 @@ function located(e) {
 }
 
 // The three.js the page resolved (the same module instance when the page imported 'three'): log its revision.
-// Through the import map when it maps 'three', else Node's node_modules lookup from the first entry.
+// Through the import map when it maps 'three', else Node's node_modules lookup from the first module entry (a page of
+// classic scripts only carries its own copy, if any: not looked up).
 const mappedThree = scriptsOfPage.resolve('three');
-const threeDir = mappedThree?.startsWith('file:') ? (() => {
+const threeDir = !mappedThree && !entries.length ? null : mappedThree?.startsWith('file:') ? (() => {
   for (let d = path.dirname(url.fileURLToPath(mappedThree)); ; d = path.dirname(d)) {
     const p = path.join(d, 'package.json');
     if (fs.existsSync(p) && JSON.parse(fs.readFileSync(p, 'utf8')).name === 'three') return d;

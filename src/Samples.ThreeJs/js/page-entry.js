@@ -93,4 +93,4 @@ if (cfg.reportErrors) {
 }
 if (cfg.preload) await import(url.pathToFileURL(cfg.preload).href);
 if (cfg.entry) await import(url.pathToFileURL(cfg.entry).href);
-else for (const e of pageScripts(document, cfg.url, 'JS_PAGE').entries) await import(e);
+else await pageScripts(document, cfg.url, 'JS_PAGE').run(u => import(u));

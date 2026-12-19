@@ -64,9 +64,14 @@ may work but are unconfirmed. The product prints `[engine] three.js r<REVISION> 
 The page's scripts run as in a browser: `<script type="importmap">` (`imports` and `scopes`) maps specifiers first,
 then `<script type="module">` with `src` or inline runs in document order (relative imports resolve against the page).
 A bare specifier the map does not name still resolves from `node_modules`. Scripts of other types (`x-shader/x-vertex`,
-...) are data blocks and do not run. Classic scripts stop with `JS_GAME_CLASSIC_SCRIPT`; an import map after a module
-script, with `src`, or with broken JSON stops with `JS_GAME_IMPORTMAP_LATE` / `_SRC` / `_INVALID`. So a three.js
-example page (an import map and an inline module) opens unchanged when its files are beside it.
+...) are data blocks and do not run. Classic scripts (no `type`, or a JavaScript type) run in the global scope with
+`document.currentScript` set: those without `defer` / `async` first, in document order; then the deferred list
+(`defer` classic scripts and modules without `async`) in document order; `DOMContentLoaded`; then `async` scripts;
+then window `load`. A classic `src` must be a file beside the page (else `JS_GAME_CLASSIC_SCRIPT_SRC`);
+`document.write` stops with `JS_DOCUMENT_WRITE_UNSUPPORTED` (the page is parsed before its scripts run). An import map
+after a module script, with `src`, or with broken JSON stops with `JS_GAME_IMPORTMAP_LATE` / `_SRC` / `_INVALID`. So
+a three.js example page (an import map and an inline module) or a bundled page (one inline classic script) opens
+unchanged when its files are beside it.
 
 ## libnode
 
@@ -88,7 +93,10 @@ The page's HTML is drawn by the engine UI over the canvas, from a CSS subset; te
   display block / inline / inline-block / flex / none, `hidden`, opacity, visibility, pointer-events, text-align,
   white-space, flex-direction / grow / shrink / basis, gap, align-items, justify-content, overflow (clip), z-index,
   accent-color, `@media` width/height, `var()`. Selectors: tag, #id, .class, [attr], descendant, `>`, `:hover`,
-  `:active`, `:focus`, `:checked`, `:disabled`, `:first-child`, `:last-child`, `:not()`.
+  `:active`, `:focus`, `:checked`, `:disabled`, `:not()`, and the structural ones as `querySelector` has them
+  (`:empty`, `:root`, `:first-child`, `:last-child`, `:only-child`, `:*-of-type`, `:nth-child()` and the other `:nth-*`).
+  Element properties read and write their attributes as in a browser (`title`, `id`, `className`, `hidden`, `lang`,
+  `dir`, `tabIndex`, input `type` / `name` / `disabled`, ...).
 - Pointer over a panel goes to that element (with `:hover`); elsewhere to the canvas. A press and release on the same
   element fires `click`; button, range drag (`input`, then `change`), checkbox / radio, label → control, and select
   (an engine-drawn option list; `input` + `change`) work. The pressed element takes the focus.
