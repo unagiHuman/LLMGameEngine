@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    S5: SoftFastSession, the SoftStep solver (Engine.Physics.SoftStep) on the ECS fast path (Engine.Simulation.Fast):
+    every body is a row of a fast table, the physics is one system of the fast world that writes the pose and velocity
+    columns, and nothing per tick allocates. spec/physics-softstep-world-v1.md section 12. The existing ECS
+    (Engine.Simulation) and SoftRigidSession are not referenced or changed. Float32 rules (SOFT_NUMERIC_RULE) as the two
+    projects it joins.
+  -->
+  <PropertyGroup>
+    <NuGetLockFilePath Condition="'$(PublishAot)' == 'true'">packages.native.lock.json</NuGetLockFilePath>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Engine.Physics.SoftStep/Engine.Physics.SoftStep.csproj" />
+    <ProjectReference Include="../Engine.Simulation.Fast/Engine.Simulation.Fast.csproj" />
+  </ItemGroup>
+  <!-- SDK build (eng/private/sdk-fast-soft.ps1): Engine.Core comes from the SDK's scene-window family, as for SoftStep. -->
+  <PropertyGroup Condition="'$(EngineSdkLibraries)' != ''">
+    <NuGetLockFilePath>packages.sdk-js.lock.json</NuGetLockFilePath>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(EngineSdkLibraries)' != ''">
+    <Reference Include="$(EngineSdkLibraries)/Engine.Core.dll" Private="false" />
+  </ItemGroup>
+  <Import Project="../Engine.Numerics.Deterministic/SoftNumericRules.targets" />
+</Project>

@@ -1,0 +1,64 @@
+using Engine.Js.Ecs.Fast;
+using Engine.Js.Game;
+using Engine.Physics.SoftStep;
+using Engine.Physics.SoftStep.Fast;
+using Engine.Simulation.Fast;
+
+namespace Samples.JsEcs;
+
+/// <summary>Boxes falling onto the floor: SoftStep physics (docs/softstep.md) on the ECS fast path. Every box is a row of
+/// the table "box"; the physics is one system of the world (SoftFastSession) that writes the rows' pose columns, which
+/// FastRenderBridge draws (kind 1 in src/index.js). Run it with <c>--boxes</c> (Program.cs). No allocation per tick.</summary>
+public sealed class Boxes : IDisposable
+{
+    public const int Count = 600;     // boxes in the end; 4 are dropped per tick
+    public const int Threads = 6;     // fast-ECS threads; 1 gives the same bits, only slower
+
+    public SoftFastSession Session { get; }
+    public FastRenderBridge Bridge { get; }
+    private uint next = 1;            // collider ids 1.. (the floor plane is 1000000)
+
+    public Boxes()
+    {
+        var b = new FastWorldBuilder();
+        var t = b.Table("box", Count);
+        var body = SoftFastBodies.Declare(t);   // soft.body, soft.px.. soft.qw, soft.vx.. soft.wz
+        Session = SoftFastSession.Create(b, body, new SoftWorldSettings { Gravity = new(0f, -9.81f, 0f) },
+            [new SoftPlane(1_000_000, SoftVector3.UnitY, 0f, SoftMaterial.Default)], Threads);
+        Bridge = new FastRenderBridge(Session.World, [new FastRenderKind(1, "box", t.Handle, new FastRenderPose(body.PositionX, body.PositionY, body.PositionZ)
+        {
+            OrientationX = body.RotationX, OrientationY = body.RotationY, OrientationZ = body.RotationZ, OrientationW = body.RotationW,
+        })]);
+    }
+
+    /// <summary>One tick: queue up to 4 new boxes (same positions every run: an integer hash, no Random), then step.</summary>
+    public void Step()
+    {
+        for (int i = 0; i < 4 && next <= Count; i++, next++)
+        {
+            uint h = next * 2654435761u;
+            float x = ((h >> 8) % 600) / 100f - 3f, z = ((h >> 18) % 600) / 100f - 3f, angle = (h % 628) / 100f;
+            Session.QueueCreateBody(SoftBodyDefinition.Box(next, new(0.25f, 0.25f, 0.25f), 1f, SoftMaterial.Default),
+                new SoftBodyState(new(x, 6f + (next % 7) * 0.6f, z), SoftQuaternion.FromAxisAngle(new(0.6f, 0.8f, 0f), angle)));
+        }
+        Session.Step();
+    }
+
+    public void Dispose() { Bridge.Dispose(); Session.Dispose(); }
+
+    /// <summary>The game loop of the boxes (Program.cs calls it for <c>--boxes</c>).</summary>
+    public static int Run(string[] args)
+    {
+        using var boxes = new Boxes();
+        return JsGame.Run(args, new JsGameOptions
+        {
+            Title = "JsEcsFastGame",
+            TicksPerSecond = 64,                                                       // SoftWorldSettings.TickRate
+            Setup = ctx => { boxes.Bridge.Rebuild(); ctx.ExposeEcs(boxes.Bridge); },
+            Step = ctx => { boxes.Step(); boxes.Bridge.Snapshot(); },                  // tick thread
+            AfterStep = ctx => boxes.Bridge.Sync(),
+            BeforeFrame = (ctx, alpha) => boxes.Bridge.Write(alpha),
+            StepWorkerAllocatedBytes = () => boxes.Session.World.WorkerAllocatedBytes,
+        });
+    }
+}

@@ -13,6 +13,7 @@
   <ItemGroup>
     <ProjectReference Include="../Engine.Physics.SoftStep.Session/Engine.Physics.SoftStep.Session.csproj" />
     <ProjectReference Include="../Engine.Js.Ecs/Engine.Js.Ecs.csproj" />
+    <ProjectReference Include="../Engine.Physics.SoftStep.Fast/Engine.Physics.SoftStep.Fast.csproj" />
     <Compile Include="../Engine.Physics.SoftStep.Probe/Render.cs" Link="Render.cs" />
   </ItemGroup>
   <!-- S4 P6: NativeAOT links against the locked Windows SDK package, as the probe does. -->

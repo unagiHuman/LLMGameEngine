@@ -6,6 +6,9 @@ using Engine.Js.Ecs.Fast;
 using Engine.Js.Game;
 using Samples.JsEcs;
 
+// --boxes: SoftStep boxes falling onto the floor instead (Boxes.cs: physics on the fast path, docs/softstep.md).
+if (Array.IndexOf(args, "--boxes") >= 0) return Boxes.Run(Array.FindAll(args, a => a != "--boxes"));
+
 using var swarm = new Swarm();
 return JsGame.Run(args, new JsGameOptions
 {

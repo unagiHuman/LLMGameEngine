@@ -236,3 +236,38 @@ floor3000fric-flat には §7 の基準を緩めずにそのまま当てる（Q1
 - 続けて並んだ破棄の命令は `SoftWorld.RemoveBodies` 1 回にまとめる。結果は 1 個ずつ `RemoveBody` したのと同じ（起こす島の集合が同じで、残る body・組の順も同じ）。id の表は追加・削除のたびに sort し直さず、差し込みと詰めで並びを保つ。
 - 姿勢の写し：姿勢の component は session だけが書く（系の Writes と命令は入口で拒否）。そこで session が最後に公開した姿勢の値を collider ごとに持ち、物理の結果と比べて違う行だけを書く（ECS の行を毎 tick 読まない）。読み込んだ直後など手元に値が無い collider は、1 回だけ ECS の行を読む。手元の値は tick を公開した時に更新する。
 - `EcsRenderBridge` 用の差分（`StepChanges`）は変更ごとに `EcsComponent` が要る（`EcsStepChangesResult.ComponentChanges`）。ECS の公開 API を変えないので、この確保は残る（量を記録する）。
+
+## 12. S5：物理の session を速い ECS へつなぐ（2026-12-19。この節の基準は測る前に書く）
+
+作業指示 `plans/physics-softstep-s5-workorder.md`。S4 の E2 の約 9 MB/tick の確保は、古い ECS（`Engine.Simulation`）の `EcsComponent` を姿勢の変更ごとに作る所から来る。そこで SoftStep を速い ECS（`Engine.Simulation.Fast`）の上で動かす `SoftFastSession`（project `Engine.Physics.SoftStep.Fast`）を足す。`SoftRigidSession` と古い ECS は変えない。
+
+### 12.1 つなぎ方
+
+- 体の表：ゲームが宣言する速い ECS の表に `SoftFastBodies.Declare` で列 `soft.*` を足す。行 1 つが体 1 つ。`soft.body`（collider id）は session が行を作る時だけ書く。姿勢（`soft.px/py/pz`、`soft.qx/qy/qz/qw`）と速度（`soft.vx/vy/vz`、`soft.wx/wy/wz`）は物理の system だけが書く。任意の力の列 `soft.fx/fy/fz` はゲームの system が書き、物理が読む。
+- 物理は速い ECS の system 1 つ（名前 `softstep`、ゲームの system の後）として登録する（「1 つの列を書く system は 1 つ」に合う。Fast の step の外から session が列へ写す方式は採らない：写しの書込み口を速い ECS に足すことになり、`Previous()` の補間と tick の全か無かを別に作り直す必要がある）。
+  - Prepare（1 thread）：受け入れた物理の世界を写しへ `CopyStateFrom` し、待っている命令を入れた順に入れ（体を作る、消す、速度、撃力。続く消すは `RemoveBodies` 1 回）、力の列が 0 でない行を行の順に `ApplyForce`、物理を step（worker は `Scheduler`、S4）。
+  - chunk（512 行）：各行の体の姿勢・速度を列へ書く。この tick で消した体の行は値を残す。
+- 速い ECS の step が受け入れられたら、写しが物理の世界になり、命令の順に行を変える：消した体の行を消し、作った体の行を作る（姿勢は tick の後の物理の値、ゲームの列は `QueueCreateBody(...).Set` の値）。
+- 失敗した tick（ゲームの system の例外、非有限の値、物理の誤り）は、速い ECS の古い状態・古い物理の世界・命令の列を残す。
+- 体の表の行は session だけが作る・消す（ゲームが消すと `SOFT_FAST_ROWS`）。
+- 保存：`SOFTFST1`、契約 id `softstep-fast-session/v1 s5 physics-system fifo 2026-12-19` の SHA-256、速い ECS の Save（`ECSFAST1`、宣言の指紋入り）と物理の Save（`PHYSOFT1`）。命令が残っている時は保存しない。Load は同じ宣言の session へ。
+- 決定論：速い ECS の決まり（chunk の大きさ・順は固定）と SoftStep の float32 の決まりを両方守る。session の code も `SOFT_NUMERIC_RULE` の検査を受ける。
+
+### 12.2 E2 相当（測る前に決める）
+
+- S4 の E2（§10.2 S7、`SoftE2`）と同じ数・配置・設定：毎 tick 40 個、同じ hash、同じ Q32.32 の値を `SoftAuthoring.ToSoft` と同じ変換で float へ（確認用に両方で作って比べる道を probe に置く）、35 度の床、y < −4 で消す、540 で全部消す、上限 4,000 個、`Gravity` −5、眠りあり。
+- 見た目の選択（S4 の page の 'select'）は物理に関係しないので、同じ tick（100、150、…、450）に game が表の行を選んで `look` を 2 にする。
+- 速さは S4 と同じく体のある tick 21〜540 の中央値・p95。`step` はゲームの 1 tick（破棄・生成の命令と session の step）。
+
+### 12.3 基準（全て満たして合格。届かなければ値を記録して報告し、基準は緩めない）
+
+| # | 項目 | 基準 |
+|---|---|---|
+| F1 | 速さ | E2 相当を worker 6 個で中央値 15.6 ms 以内。worker 1・6・12 個の中央値・p95・内訳（物理、速い ECS の step、列への写し、行の変更）を、S4 の `SoftRigidSession` の E2 と交互に 2 回ずつ測って記録 |
+| F2 | 確保 | 体のある tick の session の確保（全 thread）が worker 1 個で中央値 0 B。worker 2 個以上で残る物は `JobScheduler.Schedule` の分だけ。ゲームを含めた tick の確保も記録。表・配列が伸びる tick（場面が大きくなる間）は回数と量を書く |
+| F3 | 決定論 | worker 1・2・6・12 個で、600 tick 全ての session の Save の hash が一致。300 tick で Save→新しい session へ Load の後も一致 |
+| F4 | 物理の結果 | 同じ場面で、物理の世界の Save の hash が S4 の session の物理の世界と全 tick 一致（違えば最初の tick と理由） |
+| F5 | NativeAOT | SessionProbe を NativeAOT で build し、E2 相当の hash が CoreCLR と全 tick 一致 |
+| F6 | 全か無か | 失敗した tick（ゲームの system の例外、物理の誤り）の後、tick・速い ECS の Save・物理の Save・命令の数が前と同じ。直した後の tick は失敗が無かった場合と同じ hash |
+| F7 | 既存 | S4 の決定論の 16 場面を少数の構成で回して hash が変わらない。`SoftRigidSession` の E2 の hash が S4 と同じ。js-ecs-fast template の既定の画像が前と同じ。古い ECS・`SoftRigidSession` を変えていない（diff） |
+| F8 | 描画 | `FastRenderBridge` で体の姿勢を渡す。js-ecs-fast template に箱が落ちる最小の例を足し、GPU で 1 枚撮る |

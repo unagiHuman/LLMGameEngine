@@ -81,8 +81,10 @@ public static class SoftAuthoring
     internal static SoftPhysicsException Unsupported(string feature, uint id, string what) =>
         new("SOFT_SOLVER_UNSUPPORTED_" + feature, $"collider {id}: {what} are not supported by SoftStep S3 (box, sphere, static plane, static box). Use MutableRigidSession for it; SoftRigidSession never falls back to the old solver.");
 
-    // ω = R diag(1/I) Rᵀ L with SoftStep's inertia of the converted body (double, then float).
-    private static SoftVector3 AngularVelocity(SoftShapeKind kind, SoftVector3 half, float mass, PhysicsQuaternion q, PhysicsVector3 momentum)
+    /// <summary>ω = R diag(1/I) Rᵀ L with SoftStep's inertia of the converted body (double, then float): the angular
+    /// velocity <see cref="ToSoft(BodyTopologyAddition, SoftMaterial?)"/> gives a body (S5: public, so a game can convert
+    /// raw values without building the author records).</summary>
+    public static SoftVector3 AngularVelocity(SoftShapeKind kind, SoftVector3 half, float mass, PhysicsQuaternion q, PhysicsVector3 momentum)
     {
         double lx = momentum.XRaw / Scale, ly = momentum.YRaw / Scale, lz = momentum.ZRaw / Scale;
         if (lx == 0 && ly == 0 && lz == 0) return default;

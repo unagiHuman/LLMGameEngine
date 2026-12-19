@@ -24,9 +24,18 @@ ground.rotation.x = -Math.PI / 2;
 scene.add(ground);
 
 const ecs = new EcsBridge();
-const particles = ecs.define(0, {instanced: true, geometry: new THREE.IcosahedronGeometry(0.07, 1),
-  material: new THREE.MeshStandardMaterial({color: 0xf0a040, roughness: 0.5})});
-scene.add(particles);
+// Kind 0: the particles of Swarm.cs. Kind 1: the boxes of Boxes.cs (run with --boxes). C# declares one of them.
+let particles = null, boxes = null;
+if (ecs.byKind.has(0)) {
+  particles = ecs.define(0, {instanced: true, geometry: new THREE.IcosahedronGeometry(0.07, 1),
+    material: new THREE.MeshStandardMaterial({color: 0xf0a040, roughness: 0.5})});
+  scene.add(particles);
+}
+if (ecs.byKind.has(1)) {
+  boxes = ecs.define(1, {instanced: true, geometry: new THREE.BoxGeometry(0.5, 0.5, 0.5),
+    material: new THREE.MeshStandardMaterial({color: 0x6aa8e0, roughness: 0.6})});
+  scene.add(boxes);
+}
 
 const info = document.getElementById('info');
 let shown = -1;
@@ -38,9 +47,11 @@ window.addEventListener('resize', () => {
 
 renderer.setAnimationLoop(() => {
   ecs.update();
-  if (particles.count !== shown) {
-    shown = particles.count;
-    info.textContent = `The C# ECS fast path moves ${shown} particles; three.js draws them. Drag to orbit.`;
+  const count = particles ? particles.count : boxes.count;
+  if (count !== shown) {
+    shown = count;
+    info.textContent = particles ? `The C# ECS fast path moves ${shown} particles; three.js draws them. Drag to orbit.`
+      : `SoftStep drops ${shown} boxes on the C# ECS fast path; three.js draws them. Drag to orbit.`;
   }
   controls.update();
   renderer.render(scene, camera);

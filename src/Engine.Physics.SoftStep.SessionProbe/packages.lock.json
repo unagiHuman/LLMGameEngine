@@ -45,6 +45,13 @@
           "Engine.Numerics.Deterministic": "[1.0.0, )"
         }
       },
+      "engine.physics.softstep.fast": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Physics.SoftStep": "[1.0.0, )",
+          "Engine.Simulation.Fast": "[1.0.0, )"
+        }
+      },
       "engine.physics.softstep.session": {
         "type": "Project",
         "dependencies": {
@@ -57,6 +64,12 @@
         "dependencies": {
           "Engine.Contracts": "[1.0.0, )",
           "Engine.Core": "[1.0.0, )"
+        }
+      },
+      "engine.simulation.fast": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Numerics.Deterministic": "[1.0.0, )"
         }
       }
     },

@@ -8,7 +8,8 @@
   "saveMigration": "none",
   "sourceFiles": [
     "Program.cs.template",
-    "Swarm.cs.template"
+    "Swarm.cs.template",
+    "Boxes.cs.template"
   ],
   "contentFiles": [
     "src/index.html",
@@ -22,7 +23,8 @@
     "Engine.Numerics.Deterministic",
     "Engine.Simulation.Fast",
     "Engine.Js.Ecs.Fast",
-    "Engine.Physics.SoftStep"
+    "Engine.Physics.SoftStep",
+    "Engine.Physics.SoftStep.Fast"
   ],
   "shaderFiles": []
 }
