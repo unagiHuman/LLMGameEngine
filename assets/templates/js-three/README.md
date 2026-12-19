@@ -2,7 +2,8 @@
 
 A three.js page on the engine. Edit `src/index.html` and `src/index.js` as for a browser: `import * as THREE from 'three'`
 and `three/addons/...` resolve from `node_modules` (the SDK's three.js r174 unless this folder has its own
-`node_modules/three`). `Program.cs` only starts the engine.
+`node_modules/three`). `Program.cs` only starts the engine. Physics: `import * as CANNON from 'cannon-es'` gives the engine's
+SoftStep physics in cannon-es spelling (no package needed; `docs/js-backend.md`).
 
 ```powershell
 & "$sdk/dev-game.ps1" start                      # build once, open the window; saving src/*.js or *.html reloads the page

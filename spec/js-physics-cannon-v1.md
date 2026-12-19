@@ -1,0 +1,78 @@
+# JS ゲームの物理：cannon-es の形で SoftStep を使う（J24・v1）
+
+作業指示：[plans/js-physics-j24-workorder.md](../plans/js-physics-j24-workorder.md)。結果：`artifacts/js-physics/report.md`。
+
+## 形
+
+- page は `import * as CANNON from 'cannon-es'` と書く（`'engine/physics'` でも同じ）。engine が自分の module（`src/Engine.Js.Physics/js/cannon-es.js`）を出す。
+  - import map が `cannon-es` を http(s)（CDN）へ向けていても、engine の module を出す。engine は network を使わない。
+  - import map が game の中の file へ向けていれば、その file を読む（library を自分で持つ game）。
+  - 起動の log：`[engine] 'cannon-es' -> engine physics (SoftStep, cannon-es shaped; spec js-physics-cannon-v1)`。page からは `CANNON.ENGINE_PHYSICS === 'softstep'`。
+- 綴りと意味は cannon-es（0.20 系の公開 API）に合わせる。cannon-es の code は写していない（作業指示の禁止事項）。本物との数値の比較は未実施（下）。
+- 計算は `world.step()` の中で、page の thread から同期で呼ぶ SoftStep（`SoftWorld`）。SoftStep の並列部分は engine の worker（`JobScheduler`、`--physics-threads N`、既定は min(6, 論理 CPU − 1)、1 なら worker なし）。
+- C# と page は配列を共有する（`JSValue.CreateExternalArrayBuffer`、写しなし）：体ごとの状態（位置・回転・速度・角速度・眠り、float32）、前の tick の状態、命令と引数（float64）、接触の始まり・終わり。page の `Body` は普通の `Vec3`／`Quaternion` を持ち、step の後に値を写す。page が書き換えた値は、次の step の前に共有の状態と比べて見つけ、命令にして送る。
+- SDK：`build/js.props` が全ての JS game（js-three・js-ecs・js-ecs-fast）に `Engine.Js.Physics`・`Engine.Physics.SoftStep`・`Engine.Numerics.Deterministic` を参照させ、`build/JsPhysics.g.cs`（module initializer で `JsPhysics.Enable()`）を compile に足す。`<EnginePhysics>false</EnginePhysics>` で外す。import しない page は何も変わらない（module の hook が 1 つ増えるだけ）。
+- `--stats`／`--capture` の要約に `physics`（world ごとの体の数、tick 数、step と橋渡しの時間、tick の確保、事象の数、起きている体、hash）。
+
+## 数値の規則（float64 と float32 の境）
+
+- page の値は JS の数（float64）。SoftStep は float32 で、機械と thread 数によらず同じ bit を出す（[SoftStep](../eng/binary-sdk/docs/softstep.md)）。
+- page から C# へ：全ての値は C# の `(float)double`（最近接偶数への丸め）で float32 にする。回転は page で正規化（float64）してから送る。
+- C# から page へ：step の後の状態は float32 の値（double で正確に表せる）。`body.position` などはその値になる。
+- 変化の検出は「page の値 ≠ 共有の float32 の値」。step の後に page が何も書かなければ、命令は出ない。page が書いた値は送った後、丸めた float32 の値に置き換わる。
+- 減衰（`linearDamping`・`angularDamping`）は cannon-es と同じ `v *= (1 − d)^dt` を、`Math.fround(Math.pow(1 − d, dt))` の係数として tick ごとに掛ける（V8 の `Math.pow`）。
+- 同じ入力（同じ page、同じ tick 数、同じ入力の順）なら、同じ hash（`CANNON.engineInfo(world).hash`、体ごとに 14 個の float の FNV-1a）になる。`--capture`／`--self-test` では `fixedStep()` が呼ぶたびに 1 step 進む（実時間の積算はしない）。
+- page 自身の計算（`Vec3`、`Quaternion` の演算）は float64 のまま。SoftStep の決定性の規則は page の JS には掛からない。
+
+## 使える物
+
+- `World`：`gravity`（step の間に変えてよい）、`allowSleep`、`step(dt, timeSinceLastCalled, maxSubSteps)`（積算と補間 `interpolatedPosition`／`interpolatedQuaternion`）、`fixedStep(dt, maxSubSteps)`、`addBody`／`removeBody`（step の event の中でもよい）、`getBodyById`、`addContactMaterial`／`removeContactMaterial`／`getContactMaterial`、`defaultContactMaterial`、`raycastClosest`／`raycastAny`／`raycastAll`／`rayTest`、`clearForces`、`time`・`stepnumber`・`hasActiveBodies`、event `preStep`・`postStep`・`addBody`・`removeBody`・`beginContact`・`endContact`・`beginShapeContact`・`endShapeContact`。
+- `Body`：`mass`（0 で STATIC）、`type`（DYNAMIC・STATIC）、`position`・`quaternion`・`velocity`・`angularVelocity` の読み書き、`material`、`linearDamping`・`angularDamping`、`fixedRotation`（`angularFactor` (0,0,0) も同じ）、`allowSleep`・`sleepSpeedLimit`・`sleepTimeLimit`・`sleepState`・`wakeUp()`、`applyForce`・`applyLocalForce`・`applyTorque`・`applyImpulse`・`applyLocalImpulse`、`pointToWorldFrame` など座標の変換、`getVelocityAtWorldPoint`、`updateMassProperties`、`aabb`／`updateAABB`、`preStep`／`postStep`、event `collide`（`{body, contact}`、`contact.getImpactVelocityAlongNormal()`・`ni`・`ri`・`rj`）・`sleep`・`wakeup`。
+- 形：`Box(halfExtents)`（0.005〜100 m）、`Sphere(radius)`（0.01〜100 m）、`Plane`（静的な体だけ、local の +Z が法線）。
+- `Material`（`friction`・`restitution`、既定 −1）、`ContactMaterial`（`friction`・`restitution`）。組の値の決め方は cannon-es と同じ：両方の material に値（0 以上）があればその積、無ければ 2 つの `ContactMaterial`、それも無ければ `world.defaultContactMaterial`（friction 0.3、restitution 0）。値を後から変えてもよい（次の step から）。
+- 数学：`Vec3`、`Quaternion`（`setFromEuler` は 6 つの順、`toEuler` は YZX）、`Mat3`（最小限）、`AABB`。`Ray`／`RaycastResult`、`RAY_MODES`、`BODY_TYPES`、`BODY_SLEEP_STATES`、`SHAPE_TYPES`、`EventTarget`。
+- `NaiveBroadphase`・`SAPBroadphase`・`GridBroadphase`・`GSSolver`・`SplitSolver` は作れるが何もしない（下の違い 9）。
+- engine だけの物：`CANNON.engineInfo(world)` → `{hash, stepMs, threads, describe}`。
+
+## 止まる所（`JS_PHYSICS_UNSUPPORTED_<名前>: ...`、使った所で例外）
+
+| 名前 | 何 |
+|---|---|
+| `KINEMATIC` | `Body.KINEMATIC`（SoftStep は動的と静的だけ） |
+| `CYLINDER`・`CONVEX_POLYHEDRON`・`TRIMESH`・`HEIGHTFIELD`・`PARTICLE`・`SHAPE` | 箱・球・平面以外の形（constructor で止まる） |
+| `COMPOUND`・`SHAPE_OFFSET` | 1 つの体に 2 つ目の形、形の offset・向き |
+| `DYNAMIC_PLANE`・`NO_SHAPE` | 質量のある平面、形の無い体（step の時） |
+| `CONSTRAINT`・`POINT_TO_POINT_CONSTRAINT`・`LOCK_CONSTRAINT`・`HINGE_CONSTRAINT`・`DISTANCE_CONSTRAINT`・`CONE_TWIST_CONSTRAINT`・`SPRING` | 拘束・ばね（`world.addConstraint` も） |
+| `RAYCAST_VEHICLE`・`RIGID_VEHICLE`・`WHEEL_INFO`・`SPH_SYSTEM` | 乗り物・流体 |
+| `TRIGGER`・`COLLISION_RESPONSE`・`COLLISION_FILTER` | `isTrigger`、`collisionResponse = false`、`collisionFilterGroup/Mask` を既定から変えた体（ray の filter は使える） |
+| `LINEAR_FACTOR`・`ANGULAR_FACTOR` | (1,1,1) 以外の linearFactor、(1,1,1)・(0,0,0) 以外の angularFactor |
+| `BODY_SLEEP`・`BODY_INTEGRATE` | `body.sleep()`（島ごとに自分で眠る）、`body.integrate()` |
+| `TIME_STEP`・`TIME_STEP_CHANGE`・`ALLOW_SLEEP_CHANGE` | 1/n 秒（n = 1〜1024）でない固定の時間、最初の step の後の固定の時間・`allowSleep` の変更 |
+| `MATERIAL_COUNT` | 1 つの world に 64 個以上の material |
+| `EULER_ORDER` | `toEuler` の YZX 以外 |
+| `EQUATION`・`FRICTION_EQUATION`・`NARROWPHASE`・`COLLISION_MATRIX`・`POOL`・`TRANSFORM` ほか | cannon-es の内部の部品 |
+
+SoftStep 自身の範囲外の値（大きすぎる箱、無限大など）は SoftStep の符号（`SOFT_SHAPE_RANGE` など）で止まる。
+`JS_PHYSICS_NOT_ENABLED`：C# 側で `JsPhysics.Enable()` していない game（SDK の game は js.props がする）。
+
+## 黙って違う所
+
+1. **解き方が違う。** SoftStep は Box2D v3 の形の soft step（4 substep）。cannon-es の Gauss-Seidel と同じ場面でも軌跡は違う。`solver.iterations`、`contactEquationStiffness`・`Relaxation`、`frictionEquation*` は使わない。
+2. **tick の速さは最初の step で決まる。** `round(1/dt)` Hz。`step(delta)`（第 2 引数なし）で毎回違う時間を渡すと、その時間を積算して固定の tick で進める（最初に一度 `JS_PHYSICS_VARIABLE_STEP` の警告）。
+3. **眠りは島ごと。** 速さの閾値と時間は world に 1 つ（最初の動的な体の `sleepSpeedLimit`・`sleepTimeLimit`、既定 0.1 m/s・1 s）。`sleepy` の event は出ない。`allowSleep = false` の体は毎 tick 起こす（その体の島も起きたまま）。
+4. **減衰は SoftStep の step の前に速度へ掛ける**（cannon-es は積分の中）。差は 1 tick 分の順序だけ。
+5. **接触の始まり・終わりは「法線の力が正の点がある組」**で決める（cannon-es は narrowphase の重なり）。静かに載っているだけの組は、ある tick に力が 0 になると終わり・始まりが出ることがある。`collide` は始まりの tick に 1 回（両方の体に）。順は組の id の順で、毎回同じ。
+6. **`contact` は始まりの時の 1 点**（法線は bi→bj、点は解いた manifold の最初の点、衝突速度は step の前の速度）。`world.contacts`・`frictionEquations` は空。
+7. **ray は全ての体と平面を調べる**（broadphase なし）。形の中から出る ray は当たらない。平面は表からだけ。`ANY` も最も近い当たりを返す。`hitFaceIndex` は −1。
+8. **静的な体を動かすと瞬間移動**（触れていた体に速度は伝わらない、触れていた島は起きる）。cannon-es の静的な体の移動と同じだが、内部では体を作り直す。
+9. **broadphase・solver の object は飾り。** 設定しても何も変わらない。
+10. **体の型・質量・形・material を変えると、内部で体を作り直す。** 接触は切れ、次の tick に始まりがもう一度出ることがある。
+11. **慣性は SoftStep が形と質量から計算する。** `body.inertia`・`invInertia` は page での表示用で、書き換えても効かない。
+12. **重力の変更は眠っている体を起こさない。**
+13. **friction は 0〜10、restitution は 0〜1 に丸める。**
+14. **`Quaternion.vmult` などの計算は float64 だが、step の後の値は float32**（上の数値の規則）。
+15. **本物の cannon-es との数値の比較は未実施**（手元に無く、download は承認が要るため）。上の違いは仕様から書いた物で、測った物ではない。
+
+## 確かめた事
+
+`artifacts/js-physics/report.md`。
