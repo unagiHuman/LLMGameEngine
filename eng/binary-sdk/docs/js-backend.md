@@ -61,8 +61,12 @@ The SDK carries three.js r174 (`js/three/r174`, MIT, with its LICENSE and SHA256
 `node_modules/three` unless the game folder has its own `node_modules/three/package.json`; then the game's whole
 `node_modules` is copied and used (Node's resolver, `three/addons/*` included). Only r174 is checked; other versions
 may work but are unconfirmed. The product prints `[engine] three.js r<REVISION> (<version>) from <path>` at start.
-Only `<script type="module" src>` runs; import maps, inline modules and classic scripts stop with
-`JS_GAME_IMPORTMAP` / `JS_GAME_INLINE_MODULE` / `JS_GAME_CLASSIC_SCRIPT`.
+The page's scripts run as in a browser: `<script type="importmap">` (`imports` and `scopes`) maps specifiers first,
+then `<script type="module">` with `src` or inline runs in document order (relative imports resolve against the page).
+A bare specifier the map does not name still resolves from `node_modules`. Scripts of other types (`x-shader/x-vertex`,
+...) are data blocks and do not run. Classic scripts stop with `JS_GAME_CLASSIC_SCRIPT`; an import map after a module
+script, with `src`, or with broken JSON stops with `JS_GAME_IMPORTMAP_LATE` / `_SRC` / `_INVALID`. So a three.js
+example page (an import map and an inline module) opens unchanged when its files are beside it.
 
 ## libnode
 
@@ -114,9 +118,13 @@ WebGL2 (three.js r174's use, multisampled renderbuffers, blit resolve).
   `strokeText` (with `maxWidth`), `measureText`, `textAlign`, `textBaseline`. Fonts are the Windows fonts found by family
   name; the generic families map as Chrome (Japanese) maps them on Windows 11 (sans-serif → Noto Sans JP, serif → Noto
   Serif JP, monospace → MS Gothic, system-ui → Yu Gothic UI). A family Windows lacks uses the sans-serif font and is
-  named once: `JS_FONT_FALLBACK <name>`. 2D canvases, `<img>` and ImageBitmaps upload as textures.
-Stops with a named diagnostic: Canvas 2D outside the subset (`drawImage`, `getImageData`, gradients, patterns, shadows,
-dashes), compound selectors in `querySelector`, a second WebGL2 canvas, video, other `blitFramebuffer` forms, Web Audio,
+  named once: `JS_FONT_FALLBACK <name>`. `drawImage` (2D canvas, `<img>`, ImageBitmap; scale and move only),
+  `getImageData` / `putImageData` / `createImageData`. 2D canvases, `<img>` and ImageBitmaps upload as textures.
+- `querySelector(All)`: tag, #id, .class, [attr], descendant and `>` combinators, comma lists.
+  `element.style.setProperty` / `getPropertyValue` / `removeProperty` keep values (lil-gui works unchanged).
+Stops with a named diagnostic: Canvas 2D outside the subset (gradients, patterns, shadows, dashes, `drawImage` under a
+rotation), sibling combinators (`+`, `~`) in `querySelector`, `requestPointerLock()` (`JS_POINTER_LOCK_UNSUPPORTED`, a
+`pointerlockerror` event and a rejected promise; first-person mouse look needs another control), a second WebGL2 canvas, video, other `blitFramebuffer` forms, Web Audio,
 workers, wasm loaders.
 Silently different (full list: engine spec `js-backend-browser-surface-v1.md`): the visible HTML above, no
 `mouseover` / `mouseenter` family, Canvas 2D antialiasing differs (text edges are thinner than Chrome's hinted glyphs; no
