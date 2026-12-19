@@ -1,15 +1,16 @@
 # J14b: the ECS fast path and SoftStep in the binary SDK (template js-ecs-fast).
-# Five assemblies beside the JS family's in lib/js/{coreclr,nativeaot} (their IL is the same for both runtimes):
+# Six assemblies beside the JS family's in lib/js/{coreclr,nativeaot} (their IL is the same for both runtimes):
 #   Engine.Numerics.Deterministic  SoftMath and the float32 rules shared by the two below
 #   Engine.Simulation.Fast         the ECS fast path (FastWorld)
 #   Engine.Js.Ecs.Fast             FastRenderBridge and JsGameContext.ExposeEcs(FastRenderBridge)
 #   Engine.Physics.SoftStep        the SoftStep rigid-body solver (SoftWorld)
 #   Engine.Physics.SoftStep.Session  SoftRigidSession: SoftStep behind EcsWorld (S3; uses the scene-window Engine.Simulation,
 #                                  Engine.Physics and Engine.Physics.Session that js.props already references)
+#   Engine.Physics.SoftStep.Fast   SoftFastSession: SoftStep as a system of a FastWorld (S5)
 # Only build/ecs-fast.props (profile js-ecs-fast-v1) references them. build/js.props (js-three, js-ecs) and every other
 # family are unchanged, so games of other templates never reference them. The float32 rule check (SOFT_NUMERIC_RULE,
 # build/SoftNumericRules.targets) is opt-in for game code: <EngineNumericRules>true</EngineNumericRules>.
-$script:SdkFastSoftAssemblies=@('Engine.Numerics.Deterministic','Engine.Simulation.Fast','Engine.Js.Ecs.Fast','Engine.Physics.SoftStep','Engine.Physics.SoftStep.Session')
+$script:SdkFastSoftAssemblies=@('Engine.Numerics.Deterministic','Engine.Simulation.Fast','Engine.Js.Ecs.Fast','Engine.Physics.SoftStep','Engine.Physics.SoftStep.Session','Engine.Physics.SoftStep.Fast')
 # J18: Engine.Js.Offload (converted TypeScript methods on the Fast ECS) sits beside them; build/js.props references it,
 # with Engine.Simulation.Fast and Engine.Numerics.Deterministic, only for a game that has an offload folder.
 $script:SdkOffloadAssemblies=@('Engine.Js.Offload')
@@ -20,7 +21,7 @@ function Export-SdkFastSoftPayload([string]$Dotnet){
     Assert-EngineBuildDirectory $artifacts $taskRoot
     $bin=Join-Path $artifacts 'bin'
     if(Test-Path -LiteralPath $bin){Remove-Item -LiteralPath $bin -Recurse -Force}
-    foreach($project in 'Engine.Js.Ecs.Fast','Engine.Physics.SoftStep','Engine.Physics.SoftStep.Session','Engine.Js.Offload'){
+    foreach($project in 'Engine.Js.Ecs.Fast','Engine.Physics.SoftStep','Engine.Physics.SoftStep.Session','Engine.Physics.SoftStep.Fast','Engine.Js.Offload'){
         $log=Join-Path $taskEvidence "fast-soft-$project.log"
         & $Dotnet build (Join-Path $taskRoot "src/$project/$project.csproj") -c Release -r win-x64 -nologo -v:q -m:1 -nr:false `
             "-p:EngineSdkLibraries=$shared" '-p:UseArtifactsOutput=true' "-p:ArtifactsPath=$artifacts" '-p:RestoreLockedMode=true' `
@@ -33,6 +34,7 @@ function Export-SdkFastSoftPayload([string]$Dotnet){
         'Engine.Js.Ecs.Fast'=(Join-Path $bin 'Engine.Js.Ecs.Fast/release_win-x64')
         'Engine.Physics.SoftStep'=(Join-Path $bin 'Engine.Physics.SoftStep/release_win-x64')
         'Engine.Physics.SoftStep.Session'=(Join-Path $bin 'Engine.Physics.SoftStep.Session/release_win-x64')
+        'Engine.Physics.SoftStep.Fast'=(Join-Path $bin 'Engine.Physics.SoftStep.Fast/release_win-x64')
         'Engine.Js.Offload'=(Join-Path $bin 'Engine.Js.Offload/release_win-x64')
     }
     foreach($runtime in 'coreclr','nativeaot'){

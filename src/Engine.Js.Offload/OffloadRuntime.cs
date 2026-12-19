@@ -70,6 +70,9 @@ public static class OffloadRuntime
     {
         private readonly List<OffloadMethod> active = [];
         private string? verifyOut, scanOut;
+        // jobs zero-alloc: managed bytes per converted call (the calling thread plus the offload pool's workers), for --stats.
+        private long[] callAlloc = [], callAllocMax = [];
+        private int[] callCount = [], callAllocating = [];
 
         public void Setup(JsPageExtensionContext context)
         {
@@ -133,10 +136,19 @@ public static class OffloadRuntime
             if (active.Count > 0)
                 Console.WriteLine($"JS_OFFLOAD {(verifyOut != null ? "verify" : "on")}: {string.Join(", ", active.Select(a => a.Key))} (C#, {Pool.Threads} threads)");
             foreach (var n in notes) Console.WriteLine("JS_OFFLOAD " + n);
+            callAlloc = new long[active.Count]; callAllocMax = new long[active.Count];
+            callCount = new int[active.Count]; callAllocating = new int[active.Count];
             var native = JSValue.CreateFunction("offloadCall", a =>
             {
-                var method = active[a[0].GetValueInt32()];
-                return method.Call(new OffloadCall(a[2], a[3], a[1].GetValueInt32(), JSValue.Global["__offload"]["modules"]));
+                int index = a[0].GetValueInt32();
+                var method = active[index];
+                long m0 = GC.GetAllocatedBytesForCurrentThread(), w0 = pool?.WorkerAllocatedBytes ?? 0;
+                var result = method.Call(new OffloadCall(a[2], a[3], a[1].GetValueInt32(), JSValue.Global["__offload"]["modules"]));
+                long bytes = GC.GetAllocatedBytesForCurrentThread() - m0 + (pool?.WorkerAllocatedBytes ?? 0) - w0;
+                callAlloc[index] += bytes; callCount[index]++;
+                if (bytes != 0) callAllocating[index]++;
+                if (bytes > callAllocMax[index]) callAllocMax[index] = bytes;
+                return result;
             });
             var install = context.Global.CallMethod("eval", Script());
             install.Call(JSValue.Undefined, native, config.ToJsonString());
@@ -149,6 +161,11 @@ public static class OffloadRuntime
             string json = (string)off.CallMethod("finish").CoerceToString();
             var node = JsonNode.Parse(json)!.AsObject();
             node["threads"] = Pool.Threads;
+            var alloc = new JsonArray();
+            for (int i = 0; i < callCount.Length; i++)
+                alloc.Add((JsonNode?)new JsonObject { ["key"] = active[i].Key, ["calls"] = callCount[i], ["bytes"] = callAlloc[i],
+                    ["callsThatAllocated"] = callAllocating[i], ["maxBytesPerCall"] = callAllocMax[i] });
+            node["callAllocation"] = alloc;
             if (OffloadLoop.Profile)
             {
                 var loops = new JsonArray();

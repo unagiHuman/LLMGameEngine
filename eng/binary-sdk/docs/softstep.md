@@ -10,6 +10,9 @@ In the SDK it is referenced by games of the `js-ecs-fast` template (`build/ecs-f
 reference it. Use it directly (`SoftWorld`: your code reads poses and draws them) or behind the ECS with
 `SoftRigidSession` (`Engine.Physics.SoftStep.Session`, [below](#softrigidsession-softstep-behind-the-ecs)): bodies are
 `EcsWorld` entities with the same binding and pose components as `MutableRigidSession`, so `EcsRenderBridge` draws them.
+For many bodies on [the ECS fast path](ecs-fast.md), `SoftFastSession` (`Engine.Physics.SoftStep.Fast`,
+[below](#softfastsession-softstep-as-a-system-of-a-fastworld)) makes each body a row of a `FastWorld` table and runs
+the physics as one system of that world, with no allocation per tick.
 
 ## Minimal example: drop a box and read its position
 
@@ -154,6 +157,67 @@ SoftRigidSession again = SoftRigidSession.Load(session.Save());  // SOFTSES1: co
 - `Save()` (no queued commands, else `SOFT_SESSION_PENDING`) writes `SOFTSES1`, the contract hash, the ECS save and the
   SoftStep save; `SoftRigidSession.Load(bytes)` checks that every binding names a body.
 
+## SoftFastSession: SoftStep as a system of a FastWorld
+
+`Engine.Physics.SoftStep.Fast.SoftFastSession` connects SoftStep to [the ECS fast path](ecs-fast.md). Each body is a
+row of one table; the physics is the system `softstep` of that world (declared after your systems). It writes the
+row's pose and velocity columns every tick, so `FastRenderBridge` draws the bodies like any other rows and
+`Previous()` gives the pose of the tick before. Your systems read those columns and may write force columns; other
+commands are queued.
+
+```csharp
+using Engine.Js.Ecs.Fast;
+using Engine.Physics.SoftStep;
+using Engine.Physics.SoftStep.Fast;
+using Engine.Simulation.Fast;
+
+var b = new FastWorldBuilder();
+var t = b.Table("box", 4096);                              // capacity = the most bodies at once
+var body = SoftFastBodies.Declare(t);                      // soft.body, soft.px.. soft.qw, soft.vx.. soft.wz (forces: true adds soft.fx/fy/fz)
+var look = t.Int("look");                                  // your own columns, systems, other tables
+var session = SoftFastSession.Create(b, body, new SoftWorldSettings(),
+    [new SoftPlane(1_000_000, SoftVector3.UnitY, 0f, SoftMaterial.Default)], threads: 6);
+
+session.QueueCreateBody(SoftBodyDefinition.Box(1, new(0.25f, 0.25f, 0.25f), 1f, SoftMaterial.Default),
+    SoftBodyState.At(new(0f, 3f, 0f))).Set(look, 2);       // the row is made at the next Step, with look = 2
+for (int k = 0; k < 128; k++) session.Step();              // 2 s at 64 Hz
+FastEntity e = session.EntityOf(1);
+float y = session.World.Get(e, body.PositionY);            // about 0.25: on the floor
+var bridge = new FastRenderBridge(session.World, [new FastRenderKind(1, "box", t.Handle, new FastRenderPose(body.PositionX, body.PositionY, body.PositionZ)
+    { OrientationX = body.RotationX, OrientationY = body.RotationY, OrientationZ = body.RotationZ, OrientationW = body.RotationW })]);
+```
+
+The `js-ecs-fast` template has the whole loop in `Boxes.cs` (the product's `--boxes`: 600 boxes, 6 threads).
+
+- One tick (`Step`): the commands in queue order (`QueueCreateBody`, `QueueDestroy`, `QueueSetVelocity`,
+  `QueueImpulse`, `QueueWake`), the forces of the rows whose force column is not zero (row order, `ApplyForce` for this tick
+  only), the physics tick (with `Scheduler` workers if set), then the rows: destroyed bodies lose their row, created
+  bodies get one (their game values from `SoftFastCreation.Set`). Rows are made and removed only by the session; a
+  game system may not write `soft.body` or the pose and velocity columns (`SOFT_FAST_COLUMN_OWNED`), and a row that the
+  game destroys itself stops the next `Step` with `SOFT_FAST_ROWS`. Between ticks, `World.Set` on your own columns is
+  fine.
+- A tick is all or nothing: when a game system or the physics fails, the fast world, the physics world, the tick and
+  the queue stay as they were (the same commands can be stepped again, or `ClearPending()`). Codes:
+  `SOFT_FAST_TABLE_FULL` (more bodies than the table's capacity), `SOFT_VELOCITY_RANGE` and the other `SOFT_*` codes
+  of the physics, `ECS_FAST_SYSTEM_FAILED` for your systems.
+- The same bits on every fast-ECS thread count and physics worker count, CoreCLR and NativeAOT; the physics is the same
+  as `SoftRigidSession` and `SoftWorld` given the same commands.
+- `Save()` (no queued commands) writes `SOFTFST1`, the contract hash, the fast world's save (`ECSFAST1`) and the
+  physics save; `Load(bytes)` into a session built from the same declaration continues with the same bits, and checks
+  everything (declaration, tick, one row per body) before it changes anything.
+- Allocation: none per tick once the physics arrays have grown to the largest contact count (the first seconds of a
+  growing pile; the physics keeps them), and 1 to 2 KB per tick with physics workers (`JobScheduler`, 6 to 12 threads).
+- Reading: `Tick`, `BodyCount`, `AwakeBodyCount`, `PendingCount`, `EntityOf(colliderId)`, `GetColliderId`,
+  `GetPose`, `GetVelocity` (the same values as the row's columns), `GetSleepState`, `World`, `Physics` (the live world:
+  read only), `LastPhysicsStatistics`, `LastTimings` (copy, commands, physics, fast step, columns, rows).
+- `AllocateColliderIds(n)` returns the smallest ids not used by a body, a plane or a queued creation (the rule of
+  `SoftRigidSession`). Static bodies (`SoftBodyDefinition.StaticBox`) get a row like dynamic ones; velocity, impulse and
+  wake commands on them stop with `SOFT_BODY_STATIC`.
+- Compared with `SoftRigidSession`: gameplay data are columns and other tables of the same `FastWorld` (no components
+  added or removed at run time), there is no conversion of the old author types (`BodyTopologyAddition`,
+  `MutableRigidBodyCreation`, `RigidPlane`), and joints, meshes, kinematic bodies and the other unsupported features
+  have no entry point at all.
+
 ## Diagnostics (`SoftPhysicsException.Code`)
 
 `SOFT_BODY_ID_ZERO`, `SOFT_BODY_DUPLICATE`, `SOFT_BODY_UNKNOWN`, `SOFT_BODY_STATIC` (impulse on a static body),
@@ -163,4 +227,6 @@ restitution 0–1, rolling resistance 0–1), `SOFT_ROTATION_NOT_UNIT`, `SOFT_PO
 `SOFT_INTERNAL_NONFINITE`, and the Save codes above. `SoftRigidSession` adds the `SOFT_SOLVER_UNSUPPORTED_*` codes
 above, `SOFT_SESSION_PROTECTED_COMPONENT`, `SOFT_SESSION_NOT_BODY`, `SOFT_SESSION_DESTROY_TWICE`,
 `SOFT_SESSION_PENDING`, `SOFT_SESSION_PENDING_COUNT`, `SOFT_SESSION_SYSTEM_STRUCTURE`, `SOFT_SESSION_REENTRANT`,
-`SOFT_SESSION_BINDINGS` and `SOFT_SESSION_SAVE_MAGIC`.
+`SOFT_SESSION_BINDINGS` and `SOFT_SESSION_SAVE_MAGIC`. `SoftFastSession` adds `SOFT_FAST_COLUMN_OWNED`,
+`SOFT_FAST_COLUMN_TABLE`, `SOFT_FAST_COLUMN_RANGE`, `SOFT_FAST_CREATE_VALUE`, `SOFT_FAST_ENTITY`, `SOFT_FAST_ROWS` and
+`SOFT_FAST_TABLE_FULL`.

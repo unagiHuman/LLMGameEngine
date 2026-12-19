@@ -93,6 +93,7 @@ public sealed partial class SoftWorld
             Array.Resize(ref workerCandidates, workers);
             for (int i = old; i < workers; i++) workerCandidates[i] = new SoftCandidateList();
         }
+        if (workers > 1) for (int i = 0; i < workers; i++) workerCandidates[i].GrowTo = mergedCount + mergedCount / 4;   // capacity only: room for the pair count to rise
         claim = 0; barrierArrived = 0; barrierPhase = 0; abortTick = false; workerFailure = null;
         if (workers == 1) { TickProgram(0); return; }
         if (graph is null || !ReferenceEquals(graphScheduler, scheduler))
@@ -107,7 +108,7 @@ public sealed partial class SoftWorld
             graph = g;
             graphScheduler = scheduler;
         }
-        scheduler!.Schedule(graph).Complete();
+        scheduler!.ScheduleAndComplete(graph);   // the graph keeps its run state: no allocation per tick
         if (workerFailure is { } failure) ExceptionDispatchInfo.Throw(failure);
     }
 
@@ -261,6 +262,10 @@ internal sealed class SoftCandidateList
     // After Sort: Keys ascending, Order[k] the entry of A, B, Plane for key k.
     internal int[] Order = new int[256];
     internal int Count;
+    // S5: a list that grows takes at least this capacity (the last tick's merged candidates: no list can need more).
+    // Which worker claims which block changes from tick to tick, so without it each list grew on its own for hundreds
+    // of ticks after the scene had settled. Capacity only: the result does not depend on it.
+    internal int GrowTo;
 
     internal void Sort()
     {
@@ -273,7 +278,7 @@ internal sealed class SoftCandidateList
     {
         if (Count == Keys.Length)
         {
-            int capacity = Count * 2;
+            int capacity = Math2.Max(Count * 2, GrowTo);
             Array.Resize(ref Keys, capacity); Array.Resize(ref A, capacity); Array.Resize(ref B, capacity); Array.Resize(ref Plane, capacity);
         }
         Keys[Count] = key; A[Count] = a; B[Count] = b; Plane[Count] = plane;
