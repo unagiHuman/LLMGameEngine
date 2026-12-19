@@ -322,7 +322,7 @@ internal sealed class JsGameHost : IDisposable
         }, JsGameJson.Default.JsGameConfig);
         if (gen > 1) backend.BeginContext();
         var next = new JsWebGl2Host(backend, Submit, Path.Combine(root, "libnode.dll"), ringParts: 1, replacesPage: gen > 1);
-        var pageAudio = new Audio.WebAudioHost(args.Deterministic);
+        var pageAudio = new Audio.WebAudioHost(args.Deterministic, gen);
         next.LoadTimeout = TimeSpan.FromMinutes(2);
         context.Reloading = gen > 1;
         try

@@ -15,10 +15,13 @@ internal sealed class WebAudioGraph
     /// <summary>Frames rendered so far: currentTime = Frame / SampleRate (Chrome: the start of the next quantum).</summary>
     public long Frame;
     private readonly ConcurrentQueue<AudioCommand> commands = new();
-    private readonly ConcurrentQueue<int> ended = new();
-    internal readonly List<AudioNodeBase> Nodes = [];
-    private readonly Dictionary<int, AudioNodeBase> byId = [];
-    private AudioNodeBase[] order = new AudioNodeBase[16];
+    // Ended sources, render thread to page thread: a fixed ring (no allocation on the render thread).
+    private readonly int[] ended = new int[4096];
+    private volatile int endedHead, endedTail;
+    public int EndedDropped;
+    internal readonly List<AudioNodeBase> Nodes = new(256);
+    private readonly Dictionary<int, AudioNodeBase> byId = new(256);
+    private AudioNodeBase[] order = new AudioNodeBase[256];
     private int orderCount;
     private bool orderDirty = true;
     private int visitMark;
@@ -37,8 +40,32 @@ internal sealed class WebAudioGraph
 
     public double CurrentTime => Frame / SampleRate;
 
-    public void Post(in AudioCommand c) => commands.Enqueue(c);
-    public bool TakeEnded(out int id) => ended.TryDequeue(out id);
+    /// <summary>The page's thread. A new node is made here, so that the render thread only links it in.</summary>
+    public void Post(AudioCommand c)
+    {
+        if (c.Op == AudioOp.Create && c.Obj == null)
+        {
+            c.Obj = (AudioNodeKind)c.B switch
+            {
+                AudioNodeKind.Gain => new GainNode(this, c.A),
+                AudioNodeKind.BufferSource => new BufferSourceNode(this, c.A),
+                AudioNodeKind.Oscillator => new OscillatorNode(this, c.A),
+                AudioNodeKind.Panner => new PannerNode(this, c.A),
+                AudioNodeKind.Analyser => new AnalyserNode(this, c.A),
+                AudioNodeKind.Biquad => new BiquadNode(this, c.A),
+                _ => null,
+            };
+            if ((AudioNodeKind)c.B == AudioNodeKind.Oscillator) WaveTables.Prepare();
+        }
+        commands.Enqueue(c);
+    }
+    public bool TakeEnded(out int id)
+    {
+        int h = endedHead;
+        if (h == endedTail) { id = 0; return false; }
+        id = ended[h]; endedHead = (h + 1) & (ended.Length - 1);
+        return true;
+    }
     public float TakePeak() { float p = peak; peak = 0; return p; }
     /// <summary>The largest sample sent so far.</summary>
     public float Peak => peakEver;
@@ -47,7 +74,12 @@ internal sealed class WebAudioGraph
     internal void Add(AudioNodeBase n) { Nodes.Add(n); byId[n.Id] = n; orderDirty = true; }
     internal AudioNodeBase Find(int id) => byId.TryGetValue(id, out var n) ? n : null;
     internal void GraphChanged() => orderDirty = true;
-    internal void Ended(AudioNodeBase n) => ended.Enqueue(n.Id);
+    internal void Ended(AudioNodeBase n)
+    {
+        int t = endedTail, next = (t + 1) & (ended.Length - 1);
+        if (next == endedHead) { EndedDropped++; return; }
+        ended[t] = n.Id; endedTail = next;
+    }
 
     /// <summary>Renders one quantum into left/right (Quantum frames each).</summary>
     public void Render(Span<float> left, Span<float> right)
@@ -105,17 +137,7 @@ internal sealed class WebAudioGraph
         {
             case AudioOp.Create:
                 {
-                    AudioNodeBase n = (AudioNodeKind)c.B switch
-                    {
-                        AudioNodeKind.Gain => new GainNode(this, c.A),
-                        AudioNodeKind.BufferSource => new BufferSourceNode(this, c.A),
-                        AudioNodeKind.Oscillator => new OscillatorNode(this, c.A),
-                        AudioNodeKind.Panner => new PannerNode(this, c.A),
-                        AudioNodeKind.Analyser => new AnalyserNode(this, c.A),
-                        AudioNodeKind.Biquad => new BiquadNode(this, c.A),
-                        _ => null,
-                    };
-                    if (n != null) Add(n);
+                    if (c.Obj is AudioNodeBase n) Add(n);
                     break;
                 }
             case AudioOp.Connect:
@@ -134,7 +156,7 @@ internal sealed class WebAudioGraph
                     foreach (var n in Nodes)
                     {
                         if (c.B >= 0 && n.Id != c.B) continue;
-                        if (c.C < 0) n.Inputs.RemoveAll(x => x.Node == src);
+                        if (c.C < 0) RemoveInput(n, src);
                         if (c.C != -1) foreach (var p in AllParams(n)) if (c.C < 0 || p.Index == c.C) p.Inputs.Remove(src);
                     }
                     orderDirty = true;
@@ -174,16 +196,21 @@ internal sealed class WebAudioGraph
         }
     }
 
-    private readonly List<AudioNodeBase> removeAfter = [];
+    private readonly List<AudioNodeBase> removeAfter = new(64);
     // A node that finishes inside a quantum leaves after it (its last frames still reach the nodes after it).
     internal void RemoveAfterQuantum(AudioNodeBase n) => removeAfter.Add(n);
 
     internal void Remove(AudioNodeBase n)
     {
         Nodes.Remove(n); byId.Remove(n.Id);
-        foreach (var m in Nodes) { m.Inputs.RemoveAll(x => x.Node == n); foreach (var p in AllParams(m)) p.Inputs.Remove(n); }
+        foreach (var m in Nodes) { RemoveInput(m, n); foreach (var p in AllParams(m)) p.Inputs.Remove(n); }
         foreach (var p in Listener.All) p.Inputs.Remove(n);
         orderDirty = true;
+    }
+
+    private static void RemoveInput(AudioNodeBase n, AudioNodeBase src)
+    {
+        for (int i = n.Inputs.Count - 1; i >= 0; i--) if (n.Inputs[i].Node == src) n.Inputs.RemoveAt(i);
     }
 
     private AudioParamTimeline ParamOf(AudioNodeBase n, int index) => index >= 0 && index < n.Params.Length ? n.Params[index] : null;
@@ -219,7 +246,7 @@ internal sealed class AudioParamTimeline
     private bool hasPrev;
     private AudioEvent prevType;
     private double prevTime, prevValue, prevTarget, prevTau;
-    public readonly List<AudioNodeBase> Inputs = [];
+    public readonly List<AudioNodeBase> Inputs = new(2);
     /// <summary>The values of the current quantum (a-rate) or Values[0] for all (k-rate).</summary>
     public readonly float[] Values = new float[WebAudioGraph.Quantum];
     /// <summary>All values of the current quantum are the same (no automation in it, no inputs).</summary>
@@ -390,7 +417,7 @@ internal abstract class AudioNodeBase
 {
     public readonly int Id;
     protected readonly WebAudioGraph G;
-    public readonly List<(AudioNodeBase Node, int Output)> Inputs = [];
+    public readonly List<(AudioNodeBase Node, int Output)> Inputs = new(4);
     public AudioParamTimeline[] Params = [];
     public readonly float[][] Out = [new float[WebAudioGraph.Quantum], new float[WebAudioGraph.Quantum]];
     public int OutChannels = 1;
@@ -617,6 +644,8 @@ internal static class WaveTables
     private static readonly float[][][] tables = new float[4][][];
     private static readonly object gate = new();
     // Table r holds the partials up to 2^r (r = 0..11).
+    /// <summary>Makes the tables on the calling (page) thread, before an oscillator renders.</summary>
+    public static void Prepare() { For(1); For(2); For(3); }
     private static float[][] For(int type)
     {
         var t = tables[type];

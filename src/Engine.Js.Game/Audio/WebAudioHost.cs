@@ -21,12 +21,18 @@ internal sealed class WebAudioHost : IDisposable
     }
     private readonly List<Context> contexts = [];
     private readonly bool stepped;
-    private readonly string tapPath = Environment.GetEnvironmentVariable("ENGINE_JS_AUDIO_PCM");
+    private readonly string tapPath;
     private static (double Rate, string Device)? probed;
     public int Decoded, DecodeFailures, OfflineRenders;
     private readonly float[] stepLeft = new float[WebAudioGraph.Quantum], stepRight = new float[WebAudioGraph.Quantum], stepMix = new float[WebAudioGraph.Quantum * 2];
 
-    public WebAudioHost(bool stepped) { this.stepped = stepped; }
+    /// <param name="generation">The page load (a development reload is 2, 3, ...): its tap file is &lt;name&gt;-gen&lt;n&gt;.wav.</param>
+    public WebAudioHost(bool stepped, int generation = 1)
+    {
+        this.stepped = stepped;
+        string tap = Environment.GetEnvironmentVariable("ENGINE_JS_AUDIO_PCM");
+        tapPath = string.IsNullOrEmpty(tap) || generation <= 1 ? tap : Path.ChangeExtension(tap, null) + "-gen" + generation + Path.GetExtension(tap);
+    }
 
     public JSValue Bind()
     {
@@ -191,6 +197,7 @@ internal sealed class WebAudioHost : IDisposable
         if (contexts.Count == 0 && Decoded == 0 && DecodeFailures == 0) return null;
         var o = new Dictionary<string, object>
         {
+            ["audioThreadsLive"] = WasapiOutput.Live, ["audioThreadsStarted"] = WasapiOutput.Started,
             ["contexts"] = contexts.Count(c => !c.Offline), ["offlineContexts"] = contexts.Count(c => c.Offline), ["decoded"] = Decoded, ["decodeFailures"] = DecodeFailures,
         };
         var rt = contexts.FirstOrDefault(c => !c.Offline);

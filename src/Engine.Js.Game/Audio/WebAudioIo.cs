@@ -27,6 +27,8 @@ internal sealed unsafe partial class WasapiOutput : IDisposable
     /// <summary>Managed bytes the render thread allocated over its blocks after the first second (0 expected).</summary>
     public long BlockBytes = -1;
     public float Peak;
+    /// <summary>Audio threads running now and started so far in this process (a reload stops the old page's).</summary>
+    public static int Live, Started;
 
     private WasapiOutput(WebAudioGraph graph, string tapPath)
     {
@@ -86,6 +88,12 @@ internal sealed unsafe partial class WasapiOutput : IDisposable
     }
 
     private void Run()
+    {
+        Interlocked.Increment(ref Live); Interlocked.Increment(ref Started);
+        try { RunDevice(); } finally { Interlocked.Decrement(ref Live); }
+    }
+
+    private void RunDevice()
     {
         int init = CoInitializeEx(0, 0);
         nint enumerator = 0, device = 0, client = 0, render = 0, evt = 0;
