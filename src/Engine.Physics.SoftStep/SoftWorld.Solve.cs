@@ -157,6 +157,10 @@ public sealed partial class SoftWorld
         ApplyPair(ref A, ref B, m.CAx, m.CAy, m.CAz, m.CBx, m.CBy, m.CBz, m.Nx * total, m.Ny * total, m.Nz * total);
     }
 
+    // S4 (spec §11.1): the friction anchors pull with half the contact bias rate. At the full rate the side contacts
+    // of a resting pyramid kept a growing oscillation when the rows were solved in colour order (S3's order held).
+    private const float AnchorBiasScale = 0.5f;
+
     private void SolveManifold(int mi, float h, bool useBias)
     {
         float invH = 1f / h;
@@ -228,8 +232,8 @@ public sealed partial class SoftWorld
                     float ex = (m.BaseX + (sc.Dx[bb] - sc.Dx[a])) + (bx - ax);
                     float ey = (m.BaseY + (sc.Dy[bb] - sc.Dy[a])) + (by - ay);
                     float ez = (m.BaseZ + (sc.Dz[bb] - sc.Dz[a])) + (bz - az);
-                    float b1 = SoftMath.Max(SoftMath.Min(m.BiasRate * (ex * m.T1x + ey * m.T1y + ez * m.T1z), maxPush), -maxPush);
-                    float b2 = SoftMath.Max(SoftMath.Min(m.BiasRate * (ex * m.T2x + ey * m.T2y + ez * m.T2z), maxPush), -maxPush);
+                    float b1 = SoftMath.Max(SoftMath.Min(AnchorBiasScale * m.BiasRate * (ex * m.T1x + ey * m.T1y + ez * m.T1z), maxPush), -maxPush);
+                    float b2 = SoftMath.Max(SoftMath.Min(AnchorBiasScale * m.BiasRate * (ex * m.T2x + ey * m.T2y + ez * m.T2z), maxPush), -maxPush);
                     n1 = p.TangentImpulse1 - p.TangentMass1 * m.MassScale * (vt1 + b1) - m.ImpulseScale * p.TangentImpulse1;
                     n2 = p.TangentImpulse2 - p.TangentMass2 * m.MassScale * (vt2 + b2) - m.ImpulseScale * p.TangentImpulse2;
                 }

@@ -166,6 +166,18 @@ public sealed partial class SoftWorld
     // awake body: carried pairs are never solved) in key order, each into the first colour none of
     // whose dynamic bodies it shares. Static bodies and planes take no colour bit. A pair with no
     // points after the narrow phase goes to the overflow (the mid-tick refresh may give it points).
+    // Marks the moving sides of a pair in colour c when neither is in it yet.
+    private bool TakeColor(int c, int ia, int ib, byte[] frozen, int words)
+    {
+        bool dynA = frozen[ia] == 0, dynB = frozen[ib] == 0;
+        int wa = ia >> 6, wb = ib >> 6, row = c * words;
+        ulong ma = 1UL << (ia & 63), mb = 1UL << (ib & 63);
+        if ((dynA && (colorBits[row + wa] & ma) != 0) || (dynB && (colorBits[row + wb] & mb) != 0)) return false;
+        if (dynA) colorBits[row + wa] |= ma;
+        if (dynB) colorBits[row + wb] |= mb;
+        return true;
+    }
+
     private void ColorPairs(SoftBodyColumns b, int n, int pairs)
     {
         int words = (n >> 6) + 1;
@@ -174,27 +186,33 @@ public sealed partial class SoftWorld
         Span<int> counts = stackalloc int[MaxColors + 1];
         counts.Clear();
         byte[] asleep = b.Asleep, frozen = scratch.Frozen;
+        byte[] lastColor = contacts.Color, nextColor = nextContacts.Color;
         int used = 0;
+        // 1. In key order: a pair takes the colour it had last tick where that colour is free (the remembered colour
+        // stays with pairs that are not solved now: asleep, or without points).
         for (int k = 0; k < pairs; k++)
         {
+            int previous = pairPrevious[k];
+            int last = previous >= 0 ? lastColor[previous] : SoftContactSet.NoColor;
+            nextColor[k] = (byte)last;
             int slot = candidateSort[k];
             int ia = candidateA[slot], ib = candidateB[slot];
             if (asleep[ia] != 0 || asleep[ib] != 0 || (frozen[ia] != 0 && frozen[ib] != 0)) { pairColor[k] = -1; continue; }
             if (pairActive[k] == 0) { pairColor[k] = MaxColors; counts[MaxColors]++; continue; }   // no points yet: overflow
-            bool dynA = frozen[ia] == 0, dynB = frozen[ib] == 0;
-            int wa = ia >> 6, wb = ib >> 6;
-            ulong ma = 1UL << (ia & 63), mb = 1UL << (ib & 63);
+            pairColor[k] = -2;
+            if (last < MaxColors && TakeColor(last, ia, ib, frozen, words)) { pairColor[k] = last; counts[last]++; if (last + 1 > used) used = last + 1; }
+        }
+        // 2. In key order: the other pairs take the first free colour (none free: the overflow).
+        for (int k = 0; k < pairs; k++)
+        {
+            if (pairColor[k] != -2) continue;
+            int slot = candidateSort[k];
+            int ia = candidateA[slot], ib = candidateB[slot];
             int color = MaxColors;
             for (int c = 0; c < MaxColors; c++)
-            {
-                int row = c * words;
-                if ((dynA && (colorBits[row + wa] & ma) != 0) || (dynB && (colorBits[row + wb] & mb) != 0)) continue;
-                if (dynA) colorBits[row + wa] |= ma;
-                if (dynB) colorBits[row + wb] |= mb;
-                color = c;
-                break;
-            }
+                if (TakeColor(c, ia, ib, frozen, words)) { color = c; break; }
             pairColor[k] = color;
+            nextColor[k] = color < MaxColors ? (byte)color : SoftContactSet.NoColor;
             counts[color]++;
             if (color < MaxColors && color + 1 > used) used = color + 1;
         }

@@ -20,6 +20,10 @@ internal sealed class SoftContactSet
     internal int Count;
     internal ulong[] Keys = new ulong[64];
     internal byte[] PointCount = new byte[64];
+    // S4: the colour the pair was solved in (spec §11.1; NoColor: none). The next tick gives the pair this colour
+    // again where it is free, so the solve order stays the same while the contacts do not change.
+    internal byte[] Color = new byte[64];
+    internal const byte NoColor = 255;
     internal SoftStoredPoint[] Points = new SoftStoredPoint[256];
 
     internal void Reserve(int count)
@@ -28,6 +32,7 @@ internal sealed class SoftContactSet
         int capacity = Math2.Max(count, Keys.Length * 2);
         Array.Resize(ref Keys, capacity);
         Array.Resize(ref PointCount, capacity);
+        Array.Resize(ref Color, capacity);
         Array.Resize(ref Points, capacity * 4);
     }
 
@@ -37,6 +42,7 @@ internal sealed class SoftContactSet
         Count = source.Count;
         Array.Copy(source.Keys, Keys, Count);
         Array.Copy(source.PointCount, PointCount, Count);
+        Array.Copy(source.Color, Color, Count);
         Array.Copy(source.Points, Points, Count * 4);
     }
 
@@ -52,6 +58,7 @@ internal sealed class SoftContactSet
             {
                 Keys[w] = k;
                 PointCount[w] = PointCount[r];
+                Color[w] = Color[r];
                 Array.Copy(Points, r * 4, Points, w * 4, 4);
             }
             w++;
@@ -71,6 +78,7 @@ internal sealed class SoftContactSet
             {
                 Keys[w] = k;
                 PointCount[w] = PointCount[r];
+                Color[w] = Color[r];
                 Array.Copy(Points, r * 4, Points, w * 4, 4);
             }
             w++;

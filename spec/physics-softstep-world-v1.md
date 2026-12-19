@@ -41,7 +41,7 @@
 
 ## 4. Save（`PHYSOFT1`）
 
-magic `PHYSOFT1`、契約 ID の SHA-256（S2：`engine.physics.softstep/v1 s2 float32 2026-12-18`。S1 の保存は `SOFT_SAVE_CONTRACT` で拒否）、設定 16 語（16 語目は `ContactRefreshDistance`）、tick、平面（材質に転がり抵抗）、body（id・形・静的・寸法・質量・逆質量・逆慣性・材質（転がり抵抗を含む）・姿勢・速度・保留の力と torque・太らせた AABB）、組（鍵・点の数・点ごとの特徴 ID・法線 impulse・摩擦 impulse の vector・錨の有無（0／1）・錨 2 つ）。float は bit のまま。広域の順と id の照会は Load で一意な整列から作り直す（挿入整列と同じ結果）。`PHYDYN01`（今の solver）は `SOFT_SAVE_OLD_SOLVER`、他の magic は `SOFT_SAVE_MAGIC`、別の契約は `SOFT_SAVE_CONTRACT`、短い物は `SOFT_SAVE_TRUNCATED`、壊れた値は `SOFT_SAVE_INVALID`。
+magic `PHYSOFT1`、契約 ID の SHA-256（S2：`engine.physics.softstep/v1 s2 float32 2026-12-18`。S1 の保存は `SOFT_SAVE_CONTRACT` で拒否）、設定 16 語（16 語目は `ContactRefreshDistance`）、tick、平面（材質に転がり抵抗）、body（id・形・静的・寸法・質量・逆質量・逆慣性・材質（転がり抵抗を含む）・姿勢・速度・保留の力と torque・太らせた AABB）、組（鍵・点の数・覚えた色（S4、1 byte）・点ごとの特徴 ID・法線 impulse・摩擦 impulse の vector・錨の有無（0／1）・錨 2 つ）。float は bit のまま。広域の順と id の照会は Load で一意な整列から作り直す（挿入整列と同じ結果）。`PHYDYN01`（今の solver）は `SOFT_SAVE_OLD_SOLVER`、他の magic は `SOFT_SAVE_MAGIC`、別の契約は `SOFT_SAVE_CONTRACT`、短い物は `SOFT_SAVE_TRUNCATED`、壊れた値は `SOFT_SAVE_INVALID`。
 
 ## 5. 入口の診断
 
@@ -205,6 +205,8 @@ floor3000fric-flat には §7 の基準を緩めずにそのまま当てる（Q1
 - 拘束の彩色：tick ごとに、解く組（眠った body を含まず、両方が動かない組でない物）を組の key の昇順に見て、動く body を共有しない最初の色（0〜31）に入れる。静的な body と平面は色を占めない。入らない組は溢れとして、全色の後に 1 thread で key の順に解く。warm start・解（bias あり）・relax・反発の各段は色の順に解く。
 - 1 tick の中で manifold の番号は組の番号（key の順）と同じ。substep の途中で点ができた組も同じ番号のまま。
 - 点の無い組：広い判定の候補でも、狭い判定の後に点が無い組は色を占めず溢れに入れる（substep の途中で点ができればそこで解く）。解く段は組ごとの 1 byte の印で点の有無を見る。溢れの中は、点のある組（小さい色・色の不足）を key の順に、その後に点の無かった組を key の順に置く。点の無かった組は、作り直し（各 substep の relax の直前）の後に点のある物だけを key の順に一覧へ集めて解く（数万組の空の組を毎段なぞらない）。
+- 続く色：組は前の tick に解いた色を覚える（接触の組に 1 byte、保存する。無い：255）。色を決めるときは、まず組の key の順に、覚えた色が両方の動く body で空いていればその色を取り、次に残りの組を key の順に最初の空いた色へ入れる。解かない組（眠り・点が無い）は覚えた色をそのまま残す。接触が変わらない間は解く順も変わらない（Box2D v3 と同じく色を続ける）。
+- 摩擦の錨の強さ：錨の位置の行は接触の biasRate の半分で引く（`AnchorBiasScale` 0.5）。全量のままだと、session の wake 場面（平面 id 1000、ピラミッド 210 個）で色の順に解くと、静止したピラミッドの横の接触が少しずつ大きくなる揺れを続け、眠らなかった（S3 の順では眠った）。錨を止める・静的な相手だけにする・半分・4 分の 1 を試し、全場面の品質（§11.3 P4）を保つのが半分だった（静的な相手だけでは pyramid20 の Q9 が不合格）。
 - 色の大きさ：組が `MinColorPairs`（64）より少ない色は溢れに入れる（段の待ち合わせ 1 回の方が、少ない組を並べて解くより高い）。決まりは組の数だけで決まり、worker の数に依らない。
 - 広い判定：順の並べ替え（挿入 sort）は 1 thread。sweep と平面の判定は body 64 個の塊ごとに worker の手元の表へ書き、全部を組の key で並べる。key は重ならないので、並べた結果はどの表に入ったかに依らない。
 - 解く間の body：速度・逆質量・逆慣性を 1 body 64 byte（cache の 1 行）の写しに置き、各段の前後で列と写しを行き来させる（値は同じ bit）。1 つの拘束が触る行は 2 本になり、別の worker が同じ行を書き合わない。静的な body（と眠った body）の写しは書かない。
