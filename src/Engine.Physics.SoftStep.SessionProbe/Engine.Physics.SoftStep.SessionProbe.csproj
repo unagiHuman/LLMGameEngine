@@ -6,7 +6,8 @@
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <RuntimeIdentifier>$(EngineHostRid)</RuntimeIdentifier>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <RuntimeIdentifier Condition="'$(OS)' != 'Windows_NT'">osx-arm64</RuntimeIdentifier>
     <InvariantGlobalization>true</InvariantGlobalization>
     <Nullable>enable</Nullable>
   </PropertyGroup>

@@ -4,7 +4,8 @@
        as EcsRenderBridge (Engine.Js.Ecs), so the page uses the same js/engine/ecs.js. EcsRenderBridge is not changed.
        J14b: FastJsGame.ExposeEcs gives a JS game (Engine.Js.Game, SDK template js-ecs-fast) the bridge as globalThis.__ecs. -->
   <PropertyGroup>
-    <RuntimeIdentifier>$(EngineHostRid)</RuntimeIdentifier>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <RuntimeIdentifier Condition="'$(OS)' != 'Windows_NT'">osx-arm64</RuntimeIdentifier>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Engine.Simulation.Fast/Engine.Simulation.Fast.csproj" />

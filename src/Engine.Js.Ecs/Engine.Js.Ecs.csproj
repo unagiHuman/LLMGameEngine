@@ -3,7 +3,8 @@
        column-major float matrices into pinned memory that the page sees as ArrayBuffers (js/ecs.js). One direction:
        the page sends integers only, as recorded requests. -->
   <PropertyGroup>
-    <RuntimeIdentifier>$(EngineHostRid)</RuntimeIdentifier>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <RuntimeIdentifier Condition="'$(OS)' != 'Windows_NT'">osx-arm64</RuntimeIdentifier>
     <Nullable>disable</Nullable>
   </PropertyGroup>
   <ItemGroup>

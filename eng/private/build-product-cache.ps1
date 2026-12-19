@@ -22,7 +22,9 @@ function Test-EngineBuildCondition([string]$Condition,[string]$Runtime,[bool]$De
     # The cached engine/game profiles explicitly build with this separate
     # shader-development flag false. Do not approximate any other condition.
     if($Condition -ceq "'`$(EnableShaderDevelopmentWorker)' == 'true' and '`$(PublishAot)' != 'true'"){return $false}
-    $taskText=$Condition.Replace('$(RuntimeIdentifier)','win-x64').Replace('$(PublishAot)',($Runtime -ceq 'NativeAOT').ToString().ToLowerInvariant()).Replace('$(EnableGameDevelopment)',$Development.ToString().ToLowerInvariant())
+    $taskText=$Condition.Replace('$(RuntimeIdentifier)','win-x64').Replace('$(PublishAot)',($Runtime -ceq 'NativeAOT').ToString().ToLowerInvariant()).Replace('$(EnableGameDevelopment)',$Development.ToString().ToLowerInvariant()).Replace('$(OS)','Windows_NT')
+    # $(OS) is MSBuild's reserved OS name: these cached profiles build only on Windows (the macOS port selects its RID
+    # and lock files with '$(OS)' != 'Windows_NT').
     # Never execute project text. Unknown conditions fall back to an ordinary full build.
     foreach($taskClause in ($taskText -split '\s+[Oo][Rr]\s+')){
         $taskAll=$true

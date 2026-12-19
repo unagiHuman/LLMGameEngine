@@ -4,7 +4,8 @@
        (offload/*.g.cs) registers here; JsGame loads offload/offload.json, checks the converted files' hashes
        (JS_OFFLOAD_STALE) and swaps the page's methods for the C# ones. Docs: spec/js-ts-offload-v1.md. -->
   <PropertyGroup>
-    <RuntimeIdentifier>$(EngineHostRid)</RuntimeIdentifier>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <RuntimeIdentifier Condition="'$(OS)' != 'Windows_NT'">osx-arm64</RuntimeIdentifier>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
