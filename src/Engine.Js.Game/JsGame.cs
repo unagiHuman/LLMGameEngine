@@ -212,6 +212,8 @@ internal sealed class JsGameHost : IDisposable
     private readonly double dpr;
     private readonly Queue<Action> input = new();
     private JsWebGl2Host js;
+    // J22: the page's Web Audio (one per load; a reload disposes the old page's threads and devices).
+    private Audio.WebAudioHost audio, loadedAudio;
     private int generation;
     // What the page extensions said while the page loaded (dev status shows them).
     private readonly List<string> loadNotices = [];
@@ -264,6 +266,7 @@ internal sealed class JsGameHost : IDisposable
         if (args.Dev != null) dev = new JsDevWatcher(args.Dev, root, options.Html);
         js = Load(1, out string failure);
         if (js == null) throw new JsGameException(failure);
+        audio = loadedAudio;
         dev?.Loaded(loadNotices);
     }
 
@@ -319,6 +322,7 @@ internal sealed class JsGameHost : IDisposable
         }, JsGameJson.Default.JsGameConfig);
         if (gen > 1) backend.BeginContext();
         var next = new JsWebGl2Host(backend, Submit, Path.Combine(root, "libnode.dll"), ringParts: 1, replacesPage: gen > 1);
+        var pageAudio = new Audio.WebAudioHost(args.Deterministic);
         next.LoadTimeout = TimeSpan.FromMinutes(2);
         context.Reloading = gen > 1;
         try
@@ -326,6 +330,7 @@ internal sealed class JsGameHost : IDisposable
             next.Run(Path.Combine(root, "js", "engine", "game.js"), g =>
             {
                 g["__gameConfig"] = config;
+                g["__audio"] = pageAudio.Bind();
                 if (options.HtmlUi) g["__uiMeasure"] = JSValue.CreateFunction("uiMeasure", a => JSValue.CreateStringUtf16(JsHtmlUi.Measure((string)a[0], a[1].GetValueDouble(), a[2].GetValueInt32())));
                 loadNotices.Clear();
                 foreach (var x in JsPageExtensions.All) x.Setup(new JsPageExtensionContext(g, root, html, args.Dev != null, args.Deterministic, gen, args.Extension, loadNotices));
@@ -333,6 +338,7 @@ internal sealed class JsGameHost : IDisposable
             });
             PrintLogs(next);
             generation = gen;
+            loadedAudio = pageAudio;
             return next;
         }
         catch (Exception e)
@@ -349,6 +355,7 @@ internal sealed class JsGameHost : IDisposable
                 .Where(l => !(l.TrimStart().StartsWith("at ", StringComparison.Ordinal) && l.Contains("node:", StringComparison.Ordinal))));
             try { PrintLogs(next); } catch { }
             next.Dispose();
+            pageAudio.Dispose();
             if (gen > 1) backend.AbandonContext();
             return null;
         }
@@ -467,6 +474,8 @@ internal sealed class JsGameHost : IDisposable
         {
             window.PumpEvents();
             Step(i, i * 1000.0 / 60, 1, true);
+            // Fixed steps: the page's sound renders here, 1/60 s a frame (no device; ENGINE_JS_AUDIO_PCM gets it).
+            audio?.Step(1 / 60.0);
         }
         return frames;
     }
@@ -680,6 +689,7 @@ internal sealed class JsGameHost : IDisposable
         }
         var old = js; js = next;
         old.Dispose();
+        audio?.Dispose(); audio = loadedAudio;
         uiForce = true; current = placeholder; uiLayer = null;
         Guard(() => js.Resize(CssWidth, CssHeight, dpr));
         Console.WriteLine($"JS_GAME_RELOADED generation={generation} load={ms:F0} ms ({string.Join(", ", changed)})");
@@ -717,6 +727,7 @@ internal sealed class JsGameHost : IDisposable
             ["unsupported"] = backend.Unsupported(), ["linkNotes"] = backend.LinkNotes.Order().ToArray(), ["contextResets"] = backend.ContextResets,
             ["page"] = JsonDocument.Parse(js.Call("finish")).RootElement,
         };
+        if (audio?.Stats() is { } a) o["audio"] = a;
         foreach (var (k, v) in extra) o[k] = v;
         return JsonSerializer.Serialize(o, JsGameJson.Default.DictionaryStringObject);
     }
@@ -731,6 +742,7 @@ internal sealed class JsGameHost : IDisposable
         presenter?.Dispose();
         renderer?.Dispose();
         js?.Dispose();
+        audio?.Dispose(); loadedAudio?.Dispose();
         backend?.DisposeCompiler();
         dev?.Dispose();
         window.Dispose();
