@@ -23,7 +23,7 @@ internal static class Program
     {
         try
         {
-            RuntimeChecks(); EcsChecks(); PhysicsChecks(); FixedPhysicsChecks(); WriteSummary(true, null); return 0;
+            RuntimeChecks(); ReuseChecks(); EcsChecks(); PhysicsChecks(); FixedPhysicsChecks(); WriteSummary(true, null); return 0;
         }
         catch (Exception error) { WriteSummary(false, error); return 1; }
     }
@@ -173,6 +173,79 @@ internal static class Program
         activeCompletion.Complete();
         Check("dispose-active-graph-drains-and-completion-survives", activeFinished && disposeFailure is null);
         Throws<ObjectDisposedException>("active-disposed-scheduler-rejected", () => activeScheduler.Schedule(new JobGraph()));
+    }
+
+    // jobs zero-alloc: ScheduleAndComplete keeps the graph's run state; results, failures and guards equal Schedule().Complete().
+    private static int s_reuseCount;
+    private static void ReuseChecks()
+    {
+        foreach (var workers in new[] { 0, 2, 6 })
+        {
+            using var scheduler = workers == 0 ? JobScheduler.CreateInline() : new JobScheduler(workers);
+            string tag = workers == 0 ? "inline" : $"workers-{workers}";
+            // A graph like SoftStep's: ranges, a join, a job after the join that reads what the ranges wrote.
+            var values = new long[8]; long total = 0;
+            var graph = new JobGraph();
+            var join = graph.AddParallelFor(values.Length, 2, (start, count) => { for (int i = start; i < start + count; i++) values[i] += i + 1; });
+            graph.Add(() => { long t = 0; foreach (var v in values) t += v; total = t; Interlocked.Increment(ref s_reuseCount); }, join);
+            s_reuseCount = 0;
+            scheduler.ScheduleAndComplete(graph); scheduler.ScheduleAndComplete(graph);
+            long before = GC.GetTotalAllocatedBytes(true);
+            for (int k = 0; k < 200; k++) scheduler.ScheduleAndComplete(graph);
+            long allocated = GC.GetTotalAllocatedBytes(true) - before;
+            Check($"reuse-{tag}-results", s_reuseCount == 202 && total == 202L * 36);
+            Check($"reuse-{tag}-no-allocation", allocated == 0);
+            if (allocated != 0) Console.Error.WriteLine($"reuse-{tag}: {allocated} B over 200 runs");
+            // A graph changed after a run gets a new copy (the Schedule snapshot rule).
+            int later = 0; graph.Add(() => later++);
+            scheduler.ScheduleAndComplete(graph);
+            Check($"reuse-{tag}-changed-graph", later == 1 && s_reuseCount == 203);
+            // Failures: the same report as Schedule().Complete(), every time.
+            var failing = new JobGraph(); int independent = 0, descendant = 0;
+            var first = failing.Add(() => throw new InvalidOperationException("first failure"));
+            failing.Add(() => throw new InvalidOperationException("second failure"));
+            failing.Add(() => Interlocked.Increment(ref descendant), first);
+            failing.Add(() => Interlocked.Increment(ref independent));
+            var viaSchedule = Throws<JobExecutionException>($"reuse-{tag}-schedule-failure", () => scheduler.Schedule(failing).Complete());
+            var once = Throws<JobExecutionException>($"reuse-{tag}-failure", () => scheduler.ScheduleAndComplete(failing));
+            var twice = Throws<JobExecutionException>($"reuse-{tag}-failure-again", () => scheduler.ScheduleAndComplete(failing));
+            Check($"reuse-{tag}-failure-report", once.JobIndex == viaSchedule.JobIndex && twice.JobIndex == 0 && once.Message == viaSchedule.Message
+                && once.InnerException?.Message == "first failure" && twice.InnerException?.Message == "first failure" && independent == 3 && descendant == 0);
+            scheduler.ScheduleAndComplete(graph); Check($"reuse-{tag}-after-failure", s_reuseCount == 204);
+            scheduler.ScheduleAndComplete(new JobGraph()); Check($"reuse-{tag}-empty-graph", true);
+            // A job may not schedule (the worker guard).
+            var guard = new JobGraph(); int rejected = 0;
+            guard.Add(() => { try { scheduler.ScheduleAndComplete(new JobGraph()); } catch (InvalidOperationException) { rejected++; } });
+            scheduler.ScheduleAndComplete(guard); Check($"reuse-{tag}-worker-call-rejected", rejected == 1);
+        }
+        // An active Schedule rejects ScheduleAndComplete with the same exception.
+        using (var scheduler = new JobScheduler(2))
+        using (var release = new ManualResetEventSlim())
+        using (var began = new ManualResetEventSlim())
+        {
+            var gated = new JobGraph(); gated.Add(() => { began.Set(); if (!release.Wait(TimeSpan.FromSeconds(5))) throw new TimeoutException("Reuse gate."); });
+            var running = scheduler.Schedule(gated);
+            if (!began.Wait(TimeSpan.FromSeconds(5))) throw new TimeoutException("Reuse worker not started.");
+            try { Throws<InvalidOperationException>("reuse-active-scheduler-rejected", () => scheduler.ScheduleAndComplete(new JobGraph())); }
+            finally { release.Set(); }
+            running.Complete();
+        }
+        // One graph on two schedulers at the same time: each submission has its own run state.
+        using (var a = new JobScheduler(1))
+        using (var b = new JobScheduler(1))
+        using (var both = new CountdownEvent(2))
+        {
+            int ran = 0; var shared = new JobGraph();
+            shared.Add(() => { Interlocked.Increment(ref ran); both.Signal(); if (!both.Wait(TimeSpan.FromSeconds(5))) throw new TimeoutException("Second submission did not run alongside."); });
+            Exception? other = null;
+            var thread = new Thread(() => { try { a.ScheduleAndComplete(shared); } catch (Exception e) { other = e; } }) { IsBackground = true };
+            thread.Start();
+            b.ScheduleAndComplete(shared);
+            if (!thread.Join(TimeSpan.FromSeconds(5))) throw new TimeoutException("First submission did not finish.");
+            Check("reuse-one-graph-two-schedulers", ran == 2 && other is null);
+        }
+        var disposed = new JobScheduler(1); disposed.Dispose();
+        Throws<ObjectDisposedException>("reuse-disposed-scheduler-rejected", () => disposed.ScheduleAndComplete(new JobGraph()));
     }
 
     private static EcsSystemDefinition[] Definitions() =>

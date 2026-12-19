@@ -93,7 +93,7 @@ public sealed partial class SoftWorld
             Array.Resize(ref workerCandidates, workers);
             for (int i = old; i < workers; i++) workerCandidates[i] = new SoftCandidateList();
         }
-        if (workers > 1) for (int i = 0; i < workers; i++) workerCandidates[i].GrowTo = mergedCount;
+        if (workers > 1) for (int i = 0; i < workers; i++) workerCandidates[i].GrowTo = mergedCount + mergedCount / 4;   // capacity only: room for the pair count to rise
         claim = 0; barrierArrived = 0; barrierPhase = 0; abortTick = false; workerFailure = null;
         if (workers == 1) { TickProgram(0); return; }
         if (graph is null || !ReferenceEquals(graphScheduler, scheduler))
@@ -108,7 +108,7 @@ public sealed partial class SoftWorld
             graph = g;
             graphScheduler = scheduler;
         }
-        scheduler!.Schedule(graph).Complete();
+        scheduler!.ScheduleAndComplete(graph);   // the graph keeps its run state: no allocation per tick
         if (workerFailure is { } failure) ExceptionDispatchInfo.Throw(failure);
     }
 

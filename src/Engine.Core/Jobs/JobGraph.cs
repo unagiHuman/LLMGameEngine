@@ -9,6 +9,10 @@ public sealed class JobGraph
     public const int MaximumJobs = 1024;
     private readonly object _gate = new();
     private readonly List<JobDeclaration> _jobs = [];
+    // Bumped by every Add / AddParallelFor: a kept run of an older version is not reused.
+    private int _version;
+    // The run state of the last ScheduleAndComplete of this graph, reused while the graph is unchanged (no allocation).
+    private JobScheduler.Run? _keptRun;
 
     public int Count { get { lock (_gate) return _jobs.Count; } }
 
@@ -22,6 +26,7 @@ public sealed class JobGraph
             var indices = ValidateDependencies(dependencies);
             var index = _jobs.Count;
             _jobs.Add(new JobDeclaration(execute, indices));
+            _version++;
             return new JobHandle(this, index);
         }
     }
@@ -54,6 +59,7 @@ public sealed class JobGraph
             }
             var join = _jobs.Count;
             _jobs.Add(new JobDeclaration(static () => { }, batchCount == 0 ? indices : batches));
+            _version++;
             return new JobHandle(this, join);
         }
     }
@@ -88,6 +94,23 @@ public sealed class JobGraph
         lock (_gate)
             return _jobs.Select(job => new JobDeclaration(job.Execute, (int[])job.Dependencies.Clone())).ToArray();
     }
+
+    /// <summary>The kept run of the current version, reset for a new submission, or a new run from a snapshot. The
+    /// kept run is taken out (a second submission meanwhile, on any scheduler, makes its own).</summary>
+    internal JobScheduler.Run TakeRun()
+    {
+        var kept = Interlocked.Exchange(ref _keptRun, null);
+        lock (_gate)
+        {
+            if (kept is not null && kept.Version == _version) { kept.Reset(); return kept; }
+            var run = new JobScheduler.Run(_jobs.Select(job => new JobDeclaration(job.Execute, (int[])job.Dependencies.Clone())).ToArray())
+                { Version = _version };
+            return run;
+        }
+    }
+
+    /// <summary>Keeps a finished run for the next submission of this graph.</summary>
+    internal void KeepRun(JobScheduler.Run run) => Volatile.Write(ref _keptRun, run);
 
     internal sealed record JobDeclaration(Action Execute, int[] Dependencies);
 }

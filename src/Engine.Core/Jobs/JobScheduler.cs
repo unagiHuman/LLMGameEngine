@@ -66,30 +66,59 @@ public sealed class JobScheduler : IDisposable
                 throw new InvalidOperationException("The scheduler already has an active graph. Complete it before submitting another.");
             var run = new Run(graph.Snapshot());
             var completion = new JobCompletion(this, run);
-            if (run.Remaining == 0) run.Done = true;
-            else if (_inline)
-            {
-                _active = run;
-                s_workerScheduler = this;
-                try
-                {
-                    while (run.Ready.TryDequeue(out int index, out _))
-                    {
-                        run.Status[index] = JobStatus.Running;
-                        run.Finish(index, ExecuteJob(run, index));
-                    }
-                }
-                finally
-                {
-                    run.ReleaseCallbacks();
-                    run.Done = true;
-                    _active = null;
-                    s_workerScheduler = null;
-                }
-            }
-            else { _active = run; Monitor.PulseAll(_gate); }
+            Start(run);
             return completion;
         }
+    }
+
+    /// <summary>
+    /// Runs <paramref name="graph"/> and waits for it: the same as <c>Schedule(graph).Complete()</c> (the same checks,
+    /// order, failure report and exceptions), without allocating when the same graph object runs again unchanged. The
+    /// graph keeps its copy of the declarations and the run state between calls (only until its next Add); the
+    /// scheduler keeps nothing after it returns.
+    /// </summary>
+    public void ScheduleAndComplete(JobGraph graph)
+    {
+        RejectWorkerCall();
+        ArgumentNullException.ThrowIfNull(graph);
+        Run run;
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposing, this);
+            if (_active is not null)
+                throw new InvalidOperationException("The scheduler already has an active graph. Complete it before submitting another.");
+            run = graph.TakeRun();
+            Start(run);
+        }
+        try { Complete(run); }
+        finally { graph.KeepRun(run); }
+    }
+
+    // Under _gate, with no active run.
+    private void Start(Run run)
+    {
+        if (run.Remaining == 0) run.Done = true;
+        else if (_inline)
+        {
+            _active = run;
+            s_workerScheduler = this;
+            try
+            {
+                while (run.Ready.TryDequeue(out int index, out _))
+                {
+                    run.Status[index] = JobStatus.Running;
+                    run.Finish(index, ExecuteJob(run, index));
+                }
+            }
+            finally
+            {
+                run.ReleaseCallbacks();
+                run.Done = true;
+                _active = null;
+                s_workerScheduler = null;
+            }
+        }
+        else { _active = run; Monitor.PulseAll(_gate); }
     }
 
     internal void Complete(Run run)
@@ -179,6 +208,8 @@ public sealed class JobScheduler : IDisposable
 
     internal sealed class Run
     {
+        private readonly JobGraph.JobDeclaration[] _declarations;
+        internal int Version;   // JobGraph version of the declarations (ScheduleAndComplete reuse)
         internal readonly Action?[] Callbacks;
         internal readonly JobStatus[] Status;
         internal readonly PriorityQueue<int, int> Ready = new();
@@ -193,6 +224,7 @@ public sealed class JobScheduler : IDisposable
 
         internal Run(JobGraph.JobDeclaration[] declarations)
         {
+            _declarations = declarations;
             var count = declarations.Length;
             Callbacks = new Action?[count];
             Status = new JobStatus[count];
@@ -208,6 +240,27 @@ public sealed class JobScheduler : IDisposable
                 foreach (var dependency in declarations[i].Dependencies) _dependents[dependency].Add(i);
                 if (_pendingDependencies[i] == 0) Ready.Enqueue(i, i);
             }
+        }
+
+        /// <summary>The state of a new run of the same declarations (as the constructor leaves it; no allocation once
+        /// the queues have grown).</summary>
+        internal void Reset()
+        {
+            var count = _declarations.Length;
+            Ready.Clear();
+            _finished.Clear();
+            for (var i = 0; i < count; i++)
+            {
+                Callbacks[i] = _declarations[i].Execute;
+                Status[i] = JobStatus.Pending;
+                _failedDependency[i] = false;
+                _pendingDependencies[i] = _declarations[i].Dependencies.Length;
+                if (_pendingDependencies[i] == 0) Ready.Enqueue(i, i);
+            }
+            Remaining = count;
+            Done = false;
+            FailureIndex = int.MaxValue;
+            Failure = null;
         }
 
         internal void Finish(int index, Exception? failure)
