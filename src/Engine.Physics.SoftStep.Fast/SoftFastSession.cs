@@ -112,7 +112,7 @@ public sealed class SoftFastSession : IDisposable
     /// <summary>Largest number of queued commands.</summary>
     public const int MaximumPendingCommands = 1 << 20;
 
-    private enum Kind : byte { CreateBody, Destroy, SetVelocity, Impulse }
+    private enum Kind : byte { CreateBody, Destroy, SetVelocity, Impulse, Wake }
 
     private struct Command
     {
@@ -197,6 +197,42 @@ public sealed class SoftFastSession : IDisposable
     public SoftFastTimings LastTimings { get; private set; }
     public int PendingCount => pendingCount;
     public int BodyCount => soft.BodyCount;
+    /// <summary>Bodies that are not asleep (SoftWorld islands and sleep).</summary>
+    public int AwakeBodyCount => soft.AwakeBodyCount;
+
+    /// <summary>The collider id of a body row (its soft.body value).</summary>
+    public uint GetColliderId(FastEntity entity) { Outside(); return BodyId(entity); }
+    /// <summary>The pose of a body row after the last accepted tick (the same values as its pose columns).</summary>
+    public SoftPose GetPose(FastEntity entity) { Outside(); return soft.GetPose(BodyId(entity)); }
+    /// <summary>The velocity of a body row after the last accepted tick (the same values as its velocity columns).</summary>
+    public SoftVelocity GetVelocity(FastEntity entity) { Outside(); return soft.GetVelocity(BodyId(entity)); }
+    /// <summary>Whether a body row sleeps, its island (smallest body id) and its quiet ticks.</summary>
+    public SoftSleepState GetSleepState(FastEntity entity) { Outside(); return soft.GetSleepState(BodyId(entity)); }
+
+    /// <summary>
+    /// The <paramref name="count"/> smallest collider ids not used by a body, a plane or a queued creation, ascending
+    /// (the same rule as SoftRigidSession.AllocateColliderIds). Ids of destroyed bodies are reused smallest first.
+    /// </summary>
+    public uint[] AllocateColliderIds(int count)
+    {
+        Outside();
+        if (count < 0 || count > MaximumPendingCommands) throw new SoftPhysicsException("SOFT_SESSION_COUNT", $"count must be 0..{MaximumPendingCommands}.");
+        var planes = soft.Planes;
+        var used = new uint[soft.BodyCount + planes.Count + createIdCount];
+        int n = soft.CopyBodyIds(used);
+        for (int i = 0; i < planes.Count; i++) used[n++] = planes[i].Id;
+        Array.Copy(createIds, 0, used, n, createIdCount); n += createIdCount;
+        Array.Sort(used, 0, n);
+        var result = new uint[count];
+        uint next = 1; int u = 0, k = 0;
+        while (k < count)
+        {
+            while (u < n && used[u] < next) u++;
+            if (u < n && used[u] == next) { next++; continue; }
+            result[k++] = next++;
+        }
+        return result;
+    }
 
     /// <summary>The entity of a body (default when the id has no row).</summary>
     public FastEntity EntityOf(uint colliderId)
@@ -272,6 +308,15 @@ public sealed class SoftFastSession : IDisposable
         uint id = DynamicId(entity);
         ref var c = ref Add();
         c.Kind = Kind.Impulse; c.Id = id; c.Entity = entity; c.Impulse = impulse; c.HasPoint = worldPoint.HasValue; c.Point = worldPoint ?? default;
+    }
+
+    /// <summary>Queues waking the island of a dynamic body (start of the tick).</summary>
+    public void QueueWake(FastEntity entity)
+    {
+        Outside();
+        uint id = DynamicId(entity);
+        ref var c = ref Add();
+        c.Kind = Kind.Wake; c.Id = id; c.Entity = entity;
     }
 
     /// <summary>Drops every queued command.</summary>
@@ -417,6 +462,7 @@ public sealed class SoftFastSession : IDisposable
                 case Kind.Impulse:
                     if (c.HasPoint) p.ApplyImpulseAtPoint(c.Id, c.Impulse, c.Point); else p.ApplyLinearImpulse(c.Id, c.Impulse);
                     break;
+                case Kind.Wake: p.WakeBody(c.Id); break;
             }
         }
         Flush(p);

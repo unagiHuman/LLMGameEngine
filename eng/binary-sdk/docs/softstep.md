@@ -190,7 +190,7 @@ var bridge = new FastRenderBridge(session.World, [new FastRenderKind(1, "box", t
 The `js-ecs-fast` template has the whole loop in `Boxes.cs` (the product's `--boxes`: 600 boxes, 6 threads).
 
 - One tick (`Step`): the commands in queue order (`QueueCreateBody`, `QueueDestroy`, `QueueSetVelocity`,
-  `QueueImpulse`), the forces of the rows whose force column is not zero (row order, `ApplyForce` for this tick
+  `QueueImpulse`, `QueueWake`), the forces of the rows whose force column is not zero (row order, `ApplyForce` for this tick
   only), the physics tick (with `Scheduler` workers if set), then the rows: destroyed bodies lose their row, created
   bodies get one (their game values from `SoftFastCreation.Set`). Rows are made and removed only by the session; a
   game system may not write `soft.body` or the pose and velocity columns (`SOFT_FAST_COLUMN_OWNED`), and a row that the
@@ -207,8 +207,16 @@ The `js-ecs-fast` template has the whole loop in `Boxes.cs` (the product's `--bo
   everything (declaration, tick, one row per body) before it changes anything.
 - Allocation: none per tick once the physics arrays have grown to the largest contact count (the first seconds of a
   growing pile; the physics keeps them), and 1 to 2 KB per tick with physics workers (`JobScheduler`, 6 to 12 threads).
-- Reading: `Tick`, `BodyCount`, `PendingCount`, `EntityOf(colliderId)`, `World`, `Physics` (the live world: read
-  only), `LastPhysicsStatistics`, `LastTimings` (copy, commands, physics, fast step, columns, rows).
+- Reading: `Tick`, `BodyCount`, `AwakeBodyCount`, `PendingCount`, `EntityOf(colliderId)`, `GetColliderId`,
+  `GetPose`, `GetVelocity` (the same values as the row's columns), `GetSleepState`, `World`, `Physics` (the live world:
+  read only), `LastPhysicsStatistics`, `LastTimings` (copy, commands, physics, fast step, columns, rows).
+- `AllocateColliderIds(n)` returns the smallest ids not used by a body, a plane or a queued creation (the rule of
+  `SoftRigidSession`). Static bodies (`SoftBodyDefinition.StaticBox`) get a row like dynamic ones; velocity, impulse and
+  wake commands on them stop with `SOFT_BODY_STATIC`.
+- Compared with `SoftRigidSession`: gameplay data are columns and other tables of the same `FastWorld` (no components
+  added or removed at run time), there is no conversion of the old author types (`BodyTopologyAddition`,
+  `MutableRigidBodyCreation`, `RigidPlane`), and joints, meshes, kinematic bodies and the other unsupported features
+  have no entry point at all.
 
 ## Diagnostics (`SoftPhysicsException.Code`)
 

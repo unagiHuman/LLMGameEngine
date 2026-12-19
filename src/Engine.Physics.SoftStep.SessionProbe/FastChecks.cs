@@ -152,6 +152,31 @@ internal static class FastChecks
             b.System("bad", t.Handle, new Pusher(bodies), [], [bodies.Body]);
             Code("system-writes-body", () => SoftFastSession.Create(b, bodies).Dispose(), "SOFT_FAST_COLUMN_OWNED");
         }
+        // 5. What SoftRigidSession offers besides its ECS: static bodies, sleep and wake, collider id allocation, pose reads.
+        {
+            var b = new FastWorldBuilder(); var t = b.Table("bodies", 64); var bodies = SoftFastBodies.Declare(t);
+            using var s = SoftFastSession.Create(b, bodies, new SoftWorldSettings { SleepEnabled = true }, [new SoftPlane(1000, new(0f, 1f, 0f), 0f, SoftMaterial.Default)]);
+            s.QueueCreateBody(SoftBodyDefinition.StaticBox(500, new(1f, 0.5f, 1f), SoftMaterial.Default), SoftBodyState.At(new(3f, 0.5f, 0f)));
+            s.QueueCreateBody(SoftBodyDefinition.Box(1, new(0.25f, 0.25f, 0.25f), 1f, SoftMaterial.Default), SoftBodyState.At(new(0f, 1f, 0f)));
+            s.QueueCreateBody(SoftBodyDefinition.Box(2, new(0.25f, 0.25f, 0.25f), 1f, SoftMaterial.Default), SoftBodyState.At(new(0f, 1.6f, 0f)));
+            var first = s.AllocateColliderIds(2);
+            Record("allocate-with-queue", first.SequenceEqual(new uint[] { 3, 4 }), string.Join(",", first));
+            s.Step();
+            FastEntity st = s.EntityOf(500), e1 = s.EntityOf(1), e2 = s.EntityOf(2);
+            Code("static-velocity", () => s.QueueSetVelocity(st, default), "SOFT_BODY_STATIC");
+            Code("static-wake", () => s.QueueWake(st), "SOFT_BODY_STATIC");
+            Record("static-row", s.World.Get(st, bodies.PositionY) == 0.5f && s.GetPose(st).Position.Y == 0.5f && s.GetColliderId(st) == 500, $"py {s.World.Get(st, bodies.PositionY)}");
+            int k = 1; while (s.AwakeBodyCount > 0 && k < 600) { s.Step(); k++; }
+            bool asleep = s.GetSleepState(e1).Asleep && s.GetSleepState(e2).Asleep;
+            var pose = s.GetPose(e2);
+            bool same = pose.Position.Y == s.World.Get(e2, bodies.PositionY) && pose.Rotation.W == s.World.Get(e2, bodies.RotationW) && s.GetVelocity(e2).Linear.Y == s.World.Get(e2, bodies.LinearY);
+            Record("sleep", asleep && same, $"asleep at tick {s.Tick}: {asleep}; pose and velocity equal to the columns: {same}");
+            s.QueueWake(e1); s.Step();
+            Record("wake", !s.GetSleepState(e1).Asleep && !s.GetSleepState(e2).Asleep && s.AwakeBodyCount == 2, $"awake {s.AwakeBodyCount} after QueueWake (the island of 1 and 2)");
+            s.QueueDestroy(e1); s.Step();
+            var reuse = s.AllocateColliderIds(3);
+            Record("allocate-reuse", reuse.SequenceEqual(new uint[] { 1, 3, 4 }), string.Join(",", reuse));
+        }
         File.WriteAllText(Path.Combine(dir, "fcheck.json"), Program.Json(new Dictionary<string, object> { ["ok"] = ok, ["checks"] = results }));
         return ok ? 0 : 3;
 
