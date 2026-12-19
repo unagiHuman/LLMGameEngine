@@ -23,6 +23,20 @@ public sealed unsafe partial class ForwardRenderer
         internal long SubmitSerial;
     }
     private PendingSharedFrame? _pendingSharedFrame;
+    // At most one split frame is pending. EndDrawSharedGpuFrame returns its record here for the next frame.
+    private PendingSharedFrame? _spareSharedFrame;
+    private PendingSharedFrame NewPendingSharedFrame(SharedGpuPublication publication = default)
+    {
+        var frame = _spareSharedFrame ?? new();
+        _spareSharedFrame = null;
+        frame.Publication = publication;
+        frame.SynchronousFrame = null;
+        frame.Completion = null;
+        frame.Motion = null;
+        frame.Completed = false;
+        frame.SubmitSerial = 0;
+        return frame;
+    }
     private bool _splitSharedRequested, _splitSharedRecording;
     private long _splitSharedSubmissions, _splitSharedFallbacks;
 
@@ -351,7 +365,7 @@ public sealed unsafe partial class ForwardRenderer
                 ? DrawSharedGpuFrame(scene, sceneId, sequence)
                 : ProfiledDrawSharedGpuFrame(prepared.Snapshot.Input, sequence, prepared.Snapshot, sharedPreparation: prepared);
             AcceptSharedPreparation(_pendingSharedFrame is { Completed: false } ? prepared : null);
-            if (_pendingSharedFrame is null) { _pendingSharedFrame = new() { SynchronousFrame = frame, Completed = true }; _splitSharedFallbacks++; }
+            if (_pendingSharedFrame is null) { _pendingSharedFrame = NewPendingSharedFrame(); _pendingSharedFrame.SynchronousFrame = frame; _pendingSharedFrame.Completed = true; _splitSharedFallbacks++; }
             else _splitSharedSubmissions++;
         }
         finally
@@ -373,11 +387,18 @@ public sealed unsafe partial class ForwardRenderer
         Own();
         var pending = _pendingSharedFrame ?? throw new RenderContractException("GPU_SHARED_SPLIT_NOT_PENDING");
         _pendingSharedFrame = null;
-        if (pending.SynchronousFrame is { } synchronous) return synchronous;
+        var synchronous = pending.SynchronousFrame;
+        var publication = pending.Publication;
+        long serial = pending.SubmitSerial;
+        pending.SynchronousFrame = null;
+        pending.Completion = null;
+        pending.Motion = null;
+        _spareSharedFrame = pending;
+        if (synchronous is not null) return synchronous;
         // Later owner work (for example the first frame's finite check) may have submitted and completed more
         // work after this publication; its own submission serial is what must be complete.
-        try { return CommitSharedGpuPublication(pending.Publication, pending.SubmitSerial); }
-        catch { PoisonSubmittedSharedPublication(pending.Publication); throw; }
+        try { return CommitSharedGpuPublication(publication, serial); }
+        catch { PoisonSubmittedSharedPublication(publication); throw; }
     }
 
     // Called by Wait() after the owner Fence was observed (or found already complete).

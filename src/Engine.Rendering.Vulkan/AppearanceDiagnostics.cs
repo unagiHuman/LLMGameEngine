@@ -42,7 +42,13 @@ public sealed unsafe partial class ForwardRenderer
     private readonly List<string> _changedAppearanceKeys = [];
     private string[]? _lastChangedAppearanceKeys;
     private Dictionary<string,AppearanceDetail>? _completedAppearanceDetails, _scheduledAppearanceDetails;
-    private RenderAppearanceResetObservation? _appearanceResetObservation;
+    // The last reset observation, kept as its parts. InspectAppearanceReset builds the record, so a
+    // change on every frame does not build a record and its warning text per frame.
+    private string[]? _appearanceResetCauses;
+    private int _appearanceResetObservedFrames;
+    private bool? _appearanceResetTaaPreserved;
+    private string? _appearanceResetWarningHistory, _appearanceResetWarningCause;
+    private bool _appearanceResetWarningPreservesTaa;
     private string? _lastAppearanceCause;
     private bool? _lastAppearanceTaaPreserved;
     private bool _lastAppearanceResetHistory;
@@ -101,16 +107,32 @@ public sealed unsafe partial class ForwardRenderer
         return created;
     }
 
+    private const int LightCameraInputFloats=9+16+1;
+    private readonly float[] _lightCameraInputs=new float[LightCameraInputFloats];
+    private string? _lightCameraText;
+
     private Dictionary<string,AppearanceDetail> CaptureAppearanceDetails(ForwardFrameInput input, AppearanceAssignments? assignments)
     {
         var result=AcquireAppearanceDetails(input.Scene.Materials.Length + _colorUniformValues.Count + 4);
         static string Floats(ReadOnlySpan<float> values)=>Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(values)));
         var camera=input.Scene.Camera;
-        var projection=new[]{camera.LightViewProjection};
-        result["light/camera"]=Floats([camera.DirectionToLight.X,camera.DirectionToLight.Y,camera.DirectionToLight.Z,camera.LightColor.X,camera.LightColor.Y,camera.LightColor.Z,camera.LightIntensity,camera.Ambient,camera.Exposure])+Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(projection.AsSpan())))+input.ShadowEnabled;
+        // The text depends only on these bytes; rebuild it only when they change.
+        Span<float> lightInputs=stackalloc float[LightCameraInputFloats];
+        ReadOnlySpan<float> light=[camera.DirectionToLight.X,camera.DirectionToLight.Y,camera.DirectionToLight.Z,camera.LightColor.X,camera.LightColor.Y,camera.LightColor.Z,camera.LightIntensity,camera.Ambient,camera.Exposure];
+        light.CopyTo(lightInputs);
+        var lightProjection=camera.LightViewProjection;
+        MemoryMarshal.Cast<System.Numerics.Matrix4x4,float>(new ReadOnlySpan<System.Numerics.Matrix4x4>(in lightProjection)).CopyTo(lightInputs[9..]);
+        lightInputs[^1]=input.ShadowEnabled?1:0;
+        if(_lightCameraText is null||!MemoryMarshal.AsBytes(lightInputs).SequenceEqual(MemoryMarshal.AsBytes(_lightCameraInputs.AsSpan())))
+        {
+            var projection=new[]{lightProjection};
+            _lightCameraText=Floats(light)+Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(projection.AsSpan())))+input.ShadowEnabled;
+            lightInputs.CopyTo(_lightCameraInputs);
+        }
+        result["light/camera"]=_lightCameraText;
         var plan=_pipelinePaths?.ColorPipeline;
         bool transparent=plan?.UsesTransparentLayerHistoryAppearance==true;
-        var dependencies=new List<string>();
+        var dependencies=transparent?new List<string>():null;
         Span<float> scalars = stackalloc float[6];
         foreach (var material in input.Scene.Materials)
         {
@@ -137,14 +159,14 @@ public sealed unsafe partial class ForwardRenderer
                 }
                 result[accepted.DiagnosticKey!] = new(accepted.DiagnosticScalars!, accepted.Hash, accepted.ValueDigest);
             }
-            if(transparent&&accepted.Binding is {} binding)dependencies.AddRange(binding.Fields.Values.Select(f=>f.ResourceId));
+            if(transparent&&accepted.Binding is {} binding)dependencies!.AddRange(binding.Fields.Values.Select(f=>f.ResourceId));
         }
         result["material/shadow assignments"]=assignments is not null ? Convert.ToHexString(assignments.Values) :
             AssignmentDetails(input.Scene);
         if(transparent)
             foreach(var instance in input.Scene.Instances.Where(i=>input.Scene.Materials[i.MaterialIndex].Blend!=ForwardMaterialBlend.Opaque))
-                dependencies.AddRange(plan!.GeometryInputs.Where(g=>g.MeshId==input.Scene.Meshes[instance.MeshIndex].Id).Select(g=>g.ResourceId));
-        var included=transparent?plan!.CollectTransparentLayerAppearancePasses(dependencies):null;
+                dependencies!.AddRange(plan!.GeometryInputs.Where(g=>g.MeshId==input.Scene.Meshes[instance.MeshIndex].Id).Select(g=>g.ResourceId));
+        var included=transparent?plan!.CollectTransparentLayerAppearancePasses(dependencies!):null;
         if(!transparent)
         {
             if(_deferredLighting is {} main){var value=GBufferLighting(main);result["light "+value.Handle.Id]=value.Binding.ContentSha256;}
@@ -206,29 +228,39 @@ public sealed unsafe partial class ForwardRenderer
         {
             _lastAppearanceCause=null;
             _appearanceResetFrames=0;
-            if (_appearanceResetObservation is { Warning: not null } previous)
-                _appearanceResetObservation = previous with { Warning = null };
+            _appearanceResetWarningHistory=null;
             return;
         }
-        string cause = _lastAppearanceCause is not null && ReferenceEquals(causes, _appearanceResetObservation?.Causes)
+        string cause = _lastAppearanceCause is not null && ReferenceEquals(causes, _appearanceResetCauses)
             ? _lastAppearanceCause : string.Join(", ", causes);
         bool resetHistory=history is not null;
         _appearanceResetFrames=cause==_lastAppearanceCause&&taaPreserved==_lastAppearanceTaaPreserved&&resetHistory==_lastAppearanceResetHistory
             ?_appearanceResetFrames+1:1;
         _lastAppearanceCause=cause;_lastAppearanceTaaPreserved=taaPreserved;_lastAppearanceResetHistory=resetHistory;
-        string? warning=resetHistory && _appearanceResetFrames>=30
-            ? $"appearance-change: {history}. {_appearanceResetFrames} consecutive frames; changed inputs: {cause}. " +
-              (PreservesTaaAppearance
-                ? "Keep the TAA producer, material programs and resource bindings stable. Animate their uniform values instead."
-                : "For continuous value changes set AppearancePolicy = ForwardTaaAppearancePolicy.PreserveOnValueChange on ForwardTemporalAntialiasingSettings.")
-            : null;
-        _appearanceResetObservation=new(causes,_appearanceResetFrames,warning){TaaHistoryPreserved=taaPreserved};
+        bool warns=resetHistory && _appearanceResetFrames>=30;
+        _appearanceResetCauses=causes;
+        _appearanceResetObservedFrames=_appearanceResetFrames;
+        _appearanceResetTaaPreserved=taaPreserved;
+        _appearanceResetWarningHistory=warns?history:null;
+        _appearanceResetWarningCause=cause;
+        _appearanceResetWarningPreservesTaa=PreservesTaaAppearance;
         // A change that resets no History loses nothing; keep it inspectable but off stderr so value-updating scenes stay quiet.
         if(!resetHistory)return;
         // One line per new cause keeps the 30-frame warning visible instead of repeating the same cause every frame.
         if(_appearanceResetFrames==1)Console.Error.WriteLine($"[render] appearance-change: {history}. Changed inputs: {cause}");
-        if(warning is not null&&(_appearanceResetFrames==30||_appearanceResetFrames>30&&_appearanceResetFrames%600==0))Console.Error.WriteLine("[render warning] "+warning);
+        if(warns&&(_appearanceResetFrames==30||_appearanceResetFrames>30&&_appearanceResetFrames%600==0))Console.Error.WriteLine("[render warning] "+AppearanceResetWarning());
     }
+    private string? AppearanceResetWarning()
+        => _appearanceResetWarningHistory is not { } history ? null
+            : $"appearance-change: {history}. {_appearanceResetObservedFrames} consecutive frames; changed inputs: {_appearanceResetWarningCause}. " +
+              (_appearanceResetWarningPreservesTaa
+                ? "Keep the TAA producer, material programs and resource bindings stable. Animate their uniform values instead."
+                : "For continuous value changes set AppearancePolicy = ForwardTaaAppearancePolicy.PreserveOnValueChange on ForwardTemporalAntialiasingSettings.");
     public RenderAppearanceResetObservation? InspectAppearanceReset()
-    {Own();return _appearanceResetObservation is {} value?value with{Causes=value.Causes.ToArray()}:null;}
+    {
+        Own();
+        return _appearanceResetCauses is {} causes
+            ? new(causes.ToArray(),_appearanceResetObservedFrames,AppearanceResetWarning()){TaaHistoryPreserved=_appearanceResetTaaPreserved}
+            : null;
+    }
 }

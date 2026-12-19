@@ -359,7 +359,7 @@ public sealed unsafe partial class ForwardRenderer
             {
                 // Reject busy/unacknowledged/old-sequence connections before any Draw or History mutation.
                 publication=ReserveSharedGpuPublication(sequence);frame=publication.Value.Frame;
-                if(split && !skin){_pendingSharedFrame=new(){Publication=publication.Value};_splitSharedRecording=true;}
+                if(split && !skin){_pendingSharedFrame=NewPendingSharedFrame(publication.Value);_splitSharedRecording=true;}
                 _=ExecutePipelineCore(input,false,true,_legacyFrameMetadata,publication,preparedFrame,sharedPreparation,
                     splitAfterSkin: split && skin);
                 // A split frame returns submitted; EndDrawSharedGpuFrame or the next owner call completes and commits it.

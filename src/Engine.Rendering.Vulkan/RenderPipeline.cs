@@ -583,30 +583,77 @@ public sealed unsafe partial class ForwardRenderer
         _pipelineInstanceDraws = frame.InstanceDraws;
     }
 
+    // At most one split frame is pending (GPU_SHARED_SPLIT_PENDING), so its completion keeps its
+    // arguments here and reuses one delegate instead of a closure per frame.
+    private sealed class SplitCompletionState
+    {
+        internal PipelineTemporal Temporal;
+        internal bool ThreeDirect, DeferExtraction;
+        internal CompiledRenderGraph? Graph;
+        internal double[] Cpu = [];
+        internal QueryPool PostQueries;
+        internal int Draws, InstanceDraws;
+        internal ForwardMaterial[] Materials = [];
+    }
+    private readonly SplitCompletionState _splitCompletionState = new();
+    private Action? _splitCompletion;
+
     private Action SplitCompletion(PipelineTemporal temporal, bool threeDirect, bool deferExtraction,
         CompiledRenderGraph graph, double[] cpu, QueryPool postQueries, int draws, int instanceDraws, ForwardMaterial[] materials)
-        => () =>
+    {
+        var state = _splitCompletionState;
+        state.Temporal = temporal;
+        state.ThreeDirect = threeDirect;
+        state.DeferExtraction = deferExtraction;
+        state.Graph = graph;
+        state.Cpu = cpu;
+        state.PostQueries = postQueries;
+        state.Draws = draws;
+        state.InstanceDraws = instanceDraws;
+        state.Materials = materials;
+        return _splitCompletion ??= CompleteSplitFrame;
+    }
+
+    private void CompleteSplitFrame()
+    {
+        var state = _splitCompletionState;
+        try
         {
-            try
-            {
-                RetireDataTextureUploads();
-                ValidateGeometryResult();
-                CommitViewInspections();
-                CommitTemporal(temporal, scheduled: false);
-                _threeTensorsPending = threeDirect;
-                _extractionPending = deferExtraction;
-                ClearScheduledTemporal();
-                ProfileMark("draw-fence-and-commit");
-                ProfileGpuPasses(graph, cpu, postQueries);
-                PartitionFusedPostGpuTimings();
-                _pipelineFrameAvailable = true;
-                _pipelineDraws = draws;
-                _pipelineInstanceDraws = instanceDraws;
-                _lastReadbackObservation = new(_frameCopies.ToArray(), 0UL, _submitted, _completed);
-                _activeMaterialIds = materials.Select(m => m.Id).ToArray();
-            }
-            finally { RestoreRenderViewProgramImages(); }
-        };
+            RetireDataTextureUploads();
+            ValidateGeometryResult();
+            CommitViewInspections();
+            CommitTemporal(state.Temporal, scheduled: false);
+            _threeTensorsPending = state.ThreeDirect;
+            _extractionPending = state.DeferExtraction;
+            ClearScheduledTemporal();
+            ProfileMark("draw-fence-and-commit");
+            ProfileGpuPasses(state.Graph!, state.Cpu, state.PostQueries);
+            PartitionFusedPostGpuTimings();
+            _pipelineFrameAvailable = true;
+            _pipelineDraws = state.Draws;
+            _pipelineInstanceDraws = state.InstanceDraws;
+            // The lazy local observation reads as the same empty-copy record.
+            if (_frameCopies.Count == 0 && _submitted == _completed) { _readbackResult = null; _localReadbackSerial = _submitted; }
+            else _lastReadbackObservation = new(_frameCopies.ToArray(), 0UL, _submitted, _completed);
+            SetActiveMaterialIds(state.Materials);
+        }
+        finally
+        {
+            state.Temporal = default;
+            state.Graph = null;
+            state.Materials = [];
+            RestoreRenderViewProgramImages();
+        }
+    }
+
+    // Keeps the previous id array when the frame uses the same materials in the same order.
+    private void SetActiveMaterialIds(ForwardMaterial[] materials)
+    {
+        var active = _activeMaterialIds;
+        bool same = active.Length == materials.Length;
+        for (int i = 0; same && i < materials.Length; i++) same = active[i] == materials[i].Id;
+        if (!same) _activeMaterialIds = materials.Select(m => m.Id).ToArray();
+    }
 
     private PipelineFrameCapture? ExecutePipelineCoreImplementation(ForwardFrameInput input,bool diagnostics,bool gpuOnly,bool buildMetadata,SharedGpuPublication? publication,RenderSceneFrame.RenderInput? preparedFrame,
         PreparedSharedViewFrame? sharedPreparation, bool splitAfterSkin)
@@ -744,7 +791,7 @@ public sealed unsafe partial class ForwardRenderer
         // EndDrawSharedGpuFrame commits the pose after the draw fence as usual.
         if (splitAfterSkin)
         {
-            _pendingSharedFrame = new() { Publication = publication!.Value };
+            _pendingSharedFrame = NewPendingSharedFrame(publication!.Value);
             _splitSharedRecording = true;
         }
         ProfileMark("pipeline-motion-prepare");
@@ -1359,6 +1406,7 @@ public sealed unsafe partial class ForwardRenderer
     };
 
     private void CopyPipelineReadback(){_frameCopies.Add(new("output",0,(ulong)_pipelineSettings!.OutputWidth*(uint)_pipelineSettings.OutputHeight*4));var copy=new BufferImageCopy{ImageSubresource=new(ImageAspectFlags.ColorBit,0,0,1),ImageExtent=new(_pipelineOutput!.Width,_pipelineOutput.Height,1)};_vk.CmdCopyImageToBuffer(_command,_pipelineOutput.Handle,ImageLayout.TransferSrcOptimal,_pipelineReadback!.Handle,1,in copy);}
+    private void ReadPipelineBuffer(NativeBuffer buffer,Span<byte> target){void* mapped=null;Check(_vk.MapMemory(_device,buffer.Memory,0,(ulong)target.Length,0,ref mapped),"MapPipelineReadback");try{new ReadOnlySpan<byte>(mapped,target.Length).CopyTo(target);}finally{_vk.UnmapMemory(_device,buffer.Memory);}}
     private byte[] ReadPipelineBuffer(NativeBuffer buffer,int length){void* mapped=null;Check(_vk.MapMemory(_device,buffer.Memory,0,(ulong)length,0,ref mapped),"MapPipelineReadback");try{return new ReadOnlySpan<byte>(mapped,length).ToArray();}finally{_vk.UnmapMemory(_device,buffer.Memory);}}
     /// <summary>Explicit, allocating diagnostic export after a capture. Never used by the normal GPU pass chain.</summary>
     public float[] ReadPipelineTensor(string id)
@@ -1531,7 +1579,7 @@ public sealed unsafe partial class ForwardRenderer
     }
     private void DestroyRenderPipeline()
     {
-        _barrierReceipts.Clear();_taaUniformAppearance.Clear();_uniformPreparation.Clear();_colorUniformValues.Clear();_uniformShadowValidation=null;
+        _barrierReceipts.Clear();_taaUniformAppearance.Clear();_taaUniformLayoutStale.Clear();_uniformPreparation.Clear();_colorUniformValues.Clear();_uniformShadowValidation=null;
         DestroyDeferredSourceFrame();
         DestroyGeometryCompute();
         _materialSourceGraphs.Clear();

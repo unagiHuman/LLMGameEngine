@@ -583,8 +583,24 @@ public sealed unsafe partial class ForwardRenderer
         for (int i = 0; i < _renderViewBaseInputs.Length; i++)
             if (_renderViewBaseInputs[i] != views.MaterialInputs[i]) return false;
         for (int i = 0; i < views.Views.Count; i++)
-            if (_renderViewTargets[i].Key != ViewKey(views.Views[i], views, capacity, shadowSize)) return false;
+        {
+            var view = views.Views[i];
+            var key = ViewKey(view, views, capacity, shadowSize);
+            if (_renderViewTargets[i].Key == key) continue;
+            // A held view keeps the target of its color stage, as the full path below resolves it.
+            // Only that same target at the same position keeps the list unchanged.
+            if (!view.Hold || !ReferenceEquals(HeldViewTarget(key), _renderViewTargets[i])) return false;
+        }
         return true;
+    }
+
+    // The first current target with the held view's color stage, as FirstOrDefault returned it.
+    private RenderViewTarget? HeldViewTarget(RenderViewKey key)
+    {
+        var stage = ViewColorStageKey(key);
+        foreach (var prior in _renderViewTargets)
+            if (ViewColorStageKey(prior.Key) == stage && prior.Key.DepthOnly == key.DepthOnly) return prior;
+        return null;
     }
 
     private void PrepareRenderViews(ForwardFrameInput input, ShadowTarget shadow, uint shadowSize, float[] displacementBounds,
@@ -624,8 +640,7 @@ public sealed unsafe partial class ForwardRenderer
                 var key = ViewKey(view, views, input.Scene.Instances.Length, shadowSize);
                 // No instance or shadow data is read while held. A membership change in
                 // another scene must not replace an otherwise identical saved image.
-                if (view.Hold && _renderViewTargets.FirstOrDefault(prior =>
-                    ViewColorStageKey(prior.Key) == ViewColorStageKey(key) && prior.Key.DepthOnly == key.DepthOnly) is { } held)
+                if (view.Hold && HeldViewTarget(key) is { } held)
                     key = held.Key;
                 if (!old.Remove(key, out var target))
                 {
@@ -810,11 +825,12 @@ public sealed unsafe partial class ForwardRenderer
             var image = producer.Read(input.Plane, input.ColorIndex);
             bindings.Add(new(material.ProgramSet, slot, material.ProgramImages[name], image));
         }
-        if (!RecordingLocalFrame) foreach (var input in views.PostInputs)
+        if (!RecordingLocalFrame) for (int i = 0; i < views.PostInputs.Count; i++)
         {
+            var input = views.PostInputs[i];
             var producer = ViewSamplerTarget(input.ViewId, input.Plane, input.UseFallback, input.Previous, targets);
             if (producer is null) continue;
-            var step = _effectSteps.Single(step => step.Id == "user-" + input.PassId).Custom!;
+            var step = UserEffectStep(input.PassId).Custom!;
             int index = ViewResourceIndex(step.Shader!.Program, input.SampleName);
             var image = producer.Read(input.Plane, input.ColorIndex);
             bindings.Add(new(_effectSets[step.Id], (uint)(5 + index),
@@ -865,43 +881,97 @@ public sealed unsafe partial class ForwardRenderer
         _renderViewPostBufferBindings.Clear();
     }
 
+    // Steady frames reuse these work areas; WriteRenderViewPostParameters runs on the owner thread only.
+    private readonly HashSet<string> _renderViewPostActive = new(StringComparer.Ordinal);
+    private readonly List<string> _renderViewPostPasses = [];
+    private byte[] _renderViewPostBytes = [];
+    private readonly HashSet<string> _viewProducerPending = new(StringComparer.Ordinal);
+
+    // The effect step of a user pass has the id "user-" + PassId. Compare without building that string.
+    private static bool IsUserPassId(string stepId, string passId)
+        => stepId.Length == passId.Length + 5 && stepId.StartsWith("user-", StringComparison.Ordinal) &&
+            stepId.AsSpan(5).SequenceEqual(passId);
+
+    // Same result and exceptions as _effectSteps.Single(step => step.Id == "user-" + passId).
+    private EffectStep UserEffectStep(string passId)
+    {
+        EffectStep? found = null;
+        foreach (var step in _effectSteps)
+        {
+            if (!IsUserPassId(step.Id, passId)) continue;
+            if (found is not null) throw new InvalidOperationException("Sequence contains more than one matching element");
+            found = step;
+        }
+        return found ?? throw new InvalidOperationException("Sequence contains no matching element");
+    }
+
+    private static bool UsesPostInput(RenderViewPostInput input) => !input.UseFallback || input.Previous is not null;
+
     private void WriteRenderViewPostParameters(RenderViews? views)
     {
         if (views is null) return;
-        var active = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var group in views.PostInputs.Where(input => !input.UseFallback || input.Previous is not null)
-            .GroupBy(input => "user-" + input.PassId, StringComparer.Ordinal))
+        var active = _renderViewPostActive;
+        var passes = _renderViewPostPasses;
+        active.Clear();
+        passes.Clear();
+        var inputs = views.PostInputs;
+        // Pass groups in order of their first input, as GroupBy produced them.
+        for (int i = 0; i < inputs.Count; i++)
         {
-            active.Add(group.Key);
-            var pass = _effectSteps.Single(step => step.Id == group.Key).Custom!;
-            var original = _pipelineBuffers[ColorUniformId(pass.Id)];
-            if (!_renderViewPostBuffers.TryGetValue(pass.Id, out var buffer) || buffer.Bytes != original.Bytes)
-            {
-                var replacement = Buffer(original.Bytes, BufferUsageFlags.StorageBufferBit);
-                if (buffer is not null) Free(buffer);
-                _renderViewPostBuffers[pass.Id] = buffer = replacement;
-            }
-            // Read only host-authored metadata. The sampled color and depth stay on the GPU.
-            byte[] bytes = ReadPipelineBuffer(original, checked((int)original.Bytes));
-            var values = MemoryMarshal.Cast<byte, float>(bytes.AsSpan());
-            foreach (var input in group)
-            {
-                int index = ViewResourceIndex(pass.Shader!.Program, input.SampleName);
-                var target = ViewSamplerTarget(input.ViewId, input.Plane, input.UseFallback, input.Previous, _renderViewTargets)?.Key;
-                int offset = pass.UniformValues.Length + index * 16;
-                values[offset] = target?.Width ?? 1;
-                values[offset + 1] = target?.Height ?? 1;
-            }
-            Write(buffer, bytes);
-            var set = _effectSets[pass.Id];
-            _renderViewPostBufferBindings.Add((set, original));
-            WriteRenderViewPostBuffer(set, buffer);
+            var input = inputs[i];
+            if (!UsesPostInput(input)) continue;
+            bool seen = false;
+            foreach (string passId in passes)
+                if (passId == input.PassId) { seen = true; break; }
+            if (!seen) passes.Add(input.PassId);
         }
-        foreach (string obsolete in _renderViewPostBuffers.Keys.Where(key => !active.Contains(key)).ToArray())
+        try
         {
-            Free(_renderViewPostBuffers[obsolete]);
-            _renderViewPostBuffers.Remove(obsolete);
+            foreach (string passId in passes)
+            {
+                var step = UserEffectStep(passId);
+                active.Add(step.Id);
+                var pass = step.Custom!;
+                var original = _pipelineBuffers[ColorUniformId(pass.Id)];
+                if (!_renderViewPostBuffers.TryGetValue(pass.Id, out var buffer) || buffer.Bytes != original.Bytes)
+                {
+                    var replacement = Buffer(original.Bytes, BufferUsageFlags.StorageBufferBit);
+                    if (buffer is not null) Free(buffer);
+                    _renderViewPostBuffers[pass.Id] = buffer = replacement;
+                }
+                // Read only host-authored metadata. The sampled color and depth stay on the GPU.
+                int length = checked((int)original.Bytes);
+                if (_renderViewPostBytes.Length < length) _renderViewPostBytes = new byte[length];
+                var bytes = _renderViewPostBytes.AsSpan(0, length);
+                ReadPipelineBuffer(original, bytes);
+                var values = MemoryMarshal.Cast<byte, float>(bytes);
+                for (int i = 0; i < inputs.Count; i++)
+                {
+                    var input = inputs[i];
+                    if (!UsesPostInput(input) || input.PassId != passId) continue;
+                    int index = ViewResourceIndex(pass.Shader!.Program, input.SampleName);
+                    var target = ViewSamplerTarget(input.ViewId, input.Plane, input.UseFallback, input.Previous, _renderViewTargets)?.Key;
+                    int offset = pass.UniformValues.Length + index * 16;
+                    values[offset] = target?.Width ?? 1;
+                    values[offset + 1] = target?.Height ?? 1;
+                }
+                Write(buffer, bytes);
+                var set = _effectSets[pass.Id];
+                _renderViewPostBufferBindings.Add((set, original));
+                WriteRenderViewPostBuffer(set, buffer);
+            }
         }
+        finally { passes.Clear(); }
+        bool obsoleteBuffers = false;
+        foreach (string key in _renderViewPostBuffers.Keys)
+            if (!active.Contains(key)) { obsoleteBuffers = true; break; }
+        if (obsoleteBuffers)
+            foreach (string obsolete in _renderViewPostBuffers.Keys.Where(key => !active.Contains(key)).ToArray())
+            {
+                Free(_renderViewPostBuffers[obsolete]);
+                _renderViewPostBuffers.Remove(obsolete);
+            }
+        active.Clear();
     }
 
     private List<LocalViewPost>? PrepareLocalRenderViewPost(RenderViews? views)
@@ -1375,16 +1445,21 @@ public sealed unsafe partial class ForwardRenderer
     {
         string id = graph.Passes[passIndex].Id;
         int end = boundary;
-        foreach (var input in views.PostInputs)
-            if (!input.UseFallback && "user-" + input.PassId == id)
-                end = Math.Max(end, _renderViewTargets.FindIndex(view => view.Key.Id == input.ViewId) + 1);
+        for (int p = 0; p < views.PostInputs.Count; p++)
+        {
+            var input = views.PostInputs[p];
+            if (!input.UseFallback && IsUserPassId(id, input.PassId))
+                end = Math.Max(end, RenderViewTargetIndex(input.ViewId) + 1);
+        }
         if (end == boundary) return;
 
         // A view cannot read a field produced by its own consumer or a later dispatch.
-        var pending = graph.Passes.Skip(passIndex).TakeWhile(pass => pass.Id != "forward-pass")
-            .SelectMany(pass => pass.Accesses).Where(access => access.Access == "compute-write")
-            .Select(access => access.ResourceId).ToHashSet(StringComparer.Ordinal);
-        for (int i = boundary; i < end; i++)
+        var pending = _viewProducerPending;
+        pending.Clear();
+        for (int p = passIndex; p < graph.Passes.Length && graph.Passes[p].Id != "forward-pass"; p++)
+            foreach (var access in graph.Passes[p].Accesses)
+                if (access.Access == "compute-write") pending.Add(access.ResourceId);
+        for (int i = boundary; i < end && pending.Count != 0; i++)
         {
             var target = _renderViewTargets[i];
             if (target.Hold && target.Initialized) continue;
@@ -1392,7 +1467,7 @@ public sealed unsafe partial class ForwardRenderer
             {
                 var material = target.Input!.Scene.Materials[instance.MaterialIndex];
                 if (DeclaredMaterialBinding(material) is not { } binding) continue;
-                foreach (var (name, field) in binding.Fields)
+                foreach (var (name, field) in binding.FieldBindings)
                     if (pending.Contains(field.ResourceId))
                         throw new RenderContractException("RENDER_VIEW_READ_ORDER",
                             $"{target.Key.Id} reads {field.ResourceId} via {material.Id}/{name} before its producer.");
@@ -1404,6 +1479,13 @@ public sealed unsafe partial class ForwardRenderer
         _vk.CmdPipelineBarrier(_command, EffectStage("compute") | PipelineStageFlags.TransferBit,
             PipelineStageFlags.VertexShaderBit | PipelineStageFlags.FragmentShaderBit, 0, 1, in visible, 0, null, 0, null);
         RecordRenderViews(ref boundary, end, ref draws, ref instanceDraws);
+    }
+
+    private int RenderViewTargetIndex(string viewId)
+    {
+        for (int i = 0; i < _renderViewTargets.Count; i++)
+            if (_renderViewTargets[i].Key.Id == viewId) return i;
+        return -1;
     }
 
     private void RecordRenderViews(ref int boundary, int end, ref int draws, ref int instanceDraws)

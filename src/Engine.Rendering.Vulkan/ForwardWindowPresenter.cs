@@ -184,6 +184,19 @@ public sealed class ForwardWindowPresenter : IDisposable
         }
     }
 
+    // PresentBeforeNextLocalFrame calls back synchronously on this owner. Reuse the delegate.
+    private Action<LocalGpuRelease>? startSplit;
+    private RenderSceneFrame? splitFrame;
+    private string? splitScene, splitSkip;
+    private ForwardRenderer.PreparedSharedViewFrame? splitPrepared;
+
+    private void StartSplit(LocalGpuRelease release)
+    {
+        renderer.AcknowledgeSplitRelease(release);
+        renderer.BeginDrawSharedGpuFrame(splitFrame!, splitScene!, ++sequence, splitPrepared, skip: splitSkip);
+        pendingPresent = true;
+    }
+
     private void BeginSplitFrame(RenderSceneFrame frame, string sceneId, string? fallback)
     {
         localFrameFallback = pacing.MaxFramesInFlight == 1 ? "frames-in-flight-limit-one" : fallback;
@@ -197,12 +210,18 @@ public sealed class ForwardWindowPresenter : IDisposable
         {
             pendingPresent = false;
             var previous = renderer.EndDrawSharedGpuFrame();
-            presenter.PresentBeforeNextLocalFrame(previous, release =>
+            splitFrame = frame;
+            splitScene = sceneId;
+            splitPrepared = prepared;
+            splitSkip = fallback;
+            try { presenter.PresentBeforeNextLocalFrame(previous, startSplit ??= StartSplit); }
+            finally
             {
-                renderer.AcknowledgeSharedGpuRelease(release);
-                renderer.BeginDrawSharedGpuFrame(frame, sceneId, ++sequence, prepared, skip: fallback);
-                pendingPresent = true;
-            });
+                splitFrame = null;
+                splitScene = null;
+                splitPrepared = null;
+                splitSkip = null;
+            }
             return;
         }
         CompletePresent(captureDiagnostic: false, nextFrame: true);
