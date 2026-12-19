@@ -42,7 +42,9 @@ game thread; its WebGL2 calls run on the engine's Vulkan device and draw the win
   so its simulation threads keep their speed when another window is in front; no system setting changes.
   `--allow-power-throttling` leaves it to Windows (for comparison); `--stats` writes the outcome as `powerThrottling`.
 - Input: keys, pointer and wheel go to the page as DOM events (`keydown`, `pointerdown/move/up`, `wheel`): the pointer
-  to the HTML element under it, else to the canvas. Esc does not close the window.
+  to the HTML element under it, else to the canvas. Mouse events follow the pointer events in Chrome's order
+  (`mousemove`, `mousedown`, `mouseup`, `click` / `auxclick`, `contextmenu`, `dblclick`). The window's focus fires
+  `window` `focus` / `blur` and sets `document.hasFocus()`. Esc does not close the window.
 
 ## Development reload
 
@@ -97,14 +99,28 @@ The page's HTML is drawn by the engine UI over the canvas, from a CSS subset; te
 
 ## Browser surface
 
-Supported: HTML parsed into a DOM tree, events with capture/bubble, `requestAnimationFrame`, `innerWidth`,
-`resize`, `location`, `console`, range/select form values, a Canvas 2D subset (paths, fill, stroke, text is not
-drawn), 2D canvases as textures, WebGL2 (three.js r174's use, multisampled renderbuffers, blit resolve).
-Stops with a named diagnostic: Canvas 2D outside the subset, compound selectors in `querySelector`, a second WebGL2
-canvas, image sources other than 2D canvases (no image/model loading yet), other `blitFramebuffer` forms.
+Supported: HTML parsed into a DOM tree, events with capture/bubble (mouse events and `click` from pointers),
+`requestAnimationFrame`, `innerWidth`, `resize`, `focus` / `blur`, `location`, `console`, range/select form values,
+WebGL2 (three.js r174's use, multisampled renderbuffers, blit resolve).
+- Loading: `fetch` (GET of `file:`, `data:` and `blob:` URLs, relative to the page; a missing file rejects with
+  `TypeError: Failed to fetch` and `JS_FETCH_NOT_FOUND` on the console; http(s) rejects the same way with
+  `JS_FETCH_NETWORK`: there is no network), `Blob`, `URL.createObjectURL`, `<img>` (PNG, JPEG, BMP, GIF),
+  `createImageBitmap` / `ImageBitmap` (from a Blob, `<img>`, 2D canvas or ImageBitmap; `imageOrientation`,
+  `premultiplyAlpha`). three.js `TextureLoader`, `ImageBitmapLoader`, `CubeTextureLoader`, `FileLoader` and
+  `GLTFLoader` (`.glb`, `.gltf` with outside `.bin` and images) work unchanged. Models that need wasm or worker decoders
+  stop when fetched: `JS_LOADER_UNSUPPORTED_DRACO` / `_KTX2` / `_MESHOPT`.
+- Canvas 2D subset: paths (lines, quadratic and cubic curves, arcs, ellipses, rects), transforms, fill (nonzero), stroke
+  (caps, joins), `fillRect` / `strokeRect` / `clearRect`, rect clips, CSS colors, and text: `font`, `fillText`,
+  `strokeText` (with `maxWidth`), `measureText`, `textAlign`, `textBaseline`. Fonts are the Windows fonts found by family
+  name; the generic families map as Chrome (Japanese) maps them on Windows 11 (sans-serif → Noto Sans JP, serif → Noto
+  Serif JP, monospace → MS Gothic, system-ui → Yu Gothic UI). A family Windows lacks uses the sans-serif font and is
+  named once: `JS_FONT_FALLBACK <name>`. 2D canvases, `<img>` and ImageBitmaps upload as textures.
+Stops with a named diagnostic: Canvas 2D outside the subset (`drawImage`, `getImageData`, gradients, patterns, shadows,
+dashes), compound selectors in `querySelector`, a second WebGL2 canvas, video, other `blitFramebuffer` forms, Web Audio,
+workers, wasm loaders.
 Silently different (full list: engine spec `js-backend-browser-surface-v1.md`): the visible HTML above, no
-mouse events and no `click` on the canvas synthesized from pointers, Canvas 2D antialiasing differs, rAF time is the
-frame start.
+`mouseover` / `mouseenter` family, Canvas 2D antialiasing differs (text edges are thinner than Chrome's hinted glyphs; no
+kerning or ligatures), rAF time is the frame start.
 Shaders behave as in a browser in two ways a plain Vulkan driver does not (as ANGLE does for WebGL): uninitialized
 variables read as zero (three.js relies on it, e.g. the physical material's iridescence fields), and float arithmetic
 is not fused into FMA or regrouped (`precise` on every operation), so float hashes such as `fract(p * 233.34)` give the
