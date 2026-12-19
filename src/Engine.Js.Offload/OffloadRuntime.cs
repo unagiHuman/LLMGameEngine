@@ -99,13 +99,15 @@ public static class OffloadRuntime
                 if (e.State == "pending" && verifyOut == null) { notes.Add(e.Key + " pending: not checked yet (runs as JavaScript; offload add checks it)"); continue; }
                 if (!methods.TryGetValue(e.Key, out var method))
                 {
-                    Console.Error.WriteLine($"warn: JS_OFFLOAD_NOT_BUILT {e.Key}: offload/offload.json names it but this build has no C# for it (runs as JavaScript; build the game)");
+                    string nb = $"JS_OFFLOAD_NOT_BUILT {e.Key}: offload/offload.json names it but this build has no C# for it (runs as JavaScript; build the game)";
+                    Console.Error.WriteLine("warn: " + nb); context.Notices.Add(nb);
                     continue;
                 }
                 string? stale = Stale(context.Root, e, method);
                 if (stale != null)
                 {
-                    Console.Error.WriteLine($"warn: JS_OFFLOAD_STALE {e.Key}: {stale} after \"offload add\" (runs as JavaScript). To use the C# again: dev-game offload add {e.Key}");
+                    string st = $"JS_OFFLOAD_STALE {e.Key}: {stale} after \"offload add\" (runs as JavaScript). To use the C# again: dev-game offload add {e.Key}";
+                    Console.Error.WriteLine("warn: " + st); context.Notices.Add(st);
                     continue;
                 }
                 var b = new JsonArray(); foreach (var n in e.Bindings) b.Add((JsonNode?)JsonValue.Create(n));

@@ -213,6 +213,8 @@ internal sealed class JsGameHost : IDisposable
     private readonly Queue<Action> input = new();
     private JsWebGl2Host js;
     private int generation;
+    // What the page extensions said while the page loaded (dev status shows them).
+    private readonly List<string> loadNotices = [];
     private long sizeRevision;
     private readonly JsDevWatcher dev;
     private readonly string presentPathFallback;
@@ -262,7 +264,7 @@ internal sealed class JsGameHost : IDisposable
         if (args.Dev != null) dev = new JsDevWatcher(args.Dev, root, options.Html);
         js = Load(1, out string failure);
         if (js == null) throw new JsGameException(failure);
-        dev?.Loaded();
+        dev?.Loaded(loadNotices);
     }
 
     private static string TitleOf(string page)
@@ -325,7 +327,8 @@ internal sealed class JsGameHost : IDisposable
             {
                 g["__gameConfig"] = config;
                 if (options.HtmlUi) g["__uiMeasure"] = JSValue.CreateFunction("uiMeasure", a => JSValue.CreateStringUtf16(JsHtmlUi.Measure((string)a[0], a[1].GetValueDouble(), a[2].GetValueInt32())));
-                foreach (var x in JsPageExtensions.All) x.Setup(new JsPageExtensionContext(g, root, html, args.Dev != null, args.Deterministic, gen, args.Extension));
+                loadNotices.Clear();
+                foreach (var x in JsPageExtensions.All) x.Setup(new JsPageExtensionContext(g, root, html, args.Dev != null, args.Deterministic, gen, args.Extension, loadNotices));
                 if (options.Setup is { } setup) { context.Enter(g); try { setup(context); } finally { context.Leave(); } }
             });
             PrintLogs(next);
@@ -680,7 +683,7 @@ internal sealed class JsGameHost : IDisposable
         uiForce = true; current = placeholder; uiLayer = null;
         Guard(() => js.Resize(CssWidth, CssHeight, dpr));
         Console.WriteLine($"JS_GAME_RELOADED generation={generation} load={ms:F0} ms ({string.Join(", ", changed)})");
-        dev.Report(true, generation, ms, null, changed);
+        dev.Report(true, generation, ms, null, changed, loadNotices);
     }
 
     private void DevCapture(JsDevCapture request)
@@ -832,8 +835,10 @@ public interface IJsPageExtension
 
 /// <summary>Where a page extension runs: the page's global object, the product folder, the page file, the mode and the
 /// --offload-&lt;key&gt; &lt;value&gt; arguments (key without "--").</summary>
-public sealed class JsPageExtensionContext(JSValue global, string root, string html, bool development, bool deterministic, int generation, IReadOnlyDictionary<string, string> options)
+public sealed class JsPageExtensionContext(JSValue global, string root, string html, bool development, bool deterministic, int generation, IReadOnlyDictionary<string, string> options, List<string> notices = null)
 {
+    /// <summary>Warnings for the developer (also print them): a development session shows them in its status after the load.</summary>
+    public List<string> Notices { get; } = notices ?? [];
     public JSValue Global { get; } = global;
     public string Root { get; } = root;
     public string Html { get; } = html;

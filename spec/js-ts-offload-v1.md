@@ -33,5 +33,6 @@ thread 数 1／6／12 で同じ結果。一致は呼び出しごとに同じ状�
 ## 古くなった変換
 
 page 読み込みのたびに、変換に使った `src/*.js`（tsc の出力）の hash を `offload.json` と、build に入った C# の hash と比べる。
-違えば `JS_OFFLOAD_STALE <file>:<Class>.<method>` を出してその method は JavaScript のまま動く。`offload check` は TS 側の
+違えば `JS_OFFLOAD_STALE <file>:<Class>.<method>` を出してその method は JavaScript のまま動く。dev の session では保存して読み直す
+たびに同じ確かめをし、`dev-game iterate`・`status` もこの行を出す（page 拡張の `Notices`）。`offload check` は TS 側の
 宣言の hash も比べ、変わったのが変換した宣言か、同じ file の別の所かを示す。

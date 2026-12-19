@@ -17,6 +17,7 @@ methods with `--offload-profile on` after `add` (loop wall and work time).
 
 Builds never convert. When a converted file changes (its compiled `src/*.js`), the game prints
 `JS_OFFLOAD_STALE <file>:<Class>.<method>` and that method runs as JavaScript until `offload add` converts it again.
+A development session checks again on every reload after a save; `dev-game iterate` and `status` print the line too.
 `offload/offload.json` records each method, the hashes it was made from and the match check's result; only methods
 whose check passed (`"state": "on"`) run as C#.
 
