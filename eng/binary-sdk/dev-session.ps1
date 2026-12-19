@@ -37,15 +37,32 @@ function Get-RetryCommand {
     $fresh=$session+'-'+[guid]::NewGuid().ToString('N').Substring(0,8)
     "& '$($path.Replace("'","''"))' start -Project '$($Project.Replace("'","''"))' -SessionDirectory '$($fresh.Replace("'","''"))'"
 }
+# On Windows, antivirus or the search indexer can briefly open a file that was just renamed into place. The control
+# files (request, response, state) are then "used by another process" for a moment: retry that sharing violation only.
+function Invoke-ControlFileRetry([scriptblock]$action) {
+    $clock=[Diagnostics.Stopwatch]::StartNew()
+    while($true){
+        try{return (& $action)}
+        catch{
+            $e=$_.Exception
+            while($e -is [Management.Automation.MethodInvocationException] -and $e.InnerException){$e=$e.InnerException}
+            $code=$e.HResult -band 0xFFFF
+            $transient=($e -is [IO.IOException] -or $e -is [UnauthorizedAccessException]) -and $e -isnot [IO.FileNotFoundException] -and
+                $e -isnot [IO.DirectoryNotFoundException] -and $code -in @(5,32,33)
+            if(!$transient -or $clock.ElapsedMilliseconds -ge 5000){throw}
+            [Threading.Thread]::Sleep(20)
+        }
+    }
+}
 function Write-Atomic([string]$path,[string]$value) {
     $tmp=$path+'.'+[guid]::NewGuid().ToString('N')+'.tmp'
     [IO.File]::WriteAllText($tmp,$value,[Text.UTF8Encoding]::new($false))
-    [IO.File]::Move($tmp,$path,$true)
+    Invoke-ControlFileRetry {[IO.File]::Move($tmp,$path,$true)}
 }
 function Read-State {
     $path=[IO.Path]::Combine($control,'state.json')
     if(-not [IO.File]::Exists($path)){throw 'GAME_DEV_SESSION_NOT_FOUND'}
-    $stream=[IO.File]::Open($path,'Open','Read',[IO.FileShare]'ReadWrite, Delete')
+    $stream=Invoke-ControlFileRetry {[IO.File]::Open($path,'Open','Read',[IO.FileShare]'ReadWrite, Delete')}
     $reader=[IO.StreamReader]::new($stream)
     try{ConvertFrom-Json -InputObject ($reader.ReadToEnd())}
     finally{$reader.Dispose()}
@@ -639,8 +656,8 @@ if($Action -ceq 'serve') {
                 }
             }
             if(-not $pending -and $state.state -ceq 'ready' -and [IO.File]::Exists($requestPath)){
-                $pendingReceived=[DateTime]::UtcNow.Ticks;$request=Get-Content -LiteralPath $requestPath -Raw | ConvertFrom-Json
-                [IO.File]::Delete($requestPath);$pending=[string]$request.id
+                $pendingReceived=[DateTime]::UtcNow.Ticks;$request=Invoke-ControlFileRetry {[IO.File]::ReadAllText($requestPath)} | ConvertFrom-Json
+                Invoke-ControlFileRetry {[IO.File]::Delete($requestPath)};$pending=[string]$request.id
                 $pendingPng=[string]$request.pngOutput;$pendingRaw=[string]$request.command.capture;$pendingBatch=[bool]$request.command.views
                 $pendingReview=[bool]$request.review;$pendingReviewDetailed=[bool]$request.reviewDetailed;$pendingReference=[string]$request.reviewReference
                 $pendingView=if($request.command.view){[string]$request.command.view}else{'default'}
@@ -873,7 +890,7 @@ try {
         }
         [Threading.Thread]::Sleep(10)
     }
-    $clientReceived=[DateTime]::UtcNow.Ticks;$result=Get-Content -LiteralPath $response -Raw|ConvertFrom-Json -AsHashtable
+    $clientReceived=[DateTime]::UtcNow.Ticks;$result=Invoke-ControlFileRetry {[IO.File]::ReadAllText($response)}|ConvertFrom-Json -AsHashtable
     if($Action -ceq 'gui' -and $result.mode -ceq 'gui'){$result.payload;exit 0}
     if($Action -ceq 'inspect' -and $result.mode -ceq 'inspect'){
         if(!$Json){
