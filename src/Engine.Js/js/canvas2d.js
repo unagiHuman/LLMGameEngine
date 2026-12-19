@@ -474,6 +474,97 @@ export class Context2D {
       }
     }
   }
+  // ---- images (J9b-2): drawImage with an axis-aligned transform (bilinear, as with imageSmoothingEnabled), image data ----
+  drawImage(img, ...a) {
+    this._count('drawImage');
+    const src = sourceOf(img);
+    let sx = 0, sy = 0, sw = src.w, sh = src.h, dx, dy, dw = src.w, dh = src.h;
+    if (a.length === 2) [dx, dy] = a;
+    else if (a.length === 4) [dx, dy, dw, dh] = a;
+    else if (a.length === 8) [sx, sy, sw, sh, dx, dy, dw, dh] = a;
+    else throw TypeError('drawImage: 3, 5 or 9 arguments');
+    if (!src.w || !src.h || !sw || !sh || !dw || !dh) return;
+    if (sw < 0) { sx += sw; sw = -sw; } if (sh < 0) { sy += sh; sh = -sh; }
+    if (dw < 0) { dx += dw; dw = -dw; } if (dh < 0) { dy += dh; dh = -dh; }
+    const m = this._state.m;
+    if (m[1] !== 0 || m[2] !== 0 || m[0] <= 0 || m[3] <= 0) throw Error('Canvas 2D drawImage with a rotated, skewed or mirrored transform ' + SUBSET);
+    // The source rect is clipped to the image; the destination shrinks with it (the HTML rule).
+    const cx0 = Math.max(sx, 0), cy0 = Math.max(sy, 0), cx1 = Math.min(sx + sw, src.w), cy1 = Math.min(sy + sh, src.h);
+    if (cx1 <= cx0 || cy1 <= cy0) return;
+    const kx = dw / sw, ky = dh / sh;
+    dx += (cx0 - sx) * kx; dy += (cy0 - sy) * ky; dw = (cx1 - cx0) * kx; dh = (cy1 - cy0) * ky;
+    sx = cx0; sy = cy0; sw = cx1 - cx0; sh = cy1 - cy0;
+    const X0 = m[0] * dx + m[4], Y0 = m[3] * dy + m[5], X1 = X0 + m[0] * dw, Y1 = Y0 + m[3] * dh;
+    let bx0 = 0, by0 = 0, bx1 = this.width, by1 = this.height;
+    const c = this._state.clip; if (c) { bx0 = Math.max(bx0, c[0]); by0 = Math.max(by0, c[1]); bx1 = Math.min(bx1, c[2]); by1 = Math.min(by1, c[3]); }
+    const px0 = Math.max(bx0, Math.floor(X0)), py0 = Math.max(by0, Math.floor(Y0)), px1 = Math.min(bx1, Math.ceil(X1)), py1 = Math.min(by1, Math.ceil(Y1));
+    const d = this.data, W = this.width, S = src.data, SW = src.w, alpha = this._state.alpha;
+    const ux = sw / (X1 - X0), uy = sh / (Y1 - Y0);
+    // Whole-pixel copy at scale 1: the source pixels as they are.
+    const exact = ux === 1 && uy === 1 && X0 === Math.round(X0) && Y0 === Math.round(Y0) && sx === Math.round(sx) && sy === Math.round(sy);
+    const lo = [sx + 0.5, sy + 0.5], hi = [sx + sw - 0.5, sy + sh - 0.5];
+    const px = new Float64Array(4);
+    for (let y = py0; y < py1; y++) {
+      const covY = Math.min(y + 1, Y1) - Math.max(y, Y0);
+      if (covY <= 0) continue;
+      let v = sy + (y + 0.5 - Y0) * uy;
+      v = Math.min(Math.max(v, lo[1]), hi[1]) - 0.5;
+      for (let x = px0; x < px1; x++) {
+        const covX = Math.min(x + 1, X1) - Math.max(x, X0);
+        if (covX <= 0) continue;
+        if (exact) { const k = ((y - Y0 + sy) * SW + (x - X0 + sx)) * 4; px[0] = S[k]; px[1] = S[k + 1]; px[2] = S[k + 2]; px[3] = S[k + 3]; }
+        else {
+          let u = sx + (x + 0.5 - X0) * ux;
+          u = Math.min(Math.max(u, lo[0]), hi[0]) - 0.5;
+          const u0 = Math.floor(u), v0 = Math.floor(v), fu = u - u0, fv = v - v0;
+          const u1 = Math.min(u0 + 1, sx + sw - 1), v1 = Math.min(v0 + 1, sy + sh - 1);
+          const k00 = (v0 * SW + u0) * 4, k10 = (v0 * SW + u1) * 4, k01 = (v1 * SW + u0) * 4, k11 = (v1 * SW + u1) * 4;
+          for (let j = 0; j < 4; j++) px[j] = (S[k00 + j] * (1 - fu) + S[k10 + j] * fu) * (1 - fv) + (S[k01 + j] * (1 - fu) + S[k11 + j] * fu) * fv;
+        }
+        const cov = Math.round(Math.min(1, covX * covY) * 255) / 255 * alpha;
+        const i = (y * W + x) * 4, k = 1 - px[3] / 255 * cov;
+        d[i] = px[0] * cov + d[i] * k; d[i + 1] = px[1] * cov + d[i + 1] * k; d[i + 2] = px[2] * cov + d[i + 2] * k; d[i + 3] = px[3] * cov + d[i + 3] * k;
+      }
+    }
+  }
+  createImageData(w, h) {
+    if (typeof w === 'object') ({width: w, height: h} = w);
+    return new ImageData(Math.abs(w | 0), Math.abs(h | 0));
+  }
+  // Un-premultiplied RGBA of a rect; pixels outside the bitmap are transparent black. Not affected by transform or clip.
+  getImageData(x, y, w, h) {
+    this._count('getImageData');
+    x |= 0; y |= 0; w |= 0; h |= 0;
+    if (w < 0) { x += w; w = -w; } if (h < 0) { y += h; h = -h; }
+    if (!w || !h) throw new RangeError('getImageData: the width and height must not be 0');
+    const out = new ImageData(w, h), o = out.data, d = this.data, W = this.width, H = this.height;
+    for (let yy = 0; yy < h; yy++) {
+      const sy = y + yy; if (sy < 0 || sy >= H) continue;
+      for (let xx = 0; xx < w; xx++) {
+        const sx = x + xx; if (sx < 0 || sx >= W) continue;
+        const i = (sy * W + sx) * 4, k = (yy * w + xx) * 4, al = d[i + 3];
+        if (al === 255) { o[k] = d[i]; o[k + 1] = d[i + 1]; o[k + 2] = d[i + 2]; o[k + 3] = 255; }
+        else if (al) { const s = 255 / al; o[k] = Math.round(d[i] * s); o[k + 1] = Math.round(d[i + 1] * s); o[k + 2] = Math.round(d[i + 2] * s); o[k + 3] = al; }
+      }
+    }
+    return out;
+  }
+  // Writes the pixels as they are (premultiplied into the bitmap), ignoring transform, globalAlpha and clip (HTML rule).
+  putImageData(img, dx, dy, rx = 0, ry = 0, rw = img.width, rh = img.height) {
+    this._count('putImageData');
+    dx |= 0; dy |= 0; rx |= 0; ry |= 0; rw |= 0; rh |= 0;
+    if (rw < 0) { rx += rw; rw = -rw; } if (rh < 0) { ry += rh; rh = -rh; }
+    const x0 = Math.max(rx, 0), y0 = Math.max(ry, 0), x1 = Math.min(rx + rw, img.width), y1 = Math.min(ry + rh, img.height);
+    const s = img.data, d = this.data, W = this.width, H = this.height;
+    for (let y = y0; y < y1; y++) {
+      const ty = dy + y; if (ty < 0 || ty >= H) continue;
+      for (let x = x0; x < x1; x++) {
+        const tx = dx + x; if (tx < 0 || tx >= W) continue;
+        const k = (y * img.width + x) * 4, i = (ty * W + tx) * 4, al = s[k + 3];
+        d[i] = Math.round(s[k] * al / 255); d[i + 1] = Math.round(s[k + 1] * al / 255); d[i + 2] = Math.round(s[k + 2] * al / 255); d[i + 3] = al;
+      }
+    }
+  }
   // Un-premultiplied RGBA, top row first (what a browser gives WebGL and toDataURL).
   pixels() {
     const d = this.data, out = new Uint8Array(d.length);
@@ -530,4 +621,25 @@ function line(a, w, h, x0, y0, x1, y1) {
     }
     x = xn;
   }
+}
+
+export class ImageData {
+  constructor(a, b, c) {
+    if (a instanceof Uint8ClampedArray) { this.data = a; this.width = b; this.height = c ?? a.length / 4 / b; }
+    else { this.width = a; this.height = b; this.data = new Uint8ClampedArray(a * b * 4); }
+    this.colorSpace = 'srgb';
+  }
+}
+// A drawImage source as premultiplied RGBA8: a 2D canvas, an ImageBitmap or a loaded <img>.
+function sourceOf(img) {
+  if (img && img._kind === '2d' && img._ctx) return {w: img.width, h: img.height, data: img._ctx.data};
+  if (img && img._kind) throw Error('Canvas 2D drawImage of a ' + img._kind + ' canvas ' + SUBSET);
+  if (img && typeof img.__pixels === 'function') {
+    const data = img.__pixels(), w = img.naturalWidth ?? img.width, h = img.naturalHeight ?? img.height;
+    if (img._premultiplied) return {w, h, data};
+    const p = new Uint8ClampedArray(data.length);
+    for (let i = 0; i < data.length; i += 4) { const al = data[i + 3]; p[i] = Math.round(data[i] * al / 255); p[i + 1] = Math.round(data[i + 1] * al / 255); p[i + 2] = Math.round(data[i + 2] * al / 255); p[i + 3] = al; }
+    return {w, h, data: p};
+  }
+  throw Error('Canvas 2D drawImage of ' + (img?.constructor?.name ?? typeof img) + ' ' + SUBSET + ' (canvas, ImageBitmap, img)');
 }
