@@ -36,6 +36,7 @@ namespace Samples.ThreeJs;
 //   ecs-fast <out.json> --count N [--threads K] ...            J14: the same boids on the ECS fast path (float32, one table, one InstancedMesh); see EcsFast.cs
 //   envlight-check <out.json> [--save dir]                     J17a: scene.environment (PMREM) against Chrome baselines; see EnvLight.cs
 //   j9b-check <out.json> [--save dir] [--gltf file]            J9b-1: GLTFLoader, Canvas 2D text, CubeTextureLoader, mouse events vs Chrome; see J9b.cs
+//   j9b-example <page.html> <query> <out.png> <out.json> [--preload m.js] [--input e.json]  J9b-2: an unchanged HTML page (three.js example); see J9b2.cs
 // Shaders: THREEJS_SAMPLE_SHADERS (engine SDK shaders directory), else <exe>/shaders.
 internal static class Program
 {
@@ -74,6 +75,7 @@ internal static class Program
                 "ecs-fast" => EcsFast.Window(args),
                 "envlight-check" => EnvLight.Check(args),
                 "j9b-check" => J9b.Check(args),
+                "j9b-example" => J9b2.Example(args),
                 _ => 2,
             };
         }

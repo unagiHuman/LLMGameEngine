@@ -5,6 +5,7 @@ import {page} from './page.js';
 import {environment} from './gl.js';
 import {png} from './png.js';
 import {installUi} from './ui.js';
+import {pageScripts} from './scripts.js';
 const host = globalThis.__host;
 const info = JSON.parse(host.info());
 const cfg = JSON.parse(globalThis.__gameConfig);
@@ -68,17 +69,11 @@ let three = null;
 globalThis.finish = () => JSON.stringify({node: process.version, three, unknown: env ? env.unknown() : [], ext: env ? env.stats() : {},
   canvas: env ? [env.gl.drawingBufferWidth, env.gl.drawingBufferHeight] : null, pageNotes: pg.notes(), title: document.title, errors});
 
-// The entry: the page's module scripts with src, in document order. Inline and classic scripts are not run.
-const scripts = document.getElementsByTagName('script');
-const entries = [];
-for (const s of scripts) {
-  const type = (s.getAttribute('type') || '').trim().toLowerCase();
-  if (type === 'module' && s.hasAttribute('src')) entries.push(new URL(s.getAttribute('src'), cfg.url).href);
-  else if (type === 'importmap') throw Error('JS_GAME_IMPORTMAP: <script type="importmap"> is not read; bare imports resolve from node_modules (Node)');
-  else if (type === 'module') throw Error('JS_GAME_INLINE_MODULE: an inline <script type="module"> is not run; move it into a file with src');
-  else if (s.hasAttribute('src') || s.textContent.trim()) throw Error('JS_GAME_CLASSIC_SCRIPT: only <script type="module" src="..."> is run (found ' + (s.getAttribute('src') || 'an inline classic script') + ')');
-}
-if (!entries.length) throw Error('JS_GAME_NO_ENTRY: ' + cfg.url + ' has no <script type="module" src="...">');
+// The entry: the page's scripts as a browser runs them (scripts.js): the import map, then the module scripts (src or
+// inline) in document order. Data blocks are not run; classic scripts stop with JS_GAME_CLASSIC_SCRIPT.
+const scriptsOfPage = pageScripts(document, cfg.url, 'JS_GAME');
+const entries = scriptsOfPage.entries;
+if (!entries.length) throw Error('JS_GAME_NO_ENTRY: ' + cfg.url + ' has no <script type="module">');
 try { for (const e of entries) await import(e); }
 catch (e) { throw located(e); }
 
@@ -109,7 +104,15 @@ function located(e) {
 }
 
 // The three.js the page resolved (the same module instance when the page imported 'three'): log its revision.
-const threeDir = (() => {
+// Through the import map when it maps 'three', else Node's node_modules lookup from the first entry.
+const mappedThree = scriptsOfPage.resolve('three');
+const threeDir = mappedThree?.startsWith('file:') ? (() => {
+  for (let d = path.dirname(url.fileURLToPath(mappedThree)); ; d = path.dirname(d)) {
+    const p = path.join(d, 'package.json');
+    if (fs.existsSync(p) && JSON.parse(fs.readFileSync(p, 'utf8')).name === 'three') return d;
+    if (path.dirname(d) === d) return null;
+  }
+})() : (() => {
   for (let d = path.dirname(url.fileURLToPath(entries[0])); ; d = path.dirname(d)) {
     const p = path.join(d, 'node_modules', 'three', 'package.json');
     if (fs.existsSync(p)) return path.dirname(p);
@@ -118,9 +121,12 @@ const threeDir = (() => {
 })();
 if (threeDir) {
   const pkg = JSON.parse(fs.readFileSync(path.join(threeDir, 'package.json'), 'utf8'));
-  const build = path.join(threeDir, 'build', 'three.module.js');
+  const build = mappedThree?.startsWith('file:') ? url.fileURLToPath(mappedThree) : path.join(threeDir, 'build', 'three.module.js');
   let revision = null;
   if (fs.existsSync(build)) { try { revision = (await import(url.pathToFileURL(build).href)).REVISION; } catch { } }
   three = {version: pkg.version, revision, path: threeDir};
   console.log(`[engine] three.js r${revision ?? '?'} (${pkg.version}) from ${threeDir}` + (revision === '174' ? '' : ' (not checked: the engine checks r174)'));
+} else if (mappedThree) {
+  three = {version: null, revision: null, path: mappedThree};
+  console.log(`[engine] three.js from ${mappedThree} (import map; no three package.json above it)`);
 }

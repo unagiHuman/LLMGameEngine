@@ -31,6 +31,10 @@ internal sealed class SessionOptions
     public GpuFrameStatistics GpuStatistics;
     /// <summary>Page mode (J4): a game folder whose src/shell.html and src/index.js run unchanged; the URL query.</summary>
     public string PageDir, PageQuery = "";
+    /// <summary>J9b-2: PageDir is an .html file whose own scripts run (import map, module scripts); a harness module imported
+    /// first; exceptions in animation frame callbacks reported as console errors (the other callbacks still run).</summary>
+    public string Preload;
+    public bool ReportErrors;
     /// <summary>requestAnimationFrame receives performance.now() (a browser's frame time) instead of frame * 1000/60.</summary>
     public bool RealTime;
     /// <summary>Diagnostic: a PNG that WebGL receives instead of the page's 2D canvas pixels (same size).</summary>
@@ -127,13 +131,15 @@ internal sealed class ThreeJsSession : IDisposable
         if (o.PageDir != null)
         {
             Js.LoadTimeout = TimeSpan.FromMinutes(5);
-            string html = Path.Combine(o.PageDir, "src", "shell.html"), entry = Path.Combine(o.PageDir, "src", "index.js");
+            bool htmlFile = o.PageDir.EndsWith(".html", StringComparison.OrdinalIgnoreCase) && File.Exists(o.PageDir);
+            string html = htmlFile ? o.PageDir : Path.Combine(o.PageDir, "src", "shell.html"), entry = htmlFile ? null : Path.Combine(o.PageDir, "src", "index.js");
             string config = J.Write(new Dictionary<string, object>
             {
-                ["html"] = File.ReadAllText(html), ["url"] = new Uri(Path.GetFullPath(html)).AbsoluteUri + o.PageQuery, ["entry"] = Path.GetFullPath(entry),
+                ["html"] = File.ReadAllText(html), ["url"] = new Uri(Path.GetFullPath(html)).AbsoluteUri + o.PageQuery, ["entry"] = entry == null ? null : Path.GetFullPath(entry),
                 ["width"] = o.FollowWindow ? Css(Synchronous.OutputExtent.Width) : o.Width, ["height"] = o.FollowWindow ? Css(Synchronous.OutputExtent.Height) : o.Height,
                 ["devicePixelRatio"] = o.FollowWindow ? DevicePixelRatio : 1, ["realTime"] = o.RealTime,
                 ["atlasFrom"] = o.AtlasFrom,
+                ["preload"] = o.Preload == null ? null : Path.GetFullPath(o.Preload), ["reportErrors"] = o.ReportErrors,
             });
             Js.Run(Path.Combine(AppContext.BaseDirectory, "js", "page-entry.js"), g => g["__pageConfig"] = config);
         }

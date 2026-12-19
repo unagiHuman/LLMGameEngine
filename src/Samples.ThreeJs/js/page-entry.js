@@ -1,9 +1,13 @@
 // Samples.ThreeJs page mode (J4): a game's HTML page and its entry ES module, unchanged, on the engine.
 // C# sets __pageConfig {html, url, entry, width, height, realTime}. The HTML becomes a DOM tree (not rendered); the
 // entry is imported with Node's resolver, so 'three' comes from the game's own node_modules.
+// J9b-2 (j9b-example): entry null runs the page's own scripts as a browser does (engine/scripts.js: import map, module
+// scripts with src or inline); preload is a harness module imported first; reportErrors reports an exception in an
+// animation frame callback (console.error) and runs the other callbacks, as a browser does.
 import {page} from './engine/page.js';
 import {environment} from './engine/gl.js';
 import {png} from './png.js';
+import {pageScripts} from './engine/scripts.js';
 const host = globalThis.__host;
 const info = JSON.parse(host.info());
 const cfg = JSON.parse(globalThis.__pageConfig);
@@ -83,4 +87,10 @@ function readPng(file) {
   }
   return {width: w, height: h, data: out};
 }
-await import(url.pathToFileURL(cfg.entry).href);
+if (cfg.reportErrors) {
+  globalThis.__pageError = e => console.error('Uncaught ' + ((e && e.stack) || String(e)));
+  process.on?.('unhandledRejection', e => globalThis.__pageError(e));
+}
+if (cfg.preload) await import(url.pathToFileURL(cfg.preload).href);
+if (cfg.entry) await import(url.pathToFileURL(cfg.entry).href);
+else for (const e of pageScripts(document, cfg.url, 'JS_PAGE').entries) await import(e);
