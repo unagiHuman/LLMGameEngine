@@ -16,7 +16,9 @@ internal sealed unsafe class JsPresentState
     private Dictionary<string, object> start;
     private (bool Ok, double Hz) dwmStart;
 
-    public JsPresentState(nint hwnd) { this.hwnd = hwnd; }
+    private readonly Func<bool> focused;
+    /// <summary>focused: the window's own focus, used where Win32 does not answer (macOS).</summary>
+    public JsPresentState(nint hwnd, Func<bool> focused) { this.hwnd = hwnd; this.focused = focused; }
 
     /// <summary>Called once when the measured span starts.</summary>
     public void Begin()
@@ -30,6 +32,7 @@ internal sealed unsafe class JsPresentState
     public void Sample()
     {
         frames++;
+        if (!OperatingSystem.IsWindows()) { if (focused()) foreground++; return; }
         nint fg = GetForegroundWindow();
         if (fg == hwnd) foreground++;
         else
@@ -59,7 +62,7 @@ internal sealed unsafe class JsPresentState
         // current on recent Windows (they move by one or two over seconds), so they are not reported.
         if (dwmStart.Ok && dwmEnd.Ok)
             o["dwm"] = new Dictionary<string, object> { ["refreshHzStart"] = dwmStart.Hz, ["refreshHzEnd"] = dwmEnd.Hz };
-        else o["dwm"] = new Dictionary<string, object> { ["error"] = "DwmGetCompositionTimingInfo failed" };
+        else if (OperatingSystem.IsWindows()) o["dwm"] = new Dictionary<string, object> { ["error"] = "DwmGetCompositionTimingInfo failed" };
         if (dxgi != null) o["dxgi"] = dxgi;
         return o;
     }
@@ -67,6 +70,7 @@ internal sealed unsafe class JsPresentState
     private Dictionary<string, object> Snapshot()
     {
         var o = new Dictionary<string, object>();
+        if (!OperatingSystem.IsWindows()) { o["monitor"] = "not recorded on this system"; o["foreground"] = focused(); return o; }
         if (GetWindowRect(hwnd, out var w)) o["window"] = new[] { w.L, w.T, w.R, w.B };
         nint monitor = MonitorFromWindow(hwnd, 2 /* NEAREST */);
         var info = new MonitorInfoEx { Size = (uint)sizeof(MonitorInfoEx) };
@@ -105,6 +109,7 @@ internal sealed unsafe class JsPresentState
     // DWM_TIMING_INFO is byte-packed (pshpack1 in dwmapi.h): 292 bytes; rateRefresh (UNSIGNED_RATIO) at offset 4.
     private static (bool Ok, double Hz) Dwm()
     {
+        if (!OperatingSystem.IsWindows()) return (false, 0);
         byte* t = stackalloc byte[292];
         new Span<byte>(t, 292).Clear();
         *(uint*)t = 292;

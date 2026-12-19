@@ -36,6 +36,16 @@ public sealed unsafe partial class ForwardRenderer
     internal long DeviceLuid => _deviceLuid;
     private SharedGpuConnection ConfigureGpuSharingCore(int consumerProcessId,uint width,uint height,bool localPresentation,DxgiFlipSwapchain? dxgi=null)
     {
+        if (!OperatingSystem.IsWindows())
+        {
+            // Nothing is exported between processes or devices here: only this device's own plain slots.
+            Own();
+            if (!localPresentation || _windowPresentPath != WindowPresentPath.RendererDevice)
+                throw new RenderContractException("GPU_PRESENT_PATH_UNSUPPORTED", "This platform presents with WindowPresentPath.RendererDevice only.");
+            if (_sharedConnection is not null) throw new RenderContractException("GPU_SHARED_ALREADY_CONNECTED");
+            _sharedPlainSlots = true;
+            return ConfigurePlainSlots(width, height, false);
+        }
         Own();if(!_gpuSharingSupported)throw new NotSupportedException("GPU_SHARED_DEVICE_EXTENSIONS");if(consumerProcessId<=0||consumerProcessId==Environment.ProcessId&&!localPresentation)throw new RenderContractException("GPU_SHARED_CONSUMER_PID");if(_sharedConnection is not null)throw new RenderContractException("GPU_SHARED_ALREADY_CONNECTED");SharedGpuNative.ValidateCapabilities(_vk,_physical,width,height,localPresentation);
         bool storage = localPresentation && !_legacyOutputSharedCopy && _displayPackPass is not null &&
             _effectSteps[^1].Custom?.Shader?.HasDisplayImage == true;

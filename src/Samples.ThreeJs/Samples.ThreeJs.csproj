@@ -6,6 +6,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Nullable>disable</Nullable>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <RuntimeIdentifier Condition="'$(OS)' != 'Windows_NT'">osx-arm64</RuntimeIdentifier>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
     <!-- NativeAOT: Silk.NET.Core's DefaultPathResolver reads Assembly.Location/DependencyContext (single-file analysis
          IL3000/IL3002). shaderc_shared.dll / libnode.dll sit beside the exe, which the resolver also searches. -->

@@ -114,11 +114,30 @@ public sealed unsafe partial class ForwardRenderer
 internal static unsafe partial class LocalWindowNative
 {
     [System.Runtime.InteropServices.LibraryImport("user32.dll", EntryPoint="GetClientRect")] private static partial int GetClientRect(nint window, int* rect);
+    // macOS: the handle is the window's CAMetalLayer, owned by the creating thread; its pixel size is bounds x contentsScale.
+    private const string ObjC = "/usr/lib/libobjc.A.dylib";
+    private readonly record struct CGRect(double X, double Y, double Width, double Height);
+    [System.Runtime.InteropServices.LibraryImport(ObjC, EntryPoint="sel_registerName", StringMarshalling=System.Runtime.InteropServices.StringMarshalling.Utf8)] private static partial nint Selector(string name);
+    [System.Runtime.InteropServices.LibraryImport(ObjC, EntryPoint="objc_msgSend")] private static partial CGRect SendRect(nint target, nint selector);
+    [System.Runtime.InteropServices.LibraryImport(ObjC, EntryPoint="objc_msgSend")] private static partial double SendDouble(nint target, nint selector);
     internal static (int Width, int Height) ClientSize(nint window)
-    { int* r = stackalloc int[4]; if (GetClientRect(window, r) == 0) return (0, 0); return (r[2] - r[0], r[3] - r[1]); }
-    [System.Runtime.InteropServices.LibraryImport("user32.dll", EntryPoint="IsWindow")] internal static partial int IsWindow(nint window);
-    [System.Runtime.InteropServices.LibraryImport("user32.dll", EntryPoint="GetWindowThreadProcessId")] internal static partial uint WindowThread(nint window, out uint process);
-    [System.Runtime.InteropServices.LibraryImport("kernel32.dll", EntryPoint="GetCurrentThreadId")] internal static partial uint CurrentThread();
+    {
+        if (OperatingSystem.IsMacOS())
+        {
+            var bounds = SendRect(window, Selector("bounds")); double scale = SendDouble(window, Selector("contentsScale"));
+            return ((int)Math.Round(bounds.Width * scale), (int)Math.Round(bounds.Height * scale));
+        }
+        int* r = stackalloc int[4]; if (GetClientRect(window, r) == 0) return (0, 0); return (r[2] - r[0], r[3] - r[1]); }
+    [System.Runtime.InteropServices.LibraryImport("user32.dll", EntryPoint="IsWindow")] private static partial int NativeIsWindow(nint window);
+    internal static int IsWindow(nint window) => OperatingSystem.IsMacOS() ? window != 0 ? 1 : 0 : NativeIsWindow(window);
+    [System.Runtime.InteropServices.LibraryImport("user32.dll", EntryPoint="GetWindowThreadProcessId")] private static partial uint NativeWindowThread(nint window, out uint process);
+    internal static uint WindowThread(nint window, out uint process)
+    {
+        if (!OperatingSystem.IsMacOS()) return NativeWindowThread(window, out process);
+        process = (uint)Environment.ProcessId; return CurrentThread();
+    }
+    [System.Runtime.InteropServices.LibraryImport("kernel32.dll", EntryPoint="GetCurrentThreadId")] private static partial uint NativeCurrentThread();
+    internal static uint CurrentThread() => OperatingSystem.IsMacOS() ? (uint)Environment.CurrentManagedThreadId : NativeCurrentThread();
 }
 
 /// <summary>Local-window presentation. Ordinary frames never read an image into CPU memory.</summary>

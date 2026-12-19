@@ -54,7 +54,9 @@ function Assert-DevelopmentBundleEngineControls([string]$Directory){
                 if($taskNode.LocalName -ceq 'NuGetLockFilePath'){
                     $taskKnownCore=[string]$taskNode.InnerText -ceq 'packages.development-coreclr.lock.json' -and [string]$taskNode.Condition -ceq "'`$(EnableGameDevelopment)' == 'true' and '`$(PublishAot)' != 'true'"
                     $taskKnownNative=[string]$taskNode.InnerText -ceq 'packages.development-native.lock.json' -and [string]$taskNode.Condition -ceq "'`$(EnableGameDevelopment)' == 'true' and '`$(PublishAot)' == 'true'"
-                    if($taskNode.Attributes.Count -ne 1 -or -not($taskKnownCore -or $taskKnownNative) -or $taskNode.SelectNodes('ancestor::*[@Condition]').Count){throw 'BUILD_CACHE_UNSUPPORTED: inherited engine lock profile differs from the fixed template.'}
+                    # The macOS port's lock: inactive on Windows, where these cached profiles build.
+                    $taskKnownMac=[string]$taskNode.InnerText -ceq 'packages.osx-arm64.lock.json' -and [string]$taskNode.Condition -ceq "'`$(OS)' != 'Windows_NT'"
+                    if($taskNode.Attributes.Count -ne 1 -or -not($taskKnownCore -or $taskKnownNative -or $taskKnownMac) -or $taskNode.SelectNodes('ancestor::*[@Condition]').Count){throw 'BUILD_CACHE_UNSUPPORTED: inherited engine lock profile differs from the fixed template.'}
                     continue
                 }
                 # Inspect only a node's own attributes/text, not descendant XML;

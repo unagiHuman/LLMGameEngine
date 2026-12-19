@@ -155,6 +155,7 @@ the page makes an `AudioContext`. `decodeAudioData` reads WAV, MP3 and AAC (M4A/
 `JS_AUDIO_FORMAT_UNSUPPORTED_OGG`, and other nodes with `JS_AUDIO_UNSUPPORTED_<name>`. There is no autoplay rule, and
 `HRTF` panning is equal-power.
 
+- macOS: the same thread writes an AudioQueue, and AudioToolbox decodes MP3 and AAC (`mode` in the summary is `audioqueue`).
 - `ENGINE_JS_AUDIO_PCM=<file.wav>`: what the first context sends to the device, as a float WAV (a reload writes `-gen2` etc.).
 - The `--stats` / `--capture` summary has an `audio` block (device, WASAPI writes, frames, allocation on the audio thread).
 - `--capture` and `--self-test` render the sound 1/60 s per frame without a device, so the result is the same on every run.

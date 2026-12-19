@@ -140,7 +140,7 @@ public sealed unsafe partial class ForwardRenderer
     // adapter selection, without allocating render resources or creating a queue.
     internal static (string Name, RenderDeviceMemory Memory, RenderDeviceLimits Limits, int Anisotropy)? ProbeForwardCookMemory()
     {
-        if (!OperatingSystem.IsWindows()) return null;
+        if (!OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS()) return null;
         try
         {
             using var vk = Vk.GetApi();

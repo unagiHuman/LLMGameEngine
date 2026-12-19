@@ -59,6 +59,7 @@ public static unsafe partial class WindowsTextRasterizer
         TextCookOptions options, bool measureOnly, DrawContext? live)
     {
         if (!TextAsset.ValidString(text, 16_384, true)) throw new TextAssetException("TEXT_STRING");
+        if (OperatingSystem.IsMacOS()) return LayoutMac(text, original, options, measureOnly, live);
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("TEXT_COOK_WINDOWS");
         nint factory = 0, collection = 0, format = 0, layout = 0;
         TextMetrics metrics = default; LineMetrics[] lines = [];

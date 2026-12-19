@@ -86,8 +86,8 @@ public sealed unsafe partial class ForwardRenderer
         _vk.GetPhysicalDeviceFeatures(_physical,out var selectedFeatures);
         _independentBlendEnabled=selectedFeatures.IndependentBlend;
         _wireframeSupported = selectedFeatures.FillModeNonSolid;
-        bool textureAnisotropy = OperatingSystem.IsWindows() && selectedFeatures.SamplerAnisotropy;
-        _blockCompressionEnabled = OperatingSystem.IsWindows() && selectedFeatures.TextureCompressionBC;
+        bool textureAnisotropy = (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()) && selectedFeatures.SamplerAnisotropy;
+        _blockCompressionEnabled = (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()) && selectedFeatures.TextureCompressionBC;
         _gpuProfilePreciseCoverage = _gpuProfileDrawsEnabled && _gpuProfileCoverageRequested && selectedFeatures.OcclusionQueryPrecise;
         var enabledFeatures=new PhysicalDeviceFeatures{IndependentBlend=_independentBlendEnabled,SamplerAnisotropy=textureAnisotropy,FillModeNonSolid=_wireframeSupported,TextureCompressionBC=_blockCompressionEnabled};
         enabledFeatures.FragmentStoresAndAtomics = selectedFeatures.FragmentStoresAndAtomics;
@@ -129,6 +129,8 @@ public sealed unsafe partial class ForwardRenderer
         var swapchainMaintenance = new PhysicalDeviceSwapchainMaintenance1FeaturesKHR { SType = StructureType.PhysicalDeviceSwapchainMaintenance1FeaturesKhr };
         string[] presentExtensions = _windowPresentPath == WindowPresentPath.RendererDevice ? RendererPresentDeviceExtensions(extensions, &swapchainMaintenance, ref deviceCreate) : [];
         recorderExtensions = [..recorderExtensions, ..presentExtensions];
+        // MoltenVK is a portability implementation: Vulkan requires enabling this extension where it is offered.
+        if (extensions.Contains("VK_KHR_portability_subset")) recorderExtensions = [..recorderExtensions, "VK_KHR_portability_subset"];
         nint[] recorderNames = recorderExtensions.Select(name => Marshal.StringToHGlobalAnsi(name)).ToArray();
         long deviceStart = InitializationStart();
         try {

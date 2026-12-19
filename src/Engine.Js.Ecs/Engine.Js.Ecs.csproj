@@ -4,6 +4,7 @@
        the page sends integers only, as recorded requests. -->
   <PropertyGroup>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <RuntimeIdentifier Condition="'$(OS)' != 'Windows_NT'">osx-arm64</RuntimeIdentifier>
     <Nullable>disable</Nullable>
   </PropertyGroup>
   <ItemGroup>

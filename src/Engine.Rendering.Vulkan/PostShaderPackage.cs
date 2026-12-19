@@ -13,7 +13,10 @@ public sealed record PostShaderManifest(int SchemaVersion,string CompilerId,stri
 public sealed class PostShaderPackage
 {
     public const string Abi="engine-post-64-v1";
-    public const string CompilerBinarySha256="ed6092430562bfe4d82696abcef23134efdc15caff1f7cfc730b8bb26d930ddb";
+    /// <summary>The pinned slangc of this host. Packages name the compiler that built them, so macOS has its own identity.</summary>
+    public static string CompilerBinarySha256=>OperatingSystem.IsMacOS()
+        ?"d1d7dd986a765023b269efae76442107e521f2497f5145245dd87cd6e25e22cc"
+        :"ed6092430562bfe4d82696abcef23134efdc15caff1f7cfc730b8bb26d930ddb";
     private readonly SpirvAsset asset;
     private readonly Dictionary<string,byte[]> ownedFiles;
     internal (long Bytes,int Largest,int Count) ProductSize=>DeclarationOnly?throw new RenderContractException("AUTHORING_DECLARATION_NOT_PUBLISHABLE"):(ownedFiles.Values.Sum(v=>(long)v.Length),ownedFiles.Values.Max(v=>v.Length),ownedFiles.Count);

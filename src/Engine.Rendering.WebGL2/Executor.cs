@@ -472,6 +472,10 @@ unsafe sealed partial class Executor : IDisposable {
         if (!formatFeatures.TryGetValue(f, out var ff)) { FormatProperties fp; vk.GetPhysicalDeviceFormatProperties(g.Phys, f, &fp); formatFeatures[f] = ff = fp.OptimalTilingFeatures; }
         return ff;
     }
+    // 24-bit depth is optional in Vulkan and absent on Apple GPUs. GL allows more depth bits than requested: use the 32-bit form.
+    Format DeviceDepthFormat(Format f) =>
+        f is not (Format.D24UnormS8Uint or Format.X8D24UnormPack32) || (Features(f) & FormatFeatureFlags.DepthStencilAttachmentBit) != 0 ? f
+        : f == Format.D24UnormS8Uint ? Format.D32SfloatS8Uint : Format.D32Sfloat;
     void Define(GlTexture t, int target, int ifmt, int fmt, int type, uint w, uint h, uint d, uint levels) {
         var (vf, _, _, _) = MapFormat(ifmt, fmt, type);
         var n = NewImage(ifmt, vf, target, w, h, d, levels);
@@ -490,6 +494,7 @@ unsafe sealed partial class Executor : IDisposable {
     // or depth texture that way before its first use; three.js PMREMGenerator.fromScene draws into a depth buffer it never clears (J17a).
     GlTexture NewImage(int ifmt, Format vf, int target, uint w, uint h, uint d, uint levels, float clearDepthTo = 1, int samples = 1) {
         BeforeTransfer(); Mark("create image");
+        vf = DeviceDepthFormat(vf);
         bool depth = IsDepth(vf), cube = target == 0x8513, is3d = target == 0x806F, arr = target == 0x8C1A;
         var feats = Features(vf);
         var usage = ImageUsageFlags.SampledBit | ImageUsageFlags.TransferDstBit | ImageUsageFlags.TransferSrcBit;

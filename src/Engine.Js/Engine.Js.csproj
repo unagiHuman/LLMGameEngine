@@ -5,12 +5,13 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Nullable>disable</Nullable>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <RuntimeIdentifier Condition="'$(OS)' != 'Windows_NT'">osx-arm64</RuntimeIdentifier>
     <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Engine.Rendering.WebGL2/Engine.Rendering.WebGL2.csproj" />
     <PackageReference Include="Microsoft.JavaScript.NodeApi" Version="[0.9.47]" />
-    <PackageReference Include="Microsoft.JavaScript.LibNode.win-x64" Version="[26.3.27]" />
+    <PackageReference Include="Microsoft.JavaScript.LibNode.$(RuntimeIdentifier)" Version="[26.3.27]" />
   </ItemGroup>
   <ItemGroup>
     <!-- The JS side (ES modules) goes to <output>/js/engine/; a page script imports './engine/gl.js' and './engine/dom.js'. -->

@@ -17,6 +17,7 @@ internal static unsafe partial class JsFontOutlines
     /// weight 1..1000 (CSS), style 0 normal, 1 oblique, 2 italic.</summary>
     public static string Font(string family, int weight, int style)
     {
+        if (OperatingSystem.IsMacOS()) return MacFont(family, weight, style);
         nint face = Face(family, weight, style);
         if (face == 0) return "missing";
         FontMetrics m;
@@ -41,6 +42,7 @@ internal static unsafe partial class JsFontOutlines
     /// (M x y, L x y, C x1 y1 x2 y2 x y, Z) in design units, y down from the baseline. Glyph index 0: the font lacks it.</summary>
     public static string Glyphs(string family, int weight, int style, string text)
     {
+        if (OperatingSystem.IsMacOS()) return MacGlyphs(family, weight, style, text);
         nint face = Face(family, weight, style);
         if (face == 0) throw new InvalidOperationException("JS_FONT_MISSING: " + family);
         FontMetrics m;

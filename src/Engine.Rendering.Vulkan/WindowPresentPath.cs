@@ -37,10 +37,10 @@ public sealed unsafe partial class ForwardRenderer
 
     private string[] RendererPresentInstanceExtensions()
     {
-        if (!OperatingSystem.IsWindows()) throw new RenderContractException("GPU_PRESENT_RENDERER_DEVICE_UNSUPPORTED", "WindowPresentPath.RendererDevice is available on Windows only.");
+        if (!OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS()) throw new RenderContractException("GPU_PRESENT_RENDERER_DEVICE_UNSUPPORTED", "WindowPresentPath.RendererDevice is available on Windows and macOS only.");
         if (!_gpuPresentation) throw new RenderContractException("GPU_PRESENT_RENDERER_DEVICE_UNSUPPORTED", "WindowPresentPath.RendererDevice needs a window renderer (gpuPresentation).");
         var available = SharedGpuNative.InstanceExtensions(_vk);
-        string[] required = ["VK_KHR_surface", "VK_KHR_win32_surface", "VK_KHR_get_surface_capabilities2"];
+        string[] required = ["VK_KHR_surface", OperatingSystem.IsMacOS() ? "VK_EXT_metal_surface" : "VK_KHR_win32_surface", "VK_KHR_get_surface_capabilities2"];
         var missing = required.Where(n => !available.Contains(n)).ToList();
         string? maintenance = available.Contains("VK_KHR_surface_maintenance1") ? "VK_KHR_surface_maintenance1"
             : available.Contains("VK_EXT_surface_maintenance1") ? "VK_EXT_surface_maintenance1" : null;
