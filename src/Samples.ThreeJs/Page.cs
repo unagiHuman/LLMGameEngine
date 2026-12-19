@@ -138,26 +138,32 @@ internal static class Page
         double loadedMs = ProcessMs();
         var rows = new List<(double interval, double js, double callbacks, double submit, double loop, WebGl2CommandFrame frame)>();
         var allocated = new List<double>();
+        int pi = Array.IndexOf(all, "--js-profile");
+        string profile = pi >= 0 ? all[pi + 1] : null; // J20: V8 CPU profile (.cpuprofile) of the frames after the page is ready
+        var cpus = new List<uint>(); // J20: the game (JS) thread's logical processor at the start and end of each JS frame
         int i = 0; double readyMs = double.NaN; long last = Stopwatch.GetTimestamp(), start = 0;
         while (s.Window.IsOpen)
         {
             long a = Stopwatch.GetTimestamp(), bytes0 = GC.GetTotalAllocatedBytes(false);
             s.Window.PumpEvents();
             long cb = s.Js.CallbackTicks;
+            uint cpu0 = J20.Cpu();
             var f = s.CallFrame(i++);
             long b = Stopwatch.GetTimestamp();
+            if (start != 0) { cpus.Add(cpu0); cpus.Add(J20.Cpu()); }
             double callbacks = (s.Js.CallbackTicks - cb) * 1000.0 / Stopwatch.Frequency;
             s.SubmitFrame(f, false);
             long c = Stopwatch.GetTimestamp();
             s.Js.RunEventLoop();
             long d = Stopwatch.GetTimestamp();
-            if (double.IsNaN(readyMs) && Eval(s, "window.ready === true") == "true") { readyMs = ProcessMs(); start = d; }
+            if (double.IsNaN(readyMs) && Eval(s, "window.ready === true") == "true") { readyMs = ProcessMs(); start = d; if (profile != null) ProfileStart(s); }
             if (start != 0) { rows.Add((Ms(d - last), Ms(b - a) - callbacks, callbacks, Ms(c - b), Ms(d - c), f)); allocated.Add(GC.GetTotalAllocatedBytes(false) - bytes0); }
             last = d;
             if (Eval(s, "window.frameStats !== undefined") == "true") break;
             if (start != 0 && Ms(d - start) > 60000) break;
         }
         long end = Stopwatch.GetTimestamp();
+        if (profile != null) ProfileStop(s, profile);
         s.Drain();
         var frameStats = JsonDocument.Parse(Eval(s, "window.frameStats ?? null")).RootElement;
         var (gi, gi95, gm, gp95) = gpu.Summarize(start, end);
@@ -178,11 +184,34 @@ internal static class Page
                 ["eventLoop"] = Program.Stats(rows.Select(r => r.loop)),
             },
             ["managedBytesPerFrame"] = Program.Stats(allocated),
+            ["jsThreadCpus"] = CpuShares(cpus),
             ["engineGpu"] = new Dictionary<string, object> { ["gpuMeanMs"] = gm, ["gpuP95Ms"] = gp95, ["gpuIntervalMeanMs"] = gi, ["gpuIntervalP95Ms"] = gi95 },
         }));
         return frameStats.ValueKind == JsonValueKind.Object ? 0 : 3;
     }
     private static double Ms(long ticks) => ticks * 1000.0 / Stopwatch.Frequency;
+    // J20: the V8 CPU profiler through node:inspector in the page's own thread (Session.post answers synchronously there),
+    // 100 us sampling, from the first ready frame to the end (the page's warm frames included).
+    private static void ProfileStart(ThreeJsSession s) => Eval(s, "(() => { const S = __engineRequire('node:inspector').Session; " +
+        "const x = globalThis.__j20prof = new S(); x.connect(); x.post('Profiler.enable'); x.post('Profiler.setSamplingInterval', {interval: 100}); " +
+        "x.post('Profiler.start'); return 'ok'; })()");
+    private static void ProfileStop(ThreeJsSession s, string path)
+    {
+        string json = Eval(s, "(() => { let r = null; globalThis.__j20prof.post('Profiler.stop', (e, v) => { r = e ? 'error: ' + e.message : JSON.stringify(v.profile); }); " +
+            "globalThis.__j20prof.disconnect(); return r; })()");
+        if (json == null || json.StartsWith("error")) throw new InvalidOperationException("J20_PROFILE: " + (json ?? "no answer (asynchronous?)"));
+        File.WriteAllText(path, json);
+    }
+    // J20: how often the JS thread was seen on each efficiency class (hybrid CPU: the lower class is the E-cores).
+    private static Dictionary<string, object> CpuShares(List<uint> cpus)
+    {
+        var cls = J20.EfficiencyClasses();
+        var r = new Dictionary<string, object> { ["samples"] = cpus.Count };
+        foreach (var g in cpus.GroupBy(c => c < cls.Length ? cls[c] : -1).OrderBy(g => g.Key))
+            r["efficiencyClass" + g.Key] = Math.Round(g.Count() * 1.0 / Math.Max(1, cpus.Count), 3);
+        r["byCpu"] = cpus.GroupBy(c => c).OrderBy(g => g.Key).ToDictionary(g => g.Key.ToString(), g => (object)g.Count());
+        return r;
+    }
 
     // J6: GPU time of every section of the frame (WebGl2BackendOptions.PassTimestamps), shown window 1920x1080, real time.
     // After the page is ready and --warm frames (60), --frames frames (300) are kept; the medians are per section (frames with

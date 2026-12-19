@@ -40,6 +40,8 @@ export function environment({host, ring, partWords, info, width, height, canvas}
   const w2 = (op, a, b) => { if (p + 3 > end) flush(); ops++; I[p++] = op; I[p++] = a; I[p++] = b; };
   const w3 = (op, a, b, c) => { if (p + 4 > end) flush(); ops++; I[p++] = op; I[p++] = a; I[p++] = b; I[p++] = c; };
   const w4 = (op, a, b, c, d) => { if (p + 5 > end) flush(); ops++; I[p++] = op; I[p++] = a; I[p++] = b; I[p++] = c; I[p++] = d; };
+  // A draw is per object: fixed arity, no rest array (J20: wN's array was ~100 B of garbage per draw).
+  const w6 = (op, a, b, c, d, e, f) => { if (p + 7 > end) flush(); ops++; I[p++] = op; I[p++] = a; I[p++] = b; I[p++] = c; I[p++] = d; I[p++] = e; I[p++] = f; };
   const wN = (op, ...a) => { room(a.length + 1); ops++; I[p++] = op; for (const x of a) I[p++] = x; };
   const f4 = (op, a, b, c, d) => { if (p + 5 > end) flush(); ops++; I[p++] = op; F[p++] = a; F[p++] = b; F[p++] = c; F[p++] = d; };
   const id = o => (o ? o.id : 0);
@@ -78,10 +80,11 @@ export function environment({host, ring, partWords, info, width, height, canvas}
   let viewport = new Int32Array([0, 0, width, height]), scissor = new Int32Array([0, 0, width, height]);
   let unpackFlipY = false, unpackPremultiply = false;
 
-  const gl = {
+  // J20: like a browser's WebGL2RenderingContext.prototype, the constants and methods live on a prototype object and the
+  // context holds only its own state. V8 keeps a prototype in fast mode, so three.js's per-object gl.* loads are plain
+  // inline-cached loads (a ~750-property literal spread from GL is a dictionary, and a Proxy in front made each load a trap).
+  const api = {
     ...GL,
-    drawingBufferWidth: width, drawingBufferHeight: height, drawingBufferColorSpace: 'srgb',
-    canvas,
     getContextAttributes: () => ({alpha: true, depth: true, stencil: false, antialias: false, premultipliedAlpha: true,
       preserveDrawingBuffer: true, powerPreference: 'default', failIfMajorPerformanceCaveat: false, desynchronized: false}),
     isContextLost: () => false,
@@ -271,10 +274,10 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     uniformMatrix3fv(l, t, v, o, n) { if (l) umat(l, 3, 3, t, v, o, n); },
     uniformMatrix4fv(l, t, v, o, n) { if (l) umat(l, 4, 4, t, v, o, n); },
     // draws
-    drawArrays(m, first, count) { wN(OP.DRAW, m, first, count, 0, -1, 1); },
-    drawArraysInstanced(m, first, count, inst) { wN(OP.DRAW, m, first, count, 0, -1, inst); },
-    drawElements(m, count, type, off) { wN(OP.DRAW, m, off, count, type, 1, 1); },
-    drawElementsInstanced(m, count, type, off, inst) { wN(OP.DRAW, m, off, count, type, 1, inst); },
+    drawArrays(m, first, count) { w6(OP.DRAW, m, first, count, 0, -1, 1); },
+    drawArraysInstanced(m, first, count, inst) { w6(OP.DRAW, m, first, count, 0, -1, inst); },
+    drawElements(m, count, type, off) { w6(OP.DRAW, m, off, count, type, 1, 1); },
+    drawElementsInstanced(m, count, type, off, inst) { w6(OP.DRAW, m, off, count, type, 1, inst); },
     readPixels(x, y, w, h, format, type, dst, dstOffset = 0) {
       if (format !== GL.RGBA || type !== GL.UNSIGNED_BYTE) throw Error('readPixels: only RGBA/UNSIGNED_BYTE');
       room(6); ops++; I[p++] = OP.READ_PIXELS; I[p++] = x; I[p++] = y; I[p++] = w; I[p++] = h; I[p++] = 0;
@@ -322,19 +325,22 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     I[p++] = OP.UNIFORM_MAT; I[p++] = l.id; I[p++] = c; I[p++] = r; I[p++] = count;
     for (let k = 0; k < len; k++) F[p++] = v[o + k];
   }
-  const proxy = new Proxy(gl, {get(t, k) {
-    if (k in t) return t[k];
+  // A name the surface lacks reaches this proxy at the end of the chain (after Object.prototype's names): recorded, undefined.
+  Object.setPrototypeOf(api, new Proxy(Object.prototype, {get(t, k, r) {
+    if (k in t) return Reflect.get(t, k, r);
     if (typeof k === 'string') unknown.add(k);
     return undefined;
-  }});
+  }}));
+  const gl = Object.create(api);
+  gl.drawingBufferWidth = width; gl.drawingBufferHeight = height; gl.drawingBufferColorSpace = 'srgb'; gl.canvas = canvas;
   // canvas.width/height: the drawing buffer follows (recreated on the render thread)
   canvas.resizeDrawingBuffer = (w, h) => {
     if (w === gl.drawingBufferWidth && h === gl.drawingBufferHeight) return;
     gl.drawingBufferWidth = w; gl.drawingBufferHeight = h; w2(OP.CANVAS_SIZE, w, h);
   };
-  canvas.getContext = name => (name === 'webgl2' ? proxy : null);
+  canvas.getContext = name => (name === 'webgl2' ? gl : null);
   return {
-    canvas, gl: proxy, begin,
+    canvas, gl, begin,
     // end of frame: the absolute end of this frame's words in the ring
     endFrame() { ringBytes += (p - base) * 4; base = p; return p; },
     take() { const r = {ops, ringBytes, extBytes, syncCalls}; ops = ringBytes = extBytes = syncCalls = 0; return r; },

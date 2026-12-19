@@ -36,6 +36,7 @@ namespace Samples.ThreeJs;
 //   ecs-fast <out.json> --count N [--threads K] ...            J14: the same boids on the ECS fast path (float32, one table, one InstancedMesh); see EcsFast.cs
 //   envlight-check <out.json> [--save dir]                     J17a: scene.environment (PMREM) against Chrome baselines; see EnvLight.cs
 //   j9b-check <out.json> [--save dir] [--gltf file]            J9b-1: GLTFLoader, Canvas 2D text, CubeTextureLoader, mouse events vs Chrome; see J9b.cs
+//   js-bench <out.json> [--v8 "<flags>"] [--affinity hex] [--per-call]   J20: the engine V8 alone, pure-JS bench; see J20.cs
 //   j9b-example <page.html> <query> <out.png> <out.json> [--preload m.js] [--input e.json]  J9b-2: an unchanged HTML page (three.js example); see J9b2.cs
 // Shaders: THREEJS_SAMPLE_SHADERS (engine SDK shaders directory), else <exe>/shaders.
 internal static class Program
@@ -76,6 +77,7 @@ internal static class Program
                 "envlight-check" => EnvLight.Check(args),
                 "j9b-check" => J9b.Check(args),
                 "j9b-example" => J9b2.Example(args),
+                "js-bench" => J20.Bench(args),
                 _ => 2,
             };
         }
@@ -91,7 +93,7 @@ internal static class Program
         var r = new List<string>();
         for (int i = 0; i < args.Length; i++)
         {
-            if (args[i] is "--size" or "--pipeline-cache" or "--spirv-cache" or "--spirv-cache-max" or "--atlas" or "--atlas-from" or "--replay" or "--fps" or "--ticks" or "--seconds" or "--per-tick" or "--max-ticks" or "--warm-ticks" or "--frames" or "--warm" or "--present-path" or "--dpr" or "--sizes" or "--page" or "--count" or "--camera" or "--min-ticks" or "--shot" or "--hash-ticks" or "--noop-ticks" or "--max-seconds" or "--threads") { i++; continue; }
+            if (args[i] is "--size" or "--pipeline-cache" or "--spirv-cache" or "--spirv-cache-max" or "--atlas" or "--atlas-from" or "--replay" or "--fps" or "--ticks" or "--seconds" or "--per-tick" or "--max-ticks" or "--warm-ticks" or "--frames" or "--warm" or "--present-path" or "--dpr" or "--sizes" or "--page" or "--count" or "--camera" or "--min-ticks" or "--shot" or "--hash-ticks" or "--noop-ticks" or "--max-seconds" or "--threads" or "--node-args" or "--js-profile") { i++; continue; }
             if (!args[i].StartsWith("--")) r.Add(args[i]);
         }
         return r.ToArray();

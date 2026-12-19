@@ -61,6 +61,7 @@ internal sealed class SessionOptions
             switch (a[i])
             {
                 case "--gpu2": o.Gpu2 = true; break;
+                case "--node-args": Engine.Js.JsWebGl2Host.NodeArgs = a[++i].Split(' ', StringSplitOptions.RemoveEmptyEntries); break; // J20: e.g. "--trace-opt --trace-deopt"
                 case "--double-slot-wait": ThreeJsSession.DoubleSlotWait = true; break;
                 case "--gpu1": o.Gpu2 = false; break;
                 case "--copy": o.CopyCanvas = true; if (o.Width < 960) (o.Width, o.Height) = (Program.OW, Program.OH); break;
