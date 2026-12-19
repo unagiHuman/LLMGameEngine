@@ -41,7 +41,7 @@
 
 ## 4. Save（`PHYSOFT1`）
 
-magic `PHYSOFT1`、契約 ID の SHA-256（S2：`engine.physics.softstep/v1 s2 float32 2026-12-18`。S1 の保存は `SOFT_SAVE_CONTRACT` で拒否）、設定 16 語（16 語目は `ContactRefreshDistance`）、tick、平面（材質に転がり抵抗）、body（id・形・静的・寸法・質量・逆質量・逆慣性・材質（転がり抵抗を含む）・姿勢・速度・保留の力と torque・太らせた AABB）、組（鍵・点の数・点ごとの特徴 ID・法線 impulse・摩擦 impulse の vector・錨の有無（0／1）・錨 2 つ）。float は bit のまま。広域の順と id の照会は Load で一意な整列から作り直す（挿入整列と同じ結果）。`PHYDYN01`（今の solver）は `SOFT_SAVE_OLD_SOLVER`、他の magic は `SOFT_SAVE_MAGIC`、別の契約は `SOFT_SAVE_CONTRACT`、短い物は `SOFT_SAVE_TRUNCATED`、壊れた値は `SOFT_SAVE_INVALID`。
+magic `PHYSOFT1`、契約 ID の SHA-256（S2：`engine.physics.softstep/v1 s2 float32 2026-12-18`。S1 の保存は `SOFT_SAVE_CONTRACT` で拒否）、設定 16 語（16 語目は `ContactRefreshDistance`）、tick、平面（材質に転がり抵抗）、body（id・形・静的・寸法・質量・逆質量・逆慣性・材質（転がり抵抗を含む）・姿勢・速度・保留の力と torque・太らせた AABB）、組（鍵・点の数・覚えた色（S4、1 byte）・点ごとの特徴 ID・法線 impulse・摩擦 impulse の vector・錨の有無（0／1）・錨 2 つ）。float は bit のまま。広域の順と id の照会は Load で一意な整列から作り直す（挿入整列と同じ結果）。`PHYDYN01`（今の solver）は `SOFT_SAVE_OLD_SOLVER`、他の magic は `SOFT_SAVE_MAGIC`、別の契約は `SOFT_SAVE_CONTRACT`、短い物は `SOFT_SAVE_TRUNCATED`、壊れた値は `SOFT_SAVE_INVALID`。
 
 ## 5. 入口の診断
 
@@ -193,3 +193,46 @@ floor3000fric-flat には §7 の基準を緩めずにそのまま当てる（Q1
 | S7 | E2 を接触ありで | J5 の E2 の生成（毎 tick 40 個、24×24 m、高さ 5〜5.5 m）を `SoftRigidSession` で、静的な傾いた床（箱と同じ材質、箱は床から滑り落ちて y < −4 で破棄）と箱どうしの接触ありで 600 tick 止まらない。tick ごとの `Save()` の hash が、bridge を通した実行（60 fps の alpha 列で `Apply`・`Write`）と ECS だけの実行で一致。tick の時間（中央値・p95）と生きている body の数を記録 |
 | S8 | 入口の診断 | 変換できない作者の定義（capsule、Joint、CCD の指定）が `SOFT_SOLVER_UNSUPPORTED_<機能>` で止まり、session の Save の hash が前と同じ |
 | S9 | 既存 | `MutableRigidSession` と今の物理の file・Save・probe、`EcsRenderBridge` を変えていない（diff） |
+
+## 11. S4：速さ（彩色・決定論の並列、SIMD、session の上乗せ）（2026-12-19。この節の基準は測る前に書く）
+
+作業指示 `plans/physics-softstep-s4-workorder.md`。
+
+### 11.1 並列の決まり
+
+- thread は engine の `JobScheduler`（Engine.Core.Jobs）。`SoftWorld.Scheduler`（保存しない）が null か worker 1 個なら呼んだ thread だけで解く。worker が W 個なら、1 tick に 1 回 W 個の job を出し、各 job が同じ手順を進め、段の間は全 job がそろうまで待つ。
+- 仕事は決まった大きさの塊に切る（body 64 個、組 32 個、色の中の拘束 16 個）。塊の大きさは worker の数に依らない。塊は早い者勝ちで取るが、塊の結果は塊の入力だけで決まり、書く場所は塊ごとに別。数え上げ（整数の和、最大・最小）は順に依らない。よって結果は worker の数・取り方に依らず同じ bit。
+- 拘束の彩色：tick ごとに、解く組（眠った body を含まず、両方が動かない組でない物）を組の key の昇順に見て、動く body を共有しない最初の色（0〜31）に入れる。静的な body と平面は色を占めない。入らない組は溢れとして、全色の後に 1 thread で key の順に解く。warm start・解（bias あり）・relax・反発の各段は色の順に解く。
+- 1 tick の中で manifold の番号は組の番号（key の順）と同じ。substep の途中で点ができた組も同じ番号のまま。
+- 点の無い組：広い判定の候補でも、狭い判定の後に点が無い組は色を占めず溢れに入れる（substep の途中で点ができればそこで解く）。解く段は組ごとの 1 byte の印で点の有無を見る。溢れの中は、点のある組（小さい色・色の不足）を key の順に、その後に点の無かった組を key の順に置く。点の無かった組は、作り直し（各 substep の relax の直前）の後に点のある物だけを key の順に一覧へ集めて解く（数万組の空の組を毎段なぞらない）。
+- 続く色：組は前の tick に解いた色を覚える（接触の組に 1 byte、保存する。無い：255）。色を決めるときは、まず組の key の順に、覚えた色が両方の動く body で空いていればその色を取り、次に残りの組を key の順に最初の空いた色へ入れる。解かない組（眠り・点が無い）は覚えた色をそのまま残す。接触が変わらない間は解く順も変わらない（Box2D v3 と同じく色を続ける）。
+- 摩擦の錨の強さ：錨の位置の行は接触の biasRate の半分で引く（`AnchorBiasScale` 0.5）。全量のままだと、session の wake 場面（平面 id 1000、ピラミッド 210 個）で色の順に解くと、静止したピラミッドの横の接触が少しずつ大きくなる揺れを続け、眠らなかった（S3 の順では眠った）。錨を止める・静的な相手だけにする・半分・4 分の 1 を試し、全場面の品質（§11.3 P4）を保つのが半分だった（静的な相手だけでは pyramid20 の Q9 が不合格）。
+- 色の大きさ：組が `MinColorPairs`（64）より少ない色は溢れに入れる（段の待ち合わせ 1 回の方が、少ない組を並べて解くより高い）。決まりは組の数だけで決まり、worker の数に依らない。
+- 広い判定：順の並べ替え（挿入 sort）は 1 thread。sweep と平面の判定は body 64 個の塊ごとに worker の手元の表へ書き、全部を組の key で並べる。key は重ならないので、並べた結果はどの表に入ったかに依らない。各 worker は自分の表を key で並べ、併合は key の範囲 64 個（上位の語を、id で並べた body の 64 等分の id で切る）に分けて worker が書く（各範囲の書き出し位置は範囲より下の個数の和）。眠った body がある tick は、同じ段で前の tick の組を 512 個の塊に分け、両方が止まっている（持ち越す）組かを判定する。持ち越しの差し込みと前の組との突き合わせは 1 thread。並べた結果は 1 通りなので、範囲・塊の分け方は結果を変えない（hash は分ける前と同じ）。
+- 解く間の body：速度・逆質量・逆慣性を 1 body 64 byte（cache の 1 行）の写しに置き、各段の前後で列と写しを行き来させる（値は同じ bit）。1 つの拘束が触る行は 2 本になり、別の worker が同じ行を書き合わない。静的な body（と眠った body）の写しは書かない。
+- 解く順が S3（組を作った順）から色の順に変わるので、結果の bit は S3 と変わる。契約 ID を `engine.physics.softstep/v1 s4 float32 2026-12-19` に上げ、S3 の Save は `SOFT_SAVE_CONTRACT` で拒否する。
+
+### 11.2 新しい場面 drop10k（測る前に決める）
+
+- 床：平面 y = 0（摩擦 0.6、反発 0）。囲い：静的な箱 4 枚（半分の大きさ 12.9×1×0.2 m、内側の面が x・z = ±12.5 m、高さ 2 m、同じ材質）。
+- 生成：floor3000 と同じ式（1 m の格子 24×24、毎 tick 40 個、位置・高さ 5〜5.5 m・回転のばらつき、初速 −3 m/s）を 250 tick で 1 万個。0.4 m の箱、質量 1、摩擦 0.6、重力 −9.81 m/s²、64 Hz、600 tick。
+- 速さは tick 201〜350（body が最も多く、起きている）の中央値・p95。
+
+### 11.3 基準（全て満たして合格。届かなければ値を記録して報告し、基準は緩めない）
+
+| # | 項目 | 基準 |
+|---|---|---|
+| P1 | E2 の速さ | §10.2 S7 の E2（session 全体）を worker 6 個で、体がある tick（21〜540）の中央値 15.6 ms 以内（目標）。worker 1・2・4・6・12 個の中央値・p95・内訳（物理の段と session の部分）を記録 |
+| P2 | floor3000・drop10k の速さ | 同じく worker 1・2・4・6・12 個の中央値・p95・内訳を記録。目標は worker 6 個で中央値 15.6 ms 以内 |
+| P3 | 決定論 | §7 Q8 の 6 構成（CoreCLR Vector128／scalar、NativeAOT portable／x86-64-v3、CoreCLR 300 で Save→Load、AOT v3 scalar 120 で Save→Load）に worker 1・2・6・12 個を掛けて、15 場面と drop10k の全 600 tick の Save の hash が一致。E2 は worker 1・2・6・12 個と、bridge／ECS だけで tick ごとの Save の hash が一致 |
+| P4 | S3 との関係 | 状態の hash（probe の stateHash）が S3 と一致するかを記録（彩色で順が変わるので一致しない見込み。一致しない最初の tick と理由を書く）。品質：15 場面の §7〜§7.2 の Q1〜Q10 と §10.2 の S2・S3・S5 が、S3 で合格した項目は全て合格のまま |
+| P5 | 確保 | tick ごとの確保：物理の Step は worker 1 個で 0 B（目標）。worker 2 個以上で残る物は `JobScheduler.Schedule` の分だけ（量を記録）。session を含めた E2 の tick の確保を記録し、ECS の公開 API を変えずには減らない物は、理由と量を書く |
+| P6 | NativeAOT の session | SessionProbe を NativeAOT で build し、E2 を 600 tick。Save の hash が CoreCLR と全 tick 一致 |
+| P7 | 既存 | 今の物理・ECS・JS の project と Engine.Core（`JobScheduler`）を変えていない（diff） |
+
+### 11.4 session の上乗せ（2026-12-19）
+
+- 次の tick の物理の世界は、1 つ前に受け入れた世界を `SoftWorld.CopyStateFrom` で上書きして使う（Fork で毎 tick 作らない。配列と tick 中の作業用の表が残る）。失敗した tick の世界は捨てる。
+- 続けて並んだ破棄の命令は `SoftWorld.RemoveBodies` 1 回にまとめる。結果は 1 個ずつ `RemoveBody` したのと同じ（起こす島の集合が同じで、残る body・組の順も同じ）。id の表は追加・削除のたびに sort し直さず、差し込みと詰めで並びを保つ。
+- 姿勢の写し：姿勢の component は session だけが書く（系の Writes と命令は入口で拒否）。そこで session が最後に公開した姿勢の値を collider ごとに持ち、物理の結果と比べて違う行だけを書く（ECS の行を毎 tick 読まない）。読み込んだ直後など手元に値が無い collider は、1 回だけ ECS の行を読む。手元の値は tick を公開した時に更新する。
+- `EcsRenderBridge` 用の差分（`StepChanges`）は変更ごとに `EcsComponent` が要る（`EcsStepChangesResult.ComponentChanges`）。ECS の公開 API を変えないので、この確保は残る（量を記録する）。

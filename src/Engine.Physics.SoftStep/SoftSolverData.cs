@@ -1,4 +1,18 @@
+using System.Runtime.InteropServices;
+
 namespace Engine.Physics.SoftStep;
+
+// S4: what the contact solver reads and writes of one body, in one cache line. The velocity is
+// copied in from the columns before each solver stage and back after it (the bits are the same),
+// so a constraint touches two lines and workers on different bodies do not share lines.
+[StructLayout(LayoutKind.Sequential, Size = 64)]
+internal struct SoftSolverBody
+{
+    internal float Vx, Vy, Vz, Wx, Wy, Wz;
+    internal float InvMass;
+    internal float I00, I01, I02, I11, I12, I22;   // world inverse inertia (symmetric)
+    internal int Dynamic;                            // 0: static or asleep (never written)
+}
 
 /// <summary>One manifold prepared for the substeps of one tick (not saved).</summary>
 internal struct SoftSolverManifold

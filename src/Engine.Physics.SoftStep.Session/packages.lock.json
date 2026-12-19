@@ -34,6 +34,7 @@
       "engine.physics.softstep": {
         "type": "Project",
         "dependencies": {
+          "Engine.Core": "[1.0.0, )",
           "Engine.Numerics.Deterministic": "[1.0.0, )"
         }
       },

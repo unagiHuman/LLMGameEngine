@@ -36,10 +36,9 @@ public sealed partial class SoftWorld
     private int[] candidateB = new int[256];
     private int[] candidatePlane = new int[256];
     private int[] candidateSort = new int[256];
+    // Manifold k is candidate pair k of the running (or last accepted) tick; its points are 4k..4k+3.
     private SoftSolverManifold[] manifolds = new SoftSolverManifold[256];
     private SoftSolverPoint[] points = new SoftSolverPoint[1024];
-    private int manifoldCount, pointCount;
-    private int[] pairManifold = new int[256];   // candidate pair -> manifold index or -1
     private float softBias, softMass, softImpulse, staticBias, staticMass, staticImpulse;
 
     /// <summary>Statistics of the last accepted tick (not saved; zero after Load).</summary>
@@ -204,49 +203,13 @@ public sealed partial class SoftWorld
         f[SoftBodyColumns.FatMinX][i] = lo.X - m; f[SoftBodyColumns.FatMinY][i] = lo.Y - m; f[SoftBodyColumns.FatMinZ][i] = lo.Z - m;
         f[SoftBodyColumns.FatMaxX][i] = hi.X + m; f[SoftBodyColumns.FatMaxY][i] = hi.Y + m; f[SoftBodyColumns.FatMaxZ][i] = hi.Z + m;
         b.ClearWorldSlot();
-        RebuildLookup();
+        InsertLookup(id, i);
         EnsureOrderCapacity(b.Count);
         order[b.Count - 1] = i;
         // A new static body wakes the sleeping islands its box reaches (spec §10.1).
         if (definition.IsStatic && settings.SleepEnabled)
             WakeOverlapping(new(f[SoftBodyColumns.FatMinX][i], f[SoftBodyColumns.FatMinY][i], f[SoftBodyColumns.FatMinZ][i]),
                 new(f[SoftBodyColumns.FatMaxX][i], f[SoftBodyColumns.FatMaxY][i], f[SoftBodyColumns.FatMaxZ][i]), i);
-    }
-
-    /// <summary>Removes a body at the tick boundary; its pairs and remembered impulses go with it.</summary>
-    public void RemoveBody(uint id)
-    {
-        int index = Find(id);
-        if (index < 0) throw new SoftPhysicsException("SOFT_BODY_UNKNOWN", $"body id {id} does not exist.");
-        // Wake (spec §10.1): the removed body's own island, the islands of bodies it touched,
-        // and for a static body every sleeping island its box reaches.
-        var wake = new List<uint>();
-        var b0 = bodies;
-        if (b0.Asleep[index] != 0) wake.Add(b0.Island[index]);
-        for (int k = 0; k < contacts.Count; k++)
-        {
-            ulong key = contacts.Keys[k];
-            uint other = (uint)(key >> 32) == id ? (uint)key : (uint)key == id ? (uint)(key >> 32) : 0u;
-            if (other == 0 || contacts.PointCount[k] == 0) continue;
-            int o = Find(other);
-            if (o >= 0 && b0.Asleep[o] != 0 && !wake.Contains(b0.Island[o])) wake.Add(b0.Island[o]);
-        }
-        bool wasStatic = b0.Static[index] != 0;
-        var bf = b0.F;
-        SoftVector3 lo = new(bf[SoftBodyColumns.FatMinX][index], bf[SoftBodyColumns.FatMinY][index], bf[SoftBodyColumns.FatMinZ][index]);
-        SoftVector3 hi = new(bf[SoftBodyColumns.FatMaxX][index], bf[SoftBodyColumns.FatMaxY][index], bf[SoftBodyColumns.FatMaxZ][index]);
-        bodies.RemoveAt(index);
-        contacts.RemoveId(id);
-        int w = 0;
-        for (int r = 0; r < bodies.Count + 1; r++)
-        {
-            int o = order[r];
-            if (o == index) continue;
-            order[w++] = o > index ? o - 1 : o;
-        }
-        RebuildLookup();
-        WakeIslands(bodies, wake.ToArray());
-        if (wasStatic && settings.SleepEnabled) WakeOverlapping(lo, hi, -1);
     }
 
     /// <summary>Adds an impulse at the centre of mass now (changes the velocity before the next tick).</summary>
@@ -342,6 +305,14 @@ public sealed partial class SoftWorld
         return ids;
     }
 
+    /// <summary>Copies every body's id (dense order) into the span; returns the count (S4: no allocation).</summary>
+    public int CopyBodyIds(Span<uint> ids)
+    {
+        int n = bodies.Count;
+        bodies.Id.AsSpan(0, n).CopyTo(ids);
+        return n;
+    }
+
     /// <summary>Copies every body's pose (dense order) into the spans; returns the count.</summary>
     public int CopyPoses(Span<SoftVector3> positions, Span<SoftQuaternion> rotations)
     {
@@ -385,7 +356,7 @@ public sealed partial class SoftWorld
     {
         var s = new StringBuilder();
         var c = CultureInfo.InvariantCulture;
-        s.Append("{\"solver\":\"SoftStep\",\"stage\":\"S3\",\"contract\":\"").Append(SoftSave.ContractId).Append("\",");
+        s.Append("{\"solver\":\"SoftStep\",\"stage\":\"S4\",\"contract\":\"").Append(SoftSave.ContractId).Append("\",");
         s.Append("\"number\":\"float32 (no FMA, no library transcendentals, Vector128 only, fixed order)\",");
         s.Append("\"tick\":").Append(tick.ToString(c)).Append(",\"bodies\":").Append(bodies.Count.ToString(c));
         s.Append(",\"planes\":").Append(planes.Length.ToString(c)).Append(",\"pairs\":").Append(contacts.Count.ToString(c));
@@ -393,10 +364,11 @@ public sealed partial class SoftWorld
         s.Append(",\"tickRate\":").Append(settings.TickRate.ToString(c)).Append(",\"substeps\":").Append(settings.Substeps.ToString(c));
         s.Append(",\"contactHertz\":").Append(settings.ContactHertz.ToString("R", c)).Append(",\"dampingRatio\":").Append(settings.ContactDampingRatio.ToString("R", c));
         s.Append(",\"simd\":\"").Append(SimdMode.ToString()).Append('"');
+        s.Append(",\"workers\":").Append((Scheduler?.WorkerCount ?? 1).ToString(c)).Append(",\"maxColors\":").Append(MaxColors.ToString(c));
         s.Append(",\"sleep\":{\"enabled\":").Append(settings.SleepEnabled ? "true" : "false").Append(",\"speed\":").Append(settings.SleepSpeed.ToString("R", c))
             .Append(",\"time\":").Append(settings.SleepTime.ToString("R", c)).Append(",\"awake\":").Append(CountAwakeDynamic(bodies).ToString(c)).Append('}');
         s.Append(",\"shapes\":[\"box\",\"sphere\",\"static plane\",\"static box\"]");
-        s.Append(",\"unsupported\":[\"capsule\",\"convex hull\",\"mesh\",\"joints\",\"CCD\",\"controller\",\"ragdoll\",\"threads\"]");
+        s.Append(",\"unsupported\":[\"capsule\",\"convex hull\",\"mesh\",\"joints\",\"CCD\",\"controller\",\"ragdoll\"]");
         s.Append(",\"codes\":[\"SOFT_INPUT_NOT_FINITE\",\"SOFT_BODY_ID_ZERO\",\"SOFT_BODY_DUPLICATE\",\"SOFT_BODY_UNKNOWN\",\"SOFT_BODY_STATIC\",\"SOFT_SOLVER_UNSUPPORTED_SHAPE\",\"SOFT_SHAPE_RANGE\",\"SOFT_MASS_RANGE\",\"SOFT_MATERIAL_RANGE\",\"SOFT_ROTATION_NOT_UNIT\",\"SOFT_POSITION_RANGE\",\"SOFT_VELOCITY_RANGE\",\"SOFT_STATIC_VELOCITY\",\"SOFT_PLANE_NORMAL_NOT_UNIT\",\"SOFT_SETTINGS_RANGE\",\"SOFT_INTERNAL_NONFINITE\",\"SOFT_SAVE_MAGIC\",\"SOFT_SAVE_OLD_SOLVER\",\"SOFT_SAVE_CONTRACT\",\"SOFT_SAVE_TRUNCATED\",\"SOFT_SAVE_INVALID\"]}");
         return s.ToString();
     }
@@ -485,6 +457,25 @@ public readonly record struct SoftStepStatistics(
     int WokenIslandCount = 0,
     int SleptIslandCount = 0)
 {
+    /// <summary>Workers that ran the tick (1 without a scheduler).</summary>
+    public int Workers { get; init; } = 1;
+    /// <summary>Colours used by the solved pairs (spec §11.1).</summary>
+    public int ColorCount { get; init; }
+    /// <summary>Pairs with points that fit no colour or are in a small colour (solved after the colours on one worker).
+    /// Pairs without points at colouring are not counted (see <see cref="EmptyPairCount"/>).</summary>
+    public int OverflowPairCount { get; init; }
+    /// <summary>Pairs without points at colouring (in the overflow; solved there only if a refresh gives them points).</summary>
+    public int EmptyPairCount { get; init; }
+    /// <summary>Stopwatch ticks of the colouring (one worker; inside PrepareTicks).</summary>
+    public long ColorTicks { get; init; }
+    /// <summary>Broad phase parts (inside BroadTicks): order sort (one worker), sweep and plane tests with the per-worker
+    /// sort (all workers), merge of the lists, carried and previous pairs (one worker).</summary>
+    public long BroadOrderTicks { get; init; }
+    /// <inheritdoc cref="BroadOrderTicks"/>
+    public long BroadSweepTicks { get; init; }
+    /// <inheritdoc cref="BroadOrderTicks"/>
+    public long BroadFinishTicks { get; init; }
+
     /// <summary>Stopwatch ticks per second (for converting the phase times).</summary>
     public static long Frequency => Stopwatch.Frequency;
 }

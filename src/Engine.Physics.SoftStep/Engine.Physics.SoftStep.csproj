@@ -15,5 +15,16 @@
   <ItemGroup>
     <ProjectReference Include="../Engine.Numerics.Deterministic/Engine.Numerics.Deterministic.csproj" />
   </ItemGroup>
+  <!-- S4: worker threads through the engine JobScheduler (Engine.Core.Jobs). The SDK build
+       (eng/private/sdk-fast-soft.ps1) takes Engine.Core from the SDK's scene-window family. -->
+  <ItemGroup Condition="'$(EngineSdkLibraries)' == ''">
+    <ProjectReference Include="../Engine.Core/Engine.Core.csproj" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(EngineSdkLibraries)' != ''">
+    <NuGetLockFilePath>packages.sdk-js.lock.json</NuGetLockFilePath>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(EngineSdkLibraries)' != ''">
+    <Reference Include="$(EngineSdkLibraries)/Engine.Core.dll" Private="false" />
+  </ItemGroup>
   <Import Project="../Engine.Numerics.Deterministic/SoftNumericRules.targets" />
 </Project>

@@ -15,4 +15,12 @@
     <ProjectReference Include="../Engine.Js.Ecs/Engine.Js.Ecs.csproj" />
     <Compile Include="../Engine.Physics.SoftStep.Probe/Render.cs" Link="Render.cs" />
   </ItemGroup>
+  <!-- S4 P6: NativeAOT links against the locked Windows SDK package, as the probe does. -->
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'win-x64' and '$(PublishAot)' == 'true'">
+    <_LockedWindowsSdkRoot>$(NuGetPackageRoot)/microsoft.windows.sdk.cpp.x64/$(WindowsSdkPackageVersion)/c</_LockedWindowsSdkRoot>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'win-x64' and '$(PublishAot)' == 'true'">
+    <AdditionalNativeLibraryDirectories Include="$(_LockedWindowsSdkRoot)/um/x64" />
+    <AdditionalNativeLibraryDirectories Include="$(_LockedWindowsSdkRoot)/ucrt/x64" />
+  </ItemGroup>
 </Project>

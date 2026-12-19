@@ -8,6 +8,9 @@
         "resolved": "10.0.14",
         "contentHash": "YlTamXppEQls6DYWt7RdUuwWDb0lyw/vXCaGeQpLCpsLmfwGuCkOz/vIGgMTV7ECsJcavkCOkxZXv9s8rdAHkQ=="
       },
+      "engine.core": {
+        "type": "Project"
+      },
       "engine.numerics.deterministic": {
         "type": "Project"
       }

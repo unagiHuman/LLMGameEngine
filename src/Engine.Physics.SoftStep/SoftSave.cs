@@ -14,7 +14,7 @@ namespace Engine.Physics.SoftStep;
 public static class SoftSave
 {
     /// <summary>Contract of this solver's numbers and order (changes when the results may change).</summary>
-    public const string ContractId = "engine.physics.softstep/v1 s3 float32 2026-12-19";
+    public const string ContractId = "engine.physics.softstep/v1 s4 float32 2026-12-19";
     /// <summary>First eight bytes of a SoftStep save.</summary>
     public static ReadOnlySpan<byte> Magic => "PHYSOFT1"u8;
     /// <summary>First eight bytes of a RigidDynamicsWorld save (rejected with SOFT_SAVE_OLD_SOLVER).</summary>
@@ -33,7 +33,7 @@ public sealed partial class SoftWorld
         var c = contacts;
         int points = c.TotalPoints();
         int size = 8 + 32 + 16 * 4 + 9 + 8 + 4 + planes.Length * 32 + 4 + b.Count * BodyRecordBytes
-            + 4 + c.Count * 9 + points * 45;
+            + 4 + c.Count * 10 + points * 45;
         var w = new Writer(new byte[size]);
         w.Bytes(SoftSave.Magic);
         w.Bytes(SoftSave.ContractFingerprint());
@@ -63,6 +63,7 @@ public sealed partial class SoftWorld
             w.UL(c.Keys[k]);
             int pc = c.PointCount[k];
             w.B((byte)pc);
+            w.B(c.Color[k]);
             for (int q = 0; q < pc; q++)
             {
                 ref readonly SoftStoredPoint sp = ref c.Points[k * 4 + q];
@@ -150,7 +151,7 @@ public sealed partial class SoftWorld
         // (fat min x, id) is a total order: the insertion sort of Step gives the same.
         Array.Sort(world.order, 0, count, Comparer<int>.Create((x, y) =>
             keys[x] < keys[y] ? -1 : keys[x] > keys[y] ? 1 : ids[x].CompareTo(ids[y])));
-        int pairCount = r.Count(9);
+        int pairCount = r.Count(10);
         var c = world.contacts;
         c.Reserve(pairCount);
         c.Count = pairCount;
@@ -161,6 +162,10 @@ public sealed partial class SoftWorld
             int pc = r.B();
             if (pc > 4) throw new SoftPhysicsException("SOFT_SAVE_INVALID", "a pair has more than four points.");
             c.PointCount[k] = (byte)pc;
+            byte color = r.B();
+            if (color >= SoftWorld.MaxColors && color != SoftContactSet.NoColor)
+                throw new SoftPhysicsException("SOFT_SAVE_INVALID", "a pair colour is out of range.");
+            c.Color[k] = color;
             for (int q = 0; q < pc; q++)
             {
                 ref SoftStoredPoint sp = ref c.Points[k * 4 + q];

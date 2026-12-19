@@ -34,7 +34,7 @@ internal sealed class Scene
     }
 
     internal static readonly string[] Names = ["box1", "box1rot", "P2", "P2flat", "P1", "P1flat", "floor3000", "P2fric", "floor3000fric",
-        "pyramid20", "tower10", "bounce-box", "bounce-sphere", "spheres", "floor3000fric-flat"];
+        "pyramid20", "tower10", "bounce-box", "bounce-sphere", "spheres", "floor3000fric-flat", "drop10k"];
 
     /// <summary>Friction 0 scenes take Q5′ instead of Q5 (spec §7.1, user decision 2026-12-18).</summary>
     internal bool Frictionless => Material.Friction == 0f;
@@ -68,6 +68,8 @@ internal sealed class Scene
             "P2fric" => new(name, Kind.Spawn, 4, 4, 16, false, false, 0f, -5f, fric),
             "floor3000fric" => new(name, Kind.Spawn, 40, 24, 75, false, true, -3.5f, -5f, fric),
             "floor3000fric-flat" => new(name, Kind.Spawn, 40, 55, 75, false, true, -3.5f, -5f, fric),
+            // S4 (spec §11.2): 10,000 boxes into a walled 25 m square, gravity 9.81.
+            "drop10k" => new(name, Kind.Spawn, 40, 24, 250, false, true, 0f, -9.81f, fric),
             "pyramid20" => new(name, Kind.Pyramid, 0, 0, 1, true, false, 0f, -9.81f, fric),
             "tower10" => new(name, Kind.Tower, 0, 0, 1, true, false, 0f, -9.81f, fric),
             "bounce-box" => new(name, Kind.BounceBox, 0, 0, 1, true, false, 0f, -9.81f, bounce),
@@ -91,7 +93,9 @@ internal sealed class Scene
         return new SoftWorld(settings, [floor]);
     }
 
-    internal int ExpectedCount(int tick) => kind == Kind.Spawn ? Math.Min(tick, LastBirth) * Rate : Bodies.Count;
+    internal int ExpectedCount(int tick) => kind == Kind.Spawn ? Math.Min(tick, LastBirth) * Rate + (Walled ? 4 : 0) : Bodies.Count;
+    /// <summary>drop10k: four static walls, inner faces at x, z = ±12.5, 2 m high.</summary>
+    internal bool Walled => Name == "drop10k";
 
     private void Add(SoftWorld world, SoftBodyDefinition def, SoftBodyState state, int tick, int level)
     {
@@ -117,6 +121,15 @@ internal sealed class Scene
     internal void Births(SoftWorld world, int tick)
     {
         if (tick > LastBirth) return;
+        if (Walled && tick == 1)
+        {
+            var along = new SoftVector3(12.9f, 1f, 0.2f);
+            var across = new SoftVector3(0.2f, 1f, 12.9f);
+            Add(world, SoftBodyDefinition.StaticBox(3, along, Material), SoftBodyState.At(new(0f, 1f, -12.7f)), tick, 0);
+            Add(world, SoftBodyDefinition.StaticBox(4, along, Material), SoftBodyState.At(new(0f, 1f, 12.7f)), tick, 0);
+            Add(world, SoftBodyDefinition.StaticBox(5, across, Material), SoftBodyState.At(new(-12.7f, 1f, 0f)), tick, 0);
+            Add(world, SoftBodyDefinition.StaticBox(6, across, Material), SoftBodyState.At(new(12.7f, 1f, 0f)), tick, 0);
+        }
         switch (kind)
         {
             case Kind.Pyramid:

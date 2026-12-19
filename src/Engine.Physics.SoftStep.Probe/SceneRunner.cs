@@ -31,10 +31,14 @@ internal static class SceneRunner
         var scene = Scene.Create(name);
         var world = scene.CreateWorld();
         world.SimdMode = scalar ? SoftSimdMode.Scalar : SoftSimdMode.Vector128;
+        // S4: --threads N runs Step on N workers of an engine JobScheduler (1: the calling thread).
+        int threads = int.Parse(Program.Option(args, "--threads") ?? "1", C);
+        using var scheduler = threads > 1 ? new Engine.Core.Jobs.JobScheduler(threads) : null;
+        world.Scheduler = scheduler;
         float g = -scene.Gravity;
         double f = 1000.0 / Stopwatch.Frequency;
         var csv = new StringBuilder();
-        csv.AppendLine("tick,count,stepMs,broadMs,narrowMs,refreshMs,prepareMs,solveMs,integrateMs,pairs,newPairs,removedPairs,refits,refreshedPairs,manifolds,points,speculative,warm,linearClamps,angularClamps,positionClamps,carry,maxPenetration,q4Penetration,q4bPenetration,energy,energyRise,maxAbsVy,minBottom,below,deep,hash,stateHash,awake,woken,slept,maxV,maxWr");
+        csv.AppendLine("tick,count,stepMs,broadMs,narrowMs,refreshMs,prepareMs,solveMs,integrateMs,pairs,newPairs,removedPairs,refits,refreshedPairs,manifolds,points,speculative,warm,linearClamps,angularClamps,positionClamps,carry,maxPenetration,q4Penetration,q4bPenetration,energy,energyRise,maxAbsVy,minBottom,below,deep,hash,stateHash,awake,woken,slept,maxV,maxWr,allocBytes,colors,overflow,colorMs,orderMs,sweepMs,finishMs");
         var steps = new List<double>();
         var totals = new double[7];
         float last60Vy = 0f, last60Pen = 0f, allPen = 0f, minBottomAll = float.MaxValue, q4 = 0f, q4b = 0f;
@@ -66,15 +70,18 @@ internal static class SceneRunner
             double energyBefore = speedOnly ? 0 : Energy(world, infos, pos, rot, lin, ang, g, scene.FloorY);
             if (double.IsNaN(energyPrev)) energyPrev = energyBefore;
 
-            long start = Stopwatch.GetTimestamp();
+            // All threads (the workers too); read outside the timed Step.
+            long allocBefore = GC.GetTotalAllocatedBytes(true);
+            long start = Stopwatch.GetTimestamp(), elapsed;
             SoftStepStatistics st;
-            try { st = world.Step(); }
+            long allocBytes;
+            try { st = world.Step(); elapsed = Stopwatch.GetTimestamp() - start; allocBytes = GC.GetTotalAllocatedBytes(true) - allocBefore; }
             catch (SoftPhysicsException e)
             {
                 stopped = $"tick {tick}: {e.Message}";
                 break;
             }
-            double ms = (Stopwatch.GetTimestamp() - start) * f;
+            double ms = elapsed * f;
             lastTick = tick;
             if (world.BodyCount != scene.ExpectedCount(tick)) throw new InvalidOperationException("body count");
             string h = ",";
@@ -86,6 +93,7 @@ internal static class SceneRunner
                 {
                     var loaded = SoftWorld.Load(save);
                     loaded.SimdMode = world.SimdMode;
+                    loaded.Scheduler = world.Scheduler;
                     if (!loaded.Save().AsSpan().SequenceEqual(save)) throw new InvalidOperationException("Load changed bytes");
                     world = loaded;
                 }
@@ -164,7 +172,7 @@ internal static class SceneRunner
             totals[4] += st.SolveTicks * f; totals[5] += st.IntegrateTicks * f; totals[6] += ms;
             csv.Append(C, $"{tick},{n},{ms:F4},{st.BroadTicks * f:F4},{st.NarrowTicks * f - refreshMs:F4},{refreshMs:F4},{st.PrepareTicks * f:F4},{st.SolveTicks * f:F4},{st.IntegrateTicks * f:F4},");
             csv.Append(C, $"{st.PairCount},{st.NewPairCount},{st.RemovedPairCount},{st.RefitCount},{st.RefreshedPairCount},{st.ManifoldCount},{st.PointCount},{st.SpeculativePointCount},{st.WarmStartedPointCount},");
-            csv.Append(C, $"{st.LinearClampCount},{st.AngularClampCount},{st.PositionClampCount},{st.PenetrationCarryCount},{st.MaxPenetration:R},{tickQ4:R},{tickQ4b:R},{energy:F4},{rise:R},{maxVy:R},{minBottom:R},{below},{deep},{h},{st.AwakeBodyCount},{st.WokenIslandCount},{st.SleptIslandCount},{maxV:R},{maxWr:R}\n");
+            csv.Append(C, $"{st.LinearClampCount},{st.AngularClampCount},{st.PositionClampCount},{st.PenetrationCarryCount},{st.MaxPenetration:R},{tickQ4:R},{tickQ4b:R},{energy:F4},{rise:R},{maxVy:R},{minBottom:R},{below},{deep},{h},{st.AwakeBodyCount},{st.WokenIslandCount},{st.SleptIslandCount},{maxV:R},{maxWr:R},{allocBytes},{st.ColorCount},{st.OverflowPairCount},{st.ColorTicks * f:F4},{st.BroadOrderTicks * f:F4},{st.BroadSweepTicks * f:F4},{st.BroadFinishTicks * f:F4}\n");
             if (tick == pngAt)
             {
                 var boxPos = new List<SoftVector3>(); var boxRot = new List<SoftQuaternion>();
@@ -236,7 +244,7 @@ internal static class SceneRunner
 
         var json = new StringBuilder();
         json.Append('{');
-        json.Append(C, $"\"scene\":\"{name}\",\"runtime\":\"{Program.Runtime()}\",\"simd\":\"{world.SimdMode}\",\"ticks\":{ticks},\"completedTicks\":{lastTick},\"stopped\":{(stopped is null ? "null" : "\"" + stopped.Replace("\"", "'") + "\"")},");
+        json.Append(C, $"\"scene\":\"{name}\",\"runtime\":\"{Program.Runtime()}\",\"simd\":\"{world.SimdMode}\",\"threads\":{threads},\"ticks\":{ticks},\"completedTicks\":{lastTick},\"stopped\":{(stopped is null ? "null" : "\"" + stopped.Replace("\"", "'") + "\"")},");
         json.Append(C, $"\"bodies\":{count},\"boxes\":{boxes},\"frictionless\":{(scene.Frictionless ? "true" : "false")},");
         json.Append(C, $"\"verdict\":{{\"Q1\":\"{q1}\",\"Q2\":\"{q2}\",\"Q3\":\"{q3}\",\"Q4\":\"{q4v}\",\"Q5\":\"{q5}\",\"Q5Rule\":\"{(scene.IsPile ? "Q5″" : "Q5")}\",\"Q6Rule\":\"{(scene.IsPile ? "Q6′" : "Q6")}\",\"Q5p\":\"{q5p}\",\"Q6\":\"{q6}\",\"Q9\":\"{q9}\",\"Q10\":\"{q10}\"}},");
         json.Append(C, $"\"last60MaxAbsVy\":{last60Vy:R},\"last60MaxPenetration\":{last60Pen:R},\"maxPenetrationAnyTick\":{allPen:R},");

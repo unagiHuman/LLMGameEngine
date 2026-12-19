@@ -23,6 +23,35 @@ public sealed partial class SoftWorld
         Array.Copy(order, w.order, n);
         w.LastStatistics = LastStatistics;
         w.SimdMode = SimdMode;
+        w.Scheduler = Scheduler;
         return w;
+    }
+
+    /// <summary>
+    /// S4: makes this world the same as <paramref name="source"/>, like <see cref="Fork"/> but into an existing world
+    /// (its arrays are kept, so a session that alternates two worlds allocates nothing in the steady state). Both
+    /// worlds must have equal settings. The scheduler and the SIMD mode are taken from the source.
+    /// </summary>
+    public void CopyStateFrom(SoftWorld source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        if (ReferenceEquals(source, this)) return;
+        if (!settings.Equals(source.settings))
+            throw new SoftPhysicsException("SOFT_COPY_SETTINGS", "CopyStateFrom needs two worlds with equal settings.");
+        planes = source.planes;
+        tick = source.tick;
+        bodies.CopyFrom(source.bodies);
+        bodies.ClearWorldSlot();
+        contacts.CopyFrom(source.contacts);
+        int n = source.bodies.Count;
+        if (lookupIds.Length < n) { lookupIds = new uint[source.lookupIds.Length]; lookupIndex = new int[source.lookupIndex.Length]; }
+        Array.Copy(source.lookupIds, lookupIds, n);
+        Array.Copy(source.lookupIndex, lookupIndex, n);
+        EnsureOrderCapacity(n);
+        Array.Copy(source.order, order, n);
+        LastStatistics = source.LastStatistics;
+        SimdMode = source.SimdMode;
+        Scheduler = source.Scheduler;
+        solvedPairs = 0;   // the contact diagnostics of the last tick are not copied
     }
 }
