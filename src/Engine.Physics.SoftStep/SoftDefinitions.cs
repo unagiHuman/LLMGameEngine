@@ -112,6 +112,16 @@ public sealed record SoftWorldSettings
     /// turns the refresh off. m.
     /// </summary>
     public float ContactRefreshDistance { get; init; } = 0.04f;
+    /// <summary>
+    /// Sleep (spec §10): an island (dynamic bodies joined by contacts with points) whose
+    /// bodies all stay quiet for <see cref="SleepTime"/> sleeps: no narrow phase, solving or
+    /// integration until something wakes it. False turns sleep off (the S2 behaviour).
+    /// </summary>
+    public bool SleepEnabled { get; init; } = true;
+    /// <summary>A body is quiet when |v| and |ω| x bounding radius are both at most this, m/s.</summary>
+    public float SleepSpeed { get; init; } = 0.05f;
+    /// <summary>Quiet time before an island sleeps, s (rounded up to whole ticks: 32 at 64 Hz).</summary>
+    public float SleepTime { get; init; } = 0.5f;
 }
 
 /// <summary>An author input or save the SoftStep world rejected. <see cref="Code"/> starts with SOFT_.</summary>

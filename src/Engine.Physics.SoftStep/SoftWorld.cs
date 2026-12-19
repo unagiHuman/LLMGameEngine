@@ -94,8 +94,9 @@ public sealed partial class SoftWorld
             && Positive(s.ContactHertz) && Positive(s.ContactDampingRatio) && Positive(s.MaxPushOutSpeed)
             && NonNegative(s.LinearSlop) && NonNegative(s.SpeculativeDistance) && NonNegative(s.AabbMargin)
             && NonNegative(s.RestitutionThreshold) && Positive(s.MaxLinearSpeed) && Positive(s.MaxAngularSpeed)
-            && Positive(s.WorldHalfExtent) && s.WorldHalfExtent <= 1e6f && NonNegative(s.ContactRefreshDistance);
-        if (!ok) throw new SoftPhysicsException("SOFT_SETTINGS_RANGE", "world settings must be finite, rates 1..1024 Hz, substeps 1..16, and the limits positive.");
+            && Positive(s.WorldHalfExtent) && s.WorldHalfExtent <= 1e6f && NonNegative(s.ContactRefreshDistance)
+            && NonNegative(s.SleepSpeed) && Positive(s.SleepTime) && s.SleepTime <= 3600f;
+        if (!ok) throw new SoftPhysicsException("SOFT_SETTINGS_RANGE", "world settings must be finite, rates 1..1024 Hz, substeps 1..16, the limits positive and the sleep time 0..3600 s.");
         static bool Positive(float x) => SoftMath.IsFinite(x) && x > 0f;
         static bool NonNegative(float x) => SoftMath.IsFinite(x) && x >= 0f;
     }
@@ -146,6 +147,7 @@ public sealed partial class SoftWorld
         b.Id[i] = id;
         b.Kind[i] = (byte)definition.Shape;
         b.Static[i] = definition.IsStatic ? (byte)1 : (byte)0;
+        b.Asleep[i] = 0; b.Quiet[i] = 0; b.Island[i] = 0;
         var f = b.F;
         f[SoftBodyColumns.HalfX][i] = h.X; f[SoftBodyColumns.HalfY][i] = h.Y; f[SoftBodyColumns.HalfZ][i] = h.Z;
         float mass = definition.IsStatic ? 0f : definition.Mass;
@@ -183,6 +185,10 @@ public sealed partial class SoftWorld
         RebuildLookup();
         EnsureOrderCapacity(b.Count);
         order[b.Count - 1] = i;
+        // A new static body wakes the sleeping islands its box reaches (spec §10.1).
+        if (definition.IsStatic && settings.SleepEnabled)
+            WakeOverlapping(new(f[SoftBodyColumns.FatMinX][i], f[SoftBodyColumns.FatMinY][i], f[SoftBodyColumns.FatMinZ][i]),
+                new(f[SoftBodyColumns.FatMaxX][i], f[SoftBodyColumns.FatMaxY][i], f[SoftBodyColumns.FatMaxZ][i]), i);
     }
 
     /// <summary>Removes a body at the tick boundary; its pairs and remembered impulses go with it.</summary>
@@ -190,6 +196,23 @@ public sealed partial class SoftWorld
     {
         int index = Find(id);
         if (index < 0) throw new SoftPhysicsException("SOFT_BODY_UNKNOWN", $"body id {id} does not exist.");
+        // Wake (spec §10.1): the removed body's own island, the islands of bodies it touched,
+        // and for a static body every sleeping island its box reaches.
+        var wake = new List<uint>();
+        var b0 = bodies;
+        if (b0.Asleep[index] != 0) wake.Add(b0.Island[index]);
+        for (int k = 0; k < contacts.Count; k++)
+        {
+            ulong key = contacts.Keys[k];
+            uint other = (uint)(key >> 32) == id ? (uint)key : (uint)key == id ? (uint)(key >> 32) : 0u;
+            if (other == 0 || contacts.PointCount[k] == 0) continue;
+            int o = Find(other);
+            if (o >= 0 && b0.Asleep[o] != 0 && !wake.Contains(b0.Island[o])) wake.Add(b0.Island[o]);
+        }
+        bool wasStatic = b0.Static[index] != 0;
+        var bf = b0.F;
+        SoftVector3 lo = new(bf[SoftBodyColumns.FatMinX][index], bf[SoftBodyColumns.FatMinY][index], bf[SoftBodyColumns.FatMinZ][index]);
+        SoftVector3 hi = new(bf[SoftBodyColumns.FatMaxX][index], bf[SoftBodyColumns.FatMaxY][index], bf[SoftBodyColumns.FatMaxZ][index]);
         bodies.RemoveAt(index);
         contacts.RemoveId(id);
         int w = 0;
@@ -200,6 +223,8 @@ public sealed partial class SoftWorld
             order[w++] = o > index ? o - 1 : o;
         }
         RebuildLookup();
+        WakeIslands(bodies, wake.ToArray());
+        if (wasStatic && settings.SleepEnabled) WakeOverlapping(lo, hi, -1);
     }
 
     /// <summary>Adds an impulse at the centre of mass now (changes the velocity before the next tick).</summary>
@@ -211,6 +236,7 @@ public sealed partial class SoftWorld
         float im = f[SoftBodyColumns.InvMass][i];
         SoftVector3 v = new SoftVector3(f[SoftBodyColumns.Vx][i], f[SoftBodyColumns.Vy][i], f[SoftBodyColumns.Vz][i]) + impulse * im;
         CheckSpeed(id, v, Angular(i));
+        WakeIndex(i);
         f[SoftBodyColumns.Vx][i] = v.X; f[SoftBodyColumns.Vy][i] = v.Y; f[SoftBodyColumns.Vz][i] = v.Z;
     }
 
@@ -226,6 +252,7 @@ public sealed partial class SoftWorld
         SoftVector3 v = new SoftVector3(f[SoftBodyColumns.Vx][i], f[SoftBodyColumns.Vy][i], f[SoftBodyColumns.Vz][i]) + impulse * im;
         SoftVector3 w = Angular(i) + inv.Transform(SoftVector3.Cross(worldPoint - p, impulse));
         CheckSpeed(id, v, w);
+        WakeIndex(i);
         f[SoftBodyColumns.Vx][i] = v.X; f[SoftBodyColumns.Vy][i] = v.Y; f[SoftBodyColumns.Vz][i] = v.Z;
         f[SoftBodyColumns.Wx][i] = w.X; f[SoftBodyColumns.Wy][i] = w.Y; f[SoftBodyColumns.Wz][i] = w.Z;
     }
@@ -240,6 +267,7 @@ public sealed partial class SoftWorld
         float tx = f[SoftBodyColumns.Tx][i] + torque.X, ty = f[SoftBodyColumns.Ty][i] + torque.Y, tz = f[SoftBodyColumns.Tz][i] + torque.Z;
         if (!SoftMath.IsFinite(fx) || !SoftMath.IsFinite(fy) || !SoftMath.IsFinite(fz) || !SoftMath.IsFinite(tx) || !SoftMath.IsFinite(ty) || !SoftMath.IsFinite(tz))
             throw new SoftPhysicsException("SOFT_INPUT_NOT_FINITE", $"body {id}: accumulated force overflowed.");
+        WakeIndex(i);
         f[SoftBodyColumns.Fx][i] = fx; f[SoftBodyColumns.Fy][i] = fy; f[SoftBodyColumns.Fz][i] = fz;
         f[SoftBodyColumns.Tx][i] = tx; f[SoftBodyColumns.Ty][i] = ty; f[SoftBodyColumns.Tz][i] = tz;
     }
@@ -335,7 +363,7 @@ public sealed partial class SoftWorld
     {
         var s = new StringBuilder();
         var c = CultureInfo.InvariantCulture;
-        s.Append("{\"solver\":\"SoftStep\",\"stage\":\"S1\",\"contract\":\"").Append(SoftSave.ContractId).Append("\",");
+        s.Append("{\"solver\":\"SoftStep\",\"stage\":\"S3\",\"contract\":\"").Append(SoftSave.ContractId).Append("\",");
         s.Append("\"number\":\"float32 (no FMA, no library transcendentals, Vector128 only, fixed order)\",");
         s.Append("\"tick\":").Append(tick.ToString(c)).Append(",\"bodies\":").Append(bodies.Count.ToString(c));
         s.Append(",\"planes\":").Append(planes.Length.ToString(c)).Append(",\"pairs\":").Append(contacts.Count.ToString(c));
@@ -343,8 +371,10 @@ public sealed partial class SoftWorld
         s.Append(",\"tickRate\":").Append(settings.TickRate.ToString(c)).Append(",\"substeps\":").Append(settings.Substeps.ToString(c));
         s.Append(",\"contactHertz\":").Append(settings.ContactHertz.ToString("R", c)).Append(",\"dampingRatio\":").Append(settings.ContactDampingRatio.ToString("R", c));
         s.Append(",\"simd\":\"").Append(SimdMode.ToString()).Append('"');
+        s.Append(",\"sleep\":{\"enabled\":").Append(settings.SleepEnabled ? "true" : "false").Append(",\"speed\":").Append(settings.SleepSpeed.ToString("R", c))
+            .Append(",\"time\":").Append(settings.SleepTime.ToString("R", c)).Append(",\"awake\":").Append(CountAwakeDynamic(bodies).ToString(c)).Append('}');
         s.Append(",\"shapes\":[\"box\",\"sphere\",\"static plane\",\"static box\"]");
-        s.Append(",\"unsupported\":[\"capsule\",\"convex hull\",\"mesh\",\"joints\",\"CCD\",\"controller\",\"ragdoll\",\"sleep\",\"islands\",\"threads\"]");
+        s.Append(",\"unsupported\":[\"capsule\",\"convex hull\",\"mesh\",\"joints\",\"CCD\",\"controller\",\"ragdoll\",\"threads\"]");
         s.Append(",\"codes\":[\"SOFT_INPUT_NOT_FINITE\",\"SOFT_BODY_ID_ZERO\",\"SOFT_BODY_DUPLICATE\",\"SOFT_BODY_UNKNOWN\",\"SOFT_BODY_STATIC\",\"SOFT_SOLVER_UNSUPPORTED_SHAPE\",\"SOFT_SHAPE_RANGE\",\"SOFT_MASS_RANGE\",\"SOFT_MATERIAL_RANGE\",\"SOFT_ROTATION_NOT_UNIT\",\"SOFT_POSITION_RANGE\",\"SOFT_VELOCITY_RANGE\",\"SOFT_STATIC_VELOCITY\",\"SOFT_PLANE_NORMAL_NOT_UNIT\",\"SOFT_SETTINGS_RANGE\",\"SOFT_INTERNAL_NONFINITE\",\"SOFT_SAVE_MAGIC\",\"SOFT_SAVE_OLD_SOLVER\",\"SOFT_SAVE_CONTRACT\",\"SOFT_SAVE_TRUNCATED\",\"SOFT_SAVE_INVALID\"]}");
         return s.ToString();
     }
@@ -428,7 +458,10 @@ public readonly record struct SoftStepStatistics(
     long IntegrateTicks,
     long TotalTicks,
     int RefreshedPairCount,
-    long RefreshTicks)
+    long RefreshTicks,
+    int AwakeBodyCount = 0,
+    int WokenIslandCount = 0,
+    int SleptIslandCount = 0)
 {
     /// <summary>Stopwatch ticks per second (for converting the phase times).</summary>
     public static long Frequency => Stopwatch.Frequency;

@@ -178,8 +178,8 @@ internal static class SelfTests
         other[8] ^= 1;
         Expect("contract", "SOFT_SAVE_CONTRACT", () => SoftWorld.Load(other));
         var bad = (byte[])save.Clone();
-        // First body's position x (after header 8+32+64+8+4+28 and body id/kind/static 6 + 10 floats).
-        int offset = 8 + 32 + 64 + 8 + 4 + 28 + 4 + 6 + SoftBodyColumnsPx * 4;
+        // First body's position x (after header 8+32+64+9 (S3 sleep settings)+8+4+28 and body id/kind/static 6 + 10 floats).
+        int offset = 8 + 32 + 64 + 9 + 8 + 4 + 28 + 4 + 6 + SoftBodyColumnsPx * 4;
         BitConverter.GetBytes(float.NaN).CopyTo(bad, offset);
         Expect("invalid", "SOFT_SAVE_INVALID", () => SoftWorld.Load(bad));
     }
