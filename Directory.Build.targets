@@ -1,6 +1,6 @@
 <Project>
   <!-- A Mac restores osx-arm64 packages into its own lock files; the Windows lock files stay untouched. -->
-  <PropertyGroup Condition="'$(OS)' != 'Windows_NT'">
-    <NuGetLockFilePath>packages.osx-arm64.lock.json</NuGetLockFilePath>
+  <PropertyGroup>
+    <NuGetLockFilePath Condition="'$(OS)' != 'Windows_NT'">packages.osx-arm64.lock.json</NuGetLockFilePath>
   </PropertyGroup>
 </Project>
