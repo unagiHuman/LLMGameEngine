@@ -108,46 +108,88 @@ public static partial class THREE
             if (MaterialAssignments.Moves is { } moves) ResolveTreeMoves(moves);
         }
 
+        private readonly HashSet<Object3D> moveSeen = [], moveMembers = [], moveAbsent = [];
+        private readonly Stack<Object3D> moveWalk = new();
+
         private void ResolveTreeMoves(List<(Object3D Child, Object3D Root, int Draws)> moves)
         {
-            var seen = new HashSet<Object3D>();
             for (int i = 0; i < commands.Count; i++)
             {
                 var draw = commands[i];
                 if (draw.Scene is not { } scene) continue;
-                HashSet<Object3D>? members = null, absent = null;
-                seen.Clear();
+                moveSeen.Clear();
+                moveMembers.Clear();
+                moveAbsent.Clear();
                 foreach (var (child, root, recorded) in moves)
                 {
                     // The first removal after draw i of a subtree holding the mesh names the root the mesh had at draw i.
                     if (recorded <= i) continue;
-                    child.traverse(node =>
+                    moveWalk.Push(child);
+                    while (moveWalk.TryPop(out var node))
                     {
-                        if (node is not Mesh || !seen.Add(node)) return;
+                        for (int c = node.children.Count - 1; c >= 0; c--) moveWalk.Push(node.children[c]);
+                        if (node is not Mesh || !moveSeen.Add(node)) continue;
                         var end = node;
                         while (end.parent is { } up) end = up;
                         if (root == scene && end != scene)
                         {
-                            if (!commands.Any(other => other.Scene == end))
+                            if (!RendersScene(end))
+                            {
+                                moveWalk.Clear();
                                 throw new RenderContractException("THREE_SCENE_MOVE_DETACHED",
                                     $"{ObjectLabel(node)} was drawn by render {i + 1} ({draw.Label}) and is in no rendered Scene at the end of the frame.")
                                 {
                                     Hint = "Add the object back to a Scene that this frame renders (as after shadowScene.add(group); renderer.render(shadowScene, camera); scene.add(group))."
                                 };
-                            (members ??= []).Add(node);
+                            }
+                            moveMembers.Add(node);
                         }
-                        else if (root != scene && end == scene) (absent ??= []).Add(node);
-                    });
+                        else if (root != scene && end == scene) moveAbsent.Add(node);
+                    }
                 }
-                if (members is null && absent is null) continue;
+                if (moveMembers.Count == 0 && moveAbsent.Count == 0) continue;
+                // A subtree moved the same way every frame gives the same sets. Reuse the last accepted
+                // recording's (immutable once published) instead of allocating them again.
+                var prior = i < previousCommands.Count && previousCommands[i].CookIndex == draw.CookIndex ? previousCommands[i] : null;
+                var members = moveMembers.Count == 0 ? null
+                    : prior?.Members is { } priorMembers && priorMembers.SetEquals(moveMembers) ? priorMembers : new HashSet<Object3D>(moveMembers);
                 var hidden = draw.Hidden;
-                if (absent is not null)
+                if (moveAbsent.Count != 0)
                 {
-                    hidden = hidden is null ? absent : new HashSet<Object3D>(hidden);
-                    if (!ReferenceEquals(hidden, absent)) hidden.UnionWith(absent);
+                    if (prior?.Hidden is { } priorHidden && HoldsUnion(priorHidden, draw.Hidden, moveAbsent)) hidden = priorHidden;
+                    else
+                    {
+                        hidden = draw.Hidden is null ? new HashSet<Object3D>(moveAbsent) : new HashSet<Object3D>(draw.Hidden);
+                        hidden.UnionWith(moveAbsent);
+                    }
                 }
                 commands[i] = draw with { Members = members, Hidden = hidden };
             }
+            moveSeen.Clear();
+            moveMembers.Clear();
+            moveAbsent.Clear();
+        }
+
+        private bool RendersScene(Object3D root)
+        {
+            foreach (var other in commands)
+                if (other.Scene == root) return true;
+            return false;
+        }
+
+        /// <summary>Whether <paramref name="set"/> equals <paramref name="first"/> ∪ <paramref name="second"/>, without allocating.</summary>
+        private static bool HoldsUnion(HashSet<Object3D> set, HashSet<Object3D>? first, HashSet<Object3D> second)
+        {
+            int count = first?.Count ?? 0;
+            if (first is not null)
+                foreach (var node in first)
+                    if (!set.Contains(node)) return false;
+            foreach (var node in second)
+            {
+                if (!set.Contains(node)) return false;
+                if (first?.Contains(node) != true) count++;
+            }
+            return count == set.Count;
         }
 
         private ThreeDraw? layerCubeSelection;

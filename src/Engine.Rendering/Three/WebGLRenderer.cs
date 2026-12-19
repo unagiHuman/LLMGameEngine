@@ -454,7 +454,7 @@ public static partial class THREE
                 if (!TryAcceptDrawPlan(builder, milliseconds)) return DrawCamera(mainDraw);
             initialViewPasses = false;
             var render = commands[mainDraw];
-            bool treeChanged = SceneTreeChanged();
+            bool treeChanged = SceneTreeChanged() && !AdoptSameTree();
             if (treeChanged) Collect();
             RefreshWorld(force: treeChanged);
             var view = render.View;
@@ -685,6 +685,65 @@ public static partial class THREE
                 }
             }
             transforms = null;
+        }
+
+        private readonly Stack<(Object3D Object, int Parent)> sameTreeStack = new();
+
+        /// <summary>
+        /// A revision changed, but every scene root holds the objects Collect recorded, in the same order and
+        /// under the same parents (a subtree moved to another root and back within the frame, as in
+        /// shadowScene.add(group); renderer.render(shadowScene, camera); scene.add(group)). Keep the retained
+        /// topology: rebind the moved objects to their rows of the transform table and refresh their worlds.
+        /// Returns false, changing nothing, when the content differs or a row is bound elsewhere.
+        /// </summary>
+        private bool AdoptSameTree()
+        {
+            if (nodes.Count == 0) return false;
+            var pending = sameTreeStack;
+            pending.Clear();
+            int index = 0;
+            bool detached = false;
+            foreach (var scene in sceneLayers.Keys)
+            {
+                pending.Push((scene, -1));
+                while (pending.TryPop(out var next))
+                {
+                    if (index == nodes.Count || !ReferenceEquals(nodes[index].Object, next.Object) || nodes[index].Parent != next.Parent ||
+                        next.Parent >= 0 && next.Object is Scene nested && sceneLayers.ContainsKey(nested))
+                    {
+                        pending.Clear();
+                        return false;
+                    }
+                    var node = next.Object;
+                    if (transforms is { } table && !node.BoundTo(table, index))
+                    {
+                        if (!node.TransformsDetached)
+                        {
+                            pending.Clear();
+                            return false;
+                        }
+                        detached = true;
+                    }
+                    int parent = index++;
+                    for (int i = node.children.Count - 1; i >= 0; i--) pending.Push((node.children[i], parent));
+                }
+            }
+            if (index != nodes.Count) return false;
+            if (transforms is { } rows && (detached || rows.Displaced))
+            {
+                for (int i = 0; i < nodes.Count; i++)
+                {
+                    var node = nodes[i].Object;
+                    if (!node.TransformsDetached) continue;
+                    node.BindTransforms(rows, i);
+                    // The world was last computed under the other root. Refresh the subtree from its new parent.
+                    rows.Mark(i);
+                }
+                // Every recorded object is bound to its row again, as after RefreshWorld built the table.
+                rows.Displaced = false;
+            }
+            foreach (var scene in sceneLayers.Keys) sceneRevisions[scene] = scene.TreeRevision;
+            return true;
         }
 
         private void RefreshWorld(bool force)

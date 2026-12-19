@@ -15,10 +15,33 @@ public static partial class THREE
         private Mesh[] meshes = [];
         private LOD[] lods = [];
         private Mesh[] invisibleMaterials = [];
+        // The previous distinct content. A subtree moved here for one render of each frame
+        // (shadowScene.add(group); render; scene.add(group)) alternates between two contents.
+        private Light[]? otherLights;
+        private Mesh[] otherMeshes = [];
+        private LOD[] otherLods = [];
+        private Mesh[] otherInvisible = [];
+        private int otherSelectionRevision = -1;
+        private Stack<Object3D>? contentWalk;
 
         internal (Light[] Lights, Mesh[] Meshes) ForwardNodes()
         {
             if (forwardTreeRevision == TreeRevision) return (lights, meshes);
+            if (forwardTreeRevision != -1 && Holds(lights, meshes, lods))
+            {
+                forwardTreeRevision = TreeRevision;
+                return (lights, meshes);
+            }
+            if (otherLights is not null && Holds(otherLights, otherMeshes, otherLods))
+            {
+                (lights, otherLights) = (otherLights, lights);
+                (meshes, otherMeshes) = (otherMeshes, meshes);
+                (lods, otherLods) = (otherLods, lods);
+                (invisibleMaterials, otherInvisible) = (otherInvisible, invisibleMaterials);
+                (selectionRevision, otherSelectionRevision) = (otherSelectionRevision, selectionRevision);
+                forwardTreeRevision = TreeRevision;
+                return (lights, meshes);
+            }
             List<Light> newLights = [];
             List<Mesh> newMeshes = [];
             List<LOD>? newLods = null;
@@ -31,11 +54,33 @@ public static partial class THREE
                 if (node is LOD lod) (newLods ??= []).Add(lod);
                 for (int i = node.children.Count - 1; i >= 0; i--) pending.Push(node.children[i]);
             }
+            if (forwardTreeRevision != -1)
+                (otherLights, otherMeshes, otherLods, otherInvisible, otherSelectionRevision) =
+                    (lights, meshes, lods, invisibleMaterials, selectionRevision);
             (lights, meshes) = (newLights.ToArray(), newMeshes.ToArray());
             lods = newLods?.ToArray() ?? [];
             forwardTreeRevision = TreeRevision;
             selectionRevision = -1;
             return (lights, meshes);
+        }
+
+        /// <summary>Whether the tree lists exactly these lights, meshes and LODs in traversal order. Allocates nothing.</summary>
+        private bool Holds(Light[] expectedLights, Mesh[] expectedMeshes, LOD[] expectedLods)
+        {
+            var pending = contentWalk ??= new();
+            pending.Clear();
+            pending.Push(this);
+            int light = 0, mesh = 0, lod = 0;
+            bool same = true;
+            while (same && pending.TryPop(out var node))
+            {
+                if (node is Light) same = light < expectedLights.Length && ReferenceEquals(expectedLights[light++], node);
+                if (node is Mesh) same &= mesh < expectedMeshes.Length && ReferenceEquals(expectedMeshes[mesh++], node);
+                if (node is LOD) same &= lod < expectedLods.Length && ReferenceEquals(expectedLods[lod++], node);
+                for (int i = node.children.Count - 1; i >= 0; i--) pending.Push(node.children[i]);
+            }
+            pending.Clear();
+            return same && light == expectedLights.Length && mesh == expectedMeshes.Length && lod == expectedLods.Length;
         }
 
         internal void UpdateLods(Object3D camera)
