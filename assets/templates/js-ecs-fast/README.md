@@ -15,3 +15,7 @@ between the last two ticks).
 Change `Swarm.Count` / `Swarm.Threads`, or add columns and systems in `Swarm`. The product's `--stats out.json` gives the
 tick time and allocation. The fast path, its number rules and limits: the SDK's `docs/ecs-fast.md`. SoftStep physics
 (`SoftWorld`) is referenced too: `docs/softstep.md`.
+
+`Boxes.cs` is a second, smaller example: SoftStep boxes falling onto the floor, the physics running as a system of a
+`FastWorld` (`SoftFastSession`, no allocation per tick). Run the product with `--boxes`; to work on it with
+`dev-game.ps1`, make `Program.cs` call `Boxes.Run(args)`. See `docs/softstep.md`, "SoftFastSession".

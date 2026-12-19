@@ -10,7 +10,7 @@ namespace Engine.Gameplay.SdkGenerator;
 internal static class JsTemplate
 {
     private static readonly string[] Projects = ["Engine.Rendering.WebGL2", "Engine.Js", "Engine.Js.Ecs", "Engine.Js.Game"];
-    private static readonly string[] FastProjects = [.. Projects, "Engine.Numerics.Deterministic", "Engine.Simulation.Fast", "Engine.Js.Ecs.Fast", "Engine.Physics.SoftStep"];
+    private static readonly string[] FastProjects = [.. Projects, "Engine.Numerics.Deterministic", "Engine.Simulation.Fast", "Engine.Js.Ecs.Fast", "Engine.Physics.SoftStep", "Engine.Physics.SoftStep.Fast"];
     private static readonly string[] Content = ["src/index.html", "src/index.js"];
 
     internal static void GenerateInto(TemplateDescriptor d, byte[] bytes, string template, string root, string name, string output, BinarySdkBinding? binary)
@@ -19,7 +19,7 @@ internal static class JsTemplate
         {
             "js-three-v1" => ["Program.cs.template"],
             "js-ecs-v1" => ["Program.cs.template", "GameWorld.cs.template"],
-            "js-ecs-fast-v1" => ["Program.cs.template", "Swarm.cs.template"],
+            "js-ecs-fast-v1" => ["Program.cs.template", "Swarm.cs.template", "Boxes.cs.template"],
             _ => throw new GameException("SDK_JS_TEMPLATE_SCHEMA"),
         };
         string[] projects = d.Id == "js-ecs-fast-v1" ? FastProjects : Projects;
