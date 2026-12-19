@@ -456,6 +456,9 @@ try{
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/invoke-verified-sdk.ps1') 'invoke-verified-sdk.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/dev-game.ps1') 'dev-game.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/dev-js.ps1') 'dev-js.ps1'
+    # J18: dev-game offload (TypeScript methods converted once into C#) and its converter (Node + the game's TypeScript).
+    Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/dev-offload.ps1') 'dev-offload.ps1'
+    foreach($f in 'offload.mjs','convert.mjs','README.md'){Copy-SdkFile (Join-Path $taskRoot "tools/offload/$f") "tools/offload/$f"}
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/dev-session.ps1') 'dev-session.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/dev-session-notice.ps1') 'dev-session-notice.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/dev-skeleton.ps1') 'dev-skeleton.ps1'

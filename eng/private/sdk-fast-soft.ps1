@@ -10,6 +10,9 @@
 # family are unchanged, so games of other templates never reference them. The float32 rule check (SOFT_NUMERIC_RULE,
 # build/SoftNumericRules.targets) is opt-in for game code: <EngineNumericRules>true</EngineNumericRules>.
 $script:SdkFastSoftAssemblies=@('Engine.Numerics.Deterministic','Engine.Simulation.Fast','Engine.Js.Ecs.Fast','Engine.Physics.SoftStep','Engine.Physics.SoftStep.Session')
+# J18: Engine.Js.Offload (converted TypeScript methods on the Fast ECS) sits beside them; build/js.props references it,
+# with Engine.Simulation.Fast and Engine.Numerics.Deterministic, only for a game that has an offload folder.
+$script:SdkOffloadAssemblies=@('Engine.Js.Offload')
 
 function Export-SdkFastSoftPayload([string]$Dotnet){
     $shared=Join-Path $script:SdkOutput 'lib/scene-window/coreclr'
@@ -17,7 +20,7 @@ function Export-SdkFastSoftPayload([string]$Dotnet){
     Assert-EngineBuildDirectory $artifacts $taskRoot
     $bin=Join-Path $artifacts 'bin'
     if(Test-Path -LiteralPath $bin){Remove-Item -LiteralPath $bin -Recurse -Force}
-    foreach($project in 'Engine.Js.Ecs.Fast','Engine.Physics.SoftStep','Engine.Physics.SoftStep.Session'){
+    foreach($project in 'Engine.Js.Ecs.Fast','Engine.Physics.SoftStep','Engine.Physics.SoftStep.Session','Engine.Js.Offload'){
         $log=Join-Path $taskEvidence "fast-soft-$project.log"
         & $Dotnet build (Join-Path $taskRoot "src/$project/$project.csproj") -c Release -r win-x64 -nologo -v:q -m:1 -nr:false `
             "-p:EngineSdkLibraries=$shared" '-p:UseArtifactsOutput=true' "-p:ArtifactsPath=$artifacts" '-p:RestoreLockedMode=true' `
@@ -30,9 +33,10 @@ function Export-SdkFastSoftPayload([string]$Dotnet){
         'Engine.Js.Ecs.Fast'=(Join-Path $bin 'Engine.Js.Ecs.Fast/release_win-x64')
         'Engine.Physics.SoftStep'=(Join-Path $bin 'Engine.Physics.SoftStep/release_win-x64')
         'Engine.Physics.SoftStep.Session'=(Join-Path $bin 'Engine.Physics.SoftStep.Session/release_win-x64')
+        'Engine.Js.Offload'=(Join-Path $bin 'Engine.Js.Offload/release_win-x64')
     }
     foreach($runtime in 'coreclr','nativeaot'){
-        foreach($name in $script:SdkFastSoftAssemblies){
+        foreach($name in $script:SdkFastSoftAssemblies + $script:SdkOffloadAssemblies){
             foreach($ext in 'dll','xml'){Copy-SdkFile (Join-Path $outputs[$name] "$name.$ext") "lib/js/$runtime/$name.$ext"}
         }
     }
@@ -49,6 +53,7 @@ function Export-SdkFastSoftPayload([string]$Dotnet){
     $null=$b.AppendLine('<Project>')
     $null=$b.AppendLine('  <!-- js-ecs-fast games: everything of build/js.props, plus the ECS fast path and SoftStep (docs/ecs-fast.md,')
     $null=$b.AppendLine('       docs/softstep.md). EngineNumericRules=true in the game project checks its C# sources with the float32 rules. -->')
+    $null=$b.AppendLine('  <PropertyGroup><_EngineJsEcsFast>true</_EngineJsEcsFast></PropertyGroup>')
     $null=$b.AppendLine('  <Import Project="$(MSBuildThisFileDirectory)js.props" />')
     foreach($runtime in @(@{Name='coreclr';Condition="'`$(PublishAot)' != 'true'"},@{Name='nativeaot';Condition="'`$(PublishAot)' == 'true'"})){
         $null=$b.AppendLine('  <ItemGroup Condition="'+[Security.SecurityElement]::Escape($runtime.Condition)+'">')

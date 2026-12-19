@@ -1,6 +1,6 @@
 #Requires -Version 7.0
 [CmdletBinding()]
-param([Parameter(Position=0)][ValidateSet('start','update','iterate','status','stop','stats','pause','resume','gui','inspect','prepare-host','stop-prepared-host')][string]$Command,[string]$Project='.',[string]$SessionDirectory,[string]$Capture,[string]$View,[string[]]$Views,[string]$CaptureTicks,[switch]$Watch,[string]$AuthoringDirectory,[string]$Dotnet,[Nullable[long]]$FixedTick,
+param([Parameter(Position=0)][ValidateSet('start','update','iterate','status','stop','stats','pause','resume','gui','inspect','prepare-host','stop-prepared-host','offload')][string]$Command,[string]$Project='.',[string]$SessionDirectory,[string]$Capture,[string]$View,[string[]]$Views,[string]$CaptureTicks,[switch]$Watch,[string]$AuthoringDirectory,[string]$Dotnet,[Nullable[long]]$FixedTick,
       [Parameter(Position=1)][string]$Argument,[Parameter(Position=2)][string]$Assignment,[ValidateRange(1,60)][int]$Seconds=5,
       [switch]$ProductPacing,[string]$ProductStatsLog,[ValidateSet('Ppm','Png')][string]$CaptureFormat,[switch]$RebuildScene,[switch]$WaitVerification,[string]$FixedView,
       [string]$SdkRoot,[string]$DevToolsDirectory,[string]$DevTemplateDirectory,
@@ -8,7 +8,7 @@ param([Parameter(Position=0)][ValidateSet('start','update','iterate','status','s
       [ValidateRange(1,300)][int]$PreparedHostLifetime=120,[switch]$Review,[switch]$NoReview,[string]$ReviewReference,
       [switch]$Summary,[switch]$Json,[switch]$NoWait,
       [switch]$Sheet,[ValidateRange(1,16)][int]$SheetColumns,[ValidateRange(64,1920)][int]$SheetTileWidth,[string]$Crop,
-      [switch]$BeforeAfter,[string[]]$Pixel)
+      [switch]$BeforeAfter,[string[]]$Pixel,[switch]$Verify)
 . (Join-Path $PSScriptRoot 'sdk-path.ps1')
 if($SdkRoot){$SdkRoot=Resolve-SdkPath $SdkRoot}
 if($DevToolsDirectory){$DevToolsDirectory=Resolve-SdkPath $DevToolsDirectory}
@@ -19,7 +19,14 @@ $ErrorActionPreference='Stop'
 $jsGame=Resolve-SdkPath $Project; if(-not [IO.Directory]::Exists($jsGame)){$jsGame=Split-Path $jsGame}
 $jsManifestPath=Join-Path $jsGame 'game-sdk-manifest.json'
 if((Test-Path -LiteralPath $jsManifestPath) -and ((Get-Content -LiteralPath $jsManifestPath -Raw | ConvertFrom-Json).templateId -like 'js-*')){
-    if($Command -cnotin 'start','iterate','status','update','stop'){throw "JS_DEV_COMMAND: JS games support start, iterate [-Capture file.png], status, update and stop (got $Command)."}
+    if($Command -ceq 'offload'){
+        # J18: offload scan | add <file.ts>:<Class>.<method> | remove <spec> | check [-Verify] (dev-offload.ps1)
+        if(-not $Argument){throw 'JS_OFFLOAD_COMMAND: offload scan | add <file.ts>:<Class>.<method> | remove <spec> | check [-Verify]'}
+        $offArgs=@{Command=$Argument;Game=$jsGame}; if($Assignment){$offArgs.Spec=$Assignment}; if($Dotnet){$offArgs.Dotnet=$Dotnet}; if($Verify){$offArgs.Verify=$true}
+        & (Join-Path $PSScriptRoot 'dev-offload.ps1') @offArgs
+        exit $LASTEXITCODE
+    }
+    if($Command -cnotin 'start','iterate','status','update','stop'){throw "JS_DEV_COMMAND: JS games support start, iterate [-Capture file.png], status, update, stop and offload (got $Command)."}
     $jsArgs=@{Command=$Command;Game=$jsGame}; if($Capture){$jsArgs.Capture=$Capture}; if($Dotnet){$jsArgs.Dotnet=$Dotnet}
     & (Join-Path $PSScriptRoot 'dev-js.ps1') @jsArgs
     exit $(if($?){0}else{1})
