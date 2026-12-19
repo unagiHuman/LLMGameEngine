@@ -63,6 +63,9 @@ public sealed record WebGl2BackendOptions
     public bool PassTimestamps { get; init; }
     /// <summary>Diagnostics, with <see cref="PassTimestamps"/>: also a timestamp before every draw (label "draw n{count}x{instances} m{mode}").</summary>
     public bool DrawTimestamps { get; init; }
+    /// <summary>J21 diagnostics: time the record by part (<see cref="WebGl2Backend.RecordBreakdown"/>). Off by default; two
+    /// clock reads per command and a few per draw.</summary>
+    public bool RecordBreakdown { get; init; }
     /// <summary>Further Vulkan device extensions to require (enabled with the backend's own features; none by default).</summary>
     public IReadOnlyList<string> AdditionalDeviceExtensions { get; init; }
 }
@@ -86,7 +89,7 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
     private readonly int initialWidth, initialHeight;
     private readonly ManualResetEventSlim attached = new();
     private readonly WebGl2CommandFrame[] slotFrames = new WebGl2CommandFrame[Gpu.Slots];
-    private readonly bool wholeFrame, timing, drawTiming;
+    private readonly bool wholeFrame, timing, drawTiming, breakdown;
     private Gpu gpu;
     private Executor executor;
     private string info;
@@ -113,6 +116,9 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
         ["readMs"] = d.ReadMs, ["writeMs"] = d.WriteMs, ["notes"] = d.Notes.ToArray(),
     };
     public int CanvasResizes => executor?.CanvasResizes ?? 0;
+    /// <summary>With <see cref="WebGl2BackendOptions.RecordBreakdown"/>: the record time so far by part (name, Stopwatch
+    /// ticks), else null. Read after the frames it covers are recorded.</summary>
+    public KeyValuePair<string, long>[] RecordBreakdown() { lock (frames) return executor?.Breakdown is { } b ? Executor.BreakdownNames.Select((n, i) => KeyValuePair.Create(n, b[i])).ToArray() : null; }
     /// <summary>Multisample resolves (blitFramebuffer) recorded so far.</summary>
     public int MultisampleResolves => executor?.Resolves ?? 0;
     /// <summary>Pipelines made with the y-flipped fragment stage (gl_FragCoord / dFdy drawn straight into the engine output).</summary>
@@ -126,6 +132,7 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
     public WebGl2Backend(WebGl2BackendOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
+        breakdown = options.RecordBreakdown;
         timing = options.PassTimestamps; drawTiming = options.PassTimestamps && options.DrawTimestamps;
         initialWidth = options.CanvasWidth; initialHeight = options.CanvasHeight; glslDirectory = options.GlslDirectory; wholeFrame = options.DrawsWholeFrame;
         compiler = new ShaderCompiler(options.SpirvCacheDirectory, options.SpirvCacheMaxBytes);
@@ -209,7 +216,7 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
         gpu.BeginSlot(slot, frame.Command);
         frames.TryDequeue(out var work);
         if (work != null && work.ResetContext) ResetContext(work.Programs);
-        executor ??= new Executor(gpu, id => programs[id], initialWidth, initialHeight);
+        executor ??= new Executor(gpu, id => programs[id], initialWidth, initialHeight) { Breakdown = breakdown ? new long[Executor.BreakdownNames.Length] : null };
         if (wholeFrame) executor.BeginOutput(frame.Output, frame.Width, frame.Height, frame.OutputLayout);
         if (work != null)
         {

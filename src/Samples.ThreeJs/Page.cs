@@ -142,6 +142,7 @@ internal static class Page
         string profile = pi >= 0 ? all[pi + 1] : null; // J20: V8 CPU profile (.cpuprofile) of the frames after the page is ready
         var cpus = new List<uint>(); // J20: the game (JS) thread's logical processor at the start and end of each JS frame
         int i = 0; double readyMs = double.NaN; long last = Stopwatch.GetTimestamp(), start = 0;
+        KeyValuePair<string, long>[] breakdown0 = null; int draws0 = 0; // J21 --record-breakdown: at the first measured frame
         while (s.Window.IsOpen)
         {
             long a = Stopwatch.GetTimestamp(), bytes0 = GC.GetTotalAllocatedBytes(false);
@@ -156,7 +157,11 @@ internal static class Page
             long c = Stopwatch.GetTimestamp();
             s.Js.RunEventLoop();
             long d = Stopwatch.GetTimestamp();
-            if (double.IsNaN(readyMs) && Eval(s, "window.ready === true") == "true") { readyMs = ProcessMs(); start = d; if (profile != null) ProfileStart(s); }
+            if (double.IsNaN(readyMs) && Eval(s, "window.ready === true") == "true")
+            {
+                readyMs = ProcessMs(); start = d; if (profile != null) ProfileStart(s);
+                if (s.Options.RecordBreakdown) { s.Drain(); breakdown0 = s.Backend.RecordBreakdown(); draws0 = s.Backend.Draws; }
+            }
             if (start != 0) { rows.Add((Ms(d - last), Ms(b - a) - callbacks, callbacks, Ms(c - b), Ms(d - c), f)); allocated.Add(GC.GetTotalAllocatedBytes(false) - bytes0); }
             last = d;
             if (Eval(s, "window.frameStats !== undefined") == "true") break;
@@ -165,6 +170,15 @@ internal static class Page
         long end = Stopwatch.GetTimestamp();
         if (profile != null) ProfileStop(s, profile);
         s.Drain();
+        Dictionary<string, object> breakdown = null;
+        if (breakdown0 != null)
+        {
+            // Per recorded frame (the frames after the first measured one), and per draw in ns.
+            var b1 = s.Backend.RecordBreakdown(); int frames = Math.Max(1, rows.Count - 1), draws = Math.Max(1, s.Backend.Draws - draws0);
+            breakdown = new() { ["frames"] = frames, ["drawsPerFrame"] = (double)draws / frames };
+            for (int k = 0; k < b1.Length; k++)
+                breakdown[b1[k].Key] = new Dictionary<string, object> { ["msPerFrame"] = Math.Round(Ms(b1[k].Value - breakdown0[k].Value) / frames, 4), ["nsPerDraw"] = Math.Round(Ms(b1[k].Value - breakdown0[k].Value) * 1e6 / draws, 1) };
+        }
         var frameStats = JsonDocument.Parse(Eval(s, "window.frameStats ?? null")).RootElement;
         var (gi, gi95, gm, gp95) = gpu.Summarize(start, end);
         var done = rows.Where(r => r.frame?.Completed == true).ToList();
@@ -184,6 +198,7 @@ internal static class Page
                 ["eventLoop"] = Program.Stats(rows.Select(r => r.loop)),
             },
             ["managedBytesPerFrame"] = Program.Stats(allocated),
+            ["recordBreakdown"] = breakdown,
             ["jsThreadCpus"] = CpuShares(cpus),
             ["engineGpu"] = new Dictionary<string, object> { ["gpuMeanMs"] = gm, ["gpuP95Ms"] = gp95, ["gpuIntervalMeanMs"] = gi, ["gpuIntervalP95Ms"] = gi95 },
         }));

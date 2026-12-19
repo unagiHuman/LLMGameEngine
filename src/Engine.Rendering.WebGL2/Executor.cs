@@ -67,6 +67,12 @@ unsafe sealed partial class Executor : IDisposable {
     readonly Dictionary<Format, FormatFeatureFlags> formatFeatures = new();
     VkBuffer readback; DeviceMemory readbackMem; byte* readbackPtr; ulong readbackSize;
     public int Draws, PipelinesCreated, Uploads; public long UploadBytes;
+    // J21 diagnostics (WebGl2BackendOptions.RecordBreakdown): Stopwatch ticks of the record, by part (BreakdownNames).
+    public long[] Breakdown; long bt;
+    public static readonly string[] BreakdownNames = ["uniform ops (decode + write into the program's block)", "draw: render pass + vertex layout",
+        "draw: pipeline (key, lookup, bind)", "draw: dynamic state (viewport, scissor, depth bias, blend constants)", "draw: vertex buffers",
+        "draw: uniform copy + descriptors", "draw: index buffer + vkCmdDraw", "other ops"];
+    void Lap(int part) { long t = Stopwatch.GetTimestamp(); Breakdown[part] += t - bt; bt = t; }
     static readonly nint Main = SilkMarshal.StringToPtr("main");
 
     // Created inside the first engine frame (g.Cmd is the frame command buffer).
@@ -88,6 +94,7 @@ unsafe sealed partial class Executor : IDisposable {
         int i = 0;
         while (i < w.Length) {
             var op = (Op)w[i++];
+            if (Breakdown != null) bt = Stopwatch.GetTimestamp();
             switch (op) {
                 case Op.CREATE_BUFFER: buffers[w[i++]] = new GlBuffer(); break;
                 case Op.DELETE_BUFFER: { if (buffers.Remove(w[i++], out var b) && b.Buf.Handle != 0) { var (bb, bm) = (b.Buf, b.Mem); g.Later(() => g.DestroyBuffer(bb, bm)); } break; }
@@ -283,6 +290,7 @@ unsafe sealed partial class Executor : IDisposable {
                 }
                 default: throw new Exception($"unknown op {(int)op} at {i - 1}");
             }
+            if (Breakdown != null) Lap(op is Op.UNIFORM_F or Op.UNIFORM_I or Op.UNIFORM_MAT ? 0 : op == Op.DRAW ? 6 : 7);
         }
     }
     // The canvas (default framebuffer) follows canvas.width/height. Old images retire with the slot fence.
