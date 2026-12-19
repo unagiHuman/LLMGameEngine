@@ -488,7 +488,7 @@ try{
     Copy-SdkFile (Join-Path $taskRoot 'third_party/silk.net-2.23.0/LICENSE.md') 'notices/silk.net-2.23.0/LICENSE.md'
     Copy-SdkFile (Join-Path $taskRoot 'src/Engine.Rendering/Ltc/THREE-LICENSE.txt') 'notices/three-r187/LICENSE.txt'
     Copy-SdkFile (Join-Path $taskRoot 'src/Engine.Rendering/Fonts/OFL.txt') 'notices/lato/OFL.txt'
-    Write-SdkText 'THIRD-PARTY-NOTICES.md' "# Third-party payloads`n`nThe package archives in packages/ retain their original vendor license and notice files. Engine runtime dependencies include Silk.NET and its package dependencies. Roslyn DLLs and satellites come from the fixed .NET SDK; the SDK license and third-party notices are in notices/dotnet/. .NET and Visual Studio installations remain external prerequisites.`n"
+    Write-SdkText 'THIRD-PARTY-NOTICES.md' "# Third-party payloads`n`nThe package archives in packages/ retain their original vendor license and notice files. Engine runtime dependencies include Silk.NET and its package dependencies. Roslyn DLLs and satellites come from the fixed .NET SDK; the SDK license and third-party notices are in notices/dotnet/. .NET and Visual Studio installations remain external prerequisites. The JS backend's three.js r174 (js/three/r174/, MIT: its LICENSE) includes decoder files under their own licenses (Draco and Basis Universal: Apache-2.0; meshoptimizer, ktx-parse and zstddec: MIT; zstd: BSD): js/three/r174/examples/jsm/libs/LICENSES.md and Apache-2.0.txt there.`n"
     Write-SdkText 'NuGet.Config' '<?xml version="1.0" encoding="utf-8"?><configuration><packageSources><clear /><add key="sdk" value="packages" /></packageSources></configuration>'
     $readme=@'
 # Engine binary SDK (Windows x64 / Browser Host)

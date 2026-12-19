@@ -24,6 +24,7 @@ public sealed partial class SoftWorld
         w.LastStatistics = LastStatistics;
         w.SimdMode = SimdMode;
         w.Scheduler = Scheduler;
+        w.pairFriction = pairFriction; w.pairRestitution = pairRestitution;   // never changed in place
         return w;
     }
 
@@ -52,6 +53,7 @@ public sealed partial class SoftWorld
         LastStatistics = source.LastStatistics;
         SimdMode = source.SimdMode;
         Scheduler = source.Scheduler;
+        pairFriction = source.pairFriction; pairRestitution = source.pairRestitution;
         solvedPairs = 0;   // the contact diagnostics of the last tick are not copied
     }
 }

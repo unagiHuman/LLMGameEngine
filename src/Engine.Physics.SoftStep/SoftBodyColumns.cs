@@ -25,6 +25,8 @@ internal sealed class SoftBodyColumns
     internal byte[] Asleep;
     internal int[] Quiet;
     internal uint[] Island;
+    // J24: material class of the body for the pair table (SoftWorld.SetPairMaterials); 0 without one. Not saved.
+    internal byte[] Material;
     internal readonly float[][] F = new float[FloatColumns][];
 
     internal SoftBodyColumns(int capacity)
@@ -36,6 +38,7 @@ internal sealed class SoftBodyColumns
         Asleep = new byte[capacity];
         Quiet = new int[capacity];
         Island = new uint[capacity];
+        Material = new byte[capacity];
         for (int c = 0; c < FloatColumns; c++) F[c] = new float[capacity];
     }
 
@@ -53,6 +56,7 @@ internal sealed class SoftBodyColumns
         Array.Resize(ref Asleep, capacity);
         Array.Resize(ref Quiet, capacity);
         Array.Resize(ref Island, capacity);
+        Array.Resize(ref Material, capacity);
         for (int c = 0; c < FloatColumns; c++) Array.Resize(ref F[c], capacity);
     }
 
@@ -68,6 +72,7 @@ internal sealed class SoftBodyColumns
         Array.Copy(source.Asleep, Asleep, n);
         Array.Copy(source.Quiet, Quiet, n);
         Array.Copy(source.Island, Island, n);
+        Array.Copy(source.Material, Material, n);
         for (int c = 0; c < FloatColumns; c++) Array.Copy(source.F[c], F[c], n);
     }
 
@@ -81,6 +86,7 @@ internal sealed class SoftBodyColumns
         Asleep[w] = 0;
         Quiet[w] = 0;
         Island[w] = 0;
+        Material[w] = 0;
         for (int c = 0; c < FloatColumns; c++) F[c][w] = 0f;
         F[Qw][w] = 1f;
     }
@@ -94,7 +100,7 @@ internal sealed class SoftBodyColumns
             if (mark[r] != 0) continue;
             if (w != r)
             {
-                Id[w] = Id[r]; Kind[w] = Kind[r]; Static[w] = Static[r]; Asleep[w] = Asleep[r]; Quiet[w] = Quiet[r]; Island[w] = Island[r];
+                Id[w] = Id[r]; Kind[w] = Kind[r]; Static[w] = Static[r]; Asleep[w] = Asleep[r]; Quiet[w] = Quiet[r]; Island[w] = Island[r]; Material[w] = Material[r];
                 for (int c = 0; c < FloatColumns; c++) F[c][w] = F[c][r];
             }
             w++;
@@ -113,6 +119,7 @@ internal sealed class SoftBodyColumns
         Array.Copy(Asleep, index + 1, Asleep, index, tail);
         Array.Copy(Quiet, index + 1, Quiet, index, tail);
         Array.Copy(Island, index + 1, Island, index, tail);
+        Array.Copy(Material, index + 1, Material, index, tail);
         for (int c = 0; c < FloatColumns; c++) Array.Copy(F[c], index + 1, F[c], index, tail);
         Count--;
         ClearWorldSlot();

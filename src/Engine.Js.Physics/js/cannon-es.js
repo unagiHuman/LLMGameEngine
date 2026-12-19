@@ -1,0 +1,1066 @@
+// Engine physics (J24): the public spelling and meaning of cannon-es (World, Body, shapes, Vec3, Quaternion, materials,
+// events, rays) over the engine's SoftStep solver. Written for the engine from the documented behaviour; it contains no
+// cannon-es code. What differs is either stopped where it is used (JS_PHYSICS_UNSUPPORTED_<NAME>: ...) or listed in
+// spec/js-physics-cannon-v1.md ("silently different").
+//
+// Numbers: the page's values are float64; SoftStep runs in float32. Every value crosses as Math.fround (C# (float) of the
+// double), and the state written back after a step is float32 (exact in a double). The same inputs give the same bits.
+// The step runs on the page's thread inside world.step(); SoftStep's parallel parts use the engine's worker threads.
+const native = globalThis.__enginePhysics;
+if (!native) throw new Error("JS_PHYSICS_NOT_ENABLED: this game's C# does not enable the engine physics (Engine.Js.Physics.JsPhysics.Enable(); SDK games get it from build/js.props)");
+
+export const ENGINE_PHYSICS = 'softstep';
+const STRIDE = 16, EVENT_STRIDE = 10, COMMAND_STRIDE = 12;
+const unsupported = (name, text) => { throw new Error(`JS_PHYSICS_UNSUPPORTED_${name}: ${text}`); };
+const notes = new Set();
+const note = (code, text) => { if (!notes.has(code)) { notes.add(code); console.warn(`${code}: ${text}`); } };
+
+// ---------------------------------------------------------------- math
+
+export class Vec3 {
+  constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; }
+  cross(v, target = new Vec3()) {
+    const ax = this.x, ay = this.y, az = this.z, bx = v.x, by = v.y, bz = v.z;
+    target.x = ay * bz - az * by; target.y = az * bx - ax * bz; target.z = ax * by - ay * bx;
+    return target;
+  }
+  set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; }
+  setZero() { this.x = this.y = this.z = 0; return this; }
+  vadd(v, target) { if (target) { target.x = this.x + v.x; target.y = this.y + v.y; target.z = this.z + v.z; return target; } return new Vec3(this.x + v.x, this.y + v.y, this.z + v.z); }
+  vsub(v, target) { if (target) { target.x = this.x - v.x; target.y = this.y - v.y; target.z = this.z - v.z; return target; } return new Vec3(this.x - v.x, this.y - v.y, this.z - v.z); }
+  crossmat() { return new Mat3([0, -this.z, this.y, this.z, 0, -this.x, -this.y, this.x, 0]); }
+  normalize() {
+    const n = Math.sqrt(this.x * this.x + this.y * this.y + this.z * this.z);
+    if (n > 0) { const i = 1 / n; this.x *= i; this.y *= i; this.z *= i; } else { this.x = this.y = this.z = 0; }
+    return n;
+  }
+  unit(target = new Vec3()) {
+    const n = Math.sqrt(this.x * this.x + this.y * this.y + this.z * this.z);
+    if (n > 0) { const i = 1 / n; target.x = this.x * i; target.y = this.y * i; target.z = this.z * i; } else { target.x = 1; target.y = 0; target.z = 0; }
+    return target;
+  }
+  length() { return Math.sqrt(this.x * this.x + this.y * this.y + this.z * this.z); }
+  norm() { return this.length(); }
+  lengthSquared() { return this.x * this.x + this.y * this.y + this.z * this.z; }
+  norm2() { return this.lengthSquared(); }
+  distanceTo(p) { const x = p.x - this.x, y = p.y - this.y, z = p.z - this.z; return Math.sqrt(x * x + y * y + z * z); }
+  distanceSquared(p) { const x = p.x - this.x, y = p.y - this.y, z = p.z - this.z; return x * x + y * y + z * z; }
+  scale(s, target = new Vec3()) { target.x = this.x * s; target.y = this.y * s; target.z = this.z * s; return target; }
+  mult(s, target = new Vec3()) { return this.scale(s, target); }
+  vmul(v, target = new Vec3()) { target.x = v.x * this.x; target.y = v.y * this.y; target.z = v.z * this.z; return target; }
+  addScaledVector(s, v, target = new Vec3()) { target.x = this.x + s * v.x; target.y = this.y + s * v.y; target.z = this.z + s * v.z; return target; }
+  dot(v) { return this.x * v.x + this.y * v.y + this.z * v.z; }
+  isZero() { return this.x === 0 && this.y === 0 && this.z === 0; }
+  negate(target = new Vec3()) { target.x = -this.x; target.y = -this.y; target.z = -this.z; return target; }
+  tangents(t1, t2) {
+    const n = this.length();
+    if (n > 0) {
+      const ux = this.x / n, uy = this.y / n, uz = this.z / n;
+      if (Math.abs(ux) < 0.9) { t1.set(0, -uz, uy); } else { t1.set(uz, 0, -ux); }   // perpendicular to an axis far from n
+      t1.normalize();
+      t2.set(uy * t1.z - uz * t1.y, uz * t1.x - ux * t1.z, ux * t1.y - uy * t1.x);
+    } else { t1.set(1, 0, 0); t2.set(0, 1, 0); }
+  }
+  toString() { return `${this.x},${this.y},${this.z}`; }
+  toArray() { return [this.x, this.y, this.z]; }
+  copy(v) { this.x = v.x; this.y = v.y; this.z = v.z; return this; }
+  lerp(v, t, target) { target.x = this.x + (v.x - this.x) * t; target.y = this.y + (v.y - this.y) * t; target.z = this.z + (v.z - this.z) * t; return target; }
+  almostEquals(v, precision = 1e-6) { return Math.abs(this.x - v.x) <= precision && Math.abs(this.y - v.y) <= precision && Math.abs(this.z - v.z) <= precision; }
+  almostZero(precision = 1e-6) { return Math.abs(this.x) <= precision && Math.abs(this.y) <= precision && Math.abs(this.z) <= precision; }
+  isAntiparallelTo(v, precision) { const n = this.negate(new Vec3()); return n.almostEquals(v, precision); }
+  clone() { return new Vec3(this.x, this.y, this.z); }
+}
+Vec3.ZERO = new Vec3(0, 0, 0);
+Vec3.UNIT_X = new Vec3(1, 0, 0);
+Vec3.UNIT_Y = new Vec3(0, 1, 0);
+Vec3.UNIT_Z = new Vec3(0, 0, 1);
+
+export class Quaternion {
+  constructor(x = 0, y = 0, z = 0, w = 1) { this.x = x; this.y = y; this.z = z; this.w = w; }
+  set(x, y, z, w) { this.x = x; this.y = y; this.z = z; this.w = w; return this; }
+  toString() { return `${this.x},${this.y},${this.z},${this.w}`; }
+  toArray() { return [this.x, this.y, this.z, this.w]; }
+  setFromAxisAngle(axis, angle) {
+    const s = Math.sin(angle * 0.5);
+    this.x = axis.x * s; this.y = axis.y * s; this.z = axis.z * s; this.w = Math.cos(angle * 0.5);
+    return this;
+  }
+  toAxisAngle(targetAxis = new Vec3()) {
+    this.normalize();
+    const angle = 2 * Math.acos(this.w), s = Math.sqrt(1 - this.w * this.w);
+    if (s < 0.001) targetAxis.set(this.x, this.y, this.z); else targetAxis.set(this.x / s, this.y / s, this.z / s);
+    return [targetAxis, angle];
+  }
+  setFromVectors(u, v) {
+    if (u.isAntiparallelTo(v)) {
+      const t1 = new Vec3(), t2 = new Vec3();
+      u.tangents(t1, t2);
+      this.setFromAxisAngle(t1, Math.PI);
+    } else {
+      const a = u.cross(v);
+      this.x = a.x; this.y = a.y; this.z = a.z;
+      this.w = Math.sqrt(u.lengthSquared() * v.lengthSquared()) + u.dot(v);
+      this.normalize();
+    }
+    return this;
+  }
+  mult(q, target = new Quaternion()) {
+    const ax = this.x, ay = this.y, az = this.z, aw = this.w, bx = q.x, by = q.y, bz = q.z, bw = q.w;
+    target.x = ax * bw + aw * bx + ay * bz - az * by;
+    target.y = ay * bw + aw * by + az * bx - ax * bz;
+    target.z = az * bw + aw * bz + ax * by - ay * bx;
+    target.w = aw * bw - ax * bx - ay * by - az * bz;
+    return target;
+  }
+  inverse(target = new Quaternion()) {
+    this.conjugate(target);
+    const n2 = this.x * this.x + this.y * this.y + this.z * this.z + this.w * this.w, i = n2 > 0 ? 1 / n2 : 0;
+    target.x *= i; target.y *= i; target.z *= i; target.w *= i;
+    return target;
+  }
+  conjugate(target = new Quaternion()) { target.x = -this.x; target.y = -this.y; target.z = -this.z; target.w = this.w; return target; }
+  normalize() {
+    let l = Math.sqrt(this.x * this.x + this.y * this.y + this.z * this.z + this.w * this.w);
+    if (l === 0) { this.x = this.y = this.z = this.w = 0; } else { l = 1 / l; this.x *= l; this.y *= l; this.z *= l; this.w *= l; }
+    return this;
+  }
+  normalizeFast() {
+    const f = (3 - (this.x * this.x + this.y * this.y + this.z * this.z + this.w * this.w)) / 2;
+    if (f === 0) { this.x = this.y = this.z = this.w = 0; } else { this.x *= f; this.y *= f; this.z *= f; this.w *= f; }
+    return this;
+  }
+  vmult(v, target = new Vec3()) {
+    const x = v.x, y = v.y, z = v.z, qx = this.x, qy = this.y, qz = this.z, qw = this.w;
+    // t = 2 q.xyz x v; v' = v + w t + q.xyz x t
+    const tx = 2 * (qy * z - qz * y), ty = 2 * (qz * x - qx * z), tz = 2 * (qx * y - qy * x);
+    target.x = x + qw * tx + qy * tz - qz * ty;
+    target.y = y + qw * ty + qz * tx - qx * tz;
+    target.z = z + qw * tz + qx * ty - qy * tx;
+    return target;
+  }
+  copy(q) { this.x = q.x; this.y = q.y; this.z = q.z; this.w = q.w; return this; }
+  toEuler(target, order = 'YZX') {
+    if (order !== 'YZX') unsupported('EULER_ORDER', `Quaternion.toEuler supports the order 'YZX' (got '${order}')`);
+    const x = this.x, y = this.y, z = this.z, w = this.w;
+    let heading, attitude, bank;
+    const test = x * y + z * w;
+    if (test > 0.499) { heading = 2 * Math.atan2(x, w); attitude = Math.PI / 2; bank = 0; }
+    else if (test < -0.499) { heading = -2 * Math.atan2(x, w); attitude = -Math.PI / 2; bank = 0; }
+    else {
+      heading = Math.atan2(2 * y * w - 2 * x * z, 1 - 2 * y * y - 2 * z * z);
+      attitude = Math.asin(2 * test);
+      bank = Math.atan2(2 * x * w - 2 * y * z, 1 - 2 * x * x - 2 * z * z);
+    }
+    target.y = heading; target.z = attitude; target.x = bank;
+  }
+  setFromEuler(x, y, z, order = 'XYZ') {
+    const c1 = Math.cos(x / 2), c2 = Math.cos(y / 2), c3 = Math.cos(z / 2), s1 = Math.sin(x / 2), s2 = Math.sin(y / 2), s3 = Math.sin(z / 2);
+    switch (order) {
+      case 'XYZ': this.x = s1 * c2 * c3 + c1 * s2 * s3; this.y = c1 * s2 * c3 - s1 * c2 * s3; this.z = c1 * c2 * s3 + s1 * s2 * c3; this.w = c1 * c2 * c3 - s1 * s2 * s3; break;
+      case 'YXZ': this.x = s1 * c2 * c3 + c1 * s2 * s3; this.y = c1 * s2 * c3 - s1 * c2 * s3; this.z = c1 * c2 * s3 - s1 * s2 * c3; this.w = c1 * c2 * c3 + s1 * s2 * s3; break;
+      case 'ZXY': this.x = s1 * c2 * c3 - c1 * s2 * s3; this.y = c1 * s2 * c3 + s1 * c2 * s3; this.z = c1 * c2 * s3 + s1 * s2 * c3; this.w = c1 * c2 * c3 - s1 * s2 * s3; break;
+      case 'ZYX': this.x = s1 * c2 * c3 - c1 * s2 * s3; this.y = c1 * s2 * c3 + s1 * c2 * s3; this.z = c1 * c2 * s3 - s1 * s2 * c3; this.w = c1 * c2 * c3 + s1 * s2 * s3; break;
+      case 'YZX': this.x = s1 * c2 * c3 + c1 * s2 * s3; this.y = c1 * s2 * c3 + s1 * c2 * s3; this.z = c1 * c2 * s3 - s1 * s2 * c3; this.w = c1 * c2 * c3 - s1 * s2 * s3; break;
+      case 'XZY': this.x = s1 * c2 * c3 - c1 * s2 * s3; this.y = c1 * s2 * c3 - s1 * c2 * s3; this.z = c1 * c2 * s3 + s1 * s2 * c3; this.w = c1 * c2 * c3 + s1 * s2 * s3; break;
+      default: unsupported('EULER_ORDER', `Quaternion.setFromEuler order '${order}'`);
+    }
+    return this;
+  }
+  clone() { return new Quaternion(this.x, this.y, this.z, this.w); }
+  slerp(toQuat, t, target = new Quaternion()) {
+    const ax = this.x, ay = this.y, az = this.z, aw = this.w;
+    let bx = toQuat.x, by = toQuat.y, bz = toQuat.z, bw = toQuat.w;
+    let cosom = ax * bx + ay * by + az * bz + aw * bw, s0, s1;
+    if (cosom < 0) { cosom = -cosom; bx = -bx; by = -by; bz = -bz; bw = -bw; }
+    if (1 - cosom > 1e-6) { const omega = Math.acos(cosom), sinom = Math.sin(omega); s0 = Math.sin((1 - t) * omega) / sinom; s1 = Math.sin(t * omega) / sinom; }
+    else { s0 = 1 - t; s1 = t; }
+    target.x = s0 * ax + s1 * bx; target.y = s0 * ay + s1 * by; target.z = s0 * az + s1 * bz; target.w = s0 * aw + s1 * bw;
+    return target;
+  }
+  integrate(angularVelocity, dt, angularFactor, target = new Quaternion()) {
+    const ax = angularVelocity.x * angularFactor.x, ay = angularVelocity.y * angularFactor.y, az = angularVelocity.z * angularFactor.z;
+    const bx = this.x, by = this.y, bz = this.z, bw = this.w, h = dt * 0.5;
+    target.x += h * (ax * bw + ay * bz - az * by);
+    target.y += h * (ay * bw + az * bx - ax * bz);
+    target.z += h * (az * bw + ax * by - ay * bx);
+    target.w += h * (-ax * bx - ay * by - az * bz);
+    return target;
+  }
+}
+
+export class Mat3 {
+  constructor(elements = [0, 0, 0, 0, 0, 0, 0, 0, 0]) { this.elements = elements; }
+  identity() { const e = this.elements; e.fill(0); e[0] = e[4] = e[8] = 1; }
+  setZero() { this.elements.fill(0); }
+  setTrace(v) { const e = this.elements; e[0] = v.x; e[4] = v.y; e[8] = v.z; }
+  getTrace(target = new Vec3()) { const e = this.elements; target.x = e[0]; target.y = e[4]; target.z = e[8]; return target; }
+  vmult(v, target = new Vec3()) {
+    const e = this.elements, x = v.x, y = v.y, z = v.z;
+    target.x = e[0] * x + e[1] * y + e[2] * z; target.y = e[3] * x + e[4] * y + e[5] * z; target.z = e[6] * x + e[7] * y + e[8] * z;
+    return target;
+  }
+  e(row, column, value) { if (value === undefined) return this.elements[column + 3 * row]; this.elements[column + 3 * row] = value; }
+  copy(m) { for (let i = 0; i < 9; i++) this.elements[i] = m.elements[i]; return this; }
+  clone() { return new Mat3(this.elements.slice()); }
+  toString() { return this.elements.join(','); }
+}
+
+export class AABB {
+  constructor(options = {}) {
+    this.lowerBound = new Vec3(); this.upperBound = new Vec3();
+    if (options.lowerBound) this.lowerBound.copy(options.lowerBound);
+    if (options.upperBound) this.upperBound.copy(options.upperBound);
+  }
+  copy(a) { this.lowerBound.copy(a.lowerBound); this.upperBound.copy(a.upperBound); return this; }
+  clone() { return new AABB().copy(this); }
+  extend(a) {
+    const l = this.lowerBound, u = this.upperBound;
+    l.x = Math.min(l.x, a.lowerBound.x); l.y = Math.min(l.y, a.lowerBound.y); l.z = Math.min(l.z, a.lowerBound.z);
+    u.x = Math.max(u.x, a.upperBound.x); u.y = Math.max(u.y, a.upperBound.y); u.z = Math.max(u.z, a.upperBound.z);
+  }
+  overlaps(a) {
+    const l1 = this.lowerBound, u1 = this.upperBound, l2 = a.lowerBound, u2 = a.upperBound;
+    return l2.x <= u1.x && u2.x >= l1.x && l2.y <= u1.y && u2.y >= l1.y && l2.z <= u1.z && u2.z >= l1.z;
+  }
+  volume() { const l = this.lowerBound, u = this.upperBound; return (u.x - l.x) * (u.y - l.y) * (u.z - l.z); }
+  contains(a) {
+    const l1 = this.lowerBound, u1 = this.upperBound, l2 = a.lowerBound, u2 = a.upperBound;
+    return l1.x <= l2.x && u1.x >= u2.x && l1.y <= l2.y && u1.y >= u2.y && l1.z <= l2.z && u1.z >= u2.z;
+  }
+}
+
+// ---------------------------------------------------------------- events
+
+export class EventTarget {
+  addEventListener(type, listener) {
+    if (this._listeners === undefined) this._listeners = {};
+    const l = this._listeners;
+    if (l[type] === undefined) l[type] = [];
+    if (!l[type].includes(listener)) l[type].push(listener);
+    return this;
+  }
+  hasEventListener(type, listener) { const l = this._listeners; return !!(l && l[type] && l[type].includes(listener)); }
+  hasAnyEventListener(type) { const l = this._listeners; return !!(l && l[type] && l[type].length); }
+  removeEventListener(type, listener) {
+    const l = this._listeners;
+    if (!l || !l[type]) return this;
+    const i = l[type].indexOf(listener);
+    if (i !== -1) l[type].splice(i, 1);
+    return this;
+  }
+  dispatchEvent(event) {
+    const l = this._listeners;
+    if (!l || !l[event.type]) return this;
+    event.target = this;
+    for (const f of l[event.type].slice()) f.call(this, event);
+    return this;
+  }
+}
+
+// ---------------------------------------------------------------- shapes and materials
+
+export const SHAPE_TYPES = {SPHERE: 1, PLANE: 2, BOX: 4, COMPOUND: 8, CONVEXPOLYHEDRON: 16, HEIGHTFIELD: 32, PARTICLE: 64, CYLINDER: 128, TRIMESH: 256};
+
+export class Shape {
+  constructor(options = {}) {
+    this.id = Shape.idCounter++;
+    this.type = options.type || 0;
+    this.boundingSphereRadius = 0;
+    this.collisionResponse = options.collisionResponse ?? true;
+    this.collisionFilterGroup = options.collisionFilterGroup ?? 1;
+    this.collisionFilterMask = options.collisionFilterMask ?? -1;
+    this.material = options.material ?? null;
+    this.body = null;
+  }
+  updateBoundingSphereRadius() {}
+  volume() { return 0; }
+  calculateLocalInertia(mass, target = new Vec3()) { return target.set(0, 0, 0); }
+}
+Shape.idCounter = 0;
+Shape.types = SHAPE_TYPES;
+
+export class Box extends Shape {
+  constructor(halfExtents) {
+    super({type: SHAPE_TYPES.BOX});
+    if (!halfExtents || typeof halfExtents.x !== 'number') throw new Error('Box: halfExtents must be a Vec3');
+    this.halfExtents = halfExtents;
+    this.convexPolyhedronRepresentation = null;
+    this.updateBoundingSphereRadius();
+  }
+  updateConvexPolyhedronRepresentation() {}
+  updateBoundingSphereRadius() { this.boundingSphereRadius = this.halfExtents.length(); }
+  volume() { return 8 * this.halfExtents.x * this.halfExtents.y * this.halfExtents.z; }
+  calculateLocalInertia(mass, target = new Vec3()) {
+    const e = this.halfExtents;
+    target.x = (1 / 12) * mass * (4 * e.y * e.y + 4 * e.z * e.z);
+    target.y = (1 / 12) * mass * (4 * e.x * e.x + 4 * e.z * e.z);
+    target.z = (1 / 12) * mass * (4 * e.y * e.y + 4 * e.x * e.x);
+    return target;
+  }
+}
+
+export class Sphere extends Shape {
+  constructor(radius) {
+    super({type: SHAPE_TYPES.SPHERE});
+    this.radius = radius !== undefined ? radius : 1;
+    if (this.radius < 0) throw new Error('The sphere radius cannot be negative.');
+    this.updateBoundingSphereRadius();
+  }
+  updateBoundingSphereRadius() { this.boundingSphereRadius = this.radius; }
+  volume() { return (4 * Math.PI * this.radius * this.radius * this.radius) / 3; }
+  calculateLocalInertia(mass, target = new Vec3()) { const I = (2 * mass * this.radius * this.radius) / 5; return target.set(I, I, I); }
+}
+
+export class Plane extends Shape {
+  constructor() { super({type: SHAPE_TYPES.PLANE}); this.worldNormal = new Vec3(); this.worldNormalNeedsUpdate = true; this.boundingSphereRadius = Number.MAX_VALUE; }
+  computeWorldNormal(quat) { quat.vmult(new Vec3(0, 0, 1), this.worldNormal); this.worldNormalNeedsUpdate = false; }
+  volume() { return Number.MAX_VALUE; }
+}
+
+const stub = (name, code, text) => {
+  const C = class { constructor() { unsupported(code, `${name} ${text}`); } };
+  Object.defineProperty(C, 'name', {value: name});
+  return C;
+};
+const shapeText = 'is not in the engine physics (SoftStep has boxes, spheres and static planes)';
+export const Cylinder = stub('Cylinder', 'CYLINDER', shapeText);
+export const ConvexPolyhedron = stub('ConvexPolyhedron', 'CONVEX_POLYHEDRON', shapeText);
+export const Trimesh = stub('Trimesh', 'TRIMESH', shapeText);
+export const Heightfield = stub('Heightfield', 'HEIGHTFIELD', shapeText);
+export const Particle = stub('Particle', 'PARTICLE', shapeText);
+const jointText = 'is not in the engine physics (SoftStep has no joints or constraints)';
+export const Constraint = stub('Constraint', 'CONSTRAINT', jointText);
+export const PointToPointConstraint = stub('PointToPointConstraint', 'POINT_TO_POINT_CONSTRAINT', jointText);
+export const LockConstraint = stub('LockConstraint', 'LOCK_CONSTRAINT', jointText);
+export const HingeConstraint = stub('HingeConstraint', 'HINGE_CONSTRAINT', jointText);
+export const DistanceConstraint = stub('DistanceConstraint', 'DISTANCE_CONSTRAINT', jointText);
+export const ConeTwistConstraint = stub('ConeTwistConstraint', 'CONE_TWIST_CONSTRAINT', jointText);
+export const Spring = stub('Spring', 'SPRING', jointText);
+export const RaycastVehicle = stub('RaycastVehicle', 'RAYCAST_VEHICLE', 'is not in the engine physics');
+export const RigidVehicle = stub('RigidVehicle', 'RIGID_VEHICLE', 'is not in the engine physics');
+export const WheelInfo = stub('WheelInfo', 'WHEEL_INFO', 'is not in the engine physics');
+export const SPHSystem = stub('SPHSystem', 'SPH_SYSTEM', 'is not in the engine physics');
+export const Trimesh_ = undefined;
+const innerText = 'is an internal part of cannon-es that the engine physics does not have (SoftStep solves contacts itself)';
+export const Equation = stub('Equation', 'EQUATION', innerText);
+export const FrictionEquation = stub('FrictionEquation', 'FRICTION_EQUATION', innerText);
+export const RotationalEquation = stub('RotationalEquation', 'ROTATIONAL_EQUATION', innerText);
+export const RotationalMotorEquation = stub('RotationalMotorEquation', 'ROTATIONAL_MOTOR_EQUATION', innerText);
+export const ConeEquation = stub('ConeEquation', 'CONE_EQUATION', innerText);
+export const JacobianElement = stub('JacobianElement', 'JACOBIAN_ELEMENT', innerText);
+export const Narrowphase = stub('Narrowphase', 'NARROWPHASE', innerText);
+export const ObjectCollisionMatrix = stub('ObjectCollisionMatrix', 'COLLISION_MATRIX', innerText);
+export const ArrayCollisionMatrix = stub('ArrayCollisionMatrix', 'COLLISION_MATRIX', innerText);
+export const OverlapKeeper = stub('OverlapKeeper', 'OVERLAP_KEEPER', innerText);
+export const Pool = stub('Pool', 'POOL', innerText);
+export const Vec3Pool = stub('Vec3Pool', 'POOL', innerText);
+export const Transform = stub('Transform', 'TRANSFORM', 'is not in the engine physics (use Body.pointToWorldFrame / vectorToWorldFrame)');
+
+export class Material {
+  constructor(options = {}) {
+    let name = '';
+    if (typeof options === 'string') { name = options; options = {}; }
+    this.name = name;
+    this.id = Material.idCounter++;
+    this.friction = typeof options.friction !== 'undefined' ? options.friction : -1;
+    this.restitution = typeof options.restitution !== 'undefined' ? options.restitution : -1;
+  }
+}
+Material.idCounter = 0;
+
+export class ContactMaterial {
+  constructor(m1, m2, options = {}) {
+    this.id = ContactMaterial.idCounter++;
+    this.materials = [m1, m2];
+    this.friction = options.friction ?? 0.3;
+    this.restitution = options.restitution ?? 0.3;
+    this.contactEquationStiffness = options.contactEquationStiffness ?? 1e7;
+    this.contactEquationRelaxation = options.contactEquationRelaxation ?? 3;
+    this.frictionEquationStiffness = options.frictionEquationStiffness ?? 1e7;
+    this.frictionEquationRelaxation = options.frictionEquationRelaxation ?? 3;
+  }
+}
+ContactMaterial.idCounter = 0;
+
+// Broad phases and solvers are accepted (world.broadphase = new SAPBroadphase(world), world.solver.iterations = 10) and
+// do nothing: SoftStep has its own (listed in the spec).
+export class Broadphase { constructor() { this.world = null; this.useBoundingBoxes = false; this.dirty = true; } setWorld(w) { this.world = w; } }
+export class NaiveBroadphase extends Broadphase {}
+export class SAPBroadphase extends Broadphase { constructor(world) { super(); this.axisIndex = 0; if (world) this.setWorld(world); } autoDetectAxis() {} }
+export class GridBroadphase extends Broadphase { constructor() { super(); } }
+export class Solver { constructor() { this.equations = []; this.iterations = 10; this.tolerance = 1e-7; } addEquation() {} removeEquation() {} removeAllEquations() {} }
+export class GSSolver extends Solver {}
+export class SplitSolver extends Solver { constructor(subsolver) { super(); this.subsolver = subsolver; } }
+
+// ---------------------------------------------------------------- bodies
+
+export const BODY_TYPES = {DYNAMIC: 1, STATIC: 2, KINEMATIC: 4};
+export const BODY_SLEEP_STATES = {AWAKE: 0, SLEEPY: 1, SLEEPING: 2};
+
+const tmpA = new Vec3(), tmpB = new Vec3(), tmpQ = new Quaternion();
+
+export class Body extends EventTarget {
+  constructor(options = {}) {
+    super();
+    this.id = Body.idCounter++;
+    this.index = -1;
+    this.world = null;
+    this.vlambda = new Vec3(); this.wlambda = new Vec3();
+    this.collisionFilterGroup = typeof options.collisionFilterGroup === 'number' ? options.collisionFilterGroup : 1;
+    this.collisionFilterMask = typeof options.collisionFilterMask === 'number' ? options.collisionFilterMask : -1;
+    this.collisionResponse = typeof options.collisionResponse === 'boolean' ? options.collisionResponse : true;
+    this.position = new Vec3(); this.previousPosition = new Vec3(); this.interpolatedPosition = new Vec3(); this.initPosition = new Vec3();
+    if (options.position) { this.position.copy(options.position); this.previousPosition.copy(options.position); this.interpolatedPosition.copy(options.position); this.initPosition.copy(options.position); }
+    this.velocity = new Vec3(); if (options.velocity) this.velocity.copy(options.velocity);
+    this.initVelocity = new Vec3();
+    this.force = new Vec3();
+    const mass = typeof options.mass === 'number' ? options.mass : 0;
+    this.mass = mass;
+    this.invMass = mass > 0 ? 1 / mass : 0;
+    this.material = options.material || null;
+    this.linearDamping = typeof options.linearDamping === 'number' ? options.linearDamping : 0.01;
+    this.type = mass <= 0 ? Body.STATIC : Body.DYNAMIC;
+    if (typeof options.type === typeof Body.STATIC) this.type = options.type;
+    this.allowSleep = typeof options.allowSleep !== 'undefined' ? options.allowSleep : true;
+    this.sleepState = Body.AWAKE;
+    this.sleepSpeedLimit = typeof options.sleepSpeedLimit !== 'undefined' ? options.sleepSpeedLimit : 0.1;
+    this.sleepTimeLimit = typeof options.sleepTimeLimit !== 'undefined' ? options.sleepTimeLimit : 1;
+    this.timeLastSleepy = 0;
+    this.wakeUpAfterNarrowphase = false;
+    this.torque = new Vec3();
+    this.quaternion = new Quaternion(); this.initQuaternion = new Quaternion(); this.previousQuaternion = new Quaternion(); this.interpolatedQuaternion = new Quaternion();
+    if (options.quaternion) { this.quaternion.copy(options.quaternion); this.initQuaternion.copy(options.quaternion); this.previousQuaternion.copy(options.quaternion); this.interpolatedQuaternion.copy(options.quaternion); }
+    this.angularVelocity = new Vec3(); if (options.angularVelocity) this.angularVelocity.copy(options.angularVelocity);
+    this.initAngularVelocity = new Vec3();
+    this.shapes = []; this.shapeOffsets = []; this.shapeOrientations = [];
+    this.inertia = new Vec3(); this.invInertia = new Vec3(); this.invInertiaWorld = new Mat3(); this.invMassSolve = 0; this.invInertiaSolve = new Vec3(); this.invInertiaWorldSolve = new Mat3();
+    this.fixedRotation = typeof options.fixedRotation !== 'undefined' ? options.fixedRotation : false;
+    this.angularDamping = typeof options.angularDamping !== 'undefined' ? options.angularDamping : 0.01;
+    this.linearFactor = new Vec3(1, 1, 1); if (options.linearFactor) this.linearFactor.copy(options.linearFactor);
+    this.angularFactor = new Vec3(1, 1, 1); if (options.angularFactor) this.angularFactor.copy(options.angularFactor);
+    this.aabb = new AABB(); this.aabbNeedsUpdate = true;
+    this.boundingRadius = 0;
+    this.wlambda = new Vec3();
+    this.isTrigger = Boolean(options.isTrigger);
+    if (options.shape) this.addShape(options.shape);
+    this.updateMassProperties();
+    // the engine's part: the native slot and what was sent last (changes are found by comparing with the shared state)
+    this._slot = -1; this._sent = null;
+  }
+
+  addShape(shape, offset, orientation) {
+    if (this.shapes.length > 0) unsupported('COMPOUND', 'a body with more than one shape (SoftStep bodies have one box or sphere)');
+    if ((offset && (offset.x !== 0 || offset.y !== 0 || offset.z !== 0)) || (orientation && (orientation.x !== 0 || orientation.y !== 0 || orientation.z !== 0 || orientation.w !== 1)))
+      unsupported('SHAPE_OFFSET', 'addShape with an offset or orientation (the shape is at the body centre in SoftStep)');
+    if (!(shape instanceof Box || shape instanceof Sphere || shape instanceof Plane))
+      unsupported('SHAPE', `addShape: ${shape && shape.constructor ? shape.constructor.name : typeof shape} (SoftStep has Box, Sphere and Plane)`);
+    this.shapes.push(shape); this.shapeOffsets.push(offset ? offset.clone() : new Vec3()); this.shapeOrientations.push(orientation ? orientation.clone() : new Quaternion());
+    shape.body = this;
+    this.updateMassProperties(); this.updateBoundingRadius(); this.aabbNeedsUpdate = true;
+    if (this.world) this.world._reAdd(this);
+    return this;
+  }
+  removeShape(shape) {
+    const i = this.shapes.indexOf(shape);
+    if (i === -1) return this;
+    this.shapes.splice(i, 1); this.shapeOffsets.splice(i, 1); this.shapeOrientations.splice(i, 1);
+    shape.body = null;
+    this.updateMassProperties(); this.updateBoundingRadius();
+    if (this.world) this.world._reAdd(this);
+    return this;
+  }
+  updateBoundingRadius() { this.boundingRadius = this.shapes.reduce((r, s) => Math.max(r, s.boundingSphereRadius), 0); }
+  updateAABB() {
+    const s = this.shapes[0];
+    if (!s) { this.aabb.lowerBound.copy(this.position); this.aabb.upperBound.copy(this.position); return; }
+    let ex, ey, ez;
+    if (s instanceof Sphere) { ex = ey = ez = s.radius; }
+    else if (s instanceof Box) {
+      const q = this.quaternion, h = s.halfExtents;
+      const c0 = q.vmult(new Vec3(h.x, 0, 0), tmpA), c1 = q.vmult(new Vec3(0, h.y, 0)), c2 = q.vmult(new Vec3(0, 0, h.z));
+      ex = Math.abs(c0.x) + Math.abs(c1.x) + Math.abs(c2.x); ey = Math.abs(c0.y) + Math.abs(c1.y) + Math.abs(c2.y); ez = Math.abs(c0.z) + Math.abs(c1.z) + Math.abs(c2.z);
+    } else { ex = ey = ez = Number.MAX_VALUE; }
+    const p = this.position;
+    this.aabb.lowerBound.set(p.x - ex, p.y - ey, p.z - ez); this.aabb.upperBound.set(p.x + ex, p.y + ey, p.z + ez);
+    this.aabbNeedsUpdate = false;
+  }
+  updateMassProperties() {
+    this.invMass = this.mass > 0 ? 1 / this.mass : 0;
+    const s = this.shapes[0];
+    if (s) s.calculateLocalInertia(this.mass, this.inertia); else this.inertia.set(0, 0, 0);
+    const fixed = this.fixedRotation;
+    this.invInertia.set(this.inertia.x > 0 && !fixed ? 1 / this.inertia.x : 0, this.inertia.y > 0 && !fixed ? 1 / this.inertia.y : 0, this.inertia.z > 0 && !fixed ? 1 / this.inertia.z : 0);
+    if (this.world) this.world._reAdd(this);
+  }
+  pointToLocalFrame(worldPoint, result = new Vec3()) { worldPoint.vsub(this.position, result); this.quaternion.conjugate(tmpQ).vmult(result, result); return result; }
+  vectorToLocalFrame(worldVector, result = new Vec3()) { this.quaternion.conjugate(tmpQ).vmult(worldVector, result); return result; }
+  pointToWorldFrame(localPoint, result = new Vec3()) { this.quaternion.vmult(localPoint, result); result.vadd(this.position, result); return result; }
+  vectorToWorldFrame(localVector, result = new Vec3()) { this.quaternion.vmult(localVector, result); return result; }
+  getVelocityAtWorldPoint(worldPoint, result) {
+    const r = worldPoint.vsub(this.position, tmpB);
+    this.angularVelocity.cross(r, result);
+    this.velocity.vadd(result, result);
+    return result;
+  }
+  wakeUp() {
+    const prior = this.sleepState;
+    this.sleepState = Body.AWAKE;
+    this.wakeUpAfterNarrowphase = false;
+    if (this.world) this.world._wake(this);
+    if (prior === Body.SLEEPING) this.dispatchEvent(Body.wakeupEvent);
+  }
+  sleep() { unsupported('BODY_SLEEP', 'body.sleep(): SoftStep puts whole islands to sleep by itself (world.allowSleep); a body cannot be sent to sleep'); }
+  sleepTick() {}
+  applyForce(force, relativePoint = new Vec3()) {
+    if (this.type !== Body.DYNAMIC) return;
+    if (this.sleepState === Body.SLEEPING) this.wakeUp();
+    const t = relativePoint.cross(force, tmpA);
+    this.force.vadd(force, this.force); this.torque.vadd(t, this.torque);
+  }
+  applyLocalForce(localForce, localPoint = new Vec3()) {
+    if (this.type !== Body.DYNAMIC) return;
+    const f = this.vectorToWorldFrame(localForce, new Vec3()), p = this.vectorToWorldFrame(localPoint, new Vec3());
+    this.applyForce(f, p);
+  }
+  applyTorque(torque) {
+    if (this.type !== Body.DYNAMIC) return;
+    if (this.sleepState === Body.SLEEPING) this.wakeUp();
+    this.torque.vadd(torque, this.torque);
+  }
+  applyImpulse(impulse, relativePoint = new Vec3()) {
+    if (this.type !== Body.DYNAMIC) return;
+    if (this.sleepState === Body.SLEEPING) this.wakeUp();
+    const im = this.invMass;
+    this.velocity.x += impulse.x * im; this.velocity.y += impulse.y * im; this.velocity.z += impulse.z * im;
+    // angular: the world inverse inertia (R diag(invInertia) R^T) times r x impulse
+    const r = relativePoint.cross(impulse, tmpA);
+    const local = this.quaternion.conjugate(tmpQ).vmult(r, tmpB);
+    local.x *= this.invInertia.x; local.y *= this.invInertia.y; local.z *= this.invInertia.z;
+    const w = this.quaternion.vmult(local, tmpA);
+    this.angularVelocity.x += w.x; this.angularVelocity.y += w.y; this.angularVelocity.z += w.z;
+  }
+  applyLocalImpulse(localImpulse, localPoint = new Vec3()) {
+    if (this.type !== Body.DYNAMIC) return;
+    const i = this.vectorToWorldFrame(localImpulse, new Vec3()), p = this.vectorToWorldFrame(localPoint, new Vec3());
+    this.applyImpulse(i, p);
+  }
+  integrate() { unsupported('BODY_INTEGRATE', 'body.integrate(): the engine integrates inside world.step()'); }
+}
+Body.idCounter = 0;
+Body.COLLIDE_EVENT_NAME = 'collide';
+Body.DYNAMIC = BODY_TYPES.DYNAMIC; Body.STATIC = BODY_TYPES.STATIC; Body.KINEMATIC = BODY_TYPES.KINEMATIC;
+Body.AWAKE = BODY_SLEEP_STATES.AWAKE; Body.SLEEPY = BODY_SLEEP_STATES.SLEEPY; Body.SLEEPING = BODY_SLEEP_STATES.SLEEPING;
+Body.wakeupEvent = {type: 'wakeup'};
+Body.sleepyEvent = {type: 'sleepy'};
+Body.sleepEvent = {type: 'sleep'};
+
+// The contact of a 'collide' event (cannon-es: a ContactEquation): bi, bj, the normal ni from bi towards bj, the contact
+// point relative to each body (ri, rj) and the approach speed along the normal before the step.
+export class ContactEquation {
+  constructor(bi, bj) { this.bi = bi; this.bj = bj; this.si = bi && bi.shapes[0]; this.sj = bj && bj.shapes[0]; this.ni = new Vec3(); this.ri = new Vec3(); this.rj = new Vec3(); this.restitution = 0; this.enabled = true; this._impact = 0; }
+  getImpactVelocityAlongNormal() { return this._impact; }
+}
+
+// ---------------------------------------------------------------- rays
+
+export const RAY_MODES = {CLOSEST: 1, ANY: 2, ALL: 4};
+
+export class RaycastResult {
+  constructor() {
+    this.rayFromWorld = new Vec3(); this.rayToWorld = new Vec3(); this.hitNormalWorld = new Vec3(); this.hitPointWorld = new Vec3();
+    this.hasHit = false; this.shape = null; this.body = null; this.hitFaceIndex = -1; this.distance = -1; this.shouldStop = false;
+  }
+  reset() {
+    this.rayFromWorld.setZero(); this.rayToWorld.setZero(); this.hitNormalWorld.setZero(); this.hitPointWorld.setZero();
+    this.hasHit = false; this.shape = null; this.body = null; this.hitFaceIndex = -1; this.distance = -1; this.shouldStop = false;
+  }
+  abort() { this.shouldStop = true; }
+  set(rayFromWorld, rayToWorld, hitNormalWorld, hitPointWorld, shape, body, distance) {
+    this.rayFromWorld.copy(rayFromWorld); this.rayToWorld.copy(rayToWorld); this.hitNormalWorld.copy(hitNormalWorld); this.hitPointWorld.copy(hitPointWorld);
+    this.shape = shape; this.body = body; this.distance = distance;
+  }
+}
+
+export class Ray {
+  constructor(from = new Vec3(), to = new Vec3()) {
+    this.from = from.clone(); this.to = to.clone(); this.direction = new Vec3(); this.precision = 0.0001; this.checkCollisionResponse = true;
+    this.skipBackfaces = false; this.collisionFilterMask = -1; this.collisionFilterGroup = -1; this.mode = Ray.ANY; this.result = new RaycastResult();
+    this.hasHit = false; this.callback = () => {};
+  }
+  intersectWorld(world, options = {}) {
+    this.mode = options.mode ?? Ray.ANY;
+    this.result = options.result ?? new RaycastResult();
+    this.skipBackfaces = !!options.skipBackfaces;
+    this.collisionFilterMask = options.collisionFilterMask ?? -1;
+    this.collisionFilterGroup = options.collisionFilterGroup ?? -1;
+    this.checkCollisionResponse = options.checkCollisionResponse ?? true;
+    if (options.from) this.from.copy(options.from);
+    if (options.to) this.to.copy(options.to);
+    this.callback = options.callback ?? (() => {});
+    this.hasHit = world._raycast(this.from, this.to, this, this.mode, this.result, this.callback);
+    return this.hasHit;
+  }
+}
+Ray.CLOSEST = RAY_MODES.CLOSEST; Ray.ANY = RAY_MODES.ANY; Ray.ALL = RAY_MODES.ALL;
+
+// ---------------------------------------------------------------- the world
+
+const unitQ = q => {
+  const l = Math.sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
+  return l > 0 ? [q.x / l, q.y / l, q.z / l, q.w / l] : [0, 0, 0, 1];
+};
+
+export class World extends EventTarget {
+  constructor(options = {}) {
+    super();
+    this.dt = -1;
+    this.allowSleep = !!options.allowSleep;
+    this.contacts = [];
+    this.frictionEquations = [];
+    this.quatNormalizeSkip = options.quatNormalizeSkip !== undefined ? options.quatNormalizeSkip : 0;
+    this.quatNormalizeFast = options.quatNormalizeFast !== undefined ? options.quatNormalizeFast : false;
+    this.time = 0;
+    this.stepnumber = 0;
+    this.default_dt = 1 / 60;
+    this.nextId = 0;
+    this.gravity = new Vec3(); if (options.gravity) this.gravity.copy(options.gravity);
+    this.frictionGravity = new Vec3(); if (options.frictionGravity) this.frictionGravity.copy(options.frictionGravity);
+    this.broadphase = options.broadphase !== undefined ? options.broadphase : new NaiveBroadphase();
+    this.bodies = [];
+    this.hasActiveBodies = false;
+    this.solver = options.solver !== undefined ? options.solver : new GSSolver();
+    this.constraints = [];
+    this.narrowphase = null;
+    this.collisionMatrix = null; this.collisionMatrixPrevious = null; this.bodyOverlapKeeper = null; this.shapeOverlapKeeper = null;
+    this.contactmaterials = [];
+    this.contactMaterialTable = new Map();
+    this.defaultMaterial = new Material('default');
+    this.defaultContactMaterial = new ContactMaterial(this.defaultMaterial, this.defaultMaterial, {friction: 0.3, restitution: 0});
+    this.doProfiling = false;
+    this.profile = {solve: 0, makeContactConstraints: 0, broadphase: 0, integrate: 0, narrowphase: 0};
+    this.accumulator = 0;
+    this.subsystems = [];
+    this.addBodyEvent = {type: 'addBody', body: null};
+    this.removeBodyEvent = {type: 'removeBody', body: null};
+    this.idToBodyMap = {};
+    this.lastCallTime = undefined;
+    if (this.broadphase && this.broadphase.setWorld) this.broadphase.setWorld(this);
+    this._n = null;            // the native world (made at the first step or ray: gravity, sleep and the time step are known)
+    this._b = null;            // its buffers
+    this._version = -1;
+    this._slots = [];          // body of each slot
+    this._commands = 0;
+    this._tickDt = 0;
+    this._classes = null;      // material -> class
+    this._matDirty = true;
+    this._matList = [];
+    this._resync = [];
+  }
+
+  getContactMaterial(m1, m2) { return this.contactMaterialTable.get(m1.id < m2.id ? `${m1.id},${m2.id}` : `${m2.id},${m1.id}`); }
+  addContactMaterial(cmat) {
+    this.contactmaterials.push(cmat);
+    this._matDirty = true;
+    const [a, b] = cmat.materials;
+    this.contactMaterialTable.set(a.id < b.id ? `${a.id},${b.id}` : `${b.id},${a.id}`, cmat);
+    return this;
+  }
+  removeContactMaterial(cmat) {
+    const i = this.contactmaterials.indexOf(cmat);
+    if (i === -1) return;
+    this.contactmaterials.splice(i, 1);
+    this._matDirty = true;
+    const [a, b] = cmat.materials;
+    this.contactMaterialTable.delete(a.id < b.id ? `${a.id},${b.id}` : `${b.id},${a.id}`);
+  }
+  collisionMatrixTick() {}
+  addConstraint() { unsupported('CONSTRAINT', 'world.addConstraint: SoftStep has no joints or constraints'); }
+  removeConstraint() {}
+  rayTest(from, to, result) {
+    if (result instanceof RaycastResult) this.raycastClosest(from, to, {skipBackfaces: true}, result);
+    else this.raycastAll(from, to, {skipBackfaces: true}, result);
+  }
+  raycastAll(from, to, options = {}, callback) { options.mode = Ray.ALL; options.from = from; options.to = to; options.callback = callback; return new Ray().intersectWorld(this, options); }
+  raycastAny(from, to, options = {}, result) { options.mode = Ray.ANY; options.from = from; options.to = to; options.result = result; return new Ray().intersectWorld(this, options); }
+  raycastClosest(from, to, options = {}, result) { options.mode = Ray.CLOSEST; options.from = from; options.to = to; options.result = result; return new Ray().intersectWorld(this, options); }
+
+  addBody(body) {
+    if (this.bodies.includes(body)) return;
+    body.index = this.bodies.length;
+    this.bodies.push(body);
+    body.world = this;
+    body.initPosition.copy(body.position); body.initVelocity.copy(body.velocity);
+    body.timeLastSleepy = this.time;
+    if (body instanceof Body) { body.initAngularVelocity.copy(body.angularVelocity); body.initQuaternion.copy(body.quaternion); }
+    this.idToBodyMap[body.id] = body;
+    this._matDirty = true;
+    if (this._n && body.shapes.length) this._native(body);   // a body without a shape yet is added at the next step
+    this.addBodyEvent.body = body;
+    this.dispatchEvent(this.addBodyEvent);
+  }
+  removeBody(body) {
+    const i = this.bodies.indexOf(body);
+    if (i === -1) return;
+    if (body._slot >= 0 && this._n) { this._n.remove(body._slot); this._slots[body._slot] = undefined; }
+    body._slot = -1; body._sent = null;
+    body.world = null;
+    this.bodies.splice(i, 1);
+    for (let k = i; k < this.bodies.length; k++) this.bodies[k].index = k;
+    delete this.idToBodyMap[body.id];
+    this.removeBodyEvent.body = body;
+    this.dispatchEvent(this.removeBodyEvent);
+  }
+  getBodyById(id) { return this.idToBodyMap[id]; }
+  getShapeById(id) { for (const b of this.bodies) for (const s of b.shapes) if (s.id === id) return s; return null; }
+  clearForces() { for (const b of this.bodies) { b.force.set(0, 0, 0); b.torque.set(0, 0, 0); } }
+
+  fixedStep(dt = 1 / 60, maxSubSteps = 10) {
+    // In a deterministic engine run (capture, self-test) the page's frames are 1/60 s apart: one step per call.
+    if (native.deterministic) { this.step(dt); return; }
+    const time = performance.now() / 1000;
+    if (!this.lastCallTime) this.step(dt, undefined, maxSubSteps);
+    else this.step(dt, time - this.lastCallTime, maxSubSteps);
+    this.lastCallTime = time;
+  }
+
+  step(dt, timeSinceLastCalled, maxSubSteps = 10) {
+    this._ensure(dt);
+    if (Math.abs(dt - this._tickDt) > 1e-9 * Math.max(1, this._tickDt)) {
+      if (timeSinceLastCalled === undefined && this._variableOk(dt)) {
+        // world.step(delta) with the frame's time: run it as fixed steps of the world's tick
+        note('JS_PHYSICS_VARIABLE_STEP', `world.step(${dt}) with a varying time: SoftStep has a fixed tick (1/${Math.round(1 / this._tickDt)} s); the time is accumulated into fixed steps`);
+        timeSinceLastCalled = dt; dt = this._tickDt; maxSubSteps = 10;
+      } else unsupported('TIME_STEP_CHANGE', `world.step: the fixed time step changed from ${this._tickDt} to ${dt} (SoftStep's tick rate is fixed when the world starts)`);
+    }
+    if (timeSinceLastCalled === undefined) {
+      this._internalStep(dt);
+      this.time += dt;
+      return;
+    }
+    this.accumulator += timeSinceLastCalled;
+    let substeps = 0;
+    while (this.accumulator >= dt && substeps < maxSubSteps) {
+      this._internalStep(dt);
+      this.accumulator -= dt;
+      substeps++;
+    }
+    const t = (this.accumulator % dt) / dt;
+    this.accumulator = this.accumulator % dt;
+    for (const b of this.bodies) {
+      b.previousPosition.lerp(b.position, t, b.interpolatedPosition);
+      b.previousQuaternion.slerp(b.quaternion, t, b.interpolatedQuaternion);
+      b.interpolatedQuaternion.normalize();
+    }
+    this.time += timeSinceLastCalled;
+  }
+
+  _variableOk(dt) { return dt > 0 && dt < 1; }
+
+  // The native world: made once, with the tick rate of the first step's time step.
+  _ensure(dt) {
+    if (this._n) return;
+    if (!(dt > 0)) throw new Error(`world.step: the time step must be positive (got ${dt})`);
+    let rate = Math.round(1 / dt);
+    if (rate < 1 || rate > 1024) unsupported('TIME_STEP', `world.step(${dt}): SoftStep ticks at 1..1024 Hz`);
+    if (Math.abs(1 / rate - dt) > 0.02 * dt) {
+      if (this._variableOk(dt)) { note('JS_PHYSICS_VARIABLE_STEP', `world.step(${dt}): the first step sets the tick to 1/60 s`); rate = 60; }
+      else unsupported('TIME_STEP', `world.step(${dt}): the time step must be 1/n s (n = 1..1024)`);
+    }
+    // sleep: SoftStep sleeps islands with one speed and time per world; the first bodies' limits (cannon-es defaults 0.1 m/s, 1 s)
+    const first = this.bodies.find(b => b.type === Body.DYNAMIC);
+    this._n = native.createWorld({gx: this.gravity.x, gy: this.gravity.y, gz: this.gravity.z, tickRate: rate, allowSleep: this.allowSleep,
+      sleepSpeed: first ? first.sleepSpeedLimit : 0.1, sleepTime: first ? first.sleepTimeLimit : 1});
+    this._tickDt = 1 / rate;
+    this._sleep = this.allowSleep;
+    this._gravity = [this.gravity.x, this.gravity.y, this.gravity.z].map(Math.fround);
+    this._fetch();
+    this._materials();
+    for (const b of this.bodies) this._native(b);
+  }
+
+  _fetch() {
+    const r = this._n.buffers();   // ArrayBuffers over the C# arrays (no copies)
+    this._b = {state: new Float32Array(r.state), prev: new Float32Array(r.prev), io: new Float64Array(r.io), events: new Float32Array(r.events), meta: new Int32Array(r.meta)};
+    this._version = this._b.meta[0];
+  }
+  _buffers() { if (this._b.meta[0] !== this._version) this._fetch(); return this._b; }
+
+  // Material classes and the pair table (cannon-es rules): two materials that both have a value (>= 0) multiply it;
+  // otherwise the contact material of the two materials, else the world's default contact material.
+  _materials() {
+    if (!this._matDirty && !this._materialValuesChanged()) return;
+    this._matDirty = false;
+    const mats = [null];
+    const add = m => { if (m && !mats.includes(m)) mats.push(m); };
+    for (const b of this.bodies) { add(b.material); for (const s of b.shapes) add(s.material); }
+    const n = mats.length;
+    if (n > 63) unsupported('MATERIAL_COUNT', `${n - 1} materials in one world (at most 63)`);
+    for (const m of mats) if (m) { m._f = m.friction; m._r = m.restitution; }
+    for (const c of this.contactmaterials) { c._f = c.friction; c._r = c.restitution; }
+    const d = this.defaultContactMaterial; d._f = d.friction; d._r = d.restitution;
+    this._matList = mats;
+    this._classes = new Map(mats.map((m, i) => [m, i]));
+    const cmOf = (a, b) => (a && b && this.getContactMaterial(a, b)) || this.defaultContactMaterial;
+    const io = this._buffers().io.length >= 2 * n * n ? this._b.io : (this._n.reserve(2 * n * n), this._buffers().io);
+    const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+    for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) {
+      const ma = mats[a], mb = mats[b], cm = cmOf(ma, mb);
+      let f = cm.friction, r = cm.restitution;
+      if (ma && mb && ma.friction >= 0 && mb.friction >= 0) f = ma.friction * mb.friction;
+      if (ma && mb && ma.restitution >= 0 && mb.restitution >= 0) r = ma.restitution * mb.restitution;
+      io[a * n + b] = clamp(f, 0, 10); io[n * n + a * n + b] = clamp(r, 0, 1);
+    }
+    this._n.setPairs(n);
+    // bodies whose class is no longer theirs are added again
+    for (const b of this.bodies) if (b._slot >= 0 && b._class !== this._classOf(b)) this._reAdd(b);
+  }
+  // A material or contact material whose friction or restitution the page changed since the table was made.
+  _materialValuesChanged() {
+    for (const m of this._matList) if (m && (m.friction !== m._f || m.restitution !== m._r)) return true;
+    const cms = this.contactmaterials;
+    for (let i = 0; i < cms.length; i++) if (cms[i].friction !== cms[i]._f || cms[i].restitution !== cms[i]._r) return true;
+    const d = this.defaultContactMaterial;
+    return d.friction !== d._f || d.restitution !== d._r;
+  }
+  _classOf(b) { const m = (b.shapes[0] && b.shapes[0].material) || b.material; return this._classes.get(m) ?? 0; }
+
+  _check(b) {
+    if (b.isTrigger) unsupported('TRIGGER', 'isTrigger: SoftStep has no trigger bodies');
+    if (!b.collisionResponse) unsupported('COLLISION_RESPONSE', 'collisionResponse = false: SoftStep bodies always respond');
+    if (b.collisionFilterGroup !== 1 || b.collisionFilterMask !== -1)
+      unsupported('COLLISION_FILTER', `collisionFilterGroup/Mask (${b.collisionFilterGroup}/${b.collisionFilterMask}): SoftStep has no collision filters (rays take filters)`);
+    if (b.linearFactor.x !== 1 || b.linearFactor.y !== 1 || b.linearFactor.z !== 1) unsupported('LINEAR_FACTOR', 'linearFactor other than (1, 1, 1)');
+    const af = b.angularFactor;
+    if (!((af.x === 1 && af.y === 1 && af.z === 1) || (af.x === 0 && af.y === 0 && af.z === 0))) unsupported('ANGULAR_FACTOR', 'angularFactor other than (1, 1, 1) or (0, 0, 0) (= fixedRotation)');
+    if (b.shapes.length === 0) unsupported('NO_SHAPE', 'a body without a shape (add a Box, Sphere or Plane)');
+    const s = b.shapes[0];
+    if (s instanceof Plane && b.type !== Body.STATIC) unsupported('DYNAMIC_PLANE', 'a Plane on a body with mass (SoftStep planes are static)');
+  }
+
+  // Adds a body to the native world (io: see JsPhysicsWorld.Add).
+  _native(b) {
+    this._check(b);
+    if (b.type === Body.DYNAMIC && b.allowSleep === false && this.allowSleep) note('JS_PHYSICS_BODY_ALLOW_SLEEP', 'body.allowSleep = false: the body is woken every step (its island stays awake)');
+    const io = this._buffers().io, s = b.shapes[0], st = b.type === Body.STATIC;
+    const q = unitQ(b.quaternion);
+    io[0] = s instanceof Sphere ? 1 : s instanceof Plane ? 2 : 0;
+    io[1] = st ? 1 : b.type === Body.KINEMATIC ? 2 : 0;
+    io[2] = b.fixedRotation || (b.angularFactor.x === 0 && b.angularFactor.y === 0 && b.angularFactor.z === 0) ? 1 : 0;
+    if (s instanceof Sphere) { io[3] = s.radius; io[4] = 0; io[5] = 0; } else if (s instanceof Box) { io[3] = s.halfExtents.x; io[4] = s.halfExtents.y; io[5] = s.halfExtents.z; }
+    io[6] = b.mass; b._class = io[7] = this._classOf(b);
+    io[8] = b.position.x; io[9] = b.position.y; io[10] = b.position.z;
+    io[11] = q[0]; io[12] = q[1]; io[13] = q[2]; io[14] = q[3];
+    io[15] = b.velocity.x; io[16] = b.velocity.y; io[17] = b.velocity.z;
+    io[18] = b.angularVelocity.x; io[19] = b.angularVelocity.y; io[20] = b.angularVelocity.z;
+    const f = this._factors(b);
+    io[21] = f[0]; io[22] = f[1];
+    const slot = this._n.add();
+    b._slot = slot; this._slots[slot] = b;
+    b._sent = {type: b.type, mass: b.mass, fixed: io[2], shape: s, hx: io[3], hy: io[4], hz: io[5], ld: b.linearDamping, ad: b.angularDamping,
+      material: b.material, shapeMaterial: s.material, box: s instanceof Box, plane: s instanceof Plane};
+    this._read(b, this._buffers().state, slot * STRIDE);
+    if (b.type !== Body.STATIC || s instanceof Plane) b.previousPosition.copy(b.position);
+  }
+  _reAdd(b) {
+    if (!this._n || b._slot < 0) return;
+    this._n.remove(b._slot); this._slots[b._slot] = undefined; b._slot = -1;
+    this._native(b);
+  }
+  _wake(b) { if (this._n && b._slot >= 0) this._command(5, b._slot); }
+  // cannon-es damping: v *= (1 - damping)^dt per step (V8's Math.pow: the same on every machine with this engine)
+  _factors(b) { const dt = this._tickDt; return [Math.fround(Math.pow(1 - b.linearDamping, dt)), Math.fround(Math.pow(1 - b.angularDamping, dt))]; }
+
+  _command(op, slot, a0 = 0, a1 = 0, a2 = 0, a3 = 0, a4 = 0, a5 = 0, a6 = 0) {
+    const need = (this._commands + 1) * COMMAND_STRIDE;
+    if (this._buffers().io.length < need) this._n.reserve(need * 2);
+    const io = this._buffers().io, o = this._commands * COMMAND_STRIDE;
+    io[o] = op; io[o + 1] = slot; io[o + 2] = a0; io[o + 3] = a1; io[o + 4] = a2; io[o + 5] = a3; io[o + 6] = a4; io[o + 7] = a5; io[o + 8] = a6;
+    this._commands++;
+  }
+
+  // Before a tick: what the page changed since the last one (compared with the shared state) becomes commands.
+  _flush() {
+    const g = this.gravity;
+    if (Math.fround(g.x) !== this._gravity[0] || Math.fround(g.y) !== this._gravity[1] || Math.fround(g.z) !== this._gravity[2]) {
+      this._gravity = [Math.fround(g.x), Math.fround(g.y), Math.fround(g.z)];
+      this._n.setGravity(g.x, g.y, g.z);
+    }
+    if (this.allowSleep !== this._sleep) unsupported('ALLOW_SLEEP_CHANGE', 'world.allowSleep changed after the first step (set it before)');
+    this._materials();
+    // one pass over the bodies (at 10k bodies this loop is bound by memory: every field it reads is read once)
+    const bodies = this.bodies, sleep = this.allowSleep;
+    let st = this._buffers().state;
+    for (let i = 0; i < bodies.length; i++) {
+      if (this._b.meta[0] !== this._version) st = this._buffers().state;   // an add in this loop grew the buffers
+      const b = bodies[i], sent = b._sent;
+      if (b._slot < 0) { this._native(b); continue; }
+      const s0 = b.shapes[0];
+      if (b.material !== sent.material || (s0 && s0.material !== sent.shapeMaterial)) {
+        sent.material = b.material; sent.shapeMaterial = s0 && s0.material; this._matDirty = true;
+        this._materials();   // adds again the bodies whose material class changed (this one too)
+        if (b._sent !== sent) continue;
+      }
+      if (b.type !== sent.type || b.mass !== sent.mass || s0 !== sent.shape
+        || (sent.box ? s0.halfExtents.x !== sent.hx || s0.halfExtents.y !== sent.hy || s0.halfExtents.z !== sent.hz : s0.radius !== undefined && s0.radius !== sent.hx)) { this._reAdd(b); continue; }
+      const o = b._slot * STRIDE, p = b.position, q = b.quaternion;
+      const moved = p.x !== st[o] || p.y !== st[o + 1] || p.z !== st[o + 2] || q.x !== st[o + 3] || q.y !== st[o + 4] || q.z !== st[o + 5] || q.w !== st[o + 6];
+      if (b.type === Body.STATIC) {
+        if (moved) {
+          if (sent.plane) { this._reAdd(b); continue; }
+          const u = unitQ(q);
+          this._command(7, b._slot, p.x, p.y, p.z, u[0], u[1], u[2], u[3]);
+          this._resync.push(b);
+        }
+        continue;
+      }
+      if (moved) {
+        const u = unitQ(q);
+        this._command(1, b._slot, p.x, p.y, p.z, u[0], u[1], u[2], u[3]);
+        this._resync.push(b);
+      }
+      const v = b.velocity, w = b.angularVelocity;
+      if (v.x !== st[o + 7] || v.y !== st[o + 8] || v.z !== st[o + 9] || w.x !== st[o + 10] || w.y !== st[o + 11] || w.z !== st[o + 12]) {
+        this._command(2, b._slot, v.x, v.y, v.z, w.x, w.y, w.z);
+        this._resync.push(b);
+      }
+      if (b.type !== Body.DYNAMIC) continue;   // kinematic: pose and velocity only (no forces, damping or sleep)
+      const f = b.force, t = b.torque;
+      if (f.x !== 0 || f.y !== 0 || f.z !== 0 || t.x !== 0 || t.y !== 0 || t.z !== 0) this._command(3, b._slot, f.x, f.y, f.z, t.x, t.y, t.z);
+      if (b.linearDamping !== sent.ld || b.angularDamping !== sent.ad) {
+        sent.ld = b.linearDamping; sent.ad = b.angularDamping;
+        const damp = this._factors(b);
+        this._command(6, b._slot, damp[0], damp[1]);
+      }
+      if (sleep && b.allowSleep === false && st[o + 13] !== 0) this._command(5, b._slot);
+    }
+  }
+  _shapeChanged(b, sent) {
+    const s = b.shapes[0];
+    if (s instanceof Sphere) return s.radius !== sent.hx;
+    if (s instanceof Box) return s.halfExtents.x !== sent.hx || s.halfExtents.y !== sent.hy || s.halfExtents.z !== sent.hz;
+    return false;
+  }
+
+  _read(b, st, o) {
+    b.position.x = st[o]; b.position.y = st[o + 1]; b.position.z = st[o + 2];
+    b.quaternion.x = st[o + 3]; b.quaternion.y = st[o + 4]; b.quaternion.z = st[o + 5]; b.quaternion.w = st[o + 6];
+    b.velocity.x = st[o + 7]; b.velocity.y = st[o + 8]; b.velocity.z = st[o + 9];
+    b.angularVelocity.x = st[o + 10]; b.angularVelocity.y = st[o + 11]; b.angularVelocity.z = st[o + 12];
+  }
+
+  _internalStep(dt) {
+    this.dt = dt;
+    this.dispatchEvent(World_preStep);
+    for (const b of this.bodies) if (b.preStep) b.preStep.call(b);
+    this._flush();
+    const events = this._n.tick(this._commands);
+    this._commands = 0;
+    const B = this._buffers(), st = B.state, pv = B.prev;
+    // bodies the page moved or set: take the stored (float32, unit quaternion) values, so the next step sees no change
+    for (const b of this._resync) if (b._slot >= 0) this._read(b, st, b._slot * STRIDE);
+    this._resync.length = 0;
+    let active = false;
+    for (let i = 0; i < this.bodies.length; i++) {
+      const b = this.bodies[i];
+      if (b.type === Body.STATIC) continue;
+      const o = b._slot * STRIDE, asleep = st[o + 13] !== 0;
+      if (asleep && b.sleepState === Body.SLEEPING) continue;   // unchanged
+      b.previousPosition.x = pv[o]; b.previousPosition.y = pv[o + 1]; b.previousPosition.z = pv[o + 2];
+      b.previousQuaternion.x = pv[o + 3]; b.previousQuaternion.y = pv[o + 4]; b.previousQuaternion.z = pv[o + 5]; b.previousQuaternion.w = pv[o + 6];
+      this._read(b, st, o);
+      b.aabbNeedsUpdate = true;
+      if (!asleep) active = true;
+      if (asleep !== (b.sleepState === Body.SLEEPING)) {
+        b.sleepState = asleep ? Body.SLEEPING : Body.AWAKE;
+        b.dispatchEvent(asleep ? Body.sleepEvent : Body.wakeupEvent);
+      }
+    }
+    this.hasActiveBodies = active;
+    if (events) this._events(events);
+    this.stepnumber++;
+    this.clearForces();
+    this.dispatchEvent(World_postStep);
+    for (const b of this.bodies) if (b.postStep) b.postStep.call(b);
+  }
+
+  _events(count) {
+    const ev = this._buffers().events;
+    // objects only for what someone listens to (a settling stack has hundreds of begin / end events a tick)
+    const wb = this.hasAnyEventListener('beginContact'), wbs = this.hasAnyEventListener('beginShapeContact');
+    const we = this.hasAnyEventListener('endContact'), wes = this.hasAnyEventListener('endShapeContact');
+    for (let e = 0; e < count; e++) {
+      const o = e * EVENT_STRIDE;
+      const bi = this._slots[ev[o + 1]], bj = this._slots[ev[o + 2]];
+      if (!bi || !bj || bi.world !== this || bj.world !== this) continue;   // removed by an earlier handler
+      if (ev[o] === 1) {
+        const ci = bi.hasAnyEventListener('collide'), cj = bj.hasAnyEventListener('collide');
+        if (ci || cj) {
+          const c = new ContactEquation(bi, bj);
+          c.ni.set(ev[o + 3], ev[o + 4], ev[o + 5]);
+          c.ri.set(ev[o + 6] - bi.position.x, ev[o + 7] - bi.position.y, ev[o + 8] - bi.position.z);
+          c.rj.set(ev[o + 6] - bj.position.x, ev[o + 7] - bj.position.y, ev[o + 8] - bj.position.z);
+          c._impact = ev[o + 9];
+          if (ci) bi.dispatchEvent({type: 'collide', body: bj, contact: c});
+          if (cj) bj.dispatchEvent({type: 'collide', body: bi, contact: c});
+        }
+        if (wb) this.dispatchEvent({type: 'beginContact', bodyA: bi, bodyB: bj});
+        if (wbs) this.dispatchEvent({type: 'beginShapeContact', bodyA: bi, bodyB: bj, shapeA: bi.shapes[0], shapeB: bj.shapes[0]});
+      } else {
+        if (we) this.dispatchEvent({type: 'endContact', bodyA: bi, bodyB: bj});
+        if (wes) this.dispatchEvent({type: 'endShapeContact', bodyA: bi, bodyB: bj, shapeA: bi.shapes[0], shapeB: bj.shapes[0]});
+      }
+    }
+  }
+
+  // Rays: SoftStep tests every body and plane; the page's filters and modes are applied here.
+  _raycast(from, to, ray, mode, result, callback) {
+    this._ensure(this._tickDt || 1 / 60);
+    this._flushPoses();
+    const n = this._n.raycast(from.x, from.y, from.z, to.x, to.y, to.z);
+    const io = this._buffers().io;
+    const len = Math.sqrt((to.x - from.x) ** 2 + (to.y - from.y) ** 2 + (to.z - from.z) ** 2);
+    let hit = false;
+    result.reset();
+    for (let i = 0; i < n; i++) {
+      const b = this._slots[io[i * 5]];
+      if (!b) continue;
+      if (ray.checkCollisionResponse && !b.collisionResponse) continue;
+      if ((ray.collisionFilterGroup & b.collisionFilterMask) === 0 || (b.collisionFilterGroup & ray.collisionFilterMask) === 0) continue;
+      const f = io[i * 5 + 1];
+      const point = new Vec3(from.x + (to.x - from.x) * f, from.y + (to.y - from.y) * f, from.z + (to.z - from.z) * f);
+      const normal = new Vec3(io[i * 5 + 2], io[i * 5 + 3], io[i * 5 + 4]);
+      result.set(from, to, normal, point, b.shapes[0], b, f * len);
+      result.hasHit = true;
+      hit = true;
+      if (mode === Ray.ALL) { callback(result); if (result.shouldStop) break; result.hasHit = false; continue; }
+      break;   // nearest first: CLOSEST and ANY take the first that passes the filters
+    }
+    if (mode === Ray.ALL && hit) result.hasHit = true;
+    return hit;
+  }
+  // Poses the page set since the last step reach SoftStep before a ray (without stepping).
+  _flushPoses() {
+    if (!this._n) return;
+    for (const b of this.bodies) {
+      if (b._slot < 0) continue;
+      const st = this._b.state, o = b._slot * STRIDE, p = b.position, q = b.quaternion;
+      if (p.x !== st[o] || p.y !== st[o + 1] || p.z !== st[o + 2] || q.x !== st[o + 3] || q.y !== st[o + 4] || q.z !== st[o + 5] || q.w !== st[o + 6]) {
+        const u = unitQ(q);
+        if (b.shapes[0] instanceof Plane) { this._reAdd(b); continue; }
+        this._commands = 0;
+        this._command(b.type === Body.STATIC ? 7 : 1, b._slot, p.x, p.y, p.z, u[0], u[1], u[2], u[3]);
+        this._n.apply(1);
+        this._commands = 0;
+        this._read(b, this._buffers().state, o);
+      }
+    }
+  }
+}
+const World_preStep = {type: 'preStep'};
+const World_postStep = {type: 'postStep'};
+
+// Not in cannon-es: what the engine knows about a world (state hash of all bodies, SoftStep time per tick, threads).
+export function engineInfo(world) {
+  if (!world._n) return {ticks: 0};
+  return {hash: world._n.hash(), stepMs: world._n.stepMs(), threads: native.threads, describe: JSON.parse(world._n.describe())};
+}

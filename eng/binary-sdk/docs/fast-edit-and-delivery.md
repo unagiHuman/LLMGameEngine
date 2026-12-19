@@ -78,7 +78,7 @@ For newly generated skeletons, `frameStats` in the update result reports the mos
 
 ### Window size and render resolution
 
-Windows skeleton products accept `--width` and `--height`. The product and development session follow the client size when the window is resized, maximized or restored. Read the output pixels from `SceneDraw.Width` and `SceneDraw.Height`, and use `SceneDraw.Aspect` to build the camera projection.
+Windows skeleton products accept `--width` and `--height`. The product and development session follow the client size when the window is resized, maximized or restored. Read the output pixels from `SceneDraw.Width` and `SceneDraw.Height`, and use `SceneDraw.Aspect` to build the camera projection. A game-three product started without a size, capture, replay or stats is per-monitor DPI aware: its window keeps its on-screen size on a scaled display (1920 × 1080 CSS pixels are 2400 × 1350 device pixels at 125 %) and the output follows `renderer.setSize × setPixelRatio` (see `threejs-differences.md`). Other skeleton games stay DPI unaware, where Windows stretches the window on a scaled display.
 
 In a foreground GPU1 session, `{"command":"render-resolution","width":2560,"height":1440}` requests an output size independently of the client area. `capture-window` captures those output pixels. `resize` changes the client area and resumes following its size. `AuthorRenderScale` controls the internal size independently of the output.
 

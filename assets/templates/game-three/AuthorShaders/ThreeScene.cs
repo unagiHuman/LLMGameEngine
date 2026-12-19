@@ -9,6 +9,8 @@ public sealed class ThreeScene : THREE.IScene
     public static THREE.WebGLRenderer Create()
     {
         var renderer = new THREE.WebGLRenderer(new() { antialias = true });
+        renderer.setPixelRatio(window.devicePixelRatio);
+        renderer.setSize(window.innerWidth, window.innerHeight);
         var scene = new THREE.Scene { background = new THREE.Color(0xbbd7e9) };
         var camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, .1, 100);
         camera.position.set(4, 3, 6);
@@ -45,6 +47,7 @@ public sealed class ThreeScene : THREE.IScene
         {
             camera.aspect = window.innerWidth / window.innerHeight;
             camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
         });
         renderer.setAnimationLoop(ms =>
         {

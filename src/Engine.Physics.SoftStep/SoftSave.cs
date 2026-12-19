@@ -29,6 +29,8 @@ public sealed partial class SoftWorld
     /// <summary>Saves the accepted state. Saving does not change the world.</summary>
     public byte[] Save()
     {
+        if (pairFriction is not null)
+            throw new SoftPhysicsException("SOFT_SAVE_PAIR_MATERIALS", "a world with a pair material table (SetPairMaterials) is not saved.");
         var b = bodies;
         var c = contacts;
         int points = c.TotalPoints();
@@ -135,7 +137,7 @@ public sealed partial class SoftWorld
             if (b.Asleep[i] > 1 || b.Quiet[i] < 0 || (b.Asleep[i] != 0) != (b.Island[i] != 0) || (b.Static[i] != 0 && b.Asleep[i] != 0)
                 || (b.Asleep[i] != 0 && !settings.SleepEnabled))
                 throw new SoftPhysicsException("SOFT_SAVE_INVALID", $"body record {i} has an invalid sleep state.");
-            if (b.Kind[i] > 1 || b.Static[i] > 1 || b.Id[i] == 0) throw new SoftPhysicsException("SOFT_SAVE_INVALID", $"body record {i} is damaged.");
+            if (b.Kind[i] > 1 || b.Static[i] > 2 || b.Id[i] == 0) throw new SoftPhysicsException("SOFT_SAVE_INVALID", $"body record {i} is damaged.");
             for (int col = 0; col < SoftBodyColumns.FloatColumns; col++)
                 if (!SoftMath.IsFinite(b.F[col][i])) throw new SoftPhysicsException("SOFT_SAVE_INVALID", $"body {b.Id[i]} has a non-finite value.");
         }

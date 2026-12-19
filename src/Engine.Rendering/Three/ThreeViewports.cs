@@ -33,10 +33,13 @@ public static partial class THREE
         private (double X, double Y, double Width, double Height)? viewportRect, scissorRect;
         private bool scissorTest;
 
-        /// <summary>x, y are the bottom-left corner in pixels (WebGL convention).</summary>
-        public void setViewport(double x, double y, double width, double height) => viewportRect = Rect(x, y, width, height, "setViewport");
+        /// <summary>x, y are the bottom-left corner in CSS pixels (WebGL convention); the drawing buffer rectangle is
+        /// these times getPixelRatio() (Three.js). An ArrayCamera's sub camera viewports are drawing buffer pixels.</summary>
+        public void setViewport(double x, double y, double width, double height)
+            => viewportRect = Rect(x * pixelRatio, y * pixelRatio, width * pixelRatio, height * pixelRatio, "setViewport");
         public void setViewport(Vector4 rect) => setViewport(rect.x, rect.y, rect.z, rect.w);
-        public void setScissor(double x, double y, double width, double height) => scissorRect = Rect(x, y, width, height, "setScissor");
+        public void setScissor(double x, double y, double width, double height)
+            => scissorRect = Rect(x * pixelRatio, y * pixelRatio, width * pixelRatio, height * pixelRatio, "setScissor");
         public void setScissor(Vector4 rect) => setScissor(rect.x, rect.y, rect.z, rect.w);
         public void setScissorTest(bool enable) => scissorTest = enable;
         public bool getScissorTest() => scissorTest;
@@ -44,13 +47,13 @@ public static partial class THREE
         public Vector4 getViewport(Vector4 target)
         {
             var (x, y, w, h) = viewportRect ?? (0, 0, viewport.innerWidth, viewport.innerHeight);
-            return target.set(x, y, w, h);
+            return target.set(x / pixelRatio, y / pixelRatio, w / pixelRatio, h / pixelRatio);
         }
 
         public Vector4 getScissor(Vector4 target)
         {
             var (x, y, w, h) = scissorRect ?? (0, 0, viewport.innerWidth, viewport.innerHeight);
-            return target.set(x, y, w, h);
+            return target.set(x / pixelRatio, y / pixelRatio, w / pixelRatio, h / pixelRatio);
         }
 
         public void render(Scene scene, ArrayCamera camera)
@@ -66,8 +69,8 @@ public static partial class THREE
                 {
                     var rect = sub.viewport ?? throw new RenderContractException("THREE_ARRAY_CAMERA",
                         "Each ArrayCamera sub camera needs camera.viewport = new THREE.Vector4(x, y, width, height).");
-                    setViewport(rect);
-                    setScissor(rect);
+                    viewportRect = Rect(rect.x, rect.y, rect.z, rect.w, "setViewport"); // drawing buffer pixels (Three.js)
+                    scissorRect = Rect(rect.x, rect.y, rect.z, rect.w, "setScissor");
                     render(scene, sub);
                 }
             }

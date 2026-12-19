@@ -176,6 +176,30 @@ unsafe sealed partial class Executor : IDisposable {
                     Upload(Bound(t), level, x, y, layer, tw, th, td, fmt, type, data);
                     break;
                 }
+                // J23: compressed (BC) data, as uploaded: no conversion, no flip (WebGL ignores UNPACK_FLIP_Y for compressed data).
+                case Op.COMPRESSED_TEX_IMAGE: {
+                    int t = w[i++], level = w[i++], ifmt = w[i++], tw = w[i++], th = w[i++], td = w[i++];
+                    var data = Payload(w, ref i, ext);
+                    var tex = Bound(t);
+                    bool face = t >= 0x8515 && t <= 0x851A;
+                    int layer = face ? t - 0x8515 : 0;
+                    if (level == 0) {
+                        int dt = face ? 0x8513 : t;
+                        uint lv = dt == 0x806F || dt == 0x8C1A ? 1u : (uint)(BitOperations_Log2(Math.Max(tw, th)) + 1);
+                        bool same = tex.Img.Handle != 0 && tex.W == tw && tex.H == th && tex.Fmt == MapFormat(ifmt, 0, 0).vk && tex.Target == dt &&
+                                    (dt == 0x0DE1 || dt == 0x8513 || tex.D == td || tex.Layers == td);
+                        if (!same) Define(tex, dt, ifmt, 0, 0, (uint)tw, (uint)th, (uint)td, lv);
+                    }
+                    UploadCompressed(tex, level, 0, 0, layer, tw, th, td, data);
+                    break;
+                }
+                case Op.COMPRESSED_TEX_SUB_IMAGE: {
+                    int t = w[i++], level = w[i++], x = w[i++], y = w[i++], z = w[i++], tw = w[i++], th = w[i++], td = w[i++]; i++; // format
+                    var data = Payload(w, ref i, ext);
+                    int layer = t >= 0x8515 && t <= 0x851A ? t - 0x8515 : z;
+                    UploadCompressed(Bound(t), level, x, y, layer, tw, th, td, data);
+                    break;
+                }
                 case Op.GENERATE_MIPMAP: GenerateMipmap(Bound(w[i++])); break;
                 case Op.CREATE_FRAMEBUFFER: fbos[w[i++]] = new Fbo(); break;
                 case Op.DELETE_FRAMEBUFFER: fbos.Remove(w[i++]); break;
@@ -462,10 +486,34 @@ unsafe sealed partial class Executor : IDisposable {
             case 0x8CAD: return (Format.D32SfloatS8Uint, 8, 8, 5);
             case 0x1908: if (type == 0x1401) return (Format.R8G8B8A8Unorm, 4, 4, 0); if (type == 0x1406) return (Format.R32G32B32A32Sfloat, 16, 16, 0); if (type == 0x140B) return (Format.R16G16B16A16Sfloat, 8, 8, 0); break;
             case 0x1907: if (type == 0x1401) return (Format.R8G8B8A8Unorm, 3, 4, 1); break;
+            // J23: BC (WEBGL_compressed_texture_s3tc / _s3tc_srgb, EXT_texture_compression_bptc / _rgtc): kind 6, block data.
+            case 0x83F0: return (Format.BC1RgbUnormBlock, 0, 0, 6);
+            case 0x83F1: return (Format.BC1RgbaUnormBlock, 0, 0, 6);
+            case 0x83F2: return (Format.BC2UnormBlock, 0, 0, 6);
+            case 0x83F3: return (Format.BC3UnormBlock, 0, 0, 6);
+            case 0x8C4C: return (Format.BC1RgbSrgbBlock, 0, 0, 6);
+            case 0x8C4D: return (Format.BC1RgbaSrgbBlock, 0, 0, 6);
+            case 0x8C4E: return (Format.BC2SrgbBlock, 0, 0, 6);
+            case 0x8C4F: return (Format.BC3SrgbBlock, 0, 0, 6);
+            case 0x8E8C: return (Format.BC7UnormBlock, 0, 0, 6);
+            case 0x8E8D: return (Format.BC7SrgbBlock, 0, 0, 6);
+            case 0x8E8E: return (Format.BC6HSfloatBlock, 0, 0, 6);
+            case 0x8E8F: return (Format.BC6HUfloatBlock, 0, 0, 6);
+            case 0x8DBB: return (Format.BC4UnormBlock, 0, 0, 6);
+            case 0x8DBC: return (Format.BC4SNormBlock, 0, 0, 6);
+            case 0x8DBD: return (Format.BC5UnormBlock, 0, 0, 6);
+            case 0x8DBE: return (Format.BC5SNormBlock, 0, 0, 6);
             case 0x1902: return type == 0x1406 ? (Format.D32Sfloat, 4, 4, 5) : type == 0x1403 ? (Format.D16Unorm, 2, 2, 5) : (Format.X8D24UnormPack32, 4, 4, 5);
         }
         throw new Exception($"texture format 0x{ifmt:X}/0x{fmt:X}/0x{type:X} not supported in J2");
     }
+    // J23: bytes per 4x4 block of a BC format (0: not block compressed).
+    internal static int BlockBytes(Format f) => f switch {
+        Format.BC1RgbUnormBlock or Format.BC1RgbaUnormBlock or Format.BC1RgbSrgbBlock or Format.BC1RgbaSrgbBlock or Format.BC4UnormBlock or Format.BC4SNormBlock => 8,
+        Format.BC2UnormBlock or Format.BC2SrgbBlock or Format.BC3UnormBlock or Format.BC3SrgbBlock or Format.BC5UnormBlock or Format.BC5SNormBlock
+            or Format.BC6HUfloatBlock or Format.BC6HSfloatBlock or Format.BC7UnormBlock or Format.BC7SrgbBlock => 16,
+        _ => 0,
+    };
     static bool IsDepth(Format f) => f is Format.D16Unorm or Format.X8D24UnormPack32 or Format.D32Sfloat or Format.D24UnormS8Uint or Format.D32SfloatS8Uint;
     static bool HasStencil(Format f) => f is Format.D24UnormS8Uint or Format.D32SfloatS8Uint;
     FormatFeatureFlags Features(Format f) {
@@ -513,6 +561,7 @@ unsafe sealed partial class Executor : IDisposable {
             SrcQueueFamilyIndex = Vk.QueueFamilyIgnored, DstQueueFamilyIndex = Vk.QueueFamilyIgnored, DstAccessMask = AccessFlags.TransferWriteBit };
         vk.CmdPipelineBarrier(g.Cmd, PipelineStageFlags.TopOfPipeBit, PipelineStageFlags.TransferBit, 0, 0, null, 0, null, 1, &ib);
         if (depth) { var c = new ClearDepthStencilValue(clearDepthTo, 0); vk.CmdClearDepthStencilImage(g.Cmd, img, ImageLayout.General, &c, 1, &range); }
+        else if (BlockBytes(vf) != 0) { } // a compressed image cannot be cleared; its levels come from compressedTex*Image
         else { var c = new ClearColorValue(0, 0, 0, 0); vk.CmdClearColorImage(g.Cmd, img, ImageLayout.General, &c, 1, &range); }
         needBarrier = true;
         return new GlTexture { Img = img, Mem = mem, View = view, Fmt = vf, W = w, H = h, D = is3d ? d : 1, Layers = layers, Levels = levels, ViewType = vt, Depth = depth, Stencil = HasStencil(vf), Target = target, Samples = samples };
@@ -562,6 +611,24 @@ unsafe sealed partial class Executor : IDisposable {
         vk.CmdCopyBufferToImage(g.Cmd, g.Staging.Buffer, t.Img, ImageLayout.General, 1, &region);
         needBarrier = true; Uploads++; UploadBytes += (long)n;
     }
+    // J23: block data of a BC texture level (or a region of whole blocks; a region may end at the level's edge).
+    void UploadCompressed(GlTexture t, int level, int x, int y, int layer, int w, int h, int d, ReadOnlySpan<byte> data) {
+        if (w == 0 || h == 0) return;
+        if (t.Img.Handle == 0) throw new Exception("compressed upload to undefined texture");
+        int bb = BlockBytes(t.Fmt);
+        if (bb == 0) { Unsupported.Add("compressedTex*Image into a " + t.Fmt + " texture"); return; }
+        long need = (long)((w + 3) / 4) * ((h + 3) / 4) * bb * d;
+        if (data.Length < need) { Unsupported.Add($"compressedTex*Image: {data.Length} bytes for {w}x{h}x{d} {t.Fmt} ({need} needed)"); return; }
+        BeforeTransfer(); Mark("upload compressed");
+        ulong off = Stage((ulong)need, out var p);
+        data[..(int)need].CopyTo(new Span<byte>(p, (int)need));
+        var region = new BufferImageCopy {
+            BufferOffset = off, ImageSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, (uint)level, (uint)(t.ViewType == ImageViewType.Type3D ? 0 : layer), (uint)(t.ViewType == ImageViewType.Type2DArray ? d : 1)),
+            ImageOffset = new Offset3D(x, y, t.ViewType == ImageViewType.Type3D ? layer : 0), ImageExtent = new Extent3D((uint)w, (uint)h, (uint)(t.ViewType == ImageViewType.Type3D ? d : 1))
+        };
+        vk.CmdCopyBufferToImage(g.Cmd, g.Staging.Buffer, t.Img, ImageLayout.General, 1, &region);
+        needBarrier = true; Uploads++; UploadBytes += need;
+    }
     static int FormatOfTexture(GlTexture t, int fmt, int type) => t.Fmt switch {
         Format.R8G8B8A8Unorm => fmt == 0x1907 ? 0x8051 : 0x8058,
         Format.R8G8B8A8Srgb => fmt == 0x1907 ? 0x8C41 : 0x8C43,
@@ -574,6 +641,7 @@ unsafe sealed partial class Executor : IDisposable {
     };
     void GenerateMipmap(GlTexture t) {
         if (t.Levels <= 1) return;
+        if (BlockBytes(t.Fmt) != 0) { Unsupported.Add("generateMipmap of a compressed texture (INVALID_OPERATION in WebGL)"); return; }
         BeforeTransfer();
         if (g.Timing) Mark($"mipmap {t.W}x{t.H} {t.Fmt} {t.Levels} levels");
         for (uint l = 1; l < t.Levels; l++) {

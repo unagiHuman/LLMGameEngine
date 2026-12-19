@@ -308,6 +308,8 @@ public sealed partial class SoftWorld
             sc.I11[i] = inv.M11; sc.I12[i] = inv.M12; sc.I22[i] = inv.M22;
             sc.Dx[i] = 0f; sc.Dy[i] = 0f; sc.Dz[i] = 0f;
             sc.Frozen[i] = (byte)(b.Static[i] | b.Asleep[i]);
+            sc.Kin[i] = b.Static[i] == 2 && (f[SoftBodyColumns.Vx][i] != 0f || f[SoftBodyColumns.Vy][i] != 0f || f[SoftBodyColumns.Vz][i] != 0f
+                || f[SoftBodyColumns.Wx][i] != 0f || f[SoftBodyColumns.Wy][i] != 0f || f[SoftBodyColumns.Wz][i] != 0f) ? (byte)1 : (byte)0;
             ref SoftSolverBody body = ref solverBodies[i];
             body.InvMass = f[SoftBodyColumns.InvMass][i];
             body.I00 = inv.M00; body.I01 = inv.M01; body.I02 = inv.M02; body.I11 = inv.M11; body.I12 = inv.M12; body.I22 = inv.M22;
@@ -362,11 +364,11 @@ public sealed partial class SoftWorld
         float spec = settings.SpeculativeDistance, margin = settings.AabbMargin;
         float[] minX = f[SoftBodyColumns.FatMinX], minY = f[SoftBodyColumns.FatMinY], minZ = f[SoftBodyColumns.FatMinZ];
         float[] maxX = f[SoftBodyColumns.FatMaxX], maxY = f[SoftBodyColumns.FatMaxY], maxZ = f[SoftBodyColumns.FatMaxZ];
-        byte[] frozen = scratch.Frozen;
+        byte[] frozen = scratch.Frozen, kin = scratch.Kin;
         int refits = 0;
         for (int i = start; i < end; i++)
         {
-            if (frozen[i] != 0) continue;   // static or asleep: the fat box stays
+            if (frozen[i] != 0 && kin[i] == 0) continue;   // static or asleep: the fat box stays
             TightBox(b, i, scratch.Shape[i].Rotation, out SoftVector3 lo, out SoftVector3 hi);
             float wx = f[SoftBodyColumns.Wx][i], wy = f[SoftBodyColumns.Wy][i], wz = f[SoftBodyColumns.Wz][i];
             float grow = spec + SoftMath.Sqrt(wx * wx + wy * wy + wz * wz) * scratch.Radius[i] * dt;
@@ -411,7 +413,7 @@ public sealed partial class SoftWorld
         var f = b.F;
         float[] minX = f[SoftBodyColumns.FatMinX], minY = f[SoftBodyColumns.FatMinY], minZ = f[SoftBodyColumns.FatMinZ];
         float[] maxX = f[SoftBodyColumns.FatMaxX], maxY = f[SoftBodyColumns.FatMaxY], maxZ = f[SoftBodyColumns.FatMaxZ];
-        byte[] frozen = scratch.Frozen;
+        byte[] frozen = scratch.Frozen, kin = scratch.Kin, asleep = b.Asleep;
         uint[] ids = b.Id;
         for (int oi = start; oi < end; oi++)
         {
@@ -422,7 +424,7 @@ public sealed partial class SoftWorld
             {
                 int j = order[oj];
                 if (minX[j] > xi) break;
-                if (si && frozen[j] != 0) continue;   // static/asleep pairs: carried below
+                if (si && frozen[j] != 0 && ((kin[i] & asleep[j]) | (kin[j] & asleep[i])) == 0) continue;   // static/asleep pairs: carried below (a moving kinematic body meets sleeping ones)
                 if (minY[j] > maxY[i] || minY[i] > maxY[j] || minZ[j] > maxZ[i] || minZ[i] > maxZ[j]) continue;
                 int lowA = ids[i] < ids[j] ? i : j, highB = ids[i] < ids[j] ? j : i;
                 list.Add(((ulong)ids[lowA] << 32) | ids[highB], lowA, highB, -1);
@@ -462,7 +464,7 @@ public sealed partial class SoftWorld
     private void CarriedBlock(int n, int block)
     {
         var old = contacts;
-        byte[] frozen = scratch.Frozen;
+        byte[] frozen = scratch.Frozen, kin = scratch.Kin, asleep = tickBodies.Asleep;
         int s = block * CarriedBlock_, e = Math2.Min(s + CarriedBlock_, old.Count);
         for (int r = s; r < e; r++)
         {
@@ -470,7 +472,7 @@ public sealed partial class SoftWorld
             uint high = (uint)(key >> 32), low = (uint)key;
             int plane = PlaneIndex(high);
             int ib = Find(low), ia = plane >= 0 ? n : Find(high);
-            bool carried = ia >= 0 && ib >= 0 && frozen[ia] != 0 && frozen[ib] != 0;
+            bool carried = ia >= 0 && ib >= 0 && frozen[ia] != 0 && frozen[ib] != 0 && ((kin[ia] & asleep[ib]) | (kin[ib] & asleep[ia])) == 0;
             carriedA[r] = carried ? ia : -1;
             carriedB[r] = ib;
             carriedPlane[r] = plane;
@@ -614,7 +616,8 @@ public sealed partial class SoftWorld
         ref SoftSolverManifold sm = ref manifolds[k];
         next.Keys[k] = key;
         pairWake[k] = 0;
-        if (frozen[ia] != 0 && frozen[ib] != 0)
+        byte[] kin = scratch.Kin;
+        if (frozen[ia] != 0 && frozen[ib] != 0 && ((kin[ia] & asleep[ib]) | (kin[ib] & asleep[ia])) == 0)
         {
             // Both asleep or static: keep the remembered points as they are.
             int keep = previous >= 0 ? old.PointCount[previous] : 0;
@@ -741,6 +744,13 @@ public sealed partial class SoftWorld
             restitution = SoftMath.Max(f[SoftBodyColumns.Restitution][ia], f[SoftBodyColumns.Restitution][ib]);
             rolling = SoftMath.Max(f[SoftBodyColumns.RollingResistance][ia], f[SoftBodyColumns.RollingResistance][ib]);
         }
+        if (pairFriction is { } pf)
+        {
+            // J24: the pair table replaces the combined friction and restitution (classes are fixed during the tick).
+            int e = (plane >= 0 ? planes[plane].MaterialClass : bodies.Material[ia]) * PairClasses + bodies.Material[ib];
+            friction = pf[e];
+            restitution = pairRestitution![e];
+        }
         ref SoftSolverManifold sm = ref manifolds[k];
         sm.A = ia; sm.B = ib; sm.First = k * 4; sm.Count = m.Count; sm.Pair = k;
         pairActive[k] = 1;
@@ -795,7 +805,7 @@ public sealed partial class SoftWorld
         var sc = scratch;
         for (int i = start; i < end; i++)
         {
-            if (b.Static[i] != 0) continue;
+            if (b.Static[i] != 0 && sc.Kin[i] == 0) continue;
             ref SoftShapeInfo s = ref sc.Shape[i];
             s.Center = new(f[SoftBodyColumns.Px][i], f[SoftBodyColumns.Py][i], f[SoftBodyColumns.Pz][i]);
             s.Rotation = new SoftMatrix3(sc.R00[i], sc.R01[i], sc.R02[i], sc.R10[i], sc.R11[i], sc.R12[i], sc.R20[i], sc.R21[i], sc.R22[i]);

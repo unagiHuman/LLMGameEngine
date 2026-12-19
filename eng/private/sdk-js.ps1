@@ -116,10 +116,22 @@ function Write-SdkJsProps {
   <ItemGroup Condition="'$(_EngineJsOffload)' == 'true'">
     <Reference Include="Engine.Js.Offload"><HintPath>$(_EngineJsOffloadLib)Engine.Js.Offload.dll</HintPath><Private>true</Private></Reference>
     <Reference Include="Engine.Simulation.Fast" Condition="'$(_EngineJsEcsFast)' != 'true'"><HintPath>$(_EngineJsOffloadLib)Engine.Simulation.Fast.dll</HintPath><Private>true</Private></Reference>
-    <Reference Include="Engine.Numerics.Deterministic" Condition="'$(_EngineJsEcsFast)' != 'true'"><HintPath>$(_EngineJsOffloadLib)Engine.Numerics.Deterministic.dll</HintPath><Private>true</Private></Reference>
+    <Reference Include="Engine.Numerics.Deterministic" Condition="'$(_EngineJsEcsFast)' != 'true' and '$(EnginePhysics)' == 'false'"><HintPath>$(_EngineJsOffloadLib)Engine.Numerics.Deterministic.dll</HintPath><Private>true</Private></Reference>
     <None Remove="offload/offload.json" />
     <Content Include="offload/offload.json" Condition="Exists('$(MSBuildProjectDirectory)/offload/offload.json')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <!-- J24: the cannon-es shaped physics (import 'cannon-es' or 'engine/physics' in a page; docs/js-backend.md): Engine.Js.Physics
+       on SoftStep, enabled by build/JsPhysics.g.cs (ecs-fast.props then leaves out its own SoftStep references). Every JS game has it; a page that never imports it is unchanged.
+       <EnginePhysics>false</EnginePhysics> leaves it out. -->
+  <ItemGroup Condition="'$(EnginePhysics)' != 'false'">
+    <Reference Include="Engine.Js.Physics"><HintPath>$(_EngineJsOffloadLib)Engine.Js.Physics.dll</HintPath><Private>true</Private></Reference>
+    <Reference Include="Engine.Physics.SoftStep"><HintPath>$(_EngineJsOffloadLib)Engine.Physics.SoftStep.dll</HintPath><Private>true</Private></Reference>
+    <Reference Include="Engine.Numerics.Deterministic"><HintPath>$(_EngineJsOffloadLib)Engine.Numerics.Deterministic.dll</HintPath><Private>true</Private></Reference>
+  </ItemGroup>
+  <!-- Added when compiling (game projects remove the SDK's .cs files from their items). -->
+  <Target Name="_EngineJsPhysicsRegistration" BeforeTargets="CoreCompile" Condition="'$(EnginePhysics)' != 'false'">
+    <ItemGroup><Compile Include="$(EngineBinarySdkRoot)build/JsPhysics.g.cs" /></ItemGroup>
+  </Target>
 </Project>
 '@)
     Write-SdkText 'build/js.props' $b.ToString()

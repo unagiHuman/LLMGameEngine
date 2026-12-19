@@ -41,6 +41,15 @@ public interface ISkeletonThreeAssets
     void SetThreeDeviceCapabilities(RenderDeviceCapabilities capabilities) { }
 }
 
+/// <summary>J10: opt in to device pixels. A product started without a size, capture, replay or stats makes its window
+/// per-monitor DPI aware, gives the rules the window's CSS size (device pixels / devicePixelRatio) and devicePixelRatio
+/// before each frame, and draws at the returned drawing buffer size (null: before the scene exists); the presenter scales it
+/// into the window. Captures and development sessions keep devicePixelRatio 1 and the window's pixels.</summary>
+public interface ISkeletonDevicePixels
+{
+    (int Width, int Height)? FollowWindowPixels(double cssWidth, double cssHeight, double devicePixelRatio);
+}
+
 /// <summary>Opt in to named product views and, if needed, a separate scene clock for captures.</summary>
 public interface ISkeletonProductOptions
 {
@@ -419,6 +428,11 @@ public sealed class GameShell : IDisposable
     internal string? ThreeDirectOutput => renderer?.ThreeDirectOutput ??
         (PresentationInput as ISkeletonThreeAssets)?.ThreeDirectOutput;
 
+#if !SKELETON_DEV
+    internal static bool UsesDevicePixels => typeof(ISkeletonDevicePixels).IsAssignableFrom(typeof(GameRules));
+    internal (int Width, int Height)? FollowWindowPixels(double cssWidth, double cssHeight, double devicePixelRatio)
+        => ((object)Rules as ISkeletonDevicePixels)?.FollowWindowPixels(cssWidth, cssHeight, devicePixelRatio);
+#endif
     internal ISkeletonPresentationInput? PresentationInput =>
 #if SKELETON_DEV
         Rules.RetainedScene as ISkeletonPresentationInput;

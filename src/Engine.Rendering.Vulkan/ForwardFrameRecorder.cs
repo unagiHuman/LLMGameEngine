@@ -69,6 +69,8 @@ public sealed unsafe partial class ForwardRenderer
     internal Device RecorderDevice => _device;
     internal PhysicalDevice RecorderPhysicalDevice => _physical;
     internal Instance RecorderInstance => _instance;
+    /// <summary>J23: the device's BC texture formats are enabled (textureCompressionBC).</summary>
+    internal bool RecorderBlockCompression => _blockCompressionEnabled;
     internal bool RecorderPushDescriptorCore => _recorderPushDescriptorCore;
     internal PipelineCache RecorderPipelineCache => _driverPipelineCache;
     internal object RecorderPipelineCacheAccess => _driverPipelineCacheAccess;
