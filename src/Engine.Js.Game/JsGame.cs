@@ -505,11 +505,15 @@ internal sealed class JsGameHost : IDisposable
         double last = 0, statsEnd = args.Stats != null ? args.Seconds * 1000 : double.PositiveInfinity;
         int frame = 0;
         bool overlap = options.Step != null;
+        bool pageFocused = true;
         while (window.IsOpen)
         {
             window.PumpEvents();
             if (!window.IsOpen) break;
             while (input.TryDequeue(out var a)) Guard(a);
+            // J9b: the window's focus as the page's window focus/blur and document.hasFocus() (shown windows only: a hidden
+            // capture or self-test window never has the OS focus, and the page keeps hasFocus() true like a headless browser).
+            if (!(args.Deterministic || args.Hidden) && window.Focused != pageFocused) { pageFocused = window.Focused; Guard(() => js.Focus(pageFocused)); }
             if (window.SizeRevision != sizeRevision)
             {
                 sizeRevision = window.SizeRevision;

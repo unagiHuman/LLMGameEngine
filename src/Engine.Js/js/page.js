@@ -5,6 +5,7 @@
 // listed in spec/js-backend-browser-surface-v1.md ("黙って違う所").
 import {Target} from './dom.js';
 import {Context2D} from './canvas2d.js';
+import {installResources, resource, decodeImage} from './resources.js';
 
 const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
 const RAW = new Set(['script', 'style', 'textarea', 'title']);
@@ -71,6 +72,7 @@ export class Element extends Target {
   get parentElement() { return this.parentNode instanceof Element ? this.parentNode : null; }
   get isConnected() { let n = this; while (n.parentNode) n = n.parentNode; return n === this.ownerDocument; }
   getRootNode() { let n = this; while (n.parentNode) n = n.parentNode; return n; }
+  contains(n) { for (; n; n = n.parentNode) if (n === this) return true; return false; }
   append(...nodes) { for (const n of nodes) this.appendChild(typeof n === 'string' ? new Text(n) : n); }
   appendChild(n) { if (n.parentNode) n.parentNode.removeChild(n); n.parentNode = this; this.childNodes.push(n); return n; }
   insertBefore(n, ref) { if (!ref) return this.appendChild(n); if (n.parentNode) n.parentNode.removeChild(n); n.parentNode = this; this.childNodes.splice(this.childNodes.indexOf(ref), 0, n); return n; }
@@ -163,7 +165,7 @@ export class Canvas extends Element {
 }
 // <img>: src is read and decoded off the current call (the engine's WIC decoder, js/../JsWebGl2Host decodeImage), then
 // 'load' (or 'error') fires as in a browser. As a texImage2D source it gives RGBA8, not premultiplied, top row first, like
-// a canvas; UNPACK_FLIP_Y / UNPACK_PREMULTIPLY_ALPHA then apply as to array data. file: and data: URLs only (J16c).
+// a canvas; UNPACK_FLIP_Y / UNPACK_PREMULTIPLY_ALPHA then apply as to array data.
 class ImageElement extends Element {
   constructor(doc, tag) { super(doc, tag); this._src = ''; this._data = null; this._w = 0; this._h = 0; this._done = true; this._gen = 0; this.crossOrigin = null; this.decoding = 'auto'; }
   get src() { return this._src; }
@@ -171,24 +173,22 @@ class ImageElement extends Element {
     const gen = ++this._gen, doc = this.ownerDocument;
     let url; try { url = new URL(String(v), doc._baseUrl); } catch { url = null; }
     this._src = url ? url.href : String(v); this._done = false; this._data = null; this._w = this._h = 0;
-    setTimeout(() => {
-      if (gen !== this._gen) return;
+    const pending = url && resource(url);
+    const load = async () => {
       let error = null;
       try {
-        let bytes;
-        if (!url) throw Error('not a URL');
-        if (url.protocol === 'file:') bytes = process.getBuiltinModule('node:fs').readFileSync(url);
-        else if (url.protocol === 'data:') { const m = /^data:[^,]*?(;base64)?,(.*)$/s.exec(url.href); bytes = m[1] ? Buffer.from(m[2], 'base64') : Buffer.from(decodeURIComponent(m[2]), 'latin1'); }
-        else throw Error(url.protocol + ' URLs are not in the Engine.Js browser surface (file: and data: only)');
-        const r = globalThis.__host.decodeImage(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength));
-        if (r.error) throw Error(r.error);
-        this._data = new Uint8Array(r.data); this._w = r.width; this._h = r.height;
+        if (!pending) throw Error('not a URL');
+        const {bytes} = await pending;
+        if (gen !== this._gen) return;
+        const r = decodeImage(bytes);
+        this._data = r.data; this._w = r.width; this._h = r.height;
       } catch (e) { error = e; }
       if (gen !== this._gen) return;
       this._done = true;
       if (error) console.error('JS_IMAGE_LOAD_FAILED: ' + this._src + ': ' + (error.message || error));
       this.dispatchEvent(d => d.makeEvent(error ? 'error' : 'load', {}));
-    }, 0);
+    };
+    queueMicrotask(load);
   }
   get complete() { return this._done; }
   get naturalWidth() { return this._w; } get naturalHeight() { return this._h; }
@@ -224,8 +224,8 @@ class Document extends Target {
       preventDefault() { if (this.cancelable) this.defaultPrevented = true; }, stopPropagation() { this._stopped = true; }, stopImmediatePropagation() { this._stopped = this._immediate = true; },
       composedPath() { return this._path || []; },
       pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, buttons: 0, clientX: 0, clientY: 0, offsetX: 0, offsetY: 0, pageX: 0, pageY: 0, screenX: 0, screenY: 0,
-      movementX: 0, movementY: 0, deltaX: 0, deltaY: 0, deltaZ: 0, deltaMode: 0, ctrlKey: false, shiftKey: false, altKey: false, metaKey: false,
-      key: '', code: '', repeat: false, location: 0}, props);
+      movementX: 0, movementY: 0, detail: 0, ctrlKey: false, shiftKey: false, altKey: false, metaKey: false,
+      key: '', code: '', repeat: false, location: 0}, type === 'wheel' ? {deltaX: 0, deltaY: 0, deltaZ: 0, deltaMode: 0} : null, props);
   }
   // window -> document -> ancestors -> target (capture), the target, then back up (bubble). on<type> handlers run
   // with the listeners of their object (at the target and while bubbling).
@@ -304,6 +304,7 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
   let cssW = width, cssH = height, rafId = 0, rafs = new Map();
   const u = new URL(url);
   document._baseUrl = u.href;
+  installResources(u.href);
   Object.assign(win, {window: win, self: win, document, devicePixelRatio, top: win, parent: win,
     location: {href: u.href, protocol: u.protocol, host: u.host, hostname: u.hostname, port: u.port, pathname: u.pathname, search: u.search, hash: u.hash, origin: u.origin, toString: () => u.href},
     HTMLElement: Element, Element, HTMLCanvasElement: Canvas, HTMLInputElement: Input, HTMLSelectElement: Select, HTMLOptionElement: OptionElement,
@@ -332,10 +333,19 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
   // An optional visible UI (Engine.Js.Game ui.js): it hit-tests its boxes, may take the pointer (an open select list)
   // and runs the default actions of its controls after the event went through the DOM.
   let ui = null;
+  // Mouse compatibility events from the pointer events, in Chrome's (Windows) order: pointermove, mousemove;
+  // pointerdown, mousedown; pointerup, mouseup, then click (primary button) or auxclick (others), contextmenu after the
+  // secondary button's auxclick, dblclick after the second click. preventDefault on pointerdown suppresses the mouse
+  // events (not click) until the pointer is up. A second button pressed while one is down is a pointermove (chorded);
+  // a button that had another pressed after it gives mouseup detail 0 and no click.
+  let clicks = 0, lastDown = null, downTarget = null, suppress = false, focused = true;
+  const interrupted = new Set();
+  const BIT = [1, 4, 2];
   function dispatch(type, targetName, props) {
     props = {...props};
     if (ui && targetName === 'canvas' && ui.intercept(type, props)) return false;
     let target;
+    const mouse = targetName === 'canvas' && (props.pointerType ?? 'mouse') === 'mouse' && /^pointer(down|up|move)$/.test(type);
     if (targetName === 'document') {
       target = document.activeElement || document.body;
       if (type === 'keydown') mods.add(props.code); else if (type === 'keyup') mods.delete(props.code);
@@ -350,12 +360,62 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
         props.offsetX = props.pageX = props.screenX = props.clientX; props.offsetY = props.pageY = props.screenY = props.clientY;
       }
     }
-    const ev = document.makeEvent(type, {...modProps(), ...props});
+    const mouseType = mouse ? 'mouse' + type.slice(7) : null;
+    if (mouse && type !== 'pointermove') {
+      const bit = BIT[props.button] ?? 0, others = (props.buttons ?? 0) & ~bit;
+      if (others) type = 'pointermove'; // chorded button: Chrome sends pointermove (button set), not a second pointerdown/up
+      if (mouseType === 'mousedown') {
+        for (let b = 0; b < 3; b++) if (b !== props.button && (others & BIT[b])) interrupted.add(b);
+        interrupted.delete(props.button);
+        const now = performance.now();
+        const near = lastDown && now - lastDown.t < 500 && Math.abs(props.clientX - lastDown.x) <= 4 && Math.abs(props.clientY - lastDown.y) <= 4 && lastDown.button === props.button;
+        clicks = near ? clicks + 1 : 1;
+        lastDown = {t: now, x: props.clientX, y: props.clientY, button: props.button};
+      }
+      props.detail = mouseType === 'mouseup' && interrupted.has(props.button) ? 0 : clicks;
+    }
+    const ev = document.makeEvent(type, {...modProps(), ...props, detail: 0});
     const result = document._dispatch(ev, target);
+    let prevented = !result;
+    if (mouse) {
+      if (type === 'pointerdown') suppress = ev.defaultPrevented;
+      if (!suppress) {
+        const m = document.makeEvent(mouseType, {...modProps(), ...props, pointerId: undefined, pointerType: undefined, isPrimary: undefined,
+          button: mouseType === 'mousemove' ? 0 : props.button, detail: mouseType === 'mousemove' ? 0 : props.detail});
+        if (!document._dispatch(m, target)) prevented = true;
+      }
+      if (mouseType === 'mousedown') downTarget = target;
+    }
     if (ui && targetName === 'canvas') ui.after(type, target, ev, props);
+    if (mouse && mouseType === 'mouseup') {
+      // click on the common ancestor of the down and up targets; the visible UI (ui.js) clicks its own elements.
+      let common = downTarget;
+      while (common && !(common === target || common.contains?.(target))) common = common.parentElement;
+      const canvasClick = common && (!ui || common.localName === 'canvas' || common === document.body);
+      if (canvasClick && downTarget && !interrupted.has(props.button)) {
+        const click = props.button === 0 ? 'click' : 'auxclick';
+        document._dispatch(document.makeEvent(click, {...modProps(), ...props}), common);
+        if (click === 'click' && clicks === 2) document._dispatch(document.makeEvent('dblclick', {...modProps(), ...props, detail: 2, pointerId: undefined, pointerType: undefined}), common);
+      }
+      if (props.button === 2) document._dispatch(document.makeEvent('contextmenu', {...modProps(), ...props, detail: 0}), target);
+      interrupted.delete(props.button);
+      if (!((props.buttons ?? 0))) { downTarget = null; suppress = false; interrupted.clear(); }
+    }
     // After pointerup the capture is released (implicit release), as browsers do.
     if (type === 'pointerup' || type === 'pointercancel') document._capture.delete(props.pointerId ?? 1);
-    return !result;
+    if (type === 'pointercancel') { suppress = false; downTarget = null; }
+    return prevented;
+  }
+  // The window's focus (GameWindow): window focus/blur (and blur/focus of the focused element), document.hasFocus().
+  document.hasFocus = () => focused;
+  function setFocus(on) {
+    on = !!on;
+    if (on === focused) return;
+    focused = on;
+    const el = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
+    if (!on && el) document._dispatch(document.makeEvent('blur', {}), el);
+    document._dispatch(document.makeEvent(on ? 'focus' : 'blur', {}), winTarget);
+    if (on && el) document._dispatch(document.makeEvent('focus', {}), el);
   }
   return {
     document,
@@ -363,6 +423,7 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
     notes: () => [...document._notes],
     setUi(u) { ui = u; document._hover = u ? el => u.hovered(el) : null; },
     dispatch: (type, target, json) => dispatch(type, target, json ? JSON.parse(json) : {}),
+    focus: on => setFocus(on),
     resize(w, h, dpr) { cssW = w; cssH = h; if (dpr !== undefined) win.devicePixelRatio = dpr; document._dispatch(document.makeEvent('resize', {}), winTarget); },
     // With globalThis.__pageError (Engine.Js.Game), an exception in one callback is reported and the others still run.
     runAnimationFrame(t) {

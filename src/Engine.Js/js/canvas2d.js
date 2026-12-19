@@ -1,26 +1,142 @@
-// Engine.Js (J4): a CanvasRenderingContext2D subset drawn on the CPU. The bitmap is 8-bit sRGB RGBA, premultiplied
+// Engine.Js (J4, J9b): a CanvasRenderingContext2D subset drawn on the CPU. The bitmap is 8-bit sRGB RGBA, premultiplied
 // like a browser's canvas; WebGL receives it un-premultiplied (__pixels), as browsers hand a canvas to texImage2D.
-// The subset: save/restore, translate, beginPath/moveTo/lineTo/quadraticCurveTo/rect/closePath, fill (nonzero),
-// stroke (butt caps; one segment per subpath), clip (a rectangle on whole pixels), fillStyle/strokeStyle as
-// 'rgb(r,g,b)' / 'rgba(r,g,b,a)' / '#rrggbb', lineWidth, globalAlpha. Coverage is the exact area of each pixel
+// The subset: save/restore; translate/scale/rotate/transform/setTransform/resetTransform/getTransform; beginPath/moveTo/
+// lineTo/quadraticCurveTo/bezierCurveTo/arc/ellipse/rect/closePath; fill (nonzero); stroke (lineCap butt/round/square,
+// lineJoin miter/round/bevel, miterLimit); fillRect/strokeRect/clearRect; clip (a rectangle on whole pixels);
+// fillStyle/strokeStyle as CSS colors (rgb()/rgba(), #rgb/#rgba/#rrggbb/#rrggbbaa, named colors); lineWidth;
+// globalAlpha; text (J9b): font (style, weight, px/pt size, family list), fillText/strokeText (maxWidth), measureText,
+// textAlign, textBaseline, direction ltr. Glyph outlines come from the OS fonts through DirectWrite (__host.font/glyphs)
+// and are filled with this rasterizer (no hinting, no kerning or ligatures). Coverage is the exact area of each pixel
 // (one antialiasing method; browsers differ from each other here). Anything else stops with its name.
 const SUBSET = 'is not in the Engine.Js Canvas 2D subset';
 
+const NAMED = {
+  black: '000000', white: 'ffffff', red: 'ff0000', lime: '00ff00', green: '008000', blue: '0000ff', yellow: 'ffff00',
+  cyan: '00ffff', aqua: '00ffff', magenta: 'ff00ff', fuchsia: 'ff00ff', gray: '808080', grey: '808080', silver: 'c0c0c0',
+  maroon: '800000', olive: '808000', purple: '800080', teal: '008080', navy: '000080', orange: 'ffa500', pink: 'ffc0cb',
+  brown: 'a52a2a', gold: 'ffd700', darkgray: 'a9a9a9', darkgrey: 'a9a9a9', lightgray: 'd3d3d3', lightgrey: 'd3d3d3',
+  dimgray: '696969', dimgrey: '696969', skyblue: '87ceeb', steelblue: '4682b4', royalblue: '4169e1', crimson: 'dc143c',
+  tomato: 'ff6347', coral: 'ff7f50', salmon: 'fa8072', violet: 'ee82ee', indigo: '4b0082', khaki: 'f0e68c', beige: 'f5f5dc',
+  ivory: 'fffff0', tan: 'd2b48c', chocolate: 'd2691e', firebrick: 'b22222', darkred: '8b0000', darkgreen: '006400',
+  darkblue: '00008b', lightblue: 'add8e6', lightgreen: '90ee90', whitesmoke: 'f5f5f5', gainsboro: 'dcdcdc',
+};
 function parseColor(s) {
-  if (typeof s !== 'string') throw Error('Canvas 2D style ' + typeof s + ' ' + SUBSET + ' (colors only)');
-  let m = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*(?:,\s*([\d.]+)\s*)?\)$/.exec(s);
-  if (m) return [clamp8(+m[1]), clamp8(+m[2]), clamp8(+m[3]), m[4] === undefined ? 1 : Math.min(1, Math.max(0, +m[4]))];
-  m = /^#([0-9a-f]{6})$/i.exec(s);
-  if (m) { const v = parseInt(m[1], 16); return [v >> 16, (v >> 8) & 255, v & 255, 1]; }
+  if (typeof s !== 'string') throw Error('Canvas 2D style ' + (s && s.constructor ? s.constructor.name : typeof s) + ' ' + SUBSET + ' (colors only)');
+  const t = s.trim().toLowerCase();
+  let m = /^rgba?\(\s*([\d.]+)\s*[,\s]\s*([\d.]+)\s*[,\s]\s*([\d.]+)\s*(?:[,/]\s*([\d.]+%?)\s*)?\)$/.exec(t);
+  if (m) {
+    const a = m[4] === undefined ? 1 : m[4].endsWith('%') ? parseFloat(m[4]) / 100 : +m[4];
+    return [clamp8(+m[1]), clamp8(+m[2]), clamp8(+m[3]), Math.min(1, Math.max(0, a))];
+  }
+  m = /^hsla?\(\s*([\d.]+)(?:deg)?\s*[,\s]\s*([\d.]+)%\s*[,\s]\s*([\d.]+)%\s*(?:[,/]\s*([\d.]+%?)\s*)?\)$/.exec(t);
+  if (m) {
+    const h = ((+m[1] % 360) + 360) % 360 / 360, sat = Math.min(1, +m[2] / 100), l = Math.min(1, +m[3] / 100);
+    const q = l < 0.5 ? l * (1 + sat) : l + sat - l * sat, p = 2 * l - q;
+    const f = t => { t = (t + 1) % 1; return t < 1 / 6 ? p + (q - p) * 6 * t : t < 1 / 2 ? q : t < 2 / 3 ? p + (q - p) * (2 / 3 - t) * 6 : p; };
+    const a = m[4] === undefined ? 1 : m[4].endsWith('%') ? parseFloat(m[4]) / 100 : +m[4];
+    return [clamp8(f(h + 1 / 3) * 255), clamp8(f(h) * 255), clamp8(f(h - 1 / 3) * 255), Math.min(1, Math.max(0, a))];
+  }
+  if (t === 'transparent') return [0, 0, 0, 0];
+  const hx = t[0] === '#' ? t.slice(1) : NAMED[t];
+  if (hx && /^[0-9a-f]+$/.test(hx) && [3, 4, 6, 8].includes(hx.length)) {
+    const full = hx.length <= 4 ? [...hx].map(c => c + c).join('') : hx;
+    const v = n => parseInt(full.slice(2 * n, 2 * n + 2), 16);
+    return [v(0), v(1), v(2), full.length === 8 ? Math.round(v(3) / 255 * 1000) / 1000 : 1];
+  }
   throw Error('Canvas 2D color "' + s + '" ' + SUBSET);
 }
 const clamp8 = v => Math.max(0, Math.min(255, Math.round(v)));
-const hex = c => '#' + c.slice(0, 3).map(v => v.toString(16).padStart(2, '0')).join('');
+const hex = c => c[3] === 1 ? '#' + c.slice(0, 3).map(v => v.toString(16).padStart(2, '0')).join('') : `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${c[3]})`;
+
+// ---- fonts: CSS font shorthand -> OS font (DirectWrite) ----
+// The generic families as Chrome (Japanese, Windows 11) resolves them on the engine's reference PC (measured 2026-12-19:
+// the same widths and font boxes), each with the English defaults after it when the first is not installed. A family
+// the OS lacks falls back to the sans-serif font, as in Chrome, with a page note.
+const GENERIC = {'sans-serif': ['Noto Sans JP', 'Arial'], serif: ['Noto Serif JP', 'Times New Roman'], monospace: ['MS Gothic', 'Consolas'],
+  cursive: ['Comic Sans MS'], fantasy: ['Impact'], 'system-ui': ['Yu Gothic UI', 'Segoe UI'], 'ui-sans-serif': ['Yu Gothic UI', 'Segoe UI'],
+  'ui-serif': ['Noto Serif JP', 'Times New Roman'], 'ui-monospace': ['MS Gothic', 'Consolas']};
+const FALLBACK = 'Yu Gothic UI';
+const WEIGHTS = {normal: 400, bold: 700, lighter: 300, bolder: 700};
+function parseFont(v) {
+  const s = String(v).trim();
+  const m = /^((?:(?:normal|italic|oblique|small-caps|bold|bolder|lighter|[1-9]00|ultra-condensed|extra-condensed|condensed|semi-condensed|semi-expanded|expanded|extra-expanded|ultra-expanded)\s+)*)([\d.]+)(px|pt|em|rem|%)(?:\s*\/\s*[^\s]+)?\s+(.+)$/i.exec(s);
+  if (!m) return null; // an invalid value is ignored, as in a browser
+  let style = 0, weight = 400;
+  for (const w of m[1].trim().split(/\s+/).filter(Boolean)) {
+    const k = w.toLowerCase();
+    if (k === 'italic') style = 2; else if (k === 'oblique') style = 1;
+    else if (k in WEIGHTS) weight = WEIGHTS[k]; else if (/^\d+$/.test(k)) weight = +k;
+  }
+  const unit = m[3].toLowerCase();
+  if (unit !== 'px' && unit !== 'pt') throw Error('Canvas 2D font size in ' + unit + ' ' + SUBSET + ' (px and pt)');
+  const size = +m[2] * (unit === 'pt' ? 4 / 3 : 1);
+  const families = m[4].split(',').map(f => f.trim().replace(/^["']|["']$/g, '')).filter(Boolean);
+  return {style, weight, size, families, text: s};
+}
+const fonts = new Map(); // "family|weight|style" -> {family, upem, ascent, descent, typoAsc, typoDesc, glyphs: Map}
+function openFont(family, weight, style) {
+  const key = family.toLowerCase() + '|' + weight + '|' + style;
+  if (fonts.has(key)) return fonts.get(key);
+  const r = globalThis.__host.font(family, weight, style);
+  let f = null;
+  if (r !== 'missing') {
+    const [, upem, ascent, descent, lineGap, , , typoAsc, typoDesc] = r.split('|').map(Number);
+    f = {family, weight, style, upem, ascent, descent, lineGap, typoAsc, typoDesc, glyphs: new Map()};
+  }
+  fonts.set(key, f);
+  return f;
+}
+// The first family of the list the OS has (generic names mapped as Chrome maps them), else Yu Gothic UI with a note.
+function resolveFont(spec, notes) {
+  if (spec._face) return spec._face;
+  const first = names => { for (const n of names) { const f = openFont(n, spec.weight, spec.style); if (f) return f; } return null; };
+  for (const name of spec.families) {
+    const f = first(GENERIC[name.toLowerCase()] || [name]);
+    if (f) return (spec._face = f);
+  }
+  const f = first([...GENERIC['sans-serif'], FALLBACK]);
+  notes?.add('JS_FONT_FALLBACK ' + spec.families.join(', ') + ' (no such OS font; ' + f.family + ', the sans-serif font, is used as in Chrome)');
+  return (spec._face = f);
+}
+// The glyphs of a string: [{font, gid, advance (design units), path: [[op, ...coords]]}], with a per-character fallback
+// to Yu Gothic UI for characters the font lacks (as browsers fall back per character).
+function glyphsOf(font, text) {
+  const cps = [...text];
+  const need = cps.filter(c => !font.glyphs.has(c));
+  if (need.length) {
+    const unique = [...new Set(need)];
+    const lines = globalThis.__host.glyphs(font.family, font.weight, font.style, unique.join('')).split('\n');
+    unique.forEach((c, i) => {
+      const [gid, adv, ...rest] = lines[i].split(' ');
+      font.glyphs.set(c, {gid: +gid, advance: +adv, path: parsePath(rest)});
+    });
+  }
+  const out = [];
+  for (const c of cps) {
+    let g = font.glyphs.get(c), f = font;
+    if (g.gid === 0 && !/\s/.test(c)) {
+      for (const name of [...GENERIC['sans-serif'], FALLBACK]) {
+        if (name === font.family) continue;
+        const fb = openFont(name, font.weight, font.style), h = fb && glyphsOf(fb, c)[0];
+        if (h && h.glyph.gid !== 0) { g = h.glyph; f = fb; break; }
+      }
+    }
+    out.push({font: f, glyph: g});
+  }
+  return out;
+}
+function parsePath(tokens) {
+  const cmds = [];
+  for (let i = 0; i < tokens.length;) {
+    const op = tokens[i++], n = op === 'C' ? 6 : op === 'Z' ? 0 : 2;
+    cmds.push([op, ...tokens.slice(i, i + n).map(Number)]); i += n;
+  }
+  return cmds;
+}
 
 export class Context2D {
   constructor(canvas) {
     this.canvas = canvas;
-    this._state = {tx: 0, ty: 0, fill: [0, 0, 0, 1], stroke: [0, 0, 0, 1], lineWidth: 1, alpha: 1, clip: null};
     this._stack = [];
     this._path = []; // subpaths: {pts: [x0, y0, x1, y1, ...] in device space, closed}
     this._acc = new Float32Array(0);
@@ -38,10 +154,14 @@ export class Context2D {
       },
     });
   }
+  _fresh() {
+    return {m: [1, 0, 0, 1, 0, 0], fill: [0, 0, 0, 1], stroke: [0, 0, 0, 1], lineWidth: 1, alpha: 1, clip: null,
+      cap: 'butt', join: 'miter', miterLimit: 10, font: parseFont('10px sans-serif'), align: 'start', baseline: 'alphabetic'};
+  }
   _resize() { // a new bitmap (transparent black) and a reset state, as setting canvas.width/height does
     this.width = this.canvas.width; this.height = this.canvas.height;
     this.data = new Uint8ClampedArray(this.width * this.height * 4);
-    this._state = {tx: 0, ty: 0, fill: [0, 0, 0, 1], stroke: [0, 0, 0, 1], lineWidth: 1, alpha: 1, clip: null};
+    this._state = this._fresh();
     this._stack = []; this._path = [];
   }
   _count(name) { this.calls[name] = (this.calls[name] || 0) + 1; }
@@ -53,28 +173,59 @@ export class Context2D {
   set lineWidth(v) { if (Number.isFinite(v) && v > 0) this._state.lineWidth = v; }
   get globalAlpha() { return this._state.alpha; }
   set globalAlpha(v) { if (Number.isFinite(v) && v >= 0 && v <= 1) this._state.alpha = v; }
-  get lineCap() { return 'butt'; }
-  set lineCap(v) { if (v !== 'butt') throw Error('Canvas 2D lineCap ' + v + ' ' + SUBSET); }
-  get lineJoin() { return 'miter'; }
-  set lineJoin(v) { if (v !== 'miter') throw Error('Canvas 2D lineJoin ' + v + ' ' + SUBSET); }
+  get lineCap() { return this._state.cap; }
+  set lineCap(v) { if (['butt', 'round', 'square'].includes(v)) this._state.cap = v; }
+  get lineJoin() { return this._state.join; }
+  set lineJoin(v) { if (['miter', 'round', 'bevel'].includes(v)) this._state.join = v; }
+  get miterLimit() { return this._state.miterLimit; }
+  set miterLimit(v) { if (Number.isFinite(v) && v > 0) this._state.miterLimit = v; }
   get globalCompositeOperation() { return 'source-over'; }
   set globalCompositeOperation(v) { if (v !== 'source-over') throw Error('Canvas 2D globalCompositeOperation ' + v + ' ' + SUBSET); }
-  save() { this._count('save'); this._stack.push({...this._state}); }
+  get imageSmoothingEnabled() { return true; }
+  set imageSmoothingEnabled(v) { }
+  get font() { return this._state.font.text; }
+  set font(v) { const f = parseFont(v); if (f) this._state.font = f; }
+  get textAlign() { return this._state.align; }
+  set textAlign(v) { if (['start', 'end', 'left', 'right', 'center'].includes(v)) this._state.align = v; }
+  get textBaseline() { return this._state.baseline; }
+  set textBaseline(v) { if (['top', 'hanging', 'middle', 'alphabetic', 'ideographic', 'bottom'].includes(v)) this._state.baseline = v; }
+  get direction() { return 'ltr'; }
+  set direction(v) { if (v !== 'ltr' && v !== 'inherit') throw Error('Canvas 2D direction ' + v + ' ' + SUBSET + ' (ltr)'); }
+  save() { this._count('save'); this._stack.push({...this._state, m: [...this._state.m]}); }
   restore() { this._count('restore'); if (this._stack.length) this._state = this._stack.pop(); }
-  translate(x, y) { this._count('translate'); this._state.tx += x; this._state.ty += y; }
+  // ---- transform: device = m * user, m = [a, b, c, d, e, f] as in setTransform ----
+  _pt(x, y) { const m = this._state.m; return [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]]; }
+  _mul(a, b, c, d, e, f) {
+    const m = this._state.m;
+    this._state.m = [m[0] * a + m[2] * b, m[1] * a + m[3] * b, m[0] * c + m[2] * d, m[1] * c + m[3] * d, m[0] * e + m[2] * f + m[4], m[1] * e + m[3] * f + m[5]];
+  }
+  translate(x, y) { this._count('translate'); const m = this._state.m; m[4] += m[0] * x + m[2] * y; m[5] += m[1] * x + m[3] * y; }
+  scale(x, y) { this._count('scale'); this._mul(x, 0, 0, y, 0, 0); }
+  rotate(a) { this._count('rotate'); const c = Math.cos(a), s = Math.sin(a); this._mul(c, s, -s, c, 0, 0); }
+  transform(a, b, c, d, e, f) { this._count('transform'); this._mul(a, b, c, d, e, f); }
+  setTransform(a, b, c, d, e, f) {
+    this._count('setTransform');
+    if (a === undefined) a = {a: 1, b: 0, c: 0, d: 1, e: 0, f: 0};
+    if (typeof a === 'object') ({a, b, c, d, e, f} = {a: 1, b: 0, c: 0, d: 1, e: 0, f: 0, ...a});
+    this._state.m = [a, b, c, d, e, f];
+  }
+  resetTransform() { this._count('resetTransform'); this._state.m = [1, 0, 0, 1, 0, 0]; }
+  getTransform() { const [a, b, c, d, e, f] = this._state.m; return {a, b, c, d, e, f, m11: a, m12: b, m21: c, m22: d, m41: e, m42: f, is2D: true}; }
+  // ---- path ----
   beginPath() { this._count('beginPath'); this._path = []; }
-  moveTo(x, y) { this._count('moveTo'); this._path.push({pts: [x + this._state.tx, y + this._state.ty], closed: false}); }
+  moveTo(x, y) { this._count('moveTo'); this._path.push({pts: this._pt(x, y), closed: false}); }
   _last() { if (!this._path.length) this.moveTo(0, 0); return this._path[this._path.length - 1]; }
+  _lineDev(x, y) { this._last().pts.push(x, y); }
   lineTo(x, y) {
     this._count('lineTo');
     if (!this._path.length) { this.moveTo(x, y); return; }
-    this._last().pts.push(x + this._state.tx, y + this._state.ty);
+    const [dx, dy] = this._pt(x, y); this._last().pts.push(dx, dy);
   }
   quadraticCurveTo(cx, cy, x, y) {
     this._count('quadraticCurveTo');
     if (!this._path.length) this.moveTo(cx, cy);
     const s = this._last().pts, x0 = s[s.length - 2], y0 = s[s.length - 1];
-    cx += this._state.tx; cy += this._state.ty; x += this._state.tx; y += this._state.ty;
+    [cx, cy] = this._pt(cx, cy); [x, y] = this._pt(x, y);
     // Chord error of n segments is |p0 - 2c + p2| / (8 n^2): keep it under 0.05 pixel.
     const dd = Math.hypot(x0 - 2 * cx + x, y0 - 2 * cy + y), n = Math.max(1, Math.ceil(Math.sqrt(dd / 0.4)));
     for (let k = 1; k <= n; k++) {
@@ -82,12 +233,44 @@ export class Context2D {
       s.push(u * u * x0 + 2 * u * t * cx + t * t * x, u * u * y0 + 2 * u * t * cy + t * t * y);
     }
   }
+  bezierCurveTo(c1x, c1y, c2x, c2y, x, y) {
+    this._count('bezierCurveTo');
+    if (!this._path.length) this.moveTo(c1x, c1y);
+    const s = this._last().pts;
+    cubic(s, ...this._pt(c1x, c1y), ...this._pt(c2x, c2y), ...this._pt(x, y));
+  }
+  arc(x, y, r, a0, a1, ccw = false) { this._count('arc'); this._ellipse(x, y, r, r, 0, a0, a1, ccw); }
+  ellipse(x, y, rx, ry, rot, a0, a1, ccw = false) { this._count('ellipse'); this._ellipse(x, y, rx, ry, rot, a0, a1, ccw); }
+  _ellipse(x, y, rx, ry, rot, a0, a1, ccw) {
+    if (rx < 0 || ry < 0) throw new DOMException('The radius provided is negative.', 'IndexSizeError');
+    const TAU = 2 * Math.PI;
+    let sweep = a1 - a0;
+    if (!ccw && sweep >= TAU || ccw && -sweep >= TAU) sweep = ccw ? -TAU : TAU;
+    else { sweep = ((sweep % TAU) + TAU) % TAU; if (ccw && sweep !== 0) sweep -= TAU; }
+    const m = this._state.m, scale = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) * Math.max(rx, ry);
+    // Chord error r (1 - cos(da / 2)) under 0.05 pixel.
+    const da = scale > 0.1 ? 2 * Math.acos(Math.max(-1, 1 - 0.05 / scale)) : Math.PI / 2;
+    const n = Math.max(1, Math.ceil(Math.abs(sweep) / da)), cr = Math.cos(rot), sr = Math.sin(rot);
+    for (let k = 0; k <= n; k++) {
+      const a = a0 + sweep * k / n, ex = rx * Math.cos(a), ey = ry * Math.sin(a);
+      const [px, py] = this._pt(x + ex * cr - ey * sr, y + ex * sr + ey * cr);
+      if (k === 0 && !this._path.length) this._path.push({pts: [px, py], closed: false});
+      else this._lineDev(px, py);
+    }
+  }
   closePath() { this._count('closePath'); if (this._path.length) { const l = this._last(); l.closed = true; this._path.push({pts: [l.pts[0], l.pts[1]], closed: false}); } }
   rect(x, y, w, h) {
     this._count('rect');
-    x += this._state.tx; y += this._state.ty;
-    this._path.push({pts: [x, y, x + w, y, x + w, y + h, x, y + h], closed: true, rect: [x, y, w, h]});
-    this._path.push({pts: [x, y], closed: false});
+    const m = this._state.m;
+    if (m[1] === 0 && m[2] === 0 && m[0] === 1 && m[3] === 1) { // the J4 form: device-space rect (clip needs it)
+      x += m[4]; y += m[5];
+      this._path.push({pts: [x, y, x + w, y, x + w, y + h, x, y + h], closed: true, rect: [x, y, w, h]});
+      this._path.push({pts: [x, y], closed: false});
+      return;
+    }
+    const p = [...this._pt(x, y), ...this._pt(x + w, y), ...this._pt(x + w, y + h), ...this._pt(x, y + h)];
+    this._path.push({pts: p, closed: true});
+    this._path.push({pts: [p[0], p[1]], closed: false});
   }
   clip() {
     this._count('clip');
@@ -109,17 +292,150 @@ export class Context2D {
   }
   stroke() {
     this._count('stroke');
-    const half = this._state.lineWidth / 2, polys = [];
-    for (const s of this._path) {
-      const p = s.pts, segs = (p.length >> 1) - 1 + (s.closed ? 1 : 0);
-      if (segs < 1) continue;
-      if (segs > 1) throw Error('Canvas 2D stroke() of a subpath with joins ' + SUBSET);
-      const [x0, y0, x1, y1] = p, len = Math.hypot(x1 - x0, y1 - y0);
-      if (len === 0) continue; // zero-length segment with butt caps draws nothing
-      const nx = -(y1 - y0) / len * half, ny = (x1 - x0) / len * half;
-      polys.push([x0 + nx, y0 + ny, x1 + nx, y1 + ny, x1 - nx, y1 - ny, x0 - nx, y0 - ny]);
-    }
+    const polys = this._strokePolys(this._path);
     if (polys.length) this._paint(polys, this._state.stroke);
+  }
+  _strokePolys(path) {
+    const st = this._state, m = st.m, half = st.lineWidth * Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) / 2, polys = [];
+    const simple = st.cap === 'butt' && path.every(s => (s.pts.length >> 1) - 1 + (s.closed ? 1 : 0) <= 1);
+    if (simple) { // J4: one segment per subpath, butt caps (kept as it was: the deer's atlas is drawn this way)
+      for (const s of path) {
+        const p = s.pts;
+        if (p.length < 4) continue;
+        const [x0, y0, x1, y1] = p, len = Math.hypot(x1 - x0, y1 - y0);
+        if (len === 0) continue; // zero-length segment with butt caps draws nothing
+        const nx = -(y1 - y0) / len * half, ny = (x1 - x0) / len * half;
+        polys.push([x0 + nx, y0 + ny, x1 + nx, y1 + ny, x1 - nx, y1 - ny, x0 - nx, y0 - ny]);
+      }
+      return polys;
+    }
+    // General stroker: a quad per segment, a join piece per corner and a cap per open end, each oriented the same way,
+    // so the nonzero fill of all of them is their union.
+    const add = q => { if (area(q) < 0) for (let i = 0, j = q.length - 2; i < j; i += 2, j -= 2) { [q[i], q[j]] = [q[j], q[i]]; [q[i + 1], q[j + 1]] = [q[j + 1], q[i + 1]]; } polys.push(q); };
+    const disc = (x, y) => { const n = Math.max(8, Math.ceil(Math.PI / Math.acos(Math.max(-1, 1 - 0.05 / Math.max(half, 0.1))))), q = []; for (let k = 0; k < n; k++) { const a = 2 * Math.PI * k / n; q.push(x + half * Math.cos(a), y + half * Math.sin(a)); } add(q); };
+    for (const s of path) {
+      const raw = s.pts, pts = [];
+      for (let k = 0; k < raw.length; k += 2) if (!pts.length || raw[k] !== pts[pts.length - 2] || raw[k + 1] !== pts[pts.length - 1]) pts.push(raw[k], raw[k + 1]);
+      const closed = s.closed && pts.length >= 6;
+      if (closed && pts[0] === pts[pts.length - 2] && pts[1] === pts[pts.length - 1]) pts.length -= 2;
+      const n = pts.length >> 1;
+      if (n < 2) { if (n === 1 && raw.length >= 4 && st.cap !== 'butt') { if (st.cap === 'round') disc(pts[0], pts[1]); else add([pts[0] - half, pts[1] - half, pts[0] + half, pts[1] - half, pts[0] + half, pts[1] + half, pts[0] - half, pts[1] + half]); } continue; }
+      const segs = closed ? n : n - 1, dirs = [];
+      for (let i = 0; i < segs; i++) {
+        const j = (i + 1) % n, x0 = pts[2 * i], y0 = pts[2 * i + 1], x1 = pts[2 * j], y1 = pts[2 * j + 1], len = Math.hypot(x1 - x0, y1 - y0);
+        const ux = (x1 - x0) / len, uy = (y1 - y0) / len, nx = -uy * half, ny = ux * half;
+        dirs.push([ux, uy]);
+        let ax = x0, ay = y0, bx = x1, by = y1;
+        if (!closed && st.cap === 'square') { if (i === 0) { ax -= ux * half; ay -= uy * half; } if (i === segs - 1) { bx += ux * half; by += uy * half; } }
+        add([ax + nx, ay + ny, bx + nx, by + ny, bx - nx, by - ny, ax - nx, ay - ny]);
+      }
+      for (let v = closed ? 0 : 1; v < (closed ? n : n - 1); v++) {
+        const d0 = dirs[(v - 1 + segs) % segs], d1 = dirs[v % segs], x = pts[2 * v], y = pts[2 * v + 1];
+        const cross = d0[0] * d1[1] - d0[1] * d1[0], dot = d0[0] * d1[0] + d0[1] * d1[1];
+        if (Math.abs(cross) < 1e-12 && dot > 0) continue; // straight on
+        if (st.join === 'round') { disc(x, y); continue; }
+        // The outer side: away from the turn.
+        const sgn = cross > 0 ? -1 : 1, n0x = -d0[1] * half * sgn, n0y = d0[0] * half * sgn, n1x = -d1[1] * half * sgn, n1y = d1[0] * half * sgn;
+        const theta = Math.acos(Math.max(-1, Math.min(1, -dot))); // angle between the segments
+        if (st.join === 'miter' && 1 / Math.sin(theta / 2) <= st.miterLimit) {
+          const mx = n0x + n1x, my = n0y + n1y, ml = Math.hypot(mx, my), k = half / Math.sin(theta / 2) / ml;
+          add([x, y, x + n0x, y + n0y, x + mx * k, y + my * k, x + n1x, y + n1y]);
+        } else add([x, y, x + n0x, y + n0y, x + n1x, y + n1y]);
+      }
+      if (!closed && st.cap === 'round') { disc(pts[0], pts[1]); disc(pts[2 * n - 2], pts[2 * n - 1]); }
+    }
+    return polys;
+  }
+  fillRect(x, y, w, h) { this._count('fillRect'); const saved = this._path; this._path = []; this.rect(x, y, w, h); this.fill(); this._path = saved; }
+  strokeRect(x, y, w, h) { this._count('strokeRect'); const saved = this._path; this._path = []; this.rect(x, y, w, h); this.stroke(); this._path = saved; }
+  clearRect(x, y, w, h) {
+    this._count('clearRect');
+    const m = this._state.m;
+    if (m[1] !== 0 || m[2] !== 0) throw Error('Canvas 2D clearRect under a rotation ' + SUBSET);
+    let x0 = m[0] * x + m[4], x1 = m[0] * (x + w) + m[4], y0 = m[3] * y + m[5], y1 = m[3] * (y + h) + m[5];
+    if (x0 > x1) [x0, x1] = [x1, x0]; if (y0 > y1) [y0, y1] = [y1, y0];
+    const c = this._state.clip || [0, 0, this.width, this.height];
+    x0 = Math.max(c[0], Math.round(x0)); x1 = Math.min(c[2], Math.round(x1)); y0 = Math.max(c[1], Math.round(y0)); y1 = Math.min(c[3], Math.round(y1));
+    for (let yy = y0; yy < y1; yy++) this.data.fill(0, (yy * this.width + x0) * 4, (yy * this.width + x1) * 4);
+  }
+  // ---- text ----
+  // The baseline's offset from the y given (down positive), as Chrome's TextMetrics::GetFontBaseline: top / bottom /
+  // middle from the OS/2 typographic ascender and descender normalized to the em, hanging at 80 % of the ascent.
+  // Chrome (Windows) rounds the font's ascent and descent to whole pixels.
+  _baselineShift(f, size) {
+    const k = size / f.upem, typo = f.typoAsc - f.typoDesc, ta = typo > 0 ? size * f.typoAsc / typo : f.ascent * k, td = size - ta;
+    switch (this._state.baseline) {
+      case 'top': return ta;
+      case 'hanging': return Math.round(f.ascent * k) * 0.8;
+      case 'middle': return (ta - td) / 2;
+      case 'ideographic': return -Math.round(f.descent * k);
+      case 'bottom': return -td;
+      default: return 0;
+    }
+  }
+  _layout(text, maxWidth) {
+    const spec = this._state.font, face = resolveFont(spec, this.canvas.ownerDocument?._notes);
+    text = String(text).replace(/[\t\n\f\r]/g, ' ');
+    const gs = glyphsOf(face, text), size = spec.size;
+    let width = 0;
+    for (const g of gs) width += g.glyph.advance * size / g.font.upem;
+    let sx = 1;
+    if (maxWidth !== undefined) { if (!(maxWidth > 0) || !Number.isFinite(maxWidth)) return null; if (width > maxWidth) sx = maxWidth / width; }
+    const a = this._state.align, shown = width * sx;
+    const dx = a === 'center' ? -shown / 2 : a === 'right' || a === 'end' ? -shown : 0;
+    return {face, gs, size, width, sx, dx, dy: this._baselineShift(face, size)};
+  }
+  _glyphPath(L, x, y) {
+    const path = [];
+    let pen = 0;
+    for (const {font, glyph} of L.gs) {
+      const k = L.size / font.upem;
+      const P = (gx, gy) => this._pt(x + L.dx + (pen + gx * k) * L.sx, y + L.dy + gy * k);
+      let cur = null;
+      for (const c of glyph.path) {
+        if (c[0] === 'M') { cur = {pts: P(c[1], c[2]), closed: false}; path.push(cur); }
+        else if (c[0] === 'L') cur.pts.push(...P(c[1], c[2]));
+        else if (c[0] === 'C') cubic(cur.pts, ...P(c[1], c[2]), ...P(c[3], c[4]), ...P(c[5], c[6]));
+        else if (c[0] === 'Z') cur.closed = true;
+      }
+      pen += glyph.advance * k;
+    }
+    return path;
+  }
+  fillText(text, x, y, maxWidth) {
+    this._count('fillText');
+    const L = this._layout(text, maxWidth); if (!L) return;
+    const polys = this._glyphPath(L, x, y).filter(s => s.pts.length >= 6).map(s => s.pts);
+    if (polys.length) this._paint(polys, this._state.fill);
+  }
+  strokeText(text, x, y, maxWidth) {
+    this._count('strokeText');
+    const L = this._layout(text, maxWidth); if (!L) return;
+    const polys = this._strokePolys(this._glyphPath(L, x, y).map(s => ({...s, closed: true})));
+    if (polys.length) this._paint(polys, this._state.stroke);
+  }
+  measureText(text) {
+    this._count('measureText');
+    const L = this._layout(text);
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, pen = 0;
+    for (const {font, glyph} of L.gs) {
+      const k = L.size / font.upem;
+      for (const c of glyph.path) for (let i = 1; i < c.length; i += 2) {
+        const gx = pen + c[i] * k, gy = c[i + 1] * k;
+        if (gx < x0) x0 = gx; if (gx > x1) x1 = gx; if (gy < y0) y0 = gy; if (gy > y1) y1 = gy;
+      }
+      pen += glyph.advance * k;
+    }
+    if (x0 === Infinity) x0 = x1 = y0 = y1 = 0;
+    const f = L.face, k = L.size / f.upem, dy = L.dy, typo = f.typoAsc - f.typoDesc, ta = typo > 0 ? L.size * f.typoAsc / typo : f.ascent * k;
+    return {
+      width: L.width,
+      actualBoundingBoxLeft: -x0 - L.dx, actualBoundingBoxRight: x1 + L.dx,
+      actualBoundingBoxAscent: -y0 - dy, actualBoundingBoxDescent: y1 + dy,
+      fontBoundingBoxAscent: Math.round(f.ascent * k) - dy, fontBoundingBoxDescent: Math.round(f.descent * k) + dy,
+      emHeightAscent: ta - dy, emHeightDescent: L.size - ta + dy,
+      hangingBaseline: Math.round(f.ascent * k) * 0.8 - dy, alphabeticBaseline: -dy, ideographicBaseline: -Math.round(f.descent * k) - dy,
+    };
   }
   // Exact-area coverage (signed area accumulation per row, then |winding| clamped to 1 = nonzero for these shapes),
   // composited source-over into the premultiplied 8-bit bitmap.
@@ -167,6 +483,18 @@ export class Context2D {
       else if (al) { const s = 255 / al; out[i] = Math.min(255, Math.round(d[i] * s)); out[i + 1] = Math.min(255, Math.round(d[i + 1] * s)); out[i + 2] = Math.min(255, Math.round(d[i + 2] * s)); out[i + 3] = al; }
     }
     return out;
+  }
+}
+
+function area(p) { let s = 0; for (let i = 0, n = p.length; i < n; i += 2) { const j = (i + 2) % n; s += p[i] * p[j + 1] - p[j] * p[i + 1]; } return s; }
+// A cubic Bezier from the last point of s, flattened (chord error under about 0.05 pixel).
+function cubic(s, c1x, c1y, c2x, c2y, x, y) {
+  const x0 = s[s.length - 2], y0 = s[s.length - 1];
+  const dd = Math.max(Math.hypot(x0 - 2 * c1x + c2x, y0 - 2 * c1y + c2y), Math.hypot(c1x - 2 * c2x + x, c1y - 2 * c2y + y));
+  const n = Math.max(1, Math.ceil(Math.sqrt(dd * 0.75 / 0.05)));
+  for (let k = 1; k <= n; k++) {
+    const t = k / n, u = 1 - t, a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, e = t * t * t;
+    s.push(a * x0 + b * c1x + c * c2x + e * x, a * y0 + b * c1y + c * c2y + e * y);
   }
 }
 
