@@ -48,6 +48,7 @@ internal static class Program
                 "fe2resume" => FastRuns.Resume(Out(), Int("--at", 300), Int("--ticks", 600), threads, scheduler, Opt("--compare"), heap),
                 "fcheck" => FastChecks.Run(Out()),
                 "fdoc" => FastDocExample.Run(),
+                "falloc" => FastAllocParts.Run(),
                 "wake" => Checks.Wake(Out()),
                 "diag" => Checks.Diagnostics(Out()),
                 "example" => Example.Run(),

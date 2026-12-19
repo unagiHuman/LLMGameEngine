@@ -23,7 +23,7 @@ public sealed partial class SoftWorld
         int n = b.Count;
         if (removeIds.Length < ids.Length) removeIds = new uint[ids.Length * 2];
         ids.CopyTo(removeIds);
-        Array.Sort(removeIds, 0, ids.Length);
+        SoftSort.Sort(removeIds, ids.Length);   // no allocation under NativeAOT (Array.Sort: 48 B)
         if (removeMark.Length < n + 1) { removeMark = new byte[(n + 1) * 2]; removeShift = new int[(n + 1) * 2]; }
         Array.Clear(removeMark, 0, n + 1);
         for (int k = 0; k < ids.Length; k++)

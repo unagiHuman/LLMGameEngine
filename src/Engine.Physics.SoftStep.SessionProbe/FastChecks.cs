@@ -214,3 +214,51 @@ internal static class FastDocExample
         return 0;
     }
 }
+
+// jobs zero-alloc: SoftFastSession ticks allocate nothing (CoreCLR and NativeAOT), and SoftSort orders as Array.Sort: falloc
+internal static class FastAllocParts
+{
+    public static int Run()
+    {
+        int failed = 0;
+        void Check(string name, long bytes) { Console.WriteLine($"falloc {Program.Runtime()} {name} {bytes} B"); if (bytes != 0) failed++; }
+        long Measure(Action a) { a(); a(); long t0 = GC.GetTotalAllocatedBytes(true); for (int k = 0; k < 100; k++) a(); return (GC.GetTotalAllocatedBytes(true) - t0) / 100; }
+
+        var b = new FastWorldBuilder();
+        var t = b.Table("box", 256);
+        var body = SoftFastBodies.Declare(t);
+        using var s = SoftFastSession.Create(b, body, new SoftWorldSettings { SleepEnabled = false },
+            [new SoftPlane(1_000_000, SoftVector3.UnitY, 0f, SoftMaterial.Default)]);
+        for (uint i = 1; i <= 64; i++)
+            s.QueueCreateBody(SoftBodyDefinition.Box(i, new(0.25f, 0.25f, 0.25f), 1f, SoftMaterial.Default), SoftBodyState.At(new((i % 8) * 0.6f, 0.3f + (i / 8) * 0.6f, 0f)));
+        for (int k = 0; k < 200; k++) s.Step();
+        var e = s.EntityOf(3);
+        Check("session step", Measure(() => s.Step()));
+        Check("velocity + session step", Measure(() => { s.QueueSetVelocity(e, default); s.Step(); }));
+        var p = s.Physics.Fork();
+        Check("SoftWorld.Step", Measure(() => p.Step()));
+        var spare = s.Physics.Fork();
+        Check("CopyStateFrom", Measure(() => spare.CopyStateFrom(p)));
+
+        // Removal sorts its ids (and wakes islands) every tick: 40 at once, as E2's clear and destroys (102 rounds of 40).
+        var w = s.Physics.Fork(); var ids = new uint[40];
+        for (uint i = 0; i < 4400; i++) w.AddBody(SoftBodyDefinition.Box(100_000 + i, new(0.1f, 0.1f, 0.1f), 1f, SoftMaterial.Default), SoftBodyState.At(new(-40f + (i % 80) * 0.5f, 10f + (i / 80) * 0.5f, 20f)));
+        uint next = 100_000;
+        Check("RemoveBodies(40)", Measure(() => { for (int k = 0; k < 40; k++) ids[k] = next + (uint)(39 - k); next += 40; w.RemoveBodies(ids); }));
+
+        // SoftSort gives Array.Sort's order (random ranges with repeats, 0..300 long), and allocates nothing.
+        var rng = new Random(12345); var x = new uint[300]; var y = new uint[300]; int differ = 0;
+        for (int round = 0; round < 2000; round++)
+        {
+            int n = rng.Next(0, 301);
+            for (int k = 0; k < n; k++) x[k] = y[k] = (uint)rng.Next(0, round % 2 == 0 ? 50 : int.MaxValue);
+            SoftSort.Sort(x, n); Array.Sort(y, 0, n);
+            if (!x.AsSpan(0, n).SequenceEqual(y.AsSpan(0, n))) differ++;
+        }
+        Console.WriteLine($"falloc {Program.Runtime()} SoftSort == Array.Sort: {2000 - differ}/2000");
+        if (differ != 0) failed++;
+        Check("SoftSort(300)", Measure(() => { for (int k = 0; k < 300; k++) x[k] = (uint)(300 - k); SoftSort.Sort(x, 300); }));
+        Console.WriteLine($"falloc {Program.Runtime()} {(failed == 0 ? "passed" : $"FAILED {failed}")}");
+        return failed == 0 ? 0 : 1;
+    }
+}

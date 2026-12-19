@@ -150,7 +150,7 @@ public sealed partial class SoftWorld
     // Wakes the marked islands in the working copy (within the tick).
     private void WakeMarked(SoftBodyColumns b, int n)
     {
-        Array.Sort(wakeIslands, 0, wakeCount);
+        SoftSort.Sort(wakeIslands, wakeCount);   // no allocation under NativeAOT (Array.Sort: 48 B)
         statWokenIslands += wakeCount;
         for (int i = 0; i < n; i++)
         {
