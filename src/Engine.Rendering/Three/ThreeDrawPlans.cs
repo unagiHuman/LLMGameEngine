@@ -376,7 +376,7 @@ public static partial class THREE
         private void CheckSceneChanges(bool force = false)
         {
             // Check new geometry/material ownership before the retained scene owner can be edited.
-            if (force || SceneTreeChanged())
+            if (force || SceneTreeChanged() && !AdoptSameTree())
             {
                 Collect();
                 foreach (var (node, _) in nodes)

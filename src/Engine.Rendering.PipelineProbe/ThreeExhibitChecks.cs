@@ -11,6 +11,7 @@ internal static partial class Program
         CheckThreeAnisotropy();
         CheckThreePerCallQuads();
         CheckThreeSkippedChain();
+        CheckThreeSceneMove();
         RectAreaLightUniformsLib.init();
         var renderer = new T.WebGLRenderer();
         renderer.shadowMap.enabled = true;
@@ -321,6 +322,154 @@ internal static partial class Program
             return renderer;
         }
     }
+
+    // A group moved into an override scene for one render each frame and added back (a Three.js shadow pass:
+    // shadowScene.add(group); renderer.render(shadowScene, camera); scene.add(group)) keeps the retained scene.
+    private sealed class SceneMoveScene : T.IScene
+    {
+        [ThreadStatic] internal static SceneMoveRig? Building;
+        public static T.WebGLRenderer Create() => Building!.Create();
+    }
+
+    private sealed class SceneMoveRig
+    {
+        internal T.WebGLRenderer Renderer = null!;
+        internal T.Scene Scene = null!, ShadowScene = null!;
+        internal T.Group Group = null!;
+        internal readonly RenderSceneBuilder Builder = new();
+        private readonly bool move;
+        internal T.Object3D? Extra;
+        internal int Frame;
+        private readonly ForwardBinding binding = SceneBuilderBinding(new string('0', 64));
+
+        internal SceneMoveRig(bool move)
+        {
+            this.move = move;
+            SceneMoveScene.Building = this;
+            try { Renderer = T.WebGLRenderer.CreateScene<SceneMoveScene>(); }
+            finally { SceneMoveScene.Building = null; }
+            Builder.AddCamera("view", Renderer.Setup(Builder));
+        }
+
+        internal T.WebGLRenderer Create()
+        {
+            var renderer = new T.WebGLRenderer();
+            (Scene, ShadowScene, Group) = (new() { name = "main" }, new() { name = "shadow" }, new() { name = "group" });
+            var depth = new T.MeshBasicMaterial();
+            var geometry = new T.BoxGeometry();
+            var material = new T.MeshBasicMaterial();
+            for (int i = 0; i < 3; i++)
+            {
+                var mesh = new T.Mesh(geometry, material) { name = "m" + i };
+                mesh.position.x = i - 1;
+                Group.add(mesh);
+            }
+            Scene.add(Group);
+            ShadowScene.overrideMaterial = depth;
+            var target = new T.WebGLRenderTarget(64, 64, new() { depthTexture = new T.DepthTexture(64, 64) });
+            var light = new T.OrthographicCamera(-4, 4, 4, -4, .1, 20);
+            light.position.set(0, 8, 0);
+            light.lookAt(0, 0, 0);
+            var camera = new T.PerspectiveCamera();
+            camera.position.z = 6;
+            renderer.setAnimationLoop(() =>
+            {
+                Group.rotation.y = .01 * Frame;
+                renderer.setRenderTarget(target);
+                if (move)
+                {
+                    ShadowScene.add(Group);
+                    if (Extra is not null) ShadowScene.add(Extra);
+                    renderer.render(ShadowScene, light);
+                    Scene.add(Group);
+                    if (Extra is not null) Scene.add(Extra);
+                }
+                else
+                {
+                    Scene.overrideMaterial = depth;
+                    renderer.render(Scene, light);
+                    Scene.overrideMaterial = null;
+                }
+                renderer.setRenderTarget(null);
+                renderer.render(Scene, camera);
+            });
+            return renderer;
+        }
+
+        internal RenderSceneFrame Update()
+        {
+            Frame++;
+            Renderer.Update(Builder, 16.0 * Frame, (_, _, _) => { });
+            return Builder.BuildRetainedFrame(binding, "view", shadowEnabled: false);
+        }
+
+        /// <summary>Engine bytes of one update outside the author callback, as ENGINE_ALLOC counts them.</summary>
+        internal long EngineBytes()
+        {
+            long callback = 0;
+            using var observe = RenderCpuPreparationDiagnostics.Observe((phase, _, bytes) =>
+            {
+                if (phase == RenderCpuPreparationPhase.ThreeAnimationCallback) callback += bytes ?? 0;
+            });
+            Frame++;
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            Renderer.Update(Builder, 16.0 * Frame, (_, _, _) => { });
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - before - callback;
+            // A host submits each accepted frame; the next update patches its rows.
+            Builder.BuildRetainedFrame(binding, "view", shadowEnabled: false);
+            return bytes;
+        }
+    }
+
+    private static string DrawnRows(RenderSceneFrame frame)
+    {
+        var scene = frame.ToForwardFrameInput().Scene;
+        return string.Join(";", scene.Instances.Select(row => $"{scene.Materials[row.MaterialIndex].Id}@{row.World.M41:F4},{row.World.M43:F4},{row.World.M11:F4}")
+            .Order(StringComparer.Ordinal));
+    }
+
+    private static void CheckThreeSceneMove()
+    {
+        var moving = new SceneMoveRig(move: true);
+        var still = new SceneMoveRig(move: false);
+        for (int i = 0; i < 4; i++) { moving.Update(); still.Update(); }
+        long replans = moving.Renderer.threeReplans, edits = moving.Renderer.topologyEdits;
+        string movedRows = DrawnRows(moving.Update()), stillRows = DrawnRows(still.Update());
+        Check("three-scene-move-same", movedRows == stillRows && moving.Renderer.frameRejection is null,
+            moving.Renderer.frameRejection ?? $"The moved group draws the rows of an unmoved scene: {movedRows} / {stillRows}");
+        for (int i = 0; i < 16; i++) { moving.EngineBytes(); still.EngineBytes(); }
+        long bytes = 0, unmoved = 0;
+        for (int i = 0; i < 64; i++) { bytes += moving.EngineBytes(); unmoved += still.EngineBytes(); }
+        // Bytes are recorded, not yet required to be 0: this rig's pose updates allocate also without the move (P104 report).
+        Check("three-scene-move-steady", moving.Renderer.threeReplans == replans &&
+            moving.Renderer.topologyEdits == edits && moving.Renderer.rejectedFrames == 0,
+            $"64 frames that move the group out and back: {bytes} engine bytes (unmoved: {unmoved}), replans +{moving.Renderer.threeReplans - replans}, topology edits +{moving.Renderer.topologyEdits - edits}.");
+        still.Frame = moving.Frame;
+        Check("three-scene-move-world", DrawnRows(moving.Update()) == DrawnRows(still.Update()),
+            "A group rotated every frame keeps following its parent after the move back.");
+        var extra = new T.Mesh(new T.BoxGeometry(), moving.Group.children.OfType<T.Mesh>().First().material) { name = "extra" };
+        moving.Scene.add(extra);
+        moving.Extra = extra;
+        var added = moving.Update();
+        Check("three-scene-move-content", moving.Renderer.topologyEdits > edits && moving.Renderer.frameRejection is null &&
+            added.ToForwardFrameInput().Scene.Instances.Count(row => row.SourceEntityId.StartsWith("threeMesh", StringComparison.Ordinal)) >
+                DrawnRowsCount(still.Update()),
+            moving.Renderer.frameRejection ?? "A mesh added to the moved content rebuilds the retained topology as before.");
+        moving.Extra = null;
+        moving.Scene.remove(extra);
+        moving.Renderer.setAnimationLoop(() =>
+        {
+            moving.Renderer.setRenderTarget(null);
+            moving.ShadowScene.add(moving.Group);
+            moving.Renderer.render(moving.Scene, new T.PerspectiveCamera());
+        });
+        string? rejection = null;
+        try { moving.Update(); rejection = moving.Renderer.frameRejection; }
+        catch (RenderContractException error) { rejection = error.Message; }
+        Check("three-scene-move-changed", rejection is not null, "Content that really changes is still checked: " + rejection);
+    }
+
+    private static int DrawnRowsCount(RenderSceneFrame frame) => frame.ToForwardFrameInput().Scene.Instances.Length;
 
     private static void CheckThreeSkippedChain()
     {

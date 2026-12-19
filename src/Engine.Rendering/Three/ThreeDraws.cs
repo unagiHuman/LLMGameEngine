@@ -240,7 +240,8 @@ public static partial class THREE
             string id = frozen ? CookCall(slot).Id : Name("threePass", (uint)slot);
             var previous = commands.Count < layerDraws.Length ? layerDraws[commands.Count] : null;
             var hidden = scene is null ? null : HiddenMeshes(scene, (Object3D?)camera ?? orthographic, previous?.Hidden);
-            var overrides = scene?.overrideMaterial is { } overrideMaterial ? OverrideMaterials(scene, overrideMaterial, hidden) : null;
+            var overrides = scene?.overrideMaterial is { } overrideMaterial ? OverrideMaterials(scene, overrideMaterial, hidden,
+                frozen && commands.Count < previousCommands.Count ? previousCommands[commands.Count].Materials : null) : null;
             N.Matrix4x4 view = default, projection = default;
             ForwardCamera? renderCamera = null;
             var depthType = (activeTarget ?? composer?.Target)?.depthTexture?.type;

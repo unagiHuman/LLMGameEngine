@@ -115,30 +115,33 @@ public static partial class THREE
                     $"{ObjectLabel(mesh)} renders with a material that its instances did not use in the first frame.")
                 { Hint = "Make every per-render material of an InstancedMesh (or override of a scene with one) appear in the first animation frame." };
 
+        private readonly HashSet<Mesh> swapResolved = [];
+        private readonly Dictionary<Mesh, Material> swapScratch = new();
+        private static readonly List<(Mesh Mesh, Material Previous, int Draws)> noAssignments = [];
+
         /// <summary>Three.js draws each render with the materials assigned at that call. The engine records the
         /// frame and draws it later, so each draw keeps the meshes whose material changed after it was recorded.</summary>
         private void ResolveMaterialSwaps()
         {
             var pending = MaterialAssignments.Pending;
-            if (pending is null && !commands.Any(draw => draw.Materials is not null)) return;
-            pending ??= [];
-            budget.ValidateInput(24L * pending.Count);
-            var resolved = new HashSet<Mesh>();
+            if (pending is null && !commands.Any(static draw => draw.Materials is not null)) return;
+            budget.ValidateInput(24L * (pending?.Count ?? 0));
             for (int i = 0; i < commands.Count; i++)
             {
                 var draw = commands[i];
                 if (draw.Scene is not { } scene) continue;
-                Dictionary<Mesh, Material>? materials = null;
+                var materials = swapScratch;
+                materials.Clear();
                 // Scene.overrideMaterial at draw i (recorded in AddDraw) replaces every visible mesh's material.
                 var overridden = draw.Materials;
                 if (overridden is not null)
                     foreach (var (mesh, material) in overridden)
-                        if (material != mesh.material) (materials ??= [])[mesh] = material;
-                resolved.Clear();
-                foreach (var (mesh, previous, recorded) in pending)
+                        if (material != mesh.material) materials[mesh] = material;
+                swapResolved.Clear();
+                foreach (var (mesh, previous, recorded) in pending ?? noAssignments)
                 {
                     // The first assignment after draw i holds the material that draw i saw.
-                    if (recorded <= i || !resolved.Add(mesh) || previous == mesh.material) continue;
+                    if (recorded <= i || !swapResolved.Add(mesh) || previous == mesh.material) continue;
                     if (overridden?.ContainsKey(mesh) == true) continue;
                     Object3D root = mesh;
                     while (root.parent is { } parent) root = parent;
@@ -151,23 +154,37 @@ public static partial class THREE
                             Hint = "Create a second object that shares the geometry with the other material, add both, " +
                                 "and switch visible between the renders, or put the second object in another Scene."
                         };
-                    (materials ??= [])[mesh] = previous;
+                    materials[mesh] = previous;
                 }
-                if (materials is not null || overridden is not null) commands[i] = draw with { Materials = materials };
+                if (materials.Count == 0 && overridden is null) continue;
+                // The selection is immutable once recorded. Keep the draw's own (or the last accepted frame's)
+                // selection when it has the same pairs, so an override drawn every frame allocates no copy.
+                var prior = i < previousCommands.Count && previousCommands[i].CookIndex == draw.CookIndex ? previousCommands[i].Materials : null;
+                var selection = materials.Count == 0 ? null
+                    : overridden is not null && SameMaterials(materials, overridden) ? overridden
+                    : prior is not null && SameMaterials(materials, prior) ? prior
+                    : new Dictionary<Mesh, Material>(materials);
+                materials.Clear();
+                swapResolved.Clear();
+                if (!ReferenceEquals(selection, overridden)) commands[i] = draw with { Materials = selection };
             }
         }
 
+        private readonly Stack<Object3D> overrideWalk = new();
+
         /// <summary>Scene.overrideMaterial: every mesh the draw shows uses the override (the final pruning against
         /// mesh.material happens in ResolveMaterialSwaps, after the frame's last assignment).</summary>
-        private Dictionary<Mesh, Material> OverrideMaterials(Scene scene, Material material, HashSet<Object3D>? hidden)
+        private Dictionary<Mesh, Material> OverrideMaterials(Scene scene, Material material, HashSet<Object3D>? hidden, Dictionary<Mesh, Material>? previous)
         {
             material.CheckAlive();
             if (material is BillboardMaterial)
                 throw new RenderContractException("THREE_OVERRIDE_MATERIAL",
                     "Scene.overrideMaterial cannot be a SpriteMaterial or PointsMaterial.")
                 { Hint = "Use a mesh material (MeshBasicMaterial, MeshNormalMaterial, ShaderMaterial, ...)." };
-            var result = new Dictionary<Mesh, Material>();
-            var stack = new Stack<Object3D>();
+            var result = swapScratch;
+            result.Clear();
+            var stack = overrideWalk;
+            stack.Clear();
             stack.Push(scene);
             while (stack.TryPop(out var node))
             {
@@ -175,16 +192,23 @@ public static partial class THREE
                 if (node is Mesh mesh && hidden?.Contains(mesh) != true && mesh.material != material)
                 {
                     if (mesh is Points or Sprite or Line || mesh.material is BillboardMaterial)
+                    {
+                        stack.Clear();
+                        result.Clear();
                         throw new RenderContractException("THREE_OVERRIDE_MATERIAL",
                             $"{ObjectLabel(mesh)}: Scene.overrideMaterial is drawn on Mesh, InstancedMesh and InstancedBufferGeometry, not on Line, Points or Sprite.")
                         {
                             Hint = "Hide those objects (visible = false) for the override render, or put the meshes to override in their own Scene."
                         };
+                    }
                     result[mesh] = material;
                 }
                 for (int i = node.children.Count - 1; i >= 0; i--) stack.Push(node.children[i]);
             }
-            return result;
+            // The same render of the last accepted frame drew the same override: share its immutable selection.
+            var selection = previous is not null && SameMaterials(result, previous) ? previous : new Dictionary<Mesh, Material>(result);
+            result.Clear();
+            return selection;
         }
 
         private static bool SameMaterials(Dictionary<Mesh, Material>? first, Dictionary<Mesh, Material>? second)
@@ -196,16 +220,20 @@ public static partial class THREE
             return true;
         }
 
-        /// <summary>The (mesh, material) pairs that the recorded draws use besides each mesh's final material.</summary>
+        private readonly List<(Mesh Mesh, Material Material)> swapPairs = [];
+
+        /// <summary>The (mesh, material) pairs that the recorded draws use besides each mesh's final material.
+        /// A reused list: read it before the next call.</summary>
         private List<(Mesh Mesh, Material Material)>? SwapPairs()
         {
-            List<(Mesh, Material)>? pairs = null;
+            var pairs = swapPairs;
+            pairs.Clear();
             foreach (var draw in commands)
                 if (draw.Materials is { } materials)
                     foreach (var pair in materials)
-                        if (pair.Value != pair.Key.material && !(pairs ??= []).Contains((pair.Key, pair.Value)))
+                        if (pair.Value != pair.Key.material && !pairs.Contains((pair.Key, pair.Value)))
                             pairs.Add((pair.Key, pair.Value));
-            return pairs;
+            return pairs.Count == 0 ? null : pairs;
         }
 
         private bool SwapInstancesChanged()
