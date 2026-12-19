@@ -461,8 +461,11 @@ public readonly record struct SoftStepStatistics(
     public int Workers { get; init; } = 1;
     /// <summary>Colours used by the solved pairs (spec §11.1).</summary>
     public int ColorCount { get; init; }
-    /// <summary>Solved pairs that fit no colour (solved after the colours on one worker).</summary>
+    /// <summary>Pairs with points that fit no colour or are in a small colour (solved after the colours on one worker).
+    /// Pairs without points at colouring are not counted (see <see cref="EmptyPairCount"/>).</summary>
     public int OverflowPairCount { get; init; }
+    /// <summary>Pairs without points at colouring (in the overflow; solved there only if a refresh gives them points).</summary>
+    public int EmptyPairCount { get; init; }
     /// <summary>Stopwatch ticks of the colouring (one worker; inside PrepareTicks).</summary>
     public long ColorTicks { get; init; }
     /// <summary>Broad phase parts (inside BroadTicks): order sort (one worker), sweep and plane tests with the per-worker

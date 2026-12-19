@@ -72,7 +72,7 @@ public sealed partial class SoftWorld
             tBroad - tBegin, (tNarrow - tBroad) + refreshTicks, (tBegin - t0) + (tPrepare - tNarrow), solveTicks + (tEnd - tSubsteps) + (t6 - t5),
             integrateTicks, t6 - t0, refreshed, refreshTicks, awake, statWokenIslands, statSleptIslands)
         {
-            Workers = workers, ColorCount = colorUsed, OverflowPairCount = colorStart[MaxColors + 1] - colorStart[MaxColors],
+            Workers = workers, ColorCount = colorUsed, OverflowPairCount = overflowEmpty - colorStart[MaxColors], EmptyPairCount = colorStart[MaxColors + 1] - overflowEmpty,
             ColorTicks = tColor - tNarrow,
             BroadOrderTicks = tOrder - tBegin, BroadSweepTicks = tSweep - tOrder, BroadFinishTicks = tBroad - tSweep,
         };
