@@ -116,6 +116,17 @@ public sealed partial class SoftWorld
         workerCandidates[w].Sort();   // this worker's list is complete: no block is left
         Barrier(ref phase);
         if (w == 0) tSweep = Stopwatch.GetTimestamp();
+        // Merge of the workers' sorted lists in key ranges (the merged list is unique: the ranges change only who writes).
+        // With sleeping bodies, the same stage also finds which previous pairs are carried (both sides frozen).
+        if (ClaimSingle()) SplitCandidates(b, n);
+        Barrier(ref phase);
+        int mergeJobs = MergeParts + carriedBlocks;
+        for (int p = Claim(); p < mergeJobs; p = Claim())
+        {
+            if (p < MergeParts) MergePart(p);
+            else CarriedBlock(n, p - MergeParts);
+        }
+        Barrier(ref phase);
         if (ClaimSingle()) BroadFinish(b, n);
         Barrier(ref phase);
         if (w == 0) tBroad = Stopwatch.GetTimestamp();
@@ -435,27 +446,119 @@ public sealed partial class SoftWorld
 
     // The workers' candidates in one list, sorted by pair key; the carried pairs merged in; then the per-pair
     // arrays of this tick and the merge walk over the previous (sorted) pairs (one worker).
-    private void BroadFinish(SoftBodyColumns b, int n)
+    // Key ranges of the merge: MergeParts ranges split at the high word (lower body id or plane id) by the sorted body
+    // ids; for each range and worker list the first entry, and where the range starts in the merged list.
+    private const int MergeParts = 64;
+    private int[] partStart = new int[(MergeParts + 1) * 4];
+    private readonly int[] partOut = new int[MergeParts + 1];
+    private int mergedCount;
+
+    private const int CarriedBlock_ = 512;
+    private int carriedBlocks;
+    private int[] carriedA = new int[256], carriedB = new int[256], carriedPlane = new int[256];
+
+    // Previous pairs r of the block: carriedA[r] the dense index of side A (the world slot for planes), or -1 when the
+    // pair is not carried (a side is gone or awake).
+    private void CarriedBlock(int n, int block)
     {
-        // Merge of the workers' sorted lists (keys are unique: one result).
-        int count = 0;
-        Span<int> head = stackalloc int[workers];
-        head.Clear();
+        var old = contacts;
+        byte[] frozen = scratch.Frozen;
+        int s = block * CarriedBlock_, e = Math2.Min(s + CarriedBlock_, old.Count);
+        for (int r = s; r < e; r++)
+        {
+            ulong key = old.Keys[r];
+            uint high = (uint)(key >> 32), low = (uint)key;
+            int plane = PlaneIndex(high);
+            int ib = Find(low), ia = plane >= 0 ? n : Find(high);
+            bool carried = ia >= 0 && ib >= 0 && frozen[ia] != 0 && frozen[ib] != 0;
+            carriedA[r] = carried ? ia : -1;
+            carriedB[r] = ib;
+            carriedPlane[r] = plane;
+        }
+    }
+
+    private void SplitCandidates(SoftBodyColumns b, int n)
+    {
+        carriedBlocks = 0;
+        if (settings.SleepEnabled)
+        {
+            bool any = false;
+            for (int i = 0; i < n && !any; i++) any = b.Asleep[i] != 0;
+            int oldCount = contacts.Count;
+            if (any && oldCount > 0)
+            {
+                if (carriedA.Length < oldCount) { carriedA = new int[oldCount * 2]; carriedB = new int[oldCount * 2]; carriedPlane = new int[oldCount * 2]; }
+                carriedBlocks = (oldCount + CarriedBlock_ - 1) / CarriedBlock_;
+            }
+        }
+        int total = 0;
+        for (int w = 0; w < workers; w++) total += workerCandidates[w].Count;
+        if (candidateKeys.Length < total)
+        {
+            int capacity = Math2.Max(total, candidateKeys.Length * 2);
+            Array.Resize(ref candidateKeys, capacity);
+            Array.Resize(ref candidateA, capacity);
+            Array.Resize(ref candidateB, capacity);
+            Array.Resize(ref candidatePlane, capacity);
+            Array.Resize(ref candidateSort, capacity);
+        }
+        if (partStart.Length < (MergeParts + 1) * workers) partStart = new int[(MergeParts + 1) * workers];
+        int at = 0;
+        for (int p = 0; p <= MergeParts; p++)
+        {
+            partOut[p] = p == MergeParts ? total : at;
+            if (p == MergeParts)
+            {
+                for (int w = 0; w < workers; w++) partStart[p * workers + w] = workerCandidates[w].Count;
+                break;
+            }
+            ulong split = p == 0 || n == 0 ? 0UL : (ulong)lookupIds[(int)((long)n * p / MergeParts)] << 32;
+            for (int w = 0; w < workers; w++)
+            {
+                var list = workerCandidates[w];
+                int lo = 0, hi = list.Count;   // first key >= split
+                while (lo < hi) { int mid = (lo + hi) >> 1; if (list.Keys[mid] < split) lo = mid + 1; else hi = mid; }
+                partStart[p * workers + w] = lo;
+            }
+            if (p > 0)
+            {
+                int below = 0;
+                for (int w = 0; w < workers; w++) below += partStart[p * workers + w];
+                partOut[p] = at = below;
+            }
+        }
+        // Splits are ascending (sorted ids), so the ranges are in order and cover every list.
+        mergedCount = total;
+    }
+
+    private void MergePart(int p)
+    {
+        int o = partOut[p];
+        Span<int> head = stackalloc int[workers], end = stackalloc int[workers];
+        for (int w = 0; w < workers; w++) { head[w] = partStart[p * workers + w]; end[w] = partStart[(p + 1) * workers + w]; }
         while (true)
         {
             int best = -1;
             ulong bestKey = 0;
             for (int w = 0; w < workers; w++)
             {
-                var list = workerCandidates[w];
-                if (head[w] < list.Count && (best < 0 || list.Keys[head[w]] < bestKey)) { best = w; bestKey = list.Keys[head[w]]; }
+                if (head[w] < end[w] && (best < 0 || workerCandidates[w].Keys[head[w]] < bestKey)) { best = w; bestKey = workerCandidates[w].Keys[head[w]]; }
             }
             if (best < 0) break;
             var l = workerCandidates[best];
             int at = l.Order[head[best]++];
-            AddCandidate(ref count, bestKey, l.A[at], l.B[at], l.Plane[at]);
+            candidateKeys[o] = bestKey;
+            candidateA[o] = l.A[at];
+            candidateB[o] = l.B[at];
+            candidatePlane[o] = l.Plane[at];
+            candidateSort[o] = o;
+            o++;
         }
-        for (int k = 0; k < count; k++) candidateSort[k] = k;
+    }
+
+    private void BroadFinish(SoftBodyColumns b, int n)
+    {
+        int count = mergedCount;
         if (settings.SleepEnabled) count = MergeCarriedPairs(b, n, count);
 
         // Per-pair arrays of this tick, and the merge walk over the previous (sorted) pairs.

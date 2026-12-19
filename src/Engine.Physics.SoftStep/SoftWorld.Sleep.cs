@@ -213,11 +213,8 @@ public sealed partial class SoftWorld
     private int MergeCarriedPairs(SoftBodyColumns b, int n, int count)
     {
         var old = contacts;
-        byte[] frozen = scratch.Frozen;
         int carried = 0;
-        bool any = false;
-        for (int i = 0; i < n && !any; i++) any = b.Asleep[i] != 0;
-        if (!any) return count;
+        if (carriedBlocks == 0) return count;   // no sleeping body (or no previous pair): see SplitCandidates
         int total = count + old.Count;
         if (mergeKeys.Length < total)
         {
@@ -237,13 +234,10 @@ public sealed partial class SoftWorld
         int w = 0, k = 0;
         for (int r = 0; r < old.Count; r++)
         {
+            int ia = carriedA[r];
+            if (ia < 0) continue;
             ulong key = old.Keys[r];
-            uint high = (uint)(key >> 32), low = (uint)key;
-            int plane = PlaneIndex(high);
-            int ia, ib = Find(low);
-            if (plane >= 0) ia = n;
-            else ia = Find(high);
-            if (ia < 0 || ib < 0 || frozen[ia] == 0 || frozen[ib] == 0) continue;
+            int ib = carriedB[r], plane = carriedPlane[r];
             while (k < count && candidateKeys[k] < key) Take(k++);
             if (k < count && candidateKeys[k] == key) throw new InvalidOperationException("SoftStep carried pair is also a sweep candidate.");
             mergeKeys[w] = key; mergeA[w] = ia; mergeB[w] = ib; mergePlane[w] = plane;
