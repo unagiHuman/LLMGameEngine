@@ -161,8 +161,8 @@ public sealed unsafe partial class SharedGpuPresenter:IDisposable
         SharedGpuNative.Check(_vk.QueueSubmit(_queue,1,in submit,default),"DxgiReleaseSubmit");_submitted++;_completed=_submitted;
     }
 
-    private LocalGpuRelease PresentDxgi(LocalGpuFrame frame, bool captureDiagnostic, SharedGpuRelease? exported,
-        Action<SharedGpuRelease>? startNext, Action? recordNext)
+    private LocalGpuRelease PresentDxgi(LocalGpuFrame frame, bool captureDiagnostic,
+        Action<LocalGpuRelease>? startNext, Action? recordNext)
     {
         _lastFrameTiming=null;ProfileStart();_lastPresentationPipelined=false;
         var release=new LocalGpuRelease(_connection.Id,frame.Slot,frame.Sequence,Environment.ProcessId);
@@ -186,7 +186,7 @@ public sealed unsafe partial class SharedGpuPresenter:IDisposable
             if(captureDiagnostic)CompletePresentCopy(fence);else _completed=_submitted;
             ProfileMark("queue-submit");
             if(recordNext is not null){recordNext();ResumePresentProfile();}
-            else if(startNext is not null){try{startNext(exported!);}catch(Exception error){rejectedNext=System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error);}ResumePresentProfile();}
+            else if(startNext is not null){try{startNext(release);}catch(Exception error){rejectedNext=System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error);}ResumePresentProfile();}
             _dxgi!.Present(frame.Slot,_presentMode);_dxgiReleasePending[frame.Slot]=true;
             ProfileMark("queue-present-call");
             _queuedPresents++;if(++_presents==1)DistributionResourceAudit.FirstPresent();
@@ -381,8 +381,9 @@ public sealed unsafe partial class SharedGpuPresenter:IDisposable
         => PresentCore(frame, false, false, 1, deferRetirement: _presentMode == RenderPresentMode.Immediate);
     // The copy must finish before the producer reuses its shared slot. QueuePresent then needs
     // only the swapchain image and the present context, so the next producer draw can already run.
-    internal void PresentBeforeNextLocalFrame(SharedGpuFrame frame, Action<SharedGpuRelease> startNext)
-        => PresentCore(frame, false, false, 1, deferRetirement: true, startNext: startNext);
+    // The callback receives the release as a value; no public release record is created per frame.
+    internal void PresentBeforeNextLocalFrame(SharedGpuFrame frame, Action<LocalGpuRelease> startNext)
+        => PresentCore(LocalGpuFrame.From(frame), false, false, 1, null, deferRetirement: true, startNext: startNext);
     // Two producer commands use three shared images. Record into the spare image while the
     // present copy consumes the oldest one. The returned release still proves copy completion.
     internal LocalGpuRelease PresentOverlappingLocalFrame(LocalGpuFrame frame, Action recordNext)
@@ -397,21 +398,20 @@ public sealed unsafe partial class SharedGpuPresenter:IDisposable
     public SharedGpuRelease PresentPipelined(SharedGpuFrame frame,bool captureDiagnostic=false,int contextCount=3)
         =>PresentCore(frame,captureDiagnostic,true,contextCount);
     private SharedGpuRelease PresentCore(SharedGpuFrame frame,bool captureDiagnostic,bool pipelined,int contextCount,
-        bool deferRetirement=false, Action<SharedGpuRelease>? startNext=null, bool requirePresent=false,
-        Action? recordNext=null)
+        bool deferRetirement=false, bool requirePresent=false, Action? recordNext=null)
     {
         var info = LocalGpuFrame.From(frame);
         var release = new SharedGpuRelease(_connection.Id, frame.Slot, frame.Sequence, Environment.ProcessId);
-        PresentCore(info, captureDiagnostic, pipelined, contextCount, release, deferRetirement, startNext, requirePresent, recordNext);
+        PresentCore(info, captureDiagnostic, pipelined, contextCount, release, deferRetirement, null, requirePresent, recordNext);
         return release;
     }
 
     private LocalGpuRelease PresentCore(LocalGpuFrame frame, bool captureDiagnostic, bool pipelined, int contextCount,
-        SharedGpuRelease? exported, bool deferRetirement = false, Action<SharedGpuRelease>? startNext = null,
+        SharedGpuRelease? exported, bool deferRetirement = false, Action<LocalGpuRelease>? startNext = null,
         bool requirePresent = false, Action? recordNext = null)
     {
         Own(); ValidateFrame(frame);
-        if(_dxgi is not null)return PresentDxgi(frame,captureDiagnostic,exported,startNext,recordNext);
+        if(_dxgi is not null)return PresentDxgi(frame,captureDiagnostic,startNext,recordNext);
         _lastFrameTiming=null;long timingStart=FrameTimingClock();
         if(pipelined)PreparePipelinedPresentation(contextCount);
         var release = new LocalGpuRelease(_connection.Id, frame.Slot, frame.Sequence, Environment.ProcessId);
@@ -441,7 +441,7 @@ public sealed unsafe partial class SharedGpuPresenter:IDisposable
         else if (startNext is not null)
         {
             copyFenceObserved = CompletePresentCopy(fence);
-            try { startNext(exported!); }
+            try { startNext(release); }
             catch (Exception error) { rejectedNext = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error); }
             ResumePresentProfile();
         }

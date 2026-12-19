@@ -203,11 +203,93 @@ internal static partial class Program
             RenderGpuUploadReuseChecks();
             ThreeFrameAllocationChecks();
             MovingThreeFrameAllocationChecks();
-            if (shaders is not null) { SteadySubmission(shaders); report.GpuStatus = "passed"; }
+            if (shaders is not null) { SteadySubmission(shaders); SteadyViewPostSubmission(shaders); report.GpuStatus = "passed"; }
             report.Status = "passed";
         }
         catch(Exception error){report.Status="failed";report.Failure=error.ToString();}
         report.Checks=Checks.ToArray();Console.WriteLine(JsonSerializer.Serialize(report,PipelineJson.Default.PipelineReport));
         return report.Status=="passed"?0:1;
+    }
+
+    // P105: a 2D view read by a post pass, followed by a pass that reads its own color history, presented in a window.
+    // Steady frames bind the view to the post pass, write its extent, rebind the history descriptors
+    // and record the history copy. The P105 engine (00f3a074) allocated 2,336 B per frame here; after P105
+    // 1,376 B per frame remain (listed in artifacts/three-entry/p105/report.md). The bound is that remainder,
+    // so any removed allocation that comes back fails. Lower it to 0 as the remainder is removed.
+    private static void SteadyViewPostSubmission(string shaders)
+    {
+        string Shader(string name) => Path.Combine(shaders, name);
+        var paths = new ForwardShaderPaths(Shader("forward.vert.spv"), Shader("hdr.frag.spv"),
+            Shader("shadow.vert.spv"), Shader("ui.vert.spv"), Shader("ui.frag.spv"), Shader("forward.frag.spv.reflection.json"));
+        string cook = Path.Combine(Path.GetTempPath(), "engine-alloc-view-post-" + Environment.ProcessId);
+        try
+        {
+            ColorPipelinePlan plan;
+            using (var cooker = new ShaderDevelopmentCooker(Directory.GetCurrentDirectory(), cook))
+            {
+                var graph = new ShaderGraphBuilder();
+                var glsl = GlslInputs.Post(graph);
+                glsl.BindResource("postView", graph.Texture2D("postView", ShaderSemantic.LinearColor));
+                var color = glsl.CompilePost("""
+                    uniform sampler2D postView;
+                    void mainImage(out vec4 color, in vec2 point) { color = texture(postView, vUv); }
+                    """);
+                var post = cooker.Cook(graph.Build("allocationViewPost", GlslOutputs.Color(graph, color)), RenderShaderKind.Color).Package;
+                var blendGraph = new ShaderGraphBuilder();
+                var uv = blendGraph.Input<ShaderFloat2>("uv");
+                var previous = blendGraph.Sample(blendGraph.ColorBuffer("previous"), uv, blendGraph.Constant(0f));
+                var blend = cooker.Cook(blendGraph.Build("allocationViewHistory", blendGraph.Lerp(
+                    blendGraph.Input<ShaderFloat4>("color", ShaderSemantic.LinearColor), previous, blendGraph.Constant(.5f))),
+                    RenderShaderKind.Color).Package;
+                // The same target declaration route as an authored scene presented with its scene id.
+                var composition = new RenderTargetCompositionBuilder();
+                var source = composition.Forward("geometry", "world", "view");
+                var pipeline = composition.Colors;
+                var history = pipeline.History("trail", initial: new(.1f, .2f, .3f, .4f));
+                var stage = pipeline.Shader("view-post", source.Color, post, samples: new Dictionary<string, ColorSampleBinding>
+                { ["postView"] = ColorSampleBinding.RenderViewInput() });
+                var trail = pipeline.Shader("trail", stage, blend, samples: new Dictionary<string, ColorSampleBinding>
+                { ["previous"] = ColorSampleBinding.History(history, TextureFilter.Nearest) });
+                pipeline.StoreHistory(history, trail);
+                plan = composition.Compile(trail, RenderTargetProfile.WindowsLight, TargetDeclaredCapabilities());
+            }
+            var effects = new RenderPipelineShaderPaths(Shader("effects.comp.spv")) { ColorPipeline = plan };
+            var monitor = new RenderView2D("monitor", ForwardCamera.Patch with { ViewProjection = System.Numerics.Matrix4x4.CreateTranslation(-.5f, 0, 0) },
+                RenderViewExtent.Fixed(128, 72), RetainDepth: true, ExcludeReaders: true);
+            var views = new RenderViews([monitor], postInputs: [new RenderViewPostInput("view-post", "postView", "monitor")]);
+            var scene = new RenderSceneBuilder().AddMesh(ForwardGeometry.Quad("panel", .7f))
+                .AddOpaqueMaterial("paint", new(.7f, .3f, .2f, 1))
+                .AddInstances("panels", "panel", "paint", [System.Numerics.Matrix4x4.Identity], 1, castShadow: false)
+                .AddCamera("view", ForwardCamera.Patch);
+            var binding = Input(Hash("steady-view-post"u8)).Binding;
+            var window = NativeDemo.Create(0, "STATIC", "Vulkan view post allocation check", 0x10cf0000,
+                0, 0, 640, 360, 0, 0, NativeDemo.Module(null), 0);
+            if (window == 0) throw new InvalidOperationException("STEADY_VIEW_POST_WINDOW");
+            try
+            {
+                NativeDemo.Show(window, 5);
+                NativeDemo.Update(window);
+                using var renderer = ForwardRenderer.CreatePipeline(paths, new(1920, 1080, 1920, 1080), effects, gpuPresentation: true);
+                using var presenter = renderer.CreateWindowPresenter(window, RenderPresentMode.Immediate);
+                long bytes = 0;
+                void Submit(bool measure)
+                {
+                    var frame = scene.BuildRetainedFrame(binding, "view", shadowEnabled: false).WithViews(views);
+                    long before = GC.GetAllocatedBytesForCurrentThread();
+                    presenter.BeginPresent(frame, "world");
+                    if (measure) bytes += GC.GetAllocatedBytesForCurrentThread() - before;
+                }
+                for (int i = 0; i < 32; i++) Submit(false);
+                for (int i = 0; i < 128; i++) Submit(true);
+                presenter.EndPresent();
+                var history = renderer.InspectColorHistory();
+                long presents = presenter.Observation().PresentCount;
+                const long remainderPerFrame = 1376;
+                Check("steady-view-post-vulkan", bytes <= 128 * remainderPerFrame && presents == 160 && history.Length == 1 && history[0].Valid,
+                    $"128 window frames with a 2D view read by a post pass and its color history: {bytes} B in BeginPresent (bound {128 * remainderPerFrame} B), {presents} presents including warmup, history valid {history.Length == 1 && history[0].Valid}.");
+            }
+            finally { NativeDemo.Destroy(window); }
+        }
+        finally { try { Directory.Delete(cook, recursive: true); } catch (IOException) { } }
     }
 }

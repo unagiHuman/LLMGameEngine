@@ -100,6 +100,9 @@ public sealed unsafe partial class ForwardRenderer
         internal bool Dirty = true;
     }
     private readonly Dictionary<string, UniformAppearance[]> _taaUniformAppearance = new(StringComparer.Ordinal);
+    // Passes whose whole uniform set was replaced. Their entries are all dirty; the layout is kept
+    // when the replaced set has the same names in the same order, as it does for per-frame values.
+    private readonly HashSet<string> _taaUniformLayoutStale = new(StringComparer.Ordinal);
     private ColorPipelinePlan? _taaUniformAppearancePlan;
 
     // Only accepted value APIs invalidate these entries. A named edit can carry all
@@ -107,7 +110,11 @@ public sealed unsafe partial class ForwardRenderer
     private void InvalidateTaaUniformAppearance(string pass, string? name = null)
     {
         if (!_taaUniformAppearance.TryGetValue(pass, out var old)) return;
-        if (name is null) _taaUniformAppearance.Remove(pass);
+        if (name is null)
+        {
+            foreach (var entry in old) entry.Dirty = true;
+            _taaUniformLayoutStale.Add(pass);
+        }
         else
         {
             foreach (var entry in old)
@@ -126,7 +133,11 @@ public sealed unsafe partial class ForwardRenderer
         {
             _taaUniformAppearancePlan = plan;
             _taaUniformAppearance.Clear();
+            _taaUniformLayoutStale.Clear();
         }
+        if (!_fullFrameValidation && _taaUniformLayoutStale.Remove(pass) &&
+            _taaUniformAppearance.TryGetValue(pass, out var stale) && !SameLayout(plan, pass, uniforms, stale))
+            _taaUniformAppearance.Remove(pass);
         if (_fullFrameValidation || !_taaUniformAppearance.TryGetValue(pass, out var result))
         {
             result = UniformLayout(plan, pass, uniforms);
@@ -152,6 +163,24 @@ public sealed unsafe partial class ForwardRenderer
                 layout.Add(new(name, "pass " + id + " uniform " + name));
             }
             return layout.ToArray();
+        }
+
+        // True when UniformLayout would list exactly these keys in this order.
+        static bool SameLayout(ColorPipelinePlan? plan, string id, Dictionary<string, float[]> values, UniformAppearance[] layout)
+        {
+            ColorPassDefinition? declaration = null;
+            if (plan is not null)
+                for (int i = 0; i < plan.Passes.Count; i++)
+                    if (plan.Passes[i].Id == id) { declaration = plan.Passes[i]; break; }
+            int index = 0;
+            foreach (var name in values.Keys)
+            {
+                if (declaration is not null && (Array.IndexOf(declaration.HistoryClockUniforms, name) >= 0 ||
+                    Array.IndexOf(declaration.NumericHistoryInputUniforms, name) >= 0)) continue;
+                if (index >= layout.Length || layout[index].Key != name) return false;
+                index++;
+            }
+            return index == layout.Length;
         }
     }
 }

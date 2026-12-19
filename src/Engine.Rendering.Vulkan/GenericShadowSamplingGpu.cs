@@ -13,16 +13,19 @@ public sealed unsafe partial class ForwardRenderer
         return groups.Select(g=>CurrentDirectionalShadow(g.First(),code:"COLOR_SHADOW_PRODUCER_REQUIRED")).ToArray();
     }
     private NativeImage[] GenericShadowImages(ColorSampleBinding binding)
+        => GenericShadowMaps(binding).Select(m=>m.Depth.Image).ToArray();
+    // The validated producer's maps without copying them; descriptor writes read them every frame.
+    private DirectionalShadowMapTarget[] GenericShadowMaps(ColorSampleBinding binding)
     {
         var shadow=CurrentDirectionalShadow(binding.ShadowProducer??throw new RenderContractException("COLOR_SHADOW_BINDING"),code:"COLOR_SHADOW_PRODUCER_REQUIRED");
         if(IsDeferred)
         {
             var target=GBufferLighting(_deferredLighting!);
             if(!target.Binding.Shadows.Values.Any(s=>s.Id==shadow.Id&&s.SceneId==shadow.SceneId&&s.ContentSha256==shadow.ContentSha256))throw new RenderContractException("COLOR_SHADOW_PRODUCER_REQUIRED");
-            return target.ShadowMaps.Select(m=>m.Depth.Image).ToArray();
+            return target.ShadowMaps;
         }
         if(!_directionalShadows.TryGetValue(shadow.Id,out var declared)||declared.Definition.ContentSha256!=shadow.ContentSha256||declared.Definition.SceneId!=shadow.SceneId)throw new RenderContractException("COLOR_SHADOW_PRODUCER_REQUIRED");
-        return declared.Maps.Select(m=>m.Depth.Image).ToArray();
+        return declared.Maps;
     }
     internal static string[] GenericShadowResources(ColorSampleBinding binding,ColorPipelinePlan plan)
     {
