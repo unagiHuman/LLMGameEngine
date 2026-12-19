@@ -58,6 +58,9 @@ internal sealed class SoftBodyScratch
     internal SoftShapeInfo[] Shape = [];
     // 1 for static and sleeping bodies (and the world slot): not integrated, not solved.
     internal byte[] Frozen = [];
+    // J24: 1 for a kinematic body that moves this tick (it is also frozen: not solved, no gravity, no island; but its
+    // pose is integrated, its box refitted, and it meets sleeping bodies so that it wakes them).
+    internal byte[] Kin = [];
 
     internal void Reserve(int capacity)
     {
@@ -71,5 +74,6 @@ internal sealed class SoftBodyScratch
         Radius = new float[capacity];
         Shape = new SoftShapeInfo[capacity];
         Frozen = new byte[capacity];
+        Kin = new byte[capacity];
     }
 }

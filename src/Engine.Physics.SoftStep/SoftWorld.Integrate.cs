@@ -135,7 +135,7 @@ public sealed partial class SoftWorld
         float[] wx = f[SoftBodyColumns.Wx], wy = f[SoftBodyColumns.Wy], wz = f[SoftBodyColumns.Wz];
         for (int i = start; i < n; i++)
         {
-            if (sc.Frozen[i] != 0) continue;
+            if (sc.Frozen[i] != 0 && sc.Kin[i] == 0) continue;
             float mx = h * vx[i], my = h * vy[i], mz = h * vz[i];
             float npx = px[i] + mx, npy = py[i] + my, npz = pz[i] + mz;
             sc.Dx[i] = sc.Dx[i] + mx; sc.Dy[i] = sc.Dy[i] + my; sc.Dz[i] = sc.Dz[i] + mz;
@@ -178,7 +178,7 @@ public sealed partial class SoftWorld
         int i = start;
         for (; i + 4 <= n; i += 4)
         {
-            var dyn = DynamicMask(sc.Frozen, i);
+            var dyn = MoveMask(sc.Frozen, sc.Kin, i);
             if (dyn == Vector128<float>.Zero) continue;
             var Vx = L(vx, i); var Vy = L(vy, i); var Vz = L(vz, i);
             var mx = H * Vx; var my = H * Vy; var mz = H * Vz;
@@ -224,6 +224,11 @@ public sealed partial class SoftWorld
     // Stores the lanes of v where mask is set; other lanes keep their bits.
     private static void S(float[] a, int i, Vector128<float> mask, Vector128<float> v) =>
         Vector128.ConditionalSelect(mask, v, Vector128.LoadUnsafe(ref a[i])).StoreUnsafe(ref a[i]);
+
+    // Bodies whose pose is integrated: awake dynamic ones and moving kinematic ones (J24).
+    private static Vector128<float> MoveMask(byte[] frozen, byte[] kin, int i) =>
+        Vector128.Equals(Vector128.Create(frozen[i] & (kin[i] ^ 1), frozen[i + 1] & (kin[i + 1] ^ 1), frozen[i + 2] & (kin[i + 2] ^ 1),
+            frozen[i + 3] & (kin[i + 3] ^ 1)), Vector128<int>.Zero).AsSingle();
 
     private static Vector128<float> DynamicMask(byte[] isStatic, int i) =>
         Vector128.Equals(Vector128.Create((int)isStatic[i], isStatic[i + 1], isStatic[i + 2], isStatic[i + 3]), Vector128<int>.Zero).AsSingle();

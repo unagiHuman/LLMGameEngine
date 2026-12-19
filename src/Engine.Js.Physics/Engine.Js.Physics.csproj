@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- J24: cannon-es shaped physics for JS games (World, Body, Box, Sphere, Plane, ... in cannon-es spelling), stepped by
+       SoftStep (Engine.Physics.SoftStep) inside world.step() on the page's thread. js/cannon-es.js is the page module
+       (embedded, served for 'cannon-es' and 'engine/physics' by a module hook); js/install.js installs the hook.
+       Docs: spec/js-physics-cannon-v1.md. -->
+  <PropertyGroup>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <RuntimeIdentifier Condition="'$(OS)' != 'Windows_NT'">osx-arm64</RuntimeIdentifier>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Engine.Physics.SoftStep/Engine.Physics.SoftStep.csproj" />
+    <ProjectReference Include="../Engine.Js.Game/Engine.Js.Game.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="js/cannon-es.js" LogicalName="cannon-es.js" />
+    <EmbeddedResource Include="js/install.js" LogicalName="install.js" />
+  </ItemGroup>
+  <!-- SDK build: the engine DLLs come from the SDK's scene-window family and lib/js, not from source. -->
+  <PropertyGroup Condition="'$(EngineSdkLibraries)' != ''">
+    <NuGetLockFilePath>packages.sdk-js.lock.json</NuGetLockFilePath>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(EngineSdkLibraries)' != ''">
+    <Reference Include="$(EngineSdkLibraries)/Engine.*.dll" Private="false" />
+  </ItemGroup>
+</Project>
