@@ -33,6 +33,14 @@ public readonly record struct SoftBodyDefinition(
     SoftMaterial Material,
     bool IsStatic = false)
 {
+    /// <summary>J24: a dynamic body that never turns (zero inverse inertia: contacts and torques leave its angular
+    /// velocity as it is). Saved through the inertia columns.</summary>
+    public bool FixedRotation { get; init; }
+
+    /// <summary>J24: the body's material class (1..63) for the pair table of <see cref="SoftWorld.SetPairMaterials"/>;
+    /// 0 (default) is class 0. Without a table it changes nothing. Not saved.</summary>
+    public byte MaterialClass { get; init; }
+
     /// <summary>Dynamic box.</summary>
     public static SoftBodyDefinition Box(uint id, SoftVector3 halfExtents, float mass, SoftMaterial material) =>
         new(id, SoftShapeKind.Box, halfExtents, mass, material);
@@ -56,7 +64,11 @@ public readonly record struct SoftBodyState(
 }
 
 /// <summary>Static infinite plane: points x with Dot(Normal, x) &gt;= Offset are outside.</summary>
-public readonly record struct SoftPlane(uint Id, SoftVector3 Normal, float Offset, SoftMaterial Material);
+public readonly record struct SoftPlane(uint Id, SoftVector3 Normal, float Offset, SoftMaterial Material)
+{
+    /// <summary>J24: the plane's material class for the pair table (see <see cref="SoftBodyDefinition.MaterialClass"/>).</summary>
+    public byte MaterialClass { get; init; }
+}
 
 /// <summary>Pose of a body after the last accepted tick.</summary>
 public readonly record struct SoftPose(SoftVector3 Position, SoftQuaternion Rotation);

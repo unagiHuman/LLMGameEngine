@@ -15,7 +15,7 @@ namespace Engine.Physics.SoftStep;
 /// </summary>
 public sealed partial class SoftWorld
 {
-    private readonly SoftWorldSettings settings;
+    private SoftWorldSettings settings;   // J24: SetGravity replaces it (saved)
     private SoftBodyColumns bodies;
     private SoftBodyColumns working;
     private SoftContactSet contacts = new();
@@ -68,6 +68,7 @@ public sealed partial class SoftWorld
                 if (!(l2 > 0.998f && l2 < 1.002f))
                     throw new SoftPhysicsException("SOFT_PLANE_NORMAL_NOT_UNIT", $"plane {p.Id} normal must be unit length (|n|^2={l2.ToString("R", CultureInfo.InvariantCulture)}).");
                 ValidateMaterial(p.Id, p.Material);
+                if (p.MaterialClass >= PairClasses) throw new SoftPhysicsException("SOFT_MATERIAL_RANGE", $"plane {p.Id}: material class must be 0..{PairClasses - 1}.");
                 for (int k = 0; k < i; k++)
                     if (list[k].Id == p.Id) throw new SoftPhysicsException("SOFT_BODY_DUPLICATE", $"plane id {p.Id} is used twice.");
                 list[i] = p with { Normal = p.Normal.NormalizeOr(SoftVector3.UnitY) };
@@ -146,6 +147,7 @@ public sealed partial class SoftWorld
         if (!definition.IsStatic && !(definition.Mass >= 0.001f && definition.Mass <= 1e6f))
             throw new SoftPhysicsException("SOFT_MASS_RANGE", $"body {id}: mass must be 0.001..1e6 kg.");
         ValidateMaterial(id, definition.Material);
+        if (definition.MaterialClass >= PairClasses) throw new SoftPhysicsException("SOFT_MATERIAL_RANGE", $"body {id}: material class must be 0..{PairClasses - 1}.");
         float q2 = state.Rotation.LengthSquared();
         if (!(q2 > 0.998f && q2 < 1.002f))
             throw new SoftPhysicsException("SOFT_ROTATION_NOT_UNIT", $"body {id}: rotation must be a unit quaternion (|q|^2={q2.ToString("R", CultureInfo.InvariantCulture)}).");
@@ -169,13 +171,14 @@ public sealed partial class SoftWorld
         b.Kind[i] = (byte)definition.Shape;
         b.Static[i] = definition.IsStatic ? (byte)1 : (byte)0;
         b.Asleep[i] = 0; b.Quiet[i] = 0; b.Island[i] = 0;
+        b.Material[i] = definition.MaterialClass;
         var f = b.F;
         f[SoftBodyColumns.HalfX][i] = h.X; f[SoftBodyColumns.HalfY][i] = h.Y; f[SoftBodyColumns.HalfZ][i] = h.Z;
         float mass = definition.IsStatic ? 0f : definition.Mass;
         f[SoftBodyColumns.Mass][i] = mass;
         f[SoftBodyColumns.InvMass][i] = definition.IsStatic ? 0f : 1f / mass;
         SoftVector3 inertia;
-        if (definition.IsStatic) inertia = default;
+        if (definition.IsStatic || definition.FixedRotation) inertia = default;
         else if (sphere)
         {
             float k = 0.4f * mass * h.X * h.X;

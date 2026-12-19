@@ -741,6 +741,13 @@ public sealed partial class SoftWorld
             restitution = SoftMath.Max(f[SoftBodyColumns.Restitution][ia], f[SoftBodyColumns.Restitution][ib]);
             rolling = SoftMath.Max(f[SoftBodyColumns.RollingResistance][ia], f[SoftBodyColumns.RollingResistance][ib]);
         }
+        if (pairFriction is { } pf)
+        {
+            // J24: the pair table replaces the combined friction and restitution (classes are fixed during the tick).
+            int e = (plane >= 0 ? planes[plane].MaterialClass : bodies.Material[ia]) * PairClasses + bodies.Material[ib];
+            friction = pf[e];
+            restitution = pairRestitution![e];
+        }
         ref SoftSolverManifold sm = ref manifolds[k];
         sm.A = ia; sm.B = ib; sm.First = k * 4; sm.Count = m.Count; sm.Pair = k;
         pairActive[k] = 1;

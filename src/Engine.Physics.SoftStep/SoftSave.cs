@@ -29,6 +29,8 @@ public sealed partial class SoftWorld
     /// <summary>Saves the accepted state. Saving does not change the world.</summary>
     public byte[] Save()
     {
+        if (pairFriction is not null)
+            throw new SoftPhysicsException("SOFT_SAVE_PAIR_MATERIALS", "a world with a pair material table (SetPairMaterials) is not saved.");
         var b = bodies;
         var c = contacts;
         int points = c.TotalPoints();
