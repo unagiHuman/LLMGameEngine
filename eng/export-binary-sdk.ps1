@@ -195,7 +195,7 @@ try{
     Write-Output 'Preparing JS backend (js family: WebGL2, Engine.Js, three.js r174)'
     . (Join-Path $PSScriptRoot 'private/sdk-js.ps1')
     Export-SdkJsPayload $taskDotnet
-    Write-Output 'Preparing ECS fast path and SoftStep (js-ecs-fast: Engine.Simulation.Fast, Engine.Physics.SoftStep)'
+    Write-Output 'Preparing ECS fast path and SoftStep (js-ecs-fast: Engine.Simulation.Fast, Engine.Physics.SoftStep, Engine.Physics.SoftStep.Session)'
     . (Join-Path $PSScriptRoot 'private/sdk-fast-soft.ps1')
     Export-SdkFastSoftPayload $taskDotnet
     if($Browser){

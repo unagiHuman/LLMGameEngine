@@ -42,6 +42,8 @@ internal sealed class SoftBodyScratch
     internal float[] Dx = [], Dy = [], Dz = [];
     internal float[] Radius = [];
     internal SoftShapeInfo[] Shape = [];
+    // 1 for static and sleeping bodies (and the world slot): not integrated, not solved.
+    internal byte[] Frozen = [];
 
     internal void Reserve(int capacity)
     {
@@ -54,5 +56,6 @@ internal sealed class SoftBodyScratch
         Dx = new float[capacity]; Dy = new float[capacity]; Dz = new float[capacity];
         Radius = new float[capacity];
         Shape = new SoftShapeInfo[capacity];
+        Frozen = new byte[capacity];
     }
 }

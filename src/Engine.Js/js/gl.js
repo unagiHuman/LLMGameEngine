@@ -2,6 +2,7 @@
 // C# hands each frame's part to the engine render thread, which records it with Vulkan while JS writes the next part.
 import GL from './glconst.json' with {type: 'json'};
 import {OP} from './ops.js';
+import {ImageBitmap} from './resources.js';
 
 export function environment({host, ring, partWords, info, width, height, canvas}) {
   const I = new Int32Array(ring), F = new Float32Array(ring), U8 = new Uint8Array(ring);
@@ -75,7 +76,7 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     [GL.IMPLEMENTATION_COLOR_READ_FORMAT, GL.RGBA], [GL.IMPLEMENTATION_COLOR_READ_TYPE, GL.UNSIGNED_BYTE],
   ]);
   let viewport = new Int32Array([0, 0, width, height]), scissor = new Int32Array([0, 0, width, height]);
-  let unpackFlipY = false;
+  let unpackFlipY = false, unpackPremultiply = false;
 
   const gl = {
     ...GL,
@@ -109,14 +110,19 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     activeTexture(u) { w1(OP.ACTIVE_TEXTURE, u - GL.TEXTURE0); },
     texParameteri(t, pname, v) { w3(OP.TEX_PARAMETER, t, pname, v); },
     texParameterf(t, pname, v) { w3(OP.TEX_PARAMETER, t, pname, Math.round(v)); },
-    pixelStorei(pname, v) { if (pname === GL.UNPACK_FLIP_Y_WEBGL) unpackFlipY = !!v; w2(OP.PIXEL_STORE, pname, +v); },
+    pixelStorei(pname, v) {
+      if (pname === GL.UNPACK_FLIP_Y_WEBGL) unpackFlipY = !!v;
+      if (pname === GL.UNPACK_PREMULTIPLY_ALPHA_WEBGL) unpackPremultiply = !!v;
+      w2(OP.PIXEL_STORE, pname, +v);
+    },
     texStorage2D(t, levels, ifmt, w, h) { wN(OP.TEX_STORAGE, t, levels, ifmt, w, h, 1); },
     texStorage3D(t, levels, ifmt, w, h, d) { wN(OP.TEX_STORAGE, t, levels, ifmt, w, h, d); },
     texImage2D(t, level, ifmt, w, h, border, format, type, pixels, srcOffset = 0) {
       if (arguments.length === 6) { // (target, level, internalformat, format, type, source)
         const src = imageSource(border), f = w, ty = h;
-        return withData(OP.TEX_IMAGE, [t, level, ifmt, src.width, src.height, 1, f, ty], sourceBytes(src, f, ty));
+        return upload(OP.TEX_IMAGE, [t, level, ifmt, src.naturalWidth ?? src.width, src.naturalHeight ?? src.height, 1, f, ty], src, f, ty);
       }
+      if (pixels instanceof ImageBitmap) return upload(OP.TEX_IMAGE, [t, level, ifmt, w, h, 1, format, type], pixels, format, type);
       const b = pixels ? u8of(pixels, srcOffset) : null;
       withData(OP.TEX_IMAGE, [t, level, ifmt, w, h, 1, format, type], b);
     },
@@ -127,8 +133,9 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     texSubImage2D(t, level, x, y, w, h, format, type, pixels, srcOffset = 0) {
       if (arguments.length === 7) { // (target, level, x, y, format, type, source)
         const src = imageSource(format), f = w, ty = h;
-        return withData(OP.TEX_SUB_IMAGE, [t, level, x, y, 0, src.width, src.height, 1, f, ty], sourceBytes(src, f, ty));
+        return upload(OP.TEX_SUB_IMAGE, [t, level, x, y, 0, src.naturalWidth ?? src.width, src.naturalHeight ?? src.height, 1, f, ty], src, f, ty);
       }
+      if (pixels instanceof ImageBitmap) return upload(OP.TEX_SUB_IMAGE, [t, level, x, y, 0, w, h, 1, format, type], pixels, format, type);
       withData(OP.TEX_SUB_IMAGE, [t, level, x, y, 0, w, h, 1, format, type], u8of(pixels, srcOffset));
     },
     texSubImage3D(t, level, x, y, z, w, h, d, format, type, pixels, srcOffset = 0) {
@@ -285,11 +292,21 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     const name = src && src.constructor ? src.constructor.name : typeof src;
     throw Error('tex(Sub)Image2D from ' + name + ' is not in the Engine.Js browser surface (a canvas with a 2D context or an <img>)');
   }
-  function sourceBytes(src, format, type) {
-    const kind = src.localName === 'img' ? 'img' : 'canvas2d';
+  function upload(op, header, src, format, type) {
+    const bitmap = src instanceof ImageBitmap;
+    const kind = bitmap ? 'bitmap' : src.localName === 'img' ? 'img' : 'canvas2d';
     if (format !== GL.RGBA || type !== GL.UNSIGNED_BYTE) throw Error('tex(Sub)Image2D from ' + (kind === 'img' ? 'an <img>' : 'a canvas') + ': only RGBA/UNSIGNED_BYTE in the Engine.Js browser surface');
     stats['image:' + kind] = (stats['image:' + kind] || 0) + 1;
-    return src.__pixels();
+    const data = src.__pixels();
+    // ImageBitmap already has its final orientation and alpha. Scope the overrides to
+    // this command, leaving unpack state intact for the following array or DOM image.
+    if (bitmap && unpackFlipY) w2(OP.PIXEL_STORE, GL.UNPACK_FLIP_Y_WEBGL, 0);
+    if (bitmap && unpackPremultiply) w2(OP.PIXEL_STORE, GL.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0);
+    try { withData(op, header, data); }
+    finally {
+      if (bitmap && unpackFlipY) w2(OP.PIXEL_STORE, GL.UNPACK_FLIP_Y_WEBGL, 1);
+      if (bitmap && unpackPremultiply) w2(OP.PIXEL_STORE, GL.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 1);
+    }
   }
   function uvec(op, l, comps, v, o = 0, n = 0) {
     const len = n || (v.length - o), count = (len / comps) | 0;

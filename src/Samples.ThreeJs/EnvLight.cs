@@ -71,7 +71,7 @@ internal static class EnvLight
     }
 
     // 8-bit RGB / RGBA PNG, not interlaced (Chrome's screenshots and the engine's capture) -> RGBA, top row first.
-    private static (int W, int H, byte[] Rgba) ReadPng(string path)
+    internal static (int W, int H, byte[] Rgba) ReadPng(string path)
     {
         var b = File.ReadAllBytes(path);
         int pos = 8, w = 0, h = 0, type = 0;

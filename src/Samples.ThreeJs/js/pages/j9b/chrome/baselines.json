@@ -1,0 +1,258 @@
+{
+ "chrome": "Chrome/158.0.8127.109",
+ "made": "2026-12-19T00:27:37.828Z games/j9b1-chrome/shot.cjs",
+ "gltf-glb": {
+  "query": "stage=gltf",
+  "stage": "gltf",
+  "model": {
+   "url": "file:///C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/worktrees/engine-js/src/Samples.ThreeJs/bin/Release/net10.0/win-x64/js/pages/j9b/src/models/Fox.glb",
+   "animations": [
+    "Survey",
+    "Walk",
+    "Run"
+   ],
+   "image": "ImageBitmap",
+   "imageSize": [
+    1024,
+    1024
+   ],
+   "flipY": false
+  },
+  "gl": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Laptop GPU (0x00002820) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  "errors": []
+ },
+ "gltf-gltf": {
+  "query": "stage=gltf&model=file%3A%2F%2F%2FC%3A%2FUsers%2Ftiger%2FUnityProj%2Fgames%2Fj9b1-chrome%2Ffox-gltf%2FFox.gltf",
+  "stage": "gltf",
+  "model": {
+   "url": "file:///C:/Users/tiger/UnityProj/games/j9b1-chrome/fox-gltf/Fox.gltf",
+   "animations": [
+    "Survey",
+    "Walk",
+    "Run"
+   ],
+   "image": "ImageBitmap",
+   "imageSize": [
+    1024,
+    1024
+   ],
+   "flipY": false
+  },
+  "gl": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Laptop GPU (0x00002820) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  "errors": []
+ },
+ "text": {
+  "query": "stage=text",
+  "stage": "text",
+  "measure": {
+   "48px Arial | Hello, Engine.Js 123 | left alphabetic": {
+    "width": 440.27,
+    "actualBoundingBoxLeft": -3,
+    "actualBoundingBoxRight": 438.58,
+    "actualBoundingBoxAscent": 35,
+    "actualBoundingBoxDescent": 10,
+    "fontBoundingBoxAscent": 43,
+    "fontBoundingBoxDescent": 10
+   },
+   "bold 30px \"Segoe UI\" | center / Segoe UI bold | center alphabetic": {
+    "width": 316.35,
+    "actualBoundingBoxLeft": 158.17,
+    "actualBoundingBoxRight": 156.6,
+    "actualBoundingBoxAscent": 23,
+    "actualBoundingBoxDescent": 7,
+    "fontBoundingBoxAscent": 32,
+    "fontBoundingBoxDescent": 8
+   },
+   "italic 28px \"Times New Roman\" | right, italic serif | right alphabetic": {
+    "width": 182.78,
+    "actualBoundingBoxLeft": 182.78,
+    "actualBoundingBoxRight": 6.22,
+    "actualBoundingBoxAscent": 20,
+    "actualBoundingBoxDescent": 6,
+    "fontBoundingBoxAscent": 25,
+    "fontBoundingBoxDescent": 6
+   },
+   "22px Consolas | top: Consolas 22px | left top": {
+    "width": 217.72,
+    "actualBoundingBoxLeft": 0,
+    "actualBoundingBoxRight": 217.63,
+    "actualBoundingBoxAscent": -1.34,
+    "actualBoundingBoxDescent": 20.34,
+    "fontBoundingBoxAscent": 3.66,
+    "fontBoundingBoxDescent": 22.34
+   },
+   "34px Georgia | Box (jQ) | center middle": {
+    "width": 126.65,
+    "actualBoundingBoxLeft": 62.33,
+    "actualBoundingBoxRight": 62.58,
+    "actualBoundingBoxAscent": 15.58,
+    "actualBoundingBoxDescent": 16.42,
+    "fontBoundingBoxAscent": 21.58,
+    "fontBoundingBoxDescent": 16.42
+   },
+   "26px Arial | Agm | left hanging": {
+    "width": 53.46,
+    "actualBoundingBoxLeft": 1,
+    "actualBoundingBoxRight": 52.8,
+    "actualBoundingBoxAscent": -0.2,
+    "actualBoundingBoxDescent": 24.2,
+    "fontBoundingBoxAscent": 4.8,
+    "fontBoundingBoxDescent": 25.2
+   },
+   "26px Arial | Agb | left bottom": {
+    "width": 46.26,
+    "actualBoundingBoxLeft": 1,
+    "actualBoundingBoxRight": 45.8,
+    "actualBoundingBoxAscent": 24.83,
+    "actualBoundingBoxDescent": -0.83,
+    "fontBoundingBoxAscent": 29.83,
+    "fontBoundingBoxDescent": 0.17
+   },
+   "20px sans-serif | generic sans-serif | left alphabetic": {
+    "width": 162.7,
+    "actualBoundingBoxLeft": 0,
+    "actualBoundingBoxRight": 164.2,
+    "actualBoundingBoxAscent": 17,
+    "actualBoundingBoxDescent": 5,
+    "fontBoundingBoxAscent": 23,
+    "fontBoundingBoxDescent": 6
+   },
+   "20px serif | generic serif | left alphabetic": {
+    "width": 122.09,
+    "actualBoundingBoxLeft": 0,
+    "actualBoundingBoxRight": 124.33,
+    "actualBoundingBoxAscent": 17,
+    "actualBoundingBoxDescent": 6,
+    "fontBoundingBoxAscent": 23,
+    "fontBoundingBoxDescent": 6
+   },
+   "20px monospace | generic monospace | left alphabetic": {
+    "width": 170,
+    "actualBoundingBoxLeft": 0,
+    "actualBoundingBoxRight": 169,
+    "actualBoundingBoxAscent": 16,
+    "actualBoundingBoxDescent": 3,
+    "fontBoundingBoxAscent": 18,
+    "fontBoundingBoxDescent": 2
+   }
+  },
+  "missingFamilyWidth": 73.09,
+  "gl": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Laptop GPU (0x00002820) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  "errors": []
+ },
+ "cube": {
+  "query": "stage=cube",
+  "stage": "cube",
+  "cube": {
+   "images": [
+    "HTMLImageElement 128x128",
+    "HTMLImageElement 128x128",
+    "HTMLImageElement 128x128",
+    "HTMLImageElement 128x128",
+    "HTMLImageElement 128x128",
+    "HTMLImageElement 128x128"
+   ]
+  },
+  "gl": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Laptop GPU (0x00002820) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  "errors": []
+ },
+ "parts": {
+  "query": "stage=parts",
+  "stage": "parts",
+  "parts": [
+   "fetch png: true 200 image/png 1397",
+   "fetch missing: rejects TypeError Failed to fetch",
+   "fetch http: rejects TypeError Failed to fetch",
+   "fetch data json: {\"a\":[1,2]}",
+   "blob url: blob: text/plain hello blob",
+   "revoked blob url: rejects TypeError Failed to fetch",
+   "bitmaps: canvas 64x48, canvas flipY 64x48, canvas premultiply 64x48, canvas none 64x48, blob 128x128, blob flipY 128x128, img 128x128, bitmap of bitmap flipY 64x48",
+   "closed: 0x0"
+  ],
+  "gl": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Laptop GPU (0x00002820) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  "errors": [
+   "error: Failed to load resource: net::ERR_FILE_NOT_FOUND",
+   "error: Failed to load resource: net::ERR_UNSAFE_PORT",
+   "error: Failed to load resource: net::ERR_FILE_NOT_FOUND"
+  ]
+ },
+ "mouse": {
+  "query": "stage=mouse",
+  "stage": "mouse",
+  "events": [
+   "pointermove canvas -1 0 100 100 100 100 -1280 -318 0 false false ",
+   "mousemove canvas 0 0 100 100 100 100 -1280 -318 0 false false ",
+   "pointermove canvas -1 0 120 110 120 110 20 10 0 false false ",
+   "mousemove canvas 0 0 120 110 120 110 20 10 0 false false ",
+   "pointerdown canvas 0 1 120 110 120 110 0 0 0 false false ",
+   "mousedown canvas 0 1 120 110 120 110 0 0 1 false false ",
+   "pointermove canvas -1 1 140 118 140 118 20 8 0 false false ",
+   "mousemove canvas 0 1 140 118 140 118 20 8 0 false false ",
+   "pointermove canvas -1 1 160 126 160 126 20 8 0 false false ",
+   "mousemove canvas 0 1 160 126 160 126 20 8 0 false false ",
+   "pointermove canvas -1 1 180 134 180 134 20 8 0 false false ",
+   "mousemove canvas 0 1 180 134 180 134 20 8 0 false false ",
+   "pointermove canvas -1 1 200 142 200 142 20 8 0 false false ",
+   "mousemove canvas 0 1 200 142 200 142 20 8 0 false false ",
+   "pointermove canvas -1 1 220 150 220 150 20 8 0 false false ",
+   "mousemove canvas 0 1 220 150 220 150 20 8 0 false false ",
+   "pointerup canvas 0 0 220 150 220 150 0 0 0 false false ",
+   "mouseup canvas 0 0 220 150 220 150 0 0 1 false false ",
+   "click canvas 0 0 220 150 220 150 0 0 1 false false ",
+   "pointermove canvas -1 0 300 200 300 200 80 50 0 false false ",
+   "mousemove canvas 0 0 300 200 300 200 80 50 0 false false ",
+   "pointerdown canvas 0 1 300 200 300 200 0 0 0 false false ",
+   "mousedown canvas 0 1 300 200 300 200 0 0 1 false false ",
+   "pointerup canvas 0 0 300 200 300 200 0 0 0 false false ",
+   "mouseup canvas 0 0 300 200 300 200 0 0 1 false false ",
+   "click canvas 0 0 300 200 300 200 0 0 1 false false ",
+   "pointerdown canvas 0 1 300 200 300 200 0 0 0 false false ",
+   "mousedown canvas 0 1 300 200 300 200 0 0 2 false false ",
+   "pointerup canvas 0 0 300 200 300 200 0 0 0 false false ",
+   "mouseup canvas 0 0 300 200 300 200 0 0 2 false false ",
+   "click canvas 0 0 300 200 300 200 0 0 2 false false ",
+   "dblclick canvas 0 0 300 200 300 200 0 0 2 false false ",
+   "pointermove canvas -1 0 310 210 310 210 10 10 0 false false ",
+   "mousemove canvas 0 0 310 210 310 210 10 10 0 false false ",
+   "pointerdown canvas 2 2 310 210 310 210 0 0 0 false false ",
+   "mousedown canvas 2 2 310 210 310 210 0 0 1 false false ",
+   "pointerup canvas 2 0 310 210 310 210 0 0 0 false false ",
+   "mouseup canvas 2 0 310 210 310 210 0 0 1 false false ",
+   "auxclick canvas 2 0 310 210 310 210 0 0 1 false false ",
+   "contextmenu canvas 2 0 310 210 310 210 0 0 0 false false ",
+   "pointermove canvas -1 0 320 220 320 220 10 10 0 false false ",
+   "mousemove canvas 0 0 320 220 320 220 10 10 0 false false ",
+   "pointerdown canvas 1 4 320 220 320 220 0 0 0 false false ",
+   "mousedown canvas 1 4 320 220 320 220 0 0 1 false false ",
+   "pointerup canvas 1 0 320 220 320 220 0 0 0 false false ",
+   "mouseup canvas 1 0 320 220 320 220 0 0 1 false false ",
+   "auxclick canvas 1 0 320 220 320 220 0 0 1 false false ",
+   "wheel canvas 0 0 320 220 320 220 0 0 0 false false -100",
+   "pointermove canvas -1 0 400 200 400 200 80 -20 0 true false ",
+   "mousemove canvas 0 0 400 200 400 200 80 -20 0 true false ",
+   "pointerdown canvas 0 1 400 200 400 200 0 0 0 true false ",
+   "pointermove canvas -1 1 410 205 410 205 10 5 0 true false ",
+   "pointerup canvas 0 0 410 205 410 205 0 0 0 true false ",
+   "click canvas 0 0 410 205 410 205 0 0 1 true false ",
+   "pointermove canvas -1 0 200 200 200 200 -210 -5 0 false false ",
+   "mousemove canvas 0 0 200 200 200 200 -210 -5 0 false false ",
+   "pointerdown canvas 0 1 200 200 200 200 0 0 0 false false ",
+   "mousedown canvas 0 1 200 200 200 200 0 0 1 false false ",
+   "pointermove canvas 2 3 200 200 200 200 0 0 0 false false ",
+   "mousedown canvas 2 3 200 200 200 200 0 0 1 false false ",
+   "pointermove canvas 2 1 200 200 200 200 0 0 0 false false ",
+   "mouseup canvas 2 1 200 200 200 200 0 0 1 false false ",
+   "auxclick canvas 2 1 200 200 200 200 0 0 1 false false ",
+   "contextmenu canvas 2 1 200 200 200 200 0 0 0 false false ",
+   "pointerup canvas 0 0 200 200 200 200 0 0 0 false false ",
+   "mouseup canvas 0 0 200 200 200 200 0 0 0 false false "
+  ],
+  "camera": [
+   -4.325,
+   10.066,
+   1.959
+  ],
+  "gl": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Laptop GPU (0x00002820) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  "errors": []
+ }
+}

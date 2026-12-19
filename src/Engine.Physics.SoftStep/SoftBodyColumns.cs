@@ -20,6 +20,11 @@ internal sealed class SoftBodyColumns
     internal uint[] Id;
     internal byte[] Kind;
     internal byte[] Static;
+    // Sleep (S3, spec §10): 1 while the body's island sleeps; ticks the body has been quiet;
+    // the island id (smallest body id of the island) while asleep, else 0.
+    internal byte[] Asleep;
+    internal int[] Quiet;
+    internal uint[] Island;
     internal readonly float[][] F = new float[FloatColumns][];
 
     internal SoftBodyColumns(int capacity)
@@ -28,6 +33,9 @@ internal sealed class SoftBodyColumns
         Id = new uint[capacity];
         Kind = new byte[capacity];
         Static = new byte[capacity];
+        Asleep = new byte[capacity];
+        Quiet = new int[capacity];
+        Island = new uint[capacity];
         for (int c = 0; c < FloatColumns; c++) F[c] = new float[capacity];
     }
 
@@ -42,6 +50,9 @@ internal sealed class SoftBodyColumns
         Array.Resize(ref Id, capacity);
         Array.Resize(ref Kind, capacity);
         Array.Resize(ref Static, capacity);
+        Array.Resize(ref Asleep, capacity);
+        Array.Resize(ref Quiet, capacity);
+        Array.Resize(ref Island, capacity);
         for (int c = 0; c < FloatColumns; c++) Array.Resize(ref F[c], capacity);
     }
 
@@ -54,6 +65,9 @@ internal sealed class SoftBodyColumns
         Array.Copy(source.Id, Id, n);
         Array.Copy(source.Kind, Kind, n);
         Array.Copy(source.Static, Static, n);
+        Array.Copy(source.Asleep, Asleep, n);
+        Array.Copy(source.Quiet, Quiet, n);
+        Array.Copy(source.Island, Island, n);
         for (int c = 0; c < FloatColumns; c++) Array.Copy(source.F[c], F[c], n);
     }
 
@@ -64,6 +78,9 @@ internal sealed class SoftBodyColumns
         Id[w] = 0;
         Kind[w] = 0;
         Static[w] = 1;
+        Asleep[w] = 0;
+        Quiet[w] = 0;
+        Island[w] = 0;
         for (int c = 0; c < FloatColumns; c++) F[c][w] = 0f;
         F[Qw][w] = 1f;
     }
@@ -75,6 +92,9 @@ internal sealed class SoftBodyColumns
         Array.Copy(Id, index + 1, Id, index, tail);
         Array.Copy(Kind, index + 1, Kind, index, tail);
         Array.Copy(Static, index + 1, Static, index, tail);
+        Array.Copy(Asleep, index + 1, Asleep, index, tail);
+        Array.Copy(Quiet, index + 1, Quiet, index, tail);
+        Array.Copy(Island, index + 1, Island, index, tail);
         for (int c = 0; c < FloatColumns; c++) Array.Copy(F[c], index + 1, F[c], index, tail);
         Count--;
         ClearWorldSlot();

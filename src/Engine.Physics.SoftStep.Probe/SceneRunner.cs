@@ -34,7 +34,7 @@ internal static class SceneRunner
         float g = -scene.Gravity;
         double f = 1000.0 / Stopwatch.Frequency;
         var csv = new StringBuilder();
-        csv.AppendLine("tick,count,stepMs,broadMs,narrowMs,refreshMs,prepareMs,solveMs,integrateMs,pairs,newPairs,removedPairs,refits,refreshedPairs,manifolds,points,speculative,warm,linearClamps,angularClamps,positionClamps,carry,maxPenetration,q4Penetration,q4bPenetration,energy,energyRise,maxAbsVy,minBottom,below,deep,hash");
+        csv.AppendLine("tick,count,stepMs,broadMs,narrowMs,refreshMs,prepareMs,solveMs,integrateMs,pairs,newPairs,removedPairs,refits,refreshedPairs,manifolds,points,speculative,warm,linearClamps,angularClamps,positionClamps,carry,maxPenetration,q4Penetration,q4bPenetration,energy,energyRise,maxAbsVy,minBottom,below,deep,hash,stateHash,awake,woken,slept,maxV,maxWr");
         var steps = new List<double>();
         var totals = new double[7];
         float last60Vy = 0f, last60Pen = 0f, allPen = 0f, minBottomAll = float.MaxValue, q4 = 0f, q4b = 0f;
@@ -77,11 +77,11 @@ internal static class SceneRunner
             double ms = (Stopwatch.GetTimestamp() - start) * f;
             lastTick = tick;
             if (world.BodyCount != scene.ExpectedCount(tick)) throw new InvalidOperationException("body count");
-            string h = "";
+            string h = ",";
             if (hash || resumeAt == tick)
             {
                 byte[] save = world.Save();
-                h = Program.Hash(save);
+                h = Program.Hash(save) + "," + Program.StateHash(world);
                 if (resumeAt == tick)
                 {
                     var loaded = SoftWorld.Load(save);
@@ -95,12 +95,14 @@ internal static class SceneRunner
             int n = world.BodyCount;
             world.CopyPoses(pos, rot);
             world.CopyVelocities(lin, ang);
-            float maxVy = 0f, minBottom = float.MaxValue;
+            float maxVy = 0f, minBottom = float.MaxValue, maxV = 0f, maxWr = 0f;
             int below = 0, deep = 0;
             for (int i = 0; i < n; i++)
             {
                 if (infos[i].Static) continue;
                 maxVy = Math.Max(maxVy, Math.Abs(lin[i].Y));
+                maxV = Math.Max(maxV, MathF.Sqrt(lin[i].LengthSquared()));
+                maxWr = Math.Max(maxWr, MathF.Sqrt(ang[i].LengthSquared()) * (infos[i].Shape == SoftShapeKind.Sphere ? infos[i].Extent : infos[i].Extent * 1.7320508f));
                 float bottom = Bottom(infos[i], pos[i], rot[i]) - scene.FloorY;
                 minBottom = Math.Min(minBottom, bottom);
                 if (pos[i].Y < scene.FloorY) below++;
@@ -162,7 +164,7 @@ internal static class SceneRunner
             totals[4] += st.SolveTicks * f; totals[5] += st.IntegrateTicks * f; totals[6] += ms;
             csv.Append(C, $"{tick},{n},{ms:F4},{st.BroadTicks * f:F4},{st.NarrowTicks * f - refreshMs:F4},{refreshMs:F4},{st.PrepareTicks * f:F4},{st.SolveTicks * f:F4},{st.IntegrateTicks * f:F4},");
             csv.Append(C, $"{st.PairCount},{st.NewPairCount},{st.RemovedPairCount},{st.RefitCount},{st.RefreshedPairCount},{st.ManifoldCount},{st.PointCount},{st.SpeculativePointCount},{st.WarmStartedPointCount},");
-            csv.Append(C, $"{st.LinearClampCount},{st.AngularClampCount},{st.PositionClampCount},{st.PenetrationCarryCount},{st.MaxPenetration:R},{tickQ4:R},{tickQ4b:R},{energy:F4},{rise:R},{maxVy:R},{minBottom:R},{below},{deep},{h}\n");
+            csv.Append(C, $"{st.LinearClampCount},{st.AngularClampCount},{st.PositionClampCount},{st.PenetrationCarryCount},{st.MaxPenetration:R},{tickQ4:R},{tickQ4b:R},{energy:F4},{rise:R},{maxVy:R},{minBottom:R},{below},{deep},{h},{st.AwakeBodyCount},{st.WokenIslandCount},{st.SleptIslandCount},{maxV:R},{maxWr:R}\n");
             if (tick == pngAt)
             {
                 var boxPos = new List<SoftVector3>(); var boxRot = new List<SoftQuaternion>();

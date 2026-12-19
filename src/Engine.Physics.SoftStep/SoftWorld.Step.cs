@@ -16,6 +16,9 @@ public sealed partial class SoftWorld
     public SoftStepStatistics Step()
     {
         long t0 = Stopwatch.GetTimestamp();
+        // Every dynamic body asleep: nothing can move or touch, and the full tick would give
+        // the same state (spec §10.1). Only the tick advances.
+        if (settings.SleepEnabled && !AnyAwakeDynamic(bodies)) return StepAllAsleep(t0);
         var b = working;
         b.CopyFrom(bodies);
         b.ClearWorldSlot();
@@ -24,13 +27,22 @@ public sealed partial class SoftWorld
         statRefits = statNewPairs = statRemovedPairs = statSpeculative = statWarm = statRefreshed = 0;
         statLinearClamps = statAngularClamps = statPositionClamps = 0;
         statMaxLinear = statMaxAngular = 0f;
+        statWokenIslands = statSleptIslands = 0;
 
         float dt = 1f / settings.TickRate;
         BeginTick(b, n);
         long t1 = Stopwatch.GetTimestamp();
         int pairCount = BroadPhase(b, n, dt);
         long t2 = Stopwatch.GetTimestamp();
-        NarrowPhase(b, pairCount, dt);
+        // A contact (one point or more) between an awake and a sleeping body wakes the
+        // sleeping island; the narrow phase is repeated until no island wakes (spec §10.1).
+        while (true)
+        {
+            wakeCount = 0;
+            NarrowPhase(b, pairCount, dt);
+            if (wakeCount == 0) break;
+            WakeMarked(b, n);
+        }
         long t3 = Stopwatch.GetTimestamp();
         Prepare(b);
         long t4 = Stopwatch.GetTimestamp();
@@ -61,6 +73,7 @@ public sealed partial class SoftWorld
         StoreImpulses();
         MeasurePenetration(b, out int carry, out float maxPenetration);
         ClearForces(b, n);
+        int awake = settings.SleepEnabled ? UpdateSleep(b, n) : CountAwakeDynamic(b);
         if (!AllFinite(b, n))
             throw new SoftPhysicsException("SOFT_INTERNAL_NONFINITE", $"tick {tick + 1}: a non-finite body value appeared; the world keeps tick {tick}.");
         long t6 = Stopwatch.GetTimestamp();
@@ -71,7 +84,8 @@ public sealed partial class SoftWorld
         tick++;
         LastStatistics = new SoftStepStatistics(tick, n, pairCount, statNewPairs, statRemovedPairs, statRefits, manifoldCount, pointCount,
             statSpeculative, statWarm, statLinearClamps, statAngularClamps, statPositionClamps, carry, maxPenetration, statMaxLinear, statMaxAngular,
-            t2 - t1, (t3 - t2) + refreshTicks, (t4 - t3) + (t1 - t0), solveTicks + (t6 - t5), integrateTicks, t6 - t0, statRefreshed, refreshTicks);
+            t2 - t1, (t3 - t2) + refreshTicks, (t4 - t3) + (t1 - t0), solveTicks + (t6 - t5), integrateTicks, t6 - t0, statRefreshed, refreshTicks,
+            awake, statWokenIslands, statSleptIslands);
         return LastStatistics;
     }
 
@@ -92,6 +106,7 @@ public sealed partial class SoftWorld
             sc.I00[i] = inv.M00; sc.I01[i] = inv.M01; sc.I02[i] = inv.M02;
             sc.I11[i] = inv.M11; sc.I12[i] = inv.M12; sc.I22[i] = inv.M22;
             sc.Dx[i] = 0f; sc.Dy[i] = 0f; sc.Dz[i] = 0f;
+            sc.Frozen[i] = (byte)(b.Static[i] | b.Asleep[i]);
             float hx = f[SoftBodyColumns.HalfX][i], hy = f[SoftBodyColumns.HalfY][i], hz = f[SoftBodyColumns.HalfZ][i];
             sc.Radius[i] = b.Kind[i] == (byte)SoftShapeKind.Sphere ? hx : SoftMath.Sqrt(hx * hx + hy * hy + hz * hz);
             sc.Shape[i] = new SoftShapeInfo
@@ -114,9 +129,10 @@ public sealed partial class SoftWorld
         float spec = settings.SpeculativeDistance, margin = settings.AabbMargin;
         float[] minX = f[SoftBodyColumns.FatMinX], minY = f[SoftBodyColumns.FatMinY], minZ = f[SoftBodyColumns.FatMinZ];
         float[] maxX = f[SoftBodyColumns.FatMaxX], maxY = f[SoftBodyColumns.FatMaxY], maxZ = f[SoftBodyColumns.FatMaxZ];
+        byte[] frozen = scratch.Frozen;
         for (int i = 0; i < n; i++)
         {
-            if (b.Static[i] != 0) continue;
+            if (frozen[i] != 0) continue;   // static or asleep: the fat box stays
             TightBox(b, i, scratch.Shape[i].Rotation, out SoftVector3 lo, out SoftVector3 hi);
             float wx = f[SoftBodyColumns.Wx][i], wy = f[SoftBodyColumns.Wy][i], wz = f[SoftBodyColumns.Wz][i];
             float grow = spec + SoftMath.Sqrt(wx * wx + wy * wy + wz * wz) * scratch.Radius[i] * dt;
@@ -154,12 +170,12 @@ public sealed partial class SoftWorld
         {
             int i = order[oi];
             float xi = maxX[i];
-            bool si = b.Static[i] != 0;
+            bool si = frozen[i] != 0;
             for (int oj = oi + 1; oj < n; oj++)
             {
                 int j = order[oj];
                 if (minX[j] > xi) break;
-                if (si && b.Static[j] != 0) continue;
+                if (si && frozen[j] != 0) continue;   // static/asleep pairs: carried below
                 if (minY[j] > maxY[i] || minY[i] > maxY[j] || minZ[j] > maxZ[i] || minZ[i] > maxZ[j]) continue;
                 int lowA = ids[i] < ids[j] ? i : j, highB = ids[i] < ids[j] ? j : i;
                 AddCandidate(ref count, ((ulong)ids[lowA] << 32) | ids[highB], lowA, highB, -1);
@@ -171,7 +187,7 @@ public sealed partial class SoftWorld
             SoftVector3 pn = plane.Normal;
             for (int i = 0; i < n; i++)
             {
-                if (b.Static[i] != 0) continue;
+                if (frozen[i] != 0) continue;
                 float cx = (minX[i] + maxX[i]) * 0.5f, cy = (minY[i] + maxY[i]) * 0.5f, cz = (minZ[i] + maxZ[i]) * 0.5f;
                 float ex = (maxX[i] - minX[i]) * 0.5f, ey = (maxY[i] - minY[i]) * 0.5f, ez = (maxZ[i] - minZ[i]) * 0.5f;
                 float lowest = pn.X * cx + pn.Y * cy + pn.Z * cz - (SoftMath.Abs(pn.X) * ex + SoftMath.Abs(pn.Y) * ey + SoftMath.Abs(pn.Z) * ez);
@@ -183,6 +199,9 @@ public sealed partial class SoftWorld
         // Pair keys are unique, so any correct sort gives the same order.
         for (int k = 0; k < count; k++) candidateSort[k] = k;
         Array.Sort(candidateKeys, candidateSort, 0, count);
+        // Pairs of two frozen bodies (asleep or static, or a plane and an asleep body) keep
+        // their remembered contacts: merge them in from the last tick's list.
+        if (settings.SleepEnabled) count = MergeCarriedPairs(b, n, count);
         return count;
     }
 
@@ -220,6 +239,8 @@ public sealed partial class SoftWorld
         var old = contacts;
         int oldIndex = 0;
         float spec = settings.SpeculativeDistance;
+        byte[] frozen = scratch.Frozen, asleep = b.Asleep;
+        statNewPairs = statRemovedPairs = statWarm = statSpeculative = 0;
         SoftManifoldOut m = default;
         for (int k = 0; k < pairCount; k++)
         {
@@ -232,6 +253,17 @@ public sealed partial class SoftWorld
             if (oldIndex < old.Count && old.Keys[oldIndex] == key) previous = oldIndex++;
             else statNewPairs++;
 
+            if (frozen[ia] != 0 && frozen[ib] != 0)
+            {
+                // Both asleep or static: keep the remembered points as they are.
+                int keep = previous >= 0 ? old.PointCount[previous] : 0;
+                next.Keys[k] = key;
+                next.PointCount[k] = (byte)keep;
+                if (keep > 0) Array.Copy(old.Points, previous * 4, next.Points, k * 4, 4);
+                pairManifold[k] = -1;
+                continue;
+            }
+
             float margin = SoftMath.Min(spec + PairMotion(f, ia, ib) * dt, 1f);
             int prefer = previous >= 0 && old.PointCount[previous] > 0 ? Preferred(old.Points[previous * 4].Feature) : -1;
             int reference = Collide(ia, ib, plane, margin, ref m, prefer);
@@ -239,6 +271,8 @@ public sealed partial class SoftWorld
             next.PointCount[k] = (byte)m.Count;
             pairManifold[k] = -1;
             if (m.Count == 0) continue;
+            if (asleep[ia] != 0) MarkWake(b.Island[ia]);
+            if (asleep[ib] != 0) MarkWake(b.Island[ib]);
 
             int mi = manifoldCount++;
             pairManifold[k] = mi;
@@ -406,6 +440,9 @@ public sealed partial class SoftWorld
         {
             int slot = candidateSort[k];
             int ia = candidateA[slot], ib = candidateB[slot], plane = candidatePlane[slot];
+            // A pair with a sleeping body has no points (it would have woken): it waits for
+            // the next tick's narrow phase rather than pushing a sleeping body mid-tick.
+            if (b.Asleep[ia] != 0 || b.Asleep[ib] != 0) continue;
             float sweep = PairMotion(f, ia, ib) * dt;
             if (!(sweep > limit) && limit != 0f) continue;
             float margin = SoftMath.Min(spec + PairMotion(f, ia, ib) * remaining, 1f);

@@ -13,6 +13,14 @@ internal static class Render
 
     internal static void Boxes(string path, ReadOnlySpan<SoftVector3> pos, ReadOnlySpan<SoftQuaternion> rot, float half, float floorY, bool wide, bool extraWide = false)
     {
+        var halves = new SoftVector3[pos.Length];
+        Array.Fill(halves, new SoftVector3(half, half, half));
+        Boxes(path, pos, rot, halves, floorY, wide, extraWide);
+    }
+
+    /// <summary>Boxes with their own half extents (S3: the E2 ramp).</summary>
+    internal static void Boxes(string path, ReadOnlySpan<SoftVector3> pos, ReadOnlySpan<SoftQuaternion> rot, ReadOnlySpan<SoftVector3> halves, float floorY, bool wide, bool extraWide = false)
+    {
         var color = new byte[W * H * 3];
         var depth = new float[W * H];
         Array.Fill(depth, float.MaxValue);
@@ -84,13 +92,14 @@ internal static class Render
             var axes = new[] { new V(r.M00, r.M10, r.M20), new V(r.M01, r.M11, r.M21), new V(r.M02, r.M12, r.M22) };
             double hue = (b * 0.61803398875) % 1.0;
             var col = (R: 160 + 80 * Math.Sin(6.283 * hue), G: 140 + 70 * Math.Sin(6.283 * (hue + 0.33)), B: 140 + 70 * Math.Sin(6.283 * (hue + 0.66)));
+            var h = new[] { (double)halves[b].X, halves[b].Y, halves[b].Z };
             for (int axis = 0; axis < 3; axis++)
                 for (int sign = -1; sign <= 1; sign += 2)
                 {
                     var n = axes[axis] * sign;
-                    var u = axes[(axis + 1) % 3] * half;
-                    var v = axes[(axis + 2) % 3] * half;
-                    var fc = center + n * half;
+                    var u = axes[(axis + 1) % 3] * h[(axis + 1) % 3];
+                    var v = axes[(axis + 2) % 3] * h[(axis + 2) % 3];
+                    var fc = center + n * h[axis];
                     var p0 = fc - u - v; var p1 = fc + u - v; var p2 = fc + u + v; var p3 = fc - u + v;
                     Tri(p0, p1, p2, n, col);
                     Tri(p0, p2, p3, n, col);

@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    S3: SoftRigidSession, the SoftStep solver (Engine.Physics.SoftStep) behind the existing ECS (EcsWorld) with the
+    same binding and pose-mirror components as MutableRigidSession (EcsPhysicsSession.BindingSchema / PoseSchema),
+    so EcsRenderBridge reads its changes unchanged. spec/physics-softstep-world-v1.md section 10.
+    The existing physics (MutableRigidSession, RigidDynamicsWorld) is not changed; the converter reads its author types.
+  -->
+  <PropertyGroup>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <NuGetLockFilePath Condition="'$(PublishAot)' == 'true'">packages.native.lock.json</NuGetLockFilePath>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Engine.Physics.SoftStep/Engine.Physics.SoftStep.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(EngineSdkLibraries)' == ''">
+    <ProjectReference Include="../Engine.Physics.Session/Engine.Physics.Session.csproj" />
+  </ItemGroup>
+  <!-- SDK build (eng/private/sdk-fast-soft.ps1): the engine DLLs come from the SDK's scene-window family, not from source. -->
+  <PropertyGroup Condition="'$(EngineSdkLibraries)' != ''">
+    <NuGetLockFilePath>packages.sdk-js.lock.json</NuGetLockFilePath>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(EngineSdkLibraries)' != ''">
+    <Reference Include="$(EngineSdkLibraries)/Engine.*.dll" Private="false" />
+  </ItemGroup>
+</Project>
