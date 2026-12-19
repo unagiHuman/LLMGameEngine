@@ -72,12 +72,11 @@ public sealed partial class SoftWorld
         for (int i = 0; i < n && !any; i++) any = b.Asleep[i] != 0;
         if (!any) return;
         scratch.Reserve(b.Capacity);
-        if (pairManifold.Length < c.Count) Array.Resize(ref pairManifold, c.Count);
-        bool solvedValid = manifoldCount > 0;
+        int solved = solvedPairs == c.Count ? solvedPairs : 0;
         SoftManifoldOut m = default;
         for (int k = 0; k < c.Count; k++)
         {
-            if (c.PointCount[k] == 0 || (solvedValid && pairManifold[k] >= 0)) continue;
+            if (c.PointCount[k] == 0 || (k < solved && manifolds[k].Count > 0)) continue;
             ulong key = c.Keys[k];
             uint high = (uint)(key >> 32), low = (uint)key;
             int plane = PlaneIndex(high);
@@ -134,8 +133,7 @@ public sealed partial class SoftWorld
     // All dynamic bodies asleep: the state, contacts and broad-phase boxes stay; the tick advances.
     private SoftStepStatistics StepAllAsleep(long t0)
     {
-        manifoldCount = 0;
-        pointCount = 0;
+        solvedPairs = 0;
         tick++;
         LastStatistics = new SoftStepStatistics(tick, bodies.Count, contacts.Count, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0f, 0f, 0f,
             0, 0, 0, 0, 0, Stopwatch.GetTimestamp() - t0, 0, 0, 0, 0, 0);
@@ -298,7 +296,7 @@ public sealed partial class SoftWorld
             islandMinId[i] = b.Id[i];
         }
         // Union of awake dynamic bodies touching in this tick's manifolds (the larger root joins the smaller).
-        for (int mi = 0; mi < manifoldCount; mi++)
+        for (int mi = 0; mi < tickPairs; mi++)
         {
             ref readonly SoftSolverManifold m = ref manifolds[mi];
             if (m.Count == 0 || frozen[m.A] != 0 || frozen[m.B] != 0) continue;

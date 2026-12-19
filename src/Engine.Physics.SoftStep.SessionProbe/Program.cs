@@ -35,6 +35,10 @@ internal static class Program
             int Int(string name, int fallback) => Opt(name) is { } s ? int.Parse(s, CultureInfo.InvariantCulture) : fallback;
             string Out() => Path.GetFullPath(Opt("--out") ?? throw new ArgumentException("--out"));
             bool sleep = !args.Contains("--nosleep"), heap = args.Contains("--heap");
+            // S4: --threads N: the physics tick on N workers of an engine JobScheduler (spec §11.1).
+            int threads = Int("--threads", 1);
+            using var scheduler = threads > 1 ? new Engine.Core.Jobs.JobScheduler(threads) : null;
+            SoftE2.Scheduler = scheduler;
             return args.FirstOrDefault() switch
             {
                 "e2" => E2Bridge(Out(), Int("--fps", 60), Int("--ticks", 600), sleep, heap, Int("--png", 300)),
@@ -115,7 +119,7 @@ internal static class Program
         int[] verifyAt = [60, 200, 300, 480, 545, ticks];
         int nextPick = 0;
         using var csv = new StreamWriter(Path.Combine(dir, "ticks.csv"));
-        csv.WriteLine("tick,live,bodies,awake,manifolds,points,stepMs,physicsMs,forkMs,commandsMs,sessionPhysicsMs,mirrorMs,ecsStepMs,mergeMs,publishMs");
+        csv.WriteLine("tick,live,bodies,awake,manifolds,points,stepMs,physicsMs,forkMs,commandsMs,sessionPhysicsMs,mirrorMs,ecsStepMs,mergeMs,publishMs,sessionAllocBytes,broadMs,narrowMs,prepareMs,solveMs,integrateMs,colors,overflow,workers");
         for (int f = 0; game.Tick < ticks; f++)
         {
             long target = Math.Min(ticks, (long)f * 64 / fps); double alpha = (f * 64 % fps) / (double)fps;
@@ -132,7 +136,7 @@ internal static class Program
                 hashes.Add(game.Tick + " " + game.SaveHash());
                 var st = step.Physics; var tm = game.Session.LastTimings;
                 timings.Add(tm);
-                csv.WriteLine(FormattableString.Invariant($"{game.Tick},{game.BodyCount},{st.BodyCount},{st.AwakeBodyCount},{st.ManifoldCount},{st.PointCount},{ms:F4},{Ms(st.TotalTicks):F4},{tm.ForkMs:F4},{tm.CommandsMs:F4},{tm.PhysicsMs:F4},{tm.MirrorMs:F4},{tm.EcsStepMs:F4},{tm.MergeMs:F4},{tm.PublishMs:F4}"));
+                csv.WriteLine(FormattableString.Invariant($"{game.Tick},{game.BodyCount},{st.BodyCount},{st.AwakeBodyCount},{st.ManifoldCount},{st.PointCount},{ms:F4},{Ms(st.TotalTicks):F4},{tm.ForkMs:F4},{tm.CommandsMs:F4},{tm.PhysicsMs:F4},{tm.MirrorMs:F4},{tm.EcsStepMs:F4},{tm.MergeMs:F4},{tm.PublishMs:F4},{game.LastSessionAllocBytes},{Ms(st.BroadTicks):F4},{Ms(st.NarrowTicks):F4},{Ms(st.PrepareTicks):F4},{Ms(st.SolveTicks):F4},{Ms(st.IntegrateTicks):F4},{st.ColorCount},{st.OverflowPairCount},{st.Workers}"));
                 liveCounts.Add(game.BodyCount);
                 if (verifyAt.Contains((int)game.Tick)) check = true;
                 if (game.Tick == pngAt) shot = true;
@@ -162,7 +166,7 @@ internal static class Program
         File.WriteAllText(Path.Combine(dir, "requests.json"), Json(log.Select(r => new Dictionary<string, object> { ["tick"] = r.Tick, ["name"] = r.Name, ["args"] = r.Args }).ToList()));
         var summary = new Dictionary<string, object>
         {
-            ["runtime"] = Runtime(), ["fps"] = fps, ["ticks"] = game.Tick, ["sleep"] = sleep, ["requests"] = log.Count, ["picks"] = picks,
+            ["runtime"] = Runtime(), ["threads"] = SoftE2.Scheduler?.WorkerCount ?? 1, ["fps"] = fps, ["ticks"] = game.Tick, ["sleep"] = sleep, ["requests"] = log.Count, ["picks"] = picks,
             ["selectedTableRowsAtEnd"] = selected.Count, ["verify"] = verify,
             ["hashesSha256"] = Sha(Encoding.UTF8.GetBytes(string.Join('\n', hashes))),
             ["stepMs"] = Stats(stepMs), ["stepMsWithBodies"] = Stats(stepMs.Where((_, i) => i >= 20 && i < 540)),
@@ -251,7 +255,7 @@ internal static class Program
         File.WriteAllLines(Path.Combine(dir, "hashes.txt"), hashes);
         var summary = new Dictionary<string, object>
         {
-            ["runtime"] = Runtime(), ["ticks"] = ticks, ["sleep"] = sleep, ["requests"] = recorded.Count,
+            ["runtime"] = Runtime(), ["threads"] = SoftE2.Scheduler?.WorkerCount ?? 1, ["ticks"] = ticks, ["sleep"] = sleep, ["requests"] = recorded.Count,
             ["hashesSha256"] = Sha(Encoding.UTF8.GetBytes(string.Join('\n', hashes))), ["stepMs"] = Stats(stepMs), ["game"] = game.Describe(),
         };
         int code = 0;

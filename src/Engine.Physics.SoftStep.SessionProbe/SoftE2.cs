@@ -41,6 +41,10 @@ internal sealed class SoftE2
     public int BodyCount => live.Count;
     public long Spawned { get; private set; }
     public long Destroyed { get; private set; }
+    /// <summary>S4: worker threads of the physics tick (--threads); null: the calling thread.</summary>
+    internal static Engine.Core.Jobs.JobScheduler? Scheduler;
+    /// <summary>S4: bytes allocated on every thread during the last Session.StepChanges (the game's own allocations excluded).</summary>
+    public long LastSessionAllocBytes { get; private set; }
 
     public SoftE2(bool heap = false, int perTick = 40, long spawnUntil = 480, long clearAt = 540, int maxBodies = 4000, bool sleep = true)
     {
@@ -48,6 +52,7 @@ internal sealed class SoftE2
         Ramp = heap ? Heap : Spec; RampHalf = Ramp.Half;
         Session = new SoftRigidSession(new SoftWorldSettings { Gravity = new(0f, -5f, 0f), SleepEnabled = sleep }, null, [LookSchema], seed: 5,
             ecsProfile: EcsScaleProfile.Test8192);
+        Session.Scheduler = Scheduler;
         // The ramp: a static box entity (id 1), created with the first tick.
         Session.QueueCreateBody(new EcsEntityDefinition(EntityId.Parse("e2000000-0000-4000-9000-000000000001"), "ramp", []),
             SoftBodyDefinition.StaticBox(1, Ramp.Half, new SoftMaterial(Ramp.Friction, 0f)),
@@ -58,6 +63,7 @@ internal sealed class SoftE2
     {
         perTick = from.perTick; spawnUntil = from.spawnUntil; clearAt = from.clearAt; maxBodies = from.maxBodies; Ramp = from.Ramp;
         Session = session; Spawned = from.Spawned; Destroyed = from.Destroyed;
+        Session.Scheduler = Scheduler;
         foreach (var p in from.live) live[p.Key] = p.Value;
         fallen.AddRange(from.fallen);
     }
@@ -100,7 +106,9 @@ internal sealed class SoftE2
             Session.QueueCreateBodies(births);
             Spawned += perTick;
         }
+        long alloc0 = GC.GetTotalAllocatedBytes(true);
         var result = Session.StepChanges();
+        LastSessionAllocBytes = GC.GetTotalAllocatedBytes(true) - alloc0;
         fallen.Clear();
         foreach (var d in result.Ecs.DestroyedEntities) if (live.Remove(d.Handle.Index)) Destroyed++;
         foreach (var c in result.Ecs.CreatedEntities) if (c.Components.Any(x => x.ComponentId == LookId)) live[c.Handle.Index] = c.Handle;

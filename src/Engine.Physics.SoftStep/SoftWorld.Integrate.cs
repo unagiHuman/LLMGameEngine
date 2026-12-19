@@ -8,14 +8,15 @@ namespace Engine.Physics.SoftStep;
 // Static and sleeping bodies (scratch.Frozen) are skipped.
 public sealed partial class SoftWorld
 {
-    private void IntegrateVelocities(SoftBodyColumns b, int n, float h)
+    // Bodies start..end-1 (a block). The vector path takes groups of four from start; the
+    // scalar path the rest. Clamp counts and maxima go to worker w.
+    private void IntegrateVelocities(SoftBodyColumns b, int start, int end, float h, int wk)
     {
-        int start = 0;
-        if (SimdMode == SoftSimdMode.Vector128) start = IntegrateVelocitiesVector(b, n, h);
-        IntegrateVelocitiesScalar(b, start, n, h);
+        if (SimdMode == SoftSimdMode.Vector128) start = IntegrateVelocitiesVector(b, start, end, h, wk);
+        IntegrateVelocitiesScalar(b, start, end, h, wk);
     }
 
-    private void IntegrateVelocitiesScalar(SoftBodyColumns b, int start, int n, float h)
+    private void IntegrateVelocitiesScalar(SoftBodyColumns b, int start, int n, float h, int wk)
     {
         var f = b.F;
         var sc = scratch;
@@ -41,16 +42,16 @@ public sealed partial class SoftWorld
             if (v2 > maxL2)
             {
                 float s = maxL / SoftMath.Sqrt(v2);
-                statLinearClamps++;
-                statMaxLinear = SoftMath.Max(statMaxLinear, SoftMath.Sqrt(v2));
+                AddStat(wk, StatLinearClamps, 1);
+                MaxFloatStat(wk, FloatMaxLinear, SoftMath.Sqrt(v2));
                 nvx = nvx * s; nvy = nvy * s; nvz = nvz * s;
             }
             float w2 = nwx * nwx + nwy * nwy + nwz * nwz;
             if (w2 > maxA2)
             {
                 float s = maxA / SoftMath.Sqrt(w2);
-                statAngularClamps++;
-                statMaxAngular = SoftMath.Max(statMaxAngular, SoftMath.Sqrt(w2));
+                AddStat(wk, StatAngularClamps, 1);
+                MaxFloatStat(wk, FloatMaxAngular, SoftMath.Sqrt(w2));
                 nwx = nwx * s; nwy = nwy * s; nwz = nwz * s;
             }
             vx[i] = nvx; vy[i] = nvy; vz[i] = nvz;
@@ -59,7 +60,7 @@ public sealed partial class SoftWorld
     }
 
     // Returns the first body index left for the scalar tail.
-    private int IntegrateVelocitiesVector(SoftBodyColumns b, int n, float h)
+    private int IntegrateVelocitiesVector(SoftBodyColumns b, int start, int n, float h, int wk)
     {
         var f = b.F;
         var sc = scratch;
@@ -78,7 +79,7 @@ public sealed partial class SoftWorld
         float[] fx = f[SoftBodyColumns.Fx], fy = f[SoftBodyColumns.Fy], fz = f[SoftBodyColumns.Fz];
         float[] tx = f[SoftBodyColumns.Tx], ty = f[SoftBodyColumns.Ty], tz = f[SoftBodyColumns.Tz];
         float[] im = f[SoftBodyColumns.InvMass];
-        int i = 0;
+        int i = start;
         for (; i + 4 <= n; i += 4)
         {
             var dyn = DynamicMask(sc.Frozen, i);
@@ -99,7 +100,7 @@ public sealed partial class SoftWorld
                 var s = Vector128.ConditionalSelect(overL, MaxL / root, One);
                 nvx = nvx * s; nvy = nvy * s; nvz = nvz * s;
                 for (int lane = 0; lane < 4; lane++)
-                    if (overL.AsInt32().GetElement(lane) != 0) { statLinearClamps++; statMaxLinear = SoftMath.Max(statMaxLinear, root.GetElement(lane)); }
+                    if (overL.AsInt32().GetElement(lane) != 0) { AddStat(wk, StatLinearClamps, 1); MaxFloatStat(wk, FloatMaxLinear, root.GetElement(lane)); }
             }
             var w2 = nwx * nwx + nwy * nwy + nwz * nwz;
             var overA = Vector128.GreaterThan(w2, MaxA2) & dyn;
@@ -109,7 +110,7 @@ public sealed partial class SoftWorld
                 var s = Vector128.ConditionalSelect(overA, MaxA / root, One);
                 nwx = nwx * s; nwy = nwy * s; nwz = nwz * s;
                 for (int lane = 0; lane < 4; lane++)
-                    if (overA.AsInt32().GetElement(lane) != 0) { statAngularClamps++; statMaxAngular = SoftMath.Max(statMaxAngular, root.GetElement(lane)); }
+                    if (overA.AsInt32().GetElement(lane) != 0) { AddStat(wk, StatAngularClamps, 1); MaxFloatStat(wk, FloatMaxAngular, root.GetElement(lane)); }
             }
             S(vx, i, dyn, nvx); S(vy, i, dyn, nvy); S(vz, i, dyn, nvz);
             S(wx, i, dyn, nwx); S(wy, i, dyn, nwy); S(wz, i, dyn, nwz);
@@ -117,14 +118,13 @@ public sealed partial class SoftWorld
         return i;
     }
 
-    private void IntegratePositions(SoftBodyColumns b, int n, float h)
+    private void IntegratePositions(SoftBodyColumns b, int start, int end, float h, int wk)
     {
-        int start = 0;
-        if (SimdMode == SoftSimdMode.Vector128) start = IntegratePositionsVector(b, n, h);
-        IntegratePositionsScalar(b, start, n, h);
+        if (SimdMode == SoftSimdMode.Vector128) start = IntegratePositionsVector(b, start, end, h, wk);
+        IntegratePositionsScalar(b, start, end, h, wk);
     }
 
-    private void IntegratePositionsScalar(SoftBodyColumns b, int start, int n, float h)
+    private void IntegratePositionsScalar(SoftBodyColumns b, int start, int n, float h, int wk)
     {
         var f = b.F;
         var sc = scratch;
@@ -147,9 +147,9 @@ public sealed partial class SoftWorld
             float nw = w + hw * (-ax * x - ay * y - az * z);
             float inv = 1f / SoftMath.Sqrt(nx * nx + ny * ny + nz * nz + nw * nw);
             nx = nx * inv; ny = ny * inv; nz = nz * inv; nw = nw * inv;
-            if (SoftMath.Abs(npx) > bound) { npx = SoftMath.Min(SoftMath.Max(npx, -bound), bound); vx[i] = 0f; statPositionClamps++; }
-            if (SoftMath.Abs(npy) > bound) { npy = SoftMath.Min(SoftMath.Max(npy, -bound), bound); vy[i] = 0f; statPositionClamps++; }
-            if (SoftMath.Abs(npz) > bound) { npz = SoftMath.Min(SoftMath.Max(npz, -bound), bound); vz[i] = 0f; statPositionClamps++; }
+            if (SoftMath.Abs(npx) > bound) { npx = SoftMath.Min(SoftMath.Max(npx, -bound), bound); vx[i] = 0f; AddStat(wk, StatPositionClamps, 1); }
+            if (SoftMath.Abs(npy) > bound) { npy = SoftMath.Min(SoftMath.Max(npy, -bound), bound); vy[i] = 0f; AddStat(wk, StatPositionClamps, 1); }
+            if (SoftMath.Abs(npz) > bound) { npz = SoftMath.Min(SoftMath.Max(npz, -bound), bound); vz[i] = 0f; AddStat(wk, StatPositionClamps, 1); }
             px[i] = npx; py[i] = npy; pz[i] = npz;
             qx[i] = nx; qy[i] = ny; qz[i] = nz; qw[i] = nw;
             float x2 = nx + nx, y2 = ny + ny, z2 = nz + nz;
@@ -162,7 +162,7 @@ public sealed partial class SoftWorld
         }
     }
 
-    private int IntegratePositionsVector(SoftBodyColumns b, int n, float h)
+    private int IntegratePositionsVector(SoftBodyColumns b, int start, int n, float h, int wk)
     {
         var f = b.F;
         var sc = scratch;
@@ -175,7 +175,7 @@ public sealed partial class SoftWorld
         float[] qx = f[SoftBodyColumns.Qx], qy = f[SoftBodyColumns.Qy], qz = f[SoftBodyColumns.Qz], qw = f[SoftBodyColumns.Qw];
         float[] vx = f[SoftBodyColumns.Vx], vy = f[SoftBodyColumns.Vy], vz = f[SoftBodyColumns.Vz];
         float[] wx = f[SoftBodyColumns.Wx], wy = f[SoftBodyColumns.Wy], wz = f[SoftBodyColumns.Wz];
-        int i = 0;
+        int i = start;
         for (; i + 4 <= n; i += 4)
         {
             var dyn = DynamicMask(sc.Frozen, i);
@@ -202,7 +202,7 @@ public sealed partial class SoftWorld
                 npz = Vector128.ConditionalSelect(outZ, SoftMath.Min(Max(npz, NegBound), Bound), npz);
                 S(vx, i, outX, Vector128<float>.Zero); S(vy, i, outY, Vector128<float>.Zero); S(vz, i, outZ, Vector128<float>.Zero);
                 for (int lane = 0; lane < 4; lane++)
-                    statPositionClamps += (outX.AsInt32().GetElement(lane) != 0 ? 1 : 0) + (outY.AsInt32().GetElement(lane) != 0 ? 1 : 0) + (outZ.AsInt32().GetElement(lane) != 0 ? 1 : 0);
+                    AddStat(wk, StatPositionClamps, (outX.AsInt32().GetElement(lane) != 0 ? 1 : 0) + (outY.AsInt32().GetElement(lane) != 0 ? 1 : 0) + (outZ.AsInt32().GetElement(lane) != 0 ? 1 : 0));
             }
             S(px, i, dyn, npx); S(py, i, dyn, npy); S(pz, i, dyn, npz);
             S(qx, i, dyn, nx); S(qy, i, dyn, ny); S(qz, i, dyn, nz); S(qw, i, dyn, nw);

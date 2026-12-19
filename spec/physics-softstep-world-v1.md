@@ -204,6 +204,10 @@ floor3000fric-flat には §7 の基準を緩めずにそのまま当てる（Q1
 - 仕事は決まった大きさの塊に切る（body 64 個、組 32 個、色の中の拘束 16 個）。塊の大きさは worker の数に依らない。塊は早い者勝ちで取るが、塊の結果は塊の入力だけで決まり、書く場所は塊ごとに別。数え上げ（整数の和、最大・最小）は順に依らない。よって結果は worker の数・取り方に依らず同じ bit。
 - 拘束の彩色：tick ごとに、解く組（眠った body を含まず、両方が動かない組でない物）を組の key の昇順に見て、動く body を共有しない最初の色（0〜31）に入れる。静的な body と平面は色を占めない。入らない組は溢れとして、全色の後に 1 thread で key の順に解く。warm start・解（bias あり）・relax・反発の各段は色の順に解く。
 - 1 tick の中で manifold の番号は組の番号（key の順）と同じ。substep の途中で点ができた組も同じ番号のまま。
+- 点の無い組：広い判定の候補でも、狭い判定の後に点が無い組は色を占めず溢れに入れる（substep の途中で点ができればそこで解く）。解く段は組ごとの 1 byte の印で点の有無を見る。
+- 色の大きさ：組が `MinColorPairs`（64）より少ない色は溢れに入れる（段の待ち合わせ 1 回の方が、少ない組を並べて解くより高い）。決まりは組の数だけで決まり、worker の数に依らない。
+- 広い判定：順の並べ替え（挿入 sort）は 1 thread。sweep と平面の判定は body 64 個の塊ごとに worker の手元の表へ書き、全部を組の key で並べる。key は重ならないので、並べた結果はどの表に入ったかに依らない。
+- 解く間の body：速度・逆質量・逆慣性を 1 body 64 byte（cache の 1 行）の写しに置き、各段の前後で列と写しを行き来させる（値は同じ bit）。1 つの拘束が触る行は 2 本になり、別の worker が同じ行を書き合わない。静的な body（と眠った body）の写しは書かない。
 - 解く順が S3（組を作った順）から色の順に変わるので、結果の bit は S3 と変わる。契約 ID を `engine.physics.softstep/v1 s4 float32 2026-12-19` に上げ、S3 の Save は `SOFT_SAVE_CONTRACT` で拒否する。
 
 ### 11.2 新しい場面 drop10k（測る前に決める）
@@ -223,3 +227,10 @@ floor3000fric-flat には §7 の基準を緩めずにそのまま当てる（Q1
 | P5 | 確保 | tick ごとの確保：物理の Step は worker 1 個で 0 B（目標）。worker 2 個以上で残る物は `JobScheduler.Schedule` の分だけ（量を記録）。session を含めた E2 の tick の確保を記録し、ECS の公開 API を変えずには減らない物は、理由と量を書く |
 | P6 | NativeAOT の session | SessionProbe を NativeAOT で build し、E2 を 600 tick。Save の hash が CoreCLR と全 tick 一致 |
 | P7 | 既存 | 今の物理・ECS・JS の project と Engine.Core（`JobScheduler`）を変えていない（diff） |
+
+### 11.4 session の上乗せ（2026-12-19）
+
+- 次の tick の物理の世界は、1 つ前に受け入れた世界を `SoftWorld.CopyStateFrom` で上書きして使う（Fork で毎 tick 作らない。配列と tick 中の作業用の表が残る）。失敗した tick の世界は捨てる。
+- 続けて並んだ破棄の命令は `SoftWorld.RemoveBodies` 1 回にまとめる。結果は 1 個ずつ `RemoveBody` したのと同じ（起こす島の集合が同じで、残る body・組の順も同じ）。id の表は追加・削除のたびに sort し直さず、差し込みと詰めで並びを保つ。
+- 姿勢の写し：姿勢の component は session だけが書く（系の Writes と命令は入口で拒否）。そこで session が最後に公開した姿勢の値を collider ごとに持ち、物理の結果と比べて違う行だけを書く（ECS の行を毎 tick 読まない）。読み込んだ直後など手元に値が無い collider は、1 回だけ ECS の行を読む。手元の値は tick を公開した時に更新する。
+- `EcsRenderBridge` 用の差分（`StepChanges`）は変更ごとに `EcsComponent` が要る（`EcsStepChangesResult.ComponentChanges`）。ECS の公開 API を変えないので、この確保は残る（量を記録する）。

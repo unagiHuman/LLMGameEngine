@@ -1,0 +1,242 @@
+using System.Runtime.ExceptionServices;
+using Engine.Core.Jobs;
+
+namespace Engine.Physics.SoftStep;
+
+// Workers of one tick (spec §11.1). With W workers, one JobScheduler run of W jobs; every job runs
+// TickProgram. Work is cut into blocks of fixed size (not derived from W) and taken from one
+// shared counter; a barrier separates stages. Each block reads only data finished before its
+// stage and writes only its own slots; counts are integer sums and float minima/maxima, which do
+// not depend on the order. The result is therefore the same bits for every W and every schedule.
+public sealed partial class SoftWorld
+{
+    private const int BodyBlock = 64, PairBlock = 32, SolveBlock = 16;
+    /// <summary>Colours of the contact graph; pairs that fit none are solved after them on one worker.</summary>
+    internal const int MaxColors = 32;
+    /// <summary>A colour with fewer pairs is solved with the overflow (one worker): a barrier costs more than it saves.</summary>
+    internal const int MinColorPairs = 64;
+
+    /// <summary>
+    /// Worker threads for <see cref="Step"/> (not saved, not part of the result). Null or one worker: the calling
+    /// thread. With W workers each tick runs W jobs on the scheduler, which must not run another graph at the same
+    /// time. The result is the same bits for every scheduler and worker count (spec §11.1).
+    /// </summary>
+    public JobScheduler? Scheduler { get; set; }
+
+    private int workers = 1;
+    private int claim, barrierArrived, barrierPhase;
+    private volatile bool abortTick;
+    private Exception? workerFailure;
+    private JobGraph? graph;
+    private JobScheduler? graphScheduler;
+
+    // Per-worker counters: ints with a stride of 16 (64 bytes), floats with a stride of 16.
+    private const int StatRefits = 0, StatSpeculative = 1, StatWarm = 2, StatLinearClamps = 3, StatAngularClamps = 4, StatPositionClamps = 5,
+        StatRefreshed = 6, StatCarry = 7, StatManifolds = 8, StatPoints = 9, StatNonFinite = 10, Stride = 16;
+    private const int FloatMaxLinear = 0, FloatMaxAngular = 1, FloatDeepest = 2;
+    private int[] workerInts = new int[Stride];
+    private float[] workerFloats = new float[Stride];
+
+    // Colours of this tick: colorPairs[colorStart[c] .. colorStart[c + 1]) are the pairs of colour c in
+    // key order; colour MaxColors is the overflow. colorBits: one bit per body and colour.
+    private int[] pairColor = new int[256];
+    private int[] colorPairs = new int[256];
+    private readonly int[] colorStart = new int[MaxColors + 2];
+    private ulong[] colorBits = new ulong[MaxColors];
+    private int colorUsed;
+
+    // Broad-phase candidates found by each worker (the order of the lists does not matter: they are sorted by key).
+    private SoftCandidateList[] workerCandidates = [new()];
+
+    private static int Blocks(int count, int size) => count <= 0 ? 0 : (count - 1) / size + 1;
+
+    private int Claim() => Interlocked.Increment(ref claim) - 1;
+
+    // True for exactly one worker in the stage (the stage is then one block).
+    private bool ClaimSingle() => Interlocked.Increment(ref claim) == 1;
+
+    // Waits until every worker reached it; the last one resets the block counter.
+    private void Barrier(ref int phase)
+    {
+        int p = phase;
+        phase = p + 1;
+        if (workers == 1) { claim = 0; return; }
+        if (Interlocked.Increment(ref barrierArrived) == workers)
+        {
+            barrierArrived = 0;
+            claim = 0;
+            Volatile.Write(ref barrierPhase, p + 1);
+            return;
+        }
+        var spin = new SpinWait();
+        while (Volatile.Read(ref barrierPhase) == p)
+        {
+            if (abortTick) throw new WorkerAbort();
+            spin.SpinOnce(-1);
+        }
+    }
+
+    private sealed class WorkerAbort : Exception;
+
+    private void RunTick()
+    {
+        var scheduler = Scheduler;
+        workers = scheduler is null ? 1 : Math2.Max(1, scheduler.WorkerCount);
+        if (workerInts.Length < workers * Stride) { workerInts = new int[workers * Stride]; workerFloats = new float[workers * Stride]; }
+        if (workerCandidates.Length < workers)
+        {
+            int old = workerCandidates.Length;
+            Array.Resize(ref workerCandidates, workers);
+            for (int i = old; i < workers; i++) workerCandidates[i] = new SoftCandidateList();
+        }
+        claim = 0; barrierArrived = 0; barrierPhase = 0; abortTick = false; workerFailure = null;
+        if (workers == 1) { TickProgram(0); return; }
+        if (graph is null || !ReferenceEquals(graphScheduler, scheduler))
+        {
+            // Built once per scheduler: Schedule copies the graph, the callbacks stay.
+            var g = new JobGraph();
+            for (int i = 0; i < workers; i++)
+            {
+                int index = i;
+                g.Add(() => WorkerEntry(index));
+            }
+            graph = g;
+            graphScheduler = scheduler;
+        }
+        scheduler!.Schedule(graph).Complete();
+        if (workerFailure is { } failure) ExceptionDispatchInfo.Throw(failure);
+    }
+
+    private void WorkerEntry(int w)
+    {
+        try { TickProgram(w); }
+        catch (WorkerAbort) { }
+        catch (Exception e)
+        {
+            Interlocked.CompareExchange(ref workerFailure, e, null);
+            abortTick = true;
+        }
+    }
+
+    private void ClearWorkerStats(int w)
+    {
+        Array.Clear(workerInts, w * Stride, Stride);
+        Array.Clear(workerFloats, w * Stride, Stride);
+    }
+
+    private void AddStat(int w, int stat, int value) => workerInts[w * Stride + stat] += value;
+    private void SetStat(int w, int stat, int value) => workerInts[w * Stride + stat] = value;
+    private void MaxFloatStat(int w, int stat, float value)
+    {
+        ref float slot = ref workerFloats[w * Stride + stat];
+        slot = SoftMath.Max(slot, value);
+    }
+    private void MinFloatStat(int w, int stat, float value)
+    {
+        ref float slot = ref workerFloats[w * Stride + stat];
+        slot = SoftMath.Min(slot, value);
+    }
+
+    private int SumStat(int stat)
+    {
+        int total = 0;
+        for (int w = 0; w < workers; w++) total += workerInts[w * Stride + stat];
+        return total;
+    }
+
+    private float MaxStat(int stat)
+    {
+        float m = 0f;
+        for (int w = 0; w < workers; w++) m = SoftMath.Max(m, workerFloats[w * Stride + stat]);
+        return m;
+    }
+
+    private float MinStat(int stat)
+    {
+        float m = 0f;
+        for (int w = 0; w < workers; w++) m = SoftMath.Min(m, workerFloats[w * Stride + stat]);
+        return m;
+    }
+
+    // Colours (spec §11.1): the pairs that can be solved this tick (no sleeping body; at least one
+    // awake body: carried pairs are never solved) in key order, each into the first colour none of
+    // whose dynamic bodies it shares. Static bodies and planes take no colour bit. A pair with no
+    // points after the narrow phase goes to the overflow (the mid-tick refresh may give it points).
+    private void ColorPairs(SoftBodyColumns b, int n, int pairs)
+    {
+        int words = (n >> 6) + 1;
+        if (colorBits.Length < MaxColors * words) colorBits = new ulong[MaxColors * words * 2];
+        Array.Clear(colorBits, 0, MaxColors * words);
+        Span<int> counts = stackalloc int[MaxColors + 1];
+        counts.Clear();
+        byte[] asleep = b.Asleep, frozen = scratch.Frozen;
+        int used = 0;
+        for (int k = 0; k < pairs; k++)
+        {
+            int slot = candidateSort[k];
+            int ia = candidateA[slot], ib = candidateB[slot];
+            if (asleep[ia] != 0 || asleep[ib] != 0 || (frozen[ia] != 0 && frozen[ib] != 0)) { pairColor[k] = -1; continue; }
+            if (pairActive[k] == 0) { pairColor[k] = MaxColors; counts[MaxColors]++; continue; }   // no points yet: overflow
+            bool dynA = frozen[ia] == 0, dynB = frozen[ib] == 0;
+            int wa = ia >> 6, wb = ib >> 6;
+            ulong ma = 1UL << (ia & 63), mb = 1UL << (ib & 63);
+            int color = MaxColors;
+            for (int c = 0; c < MaxColors; c++)
+            {
+                int row = c * words;
+                if ((dynA && (colorBits[row + wa] & ma) != 0) || (dynB && (colorBits[row + wb] & mb) != 0)) continue;
+                if (dynA) colorBits[row + wa] |= ma;
+                if (dynB) colorBits[row + wb] |= mb;
+                color = c;
+                break;
+            }
+            pairColor[k] = color;
+            counts[color]++;
+            if (color < MaxColors && color + 1 > used) used = color + 1;
+        }
+        // Small colours join the overflow; the others keep their order, renumbered from 0. (A rule of the counts only, so
+        // the same for every worker count.)
+        Span<int> remap = stackalloc int[MaxColors + 1];
+        int kept = 0;
+        for (int c = 0; c < used; c++)
+        {
+            if (counts[c] >= MinColorPairs) { remap[c] = kept; counts[kept++] = counts[c]; }
+            else { remap[c] = MaxColors; counts[MaxColors] += counts[c]; }
+        }
+        for (int c = kept; c < MaxColors; c++) counts[c] = 0;
+        remap[MaxColors] = MaxColors;
+        if (kept != used)
+            for (int k = 0; k < pairs; k++) if (pairColor[k] >= 0) pairColor[k] = remap[pairColor[k]];
+        used = kept;
+        int start = 0;
+        for (int c = 0; c <= MaxColors; c++) { colorStart[c] = start; start += counts[c]; }
+        colorStart[MaxColors + 1] = start;
+        // Colours above the used ones are empty: their start is the overflow's start.
+        Span<int> fill = stackalloc int[MaxColors + 1];
+        for (int c = 0; c <= MaxColors; c++) fill[c] = colorStart[c];
+        for (int k = 0; k < pairs; k++)
+        {
+            int c = pairColor[k];
+            if (c >= 0) colorPairs[fill[c]++] = k;
+        }
+        colorUsed = used;
+    }
+}
+
+internal sealed class SoftCandidateList
+{
+    internal ulong[] Keys = new ulong[256];
+    internal int[] A = new int[256], B = new int[256], Plane = new int[256];
+    internal int Count;
+
+    internal void Add(ulong key, int a, int b, int plane)
+    {
+        if (Count == Keys.Length)
+        {
+            int capacity = Count * 2;
+            Array.Resize(ref Keys, capacity); Array.Resize(ref A, capacity); Array.Resize(ref B, capacity); Array.Resize(ref Plane, capacity);
+        }
+        Keys[Count] = key; A[Count] = a; B[Count] = b; Plane[Count] = plane;
+        Count++;
+    }
+}

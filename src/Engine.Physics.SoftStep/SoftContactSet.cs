@@ -40,6 +40,25 @@ internal sealed class SoftContactSet
         Array.Copy(source.Points, Points, Count * 4);
     }
 
+    // Removes the pairs with a side among the sorted ids[0..count).
+    internal void RemoveIds(uint[] ids, int count)
+    {
+        int w = 0;
+        for (int r = 0; r < Count; r++)
+        {
+            ulong k = Keys[r];
+            if (Array.BinarySearch(ids, 0, count, (uint)(k >> 32)) >= 0 || Array.BinarySearch(ids, 0, count, (uint)k) >= 0) continue;
+            if (w != r)
+            {
+                Keys[w] = k;
+                PointCount[w] = PointCount[r];
+                Array.Copy(Points, r * 4, Points, w * 4, 4);
+            }
+            w++;
+        }
+        Count = w;
+    }
+
     /// <summary>Drops every pair that names <paramref name="id"/> (body removal), keeping the order.</summary>
     internal void RemoveId(uint id)
     {

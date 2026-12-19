@@ -14,7 +14,7 @@ namespace Engine.Physics.SoftStep;
 public static class SoftSave
 {
     /// <summary>Contract of this solver's numbers and order (changes when the results may change).</summary>
-    public const string ContractId = "engine.physics.softstep/v1 s3 float32 2026-12-19";
+    public const string ContractId = "engine.physics.softstep/v1 s4 float32 2026-12-19";
     /// <summary>First eight bytes of a SoftStep save.</summary>
     public static ReadOnlySpan<byte> Magic => "PHYSOFT1"u8;
     /// <summary>First eight bytes of a RigidDynamicsWorld save (rejected with SOFT_SAVE_OLD_SOLVER).</summary>
