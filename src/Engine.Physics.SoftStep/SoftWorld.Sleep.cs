@@ -52,7 +52,7 @@ public sealed partial class SoftWorld
     /// <summary>Sets the linear and angular velocity now and wakes the body's island.</summary>
     public void SetVelocity(uint id, SoftVelocity velocity)
     {
-        int i = Dynamic(id);
+        int i = Movable(id);
         if (!velocity.Linear.IsFinite() || !velocity.Angular.IsFinite()) throw new SoftPhysicsException("SOFT_INPUT_NOT_FINITE", $"body {id}: velocity must be finite.");
         CheckSpeed(id, velocity.Linear, velocity.Angular);
         WakeIndex(i);
@@ -119,6 +119,11 @@ public sealed partial class SoftWorld
     {
         for (int i = 0; i < b.Count; i++)
             if ((b.Static[i] | b.Asleep[i]) == 0) return true;
+        // J24: a moving kinematic body (it can wake sleeping ones)
+        var f = b.F;
+        for (int i = 0; i < b.Count; i++)
+            if (b.Static[i] == 2 && (f[SoftBodyColumns.Vx][i] != 0f || f[SoftBodyColumns.Vy][i] != 0f || f[SoftBodyColumns.Vz][i] != 0f
+                || f[SoftBodyColumns.Wx][i] != 0f || f[SoftBodyColumns.Wy][i] != 0f || f[SoftBodyColumns.Wz][i] != 0f)) return true;
         return false;
     }
 

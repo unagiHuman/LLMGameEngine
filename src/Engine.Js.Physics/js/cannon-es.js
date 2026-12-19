@@ -825,7 +825,6 @@ export class World extends EventTarget {
   _classOf(b) { const m = (b.shapes[0] && b.shapes[0].material) || b.material; return this._classes.get(m) ?? 0; }
 
   _check(b) {
-    if (b.type === Body.KINEMATIC) unsupported('KINEMATIC', 'Body.KINEMATIC: SoftStep has dynamic and static bodies');
     if (b.isTrigger) unsupported('TRIGGER', 'isTrigger: SoftStep has no trigger bodies');
     if (!b.collisionResponse) unsupported('COLLISION_RESPONSE', 'collisionResponse = false: SoftStep bodies always respond');
     if (b.collisionFilterGroup !== 1 || b.collisionFilterMask !== -1)
@@ -845,7 +844,7 @@ export class World extends EventTarget {
     const io = this._buffers().io, s = b.shapes[0], st = b.type === Body.STATIC;
     const q = unitQ(b.quaternion);
     io[0] = s instanceof Sphere ? 1 : s instanceof Plane ? 2 : 0;
-    io[1] = st ? 1 : 0;
+    io[1] = st ? 1 : b.type === Body.KINEMATIC ? 2 : 0;
     io[2] = b.fixedRotation || (b.angularFactor.x === 0 && b.angularFactor.y === 0 && b.angularFactor.z === 0) ? 1 : 0;
     if (s instanceof Sphere) { io[3] = s.radius; io[4] = 0; io[5] = 0; } else if (s instanceof Box) { io[3] = s.halfExtents.x; io[4] = s.halfExtents.y; io[5] = s.halfExtents.z; }
     io[6] = b.mass; b._class = io[7] = this._classOf(b);
@@ -924,6 +923,7 @@ export class World extends EventTarget {
         this._command(2, b._slot, v.x, v.y, v.z, w.x, w.y, w.z);
         this._resync.push(b);
       }
+      if (b.type !== Body.DYNAMIC) continue;   // kinematic: pose and velocity only (no forces, damping or sleep)
       const f = b.force, t = b.torque;
       if (f.x !== 0 || f.y !== 0 || f.z !== 0 || t.x !== 0 || t.y !== 0 || t.z !== 0) this._command(3, b._slot, f.x, f.y, f.z, t.x, t.y, t.z);
       if (b.linearDamping !== sent.ld || b.angularDamping !== sent.ad) {
@@ -962,7 +962,7 @@ export class World extends EventTarget {
     let active = false;
     for (let i = 0; i < this.bodies.length; i++) {
       const b = this.bodies[i];
-      if (b.type !== Body.DYNAMIC) continue;
+      if (b.type === Body.STATIC) continue;
       const o = b._slot * STRIDE, asleep = st[o + 13] !== 0;
       if (asleep && b.sleepState === Body.SLEEPING) continue;   // unchanged
       b.previousPosition.x = pv[o]; b.previousPosition.y = pv[o + 1]; b.previousPosition.z = pv[o + 2];
@@ -1048,7 +1048,7 @@ export class World extends EventTarget {
         const u = unitQ(q);
         if (b.shapes[0] instanceof Plane) { this._reAdd(b); continue; }
         this._commands = 0;
-        this._command(b.type === Body.DYNAMIC ? 1 : 7, b._slot, p.x, p.y, p.z, u[0], u[1], u[2], u[3]);
+        this._command(b.type === Body.STATIC ? 7 : 1, b._slot, p.x, p.y, p.z, u[0], u[1], u[2], u[3]);
         this._n.apply(1);
         this._commands = 0;
         this._read(b, this._buffers().state, o);

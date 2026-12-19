@@ -41,6 +41,12 @@ public readonly record struct SoftBodyDefinition(
     /// 0 (default) is class 0. Without a table it changes nothing. Not saved.</summary>
     public byte MaterialClass { get; init; }
 
+    /// <summary>J24: a kinematic body: infinite mass, moved only by its own velocity (no gravity, forces or contact
+    /// responses; <see cref="SoftWorld.SetVelocity"/> and <see cref="SoftWorld.SetPose"/> change it), never asleep, and
+    /// pushes dynamic bodies it touches. It makes no contacts with static or other kinematic bodies or planes. A
+    /// kinematic body at rest is treated as static for that tick. <see cref="Mass"/> is ignored; not with IsStatic.</summary>
+    public bool IsKinematic { get; init; }
+
     /// <summary>Dynamic box.</summary>
     public static SoftBodyDefinition Box(uint id, SoftVector3 halfExtents, float mass, SoftMaterial material) =>
         new(id, SoftShapeKind.Box, halfExtents, mass, material);

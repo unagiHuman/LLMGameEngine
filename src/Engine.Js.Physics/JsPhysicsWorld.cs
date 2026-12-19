@@ -27,7 +27,7 @@ internal sealed class JsPhysicsWorld
     private readonly SoftWorld world;
     private int capacity;
     private float[] state = [], prev = [];
-    private byte[] slotKind = [];            // 0 free, 1 dynamic, 2 static body, 3 plane
+    private byte[] slotKind = [];            // 0 free, 1 dynamic, 2 static body, 3 plane, 4 kinematic body
     private SoftBodyDefinition[] definitions = [];
     private float[] slotLinear = [], slotAngular = [];
     private int[] denseSlot = new int[16];   // slot of each dense index (SoftWorld insertion order, compacted on removal)
@@ -123,7 +123,7 @@ internal sealed class JsPhysicsWorld
     private static SoftQuaternion Q(double[] a, int i) => new((float)a[i], (float)a[i + 1], (float)a[i + 2], (float)a[i + 3]);
 
     /// <summary>
-    /// Adds a body or plane from io: [0] shape (0 box, 1 sphere, 2 plane), [1] static, [2] fixed rotation, [3..5] half
+    /// Adds a body or plane from io: [0] shape (0 box, 1 sphere, 2 plane), [1] 0 dynamic, 1 static, 2 kinematic, [2] fixed rotation, [3..5] half
     /// extents (sphere: radius in [3]), [6] mass, [7] material class, [8..10] position, [11..14] quaternion,
     /// [15..17] velocity, [18..20] angular velocity, [21] linear and [22] angular velocity factor per tick (damping).
     /// Returns the slot.
@@ -131,7 +131,7 @@ internal sealed class JsPhysicsWorld
     public int Add()
     {
         int shape = (int)io[0];
-        bool isStatic = io[1] != 0;
+        bool isStatic = io[1] == 1, kinematic = io[1] == 2;
         int slot = free.Count > 0 ? PopLowestFree() : highSlot++;
         Grow(slot + 1);
         uint id = (uint)slot + 1;
@@ -149,11 +149,11 @@ internal sealed class JsPhysicsWorld
             else
             {
                 var d = new SoftBodyDefinition(id, shape == 1 ? SoftShapeKind.Sphere : SoftShapeKind.Box,
-                    shape == 1 ? new((float)io[3], 0f, 0f) : V(io, 3), isStatic ? 0f : (float)io[6], SoftMaterial.Default, isStatic)
-                { FixedRotation = io[2] != 0, MaterialClass = material };
+                    shape == 1 ? new((float)io[3], 0f, 0f) : V(io, 3), isStatic || kinematic ? 0f : (float)io[6], SoftMaterial.Default, isStatic)
+                { FixedRotation = io[2] != 0, MaterialClass = material, IsKinematic = kinematic };
                 world.AddBody(d, new SoftBodyState(p, q, isStatic ? default : V(io, 15), isStatic ? default : V(io, 18)));
                 definitions[slot] = d;
-                slotKind[slot] = isStatic ? (byte)2 : (byte)1;
+                slotKind[slot] = isStatic ? (byte)2 : kinematic ? (byte)4 : (byte)1;
                 if (denseCount == denseSlot.Length) GrowDense(denseCount * 2);
                 denseSlot[denseCount++] = slot;
                 slotLinear[slot] = (float)io[21]; slotAngular[slot] = (float)io[22];
@@ -330,7 +330,7 @@ internal sealed class JsPhysicsWorld
         for (int i = 0; i < denseCount; i++)
         {
             int s = denseSlot[i];
-            if (slotKind[s] != 1) continue;
+            if (slotKind[s] != 1 && slotKind[s] != 4) continue;
             bool asleep = denseAsleep[i] != 0;
             int o = s * Stride;
             if (asleep && st[o + 13] != 0f) continue;   // asleep before and after: unchanged
@@ -384,7 +384,7 @@ internal sealed class JsPhysicsWorld
 
     private SoftVector3 PointVelocity(int slot, SoftVector3 point)
     {
-        if (slotKind[slot] != 1) return default;
+        if (slotKind[slot] != 1 && slotKind[slot] != 4) return default;
         var s = prev;
         int o = slot * Stride;
         SoftVector3 c = new(s[o], s[o + 1], s[o + 2]), v = new(s[o + 7], s[o + 8], s[o + 9]), w = new(s[o + 10], s[o + 11], s[o + 12]);

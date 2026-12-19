@@ -54,10 +54,11 @@ public sealed partial class SoftWorld
     /// <summary>Whether a pair table is set.</summary>
     public bool HasPairMaterials => pairFriction is not null;
 
-    /// <summary>Moves a dynamic body to a pose now (a teleport: the velocity stays) and wakes its island.</summary>
+    /// <summary>Moves a dynamic or kinematic body to a pose now (a teleport: the velocity stays) and wakes its island
+    /// (for a kinematic body: the sleeping islands its box reaches before and after).</summary>
     public void SetPose(uint id, SoftPose pose)
     {
-        int i = Dynamic(id);
+        int i = Movable(id);
         if (!pose.Position.IsFinite() || !pose.Rotation.IsFinite()) throw new SoftPhysicsException("SOFT_INPUT_NOT_FINITE", $"body {id}: pose must be finite.");
         float q2 = pose.Rotation.LengthSquared();
         if (!(q2 > 0.998f && q2 < 1.002f))
@@ -68,6 +69,10 @@ public sealed partial class SoftWorld
         WakeIndex(i);
         var b = bodies;
         var f = b.F;
+        bool kinematic = b.Static[i] == 2 && settings.SleepEnabled;
+        if (kinematic)
+            WakeOverlapping(new(f[SoftBodyColumns.FatMinX][i], f[SoftBodyColumns.FatMinY][i], f[SoftBodyColumns.FatMinZ][i]),
+                new(f[SoftBodyColumns.FatMaxX][i], f[SoftBodyColumns.FatMaxY][i], f[SoftBodyColumns.FatMaxZ][i]), i);
         SoftQuaternion q = pose.Rotation.Normalize();
         f[SoftBodyColumns.Px][i] = pose.Position.X; f[SoftBodyColumns.Py][i] = pose.Position.Y; f[SoftBodyColumns.Pz][i] = pose.Position.Z;
         f[SoftBodyColumns.Qx][i] = q.X; f[SoftBodyColumns.Qy][i] = q.Y; f[SoftBodyColumns.Qz][i] = q.Z; f[SoftBodyColumns.Qw][i] = q.W;
@@ -75,6 +80,7 @@ public sealed partial class SoftWorld
         float m = settings.AabbMargin;
         f[SoftBodyColumns.FatMinX][i] = lo.X - m; f[SoftBodyColumns.FatMinY][i] = lo.Y - m; f[SoftBodyColumns.FatMinZ][i] = lo.Z - m;
         f[SoftBodyColumns.FatMaxX][i] = hi.X + m; f[SoftBodyColumns.FatMaxY][i] = hi.Y + m; f[SoftBodyColumns.FatMaxZ][i] = hi.Z + m;
+        if (kinematic) WakeOverlapping(lo - new SoftVector3(m, m, m), hi + new SoftVector3(m, m, m), i);
         // The broad-phase order (fat min x, id) is restored by the insertion sort of the next Step.
     }
 

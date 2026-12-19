@@ -144,7 +144,9 @@ public sealed partial class SoftWorld
         if (sphere ? !(h.X >= 0.01f && h.X <= 100f && h.Y == 0f && h.Z == 0f)
                    : !(h.X >= 0.005f && h.Y >= 0.005f && h.Z >= 0.005f && h.X <= 100f && h.Y <= 100f && h.Z <= 100f))
             throw new SoftPhysicsException("SOFT_SHAPE_RANGE", $"body {id}: box half extents must be 0.005..100 m, sphere radius 0.01..100 m (HalfExtents.Y and Z zero).");
-        if (!definition.IsStatic && !(definition.Mass >= 0.001f && definition.Mass <= 1e6f))
+        if (definition.IsStatic && definition.IsKinematic)
+            throw new SoftPhysicsException("SOFT_INPUT_RANGE", $"body {id}: a body is static or kinematic, not both.");
+        if (!definition.IsStatic && !definition.IsKinematic && !(definition.Mass >= 0.001f && definition.Mass <= 1e6f))
             throw new SoftPhysicsException("SOFT_MASS_RANGE", $"body {id}: mass must be 0.001..1e6 kg.");
         ValidateMaterial(id, definition.Material);
         if (definition.MaterialClass >= PairClasses) throw new SoftPhysicsException("SOFT_MATERIAL_RANGE", $"body {id}: material class must be 0..{PairClasses - 1}.");
@@ -169,16 +171,17 @@ public sealed partial class SoftWorld
         b.Count++;
         b.Id[i] = id;
         b.Kind[i] = (byte)definition.Shape;
-        b.Static[i] = definition.IsStatic ? (byte)1 : (byte)0;
+        b.Static[i] = definition.IsStatic ? (byte)1 : definition.IsKinematic ? (byte)2 : (byte)0;   // 2: kinematic
         b.Asleep[i] = 0; b.Quiet[i] = 0; b.Island[i] = 0;
         b.Material[i] = definition.MaterialClass;
         var f = b.F;
         f[SoftBodyColumns.HalfX][i] = h.X; f[SoftBodyColumns.HalfY][i] = h.Y; f[SoftBodyColumns.HalfZ][i] = h.Z;
-        float mass = definition.IsStatic ? 0f : definition.Mass;
+        bool solid = definition.IsStatic || definition.IsKinematic;
+        float mass = solid ? 0f : definition.Mass;
         f[SoftBodyColumns.Mass][i] = mass;
-        f[SoftBodyColumns.InvMass][i] = definition.IsStatic ? 0f : 1f / mass;
+        f[SoftBodyColumns.InvMass][i] = solid ? 0f : 1f / mass;
         SoftVector3 inertia;
-        if (definition.IsStatic || definition.FixedRotation) inertia = default;
+        if (solid || definition.FixedRotation) inertia = default;
         else if (sphere)
         {
             float k = 0.4f * mass * h.X * h.X;
@@ -210,7 +213,7 @@ public sealed partial class SoftWorld
         EnsureOrderCapacity(b.Count);
         order[b.Count - 1] = i;
         // A new static body wakes the sleeping islands its box reaches (spec §10.1).
-        if (definition.IsStatic && settings.SleepEnabled)
+        if (solid && settings.SleepEnabled)
             WakeOverlapping(new(f[SoftBodyColumns.FatMinX][i], f[SoftBodyColumns.FatMinY][i], f[SoftBodyColumns.FatMinZ][i]),
                 new(f[SoftBodyColumns.FatMaxX][i], f[SoftBodyColumns.FatMaxY][i], f[SoftBodyColumns.FatMaxZ][i]), i);
     }
@@ -273,6 +276,22 @@ public sealed partial class SoftWorld
         if (i < 0) throw new SoftPhysicsException("SOFT_BODY_UNKNOWN", $"body id {id} does not exist.");
         if (bodies.Static[i] != 0) throw new SoftPhysicsException("SOFT_BODY_STATIC", $"body {id} is static.");
         return i;
+    }
+
+    // A dynamic or kinematic body (J24: pose and velocity changes).
+    private int Movable(uint id)
+    {
+        int i = Find(id);
+        if (i < 0) throw new SoftPhysicsException("SOFT_BODY_UNKNOWN", $"body id {id} does not exist.");
+        if (bodies.Static[i] == 1) throw new SoftPhysicsException("SOFT_BODY_STATIC", $"body {id} is static.");
+        return i;
+    }
+
+    /// <summary>J24: true for a kinematic body (dense index).</summary>
+    public bool IsKinematicAt(int index)
+    {
+        if ((uint)index >= (uint)bodies.Count) throw new SoftPhysicsException("SOFT_BODY_UNKNOWN", $"index {index} is out of range.");
+        return bodies.Static[index] == 2;
     }
 
     private SoftVector3 Angular(int i) => new(bodies.F[SoftBodyColumns.Wx][i], bodies.F[SoftBodyColumns.Wy][i], bodies.F[SoftBodyColumns.Wz][i]);

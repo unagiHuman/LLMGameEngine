@@ -27,7 +27,7 @@
 ## 使える物
 
 - `World`：`gravity`（step の間に変えてよい）、`allowSleep`、`step(dt, timeSinceLastCalled, maxSubSteps)`（積算と補間 `interpolatedPosition`／`interpolatedQuaternion`）、`fixedStep(dt, maxSubSteps)`、`addBody`／`removeBody`（step の event の中でもよい）、`getBodyById`、`addContactMaterial`／`removeContactMaterial`／`getContactMaterial`、`defaultContactMaterial`、`raycastClosest`／`raycastAny`／`raycastAll`／`rayTest`、`clearForces`、`time`・`stepnumber`・`hasActiveBodies`、event `preStep`・`postStep`・`addBody`・`removeBody`・`beginContact`・`endContact`・`beginShapeContact`・`endShapeContact`。
-- `Body`：`mass`（0 で STATIC）、`type`（DYNAMIC・STATIC）、`position`・`quaternion`・`velocity`・`angularVelocity` の読み書き、`material`、`linearDamping`・`angularDamping`、`fixedRotation`（`angularFactor` (0,0,0) も同じ）、`allowSleep`・`sleepSpeedLimit`・`sleepTimeLimit`・`sleepState`・`wakeUp()`、`applyForce`・`applyLocalForce`・`applyTorque`・`applyImpulse`・`applyLocalImpulse`、`pointToWorldFrame` など座標の変換、`getVelocityAtWorldPoint`、`updateMassProperties`、`aabb`／`updateAABB`、`preStep`／`postStep`、event `collide`（`{body, contact}`、`contact.getImpactVelocityAlongNormal()`・`ni`・`ri`・`rj`）・`sleep`・`wakeup`。
+- `Body`：`mass`（0 で STATIC）、`type`（DYNAMIC・STATIC・KINEMATIC）、`position`・`quaternion`・`velocity`・`angularVelocity` の読み書き、`material`、`linearDamping`・`angularDamping`、`fixedRotation`（`angularFactor` (0,0,0) も同じ）、`allowSleep`・`sleepSpeedLimit`・`sleepTimeLimit`・`sleepState`・`wakeUp()`、`applyForce`・`applyLocalForce`・`applyTorque`・`applyImpulse`・`applyLocalImpulse`、`pointToWorldFrame` など座標の変換、`getVelocityAtWorldPoint`、`updateMassProperties`、`aabb`／`updateAABB`、`preStep`／`postStep`、event `collide`（`{body, contact}`、`contact.getImpactVelocityAlongNormal()`・`ni`・`ri`・`rj`）・`sleep`・`wakeup`。
 - 形：`Box(halfExtents)`（0.005〜100 m）、`Sphere(radius)`（0.01〜100 m）、`Plane`（静的な体だけ、local の +Z が法線）。
 - `Material`（`friction`・`restitution`、既定 −1）、`ContactMaterial`（`friction`・`restitution`）。組の値の決め方は cannon-es と同じ：両方の material に値（0 以上）があればその積、無ければ 2 つの `ContactMaterial`、それも無ければ `world.defaultContactMaterial`（friction 0.3、restitution 0）。値を後から変えてもよい（次の step から）。
 - 数学：`Vec3`、`Quaternion`（`setFromEuler` は 6 つの順、`toEuler` は YZX）、`Mat3`（最小限）、`AABB`。`Ray`／`RaycastResult`、`RAY_MODES`、`BODY_TYPES`、`BODY_SLEEP_STATES`、`SHAPE_TYPES`、`EventTarget`。
@@ -38,7 +38,6 @@
 
 | 名前 | 何 |
 |---|---|
-| `KINEMATIC` | `Body.KINEMATIC`（SoftStep は動的と静的だけ） |
 | `CYLINDER`・`CONVEX_POLYHEDRON`・`TRIMESH`・`HEIGHTFIELD`・`PARTICLE`・`SHAPE` | 箱・球・平面以外の形（constructor で止まる） |
 | `COMPOUND`・`SHAPE_OFFSET` | 1 つの体に 2 つ目の形、形の offset・向き |
 | `DYNAMIC_PLANE`・`NO_SHAPE` | 質量のある平面、形の無い体（step の時） |
@@ -71,7 +70,15 @@ SoftStep 自身の範囲外の値（大きすぎる箱、無限大など）は S
 12. **重力の変更は眠っている体を起こさない。**
 13. **friction は 0〜10、restitution は 0〜1 に丸める。**
 14. **`Quaternion.vmult` などの計算は float64 だが、step の後の値は float32**（上の数値の規則）。
-15. **本物の cannon-es との数値の比較は未実施**（手元に無く、download は承認が要るため）。上の違いは仕様から書いた物で、測った物ではない。
+15. **KINEMATIC の体は静的な体・他の KINEMATIC の体・平面と接触しない**（重なっても止まらないのは cannon-es と同じ。この組の `collide`・`beginContact` は出さない）。速度が 0 の tick は静的な体と同じに扱う（眠っている体を起こさない）。動き出すと、触れている眠った体を起こして押す。力・impulse・減衰・眠りは掛からない。KINEMATIC の `Plane` は `DYNAMIC_PLANE` で止まる。SoftStep の保存の版は変えていないので、KINEMATIC の体を含む保存は前の SoftStep では読めない（`SOFT_SAVE_INVALID`）。
+16. **本物の cannon-es との数値の比較は未実施**（手元に無く、download は承認が要るため）。上の違いは仕様から書いた物で、測った物ではない。
+
+## SoftStep に足した入口（J24）
+
+古い solver は変えていない。足した物は、使わない world では今までと同じ計算になる（S4 の 16 場面・E2 の hash が全 tick 同じ）。
+
+- `SetPairMaterials`（material の組の friction・restitution の表、64 class）、`SetPose`（瞬間移動）、`SetGravity`、`AddPlane`／`RemovePlane`（作った後の平面）、`ScaleVelocities`（減衰）、`CopyTouchingPairs`（触れている組）、`Raycast`、`SoftBodyDefinition.FixedRotation`・`MaterialClass`。表のある world は保存しない（`SOFT_SAVE_PAIR_MATERIALS`）。
+- `SoftBodyDefinition.IsKinematic`：質量は無限、自分の速度だけで動く（重力・力・接触の反作用なし）、眠らない。`SetVelocity`・`SetPose` で動かす。動く tick は動的な体を押し、触れている眠った島を起こす。静的な体・他の kinematic の体・平面とは接触しない。速度 0 の tick は静的な体と同じに扱う。内部では `Static` の列の値 2 で、tick の中の `Kin` の印（動いている kinematic）が、姿勢の積分・箱の更新・眠った体との組の 3 か所だけで静的な体との違いになる。
 
 ## 確かめた事
 
