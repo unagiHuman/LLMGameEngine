@@ -11,6 +11,11 @@ public sealed record GameWindowOptions(string Title = "LLMGameEngine", int Width
     public bool Resizable { get; init; } = true;
     /// <summary>Allow a render host to validate the client extent against its graphics device.</summary>
     public bool DeviceSizedClient { get; init; }
+    /// <summary>J10, Windows: make the process per-monitor DPI aware (as the macOS window always is). Width and Height are
+    /// then in 96-DPI units, the client is that size times the display's scale in device pixels, <see cref="GameWindow.PixelScale"/>
+    /// is the scale, and the window follows a move to a display with another scale. Off by default: the process is then DPI
+    /// unaware and Windows stretches the window's image on a scaled display.</summary>
+    public bool PerMonitorDpi { get; init; }
 }
 
 /// <summary>One owner-thread Win32 window and focused input adapter. Rendering and game update remain caller-owned.</summary>
@@ -76,11 +81,23 @@ public sealed unsafe partial class GameWindow : IDisposable
             if (WindowNative.Register(ref value) == 0) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(), "WINDOW_REGISTER");
         }
         uint style = options.Resizable ? 0x00cf0000u : 0x00ca0000u;
-        var rect = new WindowNative.Rect { Right = options.Width, Bottom = options.Height }; WindowNative.Adjust(ref rect, style, 0, 0);
+        uint dpi = options.PerMonitorDpi ? EnterPerMonitorDpi() : 0;
+        perMonitorDpi = dpi != 0;
+        var rect = new WindowNative.Rect { Right = perMonitorDpi ? Scaled(options.Width, dpi) : options.Width, Bottom = perMonitorDpi ? Scaled(options.Height, dpi) : options.Height };
+        if (perMonitorDpi) DpiNative.AdjustWindowRectExForDpi(ref rect, style, 0, 0, dpi); else WindowNative.Adjust(ref rect, style, 0, 0);
         window = WindowNative.Create(0, className, options.Title, style, unchecked((int)0x80000000), unchecked((int)0x80000000),
             rect.Right - rect.Left, rect.Bottom - rect.Top, 0, 0, instance, 0);
         if (window == 0) { WindowNative.Unregister(className, instance); throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(), "WINDOW_CREATE"); }
-        windows.TryAdd(window, this); UpdateSize();
+        windows.TryAdd(window, this);
+        if (perMonitorDpi && DpiNative.GetDpiForWindow(window) is var created and not 0 && created != dpi)
+        {   // created on a display with another scale than the system's: take that display's size
+            PixelScale = created / 96.0;
+            rect = new WindowNative.Rect { Right = Scaled(options.Width, created), Bottom = Scaled(options.Height, created) };
+            DpiNative.AdjustWindowRectExForDpi(ref rect, style, 0, 0, created);
+            DpiNative.SetWindowPos(window, 0, 0, 0, rect.Right - rect.Left, rect.Bottom - rect.Top, 0x0016);
+        }
+        else if (perMonitorDpi) PixelScale = dpi / 96.0;
+        UpdateSize();
         if (options.Visible) WindowNative.Show(window, 5);
     }
     public nint Handle { get { Own(); return window; } }
@@ -151,6 +168,7 @@ public sealed unsafe partial class GameWindow : IDisposable
         if (message == 2) { LoseFocus(); windows.TryRemove(window, out _); window = 0; return true; }
         if (message == 5) { UpdateSize(minimized: key == 1); if (pointerLocked && !replayInput) ClipToClient(); return false; }
         if (message == 3) { if (pointerLocked && !replayInput) ClipToClient(); return false; }
+        if (message == 0x2e0 && perMonitorDpi) { DpiChanged(key, parameter); return true; }
         if (message == 0x20 && pointerLocked && !replayInput && ((long)parameter & 0xffff) == 1) { LockNative.SetCursor(0); return true; }
         if (message == 0xff) { RawInput(parameter); return false; }
         if (message == 7) { focused = true; return false; }

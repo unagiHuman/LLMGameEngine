@@ -299,7 +299,7 @@ internal sealed class JsGameHost : IDisposable
     private void CreateWindow(string title, int w, int h, bool visible)
     {
         window = new GameWindow(new InputActionMap([new InputActionBinding("unused", InputSource.Keyboard, "Escape")]),
-            new GameWindowOptions(title, w, h, visible) { Resizable = !args.Deterministic, DeviceSizedClient = true });
+            new GameWindowOptions(title, w, h, visible) { Resizable = !args.Deterministic, DeviceSizedClient = true, PerMonitorDpi = !args.Deterministic });
         hwnd = window.Handle;
         dpr = args.Deterministic ? 1 : WindowScale();
         sizeRevision = window.SizeRevision;
@@ -336,6 +336,7 @@ internal sealed class JsGameHost : IDisposable
         }
     }
 
+    // J10: the window is per-monitor DPI aware (GameWindowOptions.PerMonitorDpi), so the Windows DPI is the display's.
     private double WindowScale() => Math.Max(1, OperatingSystem.IsWindows() ? GetDpiForWindow(hwnd) / 96.0 : window.PixelScale);
 
     private static string TitleOf(string page)
@@ -652,7 +653,7 @@ internal sealed class JsGameHost : IDisposable
             if (window.SizeRevision != sizeRevision)
             {
                 sizeRevision = window.SizeRevision;
-                if (!OperatingSystem.IsWindows()) dpr = WindowScale(); // moved to a display with another scale
+                if (!args.Deterministic) dpr = WindowScale(); // moved to a display with another scale
                 present.Invoke(() => presenter.Resize((uint)window.Width, (uint)window.Height));
                 uiForce = true;
                 Guard(() => js.Resize(CssWidth, CssHeight, dpr));

@@ -28,7 +28,9 @@ game thread; its WebGL2 calls run on the engine's Vulkan device and draw the win
   uncaught exception, `console.error` or no draw; prints `JS_GAME_SELF_TEST PASS`) · `--stats out.json [--seconds 10]` ·
   `--present-path rendererdevice|dxgiflip`.
 - The window's client size is the engine output (`WindowOutputSize.FollowClient`); `innerWidth`/`innerHeight` are the
-  client size in CSS pixels and `devicePixelRatio` is the window's DPI / 96. The default present path is
+  client size in CSS pixels and `devicePixelRatio` is the window's DPI / 96 (the window is per-monitor DPI aware; its
+  requested size is CSS pixels, J10). `--capture`, `--self-test` and input replays keep `devicePixelRatio` 1 and the
+  requested size in pixels. The default present path is
   `DxgiFlip`: it keeps 60 Hz pacing when another window is in front, where `RendererDevice` stops waiting for vblank
   once the desktop composes the window. Without `--present-path`, a system that cannot create the DXGI path uses
   `RendererDevice` and says so (`JS_GAME_PRESENT_PATH_FALLBACK` on stderr, `presentPathFallback` in `--stats`); a path

@@ -22,11 +22,13 @@ public static partial class THREE
         private bool Held(string left, string right) => heldModifiers.Contains(left) || heldModifiers.Contains(right);
         public double innerWidth { get; private set; } = innerWidth;
         public double innerHeight { get; private set; } = innerHeight;
-        public double devicePixelRatio => 1;
+        /// <summary>Device pixels per CSS pixel: the display's scale when the host window is per-monitor DPI aware
+        /// (J10; a game-three product window), else 1 (captures, development sessions and older hosts).</summary>
+        public double devicePixelRatio { get; private set; } = 1;
         public Location location { get; internal set; }
 
-        internal void SetExtent(double width, double height)
-            => (innerWidth, innerHeight) = (width, height);
+        internal void SetExtent(double width, double height, double ratio = 1)
+            => (innerWidth, innerHeight, devicePixelRatio) = (width, height, ratio);
 
         public void Deconstruct(out double innerWidth, out double innerHeight)
             => (innerWidth, innerHeight) = (this.innerWidth, this.innerHeight);
@@ -167,7 +169,17 @@ public static partial class THREE
         private string? requestedView;
         private Window sceneWindow = new(1280, 720);
 
-        public WebGLRenderer() => lastCreatedRenderer = this;
+        // J10: set while CreateScene runs Create() for a host that follows the drawing buffer.
+        [ThreadStatic] private static bool hostWindowFollows;
+
+        public WebGLRenderer() { lastCreatedRenderer = this; FollowHostWindow(); }
+
+        private void FollowHostWindow()
+        {
+            if (!hostWindowFollows || currentWindow is not { } host) return;
+            hostFollowsDrawingBuffer = true;
+            sceneWindow = host;
+        }
         public WebGLRenderer(WebGLRendererParameters parameters)
         {
             Antialias = (parameters ?? throw new ArgumentNullException(nameof(parameters))).antialias;
@@ -181,6 +193,7 @@ public static partial class THREE
                     LegacyScreenFxaa || automatic == 1 ? 0 : automatic;
             }
             lastCreatedRenderer = this;
+            FollowHostWindow();
         }
 
         /// <summary>The screen request. Null denotes the parameterless constructor.</summary>
@@ -204,22 +217,74 @@ public static partial class THREE
 
         internal bool ImplicitFxaa => LegacyScreenFxaa && !HasComposer && MainSamples == 0 && Antialias != false;
 
-        public void setSize(double width, double height)
+        // J10: with a host that follows the drawing buffer (CreateScene with the host window), setSize and
+        // setPixelRatio have the Three.js meaning: the drawing buffer is floor(size × pixelRatio) and the host's output
+        // follows it; the canvas fills the window (the presenter scales the buffer into it). Before setSize the size is
+        // the window's CSS size (the desktop canvas fills the window; Three.js starts at 300 × 150).
+        private double pixelRatio = 1;
+        private (double Width, double Height)? canvasSize;
+        private bool hostFollowsDrawingBuffer;
+
+        public void setSize(double width, double height) => setSize(width, height, true);
+        /// <summary>updateStyle has no effect: the desktop canvas always fills the window.</summary>
+        public void setSize(double width, double height, bool updateStyle)
         {
+            if (hostFollowsDrawingBuffer)
+            {
+                if (!double.IsFinite(width) || !double.IsFinite(height) || width < 0 || height < 0)
+                    throw new Engine.Rendering.RenderContractException("THREE_WINDOW_SIZE", $"setSize({width}, {height}): finite sizes of 0 or more.");
+                canvasSize = (width, height);
+                viewportRect = null; // Three.js: setSize also sets the viewport to the whole canvas
+                return;
+            }
             if (Math.Floor(width) != viewport.innerWidth || Math.Floor(height) != viewport.innerHeight)
                 throw new Engine.Rendering.RenderContractException("THREE_WINDOW_SIZE",
-                    "The Windows host owns the backbuffer size. Use window.innerWidth and window.innerHeight.");
+                    "This host owns the backbuffer size (regenerate ThreeSceneRules.cs from the SDK for setSize with any size). Use window.innerWidth and window.innerHeight.");
         }
 
-        public double getPixelRatio() => 1;
-        /// <summary>The host window size in pixels (the same values as window.innerWidth/innerHeight).</summary>
+        public double getPixelRatio() => pixelRatio;
+        /// <summary>The canvas size in CSS pixels: the setSize values, else the window's (window.innerWidth/innerHeight).</summary>
         public Vector2 getSize(Vector2 target)
-            => (target ?? throw new ArgumentNullException(nameof(target))).set(viewport.innerWidth, viewport.innerHeight);
-        public Vector2 getDrawingBufferSize(Vector2 target) => getSize(target);
+        {
+            ArgumentNullException.ThrowIfNull(target);
+            if (!hostFollowsDrawingBuffer) return target.set(viewport.innerWidth, viewport.innerHeight);
+            var (w, h) = CanvasSize;
+            return target.set(Math.Floor(w), Math.Floor(h));
+        }
+        /// <summary>floor(size × pixelRatio), as Three.js. The host's output follows it from the next frame.</summary>
+        public Vector2 getDrawingBufferSize(Vector2 target)
+        {
+            ArgumentNullException.ThrowIfNull(target);
+            var (w, h) = DrawingBufferRequest;
+            return target.set(w, h);
+        }
         public void setPixelRatio(double ratio)
         {
+            if (hostFollowsDrawingBuffer)
+            {
+                if (!double.IsFinite(ratio) || ratio <= 0)
+                    throw ThreeContract.Unsupported($"WebGLRenderer.setPixelRatio({ratio})", "Use a finite ratio above 0, normally window.devicePixelRatio.");
+                pixelRatio = ratio;
+                viewportRect = null; // Three.js: setPixelRatio calls setSize, which sets the whole-canvas viewport
+                return;
+            }
             if (ratio != 1)
-                throw ThreeContract.Unsupported($"WebGLRenderer.setPixelRatio({ratio})", "The desktop window already reports physical pixels. Use ratio 1.");
+                throw ThreeContract.Unsupported($"WebGLRenderer.setPixelRatio({ratio})",
+                    "This host draws at the window's pixels (devicePixelRatio 1): use ratio 1, or regenerate ThreeSceneRules.cs from the SDK.");
+        }
+
+        private (double Width, double Height) CanvasSize => canvasSize ?? (sceneWindow.innerWidth, sceneWindow.innerHeight);
+
+        /// <summary>J10: the drawing buffer the scene asks for (floor(setSize × setPixelRatio)); the host's output follows it.
+        /// The viewport size itself until the host follows the drawing buffer.</summary>
+        public (int Width, int Height) DrawingBufferRequest
+        {
+            get
+            {
+                if (!hostFollowsDrawingBuffer) return viewport;
+                var (w, h) = CanvasSize;
+                return ((int)Math.Floor(w * pixelRatio), (int)Math.Floor(h * pixelRatio));
+            }
         }
 
         /// <summary>Deliver a focused desktop key event to this scene's window.</summary>
@@ -260,6 +325,10 @@ public static partial class THREE
         public static WebGLRenderer CreateScene<TScene>(ThreeAssetSnapshot? assets) where TScene : IScene
             => CreateScene<TScene>(assets, null);
 
+        /// <summary>J10: create a scene for a host that follows the drawing buffer (see the overload with a data budget).</summary>
+        public static WebGLRenderer CreateHostScene<TScene>(ThreeAssetSnapshot? assets, (double Width, double Height, double DevicePixelRatio)? hostWindow) where TScene : IScene
+            => CreateScene<TScene>(assets, null, CurrentDataBudget, hostWindow);
+
         /// <summary>Create an author scene with the host's initial requested view.</summary>
         public static WebGLRenderer CreateScene<TScene>(ThreeAssetSnapshot? assets, string? captureView) where TScene : IScene
             => CreateScene<TScene>(assets, captureView, CurrentDataBudget);
@@ -267,6 +336,12 @@ public static partial class THREE
         /// <summary>Create a scene with the texture declaration policy recorded by the game Cook.</summary>
         public static WebGLRenderer CreateScene<TScene>(ThreeAssetSnapshot? assets, string? captureView,
             Engine.Rendering.RenderBudgetPolicy? dataBudget) where TScene : IScene
+            => CreateScene<TScene>(assets, captureView, dataBudget, null);
+
+        /// <summary>J10: create a scene for a host that follows the drawing buffer. <paramref name="hostWindow"/> is the window's
+        /// CSS size and devicePixelRatio, seen by Create(); setSize and setPixelRatio then take any value (see UpdateHostWindow).</summary>
+        public static WebGLRenderer CreateScene<TScene>(ThreeAssetSnapshot? assets, string? captureView,
+            Engine.Rendering.RenderBudgetPolicy? dataBudget, (double Width, double Height, double DevicePixelRatio)? hostWindow) where TScene : IScene
         {
 #if SHADER_DEVELOPMENT_WORKER
             if (preparedSetup is { } setup && setup.Scene == typeof(TScene) && assets is null &&
@@ -290,11 +365,16 @@ public static partial class THREE
                 {
                     location = string.IsNullOrEmpty(captureView) ? default : new(captureView)
                 };
+                if (hostWindow is { } host) sceneWindow.SetExtent(host.Width, host.Height, host.DevicePixelRatio);
                 currentWindow = sceneWindow;
-                var renderer = TScene.Create();
+                hostWindowFollows = hostWindow is not null;
+                WebGLRenderer renderer;
+                try { renderer = TScene.Create(); }
+                finally { hostWindowFollows = false; }
                 renderer.createdResources = resources;
                 renderer.requestedView = captureView;
-                sceneWindow.SetExtent(renderer.viewport.innerWidth, renderer.viewport.innerHeight);
+                if (hostWindow is not null) renderer.sceneWindow = sceneWindow;
+                else sceneWindow.SetExtent(renderer.viewport.innerWidth, renderer.viewport.innerHeight);
                 renderer.sceneWindow = sceneWindow;
                 renderer.domElement.SceneWindow = sceneWindow;
                 return renderer;

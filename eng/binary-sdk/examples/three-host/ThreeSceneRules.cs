@@ -6,7 +6,7 @@ using Engine.Three;
 using THREE = Engine.Three.THREE;
 
 // Shared adapter for the generated game-skeleton's host types.
-public abstract class ThreeSceneRules<TScene> : IRetainedSceneRules, ISkeletonThreeAssets, ISkeletonPresentationInput where TScene : THREE.IScene
+public abstract class ThreeSceneRules<TScene> : IRetainedSceneRules, ISkeletonThreeAssets, ISkeletonPresentationInput, ISkeletonDevicePixels where TScene : THREE.IScene
 {
     public sealed class StateData { public long Tick { get; set; } }
     public StateData State { get; set; } = new();
@@ -18,7 +18,22 @@ public abstract class ThreeSceneRules<TScene> : IRetainedSceneRules, ISkeletonTh
     private ThreeAssetSnapshot? assets;
     private RenderDeviceCapabilities? device;
     private THREE.WebGLRenderer? createdRenderer;
-    private THREE.WebGLRenderer renderer => createdRenderer ??= THREE.WebGLRenderer.CreateScene<TScene>(assets);
+    private THREE.WebGLRenderer renderer => createdRenderer ??= THREE.WebGLRenderer.CreateHostScene<TScene>(assets, hostWindow);
+    // J10: the product window's CSS size and devicePixelRatio (null: captures and development sessions, which draw at the
+    // window's pixels with devicePixelRatio 1). setSize × setPixelRatio then decide the output size.
+    private (double Width, double Height, double DevicePixelRatio)? hostWindow;
+
+    public (int Width, int Height)? FollowWindowPixels(double cssWidth, double cssHeight, double devicePixelRatio)
+    {
+        hostWindow = (cssWidth, cssHeight, devicePixelRatio);
+        return createdRenderer is { FollowsHostWindow: true } r ? r.UpdateHostWindow(cssWidth, cssHeight, devicePixelRatio) : null;
+    }
+
+    private void SetDrawSize(SceneDraw draw)
+    {
+        if (renderer.FollowsHostWindow) renderer.SetDrawingBuffer(draw.Width, draw.Height);
+        else renderer.SetViewport(draw.Width, draw.Height);
+    }
     public string? ThreeDirectOutput => createdRenderer?.DirectOutput;
     public string? ThreeFrameRejection => createdRenderer?.frameRejection;
     private SceneDraw draw = null!;
@@ -75,16 +90,18 @@ public abstract class ThreeSceneRules<TScene> : IRetainedSceneRules, ISkeletonTh
             PointerButton.Secondary => THREE.MouseButton.Right,
             _ => THREE.MouseButton.Left
         };
-        surface.DispatchPointer(new(action, button, pointer.Position.X, pointer.Position.Y, pointer.SurfaceHeight));
+        // J10: the window reports device pixels; the page sees CSS pixels (clientX = device pixels / devicePixelRatio).
+        double scale = hostWindow?.DevicePixelRatio ?? 1;
+        surface.DispatchPointer(new(action, button, pointer.Position.X / scale, pointer.Position.Y / scale, pointer.SurfaceHeight / scale));
     }
 
     public void SetupScene(SceneDraw draw)
     {
         // Replay the same declaration as the shader cooker. The requested view belongs
         // to the first presented UpdateScene, even when starting at a nonzero tick.
-        createdRenderer ??= THREE.WebGLRenderer.CreateScene<TScene>(assets, null, draw.RenderBudget);
+        createdRenderer ??= THREE.WebGLRenderer.CreateScene<TScene>(assets, null, draw.RenderBudget, hostWindow);
         renderer.CapturePrograms();
-        renderer.SetViewport(draw.Width, draw.Height);
+        SetDrawSize(draw);
         draw.Camera = renderer.Setup(draw.Builder, draw.RenderBudget);
         draw.SceneLighting = renderer.SceneLighting;
         draw.Environment = renderer.SceneEnvironment;
@@ -96,7 +113,7 @@ public abstract class ThreeSceneRules<TScene> : IRetainedSceneRules, ISkeletonTh
         // Values go through SceneDraw's public setters: a development session compiles this file apart from SceneDraw.
         this.draw = draw;
         renderer.SetCaptureView(draw.CaptureView);
-        renderer.SetViewport(draw.Width, draw.Height);
+        SetDrawSize(draw);
         double milliseconds = State.Tick * (1000.0 / 64);
         uniform ??= SetUniform;
         draw.Camera = draw.Presentation is { } frames

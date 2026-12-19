@@ -18,7 +18,7 @@ public sealed unsafe partial class GameWindow
     private static nint macApplication, macDelegate;
 
     /// <summary>macOS: pixels per point of the display the window is on (2 on a Retina display; 1 for a hidden window).
-    /// 1 on Windows, where the window reports its DPI.</summary>
+    /// Windows: the display's DPI / 96 with <see cref="GameWindowOptions.PerMonitorDpi"/>, else 1 (a DPI unaware window).</summary>
     public double PixelScale { get; private set; } = 1;
 
     private void CreateMac(GameWindowOptions options)
