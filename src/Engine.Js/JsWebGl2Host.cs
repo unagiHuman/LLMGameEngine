@@ -28,6 +28,9 @@ public sealed class JsWebGl2Host : IDisposable
     private static NodeEmbeddingPlatform platform;
     private static string platformLibnode;
     private static readonly object platformLock = new();
+    /// <summary>Extra node / V8 command-line options for the process's one libnode platform (diagnostics, e.g. "--trace-opt",
+    /// "--trace-deopt"). Read when the first host is created; later changes are ignored.</summary>
+    public static string[] NodeArgs { get; set; } = [];
     private readonly int owner = Environment.CurrentManagedThreadId;
     private List<int[]> overflow = [];
     private int part = -1;
@@ -60,7 +63,7 @@ public sealed class JsWebGl2Host : IDisposable
         for (int i = 0; i < parts; i++) arenas[i] = new byte[1 << 20];
         lock (platformLock)
         {
-            if (platform is null) { platform = new NodeEmbeddingPlatform(new() { LibNodePath = libnodePath }); platformLibnode = Path.GetFullPath(libnodePath); }
+            if (platform is null) { platform = new NodeEmbeddingPlatform(NodeArgs is { Length: > 0 } ? new() { LibNodePath = libnodePath, Args = ["node", .. NodeArgs] } : new() { LibNodePath = libnodePath }); platformLibnode = Path.GetFullPath(libnodePath); }
             else if (!string.Equals(platformLibnode, Path.GetFullPath(libnodePath), StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("JS_LIBNODE_MISMATCH: libnode is already loaded from " + platformLibnode);
         }
