@@ -109,6 +109,10 @@ public sealed class JsGameContext
 /// waiting for vblank once DWM composes the window. Without the flag, a system that cannot create the DXGI path (no D3D11
 /// texture import) uses RendererDevice and says so on stderr and in --stats (presentPathFallback); an explicit path is
 /// never replaced. SeparateDevice cannot follow the window size and stops with GPU_PRESENT_OUTPUT_RESIZE_UNSUPPORTED.</item>
+/// <item><c>--present-overlap on|off</c>: J21, default on. A present thread owns the window, the renderer and the presenter;
+/// it pumps the window's messages, then records and presents frame N while the page writes frame N+1 (the frame interval is
+/// the larger of the two, not their sum). off: the page waits for each frame (the earlier order). --stats has presentOverlap
+/// and presentWaitMs (the page thread's wait for the previous frame).</item>
 /// <item>Power throttling: at start the game asks Windows not to slow its process for power saving (EcoQoS, the
 /// execution-speed power throttling that also places threads on efficiency cores), so its threads keep their speed when
 /// another window is in front. Only this process changes; no system setting. <c>--allow-power-throttling</c> leaves
