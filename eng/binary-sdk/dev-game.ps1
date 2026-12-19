@@ -140,7 +140,7 @@ if(-not $preparedAction -and [IO.File]::Exists($plainLock) -and -not (Get-Conten
 }
 if($manifest.templateId -ceq 'game-skeleton-v1'){
     if($AuthoringDirectory){throw 'GAME_DEV_RENDER_PLAN_FORMAT: skeleton author modules belong in AuthorShaders; an external render plan requires another host.'}
-    $verify=Join-Path $sdk 'invoke-verified-sdk.ps1'
+    $verifiedSdkScript=Join-Path $sdk 'invoke-verified-sdk.ps1'
     $hostScript=Join-Path $PSScriptRoot 'dev-skeleton.ps1'
     if($SdkRoot -or $DevToolsDirectory -or $DevTemplateDirectory){
         # Checkout integration can use a pinned SDK with an older verification wrapper.
@@ -153,7 +153,7 @@ if($manifest.templateId -ceq 'game-skeleton-v1'){
         if($DevToolsDirectory){$devArgs+=@('-DevToolsDirectory',$DevToolsDirectory)}
         if($DevTemplateDirectory){$devArgs+=@('-DevTemplateDirectory',$DevTemplateDirectory)}
         $scriptArgumentsJson=ConvertTo-Json -InputObject $devArgs -Compress
-        & $verify -Project $game -Script $hostScript -ScriptArgumentsJson $scriptArgumentsJson -Dotnet $Dotnet
+        & $verifiedSdkScript -Project $game -Script $hostScript -ScriptArgumentsJson $scriptArgumentsJson -Dotnet $Dotnet
     }else{
         $development=@{Project=$game;Dotnet=$Dotnet}
         if($preparedAction){$development.PreparedHostAction=$Command;$development.PreparedHostLifetime=$PreparedHostLifetime}
@@ -162,7 +162,7 @@ if($manifest.templateId -ceq 'game-skeleton-v1'){
         if($FixedView){$development.FixedView=$FixedView}
         if($ProductPacing){$development.ProductPacing=$true}
         if($PresentMode){$development.PresentMode=$PresentMode}
-        & $verify -Project $game -Script $hostScript -Dotnet $Dotnet -DevelopmentVerificationCache -DevelopmentArguments $development
+        & $verifiedSdkScript -Project $game -Script $hostScript -Dotnet $Dotnet -DevelopmentVerificationCache -DevelopmentArguments $development
     }
     exit $LASTEXITCODE
 }
