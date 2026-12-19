@@ -691,13 +691,24 @@ public sealed class SoftRigidSession
         [new(EcsPhysicsSession.ColliderIdField, EcsValue.FromInt64(id)), new(EcsPhysicsSession.ColliderKindField, EcsValue.FromInt64(1)),
          new(EcsPhysicsSession.KinematicField, EcsValue.FromBoolean(false))]);
 
-    private static EcsComponent PoseComponent(SoftVector3 p, SoftQuaternion q, SoftVector3 v) => new(EcsPhysicsSession.PoseComponentId,
-        [new(EcsPhysicsSession.PositionXField, EcsValue.FromInt64(Raw(p.X))), new(EcsPhysicsSession.PositionYField, EcsValue.FromInt64(Raw(p.Y))),
-         new(EcsPhysicsSession.PositionZField, EcsValue.FromInt64(Raw(p.Z))),
-         new(EcsPhysicsSession.OrientationXField, EcsValue.FromInt64(Raw(q.X))), new(EcsPhysicsSession.OrientationYField, EcsValue.FromInt64(Raw(q.Y))),
-         new(EcsPhysicsSession.OrientationZField, EcsValue.FromInt64(Raw(q.Z))), new(EcsPhysicsSession.OrientationWField, EcsValue.FromInt64(Raw(q.W))),
-         new(EcsPhysicsSession.VelocityXField, EcsValue.FromInt64(Raw(v.X))), new(EcsPhysicsSession.VelocityYField, EcsValue.FromInt64(Raw(v.Y))),
-         new(EcsPhysicsSession.VelocityZField, EcsValue.FromInt64(Raw(v.Z)))]);
+    // The constructor copies the fields (sorted) into its own array, so the input array is a per-thread scratch.
+    [ThreadStatic] private static EcsFieldValue[]? t_poseFields;
+
+    private static EcsComponent PoseComponent(SoftVector3 p, SoftQuaternion q, SoftVector3 v)
+    {
+        var f = t_poseFields ??= new EcsFieldValue[10];
+        f[0] = new(EcsPhysicsSession.PositionXField, EcsValue.FromInt64(Raw(p.X)));
+        f[1] = new(EcsPhysicsSession.PositionYField, EcsValue.FromInt64(Raw(p.Y)));
+        f[2] = new(EcsPhysicsSession.PositionZField, EcsValue.FromInt64(Raw(p.Z)));
+        f[3] = new(EcsPhysicsSession.OrientationXField, EcsValue.FromInt64(Raw(q.X)));
+        f[4] = new(EcsPhysicsSession.OrientationYField, EcsValue.FromInt64(Raw(q.Y)));
+        f[5] = new(EcsPhysicsSession.OrientationZField, EcsValue.FromInt64(Raw(q.Z)));
+        f[6] = new(EcsPhysicsSession.OrientationWField, EcsValue.FromInt64(Raw(q.W)));
+        f[7] = new(EcsPhysicsSession.VelocityXField, EcsValue.FromInt64(Raw(v.X)));
+        f[8] = new(EcsPhysicsSession.VelocityYField, EcsValue.FromInt64(Raw(v.Y)));
+        f[9] = new(EcsPhysicsSession.VelocityZField, EcsValue.FromInt64(Raw(v.Z)));
+        return new(EcsPhysicsSession.PoseComponentId, f);
+    }
 
     // Field order of EcsPhysicsSession.PoseSchema: position xyz, orientation xyzw, velocity xyz.
     private static void WriteRaw(Span<long> values, SoftVector3 p, SoftQuaternion q, SoftVector3 v)
