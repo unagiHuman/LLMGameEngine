@@ -17,6 +17,8 @@ internal sealed class JsDevStatus
     /// <summary>From the newest saved source file's write time to the end of the first frame of the reloaded page.</summary>
     public double SaveToFrameMs { get; set; }
     public string[] Changed { get; set; } = [];
+    /// <summary>Page extensions' warnings from the last successful load (e.g. JS_OFFLOAD_STALE).</summary>
+    public string[] Notices { get; set; } = [];
     public long Frame { get; set; }
     public int Reloads { get; set; }
     public int FailedReloads { get; set; }
@@ -55,7 +57,7 @@ internal sealed class JsDevWatcher : IDisposable
     }
 
     /// <summary>The first page loaded: dev-game.ps1 start waits for this status.</summary>
-    public void Loaded() { status.Generation = 1; status.Ok = true; Write(); }
+    public void Loaded(IReadOnlyList<string> notices) { status.Generation = 1; status.Ok = true; status.Notices = [.. notices]; Write(); }
 
     /// <summary>A saved change not yet reloaded (captures wait for it).</summary>
     public bool Pending { get { lock (gate) return dirty; } }
@@ -111,9 +113,10 @@ internal sealed class JsDevWatcher : IDisposable
         return changed;
     }
 
-    public void Report(bool ok, int generation, double loadMs, string error, IReadOnlyList<string> changed)
+    public void Report(bool ok, int generation, double loadMs, string error, IReadOnlyList<string> changed, IReadOnlyList<string> notices = null)
     {
         status.Ok = ok; status.Error = error; status.LoadMs = loadMs; status.Changed = [.. changed]; status.Generation = generation;
+        if (ok) status.Notices = [.. notices ?? []];
         if (ok) { status.Reloads++; pendingFrame = true; status.SaveToFrameMs = 0; }
         else { status.FailedReloads++; Write(); }
     }

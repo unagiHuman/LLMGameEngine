@@ -105,6 +105,21 @@ function Write-SdkJsProps {
     <Content Include="$(EngineBinarySdkRoot)shaders/forward.*;$(EngineBinarySdkRoot)shaders/shadow.*;$(EngineBinarySdkRoot)shaders/ui.*;$(EngineBinarySdkRoot)shaders/ui-overlay.*" Link="shaders/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="$(EngineBinarySdkRoot)shaders/material-default/**" Link="shaders/material-default/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <!-- J18: a game with an offload folder (dev-game offload) runs converted TypeScript methods as C#: Engine.Js.Offload,
+       the Fast ECS it runs on (js-ecs-fast games reference that already) and offload/offload.json beside the product.
+       Games without the folder are unchanged. -->
+  <PropertyGroup>
+    <_EngineJsOffload Condition="Exists('$(MSBuildProjectDirectory)/offload')">true</_EngineJsOffload>
+    <_EngineJsOffloadLib Condition="'$(PublishAot)' != 'true'">$(EngineBinarySdkRoot)lib/js/coreclr/</_EngineJsOffloadLib>
+    <_EngineJsOffloadLib Condition="'$(PublishAot)' == 'true'">$(EngineBinarySdkRoot)lib/js/nativeaot/</_EngineJsOffloadLib>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(_EngineJsOffload)' == 'true'">
+    <Reference Include="Engine.Js.Offload"><HintPath>$(_EngineJsOffloadLib)Engine.Js.Offload.dll</HintPath><Private>true</Private></Reference>
+    <Reference Include="Engine.Simulation.Fast" Condition="'$(_EngineJsEcsFast)' != 'true'"><HintPath>$(_EngineJsOffloadLib)Engine.Simulation.Fast.dll</HintPath><Private>true</Private></Reference>
+    <Reference Include="Engine.Numerics.Deterministic" Condition="'$(_EngineJsEcsFast)' != 'true'"><HintPath>$(_EngineJsOffloadLib)Engine.Numerics.Deterministic.dll</HintPath><Private>true</Private></Reference>
+    <None Remove="offload/offload.json" />
+    <Content Include="offload/offload.json" Condition="Exists('$(MSBuildProjectDirectory)/offload/offload.json')" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>
 '@)
     Write-SdkText 'build/js.props' $b.ToString()
