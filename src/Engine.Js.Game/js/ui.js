@@ -5,6 +5,7 @@
 // element under the pointer (the canvas when no panel is there); buttons, range, checkbox and select get their
 // default actions. What is outside this subset is named once in the page notes (JS_UI_*), never silently dropped.
 // The list of what differs from a browser is in spec/js-backend-browser-surface-v1.md.
+import {structuralPseudo} from './page.js';
 
 const UA = `
 html,body,div,p,h1,h2,h3,h4,h5,h6,nav,section,header,footer,main,article,aside,form,fieldset,figure,figcaption,
@@ -197,12 +198,13 @@ export function installUi({document, win, measure, Element, Input, Select}) {
       case 'checked': return el => !!el.checked;
       case 'disabled': return el => el.hasAttribute('disabled');
       case 'enabled': return el => !el.hasAttribute('disabled');
-      case 'first-child': return el => !!el.parentElement && el.parentElement.children[0] === el;
-      case 'last-child': return el => { const c = el.parentElement && el.parentElement.children; return !!c && c[c.length - 1] === el; };
-      case 'root': return el => el === document.documentElement;
       case 'not': { const c = arg && compound(arg.trim(), whole); return c ? el => !c.test(el) : null; }
-      default: note('JS_UI_SELECTOR_UNSUPPORTED', '"' + whole + '" (:' + name + '; the rule is not applied)'); return null;
     }
+    // J21b: :empty, :root, :first-child, :nth-child(an+b), ... as querySelector matches them (page.js).
+    const t = structuralPseudo(name, arg);
+    if (typeof t === 'function') return t;
+    note('JS_UI_SELECTOR_UNSUPPORTED', '"' + whole + '" (:' + name + (arg !== undefined ? '(' + arg + ')' : '') + (t ? ': ' + t : '') + '; the rule is not applied)');
+    return null;
   }
   function matchMedia(q) {
     const w = win.innerWidth, h = win.innerHeight;
