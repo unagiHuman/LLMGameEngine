@@ -6,6 +6,7 @@ import {environment} from './gl.js';
 import {png} from './png.js';
 import {installUi} from './ui.js';
 import {pageScripts} from './scripts.js';
+import {installAudio} from './audio.js';
 const host = globalThis.__host;
 const info = JSON.parse(host.info());
 const cfg = JSON.parse(globalThis.__gameConfig);
@@ -33,6 +34,8 @@ const pg = page({html: cfg.html, url: cfg.url, width: cfg.width, height: cfg.hei
   return env.gl;
 }});
 globalThis.__dom = pg;
+// Web Audio (J22): C# renders the graph; nothing starts until the page makes an AudioContext.
+const audio = globalThis.__audio ? installAudio(globalThis, globalThis.__audio) : null;
 // The page's visible HTML through the engine UI (JsGameOptions.HtmlUi): C# takes the display list after each frame.
 let ui = null, notesShown = 0;
 if (cfg.ui) {
@@ -49,6 +52,7 @@ globalThis.uiTake = force => {
 globalThis.takeLogs = () => JSON.stringify(logs.splice(0));
 globalThis.errorCount = () => errors;
 globalThis.frame = (t, frame, base) => {
+  audio?.tick();
   if (!env) { pg.runAnimationFrame(cfg.realTime ? performance.now() : t); return base; }
   env.begin(base);
   pg.runAnimationFrame(cfg.realTime ? performance.now() : t);

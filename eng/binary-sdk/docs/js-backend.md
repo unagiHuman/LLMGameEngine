@@ -146,6 +146,19 @@ The ECS bridge (`js-ecs`): C# writes three.js column-major matrices for each kin
 `EcsBridge` places objects (`define(kind, {parent, create})`) or InstancedMeshes (`{instanced: true, geometry, material}`).
 The page may send integer requests back (`ecs.request`); it never changes the world directly.
 
+## Web Audio (J22)
+
+A page's `AudioContext` plays through the engine: three.js `AudioListener`, `Audio`, `PositionalAudio`, `AudioAnalyser` and
+`AudioLoader` work without changes. The graph (gain, buffer source, oscillator, panner, analyser, biquad filter) renders on a
+C# audio thread, 128 frames at a time, into WASAPI shared mode; `currentTime` counts the frames rendered. Nothing starts until
+the page makes an `AudioContext`. `decodeAudioData` reads WAV, MP3 and AAC (M4A/MP4); OGG is refused with
+`JS_AUDIO_FORMAT_UNSUPPORTED_OGG`, and other nodes with `JS_AUDIO_UNSUPPORTED_<name>`. There is no autoplay rule, and
+`HRTF` panning is equal-power.
+
+- `ENGINE_JS_AUDIO_PCM=<file.wav>`: what the first context sends to the device, as a float WAV (a reload writes `-gen2` etc.).
+- The `--stats` / `--capture` summary has an `audio` block (device, WASAPI writes, frames, allocation on the audio thread).
+- `--capture` and `--self-test` render the sound 1/60 s per frame without a device, so the result is the same on every run.
+
 ## NativeAOT
 
 `build-game.ps1 -Runtime NativeAOT` publishes one exe with the JS modules, three.js and libnode.dll beside it.
