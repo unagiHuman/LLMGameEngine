@@ -13,6 +13,7 @@ namespace Samples.ThreeJs;
 //   page <gameDir> <query> <out.png> <out.json> [--atlas atlas.png] [--size WxH] [--copy]   load, wait for window.ready, readPixels
 //   page-controls <gameDir> <outDir>        A's checkUI flow with GameWindow-shaped input from C#
 //   page-stats <gameDir> <out.json> [--immediate]   ?stats=1 shown 1920x1080: the page's own 30 s mean/p95 and an engine breakdown
+//              [--query "?stats=1&..."]  J15: another query (it must keep stats=1); the managed bytes allocated per frame are added
 internal static class Page
 {
     private const int PW = 1920, PH = 1080;
@@ -130,15 +131,17 @@ internal static class Page
     {
         var args = Program.Positional(all);
         var gpu = new GpuFrameStatistics();
-        var o = SessionOptions.Parse(all, new() { PageDir = args[1], PageQuery = "?stats=1", Width = PW, Height = PH, Visible = true, RealTime = true, GpuStatistics = gpu });
+        int qi = Array.IndexOf(all, "--query");
+        var o = SessionOptions.Parse(all, new() { PageDir = args[1], PageQuery = qi >= 0 ? all[qi + 1] : "?stats=1", Width = PW, Height = PH, Visible = true, RealTime = true, GpuStatistics = gpu });
         long t0 = Stopwatch.GetTimestamp();
         using var s = new ThreeJsSession(o);
         double loadedMs = ProcessMs();
         var rows = new List<(double interval, double js, double callbacks, double submit, double loop, WebGl2CommandFrame frame)>();
+        var allocated = new List<double>();
         int i = 0; double readyMs = double.NaN; long last = Stopwatch.GetTimestamp(), start = 0;
         while (s.Window.IsOpen)
         {
-            long a = Stopwatch.GetTimestamp();
+            long a = Stopwatch.GetTimestamp(), bytes0 = GC.GetTotalAllocatedBytes(false);
             s.Window.PumpEvents();
             long cb = s.Js.CallbackTicks;
             var f = s.CallFrame(i++);
@@ -149,7 +152,7 @@ internal static class Page
             s.Js.RunEventLoop();
             long d = Stopwatch.GetTimestamp();
             if (double.IsNaN(readyMs) && Eval(s, "window.ready === true") == "true") { readyMs = ProcessMs(); start = d; }
-            if (start != 0) rows.Add((Ms(d - last), Ms(b - a) - callbacks, callbacks, Ms(c - b), Ms(d - c), f));
+            if (start != 0) { rows.Add((Ms(d - last), Ms(b - a) - callbacks, callbacks, Ms(c - b), Ms(d - c), f)); allocated.Add(GC.GetTotalAllocatedBytes(false) - bytes0); }
             last = d;
             if (Eval(s, "window.frameStats !== undefined") == "true") break;
             if (start != 0 && Ms(d - start) > 60000) break;
@@ -174,6 +177,7 @@ internal static class Page
                 ["record (WebGL2 commands -> Vulkan)"] = Program.Stats(done.Select(r => Ms(r.frame.RecordEndTicks - r.frame.RecordStartTicks))),
                 ["eventLoop"] = Program.Stats(rows.Select(r => r.loop)),
             },
+            ["managedBytesPerFrame"] = Program.Stats(allocated),
             ["engineGpu"] = new Dictionary<string, object> { ["gpuMeanMs"] = gm, ["gpuP95Ms"] = gp95, ["gpuIntervalMeanMs"] = gi, ["gpuIntervalP95Ms"] = gi95 },
         }));
         return frameStats.ValueKind == JsonValueKind.Object ? 0 : 3;
