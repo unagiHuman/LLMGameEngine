@@ -28,7 +28,9 @@ game thread; its WebGL2 calls run on the engine's Vulkan device and draw the win
   uncaught exception, `console.error` or no draw; prints `JS_GAME_SELF_TEST PASS`) · `--stats out.json [--seconds 10]` ·
   `--present-path rendererdevice|dxgiflip`.
 - The window's client size is the engine output (`WindowOutputSize.FollowClient`); `innerWidth`/`innerHeight` are the
-  client size in CSS pixels and `devicePixelRatio` is the window's DPI / 96. The default present path is
+  client size in CSS pixels and `devicePixelRatio` is the window's DPI / 96 (the window is per-monitor DPI aware; its
+  requested size is CSS pixels, J10). `--capture`, `--self-test` and input replays keep `devicePixelRatio` 1 and the
+  requested size in pixels. The default present path is
   `DxgiFlip`: it keeps 60 Hz pacing when another window is in front, where `RendererDevice` stops waiting for vblank
   once the desktop composes the window. Without `--present-path`, a system that cannot create the DXGI path uses
   `RendererDevice` and says so (`JS_GAME_PRESENT_PATH_FALLBACK` on stderr, `presentPathFallback` in `--stats`); a path
@@ -45,6 +47,15 @@ game thread; its WebGL2 calls run on the engine's Vulkan device and draw the win
   to the HTML element under it, else to the canvas. Mouse events follow the pointer events in Chrome's order
   (`mousemove`, `mousedown`, `mouseup`, `click` / `auxclick`, `contextmenu`, `dblclick`). The window's focus fires
   `window` `focus` / `blur` and sets `document.hasFocus()`. Esc does not close the window.
+- Pointer lock (Windows): `element.requestPointerLock()` (after a click or key, as in a browser), `exitPointerLock()`,
+  `pointerlockchange` and `movementX/Y` work, so three.js `PointerLockControls` (shipped as
+  `three/addons/controls/PointerLockControls.js`) turns the camera with the mouse. The cursor is hidden and kept in the
+  window; Esc, a focus loss or a reload ends the lock. macOS refuses with `JS_POINTER_LOCK_UNSUPPORTED`.
+- `--input-replay input.json` with `--capture` or `--self-test`: keys, mouse buttons and moves, relative mouse movement
+  and focus changes go through the window's own input path at fixed frames, without OS input. Version 1:
+  `{"version":1,"events":[{"frame":5,"type":"pointerDown","button":"left","x":320,"y":180},{"frame":10,"type":"movement","dx":20,"dy":0},{"frame":20,"type":"keyDown","code":"Escape"}]}`.
+  Types: `keyDown` / `keyUp` (`code`, optional `key`), `pointerDown` / `pointerUp` (`button`, `x`, `y`), `pointerMove`
+  (`x`, `y`), `movement` (`dx`, `dy`), `focus` (`focused`). Pages log what they check with `console.log`.
 
 ## Development reload
 
@@ -119,8 +130,17 @@ WebGL2 (three.js r174's use, multisampled renderbuffers, blit resolve).
   `JS_FETCH_NETWORK`: there is no network), `Blob`, `URL.createObjectURL`, `<img>` (PNG, JPEG, BMP, GIF),
   `createImageBitmap` / `ImageBitmap` (from a Blob, `<img>`, 2D canvas or ImageBitmap; `imageOrientation`,
   `premultiplyAlpha`). three.js `TextureLoader`, `ImageBitmapLoader`, `CubeTextureLoader`, `FileLoader` and
-  `GLTFLoader` (`.glb`, `.gltf` with outside `.bin` and images) work unchanged. Models that need wasm or worker decoders
-  stop when fetched: `JS_LOADER_UNSUPPORTED_DRACO` / `_KTX2` / `_MESHOPT`.
+  `GLTFLoader` (`.glb`, `.gltf` with outside `.bin` and images) work unchanged. `DRACOLoader`, `KTX2Loader` (Basis
+  transcoder) and `MeshoptDecoder` work unchanged too (Draco, `KHR_texture_basisu`, `EXT_meshopt_compression`): their
+  wasm decoders are in the SDK's three at `three/examples/jsm/libs/` (wasm builds only; licenses in `libs/LICENSES.md`),
+  e.g. `dracoLoader.setDecoderPath('../node_modules/three/examples/jsm/libs/draco/gltf/')` from `src/index.html`.
+- Workers: `new Worker(url, {type})` (classic or module; file:, data: or blob: URLs, so loaders' Blob workers work),
+  `postMessage` with transfer, `onmessage` / `onerror`, `terminate()`; inside: `self`, `postMessage`, `close()`,
+  `importScripts`, `fetch`, `WebAssembly`, and `console` (it reaches the page's console). Each worker is a real thread.
+  Reload and closing the window stop them; `--stats` counts them under `workers`.
+- Compressed textures: `WEBGL_compressed_texture_s3tc` (and `_srgb`), `EXT_texture_compression_bptc`,
+  `EXT_texture_compression_rgtc` when the GPU has BC formats (as Chrome on Windows), with `compressedTexImage2D` /
+  `compressedTexSubImage2D` (and 3D).
 - Canvas 2D subset: paths (lines, quadratic and cubic curves, arcs, ellipses, rects), transforms, fill (nonzero), stroke
   (caps, joins), `fillRect` / `strokeRect` / `clearRect`, rect clips, CSS colors, and text: `font`, `fillText`,
   `strokeText` (with `maxWidth`), `measureText`, `textAlign`, `textBaseline`. Fonts are the Windows fonts found by family
@@ -131,9 +151,9 @@ WebGL2 (three.js r174's use, multisampled renderbuffers, blit resolve).
 - `querySelector(All)`: tag, #id, .class, [attr], descendant and `>` combinators, comma lists.
   `element.style.setProperty` / `getPropertyValue` / `removeProperty` keep values (lil-gui works unchanged).
 Stops with a named diagnostic: Canvas 2D outside the subset (gradients, patterns, shadows, dashes, `drawImage` under a
-rotation), sibling combinators (`+`, `~`) in `querySelector`, `requestPointerLock()` (`JS_POINTER_LOCK_UNSUPPORTED`, a
-`pointerlockerror` event and a rejected promise; first-person mouse look needs another control), a second WebGL2 canvas, video, other `blitFramebuffer` forms, Web Audio,
-workers, wasm loaders.
+rotation), sibling combinators (`+`, `~`) in `querySelector`, `requestPointerLock()` on macOS (`JS_POINTER_LOCK_UNSUPPORTED`),
+a second WebGL2 canvas, video, other `blitFramebuffer` forms, Web Audio nodes outside the built set,
+`SharedWorker` / `ServiceWorker` (absent), http(s) in workers.
 Silently different (full list: engine spec `js-backend-browser-surface-v1.md`): the visible HTML above, no
 `mouseover` / `mouseenter` family, Canvas 2D antialiasing differs (text edges are thinner than Chrome's hinted glyphs; no
 kerning or ligatures), rAF time is the frame start.

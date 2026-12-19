@@ -384,8 +384,16 @@ var map = new InputActionMap(bindings);
 var replayMap = inputReplay is null ? null : new InputActionMap(bindings);
 int productWidth = product?.Width ?? 1920, productHeight = product?.Height ?? 1080;
 bool matchWindow = product?.MatchWindow == true;
+#if !DEBUG && !SKELETON_DEV
+// J10: a product started without a size, capture, replay or stats, whose rules follow the drawing buffer (game-three),
+// draws in device pixels: its window is per-monitor DPI aware and the output follows the scene's drawing buffer.
+bool devicePixels = matchWindow && useGpu1 && GameShell.UsesDevicePixels &&
+    product is { ExplicitSize: false, CaptureSeconds: null, CapturePath: null, ReplayPath: null, StatsSeconds: 0 };
+#else
+bool devicePixels = false;
+#endif
 var windowOptions = matchWindow
-    ? new GameWindowOptions("Game | F5 save / F9 load / Esc close", productWidth, productHeight) { DeviceSizedClient = true }
+    ? new GameWindowOptions("Game | F5 save / F9 load / Esc close", productWidth, productHeight) { DeviceSizedClient = true, PerMonitorDpi = devicePixels }
     : new GameWindowOptions("Game | F5 save / F9 load / Esc close");
 #if DEBUG
 bool developmentPrewarm = devControl is not null && Environment.GetEnvironmentVariable("SKELETON_DEV_PREWARM") == "1";
@@ -397,6 +405,7 @@ using var window = new GameWindow(map, windowOptions with { Visible = !developme
 #else
 using var window = new GameWindow(map, inputReplay is null ? windowOptions : windowOptions with { Visible = false });
 #endif
+if (devicePixels) (productWidth, productHeight) = (window.Width, window.Height); // the client in device pixels
 bool allowSurfaceFit = productWidth > 1920 || productHeight > 1080;
 if (matchWindow && !allowSurfaceFit && (window.Width != productWidth || window.Height != productHeight))
     throw new RenderContractException("GAME_WINDOW_EXTENT",
@@ -413,6 +422,10 @@ using var framePacer = capEnabled ? new WindowFramePacer(window.Handle, capRate)
 DevelopmentTiming(devControl, "window", developmentStage); developmentStage = Stopwatch.GetTimestamp();
 #endif
 using var game = GameShell.Create(args[0]);
+#if !DEBUG && !SKELETON_DEV
+(int Width, int Height)? rejectedBuffer = null;
+if (devicePixels) game.FollowWindowPixels(window.Width / window.PixelScale, window.Height / window.PixelScale, window.PixelScale);
+#endif
 void PresentPointers(ReadOnlySpan<Engine.Gameplay.PointerSample> pointers, double wheelSteps)
 {
     if (game.PresentationInput is { UsesNativePresentationInput: false } input)
@@ -650,12 +663,29 @@ void FollowWindowExtent()
     wasMinimized = false;
     clientExtent = (window.Width, window.Height);
     if (restored) { ResizeSurface(); return; }
+    if (devicePixels) { ResizeSurface(); return; } // J10: the output follows the scene's drawing buffer (FollowDrawingBuffer)
     try { SetOutputExtent(window.Width, window.Height, resizeSwapchain: true); }
     catch (Exception error)
     {
         Console.Error.WriteLine($"GAME_RENDER_RESIZE_REJECTED requested={window.Width}x{window.Height} retained={outputWidth}x{outputHeight}: {error.Message}");
         ResizeSurface(retainAspect: true);
     }
+}
+// J10: give the scene the window's CSS size and devicePixelRatio, and draw at the drawing buffer it asks for.
+void FollowDrawingBuffer()
+{
+#if !DEBUG && !SKELETON_DEV
+    if (!devicePixels || window.Width == 0 || window.Height == 0) return;
+    double ratio = window.PixelScale;
+    if (game.FollowWindowPixels(window.Width / ratio, window.Height / ratio, ratio) is not { Width: > 0, Height: > 0 } wanted ||
+        wanted == (outputWidth, outputHeight) || wanted == rejectedBuffer) return;
+    try { SetOutputExtent(wanted.Width, wanted.Height, resizeSwapchain: false); rejectedBuffer = null; }
+    catch (Exception error)
+    {
+        rejectedBuffer = wanted;
+        Console.Error.WriteLine($"GAME_RENDER_RESIZE_REJECTED requested={wanted.Width}x{wanted.Height} retained={outputWidth}x{outputHeight}: {error.Message}");
+    }
+#endif
 }
 var clock = Stopwatch.StartNew(); double last = clock.Elapsed.TotalSeconds, debt = 0;
 var releaseFrames = new List<double>(); double releaseStart = -1, releaseLast = -1;
@@ -1456,6 +1486,7 @@ while (window.IsOpen)
     if (snapshot["exit"].Pressed) { window.Close(); break; }
 #endif
     FollowWindowExtent();
+    FollowDrawingBuffer();
     // Retire an older frame only after processing a possible HWND size change.
     if (window.Width > 0 && window.Height > 0) threaded?.WaitForFrameSlot();
 #if DEBUG || SKELETON_DEV
@@ -2149,6 +2180,7 @@ internal sealed class SkeletonProductOptions
     internal int Width { get; private set; } = 1920;
     internal int Height { get; private set; } = 1080;
     internal bool MatchWindow { get; private set; }
+    internal bool ExplicitSize { get; private set; }
 
     internal static bool IsCaptureTime(string value) => double.TryParse(value,
         System.Globalization.NumberStyles.Float, Invariant, out _);
@@ -2187,8 +2219,8 @@ internal sealed class SkeletonProductOptions
             switch (flag)
             {
                 case "--view": options.View = Next(flag); break;
-                case "--width": options.Width = Axis(Next(flag), flag); options.MatchWindow = true; break;
-                case "--height": options.Height = Axis(Next(flag), flag); options.MatchWindow = true; break;
+                case "--width": options.Width = Axis(Next(flag), flag); options.MatchWindow = true; options.ExplicitSize = true; break;
+                case "--height": options.Height = Axis(Next(flag), flag); options.MatchWindow = true; options.ExplicitSize = true; break;
                 case "--capture": options.CaptureSeconds = Seconds(Next(flag), 0, 600, flag); break;
                 case "--out": options.CapturePath = Path.GetFullPath(Next(flag)); break;
                 case "--input-replay": options.ReplayPath = Path.GetFullPath(Next(flag)); break;

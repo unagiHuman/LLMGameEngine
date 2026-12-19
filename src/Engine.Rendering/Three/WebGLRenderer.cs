@@ -31,6 +31,39 @@ public static partial class THREE
             viewport = (width, height);
             sceneWindow.SetExtent(width, height);
         }
+
+        /// <summary>J10: the host's output in pixels (the drawing buffer it draws now), for a scene created with
+        /// CreateScene(..., hostWindow). The window's CSS size comes from <see cref="UpdateHostWindow"/>.</summary>
+        public void SetDrawingBuffer(int width, int height)
+        {
+            if (!hostFollowsDrawingBuffer)
+                throw new RenderContractException("THREE_HOST_WINDOW", "Create the scene with CreateScene(..., hostWindow) to give it the window's CSS size.");
+            viewport = (width, height);
+        }
+
+        /// <summary>J10: true for a scene created with the host window (setSize and setPixelRatio decide the drawing buffer).</summary>
+        public bool FollowsHostWindow => hostFollowsDrawingBuffer;
+
+        /// <summary>J10: the host window's CSS size and devicePixelRatio before a frame. When they changed, the window's resize
+        /// listeners run now (the scene calls setSize, composer.setSize, camera.updateProjectionMatrix there), so the host can
+        /// size its output to the returned <see cref="DrawingBufferRequest"/> before it draws the frame.</summary>
+        public (int Width, int Height) UpdateHostWindow(double cssWidth, double cssHeight, double devicePixelRatio)
+        {
+            if (!hostFollowsDrawingBuffer)
+                throw new RenderContractException("THREE_HOST_WINDOW", "Create the scene with CreateScene(..., hostWindow) to give it the window's CSS size.");
+            if (!double.IsFinite(cssWidth) || !double.IsFinite(cssHeight) || !double.IsFinite(devicePixelRatio) || devicePixelRatio <= 0)
+                throw new RenderContractException("THREE_HOST_WINDOW", $"window {cssWidth}x{cssHeight} at devicePixelRatio {devicePixelRatio}.");
+            if ((sceneWindow.innerWidth, sceneWindow.innerHeight, sceneWindow.devicePixelRatio) != (cssWidth, cssHeight, devicePixelRatio))
+            {
+                sceneWindow.SetExtent(cssWidth, cssHeight, devicePixelRatio);
+                using var declarationBudget = UseSceneBudget();
+                var previousWindow = currentWindow;
+                currentWindow = sceneWindow;
+                try { sceneWindow.DispatchResize(); }
+                finally { currentWindow = previousWindow; }
+            }
+            return DrawingBufferRequest;
+        }
         public WebGLCapabilities capabilities { get; } = new();
         private uint nextObjectId = 1;
         private uint nextGeometryId;
@@ -134,7 +167,7 @@ public static partial class THREE
                 MaterialAssignments.End();
                 try
                 {
-                    if (lastViewport != viewport)
+                    if (!hostFollowsDrawingBuffer && lastViewport != viewport) // J10: else UpdateHostWindow sends resize
                     {
                         sceneWindow.DispatchResize();
                         lastViewport = viewport;

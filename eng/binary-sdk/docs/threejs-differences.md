@@ -7,7 +7,8 @@ This page lists only the differences that do not stop the game: the scene runs a
 ## Time, window and input
 
 - `setAnimationLoop` receives milliseconds derived from the host's 64 Hz tick, not the wall clock. Inside animation callbacks `Clock` reads the same time.
-- `window.devicePixelRatio` is 1. `Create()` runs with a 1280 × 720 window and an empty `location.search`; the real size arrives before the first `resize` event and the requested view before the first frame.
+- Device pixels (J10): a product started without `--width`, `--height`, `--capture`, an input replay or `--stats` is per-monitor DPI aware. There `window.innerWidth`/`innerHeight` are the client in CSS pixels, `window.devicePixelRatio` is the display's scale (1.25 at 125 %), and `renderer.setPixelRatio` and `renderer.setSize` take any value: the output is `floor(size × pixelRatio)` (`getDrawingBufferSize`) from the next frame, scaled into the window, and `setViewport`/`setScissor` are CSS pixels. Call `renderer.setPixelRatio(window.devicePixelRatio)` for a sharp image; the default ratio 1 draws at the CSS size, like Three.js. The canvas always fills the window (Three.js starts at 300 × 150 until `setSize`). `Create()` sees the real window, and `resize` fires when the window's size or scale changes. A game created before J10 keeps its `ThreeSceneRules.cs` and the old behaviour.
+- Captures, input replays, `--stats` and development sessions draw at the window's pixels with `window.devicePixelRatio` 1, so `setPixelRatio` takes only 1 and `setSize` only the window's size there. `Create()` runs with a 1280 × 720 window and an empty `location.search`; the real size arrives before the first `resize` event and the requested view before the first frame.
 - Space and R also run host actions. Escape closes the window.
 - `PointerLockControls` does not hide or confine the cursor. Turning stops at the window edge.
 

@@ -2,8 +2,8 @@
 // rejects with TypeError 'Failed to fetch' (Chrome's file read) and JS_FETCH_NOT_FOUND on the console; http(s) rejects
 // the same way (no network) with JS_FETCH_NETWORK on the console and as the error's cause. Node's Blob, URL.createObjectURL and streaming Response are used as they are
 // (three's FileLoader reads body.getReader()). createImageBitmap / ImageBitmap from a Blob, an <img>, a 2D canvas or an
-// ImageBitmap (imageOrientation, premultiplyAlpha, colorSpaceConversion as in Chrome). Models that need a wasm or worker
-// decoder (DRACO, KTX2, meshopt) stop when fetched, with JS_LOADER_UNSUPPORTED_<name>.
+// ImageBitmap (imageOrientation, premultiplyAlpha, colorSpaceConversion as in Chrome). Models with wasm or worker decoders
+// (DRACO, KTX2 / Basis, meshopt) load through the page's Worker and WebAssembly (worker.js, J23).
 // Never forward a page request to Node's network fetch.
 const NativeRequest = globalThis.Request;
 const types = new Map(Object.entries({
@@ -14,26 +14,6 @@ const types = new Map(Object.entries({
   ktx2: 'image/ktx2', wasm: 'application/wasm', mp3: 'audio/mpeg', ogg: 'audio/ogg', wav: 'audio/wav', mp4: 'video/mp4',
   ttf: 'font/ttf', otf: 'font/otf', woff: 'font/woff', woff2: 'font/woff2',
 }));
-
-function unsupported(name) {
-  const code = 'JS_LOADER_UNSUPPORTED_' + name;
-  console.error(code);
-  throw Error(code);
-}
-
-// Fail before GLTFLoader can silently discard a compressed texture or use a fallback.
-function checkModel(bytes, ext) {
-  let model;
-  try {
-    const json = ext === 'glb' ? bytes.subarray(20, 20 + bytes.readUInt32LE(12)) : bytes;
-    model = JSON.parse(new TextDecoder().decode(json));
-  } catch { return; } // Leave a malformed file to the loader.
-  for (const name of model?.extensionsUsed ?? []) {
-    if (name === 'KHR_draco_mesh_compression') unsupported('DRACO');
-    if (name === 'KHR_texture_basisu') unsupported('KTX2');
-    if (name === 'EXT_meshopt_compression' || name === 'KHR_meshopt_compression') unsupported('MESHOPT');
-  }
-}
 
 export async function resource(url) {
   if (url.protocol === 'blob:') {
@@ -52,8 +32,6 @@ export async function resource(url) {
     throw TypeError('Failed to fetch', {cause: Error('JS_FETCH_NETWORK: ' + url.href)});
   }
   const ext = url.pathname.split('.').pop().toLowerCase();
-  if (ext === 'drc') unsupported('DRACO');
-  if (ext === 'ktx2') unsupported('KTX2');
   let bytes;
   try { bytes = await process.getBuiltinModule('node:fs').promises.readFile(url); }
   catch (e) {
@@ -61,7 +39,6 @@ export async function resource(url) {
     console.error('JS_FETCH_NOT_FOUND ' + url.href);
     throw TypeError('Failed to fetch', {cause: e});
   }
-  if (ext === 'glb' || ext === 'gltf') checkModel(bytes, ext);
   return {bytes, type: types.get(ext) || 'application/octet-stream'};
 }
 
