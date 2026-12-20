@@ -18,9 +18,14 @@
 
 速さ（1,000 個、1 worker、tick 51〜250 の中央値、新旧交互に各 3 回）：石だけ 9.98〜10.51 → 10.03〜10.30 ms（hash も同じ）、箱と石を半分ずつ 9.20〜9.35 → 8.71〜8.79 ms、箱の床 9.35〜10.12 → 8.98〜9.04 ms。修正後は worker 1 個と 6 個で hash が一致。
 
+統合前の追加の確認（macOS arm64）：
+
+- NativeAOT：自己試験は全て合格（numericFingerprint は CoreCLR と同じ）。16 場面 × 600 tick の hash は CoreCLR と全 tick で一致。
+- JS（cannon-es の入口）：台形の石・箱・球・円柱を 50 個ずつ、trigger を通して静的な箱の上へ落とす。床の下へ抜けた体は 0、trigger は 200/200、worker 1 個と 6 個で hash `55821e01` が一致。
+
 ## 未確認
 
-Windows、NativeAOT、JS の物理の検査一式（75 項目）、凸多面体を使うゲームの frame 時間。
+Windows（x64）、JS の物理の検査一式（75 項目、repository の外にあり Mac では未実行）、凸多面体を使うゲームの frame 時間、Windows 用 SDK の公開。
 
 ## 互換
 
