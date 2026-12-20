@@ -351,3 +351,15 @@ floor3000fric-flat には §7 の基準を緩めずにそのまま当てる（Q1
 - 保存：凸多面体のある world（`PHYSOFT3`）だけ結果が変わるので、その保存だけ契約 ID を `engine.physics.softstep/v1 s6 convex2 float32 2026-12-20`（`SoftSave.ConvexContractId`）にする。s6・s4 の ID を持つ `PHYSOFT3` は既定で `SOFT_SAVE_CONTRACT`、`ContinueOlderContract` で読む。`PHYSOFT1`・`PHYSOFT2` の契約 ID と byte は変えない。
 - 自己試験：`convex-no-fall-through`（4 形を 32 向き・id の順 2 通りで、箱・円柱・凸多面体の上へ落とす。箱を凸多面体の上へも）、`convex-sensor-all-axes`（約 6,000 姿勢で sensor の答えを、全ての面の法線と辺の外積の分離軸と比べる）、`convex-contract-older-*`。
 - 結果と測定：`plans/physics-softstep-convex-box-fix-progress.md`。
+
+## 16. J24d：凸多面体・円柱の山が眠らない（2026-12-20）
+
+- 症状：岩（24 点の凸包）200 個の山は、3,000 tick たっても 156〜179 個が眠らない（4 配置。Mac で見つかった台形の石の 154 個と同じ問題）。円柱の山も配置により眠らない。箱・台形の石の山は眠る（probe `pile`）。
+- 原因 1（点の減らし方）：平面・凸多面体・円柱の接触を 4 点へ減らす時、面積だけで選んだ。地面の近くに頂点が 5 個以上ある岩は、浮いた投機の点（+0.013 m）を残し、荷重を受けてめり込んだ点（−0.006 m）を他の 3 点の三角形の内側にあるとして落とした。落ちた点が沈んで次の tick に最も深い点になり、組が数 tick ごとに入れ替わって揺れ続けた。
+- 原因 2（ほぼ同じ選択の入れ替わり）：凸多面体どうしで、辺の軸と面の軸、2 つの incident face、平らに重なる面の上の点、最後の手段の頂点が、ほぼ同じ値の間で数 tick ごとに入れ替わった。入れ替わるたびに特徴の id が変わって warm start が切れ、法線も少し変わった。
+- 修正 1：最も深い点から 0.01 m（既定の linear slop の 2 倍）以内の点を「支え」とし、4 点は支えから先に選ぶ（深さ・遠さ・面積の順は前と同じ）。支えが 4 点に足りない時だけ投機の点で埋める。
+- 修正 2：組の前の点の特徴（最大 4 個）を凸多面体・円柱・平面の当たりへ渡す（`HeldFeatures`）。前の基準面・辺の軸（hold 0.002 m）、incident face（法線の cos の差 0.01）、点（深さ 0.001 m、遠さ・面積は 1.1 倍）、最後の手段の頂点（0.002 m）は、他がそれ以上よくならない限り残す。箱と箱・箱と平面・球は前の code のまま（S6 の 16 場面の hash は全 tick 同じ）。
+- 変えた所：`SoftHull.cs`（点の減らし方、組の選択）、`SoftWorld.Step.cs` は `Collide` に前の特徴を渡す 3 か所だけ（解く処理・broadphase は変えない）。
+- 保存：凸多面体か円柱がある world は結果が変わるので、契約 ID を `engine.physics.softstep/v1 s6 hull3 float32 2026-12-20`（`SoftSave.ConvexContractId`）にする。円柱の world（`PHYSOFT2`）もこの ID を書く（読む時は体の記録を読んでから契約を決める）。前の ID（convex2・s6・s4）の保存は既定で `SOFT_SAVE_CONTRACT`、`ContinueOlderContract` で読む。byte の並びは変えない。箱・球だけの world の ID と byte は変えない。
+- 自己試験：`convex-pile-sleeps-rock`・`-frustum`（40 個の山が 900 tick までに眠る。修正前は岩が 11 個起きたまま）、`convex-contract-convex2-*`、`cylinder-contract-*`。
+- 結果：`artifacts/js-physics/report-j24d.md`。箱だけの「柱」の配置（5×5 の柱に 8 段、少し傾けて置く）は修正の前後とも 3,000 tick 眠らない。箱と箱の経路の別の問題で、直すと S6 の baseline が変わるので残す。

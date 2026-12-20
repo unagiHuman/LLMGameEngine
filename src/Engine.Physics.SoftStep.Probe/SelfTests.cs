@@ -36,6 +36,7 @@ internal static class SelfTests
         Cylinders();
         Convexes();
         ConvexPairs();
+        ConvexPileSleeps();
         Spins();
         Check("example", Example.Run() == 0);
         string fingerprint = NumericFingerprint();
@@ -306,12 +307,12 @@ internal static class SelfTests
         return p;
     }
 
-    private static readonly SoftVector3[] CubeV =
+    internal static readonly SoftVector3[] CubeV =
     [
         new(-0.5f, -0.5f, -0.5f), new(0.5f, -0.5f, -0.5f), new(0.5f, 0.5f, -0.5f), new(-0.5f, 0.5f, -0.5f),
         new(-0.5f, -0.5f, 0.5f), new(0.5f, -0.5f, 0.5f), new(0.5f, 0.5f, 0.5f), new(-0.5f, 0.5f, 0.5f),
     ];
-    private static readonly int[][] CubeF = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [2, 3, 7, 6], [1, 2, 6, 5], [0, 4, 7, 3]];
+    internal static readonly int[][] CubeF = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [2, 3, 7, 6], [1, 2, 6, 5], [0, 4, 7, 3]];
 
     private static SoftQuaternion Turn(SoftVector3 from, SoftVector3 to)
     {
@@ -434,6 +435,22 @@ internal static class SelfTests
         Expect("convex-contract-older-default", "SOFT_SAVE_CONTRACT", () => SoftWorld.Load(olderConvex));
         Check("convex-contract-older-continue", SoftWorld.Load(olderConvex, SoftLoadOptions.ContinueOlderContract) is var oc
             && oc.LoadedContract == SoftSave.ContractId && oc.Save().AsSpan().SequenceEqual(save) && SoftWorld.Load(save).LoadedContract == SoftSave.ConvexContractId);
+        // J24d: the J24c-fix contract (convex2) too; a cylinder world (PHYSOFT2) takes the hull contract, a box world keeps s6
+        var convex2 = (byte[])save.Clone();
+        System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(SoftSave.OlderConvexContractIds[0])).CopyTo(convex2, 8);
+        Expect("convex-contract-convex2-default", "SOFT_SAVE_CONTRACT", () => SoftWorld.Load(convex2));
+        Check("convex-contract-convex2-continue", SoftWorld.Load(convex2, SoftLoadOptions.ContinueOlderContract).LoadedContract == SoftSave.OlderConvexContractIds[0]);
+        var wc = World();
+        wc.AddBody(SoftBodyDefinition.Cylinder(10, 0.3f, 0.3f, 0.5f, 12, 1f, m), SoftBodyState.At(new(0f, 1f, 0f)));
+        byte[] cylSave = wc.Save();
+        var cylOlder = (byte[])cylSave.Clone();
+        SoftSave.ContractFingerprint().CopyTo(cylOlder, 8);
+        var wbox = World();
+        wbox.AddBody(SoftBodyDefinition.Box(10, new(0.3f, 0.3f, 0.3f), 1f, m), SoftBodyState.At(new(0f, 1f, 0f)));
+        Check("cylinder-contract-hull", cylSave.AsSpan(0, 8).SequenceEqual(SoftSave.MagicFilters) && SoftWorld.Load(cylSave).LoadedContract == SoftSave.ConvexContractId
+            && SoftWorld.Load(wbox.Save()).LoadedContract == SoftSave.ContractId);
+        Expect("cylinder-contract-older-default", "SOFT_SAVE_CONTRACT", () => SoftWorld.Load(cylOlder));
+        Check("cylinder-contract-older-continue", SoftWorld.Load(cylOlder, SoftLoadOptions.ContinueOlderContract).LoadedContract == SoftSave.ContractId);
         // a ray hits the cube's face
         var w8 = World();
         w8.AddBody(SoftBodyDefinition.ConvexHull(10, cube, 1f, m) with { IsStatic = true }, SoftBodyState.At(new(0f, 0.5f, 0f)));
@@ -532,6 +549,19 @@ internal static class SelfTests
             if (touch != sep < 0f) { wrong++; if (firstWrong == "") firstWrong = $" first: pose {t} A {(ka == made.Length ? "box" : shapes[ka].Name)} B {shapes[kb].Name} separation {sep.ToString("R", C)}"; }
         }
         Check("convex-sensor-all-axes", wrong == 0 && touching > 1000 && poses - touching > 1000, $"wrong {wrong}/{poses} (overlapping {touching}){firstWrong}");
+    }
+
+    // J24d: heaps of 40 rocks (hulls of 24 points) and of 40 dressed stones fall asleep. Before J24d the contact reduction
+    // dropped loaded points and the hull pairs swapped near-tied faces and axes every few ticks: 11 of the rocks never slept.
+    private static void ConvexPileSleeps()
+    {
+        foreach (string kind in new[] { "rock", "frustum" })
+        {
+            var w = Pile.Build(kind, 40, out _);
+            int asleep = 0;
+            for (int t = 1; t <= 900 && asleep == 0; t++) { w.Step(); if (w.AwakeBodyCount == 0) asleep = t; }
+            Check($"convex-pile-sleeps-{kind}", asleep > 0, $"all 40 asleep at tick {(asleep > 0 ? asleep.ToString(C) : "never (awake " + w.AwakeBodyCount.ToString(C) + " at 900)")}");
+        }
     }
 
     // The largest separation over every face normal and edge cross product of two convex solids (below zero: they overlap).

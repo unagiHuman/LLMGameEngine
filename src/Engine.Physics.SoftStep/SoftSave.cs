@@ -21,12 +21,13 @@ public static class SoftSave
     /// <summary>S6: older contracts whose saves have the same bytes (PHYSOFT1〜3) and load only with
     /// <see cref="SoftLoadOptions.ContinueOlderContract"/>.</summary>
     public static IReadOnlyList<string> OlderContractIds { get; } = ["engine.physics.softstep/v1 s4 float32 2026-12-19"];
-    /// <summary>Contract written into the saves of worlds with a convex polyhedron (PHYSOFT3). Their pairs with boxes no longer drop
-    /// contacts (wrong box edges before), so they continue differently; worlds without one keep <see cref="ContractId"/>, their
-    /// bits and their bytes.</summary>
-    public const string ConvexContractId = "engine.physics.softstep/v1 s6 convex2 float32 2026-12-20";
-    /// <summary>As <see cref="OlderContractIds"/>, for PHYSOFT3 saves.</summary>
-    public static IReadOnlyList<string> OlderConvexContractIds { get; } = [ContractId, .. OlderContractIds];
+    /// <summary>Contract written into the saves of worlds with a convex polyhedron (PHYSOFT3) or a cylinder (PHYSOFT2). J24d: their
+    /// contacts keep loaded points and near-tied faces and axes from tick to tick (piles of them fall asleep), so they continue
+    /// differently from the J24c fix ("convex2"); worlds with only boxes and spheres keep <see cref="ContractId"/>, their bits and
+    /// their bytes.</summary>
+    public const string ConvexContractId = "engine.physics.softstep/v1 s6 hull3 float32 2026-12-20";
+    /// <summary>As <see cref="OlderContractIds"/>, for saves of worlds with a convex polyhedron or a cylinder.</summary>
+    public static IReadOnlyList<string> OlderConvexContractIds { get; } = ["engine.physics.softstep/v1 s6 convex2 float32 2026-12-20", ContractId, .. OlderContractIds];
     /// <summary>First eight bytes of a SoftStep save.</summary>
     public static ReadOnlySpan<byte> Magic => "PHYSOFT1"u8;
     /// <summary>J24b: first eight bytes of a save of a world with collision filters or sensors (written only then, so a
@@ -40,7 +41,7 @@ public static class SoftSave
     /// <summary>SHA-256 of <see cref="ContractId"/>.</summary>
     public static byte[] ContractFingerprint() => SHA256.HashData(Encoding.UTF8.GetBytes(ContractId));
 
-    /// <summary>The contract this build writes: <see cref="ConvexContractId"/> for a world with a convex polyhedron.</summary>
+    /// <summary>The contract this build writes: <see cref="ConvexContractId"/> for a world with a convex polyhedron or a cylinder.</summary>
     internal static string Current(bool convex) => convex ? ConvexContractId : ContractId;
 
     /// <summary>SHA-256 of <see cref="Current"/>.</summary>
@@ -68,6 +69,8 @@ public sealed partial class SoftWorld
         int points = c.TotalPoints();
         var shapes = ConvexTable(out var shapeIndex);
         bool v3 = shapes.Count > 0;
+        bool hull = v3;   // J24d: a cylinder also takes the hull contract
+        for (int i = 0; i < b.Count && !hull; i++) hull = b.Kind[i] == (byte)SoftShapeKind.Cylinder;
         bool v2 = v3 || UsesFilters();
         int extra = v2 ? FilterRecordBytes : 0, bodyExtra = (v2 ? FilterRecordBytes + 1 : 0) + (v3 ? 4 : 0);
         int tableBytes = 0;
@@ -84,7 +87,7 @@ public sealed partial class SoftWorld
             + 4 + c.Count * 10 + points * 45;
         var w = new Writer(new byte[size]);
         w.Bytes(v3 ? SoftSave.MagicConvex : v2 ? SoftSave.MagicFilters : SoftSave.Magic);
-        w.Bytes(SoftSave.Fingerprint(v3));
+        w.Bytes(SoftSave.Fingerprint(hull));
         var s = settings;
         w.F(s.Gravity.X); w.F(s.Gravity.Y); w.F(s.Gravity.Z);
         w.I(s.TickRate); w.I(s.Substeps);
@@ -164,12 +167,12 @@ public sealed partial class SoftWorld
         int extra = v2 ? FilterRecordBytes : 0, bodyExtra = (v2 ? FilterRecordBytes + 1 : 0) + (v3 ? 4 : 0);
         var r = new Reader(data);
         r.Skip(8);
-        string? contract = SoftSave.ContractOf(r.Bytes(32), v3);
-        string current = SoftSave.Current(v3);
+        byte[] fingerprint = r.Bytes(32).ToArray();
+        // J24d: a PHYSOFT2 world with a cylinder has the hull contract; known once the bodies are read. A world without a body
+        // (or with boxes and spheres only) checks here, so another contract stops before the records are read.
+        string? contract = v3 ? SoftSave.ContractOf(fingerprint, true) : SoftSave.ContractOf(fingerprint, false) ?? SoftSave.ContractOf(fingerprint, true);
         if (contract is null)
-            throw new SoftPhysicsException("SOFT_SAVE_CONTRACT", $"the save was written under another SoftStep contract; this build reads '{current}'.");
-        if (contract != current && (options & SoftLoadOptions.ContinueOlderContract) == 0)
-            throw new SoftPhysicsException("SOFT_SAVE_CONTRACT", $"the save was written under '{contract}'; this build finds or solves contacts differently ('{current}'), so it would continue differently. Load it with SoftLoadOptions.ContinueOlderContract to continue it with this build's solver.");
+            throw new SoftPhysicsException("SOFT_SAVE_CONTRACT", $"the save was written under another SoftStep contract; this build reads '{SoftSave.Current(v3)}'.");
         var settings = new SoftWorldSettings
         {
             Gravity = new(r.F(), r.F(), r.F()),
@@ -253,6 +256,14 @@ public sealed partial class SoftWorld
             for (int col = 0; col < SoftBodyColumns.FloatColumns; col++)
                 if (!SoftMath.IsFinite(b.F[col][i])) throw new SoftPhysicsException("SOFT_SAVE_INVALID", $"body {b.Id[i]} has a non-finite value.");
         }
+        bool hull = v3;
+        for (int i = 0; i < count && !hull; i++) hull = b.Kind[i] == (byte)SoftShapeKind.Cylinder;
+        contract = SoftSave.ContractOf(fingerprint, hull);
+        string current = SoftSave.Current(hull);
+        if (contract is null)
+            throw new SoftPhysicsException("SOFT_SAVE_CONTRACT", $"the save was written under another SoftStep contract; this build reads '{current}'.");
+        if (contract != current && (options & SoftLoadOptions.ContinueOlderContract) == 0)
+            throw new SoftPhysicsException("SOFT_SAVE_CONTRACT", $"the save was written under '{contract}'; this build finds or solves contacts differently ('{current}'), so it would continue differently. Load it with SoftLoadOptions.ContinueOlderContract to continue it with this build's solver.");
         b.ClearWorldSlot();
         world.RebuildLookup();
         for (int i = 1; i < count; i++)

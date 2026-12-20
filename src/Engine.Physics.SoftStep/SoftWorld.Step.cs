@@ -828,7 +828,9 @@ public sealed partial class SoftWorld
         }
         float margin = SoftMath.Min(settings.SpeculativeDistance + PairMotion(f, ia, ib) * dt, 1f);
         int prefer = previous >= 0 && old.PointCount[previous] > 0 ? Preferred(old.Points[previous * 4].Feature) : -1;
-        int reference = Collide(ia, ib, plane, margin, ref m, prefer);
+        HeldFeatures held = default;   // J24d: the last points' features (hull pairs keep near-tied choices)
+        if (previous >= 0) for (int r = 0; r < old.PointCount[previous]; r++) held.Add(old.Points[previous * 4 + r].Feature);
+        int reference = Collide(ia, ib, plane, margin, ref m, prefer, held);
         next.PointCount[k] = (byte)m.Count;
         if (m.Count == 0) { sm.Count = 0; pairActive[k] = 0; return; }
         if (asleep[ia] != 0) pairWake[k] |= 1;
@@ -944,14 +946,14 @@ public sealed partial class SoftWorld
         (feature & SoftCollide.FlagEdge) != 0 ? -1 : (feature & SoftCollide.FlagReferenceB) != 0 ? 1 : 0;
 
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    private int Collide(int ia, int ib, int plane, float margin, ref SoftManifoldOut m, int prefer)
+    private int Collide(int ia, int ib, int plane, float margin, ref SoftManifoldOut m, int prefer, in HeldFeatures held = default)
     {
         ref readonly SoftShapeInfo sb = ref scratch.Shape[ib];
         if (plane >= 0)
         {
             SoftPlane p = planes[plane];
             if (sb.Kind == SoftShapeKind.Box) SoftCollide.PlaneBox(p.Normal, p.Offset, sb, margin, ref m);
-            else if (sb.Kind is SoftShapeKind.Cylinder or SoftShapeKind.Convex) SoftHull.PlaneHull(p.Normal, p.Offset, sb, margin, ref m);
+            else if (sb.Kind is SoftShapeKind.Cylinder or SoftShapeKind.Convex) SoftHull.PlaneHull(p.Normal, p.Offset, sb, margin, ref m, held);
             else SoftCollide.PlaneSphere(p.Normal, p.Offset, sb, margin, ref m);
             return 0;
         }
@@ -961,7 +963,7 @@ public sealed partial class SoftWorld
             // J24c: pairs with a convex polyhedron.
             if (sb.Kind == SoftShapeKind.Sphere) { SoftHull.HullSphere(sa, sb, true, margin, ref m); return 1; }
             if (sa.Kind == SoftShapeKind.Sphere) { SoftHull.HullSphere(sb, sa, false, margin, ref m); return 2; }
-            SoftHull.HullHullGeneral(sa, sb, margin, ref m, prefer);
+            SoftHull.HullHullGeneral(sa, sb, margin, ref m, held);
             return m.Count > 0 && (m.Feature[0] & SoftCollide.FlagReferenceB) != 0 ? 2 : 1;
         }
         if (sa.Kind == SoftShapeKind.Cylinder || sb.Kind == SoftShapeKind.Cylinder)
@@ -969,7 +971,7 @@ public sealed partial class SoftWorld
             // J24b: pairs with a cylinder go through the hull code.
             if (sb.Kind == SoftShapeKind.Sphere) { SoftHull.HullSphere(sa, sb, true, margin, ref m); return 1; }
             if (sa.Kind == SoftShapeKind.Sphere) { SoftHull.HullSphere(sb, sa, false, margin, ref m); return 2; }
-            SoftHull.HullHull(sa, sb, margin, ref m, prefer);
+            SoftHull.HullHull(sa, sb, margin, ref m, held);
             return m.Count > 0 && (m.Feature[0] & SoftCollide.FlagReferenceB) != 0 ? 2 : 1;
         }
         if (sa.Kind == SoftShapeKind.Box && sb.Kind == SoftShapeKind.Box)
@@ -1111,8 +1113,10 @@ public sealed partial class SoftWorld
             ref SoftSolverManifold old = ref manifolds[at];
             int kept = old.Count;
             int prefer = kept > 0 ? Preferred(points[old.First].Feature) : -1;
+            HeldFeatures held = default;
+            for (int r = 0; r < kept; r++) held.Add(points[old.First + r].Feature);
             SoftManifoldOut m = default;
-            int reference = Collide(ia, ib, plane, margin, ref m, prefer);
+            int reference = Collide(ia, ib, plane, margin, ref m, prefer, held);
             if (kept == 0 && m.Count == 0) continue;
             float roll1 = 0f, roll2 = 0f, rollZ = 0f, spin = 0f;
             if (kept > 0)
