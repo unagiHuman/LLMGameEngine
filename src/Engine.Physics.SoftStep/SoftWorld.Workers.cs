@@ -11,7 +11,7 @@ namespace Engine.Physics.SoftStep;
 // not depend on the order. The result is therefore the same bits for every W and every schedule.
 public sealed partial class SoftWorld
 {
-    private const int BodyBlock = 64, PairBlock = 32, SolveBlock = 16, GroupBlock = 8;
+    private const int BodyBlock = 64, PairBlock = 32, SolveBlock = 16, GroupBlock = 8, WideBlock = 16;
     /// <summary>Colours of the contact graph; pairs that fit none are solved after them on one worker.</summary>
     internal const int MaxColors = 32;
     /// <summary>A colour with fewer pairs is solved with the overflow (one worker): a barrier costs more than it saves.</summary>

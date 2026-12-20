@@ -57,6 +57,7 @@ public sealed partial class SoftWorld
         tickBodies = b; tickN = n; tickDt = 1f / settings.TickRate;
         integrateTicks = solveTicks = refreshTicks = 0;
         solvedPairs = 0;   // the manifold arrays are rewritten now: no diagnostics from them until accepted
+        SetSoftness();   // S7: before the workers (the in-place preparation reads it while one worker colours)
         RunTick();
         int refits = SumStat(StatRefits), speculative = SumStat(StatSpeculative), warm = SumStat(StatWarm);
         int linearClamps = SumStat(StatLinearClamps), angularClamps = SumStat(StatAngularClamps), positionClamps = SumStat(StatPositionClamps);
@@ -170,13 +171,22 @@ public sealed partial class SoftWorld
         }
         if (w == 0) tNarrow = Stopwatch.GetTimestamp();
 
-        // Colours of the solved pairs (one worker), then the contact preparation per pair.
-        if (ClaimSingle()) { ColorPairs(b, n, pairs); SetSoftness(); PlanWide(); }
+        // S7: the colours of the solved pairs on one worker (block 0) while the others prepare the solved manifolds in
+        // place, in pair order (the preparation does not depend on the colour or the position).
+        var f = b.F;
+        for (int blk = Claim(), blocks = 1 + Blocks(pairs, PairBlock); blk < blocks; blk = Claim())
+        {
+            if (blk == 0) { ColorPairs(b, n, pairs); PlanWide(); }
+            else
+            {
+                int s = (blk - 1) * PairBlock;
+                PreparePairs(b, s, Math2.Min(s + PairBlock, pairs));
+            }
+        }
         Barrier(ref phase);
         if (w == 0) tColor = Stopwatch.GetTimestamp();
-        var f = b.F;
         int solvedCount = colorStart[MaxColors + 1];
-        // S7: the colours by groups of four positions (prepared, then packed into the lane arrays), then the overflow.
+        // S7: the colours by groups of four positions (gathered, then packed into the lane arrays), then the overflow.
         int groupBlocks = Blocks(wideGroups, GroupBlock), overflowStart = colorStart[MaxColors];
         for (int blk = Claim(), blocks = groupBlocks + Blocks(solvedCount - overflowStart, PairBlock); blk < blocks; blk = Claim())
         {
@@ -188,7 +198,7 @@ public sealed partial class SoftWorld
             else
             {
                 int s = overflowStart + (blk - groupBlocks) * PairBlock, e = Math2.Min(s + PairBlock, solvedCount);
-                GatherAndPrepare(f, s, e);
+                Gather(s, e);
             }
         }
         Barrier(ref phase);
@@ -295,10 +305,10 @@ public sealed partial class SoftWorld
             for (int c = colorUsed - 1; c >= 0; c--)
             {
                 int first = wideBase[c], count = wideBase[c + 1] - first;
-                for (int blk = Claim(), blocks = Blocks(count, SolveBlock / 4); blk < blocks; blk = Claim())
+                for (int blk = Claim(), blocks = Blocks(count, WideBlock); blk < blocks; blk = Claim())
                 {
-                    int g = first + blk * (SolveBlock / 4);
-                    SolveGroups(g, Math2.Min(g + SolveBlock / 4, first + count), pass, h, last);
+                    int g = first + blk * WideBlock;
+                    SolveGroups(g, Math2.Min(g + WideBlock, first + count), pass, h, last);
                 }
                 Barrier(ref phase);
             }
@@ -1192,10 +1202,27 @@ public sealed partial class SoftWorld
 
     // ------------------------------------------------------------------ prepare
 
-    // S6: solve positions start..end-1: the pair's manifold and points copied from the narrow phase's pair-indexed
-    // arrays into solve order, then prepared there (pairs without points: an empty manifold).
+    // S7: the manifolds of pairs start..end-1 that will be solved (as ColorPairs decides: not asleep, not both frozen,
+    // with points), prepared in place in the narrow phase's pair-indexed arrays.
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    private void GatherAndPrepare(float[][] f, int start, int end)
+    private void PreparePairs(SoftBodyColumns b, int start, int end)
+    {
+        var f = b.F;
+        byte[] asleep = b.Asleep, frozen = scratch.Frozen;
+        for (int k = start; k < end; k++)
+        {
+            if (pairActive[k] == 0) continue;
+            int slot = candidateSort[k];
+            int ia = candidateA[slot], ib = candidateB[slot];
+            if (asleep[ia] != 0 || asleep[ib] != 0 || (frozen[ia] != 0 && frozen[ib] != 0)) continue;
+            PrepareManifold(f, manifolds, points, k);
+        }
+    }
+
+    // S6: solve positions start..end-1: the pair's manifold and (prepared, S7) points copied from the narrow phase's
+    // pair-indexed arrays into solve order (pairs without points: an empty manifold).
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private void Gather(int start, int end)
     {
         for (int i = start; i < end; i++)
         {
@@ -1206,7 +1233,6 @@ public sealed partial class SoftWorld
             sm = manifolds[k];
             sm.First = i * 4;
             Array.Copy(points, k * 4, solvePoints, i * 4, sm.Count);
-            PrepareManifold(f, solveManifolds, solvePoints, i);
         }
     }
 
@@ -1217,14 +1243,17 @@ public sealed partial class SoftWorld
         Softness(settings.ContactHertz * 2f, h, out staticBias, out staticMass, out staticImpulse);
     }
 
+    // S7: the rotations and inverse inertias are read from the solver copies (one cache line per body; the same bits as
+    // the scratch columns: BeginTick writes both, and PackPoses copies the rotation before every refresh).
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void PrepareManifold(float[][] f, SoftSolverManifold[] manifolds, SoftSolverPoint[] points, int mi)
     {
-        var sc = scratch;
         float[] im = f[SoftBodyColumns.InvMass];
         ref SoftSolverManifold m = ref manifolds[mi];
         int a = m.A, bb = m.B;
         float ima = im[a], imb = im[bb];
+        ref readonly SoftSolverBody A = ref solverBodies[a], B = ref solverBodies[bb];
+        ref readonly SoftSolverPose PA = ref solverPoses[a], PB = ref solverPoses[bb];
         bool stat = ima == 0f || imb == 0f;
         m.BiasRate = stat ? staticBias : softBias;
         m.MassScale = stat ? staticMass : softMass;
@@ -1232,10 +1261,10 @@ public sealed partial class SoftWorld
         float nx = m.Nx, ny = m.Ny, nz = m.Nz;
         if (m.Reference != 0)
         {
-            int r = m.Reference == 1 ? a : bb;
-            m.NLx = sc.R00[r] * nx + sc.R10[r] * ny + sc.R20[r] * nz;
-            m.NLy = sc.R01[r] * nx + sc.R11[r] * ny + sc.R21[r] * nz;
-            m.NLz = sc.R02[r] * nx + sc.R12[r] * ny + sc.R22[r] * nz;
+            ref readonly SoftSolverPose R = ref m.Reference == 1 ? ref PA : ref PB;
+            m.NLx = R.R00 * nx + R.R10 * ny + R.R20 * nz;
+            m.NLy = R.R01 * nx + R.R11 * ny + R.R21 * nz;
+            m.NLz = R.R02 * nx + R.R12 * ny + R.R22 * nz;
         }
         float vax = f[SoftBodyColumns.Vx][a], vay = f[SoftBodyColumns.Vy][a], vaz = f[SoftBodyColumns.Vz][a];
         float wax = f[SoftBodyColumns.Wx][a], way = f[SoftBodyColumns.Wy][a], waz = f[SoftBodyColumns.Wz][a];
@@ -1250,25 +1279,26 @@ public sealed partial class SoftWorld
             float half = m.Reference != 0 ? 0.5f * p.InitialSeparation : 0f;
             float qax = p.RAx - nx * half, qay = p.RAy - ny * half, qaz = p.RAz - nz * half;
             float qbx = p.RBx + nx * half, qby = p.RBy + ny * half, qbz = p.RBz + nz * half;
-            p.LAx = sc.R00[a] * qax + sc.R10[a] * qay + sc.R20[a] * qaz;
-            p.LAy = sc.R01[a] * qax + sc.R11[a] * qay + sc.R21[a] * qaz;
-            p.LAz = sc.R02[a] * qax + sc.R12[a] * qay + sc.R22[a] * qaz;
-            p.LBx = sc.R00[bb] * qbx + sc.R10[bb] * qby + sc.R20[bb] * qbz;
-            p.LBy = sc.R01[bb] * qbx + sc.R11[bb] * qby + sc.R21[bb] * qbz;
-            p.LBz = sc.R02[bb] * qbx + sc.R12[bb] * qby + sc.R22[bb] * qbz;
-            p.NormalMass = EffectiveMass(a, bb, ima, imb, p.RAx, p.RAy, p.RAz, p.RBx, p.RBy, p.RBz, nx, ny, nz);
-            p.TangentMass1 = EffectiveMass(a, bb, ima, imb, p.RAx, p.RAy, p.RAz, p.RBx, p.RBy, p.RBz, m.T1x, m.T1y, m.T1z);
-            p.TangentMass2 = EffectiveMass(a, bb, ima, imb, p.RAx, p.RAy, p.RAz, p.RBx, p.RBy, p.RBz, m.T2x, m.T2y, m.T2z);
-            float dvx = (vbx + (wby * p.RBz - wbz * p.RBy)) - (vax + (way * p.RAz - waz * p.RAy));
-            float dvy = (vby + (wbz * p.RBx - wbx * p.RBz)) - (vay + (waz * p.RAx - wax * p.RAz));
-            float dvz = (vbz + (wbx * p.RBy - wby * p.RBx)) - (vaz + (wax * p.RAy - way * p.RAx));
+            p.LAx = PA.R00 * qax + PA.R10 * qay + PA.R20 * qaz;
+            p.LAy = PA.R01 * qax + PA.R11 * qay + PA.R21 * qaz;
+            p.LAz = PA.R02 * qax + PA.R12 * qay + PA.R22 * qaz;
+            p.LBx = PB.R00 * qbx + PB.R10 * qby + PB.R20 * qbz;
+            p.LBy = PB.R01 * qbx + PB.R11 * qby + PB.R21 * qbz;
+            p.LBz = PB.R02 * qbx + PB.R12 * qby + PB.R22 * qbz;
+            float rax = p.RAx, ray = p.RAy, raz = p.RAz, rbx = p.RBx, rby = p.RBy, rbz = p.RBz;
+            p.NormalMass = EffectiveMass(A, B, ima, imb, rax, ray, raz, rbx, rby, rbz, nx, ny, nz);
+            p.TangentMass1 = EffectiveMass(A, B, ima, imb, rax, ray, raz, rbx, rby, rbz, m.T1x, m.T1y, m.T1z);
+            p.TangentMass2 = EffectiveMass(A, B, ima, imb, rax, ray, raz, rbx, rby, rbz, m.T2x, m.T2y, m.T2z);
+            float dvx = (vbx + (wby * rbz - wbz * rby)) - (vax + (way * raz - waz * ray));
+            float dvy = (vby + (wbz * rbx - wbx * rbz)) - (vay + (waz * rax - wax * raz));
+            float dvz = (vbz + (wbx * rby - wby * rbx)) - (vaz + (wax * ray - way * rax));
             p.RelativeVelocity = dvx * nx + dvy * ny + dvz * nz;
         }
         if (m.Rolling > 0f)
         {
-            m.RollMass1 = AngularMass(a, bb, m.T1x, m.T1y, m.T1z);
-            m.RollMass2 = AngularMass(a, bb, m.T2x, m.T2y, m.T2z);
-            m.SpinMass = AngularMass(a, bb, m.Nx, m.Ny, m.Nz);
+            m.RollMass1 = AngularMass(A, B, m.T1x, m.T1y, m.T1z);
+            m.RollMass2 = AngularMass(A, B, m.T2x, m.T2y, m.T2z);
+            m.SpinMass = AngularMass(A, B, m.Nx, m.Ny, m.Nz);
         }
         if (m.Count >= 2)
         {
@@ -1280,32 +1310,32 @@ public sealed partial class SoftWorld
             }
             float inv = 1f / m.Count;
             m.CAx = cax * inv; m.CAy = cay * inv; m.CAz = caz * inv; m.CBx = cbx * inv; m.CBy = cby * inv; m.CBz = cbz * inv;
-            m.CentroidMass = EffectiveMass(a, bb, ima, imb, m.CAx, m.CAy, m.CAz, m.CBx, m.CBy, m.CBz, nx, ny, nz);
+            m.CentroidMass = EffectiveMass(A, B, ima, imb, m.CAx, m.CAy, m.CAz, m.CBx, m.CBy, m.CBz, nx, ny, nz);
         }
     }
 
     // 1 / (t (IA^-1 + IB^-1) t): angular mass about the axis t.
-    private float AngularMass(int a, int b, float tx, float ty, float tz)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static float AngularMass(in SoftSolverBody a, in SoftSolverBody b, float tx, float ty, float tz)
     {
-        var sc = scratch;
-        float ia = tx * (sc.I00[a] * tx + sc.I01[a] * ty + sc.I02[a] * tz) + ty * (sc.I01[a] * tx + sc.I11[a] * ty + sc.I12[a] * tz) + tz * (sc.I02[a] * tx + sc.I12[a] * ty + sc.I22[a] * tz);
-        float ib = tx * (sc.I00[b] * tx + sc.I01[b] * ty + sc.I02[b] * tz) + ty * (sc.I01[b] * tx + sc.I11[b] * ty + sc.I12[b] * tz) + tz * (sc.I02[b] * tx + sc.I12[b] * ty + sc.I22[b] * tz);
+        float ia = tx * (a.I00 * tx + a.I01 * ty + a.I02 * tz) + ty * (a.I01 * tx + a.I11 * ty + a.I12 * tz) + tz * (a.I02 * tx + a.I12 * ty + a.I22 * tz);
+        float ib = tx * (b.I00 * tx + b.I01 * ty + b.I02 * tz) + ty * (b.I01 * tx + b.I11 * ty + b.I12 * tz) + tz * (b.I02 * tx + b.I12 * ty + b.I22 * tz);
         float k = ia + ib;
         return k > 0f ? 1f / k : 0f;
     }
 
-    private float EffectiveMass(int a, int b, float ima, float imb, float rax, float ray, float raz, float rbx, float rby, float rbz, float dx, float dy, float dz)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static float EffectiveMass(in SoftSolverBody a, in SoftSolverBody b, float ima, float imb, float rax, float ray, float raz, float rbx, float rby, float rbz, float dx, float dy, float dz)
     {
-        var sc = scratch;
         // (r x d) for each side, then dᵀ(...)d through the world inverse inertia.
         float cax = ray * dz - raz * dy, cay = raz * dx - rax * dz, caz = rax * dy - ray * dx;
         float cbx = rby * dz - rbz * dy, cby = rbz * dx - rbx * dz, cbz = rbx * dy - rby * dx;
-        float iax = sc.I00[a] * cax + sc.I01[a] * cay + sc.I02[a] * caz;
-        float iay = sc.I01[a] * cax + sc.I11[a] * cay + sc.I12[a] * caz;
-        float iaz = sc.I02[a] * cax + sc.I12[a] * cay + sc.I22[a] * caz;
-        float ibx = sc.I00[b] * cbx + sc.I01[b] * cby + sc.I02[b] * cbz;
-        float iby = sc.I01[b] * cbx + sc.I11[b] * cby + sc.I12[b] * cbz;
-        float ibz = sc.I02[b] * cbx + sc.I12[b] * cby + sc.I22[b] * cbz;
+        float iax = a.I00 * cax + a.I01 * cay + a.I02 * caz;
+        float iay = a.I01 * cax + a.I11 * cay + a.I12 * caz;
+        float iaz = a.I02 * cax + a.I12 * cay + a.I22 * caz;
+        float ibx = b.I00 * cbx + b.I01 * cby + b.I02 * cbz;
+        float iby = b.I01 * cbx + b.I11 * cby + b.I12 * cbz;
+        float ibz = b.I02 * cbx + b.I12 * cby + b.I22 * cbz;
         float k = ima + imb + (cax * iax + cay * iay + caz * iaz) + (cbx * ibx + cby * iby + cbz * ibz);
         return k > 0f ? 1f / k : 0f;
     }

@@ -92,7 +92,7 @@ public sealed partial class SoftWorld
         return c;
     }
 
-    // The preparation of the groups g0..g1-1: the solve positions of each group (as GatherAndPrepare), then its lanes.
+    // The preparation of the groups g0..g1-1: the solve positions of each group (as Gather), then its lanes.
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void PrepareGroups(float[][] f, int g0, int g1)
     {
@@ -101,7 +101,7 @@ public sealed partial class SoftWorld
         {
             while (wideBase[c + 1] <= g) c++;
             int s = colorStart[c] + ((g - wideBase[c]) << 2), e = Math2.Min(s + 4, colorStart[c + 1]);
-            GatherAndPrepare(f, s, e);
+            Gather(s, e);
             if (!wideTick) continue;
             for (int lane = 0; lane < 4; lane++) PackLane(g, lane, s + lane < e ? s + lane : -1);
         }
