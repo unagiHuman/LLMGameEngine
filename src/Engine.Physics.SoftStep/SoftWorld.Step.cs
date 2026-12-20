@@ -215,9 +215,9 @@ public sealed partial class SoftWorld
         for (int sub = 0; sub < substeps; sub++)
         {
             long a = w == 0 ? Stopwatch.GetTimestamp() : 0;
-            for (int blk = Claim(), blocks = Blocks(n, BodyBlock); blk < blocks; blk = Claim())
+            for (int blk = Claim(), blocks = Blocks(n, IntegrateBlock); blk < blocks; blk = Claim())
             {
-                int s = blk * BodyBlock, e = Math2.Min(s + BodyBlock, n);
+                int s = blk * IntegrateBlock, e = Math2.Min(s + IntegrateBlock, n);
                 if (sub > 0) UnpackVelocities(b, s, e);
                 IntegrateVelocities(b, s, e, h, w);
                 PackVelocities(b, s, e);
@@ -227,9 +227,9 @@ public sealed partial class SoftWorld
             SolveColors(b, ref phase, w, SolvePass.WarmStart, h, false);
             SolveColors(b, ref phase, w, SolvePass.Bias, h, false);
             long d = w == 0 ? Stopwatch.GetTimestamp() : 0;
-            for (int blk = Claim(), blocks = Blocks(n, BodyBlock); blk < blocks; blk = Claim())
+            for (int blk = Claim(), blocks = Blocks(n, IntegrateBlock); blk < blocks; blk = Claim())
             {
-                int s = blk * BodyBlock, e = Math2.Min(s + BodyBlock, n);
+                int s = blk * IntegrateBlock, e = Math2.Min(s + IntegrateBlock, n);
                 UnpackVelocities(b, s, e);
                 IntegratePositions(b, s, e, h, w);
                 UpdateShapes(b, s, e);
@@ -239,9 +239,9 @@ public sealed partial class SoftWorld
             Barrier(ref phase);
             long e0 = w == 0 ? Stopwatch.GetTimestamp() : 0;
             float remaining = SoftMath.Max(substeps - 1 - sub, 1) * h;
-            for (int blk = Claim(), blocks = Blocks(pairs, PairBlock); blk < blocks; blk = Claim())
+            for (int blk = Claim(), blocks = Blocks(pairs, RefreshBlock); blk < blocks; blk = Claim())
             {
-                int s = blk * PairBlock, e = Math2.Min(s + PairBlock, pairs);
+                int s = blk * RefreshBlock, e = Math2.Min(s + RefreshBlock, pairs);
                 RefreshFastPairs(b, s, e, remaining, dt, w);
             }
             Barrier(ref phase);
@@ -365,11 +365,11 @@ public sealed partial class SoftWorld
         // without points); joined here in block order.
         if (late.Length < empty) late = new int[empty * 2];
         lateCount = 0;
-        for (int blk = 0, blocks = Blocks(tickPairs, PairBlock); blk < blocks; blk++)
+        for (int blk = 0, blocks = Blocks(tickPairs, RefreshBlock); blk < blocks; blk++)
         {
             int count = lateBlock[blk];
             if (count == 0) continue;
-            Array.Copy(lateAt, blk * PairBlock, late, lateCount, count);
+            Array.Copy(lateAt, blk * RefreshBlock, late, lateCount, count);
             lateCount += count;
         }
     }
@@ -819,7 +819,7 @@ public sealed partial class SoftWorld
         if (points.Length < count * 4) points = new SoftSolverPoint[count * 8];
         if (solveManifolds.Length < count) { solveManifolds = new SoftSolverManifold[count * 2]; slotOf = new int[count * 2]; }
         if (solvePoints.Length < count * 4) solvePoints = new SoftSolverPoint[count * 8];
-        if (lateAt.Length < count) { lateAt = new int[count * 2]; lateBlock = new int[count * 2 / PairBlock + 1]; }
+        if (lateAt.Length < count) { lateAt = new int[count * 2]; lateBlock = new int[count * 2 / RefreshBlock + 1]; }
         if (pairPrevious.Length < count) { pairPrevious = new int[count * 2]; pairWake = new byte[count * 2]; pairActive = new byte[count * 2]; pairColor = new int[count * 2]; colorPairs = new int[count * 2]; }
         tickPairs = count;
     }
@@ -1252,7 +1252,7 @@ public sealed partial class SoftWorld
             int at = slotOf[k];
             if (at >= firstEmpty && pairActive[k] != 0) lateAt[start + lateHere++] = at;
         }
-        lateBlock[start / PairBlock] = lateHere;
+        lateBlock[start / RefreshBlock] = lateHere;
     }
 
     // ------------------------------------------------------------------ prepare
