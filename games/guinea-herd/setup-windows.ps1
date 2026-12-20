@@ -19,4 +19,4 @@ Copy-Item -Path (Join-Path $PSScriptRoot 'src/*') -Destination (Join-Path $out '
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'types') -Destination $out -Recurse
 Write-Output "Created $out"
 Write-Output "Build: & '$Sdk/build-game.ps1' -Project '$out' -OutputDirectory '$out-product'"
-Write-Output "Run:   dotnet '$out-product/GuineaHerd.dll' --scene valley"
+Write-Output "Run:   dotnet '$out-product/GuineaHerd.dll' --scene run"

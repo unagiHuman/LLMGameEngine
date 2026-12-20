@@ -1,7 +1,20 @@
+import {runStride,pawShadow} from './stride.ts';
 import {bodyShader,stepShader,distantShader} from './gait.ts';
 import {liningColour} from './packed.ts';
 
 // Pose, scale and coat all come from the same instance, across every LOD.
+const running=globalThis.runMode==='1';
+const ground=running?`
+  float ground=.68*sin(.069*base.x+.05*base.z)+.5*cos(.091*base.z-.034*base.x)+.21*sin(.151*base.x-.112*base.z);
+  float down=-base.z;
+  if(down>=384.)ground=-21.+max(0.,4.-.002*(base.x*base.x+(down-464.)*(down-464.)));
+  else if(down>338.)ground=-90.;
+  else if(down>=330.)ground=-11.144+(down-330.)*.268;
+  else if(down>=278.)ground=-(down-278.)*.21430769;
+  else if(down>=158.)ground=min(1.,min((down-158.)*.08,abs(down-237.)*.05))*1.65;
+  else if(down>130.)ground=-1.36;
+  else ground*=min(1.,(130.-down)*.09);`:'';
+const altitude=running?'(base.y-ground)':'base.y';
 export const vertexShader = `
 attribute float part;
 attribute vec4 origin;
@@ -28,7 +41,7 @@ varying float legHeight;
 void main(){
   vec3 p=position;
   float seed=markings.y;
-  vec3 base=origin.xyz;
+  vec3 base=origin.xyz;${ground}
   #ifdef RIDER
     // Local Y is the giant's outward normal. Local Z points toward its nose.
     vec3 up=motion.xyz;
@@ -65,7 +78,7 @@ void main(){
     worldNormal=side*normal.x+up*normal.y+forward*normal.z;
     float joined=1.;
   #else
-    float joined=markings.z;
+    float joined=${running?'0.':'markings.z'};
     float size=origin.w*(1.+.19*joined);
     float width=.91+.18*fract(seed*17.13);
     #if defined(VALLEY) && defined(DISTANT)
@@ -76,21 +89,21 @@ void main(){
     dir=dot(dir,dir)<.001 ? vec2(0.,1.) : normalize(dir);
     vec3 n=normal;
     #ifdef DISTANT
-      ${distantShader}
+      ${running?runStride:distantShader}
     #else
-      ${bodyShader}
+      ${running?runStride:bodyShader}
     #endif
     #ifdef VALLEY
       // Extend bearing feet into the fur. The local plane follows the slope.
       if(part>4.5 && part<7.5){
         float grip=.05+.077*smoothstep(.12,.44,abs(pitch));
-        p.y-=grip*smoothstep(0.,1.96,uv.x)*smoothstep(.02,.1,base.y);
-        p.y=max(p.y,-base.y/(size*dimensions.y));
+        p.y-=grip*smoothstep(0.,1.96,uv.x)*smoothstep(.02,.1,${altitude});
+        p.y=max(p.y,-${altitude}/(size*dimensions.y));
       }
     #endif
     if(abs(pitch)>.001){
       #ifdef VALLEY
-        float roll=(.18+.16*abs(pitch))*sin(clock*3.1+seed*65.)*smoothstep(.02,.17,base.y);
+        float roll=${running?'0.':`(.18+.16*abs(pitch))*sin(clock*3.1+seed*65.)*smoothstep(.02,.17,${altitude})`};
       #else
         float roll=.18*abs(pitch)*sin(clock+seed*65.);
       #endif
@@ -100,7 +113,7 @@ void main(){
       n.yz=vec2(c*n.y+s*n.z,c*n.z-s*n.y);
       p.xy=vec2(p.x-roll*p.y,p.y+roll*p.x);
       n.xy=vec2(n.x-roll*n.y,n.y+roll*n.x);
-      p.y=max(-base.y/(size*dimensions.y),p.y+.24);
+      p.y=max(-${altitude}/(size*dimensions.y),p.y+.24);
     }
     p*=dimensions*size;
     p.x*=width;
@@ -129,7 +142,7 @@ void main(){
     legHeight=p.y/dimensions.y;
   #endif
   detail=uv;
-  colourData=vec4(part,markings.xyz);
+  colourData=vec4(part,${running?'markings.x,markings.y,0.':'markings.xyz'});
   vec3 rel=(base-vec3(centre.x,0.,centre.y))/centre.z;
   #ifdef RIDER
   // The flank facing another body is below the crown even on a sloping cheek.
@@ -250,8 +263,16 @@ void main(){
     float strands=noise(field*vec2(10.,56.)+tuft*.32)-.5;
     edge=1.12*tuft+.66*strands;
     fibre=.144*tuft+.099*strands;
-  #elif !defined(DISTANT)
-    edge=.23*sin(26.*u+15.*side+18.*h+seed*9.);
+  #elif ${running?"defined(VALLEY)":"!defined(DISTANT)"}
+    ${running?`
+    float arc=atan(side,h-.224);
+    float whorl=smoothstep(.26,.42,u)-smoothstep(.71,.93,u);
+    vec2 locks=vec2(u,.21*arc+.058*(whorl-.5)*sin(arc*2.));
+    tuft=noise(locks*vec2(6.,24.)+seed*17.)-.5;
+    float strands=noise(locks*vec2(12.,69.)+tuft*.44)-.5;
+    fibre=.19*tuft+.13*strands;
+    edge=.86*tuft+.68*strands;
+    `:'edge=.23*sin(26.*u+15.*side+18.*h+seed*9.);'}
   #endif
   float cheek=patchMask(vec2(u-.179-.39*side*(a-.5),h-.282),
     vec2(.192+.145*a,.178+.108*b),edge);
@@ -332,7 +353,14 @@ void main(){
     contact=.59+.41*smoothstep(.005,.225,h);
     rim+=.072*(1.-facing)*(1.-facing);
   #endif
-  vec3 c=(pigment*diffuse+rim)*contact;
+  ${running?`
+  // Broad warm backscatter, with the undercoat in shade along the flanks.
+  float wrap=.5+.5*dot(n,sun);
+  float openFur=smoothstep(.07,.43,h)*(.74+.26*smoothstep(-.42,.82,n.y));
+  diffuse=vec3(.79,.75,.72)+vec3(.32,.29,.24)*wrap+.08*n.y;
+  contact=.39+.61*openFur;
+  rim=.034*(1.-facing)*wrap;
+  `:''}vec3 c=(pigment*diffuse+rim)*contact;
   #ifdef DISTANT
     // A subpixel eye on the cheek of the small airborne mesh.
     vec2 eyeOffset=vec2(u-.112,h-.346);
@@ -432,15 +460,21 @@ void main(){
     float farMix=smoothstep(.019,.15,lighting.y);
     float crown=smoothstep(.43,1.33,lighting.z);
     float earLight=part>.5 && part<1.5 ? .35*smoothstep(.29,.88,abs(detail.x)) : 0.;
-    c*=vec3(.96,.806,.715)*(.54+.47*smoothstep(.025,.46,h))*(.76+.29*crown);
-    c+=vec3(.033,.022,.025)+vec3(1.,.738,.316)*(.76*edgeLight*(.36+.67*crown)+earLight+.14*light);
+    ${running?`
+    float velvet=(1.-facing)*smoothstep(.12,.78,wrap)*openFur;
+    c*=vec3(1.,.90,.81)*(.84+.19*crown);
+    c+=vec3(1.,.734,.421)*(.015+.154*velvet*(1.+fibre)+.22*earLight);
+    vec3 pale=max(c-.59,vec3(0.));
+    c-=pale*pale/(.29+pale);
+    `:`c*=vec3(.96,.806,.715)*(.54+.47*smoothstep(.025,.46,h))*(.76+.29*crown);
+    c+=vec3(.033,.022,.025)+vec3(1.,.738,.316)*(.76*edgeLight*(.36+.67*crown)+earLight+.14*light);`}
     // At distance follow the light wrapping the fold. Retain a little
     // colour variation within the fleece, suppress individual hard glints.
     float lift=smoothstep(.37,2.43,lighting.z);
     vec3 mass=mix(vec3(.144,.081,.073),vec3(.89,.60,.343),lift);
     mass*=.86+.14*smoothstep(.05,.41,h);
-    c=mix(c,mass,farMix*(${globalThis.wallMode==='1'?'.24':'.76'}+.13*smoothstep(.14,.38,lighting.y)));
-    c=mix(c,vec3(.93,.627,.335),${globalThis.wallMode==='1'?'.37':'.72'}*lighting.y);
+    c=mix(c,mass,farMix*(${globalThis.wallMode==='1' || globalThis.runMode==='1'?'.24':'.76'}+.13*smoothstep(.14,.38,lighting.y)));
+    c=mix(c,vec3(.93,.627,.335),${globalThis.wallMode==='1' || globalThis.runMode==='1'?'.37':'.72'}*lighting.y);
     c=mix(c,vec3(.903,.619,.354),farHaze);
     vec3 shoulder=max(vec3(0.),c-.8);
     c-=shoulder*shoulder/(.18+shoulder);
@@ -464,7 +498,7 @@ varying float strength;
 #ifdef PAWS
 varying vec4 soleZ, soleY;
 vec2 contactPoint(float front,float left,float rate,float phase){
-  ${stepShader}
+  ${running?pawShadow:stepShader}
   float activeStep=smoothstep(.012,.16,rate);
   return vec2(mix(-.29,.228,front)+activeStep*stepZ,activeStep*stepY);
 }
@@ -487,9 +521,9 @@ void main(){
     p.y-=.073*p.z;
     strength=.56;
   #else
-    if(base.y>.08 || markings.z>.25){gl_Position=vec4(2.,2.,2.,1.);return;}
+    ${running?ground+'\n    base.y-=ground;\n    ':''}if(base.y>.08${running?'':' || markings.z>.25'}){gl_Position=vec4(2.,2.,2.,1.);return;}
     strength=.67*(1.-smoothstep(0.,.08,base.y));
-    base.y=0.;
+    base.y=${globalThis.runMode==='1'?'ground+.008':'0.'};
   #endif
   #ifdef RUNNER
     // Extend a soft shadow away from the setting sun.

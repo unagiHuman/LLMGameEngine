@@ -81,13 +81,23 @@ export function model(level: Detail, mounted=false, flying=false, recessed=false
     });
   }
   // A small section count leaves room for four articulated silhouettes.
+  const field=globalThis.runMode==="1";
   const compact=flying && level===0;
   const smallRunner=level===0 && globalThis.valleyMode==='1';
-  const rows = horizon ? [0,.197,.758,1] : smallRunner ? [0,.135,.48,.838,1] : compact ? [0,.154,.805,1] : mounted && level>=1 ?
+  const rows = horizon ? [0,.197,.758,1] : smallRunner ? (field?[0,.114,.275,.48,.777,.936,1]:[0,.135,.48,.838,1]) : compact ? [0,.154,.805,1] : mounted && level>=1 ?
     (level===1?[0,.052,.19,.302,.56,.78,.937,1]:[0,.015,.052,.114,.201,.29,.36,.555,.755,.866,.95,.99,1]) :
     level===0 ? [0,.114,.374,.793,1] : level===1 ?
     [0,.056,.204,.32,.527,.758,.919,1] : (level===3?stations:profile).map(s=>s[0]);
-  const sides=horizon ? 4 : level===1 && globalThis.valleyMode==='1' ? 8 : compact ? 4 : mounted && level===1 ? 6 : mounted && level===2 ? 10 : [5,6,12,30][level];
+  const sides=horizon ? 4 : field && smallRunner?8:level===1 && globalThis.valleyMode==='1' ? 8 : compact ? 4 : mounted && level===1 ? 6 : mounted && level===2 ? 10 : [5,6,12,30][level];
+  function shapeHead(p:V,u:number,a:number){
+    if(mounted || field){
+      // Round crown, dipped nape and higher rump seen from the outside of the pile.
+      const nape=Math.max(0,1-Math.abs(u-.30)*8);
+      p[0]*=1+.11*Math.max(0,1-Math.abs(u-.17)*6)-.10*nape;
+      p[1]+=(field?.038:0)*Math.max(0,1-u*3);
+      p[1]+=(.044*Math.max(0,1-Math.abs(u-.174)*5)-.024*nape)*Math.max(0,Math.cos(a));
+    }
+  }
   hull(rows,sides,(u,a)=>{
     // The six-sided section has no vertex on its equator.
     const p=skin(u,a);
@@ -95,12 +105,7 @@ export function model(level: Detail, mounted=false, flying=false, recessed=false
     if (sides===6) p[0]*=1.14;
     if (sides===10) p[0]*=1.046;
     if (sides===5 && Math.cos(a)<-.7) p[1]=skin(u,Math.PI)[1];
-    if(mounted){
-      // Round crown, dipped nape and higher rump seen from the outside of the pile.
-      const nape=Math.max(0,1-Math.abs(u-.30)*8);
-      p[0]*=1+.11*Math.max(0,1-Math.abs(u-.17)*6)-.10*nape;
-      p[1]+=(.044*Math.max(0,1-Math.abs(u-.174)*5)-.024*nape)*Math.max(0,Math.cos(a));
-    }
+    shapeHead(p,u,a);
     return point(p,outward(u,a),coat);
   });
 
@@ -115,7 +120,7 @@ export function model(level: Detail, mounted=false, flying=false, recessed=false
         v*=Math.sqrt(1-.5*l*l);
       }
       const arch=Math.sin(Math.PI*t);
-      const width=(.058+.018*arch-.014*t)*(mounted?1.09:1);
+      const width=(.058+.018*arch-.014*t)*(mounted?1.09:field?1.23:1);
       const fold=Math.max(0,-v)**3;
       const u=.287-.069*t+width*v+.014*arch-.017*fold;
       const h=(mounted?.447:.417)-.136*t+.013*arch+.019*v*t+.011*t*v*v;
@@ -124,9 +129,9 @@ export function model(level: Detail, mounted=false, flying=false, recessed=false
       const angle=Math.acos(Math.max(-1,Math.min(1,(2*h-top-bottom)/(top-bottom))));
       const cheek=skin(u,angle)[0];
       const lift=-.004+.013*t+(mounted?.057:.027)*arch+.011*v*v*arch-.010*fold*t;
-      return [s*(cheek+lift),h,.5-u];
+      return [s*(cheek+lift+(field?.062*arch:0)),h+(field?.099*arch+.026*t:0),.5-u-(field?.047*t:0)];
     };
-    if (level===0) {
+    if (level===0 && !field) {
       const n: V=[s,.28,.22];
       const root=point(surface(0,0),n,ear);
       const back=point(surface(.83,1),n,ear), front=point(surface(.88,-1),n,ear);
@@ -145,9 +150,11 @@ export function model(level: Detail, mounted=false, flying=false, recessed=false
   }
   function face(s: number) {
     const p=skin(.112,s*1.14), n=outward(.112,s*1.14), hi=level===3;
+    // The eye socket has to follow the lifted, widened cheek as well.
+    if (field) shapeHead(p,.112,s*1.14);
     if (!mounted && level>=2) oval(add(p,n,-.001),[.0295,.0295,.009],lid,hi?18:8,hi?4:1,n);
     // A recessed round globe retains curvature at oblique angles.
-    const r=mounted ? .035 : .0252;
+    const r=mounted ? .035 : field ? .0268 : .0252;
     oval(add(p,n,mounted ? .018 : level<=1 ? .002 : -.002),[r,r,.024],eye,
       mounted?level===2?7:4:hi?18:level===2?9:4,hi?8:level===2?2:1,n);
   }
@@ -252,7 +259,7 @@ export function model(level: Detail, mounted=false, flying=false, recessed=false
       // Overlap the foot and shin through the entire kick, including the four-sided LOD.
       oval([x,.024,z],[.036,.034,.045],paw,hi?9:level===2?5:4,hi?3:level===2?2:1);
     }else if(level>=2) oval([x,.024,z],[.028,.023,.029],paw,hi?9:5,hi?3:1);
-    oval([x,.018,z+length*.31],[.032,.018,length*.51],paw,hi?12:level===2?7:4,hi?5:level===2?2:1);
+    oval([x,.018,z+length*.31],[field?.044:.032,field?.024:.018,length*(field?.61:.51)],paw,hi?12:level===2?7:4,hi?5:level===2?2:1);
     if(level===1) return;
     const count=front?4:3;
     for(let i=0;i<count;i++){
@@ -266,25 +273,25 @@ export function model(level: Detail, mounted=false, flying=false, recessed=false
   for (const s of [-1,1]) {
     if(!horizon)pinna(s);
     if (level>=1) face(s);
-    if(!recessed && !smallRunner){foot(s,true); foot(s,false);}
+    if(!recessed && (!smallRunner || field && !horizon)){foot(s,true); foot(s,false);}
   }
-  if (level===3) {
+  if (level===3 || field && level>0) {
     // Tapered locks skim the surface, following the curved flank rather than its tangent.
     let seed=2719;
     const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
-    for (let i=0;i<4500;i++) {
-      const u=.025+rand()*.945,a=tau*rand(),p=skin(u,a),n=outward(u,a);
+    for (let i=0;i<(level===3?4500:level===2?108:26);i++) {
+      const u=field?(i%3?.69:.26)+rand()*.28:.025+rand()*.945,a=field?(rand()-.5)*3.65:tau*rand(),p=skin(u,a),n=outward(u,a);
       if (u<.048 || (Math.abs(u-.112)<.037 && Math.abs(Math.cos(a)-.42)<.19)) continue;
       const flank=Math.abs(Math.sin(a)), low=1-Math.cos(a);
       const reach=(.015+.048*rand()**1.45)*(1+.39*flank+.21*low);
       const bend=(u<.30 ? .86:.45)+.31*low;
       const turn=reach*(bend*3.9*Math.sin(a)+(rand()-.5)*1.25);
-      const v=Math.min(.999,u+reach);
+      const v=Math.min(.999,u+(field && u<.46?-reach:reach));
       const end=skin(v,a+turn), endN=outward(v,a+turn);
       const lateral=cross(n,sub(end,p)), base=add(p,n,-.00065);
-      const tip=add(end,endN,.0013+.006*rand()**2);
+      const tip=add(end,endN,field?.014+.022*rand():.0013+.006*rand()**2);
       tip[1]=Math.max(.002,tip[1]-.004*flank*low*rand());
-      const width=.00055+.00145*rand(), shade=rand();
+      const width=field?.008+.011*rand():.00055+.00145*rand(), shade=rand();
       indices.push(point(add(base,lateral,width),n,hair,shade),point(add(base,lateral,-width),n,hair,shade),
         point(tip,endN,hair,shade,1));
     }

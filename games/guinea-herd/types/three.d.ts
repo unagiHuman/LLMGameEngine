@@ -3,6 +3,7 @@ declare module 'three' {
   export const MathUtils: { smoothstep(x: number, min: number, max: number): number };
   export class Color { constructor(hex: number) }
   export class Vector3 {
+    lerp(v:Vector3,t:number):this;
     constructor(x?: number, y?: number, z?: number);
     x: number; y: number; z: number;
     set(x: number, y: number, z: number): this;
@@ -15,7 +16,7 @@ declare module 'three' {
     add(...children: Object3D[]): this;
   }
   export class Group extends Object3D {}
-  export class Scene extends Object3D { background: Color | null }
+  export class Scene extends Object3D { children: Object3D[]; background: Color | null }
   class Camera extends Object3D {
     up: Vector3;
     lookAt(x: number, y: number, z: number): void;

@@ -1,3 +1,4 @@
+import {run} from './run.ts';
 import * as THREE from 'three';
 import {EcsBridge} from '../js/engine/ecs.js';
 import {makeHerd} from './herd.ts';
@@ -36,7 +37,7 @@ function game() {
     }
   };
 }
-const page=globalThis.valleyMode==='1' ? valley(scene,new EcsBridge()) : globalThis.portraitView ? portrait(scene,globalThis.portraitView) : game();
+const page=globalThis.runMode==='1'?run(scene,new EcsBridge()):globalThis.valleyMode==='1' ? valley(scene,new EcsBridge()) : globalThis.portraitView ? portrait(scene,globalThis.portraitView) : game();
 window.addEventListener('resize',()=>{
   page.resize();
   renderer.setSize(innerWidth,innerHeight);

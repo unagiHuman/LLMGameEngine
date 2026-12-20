@@ -5,7 +5,7 @@ const smooth=THREE.MathUtils.smoothstep;
 
 // Seven chipped corners on the exposed face, five on the back. Two
 // offset crowns break the flat face and catch light when the stone tips.
-function masonry(scene:THREE.Scene,shadow:boolean,capacity:number){
+export function masonry(scene:THREE.Scene,shadow:boolean,capacity:number){
   const g=new THREE.InstancedBufferGeometry();
   const points:number[]=[],cuts:number[]=[],indices:number[]=[];
   if(shadow){

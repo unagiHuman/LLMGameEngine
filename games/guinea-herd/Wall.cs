@@ -64,9 +64,9 @@ sealed class Wall : IFastSystem
                     new FastRenderAttribute("cue",a[11..15],[c,c,c,c])]};
         }
     }
-    public Wall(FastWorldBuilder builder){
+    public Wall(FastWorldBuilder builder,bool play=false){
         var mat=new SoftMaterial(.73f,.21f);
-        Physics=new SoftWorld(new SoftWorldSettings{SleepSpeed=.108f,SleepTime=.28f,LinearSlop=.002f,Substeps=5,MaxLinearSpeed=8,MaxAngularSpeed=26},
+        Physics=new SoftWorld(new SoftWorldSettings{SleepSpeed=.108f,SleepTime=.28f,LinearSlop=.002f,Substeps=play?2:5,MaxLinearSpeed=8,MaxAngularSpeed=26},
             [new SoftPlane(1,SoftVector3.UnitY,0,mat),new SoftPlane(2,new(1,0,0),-12,mat),new SoftPlane(3,new(-1,0,0),-12,mat)]);
         List<Rock> list=[];
         // Work in short spans. A flat sill can carry a pair of smaller

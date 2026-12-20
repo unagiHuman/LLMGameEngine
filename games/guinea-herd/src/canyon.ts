@@ -22,7 +22,7 @@ vec3 haze(vec3 c,float distanceM){
 }`;
 
 // Weathered pillars stand outside the navigable strip, with separate caps and talus.
-export function canyon(scene:THREE.Scene){
+export function canyon(scene:THREE.Scene,pasture=false){
   const pos:number[]=[],tint:number[]=[],triangles:number[]=[];
   let state=352;
   const random=()=>((state=Math.imul(state,1664525)+1013904223>>>0)/4294967296);
@@ -34,7 +34,7 @@ export function canyon(scene:THREE.Scene){
   const tower=[[0,1.27],[.15,1.12],[.28,.94],[.50,.97],[.72,.92],[.87,.84],[.96,.65],[1,.32]];
   const chunk=[[0,.94],[.49,1],[.89,.82],[1,.51]];
   function rock(side:number,z:number,bank:number,y:number,rx:number,rz:number,h:number,large=false){
-    const rings=large?tower:chunk,n=large?21:6;
+    const rings=large?tower:chunk,n=large?(pasture?12:21):6;
     const tilt=(random()-.36)*rx*.71,along=(random()-.5)*rz*.65;
     const rotation=random()*6.28,shade=.75+.38*random();
     const base=tint.length;
@@ -48,7 +48,7 @@ export function canyon(scene:THREE.Scene){
         const q=z+dz*v+along*u;
         const x=Math.max(12.32,bank+dx*v+tilt*u);
         const height=y+h*(u+(random()-.5)*(large?.057:.16));
-        vertex(bend(q)+side*x,height,q,shade*(groove?.42:.86+.26*random())*(.66+.34*Math.min(1,u*3)));
+        vertex(pasture?side*(47+x):bend(q)+side*x,height,q,shade*(groove?.42:.86+.26*random())*(.66+.34*Math.min(1,u*3)));
       }
     }
     const m=rings.length;
@@ -61,6 +61,21 @@ export function canyon(scene:THREE.Scene){
       }
     }
   }
+  if(pasture){
+    for(const side of [-1,1]){
+      for(let z=-492;z<144;z+=7+10*random()){
+        const base=z< -384?-21:z< -330?-10:0;
+        const h=9+28*random(),r=3+5*random();
+        rock(side,z,14+r,base-3,r,r*1.42,h,true);
+        rock(side,z+3,14+r*.68,base-2,r*.8,r,h*.69,true);
+      }
+      for(let i=0;i<9;i++){
+        const z=-328-i*8;
+        rock(side,z,24+random()*9,-82,10+7*random(),13,75+26*random(),true);
+      }
+      for(let i=0;i<176;i++)rock(side,random()*460-325,14+random()*7,-2,3,3,3+random()*5);
+    }
+  }else{
   for(const side of [-1,1]){
     // The gaps in the two banks are staggered to let shafts of low light through.
     // The gate opens towards the bend. Break the skyline into small families,
@@ -100,6 +115,7 @@ export function canyon(scene:THREE.Scene){
   rock(-1,-8,20,7.67,2.14,2.69,2.21);
   rock(-1,-6,18,-.4,2.6,3,5.5,true);
   rock(-1,-1,19,-.7,4.3,4.1,4.4,true);
+  }
   const geom=new THREE.BufferGeometry();
   geom.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
   geom.setAttribute('tint',new THREE.Float32BufferAttribute(tint,1));
@@ -165,7 +181,7 @@ export function canyon(scene:THREE.Scene){
         c=mix(c,vec3(1.,.997,.883),1.-smoothstep(.016,.034,r));
         if(d.y<.128){
           float x=d.x,y=d.y;
-          float chip=noise(vec2(135.*x,.42))-.5;
+          ${pasture?'vec3 clearSky=c;':''}float chip=noise(vec2(135.*x,.42))-.5;
           float summit=max(.108-.42*abs(x-.119),.088-.31*abs(x-.017));
           summit+=.009*chip+.026*(noise(vec2(x*41.,.4))-.5);
           float face=noise(vec2(x*97.+y*41.+chip,y*71.));
@@ -179,7 +195,20 @@ export function canyon(scene:THREE.Scene){
           vec3 mist=vec3(1.,.731,.432);
           c=mix(mix(peak,mist,.31),c,smoothstep(summit-.002,summit,y));
           c=mix(mix(vec3(.35,.291,.38),mist,min(.78,air+.23)),c,smoothstep(ridge-.002,ridge,y));
-          c=mix(mix(vec3(.197,.159,.261),mist,air*.88),c,smoothstep(spur-.002,spur,y));
+          c=mix(mix(vec3(.197,.159,.261),mist,air*.88),c,smoothstep(spur-.002,spur,y));${pasture?`
+          // Overlapping foothills descend into the gorge. The lower blend
+          // ends in valley haze, never in the bright sky behind the summit.
+          float flank=noise(vec2(x*6.3-1.2,2.91));
+          float fold=noise(vec2(x*22.7+y*6.,1.14));
+          float nearRidge=-.045+.063*flank+.027*fold+.007*chip;
+          float basin=smoothstep(-.16,.044,y+.011*fold);
+          vec3 dust=vec3(.952,.655,.402);
+          vec3 hills=mix(vec3(.384,.282,.328),dust,.32+.42*fold+.12*chip);
+          c=mix(hills,c,smoothstep(nearRidge-.005,nearRidge+.002,y));
+          c=mix(dust,c,basin);
+          float hazeBase=smoothstep(-.072,.066,y+.012*fold);
+          c=mix(mix(dust,vec3(.986,.72,.455),.37+.24*flank),c,hazeBase);
+          c=mix(c,clearSky,.36*smoothstep(.15,.53,abs(x))*smoothstep(.008,.079,y));`:''}
         }
         gl_FragColor=vec4(c,1.);
       }`

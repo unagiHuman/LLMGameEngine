@@ -3,6 +3,7 @@ using Engine.Js.Game;
 using GuineaHerd;
 
 var options = new Options(args);
+if (options.Run) return Pasture.Play(options);
 if (options.Valley) return Valley.Run(options);
 if (options.Output != null) return HerdTest.Run(options);
 string dimensions = FormattableString.Invariant($"{Tuning.Width},{Tuning.Height},{Tuning.Length}");
