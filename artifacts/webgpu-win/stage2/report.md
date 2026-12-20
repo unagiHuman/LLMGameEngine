@@ -91,3 +91,21 @@ node "$d/check-page.mjs"
 2. [通常表示](http://127.0.0.1:8095/?count=4096) を開く。立方体の範囲を中心に円錐の群れが向きを変えて動き、Tick が進み、匹数・フレームの刻み数・破棄時間・直近の計算中央値が出る。上部のリンクで 1024、4096、16384、32768 を切り替える。遅れが大きい時は最大 4 刻みで破棄時間が増える。
 3. [検証表示](http://127.0.0.1:8095/?count=4096&verify) で各匹数を確認する。合成時刻で 448 刻みまで進み、最後の 60 フレームを測って停止する。Console の `BOIDS_WEBGPU_VERIFY` に続く JSON が `status="verified"`、`tick=448`、`hashMatch=true`、`expected=actual`、`frames=60`、`validationErrors=[]`、`errors=[]` なら成功。stepMedianMs は計算、writeMedianMs は JS 呼び出し込みの行列書き出し。gpuMs.samples は描画パスの 60 件の時間（ms）、gpuMs.median はその中央値。timestamp-query 非対応時は gpuMs が null、gpuReason に理由が出る。描画パスの時間には転送や画面提示の全費用は含まれない。
 4. `BOIDS_WEBGPU_ERROR`、`status="failed"`、不一致、validationErrors または errors の要素、デバイス喪失、シェーダーや読込のエラー、検証結果が出ない場合は失敗として記録する。[模擬描画のログ](page-01.log) の失敗 2 件は、検証エラーと基準値の相違を意図的に与えた負例。[Node の検査](check-page.mjs) では時間取得あり・なしと負例の分岐を確認した。WGSL の実コンパイル、見た目、ブラウザーでの実時間動作と GPU 計測は未確認。
+
+## 追記（Claude、2026-12-20）：ブラウザでの確認
+
+Claude の desktop app 内蔵ブラウザ（Chromium、NVIDIA の adapter）で `node eng/webgpu-preview.cjs artifacts/webgpu-win/stage2/site` の `http://127.0.0.1:8095/` を開いた。
+
+- 表示：円錐の群れが立方体の中で向きを変えて動き、Tick と刻みの時間が出る（4,096 匹と 16,384 匹で目視）。
+- `?verify` は 4 つの匹数すべてで `status: verified`、`tick: 448`、`hashMatch: true`、`validationErrors: []`、`errors: []`。hash は win-x64 の値と一致。
+
+| 匹数 | ブラウザの 1 刻み中央値 | Node の 1 刻み中央値（Astra の 3 回） | 書き出し中央値 | GPU 描画パス中央値 |
+|---:|---:|---:|---:|---:|
+| 1,024 | 0.5〜0.7 ms | 0.42 ms | 0 ms | 0〜0.066 ms |
+| 4,096 | 3.3 ms | 2.0 ms | 0.1 ms | 0 ms |
+| 16,384 | 14.8 ms | 9.0〜9.6 ms | 0.6 ms | 0.131 ms |
+| 32,768 | 32.4 ms | 19.8〜20.4 ms | 1.2 ms | 0.131 ms |
+
+- **ブラウザの計算は Node より約 1.6 倍遅い。** 16,384 匹は計算 14.8 ms と書き出し 0.6 ms の合計が 15.4 ms で、15.6 ms の枠に余裕がない。ブラウザで確実に 64 Hz に収まるのは、測った中では 4,096 匹。各匹数とも 1 回だけで、時計の分解能は 0.1 ms（`performance.now`）。原因（ブラウザの wasm の tier、時計の粗さ、ページの他の処理）は未調査。
+- GPU の時間は Chromium が timestamp を 0.0655 ms 刻みに丸めるため、0〜2 刻みの値しか出ない。描画パスは 32,768 匹でも約 0.13 ms 以下で、GPU は律速ではない。
+- 実時間の表示（`?count=` のみ）で、16,384 匹は 1 frame 2 刻み・捨てた時間 594 ms、4,096 匹でも 4 刻み・2,156 ms が出た。途中で Browser pane が隠れて frame が間引かれたため、この値は使えない。窓を見える状態にした実時間の確認、Chrome 本体と Safari での確認は未実施。
