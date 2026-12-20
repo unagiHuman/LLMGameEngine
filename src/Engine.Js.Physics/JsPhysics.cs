@@ -46,6 +46,9 @@ public static class JsPhysics
     {
         private readonly List<JsPhysicsWorld> worlds = [];
         private int generation;
+        // J24c: the convex shapes the pages made (native.convex), by id; those of pages older than the last are dropped.
+        private readonly Dictionary<int, (int Generation, SoftConvexShape Shape)> hulls = [];
+        private int nextHull = 1;
 
         public void Setup(JsPageExtensionContext context)
         {
@@ -55,10 +58,16 @@ public static class JsPhysics
                     throw new ArgumentException("JS_PHYSICS_ARGUMENT: --physics-threads 1..64 (got " + th + ")");
             }
             // The worlds of an older page stay until a newer page loads (a failed reload keeps the old page running).
-            if (context.Generation != generation) { worlds.RemoveAll(w => w.Generation < context.Generation - 1); generation = context.Generation; }
+            if (context.Generation != generation)
+            {
+                worlds.RemoveAll(w => w.Generation < context.Generation - 1);
+                foreach (var id in hulls.Where(h => h.Value.Generation < context.Generation - 1).Select(h => h.Key).ToList()) hulls.Remove(id);
+                generation = context.Generation;
+            }
             var api = JSValue.CreateObject();
             int gen = context.Generation;
             api["createWorld"] = JSValue.CreateFunction("createWorld", a => CreateWorld(a[0], gen));
+            api["convex"] = JSValue.CreateFunction("convex", a => Convex(a[0], gen));
             api["threads"] = Threads;
             api["deterministic"] = context.Deterministic;
             var global = context.Global;
@@ -76,7 +85,7 @@ public static class JsPhysics
                 Gravity = new(gx, gy, gz), TickRate = rate, SleepEnabled = options["allowSleep"].GetValueBool(),
                 SleepSpeed = (float)options["sleepSpeed"].GetValueDouble(), SleepTime = (float)options["sleepTime"].GetValueDouble(),
             };
-            var w = new JsPhysicsWorld(settings, Scheduler) { Generation = gen };
+            var w = new JsPhysicsWorld(settings, Scheduler, Hull) { Generation = gen };
             worlds.Add(w);
             var h = JSValue.CreateObject();
             h["buffers"] = JSValue.CreateFunction("buffers", _ => w.Buffers());
@@ -102,6 +111,43 @@ public static class JsPhysics
             h["stepMs"] = JSValue.CreateFunction("stepMs", _ => w.Ticks == 0 ? 0 : w.StepTicks * 1000.0 / Stopwatch.Frequency / w.Ticks);
             return h;
         }
+
+        // J24c: a ConvexPolyhedron's vertices and faces (Float64Array: vertex count, face count, x y z per vertex, then each
+        // face as its length and indices) checked and built once; the page keeps the id and the mass properties.
+        private JSValue Convex(JSValue packed, int gen)
+        {
+            var d = packed.GetTypedArrayData<double>();
+            if (d.Length < 2) throw new JSException("JS_PHYSICS_CONVEX_DATA: empty");
+            int nv = (int)d[0], nf = (int)d[1];
+            if (nv < 0 || nf < 0 || nv > 4096 || nf > 8192 || 2 + 3L * nv > d.Length) throw new JSException("JS_PHYSICS_CONVEX_DATA: counts");
+            var v = new SoftVector3[nv];
+            for (int i = 0; i < nv; i++) v[i] = new((float)d[2 + 3 * i], (float)d[3 + 3 * i], (float)d[4 + 3 * i]);
+            var faces = new int[nf][];
+            int o = 2 + 3 * nv;
+            for (int f = 0; f < nf; f++)
+            {
+                if (o >= d.Length) throw new JSException("JS_PHYSICS_CONVEX_DATA: faces");
+                int len = (int)d[o++];
+                if (len < 0 || o + len > d.Length) throw new JSException("JS_PHYSICS_CONVEX_DATA: faces");
+                faces[f] = new int[len];
+                for (int k = 0; k < len; k++) faces[f][k] = (int)d[o++];
+            }
+            SoftConvexShape s;
+            try { s = SoftConvexShape.Create(v, faces); }
+            catch (SoftPhysicsException e) { throw new JSException(e.Message); }
+            int id = nextHull++;
+            hulls[id] = (gen, s);
+            var r = JSValue.CreateObject();
+            var i3 = s.UnitInertia;
+            r["id"] = id; r["volume"] = s.Volume;
+            r["cx"] = s.CenterOfMass.X; r["cy"] = s.CenterOfMass.Y; r["cz"] = s.CenterOfMass.Z;
+            r["ixx"] = i3.M00; r["iyy"] = i3.M11; r["izz"] = i3.M22; r["ixy"] = i3.M01; r["ixz"] = i3.M02; r["iyz"] = i3.M12;
+            r["hullVertices"] = s.HullVertexCount; r["hullFaces"] = s.HullFaceCount;
+            return r;
+        }
+
+        private SoftConvexShape Hull(int id) =>
+            hulls.TryGetValue(id, out var h) ? h.Shape : throw new InvalidOperationException("JS_PHYSICS_CONVEX_UNKNOWN: convex shape " + id + " (made by an older page)");
 
         // SoftStep's author errors reach the page as JS errors with their code first (SOFT_SHAPE_RANGE: ...).
         private static int Guard(Func<int> f)

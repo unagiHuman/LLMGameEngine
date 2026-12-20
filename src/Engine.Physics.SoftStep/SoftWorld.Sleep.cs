@@ -112,6 +112,7 @@ public sealed partial class SoftWorld
             Rotation = SoftMatrix3.FromRotation(Rotation(b, i)),
             Extent = new(hx, hy, hz),
             Segments = b.Segments[i],
+            Convex = b.Convex[i],
         };
     }
 

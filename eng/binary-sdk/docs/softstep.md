@@ -87,7 +87,7 @@ as without islands.
 all settings, the tick, planes, bodies (with pending forces and sleep state) and the remembered contacts, floats bit
 for bit. Saves of the previous contract (s2) stop with `SOFT_SAVE_CONTRACT`.
 A world that uses collision filters, sensors or cylinders (below) writes `PHYSOFT2` instead (the plane records end with
-the filter group, mask and sensor flag, the body records also with the cylinder's side count); every other world keeps the `PHYSOFT1` bytes. `SoftWorld.Load(bytes)` reads both
+the filter group, mask and sensor flag, the body records also with the cylinder's side count); every other world keeps the `PHYSOFT1` bytes. A world with convex polyhedra (J24c) writes `PHYSOFT3`: also a table of the shapes (vertices and faces as given) and each body's shape number; loading rebuilds and checks each shape. `SoftWorld.Load(bytes)` reads all three
 and continues bit for bit. Saves of the current solver (`PHYDYN01`) stop with `SOFT_SAVE_OLD_SOLVER`;
 other rejections: `SOFT_SAVE_MAGIC`, `SOFT_SAVE_CONTRACT`, `SOFT_SAVE_TRUNCATED`, `SOFT_SAVE_INVALID`.
 
@@ -97,7 +97,7 @@ other rejections: `SOFT_SAVE_MAGIC`, `SOFT_SAVE_CONTRACT`, `SOFT_SAVE_TRUNCATED`
 | --- | --- | --- |
 | Numbers | float32, same bits across machines, runtimes and SIMD paths | Q32.32 integers |
 | Contacts | multi-point manifolds (up to 4) kept between ticks, soft step | deepest point per pair, rebuilt within the tick |
-| Shapes | box, sphere, cylinder (J24b: a prism of 3..32 sides along local Y), static box, static plane | the shapes, controllers and other features of the `physics-*` templates |
+| Shapes | box, sphere, cylinder (J24b: a prism of 3..32 sides along local Y), convex polyhedron (J24c: 4..64 vertices), static box, static plane | the shapes, controllers and other features of the `physics-*` templates |
 | Sleep | islands sleep after 0.5 s below 0.01 m/s | — |
 | Save | `PHYSOFT1` | `PHYDYN01` (each rejects the other) |
 | Speed (measured) | 3,000 boxes on a floor: about 14 ms per tick (NativeAOT, one thread) | the same scene: about 1.2 s per tick |
@@ -115,7 +115,15 @@ Cylinders (J24b): `SoftBodyDefinition.Cylinder(id, radiusTop, radiusBottom, heig
 of `segments` sides along local Y (a frustum when the radii differ), the body position at the middle of the height; ring
 vertex k at (r sin(2πk/N), ±h/2, r cos(2πk/N)). Pairs with boxes, spheres, planes and cylinders; rays hit them.
 
-Not supported: joints, capsules, general convex hulls, meshes, CCD, controllers, several threads; through `SoftRigidSession` also cylinders, kinematic
+Convex polyhedra (J24c): `SoftConvexShape.Create(vertices, faces)` (faces: vertex index lists, counter-clockwise seen
+from outside) checks the input and stops with `SOFT_CONVEX_VERTEX_COUNT` (4..64), `SOFT_CONVEX_FACE_COUNT` (4..124),
+`SOFT_CONVEX_FACE`, `SOFT_CONVEX_NOT_CLOSED`, `SOFT_CONVEX_WINDING`, `SOFT_CONVEX_NOT_PLANAR`, `SOFT_CONVEX_NOT_CONVEX`,
+`SOFT_CONVEX_DEGENERATE` or `SOFT_SHAPE_RANGE`; it merges coplanar faces and computes the volume, centre of mass and full
+inertia tensor of the uniform solid. `SoftBodyDefinition.ConvexHull(id, shape, mass, material)`: the body position is the
+centre of mass (`shape.CenterOfMass` in the input frame), the rotation that of the input frame. One shape may serve any
+number of bodies. Pairs with every shape; rays hit them.
+
+Not supported: joints, capsules, concave meshes, CCD, controllers, several threads; through `SoftRigidSession` also cylinders, kinematic
 bodies, triggers and collision filters. A shape other than box or sphere stops with `SOFT_SOLVER_UNSUPPORTED_SHAPE`; through
 `SoftRigidSession` each stops with its own `SOFT_SOLVER_UNSUPPORTED_<feature>` code (below).
 

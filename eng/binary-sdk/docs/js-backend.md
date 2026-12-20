@@ -183,7 +183,7 @@ the page makes an `AudioContext`. `decodeAudioData` reads WAV, MP3 and AAC (M4A/
 ## Physics: cannon-es on SoftStep (J24)
 
 `import * as CANNON from 'cannon-es'` (or `'engine/physics'`) gives the engine's physics in cannon-es spelling: `World`,
-`Body`, `Box`, `Sphere`, `Cylinder` (a prism of `numSegments` sides, 3..32), `Plane`, `Vec3`, `Quaternion`, `Material`, `ContactMaterial`, rays, `collide` / `beginContact` /
+`Body`, `Box`, `Sphere`, `Cylinder` (a prism of `numSegments` sides, 3..32), `ConvexPolyhedron({vertices, faces})` (J24c: 4..64 vertices, faces counter-clockwise seen from outside; checked when made, `SOFT_CONVEX_<problem>`; the body position is the vertex origin, it turns about the solid's centre of mass), `Plane`, `Vec3`, `Quaternion`, `Material`, `ContactMaterial`, rays, `collide` / `beginContact` /
 `endContact` / `sleep` / `wakeup` events, `addBody` / `removeBody` at any time, dynamic / static / kinematic bodies,
 `collisionFilterGroup` / `collisionFilterMask` and triggers (`isTrigger`, `collisionResponse = false`: events, no push). An import map that points `cannon-es` at a CDN
 gets the same module (the engine has no network); one that points at a file of the game loads that file. Every JS game has it

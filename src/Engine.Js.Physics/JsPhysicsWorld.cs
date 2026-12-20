@@ -30,6 +30,11 @@ internal sealed class JsPhysicsWorld
     private byte[] slotKind = [];            // 0 free, 1 dynamic, 2 static body, 3 plane, 4 kinematic body
     private SoftBodyDefinition[] definitions = [];
     private float[] slotLinear = [], slotAngular = [];
+    // J24c: a convex body's centre of mass in its vertex frame (the page's position is that frame's origin, SoftStep's
+    // the centre of mass; the velocity is the centre of mass' in both); slotOffset[slot] is 1 when it is not zero.
+    private float[] slotCom = [];
+    private byte[] slotOffset = [];
+    private readonly Func<int, SoftConvexShape>? hull;
     private int[] denseSlot = new int[16];   // slot of each dense index (SoftWorld insertion order, compacted on removal)
     private int denseCount;
     private float[] denseLinear = new float[16], denseAngular = new float[16];
@@ -76,8 +81,9 @@ internal sealed class JsPhysicsWorld
     public int Generation { get; init; }
     public int MaxBodies;
 
-    public JsPhysicsWorld(SoftWorldSettings settings, JobScheduler? scheduler)
+    public JsPhysicsWorld(SoftWorldSettings settings, JobScheduler? scheduler, Func<int, SoftConvexShape>? hull = null)
     {
+        this.hull = hull;
         world = new SoftWorld(settings) { Scheduler = scheduler };
         Grow(64);
     }
@@ -95,6 +101,8 @@ internal sealed class JsPhysicsWorld
         Array.Resize(ref definitions, c);
         Array.Resize(ref slotLinear, c);
         Array.Resize(ref slotAngular, c);
+        Array.Resize(ref slotCom, 3 * c);
+        Array.Resize(ref slotOffset, c);
         capacity = c;
         meta[0]++;
     }
@@ -123,11 +131,12 @@ internal sealed class JsPhysicsWorld
     private static SoftQuaternion Q(double[] a, int i) => new((float)a[i], (float)a[i + 1], (float)a[i + 2], (float)a[i + 3]);
 
     /// <summary>
-    /// Adds a body or plane from io: [0] shape (0 box, 1 sphere, 2 plane, 3 cylinder), [1] 0 dynamic, 1 static, 2 kinematic, [2] fixed rotation, [3..5] half
+    /// Adds a body or plane from io: [0] shape (0 box, 1 sphere, 2 plane, 3 cylinder, 4 convex polyhedron), [1] 0 dynamic, 1 static, 2 kinematic, [2] fixed rotation, [3..5] half
     /// extents (sphere: radius in [3]; cylinder: top radius, half height, bottom radius), [6] mass, [7] material class, [8..10] position, [11..14] quaternion,
     /// [15..17] velocity, [18..20] angular velocity, [21] linear and [22] angular velocity factor per tick (damping),
     /// [23] collision filter group and [24] mask (int32 values), [25] 1 for a sensor (no response), [26] a cylinder's
-    /// segments. Returns the slot.
+    /// segments, [27] a convex polyhedron's id (native.convex). Returns the slot.
+    /// A convex body's position in io and in the state is its vertex frame's origin (its velocity the centre of mass').
     /// </summary>
     public int Add()
     {
@@ -152,12 +161,15 @@ internal sealed class JsPhysicsWorld
             }
             else
             {
-                var d = new SoftBodyDefinition(id, shape == 1 ? SoftShapeKind.Sphere : shape == 3 ? SoftShapeKind.Cylinder : SoftShapeKind.Box,
-                    shape == 1 ? new((float)io[3], 0f, 0f) : V(io, 3), isStatic || kinematic ? 0f : (float)io[6], SoftMaterial.Default, isStatic)
+                SoftConvexShape? convex = shape == 4 ? (hull ?? throw new InvalidOperationException("JS_PHYSICS_CONVEX_UNKNOWN: no shapes"))((int)io[27]) : null;
+                var d = new SoftBodyDefinition(id, shape == 1 ? SoftShapeKind.Sphere : shape == 3 ? SoftShapeKind.Cylinder : shape == 4 ? SoftShapeKind.Convex : SoftShapeKind.Box,
+                    shape == 1 ? new((float)io[3], 0f, 0f) : convex is not null ? convex.HalfExtents : V(io, 3), isStatic || kinematic ? 0f : (float)io[6], SoftMaterial.Default, isStatic)
                 {
                     FixedRotation = io[2] != 0, MaterialClass = material, IsKinematic = kinematic, FilterGroup = group, FilterMask = mask, IsSensor = sensor,
-                    Segments = shape == 3 ? (byte)io[26] : (byte)0,
+                    Segments = shape == 3 ? (byte)io[26] : (byte)0, Convex = convex,
                 };
+                SetOffset(slot, convex);
+                if (slotOffset[slot] != 0) p = p + Offset(slot, q.Normalize());
                 world.AddBody(d, new SoftBodyState(p, q, isStatic ? default : V(io, 15), isStatic ? default : V(io, 18)));
                 definitions[slot] = d;
                 slotKind[slot] = isStatic ? (byte)2 : kinematic ? (byte)4 : (byte)1;
@@ -170,12 +182,25 @@ internal sealed class JsPhysicsWorld
         catch
         {
             free.Push(slot);
+            slotOffset[slot] = 0;
             throw;
         }
-        WriteSlot(slot, p, q.Normalize(), shape == 2 || isStatic ? default : V(io, 15), shape == 2 || isStatic ? default : V(io, 18), false);
+        if (slotOffset[slot] != 0) { var pose = world.GetPose(id); var vel = world.GetVelocity(id); WriteSlot(slot, pose.Position, pose.Rotation, vel.Linear, vel.Angular, false); }
+        else WriteSlot(slot, p, q.Normalize(), shape == 2 || isStatic ? default : V(io, 15), shape == 2 || isStatic ? default : V(io, 18), false);
         MaxBodies = Math.Max(MaxBodies, denseCount);
         return slot;
     }
+
+    private void SetOffset(int slot, SoftConvexShape? convex)
+    {
+        SoftVector3 c = convex?.CenterOfMass ?? default;
+        slotCom[3 * slot] = c.X; slotCom[3 * slot + 1] = c.Y; slotCom[3 * slot + 2] = c.Z;
+        slotOffset[slot] = c.X != 0f || c.Y != 0f || c.Z != 0f ? (byte)1 : (byte)0;
+    }
+
+    // The centre of mass relative to the vertex frame's origin, in world axes.
+    private SoftVector3 Offset(int slot, SoftQuaternion q) =>
+        SoftMatrix3.FromRotation(q).Transform(new SoftVector3(slotCom[3 * slot], slotCom[3 * slot + 1], slotCom[3 * slot + 2]));
 
     private int PopLowestFree()
     {
@@ -209,11 +234,14 @@ internal sealed class JsPhysicsWorld
             factorsDirty = true;
         }
         slotKind[slot] = 0;
+        slotOffset[slot] = 0;
         free.Push(slot);
     }
 
+    // p: SoftStep's (the centre of mass); the state gets the vertex frame's origin.
     private void WriteSlot(int slot, SoftVector3 p, SoftQuaternion q, SoftVector3 v, SoftVector3 w, bool asleep)
     {
+        if (slotOffset[slot] != 0) p = p - Offset(slot, q);
         var s = state;
         int o = slot * Stride;
         s[o] = p.X; s[o + 1] = p.Y; s[o + 2] = p.Z;
@@ -276,7 +304,12 @@ internal sealed class JsPhysicsWorld
             uint id = (uint)slot + 1;
             switch (op)
             {
-                case 1: world.SetPose(id, new SoftPose(V(a, o + 2), Q(a, o + 5))); Refresh(slot); break;
+                case 1:
+                    {
+                        SoftVector3 p = V(a, o + 2); SoftQuaternion q = Q(a, o + 5);
+                        if (slotOffset[slot] != 0) p = p + Offset(slot, q.Normalize());
+                        world.SetPose(id, new SoftPose(p, q)); Refresh(slot); break;
+                    }
                 case 2: world.SetVelocity(id, new SoftVelocity(V(a, o + 2), V(a, o + 5))); Refresh(slot); break;
                 case 3: world.ApplyForce(id, V(a, o + 2), V(a, o + 5)); break;
                 case 4: world.ApplyImpulseAtPoint(id, V(a, o + 2), V(a, o + 5)); break;
@@ -290,7 +323,9 @@ internal sealed class JsPhysicsWorld
                         // (sleeping islands it reaches wake, as for any static change).
                         var d = definitions[slot];
                         world.RemoveBody(id);
-                        world.AddBody(d, new SoftBodyState(V(a, o + 2), Q(a, o + 5)));
+                        SoftVector3 p = V(a, o + 2); SoftQuaternion q = Q(a, o + 5);
+                        if (slotOffset[slot] != 0) p = p + Offset(slot, q.Normalize());
+                        world.AddBody(d, new SoftBodyState(p, q));
                         int di = Array.IndexOf(denseSlot, slot, 0, denseCount);
                         Array.Copy(denseSlot, di + 1, denseSlot, di, denseCount - di - 1);
                         denseSlot[denseCount - 1] = slot;
@@ -400,6 +435,7 @@ internal sealed class JsPhysicsWorld
         var s = prev;
         int o = slot * Stride;
         SoftVector3 c = new(s[o], s[o + 1], s[o + 2]), v = new(s[o + 7], s[o + 8], s[o + 9]), w = new(s[o + 10], s[o + 11], s[o + 12]);
+        if (slotOffset[slot] != 0) c = c + Offset(slot, new SoftQuaternion(s[o + 3], s[o + 4], s[o + 5], s[o + 6]));   // the centre of mass
         return v + SoftVector3.Cross(w, point - c);
     }
 

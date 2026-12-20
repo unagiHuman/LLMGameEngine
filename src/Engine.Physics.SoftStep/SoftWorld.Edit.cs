@@ -308,7 +308,7 @@ public sealed partial class SoftWorld
                 if (t < 0f || t > 1f) continue;
                 normal = (m + d * t).NormalizeOr(SoftVector3.UnitY);
             }
-            else if (b.Kind[i] == (byte)SoftShapeKind.Cylinder)
+            else if (b.Kind[i] is (byte)SoftShapeKind.Cylinder or (byte)SoftShapeKind.Convex)
             {
                 if (!SoftHull.Raycast(ShapeAt(b, i), from, d, out t, out normal)) continue;
             }

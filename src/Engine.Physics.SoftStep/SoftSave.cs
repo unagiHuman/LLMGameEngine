@@ -11,6 +11,8 @@ namespace Engine.Physics.SoftStep;
 /// forces, persistent broad-phase boxes and sleep state, pairs with remembered impulses). Floats are
 /// stored as their bits (little endian). The broad-phase order and the id lookup are
 /// rebuilt on Load by a unique sort, so they are not stored.
+/// J24c: "PHYSOFT3" when a body is a convex polyhedron: as PHYSOFT2, with the table of convex shapes (vertices and faces as
+/// given; Load builds them again) before the bodies, and each body record ending with its shape's index in it (-1 none).
 /// </summary>
 public static class SoftSave
 {
@@ -21,6 +23,8 @@ public static class SoftSave
     /// <summary>J24b: first eight bytes of a save of a world with collision filters or sensors (written only then, so a
     /// world without them keeps the PHYSOFT1 bytes that older builds read).</summary>
     public static ReadOnlySpan<byte> MagicFilters => "PHYSOFT2"u8;
+    /// <summary>J24c: first eight bytes of a save of a world with a convex polyhedron (written only then).</summary>
+    public static ReadOnlySpan<byte> MagicConvex => "PHYSOFT3"u8;
     /// <summary>First eight bytes of a RigidDynamicsWorld save (rejected with SOFT_SAVE_OLD_SOLVER).</summary>
     public static ReadOnlySpan<byte> OldSolverMagic => "PHYDYN01"u8;
 
@@ -38,12 +42,24 @@ public sealed partial class SoftWorld
         var b = bodies;
         var c = contacts;
         int points = c.TotalPoints();
-        bool v2 = UsesFilters();
-        int extra = v2 ? FilterRecordBytes : 0, bodyExtra = v2 ? FilterRecordBytes + 1 : 0;
-        int size = 8 + 32 + 16 * 4 + 9 + 8 + 4 + planes.Length * (32 + extra) + 4 + b.Count * (BodyRecordBytes + bodyExtra)
+        var shapes = ConvexTable(out var shapeIndex);
+        bool v3 = shapes.Count > 0;
+        bool v2 = v3 || UsesFilters();
+        int extra = v2 ? FilterRecordBytes : 0, bodyExtra = (v2 ? FilterRecordBytes + 1 : 0) + (v3 ? 4 : 0);
+        int tableBytes = 0;
+        if (v3)
+        {
+            tableBytes = 4;
+            foreach (var sh in shapes)
+            {
+                tableBytes += 8 + sh.VertexCount * 12;
+                for (int f = 0; f < sh.FaceCount; f++) tableBytes += 4 + sh.Face(f).Length * 4;
+            }
+        }
+        int size = 8 + 32 + 16 * 4 + 9 + 8 + 4 + planes.Length * (32 + extra) + tableBytes + 4 + b.Count * (BodyRecordBytes + bodyExtra)
             + 4 + c.Count * 10 + points * 45;
         var w = new Writer(new byte[size]);
-        w.Bytes(v2 ? SoftSave.MagicFilters : SoftSave.Magic);
+        w.Bytes(v3 ? SoftSave.MagicConvex : v2 ? SoftSave.MagicFilters : SoftSave.Magic);
         w.Bytes(SoftSave.ContractFingerprint());
         var s = settings;
         w.F(s.Gravity.X); w.F(s.Gravity.Y); w.F(s.Gravity.Z);
@@ -59,6 +75,21 @@ public sealed partial class SoftWorld
             w.U(p.Id); w.F(p.Normal.X); w.F(p.Normal.Y); w.F(p.Normal.Z); w.F(p.Offset); w.F(p.Material.Friction); w.F(p.Material.Restitution); w.F(p.Material.RollingResistance);
             if (v2) { w.U(p.FilterGroup); w.U(p.FilterMask); w.B(p.IsSensor ? (byte)1 : (byte)0); }
         }
+        if (v3)
+        {
+            w.I(shapes.Count);
+            foreach (var sh in shapes)
+            {
+                w.I(sh.VertexCount); w.I(sh.FaceCount);
+                for (int k = 0; k < sh.VertexCount; k++) { var p = sh.Vertex(k); w.F(p.X); w.F(p.Y); w.F(p.Z); }
+                for (int f = 0; f < sh.FaceCount; f++)
+                {
+                    var face = sh.Face(f);
+                    w.I(face.Length);
+                    foreach (int x in face) w.I(x);
+                }
+            }
+        }
         w.I(b.Count);
         for (int i = 0; i < b.Count; i++)
         {
@@ -66,6 +97,7 @@ public sealed partial class SoftWorld
             for (int col = 0; col < SoftBodyColumns.FloatColumns; col++) w.F(b.F[col][i]);
             w.B(b.Asleep[i]); w.I(b.Quiet[i]); w.U(b.Island[i]);
             if (v2) { w.U(b.Group[i]); w.U(b.Mask[i]); w.B(b.Sensor[i]); w.B(b.Segments[i]); }
+            if (v3) w.I(shapeIndex[i]);
         }
         w.I(c.Count);
         for (int k = 0; k < c.Count; k++)
@@ -94,10 +126,11 @@ public sealed partial class SoftWorld
     {
         if (data.Length >= 8 && data[..8].SequenceEqual(SoftSave.OldSolverMagic))
             throw new SoftPhysicsException("SOFT_SAVE_OLD_SOLVER", "this is a RigidDynamicsWorld save (PHYDYN01); load it with RigidDynamicsWorld. SoftStep reads only PHYSOFT1.");
-        bool v2 = data.Length >= 8 && data[..8].SequenceEqual(SoftSave.MagicFilters);
+        bool v3 = data.Length >= 8 && data[..8].SequenceEqual(SoftSave.MagicConvex);
+        bool v2 = v3 || (data.Length >= 8 && data[..8].SequenceEqual(SoftSave.MagicFilters));
         if (data.Length < 8 || (!v2 && !data[..8].SequenceEqual(SoftSave.Magic)))
-            throw new SoftPhysicsException("SOFT_SAVE_MAGIC", "not a SoftStep save (expected PHYSOFT1 or PHYSOFT2).");
-        int extra = v2 ? FilterRecordBytes : 0, bodyExtra = v2 ? FilterRecordBytes + 1 : 0;
+            throw new SoftPhysicsException("SOFT_SAVE_MAGIC", "not a SoftStep save (expected PHYSOFT1, PHYSOFT2 or PHYSOFT3).");
+        int extra = v2 ? FilterRecordBytes : 0, bodyExtra = (v2 ? FilterRecordBytes + 1 : 0) + (v3 ? 4 : 0);
         var r = new Reader(data);
         r.Skip(8);
         if (!r.Bytes(32).SequenceEqual(SoftSave.ContractFingerprint()))
@@ -136,6 +169,29 @@ public sealed partial class SoftWorld
         // The constructor normalises plane normals; restore the saved bits exactly.
         world.planes = planes;
         world.tick = tick;
+        SoftConvexShape[] shapes = [];
+        if (v3)
+        {
+            shapes = new SoftConvexShape[r.Count(8 + 4 * 12 + 4 * 16)];
+            for (int s = 0; s < shapes.Length; s++)
+            {
+                int nv = r.I(), nf = r.I();
+                if (nv < 4 || nv > SoftConvexShape.MaxVertices || nf < 4 || nf > SoftConvexShape.MaxFaces)
+                    throw new SoftPhysicsException("SOFT_SAVE_INVALID", $"convex shape {s} has {nv} vertices and {nf} faces.");
+                var verts = new SoftVector3[nv];
+                for (int k = 0; k < nv; k++) verts[k] = new(r.F(), r.F(), r.F());
+                var faces = new int[nf][];
+                for (int f = 0; f < nf; f++)
+                {
+                    int len = r.I();
+                    if (len < 3 || len > SoftConvexShape.MaxVertices) throw new SoftPhysicsException("SOFT_SAVE_INVALID", $"convex shape {s}: face {f} has {len} vertices.");
+                    faces[f] = new int[len];
+                    for (int k = 0; k < len; k++) faces[f][k] = r.I();
+                }
+                try { shapes[s] = SoftConvexShape.Create(verts, faces); }
+                catch (SoftPhysicsException e) { throw new SoftPhysicsException("SOFT_SAVE_INVALID", $"convex shape {s}: {e.Message}"); }
+            }
+        }
         int count = r.Count(BodyRecordBytes + bodyExtra);
         var b = world.bodies;
         b.Reserve(count);
@@ -149,11 +205,15 @@ public sealed partial class SoftWorld
             b.Asleep[i] = r.B(); b.Quiet[i] = r.I(); b.Island[i] = r.U();
             if (v2) { b.Group[i] = r.U(); b.Mask[i] = r.U(); b.Sensor[i] = SensorFlag(r.B()) ? (byte)1 : (byte)0; b.Segments[i] = r.B(); }
             else { b.Group[i] = 1u; b.Mask[i] = uint.MaxValue; b.Sensor[i] = 0; b.Segments[i] = 0; }
+            int shape = v3 ? r.I() : -1;
+            bool convex = b.Kind[i] == (byte)SoftShapeKind.Convex;
+            if (convex ? (uint)shape >= (uint)shapes.Length : shape != -1) throw new SoftPhysicsException("SOFT_SAVE_INVALID", $"body record {i} has a wrong convex shape index.");
+            b.Convex[i] = convex ? shapes[shape] : null;
             if (b.Asleep[i] > 1 || b.Quiet[i] < 0 || (b.Asleep[i] != 0) != (b.Island[i] != 0) || (b.Static[i] != 0 && b.Asleep[i] != 0)
                 || (b.Asleep[i] != 0 && !settings.SleepEnabled))
                 throw new SoftPhysicsException("SOFT_SAVE_INVALID", $"body record {i} has an invalid sleep state.");
             bool cylinder = b.Kind[i] == (byte)SoftShapeKind.Cylinder;
-            if (b.Kind[i] > (v2 ? 2 : 1) || b.Static[i] > 2 || b.Id[i] == 0
+            if (b.Kind[i] > (v3 ? 3 : v2 ? 2 : 1) || b.Static[i] > 2 || b.Id[i] == 0
                 || (cylinder ? b.Segments[i] < 3 || b.Segments[i] > SoftHull.MaxSegments : b.Segments[i] != 0)) throw new SoftPhysicsException("SOFT_SAVE_INVALID", $"body record {i} is damaged.");
             for (int col = 0; col < SoftBodyColumns.FloatColumns; col++)
                 if (!SoftMath.IsFinite(b.F[col][i])) throw new SoftPhysicsException("SOFT_SAVE_INVALID", $"body {b.Id[i]} has a non-finite value.");
@@ -217,6 +277,23 @@ public sealed partial class SoftWorld
         var c = contacts;
         for (int k = 0; k < c.Count; k++) if (c.PointCount[k] > 0 && c.Points[k * 4].HasAnchor == 2) return true;
         return false;
+    }
+
+    // J24c: the convex shapes of the bodies in body order (each once) and each body's index in that list (-1 none).
+    private List<SoftConvexShape> ConvexTable(out int[] index)
+    {
+        var b = bodies;
+        var list = new List<SoftConvexShape>();
+        index = new int[b.Count];
+        for (int i = 0; i < b.Count; i++)
+        {
+            var s = b.Convex[i];
+            if (s is null) { index[i] = -1; continue; }
+            int k = list.FindIndex(x => ReferenceEquals(x, s));
+            if (k < 0) { k = list.Count; list.Add(s); }
+            index[i] = k;
+        }
+        return list;
     }
 
     private static bool SleepFlag(byte v) =>
