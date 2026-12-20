@@ -11,6 +11,7 @@ if (!native) throw new Error("JS_PHYSICS_NOT_ENABLED: this game's C# does not en
 
 export const ENGINE_PHYSICS = 'softstep';
 const STRIDE = 16, EVENT_STRIDE = 10, COMMAND_STRIDE = 12;
+const now = () => performance.now();
 const unsupported = (name, text) => { throw new Error(`JS_PHYSICS_UNSUPPORTED_${name}: ${text}`); };
 const notes = new Set();
 const note = (code, text) => { if (!notes.has(code)) { notes.add(code); console.warn(`${code}: ${text}`); } };
@@ -479,7 +480,10 @@ export class Body extends EventTarget {
     this.sleepState = Body.AWAKE;
     this.sleepSpeedLimit = typeof options.sleepSpeedLimit !== 'undefined' ? options.sleepSpeedLimit : 0.1;
     this.sleepTimeLimit = typeof options.sleepTimeLimit !== 'undefined' ? options.sleepTimeLimit : 1;
-    this.timeLastSleepy = 0;
+    // a fraction first, so V8 keeps this field as a double from the start: addBody stores world.time here, and the first
+    // body added at a fractional time would otherwise change the field of every Body (all the engine's loops over 10k
+    // bodies were thrown away and ran unoptimised for that step: 10-20 ms at the first ball shot during play)
+    this.timeLastSleepy = 0.5; this.timeLastSleepy = 0;
     this.wakeUpAfterNarrowphase = false;
     this.torque = new Vec3();
     this.quaternion = new Quaternion(); this.initQuaternion = new Quaternion(); this.previousQuaternion = new Quaternion(); this.interpolatedQuaternion = new Quaternion();
@@ -499,7 +503,7 @@ export class Body extends EventTarget {
     if (options.shape) this.addShape(options.shape);
     this.updateMassProperties();
     // the engine's part: the native slot and what was sent last (changes are found by comparing with the shared state)
-    this._slot = -1; this._sent = null;
+    this._slot = -1; this._sent = null; this._class = 0;
   }
 
   addShape(shape, offset, orientation) {
@@ -710,6 +714,7 @@ export class World extends EventTarget {
     this._matDirty = true;
     this._matList = [];
     this._resync = [];
+    this._jsMs = null;         // engineProfile(world, true): the page thread's time in world.step by part
   }
 
   getContactMaterial(m1, m2) { return this.contactMaterialTable.get(m1.id < m2.id ? `${m1.id},${m2.id}` : `${m2.id},${m1.id}`); }
@@ -748,7 +753,9 @@ export class World extends EventTarget {
     body.timeLastSleepy = this.time;
     if (body instanceof Body) { body.initAngularVelocity.copy(body.angularVelocity); body.initQuaternion.copy(body.quaternion); }
     this.idToBodyMap[body.id] = body;
-    this._matDirty = true;
+    // a material the table does not have yet: the table is made again at the next step (with 10k bodies that pass takes
+    // milliseconds, so a body of known materials, as a new ball usually is, does not ask for it)
+    if (!this._knownMaterials(body)) this._matDirty = true;
     if (this._n && body.shapes.length) this._native(body);   // a body without a shape yet is added at the next step
     this.addBodyEvent.body = body;
     this.dispatchEvent(this.addBodyEvent);
@@ -801,12 +808,19 @@ export class World extends EventTarget {
     }
     const t = (this.accumulator % dt) / dt;
     this.accumulator = this.accumulator % dt;
-    for (const b of this.bodies) {
+    if (this._jsMs) { const i0 = now(); this._interpolate(t); this._jsMs[5] += now() - i0; }
+    else this._interpolate(t);
+    this.time += timeSinceLastCalled;
+  }
+
+  _interpolate(t) {
+    const bodies = this.bodies;
+    for (let i = 0; i < bodies.length; i++) {
+      const b = bodies[i];
       b.previousPosition.lerp(b.position, t, b.interpolatedPosition);
       b.previousQuaternion.slerp(b.quaternion, t, b.interpolatedQuaternion);
       b.interpolatedQuaternion.normalize();
     }
-    this.time += timeSinceLastCalled;
   }
 
   _variableOk(dt) { return dt > 0 && dt < 1; }
@@ -845,9 +859,14 @@ export class World extends EventTarget {
   _materials() {
     if (!this._matDirty && !this._materialValuesChanged()) return;
     this._matDirty = false;
-    const mats = [null];
-    const add = m => { if (m && !mats.includes(m)) mats.push(m); };
-    for (const b of this.bodies) { add(b.material); for (const s of b.shapes) add(s.material); }
+    const mats = [null], seen = new Set();
+    const add = m => { if (m && !seen.has(m)) { seen.add(m); mats.push(m); } };
+    const bodies = this.bodies;
+    for (let i = 0; i < bodies.length; i++) {
+      const b = bodies[i], shapes = b.shapes;
+      add(b.material);
+      for (let k = 0; k < shapes.length; k++) add(shapes[k].material);
+    }
     const n = mats.length;
     if (n > 63) unsupported('MATERIAL_COUNT', `${n - 1} materials in one world (at most 63)`);
     for (const m of mats) if (m) { m._f = m.friction; m._r = m.restitution; }
@@ -867,7 +886,13 @@ export class World extends EventTarget {
     }
     this._n.setPairs(n);
     // bodies whose class is no longer theirs are added again
-    for (const b of this.bodies) if (b._slot >= 0 && b._class !== this._classOf(b)) this._reAdd(b);
+    for (let i = 0; i < bodies.length; i++) { const b = bodies[i]; if (b._slot >= 0 && b._class !== this._classOf(b)) this._reAdd(b); }
+  }
+  _knownMaterials(b) {
+    const c = this._classes;
+    if (!c || (b.material && !c.has(b.material))) return false;
+    for (let k = 0; k < b.shapes.length; k++) if (b.shapes[k].material && !c.has(b.shapes[k].material)) return false;
+    return true;
   }
   // A material or contact material whose friction or restitution the page changed since the table was made.
   _materialValuesChanged() {
@@ -921,7 +946,8 @@ export class World extends EventTarget {
     io[21] = f[0]; io[22] = f[1];
     const fg = b.collisionFilterGroup | 0, fm = b.collisionFilterMask | 0, sensor = this._sensor(b);
     io[23] = fg; io[24] = fm; io[25] = sensor ? 1 : 0;
-    const slot = this._n.add();
+    const a0 = this._jsMs ? now() : 0, slot = this._n.add();
+    if (this._jsMs) this._jsMs[4] += now() - a0;
     b._slot = slot; this._slots[slot] = b;
     b._sent = {type: b.type, mass: b.mass, fixed: io[2], shape: s, hx: io[3], hy: io[4], hz: io[5], ld: b.linearDamping, ad: b.angularDamping,
       material: b.material, shapeMaterial: s.material, box: s instanceof Box, plane: s instanceof Plane, fg, fm, sensor};
@@ -1024,11 +1050,14 @@ export class World extends EventTarget {
   }
 
   _internalStep(dt) {
+    const ms = this._jsMs, t0 = ms ? now() : 0;
     this.dt = dt;
     this.dispatchEvent(World_preStep);
     for (const b of this.bodies) if (b.preStep) b.preStep.call(b);
     this._flush();
+    const t1 = ms ? now() : 0;
     const events = this._n.tick(this._commands);
+    const t2 = ms ? now() : 0;
     this._commands = 0;
     const B = this._buffers(), st = B.state, pv = B.prev;
     // bodies the page moved or set: take the stored (float32, unit quaternion) values, so the next step sees no change
@@ -1051,11 +1080,13 @@ export class World extends EventTarget {
       }
     }
     this.hasActiveBodies = active;
+    const t3 = ms ? now() : 0;
     if (events) this._events(events);
     this.stepnumber++;
     this.clearForces();
     this.dispatchEvent(World_postStep);
     for (const b of this.bodies) if (b.postStep) b.postStep.call(b);
+    if (ms) { const t4 = now(); ms[0] += t1 - t0; ms[1] += t2 - t1; ms[2] += t3 - t2; ms[3] += t4 - t3; }
   }
 
   _events(count) {
@@ -1135,7 +1166,16 @@ const World_preStep = {type: 'preStep'};
 const World_postStep = {type: 'postStep'};
 
 // Not in cannon-es: what the engine knows about a world (state hash of all bodies, SoftStep time per tick, threads).
+// Engine only (not in cannon-es): on = true sums the page thread's time in world.step by part from now on, as
+// engineInfo(world).jsMs (ms): flush = preStep and the page's changes to commands (new bodies included), tick = the native
+// step and the state written back, read = the state into the bodies, events = contact events, clearForces and postStep,
+// add = the native adds (in flush), interpolate = the interpolated positions (step with a frame time). Off by default:
+// the clock calls allocate.
+export function engineProfile(world, on = true) { world._jsMs = on ? new Float64Array(6) : null; }
+
 export function engineInfo(world) {
   if (!world._n) return {ticks: 0};
-  return {hash: world._n.hash(), stepMs: world._n.stepMs(), threads: native.threads, describe: JSON.parse(world._n.describe())};
+  const j = world._jsMs;
+  return {hash: world._n.hash(), stepMs: world._n.stepMs(), threads: native.threads, describe: JSON.parse(world._n.describe()),
+    ...(j ? {jsMs: {flush: j[0], tick: j[1], read: j[2], events: j[3], add: j[4], interpolate: j[5]}} : {})};
 }

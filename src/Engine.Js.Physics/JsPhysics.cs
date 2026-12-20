@@ -27,18 +27,20 @@ public static class JsPhysics
     /// <summary>Adds the physics to every page of the game (idempotent).</summary>
     public static void Enable() => JsPageExtensions.Add(extension);
 
-    /// <summary>SoftStep workers (--physics-threads N; default min(6, logical processors - 1), at least 1; 1 runs inline).</summary>
+    /// <summary>SoftStep workers (--physics-threads N; default half the logical processors, 1..8; 1 runs inline). J24c: half,
+    /// not all but one, because the page thread, the present thread and the GPU driver need cores too: with 10k boxes
+    /// collapsing on 16 logical processors, 8 workers gave frames within 20 ms where 6 and 10 did not.</summary>
     internal static JobScheduler? Scheduler
     {
         get
         {
-            int n = threads > 0 ? threads : Math.Clamp(Environment.ProcessorCount - 1, 1, 6);
+            int n = Threads;
             if (n <= 1) return null;
             return scheduler ??= new JobScheduler(n);
         }
     }
 
-    internal static int Threads => threads > 0 ? threads : Math.Clamp(Environment.ProcessorCount - 1, 1, 6);
+    internal static int Threads => threads > 0 ? threads : Math.Clamp(Environment.ProcessorCount / 2, 1, 8);
 
     private sealed class Extension : IJsPageExtension
     {

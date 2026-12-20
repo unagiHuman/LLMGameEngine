@@ -9,7 +9,7 @@
   - import map が game の中の file へ向けていれば、その file を読む（library を自分で持つ game）。
   - 起動の log：`[engine] 'cannon-es' -> engine physics (SoftStep, cannon-es shaped; spec js-physics-cannon-v1)`。page からは `CANNON.ENGINE_PHYSICS === 'softstep'`。
 - 綴りと意味は cannon-es（0.20 系の公開 API）に合わせる。cannon-es の code は写していない（作業指示の禁止事項）。本物との数値の比較は未実施（下）。
-- 計算は `world.step()` の中で、page の thread から同期で呼ぶ SoftStep（`SoftWorld`）。SoftStep の並列部分は engine の worker（`JobScheduler`、`--physics-threads N`、既定は min(6, 論理 CPU − 1)、1 なら worker なし）。
+- 計算は `world.step()` の中で、page の thread から同期で呼ぶ SoftStep（`SoftWorld`）。SoftStep の並列部分は engine の worker（`JobScheduler`、`--physics-threads N`、既定は論理 CPU の半分で 1〜8（J24c。以前は min(6, 論理 CPU − 1)）、1 なら worker なし）。
 - C# と page は配列を共有する（`JSValue.CreateExternalArrayBuffer`、写しなし）：体ごとの状態（位置・回転・速度・角速度・眠り、float32）、前の tick の状態、命令と引数（float64）、接触の始まり・終わり。page の `Body` は普通の `Vec3`／`Quaternion` を持ち、step の後に値を写す。page が書き換えた値は、次の step の前に共有の状態と比べて見つけ、命令にして送る。
 - SDK：`build/js.props` が全ての JS game（js-three・js-ecs・js-ecs-fast）に `Engine.Js.Physics`・`Engine.Physics.SoftStep`・`Engine.Numerics.Deterministic` を参照させ、`build/JsPhysics.g.cs`（module initializer で `JsPhysics.Enable()`）を compile に足す。`<EnginePhysics>false</EnginePhysics>` で外す。import しない page は何も変わらない（module の hook が 1 つ増えるだけ）。
 - `--stats`／`--capture` の要約に `physics`（world ごとの体の数、tick 数、step と橋渡しの時間、tick の確保、事象の数、起きている体、hash）。
@@ -33,7 +33,7 @@
 - `Material`（`friction`・`restitution`、既定 −1）、`ContactMaterial`（`friction`・`restitution`）。組の値の決め方は cannon-es と同じ：両方の material に値（0 以上）があればその積、無ければ 2 つの `ContactMaterial`、それも無ければ `world.defaultContactMaterial`（friction 0.3、restitution 0）。値を後から変えてもよい（次の step から）。
 - 数学：`Vec3`、`Quaternion`（`setFromEuler` は 6 つの順、`toEuler` は YZX）、`Mat3`（最小限）、`AABB`。`Ray`／`RaycastResult`、`RAY_MODES`、`BODY_TYPES`、`BODY_SLEEP_STATES`、`SHAPE_TYPES`、`EventTarget`。
 - `NaiveBroadphase`・`SAPBroadphase`・`GridBroadphase`・`GSSolver`・`SplitSolver` は作れるが何もしない（下の違い 9）。
-- engine だけの物：`CANNON.engineInfo(world)` → `{hash, stepMs, threads, describe}`。
+- engine だけの物：`CANNON.engineInfo(world)` → `{hash, stepMs, threads, describe}`。`CANNON.engineProfile(world, true)`（J24c）の後は `jsMs` も付く：page の thread が `world.step` の中で使った時間の部分ごとの合計（ms）。flush（preStep と page の変更の命令化、新しい体の追加を含む）、tick（native の step と状態の書き戻し）、read（状態を体へ）、events（接触の event、clearForces、postStep）、add（native への追加、flush の内数）、interpolate（frame の時間を渡した step の補間）。時計の呼び出しが確保するので既定は切る。
 
 ## 止まる所（`JS_PHYSICS_UNSUPPORTED_<名前>: ...`、使った所で例外）
 
