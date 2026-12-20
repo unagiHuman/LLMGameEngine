@@ -14,6 +14,8 @@
 |Meta Quest 3|ARM64 / `android-arm64`|C# Android Host＋OpenXR、実機検証したRuntime。AOTは別canary|W4、月次canary、W53〜58、W102|Quest 3所有はユーザー確認済み。OS/接続/開発者設定/loader/SDK/署名/起動は未検証。Stereo/入力/性能試験なし。|
 |iOS|ARM64 / `ios-arm64`|Desktop共有logic開発、実機NativeAOT＋Metal|W4 canary、W61〜62、W102|iPhone、Mac、Apple署名環境はユーザー確認済み。機種/OS/接続/起動、Xcode/iOS SDK、署名/provisioningの実行確認は未検証。|
 
+macOS と iOS の Metal は最終目標。2026-12-20 のユーザー決定により、まず MoltenVK で動かし、描画の共通の層を作ってから、必要なら Metal 版を足す。順番と判断の目安は[専用の計画](../plans/engine-metal-migration-plan.md)を参照。
+
 OSの最低版、指定GPU、Android API level、Runtime版、端末型番はまだ固定していない。RIDは目標識別子であり、その文字列だけでHostやSDKの成立を示さない。Mobileの実際のTFM/packaging方式は選定SDKとcanaryで確定する。
 
 Android NativeAOTの正式対応は外部依存として分離する。計画書に記載されたSDK提供元のサポート状況も、採用時に公式資料を再確認する。iOSでDesktopと同じJIT/Code Reloadを前提にしない。

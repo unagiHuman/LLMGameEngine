@@ -38,7 +38,7 @@ internal static partial class SelfTests
     }
 
     // The largest meshes (the limits): time and memory to build them and to add them to a world (informational, not timed
-    // against a limit: SOFT_MESH_* in spec/physics-softstep-world-v1.md §17 gives the reasons).
+    // against a limit: SOFT_MESH_* in spec/physics-softstep-world-v1.md §18 gives the reasons).
     private static void MeshLimits()
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();

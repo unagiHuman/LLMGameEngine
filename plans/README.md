@@ -1,3 +1,7 @@
+2026-12-20：[C# の計算を WebAssembly で動かす試作の指示書](engine-wasm-trial-workorder.md)を追加。段階 1（速さと結果の一致の測定）だけが対象。未着手。
+
+2026-12-20：[Metal へ移る可能性を見込んだ描画の進め方](engine-metal-migration-plan.md)を追加。まず MoltenVK、次に薄い共通の層、必要なら Metal 版の順。方針の記録で、実装は未着手。
+
 2026-11-15：[GLSL入口](engine-glsl-entry-progress.md)。変換と標準Post入力、候補SDKでの主要ゲーム検証・指定検査を完了。統合・公開は進行中。
 
 2026-10-26：[LLM skeleton v5](engine-llm-skeleton-v5-progress.md)を追加。汎用骨組み→1コマンド確認→評価ハーネス版更新の順に実装・確認。
