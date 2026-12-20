@@ -130,6 +130,7 @@ public sealed partial class SoftWorld
         if (id == 0) throw new SoftPhysicsException("SOFT_BODY_ID_ZERO", "body id 0 is reserved.");
         if (Find(id) >= 0) throw new SoftPhysicsException("SOFT_BODY_DUPLICATE", $"body id {id} already exists.");
         foreach (var p in planes) if (p.Id == id) throw new SoftPhysicsException("SOFT_BODY_DUPLICATE", $"body id {id} is a plane id.");
+        CheckNotMeshId(id, "body");   // J24d
         ValidateBodyValues(definition, state);
     }
 
@@ -326,6 +327,7 @@ public sealed partial class SoftWorld
     private int Movable(uint id)
     {
         int i = Find(id);
+        if (i < 0 && MeshIndex(id) >= 0) throw new SoftPhysicsException("SOFT_BODY_STATIC", $"mesh {id} is static (remove it and add it again to move it).");   // J24d
         if (i < 0) throw new SoftPhysicsException("SOFT_BODY_UNKNOWN", $"body id {id} does not exist.");
         if (bodies.Static[i] == 1) throw new SoftPhysicsException("SOFT_BODY_STATIC", $"body {id} is static.");
         return i;
@@ -446,7 +448,7 @@ public sealed partial class SoftWorld
         s.Append("\"number\":\"float32 (no FMA, no library transcendentals, Vector128 only, fixed order)\",");
         s.Append("\"tick\":").Append(tick.ToString(c)).Append(",\"bodies\":").Append(bodies.Count.ToString(c));
         s.Append(",\"planes\":").Append(planes.Length.ToString(c)).Append(",\"pairs\":").Append(contacts.Count.ToString(c));
-        s.Append(",\"rememberedPoints\":").Append(contacts.TotalPoints().ToString(c));
+        s.Append(",\"rememberedPoints\":").Append(contacts.TotalPoints().ToString(c)).Append(",\"joints\":").Append(jointCount.ToString(c));
         s.Append(",\"tickRate\":").Append(settings.TickRate.ToString(c)).Append(",\"substeps\":").Append(settings.Substeps.ToString(c));
         s.Append(",\"contactHertz\":").Append(settings.ContactHertz.ToString("R", c)).Append(",\"dampingRatio\":").Append(settings.ContactDampingRatio.ToString("R", c));
         s.Append(",\"simd\":\"").Append(SimdMode.ToString()).Append('"');
@@ -454,7 +456,7 @@ public sealed partial class SoftWorld
         s.Append(",\"sleep\":{\"enabled\":").Append(settings.SleepEnabled ? "true" : "false").Append(",\"speed\":").Append(settings.SleepSpeed.ToString("R", c))
             .Append(",\"time\":").Append(settings.SleepTime.ToString("R", c)).Append(",\"awake\":").Append(CountAwakeDynamic(bodies).ToString(c)).Append('}');
         s.Append(",\"shapes\":[\"box\",\"sphere\",\"cylinder\",\"convex polyhedron\",\"static plane\",\"static box\"]");
-        s.Append(",\"unsupported\":[\"capsule\",\"concave mesh\",\"mesh\",\"joints\",\"CCD\",\"controller\",\"ragdoll\"]");
+        s.Append(",\"unsupported\":[\"capsule\",\"dynamic mesh\",\"cone-twist joint\",\"joint limits\",\"CCD\",\"controller\",\"ragdoll\"]");
         s.Append(",\"codes\":[\"SOFT_INPUT_NOT_FINITE\",\"SOFT_BODY_ID_ZERO\",\"SOFT_BODY_DUPLICATE\",\"SOFT_BODY_UNKNOWN\",\"SOFT_BODY_STATIC\",\"SOFT_SOLVER_UNSUPPORTED_SHAPE\",\"SOFT_SHAPE_RANGE\",\"SOFT_MASS_RANGE\",\"SOFT_MATERIAL_RANGE\",\"SOFT_ROTATION_NOT_UNIT\",\"SOFT_POSITION_RANGE\",\"SOFT_VELOCITY_RANGE\",\"SOFT_STATIC_VELOCITY\",\"SOFT_PLANE_NORMAL_NOT_UNIT\",\"SOFT_SETTINGS_RANGE\",\"SOFT_INTERNAL_NONFINITE\",\"SOFT_SAVE_MAGIC\",\"SOFT_SAVE_OLD_SOLVER\",\"SOFT_SAVE_CONTRACT\",\"SOFT_SAVE_TRUNCATED\",\"SOFT_SAVE_INVALID\",\"SOFT_CONVEX_VERTEX_COUNT\",\"SOFT_CONVEX_FACE_COUNT\",\"SOFT_CONVEX_FACE\",\"SOFT_CONVEX_NOT_CLOSED\",\"SOFT_CONVEX_DEGENERATE\",\"SOFT_CONVEX_WINDING\",\"SOFT_CONVEX_NOT_PLANAR\",\"SOFT_CONVEX_NOT_CONVEX\"]}");
         return s.ToString();
     }

@@ -29,7 +29,7 @@
 - `World`：`gravity`（step の間に変えてよい）、`allowSleep`、`step(dt, timeSinceLastCalled, maxSubSteps)`（積算と補間 `interpolatedPosition`／`interpolatedQuaternion`）、`fixedStep(dt, maxSubSteps)`、`addBody`／`removeBody`（step の event の中でもよい）、`getBodyById`、`addContactMaterial`／`removeContactMaterial`／`getContactMaterial`、`defaultContactMaterial`、`raycastClosest`／`raycastAny`／`raycastAll`／`rayTest`、`clearForces`、`time`・`stepnumber`・`hasActiveBodies`、event `preStep`・`postStep`・`addBody`・`removeBody`・`beginContact`・`endContact`・`beginShapeContact`・`endShapeContact`。
 - `Body`：`mass`（0 で STATIC）、`type`（DYNAMIC・STATIC・KINEMATIC）、`position`・`quaternion`・`velocity`・`angularVelocity` の読み書き、`material`、`linearDamping`・`angularDamping`、`fixedRotation`（`angularFactor` (0,0,0) も同じ）、`allowSleep`・`sleepSpeedLimit`・`sleepTimeLimit`・`sleepState`・`wakeUp()`、`applyForce`・`applyLocalForce`・`applyTorque`・`applyImpulse`・`applyLocalImpulse`、`pointToWorldFrame` など座標の変換、`getVelocityAtWorldPoint`、`updateMassProperties`、`aabb`／`updateAABB`、`preStep`／`postStep`、event `collide`（`{body, contact}`、`contact.getImpactVelocityAlongNormal()`・`ni`・`ri`・`rj`）・`sleep`・`wakeup`。
 - 衝突の filter と trigger（J24b）：`collisionFilterGroup`・`collisionFilterMask`（int32、両方向の bit の AND、平面の体にも）、`isTrigger`・`collisionResponse = false`・形の `collisionResponse = false`（重なりで `collide`・`beginContact`・`endContact` が出て、押し返さない）。後から変えた値は次の step から効く。ray の `checkCollisionResponse`（既定 true）は反応の無い体を飛ばす。
-- 形：`Box(halfExtents)`（0.005〜100 m）、`Sphere(radius)`（0.01〜100 m）、`Cylinder(radiusTop, radiusBottom, height, numSegments)`（J24b、local の Y 軸、半径・高さの半分 0.005〜100 m、3〜32 角、半径が違えば錐台）、`Plane`（静的な体だけ、local の +Z が法線）、`ConvexPolyhedron({vertices, faces})`（J24c、下の「凸多面体」）。`Cylinder` は `ConvexPolyhedron` の子（`vertices`・`faces`・`faceNormals`、`volume()`、`calculateLocalInertia`）。
+- 形：`Box(halfExtents)`（0.005〜100 m）、`Sphere(radius)`（0.01〜100 m）、`Cylinder(radiusTop, radiusBottom, height, numSegments)`（J24b、local の Y 軸、半径・高さの半分 0.005〜100 m、3〜32 角、半径が違えば錐台）、`Plane`（静的な体だけ、local の +Z が法線）、`ConvexPolyhedron({vertices, faces})`（J24c、下の「凸多面体」）、`Trimesh(vertices, indices)`・`Heightfield(data, {elementSize})`（J24d、静的な体だけ、下の「メッシュ」）。`Cylinder` は `ConvexPolyhedron` の子（`vertices`・`faces`・`faceNormals`、`volume()`、`calculateLocalInertia`）。
 - 凸多面体（J24c）：`new CANNON.ConvexPolyhedron({vertices, faces})`。`vertices` は `Vec3` の配列、`faces` は頂点番号の配列の配列（外から見て反時計回り。cannon-es と同じ）。作った時に engine が検査し、問題の名前で止まる（`SOFT_CONVEX_<名前>: ...`、次の表）。1 つの形を何個の体に使ってもよい（engine の形は 1 つ）。`faceNormals`（外向き）、`uniqueEdges`、`boundingSphereRadius`、`volume()`、`calculateLocalInertia`、`computeWorldVertices`・`computeWorldFaceNormals`・`calculateWorldAABB`・`computeLocalAABB`・`getAveragePointLocal`・`pointIsInside` が使える。箱・球・円柱・平面・凸多面体のどれとも当たり、ray も当たる。three.js の `ConvexGeometry` のような三角形の列は、同じ位置の角を 1 つの頂点にまとめて渡せばよい（同じ平面の三角形は engine が 1 つの面にまとめる）。
 
 | 符号 | 何 | 理由 |
@@ -46,18 +46,24 @@
 - `Material`（`friction`・`restitution`、既定 −1）、`ContactMaterial`（`friction`・`restitution`）。組の値の決め方は cannon-es と同じ：両方の material に値（0 以上）があればその積、無ければ 2 つの `ContactMaterial`、それも無ければ `world.defaultContactMaterial`（friction 0.3、restitution 0）。値を後から変えてもよい（次の step から）。
 - 数学：`Vec3`、`Quaternion`（`setFromEuler` は 6 つの順、`toEuler` は YZX）、`Mat3`（最小限）、`AABB`。`Ray`／`RaycastResult`、`RAY_MODES`、`BODY_TYPES`、`BODY_SLEEP_STATES`、`SHAPE_TYPES`、`EventTarget`。
 - `NaiveBroadphase`・`SAPBroadphase`・`GridBroadphase`・`GSSolver`・`SplitSolver` は作れるが何もしない（下の違い 9）。
+- メッシュ（J24d）：`new CANNON.Trimesh(vertices, indices)`（数の平らな配列、cannon-es と同じ）と `new CANNON.Heightfield(data, {elementSize})`（`data[x][y]` が local の (x·elementSize, y·elementSize) の高さ、表は local の +z。地面にするには体を x 軸の周りに −90° 回す。cannon-es と同じ）。質量 0（`Body.STATIC`）の体にだけ付けられる。作った時に engine が検査し、名前で止まる（`SOFT_MESH_VERTEX_COUNT`：頂点 3〜262,144・高さの場は 1 辺 2〜4,096 点、`SOFT_MESH_TRIANGLE_COUNT`：三角形 1〜262,144、`SOFT_MESH_INDEX`、`SOFT_MESH_DEGENERATE`：面積のある三角形が無い、`SOFT_SHAPE_RANGE`：座標 ±100,000 m の外・要素の大きさ 0.005〜100 m の外、`SOFT_INPUT_NOT_FINITE`。上限の理由は spec/physics-softstep-world-v1.md §18）。world 全体の三角形は 1,048,576、メッシュは 1,024 個まで（足す時に `SOFT_MESH_TRIANGLE_COUNT`・`SOFT_MESH_COUNT`）。箱・球・円柱・凸多面体の全てと当たり、ray も当たる。三角形の継ぎ目（平ら・へこんだ所）を滑る体は引っかからない。`Trimesh` の `setScale`・`getTrianglesInAABB`・`getVertex`・`getNormal`・`computeNormal`・`createTorus`・`calculateWorldAABB` など、`Heightfield` の `getHeightAt`・`getIndexOfPosition`・`getRectMinMax`・`setHeightValueAtIndex`・`update`・`updateMinValue/MaxValue` が使える。`setScale`・`setHeightValueAtIndex` の後は次の step（か ray）で engine の形を作り直し、体を足し直す（載っていた体は起きる）。three.js の `BufferGeometry` は `new CANNON.Trimesh(geometry.attributes.position.array, geometry.index.array)` で渡せる（index の無い geometry は `indices` に 0,1,2,… を渡す。同じ位置の頂点は engine がつなぐ）。
+- 拘束（J24d 段 3、SoftStep の joint）：`PointToPointConstraint(a, pivotA, b, pivotB, maxForce)`、`HingeConstraint(a, b, {pivotA, axisA, pivotB, axisB, maxForce, collideConnected})`（`enableMotor`・`disableMotor`・`setMotorSpeed`・`setMotorMaxForce`、`motorEquation`）、`DistanceConstraint(a, b, distance, maxForce)`（既定の距離は今の位置の距離）、`LockConstraint(a, b, {maxForce, collideConnected})`、`world.addConstraint`／`removeConstraint`、`enable`／`disable`、`collideConnected`、`equations[i].maxForce`・`minForce`・`enabled`（書く）と `multiplier`（前の tick のその行の力、読む）。pivot・軸・距離・力・motor は step の間に変えてよい（次の tick に送る）。`Spring(a, b, {restLength, stiffness, damping, localAnchorA/B, worldAnchorA/B})` は拘束ではなく、page が呼ぶ `applyForce()` が 2 体に力を掛ける（cannon-es と同じ使い方：`postStep` などで毎 step 呼ぶ）。
 - engine だけの物：`CANNON.engineInfo(world)` → `{hash, stepMs, threads, describe}`。`CANNON.engineProfile(world, true)`（J24c）の後は `jsMs` も付く：page の thread が `world.step` の中で使った時間の部分ごとの合計（ms）。flush（preStep と page の変更の命令化、新しい体の追加を含む）、tick（native の step と状態の書き戻し）、read（状態を体へ）、events（接触の event、clearForces、postStep）、add（native への追加、flush の内数）、interpolate（frame の時間を渡した step の補間）。時計の呼び出しが確保するので既定は切る。
 
 ## 止まる所（`JS_PHYSICS_UNSUPPORTED_<名前>: ...`、使った所で例外）
 
 | 名前 | 何 |
 |---|---|
-| `TRIMESH`・`HEIGHTFIELD`・`PARTICLE`・`SHAPE` | 箱・球・円柱・凸多面体・平面以外の形（constructor で止まる） |
+| `PARTICLE`・`SHAPE` | 箱・球・円柱・凸多面体・平面・三角形メッシュ・高さの場以外の形（constructor で止まる） |
+| `DYNAMIC_MESH`・`MESH_TRIGGER` | 質量のある体・KINEMATIC の体の `Trimesh`・`Heightfield`、trigger のメッシュ（step の時。J24d） |
+| `MESH_INTERNAL`・`HEIGHTFIELD_IMAGE` | cannon-es 内部の当たりの関数（`getConvexTrianglePillar`・`getTriangle`・`getLocalVertex` など）、`setHeightsFromImage`（page で画像を読んで `data` にする） |
 | `CONVEX_INTERNAL`・`CONVEX_CHANGE` | `ConvexPolyhedron` の cannon-es 内部の当たりの関数（`clipAgainstHull`・`findSeparatingAxis` など）、作った後の `transformAllPoints`（engine の形は作った時の頂点のまま） |
 | `CONE`・`CYLINDER_SEGMENTS` | 半径が 0.005 m 未満の `Cylinder`（円錐）、`numSegments` が 3〜32 以外（step の時） |
 | `COMPOUND`・`SHAPE_OFFSET` | 1 つの体に 2 つ目の形、形の offset・向き |
 | `DYNAMIC_PLANE`・`NO_SHAPE` | 質量のある平面、形の無い体（step の時） |
-| `CONSTRAINT`・`POINT_TO_POINT_CONSTRAINT`・`LOCK_CONSTRAINT`・`HINGE_CONSTRAINT`・`DISTANCE_CONSTRAINT`・`CONE_TWIST_CONSTRAINT`・`SPRING` | 拘束・ばね（`world.addConstraint` も） |
+| `CONE_TWIST_CONSTRAINT` | 円錐とねじれの限界の拘束（SoftStep に無い種類の joint。`HingeConstraint` か `PointToPointConstraint` を使う） |
+| `CONSTRAINT` | `new Constraint()`（自分の式の拘束）、拘束でない物の `world.addConstraint`（J24d） |
+| `EQUATION` | 式の `stiffness`・`relaxation`・`setSpookParams`（SoftStep の joint の硬さは 1 つ）、1 つの拘束の行で `maxForce` が違う・`minForce` が `-maxForce` でない・`enabled` が混ざる（joint の力の上限は 1 つ。step の時。J24d） |
 | `RAYCAST_VEHICLE`・`RIGID_VEHICLE`・`WHEEL_INFO`・`SPH_SYSTEM` | 乗り物・流体 |
 | `SHAPE_COLLISION_FILTER` | 形の `collisionFilterGroup/Mask` を既定から変えた（体は 1 つの形と 1 つの filter。体に設定する） |
 | `LINEAR_FACTOR`・`ANGULAR_FACTOR` | (1,1,1) 以外の linearFactor、(1,1,1)・(0,0,0) 以外の angularFactor |
@@ -93,7 +99,20 @@ SoftStep 自身の範囲外の値（大きすぎる箱、無限大など）は S
 19. **凸多面体の質量の性質は形そのもの**（J24c）。体積・重心・慣性は均一な密度の立体の値（cannon-es の `volume()` は包む球、`calculateLocalInertia` は包む箱の値）。`body.inertia` は慣性の対角だけを見せるが、engine は傾いた形の積（off-diagonal）も使う（`applyImpulse` も）。
 20. **凸多面体の体の位置は頂点の原点、回るのは重心の周り**（J24c）。cannon-es は頂点の原点の周りに回る（重心が原点に無い形は不自然に回る）。`body.velocity` は重心の速度で、重心が原点に無い形が回ると `body.position` は `velocity` だけでは動かない（原点が重心の周りを回る）。`getVelocityAtWorldPoint`・`applyForce`・`applyImpulse` の点は `body.position` から測り、腕は重心から取る。
 21. **凸多面体は engine の中で整える**（J24c）。同じ平面の面は 1 つにまとめ、どの面にも無い頂点は捨てる（当たりと ray の形。page の `vertices`・`faces`・`faceNormals` は渡したまま）。作った後に `vertices`・`faces` を書き換えても engine の形は変わらない（`transformAllPoints` は止まる）。`uniqueEdges` は page 側で辺の向きを重複なく並べた物で、engine の辺の数とは違うことがある。
-22. **本物の cannon-es との数値の比較は未実施**（手元に無く、download は承認が要るため）。上の違いは仕様から書いた物で、測った物ではない。
+22. **メッシュの三角形は厚みのある立体**（J24d）。`Trimesh` の三角形は、体の中心と反対の側に厚さ 0.1 m の板（両面で当たる。cannon-es の Trimesh は面の向きに関係なく三角形に当たる）。0.1 m より速く 1 tick で抜ける物は抜ける。`Heightfield` の三角形は最も低い点の 1 m（要素の大きさ以上）下までの柱（cannon-es は `minValue` までの柱）。高さの場の下から来た物は上へ押し出される。
+23. **継ぎ目で引っかからないように、辺・頂点の接触は向きを選ぶ**（J24d）。2 枚の三角形が平ら・へこんで出会う辺では、辺に当たっても三角形の面の法線で押す。向こうへ折れる凸の辺と外の辺だけが辺の法線で押す。cannon-es は三角形ごとに独立に当てる（継ぎ目で跳ねることがある）。
+24. **メッシュの形は engine の中で整える**（J24d）。面積の無い三角形は捨てる（全部なら `SOFT_MESH_DEGENERATE`）。同じ座標の頂点は 1 つとして隣をつなぐ。`Trimesh` の `indices` は Int32Array（cannon-es は Int16Array で 32,767 を超える番号は壊れる）。`Trimesh` の `normals` は三角形ごとの面の法線（cannon-es と同じ）だが、engine は向きを使わない（両面）。`aabb`・`boundingSphereRadius`・`volume()` は page での表示用。
+25. **メッシュへの ray は 1 つのメッシュに 1 点**（最も近い三角形）。`Trimesh` は両面、`Heightfield` は上からだけ（cannon-es は `skipBackfaces` に従う）。`hitFaceIndex` は −1。
+26. **メッシュを動かす・形を変えると、内部で作り直す**（静的な体の移動と同じ）。触れていた島は起きる。`collide`・`beginContact` の相手はメッシュの体で、メッシュ 1 つにつき 1 組（三角形ごとではない）。
+27. **メッシュのある world の保存は PHYSOFT4**（前の SoftStep では読めない）。メッシュの無い world は今までと同じ byte。
+28. **本物の cannon-es との数値の比較は未実施**（手元に無く、download は承認が要るため）。上の違いは仕様から書いた物で、測った物ではない。
+29. **拘束の硬さの作りが違う**（J24d）。SoftStep の joint は soft step の行（hertz は substep の速さの 1/4、減衰比 5）で、cannon-es の SPOOK の式（stiffness・relaxation）ではない。強い衝突の瞬間は cannon-es より少し伸びる（Lock の 2 体が 3 m 落ちて角で着地した時の最大の誤差 0.9 cm、止まった後 0.1 mm 以下）。
+30. **maxForce は substep ごとの impulse の上限**（±maxForce·h、h は substep の時間）。1 つの joint の全ての行で同じ（違えば `EQUATION` で止まる）。motor の行は `motorEquation.maxForce` で別。
+31. **`equations[i].multiplier` は前の tick の値**（engine が行の impulse を substep の時間で割った力）。行の向きは engine の物：点の 3 行は world の x・y・z（B に掛かる力）、`HingeConstraint` の角の 2 行は軸に直交する 2 つの向き（cannon-es と軸の選び方が違う）、`LockConstraint` の角の 3 行は world の x・y・z、`DistanceConstraint` は 2 体を離す向きが正。
+32. **`DistanceConstraint` は重心の距離**。凸多面体の体（重心が `position` から離れている）では、cannon-es の `position` どうしの距離と違う。
+33. **world から外した体の拘束は効かない**。`removeBody` で engine の joint は消え、拘束は `world.constraints` に残る。体を `addBody` で戻すと、次の step で joint を作り直す（累積の力は 0 から）。体を足し直す変更（形・質量・material の class を変える、平面・メッシュを動かす）でも joint は作り直す。
+34. **`Spring` の力は次の tick に掛かる**。`applyForce()` は体の `force`・`torque` に足すだけで、engine へは次の step の始めに送る（`postStep` で呼べば次の tick、cannon-es と同じ）。計算は page の float64。
+35. **拘束の 2 体は同じ島として眠り、起きる**（動的な体どうし。静的・kinematic の体とはつながない）。
 
 ## SoftStep に足した入口（J24）
 
@@ -114,6 +133,12 @@ SoftStep 自身の範囲外の値（大きすぎる箱、無限大など）は S
 ## SoftStep に足した入口（J24c）
 
 - 凸多面体：`SoftConvexShape.Create(vertices, faces)`（上の検査、同じ平面の面をまとめる、体積・重心・慣性の tensor）、`SoftShapeKind.Convex`、`SoftBodyDefinition.ConvexHull(id, shape, mass, material)`（`Convex` に形）。SoftStep の体の位置は重心、向きは入力の座標の向き。慣性は tensor 全体（列 `InvIx/Iy/Iz` には密度の逆数を入れ、world の逆慣性は回した tensor）。当たりは円柱と同じ hull の組（面の法線での分離軸、辺は Gauss map で Minkowski 差の面になる組だけを調べる。球とは最も近い点、平面とは頂点）。保存は形がある時だけ `PHYSOFT3`（平面の後ろに形の表：頂点・面を渡したまま、体の記録の後ろに形の番号）。読む時に同じ検査で形を作り直す。形の無い world は前と同じ `PHYSOFT1`／`PHYSOFT2` の byte。
+
+## SoftStep に足した入口（J24d）
+
+- 静的な三角形メッシュと高さの場：`SoftMeshShape.CreateTrimesh`・`CreateHeightfield`、`SoftMesh`、`SoftWorld.AddMesh`／`RemoveMesh`。三角形を厚みのある凸の立体として一般の凸の組で当て、内側の辺は面の法線で押す。保存は `PHYSOFT4`。詳しくは spec/physics-softstep-world-v1.md §18。
+- 凸多面体・円柱の山が眠らない不具合を直した（spec/physics-softstep-world-v1.md §17）。
+- joint（段 3）：`SoftJoint`（Point・Hinge・Distance・Lock、motor、maxForce、collideConnected）、`AddJoint`／`SetJoint`／`RemoveJoint`／`GetJointForce`、保存 `PHYSOFT5`（spec/physics-softstep-world-v1.md §19）。JS の入口は `native.joint`（io の 27 個の値で足す・変える）・`unjoint`・`jointForce`。
 
 ## 確かめた事
 

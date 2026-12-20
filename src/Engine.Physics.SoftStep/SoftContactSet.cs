@@ -89,6 +89,27 @@ internal sealed class SoftContactSet
         Count = w;
     }
 
+    /// <summary>J24d: drops every pair whose high id is in lo..hi-1 (a mesh's triangles), keeping the order.</summary>
+    internal void RemoveHighRange(uint lo, uint hi)
+    {
+        int w = 0;
+        for (int r = 0; r < Count; r++)
+        {
+            ulong k = Keys[r];
+            uint high = (uint)(k >> 32);
+            if (high >= lo && high < hi) continue;
+            if (w != r)
+            {
+                Keys[w] = k;
+                PointCount[w] = PointCount[r];
+                Color[w] = Color[r];
+                Array.Copy(Points, r * 4, Points, w * 4, 4);
+            }
+            w++;
+        }
+        Count = w;
+    }
+
     /// <summary>Total remembered points.</summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     internal int TotalPoints()

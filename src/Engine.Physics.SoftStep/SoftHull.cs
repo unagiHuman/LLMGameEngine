@@ -58,12 +58,14 @@ internal struct HullClipFloats
     private float element;
 }
 
-internal struct SoftHull
+internal partial struct SoftHull
 {
     // J24c: faces and indices for a convex polyhedron of MaxVertices vertices with triangle faces (2V - 4 faces, 2E = 6V - 12
     // indices); a cylinder needs MaxSegments + 2 faces and 6 MaxSegments indices.
     internal const int MaxSegments = 32, MaxVertices = 2 * MaxSegments, MaxFaces = 2 * MaxVertices - 4, MaxIndices = 6 * MaxVertices - 12,
         MaxClip = 2 * MaxVertices + 8;
+    /// <summary>J24d: the last incident face stays while its normal is this close (cosine) to the most anti-parallel one.</summary>
+    internal const float IncidentHold = 0.01f;
 
     internal SoftVector3 Center;
     internal int VertexCount, FaceCount, EdgeCount;
@@ -245,7 +247,7 @@ internal struct SoftHull
 
     /// <summary>Plane (A) against a hull (B): vertices within the margin, reduced to four.</summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    internal static void PlaneHull(SoftVector3 n, float offset, in SoftShapeInfo b, float margin, ref SoftManifoldOut m)
+    internal static void PlaneHull(SoftVector3 n, float offset, in SoftShapeInfo b, float margin, ref SoftManifoldOut m, in HeldFeatures held = default)
     {
         SoftHull h = default;
         Build(b, ref h);
@@ -259,7 +261,7 @@ internal struct SoftHull
         }
         m.Count = 0;
         m.Normal = n;
-        c.ReduceInto(n, ref m);
+        c.ReduceInto(n, ref m, held);
     }
 
     /// <summary>Hull against sphere; <paramref name="hullIsA"/> says which side the hull is on (normal from A to B).</summary>
@@ -325,10 +327,10 @@ internal struct SoftHull
 
     /// <summary>
     /// Two hulls (at least one a cylinder): separating axes over both face sets and the edge cross products, then the
-    /// incident face clipped against the reference face (normal from A to B). <paramref name="prefer"/> as in BoxBox.
+    /// incident face clipped against the reference face (normal from A to B). <paramref name="held"/>: the last points (see ContactOf).
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    internal static void HullHull(in SoftShapeInfo sa, in SoftShapeInfo sb, float margin, ref SoftManifoldOut m, int prefer)
+    internal static void HullHull(in SoftShapeInfo sa, in SoftShapeInfo sb, float margin, ref SoftManifoldOut m, in HeldFeatures held)
     {
         m.Count = 0;
         SoftHull a = default, b = default;
@@ -365,7 +367,7 @@ internal struct SoftHull
             }
         }
 
-        ContactOf(ref a, ref b, bestA, faceA, bestB, faceB, bestE, edgeN, margin, ref m, prefer);
+        ContactOf(ref a, ref b, bestA, faceA, bestB, faceB, bestE, edgeN, margin, ref m, held);
     }
 
     /// <summary>
@@ -374,28 +376,35 @@ internal struct SoftHull
     /// hulls more than the face axes.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    internal static void HullHullGeneral(in SoftShapeInfo sa, in SoftShapeInfo sb, float margin, ref SoftManifoldOut m, int prefer)
+    internal static void HullHullGeneral(in SoftShapeInfo sa, in SoftShapeInfo sb, float margin, ref SoftManifoldOut m, in HeldFeatures held)
     {
         m.Count = 0;
         SoftHull a = default, b = default;
         Build(sa, ref a);
         Build(sb, ref b);
-        float bestA = -3.4e38f; int faceA = 0;
+        if (!GeneralAxes(ref a, EdgesOf(sa), ref b, EdgesOf(sb), margin, out float bestA, out int faceA, out float bestB, out int faceB,
+            out float bestE, out SoftVector3 edgeN)) return;
+        ContactOf(ref a, ref b, bestA, faceA, bestB, faceB, bestE, edgeN, margin, ref m, held);
+    }
+
+    // J24d: the axes of the general pair test (false when an axis separates the hulls by more than the margin).
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private static bool GeneralAxes(ref SoftHull a, SoftHullEdges ea, ref SoftHull b, SoftHullEdges eb, float margin,
+        out float bestA, out int faceA, out float bestB, out int faceB, out float bestE, out SoftVector3 edgeN)
+    {
+        bestA = -3.4e38f; faceA = 0; bestB = -3.4e38f; faceB = 0; bestE = -3.4e38f; edgeN = default;
         for (int f = 0; f < a.FaceCount; f++)
         {
             float s = b.MinDot(a.N[f]) - a.D[f];
-            if (s > margin) return;
+            if (s > margin) return false;
             if (s > bestA) { bestA = s; faceA = f; }
         }
-        float bestB = -3.4e38f; int faceB = 0;
         for (int f = 0; f < b.FaceCount; f++)
         {
             float s = a.MinDot(b.N[f]) - b.D[f];
-            if (s > margin) return;
+            if (s > margin) return false;
             if (s > bestB) { bestB = s; faceB = f; }
         }
-        SoftHullEdges ea = EdgesOf(sa), eb = EdgesOf(sb);
-        float bestE = -3.4e38f; SoftVector3 edgeN = default;
         for (int i = 0; i < ea.Count; i++)
         {
             SoftVector3 pa = a.V[ea.A[i]], da = a.V[ea.B[i]] - pa;
@@ -418,19 +427,27 @@ internal struct SoftHull
                 SoftVector3 n = axis * (1f / SoftMath.Sqrt(l2));
                 if (SoftVector3.Dot(n, pa - a.Center) < 0f) n = -n;
                 float s = SoftVector3.Dot(n, pb - pa);
-                if (s > margin) return;
+                if (s > margin) return false;
                 if (s > bestE) { bestE = s; edgeN = n; }
             }
         }
-        ContactOf(ref a, ref b, bestA, faceA, bestB, faceB, bestE, edgeN, margin, ref m, prefer);
+        return true;
     }
 
     // The reference face (or the edge axis) and the clipped contact points, from the best separations of the axes.
+    // J24d: <paramref name="held"/> are the features of the pair's last points. Its kind (reference face of A or B, or the
+    // edge axis), its reference face, its incident face and its points are kept while another is better only by a hold
+    // tolerance: nearly equal choices (flush faces, an edge axis close to a face axis) swapped every few ticks, each swap
+    // gave other feature ids (no warm start) and a slightly other normal, and a pile of rocks never fell asleep.
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private static void ContactOf(ref SoftHull a, ref SoftHull b, float bestA, int faceA, float bestB, int faceB, float bestE, SoftVector3 edgeN,
-        float margin, ref SoftManifoldOut m, int prefer)
+        float margin, ref SoftManifoldOut m, in HeldFeatures held)
     {
         const float FaceTolerance = 0.0005f, EdgeTolerance = 0.005f;
+        uint last = held.Count > 0 ? held.First : 0u;
+        bool lastResort = held.Count > 0 && (last & ResortMask) == ResortFlag;
+        bool lastEdge = held.Count > 0 && !lastResort && (last & SoftCollide.FlagEdge) != 0;
+        int prefer = held.Count == 0 || lastResort || lastEdge ? -1 : (last & SoftCollide.FlagReferenceB) != 0 ? 1 : 0;
         bool referenceB = prefer switch
         {
             1 => !(bestA > bestB + SoftCollide.HoldTolerance),
@@ -438,40 +455,61 @@ internal struct SoftHull
             _ => bestB > bestA + FaceTolerance,
         };
         float bestFace = referenceB ? bestB : bestA;
-        bool edgeFirst = bestE > bestFace + EdgeTolerance;
-        if (edgeFirst) EdgeClip(ref a, ref b, edgeN, margin, ref m);
-        else Face(ref a, ref b, referenceB, referenceB ? faceB : faceA, margin, ref m);
-        if (m.Count == 0 && !edgeFirst) Face(ref a, ref b, !referenceB, referenceB ? faceA : faceB, margin, ref m);
-        if (m.Count == 0 && !edgeFirst && bestE > -3.4e38f) EdgeClip(ref a, ref b, edgeN, margin, ref m);
+        bool edgeFirst = bestE > bestFace + EdgeTolerance - (lastEdge ? SoftCollide.HoldTolerance : 0f);
+        // The last reference face, when it is on the same side and still within the hold tolerance of the best.
+        if (!edgeFirst && prefer == (referenceB ? 1 : 0))
+        {
+            int held0 = (int)((last >> 22) & 0x7Fu);
+            if (referenceB ? held0 < b.FaceCount && held0 != faceB && a.MinDot(b.N[held0]) - b.D[held0] >= bestB - SoftCollide.HoldTolerance
+                : held0 < a.FaceCount && held0 != faceA && b.MinDot(a.N[held0]) - a.D[held0] >= bestA - SoftCollide.HoldTolerance)
+            {
+                if (referenceB) faceB = held0; else faceA = held0;
+            }
+        }
+        int incident = held.Count > 0 && !lastResort ? (int)(((last >> 16) & 63u) | (((last >> 29) & 1u) << 6)) : -1;
+        uint mode = last & (SoftCollide.FlagEdge | SoftCollide.FlagReferenceB);
+        if (edgeFirst) EdgeClip(ref a, ref b, edgeN, margin, ref m, held, incident, mode);
+        else Face(ref a, ref b, referenceB, referenceB ? faceB : faceA, margin, ref m, held, incident, mode);
+        if (m.Count == 0 && !edgeFirst) Face(ref a, ref b, !referenceB, referenceB ? faceA : faceB, margin, ref m, held, incident, mode);
+        if (m.Count == 0 && !edgeFirst && bestE > -3.4e38f) EdgeClip(ref a, ref b, edgeN, margin, ref m, held, incident, mode);
         float bound = SoftMath.Max(SoftMath.Max(bestA, bestB), bestE);
         if (m.Count == 0)
         {
-            // Last resort: the deepest vertex of B along the best axis, with that axis' separation.
+            // Last resort: the deepest vertex of B along the best axis, with that axis' separation (the last one while it is
+            // within the hold tolerance).
             SoftVector3 n = edgeFirst ? edgeN : referenceB ? -b.N[faceB] : a.N[faceA];
             int v = b.MinVertex(n);
+            int lastV = (int)(last & 0xFFFFu);
+            if (lastResort && lastV < b.VertexCount && SoftVector3.Dot(n, b.V[lastV]) <= SoftVector3.Dot(n, b.V[v]) + SoftCollide.HoldTolerance) v = lastV;
             m.Normal = n;
-            m.Add(b.V[v] - n * (0.5f * bound), bound, (1u << 29) | (uint)v);
+            m.Add(b.V[v] - n * (0.5f * bound), bound, ResortFlag | (uint)v);
         }
         for (int k = 0; k < m.Count; k++) m.Separation[k] = SoftMath.Max(m.Separation[k], bound);
     }
 
-    private static void Face(ref SoftHull a, ref SoftHull b, bool referenceB, int face, float margin, ref SoftManifoldOut m)
+    // A last-resort point: bit 29 with no face and no flag bits (an incident face of 64 or more always has a reference face
+    // or flags beside it only when the reference face is 0; the clip then also has vertex bits, which the resort test ignores).
+    private const uint ResortMask = 0xFFFF0000u, ResortFlag = 1u << 29;
+
+    private static void Face(ref SoftHull a, ref SoftHull b, bool referenceB, int face, float margin, ref SoftManifoldOut m,
+        in HeldFeatures held, int incident, uint mode)
     {
-        if (!referenceB) Clip(ref a, ref b, face, margin, 0u, default, false, ref m);
+        if (!referenceB) Clip(ref a, ref b, face, margin, 0u, default, false, ref m, held, incident, mode);
         else
         {
-            Clip(ref b, ref a, face, margin, SoftCollide.FlagReferenceB, default, false, ref m);
+            Clip(ref b, ref a, face, margin, SoftCollide.FlagReferenceB, default, false, ref m, held, incident, mode);
             m.Normal = -m.Normal;
         }
     }
 
-    private static void EdgeClip(ref SoftHull a, ref SoftHull b, SoftVector3 n, float margin, ref SoftManifoldOut m)
+    private static void EdgeClip(ref SoftHull a, ref SoftHull b, SoftVector3 n, float margin, ref SoftManifoldOut m,
+        in HeldFeatures held, int incident, uint mode)
     {
         int fa = a.MostAligned(n), fb = b.MostAligned(-n);
-        if (SoftVector3.Dot(a.N[fa], n) >= -SoftVector3.Dot(b.N[fb], n)) Clip(ref a, ref b, fa, margin, SoftCollide.FlagEdge, n, true, ref m);
+        if (SoftVector3.Dot(a.N[fa], n) >= -SoftVector3.Dot(b.N[fb], n)) Clip(ref a, ref b, fa, margin, SoftCollide.FlagEdge, n, true, ref m, held, incident, mode);
         else
         {
-            Clip(ref b, ref a, fb, margin, SoftCollide.FlagEdge | SoftCollide.FlagReferenceB, -n, true, ref m);
+            Clip(ref b, ref a, fb, margin, SoftCollide.FlagEdge | SoftCollide.FlagReferenceB, -n, true, ref m, held, incident, mode);
             m.Normal = -m.Normal;
         }
     }
@@ -479,7 +517,8 @@ internal struct SoftHull
     // Reference face f of r, incident face of o (most anti-parallel to the normal); normal from r to o. With useAlong the
     // manifold normal is <paramref name="along"/> and each separation is the distance to the reference face along it.
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    private static void Clip(ref SoftHull r, ref SoftHull o, int f, float margin, uint flags, SoftVector3 along, bool useAlong, ref SoftManifoldOut m)
+    private static void Clip(ref SoftHull r, ref SoftHull o, int f, float margin, uint flags, SoftVector3 along, bool useAlong, ref SoftManifoldOut m,
+        in HeldFeatures held, int incident, uint mode)
     {
         SoftVector3 face = r.N[f];
         SoftVector3 n = useAlong ? along : face;
@@ -491,6 +530,9 @@ internal struct SoftHull
             float dg = SoftVector3.Dot(o.N[g], n);
             if (dg < bestDot) { bestDot = dg; inc = g; }
         }
+        // J24d: the last incident face while it faces the normal nearly as well (same reference side and kind only).
+        if (incident >= 0 && incident < o.FaceCount && incident != inc && mode == flags && SoftVector3.Dot(o.N[incident], n) <= bestDot + IncidentHold)
+            inc = incident;
         ClipBuffer poly = default, next = default;
         for (int t = o.Start[inc]; t < o.Start[inc + 1]; t++) poly.Add(o.V[o.Index[t]], 0f, o.Index[t]);
         // Side planes of the reference face, outward, with the clip skin of the box code.
@@ -520,7 +562,7 @@ internal struct SoftHull
         }
         m.Count = 0;
         m.Normal = n;
-        kept.ReduceInto(n, ref m);
+        kept.ReduceInto(n, ref m, held);
     }
 
     // ---------- ray ----------
@@ -584,7 +626,7 @@ internal struct ClipBuffer
     /// cylinder's ring gives many points of nearly the same depth and spacing: near ties (within the tolerances) keep the
     /// lower index, so rounding does not pick another set every tick (that would change the feature ids and lose the warm
     /// start).</summary>
-    internal void ReduceInto(SoftVector3 normal, ref SoftManifoldOut m)
+    internal void ReduceInto(SoftVector3 normal, ref SoftManifoldOut m, in HeldFeatures held = default)
     {
         int n = Count;
         if (n <= 4)
@@ -592,38 +634,90 @@ internal struct ClipBuffer
             for (int k = 0; k < n; k++) m.Add(P[k], S[k], Id[k]);
             return;
         }
+        // J24d: a point of the last manifold (held) wins ties by HeldGain: it gives way only to one deeper by DepthHold, or
+        // farther / of a larger area by that factor (points on flush faces otherwise swapped every few ticks).
+        Span<bool> wasHeld = stackalloc bool[n];
+        for (int k = 0; k < n; k++) wasHeld[k] = held.Contains(Id[k]);
         int p0 = 0;
-        for (int k = 1; k < n; k++) if (S[k] < S[p0] - DepthTie) p0 = k;
-        int p1 = -1; float best = -1f;
-        for (int k = 0; k < n; k++)
+        for (int k = 1; k < n; k++)
+            if (S[k] - (wasHeld[k] ? DepthHold : 0f) < S[p0] - (wasHeld[p0] ? DepthHold : 0f) - DepthTie) p0 = k;
+        // J24d: the points within SupportBand of the deepest come first (the support); the others (speculative points above the
+        // surface) only fill the places the support leaves. Chosen by area alone, a rock whose hull has five or more vertices near
+        // the ground kept a speculative point and dropped a loaded one inside the triangle of the rest; the dropped point sank,
+        // came back as the deepest, and the set swapped every few ticks (the pile never slept).
+        float band = S[p0] + SupportBand;
+        int p1 = -1, p2 = -1, p3 = -1;
+        for (int pass = 0; pass < 2 && p3 < 0; pass++)
         {
-            if (k == p0) continue;
-            float dd = (P[k] - P[p0]).LengthSquared();
-            if (dd > best * (1f + RelativeTie)) { best = dd; p1 = k; }
-        }
-        int p2 = -1; best = -3.4e38f;
-        for (int k = 0; k < n; k++)
-        {
-            if (k == p0 || k == p1) continue;
-            float area = Area(normal, P[p0], P[p1], P[k]);
-            if (area > best + RelativeTie * SoftMath.Abs(best)) { best = area; p2 = k; }
-        }
-        int p3 = -1; best = -3.4e38f;
-        for (int k = 0; k < n; k++)
-        {
-            if (k == p0 || k == p1 || k == p2) continue;
-            float o1 = -Area(normal, P[p0], P[p1], P[k]);
-            float o2 = -Area(normal, P[p1], P[p2], P[k]);
-            float o3 = -Area(normal, P[p2], P[p0], P[k]);
-            float o = SoftMath.Max(o1, SoftMath.Max(o2, o3));
-            if (o > best + RelativeTie * SoftMath.Abs(best)) { best = o; p3 = k; }
+            bool support = pass == 0;
+            float best = -1f;
+            if (p1 < 0)
+            {
+                for (int k = 0; k < n; k++)
+                {
+                    if (k == p0 || (S[k] <= band) != support) continue;
+                    float dd = (P[k] - P[p0]).LengthSquared() * (wasHeld[k] ? HeldGain : 1f);
+                    if (dd > best * (1f + RelativeTie)) { best = dd; p1 = k; }
+                }
+                if (p1 < 0) continue;
+            }
+            if (p2 < 0)
+            {
+                best = -3.4e38f;
+                for (int k = 0; k < n; k++)
+                {
+                    if (k == p0 || k == p1 || (S[k] <= band) != support) continue;
+                    float area = Gain(Area(normal, P[p0], P[p1], P[k]), wasHeld[k]);
+                    if (area > best + RelativeTie * SoftMath.Abs(best)) { best = area; p2 = k; }
+                }
+                if (p2 < 0) continue;
+            }
+            best = -3.4e38f;
+            for (int k = 0; k < n; k++)
+            {
+                if (k == p0 || k == p1 || k == p2 || (S[k] <= band) != support) continue;
+                float o1 = -Area(normal, P[p0], P[p1], P[k]);
+                float o2 = -Area(normal, P[p1], P[p2], P[k]);
+                float o3 = -Area(normal, P[p2], P[p0], P[k]);
+                float o = Gain(SoftMath.Max(o1, SoftMath.Max(o2, o3)), wasHeld[k]);
+                if (o > best + RelativeTie * SoftMath.Abs(best)) { best = o; p3 = k; }
+            }
         }
         for (int k = 0; k < n; k++)
             if (k == p0 || k == p1 || k == p2 || k == p3) m.Add(P[k], S[k], Id[k]);
     }
 
-    private const float DepthTie = 0.001f, RelativeTie = 0.001f;
+    // A held point's score grows by HeldGain (a negative area moves toward zero by the same factor).
+    private static float Gain(float score, bool held) => !held ? score : score > 0f ? score * HeldGain : score * (1f / HeldGain);
+
+    private const float DepthTie = 0.001f, RelativeTie = 0.001f, DepthHold = 0.001f, HeldGain = 1.1f;
+    /// <summary>J24d: points this far above the deepest belong to the support, m (twice the default linear slop: resting points sit
+    /// between the slop below the surface and the surface).</summary>
+    internal const float SupportBand = 0.01f;
 
     private static float Area(SoftVector3 normal, SoftVector3 a, SoftVector3 b, SoftVector3 c) =>
         SoftVector3.Dot(SoftVector3.Cross(b - a, c - a), normal);
+}
+
+/// <summary>J24d: the features of a pair's last points (up to four), for the hull pairs to keep near-tied choices.</summary>
+internal struct HeldFeatures
+{
+    internal int Count;
+    internal uint First, Second, Third, Fourth;
+
+    internal void Add(uint feature)
+    {
+        switch (Count)
+        {
+            case 0: First = feature; break;
+            case 1: Second = feature; break;
+            case 2: Third = feature; break;
+            case 3: Fourth = feature; break;
+            default: return;
+        }
+        Count++;
+    }
+
+    internal readonly bool Contains(uint feature) =>
+        (Count > 0 && First == feature) || (Count > 1 && Second == feature) || (Count > 2 && Third == feature) || (Count > 3 && Fourth == feature);
 }
