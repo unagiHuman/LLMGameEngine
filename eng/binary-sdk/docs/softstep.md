@@ -85,9 +85,13 @@ as without islands.
 
 ## Save
 
-`world.Save()` writes magic `PHYSOFT1`, the SHA-256 of the contract `engine.physics.softstep/v1 s3 float32 2026-12-19`,
+`world.Save()` writes magic `PHYSOFT1`, the SHA-256 of the contract `engine.physics.softstep/v1 s6 float32 2026-12-20`,
 all settings, the tick, planes, bodies (with pending forces and sleep state) and the remembered contacts, floats bit
-for bit. Saves of the previous contract (s2) stop with `SOFT_SAVE_CONTRACT`.
+for bit. S6 solves contacts in another order and uses a broad-phase margin (`AabbMargin`) of 0.02 m by default (was
+0.1 m), so the results differ from earlier builds. Saves of the previous contract (s4, the same bytes) stop with
+`SOFT_SAVE_CONTRACT`; `SoftWorld.Load(bytes, SoftLoadOptions.ContinueOlderContract)` loads them and continues with this
+build's solver (not bit for bit with the build that wrote them), and `world.LoadedContract` names the contract the save
+was written under. Older contracts (s2, s3) always stop.
 A world that uses collision filters, sensors or cylinders (below) writes `PHYSOFT2` instead (the plane records end with
 the filter group, mask and sensor flag, the body records also with the cylinder's side count); every other world keeps the `PHYSOFT1` bytes. A world with convex polyhedra (J24c) writes `PHYSOFT3`: also a table of the shapes (vertices and faces as given) and each body's shape number; loading rebuilds and checks each shape. `SoftWorld.Load(bytes)` reads all three
 and continues bit for bit. Saves of the current solver (`PHYDYN01`) stop with `SOFT_SAVE_OLD_SOLVER`;

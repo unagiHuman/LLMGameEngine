@@ -237,7 +237,6 @@ public sealed partial class SoftWorld
         var c = contacts;
         int count = 0;
         // Solved manifolds name their pair; mark them in the pass over the pairs through a cursor (both are in key order).
-        int mi = 0;
         var f = bodies.F;
         for (int k = 0; k < c.Count; k++)
         {
@@ -248,13 +247,13 @@ public sealed partial class SoftWorld
             bool pushed = sensor;
             for (int q = 0; q < pc && !pushed; q++) if (c.Points[k * 4 + q].NormalImpulse > 0f) pushed = true;
             if (!pushed) continue;
-            while (mi < solvedPairs && manifolds[mi].Pair < k) mi++;
+            int at = k < solvedPairs ? slotOf[k] : -1;
             SoftVector3 n = default, point = default;
             if (sensor) { n = first.AnchorB; point = first.AnchorA; }
-            else if (mi < solvedPairs && manifolds[mi].Pair == k && manifolds[mi].Count > 0)
+            else if (at >= 0 && solveManifolds[at].Count > 0)
             {
-                ref readonly SoftSolverManifold m = ref manifolds[mi];
-                ref readonly SoftSolverPoint sp = ref points[m.First];
+                ref readonly SoftSolverManifold m = ref solveManifolds[at];
+                ref readonly SoftSolverPoint sp = ref solvePoints[m.First];
                 n = new(m.Nx, m.Ny, m.Nz);
                 SoftVector3 ca = m.A < bodies.Count ? new(f[SoftBodyColumns.Px][m.A], f[SoftBodyColumns.Py][m.A], f[SoftBodyColumns.Pz][m.A]) : default;
                 point = ca + new SoftVector3(sp.RAx, sp.RAy, sp.RAz);

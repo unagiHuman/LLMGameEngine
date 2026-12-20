@@ -14,6 +14,15 @@ internal struct SoftSolverBody
     internal int Dynamic;                            // 0: static or asleep (never written)
 }
 
+// S6: the rotation (current during the substeps) and the delta position of one body, in one cache line: the copy the
+// contact solver reads for the depth and the friction anchors (the same bits as the scratch columns).
+[StructLayout(LayoutKind.Sequential, Size = 64)]
+internal struct SoftSolverPose
+{
+    internal float R00, R01, R02, R10, R11, R12, R20, R21, R22;
+    internal float Dx, Dy, Dz;
+}
+
 /// <summary>One manifold prepared for the substeps of one tick (not saved).</summary>
 internal struct SoftSolverManifold
 {
@@ -56,6 +65,9 @@ internal sealed class SoftBodyScratch
     internal float[] R00 = [], R01 = [], R02 = [], R10 = [], R11 = [], R12 = [], R20 = [], R21 = [], R22 = [];
     internal float[] Dx = [], Dy = [], Dz = [];
     internal float[] Radius = [];
+    // S6: |v| + |ω| r after the positions of the current substep (0 for the world slot): a bound of each body's share of
+    // a pair's motion, so the refresh skips slow pairs without reading both bodies' velocities.
+    internal float[] Motion = [];
     internal SoftShapeInfo[] Shape = [];
     // 1 for static and sleeping bodies (and the world slot): not integrated, not solved.
     internal byte[] Frozen = [];
@@ -73,6 +85,7 @@ internal sealed class SoftBodyScratch
         R20 = new float[capacity]; R21 = new float[capacity]; R22 = new float[capacity];
         Dx = new float[capacity]; Dy = new float[capacity]; Dz = new float[capacity];
         Radius = new float[capacity];
+        Motion = new float[capacity];
         Shape = new SoftShapeInfo[capacity];
         Frozen = new byte[capacity];
         Kin = new byte[capacity];
