@@ -1,8 +1,95 @@
 # Quickstart
 
-This page covers `game-three`, the template that takes Three.js code in C#. For `game-skeleton` and the lower-level engine API see [Getting started](docs/getting-started.md).
+The main way to make a game is `js-three`: an HTML page and plain three.js JavaScript, as in a browser, drawn by the
+engine on Vulkan. C# users can take `game-three` (three.js spelled in C#, [below](#for-c-game-three)).
 
-## Create a game
+## Install
+
+Unpack the distribution package and run `install.bat`. It checks the PC, offers to install what is missing
+(PowerShell 7, .NET SDK 10.0.403; Visual Studio C++ tools only for native products), checks the GPU's Vulkan driver,
+unpacks the SDK to `C:\EngineSdk` and adds the `engine` command. `install.bat -WhatIf` only checks. See
+[Install and uninstall](docs/distribution.md).
+
+## Make a js-three game
+
+In a new terminal (PowerShell or cmd):
+
+~~~powershell
+engine new js-three MyGame C:\games\MyGame
+cd C:\games\MyGame
+engine dev
+~~~
+
+Keep games in short folders (`C:\games\<name>`) and do not move them later: a game finds the SDK by a relative path,
+and Windows limits paths to 260 characters.
+
+The game is `src/index.html` and `src/index.js`; `Program.cs` only calls `JsGame.Run`. `index.js` is a plain three.js
+module (`import * as THREE from 'three'`, `three/addons/...`). Images, glTF and sounds go beside the page and load with
+relative paths (`new GLTFLoader().load('assets/fox.glb', ...)`).
+
+## Develop: save, see
+
+`engine dev` builds the game once and opens its window. Each save under `src/` reloads the page in about 0.25 s; the
+window and GPU device stay. A syntax error keeps the old page drawing and prints `JS_GAME_RELOAD_FAILED` with the file
+and line.
+
+~~~powershell
+engine dev iterate -Capture shot.png   # reload now and save the window as a PNG
+engine dev status                      # the page's state and the last reload error
+engine dev update                      # after changing Program.cs (C#): rebuild and restart
+engine dev stop
+engine check -Gpu                      # build, run --self-test and a capture
+~~~
+
+`--self-test` fails on a load error, an uncaught exception, `console.error` or no draw, and prints
+`JS_GAME_SELF_TEST PASS` otherwise. More: [JS backend](docs/js-backend.md).
+
+## Product
+
+~~~powershell
+engine release
+~~~
+
+This builds the native (NativeAOT) product, checks its files and runs it for 30 seconds of `--stats`. The result is in
+`deliverables/`: `product/MyGame.exe` with `libnode.dll`, the page, three.js and `THIRD-PARTY-NOTICES.txt` beside it.
+Copy the whole `product` folder to share the game. A native product needs the Visual Studio C++ tools
+(`install.bat -NativeAot`). Without them, `engine build` makes a CoreCLR product, which needs the .NET 10 runtime on the
+player's PC. See the [distribution checklist](docs/distribution-checklist.md).
+
+## Common parts
+
+| What | How |
+| --- | --- |
+| Physics | `import * as CANNON from 'cannon-es'`: the engine's deterministic solver in cannon-es spelling (bodies, boxes, spheres, cylinders, convex shapes, contact events, rays). [Physics](docs/js-backend.md#physics-cannon-es-on-softstep-j24) |
+| Mouse look | `element.requestPointerLock()` after a click, then three.js `PointerLockControls`. [Input](docs/js-backend.md#c-entry-enginejsgamejsgamerunargs-jsgameoptions) |
+| Compressed models and textures | `DRACOLoader`, `KTX2Loader`, `MeshoptDecoder` unchanged; decoders at `../node_modules/three/examples/jsm/libs/` (e.g. `dracoLoader.setDecoderPath('../node_modules/three/examples/jsm/libs/draco/gltf/')`). [Loading](docs/js-backend.md#browser-surface) |
+| Sound | `AudioContext` and three.js `AudioListener` / `Audio` / `PositionalAudio`; WAV, MP3, AAC. [Web Audio](docs/js-backend.md#web-audio-j22) |
+| HTML panels | Buttons, sliders, text from a CSS subset are drawn over the canvas. [Visible HTML](docs/js-backend.md#visible-html-panels-info-text-controls) |
+| Many objects | `engine new js-ecs-fast MyCrowd C:\games\MyCrowd`: a C# ECS moves tens of thousands of entities; the page draws them. [ECS fast path](docs/ecs-fast.md) |
+
+three.js is r174 (the SDK's copy); a game with its own `node_modules/three` uses that instead. The first build of a JS
+game downloads libnode (`Microsoft.JavaScript.LibNode.win-x64`, about 41 MB) from nuget.org; later builds use the cache.
+
+## Without the engine command
+
+The `engine` verbs call the SDK's scripts, which can be run directly from PowerShell 7 with `$sdk` set to the SDK folder
+(`engine sdk` prints it):
+
+| engine | Script |
+| --- | --- |
+| `engine new js-three MyGame C:\games\MyGame` | `& "$sdk/new-game.ps1" -Template js-three -Name MyGame -OutputDirectory C:\games\MyGame` |
+| `engine dev` | `& "$sdk/dev-game.ps1" start -Project .` |
+| `engine dev iterate -Capture shot.png` | `& "$sdk/dev-game.ps1" iterate -Capture shot.png -Project .` |
+| `engine check -Gpu` | `& "$sdk/check-game.ps1" -Project . -Gpu` |
+| `engine build -Runtime NativeAOT` | `& "$sdk/build-game.ps1" -Project . -Runtime NativeAOT` |
+| `engine release` | `& "$sdk/release-game.ps1" -Project . -Deliver deliverables` |
+
+## For C#: game-three
+
+`game-three` takes Three.js code in C#: `engine new game-three MyGame C:\games\MyGame`. For `game-skeleton` and the
+lower-level engine API see [Getting started](docs/getting-started.md).
+
+### Create a game
 
 From a folder outside the SDK, in PowerShell 7 with .NET SDK 10.0.403 and the Visual Studio C++ tools:
 
@@ -12,7 +99,7 @@ Set-Location MyGame
 $sdk = [IO.Path]::GetFullPath((Get-Content ./sdk-path.txt -Raw).Trim(), $PWD.Path)
 ~~~
 
-## Where the code goes
+### Where the code goes
 
 Write the scene in `AuthorShaders/ThreeScene.cs`. Keep the generated `THREE.IScene` class and its static `Create()` method, which builds the scene and returns the renderer. Helper `.cs` files anywhere under `AuthorShaders/` are compiled with it. Keep `ThreeSceneRules.cs` as generated.
 
@@ -30,13 +117,13 @@ Cook reads the scene at the end of `Create()` and the first animation frame, as 
 
 Images, glTF and HDR files go under `assets/` and are loaded with the game-relative path, for example `new THREE.TextureLoader().load("assets/ground.png")`.
 
-## What differs from a browser
+### What differs from a browser
 
 - [Three.js differences](docs/threejs-differences.md): the behavior that differs without stopping the game.
 - [Reference](docs/threejs-reference.md): rules that stop with a diagnostic, budgets and engine options.
 - `& "$sdk/find-api.ps1" -ThreeJs <name>` returns the rows for one Three.js name, for example `-ThreeJs setRenderTarget`. `-Code <diagnostic>` explains a diagnostic. `-Query 'foam advection'` searches techniques and [examples by purpose](docs/examples-by-purpose.md).
 
-## Development session
+### Development session
 
 ~~~powershell
 # A new directory outside the game and the SDK.
@@ -52,11 +139,11 @@ $session = [IO.Path]::GetFullPath('../MyGame-dev-session', $PWD.Path)
 - `dev-game.ps1 inspect -SessionDirectory $session -Pixel '480,270' -View 1` reports the draw, material, shader, depth, world position and later fullscreen passes behind a pixel. See [inspect a pixel](docs/fast-edit-and-delivery.md#inspect-a-pixel).
 - `stats` prints mean and p95 frame times of the running session. `status`, `pause` and `resume` are also available. See [Fast edit and full delivery](docs/fast-edit-and-delivery.md).
 
-## Views
+### Views
 
 The game accepts view names `1` through `9` (`GameRules.ViewNames` in the generated rules). `--view 3` or a session view sets `THREE.window.location.search` to `"?view=3"`, read with `new URLSearchParams(THREE.window.location.search).get("view")`. `Create()` runs with an empty query; the requested view applies from the first displayed frame, so camera choices per view go in the animation callback. See [the three-view example](examples/three-views/README.md).
 
-## Product
+### Product
 
 ~~~powershell
 & "$sdk/release-game.ps1" -Project . -Deliver deliverables

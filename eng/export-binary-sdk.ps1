@@ -162,12 +162,15 @@ foreach($name in @('NuGet.Common','NuGet.Versioning','NuGet.Frameworks','NuGet.P
     $null=[Reflection.Assembly]::LoadFrom($path)
     $taskNugetTools+=@([pscustomobject]@{path=$path;sha256=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()})
 }
-$taskEnvironment=@{};foreach($name in @('DOTNET_CLI_HOME','NUGET_PACKAGES','NUGET_HTTP_CACHE_PATH','NUGET_SCRATCH','NUGET_PLUGINS_CACHE_PATH','ENGINE_SDK_BUILD_INPUT')){$taskEnvironment[$name]=[Environment]::GetEnvironmentVariable($name,'Process')}
+$taskEnvironment=@{};foreach($name in @('DOTNET_CLI_HOME','NUGET_PACKAGES','NUGET_HTTP_CACHE_PATH','NUGET_SCRATCH','NUGET_PLUGINS_CACHE_PATH','ENGINE_SDK_BUILD_INPUT','PathMap')){$taskEnvironment[$name]=[Environment]::GetEnvironmentVariable($name,'Process')}
 $taskReport=[ordered]@{schemaVersion=1;status='failed';output=$script:SdkOutput;nugetContentHashTools=$taskNugetTools;bundles=@();packages=@();sourceFiles=0;diagnostic=$null}
 $script:SdkPackages=@{}
 try{
     $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
     $env:DOTNET_CLI_HOME=Join-Path $taskRoot '.cache/dotnet-home';$env:NUGET_PACKAGES=Join-Path $taskRoot '.cache/nuget/packages'
+    # J26: every compilation of the export maps this checkout to /_/ (MSBuild reads PathMap from the environment), so the
+    # SDK's DLLs (their PDB path) and CallerFilePath strings do not carry the builder's folders.
+    $env:PathMap=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($taskRoot))+[IO.Path]::DirectorySeparatorChar+'=/_/'
     $env:NUGET_HTTP_CACHE_PATH=Join-Path $taskRoot '.cache/nuget/http';$env:NUGET_SCRATCH=Join-Path $taskRoot '.cache/nuget/scratch';$env:NUGET_PLUGINS_CACHE_PATH=Join-Path $taskRoot '.cache/nuget/plugins'
     # InformationalVersion and SourceLink both consume HEAD. Include it and
     # the SDK-specific build policy in the existing environment fingerprint.
@@ -323,6 +326,14 @@ try{
     <_BinaryDotnet Condition="'$(_BinaryDotnet)' == ''">$(MSBuildToolsPath)/../../dotnet.exe</_BinaryDotnet>
   </PropertyGroup>
   <Import Project="$(MSBuildThisFileDirectory)components.props" />
+  <!-- J26: THIRD-PARTY-NOTICES.txt beside the product (the parts it contains: notices/product/<set>.txt). js.props selects
+       js; <EngineProductNotices>none</EngineProductNotices> in the game project leaves it out. -->
+  <PropertyGroup>
+    <EngineProductNotices Condition="'$(EngineProductNotices)' == ''">engine</EngineProductNotices>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(EngineProductNotices)' != 'none'">
+    <Content Include="$(EngineBinarySdkRoot)notices/product/$(EngineProductNotices).txt" Link="THIRD-PARTY-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
   <Target Name="VerifyEngineBinarySdk" BeforeTargets="PrepareForBuild">
     <Error Condition="'$(NETCoreSdkVersion)' != '10.0.403' or '$(TargetFramework)' != 'net10.0'" Text="Binary SDK requires .NET SDK 10.0.403 and net10.0. Use SDK run-game.ps1 or build-game.ps1 to resolve the fixed dotnet host; PATH dotnet may be incompatible." />
     <Error Condition="'$(RuntimeIdentifier)' != '' and '$(RuntimeIdentifier)' != 'win-x64' and !('$(RuntimeIdentifier)' == 'browser-wasm' and '$(EngineBinarySdkAllowWasm)' == 'true' and ('$(EngineBinarySdkProfile)' == 'browser-host-v1' or '$(EngineBinarySdkProfile)' == 'browser-scene-v1' or '$(EngineBinarySdkProfile)' == 'browser-surface-v1'))" Text="This binary SDK profile does not support the selected runtime." />
@@ -448,7 +459,9 @@ try{
     if($Browser){Copy-SdkFile $quick 'QUICKSTART.md'}else{
         $browserNote='This Windows SDK omits browser-host, browser-scene, browser-surface, Wasm, Surface Cook and the SSGI and nature presets. For these features use an SDK built with `pwsh -File eng/engine.ps1 sdk build --browser`.'
         $guide=[IO.File]::ReadAllText($quick) -replace ' `browser-surface` supports [^\r\n]+',''
-        Write-SdkText 'QUICKSTART.md' ($browserNote+"`n`n"+$guide)
+        # J26: the note goes below the title, which the guide opens with.
+        $guideLines=$guide -split '\r?\n',2
+        Write-SdkText 'QUICKSTART.md' ($guideLines[0]+"`n`n"+$browserNote+"`n`n"+$guideLines[1].TrimStart("`r","`n"))
     }
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/game-product.ps1') 'game-product.ps1'
     Copy-SdkFile (Join-Path $PSScriptRoot 'binary-sdk/build-game.ps1') 'build-game.ps1'
@@ -488,14 +501,16 @@ try{
     Copy-SdkFile (Join-Path $taskRoot 'third_party/silk.net-2.23.0/LICENSE.md') 'notices/silk.net-2.23.0/LICENSE.md'
     Copy-SdkFile (Join-Path $taskRoot 'src/Engine.Rendering/Ltc/THREE-LICENSE.txt') 'notices/three-r187/LICENSE.txt'
     Copy-SdkFile (Join-Path $taskRoot 'src/Engine.Rendering/Fonts/OFL.txt') 'notices/lato/OFL.txt'
-    Write-SdkText 'THIRD-PARTY-NOTICES.md' "# Third-party payloads`n`nThe package archives in packages/ retain their original vendor license and notice files. Engine runtime dependencies include Silk.NET and its package dependencies. Roslyn DLLs and satellites come from the fixed .NET SDK; the SDK license and third-party notices are in notices/dotnet/. .NET and Visual Studio installations remain external prerequisites. The JS backend's three.js r174 (js/three/r174/, MIT: its LICENSE) includes decoder files under their own licenses (Draco and Basis Universal: Apache-2.0; meshoptimizer, ktx-parse and zstddec: MIT; zstd: BSD): js/three/r174/examples/jsm/libs/LICENSES.md and Apache-2.0.txt there.`n"
+    # J26: libnode / shaderc notices, the products' THIRD-PARTY-NOTICES.txt sets and the THIRD-PARTY-NOTICES.md list.
+    . (Join-Path $PSScriptRoot 'private/sdk-notices.ps1')
+    Export-SdkNotices $runtimeVersion
     Write-SdkText 'NuGet.Config' '<?xml version="1.0" encoding="utf-8"?><configuration><packageSources><clear /><add key="sdk" value="packages" /></packageSources></configuration>'
     $readme=@'
-# Engine binary SDK (Windows x64 / Browser Host)
+# Engine SDK (Windows x64)
 
-Start with [QUICKSTART](QUICKSTART.md). Find [examples by purpose](docs/examples-by-purpose.md), [render performance](docs/render-performance.md), [local iteration](docs/fast-edit-and-delivery.md), and the [distribution checklist](docs/distribution-checklist.md).
+Start with [QUICKSTART](QUICKSTART.md). The main entry is `js-three`: a game is an HTML page and plain three.js r174 JavaScript, drawn by the engine on Vulkan, with hot reload while you edit and a native product at the end ([JS backend](docs/js-backend.md)). With the installed `engine` command: `engine new js-three MyGame C:\games\MyGame`, `engine dev`, `engine release`. Physics (`'cannon-es'`), pointer lock, Draco/KTX2 loaders and Web Audio work from the page. `js-ecs-fast` moves tens of thousands of entities with the C# ECS fast path ([ECS fast path](docs/ecs-fast.md); [SoftStep physics](docs/softstep.md)); `js-ecs` puts a C# ECS behind the page.
 
-If you already use Three.js, see [Three.js differences](docs/threejs-differences.md) and create a game with `new-game.ps1 -Template game-three -Name MyGame`. To run three.js itself (unmodified r174 in JavaScript) on the engine, see [JS backend](docs/js-backend.md): `new-game.ps1 -Template js-three` (JS only), `js-ecs` (C# ECS + JS) or `js-ecs-fast` (the C# ECS fast path, tens of thousands of entities on several threads: [ECS fast path](docs/ecs-fast.md); [SoftStep physics](docs/softstep.md)).
+For C#: `game-three` takes Three.js code in C# ([Three.js differences](docs/threejs-differences.md)); `game-skeleton` and the scene templates use the engine API directly ([getting started](docs/getting-started.md)). Also: [install and uninstall](docs/distribution.md), [examples by purpose](docs/examples-by-purpose.md), [render performance](docs/render-performance.md), [local iteration](docs/fast-edit-and-delivery.md), the [distribution checklist](docs/distribution-checklist.md) and the [third-party notices](THIRD-PARTY-NOTICES.md).
 
 Set `$sdk` to the absolute path of this extracted SDK directory. Search: `& "$sdk/find-api.ps1" -Type RenderPipelineSettings`, `-Category Input`, or `-Code SHAPE_DIMENSIONS`. See the [distributed template paths](docs/template-paths.md).
 
