@@ -86,11 +86,16 @@ unchanged when its files are beside it.
 
 ## libnode
 
-libnode (`Microsoft.JavaScript.LibNode.win-x64` 26.3.27, about 41 MB) and the native shaderc
-(`Silk.NET.Shaderc.Native` 2.23.0) are not in the SDK. A JS game's restore fetches them from nuget.org: the game's
-`NuGet.Config` and the SDK's `NuGet.js.Config` map only those two package IDs to nuget.org; everything else comes from
-the SDK feed. The first build therefore needs the network (later builds use the NuGet cache). Products contain
-`libnode.dll` and run when copied elsewhere. Games of other templates never reference them.
+libnode is the engine's own build of Node.js 26.15.0 (`Engine.LibNode.win-x64` 26.15.0-pc.1, in the SDK feed
+`packages/`). It has the same source as `Microsoft.JavaScript.LibNode.win-x64` 26.3.27 (microsoft/v8-jsi, with the
+Node.js embedding API) and turns on V8 pointer compression, as Chrome does: JS objects are smaller and three.js runs
+faster (about 12k objects at 60 fps instead of 11k in the same scene). As in Chrome, the JS heap of a page is at most
+4 GiB. There is no `Temporal`. How it is built: `notices/engine.libnode.win-x64-26.15.0-pc.1/README.md`.
+
+The native shaderc (`Silk.NET.Shaderc.Native` 2.23.0) is not in the SDK. A JS game's restore fetches it from
+nuget.org: the game's `NuGet.Config` and the SDK's `NuGet.js.Config` map only that package ID to nuget.org; everything
+else comes from the SDK feed. The first build therefore needs the network (later builds use the NuGet cache). Products
+contain `libnode.dll` and run when copied elsewhere. Games of other templates never reference them.
 
 ## Visible HTML (panels, info text, controls)
 

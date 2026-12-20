@@ -1,0 +1,16 @@
+{
+  "package": "Engine.LibNode.win-x64",
+  "version": "26.15.0-pc.1",
+  "source": {
+    "repository": "https://github.com/microsoft/v8-jsi",
+    "commit": "18d5241173e8111c0aeba6d3415cac010a816a7f",
+    "archive": "https://codeload.github.com/microsoft/v8-jsi/tar.gz/18d5241173e8111c0aeba6d3415cac010a816a7f",
+    "node": "26.15.0",
+    "v8": "14.6.202.34-node.58",
+    "same_source_as": "Microsoft.JavaScript.LibNode.win-x64 26.3.27"
+  },
+  "config_flags": "--experimental-enable-pointer-compression --v8-disable-temporal-support",
+  "vcbuild": "release x64 dll full-icu no-cctest no-fuzzers no-openssl-cli no-nop no-overlapped-checker openssl-no-asm",
+  "feed": ".tools/libnode-feed",
+  "nupkg_sha512": "ZBUO7JyxwbPjl2vmfczi8+93Iv2D6nxBLGYjRdYPpFTY5EJfzW3heRzMY/MlfKBBADM5OWLvgjEifLJnA2kNLw=="
+}

@@ -70,7 +70,8 @@ player's PC. See the [distribution checklist](docs/distribution-checklist.md).
 | Many objects | `engine new js-ecs-fast MyCrowd C:\games\MyCrowd`: a C# ECS moves tens of thousands of entities; the page draws them. [ECS fast path](docs/ecs-fast.md) |
 
 three.js is r174 (the SDK's copy); a game with its own `node_modules/three` uses that instead. The first build of a JS
-game downloads libnode (`Microsoft.JavaScript.LibNode.win-x64`, about 41 MB) from nuget.org; later builds use the cache.
+game downloads the native shaderc (`Silk.NET.Shaderc.Native`, about 21 MB) from nuget.org; later builds use the cache.
+libnode is in the SDK ([docs/js-backend.md](docs/js-backend.md#libnode)).
 
 ## Without the engine command
 

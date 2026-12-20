@@ -273,10 +273,9 @@ internal sealed class BinarySdkBinding
             new XElement("clear"), new XElement("add", new XAttribute("key", "EngineBinarySdk"),
                 new XAttribute("value", relative + "/packages")),
             js ? new XElement("add", new XAttribute("key", "nuget.org"), new XAttribute("value", "https://api.nuget.org/v3/index.json")) : null),
-            // JS games: libnode and the native shaderc come from nuget.org (not in the SDK); everything else from the SDK feed.
+            // JS games: the native shaderc comes from nuget.org (not in the SDK); everything else, libnode included (J27), from the SDK feed.
             js ? new XElement("packageSourceMapping",
                 new XElement("packageSource", new XAttribute("key", "nuget.org"),
-                    new XElement("package", new XAttribute("pattern", "Microsoft.JavaScript.LibNode.win-x64")),
                     new XElement("package", new XAttribute("pattern", "Silk.NET.Shaderc.Native"))),
                 new XElement("packageSource", new XAttribute("key", "EngineBinarySdk"), new XElement("package", new XAttribute("pattern", "*")))) : null));
         nuget.Save(Path.Combine(output, "NuGet.Config"));
@@ -287,7 +286,7 @@ internal sealed class BinarySdkBinding
             "Build with .NET SDK 10.0.403: `dotnet build -c Release -r win-x64`. " +
             "Publish NativeAOT with `dotnet publish -c Release -r win-x64 -p:PublishAot=true`. " +
             "NativeAOT still requires the installed Windows C++ toolchain and performs whole-program compilation/linking. " +
-            (js ? "NuGet.Config uses the SDK's packaged feed, and nuget.org only for Microsoft.JavaScript.LibNode.win-x64 and Silk.NET.Shaderc.Native.\n"
+            (js ? "NuGet.Config uses the SDK's packaged feed, and nuget.org only for Silk.NET.Shaderc.Native.\n"
                 : "NuGet.Config uses only the SDK's packaged feed.\n"), new UTF8Encoding(false));
     }
 

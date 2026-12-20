@@ -23,7 +23,7 @@ The SDK reaches people outside this repository as one ZIP, `engine-sdk-<id>-wind
    `C:\EngineSdk\components\`, and records the result in `C:\EngineSdk\current.json`.
 5. **The engine command.** Puts `engine.cmd` in `C:\EngineSdk\bin`. It asks before adding that folder to your user PATH.
 6. **Self-test.** Creates a js-three game in a temporary folder, builds it, runs it with `--self-test` (a window opens
-   for a moment) and deletes it. The build downloads libnode from nuget.org, so this step needs the internet; without
+   for a moment) and deletes it. The build downloads the native shaderc from nuget.org, so this step needs the internet; without
    it the installer says so and skips the test.
 
 Running install.bat again reports `already installed` and changes nothing. Each failure prints `ENGINE_INSTALL_<reason>`
@@ -49,7 +49,7 @@ remove them:
 
 - .NET SDK: delete `%LOCALAPPDATA%\Microsoft\dotnet` if the installer put it there, otherwise use Settings > Apps.
 - PowerShell 7 and the Build Tools: Settings > Apps, or `winget uninstall`.
-- libnode and other packages from builds: `%USERPROFILE%\.nuget\packages` (shared with other .NET projects).
+- Packages from builds (libnode, shaderc, ...): `%USERPROFILE%\.nuget\packages` (shared with other .NET projects).
 
 Games keep a relative path to the SDK. After an uninstall they no longer build, until an SDK is installed in the same
 place again.
@@ -69,7 +69,8 @@ The package is the published SDK with these differences:
 | --- | --- |
 | Template `scene-skeletal` and its `CesiumMan.glb` | The model is CC BY 4.0, but its texture carries the Cesium logo. The logo's terms give no rights to use it outside that model, so a game made from the template could not ship it as is. The `animation` case of `examples/threejs-discoverability` uses this model and fails to load it. Skinned animation is still shown by `scene-animation-mixer` and `scene-animation-state` (Fox, CC0 / CC BY 4.0). |
 | Browser profiles, Wasm and the SSGI and nature presets | Not part of the default Windows SDK. |
-| libnode, shaderc native | Downloaded from nuget.org by the first JS build, as for a source checkout. |
+| libnode | In the SDK (`packages/engine.libnode.win-x64.26.15.0-pc.1.nupkg`, the engine's own build). |
+| shaderc native | Downloaded from nuget.org by the first JS build, as for a source checkout. |
 | DLSS | A separate module under NVIDIA's terms, not in the engine. |
 
 Third-party licenses are in [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md) and under `notices/`. Each product
