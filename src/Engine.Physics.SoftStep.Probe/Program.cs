@@ -38,6 +38,9 @@ internal static class Program
                 "erise" => EnergyRise.Run(args),
                 "roll" => Roll.Run(args),
                 "contacts" => ContactStats.Run(args),
+                "tilt" => Tilt.Run(args),
+                "column" => Column.Run(args),
+                "gain" => Gain.Run(args),
                 _ => Usage(),
             };
         }
@@ -488,6 +491,150 @@ internal static class ContactStats
         Console.WriteLine($"  pairs with points {byPair.Length}: none loaded {byPair.Count(g => g.All(p => p.NormalImpulse == 0f))}, all s0>0 {byPair.Count(g => g.All(p => p.InitialSeparation > 0f))}, all s0>0 none loaded {byPair.Count(g => g.All(p => p.InitialSeparation > 0f && p.NormalImpulse == 0f))}");
         var st = world.LastStatistics;
         Console.WriteLine($"  stats manifolds {st.ManifoldCount} points {st.PointCount} speculative {st.SpeculativePointCount}");
+        return 0;
+    }
+}
+
+internal static class Tilt
+{
+    // soft-probe tilt <scene> <ticks> [--every n] [--threads n]: S6 diagnostic for Q6. Every n ticks: boxes within 5°,
+    // tilted boxes by height layer, and of the tilted ones how many turn (|ω| > 0.05) and their mean |ω|.
+    internal static int Run(string[] args)
+    {
+        var c = System.Globalization.CultureInfo.InvariantCulture;
+        var scene = Scene.Create(args[1]);
+        int ticks = int.Parse(args[2], c), every = int.Parse(Program.Option(args, "--every") ?? "50", c);
+        int threads = int.Parse(Program.Option(args, "--threads") ?? "1", c);
+        var world = scene.CreateWorld();
+        using var jobs = threads > 1 ? new Engine.Core.Jobs.JobScheduler(threads) : null;
+        if (jobs is not null) world.Scheduler = jobs;
+        for (int t = 1; t <= ticks; t++)
+        {
+            scene.Births(world, t); world.Step();
+            if (t % every != 0) continue;
+            int flat = 0, total = 0, turning = 0; double wsum = 0, tiltSum = 0;
+            var layers = new int[8];
+            var ids = new List<string>();
+            foreach (uint id in world.BodyIds())
+            {
+                var pose = world.GetPose(id); var v = world.GetVelocity(id);
+                var r = SoftMatrix3.FromRotation(pose.Rotation);
+                double up = Math.Max(Math.Abs(r.M10), Math.Max(Math.Abs(r.M11), Math.Abs(r.M12)));
+                double deg = Math.Acos(Math.Min(1.0, up)) * 180.0 / Math.PI;
+                total++;
+                if (deg <= 5) { flat++; continue; }
+                double w = Math.Sqrt(v.Angular.X * v.Angular.X + v.Angular.Y * v.Angular.Y + v.Angular.Z * v.Angular.Z);
+                if (w > 0.05) turning++;
+                wsum += w; tiltSum += deg;
+                layers[(int)Math.Clamp((pose.Position.Y - scene.FloorY) / 0.4, 0, 7)]++;
+                if (ids.Count < 6) ids.Add($"{id}:{deg:F1}@({pose.Position.X:F2},{pose.Position.Y:F2},{pose.Position.Z:F2})w({v.Angular.X:F2},{v.Angular.Y:F2},{v.Angular.Z:F2})");
+            }
+            int tilted = total - flat;
+            Console.WriteLine($"tick {t} boxes {total} flat {flat} tilted {tilted} turning {turning} mean|w| {(tilted > 0 ? wsum / tilted : 0):F3} meanTilt {(tilted > 0 ? tiltSum / tilted : 0):F1} layers [{string.Join(',', layers)}] {string.Join(' ', ids)}");
+        }
+        return 0;
+    }
+}
+
+internal static class Column
+{
+    // soft-probe column <x> <z> <resting> [--ticks n]: S6 diagnostic. A column of resting 0.4 m boxes (frictionless,
+    // gravity -5, as P1flat) at (x, z) and one more dropped from y 5 at -3 m/s at tick 1; per tick the angular velocity
+    // and x, z velocity of each box (printed while any box turns or slides).
+    internal static int Run(string[] args)
+    {
+        var c = System.Globalization.CultureInfo.InvariantCulture;
+        float x = float.Parse(args[1], c), z = float.Parse(args[2], c);
+        int resting = int.Parse(args[3], c), ticks = int.Parse(Program.Option(args, "--ticks") ?? "120", c);
+        var none = new SoftMaterial(0f, 0f);
+        var world = new SoftWorld(new SoftWorldSettings { Gravity = new(0f, -5f, 0f) }, [new SoftPlane(2u, SoftVector3.UnitY, 0f, none)]);
+        int drops = int.Parse(Program.Option(args, "--drops") ?? "0", c), gap = int.Parse(Program.Option(args, "--gap") ?? "64", c);
+        for (int k = 0; k < resting; k++)
+            world.AddBody(SoftBodyDefinition.Box((uint)(10 + k), new(0.2f, 0.2f, 0.2f), 1f, none), SoftBodyState.At(new(x, 0.2f + 0.4f * k, z)));
+        for (int k = 0; k < drops; k++)
+        {
+            world.AddBody(SoftBodyDefinition.Box((uint)(50 + k), new(0.2f, 0.2f, 0.2f), 1f, none), new SoftBodyState(new(x, 5f, z), SoftQuaternion.Identity, new(0f, -3f, 0f), default));
+            for (int t = 1; t <= gap; t++) world.Step();
+        }
+        for (int t = 1; t <= 60; t++) world.Step();
+        if (Program.Option(args, "--drop") != "0")
+            world.AddBody(SoftBodyDefinition.Box(99u, new(0.2f, 0.2f, 0.2f), 1f, none), new SoftBodyState(new(x, 5f, z), SoftQuaternion.Identity, new(0f, -3f, 0f), default));
+        for (int t = 1; t <= ticks; t++)
+        {
+            world.Step();
+            double energy = 0;
+            foreach (uint id in world.BodyIds())
+            {
+                var ve = world.GetVelocity(id); var pe = world.GetPose(id);
+                energy += 0.5 * ((double)ve.Linear.X * ve.Linear.X + (double)ve.Linear.Y * ve.Linear.Y + (double)ve.Linear.Z * ve.Linear.Z)
+                    + 0.5 * (0.32 / 12.0) * ((double)ve.Angular.X * ve.Angular.X + (double)ve.Angular.Y * ve.Angular.Y + (double)ve.Angular.Z * ve.Angular.Z) + 5.0 * pe.Position.Y;
+            }
+            var line = new System.Text.StringBuilder(FormattableString.Invariant($"t{t} E {energy:F4}"));
+            bool any = false;
+            foreach (uint id in world.BodyIds())
+            {
+                var v = world.GetVelocity(id); var p = world.GetPose(id);
+                if (MathF.Abs(v.Angular.X) + MathF.Abs(v.Angular.Y) + MathF.Abs(v.Angular.Z) + MathF.Abs(v.Linear.X) + MathF.Abs(v.Linear.Z) > 1e-6f) any = true;
+                var rr = SoftMatrix3.FromRotation(p.Rotation);
+                double tilt = Math.Acos(Math.Min(1.0, Math.Max(Math.Abs(rr.M10), Math.Max(Math.Abs(rr.M11), Math.Abs(rr.M12))))) * 180.0 / Math.PI;
+                line.Append(c, $" | {id} tilt {tilt:F3} x {p.Position.X:F4} y {p.Position.Y:F3} vy {v.Linear.Y:F3} vxz ({v.Linear.X:E1},{v.Linear.Z:E1}) w ({v.Angular.X:E1},{v.Angular.Y:E1},{v.Angular.Z:E1})");
+            }
+            if (any || t % 20 == 0) Console.WriteLine(line);
+        }
+        return 0;
+    }
+}
+
+internal static class Gain
+{
+    // soft-probe gain <scene> <from> <to>: S6 diagnostic for Q5′. Per tick in [from, to]: the five boxes whose energy
+    // (box of mass 1, I = 0.0267, gravity of the scene) rose most, with velocity and height.
+    internal static int Run(string[] args)
+    {
+        var c = System.Globalization.CultureInfo.InvariantCulture;
+        var scene = Scene.Create(args[1]);
+        int from = int.Parse(args[2], c), to = int.Parse(args[3], c);
+        var world = scene.CreateWorld();
+        var before = new System.Collections.Generic.Dictionary<uint, double>();
+        double g = -scene.Gravity;
+        double E(uint id)
+        {
+            var v = world.GetVelocity(id); var p = world.GetPose(id);
+            double lin = v.Linear.X * (double)v.Linear.X + v.Linear.Y * (double)v.Linear.Y + v.Linear.Z * (double)v.Linear.Z;
+            double ang = v.Angular.X * (double)v.Angular.X + v.Angular.Y * (double)v.Angular.Y + v.Angular.Z * (double)v.Angular.Z;
+            return 0.5 * lin + 0.5 * (1.0 / 12.0 * 0.32) * ang + g * p.Position.Y;
+        }
+        for (int t = 1; t <= to; t++)
+        {
+            if (t >= from) { before.Clear(); foreach (uint id in world.BodyIds()) before[id] = E(id); }
+            scene.Births(world, t); world.Step();
+            if (t < from) continue;
+            var list = new System.Collections.Generic.List<(double d, uint id)>();
+            double sum = 0;
+            foreach (uint id in world.BodyIds()) if (before.TryGetValue(id, out double e0)) { double d = E(id) - e0; sum += d; list.Add((d, id)); }
+            list.Sort((x, y) => y.d.CompareTo(x.d));
+            if (Program.Option(args, "--at") is { } at)
+            {
+                float ax = float.Parse(at.Split(',')[0], c), az = float.Parse(at.Split(',')[1], c);
+                var cl = new System.Text.StringBuilder($"t{t} total {sum:F4}");
+                foreach (uint id in world.BodyIds())
+                {
+                    var p = world.GetPose(id); var v = world.GetVelocity(id);
+                    if (MathF.Abs(p.Position.X - ax) > 0.3f || MathF.Abs(p.Position.Z - az) > 0.3f) continue;
+                    cl.Append(c, $" | {id} y {p.Position.Y:F4} vy {v.Linear.Y:F3}");
+                }
+                Console.WriteLine(cl);
+                continue;
+            }
+            var line = new System.Text.StringBuilder($"t{t} total {sum:F4}");
+            for (int i = 0; i < Math.Min(5, list.Count); i++)
+            {
+                var (d, id) = list[i];
+                var v = world.GetVelocity(id); var p = world.GetPose(id);
+                line.Append(c, $" | {id} dE {d:F4} y {p.Position.Y:F3} v ({v.Linear.X:F2},{v.Linear.Y:F2},{v.Linear.Z:F2}) w ({v.Angular.X:F2},{v.Angular.Y:F2},{v.Angular.Z:F2})");
+            }
+            Console.WriteLine(line);
+        }
         return 0;
     }
 }

@@ -256,8 +256,8 @@ public sealed partial class SoftWorld
     // S6 diagnostic: stopwatch ticks of worker 0 per solver pass kind (summed over the ticks; the probe reads it).
     internal readonly long[] PassTicks = new long[4];
 
-    // One pass over the colours in order (each colour in fixed blocks), then the overflow pairs
-    // on one worker in key order.
+    // One pass: the overflow pairs on one worker in key order, then the colours from the last to the first (each
+    // colour in fixed blocks).
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void SolveColors(SoftBodyColumns b, ref int phase, int w, SolvePass pass, float h)
     {
@@ -269,7 +269,12 @@ public sealed partial class SoftWorld
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void SolveColorsCore(SoftBodyColumns b, ref int phase, SolvePass pass, float h)
     {
-        for (int c = 0; c < colorUsed; c++)
+        // S6 (spec §14.4): the overflow first, then the colours from the last to the first. A pair that has just met
+        // (a box landing on a stack) is in the overflow or in a high colour, and the pairs under it were coloured
+        // earlier: solved first, its impulse reaches the stack below within the same pass, so the impact is shared
+        // before the bodies move instead of a pass later (which tipped frictionless columns, P1flat Q6).
+        SolveOverflow(ref phase, pass, h);
+        for (int c = colorUsed - 1; c >= 0; c--)
         {
             int start = colorStart[c], count = colorStart[c + 1] - start;
             for (int blk = Claim(), blocks = Blocks(count, SolveBlock); blk < blocks; blk = Claim())
@@ -279,6 +284,11 @@ public sealed partial class SoftWorld
             }
             Barrier(ref phase);
         }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private void SolveOverflow(ref int phase, SolvePass pass, float h)
+    {
         int os = colorStart[MaxColors], oe = colorStart[MaxColors + 1];
         if (oe > os)
         {
