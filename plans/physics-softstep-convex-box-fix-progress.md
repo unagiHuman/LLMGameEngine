@@ -25,3 +25,11 @@ Windows、NativeAOT、JS の物理の検査一式（75 項目）、凸多面体�
 ## 互換
 
 凸多面体のある保存（PHYSOFT3）だけ契約 ID が変わる。前の build の PHYSOFT3 は既定で止まり、`SoftLoadOptions.ContinueOlderContract` で読める。他の world の結果と保存は変わらない。
+
+## 見つけた別の問題（直していない）
+
+台形の石（凸多面体）200 個を平面に積んだ山は、3,000 tick（約 47 秒）たっても 154 個が眠らない。修正前の build（engine `f476b449`）でも同じ 154 個で、この修正とは別。同じ配置の箱 200 個は 600 tick までに全て眠る。原因は未調査。
+
+## Mac 用 SDK
+
+`artifacts/mac/engine-sdk/20261220-3cff244-osx-arm64`（commit `3cff2443`、repository の外、公式の公開 SDK ではない）。SDK を参照する小さなゲームで、落下・sensor 200/200・cannon-es の台形の石が箱の上で止まる事・`JS_GAME_SELF_TEST PASS` を確認。
