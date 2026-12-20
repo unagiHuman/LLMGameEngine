@@ -334,3 +334,12 @@ floor3000fric-flat には §7 の基準を緩めずにそのまま当てる（Q1
 
 - `SoftWorldSettings.AabbMargin` の既定を 0.1 m から **0.02 m** にする（投機の距離と同じ）。drop10k の広域の組が 17.6 万から 9.0 万に減り、狭域・refresh・彩色・準備が軽くなる。保存された world は保存した値で続く（設定は Save に入る）。
 - 試して捨てた物：tight な箱が余白より離れていれば狭域を飛ばす（0.25 ms しか速くならず、SAT の軸と世界の軸の差で点が変わる）。投機の点を近づく速さで間引く（P2flat の Q5′ が混沌として落ちる）。4 本の manifold を Vector128 の lane で同時に解く版（scalar と bit が同じことを 15 場面で確かめたが、4 本ずつ値を集める手間が計算の節約と同じで速くならない。速くするには tick の初めに SoA（lane ごとの並び）へ詰め直す必要がある）。
+
+### 14.6 結果（2026-12-20）
+
+- D2 P1flat の Q6：922 → 995／1,000 で合格。D3：変える前に合格した項目は全て合格のまま（600 tick の 15 場面＋drop10k、1,200 tick の 8 場面）。floor3000fric の 1,200 tick の Q5″ は不合格（0.153）から合格（0.012）へ。drop10k の Q4 は 0.034 → 0.042 m（基準 0.05 m の内）。drop10k の Q3・Q5・Q6 は前と同じく不合格。
+- D1 drop10k（worker 6 個、tick 201〜350 の中央値）：41.8 → 24.1 ms で未達（目標 15.6 ms。worker 12 個で 18.0 ms）。残る原因は解（1 worker で 47 ms、点ごとの scalar の行）、投機の点（7.1 万点のうち 5.1 万）、伸びない準備・彩色。次の手は、tick ごとに lane ごとの並び（SoA）へ詰めて解く事。
+- D4：16 場面 × 9 構成（CoreCLR Vector128／scalar、NativeAOT portable、worker 1・6・8、CoreCLR・NativeAOT の 300 tick の Save→Load）の 144 run が全 tick で一致。体の状態の hash は box1・box1rot・P2flat・P2・P2fric・tower10・bounce-box・bounce-sphere・spheres で前と同じ。Save の hash は契約 ID を含むので全て変わる。
+- D5：E2（worker 6 個）14.8〜15.0 → 12.8〜13.0 ms、fe2 9.2 → 7.35 ms。1 万個のゲームの frame の p99（NativeAOT）は 19.0〜19.9 ms（基準 20 ms）。
+- D6：s4 の保存は既定で `SOFT_SAVE_CONTRACT`、`ContinueOlderContract` で続ける（自己試験 3 つ）。
+- 新しい hash の表と測定の詳細は `artifacts/js-physics/report-s6.md`、回帰の基準は `artifacts/physics-soft/s6/baseline`（どちらも repository の外）。
