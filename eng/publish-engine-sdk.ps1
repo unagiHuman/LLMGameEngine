@@ -2,7 +2,9 @@ param(
     [string]$Destination = '',
     [switch]$AllowUnpushed,
     [switch]$KeepStaging,
-    [string]$VerifiedCandidate = ''
+    [string]$VerifiedCandidate = '',
+    # Include browser parts (web, browser-wasm, browser-* templates); default leaves them out.
+    [switch]$Browser
 )
 # engineブランチ、またはorigin/engineと一致するdetached HEADからSDKを公開する。
 # 各ゲームは共通storeのcurrent.jsonを参照する。spec/engine-sdk-publication-v1.mdを参照。
@@ -51,8 +53,10 @@ if ($VerifiedCandidate) {
     if ($candidateManifest -cne $candidate.binarySdkJsonSha256) { throw 'Candidate manifest changed. Nothing was published.' }
     Write-Output "Reusing verified SDK for $topic with integrated tree $currentTree"
 } else {
-    Write-Output "Building SDK for engine $commit"
-    & pwsh -NoProfile -File (Join-Path $taskRoot 'eng/engine.ps1') sdk build --output $staging
+    Write-Output "Building SDK for engine $commit$(if ($Browser) { ' (with browser parts)' })"
+    $buildArgs = @('sdk', 'build', '--output', $staging)
+    if ($Browser) { $buildArgs += '--browser' }
+    & pwsh -NoProfile -File (Join-Path $taskRoot 'eng/engine.ps1') @buildArgs
     if ($LASTEXITCODE -ne 0) { throw "SDK build failed (exit $LASTEXITCODE). Nothing was published." }
 }
 if (-not (Test-Path -LiteralPath (Join-Path $staging 'binary-sdk.json'))) { throw 'SDK build produced no binary-sdk.json. Nothing was published.' }
