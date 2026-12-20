@@ -59,6 +59,9 @@ public sealed partial class SoftWorld
         solvedPairs = 0;   // the manifold arrays are rewritten now: no diagnostics from them until accepted
         SetSoftness();   // S7: before the workers (the in-place preparation reads it while one worker colours)
         RunTick();
+        int matchedPairs = SumStat(StatMatched);
+        statNewPairs = tickPairs - matchedPairs;
+        statRemovedPairs = contacts.Count - matchedPairs;
         int refits = SumStat(StatRefits), speculative = SumStat(StatSpeculative), warm = SumStat(StatWarm);
         int linearClamps = SumStat(StatLinearClamps), angularClamps = SumStat(StatAngularClamps), positionClamps = SumStat(StatPositionClamps);
         int refreshed = SumStat(StatRefreshed), carry = SumStat(StatCarry), manifoldCount = SumStat(StatManifolds), pointCount = SumStat(StatPoints);
@@ -155,13 +158,15 @@ public sealed partial class SoftWorld
         if (w == 0) tBroad = Stopwatch.GetTimestamp();
         int pairs = tickPairs;
 
-        // Narrow phase; repeated while it wakes sleeping islands (spec §10.1).
-        while (true)
+        // Narrow phase; repeated while it wakes sleeping islands (spec §10.1). S7: the first round also finds each pair's
+        // index in the previous tick (per block).
+        for (bool first = true; ; first = false)
         {
             SetStat(w, StatWarm, 0); SetStat(w, StatSpeculative, 0);
             for (int blk = Claim(), blocks = Blocks(pairs, PairBlock); blk < blocks; blk = Claim())
             {
                 int s = blk * PairBlock, e = Math2.Min(s + PairBlock, pairs);
+                if (first) PreviousBlock(s, e, w);
                 for (int k = s; k < e; k++) NarrowPair(b, k, dt, w);
             }
             Barrier(ref phase);
@@ -336,7 +341,7 @@ public sealed partial class SoftWorld
             {
                 SolveRange(os, overflowEmpty, pass, h);
                 // Points appear only in the refresh, which runs just before the relax pass of each substep.
-                if (pass == SolvePass.Relax) GatherLate(overflowEmpty, oe);   // positions
+                if (pass == SolvePass.Relax) GatherLate(oe - overflowEmpty);   // positions
                 for (int i = 0; i < lateCount; i++) SolvePair(late[i], pass, h);
             }
             Barrier(ref phase);
@@ -344,13 +349,18 @@ public sealed partial class SoftWorld
     }
 
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    private void GatherLate(int s, int e)
+    private void GatherLate(int empty)
     {
-        if (late.Length < e - s) late = new int[(e - s) * 2];
+        // S7: the refresh blocks listed their late positions (in key order, which is the position order of the pairs
+        // without points); joined here in block order.
+        if (late.Length < empty) late = new int[empty * 2];
         lateCount = 0;
-        for (int i = s; i < e; i++)
+        for (int blk = 0, blocks = Blocks(tickPairs, PairBlock); blk < blocks; blk++)
         {
-            if (pairActive[colorPairs[i]] != 0) late[lateCount++] = i;
+            int count = lateBlock[blk];
+            if (count == 0) continue;
+            Array.Copy(lateAt, blk * PairBlock, late, lateCount, count);
+            lateCount += count;
         }
     }
 
@@ -794,18 +804,34 @@ public sealed partial class SoftWorld
         if (points.Length < count * 4) points = new SoftSolverPoint[count * 8];
         if (solveManifolds.Length < count) { solveManifolds = new SoftSolverManifold[count * 2]; slotOf = new int[count * 2]; }
         if (solvePoints.Length < count * 4) solvePoints = new SoftSolverPoint[count * 8];
+        if (lateAt.Length < count) { lateAt = new int[count * 2]; lateBlock = new int[count * 2 / PairBlock + 1]; }
         if (pairPrevious.Length < count) { pairPrevious = new int[count * 2]; pairWake = new byte[count * 2]; pairActive = new byte[count * 2]; pairColor = new int[count * 2]; colorPairs = new int[count * 2]; }
+        tickPairs = count;
+    }
+
+    // S7: the previous tick's index of pairs start..end-1 (both key lists are sorted and unique: a binary search for
+    // the first key, then the merge walk; the same indices as one walk over all pairs). Matched pairs counted per worker.
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private void PreviousBlock(int start, int end, int w)
+    {
         var old = contacts;
-        int oldIndex = 0;
-        for (int k = 0; k < count; k++)
+        ulong[] oldKeys = old.Keys;
+        int oldCount = old.Count, lo = 0, hi = oldCount;
+        ulong firstKey = candidateKeys[start];
+        while (lo < hi)
+        {
+            int mid = (lo + hi) >>> 1;
+            if (oldKeys[mid] < firstKey) lo = mid + 1; else hi = mid;
+        }
+        int oldIndex = lo, matched = 0;
+        for (int k = start; k < end; k++)
         {
             ulong key = candidateKeys[k];
-            while (oldIndex < old.Count && old.Keys[oldIndex] < key) { oldIndex++; statRemovedPairs++; }
-            if (oldIndex < old.Count && old.Keys[oldIndex] == key) pairPrevious[k] = oldIndex++;
-            else { pairPrevious[k] = -1; statNewPairs++; }
+            while (oldIndex < oldCount && oldKeys[oldIndex] < key) oldIndex++;
+            if (oldIndex < oldCount && oldKeys[oldIndex] == key) { pairPrevious[k] = oldIndex++; matched++; }
+            else pairPrevious[k] = -1;
         }
-        while (oldIndex < old.Count) { oldIndex++; statRemovedPairs++; }
-        tickPairs = count;
+        AddStat(w, StatMatched, matched);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
@@ -868,6 +894,7 @@ public sealed partial class SoftWorld
         if (m.Count == 0) { sm.Count = 0; pairActive[k] = 0; return; }
         if (asleep[ia] != 0) pairWake[k] |= 1;
         if (asleep[ib] != 0) pairWake[k] |= 2;
+        if ((asleep[ia] | asleep[ib]) != 0) wakeSeen = 1;
 
         FillManifold(f, k, ia, ib, plane, ref m, reference, w, manifolds, points, k);
         if (previous < 0) return;
@@ -927,6 +954,7 @@ public sealed partial class SoftWorld
         byte[] asleep = tickBodies.Asleep;
         if (asleep[ia] != 0) pairWake[k] |= 1;
         if (asleep[ib] != 0) pairWake[k] |= 2;
+        if ((asleep[ia] | asleep[ib]) != 0) wakeSeen = 1;
     }
 
     // J24b: the collision filter of a pair (ia the world slot for a plane pair).
@@ -945,6 +973,9 @@ public sealed partial class SoftWorld
     private bool GatherWakes(SoftBodyColumns b, int n, int pairs)
     {
         wakeCount = 0;
+        // S7: wakeSeen is 1 when some pair marked a wake this round (every writer writes 1); no scan without one.
+        if (wakeSeen == 0) return false;
+        wakeSeen = 0;
         for (int k = 0; k < pairs; k++)
         {
             byte mark = pairWake[k];
@@ -1198,6 +1229,15 @@ public sealed partial class SoftWorld
             if (wl >= 0) PackLane(wl >> 2, wl & 3, at);
         }
         AddStat(w, StatRefreshed, refreshed);
+        // S7: the overflow's late pairs of this block: solved pairs without points at colouring (positions from
+        // overflowEmpty) that have points now. Read by GatherLate after the barrier.
+        int lateHere = 0, firstEmpty = overflowEmpty;
+        for (int k = start; k < end; k++)
+        {
+            int at = slotOf[k];
+            if (at >= firstEmpty && pairActive[k] != 0) lateAt[start + lateHere++] = at;
+        }
+        lateBlock[start / PairBlock] = lateHere;
     }
 
     // ------------------------------------------------------------------ prepare

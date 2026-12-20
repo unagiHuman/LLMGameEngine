@@ -33,7 +33,7 @@ public sealed partial class SoftWorld
 
     // Per-worker counters: ints with a stride of 16 (64 bytes), floats with a stride of 16.
     private const int StatRefits = 0, StatSpeculative = 1, StatWarm = 2, StatLinearClamps = 3, StatAngularClamps = 4, StatPositionClamps = 5,
-        StatRefreshed = 6, StatCarry = 7, StatManifolds = 8, StatPoints = 9, StatNonFinite = 10, Stride = 16;
+        StatRefreshed = 6, StatCarry = 7, StatManifolds = 8, StatPoints = 9, StatNonFinite = 10, StatMatched = 11, Stride = 16;
     private const int FloatMaxLinear = 0, FloatMaxAngular = 1, FloatDeepest = 2;
     private int[] workerInts = new int[Stride];
     private float[] workerFloats = new float[Stride];
@@ -49,6 +49,9 @@ public sealed partial class SoftWorld
     // last refresh: late[0 .. lateCount), in key order.
     private int overflowEmpty, lateCount;
     private int[] late = new int[256];
+    // S7: the late positions found by refresh block j: lateAt[j * PairBlock ..] (lateBlock[j] of them).
+    private int[] lateAt = new int[256], lateBlock = new int[16];
+    private int wakeSeen;
 
     // Broad-phase candidates found by each worker (the order of the lists does not matter: they are sorted by key).
     private SoftCandidateList[] workerCandidates = [new()];
@@ -294,12 +297,48 @@ internal sealed class SoftCandidateList
     // of ticks after the scene had settled. Capacity only: the result does not depend on it.
     internal int GrowTo;
 
+    private ulong[] keyTemp = [];
+    private int[] orderTemp = [];
+
+    // S7: a least-significant-digit radix sort (bytes, skipping the bytes all keys share). The keys of a list are
+    // unique (a pair is reported once), so the sorted order is the one Array.Sort gives.
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     internal void Sort()
     {
+        int n = Count;
         if (Order.Length < Keys.Length) Order = new int[Keys.Length];
-        for (int k = 0; k < Count; k++) Order[k] = k;
-        Array.Sort(Keys, Order, 0, Count);
+        for (int k = 0; k < n; k++) Order[k] = k;
+        if (n < 2) return;
+        if (keyTemp.Length < Keys.Length) { keyTemp = new ulong[Keys.Length]; orderTemp = new int[Keys.Length]; }
+        Span<int> histogram = stackalloc int[8 * 256];
+        histogram.Clear();
+        ulong[] source = Keys, target = keyTemp;
+        int[] sourceOrder = Order, targetOrder = orderTemp;
+        for (int i = 0; i < n; i++)
+        {
+            ulong key = source[i];
+            for (int d = 0; d < 8; d++) histogram[(d << 8) | (int)((key >> (d << 3)) & 0xFF)]++;
+        }
+        for (int d = 0; d < 8; d++)
+        {
+            Span<int> h = histogram.Slice(d << 8, 256);
+            int shift = d << 3;
+            if (h[(int)((source[0] >> shift) & 0xFF)] == n) continue;   // the same byte in every key
+            int sum = 0;
+            for (int v = 0; v < 256; v++) { int c = h[v]; h[v] = sum; sum += c; }
+            for (int i = 0; i < n; i++)
+            {
+                ulong key = source[i];
+                int at = h[(int)((key >> shift) & 0xFF)]++;
+                target[at] = key;
+                targetOrder[at] = sourceOrder[i];
+            }
+            (source, target) = (target, source);
+            (sourceOrder, targetOrder) = (targetOrder, sourceOrder);
+        }
+        // The sorted keys are in source: keep it as Keys (both buffers have the same length).
+        Keys = source; keyTemp = target;
+        Order = sourceOrder; orderTemp = targetOrder;
     }
 
     internal void Add(ulong key, int a, int b, int plane)
