@@ -374,6 +374,7 @@ floor3000fric-flat には §7 の基準を緩めずにそのまま当てる（Q1
 - refresh で作り直す組は、lane の impulse を点の配列へ戻してから作り直し、詰め直す。最後の relax の後に全ての lane を点の配列へ戻す（反発・記憶・診断は点の配列を読む）。
 - `SoftWorld.SimdMode = Scalar` では lane を使わず S6 の行で解く（同じ bit）。
 - 一人で動く段を減らす（どれも結果は同じ）：彩色の間に他の worker が manifold を組の順のまま準備する。前の tick の組の番号は狭域の block ごとに二分探索で求める。overflow の遅れて点を得た組は refresh の block ごとに挙げる。worker の候補の整列は基数整列（鍵は一意）。持ち越す組（眠る body どうし）は block ごとに数え、挿す位置を二分探索して間を丸ごと写す。眠りの判定は、静かさを tick の終わりの body の block で数え、眠れる body どうしの辺だけで島を結び、眠れない body に触れる島に印を付ける（眠る島・島の番号・数は同じ）。
+- 投機の距離を変えた後に足した物（どれも結果は同じ）：z の帯の箱の数え・詰めを block ごとに並列にする。組の分類（眠る・点が無い・彩色する）を狭域の block の中で行い、彩色は彩色する組だけを回る（点の無い組の置き場は block ごとの数の累積で、並列に書く）。点のある組の manifold を、狭域の block の先頭から詰めた slot に書く（点の無い組は manifold を書かない）。claim の block の大きさを段ごとに変える（積分・refresh 256、狭域・組の準備・終わり 128、lane の詰め 32 group、lane の解き 8 group）。
 
 ### 16.3 投機の距離（hash を変える）
 
@@ -381,3 +382,17 @@ floor3000fric-flat には §7 の基準を緩めずにそのまま当てる（Q1
 - 保存された world は保存した値で続く（設定は Save に入る）。新しく作る world だけが変わる。
 - 試して捨てた物：作り直しの距離（`ContactRefreshDistance`）を 0.06／0.08 m にする（refresh は 2.2 → 1.0 ms だが、0.06 m で spheres の Q5、0.08 m で P2flat の Q5′ と 1,200 tick の floor3000fric の Q5″ を落とした）。広域の余白を 0.005 m にする（1,200 tick の floor3000fric の Q5″ を落とした）。
 - 契約 ID（§14.3 の規則）：解き方は §16.2 のとおり bit を変えず、投機の距離は保存された値を使うので、S6 の保存は S7 の build で S6 の build と bit 単位で同じに続く。よって契約 ID は s6 のまま上げない（前の build の保存を違う結果で続けることにならない）。これは S6 の build で書いた 300 tick の保存を S7 の build で読み、600 tick まで続けた hash が S6 の build の物と一致することで確かめる。
+
+### 16.4 結果（2026-12-20）
+
+- E1：drop10k（CoreCLR、worker 6 個、tick 201〜350 の中央値）は S6 の 24.1 ms → **約 15.0 ms**。S6 と交互の 8 回の中央値は S6 25.5、S7 15.4 ms（S6 が静かな時の 23.4〜24.1 ms と並ぶ回で S7 は 15.0〜15.1 ms）。他の session の負荷がある回は 15.7〜19.4 ms。worker 1・8・12 個は 63.2・13.5・11.6 ms（S6 98.7・21.4・18.9 ms）。
+- 段ごとの効果（worker 6 個、静かな回）：lane の解きと準備・前の組の調べ方など 24.1 → 20.2、眠りの並列化 → 19.0、投機の距離 0.005 m → 16.6、block の大きさ → 15.9、帯の並列化と組の分類 → 15.6、manifold の slot 詰め → 15.2、lane の詰めの claim → 15.0 ms。
+- 内訳（静かな回）：広域 1.5、狭域 3.7、refresh 2.0、彩色 0.7、準備 2.4、解 6.1（終わり 0.8 を含む）、眠り 0.02、積分 0.5 ms。組 7.9 万、manifold 2.7 万、点 5.8 万（投機 3.9 万）。
+- E2：S6 に合格した項目は全て合格（600 tick の 15 場面と drop10k、1,200 tick の 8 場面）。drop10k の Q4 は 0.042 → 0.032 m。drop10k の Q3・Q5・Q6 は前と同じく不合格。
+- E3：16 場面 × 9 構成の 144 run が全 tick で一致（CoreCLR Vector128・scalar、NativeAOT、worker 1・6・8、Save→Load）。
+- E4：E2（worker 6）14.2〜14.6 → 11.7〜12.7 ms、fe2 7.5〜7.9 → 6.3〜6.9 ms（交互に 3 回）。1 万個のゲームの frame の p99（NativeAOT）は公開 SDK 19.0〜20.0、S7 19.0〜19.6 ms（物理の step 4.1 → 3.3 ms）。`falloc` は CoreCLR・NativeAOT とも 0 B。
+- E5：S7 の build に投機の距離 0.02 m（S6 の保存が持つ値）を入れて 300 tick で Save→Load して続けた結果が、16 場面の全 tick で S6 の build と一致（CoreCLR worker 6、NativeAOT worker 1）。契約 ID は s6 のまま。
+- E6：自己試験（CoreCLR・NativeAOT）、回帰（新しい基準 36 OK）、JS の検査 75/75（両 runtime）、js-three・js-ecs-fast の template の画像は公開 SDK と byte 単位で同じ。
+- 未確認：ARM64（Mac）の Vector128 の bit。x64 の Vector128 と scalar が同じ bit であることは確かめた。
+- 残る原因：解（約 6 ms。色ごとの barrier の待ちが約 0.6 ms、body の集めは lane の転置が要る）、狭域の箱どうしの切り取り（点のある組で約 490 ns）、refresh で毎 tick 約 7,900 組を作り直す事。
+- 新しい hash の表と測定の詳細は `artifacts/js-physics/report-s7.md`、回帰の基準は `artifacts/physics-soft/s7/baseline`（どちらも repository の外）。
