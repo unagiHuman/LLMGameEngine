@@ -1,0 +1,1 @@
+<Project><Import Project="$(MSBuildThisFileDirectory)../../engine-sdk/20261220-e059ae7-osx-arm64/build/ecs-fast.props" /></Project>

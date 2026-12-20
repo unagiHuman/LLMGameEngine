@@ -1,0 +1,8 @@
+<Project>
+  <!-- macOS only: binds the game to the local engine build. On Windows new-game.ps1 writes the binding to the published SDK instead. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework><LangVersion>14.0</LangVersion><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors><RuntimeIdentifier>osx-arm64</RuntimeIdentifier><SelfContained>false</SelfContained>
+    <DefaultItemExcludes>$(DefaultItemExcludes);evidence/**;.dotnet-home/**</DefaultItemExcludes>
+  </PropertyGroup>
+</Project>

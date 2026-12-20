@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <title>モルモットの大移動</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; }
+    #hud { pointer-events: none; color: #fff6df; }
+    #status, #keys { position: fixed; left: 24px; background-color: #292332; border-radius: 16px; display: flex; align-items: center; }
+    #status { top: 24px; padding: 12px 18px; gap: 18px; }
+    #count { font-size: 23px; font-weight: bold; }
+    #state { font-size: 15px; font-weight: bold; color: #302031; background-color: #ffbc73; border-radius: 12px; padding: 5px 12px; }
+    #keys { bottom: 22px; font-size: 14px; padding: 12px 16px; gap: 12px; }
+    b { color: #ffcc90; }
+  </style>
+</head>
+<body>
+  <div id="hud">
+    <div id="status"><span id="count"></span><span id="state"></span></div>
+    <div id="keys"><b id="move">WASD　移動</b><b id="action">Space　集まる</b><span>右ドラッグ　回転</span><span>ホイール　ズーム</span><span>H　表示</span></div>
+  </div>
+  <script type="module" src="./index.ts"></script>
+</body>
+</html>
