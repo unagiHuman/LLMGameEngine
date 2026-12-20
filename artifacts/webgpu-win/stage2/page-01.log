@@ -1,0 +1,6 @@
+模擬描画の結果を確認 timed verified
+模擬描画の結果を確認 unsupported verified
+模擬描画の結果を確認 validation failed
+BOIDS_WEBGPU_ERROR 失敗　模擬検証エラー
+BOIDS_WEBGPU_ERROR 失敗　保存状態または Tick が不一致
+模擬描画の結果を確認 mismatch failed

@@ -1,0 +1,50 @@
+{
+  "files": {
+    "Boids.js": {
+      "bytes": 88665,
+      "gzip": 24863,
+      "sha256": "17eb37d5d4629eb355e9f22fbc978f12065bf99683ab3166c0f943718dcfc957",
+      "mime": "text/javascript; charset=utf-8"
+    },
+    "Boids.wasm": {
+      "bytes": 1552934,
+      "gzip": 557569,
+      "sha256": "ce8d0c50ba1da3750cb876a4384a91eea52802752704776e9c5e4f0a86dcfcf1",
+      "mime": "application/wasm"
+    },
+    "emscripten-LICENSE.txt": {
+      "bytes": 5093,
+      "gzip": 1592,
+      "sha256": "620a78084fc7ca97c0b5dea9abf891f3ffcadfdbf305276f099c9c4e12fc1d86",
+      "mime": "application/octet-stream"
+    },
+    "hashes.json": {
+      "bytes": 317,
+      "gzip": 210,
+      "sha256": "78562a268c26cf6d10487f9812efef0e743d0d976a6fa012f698e3ab757dde3b",
+      "mime": "application/json; charset=utf-8"
+    },
+    "index.html": {
+      "bytes": 2374,
+      "gzip": 1305,
+      "sha256": "1218118402a015ad6b11a0842b93f5824190fcf0e18b87c725051e5c0972b57f",
+      "mime": "text/html; charset=utf-8"
+    },
+    "page.mjs": {
+      "bytes": 5553,
+      "gzip": 2395,
+      "sha256": "64f4f5eadef6f85d109bdd238b79bee6eb45aee15a6d01fdeea526962a1c2d44",
+      "mime": "text/javascript; charset=utf-8"
+    },
+    "render.mjs": {
+      "bytes": 5431,
+      "gzip": 2416,
+      "sha256": "453e8424c832093366fee6318d414582ccd6e6ad3c9b89f944a1def471de1574",
+      "mime": "text/javascript; charset=utf-8"
+    }
+  },
+  "total": {
+    "bytes": 1660367,
+    "gzip": 590350
+  }
+}

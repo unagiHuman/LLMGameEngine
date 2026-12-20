@@ -1,0 +1,13 @@
+C:\Users\tiger\UnityProj\LLMGameEngine\.tools\dotnet\dotnet.exe publish C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\stage2/boids/Boids.csproj --no-restore -c Release -o C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\stage2/out/site -p:DirectoryBuildPropsPath=C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\stage2/boids/Paths.props -p:RestoreLockedMode=true --disable-build-servers -p:StageRid=browser-wasm -r browser-wasm -p:RuntimeIdentifier=browser-wasm -p:DirectoryBuildTargetsPath=C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\stage2/boids/Browser.targets
+  Engine.Numerics.Deterministic -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\stage2\out\browser-wasm\Engine.Numerics.Deterministic\bin\Release\net10.0\Engine.Numerics.Deterministic.dll
+  Engine.Simulation.Fast -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\stage2\out\browser-wasm\Engine.Simulation.Fast\bin\Release\net10.0\Engine.Simulation.Fast.dll
+  Samples.FastBoids -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\stage2\out\browser-wasm\Samples.FastBoids\bin\Release\net10.0\Samples.FastBoids.dll
+  Boids -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\stage2\out\browser-wasm\Boids\bin\Release\net10.0\browser-wasm\Boids.dll
+  Generating native code
+  LLVM compilation to IR finished in 0.37 seconds
+  LLVM generation of bitcode finished in 0.04 seconds
+  Object writing finished in 0.07 seconds, allocated 26.45 MB
+  cache:INFO: generating system asset: symbol_lists/9fd2e675b74984d26dacb1d593030eeb7b355d54.json... (this will be cached in "C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\.cache\emscripten\symbol_lists\9fd2e675b74984d26dacb1d593030eeb7b355d54.json" for subsequent builds)
+  cache:INFO:  - ok
+  Boids -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\stage2\out\site\
+exit=0 seconds=18.660757
