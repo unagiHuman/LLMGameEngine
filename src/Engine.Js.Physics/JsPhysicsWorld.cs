@@ -27,7 +27,7 @@ internal sealed class JsPhysicsWorld
     private readonly SoftWorld world;
     private int capacity;
     private float[] state = [], prev = [];
-    private byte[] slotKind = [];            // 0 free, 1 dynamic, 2 static body, 3 plane, 4 kinematic body
+    private byte[] slotKind = [];            // 0 free, 1 dynamic, 2 static body, 3 plane, 4 kinematic body, 5 mesh (J24d)
     private SoftBodyDefinition[] definitions = [];
     private float[] slotLinear = [], slotAngular = [];
     // J24c: a convex body's centre of mass in its vertex frame (the page's position is that frame's origin, SoftStep's
@@ -35,6 +35,7 @@ internal sealed class JsPhysicsWorld
     private float[] slotCom = [];
     private byte[] slotOffset = [];
     private readonly Func<int, SoftConvexShape>? hull;
+    private readonly Func<int, SoftMeshShape>? meshShape;
     private int[] denseSlot = new int[16];   // slot of each dense index (SoftWorld insertion order, compacted on removal)
     private int denseCount;
     private float[] denseLinear = new float[16], denseAngular = new float[16];
@@ -81,9 +82,10 @@ internal sealed class JsPhysicsWorld
     public int Generation { get; init; }
     public int MaxBodies;
 
-    public JsPhysicsWorld(SoftWorldSettings settings, JobScheduler? scheduler, Func<int, SoftConvexShape>? hull = null)
+    public JsPhysicsWorld(SoftWorldSettings settings, JobScheduler? scheduler, Func<int, SoftConvexShape>? hull = null, Func<int, SoftMeshShape>? meshShape = null)
     {
         this.hull = hull;
+        this.meshShape = meshShape;
         world = new SoftWorld(settings) { Scheduler = scheduler };
         Grow(64);
     }
@@ -135,7 +137,7 @@ internal sealed class JsPhysicsWorld
     /// extents (sphere: radius in [3]; cylinder: top radius, half height, bottom radius), [6] mass, [7] material class, [8..10] position, [11..14] quaternion,
     /// [15..17] velocity, [18..20] angular velocity, [21] linear and [22] angular velocity factor per tick (damping),
     /// [23] collision filter group and [24] mask (int32 values), [25] 1 for a sensor (no response), [26] a cylinder's
-    /// segments, [27] a convex polyhedron's id (native.convex). Returns the slot.
+    /// segments, [27] a convex polyhedron's id (native.convex) or (J24d, shape 5) a static mesh's id (native.mesh). Returns the slot.
     /// A convex body's position in io and in the state is its vertex frame's origin (its velocity the centre of mass').
     /// </summary>
     public int Add()
@@ -158,6 +160,15 @@ internal sealed class JsPhysicsWorld
                 world.AddPlane(new SoftPlane(id, n, SoftVector3.Dot(n, p), SoftMaterial.Default)
                 { MaterialClass = material, FilterGroup = group, FilterMask = mask, IsSensor = sensor });
                 slotKind[slot] = 3;
+            }
+            else if (shape == 5)
+            {
+                // J24d: a static triangle mesh or height field (the page stops dynamic ones and triggers first)
+                var ms = (meshShape ?? throw new InvalidOperationException("JS_PHYSICS_MESH_UNKNOWN: no meshes"))((int)io[27]);
+                if (!isStatic) throw new InvalidOperationException("JS_PHYSICS_UNSUPPORTED_DYNAMIC_MESH: SoftStep meshes are static");
+                if (sensor) throw new InvalidOperationException("JS_PHYSICS_UNSUPPORTED_MESH_TRIGGER: SoftStep meshes always push");
+                world.AddMesh(new SoftMesh(id, ms, p, q, SoftMaterial.Default) { MaterialClass = material, FilterGroup = group, FilterMask = mask });
+                slotKind[slot] = 5;
             }
             else
             {
@@ -225,6 +236,7 @@ internal sealed class JsPhysicsWorld
         if ((uint)slot >= (uint)capacity || slotKind[slot] == 0) throw new InvalidOperationException("JS_PHYSICS_BODY_UNKNOWN: slot " + slot);
         uint id = (uint)slot + 1;
         if (slotKind[slot] == 3) world.RemovePlane(id);
+        else if (slotKind[slot] == 5) world.RemoveMesh(id);
         else
         {
             world.RemoveBody(id);
@@ -337,7 +349,7 @@ internal sealed class JsPhysicsWorld
                 case 8:
                     // collision filter group, mask (int32 values) and sensor flag
                     world.SetCollision(id, (uint)(int)a[o + 2], (uint)(int)a[o + 3], a[o + 4] != 0);
-                    if (slotKind[slot] != 3) definitions[slot] = definitions[slot] with { FilterGroup = (uint)(int)a[o + 2], FilterMask = (uint)(int)a[o + 3], IsSensor = a[o + 4] != 0 };
+                    if (slotKind[slot] != 3 && slotKind[slot] != 5) definitions[slot] = definitions[slot] with { FilterGroup = (uint)(int)a[o + 2], FilterMask = (uint)(int)a[o + 3], IsSensor = a[o + 4] != 0 };
                     break;
                 default: throw new InvalidOperationException("JS_PHYSICS_COMMAND: op " + op);
             }

@@ -323,7 +323,7 @@ const stub = (name, code, text) => {
   Object.defineProperty(C, 'name', {value: name});
   return C;
 };
-const shapeText = 'is not in the engine physics (SoftStep has boxes, spheres, cylinders, convex polyhedra and static planes)';
+const shapeText = 'is not in the engine physics (SoftStep has boxes, spheres, cylinders, convex polyhedra, static planes, static triangle meshes and height fields)';
 const cylinderToken = Symbol('cylinder');
 
 // J24c: a convex polyhedron, as cannon-es: vertices (Vec3) and faces (vertex index lists, counter-clockwise seen from
@@ -512,8 +512,224 @@ export class Cylinder extends ConvexPolyhedron {
     return target.set(d * m.ixz, d * m.iy, d * m.ixz);
   }
 }
-export const Trimesh = stub('Trimesh', 'TRIMESH', shapeText);
-export const Heightfield = stub('Heightfield', 'HEIGHTFIELD', shapeText);
+// J24d: static triangle meshes and height fields, as cannon-es (Trimesh(vertices, indices), Heightfield(data, {elementSize})).
+// Only on static bodies (JS_PHYSICS_UNSUPPORTED_DYNAMIC_MESH otherwise). The engine builds its shape when the body is added
+// (SOFT_MESH_<NAME>: too many vertices or triangles, an index that is no vertex, no triangle with an area;
+// spec/js-physics-cannon-v1.md) and again after setScale / setHeightValueAtIndex / update. Every body, box to convex
+// polyhedron, collides with each triangle; a body sliding over the join of two triangles does not catch on it.
+const meshInternal = (cls, name) => function () { unsupported('MESH_INTERNAL', `${cls}.${name}: part of cannon-es' own collision code; SoftStep collides meshes itself`); };
+const isMesh = (s) => s instanceof Trimesh || s instanceof Heightfield;
+export class Trimesh extends Shape {
+  constructor(vertices, indices) {
+    super({type: SHAPE_TYPES.TRIMESH});
+    this.vertices = new Float32Array(vertices);
+    // cannon-es keeps the indices in an Int16Array (indices above 32767 wrap); the engine keeps them as given (Int32Array)
+    this.indices = new Int32Array(indices);
+    this.normals = new Float32Array(this.indices.length);
+    this.aabb = new AABB();
+    this.edges = null;
+    this.scale = new Vec3(1, 1, 1);
+    this.tree = null;
+    this._version = 0; this._mesh = null; this._meshVersion = -1;
+    this.updateEdges(); this.updateNormals(); this.updateAABB(); this.updateBoundingSphereRadius();
+    meshShape(this);   // the engine checks it now (SOFT_MESH_<NAME>)
+  }
+  updateTree() {}
+  getTrianglesInAABB(aabb, result) {
+    result.length = 0;
+    const a = new Vec3(), b = new Vec3(), c = new Vec3(), lo = aabb.lowerBound, hi = aabb.upperBound;
+    for (let i = 0; i < this.indices.length / 3; i++) {
+      this.getTriangleVertices(i, a, b, c);
+      if (Math.max(a.x, b.x, c.x) < lo.x || Math.min(a.x, b.x, c.x) > hi.x || Math.max(a.y, b.y, c.y) < lo.y || Math.min(a.y, b.y, c.y) > hi.y
+        || Math.max(a.z, b.z, c.z) < lo.z || Math.min(a.z, b.z, c.z) > hi.z) continue;
+      result.push(i);
+    }
+    return result;
+  }
+  setScale(scale) {
+    const s = this.scale;
+    if (s.x !== scale.x || s.y !== scale.y || s.z !== scale.z) this._version++;
+    s.copy(scale);
+    this.updateNormals(); this.updateAABB(); this.updateBoundingSphereRadius();
+  }
+  updateNormals() {
+    const n = new Vec3(), a = new Vec3(), b = new Vec3(), c = new Vec3();
+    for (let i = 0; i < this.indices.length / 3; i++) {
+      this.getTriangleVertices(i, a, b, c);
+      Trimesh.computeNormal(a, b, c, n);
+      this.normals[3 * i] = n.x; this.normals[3 * i + 1] = n.y; this.normals[3 * i + 2] = n.z;
+    }
+  }
+  updateEdges() {
+    const seen = new Map(), list = [];
+    for (let i = 0; i < this.indices.length / 3; i++)
+      for (let k = 0; k < 3; k++) {
+        const p = this.indices[3 * i + k], q = this.indices[3 * i + (k + 1) % 3], lo = Math.min(p, q), hi = Math.max(p, q), key = lo + '_' + hi;
+        if (!seen.has(key)) { seen.set(key, true); list.push(lo, hi); }
+      }
+    this.edges = new Int32Array(list);
+  }
+  getEdgeVertex(edgeIndex, firstOrSecond, vertexStore) { return this.getVertex(this.edges[edgeIndex * 2 + (firstOrSecond ? 1 : 0)], vertexStore); }
+  getEdgeVector(edgeIndex, vectorStore) {
+    const a = new Vec3(), b = new Vec3();
+    this.getEdgeVertex(edgeIndex, 0, a); this.getEdgeVertex(edgeIndex, 1, b);
+    return b.vsub(a, vectorStore);
+  }
+  static computeNormal(va, vb, vc, target) {
+    const ab = vb.vsub(va), cb = vc.vsub(vb);
+    cb.cross(ab, target);
+    if (!target.isZero()) target.normalize();
+    return target;
+  }
+  getVertex(i, out) {
+    const v = this.vertices, s = this.scale;
+    return out.set(v[3 * i] * s.x, v[3 * i + 1] * s.y, v[3 * i + 2] * s.z);
+  }
+  getWorldVertex(i, pos, quat, out) { this.getVertex(i, out); quat.vmult(out, out); pos.vadd(out, out); return out; }
+  getTriangleVertices(i, a, b, c) {
+    const x = this.indices;
+    this.getVertex(x[3 * i], a); this.getVertex(x[3 * i + 1], b); this.getVertex(x[3 * i + 2], c);
+  }
+  getNormal(i, target) { return target.set(this.normals[3 * i], this.normals[3 * i + 1], this.normals[3 * i + 2]); }
+  calculateLocalInertia(mass, target) {
+    this.computeLocalAABB(tmpAABB);
+    const x = tmpAABB.upperBound.x - tmpAABB.lowerBound.x, y = tmpAABB.upperBound.y - tmpAABB.lowerBound.y, z = tmpAABB.upperBound.z - tmpAABB.lowerBound.z;
+    return target.set((1 / 12) * mass * (2 * y * 2 * y + 2 * z * 2 * z), (1 / 12) * mass * (2 * x * 2 * x + 2 * z * 2 * z), (1 / 12) * mass * (2 * y * 2 * y + 2 * x * 2 * x));
+  }
+  computeLocalAABB(aabb) {
+    const lo = aabb.lowerBound, hi = aabb.upperBound, v = new Vec3();
+    lo.set(Infinity, Infinity, Infinity); hi.set(-Infinity, -Infinity, -Infinity);
+    for (let i = 0; i < this.vertices.length / 3; i++) {
+      this.getVertex(i, v);
+      lo.set(Math.min(lo.x, v.x), Math.min(lo.y, v.y), Math.min(lo.z, v.z)); hi.set(Math.max(hi.x, v.x), Math.max(hi.y, v.y), Math.max(hi.z, v.z));
+    }
+  }
+  updateAABB() { this.computeLocalAABB(this.aabb); }
+  updateBoundingSphereRadius() {
+    let r2 = 0; const v = new Vec3();
+    for (let i = 0; i < this.vertices.length / 3; i++) { this.getVertex(i, v); r2 = Math.max(r2, v.lengthSquared()); }
+    this.boundingSphereRadius = Math.sqrt(r2);
+  }
+  calculateWorldAABB(pos, quat, min, max) {
+    min.set(Infinity, Infinity, Infinity); max.set(-Infinity, -Infinity, -Infinity);
+    const v = new Vec3();
+    for (let i = 0; i < this.vertices.length / 3; i++) {
+      this.getWorldVertex(i, pos, quat, v);
+      min.set(Math.min(min.x, v.x), Math.min(min.y, v.y), Math.min(min.z, v.z)); max.set(Math.max(max.x, v.x), Math.max(max.y, v.y), Math.max(max.z, v.z));
+    }
+  }
+  volume() { return 4 * Math.PI * this.boundingSphereRadius / 3; }
+  static createTorus(radius = 1, tube = 0.5, radialSegments = 8, tubularSegments = 6, arc = Math.PI * 2) {
+    const vertices = [], indices = [];
+    for (let j = 0; j <= radialSegments; j++)
+      for (let i = 0; i <= tubularSegments; i++) {
+        const u = (i / tubularSegments) * arc, v = (j / radialSegments) * Math.PI * 2;
+        vertices.push((radius + tube * Math.cos(v)) * Math.cos(u), (radius + tube * Math.cos(v)) * Math.sin(u), tube * Math.sin(v));
+      }
+    for (let j = 1; j <= radialSegments; j++)
+      for (let i = 1; i <= tubularSegments; i++) {
+        const a = (tubularSegments + 1) * j + i - 1, b = (tubularSegments + 1) * (j - 1) + i - 1, c = (tubularSegments + 1) * (j - 1) + i, d = (tubularSegments + 1) * j + i;
+        indices.push(a, b, d, b, c, d);
+      }
+    return new Trimesh(vertices, indices);
+  }
+  // the engine's packed form: [0, vertices, indices, x y z (scaled)..., indices...]
+  _pack() {
+    const nv = this.vertices.length / 3, ni = this.indices.length, d = new Float64Array(3 + 3 * nv + ni), s = this.scale;
+    d[0] = 0; d[1] = nv; d[2] = ni;
+    for (let i = 0; i < nv; i++) { d[3 + 3 * i] = this.vertices[3 * i] * s.x; d[4 + 3 * i] = this.vertices[3 * i + 1] * s.y; d[5 + 3 * i] = this.vertices[3 * i + 2] * s.z; }
+    d.set(this.indices, 3 + 3 * nv);
+    return d;
+  }
+}
+for (const name of ['getLocalVertex', 'getLocalNormal']) Trimesh.prototype[name] = meshInternal('Trimesh', name);
+const tmpAABB = new AABB();
+
+// cannon-es: points (xi, yi) at (xi * elementSize, yi * elementSize, data[xi][yi]) in the body frame, the surface facing +z;
+// each cell split from (xi + 1, yi) to (xi, yi + 1). The engine's columns reach 1 m (at least elementSize) below the lowest
+// point (cannon-es: to minValue).
+export class Heightfield extends Shape {
+  constructor(data, options = {}) {
+    super({type: SHAPE_TYPES.HEIGHTFIELD});
+    this.data = data;
+    this.maxValue = options.maxValue !== undefined ? options.maxValue : null;
+    this.minValue = options.minValue !== undefined ? options.minValue : null;
+    this.elementSize = options.elementSize !== undefined ? options.elementSize : 1;
+    this.cacheEnabled = true;
+    this.pillarConvex = null; this.pillarOffset = new Vec3();
+    this._version = 0; this._mesh = null; this._meshVersion = -1;
+    if (this.minValue === null) this.updateMinValue();
+    if (this.maxValue === null) this.updateMaxValue();
+    this.updateBoundingSphereRadius();
+    meshShape(this);   // the engine checks it now (SOFT_MESH_<NAME>)
+  }
+  update() { this._version++; }
+  updateMinValue() { let m = Infinity; for (const row of this.data) for (const v of row) if (v < m) m = v; this.minValue = m; }
+  updateMaxValue() { let m = -Infinity; for (const row of this.data) for (const v of row) if (v > m) m = v; this.maxValue = m; }
+  setHeightValueAtIndex(xi, yi, value) { this.data[xi][yi] = value; this._version++; }
+  getRectMinMax(iMinX, iMinY, iMaxX, iMaxY, result = []) {
+    let max = this.minValue;
+    for (let i = iMinX; i <= iMaxX; i++) for (let j = iMinY; j <= iMaxY; j++) if (this.data[i][j] > max) max = this.data[i][j];
+    result[0] = this.minValue; result[1] = max;
+    return result;
+  }
+  getIndexOfPosition(x, y, result, clamp) {
+    const w = this.elementSize, data = this.data;
+    let xi = Math.floor(x / w), yi = Math.floor(y / w);
+    result[0] = xi; result[1] = yi;
+    if (clamp) {
+      if (xi < 0) xi = 0; if (yi < 0) yi = 0;
+      if (xi >= data.length - 1) xi = data.length - 1;
+      if (yi >= data[0].length - 1) yi = data[0].length - 1;
+      result[0] = xi; result[1] = yi;
+    }
+    return !(xi < 0 || yi < 0 || xi >= data.length - 1 || yi >= data[0].length - 1);
+  }
+  // The height of the surface above a point of the local x-y plane (on the triangle that holds it).
+  getHeightAt(localPosition) {
+    const idx = [];
+    this.getIndexOfPosition(localPosition.x, localPosition.y, idx, true);
+    const w = this.elementSize, d = this.data;
+    const xi = Math.min(idx[0], d.length - 2), yi = Math.min(idx[1], d[0].length - 2);
+    const fx = Math.min(Math.max(localPosition.x / w - xi, 0), 1), fy = Math.min(Math.max(localPosition.y / w - yi, 0), 1);
+    if (fx + fy <= 1) return d[xi][yi] + fx * (d[xi + 1][yi] - d[xi][yi]) + fy * (d[xi][yi + 1] - d[xi][yi]);
+    return d[xi + 1][yi + 1] + (1 - fx) * (d[xi][yi + 1] - d[xi + 1][yi + 1]) + (1 - fy) * (d[xi + 1][yi] - d[xi + 1][yi + 1]);
+  }
+  calculateLocalInertia(mass, target = new Vec3()) { return target.set(0, 0, 0); }
+  volume() { return Number.MAX_VALUE; }
+  updateBoundingSphereRadius() {
+    const d = this.data, s = this.elementSize;
+    this.boundingSphereRadius = new Vec3(d.length * s, (d[0] ? d[0].length : 0) * s, Math.max(Math.abs(this.maxValue), Math.abs(this.minValue))).length();
+  }
+  calculateWorldAABB(pos, quat, min, max) {
+    const d = this.data, s = this.elementSize, v = new Vec3();
+    min.set(Infinity, Infinity, Infinity); max.set(-Infinity, -Infinity, -Infinity);
+    for (const x of [0, (d.length - 1) * s]) for (const y of [0, (d[0].length - 1) * s]) for (const z of [this.minValue, this.maxValue]) {
+      quat.vmult(v.set(x, y, z), v); pos.vadd(v, v);
+      min.set(Math.min(min.x, v.x), Math.min(min.y, v.y), Math.min(min.z, v.z)); max.set(Math.max(max.x, v.x), Math.max(max.y, v.y), Math.max(max.z, v.z));
+    }
+  }
+  setHeightsFromImage() { unsupported('HEIGHTFIELD_IMAGE', 'Heightfield.setHeightsFromImage: read the image into data[x][y] and make a new Heightfield'); }
+  // the engine's packed form: [1, points along x, points along y, element size, heights x-major...]
+  _pack() {
+    const d = this.data;
+    if (!Array.isArray(d) || d.length < 2 || !d[0] || d[0].length < 2) throw new Error('SOFT_MESH_VERTEX_COUNT: Heightfield data needs at least 2 × 2 heights (data[x][y])');
+    const nx = d.length, ny = d[0].length, out = new Float64Array(4 + nx * ny);
+    out[0] = 1; out[1] = nx; out[2] = ny; out[3] = this.elementSize;
+    for (let x = 0; x < nx; x++) {
+      if (!d[x] || d[x].length !== ny) throw new Error(`SOFT_MESH_VERTEX_COUNT: Heightfield data[${x}] has ${d[x] ? d[x].length : 0} heights, data[0] ${ny} (every row the same length)`);
+      for (let y = 0; y < ny; y++) out[4 + x * ny + y] = d[x][y];
+    }
+    return out;
+  }
+}
+for (const name of ['getConvexTrianglePillar', 'getTriangleAt', 'getNormalAt', 'getAabbAtIndex', 'getTriangle', 'getCacheConvexTrianglePillar', 'setCachedConvexTrianglePillar', 'clearCachedConvexTrianglePillar'])
+  Heightfield.prototype[name] = meshInternal('Heightfield', name);
+// The engine shape of a mesh, made again after its vertices, scale or heights changed (shared by the bodies that use it).
+const meshShape = (s) => {
+  if (s._mesh === null || s._meshVersion !== s._version) { s._mesh = native.mesh(s._pack()); s._meshVersion = s._version; }
+  return s._mesh;
+};
 export const Particle = stub('Particle', 'PARTICLE', shapeText);
 const jointText = 'is not in the engine physics (SoftStep has no joints or constraints)';
 export const Constraint = stub('Constraint', 'CONSTRAINT', jointText);
@@ -642,8 +858,8 @@ export class Body extends EventTarget {
     if (this.shapes.length > 0) unsupported('COMPOUND', 'a body with more than one shape (SoftStep bodies have one box or sphere)');
     if ((offset && (offset.x !== 0 || offset.y !== 0 || offset.z !== 0)) || (orientation && (orientation.x !== 0 || orientation.y !== 0 || orientation.z !== 0 || orientation.w !== 1)))
       unsupported('SHAPE_OFFSET', 'addShape with an offset or orientation (the shape is at the body centre in SoftStep)');
-    if (!(shape instanceof Box || shape instanceof Sphere || shape instanceof Plane || shape instanceof ConvexPolyhedron))
-      unsupported('SHAPE', `addShape: ${shape && shape.constructor ? shape.constructor.name : typeof shape} (SoftStep has Box, Sphere, Cylinder, ConvexPolyhedron and Plane)`);
+    if (!(shape instanceof Box || shape instanceof Sphere || shape instanceof Plane || shape instanceof ConvexPolyhedron || isMesh(shape)))
+      unsupported('SHAPE', `addShape: ${shape && shape.constructor ? shape.constructor.name : typeof shape} (SoftStep has Box, Sphere, Cylinder, ConvexPolyhedron, Plane, Trimesh and Heightfield)`);
     this.shapes.push(shape); this.shapeOffsets.push(offset ? offset.clone() : new Vec3()); this.shapeOrientations.push(orientation ? orientation.clone() : new Quaternion());
     shape.body = this;
     this.updateMassProperties(); this.updateBoundingRadius(); this.aabbNeedsUpdate = true;
@@ -670,6 +886,10 @@ export class Body extends EventTarget {
       const h = s instanceof Box ? s.halfExtents : {x: r, y: s.height / 2, z: r};
       const c0 = q.vmult(new Vec3(h.x, 0, 0), tmpA), c1 = q.vmult(new Vec3(0, h.y, 0)), c2 = q.vmult(new Vec3(0, 0, h.z));
       ex = Math.abs(c0.x) + Math.abs(c1.x) + Math.abs(c2.x); ey = Math.abs(c0.y) + Math.abs(c1.y) + Math.abs(c2.y); ez = Math.abs(c0.z) + Math.abs(c1.z) + Math.abs(c2.z);
+    } else if (isMesh(s)) {
+      s.calculateWorldAABB(this.position, this.quaternion, this.aabb.lowerBound, this.aabb.upperBound);
+      this.aabbNeedsUpdate = false;
+      return;
     } else { ex = ey = ez = Number.MAX_VALUE; }
     const p = this.position;
     this.aabb.lowerBound.set(p.x - ex, p.y - ey, p.z - ez); this.aabb.upperBound.set(p.x + ex, p.y + ey, p.z + ez);
@@ -1061,6 +1281,8 @@ export class World extends EventTarget {
     if (b.shapes.length === 0) unsupported('NO_SHAPE', 'a body without a shape (add a Box, Sphere or Plane)');
     const s = b.shapes[0];
     if (s instanceof Plane && b.type !== Body.STATIC) unsupported('DYNAMIC_PLANE', 'a Plane on a body with mass (SoftStep planes are static)');
+    if (isMesh(s) && b.type !== Body.STATIC) unsupported('DYNAMIC_MESH', `a ${s.constructor.name} on a body that is not static (SoftStep meshes are static: mass 0 or type STATIC)`);
+    if (isMesh(s) && this._sensor(b)) unsupported('MESH_TRIGGER', `a ${s.constructor.name} as a trigger (isTrigger or collisionResponse false): SoftStep meshes always push`);
     if (s instanceof Cylinder) {
       if (!(s.radiusTop >= 0.005 && s.radiusBottom >= 0.005)) unsupported('CONE', `a Cylinder with radiusTop ${s.radiusTop}, radiusBottom ${s.radiusBottom}: SoftStep cylinders need both radii 0.005..100 m (no cone)`);
       if (!(Number.isInteger(s.numSegments) && s.numSegments >= 3 && s.numSegments <= 32)) unsupported('CYLINDER_SEGMENTS', `Cylinder numSegments ${s.numSegments}: SoftStep cylinders have 3..32 segments`);
@@ -1074,13 +1296,14 @@ export class World extends EventTarget {
     if (b.type === Body.DYNAMIC && b.allowSleep === false && this.allowSleep) note('JS_PHYSICS_BODY_ALLOW_SLEEP', 'body.allowSleep = false: the body is woken every step (its island stays awake)');
     const io = this._buffers().io, s = b.shapes[0], st = b.type === Body.STATIC;
     const q = unitQ(b.quaternion);
-    io[0] = s instanceof Sphere ? 1 : s instanceof Plane ? 2 : s instanceof Cylinder ? 3 : s instanceof ConvexPolyhedron ? 4 : 0;
+    const mesh = isMesh(s);
+    io[0] = s instanceof Sphere ? 1 : s instanceof Plane ? 2 : s instanceof Cylinder ? 3 : s instanceof ConvexPolyhedron ? 4 : mesh ? 5 : 0;
     io[1] = st ? 1 : b.type === Body.KINEMATIC ? 2 : 0;
     io[2] = b.fixedRotation || (b.angularFactor.x === 0 && b.angularFactor.y === 0 && b.angularFactor.z === 0) ? 1 : 0;
     if (s instanceof Sphere) { io[3] = s.radius; io[4] = 0; io[5] = 0; } else if (s instanceof Box) { io[3] = s.halfExtents.x; io[4] = s.halfExtents.y; io[5] = s.halfExtents.z; }
     else if (s instanceof Cylinder) { io[3] = s.radiusTop; io[4] = s.height / 2; io[5] = s.radiusBottom; }
     io[26] = s instanceof Cylinder ? s.numSegments : 0;
-    io[27] = s._hull ? s._hull.id : 0;
+    io[27] = s._hull ? s._hull.id : mesh ? meshShape(s).id : 0;
     if (io[0] === 4) { io[3] = 0; io[4] = 0; io[5] = 0; }
     io[6] = b.mass; b._class = io[7] = this._classOf(b);
     io[8] = b.position.x; io[9] = b.position.y; io[10] = b.position.z;
@@ -1095,9 +1318,9 @@ export class World extends EventTarget {
     if (this._jsMs) this._jsMs[4] += now() - a0;
     b._slot = slot; this._slots[slot] = b;
     b._sent = {type: b.type, mass: b.mass, fixed: io[2], shape: s, hx: io[3], hy: io[4], hz: io[5], ld: b.linearDamping, ad: b.angularDamping,
-      material: b.material, shapeMaterial: s.material, box: s instanceof Box, plane: s instanceof Plane, fg, fm, sensor};
+      material: b.material, shapeMaterial: s.material, box: s instanceof Box, plane: s instanceof Plane || mesh, mesh, version: s._version, fg, fm, sensor};
     this._read(b, this._buffers().state, slot * STRIDE);
-    if (b.type !== Body.STATIC || s instanceof Plane) b.previousPosition.copy(b.position);
+    if (b.type !== Body.STATIC || s instanceof Plane || mesh) b.previousPosition.copy(b.position);
   }
   _reAdd(b) {
     if (!this._n || b._slot < 0) return;
@@ -1139,7 +1362,8 @@ export class World extends EventTarget {
         if (b._sent !== sent) continue;
       }
       if (b.type !== sent.type || b.mass !== sent.mass || s0 !== sent.shape
-        || (sent.box ? s0.halfExtents.x !== sent.hx || s0.halfExtents.y !== sent.hy || s0.halfExtents.z !== sent.hz : s0.radius !== undefined && s0.radius !== sent.hx)) { this._reAdd(b); continue; }
+        || (sent.box ? s0.halfExtents.x !== sent.hx || s0.halfExtents.y !== sent.hy || s0.halfExtents.z !== sent.hz : s0.radius !== undefined && s0.radius !== sent.hx)
+        || (sent.mesh && s0._version !== sent.version)) { this._reAdd(b); continue; }
       // collision filter and trigger flags: next tick (a plane is added again)
       const fg = b.collisionFilterGroup | 0, fm = b.collisionFilterMask | 0, sensor = b.isTrigger || !b.collisionResponse || s0.collisionResponse === false;
       if (fg !== sent.fg || fm !== sent.fm || sensor !== sent.sensor) {
@@ -1294,10 +1518,11 @@ export class World extends EventTarget {
     if (!this._n) return;
     for (const b of this.bodies) {
       if (b._slot < 0) continue;
+      if (b._sent.mesh && b.shapes[0]._version !== b._sent.version) { this._reAdd(b); continue; }   // a mesh reshaped (setHeightValueAtIndex, setScale)
       const st = this._b.state, o = b._slot * STRIDE, p = b.position, q = b.quaternion;
       if (p.x !== st[o] || p.y !== st[o + 1] || p.z !== st[o + 2] || q.x !== st[o + 3] || q.y !== st[o + 4] || q.z !== st[o + 5] || q.w !== st[o + 6]) {
         const u = unitQ(q);
-        if (b.shapes[0] instanceof Plane) { this._reAdd(b); continue; }
+        if (b.shapes[0] instanceof Plane || isMesh(b.shapes[0])) { this._reAdd(b); continue; }
         this._commands = 0;
         this._command(b.type === Body.STATIC ? 7 : 1, b._slot, p.x, p.y, p.z, u[0], u[1], u[2], u[3]);
         this._n.apply(1);

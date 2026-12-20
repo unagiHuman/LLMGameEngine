@@ -612,6 +612,7 @@ public sealed partial class SoftWorld
                 list.Add(((ulong)plane.Id << 32) | ids[i], n, i, p);
             }
         }
+        if (meshes.Length > 0) MeshBlock(b, n, start, end, list);   // J24d
     }
 
     // The workers' candidates in one list, sorted by pair key; the carried pairs merged in; then the per-pair
@@ -642,9 +643,9 @@ public sealed partial class SoftWorld
         {
             ulong key = old.Keys[r];
             uint high = (uint)(key >> 32), low = (uint)key;
-            int plane = PlaneIndex(high);
+            int plane = PairPlane(high);   // J24d: -2 - offset for a mesh triangle
             int ia;
-            if (plane >= 0) ia = n;
+            if (plane != -1) ia = n;
             else
             {
                 if (!haveLast || high != lastHigh) { lastHigh = high; lastA = Find(high); haveLast = true; }
@@ -902,6 +903,7 @@ public sealed partial class SoftWorld
         var b = tickBodies;
         uint ga, ma;
         if (plane >= 0) { ga = planes[plane].FilterGroup; ma = planes[plane].FilterMask; }
+        else if (plane < -1) { var mesh = MeshOfPair(plane); ga = mesh.FilterGroup; ma = mesh.FilterMask; }   // J24d
         else { ga = b.Group[ia]; ma = b.Mask[ia]; }
         return (ga & b.Mask[ib]) != 0 && (b.Group[ib] & ma) != 0;
     }
@@ -949,6 +951,7 @@ public sealed partial class SoftWorld
     private int Collide(int ia, int ib, int plane, float margin, ref SoftManifoldOut m, int prefer, in HeldFeatures held = default)
     {
         ref readonly SoftShapeInfo sb = ref scratch.Shape[ib];
+        if (plane < -1) { CollideTriangle(plane, ib, margin, ref m, held); return 0; }   // J24d: a mesh triangle
         if (plane >= 0)
         {
             SoftPlane p = planes[plane];
@@ -1001,6 +1004,14 @@ public sealed partial class SoftWorld
             restitution = SoftMath.Max(p.Material.Restitution, f[SoftBodyColumns.Restitution][ib]);
             rolling = SoftMath.Max(p.Material.RollingResistance, f[SoftBodyColumns.RollingResistance][ib]);
         }
+        else if (plane < -1)
+        {
+            // J24d: a mesh triangle
+            SoftMaterial mm = MeshOfPair(plane).Material;
+            friction = SoftMath.Sqrt(mm.Friction * f[SoftBodyColumns.Friction][ib]);
+            restitution = SoftMath.Max(mm.Restitution, f[SoftBodyColumns.Restitution][ib]);
+            rolling = SoftMath.Max(mm.RollingResistance, f[SoftBodyColumns.RollingResistance][ib]);
+        }
         else
         {
             friction = SoftMath.Sqrt(f[SoftBodyColumns.Friction][ia] * f[SoftBodyColumns.Friction][ib]);
@@ -1010,7 +1021,7 @@ public sealed partial class SoftWorld
         if (pairFriction is { } pf)
         {
             // J24: the pair table replaces the combined friction and restitution (classes are fixed during the tick).
-            int e = (plane >= 0 ? planes[plane].MaterialClass : bodies.Material[ia]) * PairClasses + bodies.Material[ib];
+            int e = (plane >= 0 ? planes[plane].MaterialClass : plane < -1 ? MeshOfPair(plane).MaterialClass : bodies.Material[ia]) * PairClasses + bodies.Material[ib];
             friction = pf[e];
             restitution = pairRestitution![e];
         }
@@ -1020,9 +1031,9 @@ public sealed partial class SoftWorld
         sm.Nx = m.Normal.X; sm.Ny = m.Normal.Y; sm.Nz = m.Normal.Z;
         sm.Friction = friction; sm.Restitution = restitution;
         sm.Reference = reference;
-        sm.Anchored = sc.Shape[ib].Kind != SoftShapeKind.Sphere && (plane >= 0 || sc.Shape[ia].Kind != SoftShapeKind.Sphere) ? 1 : 0;
+        sm.Anchored = sc.Shape[ib].Kind != SoftShapeKind.Sphere && (plane != -1 || sc.Shape[ia].Kind != SoftShapeKind.Sphere) ? 1 : 0;
         // Rolling radius: the sphere's (the mean of both for two spheres).
-        bool sphereA = plane < 0 && sc.Shape[ia].Kind == SoftShapeKind.Sphere, sphereB = sc.Shape[ib].Kind == SoftShapeKind.Sphere;
+        bool sphereA = plane == -1 && sc.Shape[ia].Kind == SoftShapeKind.Sphere, sphereB = sc.Shape[ib].Kind == SoftShapeKind.Sphere;
         sm.Rolling = sphereA || sphereB ? rolling : 0f;
         sm.RollRadius = sphereA && sphereB ? 0.5f * (sc.Radius[ia] + sc.Radius[ib]) : sphereA ? sc.Radius[ia] : sphereB ? sc.Radius[ib] : 0f;
         sm.RollImpulse1 = 0f; sm.RollImpulse2 = 0f; sm.SpinImpulse = 0f;

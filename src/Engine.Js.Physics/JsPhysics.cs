@@ -49,6 +49,9 @@ public static class JsPhysics
         // J24c: the convex shapes the pages made (native.convex), by id; those of pages older than the last are dropped.
         private readonly Dictionary<int, (int Generation, SoftConvexShape Shape)> hulls = [];
         private int nextHull = 1;
+        // J24d: the triangle meshes and height fields the pages made (native.mesh), kept the same way.
+        private readonly Dictionary<int, (int Generation, SoftMeshShape Shape)> meshShapes = [];
+        private int nextMesh = 1;
 
         public void Setup(JsPageExtensionContext context)
         {
@@ -62,12 +65,14 @@ public static class JsPhysics
             {
                 worlds.RemoveAll(w => w.Generation < context.Generation - 1);
                 foreach (var id in hulls.Where(h => h.Value.Generation < context.Generation - 1).Select(h => h.Key).ToList()) hulls.Remove(id);
+                foreach (var id in meshShapes.Where(h => h.Value.Generation < context.Generation - 1).Select(h => h.Key).ToList()) meshShapes.Remove(id);
                 generation = context.Generation;
             }
             var api = JSValue.CreateObject();
             int gen = context.Generation;
             api["createWorld"] = JSValue.CreateFunction("createWorld", a => CreateWorld(a[0], gen));
             api["convex"] = JSValue.CreateFunction("convex", a => Convex(a[0], gen));
+            api["mesh"] = JSValue.CreateFunction("mesh", a => Mesh(a[0], gen));
             api["threads"] = Threads;
             api["deterministic"] = context.Deterministic;
             var global = context.Global;
@@ -85,7 +90,7 @@ public static class JsPhysics
                 Gravity = new(gx, gy, gz), TickRate = rate, SleepEnabled = options["allowSleep"].GetValueBool(),
                 SleepSpeed = (float)options["sleepSpeed"].GetValueDouble(), SleepTime = (float)options["sleepTime"].GetValueDouble(),
             };
-            var w = new JsPhysicsWorld(settings, Scheduler, Hull) { Generation = gen };
+            var w = new JsPhysicsWorld(settings, Scheduler, Hull, MeshShape) { Generation = gen };
             worlds.Add(w);
             var h = JSValue.CreateObject();
             h["buffers"] = JSValue.CreateFunction("buffers", _ => w.Buffers());
@@ -145,6 +150,57 @@ public static class JsPhysics
             r["hullVertices"] = s.HullVertexCount; r["hullFaces"] = s.HullFaceCount;
             return r;
         }
+
+        // J24d: a Trimesh (Float64Array: 0, vertex count, index count, x y z per vertex, the indices) or a Heightfield (1,
+        // points along x, along y, element size, the heights x-major) checked and built once; the page keeps the id.
+        private JSValue Mesh(JSValue packed, int gen)
+        {
+            var d = packed.GetTypedArrayData<double>();
+            if (d.Length < 4) throw new JSException("JS_PHYSICS_MESH_DATA: empty");
+            SoftMeshShape s;
+            try
+            {
+                if (d[0] == 0)
+                {
+                    long nv = (long)d[1], ni = (long)d[2];
+                    if (nv < 0 || ni < 0 || nv > SoftMeshShape.MaxVertices || ni > 3L * SoftMeshShape.MaxTriangles)
+                    {
+                        if (nv > SoftMeshShape.MaxVertices) throw new SoftPhysicsException("SOFT_MESH_VERTEX_COUNT", $"a triangle mesh has 3..{SoftMeshShape.MaxVertices} vertices (got {nv}).");
+                        throw new SoftPhysicsException("SOFT_MESH_TRIANGLE_COUNT", $"a triangle mesh has 1..{SoftMeshShape.MaxTriangles} triangles, three indices each (got {ni} indices).");
+                    }
+                    if (3 + 3 * nv + ni != d.Length) throw new JSException("JS_PHYSICS_MESH_DATA: counts");
+                    int o = 3 + 3 * (int)nv;
+                    var v = new SoftVector3[nv];
+                    for (int i = 0; i < nv; i++) v[i] = new((float)d[3 + 3 * i], (float)d[4 + 3 * i], (float)d[5 + 3 * i]);
+                    var ix = new int[ni];
+                    for (int k = 0; k < ni; k++)
+                    {
+                        double x = d[o + k];
+                        ix[k] = x >= 0 && x < int.MaxValue && x == Math.Floor(x) ? (int)x : -1;
+                    }
+                    s = SoftMeshShape.CreateTrimesh(v, ix);
+                }
+                else
+                {
+                    long nx = (long)d[1], ny = (long)d[2];
+                    if (nx < 2 || ny < 2 || nx > SoftMeshShape.MaxSide || ny > SoftMeshShape.MaxSide)
+                        throw new SoftPhysicsException("SOFT_MESH_VERTEX_COUNT", $"a height field has 2..{SoftMeshShape.MaxSide} points per side (got {nx} × {ny}).");
+                    if (4 + nx * ny != d.Length) throw new JSException("JS_PHYSICS_MESH_DATA: counts");
+                    var h = new float[(int)(nx * ny)];
+                    for (int i = 0; i < h.Length; i++) h[i] = (float)d[4 + i];
+                    s = SoftMeshShape.CreateHeightfield(h, (int)nx, (int)ny, (float)d[3]);
+                }
+            }
+            catch (SoftPhysicsException e) { throw new JSException(e.Message); }
+            int id = nextMesh++;
+            meshShapes[id] = (gen, s);
+            var r = JSValue.CreateObject();
+            r["id"] = id; r["triangles"] = s.TriangleCount; r["inputTriangles"] = s.InputTriangleCount;
+            return r;
+        }
+
+        private SoftMeshShape MeshShape(int id) =>
+            meshShapes.TryGetValue(id, out var h) ? h.Shape : throw new InvalidOperationException("JS_PHYSICS_MESH_UNKNOWN: mesh shape " + id + " (made by an older page)");
 
         private SoftConvexShape Hull(int id) =>
             hulls.TryGetValue(id, out var h) ? h.Shape : throw new InvalidOperationException("JS_PHYSICS_CONVEX_UNKNOWN: convex shape " + id + " (made by an older page)");

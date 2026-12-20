@@ -11,6 +11,7 @@ public sealed partial class SoftWorld
     {
         var w = new SoftWorld(settings);
         w.planes = planes;   // never changed after construction
+        w.meshes = meshes;   // J24d: a new array on every change
         w.tick = tick;
         w.bodies.CopyFrom(bodies);
         w.bodies.ClearWorldSlot();
@@ -41,6 +42,7 @@ public sealed partial class SoftWorld
         if (!settings.Equals(source.settings))
             throw new SoftPhysicsException("SOFT_COPY_SETTINGS", "CopyStateFrom needs two worlds with equal settings.");
         planes = source.planes;
+        meshes = source.meshes;
         tick = source.tick;
         bodies.CopyFrom(source.bodies);
         bodies.ClearWorldSlot();

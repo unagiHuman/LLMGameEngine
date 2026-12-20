@@ -363,3 +363,19 @@ floor3000fric-flat には §7 の基準を緩めずにそのまま当てる（Q1
 - 保存：凸多面体か円柱がある world は結果が変わるので、契約 ID を `engine.physics.softstep/v1 s6 hull3 float32 2026-12-20`（`SoftSave.ConvexContractId`）にする。円柱の world（`PHYSOFT2`）もこの ID を書く（読む時は体の記録を読んでから契約を決める）。前の ID（convex2・s6・s4）の保存は既定で `SOFT_SAVE_CONTRACT`、`ContinueOlderContract` で読む。byte の並びは変えない。箱・球だけの world の ID と byte は変えない。
 - 自己試験：`convex-pile-sleeps-rock`・`-frustum`（40 個の山が 900 tick までに眠る。修正前は岩が 11 個起きたまま）、`convex-contract-convex2-*`、`cylinder-contract-*`。
 - 結果：`artifacts/js-physics/report-j24d.md`。箱だけの「柱」の配置（5×5 の柱に 8 段、少し傾けて置く）は修正の前後とも 3,000 tick 眠らない。箱と箱の経路の別の問題で、直すと S6 の baseline が変わるので残す。
+
+## 17. J24d：静的な三角形メッシュと高さの場（2026-12-20）
+
+- 入口：`SoftMeshShape.CreateTrimesh(vertices, indices)`・`CreateHeightfield(heights, sizeX, sizeY, elementSize)`（形。何個の `SoftMesh` に使ってもよい）、`SoftMesh(id, shape, position, rotation, material)`（`MaterialClass`・`FilterGroup`・`FilterMask`）、`SoftWorld.AddMesh`／`RemoveMesh`、`Meshes`。静的だけ：動かすのは取って足し直す（`SetPose` などは `SOFT_BODY_STATIC`）。sensor にはできない（`SOFT_MESH_SENSOR`）。id は体・平面・メッシュで一意。
+- 高さの場：点 (x, y) は local の (x·elementSize, y·elementSize, heights[x·sizeY + y])、表は local の +z。格子の 1 区画は (x,y)(x+1,y)(x,y+1) と (x+1,y+1)(x,y+1)(x+1,y) の 2 つの三角形（cannon-es の `Heightfield` と同じ分け方）。
+- 三角形の立体：三角形メッシュの三角形は、体の中心と反対の側に厚さ `TrimeshThickness`（0.1 m）の板（両面が固い）。高さの場の三角形は、最も低い点の `HeightfieldDepth`（1 m、要素の大きさ以上）下までの柱（上へ押し出す）。外周の柱の横の壁は、横から来た体を横へ押し返す。中心が面より下で三角形の外にある体は、その三角形では押し上げない（外周の壁か隣の柱が受け持つ。これが無いと、外周に頂点だけで接する三角形が壁の横の体を 1 m 押し上げた）。三角形は SoftStep の一般の凸の組（面の法線と辺の外積の分離軸、`SoftHull` の `GeneralAxes`・`ContactOf`）で当て、球は最も近い点。
+- 内側の辺で引っかからない：組の法線が三角形の面の法線でない時（辺・頂点の領域）は、その辺が外の辺（隣が無い、3 枚以上で共有）で外向きか、隣の三角形が向こうへ折れる凸の辺で、法線が 2 つの面の法線の間の弧にある時だけ認める。それ以外は三角形の面を基準面にして点を作り直す。隣は頂点の座標（bit で同じ）でつなぐので、three.js の index の無い geometry もつながる。向きの揃わない隣は法線を裏返して比べる。
+- 組：三角形ごとの組（key の上位は `MeshTriangleIds`＝0xF0000000 から上の三角形の番号）。broadphase は体ごとに三角形の箱の木（中央値で分ける、葉 4、同じ値は番号で決める）をたどる。`CopyTouchingPairs` は同じメッシュの三角形の組を 1 つ（メッシュの id）にまとめ、点を合わせる（span が全ての三角形の組を入れられる時。足りなければ三角形の組の数を返す）。
+- ray：メッシュごとに最も近い 1 点。三角形メッシュは両面、高さの場は表からだけ。
+- 上限と理由（超えたら作る時・足す時にその名前で止まる）：
+  - `SOFT_MESH_VERTEX_COUNT`：三角形メッシュの頂点 3〜262,144（2^18）、高さの場は 1 辺 2〜4,096 点。`SOFT_MESH_TRIANGLE_COUNT`：1 つのメッシュの三角形 1〜262,144。理由：形を作る時間とメモリ。最大の高さの場（363×363 点、262,088 三角形）を作るのに 123〜150 ms・46.6 MB、同じ数の三角形メッシュは 112〜129 ms・73.0 MB、2 つを world に足すのに 527〜595 ms・100.9 MB（CoreCLR、自己試験 `INFO mesh-limits` の 2 回）。それ以上は 1 frame の中の作り直しが 1 秒を超えるため、分けて足す。
+  - world 全体の三角形は 1,048,576（2^20）まで、メッシュは 1,024 個まで（`SOFT_MESH_TRIANGLE_COUNT`・`SOFT_MESH_COUNT`）。理由：三角形の組の key に予約した id の幅（0xF0000000 から上）と、足す時のメモリ（上の値の約 4 倍）。メッシュのある world の体・平面の id は 0xF0000000 未満（`SOFT_BODY_ID_RESERVED`）。
+  - `SOFT_MESH_INDEX`（頂点でない番号）、`SOFT_MESH_DEGENERATE`（面積のある三角形が無い。面積の無い三角形は捨て、残りで作る）、`SOFT_SHAPE_RANGE`（座標・高さが ±100,000 m の外、要素の大きさが 0.005〜100 m の外、高さの場の 1 辺が 100,000 m を超える）、`SOFT_INPUT_NOT_FINITE`。
+- 保存：メッシュのある world だけ `PHYSOFT4`（`PHYSOFT3` と同じ並びの後ろにメッシュの表：id、種類、最初の三角形の番号、姿勢、material、filter、形の入力そのもの）。契約 ID は凸多面体と同じ（`SoftSave.ConvexContractId`）。読む時に同じ検査で形を作り直す。メッシュの無い world は前と同じ byte（`PHYSOFT1`〜`3`）。
+- 変えた所（S7 の作業と重なる所）：`SoftWorld.Step.cs` は 5 か所だけ（平面の broadphase の最後に `MeshBlock`、持ち越す組の平面の判定を `PairPlane`、filter、`Collide` の三角形の枝、manifold の material と `Anchored`）。解く処理（`Solve`・`SoftSolverData`）と体どうしの broadphase は変えない。メッシュの無い world は S6 の 16 場面・fe2 の hash が全 tick 同じ。
+- 自己試験：`mesh-*`・`heightfield-*`（箱が平面と同じ高さで眠る、箱・円柱・岩が継ぎ目を平面と同じに滑る（浮き上がり 0）、球・箱・円柱が高さの場の外周の壁で静的な箱の壁と同じに止まる（`heightfield-wall-*`）、球が高さの場を転がる、山が眠る、取ると起きる、保存・続き・壊れた保存、1 と 6 worker で同じ byte、ray の両面・表）。

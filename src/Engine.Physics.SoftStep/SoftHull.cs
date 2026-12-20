@@ -58,7 +58,7 @@ internal struct HullClipFloats
     private float element;
 }
 
-internal struct SoftHull
+internal partial struct SoftHull
 {
     // J24c: faces and indices for a convex polyhedron of MaxVertices vertices with triangle faces (2V - 4 faces, 2E = 6V - 12
     // indices); a cylinder needs MaxSegments + 2 faces and 6 MaxSegments indices.
@@ -382,22 +382,29 @@ internal struct SoftHull
         SoftHull a = default, b = default;
         Build(sa, ref a);
         Build(sb, ref b);
-        float bestA = -3.4e38f; int faceA = 0;
+        if (!GeneralAxes(ref a, EdgesOf(sa), ref b, EdgesOf(sb), margin, out float bestA, out int faceA, out float bestB, out int faceB,
+            out float bestE, out SoftVector3 edgeN)) return;
+        ContactOf(ref a, ref b, bestA, faceA, bestB, faceB, bestE, edgeN, margin, ref m, held);
+    }
+
+    // J24d: the axes of the general pair test (false when an axis separates the hulls by more than the margin).
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private static bool GeneralAxes(ref SoftHull a, SoftHullEdges ea, ref SoftHull b, SoftHullEdges eb, float margin,
+        out float bestA, out int faceA, out float bestB, out int faceB, out float bestE, out SoftVector3 edgeN)
+    {
+        bestA = -3.4e38f; faceA = 0; bestB = -3.4e38f; faceB = 0; bestE = -3.4e38f; edgeN = default;
         for (int f = 0; f < a.FaceCount; f++)
         {
             float s = b.MinDot(a.N[f]) - a.D[f];
-            if (s > margin) return;
+            if (s > margin) return false;
             if (s > bestA) { bestA = s; faceA = f; }
         }
-        float bestB = -3.4e38f; int faceB = 0;
         for (int f = 0; f < b.FaceCount; f++)
         {
             float s = a.MinDot(b.N[f]) - b.D[f];
-            if (s > margin) return;
+            if (s > margin) return false;
             if (s > bestB) { bestB = s; faceB = f; }
         }
-        SoftHullEdges ea = EdgesOf(sa), eb = EdgesOf(sb);
-        float bestE = -3.4e38f; SoftVector3 edgeN = default;
         for (int i = 0; i < ea.Count; i++)
         {
             SoftVector3 pa = a.V[ea.A[i]], da = a.V[ea.B[i]] - pa;
@@ -420,11 +427,11 @@ internal struct SoftHull
                 SoftVector3 n = axis * (1f / SoftMath.Sqrt(l2));
                 if (SoftVector3.Dot(n, pa - a.Center) < 0f) n = -n;
                 float s = SoftVector3.Dot(n, pb - pa);
-                if (s > margin) return;
+                if (s > margin) return false;
                 if (s > bestE) { bestE = s; edgeN = n; }
             }
         }
-        ContactOf(ref a, ref b, bestA, faceA, bestB, faceB, bestE, edgeN, margin, ref m, held);
+        return true;
     }
 
     // The reference face (or the edge axis) and the clipped contact points, from the best separations of the axes.

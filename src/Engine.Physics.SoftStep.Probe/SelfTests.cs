@@ -6,7 +6,7 @@ using Engine.Physics.SoftStep;
 namespace Engine.Physics.SoftStep.Probe;
 
 /// <summary>Number rules, entry diagnostics, all-or-nothing ticks and Save/Load checks.</summary>
-internal static class SelfTests
+internal static partial class SelfTests
 {
     private static readonly CultureInfo C = CultureInfo.InvariantCulture;
     private static readonly List<string> Results = [];
@@ -37,6 +37,7 @@ internal static class SelfTests
         Convexes();
         ConvexPairs();
         ConvexPileSleeps();
+        Meshes();
         Spins();
         Check("example", Example.Run() == 0);
         string fingerprint = NumericFingerprint();

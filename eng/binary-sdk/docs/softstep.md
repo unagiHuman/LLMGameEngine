@@ -93,7 +93,7 @@ for bit. S6 solves contacts in another order and uses a broad-phase margin (`Aab
 build's solver (not bit for bit with the build that wrote them), and `world.LoadedContract` names the contract the save
 was written under. Older contracts (s2, s3) always stop.
 A world that uses collision filters, sensors or cylinders (below) writes `PHYSOFT2` instead (the plane records end with
-the filter group, mask and sensor flag, the body records also with the cylinder's side count); every other world keeps the `PHYSOFT1` bytes. A world with convex polyhedra (J24c) writes `PHYSOFT3`: also a table of the shapes (vertices and faces as given) and each body's shape number; loading rebuilds and checks each shape. `PHYSOFT3` has a contract of its own (`SoftSave.ConvexContractId`): earlier builds let convex polyhedra fall through boxes, so their `PHYSOFT3` saves stop with `SOFT_SAVE_CONTRACT` unless `ContinueOlderContract` is given. Since J24d (piles of convex polyhedra and cylinders fall asleep) a world with a cylinder writes that contract too, and saves of the earlier contracts of such worlds stop the same way. `SoftWorld.Load(bytes)` reads all three
+the filter group, mask and sensor flag, the body records also with the cylinder's side count); every other world keeps the `PHYSOFT1` bytes. A world with convex polyhedra (J24c) writes `PHYSOFT3`: also a table of the shapes (vertices and faces as given) and each body's shape number; loading rebuilds and checks each shape. `PHYSOFT3` has a contract of its own (`SoftSave.ConvexContractId`): earlier builds let convex polyhedra fall through boxes, so their `PHYSOFT3` saves stop with `SOFT_SAVE_CONTRACT` unless `ContinueOlderContract` is given. Since J24d (piles of convex polyhedra and cylinders fall asleep) a world with a cylinder writes that contract too, and saves of the earlier contracts of such worlds stop the same way. A world with a static mesh (J24d) writes `PHYSOFT4` (the `PHYSOFT3` layout and then a table of the meshes, each with its shape's input), under the same contract. `SoftWorld.Load(bytes)` reads all four
 and continues bit for bit. Saves of the current solver (`PHYDYN01`) stop with `SOFT_SAVE_OLD_SOLVER`;
 other rejections: `SOFT_SAVE_MAGIC`, `SOFT_SAVE_CONTRACT`, `SOFT_SAVE_TRUNCATED`, `SOFT_SAVE_INVALID`.
 
@@ -103,7 +103,7 @@ other rejections: `SOFT_SAVE_MAGIC`, `SOFT_SAVE_CONTRACT`, `SOFT_SAVE_TRUNCATED`
 | --- | --- | --- |
 | Numbers | float32, same bits across machines, runtimes and SIMD paths | Q32.32 integers |
 | Contacts | multi-point manifolds (up to 4) kept between ticks, soft step | deepest point per pair, rebuilt within the tick |
-| Shapes | box, sphere, cylinder (J24b: a prism of 3..32 sides along local Y), convex polyhedron (J24c: 4..64 vertices), static box, static plane | the shapes, controllers and other features of the `physics-*` templates |
+| Shapes | box, sphere, cylinder (J24b: a prism of 3..32 sides along local Y), convex polyhedron (J24c: 4..64 vertices), static box, static plane, static triangle mesh and height field (J24d) | the shapes, controllers and other features of the `physics-*` templates |
 | Sleep | islands sleep after 0.5 s below 0.01 m/s | — |
 | Save | `PHYSOFT1` | `PHYDYN01` (each rejects the other) |
 | Speed (measured) | 3,000 boxes on a floor: about 14 ms per tick (NativeAOT, one thread) | the same scene: about 1.2 s per tick |
@@ -135,7 +135,21 @@ inertia tensor of the uniform solid. `SoftBodyDefinition.ConvexHull(id, shape, m
 centre of mass (`shape.CenterOfMass` in the input frame), the rotation that of the input frame. One shape may serve any
 number of bodies. Pairs with every shape; rays hit them.
 
-Not supported: joints, capsules, concave meshes, CCD, controllers, several threads; through `SoftRigidSession` also cylinders, kinematic
+Static triangle meshes and height fields (J24d): `SoftMeshShape.CreateTrimesh(vertices, indices)` and
+`SoftMeshShape.CreateHeightfield(heights, sizeX, sizeY, elementSize)` (point (x, y) at (x·size, y·size, heights[x·sizeY + y])
+in the mesh frame, the surface facing +z; each cell split into (x,y)(x+1,y)(x,y+1) and (x+1,y+1)(x,y+1)(x+1,y)), placed with
+`new SoftMesh(id, shape, position, rotation, material)` and `world.AddMesh` / `RemoveMesh` (static only: move one by
+removing it and adding it again). They stop with `SOFT_MESH_VERTEX_COUNT` (3..262,144 vertices; 2..4,096 points per side),
+`SOFT_MESH_TRIANGLE_COUNT` (1..262,144 triangles per mesh, 1,048,576 per world), `SOFT_MESH_COUNT` (1,024 meshes),
+`SOFT_MESH_INDEX`, `SOFT_MESH_DEGENERATE`, `SOFT_SHAPE_RANGE` (±100,000 m, element size 0.005..100 m) or
+`SOFT_INPUT_NOT_FINITE`; a world with a mesh has no body or plane id from 0xF0000000 up (`SOFT_BODY_ID_RESERVED`). The
+largest mesh takes about 0.12 s and 50–75 MB to build and 0.26 s to add. A triangle of a triangle mesh is a 0.1 m slab on
+the side away from the body (both sides hit); a height field's triangle is a column down to 1 m below its lowest point.
+Every shape pairs with them; a body sliding over a flat or concave join of two triangles does not catch on it (only
+convex and outer edges push along the edge). `CopyTouchingPairs` gives one pair per mesh; a ray hits each mesh once
+(the nearest triangle; a height field from above only).
+
+Not supported: joints, capsules, dynamic meshes, CCD, controllers, several threads; through `SoftRigidSession` also cylinders, kinematic
 bodies, triggers and collision filters. A shape other than box or sphere stops with `SOFT_SOLVER_UNSUPPORTED_SHAPE`; through
 `SoftRigidSession` each stops with its own `SOFT_SOLVER_UNSUPPORTED_<feature>` code (below).
 

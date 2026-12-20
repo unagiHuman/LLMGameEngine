@@ -80,8 +80,8 @@ public sealed partial class SoftWorld
             if (c.PointCount[k] == 0 || (k < solved && slotOf[k] >= 0 && solveManifolds[slotOf[k]].Count > 0)) continue;
             ulong key = c.Keys[k];
             uint high = (uint)(key >> 32), low = (uint)key;
-            int plane = PlaneIndex(high);
-            int ib = Find(low), ia = plane >= 0 ? n : Find(high);
+            int plane = PairPlane(high);   // J24d: a mesh triangle too
+            int ib = Find(low), ia = plane != -1 ? n : Find(high);
             if (ia < 0 || ib < 0) continue;
             bool frozenA = ia == n || b.Static[ia] != 0 || b.Asleep[ia] != 0, frozenB = b.Static[ib] != 0 || b.Asleep[ib] != 0;
             if (!frozenA || !frozenB) continue;

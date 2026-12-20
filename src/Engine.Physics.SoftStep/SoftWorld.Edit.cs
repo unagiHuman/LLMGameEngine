@@ -92,6 +92,19 @@ public sealed partial class SoftWorld
     /// </summary>
     public void SetCollision(uint id, uint group, uint mask, bool sensor)
     {
+        int mi = MeshIndex(id);
+        if (mi >= 0)
+        {
+            // J24d: a mesh (never a sensor)
+            SoftMesh old = meshes[mi].Mesh;
+            if (sensor) throw new SoftPhysicsException("SOFT_MESH_SENSOR", $"mesh {id}: a mesh is not a sensor.");
+            if (old.FilterGroup == group && old.FilterMask == mask) return;
+            var all = (SoftMeshInstance[])meshes.Clone();   // a new array: Fork shares the old one
+            all[mi] = meshes[mi].With(old with { FilterGroup = group, FilterMask = mask });
+            meshes = all;
+            if (settings.SleepEnabled) WakeOverlapping(all[mi].Lo, all[mi].Hi, -1);
+            return;
+        }
         int p = PlaneIndex(id);
         if (p >= 0)
         {
@@ -121,6 +134,8 @@ public sealed partial class SoftWorld
     /// <summary>J24b: the collision filter and sensor flag of a body or plane.</summary>
     public (uint Group, uint Mask, bool Sensor) GetCollision(uint id)
     {
+        int mi = MeshIndex(id);
+        if (mi >= 0) return (meshes[mi].Mesh.FilterGroup, meshes[mi].Mesh.FilterMask, false);
         int p = PlaneIndex(id);
         if (p >= 0) return (planes[p].FilterGroup, planes[p].FilterMask, planes[p].IsSensor);
         int i = Find(id);
@@ -165,6 +180,7 @@ public sealed partial class SoftWorld
     {
         if (plane.Id == 0) throw new SoftPhysicsException("SOFT_BODY_ID_ZERO", "body id 0 is reserved.");
         if (Find(plane.Id) >= 0 || PlaneIndex(plane.Id) >= 0) throw new SoftPhysicsException("SOFT_BODY_DUPLICATE", $"plane id {plane.Id} already exists.");
+        CheckNotMeshId(plane.Id, "plane");   // J24d
         if (!plane.Normal.IsFinite() || !SoftMath.IsFinite(plane.Offset))
             throw new SoftPhysicsException("SOFT_INPUT_NOT_FINITE", $"plane {plane.Id} has a non-finite normal or offset.");
         float l2 = plane.Normal.LengthSquared();
@@ -235,7 +251,7 @@ public sealed partial class SoftWorld
     public int CopyTouchingPairs(Span<SoftTouchingPair> pairs)
     {
         var c = contacts;
-        int count = 0;
+        int count = 0, meshStart = -1;
         // Solved manifolds name their pair; mark them in the pass over the pairs through a cursor (both are in key order).
         var f = bodies.F;
         for (int k = 0; k < c.Count; k++)
@@ -258,9 +274,12 @@ public sealed partial class SoftWorld
                 SoftVector3 ca = m.A < bodies.Count ? new(f[SoftBodyColumns.Px][m.A], f[SoftBodyColumns.Py][m.A], f[SoftBodyColumns.Pz][m.A]) : default;
                 point = ca + new SoftVector3(sp.RAx, sp.RAy, sp.RAz);
             }
+            if (meshStart < 0 && (uint)(c.Keys[k] >> 32) >= MeshTriangleIds && meshes.Length > 0) meshStart = count;
             if (count < pairs.Length) pairs[count] = new(c.Keys[k], n, point, pc);
             count++;
         }
+        // J24d: the pairs of mesh triangles become pairs of their mesh (when the span holds them all; else the raw count asks for more).
+        if (meshStart >= 0 && count <= pairs.Length) count = CollapseMeshPairs(pairs, meshStart, count);
         return count;
     }
 
@@ -284,6 +303,7 @@ public sealed partial class SoftWorld
             if (count < hits.Length) hits[count] = new(p.Id, t, p.Normal, true);
             count++;
         }
+        if (meshes.Length > 0) count = RaycastMeshes(from, to, hits, count);   // J24d
         var b = bodies;
         var f = b.F;
         for (int i = 0; i < b.Count; i++)
