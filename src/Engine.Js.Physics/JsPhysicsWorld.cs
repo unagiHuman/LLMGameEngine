@@ -125,8 +125,8 @@ internal sealed class JsPhysicsWorld
     /// <summary>
     /// Adds a body or plane from io: [0] shape (0 box, 1 sphere, 2 plane), [1] 0 dynamic, 1 static, 2 kinematic, [2] fixed rotation, [3..5] half
     /// extents (sphere: radius in [3]), [6] mass, [7] material class, [8..10] position, [11..14] quaternion,
-    /// [15..17] velocity, [18..20] angular velocity, [21] linear and [22] angular velocity factor per tick (damping).
-    /// Returns the slot.
+    /// [15..17] velocity, [18..20] angular velocity, [21] linear and [22] angular velocity factor per tick (damping),
+    /// [23] collision filter group and [24] mask (int32 values), [25] 1 for a sensor (no response). Returns the slot.
     /// </summary>
     public int Add()
     {
@@ -138,19 +138,22 @@ internal sealed class JsPhysicsWorld
         SoftVector3 p = V(io, 8);
         SoftQuaternion q = Q(io, 11);
         byte material = (byte)io[7];
+        uint group = (uint)(int)io[23], mask = (uint)(int)io[24];
+        bool sensor = io[25] != 0;
         try
         {
             if (shape == 2)
             {
                 SoftVector3 n = q.Normalize().Rotate(new(0f, 0f, 1f)).NormalizeOr(SoftVector3.UnitY);
-                world.AddPlane(new SoftPlane(id, n, SoftVector3.Dot(n, p), SoftMaterial.Default) { MaterialClass = material });
+                world.AddPlane(new SoftPlane(id, n, SoftVector3.Dot(n, p), SoftMaterial.Default)
+                { MaterialClass = material, FilterGroup = group, FilterMask = mask, IsSensor = sensor });
                 slotKind[slot] = 3;
             }
             else
             {
                 var d = new SoftBodyDefinition(id, shape == 1 ? SoftShapeKind.Sphere : SoftShapeKind.Box,
                     shape == 1 ? new((float)io[3], 0f, 0f) : V(io, 3), isStatic || kinematic ? 0f : (float)io[6], SoftMaterial.Default, isStatic)
-                { FixedRotation = io[2] != 0, MaterialClass = material, IsKinematic = kinematic };
+                { FixedRotation = io[2] != 0, MaterialClass = material, IsKinematic = kinematic, FilterGroup = group, FilterMask = mask, IsSensor = sensor };
                 world.AddBody(d, new SoftBodyState(p, q, isStatic ? default : V(io, 15), isStatic ? default : V(io, 18)));
                 definitions[slot] = d;
                 slotKind[slot] = isStatic ? (byte)2 : kinematic ? (byte)4 : (byte)1;
@@ -292,6 +295,11 @@ internal sealed class JsPhysicsWorld
                         WriteSlot(slot, pose.Position, pose.Rotation, default, default, false);
                         break;
                     }
+                case 8:
+                    // collision filter group, mask (int32 values) and sensor flag
+                    world.SetCollision(id, (uint)(int)a[o + 2], (uint)(int)a[o + 3], a[o + 4] != 0);
+                    if (slotKind[slot] != 3) definitions[slot] = definitions[slot] with { FilterGroup = (uint)(int)a[o + 2], FilterMask = (uint)(int)a[o + 3], IsSensor = a[o + 4] != 0 };
+                    break;
                 default: throw new InvalidOperationException("JS_PHYSICS_COMMAND: op " + op);
             }
         }

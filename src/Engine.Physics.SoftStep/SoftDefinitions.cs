@@ -47,6 +47,18 @@ public readonly record struct SoftBodyDefinition(
     /// kinematic body at rest is treated as static for that tick. <see cref="Mass"/> is ignored; not with IsStatic.</summary>
     public bool IsKinematic { get; init; }
 
+    /// <summary>J24b: collision filter. Two bodies (or a body and a plane) make contacts only when
+    /// (groupA &amp; maskB) != 0 and (groupB &amp; maskA) != 0; other pairs are left out in the broad phase. Default group 1,
+    /// mask all bits (every pair collides). Saved (PHYSOFT2).</summary>
+    public uint FilterGroup { get; init; } = 1u;
+    /// <summary>J24b: see <see cref="FilterGroup"/>.</summary>
+    public uint FilterMask { get; init; } = uint.MaxValue;
+
+    /// <summary>J24b: a sensor (trigger): its pairs are found and touch when the shapes overlap at the start of a tick
+    /// (<see cref="SoftWorld.CopyTouchingPairs"/>), but they are never solved (no push, friction or restitution) and join no
+    /// island; an overlap wakes a sleeping body as a contact does. Saved (PHYSOFT2).</summary>
+    public bool IsSensor { get; init; }
+
     /// <summary>Dynamic box.</summary>
     public static SoftBodyDefinition Box(uint id, SoftVector3 halfExtents, float mass, SoftMaterial material) =>
         new(id, SoftShapeKind.Box, halfExtents, mass, material);
@@ -74,6 +86,13 @@ public readonly record struct SoftPlane(uint Id, SoftVector3 Normal, float Offse
 {
     /// <summary>J24: the plane's material class for the pair table (see <see cref="SoftBodyDefinition.MaterialClass"/>).</summary>
     public byte MaterialClass { get; init; }
+
+    /// <summary>J24b: collision filter of the plane (see <see cref="SoftBodyDefinition.FilterGroup"/>).</summary>
+    public uint FilterGroup { get; init; } = 1u;
+    /// <summary>J24b: see <see cref="SoftBodyDefinition.FilterGroup"/>.</summary>
+    public uint FilterMask { get; init; } = uint.MaxValue;
+    /// <summary>J24b: a sensor plane (see <see cref="SoftBodyDefinition.IsSensor"/>).</summary>
+    public bool IsSensor { get; init; }
 }
 
 /// <summary>Pose of a body after the last accepted tick.</summary>

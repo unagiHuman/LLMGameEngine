@@ -824,17 +824,21 @@ export class World extends EventTarget {
   }
   _classOf(b) { const m = (b.shapes[0] && b.shapes[0].material) || b.material; return this._classes.get(m) ?? 0; }
 
+  // A trigger: isTrigger, or no collision response on the body or its shape (SoftStep sensors: overlaps give events, never
+  // forces). The collision filter is the body's (group, mask as int32); a shape's own filter stops (one shape per body).
+  _sensor(b) { const s = b.shapes[0]; return b.isTrigger || !b.collisionResponse || (s !== undefined && s.collisionResponse === false); }
+  _shapeFilter(s) {
+    if (s && ((s.collisionFilterGroup | 0) !== 1 || (s.collisionFilterMask | 0) !== -1))
+      unsupported('SHAPE_COLLISION_FILTER', `shape.collisionFilterGroup/Mask (${s.collisionFilterGroup}/${s.collisionFilterMask}): set the filter on the Body (SoftStep bodies have one shape and one filter)`);
+  }
   _check(b) {
-    if (b.isTrigger) unsupported('TRIGGER', 'isTrigger: SoftStep has no trigger bodies');
-    if (!b.collisionResponse) unsupported('COLLISION_RESPONSE', 'collisionResponse = false: SoftStep bodies always respond');
-    if (b.collisionFilterGroup !== 1 || b.collisionFilterMask !== -1)
-      unsupported('COLLISION_FILTER', `collisionFilterGroup/Mask (${b.collisionFilterGroup}/${b.collisionFilterMask}): SoftStep has no collision filters (rays take filters)`);
     if (b.linearFactor.x !== 1 || b.linearFactor.y !== 1 || b.linearFactor.z !== 1) unsupported('LINEAR_FACTOR', 'linearFactor other than (1, 1, 1)');
     const af = b.angularFactor;
     if (!((af.x === 1 && af.y === 1 && af.z === 1) || (af.x === 0 && af.y === 0 && af.z === 0))) unsupported('ANGULAR_FACTOR', 'angularFactor other than (1, 1, 1) or (0, 0, 0) (= fixedRotation)');
     if (b.shapes.length === 0) unsupported('NO_SHAPE', 'a body without a shape (add a Box, Sphere or Plane)');
     const s = b.shapes[0];
     if (s instanceof Plane && b.type !== Body.STATIC) unsupported('DYNAMIC_PLANE', 'a Plane on a body with mass (SoftStep planes are static)');
+    this._shapeFilter(s);
   }
 
   // Adds a body to the native world (io: see JsPhysicsWorld.Add).
@@ -854,10 +858,12 @@ export class World extends EventTarget {
     io[18] = b.angularVelocity.x; io[19] = b.angularVelocity.y; io[20] = b.angularVelocity.z;
     const f = this._factors(b);
     io[21] = f[0]; io[22] = f[1];
+    const fg = b.collisionFilterGroup | 0, fm = b.collisionFilterMask | 0, sensor = this._sensor(b);
+    io[23] = fg; io[24] = fm; io[25] = sensor ? 1 : 0;
     const slot = this._n.add();
     b._slot = slot; this._slots[slot] = b;
     b._sent = {type: b.type, mass: b.mass, fixed: io[2], shape: s, hx: io[3], hy: io[4], hz: io[5], ld: b.linearDamping, ad: b.angularDamping,
-      material: b.material, shapeMaterial: s.material, box: s instanceof Box, plane: s instanceof Plane};
+      material: b.material, shapeMaterial: s.material, box: s instanceof Box, plane: s instanceof Plane, fg, fm, sensor};
     this._read(b, this._buffers().state, slot * STRIDE);
     if (b.type !== Body.STATIC || s instanceof Plane) b.previousPosition.copy(b.position);
   }
@@ -902,6 +908,14 @@ export class World extends EventTarget {
       }
       if (b.type !== sent.type || b.mass !== sent.mass || s0 !== sent.shape
         || (sent.box ? s0.halfExtents.x !== sent.hx || s0.halfExtents.y !== sent.hy || s0.halfExtents.z !== sent.hz : s0.radius !== undefined && s0.radius !== sent.hx)) { this._reAdd(b); continue; }
+      // collision filter and trigger flags: next tick (a plane is added again)
+      const fg = b.collisionFilterGroup | 0, fm = b.collisionFilterMask | 0, sensor = b.isTrigger || !b.collisionResponse || s0.collisionResponse === false;
+      if (fg !== sent.fg || fm !== sent.fm || sensor !== sent.sensor) {
+        if (sent.plane) { this._reAdd(b); continue; }
+        sent.fg = fg; sent.fm = fm; sent.sensor = sensor;
+        this._command(8, b._slot, fg, fm, sensor ? 1 : 0);
+      }
+      if (s0.collisionFilterGroup !== 1 || s0.collisionFilterMask !== -1) this._shapeFilter(s0);
       const o = b._slot * STRIDE, p = b.position, q = b.quaternion;
       const moved = p.x !== st[o] || p.y !== st[o + 1] || p.z !== st[o + 2] || q.x !== st[o + 3] || q.y !== st[o + 4] || q.z !== st[o + 5] || q.w !== st[o + 6];
       if (b.type === Body.STATIC) {
@@ -1024,7 +1038,7 @@ export class World extends EventTarget {
     for (let i = 0; i < n; i++) {
       const b = this._slots[io[i * 5]];
       if (!b) continue;
-      if (ray.checkCollisionResponse && !b.collisionResponse) continue;
+      if (ray.checkCollisionResponse && (!b.collisionResponse || b.shapes[0].collisionResponse === false)) continue;
       if ((ray.collisionFilterGroup & b.collisionFilterMask) === 0 || (b.collisionFilterGroup & ray.collisionFilterMask) === 0) continue;
       const f = io[i * 5 + 1];
       const point = new Vec3(from.x + (to.x - from.x) * f, from.y + (to.y - from.y) * f, from.z + (to.z - from.z) * f);

@@ -174,6 +174,7 @@ public sealed partial class SoftWorld
         b.Static[i] = definition.IsStatic ? (byte)1 : definition.IsKinematic ? (byte)2 : (byte)0;   // 2: kinematic
         b.Asleep[i] = 0; b.Quiet[i] = 0; b.Island[i] = 0;
         b.Material[i] = definition.MaterialClass;
+        b.Group[i] = definition.FilterGroup; b.Mask[i] = definition.FilterMask; b.Sensor[i] = definition.IsSensor ? (byte)1 : (byte)0;
         var f = b.F;
         f[SoftBodyColumns.HalfX][i] = h.X; f[SoftBodyColumns.HalfY][i] = h.Y; f[SoftBodyColumns.HalfZ][i] = h.Z;
         bool solid = definition.IsStatic || definition.IsKinematic;

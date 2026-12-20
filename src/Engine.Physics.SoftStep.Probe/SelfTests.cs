@@ -32,6 +32,7 @@ internal static class SelfTests
         AllOrNothing();
         SaveLoad();
         SimdScalar();
+        FiltersSensors();
         Check("example", Example.Run() == 0);
         string fingerprint = NumericFingerprint();
         Results.Add("numericFingerprint " + fingerprint);
@@ -185,6 +186,54 @@ internal static class SelfTests
     }
 
     private const int SoftBodyColumnsPx = 10;
+
+    // J24b: collision filters, sensors, PHYSOFT2 saves.
+    private static void FiltersSensors()
+    {
+        var m = SoftMaterial.Default;
+        SoftWorld Make()
+        {
+            var w = Small();
+            w.AddBody(SoftBodyDefinition.Box(10, new(0.5f, 0.5f, 0.5f), 1f, m) with { FilterGroup = 2, FilterMask = 1 }, SoftBodyState.At(new(0f, 0.5f, 0f)));
+            w.AddBody(SoftBodyDefinition.Box(11, new(0.5f, 0.5f, 0.5f), 1f, m) with { FilterGroup = 2, FilterMask = 1 }, SoftBodyState.At(new(0f, 2.5f, 0f)));
+            w.AddBody(SoftBodyDefinition.StaticBox(12, new(1f, 1f, 1f), m) with { IsSensor = true }, SoftBodyState.At(new(4f, 2f, 0f)));
+            w.AddBody(SoftBodyDefinition.Sphere(13, 0.5f, 1f, m), SoftBodyState.At(new(4f, 5f, 0f)));
+            w.AddBody(SoftBodyDefinition.Sphere(14, 0.5f, 1f, m), SoftBodyState.At(new(8f, 5f, 0f)));
+            return w;
+        }
+        var a = Make();
+        Span<SoftTouchingPair> pairs = stackalloc SoftTouchingPair[16];
+        int sensorTicks = 0;
+        bool sameFall = true;
+        for (int t = 1; t <= 120; t++)
+        {
+            a.Step();
+            int n = a.CopyTouchingPairs(pairs);
+            for (int i = 0; i < n; i++)
+                if (pairs[i].IdA == 12 || pairs[i].IdB == 12) sensorTicks++;
+            sameFall &= a.GetPose(13).Position.Y == a.GetPose(14).Position.Y;   // through the sensor as without it
+        }
+        Check("filter-pass-through", SoftMath.Abs(a.GetPose(11).Position.Y - 0.5f) < 0.02f && SoftMath.Abs(a.GetPose(10).Position.Y - 0.5f) < 0.02f,
+            $"y10={a.GetPose(10).Position.Y.ToString("R", C)} y11={a.GetPose(11).Position.Y.ToString("R", C)}");
+        Check("sensor-no-push", sameFall && SoftMath.Abs(a.GetPose(13).Position.Y - 0.5f) < 0.02f, $"y13={a.GetPose(13).Position.Y.ToString("R", C)}");
+        Check("sensor-touching", sensorTicks > 5, $"ticks={sensorTicks}");
+        // PHYSOFT2: a save mid-fall continues with the same bytes; a world without filters still writes PHYSOFT1
+        var b = Make();
+        for (int t = 1; t <= 30; t++) b.Step();
+        byte[] save = b.Save();
+        var c = SoftWorld.Load(save);
+        bool same = c.Save().AsSpan().SequenceEqual(save);
+        for (int t = 31; t <= 90; t++) { b.Step(); c.Step(); same &= b.Save().AsSpan().SequenceEqual(c.Save()); }
+        Check("save-v2", save.AsSpan(0, 8).SequenceEqual(SoftSave.MagicFilters) && same);
+        var plain = Small();
+        plain.AddBody(SoftBodyDefinition.Box(10, new(0.5f, 0.5f, 0.5f), 1f, m), SoftBodyState.At(new(0f, 0.5f, 0f)));
+        Check("save-v1-without-filters", plain.Save().AsSpan(0, 8).SequenceEqual(SoftSave.Magic));
+        // a filter change takes effect from the next tick and wakes the body
+        var d = Make();
+        d.SetCollision(1, 1u, 1u, false);   // the plane: group 1, mask 1 (no longer meets group 2)
+        for (int t = 1; t <= 30; t++) d.Step();
+        Check("plane-filter-change", d.GetPose(10).Position.Y < 0f && d.GetCollision(1) == (1u, 1u, false), $"y10={d.GetPose(10).Position.Y.ToString("R", C)}");
+    }
 
     private static void SimdScalar()
     {

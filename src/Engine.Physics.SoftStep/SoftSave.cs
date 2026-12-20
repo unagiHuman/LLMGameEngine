@@ -5,7 +5,8 @@ using System.Text;
 namespace Engine.Physics.SoftStep;
 
 /// <summary>
-/// Save format of the SoftStep world: magic "PHYSOFT1", SHA-256 of the contract id, then
+/// Save format of the SoftStep world: magic "PHYSOFT1" (or "PHYSOFT2", J24b: a world with collision filters or sensors;
+/// the plane and body records then end with the filter group, mask and sensor flag), SHA-256 of the contract id, then
 /// every value that changes the next tick (settings, tick, planes, bodies with pending
 /// forces, persistent broad-phase boxes and sleep state, pairs with remembered impulses). Floats are
 /// stored as their bits (little endian). The broad-phase order and the id lookup are
@@ -17,6 +18,9 @@ public static class SoftSave
     public const string ContractId = "engine.physics.softstep/v1 s4 float32 2026-12-19";
     /// <summary>First eight bytes of a SoftStep save.</summary>
     public static ReadOnlySpan<byte> Magic => "PHYSOFT1"u8;
+    /// <summary>J24b: first eight bytes of a save of a world with collision filters or sensors (written only then, so a
+    /// world without them keeps the PHYSOFT1 bytes that older builds read).</summary>
+    public static ReadOnlySpan<byte> MagicFilters => "PHYSOFT2"u8;
     /// <summary>First eight bytes of a RigidDynamicsWorld save (rejected with SOFT_SAVE_OLD_SOLVER).</summary>
     public static ReadOnlySpan<byte> OldSolverMagic => "PHYDYN01"u8;
 
@@ -34,10 +38,12 @@ public sealed partial class SoftWorld
         var b = bodies;
         var c = contacts;
         int points = c.TotalPoints();
-        int size = 8 + 32 + 16 * 4 + 9 + 8 + 4 + planes.Length * 32 + 4 + b.Count * BodyRecordBytes
+        bool v2 = UsesFilters();
+        int extra = v2 ? FilterRecordBytes : 0;
+        int size = 8 + 32 + 16 * 4 + 9 + 8 + 4 + planes.Length * (32 + extra) + 4 + b.Count * (BodyRecordBytes + extra)
             + 4 + c.Count * 10 + points * 45;
         var w = new Writer(new byte[size]);
-        w.Bytes(SoftSave.Magic);
+        w.Bytes(v2 ? SoftSave.MagicFilters : SoftSave.Magic);
         w.Bytes(SoftSave.ContractFingerprint());
         var s = settings;
         w.F(s.Gravity.X); w.F(s.Gravity.Y); w.F(s.Gravity.Z);
@@ -51,6 +57,7 @@ public sealed partial class SoftWorld
         foreach (var p in planes)
         {
             w.U(p.Id); w.F(p.Normal.X); w.F(p.Normal.Y); w.F(p.Normal.Z); w.F(p.Offset); w.F(p.Material.Friction); w.F(p.Material.Restitution); w.F(p.Material.RollingResistance);
+            if (v2) { w.U(p.FilterGroup); w.U(p.FilterMask); w.B(p.IsSensor ? (byte)1 : (byte)0); }
         }
         w.I(b.Count);
         for (int i = 0; i < b.Count; i++)
@@ -58,6 +65,7 @@ public sealed partial class SoftWorld
             w.U(b.Id[i]); w.B(b.Kind[i]); w.B(b.Static[i]);
             for (int col = 0; col < SoftBodyColumns.FloatColumns; col++) w.F(b.F[col][i]);
             w.B(b.Asleep[i]); w.I(b.Quiet[i]); w.U(b.Island[i]);
+            if (v2) { w.U(b.Group[i]); w.U(b.Mask[i]); w.B(b.Sensor[i]); }
         }
         w.I(c.Count);
         for (int k = 0; k < c.Count; k++)
@@ -86,8 +94,10 @@ public sealed partial class SoftWorld
     {
         if (data.Length >= 8 && data[..8].SequenceEqual(SoftSave.OldSolverMagic))
             throw new SoftPhysicsException("SOFT_SAVE_OLD_SOLVER", "this is a RigidDynamicsWorld save (PHYDYN01); load it with RigidDynamicsWorld. SoftStep reads only PHYSOFT1.");
-        if (data.Length < 8 || !data[..8].SequenceEqual(SoftSave.Magic))
-            throw new SoftPhysicsException("SOFT_SAVE_MAGIC", "not a SoftStep save (expected PHYSOFT1).");
+        bool v2 = data.Length >= 8 && data[..8].SequenceEqual(SoftSave.MagicFilters);
+        if (data.Length < 8 || (!v2 && !data[..8].SequenceEqual(SoftSave.Magic)))
+            throw new SoftPhysicsException("SOFT_SAVE_MAGIC", "not a SoftStep save (expected PHYSOFT1 or PHYSOFT2).");
+        int extra = v2 ? FilterRecordBytes : 0;
         var r = new Reader(data);
         r.Skip(8);
         if (!r.Bytes(32).SequenceEqual(SoftSave.ContractFingerprint()))
@@ -113,17 +123,20 @@ public sealed partial class SoftWorld
             SleepTime = r.F(),
         };
         long tick = r.L();
-        int planeCount = r.Count(32);
+        int planeCount = r.Count(32 + extra);
         var planes = new SoftPlane[planeCount];
         for (int i = 0; i < planeCount; i++)
+        {
             planes[i] = new(r.U(), new(r.F(), r.F(), r.F()), r.F(), new(r.F(), r.F(), r.F()));
+            if (v2) planes[i] = planes[i] with { FilterGroup = r.U(), FilterMask = r.U(), IsSensor = SensorFlag(r.B()) };
+        }
         SoftWorld world;
         try { world = new SoftWorld(settings, planes); }
         catch (SoftPhysicsException e) { throw new SoftPhysicsException("SOFT_SAVE_INVALID", e.Message); }
         // The constructor normalises plane normals; restore the saved bits exactly.
         world.planes = planes;
         world.tick = tick;
-        int count = r.Count(BodyRecordBytes);
+        int count = r.Count(BodyRecordBytes + extra);
         var b = world.bodies;
         b.Reserve(count);
         b.Count = count;
@@ -134,6 +147,8 @@ public sealed partial class SoftWorld
             b.Static[i] = r.B();
             for (int col = 0; col < SoftBodyColumns.FloatColumns; col++) b.F[col][i] = r.F();
             b.Asleep[i] = r.B(); b.Quiet[i] = r.I(); b.Island[i] = r.U();
+            if (v2) { b.Group[i] = r.U(); b.Mask[i] = r.U(); b.Sensor[i] = SensorFlag(r.B()) ? (byte)1 : (byte)0; }
+            else { b.Group[i] = 1u; b.Mask[i] = uint.MaxValue; b.Sensor[i] = 0; }
             if (b.Asleep[i] > 1 || b.Quiet[i] < 0 || (b.Asleep[i] != 0) != (b.Island[i] != 0) || (b.Static[i] != 0 && b.Asleep[i] != 0)
                 || (b.Asleep[i] != 0 && !settings.SleepEnabled))
                 throw new SoftPhysicsException("SOFT_SAVE_INVALID", $"body record {i} has an invalid sleep state.");
@@ -175,7 +190,7 @@ public sealed partial class SoftWorld
                 sp.NormalImpulse = r.F();
                 sp.FrictionImpulse = new(r.F(), r.F(), r.F());
                 sp.HasAnchor = r.B();
-                if (sp.HasAnchor > 1) throw new SoftPhysicsException("SOFT_SAVE_INVALID", "a friction anchor flag is not 0 or 1.");
+                if (sp.HasAnchor > (v2 ? 2 : 1)) throw new SoftPhysicsException("SOFT_SAVE_INVALID", "a friction anchor flag is out of range.");
                 sp.AnchorA = new(r.F(), r.F(), r.F());
                 sp.AnchorB = new(r.F(), r.F(), r.F());
             }
@@ -185,6 +200,21 @@ public sealed partial class SoftWorld
     }
 
     private const int BodyRecordBytes = 4 + 2 + SoftBodyColumns.FloatColumns * 4 + 1 + 4 + 4;
+    private const int FilterRecordBytes = 4 + 4 + 1;
+
+    private static bool SensorFlag(byte v) =>
+        v <= 1 ? v == 1 : throw new SoftPhysicsException("SOFT_SAVE_INVALID", "a sensor flag is not 0 or 1.");
+
+    // J24b: a filter, a sensor, or a sensor's remembered overlap point anywhere (the save is then PHYSOFT2).
+    private bool UsesFilters()
+    {
+        foreach (var p in planes) if (p.FilterGroup != 1u || p.FilterMask != uint.MaxValue || p.IsSensor) return true;
+        var b = bodies;
+        for (int i = 0; i < b.Count; i++) if (b.Group[i] != 1u || b.Mask[i] != uint.MaxValue || b.Sensor[i] != 0) return true;
+        var c = contacts;
+        for (int k = 0; k < c.Count; k++) if (c.PointCount[k] > 0 && c.Points[k * 4].HasAnchor == 2) return true;
+        return false;
+    }
 
     private static bool SleepFlag(byte v) =>
         v <= 1 ? v == 1 : throw new SoftPhysicsException("SOFT_SAVE_INVALID", "the sleep flag is not 0 or 1.");

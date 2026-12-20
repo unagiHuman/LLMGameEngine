@@ -86,7 +86,9 @@ as without islands.
 `world.Save()` writes magic `PHYSOFT1`, the SHA-256 of the contract `engine.physics.softstep/v1 s3 float32 2026-12-19`,
 all settings, the tick, planes, bodies (with pending forces and sleep state) and the remembered contacts, floats bit
 for bit. Saves of the previous contract (s2) stop with `SOFT_SAVE_CONTRACT`.
-`SoftWorld.Load(bytes)` continues bit for bit. Saves of the current solver (`PHYDYN01`) stop with `SOFT_SAVE_OLD_SOLVER`;
+A world that uses collision filters or sensors (below) writes `PHYSOFT2` instead (the plane and body records end with the
+filter group, mask and sensor flag); every other world keeps the `PHYSOFT1` bytes. `SoftWorld.Load(bytes)` reads both
+and continues bit for bit. Saves of the current solver (`PHYDYN01`) stop with `SOFT_SAVE_OLD_SOLVER`;
 other rejections: `SOFT_SAVE_MAGIC`, `SOFT_SAVE_CONTRACT`, `SOFT_SAVE_TRUNCATED`, `SOFT_SAVE_INVALID`.
 
 ## SoftStep or the current solver
@@ -104,8 +106,13 @@ Use SoftStep for many falling or stacked boxes and spheres where the current sol
 the game needs float32 cross-machine determinism. Keep the current solver for character controllers, ragdolls, the
 existing templates and their saves.
 
-Not supported: joints, capsules, convex hulls, meshes, CCD, kinematic bodies, triggers and collision filters,
-controllers, several threads. A shape other than box or sphere stops with `SOFT_SOLVER_UNSUPPORTED_SHAPE`; through
+Collision filters and sensors (J24b, the SoftWorld entry): `SoftBodyDefinition.FilterGroup` / `FilterMask` (default 1 /
+all bits; a pair collides when `(groupA & maskB) != 0 && (groupB & maskA) != 0`, tested in the broad phase) and `IsSensor`
+(the pair touches while the shapes overlap — `CopyTouchingPairs` — but is never solved and joins no island), the same on
+`SoftPlane`, and `SetCollision(id, group, mask, sensor)` between ticks.
+
+Not supported: joints, capsules, convex hulls, meshes, CCD, controllers, several threads; through `SoftRigidSession` also kinematic
+bodies, triggers and collision filters. A shape other than box or sphere stops with `SOFT_SOLVER_UNSUPPORTED_SHAPE`; through
 `SoftRigidSession` each stops with its own `SOFT_SOLVER_UNSUPPORTED_<feature>` code (below).
 
 ## SoftRigidSession: SoftStep behind the ECS

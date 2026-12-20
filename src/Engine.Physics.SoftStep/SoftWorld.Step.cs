@@ -414,7 +414,7 @@ public sealed partial class SoftWorld
         float[] minX = f[SoftBodyColumns.FatMinX], minY = f[SoftBodyColumns.FatMinY], minZ = f[SoftBodyColumns.FatMinZ];
         float[] maxX = f[SoftBodyColumns.FatMaxX], maxY = f[SoftBodyColumns.FatMaxY], maxZ = f[SoftBodyColumns.FatMaxZ];
         byte[] frozen = scratch.Frozen, kin = scratch.Kin, asleep = b.Asleep;
-        uint[] ids = b.Id;
+        uint[] ids = b.Id, group = b.Group, mask = b.Mask;
         for (int oi = start; oi < end; oi++)
         {
             int i = order[oi];
@@ -426,6 +426,7 @@ public sealed partial class SoftWorld
                 if (minX[j] > xi) break;
                 if (si && frozen[j] != 0 && ((kin[i] & asleep[j]) | (kin[j] & asleep[i])) == 0) continue;   // static/asleep pairs: carried below (a moving kinematic body meets sleeping ones)
                 if (minY[j] > maxY[i] || minY[i] > maxY[j] || minZ[j] > maxZ[i] || minZ[i] > maxZ[j]) continue;
+                if ((group[i] & mask[j]) == 0 || (group[j] & mask[i]) == 0) continue;   // J24b: collision filter
                 int lowA = ids[i] < ids[j] ? i : j, highB = ids[i] < ids[j] ? j : i;
                 list.Add(((ulong)ids[lowA] << 32) | ids[highB], lowA, highB, -1);
             }
@@ -437,6 +438,7 @@ public sealed partial class SoftWorld
             for (int i = start; i < end; i++)
             {
                 if (frozen[i] != 0) continue;
+                if ((plane.FilterGroup & mask[i]) == 0 || (group[i] & plane.FilterMask) == 0) continue;   // J24b
                 float cx = (minX[i] + maxX[i]) * 0.5f, cy = (minY[i] + maxY[i]) * 0.5f, cz = (minZ[i] + maxZ[i]) * 0.5f;
                 float ex = (maxX[i] - minX[i]) * 0.5f, ey = (maxY[i] - minY[i]) * 0.5f, ez = (maxZ[i] - minZ[i]) * 0.5f;
                 float lowest = pn.X * cx + pn.Y * cy + pn.Z * cz - (SoftMath.Abs(pn.X) * ex + SoftMath.Abs(pn.Y) * ey + SoftMath.Abs(pn.Z) * ez);
@@ -472,7 +474,8 @@ public sealed partial class SoftWorld
             uint high = (uint)(key >> 32), low = (uint)key;
             int plane = PlaneIndex(high);
             int ib = Find(low), ia = plane >= 0 ? n : Find(high);
-            bool carried = ia >= 0 && ib >= 0 && frozen[ia] != 0 && frozen[ib] != 0 && ((kin[ia] & asleep[ib]) | (kin[ib] & asleep[ia])) == 0;
+            bool carried = ia >= 0 && ib >= 0 && frozen[ia] != 0 && frozen[ib] != 0 && ((kin[ia] & asleep[ib]) | (kin[ib] & asleep[ia])) == 0
+                && Passes(ia, ib, plane);   // J24b: a filter changed since (SetCollision wakes, so this is only a guard)
             carriedA[r] = carried ? ia : -1;
             carriedB[r] = ib;
             carriedPlane[r] = plane;
@@ -628,6 +631,11 @@ public sealed partial class SoftWorld
         }
 
         SoftManifoldOut m = default;
+        if ((b.Sensor[ia] | b.Sensor[ib]) != 0 || (plane >= 0 && planes[plane].IsSensor))
+        {
+            SensorPair(k, ia, ib, plane, ref m);
+            return;
+        }
         float margin = SoftMath.Min(settings.SpeculativeDistance + PairMotion(f, ia, ib) * dt, 1f);
         int prefer = previous >= 0 && old.PointCount[previous] > 0 ? Preferred(old.Points[previous * 4].Feature) : -1;
         int reference = Collide(ia, ib, plane, margin, ref m, prefer);
@@ -652,7 +660,7 @@ public sealed partial class SoftWorld
                 sp.NormalImpulse = op.NormalImpulse;
                 sp.TangentImpulse1 = SoftVector3.Dot(op.FrictionImpulse, t1);
                 sp.TangentImpulse2 = SoftVector3.Dot(op.FrictionImpulse, t2);
-                if (sm.Anchored != 0 && op.HasAnchor != 0)
+                if (sm.Anchored != 0 && op.HasAnchor == 1)
                 {
                     sp.FAx = op.AnchorA.X; sp.FAy = op.AnchorA.Y; sp.FAz = op.AnchorA.Z;
                     sp.FBx = op.AnchorB.X; sp.FBy = op.AnchorB.Y; sp.FBz = op.AnchorB.Z;
@@ -662,6 +670,47 @@ public sealed partial class SoftWorld
             }
         }
         AddStat(w, StatWarm, warm);
+    }
+
+    // J24b: a pair with a sensor (a body or plane without response). The overlap at the start of the tick (points with
+    // separation <= 0) is remembered as stored points for the touching pairs: HasAnchor 2, AnchorA the world point,
+    // AnchorB the normal (A to B), no impulses. The pair is never solved (no manifold points) and joins no island; an
+    // overlap wakes a sleeping side as a contact does. A pair whose sensor flag is cleared later starts from zero
+    // impulses (HasAnchor 2 is not an anchor).
+    private void SensorPair(int k, int ia, int ib, int plane, ref SoftManifoldOut m)
+    {
+        ref SoftSolverManifold sm = ref manifolds[k];
+        sm.Count = 0; pairActive[k] = 0;
+        Collide(ia, ib, plane, 0f, ref m, -1);
+        var next = nextContacts;
+        int count = 0;
+        for (int q = 0; q < m.Count; q++)
+        {
+            if (!(m.Separation[q] <= 0f)) continue;
+            ref SoftStoredPoint sp = ref next.Points[k * 4 + count];
+            sp.Feature = m.Feature[q];
+            sp.NormalImpulse = 0f;
+            sp.FrictionImpulse = default;
+            sp.HasAnchor = 2;
+            sp.AnchorA = m.Point[q];
+            sp.AnchorB = m.Normal;
+            if (++count == 4) break;
+        }
+        next.PointCount[k] = (byte)count;
+        if (count == 0) return;
+        byte[] asleep = tickBodies.Asleep;
+        if (asleep[ia] != 0) pairWake[k] |= 1;
+        if (asleep[ib] != 0) pairWake[k] |= 2;
+    }
+
+    // J24b: the collision filter of a pair (ia the world slot for a plane pair).
+    private bool Passes(int ia, int ib, int plane)
+    {
+        var b = tickBodies;
+        uint ga, ma;
+        if (plane >= 0) { ga = planes[plane].FilterGroup; ma = planes[plane].FilterMask; }
+        else { ga = b.Group[ia]; ma = b.Mask[ia]; }
+        return (ga & b.Mask[ib]) != 0 && (b.Group[ib] & ma) != 0;
     }
 
     // The wake marks of the narrow phase in pair order; true when an island woke (the narrow
@@ -835,6 +884,7 @@ public sealed partial class SoftWorld
             if (b.Asleep[ia] != 0 || b.Asleep[ib] != 0) continue;
             float sweep = PairMotion(f, ia, ib) * dt;
             if (!(sweep > limit) && limit != 0f) continue;
+            if ((b.Sensor[ia] | b.Sensor[ib]) != 0 || (plane >= 0 && planes[plane].IsSensor)) continue;   // J24b: sensors are tested once a tick
             float margin = SoftMath.Min(spec + PairMotion(f, ia, ib) * remaining, 1f);
             ref SoftSolverManifold old = ref manifolds[k];
             int kept = old.Count;
