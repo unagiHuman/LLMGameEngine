@@ -52,7 +52,7 @@ public sealed partial class SoftWorld
     /// <summary>Statistics of the last accepted tick (not saved; zero after Load).</summary>
     public SoftStepStatistics LastStatistics { get; private set; }
 
-    /// <summary>S6: the contract of the save this world was loaded from (this build's for a new world); an older one only
+    /// <summary>S6: the contract of the save this world was loaded from (<see cref="SoftSave.ContractId"/> for a new world); an older one only
     /// with <see cref="SoftLoadOptions.ContinueOlderContract"/>. Not saved: a new save carries this build's contract.</summary>
     public string LoadedContract { get; private set; } = SoftSave.ContractId;
 

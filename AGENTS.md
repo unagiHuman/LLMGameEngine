@@ -1,3 +1,5 @@
+2026-12-20：[SoftStep の凸多面体と箱のすり抜け修正](plans/physics-softstep-convex-box-fix-progress.md)。箱の辺の表の誤りを修正。確認と未確認は専用報告を参照。
+
 2026-12-19：[macOS 対応](plans/engine-mac-port-progress.md)。three.js のゲームを Mac の窓で実行（入力・画像・文字）。JS ホストの毎コマのメモリ漏れも修正。Windows での再確認と残作業は専用報告を参照。
 
 2026-12-02：[主ビューの受影と深度先行描画](plans/engine-main-view-cost-2-progress.md)。名前付き材質の受影の版と、切り抜きに対応する深度先行描画を追加。
