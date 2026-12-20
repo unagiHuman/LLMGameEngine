@@ -183,8 +183,9 @@ the page makes an `AudioContext`. `decodeAudioData` reads WAV, MP3 and AAC (M4A/
 ## Physics: cannon-es on SoftStep (J24)
 
 `import * as CANNON from 'cannon-es'` (or `'engine/physics'`) gives the engine's physics in cannon-es spelling: `World`,
-`Body`, `Box`, `Sphere`, `Plane`, `Vec3`, `Quaternion`, `Material`, `ContactMaterial`, rays, `collide` / `beginContact` /
-`endContact` / `sleep` / `wakeup` events, `addBody` / `removeBody` at any time, dynamic / static / kinematic bodies. An import map that points `cannon-es` at a CDN
+`Body`, `Box`, `Sphere`, `Cylinder` (a prism of `numSegments` sides, 3..32), `Plane`, `Vec3`, `Quaternion`, `Material`, `ContactMaterial`, rays, `collide` / `beginContact` /
+`endContact` / `sleep` / `wakeup` events, `addBody` / `removeBody` at any time, dynamic / static / kinematic bodies,
+`collisionFilterGroup` / `collisionFilterMask` and triggers (`isTrigger`, `collisionResponse = false`: events, no push). An import map that points `cannon-es` at a CDN
 gets the same module (the engine has no network); one that points at a file of the game loads that file. Every JS game has it
 (`build/js.props`; `<EnginePhysics>false</EnginePhysics>` leaves it out); pages that never import it are unchanged.
 
@@ -193,8 +194,8 @@ gets the same module (the engine has no network); one that points at a file of t
   across per body except the page's own fields.
 - Values cross as float32 (`(float)` of the page's double); after a step `body.position` etc. hold float32 values. The same page
   and input give the same `CANNON.engineInfo(world).hash`; `--capture` / `--self-test` step once per `fixedStep()` call.
-- Stops with `JS_PHYSICS_UNSUPPORTED_<NAME>` where used: kinematic planes, other shapes (cylinder, convex, trimesh,
-  heightfield, particle), compounds and shape offsets, constraints and springs, vehicles, triggers, collision filters on bodies,
+- Stops with `JS_PHYSICS_UNSUPPORTED_<NAME>` where used: kinematic planes, other shapes (general convex, trimesh,
+  heightfield, particle; cones and cylinders of more than 32 segments), compounds and shape offsets, constraints and springs, vehicles, collision filters on shapes (set them on the body),
   linear/angular factors other than all-1 (angular all-0 = `fixedRotation`), `body.sleep()`, a changed fixed time step.
 - Silently different (full list in the spec `js-physics-cannon-v1`): a different solver (trajectories differ from cannon-es),
   sleep by island with one threshold per world, contacts begin/end on a positive normal impulse, rays test every body, the

@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 namespace Engine.Physics.SoftStep;
 
 // jobs zero-alloc: Array.Sort on a uint[] range allocates 48 B per call under NativeAOT (CoreCLR: 0 B), and the
@@ -5,6 +6,7 @@ namespace Engine.Physics.SoftStep;
 // same as Array.Sort's. Insertion sort for short ranges, heap sort above (no recursion, no allocation).
 internal static class SoftSort
 {
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Sort(uint[] a, int count)
     {
         if (count < 2) return;
@@ -26,6 +28,7 @@ internal static class SoftSort
         }
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private static void Down(uint[] a, int i, int n)
     {
         uint v = a[i];

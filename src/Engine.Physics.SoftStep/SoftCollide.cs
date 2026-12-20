@@ -8,7 +8,8 @@ internal struct SoftShapeInfo
     internal SoftShapeKind Kind;
     internal SoftVector3 Center;
     internal SoftMatrix3 Rotation;
-    internal SoftVector3 Extent;   // box half extents, or (radius, 0, 0)
+    internal SoftVector3 Extent;   // box half extents, or (radius, 0, 0), or a cylinder's (top radius, half height, bottom radius)
+    internal int Segments;         // J24b: a cylinder's sides
 }
 
 /// <summary>Up to eight candidate points before reduction to four (all in world space).</summary>
@@ -61,6 +62,7 @@ internal static class SoftCollide
     /// -1 none). The other face takes over only when it is better by <see cref="HoldTolerance"/>,
     /// so nearly parallel faces do not swap every tick (that would change every feature id).
     /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     internal static void BoxBox(in SoftShapeInfo a, in SoftShapeInfo b, float margin, ref SoftManifoldOut m, int prefer = -1)
     {
         m.Count = 0;
@@ -141,6 +143,7 @@ internal static class SoftCollide
 
     // Last resort (parallel boxes touching at a corner region): the deepest vertex of the
     // incident box along the best face normal, with the face separation.
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private static void SupportPoint(in SoftShapeInfo a, in SoftShapeInfo b, bool referenceB, int axis, float separation, ref SoftManifoldOut m)
     {
         SoftVector3 d = b.Center - a.Center;
@@ -163,6 +166,7 @@ internal static class SoftCollide
         m.Add(v + n * (toward * 0.5f * separation), separation, (referenceB ? FlagReferenceB : 0u) | (1u << 29) | id);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private static void Face(in SoftShapeInfo a, in SoftShapeInfo b, bool referenceB, int axis, float margin, ref SoftManifoldOut m)
     {
         if (!referenceB) BoxFace(a, b, axis, margin, 0u, default, false, ref m);
@@ -176,6 +180,7 @@ internal static class SoftCollide
 
     // Edge axis: clip the two supporting faces along the edge normal (up to four
     // points), so a corner that rotates in during the tick is represented.
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private static void EdgeClip(in SoftShapeInfo a, in SoftShapeInfo b, SoftVector3 edgeN, SoftVector3 d, float margin, ref SoftManifoldOut m)
     {
         SoftVector3 n = SoftVector3.Dot(edgeN, d) < 0f ? -edgeN : edgeN;
@@ -194,6 +199,7 @@ internal static class SoftCollide
         private float element;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private static int MostAligned(in SoftMatrix3 rotation, SoftVector3 n, out float alignment)
     {
         int best = 0; alignment = -1f;
@@ -208,6 +214,7 @@ internal static class SoftCollide
     // Reference face of r on axis i, incident face on o; normal from r to o. With
     // useAlong the manifold normal is <paramref name="along"/> (an edge axis) and each
     // point's separation is its distance to the reference face measured along it.
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private static void BoxFace(in SoftShapeInfo r, in SoftShapeInfo o, int i, float margin, uint flags, SoftVector3 along, bool useAlong, ref SoftManifoldOut m)
     {
         SoftVector3 d = o.Center - r.Center;
@@ -276,6 +283,7 @@ internal static class SoftCollide
 
     // Sutherland-Hodgman against dot(n, x) <= offset. Intersection ids mix the two
     // end ids and the plane, so the same geometric point keeps its id between ticks.
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private static void Clip(ref Poly8 input, ref Poly8 output, SoftVector3 n, float offset, int plane)
     {
         output.Count = 0;
@@ -296,6 +304,7 @@ internal static class SoftCollide
         }
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private static void BoxEdgeEdge(in SoftShapeInfo a, in SoftShapeInfo b, int i, int j, SoftVector3 n, SoftVector3 d, ref SoftManifoldOut m)
     {
         if (SoftVector3.Dot(n, d) < 0f) n = -n;
@@ -337,6 +346,7 @@ internal static class SoftCollide
     // ---------- reduction to four points ----------
 
     /// <summary>Keeps the deepest point, the farthest from it, then the two that enlarge the area most.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     internal static void Reduce(ref SoftManifoldOut m)
     {
         int n = m.Count;
@@ -380,6 +390,7 @@ internal static class SoftCollide
     // ---------- planes, spheres ----------
 
     /// <summary>Plane (A) against a box (B): box vertices within the margin.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     internal static void PlaneBox(SoftVector3 n, float offset, in SoftShapeInfo b, float margin, ref SoftManifoldOut m)
     {
         m.Count = 0;
@@ -396,6 +407,7 @@ internal static class SoftCollide
     }
 
     /// <summary>Plane (A) against a sphere (B).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     internal static void PlaneSphere(SoftVector3 n, float offset, in SoftShapeInfo b, float margin, ref SoftManifoldOut m)
     {
         m.Count = 0;
@@ -407,6 +419,7 @@ internal static class SoftCollide
     }
 
     /// <summary>Sphere (A) against sphere (B).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     internal static void SphereSphere(in SoftShapeInfo a, in SoftShapeInfo b, float margin, ref SoftManifoldOut m)
     {
         m.Count = 0;
@@ -420,6 +433,7 @@ internal static class SoftCollide
     }
 
     /// <summary>Box against sphere; <paramref name="boxIsA"/> says which side the box is on (normal from A to B).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     internal static void BoxSphere(in SoftShapeInfo box, in SoftShapeInfo sphere, bool boxIsA, float margin, ref SoftManifoldOut m)
     {
         m.Count = 0;

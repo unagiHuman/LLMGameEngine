@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Diagnostics;
 
 namespace Engine.Physics.SoftStep;
@@ -110,11 +111,13 @@ public sealed partial class SoftWorld
             Center = new(f[SoftBodyColumns.Px][i], f[SoftBodyColumns.Py][i], f[SoftBodyColumns.Pz][i]),
             Rotation = SoftMatrix3.FromRotation(Rotation(b, i)),
             Extent = new(hx, hy, hz),
+            Segments = b.Segments[i],
         };
     }
 
     // ------------------------------------------------------------------ tick helpers
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private static bool AnyAwakeDynamic(SoftBodyColumns b)
     {
         for (int i = 0; i < b.Count; i++)
@@ -127,6 +130,7 @@ public sealed partial class SoftWorld
         return false;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private static int CountAwakeDynamic(SoftBodyColumns b)
     {
         int awake = 0;
@@ -145,6 +149,7 @@ public sealed partial class SoftWorld
         return LastStatistics;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void MarkWake(uint island)
     {
         for (int k = 0; k < wakeCount; k++) if (wakeIslands[k] == island) return;
@@ -153,6 +158,7 @@ public sealed partial class SoftWorld
     }
 
     // Wakes the marked islands in the working copy (within the tick).
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void WakeMarked(SoftBodyColumns b, int n)
     {
         SoftSort.Sort(wakeIslands, wakeCount);   // no allocation under NativeAOT (Array.Sort: 48 B)
@@ -166,6 +172,7 @@ public sealed partial class SoftWorld
     }
 
     // Wakes islands of the accepted state (author changes between ticks).
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void WakeIslands(SoftBodyColumns b, ReadOnlySpan<uint> islands)
     {
         if (islands.Length == 0) return;
@@ -189,6 +196,7 @@ public sealed partial class SoftWorld
     }
 
     // Wakes every sleeping island with a body whose fat box overlaps the box (static changes).
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void WakeOverlapping(SoftVector3 lo, SoftVector3 hi, int skipIndex)
     {
         var b = bodies;
@@ -215,6 +223,7 @@ public sealed partial class SoftWorld
     // Merges the last tick's pairs whose two sides are frozen (asleep or static; a plane and
     // an asleep body) into the sorted sweep candidates. Both lists are in key order and
     // disjoint (a sweep candidate has an awake body), so the merge is the unique key order.
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private int MergeCarriedPairs(SoftBodyColumns b, int n, int count)
     {
         var old = contacts;
@@ -268,6 +277,7 @@ public sealed partial class SoftWorld
 
     // End of tick: quiet counters, islands of the awake bodies, and islands that fall asleep.
     // Returns the number of awake dynamic bodies.
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private int UpdateSleep(SoftBodyColumns b, int n)
     {
         var f = b.F;

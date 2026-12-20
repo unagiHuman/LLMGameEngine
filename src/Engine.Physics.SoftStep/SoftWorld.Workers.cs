@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using Engine.Core.Jobs;
 
@@ -60,6 +61,7 @@ public sealed partial class SoftWorld
     private bool ClaimSingle() => Interlocked.Increment(ref claim) == 1;
 
     // Waits until every worker reached it; the last one resets the block counter.
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void Barrier(ref int phase)
     {
         int p = phase;
@@ -82,6 +84,7 @@ public sealed partial class SoftWorld
 
     private sealed class WorkerAbort : Exception;
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void RunTick()
     {
         var scheduler = Scheduler;
@@ -142,6 +145,7 @@ public sealed partial class SoftWorld
         slot = SoftMath.Min(slot, value);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private int SumStat(int stat)
     {
         int total = 0;
@@ -149,6 +153,7 @@ public sealed partial class SoftWorld
         return total;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private float MaxStat(int stat)
     {
         float m = 0f;
@@ -156,6 +161,7 @@ public sealed partial class SoftWorld
         return m;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private float MinStat(int stat)
     {
         float m = 0f;
@@ -179,6 +185,7 @@ public sealed partial class SoftWorld
         return true;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void ColorPairs(SoftBodyColumns b, int n, int pairs)
     {
         int words = (n >> 6) + 1;
@@ -267,6 +274,7 @@ internal sealed class SoftCandidateList
     // of ticks after the scene had settled. Capacity only: the result does not depend on it.
     internal int GrowTo;
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     internal void Sort()
     {
         if (Order.Length < Keys.Length) Order = new int[Keys.Length];

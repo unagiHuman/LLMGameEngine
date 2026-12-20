@@ -7,6 +7,10 @@ public enum SoftShapeKind : byte
     Box = 0,
     /// <summary>Sphere given by its radius (HalfExtents.X).</summary>
     Sphere = 1,
+    /// <summary>J24b: cylinder along the local Y axis as a convex prism of <see cref="SoftBodyDefinition.Segments"/> sides
+    /// (3..32): HalfExtents = (top radius, half height, bottom radius); a frustum when the radii differ. Vertex k of a ring is
+    /// at (r sin(2πk/N), ±h, r cos(2πk/N)). The body position is the centre of the height (the rotation centre).</summary>
+    Cylinder = 2,
 }
 
 /// <summary>
@@ -47,12 +51,30 @@ public readonly record struct SoftBodyDefinition(
     /// kinematic body at rest is treated as static for that tick. <see cref="Mass"/> is ignored; not with IsStatic.</summary>
     public bool IsKinematic { get; init; }
 
+    /// <summary>J24b: collision filter. Two bodies (or a body and a plane) make contacts only when
+    /// (groupA &amp; maskB) != 0 and (groupB &amp; maskA) != 0; other pairs are left out in the broad phase. Default group 1,
+    /// mask all bits (every pair collides). Saved (PHYSOFT2).</summary>
+    public uint FilterGroup { get; init; } = 1u;
+    /// <summary>J24b: see <see cref="FilterGroup"/>.</summary>
+    public uint FilterMask { get; init; } = uint.MaxValue;
+
+    /// <summary>J24b: a sensor (trigger): its pairs are found and touch when the shapes overlap at the start of a tick
+    /// (<see cref="SoftWorld.CopyTouchingPairs"/>), but they are never solved (no push, friction or restitution) and join no
+    /// island; an overlap wakes a sleeping body as a contact does. Saved (PHYSOFT2).</summary>
+    public bool IsSensor { get; init; }
+
+    /// <summary>J24b: sides of a <see cref="SoftShapeKind.Cylinder"/> (3..32); 0 for other shapes. Saved (PHYSOFT2).</summary>
+    public byte Segments { get; init; }
+
     /// <summary>Dynamic box.</summary>
     public static SoftBodyDefinition Box(uint id, SoftVector3 halfExtents, float mass, SoftMaterial material) =>
         new(id, SoftShapeKind.Box, halfExtents, mass, material);
     /// <summary>Dynamic sphere.</summary>
     public static SoftBodyDefinition Sphere(uint id, float radius, float mass, SoftMaterial material) =>
         new(id, SoftShapeKind.Sphere, new(radius, 0f, 0f), mass, material);
+    /// <summary>J24b: dynamic cylinder (frustum when the radii differ) along local Y, <paramref name="segments"/> sides.</summary>
+    public static SoftBodyDefinition Cylinder(uint id, float radiusTop, float radiusBottom, float height, int segments, float mass, SoftMaterial material) =>
+        new(id, SoftShapeKind.Cylinder, new(radiusTop, 0.5f * height, radiusBottom), mass, material) { Segments = (byte)(segments < 0 ? 0 : segments > 255 ? 255 : segments) };
     /// <summary>Static box (never moves, infinite mass).</summary>
     public static SoftBodyDefinition StaticBox(uint id, SoftVector3 halfExtents, SoftMaterial material) =>
         new(id, SoftShapeKind.Box, halfExtents, 0f, material, true);
@@ -74,6 +96,13 @@ public readonly record struct SoftPlane(uint Id, SoftVector3 Normal, float Offse
 {
     /// <summary>J24: the plane's material class for the pair table (see <see cref="SoftBodyDefinition.MaterialClass"/>).</summary>
     public byte MaterialClass { get; init; }
+
+    /// <summary>J24b: collision filter of the plane (see <see cref="SoftBodyDefinition.FilterGroup"/>).</summary>
+    public uint FilterGroup { get; init; } = 1u;
+    /// <summary>J24b: see <see cref="SoftBodyDefinition.FilterGroup"/>.</summary>
+    public uint FilterMask { get; init; } = uint.MaxValue;
+    /// <summary>J24b: a sensor plane (see <see cref="SoftBodyDefinition.IsSensor"/>).</summary>
+    public bool IsSensor { get; init; }
 }
 
 /// <summary>Pose of a body after the last accepted tick.</summary>
