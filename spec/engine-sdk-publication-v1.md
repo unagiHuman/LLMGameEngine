@@ -22,6 +22,7 @@ pwsh -NoProfile -File eng/publish-engine-sdk.ps1
   - `history.jsonl` … 公開履歴（追記のみ）。
   - `components/<名前>-<SHA-256 の先頭16桁>/` … 版間で共有する Web と Windows NativeAOT のオフライン部品。公開時に一時ディレクトリで照合してから追加する。既存部品も全件照合し、不一致なら上書きせずに止める。版の削除時に共用部品を削除しない。配置と容量は [配布契約](binary-game-sdk-v1.md#配布時の共有) を参照。
 - スクリプトは `git fetch origin engine` の後に実際の HEAD と `origin/engine` の一致を確認し、通常 `sdk build` を作業フォルダ内で実行する。許可するのは `engine` ブランチと一致する detached HEAD だけで、他の名前付きブランチは拒否する。不一致でも worktree を自動更新しない。
+- 既定の公開はブラウザ向けの部品（web、browser-wasm、`browser-*` の template、Wasm）を含まない。`-Browser` を付けると `sdk build --browser` で作り、部品の照合も `web,browser-wasm,windows-native` で行う。2026-12-20 に利用者の指示で、ブラウザ入りの SDK を一度公開した。`-Browser` を付けない次の公開で、`current.json` は再びブラウザなしの SDK を指す。
 - detached HEAD では `-AllowUnpushed` を必ず拒否する。従来の `engine -AllowUnpushed` は手元での確認用として維持するが、本番公開では省略する。
 - 最終候補を検証済みで、統合の tree がその候補と同一の場合は `-VerifiedCandidate <確認記録.json>` で再 Build せず公開できる。確認記録には候補の `commit`、`tree`、`sdk`、`builtIn`、`binarySdkJsonSha256` を残す。公開スクリプトは push 済み統合の第2親・tree・コピー前後の manifest を照合し、候補ファイルは削除しない。
 - Build 前の追跡変更検査と、Build 前後の lock・追跡変更検査を維持する。コピー先で `--verify-binary-sdk` が通った場合だけ `current.json` を差し替える。失敗時は `current.json` を変えない。確認時は `-Destination <一時store>` を必ず指定する。
