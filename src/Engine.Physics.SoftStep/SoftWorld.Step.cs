@@ -136,8 +136,10 @@ public sealed partial class SoftWorld
         if (w == 0) tSweep = Stopwatch.GetTimestamp();
         // Merge of the workers' sorted lists in key ranges (the merged list is unique: the ranges change only who writes).
         // With sleeping bodies, the same stage also finds which previous pairs are carried (both sides frozen).
+        long st0 = w == 0 ? Stopwatch.GetTimestamp() : 0;
         if (ClaimSingle()) SplitCandidates(b, n);
         Barrier(ref phase);
+        long st1 = w == 0 ? Stopwatch.GetTimestamp() : 0;
         int mergeJobs = MergeParts + carriedBlocks;
         for (int p = Claim(); p < mergeJobs; p = Claim())
         {
@@ -145,8 +147,10 @@ public sealed partial class SoftWorld
             else CarriedBlock(n, p - MergeParts);
         }
         Barrier(ref phase);
+        long st2 = w == 0 ? Stopwatch.GetTimestamp() : 0;
         if (ClaimSingle()) BroadFinish(b, n);
         Barrier(ref phase);
+        if (w == 0) { long st3 = Stopwatch.GetTimestamp(); StageTicks[0] += st1 - st0; StageTicks[1] += st2 - st1; StageTicks[2] += st3 - st2; }
         if (w == 0) tBroad = Stopwatch.GetTimestamp();
         int pairs = tickPairs;
 
@@ -255,6 +259,7 @@ public sealed partial class SoftWorld
 
     // S6 diagnostic: stopwatch ticks of worker 0 per solver pass kind (summed over the ticks; the probe reads it).
     internal readonly long[] PassTicks = new long[4];
+    internal readonly long[] StageTicks = new long[3];   // S6 diagnostic: the broad phase finish (split, merge, finish)
 
     // One pass: the overflow pairs on one worker in key order, then the colours from the last to the first (each
     // colour in fixed blocks).
@@ -630,14 +635,29 @@ public sealed partial class SoftWorld
         var old = contacts;
         byte[] frozen = scratch.Frozen, kin = scratch.Kin, asleep = tickBodies.Asleep;
         int s = block * CarriedBlock_, e = Math2.Min(s + CarriedBlock_, old.Count);
+        // S6: the keys are sorted, so side A repeats (one lookup per run), and side B is looked up only when A is frozen
+        // (carriedB is read only for carried pairs).
+        uint lastHigh = 0; int lastA = -1; bool haveLast = false;
         for (int r = s; r < e; r++)
         {
             ulong key = old.Keys[r];
             uint high = (uint)(key >> 32), low = (uint)key;
             int plane = PlaneIndex(high);
-            int ib = Find(low), ia = plane >= 0 ? n : Find(high);
-            bool carried = ia >= 0 && ib >= 0 && frozen[ia] != 0 && frozen[ib] != 0 && ((kin[ia] & asleep[ib]) | (kin[ib] & asleep[ia])) == 0
-                && Passes(ia, ib, plane);   // J24b: a filter changed since (SetCollision wakes, so this is only a guard)
+            int ia;
+            if (plane >= 0) ia = n;
+            else
+            {
+                if (!haveLast || high != lastHigh) { lastHigh = high; lastA = Find(high); haveLast = true; }
+                ia = lastA;
+            }
+            int ib = -1;
+            bool carried = false;
+            if (ia >= 0 && frozen[ia] != 0)
+            {
+                ib = Find(low);
+                carried = ib >= 0 && frozen[ib] != 0 && ((kin[ia] & asleep[ib]) | (kin[ib] & asleep[ia])) == 0
+                    && Passes(ia, ib, plane);   // J24b: a filter changed since (SetCollision wakes, so this is only a guard)
+            }
             carriedA[r] = carried ? ia : -1;
             carriedB[r] = ib;
             carriedPlane[r] = plane;

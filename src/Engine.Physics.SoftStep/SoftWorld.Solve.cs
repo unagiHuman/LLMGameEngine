@@ -312,8 +312,8 @@ public sealed partial class SoftWorld
     }
 
     // Remembered impulses of solve positions start..end-1 (the next tick's warm start), the penetration at the end of
-    // the tick, and the manifold and point counts. S6: also the manifolds and points back to the pair-indexed arrays
-    // (diagnostics, islands and edits read them after the tick).
+    // the tick, and the manifold and point counts. S6: the solve arrays stay where they are (read
+    // after the tick through slotOf).
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void StoreAndMeasure(int start, int end, int w)
     {
@@ -324,11 +324,7 @@ public sealed partial class SoftWorld
         {
             ref SoftSolverManifold m = ref solveManifolds[i];
             int mi = colorPairs[i];
-            if (m.Count == 0) { manifolds[mi].Count = 0; continue; }
-            ref SoftSolverManifold home = ref manifolds[mi];
-            home = m;
-            home.First = mi * 4;
-            Array.Copy(solvePoints, m.First, points, home.First, m.Count);
+            if (m.Count == 0) continue;
             manifoldTotal++;
             pointTotal += m.Count;
             int baseSlot = mi * 4;
@@ -395,12 +391,14 @@ public sealed partial class SoftWorld
         var keys = contacts.Keys;
         for (int mi = 0; mi < solvedPairs; mi++)
         {
-            ref readonly SoftSolverManifold m = ref manifolds[mi];
+            int at = slotOf[mi];
+            if (at < 0) continue;
+            ref readonly SoftSolverManifold m = ref solveManifolds[at];
             if (m.Count == 0) continue;
             ulong key = keys[m.Pair];
             for (int k = m.First; k < m.First + m.Count; k++)
             {
-                ref readonly SoftSolverPoint p = ref points[k];
+                ref readonly SoftSolverPoint p = ref solvePoints[k];
                 list.Add(new((uint)(key >> 32), (uint)key, p.Feature, new(m.Nx, m.Ny, m.Nz), new(p.RAx, p.RAy, p.RAz),
                     Separation(m, p), p.NormalImpulse, p.InitialSeparation > 0f, p.InitialSeparation));
             }

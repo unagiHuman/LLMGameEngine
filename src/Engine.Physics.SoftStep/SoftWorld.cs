@@ -42,8 +42,8 @@ public sealed partial class SoftWorld
     private SoftSolverManifold[] manifolds = new SoftSolverManifold[256];
     private SoftSolverPoint[] points = new SoftSolverPoint[1024];
     // S6: the manifolds and points of the solved pairs in solve order (colour position i: manifold i, points 4i..),
-    // so the solver passes read them in sequence. Filled after colouring, written back to the pair-indexed arrays at
-    // the end of the tick. slotOf[k]: the position of pair k (-1: not solved this tick).
+    // so the solver passes read them in sequence. Filled after colouring; after the tick the islands, the contact
+    // queries and the diagnostics read them through slotOf[k]: the position of pair k (-1: not solved this tick).
     private SoftSolverManifold[] solveManifolds = new SoftSolverManifold[256];
     private SoftSolverPoint[] solvePoints = new SoftSolverPoint[1024];
     private int[] slotOf = new int[256];

@@ -472,11 +472,11 @@ internal static class ContactStats
         using var jobs = threads > 1 ? new Engine.Core.Jobs.JobScheduler(threads) : null;
         if (jobs is not null) world.Scheduler = jobs;
         for (int t = 1; t <= until; t++) { scene.Births(world, t); world.Step(); }
-        Array.Clear(world.PassTicks);
+        Array.Clear(world.PassTicks); Array.Clear(world.StageTicks);
         var sw = System.Diagnostics.Stopwatch.StartNew();
         for (int t = until + 1; t <= until + 20; t++) { scene.Births(world, t); world.Step(); }
         double f = 1000.0 / System.Diagnostics.Stopwatch.Frequency / 20;
-        Console.WriteLine($"20 ticks: step {sw.Elapsed.TotalMilliseconds / 20:F2} ms/tick; passes warm {world.PassTicks[0] * f:F2} bias {world.PassTicks[1] * f:F2} relax {world.PassTicks[2] * f:F2} restitution {world.PassTicks[3] * f:F2}");
+        Console.WriteLine($"20 ticks: step {sw.Elapsed.TotalMilliseconds / 20:F2} ms/tick; passes warm {world.PassTicks[0] * f:F2} bias {world.PassTicks[1] * f:F2} relax {world.PassTicks[2] * f:F2} restitution {world.PassTicks[3] * f:F2}; split {world.StageTicks[0] * f:F2} merge {world.StageTicks[1] * f:F2} finish {world.StageTicks[2] * f:F2}");
         var pts = world.ContactDiagnostics();
         float[] bands = [-0.01f, -0.005f, 0f, 0.001f, 0.005f, 0.01f, 0.02f, 0.05f, 0.1f, 1e9f];
         Console.WriteLine($"tick {until} points {pts.Length} pairs {world.PairsForDiagnostics().Length} withPoints {world.PairsForDiagnostics().Count(p => p.Points > 0)}");
