@@ -175,9 +175,14 @@ public sealed partial class SoftWorld
                 int s = blk * NarrowBlock, e = Math2.Min(s + NarrowBlock, pairs);
                 if (first) PreviousBlock(s, e, w);
                 for (int k = s; k < e; k++) NarrowPair(b, k, dt, w);
+                ClassifyBlock(b, blk, s, e);
             }
             Barrier(ref phase);
-            if (ClaimSingle()) repeatNarrow = GatherWakes(b, n, pairs);
+            if (ClaimSingle())
+            {
+                repeatNarrow = GatherWakes(b, n, pairs);
+                if (!repeatNarrow) ClassPrefix(pairs);
+            }
             Barrier(ref phase);
             if (!repeatNarrow) break;
         }
@@ -191,8 +196,9 @@ public sealed partial class SoftWorld
             if (blk == 0) { ColorPairs(b, n, pairs); PlanWide(); }
             else
             {
-                int s = (blk - 1) * NarrowBlock;
-                PreparePairs(b, s, Math2.Min(s + NarrowBlock, pairs));
+                int s = (blk - 1) * NarrowBlock, e = Math2.Min(s + NarrowBlock, pairs);
+                PreparePairs(b, blk - 1);
+                PlaceEmpty(blk - 1, s, e);
             }
         }
         Barrier(ref phase);
@@ -863,6 +869,8 @@ public sealed partial class SoftWorld
         if (solvePoints.Length < count * 4) solvePoints = new SoftSolverPoint[count * 8];
         if (lateAt.Length < count) { lateAt = new int[count * 2]; lateBlock = new int[count * 2 / RefreshBlock + 1]; }
         if (pairPrevious.Length < count) { pairPrevious = new int[count * 2]; pairWake = new byte[count * 2]; pairActive = new byte[count * 2]; pairColor = new int[count * 2]; colorPairs = new int[count * 2]; }
+        if (colorList.Length < count) colorList = new int[count * 2];
+        if (classActive.Length < Blocks(count, NarrowBlock)) { classActive = new int[count * 2 / NarrowBlock + 1]; classEmpty = new int[count * 2 / NarrowBlock + 1]; }
         tickPairs = count;
     }
 
@@ -1299,21 +1307,14 @@ public sealed partial class SoftWorld
 
     // ------------------------------------------------------------------ prepare
 
-    // S7: the manifolds of pairs start..end-1 that will be solved (as ColorPairs decides: not asleep, not both frozen,
+    // S7: the manifolds of narrow block blk that will be solved (ClassifyBlock listed them: not asleep, not both frozen,
     // with points), prepared in place in the narrow phase's pair-indexed arrays.
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    private void PreparePairs(SoftBodyColumns b, int start, int end)
+    private void PreparePairs(SoftBodyColumns b, int blk)
     {
         var f = b.F;
-        byte[] asleep = b.Asleep, frozen = scratch.Frozen;
-        for (int k = start; k < end; k++)
-        {
-            if (pairActive[k] == 0) continue;
-            int slot = candidateSort[k];
-            int ia = candidateA[slot], ib = candidateB[slot];
-            if (asleep[ia] != 0 || asleep[ib] != 0 || (frozen[ia] != 0 && frozen[ib] != 0)) continue;
-            PrepareManifold(f, manifolds, points, k);
-        }
+        for (int j = blk * NarrowBlock, je = j + classActive[blk]; j < je; j++)
+            PrepareManifold(f, manifolds, points, colorList[j]);
     }
 
     // S6: solve positions start..end-1: the pair's manifold and (prepared, S7) points copied from the narrow phase's
