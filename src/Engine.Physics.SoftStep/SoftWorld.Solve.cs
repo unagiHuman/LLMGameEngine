@@ -8,7 +8,7 @@ public sealed partial class SoftWorld
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void WarmStartManifold(int mi)
     {
-        ref SoftSolverManifold m = ref manifolds[mi];
+        ref SoftSolverManifold m = ref solveManifolds[mi];
         ref SoftSolverBody A = ref solverBodies[m.A], B = ref solverBodies[m.B];
         if (m.Rolling > 0f)
         {
@@ -20,7 +20,7 @@ public sealed partial class SoftWorld
         }
         for (int k = m.First, end = m.First + m.Count; k < end; k++)
         {
-            ref SoftSolverPoint p = ref points[k];
+            ref SoftSolverPoint p = ref solvePoints[k];
             float px = m.Nx * p.NormalImpulse + m.T1x * p.TangentImpulse1 + m.T2x * p.TangentImpulse2;
             float py = m.Ny * p.NormalImpulse + m.T1y * p.TangentImpulse1 + m.T2y * p.TangentImpulse2;
             float pz = m.Nz * p.NormalImpulse + m.T1z * p.TangentImpulse1 + m.T2z * p.TangentImpulse2;
@@ -66,23 +66,22 @@ public sealed partial class SoftWorld
     private float Separation(in SoftSolverManifold m, in SoftSolverPoint p,
         out float cax, out float cay, out float caz, out float cbx, out float cby, out float cbz)
     {
-        var sc = scratch;
-        int a = m.A, b = m.B;
+        ref readonly SoftSolverPose A = ref solverPoses[m.A], B = ref solverPoses[m.B];
         float nx = m.Nx, ny = m.Ny, nz = m.Nz;
-        cax = sc.R00[a] * p.LAx + sc.R01[a] * p.LAy + sc.R02[a] * p.LAz;
-        cay = sc.R10[a] * p.LAx + sc.R11[a] * p.LAy + sc.R12[a] * p.LAz;
-        caz = sc.R20[a] * p.LAx + sc.R21[a] * p.LAy + sc.R22[a] * p.LAz;
-        cbx = sc.R00[b] * p.LBx + sc.R01[b] * p.LBy + sc.R02[b] * p.LBz;
-        cby = sc.R10[b] * p.LBx + sc.R11[b] * p.LBy + sc.R12[b] * p.LBz;
-        cbz = sc.R20[b] * p.LBx + sc.R21[b] * p.LBy + sc.R22[b] * p.LBz;
-        float dx = (sc.Dx[b] + cbx) - (sc.Dx[a] + cax);
-        float dy = (sc.Dy[b] + cby) - (sc.Dy[a] + cay);
-        float dz = (sc.Dz[b] + cbz) - (sc.Dz[a] + caz);
+        cax = A.R00 * p.LAx + A.R01 * p.LAy + A.R02 * p.LAz;
+        cay = A.R10 * p.LAx + A.R11 * p.LAy + A.R12 * p.LAz;
+        caz = A.R20 * p.LAx + A.R21 * p.LAy + A.R22 * p.LAz;
+        cbx = B.R00 * p.LBx + B.R01 * p.LBy + B.R02 * p.LBz;
+        cby = B.R10 * p.LBx + B.R11 * p.LBy + B.R12 * p.LBz;
+        cbz = B.R20 * p.LBx + B.R21 * p.LBy + B.R22 * p.LBz;
+        float dx = (B.Dx + cbx) - (A.Dx + cax);
+        float dy = (B.Dy + cby) - (A.Dy + cay);
+        float dz = (B.Dz + cbz) - (A.Dz + caz);
         if (m.Reference == 0) return (dx * nx + dy * ny + dz * nz) + p.AdjustedSeparation;
-        int r = m.Reference == 1 ? a : b;
-        float cx = sc.R00[r] * m.NLx + sc.R01[r] * m.NLy + sc.R02[r] * m.NLz;
-        float cy = sc.R10[r] * m.NLx + sc.R11[r] * m.NLy + sc.R12[r] * m.NLz;
-        float cz = sc.R20[r] * m.NLx + sc.R21[r] * m.NLy + sc.R22[r] * m.NLz;
+        ref readonly SoftSolverPose R = ref m.Reference == 1 ? ref A : ref B;
+        float cx = R.R00 * m.NLx + R.R01 * m.NLy + R.R02 * m.NLz;
+        float cy = R.R10 * m.NLx + R.R11 * m.NLy + R.R12 * m.NLz;
+        float cz = R.R20 * m.NLx + R.R21 * m.NLy + R.R22 * m.NLz;
         return (m.BaseX + dx) * cx + (m.BaseY + dy) * cy + (m.BaseZ + dz) * cz;
     }
 
@@ -105,7 +104,7 @@ public sealed partial class SoftWorld
         float w1 = dwx * m.T1x + dwy * m.T1y + dwz * m.T1z;
         float w2 = dwx * m.T2x + dwy * m.T2y + dwz * m.T2z;
         float load = 0f;
-        for (int k = m.First, end = m.First + m.Count; k < end; k++) load += points[k].NormalImpulse;
+        for (int k = m.First, end = m.First + m.Count; k < end; k++) load += solvePoints[k].NormalImpulse;
         float limit = m.Rolling * m.RollRadius * load;
         float r1 = m.RollImpulse1 - m.RollMass1 * w1;
         float r2 = m.RollImpulse2 - m.RollMass2 * w2;
@@ -157,13 +156,13 @@ public sealed partial class SoftWorld
         if (per < 0f)
         {
             float least = float.MaxValue;
-            for (int k = m.First; k < end; k++) least = SoftMath.Min(least, points[k].NormalImpulse);
+            for (int k = m.First; k < end; k++) least = SoftMath.Min(least, solvePoints[k].NormalImpulse);
             per = SoftMath.Max(per, -least);
         }
         if (per == 0f) return;
         for (int k = m.First; k < end; k++)
         {
-            ref SoftSolverPoint p = ref points[k];
+            ref SoftSolverPoint p = ref solvePoints[k];
             p.NormalImpulse = p.NormalImpulse + per;
             p.MaxNormalImpulse = SoftMath.Max(p.MaxNormalImpulse, per);
         }
@@ -181,7 +180,7 @@ public sealed partial class SoftWorld
         float invH = 1f / h;
         float slop = settings.LinearSlop, maxPush = settings.MaxPushOutSpeed;
         {
-            ref SoftSolverManifold m = ref manifolds[mi];
+            ref SoftSolverManifold m = ref solveManifolds[mi];
             int a = m.A, bb = m.B;
             ref SoftSolverBody A = ref solverBodies[a], B = ref solverBodies[bb];
             float nx = m.Nx, ny = m.Ny, nz = m.Nz;
@@ -190,8 +189,8 @@ public sealed partial class SoftWorld
             float gap = 0f; bool rigid = true;
             for (int k = m.First; k < end; k++)
             {
-                float s = Separation(m, points[k]);
-                points[k].CurrentSeparation = s;
+                float s = Separation(m, solvePoints[k]);
+                solvePoints[k].CurrentSeparation = s;
                 if (s > 0f) gap += s;
                 else if (useBias) rigid = false;
             }
@@ -199,7 +198,7 @@ public sealed partial class SoftWorld
             if (rigid && m.Count >= 2) CentroidRow(ref m, ref A, ref B, -gap * invH / m.Count);
             for (int k = m.First; k < end; k++)
             {
-                ref SoftSolverPoint p = ref points[k];
+                ref SoftSolverPoint p = ref solvePoints[k];
                 float s = p.CurrentSeparation;
                 float bias, massScale, impulseScale;
                 if (s > 0f) { bias = s * invH; massScale = 1f; impulseScale = 0f; }
@@ -226,7 +225,7 @@ public sealed partial class SoftWorld
             if (!(mu > 0f)) return;
             for (int k = m.First; k < end; k++)
             {
-                ref SoftSolverPoint p = ref points[k];
+                ref SoftSolverPoint p = ref solvePoints[k];
                 float dvx = (B.Vx + (B.Wy * p.RBz - B.Wz * p.RBy)) - (A.Vx + (A.Wy * p.RAz - A.Wz * p.RAy));
                 float dvy = (B.Vy + (B.Wz * p.RBx - B.Wx * p.RBz)) - (A.Vy + (A.Wz * p.RAx - A.Wx * p.RAz));
                 float dvz = (B.Vz + (B.Wx * p.RBy - B.Wy * p.RBx)) - (A.Vz + (A.Wx * p.RAy - A.Wy * p.RAx));
@@ -237,16 +236,16 @@ public sealed partial class SoftWorld
                 {
                     // Static friction at position level: the two body-fixed copies of the
                     // anchor are pulled together like the soft normal row (tangent part only).
-                    var sc = scratch;
-                    float ax = sc.R00[a] * p.FAx + sc.R01[a] * p.FAy + sc.R02[a] * p.FAz;
-                    float ay = sc.R10[a] * p.FAx + sc.R11[a] * p.FAy + sc.R12[a] * p.FAz;
-                    float az = sc.R20[a] * p.FAx + sc.R21[a] * p.FAy + sc.R22[a] * p.FAz;
-                    float bx = sc.R00[bb] * p.FBx + sc.R01[bb] * p.FBy + sc.R02[bb] * p.FBz;
-                    float by = sc.R10[bb] * p.FBx + sc.R11[bb] * p.FBy + sc.R12[bb] * p.FBz;
-                    float bz = sc.R20[bb] * p.FBx + sc.R21[bb] * p.FBy + sc.R22[bb] * p.FBz;
-                    float ex = (m.BaseX + (sc.Dx[bb] - sc.Dx[a])) + (bx - ax);
-                    float ey = (m.BaseY + (sc.Dy[bb] - sc.Dy[a])) + (by - ay);
-                    float ez = (m.BaseZ + (sc.Dz[bb] - sc.Dz[a])) + (bz - az);
+                    ref readonly SoftSolverPose PA = ref solverPoses[a], PB = ref solverPoses[bb];
+                    float ax = PA.R00 * p.FAx + PA.R01 * p.FAy + PA.R02 * p.FAz;
+                    float ay = PA.R10 * p.FAx + PA.R11 * p.FAy + PA.R12 * p.FAz;
+                    float az = PA.R20 * p.FAx + PA.R21 * p.FAy + PA.R22 * p.FAz;
+                    float bx = PB.R00 * p.FBx + PB.R01 * p.FBy + PB.R02 * p.FBz;
+                    float by = PB.R10 * p.FBx + PB.R11 * p.FBy + PB.R12 * p.FBz;
+                    float bz = PB.R20 * p.FBx + PB.R21 * p.FBy + PB.R22 * p.FBz;
+                    float ex = (m.BaseX + (PB.Dx - PA.Dx)) + (bx - ax);
+                    float ey = (m.BaseY + (PB.Dy - PA.Dy)) + (by - ay);
+                    float ez = (m.BaseZ + (PB.Dz - PA.Dz)) + (bz - az);
                     float b1 = SoftMath.Max(SoftMath.Min(AnchorBiasScale * m.BiasRate * (ex * m.T1x + ey * m.T1y + ez * m.T1z), maxPush), -maxPush);
                     float b2 = SoftMath.Max(SoftMath.Min(AnchorBiasScale * m.BiasRate * (ex * m.T2x + ey * m.T2y + ez * m.T2z), maxPush), -maxPush);
                     n1 = p.TangentImpulse1 - p.TangentMass1 * m.MassScale * (vt1 + b1) - m.ImpulseScale * p.TangentImpulse1;
@@ -280,7 +279,7 @@ public sealed partial class SoftWorld
     {
         float threshold = settings.RestitutionThreshold;
         {
-            ref SoftSolverManifold m = ref manifolds[mi];
+            ref SoftSolverManifold m = ref solveManifolds[mi];
             float e = m.Restitution;
             if (!(e > 0f)) return;
             ref SoftSolverBody A = ref solverBodies[m.A], B = ref solverBodies[m.B];
@@ -289,7 +288,7 @@ public sealed partial class SoftWorld
                 bool all = true; float rel = 0f;
                 for (int k = m.First, end = m.First + m.Count; k < end; k++)
                 {
-                    ref SoftSolverPoint p = ref points[k];
+                    ref SoftSolverPoint p = ref solvePoints[k];
                     if (!(p.RelativeVelocity < -threshold) || !(p.MaxNormalImpulse > 0f)) { all = false; break; }
                     rel += p.RelativeVelocity;
                 }
@@ -297,7 +296,7 @@ public sealed partial class SoftWorld
             }
             for (int k = m.First, end = m.First + m.Count; k < end; k++)
             {
-                ref SoftSolverPoint p = ref points[k];
+                ref SoftSolverPoint p = ref solvePoints[k];
                 if (!(p.RelativeVelocity < -threshold) || !(p.MaxNormalImpulse > 0f)) continue;
                 float dvx = (B.Vx + (B.Wy * p.RBz - B.Wz * p.RBy)) - (A.Vx + (A.Wy * p.RAz - A.Wz * p.RAy));
                 float dvy = (B.Vy + (B.Wz * p.RBx - B.Wx * p.RBz)) - (A.Vy + (A.Wz * p.RAx - A.Wx * p.RAz));
@@ -312,24 +311,30 @@ public sealed partial class SoftWorld
         }
     }
 
-    // Remembered impulses of pairs start..end-1 (the next tick's warm start), the penetration
-    // at the end of the tick, and the manifold and point counts.
+    // Remembered impulses of solve positions start..end-1 (the next tick's warm start), the penetration at the end of
+    // the tick, and the manifold and point counts. S6: also the manifolds and points back to the pair-indexed arrays
+    // (diagnostics, islands and edits read them after the tick).
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void StoreAndMeasure(int start, int end, int w)
     {
         var next = nextContacts;
         float deepest = 0f, limit = -2f * settings.LinearSlop;
         int carry = 0, manifoldTotal = 0, pointTotal = 0;
-        for (int mi = start; mi < end; mi++)
+        for (int i = start; i < end; i++)
         {
-            ref SoftSolverManifold m = ref manifolds[mi];
-            if (m.Count == 0) continue;
+            ref SoftSolverManifold m = ref solveManifolds[i];
+            int mi = colorPairs[i];
+            if (m.Count == 0) { manifolds[mi].Count = 0; continue; }
+            ref SoftSolverManifold home = ref manifolds[mi];
+            home = m;
+            home.First = mi * 4;
+            Array.Copy(solvePoints, m.First, points, home.First, m.Count);
             manifoldTotal++;
             pointTotal += m.Count;
             int baseSlot = mi * 4;
             for (int q = 0; q < m.Count; q++)
             {
-                ref SoftSolverPoint p = ref points[m.First + q];
+                ref SoftSolverPoint p = ref solvePoints[m.First + q];
                 ref SoftStoredPoint s = ref next.Points[baseSlot + q];
                 s.Feature = p.Feature;
                 s.NormalImpulse = p.NormalImpulse;

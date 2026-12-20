@@ -90,6 +90,9 @@ internal sealed class Scene
         if (Environment.GetEnvironmentVariable("SOFT_X_PUSH") is { } xp) settings = settings with { MaxPushOutSpeed = float.Parse(xp, System.Globalization.CultureInfo.InvariantCulture) };
         // S3: SOFT_X_SLEEP=0 turns sleep off (the S2 behaviour, spec §10.2 S1).
         if (Environment.GetEnvironmentVariable("SOFT_X_SLEEP") is { } xsl) settings = settings with { SleepEnabled = xsl != "0" };
+        // S6: probe-only knobs for the broad-phase margin and the speculative distance (baselines use the defaults).
+        if (Environment.GetEnvironmentVariable("SOFT_X_MARGIN") is { } xm) settings = settings with { AabbMargin = float.Parse(xm, System.Globalization.CultureInfo.InvariantCulture) };
+        if (Environment.GetEnvironmentVariable("SOFT_X_SPEC") is { } xsp) settings = settings with { SpeculativeDistance = float.Parse(xsp, System.Globalization.CultureInfo.InvariantCulture) };
         if (Environment.GetEnvironmentVariable("SOFT_X_REFRESH") is { } xr) settings = settings with { ContactRefreshDistance = float.Parse(xr, System.Globalization.CultureInfo.InvariantCulture) };
         var floor = new SoftPlane(kind == Kind.Spawn ? 2u : 1u, SoftVector3.UnitY, FloorY, IsBounce ? new SoftMaterial(0.6f, 0f) : Material);
         return new SoftWorld(settings, [floor]);

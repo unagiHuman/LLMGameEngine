@@ -37,6 +37,7 @@ internal static class Program
                 "lean" => Lean.Run(args),
                 "erise" => EnergyRise.Run(args),
                 "roll" => Roll.Run(args),
+                "contacts" => ContactStats.Run(args),
                 _ => Usage(),
             };
         }
@@ -450,6 +451,43 @@ internal static class Roll
         }
         var e = world.GetPose(10);
         Console.WriteLine($"stopped at {(stop > 0 ? (stop / 64.0).ToString("F2", c) + " s" : "-")}, x {e.Position.X:F3}");
+        return 0;
+    }
+}
+
+internal static class ContactStats
+{
+    // soft-probe contacts <scene> <tick> [--threads n]: S6 diagnostic. The contact points at the end of the tick by
+    // initial separation band and whether they carry a normal impulse; pairs with and without points.
+    internal static int Run(string[] args)
+    {
+        var c = System.Globalization.CultureInfo.InvariantCulture;
+        var scene = Scene.Create(args[1]);
+        int until = int.Parse(args[2], c);
+        var world = scene.CreateWorld();
+        int threads = int.Parse(Program.Option(args, "--threads") ?? "1", c);
+        using var jobs = threads > 1 ? new Engine.Core.Jobs.JobScheduler(threads) : null;
+        if (jobs is not null) world.Scheduler = jobs;
+        for (int t = 1; t <= until; t++) { scene.Births(world, t); world.Step(); }
+        Array.Clear(world.PassTicks);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        for (int t = until + 1; t <= until + 20; t++) { scene.Births(world, t); world.Step(); }
+        double f = 1000.0 / System.Diagnostics.Stopwatch.Frequency / 20;
+        Console.WriteLine($"20 ticks: step {sw.Elapsed.TotalMilliseconds / 20:F2} ms/tick; passes warm {world.PassTicks[0] * f:F2} bias {world.PassTicks[1] * f:F2} relax {world.PassTicks[2] * f:F2} restitution {world.PassTicks[3] * f:F2}");
+        var pts = world.ContactDiagnostics();
+        float[] bands = [-0.01f, -0.005f, 0f, 0.001f, 0.005f, 0.01f, 0.02f, 0.05f, 0.1f, 1e9f];
+        Console.WriteLine($"tick {until} points {pts.Length} pairs {world.PairsForDiagnostics().Length} withPoints {world.PairsForDiagnostics().Count(p => p.Points > 0)}");
+        float lo = float.NegativeInfinity;
+        foreach (float hi in bands)
+        {
+            var sel = pts.Where(p => p.InitialSeparation > lo && p.InitialSeparation <= hi).ToArray();
+            Console.WriteLine($"  s0 in ({lo},{hi}]: {sel.Length} loaded {sel.Count(p => p.NormalImpulse > 0f)} endSep<=0 {sel.Count(p => p.Separation <= 0f)}");
+            lo = hi;
+        }
+        var byPair = pts.GroupBy(p => ((ulong)p.BodyA << 32) | p.BodyB).ToArray();
+        Console.WriteLine($"  pairs with points {byPair.Length}: none loaded {byPair.Count(g => g.All(p => p.NormalImpulse == 0f))}, all s0>0 {byPair.Count(g => g.All(p => p.InitialSeparation > 0f))}, all s0>0 none loaded {byPair.Count(g => g.All(p => p.InitialSeparation > 0f && p.NormalImpulse == 0f))}");
+        var st = world.LastStatistics;
+        Console.WriteLine($"  stats manifolds {st.ManifoldCount} points {st.PointCount} speculative {st.SpeculativePointCount}");
         return 0;
     }
 }
