@@ -117,6 +117,12 @@ all bits; a pair collides when `(groupA & maskB) != 0 && (groupB & maskA) != 0`,
 (the pair touches while the shapes overlap — `CopyTouchingPairs` — but is never solved and joins no island), the same on
 `SoftPlane`, and `SetCollision(id, group, mask, sensor)` between ticks.
 
+Kinematic bodies (J24, the SoftWorld entry): `SoftBodyDefinition.IsKinematic` — moved only by `SetVelocity` / `SetPose`; pushes dynamic
+bodies. It makes no pairs with static bodies, other kinematic bodies or planes, and that includes sensors: a kinematic
+body that crosses a static or kinematic sensor, or a sensor plane, is not in `CopyTouchingPairs`. To detect one, make the
+sensor a dynamic body (`IsSensor = true`, not `IsStatic` or `IsKinematic`) and, before each `Step`, put it back with
+`SetPose` and `SetVelocity(id, default)` (gravity moves it otherwise). Dynamic bodies touch every kind of sensor.
+
 Cylinders (J24b): `SoftBodyDefinition.Cylinder(id, radiusTop, radiusBottom, height, segments, mass, material)` — a convex prism
 of `segments` sides along local Y (a frustum when the radii differ), the body position at the middle of the height; ring
 vertex k at (r sin(2πk/N), ±h/2, r cos(2πk/N)). Pairs with boxes, spheres, planes and cylinders; rays hit them.
