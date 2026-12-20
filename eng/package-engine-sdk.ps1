@@ -53,8 +53,9 @@ $manifest.profiles = @($manifest.profiles | Where-Object { $_.templateId -cnotin
 $manifestBytes = [Text.UTF8Encoding]::new($false).GetBytes(($manifest | ConvertTo-Json -Depth 12))
 $manifestSha = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($manifestBytes)).ToLowerInvariant()
 
-# Every file in the zip: (zip path, source path, sha256, bytes).
+# Every file in the zip: (zip path, source path, sha256, bytes). The manifest does not list itself; it goes in rewritten.
 $items = [Collections.Generic.List[object]]::new()
+$items.Add([pscustomobject]@{ Zip = 'EngineSdk/binary-sdk.json'; Source = $manifestPath; Sha = $manifestSha; Bytes = [long]$manifestBytes.Length })
 foreach ($entry in $files) {
     $items.Add([pscustomobject]@{ Zip = 'EngineSdk/' + $entry.path; Source = Join-Path $Sdk $entry.path; Sha = [string]$entry.sha256; Bytes = [long]$entry.bytes })
 }
@@ -71,25 +72,73 @@ foreach ($pin in @($manifest.components)) {
 }
 
 # ------------------------------------------------------------------ checks
+$clock = [Diagnostics.Stopwatch]::StartNew()
 $problems = [Collections.Generic.List[string]]::new()
 $profile = [Environment]::GetFolderPath('UserProfile')
 $userName = Split-Path -Leaf $profile
-# Each pattern starts with a literal, so .NET finds candidates with a vectorized search; the UTF-16 forms are matched
-# on the same one-byte-per-char text (no copy per file).
-function ConvertTo-Utf16Pattern([string]$Literal) { return (($Literal.ToCharArray() | ForEach-Object { [regex]::Escape([string]$_) + '\x00' }) -join '') }
+# The byte search runs in C#: a lower-cased copy of each file is searched for the literal parts (one byte per char and
+# UTF-16), and a regular expression confirms a candidate only around it. PowerShell string matching took 13 minutes.
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Text;
+using System.Text.RegularExpressions;
+public static class PackageScan {
+    static byte[][] Forms(string literal) {
+        var one = Encoding.Latin1.GetBytes(literal.ToLowerInvariant());
+        var two = new byte[one.Length * 2];
+        for (int i = 0; i < one.Length; i++) two[i * 2] = one[i];
+        return new[] { one, two };
+    }
+    // Literal needles (lower case) -> the expression that confirms a hit around them (on the original bytes).
+    public static List<string> Scan(byte[] data, string[] needles, Regex[] confirm, int limit) {
+        var lower = new byte[data.Length];
+        for (int i = 0; i < data.Length; i++) { byte b = data[i]; lower[i] = (b >= 65 && b <= 90) ? (byte)(b + 32) : b; }
+        var found = new List<string>();
+        var span = new ReadOnlySpan<byte>(lower);
+        for (int n = 0; n < needles.Length && found.Count < limit; n++) {
+            foreach (var form in Forms(needles[n])) {
+                int from = 0;
+                while (from < span.Length) {
+                    int at = span.Slice(from).IndexOf(form);
+                    if (at < 0) break;
+                    at += from;
+                    int a = Math.Max(0, at - 160), b = Math.Min(data.Length, at + form.Length + 320);
+                    string window = Encoding.Latin1.GetString(data, a, b - a);
+                    if (form.Length != needles[n].Length) window = window.Replace("\0", "");
+                    var m = confirm[n].Match(window);
+                    if (m.Success) { found.Add(m.Value); break; }
+                    from = at + 1;
+                }
+                if (found.Count >= limit) break;
+            }
+        }
+        return found;
+    }
+}
+'@
+$options = [Text.RegularExpressions.RegexOptions]::IgnoreCase -bor [Text.RegularExpressions.RegexOptions]::CultureInvariant
 $sep = '[\\/]'
-$localPatterns = @(
-    "(?i):$sep{1,2}users$sep{1,2}[^\\/\x00`"<>|]{1,64}$sep",
-    "(?i):\x00$sep\x00(?:$sep\x00)?u\x00s\x00e\x00r\x00s\x00$sep\x00",
-    ('(?i)' + [regex]::Escape($userName) + $sep),
-    ('(?i)' + (ConvertTo-Utf16Pattern $userName) + $sep + '\x00')
-) | ForEach-Object { [regex]::new($_, [Text.RegularExpressions.RegexOptions]::Compiled) }
-$secretPatterns = @(
-    'PRIVATE KEY-----', 'ghp_[A-Za-z0-9]{36}', 'github_pat_[A-Za-z0-9_]{40,}', 'sk-ant-[A-Za-z0-9_-]{20,}', 'sk-proj-[A-Za-z0-9_-]{20,}',
-    'sk_live_[A-Za-z0-9]{24,}', 'AKIA[0-9A-Z]{16}', 'xox[abprs]-[0-9]{6,}-[A-Za-z0-9-]{10,}', 'AIza[0-9A-Za-z_-]{35}'
-) | ForEach-Object { [regex]::new($_, [Text.RegularExpressions.RegexOptions]::Compiled) }
+# kind, needle (literal, any case), confirming expression
+$rules = @(
+    @('local path', ':\users\', ":$sep{1,2}users$sep{1,2}[^\\/`"<>|\r\n]{1,64}$sep"),
+    @('local path', ':/users/', ":$sep{1,2}users$sep{1,2}[^\\/`"<>|\r\n]{1,64}$sep"),
+    @('local path', ':\\users\\', ":$sep{1,2}users$sep{1,2}[^\\/`"<>|\r\n]{1,64}$sep"),
+    @('local path', "$userName\", ([regex]::Escape($userName) + $sep)),
+    @('local path', "$userName/", ([regex]::Escape($userName) + $sep)),
+    @('secret-like text', 'private key-----', '-----BEGIN [A-Z ]*PRIVATE KEY-----'),
+    @('secret-like text', 'ghp_', 'ghp_[A-Za-z0-9]{36}'),
+    @('secret-like text', 'github_pat_', 'github_pat_[A-Za-z0-9_]{40,}'),
+    @('secret-like text', 'sk-ant-', 'sk-ant-[A-Za-z0-9_-]{20,}'),
+    @('secret-like text', 'sk-proj-', 'sk-proj-[A-Za-z0-9_-]{20,}'),
+    @('secret-like text', 'sk_live_', 'sk_live_[A-Za-z0-9]{24,}'),
+    @('secret-like text', 'akia', '(?-i:AKIA[0-9A-Z]{16})'),
+    @('secret-like text', 'xox', '(?-i:xox[abprs]-[0-9]{6,}-[A-Za-z0-9-]{10,})'),
+    @('secret-like text', 'aiza', '(?-i:AIza[0-9A-Za-z_-]{35})')
+)
+$needles = [string[]]@($rules | ForEach-Object { $_[1] })
+$confirm = [Text.RegularExpressions.Regex[]]@($rules | ForEach-Object { [regex]::new($_[2], $options) })
 $namePatterns = @('(?i)\.gif$', '(?i)\.pdb$', '(?i)nvngx', '(?i)dlss', '(?i)(^|/)sl\.[a-z_]+\.dll$', '(?i)streamline', '(?i)\.(pfx|snk|p12|key)$', '(?i)(^|/)\.env$', '(?i)(^|/)CesiumMan')
-$latin1 = [Text.Encoding]::Latin1
 $scanned = 0L
 foreach ($item in $items) {
     foreach ($pattern in $namePatterns) { if ($item.Zip -match $pattern) { $problems.Add("file name: $($item.Zip)") } }
@@ -97,14 +146,14 @@ foreach ($item in $items) {
     if ($item.Zip -like '*.nupkg') { continue }
     $data = [IO.File]::ReadAllBytes($item.Source)
     $scanned += $data.Length
-    $text = $latin1.GetString($data)
-    foreach ($pattern in $localPatterns) {
-        $m = $pattern.Match($text)
-        if ($m.Success) { $problems.Add("local path in $($item.Zip): $($m.Value.Replace([string][char]0, ''))"); break }
-    }
-    foreach ($pattern in $secretPatterns) {
-        $m = $pattern.Match($text)
-        if ($m.Success) { $problems.Add("secret-like text in $($item.Zip): $($m.Value.Substring(0, [Math]::Min(12, $m.Value.Length)))...") }
+    $hits = [PackageScan]::Scan($data, $needles, $confirm, 4)
+    $kinds = @{}
+    foreach ($hit in $hits) {
+        $kind = if ($hit -match '(?i)users|' + [regex]::Escape($userName)) { 'local path' } else { 'secret-like text' }
+        $shown = if ($kind -eq 'local path') { $hit } else { $hit.Substring(0, [Math]::Min(12, $hit.Length)) + '...' }
+        if ($kinds.ContainsKey($kind)) { continue }
+        $kinds[$kind] = $true
+        $problems.Add("$kind in $($item.Zip): $shown")
     }
 }
 $problems = @($problems | Select-Object -Unique)
@@ -118,7 +167,7 @@ if ($problems.Count) {
     $problems | Select-Object -First 40 | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
     throw "PACKAGE_CHECK_FAILED: $($problems.Count) problem(s); the list is in $(Join-Path $OutputDirectory 'package-check.json'). Nothing was packaged."
 }
-Write-Host "Check: $($items.Count) files, $([Math]::Round($scanned / 1MB)) MB scanned, nothing unwanted; $($excluded.Count) sample files left out."
+Write-Host "Check: $($items.Count) files, $([Math]::Round($scanned / 1MB)) MB scanned in $([Math]::Round($clock.Elapsed.TotalSeconds)) s, nothing unwanted; $($excluded.Count) sample files left out."
 if ($CheckOnly) { return }
 
 # ------------------------------------------------------------------ the SDK zip (identical files stored once)
@@ -153,6 +202,7 @@ try {
     $e = $zip.CreateEntry('links.json')
     $s = $e.Open(); try { $b = [Text.UTF8Encoding]::new($false).GetBytes((@{ links = @($links) } | ConvertTo-Json -Depth 4)); $s.Write($b, 0, $b.Length) } finally { $s.Dispose() }
 } finally { $zip.Dispose() }
+Write-Host "SDK zip written in $([Math]::Round($clock.Elapsed.TotalSeconds)) s (from the start)."
 $innerSha = (Get-FileHash -LiteralPath $inner -Algorithm SHA256).Hash.ToLowerInvariant()
 $innerBytes = (Get-Item -LiteralPath $inner).Length
 

@@ -6,6 +6,8 @@ rem   install.bat -InstallDir D:\EngineSdk   another folder (keep it short)
 rem   install.bat -NativeAot      also offer the Visual Studio C++ tools (for native products)
 rem   install.bat -Uninstall      remove the SDK
 setlocal
+rem PowerShell 7 started from a pwsh window passes its module path; Windows PowerShell then misses its own modules.
+set "PSModulePath="
 "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%~dp0install.ps1" %*
 set "ENGINE_INSTALL_EXIT=%ERRORLEVEL%"
 if not "%ENGINE_INSTALL_EXIT%"=="0" echo install.bat: failed (exit %ENGINE_INSTALL_EXIT%). The lines above name the reason and the next step.

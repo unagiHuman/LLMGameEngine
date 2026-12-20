@@ -74,7 +74,10 @@ function Invoke-Logged([string]$Exe, [string[]]$Arguments, [string]$Log) {
 }
 function Get-Utf8NoBom { return (New-Object System.Text.UTF8Encoding $false) }
 function Save-Json($Object, [string]$Path) { [IO.File]::WriteAllText($Path, ($Object | ConvertTo-Json -Depth 6), (Get-Utf8NoBom)) }
-function Get-Sha256([string]$Path) { return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant() }
+function Get-Sha256([string]$Path) {
+    $stream = [IO.File]::OpenRead($Path)
+    try { $sha = [Security.Cryptography.SHA256]::Create(); return (-join ($sha.ComputeHash($stream) | ForEach-Object { $_.ToString('x2') })) } finally { $stream.Dispose() }
+}
 
 # ---------------------------------------------------------------- where things are
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
