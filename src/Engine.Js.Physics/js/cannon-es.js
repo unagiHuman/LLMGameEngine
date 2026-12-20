@@ -322,9 +322,63 @@ const stub = (name, code, text) => {
   Object.defineProperty(C, 'name', {value: name});
   return C;
 };
-const shapeText = 'is not in the engine physics (SoftStep has boxes, spheres and static planes)';
-export const Cylinder = stub('Cylinder', 'CYLINDER', shapeText);
-export const ConvexPolyhedron = stub('ConvexPolyhedron', 'CONVEX_POLYHEDRON', shapeText);
+const shapeText = 'is not in the engine physics (SoftStep has boxes, spheres, cylinders and static planes)';
+const cylinderToken = Symbol('cylinder');
+
+// Only a Cylinder is a ConvexPolyhedron here (SoftStep has no general hull); constructing one directly stops.
+export class ConvexPolyhedron extends Shape {
+  constructor(props = {}, token = undefined) {
+    if (token !== cylinderToken) unsupported('CONVEX_POLYHEDRON', `ConvexPolyhedron ${shapeText}`);
+    super({type: SHAPE_TYPES.CONVEXPOLYHEDRON});
+    this.vertices = props.vertices || [];
+    this.faces = props.faces || [];
+    this.faceNormals = this.faces.map((f) => {
+      const a = this.vertices[f[0]], b = this.vertices[f[1]], c = this.vertices[f[2]];
+      const n = b.vsub(a).cross(c.vsub(a)); n.normalize(); return n;
+    });
+    this.worldVertices = []; this.worldVerticesNeedsUpdate = true;
+    this.worldFaceNormals = []; this.worldFaceNormalsNeedsUpdate = true;
+  }
+  updateBoundingSphereRadius() { this.boundingSphereRadius = this.vertices.reduce((r, v) => Math.max(r, v.length()), 0); }
+}
+
+// SoftStep cylinder: a prism of numSegments sides along local Y (a frustum when the radii differ), the body position at
+// the centre of the height. Ring vertex k is at (r sin(2πk/N), ±height/2, r cos(2πk/N)) like THREE.CylinderGeometry.
+export class Cylinder extends ConvexPolyhedron {
+  constructor(radiusTop = 1, radiusBottom = 1, height = 1, numSegments = 8) {
+    if (radiusTop < 0) throw new Error('The cylinder radiusTop cannot be negative.');
+    if (radiusBottom < 0) throw new Error('The cylinder radiusBottom cannot be negative.');
+    const n = numSegments, vertices = [], faces = [], top = [], bottom = [];
+    for (let k = 0; k < n; k++) {
+      const t = (2 * Math.PI * k) / n, s = Math.sin(t), c = Math.cos(t);
+      vertices.push(new Vec3(radiusTop * s, height / 2, radiusTop * c));
+    }
+    for (let k = 0; k < n; k++) {
+      const t = (2 * Math.PI * k) / n, s = Math.sin(t), c = Math.cos(t);
+      vertices.push(new Vec3(radiusBottom * s, -height / 2, radiusBottom * c));
+    }
+    for (let k = 0; k < n; k++) { top.push(k); bottom.push(2 * n - 1 - k); }
+    faces.push(top, bottom);
+    for (let k = 0; k < n; k++) { const k1 = (k + 1) % n; faces.push([k, n + k, n + k1, k1]); }
+    super({vertices, faces}, cylinderToken);
+    this.type = SHAPE_TYPES.CYLINDER;
+    this.radiusTop = radiusTop; this.radiusBottom = radiusBottom; this.height = height; this.numSegments = numSegments;
+    this.updateBoundingSphereRadius();
+  }
+  // Moments of the prism itself (SoftStep uses the same closed forms).
+  _mass() {
+    const n = this.numSegments, t = (2 * Math.PI) / n, rt = this.radiusTop, rb = this.radiusBottom, h = this.height, hh = h / 2;
+    const k = 0.5 * n * Math.sin(t), c = (n * Math.sin(t) * (2 + Math.cos(t))) / 12, a = rb, b = rt - rb;
+    const r2 = (h * (rb * rb + rb * rt + rt * rt)) / 3, r4 = (h * (rb ** 4 + rb ** 3 * rt + rb * rb * rt * rt + rb * rt ** 3 + rt ** 4)) / 5;
+    const r2y2 = h * hh * hh * ((a * a) / 3 + (a * b) / 3 + (2 * b * b) / 15);
+    return {volume: k * r2, iy: c * r4, ixz: 0.5 * c * r4 + k * r2y2};
+  }
+  volume() { return this._mass().volume; }
+  calculateLocalInertia(mass, target = new Vec3()) {
+    const m = this._mass(), d = mass / m.volume;
+    return target.set(d * m.ixz, d * m.iy, d * m.ixz);
+  }
+}
 export const Trimesh = stub('Trimesh', 'TRIMESH', shapeText);
 export const Heightfield = stub('Heightfield', 'HEIGHTFIELD', shapeText);
 export const Particle = stub('Particle', 'PARTICLE', shapeText);
@@ -452,8 +506,8 @@ export class Body extends EventTarget {
     if (this.shapes.length > 0) unsupported('COMPOUND', 'a body with more than one shape (SoftStep bodies have one box or sphere)');
     if ((offset && (offset.x !== 0 || offset.y !== 0 || offset.z !== 0)) || (orientation && (orientation.x !== 0 || orientation.y !== 0 || orientation.z !== 0 || orientation.w !== 1)))
       unsupported('SHAPE_OFFSET', 'addShape with an offset or orientation (the shape is at the body centre in SoftStep)');
-    if (!(shape instanceof Box || shape instanceof Sphere || shape instanceof Plane))
-      unsupported('SHAPE', `addShape: ${shape && shape.constructor ? shape.constructor.name : typeof shape} (SoftStep has Box, Sphere and Plane)`);
+    if (!(shape instanceof Box || shape instanceof Sphere || shape instanceof Plane || shape instanceof Cylinder))
+      unsupported('SHAPE', `addShape: ${shape && shape.constructor ? shape.constructor.name : typeof shape} (SoftStep has Box, Sphere, Cylinder and Plane)`);
     this.shapes.push(shape); this.shapeOffsets.push(offset ? offset.clone() : new Vec3()); this.shapeOrientations.push(orientation ? orientation.clone() : new Quaternion());
     shape.body = this;
     this.updateMassProperties(); this.updateBoundingRadius(); this.aabbNeedsUpdate = true;
@@ -475,8 +529,9 @@ export class Body extends EventTarget {
     if (!s) { this.aabb.lowerBound.copy(this.position); this.aabb.upperBound.copy(this.position); return; }
     let ex, ey, ez;
     if (s instanceof Sphere) { ex = ey = ez = s.radius; }
-    else if (s instanceof Box) {
-      const q = this.quaternion, h = s.halfExtents;
+    else if (s instanceof Box || s instanceof Cylinder) {
+      const q = this.quaternion, r = s instanceof Cylinder ? Math.max(s.radiusTop, s.radiusBottom) : 0;
+      const h = s instanceof Box ? s.halfExtents : {x: r, y: s.height / 2, z: r};
       const c0 = q.vmult(new Vec3(h.x, 0, 0), tmpA), c1 = q.vmult(new Vec3(0, h.y, 0)), c2 = q.vmult(new Vec3(0, 0, h.z));
       ex = Math.abs(c0.x) + Math.abs(c1.x) + Math.abs(c2.x); ey = Math.abs(c0.y) + Math.abs(c1.y) + Math.abs(c2.y); ez = Math.abs(c0.z) + Math.abs(c1.z) + Math.abs(c2.z);
     } else { ex = ey = ez = Number.MAX_VALUE; }
@@ -838,6 +893,10 @@ export class World extends EventTarget {
     if (b.shapes.length === 0) unsupported('NO_SHAPE', 'a body without a shape (add a Box, Sphere or Plane)');
     const s = b.shapes[0];
     if (s instanceof Plane && b.type !== Body.STATIC) unsupported('DYNAMIC_PLANE', 'a Plane on a body with mass (SoftStep planes are static)');
+    if (s instanceof Cylinder) {
+      if (!(s.radiusTop >= 0.005 && s.radiusBottom >= 0.005)) unsupported('CONE', `a Cylinder with radiusTop ${s.radiusTop}, radiusBottom ${s.radiusBottom}: SoftStep cylinders need both radii 0.005..100 m (no cone)`);
+      if (!(Number.isInteger(s.numSegments) && s.numSegments >= 3 && s.numSegments <= 32)) unsupported('CYLINDER_SEGMENTS', `Cylinder numSegments ${s.numSegments}: SoftStep cylinders have 3..32 segments`);
+    }
     this._shapeFilter(s);
   }
 
@@ -847,10 +906,12 @@ export class World extends EventTarget {
     if (b.type === Body.DYNAMIC && b.allowSleep === false && this.allowSleep) note('JS_PHYSICS_BODY_ALLOW_SLEEP', 'body.allowSleep = false: the body is woken every step (its island stays awake)');
     const io = this._buffers().io, s = b.shapes[0], st = b.type === Body.STATIC;
     const q = unitQ(b.quaternion);
-    io[0] = s instanceof Sphere ? 1 : s instanceof Plane ? 2 : 0;
+    io[0] = s instanceof Sphere ? 1 : s instanceof Plane ? 2 : s instanceof Cylinder ? 3 : 0;
     io[1] = st ? 1 : b.type === Body.KINEMATIC ? 2 : 0;
     io[2] = b.fixedRotation || (b.angularFactor.x === 0 && b.angularFactor.y === 0 && b.angularFactor.z === 0) ? 1 : 0;
     if (s instanceof Sphere) { io[3] = s.radius; io[4] = 0; io[5] = 0; } else if (s instanceof Box) { io[3] = s.halfExtents.x; io[4] = s.halfExtents.y; io[5] = s.halfExtents.z; }
+    else if (s instanceof Cylinder) { io[3] = s.radiusTop; io[4] = s.height / 2; io[5] = s.radiusBottom; }
+    io[26] = s instanceof Cylinder ? s.numSegments : 0;
     io[6] = b.mass; b._class = io[7] = this._classOf(b);
     io[8] = b.position.x; io[9] = b.position.y; io[10] = b.position.z;
     io[11] = q[0]; io[12] = q[1]; io[13] = q[2]; io[14] = q[3];

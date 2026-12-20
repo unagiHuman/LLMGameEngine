@@ -8,7 +8,8 @@ internal struct SoftShapeInfo
     internal SoftShapeKind Kind;
     internal SoftVector3 Center;
     internal SoftMatrix3 Rotation;
-    internal SoftVector3 Extent;   // box half extents, or (radius, 0, 0)
+    internal SoftVector3 Extent;   // box half extents, or (radius, 0, 0), or a cylinder's (top radius, half height, bottom radius)
+    internal int Segments;         // J24b: a cylinder's sides
 }
 
 /// <summary>Up to eight candidate points before reduction to four (all in world space).</summary>

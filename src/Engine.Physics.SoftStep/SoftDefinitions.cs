@@ -7,6 +7,10 @@ public enum SoftShapeKind : byte
     Box = 0,
     /// <summary>Sphere given by its radius (HalfExtents.X).</summary>
     Sphere = 1,
+    /// <summary>J24b: cylinder along the local Y axis as a convex prism of <see cref="SoftBodyDefinition.Segments"/> sides
+    /// (3..32): HalfExtents = (top radius, half height, bottom radius); a frustum when the radii differ. Vertex k of a ring is
+    /// at (r sin(2πk/N), ±h, r cos(2πk/N)). The body position is the centre of the height (the rotation centre).</summary>
+    Cylinder = 2,
 }
 
 /// <summary>
@@ -59,12 +63,18 @@ public readonly record struct SoftBodyDefinition(
     /// island; an overlap wakes a sleeping body as a contact does. Saved (PHYSOFT2).</summary>
     public bool IsSensor { get; init; }
 
+    /// <summary>J24b: sides of a <see cref="SoftShapeKind.Cylinder"/> (3..32); 0 for other shapes. Saved (PHYSOFT2).</summary>
+    public byte Segments { get; init; }
+
     /// <summary>Dynamic box.</summary>
     public static SoftBodyDefinition Box(uint id, SoftVector3 halfExtents, float mass, SoftMaterial material) =>
         new(id, SoftShapeKind.Box, halfExtents, mass, material);
     /// <summary>Dynamic sphere.</summary>
     public static SoftBodyDefinition Sphere(uint id, float radius, float mass, SoftMaterial material) =>
         new(id, SoftShapeKind.Sphere, new(radius, 0f, 0f), mass, material);
+    /// <summary>J24b: dynamic cylinder (frustum when the radii differ) along local Y, <paramref name="segments"/> sides.</summary>
+    public static SoftBodyDefinition Cylinder(uint id, float radiusTop, float radiusBottom, float height, int segments, float mass, SoftMaterial material) =>
+        new(id, SoftShapeKind.Cylinder, new(radiusTop, 0.5f * height, radiusBottom), mass, material) { Segments = (byte)(segments < 0 ? 0 : segments > 255 ? 255 : segments) };
     /// <summary>Static box (never moves, infinite mass).</summary>
     public static SoftBodyDefinition StaticBox(uint id, SoftVector3 halfExtents, SoftMaterial material) =>
         new(id, SoftShapeKind.Box, halfExtents, 0f, material, true);

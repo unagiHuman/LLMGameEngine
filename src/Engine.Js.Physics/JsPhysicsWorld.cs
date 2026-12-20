@@ -123,10 +123,11 @@ internal sealed class JsPhysicsWorld
     private static SoftQuaternion Q(double[] a, int i) => new((float)a[i], (float)a[i + 1], (float)a[i + 2], (float)a[i + 3]);
 
     /// <summary>
-    /// Adds a body or plane from io: [0] shape (0 box, 1 sphere, 2 plane), [1] 0 dynamic, 1 static, 2 kinematic, [2] fixed rotation, [3..5] half
-    /// extents (sphere: radius in [3]), [6] mass, [7] material class, [8..10] position, [11..14] quaternion,
+    /// Adds a body or plane from io: [0] shape (0 box, 1 sphere, 2 plane, 3 cylinder), [1] 0 dynamic, 1 static, 2 kinematic, [2] fixed rotation, [3..5] half
+    /// extents (sphere: radius in [3]; cylinder: top radius, half height, bottom radius), [6] mass, [7] material class, [8..10] position, [11..14] quaternion,
     /// [15..17] velocity, [18..20] angular velocity, [21] linear and [22] angular velocity factor per tick (damping),
-    /// [23] collision filter group and [24] mask (int32 values), [25] 1 for a sensor (no response). Returns the slot.
+    /// [23] collision filter group and [24] mask (int32 values), [25] 1 for a sensor (no response), [26] a cylinder's
+    /// segments. Returns the slot.
     /// </summary>
     public int Add()
     {
@@ -151,9 +152,12 @@ internal sealed class JsPhysicsWorld
             }
             else
             {
-                var d = new SoftBodyDefinition(id, shape == 1 ? SoftShapeKind.Sphere : SoftShapeKind.Box,
+                var d = new SoftBodyDefinition(id, shape == 1 ? SoftShapeKind.Sphere : shape == 3 ? SoftShapeKind.Cylinder : SoftShapeKind.Box,
                     shape == 1 ? new((float)io[3], 0f, 0f) : V(io, 3), isStatic || kinematic ? 0f : (float)io[6], SoftMaterial.Default, isStatic)
-                { FixedRotation = io[2] != 0, MaterialClass = material, IsKinematic = kinematic, FilterGroup = group, FilterMask = mask, IsSensor = sensor };
+                {
+                    FixedRotation = io[2] != 0, MaterialClass = material, IsKinematic = kinematic, FilterGroup = group, FilterMask = mask, IsSensor = sensor,
+                    Segments = shape == 3 ? (byte)io[26] : (byte)0,
+                };
                 world.AddBody(d, new SoftBodyState(p, q, isStatic ? default : V(io, 15), isStatic ? default : V(io, 18)));
                 definitions[slot] = d;
                 slotKind[slot] = isStatic ? (byte)2 : kinematic ? (byte)4 : (byte)1;

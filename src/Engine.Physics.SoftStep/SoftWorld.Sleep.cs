@@ -111,6 +111,7 @@ public sealed partial class SoftWorld
             Center = new(f[SoftBodyColumns.Px][i], f[SoftBodyColumns.Py][i], f[SoftBodyColumns.Pz][i]),
             Rotation = SoftMatrix3.FromRotation(Rotation(b, i)),
             Extent = new(hx, hy, hz),
+            Segments = b.Segments[i],
         };
     }
 

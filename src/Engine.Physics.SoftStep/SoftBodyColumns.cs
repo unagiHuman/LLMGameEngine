@@ -31,6 +31,8 @@ internal sealed class SoftBodyColumns
     internal uint[] Group;
     internal uint[] Mask;
     internal byte[] Sensor;
+    // J24b: side count of a cylinder (3..32; 0 for other shapes).
+    internal byte[] Segments;
     internal readonly float[][] F = new float[FloatColumns][];
 
     internal SoftBodyColumns(int capacity)
@@ -46,6 +48,7 @@ internal sealed class SoftBodyColumns
         Group = new uint[capacity];
         Mask = new uint[capacity];
         Sensor = new byte[capacity];
+        Segments = new byte[capacity];
         for (int c = 0; c < FloatColumns; c++) F[c] = new float[capacity];
     }
 
@@ -67,6 +70,7 @@ internal sealed class SoftBodyColumns
         Array.Resize(ref Group, capacity);
         Array.Resize(ref Mask, capacity);
         Array.Resize(ref Sensor, capacity);
+        Array.Resize(ref Segments, capacity);
         for (int c = 0; c < FloatColumns; c++) Array.Resize(ref F[c], capacity);
     }
 
@@ -86,6 +90,7 @@ internal sealed class SoftBodyColumns
         Array.Copy(source.Group, Group, n);
         Array.Copy(source.Mask, Mask, n);
         Array.Copy(source.Sensor, Sensor, n);
+        Array.Copy(source.Segments, Segments, n);
         for (int c = 0; c < FloatColumns; c++) Array.Copy(source.F[c], F[c], n);
     }
 
@@ -103,6 +108,7 @@ internal sealed class SoftBodyColumns
         Group[w] = 1u;
         Mask[w] = uint.MaxValue;
         Sensor[w] = 0;
+        Segments[w] = 0;
         for (int c = 0; c < FloatColumns; c++) F[c][w] = 0f;
         F[Qw][w] = 1f;
     }
@@ -117,7 +123,7 @@ internal sealed class SoftBodyColumns
             if (w != r)
             {
                 Id[w] = Id[r]; Kind[w] = Kind[r]; Static[w] = Static[r]; Asleep[w] = Asleep[r]; Quiet[w] = Quiet[r]; Island[w] = Island[r]; Material[w] = Material[r];
-                Group[w] = Group[r]; Mask[w] = Mask[r]; Sensor[w] = Sensor[r];
+                Group[w] = Group[r]; Mask[w] = Mask[r]; Sensor[w] = Sensor[r]; Segments[w] = Segments[r];
                 for (int c = 0; c < FloatColumns; c++) F[c][w] = F[c][r];
             }
             w++;
@@ -140,6 +146,7 @@ internal sealed class SoftBodyColumns
         Array.Copy(Group, index + 1, Group, index, tail);
         Array.Copy(Mask, index + 1, Mask, index, tail);
         Array.Copy(Sensor, index + 1, Sensor, index, tail);
+        Array.Copy(Segments, index + 1, Segments, index, tail);
         for (int c = 0; c < FloatColumns; c++) Array.Copy(F[c], index + 1, F[c], index, tail);
         Count--;
         ClearWorldSlot();

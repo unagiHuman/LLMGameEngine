@@ -39,8 +39,8 @@ public sealed partial class SoftWorld
         var c = contacts;
         int points = c.TotalPoints();
         bool v2 = UsesFilters();
-        int extra = v2 ? FilterRecordBytes : 0;
-        int size = 8 + 32 + 16 * 4 + 9 + 8 + 4 + planes.Length * (32 + extra) + 4 + b.Count * (BodyRecordBytes + extra)
+        int extra = v2 ? FilterRecordBytes : 0, bodyExtra = v2 ? FilterRecordBytes + 1 : 0;
+        int size = 8 + 32 + 16 * 4 + 9 + 8 + 4 + planes.Length * (32 + extra) + 4 + b.Count * (BodyRecordBytes + bodyExtra)
             + 4 + c.Count * 10 + points * 45;
         var w = new Writer(new byte[size]);
         w.Bytes(v2 ? SoftSave.MagicFilters : SoftSave.Magic);
@@ -65,7 +65,7 @@ public sealed partial class SoftWorld
             w.U(b.Id[i]); w.B(b.Kind[i]); w.B(b.Static[i]);
             for (int col = 0; col < SoftBodyColumns.FloatColumns; col++) w.F(b.F[col][i]);
             w.B(b.Asleep[i]); w.I(b.Quiet[i]); w.U(b.Island[i]);
-            if (v2) { w.U(b.Group[i]); w.U(b.Mask[i]); w.B(b.Sensor[i]); }
+            if (v2) { w.U(b.Group[i]); w.U(b.Mask[i]); w.B(b.Sensor[i]); w.B(b.Segments[i]); }
         }
         w.I(c.Count);
         for (int k = 0; k < c.Count; k++)
@@ -97,7 +97,7 @@ public sealed partial class SoftWorld
         bool v2 = data.Length >= 8 && data[..8].SequenceEqual(SoftSave.MagicFilters);
         if (data.Length < 8 || (!v2 && !data[..8].SequenceEqual(SoftSave.Magic)))
             throw new SoftPhysicsException("SOFT_SAVE_MAGIC", "not a SoftStep save (expected PHYSOFT1 or PHYSOFT2).");
-        int extra = v2 ? FilterRecordBytes : 0;
+        int extra = v2 ? FilterRecordBytes : 0, bodyExtra = v2 ? FilterRecordBytes + 1 : 0;
         var r = new Reader(data);
         r.Skip(8);
         if (!r.Bytes(32).SequenceEqual(SoftSave.ContractFingerprint()))
@@ -136,7 +136,7 @@ public sealed partial class SoftWorld
         // The constructor normalises plane normals; restore the saved bits exactly.
         world.planes = planes;
         world.tick = tick;
-        int count = r.Count(BodyRecordBytes + extra);
+        int count = r.Count(BodyRecordBytes + bodyExtra);
         var b = world.bodies;
         b.Reserve(count);
         b.Count = count;
@@ -147,12 +147,14 @@ public sealed partial class SoftWorld
             b.Static[i] = r.B();
             for (int col = 0; col < SoftBodyColumns.FloatColumns; col++) b.F[col][i] = r.F();
             b.Asleep[i] = r.B(); b.Quiet[i] = r.I(); b.Island[i] = r.U();
-            if (v2) { b.Group[i] = r.U(); b.Mask[i] = r.U(); b.Sensor[i] = SensorFlag(r.B()) ? (byte)1 : (byte)0; }
-            else { b.Group[i] = 1u; b.Mask[i] = uint.MaxValue; b.Sensor[i] = 0; }
+            if (v2) { b.Group[i] = r.U(); b.Mask[i] = r.U(); b.Sensor[i] = SensorFlag(r.B()) ? (byte)1 : (byte)0; b.Segments[i] = r.B(); }
+            else { b.Group[i] = 1u; b.Mask[i] = uint.MaxValue; b.Sensor[i] = 0; b.Segments[i] = 0; }
             if (b.Asleep[i] > 1 || b.Quiet[i] < 0 || (b.Asleep[i] != 0) != (b.Island[i] != 0) || (b.Static[i] != 0 && b.Asleep[i] != 0)
                 || (b.Asleep[i] != 0 && !settings.SleepEnabled))
                 throw new SoftPhysicsException("SOFT_SAVE_INVALID", $"body record {i} has an invalid sleep state.");
-            if (b.Kind[i] > 1 || b.Static[i] > 2 || b.Id[i] == 0) throw new SoftPhysicsException("SOFT_SAVE_INVALID", $"body record {i} is damaged.");
+            bool cylinder = b.Kind[i] == (byte)SoftShapeKind.Cylinder;
+            if (b.Kind[i] > (v2 ? 2 : 1) || b.Static[i] > 2 || b.Id[i] == 0
+                || (cylinder ? b.Segments[i] < 3 || b.Segments[i] > SoftHull.MaxSegments : b.Segments[i] != 0)) throw new SoftPhysicsException("SOFT_SAVE_INVALID", $"body record {i} is damaged.");
             for (int col = 0; col < SoftBodyColumns.FloatColumns; col++)
                 if (!SoftMath.IsFinite(b.F[col][i])) throw new SoftPhysicsException("SOFT_SAVE_INVALID", $"body {b.Id[i]} has a non-finite value.");
         }
@@ -205,12 +207,13 @@ public sealed partial class SoftWorld
     private static bool SensorFlag(byte v) =>
         v <= 1 ? v == 1 : throw new SoftPhysicsException("SOFT_SAVE_INVALID", "a sensor flag is not 0 or 1.");
 
-    // J24b: a filter, a sensor, or a sensor's remembered overlap point anywhere (the save is then PHYSOFT2).
+    // J24b: a filter, a sensor, a sensor's remembered overlap point or a cylinder anywhere (the save is then PHYSOFT2; body
+    // records end with group, mask, sensor and the cylinder's side count, plane records with group, mask and sensor).
     private bool UsesFilters()
     {
         foreach (var p in planes) if (p.FilterGroup != 1u || p.FilterMask != uint.MaxValue || p.IsSensor) return true;
         var b = bodies;
-        for (int i = 0; i < b.Count; i++) if (b.Group[i] != 1u || b.Mask[i] != uint.MaxValue || b.Sensor[i] != 0) return true;
+        for (int i = 0; i < b.Count; i++) if (b.Group[i] != 1u || b.Mask[i] != uint.MaxValue || b.Sensor[i] != 0 || b.Segments[i] != 0) return true;
         var c = contacts;
         for (int k = 0; k < c.Count; k++) if (c.PointCount[k] > 0 && c.Points[k * 4].HasAnchor == 2) return true;
         return false;

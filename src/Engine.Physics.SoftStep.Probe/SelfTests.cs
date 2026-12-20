@@ -33,6 +33,7 @@ internal static class SelfTests
         SaveLoad();
         SimdScalar();
         FiltersSensors();
+        Cylinders();
         Check("example", Example.Run() == 0);
         string fingerprint = NumericFingerprint();
         Results.Add("numericFingerprint " + fingerprint);
@@ -186,6 +187,78 @@ internal static class SelfTests
     }
 
     private const int SoftBodyColumnsPx = 10;
+
+    // J24b: cylinders (prisms along Y) on a plane, stacked, under a sphere and a box, on a box, rolling; saves; mass; rays.
+    private static void Cylinders()
+    {
+        var m = new SoftMaterial(0.5f, 0f);
+        SoftWorld World() => new(new SoftWorldSettings { Gravity = new(0f, -9.82f, 0f) }, [new SoftPlane(1, SoftVector3.UnitY, 0f, m)]);
+        string F(float v) => v.ToString("R", C);
+        float Tilt(SoftWorld w, uint id)
+        {
+            var q = w.GetPose(id).Rotation;
+            var up = q.Rotate(SoftVector3.UnitY);
+            return SoftMath.Abs(up.Y);
+        }
+        // resting upright, then asleep
+        var w1 = World();
+        w1.AddBody(SoftBodyDefinition.Cylinder(10, 0.5f, 0.5f, 1f, 8, 1f, m), SoftBodyState.At(new(0f, 0.6f, 0f)));
+        int asleep = -1;
+        for (int t = 1; t <= 300 && asleep < 0; t++) { w1.Step(); if (w1.AwakeBodyCount == 0) asleep = t; }
+        Check("cylinder-rest", SoftMath.Abs(w1.GetPose(10).Position.Y - 0.5f) < 0.02f && Tilt(w1, 10) > 0.999f && asleep > 0,
+            $"y={F(w1.GetPose(10).Position.Y)} asleep@{asleep}");
+        // a stack of three, a sphere and a box on top
+        var w2 = World();
+        for (uint k = 0; k < 3; k++) w2.AddBody(SoftBodyDefinition.Cylinder(10 + k, 0.4f, 0.4f, 0.5f, 12, 1f, m), SoftBodyState.At(new(0f, 0.26f + 0.51f * k, 0f)));
+        w2.AddBody(SoftBodyDefinition.Sphere(20, 0.2f, 0.5f, m), SoftBodyState.At(new(0f, 1.8f, 0f)));
+        w2.AddBody(SoftBodyDefinition.Cylinder(21, 0.3f, 0.3f, 0.4f, 16, 1f, m), SoftBodyState.At(new(3f, 0.25f, 0f)));
+        w2.AddBody(SoftBodyDefinition.Box(22, new(0.25f, 0.1f, 0.25f), 1f, m), SoftBodyState.At(new(3f, 0.6f, 0f)));
+        for (int t = 1; t <= 300; t++) w2.Step();
+        float top = w2.GetPose(12).Position.Y;
+        Check("cylinder-stack", SoftMath.Abs(top - 1.25f) < 0.03f && Tilt(w2, 12) > 0.999f && SoftMath.Abs(w2.GetPose(12).Position.X) < 0.02f, $"top={F(top)}");
+        Check("cylinder-sphere-on-top", SoftMath.Abs(w2.GetPose(20).Position.Y - 1.7f) < 0.03f, $"y={F(w2.GetPose(20).Position.Y)}");
+        Check("cylinder-box-on-top", SoftMath.Abs(w2.GetPose(22).Position.Y - 0.5f) < 0.02f, $"y={F(w2.GetPose(22).Position.Y)}");
+        // on a static box
+        var w3 = World();
+        w3.AddBody(SoftBodyDefinition.StaticBox(10, new(1f, 0.5f, 1f), m), SoftBodyState.At(new(0f, 0.5f, 0f)));
+        w3.AddBody(SoftBodyDefinition.Cylinder(11, 0.3f, 0.5f, 0.6f, 10, 1f, m), SoftBodyState.At(new(0.2f, 1.4f, 0f)));   // a frustum
+        for (int t = 1; t <= 240; t++) w3.Step();
+        Check("frustum-on-box", SoftMath.Abs(w3.GetPose(11).Position.Y - 1.3f) < 0.02f && Tilt(w3, 11) > 0.999f, $"y={F(w3.GetPose(11).Position.Y)}");
+        // rolling on its side: it moves, then stops
+        var w4 = World();
+        var side = SoftQuaternion.FromAxisAngle(new SoftVector3(1f, 0f, 0f), SoftMath.HalfPi);   // axis along Z
+        w4.AddBody(SoftBodyDefinition.Cylinder(10, 0.4f, 0.4f, 0.6f, 24, 1f, new SoftMaterial(0.8f, 0f)), new SoftBodyState(new(0f, 0.41f, 0f), side, new(3f, 0f, 0f), new(0f, 0f, -7.5f)));
+        float maxX = 0f; int stop = -1;
+        for (int t = 1; t <= 1500 && stop < 0; t++) { w4.Step(); maxX = SoftMath.Max(maxX, w4.GetPose(10).Position.X); if (w4.AwakeBodyCount == 0) stop = t; }
+        var pose = w4.GetPose(10);
+        Check("cylinder-roll-stop", maxX > 1f && stop > 0 && SoftMath.Abs(pose.Position.Y - 0.4f) < 0.03f, $"x={F(pose.Position.X)} y={F(pose.Position.Y)} stop@{stop}");
+        // cylinder on cylinder crossed (edge contact), side by side
+        var w5 = World();
+        w5.AddBody(SoftBodyDefinition.Cylinder(10, 0.3f, 0.3f, 2f, 16, 1f, m), new SoftBodyState(new(0f, 0.3f, 0f), side));
+        var across = SoftQuaternion.FromAxisAngle(new SoftVector3(0f, 0f, 1f), SoftMath.HalfPi);   // axis along X
+        w5.AddBody(SoftBodyDefinition.Cylinder(11, 0.3f, 0.3f, 2f, 16, 1f, m), new SoftBodyState(new(0f, 0.95f, 0f), across));
+        for (int t = 1; t <= 300; t++) w5.Step();
+        Check("cylinder-crossed", w5.GetPose(11).Position.Y > 0.8f && w5.GetPose(11).Position.Y < 0.95f, $"y={F(w5.GetPose(11).Position.Y)}");
+        // save mid-fall: PHYSOFT2, continues bit for bit
+        var w6 = World();
+        w6.AddBody(SoftBodyDefinition.Cylinder(10, 0.5f, 0.5f, 1f, 8, 1f, m), new SoftBodyState(new(0f, 2f, 0f), SoftQuaternion.FromAxisAngle(new SoftVector3(0f, 0f, 1f), 0.4f)));
+        for (int t = 1; t <= 20; t++) w6.Step();
+        byte[] save = w6.Save();
+        var w7 = SoftWorld.Load(save);
+        bool same = w7.Save().AsSpan().SequenceEqual(save);
+        for (int t = 0; t < 120; t++) { w6.Step(); w7.Step(); same &= w6.Save().AsSpan().SequenceEqual(w7.Save()); }
+        Check("cylinder-save", save.AsSpan(0, 8).SequenceEqual(SoftSave.MagicFilters) && same);
+        // the prism's moments approach the round cylinder's as the sides grow (1/2 m r^2 about the axis)
+        SoftHull.CylinderMass(1f, 0.5f, 1f, 32, out float volume, out float ixz, out float iy);
+        float ratio = iy / volume;   // per unit mass
+        Check("cylinder-mass", SoftMath.Abs(ratio - 0.5f) < 0.01f && SoftMath.Abs(ixz / volume - (0.25f + 1f / 12f)) < 0.01f, $"Iy/m={F(ratio)} Ix/m={F(ixz / volume)}");
+        // a ray hits the side at the face distance
+        Span<SoftRayHit> hits = stackalloc SoftRayHit[4];
+        int count = w1.Raycast(new(3f, 0.5f, 0f), new(-3f, 0.5f, 0f), hits);
+        float expect = (3f - 0.5f) / 6f;   // ring vertex 2 is at (r, y, 0)
+        Check("cylinder-ray", count >= 1 && hits[0].Id == 10 && SoftMath.Abs(hits[0].Fraction - expect) < 0.002f, $"f={F(count > 0 ? hits[0].Fraction : -1f)} expect {F(expect)}");
+        Expect("cylinder-segments", "SOFT_SHAPE_RANGE", () => World().AddBody(SoftBodyDefinition.Cylinder(10, 0.5f, 0.5f, 1f, 2, 1f, m), SoftBodyState.At(new(0f, 1f, 0f))));
+    }
 
     // J24b: collision filters, sensors, PHYSOFT2 saves.
     private static void FiltersSensors()

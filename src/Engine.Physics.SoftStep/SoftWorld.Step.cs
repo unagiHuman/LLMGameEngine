@@ -330,13 +330,16 @@ public sealed partial class SoftWorld
             body.Vx = f[SoftBodyColumns.Vx][i]; body.Vy = f[SoftBodyColumns.Vy][i]; body.Vz = f[SoftBodyColumns.Vz][i];
             body.Wx = f[SoftBodyColumns.Wx][i]; body.Wy = f[SoftBodyColumns.Wy][i]; body.Wz = f[SoftBodyColumns.Wz][i];
             float hx = f[SoftBodyColumns.HalfX][i], hy = f[SoftBodyColumns.HalfY][i], hz = f[SoftBodyColumns.HalfZ][i];
-            sc.Radius[i] = b.Kind[i] == (byte)SoftShapeKind.Sphere ? hx : SoftMath.Sqrt(hx * hx + hy * hy + hz * hz);
+            sc.Radius[i] = b.Kind[i] == (byte)SoftShapeKind.Sphere ? hx
+                : b.Kind[i] == (byte)SoftShapeKind.Cylinder ? SoftMath.Sqrt(SoftMath.Max(hx, hz) * SoftMath.Max(hx, hz) + hy * hy)
+                : SoftMath.Sqrt(hx * hx + hy * hy + hz * hz);
             sc.Shape[i] = new SoftShapeInfo
             {
                 Kind = (SoftShapeKind)b.Kind[i],
                 Center = new(f[SoftBodyColumns.Px][i], f[SoftBodyColumns.Py][i], f[SoftBodyColumns.Pz][i]),
                 Rotation = r,
                 Extent = new(hx, hy, hz),
+                Segments = b.Segments[i],
             };
         }
     }
@@ -785,10 +788,19 @@ public sealed partial class SoftWorld
         {
             SoftPlane p = planes[plane];
             if (sb.Kind == SoftShapeKind.Box) SoftCollide.PlaneBox(p.Normal, p.Offset, sb, margin, ref m);
+            else if (sb.Kind == SoftShapeKind.Cylinder) SoftHull.PlaneHull(p.Normal, p.Offset, sb, margin, ref m);
             else SoftCollide.PlaneSphere(p.Normal, p.Offset, sb, margin, ref m);
             return 0;
         }
         ref readonly SoftShapeInfo sa = ref scratch.Shape[ia];
+        if (sa.Kind == SoftShapeKind.Cylinder || sb.Kind == SoftShapeKind.Cylinder)
+        {
+            // J24b: pairs with a cylinder go through the hull code.
+            if (sb.Kind == SoftShapeKind.Sphere) { SoftHull.HullSphere(sa, sb, true, margin, ref m); return 1; }
+            if (sa.Kind == SoftShapeKind.Sphere) { SoftHull.HullSphere(sb, sa, false, margin, ref m); return 2; }
+            SoftHull.HullHull(sa, sb, margin, ref m, prefer);
+            return m.Count > 0 && (m.Feature[0] & SoftCollide.FlagReferenceB) != 0 ? 2 : 1;
+        }
         if (sa.Kind == SoftShapeKind.Box && sb.Kind == SoftShapeKind.Box)
         {
             SoftCollide.BoxBox(sa, sb, margin, ref m, prefer);
