@@ -14,15 +14,17 @@
       <Output TaskParameter="Items" ItemName="_SdkDigest" />
     </GetFileHash>
     <PropertyGroup>
+      <!-- J26: IL compiled with the export's path map differs from IL compiled without it (the map's own path is not part of the key). -->
+      <_SdkPathMapped Condition="'$(PathMap)' != ''">pathmap</_SdkPathMapped>
       <_SdkStamp>$(IntermediateOutputPath)sdk-compile.sha256</_SdkStamp>
-      <_SdkOptions>$(NETCoreSdkVersion)|$(Configuration)|$(TargetFramework)|$(RuntimeIdentifier)|$(PublishAot)|$(EnableGameDevelopment)|$(EnableShaderDevelopmentWorker)|$(LangVersion)|$(Nullable)|$(Optimize)|$(AllowUnsafeBlocks)|$(DefineConstants)</_SdkOptions>
+      <_SdkOptions>$(NETCoreSdkVersion)|$(Configuration)|$(TargetFramework)|$(RuntimeIdentifier)|$(PublishAot)|$(EnableGameDevelopment)|$(EnableShaderDevelopmentWorker)|$(_SdkPathMapped)|$(LangVersion)|$(Nullable)|$(Optimize)|$(AllowUnsafeBlocks)|$(DefineConstants)</_SdkOptions>
     </PropertyGroup>
     <!-- ProjectReference builds clear the executable RID. Compare the resulting
          library inputs, not the parent's restore switches. Ignore just the
          private obj root in generated source and reference paths. -->
     <PropertyGroup>
       <_SdkObjRoot>$([System.IO.Path]::GetFullPath('$(ArtifactsPath)'))</_SdkObjRoot>
-      <_SdkCodegen>$(NETCoreSdkVersion)|$(Configuration)|$(TargetFramework)|$(RuntimeIdentifier)|$(PlatformTarget)|$(OutputType)|$(LangVersion)|$(Nullable)|$(Optimize)|$(AllowUnsafeBlocks)|$(CheckForOverflowUnderflow)|$(DebugType)|$(DefineConstants)</_SdkCodegen>
+      <_SdkCodegen>$(NETCoreSdkVersion)|$(Configuration)|$(TargetFramework)|$(RuntimeIdentifier)|$(PlatformTarget)|$(OutputType)|$(LangVersion)|$(Nullable)|$(Optimize)|$(AllowUnsafeBlocks)|$(CheckForOverflowUnderflow)|$(DebugType)|$(_SdkPathMapped)|$(DefineConstants)</_SdkCodegen>
     </PropertyGroup>
     <ItemGroup>
       <_SdkNormalized Include="@(_SdkDigest)">
