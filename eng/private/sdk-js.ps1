@@ -1,11 +1,12 @@
 # J9a: the JS backend in the binary SDK (templates js-three and js-ecs).
 # The four JS projects compile against the scene-window family DLLs this export already wrote (their IL is the same
 # for CoreCLR and NativeAOT), so the SDK adds only Engine.Rendering.WebGL2 / Engine.Js / Engine.Js.Ecs /
-# Engine.Js.Game, the JS modules and three.js r174. libnode (Microsoft.JavaScript.LibNode.win-x64) and the native
-# shaderc (Silk.NET.Shaderc.Native) are not in the SDK: a JS game's restore fetches them from nuget.org
-# (NuGet.js.Config maps only those two IDs there). Games of other templates never reference them.
+# Engine.Js.Game, the JS modules and three.js r174. The engine's libnode (Engine.LibNode.win-x64, J27: built by
+# eng/libnode/build-libnode.ps1 with V8 pointer compression) is in the SDK feed like the other packages. The native
+# shaderc (Silk.NET.Shaderc.Native) is not: a JS game's restore fetches it from nuget.org (NuGet.js.Config maps only that
+# ID there). Games of other templates never reference them.
 $script:SdkJsAssemblies=@('Engine.Rendering.WebGL2','Engine.Js','Engine.Js.Ecs','Engine.Js.Game')
-$script:SdkJsFetched=@('microsoft.javascript.libnode.win-x64','silk.net.shaderc.native')
+$script:SdkJsFetched=@('silk.net.shaderc.native')
 
 function Export-SdkJsPayload([string]$Dotnet){
     $shared=Join-Path $script:SdkOutput 'lib/scene-window/coreclr'
@@ -48,7 +49,7 @@ function Export-SdkJsPayload([string]$Dotnet){
     Write-SdkJsProps
     Write-SdkText 'NuGet.js.Config' @'
 <?xml version="1.0" encoding="utf-8"?>
-<!-- JS games (js-three, js-ecs): the SDK feed, plus nuget.org for libnode and the native shaderc only. -->
+<!-- JS games (js-three, js-ecs): the SDK feed (libnode included), plus nuget.org for the native shaderc only. -->
 <configuration>
   <packageSources>
     <clear />
@@ -57,7 +58,6 @@ function Export-SdkJsPayload([string]$Dotnet){
   </packageSources>
   <packageSourceMapping>
     <packageSource key="nuget.org">
-      <package pattern="Microsoft.JavaScript.LibNode.win-x64" />
       <package pattern="Silk.NET.Shaderc.Native" />
     </packageSource>
     <packageSource key="EngineBinarySdk">
@@ -72,7 +72,7 @@ function Write-SdkJsProps {
     $b=[Text.StringBuilder]::new()
     $null=$b.AppendLine('<Project>')
     $null=$b.AppendLine('  <!-- JS games: the scene-window engine DLLs, the four JS assemblies, the JS modules, three.js r174 (unless the game')
-    $null=$b.AppendLine('       has node_modules/three), the fixed shaders, and libnode / native shaderc from nuget.org (NuGet.js.Config). -->')
+    $null=$b.AppendLine('       has node_modules/three), the fixed shaders, libnode from the SDK feed and the native shaderc from nuget.org (NuGet.js.Config). -->')
     $null=$b.AppendLine('  <Import Project="$(MSBuildThisFileDirectory)scene-window.props" />')
     foreach($runtime in @(@{Name='coreclr';Condition="'`$(PublishAot)' != 'true'"},@{Name='nativeaot';Condition="'`$(PublishAot)' == 'true'"})){
         $null=$b.AppendLine('  <ItemGroup Condition="'+[Security.SecurityElement]::Escape($runtime.Condition)+'">')
@@ -84,7 +84,7 @@ function Write-SdkJsProps {
     $null=$b.AppendLine(@'
   <ItemGroup>
     <PackageReference Include="Microsoft.JavaScript.NodeApi" Version="[0.9.47]" />
-    <PackageReference Include="Microsoft.JavaScript.LibNode.win-x64" Version="[26.3.27]" />
+    <PackageReference Include="Engine.LibNode.win-x64" Version="[26.15.0-pc.1]" />
     <PackageReference Include="Silk.NET.Vulkan.Extensions.KHR" Version="[2.23.0]" />
     <PackageReference Include="Silk.NET.Shaderc" Version="[2.23.0]" />
     <PackageReference Include="Silk.NET.Shaderc.Native" Version="[2.23.0]" />

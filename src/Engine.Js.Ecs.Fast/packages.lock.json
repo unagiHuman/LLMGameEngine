@@ -8,6 +8,11 @@
         "resolved": "10.0.14",
         "contentHash": "YlTamXppEQls6DYWt7RdUuwWDb0lyw/vXCaGeQpLCpsLmfwGuCkOz/vIGgMTV7ECsJcavkCOkxZXv9s8rdAHkQ=="
       },
+      "Engine.LibNode.win-x64": {
+        "type": "Transitive",
+        "resolved": "26.15.0-pc.1",
+        "contentHash": "ZBUO7JyxwbPjl2vmfczi8+93Iv2D6nxBLGYjRdYPpFTY5EJfzW3heRzMY/MlfKBBADM5OWLvgjEifLJnA2kNLw=="
+      },
       "Microsoft.DotNet.PlatformAbstractions": {
         "type": "Transitive",
         "resolved": "3.1.6",
@@ -17,11 +22,6 @@
         "type": "Transitive",
         "resolved": "9.0.9",
         "contentHash": "fNGvKct2De8ghm0Bpfq0iWthtzIWabgOTi+gJhNOPhNJIowXNEUE2eZNW/zNCzrHVA3PXg2yZ+3cWZndC2IqYA=="
-      },
-      "Microsoft.JavaScript.LibNode.win-x64": {
-        "type": "Transitive",
-        "resolved": "26.3.27",
-        "contentHash": "IFTE0iIqpXHW2vsI2WFJnBm/0NOda8ws3tpEAKhh7luKbJFcuSoYRMLCTvx+/DOn1F/MK8HCQihJ98ESIjsU3A=="
       },
       "Microsoft.JavaScript.NodeApi": {
         "type": "Transitive",
@@ -91,8 +91,8 @@
         "type": "Project",
         "dependencies": {
           "Engine.Gameplay": "[1.0.0, )",
+          "Engine.LibNode.win-x64": "[26.15.0-pc.1, 26.15.0-pc.1]",
           "Engine.Rendering.WebGL2": "[1.0.0, )",
-          "Microsoft.JavaScript.LibNode.win-x64": "[26.3.27, 26.3.27]",
           "Microsoft.JavaScript.NodeApi": "[0.9.47, 0.9.47]"
         }
       },
@@ -171,10 +171,10 @@
       }
     },
     "net10.0/win-x64": {
-      "Microsoft.JavaScript.LibNode.win-x64": {
+      "Engine.LibNode.win-x64": {
         "type": "Transitive",
-        "resolved": "26.3.27",
-        "contentHash": "IFTE0iIqpXHW2vsI2WFJnBm/0NOda8ws3tpEAKhh7luKbJFcuSoYRMLCTvx+/DOn1F/MK8HCQihJ98ESIjsU3A=="
+        "resolved": "26.15.0-pc.1",
+        "contentHash": "ZBUO7JyxwbPjl2vmfczi8+93Iv2D6nxBLGYjRdYPpFTY5EJfzW3heRzMY/MlfKBBADM5OWLvgjEifLJnA2kNLw=="
       },
       "Silk.NET.Shaderc.Native": {
         "type": "Transitive",

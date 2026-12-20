@@ -2,11 +2,11 @@
   "version": 1,
   "dependencies": {
     "net10.0": {
-      "Microsoft.JavaScript.LibNode.win-x64": {
+      "Engine.LibNode.win-x64": {
         "type": "Direct",
-        "requested": "[26.3.27, 26.3.27]",
-        "resolved": "26.3.27",
-        "contentHash": "IFTE0iIqpXHW2vsI2WFJnBm/0NOda8ws3tpEAKhh7luKbJFcuSoYRMLCTvx+/DOn1F/MK8HCQihJ98ESIjsU3A=="
+        "requested": "[26.15.0-pc.1, 26.15.0-pc.1]",
+        "resolved": "26.15.0-pc.1",
+        "contentHash": "ZBUO7JyxwbPjl2vmfczi8+93Iv2D6nxBLGYjRdYPpFTY5EJfzW3heRzMY/MlfKBBADM5OWLvgjEifLJnA2kNLw=="
       },
       "Microsoft.JavaScript.NodeApi": {
         "type": "Direct",
@@ -81,11 +81,11 @@
       }
     },
     "net10.0/win-x64": {
-      "Microsoft.JavaScript.LibNode.win-x64": {
+      "Engine.LibNode.win-x64": {
         "type": "Direct",
-        "requested": "[26.3.27, 26.3.27]",
-        "resolved": "26.3.27",
-        "contentHash": "IFTE0iIqpXHW2vsI2WFJnBm/0NOda8ws3tpEAKhh7luKbJFcuSoYRMLCTvx+/DOn1F/MK8HCQihJ98ESIjsU3A=="
+        "requested": "[26.15.0-pc.1, 26.15.0-pc.1]",
+        "resolved": "26.15.0-pc.1",
+        "contentHash": "ZBUO7JyxwbPjl2vmfczi8+93Iv2D6nxBLGYjRdYPpFTY5EJfzW3heRzMY/MlfKBBADM5OWLvgjEifLJnA2kNLw=="
       },
       "Silk.NET.Shaderc.Native": {
         "type": "Transitive",

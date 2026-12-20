@@ -1,7 +1,7 @@
 # J26: third-party notices of the binary SDK and of the game products made with it.
-# - notices/<package>-<version>/: libnode (Node.js and its bundled components, Microsoft's notice) and the native shaderc
-#   (Apache-2.0), taken from the packages restored for the JS build (they are fetched from nuget.org by JS games, not
-#   shipped in packages/).
+# - notices/<package>-<version>/: libnode (Node.js and its bundled components, v8-jsi's license; the engine's build, J27,
+#   shipped in packages/) and the native shaderc (Apache-2.0, fetched from nuget.org by JS games), taken from the
+#   packages restored for the JS build.
 # - notices/product/engine.txt and js.txt: the THIRD-PARTY-NOTICES.txt every game product gets (build/Engine.BinarySdk.props
 #   copies the set named by EngineProductNotices; build/js.props selects js). Only the parts a product of that family
 #   contains: the engine DLLs and what they embed, Silk.NET, .NET (the apphost, and the runtime in NativeAOT), and for JS
@@ -11,7 +11,7 @@
 # $script:SdkOutput, $env:NUGET_PACKAGES).
 
 $script:SdkNoticePackages=@(
-    @{Name='microsoft.javascript.libnode.win-x64';Version='26.3.27';Files=@('LICENSE','NOTICE.txt','microsoft.javascript.libnode.win-x64.nuspec')},
+    @{Name='engine.libnode.win-x64';Version='26.15.0-pc.1';Files=@('LICENSE','LICENSE.v8-jsi.txt','README.md','engine.libnode.win-x64.nuspec')},
     @{Name='silk.net.shaderc.native';Version='2.23.0';Files=@('silk.net.shaderc.native.nuspec')}
 )
 
@@ -82,7 +82,7 @@ SOFTWARE.
     $js=@(
         @('three.js r174','MIT','node_modules/three',@('js/three/r174/LICENSE')),
         @('Decoders shipped with three.js r174 (Draco, Basis Universal: Apache-2.0; meshoptimizer, ktx-parse, zstddec: MIT; zstd: BSD)','see the list','node_modules/three/examples/jsm/libs',@('js/three/r174/examples/jsm/libs/LICENSES.md','js/three/r174/examples/jsm/libs/Apache-2.0.txt')),
-        @('Node.js (libnode, Microsoft.JavaScript.LibNode.win-x64 26.3.27) with V8, ICU, OpenSSL, libuv and its other bundled components','Node.js license (MIT and the bundled components'' licenses) and Microsoft''s notice','libnode.dll',@('notices/microsoft.javascript.libnode.win-x64-26.3.27/LICENSE','notices/microsoft.javascript.libnode.win-x64-26.3.27/NOTICE.txt')),
+        @('Node.js 26.15.0 (libnode, built from microsoft/v8-jsi with V8 pointer compression: Engine.LibNode.win-x64 26.15.0-pc.1) with V8, ICU, OpenSSL, libuv and its other bundled components','Node.js license (MIT and the bundled components'' licenses) and v8-jsi''s MIT license','libnode.dll',@('notices/engine.libnode.win-x64-26.15.0-pc.1/LICENSE','notices/engine.libnode.win-x64-26.15.0-pc.1/LICENSE.v8-jsi.txt')),
         @('Microsoft.JavaScript.NodeApi 0.9.47','MIT','Microsoft.JavaScript.NodeApi.dll',@('notices/microsoft.javascript.nodeapi-0.9.47/LICENSE.txt')),
         @('shaderc (Silk.NET.Shaderc.Native 2.23.0)','Apache-2.0','shaderc_shared.dll',@('notices/silk.net.shaderc.native-2.23.0/Apache-2.0.txt'))
     )
@@ -122,8 +122,9 @@ Every game product gets a ``THIRD-PARTY-NOTICES.txt`` beside its exe with the pa
     foreach($part in $js){$null=$md.Append("| $($part[0]) | $($part[1]) | ``$($part[2])`` | $(($part[3]|ForEach-Object{'`'+$_+'`'}) -join ', ') | JS templates |`n")}
     $null=$md.Append(@"
 
-libnode and the native shaderc are not in ``packages/``: a JS game's restore fetches them from nuget.org. Their notices are
-here because products contain them. The native shaderc package names Apache-2.0 without carrying upstream notices of the
+libnode is the engine's own build (``packages/engine.libnode.win-x64.26.15.0-pc.1.nupkg``; how it is built:
+``notices/engine.libnode.win-x64-26.15.0-pc.1/README.md``). The native shaderc is not in ``packages/``: a JS game's
+restore fetches it from nuget.org. Its notice is here because products contain it. The native shaderc package names Apache-2.0 without carrying upstream notices of the
 projects inside ``shaderc_shared.dll`` (glslang, SPIRV-Tools); see https://github.com/google/shaderc.
 
 ## Only in this SDK (development tools)

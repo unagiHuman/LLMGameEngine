@@ -128,7 +128,7 @@ if ($Uninstall) {
     Write-Info 'Prerequisites stay installed. To remove them:'
     Write-Info "  .NET SDK $($script:DotnetVersion): delete $env:LOCALAPPDATA\Microsoft\dotnet if this installer put it there, else Settings > Apps."
     Write-Info '  PowerShell 7, Visual Studio Build Tools: Settings > Apps (or winget uninstall Microsoft.PowerShell / Microsoft.VisualStudio.2022.BuildTools).'
-    Write-Info '  Packages restored for JS games (libnode): %USERPROFILE%\.nuget\packages (shared with other .NET projects).'
+    Write-Info '  Packages restored for JS games (libnode, shaderc): %USERPROFILE%\.nuget\packages (shared with other .NET projects).'
     exit 0
 }
 
@@ -503,7 +503,7 @@ Write-Step '6. Self-test (a js-three game: create, build, --self-test, delete)'
 $fresh = $distribution -and -not $alreadyInstalled
 $runTest = ($fresh -or $SelfTest) -and -not $SkipSelfTest
 if ($WhatIf) {
-    Write-Info 'Would create a js-three game in a temporary folder, build it (libnode, about 41 MB, comes from nuget.org on the first build), run it with --self-test and delete it.'
+    Write-Info 'Would create a js-three game in a temporary folder, build it (the native shaderc, about 21 MB, comes from nuget.org on the first build), run it with --self-test and delete it.'
 } elseif (-not $runTest) {
     Write-Info 'Skipped (already installed; install.bat -SelfTest runs it again).'
 } elseif (-not $pwsh -or -not $dotnet) {
@@ -516,9 +516,9 @@ if ($WhatIf) {
     else {
         try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; $null = Invoke-WebRequest -Uri 'https://api.nuget.org/v3/index.json' -Method Head -UseBasicParsing -TimeoutSec 15 } catch { $online = $false }
     }
-    $libnodeCached = Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.nuget\packages\microsoft.javascript.libnode.win-x64\26.3.27')
-    if (-not $online -and -not $libnodeCached) {
-        Write-Warn 'ENGINE_INSTALL_NUGET_OFFLINE' 'nuget.org cannot be reached: JS games get libnode (Microsoft.JavaScript.LibNode.win-x64) from there on their first build.' 'Connect to the internet (or allow https://api.nuget.org through the proxy), then run install.bat -SelfTest.'
+    $shadercCached = Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.nuget\packages\silk.net.shaderc.native\2.23.0')
+    if (-not $online -and -not $shadercCached) {
+        Write-Warn 'ENGINE_INSTALL_NUGET_OFFLINE' 'nuget.org cannot be reached: JS games get the native shaderc (Silk.NET.Shaderc.Native) from there on their first build (libnode is in the SDK).' 'Connect to the internet (or allow https://api.nuget.org through the proxy), then run install.bat -SelfTest.'
     } else {
         $logs = Join-Path $InstallDir 'logs'
         $null = New-Item -ItemType Directory -Path $logs -Force
@@ -557,7 +557,7 @@ if ($WhatIf) {
         if ($passed) { Write-Ok ("Self-test passed: js-three game created, built and drawn ({0:N0} s). Log: $log" -f $clock.Elapsed.TotalSeconds) }
         else {
             $hint = 'See the log; build-game prints the reason and the fix on its last lines.'
-            if ($step -eq 'build' -and (Select-String -LiteralPath $log -Pattern 'NU1301|api.nuget.org' -Quiet)) { $hint = 'The build could not reach nuget.org for libnode: connect, then run install.bat -SelfTest.' }
+            if ($step -eq 'build' -and (Select-String -LiteralPath $log -Pattern 'NU1301|api.nuget.org' -Quiet)) { $hint = 'The build could not reach nuget.org for the native shaderc: connect, then run install.bat -SelfTest.' }
             if ($step -eq 'run') { $hint = 'The game did not draw: update the graphics driver; see the log for the reason.' }
             Stop-Install 'ENGINE_INSTALL_SELFTEST_FAILED' "Self-test failed at $step. Log: $log" $hint
         }

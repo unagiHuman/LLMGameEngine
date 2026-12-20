@@ -177,7 +177,7 @@ try {
         if(-not $ShaderIteration){& $Dotnet (Join-Path $sdk 'tools/generator/Engine.Gameplay.SdkGenerator.dll') --verify-release-shaders $CookedDirectory;if($LASTEXITCODE-ne0){throw 'GAME_SHADER_ITERATION_NOT_RELEASABLE: cooked Shader scan failed.'}}
     }
     $rid=if($Runtime -ceq 'Wasm'){'browser-wasm'}else{'win-x64'}
-    # JS games (js-*): NuGet.js.Config maps only libnode and native shaderc to nuget.org. For NativeAOT the windows-native
+    # JS games (js-*): NuGet.js.Config maps only the native shaderc to nuget.org. For NativeAOT the windows-native
     # component's packages need a mapped source too, so the game gets its own copy of the config with that source added.
     $restoreConfig=Join-Path $sdk $(if($manifest.templateId -like 'js-*'){'NuGet.js.Config'}else{'NuGet.Config'})
     if($manifest.templateId -like 'js-*' -and $Runtime -ceq 'NativeAOT'){
