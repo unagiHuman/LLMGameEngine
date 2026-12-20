@@ -518,6 +518,13 @@ public readonly record struct SoftStepStatistics(
     public long BroadSweepTicks { get; init; }
     /// <inheritdoc cref="BroadOrderTicks"/>
     public long BroadFinishTicks { get; init; }
+    /// <summary>J24b: parts of PrepareTicks and SolveTicks: the start of the tick (state copy, rotations, inertia, refit),
+    /// the restitution pass with the end of tick (impulses kept, forces cleared, finite check), and the islands and sleep.</summary>
+    public long BeginTicks { get; init; }
+    /// <inheritdoc cref="BeginTicks"/>
+    public long EndTicks { get; init; }
+    /// <inheritdoc cref="BeginTicks"/>
+    public long SleepTicks { get; init; }
 
     /// <summary>Stopwatch ticks per second (for converting the phase times).</summary>
     public static long Frequency => Stopwatch.Frequency;

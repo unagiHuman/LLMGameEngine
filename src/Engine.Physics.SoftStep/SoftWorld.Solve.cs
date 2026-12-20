@@ -1,9 +1,11 @@
+using System.Runtime.CompilerServices;
 namespace Engine.Physics.SoftStep;
 
 public sealed partial class SoftWorld
 {
     // ------------------------------------------------------------------ contact solver
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void WarmStartManifold(int mi)
     {
         ref SoftSolverManifold m = ref manifolds[mi];
@@ -28,6 +30,7 @@ public sealed partial class SoftWorld
     // Applies -P at A and +P at B (linear and angular through the world inverse inertia).
     // A frozen side (static; sleeping bodies are never solved) is not written: pairs of
     // different colours may share it and run at the same time.
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private static void ApplyPair(ref SoftSolverBody A, ref SoftSolverBody B,
         float rax, float ray, float raz, float rbx, float rby, float rbz, float px, float py, float pz)
     {
@@ -58,6 +61,7 @@ public sealed partial class SoftWorld
         => Separation(m, p, out _, out _, out _, out _, out _, out _);
 
     // The same, with the current lever arms (R L) of both anchors.
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private float Separation(in SoftSolverManifold m, in SoftSolverPoint p,
         out float cax, out float cay, out float caz, out float cbx, out float cby, out float cbz)
     {
@@ -91,6 +95,7 @@ public sealed partial class SoftWorld
     // over the points would leave a spin from the order of the points.
     // Rolling resistance: the relative angular velocity about the two tangents is stopped,
     // with the accumulated angular impulse limited to resistance x radius x normal impulse.
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void RollingRow(ref SoftSolverManifold m, ref SoftSolverBody A, ref SoftSolverBody B)
     {
         float dwx = B.Wx - A.Wx, dwy = B.Wy - A.Wy, dwz = B.Wz - A.Wz;
@@ -132,6 +137,7 @@ public sealed partial class SoftWorld
         }
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void CentroidRow(ref SoftSolverManifold m, ref SoftSolverBody A, ref SoftSolverBody B, float target)
     {
         float dvx = (B.Vx + (B.Wy * m.CBz - B.Wz * m.CBy)) - (A.Vx + (A.Wy * m.CAz - A.Wz * m.CAy));
@@ -161,6 +167,7 @@ public sealed partial class SoftWorld
     // of a resting pyramid kept a growing oscillation when the rows were solved in colour order (S3's order held).
     private const float AnchorBiasScale = 0.5f;
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void SolveManifold(int mi, float h, bool useBias)
     {
         float invH = 1f / h;
@@ -260,6 +267,7 @@ public sealed partial class SoftWorld
         }
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void RestitutionManifold(int mi)
     {
         float threshold = settings.RestitutionThreshold;
@@ -298,6 +306,7 @@ public sealed partial class SoftWorld
 
     // Remembered impulses of pairs start..end-1 (the next tick's warm start), the penetration
     // at the end of the tick, and the manifold and point counts.
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void StoreAndMeasure(int start, int end, int w)
     {
         var next = nextContacts;
@@ -335,11 +344,13 @@ public sealed partial class SoftWorld
         MinFloatStat(w, FloatDeepest, deepest);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private static void ClearForces(SoftBodyColumns b, int start, int end)
     {
         for (int c = SoftBodyColumns.Fx; c <= SoftBodyColumns.Tz; c++) Array.Clear(b.F[c], start, end - start);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private static bool AllFinite(SoftBodyColumns b, int start, int end)
     {
         var f = b.F;

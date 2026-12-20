@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 namespace Engine.Physics.SoftStep;
 
 /// <summary>Impulse remembered for one contact point (warm start of the next tick).</summary>
@@ -47,6 +48,7 @@ internal sealed class SoftContactSet
     }
 
     // Removes the pairs with a side among the sorted ids[0..count).
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     internal void RemoveIds(uint[] ids, int count)
     {
         int w = 0;
@@ -67,6 +69,7 @@ internal sealed class SoftContactSet
     }
 
     /// <summary>Drops every pair that names <paramref name="id"/> (body removal), keeping the order.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     internal void RemoveId(uint id)
     {
         int w = 0;
@@ -87,6 +90,7 @@ internal sealed class SoftContactSet
     }
 
     /// <summary>Total remembered points.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     internal int TotalPoints()
     {
         int n = 0;
