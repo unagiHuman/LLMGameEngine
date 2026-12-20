@@ -28,6 +28,7 @@ internal struct SoftSolverManifold
     internal int Pair;             // index in the new contact set
     internal int Anchored;         // 1: friction holds the points at anchors (no sphere in the pair)
     internal float Rolling, RollRadius, RollMass1, RollMass2, RollImpulse1, RollImpulse2;   // rolling resistance (pairs with a sphere)
+    internal float SpinMass, SpinImpulse;   // J24c: the same resistance against spinning about the normal (within the tick)
     internal float CAx, CAy, CAz, CBx, CBy, CBz, CentroidMass;   // mean anchor of the points and its normal mass
 }
 

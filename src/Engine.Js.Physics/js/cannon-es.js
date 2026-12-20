@@ -11,6 +11,7 @@ if (!native) throw new Error("JS_PHYSICS_NOT_ENABLED: this game's C# does not en
 
 export const ENGINE_PHYSICS = 'softstep';
 const STRIDE = 16, EVENT_STRIDE = 10, COMMAND_STRIDE = 12;
+const now = () => performance.now();
 const unsupported = (name, text) => { throw new Error(`JS_PHYSICS_UNSUPPORTED_${name}: ${text}`); };
 const notes = new Set();
 const note = (code, text) => { if (!notes.has(code)) { notes.add(code); console.warn(`${code}: ${text}`); } };
@@ -322,25 +323,157 @@ const stub = (name, code, text) => {
   Object.defineProperty(C, 'name', {value: name});
   return C;
 };
-const shapeText = 'is not in the engine physics (SoftStep has boxes, spheres, cylinders and static planes)';
+const shapeText = 'is not in the engine physics (SoftStep has boxes, spheres, cylinders, convex polyhedra and static planes)';
 const cylinderToken = Symbol('cylinder');
 
-// Only a Cylinder is a ConvexPolyhedron here (SoftStep has no general hull); constructing one directly stops.
+// J24c: a convex polyhedron, as cannon-es: vertices (Vec3) and faces (vertex index lists, counter-clockwise seen from
+// outside). The engine checks it when it is made (SOFT_CONVEX_<NAME>: not closed, not convex, not planar, wound clockwise,
+// 4..64 vertices, ...; spec/js-physics-cannon-v1.md) and keeps one SoftStep shape for every body that uses it. The body
+// position is the origin of the vertices' frame (as cannon-es); the engine turns the body about the solid's centre of
+// mass with the solid's full inertia (cannon-es: about the origin, with the inertia of the bounding box).
+const convexInternal = (name) => function () { unsupported('CONVEX_INTERNAL', `ConvexPolyhedron.${name}: part of cannon-es' own collision code; SoftStep collides convex polyhedra itself`); };
 export class ConvexPolyhedron extends Shape {
   constructor(props = {}, token = undefined) {
-    if (token !== cylinderToken) unsupported('CONVEX_POLYHEDRON', `ConvexPolyhedron ${shapeText}`);
     super({type: SHAPE_TYPES.CONVEXPOLYHEDRON});
-    this.vertices = props.vertices || [];
-    this.faces = props.faces || [];
-    this.faceNormals = this.faces.map((f) => {
-      const a = this.vertices[f[0]], b = this.vertices[f[1]], c = this.vertices[f[2]];
-      const n = b.vsub(a).cross(c.vsub(a)); n.normalize(); return n;
-    });
+    const {vertices = [], faces = [], normals = [], axes} = props;
+    this.vertices = vertices;
+    this.faces = faces;
+    this.faceNormals = normals.length === faces.length ? normals : [];
     this.worldVertices = []; this.worldVerticesNeedsUpdate = true;
     this.worldFaceNormals = []; this.worldFaceNormalsNeedsUpdate = true;
+    this.uniqueAxes = axes ? axes.slice() : null;
+    this.uniqueEdges = [];
+    this._props = null;
+    if (token !== cylinderToken) {
+      this._hull = native.convex(ConvexPolyhedron._pack(vertices, faces));
+      const h = this._hull;
+      this._props = {volume: h.volume, cx: h.cx, cy: h.cy, cz: h.cz, ixx: h.ixx, iyy: h.iyy, izz: h.izz};
+      // the centre of mass (getVelocityAtWorldPoint turns about it) and the inverse of the unit-density tensor (applyImpulse)
+      this._com = h.cx !== 0 || h.cy !== 0 || h.cz !== 0 ? new Vec3(Math.fround(h.cx), Math.fround(h.cy), Math.fround(h.cz)) : null;
+      const a = h.ixx, b = h.ixy, c = h.ixz, d = h.iyy, e = h.iyz, f = h.izz;
+      const A = d * f - e * e, B = c * e - b * f, C = b * e - c * d, det = a * A + b * B + c * C;
+      this._invUnit = [A / det, B / det, C / det, B / det, (a * f - c * c) / det, (b * c - a * e) / det, C / det, (b * c - a * e) / det, (a * d - b * b) / det];
+    }
+    if (this.faceNormals.length === 0) this.computeNormals();
+    this.computeEdges();
+    this.updateBoundingSphereRadius();
   }
-  updateBoundingSphereRadius() { this.boundingSphereRadius = this.vertices.reduce((r, v) => Math.max(r, v.length()), 0); }
+  static _pack(vertices, faces) {
+    if (!Array.isArray(vertices) || !Array.isArray(faces)) throw new Error('SOFT_CONVEX_FACE: ConvexPolyhedron({vertices, faces}) needs an array of Vec3 and an array of index arrays');
+    let n = 2 + 3 * vertices.length;
+    for (let f = 0; f < faces.length; f++) {
+      if (!Array.isArray(faces[f])) throw new Error(`SOFT_CONVEX_FACE: face ${f} is not an array of vertex indices`);
+      n += 1 + faces[f].length;
+    }
+    const d = new Float64Array(n);
+    d[0] = vertices.length; d[1] = faces.length;
+    let o = 2;
+    for (let i = 0; i < vertices.length; i++) {
+      const v = vertices[i];
+      if (!v || typeof v.x !== 'number' || typeof v.y !== 'number' || typeof v.z !== 'number') throw new Error(`SOFT_CONVEX_FACE: vertex ${i} is not a Vec3`);
+      d[o++] = v.x; d[o++] = v.y; d[o++] = v.z;
+    }
+    for (let f = 0; f < faces.length; f++) {
+      const face = faces[f];
+      d[o++] = face.length;
+      for (let k = 0; k < face.length; k++) {
+        if (!Number.isInteger(face[k])) throw new Error(`SOFT_CONVEX_FACE: face ${f}: ${face[k]} is not a vertex index`);
+        d[o++] = face[k];
+      }
+    }
+    return d;
+  }
+  // Outward unit normal of each face (Newell's sum over the face).
+  computeNormals() {
+    this.faceNormals.length = this.faces.length;
+    for (let i = 0; i < this.faces.length; i++) this.faceNormals[i] = this.getFaceNormal(i, this.faceNormals[i] || new Vec3());
+  }
+  getFaceNormal(i, target = new Vec3()) {
+    const f = this.faces[i], v = this.vertices;
+    let x = 0, y = 0, z = 0;
+    for (let k = 0; k < f.length; k++) {
+      const p = v[f[k]], q = v[f[(k + 1) % f.length]];
+      x += (p.y - q.y) * (p.z + q.z); y += (p.z - q.z) * (p.x + q.x); z += (p.x - q.x) * (p.y + q.y);
+    }
+    target.set(x, y, z); target.normalize();
+    return target;
+  }
+  // Edge directions, each once (parallel edges share one).
+  computeEdges() {
+    const edges = this.uniqueEdges, v = this.vertices;
+    edges.length = 0;
+    for (let i = 0; i < this.faces.length; i++) {
+      const f = this.faces[i];
+      for (let k = 0; k < f.length; k++) {
+        const e = v[f[(k + 1) % f.length]].vsub(v[f[k]]);
+        e.normalize();
+        let found = false;
+        for (let j = 0; j < edges.length; j++) if (edges[j].almostEquals(e) || edges[j].almostEquals(e.negate())) { found = true; break; }
+        if (!found) edges.push(e);
+      }
+    }
+  }
+  updateBoundingSphereRadius() { let r2 = 0; for (const v of this.vertices) r2 = Math.max(r2, v.lengthSquared()); this.boundingSphereRadius = Math.sqrt(r2); }
+  // The solid's volume (cannon-es returns the bounding sphere's).
+  volume() { return this._props ? this._props.volume : 0; }
+  // The diagonal of the solid's inertia tensor about its centre of mass (cannon-es: the bounding box's); the engine also uses
+  // the products of inertia.
+  calculateLocalInertia(mass, target = new Vec3()) {
+    const m = this._props;
+    if (!m) return target.set(0, 0, 0);
+    const d = mass / m.volume;
+    return target.set(d * m.ixx, d * m.iyy, d * m.izz);
+  }
+  getAveragePointLocal(target = new Vec3()) {
+    target.set(0, 0, 0);
+    for (const v of this.vertices) target.vadd(v, target);
+    if (this.vertices.length) target.scale(1 / this.vertices.length, target);
+    return target;
+  }
+  computeLocalAABB(aabbmin, aabbmax) {
+    aabbmin.set(Infinity, Infinity, Infinity); aabbmax.set(-Infinity, -Infinity, -Infinity);
+    for (const v of this.vertices) {
+      aabbmin.set(Math.min(aabbmin.x, v.x), Math.min(aabbmin.y, v.y), Math.min(aabbmin.z, v.z));
+      aabbmax.set(Math.max(aabbmax.x, v.x), Math.max(aabbmax.y, v.y), Math.max(aabbmax.z, v.z));
+    }
+  }
+  computeWorldVertices(position, quat) {
+    const n = this.vertices.length;
+    while (this.worldVertices.length < n) this.worldVertices.push(new Vec3());
+    this.worldVertices.length = n;
+    for (let i = 0; i < n; i++) { quat.vmult(this.vertices[i], this.worldVertices[i]); position.vadd(this.worldVertices[i], this.worldVertices[i]); }
+    this.worldVerticesNeedsUpdate = false;
+  }
+  computeWorldFaceNormals(quat) {
+    const n = this.faceNormals.length;
+    while (this.worldFaceNormals.length < n) this.worldFaceNormals.push(new Vec3());
+    this.worldFaceNormals.length = n;
+    for (let i = 0; i < n; i++) quat.vmult(this.faceNormals[i], this.worldFaceNormals[i]);
+    this.worldFaceNormalsNeedsUpdate = false;
+  }
+  calculateWorldAABB(pos, quat, min, max) {
+    min.set(Infinity, Infinity, Infinity); max.set(-Infinity, -Infinity, -Infinity);
+    const t = new Vec3();
+    for (const v of this.vertices) {
+      quat.vmult(v, t); t.vadd(pos, t);
+      min.set(Math.min(min.x, t.x), Math.min(min.y, t.y), Math.min(min.z, t.z));
+      max.set(Math.max(max.x, t.x), Math.max(max.y, t.y), Math.max(max.z, t.z));
+    }
+  }
+  // Whether a point (in the vertices' frame) is inside or on the polyhedron.
+  pointIsInside(p) {
+    for (let i = 0; i < this.faces.length; i++) {
+      const n = this.faceNormals[i], v = this.vertices[this.faces[i][0]];
+      if (n.x * (p.x - v.x) + n.y * (p.y - v.y) + n.z * (p.z - v.z) > 0) return false;
+    }
+    return true;
+  }
+  transformAllPoints(offset, quat) {
+    if (this._hull) unsupported('CONVEX_CHANGE', 'ConvexPolyhedron.transformAllPoints: the engine built its shape from the vertices when it was made; make a new ConvexPolyhedron from the moved vertices');
+  }
 }
+for (const name of ['clipAgainstHull', 'findSeparatingAxis', 'testSepAxis', 'clipFaceAgainstHull', 'clipFaceAgainstPlane', 'getPlaneConstantOfFace', 'project'])
+  ConvexPolyhedron.prototype[name] = convexInternal(name);
 
 // SoftStep cylinder: a prism of numSegments sides along local Y (a frustum when the radii differ), the body position at
 // the centre of the height. Ring vertex k is at (r sin(2πk/N), ±height/2, r cos(2πk/N)) like THREE.CylinderGeometry.
@@ -451,7 +584,7 @@ export class SplitSolver extends Solver { constructor(subsolver) { super(); this
 export const BODY_TYPES = {DYNAMIC: 1, STATIC: 2, KINEMATIC: 4};
 export const BODY_SLEEP_STATES = {AWAKE: 0, SLEEPY: 1, SLEEPING: 2};
 
-const tmpA = new Vec3(), tmpB = new Vec3(), tmpQ = new Quaternion();
+const tmpA = new Vec3(), tmpB = new Vec3(), tmpC = new Vec3(), tmpQ = new Quaternion();
 
 export class Body extends EventTarget {
   constructor(options = {}) {
@@ -479,7 +612,10 @@ export class Body extends EventTarget {
     this.sleepState = Body.AWAKE;
     this.sleepSpeedLimit = typeof options.sleepSpeedLimit !== 'undefined' ? options.sleepSpeedLimit : 0.1;
     this.sleepTimeLimit = typeof options.sleepTimeLimit !== 'undefined' ? options.sleepTimeLimit : 1;
-    this.timeLastSleepy = 0;
+    // a fraction first, so V8 keeps this field as a double from the start: addBody stores world.time here, and the first
+    // body added at a fractional time would otherwise change the field of every Body (all the engine's loops over 10k
+    // bodies were thrown away and ran unoptimised for that step: 10-20 ms at the first ball shot during play)
+    this.timeLastSleepy = 0.5; this.timeLastSleepy = 0;
     this.wakeUpAfterNarrowphase = false;
     this.torque = new Vec3();
     this.quaternion = new Quaternion(); this.initQuaternion = new Quaternion(); this.previousQuaternion = new Quaternion(); this.interpolatedQuaternion = new Quaternion();
@@ -499,15 +635,15 @@ export class Body extends EventTarget {
     if (options.shape) this.addShape(options.shape);
     this.updateMassProperties();
     // the engine's part: the native slot and what was sent last (changes are found by comparing with the shared state)
-    this._slot = -1; this._sent = null;
+    this._slot = -1; this._sent = null; this._class = 0;
   }
 
   addShape(shape, offset, orientation) {
     if (this.shapes.length > 0) unsupported('COMPOUND', 'a body with more than one shape (SoftStep bodies have one box or sphere)');
     if ((offset && (offset.x !== 0 || offset.y !== 0 || offset.z !== 0)) || (orientation && (orientation.x !== 0 || orientation.y !== 0 || orientation.z !== 0 || orientation.w !== 1)))
       unsupported('SHAPE_OFFSET', 'addShape with an offset or orientation (the shape is at the body centre in SoftStep)');
-    if (!(shape instanceof Box || shape instanceof Sphere || shape instanceof Plane || shape instanceof Cylinder))
-      unsupported('SHAPE', `addShape: ${shape && shape.constructor ? shape.constructor.name : typeof shape} (SoftStep has Box, Sphere, Cylinder and Plane)`);
+    if (!(shape instanceof Box || shape instanceof Sphere || shape instanceof Plane || shape instanceof ConvexPolyhedron))
+      unsupported('SHAPE', `addShape: ${shape && shape.constructor ? shape.constructor.name : typeof shape} (SoftStep has Box, Sphere, Cylinder, ConvexPolyhedron and Plane)`);
     this.shapes.push(shape); this.shapeOffsets.push(offset ? offset.clone() : new Vec3()); this.shapeOrientations.push(orientation ? orientation.clone() : new Quaternion());
     shape.body = this;
     this.updateMassProperties(); this.updateBoundingRadius(); this.aabbNeedsUpdate = true;
@@ -551,8 +687,15 @@ export class Body extends EventTarget {
   vectorToLocalFrame(worldVector, result = new Vec3()) { this.quaternion.conjugate(tmpQ).vmult(worldVector, result); return result; }
   pointToWorldFrame(localPoint, result = new Vec3()) { this.quaternion.vmult(localPoint, result); result.vadd(this.position, result); return result; }
   vectorToWorldFrame(localVector, result = new Vec3()) { this.quaternion.vmult(localVector, result); return result; }
+  // A point relative to the body position (a convex polyhedron's vertex origin) as the arm about the centre of mass.
+  _arm(relativePoint) {
+    const s = this.shapes[0];
+    if (!s || !s._com) return relativePoint;
+    const c = this.quaternion.vmult(s._com, tmpC);
+    return tmpC.set(relativePoint.x - c.x, relativePoint.y - c.y, relativePoint.z - c.z);
+  }
   getVelocityAtWorldPoint(worldPoint, result) {
-    const r = worldPoint.vsub(this.position, tmpB);
+    const r = this._arm(worldPoint.vsub(this.position, tmpB));
     this.angularVelocity.cross(r, result);
     this.velocity.vadd(result, result);
     return result;
@@ -569,7 +712,7 @@ export class Body extends EventTarget {
   applyForce(force, relativePoint = new Vec3()) {
     if (this.type !== Body.DYNAMIC) return;
     if (this.sleepState === Body.SLEEPING) this.wakeUp();
-    const t = relativePoint.cross(force, tmpA);
+    const t = this._arm(relativePoint).cross(force, tmpA);
     this.force.vadd(force, this.force); this.torque.vadd(t, this.torque);
   }
   applyLocalForce(localForce, localPoint = new Vec3()) {
@@ -587,10 +730,14 @@ export class Body extends EventTarget {
     if (this.sleepState === Body.SLEEPING) this.wakeUp();
     const im = this.invMass;
     this.velocity.x += impulse.x * im; this.velocity.y += impulse.y * im; this.velocity.z += impulse.z * im;
-    // angular: the world inverse inertia (R diag(invInertia) R^T) times r x impulse
-    const r = relativePoint.cross(impulse, tmpA);
+    // angular: the world inverse inertia (R diag(invInertia) R^T) times r x impulse; a convex polyhedron's full tensor
+    const r = this._arm(relativePoint).cross(impulse, tmpA);
     const local = this.quaternion.conjugate(tmpQ).vmult(r, tmpB);
-    local.x *= this.invInertia.x; local.y *= this.invInertia.y; local.z *= this.invInertia.z;
+    const k = this.shapes[0] && this.shapes[0]._invUnit;
+    if (k && this.invMass > 0 && !this.fixedRotation) {
+      const f = this.shapes[0]._props.volume * this.invMass, x = local.x, y = local.y, z = local.z;
+      local.x = f * (k[0] * x + k[1] * y + k[2] * z); local.y = f * (k[3] * x + k[4] * y + k[5] * z); local.z = f * (k[6] * x + k[7] * y + k[8] * z);
+    } else { local.x *= this.invInertia.x; local.y *= this.invInertia.y; local.z *= this.invInertia.z; }
     const w = this.quaternion.vmult(local, tmpA);
     this.angularVelocity.x += w.x; this.angularVelocity.y += w.y; this.angularVelocity.z += w.z;
   }
@@ -710,6 +857,7 @@ export class World extends EventTarget {
     this._matDirty = true;
     this._matList = [];
     this._resync = [];
+    this._jsMs = null;         // engineProfile(world, true): the page thread's time in world.step by part
   }
 
   getContactMaterial(m1, m2) { return this.contactMaterialTable.get(m1.id < m2.id ? `${m1.id},${m2.id}` : `${m2.id},${m1.id}`); }
@@ -748,7 +896,9 @@ export class World extends EventTarget {
     body.timeLastSleepy = this.time;
     if (body instanceof Body) { body.initAngularVelocity.copy(body.angularVelocity); body.initQuaternion.copy(body.quaternion); }
     this.idToBodyMap[body.id] = body;
-    this._matDirty = true;
+    // a material the table does not have yet: the table is made again at the next step (with 10k bodies that pass takes
+    // milliseconds, so a body of known materials, as a new ball usually is, does not ask for it)
+    if (!this._knownMaterials(body)) this._matDirty = true;
     if (this._n && body.shapes.length) this._native(body);   // a body without a shape yet is added at the next step
     this.addBodyEvent.body = body;
     this.dispatchEvent(this.addBodyEvent);
@@ -801,12 +951,19 @@ export class World extends EventTarget {
     }
     const t = (this.accumulator % dt) / dt;
     this.accumulator = this.accumulator % dt;
-    for (const b of this.bodies) {
+    if (this._jsMs) { const i0 = now(); this._interpolate(t); this._jsMs[5] += now() - i0; }
+    else this._interpolate(t);
+    this.time += timeSinceLastCalled;
+  }
+
+  _interpolate(t) {
+    const bodies = this.bodies;
+    for (let i = 0; i < bodies.length; i++) {
+      const b = bodies[i];
       b.previousPosition.lerp(b.position, t, b.interpolatedPosition);
       b.previousQuaternion.slerp(b.quaternion, t, b.interpolatedQuaternion);
       b.interpolatedQuaternion.normalize();
     }
-    this.time += timeSinceLastCalled;
   }
 
   _variableOk(dt) { return dt > 0 && dt < 1; }
@@ -845,9 +1002,14 @@ export class World extends EventTarget {
   _materials() {
     if (!this._matDirty && !this._materialValuesChanged()) return;
     this._matDirty = false;
-    const mats = [null];
-    const add = m => { if (m && !mats.includes(m)) mats.push(m); };
-    for (const b of this.bodies) { add(b.material); for (const s of b.shapes) add(s.material); }
+    const mats = [null], seen = new Set();
+    const add = m => { if (m && !seen.has(m)) { seen.add(m); mats.push(m); } };
+    const bodies = this.bodies;
+    for (let i = 0; i < bodies.length; i++) {
+      const b = bodies[i], shapes = b.shapes;
+      add(b.material);
+      for (let k = 0; k < shapes.length; k++) add(shapes[k].material);
+    }
     const n = mats.length;
     if (n > 63) unsupported('MATERIAL_COUNT', `${n - 1} materials in one world (at most 63)`);
     for (const m of mats) if (m) { m._f = m.friction; m._r = m.restitution; }
@@ -867,7 +1029,13 @@ export class World extends EventTarget {
     }
     this._n.setPairs(n);
     // bodies whose class is no longer theirs are added again
-    for (const b of this.bodies) if (b._slot >= 0 && b._class !== this._classOf(b)) this._reAdd(b);
+    for (let i = 0; i < bodies.length; i++) { const b = bodies[i]; if (b._slot >= 0 && b._class !== this._classOf(b)) this._reAdd(b); }
+  }
+  _knownMaterials(b) {
+    const c = this._classes;
+    if (!c || (b.material && !c.has(b.material))) return false;
+    for (let k = 0; k < b.shapes.length; k++) if (b.shapes[k].material && !c.has(b.shapes[k].material)) return false;
+    return true;
   }
   // A material or contact material whose friction or restitution the page changed since the table was made.
   _materialValuesChanged() {
@@ -906,12 +1074,14 @@ export class World extends EventTarget {
     if (b.type === Body.DYNAMIC && b.allowSleep === false && this.allowSleep) note('JS_PHYSICS_BODY_ALLOW_SLEEP', 'body.allowSleep = false: the body is woken every step (its island stays awake)');
     const io = this._buffers().io, s = b.shapes[0], st = b.type === Body.STATIC;
     const q = unitQ(b.quaternion);
-    io[0] = s instanceof Sphere ? 1 : s instanceof Plane ? 2 : s instanceof Cylinder ? 3 : 0;
+    io[0] = s instanceof Sphere ? 1 : s instanceof Plane ? 2 : s instanceof Cylinder ? 3 : s instanceof ConvexPolyhedron ? 4 : 0;
     io[1] = st ? 1 : b.type === Body.KINEMATIC ? 2 : 0;
     io[2] = b.fixedRotation || (b.angularFactor.x === 0 && b.angularFactor.y === 0 && b.angularFactor.z === 0) ? 1 : 0;
     if (s instanceof Sphere) { io[3] = s.radius; io[4] = 0; io[5] = 0; } else if (s instanceof Box) { io[3] = s.halfExtents.x; io[4] = s.halfExtents.y; io[5] = s.halfExtents.z; }
     else if (s instanceof Cylinder) { io[3] = s.radiusTop; io[4] = s.height / 2; io[5] = s.radiusBottom; }
     io[26] = s instanceof Cylinder ? s.numSegments : 0;
+    io[27] = s._hull ? s._hull.id : 0;
+    if (io[0] === 4) { io[3] = 0; io[4] = 0; io[5] = 0; }
     io[6] = b.mass; b._class = io[7] = this._classOf(b);
     io[8] = b.position.x; io[9] = b.position.y; io[10] = b.position.z;
     io[11] = q[0]; io[12] = q[1]; io[13] = q[2]; io[14] = q[3];
@@ -921,7 +1091,8 @@ export class World extends EventTarget {
     io[21] = f[0]; io[22] = f[1];
     const fg = b.collisionFilterGroup | 0, fm = b.collisionFilterMask | 0, sensor = this._sensor(b);
     io[23] = fg; io[24] = fm; io[25] = sensor ? 1 : 0;
-    const slot = this._n.add();
+    const a0 = this._jsMs ? now() : 0, slot = this._n.add();
+    if (this._jsMs) this._jsMs[4] += now() - a0;
     b._slot = slot; this._slots[slot] = b;
     b._sent = {type: b.type, mass: b.mass, fixed: io[2], shape: s, hx: io[3], hy: io[4], hz: io[5], ld: b.linearDamping, ad: b.angularDamping,
       material: b.material, shapeMaterial: s.material, box: s instanceof Box, plane: s instanceof Plane, fg, fm, sensor};
@@ -1024,11 +1195,14 @@ export class World extends EventTarget {
   }
 
   _internalStep(dt) {
+    const ms = this._jsMs, t0 = ms ? now() : 0;
     this.dt = dt;
     this.dispatchEvent(World_preStep);
     for (const b of this.bodies) if (b.preStep) b.preStep.call(b);
     this._flush();
+    const t1 = ms ? now() : 0;
     const events = this._n.tick(this._commands);
+    const t2 = ms ? now() : 0;
     this._commands = 0;
     const B = this._buffers(), st = B.state, pv = B.prev;
     // bodies the page moved or set: take the stored (float32, unit quaternion) values, so the next step sees no change
@@ -1051,11 +1225,13 @@ export class World extends EventTarget {
       }
     }
     this.hasActiveBodies = active;
+    const t3 = ms ? now() : 0;
     if (events) this._events(events);
     this.stepnumber++;
     this.clearForces();
     this.dispatchEvent(World_postStep);
     for (const b of this.bodies) if (b.postStep) b.postStep.call(b);
+    if (ms) { const t4 = now(); ms[0] += t1 - t0; ms[1] += t2 - t1; ms[2] += t3 - t2; ms[3] += t4 - t3; }
   }
 
   _events(count) {
@@ -1135,7 +1311,16 @@ const World_preStep = {type: 'preStep'};
 const World_postStep = {type: 'postStep'};
 
 // Not in cannon-es: what the engine knows about a world (state hash of all bodies, SoftStep time per tick, threads).
+// Engine only (not in cannon-es): on = true sums the page thread's time in world.step by part from now on, as
+// engineInfo(world).jsMs (ms): flush = preStep and the page's changes to commands (new bodies included), tick = the native
+// step and the state written back, read = the state into the bodies, events = contact events, clearForces and postStep,
+// add = the native adds (in flush), interpolate = the interpolated positions (step with a frame time). Off by default:
+// the clock calls allocate.
+export function engineProfile(world, on = true) { world._jsMs = on ? new Float64Array(6) : null; }
+
 export function engineInfo(world) {
   if (!world._n) return {ticks: 0};
-  return {hash: world._n.hash(), stepMs: world._n.stepMs(), threads: native.threads, describe: JSON.parse(world._n.describe())};
+  const j = world._jsMs;
+  return {hash: world._n.hash(), stepMs: world._n.stepMs(), threads: native.threads, describe: JSON.parse(world._n.describe()),
+    ...(j ? {jsMs: {flush: j[0], tick: j[1], read: j[2], events: j[3], add: j[4], interpolate: j[5]}} : {})};
 }

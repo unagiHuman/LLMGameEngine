@@ -183,17 +183,18 @@ the page makes an `AudioContext`. `decodeAudioData` reads WAV, MP3 and AAC (M4A/
 ## Physics: cannon-es on SoftStep (J24)
 
 `import * as CANNON from 'cannon-es'` (or `'engine/physics'`) gives the engine's physics in cannon-es spelling: `World`,
-`Body`, `Box`, `Sphere`, `Cylinder` (a prism of `numSegments` sides, 3..32), `Plane`, `Vec3`, `Quaternion`, `Material`, `ContactMaterial`, rays, `collide` / `beginContact` /
+`Body`, `Box`, `Sphere`, `Cylinder` (a prism of `numSegments` sides, 3..32), `ConvexPolyhedron({vertices, faces})` (J24c: 4..64 vertices, faces counter-clockwise seen from outside; checked when made, `SOFT_CONVEX_<problem>`; the body position is the vertex origin, it turns about the solid's centre of mass), `Plane`, `Vec3`, `Quaternion`, `Material`, `ContactMaterial`, rays, `collide` / `beginContact` /
 `endContact` / `sleep` / `wakeup` events, `addBody` / `removeBody` at any time, dynamic / static / kinematic bodies,
 `collisionFilterGroup` / `collisionFilterMask` and triggers (`isTrigger`, `collisionResponse = false`: events, no push). An import map that points `cannon-es` at a CDN
 gets the same module (the engine has no network); one that points at a file of the game loads that file. Every JS game has it
 (`build/js.props`; `<EnginePhysics>false</EnginePhysics>` leaves it out); pages that never import it are unchanged.
 
 - `world.step()` runs SoftStep (the deterministic float32 solver, [SoftStep](softstep.md)) on the page's thread, with its
-  workers (`--physics-threads N`, default min(6, logical CPUs - 1)). The page and C# share the body state; nothing is copied
+  workers (`--physics-threads N`, default half the logical CPUs, 1..8). The page and C# share the body state; nothing is copied
   across per body except the page's own fields.
 - Values cross as float32 (`(float)` of the page's double); after a step `body.position` etc. hold float32 values. The same page
-  and input give the same `CANNON.engineInfo(world).hash`; `--capture` / `--self-test` step once per `fixedStep()` call.
+  and input give the same `CANNON.engineInfo(world).hash` (after `CANNON.engineProfile(world, true)` it also has `jsMs`: the
+  page thread's time in `world.step` by part, ms: flush, tick, read, events, add, interpolate); `--capture` / `--self-test` step once per `fixedStep()` call.
 - Stops with `JS_PHYSICS_UNSUPPORTED_<NAME>` where used: kinematic planes, other shapes (general convex, trimesh,
   heightfield, particle; cones and cylinders of more than 32 segments), compounds and shape offsets, constraints and springs, vehicles, collision filters on shapes (set them on the body),
   linear/angular factors other than all-1 (angular all-0 = `fixedRotation`), `body.sleep()`, a changed fixed time step.
