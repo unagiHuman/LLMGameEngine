@@ -51,7 +51,8 @@ try
     File.Copy(Path.Combine(root,"third_party/dotnet-sdk-10.0.403/LICENSE.txt"),Path.Combine(notices,"dotnet-LICENSE.txt"));
     string packages=Environment.GetEnvironmentVariable("NUGET_PACKAGES")??throw new InvalidOperationException("NUGET_PACKAGES missing.");
     File.Copy(Path.Combine(packages,"runtime.browser-wasm.microsoft.dotnet.ilcompiler.llvm/10.0.0-rc.1.26357.1/THIRD-PARTY-NOTICES.TXT"),Path.Combine(notices,"nativeaot-THIRD-PARTY-NOTICES.TXT"));
-    File.Copy(Path.Combine(root,".tools/emsdk/upstream/emscripten/LICENSE"),Path.Combine(notices,"emscripten-LICENSE.txt"));
+    string emsdk=Environment.GetEnvironmentVariable("EMSDK")??throw new InvalidOperationException("EMSDK missing.");
+    File.Copy(Path.Combine(emsdk,"upstream/emscripten/LICENSE"),Path.Combine(notices,"emscripten-LICENSE.txt"));
     var files=Directory.EnumerateFiles(output,"*",SearchOption.AllDirectories).Order(StringComparer.Ordinal).Select(file=>new PayloadFile(Path.GetRelativePath(output,file).Replace('\\','/'),new FileInfo(file).Length,GameFormat.Hash(File.ReadAllBytes(file)))).ToArray();
     File.WriteAllText(Path.Combine(output,"webgpu-payload.json"),JsonSerializer.Serialize(files,WebBuildJson.Default.PayloadFileArray));
     Console.WriteLine(output);return 0;
