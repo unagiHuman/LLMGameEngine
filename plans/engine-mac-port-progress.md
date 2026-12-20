@@ -44,3 +44,11 @@
 ## 手元での再現
 
 確認用のゲームと記録は `artifacts/mac/`、環境設定は `.tools/mac-env.sh`（どちらも git の対象外）。
+
+## 2026-12-21：手作りの Mac 用 SDK に JS の追加の DLL を足す
+
+- Mac 側から、手作りの Mac 用 SDK に `Engine.Js.Offload` が無く、変換済み C#（`offload/`）を持つゲームが build できないと報告があった。engine の SDK の作成（`eng/private/sdk-*.ps1`）は win-x64 だけで、Mac 用 SDK は手作業で作っているため。
+- `eng/mac/sdk-add-js-extras.sh <EngineSdk>` を足した。`sdk-fast-soft.ps1` が Windows で `lib/js` に入れる DLL（Engine.Js.Offload、Engine.Js.Physics、SoftStep、Engine.Js.Ecs.Fast、Engine.Simulation.Fast、Engine.Numerics.Deterministic）のうち、SDK に無い物だけを osx-arm64 で、その SDK の `lib/scene-window/coreclr` に対して build し、`lib/js/coreclr` と `lib/js/nativeaot` に写す。`--all` で全部を作り直す。
+- osx-arm64 の SDK 用 lock は repository に無いので、restore は lock を固定せず、lock は一時の build フォルダーに書く（`src/` は書き換えない）。
+- 確認（Windows）：Offload を抜いた SDK の写しに `--rid win-x64` で実行し、Offload だけが作られ、xml は公開 SDK と同じ byte。2 回目は「足りない物は無い」で終了。`src/` に差分なし。Mac での実行と、変換済み C# を戻したゲームの build・自己確認は Mac 側で行う。
+- 残り：Mac 用 SDK を engine の手順で作る事（`sdk-fast-soft.ps1` 等の `win-x64` 固定、osx-arm64 の SDK 用 lock）。
