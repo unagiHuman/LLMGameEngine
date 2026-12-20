@@ -17,7 +17,7 @@ pwsh games/guinea-herd/setup-windows.ps1 -OutputDirectory C:\games\guinea-herd
 |---|---|
 | （なし） | 操作できる原っぱ。WASD 移動、Space 集まる／解散、右ドラッグ 回転 |
 | `--scene valley` | 草の谷に塊が押し寄せる 10 秒 |
-| `--scene wall` | 塊が石垣を突き破る 10 秒（制作中） |
+| `--scene wall` | 塊が石垣を突き破る 10 秒 |
 | `--demo` | 原っぱの自動再生 |
 | `--size 1280x720` | 窓の大きさ |
 | `--capture a.png --frames 440` | 指定した刻みの絵を保存して終わる |
@@ -32,7 +32,6 @@ pwsh games/guinea-herd/setup-windows.ps1 -OutputDirectory C:\games\guinea-herd
 
 ## 状態（2026-12-20）
 
-- Mac（Apple Silicon）、SDK `e059ae7` で確認済み。`valley` は 1920×1080 で p95 約 17.1〜17.7 ms。
-- **Windows では未確認。**
-- `wall` は見た目と速度の作り直し中（石がレンガに見える、p95 が 17〜31 ms でばらつく）。
-- engine の `f476b449`（SoftStep S6）以降は物理の計算順が変わったため、`wall` の石の崩れ方と hash は Mac の記録と変わる。
+- Mac（Apple Silicon）、SDK `3cff244`（engine の `f476b449` ＋ 凸多面体の修正）で確認済み。このゲームの石は箱の当たり判定だけなので、その修正には頼らない。
+- 1920×1080 の p95：`valley` 約 17.1 ms、`wall` 約 17.0 ms。
+- **Windows では未確認。** engine の `f476b449`（SoftStep S6）より前の SDK では、`wall` の石の崩れ方が Mac の記録と変わる。

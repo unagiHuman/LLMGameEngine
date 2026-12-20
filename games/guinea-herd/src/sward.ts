@@ -303,7 +303,7 @@ export function sward(scene:THREE.Scene,field:Float32Array,clock:{value:number})
     const sy=Math.tan(camera.fov*Math.PI/360),sx=sy*camera.aspect;
     const breach=wall?1:smooth(clock.value,6,6.32);
     const hidden=smooth(clock.value,2.05,2.65)*(1-smooth(clock.value,4.54,5.96));
-    const grassRange=wall?26:50+31*smooth(eye.y,1.7,3.8);
+    const grassRange=wall?21:50+31*smooth(eye.y,1.7,3.8);
     const extent=17+Math.min(12,eye.y*2.8)+hidden*6;
     // Same 50-tick beat as ValleyFlow. The footprint remains fixed in
     // world space while the crest of dust rolls away from it.
@@ -326,6 +326,8 @@ export function sward(scene:THREE.Scene,field:Float32Array,clock:{value:number})
         ground.array[cell*3+2]=traffic;
         ground.array[cell*3+1]=Math.min(1,.65*press+1.29*traffic+.51*ahead*touch);
         if(left<.999 || press>.001) intact=false;
+        // Outside the short wall shot only the ground cover changes.
+        if(wall && Math.abs(dz)>grassRange)continue;
         const x=c+j*.5-13.75,dx=x-eye.x;
         const depth=-m[2]*dx-m[6]*(.4-eye.y)-m[10]*dz;
         if(depth<-.9 || Math.abs(m[0]*dx+m[8]*dz)>sx*depth+1.3 ||

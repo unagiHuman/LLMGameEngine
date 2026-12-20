@@ -3,8 +3,8 @@ import {noise} from './canyon.ts';
 
 const smooth=THREE.MathUtils.smoothstep;
 
-// Two heptagons. The cut distances are in metres, independent of block size.
-// Each of the twelve chisel patterns stays inside the collision planes.
+// Seven chipped corners on the exposed face, five on the back. Two
+// offset crowns break the flat face and catch light when the stone tips.
 function masonry(scene:THREE.Scene,shadow:boolean,capacity:number){
   const g=new THREE.InstancedBufferGeometry();
   const points:number[]=[],cuts:number[]=[],indices:number[]=[];
@@ -12,16 +12,17 @@ function masonry(scene:THREE.Scene,shadow:boolean,capacity:number){
     points.push(-1,0,-1,1,0,-1,1,0,1,-1,0,1);
     indices.push(0,1,2,0,2,3);
   }else{
-    for(const side of [-1,1]){
-      let j=0;
-      for(const [x,z,u,v] of [[-1,-1,1,0],[1,-1,0,0],[1,1,0,1],[1,1,1,0],[-1,1,1,0],[-1,1,0,1],[-1,-1,0,1]]){
-        points.push(x,side,z);cuts.push(u,v,++j+side*7);
-      }
+    for(const [x,y,u,v] of [[-1,-1,1,0],[1,-1,0,0],[1,1,0,1],[1,1,1,0],[-1,1,1,0],[-1,1,0,1],[-1,-1,0,1],
+      [-1,-1,0,0],[1,-1,0,0],[1,1,0,0],[-1,1,1,0],[-1,1,0,1]]){
+      const j=points.length/3;
+      points.push(x,y,j<7?1:-1);cuts.push(u,v,j+1);
     }
+    points.push(0,0,1,0,0,-1);cuts.push(0,0,13,0,0,14);
+    const back=[7,8,9,9,10,11,7];
     for(let i=0;i<7;i++){
-      const j=(i+1)%7;
-      indices.push(i,j,j+7,i,j+7,i+7);
-      if(i>0 && i<6)indices.push(0,i,j,7,j+7,i+7);
+      const j=(i+1)%7,a=back[i],b=back[j];
+      indices.push(12,i,j,i,a,j);
+      if(a!==b)indices.push(j,a,b,13,b,a);
     }
     g.setAttribute('chisel',new THREE.Float32BufferAttribute(cuts,3));
   }
@@ -67,42 +68,68 @@ function masonry(scene:THREE.Scene,shadow:boolean,capacity:number){
     side:THREE.DoubleSide,
     vertexShader:`${common}
       attribute vec3 chisel;
-      varying vec3 pt,local,span;
+      varying vec3 pt,local,span,centreWorld;
       varying float grainId;
       void main(){
-        vec3 chip=fract(vec3(.367,.754,.195)*(chisel.z+block.w*7.17));
-        vec3 cut=vec3(chisel.x,.0,chisel.y)*(.011+.004*chip.x)+chip*.004;
-        cut.y+=.012*chip.y*chip.y;
-        local=position*(block.xyz-cut);
         span=block.xyz;
+        float small=2.*min(span.x,min(span.y,span.z));
+        vec3 chip=fract(vec3(.367,.754,.195)*(chisel.z+block.w*7.17+centre.w*13.9));
+        vec2 cut=chisel.xy*small*(.244+.206*chip.xy);
+        vec2 shoulder=mix(vec2(-.025),vec2(.176*small),chip.xy*chip.xy);
+        vec2 inset=mix(shoulder,cut,chisel.xy);
+        if(position.z<0.)inset=mix(vec2(-.014,-.007),cut*.46,chisel.xy);
+        local.xy=position.xy*(span.xy-inset);
+        local.z=position.z*(span.z-small*(.026+.217*chip.z));
+        if(chisel.z>12.){
+          local.xy=(chip.xy-.5)*span.xy*.74;
+          local.z=position.z*(span.z+.015+.023*chip.z);
+        }
+        // Thin wedges stay with their parent when the wall breaks.
+        if(block.w<0.){
+          float side=2.*step(.5,fract(centre.w*7.9))-1.;
+          local*=vec3(.36,.24,.39);
+          local.x+=side*(span.x*.66);
+          local.y-=span.y*.77;
+          local.z+=span.z*.42;
+        }
+        local.x*=2.*step(.5,centre.w)-1.;
+        local.y*=2.*step(.5,fract(centre.w*3.7))-1.;
+        centreWorld=centre.xyz;
         pt=centre.xyz+rotateStone(local);
         grainId=centre.w;
         gl_Position=projectionMatrix*viewMatrix*vec4(pt,1.);
       }`,
     fragmentShader:`
-      varying vec3 pt,local,span;
+      varying vec3 pt,local,span,centreWorld;
       varying float grainId;
       ${noise}
       void main(){
-        vec3 n=normalize(cross(dFdx(pt),dFdy(pt)));
-        vec2 p=vec2(local.x-.71*local.z,local.y+.07*local.x+.63*local.z)*4.6+grainId*27.;
+        vec3 facet=normalize(cross(dFdx(pt),dFdy(pt)));
+        vec3 q=local/span;
+        vec3 n=normalize(.64*facet+.62*normalize(pt-centreWorld));
+        vec2 p=vec2(local.x-.71*local.z,local.y+.13*local.x+.63*local.z)*5.6+grainId*27.;
+        p+=.145*noise(p*1.8);
         float wash=noise(p*vec2(1.03,.79));
-        float grain=hash(floor(p*87.));
-        float pits=noise(p*5.3+2.3*wash+.32*grain);
-        float rust=smoothstep(.47,.94,wash+.23*(pits-.5)-.21*n.y);
-        vec3 c=mix(vec3(.327,.307,.347),vec3(.57,.288,.17),rust);
-        float lichen=smoothstep(.76,1.09,pits+.28*grain+.12*n.y-.26*wash);
-        c=mix(c,vec3(.53,.591,.422),lichen*.94);
-        vec3 gap=span-max(local,-local);
-        float edge=min(max(gap.x,gap.y),max(gap.z,min(gap.x,gap.y)));
-        float bevel=1.-smoothstep(.006,.029,edge+.008*(pits-.5));
-        float sun=max(0.,dot(n,vec3(.074,.145,-.986)));
-        float light=.74+.28*n.y+.12*n.x+sun;
-        c*=light*(.65+.29*grain+.32*pits)*(.82+.35*grainId);
-        c+=vec3(.37,.188,.058)*(sun+.59*max(n.y,0.));
-        c*=.64+.36*smoothstep(.006,.061,edge);
-        c+=vec3(.18,.121,.06)*bevel*smoothstep(.28,.94,local.y/span.y);
-        c*=.61+.39*smoothstep(.0,.25,pt.y);
+        float grain=hash(floor(p*131.));
+        float pits=noise(p*4.74+2.3*wash+.32*grain);
+        float grit=noise(p*26.+pits*2.);
+        float crack=1.-smoothstep(.008,.041,abs(wash+.116*pits+.03*grit-.517));
+        vec3 c=mix(vec3(.424,.405,.407),vec3(.758,.649,.535),.58*grainId+.42*wash);
+        float stain=smoothstep(.49,.79,.62*wash+.38*pits+.16*grit);
+        c=mix(c,vec3(.318,.322,.34),stain*.68);
+        float lichen=smoothstep(.84,1.,pits+.15*grain+.25*grit-.23*wash);
+        c=mix(c,mix(vec3(.56,.588,.416),vec3(.88,.48,.204),step(.89,grainId)),lichen*.72);
+        vec3 r=max(q,-q);
+        float edge=max(min(r.x,r.y),min(r.z,max(r.x,r.y)));
+        float border=smoothstep(.55,1.02,edge+.109*(pits-.5));
+        float light=.785+.315*n.y+.126*n.x+.081*facet.y;
+        c*=light*(.641+.183*grain+.248*grit+.322*pits-.15*crack*grit)*(.79+.35*fract(grainId*7.));
+        c*=1.-.58*border;
+        c*=.91+.09*smoothstep(.1,.7,wash+.23*grit);
+        c*=.64+.36*smoothstep(-1.,-.16,q.y);
+        c+=vec3(.48,.297,.124)*smoothstep(.24,.99,n.y)*(.42+.58*grit);
+        c+=vec3(.33,.212,.106)*border*smoothstep(.34,.97,q.y)*(.34+grain);
+        c*=.57+.43*smoothstep(.0,.25,pt.y);
         gl_FragColor=vec4(c,1.);
       }`
   });
@@ -114,47 +141,67 @@ function masonry(scene:THREE.Scene,shadow:boolean,capacity:number){
 export function wall(scene:THREE.Scene,stones:THREE.InstancedMesh){
   const block=stones.geometry.getAttribute('block').array,spin=stones.geometry.getAttribute('spin').array;
   const cue=stones.geometry.getAttribute('cue').array,pos=stones.instanceMatrix.array;
-  const rock=masonry(scene,false,block.length/4),shade=masonry(scene,true,block.length/4);
+  const rock=masonry(scene,false,block.length/2),shade=masonry(scene,true,block.length/4);
   // The half-metre rows immediately in front of the dry stack. Lay the
   // grass under fallen stones, without editing simulation-owned columns.
   const crushed=new Float32Array(56*40);
   const ages={arrival:-1,breach:-1,passage:-1,crushed};
+  let packed=false,asleep=false;
   return {ages,update(camera:THREE.PerspectiveCamera,t:number){
     ages.arrival=cue[1]?Math.max(0,t-cue[1]/64):-1;
     ages.breach=cue[5]?Math.max(0,t-cue[5]/64):-1;
     ages.passage=cue[9]?Math.max(0,t-cue[9]/64):-1;
-    const rumble=ages.arrival<0 || ages.breach>=0?0:.002+.004*cue[3];
-    crushed.fill(0);
-    for(let i=0;i<stones.count;i++){
-      const j=12*i,k=4*i,p=16*i+12,r=rock.data;
-      r[j]=pos[p];r[j+1]=pos[p+1];r[j+2]=pos[p+2];r[j+3]=(i*.618034)%1;
-      if(block[k+1]<.124 && pos[p+1]>1.05 && Math.abs(pos[p+2])<.2){
-        r[j+1]+=rumble*Math.sin(87*t+i*17);
-        r[j+2]+=rumble*Math.cos(61*t+i*5);
-      }
-      if(r[j+2]>0 && r[j+1]<.77){
-        const row=Math.floor(r[j+2]*2),col=Math.floor((r[j]+14)*2);
-        for(let z=Math.max(0,row-1);z<=Math.min(39,row+1);z++){
-          for(let x=col-1;x<=col+1;x++){
-            const dx=r[j]-(x*.5-13.75),dz=r[j+2]-(z*.5+.25);
-            const load=(1-smooth(dx*dx+dz*dz,.15,.46))*(1-smooth(r[j+1],.29,.77));
-            crushed[z*56+x]=Math.max(crushed[z*56+x],load);
+    const quiet=cue[4*stones.count-1]===1;
+    if(!packed || (ages.arrival>=0 && !(quiet && asleep))){
+      let count=stones.count;
+      packed=true;
+      const rumble=ages.arrival<0 || ages.breach>=0?0:.002+.004*cue[3];
+      crushed.fill(0);
+      for(let i=0;i<stones.count;i++){
+        const j=12*i,k=4*i,p=16*i+12,r=rock.data;
+        r[j]=pos[p];r[j+1]=pos[p+1];r[j+2]=pos[p+2];r[j+3]=(i*.618034)%1;
+        if(block[k+1]<.124 && pos[p+1]>1.05 && Math.abs(pos[p+2])<.2){
+          r[j+1]+=rumble*Math.sin(87*t+i*17);
+          r[j+2]+=rumble*Math.cos(61*t+i*5);
+        }
+        if(r[j+2]>0 && r[j+1]<.77){
+          const row=Math.floor(r[j+2]*2),col=Math.floor((r[j]+14)*2);
+          for(let z=Math.max(0,row-1);z<=Math.min(39,row+1);z++){
+            for(let x=col-1;x<=col+1;x++){
+              const dx=r[j]-(x*.5-13.75),dz=r[j+2]-(z*.5+.25);
+              const load=(1-smooth(dx*dx+dz*dz,.15,.46))*(1-smooth(r[j+1],.29,.77));
+              crushed[z*56+x]=Math.max(crushed[z*56+x],load);
+            }
           }
         }
+        for(let u=0;u<4;u++){r[j+4+u]=spin[k+u];r[j+8+u]=block[k+u];}
       }
-      for(let u=0;u<4;u++){r[j+4+u]=spin[k+u];r[j+8+u]=block[k+u];}
+      // Chinking sits in the recess behind the front lip. No separate
+      // shadow pass is needed for slivers tucked under the main stones.
+      const data=rock.data;
+      for(let i=0;i<stones.count;i++){
+        const j=i*12;
+        if(data[j+8]<.145 || data[j+9]<.12 || i%3===2)continue;
+        const start=12*count++;
+        for(let k=0;k<11;k++)data[start+k]=data[j+k];
+        data[start+11]=-1-data[j+11];
+      }
+      for(let j=0;j<stones.count*12;j++)shade.data[j]=data[j];
+      rock.submit(count);shade.submit(stones.count);
     }
-    shade.data.set(rock.data);
-    rock.submit(stones.count);shade.submit(stones.count);
 
-    const close=smooth(t,0,3.2),rise=smooth(ages.arrival,1.18,3.52);
-    const flee=Math.max(0,ages.passage),pan=smooth(flee,0,3.5);
-    const x=-.68+.71*close+9.64*pan;
-    const y=1.05-.37*close+1.86*rise+2.71*pan;
-    const z=4.38-2.54*close+5.89*rise+1.48*Math.min(flee,6)*smooth(flee,0,.95);
+    asleep=quiet;
+    const close=smooth(t,.32,3.14);
+    const back=ages.arrival<0?0:smooth(ages.arrival,2.102,2.64);
+    const flee=Math.max(0,ages.passage-.31);
+    const pan=smooth(flee,0,1.22),run=smooth(flee,.81,1.98);
+    const x=-.81*(1-close)+.034*close+.32*back+3.77*pan-1.39*run;
+    const y=.92-.398*close+.224*back+1.24*pan-1.595*run;
+    const z=4.84-4.026*close+3.94*back+(1.55*flee+.212*flee*flee)*smooth(flee,0,.56);
     camera.position.set(x,y,z);
-    camera.lookAt(x*(1-.87*pan),1.05-.26*close+.26*rise,Math.min(3.6,flee*1.1));
-    camera.fov=49+9*rise-13*pan;
+    camera.lookAt(.016*close+.46*pan+1.36*run,.84-.336*close+.39*back+.08*pan-.78*run,
+      1.63*flee*(1-run)+(z-2.86)*run);
+    camera.fov=47-5*close+14*back+6*pan;
     camera.updateProjectionMatrix();camera.updateMatrixWorld();
   }};
 }

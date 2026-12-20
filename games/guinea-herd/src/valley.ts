@@ -32,12 +32,15 @@ export function valley(scene:THREE.Scene,ecs:EcsBridge){
   const fur=pigs.geometry.getAttribute('fur').array,field=grass.geometry.getAttribute('field').array;
   const capacity=Number(globalThis.pigCapacity),origin=new THREE.Vector3(0,0,1);
   const clock={value:0};
-  const close=batch(scene,origin,3,18),near=batch(scene,origin,2,160);
-  const mid=batch(scene,origin,1,1024),far=batch(scene,origin,0,capacity);
+  const siege=globalThis.wallMode==='1';
+  const close=batch(scene,origin,3,siege?5:18),near=batch(scene,origin,2,siege?48:160);
+  const mid=batch(scene,origin,1,siege?410:1024),far=batch(scene,origin,0,siege?3100:capacity);
+  const horizon=siege?batch(scene,origin,'horizon',capacity):far;
   const packs=[close,near,mid,far];
+  if(siege)packs.push(horizon);
   const drawField=sward(scene,field,clock);
   canyon(scene);
-  const dam=globalThis.wallMode==='1'?wall(scene,source(2,['spin','block','cue'])):null;
+  const dam=siege?wall(scene,source(2,['spin','block','cue'])):null;
 
   // Counting sort in half-metre bins. Coats in front reject hidden fragments first.
   const heads=new Int32Array(230),next=new Int32Array(capacity),depth=new Float32Array(capacity);
@@ -51,6 +54,9 @@ export function valley(scene:THREE.Scene,ecs:EcsBridge){
       const eye=camera.position,m=camera.matrixWorldInverse.elements;
       const sy=Math.tan(camera.fov*Math.PI/360),sx=sy*camera.aspect;
       const px=.5*innerHeight*devicePixelRatio*length/sy;
+      const still=dam && dam.ages.breach<0;
+      const distance=dam?38:113;
+      const light=dam?1:1-.48*(1-smooth(clock.value,5.65,6.74));
       let first=-Infinity;
       // While the sight barrier is complete we only need the leader's position.
       if(!dam)for(let i=0;i<pigs.count;i++){
@@ -66,13 +72,12 @@ export function valley(scene:THREE.Scene,ecs:EcsBridge){
           if(skin===0 || skin===-1 || (dam && z<eye.z-20 && p[j+1]<.19)) continue;
           const dx=p[j]-eye.x,dy=p[j+1]+.071-eye.y,dz=z-eye.z;
           // Sightline at the wall plane, excluding the three open joints.
-          if(dam && dam.ages.breach<0 && z<-.57){
+          if(still && z<-.57){
             const f=eye.z/-dz,through=eye.x+f*dx;
-            if(eye.y+f*(dy+.21)<.995 && Math.abs(through)<11.8 &&
-              (Math.abs(through)>1.34 || Math.abs(through-Math.round(through))>.34))continue;
+            if(eye.y+f*(dy+.21)<.88 && Math.abs(through)<11.8 && Math.abs(through)>3.25)continue;
           }
           const d=-m[2]*dx-m[6]*dy-m[10]*dz;
-          if(d<-.2 || d>=(dam?49:113) || Math.abs(m[0]*dx+m[8]*dz)>d*sx+.31 ||
+          if(d<-.2 || d>=distance || Math.abs(m[0]*dx+m[8]*dz)>d*sx+.31 ||
               Math.abs(m[1]*dx+m[5]*dy+m[9]*dz)>d*sy+.31) continue;
           const slot=Math.max(0,Math.floor(d*2));
           depth[i]=d;next[i]=heads[slot];heads[slot]=i;
@@ -81,15 +86,15 @@ export function valley(scene:THREE.Scene,ecs:EcsBridge){
           const j=i*16+12,k=i*4,s=fur[k+2];
           const width=px*fur[k+1]*(.91+.18*s)/Math.max(.03,depth[i]);
           const set=width>255 && close.count<close.capacity?close:
-            width>98 && near.count<near.capacity?near:width>43 && mid.count<mid.capacity?mid:far;
+            width>98 && near.count<near.capacity?near:width>43 && mid.count<mid.capacity?mid:
+            !dam || (width>21 && far.count<far.capacity)?far:horizon;
           const o=set.count++*12,a=set.data;
           a[o]=p[j];a[o+1]=p[j+1];a[o+2]=p[j+2];a[o+3]=fur[k+1];
           a[o+4]=h[k];a[o+5]=1;a[o+6]=fur[k]+Math.round(h[k+3]*64);a[o+7]=h[k+2];
           const exposure=fur[k+3];
           a[o+8]=h[k+1];
           a[o+9]=s;a[o+10]=0;
-          a[o+11]=dam ? .63+.39*exposure+.37*Math.min(1.55,p[j+1])+.19*(s-.5)
-            : exposure>.5?(.91+.08*(s*31%1))*exposure*(1-.48*(1-smooth(clock.value,5.65,6.74))):.47;
+          a[o+11]=exposure>.5?(.91+.08*(s*31%1))*exposure*light:.47;
         }
       }
       for(const pack of packs){

@@ -439,8 +439,8 @@ void main(){
     float lift=smoothstep(.37,2.43,lighting.z);
     vec3 mass=mix(vec3(.144,.081,.073),vec3(.89,.60,.343),lift);
     mass*=.86+.14*smoothstep(.05,.41,h);
-    c=mix(c,mass,farMix*(.76+.13*smoothstep(.14,.38,lighting.y)));
-    c=mix(c,vec3(.93,.627,.335),.72*lighting.y);
+    c=mix(c,mass,farMix*(${globalThis.wallMode==='1'?'.24':'.76'}+.13*smoothstep(.14,.38,lighting.y)));
+    c=mix(c,vec3(.93,.627,.335),${globalThis.wallMode==='1'?'.37':'.72'}*lighting.y);
     c=mix(c,vec3(.903,.619,.354),farHaze);
     vec3 shoulder=max(vec3(0.),c-.8);
     c-=shoulder*shoulder/(.18+shoulder);

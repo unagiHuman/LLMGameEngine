@@ -49,7 +49,7 @@ function outward(u: number,a: number): V {
 
 // Part IDs are constant within each triangle, including the cut edges of the ear.
 const coat=0, ear=1, lid=2, eye=3, leg=5, paw=6, claw=7, hair=8;
-export function model(level: Detail, mounted=false, flying=false, recessed=false) {
+export function model(level: Detail, mounted=false, flying=false, recessed=false, horizon=false) {
   const pos: number[]=[], normals: number[]=[], parts: number[]=[], uv: number[]=[], indices: number[]=[];
   function point(p: V,n: V,part: number,u=0,v=0) {
     pos.push(...p); normals.push(...n); parts.push(part); uv.push(u,v);
@@ -83,14 +83,15 @@ export function model(level: Detail, mounted=false, flying=false, recessed=false
   // A small section count leaves room for four articulated silhouettes.
   const compact=flying && level===0;
   const smallRunner=level===0 && globalThis.valleyMode==='1';
-  const rows = smallRunner ? [0,.135,.48,.838,1] : compact ? [0,.154,.805,1] : mounted && level>=1 ?
+  const rows = horizon ? [0,.197,.758,1] : smallRunner ? [0,.135,.48,.838,1] : compact ? [0,.154,.805,1] : mounted && level>=1 ?
     (level===1?[0,.052,.19,.302,.56,.78,.937,1]:[0,.015,.052,.114,.201,.29,.36,.555,.755,.866,.95,.99,1]) :
     level===0 ? [0,.114,.374,.793,1] : level===1 ?
     [0,.056,.204,.32,.527,.758,.919,1] : (level===3?stations:profile).map(s=>s[0]);
-  const sides=level===1 && globalThis.valleyMode==='1' ? 8 : compact ? 4 : mounted && level===1 ? 6 : mounted && level===2 ? 10 : [5,6,12,30][level];
+  const sides=horizon ? 4 : level===1 && globalThis.valleyMode==='1' ? 8 : compact ? 4 : mounted && level===1 ? 6 : mounted && level===2 ? 10 : [5,6,12,30][level];
   hull(rows,sides,(u,a)=>{
     // The six-sided section has no vertex on its equator.
     const p=skin(u,a);
+    if (horizon){p[0]*=1.14;p[1]*=1.055;}
     if (sides===6) p[0]*=1.14;
     if (sides===10) p[0]*=1.046;
     if (sides===5 && Math.cos(a)<-.7) p[1]=skin(u,Math.PI)[1];
@@ -263,7 +264,7 @@ export function model(level: Detail, mounted=false, flying=false, recessed=false
     }
   }
   for (const s of [-1,1]) {
-    pinna(s);
+    if(!horizon)pinna(s);
     if (level>=1) face(s);
     if(!recessed && !smallRunner){foot(s,true); foot(s,false);}
   }

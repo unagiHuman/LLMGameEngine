@@ -16,6 +16,7 @@ static class WallTest
         var path=config.Output!;
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
         var frames=Environment.GetEnvironmentVariable("GUINEA_WALL_FRAMES");
+        bool allFrames=Environment.GetEnvironmentVariable("GUINEA_WALL_ALL")=="1";
         var hashes=new List<string>();var saves=new List<byte[]>();var progress=new List<object>();
         var elapsed=new float[End];
         var initial=a.Stones.Select(r=>a.Physics.GetPose(r.Id)).ToArray();
@@ -82,7 +83,7 @@ static class WallTest
             }
             if(tick==0)initialSleep=asleep;
             if(tick%32==0)progress.Add(new {tick,front,peak,a.Pressure,a.Opening,fallen,asleep,inside});
-            if(frames!=null && tick is 0 or 128 or 256 or 320 or 352 or 368 or 384 or 400 or 448 or 544 or 640){
+            if(frames!=null && (tick is 0 or 128 or 192 or 224 or 256 or 288 or 320 or 352 or 368 or 384 or 400 or 416 or 448 or 512 or 544 or 640 || allFrames)){
                 using var file=File.Create(Path.Combine(frames,$"tick{tick}.bin"));
                 void Write(ReadOnlySpan<float> values)=>file.Write(System.Runtime.InteropServices.MemoryMarshal.AsBytes(values));
                 Write(x);Write(y);Write(z);Write(dx);Write(family);Write(phase);
