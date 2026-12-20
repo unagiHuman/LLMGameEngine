@@ -42,7 +42,7 @@ pose columns.
 ## Building a world
 
 - `new SoftWorld(SoftWorldSettings?, IReadOnlyList<SoftPlane>?)`. Settings are saved; defaults: 64 Hz (`TickRate`),
-  4 substeps, contact 45 Hz with damping ratio 10, push-out at most 3 m/s, slop 0.005 m, speculative distance 0.02 m,
+  4 substeps, contact 45 Hz with damping ratio 10, push-out at most 3 m/s, slop 0.005 m, speculative distance 0.005 m (S7; was 0.02 m),
   restitution threshold 1 m/s, speed limits 100 m/s and 0.25π × 256 rad/s, world half size 16,384 m.
 - Planes: `SoftPlane(id, unit normal, offset, material)` — static and infinite.
 - Bodies: `SoftBodyDefinition.Box(id, halfExtents, mass, material)`, `.Sphere(id, radius, mass, material)`,
