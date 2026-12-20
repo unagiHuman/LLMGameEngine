@@ -11,7 +11,7 @@ namespace Engine.Physics.SoftStep;
 // not depend on the order. The result is therefore the same bits for every W and every schedule.
 public sealed partial class SoftWorld
 {
-    private const int BodyBlock = 64, PairBlock = 32, SolveBlock = 16;
+    private const int BodyBlock = 64, PairBlock = 32, SolveBlock = 16, GroupBlock = 8;
     /// <summary>Colours of the contact graph; pairs that fit none are solved after them on one worker.</summary>
     internal const int MaxColors = 32;
     /// <summary>A colour with fewer pairs is solved with the overflow (one worker): a barrier costs more than it saves.</summary>
@@ -174,6 +174,11 @@ public sealed partial class SoftWorld
     // whose dynamic bodies it shares. Static bodies and planes take no colour bit. A pair with no
     // points after the narrow phase goes to the overflow (the mid-tick refresh may give it points).
     // Marks the moving sides of a pair in colour c when neither is in it yet.
+    private const int WideBuckets = 5;
+
+    // Point count - 1 (0..3), or 4 for a pair with rolling resistance (solved with the scalar rows).
+    private int PairBucket(int k) => pairActive[k] - 1;   // pairActive: 1..4 points, 5 rolling (FillManifold)
+
     private bool TakeColor(int c, int ia, int ib, byte[] frozen, int words)
     {
         bool dynA = frozen[ia] == 0, dynB = frozen[ib] == 0;
@@ -244,18 +249,33 @@ public sealed partial class SoftWorld
         // Colours above the used ones are empty: their start is the overflow's start. The overflow holds first the
         // pairs with points (small colours, colour overflow) in key order, then from overflowEmpty the pairs without
         // points in key order; of those only the ones a refresh gave points are solved (overflowLate).
-        Span<int> fill = stackalloc int[MaxColors + 1];
-        for (int c = 0; c <= MaxColors; c++) fill[c] = colorStart[c];
+        // S7 (spec §15): within a colour the pairs are ordered by their point count (1 to 4, then the pairs with rolling
+        // resistance), each count in key order, so a lane group of four has the same count in most lanes. The pairs of a
+        // colour share no moving body: their order does not change the result.
+        Span<int> fill = stackalloc int[(MaxColors + 1) * WideBuckets];
+        fill.Clear();
         int empty = 0;
-        for (int k = 0; k < pairs; k++) if (pairColor[k] == MaxColors && pairActive[k] == 0) empty++;
+        for (int k = 0; k < pairs; k++)
+        {
+            int c = pairColor[k];
+            if (c < 0) continue;
+            if (c == MaxColors) { if (pairActive[k] == 0) empty++; continue; }
+            fill[c * WideBuckets + PairBucket(k)]++;
+        }
+        for (int c = 0; c < MaxColors; c++)
+        {
+            int at = colorStart[c];
+            for (int q = 0; q < WideBuckets; q++) { int count = fill[c * WideBuckets + q]; fill[c * WideBuckets + q] = at; at += count; }
+        }
+        fill[MaxColors * WideBuckets] = colorStart[MaxColors];
         overflowEmpty = colorStart[MaxColors + 1] - empty;
         int emptyFill = overflowEmpty;
         for (int k = 0; k < pairs; k++)
         {
             int c = pairColor[k];
             if (c < 0) continue;
-            if (c == MaxColors && pairActive[k] == 0) colorPairs[emptyFill++] = k;
-            else colorPairs[fill[c]++] = k;
+            if (c == MaxColors) { if (pairActive[k] == 0) colorPairs[emptyFill++] = k; else colorPairs[fill[MaxColors * WideBuckets]++] = k; }
+            else colorPairs[fill[c * WideBuckets + PairBucket(k)]++] = k;
         }
         colorUsed = used;
         lateCount = 0;

@@ -24,7 +24,7 @@ public sealed partial class SoftWorld
     // Previous-tick pair of each candidate (-1: new pair) and the wake marks of the narrow phase.
     private int[] pairPrevious = new int[256];
     private byte[] pairWake = new byte[256];
-    // 1 while manifold k has points (the solver reads this instead of the manifold).
+    // Non-zero while manifold k has points (the solver reads this instead of the manifold): S7, 1..4 the count, 5 rolling.
     private byte[] pairActive = new byte[256];
     // Candidate pairs of the last accepted tick (the manifold arrays describe them; diagnostics).
     private int solvedPairs;
@@ -171,15 +171,25 @@ public sealed partial class SoftWorld
         if (w == 0) tNarrow = Stopwatch.GetTimestamp();
 
         // Colours of the solved pairs (one worker), then the contact preparation per pair.
-        if (ClaimSingle()) { ColorPairs(b, n, pairs); SetSoftness(); }
+        if (ClaimSingle()) { ColorPairs(b, n, pairs); SetSoftness(); PlanWide(); }
         Barrier(ref phase);
         if (w == 0) tColor = Stopwatch.GetTimestamp();
         var f = b.F;
         int solvedCount = colorStart[MaxColors + 1];
-        for (int blk = Claim(), blocks = Blocks(solvedCount, PairBlock); blk < blocks; blk = Claim())
+        // S7: the colours by groups of four positions (prepared, then packed into the lane arrays), then the overflow.
+        int groupBlocks = Blocks(wideGroups, GroupBlock), overflowStart = colorStart[MaxColors];
+        for (int blk = Claim(), blocks = groupBlocks + Blocks(solvedCount - overflowStart, PairBlock); blk < blocks; blk = Claim())
         {
-            int s = blk * PairBlock, e = Math2.Min(s + PairBlock, solvedCount);
-            GatherAndPrepare(f, s, e);
+            if (blk < groupBlocks)
+            {
+                int g = blk * GroupBlock;
+                PrepareGroups(f, g, Math2.Min(g + GroupBlock, wideGroups));
+            }
+            else
+            {
+                int s = overflowStart + (blk - groupBlocks) * PairBlock, e = Math2.Min(s + PairBlock, solvedCount);
+                GatherAndPrepare(f, s, e);
+            }
         }
         Barrier(ref phase);
         if (w == 0) tPrepare = Stopwatch.GetTimestamp();
@@ -198,8 +208,8 @@ public sealed partial class SoftWorld
             }
             Barrier(ref phase);
             long c = w == 0 ? Stopwatch.GetTimestamp() : 0;
-            SolveColors(b, ref phase, w, SolvePass.WarmStart, h);
-            SolveColors(b, ref phase, w, SolvePass.Bias, h);
+            SolveColors(b, ref phase, w, SolvePass.WarmStart, h, false);
+            SolveColors(b, ref phase, w, SolvePass.Bias, h, false);
             long d = w == 0 ? Stopwatch.GetTimestamp() : 0;
             for (int blk = Claim(), blocks = Blocks(n, BodyBlock); blk < blocks; blk = Claim())
             {
@@ -220,7 +230,7 @@ public sealed partial class SoftWorld
             }
             Barrier(ref phase);
             long e1 = w == 0 ? Stopwatch.GetTimestamp() : 0;
-            SolveColors(b, ref phase, w, SolvePass.Relax, h);
+            SolveColors(b, ref phase, w, SolvePass.Relax, h, sub == substeps - 1);
             if (w == 0)
             {
                 long g = Stopwatch.GetTimestamp();
@@ -230,7 +240,7 @@ public sealed partial class SoftWorld
             }
         }
         if (w == 0) tSubsteps = Stopwatch.GetTimestamp();
-        SolveColors(b, ref phase, w, SolvePass.Restitution, h);
+        SolveColors(b, ref phase, w, SolvePass.Restitution, h, false);
 
         // End of tick: remembered impulses, penetration, forces, finite check.
         // Pair blocks and body blocks share this stage (they touch different data): blocks
@@ -264,21 +274,36 @@ public sealed partial class SoftWorld
     // One pass: the overflow pairs on one worker in key order, then the colours from the last to the first (each
     // colour in fixed blocks).
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    private void SolveColors(SoftBodyColumns b, ref int phase, int w, SolvePass pass, float h)
+    private void SolveColors(SoftBodyColumns b, ref int phase, int w, SolvePass pass, float h, bool last)
     {
         long t0 = w == 0 ? Stopwatch.GetTimestamp() : 0;
-        SolveColorsCore(b, ref phase, pass, h);
+        SolveColorsCore(b, ref phase, pass, h, last);
         if (w == 0) PassTicks[(int)pass] += Stopwatch.GetTimestamp() - t0;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    private void SolveColorsCore(SoftBodyColumns b, ref int phase, SolvePass pass, float h)
+    private void SolveColorsCore(SoftBodyColumns b, ref int phase, SolvePass pass, float h, bool last)
     {
         // S6 (spec §14.4): the overflow first, then the colours from the last to the first. A pair that has just met
         // (a box landing on a stack) is in the overflow or in a high colour, and the pairs under it were coloured
         // earlier: solved first, its impulse reaches the stack below within the same pass, so the impact is shared
         // before the bodies move instead of a pass later (which tipped frictionless columns, P1flat Q6).
         SolveOverflow(ref phase, pass, h);
+        if (wideTick && pass != SolvePass.Restitution)
+        {
+            // S7: the same colours in the same order, four manifolds per lane group (spec §15).
+            for (int c = colorUsed - 1; c >= 0; c--)
+            {
+                int first = wideBase[c], count = wideBase[c + 1] - first;
+                for (int blk = Claim(), blocks = Blocks(count, SolveBlock / 4); blk < blocks; blk = Claim())
+                {
+                    int g = first + blk * (SolveBlock / 4);
+                    SolveGroups(g, Math2.Min(g + SolveBlock / 4, first + count), pass, h, last);
+                }
+                Barrier(ref phase);
+            }
+            return;
+        }
         for (int c = colorUsed - 1; c >= 0; c--)
         {
             int start = colorStart[c], count = colorStart[c + 1] - start;
@@ -1022,6 +1047,7 @@ public sealed partial class SoftWorld
         // Rolling radius: the sphere's (the mean of both for two spheres).
         bool sphereA = plane < 0 && sc.Shape[ia].Kind == SoftShapeKind.Sphere, sphereB = sc.Shape[ib].Kind == SoftShapeKind.Sphere;
         sm.Rolling = sphereA || sphereB ? rolling : 0f;
+        pairActive[k] = (byte)(sm.Rolling > 0f ? 5 : m.Count);   // S7: 1..4 points, 5 rolling (the colour order, spec §15)
         sm.RollRadius = sphereA && sphereB ? 0.5f * (sc.Radius[ia] + sc.Radius[ib]) : sphereA ? sc.Radius[ia] : sphereB ? sc.Radius[ib] : 0f;
         sm.RollImpulse1 = 0f; sm.RollImpulse2 = 0f; sm.SpinImpulse = 0f;
         float ddx = sc.Dx[ib] - sc.Dx[ia], ddy = sc.Dy[ib] - sc.Dy[ia], ddz = sc.Dz[ib] - sc.Dz[ia];
@@ -1108,6 +1134,8 @@ public sealed partial class SoftWorld
             float margin = SoftMath.Min(spec + PairMotion(f, ia, ib) * remaining, 1f);
             var manifolds = solveManifolds;
             var points = solvePoints;
+            int wl = WideLaneOf(k, at);   // S7: the lane owns the impulses during the substeps
+            if (wl >= 0) UnpackLane(wl >> 2, wl & 3);
             ref SoftSolverManifold old = ref manifolds[at];
             int kept = old.Count;
             int prefer = kept > 0 ? Preferred(points[old.First].Feature) : -1;
@@ -1132,7 +1160,7 @@ public sealed partial class SoftWorld
             }
             refreshed++;
             next.PointCount[k] = (byte)m.Count;
-            if (m.Count == 0) { manifolds[at].Count = 0; pairActive[k] = 0; continue; }
+            if (m.Count == 0) { manifolds[at].Count = 0; pairActive[k] = 0; if (wl >= 0) PackLane(wl >> 2, wl & 3, at); continue; }
             FillManifold(f, k, ia, ib, plane, ref m, reference, w, manifolds, points, at);
             ref SoftSolverManifold sm = ref manifolds[at];
             SoftVector3 t1 = new(sm.T1x, sm.T1y, sm.T1z), t2 = new(sm.T2x, sm.T2y, sm.T2z);
@@ -1157,6 +1185,7 @@ public sealed partial class SoftWorld
                     break;
                 }
             }
+            if (wl >= 0) PackLane(wl >> 2, wl & 3, at);
         }
         AddStat(w, StatRefreshed, refreshed);
     }
