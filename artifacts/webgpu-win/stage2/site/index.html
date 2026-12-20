@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>群れの観測室 · FastBoids</title>
+<link rel="icon" href="data:,">
+<style>
+* {box-sizing:border-box}
+body {margin:0;background:#07121f;color:#eff8ff;font:14px system-ui,sans-serif}
+main {max-width:1520px;margin:auto;padding:clamp(12px,3vw,40px)}
+header,footer,nav {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1 {margin:.2em 0;font-size:clamp(21px,3vw,32px);letter-spacing:.05em}
+small,dt,footer {color:#9eb4c6;font-size:12px;letter-spacing:.06em}
+small {color:#60dfd2;font-weight:bold;letter-spacing:.15em}
+nav {gap:5px}
+a {text-decoration:none;font:14px ui-monospace,monospace;padding:9px 12px;border:1px solid #345066;border-radius:5px;color:#cbdfeb}
+a:hover {border-color:#60dfd2}
+a[aria-current] {background:#60dfd2;color:#07121f;border-color:#60dfd2}
+dl {display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin:20px 0;padding:16px 0;border-block:1px solid #253b4e}
+dd {margin:6px 0 0;font:clamp(16px,2vw,24px) ui-monospace,monospace}
+canvas {width:100%;height:clamp(310px,62vh,960px);display:block;background:#0b1a2a;border-radius:9px}
+footer {margin-top:14px}
+#status {color:#60dfd2;overflow-wrap:anywhere}
+#status.bad {color:#ffab7e}
+@media(max-width:680px){dl{grid-template-columns:repeat(3,1fr)}a{padding:8px}canvas{height:90vw}}
+</style>
+<main>
+  <header>
+    <div><small>FASTBOIDS　/　WEBGPU</small><h1>群れの観測室</h1></div>
+    <nav aria-label="匹数を選択">
+      <a href="?count=1024">1,024</a><a href="?count=4096">4,096</a>
+      <a href="?count=16384">16,384</a><a href="?count=32768">32,768</a>
+    </nav>
+  </header>
+  <dl>
+    <div><dt>匹数</dt><dd id="count">—</dd></div>
+    <div><dt>Tick</dt><dd id="tick">—</dd></div>
+    <div><dt>刻み / フレーム</dt><dd id="steps">—</dd></div>
+    <div><dt>破棄時間の累計</dt><dd id="drop">—</dd></div>
+    <div><dt>直近64刻みの中央値</dt><dd id="median">—</dd></div>
+  </dl>
+  <canvas aria-label="立方体の中で移動する群れ"></canvas>
+  <footer><span id="status" role="status">起動中…</span><span>64 Hz　·　WASM 1 スレッド　·　描画 1 回</span></footer>
+</main>
+<script src="Boids.js"></script>
+<script type="module" src="page.mjs"></script>
+</html>

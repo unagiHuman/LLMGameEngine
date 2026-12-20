@@ -1,0 +1,4 @@
+C:\Users\tiger\UnityProj\LLMGameEngine\.tools\dotnet\dotnet.exe restore C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\stage2/boids/Boids.csproj --configfile C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win/src/Engine.Gameplay.Browser/NuGet.Config --locked-mode -p:DirectoryBuildPropsPath=C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\stage2/boids/Paths.props -p:RestoreLockedMode=true --disable-build-servers -p:StageRid=win-x64 -r win-x64 -p:RuntimeIdentifier=win-x64 -p:SelfContained=false -p:UseAppHost=false
+  復元対象のプロジェクトを決定しています...
+  復元対象のすべてのプロジェクトは最新です。
+exit=0 seconds=0.7745294

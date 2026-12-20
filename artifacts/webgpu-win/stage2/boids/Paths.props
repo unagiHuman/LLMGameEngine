@@ -1,0 +1,9 @@
+<Project>
+  <Import Project="../../../../Directory.Build.props" />
+  <PropertyGroup>
+    <StageOutput>$(MSBuildThisFileDirectory)../out/$(StageRid)/$(MSBuildProjectName)/</StageOutput>
+    <BaseIntermediateOutputPath>$(StageOutput)obj/</BaseIntermediateOutputPath>
+    <BaseOutputPath>$(StageOutput)bin/</BaseOutputPath>
+    <DefaultItemExcludes>$(DefaultItemExcludes);bin/**;obj/**</DefaultItemExcludes>
+  </PropertyGroup>
+</Project>
