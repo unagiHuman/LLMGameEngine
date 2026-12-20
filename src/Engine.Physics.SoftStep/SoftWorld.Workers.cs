@@ -244,6 +244,9 @@ public sealed partial class SoftWorld
     }
 
     private int[] colorList = [], classActive = [], classEmpty = [];
+    // S7: the slot of pair k's manifold (and its four points) in manifolds/points: the narrow block's first slots, in key
+    // order (only pairs with points have one).
+    private int[] pairSlot = [];
     private int classActiveTotal, classEmptyTotal;
 
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]

@@ -174,7 +174,8 @@ public sealed partial class SoftWorld
             {
                 int s = blk * NarrowBlock, e = Math2.Min(s + NarrowBlock, pairs);
                 if (first) PreviousBlock(s, e, w);
-                for (int k = s; k < e; k++) NarrowPair(b, k, dt, w);
+                int cursor = s;   // S7: the block's pairs with points take its first slots of the manifold arrays
+                for (int k = s; k < e; k++) NarrowPair(b, k, dt, w, ref cursor);
                 ClassifyBlock(b, blk, s, e);
             }
             Barrier(ref phase);
@@ -869,7 +870,7 @@ public sealed partial class SoftWorld
         if (solvePoints.Length < count * 4) solvePoints = new SoftSolverPoint[count * 8];
         if (lateAt.Length < count) { lateAt = new int[count * 2]; lateBlock = new int[count * 2 / RefreshBlock + 1]; }
         if (pairPrevious.Length < count) { pairPrevious = new int[count * 2]; pairWake = new byte[count * 2]; pairActive = new byte[count * 2]; pairColor = new int[count * 2]; colorPairs = new int[count * 2]; }
-        if (colorList.Length < count) colorList = new int[count * 2];
+        if (colorList.Length < count) { colorList = new int[count * 2]; pairSlot = new int[count * 2]; }
         if (classActive.Length < Blocks(count, NarrowBlock)) { classActive = new int[count * 2 / NarrowBlock + 1]; classEmpty = new int[count * 2 / NarrowBlock + 1]; }
         tickPairs = count;
     }
@@ -921,7 +922,7 @@ public sealed partial class SoftWorld
     // ------------------------------------------------------------------ narrow phase
 
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    private void NarrowPair(SoftBodyColumns b, int k, float dt, int w)
+    private void NarrowPair(SoftBodyColumns b, int k, float dt, int w, ref int cursor)
     {
         var f = b.F;
         var next = nextContacts;
@@ -931,7 +932,6 @@ public sealed partial class SoftWorld
         int slot = candidateSort[k];
         int ia = candidateA[slot], ib = candidateB[slot], plane = candidatePlane[slot];
         int previous = pairPrevious[k];
-        ref SoftSolverManifold sm = ref manifolds[k];
         next.Keys[k] = key;
         pairWake[k] = 0;
         slotOf[k] = -1;
@@ -942,7 +942,7 @@ public sealed partial class SoftWorld
             int keep = previous >= 0 ? old.PointCount[previous] : 0;
             next.PointCount[k] = (byte)keep;
             if (keep > 0) Array.Copy(old.Points, previous * 4, next.Points, k * 4, 4);
-            sm.Count = 0; pairActive[k] = 0;
+            pairActive[k] = 0;
             return;
         }
 
@@ -956,13 +956,16 @@ public sealed partial class SoftWorld
         int prefer = previous >= 0 && old.PointCount[previous] > 0 ? Preferred(old.Points[previous * 4].Feature) : -1;
         int reference = Collide(ia, ib, plane, margin, ref m, prefer);
         next.PointCount[k] = (byte)m.Count;
-        if (m.Count == 0) { sm.Count = 0; pairActive[k] = 0; return; }
+        if (m.Count == 0) { pairActive[k] = 0; return; }
         if (asleep[ia] != 0) pairWake[k] |= 1;
         if (asleep[ib] != 0) pairWake[k] |= 2;
         if ((asleep[ia] | asleep[ib]) != 0) wakeSeen = 1;
 
-        FillManifold(f, k, ia, ib, plane, ref m, reference, w, manifolds, points, k);
+        int si = cursor++;
+        pairSlot[k] = si;
+        FillManifold(f, k, ia, ib, plane, ref m, reference, w, manifolds, points, si);
         if (previous < 0) return;
+        ref SoftSolverManifold sm = ref manifolds[si];
         // Warm start: impulses of the previous tick with the same feature id.
         SoftVector3 t1 = new(sm.T1x, sm.T1y, sm.T1z), t2 = new(sm.T2x, sm.T2y, sm.T2z);
         int pc = old.PointCount[previous];
@@ -997,8 +1000,7 @@ public sealed partial class SoftWorld
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void SensorPair(int k, int ia, int ib, int plane, ref SoftManifoldOut m)
     {
-        ref SoftSolverManifold sm = ref manifolds[k];
-        sm.Count = 0; pairActive[k] = 0;
+        pairActive[k] = 0;
         Collide(ia, ib, plane, 0f, ref m, -1);
         var next = nextContacts;
         int count = 0;
@@ -1314,7 +1316,7 @@ public sealed partial class SoftWorld
     {
         var f = b.F;
         for (int j = blk * NarrowBlock, je = j + classActive[blk]; j < je; j++)
-            PrepareManifold(f, manifolds, points, colorList[j]);
+            PrepareManifold(f, manifolds, points, pairSlot[colorList[j]]);
     }
 
     // S6: solve positions start..end-1: the pair's manifold and (prepared, S7) points copied from the narrow phase's
@@ -1328,9 +1330,10 @@ public sealed partial class SoftWorld
             slotOf[k] = i;
             ref SoftSolverManifold sm = ref solveManifolds[i];
             if (pairActive[k] == 0) { sm.Count = 0; sm.Pair = k; continue; }
-            sm = manifolds[k];
+            int si = pairSlot[k];
+            sm = manifolds[si];
             sm.First = i * 4;
-            Array.Copy(points, k * 4, solvePoints, i * 4, sm.Count);
+            Array.Copy(points, si * 4, solvePoints, i * 4, sm.Count);
         }
     }
 
