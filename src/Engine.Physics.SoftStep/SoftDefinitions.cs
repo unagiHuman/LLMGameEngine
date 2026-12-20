@@ -162,8 +162,9 @@ public sealed record SoftWorldSettings
     public float MaxPushOutSpeed { get; init; } = 3f;
     /// <summary>Penetration allowed without push-out in m.</summary>
     public float LinearSlop { get; init; } = 0.005f;
-    /// <summary>Contact points closer than this (plus the relative motion of the tick) are kept as speculative points, m.</summary>
-    public float SpeculativeDistance { get; init; } = 0.02f;
+    /// <summary>Contact points closer than this (plus the relative motion of the tick) are kept as speculative points, m
+    /// (S7: 0.005; S1〜S6: 0.02).</summary>
+    public float SpeculativeDistance { get; init; } = 0.005f;
     /// <summary>Extra margin of the persistent broad-phase boxes, m (S6: 0.02; S1〜J24c: 0.1).</summary>
     public float AabbMargin { get; init; } = 0.02f;
     /// <summary>Normal approach speed above which restitution applies, m/s.</summary>
