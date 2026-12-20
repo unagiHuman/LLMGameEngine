@@ -293,3 +293,32 @@ floor3000fric-flat には §7 の基準を緩めずにそのまま当てる（Q1
 
 - 今：600 tick で 922 個（S4 の記録は 942）。650 tick 961、700 tick 973、800 tick 988、1,000 tick 995。摩擦なしの山が落ち着くのが S3 より 50〜100 tick 遅い（S4 と同じ：彩色の解く順）。
 - 直していない：解く順を変えると全場面の hash が変わる（13.2 と同じ判断が要る）。基準は緩めていない。
+
+## 14. S6：drop10k の速さと P1flat の Q6（2026-12-20。この節は変える前・測る前に書く）
+
+作業指示 `plans/physics-softstep-s6-workorder.md`。
+
+### 14.1 ユーザーの決定（2026-12-20）
+
+- 質問：drop10k と P1flat の Q6 を直すため、SoftStep の決定論の baseline（全場面の hash）を新しい結果に更新してよいか。答え：「よろしく」。
+- よって、SoftStep の hash（16 場面の全 tick、E2、fe2、J24 系のデモと API の確認の hash）は新しい値に置き換える。古い値と新しい値の表を報告（`artifacts/js-physics/report-s6.md`）に残す。
+- 判定の基準（§7〜§7.2 の Q1〜Q10、§10.2、§11.3 の速さの目標）は緩めない。
+- 古い solver（`RigidDynamicsWorld`、`PHYDYN01`）は凍結のまま、bit も変えない。
+
+### 14.2 基準（全て満たして合格。届かなければ値と残る原因を記録して報告し、基準は緩めない）
+
+| # | 項目 | 基準 |
+|---|---|---|
+| D1 | drop10k の速さ | §11.2 の drop10k を worker 6 個（CoreCLR、§11.3 P2 と同じ測り方）で tick 201〜350 の中央値 15.6 ms 以内。worker 1・6・8・12 個の中央値・p95・内訳を記録 |
+| D2 | P1flat の Q6 | 600 tick の最後の tick で、5° 以内の箱が 950 個以上（§7 の Q6：95%） |
+| D3 | 他の判定を落とさない | 15 場面と drop10k、円柱・凸多面体の自己試験で、§7〜§7.2 の Q1〜Q10（Q4 のめり込み・速い衝突を含む）、§10.2 の S2・S3・S5 が、変える前（engine `79da6b9a`）に合格した項目は全て合格のまま。変える前と後の値を並べる |
+| D4 | 決定論 | 15 場面と drop10k の全 600 tick の Save の hash が、CoreCLR と NativeAOT、worker 1・6・8 個で一致。300 tick で Save→Load して続けた結果も一致 |
+| D5 | 速さが悪くならない | E2（§10.2 S7、worker 6）の中央値と、J24c の 1 万個が崩れるゲームの frame の p99（NativeAOT、J24c で 19.1〜19.7 ms、基準 20 ms）が悪くならない |
+| D6 | 保存 | 下の 14.3 のとおり。古い保存を黙って違う結果で続けない |
+
+### 14.3 古い保存（PHYSOFT1〜3）の扱い（2026-12-20 決定）
+
+- 解き方が変わるので、同じ保存から続けた結果は S4〜J24c の build と bit 単位で違う。契約 ID を `engine.physics.softstep/v1 s6 float32 2026-12-20` に上げる。
+- 既定では、前の契約（s4）で書かれた保存は今までどおり `SOFT_SAVE_CONTRACT` で止める（S2・S4 と同じ。message に書いた契約と、読む方法を書く）。
+- 呼ぶ側が明示した時だけ（`SoftWorld.Load(bytes, SoftLoadOptions.ContinueOlderContract)`）、s4 の保存を読み、新しい solver で続ける。その時は world の `LoadedContract` に元の契約 ID を残す。結果は新しい solver の物で、前の build の続きとは違う（それを呼ぶ側が選んだ物とする）。
+- 書く形（PHYSOFT1〜3 の byte の並び）は変えない。新しく書く保存は新しい契約 ID を持つ。
