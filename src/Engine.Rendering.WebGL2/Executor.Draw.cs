@@ -183,7 +183,9 @@ unsafe sealed partial class Executor {
 
     // ---------------- uniforms ----------------
     void SetUniform(int loc, bool isFloat, int cols, int rows, int count, ReadOnlySpan<int> data) {
-        var p = programs[loc >> 16];
+        // J25: three.js sets the uniforms of the program in use: no dictionary lookup for it.
+        int pid = loc >> 16;
+        var p = program is { } current && current.Id == pid && !current.Replaced ? current : programs[pid];
         var (u, element) = p.Locs[loc & 0xFFFF];
         if (u.Sampler != null) { for (int k = 0; k < count && element + k < u.Sampler.Count; k++) u.Sampler.Units[element + k] = data[k]; return; }
         foreach (var (stage, lf) in u.Targets) {
@@ -194,6 +196,12 @@ unsafe sealed partial class Executor {
             if (cols == lc && rows == lr && isFloat == (lf.Kind == 0)) {
                 // J21: the same shape and number type (three.js's matrices and vectors): each column is one copy.
                 var bytes = MemoryMarshal.AsBytes(data);
+                int colBytes = rows * 4;
+                // J25: columns (and elements) that lie together in the block (a mat4, a vec4 array): one copy.
+                if (n > 0 && (cols == 1 || lf.MatrixStride == colBytes) && (n == 1 || lf.ArrayStride == cols * colBytes)) {
+                    bytes.Slice(0, n * cols * colBytes).CopyTo(dst.AsSpan(lf.Offset + element * lf.ArrayStride));
+                    continue;
+                }
                 for (int e = 0; e < n; e++) {
                     int b = lf.Offset + (element + e) * lf.ArrayStride;
                     for (int c = 0; c < cols; c++, src += rows) bytes.Slice(src * 4, rows * 4).CopyTo(dst.AsSpan(b + c * lf.MatrixStride));

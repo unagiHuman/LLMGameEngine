@@ -39,7 +39,15 @@ public sealed class JsWebGl2Host : IDisposable
     /// "--trace-deopt"). Read when the first host is created; later changes are ignored.</summary>
     public static string[] NodeArgs { get; set; } = [];
     private readonly int owner = Environment.CurrentManagedThreadId;
-    private List<int[]> overflow = [];
+    // J25: words copied out of a full ring part (overflow) go to pooled buffers. A frame's buffers return to the pool when
+    // its ring part is used again (NextPart): the frame that last used a part is recorded by then, as the ring part itself.
+    private List<ReadOnlyMemory<int>> overflow = [];
+    private List<int[]> overflowBuffers = [];
+    private readonly List<int[]>[] partBuffers;
+    private readonly List<ReadOnlyMemory<int>>[] partSegments;
+    private readonly List<int[]> freeBuffers = [];
+    private readonly Stack<List<ReadOnlyMemory<int>>> freeSegmentLists = new();
+    private readonly Stack<List<int[]>> freeBufferLists = new();
     private int part = -1;
     // Large data written between frames, for the next frame's arena (offsets from its start).
     private byte[] pending = [];
@@ -67,6 +75,7 @@ public sealed class JsWebGl2Host : IDisposable
         parts = ringParts; partWords = partBytes / 4;
         ring = GC.AllocateArray<int>(parts * partWords, pinned: true);
         arenas = new byte[parts][]; arenaUsed = new int[parts];
+        partBuffers = new List<int[]>[parts]; partSegments = new List<ReadOnlyMemory<int>>[parts];
         for (int i = 0; i < parts; i++) arenas[i] = new byte[1 << 20];
         lock (platformLock)
         {
@@ -143,7 +152,9 @@ public sealed class JsWebGl2Host : IDisposable
             {
                 long t = Stopwatch.GetTimestamp();
                 int b = a[0].GetValueInt32(), p = a[1].GetValueInt32();
-                overflow.Add(ring.AsSpan(b, p - b).ToArray());
+                var buffer = RentOverflow(p - b);
+                ring.AsSpan(b, p - b).CopyTo(buffer);
+                overflow.Add(buffer.AsMemory(0, p - b)); overflowBuffers.Add(buffer);
                 CallbackTicks += Stopwatch.GetTimestamp() - t;
                 return JSValue.Undefined;
             });
@@ -357,14 +368,40 @@ public sealed class JsWebGl2Host : IDisposable
     {
         part = (part + 1) % parts;
         arenaUsed[part] = 0;
+        ReleaseOverflow(part);
         return part * partWords;
+    }
+    // The smallest free buffer that holds n words, else a new one (a power of two of at least 64 Ki words).
+    private int[] RentOverflow(int n)
+    {
+        int best = -1;
+        for (int i = 0; i < freeBuffers.Count; i++)
+            if (freeBuffers[i].Length >= n && (best < 0 || freeBuffers[i].Length < freeBuffers[best].Length)) best = i;
+        if (best < 0) return new int[(int)Math.Min(Array.MaxLength, System.Numerics.BitOperations.RoundUpToPowerOf2((uint)Math.Max(n, 1 << 16)))];
+        var buffer = freeBuffers[best];
+        freeBuffers[best] = freeBuffers[^1]; freeBuffers.RemoveAt(freeBuffers.Count - 1);
+        return buffer;
+    }
+    private void ReleaseOverflow(int k)
+    {
+        if (partBuffers[k] is { } buffers) { freeBuffers.AddRange(buffers); buffers.Clear(); freeBufferLists.Push(buffers); partBuffers[k] = null; }
+        if (partSegments[k] is { } segments) { segments.Clear(); freeSegmentLists.Push(segments); partSegments[k] = null; }
     }
     private WebGl2CommandFrame Take(int end)
     {
         int b = part * partWords;
         if (end < b || end > b + partWords) throw new InvalidOperationException($"JS_RING_END end={end} part={part}");
-        // Words written after this point (between frames) start a new list, carried into the next frame.
-        var segments = overflow; overflow = [];
+        // Words written after this point (between frames) start a new list, carried into the next frame. The frame's buffers
+        // belong to this part until it is used again.
+        IReadOnlyList<ReadOnlyMemory<int>> segments = [];
+        if (overflow.Count > 0)
+        {
+            segments = overflow;
+            if (partSegments[part] is not null) { segments = overflow.ToArray(); overflow.Clear(); } // a second frame in this part (rare)
+            else { partSegments[part] = overflow; overflow = freeSegmentLists.TryPop(out var list) ? list : []; }
+            if (partBuffers[part] is { } held) { held.AddRange(overflowBuffers); overflowBuffers.Clear(); }
+            else { partBuffers[part] = overflowBuffers; overflowBuffers = freeBufferLists.TryPop(out var list) ? list : []; }
+        }
         bool reset = resetPending; resetPending = false;
         return new WebGl2CommandFrame
         {
