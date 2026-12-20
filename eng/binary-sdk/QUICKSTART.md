@@ -50,9 +50,11 @@ engine check -Gpu                      # build, run --self-test and a capture
 engine release
 ~~~
 
-This builds the native (NativeAOT) product, checks its files and runs it for 30 seconds of `--stats`. The result is in
-`deliverables/`: `product/MyGame.exe` with `libnode.dll`, the page, three.js and `THIRD-PARTY-NOTICES.txt` beside it.
-Copy the whole `product` folder to share the game. A native product needs the Visual Studio C++ tools
+For a JS game this builds the native (NativeAOT) product, runs it with `--self-test` and 10 seconds of `--stats`, and
+only then replaces `deliverables/product`: `MyGame.exe` with `libnode.dll`, the page, three.js and
+`THIRD-PARTY-NOTICES.txt` beside it. `deliverables/summary.txt` and `stats.json` hold the check. Copy the whole
+`product` folder to share the game. For C# games (`game-three` and the others) `engine release` runs
+`release-game.ps1 -Deliver deliverables` ([below](#product-1)). A native product needs the Visual Studio C++ tools
 (`install.bat -NativeAot`). Without them, `engine build` makes a CoreCLR product, which needs the .NET 10 runtime on the
 player's PC. See the [distribution checklist](docs/distribution-checklist.md).
 

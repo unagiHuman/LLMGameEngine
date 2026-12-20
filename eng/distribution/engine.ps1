@@ -83,6 +83,46 @@ switch ($verb) {
     'check' { Set-Default 'Project' '.'; Invoke-Sdk 'check-game.ps1' }
     'release' {
         Set-Default 'Project' '.'
+        $project = [IO.Path]::GetFullPath([string]$named['Project'])
+        $manifestPath = Join-Path $project 'game-sdk-manifest.json'
+        $gameManifest = if (Test-Path -LiteralPath $manifestPath) { Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json } else { $null }
+        if ($gameManifest -and $gameManifest.templateId -like 'js-*' -and -not $named.ContainsKey('OutputDirectory')) {
+            # release-game.ps1 delivers C# products (--view, --stats). A JS game's product is its NativeAOT build, checked
+            # with --self-test and a short --stats run; deliverables\product is replaced only when both pass.
+            $deliver = [IO.Path]::GetFullPath($(if ($named.ContainsKey('Deliver')) { [string]$named['Deliver'] } else { 'deliverables' }), $project)
+            # Products may not sit inside the game folder: build beside it (.build\<game>\release-*), check, then copy.
+            $stage = Join-Path (Split-Path -Parent $project) ('.build\' + $gameManifest.gameName + '\release-' + [DateTime]::Now.ToString('yyyyMMdd-HHmmss'))
+            # The build hashes the game folder: the log stays beside the product, outside it.
+            $log = $stage + '.log'
+            $null = New-Item -ItemType Directory -Force -Path (Split-Path -Parent $stage)
+            $buildArgs = @{ Project = $project; Runtime = 'NativeAOT'; OutputDirectory = $stage }
+            if ($record.dotnet -and (Test-Path -LiteralPath $record.dotnet)) { $buildArgs.Dotnet = $record.dotnet }
+            Write-Host "Building the native product (NativeAOT)..."
+            & (Join-Path $sdk 'build-game.ps1') @buildArgs *> $log
+            if ($LASTEXITCODE -ne 0) { Get-Content -LiteralPath $log -Tail 6 | Write-Host; Write-Host "ENGINE_RELEASE_BUILD_FAILED: see $log. A missing 'Platform linker' means the Visual Studio C++ tools: install.bat -NativeAot." -ForegroundColor Red; exit 1 }
+            $exe = Join-Path $stage ($gameManifest.gameName + '.exe')
+            Write-Host 'Checking it (--self-test, then 10 seconds of --stats; a window opens)...'
+            $test = & $exe --self-test 2>&1 | Out-String
+            if ($LASTEXITCODE -ne 0 -or $test -notmatch 'JS_GAME_SELF_TEST PASS') { Write-Host $test; Write-Host "ENGINE_RELEASE_SELF_TEST_FAILED: the product in $stage did not pass --self-test; deliverables\product is unchanged." -ForegroundColor Red; exit 1 }
+            $null = New-Item -ItemType Directory -Force -Path $deliver
+            $statsPath = Join-Path $deliver 'stats.json'
+            $statsText = & $exe --stats $statsPath --seconds 10 2>&1 | Out-String
+            if ($LASTEXITCODE -ne 0) { Write-Host $statsText; Write-Host "ENGINE_RELEASE_STATS_FAILED: the product in $stage stopped during --stats; deliverables\product is unchanged." -ForegroundColor Red; exit 1 }
+            $product = Join-Path $deliver 'product'
+            if (Test-Path -LiteralPath $product) { Remove-Item -LiteralPath $product -Recurse -Force }
+            Copy-Item -LiteralPath $stage -Destination $product -Recurse
+            Remove-Item -LiteralPath $stage -Recurse -Force
+            $pass = @($test -split '\r?\n' | Where-Object { $_ -match 'JS_GAME_SELF_TEST PASS' })[0]
+            $stats = Get-Content -LiteralPath $statsPath -Raw | ConvertFrom-Json
+            $summary = @($pass.Trim(), "stats: $($stats.frames) frames in 10 s ($($stats.runtime), $($stats.output), $($stats.presentPath)): $statsPath", "product: $product")
+            Set-Content -LiteralPath (Join-Path $deliver 'summary.txt') -Value $summary
+            # The SDK's delivery receipt: builds then leave deliverables\ out of the game's sources.
+            [ordered]@{ receiptKind = 'sdk-delivery-v1'; status = 'passed'; game = $gameManifest.gameName; kind = 'js-nativeaot'; createdUtc = [DateTime]::UtcNow.ToString('o') } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $deliver 'delivery.json')
+            Remove-Item -LiteralPath $log -Force -ErrorAction SilentlyContinue
+            $summary | Write-Host
+            Write-Host "Share the whole product folder; THIRD-PARTY-NOTICES.txt in it lists the parts and their licenses."
+            exit 0
+        }
         if (-not $named.ContainsKey('OutputDirectory')) { Set-Default 'Deliver' 'deliverables' }
         Invoke-Sdk 'release-game.ps1'
     }

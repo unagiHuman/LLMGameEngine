@@ -112,8 +112,18 @@ if ($Uninstall) {
         [Environment]::SetEnvironmentVariable('Path', (($userPath.Split(';') | Where-Object { $_ -and $_ -ne $bin }) -join ';'), 'User')
         Write-Ok "Removed $bin from your user PATH."
     }
-    foreach ($item in $items) { Remove-Item -LiteralPath $item -Recurse -Force }
-    if (-not (Get-ChildItem -LiteralPath $InstallDir -Force | Select-Object -First 1)) { Remove-Item -LiteralPath $InstallDir -Force }
+    # When this runs from bin (engine uninstall), engine.cmd is still running: bin goes a moment after it ends.
+    $later = @()
+    foreach ($item in $items) {
+        if ($installedCopy -and $item -eq $bin) { $later += $item; continue }
+        Remove-Item -LiteralPath $item -Recurse -Force
+    }
+    if ($later.Count) {
+        $quoted = '"' + $bin + '"'
+        $root = '"' + $InstallDir + '"'
+        Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\cmd.exe') -ArgumentList ('/d /c ping -n 3 127.0.0.1 >nul & rd /s /q ' + $quoted + ' & rd ' + $root + ' 2>nul') -WindowStyle Hidden
+        Write-Info "$bin is removed when this command ends."
+    } elseif (-not (Get-ChildItem -LiteralPath $InstallDir -Force | Select-Object -First 1)) { Remove-Item -LiteralPath $InstallDir -Force }
     Write-Ok 'The SDK and its record are removed.'
     Write-Info 'Prerequisites stay installed. To remove them:'
     Write-Info "  .NET SDK $($script:DotnetVersion): delete $env:LOCALAPPDATA\Microsoft\dotnet if this installer put it there, else Settings > Apps."
