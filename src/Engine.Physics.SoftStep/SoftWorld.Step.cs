@@ -164,9 +164,9 @@ public sealed partial class SoftWorld
         for (bool first = true; ; first = false)
         {
             SetStat(w, StatWarm, 0); SetStat(w, StatSpeculative, 0);
-            for (int blk = Claim(), blocks = Blocks(pairs, PairBlock); blk < blocks; blk = Claim())
+            for (int blk = Claim(), blocks = Blocks(pairs, NarrowBlock); blk < blocks; blk = Claim())
             {
-                int s = blk * PairBlock, e = Math2.Min(s + PairBlock, pairs);
+                int s = blk * NarrowBlock, e = Math2.Min(s + NarrowBlock, pairs);
                 if (first) PreviousBlock(s, e, w);
                 for (int k = s; k < e; k++) NarrowPair(b, k, dt, w);
             }
@@ -180,13 +180,13 @@ public sealed partial class SoftWorld
         // S7: the colours of the solved pairs on one worker (block 0) while the others prepare the solved manifolds in
         // place, in pair order (the preparation does not depend on the colour or the position).
         var f = b.F;
-        for (int blk = Claim(), blocks = 1 + Blocks(pairs, PairBlock); blk < blocks; blk = Claim())
+        for (int blk = Claim(), blocks = 1 + Blocks(pairs, NarrowBlock); blk < blocks; blk = Claim())
         {
             if (blk == 0) { ColorPairs(b, n, pairs); PlanWide(); }
             else
             {
-                int s = (blk - 1) * PairBlock;
-                PreparePairs(b, s, Math2.Min(s + PairBlock, pairs));
+                int s = (blk - 1) * NarrowBlock;
+                PreparePairs(b, s, Math2.Min(s + NarrowBlock, pairs));
             }
         }
         Barrier(ref phase);
@@ -261,17 +261,17 @@ public sealed partial class SoftWorld
         // End of tick: remembered impulses, penetration, forces, finite check.
         // Pair blocks and body blocks share this stage (they touch different data): blocks
         // 0..P-1 are pairs, P.. are bodies.
-        int pairBlocks = Blocks(solvedCount, PairBlock);
-        for (int blk = Claim(), blocks = pairBlocks + Blocks(n, BodyBlock); blk < blocks; blk = Claim())
+        int pairBlocks = Blocks(solvedCount, EndBlock);
+        for (int blk = Claim(), blocks = pairBlocks + Blocks(n, IntegrateBlock); blk < blocks; blk = Claim())
         {
             if (blk < pairBlocks)
             {
-                int s = blk * PairBlock;
-                StoreAndMeasure(s, Math2.Min(s + PairBlock, solvedCount), w);
+                int s = blk * EndBlock;
+                StoreAndMeasure(s, Math2.Min(s + EndBlock, solvedCount), w);
             }
             else
             {
-                int s = (blk - pairBlocks) * BodyBlock, e = Math2.Min(s + BodyBlock, n);
+                int s = (blk - pairBlocks) * IntegrateBlock, e = Math2.Min(s + IntegrateBlock, n);
                 UnpackVelocities(b, s, e);
                 ClearForces(b, s, e);
                 if (!AllFinite(b, s, e)) AddStat(w, StatNonFinite, 1);
