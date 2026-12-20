@@ -282,6 +282,7 @@ public sealed partial class SoftWorld
         }
         colorUsed = used;
         lateCount = 0;
+        ReserveSleepEdges(colorStart[MaxColors + 1]);
     }
 }
 

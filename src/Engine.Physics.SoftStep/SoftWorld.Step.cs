@@ -58,6 +58,7 @@ public sealed partial class SoftWorld
         integrateTicks = solveTicks = refreshTicks = 0;
         solvedPairs = 0;   // the manifold arrays are rewritten now: no diagnostics from them until accepted
         SetSoftness();   // S7: before the workers (the in-place preparation reads it while one worker colours)
+        BeginSleep(n);
         RunTick();
         int matchedPairs = SumStat(StatMatched);
         statNewPairs = tickPairs - matchedPairs;
@@ -274,9 +275,18 @@ public sealed partial class SoftWorld
                 UnpackVelocities(b, s, e);
                 ClearForces(b, s, e);
                 if (!AllFinite(b, s, e)) AddStat(w, StatNonFinite, 1);
+                if (sleepTick) QuietBlock(b, s, e);
             }
         }
         Barrier(ref phase);
+        if (sleepTick)
+        {
+            // S7: the contacts of the islands (spec §15): edges between bodies ready to sleep, and the marks of ready
+            // bodies that touch a body that is not.
+            for (int blk = Claim(), blocks = Blocks(solvedCount, PairBlock); blk < blocks; blk = Claim())
+                SleepEdges(blk, Math2.Min(blk * PairBlock + PairBlock, solvedCount));
+            Barrier(ref phase);
+        }
         if (w == 0) tEnd = Stopwatch.GetTimestamp();
     }
 
@@ -671,6 +681,7 @@ public sealed partial class SoftWorld
     private const int CarriedBlock_ = 512;
     private int carriedBlocks;
     private int[] carriedA = new int[256], carriedB = new int[256], carriedPlane = new int[256];
+    private int[] carriedList = new int[256], carriedCount = new int[16];   // S7: the carried old indices; per block, how many
 
     // Previous pairs r of the block: carriedA[r] the dense index of side A (the world slot for planes), or -1 when the
     // pair is not carried (a side is gone or awake).
@@ -683,6 +694,7 @@ public sealed partial class SoftWorld
         // S6: the keys are sorted, so side A repeats (one lookup per run), and side B is looked up only when A is frozen
         // (carriedB is read only for carried pairs).
         uint lastHigh = 0; int lastA = -1; bool haveLast = false;
+        int found = 0;
         for (int r = s; r < e; r++)
         {
             ulong key = old.Keys[r];
@@ -706,7 +718,9 @@ public sealed partial class SoftWorld
             carriedA[r] = carried ? ia : -1;
             carriedB[r] = ib;
             carriedPlane[r] = plane;
+            if (carried) found++;
         }
+        carriedCount[block] = found;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
@@ -720,7 +734,8 @@ public sealed partial class SoftWorld
             int oldCount = contacts.Count;
             if (any && oldCount > 0)
             {
-                if (carriedA.Length < oldCount) { carriedA = new int[oldCount * 2]; carriedB = new int[oldCount * 2]; carriedPlane = new int[oldCount * 2]; }
+                if (carriedA.Length < oldCount) { carriedA = new int[oldCount * 2]; carriedB = new int[oldCount * 2]; carriedPlane = new int[oldCount * 2]; carriedList = new int[oldCount * 2]; }
+                if (carriedCount.Length < (oldCount + CarriedBlock_ - 1) / CarriedBlock_) carriedCount = new int[(oldCount * 2 + CarriedBlock_ - 1) / CarriedBlock_];
                 carriedBlocks = (oldCount + CarriedBlock_ - 1) / CarriedBlock_;
             }
         }
