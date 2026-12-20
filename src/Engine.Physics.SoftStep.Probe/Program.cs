@@ -41,6 +41,7 @@ internal static class Program
                 "tilt" => Tilt.Run(args),
                 "column" => Column.Run(args),
                 "gain" => Gain.Run(args),
+                "pile" => Pile.Run(args),
                 _ => Usage(),
             };
         }

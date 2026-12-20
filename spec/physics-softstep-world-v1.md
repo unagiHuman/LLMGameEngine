@@ -396,3 +396,59 @@ floor3000fric-flat には §7 の基準を緩めずにそのまま当てる（Q1
 - 未確認：ARM64（Mac）の Vector128 の bit。x64 の Vector128 と scalar が同じ bit であることは確かめた。
 - 残る原因：解（約 6 ms。色ごとの barrier の待ちが約 0.6 ms、body の集めは lane の転置が要る）、狭域の箱どうしの切り取り（点のある組で約 490 ns）、refresh で毎 tick 約 7,900 組を作り直す事。
 - 新しい hash の表と測定の詳細は `artifacts/js-physics/report-s7.md`、回帰の基準は `artifacts/physics-soft/s7/baseline`（どちらも repository の外）。
+## 17. J24d：凸多面体・円柱の山が眠らない（2026-12-20）
+
+- 症状：岩（24 点の凸包）200 個の山は、3,000 tick たっても 156〜179 個が眠らない（4 配置。Mac で見つかった台形の石の 154 個と同じ問題）。円柱の山も配置により眠らない。箱・台形の石の山は眠る（probe `pile`）。
+- 原因 1（点の減らし方）：平面・凸多面体・円柱の接触を 4 点へ減らす時、面積だけで選んだ。地面の近くに頂点が 5 個以上ある岩は、浮いた投機の点（+0.013 m）を残し、荷重を受けてめり込んだ点（−0.006 m）を他の 3 点の三角形の内側にあるとして落とした。落ちた点が沈んで次の tick に最も深い点になり、組が数 tick ごとに入れ替わって揺れ続けた。
+- 原因 2（ほぼ同じ選択の入れ替わり）：凸多面体どうしで、辺の軸と面の軸、2 つの incident face、平らに重なる面の上の点、最後の手段の頂点が、ほぼ同じ値の間で数 tick ごとに入れ替わった。入れ替わるたびに特徴の id が変わって warm start が切れ、法線も少し変わった。
+- 修正 1：最も深い点から 0.01 m（既定の linear slop の 2 倍）以内の点を「支え」とし、4 点は支えから先に選ぶ（深さ・遠さ・面積の順は前と同じ）。支えが 4 点に足りない時だけ投機の点で埋める。
+- 修正 2：組の前の点の特徴（最大 4 個）を凸多面体・円柱・平面の当たりへ渡す（`HeldFeatures`）。前の基準面・辺の軸（hold 0.002 m）、incident face（法線の cos の差 0.01）、点（深さ 0.001 m、遠さ・面積は 1.1 倍）、最後の手段の頂点（0.002 m）は、他がそれ以上よくならない限り残す。箱と箱・箱と平面・球は前の code のまま（S6 の 16 場面の hash は全 tick 同じ）。
+- 変えた所：`SoftHull.cs`（点の減らし方、組の選択）、`SoftWorld.Step.cs` は `Collide` に前の特徴を渡す 3 か所だけ（解く処理・broadphase は変えない）。
+- 保存：凸多面体か円柱がある world は結果が変わるので、契約 ID を `engine.physics.softstep/v1 s6 hull3 float32 2026-12-20`（`SoftSave.ConvexContractId`）にする。円柱の world（`PHYSOFT2`）もこの ID を書く（読む時は体の記録を読んでから契約を決める）。前の ID（convex2・s6・s4）の保存は既定で `SOFT_SAVE_CONTRACT`、`ContinueOlderContract` で読む。byte の並びは変えない。箱・球だけの world の ID と byte は変えない。
+- 自己試験：`convex-pile-sleeps-rock`・`-frustum`（40 個の山が 900 tick までに眠る。修正前は岩が 11 個起きたまま）、`convex-contract-convex2-*`、`cylinder-contract-*`。
+- 結果：`artifacts/js-physics/report-j24d.md`。箱だけの「柱」の配置（5×5 の柱に 8 段、少し傾けて置く）は修正の前後とも 3,000 tick 眠らない。箱と箱の経路の別の問題で、直すと S6 の baseline が変わるので残す。
+
+## 18. J24d：静的な三角形メッシュと高さの場（2026-12-20）
+
+- 入口：`SoftMeshShape.CreateTrimesh(vertices, indices)`・`CreateHeightfield(heights, sizeX, sizeY, elementSize)`（形。何個の `SoftMesh` に使ってもよい）、`SoftMesh(id, shape, position, rotation, material)`（`MaterialClass`・`FilterGroup`・`FilterMask`）、`SoftWorld.AddMesh`／`RemoveMesh`、`Meshes`。静的だけ：動かすのは取って足し直す（`SetPose` などは `SOFT_BODY_STATIC`）。sensor にはできない（`SOFT_MESH_SENSOR`）。id は体・平面・メッシュで一意。
+- 高さの場：点 (x, y) は local の (x·elementSize, y·elementSize, heights[x·sizeY + y])、表は local の +z。格子の 1 区画は (x,y)(x+1,y)(x,y+1) と (x+1,y+1)(x,y+1)(x+1,y) の 2 つの三角形（cannon-es の `Heightfield` と同じ分け方）。
+- 三角形の立体：三角形メッシュの三角形は、体の中心と反対の側に厚さ `TrimeshThickness`（0.1 m）の板（両面が固い）。高さの場の三角形は、最も低い点の `HeightfieldDepth`（1 m、要素の大きさ以上）下までの柱（上へ押し出す）。外周の柱の横の壁は、横から来た体を横へ押し返す。中心が面より下で三角形の外にある体は、その三角形では押し上げない（外周の壁か隣の柱が受け持つ。これが無いと、外周に頂点だけで接する三角形が壁の横の体を 1 m 押し上げた）。三角形は SoftStep の一般の凸の組（面の法線と辺の外積の分離軸、`SoftHull` の `GeneralAxes`・`ContactOf`）で当て、球は最も近い点。
+- 内側の辺で引っかからない：組の法線が三角形の面の法線でない時（辺・頂点の領域）は、その辺が外の辺（隣が無い、3 枚以上で共有）で外向きか、隣の三角形が向こうへ折れる凸の辺で、法線が 2 つの面の法線の間の弧にある時だけ認める。それ以外は三角形の面を基準面にして点を作り直す。隣は頂点の座標（bit で同じ）でつなぐので、three.js の index の無い geometry もつながる。向きの揃わない隣は法線を裏返して比べる。
+- 組：三角形ごとの組（key の上位は `MeshTriangleIds`＝0xF0000000 から上の三角形の番号）。broadphase は体ごとに三角形の箱の木（中央値で分ける、葉 4、同じ値は番号で決める）をたどる。`CopyTouchingPairs` は同じメッシュの三角形の組を 1 つ（メッシュの id）にまとめ、点を合わせる（span が全ての三角形の組を入れられる時。足りなければ三角形の組の数を返す）。
+- ray：メッシュごとに最も近い 1 点。三角形メッシュは両面、高さの場は表からだけ。
+- 上限と理由（超えたら作る時・足す時にその名前で止まる）：
+  - `SOFT_MESH_VERTEX_COUNT`：三角形メッシュの頂点 3〜262,144（2^18）、高さの場は 1 辺 2〜4,096 点。`SOFT_MESH_TRIANGLE_COUNT`：1 つのメッシュの三角形 1〜262,144。理由：形を作る時間とメモリ。最大の高さの場（363×363 点、262,088 三角形）を作るのに 123〜150 ms・46.6 MB、同じ数の三角形メッシュは 112〜129 ms・73.0 MB、2 つを world に足すのに 527〜595 ms・100.9 MB（CoreCLR、自己試験 `INFO mesh-limits` の 2 回）。それ以上は 1 frame の中の作り直しが 1 秒を超えるため、分けて足す。
+  - world 全体の三角形は 1,048,576（2^20）まで、メッシュは 1,024 個まで（`SOFT_MESH_TRIANGLE_COUNT`・`SOFT_MESH_COUNT`）。理由：三角形の組の key に予約した id の幅（0xF0000000 から上）と、足す時のメモリ（上の値の約 4 倍）。メッシュのある world の体・平面の id は 0xF0000000 未満（`SOFT_BODY_ID_RESERVED`）。
+  - `SOFT_MESH_INDEX`（頂点でない番号）、`SOFT_MESH_DEGENERATE`（面積のある三角形が無い。面積の無い三角形は捨て、残りで作る）、`SOFT_SHAPE_RANGE`（座標・高さが ±100,000 m の外、要素の大きさが 0.005〜100 m の外、高さの場の 1 辺が 100,000 m を超える）、`SOFT_INPUT_NOT_FINITE`。
+- 保存：メッシュのある world だけ `PHYSOFT4`（`PHYSOFT3` と同じ並びの後ろにメッシュの表：id、種類、最初の三角形の番号、姿勢、material、filter、形の入力そのもの）。契約 ID は凸多面体と同じ（`SoftSave.ConvexContractId`）。読む時に同じ検査で形を作り直す。メッシュの無い world は前と同じ byte（`PHYSOFT1`〜`3`）。
+- 変えた所（S7 の作業と重なる所）：`SoftWorld.Step.cs` は 5 か所だけ（平面の broadphase の最後に `MeshBlock`、持ち越す組の平面の判定を `PairPlane`、filter、`Collide` の三角形の枝、manifold の material と `Anchored`）。解く処理（`Solve`・`SoftSolverData`）と体どうしの broadphase は変えない。メッシュの無い world は S6 の 16 場面・fe2 の hash が全 tick 同じ。
+- 自己試験：`mesh-*`・`heightfield-*`（箱が平面と同じ高さで眠る、箱・円柱・岩が継ぎ目を平面と同じに滑る（浮き上がり 0）、球・箱・円柱が高さの場の外周の壁で静的な箱の壁と同じに止まる（`heightfield-wall-*`）、球が高さの場を転がる、山が眠る、取ると起きる、保存・続き・壊れた保存、1 と 6 worker で同じ byte、ray の両面・表）。
+
+## 19. J24d：joint（2026-12-20）
+
+### 19.1 入口
+
+- `SoftJoint(id, kind, bodyA, bodyB)`：`SoftJointKind.Point`（玉継手：A の local の `AnchorA` と B の local の `AnchorB` を world で同じ点に）、`Hinge`（点に加えて、A の local の `AxisA` と B の local の `AxisB` を平行に保つ。`MotorEnabled` なら (ωA − ωB)・軸 を `MotorSpeed` にする行を足す。`MotorMaxForce` で切る）、`Distance`（2 体の重心の距離を `Distance` に保つ。押しも引きもする）、`Lock`（点に加えて、B の向きを A の向き × `Relative` に保つ）。共通：`MaxForce`（既定 1e6）、`CollideConnected`（既定 true。false ならその 2 体の組は narrowphase で点を作らない）、`Enabled`。
+- `SoftWorld.AddJoint`／`SetJoint`（種類と 2 体は変えられない：`SOFT_JOINT_CHANGE`）／`RemoveJoint`／`Joints`／`ContainsJoint`／`GetJointForce`（前の tick の行の力。点の行は world の軸で B に掛かる力、Distance は X が A→B の向きの行、Hinge の角の 2 行は X・Y、Lock の角は world の軸、motor）。
+- 止める符号：`SOFT_JOINT_ID`（0）、`SOFT_JOINT_DUPLICATE`、`SOFT_JOINT_UNKNOWN`、`SOFT_JOINT_KIND`、`SOFT_JOINT_BODY`（無い体、同じ体、平面・メッシュ）、`SOFT_JOINT_RANGE`（anchor・距離が world の半分の大きさの 2 倍の外、力が 0 以下、motor の速さが角速度の上限の外、Hinge の軸・Lock の向きが 0）、`SOFT_INPUT_NOT_FINITE`、`SOFT_JOINT_COUNT`。
+- 上限：world に 65,536 個（`MaxJoints`）。理由：joint は 1 つの worker が id の順に解く。4,096 個（64 本の 64 個の鎖、全て起きている）で 1 tick 約 5〜8 ms（CoreCLR、自己試験 `INFO joint-limits` の 3 回：4.97・6.20・7.74 ms。他の build と重なった回は遅い）。65,536 個ではそれだけで 1 tick が 80 ms を越えるので、それより多い物は止める。
+- 体を取ると、その体の joint も取る（相手が眠っていれば起こす）。足した joint と変えた joint は 2 体を起こす。
+
+### 19.2 解き方
+
+- 行は contact と同じ soft step の中で解く：tick の始めに準備（anchor・軸を world へ）、substep ごとに warm start → bias 付き → 積分 → relax。joint は 1 つの worker が id の順に、各 pass の contact の前と、bias と relax の pass では contact の後にもう一度解く（後の回で、着地した体の contact の impulse が同じ pass の中で相手へ届く。Lock の 2 体が 3 m 落ちて角で着地した時の誤差が 3.6 cm → 0.9 cm）。worker の数によらず同じ順なので、結果は worker の数で変わらない。
+- 硬さ：hertz は substep の速さの 1/4（64 Hz・4 substep なら 64 Hz）、減衰比 5。値は自己試験（振り子の周期、鎖、扉）で決めた。motor の行は bias 無しの硬い行。
+- 行の組み立て：点は 3 行を 1 つの 3×3 の有効質量で（Cramer で解く）、Hinge の角は A の軸に直交する 2 軸 b×p・b×q を 2×2 で、Lock の角は 3 行を 3×3 で。Distance は 1 行。
+- maxForce：行ごとの累積 impulse を ±MaxForce·h（h は substep の時間）で切る。impulse は substep と tick をまたいで warm start する（二重の buffer を tick の受理で入れ替える。候補の tick が拒否されても前の値が残る）。
+- 島と眠り：joint は 2 体を同じ島にする（動的な体どうし。静的・kinematic の相手とはつながない）。眠った島の体が、起きた体と joint でつながる時は tick の前に起こす。
+- collideConnected = false：2 体の id の組を並べた配列（二分探索）。narrowphase と、tick の途中の組の点の作り直しで弾く。
+- 変えた S7 の所：`SoftWorld.Step.cs` 6 か所（tick の前の `WakeJointed`、受理で impulse の buffer を入れ替える、準備の後の `PrepareJoints`、`SolveColorsCore` の始めの `SolveJoints`、bias・relax の後の `SolveJoints`、narrowphase と途中の作り直しの no-collide の検査）、`SoftWorld.Sleep.cs` 1 行（島に joint の辺）、`SoftWorld.Remove.cs` 1 行、`SoftWorld.Fork.cs`（複製）、`SoftWorld.cs`（`Describe` の joints）。joint の無い world では、どの所も今までと同じ計算（S7 の回帰 36 場面が全 tick 同じ）。
+
+### 19.3 保存
+
+- joint のある world だけ `PHYSOFT5`（`PHYSOFT4` を含む：その並びの後ろに joint の表）。1 つ 128 byte：id、種類、2 体の id、anchor・軸、`Relative`、距離、MaxForce、3 つの flag、motor の速さ・力、8 行の累積 impulse。読む時は数（1〜65,536）、id の昇順、2 体が在ること、値の範囲を検査し、違えば `SOFT_SAVE_INVALID`。joint の無い world は前と同じ byte。
+- 保存→読む→続ける、`Fork`、`CopyStateFrom` は続きが bit で同じ（自己試験 `joint-save-*`）。
+
+### 19.4 無い物
+
+円錐とねじれの限界（cone-twist）、角度・距離の限界、ばね（cannon-es の `Spring` は page が力を掛ける）、ragdoll、joint の break（page が `GetJointForce` を見て取る）。

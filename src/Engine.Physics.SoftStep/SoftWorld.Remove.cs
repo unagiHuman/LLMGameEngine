@@ -66,6 +66,8 @@ public sealed partial class SoftWorld
             }
         }
 
+        RemoveJointsOf(removeIds, count);   // J24d: their joints go (a sleeping partner wakes)
+
         // Compact the columns (the world slot is cleared again), the pairs, the order and the lookup.
         int shift = 0;
         for (int i = 0; i < n; i++) { removeShift[i] = shift; if (removeMark[i] != 0) shift++; }

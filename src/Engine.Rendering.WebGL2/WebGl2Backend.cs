@@ -12,8 +12,9 @@ public sealed class WebGl2CommandFrame
 {
     /// <summary>Ring words of the frame's final segment (a slice of the ring part owned by this frame).</summary>
     public ReadOnlyMemory<int> Words { get; init; }
-    /// <summary>Earlier segments copied out when the ring part filled up mid-frame.</summary>
-    public IReadOnlyList<int[]> Overflow { get; init; } = [];
+    /// <summary>Earlier segments copied out when the ring part filled up mid-frame (J25: in buffers the host reuses once
+    /// the frame is recorded).</summary>
+    public IReadOnlyList<ReadOnlyMemory<int>> Overflow { get; init; } = [];
     /// <summary>Large payloads (over 256 KiB) copied at the gl call, addressed by (offset, length) in the words.</summary>
     public ReadOnlyMemory<byte> Arena { get; init; }
     public long Sequence { get; init; }
@@ -227,7 +228,7 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
             executor.ReadbackPtr = null; executor.ReadbackBytes = 0;
             lock (frames)
             {
-                foreach (var segment in work.Overflow) executor.Execute(segment, work.Arena.Span);
+                foreach (var segment in work.Overflow) executor.Execute(segment.Span, work.Arena.Span);
                 executor.Execute(work.Words.Span, work.Arena.Span);
             }
             work.ReadbackPointer = executor.ReadbackPtr; work.ReadbackBytes = executor.ReadbackBytes;
