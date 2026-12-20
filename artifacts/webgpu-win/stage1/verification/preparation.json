@@ -1,0 +1,91 @@
+{
+  "status": "passed",
+  "scope": "Controlled Device mocks; no GPU, browser, pixel or performance certification",
+  "observations": {
+    "failedHttpBody": {
+      "started": 4,
+      "cancelled": 4,
+      "queuedRequestsRejected": 3,
+      "activeFetchesAfterDrain": 0,
+      "pendingAfterDrain": 0
+    }
+  },
+  "checks": [
+    {
+      "name": "bounded-jobs-and-input-result-order",
+      "passed": true
+    },
+    {
+      "name": "rejection-waits-for-all-started-and-queued-jobs",
+      "passed": true
+    },
+    {
+      "name": "exact-code-pending-module-coalesced",
+      "passed": true
+    },
+    {
+      "name": "structural-layout-cache-preserves-binding-differences",
+      "passed": true
+    },
+    {
+      "name": "pipeline-cache-keys-layout-and-specialization-not-debug-label",
+      "passed": true
+    },
+    {
+      "name": "device-compilation-limit-shared-across-batches",
+      "passed": true
+    },
+    {
+      "name": "failed-module-cache-entry-evicted-for-retry",
+      "passed": true
+    },
+    {
+      "name": "failed-pipeline-cache-entry-evicted-for-retry",
+      "passed": true
+    },
+    {
+      "name": "cache-entry-cap-and-drain",
+      "passed": true
+    },
+    {
+      "name": "cache-cleared-at-device-lifetime-end",
+      "passed": true
+    },
+    {
+      "name": "host-five-used-modules-three-pipelines-and-preserved-device-options",
+      "passed": true
+    },
+    {
+      "name": "successful-host-dispose-resources-zero",
+      "passed": true
+    },
+    {
+      "name": "explicit-32-byte-device-request-and-report",
+      "passed": true
+    },
+    {
+      "name": "unsupported-attachment-byte-limit-refused-before-adapter-request",
+      "passed": true
+    },
+    {
+      "name": "host-pipeline-failure-drained-before-caller-rollback",
+      "passed": true
+    },
+    {
+      "name": "failed-host-no-late-resource-or-scope-leak",
+      "passed": true
+    },
+    {
+      "name": "dispose-during-initialization-drains-before-device-destroy",
+      "passed": true
+    },
+    {
+      "name": "non-ok-response-body-cancellation-remains-in-flight",
+      "passed": true
+    },
+    {
+      "name": "close-drains-started-error-bodies-and-rejects-queued-fetches",
+      "passed": true
+    }
+  ]
+}

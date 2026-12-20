@@ -1,0 +1,134 @@
+[
+  {
+    "round": 1,
+    "target": "win",
+    "scene": "swarm",
+    "ticks": 64,
+    "threads": 1,
+    "medianUs": 126.85000000000001,
+    "p95Us": 176.4,
+    "maxUs": 4708.8,
+    "hash": "C16ABBD7F334E1CDAC2E4A062E032C43876644672196D7B60E59D7D80AF833D3"
+  },
+  {
+    "round": 1,
+    "target": "win",
+    "scene": "cube",
+    "ticks": 128,
+    "threads": 1,
+    "medianUs": 5.550000000000001,
+    "p95Us": 19.6,
+    "maxUs": 32072.2,
+    "hash": "092685531C87D417D9C5A1B00C28B233A26322B681EFB2A3FFB76B6255EBA639"
+  },
+  {
+    "round": 1,
+    "target": "wasm",
+    "scene": "swarm",
+    "ticks": 64,
+    "threads": 1,
+    "medianUs": 78.25,
+    "p95Us": 123.001,
+    "maxUs": 510.90000000000003,
+    "hash": "C16ABBD7F334E1CDAC2E4A062E032C43876644672196D7B60E59D7D80AF833D3"
+  },
+  {
+    "round": 1,
+    "target": "wasm",
+    "scene": "cube",
+    "ticks": 128,
+    "threads": 1,
+    "medianUs": 16.7,
+    "p95Us": 40.099000000000004,
+    "maxUs": 1795.601,
+    "hash": "092685531C87D417D9C5A1B00C28B233A26322B681EFB2A3FFB76B6255EBA639"
+  },
+  {
+    "round": 2,
+    "target": "win",
+    "scene": "swarm",
+    "ticks": 64,
+    "threads": 1,
+    "medianUs": 131.20000000000002,
+    "p95Us": 235.9,
+    "maxUs": 4964.900000000001,
+    "hash": "C16ABBD7F334E1CDAC2E4A062E032C43876644672196D7B60E59D7D80AF833D3"
+  },
+  {
+    "round": 2,
+    "target": "win",
+    "scene": "cube",
+    "ticks": 128,
+    "threads": 1,
+    "medianUs": 5.5,
+    "p95Us": 13.5,
+    "maxUs": 31562.800000000003,
+    "hash": "092685531C87D417D9C5A1B00C28B233A26322B681EFB2A3FFB76B6255EBA639"
+  },
+  {
+    "round": 2,
+    "target": "wasm",
+    "scene": "swarm",
+    "ticks": 64,
+    "threads": 1,
+    "medianUs": 61.15,
+    "p95Us": 113.101,
+    "maxUs": 695.6,
+    "hash": "C16ABBD7F334E1CDAC2E4A062E032C43876644672196D7B60E59D7D80AF833D3"
+  },
+  {
+    "round": 2,
+    "target": "wasm",
+    "scene": "cube",
+    "ticks": 128,
+    "threads": 1,
+    "medianUs": 15.9495,
+    "p95Us": 38.799,
+    "maxUs": 1724.401,
+    "hash": "092685531C87D417D9C5A1B00C28B233A26322B681EFB2A3FFB76B6255EBA639"
+  },
+  {
+    "round": 3,
+    "target": "win",
+    "scene": "swarm",
+    "ticks": 64,
+    "threads": 1,
+    "medianUs": 132.9,
+    "p95Us": 186.3,
+    "maxUs": 4797.6,
+    "hash": "C16ABBD7F334E1CDAC2E4A062E032C43876644672196D7B60E59D7D80AF833D3"
+  },
+  {
+    "round": 3,
+    "target": "win",
+    "scene": "cube",
+    "ticks": 128,
+    "threads": 1,
+    "medianUs": 5.4,
+    "p95Us": 12.5,
+    "maxUs": 33091.200000000004,
+    "hash": "092685531C87D417D9C5A1B00C28B233A26322B681EFB2A3FFB76B6255EBA639"
+  },
+  {
+    "round": 3,
+    "target": "wasm",
+    "scene": "swarm",
+    "ticks": 64,
+    "threads": 1,
+    "medianUs": 61.35,
+    "p95Us": 115.7,
+    "maxUs": 685.5,
+    "hash": "C16ABBD7F334E1CDAC2E4A062E032C43876644672196D7B60E59D7D80AF833D3"
+  },
+  {
+    "round": 3,
+    "target": "wasm",
+    "scene": "cube",
+    "ticks": 128,
+    "threads": 1,
+    "medianUs": 16.1,
+    "p95Us": 39.1,
+    "maxUs": 1893.501,
+    "hash": "092685531C87D417D9C5A1B00C28B233A26322B681EFB2A3FFB76B6255EBA639"
+  }
+]

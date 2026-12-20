@@ -1,0 +1,15 @@
+file:///C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/worktrees/webgpu-win/src/Engine.Rendering.WebGpu/webgpu-layers.mjs:88
+    const renderSample=GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.TEXTURE_BINDING|(owner.host.options?.reuseLayerRaster===true?GPUTextureUsage.COPY_DST:0);
+                                                                                                     ^
+
+TypeError: Cannot read properties of undefined (reading 'options')
+    at file:///C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/worktrees/webgpu-win/src/Engine.Rendering.WebGpu/webgpu-layers.mjs:88:102
+    at file:///C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/worktrees/webgpu-win/src/Engine.Rendering.WebGpu/webgpu-preparation.mjs:54:29
+    at worker (file:///C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/worktrees/webgpu-win/src/Engine.Rendering.WebGpu/webgpu-preparation.mjs:11:32)
+    at Array.from (<anonymous>)
+    at settledPreparation (file:///C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/worktrees/webgpu-win/src/Engine.Rendering.WebGpu/webgpu-preparation.mjs:14:34)
+    at WebGpuPreparation.map (file:///C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/worktrees/webgpu-win/src/Engine.Rendering.WebGpu/webgpu-preparation.mjs:53:12)
+    at prepareLayers (file:///C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/worktrees/webgpu-win/src/Engine.Rendering.WebGpu/webgpu-layers.mjs:85:27)
+    at file:///C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/worktrees/webgpu-win/eng/verify-webgpu-cpu-deformation.mjs:54:11
+
+Node.js v24.13.1

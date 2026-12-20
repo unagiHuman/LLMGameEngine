@@ -1,0 +1,224 @@
+{
+  "status": "passed",
+  "scope": "CPU-only cache identity, native fallback, bounded LRU/trie pruning and lifecycle; no GPU validity or speed certification.",
+  "checkCount": 54,
+  "passedCount": 54,
+  "checks": [
+    {
+      "name": "same-complete-bindings-hit",
+      "passed": true
+    },
+    {
+      "name": "device-and-layout-identity-invalidate",
+      "passed": true
+    },
+    {
+      "name": "empty-bind-group-key-is-distinct",
+      "passed": true
+    },
+    {
+      "name": "front-back-identity-is-preserved",
+      "passed": true
+    },
+    {
+      "name": "offset-size-and-default-size-invalidate",
+      "passed": true
+    },
+    {
+      "name": "sampler-and-view-identity-invalidate",
+      "passed": true
+    },
+    {
+      "name": "resource-contents-remain-live",
+      "passed": true
+    },
+    {
+      "name": "finite-input-guard-still-runs-on-warm-bindings",
+      "passed": true
+    },
+    {
+      "name": "duplicate-binding-never-hits",
+      "passed": true
+    },
+    {
+      "name": "unsafe-binding-native/NaN",
+      "passed": true
+    },
+    {
+      "name": "unsafe-binding-native/Infinity",
+      "passed": true
+    },
+    {
+      "name": "unsafe-binding-native/-1",
+      "passed": true
+    },
+    {
+      "name": "unsafe-binding-native/0.5",
+      "passed": true
+    },
+    {
+      "name": "unsafe-binding-native/4294967296",
+      "passed": true
+    },
+    {
+      "name": "unsafe-offset-native/NaN",
+      "passed": true
+    },
+    {
+      "name": "unsafe-offset-native/Infinity",
+      "passed": true
+    },
+    {
+      "name": "unsafe-offset-native/-4",
+      "passed": true
+    },
+    {
+      "name": "unsafe-offset-native/1",
+      "passed": true
+    },
+    {
+      "name": "unsafe-offset-native/68",
+      "passed": true
+    },
+    {
+      "name": "unsafe-size-native/NaN",
+      "passed": true
+    },
+    {
+      "name": "unsafe-size-native/Infinity",
+      "passed": true
+    },
+    {
+      "name": "unsafe-size-native/-4",
+      "passed": true
+    },
+    {
+      "name": "unsafe-size-native/0",
+      "passed": true
+    },
+    {
+      "name": "unsafe-size-native/3",
+      "passed": true
+    },
+    {
+      "name": "unsafe-size-native/68",
+      "passed": true
+    },
+    {
+      "name": "extra-descriptor-fields-uncached",
+      "passed": true
+    },
+    {
+      "name": "extra-entry-fields-uncached",
+      "passed": true
+    },
+    {
+      "name": "accessor-descriptors-forward-to-native",
+      "passed": true
+    },
+    {
+      "name": "inherited-buffer-descriptor-uncached",
+      "passed": true
+    },
+    {
+      "name": "proxy-introspection-native-fallback",
+      "passed": true
+    },
+    {
+      "name": "plain-opaque-resource-is-native-fallback",
+      "passed": true
+    },
+    {
+      "name": "oversized-binding-list-native-fallback",
+      "passed": true
+    },
+    {
+      "name": "throwing-native-create-leaves-no-trie-record",
+      "passed": true
+    },
+    {
+      "name": "asynchronous-validity-needs-owner-reset",
+      "passed": true
+    },
+    {
+      "name": "bind-group-lru-keeps-recent-entry",
+      "passed": true
+    },
+    {
+      "name": "lru-prunes-layout-device-and-resource-branches",
+      "passed": true
+    },
+    {
+      "name": "default-texture-view-hit-and-identity",
+      "passed": true
+    },
+    {
+      "name": "described-texture-views-stay-uncached",
+      "passed": true
+    },
+    {
+      "name": "texture-view-lru-keeps-recent-entry",
+      "passed": true
+    },
+    {
+      "name": "pipeline-layout-wrapper-stabilized",
+      "passed": true
+    },
+    {
+      "name": "invalid-layout-index-native-fallback",
+      "passed": true
+    },
+    {
+      "name": "disabled-every-call-is-native",
+      "passed": true
+    },
+    {
+      "name": "zero-capacities-use-native-fallback",
+      "passed": true
+    },
+    {
+      "name": "reset-releases-all-cache-paths-and-layouts",
+      "passed": true
+    },
+    {
+      "name": "dispose-releases-and-prevents-revival",
+      "passed": true
+    },
+    {
+      "name": "invalid-capacity-settings/enabled=1",
+      "passed": true
+    },
+    {
+      "name": "invalid-capacity-settings/maxBindGroups=Infinity",
+      "passed": true
+    },
+    {
+      "name": "invalid-capacity-settings/maxBindGroups=NaN",
+      "passed": true
+    },
+    {
+      "name": "invalid-capacity-settings/maxBindGroups=-1",
+      "passed": true
+    },
+    {
+      "name": "invalid-capacity-settings/maxBindGroups=1.5",
+      "passed": true
+    },
+    {
+      "name": "invalid-capacity-settings/maxTextureViews=Infinity",
+      "passed": true
+    },
+    {
+      "name": "invalid-capacity-settings/maxTextureViews=-1",
+      "passed": true
+    },
+    {
+      "name": "invalid-capacity-settings/maxTextureViews=9007199254740992",
+      "passed": true
+    },
+    {
+      "name": "inspect-contains-only-scalars",
+      "passed": true
+    }
+  ]
+}

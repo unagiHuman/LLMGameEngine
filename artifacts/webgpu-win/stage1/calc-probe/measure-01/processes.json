@@ -1,0 +1,1448 @@
+[
+  {
+    "round": 1,
+    "target": "win",
+    "before": {
+      "time": "2026-12-20T18:36:05.5301612+09:00",
+      "dotnet": {
+        "count": 15,
+        "processes": [
+          {
+            "id": 11092,
+            "cpuSeconds": null,
+            "workingSet": 139206656
+          },
+          {
+            "id": 12960,
+            "cpuSeconds": null,
+            "workingSet": 148578304
+          },
+          {
+            "id": 14232,
+            "cpuSeconds": null,
+            "workingSet": 135598080
+          },
+          {
+            "id": 29144,
+            "cpuSeconds": null,
+            "workingSet": 133431296
+          },
+          {
+            "id": 32404,
+            "cpuSeconds": null,
+            "workingSet": 154599424
+          },
+          {
+            "id": 35280,
+            "cpuSeconds": null,
+            "workingSet": 140722176
+          },
+          {
+            "id": 37316,
+            "cpuSeconds": null,
+            "workingSet": 123764736
+          },
+          {
+            "id": 40600,
+            "cpuSeconds": null,
+            "workingSet": 136536064
+          },
+          {
+            "id": 43280,
+            "cpuSeconds": null,
+            "workingSet": 142753792
+          },
+          {
+            "id": 46488,
+            "cpuSeconds": null,
+            "workingSet": 131907584
+          },
+          {
+            "id": 49276,
+            "cpuSeconds": null,
+            "workingSet": 143233024
+          },
+          {
+            "id": 51384,
+            "cpuSeconds": null,
+            "workingSet": 130920448
+          },
+          {
+            "id": 52252,
+            "cpuSeconds": null,
+            "workingSet": 122249216
+          },
+          {
+            "id": 54160,
+            "cpuSeconds": null,
+            "workingSet": 132177920
+          },
+          {
+            "id": 55088,
+            "cpuSeconds": null,
+            "workingSet": 139341824
+          }
+        ]
+      },
+      "codex": {
+        "count": 3,
+        "processes": [
+          {
+            "id": 20496,
+            "cpuSeconds": 93.96875,
+            "workingSet": 24776704
+          },
+          {
+            "id": 42752,
+            "cpuSeconds": 216.671875,
+            "workingSet": 53735424
+          },
+          {
+            "id": 64284,
+            "cpuSeconds": 9.4375,
+            "workingSet": 270376960
+          }
+        ]
+      },
+      "node": {
+        "count": 2,
+        "processes": [
+          {
+            "id": 28364,
+            "cpuSeconds": 0.34375,
+            "workingSet": 11264000
+          },
+          {
+            "id": 65264,
+            "cpuSeconds": 0.09375,
+            "workingSet": 39268352
+          }
+        ]
+      }
+    },
+    "after": {
+      "time": "2026-12-20T18:36:05.7594411+09:00",
+      "dotnet": {
+        "count": 15,
+        "processes": [
+          {
+            "id": 11092,
+            "cpuSeconds": null,
+            "workingSet": 139206656
+          },
+          {
+            "id": 12960,
+            "cpuSeconds": null,
+            "workingSet": 148578304
+          },
+          {
+            "id": 14232,
+            "cpuSeconds": null,
+            "workingSet": 135598080
+          },
+          {
+            "id": 29144,
+            "cpuSeconds": null,
+            "workingSet": 133431296
+          },
+          {
+            "id": 32404,
+            "cpuSeconds": null,
+            "workingSet": 154599424
+          },
+          {
+            "id": 35280,
+            "cpuSeconds": null,
+            "workingSet": 140722176
+          },
+          {
+            "id": 37316,
+            "cpuSeconds": null,
+            "workingSet": 123764736
+          },
+          {
+            "id": 40600,
+            "cpuSeconds": null,
+            "workingSet": 136536064
+          },
+          {
+            "id": 43280,
+            "cpuSeconds": null,
+            "workingSet": 142753792
+          },
+          {
+            "id": 46488,
+            "cpuSeconds": null,
+            "workingSet": 131907584
+          },
+          {
+            "id": 49276,
+            "cpuSeconds": null,
+            "workingSet": 143233024
+          },
+          {
+            "id": 51384,
+            "cpuSeconds": null,
+            "workingSet": 130920448
+          },
+          {
+            "id": 52252,
+            "cpuSeconds": null,
+            "workingSet": 122249216
+          },
+          {
+            "id": 54160,
+            "cpuSeconds": null,
+            "workingSet": 132177920
+          },
+          {
+            "id": 55088,
+            "cpuSeconds": null,
+            "workingSet": 139341824
+          }
+        ]
+      },
+      "codex": {
+        "count": 3,
+        "processes": [
+          {
+            "id": 20496,
+            "cpuSeconds": 93.96875,
+            "workingSet": 24776704
+          },
+          {
+            "id": 42752,
+            "cpuSeconds": 216.671875,
+            "workingSet": 53714944
+          },
+          {
+            "id": 64284,
+            "cpuSeconds": 9.4375,
+            "workingSet": 270376960
+          }
+        ]
+      },
+      "node": {
+        "count": 2,
+        "processes": [
+          {
+            "id": 28364,
+            "cpuSeconds": 0.34375,
+            "workingSet": 11264000
+          },
+          {
+            "id": 65264,
+            "cpuSeconds": 0.09375,
+            "workingSet": 39268352
+          }
+        ]
+      }
+    },
+    "exitCode": 0
+  },
+  {
+    "round": 1,
+    "target": "wasm",
+    "before": {
+      "time": "2026-12-20T18:36:05.7798573+09:00",
+      "dotnet": {
+        "count": 15,
+        "processes": [
+          {
+            "id": 11092,
+            "cpuSeconds": null,
+            "workingSet": 139206656
+          },
+          {
+            "id": 12960,
+            "cpuSeconds": null,
+            "workingSet": 148578304
+          },
+          {
+            "id": 14232,
+            "cpuSeconds": null,
+            "workingSet": 135598080
+          },
+          {
+            "id": 29144,
+            "cpuSeconds": null,
+            "workingSet": 133431296
+          },
+          {
+            "id": 32404,
+            "cpuSeconds": null,
+            "workingSet": 154599424
+          },
+          {
+            "id": 35280,
+            "cpuSeconds": null,
+            "workingSet": 140722176
+          },
+          {
+            "id": 37316,
+            "cpuSeconds": null,
+            "workingSet": 123764736
+          },
+          {
+            "id": 40600,
+            "cpuSeconds": null,
+            "workingSet": 136536064
+          },
+          {
+            "id": 43280,
+            "cpuSeconds": null,
+            "workingSet": 142753792
+          },
+          {
+            "id": 46488,
+            "cpuSeconds": null,
+            "workingSet": 131907584
+          },
+          {
+            "id": 49276,
+            "cpuSeconds": null,
+            "workingSet": 143233024
+          },
+          {
+            "id": 51384,
+            "cpuSeconds": null,
+            "workingSet": 130920448
+          },
+          {
+            "id": 52252,
+            "cpuSeconds": null,
+            "workingSet": 122249216
+          },
+          {
+            "id": 54160,
+            "cpuSeconds": null,
+            "workingSet": 132177920
+          },
+          {
+            "id": 55088,
+            "cpuSeconds": null,
+            "workingSet": 139341824
+          }
+        ]
+      },
+      "codex": {
+        "count": 3,
+        "processes": [
+          {
+            "id": 20496,
+            "cpuSeconds": 93.96875,
+            "workingSet": 24776704
+          },
+          {
+            "id": 42752,
+            "cpuSeconds": 216.671875,
+            "workingSet": 53714944
+          },
+          {
+            "id": 64284,
+            "cpuSeconds": 9.4375,
+            "workingSet": 270376960
+          }
+        ]
+      },
+      "node": {
+        "count": 2,
+        "processes": [
+          {
+            "id": 28364,
+            "cpuSeconds": 0.34375,
+            "workingSet": 11264000
+          },
+          {
+            "id": 65264,
+            "cpuSeconds": 0.09375,
+            "workingSet": 39268352
+          }
+        ]
+      }
+    },
+    "after": {
+      "time": "2026-12-20T18:36:05.8959577+09:00",
+      "dotnet": {
+        "count": 15,
+        "processes": [
+          {
+            "id": 11092,
+            "cpuSeconds": null,
+            "workingSet": 139206656
+          },
+          {
+            "id": 12960,
+            "cpuSeconds": null,
+            "workingSet": 148578304
+          },
+          {
+            "id": 14232,
+            "cpuSeconds": null,
+            "workingSet": 135598080
+          },
+          {
+            "id": 29144,
+            "cpuSeconds": null,
+            "workingSet": 133431296
+          },
+          {
+            "id": 32404,
+            "cpuSeconds": null,
+            "workingSet": 154599424
+          },
+          {
+            "id": 35280,
+            "cpuSeconds": null,
+            "workingSet": 140722176
+          },
+          {
+            "id": 37316,
+            "cpuSeconds": null,
+            "workingSet": 123764736
+          },
+          {
+            "id": 40600,
+            "cpuSeconds": null,
+            "workingSet": 136536064
+          },
+          {
+            "id": 43280,
+            "cpuSeconds": null,
+            "workingSet": 142753792
+          },
+          {
+            "id": 46488,
+            "cpuSeconds": null,
+            "workingSet": 131907584
+          },
+          {
+            "id": 49276,
+            "cpuSeconds": null,
+            "workingSet": 143233024
+          },
+          {
+            "id": 51384,
+            "cpuSeconds": null,
+            "workingSet": 130920448
+          },
+          {
+            "id": 52252,
+            "cpuSeconds": null,
+            "workingSet": 122249216
+          },
+          {
+            "id": 54160,
+            "cpuSeconds": null,
+            "workingSet": 132177920
+          },
+          {
+            "id": 55088,
+            "cpuSeconds": null,
+            "workingSet": 139341824
+          }
+        ]
+      },
+      "codex": {
+        "count": 3,
+        "processes": [
+          {
+            "id": 20496,
+            "cpuSeconds": 93.96875,
+            "workingSet": 24776704
+          },
+          {
+            "id": 42752,
+            "cpuSeconds": 216.671875,
+            "workingSet": 53714944
+          },
+          {
+            "id": 64284,
+            "cpuSeconds": 9.4375,
+            "workingSet": 270376960
+          }
+        ]
+      },
+      "node": {
+        "count": 2,
+        "processes": [
+          {
+            "id": 28364,
+            "cpuSeconds": 0.34375,
+            "workingSet": 11264000
+          },
+          {
+            "id": 65264,
+            "cpuSeconds": 0.09375,
+            "workingSet": 39268352
+          }
+        ]
+      }
+    },
+    "exitCode": 0
+  },
+  {
+    "round": 2,
+    "target": "win",
+    "before": {
+      "time": "2026-12-20T18:36:05.9135734+09:00",
+      "dotnet": {
+        "count": 15,
+        "processes": [
+          {
+            "id": 11092,
+            "cpuSeconds": null,
+            "workingSet": 139206656
+          },
+          {
+            "id": 12960,
+            "cpuSeconds": null,
+            "workingSet": 148578304
+          },
+          {
+            "id": 14232,
+            "cpuSeconds": null,
+            "workingSet": 135598080
+          },
+          {
+            "id": 29144,
+            "cpuSeconds": null,
+            "workingSet": 133431296
+          },
+          {
+            "id": 32404,
+            "cpuSeconds": null,
+            "workingSet": 154599424
+          },
+          {
+            "id": 35280,
+            "cpuSeconds": null,
+            "workingSet": 140722176
+          },
+          {
+            "id": 37316,
+            "cpuSeconds": null,
+            "workingSet": 123764736
+          },
+          {
+            "id": 40600,
+            "cpuSeconds": null,
+            "workingSet": 136536064
+          },
+          {
+            "id": 43280,
+            "cpuSeconds": null,
+            "workingSet": 142753792
+          },
+          {
+            "id": 46488,
+            "cpuSeconds": null,
+            "workingSet": 131907584
+          },
+          {
+            "id": 49276,
+            "cpuSeconds": null,
+            "workingSet": 143233024
+          },
+          {
+            "id": 51384,
+            "cpuSeconds": null,
+            "workingSet": 130920448
+          },
+          {
+            "id": 52252,
+            "cpuSeconds": null,
+            "workingSet": 122249216
+          },
+          {
+            "id": 54160,
+            "cpuSeconds": null,
+            "workingSet": 132177920
+          },
+          {
+            "id": 55088,
+            "cpuSeconds": null,
+            "workingSet": 139341824
+          }
+        ]
+      },
+      "codex": {
+        "count": 3,
+        "processes": [
+          {
+            "id": 20496,
+            "cpuSeconds": 93.96875,
+            "workingSet": 24776704
+          },
+          {
+            "id": 42752,
+            "cpuSeconds": 216.671875,
+            "workingSet": 53714944
+          },
+          {
+            "id": 64284,
+            "cpuSeconds": 9.4375,
+            "workingSet": 270376960
+          }
+        ]
+      },
+      "node": {
+        "count": 2,
+        "processes": [
+          {
+            "id": 28364,
+            "cpuSeconds": 0.34375,
+            "workingSet": 11264000
+          },
+          {
+            "id": 65264,
+            "cpuSeconds": 0.09375,
+            "workingSet": 39268352
+          }
+        ]
+      }
+    },
+    "after": {
+      "time": "2026-12-20T18:36:06.0942515+09:00",
+      "dotnet": {
+        "count": 15,
+        "processes": [
+          {
+            "id": 11092,
+            "cpuSeconds": null,
+            "workingSet": 139206656
+          },
+          {
+            "id": 12960,
+            "cpuSeconds": null,
+            "workingSet": 148578304
+          },
+          {
+            "id": 14232,
+            "cpuSeconds": null,
+            "workingSet": 135598080
+          },
+          {
+            "id": 29144,
+            "cpuSeconds": null,
+            "workingSet": 133431296
+          },
+          {
+            "id": 32404,
+            "cpuSeconds": null,
+            "workingSet": 154599424
+          },
+          {
+            "id": 35280,
+            "cpuSeconds": null,
+            "workingSet": 140722176
+          },
+          {
+            "id": 37316,
+            "cpuSeconds": null,
+            "workingSet": 123764736
+          },
+          {
+            "id": 40600,
+            "cpuSeconds": null,
+            "workingSet": 136536064
+          },
+          {
+            "id": 43280,
+            "cpuSeconds": null,
+            "workingSet": 142753792
+          },
+          {
+            "id": 46488,
+            "cpuSeconds": null,
+            "workingSet": 131907584
+          },
+          {
+            "id": 49276,
+            "cpuSeconds": null,
+            "workingSet": 143233024
+          },
+          {
+            "id": 51384,
+            "cpuSeconds": null,
+            "workingSet": 130920448
+          },
+          {
+            "id": 52252,
+            "cpuSeconds": null,
+            "workingSet": 122249216
+          },
+          {
+            "id": 54160,
+            "cpuSeconds": null,
+            "workingSet": 132177920
+          },
+          {
+            "id": 55088,
+            "cpuSeconds": null,
+            "workingSet": 139341824
+          }
+        ]
+      },
+      "codex": {
+        "count": 3,
+        "processes": [
+          {
+            "id": 20496,
+            "cpuSeconds": 93.96875,
+            "workingSet": 24776704
+          },
+          {
+            "id": 42752,
+            "cpuSeconds": 216.671875,
+            "workingSet": 53714944
+          },
+          {
+            "id": 64284,
+            "cpuSeconds": 9.4375,
+            "workingSet": 270376960
+          }
+        ]
+      },
+      "node": {
+        "count": 2,
+        "processes": [
+          {
+            "id": 28364,
+            "cpuSeconds": 0.34375,
+            "workingSet": 11264000
+          },
+          {
+            "id": 65264,
+            "cpuSeconds": 0.09375,
+            "workingSet": 39268352
+          }
+        ]
+      }
+    },
+    "exitCode": 0
+  },
+  {
+    "round": 2,
+    "target": "wasm",
+    "before": {
+      "time": "2026-12-20T18:36:06.1192237+09:00",
+      "dotnet": {
+        "count": 15,
+        "processes": [
+          {
+            "id": 11092,
+            "cpuSeconds": null,
+            "workingSet": 139206656
+          },
+          {
+            "id": 12960,
+            "cpuSeconds": null,
+            "workingSet": 148578304
+          },
+          {
+            "id": 14232,
+            "cpuSeconds": null,
+            "workingSet": 135598080
+          },
+          {
+            "id": 29144,
+            "cpuSeconds": null,
+            "workingSet": 133431296
+          },
+          {
+            "id": 32404,
+            "cpuSeconds": null,
+            "workingSet": 154599424
+          },
+          {
+            "id": 35280,
+            "cpuSeconds": null,
+            "workingSet": 140722176
+          },
+          {
+            "id": 37316,
+            "cpuSeconds": null,
+            "workingSet": 123764736
+          },
+          {
+            "id": 40600,
+            "cpuSeconds": null,
+            "workingSet": 136536064
+          },
+          {
+            "id": 43280,
+            "cpuSeconds": null,
+            "workingSet": 142753792
+          },
+          {
+            "id": 46488,
+            "cpuSeconds": null,
+            "workingSet": 131907584
+          },
+          {
+            "id": 49276,
+            "cpuSeconds": null,
+            "workingSet": 143233024
+          },
+          {
+            "id": 51384,
+            "cpuSeconds": null,
+            "workingSet": 130920448
+          },
+          {
+            "id": 52252,
+            "cpuSeconds": null,
+            "workingSet": 122249216
+          },
+          {
+            "id": 54160,
+            "cpuSeconds": null,
+            "workingSet": 132177920
+          },
+          {
+            "id": 55088,
+            "cpuSeconds": null,
+            "workingSet": 139341824
+          }
+        ]
+      },
+      "codex": {
+        "count": 3,
+        "processes": [
+          {
+            "id": 20496,
+            "cpuSeconds": 93.96875,
+            "workingSet": 24776704
+          },
+          {
+            "id": 42752,
+            "cpuSeconds": 216.671875,
+            "workingSet": 53714944
+          },
+          {
+            "id": 64284,
+            "cpuSeconds": 9.4375,
+            "workingSet": 270376960
+          }
+        ]
+      },
+      "node": {
+        "count": 2,
+        "processes": [
+          {
+            "id": 28364,
+            "cpuSeconds": 0.34375,
+            "workingSet": 11264000
+          },
+          {
+            "id": 65264,
+            "cpuSeconds": 0.09375,
+            "workingSet": 39268352
+          }
+        ]
+      }
+    },
+    "after": {
+      "time": "2026-12-20T18:36:06.2279552+09:00",
+      "dotnet": {
+        "count": 15,
+        "processes": [
+          {
+            "id": 11092,
+            "cpuSeconds": null,
+            "workingSet": 139206656
+          },
+          {
+            "id": 12960,
+            "cpuSeconds": null,
+            "workingSet": 148578304
+          },
+          {
+            "id": 14232,
+            "cpuSeconds": null,
+            "workingSet": 135598080
+          },
+          {
+            "id": 29144,
+            "cpuSeconds": null,
+            "workingSet": 133431296
+          },
+          {
+            "id": 32404,
+            "cpuSeconds": null,
+            "workingSet": 154599424
+          },
+          {
+            "id": 35280,
+            "cpuSeconds": null,
+            "workingSet": 140722176
+          },
+          {
+            "id": 37316,
+            "cpuSeconds": null,
+            "workingSet": 123764736
+          },
+          {
+            "id": 40600,
+            "cpuSeconds": null,
+            "workingSet": 136536064
+          },
+          {
+            "id": 43280,
+            "cpuSeconds": null,
+            "workingSet": 142753792
+          },
+          {
+            "id": 46488,
+            "cpuSeconds": null,
+            "workingSet": 131907584
+          },
+          {
+            "id": 49276,
+            "cpuSeconds": null,
+            "workingSet": 143233024
+          },
+          {
+            "id": 51384,
+            "cpuSeconds": null,
+            "workingSet": 130920448
+          },
+          {
+            "id": 52252,
+            "cpuSeconds": null,
+            "workingSet": 122249216
+          },
+          {
+            "id": 54160,
+            "cpuSeconds": null,
+            "workingSet": 132177920
+          },
+          {
+            "id": 55088,
+            "cpuSeconds": null,
+            "workingSet": 139341824
+          }
+        ]
+      },
+      "codex": {
+        "count": 3,
+        "processes": [
+          {
+            "id": 20496,
+            "cpuSeconds": 93.96875,
+            "workingSet": 24776704
+          },
+          {
+            "id": 42752,
+            "cpuSeconds": 216.671875,
+            "workingSet": 53714944
+          },
+          {
+            "id": 64284,
+            "cpuSeconds": 9.4375,
+            "workingSet": 270376960
+          }
+        ]
+      },
+      "node": {
+        "count": 2,
+        "processes": [
+          {
+            "id": 28364,
+            "cpuSeconds": 0.34375,
+            "workingSet": 11264000
+          },
+          {
+            "id": 65264,
+            "cpuSeconds": 0.09375,
+            "workingSet": 39268352
+          }
+        ]
+      }
+    },
+    "exitCode": 0
+  },
+  {
+    "round": 3,
+    "target": "win",
+    "before": {
+      "time": "2026-12-20T18:36:06.2448827+09:00",
+      "dotnet": {
+        "count": 15,
+        "processes": [
+          {
+            "id": 11092,
+            "cpuSeconds": null,
+            "workingSet": 139206656
+          },
+          {
+            "id": 12960,
+            "cpuSeconds": null,
+            "workingSet": 148578304
+          },
+          {
+            "id": 14232,
+            "cpuSeconds": null,
+            "workingSet": 135598080
+          },
+          {
+            "id": 29144,
+            "cpuSeconds": null,
+            "workingSet": 133431296
+          },
+          {
+            "id": 32404,
+            "cpuSeconds": null,
+            "workingSet": 154599424
+          },
+          {
+            "id": 35280,
+            "cpuSeconds": null,
+            "workingSet": 140722176
+          },
+          {
+            "id": 37316,
+            "cpuSeconds": null,
+            "workingSet": 123764736
+          },
+          {
+            "id": 40600,
+            "cpuSeconds": null,
+            "workingSet": 136536064
+          },
+          {
+            "id": 43280,
+            "cpuSeconds": null,
+            "workingSet": 142753792
+          },
+          {
+            "id": 46488,
+            "cpuSeconds": null,
+            "workingSet": 131907584
+          },
+          {
+            "id": 49276,
+            "cpuSeconds": null,
+            "workingSet": 143233024
+          },
+          {
+            "id": 51384,
+            "cpuSeconds": null,
+            "workingSet": 130920448
+          },
+          {
+            "id": 52252,
+            "cpuSeconds": null,
+            "workingSet": 122249216
+          },
+          {
+            "id": 54160,
+            "cpuSeconds": null,
+            "workingSet": 132177920
+          },
+          {
+            "id": 55088,
+            "cpuSeconds": null,
+            "workingSet": 139341824
+          }
+        ]
+      },
+      "codex": {
+        "count": 3,
+        "processes": [
+          {
+            "id": 20496,
+            "cpuSeconds": 93.96875,
+            "workingSet": 24776704
+          },
+          {
+            "id": 42752,
+            "cpuSeconds": 216.671875,
+            "workingSet": 53714944
+          },
+          {
+            "id": 64284,
+            "cpuSeconds": 9.4375,
+            "workingSet": 270376960
+          }
+        ]
+      },
+      "node": {
+        "count": 2,
+        "processes": [
+          {
+            "id": 28364,
+            "cpuSeconds": 0.34375,
+            "workingSet": 11264000
+          },
+          {
+            "id": 65264,
+            "cpuSeconds": 0.09375,
+            "workingSet": 39268352
+          }
+        ]
+      }
+    },
+    "after": {
+      "time": "2026-12-20T18:36:06.4274430+09:00",
+      "dotnet": {
+        "count": 15,
+        "processes": [
+          {
+            "id": 11092,
+            "cpuSeconds": null,
+            "workingSet": 139206656
+          },
+          {
+            "id": 12960,
+            "cpuSeconds": null,
+            "workingSet": 148578304
+          },
+          {
+            "id": 14232,
+            "cpuSeconds": null,
+            "workingSet": 135598080
+          },
+          {
+            "id": 29144,
+            "cpuSeconds": null,
+            "workingSet": 133431296
+          },
+          {
+            "id": 32404,
+            "cpuSeconds": null,
+            "workingSet": 154599424
+          },
+          {
+            "id": 35280,
+            "cpuSeconds": null,
+            "workingSet": 140722176
+          },
+          {
+            "id": 37316,
+            "cpuSeconds": null,
+            "workingSet": 123764736
+          },
+          {
+            "id": 40600,
+            "cpuSeconds": null,
+            "workingSet": 136536064
+          },
+          {
+            "id": 43280,
+            "cpuSeconds": null,
+            "workingSet": 142753792
+          },
+          {
+            "id": 46488,
+            "cpuSeconds": null,
+            "workingSet": 131907584
+          },
+          {
+            "id": 49276,
+            "cpuSeconds": null,
+            "workingSet": 143233024
+          },
+          {
+            "id": 51384,
+            "cpuSeconds": null,
+            "workingSet": 130920448
+          },
+          {
+            "id": 52252,
+            "cpuSeconds": null,
+            "workingSet": 122249216
+          },
+          {
+            "id": 54160,
+            "cpuSeconds": null,
+            "workingSet": 132177920
+          },
+          {
+            "id": 55088,
+            "cpuSeconds": null,
+            "workingSet": 139341824
+          }
+        ]
+      },
+      "codex": {
+        "count": 3,
+        "processes": [
+          {
+            "id": 20496,
+            "cpuSeconds": 93.96875,
+            "workingSet": 24776704
+          },
+          {
+            "id": 42752,
+            "cpuSeconds": 216.671875,
+            "workingSet": 53714944
+          },
+          {
+            "id": 64284,
+            "cpuSeconds": 9.4375,
+            "workingSet": 270376960
+          }
+        ]
+      },
+      "node": {
+        "count": 2,
+        "processes": [
+          {
+            "id": 28364,
+            "cpuSeconds": 0.34375,
+            "workingSet": 11264000
+          },
+          {
+            "id": 65264,
+            "cpuSeconds": 0.09375,
+            "workingSet": 39268352
+          }
+        ]
+      }
+    },
+    "exitCode": 0
+  },
+  {
+    "round": 3,
+    "target": "wasm",
+    "before": {
+      "time": "2026-12-20T18:36:06.4449859+09:00",
+      "dotnet": {
+        "count": 15,
+        "processes": [
+          {
+            "id": 11092,
+            "cpuSeconds": null,
+            "workingSet": 139206656
+          },
+          {
+            "id": 12960,
+            "cpuSeconds": null,
+            "workingSet": 148578304
+          },
+          {
+            "id": 14232,
+            "cpuSeconds": null,
+            "workingSet": 135598080
+          },
+          {
+            "id": 29144,
+            "cpuSeconds": null,
+            "workingSet": 133431296
+          },
+          {
+            "id": 32404,
+            "cpuSeconds": null,
+            "workingSet": 154599424
+          },
+          {
+            "id": 35280,
+            "cpuSeconds": null,
+            "workingSet": 140722176
+          },
+          {
+            "id": 37316,
+            "cpuSeconds": null,
+            "workingSet": 123764736
+          },
+          {
+            "id": 40600,
+            "cpuSeconds": null,
+            "workingSet": 136536064
+          },
+          {
+            "id": 43280,
+            "cpuSeconds": null,
+            "workingSet": 142753792
+          },
+          {
+            "id": 46488,
+            "cpuSeconds": null,
+            "workingSet": 131907584
+          },
+          {
+            "id": 49276,
+            "cpuSeconds": null,
+            "workingSet": 143233024
+          },
+          {
+            "id": 51384,
+            "cpuSeconds": null,
+            "workingSet": 130920448
+          },
+          {
+            "id": 52252,
+            "cpuSeconds": null,
+            "workingSet": 122249216
+          },
+          {
+            "id": 54160,
+            "cpuSeconds": null,
+            "workingSet": 132177920
+          },
+          {
+            "id": 55088,
+            "cpuSeconds": null,
+            "workingSet": 139341824
+          }
+        ]
+      },
+      "codex": {
+        "count": 3,
+        "processes": [
+          {
+            "id": 20496,
+            "cpuSeconds": 93.96875,
+            "workingSet": 24776704
+          },
+          {
+            "id": 42752,
+            "cpuSeconds": 216.671875,
+            "workingSet": 53714944
+          },
+          {
+            "id": 64284,
+            "cpuSeconds": 9.4375,
+            "workingSet": 270376960
+          }
+        ]
+      },
+      "node": {
+        "count": 2,
+        "processes": [
+          {
+            "id": 28364,
+            "cpuSeconds": 0.34375,
+            "workingSet": 11264000
+          },
+          {
+            "id": 65264,
+            "cpuSeconds": 0.09375,
+            "workingSet": 39268352
+          }
+        ]
+      }
+    },
+    "after": {
+      "time": "2026-12-20T18:36:06.5576637+09:00",
+      "dotnet": {
+        "count": 15,
+        "processes": [
+          {
+            "id": 11092,
+            "cpuSeconds": null,
+            "workingSet": 139206656
+          },
+          {
+            "id": 12960,
+            "cpuSeconds": null,
+            "workingSet": 148578304
+          },
+          {
+            "id": 14232,
+            "cpuSeconds": null,
+            "workingSet": 135598080
+          },
+          {
+            "id": 29144,
+            "cpuSeconds": null,
+            "workingSet": 133431296
+          },
+          {
+            "id": 32404,
+            "cpuSeconds": null,
+            "workingSet": 154599424
+          },
+          {
+            "id": 35280,
+            "cpuSeconds": null,
+            "workingSet": 140722176
+          },
+          {
+            "id": 37316,
+            "cpuSeconds": null,
+            "workingSet": 123764736
+          },
+          {
+            "id": 40600,
+            "cpuSeconds": null,
+            "workingSet": 136536064
+          },
+          {
+            "id": 43280,
+            "cpuSeconds": null,
+            "workingSet": 142753792
+          },
+          {
+            "id": 46488,
+            "cpuSeconds": null,
+            "workingSet": 131907584
+          },
+          {
+            "id": 49276,
+            "cpuSeconds": null,
+            "workingSet": 143233024
+          },
+          {
+            "id": 51384,
+            "cpuSeconds": null,
+            "workingSet": 130920448
+          },
+          {
+            "id": 52252,
+            "cpuSeconds": null,
+            "workingSet": 122249216
+          },
+          {
+            "id": 54160,
+            "cpuSeconds": null,
+            "workingSet": 132177920
+          },
+          {
+            "id": 55088,
+            "cpuSeconds": null,
+            "workingSet": 139341824
+          }
+        ]
+      },
+      "codex": {
+        "count": 3,
+        "processes": [
+          {
+            "id": 20496,
+            "cpuSeconds": 93.96875,
+            "workingSet": 24776704
+          },
+          {
+            "id": 42752,
+            "cpuSeconds": 216.671875,
+            "workingSet": 53714944
+          },
+          {
+            "id": 64284,
+            "cpuSeconds": 9.4375,
+            "workingSet": 270376960
+          }
+        ]
+      },
+      "node": {
+        "count": 2,
+        "processes": [
+          {
+            "id": 28364,
+            "cpuSeconds": 0.34375,
+            "workingSet": 11264000
+          },
+          {
+            "id": 65264,
+            "cpuSeconds": 0.09375,
+            "workingSet": 39268352
+          }
+        ]
+      }
+    },
+    "exitCode": 0
+  }
+]

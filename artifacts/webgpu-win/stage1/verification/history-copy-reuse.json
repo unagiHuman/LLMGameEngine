@@ -1,0 +1,168 @@
+{
+  "status": "passed",
+  "scope": "CPU-only actual helper byte copies, captured buffer identities, reset/failure/retry, bounded original ownership and diagnostic command ordering; no GPU equivalence or performance claim.",
+  "checkCount": 40,
+  "passedCount": 40,
+  "checks": [
+    {
+      "name": "initialization-records-two-dedicated-allocations-once",
+      "passed": true
+    },
+    {
+      "name": "plan-captures-candidate-without-changing-owner",
+      "passed": true
+    },
+    {
+      "name": "normal-reference-frame-has-no-extra-GPU-command-or-allocation",
+      "passed": true
+    },
+    {
+      "name": "reference-front-stays-stable-while-next-source-candidate-is-written",
+      "passed": true
+    },
+    {
+      "name": "disabled-copy-preserves-all-float-bits-and-private-storage",
+      "passed": true
+    },
+    {
+      "name": "multiple-history-same-source-share-accepted-front-but-private-backs",
+      "passed": true
+    },
+    {
+      "name": "WhenInputsChange-captures-accepted-front-and-keeps-it-on-commit",
+      "passed": true
+    },
+    {
+      "name": "WhenInputsChange-copy-fallback-reads-current-front",
+      "passed": true
+    },
+    {
+      "name": "nonMotion-reset-writes-only-dedicated-buffers-not-source-or-peer",
+      "passed": true
+    },
+    {
+      "name": "Motion-private-seed-does-not-change-reference-or-enter-storage",
+      "passed": true
+    },
+    {
+      "name": "late-failed-reference-plan-keeps-all-fronts-then-retry-commits",
+      "passed": true
+    },
+    {
+      "name": "late-failed-copy-changes-candidate-only-then-retry-copies-new-bytes",
+      "passed": true
+    },
+    {
+      "name": "fallback-after-reference-never-swaps-borrowed-front-into-back",
+      "passed": true
+    },
+    {
+      "name": "mixed-copy-and-reference-commit-publishes-all-prepared-pointers",
+      "passed": true
+    },
+    {
+      "name": "static-exclusion/source-is-history",
+      "passed": true
+    },
+    {
+      "name": "static-exclusion/source-not-retained",
+      "passed": true
+    },
+    {
+      "name": "static-exclusion/source-not-dedicated",
+      "passed": true
+    },
+    {
+      "name": "static-exclusion/source-shape-mismatch",
+      "passed": true
+    },
+    {
+      "name": "static-exclusion/source-shape-mismatch/channels",
+      "passed": true
+    },
+    {
+      "name": "static-exclusion/source-shape-mismatch/bytes",
+      "passed": true
+    },
+    {
+      "name": "static-exclusion/source-current-not-front-or-back",
+      "passed": true
+    },
+    {
+      "name": "static-exclusion/source-unowned",
+      "passed": true
+    },
+    {
+      "name": "static-exclusion/history-storage-unowned",
+      "passed": true
+    },
+    {
+      "name": "static-exclusion/storage-overlap",
+      "passed": true
+    },
+    {
+      "name": "static-exclusion/source-resource-overlap",
+      "passed": true
+    },
+    {
+      "name": "unknown-source-does-not-weaken-existing-resource-error",
+      "passed": true
+    },
+    {
+      "name": "invalid-History-candidate-cannot-be-a-borrowed-source",
+      "passed": true
+    },
+    {
+      "name": "copy-self-overlap-is-rejected-before-any-command",
+      "passed": true
+    },
+    {
+      "name": "duplicate-History-and-shared-private-storage-are-rejected",
+      "passed": true
+    },
+    {
+      "name": "failed-later-entry-plan-does-not-partially-change-earlier-History",
+      "passed": true
+    },
+    {
+      "name": "plan-is-captured-once-and-encode-does-not-requery-current",
+      "passed": true
+    },
+    {
+      "name": "encode-rejects-reset-stale-and-foreign-plan-before-commands",
+      "passed": true
+    },
+    {
+      "name": "success-commit-is-prepared-assignments-only-after-source-swaps",
+      "passed": true
+    },
+    {
+      "name": "diagnostic-span-wraps-copies-with-two-queries-and-is-not-legacy",
+      "passed": true
+    },
+    {
+      "name": "reference-only-diagnostic-span-and-no-timing-default-are-distinct",
+      "passed": true
+    },
+    {
+      "name": "timestamp-capacity-failure-precedes-markers-and-copies",
+      "passed": true
+    },
+    {
+      "name": "fresh-owner-Scene-exchange-never-borrows-previous-owner-buffer",
+      "passed": true
+    },
+    {
+      "name": "owner-disposal-destroys-original-allocations-once-with-alias-deduplication",
+      "passed": true
+    },
+    {
+      "name": "invalid-settings-and-nonfinite-History-shapes-are-rejected",
+      "passed": true
+    },
+    {
+      "name": "invalid-initial-storage-is-rejected-and-empty-plan-is-safe",
+      "passed": true
+    }
+  ]
+}

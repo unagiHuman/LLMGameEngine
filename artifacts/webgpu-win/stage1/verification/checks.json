@@ -1,0 +1,53 @@
+{
+  "dependencies": [
+    {
+      "file": "main.mjs",
+      "name": "./webgpu-renderer.mjs",
+      "exists": true,
+      "inSource": true
+    },
+    {
+      "file": "webgpu-renderer.mjs",
+      "name": "./webgpu-preparation.mjs",
+      "exists": false,
+      "inSource": true
+    },
+    {
+      "file": "webgpu-renderer.mjs",
+      "name": "./webgpu-frustum-culling.mjs",
+      "exists": false,
+      "inSource": true
+    }
+  ],
+  "assetHashMatches": true,
+  "scenes": {
+    "swarm": {
+      "matchingTicks": 64,
+      "matchingFinalHashes": 6,
+      "sha256": "C16ABBD7F334E1CDAC2E4A062E032C43876644672196D7B60E59D7D80AF833D3",
+      "statisticsVerified": true,
+      "maxIndices": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    "cube": {
+      "matchingTicks": 128,
+      "matchingFinalHashes": 6,
+      "sha256": "092685531C87D417D9C5A1B00C28B233A26322B681EFB2A3FFB76B6255EBA639",
+      "statisticsVerified": true,
+      "maxIndices": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ]
+    }
+  }
+}
