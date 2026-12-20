@@ -47,6 +47,7 @@
 - 数学：`Vec3`、`Quaternion`（`setFromEuler` は 6 つの順、`toEuler` は YZX）、`Mat3`（最小限）、`AABB`。`Ray`／`RaycastResult`、`RAY_MODES`、`BODY_TYPES`、`BODY_SLEEP_STATES`、`SHAPE_TYPES`、`EventTarget`。
 - `NaiveBroadphase`・`SAPBroadphase`・`GridBroadphase`・`GSSolver`・`SplitSolver` は作れるが何もしない（下の違い 9）。
 - メッシュ（J24d）：`new CANNON.Trimesh(vertices, indices)`（数の平らな配列、cannon-es と同じ）と `new CANNON.Heightfield(data, {elementSize})`（`data[x][y]` が local の (x·elementSize, y·elementSize) の高さ、表は local の +z。地面にするには体を x 軸の周りに −90° 回す。cannon-es と同じ）。質量 0（`Body.STATIC`）の体にだけ付けられる。作った時に engine が検査し、名前で止まる（`SOFT_MESH_VERTEX_COUNT`：頂点 3〜262,144・高さの場は 1 辺 2〜4,096 点、`SOFT_MESH_TRIANGLE_COUNT`：三角形 1〜262,144、`SOFT_MESH_INDEX`、`SOFT_MESH_DEGENERATE`：面積のある三角形が無い、`SOFT_SHAPE_RANGE`：座標 ±100,000 m の外・要素の大きさ 0.005〜100 m の外、`SOFT_INPUT_NOT_FINITE`。上限の理由は spec/physics-softstep-world-v1.md §18）。world 全体の三角形は 1,048,576、メッシュは 1,024 個まで（足す時に `SOFT_MESH_TRIANGLE_COUNT`・`SOFT_MESH_COUNT`）。箱・球・円柱・凸多面体の全てと当たり、ray も当たる。三角形の継ぎ目（平ら・へこんだ所）を滑る体は引っかからない。`Trimesh` の `setScale`・`getTrianglesInAABB`・`getVertex`・`getNormal`・`computeNormal`・`createTorus`・`calculateWorldAABB` など、`Heightfield` の `getHeightAt`・`getIndexOfPosition`・`getRectMinMax`・`setHeightValueAtIndex`・`update`・`updateMinValue/MaxValue` が使える。`setScale`・`setHeightValueAtIndex` の後は次の step（か ray）で engine の形を作り直し、体を足し直す（載っていた体は起きる）。three.js の `BufferGeometry` は `new CANNON.Trimesh(geometry.attributes.position.array, geometry.index.array)` で渡せる（index の無い geometry は `indices` に 0,1,2,… を渡す。同じ位置の頂点は engine がつなぐ）。
+- 拘束（J24d 段 3、SoftStep の joint）：`PointToPointConstraint(a, pivotA, b, pivotB, maxForce)`、`HingeConstraint(a, b, {pivotA, axisA, pivotB, axisB, maxForce, collideConnected})`（`enableMotor`・`disableMotor`・`setMotorSpeed`・`setMotorMaxForce`、`motorEquation`）、`DistanceConstraint(a, b, distance, maxForce)`（既定の距離は今の位置の距離）、`LockConstraint(a, b, {maxForce, collideConnected})`、`world.addConstraint`／`removeConstraint`、`enable`／`disable`、`collideConnected`、`equations[i].maxForce`・`minForce`・`enabled`（書く）と `multiplier`（前の tick のその行の力、読む）。pivot・軸・距離・力・motor は step の間に変えてよい（次の tick に送る）。`Spring(a, b, {restLength, stiffness, damping, localAnchorA/B, worldAnchorA/B})` は拘束ではなく、page が呼ぶ `applyForce()` が 2 体に力を掛ける（cannon-es と同じ使い方：`postStep` などで毎 step 呼ぶ）。
 - engine だけの物：`CANNON.engineInfo(world)` → `{hash, stepMs, threads, describe}`。`CANNON.engineProfile(world, true)`（J24c）の後は `jsMs` も付く：page の thread が `world.step` の中で使った時間の部分ごとの合計（ms）。flush（preStep と page の変更の命令化、新しい体の追加を含む）、tick（native の step と状態の書き戻し）、read（状態を体へ）、events（接触の event、clearForces、postStep）、add（native への追加、flush の内数）、interpolate（frame の時間を渡した step の補間）。時計の呼び出しが確保するので既定は切る。
 
 ## 止まる所（`JS_PHYSICS_UNSUPPORTED_<名前>: ...`、使った所で例外）
@@ -60,7 +61,9 @@
 | `CONE`・`CYLINDER_SEGMENTS` | 半径が 0.005 m 未満の `Cylinder`（円錐）、`numSegments` が 3〜32 以外（step の時） |
 | `COMPOUND`・`SHAPE_OFFSET` | 1 つの体に 2 つ目の形、形の offset・向き |
 | `DYNAMIC_PLANE`・`NO_SHAPE` | 質量のある平面、形の無い体（step の時） |
-| `CONSTRAINT`・`POINT_TO_POINT_CONSTRAINT`・`LOCK_CONSTRAINT`・`HINGE_CONSTRAINT`・`DISTANCE_CONSTRAINT`・`CONE_TWIST_CONSTRAINT`・`SPRING` | 拘束・ばね（`world.addConstraint` も） |
+| `CONE_TWIST_CONSTRAINT` | 円錐とねじれの限界の拘束（SoftStep に無い種類の joint。`HingeConstraint` か `PointToPointConstraint` を使う） |
+| `CONSTRAINT` | `new Constraint()`（自分の式の拘束）、拘束でない物の `world.addConstraint`（J24d） |
+| `EQUATION` | 式の `stiffness`・`relaxation`・`setSpookParams`（SoftStep の joint の硬さは 1 つ）、1 つの拘束の行で `maxForce` が違う・`minForce` が `-maxForce` でない・`enabled` が混ざる（joint の力の上限は 1 つ。step の時。J24d） |
 | `RAYCAST_VEHICLE`・`RIGID_VEHICLE`・`WHEEL_INFO`・`SPH_SYSTEM` | 乗り物・流体 |
 | `SHAPE_COLLISION_FILTER` | 形の `collisionFilterGroup/Mask` を既定から変えた（体は 1 つの形と 1 つの filter。体に設定する） |
 | `LINEAR_FACTOR`・`ANGULAR_FACTOR` | (1,1,1) 以外の linearFactor、(1,1,1)・(0,0,0) 以外の angularFactor |
@@ -103,6 +106,13 @@ SoftStep 自身の範囲外の値（大きすぎる箱、無限大など）は S
 26. **メッシュを動かす・形を変えると、内部で作り直す**（静的な体の移動と同じ）。触れていた島は起きる。`collide`・`beginContact` の相手はメッシュの体で、メッシュ 1 つにつき 1 組（三角形ごとではない）。
 27. **メッシュのある world の保存は PHYSOFT4**（前の SoftStep では読めない）。メッシュの無い world は今までと同じ byte。
 28. **本物の cannon-es との数値の比較は未実施**（手元に無く、download は承認が要るため）。上の違いは仕様から書いた物で、測った物ではない。
+29. **拘束の硬さの作りが違う**（J24d）。SoftStep の joint は soft step の行（hertz は substep の速さの 1/4、減衰比 5）で、cannon-es の SPOOK の式（stiffness・relaxation）ではない。強い衝突の瞬間は cannon-es より少し伸びる（Lock の 2 体が 3 m 落ちて角で着地した時の最大の誤差 0.9 cm、止まった後 0.1 mm 以下）。
+30. **maxForce は substep ごとの impulse の上限**（±maxForce·h、h は substep の時間）。1 つの joint の全ての行で同じ（違えば `EQUATION` で止まる）。motor の行は `motorEquation.maxForce` で別。
+31. **`equations[i].multiplier` は前の tick の値**（engine が行の impulse を substep の時間で割った力）。行の向きは engine の物：点の 3 行は world の x・y・z（B に掛かる力）、`HingeConstraint` の角の 2 行は軸に直交する 2 つの向き（cannon-es と軸の選び方が違う）、`LockConstraint` の角の 3 行は world の x・y・z、`DistanceConstraint` は 2 体を離す向きが正。
+32. **`DistanceConstraint` は重心の距離**。凸多面体の体（重心が `position` から離れている）では、cannon-es の `position` どうしの距離と違う。
+33. **world から外した体の拘束は効かない**。`removeBody` で engine の joint は消え、拘束は `world.constraints` に残る。体を `addBody` で戻すと、次の step で joint を作り直す（累積の力は 0 から）。体を足し直す変更（形・質量・material の class を変える、平面・メッシュを動かす）でも joint は作り直す。
+34. **`Spring` の力は次の tick に掛かる**。`applyForce()` は体の `force`・`torque` に足すだけで、engine へは次の step の始めに送る（`postStep` で呼べば次の tick、cannon-es と同じ）。計算は page の float64。
+35. **拘束の 2 体は同じ島として眠り、起きる**（動的な体どうし。静的・kinematic の体とはつながない）。
 
 ## SoftStep に足した入口（J24）
 
@@ -128,6 +138,7 @@ SoftStep 自身の範囲外の値（大きすぎる箱、無限大など）は S
 
 - 静的な三角形メッシュと高さの場：`SoftMeshShape.CreateTrimesh`・`CreateHeightfield`、`SoftMesh`、`SoftWorld.AddMesh`／`RemoveMesh`。三角形を厚みのある凸の立体として一般の凸の組で当て、内側の辺は面の法線で押す。保存は `PHYSOFT4`。詳しくは spec/physics-softstep-world-v1.md §18。
 - 凸多面体・円柱の山が眠らない不具合を直した（spec/physics-softstep-world-v1.md §17）。
+- joint（段 3）：`SoftJoint`（Point・Hinge・Distance・Lock、motor、maxForce、collideConnected）、`AddJoint`／`SetJoint`／`RemoveJoint`／`GetJointForce`、保存 `PHYSOFT5`（spec/physics-softstep-world-v1.md §19）。JS の入口は `native.joint`（io の 27 個の値で足す・変える）・`unjoint`・`jointForce`。
 
 ## 確かめた事
 

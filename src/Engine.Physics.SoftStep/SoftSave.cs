@@ -16,6 +16,8 @@ namespace Engine.Physics.SoftStep;
 /// J24d: "PHYSOFT4" when the world has a static mesh: as PHYSOFT3, with the table of meshes after the convex shapes (id,
 /// kind, first triangle id, pose, material, filter, then the height field's sizes and heights or the triangle mesh's
 /// vertices and indices as given; Load builds them again). Its contract is <see cref="SoftSave.ConvexContractId"/>.
+/// J24d: "PHYSOFT5" when the world has a joint: as PHYSOFT4 (the mesh table may be empty), with the joint table after the
+/// contact list (definitions in id order and each joint's remembered impulses). Same contract as PHYSOFT4.
 /// </summary>
 public static class SoftSave
 {
@@ -40,6 +42,8 @@ public static class SoftSave
     public static ReadOnlySpan<byte> MagicConvex => "PHYSOFT3"u8;
     /// <summary>J24d: first eight bytes of a save of a world with a static mesh (written only then).</summary>
     public static ReadOnlySpan<byte> MagicMesh => "PHYSOFT4"u8;
+    /// <summary>J24d: first eight bytes of a save of a world with a joint (written only then).</summary>
+    public static ReadOnlySpan<byte> MagicJoint => "PHYSOFT5"u8;
     /// <summary>First eight bytes of a RigidDynamicsWorld save (rejected with SOFT_SAVE_OLD_SOLVER).</summary>
     public static ReadOnlySpan<byte> OldSolverMagic => "PHYDYN01"u8;
 
@@ -73,7 +77,8 @@ public sealed partial class SoftWorld
         var c = contacts;
         int points = c.TotalPoints();
         var shapes = ConvexTable(out var shapeIndex);
-        bool v4 = meshes.Length > 0;   // J24d
+        bool v5 = jointCount > 0;   // J24d: joints
+        bool v4 = meshes.Length > 0 || v5;   // J24d
         bool v3 = shapes.Count > 0 || v4;
         bool hull = v3;   // J24d: a cylinder also takes the hull contract
         for (int i = 0; i < b.Count && !hull; i++) hull = b.Kind[i] == (byte)SoftShapeKind.Cylinder;
@@ -99,9 +104,9 @@ public sealed partial class SoftWorld
             }
         }
         int size = 8 + 32 + 16 * 4 + 9 + 8 + 4 + planes.Length * (32 + extra) + tableBytes + 4 + b.Count * (BodyRecordBytes + bodyExtra)
-            + 4 + c.Count * 10 + points * 45;
+            + 4 + c.Count * 10 + points * 45 + (v5 ? 4 + jointCount * JointRecordBytes : 0);
         var w = new Writer(new byte[size]);
-        w.Bytes(v4 ? SoftSave.MagicMesh : v3 ? SoftSave.MagicConvex : v2 ? SoftSave.MagicFilters : SoftSave.Magic);
+        w.Bytes(v5 ? SoftSave.MagicJoint : v4 ? SoftSave.MagicMesh : v3 ? SoftSave.MagicConvex : v2 ? SoftSave.MagicFilters : SoftSave.Magic);
         w.Bytes(SoftSave.Fingerprint(hull));
         var s = settings;
         w.F(s.Gravity.X); w.F(s.Gravity.Y); w.F(s.Gravity.Z);
@@ -181,6 +186,22 @@ public sealed partial class SoftWorld
                 w.F(sp.AnchorA.X); w.F(sp.AnchorA.Y); w.F(sp.AnchorA.Z); w.F(sp.AnchorB.X); w.F(sp.AnchorB.Y); w.F(sp.AnchorB.Z);
             }
         }
+        if (v5)
+        {
+            w.I(jointCount);
+            for (int i = 0; i < jointCount; i++)
+            {
+                var j = joints[i].J;
+                w.U(j.Id); w.B((byte)j.Kind); w.U(j.BodyA); w.U(j.BodyB);
+                w.F(j.AnchorA.X); w.F(j.AnchorA.Y); w.F(j.AnchorA.Z); w.F(j.AnchorB.X); w.F(j.AnchorB.Y); w.F(j.AnchorB.Z);
+                w.F(j.AxisA.X); w.F(j.AxisA.Y); w.F(j.AxisA.Z); w.F(j.AxisB.X); w.F(j.AxisB.Y); w.F(j.AxisB.Z);
+                w.F(j.Relative.X); w.F(j.Relative.Y); w.F(j.Relative.Z); w.F(j.Relative.W);
+                w.F(j.Distance); w.F(j.MaxForce);
+                w.B(j.CollideConnected ? (byte)1 : (byte)0); w.B(j.Enabled ? (byte)1 : (byte)0); w.B(j.MotorEnabled ? (byte)1 : (byte)0);
+                w.F(j.MotorSpeed); w.F(j.MotorMaxForce);
+                for (int k = 0; k < JointSlots; k++) w.F(jointImpulse[i * JointSlots + k]);
+            }
+        }
         if (w.Position != size) throw new InvalidOperationException("SoftStep save size mismatch.");
         return w.Buffer;
     }
@@ -200,11 +221,12 @@ public sealed partial class SoftWorld
     {
         if (data.Length >= 8 && data[..8].SequenceEqual(SoftSave.OldSolverMagic))
             throw new SoftPhysicsException("SOFT_SAVE_OLD_SOLVER", "this is a RigidDynamicsWorld save (PHYDYN01); load it with RigidDynamicsWorld. SoftStep reads only PHYSOFT1.");
-        bool v4 = data.Length >= 8 && data[..8].SequenceEqual(SoftSave.MagicMesh);   // J24d
+        bool v5 = data.Length >= 8 && data[..8].SequenceEqual(SoftSave.MagicJoint);   // J24d: joints
+        bool v4 = v5 || (data.Length >= 8 && data[..8].SequenceEqual(SoftSave.MagicMesh));   // J24d
         bool v3 = v4 || (data.Length >= 8 && data[..8].SequenceEqual(SoftSave.MagicConvex));
         bool v2 = v3 || (data.Length >= 8 && data[..8].SequenceEqual(SoftSave.MagicFilters));
         if (data.Length < 8 || (!v2 && !data[..8].SequenceEqual(SoftSave.Magic)))
-            throw new SoftPhysicsException("SOFT_SAVE_MAGIC", "not a SoftStep save (expected PHYSOFT1, PHYSOFT2, PHYSOFT3 or PHYSOFT4).");
+            throw new SoftPhysicsException("SOFT_SAVE_MAGIC", "not a SoftStep save (expected PHYSOFT1, PHYSOFT2, PHYSOFT3, PHYSOFT4 or PHYSOFT5).");
         int extra = v2 ? FilterRecordBytes : 0, bodyExtra = (v2 ? FilterRecordBytes + 1 : 0) + (v3 ? 4 : 0);
         var r = new Reader(data);
         r.Skip(8);
@@ -355,6 +377,7 @@ public sealed partial class SoftWorld
                 sp.AnchorB = new(r.F(), r.F(), r.F());
             }
         }
+        if (v5) ReadJoints(ref r, world);
         if (!r.AtEnd) throw new SoftPhysicsException("SOFT_SAVE_INVALID", "trailing bytes after the contact list.");
         world.LoadedContract = contract;
         return world;
@@ -363,6 +386,37 @@ public sealed partial class SoftWorld
     private const int BodyRecordBytes = 4 + 2 + SoftBodyColumns.FloatColumns * 4 + 1 + 4 + 4;
     private const int FilterRecordBytes = 4 + 4 + 1;
     private const int MeshRecordBytes = 4 + 1 + 4 + 7 * 4 + 3 * 4 + 4 + 4;
+    private const int JointRecordBytes = 4 + 1 + 4 + 4 + 12 * 4 + 4 * 4 + 2 * 4 + 3 + 2 * 4 + JointSlots * 4;
+
+    // J24d: the joint table of a PHYSOFT5 save (ids ascending; each checked like AddJoint, without waking).
+    private static void ReadJoints(ref Reader r, SoftWorld world)
+    {
+        int count = r.Count(JointRecordBytes);
+        if (count < 1 || count > MaxJoints) throw new SoftPhysicsException("SOFT_SAVE_INVALID", $"{count} joints (1 to {MaxJoints} in a PHYSOFT5 save).");
+        Span<float> imp = stackalloc float[JointSlots];
+        uint last = 0;
+        for (int i = 0; i < count; i++)
+        {
+            uint id = r.U(); byte kind = r.B(); uint a = r.U(), b = r.U();
+            var j = new SoftJoint(id, (SoftJointKind)kind, a, b)
+            {
+                AnchorA = new(r.F(), r.F(), r.F()), AnchorB = new(r.F(), r.F(), r.F()),
+                AxisA = new(r.F(), r.F(), r.F()), AxisB = new(r.F(), r.F(), r.F()),
+                Relative = new(r.F(), r.F(), r.F(), r.F()),
+                Distance = r.F(), MaxForce = r.F(),
+                CollideConnected = Flag(r.B()), Enabled = Flag(r.B()), MotorEnabled = Flag(r.B()),
+                MotorSpeed = r.F(), MotorMaxForce = r.F(),
+            };
+            for (int k = 0; k < JointSlots; k++) { imp[k] = r.F(); if (!SoftMath.IsFinite(imp[k])) throw new SoftPhysicsException("SOFT_SAVE_INVALID", $"joint {id} has a non-finite impulse."); }
+            if (i > 0 && id <= last) throw new SoftPhysicsException("SOFT_SAVE_INVALID", "joints are not in ascending id order.");
+            last = id;
+            try { world.Validate(j); }
+            catch (SoftPhysicsException e) { throw new SoftPhysicsException("SOFT_SAVE_INVALID", e.Message); }
+            world.InsertJoint(j, imp);
+        }
+
+        static bool Flag(byte v) => v <= 1 ? v == 1 : throw new SoftPhysicsException("SOFT_SAVE_INVALID", "a joint flag is out of range.");
+    }
 
     // J24d: the mesh table of a PHYSOFT4 save (in triangle id order, the ranges apart).
     private static SoftMeshInstance[] ReadMeshes(ref Reader r, SoftWorldSettings settings)

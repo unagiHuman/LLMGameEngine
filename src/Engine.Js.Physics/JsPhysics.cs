@@ -99,6 +99,9 @@ public static class JsPhysics
             h["remove"] = JSValue.CreateFunction("remove", a => { int slot = a[0].GetValueInt32(); Guard(() => { w.Remove(slot); return 0; }); return JSValue.Undefined; });
             h["tick"] = JSValue.CreateFunction("tick", a => { int n = a[0].GetValueInt32(); return Guard(() => w.Tick(n)); });
             h["apply"] = JSValue.CreateFunction("apply", a => { int n = a[0].GetValueInt32(); Guard(() => { w.Apply(n); return 0; }); return JSValue.Undefined; });
+            h["joint"] = JSValue.CreateFunction("joint", a => { int o = a[0].GetValueInt32(); Guard(() => { w.Joint(o); return 0; }); return JSValue.Undefined; });   // J24d
+            h["unjoint"] = JSValue.CreateFunction("unjoint", a => { uint id = (uint)a[0].GetValueDouble(); Guard(() => { w.Unjoint(id); return 0; }); return JSValue.Undefined; });
+            h["jointForce"] = JSValue.CreateFunction("jointForce", a => { uint id = (uint)a[0].GetValueDouble(); int o = a[1].GetValueInt32(); Guard(() => { w.JointForce(id, o); return 0; }); return JSValue.Undefined; });
             h["setPairs"] = JSValue.CreateFunction("setPairs", a => { int n = a[0].GetValueInt32(); Guard(() => { w.SetPairs(n); return 0; }); return JSValue.Undefined; });
             h["setGravity"] = JSValue.CreateFunction("setGravity", a =>
             {

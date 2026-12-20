@@ -57,6 +57,7 @@ public sealed partial class SoftWorld
         tickBodies = b; tickN = n; tickDt = 1f / settings.TickRate;
         integrateTicks = solveTicks = refreshTicks = 0;
         solvedPairs = 0;   // the manifold arrays are rewritten now: no diagnostics from them until accepted
+        WakeJointed(b);   // J24d: before the frozen marks (a joint to a moving body wakes a sleeping island)
         SetSoftness();   // S7: before the workers (the in-place preparation reads it while one worker colours)
         BeginSleep(n);
         RunTick();
@@ -77,6 +78,7 @@ public sealed partial class SoftWorld
         // Accept: swap the state copies and the contact sets.
         (bodies, working) = (working, bodies);
         (contacts, nextContacts) = (nextContacts, contacts);
+        if (jointTick) (jointImpulse, jointWork) = (jointWork, jointImpulse);   // J24d
         solvedPairs = tickPairs;
         tick++;
         LastStatistics = new SoftStepStatistics(tick, n, tickPairs, statNewPairs, statRemovedPairs, refits, manifoldCount, pointCount,
@@ -222,6 +224,7 @@ public sealed partial class SoftWorld
         }
         Barrier(ref phase);
         if (w == 0) tPrepare = Stopwatch.GetTimestamp();
+        if (jointTick) { if (ClaimSingle()) PrepareJoints(b); Barrier(ref phase); }   // J24d
 
         int substeps = settings.Substeps;
         float h = dt / substeps;
@@ -316,6 +319,9 @@ public sealed partial class SoftWorld
     {
         long t0 = w == 0 ? Stopwatch.GetTimestamp() : 0;
         SolveColorsCore(b, ref phase, pass, h, last);
+        // J24d: the joints again after the contacts (a contact impulse that hits a jointed body, a landing, reaches its
+        // partner within the pass: the lock pair's landing error 3.6 cm → 0.9 cm, spec §19.2).
+        if (jointTick && (pass == SolvePass.Bias || pass == SolvePass.Relax)) { if (ClaimSingle()) SolveJoints(pass, h); Barrier(ref phase); }
         if (w == 0) PassTicks[(int)pass] += Stopwatch.GetTimestamp() - t0;
     }
 
@@ -326,6 +332,7 @@ public sealed partial class SoftWorld
         // (a box landing on a stack) is in the overflow or in a high colour, and the pairs under it were coloured
         // earlier: solved first, its impulse reaches the stack below within the same pass, so the impact is shared
         // before the bodies move instead of a pass later (which tipped frictionless columns, P1flat Q6).
+        if (jointTick && pass != SolvePass.Restitution) { if (ClaimSingle()) SolveJoints(pass, h); Barrier(ref phase); }   // J24d: joints first
         SolveOverflow(ref phase, pass, h);
         if (wideTick && pass != SolvePass.Restitution)
         {
@@ -946,6 +953,7 @@ public sealed partial class SoftWorld
             pairActive[k] = 0;
             return;
         }
+        if (noCollide.Length != 0 && plane == -1 && NoCollide(key)) { next.PointCount[k] = 0; pairActive[k] = 0; return; }   // J24d
 
         SoftManifoldOut m = default;
         if ((b.Sensor[ia] | b.Sensor[ib]) != 0 || (plane >= 0 && planes[plane].IsSensor))
@@ -1252,6 +1260,7 @@ public sealed partial class SoftWorld
             float sweep = PairMotion(f, ia, ib) * dt;
             if (!(sweep > limit) && limit != 0f) continue;
             if ((b.Sensor[ia] | b.Sensor[ib]) != 0 || (plane >= 0 && planes[plane].IsSensor)) continue;   // J24b: sensors are tested once a tick
+            if (noCollide.Length != 0 && plane == -1 && NoCollide(candidateKeys[k])) continue;   // J24d: the two bodies of a joint that does not collide
             float margin = SoftMath.Min(spec + PairMotion(f, ia, ib) * remaining, 1f);
             var manifolds = solveManifolds;
             var points = solvePoints;

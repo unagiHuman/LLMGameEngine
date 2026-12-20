@@ -731,14 +731,164 @@ const meshShape = (s) => {
   return s._mesh;
 };
 export const Particle = stub('Particle', 'PARTICLE', shapeText);
-const jointText = 'is not in the engine physics (SoftStep has no joints or constraints)';
-export const Constraint = stub('Constraint', 'CONSTRAINT', jointText);
-export const PointToPointConstraint = stub('PointToPointConstraint', 'POINT_TO_POINT_CONSTRAINT', jointText);
-export const LockConstraint = stub('LockConstraint', 'LOCK_CONSTRAINT', jointText);
-export const HingeConstraint = stub('HingeConstraint', 'HINGE_CONSTRAINT', jointText);
-export const DistanceConstraint = stub('DistanceConstraint', 'DISTANCE_CONSTRAINT', jointText);
-export const ConeTwistConstraint = stub('ConeTwistConstraint', 'CONE_TWIST_CONSTRAINT', jointText);
-export const Spring = stub('Spring', 'SPRING', jointText);
+// J24d: constraints are SoftStep joints (spec/js-physics-cannon-v1.md「拘束」). The page keeps the cannon-es objects; before
+// every tick World._joints sends the joints whose values changed (native.joint), and the engine solves them inside its
+// substeps (soft rows, spec/physics-softstep-world-v1.md §19). The joint id is the constraint id + 1.
+const JOINT_POINT = 1, JOINT_HINGE = 2, JOINT_DISTANCE = 3, JOINT_LOCK = 4, JOINT_VALUES = 27;
+// One row of a constraint as cannon-es shows it: maxForce / minForce (one limit per joint in the engine: every row of a
+// constraint must have the same, minForce = -maxForce), enabled, and multiplier: the row's force in the last tick.
+class JointEquation {
+  constructor(c, row, maxForce) { this._c = c; this._row = row; this._max = maxForce; this._min = -maxForce; this._on = true; }
+  get maxForce() { return this._max; }
+  set maxForce(v) { this._max = v; }
+  get minForce() { return this._min; }
+  set minForce(v) { this._min = v; }
+  get enabled() { return this._on; }
+  set enabled(v) { this._on = !!v; }
+  get multiplier() { return this._c._force(this._row); }
+  get stiffness() { unsupported('EQUATION', 'equation.stiffness: SoftStep joints have one softness of their own (spec §19.2)'); }
+  set stiffness(v) { unsupported('EQUATION', 'equation.stiffness: SoftStep joints have one softness of their own (spec §19.2)'); }
+  get relaxation() { unsupported('EQUATION', 'equation.relaxation: SoftStep joints have one softness of their own (spec §19.2)'); }
+  set relaxation(v) { unsupported('EQUATION', 'equation.relaxation: SoftStep joints have one softness of their own (spec §19.2)'); }
+  setSpookParams() { unsupported('EQUATION', 'equation.setSpookParams: SoftStep joints have one softness of their own (spec §19.2)'); }
+}
+export class Constraint {
+  constructor(bodyA, bodyB, options = {}) {
+    if (new.target === Constraint) unsupported('CONSTRAINT', 'new Constraint(): a constraint of your own equations (SoftStep has PointToPoint, Hinge, Distance and Lock joints)');
+    if (!(bodyA instanceof Body) || !(bodyB instanceof Body)) throw new Error('JS_PHYSICS_JOINT_BODY: a constraint needs two bodies');
+    if (bodyA === bodyB) throw new Error('JS_PHYSICS_JOINT_BODY: a constraint between a body and itself');
+    this.id = Constraint.idCounter++;
+    this.bodyA = bodyA; this.bodyB = bodyB;
+    this.collideConnected = options.collideConnected !== undefined ? !!options.collideConnected : true;
+    this.equations = [];
+    this._kind = 0; this._world = null; this._live = false;
+    this._last = new Float64Array(JOINT_VALUES); this._last[0] = NaN;
+    if (options.wakeUpBodies !== false) { bodyA.wakeUp(); bodyB.wakeUp(); }
+  }
+  update() {}
+  enable() { for (const e of this.equations) e.enabled = true; }
+  disable() { for (const e of this.equations) e.enabled = false; }
+  _rows(n, maxForce) { for (let i = 0; i < n; i++) this.equations.push(new JointEquation(this, i, maxForce)); }
+  _maxForce() {
+    const eq = this.equations, max = eq[0].maxForce;
+    for (const e of eq) {
+      if (e.maxForce !== max || e.minForce !== -max) unsupported('EQUATION', `constraint ${this.id}: rows with different maxForce or minForce != -maxForce (a SoftStep joint has one force limit for all its rows)`);
+      if (e.enabled !== eq[0].enabled) unsupported('EQUATION', `constraint ${this.id}: some rows enabled and some not (a SoftStep joint is enabled or disabled as a whole)`);
+    }
+    return max;
+  }
+  // The joint's values (JsPhysicsWorld.Joint) for the bodies' slots now.
+  _pack(o) {
+    const A = this.bodyA, B = this.bodyB;
+    o[0] = this.id + 1; o[1] = this._kind; o[2] = A._slot; o[3] = B._slot;
+    o[4] = o[5] = o[6] = o[7] = o[8] = o[9] = 0;
+    o[10] = 1; o[11] = 0; o[12] = 0; o[13] = 1; o[14] = 0; o[15] = 0;
+    o[16] = 0; o[17] = 0; o[18] = 0; o[19] = 1; o[20] = 0;
+    o[21] = this._maxForce(); o[22] = this.collideConnected ? 1 : 0; o[23] = this.equations[0].enabled ? 1 : 0;
+    o[24] = 0; o[25] = 0; o[26] = 1e6;
+    this._values(o);
+  }
+  _force(row) {
+    const w = this._world;
+    if (!w || !w._n || !this._live) return 0;
+    const f = w._jointForce(this);
+    return row < f.length ? f[row] : 0;
+  }
+}
+Constraint.idCounter = 0;
+const setV = (o, i, v) => { o[i] = v.x; o[i + 1] = v.y; o[i + 2] = v.z; };
+export class PointToPointConstraint extends Constraint {
+  constructor(bodyA, pivotA = new Vec3(), bodyB, pivotB = new Vec3(), maxForce = 1e6) {
+    super(bodyA, bodyB);
+    this._kind = JOINT_POINT;
+    this.pivotA = pivotA.clone(); this.pivotB = pivotB.clone();
+    this._rows(3, maxForce);
+  }
+  _values(o) { setV(o, 4, this.pivotA); setV(o, 7, this.pivotB); }
+  _forces(f, g) { f[0] = g[0]; f[1] = g[1]; f[2] = g[2]; }
+}
+export class HingeConstraint extends PointToPointConstraint {
+  constructor(bodyA, bodyB, options = {}) {
+    const maxForce = typeof options.maxForce !== 'undefined' ? options.maxForce : 1e6;
+    super(bodyA, options.pivotA ? options.pivotA.clone() : new Vec3(), bodyB, options.pivotB ? options.pivotB.clone() : new Vec3(), maxForce);
+    this.collideConnected = options.collideConnected !== undefined ? !!options.collideConnected : true;
+    this._kind = JOINT_HINGE;
+    this.axisA = options.axisA ? options.axisA.clone() : new Vec3(1, 0, 0); this.axisA.normalize();
+    this.axisB = options.axisB ? options.axisB.clone() : new Vec3(1, 0, 0); this.axisB.normalize();
+    this._rows(2, maxForce);
+    for (let i = 3; i < 5; i++) this.equations[i]._row = i;
+    // the motor row: off at the start (cannon-es: enableMotor), its own force limit
+    this.motorEquation = new JointEquation(this, 5, maxForce); this.motorEquation._on = false; this.motorEquation.targetVelocity = 0;
+  }
+  enableMotor() { this.motorEquation.enabled = true; }
+  disableMotor() { this.motorEquation.enabled = false; }
+  setMotorSpeed(speed) { this.motorEquation.targetVelocity = speed; }
+  setMotorMaxForce(maxForce) { this.motorEquation.maxForce = maxForce; this.motorEquation.minForce = -maxForce; }
+  _values(o) {
+    super._values(o); setV(o, 10, this.axisA); setV(o, 13, this.axisB);
+    const m = this.motorEquation;
+    if (m.minForce !== -m.maxForce) unsupported('EQUATION', `hinge ${this.id}: motor minForce != -maxForce (one limit both ways in SoftStep)`);
+    o[24] = m.enabled ? 1 : 0; o[25] = m.targetVelocity; o[26] = m.maxForce;
+  }
+  _forces(f, g) { f[0] = g[0]; f[1] = g[1]; f[2] = g[2]; f[3] = g[3]; f[4] = g[4]; f[5] = g[6]; }
+}
+export class LockConstraint extends PointToPointConstraint {
+  constructor(bodyA, bodyB, options = {}) {
+    const maxForce = typeof options.maxForce !== 'undefined' ? options.maxForce : 1e6;
+    // the point: halfway between the two bodies now, in each body's frame; the rotation of B in A's frame now
+    const mid = bodyA.position.vadd(bodyB.position).scale(0.5);
+    super(bodyA, bodyA.pointToLocalFrame(mid), bodyB, bodyB.pointToLocalFrame(mid), maxForce);
+    this.collideConnected = options.collideConnected !== undefined ? !!options.collideConnected : true;
+    this._kind = JOINT_LOCK;
+    this._relative = bodyA.quaternion.conjugate().mult(bodyB.quaternion); this._relative.normalize();
+    this._rows(3, maxForce);
+    for (let i = 3; i < 6; i++) this.equations[i]._row = i;
+  }
+  _values(o) { super._values(o); const r = this._relative; o[16] = r.x; o[17] = r.y; o[18] = r.z; o[19] = r.w; }
+  _forces(f, g) { for (let i = 0; i < 6; i++) f[i] = g[i]; }
+}
+export class DistanceConstraint extends Constraint {
+  constructor(bodyA, bodyB, distance, maxForce = 1e6) {
+    super(bodyA, bodyB);
+    this._kind = JOINT_DISTANCE;
+    this.distance = typeof distance === 'undefined' ? bodyA.position.distanceTo(bodyB.position) : distance;
+    this._rows(1, maxForce);
+  }
+  _values(o) { o[20] = this.distance; }
+  _forces(f, g) { f[0] = g[0]; }
+}
+export const ConeTwistConstraint = stub('ConeTwistConstraint', 'CONE_TWIST_CONSTRAINT', 'is not in the engine physics (a cone and twist limit is a kind of joint SoftStep does not have; use HingeConstraint or PointToPointConstraint)');
+// Not a constraint: the page calls spring.applyForce() (usually on world postStep / preStep); it becomes the bodies'
+// forces of the next tick (engine ApplyForce). Hooke's law along the anchors plus damping of the speed along them.
+export class Spring {
+  constructor(bodyA, bodyB, options = {}) {
+    this.bodyA = bodyA; this.bodyB = bodyB;
+    this.restLength = typeof options.restLength === 'number' ? options.restLength : 1;
+    this.stiffness = options.stiffness || 100;
+    this.damping = options.damping || 1;
+    this.localAnchorA = new Vec3(); this.localAnchorB = new Vec3();
+    if (options.localAnchorA) this.localAnchorA.copy(options.localAnchorA);
+    if (options.localAnchorB) this.localAnchorB.copy(options.localAnchorB);
+    if (options.worldAnchorA) this.setWorldAnchorA(options.worldAnchorA);
+    if (options.worldAnchorB) this.setWorldAnchorB(options.worldAnchorB);
+  }
+  setWorldAnchorA(worldAnchorA) { this.bodyA.pointToLocalFrame(worldAnchorA, this.localAnchorA); }
+  setWorldAnchorB(worldAnchorB) { this.bodyB.pointToLocalFrame(worldAnchorB, this.localAnchorB); }
+  getWorldAnchorA(result) { this.bodyA.pointToWorldFrame(this.localAnchorA, result); }
+  getWorldAnchorB(result) { this.bodyB.pointToWorldFrame(this.localAnchorB, result); }
+  applyForce() {
+    const A = this.bodyA, B = this.bodyB;
+    const pa = A.pointToWorldFrame(this.localAnchorA), pb = B.pointToWorldFrame(this.localAnchorB);
+    const ra = pa.vsub(A.position), rb = pb.vsub(B.position);   // arms from the body positions (applyForce's relative points)
+    const d = pb.vsub(pa), len = d.length();
+    const n = len > 0 ? d.scale(1 / len) : new Vec3(0, 0, 0);
+    const va = A.getVelocityAtWorldPoint(pa, new Vec3()), vb = B.getVelocityAtWorldPoint(pb, new Vec3());
+    const speed = vb.vsub(va).dot(n);   // > 0: the anchors move apart
+    const f = n.scale(-this.stiffness * (len - this.restLength) - this.damping * speed);   // the force on B
+    B.applyForce(f, rb);
+    A.applyForce(f.negate(), ra);
+  }
+}
 export const RaycastVehicle = stub('RaycastVehicle', 'RAYCAST_VEHICLE', 'is not in the engine physics');
 export const RigidVehicle = stub('RigidVehicle', 'RIGID_VEHICLE', 'is not in the engine physics');
 export const WheelInfo = stub('WheelInfo', 'WHEEL_INFO', 'is not in the engine physics');
@@ -1097,8 +1247,63 @@ export class World extends EventTarget {
     this.contactMaterialTable.delete(a.id < b.id ? `${a.id},${b.id}` : `${b.id},${a.id}`);
   }
   collisionMatrixTick() {}
-  addConstraint() { unsupported('CONSTRAINT', 'world.addConstraint: SoftStep has no joints or constraints'); }
-  removeConstraint() {}
+  // J24d: a constraint becomes a SoftStep joint at the next step (_joints), once both bodies are in the world.
+  addConstraint(c) {
+    if (!(c instanceof Constraint)) unsupported('CONSTRAINT', 'world.addConstraint: not a PointToPoint, Hinge, Distance or Lock constraint');
+    if (this.constraints.includes(c)) return;
+    if (c._world && c._world !== this) throw new Error(`JS_PHYSICS_JOINT_WORLD: constraint ${c.id} is in another world`);
+    c._world = this; c._last[0] = NaN;
+    this.constraints.push(c);
+  }
+  removeConstraint(c) {
+    const i = this.constraints.indexOf(c);
+    if (i === -1) return;
+    this.constraints.splice(i, 1);
+    if (c._live && this._n) this._n.unjoint(c.id + 1);
+    c._live = false; c._world = null; c._last[0] = NaN;
+  }
+  // Before a tick: each constraint's values (pivots, axes, forces, motor, enabled) compared with what was sent; the changed
+  // ones are sent (a body added again in the engine lost its joints: _reAdd marks them). A constraint whose body is not
+  // in the world (removed, or not added yet) has no joint until it is.
+  _joints() {
+    const cs = this.constraints;
+    if (cs.length === 0) return;
+    const v = this._jointValues || (this._jointValues = new Float64Array(JOINT_VALUES));
+    for (let i = 0; i < cs.length; i++) {
+      const c = cs[i], A = c.bodyA, B = c.bodyB;
+      if (A.world !== this || B.world !== this || A._slot < 0 || B._slot < 0) {
+        if (c._live) { this._n.unjoint(c.id + 1); c._live = false; }
+        c._last[0] = NaN;
+        continue;
+      }
+      c._pack(v);
+      const last = c._last;
+      let same = true;
+      for (let k = 0; k < JOINT_VALUES; k++) if (v[k] !== last[k]) { same = false; break; }
+      if (same) continue;
+      if (c._live && (v[2] !== last[2] || v[3] !== last[3])) { this._n.unjoint(c.id + 1); c._live = false; }
+      const need = (this._commands + 1) * COMMAND_STRIDE + JOINT_VALUES;
+      if (this._buffers().io.length < need) this._n.reserve(need * 2);
+      const io = this._buffers().io, o = this._commands * COMMAND_STRIDE;   // after the commands of this tick
+      for (let k = 0; k < JOINT_VALUES; k++) io[o + k] = v[k];
+      this._n.joint(o);
+      last.set(v);
+      c._live = true;
+    }
+  }
+  _dropJoints(b) {
+    for (const c of this.constraints) if (c.bodyA === b || c.bodyB === b) { c._live = false; c._last[0] = NaN; }
+  }
+  // The force of each row of a constraint in the last tick (cannon-es equation.multiplier), in its equations' order.
+  _jointForce(c) {
+    const io = this._buffers().io, o = this._commands * COMMAND_STRIDE;
+    if (io.length < o + 7) { this._n.reserve((o + 7) * 2); }
+    const b = this._buffers().io;
+    this._n.jointForce(c.id + 1, o);
+    const g = [b[o], b[o + 1], b[o + 2], b[o + 3], b[o + 4], b[o + 5], b[o + 6]], f = [];
+    c._forces(f, g);
+    return f;
+  }
   rayTest(from, to, result) {
     if (result instanceof RaycastResult) this.raycastClosest(from, to, {skipBackfaces: true}, result);
     else this.raycastAll(from, to, {skipBackfaces: true}, result);
@@ -1127,6 +1332,7 @@ export class World extends EventTarget {
     const i = this.bodies.indexOf(body);
     if (i === -1) return;
     if (body._slot >= 0 && this._n) { this._n.remove(body._slot); this._slots[body._slot] = undefined; }
+    if (this.constraints.length) this._dropJoints(body);   // J24d: the engine drops the body's joints with it
     body._slot = -1; body._sent = null;
     body.world = null;
     this.bodies.splice(i, 1);
@@ -1325,6 +1531,7 @@ export class World extends EventTarget {
   _reAdd(b) {
     if (!this._n || b._slot < 0) return;
     this._n.remove(b._slot); this._slots[b._slot] = undefined; b._slot = -1;
+    if (this.constraints.length) this._dropJoints(b);   // J24d: sent again by _joints before the tick
     this._native(b);
   }
   _wake(b) { if (this._n && b._slot >= 0) this._command(5, b._slot); }
@@ -1424,6 +1631,7 @@ export class World extends EventTarget {
     this.dispatchEvent(World_preStep);
     for (const b of this.bodies) if (b.preStep) b.preStep.call(b);
     this._flush();
+    this._joints();
     const t1 = ms ? now() : 0;
     const events = this._n.tick(this._commands);
     const t2 = ms ? now() : 0;

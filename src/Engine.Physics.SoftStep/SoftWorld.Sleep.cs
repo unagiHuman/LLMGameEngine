@@ -401,6 +401,7 @@ public sealed partial class SoftWorld
                 if (ra < rb) islandParent[rb] = ra; else islandParent[ra] = rb;
             }
         }
+        if (jointTick) JointSleepEdges();   // J24d: joints join islands like contacts
         for (int i = 0; i < n; i++)
         {
             if (sleepReady[i] == 0) continue;

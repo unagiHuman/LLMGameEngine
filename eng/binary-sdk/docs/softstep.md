@@ -149,7 +149,18 @@ Every shape pairs with them; a body sliding over a flat or concave join of two t
 convex and outer edges push along the edge). `CopyTouchingPairs` gives one pair per mesh; a ray hits each mesh once
 (the nearest triangle; a height field from above only).
 
-Not supported: joints, capsules, dynamic meshes, CCD, controllers, several threads; through `SoftRigidSession` also cylinders, kinematic
+Joints (J24d): `new SoftJoint(id, kind, bodyA, bodyB)` with `SoftJointKind.Point` (`AnchorA` / `AnchorB` in the bodies'
+frames meet), `Hinge` (also `AxisA` / `AxisB` kept parallel; `MotorEnabled`, `MotorSpeed` = (ωA − ωB)·axis, `MotorMaxForce`),
+`Distance` (the centres of mass stay `Distance` apart) and `Lock` (also B's rotation = A's × `Relative`); `MaxForce`
+(per row, default 1e6), `CollideConnected` (default true), `Enabled`. `world.AddJoint` / `SetJoint` / `RemoveJoint`,
+`GetJointForce(id)` (the rows' forces in the last tick). Joints are soft rows solved inside the substeps on one worker
+in id order (the result does not depend on the worker count), join the bodies' islands, and go with a removed body.
+At most 65,536 joints per world (4,096 awake joints take about 5–8 ms per tick on one worker). Stops: `SOFT_JOINT_ID`,
+`SOFT_JOINT_DUPLICATE`, `SOFT_JOINT_UNKNOWN`, `SOFT_JOINT_KIND`, `SOFT_JOINT_BODY`, `SOFT_JOINT_RANGE`, `SOFT_JOINT_CHANGE`,
+`SOFT_JOINT_COUNT`. A world with joints saves as `PHYSOFT5` (a joint table with the warm-start impulses after the
+`PHYSOFT4` layout); other worlds keep their bytes. No cone-twist joints, angle or distance limits, or springs.
+
+Not supported: cone-twist joints and joint limits, capsules, dynamic meshes, CCD, controllers, several threads; through `SoftRigidSession` also cylinders, kinematic
 bodies, triggers and collision filters. A shape other than box or sphere stops with `SOFT_SOLVER_UNSUPPORTED_SHAPE`; through
 `SoftRigidSession` each stops with its own `SOFT_SOLVER_UNSUPPORTED_<feature>` code (below).
 

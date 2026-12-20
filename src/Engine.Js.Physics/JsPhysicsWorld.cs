@@ -334,10 +334,12 @@ internal sealed class JsPhysicsWorld
                         // a static body moved: SoftStep's static bodies never move, so it is added again at the new pose
                         // (sleeping islands it reaches wake, as for any static change).
                         var d = definitions[slot];
+                        var kept = JointsOf(id);   // J24d: SoftStep drops a removed body's joints; they come back with it
                         world.RemoveBody(id);
                         SoftVector3 p = V(a, o + 2); SoftQuaternion q = Q(a, o + 5);
                         if (slotOffset[slot] != 0) p = p + Offset(slot, q.Normalize());
                         world.AddBody(d, new SoftBodyState(p, q));
+                        foreach (var j in kept) world.AddJoint(j);
                         int di = Array.IndexOf(denseSlot, slot, 0, denseCount);
                         Array.Copy(denseSlot, di + 1, denseSlot, di, denseCount - di - 1);
                         denseSlot[denseCount - 1] = slot;
@@ -354,6 +356,55 @@ internal sealed class JsPhysicsWorld
                 default: throw new InvalidOperationException("JS_PHYSICS_COMMAND: op " + op);
             }
         }
+    }
+
+    private List<SoftJoint> JointsOf(uint id)
+    {
+        var list = new List<SoftJoint>();
+        foreach (var j in world.Joints) if (j.BodyA == id || j.BodyB == id) list.Add(j);
+        return list;
+    }
+
+    /// <summary>
+    /// J24d: adds a joint, or changes the joint with that id, from io at <paramref name="o"/>: [0] id, [1] kind (1 point, 2 hinge,
+    /// 3 distance, 4 lock), [2] slot A, [3] slot B, [4..6] pivot A and [7..9] pivot B in the bodies' page frames, [10..12] axis A,
+    /// [13..15] axis B, [16..19] the lock's rotation of B in A's frame, [20] distance, [21] max force, [22] collide connected,
+    /// [23] enabled, [24] motor enabled, [25] motor speed, [26] motor max force.
+    /// </summary>
+    public void Joint(int o)
+    {
+        var a = io;
+        int sa = (int)a[o + 2], sb = (int)a[o + 3];
+        foreach (int s in new[] { sa, sb })
+            if ((uint)s >= (uint)capacity || slotKind[s] is not (1 or 2 or 4))
+                throw new InvalidOperationException("JS_PHYSICS_JOINT_BODY: a joint's bodies must be bodies of the world with a box, sphere, cylinder or convex shape (a plane or mesh body cannot have one)");
+        var j = new SoftJoint((uint)a[o], (SoftJointKind)(int)a[o + 1], (uint)sa + 1, (uint)sb + 1)
+        {
+            AnchorA = V(a, o + 4) - Com(sa), AnchorB = V(a, o + 7) - Com(sb),
+            AxisA = V(a, o + 10), AxisB = V(a, o + 13), Relative = Q(a, o + 16),
+            Distance = (float)a[o + 20], MaxForce = (float)a[o + 21],
+            CollideConnected = a[o + 22] != 0, Enabled = a[o + 23] != 0,
+            MotorEnabled = a[o + 24] != 0, MotorSpeed = (float)a[o + 25], MotorMaxForce = (float)a[o + 26],
+        };
+        if (world.ContainsJoint(j.Id)) world.SetJoint(j); else world.AddJoint(j);
+    }
+
+    // A convex body's centre of mass in its page frame (SoftStep's body frame starts there).
+    private SoftVector3 Com(int slot) => slotOffset[slot] != 0 ? new(slotCom[3 * slot], slotCom[3 * slot + 1], slotCom[3 * slot + 2]) : default;
+
+    /// <summary>J24d: removes a joint (nothing when SoftStep already dropped it with one of its bodies).</summary>
+    public void Unjoint(uint id)
+    {
+        if (world.ContainsJoint(id)) world.RemoveJoint(id);
+    }
+
+    /// <summary>J24d: a joint's row forces of the last tick into io at <paramref name="o"/> (linear x y z, angular x y z,
+    /// motor; zeros when SoftStep has no such joint).</summary>
+    public void JointForce(uint id, int o)
+    {
+        var f = world.ContainsJoint(id) ? world.GetJointForce(id) : default;
+        io[o] = f.Linear.X; io[o + 1] = f.Linear.Y; io[o + 2] = f.Linear.Z;
+        io[o + 3] = f.Angular.X; io[o + 4] = f.Angular.Y; io[o + 5] = f.Angular.Z; io[o + 6] = f.Motor;
     }
 
     private void Refresh(int slot)
