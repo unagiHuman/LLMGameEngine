@@ -54,7 +54,9 @@ internal sealed class Scene
     internal static Scene Create(string name)
     {
         var none = new SoftMaterial(0f, 0f);
-        var fric = new SoftMaterial(Environment.GetEnvironmentVariable("SOFT_X_FRICTION") is { } xf ? float.Parse(xf, System.Globalization.CultureInfo.InvariantCulture) : 0.6f, 0f);
+        // J24c: SOFT_X_ROLL sets the rolling resistance of the friction material (probe only; the baselines use 0).
+        float roll = Environment.GetEnvironmentVariable("SOFT_X_ROLL") is { } xro ? float.Parse(xro, System.Globalization.CultureInfo.InvariantCulture) : 0f;
+        var fric = new SoftMaterial(Environment.GetEnvironmentVariable("SOFT_X_FRICTION") is { } xf ? float.Parse(xf, System.Globalization.CultureInfo.InvariantCulture) : 0.6f, 0f, roll);
         var bounce = new SoftMaterial(0.6f, 0.5f);
         return name switch
         {

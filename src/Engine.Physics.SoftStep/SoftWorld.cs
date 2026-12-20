@@ -28,6 +28,8 @@ public sealed partial class SoftWorld
     private int[] lookupIndex = new int[16];
     // Broad-phase order: dense indices sorted by (fat min x, id). A function of the state.
     private int[] order = new int[16];
+    // J24c: the fat boxes in that order (filled after the sort each tick), so the sweep reads them one after another.
+    private SweepBox[] sweepBoxes = new SweepBox[16];
 
     // Per-tick scratch.
     private readonly SoftBodyScratch scratch = new();
@@ -134,14 +136,20 @@ public sealed partial class SoftWorld
     private void ValidateBodyValues(SoftBodyDefinition definition, SoftBodyState state)
     {
         uint id = definition.Id;
-        if (definition.Shape is not (SoftShapeKind.Box or SoftShapeKind.Sphere or SoftShapeKind.Cylinder))
-            throw new SoftPhysicsException("SOFT_SOLVER_UNSUPPORTED_SHAPE", $"body {id}: shape {(int)definition.Shape} is not supported by SoftStep (box, sphere, cylinder).");
+        if (definition.Shape is not (SoftShapeKind.Box or SoftShapeKind.Sphere or SoftShapeKind.Cylinder or SoftShapeKind.Convex))
+            throw new SoftPhysicsException("SOFT_SOLVER_UNSUPPORTED_SHAPE", $"body {id}: shape {(int)definition.Shape} is not supported by SoftStep (box, sphere, cylinder, convex).");
+        if ((definition.Shape == SoftShapeKind.Convex) != (definition.Convex is not null))
+            throw new SoftPhysicsException("SOFT_SHAPE_RANGE", $"body {id}: a convex body has a SoftConvexShape (Convex), other shapes none.");
         SoftVector3 h = definition.HalfExtents;
         if (!h.IsFinite() || !SoftMath.IsFinite(definition.Mass) || !state.Position.IsFinite() || !state.Rotation.IsFinite()
             || !state.LinearVelocity.IsFinite() || !state.AngularVelocity.IsFinite())
             throw new SoftPhysicsException("SOFT_INPUT_NOT_FINITE", $"body {id}: every value must be finite.");
         bool sphere = definition.Shape == SoftShapeKind.Sphere;
-        if (definition.Shape == SoftShapeKind.Cylinder)
+        if (definition.Shape == SoftShapeKind.Convex)
+        {
+            if (definition.Segments != 0) throw new SoftPhysicsException("SOFT_SHAPE_RANGE", $"body {id}: Segments is only for cylinders.");
+        }
+        else if (definition.Shape == SoftShapeKind.Cylinder)
         {
             if (!(h.X >= 0.005f && h.Y >= 0.005f && h.Z >= 0.005f && h.X <= 100f && h.Y <= 100f && h.Z <= 100f))
                 throw new SoftPhysicsException("SOFT_SHAPE_RANGE", $"body {id}: cylinder radii and half height must be 0.005..100 m (HalfExtents = top radius, half height, bottom radius).");
@@ -185,6 +193,8 @@ public sealed partial class SoftWorld
         b.Material[i] = definition.MaterialClass;
         b.Group[i] = definition.FilterGroup; b.Mask[i] = definition.FilterMask; b.Sensor[i] = definition.IsSensor ? (byte)1 : (byte)0;
         b.Segments[i] = definition.Segments;
+        b.Convex[i] = definition.Convex;
+        if (definition.Convex is not null) h = definition.Convex.HalfExtents;
         var f = b.F;
         f[SoftBodyColumns.HalfX][i] = h.X; f[SoftBodyColumns.HalfY][i] = h.Y; f[SoftBodyColumns.HalfZ][i] = h.Z;
         bool solid = definition.IsStatic || definition.IsKinematic;
@@ -197,6 +207,12 @@ public sealed partial class SoftWorld
         {
             float k = 0.4f * mass * h.X * h.X;
             inertia = new(1f / k, 1f / k, 1f / k);
+        }
+        else if (definition.Convex is not null)
+        {
+            // J24c: the full tensor of the shape (WorldInverseInertia); the columns hold volume / mass, the inverse density.
+            float s = definition.Convex.Volume / mass;
+            inertia = new(s, s, s);
         }
         else if (definition.Shape == SoftShapeKind.Cylinder)
         {
@@ -427,9 +443,9 @@ public sealed partial class SoftWorld
         s.Append(",\"workers\":").Append((Scheduler?.WorkerCount ?? 1).ToString(c)).Append(",\"maxColors\":").Append(MaxColors.ToString(c));
         s.Append(",\"sleep\":{\"enabled\":").Append(settings.SleepEnabled ? "true" : "false").Append(",\"speed\":").Append(settings.SleepSpeed.ToString("R", c))
             .Append(",\"time\":").Append(settings.SleepTime.ToString("R", c)).Append(",\"awake\":").Append(CountAwakeDynamic(bodies).ToString(c)).Append('}');
-        s.Append(",\"shapes\":[\"box\",\"sphere\",\"cylinder\",\"static plane\",\"static box\"]");
-        s.Append(",\"unsupported\":[\"capsule\",\"convex hull (other than a cylinder)\",\"mesh\",\"joints\",\"CCD\",\"controller\",\"ragdoll\"]");
-        s.Append(",\"codes\":[\"SOFT_INPUT_NOT_FINITE\",\"SOFT_BODY_ID_ZERO\",\"SOFT_BODY_DUPLICATE\",\"SOFT_BODY_UNKNOWN\",\"SOFT_BODY_STATIC\",\"SOFT_SOLVER_UNSUPPORTED_SHAPE\",\"SOFT_SHAPE_RANGE\",\"SOFT_MASS_RANGE\",\"SOFT_MATERIAL_RANGE\",\"SOFT_ROTATION_NOT_UNIT\",\"SOFT_POSITION_RANGE\",\"SOFT_VELOCITY_RANGE\",\"SOFT_STATIC_VELOCITY\",\"SOFT_PLANE_NORMAL_NOT_UNIT\",\"SOFT_SETTINGS_RANGE\",\"SOFT_INTERNAL_NONFINITE\",\"SOFT_SAVE_MAGIC\",\"SOFT_SAVE_OLD_SOLVER\",\"SOFT_SAVE_CONTRACT\",\"SOFT_SAVE_TRUNCATED\",\"SOFT_SAVE_INVALID\"]}");
+        s.Append(",\"shapes\":[\"box\",\"sphere\",\"cylinder\",\"convex polyhedron\",\"static plane\",\"static box\"]");
+        s.Append(",\"unsupported\":[\"capsule\",\"concave mesh\",\"mesh\",\"joints\",\"CCD\",\"controller\",\"ragdoll\"]");
+        s.Append(",\"codes\":[\"SOFT_INPUT_NOT_FINITE\",\"SOFT_BODY_ID_ZERO\",\"SOFT_BODY_DUPLICATE\",\"SOFT_BODY_UNKNOWN\",\"SOFT_BODY_STATIC\",\"SOFT_SOLVER_UNSUPPORTED_SHAPE\",\"SOFT_SHAPE_RANGE\",\"SOFT_MASS_RANGE\",\"SOFT_MATERIAL_RANGE\",\"SOFT_ROTATION_NOT_UNIT\",\"SOFT_POSITION_RANGE\",\"SOFT_VELOCITY_RANGE\",\"SOFT_STATIC_VELOCITY\",\"SOFT_PLANE_NORMAL_NOT_UNIT\",\"SOFT_SETTINGS_RANGE\",\"SOFT_INTERNAL_NONFINITE\",\"SOFT_SAVE_MAGIC\",\"SOFT_SAVE_OLD_SOLVER\",\"SOFT_SAVE_CONTRACT\",\"SOFT_SAVE_TRUNCATED\",\"SOFT_SAVE_INVALID\",\"SOFT_CONVEX_VERTEX_COUNT\",\"SOFT_CONVEX_FACE_COUNT\",\"SOFT_CONVEX_FACE\",\"SOFT_CONVEX_NOT_CLOSED\",\"SOFT_CONVEX_DEGENERATE\",\"SOFT_CONVEX_WINDING\",\"SOFT_CONVEX_NOT_PLANAR\",\"SOFT_CONVEX_NOT_CONVEX\"]}");
         return s.ToString();
     }
 
@@ -465,7 +481,8 @@ public sealed partial class SoftWorld
         new(b.F[SoftBodyColumns.Qx][i], b.F[SoftBodyColumns.Qy][i], b.F[SoftBodyColumns.Qz][i], b.F[SoftBodyColumns.Qw][i]);
 
     private static SoftMatrix3 WorldInverseInertia(SoftBodyColumns b, int i, SoftMatrix3 r) =>
-        SoftMatrix3.RotateDiagonal(r, new(b.F[SoftBodyColumns.InvIx][i], b.F[SoftBodyColumns.InvIy][i], b.F[SoftBodyColumns.InvIz][i]));
+        b.Convex[i] is { } c ? SoftConvexShape.Rotate(r, c.InvUnitInertia, b.F[SoftBodyColumns.InvIx][i])
+        : SoftMatrix3.RotateDiagonal(r, new(b.F[SoftBodyColumns.InvIx][i], b.F[SoftBodyColumns.InvIy][i], b.F[SoftBodyColumns.InvIz][i]));
 
     private static void TightBox(SoftBodyColumns b, int i, SoftMatrix3 r, out SoftVector3 lo, out SoftVector3 hi)
     {

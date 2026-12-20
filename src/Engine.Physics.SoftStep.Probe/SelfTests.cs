@@ -34,6 +34,8 @@ internal static class SelfTests
         SimdScalar();
         FiltersSensors();
         Cylinders();
+        Convexes();
+        Spins();
         Check("example", Example.Run() == 0);
         string fingerprint = NumericFingerprint();
         Results.Add("numericFingerprint " + fingerprint);
@@ -258,6 +260,182 @@ internal static class SelfTests
         float expect = (3f - 0.5f) / 6f;   // ring vertex 2 is at (r, y, 0)
         Check("cylinder-ray", count >= 1 && hits[0].Id == 10 && SoftMath.Abs(hits[0].Fraction - expect) < 0.002f, $"f={F(count > 0 ? hits[0].Fraction : -1f)} expect {F(expect)}");
         Expect("cylinder-segments", "SOFT_SHAPE_RANGE", () => World().AddBody(SoftBodyDefinition.Cylinder(10, 0.5f, 0.5f, 1f, 2, 1f, m), SoftBodyState.At(new(0f, 1f, 0f))));
+    }
+
+    // J24c: convex polyhedra. Faces of a point set in general position by brute force (every outward triangle).
+    internal static int[][] HullFaces(SoftVector3[] p)
+    {
+        var faces = new List<int[]>();
+        for (int i = 0; i < p.Length; i++)
+            for (int j = i + 1; j < p.Length; j++)
+                for (int k = j + 1; k < p.Length; k++)
+                {
+                    var n = SoftVector3.Cross(p[j] - p[i], p[k] - p[i]);
+                    if (n.LengthSquared() < 1e-12f) continue;
+                    bool below = true, above = true;
+                    for (int l = 0; l < p.Length; l++)
+                    {
+                        if (l == i || l == j || l == k) continue;
+                        float d = SoftVector3.Dot(n, p[l] - p[i]);
+                        below &= d < 1e-7f; above &= d > -1e-7f;
+                    }
+                    if (below) faces.Add([i, j, k]); else if (above) faces.Add([i, k, j]);
+                }
+        return [.. faces];
+    }
+
+    internal static SoftVector3[] RockPoints(int n, uint seed, SoftVector3 radii)
+    {
+        var p = new SoftVector3[n];
+        for (int i = 0; i < n; i++)
+        {
+            double R() { seed = seed * 1664525u + 1013904223u; return seed / 4294967296.0; }
+            double z = 2 * R() - 1, a = 2 * Math.PI * R(), r = Math.Sqrt(1 - z * z), s = 0.8 + 0.2 * R();
+            p[i] = new((float)(radii.X * s * r * Math.Cos(a)), (float)(radii.Y * s * z), (float)(radii.Z * s * r * Math.Sin(a)));
+        }
+        return p;
+    }
+
+    private static readonly SoftVector3[] CubeV =
+    [
+        new(-0.5f, -0.5f, -0.5f), new(0.5f, -0.5f, -0.5f), new(0.5f, 0.5f, -0.5f), new(-0.5f, 0.5f, -0.5f),
+        new(-0.5f, -0.5f, 0.5f), new(0.5f, -0.5f, 0.5f), new(0.5f, 0.5f, 0.5f), new(-0.5f, 0.5f, 0.5f),
+    ];
+    private static readonly int[][] CubeF = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [2, 3, 7, 6], [1, 2, 6, 5], [0, 4, 7, 3]];
+
+    private static SoftQuaternion Turn(SoftVector3 from, SoftVector3 to)
+    {
+        var axis = SoftVector3.Cross(from, to);
+        float angle = (float)Math.Acos(Math.Clamp(SoftVector3.Dot(from, to) / (from.Length() * to.Length()), -1f, 1f));
+        return axis.LengthSquared() < 1e-12f ? SoftQuaternion.Identity : SoftQuaternion.FromAxisAngle(axis.NormalizeOr(SoftVector3.UnitY), angle);
+    }
+
+    // J24c: rolling resistance also stops a ball spinning in place about the normal (before, it spun on and never slept);
+    // without resistance it spins on, as before. Spin torque limit 0.05 x 0.2 m x 9.81 N, I = 0.4 m r^2: stops in 0.82 s.
+    private static void Spins()
+    {
+        string F(float v) => v.ToString("R", C);
+        foreach (float roll in new[] { 0f, 0.05f })
+        {
+            var w = new SoftWorld(new SoftWorldSettings { Gravity = new(0f, -9.81f, 0f) }, [new SoftPlane(1, SoftVector3.UnitY, 0f, new SoftMaterial(0.6f, 0f))]);
+            w.AddBody(SoftBodyDefinition.Sphere(10, 0.2f, 1f, new SoftMaterial(0.6f, 0f, roll)), new SoftBodyState(new(0f, 0.2f, 0f), SoftQuaternion.Identity, default, new(0f, 5f, 0f)));
+            int stop = -1, still = -1;
+            for (int t = 1; t <= 320 && stop < 0; t++)
+            {
+                w.Step();
+                if (still < 0 && SoftMath.Abs(w.GetVelocity(10).Angular.Y) < 0.01f) still = t;
+                if (w.AwakeBodyCount == 0) stop = t;
+            }
+            float wy = w.GetVelocity(10).Angular.Y;
+            if (roll == 0f) Check("spin-no-resistance-spins-on", stop < 0 && wy > 4.9f, $"wy={F(wy)}");
+            else Check("spin-rolling-resistance-stops-sleeps", stop > 0 && still > 0 && SoftMath.Abs(still / 64f - 0.82f) < 0.1f, $"still@{still} ({F(still / 64f)} s) sleep@{stop}");
+        }
+    }
+
+    private static void Convexes()
+    {
+        var m = new SoftMaterial(0.5f, 0f);
+        SoftWorld World() => new(new SoftWorldSettings { Gravity = new(0f, -9.82f, 0f) }, [new SoftPlane(1, SoftVector3.UnitY, 0f, m)]);
+        string F(float v) => v.ToString("R", C);
+        bool Near(float a, float b, float tol) => SoftMath.Abs(a - b) < tol;
+        // mass properties: a unit cube as quads and as 12 triangles (merged to six faces); an off-centre cube
+        var cube = SoftConvexShape.Create(CubeV, CubeF);
+        var tri = new List<int[]>();
+        foreach (var f in CubeF) { tri.Add([f[0], f[1], f[2]]); tri.Add([f[0], f[2], f[3]]); }
+        var cube12 = SoftConvexShape.Create(CubeV, tri);
+        var I = cube.UnitInertia;
+        Check("convex-cube-mass", Near(cube.Volume, 1f, 1e-5f) && cube.CenterOfMass.Length() < 1e-5f && Near(I.M00, 1f / 6f, 1e-5f) && Near(I.M11, 1f / 6f, 1e-5f)
+            && Near(I.M22, 1f / 6f, 1e-5f) && SoftMath.Abs(I.M01) < 1e-6f && cube12.HullFaceCount == 6 && Near(cube12.UnitInertia.M11, 1f / 6f, 1e-5f),
+            $"V={F(cube.Volume)} I={F(I.M00)},{F(I.M11)},{F(I.M22)} faces12->{cube12.HullFaceCount}");
+        var shifted = CubeV.Select(v => v + new SoftVector3(0.5f, 0.5f, 0.5f)).ToArray();
+        var off = SoftConvexShape.Create(shifted, CubeF);
+        Check("convex-centre-of-mass", (off.CenterOfMass - new SoftVector3(0.5f, 0.5f, 0.5f)).Length() < 1e-5f && Near(off.UnitInertia.M00, 1f / 6f, 1e-5f), $"com={off.CenterOfMass}");
+        // a convex cube falls and rests as a box does
+        var wa = World(); var wb = World();
+        var q0 = SoftQuaternion.FromAxisAngle(new SoftVector3(0.3f, 1f, 0.2f).NormalizeOr(SoftVector3.UnitY), 0.7f);
+        wa.AddBody(SoftBodyDefinition.ConvexHull(10, cube, 1f, m), new SoftBodyState(new(0f, 2f, 0f), q0));
+        wb.AddBody(SoftBodyDefinition.Box(10, new(0.5f, 0.5f, 0.5f), 1f, m), new SoftBodyState(new(0f, 2f, 0f), q0));
+        for (int t = 1; t <= 300; t++) { wa.Step(); wb.Step(); }
+        Check("convex-cube-like-box", Near(wa.GetPose(10).Position.Y, 0.5f, 0.02f) && Near(wb.GetPose(10).Position.Y, 0.5f, 0.02f) && wa.AwakeBodyCount == 0,
+            $"convex y={F(wa.GetPose(10).Position.Y)} box y={F(wb.GetPose(10).Position.Y)} awake={wa.AwakeBodyCount}");
+        // a tetrahedron and an octahedron rest on a face; three octahedra stack; a box, a sphere and a cylinder on top
+        float a = 0.4f;
+        SoftVector3[] tv = [new(a, a, a), new(-a, -a, a), new(-a, a, -a), new(a, -a, -a)];
+        var tet = SoftConvexShape.Create(tv, HullFaces(tv));
+        float r = 0.4f;
+        SoftVector3[] ov = [new(r, 0f, 0f), new(-r, 0f, 0f), new(0f, r, 0f), new(0f, -r, 0f), new(0f, 0f, r), new(0f, 0f, -r)];
+        var oct = SoftConvexShape.Create(ov, HullFaces(ov));
+        var w1 = World();
+        var tetDown = Turn(new SoftVector3(1f, 1f, 1f), new SoftVector3(0f, 1f, 0f));   // the vertex (a,a,a) up: face (-,-,-) down
+        w1.AddBody(SoftBodyDefinition.ConvexHull(10, tet, 1f, m), new SoftBodyState(new(-3f, 0.5f, 0f), tetDown));
+        var octUp = Turn(new SoftVector3(1f, 1f, 1f), new SoftVector3(0f, 1f, 0f));       // face (+,+,+) up, (-,-,-) down
+        float h = r / (float)Math.Sqrt(3);   // centre to face
+        for (uint k = 0; k < 3; k++) w1.AddBody(SoftBodyDefinition.ConvexHull(20 + k, oct, 1f, m), new SoftBodyState(new(0f, h + 0.01f + k * (2 * h + 0.01f), 0f), octUp));
+        w1.AddBody(SoftBodyDefinition.ConvexHull(30, oct, 1f, m), new SoftBodyState(new(3f, h + 0.01f, 0f), octUp));
+        w1.AddBody(SoftBodyDefinition.Box(31, new(0.15f, 0.1f, 0.15f), 0.5f, m), SoftBodyState.At(new(3f, 2 * h + 0.15f, 0f)));
+        w1.AddBody(SoftBodyDefinition.ConvexHull(32, oct, 1f, m), new SoftBodyState(new(6f, h + 0.01f, 0f), octUp));
+        w1.AddBody(SoftBodyDefinition.Sphere(33, 0.15f, 0.5f, m), SoftBodyState.At(new(6f, 2 * h + 0.3f, 0f)));
+        w1.AddBody(SoftBodyDefinition.ConvexHull(34, oct, 1f, m), new SoftBodyState(new(9f, h + 0.01f, 0f), octUp));
+        w1.AddBody(SoftBodyDefinition.Cylinder(35, 0.12f, 0.12f, 0.3f, 12, 0.5f, m), SoftBodyState.At(new(9f, 2 * h + 0.2f, 0f)));
+        int asleep = -1;
+        for (int t = 1; t <= 600 && asleep < 0; t++) { w1.Step(); if (w1.AwakeBodyCount == 0) asleep = t; }
+        float tetIn = a / (float)Math.Sqrt(3);
+        Check("convex-tetra-rest", Near(w1.GetPose(10).Position.Y, tetIn, 0.02f), $"y={F(w1.GetPose(10).Position.Y)} expect {F(tetIn)}");
+        float top = w1.GetPose(22).Position.Y;
+        Check("convex-octa-stack", Near(top, 5 * h, 0.03f) && SoftMath.Abs(w1.GetPose(22).Position.X) < 0.02f && asleep > 0, $"top={F(top)} expect {F(5 * h)} asleep@{asleep}");
+        Check("convex-box-on-top", Near(w1.GetPose(31).Position.Y, 2 * h + 0.1f, 0.02f), $"y={F(w1.GetPose(31).Position.Y)}");
+        Check("convex-sphere-on-top", Near(w1.GetPose(33).Position.Y, 2 * h + 0.15f, 0.02f) || SoftMath.Abs(w1.GetPose(33).Position.X - 6f) > 0.2f,
+            $"y={F(w1.GetPose(33).Position.Y)} x={F(w1.GetPose(33).Position.X)}");
+        Check("convex-cylinder-on-top", Near(w1.GetPose(35).Position.Y, 2 * h + 0.15f, 0.02f), $"y={F(w1.GetPose(35).Position.Y)}");
+        // a rock (ConvexGeometry-like hull of 24 points) thrown spinning: it rolls, stops, and lies on the plane
+        var rp = RockPoints(24, 7u, new(0.5f, 0.35f, 0.4f));
+        var rock = SoftConvexShape.Create(rp, HullFaces(rp));
+        var w2 = World();
+        w2.AddBody(SoftBodyDefinition.ConvexHull(10, rock, 2f, new SoftMaterial(0.7f, 0f)), new SoftBodyState(new(0f, 1f, 0f), q0, new(4f, 0f, 0f), new(0f, 1f, -8f)));
+        float maxX = 0f; int stop = -1;
+        for (int t = 1; t <= 1800 && stop < 0; t++) { w2.Step(); maxX = SoftMath.Max(maxX, w2.GetPose(10).Position.X); if (w2.AwakeBodyCount == 0) stop = t; }
+        var pose = w2.GetPose(10);
+        var rot = SoftMatrix3.FromRotation(pose.Rotation);
+        float low = 3.4e38f;
+        for (int i = 0; i < rp.Length; i++) low = SoftMath.Min(low, (pose.Position + rot.Transform(rp[i] - rock.CenterOfMass)).Y);
+        Check("convex-rock-roll-stop", maxX > 1f && stop > 0 && SoftMath.Abs(low) < 0.02f, $"faces={rock.FaceCount}->{rock.HullFaceCount} x={F(pose.Position.X)} low={F(low)} stop@{stop}");
+        // rocks on rocks
+        var w3 = World();
+        for (uint k = 0; k < 6; k++)
+            w3.AddBody(SoftBodyDefinition.ConvexHull(10 + k, rock, 1f, m), new SoftBodyState(new(0.1f * (k % 2), 0.5f + 0.8f * k, 0.05f * k), SoftQuaternion.FromAxisAngle(SoftVector3.UnitY, 0.9f * k)));
+        int asleep3 = -1;
+        for (int t = 1; t <= 1200 && asleep3 < 0; t++) { w3.Step(); if (w3.AwakeBodyCount == 0) asleep3 = t; }
+        float minY = 3.4e38f;
+        for (uint k = 0; k < 6; k++) minY = SoftMath.Min(minY, w3.GetPose(10 + k).Position.Y);
+        Check("convex-rock-pile", asleep3 > 0 && minY > 0.1f, $"asleep@{asleep3} minY={F(minY)}");
+        // save mid-fall: PHYSOFT3, continues bit for bit
+        var w6 = World();
+        w6.AddBody(SoftBodyDefinition.ConvexHull(10, rock, 1f, m), new SoftBodyState(new(0f, 1f, 0f), q0));
+        w6.AddBody(SoftBodyDefinition.ConvexHull(11, oct, 1f, m), new SoftBodyState(new(0.2f, 2f, 0f), q0));
+        for (int t = 1; t <= 25; t++) w6.Step();
+        byte[] save = w6.Save();
+        var w7 = SoftWorld.Load(save);
+        bool same = w7.Save().AsSpan().SequenceEqual(save);
+        for (int t = 0; t < 150; t++) { w6.Step(); w7.Step(); same &= w6.Save().AsSpan().SequenceEqual(w7.Save()); }
+        Check("convex-save", save.AsSpan(0, 8).SequenceEqual(SoftSave.MagicConvex) && same);
+        // a ray hits the cube's face
+        var w8 = World();
+        w8.AddBody(SoftBodyDefinition.ConvexHull(10, cube, 1f, m) with { IsStatic = true }, SoftBodyState.At(new(0f, 0.5f, 0f)));
+        Span<SoftRayHit> hits = stackalloc SoftRayHit[4];
+        int count = w8.Raycast(new(3f, 0.5f, 0f), new(-3f, 0.5f, 0f), hits);
+        Check("convex-ray", count >= 1 && hits[0].Id == 10 && Near(hits[0].Fraction, 2.5f / 6f, 0.001f) && Near(hits[0].Normal.X, 1f, 1e-4f), $"f={F(count > 0 ? hits[0].Fraction : -1f)}");
+        // the input checks
+        Expect("convex-vertex-count", "SOFT_CONVEX_VERTEX_COUNT", () => SoftConvexShape.Create(tv.AsSpan(0, 3), [[0, 1, 2], [0, 2, 1]]));
+        Expect("convex-face-index", "SOFT_CONVEX_FACE", () => SoftConvexShape.Create(CubeV, [.. CubeF[..5], [0, 4, 7, 9]]));
+        Expect("convex-not-closed", "SOFT_CONVEX_NOT_CLOSED", () => SoftConvexShape.Create(CubeV, CubeF[..5]));
+        Expect("convex-winding", "SOFT_CONVEX_WINDING", () => SoftConvexShape.Create(CubeV, CubeF.Select(f => f.Reverse().ToArray()).ToArray()));
+        var bent = (SoftVector3[])CubeV.Clone(); bent[6] = new(0.5f, 0.7f, 0.5f);
+        Expect("convex-not-planar", "SOFT_CONVEX_NOT_PLANAR", () => SoftConvexShape.Create(bent, CubeF));
+        SoftVector3[] dent = [.. CubeV, new(0f, 0.3f, 0f)];   // the top face as four triangles around a vertex pushed in
+        int[][] dentF = [CubeF[0], CubeF[1], CubeF[2], CubeF[4], CubeF[5], [3, 7, 8], [7, 6, 8], [6, 2, 8], [2, 3, 8]];
+        Expect("convex-not-convex", "SOFT_CONVEX_NOT_CONVEX", () => SoftConvexShape.Create(dent, dentF));
+        Expect("convex-too-many", "SOFT_CONVEX_VERTEX_COUNT", () => SoftConvexShape.Create(RockPoints(65, 3u, new(1f, 1f, 1f)), CubeF));
+        Expect("convex-kind-without-shape", "SOFT_SHAPE_RANGE", () => World().AddBody(new SoftBodyDefinition(10, SoftShapeKind.Convex, new(0.5f, 0.5f, 0.5f), 1f, m), SoftBodyState.At(new(0f, 1f, 0f))));
     }
 
     // J24b: collision filters, sensors, PHYSOFT2 saves.

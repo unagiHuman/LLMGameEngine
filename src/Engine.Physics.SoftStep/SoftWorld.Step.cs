@@ -340,6 +340,7 @@ public sealed partial class SoftWorld
                 Rotation = r,
                 Extent = new(hx, hy, hz),
                 Segments = b.Segments[i],
+                Convex = b.Convex[i],
             };
         }
     }
@@ -425,6 +426,23 @@ public sealed partial class SoftWorld
             }
             order[j + 1] = item;
         }
+        if (sweepBoxes.Length < n) Array.Resize(ref sweepBoxes, Math2.Max(n, sweepBoxes.Length * 2));
+        float[] maxX = b.F[SoftBodyColumns.FatMaxX], minY = b.F[SoftBodyColumns.FatMinY], maxY = b.F[SoftBodyColumns.FatMaxY];
+        float[] minZ = b.F[SoftBodyColumns.FatMinZ], maxZ = b.F[SoftBodyColumns.FatMaxZ];
+        byte[] frozen = scratch.Frozen;
+        for (int k = 0; k < n; k++)
+        {
+            int i = order[k];
+            sweepBoxes[k] = new SweepBox(minX[i], maxX[i], minY[i], maxY[i], minZ[i], maxZ[i], i, frozen[i] != 0);
+        }
+    }
+
+    // J24c: one fat box of the sweep, in the broad-phase order.
+    private readonly struct SweepBox(float minX, float maxX, float minY, float maxY, float minZ, float maxZ, int body, bool frozen)
+    {
+        public readonly float MinX = minX, MaxX = maxX, MinY = minY, MaxY = maxY, MinZ = minZ, MaxZ = maxZ;
+        public readonly int Body = body;
+        public readonly bool Frozen = frozen;
     }
 
     // Sweep candidates of order positions start..end-1 and plane candidates of bodies start..end-1.
@@ -436,17 +454,20 @@ public sealed partial class SoftWorld
         float[] maxX = f[SoftBodyColumns.FatMaxX], maxY = f[SoftBodyColumns.FatMaxY], maxZ = f[SoftBodyColumns.FatMaxZ];
         byte[] frozen = scratch.Frozen, kin = scratch.Kin, asleep = b.Asleep;
         uint[] ids = b.Id, group = b.Group, mask = b.Mask;
+        SweepBox[] boxes = sweepBoxes;
         for (int oi = start; oi < end; oi++)
         {
-            int i = order[oi];
-            float xi = maxX[i];
-            bool si = frozen[i] != 0;
+            ref readonly SweepBox bi = ref boxes[oi];
+            int i = bi.Body;
+            float xi = bi.MaxX;
+            bool si = bi.Frozen;
             for (int oj = oi + 1; oj < n; oj++)
             {
-                int j = order[oj];
-                if (minX[j] > xi) break;
-                if (si && frozen[j] != 0 && ((kin[i] & asleep[j]) | (kin[j] & asleep[i])) == 0) continue;   // static/asleep pairs: carried below (a moving kinematic body meets sleeping ones)
-                if (minY[j] > maxY[i] || minY[i] > maxY[j] || minZ[j] > maxZ[i] || minZ[i] > maxZ[j]) continue;
+                ref readonly SweepBox bj = ref boxes[oj];
+                if (bj.MinX > xi) break;
+                int j = bj.Body;
+                if (si && bj.Frozen && ((kin[i] & asleep[j]) | (kin[j] & asleep[i])) == 0) continue;   // static/asleep pairs: carried below (a moving kinematic body meets sleeping ones)
+                if (bj.MinY > bi.MaxY || bi.MinY > bj.MaxY || bj.MinZ > bi.MaxZ || bi.MinZ > bj.MaxZ) continue;
                 if ((group[i] & mask[j]) == 0 || (group[j] & mask[i]) == 0) continue;   // J24b: collision filter
                 int lowA = ids[i] < ids[j] ? i : j, highB = ids[i] < ids[j] ? j : i;
                 list.Add(((ulong)ids[lowA] << 32) | ids[highB], lowA, highB, -1);
@@ -788,11 +809,19 @@ public sealed partial class SoftWorld
         {
             SoftPlane p = planes[plane];
             if (sb.Kind == SoftShapeKind.Box) SoftCollide.PlaneBox(p.Normal, p.Offset, sb, margin, ref m);
-            else if (sb.Kind == SoftShapeKind.Cylinder) SoftHull.PlaneHull(p.Normal, p.Offset, sb, margin, ref m);
+            else if (sb.Kind is SoftShapeKind.Cylinder or SoftShapeKind.Convex) SoftHull.PlaneHull(p.Normal, p.Offset, sb, margin, ref m);
             else SoftCollide.PlaneSphere(p.Normal, p.Offset, sb, margin, ref m);
             return 0;
         }
         ref readonly SoftShapeInfo sa = ref scratch.Shape[ia];
+        if (sa.Kind == SoftShapeKind.Convex || sb.Kind == SoftShapeKind.Convex)
+        {
+            // J24c: pairs with a convex polyhedron.
+            if (sb.Kind == SoftShapeKind.Sphere) { SoftHull.HullSphere(sa, sb, true, margin, ref m); return 1; }
+            if (sa.Kind == SoftShapeKind.Sphere) { SoftHull.HullSphere(sb, sa, false, margin, ref m); return 2; }
+            SoftHull.HullHullGeneral(sa, sb, margin, ref m, prefer);
+            return m.Count > 0 && (m.Feature[0] & SoftCollide.FlagReferenceB) != 0 ? 2 : 1;
+        }
         if (sa.Kind == SoftShapeKind.Cylinder || sb.Kind == SoftShapeKind.Cylinder)
         {
             // J24b: pairs with a cylinder go through the hull code.
@@ -851,7 +880,7 @@ public sealed partial class SoftWorld
         bool sphereA = plane < 0 && sc.Shape[ia].Kind == SoftShapeKind.Sphere, sphereB = sc.Shape[ib].Kind == SoftShapeKind.Sphere;
         sm.Rolling = sphereA || sphereB ? rolling : 0f;
         sm.RollRadius = sphereA && sphereB ? 0.5f * (sc.Radius[ia] + sc.Radius[ib]) : sphereA ? sc.Radius[ia] : sphereB ? sc.Radius[ib] : 0f;
-        sm.RollImpulse1 = 0f; sm.RollImpulse2 = 0f;
+        sm.RollImpulse1 = 0f; sm.RollImpulse2 = 0f; sm.SpinImpulse = 0f;
         float ddx = sc.Dx[ib] - sc.Dx[ia], ddy = sc.Dy[ib] - sc.Dy[ia], ddz = sc.Dz[ib] - sc.Dz[ia];
         sm.BaseX = (f[SoftBodyColumns.Px][ib] - f[SoftBodyColumns.Px][ia]) - ddx;
         sm.BaseY = (f[SoftBodyColumns.Py][ib] - f[SoftBodyColumns.Py][ia]) - ddy;
@@ -934,12 +963,13 @@ public sealed partial class SoftWorld
             SoftManifoldOut m = default;
             int reference = Collide(ia, ib, plane, margin, ref m, prefer);
             if (kept == 0 && m.Count == 0) continue;
-            float roll1 = 0f, roll2 = 0f, rollZ = 0f;
+            float roll1 = 0f, roll2 = 0f, rollZ = 0f, spin = 0f;
             if (kept > 0)
             {
                 // Keep the world angular impulse through the new tangents.
                 float r1 = old.RollImpulse1, r2 = old.RollImpulse2;
                 roll1 = old.T1x * r1 + old.T2x * r2; roll2 = old.T1y * r1 + old.T2y * r2; rollZ = old.T1z * r1 + old.T2z * r2;
+                spin = old.SpinImpulse;
                 for (int q = 0; q < kept; q++)
                 {
                     keep[q] = points[old.First + q];
@@ -958,6 +988,7 @@ public sealed partial class SoftWorld
             PrepareManifold(f, k);
             sm.RollImpulse1 = roll1 * sm.T1x + roll2 * sm.T1y + rollZ * sm.T1z;
             sm.RollImpulse2 = roll1 * sm.T2x + roll2 * sm.T2y + rollZ * sm.T2z;
+            if (sm.Rolling > 0f) sm.SpinImpulse = spin;
             for (int q = 0; q < sm.Count; q++)
             {
                 ref SoftSolverPoint sp = ref points[sm.First + q];
@@ -1039,6 +1070,7 @@ public sealed partial class SoftWorld
         {
             m.RollMass1 = AngularMass(a, bb, m.T1x, m.T1y, m.T1z);
             m.RollMass2 = AngularMass(a, bb, m.T2x, m.T2y, m.T2z);
+            m.SpinMass = AngularMass(a, bb, m.Nx, m.Ny, m.Nz);
         }
         if (m.Count >= 2)
         {

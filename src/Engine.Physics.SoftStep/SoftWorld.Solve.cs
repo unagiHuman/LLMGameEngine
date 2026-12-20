@@ -16,6 +16,7 @@ public sealed partial class SoftWorld
             float ly = m.T1y * m.RollImpulse1 + m.T2y * m.RollImpulse2;
             float lz = m.T1z * m.RollImpulse1 + m.T2z * m.RollImpulse2;
             AddAngular(ref A, ref B, lx, ly, lz);
+            if (m.SpinImpulse != 0f) AddAngular(ref A, ref B, m.Nx * m.SpinImpulse, m.Ny * m.SpinImpulse, m.Nz * m.SpinImpulse);
         }
         for (int k = m.First, end = m.First + m.Count; k < end; k++)
         {
@@ -95,6 +96,8 @@ public sealed partial class SoftWorld
     // over the points would leave a spin from the order of the points.
     // Rolling resistance: the relative angular velocity about the two tangents is stopped,
     // with the accumulated angular impulse limited to resistance x radius x normal impulse.
+    // J24c: then the spin about the normal, with the same limit on its own (a ball spinning
+    // in place on the floor otherwise never stops and never sleeps).
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void RollingRow(ref SoftSolverManifold m, ref SoftSolverBody A, ref SoftSolverBody B)
     {
@@ -118,6 +121,11 @@ public sealed partial class SoftWorld
         m.RollImpulse2 = r2;
         float lx = m.T1x * d1 + m.T2x * d2, ly = m.T1y * d1 + m.T2y * d2, lz = m.T1z * d1 + m.T2z * d2;
         AddAngular(ref A, ref B, lx, ly, lz);
+        float wn = (B.Wx - A.Wx) * m.Nx + (B.Wy - A.Wy) * m.Ny + (B.Wz - A.Wz) * m.Nz;
+        float s = SoftMath.Clamp(m.SpinImpulse - m.SpinMass * wn, -limit, limit);
+        float ds = s - m.SpinImpulse;
+        m.SpinImpulse = s;
+        if (ds != 0f) AddAngular(ref A, ref B, m.Nx * ds, m.Ny * ds, m.Nz * ds);
     }
 
     // -I_A L at A and +I_B L at B; a frozen side is not written.

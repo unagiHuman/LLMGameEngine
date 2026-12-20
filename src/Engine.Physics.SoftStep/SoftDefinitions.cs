@@ -11,6 +11,10 @@ public enum SoftShapeKind : byte
     /// (3..32): HalfExtents = (top radius, half height, bottom radius); a frustum when the radii differ. Vertex k of a ring is
     /// at (r sin(2πk/N), ±h, r cos(2πk/N)). The body position is the centre of the height (the rotation centre).</summary>
     Cylinder = 2,
+    /// <summary>J24c: a convex polyhedron (<see cref="SoftBodyDefinition.Convex"/>). The body position is the shape's centre
+    /// of mass (<see cref="SoftConvexShape.CenterOfMass"/> in the input frame), its rotation that of the input frame;
+    /// HalfExtents are the shape's (<see cref="SoftConvexShape.HalfExtents"/>, set by the engine).</summary>
+    Convex = 3,
 }
 
 /// <summary>
@@ -66,6 +70,10 @@ public readonly record struct SoftBodyDefinition(
     /// <summary>J24b: sides of a <see cref="SoftShapeKind.Cylinder"/> (3..32); 0 for other shapes. Saved (PHYSOFT2).</summary>
     public byte Segments { get; init; }
 
+    /// <summary>J24c: the shape of a <see cref="SoftShapeKind.Convex"/> body (null for other shapes). Its volume, centre of
+    /// mass and inertia tensor give the body's inertia (uniform density, the full tensor). Saved (PHYSOFT3).</summary>
+    public SoftConvexShape? Convex { get; init; }
+
     /// <summary>Dynamic box.</summary>
     public static SoftBodyDefinition Box(uint id, SoftVector3 halfExtents, float mass, SoftMaterial material) =>
         new(id, SoftShapeKind.Box, halfExtents, mass, material);
@@ -75,6 +83,9 @@ public readonly record struct SoftBodyDefinition(
     /// <summary>J24b: dynamic cylinder (frustum when the radii differ) along local Y, <paramref name="segments"/> sides.</summary>
     public static SoftBodyDefinition Cylinder(uint id, float radiusTop, float radiusBottom, float height, int segments, float mass, SoftMaterial material) =>
         new(id, SoftShapeKind.Cylinder, new(radiusTop, 0.5f * height, radiusBottom), mass, material) { Segments = (byte)(segments < 0 ? 0 : segments > 255 ? 255 : segments) };
+    /// <summary>J24c: dynamic convex polyhedron; the body position is the shape's centre of mass.</summary>
+    public static SoftBodyDefinition ConvexHull(uint id, SoftConvexShape shape, float mass, SoftMaterial material) =>
+        new(id, SoftShapeKind.Convex, shape.HalfExtents, mass, material) { Convex = shape };
     /// <summary>Static box (never moves, infinite mass).</summary>
     public static SoftBodyDefinition StaticBox(uint id, SoftVector3 halfExtents, SoftMaterial material) =>
         new(id, SoftShapeKind.Box, halfExtents, 0f, material, true);

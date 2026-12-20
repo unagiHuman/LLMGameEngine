@@ -7,6 +7,9 @@ namespace Engine.Physics.SoftStep;
 // directions; pairs with a cylinder are found by a separating-axis test over the face normals and
 // the edge cross products, and their contact points by clipping the incident face against the
 // side planes of the reference face (the box/box pair keeps its own code in SoftCollide).
+// J24c: a general convex polyhedron (SoftConvexShape) is expanded the same way; pairs with one test
+// only the edge pairs whose arcs cross on the Gauss map (the edge pairs that bound the Minkowski
+// difference), with the edges and their two faces from SoftHullEdges.
 [InlineArray(SoftHull.MaxVertices)]
 internal struct HullVectors
 {
@@ -57,7 +60,9 @@ internal struct HullClipFloats
 
 internal struct SoftHull
 {
-    internal const int MaxSegments = 32, MaxVertices = 2 * MaxSegments, MaxFaces = MaxSegments + 2, MaxIndices = 6 * MaxSegments,
+    // J24c: faces and indices for a convex polyhedron of MaxVertices vertices with triangle faces (2V - 4 faces, 2E = 6V - 12
+    // indices); a cylinder needs MaxSegments + 2 faces and 6 MaxSegments indices.
+    internal const int MaxSegments = 32, MaxVertices = 2 * MaxSegments, MaxFaces = 2 * MaxVertices - 4, MaxIndices = 6 * MaxVertices - 12,
         MaxClip = 2 * MaxVertices + 8;
 
     internal SoftVector3 Center;
@@ -76,8 +81,34 @@ internal struct SoftHull
     {
         h.Center = s.Center;
         if (s.Kind == SoftShapeKind.Cylinder) BuildCylinder(s, ref h);
+        else if (s.Kind == SoftShapeKind.Convex) BuildConvex(s, ref h);
         else BuildBox(s, ref h);
     }
+
+    // J24c: the shape's hull (relative to its centre of mass) moved to the body.
+    private static void BuildConvex(in SoftShapeInfo s, ref SoftHull h)
+    {
+        var c = s.Convex!;
+        SoftMatrix3 r = s.Rotation;
+        var hv = c.HV;
+        for (int k = 0; k < hv.Length; k++) h.V[k] = s.Center + r.Transform(hv[k]);
+        h.VertexCount = hv.Length;
+        var hn = c.HN; var hd = c.HD; var start = c.HStart; var index = c.HIndex;
+        for (int f = 0; f < hn.Length; f++)
+        {
+            SoftVector3 n = r.Transform(hn[f]);
+            h.N[f] = n;
+            h.D[f] = hd[f] + SoftVector3.Dot(n, s.Center);
+            h.Start[f] = start[f];
+        }
+        h.FaceCount = hn.Length;
+        h.Start[hn.Length] = start[hn.Length];
+        for (int t = 0; t < index.Length; t++) h.Index[t] = index[t];
+        h.EdgeCount = 0;   // the general pair test uses SoftHullEdges
+    }
+
+    internal static SoftHullEdges EdgesOf(in SoftShapeInfo s) =>
+        s.Kind == SoftShapeKind.Convex ? s.Convex!.Edges : s.Kind == SoftShapeKind.Cylinder ? SoftHullEdges.Cylinder(s.Segments) : SoftHullEdges.Box;
 
     private static void BuildBox(in SoftShapeInfo s, ref SoftHull h)
     {
@@ -334,6 +365,71 @@ internal struct SoftHull
             }
         }
 
+        ContactOf(ref a, ref b, bestA, faceA, bestB, faceB, bestE, edgeN, margin, ref m, prefer);
+    }
+
+    /// <summary>
+    /// J24c: two hulls, at least one a general convex polyhedron. As <see cref="HullHull"/>, but the edge axes are only the
+    /// edge pairs whose arcs cross on the Gauss map (a face of the Minkowski difference); the others cannot separate the
+    /// hulls more than the face axes.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    internal static void HullHullGeneral(in SoftShapeInfo sa, in SoftShapeInfo sb, float margin, ref SoftManifoldOut m, int prefer)
+    {
+        m.Count = 0;
+        SoftHull a = default, b = default;
+        Build(sa, ref a);
+        Build(sb, ref b);
+        float bestA = -3.4e38f; int faceA = 0;
+        for (int f = 0; f < a.FaceCount; f++)
+        {
+            float s = b.MinDot(a.N[f]) - a.D[f];
+            if (s > margin) return;
+            if (s > bestA) { bestA = s; faceA = f; }
+        }
+        float bestB = -3.4e38f; int faceB = 0;
+        for (int f = 0; f < b.FaceCount; f++)
+        {
+            float s = a.MinDot(b.N[f]) - b.D[f];
+            if (s > margin) return;
+            if (s > bestB) { bestB = s; faceB = f; }
+        }
+        SoftHullEdges ea = EdgesOf(sa), eb = EdgesOf(sb);
+        float bestE = -3.4e38f; SoftVector3 edgeN = default;
+        for (int i = 0; i < ea.Count; i++)
+        {
+            SoftVector3 pa = a.V[ea.A[i]], da = a.V[ea.B[i]] - pa;
+            SoftVector3 n0 = a.N[ea.F0[i]], n1 = a.N[ea.F1[i]];
+            SoftVector3 bxa = SoftVector3.Cross(n1, n0);
+            float la = da.LengthSquared();
+            for (int j = 0; j < eb.Count; j++)
+            {
+                // B's normals negated: the arc of edge j on the Gauss map of A - B.
+                SoftVector3 c = -b.N[eb.F0[j]], d = -b.N[eb.F1[j]];
+                float cba = SoftVector3.Dot(c, bxa), dba = SoftVector3.Dot(d, bxa);
+                if (!(cba * dba < 0f)) continue;
+                SoftVector3 dxc = SoftVector3.Cross(d, c);
+                float adc = SoftVector3.Dot(n0, dxc), bdc = SoftVector3.Dot(n1, dxc);
+                if (!(adc * bdc < 0f && cba * bdc > 0f)) continue;
+                SoftVector3 pb = b.V[eb.A[j]], db = b.V[eb.B[j]] - pb;
+                SoftVector3 axis = SoftVector3.Cross(da, db);
+                float l2 = axis.LengthSquared();
+                if (!(l2 > 1e-6f * la * db.LengthSquared())) continue;   // parallel edges: the face axes cover them
+                SoftVector3 n = axis * (1f / SoftMath.Sqrt(l2));
+                if (SoftVector3.Dot(n, pa - a.Center) < 0f) n = -n;
+                float s = SoftVector3.Dot(n, pb - pa);
+                if (s > margin) return;
+                if (s > bestE) { bestE = s; edgeN = n; }
+            }
+        }
+        ContactOf(ref a, ref b, bestA, faceA, bestB, faceB, bestE, edgeN, margin, ref m, prefer);
+    }
+
+    // The reference face (or the edge axis) and the clipped contact points, from the best separations of the axes.
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private static void ContactOf(ref SoftHull a, ref SoftHull b, float bestA, int faceA, float bestB, int faceB, float bestE, SoftVector3 edgeN,
+        float margin, ref SoftManifoldOut m, int prefer)
+    {
         const float FaceTolerance = 0.0005f, EdgeTolerance = 0.005f;
         bool referenceB = prefer switch
         {
@@ -411,7 +507,8 @@ internal struct SoftHull
             poly.ClipTo(ref next, side, SoftVector3.Dot(side, p0) + SoftCollide.ClipSkin, t - start);
             poly = next;
         }
-        uint baseId = flags | ((uint)f << 22) | ((uint)inc << 16);
+        // J24c: an incident face of 64 or more (a convex polyhedron) puts its top bit in bit 29 (face ids below 64 as before).
+        uint baseId = flags | ((uint)f << 22) | ((uint)(inc & 63) << 16) | ((uint)(inc >> 6) << 29);
         float faceOffset = r.D[f];
         ClipBuffer kept = default;
         for (int k = 0; k < poly.Count; k++)
