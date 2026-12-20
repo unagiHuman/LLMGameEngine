@@ -1,0 +1,6 @@
+Exception: C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\eng\publish-webgpu.ps1:45
+Line |
+  45 |  … og');if($LASTEXITCODE-ne0){throw ('WebGPU Cook failed: '+$taskStage)}
+     |                               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+     | WebGPU Cook failed:
+     | C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\stage1\gravitygate.preparing-1c571a037d124241a89d9c6c1799767a

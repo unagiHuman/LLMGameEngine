@@ -1,0 +1,204 @@
+{
+  "run": "gravitygate.preparing-1c571a037d124241a89d9c6c1799767a",
+  "completed": false,
+  "fileCount": 37,
+  "wgslCount": 7,
+  "bytes": 3543159.0,
+  "gzipBytes": 1103313.0,
+  "wasm": {
+    "path": "Engine.Gameplay.Browser.wasm",
+    "bytes": 2899500,
+    "gzipBytes": 1013245
+  },
+  "sharedLicense": true,
+  "localLicense": false,
+  "payload": false,
+  "receipt": false,
+  "files": [
+    {
+      "path": "Content/gravity-gate-material.gltf",
+      "bytes": 667,
+      "gzipBytes": 260
+    },
+    {
+      "path": "Content/gravity-gate-prefab.json",
+      "bytes": 442,
+      "gzipBytes": 231
+    },
+    {
+      "path": "Content/manifest.json",
+      "bytes": 331,
+      "gzipBytes": 241
+    },
+    {
+      "path": "Content/sound-cues.json",
+      "bytes": 271,
+      "gzipBytes": 225
+    },
+    {
+      "path": "Engine.Gameplay.Browser.js",
+      "bytes": 89066,
+      "gzipBytes": 25030
+    },
+    {
+      "path": "Engine.Gameplay.Browser.wasm",
+      "bytes": 2899500,
+      "gzipBytes": 1013245
+    },
+    {
+      "path": "index.html",
+      "bytes": 1696,
+      "gzipBytes": 1051
+    },
+    {
+      "path": "LICENSE",
+      "bytes": 1067,
+      "gzipBytes": 656
+    },
+    {
+      "path": "main.mjs",
+      "bytes": 7149,
+      "gzipBytes": 2707
+    },
+    {
+      "path": "meshes.json",
+      "bytes": 31875,
+      "gzipBytes": 3329
+    },
+    {
+      "path": "notices/dotnet-LICENSE.txt",
+      "bytes": 9519,
+      "gzipBytes": 4071
+    },
+    {
+      "path": "notices/nativeaot-THIRD-PARTY-NOTICES.TXT",
+      "bytes": 76802,
+      "gzipBytes": 13508
+    },
+    {
+      "path": "shader-build.json",
+      "bytes": 4249,
+      "gzipBytes": 769
+    },
+    {
+      "path": "shaders/forward-fragment.manifest.json",
+      "bytes": 3505,
+      "gzipBytes": 1115
+    },
+    {
+      "path": "shaders/forward-fragment.reflection.json",
+      "bytes": 50137,
+      "gzipBytes": 2216
+    },
+    {
+      "path": "shaders/forward-fragment.wgsl",
+      "bytes": 8420,
+      "gzipBytes": 2123
+    },
+    {
+      "path": "shaders/forward-vertex.manifest.json",
+      "bytes": 3750,
+      "gzipBytes": 1121
+    },
+    {
+      "path": "shaders/forward-vertex.reflection.json",
+      "bytes": 66022,
+      "gzipBytes": 2551
+    },
+    {
+      "path": "shaders/forward-vertex.wgsl",
+      "bytes": 2719,
+      "gzipBytes": 848
+    },
+    {
+      "path": "shaders/generated-bloom-compose.manifest.json",
+      "bytes": 4422,
+      "gzipBytes": 1221
+    },
+    {
+      "path": "shaders/generated-bloom-compose.reflection.json",
+      "bytes": 53528,
+      "gzipBytes": 2050
+    },
+    {
+      "path": "shaders/generated-bloom-compose.wgsl",
+      "bytes": 10363,
+      "gzipBytes": 2259
+    },
+    {
+      "path": "shaders/hdr-fragment.manifest.json",
+      "bytes": 3654,
+      "gzipBytes": 1185
+    },
+    {
+      "path": "shaders/hdr-fragment.reflection.json",
+      "bytes": 50140,
+      "gzipBytes": 2220
+    },
+    {
+      "path": "shaders/hdr-fragment.wgsl",
+      "bytes": 10039,
+      "gzipBytes": 2482
+    },
+    {
+      "path": "shaders/web-present-fragment.manifest.json",
+      "bytes": 2842,
+      "gzipBytes": 1081
+    },
+    {
+      "path": "shaders/web-present-fragment.reflection.json",
+      "bytes": 42259,
+      "gzipBytes": 1918
+    },
+    {
+      "path": "shaders/web-present-fragment.wgsl",
+      "bytes": 422,
+      "gzipBytes": 258
+    },
+    {
+      "path": "shaders/web-present-vertex.manifest.json",
+      "bytes": 2546,
+      "gzipBytes": 988
+    },
+    {
+      "path": "shaders/web-present-vertex.reflection.json",
+      "bytes": 41132,
+      "gzipBytes": 1924
+    },
+    {
+      "path": "shaders/web-present-vertex.wgsl",
+      "bytes": 557,
+      "gzipBytes": 255
+    },
+    {
+      "path": "shaders/web-tone.manifest.json",
+      "bytes": 2949,
+      "gzipBytes": 1105
+    },
+    {
+      "path": "shaders/web-tone.reflection.json",
+      "bytes": 40625,
+      "gzipBytes": 1898
+    },
+    {
+      "path": "shaders/web-tone.wgsl",
+      "bytes": 1787,
+      "gzipBytes": 661
+    },
+    {
+      "path": "THIRD-PARTY-NOTICES.md",
+      "bytes": 312,
+      "gzipBytes": 252
+    },
+    {
+      "path": "webgpu-game.json",
+      "bytes": 589,
+      "gzipBytes": 353
+    },
+    {
+      "path": "webgpu-renderer.mjs",
+      "bytes": 17806,
+      "gzipBytes": 5906
+    }
+  ]
+}

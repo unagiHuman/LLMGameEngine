@@ -1,0 +1,49 @@
+  Engine.Core -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\src\Engine.Core\bin\Release\net10.0\Engine.Core.dll
+  Engine.Gameplay -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\src\Engine.Gameplay\bin\Release\net10.0\Engine.Gameplay.dll
+  Engine.Gameplay.Browser.Runtime -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\src\Engine.Gameplay.Browser.Runtime\bin\Release\net10.0\Engine.Gameplay.Browser.Runtime.dll
+  Engine.Gameplay.Browser -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\src\Engine.Gameplay.Browser\bin\Release\net10.0\browser-wasm\Engine.Gameplay.Browser.dll
+  Generating native code
+  LLVM compilation to IR finished in 0.95 seconds
+  LLVM generation of bitcode finished in 0.06 seconds
+  Object writing finished in 0.4 seconds, allocated 61.65 MB
+  cache:INFO: generating system headers: sysroot_install.stamp... (this will be cached in "C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\.cache\emscripten\sysroot_install.stamp" for subsequent builds)
+  cache:INFO:  - ok
+  cache:INFO: generating system library: sysroot\lib\wasm32-emscripten\libGL-getprocaddr.a... (this will be cached in "C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\.cache\emscripten\sysroot\lib\wasm32-emscripten\libGL-getprocaddr.a" for subsequent builds)
+  system_libs:INFO: compiled 4 inputs in 1.02s
+  cache:INFO:  - ok
+  cache:INFO: generating system library: sysroot\lib\wasm32-emscripten\libal.a... (this will be cached in "C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\.cache\emscripten\sysroot\lib\wasm32-emscripten\libal.a" for subsequent builds)
+  system_libs:INFO: compiled 1 inputs in 0.33s
+  cache:INFO:  - ok
+  cache:INFO: generating system library: sysroot\lib\wasm32-emscripten\libhtml5.a... (this will be cached in "C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\.cache\emscripten\sysroot\lib\wasm32-emscripten\libhtml5.a" for subsequent builds)
+  system_libs:INFO: compiled 5 inputs in 0.41s
+  cache:INFO:  - ok
+  cache:INFO: generating system library: sysroot\lib\wasm32-emscripten\libbulkmemory.a... (this will be cached in "C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\.cache\emscripten\sysroot\lib\wasm32-emscripten\libbulkmemory.a" for subsequent builds)
+  system_libs:INFO: compiled 4 inputs in 0.36s
+  cache:INFO:  - ok
+  cache:INFO: generating system library: sysroot\lib\wasm32-emscripten\libstubs.a... (this will be cached in "C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\.cache\emscripten\sysroot\lib\wasm32-emscripten\libstubs.a" for subsequent builds)
+  system_libs:INFO: compiled 2 inputs in 0.34s
+  cache:INFO:  - ok
+  cache:INFO: generating system library: sysroot\lib\wasm32-emscripten\libnoexit.a... (this will be cached in "C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\.cache\emscripten\sysroot\lib\wasm32-emscripten\libnoexit.a" for subsequent builds)
+  system_libs:INFO: compiled 1 inputs in 0.30s
+  cache:INFO:  - ok
+  cache:INFO: generating system library: sysroot\lib\wasm32-emscripten\libc.a... (this will be cached in "C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\.cache\emscripten\sysroot\lib\wasm32-emscripten\libc.a" for subsequent builds)
+  system_libs:INFO: compiled 1026 inputs in 7.42s
+  cache:INFO:  - ok
+  cache:INFO: generating system library: sysroot\lib\wasm32-emscripten\libdlmalloc.a... (this will be cached in "C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\.cache\emscripten\sysroot\lib\wasm32-emscripten\libdlmalloc.a" for subsequent builds)
+  system_libs:INFO: compiled 1 inputs in 0.48s
+  cache:INFO:  - ok
+  cache:INFO: generating system library: sysroot\lib\wasm32-emscripten\libcompiler_rt.a... (this will be cached in "C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\.cache\emscripten\sysroot\lib\wasm32-emscripten\libcompiler_rt.a" for subsequent builds)
+  system_libs:INFO: compiled 175 inputs in 2.59s
+  cache:INFO:  - ok
+  cache:INFO: generating system library: sysroot\lib\wasm32-emscripten\libc++-noexcept.a... (this will be cached in "C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\.cache\emscripten\sysroot\lib\wasm32-emscripten\libc++-noexcept.a" for subsequent builds)
+  system_libs:INFO: compiled 52 inputs in 12.67s
+  cache:INFO:  - ok
+  cache:INFO: generating system library: sysroot\lib\wasm32-emscripten\libc++abi-noexcept.a... (this will be cached in "C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\.cache\emscripten\sysroot\lib\wasm32-emscripten\libc++abi-noexcept.a" for subsequent builds)
+  system_libs:INFO: compiled 16 inputs in 2.34s
+  cache:INFO:  - ok
+  cache:INFO: generating system library: sysroot\lib\wasm32-emscripten\libsockets.a... (this will be cached in "C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\.cache\emscripten\sysroot\lib\wasm32-emscripten\libsockets.a" for subsequent builds)
+  system_libs:INFO: compiled 27 inputs in 1.35s
+  cache:INFO:  - ok
+  cache:INFO: generating system asset: symbol_lists/321e4a2ed65032d57138020831eddc610549556a.json... (this will be cached in "C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\.cache\emscripten\symbol_lists\321e4a2ed65032d57138020831eddc610549556a.json" for subsequent builds)
+  cache:INFO:  - ok
+  Engine.Gameplay.Browser -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\stage1\gravitygate.preparing-1c571a037d124241a89d9c6c1799767a\runtime\

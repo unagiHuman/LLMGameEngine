@@ -1,0 +1,17 @@
+  復元対象のプロジェクトを決定しています...
+  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\src\Engine.Core\Engine.Core.csproj を復元しました (134 ミリ秒)。
+  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\src\Engine.Rendering.WebGpu.Cook\Engine.Rendering.WebGpu.Cook.csproj を復元しました (134 ミリ秒)。
+  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\src\Engine.Gameplay\Engine.Gameplay.csproj を復元しました (134 ミリ秒)。
+  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\src\Engine.WebGpu.Build\Engine.WebGpu.Build.csproj を復元しました (134 ミリ秒)。
+  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\src\Engine.Rendering\Engine.Rendering.csproj を復元しました (134 ミリ秒)。
+  Engine.Core -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\.cache\webgpu-build\bin\Engine.Core\release\Engine.Core.dll
+  Engine.Gameplay -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\.cache\webgpu-build\bin\Engine.Gameplay\release\Engine.Gameplay.dll
+  Engine.Rendering -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\.cache\webgpu-build\bin\Engine.Rendering\release\Engine.Rendering.dll
+  Engine.Rendering.WebGpu.Cook -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\.cache\webgpu-build\bin\Engine.Rendering.WebGpu.Cook\release\Engine.Rendering.WebGpu.Cook.dll
+  Engine.WebGpu.Build -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\.cache\webgpu-build\bin\Engine.WebGpu.Build\release\Engine.WebGpu.Build.dll
+
+ビルドに成功しました。
+    0 個の警告
+    0 エラー
+
+経過時間 00:00:47.59
