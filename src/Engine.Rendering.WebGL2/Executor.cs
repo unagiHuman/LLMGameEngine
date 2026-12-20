@@ -34,6 +34,8 @@ sealed class GlProgram {
     public List<IoVar> Inputs = new(); public List<SamplerBinding> Samplers = new();
     public double CompileMs; public string VsFile, FsFile; public uint[] VsWords, FsWords; public long Epoch = -1;
     public bool UsesWindowY;
+    /// <summary>J25: a later link of the same id replaced this program (uniforms by location then reach the new one).</summary>
+    public bool Replaced;
     /// <summary>The fragment stage for the y-flipped engine output: gl_FragCoord.y and dFdy as GL has them (window height by specialization constant 7).</summary>
     public uint[] FsFlipWords; public ShaderModule FsFlip;
 }
@@ -232,7 +234,7 @@ unsafe sealed partial class Executor : IDisposable {
                 case Op.LINK_PROGRAM: {
                     int id = w[i++];
                     var p = linked(id);
-                    if (programs.Remove(id, out var old)) { var o = old; g.Later(() => DestroyProgram(o)); }
+                    if (programs.Remove(id, out var old)) { old.Replaced = true; var o = old; g.Later(() => DestroyProgram(o)); }
                     if (p.Ok) CreateProgramObjects(p);
                     programs[id] = p;
                     break;
