@@ -109,3 +109,29 @@ Claude の desktop app 内蔵ブラウザ（Chromium、NVIDIA の adapter）で 
 - **ブラウザの計算は Node より約 1.6 倍遅い。** 16,384 匹は計算 14.8 ms と書き出し 0.6 ms の合計が 15.4 ms で、15.6 ms の枠に余裕がない。ブラウザで確実に 64 Hz に収まるのは、測った中では 4,096 匹。各匹数とも 1 回だけで、時計の分解能は 0.1 ms（`performance.now`）。原因（ブラウザの wasm の tier、時計の粗さ、ページの他の処理）は未調査。
 - GPU の時間は Chromium が timestamp を 0.0655 ms 刻みに丸めるため、0〜2 刻みの値しか出ない。描画パスは 32,768 匹でも約 0.13 ms 以下で、GPU は律速ではない。
 - 実時間の表示（`?count=` のみ）で、16,384 匹は 1 frame 2 刻み・捨てた時間 594 ms、4,096 匹でも 4 刻み・2,156 ms が出た。途中で Browser pane が隠れて frame が間引かれたため、この値は使えない。窓を見える状態にした実時間の確認、Chrome 本体と Safari での確認は未実施。
+
+## 追記 2（Claude、2026-12-20）：ブラウザが Node より遅く見えた原因
+
+**原因は wasm や V8 ではなく、Windows と Chromium が「見えていない・前面にない」ブラウザの描画プロセスに掛ける省電力の扱いだった。** 同じ `Boids.wasm` を、条件を 1 つずつ変えて比べた（16,384 匹、1 刻みの中央値）。PC は i7-13620H（性能コア 6、効率コア 4）。測定中も Discord、Parsec などが動き、CPU 使用率は 33〜58%。
+
+| 条件 | 1 刻みの中央値 |
+|---|---:|
+| Node、通常 | 9.2〜10.9 ms |
+| Node、Idle 優先度だけ | 9.1〜10.7 ms |
+| Node、Idle 優先度 + EcoQoS（`PROCESS_POWER_THROTTLING_EXECUTION_SPEED`） | 29.6〜30.0 ms |
+| ブラウザ、`boids_measure` の連続実行（pane 表示中） | 9.8〜11.3 ms |
+| ブラウザ、刻みの間に 16 ms の timer（pane 表示中） | 10.0〜10.1 ms |
+| 上に、行列の書き出し・1 MB の writeBuffer・submit・GPU 完了待ちを足す | 10.0〜10.7 ms |
+| ブラウザ、`boids_measure`（pane が隠れ、描画プロセスが Idle 優先度） | 27.7 ms |
+| ブラウザ、ページの描画（render.mjs）込み、pane が隠れた状態 | 21〜32 ms |
+
+- 前面で動いている時、ブラウザの wasm は Node と同じ速さ（Chrome 156 の V8 と Node 24 の V8 13.6 の差は出ない）。
+- 毎 frame の書き出し、GPU への転送、GPU の完了待ちは、1 刻みを遅くしない。
+- pane が隠れると、ページの描画プロセス（Claude app 内の Chromium の renderer）は Idle 優先度になる。Node を Idle 優先度 + EcoQoS で動かすと、隠れた時のブラウザと同じ約 3 倍遅い値が出た。Idle 優先度だけでは遅くならない。描画プロセスの EcoQoS は process 単位の照会では 0 と出たので、thread 単位か Windows の自動判定で掛かっていると見られる（未確認）。
+- 先の `?verify` の 14.8 ms（約 1.6 倍）は、pane は表示中でも app の窓が前面ではなかった時の値で、省電力が一部掛かった中間の状態と見ている。窓の状態は記録していない。
+- Astra の Node の値（9.0〜9.6 ms）と今回の Node（9.2〜10.9 ms）の差は、PC の負荷の違い。時刻の違う測定どうしは比べない。
+
+**計測の決め方への影響**
+- ブラウザの速さは、前面の窓（Chrome 本体など）で測り、`document.visibilityState`、`document.hasFocus()`、frame 間隔を結果に残す。内蔵ブラウザの pane は、見えていないと値が 3 倍まで変わる。
+- 64 Hz に収まる匹数は、前面のブラウザでは Node と同じく 16,384 匹（1 刻み約 10 ms）と見てよい。ただし、窓が後ろに回ると 3 倍遅くなり、4,096 匹でも刻みを捨てることがある。ゲームとしては、窓が後ろの時に止めるか刻みを捨てる作りが要る。
+- `requestAnimationFrame` の間隔で刻む経路（`?verify`）を、前面の窓で測り直すことは未実施。
