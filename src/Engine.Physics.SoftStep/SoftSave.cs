@@ -17,7 +17,10 @@ namespace Engine.Physics.SoftStep;
 public static class SoftSave
 {
     /// <summary>Contract of this solver's numbers and order (changes when the results may change).</summary>
-    public const string ContractId = "engine.physics.softstep/v1 s4 float32 2026-12-19";
+    public const string ContractId = "engine.physics.softstep/v1 s6 float32 2026-12-20";
+    /// <summary>S6: older contracts whose saves have the same bytes (PHYSOFT1〜3) and load only with
+    /// <see cref="SoftLoadOptions.ContinueOlderContract"/>.</summary>
+    public static IReadOnlyList<string> OlderContractIds { get; } = ["engine.physics.softstep/v1 s4 float32 2026-12-19"];
     /// <summary>First eight bytes of a SoftStep save.</summary>
     public static ReadOnlySpan<byte> Magic => "PHYSOFT1"u8;
     /// <summary>J24b: first eight bytes of a save of a world with collision filters or sensors (written only then, so a
@@ -30,6 +33,15 @@ public static class SoftSave
 
     /// <summary>SHA-256 of <see cref="ContractId"/>.</summary>
     public static byte[] ContractFingerprint() => SHA256.HashData(Encoding.UTF8.GetBytes(ContractId));
+
+    // The contract whose fingerprint this is: this build's, an older one with the same bytes, or null.
+    internal static string? ContractOf(ReadOnlySpan<byte> fingerprint)
+    {
+        if (fingerprint.SequenceEqual(ContractFingerprint())) return ContractId;
+        foreach (string id in OlderContractIds)
+            if (fingerprint.SequenceEqual(SHA256.HashData(Encoding.UTF8.GetBytes(id)))) return id;
+        return null;
+    }
 }
 
 public sealed partial class SoftWorld
@@ -122,7 +134,14 @@ public sealed partial class SoftWorld
     /// Loads a SoftStep save. A RigidDynamicsWorld save (PHYDYN01) stops with SOFT_SAVE_OLD_SOLVER;
     /// another contract stops with SOFT_SAVE_CONTRACT; damaged data with SOFT_SAVE_TRUNCATED or SOFT_SAVE_INVALID.
     /// </summary>
-    public static SoftWorld Load(ReadOnlySpan<byte> data)
+    public static SoftWorld Load(ReadOnlySpan<byte> data) => Load(data, SoftLoadOptions.None);
+
+    /// <summary>
+    /// S6: as <see cref="Load(ReadOnlySpan{byte})"/>; with <see cref="SoftLoadOptions.ContinueOlderContract"/> a save of an
+    /// older contract with the same bytes also loads and continues with this build's solver (not bit for bit with the
+    /// build that wrote it). <see cref="LoadedContract"/> names the contract the save was written under.
+    /// </summary>
+    public static SoftWorld Load(ReadOnlySpan<byte> data, SoftLoadOptions options)
     {
         if (data.Length >= 8 && data[..8].SequenceEqual(SoftSave.OldSolverMagic))
             throw new SoftPhysicsException("SOFT_SAVE_OLD_SOLVER", "this is a RigidDynamicsWorld save (PHYDYN01); load it with RigidDynamicsWorld. SoftStep reads only PHYSOFT1.");
@@ -133,8 +152,11 @@ public sealed partial class SoftWorld
         int extra = v2 ? FilterRecordBytes : 0, bodyExtra = (v2 ? FilterRecordBytes + 1 : 0) + (v3 ? 4 : 0);
         var r = new Reader(data);
         r.Skip(8);
-        if (!r.Bytes(32).SequenceEqual(SoftSave.ContractFingerprint()))
+        string? contract = SoftSave.ContractOf(r.Bytes(32));
+        if (contract is null)
             throw new SoftPhysicsException("SOFT_SAVE_CONTRACT", $"the save was written under another SoftStep contract; this build reads '{SoftSave.ContractId}'.");
+        if (contract != SoftSave.ContractId && (options & SoftLoadOptions.ContinueOlderContract) == 0)
+            throw new SoftPhysicsException("SOFT_SAVE_CONTRACT", $"the save was written under '{contract}'; this build solves contacts in another order ('{SoftSave.ContractId}'), so it would continue differently. Load it with SoftLoadOptions.ContinueOlderContract to continue it with this build's solver.");
         var settings = new SoftWorldSettings
         {
             Gravity = new(r.F(), r.F(), r.F()),
@@ -258,6 +280,7 @@ public sealed partial class SoftWorld
             }
         }
         if (!r.AtEnd) throw new SoftPhysicsException("SOFT_SAVE_INVALID", "trailing bytes after the contact list.");
+        world.LoadedContract = contract;
         return world;
     }
 

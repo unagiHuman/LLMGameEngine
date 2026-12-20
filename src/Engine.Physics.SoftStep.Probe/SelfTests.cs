@@ -181,6 +181,15 @@ internal static class SelfTests
         var other = (byte[])save.Clone();
         other[8] ^= 1;
         Expect("contract", "SOFT_SAVE_CONTRACT", () => SoftWorld.Load(other));
+        Expect("contract-unknown-with-option", "SOFT_SAVE_CONTRACT", () => SoftWorld.Load(other, SoftLoadOptions.ContinueOlderContract));
+        // S6 (spec §14.3): a save of the s4 contract (the same bytes) stops by default and continues with the option.
+        var older = (byte[])save.Clone();
+        string s4 = SoftSave.OlderContractIds[0];
+        System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(s4)).CopyTo(older, 8);
+        Expect("contract-older-default", "SOFT_SAVE_CONTRACT", () => SoftWorld.Load(older));
+        var continued = SoftWorld.Load(older, SoftLoadOptions.ContinueOlderContract);
+        Check("contract-older-continue", continued.LoadedContract == s4 && b.LoadedContract == SoftSave.ContractId
+            && continued.Save().AsSpan().SequenceEqual(save) && continued.Fork().LoadedContract == s4);
         var bad = (byte[])save.Clone();
         // First body's position x (after header 8+32+64+9 (S3 sleep settings)+8+4+28 and body id/kind/static 6 + 10 floats).
         int offset = 8 + 32 + 64 + 9 + 8 + 4 + 28 + 4 + 6 + SoftBodyColumnsPx * 4;

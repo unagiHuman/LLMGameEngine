@@ -33,7 +33,7 @@
 8. impulse と錨を保存（次の tick の warm start。錨は止まっていて荷重のある点だけ）、めり込みを測る、力を消す、全 body の有限を検査。
 9. 受理：二重の状態と組の集合を入れ替える。非有限なら捨てて `SOFT_INTERNAL_NONFINITE`（旧状態・統計・tick はそのまま）。
 
-既定値：64 Hz、4 substep、接触 45 Hz（S1 は 30 Hz。substep の 1/4 で上限、静的な相手の 90 Hz は 64 Hz に切られる）、作り直し 0.04 m、減衰比 10、押し戻し 3 m/s、slop 0.005 m、投機 0.02 m、AABB 余白 0.1 m、反発の閾値 1 m/s、速さの上限 100 m/s、角速度の上限 0.25π×256 rad/s、世界の半径 16384 m。全て Save に入る。
+既定値：64 Hz、4 substep、接触 45 Hz（S1 は 30 Hz。substep の 1/4 で上限、静的な相手の 90 Hz は 64 Hz に切られる）、作り直し 0.04 m、減衰比 10、押し戻し 3 m/s、slop 0.005 m、投機 0.02 m、AABB 余白 0.1 m（S6 から 0.02 m、§14.5）、反発の閾値 1 m/s、速さの上限 100 m/s、角速度の上限 0.25π×256 rad/s、世界の半径 16384 m。全て Save に入る。
 
 ## 3. 統計（保存しない、Load 後は 0）
 
@@ -322,3 +322,15 @@ floor3000fric-flat には §7 の基準を緩めずにそのまま当てる（Q1
 - 既定では、前の契約（s4）で書かれた保存は今までどおり `SOFT_SAVE_CONTRACT` で止める（S2・S4 と同じ。message に書いた契約と、読む方法を書く）。
 - 呼ぶ側が明示した時だけ（`SoftWorld.Load(bytes, SoftLoadOptions.ContinueOlderContract)`）、s4 の保存を読み、新しい solver で続ける。その時は world の `LoadedContract` に元の契約 ID を残す。結果は新しい solver の物で、前の build の続きとは違う（それを呼ぶ側が選んだ物とする）。
 - 書く形（PHYSOFT1〜3 の byte の並び）は変えない。新しく書く保存は新しい契約 ID を持つ。
+- 実装（2026-12-20）：`SoftSave.OlderContractIds` に s4 の ID だけを置く（s2・s3 は byte の並びが違うので入れない）。`SoftLoadOptions.None`（既定）では s4 の保存の message に書いた契約 ID と `ContinueOlderContract` を書いて止める。知らない契約は option があっても止める。`LoadedContract` は保存しない（新しく書く保存は s6）。`Fork` は写す。session（`SoftRigidSession`・`SoftFastSession`）の保存は、中の物理の保存が s4 なら `SOFT_SAVE_CONTRACT` で止まる（session には option を足さない）。自己試験 `contract-older-default`・`contract-older-continue`・`contract-unknown-with-option`。
+
+### 14.4 接触を解く順（P1flat の Q6）
+
+- 各 pass（warm start・bias・relax・反発）で、overflow（色に入らなかった組と、点の無い組）を先に 1 worker で鍵の順に解き、その後で色を **後ろから前へ**（色 11 → 0）解く。各色の中は今までどおり決まった block で並列。
+- 理由：今来た組（箱が柱に落ちる）は overflow か後ろの色に入り、その下の組は前の色に入る。前から解くと、落ちた箱の impulse が下の箱へ届くのは次の pass で、その間に摩擦の無い柱が傾いて倒れた（P1flat の Q6 が 942／1,000 以下）。後ろから解くと同じ pass の中で下まで届く。
+- 試して捨てた物：深さで色を並べ直す、重心の行を柔らかくする、傾きを止める行、点の順を pass ごとに入れ替える。P1flat は直るが、P2flat の柱が倒れずに立ち、押し戻しの位置エネルギーで Q5′ を落とした。
+
+### 14.5 広域の箱の余白（drop10k の速さ）
+
+- `SoftWorldSettings.AabbMargin` の既定を 0.1 m から **0.02 m** にする（投機の距離と同じ）。drop10k の広域の組が 17.6 万から 9.0 万に減り、狭域・refresh・彩色・準備が軽くなる。保存された world は保存した値で続く（設定は Save に入る）。
+- 試して捨てた物：tight な箱が余白より離れていれば狭域を飛ばす（0.25 ms しか速くならず、SAT の軸と世界の軸の差で点が変わる）。投機の点を近づく速さで間引く（P2flat の Q5′ が混沌として落ちる）。4 本の manifold を Vector128 の lane で同時に解く版（scalar と bit が同じことを 15 場面で確かめたが、4 本ずつ値を集める手間が計算の節約と同じで速くならない。速くするには tick の初めに SoA（lane ごとの並び）へ詰め直す必要がある）。

@@ -122,6 +122,17 @@ public readonly record struct SoftPose(SoftVector3 Position, SoftQuaternion Rota
 /// <summary>Velocity of a body after the last accepted tick.</summary>
 public readonly record struct SoftVelocity(SoftVector3 Linear, SoftVector3 Angular);
 
+/// <summary>S6: how <see cref="SoftWorld.Load(System.ReadOnlySpan{byte}, SoftLoadOptions)"/> treats a save of an older contract.</summary>
+public enum SoftLoadOptions
+{
+    /// <summary>Only saves of this build's contract load; others stop with SOFT_SAVE_CONTRACT.</summary>
+    None = 0,
+    /// <summary>A save of a contract in <see cref="SoftSave.OlderContractIds"/> (the same bytes) also loads and continues
+    /// with this build's solver. The results then differ from the build that wrote it; the world's
+    /// <see cref="SoftWorld.LoadedContract"/> names the contract it was written under.</summary>
+    ContinueOlderContract = 1,
+}
+
 /// <summary>Which code path integrates bodies. Both give the same bits; it is not saved.</summary>
 public enum SoftSimdMode
 {
@@ -153,8 +164,8 @@ public sealed record SoftWorldSettings
     public float LinearSlop { get; init; } = 0.005f;
     /// <summary>Contact points closer than this (plus the relative motion of the tick) are kept as speculative points, m.</summary>
     public float SpeculativeDistance { get; init; } = 0.02f;
-    /// <summary>Extra margin of the persistent broad-phase boxes, m.</summary>
-    public float AabbMargin { get; init; } = 0.1f;
+    /// <summary>Extra margin of the persistent broad-phase boxes, m (S6: 0.02; S1〜J24c: 0.1).</summary>
+    public float AabbMargin { get; init; } = 0.02f;
     /// <summary>Normal approach speed above which restitution applies, m/s.</summary>
     public float RestitutionThreshold { get; init; } = 1f;
     /// <summary>Linear speed limit (clamped and counted), m/s.</summary>

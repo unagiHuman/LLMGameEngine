@@ -471,6 +471,7 @@ internal static class ContactStats
         int threads = int.Parse(Program.Option(args, "--threads") ?? "1", c);
         using var jobs = threads > 1 ? new Engine.Core.Jobs.JobScheduler(threads) : null;
         if (jobs is not null) world.Scheduler = jobs;
+        if (Environment.GetEnvironmentVariable("ENGINE_SOFTSTEP_SIMD") == "0") world.SimdMode = SoftSimdMode.Scalar;
         for (int t = 1; t <= until; t++) { scene.Births(world, t); world.Step(); }
         Array.Clear(world.PassTicks); Array.Clear(world.StageTicks);
         var sw = System.Diagnostics.Stopwatch.StartNew();

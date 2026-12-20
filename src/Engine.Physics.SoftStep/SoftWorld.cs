@@ -52,6 +52,10 @@ public sealed partial class SoftWorld
     /// <summary>Statistics of the last accepted tick (not saved; zero after Load).</summary>
     public SoftStepStatistics LastStatistics { get; private set; }
 
+    /// <summary>S6: the contract of the save this world was loaded from (this build's for a new world); an older one only
+    /// with <see cref="SoftLoadOptions.ContinueOlderContract"/>. Not saved: a new save carries this build's contract.</summary>
+    public string LoadedContract { get; private set; } = SoftSave.ContractId;
+
     /// <summary>Integration path. Both paths give the same bits; not saved.</summary>
     public SoftSimdMode SimdMode { get; set; } = SoftSimdMode.Vector128;
 
@@ -438,7 +442,7 @@ public sealed partial class SoftWorld
     {
         var s = new StringBuilder();
         var c = CultureInfo.InvariantCulture;
-        s.Append("{\"solver\":\"SoftStep\",\"stage\":\"S4\",\"contract\":\"").Append(SoftSave.ContractId).Append("\",");
+        s.Append("{\"solver\":\"SoftStep\",\"stage\":\"S6\",\"contract\":\"").Append(SoftSave.ContractId).Append("\",");
         s.Append("\"number\":\"float32 (no FMA, no library transcendentals, Vector128 only, fixed order)\",");
         s.Append("\"tick\":").Append(tick.ToString(c)).Append(",\"bodies\":").Append(bodies.Count.ToString(c));
         s.Append(",\"planes\":").Append(planes.Length.ToString(c)).Append(",\"pairs\":").Append(contacts.Count.ToString(c));
