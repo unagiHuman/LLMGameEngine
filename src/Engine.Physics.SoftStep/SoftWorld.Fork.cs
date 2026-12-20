@@ -23,6 +23,7 @@ public sealed partial class SoftWorld
         Array.Copy(order, w.order, n);
         w.LastStatistics = LastStatistics;
         w.SimdMode = SimdMode;
+        w.LoadedContract = LoadedContract;
         w.Scheduler = Scheduler;
         w.pairFriction = pairFriction; w.pairRestitution = pairRestitution;   // never changed in place
         return w;

@@ -77,7 +77,7 @@ public sealed partial class SoftWorld
         SoftManifoldOut m = default;
         for (int k = 0; k < c.Count; k++)
         {
-            if (c.PointCount[k] == 0 || (k < solved && manifolds[k].Count > 0)) continue;
+            if (c.PointCount[k] == 0 || (k < solved && slotOf[k] >= 0 && solveManifolds[slotOf[k]].Count > 0)) continue;
             ulong key = c.Keys[k];
             uint high = (uint)(key >> 32), low = (uint)key;
             int plane = PlaneIndex(high);
@@ -308,7 +308,9 @@ public sealed partial class SoftWorld
         // Union of awake dynamic bodies touching in this tick's manifolds (the larger root joins the smaller).
         for (int mi = 0; mi < tickPairs; mi++)
         {
-            ref readonly SoftSolverManifold m = ref manifolds[mi];
+            int at = slotOf[mi];
+            if (at < 0) continue;
+            ref readonly SoftSolverManifold m = ref solveManifolds[at];
             if (m.Count == 0 || frozen[m.A] != 0 || frozen[m.B] != 0) continue;
             int ra = Root(m.A), rb = Root(m.B);
             if (ra == rb) continue;

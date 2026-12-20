@@ -41,10 +41,20 @@ public sealed partial class SoftWorld
     // Manifold k is candidate pair k of the running (or last accepted) tick; its points are 4k..4k+3.
     private SoftSolverManifold[] manifolds = new SoftSolverManifold[256];
     private SoftSolverPoint[] points = new SoftSolverPoint[1024];
+    // S6: the manifolds and points of the solved pairs in solve order (colour position i: manifold i, points 4i..),
+    // so the solver passes read them in sequence. Filled after colouring; after the tick the islands, the contact
+    // queries and the diagnostics read them through slotOf[k]: the position of pair k (-1: not solved this tick).
+    private SoftSolverManifold[] solveManifolds = new SoftSolverManifold[256];
+    private SoftSolverPoint[] solvePoints = new SoftSolverPoint[1024];
+    private int[] slotOf = new int[256];
     private float softBias, softMass, softImpulse, staticBias, staticMass, staticImpulse;
 
     /// <summary>Statistics of the last accepted tick (not saved; zero after Load).</summary>
     public SoftStepStatistics LastStatistics { get; private set; }
+
+    /// <summary>S6: the contract of the save this world was loaded from (this build's for a new world); an older one only
+    /// with <see cref="SoftLoadOptions.ContinueOlderContract"/>. Not saved: a new save carries this build's contract.</summary>
+    public string LoadedContract { get; private set; } = SoftSave.ContractId;
 
     /// <summary>Integration path. Both paths give the same bits; not saved.</summary>
     public SoftSimdMode SimdMode { get; set; } = SoftSimdMode.Vector128;
@@ -432,7 +442,7 @@ public sealed partial class SoftWorld
     {
         var s = new StringBuilder();
         var c = CultureInfo.InvariantCulture;
-        s.Append("{\"solver\":\"SoftStep\",\"stage\":\"S4\",\"contract\":\"").Append(SoftSave.ContractId).Append("\",");
+        s.Append("{\"solver\":\"SoftStep\",\"stage\":\"S6\",\"contract\":\"").Append(SoftSave.ContractId).Append("\",");
         s.Append("\"number\":\"float32 (no FMA, no library transcendentals, Vector128 only, fixed order)\",");
         s.Append("\"tick\":").Append(tick.ToString(c)).Append(",\"bodies\":").Append(bodies.Count.ToString(c));
         s.Append(",\"planes\":").Append(planes.Length.ToString(c)).Append(",\"pairs\":").Append(contacts.Count.ToString(c));

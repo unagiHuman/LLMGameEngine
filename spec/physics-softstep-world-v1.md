@@ -33,7 +33,7 @@
 8. impulse と錨を保存（次の tick の warm start。錨は止まっていて荷重のある点だけ）、めり込みを測る、力を消す、全 body の有限を検査。
 9. 受理：二重の状態と組の集合を入れ替える。非有限なら捨てて `SOFT_INTERNAL_NONFINITE`（旧状態・統計・tick はそのまま）。
 
-既定値：64 Hz、4 substep、接触 45 Hz（S1 は 30 Hz。substep の 1/4 で上限、静的な相手の 90 Hz は 64 Hz に切られる）、作り直し 0.04 m、減衰比 10、押し戻し 3 m/s、slop 0.005 m、投機 0.02 m、AABB 余白 0.1 m、反発の閾値 1 m/s、速さの上限 100 m/s、角速度の上限 0.25π×256 rad/s、世界の半径 16384 m。全て Save に入る。
+既定値：64 Hz、4 substep、接触 45 Hz（S1 は 30 Hz。substep の 1/4 で上限、静的な相手の 90 Hz は 64 Hz に切られる）、作り直し 0.04 m、減衰比 10、押し戻し 3 m/s、slop 0.005 m、投機 0.02 m、AABB 余白 0.1 m（S6 から 0.02 m、§14.5）、反発の閾値 1 m/s、速さの上限 100 m/s、角速度の上限 0.25π×256 rad/s、世界の半径 16384 m。全て Save に入る。
 
 ## 3. 統計（保存しない、Load 後は 0）
 
@@ -293,3 +293,53 @@ floor3000fric-flat には §7 の基準を緩めずにそのまま当てる（Q1
 
 - 今：600 tick で 922 個（S4 の記録は 942）。650 tick 961、700 tick 973、800 tick 988、1,000 tick 995。摩擦なしの山が落ち着くのが S3 より 50〜100 tick 遅い（S4 と同じ：彩色の解く順）。
 - 直していない：解く順を変えると全場面の hash が変わる（13.2 と同じ判断が要る）。基準は緩めていない。
+
+## 14. S6：drop10k の速さと P1flat の Q6（2026-12-20。この節は変える前・測る前に書く）
+
+作業指示 `plans/physics-softstep-s6-workorder.md`。
+
+### 14.1 ユーザーの決定（2026-12-20）
+
+- 質問：drop10k と P1flat の Q6 を直すため、SoftStep の決定論の baseline（全場面の hash）を新しい結果に更新してよいか。答え：「よろしく」。
+- よって、SoftStep の hash（16 場面の全 tick、E2、fe2、J24 系のデモと API の確認の hash）は新しい値に置き換える。古い値と新しい値の表を報告（`artifacts/js-physics/report-s6.md`）に残す。
+- 判定の基準（§7〜§7.2 の Q1〜Q10、§10.2、§11.3 の速さの目標）は緩めない。
+- 古い solver（`RigidDynamicsWorld`、`PHYDYN01`）は凍結のまま、bit も変えない。
+
+### 14.2 基準（全て満たして合格。届かなければ値と残る原因を記録して報告し、基準は緩めない）
+
+| # | 項目 | 基準 |
+|---|---|---|
+| D1 | drop10k の速さ | §11.2 の drop10k を worker 6 個（CoreCLR、§11.3 P2 と同じ測り方）で tick 201〜350 の中央値 15.6 ms 以内。worker 1・6・8・12 個の中央値・p95・内訳を記録 |
+| D2 | P1flat の Q6 | 600 tick の最後の tick で、5° 以内の箱が 950 個以上（§7 の Q6：95%） |
+| D3 | 他の判定を落とさない | 15 場面と drop10k、円柱・凸多面体の自己試験で、§7〜§7.2 の Q1〜Q10（Q4 のめり込み・速い衝突を含む）、§10.2 の S2・S3・S5 が、変える前（engine `79da6b9a`）に合格した項目は全て合格のまま。変える前と後の値を並べる |
+| D4 | 決定論 | 15 場面と drop10k の全 600 tick の Save の hash が、CoreCLR と NativeAOT、worker 1・6・8 個で一致。300 tick で Save→Load して続けた結果も一致 |
+| D5 | 速さが悪くならない | E2（§10.2 S7、worker 6）の中央値と、J24c の 1 万個が崩れるゲームの frame の p99（NativeAOT、J24c で 19.1〜19.7 ms、基準 20 ms）が悪くならない |
+| D6 | 保存 | 下の 14.3 のとおり。古い保存を黙って違う結果で続けない |
+
+### 14.3 古い保存（PHYSOFT1〜3）の扱い（2026-12-20 決定）
+
+- 解き方が変わるので、同じ保存から続けた結果は S4〜J24c の build と bit 単位で違う。契約 ID を `engine.physics.softstep/v1 s6 float32 2026-12-20` に上げる。
+- 既定では、前の契約（s4）で書かれた保存は今までどおり `SOFT_SAVE_CONTRACT` で止める（S2・S4 と同じ。message に書いた契約と、読む方法を書く）。
+- 呼ぶ側が明示した時だけ（`SoftWorld.Load(bytes, SoftLoadOptions.ContinueOlderContract)`）、s4 の保存を読み、新しい solver で続ける。その時は world の `LoadedContract` に元の契約 ID を残す。結果は新しい solver の物で、前の build の続きとは違う（それを呼ぶ側が選んだ物とする）。
+- 書く形（PHYSOFT1〜3 の byte の並び）は変えない。新しく書く保存は新しい契約 ID を持つ。
+- 実装（2026-12-20）：`SoftSave.OlderContractIds` に s4 の ID だけを置く（s2・s3 は byte の並びが違うので入れない）。`SoftLoadOptions.None`（既定）では s4 の保存の message に書いた契約 ID と `ContinueOlderContract` を書いて止める。知らない契約は option があっても止める。`LoadedContract` は保存しない（新しく書く保存は s6）。`Fork` は写す。session（`SoftRigidSession`・`SoftFastSession`）の保存は、中の物理の保存が s4 なら `SOFT_SAVE_CONTRACT` で止まる（session には option を足さない）。自己試験 `contract-older-default`・`contract-older-continue`・`contract-unknown-with-option`。
+
+### 14.4 接触を解く順（P1flat の Q6）
+
+- 各 pass（warm start・bias・relax・反発）で、overflow（色に入らなかった組と、点の無い組）を先に 1 worker で鍵の順に解き、その後で色を **後ろから前へ**（色 11 → 0）解く。各色の中は今までどおり決まった block で並列。
+- 理由：今来た組（箱が柱に落ちる）は overflow か後ろの色に入り、その下の組は前の色に入る。前から解くと、落ちた箱の impulse が下の箱へ届くのは次の pass で、その間に摩擦の無い柱が傾いて倒れた（P1flat の Q6 が 942／1,000 以下）。後ろから解くと同じ pass の中で下まで届く。
+- 試して捨てた物：深さで色を並べ直す、重心の行を柔らかくする、傾きを止める行、点の順を pass ごとに入れ替える。P1flat は直るが、P2flat の柱が倒れずに立ち、押し戻しの位置エネルギーで Q5′ を落とした。
+
+### 14.5 広域の箱の余白（drop10k の速さ）
+
+- `SoftWorldSettings.AabbMargin` の既定を 0.1 m から **0.02 m** にする（投機の距離と同じ）。drop10k の広域の組が 17.6 万から 9.0 万に減り、狭域・refresh・彩色・準備が軽くなる。保存された world は保存した値で続く（設定は Save に入る）。
+- 試して捨てた物：tight な箱が余白より離れていれば狭域を飛ばす（0.25 ms しか速くならず、SAT の軸と世界の軸の差で点が変わる）。投機の点を近づく速さで間引く（P2flat の Q5′ が混沌として落ちる）。4 本の manifold を Vector128 の lane で同時に解く版（scalar と bit が同じことを 15 場面で確かめたが、4 本ずつ値を集める手間が計算の節約と同じで速くならない。速くするには tick の初めに SoA（lane ごとの並び）へ詰め直す必要がある）。
+
+### 14.6 結果（2026-12-20）
+
+- D2 P1flat の Q6：922 → 995／1,000 で合格。D3：変える前に合格した項目は全て合格のまま（600 tick の 15 場面＋drop10k、1,200 tick の 8 場面）。floor3000fric の 1,200 tick の Q5″ は不合格（0.153）から合格（0.012）へ。drop10k の Q4 は 0.034 → 0.042 m（基準 0.05 m の内）。drop10k の Q3・Q5・Q6 は前と同じく不合格。
+- D1 drop10k（worker 6 個、tick 201〜350 の中央値）：41.8 → 24.1 ms で未達（目標 15.6 ms。worker 12 個で 18.0 ms）。残る原因は解（1 worker で 47 ms、点ごとの scalar の行）、投機の点（7.1 万点のうち 5.1 万）、伸びない準備・彩色。次の手は、tick ごとに lane ごとの並び（SoA）へ詰めて解く事。
+- D4：16 場面 × 9 構成（CoreCLR Vector128／scalar、NativeAOT portable、worker 1・6・8、CoreCLR・NativeAOT の 300 tick の Save→Load）の 144 run が全 tick で一致。体の状態の hash は box1・box1rot・P2flat・P2・P2fric・tower10・bounce-box・bounce-sphere・spheres で前と同じ。Save の hash は契約 ID を含むので全て変わる。
+- D5：E2（worker 6 個）14.8〜15.0 → 12.8〜13.0 ms、fe2 9.2 → 7.35 ms。1 万個のゲームの frame の p99（NativeAOT）は 19.0〜19.9 ms（基準 20 ms）。
+- D6：s4 の保存は既定で `SOFT_SAVE_CONTRACT`、`ContinueOlderContract` で続ける（自己試験 3 つ）。
+- 新しい hash の表と測定の詳細は `artifacts/js-physics/report-s6.md`、回帰の基準は `artifacts/physics-soft/s6/baseline`（どちらも repository の外）。
