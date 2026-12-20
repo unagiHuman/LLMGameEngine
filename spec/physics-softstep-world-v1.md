@@ -343,3 +343,11 @@ floor3000fric-flat には §7 の基準を緩めずにそのまま当てる（Q1
 - D5：E2（worker 6 個）14.8〜15.0 → 12.8〜13.0 ms、fe2 9.2 → 7.35 ms。1 万個のゲームの frame の p99（NativeAOT）は 19.0〜19.9 ms（基準 20 ms）。
 - D6：s4 の保存は既定で `SOFT_SAVE_CONTRACT`、`ContinueOlderContract` で続ける（自己試験 3 つ）。
 - 新しい hash の表と測定の詳細は `artifacts/js-physics/report-s6.md`、回帰の基準は `artifacts/physics-soft/s6/baseline`（どちらも repository の外）。
+
+## 15. 凸多面体と箱のすり抜けの修正（2026-12-20）
+
+- 誤り：凸多面体の組の辺の検査（`HullHullGeneral`）が使う箱の辺の表（`SoftHullEdges.Box`）が間違っていた。`SoftHullEdges.FromFaces` は隣の面が同じ辺を逆向きに回ると仮定したが、`BuildBox` は向かい合う面の頂点を同じ順に並べる。12 本のうち 2 本が抜け、2 本が重なり、隣の面の違う辺があった。支えない辺の組を分離軸とみなし、深く重なる組を「離れている」として捨てていた（まれに、離れた組を触れているとした）。円柱と凸多面体の表は正しい。箱どうし・球・平面はこの表を使わない。
+- 修正：辺の 2 つの面を、回る向きによらず求める。弧の交差の検査は 2 つの面の順によらない。
+- 保存：凸多面体のある world（`PHYSOFT3`）だけ結果が変わるので、その保存だけ契約 ID を `engine.physics.softstep/v1 s6 convex2 float32 2026-12-20`（`SoftSave.ConvexContractId`）にする。s6・s4 の ID を持つ `PHYSOFT3` は既定で `SOFT_SAVE_CONTRACT`、`ContinueOlderContract` で読む。`PHYSOFT1`・`PHYSOFT2` の契約 ID と byte は変えない。
+- 自己試験：`convex-no-fall-through`（4 形を 32 向き・id の順 2 通りで、箱・円柱・凸多面体の上へ落とす。箱を凸多面体の上へも）、`convex-sensor-all-axes`（約 6,000 姿勢で sensor の答えを、全ての面の法線と辺の外積の分離軸と比べる）、`convex-contract-older-*`。
+- 結果と測定：`plans/physics-softstep-convex-box-fix-progress.md`。

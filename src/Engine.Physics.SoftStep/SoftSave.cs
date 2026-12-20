@@ -21,6 +21,12 @@ public static class SoftSave
     /// <summary>S6: older contracts whose saves have the same bytes (PHYSOFT1〜3) and load only with
     /// <see cref="SoftLoadOptions.ContinueOlderContract"/>.</summary>
     public static IReadOnlyList<string> OlderContractIds { get; } = ["engine.physics.softstep/v1 s4 float32 2026-12-19"];
+    /// <summary>Contract written into the saves of worlds with a convex polyhedron (PHYSOFT3). Their pairs with boxes no longer drop
+    /// contacts (wrong box edges before), so they continue differently; worlds without one keep <see cref="ContractId"/>, their
+    /// bits and their bytes.</summary>
+    public const string ConvexContractId = "engine.physics.softstep/v1 s6 convex2 float32 2026-12-20";
+    /// <summary>As <see cref="OlderContractIds"/>, for PHYSOFT3 saves.</summary>
+    public static IReadOnlyList<string> OlderConvexContractIds { get; } = [ContractId, .. OlderContractIds];
     /// <summary>First eight bytes of a SoftStep save.</summary>
     public static ReadOnlySpan<byte> Magic => "PHYSOFT1"u8;
     /// <summary>J24b: first eight bytes of a save of a world with collision filters or sensors (written only then, so a
@@ -34,11 +40,17 @@ public static class SoftSave
     /// <summary>SHA-256 of <see cref="ContractId"/>.</summary>
     public static byte[] ContractFingerprint() => SHA256.HashData(Encoding.UTF8.GetBytes(ContractId));
 
+    /// <summary>The contract this build writes: <see cref="ConvexContractId"/> for a world with a convex polyhedron.</summary>
+    internal static string Current(bool convex) => convex ? ConvexContractId : ContractId;
+
+    /// <summary>SHA-256 of <see cref="Current"/>.</summary>
+    internal static byte[] Fingerprint(bool convex) => SHA256.HashData(Encoding.UTF8.GetBytes(Current(convex)));
+
     // The contract whose fingerprint this is: this build's, an older one with the same bytes, or null.
-    internal static string? ContractOf(ReadOnlySpan<byte> fingerprint)
+    internal static string? ContractOf(ReadOnlySpan<byte> fingerprint, bool convex)
     {
-        if (fingerprint.SequenceEqual(ContractFingerprint())) return ContractId;
-        foreach (string id in OlderContractIds)
+        if (fingerprint.SequenceEqual(Fingerprint(convex))) return Current(convex);
+        foreach (string id in convex ? OlderConvexContractIds : OlderContractIds)
             if (fingerprint.SequenceEqual(SHA256.HashData(Encoding.UTF8.GetBytes(id)))) return id;
         return null;
     }
@@ -72,7 +84,7 @@ public sealed partial class SoftWorld
             + 4 + c.Count * 10 + points * 45;
         var w = new Writer(new byte[size]);
         w.Bytes(v3 ? SoftSave.MagicConvex : v2 ? SoftSave.MagicFilters : SoftSave.Magic);
-        w.Bytes(SoftSave.ContractFingerprint());
+        w.Bytes(SoftSave.Fingerprint(v3));
         var s = settings;
         w.F(s.Gravity.X); w.F(s.Gravity.Y); w.F(s.Gravity.Z);
         w.I(s.TickRate); w.I(s.Substeps);
@@ -152,11 +164,12 @@ public sealed partial class SoftWorld
         int extra = v2 ? FilterRecordBytes : 0, bodyExtra = (v2 ? FilterRecordBytes + 1 : 0) + (v3 ? 4 : 0);
         var r = new Reader(data);
         r.Skip(8);
-        string? contract = SoftSave.ContractOf(r.Bytes(32));
+        string? contract = SoftSave.ContractOf(r.Bytes(32), v3);
+        string current = SoftSave.Current(v3);
         if (contract is null)
-            throw new SoftPhysicsException("SOFT_SAVE_CONTRACT", $"the save was written under another SoftStep contract; this build reads '{SoftSave.ContractId}'.");
-        if (contract != SoftSave.ContractId && (options & SoftLoadOptions.ContinueOlderContract) == 0)
-            throw new SoftPhysicsException("SOFT_SAVE_CONTRACT", $"the save was written under '{contract}'; this build solves contacts in another order ('{SoftSave.ContractId}'), so it would continue differently. Load it with SoftLoadOptions.ContinueOlderContract to continue it with this build's solver.");
+            throw new SoftPhysicsException("SOFT_SAVE_CONTRACT", $"the save was written under another SoftStep contract; this build reads '{current}'.");
+        if (contract != current && (options & SoftLoadOptions.ContinueOlderContract) == 0)
+            throw new SoftPhysicsException("SOFT_SAVE_CONTRACT", $"the save was written under '{contract}'; this build finds or solves contacts differently ('{current}'), so it would continue differently. Load it with SoftLoadOptions.ContinueOlderContract to continue it with this build's solver.");
         var settings = new SoftWorldSettings
         {
             Gravity = new(r.F(), r.F(), r.F()),

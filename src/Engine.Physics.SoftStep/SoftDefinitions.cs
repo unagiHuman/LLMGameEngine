@@ -127,7 +127,7 @@ public enum SoftLoadOptions
 {
     /// <summary>Only saves of this build's contract load; others stop with SOFT_SAVE_CONTRACT.</summary>
     None = 0,
-    /// <summary>A save of a contract in <see cref="SoftSave.OlderContractIds"/> (the same bytes) also loads and continues
+    /// <summary>A save of a contract in <see cref="SoftSave.OlderContractIds"/> (PHYSOFT3: <see cref="SoftSave.OlderConvexContractIds"/>; the same bytes) also loads and continues
     /// with this build's solver. The results then differ from the build that wrote it; the world's
     /// <see cref="SoftWorld.LoadedContract"/> names the contract it was written under.</summary>
     ContinueOlderContract = 1,

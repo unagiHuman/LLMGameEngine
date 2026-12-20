@@ -93,7 +93,7 @@ for bit. S6 solves contacts in another order and uses a broad-phase margin (`Aab
 build's solver (not bit for bit with the build that wrote them), and `world.LoadedContract` names the contract the save
 was written under. Older contracts (s2, s3) always stop.
 A world that uses collision filters, sensors or cylinders (below) writes `PHYSOFT2` instead (the plane records end with
-the filter group, mask and sensor flag, the body records also with the cylinder's side count); every other world keeps the `PHYSOFT1` bytes. A world with convex polyhedra (J24c) writes `PHYSOFT3`: also a table of the shapes (vertices and faces as given) and each body's shape number; loading rebuilds and checks each shape. `SoftWorld.Load(bytes)` reads all three
+the filter group, mask and sensor flag, the body records also with the cylinder's side count); every other world keeps the `PHYSOFT1` bytes. A world with convex polyhedra (J24c) writes `PHYSOFT3`: also a table of the shapes (vertices and faces as given) and each body's shape number; loading rebuilds and checks each shape. `PHYSOFT3` has a contract of its own (`SoftSave.ConvexContractId`): earlier builds let convex polyhedra fall through boxes, so their `PHYSOFT3` saves stop with `SOFT_SAVE_CONTRACT` unless `ContinueOlderContract` is given. `SoftWorld.Load(bytes)` reads all three
 and continues bit for bit. Saves of the current solver (`PHYDYN01`) stop with `SOFT_SAVE_OLD_SOLVER`;
 other rejections: `SOFT_SAVE_MAGIC`, `SOFT_SAVE_CONTRACT`, `SOFT_SAVE_TRUNCATED`, `SOFT_SAVE_INVALID`.
 
