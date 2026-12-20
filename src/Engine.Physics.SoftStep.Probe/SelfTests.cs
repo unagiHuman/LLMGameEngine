@@ -35,6 +35,7 @@ internal static class SelfTests
         FiltersSensors();
         Cylinders();
         Convexes();
+        Spins();
         Check("example", Example.Run() == 0);
         string fingerprint = NumericFingerprint();
         Results.Add("numericFingerprint " + fingerprint);
@@ -307,6 +308,28 @@ internal static class SelfTests
         var axis = SoftVector3.Cross(from, to);
         float angle = (float)Math.Acos(Math.Clamp(SoftVector3.Dot(from, to) / (from.Length() * to.Length()), -1f, 1f));
         return axis.LengthSquared() < 1e-12f ? SoftQuaternion.Identity : SoftQuaternion.FromAxisAngle(axis.NormalizeOr(SoftVector3.UnitY), angle);
+    }
+
+    // J24c: rolling resistance also stops a ball spinning in place about the normal (before, it spun on and never slept);
+    // without resistance it spins on, as before. Spin torque limit 0.05 x 0.2 m x 9.81 N, I = 0.4 m r^2: stops in 0.82 s.
+    private static void Spins()
+    {
+        string F(float v) => v.ToString("R", C);
+        foreach (float roll in new[] { 0f, 0.05f })
+        {
+            var w = new SoftWorld(new SoftWorldSettings { Gravity = new(0f, -9.81f, 0f) }, [new SoftPlane(1, SoftVector3.UnitY, 0f, new SoftMaterial(0.6f, 0f))]);
+            w.AddBody(SoftBodyDefinition.Sphere(10, 0.2f, 1f, new SoftMaterial(0.6f, 0f, roll)), new SoftBodyState(new(0f, 0.2f, 0f), SoftQuaternion.Identity, default, new(0f, 5f, 0f)));
+            int stop = -1, still = -1;
+            for (int t = 1; t <= 320 && stop < 0; t++)
+            {
+                w.Step();
+                if (still < 0 && SoftMath.Abs(w.GetVelocity(10).Angular.Y) < 0.01f) still = t;
+                if (w.AwakeBodyCount == 0) stop = t;
+            }
+            float wy = w.GetVelocity(10).Angular.Y;
+            if (roll == 0f) Check("spin-no-resistance-spins-on", stop < 0 && wy > 4.9f, $"wy={F(wy)}");
+            else Check("spin-rolling-resistance-stops-sleeps", stop > 0 && still > 0 && SoftMath.Abs(still / 64f - 0.82f) < 0.1f, $"still@{still} ({F(still / 64f)} s) sleep@{stop}");
+        }
     }
 
     private static void Convexes()

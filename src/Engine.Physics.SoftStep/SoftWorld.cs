@@ -28,6 +28,8 @@ public sealed partial class SoftWorld
     private int[] lookupIndex = new int[16];
     // Broad-phase order: dense indices sorted by (fat min x, id). A function of the state.
     private int[] order = new int[16];
+    // J24c: the fat boxes in that order (filled after the sort each tick), so the sweep reads them one after another.
+    private SweepBox[] sweepBoxes = new SweepBox[16];
 
     // Per-tick scratch.
     private readonly SoftBodyScratch scratch = new();

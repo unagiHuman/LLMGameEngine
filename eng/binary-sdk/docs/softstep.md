@@ -50,7 +50,9 @@ pose columns.
   `SoftBodyState.At(position)`. Ids are non-zero and shared by bodies and planes. Box half extents 0.005–100 m, sphere
   radius 0.01–100 m, mass 0.001–1e6 kg.
 - Materials: `SoftMaterial(friction, restitution, rollingResistance = 0)`; pairs combine friction with √(a·b),
-  restitution and rolling resistance with max. Rolling resistance acts only in pairs with a sphere.
+  restitution and rolling resistance with max. Rolling resistance acts only in pairs with a sphere; it brakes
+  rolling and (J24c) spinning in place, so a ball comes to rest and sleeps. The default 0 lets balls roll on forever
+  (there is no default damping; `ScaleVelocities` damps explicitly).
   `SoftMaterial.Default` is friction 0.6, restitution 0.
 - Overlapping bodies are not rejected: from the next `Step` they are pushed apart at most `MaxPushOutSpeed` (about
   0.047 m per tick at 3 m/s), so a deep overlap stays visible for a few ticks.

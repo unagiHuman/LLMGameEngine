@@ -75,7 +75,7 @@ SoftStep 自身の範囲外の値（大きすぎる箱、無限大など）は S
 1. **解き方が違う。** SoftStep は Box2D v3 の形の soft step（4 substep）。cannon-es の Gauss-Seidel と同じ場面でも軌跡は違う。`solver.iterations`、`contactEquationStiffness`・`Relaxation`、`frictionEquation*` は使わない。
 2. **tick の速さは最初の step で決まる。** `round(1/dt)` Hz。`step(delta)`（第 2 引数なし）で毎回違う時間を渡すと、その時間を積算して固定の tick で進める（最初に一度 `JS_PHYSICS_VARIABLE_STEP` の警告）。
 3. **眠りは島ごと。** 速さの閾値と時間は world に 1 つ（最初の動的な体の `sleepSpeedLimit`・`sleepTimeLimit`、既定 0.1 m/s・1 s）。`sleepy` の event は出ない。`allowSleep = false` の体は毎 tick 起こす（その体の島も起きたまま）。
-4. **減衰は SoftStep の step の前に速度へ掛ける**（cannon-es は積分の中）。差は 1 tick 分の順序だけ。
+4. **減衰は SoftStep の step の前に速度へ掛ける**（cannon-es は積分の中）。差は 1 tick 分の順序だけ。既定 0.01 の意味も cannon-es と同じ（速さが毎秒 0.99 倍）で、転がる球は約 230 s で眠りの速さに届いて眠る（J24c で確認。SoftStep の C# の既定は減衰 0 のままで、cannon-es の形の入口だけが与える。理由は spec/physics-softstep-world-v1.md §13.1）。転がり抵抗は cannon-es に無いので使わない。
 5. **接触の始まり・終わりは「法線の力が正の点がある組」**で決める（cannon-es は narrowphase の重なり）。静かに載っているだけの組は、ある tick に力が 0 になると終わり・始まりが出ることがある。`collide` は始まりの tick に 1 回（両方の体に）。順は組の id の順で、毎回同じ。
 6. **`contact` は始まりの時の 1 点**（法線は bi→bj、点は解いた manifold の最初の点、衝突速度は step の前の速度）。`world.contacts`・`frictionEquations` は空。
 7. **ray は全ての体と平面を調べる**（broadphase なし）。形の中から出る ray は当たらない。平面は表からだけ。`ANY` も最も近い当たりを返す。`hitFaceIndex` は −1。
