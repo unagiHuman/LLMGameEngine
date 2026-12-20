@@ -28,7 +28,10 @@ function Export-SdkNotices([string]$RuntimeVersion){
         foreach($name in $package.Files){
             $source=Join-Path $root $name
             if(-not(Test-Path -LiteralPath $source)){throw "SDK_NOTICE_PACKAGE: $($package.Name) $($package.Version) has no $name in $root (restore the JS build first)."}
-            Copy-SdkFile $source ('notices/'+$package.Name+'-'+$package.Version+'/'+$name)
+            $relative='notices/'+$package.Name+'-'+$package.Version+'/'+$name
+            # J27: libnode is in packages/, so the package loop of the export already copied its LICENSE* and nuspec.
+            if(Test-Path -LiteralPath (Join-Path $script:SdkOutput $relative)){continue}
+            Copy-SdkFile $source $relative
         }
     }
     # The nuspec names Apache-2.0 without carrying the text; the text is the one three.js ships for its decoders.
