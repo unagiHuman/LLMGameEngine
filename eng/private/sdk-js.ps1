@@ -96,6 +96,10 @@ function Write-SdkJsProps {
     <!-- NodeApi's runtime-code paths are not taken by the JS host (no JSExport marshalling of game types). -->
     <WarningsNotAsErrors>$(WarningsNotAsErrors);IL3000;IL3002</WarningsNotAsErrors>
   </PropertyGroup>
+  <!-- J26: the product's THIRD-PARTY-NOTICES.txt also lists three.js r174, libnode, the Node-API binding and shaderc. -->
+  <PropertyGroup Condition="'$(EngineProductNotices)' != 'none'">
+    <EngineProductNotices>js</EngineProductNotices>
+  </PropertyGroup>
   <ItemGroup>
     <None Remove="src/**;node_modules/**" />
     <Content Include="src/**" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

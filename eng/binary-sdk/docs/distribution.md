@@ -1,0 +1,77 @@
+# Install and uninstall
+
+The SDK reaches people outside this repository as one ZIP, `engine-sdk-<id>-windows-x64.zip`. Unpack it and run
+`install.bat`. It runs `install.ps1` in Windows PowerShell 5.1, which every Windows 10 and 11 PC has.
+
+## What install.bat does
+
+1. **This PC.** Checks for Windows x64 and about 4 GB of free space. The install folder must be short: the default
+   `C:\EngineSdk` keeps the SDK's deepest file well under Windows' 260-character limit. If long paths are off in Windows
+   (the default), it reminds you to keep games in short folders.
+2. **Prerequisites.** Before installing anything it says what, where from and how large, and asks first:
+   - PowerShell 7 (the SDK's scripts run in it): `winget install --id Microsoft.PowerShell`. Windows asks for
+     administrator approval.
+   - .NET SDK 10.0.403 (games build with it; the SDK accepts only this version): Microsoft's `dotnet-install.ps1` puts it
+     in `%LOCALAPPDATA%\Microsoft\dotnet`, with no administrator rights. An existing 10.0.403 (`DOTNET_ROOT`, PATH,
+     `Program Files\dotnet`) is used instead.
+   - Visual Studio C++ tools, only for native (NativeAOT) products and only with `-NativeAot`: Visual Studio 2022 Build
+     Tools with the C++ workload, through winget. This needs administrator rights and is 3 to 6 GB. Development, hot
+     reload and CoreCLR builds work without it.
+3. **Vulkan.** Looks for `vulkan-1.dll` and asks it for GPUs. JS games need Vulkan 1.3. When none is found, update the
+   graphics driver from NVIDIA, AMD or Intel.
+4. **The SDK.** Checks the package's SHA-256, unpacks it to `C:\EngineSdk\builds\<id>\EngineSdk` and
+   `C:\EngineSdk\components\`, and records the result in `C:\EngineSdk\current.json`.
+5. **The engine command.** Puts `engine.cmd` in `C:\EngineSdk\bin`. It asks before adding that folder to your user PATH.
+6. **Self-test.** Creates a js-three game in a temporary folder, builds it, runs it with `--self-test` (a window opens
+   for a moment) and deletes it. The build downloads libnode from nuget.org, so this step needs the internet; without
+   it the installer says so and skips the test.
+
+Running install.bat again reports `already installed` and changes nothing. Each failure prints `ENGINE_INSTALL_<reason>`
+and the next step.
+
+| Option | Effect |
+| --- | --- |
+| `-WhatIf` | Only checks this PC and lists what would be installed. Downloads, installs and writes nothing. |
+| `-InstallDir D:\EngineSdk` | Installs to another folder. Keep it short. |
+| `-Yes` | Answers yes to every question, including PATH. |
+| `-AddToPath` / `-NoPath` | Adds the engine command to PATH, or doesn't, without asking. |
+| `-NativeAot` | Also offers the Visual Studio C++ tools. |
+| `-SelfTest` / `-SkipSelfTest` | Runs the self-test again, or skips it. |
+| `-Uninstall` | Removes the SDK (below). |
+
+`engine doctor` repeats the checks later.
+
+## Uninstall
+
+`install.bat -Uninstall`, or `engine uninstall`. This removes `builds`, `components`, `bin`, `logs` and `current.json`
+from the install folder, and takes `bin` off your PATH. Prerequisites stay installed, and the installer prints how to
+remove them:
+
+- .NET SDK: delete `%LOCALAPPDATA%\Microsoft\dotnet` if the installer put it there, otherwise use Settings > Apps.
+- PowerShell 7 and the Build Tools: Settings > Apps, or `winget uninstall`.
+- libnode and other packages from builds: `%USERPROFILE%\.nuget\packages` (shared with other .NET projects).
+
+Games keep a relative path to the SDK. After an uninstall they no longer build, until an SDK is installed in the same
+place again.
+
+## Not signed
+
+The installer and the SDK are not code-signed. A downloaded ZIP carries the "from the internet" mark, so Windows may
+warn before install.bat runs: SmartScreen shows "Windows protected your PC" (choose More info > Run anyway), and
+Explorer may ask to confirm a file from the internet. To check the download, compare `SHA256SUMS.txt` with
+`Get-FileHash <file> -Algorithm SHA256`. The products you build are not signed either; players see the same warning.
+
+## What the package leaves out
+
+The package is the published SDK with these differences:
+
+| Left out | Why |
+| --- | --- |
+| Template `scene-skeletal` and its `CesiumMan.glb` | The model is CC BY 4.0, but its texture carries the Cesium logo. The logo's terms give no rights to use it outside that model, so a game made from the template could not ship it as is. The `animation` case of `examples/threejs-discoverability` uses this model and fails to load it. Skinned animation is still shown by `scene-animation-mixer` and `scene-animation-state` (Fox, CC0 / CC BY 4.0). |
+| Browser profiles, Wasm and the SSGI and nature presets | Not part of the default Windows SDK. |
+| libnode, shaderc native | Downloaded from nuget.org by the first JS build, as for a source checkout. |
+| DLSS | A separate module under NVIDIA's terms, not in the engine. |
+
+Third-party licenses are in [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md) and under `notices/`. Each product
+gets `THIRD-PARTY-NOTICES.txt`, listing only the parts it contains. `<EngineProductNotices>none</EngineProductNotices>`
+in the game project leaves the file out, for games that ship their notices some other way.
