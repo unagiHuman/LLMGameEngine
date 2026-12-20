@@ -120,6 +120,12 @@ public sealed partial class SoftWorld
         // whatever list a candidate was found in.
         if (ClaimSingle()) SortOrder(b, n);
         Barrier(ref phase);
+        for (int blk = Claim(), blocks = Blocks(n, StripBlock); blk < blocks; blk = Claim()) StripCountBlock(b, n, blk);
+        Barrier(ref phase);
+        if (ClaimSingle()) StripPrefix(n);
+        Barrier(ref phase);
+        for (int blk = Claim(), blocks = Blocks(n, StripBlock); blk < blocks; blk = Claim()) StripFillBlock(b, n, blk);
+        Barrier(ref phase);
         if (w == 0) tOrder = Stopwatch.GetTimestamp();
         workerCandidates[w].Count = 0;
         int sweepBlocks = Blocks(sweepEntries, BodyBlock);
@@ -548,7 +554,6 @@ public sealed partial class SoftWorld
             }
             order[j + 1] = item;
         }
-        float[] maxX = b.F[SoftBodyColumns.FatMaxX], minY = b.F[SoftBodyColumns.FatMinY], maxY = b.F[SoftBodyColumns.FatMaxY];
         float[] minZ = b.F[SoftBodyColumns.FatMinZ], maxZ = b.F[SoftBodyColumns.FatMaxZ];
         byte[] frozen = scratch.Frozen;
 
@@ -568,26 +573,61 @@ public sealed partial class SoftWorld
         stripCount = strips;
         stripLow = strips > 1 ? zLo : 0f;
         stripScale = strips > 1 ? strips / (zHi - zLo) : 0f;
-        Array.Clear(stripStart, 0, strips + 1);
-        for (int k = 0; k < n; k++)
+        int blocks = Blocks(n, StripBlock);
+        if (stripBlockAt.Length < blocks * MaxStrips) stripBlockAt = new int[blocks * MaxStrips * 2];
+    }
+
+    // S7: the strip entries of the order positions of block blk (StripBlock positions) are counted per strip (in
+    // parallel), the counts become positions (one worker, StripPrefix), and each block writes its entries (in parallel).
+    // Within a strip the entries are in order position, as the single loop of S6 wrote them.
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private void StripCountBlock(SoftBodyColumns b, int n, int blk)
+    {
+        float[] minZ = b.F[SoftBodyColumns.FatMinZ], maxZ = b.F[SoftBodyColumns.FatMaxZ];
+        Span<int> count = stripBlockAt.AsSpan(blk * MaxStrips, MaxStrips);
+        count.Clear();
+        for (int k = blk * StripBlock, e = Math2.Min(k + StripBlock, n); k < e; k++)
         {
             int i = order[k];
             int s0 = Strip(minZ[i]), s1 = Strip(maxZ[i]);
-            for (int s = s0; s <= s1; s++) stripStart[s + 1]++;
+            for (int s = s0; s <= s1; s++) count[s]++;
         }
-        for (int s = 0; s < strips; s++) stripStart[s + 1] += stripStart[s];
-        int entries = stripStart[strips];
-        if (sweepBoxes.Length < entries) Array.Resize(ref sweepBoxes, Math2.Max(entries, sweepBoxes.Length * 2));
-        Span<int> fill = stackalloc int[MaxStrips];
-        for (int s = 0; s < strips; s++) fill[s] = stripStart[s];
-        for (int k = 0; k < n; k++)
+    }
+
+    private void StripPrefix(int n)
+    {
+        int strips = stripCount, blocks = Blocks(n, StripBlock), at = 0;
+        for (int s = 0; s < strips; s++)
+        {
+            stripStart[s] = at;
+            for (int blk = 0; blk < blocks; blk++)
+            {
+                ref int c = ref stripBlockAt[blk * MaxStrips + s];
+                int count = c;
+                c = at;
+                at += count;
+            }
+        }
+        stripStart[strips] = at;
+        if (sweepBoxes.Length < at) sweepBoxes = new SweepBox[Math2.Max(at, sweepBoxes.Length * 2)];
+        sweepEntries = at;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private void StripFillBlock(SoftBodyColumns b, int n, int blk)
+    {
+        float[] minX = b.F[SoftBodyColumns.FatMinX], maxX = b.F[SoftBodyColumns.FatMaxX];
+        float[] minY = b.F[SoftBodyColumns.FatMinY], maxY = b.F[SoftBodyColumns.FatMaxY];
+        float[] minZ = b.F[SoftBodyColumns.FatMinZ], maxZ = b.F[SoftBodyColumns.FatMaxZ];
+        byte[] frozen = scratch.Frozen;
+        Span<int> fill = stripBlockAt.AsSpan(blk * MaxStrips, MaxStrips);
+        for (int k = blk * StripBlock, e = Math2.Min(k + StripBlock, n); k < e; k++)
         {
             int i = order[k];
             int s0 = Strip(minZ[i]), s1 = Strip(maxZ[i]);
             for (int s = s0; s <= s1; s++)
                 sweepBoxes[fill[s]++] = new SweepBox(minX[i], maxX[i], minY[i], maxY[i], minZ[i], maxZ[i], i, frozen[i] != 0, s);
         }
-        sweepEntries = entries;
     }
 
     // S6: about this many bodies per strip, at most MaxStrips strips.
@@ -595,6 +635,8 @@ public sealed partial class SoftWorld
     private int stripCount = 1, sweepEntries;
     private float stripLow, stripScale;
     private readonly int[] stripStart = new int[MaxStrips + 1];
+    private int[] stripBlockAt = [];   // S7: per order block and strip: the count, then the first entry position
+    private const int StripBlock = 1024;
 
     // The strip of a z value: monotonic in z (the same float steps for every caller), clamped to the strips.
     private int Strip(float z)
