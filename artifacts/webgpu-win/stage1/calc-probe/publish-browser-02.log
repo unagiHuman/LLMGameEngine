@@ -1,0 +1,12 @@
+  Engine.Core -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\src\Engine.Core\bin\Release\net10.0\Engine.Core.dll
+  Engine.Numerics.Deterministic -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\src\Engine.Numerics.Deterministic\bin\Release\net10.0\Engine.Numerics.Deterministic.dll
+  Engine.Simulation.Fast -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\src\Engine.Simulation.Fast\bin\Release\net10.0\Engine.Simulation.Fast.dll
+  Engine.Physics.SoftStep -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\src\Engine.Physics.SoftStep\bin\Release\net10.0\Engine.Physics.SoftStep.dll
+  Calc -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\stage1\calc-probe\bin\Release\net10.0\browser-wasm\Calc.dll
+  Generating native code
+  LLVM compilation to IR finished in 0.37 seconds
+  LLVM generation of bitcode finished in 0.03 seconds
+  Object writing finished in 0.05 seconds, allocated 23.79 MB
+  cache:INFO: generating system asset: symbol_lists/7db9a2331ccc0ea7bbbb2505db4f32d470b2acc2.json... (this will be cached in "C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\.cache\emscripten\symbol_lists\7db9a2331ccc0ea7bbbb2505db4f32d470b2acc2.json" for subsequent builds)
+  cache:INFO:  - ok
+  Calc -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\stage1\calc-probe\out\browser-02\

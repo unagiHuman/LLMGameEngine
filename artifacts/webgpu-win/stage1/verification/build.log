@@ -1,0 +1,11 @@
+  Engine.Core -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\stage1\verification\build\bin\Engine.Core\release\Engine.Core.dll
+  Engine.Gameplay -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\stage1\verification\build\bin\Engine.Gameplay\release\Engine.Gameplay.dll
+  Engine.Gameplay.Browser.Runtime -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\stage1\verification\build\bin\Engine.Gameplay.Browser.Runtime\release\Engine.Gameplay.Browser.Runtime.dll
+  Engine.Gameplay.Browser -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\stage1\verification\build\bin\Engine.Gameplay.Browser\release\Engine.Gameplay.Browser.dll
+  Engine.Gameplay.Browser.Probe -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\stage1\verification\build\bin\Engine.Gameplay.Browser.Probe\release\Engine.Gameplay.Browser.Probe.dll
+
+ビルドに成功しました。
+    0 個の警告
+    0 エラー
+
+経過時間 00:00:11.88

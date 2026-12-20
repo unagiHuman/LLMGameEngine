@@ -1,0 +1,20 @@
+dotnet --version
+10.0.403
+slangc -version
+用語 'C:\Users\tiger\UnityProj\LLMGameEngine\.tools\slang-2026.19\bin\slangc.exe' は、コマンドレット、関数、スクリプト ファイル、または実行可能プログラムの名前として認識されません。
+名前のスペルを確認するか、パスが含まれている場合はパスが正しいことを確認してから、もう一度お試しください。
+emcc --version
+emcc (Emscripten gcc/clang-like replacement + linker emulating GNU ld) 3.1.56 (cf90417346b78455089e64eb909d71d091ecc055)
+Copyright (C) 2014 the Emscripten authors (see AUTHORS.txt)
+This is free and open source software under the MIT license.
+There is NO warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+node --version
+v24.13.1
+emsdk
+v18.20.3
+Python 3.9.2
+EM_CACHE=C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\.cache\emscripten
+microsoft.dotnet.ilcompiler.llvm.10.0.0-rc.1.26357.1.nupkg 355317 bytes
+runtime.browser-wasm.microsoft.dotnet.ilcompiler.llvm.10.0.0-rc.1.26357.1.nupkg 33640635 bytes
+runtime.win-x64.microsoft.dotnet.ilcompiler.llvm.10.0.0-rc.1.26357.1.nupkg 13805054 bytes

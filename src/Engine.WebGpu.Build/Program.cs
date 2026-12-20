@@ -21,7 +21,8 @@ try
     foreach(string name in new[]{"Engine.Gameplay.Browser.js","Engine.Gameplay.Browser.wasm"})File.Copy(Path.Combine(runtime,name),Path.Combine(output,name));
     string web=Path.Combine(root,"src/Engine.Gameplay.Browser/web");
     foreach(string name in new[]{"index.html","main.mjs"})File.Copy(Path.Combine(web,name),Path.Combine(output,name));
-    File.Copy(Path.Combine(root,"src/Engine.Rendering.WebGpu/webgpu-renderer.mjs"),Path.Combine(output,"webgpu-renderer.mjs"));
+    // webgpu-renderer.mjs statically imports these two modules.
+    foreach(string name in new[]{"webgpu-renderer.mjs","webgpu-preparation.mjs","webgpu-frustum-culling.mjs"})File.Copy(Path.Combine(root,"src/Engine.Rendering.WebGpu",name),Path.Combine(output,name));
     ForwardMesh[] meshes=[ForwardGeometry.Cube(),ForwardGeometry.Sphere()];
     var payload=meshes.Select(m=>new MeshPayload(m.Id,MemoryMarshal.Cast<ForwardVertex,float>(m.Vertices.AsSpan()).ToArray(),m.Indices)).ToArray();
     File.WriteAllText(Path.Combine(output,"meshes.json"),JsonSerializer.Serialize(payload,WebBuildJson.Default.MeshPayloadArray));
@@ -51,7 +52,8 @@ try
     File.Copy(Path.Combine(root,"third_party/dotnet-sdk-10.0.403/LICENSE.txt"),Path.Combine(notices,"dotnet-LICENSE.txt"));
     string packages=Environment.GetEnvironmentVariable("NUGET_PACKAGES")??throw new InvalidOperationException("NUGET_PACKAGES missing.");
     File.Copy(Path.Combine(packages,"runtime.browser-wasm.microsoft.dotnet.ilcompiler.llvm/10.0.0-rc.1.26357.1/THIRD-PARTY-NOTICES.TXT"),Path.Combine(notices,"nativeaot-THIRD-PARTY-NOTICES.TXT"));
-    File.Copy(Path.Combine(root,".tools/emsdk/upstream/emscripten/LICENSE"),Path.Combine(notices,"emscripten-LICENSE.txt"));
+    string emsdk=Environment.GetEnvironmentVariable("EMSDK")??throw new InvalidOperationException("EMSDK missing.");
+    File.Copy(Path.Combine(emsdk,"upstream/emscripten/LICENSE"),Path.Combine(notices,"emscripten-LICENSE.txt"));
     var files=Directory.EnumerateFiles(output,"*",SearchOption.AllDirectories).Order(StringComparer.Ordinal).Select(file=>new PayloadFile(Path.GetRelativePath(output,file).Replace('\\','/'),new FileInfo(file).Length,GameFormat.Hash(File.ReadAllBytes(file)))).ToArray();
     File.WriteAllText(Path.Combine(output,"webgpu-payload.json"),JsonSerializer.Serialize(files,WebBuildJson.Default.PayloadFileArray));
     Console.WriteLine(output);return 0;

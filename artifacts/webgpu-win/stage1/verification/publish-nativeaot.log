@@ -1,0 +1,9 @@
+  Engine.Core -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\src\Engine.Core\bin\Release\net10.0\Engine.Core.dll
+  Engine.Gameplay -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\src\Engine.Gameplay\bin\Release\net10.0\Engine.Gameplay.dll
+  Engine.Gameplay.Browser.Runtime -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\src\Engine.Gameplay.Browser.Runtime\bin\Release\net10.0\Engine.Gameplay.Browser.Runtime.dll
+  Engine.Gameplay.Browser -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\src\Engine.Gameplay.Browser\bin\Release\net10.0\browser-wasm\Engine.Gameplay.Browser.dll
+  Generating native code
+  LLVM compilation to IR finished in 0.87 seconds
+  LLVM generation of bitcode finished in 0.05 seconds
+  Object writing finished in 0.25 seconds, allocated 61.65 MB
+  Engine.Gameplay.Browser -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\stage1\gravitygate-02.preparing-4645bfc8bf85499084ef52417bb5b0d8\runtime\

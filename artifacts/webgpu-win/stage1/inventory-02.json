@@ -1,0 +1,370 @@
+{
+  "revision": "17f58facc13ed9afe263e4997405084033e55c8f",
+  "dirty": true,
+  "milliseconds": 58662.5012,
+  "profile": "gravity-gate-v1",
+  "assetHash": "60df11bb43c4c7e449b8978652548b69f2b27b1f4436b7e2f70be9d1d3002013",
+  "payloadVerified": 38,
+  "licenseMatches": true,
+  "wgslCount": 7,
+  "site": {
+    "fileCount": 39,
+    "bytes": 3554250.0,
+    "gzipBytes": 1106893.0
+  },
+  "all": {
+    "fileCount": 57,
+    "bytes": 7650698.0,
+    "gzipBytes": 2617440.0
+  },
+  "wasm": {
+    "path": "site/Engine.Gameplay.Browser.wasm",
+    "bytes": 2899500,
+    "gzipBytes": 1013246,
+    "sha256": "6b4e0c21a66a33988df4b3589d990ceb3002ef6d0f39a8b50296abb664f48fce"
+  },
+  "files": [
+    {
+      "path": "build-receipt.json",
+      "bytes": 8543,
+      "gzipBytes": 2824,
+      "sha256": "43b8516640a0d3074a9f9d8e93f25be308d28e7ab51b7bba6f998777303490b9"
+    },
+    {
+      "path": "cook-tool.log",
+      "bytes": 1075,
+      "gzipBytes": 388,
+      "sha256": "0df1eec147ad9bc6692e4118d2846b2099577cfc94eb54cf53481c05953c09a5"
+    },
+    {
+      "path": "cook.log",
+      "bytes": 162,
+      "gzipBytes": 148,
+      "sha256": "3064e424a2a3807d7321b856dd974a3a64f4ee3c99b97dee4c290a4a58fa426a"
+    },
+    {
+      "path": "engine-il/Engine.Core.dll",
+      "bytes": 29696,
+      "gzipBytes": 14337,
+      "sha256": "9e9f03e14d2e41da28528da3c10da74d95677cfc09c5e312f869041f74f97ce6"
+    },
+    {
+      "path": "engine-il/Engine.Gameplay.Browser.Runtime.dll",
+      "bytes": 152576,
+      "gzipBytes": 54617,
+      "sha256": "b31987b526d886eaacb64c4827883ba39cc7286a5cce80f7c511fa6c5cbc6fba"
+    },
+    {
+      "path": "engine-il/Engine.Gameplay.dll",
+      "bytes": 517120,
+      "gzipBytes": 168461,
+      "sha256": "701132098ad2b1f74eaf8f813ed286af25c25c977d8047ac8d885102d2f3cb8b"
+    },
+    {
+      "path": "nativeaot.log",
+      "bytes": 1071,
+      "gzipBytes": 352,
+      "sha256": "3ec1cf00885740acf03cbac1a6abb2b26dc78520b526b5cd268da24ef5a55762"
+    },
+    {
+      "path": "restore.log",
+      "bytes": 131,
+      "gzipBytes": 113,
+      "sha256": "000e98ead297a3b2bc75542eb5825e571fcef231ceca4ab5275893e82b12ae94"
+    },
+    {
+      "path": "runtime/Engine.Core.pdb",
+      "bytes": 20024,
+      "gzipBytes": 11871,
+      "sha256": "68096feadd118b5782991b23b89a92c7785e4e284509791edb56799ff7678532"
+    },
+    {
+      "path": "runtime/Engine.Core.xml",
+      "bytes": 11518,
+      "gzipBytes": 3056,
+      "sha256": "16a135797d969330fda91d28b91047ccbfe2cbde17fc09f152982ff67b8507bc"
+    },
+    {
+      "path": "runtime/Engine.Gameplay.Browser.deps.json",
+      "bytes": 1871,
+      "gzipBytes": 390,
+      "sha256": "7c39a994d624188f655d9d89fb4eae23b93d2e91572d5e8f614f28e7d0e7ae5c"
+    },
+    {
+      "path": "runtime/Engine.Gameplay.Browser.js",
+      "bytes": 89066,
+      "gzipBytes": 25030,
+      "sha256": "02822a605d41a54a242d2fc91364569ca67a6490da04e8016ed7201bc0fb5dd5"
+    },
+    {
+      "path": "runtime/Engine.Gameplay.Browser.Runtime.pdb",
+      "bytes": 91384,
+      "gzipBytes": 65013,
+      "sha256": "4de12ab20e2234a3dc1cb1c15c7f6bfc5b66d2f72dd44591bc70a141a4926cc6"
+    },
+    {
+      "path": "runtime/Engine.Gameplay.Browser.Runtime.xml",
+      "bytes": 17129,
+      "gzipBytes": 2187,
+      "sha256": "7caefcc208ef4a9ef9f9ee4481a91342169729309217df262f6f7710cb6c6b91"
+    },
+    {
+      "path": "runtime/Engine.Gameplay.Browser.wasm",
+      "bytes": 2899500,
+      "gzipBytes": 1013246,
+      "sha256": "6b4e0c21a66a33988df4b3589d990ceb3002ef6d0f39a8b50296abb664f48fce"
+    },
+    {
+      "path": "runtime/Engine.Gameplay.Browser.xml",
+      "bytes": 573,
+      "gzipBytes": 301,
+      "sha256": "4075ade17925baa2df39306bb317ff19c60c723c48f0fcf7ed5042198310c187"
+    },
+    {
+      "path": "runtime/Engine.Gameplay.pdb",
+      "bytes": 218316,
+      "gzipBytes": 142715,
+      "sha256": "f9d0d13115949a6ae0de85fd176b4c3b7f2e93fd1aded14e79b8d19e0e0117de"
+    },
+    {
+      "path": "runtime/Engine.Gameplay.xml",
+      "bytes": 36693,
+      "gzipBytes": 5498,
+      "sha256": "9781fda59aaec5695fb41a31066c9a06b1194a991fa01e59fc257dbac5976656"
+    },
+    {
+      "path": "site/Content/gravity-gate-material.gltf",
+      "bytes": 667,
+      "gzipBytes": 260,
+      "sha256": "50fd30ffd686c0388587fa760e66411085d2be57777c8ba64e95a8891301a8d6"
+    },
+    {
+      "path": "site/Content/gravity-gate-prefab.json",
+      "bytes": 442,
+      "gzipBytes": 231,
+      "sha256": "5076cdc853af311248f1bf276c554f5f448873f1aa76dfab9482a7cd514390fe"
+    },
+    {
+      "path": "site/Content/manifest.json",
+      "bytes": 331,
+      "gzipBytes": 241,
+      "sha256": "4a8688a8340ff227c5e315dada87e7d8222c5cc372335ddb6c462d80a15df3a6"
+    },
+    {
+      "path": "site/Content/sound-cues.json",
+      "bytes": 271,
+      "gzipBytes": 225,
+      "sha256": "41cf4c959d35c4e5853e8d91388e90c6f6e3a664f1db74cf8f6f8c88d5c871b4"
+    },
+    {
+      "path": "site/Engine.Gameplay.Browser.js",
+      "bytes": 89066,
+      "gzipBytes": 25030,
+      "sha256": "02822a605d41a54a242d2fc91364569ca67a6490da04e8016ed7201bc0fb5dd5"
+    },
+    {
+      "path": "site/Engine.Gameplay.Browser.wasm",
+      "bytes": 2899500,
+      "gzipBytes": 1013246,
+      "sha256": "6b4e0c21a66a33988df4b3589d990ceb3002ef6d0f39a8b50296abb664f48fce"
+    },
+    {
+      "path": "site/index.html",
+      "bytes": 1696,
+      "gzipBytes": 1051,
+      "sha256": "7da45b9ad2bc65411f7a6d25a43e17e4b97c33ff82b4b7cf7a2978a93bef5258"
+    },
+    {
+      "path": "site/LICENSE",
+      "bytes": 1067,
+      "gzipBytes": 656,
+      "sha256": "21f288b496d7fcadd0c4d58a9d4d13d49e594d0880021c1ac88f8f0b16f1cf9e"
+    },
+    {
+      "path": "site/main.mjs",
+      "bytes": 7149,
+      "gzipBytes": 2707,
+      "sha256": "ffb0533af9691552e066a39757d687b438f4ef7a14d4a499d24548a985269af9"
+    },
+    {
+      "path": "site/meshes.json",
+      "bytes": 31875,
+      "gzipBytes": 3329,
+      "sha256": "f92ee7d4cb2e78108bf83630e332b824b05b6383aba26f031131e9f9f37349b8"
+    },
+    {
+      "path": "site/notices/dotnet-LICENSE.txt",
+      "bytes": 9519,
+      "gzipBytes": 4071,
+      "sha256": "7f6839a61ce892b79c6549e2dc5a81fdbd240a0b260f8881216b45b7fda8b45d"
+    },
+    {
+      "path": "site/notices/emscripten-LICENSE.txt",
+      "bytes": 5093,
+      "gzipBytes": 1596,
+      "sha256": "620a78084fc7ca97c0b5dea9abf891f3ffcadfdbf305276f099c9c4e12fc1d86"
+    },
+    {
+      "path": "site/notices/nativeaot-THIRD-PARTY-NOTICES.TXT",
+      "bytes": 76802,
+      "gzipBytes": 13508,
+      "sha256": "49f906022173faa57fc1c39c7aba437a1c3739fb70e9e1fb63bd31a9dd079518"
+    },
+    {
+      "path": "site/shader-build.json",
+      "bytes": 4179,
+      "gzipBytes": 711,
+      "sha256": "fa9dba7d87766f49dbe4d7b0c491332c296f40912202af62565de3b2534778ce"
+    },
+    {
+      "path": "site/shaders/forward-fragment.manifest.json",
+      "bytes": 3505,
+      "gzipBytes": 1115,
+      "sha256": "39415a99772106f3fb145273a0fe83f776f68e5fd4d50a2f168372fc802a0f5f"
+    },
+    {
+      "path": "site/shaders/forward-fragment.reflection.json",
+      "bytes": 50137,
+      "gzipBytes": 2216,
+      "sha256": "ec950dca2ec36f97fa44b08e84ac88e03735e13da39444d22e4930c29b82e847"
+    },
+    {
+      "path": "site/shaders/forward-fragment.wgsl",
+      "bytes": 8420,
+      "gzipBytes": 2123,
+      "sha256": "b141575151b006cf023602d62aa9e4fd780fcac7c6c662019ccdc88b027b2762"
+    },
+    {
+      "path": "site/shaders/forward-vertex.manifest.json",
+      "bytes": 3750,
+      "gzipBytes": 1121,
+      "sha256": "cc0f98e1a4fc1fd2eaef256125605967f781804f24667f953a8c678f54dc79b4"
+    },
+    {
+      "path": "site/shaders/forward-vertex.reflection.json",
+      "bytes": 66022,
+      "gzipBytes": 2551,
+      "sha256": "455a0e4fe6579df85cbea1e96ac895162d0d94da51bfc2609ebb2fc480a651fb"
+    },
+    {
+      "path": "site/shaders/forward-vertex.wgsl",
+      "bytes": 2719,
+      "gzipBytes": 848,
+      "sha256": "c9892626bd2b19a917c978dfea7850317ef0ecd183d9390cfaeb426afdcaa0be"
+    },
+    {
+      "path": "site/shaders/generated-bloom-compose.manifest.json",
+      "bytes": 4422,
+      "gzipBytes": 1221,
+      "sha256": "f67c4091189c0563618fce72890c8b75fc585a758107e4855e3109c8d9e69ccb"
+    },
+    {
+      "path": "site/shaders/generated-bloom-compose.reflection.json",
+      "bytes": 53528,
+      "gzipBytes": 2050,
+      "sha256": "1bb701bb6d01ebc2fea726588a5af35ce38149374cb36e8672c6daac97cb6651"
+    },
+    {
+      "path": "site/shaders/generated-bloom-compose.wgsl",
+      "bytes": 10363,
+      "gzipBytes": 2259,
+      "sha256": "5baf5b1adef373247e7996c9a3766cdcb2f1799d739bb3251d52ce2ed1bd2ded"
+    },
+    {
+      "path": "site/shaders/hdr-fragment.manifest.json",
+      "bytes": 3654,
+      "gzipBytes": 1185,
+      "sha256": "830ae99fbdeee248a8b791225cab9202ac5912782c5b4deb46fa0b5ec9082ea1"
+    },
+    {
+      "path": "site/shaders/hdr-fragment.reflection.json",
+      "bytes": 50140,
+      "gzipBytes": 2220,
+      "sha256": "e92b31a7c243b21206efc62d949d7f70346a53f5f476a71db92016510dd8bf5e"
+    },
+    {
+      "path": "site/shaders/hdr-fragment.wgsl",
+      "bytes": 10039,
+      "gzipBytes": 2482,
+      "sha256": "2d4ec7391f0cf0df8fdb0bd24c8970b953966782d9a9f0a75e46e15042794aea"
+    },
+    {
+      "path": "site/shaders/web-present-fragment.manifest.json",
+      "bytes": 2842,
+      "gzipBytes": 1081,
+      "sha256": "c6825019b1201829a874c2718f4924e66bc3c7370004be1fedfb5dc283ff9085"
+    },
+    {
+      "path": "site/shaders/web-present-fragment.reflection.json",
+      "bytes": 42259,
+      "gzipBytes": 1918,
+      "sha256": "2bfc84e078868e93e02b3c222ae018fd8bc3894e6a6ea2bebe447e9eb5186b78"
+    },
+    {
+      "path": "site/shaders/web-present-fragment.wgsl",
+      "bytes": 422,
+      "gzipBytes": 258,
+      "sha256": "e15950a5dbb9c40bb3926fbdd95453822a6ecb17dd135956ff76c4f97d02bed1"
+    },
+    {
+      "path": "site/shaders/web-present-vertex.manifest.json",
+      "bytes": 2546,
+      "gzipBytes": 988,
+      "sha256": "c3d407c12d41b93710ee355ddc11e2ace453556ab7fb6daf47561d26343fd743"
+    },
+    {
+      "path": "site/shaders/web-present-vertex.reflection.json",
+      "bytes": 41132,
+      "gzipBytes": 1924,
+      "sha256": "e4f2530f27c65f14f4421925dd12cc561228e20aff7370d44d1acf794728526c"
+    },
+    {
+      "path": "site/shaders/web-present-vertex.wgsl",
+      "bytes": 557,
+      "gzipBytes": 255,
+      "sha256": "5481e9b4054dd31a09cee301db47f96d563b0f471df8c29bd8740fedc8d8f787"
+    },
+    {
+      "path": "site/shaders/web-tone.manifest.json",
+      "bytes": 2949,
+      "gzipBytes": 1105,
+      "sha256": "8d8c392e275231f61e4f30f0fa79d00bfae43a5f36824a7d0ff7f5029256d2ea"
+    },
+    {
+      "path": "site/shaders/web-tone.reflection.json",
+      "bytes": 40625,
+      "gzipBytes": 1898,
+      "sha256": "67dabe7117cb3cc8bd10763cf36069ba7dca2aee9857ba31a4bad326a2a9e210"
+    },
+    {
+      "path": "site/shaders/web-tone.wgsl",
+      "bytes": 1787,
+      "gzipBytes": 661,
+      "sha256": "367f7f83f8517f7b93730765eec531cf3b16535c6d3ef29649c4dc53a32dac64"
+    },
+    {
+      "path": "site/THIRD-PARTY-NOTICES.md",
+      "bytes": 312,
+      "gzipBytes": 252,
+      "sha256": "2dc92aab7f4320a4224ea36f1b8964c80a61a25074954ab28534dff69c4e026a"
+    },
+    {
+      "path": "site/webgpu-game.json",
+      "bytes": 589,
+      "gzipBytes": 353,
+      "sha256": "255dcfa9aefecb57eacbc62cc51d8b46ac883e6e3df84d14de1cec853d02e84e"
+    },
+    {
+      "path": "site/webgpu-payload.json",
+      "bytes": 6068,
+      "gzipBytes": 2041,
+      "sha256": "43cbce36e0fa7231580595f065a587de9cab3c5a4cf9ed9127880b84f5cd2ee3"
+    },
+    {
+      "path": "site/webgpu-renderer.mjs",
+      "bytes": 17806,
+      "gzipBytes": 5906,
+      "sha256": "093ad90fd38c369ac12b88baa90e837978a4ef3bd704db98d0d6d1d750909a4d"
+    }
+  ]
+}

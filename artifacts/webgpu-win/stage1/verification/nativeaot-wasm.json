@@ -1,0 +1,8 @@
+{
+  "runtime": "NativeAOT-LLVM",
+  "status": "passed",
+  "sameStateAndSaveAsCoreClr": true,
+  "invalidSaveHeld": true,
+  "resetAfterRecording": true,
+  "disposed": true
+}

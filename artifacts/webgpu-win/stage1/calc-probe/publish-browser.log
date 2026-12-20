@@ -1,0 +1,30 @@
+  Engine.Core -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\src\Engine.Core\bin\Release\net10.0\Engine.Core.dll
+  Engine.Numerics.Deterministic -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\src\Engine.Numerics.Deterministic\bin\Release\net10.0\Engine.Numerics.Deterministic.dll
+  Engine.Simulation.Fast -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\src\Engine.Simulation.Fast\bin\Release\net10.0\Engine.Simulation.Fast.dll
+  Engine.Physics.SoftStep -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\src\Engine.Physics.SoftStep\bin\Release\net10.0\Engine.Physics.SoftStep.dll
+  Calc -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\stage1\calc-probe\bin\Release\net10.0\browser-wasm\Calc.dll
+  Generating native code
+  LLVM compilation to IR finished in 0.4 seconds
+  LLVM generation of bitcode finished in 0.04 seconds
+  Object writing finished in 0.05 seconds, allocated 23.79 MB
+  cache:INFO: generating system asset: symbol_lists/7db9a2331ccc0ea7bbbb2505db4f32d470b2acc2.json... (this will be cached in "C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\.cache\emscripten\symbol_lists\7db9a2331ccc0ea7bbbb2505db4f32d470b2acc2.json" for subsequent builds)
+  node:internal/fs/utils:356
+      throw err;
+      ^
+
+EXEC : error : EPERM: operation not permitted, lstat 'C:\Users\tiger' [C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\stage1\calc-probe\Calc.csproj]
+      at Object.realpathSync (node:fs:2655:7)
+      at toRealPath (node:internal/modules/helpers:56:13)
+      at Module._findPath (node:internal/modules/cjs/loader:693:22)
+      at resolveMainPath (node:internal/modules/run_main:25:23)
+      at Function.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:121:24)
+      at node:internal/main/run_main_module:28:49 {
+    errno: -4048,
+    syscall: 'lstat',
+    code: 'EPERM',
+    path: 'C:\\Users\\tiger'
+  }
+
+  Node.js v18.20.3
+emcc : error : 'C:/Users/tiger/UnityProj/LLMGameEngine/.tools/emsdk/node/18.20.3_64bit/bin/node.exe C:\Users\tiger\UnityProj\LLMGameEngine\.tools\emsdk\upstream\emscripten\src\compiler.mjs C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\.cache\t\tmp95cry_53.json --symbols-only' failed (returned 1) [C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\stage1\calc-probe\Calc.csproj]
+C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\.cache\nuget\packages\microsoft.dotnet.ilcompiler.llvm\10.0.0-rc.1.26357.1\build\Microsoft.NETCore.Native.targets(616,5): error MSB3073: コマンド ""C:\Users\tiger\UnityProj\LLMGameEngine\.tools\emsdk\upstream\emscripten\emcc.bat" @obj\Release\net10.0\browser-wasm\native\link.rsp " はコード 1 で終了しました。 [C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\stage1\calc-probe\Calc.csproj]
