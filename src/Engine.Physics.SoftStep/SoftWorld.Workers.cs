@@ -11,7 +11,7 @@ namespace Engine.Physics.SoftStep;
 // not depend on the order. The result is therefore the same bits for every W and every schedule.
 public sealed partial class SoftWorld
 {
-    private const int BodyBlock = 64, PairBlock = 32, SolveBlock = 16;
+    private const int BodyBlock = 64, PairBlock = 32, SolveBlock = 16, GroupBlock = 32, WideBlock = 8, IntegrateBlock = 256, RefreshBlock = 256, EndBlock = 128, NarrowBlock = 128;
     /// <summary>Colours of the contact graph; pairs that fit none are solved after them on one worker.</summary>
     internal const int MaxColors = 32;
     /// <summary>A colour with fewer pairs is solved with the overflow (one worker): a barrier costs more than it saves.</summary>
@@ -33,7 +33,7 @@ public sealed partial class SoftWorld
 
     // Per-worker counters: ints with a stride of 16 (64 bytes), floats with a stride of 16.
     private const int StatRefits = 0, StatSpeculative = 1, StatWarm = 2, StatLinearClamps = 3, StatAngularClamps = 4, StatPositionClamps = 5,
-        StatRefreshed = 6, StatCarry = 7, StatManifolds = 8, StatPoints = 9, StatNonFinite = 10, Stride = 16;
+        StatRefreshed = 6, StatCarry = 7, StatManifolds = 8, StatPoints = 9, StatNonFinite = 10, StatMatched = 11, Stride = 16;
     private const int FloatMaxLinear = 0, FloatMaxAngular = 1, FloatDeepest = 2;
     private int[] workerInts = new int[Stride];
     private float[] workerFloats = new float[Stride];
@@ -49,6 +49,9 @@ public sealed partial class SoftWorld
     // last refresh: late[0 .. lateCount), in key order.
     private int overflowEmpty, lateCount;
     private int[] late = new int[256];
+    // S7: the late positions found by refresh block j: lateAt[j * RefreshBlock ..] (lateBlock[j] of them).
+    private int[] lateAt = new int[256], lateBlock = new int[16];
+    private int wakeSeen;
 
     // Broad-phase candidates found by each worker (the order of the lists does not matter: they are sorted by key).
     private SoftCandidateList[] workerCandidates = [new()];
@@ -174,6 +177,11 @@ public sealed partial class SoftWorld
     // whose dynamic bodies it shares. Static bodies and planes take no colour bit. A pair with no
     // points after the narrow phase goes to the overflow (the mid-tick refresh may give it points).
     // Marks the moving sides of a pair in colour c when neither is in it yet.
+    private const int WideBuckets = 5;
+
+    // Point count - 1 (0..3), or 4 for a pair with rolling resistance (solved with the scalar rows).
+    private int PairBucket(int k) => pairActive[k] - 1;   // pairActive: 1..4 points, 5 rolling (FillManifold)
+
     private bool TakeColor(int c, int ia, int ib, byte[] frozen, int words)
     {
         bool dynA = frozen[ia] == 0, dynB = frozen[ib] == 0;
@@ -185,6 +193,62 @@ public sealed partial class SoftWorld
         return true;
     }
 
+    // S7 (spec §16): the class of pairs start..end-1 of narrow block blk, after their narrow phase (every round; the last
+    // round's stays): -1 not solved (asleep, or both frozen), MaxColors no points (the overflow's empty part), -2 to colour
+    // (listed in key order at colorList[start..]). The remembered colour of every pair is carried to the new set here.
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private void ClassifyBlock(SoftBodyColumns b, int blk, int start, int end)
+    {
+        byte[] asleep = b.Asleep, frozen = scratch.Frozen;
+        byte[] lastColor = contacts.Color, nextColor = nextContacts.Color;
+        int active = 0, empty = 0;
+        for (int k = start; k < end; k++)
+        {
+            int previous = pairPrevious[k];
+            int last = previous >= 0 ? lastColor[previous] : SoftContactSet.NoColor;
+            nextColor[k] = (byte)last;
+            int slot = candidateSort[k];
+            int ia = candidateA[slot], ib = candidateB[slot];
+            if (asleep[ia] != 0 || asleep[ib] != 0 || (frozen[ia] != 0 && frozen[ib] != 0)) { pairColor[k] = -1; continue; }
+            if (pairActive[k] == 0) { pairColor[k] = MaxColors; empty++; continue; }
+            pairColor[k] = -2;
+            colorList[start + active++] = k;
+        }
+        classActive[blk] = active;
+        classEmpty[blk] = empty;
+    }
+
+    // After the last narrow round (one worker): the pairs to colour in all, and where each block's empty pairs go in the
+    // overflow (after every pair to colour, in key order). classEmpty[blk] becomes the first of them.
+    private void ClassPrefix(int pairs)
+    {
+        int active = 0, empty = 0;
+        for (int blk = 0, blocks = Blocks(pairs, NarrowBlock); blk < blocks; blk++)
+        {
+            active += classActive[blk];
+            int count = classEmpty[blk];
+            classEmpty[blk] = empty;
+            empty += count;
+        }
+        classActiveTotal = active;
+        classEmptyTotal = empty;
+    }
+
+    // The empty pairs of narrow block blk into the overflow's empty part (beside ColorPairs, which writes only the
+    // positions before it and only the class of listed pairs).
+    private void PlaceEmpty(int blk, int start, int end)
+    {
+        int at = classActiveTotal + classEmpty[blk];
+        for (int k = start; k < end; k++)
+            if (pairActive[k] == 0 && pairColor[k] == MaxColors) colorPairs[at++] = k;
+    }
+
+    private int[] colorList = [], classActive = [], classEmpty = [];
+    // S7: the slot of pair k's manifold (and its four points) in manifolds/points: the narrow block's first slots, in key
+    // order (only pairs with points have one).
+    private int[] pairSlot = [];
+    private int classActiveTotal, classEmptyTotal;
+
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void ColorPairs(SoftBodyColumns b, int n, int pairs)
     {
@@ -193,26 +257,27 @@ public sealed partial class SoftWorld
         Array.Clear(colorBits, 0, MaxColors * words);
         Span<int> counts = stackalloc int[MaxColors + 1];
         counts.Clear();
-        byte[] asleep = b.Asleep, frozen = scratch.Frozen;
-        byte[] lastColor = contacts.Color, nextColor = nextContacts.Color;
-        int used = 0;
+        byte[] frozen = scratch.Frozen;
+        byte[] nextColor = nextContacts.Color;
+        int used = 0, blocks = Blocks(pairs, NarrowBlock);
+        // ClassifyBlock listed the pairs to colour (the others: not solved, or no points yet: the overflow's empty part).
+        counts[MaxColors] = classEmptyTotal;
         // 1. In key order: a pair takes the colour it had last tick where that colour is free (the remembered colour
         // stays with pairs that are not solved now: asleep, or without points).
-        for (int k = 0; k < pairs; k++)
+        for (int blk = 0; blk < blocks; blk++)
+        for (int j = blk * NarrowBlock, je = j + classActive[blk]; j < je; j++)
         {
-            int previous = pairPrevious[k];
-            int last = previous >= 0 ? lastColor[previous] : SoftContactSet.NoColor;
-            nextColor[k] = (byte)last;
+            int k = colorList[j];
+            int last = nextColor[k];
             int slot = candidateSort[k];
             int ia = candidateA[slot], ib = candidateB[slot];
-            if (asleep[ia] != 0 || asleep[ib] != 0 || (frozen[ia] != 0 && frozen[ib] != 0)) { pairColor[k] = -1; continue; }
-            if (pairActive[k] == 0) { pairColor[k] = MaxColors; counts[MaxColors]++; continue; }   // no points yet: overflow
-            pairColor[k] = -2;
             if (last < MaxColors && TakeColor(last, ia, ib, frozen, words)) { pairColor[k] = last; counts[last]++; if (last + 1 > used) used = last + 1; }
         }
         // 2. In key order: the other pairs take the first free colour (none free: the overflow).
-        for (int k = 0; k < pairs; k++)
+        for (int blk = 0; blk < blocks; blk++)
+        for (int j = blk * NarrowBlock, je = j + classActive[blk]; j < je; j++)
         {
+            int k = colorList[j];
             if (pairColor[k] != -2) continue;
             int slot = candidateSort[k];
             int ia = candidateA[slot], ib = candidateB[slot];
@@ -236,7 +301,8 @@ public sealed partial class SoftWorld
         for (int c = kept; c < MaxColors; c++) counts[c] = 0;
         remap[MaxColors] = MaxColors;
         if (kept != used)
-            for (int k = 0; k < pairs; k++) if (pairColor[k] >= 0) pairColor[k] = remap[pairColor[k]];
+            for (int blk = 0; blk < blocks; blk++)
+            for (int j = blk * NarrowBlock, je = j + classActive[blk]; j < je; j++) { int k = colorList[j]; pairColor[k] = remap[pairColor[k]]; }
         used = kept;
         int start = 0;
         for (int c = 0; c <= MaxColors; c++) { colorStart[c] = start; start += counts[c]; }
@@ -244,21 +310,38 @@ public sealed partial class SoftWorld
         // Colours above the used ones are empty: their start is the overflow's start. The overflow holds first the
         // pairs with points (small colours, colour overflow) in key order, then from overflowEmpty the pairs without
         // points in key order; of those only the ones a refresh gave points are solved (overflowLate).
-        Span<int> fill = stackalloc int[MaxColors + 1];
-        for (int c = 0; c <= MaxColors; c++) fill[c] = colorStart[c];
-        int empty = 0;
-        for (int k = 0; k < pairs; k++) if (pairColor[k] == MaxColors && pairActive[k] == 0) empty++;
-        overflowEmpty = colorStart[MaxColors + 1] - empty;
-        int emptyFill = overflowEmpty;
-        for (int k = 0; k < pairs; k++)
+        // S7 (spec §16): within a colour the pairs are ordered by their point count (1 to 4, then the pairs with rolling
+        // resistance), each count in key order, so a lane group of four has the same count in most lanes. The pairs of a
+        // colour share no moving body: their order does not change the result.
+        Span<int> fill = stackalloc int[(MaxColors + 1) * WideBuckets];
+        fill.Clear();
+        int empty = classEmptyTotal;
+        for (int blk = 0; blk < blocks; blk++)
+        for (int j = blk * NarrowBlock, je = j + classActive[blk]; j < je; j++)
         {
+            int k = colorList[j];
             int c = pairColor[k];
-            if (c < 0) continue;
-            if (c == MaxColors && pairActive[k] == 0) colorPairs[emptyFill++] = k;
-            else colorPairs[fill[c]++] = k;
+            if (c == MaxColors) continue;
+            fill[c * WideBuckets + PairBucket(k)]++;
+        }
+        for (int c = 0; c < MaxColors; c++)
+        {
+            int at = colorStart[c];
+            for (int q = 0; q < WideBuckets; q++) { int count = fill[c * WideBuckets + q]; fill[c * WideBuckets + q] = at; at += count; }
+        }
+        fill[MaxColors * WideBuckets] = colorStart[MaxColors];
+        overflowEmpty = colorStart[MaxColors + 1] - empty;   // = classActiveTotal: PlaceEmpty writes the rest
+        for (int blk = 0; blk < blocks; blk++)
+        for (int j = blk * NarrowBlock, je = j + classActive[blk]; j < je; j++)
+        {
+            int k = colorList[j];
+            int c = pairColor[k];
+            if (c == MaxColors) colorPairs[fill[MaxColors * WideBuckets]++] = k;
+            else colorPairs[fill[c * WideBuckets + PairBucket(k)]++] = k;
         }
         colorUsed = used;
         lateCount = 0;
+        ReserveSleepEdges(colorStart[MaxColors + 1]);
     }
 }
 
@@ -274,12 +357,48 @@ internal sealed class SoftCandidateList
     // of ticks after the scene had settled. Capacity only: the result does not depend on it.
     internal int GrowTo;
 
+    private ulong[] keyTemp = [];
+    private int[] orderTemp = [];
+
+    // S7: a least-significant-digit radix sort (bytes, skipping the bytes all keys share). The keys of a list are
+    // unique (a pair is reported once), so the sorted order is the one Array.Sort gives.
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     internal void Sort()
     {
+        int n = Count;
         if (Order.Length < Keys.Length) Order = new int[Keys.Length];
-        for (int k = 0; k < Count; k++) Order[k] = k;
-        Array.Sort(Keys, Order, 0, Count);
+        for (int k = 0; k < n; k++) Order[k] = k;
+        if (n < 2) return;
+        if (keyTemp.Length < Keys.Length) { keyTemp = new ulong[Keys.Length]; orderTemp = new int[Keys.Length]; }
+        Span<int> histogram = stackalloc int[8 * 256];
+        histogram.Clear();
+        ulong[] source = Keys, target = keyTemp;
+        int[] sourceOrder = Order, targetOrder = orderTemp;
+        for (int i = 0; i < n; i++)
+        {
+            ulong key = source[i];
+            for (int d = 0; d < 8; d++) histogram[(d << 8) | (int)((key >> (d << 3)) & 0xFF)]++;
+        }
+        for (int d = 0; d < 8; d++)
+        {
+            Span<int> h = histogram.Slice(d << 8, 256);
+            int shift = d << 3;
+            if (h[(int)((source[0] >> shift) & 0xFF)] == n) continue;   // the same byte in every key
+            int sum = 0;
+            for (int v = 0; v < 256; v++) { int c = h[v]; h[v] = sum; sum += c; }
+            for (int i = 0; i < n; i++)
+            {
+                ulong key = source[i];
+                int at = h[(int)((key >> shift) & 0xFF)]++;
+                target[at] = key;
+                targetOrder[at] = sourceOrder[i];
+            }
+            (source, target) = (target, source);
+            (sourceOrder, targetOrder) = (targetOrder, sourceOrder);
+        }
+        // The sorted keys are in source: keep it as Keys (both buffers have the same length).
+        Keys = source; keyTemp = target;
+        Order = sourceOrder; orderTemp = targetOrder;
     }
 
     internal void Add(ulong key, int a, int b, int plane)

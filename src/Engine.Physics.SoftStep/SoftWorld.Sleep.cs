@@ -228,8 +228,17 @@ public sealed partial class SoftWorld
     private int MergeCarriedPairs(SoftBodyColumns b, int n, int count)
     {
         var old = contacts;
-        int carried = 0;
         if (carriedBlocks == 0) return count;   // no sleeping body (or no previous pair): see SplitCandidates
+        // S7: the carried pairs in key order from the blocks that found some (CarriedBlock counts them); none: the
+        // candidates stay as they are.
+        int carried = 0;
+        for (int block = 0; block < carriedBlocks; block++)
+        {
+            if (carriedCount[block] == 0) continue;
+            for (int r = block * CarriedBlock_, e = Math2.Min(r + CarriedBlock_, old.Count); r < e; r++)
+                if (carriedA[r] >= 0) carriedList[carried++] = r;
+        }
+        if (carried == 0) return count;
         int total = count + old.Count;
         if (mergeKeys.Length < total)
         {
@@ -246,47 +255,130 @@ public sealed partial class SoftWorld
             Array.Resize(ref candidatePlane, capacity);
             Array.Resize(ref candidateSort, capacity);
         }
+        // The merged candidates are in order (candidateSort is the identity after MergePart): each carried pair goes
+        // before the first candidate with a larger key, and the runs between them are copied whole.
         int w = 0, k = 0;
-        for (int r = 0; r < old.Count; r++)
+        for (int j = 0; j < carried; j++)
         {
-            int ia = carriedA[r];
-            if (ia < 0) continue;
+            int r = carriedList[j];
             ulong key = old.Keys[r];
-            int ib = carriedB[r], plane = carriedPlane[r];
-            while (k < count && candidateKeys[k] < key) Take(k++);
-            if (k < count && candidateKeys[k] == key) throw new InvalidOperationException("SoftStep carried pair is also a sweep candidate.");
-            mergeKeys[w] = key; mergeA[w] = ia; mergeB[w] = ib; mergePlane[w] = plane;
+            int lo = k, hi = count;
+            while (lo < hi) { int mid = (lo + hi) >>> 1; if (candidateKeys[mid] < key) lo = mid + 1; else hi = mid; }
+            if (lo < count && candidateKeys[lo] == key) throw new InvalidOperationException("SoftStep carried pair is also a sweep candidate.");
+            Run(k, lo - k);
+            k = lo;
+            mergeKeys[w] = key; mergeA[w] = carriedA[r]; mergeB[w] = carriedB[r]; mergePlane[w] = carriedPlane[r];
             w++;
-            carried++;
         }
-        while (k < count) Take(k++);
+        Run(k, count - k);
         (candidateKeys, mergeKeys) = (mergeKeys, candidateKeys);
         (candidateA, mergeA) = (mergeA, candidateA);
         (candidateB, mergeB) = (mergeB, candidateB);
         (candidatePlane, mergePlane) = (mergePlane, candidatePlane);
-        if (candidateSort.Length < candidateKeys.Length) candidateSort = new int[candidateKeys.Length];
-        for (int q = 0; q < w; q++) candidateSort[q] = q;
+        if (candidateSort.Length < candidateKeys.Length)
+        {
+            candidateSort = new int[candidateKeys.Length];
+            for (int q = 0; q < w; q++) candidateSort[q] = q;
+        }
+        else for (int q = count; q < w; q++) candidateSort[q] = q;
         return w;
 
-        void Take(int s)
+        void Run(int from, int length)
         {
-            int slot = candidateSort[s];
-            mergeKeys[w] = candidateKeys[s]; mergeA[w] = candidateA[slot]; mergeB[w] = candidateB[slot]; mergePlane[w] = candidatePlane[slot];
-            w++;
+            Array.Copy(candidateKeys, from, mergeKeys, w, length);
+            Array.Copy(candidateA, from, mergeA, w, length);
+            Array.Copy(candidateB, from, mergeB, w, length);
+            Array.Copy(candidatePlane, from, mergePlane, w, length);
+            w += length;
         }
     }
 
     // End of tick: quiet counters, islands of the awake bodies, and islands that fall asleep.
     // Returns the number of awake dynamic bodies.
-    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    private int UpdateSleep(SoftBodyColumns b, int n)
+    // S7 (spec §16): the per-tick sleep values for the workers, and the arrays they write.
+    private bool sleepTick;
+    private int sleepNeed;
+    private float sleepSpeed2;
+    private byte[] sleepReady = new byte[16], sleepTaint = new byte[16];
+    private int[] sleepEdgeA = new int[256], sleepEdgeB = new int[256], sleepEdgeBlock = new int[16];
+
+    private void BeginSleep(int n)
     {
-        var f = b.F;
-        float s = settings.SleepSpeed, s2 = s * s;
+        sleepTick = settings.SleepEnabled;
+        if (!sleepTick) return;
+        float s = settings.SleepSpeed;
+        sleepSpeed2 = s * s;
         float ticksF = settings.SleepTime * settings.TickRate;
         int need = (int)ticksF;
         if ((float)need < ticksF) need++;
         if (need < 1) need = 1;
+        sleepNeed = need;
+        if (sleepReady.Length < n + 1) { sleepReady = new byte[(n + 1) * 2]; sleepTaint = new byte[(n + 1) * 2]; }
+        sleepReady[n] = 0;   // the world slot
+    }
+
+    // The edge lists of this tick's solve positions (ColorPairs, one worker).
+    private void ReserveSleepEdges(int solved)
+    {
+        if (!sleepTick) return;
+        int blocks = Blocks(solved, PairBlock);
+        if (sleepEdgeA.Length < blocks * PairBlock) { sleepEdgeA = new int[blocks * PairBlock * 2]; sleepEdgeB = new int[blocks * PairBlock * 2]; }
+        if (sleepEdgeBlock.Length < blocks) sleepEdgeBlock = new int[blocks * 2];
+    }
+
+    // Quiet counters of bodies start..end-1 (after their final velocities): ready = quiet for the sleep time.
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private void QuietBlock(SoftBodyColumns b, int start, int end)
+    {
+        var f = b.F;
+        byte[] frozen = scratch.Frozen;
+        float[] radius = scratch.Radius;
+        float s2 = sleepSpeed2;
+        int need = sleepNeed;
+        for (int i = start; i < end; i++)
+        {
+            sleepTaint[i] = 0;
+            if (frozen[i] != 0) { sleepReady[i] = 0; continue; }
+            float vx = f[SoftBodyColumns.Vx][i], vy = f[SoftBodyColumns.Vy][i], vz = f[SoftBodyColumns.Vz][i];
+            float wx = f[SoftBodyColumns.Wx][i], wy = f[SoftBodyColumns.Wy][i], wz = f[SoftBodyColumns.Wz][i];
+            float r = radius[i];
+            bool quiet = vx * vx + vy * vy + vz * vz <= s2 && (wx * wx + wy * wy + wz * wz) * (r * r) <= s2;
+            b.Quiet[i] = quiet ? (b.Quiet[i] < need ? b.Quiet[i] + 1 : need) : 0;
+            sleepReady[i] = b.Quiet[i] >= need ? (byte)1 : (byte)0;
+        }
+    }
+
+    // Solve positions blk*PairBlock..end-1: manifolds with points between two moving bodies. Both ready: an edge of
+    // this block's list. Otherwise a ready side is marked (its island stays awake). Every mark writes 1.
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private void SleepEdges(int blk, int end)
+    {
+        byte[] frozen = scratch.Frozen;
+        int start = blk * PairBlock, count = 0;
+        for (int i = start; i < end; i++)
+        {
+            ref readonly SoftSolverManifold m = ref solveManifolds[i];
+            if (m.Count == 0) continue;
+            int a = m.A, c = m.B;
+            if (frozen[a] != 0 || frozen[c] != 0) continue;
+            byte ra = sleepReady[a], rc = sleepReady[c];
+            if ((ra & rc) != 0) { sleepEdgeA[start + count] = a; sleepEdgeB[start + count] = c; count++; }
+            else
+            {
+                if (ra != 0) sleepTaint[a] = 1;
+                if (rc != 0) sleepTaint[c] = 1;
+            }
+        }
+        sleepEdgeBlock[blk] = count;
+    }
+
+    // S7: an island (bodies joined by this tick's manifolds with points; frozen bodies do not join) sleeps when every
+    // body in it is ready. The islands of the ready bodies (joined by their edges) that no body marked are exactly
+    // those: a marked one touches a body that is not ready, and an unmarked one has no other contact.
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private int UpdateSleep(SoftBodyColumns b, int n)
+    {
+        var f = b.F;
         if (islandParent.Length < n)
         {
             int capacity = n * 2;
@@ -296,40 +388,33 @@ public sealed partial class SoftWorld
         for (int i = 0; i < n; i++)
         {
             islandParent[i] = i;
-            if (frozen[i] != 0) continue;
-            float vx = f[SoftBodyColumns.Vx][i], vy = f[SoftBodyColumns.Vy][i], vz = f[SoftBodyColumns.Vz][i];
-            float wx = f[SoftBodyColumns.Wx][i], wy = f[SoftBodyColumns.Wy][i], wz = f[SoftBodyColumns.Wz][i];
-            float r = scratch.Radius[i];
-            bool quiet = vx * vx + vy * vy + vz * vz <= s2 && (wx * wx + wy * wy + wz * wz) * (r * r) <= s2;
-            b.Quiet[i] = quiet ? (b.Quiet[i] < need ? b.Quiet[i] + 1 : need) : 0;
-            islandQuiet[i] = b.Quiet[i];
+            islandQuiet[i] = 0;   // here: 1 when a body of the island is marked
             islandMinId[i] = b.Id[i];
         }
-        // Union of awake dynamic bodies touching in this tick's manifolds (the larger root joins the smaller).
-        for (int mi = 0; mi < tickPairs; mi++)
+        // Union of the edges (the larger root joins the smaller).
+        for (int blk = 0, blocks = Blocks(colorStart[MaxColors + 1], PairBlock); blk < blocks; blk++)
         {
-            int at = slotOf[mi];
-            if (at < 0) continue;
-            ref readonly SoftSolverManifold m = ref solveManifolds[at];
-            if (m.Count == 0 || frozen[m.A] != 0 || frozen[m.B] != 0) continue;
-            int ra = Root(m.A), rb = Root(m.B);
-            if (ra == rb) continue;
-            if (ra < rb) islandParent[rb] = ra; else islandParent[ra] = rb;
+            for (int j = blk * PairBlock, e = j + sleepEdgeBlock[blk]; j < e; j++)
+            {
+                int ra = Root(sleepEdgeA[j]), rb = Root(sleepEdgeB[j]);
+                if (ra == rb) continue;
+                if (ra < rb) islandParent[rb] = ra; else islandParent[ra] = rb;
+            }
         }
         for (int i = 0; i < n; i++)
         {
-            if (frozen[i] != 0) continue;
+            if (sleepReady[i] == 0) continue;
             int root = Root(i);
-            if (root == i) continue;
-            if (b.Quiet[i] < islandQuiet[root]) islandQuiet[root] = b.Quiet[i];
             if (b.Id[i] < islandMinId[root]) islandMinId[root] = b.Id[i];
+            if (sleepTaint[i] != 0) islandQuiet[root] = 1;
         }
         int awake = 0;
         for (int i = 0; i < n; i++)
         {
             if (frozen[i] != 0) continue;
+            if (sleepReady[i] == 0) { awake++; continue; }
             int root = Root(i);
-            if (islandQuiet[root] < need) { awake++; continue; }
+            if (islandQuiet[root] != 0) { awake++; continue; }
             if (root == i) statSleptIslands++;
             b.Asleep[i] = 1;
             b.Island[i] = islandMinId[root];

@@ -20,7 +20,7 @@
 1. 作業用の状態へ受理済みの状態を写す（二重の SoA）。
 2. tick の初めの回転行列・世界の逆慣性（body ごとに 1 回）。
 3. 広域：太らせた AABB が「速度で掃いた tight な AABB＋投機の距離＋回転の分」を含まなくなった body だけ AABB を作り直す（余白 0.1 m）。持続する順を (min x, id) で挿入整列し、sweep で組を出す。平面は全ての動く body と AABB で比べる。組の鍵（小さい id << 32 | 大きい id、平面は 平面 id << 32 | body id）で整列。
-4. 狭域：組ごとに投機の余白 = 0.02 m＋(相対速度＋各 ω×外接半径)×dt（上限 1 m）。点は 2 面の中点。前の tick の組と鍵で突き合わせ、特徴 ID が同じ点の impulse と摩擦の錨を引き継ぐ（錨の無い点は今の点を両 body の局所座標で錨にする）。
+4. 狭域：組ごとに投機の余白 = 投機の距離（既定 0.02 m、S7 から 0.005 m、§16.3）＋(相対速度＋各 ω×外接半径)×dt（上限 1 m）。点は 2 面の中点。前の tick の組と鍵で突き合わせ、特徴 ID が同じ点の impulse と摩擦の錨を引き継ぐ（錨の無い点は今の点を両 body の局所座標で錨にする）。
 5. 準備：点の腕（tick の初め）、局所座標の腕、有効質量（法線・接線 2 本）、`adjusted = s0 − n·(rB − rA)`、法線の相対速度（反発用）。法線が回る組（基準が箱）では、局所座標の腕を 2 つの表面の点（中点 ∓ s0/2·n）に置き、法線を基準の箱の局所座標で持つ。soft の係数（静的な相手は 2 倍の Hz）。2 点以上の manifold は点の平均の腕と、その法線の有効質量。転がり抵抗のある組は接線 2 軸の角の有効質量。
 6. substep ×4（h = 1/256 s）：
    - 速度：v += h(g + F/m)、ω += h I⁻¹τ。速さ・角速度の上限で切り詰めて数える。
@@ -33,7 +33,7 @@
 8. impulse と錨を保存（次の tick の warm start。錨は止まっていて荷重のある点だけ）、めり込みを測る、力を消す、全 body の有限を検査。
 9. 受理：二重の状態と組の集合を入れ替える。非有限なら捨てて `SOFT_INTERNAL_NONFINITE`（旧状態・統計・tick はそのまま）。
 
-既定値：64 Hz、4 substep、接触 45 Hz（S1 は 30 Hz。substep の 1/4 で上限、静的な相手の 90 Hz は 64 Hz に切られる）、作り直し 0.04 m、減衰比 10、押し戻し 3 m/s、slop 0.005 m、投機 0.02 m、AABB 余白 0.1 m（S6 から 0.02 m、§14.5）、反発の閾値 1 m/s、速さの上限 100 m/s、角速度の上限 0.25π×256 rad/s、世界の半径 16384 m。全て Save に入る。
+既定値：64 Hz、4 substep、接触 45 Hz（S1 は 30 Hz。substep の 1/4 で上限、静的な相手の 90 Hz は 64 Hz に切られる）、作り直し 0.04 m、減衰比 10、押し戻し 3 m/s、slop 0.005 m、投機 0.02 m（S7 から 0.005 m、§16.3）、AABB 余白 0.1 m（S6 から 0.02 m、§14.5）、反発の閾値 1 m/s、速さの上限 100 m/s、角速度の上限 0.25π×256 rad/s、世界の半径 16384 m。全て Save に入る。
 
 ## 3. 統計（保存しない、Load 後は 0）
 
@@ -351,3 +351,48 @@ floor3000fric-flat には §7 の基準を緩めずにそのまま当てる（Q1
 - 保存：凸多面体のある world（`PHYSOFT3`）だけ結果が変わるので、その保存だけ契約 ID を `engine.physics.softstep/v1 s6 convex2 float32 2026-12-20`（`SoftSave.ConvexContractId`）にする。s6・s4 の ID を持つ `PHYSOFT3` は既定で `SOFT_SAVE_CONTRACT`、`ContinueOlderContract` で読む。`PHYSOFT1`・`PHYSOFT2` の契約 ID と byte は変えない。
 - 自己試験：`convex-no-fall-through`（4 形を 32 向き・id の順 2 通りで、箱・円柱・凸多面体の上へ落とす。箱を凸多面体の上へも）、`convex-sensor-all-axes`（約 6,000 姿勢で sensor の答えを、全ての面の法線と辺の外積の分離軸と比べる）、`convex-contract-older-*`。
 - 結果と測定：`plans/physics-softstep-convex-box-fix-progress.md`。
+
+## 16. S7：drop10k の速さ（2026-12-20。基準と変え方は hash を変える前・その判定の前に書く）
+
+作業指示 `plans/physics-softstep-s7-workorder.md`（ユーザーの指示「drop10k の速さもよろしく」）。hash を変えない改善を先に入れ、その後で hash を変える変更を §14.1 のユーザー決定の範囲で入れる。
+
+### 16.1 基準（全て満たして合格。届かなければ値と残る原因を記録して報告し、基準は緩めない）
+
+| # | 項目 | 基準 |
+|---|---|---|
+| E1 | drop10k の速さ | §14.2 D1 と同じ測り方（CoreCLR、worker 6 個、tick 201〜350 の中央値）で 15.6 ms 以内。段ごとの内訳と、変更ごとの効果を記録 |
+| E2 | 他の判定を落とさない | 15 場面と drop10k（600 tick）、1,200 tick の 8 場面、円柱・凸多面体の自己試験で、S6（engine `f476b449`）に合格した項目は全て合格のまま。drop10k の Q4 は 0.05 m の内 |
+| E3 | 決定論 | 16 場面の全 600 tick の Save の hash が、CoreCLR（Vector128 と scalar）と NativeAOT、worker 1・6・8 個で一致。300 tick で Save→Load して続けた結果も一致 |
+| E4 | 速さと確保が悪くならない | E2（worker 6）、fe2、1 万個が崩れるゲームの frame の p99（NativeAOT、基準 20 ms）が S6 より悪くならない。1 tick の確保 0 B（NativeAOT を含む） |
+| E5 | 保存 | §14.3 の規則で契約 ID を決める。前の build の保存を黙って違う結果で続けない |
+| E6 | 他 | SoftStep の自己試験と回帰、JS の API の確認、js-three・js-ecs-fast の template の画像が前と同じ |
+
+### 16.2 接触の解き方の並び（hash を変えない）
+
+- 色ごとの組を 4 本ずつ **lane の組（group）** にして、field ごとの配列（manifold 40 語、整数 9 語、点 26 語、それぞれ lane 4 本）へ tick ごとに詰め、`Vector128` で 4 本を同時に解く。各 lane の計算は scalar の行と同じ演算を同じ順に行う（FMA なし。lane を書かない所は足し算でなく選択で元の値を残す。max・min は比較と選択、符号は bit の反転、平方根は `SoftMath.Sqrt`）。色の中の組は動く body を共有しないので、色の中の順と lane の割り当ては結果を変えない。
+- 色の中の組は、点の数（1〜4）ごと、その中は鍵の順に並べる（転がり抵抗のある組は最後。その組と overflow・反発は今の scalar の行）。4 本の点の数がそろい、空の点の行が減る。
+- refresh で作り直す組は、lane の impulse を点の配列へ戻してから作り直し、詰め直す。最後の relax の後に全ての lane を点の配列へ戻す（反発・記憶・診断は点の配列を読む）。
+- `SoftWorld.SimdMode = Scalar` では lane を使わず S6 の行で解く（同じ bit）。
+- 一人で動く段を減らす（どれも結果は同じ）：彩色の間に他の worker が manifold を組の順のまま準備する。前の tick の組の番号は狭域の block ごとに二分探索で求める。overflow の遅れて点を得た組は refresh の block ごとに挙げる。worker の候補の整列は基数整列（鍵は一意）。持ち越す組（眠る body どうし）は block ごとに数え、挿す位置を二分探索して間を丸ごと写す。眠りの判定は、静かさを tick の終わりの body の block で数え、眠れる body どうしの辺だけで島を結び、眠れない body に触れる島に印を付ける（眠る島・島の番号・数は同じ）。
+- 投機の距離を変えた後に足した物（どれも結果は同じ）：z の帯の箱の数え・詰めを block ごとに並列にする。組の分類（眠る・点が無い・彩色する）を狭域の block の中で行い、彩色は彩色する組だけを回る（点の無い組の置き場は block ごとの数の累積で、並列に書く）。点のある組の manifold を、狭域の block の先頭から詰めた slot に書く（点の無い組は manifold を書かない）。claim の block の大きさを段ごとに変える（積分・refresh 256、狭域・組の準備・終わり 128、lane の詰め 32 group、lane の解き 8 group）。
+
+### 16.3 投機の距離（hash を変える）
+
+- `SoftWorldSettings.SpeculativeDistance` の既定を 0.02 m から **0.005 m**（slop と同じ）にする。組の余白は今までどおり「投機の距離＋相対運動×dt」なので、近づく組は運動の分だけ先に点を持つ。離れて止まっている組の点だけが減る（drop10k の投機の点 5.1 万 → 3.9 万）。
+- 保存された world は保存した値で続く（設定は Save に入る）。新しく作る world だけが変わる。
+- 試して捨てた物：作り直しの距離（`ContactRefreshDistance`）を 0.06／0.08 m にする（refresh は 2.2 → 1.0 ms だが、0.06 m で spheres の Q5、0.08 m で P2flat の Q5′ と 1,200 tick の floor3000fric の Q5″ を落とした）。広域の余白を 0.005 m にする（1,200 tick の floor3000fric の Q5″ を落とした）。
+- 契約 ID（§14.3 の規則）：解き方は §16.2 のとおり bit を変えず、投機の距離は保存された値を使うので、S6 の保存は S7 の build で S6 の build と bit 単位で同じに続く。よって契約 ID は s6 のまま上げない（前の build の保存を違う結果で続けることにならない）。これは S6 の build で書いた 300 tick の保存を S7 の build で読み、600 tick まで続けた hash が S6 の build の物と一致することで確かめる。
+
+### 16.4 結果（2026-12-20）
+
+- E1：drop10k（CoreCLR、worker 6 個、tick 201〜350 の中央値）は S6 の 24.1 ms → **約 15.0 ms**。S6 と交互の 8 回の中央値は S6 25.5、S7 15.4 ms（S6 が静かな時の 23.4〜24.1 ms と並ぶ回で S7 は 15.0〜15.1 ms）。他の session の負荷がある回は 15.7〜19.4 ms。worker 1・8・12 個は 63.2・13.5・11.6 ms（S6 98.7・21.4・18.9 ms）。
+- 段ごとの効果（worker 6 個、静かな回）：lane の解きと準備・前の組の調べ方など 24.1 → 20.2、眠りの並列化 → 19.0、投機の距離 0.005 m → 16.6、block の大きさ → 15.9、帯の並列化と組の分類 → 15.6、manifold の slot 詰め → 15.2、lane の詰めの claim → 15.0 ms。
+- 内訳（静かな回）：広域 1.5、狭域 3.7、refresh 2.0、彩色 0.7、準備 2.4、解 6.1（終わり 0.8 を含む）、眠り 0.02、積分 0.5 ms。組 7.9 万、manifold 2.7 万、点 5.8 万（投機 3.9 万）。
+- E2：S6 に合格した項目は全て合格（600 tick の 15 場面と drop10k、1,200 tick の 8 場面）。drop10k の Q4 は 0.042 → 0.032 m。drop10k の Q3・Q5・Q6 は前と同じく不合格。
+- E3：16 場面 × 9 構成の 144 run が全 tick で一致（CoreCLR Vector128・scalar、NativeAOT、worker 1・6・8、Save→Load）。
+- E4：E2（worker 6）14.2〜14.6 → 11.7〜12.7 ms、fe2 7.5〜7.9 → 6.3〜6.9 ms（交互に 3 回）。1 万個のゲームの frame の p99（NativeAOT）は公開 SDK 19.0〜20.0、S7 19.0〜19.6 ms（物理の step 4.1 → 3.3 ms）。`falloc` は CoreCLR・NativeAOT とも 0 B。
+- E5：S7 の build に投機の距離 0.02 m（S6 の保存が持つ値）を入れて 300 tick で Save→Load して続けた結果が、16 場面の全 tick で S6 の build と一致（CoreCLR worker 6、NativeAOT worker 1）。契約 ID は s6 のまま。
+- E6：自己試験（CoreCLR・NativeAOT）、回帰（新しい基準 36 OK）、JS の検査 75/75（両 runtime）、js-three・js-ecs-fast の template の画像は公開 SDK と byte 単位で同じ。
+- 未確認：ARM64（Mac）の Vector128 の bit。x64 の Vector128 と scalar が同じ bit であることは確かめた。
+- 残る原因：解（約 6 ms。色ごとの barrier の待ちが約 0.6 ms、body の集めは lane の転置が要る）、狭域の箱どうしの切り取り（点のある組で約 490 ns）、refresh で毎 tick 約 7,900 組を作り直す事。
+- 新しい hash の表と測定の詳細は `artifacts/js-physics/report-s7.md`、回帰の基準は `artifacts/physics-soft/s7/baseline`（どちらも repository の外）。
