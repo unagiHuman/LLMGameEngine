@@ -21,7 +21,8 @@ try
     foreach(string name in new[]{"Engine.Gameplay.Browser.js","Engine.Gameplay.Browser.wasm"})File.Copy(Path.Combine(runtime,name),Path.Combine(output,name));
     string web=Path.Combine(root,"src/Engine.Gameplay.Browser/web");
     foreach(string name in new[]{"index.html","main.mjs"})File.Copy(Path.Combine(web,name),Path.Combine(output,name));
-    File.Copy(Path.Combine(root,"src/Engine.Rendering.WebGpu/webgpu-renderer.mjs"),Path.Combine(output,"webgpu-renderer.mjs"));
+    // webgpu-renderer.mjs statically imports these two modules.
+    foreach(string name in new[]{"webgpu-renderer.mjs","webgpu-preparation.mjs","webgpu-frustum-culling.mjs"})File.Copy(Path.Combine(root,"src/Engine.Rendering.WebGpu",name),Path.Combine(output,name));
     ForwardMesh[] meshes=[ForwardGeometry.Cube(),ForwardGeometry.Sphere()];
     var payload=meshes.Select(m=>new MeshPayload(m.Id,MemoryMarshal.Cast<ForwardVertex,float>(m.Vertices.AsSpan()).ToArray(),m.Indices)).ToArray();
     File.WriteAllText(Path.Combine(output,"meshes.json"),JsonSerializer.Serialize(payload,WebBuildJson.Default.MeshPayloadArray));

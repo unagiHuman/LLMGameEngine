@@ -115,3 +115,11 @@ node "$p/run.cjs" -1
 ~~~
 
 `-1` は全刻みの照合用 JSON を標準出力に出す。[計測スクリプト](calc-probe/measure.ps1) は同梱の trace-win.json と trace-wasm.json を基準に最終値を検査する。段階2、ブラウザでの計算、Mac との比較、ゲーム規模での統合は未実施。
+
+## 追記（Claude、2026-12-20）：配信漏れの修正とブラウザでの確認
+
+- [Program.cs 24–25 行](../../../src/Engine.WebGpu.Build/Program.cs#L24) で、`webgpu-renderer.mjs` が静的に import する `webgpu-preparation.mjs` と `webgpu-frustum-culling.mjs` も配信へコピーするようにした（import の閉包はこの 3 本）。
+- 再 build は `gravitygate-03`、終了コード 0、53 秒。
+- Claude の desktop app 内蔵ブラウザ（Chromium）で `node eng/webgpu-preview.cjs .../gravitygate-03/site` を開いた。球・床・門・ゴールが描画され、開始で Tick が進み、門の開閉が反映された。
+- `?verify` は `status: verified`、`errors: []`。adapter は NVIDIA lovelace、5 shader ready、保存・復元・再実行・不正保存の保持・リサイズ復元がすべて true。GPU の段合計は中央値 0.197 ms（60 frame）。
+- Chrome 本体と Safari、キー入力、長時間の動作は未確認。
