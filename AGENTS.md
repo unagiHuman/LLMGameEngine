@@ -190,6 +190,7 @@ Unityのプロフェッショナル
 - 新しい描画能力の優先選定では、制作工程の自動化、自然な変更API、実装に一致する探索・修正用診断、一般Pass/Resource・画面データの公開を確認する。実装済みの限定Compute/BufferやTarget offline Compileを未実装として再開しない。Godotを参考にしたScene再利用はゲーム制作層の別工程として扱う。
 - LLM向け能力は同じ制作課題の成功率・修正回数・操作数・完成時間で評価する。GPU数値検査と制作評価を区別し、未測定を改善済みとしない。評価問題/検証器/承認baselineを評価Agentが書き換えて成功扱いしない。詳細は上記ロードマップを参照する。
 - 2026-10-04の新規引継ぎ[公開Render Graph・Target構成案](spec/render-target-composition-proposal.md)に従い、既存Pipelineを公開宣言から生成する実行計画へ段階的に一般化する。Forward等は公開契約上の構成テンプレートとし、Scene/Material/Shaderを共通に保ち、表現要求・実Device Capability・公開Target Profileから選ぶ。独自Passを暗黙に削除・置換せず、必須不足・許可されない代替を具体的に拒否する。実装済みの初回範囲は[公開Forward・Target Profile v1](spec/render-target-composition-v1.md)で、一般Pass/RHI・新方式・他Targetの完成とは区別する。
+- 2026-12-20のユーザー決定に従い、将来Metalへ移ることを見込んで描画を作る。まずMoltenVKで動かし、薄い共通の層を少しずつ作り、計測で必要と分かればMetal版を足す。新しい描画機能では、Vulkanの型と呼び出しを新しい場所へ広げない。詳細は[Metalを見込んだ進め方](plans/engine-metal-migration-plan.md)を参照する。
 
 ## 描画品質：近景・遠景の制作と受理（2026-10-15・ユーザー指定）
 
