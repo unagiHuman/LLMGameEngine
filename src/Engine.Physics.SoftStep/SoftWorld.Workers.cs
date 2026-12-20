@@ -193,7 +193,7 @@ public sealed partial class SoftWorld
         return true;
     }
 
-    // S7 (spec §15): the class of pairs start..end-1 of narrow block blk, after their narrow phase (every round; the last
+    // S7 (spec §16): the class of pairs start..end-1 of narrow block blk, after their narrow phase (every round; the last
     // round's stays): -1 not solved (asleep, or both frozen), MaxColors no points (the overflow's empty part), -2 to colour
     // (listed in key order at colorList[start..]). The remembered colour of every pair is carried to the new set here.
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
@@ -310,7 +310,7 @@ public sealed partial class SoftWorld
         // Colours above the used ones are empty: their start is the overflow's start. The overflow holds first the
         // pairs with points (small colours, colour overflow) in key order, then from overflowEmpty the pairs without
         // points in key order; of those only the ones a refresh gave points are solved (overflowLate).
-        // S7 (spec §15): within a colour the pairs are ordered by their point count (1 to 4, then the pairs with rolling
+        // S7 (spec §16): within a colour the pairs are ordered by their point count (1 to 4, then the pairs with rolling
         // resistance), each count in key order, so a lane group of four has the same count in most lanes. The pairs of a
         // colour share no moving body: their order does not change the result.
         Span<int> fill = stackalloc int[(MaxColors + 1) * WideBuckets];

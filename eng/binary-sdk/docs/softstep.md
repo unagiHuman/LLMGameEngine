@@ -93,7 +93,7 @@ for bit. S6 solves contacts in another order and uses a broad-phase margin (`Aab
 build's solver (not bit for bit with the build that wrote them), and `world.LoadedContract` names the contract the save
 was written under. Older contracts (s2, s3) always stop.
 A world that uses collision filters, sensors or cylinders (below) writes `PHYSOFT2` instead (the plane records end with
-the filter group, mask and sensor flag, the body records also with the cylinder's side count); every other world keeps the `PHYSOFT1` bytes. A world with convex polyhedra (J24c) writes `PHYSOFT3`: also a table of the shapes (vertices and faces as given) and each body's shape number; loading rebuilds and checks each shape. `SoftWorld.Load(bytes)` reads all three
+the filter group, mask and sensor flag, the body records also with the cylinder's side count); every other world keeps the `PHYSOFT1` bytes. A world with convex polyhedra (J24c) writes `PHYSOFT3`: also a table of the shapes (vertices and faces as given) and each body's shape number; loading rebuilds and checks each shape. `PHYSOFT3` has a contract of its own (`SoftSave.ConvexContractId`): earlier builds let convex polyhedra fall through boxes, so their `PHYSOFT3` saves stop with `SOFT_SAVE_CONTRACT` unless `ContinueOlderContract` is given. `SoftWorld.Load(bytes)` reads all three
 and continues bit for bit. Saves of the current solver (`PHYDYN01`) stop with `SOFT_SAVE_OLD_SOLVER`;
 other rejections: `SOFT_SAVE_MAGIC`, `SOFT_SAVE_CONTRACT`, `SOFT_SAVE_TRUNCATED`, `SOFT_SAVE_INVALID`.
 
@@ -116,6 +116,12 @@ Collision filters and sensors (J24b, the SoftWorld entry): `SoftBodyDefinition.F
 all bits; a pair collides when `(groupA & maskB) != 0 && (groupB & maskA) != 0`, tested in the broad phase) and `IsSensor`
 (the pair touches while the shapes overlap — `CopyTouchingPairs` — but is never solved and joins no island), the same on
 `SoftPlane`, and `SetCollision(id, group, mask, sensor)` between ticks.
+
+Kinematic bodies (J24, the SoftWorld entry): `SoftBodyDefinition.IsKinematic` — moved only by `SetVelocity` / `SetPose`; pushes dynamic
+bodies. It makes no pairs with static bodies, other kinematic bodies or planes, and that includes sensors: a kinematic
+body that crosses a static or kinematic sensor, or a sensor plane, is not in `CopyTouchingPairs`. To detect one, make the
+sensor a dynamic body (`IsSensor = true`, not `IsStatic` or `IsKinematic`) and, before each `Step`, put it back with
+`SetPose` and `SetVelocity(id, default)` (gravity moves it otherwise). Dynamic bodies touch every kind of sensor.
 
 Cylinders (J24b): `SoftBodyDefinition.Cylinder(id, radiusTop, radiusBottom, height, segments, mass, material)` — a convex prism
 of `segments` sides along local Y (a frustum when the radii differ), the body position at the middle of the height; ring

@@ -3,7 +3,7 @@ using System.Runtime.Intrinsics;
 
 namespace Engine.Physics.SoftStep;
 
-// S7 (spec §15): the contact rows of four manifolds of one colour at once, one Vector128 lane per manifold, from lane
+// S7 (spec §16): the contact rows of four manifolds of one colour at once, one Vector128 lane per manifold, from lane
 // arrays packed once a tick (a field of the four lanes side by side: one vector load instead of four gathers).
 //
 // Group g of colour c holds the solve positions colorStart[c] + 4 (g - wideBase[c]) + lane. Within a colour no two

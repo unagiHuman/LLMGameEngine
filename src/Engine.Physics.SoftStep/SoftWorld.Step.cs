@@ -294,7 +294,7 @@ public sealed partial class SoftWorld
         Barrier(ref phase);
         if (sleepTick)
         {
-            // S7: the contacts of the islands (spec §15): edges between bodies ready to sleep, and the marks of ready
+            // S7: the contacts of the islands (spec §16): edges between bodies ready to sleep, and the marks of ready
             // bodies that touch a body that is not.
             for (int blk = Claim(), blocks = Blocks(solvedCount, PairBlock); blk < blocks; blk = Claim())
                 SleepEdges(blk, Math2.Min(blk * PairBlock + PairBlock, solvedCount));
@@ -329,7 +329,7 @@ public sealed partial class SoftWorld
         SolveOverflow(ref phase, pass, h);
         if (wideTick && pass != SolvePass.Restitution)
         {
-            // S7: the same colours in the same order, four manifolds per lane group (spec §15).
+            // S7: the same colours in the same order, four manifolds per lane group (spec §16).
             for (int c = colorUsed - 1; c >= 0; c--)
             {
                 int first = wideBase[c], count = wideBase[c + 1] - first;
@@ -1155,7 +1155,7 @@ public sealed partial class SoftWorld
         // Rolling radius: the sphere's (the mean of both for two spheres).
         bool sphereA = plane < 0 && sc.Shape[ia].Kind == SoftShapeKind.Sphere, sphereB = sc.Shape[ib].Kind == SoftShapeKind.Sphere;
         sm.Rolling = sphereA || sphereB ? rolling : 0f;
-        pairActive[k] = (byte)(sm.Rolling > 0f ? 5 : m.Count);   // S7: 1..4 points, 5 rolling (the colour order, spec §15)
+        pairActive[k] = (byte)(sm.Rolling > 0f ? 5 : m.Count);   // S7: 1..4 points, 5 rolling (the colour order, spec §16)
         sm.RollRadius = sphereA && sphereB ? 0.5f * (sc.Radius[ia] + sc.Radius[ib]) : sphereA ? sc.Radius[ia] : sphereB ? sc.Radius[ib] : 0f;
         sm.RollImpulse1 = 0f; sm.RollImpulse2 = 0f; sm.SpinImpulse = 0f;
         float ddx = sc.Dx[ib] - sc.Dx[ia], ddy = sc.Dy[ib] - sc.Dy[ia], ddz = sc.Dz[ib] - sc.Dz[ia];

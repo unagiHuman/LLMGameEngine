@@ -35,6 +35,7 @@ internal static class SelfTests
         FiltersSensors();
         Cylinders();
         Convexes();
+        ConvexPairs();
         Spins();
         Check("example", Example.Run() == 0);
         string fingerprint = NumericFingerprint();
@@ -427,6 +428,12 @@ internal static class SelfTests
         bool same = w7.Save().AsSpan().SequenceEqual(save);
         for (int t = 0; t < 150; t++) { w6.Step(); w7.Step(); same &= w6.Save().AsSpan().SequenceEqual(w7.Save()); }
         Check("convex-save", save.AsSpan(0, 8).SequenceEqual(SoftSave.MagicConvex) && same);
+        // PHYSOFT3 has a contract of its own; a convex save of the s6 contract stops by default and continues with the option
+        var olderConvex = (byte[])save.Clone();
+        SoftSave.ContractFingerprint().CopyTo(olderConvex, 8);
+        Expect("convex-contract-older-default", "SOFT_SAVE_CONTRACT", () => SoftWorld.Load(olderConvex));
+        Check("convex-contract-older-continue", SoftWorld.Load(olderConvex, SoftLoadOptions.ContinueOlderContract) is var oc
+            && oc.LoadedContract == SoftSave.ContractId && oc.Save().AsSpan().SequenceEqual(save) && SoftWorld.Load(save).LoadedContract == SoftSave.ConvexContractId);
         // a ray hits the cube's face
         var w8 = World();
         w8.AddBody(SoftBodyDefinition.ConvexHull(10, cube, 1f, m) with { IsStatic = true }, SoftBodyState.At(new(0f, 0.5f, 0f)));
@@ -445,6 +452,118 @@ internal static class SelfTests
         Expect("convex-not-convex", "SOFT_CONVEX_NOT_CONVEX", () => SoftConvexShape.Create(dent, dentF));
         Expect("convex-too-many", "SOFT_CONVEX_VERTEX_COUNT", () => SoftConvexShape.Create(RockPoints(65, 3u, new(1f, 1f, 1f)), CubeF));
         Expect("convex-kind-without-shape", "SOFT_SHAPE_RANGE", () => World().AddBody(new SoftBodyDefinition(10, SoftShapeKind.Convex, new(0.5f, 0.5f, 0.5f), 1f, m), SoftBodyState.At(new(0f, 1f, 0f))));
+    }
+
+    // J24c fix: hulls against boxes and each other. The table of the box edges named wrong faces, left two edges out and had
+    // two twice: pairs were dropped as separated while deep in contact, and (rarely) touched while apart.
+    private static void ConvexPairs()
+    {
+        var m = new SoftMaterial(0.5f, 0f);
+        // a frustum (dressed stone), a wedge, a rock, and the cube
+        SoftVector3[] fv = [new(-.5f, -.4f, -.5f), new(.5f, -.4f, -.5f), new(.35f, .4f, -.3f), new(-.35f, .4f, -.3f), new(-.5f, -.4f, .5f), new(.5f, -.4f, .5f), new(.35f, .4f, .3f), new(-.35f, .4f, .3f)];
+        SoftVector3[] wv = [new(-.5f, -.4f, -.5f), new(.5f, -.4f, -.5f), new(.5f, -.4f, .5f), new(-.5f, -.4f, .5f), new(-.5f, .4f, -.5f), new(.5f, .4f, -.5f)];
+        int[][] wf = [[0, 1, 2, 3], [0, 4, 5, 1], [3, 2, 5, 4], [0, 3, 4], [1, 5, 2]];
+        var rp = RockPoints(24, 7u, new(0.5f, 0.35f, 0.4f));
+        (string Name, SoftVector3[] V, int[][] F)[] shapes = [("frustum", fv, CubeF), ("wedge", wv, wf), ("rock", rp, HullFaces(rp)), ("cube", CubeV, CubeF)];
+        var made = shapes.Select(s => SoftConvexShape.Create(s.V, s.F)).ToArray();
+
+        // Drops: every shape at 32 yaws on a wide and a narrow static box, a static cylinder and a static frustum, and a box on
+        // each static shape; the falling body has the lower or the higher id. Nothing may fall through.
+        int drops = 0, fell = 0; string first = "";
+        void Drop(string name, SoftBodyDefinition ground, SoftVector3 at, SoftBodyDefinition body, int q, bool low)
+        {
+            var w = new SoftWorld(new SoftWorldSettings { Gravity = new(0f, -9.82f, 0f) });
+            w.AddBody(ground with { Id = low ? 20u : 10u }, SoftBodyState.At(at));
+            uint id = low ? 10u : 20u;
+            w.AddBody(body with { Id = id }, new SoftBodyState(new(0f, 1f, 0f), SoftQuaternion.FromAxisAngle(SoftVector3.UnitY, q * 0.1f)));
+            // Until it has landed (1 m takes 29 ticks): below the ground's top means it went through.
+            for (int t = 1; t <= 60; t++) w.Step();
+            drops++;
+            if (w.GetPose(id).Position.Y < 0.05f) { fell++; if (first == "") first = $" first: {name} yaw {q} low {low}"; }
+        }
+        for (int q = 0; q < 32; q++)
+            foreach (bool low in new[] { false, true })
+            {
+                for (int k = 0; k < made.Length; k++)
+                {
+                    var body = SoftBodyDefinition.ConvexHull(1, made[k], 2f, m);
+                    Drop(shapes[k].Name + " on wide box", SoftBodyDefinition.StaticBox(1, new(20f, 0.5f, 20f), m), new(0f, -0.5f, 0f), body, q, low);
+                    Drop(shapes[k].Name + " on box", SoftBodyDefinition.StaticBox(1, new(1f, 0.5f, 1f), m), new(0f, -0.5f, 0f), body, q, low);
+                    Drop(shapes[k].Name + " on cylinder", SoftBodyDefinition.Cylinder(1, 1f, 1f, 1f, 16, 0f, m) with { IsStatic = true }, new(0f, -0.5f, 0f), body, q, low);
+                    Drop(shapes[k].Name + " on frustum", SoftBodyDefinition.ConvexHull(1, made[0], 0f, m) with { IsStatic = true }, new(0f, -0.4f + made[0].CenterOfMass.Y, 0f), body, q, low);
+                }
+                Drop("box on frustum", SoftBodyDefinition.ConvexHull(1, made[0], 0f, m) with { IsStatic = true }, new(0f, -0.4f + made[0].CenterOfMass.Y, 0f), SoftBodyDefinition.Box(1, new(0.5f, 0.4f, 0.5f), 2f, m), q, low);
+                Drop("box on cube", SoftBodyDefinition.ConvexHull(1, made[3], 0f, m) with { IsStatic = true }, new(0f, -0.5f, 0f), SoftBodyDefinition.Box(1, new(0.5f, 0.4f, 0.5f), 2f, m), q, low);
+            }
+        Check("convex-no-fall-through", fell == 0, $"fell {fell}/{drops}{first}");
+
+        // Sensor pairs against all separating axes (every face normal and every edge cross product): the same answer wherever
+        // the shapes are more than 2 mm apart or inside each other. Yaw only (parallel faces), slightly tilted, and any rotation.
+        uint seed = 11u;
+        float R() { seed = seed * 1664525u + 1013904223u; return (seed >> 8) / 16777216f; }
+        int poses = 0, wrong = 0, touching = 0; string firstWrong = "";
+        var pairs = new SoftTouchingPair[4];
+        for (int t = 0; t < 6000; t++)
+        {
+            int ka = t % (made.Length + 1), kb = (t / 5) % made.Length;   // A: a box of any size, or a hull
+            SoftVector3 half = t % 2 == 0 ? new(20f, 0.5f, 20f) : new(0.2f + R(), 0.2f + R(), 0.2f + R());
+            var va = ka == made.Length ? CubeV.Select(v => new SoftVector3(2f * v.X * half.X, 2f * v.Y * half.Y, 2f * v.Z * half.Z)).ToArray()
+                : shapes[ka].V.Select(v => v - made[ka].CenterOfMass).ToArray();
+            var fa = ka == made.Length ? CubeF : shapes[ka].F;
+            var vb = shapes[kb].V.Select(v => v - made[kb].CenterOfMass).ToArray();
+            var axis = (t % 3) switch
+            {
+                0 => SoftVector3.UnitY,
+                1 => new SoftVector3(2e-4f * (R() - 0.5f), 1f, 2e-4f * (R() - 0.5f)).NormalizeOr(SoftVector3.UnitY),
+                _ => new SoftVector3(R() - 0.5f, R() - 0.5f, R() - 0.5f).NormalizeOr(SoftVector3.UnitY),
+            };
+            var rot = SoftQuaternion.FromAxisAngle(axis, 6f * R());
+            var at = new SoftVector3(2f * R() - 1f, 2.4f * R() - 1.2f, 2f * R() - 1f);
+            var mr = SoftMatrix3.FromRotation(rot);
+            float sep = Separation(va, fa, vb.Select(v => at + mr.Transform(v)).ToArray(), shapes[kb].F);
+            if (SoftMath.Abs(sep) < 0.002f) continue;
+            var w = new SoftWorld(new SoftWorldSettings { Gravity = default });
+            var da = ka == made.Length ? SoftBodyDefinition.StaticBox(10, half, m) : SoftBodyDefinition.ConvexHull(10, made[ka], 0f, m) with { IsStatic = true };
+            w.AddBody(da with { IsSensor = true }, SoftBodyState.At(default));
+            w.AddBody(SoftBodyDefinition.ConvexHull(t % 4 < 2 ? 5u : 20u, made[kb], 1f, m), new SoftBodyState(at, rot));
+            w.Step();
+            bool touch = w.CopyTouchingPairs(pairs) > 0;
+            poses++; if (sep < 0f) touching++;
+            if (touch != sep < 0f) { wrong++; if (firstWrong == "") firstWrong = $" first: pose {t} A {(ka == made.Length ? "box" : shapes[ka].Name)} B {shapes[kb].Name} separation {sep.ToString("R", C)}"; }
+        }
+        Check("convex-sensor-all-axes", wrong == 0 && touching > 1000 && poses - touching > 1000, $"wrong {wrong}/{poses} (overlapping {touching}){firstWrong}");
+    }
+
+    // The largest separation over every face normal and edge cross product of two convex solids (below zero: they overlap).
+    private static float Separation(SoftVector3[] a, int[][] fa, SoftVector3[] b, int[][] fb)
+    {
+        float best = -3.4e38f;
+        void Axis(SoftVector3 n)
+        {
+            float l2 = n.LengthSquared();
+            if (!(l2 > 1e-10f)) return;
+            n = n * (1f / SoftMath.Sqrt(l2));
+            float minA = 3.4e38f, maxA = -3.4e38f, minB = 3.4e38f, maxB = -3.4e38f;
+            foreach (var v in a) { float d = SoftVector3.Dot(n, v); minA = SoftMath.Min(minA, d); maxA = SoftMath.Max(maxA, d); }
+            foreach (var v in b) { float d = SoftVector3.Dot(n, v); minB = SoftMath.Min(minB, d); maxB = SoftMath.Max(maxB, d); }
+            best = SoftMath.Max(best, SoftMath.Max(minB - maxA, minA - maxB));
+        }
+        static List<SoftVector3> Edges(SoftVector3[] v, int[][] f)
+        {
+            var e = new List<SoftVector3>();
+            foreach (var face in f)
+                for (int k = 0; k < face.Length; k++)
+                {
+                    int i = face[k], j = face[(k + 1) % face.Length];
+                    if (i < j) e.Add((v[j] - v[i]).NormalizeOr(default));
+                }
+            return e;
+        }
+        foreach (var f in fa) Axis(SoftVector3.Cross(a[f[1]] - a[f[0]], a[f[2]] - a[f[0]]));
+        foreach (var f in fb) Axis(SoftVector3.Cross(b[f[1]] - b[f[0]], b[f[2]] - b[f[0]]));
+        var eb = Edges(b, fb);
+        foreach (var x in Edges(a, fa)) foreach (var y in eb) Axis(SoftVector3.Cross(x, y));
+        return best;
     }
 
     // J24b: collision filters, sensors, PHYSOFT2 saves.

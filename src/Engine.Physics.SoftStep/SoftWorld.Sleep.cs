@@ -295,7 +295,7 @@ public sealed partial class SoftWorld
 
     // End of tick: quiet counters, islands of the awake bodies, and islands that fall asleep.
     // Returns the number of awake dynamic bodies.
-    // S7 (spec §15): the per-tick sleep values for the workers, and the arrays they write.
+    // S7 (spec §16): the per-tick sleep values for the workers, and the arrays they write.
     private bool sleepTick;
     private int sleepNeed;
     private float sleepSpeed2;

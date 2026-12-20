@@ -360,8 +360,8 @@ public sealed class SoftConvexShape
     private static string Format(float x) => x.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture);
 }
 
-/// <summary>J24c: the edges of a hull with the two faces of each (vertex A to B runs counter-clockwise in face F0, B to A
-/// in F1), for the separating-axis test of edge pairs.</summary>
+/// <summary>J24c: the edges of a hull with the two faces of each (in either order: the arc test does not
+/// depend on it), for the separating-axis test of edge pairs.</summary>
 internal sealed class SoftHullEdges
 {
     internal readonly int Count;
@@ -371,21 +371,18 @@ internal sealed class SoftHullEdges
 
     internal static SoftHullEdges FromFaces(ReadOnlySpan<int> start, ReadOnlySpan<byte> index, int faceCount)
     {
+        // The two faces of each edge whichever way they go round: BuildBox lists opposite faces in the same turn.
         const int V = SoftHull.MaxVertices;
-        var faceOf = new int[V * V];
-        for (int f = 0; f < faceCount; f++)
-            for (int t = start[f]; t < start[f + 1]; t++)
-            {
-                int a = index[t], b = index[t + 1 == start[f + 1] ? start[f] : t + 1];
-                faceOf[a * V + b] = f;
-            }
+        var first = new int[V * V];   // face + 1 that had the edge (low vertex, high vertex) first
         var la = new List<byte>(); var lb = new List<byte>(); var l0 = new List<byte>(); var l1 = new List<byte>();
         for (int f = 0; f < faceCount; f++)
             for (int t = start[f]; t < start[f + 1]; t++)
             {
                 int a = index[t], b = index[t + 1 == start[f + 1] ? start[f] : t + 1];
-                if (a > b) continue;
-                la.Add((byte)a); lb.Add((byte)b); l0.Add((byte)f); l1.Add((byte)faceOf[b * V + a]);
+                if (a > b) (a, b) = (b, a);
+                ref int other = ref first[a * V + b];
+                if (other == 0) { other = f + 1; continue; }
+                la.Add((byte)a); lb.Add((byte)b); l0.Add((byte)(other - 1)); l1.Add((byte)f);
             }
         return new SoftHullEdges(la.Count, [.. la], [.. lb], [.. l0], [.. l1]);
     }
