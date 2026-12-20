@@ -1444,6 +1444,7 @@ export class World extends EventTarget {
     this._matList = mats;
     this._classes = new Map(mats.map((m, i) => [m, i]));
     const cmOf = (a, b) => (a && b && this.getContactMaterial(a, b)) || this.defaultContactMaterial;
+    this._drain();
     const io = this._buffers().io.length >= 2 * n * n ? this._b.io : (this._n.reserve(2 * n * n), this._buffers().io);
     const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
     for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) {
@@ -1499,6 +1500,7 @@ export class World extends EventTarget {
   // Adds a body to the native world (io: see JsPhysicsWorld.Add).
   _native(b) {
     this._check(b);
+    this._drain();   // the add's values start at io[0]
     if (b.type === Body.DYNAMIC && b.allowSleep === false && this.allowSleep) note('JS_PHYSICS_BODY_ALLOW_SLEEP', 'body.allowSleep = false: the body is woken every step (its island stays awake)');
     const io = this._buffers().io, s = b.shapes[0], st = b.type === Body.STATIC;
     const q = unitQ(b.quaternion);
@@ -1535,6 +1537,10 @@ export class World extends EventTarget {
     this._native(b);
   }
   _wake(b) { if (this._n && b._slot >= 0) this._command(5, b._slot); }
+  // Calls that write io from its start (an add, the material pairs, a ray's hits) first apply the commands queued for
+  // the next tick, which are kept there: they would be overwritten (until J24d, a body added again in _flush, or an
+  // addBody or a ray after wakeUp, lost or garbled the commands queued before it).
+  _drain() { if (this._commands) { this._n.apply(this._commands); this._commands = 0; } }
   // cannon-es damping: v *= (1 - damping)^dt per step (V8's Math.pow: the same on every machine with this engine)
   _factors(b) { const dt = this._tickDt; return [Math.fround(Math.pow(1 - b.linearDamping, dt)), Math.fround(Math.pow(1 - b.angularDamping, dt))]; }
 
@@ -1724,6 +1730,7 @@ export class World extends EventTarget {
   // Poses the page set since the last step reach SoftStep before a ray (without stepping).
   _flushPoses() {
     if (!this._n) return;
+    this._drain();   // the ray's hits are written from io[0]
     for (const b of this.bodies) {
       if (b._slot < 0) continue;
       if (b._sent.mesh && b.shapes[0]._version !== b._sent.version) { this._reAdd(b); continue; }   // a mesh reshaped (setHeightValueAtIndex, setScale)
