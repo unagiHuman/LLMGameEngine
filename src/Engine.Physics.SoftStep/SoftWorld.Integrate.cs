@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 
 namespace Engine.Physics.SoftStep;
@@ -10,12 +11,14 @@ public sealed partial class SoftWorld
 {
     // Bodies start..end-1 (a block). The vector path takes groups of four from start; the
     // scalar path the rest. Clamp counts and maxima go to worker w.
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void IntegrateVelocities(SoftBodyColumns b, int start, int end, float h, int wk)
     {
         if (SimdMode == SoftSimdMode.Vector128) start = IntegrateVelocitiesVector(b, start, end, h, wk);
         IntegrateVelocitiesScalar(b, start, end, h, wk);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void IntegrateVelocitiesScalar(SoftBodyColumns b, int start, int n, float h, int wk)
     {
         var f = b.F;
@@ -60,6 +63,7 @@ public sealed partial class SoftWorld
     }
 
     // Returns the first body index left for the scalar tail.
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private int IntegrateVelocitiesVector(SoftBodyColumns b, int start, int n, float h, int wk)
     {
         var f = b.F;
@@ -118,12 +122,14 @@ public sealed partial class SoftWorld
         return i;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void IntegratePositions(SoftBodyColumns b, int start, int end, float h, int wk)
     {
         if (SimdMode == SoftSimdMode.Vector128) start = IntegratePositionsVector(b, start, end, h, wk);
         IntegratePositionsScalar(b, start, end, h, wk);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void IntegratePositionsScalar(SoftBodyColumns b, int start, int n, float h, int wk)
     {
         var f = b.F;
@@ -162,6 +168,7 @@ public sealed partial class SoftWorld
         }
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private int IntegratePositionsVector(SoftBodyColumns b, int start, int n, float h, int wk)
     {
         var f = b.F;

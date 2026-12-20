@@ -84,6 +84,50 @@ public sealed partial class SoftWorld
         // The broad-phase order (fat min x, id) is restored by the insertion sort of the next Step.
     }
 
+    /// <summary>
+    /// J24b: the collision filter and sensor flag of a body or plane from the next tick (see
+    /// <see cref="SoftBodyDefinition.FilterGroup"/> and <see cref="SoftBodyDefinition.IsSensor"/>). When a value changes,
+    /// the sleeping islands it can reach wake (the body's own island; for a static or kinematic body or a plane, the
+    /// islands whose boxes reach it), so the next tick's broad phase applies it to every pair.
+    /// </summary>
+    public void SetCollision(uint id, uint group, uint mask, bool sensor)
+    {
+        int p = PlaneIndex(id);
+        if (p >= 0)
+        {
+            SoftPlane old = planes[p];
+            if (old.FilterGroup == group && old.FilterMask == mask && old.IsSensor == sensor) return;
+            var list = (SoftPlane[])planes.Clone();   // a new array: Fork shares the old one
+            list[p] = old with { FilterGroup = group, FilterMask = mask, IsSensor = sensor };
+            planes = list;
+            WakeBehindPlane(list[p]);
+            return;
+        }
+        int i = Find(id);
+        if (i < 0) throw new SoftPhysicsException("SOFT_BODY_UNKNOWN", $"body id {id} does not exist.");
+        var b = bodies;
+        byte s = sensor ? (byte)1 : (byte)0;
+        if (b.Group[i] == group && b.Mask[i] == mask && b.Sensor[i] == s) return;
+        b.Group[i] = group; b.Mask[i] = mask; b.Sensor[i] = s;
+        WakeIndex(i);
+        if (b.Static[i] != 0 && settings.SleepEnabled)
+        {
+            var f = b.F;
+            WakeOverlapping(new(f[SoftBodyColumns.FatMinX][i], f[SoftBodyColumns.FatMinY][i], f[SoftBodyColumns.FatMinZ][i]),
+                new(f[SoftBodyColumns.FatMaxX][i], f[SoftBodyColumns.FatMaxY][i], f[SoftBodyColumns.FatMaxZ][i]), i);
+        }
+    }
+
+    /// <summary>J24b: the collision filter and sensor flag of a body or plane.</summary>
+    public (uint Group, uint Mask, bool Sensor) GetCollision(uint id)
+    {
+        int p = PlaneIndex(id);
+        if (p >= 0) return (planes[p].FilterGroup, planes[p].FilterMask, planes[p].IsSensor);
+        int i = Find(id);
+        if (i < 0) throw new SoftPhysicsException("SOFT_BODY_UNKNOWN", $"body id {id} does not exist.");
+        return (bodies.Group[i], bodies.Mask[i], bodies.Sensor[i] != 0);
+    }
+
     /// <summary>Scales the velocity of every awake dynamic body by its factors (dense order; 1 leaves it) without waking
     /// anything: per-body damping applied by the caller between ticks. Returns the bodies changed.</summary>
     public int ScaleVelocities(ReadOnlySpan<float> linear, ReadOnlySpan<float> angular)
@@ -133,6 +177,12 @@ public sealed partial class SoftWorld
         Array.Copy(planes, list, planes.Length);
         list[planes.Length] = p;
         planes = list;
+        WakeBehindPlane(p);
+    }
+
+    // Wakes the sleeping islands whose boxes reach behind the plane.
+    private void WakeBehindPlane(SoftPlane p)
+    {
         if (!settings.SleepEnabled) return;
         var b = bodies;
         var f = b.F;
@@ -177,7 +227,8 @@ public sealed partial class SoftWorld
 
     /// <summary>
     /// The pairs that touch after the last accepted tick, in key order: remembered pairs with points of which at least one
-    /// pushed (normal impulse above zero) — speculative points that never touched are left out. Writes at most
+    /// pushed (normal impulse above zero) — speculative points that never touched are left out — and (J24b) sensor pairs
+    /// whose shapes overlapped at the start of the tick (their normal and point are those of that overlap). Writes at most
     /// <paramref name="pairs"/>.Length and returns the number of touching pairs (call again with a larger span when it is
     /// larger). No allocation.
     /// </summary>
@@ -192,12 +243,15 @@ public sealed partial class SoftWorld
         {
             int pc = c.PointCount[k];
             if (pc == 0) continue;
-            bool pushed = false;
-            for (int q = 0; q < pc; q++) if (c.Points[k * 4 + q].NormalImpulse > 0f) { pushed = true; break; }
+            ref readonly SoftStoredPoint first = ref c.Points[k * 4];
+            bool sensor = first.HasAnchor == 2;
+            bool pushed = sensor;
+            for (int q = 0; q < pc && !pushed; q++) if (c.Points[k * 4 + q].NormalImpulse > 0f) pushed = true;
             if (!pushed) continue;
             while (mi < solvedPairs && manifolds[mi].Pair < k) mi++;
             SoftVector3 n = default, point = default;
-            if (mi < solvedPairs && manifolds[mi].Pair == k && manifolds[mi].Count > 0)
+            if (sensor) { n = first.AnchorB; point = first.AnchorA; }
+            else if (mi < solvedPairs && manifolds[mi].Pair == k && manifolds[mi].Count > 0)
             {
                 ref readonly SoftSolverManifold m = ref manifolds[mi];
                 ref readonly SoftSolverPoint sp = ref points[m.First];
@@ -253,6 +307,10 @@ public sealed partial class SoftWorld
                 t = (-bb - SoftMath.Sqrt(disc)) / aa;
                 if (t < 0f || t > 1f) continue;
                 normal = (m + d * t).NormalizeOr(SoftVector3.UnitY);
+            }
+            else if (b.Kind[i] == (byte)SoftShapeKind.Cylinder)
+            {
+                if (!SoftHull.Raycast(ShapeAt(b, i), from, d, out t, out normal)) continue;
             }
             else
             {

@@ -134,14 +134,23 @@ public sealed partial class SoftWorld
     private void ValidateBodyValues(SoftBodyDefinition definition, SoftBodyState state)
     {
         uint id = definition.Id;
-        if (definition.Shape is not (SoftShapeKind.Box or SoftShapeKind.Sphere))
-            throw new SoftPhysicsException("SOFT_SOLVER_UNSUPPORTED_SHAPE", $"body {id}: shape {(int)definition.Shape} is not supported by SoftStep S1 (box, sphere).");
+        if (definition.Shape is not (SoftShapeKind.Box or SoftShapeKind.Sphere or SoftShapeKind.Cylinder))
+            throw new SoftPhysicsException("SOFT_SOLVER_UNSUPPORTED_SHAPE", $"body {id}: shape {(int)definition.Shape} is not supported by SoftStep (box, sphere, cylinder).");
         SoftVector3 h = definition.HalfExtents;
         if (!h.IsFinite() || !SoftMath.IsFinite(definition.Mass) || !state.Position.IsFinite() || !state.Rotation.IsFinite()
             || !state.LinearVelocity.IsFinite() || !state.AngularVelocity.IsFinite())
             throw new SoftPhysicsException("SOFT_INPUT_NOT_FINITE", $"body {id}: every value must be finite.");
         bool sphere = definition.Shape == SoftShapeKind.Sphere;
-        if (sphere ? !(h.X >= 0.01f && h.X <= 100f && h.Y == 0f && h.Z == 0f)
+        if (definition.Shape == SoftShapeKind.Cylinder)
+        {
+            if (!(h.X >= 0.005f && h.Y >= 0.005f && h.Z >= 0.005f && h.X <= 100f && h.Y <= 100f && h.Z <= 100f))
+                throw new SoftPhysicsException("SOFT_SHAPE_RANGE", $"body {id}: cylinder radii and half height must be 0.005..100 m (HalfExtents = top radius, half height, bottom radius).");
+            if (definition.Segments < 3 || definition.Segments > SoftHull.MaxSegments)
+                throw new SoftPhysicsException("SOFT_SHAPE_RANGE", $"body {id}: a cylinder has 3..{SoftHull.MaxSegments} segments (got {definition.Segments}).");
+        }
+        else if (definition.Segments != 0)
+            throw new SoftPhysicsException("SOFT_SHAPE_RANGE", $"body {id}: Segments is only for cylinders.");
+        else if (sphere ? !(h.X >= 0.01f && h.X <= 100f && h.Y == 0f && h.Z == 0f)
                    : !(h.X >= 0.005f && h.Y >= 0.005f && h.Z >= 0.005f && h.X <= 100f && h.Y <= 100f && h.Z <= 100f))
             throw new SoftPhysicsException("SOFT_SHAPE_RANGE", $"body {id}: box half extents must be 0.005..100 m, sphere radius 0.01..100 m (HalfExtents.Y and Z zero).");
         if (definition.IsStatic && definition.IsKinematic)
@@ -174,6 +183,8 @@ public sealed partial class SoftWorld
         b.Static[i] = definition.IsStatic ? (byte)1 : definition.IsKinematic ? (byte)2 : (byte)0;   // 2: kinematic
         b.Asleep[i] = 0; b.Quiet[i] = 0; b.Island[i] = 0;
         b.Material[i] = definition.MaterialClass;
+        b.Group[i] = definition.FilterGroup; b.Mask[i] = definition.FilterMask; b.Sensor[i] = definition.IsSensor ? (byte)1 : (byte)0;
+        b.Segments[i] = definition.Segments;
         var f = b.F;
         f[SoftBodyColumns.HalfX][i] = h.X; f[SoftBodyColumns.HalfY][i] = h.Y; f[SoftBodyColumns.HalfZ][i] = h.Z;
         bool solid = definition.IsStatic || definition.IsKinematic;
@@ -186,6 +197,13 @@ public sealed partial class SoftWorld
         {
             float k = 0.4f * mass * h.X * h.X;
             inertia = new(1f / k, 1f / k, 1f / k);
+        }
+        else if (definition.Shape == SoftShapeKind.Cylinder)
+        {
+            // J24b: the prism's own moments about its centre (the body position), from its volume and the mass.
+            SoftHull.CylinderMass(h.X, h.Y, h.Z, definition.Segments, out float volume, out float ixz, out float iy);
+            float density = mass / volume;
+            inertia = new(1f / (density * ixz), 1f / (density * iy), 1f / (density * ixz));
         }
         else
         {
@@ -409,8 +427,8 @@ public sealed partial class SoftWorld
         s.Append(",\"workers\":").Append((Scheduler?.WorkerCount ?? 1).ToString(c)).Append(",\"maxColors\":").Append(MaxColors.ToString(c));
         s.Append(",\"sleep\":{\"enabled\":").Append(settings.SleepEnabled ? "true" : "false").Append(",\"speed\":").Append(settings.SleepSpeed.ToString("R", c))
             .Append(",\"time\":").Append(settings.SleepTime.ToString("R", c)).Append(",\"awake\":").Append(CountAwakeDynamic(bodies).ToString(c)).Append('}');
-        s.Append(",\"shapes\":[\"box\",\"sphere\",\"static plane\",\"static box\"]");
-        s.Append(",\"unsupported\":[\"capsule\",\"convex hull\",\"mesh\",\"joints\",\"CCD\",\"controller\",\"ragdoll\"]");
+        s.Append(",\"shapes\":[\"box\",\"sphere\",\"cylinder\",\"static plane\",\"static box\"]");
+        s.Append(",\"unsupported\":[\"capsule\",\"convex hull (other than a cylinder)\",\"mesh\",\"joints\",\"CCD\",\"controller\",\"ragdoll\"]");
         s.Append(",\"codes\":[\"SOFT_INPUT_NOT_FINITE\",\"SOFT_BODY_ID_ZERO\",\"SOFT_BODY_DUPLICATE\",\"SOFT_BODY_UNKNOWN\",\"SOFT_BODY_STATIC\",\"SOFT_SOLVER_UNSUPPORTED_SHAPE\",\"SOFT_SHAPE_RANGE\",\"SOFT_MASS_RANGE\",\"SOFT_MATERIAL_RANGE\",\"SOFT_ROTATION_NOT_UNIT\",\"SOFT_POSITION_RANGE\",\"SOFT_VELOCITY_RANGE\",\"SOFT_STATIC_VELOCITY\",\"SOFT_PLANE_NORMAL_NOT_UNIT\",\"SOFT_SETTINGS_RANGE\",\"SOFT_INTERNAL_NONFINITE\",\"SOFT_SAVE_MAGIC\",\"SOFT_SAVE_OLD_SOLVER\",\"SOFT_SAVE_CONTRACT\",\"SOFT_SAVE_TRUNCATED\",\"SOFT_SAVE_INVALID\"]}");
         return s.ToString();
     }
@@ -456,10 +474,14 @@ public sealed partial class SoftWorld
         float hx = f[SoftBodyColumns.HalfX][i], hy = f[SoftBodyColumns.HalfY][i], hz = f[SoftBodyColumns.HalfZ][i];
         SoftVector3 e;
         if (b.Kind[i] == (byte)SoftShapeKind.Sphere) e = new(hx, hx, hx);
-        else e = new(
+        else
+        {
+            if (b.Kind[i] == (byte)SoftShapeKind.Cylinder) { hx = SoftMath.Max(hx, hz); hz = hx; }   // the box around the rings
+            e = new(
             SoftMath.Abs(r.M00) * hx + SoftMath.Abs(r.M01) * hy + SoftMath.Abs(r.M02) * hz,
             SoftMath.Abs(r.M10) * hx + SoftMath.Abs(r.M11) * hy + SoftMath.Abs(r.M12) * hz,
             SoftMath.Abs(r.M20) * hx + SoftMath.Abs(r.M21) * hy + SoftMath.Abs(r.M22) * hz);
+        }
         lo = c - e;
         hi = c + e;
     }
@@ -517,6 +539,13 @@ public readonly record struct SoftStepStatistics(
     public long BroadSweepTicks { get; init; }
     /// <inheritdoc cref="BroadOrderTicks"/>
     public long BroadFinishTicks { get; init; }
+    /// <summary>J24b: parts of PrepareTicks and SolveTicks: the start of the tick (state copy, rotations, inertia, refit),
+    /// the restitution pass with the end of tick (impulses kept, forces cleared, finite check), and the islands and sleep.</summary>
+    public long BeginTicks { get; init; }
+    /// <inheritdoc cref="BeginTicks"/>
+    public long EndTicks { get; init; }
+    /// <inheritdoc cref="BeginTicks"/>
+    public long SleepTicks { get; init; }
 
     /// <summary>Stopwatch ticks per second (for converting the phase times).</summary>
     public static long Frequency => Stopwatch.Frequency;

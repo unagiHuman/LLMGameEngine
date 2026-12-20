@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Diagnostics;
 
 namespace Engine.Physics.SoftStep;
@@ -7,6 +8,11 @@ namespace Engine.Physics.SoftStep;
 // only on its inputs and it writes only its own slots, so the result is the same bits for every
 // worker count. Within a tick, manifold k belongs to candidate pair k (key order); its points are
 // the slots 4k..4k+3.
+//
+// J24b: the per-tick methods carry AggressiveOptimization. Under CoreCLR's tiered JIT they otherwise ran as tier-0 code
+// for the first ~40 ticks in which a path is hot (10,000 boxes collapsing at once: 28-35 ms per tick instead of 10-14 ms,
+// the narrow phase 8 ms instead of 1.5 ms), because each newly compiled method delays the tier-up. The cost is the dynamic
+// PGO of these methods (about 5% of a later tick). The code and its float results are the same; NativeAOT ignores it.
 public sealed partial class SoftWorld
 {
     private int statNewPairs, statRemovedPairs;
@@ -75,6 +81,7 @@ public sealed partial class SoftWorld
             Workers = workers, ColorCount = colorUsed, OverflowPairCount = overflowEmpty - colorStart[MaxColors], EmptyPairCount = colorStart[MaxColors + 1] - overflowEmpty,
             ColorTicks = tColor - tNarrow,
             BroadOrderTicks = tOrder - tBegin, BroadSweepTicks = tSweep - tOrder, BroadFinishTicks = tBroad - tSweep,
+            BeginTicks = tBegin - t0, EndTicks = tEnd - tSubsteps, SleepTicks = t6 - t5,
         };
         return LastStatistics;
     }
@@ -83,6 +90,7 @@ public sealed partial class SoftWorld
 
     // Runs on every worker (worker 0 alone with one worker). Each stage takes fixed blocks; the
     // barrier after a stage makes its writes visible to the next.
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void TickProgram(int w)
     {
         var b = tickBodies;
@@ -234,6 +242,7 @@ public sealed partial class SoftWorld
 
     // One pass over the colours in order (each colour in fixed blocks), then the overflow pairs
     // on one worker in key order.
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void SolveColors(SoftBodyColumns b, ref int phase, SolvePass pass, float h)
     {
         for (int c = 0; c < colorUsed; c++)
@@ -260,6 +269,7 @@ public sealed partial class SoftWorld
         }
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void GatherLate(int s, int e)
     {
         if (late.Length < e - s) late = new int[(e - s) * 2];
@@ -271,11 +281,13 @@ public sealed partial class SoftWorld
         }
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void SolveRange(int s, int e, SolvePass pass, float h)
     {
         for (int i = s; i < e; i++) SolvePair(colorPairs[i], pass, h);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void SolvePair(int k, SolvePass pass, float h)
     {
         {
@@ -292,6 +304,7 @@ public sealed partial class SoftWorld
 
     // ------------------------------------------------------------------ start of tick
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void BeginTick(SoftBodyColumns b, int start, int end)
     {
         var f = b.F;
@@ -317,18 +330,22 @@ public sealed partial class SoftWorld
             body.Vx = f[SoftBodyColumns.Vx][i]; body.Vy = f[SoftBodyColumns.Vy][i]; body.Vz = f[SoftBodyColumns.Vz][i];
             body.Wx = f[SoftBodyColumns.Wx][i]; body.Wy = f[SoftBodyColumns.Wy][i]; body.Wz = f[SoftBodyColumns.Wz][i];
             float hx = f[SoftBodyColumns.HalfX][i], hy = f[SoftBodyColumns.HalfY][i], hz = f[SoftBodyColumns.HalfZ][i];
-            sc.Radius[i] = b.Kind[i] == (byte)SoftShapeKind.Sphere ? hx : SoftMath.Sqrt(hx * hx + hy * hy + hz * hz);
+            sc.Radius[i] = b.Kind[i] == (byte)SoftShapeKind.Sphere ? hx
+                : b.Kind[i] == (byte)SoftShapeKind.Cylinder ? SoftMath.Sqrt(SoftMath.Max(hx, hz) * SoftMath.Max(hx, hz) + hy * hy)
+                : SoftMath.Sqrt(hx * hx + hy * hy + hz * hz);
             sc.Shape[i] = new SoftShapeInfo
             {
                 Kind = (SoftShapeKind)b.Kind[i],
                 Center = new(f[SoftBodyColumns.Px][i], f[SoftBodyColumns.Py][i], f[SoftBodyColumns.Pz][i]),
                 Rotation = r,
                 Extent = new(hx, hy, hz),
+                Segments = b.Segments[i],
             };
         }
     }
 
     // Velocities between the columns and the solver copies (bodies start..end-1).
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void PackVelocities(SoftBodyColumns b, int start, int end)
     {
         var f = b.F;
@@ -342,6 +359,7 @@ public sealed partial class SoftWorld
         }
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void UnpackVelocities(SoftBodyColumns b, int start, int end)
     {
         var f = b.F;
@@ -358,6 +376,7 @@ public sealed partial class SoftWorld
     // ------------------------------------------------------------------ broad phase
 
     // Refit fat boxes that no longer contain the swept tight box.
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void Refit(SoftBodyColumns b, int start, int end, float dt, int w)
     {
         var f = b.F;
@@ -385,6 +404,7 @@ public sealed partial class SoftWorld
 
     // Insertion-sort the persistent order by (fat min x, id): cheap when the order barely changes, and the result
     // is the unique (min x, id) order whatever the history.
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void SortOrder(SoftBodyColumns b, int n)
     {
         float[] minX = b.F[SoftBodyColumns.FatMinX];
@@ -408,13 +428,14 @@ public sealed partial class SoftWorld
     }
 
     // Sweep candidates of order positions start..end-1 and plane candidates of bodies start..end-1.
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void SweepBlock(SoftBodyColumns b, int n, int start, int end, SoftCandidateList list)
     {
         var f = b.F;
         float[] minX = f[SoftBodyColumns.FatMinX], minY = f[SoftBodyColumns.FatMinY], minZ = f[SoftBodyColumns.FatMinZ];
         float[] maxX = f[SoftBodyColumns.FatMaxX], maxY = f[SoftBodyColumns.FatMaxY], maxZ = f[SoftBodyColumns.FatMaxZ];
         byte[] frozen = scratch.Frozen, kin = scratch.Kin, asleep = b.Asleep;
-        uint[] ids = b.Id;
+        uint[] ids = b.Id, group = b.Group, mask = b.Mask;
         for (int oi = start; oi < end; oi++)
         {
             int i = order[oi];
@@ -426,6 +447,7 @@ public sealed partial class SoftWorld
                 if (minX[j] > xi) break;
                 if (si && frozen[j] != 0 && ((kin[i] & asleep[j]) | (kin[j] & asleep[i])) == 0) continue;   // static/asleep pairs: carried below (a moving kinematic body meets sleeping ones)
                 if (minY[j] > maxY[i] || minY[i] > maxY[j] || minZ[j] > maxZ[i] || minZ[i] > maxZ[j]) continue;
+                if ((group[i] & mask[j]) == 0 || (group[j] & mask[i]) == 0) continue;   // J24b: collision filter
                 int lowA = ids[i] < ids[j] ? i : j, highB = ids[i] < ids[j] ? j : i;
                 list.Add(((ulong)ids[lowA] << 32) | ids[highB], lowA, highB, -1);
             }
@@ -437,6 +459,7 @@ public sealed partial class SoftWorld
             for (int i = start; i < end; i++)
             {
                 if (frozen[i] != 0) continue;
+                if ((plane.FilterGroup & mask[i]) == 0 || (group[i] & plane.FilterMask) == 0) continue;   // J24b
                 float cx = (minX[i] + maxX[i]) * 0.5f, cy = (minY[i] + maxY[i]) * 0.5f, cz = (minZ[i] + maxZ[i]) * 0.5f;
                 float ex = (maxX[i] - minX[i]) * 0.5f, ey = (maxY[i] - minY[i]) * 0.5f, ez = (maxZ[i] - minZ[i]) * 0.5f;
                 float lowest = pn.X * cx + pn.Y * cy + pn.Z * cz - (SoftMath.Abs(pn.X) * ex + SoftMath.Abs(pn.Y) * ey + SoftMath.Abs(pn.Z) * ez);
@@ -461,6 +484,7 @@ public sealed partial class SoftWorld
 
     // Previous pairs r of the block: carriedA[r] the dense index of side A (the world slot for planes), or -1 when the
     // pair is not carried (a side is gone or awake).
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void CarriedBlock(int n, int block)
     {
         var old = contacts;
@@ -472,13 +496,15 @@ public sealed partial class SoftWorld
             uint high = (uint)(key >> 32), low = (uint)key;
             int plane = PlaneIndex(high);
             int ib = Find(low), ia = plane >= 0 ? n : Find(high);
-            bool carried = ia >= 0 && ib >= 0 && frozen[ia] != 0 && frozen[ib] != 0 && ((kin[ia] & asleep[ib]) | (kin[ib] & asleep[ia])) == 0;
+            bool carried = ia >= 0 && ib >= 0 && frozen[ia] != 0 && frozen[ib] != 0 && ((kin[ia] & asleep[ib]) | (kin[ib] & asleep[ia])) == 0
+                && Passes(ia, ib, plane);   // J24b: a filter changed since (SetCollision wakes, so this is only a guard)
             carriedA[r] = carried ? ia : -1;
             carriedB[r] = ib;
             carriedPlane[r] = plane;
         }
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void SplitCandidates(SoftBodyColumns b, int n)
     {
         carriedBlocks = 0;
@@ -533,6 +559,7 @@ public sealed partial class SoftWorld
         mergedCount = total;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void MergePart(int p)
     {
         int o = partOut[p];
@@ -558,6 +585,7 @@ public sealed partial class SoftWorld
         }
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void BroadFinish(SoftBodyColumns b, int n)
     {
         int count = mergedCount;
@@ -583,6 +611,7 @@ public sealed partial class SoftWorld
         tickPairs = count;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void AddCandidate(ref int count, ulong key, int a, int b, int plane)
     {
         if (count == candidateKeys.Length)
@@ -603,6 +632,7 @@ public sealed partial class SoftWorld
 
     // ------------------------------------------------------------------ narrow phase
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void NarrowPair(SoftBodyColumns b, int k, float dt, int w)
     {
         var f = b.F;
@@ -628,6 +658,11 @@ public sealed partial class SoftWorld
         }
 
         SoftManifoldOut m = default;
+        if ((b.Sensor[ia] | b.Sensor[ib]) != 0 || (plane >= 0 && planes[plane].IsSensor))
+        {
+            SensorPair(k, ia, ib, plane, ref m);
+            return;
+        }
         float margin = SoftMath.Min(settings.SpeculativeDistance + PairMotion(f, ia, ib) * dt, 1f);
         int prefer = previous >= 0 && old.PointCount[previous] > 0 ? Preferred(old.Points[previous * 4].Feature) : -1;
         int reference = Collide(ia, ib, plane, margin, ref m, prefer);
@@ -652,7 +687,7 @@ public sealed partial class SoftWorld
                 sp.NormalImpulse = op.NormalImpulse;
                 sp.TangentImpulse1 = SoftVector3.Dot(op.FrictionImpulse, t1);
                 sp.TangentImpulse2 = SoftVector3.Dot(op.FrictionImpulse, t2);
-                if (sm.Anchored != 0 && op.HasAnchor != 0)
+                if (sm.Anchored != 0 && op.HasAnchor == 1)
                 {
                     sp.FAx = op.AnchorA.X; sp.FAy = op.AnchorA.Y; sp.FAz = op.AnchorA.Z;
                     sp.FBx = op.AnchorB.X; sp.FBy = op.AnchorB.Y; sp.FBz = op.AnchorB.Z;
@@ -664,8 +699,51 @@ public sealed partial class SoftWorld
         AddStat(w, StatWarm, warm);
     }
 
+    // J24b: a pair with a sensor (a body or plane without response). The overlap at the start of the tick (points with
+    // separation <= 0) is remembered as stored points for the touching pairs: HasAnchor 2, AnchorA the world point,
+    // AnchorB the normal (A to B), no impulses. The pair is never solved (no manifold points) and joins no island; an
+    // overlap wakes a sleeping side as a contact does. A pair whose sensor flag is cleared later starts from zero
+    // impulses (HasAnchor 2 is not an anchor).
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private void SensorPair(int k, int ia, int ib, int plane, ref SoftManifoldOut m)
+    {
+        ref SoftSolverManifold sm = ref manifolds[k];
+        sm.Count = 0; pairActive[k] = 0;
+        Collide(ia, ib, plane, 0f, ref m, -1);
+        var next = nextContacts;
+        int count = 0;
+        for (int q = 0; q < m.Count; q++)
+        {
+            if (!(m.Separation[q] <= 0f)) continue;
+            ref SoftStoredPoint sp = ref next.Points[k * 4 + count];
+            sp.Feature = m.Feature[q];
+            sp.NormalImpulse = 0f;
+            sp.FrictionImpulse = default;
+            sp.HasAnchor = 2;
+            sp.AnchorA = m.Point[q];
+            sp.AnchorB = m.Normal;
+            if (++count == 4) break;
+        }
+        next.PointCount[k] = (byte)count;
+        if (count == 0) return;
+        byte[] asleep = tickBodies.Asleep;
+        if (asleep[ia] != 0) pairWake[k] |= 1;
+        if (asleep[ib] != 0) pairWake[k] |= 2;
+    }
+
+    // J24b: the collision filter of a pair (ia the world slot for a plane pair).
+    private bool Passes(int ia, int ib, int plane)
+    {
+        var b = tickBodies;
+        uint ga, ma;
+        if (plane >= 0) { ga = planes[plane].FilterGroup; ma = planes[plane].FilterMask; }
+        else { ga = b.Group[ia]; ma = b.Mask[ia]; }
+        return (ga & b.Mask[ib]) != 0 && (b.Group[ib] & ma) != 0;
+    }
+
     // The wake marks of the narrow phase in pair order; true when an island woke (the narrow
     // phase is repeated with the woken bodies).
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private bool GatherWakes(SoftBodyColumns b, int n, int pairs)
     {
         wakeCount = 0;
@@ -702,6 +780,7 @@ public sealed partial class SoftWorld
     private static int Preferred(uint feature) =>
         (feature & SoftCollide.FlagEdge) != 0 ? -1 : (feature & SoftCollide.FlagReferenceB) != 0 ? 1 : 0;
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private int Collide(int ia, int ib, int plane, float margin, ref SoftManifoldOut m, int prefer)
     {
         ref readonly SoftShapeInfo sb = ref scratch.Shape[ib];
@@ -709,10 +788,19 @@ public sealed partial class SoftWorld
         {
             SoftPlane p = planes[plane];
             if (sb.Kind == SoftShapeKind.Box) SoftCollide.PlaneBox(p.Normal, p.Offset, sb, margin, ref m);
+            else if (sb.Kind == SoftShapeKind.Cylinder) SoftHull.PlaneHull(p.Normal, p.Offset, sb, margin, ref m);
             else SoftCollide.PlaneSphere(p.Normal, p.Offset, sb, margin, ref m);
             return 0;
         }
         ref readonly SoftShapeInfo sa = ref scratch.Shape[ia];
+        if (sa.Kind == SoftShapeKind.Cylinder || sb.Kind == SoftShapeKind.Cylinder)
+        {
+            // J24b: pairs with a cylinder go through the hull code.
+            if (sb.Kind == SoftShapeKind.Sphere) { SoftHull.HullSphere(sa, sb, true, margin, ref m); return 1; }
+            if (sa.Kind == SoftShapeKind.Sphere) { SoftHull.HullSphere(sb, sa, false, margin, ref m); return 2; }
+            SoftHull.HullHull(sa, sb, margin, ref m, prefer);
+            return m.Count > 0 && (m.Feature[0] & SoftCollide.FlagReferenceB) != 0 ? 2 : 1;
+        }
         if (sa.Kind == SoftShapeKind.Box && sb.Kind == SoftShapeKind.Box)
         {
             SoftCollide.BoxBox(sa, sb, margin, ref m, prefer);
@@ -727,6 +815,7 @@ public sealed partial class SoftWorld
     // Writes manifold k (points at 4k) from a collision result at the current positions.
     // The depth terms are relative to the current delta positions, so the same code serves
     // the start of the tick (delta 0) and a refresh within the substeps.
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void FillManifold(float[][] f, int k, int ia, int ib, int plane, ref SoftManifoldOut m, int reference, int w)
     {
         var sc = scratch;
@@ -799,6 +888,7 @@ public sealed partial class SoftWorld
     }
 
     // Current shapes (positions and rotations of this substep) for the refresh.
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void UpdateShapes(SoftBodyColumns b, int start, int end)
     {
         var f = b.F;
@@ -816,6 +906,7 @@ public sealed partial class SoftWorld
     // relative motion (linear speed plus rotation sweep) exceeds ContactRefreshDistance per
     // tick get a new manifold from the current poses, so a corner that turns or slides in
     // during the tick has a point. Impulses carry over by feature id.
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void RefreshFastPairs(SoftBodyColumns b, int start, int end, float remaining, float dt, int w)
     {
         var f = b.F;
@@ -835,6 +926,7 @@ public sealed partial class SoftWorld
             if (b.Asleep[ia] != 0 || b.Asleep[ib] != 0) continue;
             float sweep = PairMotion(f, ia, ib) * dt;
             if (!(sweep > limit) && limit != 0f) continue;
+            if ((b.Sensor[ia] | b.Sensor[ib]) != 0 || (plane >= 0 && planes[plane].IsSensor)) continue;   // J24b: sensors are tested once a tick
             float margin = SoftMath.Min(spec + PairMotion(f, ia, ib) * remaining, 1f);
             ref SoftSolverManifold old = ref manifolds[k];
             int kept = old.Count;
@@ -896,6 +988,7 @@ public sealed partial class SoftWorld
         Softness(settings.ContactHertz * 2f, h, out staticBias, out staticMass, out staticImpulse);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void PrepareManifold(float[][] f, int mi)
     {
         var sc = scratch;

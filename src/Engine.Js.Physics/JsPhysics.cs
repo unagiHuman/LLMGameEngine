@@ -119,7 +119,7 @@ public static class JsPhysics
                 {
                     ["bodies"] = w.Bodies, ["maxBodies"] = w.MaxBodies, ["ticks"] = w.Ticks,
                     ["stepMsPerTick"] = w.Ticks == 0 ? 0 : Math.Round(w.StepTicks * 1000.0 / Stopwatch.Frequency / w.Ticks, 4),
-                    ["stepMsMedianFromTick21"] = w.StepMsPercentile(0.5), ["stepMsP95FromTick21"] = w.StepMsPercentile(0.95),
+                    ["stepMsMedianFromTick21"] = w.StepMsPercentile(0.5), ["stepMsP95FromTick21"] = w.StepMsPercentile(0.95), ["stepMsMaxFromTick21"] = w.StepMsPercentile(1.0),
                     ["stepMsMax"] = Math.Round(w.StepMaxTicks * 1000.0 / Stopwatch.Frequency, 3),
                     ["bridgeMsPerTick"] = w.Ticks == 0 ? 0 : Math.Round(w.BridgeTicks * 1000.0 / Stopwatch.Frequency / w.Ticks, 4),
                     ["tickAllocatedBytesPerTick"] = w.AllocatedTicks == 0 ? 0 : Math.Round((double)w.AllocatedBytes / w.AllocatedTicks, 1),

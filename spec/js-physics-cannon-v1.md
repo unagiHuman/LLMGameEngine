@@ -28,7 +28,8 @@
 
 - `World`：`gravity`（step の間に変えてよい）、`allowSleep`、`step(dt, timeSinceLastCalled, maxSubSteps)`（積算と補間 `interpolatedPosition`／`interpolatedQuaternion`）、`fixedStep(dt, maxSubSteps)`、`addBody`／`removeBody`（step の event の中でもよい）、`getBodyById`、`addContactMaterial`／`removeContactMaterial`／`getContactMaterial`、`defaultContactMaterial`、`raycastClosest`／`raycastAny`／`raycastAll`／`rayTest`、`clearForces`、`time`・`stepnumber`・`hasActiveBodies`、event `preStep`・`postStep`・`addBody`・`removeBody`・`beginContact`・`endContact`・`beginShapeContact`・`endShapeContact`。
 - `Body`：`mass`（0 で STATIC）、`type`（DYNAMIC・STATIC・KINEMATIC）、`position`・`quaternion`・`velocity`・`angularVelocity` の読み書き、`material`、`linearDamping`・`angularDamping`、`fixedRotation`（`angularFactor` (0,0,0) も同じ）、`allowSleep`・`sleepSpeedLimit`・`sleepTimeLimit`・`sleepState`・`wakeUp()`、`applyForce`・`applyLocalForce`・`applyTorque`・`applyImpulse`・`applyLocalImpulse`、`pointToWorldFrame` など座標の変換、`getVelocityAtWorldPoint`、`updateMassProperties`、`aabb`／`updateAABB`、`preStep`／`postStep`、event `collide`（`{body, contact}`、`contact.getImpactVelocityAlongNormal()`・`ni`・`ri`・`rj`）・`sleep`・`wakeup`。
-- 形：`Box(halfExtents)`（0.005〜100 m）、`Sphere(radius)`（0.01〜100 m）、`Plane`（静的な体だけ、local の +Z が法線）。
+- 衝突の filter と trigger（J24b）：`collisionFilterGroup`・`collisionFilterMask`（int32、両方向の bit の AND、平面の体にも）、`isTrigger`・`collisionResponse = false`・形の `collisionResponse = false`（重なりで `collide`・`beginContact`・`endContact` が出て、押し返さない）。後から変えた値は次の step から効く。ray の `checkCollisionResponse`（既定 true）は反応の無い体を飛ばす。
+- 形：`Box(halfExtents)`（0.005〜100 m）、`Sphere(radius)`（0.01〜100 m）、`Cylinder(radiusTop, radiusBottom, height, numSegments)`（J24b、local の Y 軸、半径・高さの半分 0.005〜100 m、3〜32 角、半径が違えば錐台）、`Plane`（静的な体だけ、local の +Z が法線）。`Cylinder` は `ConvexPolyhedron` の子（`vertices`・`faces`・`faceNormals`、`volume()`、`calculateLocalInertia`）。
 - `Material`（`friction`・`restitution`、既定 −1）、`ContactMaterial`（`friction`・`restitution`）。組の値の決め方は cannon-es と同じ：両方の material に値（0 以上）があればその積、無ければ 2 つの `ContactMaterial`、それも無ければ `world.defaultContactMaterial`（friction 0.3、restitution 0）。値を後から変えてもよい（次の step から）。
 - 数学：`Vec3`、`Quaternion`（`setFromEuler` は 6 つの順、`toEuler` は YZX）、`Mat3`（最小限）、`AABB`。`Ray`／`RaycastResult`、`RAY_MODES`、`BODY_TYPES`、`BODY_SLEEP_STATES`、`SHAPE_TYPES`、`EventTarget`。
 - `NaiveBroadphase`・`SAPBroadphase`・`GridBroadphase`・`GSSolver`・`SplitSolver` は作れるが何もしない（下の違い 9）。
@@ -38,12 +39,13 @@
 
 | 名前 | 何 |
 |---|---|
-| `CYLINDER`・`CONVEX_POLYHEDRON`・`TRIMESH`・`HEIGHTFIELD`・`PARTICLE`・`SHAPE` | 箱・球・平面以外の形（constructor で止まる） |
+| `CONVEX_POLYHEDRON`・`TRIMESH`・`HEIGHTFIELD`・`PARTICLE`・`SHAPE` | 箱・球・円柱・平面以外の形（constructor で止まる。`Cylinder` 以外の `ConvexPolyhedron`） |
+| `CONE`・`CYLINDER_SEGMENTS` | 半径が 0.005 m 未満の `Cylinder`（円錐）、`numSegments` が 3〜32 以外（step の時） |
 | `COMPOUND`・`SHAPE_OFFSET` | 1 つの体に 2 つ目の形、形の offset・向き |
 | `DYNAMIC_PLANE`・`NO_SHAPE` | 質量のある平面、形の無い体（step の時） |
 | `CONSTRAINT`・`POINT_TO_POINT_CONSTRAINT`・`LOCK_CONSTRAINT`・`HINGE_CONSTRAINT`・`DISTANCE_CONSTRAINT`・`CONE_TWIST_CONSTRAINT`・`SPRING` | 拘束・ばね（`world.addConstraint` も） |
 | `RAYCAST_VEHICLE`・`RIGID_VEHICLE`・`WHEEL_INFO`・`SPH_SYSTEM` | 乗り物・流体 |
-| `TRIGGER`・`COLLISION_RESPONSE`・`COLLISION_FILTER` | `isTrigger`、`collisionResponse = false`、`collisionFilterGroup/Mask` を既定から変えた体（ray の filter は使える） |
+| `SHAPE_COLLISION_FILTER` | 形の `collisionFilterGroup/Mask` を既定から変えた（体は 1 つの形と 1 つの filter。体に設定する） |
 | `LINEAR_FACTOR`・`ANGULAR_FACTOR` | (1,1,1) 以外の linearFactor、(1,1,1)・(0,0,0) 以外の angularFactor |
 | `BODY_SLEEP`・`BODY_INTEGRATE` | `body.sleep()`（島ごとに自分で眠る）、`body.integrate()` |
 | `TIME_STEP`・`TIME_STEP_CHANGE`・`ALLOW_SLEEP_CHANGE` | 1/n 秒（n = 1〜1024）でない固定の時間、最初の step の後の固定の時間・`allowSleep` の変更 |
@@ -71,7 +73,10 @@ SoftStep 自身の範囲外の値（大きすぎる箱、無限大など）は S
 13. **friction は 0〜10、restitution は 0〜1 に丸める。**
 14. **`Quaternion.vmult` などの計算は float64 だが、step の後の値は float32**（上の数値の規則）。
 15. **KINEMATIC の体は静的な体・他の KINEMATIC の体・平面と接触しない**（重なっても止まらないのは cannon-es と同じ。この組の `collide`・`beginContact` は出さない）。速度が 0 の tick は静的な体と同じに扱う（眠っている体を起こさない）。動き出すと、触れている眠った体を起こして押す。力・impulse・減衰・眠りは掛からない。KINEMATIC の `Plane` は `DYNAMIC_PLANE` で止まる。SoftStep の保存の版は変えていないので、KINEMATIC の体を含む保存は前の SoftStep では読めない（`SOFT_SAVE_INVALID`）。
-16. **本物の cannon-es との数値の比較は未実施**（手元に無く、download は承認が要るため）。上の違いは仕様から書いた物で、測った物ではない。
+16. **trigger（`isTrigger`・`collisionResponse = false`）の「触れている」は、tick の始めに形が重なっている（距離 0 以下）こと**（ふつうの組の 5 と違い、力は見ない）。`contact` の点と法線はその重なりの物。重なると眠っている体を起こす（SoftStep のふつうの接触と同じ。cannon-es は相手が眠りの速さの √2 倍より速い時だけ）。眠った体が静的な trigger の中で眠ると触れたまま（眠っている間 `endContact` は出ない）。静的・KINEMATIC の trigger は静的な体・KINEMATIC の体・平面とは触れない（cannon-es は KINEMATIC と静的の組でも重なりの event を出す）。
+17. **filter は SoftStep の broadphase で弾く**（接触を作らない、`collide` も出ない）。形の filter は止まる（上の表）。体の filter・trigger の印を変えると、その体の島を起こす（静的・KINEMATIC の体は箱の届く眠った島、平面は裏に届く眠った島）。filter や trigger を使った world の保存は PHYSOFT2（前の SoftStep では読めない）。使わない world は今までと同じ PHYSOFT1。
+18. **`Cylinder` は角柱のまま当たる**（cannon-es と同じく `numSegments` 角の凸多面体。転がると角で揺れる）。頂点の向きは THREE.CylinderGeometry と同じ（環の k 番目が (r sin(2πk/N), ±h/2, r cos(2πk/N))）で、cannon-es の頂点・面の順と違うことがある。慣性は角柱そのものの値（cannon-es の凸多面体は包む箱の値）。錐台でも体の位置は高さの真ん中（重心ではない。cannon-es と同じ）。
+19. **本物の cannon-es との数値の比較は未実施**（手元に無く、download は承認が要るため）。上の違いは仕様から書いた物で、測った物ではない。
 
 ## SoftStep に足した入口（J24）
 
@@ -79,6 +84,15 @@ SoftStep 自身の範囲外の値（大きすぎる箱、無限大など）は S
 
 - `SetPairMaterials`（material の組の friction・restitution の表、64 class）、`SetPose`（瞬間移動）、`SetGravity`、`AddPlane`／`RemovePlane`（作った後の平面）、`ScaleVelocities`（減衰）、`CopyTouchingPairs`（触れている組）、`Raycast`、`SoftBodyDefinition.FixedRotation`・`MaterialClass`。表のある world は保存しない（`SOFT_SAVE_PAIR_MATERIALS`）。
 - `SoftBodyDefinition.IsKinematic`：質量は無限、自分の速度だけで動く（重力・力・接触の反作用なし）、眠らない。`SetVelocity`・`SetPose` で動かす。動く tick は動的な体を押し、触れている眠った島を起こす。静的な体・他の kinematic の体・平面とは接触しない。速度 0 の tick は静的な体と同じに扱う。内部では `Static` の列の値 2 で、tick の中の `Kin` の印（動いている kinematic）が、姿勢の積分・箱の更新・眠った体との組の 3 か所だけで静的な体との違いになる。
+
+## SoftStep に足した入口（J24b）
+
+- `SoftBodyDefinition.FilterGroup`・`FilterMask`（既定 1・全 bit）・`IsSensor`、`SoftPlane` にも同じ 3 つ。`SetCollision(id, group, mask, sensor)`／`GetCollision(id)`（体と平面、次の tick から、変わった時は届く眠った島を起こす）。
+- filter は broadphase（sweep と平面の検査）で `(groupA & maskB) != 0 && (groupB & maskA) != 0` の組だけを残す。眠った組を持ち越す所でも同じ検査をする。
+- sensor の組は narrowphase で margin 0 の重なりだけを求め、点を「HasAnchor 2」の記憶点（AnchorA = 点、AnchorB = 法線、impulse 0）として残す。manifold の点は 0 なので、解かれず、島にも入らず、tick の途中の更新もしない。重なりは眠った側を起こす。`CopyTouchingPairs` はこの組を触れている組として返す。
+- 保存：filter・sensor を使う world は magic `PHYSOFT2`（平面・体の記録の後ろに group・mask・sensor の 9 byte、記憶点の HasAnchor は 0〜2）。使わない world は前と同じ `PHYSOFT1` の byte。`PHYSOFT1` を読むと filter は既定、sensor なし。
+
+- 円柱（J24b）：`SoftShapeKind.Cylinder`（HalfExtents = 上の半径・高さの半分・下の半径、`SoftBodyDefinition.Segments` 3〜32、`SoftBodyDefinition.Cylinder(...)`）。円柱専用の解析形（support 関数と GJK）ではなく、一般の凸多面体（頂点・面・辺の向き）として当たる：cannon-es の `Cylinder` が角柱の `ConvexPolyhedron` なので同じ形・同じ転がり方になり、箱も同じ hull として扱え、後で `ConvexPolyhedron` を足す土台になるため。組は面の法線と辺の外積での分離軸、基準面の横の面で入射面を切って 4 点へ減らす（箱と箱は前の code のまま）。円柱と球は面・辺への最も近い点、平面とは頂点。点を減らす時、深さ・面積がほぼ同じ候補は番号の小さい方を残す（環の点が丸めで毎 tick 入れ替わると warm start が切れるため）。慣性は角柱の閉じた式（上下の半径の一次の補間）。保存は PHYSOFT2（体の記録の後ろに角の数）。ray も当たる。
 
 ## 確かめた事
 
