@@ -59,11 +59,12 @@ public sealed unsafe partial class ForwardRenderer
         if(!_usesMotion&&_colorHistories.Count==0&&!UsesTransparentTemporal)return;
         foreach(var h in _colorHistories.Values)
         {
+            if (_historyReceipts[h.Id].SkipStore) continue;
             (_pipelineBuffers[h.Resource],_pipelineBuffers[h.NextResource])=(_pipelineBuffers[h.NextResource],_pipelineBuffers[h.Resource]);
             result.Add(h.Id,(_pipelineBuffers[h.Resource],_pipelineBuffers[h.NextResource]));
         }
-        _scheduledHistoryFrames=history+(_colorHistories.Count==0?0:1);_scheduledMotionFrames=motionFrames+(motion is null?0:1);
-        if(_colorHistories.Count!=0)_scheduledHistoryParity=!_scheduledHistoryParity;
+        _scheduledHistoryFrames=history+(result.Count==0?0:1);_scheduledMotionFrames=motionFrames+(motion is null?0:1);
+        if(result.Count!=0)_scheduledHistoryParity=!_scheduledHistoryParity;
         _scheduledMotionPrevious=motion;_scheduledAppearance=appearance;_scheduledAppearanceDetails=appearanceDetails;
         _scheduledTaaAppearanceIdentity=taaAppearanceIdentity;
         _scheduledTaaViews=taaViews;
@@ -75,9 +76,14 @@ public sealed unsafe partial class ForwardRenderer
     }
     private void CommitScheduledHistories(Dictionary<string,(NativeBuffer Read,NativeBuffer Write)> histories,long frames)
     {
+        // Use the submitted slot's stores. SkipStore may already describe a later frame.
         if(histories.Count==0)return;
-        foreach(var h in histories)_completedHistoryBuffers[h.Key]=h.Value;
-        _historyValid=true;_historyFrames=frames;foreach(var receipt in _historyReceipts.Values){receipt.Valid=true;receipt.Frames++;}
+        foreach(var h in histories)
+        {
+            _completedHistoryBuffers[h.Key]=h.Value;
+            _historyReceipts[h.Key].Stored();
+        }
+        _historyValid=true;_historyFrames=frames;
         // The scheduling map may already point at a later accepted frame. Do not swap it here.
     }
     private void ResetFrameTemporalHistory(string reason,bool viewOnly,bool taaOnly)

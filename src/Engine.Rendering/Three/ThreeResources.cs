@@ -267,6 +267,7 @@ public static partial class THREE
 
         private void AddMipViewReaders(ThreeDraw[] draws, int main, List<RenderViewPostInput> readers)
         {
+            if (composer is { EffectCount: > 0 }) AddEffectViewReaders(draws, readers);
             for (int i = 0; i < main; i++)
             {
                 var draw = draws[i];

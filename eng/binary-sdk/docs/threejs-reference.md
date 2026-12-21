@@ -217,11 +217,23 @@ Add `using Engine.Three.Addons;` and `using static Engine.Three.Addons.PostShade
 | `RenderPass(scene, camera)` | One scene and perspective camera, first and enabled. The composer owns the HDR frame. Use a color background. |
 | `ShaderPass(shader, textureID = "tDiffuse")` | Compiles a `ShaderPassParameters` object or an existing `THREE.ShaderMaterial` to a fullscreen color pass. `textureID` samples the previous color. Extra samplers can use cooked DataTexture or TextureLoader assets. Use the standard fullscreen vertex source and explicit uniforms. The object form copies uniform entries. The material form shares its uniforms. |
 | `UnrealBloomPass(resolution, strength, radius, threshold)` | Five separable Gaussian scales, with soft Rec.709 luminance extraction and additive HDR composition. Radius weights finer versus coarser scales. Strength includes the r187 additive gain. Extents follow the composer and round up at odd sizes. The Gaussian stages use RGBA32F and preserve source alpha at composition. |
+| `GTAOPass(scene, camera, width, height, parameters, aoParameters, pdParameters)` | Add after RenderPass. Set `output` to `GTAOPass.OUTPUT.Default`, `Diffuse`, `Depth`, `Normal`, `AO` or `Denoise`. Set `blendIntensity` to 0 to keep the incoming color. |
+| `SSRPass(new() { renderer = renderer, scene = scene, camera = camera, selects = [floor] })` | Uses the scene color and depth. May lead the chain. Set `selects = null` for all meshes. Outputs are `Default`, `SSR`, `Beauty`, `Depth`, `Normal` and `Metalness` on `SSRPass.OUTPUT`. Update `opacity`, `maxDistance`, `thickness`, `blur`, `distanceAttenuation`, `fresnel`, `infiniteThick` and `bouncing` directly. As in r174, constructing with `bouncing = true` starts writing history but still samples beauty. Switch from false to true after construction to read the previous result. |
+| `ReflectorForSSRPass(geometry, options)` | Add a horizontal plane to the scene, set `visible = false` and assign it as `groundReflector` at creation. The pass draws the reflected view and shows the plane in the beauty draw. Set `useDepthTexture = true` for height attenuation. |
 | `OutputPass()` | An optional last pass. Applies the renderer's Cook-time tone mapping, exposure and output color space once. With OutputPass absent or disabled, the final buffer's numeric RGB goes directly to display packing. |
 | `CopyShader`, `GammaCorrectionShader`, `FXAAShader` | Use them with ShaderPass. Gamma applies sRGB encoding and can finish a chain without OutputPass. FXAA uses the engine's directional filter with the addon's inverse-resolution uniform. The composer uses explicit pass AA. |
 | `enabled`, `addPass`, `insertPass`, `removePass` | Reuses cooked passes through the frame replan cache. Keep the original order. Uniform and Bloom value edits keep the same plan. |
 | Explicit render target | Pass a WebGLRenderTarget as the second EffectComposer argument to provide the ShaderPass working extent, RGBA type and sampler. The scene still rasterizes at window size, each enabled ShaderPass reads the previous output and the result is sampled at screen size. With this option keep the ShaderPass stages enabled and use OutputPass for display encoding. An `UnrealBloomPass` added before the first ShaderPass filters the window-size scene color; bloom after a ShaderPass raises `THREE_COMPOSER_TARGET_CHAIN`. A `depthTexture` on the target holds the RenderPass scene depth: bind it to a ShaderPass sampler (for example `tDepth`) to read nonlinear 0–1 depth as in WebGL, and convert it to view Z in your shader. |
 | `setSize`, `setPixelRatio`, `renderToScreen` | Logical size times pixel ratio determines the explicit target size, or matches the physical viewport with the default composer. The final enabled pass receives `renderToScreen = true`. Offscreen-only composers raise THREE_COMPOSER_SCREEN. |
+
+Use one perspective camera and scene for these passes. The composer sizes their normal views automatically. To adjust the sampling dimensions directly call `setSize(width, height)`.
+
+```csharp
+var ao = new GTAOPass(scene, camera, 1920, 1080, aoParameters: new() { samples = 16 });
+ao.updateGtaoMaterial(new() { radius = .6, distanceExponent = 1, thickness = 1, scale = 1, distanceFallOff = 1, screenSpaceRadius = false });
+ao.updatePdMaterial(new() { lumaPhi = 10, depthPhi = 2, normalPhi = 3, radius = 8, radiusExponent = 2, rings = 2 });
+composer.addPass(ao);
+```
 
 | Diagnostic | Where to look |
 | --- | --- |
@@ -260,8 +272,10 @@ Add `using Engine.Three.Addons;` and `using static Engine.Three.Addons.PostShade
 | `THREE_CUBE_NOT_COOKED`, `THREE_CUBE_ORDER`, `THREE_CUBE_LAYOUT_CHANGED` | Declare the cube in `Create()`, record one update on the first frame and keep its cooked sampler. |
 | `THREE_TEXTURE_IMAGE`, `THREE_TEXTURE_PATH`, `THREE_TEXTURE_BUDGET` | Check the game-relative image path, PNG/JPEG data, `maxImageDimension2D` and remaining expanded input bytes. |
 | `THREE_TEXTURE_LAYOUT_CHANGED`, `THREE_DISPLAY_LAYOUT_CHANGED` | Save the declaration in `Create()` so the development session can recook it. |
+| `THREE_GTAO_SAMPLES`, `THREE_GTAO_GBUFFER` | Choose positive AO and denoiser sample counts before Cook. Omit external depth and normal textures. |
+| `THREE_COMPOSER_CAMERA`, `THREE_COMPOSER_OWNER`, `THREE_SSR_GROUND_REFLECTOR_UNSUPPORTED` | Share the renderer, scene, camera and ground across the chain. Set `groundReflector = null` and use `selects = [floor]` for screen-space reflections alone. |
 | `THREE_COMPOSER_PASS_UNSUPPORTED`, `THREE_COMPOSER_PASS_NOT_COOKED` | Use a supported pass and register it during `Create()`. `SMAAPass` and `BokehPass` raise the unsupported-pass diagnostic. |
-| `THREE_COMPOSER_ORDER`, `THREE_COMPOSER_SIZE` | Keep RenderPass at the start and OutputPass at the end. Keep registered passes ordered and match the host viewport in the resize callback. |
+| `THREE_COMPOSER_ORDER`, `THREE_COMPOSER_SIZE` | Start with RenderPass or SSRPass and keep OutputPass at the end. Keep registered passes ordered and match the host viewport in the resize callback. |
 | `THREE_ASSET_BUDGET`, `SCENE_DOCUMENT_OWNED_BUDGET`, `SCENE_DOCUMENT_JSON_BUDGET` | Check the input budget for geometry, textures after decode, keys and scene JSON. Reduce the asset or raise an explicit budget within device capacity. |
 | `THREE_ASSET_READ`, `THREE_ASSET_PATH`, `GLTF_EXTENSION_REQUIRED` | Check the game-relative path under `assets/`, the reported glTF extension, and the data encoding. A successful development save prepares a replacement generation from the cooked inputs. A rejected generation leaves the previous scene drawing. |
 

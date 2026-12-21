@@ -9,7 +9,9 @@ public abstract partial class ThreePostModule<TScene> where TScene : THREE.IScen
 {
     private ShaderProgram ComposerOutput()
     {
-        var target = renderer.CookedComposer!.Target;
+        var composer = renderer.CookedComposer!;
+        var target = composer.Target is not null && composer.Registered.LastOrDefault(pass => pass is ShaderPass or IScreenEffect) is ShaderPass
+            ? composer.Target : null;
         var graph = ThreeGlslMath.Graph();
         var glsl = GlslInputs.Post(graph);
         if (target is not null)
@@ -33,11 +35,15 @@ public abstract partial class ThreePostModule<TScene> where TScene : THREE.IScen
     {
         var input = colors.SceneColor;
         RenderStorageBuffer? intermediate = null;
-        for (int i = 1; i < composer.Registered.Count; i++)
+        for (int i = composer.At(0) is SSRPass ? 0 : 1; i < composer.Registered.Count; i++)
         {
             string id = EffectComposer.PassId(i);
             switch (composer.At(i))
             {
+                case IScreenEffect effect:
+                    input = CookScreenEffect(effect, colors, cooker, input, intermediate, composer.Target);
+                    intermediate = null;
+                    break;
                 case ShaderPass shader:
                     if (composer.TargetExtent is { } extent)
                         intermediate = CookComposerTarget(shader, colors, cooker, buffers, input, intermediate, id, extent, composer.Target!);
