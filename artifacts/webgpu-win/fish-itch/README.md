@@ -44,3 +44,12 @@ node check.mjs
 `plain` は直配信、`itch-sab` は指定の COOP・COEP を使った同一オリジンの iframe、`itch-plain` は特別なヘッダーのない別ポートの iframe。各方式で自動、JS 指定、WebGPU なしの模擬を実行する。毎回新しい `check-NN/` に JSON、ログ、PNG を保存し、失敗があれば終了コードを 1 にする。
 
 `node check.mjs --split-sab` は `itch-sab` の親子を別ポートにした場合の拒否を再現する診断用コマンド。この Chrome では指定のヘッダーだけだと読み込みが拒否される。[結果と制約](report.md)を参照。
+
+## Claude の artifact に載せる
+
+```powershell
+node export.mjs
+node claude-export.mjs
+```
+
+`out/ReefSchool-claude/` ができる。artifact のページは自分の file と決まった CDN しか読めないので、three.js r174 を同梱せず jsDelivr（`three@0.174.0`）から読む。あとは itch.io 版と同じ。2026-12-21 に作った artifact は所有者だけが見られる状態で、共有は claude.ai の画面から行う。
