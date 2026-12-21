@@ -22,7 +22,13 @@ public abstract partial class ThreePostModule<TScene> where TScene : THREE.IScen
                 color = texture(iChannel0, vUv);
             }
             """;
-        var input = glsl.CompilePost(target is null ? copy : copy.Replace("iChannel0", "composerTarget", StringComparison.Ordinal));
+        // Let OutputPass sample the blended image directly. Intermediate filters
+        // and explicit targets keep their own storage and scheduling contracts.
+        bool sampleImage = target is null && composer.SamplingPass is not null &&
+            composer.Registered.All(p => p is SSAARenderPass or RenderPass or OutputPass);
+        if (sampleImage) glsl.BindResource("sampleResult", graph.ThreeSampleResult());
+        var input = glsl.CompilePost(sampleImage ? copy.Replace("iChannel0", "sampleResult", StringComparison.Ordinal) :
+            target is null ? copy : copy.Replace("iChannel0", "composerTarget", StringComparison.Ordinal));
         var enabled = graph.Uniform<ShaderFloat>(THREE.WebGLRenderer.ComposerOutputUniform);
         var display = renderer.Display.FinishScreen(graph, input);
         var output = graph.Select(graph.Less(graph.Constant(.5f), enabled), display, input);
@@ -34,6 +40,7 @@ public abstract partial class ThreePostModule<TScene> where TScene : THREE.IScen
         ShaderDevelopmentCooker cooker, Dictionary<string, RenderStorageBuffer> buffers)
     {
         var input = colors.SceneColor;
+        if (composer.SamplingPass is not null) input = CookSamples(colors, cooker);
         RenderStorageBuffer? intermediate = null;
         for (int i = composer.At(0) is SSRPass ? 0 : 1; i < composer.Registered.Count; i++)
         {

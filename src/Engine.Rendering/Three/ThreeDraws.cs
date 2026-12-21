@@ -384,7 +384,7 @@ public static partial class THREE
             if (end < draws.Length && lastScene != end - 1)
                 throw new RenderContractException("THREE_OVERLAY_POST",
                     "A clearDepth() overlay after fullscreen passes is not supported: the overlay draws inline with the main Forward pass. Remove the passes or draw the HUD as sprites in the main scene.");
-            if (draws[lastScene].OrthographicCamera is not null)
+            if (draws[lastScene].OrthographicCamera is { } ortho && composer?.SamplingPass?.camera != ortho)
                 throw new RenderContractException("THREE_ORTHOGRAPHIC_TARGET", "Follow the orthographic depth render with a PerspectiveCamera main draw.");
             if (frozen) CheckMrtPlan(draws);
             int main = lastScene;

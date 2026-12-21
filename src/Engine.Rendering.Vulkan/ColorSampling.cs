@@ -7,7 +7,7 @@ namespace Engine.Rendering.Vulkan;
 public sealed unsafe partial class ForwardRenderer
 {
     private DescriptorSet FrameEffectSet(string id)=>_recordingGpuFrame?.EffectSets.GetValueOrDefault(id)??_effectSets[id];
-    private void WriteEffectDescriptors(EffectStep step,DescriptorSet set,NativeBuffer? ui=null)
+    private void WriteEffectDescriptors(EffectStep step,DescriptorSet set,NativeBuffer? ui=null,NativeImage? sourceImage=null)
     {
         DescriptorBufferInfo* buffers=stackalloc DescriptorBufferInfo[4];WriteDescriptorSet* writes=stackalloc WriteDescriptorSet[5];
         bool custom=step.Custom?.Shader is not null;
@@ -16,7 +16,7 @@ public sealed unsafe partial class ForwardRenderer
         var aux=custom?_pipelineBuffers[ColorUniformId(step.Id)]:step.Mode>=10?_neuralWeights!:ui??_pipelineUi!;
         var rgb=_pipelineBuffers[fusion?.First.Output ?? (step.Id==FusedOutputPackPass?"scaled":
             custom?step.Custom!.ComputePair?.SecondResource??step.Custom!.AuxiliaryInput??step.Input:_neuralRgbSource)];
-        var image=new DescriptorImageInfo{ImageView=custom?PipelineDepth.View:_color.View,ImageLayout=custom?ImageLayout.DepthStencilReadOnlyOptimal:ImageLayout.ShaderReadOnlyOptimal};
+        var image=new DescriptorImageInfo{ImageView=custom?PipelineDepth.View:(sourceImage??_color).View,ImageLayout=custom?ImageLayout.DepthStencilReadOnlyOptimal:ImageLayout.ShaderReadOnlyOptimal};
         var primary = _pipelineBuffers[input];
         if (step.Id == _displayPackPass)
         {

@@ -78,6 +78,10 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `GTAOPass` | `Engine.Three.Addons.GTAOPass` | RenderPass の後で接地の陰影を計算し、Poisson フィルターでノイズを減らす。samples は Create で決め、blendIntensity や出力は毎フレーム更新できる。 | [C#](#example-239) |
 | `SSRPass` | `Engine.Three.Addons.SSRPass` | カメラに映る物を画面上で追跡して反射する。selects に反射面を指定し、null で全体を対象にする。bouncing で前の合成結果を読む。 | [C#](#example-240) |
 | `ReflectorForSSRPass` | `Engine.Three.Addons.ReflectorForSSRPass` | 平面鏡を床として scene に追加し、SSRPass の groundReflector に指定する。useDepthTexture で高さに応じた減衰を使える。 | [C#](#example-241) |
+| `SSAARenderPass` | `Engine.Three.Addons.SSAARenderPass` | 先頭の描画パスに置く。sampleLevel は 0〜5。unbiased を false にすると等しい重みで合成する。 | [C#](#example-242) |
+| `TAARenderPass` | `Engine.Three.Addons.TAARenderPass` | 静止中に accumulate を有効にして 32 標本を蓄積する。視点や場面を変更したら accumulateIndex = -1 で再開する。 | [C#](#example-243) |
+| `CSM` | `Engine.Three.Addons.CSM` | 段ごとに平行光を作る。Create で受影する材質を登録し、投影変更後に updateFrustums、描画前に update を呼ぶ。 | [C#](#example-244) |
+| `CSMHelper` | `Engine.Three.Addons.CSMHelper` | 視錐台と段の境界、各光源の影の範囲を表示する。csm.update() の後に helper.update() を呼ぶ。 | [C#](#example-245) |
 
 ## Lower-level engine APIs and other templates
 
@@ -3509,5 +3513,64 @@ ground.visible = false;
 scene.add(ground);
 composer.addPass(new SSRPass(new() { renderer = renderer, scene = scene, camera = camera, groundReflector = ground }));
 composer.addPass(new OutputPass());
+```
+
+## Example 242
+
+`SSAARenderPass`
+
+```csharp
+using Engine.Three;
+using Engine.Three.Addons;
+var scene = new THREE.Scene();
+var camera = new THREE.PerspectiveCamera();
+var composer = new EffectComposer(new THREE.WebGLRenderer());
+composer.addPass(new SSAARenderPass(scene, camera) { sampleLevel = 2 });
+composer.addPass(new OutputPass());
+```
+
+## Example 243
+
+`TAARenderPass`
+
+```csharp
+using Engine.Three;
+using Engine.Three.Addons;
+var scene = new THREE.Scene();
+var camera = new THREE.PerspectiveCamera();
+var composer = new EffectComposer(new THREE.WebGLRenderer());
+var taa = new TAARenderPass(scene, camera) { sampleLevel = 2, accumulate = true };
+composer.addPass(taa);
+composer.addPass(new OutputPass());
+taa.accumulateIndex = -1;
+```
+
+## Example 244
+
+`CSM`
+
+```csharp
+using Engine.Three;
+using Engine.Three.Addons;
+var scene = new THREE.Scene();
+var camera = new THREE.PerspectiveCamera();
+var csm = new CSM(new() { camera = camera, parent = scene, cascades = 4, maxFar = 80 });
+csm.setupMaterial(new THREE.MeshStandardMaterial());
+csm.update();
+```
+
+## Example 245
+
+`CSMHelper`
+
+```csharp
+using Engine.Three;
+using Engine.Three.Addons;
+var scene = new THREE.Scene();
+var csm = new CSM(new() { camera = new THREE.PerspectiveCamera(), parent = scene });
+var helper = new CSMHelper(csm) { displayPlanes = false };
+scene.add(helper);
+csm.update();
+helper.update();
 ```
 

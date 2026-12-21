@@ -10,6 +10,7 @@ internal static partial class Program
     {
         CheckThreeScreenEffects(false);
         CheckThreeScreenEffects(true);
+        CheckThreeSampling();
         CheckThreeAnisotropy();
         CheckThreePerCallQuads();
         CheckThreeSkippedChain();

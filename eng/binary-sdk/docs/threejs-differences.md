@@ -4,6 +4,13 @@
 
 This page lists only the differences that do not stop the game: the scene runs and the image or behavior differs from a browser.
 
+## Sampling passes and cascaded shadows
+
+- `SSAARenderPass` and `TAARenderPass` shift the Vulkan viewport by fractions of a pixel. The projection matrix exposed to shaders stays fixed. Clip edges, projected shader coordinates and depth effects can differ from a camera view offset. Samples share shadow maps and scene uploads. Vulkan adds weighted samples into RGBA16F attachments using hardware blending.
+- `TAARenderPass` uses the submitted camera and scene to fill gaps when presentation skips frames. Restart with `accumulateIndex = -1` on movement. An adjacent `RenderPass` for the same view can be toggled with `enabled`. When both are enabled, only the last scene pass draws. The composer samples the main window extent even with an explicit target. The Windows capture is opaque. With fractional `clearAlpha`, compare the drawing buffer's RGB before the browser converts it to a straight-alpha PNG.
+- `CSM` fits and snaps light volumes in single precision. A boundary can move one texel. Shadow comparisons, material lighting and final color rounding can also change a few edge or surface values. The constructor accepts `lightColor`, `shadowNormalBias` and initial `fade` directly. Explicit zero values are preserved. Set per-light properties through `lights` after creation.
+- `CSMHelper` builds wire volumes with line segments. Line rasterization and the appearance of coincident plane edges depend on the host. The unlit geometry shares the scene's shadow bindings.
+
 ## Time, window and input
 
 - `setAnimationLoop` receives milliseconds derived from the host's 64 Hz tick, not the wall clock. Inside animation callbacks `Clock` reads the same time.

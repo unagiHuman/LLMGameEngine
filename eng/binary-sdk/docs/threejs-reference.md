@@ -208,13 +208,47 @@ The generated `game-three` accepts view names `1` through `9`. Change `GameRules
 
 The generated host runs `Create()` and the time-zero declaration with the same empty query as Cook. The requested view applies from the first displayed frame. Read the query in the animation callback for each view in `dev-game.ps1 update -Views '1..9' -Capture <new-directory>`. Use it for camera and other frame values while keeping the Cook-time declarations stable. See [the three-view example](../examples/three-views/README.md).
 
+## CSM and CSMHelper
+<!-- Search terms: CSM CSMHelper cascaded shadow maps setupMaterial lightMargin customSplitsCallback -->
+
+Use `Engine.Three.Addons` and enable `renderer.shadowMap.enabled`. Each split adds a DirectionalLight and its target to the parent. Register lit receivers during `Create()` and set `receiveShadow` on the meshes. Other lit materials see all the lights. Use `castShadow` for casters.
+
+```csharp
+var csm = new CSM(new() { camera = camera, parent = scene, cascades = 4,
+    maxFar = 80, shadowMapSize = 1024, mode = "practical" });
+csm.setupMaterial(floor.material);
+var helper = new CSMHelper(csm);
+scene.add(helper);
+renderer.setAnimationLoop(() => {
+    csm.update();
+    helper.update();
+    renderer.render(scene, camera);
+});
+```
+
+Call `updateFrustums()` after changing the projection, `maxFar`, `mode` or `fade`. Call `update()` after moving the camera. Modes are `uniform`, `logarithmic`, `practical` (equal mix) and `custom`. The `customSplitsCallback(count, near, far, output)` delegate appends increasing fractions to the empty list, ending at 1. `lights` exposes individual lights. Adjust the helper with `displayFrustum`, `displayPlanes`, `displayShadowBounds` and `updateVisibility()`. Call `csm.remove()` to detach lights and targets, and `dispose()` on each addon to release registrations or helper resources.
+
+`THREE_CSM_CASCADES` reports the limit from texture units and array layers. `THREE_CSM_MODE`, `THREE_CSM_SPLITS`, `THREE_CSM_DIRECTION`, `THREE_CSM_CAMERA` and `THREE_CSM_RANGE` identify invalid inputs. For `THREE_CSM_VARIANT`, register with `setupMaterial` before Cook. For `THREE_CSM_MATERIAL`, replace the native glTF program with a scene-created lit material.
+
 ## EffectComposer
 
 Add `using Engine.Three.Addons;` and `using static Engine.Three.Addons.PostShaders;`. Register the possible passes in `Create()`, then call `composer.render()` in the animation callback. See the [composer example](../examples/three-composer/README.md).
 
+For a stationary view, start with the following chain. During movement set `taa.accumulate = false` to draw spatial samples each frame. A regular `RenderPass` for the same scene and camera may sit beside the sampling pass. Use `enabled` to select one. `THREE_COMPOSER_ORDER` requires a scene pass first. `THREE_SAMPLE_CAMERA` requires a perspective or orthographic camera. `THREE_CLEAR_COLOR` requires finite linear RGB and alpha in [0, 1].
+
+```csharp
+var composer = new EffectComposer(renderer);
+var taa = new TAARenderPass(scene, camera) { sampleLevel = 2, accumulate = true };
+composer.addPass(taa);
+composer.addPass(new OutputPass());
+renderer.setAnimationLoop(() => composer.render());
+```
+
 | Addon | Windows Forward behavior |
 | --- | --- |
 | `RenderPass(scene, camera)` | One scene and perspective camera, first and enabled. The composer owns the HDR frame. Use a color background. |
+| `SSAARenderPass(scene, camera, clearColor = 0, clearAlpha = 0)` | Use as the first enabled scene pass. A perspective or orthographic camera draws 2^sampleLevel times (levels 0–5, default 4). Set `unbiased = false` for equal weights. |
+| `TAARenderPass(scene, camera, clearColor = 0, clearAlpha = 0)` | Starts with `sampleLevel = 0` and `accumulate = false` for spatial sampling. Set `accumulate = true` when still. A spatial preview fills the remaining weight while the pass collects 32 jittered samples. Set `accumulateIndex = -1` after changing the view or scene. `THREE_TAA_INDEX` rejects values outside −1…32. |
 | `ShaderPass(shader, textureID = "tDiffuse")` | Compiles a `ShaderPassParameters` object or an existing `THREE.ShaderMaterial` to a fullscreen color pass. `textureID` samples the previous color. Extra samplers can use cooked DataTexture or TextureLoader assets. Use the standard fullscreen vertex source and explicit uniforms. The object form copies uniform entries. The material form shares its uniforms. |
 | `UnrealBloomPass(resolution, strength, radius, threshold)` | Five separable Gaussian scales, with soft Rec.709 luminance extraction and additive HDR composition. Radius weights finer versus coarser scales. Strength includes the r187 additive gain. Extents follow the composer and round up at odd sizes. The Gaussian stages use RGBA32F and preserve source alpha at composition. |
 | `GTAOPass(scene, camera, width, height, parameters, aoParameters, pdParameters)` | Add after RenderPass. Set `output` to `GTAOPass.OUTPUT.Default`, `Diffuse`, `Depth`, `Normal`, `AO` or `Denoise`. Set `blendIntensity` to 0 to keep the incoming color. |

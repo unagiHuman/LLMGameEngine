@@ -7,6 +7,7 @@ public static partial class THREE
 {
     public abstract partial class Material
     {
+        internal Addons.CSM? CascadeOwner { get; set; }
         public string name { get; set; } = "";
         public Side side { get; set; } = FrontSide;
         public bool transparent { get; set; }
