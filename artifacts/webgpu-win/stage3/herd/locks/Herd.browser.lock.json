@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0": {
+      "Microsoft.DotNet.ILCompiler.LLVM": {
+        "type": "Direct",
+        "requested": "[10.0.0-rc.1.26357.1, 10.0.0-rc.1.26357.1]",
+        "resolved": "10.0.0-rc.1.26357.1",
+        "contentHash": "XrIZBfXRkiJX15BQUuMKui65GzhFtS/xfTvt0ueWup0kPvwIma4xXyS9aJJkcqsBrU8vHttcNREOx1rdg/WCKw=="
+      },
+      "Microsoft.NET.ILLink.Tasks": {
+        "type": "Direct",
+        "requested": "[10.0.14, )",
+        "resolved": "10.0.14",
+        "contentHash": "YlTamXppEQls6DYWt7RdUuwWDb0lyw/vXCaGeQpLCpsLmfwGuCkOz/vIGgMTV7ECsJcavkCOkxZXv9s8rdAHkQ=="
+      },
+      "runtime.win-x64.Microsoft.DotNet.ILCompiler.LLVM": {
+        "type": "Direct",
+        "requested": "[10.0.0-rc.1.26357.1, 10.0.0-rc.1.26357.1]",
+        "resolved": "10.0.0-rc.1.26357.1",
+        "contentHash": "zyb5LZvJAEy8P0LNhhy6iNtj36HCrHkpITm6HJK+XN/oleyiUKcSJvy2zw49QTgHLq61WqbKk8U7j4HFwz1zcA=="
+      },
+      "engine.numerics.deterministic": {
+        "type": "Project"
+      },
+      "engine.simulation.fast": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Numerics.Deterministic": "[1.0.0, )"
+        }
+      },
+      "engine.core": {
+        "type": "Project"
+      },
+      "engine.physics.softstep": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Core": "[1.0.0, )",
+          "Engine.Numerics.Deterministic": "[1.0.0, )"
+        }
+      },
+      "engine.physics.softstep.fast": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Physics.SoftStep": "[1.0.0, )",
+          "Engine.Simulation.Fast": "[1.0.0, )"
+        }
+      }
+    },
+    "net10.0/browser-wasm": {
+      "Microsoft.DotNet.ILCompiler.LLVM": {
+        "type": "Direct",
+        "requested": "[10.0.0-rc.1.26357.1, 10.0.0-rc.1.26357.1]",
+        "resolved": "10.0.0-rc.1.26357.1",
+        "contentHash": "XrIZBfXRkiJX15BQUuMKui65GzhFtS/xfTvt0ueWup0kPvwIma4xXyS9aJJkcqsBrU8vHttcNREOx1rdg/WCKw==",
+        "dependencies": {
+          "runtime.browser-wasm.Microsoft.DotNet.ILCompiler.LLVM": "10.0.0-rc.1.26357.1"
+        }
+      },
+      "runtime.browser-wasm.Microsoft.DotNet.ILCompiler.LLVM": {
+        "type": "Transitive",
+        "resolved": "10.0.0-rc.1.26357.1",
+        "contentHash": "aSmhsGDMsAnMPxT18btcanqanmc0VWTHyQ1lRuJZCtT9ivRu9s0HhG4VWXcXSUs3kDNEY75Ps7DEiI48gnTl5A=="
+      }
+    }
+  }
+}

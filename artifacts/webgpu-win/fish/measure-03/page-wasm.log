@@ -1,0 +1,7 @@
+{
+  synthetic: true,
+  mode: 'wasm',
+  ok: true,
+  ticks: 600,
+  verified: undefined
+}

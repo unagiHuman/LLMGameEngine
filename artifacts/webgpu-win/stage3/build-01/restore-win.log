@@ -1,0 +1,9 @@
+C:\Users\tiger\UnityProj\LLMGameEngine\.tools\dotnet\dotnet.exe restore C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\stage3/herd/Herd.csproj --configfile C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\stage3/herd/NuGet.Config --locked-mode -p:DirectoryBuildPropsPath=C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\stage3/herd/Paths.props -p:RestoreLockedMode=true --disable-build-servers -p:StageRid=win-x64 -r win-x64 -p:RuntimeIdentifier=win-x64 -p:SelfContained=false -p:UseAppHost=false
+  復元対象のプロジェクトを決定しています...
+  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\src\Engine.Core\Engine.Core.csproj を復元しました (145 ミリ秒)。
+  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\src\Engine.Physics.SoftStep\Engine.Physics.SoftStep.csproj を復元しました (145 ミリ秒)。
+  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\src\Engine.Physics.SoftStep.Fast\Engine.Physics.SoftStep.Fast.csproj を復元しました (145 ミリ秒)。
+  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\src\Engine.Numerics.Deterministic\Engine.Numerics.Deterministic.csproj を復元しました (145 ミリ秒)。
+  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\stage3\herd\Herd.csproj を復元しました (145 ミリ秒)。
+  C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\src\Engine.Simulation.Fast\Engine.Simulation.Fast.csproj を復元しました (145 ミリ秒)。
+exit=0 seconds=1.4401799

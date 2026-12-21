@@ -1,0 +1,14 @@
+C:\Users\tiger\UnityProj\LLMGameEngine\.tools\dotnet\dotnet.exe build C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\stage3/herd/Herd.csproj --no-restore -c Release -p:DirectoryBuildPropsPath=C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\stage3/herd/Paths.props -p:RestoreLockedMode=true --disable-build-servers -p:StageRid=win-x64 -r win-x64 -p:RuntimeIdentifier=win-x64 -p:SelfContained=false -p:UseAppHost=false
+  Engine.Core -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\stage3\out\win-x64\Engine.Core\bin\Release\net10.0\Engine.Core.dll
+  Engine.Numerics.Deterministic -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\stage3\out\win-x64\Engine.Numerics.Deterministic\bin\Release\net10.0\Engine.Numerics.Deterministic.dll
+  Engine.Simulation.Fast -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\stage3\out\win-x64\Engine.Simulation.Fast\bin\Release\net10.0\Engine.Simulation.Fast.dll
+  Engine.Physics.SoftStep -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\stage3\out\win-x64\Engine.Physics.SoftStep\bin\Release\net10.0\Engine.Physics.SoftStep.dll
+  Engine.Physics.SoftStep.Fast -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\stage3\out\win-x64\Engine.Physics.SoftStep.Fast\bin\Release\net10.0\Engine.Physics.SoftStep.Fast.dll
+  Herd -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\stage3\out\win-x64\Herd\bin\Release\net10.0\win-x64\Herd.dll
+
+ビルドに成功しました。
+    0 個の警告
+    0 エラー
+
+経過時間 00:00:07.00
+exit=0 seconds=7.2265582

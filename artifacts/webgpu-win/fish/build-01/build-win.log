@@ -1,0 +1,11 @@
+C:\Users\tiger\UnityProj\LLMGameEngine\.tools\dotnet\dotnet.exe build C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\fish/offload-wasm/Fish.csproj --no-restore -c Release -p:DirectoryBuildPropsPath=C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\fish/offload-wasm/Paths.props -p:RestoreLockedMode=true --disable-build-servers -p:StageRid=win-x64 -r win-x64 -p:RuntimeIdentifier=win-x64 -p:SelfContained=false -p:UseAppHost=false
+  Engine.Numerics.Deterministic -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\fish\out\win-x64\Engine.Numerics.Deterministic\bin\Release\net10.0\Engine.Numerics.Deterministic.dll
+  Engine.Simulation.Fast -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\fish\out\win-x64\Engine.Simulation.Fast\bin\Release\net10.0\Engine.Simulation.Fast.dll
+  Fish -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\fish\out\win-x64\Fish\bin\Release\net10.0\win-x64\Fish.dll
+
+ビルドに成功しました。
+    0 個の警告
+    0 エラー
+
+経過時間 00:00:07.54
+exit=0 seconds=7.8292272

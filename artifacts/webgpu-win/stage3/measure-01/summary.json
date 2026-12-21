@@ -1,0 +1,957 @@
+{
+  "unit": "ms",
+  "limits": {
+    "step": {
+      "median": 30000,
+      "p95": null,
+      "max": null
+    },
+    "total": {
+      "median": 30000,
+      "p95": null,
+      "max": null
+    }
+  },
+  "pooled": {
+    "stride-30k": {
+      "win": {
+        "step": {
+          "median": 10.152999999999999,
+          "p95": 13.7123,
+          "max": 17.9375
+        },
+        "bridge": {
+          "median": 4.4697,
+          "p95": 5.1181,
+          "max": 5.8452
+        },
+        "total": {
+          "median": 14.6525,
+          "p95": 18.3072,
+          "max": 23.7827
+        }
+      },
+      "wasm": {
+        "step": {
+          "median": 11.3108005,
+          "p95": 16.057299,
+          "max": 20.492399
+        },
+        "bridge": {
+          "median": 2.0479005,
+          "p95": 3.123801,
+          "max": 4.4357
+        },
+        "total": {
+          "median": 13.480350000000001,
+          "p95": 18.942101,
+          "max": 24.6479
+        }
+      },
+      "ratio": {
+        "step": {
+          "median": 1.114035309760662,
+          "p95": 1.1710142718581127,
+          "max": 1.142433393728223
+        },
+        "bridge": {
+          "median": 0.4581740385260756,
+          "p95": 0.6103438776108321,
+          "max": 0.7588619722165195
+        },
+        "total": {
+          "median": 0.9200034123869648,
+          "p95": 1.0346803989687117,
+          "max": 1.0363793850151581
+        }
+      }
+    },
+    "stride-70k": {
+      "win": {
+        "step": {
+          "median": 20.51775,
+          "p95": 23.4134,
+          "max": 30.7852
+        },
+        "bridge": {
+          "median": 8.3549,
+          "p95": 9.068,
+          "max": 12.0315
+        },
+        "total": {
+          "median": 28.981450000000002,
+          "p95": 32.080600000000004,
+          "max": 40.295100000000005
+        }
+      },
+      "wasm": {
+        "step": {
+          "median": 23.548900500000002,
+          "p95": 26.1414,
+          "max": 37.569399
+        },
+        "bridge": {
+          "median": 3.3984495,
+          "p95": 4.080299,
+          "max": 6.723999
+        },
+        "total": {
+          "median": 27.01185,
+          "p95": 29.7088,
+          "max": 44.084799
+        }
+      },
+      "ratio": {
+        "step": {
+          "median": 1.147733084768067,
+          "p95": 1.1165144746170996,
+          "max": 1.2203720943830152
+        },
+        "bridge": {
+          "median": 0.40676124190594737,
+          "p95": 0.4499668063520071,
+          "max": 0.5588662261563396
+        },
+        "total": {
+          "median": 0.9320392871992256,
+          "p95": 0.9260674675660678,
+          "max": 1.094048631223151
+        }
+      }
+    },
+    "stride-100k": {
+      "win": {
+        "step": {
+          "median": 28.21605,
+          "p95": 31.925,
+          "max": 53.0913
+        },
+        "bridge": {
+          "median": 11.22165,
+          "p95": 12.0748,
+          "max": 13.7471
+        },
+        "total": {
+          "median": 39.503,
+          "p95": 44.0183,
+          "max": 66.5188
+        }
+      },
+      "wasm": {
+        "step": {
+          "median": 32.7059505,
+          "p95": 42.467799,
+          "max": 55.042001
+        },
+        "bridge": {
+          "median": 4.5021495,
+          "p95": 6.361501,
+          "max": 9.867601
+        },
+        "total": {
+          "median": 37.328200499999994,
+          "p95": 48.690999,
+          "max": 61.7407
+        }
+      },
+      "ratio": {
+        "step": {
+          "median": 1.1591257635282046,
+          "p95": 1.3302364604541894,
+          "max": 1.0367423852872317
+        },
+        "bridge": {
+          "median": 0.40120209594845674,
+          "p95": 0.5268411070990824,
+          "max": 0.7177950986026145
+        },
+        "total": {
+          "median": 0.9449459661291546,
+          "p95": 1.1061535543171817,
+          "max": 0.9281691792395533
+        }
+      }
+    },
+    "tour": {
+      "win": {
+        "step": {
+          "median": 10.1437,
+          "p95": 14.5384,
+          "max": 33.8763
+        },
+        "bridge": {
+          "median": 4.682,
+          "p95": 5.4404,
+          "max": 18.3818
+        },
+        "total": {
+          "median": 14.7461,
+          "p95": 19.5781,
+          "max": 38.0489
+        }
+      },
+      "wasm": {
+        "step": {
+          "median": 11.5059,
+          "p95": 15.885299,
+          "max": 27.4852
+        },
+        "bridge": {
+          "median": 2.052899,
+          "p95": 2.433099,
+          "max": 6.171699
+        },
+        "total": {
+          "median": 13.540199000000001,
+          "p95": 18.0705,
+          "max": 30.608701
+        }
+      },
+      "ratio": {
+        "step": {
+          "median": 1.1342902491201434,
+          "p95": 1.0926442387057724,
+          "max": 0.8113400814138497
+        },
+        "bridge": {
+          "median": 0.4384662537377189,
+          "p95": 0.447227961179325,
+          "max": 0.33575052497579133
+        },
+        "total": {
+          "median": 0.9182223774421712,
+          "p95": 0.9229955920135253,
+          "max": 0.8044569225391535
+        }
+      }
+    }
+  },
+  "runs": [
+    {
+      "name": "stride-30k",
+      "round": 1,
+      "runtime": "win",
+      "firstMs": 1204.164,
+      "peakBytes": 283500544,
+      "tick": 448,
+      "finalCount": 31624,
+      "checks": 7,
+      "savedTick": 0,
+      "resumed": 0,
+      "imported": 0,
+      "step": {
+        "median": 10.549949999999999,
+        "p95": 15.015,
+        "max": 17.9375
+      },
+      "bridge": {
+        "median": 4.522,
+        "p95": 5.165,
+        "max": 5.8452
+      },
+      "total": {
+        "median": 15.068200000000001,
+        "p95": 19.7598,
+        "max": 23.7827
+      }
+    },
+    {
+      "name": "stride-30k",
+      "round": 1,
+      "runtime": "wasm",
+      "firstMs": 298.5,
+      "peakBytes": 594849792,
+      "heapBytes": 641794048,
+      "tick": 448,
+      "finalCount": 31624,
+      "checks": 7,
+      "savedTick": 0,
+      "resumed": 0,
+      "imported": 0,
+      "step": {
+        "median": 11.31255,
+        "p95": 18.082501,
+        "max": 20.492399
+      },
+      "bridge": {
+        "median": 2.0622505,
+        "p95": 3.352499,
+        "max": 4.4357
+      },
+      "total": {
+        "median": 13.4387995,
+        "p95": 21.281000000000002,
+        "max": 24.6479
+      }
+    },
+    {
+      "name": "stride-30k",
+      "round": 2,
+      "runtime": "win",
+      "firstMs": 535.792,
+      "peakBytes": 288387072,
+      "tick": 448,
+      "finalCount": 31624,
+      "checks": 7,
+      "savedTick": 0,
+      "resumed": 0,
+      "imported": 0,
+      "step": {
+        "median": 10.13295,
+        "p95": 13.401,
+        "max": 17.3156
+      },
+      "bridge": {
+        "median": 4.4526,
+        "p95": 5.1958,
+        "max": 5.7351
+      },
+      "total": {
+        "median": 14.62585,
+        "p95": 18.0333,
+        "max": 22.7273
+      }
+    },
+    {
+      "name": "stride-30k",
+      "round": 2,
+      "runtime": "wasm",
+      "firstMs": 257.643,
+      "peakBytes": 594825216,
+      "heapBytes": 641794048,
+      "tick": 448,
+      "finalCount": 31624,
+      "checks": 7,
+      "savedTick": 0,
+      "resumed": 0,
+      "imported": 0,
+      "step": {
+        "median": 11.3994495,
+        "p95": 14.674,
+        "max": 18.9958
+      },
+      "bridge": {
+        "median": 2.0133995000000002,
+        "p95": 3.123801,
+        "max": 4.166301
+      },
+      "total": {
+        "median": 13.607050000000001,
+        "p95": 17.369300000000003,
+        "max": 22.436899999999998
+      }
+    },
+    {
+      "name": "stride-30k",
+      "round": 3,
+      "runtime": "win",
+      "firstMs": 533.864,
+      "peakBytes": 283389952,
+      "tick": 448,
+      "finalCount": 31624,
+      "checks": 7,
+      "savedTick": 0,
+      "resumed": 0,
+      "imported": 0,
+      "step": {
+        "median": 9.9021,
+        "p95": 11.826,
+        "max": 17.3513
+      },
+      "bridge": {
+        "median": 4.438000000000001,
+        "p95": 4.9746,
+        "max": 5.4662
+      },
+      "total": {
+        "median": 14.381149999999998,
+        "p95": 16.5407,
+        "max": 22.5934
+      }
+    },
+    {
+      "name": "stride-30k",
+      "round": 3,
+      "runtime": "wasm",
+      "firstMs": 285.658,
+      "peakBytes": 594628608,
+      "heapBytes": 641794048,
+      "tick": 448,
+      "finalCount": 31624,
+      "checks": 7,
+      "savedTick": 0,
+      "resumed": 0,
+      "imported": 0,
+      "step": {
+        "median": 11.2510995,
+        "p95": 14.1494,
+        "max": 18.6178
+      },
+      "bridge": {
+        "median": 2.0627,
+        "p95": 2.789201,
+        "max": 3.5956
+      },
+      "total": {
+        "median": 13.4222,
+        "p95": 16.324901,
+        "max": 20.9789
+      }
+    },
+    {
+      "name": "stride-70k",
+      "round": 1,
+      "runtime": "win",
+      "firstMs": 701.802,
+      "peakBytes": 441778176,
+      "tick": 448,
+      "finalCount": 72399,
+      "checks": 7,
+      "savedTick": 0,
+      "resumed": 0,
+      "imported": 0,
+      "step": {
+        "median": 21.043750000000003,
+        "p95": 24.2104,
+        "max": 30.7852
+      },
+      "bridge": {
+        "median": 8.50605,
+        "p95": 9.2061,
+        "max": 11.3509
+      },
+      "total": {
+        "median": 29.587300000000003,
+        "p95": 33.3234,
+        "max": 40.295100000000005
+      }
+    },
+    {
+      "name": "stride-70k",
+      "round": 1,
+      "runtime": "wasm",
+      "firstMs": 349.625,
+      "peakBytes": 643252224,
+      "heapBytes": 646971392,
+      "tick": 448,
+      "finalCount": 72399,
+      "checks": 7,
+      "savedTick": 0,
+      "resumed": 0,
+      "imported": 0,
+      "step": {
+        "median": 24.1373995,
+        "p95": 26.5977,
+        "max": 36.813399
+      },
+      "bridge": {
+        "median": 3.53325,
+        "p95": 4.188601,
+        "max": 6.170699
+      },
+      "total": {
+        "median": 27.72965,
+        "p95": 30.391799,
+        "max": 40.001599999999996
+      }
+    },
+    {
+      "name": "stride-70k",
+      "round": 2,
+      "runtime": "win",
+      "firstMs": 641.344,
+      "peakBytes": 441438208,
+      "tick": 448,
+      "finalCount": 72399,
+      "checks": 7,
+      "savedTick": 0,
+      "resumed": 0,
+      "imported": 0,
+      "step": {
+        "median": 20.3738,
+        "p95": 22.6494,
+        "max": 26.4444
+      },
+      "bridge": {
+        "median": 8.2985,
+        "p95": 8.9911,
+        "max": 12.0315
+      },
+      "total": {
+        "median": 28.748150000000003,
+        "p95": 31.2781,
+        "max": 35.5636
+      }
+    },
+    {
+      "name": "stride-70k",
+      "round": 2,
+      "runtime": "wasm",
+      "firstMs": 344.96,
+      "peakBytes": 643309568,
+      "heapBytes": 646971392,
+      "tick": 448,
+      "finalCount": 72399,
+      "checks": 7,
+      "savedTick": 0,
+      "resumed": 0,
+      "imported": 0,
+      "step": {
+        "median": 23.095800500000003,
+        "p95": 25.715601,
+        "max": 37.569399
+      },
+      "bridge": {
+        "median": 3.32115,
+        "p95": 3.9625,
+        "max": 6.5154
+      },
+      "total": {
+        "median": 26.45065,
+        "p95": 29.298401,
+        "max": 44.084799
+      }
+    },
+    {
+      "name": "stride-70k",
+      "round": 3,
+      "runtime": "win",
+      "firstMs": 620.491,
+      "peakBytes": 442048512,
+      "tick": 448,
+      "finalCount": 72399,
+      "checks": 7,
+      "savedTick": 0,
+      "resumed": 0,
+      "imported": 0,
+      "step": {
+        "median": 20.18695,
+        "p95": 22.3522,
+        "max": 30.1804
+      },
+      "bridge": {
+        "median": 8.295,
+        "p95": 8.9022,
+        "max": 9.3601
+      },
+      "total": {
+        "median": 28.55085,
+        "p95": 30.6936,
+        "max": 38.3607
+      }
+    },
+    {
+      "name": "stride-70k",
+      "round": 3,
+      "runtime": "wasm",
+      "firstMs": 336.249,
+      "peakBytes": 643375104,
+      "heapBytes": 646971392,
+      "tick": 448,
+      "finalCount": 72399,
+      "checks": 7,
+      "savedTick": 0,
+      "resumed": 0,
+      "imported": 0,
+      "step": {
+        "median": 23.4162495,
+        "p95": 25.9918,
+        "max": 33.9478
+      },
+      "bridge": {
+        "median": 3.3594995,
+        "p95": 4.007899,
+        "max": 6.723999
+      },
+      "total": {
+        "median": 26.822549000000002,
+        "p95": 29.4956,
+        "max": 37.282399
+      }
+    },
+    {
+      "name": "stride-100k",
+      "round": 1,
+      "runtime": "win",
+      "firstMs": 704.998,
+      "peakBytes": 486641664,
+      "tick": 448,
+      "finalCount": 100000,
+      "checks": 7,
+      "savedTick": 0,
+      "resumed": 0,
+      "imported": 0,
+      "step": {
+        "median": 28.068,
+        "p95": 29.8667,
+        "max": 32.8475
+      },
+      "bridge": {
+        "median": 11.1189,
+        "p95": 11.8981,
+        "max": 12.6383
+      },
+      "total": {
+        "median": 39.25,
+        "p95": 41.0807,
+        "max": 44.573899999999995
+      }
+    },
+    {
+      "name": "stride-100k",
+      "round": 1,
+      "runtime": "wasm",
+      "firstMs": 420.829,
+      "peakBytes": 606990336,
+      "heapBytes": 646971392,
+      "tick": 448,
+      "finalCount": 100000,
+      "checks": 7,
+      "savedTick": 0,
+      "resumed": 0,
+      "imported": 0,
+      "step": {
+        "median": 32.994901,
+        "p95": 46.572301,
+        "max": 55.042001
+      },
+      "bridge": {
+        "median": 4.49895,
+        "p95": 7.137299,
+        "max": 9.867601
+      },
+      "total": {
+        "median": 37.6458495,
+        "p95": 52.333201,
+        "max": 61.7407
+      }
+    },
+    {
+      "name": "stride-100k",
+      "round": 2,
+      "runtime": "win",
+      "firstMs": 724.625,
+      "peakBytes": 486858752,
+      "tick": 448,
+      "finalCount": 100000,
+      "checks": 7,
+      "savedTick": 0,
+      "resumed": 0,
+      "imported": 0,
+      "step": {
+        "median": 28.81205,
+        "p95": 35.4161,
+        "max": 53.0913
+      },
+      "bridge": {
+        "median": 11.40795,
+        "p95": 12.5095,
+        "max": 13.7017
+      },
+      "total": {
+        "median": 40.264,
+        "p95": 46.919799999999995,
+        "max": 66.5188
+      }
+    },
+    {
+      "name": "stride-100k",
+      "round": 2,
+      "runtime": "wasm",
+      "firstMs": 410.376,
+      "peakBytes": 607358976,
+      "heapBytes": 646971392,
+      "tick": 448,
+      "finalCount": 100000,
+      "checks": 7,
+      "savedTick": 0,
+      "resumed": 0,
+      "imported": 0,
+      "step": {
+        "median": 33.2265995,
+        "p95": 41.633201,
+        "max": 54.499899
+      },
+      "bridge": {
+        "median": 4.6091505,
+        "p95": 6.453,
+        "max": 9.515101
+      },
+      "total": {
+        "median": 37.8276495,
+        "p95": 48.023199,
+        "max": 61.7144
+      }
+    },
+    {
+      "name": "stride-100k",
+      "round": 3,
+      "runtime": "win",
+      "firstMs": 706.922,
+      "peakBytes": 486645760,
+      "tick": 448,
+      "finalCount": 100000,
+      "checks": 7,
+      "savedTick": 0,
+      "resumed": 0,
+      "imported": 0,
+      "step": {
+        "median": 27.97925,
+        "p95": 30.2321,
+        "max": 33.9192
+      },
+      "bridge": {
+        "median": 11.212250000000001,
+        "p95": 11.9138,
+        "max": 13.7471
+      },
+      "total": {
+        "median": 39.1997,
+        "p95": 41.709,
+        "max": 47.013000000000005
+      }
+    },
+    {
+      "name": "stride-100k",
+      "round": 3,
+      "runtime": "wasm",
+      "firstMs": 410.911,
+      "peakBytes": 607076352,
+      "heapBytes": 646971392,
+      "tick": 448,
+      "finalCount": 100000,
+      "checks": 7,
+      "savedTick": 0,
+      "resumed": 0,
+      "imported": 0,
+      "step": {
+        "median": 32.182900000000004,
+        "p95": 34.723399,
+        "max": 38.3197
+      },
+      "bridge": {
+        "median": 4.4061995,
+        "p95": 5.1313,
+        "max": 6.082599
+      },
+      "total": {
+        "median": 36.6484005,
+        "p95": 39.499399,
+        "max": 43.3734
+      }
+    },
+    {
+      "name": "tour",
+      "round": 1,
+      "runtime": "win",
+      "firstMs": 499.034,
+      "peakBytes": 781361152,
+      "tick": 5277,
+      "finalCount": 40190,
+      "checks": 83,
+      "savedTick": 4288,
+      "resumed": 17,
+      "imported": 0,
+      "step": {
+        "median": 10.1552,
+        "p95": 14.5814,
+        "max": 30.7594
+      },
+      "bridge": {
+        "median": 4.6827,
+        "p95": 5.4914,
+        "max": 18.3058
+      },
+      "total": {
+        "median": 14.740100000000002,
+        "p95": 19.6427,
+        "max": 34.947
+      }
+    },
+    {
+      "name": "tour",
+      "round": 1,
+      "runtime": "wasm",
+      "firstMs": 247.343,
+      "peakBytes": 1091473408,
+      "heapBytes": 1061683200,
+      "tick": 5277,
+      "finalCount": 40190,
+      "checks": 83,
+      "savedTick": 4288,
+      "resumed": 17,
+      "imported": 17,
+      "step": {
+        "median": 11.586001,
+        "p95": 15.903401,
+        "max": 25.364099
+      },
+      "bridge": {
+        "median": 2.0647,
+        "p95": 2.4588,
+        "max": 5.0426
+      },
+      "total": {
+        "median": 13.6311,
+        "p95": 18.1014,
+        "max": 27.4924
+      }
+    },
+    {
+      "name": "tour",
+      "round": 2,
+      "runtime": "win",
+      "firstMs": 498.431,
+      "peakBytes": 775155712,
+      "tick": 5277,
+      "finalCount": 40190,
+      "checks": 83,
+      "savedTick": 4288,
+      "resumed": 17,
+      "imported": 0,
+      "step": {
+        "median": 10.139,
+        "p95": 14.562,
+        "max": 33.8763
+      },
+      "bridge": {
+        "median": 4.6747,
+        "p95": 5.474,
+        "max": 17.9318
+      },
+      "total": {
+        "median": 14.7483,
+        "p95": 19.6142,
+        "max": 38.0489
+      }
+    },
+    {
+      "name": "tour",
+      "round": 2,
+      "runtime": "wasm",
+      "firstMs": 239.674,
+      "peakBytes": 1091317760,
+      "heapBytes": 1061683200,
+      "tick": 5277,
+      "finalCount": 40190,
+      "checks": 83,
+      "savedTick": 4288,
+      "resumed": 17,
+      "imported": 17,
+      "step": {
+        "median": 11.4588,
+        "p95": 15.952,
+        "max": 27.4852
+      },
+      "bridge": {
+        "median": 2.0541,
+        "p95": 2.4753,
+        "max": 6.171699
+      },
+      "total": {
+        "median": 13.4986,
+        "p95": 18.1633,
+        "max": 30.608701
+      }
+    },
+    {
+      "name": "tour",
+      "round": 3,
+      "runtime": "win",
+      "firstMs": 493.08,
+      "peakBytes": 767918080,
+      "tick": 5277,
+      "finalCount": 40190,
+      "checks": 83,
+      "savedTick": 4288,
+      "resumed": 17,
+      "imported": 0,
+      "step": {
+        "median": 10.141,
+        "p95": 14.5022,
+        "max": 28.1187
+      },
+      "bridge": {
+        "median": 4.6914,
+        "p95": 5.3748,
+        "max": 18.3818
+      },
+      "total": {
+        "median": 14.7461,
+        "p95": 19.4867,
+        "max": 32.2808
+      }
+    },
+    {
+      "name": "tour",
+      "round": 3,
+      "runtime": "wasm",
+      "firstMs": 238.43,
+      "peakBytes": 1091629056,
+      "heapBytes": 1061683200,
+      "tick": 5277,
+      "finalCount": 40190,
+      "checks": 83,
+      "savedTick": 4288,
+      "resumed": 17,
+      "imported": 17,
+      "step": {
+        "median": 11.441699,
+        "p95": 15.8519,
+        "max": 25.8291
+      },
+      "bridge": {
+        "median": 2.037501,
+        "p95": 2.3778,
+        "max": 4.9564
+      },
+      "total": {
+        "median": 13.471599999999999,
+        "p95": 17.992401,
+        "max": 27.9446
+      }
+    }
+  ],
+  "bytes": {
+    "files": [
+      {
+        "name": "emscripten-LICENSE.txt",
+        "raw": 5093,
+        "gzip": 1592
+      },
+      {
+        "name": "hashes.json",
+        "raw": 8366,
+        "gzip": 3892
+      },
+      {
+        "name": "Herd.js",
+        "raw": 180873,
+        "gzip": 45259
+      },
+      {
+        "name": "Herd.wasm",
+        "raw": 2402964,
+        "gzip": 860842
+      },
+      {
+        "name": "index.html",
+        "raw": 892,
+        "gzip": 651
+      },
+      {
+        "name": "page.mjs",
+        "raw": 3428,
+        "gzip": 1543
+      },
+      {
+        "name": "stats.mjs",
+        "raw": 2512,
+        "gzip": 1300
+      }
+    ],
+    "raw": 2604128,
+    "gzip": 915079
+  },
+  "errors": []
+}

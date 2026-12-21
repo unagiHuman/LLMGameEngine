@@ -1,0 +1,24 @@
+node node/run.mjs js measure-02/js-2.json 2026-12-21T10:17:23.3418629+09:00
+{ i: -180, ms: 85.4478, first: undefined }
+{ i: -137, ms: 293.5845, first: undefined }
+{ i: -37, ms: 741.0433, first: undefined }
+{ i: 63, ms: 1234.9147, first: undefined }
+{ i: 163, ms: 1725.837, first: undefined }
+{ i: 263, ms: 2222.3385, first: undefined }
+{ i: 363, ms: 2725.0414, first: undefined }
+{ i: 463, ms: 3230.6321, first: undefined }
+{ i: 563, ms: 3701.463, first: undefined }
+{ i: 663, ms: 4159.5575, first: undefined }
+{
+  mode: 'js',
+  threads: 1,
+  total: {
+    median: 4.8545500000000175,
+    p95: 5.467000000001008,
+    max: 6.813200000000506,
+    sum: 2918.4328999999884
+  },
+  first: undefined,
+  calls: undefined
+}
+exit=0

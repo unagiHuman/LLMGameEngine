@@ -1,0 +1,12 @@
+C:\Users\tiger\UnityProj\LLMGameEngine\.tools\dotnet\dotnet.exe publish C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\fish/offload-wasm/Fish.csproj --no-restore -c Release -o C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\fish/out/browser-wasm/site -p:DirectoryBuildPropsPath=C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\fish/offload-wasm/Paths.props -p:RestoreLockedMode=true --disable-build-servers -p:StageRid=browser-wasm -r browser-wasm -p:RuntimeIdentifier=browser-wasm -p:DirectoryBuildTargetsPath=C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\fish/offload-wasm/Browser.targets
+  Engine.Numerics.Deterministic -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\fish\out\browser-wasm\Engine.Numerics.Deterministic\bin\Release\net10.0\Engine.Numerics.Deterministic.dll
+  Engine.Simulation.Fast -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\fish\out\browser-wasm\Engine.Simulation.Fast\bin\Release\net10.0\Engine.Simulation.Fast.dll
+  Fish -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\fish\out\browser-wasm\Fish\bin\Release\net10.0\browser-wasm\Fish.dll
+  Generating native code
+  LLVM compilation to IR finished in 0.26 seconds
+  LLVM generation of bitcode finished in 0.03 seconds
+  Object writing finished in 1.98 seconds, allocated 19.85 MB
+  cache:INFO: generating system asset: symbol_lists/4662eae3db03ae51153d2e581a4315b64b16eb32.json... (this will be cached in "C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\.cache\emscripten\symbol_lists\4662eae3db03ae51153d2e581a4315b64b16eb32.json" for subsequent builds)
+  cache:INFO:  - ok
+  Fish -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\fish\out\browser-wasm\site\
+exit=0 seconds=13.8465159

@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0": {
+      "Microsoft.NET.ILLink.Tasks": {
+        "type": "Direct",
+        "requested": "[10.0.14, )",
+        "resolved": "10.0.14",
+        "contentHash": "YlTamXppEQls6DYWt7RdUuwWDb0lyw/vXCaGeQpLCpsLmfwGuCkOz/vIGgMTV7ECsJcavkCOkxZXv9s8rdAHkQ=="
+      },
+      "engine.core": {
+        "type": "Project"
+      },
+      "engine.numerics.deterministic": {
+        "type": "Project"
+      },
+      "engine.physics.softstep": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Core": "[1.0.0, )",
+          "Engine.Numerics.Deterministic": "[1.0.0, )"
+        }
+      },
+      "engine.simulation.fast": {
+        "type": "Project",
+        "dependencies": {
+          "Engine.Numerics.Deterministic": "[1.0.0, )"
+        }
+      }
+    },
+    "net10.0/browser-wasm": {}
+  }
+}

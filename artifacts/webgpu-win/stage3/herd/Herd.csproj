@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <DefineConstants>$(DefineConstants);HERD_WASM</DefineConstants>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+    <MSBuildEnableWorkloadResolver>false</MSBuildEnableWorkloadResolver>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'browser-wasm'">
+    <DefineConstants>$(DefineConstants);BROWSER</DefineConstants>
+    <PublishTrimmed>true</PublishTrimmed>
+    <SelfContained>true</SelfContained>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <DebugType>none</DebugType>
+    <LlvmCompilerVersion>10.0.0-rc.1.26357.1</LlvmCompilerVersion>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'browser-wasm'">
+    <PackageReference Include="Microsoft.DotNet.ILCompiler.LLVM" Version="[$(LlvmCompilerVersion),$(LlvmCompilerVersion)]" />
+    <PackageReference Include="runtime.$(NETCoreSdkPortableRuntimeIdentifier).Microsoft.DotNet.ILCompiler.LLVM" Version="[$(LlvmCompilerVersion),$(LlvmCompilerVersion)]" />
+    <LinkerArg Include="-sMODULARIZE=1" />
+    <LinkerArg Include="-sEXPORT_NAME=createHerd" />
+    <LinkerArg Include="-sEXPORTED_RUNTIME_METHODS=ccall,cwrap,UTF8ToString,stringToNewUTF8" />
+    <LinkerArg Include="-sALLOW_MEMORY_GROWTH=1" />
+    <LinkerArg Include="-sENVIRONMENT=web,node" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'win-x64'">
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../../src/Engine.Core/Engine.Core.csproj" />
+    <ProjectReference Include="../../../../src/Engine.Numerics.Deterministic/Engine.Numerics.Deterministic.csproj" />
+    <ProjectReference Include="../../../../src/Engine.Physics.SoftStep/Engine.Physics.SoftStep.csproj" />
+    <ProjectReference Include="../../../../src/Engine.Physics.SoftStep.Fast/Engine.Physics.SoftStep.Fast.csproj" />
+    <ProjectReference Include="../../../../src/Engine.Simulation.Fast/Engine.Simulation.Fast.csproj" />
+    <Compile Include="../../../../src/Engine.Js.Ecs.Fast/FastRenderBridge.cs" Link="FastRenderBridge.cs" />
+    <GameSource Include="../game/*.cs" Exclude="../game/Program.cs" />
+    <Compile Include="@(GameSource)" Link="game/%(Filename)%(Extension)" />
+  </ItemGroup>
+  <Import Project="../../../../src/Engine.Numerics.Deterministic/SoftNumericRules.targets" />
+  <Target Name="CheckGame" BeforeTargets="CoreCompile">
+    <SoftNumericRuleCheck Sources="@(GameSource)" />
+  </Target>
+</Project>
+
