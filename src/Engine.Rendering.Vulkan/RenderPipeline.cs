@@ -1594,25 +1594,34 @@ public sealed unsafe partial class ForwardRenderer
     }
     // Cache only immutable observations. The Vulkan barrier itself is always
     // recorded. A new plan, handle, stage, access or operation needs a new receipt.
-    private readonly List<ForwardBarrierExecution> _barrierReceipts = [];
+    // Two immutable observations per position allow the handles of local
+    // slots and ping-pong history buffers to alternate without churn.
+    private readonly List<(ForwardBarrierExecution Current, ForwardBarrierExecution? Other)> _barrierReceipts = [];
     private void NoteBarrier(GraphBarrier plan, ulong image, ulong buffer, uint source, uint destination,
         uint sourceAccess, uint destinationAccess, string execution)
     {
+        bool Matches(ForwardBarrierExecution prior) =>
+            ReferenceEquals(prior.Plan, plan) && prior.ImageHandle == image && prior.BufferHandle == buffer &&
+            prior.SourceStage == source && prior.DestinationStage == destination && prior.SourceAccess == sourceAccess &&
+            prior.DestinationAccess == destinationAccess && prior.Execution == execution;
+
         int index = _executedBarriers.Count;
+        ForwardBarrierExecution? last = null;
         if (index < _barrierReceipts.Count)
         {
-            var prior = _barrierReceipts[index];
-            if (ReferenceEquals(prior.Plan, plan) && prior.ImageHandle == image && prior.BufferHandle == buffer &&
-                prior.SourceStage == source && prior.DestinationStage == destination && prior.SourceAccess == sourceAccess &&
-                prior.DestinationAccess == destinationAccess && prior.Execution == execution)
+            var pair = _barrierReceipts[index];
+            if (Matches(pair.Current)) { _executedBarriers.Add(pair.Current); return; }
+            if (pair.Other is { } other && Matches(other))
             {
-                _executedBarriers.Add(prior);
+                _barrierReceipts[index] = (other, pair.Current);
+                _executedBarriers.Add(other);
                 return;
             }
+            last = pair.Current;
         }
         var receipt = new ForwardBarrierExecution(plan, image, buffer, source, destination, sourceAccess, destinationAccess, execution);
-        if (index < _barrierReceipts.Count) _barrierReceipts[index] = receipt;
-        else if (index == _barrierReceipts.Count) _barrierReceipts.Add(receipt);
+        if (index < _barrierReceipts.Count) _barrierReceipts[index] = (receipt, last);
+        else if (index == _barrierReceipts.Count) _barrierReceipts.Add((receipt, null));
         _executedBarriers.Add(receipt);
     }
 

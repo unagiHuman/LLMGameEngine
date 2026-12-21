@@ -252,7 +252,7 @@ public sealed unsafe partial class ForwardRenderer
                         views.Views[i].Camera.LightIntensity == input.Scene.Camera.LightIntensity &&
                         views.Views[i].Camera.Ambient == input.Scene.Camera.Ambient
                         ? PrepareThreeView(input, views, i, displacement, incomingBounds, old, sameRows)
-                        : PrepareOffscreenView(input, views, views.Views[i], displacement, incomingBounds, old, previous, sameRows);
+                        : PrepareOffscreenView(input, views, views.Views[i], displacement, incomingBounds, old, prior?.Snapshot.Input, sameRows);
                 }
             }
             profile?.Mark("offscreen-selection");

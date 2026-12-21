@@ -160,7 +160,12 @@ public sealed unsafe partial class ForwardRenderer
         }
         Integer(_directionalShadowValues.Count);
         foreach(var shadow in _directionalShadowValues){Text(shadow.Key);Text(shadow.Value.ContentSha256);}
-        var result=hash.GetHashAndReset();hashed=ReferenceEquals(hash,initial);return result;
+        // Pending and completed frames can share an immutable digest. Never
+        // publish the scratch array or overwrite a receipt after a rejected frame.
+        hash.GetHashAndReset(_motionAppearanceDiscard);
+        hashed=ReferenceEquals(hash,initial);
+        return TemporalAppearancePrevious is { } previous && _motionAppearanceDiscard.AsSpan().SequenceEqual(previous)
+            ? previous : _motionAppearanceDiscard.AsSpan().ToArray();
         }
         finally
         {

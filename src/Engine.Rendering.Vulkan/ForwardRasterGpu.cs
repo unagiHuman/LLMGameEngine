@@ -347,7 +347,10 @@ public sealed unsafe partial class ForwardRenderer
         var views = scene.Views;
         var cube = views?.CubeCapture;
         bool capturesCube = cube is not null && WillCaptureCube(cube);
-        bool reverse = capturesCube || views?.Views.Any(view => view.Reflection is not null) == true;
+        bool reverse = capturesCube;
+        if (views is not null)
+            for (int i = 0; !reverse && i < views.Views.Count; i++)
+                reverse = views.Views[i].Reflection is not null;
         bool separateSamples = Msaa != RenderMsaaSamples.Disabled && (capturesCube || views?.Views.Count > 0);
         if (!separateSamples && !reverse && _activeForwardLights is null && !scene.Materials.Any(m => m.RasterState != default)) return;
         // Build candidates before recording commands. A rejected pipeline does not clear the previous frame.

@@ -708,16 +708,25 @@ public sealed class RenderSceneFrame
         lighting?.ValidateBudget(input.Scene.DeviceBudget);
         return new(this, next);
     }
+    // One validated attachment per retained base. Do not chain caches through
+    // derived view snapshots, or reuse a receipt across a binding or scene edit.
+    private RenderSceneFrame? attachedViews;
+
     /// <summary>Attach immutable additional render views to this owned scene snapshot.</summary>
     public RenderSceneFrame WithViews(RenderViews? views)
     {
         if (ReferenceEquals(views, OwnedScene.Views)) return this;
+        bool retain = OwnedScene is { Views: null, RetainedVersion: not null };
+        if (retain && Volatile.Read(ref attachedViews) is { } prior && ReferenceEquals(prior.OwnedScene.Views, views))
+            return prior;
         var scene = OwnedScene with { Views = views };
         if (cameraProof is null && OwnedScene.RetainedVersion is null) return Revalidated(input with { Scene = scene });
         var next = attachments with { Scene = scene };
         ValidateAttachmentBudget(scene);
         scene.ValidateViewReferences();
-        return new(this, next);
+        var result = new RenderSceneFrame(this, next);
+        if (retain) Volatile.Write(ref attachedViews, result);
+        return result;
     }
 
     /// <summary>Attach one owned GPU placement population with the frame's 64 Hz simulation tick.</summary>
