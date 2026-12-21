@@ -58,7 +58,21 @@ public sealed unsafe partial class ForwardRenderer
         }
         var plan = localPresentation && _windowPresentPath != WindowPresentPath.DxgiFlip && !_legacySharedCopy
             ? SelectPresentation(width, height) : null;
-        if (plan is not null)
+        if (plan is { Bloom: false, Scale: false, Source: null } &&
+            (plan.First == DisplayOp.Aces && plan.Fxaa || plan.First == DisplayOp.Fxaa) &&
+            _displayPackPass is null && _deviceLimits.MaxComputeWorkGroupInvocations >= 256)
+        {
+            try
+            {
+                SharedGpuNative.ValidateCapabilities(_vk, _physical, width, height, true, storage: true, attachment: true);
+                storage = true;
+                plan.Tiled = true;
+                plan.Fxaa = false;
+            }
+            catch (NotSupportedException) { }
+            catch (RenderContractException ex) when (ex.Message.Contains("GPU_SHARED_IMAGE_EXTENT", StringComparison.Ordinal)) { }
+        }
+        if (plan is { Tiled: false })
         {
             try { SharedGpuNative.ValidateCapabilities(_vk, _physical, width, height, true, storage, attachment: true); }
             catch (NotSupportedException) { plan = null; }

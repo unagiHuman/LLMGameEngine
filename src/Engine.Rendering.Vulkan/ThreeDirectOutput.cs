@@ -24,6 +24,14 @@ public sealed unsafe partial class ForwardRenderer
             Transition(_color, ImageLayout.ShaderReadOnlyOptimal, ImageLayout.ShaderReadOnlyOptimal,
                 SampleWriter | SampleReader, PipelineStageFlags.ComputeShaderBit,
                 AccessFlags.ColorAttachmentWriteBit | AccessFlags.ShaderReadBit, AccessFlags.ShaderReadBit);
+        // The extracted color is available again. Reconstruct the skipped
+        // display tensor without replaying the author or updating history.
+        if (_displayStart >= 2 && _effectSteps[_displayStart - 2].Id == DisplayHdrUpscalePass &&
+            UsesSceneImage(_effectSteps[_displayStart - 1]))
+        {
+            ApplyTailEdges(DisplayHdrUpscalePass);
+            DispatchEffect(_effectSteps[_displayStart - 2], 0);
+        }
         for (int i = _displayStart; i < _effectSteps.Count; i++)
         {
             var step = _effectSteps[i];

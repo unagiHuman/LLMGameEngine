@@ -15,7 +15,7 @@ public static class RenderGraphCompiler
     public static int ResourceLimit(RenderGraphCapacity capacity)=>capacity switch{RenderGraphCapacity.Standard=>64,RenderGraphCapacity.Extended=>96,RenderGraphCapacity.ExtendedGeometry=>128,RenderGraphCapacity.DeviceBudget=>int.MaxValue,_=>throw new RenderContractException("GRAPH_BOUNDS")};
     public static int PassLimit(RenderGraphCapacity capacity)=>capacity switch{RenderGraphCapacity.Standard=>32,RenderGraphCapacity.Extended=>48,RenderGraphCapacity.ExtendedGeometry=>64,RenderGraphCapacity.DeviceBudget=>int.MaxValue,_=>throw new RenderContractException("GRAPH_BOUNDS")};
     private static readonly HashSet<string> Reads=["color-read-write","sampled-read","transfer-read","host-read","compute-read","compute-sampled-read","vertex-input-read","fragment-read","vertex-shader-read","vertex-fragment-read"];
-    private static readonly HashSet<string> Writes=["color-read-write","depth-write","color-write","transfer-write","compute-write","host-write"];
+    private static readonly HashSet<string> Writes=["color-read-write","depth-write","color-write","transfer-write","compute-write","compute-image-write","host-write"];
     public static CompiledRenderGraph Compile(RenderGraphDefinition definition,RenderGraphCapacity capacity=RenderGraphCapacity.Standard)
         =>Compile(definition,capacity,RenderBudgetPolicy.DefaultInputBytes);
     public static CompiledRenderGraph Compile(RenderGraphDefinition definition,RenderGraphCapacity capacity,long inputBudgetBytes)
@@ -103,6 +103,7 @@ public static class RenderGraphCompiler
         "color-read-write"=>("color-attachment","color-output","color-read-write"),"depth-write"=>("depth-attachment","early-late-fragment-tests","depth-write"),"color-write"=>("color-attachment","color-output","color-write"),
         "sampled-read"=>(kind=="depth"?"depth-read-only":"shader-read-only","fragment","shader-read"),"transfer-read"=>(kind=="buffer"?"buffer":"transfer-source","transfer","transfer-read"),
         "compute-read"=>("buffer","compute","shader-read"),"compute-write"=>("buffer","compute","shader-write"),
+        "compute-image-write"=>("general","compute","shader-write"),
         "fragment-read"=>("buffer","fragment","shader-read"),
         "vertex-shader-read"=>("buffer","vertex-shader","shader-read"),
         "vertex-fragment-read"=>("buffer","vertex-fragment-shader","shader-read"),
@@ -112,7 +113,7 @@ public static class RenderGraphCompiler
         "transfer-write"=>(kind=="buffer"?"buffer":"transfer-destination","transfer","transfer-write"),"host-read"=>("buffer","host","host-read"),_=>(kind=="buffer"?"buffer":"undefined","top","none")
     };
     private static bool ValidAccess(GraphResource resource,string access)=>access switch
-    {"depth-write"=>resource.Kind=="depth","color-write" or "color-read-write"=>resource.Kind=="color","host-read" or "host-write" or "compute-read" or "compute-write" or "vertex-input-read" or "fragment-read" or "vertex-shader-read" or "vertex-fragment-read"=>resource.Kind=="buffer","compute-sampled-read"=>resource.Kind is "color" or "depth","sampled-read"=>resource.Kind is "color" or "depth","transfer-read" or "transfer-write"=>true,_=>false};
+    {"depth-write"=>resource.Kind=="depth","color-write" or "color-read-write" or "compute-image-write"=>resource.Kind=="color","host-read" or "host-write" or "compute-read" or "compute-write" or "vertex-input-read" or "fragment-read" or "vertex-shader-read" or "vertex-fragment-read"=>resource.Kind=="buffer","compute-sampled-read"=>resource.Kind is "color" or "depth","sampled-read"=>resource.Kind is "color" or "depth","transfer-read" or "transfer-write"=>true,_=>false};
     public static CompiledRenderGraph Forward(string shadowShader,string forwardShader)=>Compile(new(
         [new("shadow","depth","D32_SFLOAT",false,null),new("color","color","RGBA8_UNORM",false,null),new("depth","depth","D32_SFLOAT",false,null),new("objectId","color","R32_UINT",false,null),new("readback","buffer","packed",false,null)],
         [new("shadow-pass","Directional shadow depth",[new("shadow","depth-write")],[],"ForwardRenderer.RecordShadow",shadowShader),

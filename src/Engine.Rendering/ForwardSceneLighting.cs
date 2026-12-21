@@ -173,6 +173,10 @@ public sealed class ForwardSceneLighting
         parameters[0] = new(PunctualAndHemisphereCount, rectangles.Length, rectangles.Length > 0 ? lookupOffset : 0, 0);
         int offset = 1;
         int shadowIndex = 0;
+        // Header.w certifies a complete, non-overlapping sun in buffer order.
+        // IDs are sorted lexically, so even a single CSM can be out of order.
+        bool singleSun = threeCascades is not null && threeCascades.Count == directLights.Count;
+        Vector4 previous = default;
         foreach (var light in orderedLights)
         {
             if (light.CastShadow && !shadows.ContainsKey(light.Id))
@@ -195,7 +199,12 @@ public sealed class ForwardSceneLighting
             {
                 position = new(cascade.X, cascade.Y, cascade.Z);
                 distance = cascade.W;
+                singleSun &= light.Type == RenderLightType.Directional && cascade.X == previous.Y &&
+                    cascade.Y > cascade.X && cascade.Z > 0 &&
+                    (offset == 1 || cascade.Z == previous.Z && cascade.W == previous.W);
+                previous = cascade;
             }
+            else singleSun = false;
             parameters[offset++] = new(position, (float)light.Type);
             parameters[offset++] = new(light.Direction, distance);
             parameters[offset++] = new(light.LinearColor * light.Intensity, decay);
@@ -205,6 +214,7 @@ public sealed class ForwardSceneLighting
             if (cookie is not null)
                 cookieOffset = PackCookie(cookieOffset, cookie, light, shadows.GetValueOrDefault(light.Id));
         }
+        if (singleSun && previous.Y == 1) parameters[0].W = directLights.Count;
         foreach (var hemisphere in Hemispheres)
         {
             parameters[offset] = new(hemisphere.GroundColor * hemisphere.Intensity, 3);

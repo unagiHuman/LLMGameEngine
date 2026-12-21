@@ -388,7 +388,7 @@ public sealed partial class ShaderDevelopmentCooker : IDisposable
         _ => throw new RenderContractException("AUTHORING_SHADER_KIND")
     };
     private static string Wrap(ShaderProgram program, RenderShaderKind kind, ShaderBuildResult result, bool? scalarBuffers = null)
-        => kind switch { RenderShaderKind.Compute => ComputeShaderAuthoring.Wrap(program, result, scalarBuffers ?? ColorShaderAuthoring.LegacyScalarBufferSampling), RenderShaderKind.Post => PostShaderAuthoring.Wrap(program, result), _ => ColorShaderAuthoring.Wrap(program, result, scalarBuffers ?? ColorShaderAuthoring.LegacyScalarBufferSampling) };
+        => kind switch { RenderShaderKind.Compute => ComputeShaderAuthoring.Wrap(program, result, scalarBuffers ?? ColorShaderAuthoring.LegacyScalarBufferSampling), RenderShaderKind.Post => PostShaderAuthoring.Wrap(program, result), _ => ColorShaderAuthoring.Wrap(program, result, scalarBuffers ?? ColorShaderAuthoring.LegacyScalarBufferSampling, sceneImage: true) };
     private static void Require(ShaderBuildResult result)
     { if (!result.Success) throw new ShaderBuildException(result.Diagnostics.FirstOrDefault() ?? new("SHADER_IR_INVALID", "error", "Shader generation failed.")); }
     private static void Destination(string output, string product)

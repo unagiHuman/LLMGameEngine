@@ -28,6 +28,7 @@ public sealed class PostShaderPackage
     private PostShaderPackage(string path,PostShaderManifest manifest,SpirvAsset asset,ShaderProgram program,Dictionary<string,byte[]> files){PackagePath=path;Manifest=manifest;this.asset=asset;Program=program;ownedFiles=files;}
     internal bool DeclarationOnly { get; private init; }
     internal bool MapsDisplayDepth { get; private init; }
+    internal bool HasSceneImage { get; private init; }
     internal bool HasDisplayImage { get; private init; }
     internal bool HasColorAttachment { get; private init; }
     internal bool UsesFragmentStage { get; private init; }
@@ -72,6 +73,8 @@ public sealed class PostShaderPackage
         if(program.IrSha256!=m.IrSha256||m.ComputePairOutputs!=program.ComputePairOutputs)throw new RenderContractException("POST_PACKAGE_SOURCE");
         bool mapsDisplayDepth = color && !storageCompute && ColorShaderAuthoring.CanMapDisplayDepth(program);
         bool pack = color && !storageCompute && ColorShaderAuthoring.CanPackDisplay(program);
+        bool sceneImage = color && !storageCompute && ColorShaderAuthoring.CanSampleDisplayScene(program) &&
+            source.AsSpan().IndexOf(System.Text.Encoding.UTF8.GetBytes(ColorShaderAuthoring.DisplaySceneBinding)) >= 0;
         bool displayImage = pack && source.AsSpan().IndexOf(System.Text.Encoding.UTF8.GetBytes(ColorShaderAuthoring.DisplayImageBinding)) >= 0;
         bool colorAttachment = color && !storageCompute && program.FullscreenFragment &&
             source.AsSpan().IndexOf(System.Text.Encoding.UTF8.GetBytes(ColorShaderAuthoring.ColorAttachmentEntry)) >= 0;
@@ -92,7 +95,7 @@ public sealed class PostShaderPackage
             var generated=storageCompute?ComputeShaderAuthoring.Generate(program,packedBuffers):color?ColorShaderAuthoring.Generate(program,packedBuffers):PostShaderAuthoring.Generate(program);
             if(!generated.Success||generated.Manifest!.BindingAbi!=m.BindingAbi)throw new RenderContractException("POST_PACKAGE_SOURCE");
             string savedSource=System.Text.Encoding.UTF8.GetString(source);
-            string ExpectedSource(bool scalarBuffers,bool legacyDisplayDepth=false)=>storageCompute?ComputeShaderAuthoring.Wrap(program,generated,scalarBuffers):color?ColorShaderAuthoring.Wrap(program,generated,scalarBuffers,legacyDisplayDepth,legacyPack:!displayImage,legacyFragment:!colorAttachment,legacyDisplayFragment:fragment):PostShaderAuthoring.Wrap(program,generated);
+            string ExpectedSource(bool scalarBuffers,bool legacyDisplayDepth=false)=>storageCompute?ComputeShaderAuthoring.Wrap(program,generated,scalarBuffers):color?ColorShaderAuthoring.Wrap(program,generated,scalarBuffers,legacyDisplayDepth,legacyPack:!displayImage,legacyFragment:!colorAttachment,legacyDisplayFragment:fragment,sceneImage:sceneImage):PostShaderAuthoring.Wrap(program,generated);
             // Retain the previous scalar and vector wrappers for portable product loading.
             if (ExpectedSource(false)!=savedSource && ExpectedSource(true)!=savedSource)
             {
@@ -104,9 +107,9 @@ public sealed class PostShaderPackage
         ValidateReflection(System.Text.Encoding.UTF8.GetString(reflection),color,program.Resources.ToArray(),storageCompute,program.ComputePairOutputs is not null,limit,
             program.ComputePairOutputs is { } outputs ? outputs.Ordered().Length - 2 : 0, PostImageSampling.Names(program),
             program.ThreeComparisonDepthNames, pack, displayImage, fragment,
-            color && !storageCompute && ColorShaderAuthoring.VectorOutput(program));
+            color && !storageCompute && ColorShaderAuthoring.VectorOutput(program), sceneImage);
         var asset=SpirvAsset.Decode(binary,fragment ? 4u : 5u,path,limit);
-        return new(path,m,asset,program,owned){MapsDisplayDepth=mapsDisplayDepth,HasDisplayImage=displayImage,HasColorAttachment=colorAttachment,UsesFragmentStage=fragment};
+        return new(path,m,asset,program,owned){MapsDisplayDepth=mapsDisplayDepth,HasSceneImage=sceneImage,HasDisplayImage=displayImage,HasColorAttachment=colorAttachment,UsesFragmentStage=fragment};
     }
     public static string Hash(ReadOnlySpan<byte> bytes)=>Convert.ToHexStringLower(SHA256.HashData(bytes));
     public static string ComputeKey(PostShaderManifest m)=>Hash(System.Text.Encoding.UTF8.GetBytes(string.Join('\n',new[]{m.SchemaVersion.ToString(System.Globalization.CultureInfo.InvariantCulture),m.CompilerId,m.CompilerSha256,m.Target,m.Profile,m.BindingAbi,m.SourceEntry,m.BinaryEntry,m.IrSha256,m.SourceSha256,m.BinarySha256,m.ReflectionSha256})));
@@ -115,7 +118,7 @@ public sealed class PostShaderPackage
         => ValidateReflection(json,color,resources,storageCompute,pairedCompute,maximumBytes,0, [], null);
 
     private static void ValidateReflection(string json,bool color,ShaderResourceBinding[]? resources,bool storageCompute,bool pairedCompute,
-        long maximumBytes,int extras,string[] imageSamplers,IReadOnlySet<string>? depthComparisons,bool displayPack=false, bool displayImage=false, bool fullscreenFragment=false, bool vectorOutput=false)
+        long maximumBytes,int extras,string[] imageSamplers,IReadOnlySet<string>? depthComparisons,bool displayPack=false, bool displayImage=false, bool fullscreenFragment=false, bool vectorOutput=false,bool sceneImage=false)
     {
         if(pairedCompute&&(!color||!storageCompute))throw new RenderContractException("POST_DESCRIPTOR");
         if(System.Text.Encoding.UTF8.GetByteCount(json)>maximumBytes)throw new RenderContractException("POST_REFLECTION_SIZE");
@@ -206,8 +209,15 @@ public sealed class PostShaderPackage
             if(color)
             {
                 var p=parameters[0];var b=p.GetProperty("binding");var t=p.GetProperty("type");
-                if(p.GetProperty("name").GetString()!="depthValues"||b.GetProperty("kind").GetString()!="descriptorTableSlot"||b.GetProperty("index").GetInt32()!=0||(b.TryGetProperty("space",out var space)&&space.GetInt32()!=0)||t.GetProperty("kind").GetString()!="resource"||t.GetProperty("baseShape").GetString()!="texture2D")throw new RenderContractException("COLOR_DEPTH_DESCRIPTOR");
-                Scalar(t.GetProperty("resultType"),"float32");
+                if(p.GetProperty("name").GetString()!=(sceneImage?"displayScene":"depthValues")||b.GetProperty("kind").GetString()!="descriptorTableSlot"||b.GetProperty("index").GetInt32()!=0||(b.TryGetProperty("space",out var space)&&space.GetInt32()!=0)||t.GetProperty("kind").GetString()!="resource"||t.GetProperty("baseShape").GetString()!="texture2D")throw new RenderContractException("COLOR_DEPTH_DESCRIPTOR");
+                var result = t.GetProperty("resultType");
+                if (sceneImage)
+                {
+                    if (result.GetProperty("kind").GetString() != "vector" || result.GetProperty("elementCount").GetInt32() != 4)
+                        throw new RenderContractException("COLOR_SAMPLE_TYPE");
+                    result = result.GetProperty("elementType");
+                }
+                Scalar(result,"float32");
             }
             for(int i=0;i<(color?4:2);i++)
             {
