@@ -251,8 +251,16 @@ public sealed unsafe partial class ForwardRenderer
                 ReleasePresentation(shared);
                 SubmitSharedGpuPublication(shared);
             }
-            if (_gpuProfileActive) ProfileGpuPasses(graph, cpu, _queries);
-            _activeMaterialIds = input.Scene.Materials.Select(m => m.Id).ToArray();
+            if (_recordingGpuFrame is { } local)
+            {
+                var active = input.Scene.Materials.Select(m => m.Id).ToArray();
+                local.Finish = () => _activeMaterialIds = active;
+            }
+            else
+            {
+                if (_gpuProfileActive) ProfileGpuPasses(graph, cpu, _queries);
+                _activeMaterialIds = input.Scene.Materials.Select(m => m.Id).ToArray();
+            }
         }
         else if(_recordingGpuFrame is{} frame)
         {

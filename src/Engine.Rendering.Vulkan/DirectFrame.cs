@@ -151,9 +151,7 @@ public sealed unsafe partial class ForwardRenderer
     private bool CanPresentImageCandidate(ForwardFrameInput input)
         => _presentation is { } plan &&
             ReferenceEquals(plan.Paths, _pipelinePaths) && input.Scene.Views?.ColorSchedule is null &&
-            // The multi-frame uploader has a separate global boundary and
-            // owns its own binding lifetime. Keep that route independent.
-            _recordingGpuFrame is null;
+            (_recordingGpuFrame is null || RecordingLocalFrame);
 
     private CompiledRenderGraph PresentationGraph(ImagePresentation plan, CompiledRenderGraph basis)
         => ReferenceEquals(plan.Basis, basis) ? plan.Graph! : CompilePresentation(plan, basis);

@@ -188,8 +188,10 @@ internal static partial class Program
             long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
             presenter.EndPresent();
             long presents = presenter.Observation().PresentCount;
-            Check("steady-frame-vulkan", bytes == 0 && presents == 160,
-                $"128 retained frames including GPU submission and previous fence retirement: {bytes} B, {presents} presents including warmup.");
+            long direct = renderer.InspectPresentationDraws();
+            bool enabled = Environment.GetEnvironmentVariable("ENGINE_RENDER_DIRECT_FRAME") != "0";
+            Check("steady-frame-vulkan", bytes == 0 && presents == 160 && direct == (enabled ? 160 : 0),
+                $"128 retained frames including GPU submission and previous fence retirement: {bytes} B, {presents} presents including warmup, {direct} directly rendered.");
         }
         finally { NativeDemo.Destroy(window); }
     }
