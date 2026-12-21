@@ -1,0 +1,20 @@
+{
+  path: 'game/SOURCE.txt',
+  sha: 'e1c3c10c2a2c2aac567bce511ace771554079ea354f968dca07b141c73a01f18',
+  actual: '7dd3d1670c98e70a1ed034ca3482a0a8a4ee26c335d1c1b80bdcc006d008b3fe'
+}
+{
+  count: 65,
+  files: 31,
+  negativeTest: {
+    tick: 7,
+    method: 'test',
+    count: 1,
+    name: 'this.xs',
+    index: 0,
+    js: 1,
+    wasm: 2,
+    jsHex: '0x3f800000',
+    wasmHex: '0x40000000'
+  }
+}

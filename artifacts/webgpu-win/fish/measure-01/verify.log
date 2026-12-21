@@ -1,0 +1,22 @@
+{ i: -180, ms: 133.5303, first: null }
+{ i: -137, ms: 792.695, first: null }
+{ i: -37, ms: 2228.5045, first: null }
+{ i: 63, ms: 3705.6374, first: null }
+{ i: 163, ms: 5193.3768, first: null }
+{ i: 263, ms: 6685.4259, first: null }
+{ i: 363, ms: 8177.0376, first: null }
+{ i: 463, ms: 9667.7865, first: null }
+{ i: 563, ms: 11111.7853, first: null }
+{ i: 663, ms: 12517.5012, first: null }
+{
+  mode: 'verify',
+  threads: 1,
+  total: {
+    median: 5.143349999999373,
+    p95: 5.620600000002014,
+    max: 7.573100000001432,
+    sum: 3089.758099999998
+  },
+  first: null,
+  calls: 5064
+}

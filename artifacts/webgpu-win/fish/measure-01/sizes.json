@@ -1,0 +1,163 @@
+{
+  "total": {
+    "bytes": 29076584,
+    "gzip": 26670740
+  },
+  "assets": {
+    "/index.html": {
+      "bytes": 636,
+      "gzip": 428,
+      "sha256": "47282153b0cdc75928ab3af96fb6ac686e8785701e673bf669423bfde3f8595f"
+    },
+    "/caustics.js": {
+      "bytes": 5374,
+      "gzip": 2020,
+      "sha256": "9ed3413bc226faab8116602082a3052d7bb0fdb2af2c2c1a099fff04ea2a7532"
+    },
+    "/env.js": {
+      "bytes": 8969,
+      "gzip": 3646,
+      "sha256": "ea71cfb7ec98dd70b4a32bc970c46113568e68e91a11e38ef0188fc39777b4c3"
+    },
+    "/fishgeo.js": {
+      "bytes": 23245,
+      "gzip": 7253,
+      "sha256": "da18d43e871864cce639cde45c1b2f4dcbc6dd00f785906dba459833f527f522"
+    },
+    "/fishmat.js": {
+      "bytes": 25832,
+      "gzip": 9011,
+      "sha256": "60d9cbe8cab1716308cd380f2bb20ba671b3bfc2357bfc4935b0569b9e4dd09d"
+    },
+    "/fishmesh.js": {
+      "bytes": 985,
+      "gzip": 457,
+      "sha256": "704a8b95c0de433a9d26d2170bab3f7b06f71cf4c961159c4d304bd1537924b3"
+    },
+    "/index.js": {
+      "bytes": 21836,
+      "gzip": 6439,
+      "sha256": "95f54abc72b8f2d80b28296fa35b9c446ad74bfc90dbeaab333c4d3094fe7343"
+    },
+    "/particles.js": {
+      "bytes": 7881,
+      "gzip": 2607,
+      "sha256": "3d0cdb41030f5b08454a6d7af916176c555c7fb643e1697fa49c05476056e2bd"
+    },
+    "/post.js": {
+      "bytes": 13687,
+      "gzip": 4431,
+      "sha256": "32484661279cf99c8005edac7bbd6c048820e48c7c43b991c5ad7d2da64ed68e"
+    },
+    "/school.js": {
+      "bytes": 16192,
+      "gzip": 4914,
+      "sha256": "2f79ba323dacf410a8ad9ac0b60164b777386ecb9233c2123549302263735fc8"
+    },
+    "/seabed.js": {
+      "bytes": 12187,
+      "gzip": 4117,
+      "sha256": "57a03bc721a5fb9d9acc8b525c67c6b8694bfcaa6e33ed3e7f243ac714dc91fe"
+    },
+    "/surface.js": {
+      "bytes": 3996,
+      "gzip": 1672,
+      "sha256": "cceb0b6d4a58a5e399940ecb98c97ce419f5819ca25b8e7b77cf5c2f2512c3d3"
+    },
+    "/util.js": {
+      "bytes": 3423,
+      "gzip": 1135,
+      "sha256": "5a31f93bd8302fabc227dafd9669b1415dba051ef0e619cf60a2bd11b9137cf8"
+    },
+    "/world.js": {
+      "bytes": 2718,
+      "gzip": 1133,
+      "sha256": "41f595b37d211355aeed9482673f10a032372fd67923d954abef812bc4ddefbf"
+    },
+    "/assets/ground/coast_sand_rocks_02_diff_2k.jpg": {
+      "bytes": 2905160,
+      "gzip": 2905738,
+      "sha256": "98a8850f24cba18e4c99e46c56f5675f910809ee7f75df3e8587ec9e27088ed6"
+    },
+    "/assets/ground/coast_sand_rocks_02_nor_gl_2k.jpg": {
+      "bytes": 4810192,
+      "gzip": 4808891,
+      "sha256": "e75cd105d218aae5bf669630635e6753a78f6325bc799be3d0ee8b974853a84d"
+    },
+    "/assets/ground/rocks_ground_02_col_2k.jpg": {
+      "bytes": 3224700,
+      "gzip": 3225584,
+      "sha256": "a2a4fc4e10a307ca6e345e0df50d6115ba1058174de915bfcfdd5ff3f49dc2fa"
+    },
+    "/assets/ground/rocks_ground_02_nor_gl_2k.jpg": {
+      "bytes": 5387529,
+      "gzip": 5381986,
+      "sha256": "bde35636a0c548e57006917287e067d11abf3bfac2d70373162deb171ca9a4ef"
+    },
+    "/assets/ground/sand_03_arm_2k.jpg": {
+      "bytes": 2454594,
+      "gzip": 2453530,
+      "sha256": "ceb075a91634f980a3956ebe4edfc3d748e3211ed19bf843612021662b32ee2f"
+    },
+    "/assets/ground/sand_03_diff_2k.jpg": {
+      "bytes": 3353581,
+      "gzip": 3334845,
+      "sha256": "538453033d28a64c671b89389a6ee904184af18d365adb5a15d5ea9e1eb5705b"
+    },
+    "/assets/ground/sand_03_nor_gl_2k.jpg": {
+      "bytes": 3654915,
+      "gzip": 3651412,
+      "sha256": "ce870ef363010e0b96faa47f3fac47982cdbb40e3a59c0fe23fa64f587f54c7f"
+    },
+    "/three/r174/build/three.module.js": {
+      "bytes": 570357,
+      "gzip": 109295,
+      "sha256": "8cd1b1ed9c81fb3e433615f5277f3feeebfb7404836b1fa22c282c02da26b080"
+    },
+    "/three/r174/build/three.core.js": {
+      "bytes": 1126149,
+      "gzip": 229723,
+      "sha256": "8af04b9919f19452d7e210db378a4be62f7952f3256739464c088a660d7d7c7f"
+    },
+    "/three/r174/LICENSE": {
+      "bytes": 1081,
+      "gzip": 667,
+      "sha256": "bfe119ea4fd413f5f7ca3fcd63adb0c4a073ed39daa2fe7d3e6b769e21272601"
+    },
+    "/site/page.mjs": {
+      "bytes": 3015,
+      "gzip": 1327,
+      "sha256": "86d69f7d468ab1e496bb52abae5f1ce6a525879d0edb2ea00befabfafe3a3334"
+    },
+    "/site/bridge.mjs": {
+      "bytes": 2756,
+      "gzip": 1280,
+      "sha256": "769fea7e06f83157de2fd2bada96a5f6b58872bbeaeb04618fd67d7b6c78e2b4"
+    },
+    "/site/verify.mjs": {
+      "bytes": 3172,
+      "gzip": 1319,
+      "sha256": "7d3043230ab7fd689ee3bae222c28ad22147db1236db97e1b4e23c484716a5e0"
+    },
+    "/site/measure.mjs": {
+      "bytes": 2541,
+      "gzip": 1207,
+      "sha256": "6f02affca7c4b56554804ce1ca3b167134de36297e41c35475570f72a7059b10"
+    },
+    "/Fish.js": {
+      "bytes": 85005,
+      "gzip": 24064,
+      "sha256": "3afc0529e717b33b67558a9c0783cde4c368c14214ffa93dfbea065244a89112"
+    },
+    "/Fish.wasm": {
+      "bytes": 1339783,
+      "gzip": 489017,
+      "sha256": "70788608ff1650510e66991ab4462ab65064eb5236223f72ee36f1d17bdb1dc1"
+    },
+    "/emscripten-LICENSE.txt": {
+      "bytes": 5093,
+      "gzip": 1592,
+      "sha256": "620a78084fc7ca97c0b5dea9abf891f3ffcadfdbf305276f099c9c4e12fc1d86"
+    }
+  }
+}

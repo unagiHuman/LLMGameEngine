@@ -1,0 +1,10 @@
+node node/sizes.mjs measure-02/sizes.json 2026-12-21T10:17:01.4252279+09:00
+{
+  total: { bytes: 29076584, gzip: 26670740 },
+  wasm: {
+    bytes: 1339783,
+    gzip: 489017,
+    sha256: '70788608ff1650510e66991ab4462ab65064eb5236223f72ee36f1d17bdb1dc1'
+  }
+}
+exit=0

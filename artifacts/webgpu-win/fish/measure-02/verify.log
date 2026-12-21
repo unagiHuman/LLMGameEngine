@@ -1,0 +1,24 @@
+node node/run.mjs verify measure-02/verify.json 2026-12-21T10:17:02.0607433+09:00
+{ i: -180, ms: 128.8763, first: null }
+{ i: -137, ms: 780.115, first: null }
+{ i: -37, ms: 2213.8308, first: null }
+{ i: 63, ms: 3705.1668, first: null }
+{ i: 163, ms: 5225.3958, first: null }
+{ i: 263, ms: 6725.2774, first: null }
+{ i: 363, ms: 8209.8927, first: null }
+{ i: 463, ms: 9720.1044, first: null }
+{ i: 563, ms: 11150.5404, first: null }
+{ i: 663, ms: 12566.3431, first: null }
+{
+  mode: 'verify',
+  threads: 1,
+  total: {
+    median: 5.125549999999976,
+    p95: 5.735100000001694,
+    max: 8.329799999999523,
+    sum: 3087.8442999999943
+  },
+  first: null,
+  calls: 5064
+}
+exit=0

@@ -1,0 +1,7 @@
+{
+  synthetic: true,
+  mode: 'verify',
+  ok: true,
+  ticks: 600,
+  verified: 5064
+}

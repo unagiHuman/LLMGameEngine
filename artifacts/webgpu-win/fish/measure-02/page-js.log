@@ -1,0 +1,334 @@
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
++ actual - expected
+... Skipped lines
+
+  {
+    changes: [
+      {
+        hasFocus: false,
+        tick: 0,
+...
+        },
+-       samples: undefined
+      },
+      step: {
+        calls: 1200,
+        perCall: {
+          compute: {
+...
+        },
+-       samples: undefined
+      },
+      write: {
+        calls: 1200,
+        perCall: {
+          compute: {
+...
+        },
+-       samples: undefined
+      }
+    },
+    mode: 'js',
+    ok: true,
+    threads: 1,
+...
+    },
+-   verify: undefined,
+    visibilityState: 'synthetic',
+    warm: 64
+  }
+
+    at file:///C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/worktrees/webgpu-win/artifacts/webgpu-win/fish/node/page-check.mjs:40:8 {
+  generatedMessage: true,
+  code: 'ERR_ASSERTION',
+  actual: {
+    ok: true,
+    visibilityState: 'synthetic',
+    hasFocus: false,
+    changes: [ { tick: 0, visibilityState: 'synthetic', hasFocus: false } ],
+    initial: 180,
+    warm: 64,
+    frameMs: {
+      median: 4.822750000000042,
+      p95: 5.39870000000019,
+      max: 6.965199999999641,
+      sum: 2889.3807999999985
+    },
+    intervalMs: {
+      median: 4.824399999999969,
+      p95: 5.399599999999737,
+      max: 6.967399999999998,
+      sum: 2890.182699999998
+    },
+    fps: 207.59933273422487,
+    mode: 'js',
+    threads: 1,
+    firstCallMs: 62.7635,
+    firstDoneMs: 68.5972,
+    ticks: 600,
+    methods: {
+      deposit: {
+        calls: 1200,
+        perTick: {
+          total: {
+            median: 0.05999999999994543,
+            p95: 0.06860000000006039,
+            max: 0.5023999999998523,
+            sum: 38.4169000000054
+          },
+          compute: {
+            median: 0.05999999999994543,
+            p95: 0.06860000000006039,
+            max: 0.5023999999998523,
+            sum: 38.4169000000054
+          },
+          copy: { median: 0, p95: 0, max: 0, sum: 0 },
+          writeback: { median: 0, p95: 0, max: 0, sum: 0 }
+        },
+        perCall: {
+          total: {
+            median: 0.04669999999975971,
+            p95: 0.05360000000018772,
+            max: 0.4924999999998363,
+            sum: 38.4169000000054
+          },
+          compute: {
+            median: 0.04669999999975971,
+            p95: 0.05360000000018772,
+            max: 0.4924999999998363,
+            sum: 38.4169000000054
+          },
+          copy: { median: 0, p95: 0, max: 0, sum: 0 },
+          writeback: { median: 0, p95: 0, max: 0, sum: 0 }
+        }
+      },
+      step: {
+        calls: 1200,
+        perTick: {
+          total: {
+            median: 4.36850000000004,
+            p95: 4.925600000000031,
+            max: 6.4112999999997555,
+            sum: 2613.008000000009
+          },
+          compute: {
+            median: 4.36850000000004,
+            p95: 4.925600000000031,
+            max: 6.4112999999997555,
+            sum: 2613.008000000009
+          },
+          copy: { median: 0, p95: 0, max: 0, sum: 0 },
+          writeback: { median: 0, p95: 0, max: 0, sum: 0 }
+        },
+        perCall: {
+          total: {
+            median: 2.2279499999999643,
+            p95: 4.133599999999888,
+            max: 5.7490999999999985,
+            sum: 2613.008000000008
+          },
+          compute: {
+            median: 2.2279499999999643,
+            p95: 4.133599999999888,
+            max: 5.7490999999999985,
+            sum: 2613.008000000008
+          },
+          copy: { median: 0, p95: 0, max: 0, sum: 0 },
+          writeback: { median: 0, p95: 0, max: 0, sum: 0 }
+        }
+      },
+      write: {
+        calls: 1200,
+        perTick: {
+          total: {
+            median: 0.37570000000027903,
+            p95: 0.43100000000004,
+            max: 1.1231000000002496,
+            sum: 232.52830000000336
+          },
+          compute: {
+            median: 0.37570000000027903,
+            p95: 0.43100000000004,
+            max: 1.1231000000002496,
+            sum: 232.52830000000336
+          },
+          copy: { median: 0, p95: 0, max: 0, sum: 0 },
+          writeback: { median: 0, p95: 0, max: 0, sum: 0 }
+        },
+        perCall: {
+          total: {
+            median: 0.2935499999998683,
+            p95: 0.33910000000014406,
+            max: 1.0600000000001728,
+            sum: 232.52830000000336
+          },
+          compute: {
+            median: 0.2935499999998683,
+            p95: 0.33910000000014406,
+            max: 1.0600000000001728,
+            sum: 232.52830000000336
+          },
+          copy: { median: 0, p95: 0, max: 0, sum: 0 },
+          writeback: { median: 0, p95: 0, max: 0, sum: 0 }
+        }
+      }
+    },
+    total: {
+      median: 4.813900000000558,
+      p95: 5.390400000000682,
+      max: 6.936399999999594,
+      sum: 2883.953200000019
+    }
+  },
+  expected: {
+    ok: true,
+    visibilityState: 'synthetic',
+    hasFocus: false,
+    changes: [ { tick: 0, visibilityState: 'synthetic', hasFocus: false } ],
+    initial: 180,
+    warm: 64,
+    frameMs: {
+      median: 4.822750000000042,
+      p95: 5.39870000000019,
+      max: 6.965199999999641,
+      sum: 2889.3807999999985
+    },
+    intervalMs: {
+      median: 4.824399999999969,
+      p95: 5.399599999999737,
+      max: 6.967399999999998,
+      sum: 2890.182699999998
+    },
+    fps: 207.59933273422487,
+    mode: 'js',
+    threads: 1,
+    firstCallMs: 62.7635,
+    firstDoneMs: 68.5972,
+    ticks: 600,
+    methods: {
+      deposit: {
+        calls: 1200,
+        perTick: {
+          total: {
+            median: 0.05999999999994543,
+            p95: 0.06860000000006039,
+            max: 0.5023999999998523,
+            sum: 38.4169000000054
+          },
+          compute: {
+            median: 0.05999999999994543,
+            p95: 0.06860000000006039,
+            max: 0.5023999999998523,
+            sum: 38.4169000000054
+          },
+          copy: { median: 0, p95: 0, max: 0, sum: 0 },
+          writeback: { median: 0, p95: 0, max: 0, sum: 0 }
+        },
+        perCall: {
+          total: {
+            median: 0.04669999999975971,
+            p95: 0.05360000000018772,
+            max: 0.4924999999998363,
+            sum: 38.4169000000054
+          },
+          compute: {
+            median: 0.04669999999975971,
+            p95: 0.05360000000018772,
+            max: 0.4924999999998363,
+            sum: 38.4169000000054
+          },
+          copy: { median: 0, p95: 0, max: 0, sum: 0 },
+          writeback: { median: 0, p95: 0, max: 0, sum: 0 }
+        },
+        samples: undefined
+      },
+      step: {
+        calls: 1200,
+        perTick: {
+          total: {
+            median: 4.36850000000004,
+            p95: 4.925600000000031,
+            max: 6.4112999999997555,
+            sum: 2613.008000000009
+          },
+          compute: {
+            median: 4.36850000000004,
+            p95: 4.925600000000031,
+            max: 6.4112999999997555,
+            sum: 2613.008000000009
+          },
+          copy: { median: 0, p95: 0, max: 0, sum: 0 },
+          writeback: { median: 0, p95: 0, max: 0, sum: 0 }
+        },
+        perCall: {
+          total: {
+            median: 2.2279499999999643,
+            p95: 4.133599999999888,
+            max: 5.7490999999999985,
+            sum: 2613.008000000008
+          },
+          compute: {
+            median: 2.2279499999999643,
+            p95: 4.133599999999888,
+            max: 5.7490999999999985,
+            sum: 2613.008000000008
+          },
+          copy: { median: 0, p95: 0, max: 0, sum: 0 },
+          writeback: { median: 0, p95: 0, max: 0, sum: 0 }
+        },
+        samples: undefined
+      },
+      write: {
+        calls: 1200,
+        perTick: {
+          total: {
+            median: 0.37570000000027903,
+            p95: 0.43100000000004,
+            max: 1.1231000000002496,
+            sum: 232.52830000000336
+          },
+          compute: {
+            median: 0.37570000000027903,
+            p95: 0.43100000000004,
+            max: 1.1231000000002496,
+            sum: 232.52830000000336
+          },
+          copy: { median: 0, p95: 0, max: 0, sum: 0 },
+          writeback: { median: 0, p95: 0, max: 0, sum: 0 }
+        },
+        perCall: {
+          total: {
+            median: 0.2935499999998683,
+            p95: 0.33910000000014406,
+            max: 1.0600000000001728,
+            sum: 232.52830000000336
+          },
+          compute: {
+            median: 0.2935499999998683,
+            p95: 0.33910000000014406,
+            max: 1.0600000000001728,
+            sum: 232.52830000000336
+          },
+          copy: { median: 0, p95: 0, max: 0, sum: 0 },
+          writeback: { median: 0, p95: 0, max: 0, sum: 0 }
+        },
+        samples: undefined
+      }
+    },
+    total: {
+      median: 4.813900000000558,
+      p95: 5.390400000000682,
+      max: 6.936399999999594,
+      sum: 2883.953200000019
+    },
+    verify: undefined
+  },
+  operator: 'deepStrictEqual',
+  diff: 'simple'
+}
+
+Node.js v24.13.1

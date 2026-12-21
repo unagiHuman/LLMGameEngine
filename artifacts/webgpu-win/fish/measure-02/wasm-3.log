@@ -1,0 +1,24 @@
+node node/run.mjs wasm measure-02/wasm-3.json 2026-12-21T10:17:36.2598324+09:00
+{ i: -180, ms: 97.9059, first: undefined }
+{ i: -137, ms: 318.7897, first: undefined }
+{ i: -37, ms: 827.0038, first: undefined }
+{ i: 63, ms: 1352.1073, first: undefined }
+{ i: 163, ms: 1880.4436, first: undefined }
+{ i: 263, ms: 2409.6708, first: undefined }
+{ i: 363, ms: 2932.3944, first: undefined }
+{ i: 463, ms: 3452.1146, first: undefined }
+{ i: 563, ms: 3949.1506, first: undefined }
+{ i: 663, ms: 4432.9795, first: undefined }
+{
+  mode: 'wasm',
+  threads: 1,
+  total: {
+    median: 5.10074999999938,
+    p95: 5.707300000000487,
+    max: 7.604299999999739,
+    sum: 3072.9533000000065
+  },
+  first: undefined,
+  calls: undefined
+}
+exit=0
