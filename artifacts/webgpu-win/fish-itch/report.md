@@ -57,3 +57,11 @@ CDN、three.js の examples、計測専用ページは含めていない。[前�
 - [check-01](check-01/run.log) は 3/9 成功。直配信は 3 件とも body 内のアイコン宣言で `/favicon.ico` が 404 になり、console error も 1 件ずつ発生した。宣言を head 内に移し、サーバーでの特例やエラー除外なしで解消した。別ポートの itch-plain は 3 件成功、別ポートの itch-sab は 3 件とも起動前に拒否された。
 - [check-02](check-02/itch-sab-auto.log) で別ポートの itch-sab だけ 3 件再現。Chrome の拒否理由は `CorpNotSameOriginAfterDefaultedToSameOriginByCoep`。指定のヘッダーのみでは別オリジンの文書を読み込めなかった。check-03 では itch-sab の親子を同一ポートに配置し、ヘッダーと合格条件を維持した。別オリジンの itch-sab は未解決。起動できなかった回も JSON・ログ・画面を保存した。
 - Windows での powerPreference 無視、初回のシェーダー微分の警告はログに残した。WebGPU なしは `navigator.gpu` を隠した模擬。実際の非対応端末、他ブラウザ、実サイトの配信設定、表示品質、長時間の性能、実行中のデバイス喪失からの復旧は未確認。
+
+## Claude の確認（2026-12-21）
+
+- `out/ReefSchool.zip` を新しいフォルダに展開し、Python の素の静的 server（`python -m http.server`、COOP／COEP なし）で `index.html` を開いた（Claude desktop の browser pane、Chromium 156）。
+  - 右上に「GPU · WebGPU 計算（1 tick 遅れ）」と出て、自動で GPU が選ばれた。
+  - 全 request が 200、console の error は 0。
+  - 既定の視点で、群れ、小魚の帯、岩、海底の光の模様が描かれた。
+- 別 origin の `itch-sab` が拒否された件：拒否の理由 `CorpNotSameOriginAfterDefaultedToSameOriginByCoep` は、子の文書に `Cross-Origin-Resource-Policy` が無いことによる。itch.io では、子の文書を配るのは itch.io 側なので、模擬の作りの問題と見る。この版は SharedArrayBuffer を使わないので、checkbox は入れなくてよい。実際の itch.io での動作は未確認。
