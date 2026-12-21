@@ -99,3 +99,13 @@ wasm-ld : error : --shared-memory is disallowed by allocheap.cpp.o because it wa
 [手順](site/README.md)に従い Node を再実行し、`node serve.mjs 8080` で配信する。Chrome 前面で `http://127.0.0.1:8080/?offload=verify&measure=1` の verify.pass、5,064回、一致失敗0件、各メソッドの計測1,200回、表示とフォーカスの履歴を確認。js と wasm でも同条件で frameMs、intervalMs、メソッド時間と絵を比較する。
 
 コピーされたページには180回の初期化と描画ループがあり、指示書記載の計測処理はなかった。page.mjs から描画コールバックを包み、64フレーム後から600フレームを記録した。[初回の模擬検査](measure-02/page-js.log)では window.result に JSON 化で消える undefined の項目が残った。表示用 JSON を読み戻して統一し、[最終確認](measure-03/)で3モードとも一致した。変更は配信物のうち page.mjs のみ。本計測の Node コード・wasm は同一。模擬検査は Node 内で描画を台本に置き換えており、実際のページ表示、GPU、フォーカス、可変 dt での動作は未確認。
+
+## Claude の確認（2026-12-21）
+
+- Node の再計測（`measure-90`）：verify は 5,064 回で不一致 0。3 method 合計の JS ÷ wasm は 0.96（wasm が約 4% 遅い）。報告と同じ。
+- ブラウザ（Claude desktop の browser pane、Chromium 156、表示中、keyboard の focus は無し）：
+  - `?offload=verify&measure=1`：`ok`、600 tick、verify pass、5,064 回、`first` null、各 method 1,200 回。
+  - 1 tick あたりの中央値（大小 2 群の合計）：JS は deposit 0.04・step 4.87・write 0.41 ms、wasm は deposit 0.11・step 4.67（写し 0.16、書き戻し 0.21 を含む）・write 0.57 ms。frame の処理時間の中央値は JS 5.75 ms、wasm 5.76 ms で同じ。
+  - wasm の絵：群れ、海底の光の模様、岩が描かれ、崩れは見られない（既定視点 1 枚だけを確認）。
+- 結論：1 thread の wasm は JS と同じ速さで、C# にする利点は出ない。利点は並列にして初めて出るが、今の NativeAOT-LLVM の runtime は共有 memory に対応していない（`allocheap.cpp.o` に atomics が無い）。
+- `game/SOURCE.txt` から、自分自身の行（書いている途中の hash）を消した。

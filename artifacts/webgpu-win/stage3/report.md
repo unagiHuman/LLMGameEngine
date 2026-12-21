@@ -115,3 +115,10 @@ node "$d/check.mjs" measure-02
 2. ルートで `node eng/webgpu-preview.cjs artifacts/webgpu-win/stage3/site` を起動し、前面の Chrome で [計測ページ](http://127.0.0.1:8095/) を開く。4条件が自動で進む。終了までタブを前面に置き、結果は画面か console の HERD_STAGE3 の JSON で確認する。Mac は site 一式を同じ MIME で配信し Chrome と Safari で確認できる。
 3. `status="verified"`、`errors=[]`、results が4件ですべて verified が true、tour の local が17地点なら保存状態の検査成功。前面の計測には foreground が true、visibilityState が visible、hasFocus が true であることも確認する。非表示・フォーカス喪失時は再計測する。stride-30k の total.p95 を指示書の 10 ms と 15.6 ms の線に照らす。ハッシュ差、例外、未完了時は JSON と console を残す。
 4. [オフライン検査](check-01.log) では実測 JSON を使い、画面と console の一致、不一致・非表示の検出を模擬確認した。ネットワーク、実ブラウザー、GPU は使用していない。実配信、ブラウザーでの速度・メモリと動作は未確認。描画、ゲームページへの接続、複数スレッドは対象外。
+
+## Claude の確認（2026-12-21）
+
+- 再 build（`build-03-claude`）と再計測（`measure-02-claude`、Node）：errors 0、全条件の hash 一致。wasm の計算＋書き出しは中央値 / p95 で 3 万匹 12.9 / 14.8 ms、7 万匹 26.6 / 29.1 ms、10 万匹 36.0 / 38.4 ms、tour 13.5 / 18.1 ms。measure-01 の 3 万匹 p95 18.9 ms は、Codex が並んで動いていた分の揺れと見る。
+- 再 build した `Herd.wasm` は大きさは同じだが 64 byte が違う（byte 単位では再現しない）。commit した物を残した。
+- ブラウザ（Claude desktop の browser pane、Chromium 156、表示中。keyboard の focus は無く、ページは「前面を外れた」と表示）：`status: verified`、errors 0、4 条件とも hash 一致。計算＋書き出しは中央値 / p95 で 3 万匹 12.5 / 14.4 ms、7 万匹 26.4 / 27.9 ms、10 万匹 35.6 / 37.5 ms、tour 13.5 / 18.3 ms。Node とほぼ同じで、省電力で遅くなった様子は無い。
+- 判断の線：hash は一致、3 万匹の p95 は 10 ms を超え 15.6 ms 以下 →「匹数を減らすか、重い所を見て相談」。7 万匹以上は 1 thread では 64 Hz に間に合わない。利用者の Chrome と Mac では未測定。

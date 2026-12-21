@@ -1,6 +1,5 @@
 ReefSchool: /c/Users/tiger/UnityProj/games/reef-school-public (git 00c33cb58ed7c7f5b5d5e79eea33afe16dc0f749), game/src game/ts game/offload; three.js: SDK 20261220-160206-f4dfc93 js/three/r174 -> three/r174. Copied 2026-12-21 by Claude.
 SHA-256:
-e1c3c10c2a2c2aac567bce511ace771554079ea354f968dca07b141c73a01f18 *game/SOURCE.txt
 a2a8bbcb30abfd1abc149cda068bb3061f1fb98c1292465243ab57ce0dbb3141 *game/offload/OffloadRuntime.g.cs
 fbb861cb235229e4b1cf198820aedbde2316d898535fcd93285533be748c74f3 *game/offload/School_deposit.g.cs
 f9cebb1cb993f7dc50df677f7b9b028f3306df82f7a91dc52b64059e852bbae9 *game/offload/School_step.g.cs
