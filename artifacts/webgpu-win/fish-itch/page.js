@@ -60,8 +60,41 @@ if (query.get('ui') !== '0') {
     'max-width:70vw;overflow-wrap:anywhere;pointer-events:none'
   badge.textContent = label
   document.body.append(badge)
+  addControls()
 } else {
   document.getElementById('help')?.remove()
 }
+// On itch.io the game runs in a cross-origin iframe: keys reach it only after it has focus. Buttons switch views
+// without keys (index.js listens for keydown on window), and a hint asks for a click while the page has no focus.
+function addControls() {
+  const press = key => {
+    window.dispatchEvent(new KeyboardEvent('keydown', {key}))
+    window.dispatchEvent(new KeyboardEvent('keyup', {key}))
+  }
+  const bar = document.createElement('div')
+  bar.id = 'reef-views'
+  bar.style.cssText = 'position:fixed;z-index:10;left:10px;bottom:34px;display:flex;gap:6px;flex-wrap:wrap'
+  for (const [key, name] of [['1','default'],['2','hero'],['3','sand'],['4','up'],['5','school'],['0','free camera']]) {
+    const b = document.createElement('button')
+    b.textContent = key + ' ' + name
+    b.style.cssText = 'font:12px/1.4 system-ui;color:#e2f7ff;background:#001829cc;border:1px solid #5fa8c8;' +
+      'border-radius:4px;padding:3px 8px;cursor:pointer'
+    b.addEventListener('click', () => { window.focus(); press(key); b.blur() })
+    bar.append(b)
+  }
+  document.body.append(bar)
+  const hint = document.createElement('div')
+  hint.id = 'reef-focus'
+  hint.textContent = 'Click the picture to use the keys (1-5, 0, W/A/S/D/Q/E)'
+  hint.style.cssText = 'position:fixed;z-index:10;left:50%;top:50%;transform:translate(-50%,-50%);padding:8px 14px;' +
+    'font:14px/1.5 system-ui;color:#e2f7ff;background:#001829cc;border-radius:6px;pointer-events:none'
+  document.body.append(hint)
+  const update = () => { hint.style.display = document.hasFocus() ? 'none' : 'block' }
+  window.addEventListener('pointerdown', () => { window.focus(); setTimeout(update, 0) })
+  window.addEventListener('focus', update)
+  window.addEventListener('blur', update)
+  update()
+}
+
 if (gpu) install(gpu, sim => { pending = sim.submit().catch(fail) })
 await import('./index.js')

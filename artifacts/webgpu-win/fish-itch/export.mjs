@@ -92,8 +92,10 @@ for (const [path, data] of files) {
   writeFileSync(join(root, path), data)
   sizes.push({path, bytes:data.length, gzip:gzipSync(data).length})
 }
-execFileSync('tar.exe', ['-a', '-cf', zip, ...files.keys()], {cwd:root, windowsHide:true})
-const names = execFileSync('tar.exe', ['-tf', zip], {encoding:'utf8', windowsHide:true})
+// Windows' own bsdtar: a GNU tar earlier on PATH (Git Bash) cannot write ZIP.
+const tar = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe')
+execFileSync(tar, ['-a', '-cf', zip, ...files.keys()], {cwd:root, windowsHide:true})
+const names = execFileSync(tar, ['-tf', zip], {encoding:'utf8', windowsHide:true})
   .trim().split(/\r?\n/)
 if (names.join('\n') !== [...files.keys()].join('\n')) throw Error('ZIP の構成が一致しません')
 const total = key => sizes.reduce((n, file) => n + file[key], 0)
