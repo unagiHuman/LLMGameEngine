@@ -1,0 +1,77 @@
+2026-12-21T02:15:29.247Z ロック取得 1 ms bench
+2026-12-21T02:15:29.679Z Chrome/158.0.8127.109 headless new pid 54760
+2026-12-21T02:15:30.571Z probe http://127.0.0.1:59858/test.html?kind=probe
+2026-12-21T02:15:30.729Z probe warn The powerPreference option is currently ignored when calling requestAdapter() on Windows. See https://crbug.com/369219127
+2026-12-21T02:15:30.740Z probe error Failed to load resource: the server responded with a status of 404 (Not Found)
+2026-12-21T02:15:32.283Z probe 完了  {"vendor":"nvidia","architecture":"lovelace","device":"","description":"","isFallbackAdapter":false,"timestamp":true}
+2026-12-21T02:15:32.631Z bench-10000-js http://127.0.0.1:59858/test.html?kind=bench&count=10000&mode=js
+2026-12-21T02:15:32.701Z bench-10000-js warn The powerPreference option is currently ignored when calling requestAdapter() on Windows. See https://crbug.com/369219127
+2026-12-21T02:15:32.815Z bench-10000-js log js 10000 0
+2026-12-21T02:15:33.288Z bench-10000-js log js 10000 100
+2026-12-21T02:15:33.770Z bench-10000-js log js 10000 200
+2026-12-21T02:15:34.285Z bench-10000-js log js 10000 300
+2026-12-21T02:15:34.824Z bench-10000-js log js 10000 400
+2026-12-21T02:15:35.386Z bench-10000-js log js 10000 500
+2026-12-21T02:15:35.953Z bench-10000-js log js 10000 600
+2026-12-21T02:15:36.648Z bench-10000-js 完了  {"median":5.322499990463257,"p95":5.929999947547913,"max":7.245000004768372,"sum":3179.009998679161}
+2026-12-21T02:15:36.987Z bench-10000-wasm http://127.0.0.1:59858/test.html?kind=bench&count=10000&mode=wasm
+2026-12-21T02:15:37.051Z bench-10000-wasm warn The powerPreference option is currently ignored when calling requestAdapter() on Windows. See https://crbug.com/369219127
+2026-12-21T02:15:37.216Z bench-10000-wasm log wasm 10000 0
+2026-12-21T02:15:37.719Z bench-10000-wasm log wasm 10000 100
+2026-12-21T02:15:38.229Z bench-10000-wasm log wasm 10000 200
+2026-12-21T02:15:38.748Z bench-10000-wasm log wasm 10000 300
+2026-12-21T02:15:39.274Z bench-10000-wasm log wasm 10000 400
+2026-12-21T02:15:39.814Z bench-10000-wasm log wasm 10000 500
+2026-12-21T02:15:40.353Z bench-10000-wasm log wasm 10000 600
+2026-12-21T02:15:41.024Z bench-10000-wasm 完了  {"median":5.185000002384186,"p95":5.695000052452087,"max":8.340000033378601,"sum":3144.580000281334}
+2026-12-21T02:15:41.358Z bench-10000-gpu http://127.0.0.1:59858/test.html?kind=bench&count=10000&mode=gpu
+2026-12-21T02:15:41.422Z bench-10000-gpu warn The powerPreference option is currently ignored when calling requestAdapter() on Windows. See https://crbug.com/369219127
+2026-12-21T02:15:41.582Z bench-10000-gpu log gpu 10000 0
+2026-12-21T02:15:41.913Z bench-10000-gpu log gpu 10000 100
+2026-12-21T02:15:42.247Z bench-10000-gpu log gpu 10000 200
+2026-12-21T02:15:42.586Z bench-10000-gpu log gpu 10000 300
+2026-12-21T02:15:42.914Z bench-10000-gpu log gpu 10000 400
+2026-12-21T02:15:43.237Z bench-10000-gpu log gpu 10000 500
+2026-12-21T02:15:43.574Z bench-10000-gpu log gpu 10000 600
+2026-12-21T02:15:44.191Z bench-10000-gpu 完了  {"median":3.0399999618530273,"p95":4.090000033378601,"max":13.724999904632568,"sum":1996.1799997091293}
+2026-12-21T02:15:44.524Z bench-50000-js http://127.0.0.1:59858/test.html?kind=bench&count=50000&mode=js
+2026-12-21T02:15:44.588Z bench-50000-js warn The powerPreference option is currently ignored when calling requestAdapter() on Windows. See https://crbug.com/369219127
+2026-12-21T02:15:44.753Z bench-50000-js log js 50000 0
+2026-12-21T02:15:48.005Z bench-50000-js log js 50000 100
+2026-12-21T02:15:51.645Z bench-50000-js log js 50000 200
+2026-12-21T02:15:55.901Z bench-50000-js log js 50000 300
+2026-12-21T02:16:00.698Z bench-50000-js log js 50000 400
+2026-12-21T02:16:05.806Z bench-50000-js log js 50000 500
+2026-12-21T02:16:10.958Z bench-50000-js log js 50000 600
+2026-12-21T02:16:14.419Z bench-50000-js 完了  {"median":48.032499969005585,"p95":52.24500000476837,"max":57.37999999523163,"sum":27308.664998054504}
+2026-12-21T02:16:14.752Z bench-50000-gpu http://127.0.0.1:59858/test.html?kind=bench&count=50000&mode=gpu
+2026-12-21T02:16:14.820Z bench-50000-gpu warn The powerPreference option is currently ignored when calling requestAdapter() on Windows. See https://crbug.com/369219127
+2026-12-21T02:16:15.010Z bench-50000-gpu log gpu 50000 0
+2026-12-21T02:16:15.359Z bench-50000-gpu log gpu 50000 100
+2026-12-21T02:16:15.673Z bench-50000-gpu log gpu 50000 200
+2026-12-21T02:16:16.014Z bench-50000-gpu log gpu 50000 300
+2026-12-21T02:16:16.353Z bench-50000-gpu log gpu 50000 400
+2026-12-21T02:16:16.695Z bench-50000-gpu log gpu 50000 500
+2026-12-21T02:16:17.092Z bench-50000-gpu log gpu 50000 600
+2026-12-21T02:16:17.875Z bench-50000-gpu 完了  {"median":3.0950000286102295,"p95":4.9700000286102295,"max":12.769999980926514,"sum":2124.879999399185}
+2026-12-21T02:16:18.204Z bench-100000-js http://127.0.0.1:59858/test.html?kind=bench&count=100000&mode=js
+2026-12-21T02:16:18.283Z bench-100000-js warn The powerPreference option is currently ignored when calling requestAdapter() on Windows. See https://crbug.com/369219127
+2026-12-21T02:16:18.489Z bench-100000-js log js 100000 0
+2026-12-21T02:16:27.144Z bench-100000-js log js 100000 100
+2026-12-21T02:16:37.338Z bench-100000-js log js 100000 200
+2026-12-21T02:16:49.745Z bench-100000-js log js 100000 300
+2026-12-21T02:17:03.995Z bench-100000-js log js 100000 400
+2026-12-21T02:17:19.122Z bench-100000-js log js 100000 500
+2026-12-21T02:17:34.773Z bench-100000-js log js 100000 600
+2026-12-21T02:17:44.661Z bench-100000-js 完了  {"median":143.30500000715256,"p95":159.52499997615814,"max":168.7150000333786,"sum":80446.98499965668}
+2026-12-21T02:17:44.992Z bench-100000-gpu http://127.0.0.1:59858/test.html?kind=bench&count=100000&mode=gpu
+2026-12-21T02:17:45.062Z bench-100000-gpu warn The powerPreference option is currently ignored when calling requestAdapter() on Windows. See https://crbug.com/369219127
+2026-12-21T02:17:45.209Z bench-100000-gpu log gpu 100000 0
+2026-12-21T02:17:45.597Z bench-100000-gpu log gpu 100000 100
+2026-12-21T02:17:46.016Z bench-100000-gpu log gpu 100000 200
+2026-12-21T02:17:46.507Z bench-100000-gpu log gpu 100000 300
+2026-12-21T02:17:47.086Z bench-100000-gpu log gpu 100000 400
+2026-12-21T02:17:47.762Z bench-100000-gpu log gpu 100000 500
+2026-12-21T02:17:48.496Z bench-100000-gpu log gpu 100000 600
+2026-12-21T02:17:49.600Z bench-100000-gpu 完了  {"median":5.927499949932098,"p95":9.069999933242798,"max":12.899999976158142,"sum":3551.604999899864}
+2026-12-21T02:17:49.748Z 終了

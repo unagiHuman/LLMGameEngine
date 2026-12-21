@@ -1,0 +1,58 @@
+2026-12-21T02:21:05.975Z ロック取得 1 ms compat
+2026-12-21T02:21:06.290Z Chrome/158.0.8127.109 headless new pid 67292
+2026-12-21T02:21:06.641Z probe http://127.0.0.1:56213/test.html?kind=probe
+2026-12-21T02:21:06.709Z probe warn The powerPreference option is currently ignored when calling requestAdapter() on Windows. See https://crbug.com/369219127
+2026-12-21T02:21:07.344Z probe 完了  {"vendor":"nvidia","architecture":"lovelace","device":"","description":"","isFallbackAdapter":false,"timestamp":true}
+2026-12-21T02:21:07.673Z fallback http://127.0.0.1:56213/?offload=gpu&measure=1
+2026-12-21T02:21:20.556Z fallback log {
+  "ok": true,
+  "visibilityState": "visible",
+  "hasFocus": true,
+  "changes": [
+    {
+      "tick": 0,
+      "visibilityState": "visible",
+      "hasFocus": true
+    }
+  ],
+  "initial": 180,
+  "warm": 64,
+  "frameMs": {
+    "median": 5.814999938011169,
+    "p95": 6.509999990463257,
+    "max": 10.15500009059906,
+    "sum": 3522.7950018644333
+  },
+  "intervalMs": {
+    "median": 16.664999961853027,
+    "p95": 16.889999985694885,
+    "max": 17.50499999523163,
+    "sum": 9999.
+2026-12-21T02:21:20.997Z fallback 完了  {"median":5.330000042915344,"p95":6.009999990463257,"max":9.68999993801117,"sum":3237.2899960279465}
+2026-12-21T02:21:21.326Z verify http://127.0.0.1:56213/?offload=verify&measure=1
+2026-12-21T02:21:37.618Z verify log {
+  "ok": true,
+  "visibilityState": "visible",
+  "hasFocus": true,
+  "changes": [
+    {
+      "tick": 0,
+      "visibilityState": "visible",
+      "hasFocus": true
+    }
+  ],
+  "initial": 180,
+  "warm": 64,
+  "frameMs": {
+    "median": 17.954999923706055,
+    "p95": 19.5349999666214,
+    "max": 25.274999976158142,
+    "sum": 10831.734997868538
+  },
+  "intervalMs": {
+    "median": 18.12999999523163,
+    "p95": 19.730000019073486,
+    "max": 25.49500000476837,
+    "sum": 10938
+2026-12-21T02:21:37.990Z verify 完了  {"median":5.465000033378601,"p95":6.074999928474426,"max":8.175000071525574,"sum":3296.5299978256226}
+2026-12-21T02:21:38.118Z 終了

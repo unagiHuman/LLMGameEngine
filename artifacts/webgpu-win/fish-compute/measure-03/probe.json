@@ -1,0 +1,1 @@
+{"chrome":"Chrome/158.0.8127.109","headless":"new","url":"http://127.0.0.1:49670/test.html?kind=probe","adapter":{"vendor":"nvidia","architecture":"lovelace","device":"","description":"","isFallbackAdapter":false,"timestamp":true},"errors":[],"ok":true,"kind":"probe","start":{"visibilityState":"visible","hasFocus":true},"visibilityState":"visible","hasFocus":true}
