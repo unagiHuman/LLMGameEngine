@@ -188,8 +188,10 @@ internal static partial class Program
             long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
             presenter.EndPresent();
             long presents = presenter.Observation().PresentCount;
-            Check("steady-frame-vulkan", bytes == 0 && presents == 160,
-                $"128 retained frames including GPU submission and previous fence retirement: {bytes} B, {presents} presents including warmup.");
+            long direct = renderer.InspectPresentationDraws();
+            bool enabled = Environment.GetEnvironmentVariable("ENGINE_RENDER_DIRECT_FRAME") != "0";
+            Check("steady-frame-vulkan", bytes == 0 && presents == 160 && direct == (enabled ? 160 : 0),
+                $"128 retained frames including GPU submission and previous fence retirement: {bytes} B, {presents} presents including warmup, {direct} directly rendered.");
         }
         finally { NativeDemo.Destroy(window); }
     }
@@ -213,9 +215,8 @@ internal static partial class Program
 
     // P105: a 2D view read by a post pass, followed by a pass that reads its own color history, presented in a window.
     // Steady frames bind the view to the post pass, write its extent, rebind the history descriptors
-    // and record the history copy. The P105 engine (00f3a074) allocated 2,336 B per frame here; after P105
-    // 1,376 B per frame remain (listed in artifacts/three-entry/p105/report.md). The bound is that remainder,
-    // so any removed allocation that comes back fails. Lower it to 0 as the remainder is removed.
+    // and record the history copy. P105 left 1,376 B per frame in BeginPresent.
+    // P107 reuses the immutable view attachment and per-recording scratch.
     private static void SteadyViewPostSubmission(string shaders)
     {
         string Shader(string name) => Path.Combine(shaders, name);
@@ -284,9 +285,8 @@ internal static partial class Program
                 presenter.EndPresent();
                 var history = renderer.InspectColorHistory();
                 long presents = presenter.Observation().PresentCount;
-                const long remainderPerFrame = 1376;
-                Check("steady-view-post-vulkan", bytes <= 128 * remainderPerFrame && presents == 160 && history.Length == 1 && history[0].Valid,
-                    $"128 window frames with a 2D view read by a post pass and its color history: {bytes} B in BeginPresent (bound {128 * remainderPerFrame} B), {presents} presents including warmup, history valid {history.Length == 1 && history[0].Valid}.");
+                Check("steady-view-post-vulkan", bytes == 0 && presents == 160 && history.Length == 1 && history[0].Valid,
+                    $"128 window frames with a 2D view read by a post pass and its color history: {bytes} B in BeginPresent, {presents} presents including warmup, history valid {history.Length == 1 && history[0].Valid}.");
             }
             finally { NativeDemo.Destroy(window); }
         }

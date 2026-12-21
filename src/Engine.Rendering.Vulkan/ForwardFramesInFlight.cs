@@ -219,7 +219,8 @@ public sealed unsafe partial class ForwardRenderer
             {
                 if (slot.Local)
                     foreach (var mesh in input.Scene.Meshes) EnsureMesh(mesh, prepared?.BorrowsSnapshot == true);
-                RecordFrame(input,true,true,true);
+                RecordFrame(input, true, true, true,
+                    slot.Local && CanPresentImageCandidate(input) ? slot.Publication : null);
             }
             if (!slot.Submitted || slot.Finish is null && slot.Pipeline is null) throw new RenderContractException("GPU_FRAMES_NOT_SUBMITTED");
             slot.Uploads.MarkSubmitted();
@@ -333,11 +334,27 @@ public sealed unsafe partial class ForwardRenderer
     {
         var slot = _recordingGpuFrame; if (slot is null) return;
         MarkGpuInterval("boundary-start");
+        bool localImages = slot.Local && _presentation is not null;
+        // Two local submissions share the Forward raster attachments, sampled
+        // views and mutable scene storage. The other slot's private output is
+        // acquired separately. Only a previous write needs publishing. Keep
+        // previous readers in the execution scope before discarding attachments.
+        const PipelineStageFlags geometry = PipelineStageFlags.VertexInputBit | PipelineStageFlags.VertexShaderBit |
+            PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.TransferBit;
+        const PipelineStageFlags raster = PipelineStageFlags.ColorAttachmentOutputBit |
+            PipelineStageFlags.EarlyFragmentTestsBit | PipelineStageFlags.LateFragmentTestsBit;
+        var consumers = geometry | (_pipelineSettings is null ? 0 : PipelineStageFlags.ComputeShaderBit);
+        var stages = localImages ? consumers | raster : PipelineStageFlags.AllCommandsBit;
+        const AccessFlags writes = AccessFlags.TransferWriteBit | AccessFlags.ShaderWriteBit |
+            AccessFlags.DepthStencilAttachmentWriteBit | AccessFlags.ColorAttachmentWriteBit;
+        const AccessFlags inputs = AccessFlags.IndexReadBit | AccessFlags.VertexAttributeReadBit |
+            AccessFlags.UniformReadBit | AccessFlags.ShaderReadBit | AccessFlags.TransferReadBit;
+        const AccessFlags all = AccessFlags.MemoryReadBit | AccessFlags.MemoryWriteBit;
         var boundary = new MemoryBarrier { SType = StructureType.MemoryBarrier,
-            SrcAccessMask = AccessFlags.MemoryReadBit | AccessFlags.MemoryWriteBit,
-            DstAccessMask = AccessFlags.MemoryReadBit | AccessFlags.MemoryWriteBit };
-        _vk.CmdPipelineBarrier(_command, PipelineStageFlags.AllCommandsBit, PipelineStageFlags.AllCommandsBit,
-            0, 1, in boundary, 0, null, 0, null);
+            SrcAccessMask = localImages ? writes : all,
+            DstAccessMask = localImages ? inputs | writes | AccessFlags.DepthStencilAttachmentReadBit |
+                AccessFlags.ColorAttachmentReadBit : all };
+        _vk.CmdPipelineBarrier(_command, stages, stages, 0, 1, in boundary, 0, null, 0, null);
         MarkGpuInterval("boundary-end");
         int first=slot.Uploads.RecordedCount;
         if(first==slot.Uploads.Count)return;
@@ -383,8 +400,9 @@ public sealed unsafe partial class ForwardRenderer
         }
         _gpuFrameUploadBytes += uploadBytes;slot.Uploads.Recorded();
         var ready = new MemoryBarrier { SType = StructureType.MemoryBarrier,
-            SrcAccessMask = AccessFlags.TransferWriteBit, DstAccessMask = AccessFlags.MemoryReadBit | AccessFlags.MemoryWriteBit };
-        _vk.CmdPipelineBarrier(_command, PipelineStageFlags.TransferBit, PipelineStageFlags.AllCommandsBit,
+            SrcAccessMask = AccessFlags.TransferWriteBit,
+            DstAccessMask = localImages ? inputs | AccessFlags.ShaderWriteBit | AccessFlags.TransferWriteBit : all };
+        _vk.CmdPipelineBarrier(_command, PipelineStageFlags.TransferBit, localImages ? consumers : PipelineStageFlags.AllCommandsBit,
             0, 1, in ready, 0, null, 0, null);
         MarkGpuInterval("slot-upload-end");
     }

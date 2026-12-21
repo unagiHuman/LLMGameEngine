@@ -291,7 +291,7 @@ public static partial class THREE
         }
         public SceneFog? fog { get; set; }
     }
-    public sealed partial class Group : Object3D;
+    public partial class Group : Object3D;
 
     /// <summary>A drawable reference to shared geometry and a shared material.</summary>
     public partial class Mesh(BufferGeometry geometry, Material material) : Object3D

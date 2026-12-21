@@ -45,6 +45,15 @@ public sealed unsafe partial class ForwardRenderer
         return plan.Commands;
     }
 
+    private static bool CanUseImageInputs(RenderColorSchedule? schedule)
+    {
+        if (schedule is null) return true;
+        if (schedule.BypassedPasses.Length != 0 || schedule.Samples.Length != 0) return false;
+        foreach (var held in schedule.HeldPasses)
+            if (held.CopyFrom == "extracted") return false;
+        return true;
+    }
+
     // A logical scene-color edge can bind the resolved image (or its blitted
     // pyramid) instead of the Float4 buffer. Keep the edge and its barriers.
     private bool CanDeferExtraction(CompiledRenderGraph graph, PipelinePassRecording[] commands)

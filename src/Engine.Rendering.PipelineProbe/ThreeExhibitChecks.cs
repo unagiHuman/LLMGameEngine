@@ -8,6 +8,9 @@ internal static partial class Program
 {
     private static void CheckThreeExhibitMaterials()
     {
+        CheckThreeScreenEffects(false);
+        CheckThreeScreenEffects(true);
+        CheckThreeSampling();
         CheckThreeAnisotropy();
         CheckThreePerCallQuads();
         CheckThreeSkippedChain();
@@ -237,6 +240,133 @@ internal static partial class Program
             });
             return renderer;
         }
+    }
+
+    private static void CheckThreeScreenEffects(bool ground)
+    {
+        var renderer = new T.WebGLRenderer();
+        var scene = new T.Scene();
+        var camera = new T.PerspectiveCamera();
+        camera.position.z = 6;
+        var mesh = new T.Mesh(new T.BoxGeometry(), new T.MeshBasicMaterial());
+        scene.add(mesh);
+        var composer = new EffectComposer(renderer);
+        var ao = new GTAOPass(scene, camera);
+        ReflectorForSSRPass? mirror = null;
+        string suffix = ground ? "-ground" : "";
+        if (ground)
+        {
+            camera.position.y = 2;
+            mirror = new(new T.PlaneGeometry(8, 8), new() { useDepthTexture = true, resolution = new(1280, 720) }) { visible = false };
+            mirror.rotation.x = -Math.PI / 2;
+            scene.add(mirror);
+        }
+        var ssr = new SSRPass(new() { renderer = renderer, scene = scene, camera = camera, selects = [mesh], groundReflector = mirror });
+        composer.addPass(new RenderPass(scene, camera));
+        composer.addPass(ao);
+        composer.addPass(ssr);
+        composer.addPass(new OutputPass());
+        renderer.setAnimationLoop(() => composer.render());
+        var builder = new RenderSceneBuilder();
+        builder.AddCamera("view", renderer.Setup(builder));
+        var binding = SceneBuilderBinding(new string('0', 64));
+        float gain = -1, opacity = -1;
+        SSRPass.Work work = default;
+        Action<string?, string, T.ThreeUniformValue> submit = (_, name, v) =>
+        {
+            if (name == "aoOutput") gain = v.Value.Y;
+            if (name == "ray") opacity = v.Value.X;
+            if (name == "modeInfo") work = SSRPass.Work.From(v.Value.X, v.Value.Y, v.Value.Z, v.Value.W);
+        };
+        long Frame(int i)
+        {
+            ao.blendIntensity = i * .01;
+            ssr.opacity = i * .005;
+            long start = GC.GetAllocatedBytesForCurrentThread();
+            renderer.Update(builder, i * 16, static (_, _, _) => { });
+            renderer.UpdateTextures(static (_, _) => { });
+            renderer.UpdatePostValues(submit);
+            _ = renderer.SceneViews();
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
+            builder.BuildRetainedFrame(binding, "view", shadowEnabled: false);
+            return bytes;
+        }
+        for (int i = 0; i < 32; i++) Frame(i);
+        long replans = renderer.threeReplans, total = 0;
+        for (int i = 1; i <= 64; i++) total += Frame(i);
+        Check("three-effects-uniforms" + suffix, gain == .64f && opacity == .32f && renderer.threeReplans == replans &&
+            renderer.rejectedFrames == 0, renderer.frameRejection ?? "GTAO and SSR update the existing composer.");
+        Check("three-effects-steady" + suffix, total == 0, $"64 updates including composer.render, scene views and post uniforms: {total} B.");
+        T.Object3D[] selection = [mesh];
+        T.Object3D[] empty = [];
+        long edits = renderer.topologyEdits;
+        long switchedBytes = 0;
+        bool correct = true;
+        for (int i = 0; i < 64; i++)
+        {
+            selection[0] = (i & 8) == 0 ? mesh : camera;
+            ssr.selects = (i & 7) switch { 2 or 3 => empty, 4 => null, _ => selection };
+            ssr.output = (i & 7) switch
+            {
+                1 or 3 => SSRPass.OUTPUT.SSR, 5 => SSRPass.OUTPUT.Beauty,
+                6 => SSRPass.OUTPUT.Normal, 7 => SSRPass.OUTPUT.Metalness, _ => SSRPass.OUTPUT.Default
+            };
+            ssr.blur = (i & 1) == 0;
+            ssr.bouncing = (i & 3) != 2;
+            switchedBytes += Frame(i);
+            bool reflects = ssr.selects is null || ssr.selects == selection && selection[0] == mesh;
+            correct &= ssr.Normals[mesh].uniforms["normalScale"].rawValue is double scale &&
+                scale == (reflects ? .5 : .25);
+            correct &= work == ((i & 7) switch
+            {
+                0 or 4 => new SSRPass.Work(true, true, true, true),
+                1 => new SSRPass.Work(true, false, true, true),
+                3 => new SSRPass.Work(false, false, true, false),
+                6 or 7 => new SSRPass.Work(false, false, false, true),
+                _ => default
+            });
+        }
+        Check("three-ssr-switch" + suffix, correct && switchedBytes == 0 && renderer.threeReplans == replans &&
+            renderer.topologyEdits == edits && renderer.rejectedFrames == 0,
+            $"64 blur/bounce/output/selects changes: {switchedBytes} B, {renderer.threeReplans - replans} replans, {renderer.topologyEdits - edits} edits, {renderer.rejectedFrames} rejected.");
+        if (ground) return;
+        ao.setSize(640, 360);
+        ssr.setSize(640, 360);
+        Frame(65);
+        Check("three-effects-size", ao.width == 640 && ssr.height == 360 && renderer.rejectedFrames == 0,
+            renderer.frameRejection ?? "Resize both normal views after Cook.");
+
+        void Reject(string name, string code, string hint, Action action)
+        {
+            try { action(); }
+            catch (RenderContractException e)
+            {
+                Check(name, e.Code == code && e.Message.Contains(hint, StringComparison.Ordinal), e.Message);
+                return;
+            }
+            Check(name, false, $"Expected {code}.");
+        }
+        Reject("three-gtao-variant", "THREE_GTAO_SAMPLES", "Create()", () => ao.updateGtaoMaterial(new() { samples = 32 }));
+        Reject("three-gtao-filter", "THREE_GTAO_SAMPLES", "updatePdMaterial", () => ao.updatePdMaterial(new() { samples = 24 }));
+        Reject("three-gtao-gbuffer", "THREE_GTAO_GBUFFER", "Omit depthTexture",
+            () => new GTAOPass(scene, camera, parameters: new() { depthTexture = new T.DepthTexture(16, 16) }));
+        Reject("three-ssr-reflector", "THREE_SSR_GROUND_REFLECTOR_UNSUPPORTED", "groundReflector = null", () => ssr.groundReflector = mesh);
+        Reject("three-effects-invalid-size", "THREE_COMPOSER_SIZE", "positive", () => ssr.setSize(0, 720));
+
+        void InvalidChain(bool wrongCamera, bool wrongOwner)
+        {
+            var owner = new T.WebGLRenderer();
+            var chain = new EffectComposer(owner);
+            chain.addPass(new RenderPass(scene, camera));
+            chain.addPass(new SSRPass(new()
+            {
+                renderer = wrongOwner ? renderer : owner, scene = scene, camera = wrongCamera ? new T.PerspectiveCamera() : camera
+            }));
+            owner.setAnimationLoop(() => chain.render());
+            owner.Setup(new RenderSceneBuilder());
+        }
+        Reject("three-effects-camera", "THREE_COMPOSER_CAMERA", "same scene and camera", () => InvalidChain(true, false));
+        Reject("three-ssr-owner", "THREE_COMPOSER_OWNER", "EffectComposer renderer", () => InvalidChain(false, true));
     }
 
     private static void CheckThreePerCallQuads()

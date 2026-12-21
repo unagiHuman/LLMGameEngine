@@ -10,6 +10,7 @@ public sealed unsafe partial class ForwardRenderer
     private void RecordSharedOutputPack(GpuFrameSlot slot, ForwardFrameInput input)
     {
         slot.SharedOutputRecorded = false;
+        if (CanPresentImageCandidate(input)) return;
         // The standard final pack has no History, sampled views or other frame-dependent descriptor writes.
         // Its input and output are produced/consumed in the usual graph order on the producer queue.
         var step = ActiveOutputPackStep;

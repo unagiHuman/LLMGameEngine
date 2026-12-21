@@ -75,6 +75,13 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `Vector2 / Vector3 / Vector4 / Quaternion / Matrix4 数値変換` | `Engine.Three.THREE.Vector3` | Engine.Three の追加。5 型の set(value) と toNumerics() は確保なしで System.Numerics の同名の値型と変換する。Matrix4 の対応先は行ベクトル形式の Matrix4x4（平行移動は M41～M43）。position などの参照は維持される。 | [C#](#example-236) |
 | `Raycaster.intersectObjects optionalTarget` | `Engine.Three.THREE.Raycaster` | Engine.Three の追加。intersectObject または intersectObjects の第 3 引数に RaycastResults を渡すと、距離順で結果を追記する。毎回 clear() し、入力配列も再利用すれば容量内で確保しない。添字と Count で読み、point、uv、face.normal は System.Numerics の値型。引数を省くと従来の独立した結果を返す。 | [C#](#example-237) |
 | `lil-gui の書き方` | `Engine.Three.GUI` | Create で GUI.add(object, property, min?, max?, step?) や addColor(object, property) を登録。addFolder、name、onChange、listen に対応。Windows の開発セッションで gui list / set / export を使う。画面パネルはなく、製品の登録は無処理。 | [C#](#example-238) |
+| `GTAOPass` | `Engine.Three.Addons.GTAOPass` | RenderPass の後で接地の陰影を計算し、Poisson フィルターでノイズを減らす。samples は Create で決め、blendIntensity や出力は毎フレーム更新できる。 | [C#](#example-239) |
+| `SSRPass` | `Engine.Three.Addons.SSRPass` | カメラに映る物を画面上で追跡して反射する。selects に反射面を指定し、null で全体を対象にする。bouncing で前の合成結果を読む。 | [C#](#example-240) |
+| `ReflectorForSSRPass` | `Engine.Three.Addons.ReflectorForSSRPass` | 平面鏡を床として scene に追加し、SSRPass の groundReflector に指定する。useDepthTexture で高さに応じた減衰を使える。 | [C#](#example-241) |
+| `SSAARenderPass` | `Engine.Three.Addons.SSAARenderPass` | 先頭の描画パスに置く。sampleLevel は 0〜5。unbiased を false にすると等しい重みで合成する。 | [C#](#example-242) |
+| `TAARenderPass` | `Engine.Three.Addons.TAARenderPass` | 静止中に accumulate を有効にして 32 標本を蓄積する。視点や場面を変更したら accumulateIndex = -1 で再開する。 | [C#](#example-243) |
+| `CSM` | `Engine.Three.Addons.CSM` | 段ごとに平行光を作る。Create で受影する材質を登録し、投影変更後に updateFrustums、描画前に update を呼ぶ。 | [C#](#example-244) |
+| `CSMHelper` | `Engine.Three.Addons.CSMHelper` | 視錐台と段の境界、各光源の影の範囲を表示する。csm.update() の後に helper.update() を呼ぶ。 | [C#](#example-245) |
 
 ## Lower-level engine APIs and other templates
 
@@ -3444,5 +3451,126 @@ using Engine.Three;
 var gui = new GUI();
 var offset = new THREE.Vector3();
 gui.addFolder("camera").add(offset, "x", -10, 10, 0.1).name("offset").listen();
+```
+
+## Example 239
+
+`GTAOPass`
+
+[ゲーム側の作例](../docs/threejs-reference.md#effectcomposer)
+
+```csharp
+using Engine.Three;
+using Engine.Three.Addons;
+var renderer = new THREE.WebGLRenderer();
+var scene = new THREE.Scene();
+var camera = new THREE.PerspectiveCamera();
+var composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+var ao = new GTAOPass(scene, camera, 1920, 1080, aoParameters: new() { samples = 16 });
+ao.updatePdMaterial(new() { radius = 6 });
+composer.addPass(ao);
+composer.addPass(new OutputPass());
+```
+
+## Example 240
+
+`SSRPass`
+
+[ゲーム側の作例](../docs/threejs-reference.md#effectcomposer)
+
+```csharp
+using Engine.Three;
+using Engine.Three.Addons;
+var renderer = new THREE.WebGLRenderer();
+var scene = new THREE.Scene();
+var camera = new THREE.PerspectiveCamera();
+var composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+var ssr = new SSRPass(new() { renderer = renderer, scene = scene, camera = camera, selects = null });
+ssr.opacity = .7;
+composer.addPass(ssr);
+composer.addPass(new OutputPass());
+```
+
+## Example 241
+
+`ReflectorForSSRPass`
+
+[ゲーム側の作例](../docs/threejs-reference.md#effectcomposer)
+
+```csharp
+using Engine.Three;
+using Engine.Three.Addons;
+var renderer = new THREE.WebGLRenderer();
+var scene = new THREE.Scene();
+var camera = new THREE.PerspectiveCamera();
+var composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+var ground = new ReflectorForSSRPass(new THREE.PlaneGeometry(8, 8), new() { useDepthTexture = true, resolution = new(1920, 1080) });
+ground.rotation.x = -System.Math.PI / 2;
+ground.visible = false;
+scene.add(ground);
+composer.addPass(new SSRPass(new() { renderer = renderer, scene = scene, camera = camera, groundReflector = ground }));
+composer.addPass(new OutputPass());
+```
+
+## Example 242
+
+`SSAARenderPass`
+
+```csharp
+using Engine.Three;
+using Engine.Three.Addons;
+var scene = new THREE.Scene();
+var camera = new THREE.PerspectiveCamera();
+var composer = new EffectComposer(new THREE.WebGLRenderer());
+composer.addPass(new SSAARenderPass(scene, camera) { sampleLevel = 2 });
+composer.addPass(new OutputPass());
+```
+
+## Example 243
+
+`TAARenderPass`
+
+```csharp
+using Engine.Three;
+using Engine.Three.Addons;
+var scene = new THREE.Scene();
+var camera = new THREE.PerspectiveCamera();
+var composer = new EffectComposer(new THREE.WebGLRenderer());
+var taa = new TAARenderPass(scene, camera) { sampleLevel = 2, accumulate = true };
+composer.addPass(taa);
+composer.addPass(new OutputPass());
+taa.accumulateIndex = -1;
+```
+
+## Example 244
+
+`CSM`
+
+```csharp
+using Engine.Three;
+using Engine.Three.Addons;
+var scene = new THREE.Scene();
+var camera = new THREE.PerspectiveCamera();
+var csm = new CSM(new() { camera = camera, parent = scene, cascades = 4, maxFar = 80 });
+csm.setupMaterial(new THREE.MeshStandardMaterial());
+csm.update();
+```
+
+## Example 245
+
+`CSMHelper`
+
+```csharp
+using Engine.Three;
+using Engine.Three.Addons;
+var scene = new THREE.Scene();
+var csm = new CSM(new() { camera = new THREE.PerspectiveCamera(), parent = scene });
+var helper = new CSMHelper(csm) { displayPlanes = false };
+scene.add(helper);
+csm.update();
+helper.update();
 ```
 

@@ -96,7 +96,8 @@ public sealed class ForwardSceneLighting
 
     internal ForwardSceneLighting(RenderLighting directLights, IReadOnlyDictionary<string, ForwardLightFalloff>? falloff,
         IReadOnlyDictionary<string, ForwardLightShadow>? localShadows, IReadOnlyDictionary<string, Texture2DAsset>? spotCookies,
-        IEnumerable<RenderRectAreaLight>? rectAreaLights, RenderHemisphereLight[] hemispheres)
+        IEnumerable<RenderRectAreaLight>? rectAreaLights, RenderHemisphereLight[] hemispheres,
+        IReadOnlyDictionary<string, Vector4>? threeCascades = null)
     {
         ArgumentNullException.ThrowIfNull(directLights);
         DirectLights = directLights;
@@ -187,7 +188,15 @@ public sealed class ForwardSceneLighting
                 decay = settings.Decay;
                 if (settings.Penumbra is { } penumbra) inner = light.OuterRadians * (1 - penumbra);
             }
-            parameters[offset++] = new(light.Position, (float)light.Type);
+            // Directional lights use neither position nor distance. Store the normalized
+            // interval, signed depth range (fade) and signed receiver group (soft PCF) there.
+            var position = light.Position;
+            if (threeCascades is not null && threeCascades.TryGetValue(light.Id, out var cascade))
+            {
+                position = new(cascade.X, cascade.Y, cascade.Z);
+                distance = cascade.W;
+            }
+            parameters[offset++] = new(position, (float)light.Type);
             parameters[offset++] = new(light.Direction, distance);
             parameters[offset++] = new(light.LinearColor * light.Intensity, decay);
             var cookie = cookies.GetValueOrDefault(light.Id);

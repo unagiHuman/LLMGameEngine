@@ -17,6 +17,7 @@ public static partial class THREE
         private readonly ThreeDisplay? display;
         private readonly bool perView;
         private readonly bool softSpotShadows;
+        private readonly bool cascadeReceiver;
         internal bool RectangularShadows { get; init; }
         internal bool VolumeBackground { get; set; }
         private readonly bool instanceColor;
@@ -47,6 +48,9 @@ public static partial class THREE
             this.display = display;
             this.perView = perView;
             this.softSpotShadows = softSpotShadows;
+            cascadeReceiver = material is MeshLitMaterial { CascadeOwner: not null };
+            if (cascadeReceiver && UsesNativeGltf)
+                throw new RenderContractException("THREE_CSM_MATERIAL", "Use a scene-created MeshStandardMaterial for setupMaterial instead of a native glTF program.");
             this.instanceColor = instanceColor;
             this.aoUv1 = aoUv1;
             alphaTestVariant = Imported is null && material.alphaTest > 0;
@@ -65,11 +69,11 @@ public static partial class THREE
             cookedDataLayouts = CookDataMapLayouts();
         }
 
-        internal readonly record struct ProgramShape(Type MaterialType, bool Transparent, bool StraightOutput, bool Flat, bool InstanceColor,
+        internal readonly record struct ProgramShape(Type MaterialType, bool Transparent, bool StraightOutput, bool Flat, bool InstanceColor, bool CascadeReceiver,
             SourceKind? MapKind, RenderViewPlane MapPlane, TextureMipFilter Mip, bool Half, ThreeImageLayout? Image, string? Options, ThreeImageSampler? TargetSampler);
 
         internal ProgramShape Shape(ThreeTextureSource? map)
-            => new(Material.GetType(), transparent, straightOutput, flat, instanceColor, map?.Kind, map?.Plane ?? default,
+            => new(Material.GetType(), transparent, straightOutput, flat, instanceColor, cascadeReceiver, map?.Kind, map?.Plane ?? default,
                 map?.Texture.SamplingMip ?? default,
                 map?.Texture is DataTexture { IsHalf: true } ||
                     map is { Kind: SourceKind.NumericTarget, Texture: RenderTargetTexture target } && target.Target.type == HalfFloatType,
@@ -79,6 +83,8 @@ public static partial class THREE
         internal void SyncSampler(ShaderMaterial sampler)
         {
             var material = Material;
+            if (!cascadeReceiver && material is MeshLitMaterial { CascadeOwner: not null })
+                throw new RenderContractException("THREE_CSM_VARIANT", "Call csm.setupMaterial(material) in ThreeScene.Create() before Cook.");
             if (material is MeshStandardMaterial standard) standard.CheckImportedSlots();
             if (srgbDataMap != (material.map is DataTexture { colorSpace: SRGBColorSpace }))
                 throw new RenderContractException("THREE_MATERIAL_VARIANT", "Material.map changed its DataTexture sRGB decoding after Cook.");
@@ -154,7 +160,10 @@ public static partial class THREE
 
         internal readonly record struct Values(N.Vector4 Color, float Metal, float Rough, N.Vector3 Emissive,
             N.Vector3 Specular, float Shininess, N.Vector3 FogColor, N.Vector4 FogSettings, float? EnvironmentIntensity,
-            float AlphaCutoff, PbrValues? Pbr, ForwardEnvironment? Environment);
+            float AlphaCutoff, PbrValues? Pbr, ForwardEnvironment? Environment)
+        {
+            internal float CascadeGroup { get; init; }
+        }
 
         internal Values ReadValues(ForwardDepthFogSettings? fog, float? cubeEnvironmentIntensity = null, ForwardEnvironment? environment = null)
         {
@@ -193,6 +202,7 @@ public static partial class THREE
         internal IEnumerable<(string Name, ThreeUniformValue Value)> UniformValues(Values values)
         {
             yield return (Tint, new(ShaderValueType.Float4, values.Color));
+            if (cascadeReceiver) yield return (MaterialShaderAuthoring.ThreeCascadeGroup, new(ShaderValueType.Float, new(values.CascadeGroup, 0, 0, 0)));
             if (Material is MeshStandardMaterial)
             {
                 yield return (Metalness, new(ShaderValueType.Float, new(values.Metal, 0, 0, 0)));
@@ -215,6 +225,7 @@ public static partial class THREE
             bool advanced = UsesMaterialAdditions || ExpandedMapProgram;
             var g = advanced ? ThreeGlslMath.Graph() : new ShaderGraphBuilder(ShaderCapacity.DeviceBudget);
             var tint = g.Uniform<ShaderFloat4>(Tint, ShaderSemantic.LinearColor);
+            if (cascadeReceiver) _ = g.Uniform<ShaderFloat>(MaterialShaderAuthoring.ThreeCascadeGroup);
             if (instanceColor)
                 tint = g.Multiply(tint, g.Uniform<ShaderFloat4>("factor", ShaderSemantic.LinearColor));
             var rgba = tint;

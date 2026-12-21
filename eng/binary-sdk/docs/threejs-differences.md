@@ -4,6 +4,13 @@
 
 This page lists only the differences that do not stop the game: the scene runs and the image or behavior differs from a browser.
 
+## Sampling passes and cascaded shadows
+
+- `SSAARenderPass` and `TAARenderPass` shift the Vulkan viewport by fractions of a pixel. The projection matrix exposed to shaders stays fixed. Clip edges, projected shader coordinates and depth effects can differ from a camera view offset. Samples share shadow maps and scene uploads. Vulkan adds weighted samples into RGBA16F attachments using hardware blending.
+- `TAARenderPass` uses the submitted camera and scene to fill gaps when presentation skips frames. Restart with `accumulateIndex = -1` on movement. An adjacent `RenderPass` for the same view can be toggled with `enabled`. When both are enabled, only the last scene pass draws. The composer samples the main window extent even with an explicit target. The Windows capture is opaque. With fractional `clearAlpha`, compare the drawing buffer's RGB before the browser converts it to a straight-alpha PNG.
+- `CSM` fits and snaps light volumes in single precision. A boundary can move one texel. Shadow comparisons, material lighting and final color rounding can also change a few edge or surface values. The constructor accepts `lightColor`, `shadowNormalBias` and initial `fade` directly. Explicit zero values are preserved. Set per-light properties through `lights` after creation.
+- `CSMHelper` builds wire volumes with line segments. Line rasterization and the appearance of coincident plane edges depend on the host. The unlit geometry shares the scene's shadow bindings.
+
 ## Time, window and input
 
 - `setAnimationLoop` receives milliseconds derived from the host's 64 Hz tick, not the wall clock. Inside animation callbacks `Clock` reads the same time.
@@ -20,6 +27,14 @@ This page lists only the differences that do not stop the game: the scene runs a
 - `onBeforeRender` and `onAfterRender` also run for meshes that frustum culling later removes.
 - An offscreen render skips materials that sample the target it writes.
 - A scene target read before its first write holds its clear color and far depth. A sampler switched to a target with no color yet reads one default pixel in that frame.
+
+## GTAO and screen-space reflections
+
+- `GTAOPass` uses a reproducible simplex noise field for the Poisson filter. The browser picks a new field at construction. The grain near contacts and silhouettes can move. `OUTPUT.Off` passes the incoming color through.
+- `SSRPass` shares the scene color and depth with the main draw. Its ray hits can differ by a pixel near thin edges because depth precision and rasterization differ from the WebGL unsigned-short target. It reads the original scene even after another effect. With `selects = null` all surfaces reflect and the Metalness preview is black, even after an earlier selection.
+- With `selects = []` the reflection layer is transparent. The engine skips tracing and filtering, while the ground mirror still appears in the scene. Changing the selection, blur, bouncing or output uses the same Cook. Only Default and SSR outputs with bouncing enabled update history, including when the selection is empty. Resuming uses the last stored result.
+- Both passes draw a separate mesh normal view, excluding lines, points and sprites. SSR stores selection in the normal length and normalizes it for shading. `setSize` sizes that view and the sampling grid. The scene color, post images and bounce history stay at the window extent, so reduced sizes can differ in filtering and cost. Disabled passes pass the input through and keep their auxiliary views and post stages allocated.
+- `ReflectorForSSRPass` uses the mirror plane and an oblique projection for clipping. Depth attenuation assumes a horizontal ground at world Y = 0. A tilted or offset plane, a nonzero clip bias or a view below the plane can differ from WebGL. The mirror has one shared beauty draw, so other passes using the scene color also see the ground when enabled.
 
 ## Geometry and queries
 

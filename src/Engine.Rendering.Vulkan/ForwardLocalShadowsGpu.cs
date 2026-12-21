@@ -570,6 +570,23 @@ public sealed unsafe partial class ForwardRenderer
         PrepareLocalShadowCommit();
     }
 
+    private (CompiledRenderGraph Basis, bool Preserved, RenderPipelineShaderPaths Paths,
+        CompiledRenderGraph Graph)? _presentationShadows;
+
+    // Only the private GPU graph is reusable. A diagnostic graph escapes to
+    // the caller, and a retained shadow changes the initial image layout.
+    private CompiledRenderGraph PresentationShadows(CompiledRenderGraph graph)
+    {
+        if (_activeLocalShadows is null || UsesForwardPostShadows) return graph;
+        bool preserve = PreservesLocalShadows;
+        if (_presentationShadows is { } cache && ReferenceEquals(graph, cache.Basis) &&
+            ReferenceEquals(_pipelinePaths, cache.Paths) && preserve == cache.Preserved)
+            return cache.Graph;
+        var result = AddLocalShadowGraph(graph, PipelineGraphCapacity);
+        _presentationShadows = (graph, preserve, _pipelinePaths!, result);
+        return result;
+    }
+
     private CompiledRenderGraph AddLocalShadowGraph(CompiledRenderGraph graph, RenderGraphCapacity capacity)
     {
         if (_activeLocalShadows is null) return graph;

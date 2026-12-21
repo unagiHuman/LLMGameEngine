@@ -279,6 +279,7 @@ public static partial class THREE
                 }
                 CheckTransparentBatchQueue();
                 CaptureSwapBatches();
+                if (composer is { EffectCount: > 0 }) CaptureEffectMaterials(composer);
                 if (createdResources is { } resources)
                 {
                     var accounted = recipeOrder.Select(recipe => recipe.Material).Concat(cookedQuads).ToHashSet();
@@ -484,7 +485,11 @@ public static partial class THREE
 #endif
 
             using (RenderCpuPreparationDiagnostics.Measure(RenderCpuPreparationPhase.ThreeDrawPlan))
-                if (!TryAcceptDrawPlan(builder, milliseconds)) return DrawCamera(mainDraw);
+                if (!TryAcceptDrawPlan(builder, milliseconds))
+                {
+                    var previous = DrawCamera(mainDraw);
+                    return composer?.SamplingPass is null ? previous : SampleCamera(previous, acceptedSamples);
+                }
             initialViewPasses = false;
             var render = commands[mainDraw];
             bool treeChanged = SceneTreeChanged() && !AdoptSameTree();
@@ -690,7 +695,8 @@ public static partial class THREE
             afterInitialCube = selectingInitialView && acceptedCube is not null;
             selectingInitialView = false;
             firstUpdateOfReplacement = false;
-            return DrawCamera(mainDraw);
+            var camera = DrawCamera(mainDraw);
+            return composer?.SamplingPass is null ? camera : AcceptSamples(camera);
         }
 
         private void RecordRebuild(string reason)

@@ -96,7 +96,10 @@ public sealed unsafe partial class ForwardRenderer
     private readonly List<RenderViewImageBinding> _nextViewImageBindings = [];
     private readonly record struct RenderViewImageBinding(DescriptorSet Set, uint Slot, NativeImage Original, NativeImage View,
         MaterialTarget? CubeMaterial = null, int CubeMipOffset = 0);
-    private sealed record LocalViewPost(NativeBuffer Source, NativeBuffer Target, List<ViewPostExtent> Extents);
+    private readonly record struct LocalViewPost(NativeBuffer Source, NativeBuffer Target, int Start, int End);
+    // Consumed synchronously while recording. Only the slot's buffers survive submission.
+    private readonly List<LocalViewPost> _localPostCopies = [];
+    private readonly List<ViewPostExtent> _localPostExtents = [];
     private readonly record struct ViewPostExtent(ulong Offset, float Width, float Height);
     private sealed record RenderViewDrawValidation(ForwardScene Scene, RenderViews Views, bool DrawingCube, bool Split);
     private RenderViewDrawValidation? _renderViewDrawValidation;
@@ -546,7 +549,7 @@ public sealed unsafe partial class ForwardRenderer
             var target = next[i];
             if (target.Resolve.HasColor && input.Scene.EnvironmentBackground is not null)
                 PrepareMultisampleViewBackground(target);
-            target.Hold = views.Views[i].Hold;
+            target.Hold = views.Views[i].Hold || HoldSsrNormals(views, target.Key.Id);
             target.Clear = views.Views[i].Clear;
             if (target.Hold)
             {
@@ -907,14 +910,10 @@ public sealed unsafe partial class ForwardRenderer
 
     private static bool UsesPostInput(RenderViewPostInput input) => !input.UseFallback || input.Previous is not null;
 
-    private void WriteRenderViewPostParameters(RenderViews? views)
+    private List<string> GroupViewPostInputs(IReadOnlyList<RenderViewPostInput> inputs)
     {
-        if (views is null) return;
-        var active = _renderViewPostActive;
         var passes = _renderViewPostPasses;
-        active.Clear();
         passes.Clear();
-        var inputs = views.PostInputs;
         // Pass groups in order of their first input, as GroupBy produced them.
         for (int i = 0; i < inputs.Count; i++)
         {
@@ -925,6 +924,16 @@ public sealed unsafe partial class ForwardRenderer
                 if (passId == input.PassId) { seen = true; break; }
             if (!seen) passes.Add(input.PassId);
         }
+        return passes;
+    }
+
+    private void WriteRenderViewPostParameters(RenderViews? views)
+    {
+        if (views is null) return;
+        var active = _renderViewPostActive;
+        active.Clear();
+        var inputs = views.PostInputs;
+        var passes = GroupViewPostInputs(inputs);
         try
         {
             foreach (string passId in passes)
@@ -978,11 +987,14 @@ public sealed unsafe partial class ForwardRenderer
     {
         if (views is not { PostInputs.Count: > 0 }) return null;
         var slot = _recordingGpuFrame!;
-        var copies = new List<LocalViewPost>();
-        foreach (var group in views.PostInputs.Where(input => !input.UseFallback || input.Previous is not null)
-            .GroupBy(input => "user-" + input.PassId, StringComparer.Ordinal))
+        var copies = _localPostCopies;
+        var extents = _localPostExtents;
+        copies.Clear();
+        extents.Clear();
+        var inputs = views.PostInputs;
+        foreach (string passId in GroupViewPostInputs(inputs))
         {
-            var pass = _effectSteps.Single(step => step.Id == group.Key).Custom!;
+            var pass = UserEffectStep(passId).Custom!;
             var source = _pipelineBuffers[ColorUniformId(pass.Id)];
             if (!slot.RenderViewPostBuffers.TryGetValue(pass.Id, out var buffer) || buffer.Bytes != source.Bytes)
             {
@@ -994,9 +1006,11 @@ public sealed unsafe partial class ForwardRenderer
             // the 1x1 placeholder for a view that has never produced an image.
             var set = slot.EffectSets[pass.Id];
             WriteRenderViewPostBuffer(set, buffer);
-            var extents = new List<ViewPostExtent>();
-            foreach (var input in group)
+            int start = extents.Count;
+            for (int i = 0; i < inputs.Count; i++)
             {
+                var input = inputs[i];
+                if (!UsesPostInput(input) || input.PassId != passId) continue;
                 int index = ViewResourceIndex(pass.Shader!.Program, input.SampleName);
                 var target = ViewSamplerTarget(input.ViewId, input.Plane, input.UseFallback, input.Previous, _renderViewTargets);
                 if (target is not null)
@@ -1005,7 +1019,7 @@ public sealed unsafe partial class ForwardRenderer
                 ulong offset = checked((ulong)(pass.UniformValues.Length + index * 16) * sizeof(float));
                 extents.Add(new(offset, target?.Key.Width ?? 1, target?.Key.Height ?? 1));
             }
-            copies.Add(new(source, buffer, extents));
+            copies.Add(new(source, buffer, start, extents.Count));
         }
         return copies;
     }
@@ -1026,8 +1040,9 @@ public sealed unsafe partial class ForwardRenderer
             0, 1, in ready, 0, null, 0, null);
         float* extent = stackalloc float[2];
         foreach (var copy in copies)
-            foreach (var entry in copy.Extents)
+            for (int i = copy.Start; i < copy.End; i++)
             {
+                var entry = _localPostExtents[i];
                 extent[0] = entry.Width;
                 extent[1] = entry.Height;
                 _vk.CmdUpdateBuffer(_command, copy.Target.Handle, entry.Offset, 2 * sizeof(float), extent);
@@ -1109,15 +1124,16 @@ public sealed unsafe partial class ForwardRenderer
 
     private PreparedOffscreenView PrepareOffscreenView(ForwardFrameInput main, RenderViews views, RenderView2D view,
         float[] displacementBounds, Func<ForwardMesh, ForwardClipBounds?> meshBounds, PreparedOffscreenView? previousView = null,
-        ForwardScene? previousMain = null, bool sameRows = false)
+        ForwardFrameInput? previousMain = null, bool sameRows = false)
     {
         if (previousView is { } previous)
         {
             // A Three renderer can animate only the offscreen camera or its ordered draws.
             // Keep row/visibility reuse below, but always carry the current view frame.
             if (view.Camera.ThreeCamera is null && view.Camera.ThreeSequence is null &&
-                previousMain is not null && RetainedViewGeometryMatches(previousMain, main.Scene, views, view))
+                previousMain is not null && RetainedViewGeometryMatches(previousMain.Scene, main.Scene, views, view))
             {
+                if (ReferenceEquals(previousMain, main)) return previous with { Reused = true };
                 var scene = main.Scene with { Camera = previous.Input.Scene.Camera, Views = null,
                     DirectionalShadowSelectionCamera = main.Scene.DirectionalShadowSelectionCamera ?? main.Scene.Camera,
                     Instances = previous.Input.Scene.Instances };

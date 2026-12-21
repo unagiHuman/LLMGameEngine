@@ -304,7 +304,7 @@ public static partial class THREE
         public new Scene clone(bool recursive = true) => (Scene)base.clone(recursive);
     }
 
-    public sealed partial class Group
+    public partial class Group
     {
         private protected override Object3D CreateClone() => new Group();
         public new Group clone(bool recursive = true) => (Group)base.clone(recursive);

@@ -308,7 +308,9 @@ public static partial class MaterialShaderAuthoring
             sceneLights = ThreePhysicalLights(sceneLights, rectArea);
         if (physical || ClassicLightingModel(fragment) is not null) sceneLights = "#define ENGINE_FORWARD_SCENE_LIGHTS 1\n" + sceneLights;
         string plainEnvironment = LitEnvironmentSource(GlslLitEnvironmentSource.Value, physical, fragment);
-        return surface.Replace(plainEnvironment, LitEnvironmentSource(sceneLights, physical, fragment), StringComparison.Ordinal);
+        surface = surface.Replace(plainEnvironment, LitEnvironmentSource(sceneLights, physical, fragment), StringComparison.Ordinal);
+        return CascadeParameter(fragment) is null ? surface : ThreeCascadeLights(surface, localShadows,
+            fragment.EntryPoint.Contains(ThreeSoftSpotMarker, StringComparison.Ordinal), rectangular);
     }
 
     private static string WrapSurface(ShaderProgram fragment,ShaderProgram vertex,string fixedForwardSource,string? fixedHdrSource,bool orientFaces=false)
@@ -401,6 +403,9 @@ public static partial class MaterialShaderAuthoring
             : "";
         string basis = tangents ? TangentBasis + (orientFaces ? "_engineTangent*=_engineFaceSign;_engineBitangent*=_engineFaceSign;" : "") : "";
         string geometry = "_engineSurfaceInvalid=false;float3 geometricNormal=normalizedOr(i.normal,float3(0,0,1));"+face+flat;
+        var cascadeGroup = CascadeParameter(fragment);
+        if (cascadeGroup is not null)
+            geometry += "_engineSunNormal=i.normal;_engineSunGroup=" + BoundArgument(fragment, cascadeGroup, vertex) + ";";
         string authored=(flat.Length == 0 ? vertexInvalid + geometry : geometry + vertexInvalid)
             +basis+"_engineSurface _engineAuthoredSurface="+fragment.EntryPoint+"("+args+");\n if("+invalidSurface+"!_engineSurfaceValid(_engineAuthoredSurface)){"+invalid+"}\n float3 base=_engineAuthoredSurface.baseColor.rgb;float metallic=_engineAuthoredSurface.metallic,rough=max(_engineAuthoredSurface.roughness,.045);float3 n="+normal+",v=";
         string Body(string source,bool hdr)
@@ -553,6 +558,7 @@ public static partial class MaterialShaderAuthoring
             result += UniformIndexSource.Helpers(fragment, slots) + UniformIndexSource.Helpers(vertex, slots);
         }
         result=WrapTemporalSurface(result,fragment);
+        if (cascadeGroup is not null) result = "static float3 _engineSunNormal; static float _engineSunGroup;\n" + result;
         return RequiresOpaqueDepth(fragment)||MaterialSceneSampling.ReadsDepth(fragment)?"[[vk::binding(3,0)]] Texture2D<float> _engineOpaqueDepth;\n"+result:result;
     }
 

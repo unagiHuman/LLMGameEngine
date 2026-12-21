@@ -65,6 +65,11 @@ internal static class ThreeHardwareSampling
 
 public sealed partial class ShaderGraphBuilder
 {
+    // The composer reads its own render extent at pixel centers.
+    internal ShaderSampled2D ThreeSampleResult(string name = "glslSceneColor") =>
+        Resource(name, "colorBuffer", ShaderValueType.Float4, ShaderSemantic.LinearColor,
+            threeSampler: new(new(TextureFilter.Nearest, TextureFilter.Nearest, TextureMipFilter.None), ThreeImageStorage.ColorTarget));
+
     internal ShaderSampled2D ThreeTargetImage(string name, THREE.RenderTargetTexture texture, bool color = false, bool history = false)
     {
         bool half = texture.Target.type == THREE.HalfFloatType;

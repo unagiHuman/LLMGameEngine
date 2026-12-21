@@ -41,6 +41,16 @@ internal static partial class Program
                 var first = presenter.CaptureDiagnosticRgba();
                 presenter.Present(dark, "world", captureDiagnostic: true);
                 synchronousImage = presenter.CaptureDiagnosticRgba();
+                var capture = renderer.CaptureComposition(dark, "world");
+                Check("gpu1-preparation-diagnostic-graph",
+                    capture.Graph.Passes.Any(p => p.Id == "extract-pass") &&
+                    capture.Graph.Passes.Any(p => p.Id == "readback-pass") &&
+                    capture.ColorRgba.Length == synchronousImage.Length &&
+                    capture.ColorRgba.Zip(synchronousImage).All(pair => Math.Abs(pair.First - pair.Second) <= 2),
+                    "A diagnostic frame after publication retains the full graph and matches the visible image.");
+                presenter.Present(dark, "world", captureDiagnostic: true);
+                Check("gpu1-preparation-return-to-display", synchronousImage.AsSpan().SequenceEqual(presenter.CaptureDiagnosticRgba()),
+                    "Presentation resumes after a full capture.");
                 Check("gpu1-preparation-changing-uniform", !first.AsSpan().SequenceEqual(synchronousImage), "The comparison changes the main frame uniform.");
             }
             using var candidate = Renderer();
@@ -65,10 +75,16 @@ internal static partial class Program
                 Check("gpu1-preparation-byte-identical", local.CaptureDiagnosticRgba().AsSpan().SequenceEqual(synchronousImage),
                     "The accepted frame uses the same camera bytes after an invalid next frame.");
                 var preparation = candidate.InspectSharedFramePreparation();
+                // The attachment path records the display in the primary command.
+                // The older path still has exactly one early pack per prepared frame.
+                long displays = candidate.InspectPresentationDraws();
+                long packs = candidate.InspectSharedOutputPacks();
+                bool expectedOutput = Environment.GetEnvironmentVariable("ENGINE_RENDER_DIRECT_FRAME") == "0"
+                    ? displays == 0 && packs == 239 : displays == 240 && packs == 0;
                 Check("gpu1-preparation-single-submission", oneSubmission && preparation.EarlyRecordings == 239 &&
-                    preparation.EarlyPreparationSkip is null && candidate.InspectSharedOutputPacks() == 239 &&
-                    preparation.SlotAllocationBytes >= 2 * 512 * 32,
-                    $"Early recordings={preparation.EarlyRecordings}, early output packs={candidate.InspectSharedOutputPacks()}, slot allocation={preparation.SlotAllocationBytes}.");
+                    preparation.EarlyPreparationSkip is null && expectedOutput &&
+                    preparation.SlotAllocationBytes >= 2 * (displays == 0 ? 512 * 32 : ForwardLayout.FrameBytes),
+                    $"Early recordings={preparation.EarlyRecordings}, displays={displays}, early output packs={packs}, slot allocation={preparation.SlotAllocationBytes}.");
             }
             finally { local.Dispose(); candidate.Dispose(); }
             var producer = candidate.Resources();

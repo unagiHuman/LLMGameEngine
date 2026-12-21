@@ -267,6 +267,7 @@ public sealed record ForwardCamera(Matrix4x4 ViewProjection,Vector3 Eye,Vector3 
     [System.Text.Json.Serialization.JsonIgnore] internal bool ThreeDisplay { get; init; }
     [System.Text.Json.Serialization.JsonIgnore] internal bool ThreeRenderOrder { get; init; }
     [System.Text.Json.Serialization.JsonIgnore] internal ThreeRasterSequence? ThreeSequence { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore] internal Three.Addons.ThreeSampleFrame? ThreeSamples { get; set; }
     public static ForwardCamera Patch {get;}=new(Matrix4x4.Identity,new(0,0,4),Vector3.UnitZ,true,Matrix4x4.Identity,Vector3.UnitZ,Vector3.One,1,0,1);
     public static ForwardCamera Game {get;}
         =Create(new(8,7,10),new(0,1,0),new(5,9,4),Vector3.Zero);

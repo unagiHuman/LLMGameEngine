@@ -11,6 +11,43 @@ public sealed unsafe partial class ForwardRenderer
     private CompiledRenderGraph? _threeDirectBasis, _threeDirectGraph;
     private bool _threeTensorsPending;
     private bool _extractionPending;
+    private int _displayStart = -1;
+
+    // Only replay the replaced, side-effect-free tail. In particular do not
+    // advance motion, temporal accumulation, user post or History a second time.
+    private void EnsureDisplayTail()
+    {
+        if (_displayStart < 0) return;
+        Wait();
+        Begin();
+        if (_displayStart == 0)
+            Transition(_color, ImageLayout.ShaderReadOnlyOptimal, ImageLayout.ShaderReadOnlyOptimal,
+                SampleWriter | SampleReader, PipelineStageFlags.ComputeShaderBit,
+                AccessFlags.ColorAttachmentWriteBit | AccessFlags.ShaderReadBit, AccessFlags.ShaderReadBit);
+        for (int i = _displayStart; i < _effectSteps.Count; i++)
+        {
+            var step = _effectSteps[i];
+            if (step.Id == "ui-pack-pass") break;
+            if (step.Id == FusedOutputPackPass)
+            {
+                ApplyTailEdges("scale-pass");
+                ApplyTailEdges("ui-pack-pass");
+                DispatchFusedOutputPack(0);
+                continue;
+            }
+            ApplyTailEdges(step.Id);
+            if (!RecordFusedPostEffect(step.Id)) DispatchEffect(step, 0);
+        }
+        Submit();
+        _displayStart = -1;
+
+        void ApplyTailEdges(string id)
+        {
+            foreach (var edge in _pipelineGpuGraph!.Barriers)
+                if (edge.BeforePass == id && edge.ResourceId != "color")
+                    ApplyPipelineBarrier(edge, _shadows[512]);
+        }
+    }
 
     private bool SupportsForwardBlendFormat =>
         _color.Format is Format.R32G32B32A32Sfloat or Format.R16G16B16A16Sfloat ||
@@ -56,16 +93,22 @@ public sealed unsafe partial class ForwardRenderer
     private void EnsureThreeDisplayTensors()
     {
         EnsureFullscreenTensors();
-        if (_extractionPending)
+        if (_extractionPending || _samples is { Pending: true })
         {
             // The extraction edge already transitioned color for sampling.
             // No other effect needs to be repeated (especially not history).
             Wait();
             Begin();
-            DispatchEffect(_effectSteps.Single(s => s.Id == "extract-pass"), 0);
+            if (_extractionPending) DispatchEffect(_effectSteps.Single(s => s.Id == "extract-pass"), 0);
+            if (_samples is { Pending: true } samples)
+            {
+                DispatchEffect(_effectSteps[0], 0, samples.Output);
+                samples.Pending = false;
+            }
             Submit();
             _extractionPending = false;
         }
+        EnsureDisplayTail();
         if (!_threeTensorsPending) return;
         Wait();
         Begin();

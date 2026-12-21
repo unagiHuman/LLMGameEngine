@@ -115,6 +115,7 @@ public static partial class THREE
         private readonly Dictionary<MeshColorMaterial, ThreeMaterialRecipe> instancedUv1Recipes = new();
         private readonly List<ThreeMaterialRecipe> forwardRecipeOrder = [];
         private readonly List<LightValue> lightValues = [];
+        private readonly List<Addons.CSM> cascadeGroups = [];
         private ForwardFrame acceptedForward = new(null, [], []);
         private ThreeForwardMaterial.Values?[] submittedValues = [];
         private MaterialValue[] submittedMaterials = [];
@@ -139,7 +140,7 @@ public static partial class THREE
         private readonly record struct Rectangle(N.Vector3 Right, N.Vector3 Up, float Width, float Height);
         private readonly record struct LightValue(LightModel Model, N.Vector3 Color, float Intensity, N.Vector3 Position,
             N.Vector3 Direction, N.Vector3 Ground = default, ForwardLightFalloff Falloff = default, float Angle = 0,
-            ShadowValue? Shadow = null, Rectangle Area = default);
+            ShadowValue? Shadow = null, Rectangle Area = default, N.Vector4 Cascade = default);
         private readonly record struct ShadowValue(ShadowMapType Filter, N.Vector2 Size, float Bias, float NormalBias, float Radius,
             N.Vector3 Up, ShadowLens Lens, string Owner = "DirectionalLight", string Name = "");
 
@@ -211,12 +212,25 @@ public static partial class THREE
             }
 
             lightValues.Clear();
+            cascadeGroups.Clear();
             foreach (var light in lights)
             {
                 if (HiddenLight(light, scene)) continue;
                 // As in Three.js, a light contributes only when its layers share a channel with the main camera's.
                 if (Layers.NonDefaultCount != 0 && commands[mainDraw].SceneCamera is { } viewer && !light.layers.test(viewer.layers)) continue;
-                lightValues.Add(ReadLight(light));
+                var value = ReadLight(light);
+                if (light is DirectionalLight { CascadeOwner: { } owner } sun)
+                {
+                    int group = cascadeGroups.IndexOf(owner);
+                    if (group < 0)
+                    {
+                        group = cascadeGroups.Count;
+                        cascadeGroups.Add(owner);
+                    }
+                    value = value with { Cascade = new(owner.Interval(sun.CascadeIndex),
+                        (group + 1) * (shadowMap.type == PCFSoftShadowMap ? -1 : 1)) };
+                }
+                lightValues.Add(value);
             }
             bool sameLights = lightValues.Count == acceptedForward.Lights.Length &&
                 System.Runtime.InteropServices.CollectionsMarshal.AsSpan(lightValues).SequenceEqual(acceptedForward.Lights);
@@ -229,7 +243,9 @@ public static partial class THREE
                     throw new RenderContractException("THREE_GLTF_FOG",
                         $"'{recipe.Id}' requires a fog program. Cook with scene fog and an opaque glTF base-color material without vertex colors or extra maps, or explicitly set material.fog = false.");
                 var value = new MaterialValue(standard.ReadValues(fog, environment.MaterialEnvironmentIntensity,
-                    ReadMaterialEnvironment(standard, environment)), standard.Raster(), standard.Material.Revision);
+                    ReadMaterialEnvironment(standard, environment)) with
+                    { CascadeGroup = standard.Material.CascadeOwner is { } owner ? cascadeGroups.IndexOf(owner) + 1 : 0 },
+                    standard.Raster(), standard.Material.Revision);
                 if (i < nextMaterials.Length && value == nextMaterials[i]) continue;
                 if (ReferenceEquals(nextMaterials, acceptedForward.Materials))
                 {
@@ -378,6 +394,7 @@ public static partial class THREE
             List<RenderRectAreaLight>? rectangles = null;
             Dictionary<string, ForwardLightFalloff> falloff = new(StringComparer.Ordinal);
             Dictionary<string, ForwardLightShadow> shadows = new(StringComparer.Ordinal);
+            Dictionary<string, N.Vector4>? intervals = null;
             List<string> shadowOwners = [];
             long shadowLayers = 0, width = 0, height = 0;
             bool rectangular = false;
@@ -404,6 +421,7 @@ public static partial class THREE
                     case LightModel.Directional:
                         var directional = RenderLight.Directional(id, value.Direction, value.Color, value.Intensity, value.Shadow is not null);
                         direct.Add(directional);
+                        if (value.Cascade.W != 0) (intervals ??= new(StringComparer.Ordinal)).Add(id, value.Cascade);
                         if (value.Shadow is { } shadow)
                         {
                             shadows.Add(id, MakeShadow(shadow, value.Position, directional.DirectionToLight));
@@ -462,7 +480,8 @@ public static partial class THREE
                     hemispheres[0] = RenderHemisphereLight.Restore(first.SkyColor + ambient, first.GroundColor + ambient, 1, first.Direction);
                 }
             }
-            var result = new ForwardSceneLighting(new RenderLighting(direct, budget), falloff, shadows, null, rectangles, hemispheres.ToArray());
+            var result = new ForwardSceneLighting(new RenderLighting(direct, budget), falloff, shadows, null, rectangles,
+                hemispheres.ToArray(), intervals);
             result.ValidateBudget(budget);
             return result;
         }

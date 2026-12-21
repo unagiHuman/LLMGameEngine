@@ -172,8 +172,28 @@ public sealed unsafe partial class ForwardRenderer
         var recorded=RecordFrame(input,true,preparedAssets);byte[] color=Readback((ulong)_renderWidth*_renderHeight*4);var passTimings=PassTimings(recorded,out var timestampRecords);
         return new((int)_renderWidth,(int)_renderHeight,color,input.Binding,input.Profile,recorded.Graph,passTimings,_prepared.VisibleCount,_prepared.CulledCount,recorded.DrawCalls,recorded.InstanceDrawCalls,Resources(),LastReadbackObservation()!,"vulkan-gpu-color-attachment-readback","Forward color preview only. Shadow drawing/sampling, depth and object ID attachments are retained. Only RGBA8 color is copied into the existing buffer and mapped after the completed fence; diagnostic planes require a full capture.") {ExecutedBarriers=_executedBarriers.ToArray(),GpuTimestamps=timestampRecords};
     }
+    private (string Shadow, string Fragment, CompiledRenderGraph Graph)? _defaultPresentationBasis;
+
+    private CompiledRenderGraph FrameGraph(bool colorOnly, bool presenting)
+    {
+        // The default product has no extra material or local shadow graph inputs.
+        // Cache only this immutable variant, including both shader generations.
+        bool reuse = presenting && colorOnly && _materialProgramLibrary is null && _activeLocalShadows is null;
+        if (reuse && _defaultPresentationBasis is { } prior && prior.Shadow == _shadow.Sha256 &&
+            prior.Fragment == _fragment.Sha256) return prior.Graph;
+        var graph = _defaultFxaaShaderPath is not null ? DefaultFxaaGraph(colorOnly) :
+            colorOnly ? RenderGraphCompiler.ForwardPreview(_shadow.Sha256, _fragment.Sha256) :
+                RenderGraphCompiler.Forward(_shadow.Sha256, _fragment.Sha256);
+        graph = graph with { Resources = graph.Resources.Select(resource => resource.Kind == "depth"
+            ? resource with { Format = _depthFormat == Format.D32Sfloat ? "D32_SFLOAT" : "D16_UNORM" }
+            : resource).ToArray() };
+        graph = AddLocalShadowGraph(AddMaterialProgramGraphInputs(graph), RenderGraphCapacity.Standard);
+        if (reuse) _defaultPresentationBasis = (_shadow.Sha256, _fragment.Sha256, graph);
+        return graph;
+    }
+
     private sealed record FrameRecording(CompiledRenderGraph Graph,double[] CpuRecordMilliseconds,uint ShadowSize,int DrawCalls,int InstanceDrawCalls);
-    private FrameRecording RecordFrame(ForwardFrameInput input,bool colorOnly,bool preparedAssets=false,bool gpuOnly=false)
+    private FrameRecording RecordFrame(ForwardFrameInput input,bool colorOnly,bool preparedAssets=false,bool gpuOnly=false, SharedGpuPublication? publication=null)
     {
         Own();
         if(_pipelineSettings is not null)throw new RenderContractException("PIPELINE_CAPTURE_REQUIRED", $"configured render={_pipelineSettings.RenderWidth}x{_pipelineSettings.RenderHeight}, output={_pipelineSettings.OutputWidth}x{_pipelineSettings.OutputHeight}; use CapturePipeline(input) returning PipelineFrameCapture (OutputWidth, OutputHeight, ColorRgba); Capture/CapturePreview require CreateDefault(paths).");
@@ -194,8 +214,8 @@ public sealed unsafe partial class ForwardRenderer
         uint shadowSize=input.Profile=="Desktop"?512u:128u;var shadowTarget=_shadows[shadowSize];_prepared.Extract(input.Scene,ForwardDisplacementBounds(input.Scene),true,MeshClipBounds);
         var instances=new List<ForwardInstance>();var used=new HashSet<uint>();for(int i=0;i<_prepared.VisibleCount;i++){var instance=_prepared.At(i);instances.Add(instance);used.Add(instance.ObjectId);}foreach(var instance in input.Scene.Instances)if(!used.Contains(instance.ObjectId))instances.Add(instance);
         WriteUniform(input,shadowSize);WriteLocalShadowUniforms(input,shadowTarget);PlanLocalShadowDraws(input,instances);WriteInstances(input.Scene,instances);uint uiCount=WriteUi(input.Ui);ProfileMark("validate-assets-scene-uniforms");
-        var graph=_defaultFxaaShaderPath is not null?DefaultFxaaGraph(colorOnly):colorOnly?RenderGraphCompiler.ForwardPreview(_shadow.Sha256,_fragment.Sha256):RenderGraphCompiler.Forward(_shadow.Sha256,_fragment.Sha256);graph=graph with{Resources=graph.Resources.Select(resource=>resource.Kind=="depth"?resource with{Format=_depthFormat==Format.D32Sfloat?"D32_SFLOAT":"D16_UNORM"}:resource).ToArray()};graph=AddMaterialProgramGraphInputs(graph);
-        graph=AddLocalShadowGraph(graph,RenderGraphCapacity.Standard);
+        var graph = FrameGraph(colorOnly, publication.HasValue);
+        if (publication.HasValue) graph = PresentationGraph(_presentation!, graph);
         InitializeGpuProfileDetails();
         var cpu=new double[graph.Passes.Length];int draws=0,instanceDraws=0;_executedBarriers.Clear();_frameCopies.Clear();if(_recordingGpuFrame is{} recording)recording.Prepared=FrameTimingClock();Begin(gpuInterval: gpuOnly);if(_recordingGpuFrame is null&&_queries.Handle!=0)_vk.CmdResetQueryPool(_command,_queries,0,(uint)(graph.Passes.Length*2));
         ResetGpuProfileDrawQueries();
@@ -203,24 +223,46 @@ public sealed unsafe partial class ForwardRenderer
         for(int p=0;p<graph.Passes.Length;p++)
         {
             string pass=graph.Passes[p].Id;if(gpuOnly&&pass is "readback-pass" or "host-pass")continue;if(RecorderOwnsWholeFrame&&pass is "shadow-pass" or "forward-pass" or "forward-fxaa-pass" or "forward-fxaa-copy")continue;var watch=Stopwatch.StartNew();if(_recordingGpuFrame is null&&_queries.Handle!=0)_vk.CmdWriteTimestamp(_command,PipelineStageFlags.TopOfPipeBit,_queries,(uint)(p*2));
-            foreach(var barrier in graph.Barriers.Where(barrier=>barrier.BeforePass==pass))Apply(barrier,shadowTarget);
+            foreach(var barrier in graph.Barriers.Where(barrier=>barrier.BeforePass==pass))
+                if (!publication.HasValue || barrier.ResourceId != "output") Apply(barrier,shadowTarget);
             switch(pass)
             {
                 case "shadow-pass":RecordShadow(input,shadowTarget,instances);RecordLocalShadows(input,instances);break;
                 case "forward-pass":
                     RecordMainForward(input,shadowTarget,instances,uiCount,ref draws,ref instanceDraws);
                     break;
+                case FilterPass: DrawPresentation(pass, publication!.Value, input, ref draws); break;
                 case "forward-fxaa-pass":RecordDefaultFxaa();break;
                 case "forward-fxaa-copy":CopyDefaultFxaa();break;
                 case "readback-pass":RecordReadback(shadowTarget,colorOnly);break;
             }
             if(_recordingGpuFrame is null&&_queries.Handle!=0)_vk.CmdWriteTimestamp(_command,PipelineStageFlags.BottomOfPipeBit,_queries,(uint)(p*2+1));cpu[p]=watch.Elapsed.TotalMilliseconds;
         }
-        if(gpuOnly&&!RecorderOwnsWholeFrame&&_defaultFxaaOutput is {} fxaaOutput)Transition(fxaaOutput,ImageLayout.TransferDstOptimal,ImageLayout.ColorAttachmentOptimal,PipelineStageFlags.TransferBit,PipelineStageFlags.ColorAttachmentOutputBit,AccessFlags.TransferWriteBit,AccessFlags.ColorAttachmentReadBit|AccessFlags.ColorAttachmentWriteBit);
+        if(gpuOnly&&!publication.HasValue&&!RecorderOwnsWholeFrame&&_defaultFxaaOutput is {} fxaaOutput)Transition(fxaaOutput,ImageLayout.TransferDstOptimal,ImageLayout.ColorAttachmentOptimal,PipelineStageFlags.TransferBit,PipelineStageFlags.ColorAttachmentOutputBit,AccessFlags.TransferWriteBit,AccessFlags.ColorAttachmentReadBit|AccessFlags.ColorAttachmentWriteBit);
         var output=RecorderOwnsWholeFrame?_color:_defaultFxaaOutput??_color;
         RecordFrameRecorder(output,gpuOnly);
         ProfileMark("graph-command-record");
-        if(_recordingGpuFrame is{} frame)
+        if (publication is { } shared)
+        {
+            if (input.Overlay is { Quads.Count: > 0 } uiLayer)
+                draws += ExecuteUiOverlay(uiLayer, shared.Slot.Attachment!, ImageLayout.ColorAttachmentOptimal, null, shared);
+            else
+            {
+                ReleasePresentation(shared);
+                SubmitSharedGpuPublication(shared);
+            }
+            if (_recordingGpuFrame is { } local)
+            {
+                var active = input.Scene.Materials.Select(m => m.Id).ToArray();
+                local.Finish = () => _activeMaterialIds = active;
+            }
+            else
+            {
+                if (_gpuProfileActive) ProfileGpuPasses(graph, cpu, _queries);
+                _activeMaterialIds = input.Scene.Materials.Select(m => m.Id).ToArray();
+            }
+        }
+        else if(_recordingGpuFrame is{} frame)
         {
             if(input.Overlay is {Quads.Count:>0} overlay)draws+=ExecuteUiOverlay(overlay,output,ImageLayout.ColorAttachmentOptimal,null,frame.Publication);
             else{RecordSharedGpuPublication(frame.Publication,output.Handle,output.Width,output.Height,ImageLayout.ColorAttachmentOptimal);SubmitSharedGpuPublication(frame.Publication);}
@@ -454,7 +496,7 @@ public sealed unsafe partial class ForwardRenderer
         EnsureUiBufferCapacity(quads.Length); int vertex=0;foreach(var q in quads){Vector2[] positions=[new(q.X,q.Y),new(q.X+q.Width,q.Y),new(q.X+q.Width,q.Y+q.Height),new(q.X,q.Y),new(q.X+q.Width,q.Y+q.Height),new(q.X,q.Y+q.Height)];foreach(var p in positions){Span<float> data=MemoryMarshal.Cast<byte,float>(_uiBytes.AsSpan(vertex++*24,24));data[0]=2*p.X-1;data[1]=2*p.Y-1;Vector(data,2,q.ColorLinear);}}if(vertex>0)Write(_ui,_uiBytes.AsSpan(0,vertex*24));return (uint)vertex;
     }
     private void Viewport(uint size)=>Viewport(size,size);
-    private void Viewport(uint width,uint height){var viewport=new Viewport(0,0,width,height,0,1);var scissor=new Rect2D(new(0,0),new(width,height));_vk.CmdSetViewport(_command,0,1,in viewport);_vk.CmdSetScissor(_command,0,1,in scissor);}
+    private void Viewport(uint width,uint height){var viewport=new Viewport(_sampleOffset.X,_sampleOffset.Y,width,height,0,1);var scissor=new Rect2D(new(0,0),new(width,height));_vk.CmdSetViewport(_command,0,1,in viewport);_vk.CmdSetScissor(_command,0,1,in scissor);}
     private bool OutsideShadowMap(ForwardScene scene, ForwardInstance instance, Matrix4x4 projection,
         Dictionary<RetainedInstanceSet.GeometryReceipt, bool>? retained = null)
     {
@@ -769,6 +811,7 @@ public sealed unsafe partial class ForwardRenderer
                 "Ordered Three scene draws require inline Forward color and depth without a separate depth or transparent pass.");
         _boundForwardShadowSets = default;
         var background = input.Scene.Camera.ClearColor ?? new Vector4(.02f, .025f, .04f, 1);
+        if (_firstSampleClear is { } firstClear) background = firstClear;
         uint clearCount=_usesSurfaceData?4u:3u;ClearValue* clears=stackalloc ClearValue[7];clears[0]=new(){Color=new ClearColorValue(background.X,background.Y,background.Z,background.W)};clears[1]=new(){Color=new ClearColorValue(0u,0u,0u,0u)};clears[clearCount-1]=new(){DepthStencil=new(1,0)};if(_usesSurfaceData)clears[2]=new(){Color=new ClearColorValue(0f,0f,0f,0f)};
         foreach (var output in _rasterOutputs)
         {
@@ -1476,7 +1519,7 @@ public sealed unsafe partial class ForwardRenderer
         _vk.CmdBindVertexBuffers(_command,0,deformationMotion||mesh.Tangents is not null?3u:2u,buffers,offsets);_vk.CmdBindIndexBuffer(_command,indices.Handle,0,IndexType.Uint32);_vk.CmdDrawIndexed(_command,mesh.IndexCount,(uint)count,0,0,0);
         CountGpuWorkDraw();
     }
-    private void Apply(GraphBarrier barrier,ShadowTarget shadow)
+    private void Apply(GraphBarrier barrier,ShadowTarget shadow,bool repeatedSample=false)
     {
         if(barrier.ResourceId=="fxaa-packed")
         {
@@ -1494,6 +1537,14 @@ public sealed unsafe partial class ForwardRenderer
         {dst|=PipelineStageFlags.EarlyFragmentTestsBit|PipelineStageFlags.LateFragmentTestsBit;dstAccess|=AccessFlags.DepthStencilAttachmentReadBit;}
         if (UsesForwardPostShadows && barrier.ResourceId == LocalShadowResource && barrier.NextAccess == "sampled-read")
             dst |= PipelineStageFlags.ComputeShaderBit;
+        if (repeatedSample)
+        {
+            if (barrier.PreviousAccess == "undefined" && barrier.NextAccess == "transfer-write")
+                src = barrier.ResourceId == "transmission-depth-copy"
+                    ? PipelineStageFlags.EarlyFragmentTestsBit | PipelineStageFlags.LateFragmentTestsBit : SampleReader;
+            Transition(image,Layout(barrier.OldLayout),Layout(barrier.NewLayout),src,dst,srcAccess,dstAccess);
+            return;
+        }
         Transition(image,Layout(barrier.OldLayout),Layout(barrier.NewLayout),src,dst,srcAccess,dstAccess);NoteBarrier(barrier,image.Handle.Handle,0,(uint)src,(uint)dst,(uint)srcAccess,(uint)dstAccess,"vkCmdPipelineBarrier-image");
     }
     private ForwardAssetNativeBinding[] NativeBindings(ForwardScene scene)

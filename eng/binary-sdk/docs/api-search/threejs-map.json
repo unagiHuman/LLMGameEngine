@@ -3469,6 +3469,79 @@
       "refs": ["T:Engine.Three.GUI"],
       "searchTerms": ["GUI", "gui.add", "addColor", "addFolder", "onChange", "listen", "gui export"],
       "noEquivalent": false
+    },
+    {
+      "category": "Three.js-style authoring",
+      "name": "GTAOPass",
+      "engine": "Engine.Three.Addons.GTAOPass",
+      "difference": "RenderPass の後で接地の陰影を計算し、Poisson フィルターでノイズを減らす。samples は Create で決め、blendIntensity や出力は毎フレーム更新できる。",
+      "example": "using Engine.Three;\nusing Engine.Three.Addons;\nvar renderer = new THREE.WebGLRenderer();\nvar scene = new THREE.Scene();\nvar camera = new THREE.PerspectiveCamera();\nvar composer = new EffectComposer(renderer);\ncomposer.addPass(new RenderPass(scene, camera));\nvar ao = new GTAOPass(scene, camera, 1920, 1080, aoParameters: new() { samples = 16 });\nao.updatePdMaterial(new() { radius = 6 });\ncomposer.addPass(ao);\ncomposer.addPass(new OutputPass());",
+      "refs": ["T:Engine.Three.Addons.GTAOPass"],
+      "searchTerms": ["GTAO","ambient occlusion","接地影","updateGtaoMaterial","updatePdMaterial","blendIntensity","THREE_GTAO_SAMPLES","THREE_GTAO_GBUFFER"],
+      "noEquivalent": false,
+      "examplePath": "docs/threejs-reference.md#effectcomposer"
+    },
+    {
+      "category": "Three.js-style authoring",
+      "name": "SSRPass",
+      "engine": "Engine.Three.Addons.SSRPass",
+      "difference": "カメラに映る物を画面上で追跡して反射する。selects に反射面を指定し、null で全体を対象にする。bouncing で前の合成結果を読む。",
+      "example": "using Engine.Three;\nusing Engine.Three.Addons;\nvar renderer = new THREE.WebGLRenderer();\nvar scene = new THREE.Scene();\nvar camera = new THREE.PerspectiveCamera();\nvar composer = new EffectComposer(renderer);\ncomposer.addPass(new RenderPass(scene, camera));\nvar ssr = new SSRPass(new() { renderer = renderer, scene = scene, camera = camera, selects = null });\nssr.opacity = .7;\ncomposer.addPass(ssr);\ncomposer.addPass(new OutputPass());",
+      "refs": ["T:Engine.Three.Addons.SSRPass"],
+      "searchTerms": ["SSR","screen space reflection","画面空間反射","selects","bouncing","infiniteThick","distanceAttenuation","fresnel"],
+      "noEquivalent": false,
+      "examplePath": "docs/threejs-reference.md#effectcomposer"
+    },
+    {
+      "category": "Three.js-style authoring",
+      "name": "ReflectorForSSRPass",
+      "engine": "Engine.Three.Addons.ReflectorForSSRPass",
+      "difference": "平面鏡を床として scene に追加し、SSRPass の groundReflector に指定する。useDepthTexture で高さに応じた減衰を使える。",
+      "example": "using Engine.Three;\nusing Engine.Three.Addons;\nvar renderer = new THREE.WebGLRenderer();\nvar scene = new THREE.Scene();\nvar camera = new THREE.PerspectiveCamera();\nvar composer = new EffectComposer(renderer);\ncomposer.addPass(new RenderPass(scene, camera));\nvar ground = new ReflectorForSSRPass(new THREE.PlaneGeometry(8, 8), new() { useDepthTexture = true, resolution = new(1920, 1080) });\nground.rotation.x = -System.Math.PI / 2;\nground.visible = false;\nscene.add(ground);\ncomposer.addPass(new SSRPass(new() { renderer = renderer, scene = scene, camera = camera, groundReflector = ground }));\ncomposer.addPass(new OutputPass());",
+      "refs": ["T:Engine.Three.Addons.ReflectorForSSRPass"],
+      "searchTerms": ["groundReflector","useDepthTexture","THREE_SSR_GROUND_REFLECTOR_UNSUPPORTED"],
+      "noEquivalent": false,
+      "examplePath": "docs/threejs-reference.md#effectcomposer"
+    },
+    {
+      "category": "Three.js-style authoring",
+      "name": "SSAARenderPass",
+      "engine": "Engine.Three.Addons.SSAARenderPass",
+      "difference": "先頭の描画パスに置く。sampleLevel は 0〜5。unbiased を false にすると等しい重みで合成する。",
+      "example": "using Engine.Three;\nusing Engine.Three.Addons;\nvar scene = new THREE.Scene();\nvar camera = new THREE.PerspectiveCamera();\nvar composer = new EffectComposer(new THREE.WebGLRenderer());\ncomposer.addPass(new SSAARenderPass(scene, camera) { sampleLevel = 2 });\ncomposer.addPass(new OutputPass());",
+      "refs": ["T:Engine.Three.Addons.SSAARenderPass"],
+      "searchTerms": ["SSAA", "unbiased", "sampleLevel", "THREE_SAMPLE_CAMERA"],
+      "noEquivalent": false
+    },
+    {
+      "category": "Three.js-style authoring",
+      "name": "TAARenderPass",
+      "engine": "Engine.Three.Addons.TAARenderPass",
+      "difference": "静止中に accumulate を有効にして 32 標本を蓄積する。視点や場面を変更したら accumulateIndex = -1 で再開する。",
+      "example": "using Engine.Three;\nusing Engine.Three.Addons;\nvar scene = new THREE.Scene();\nvar camera = new THREE.PerspectiveCamera();\nvar composer = new EffectComposer(new THREE.WebGLRenderer());\nvar taa = new TAARenderPass(scene, camera) { sampleLevel = 2, accumulate = true };\ncomposer.addPass(taa);\ncomposer.addPass(new OutputPass());\ntaa.accumulateIndex = -1;",
+      "refs": ["T:Engine.Three.Addons.TAARenderPass"],
+      "searchTerms": ["TAA", "accumulate", "accumulateIndex", "THREE_TAA_INDEX"],
+      "noEquivalent": false
+    },
+    {
+      "category": "Three.js-style authoring",
+      "name": "CSM",
+      "engine": "Engine.Three.Addons.CSM",
+      "difference": "段ごとに平行光を作る。Create で受影する材質を登録し、投影変更後に updateFrustums、描画前に update を呼ぶ。",
+      "example": "using Engine.Three;\nusing Engine.Three.Addons;\nvar scene = new THREE.Scene();\nvar camera = new THREE.PerspectiveCamera();\nvar csm = new CSM(new() { camera = camera, parent = scene, cascades = 4, maxFar = 80 });\ncsm.setupMaterial(new THREE.MeshStandardMaterial());\ncsm.update();",
+      "refs": ["T:Engine.Three.Addons.CSM"],
+      "searchTerms": ["CSMParameters", "cascaded shadow maps", "shadow cascades", "setupMaterial", "updateFrustums", "customSplitsCallback", "THREE_CSM_CASCADES"],
+      "noEquivalent": false
+    },
+    {
+      "category": "Three.js-style authoring",
+      "name": "CSMHelper",
+      "engine": "Engine.Three.Addons.CSMHelper",
+      "difference": "視錐台と段の境界、各光源の影の範囲を表示する。csm.update() の後に helper.update() を呼ぶ。",
+      "example": "using Engine.Three;\nusing Engine.Three.Addons;\nvar scene = new THREE.Scene();\nvar csm = new CSM(new() { camera = new THREE.PerspectiveCamera(), parent = scene });\nvar helper = new CSMHelper(csm) { displayPlanes = false };\nscene.add(helper);\ncsm.update();\nhelper.update();",
+      "refs": ["T:Engine.Three.Addons.CSMHelper"],
+      "searchTerms": ["displayFrustum", "displayPlanes", "displayShadowBounds", "updateVisibility"],
+      "noEquivalent": false
     }
   ]
 }

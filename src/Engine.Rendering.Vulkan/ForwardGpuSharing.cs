@@ -17,7 +17,7 @@ public sealed unsafe partial class ForwardRenderer
     private long _sharedExportOpened,_sharedExportClosed,_sharedProcessOpened,_sharedProcessClosed,_sharedRemoteDuplicated,_sharedRemoteAdopted,_sharedRemoteRevoked;
     private readonly List<SharedProducerSlot> _sharedSlots=[];
     private sealed class SharedProducerSlot
-    {internal Image Image;internal ImageView DisplayView;internal DeviceMemory Memory;internal ulong Allocation;internal VkSemaphore Ready,Released;internal bool Initialized,Outstanding,ReleaseAcknowledged;internal long Sequence;internal SharedGpuSlotDescriptor? Descriptor;}
+    {internal Image Image;internal ImageView DisplayView;internal NativeImage? Attachment;internal Framebuffer Frame;internal DeviceMemory Memory;internal ulong Allocation;internal VkSemaphore Ready,Released;internal bool Initialized,Outstanding,ReleaseAcknowledged;internal long Sequence;internal SharedGpuSlotDescriptor? Descriptor;}
     // Reservation has no slot mutation. The one returned frame is allocated before any submission,
     // and the value ticket stays on the owner thread through Record -> Submit/Wait -> Commit.
     private readonly record struct SharedGpuPublication(SharedGpuConnection Connection,SharedProducerSlot Slot,int Index,
@@ -56,36 +56,48 @@ public sealed unsafe partial class ForwardRenderer
             catch (RenderContractException ex) when (ex.Message.Contains("GPU_SHARED_IMAGE_EXTENT", StringComparison.Ordinal))
             { storage = false; }
         }
+        var plan = localPresentation && _windowPresentPath != WindowPresentPath.DxgiFlip && !_legacySharedCopy
+            ? SelectPresentation(width, height) : null;
+        if (plan is not null)
+        {
+            try { SharedGpuNative.ValidateCapabilities(_vk, _physical, width, height, true, storage, attachment: true); }
+            catch (NotSupportedException) { plan = null; }
+            catch (RenderContractException ex) when (ex.Message.Contains("GPU_SHARED_IMAGE_EXTENT", StringComparison.Ordinal))
+            { plan = null; }
+        }
         // J7: a same-device window presenter reads plain slots of this device; nothing is exported.
         _sharedPlainSlots = localPresentation && _windowPresentPath == WindowPresentPath.RendererDevice;
-        if (_sharedPlainSlots) return ConfigurePlainSlots(width, height, storage);
+        if (_sharedPlainSlots) return ConfigurePlainSlots(width, height, storage, plan);
         if (localPresentation && _windowPresentPath == WindowPresentPath.DxgiFlip)
             return ConfigureDxgiSlots(dxgi ?? throw new RenderContractException("GPU_PRESENT_DXGI_REQUIRED"), width, height);
         _sharedConsumerProcess=SharedGpuNative.OpenProcess(0x40,false,consumerProcessId);if(_sharedConsumerProcess==0)throw new System.ComponentModel.Win32Exception(System.Runtime.InteropServices.Marshal.GetLastWin32Error(),"GPU_SHARED_OPEN_CONSUMER");_sharedProcessOpened++;
         var uuids=SharedGpuNative.Uuids(_vk,_physical);try
         {
+            if (plan is not null) CreatePresentation(plan);
             for(int index=0;index<3;index++)
             {
-                var slot=new SharedProducerSlot();_sharedSlots.Add(slot);var external=new ExternalMemoryImageCreateInfo{SType=StructureType.ExternalMemoryImageCreateInfo,HandleTypes=ExternalMemoryHandleTypeFlags.OpaqueWin32Bit};var imageCreate=SharedGpuNative.ImageInfo(width,height,&external,storage);Check(_vk.CreateImage(_device,in imageCreate,null,out slot.Image),"SharedCreateImage");Created();_vk.GetImageMemoryRequirements(_device,slot.Image,out var requirements);uint memoryType=MemoryType(requirements.MemoryTypeBits,MemoryPropertyFlags.DeviceLocalBit);
+                var slot=new SharedProducerSlot();_sharedSlots.Add(slot);var external=new ExternalMemoryImageCreateInfo{SType=StructureType.ExternalMemoryImageCreateInfo,HandleTypes=ExternalMemoryHandleTypeFlags.OpaqueWin32Bit};var imageCreate=SharedGpuNative.ImageInfo(width,height,&external,storage,plan is not null);Check(_vk.CreateImage(_device,in imageCreate,null,out slot.Image),"SharedCreateImage");Created();_vk.GetImageMemoryRequirements(_device,slot.Image,out var requirements);uint memoryType=MemoryType(requirements.MemoryTypeBits,MemoryPropertyFlags.DeviceLocalBit);
                 var dedicated=new MemoryDedicatedAllocateInfo{SType=StructureType.MemoryDedicatedAllocateInfo,Image=slot.Image};var export=new ExportMemoryAllocateInfo{SType=StructureType.ExportMemoryAllocateInfo,PNext=&dedicated,HandleTypes=ExternalMemoryHandleTypeFlags.OpaqueWin32Bit};var allocation=new MemoryAllocateInfo{SType=StructureType.MemoryAllocateInfo,PNext=&export,AllocationSize=requirements.Size,MemoryTypeIndex=memoryType};Check(AllocateBudgetMemory(_device,in allocation,null,out slot.Memory,kind:RenderMemoryKind.FrameCopies,payload:(ulong)width*height*4),"SharedAllocateMemory");Created();slot.Allocation=requirements.Size;AddAllocation(requirements.Size);Check(_vk.BindImageMemory(_device,slot.Image,slot.Memory,0),"SharedBindImage");
-                if (storage) CreateDisplayView(slot, index);
+                if (storage || plan is not null) CreateDisplayView(slot, index, storage);
+                AttachPresentation(slot, width, height);
                 var semaphoreExport=new ExportSemaphoreCreateInfo{SType=StructureType.ExportSemaphoreCreateInfo,HandleTypes=ExternalSemaphoreHandleTypeFlags.OpaqueWin32Bit};var semaphoreCreate=new SemaphoreCreateInfo{SType=StructureType.SemaphoreCreateInfo,PNext=&semaphoreExport};Check(_vk.CreateSemaphore(_device,in semaphoreCreate,null,out slot.Ready),"SharedReady");Created();Check(_vk.CreateSemaphore(_device,in semaphoreCreate,null,out slot.Released),"SharedReleased");Created();
                 long memory=0,ready=0,released=0;try{memory=ExportDuplicate(SharedGpuNative.ExportMemory(_vk,_device,slot.Memory));ready=ExportDuplicate(SharedGpuNative.ExportSemaphore(_vk,_device,slot.Ready));released=ExportDuplicate(SharedGpuNative.ExportSemaphore(_vk,_device,slot.Released));}catch{RevokeSharedRemote(memory);RevokeSharedRemote(ready);RevokeSharedRemote(released);throw;}
                 slot.Descriptor=new(index,memory,ready,released,requirements.Size,memoryType);
             }
-            _sharedSequence=0;_sharedCursor=0;_sharedImported=false;return _sharedConnection=new(Guid.NewGuid(),Environment.ProcessId,consumerProcessId,uuids.Device,uuids.Driver,width,height,_sharedSlots.Select(s=>s.Descriptor!).ToArray()) { StorageOutput = storage };
+            _sharedSequence=0;_sharedCursor=0;_sharedImported=false;return _sharedConnection=new(Guid.NewGuid(),Environment.ProcessId,consumerProcessId,uuids.Device,uuids.Driver,width,height,_sharedSlots.Select(s=>s.Descriptor!).ToArray()) { StorageOutput = storage, AttachmentOutput = plan is not null };
         }
         catch{DestroyGpuSharing();throw;}
     }
-    private SharedGpuConnection ConfigurePlainSlots(uint width, uint height, bool storage)
+    private SharedGpuConnection ConfigurePlainSlots(uint width, uint height, bool storage, ImagePresentation? plan = null)
     {
         var uuids = SharedGpuNative.Uuids(_vk, _physical);
         try
         {
+            if (plan is not null) CreatePresentation(plan);
             for (int index = 0; index < 3; index++)
             {
                 var slot = new SharedProducerSlot(); _sharedSlots.Add(slot);
-                var imageCreate = SharedGpuNative.ImageInfo(width, height, null, storage);
+                var imageCreate = SharedGpuNative.ImageInfo(width, height, null, storage, plan is not null);
                 Check(_vk.CreateImage(_device, in imageCreate, null, out slot.Image), "SharedCreateImage"); Created();
                 _vk.GetImageMemoryRequirements(_device, slot.Image, out var requirements);
                 uint memoryType = MemoryType(requirements.MemoryTypeBits, MemoryPropertyFlags.DeviceLocalBit);
@@ -94,7 +106,8 @@ public sealed unsafe partial class ForwardRenderer
                 Check(AllocateBudgetMemory(_device, in allocation, null, out slot.Memory, kind: RenderMemoryKind.FrameCopies, payload: (ulong)width * height * 4), "SharedAllocateMemory"); Created();
                 slot.Allocation = requirements.Size; AddAllocation(requirements.Size);
                 Check(_vk.BindImageMemory(_device, slot.Image, slot.Memory, 0), "SharedBindImage");
-                if (storage) CreateDisplayView(slot, index);
+                if (storage || plan is not null) CreateDisplayView(slot, index, storage);
+                AttachPresentation(slot, width, height);
                 var semaphoreCreate = new SemaphoreCreateInfo { SType = StructureType.SemaphoreCreateInfo };
                 Check(_vk.CreateSemaphore(_device, in semaphoreCreate, null, out slot.Ready), "SharedReady"); Created();
                 Check(_vk.CreateSemaphore(_device, in semaphoreCreate, null, out slot.Released), "SharedReleased"); Created();
@@ -102,7 +115,7 @@ public sealed unsafe partial class ForwardRenderer
             }
             _sharedSequence = 0; _sharedCursor = 0; _sharedImported = false;
             return _sharedConnection = new(Guid.NewGuid(), Environment.ProcessId, Environment.ProcessId, uuids.Device, uuids.Driver, width, height,
-                _sharedSlots.Select(s => s.Descriptor!).ToArray()) { StorageOutput = storage };
+                _sharedSlots.Select(s => s.Descriptor!).ToArray()) { StorageOutput = storage, AttachmentOutput = plan is not null };
         }
         catch { DestroyGpuSharing(); throw; }
     }
@@ -289,6 +302,7 @@ public sealed unsafe partial class ForwardRenderer
     public void DisconnectGpuSharing(){Own();Check(_vk.DeviceWaitIdle(_device),"SharedDisconnectIdle");DestroyGpuSharing();}
     private void DestroyGpuSharing()
     {
+        DestroyPresentation();
         foreach(var slot in _sharedSlots)
         {
             if(!_sharedImported&&slot.Descriptor is not null&&!_sharedPlainSlots&&!_sharedDxgiSlots){RevokeSharedRemote(slot.Descriptor.MemoryHandle);RevokeSharedRemote(slot.Descriptor.ReadyHandle);RevokeSharedRemote(slot.Descriptor.ReleasedHandle);}

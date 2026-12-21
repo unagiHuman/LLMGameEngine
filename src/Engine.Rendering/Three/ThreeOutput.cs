@@ -165,6 +165,44 @@ public static partial class THREE
         return graph.Build(DirectEntry, GlslOutputs.Color(graph, scene, ColorOutputEncoding.DisplaySrgb));
     }
 
+    internal static ShaderProgram ComposerProgram(ThreeDisplay settings, WebGLRenderTarget? target, bool sampleImage)
+    {
+        var graph = ThreeGlslMath.Graph();
+        var glsl = GlslInputs.Post(graph);
+        if (target is not null)
+            glsl.BindResource("composerTarget", graph.StorageBuffer("composerTarget", TextureMipFilter.None, target.type == THREE.HalfFloatType));
+        const string copy = """
+            uniform sampler2D iChannel0;
+            void mainImage(out vec4 color, in vec2 xy) {
+                color = texture(iChannel0, vUv);
+            }
+            """;
+        if (sampleImage) glsl.BindResource("sampleResult", graph.ThreeSampleResult());
+        var input = glsl.CompilePost(sampleImage ? copy.Replace("iChannel0", "sampleResult", StringComparison.Ordinal) :
+            target is null ? copy : copy.Replace("iChannel0", "composerTarget", StringComparison.Ordinal));
+        var enabled = graph.Uniform<ShaderFloat>(THREE.WebGLRenderer.ComposerOutputUniform);
+        var display = settings.FinishScreen(graph, input);
+        var output = graph.Select(graph.Less(graph.Constant(.5f), enabled), display, input);
+        graph.NoteGlslOutput(output);
+        return graph.Build("threeComposerOutput", GlslOutputs.Color(graph, output, ColorOutputEncoding.DisplaySrgb));
+    }
+
+    internal static ShaderProgram BasicScreenProgram()
+    {
+        // Without a final quad, match the WebGLRenderer defaults: NoToneMapping and SRGBColorSpace output.
+        var graph = new ShaderGraphBuilder();
+        var rgba = GlslInputs.Post(graph).CompilePost("""
+            uniform sampler2D iChannel0;
+            void mainImage(out vec4 color, in vec2 xy) {
+                vec4 linear = texture(iChannel0, vUv);
+                vec3 c = max(linear.rgb, vec3(0.0));
+                vec3 srgb = mix(pow(c, vec3(0.41666)) * 1.055 - vec3(0.055), c * 12.92, step(c, vec3(0.0031308)));
+                color = vec4(srgb, linear.a);
+            }
+            """);
+        return graph.Build("threeBasicPost", GlslOutputs.Color(graph, rgba, ColorOutputEncoding.DisplaySrgb));
+    }
+
     internal readonly record struct ThreeDisplay(ToneMapOperator Tone, float Exposure, bool Srgb)
     {
         internal bool BlendOnScreen { get; init; }

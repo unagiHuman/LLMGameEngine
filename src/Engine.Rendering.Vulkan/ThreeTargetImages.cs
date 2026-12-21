@@ -19,6 +19,71 @@ public sealed unsafe partial class ForwardRenderer
     // WebGL render target keeps its last content.
     private readonly HashSet<NativeImage> _currentTargetImages = new(ReferenceEqualityComparer.Instance);
 
+    // Render into level zero of the sampler's own mip chain. The full image
+    // owns both views. The ordinary Forward graph sees only its level-zero
+    // attachment, so its transitions never discard the other levels.
+    private NativeImage? _resolvedPyramid;
+
+    private static bool NeedsMipChain(ColorPipelinePlan plan)
+    {
+        foreach (var pass in plan.Passes)
+        {
+            if (pass.Shader is not { } shader) continue;
+            foreach (var resource in shader.Program.ResourceData)
+                if (resource.ThreeSampler is { IsTarget: true } sampler &&
+                    sampler.Sampler.MipFilter != TextureMipFilter.None &&
+                    pass.Samples[resource.Name].Resource == "extracted") return true;
+        }
+        return false;
+    }
+
+    private NativeImage? CreateResolvedPyramid(uint width, uint height)
+    {
+        if (!_gpuPresentation || !_allowImagePresentation || IsDeferred || _frameRecorder is not null ||
+            _pipelinePaths?.ColorPipeline is not { } plan || _threeDirectMode is not null && _threeDirectBlocker is null ||
+            !NeedsMipChain(plan)) return null;
+        var format = HdrAttachmentFormat;
+        const ImageUsageFlags usage = HdrAttachmentUsage | ImageUsageFlags.TransferDstBit;
+        uint levels = 1u + (uint)System.Numerics.BitOperations.Log2(Math.Max(width, height));
+        if (levels == 1 || _vk.GetPhysicalDeviceImageFormatProperties(_physical, format, ImageType.Type2D,
+            ImageTiling.Optimal, usage, 0, out var limits) != Result.Success || limits.MaxMipLevels < levels ||
+            limits.MaxExtent.Width < width || limits.MaxExtent.Height < height) return null;
+
+        var image = _resolvedPyramid = Image(width, height, format, usage, ImageAspectFlags.ColorBit, levels);
+        var view = new ImageViewCreateInfo { SType = StructureType.ImageViewCreateInfo, Image = image.Handle,
+            ViewType = ImageViewType.Type2D, Format = format, SubresourceRange = new(ImageAspectFlags.ColorBit, 0, 1, 0, 1) };
+        Check(_vk.CreateImageView(_device, in view, null, out var attachment), "CreateResolvedAttachment");
+        Created();
+        image.AttachmentView = attachment;
+        return new NativeImage { Handle = image.Handle, View = attachment, AttachmentView = attachment,
+            Width = width, Height = height, Format = format, Aspect = image.Aspect, Allocation = image.Allocation };
+    }
+
+    private void GenerateResolvedMips(NativeImage image, PipelineStageFlags readers)
+    {
+        const PipelineStageFlags transfer = PipelineStageFlags.TransferBit;
+        Transition(_color, ImageLayout.ShaderReadOnlyOptimal, ImageLayout.TransferSrcOptimal,
+            PipelineStageFlags.ColorAttachmentOutputBit | readers, transfer,
+            AccessFlags.ColorAttachmentWriteBit | AccessFlags.ShaderReadBit, AccessFlags.TransferReadBit);
+        var upper = new ImageMemoryBarrier
+        {
+            SType = StructureType.ImageMemoryBarrier, Image = image.Handle,
+            SubresourceRange = new(ImageAspectFlags.ColorBit, 1, image.MipLevels - 1, 0, 1),
+            OldLayout = ImageLayout.Undefined, NewLayout = ImageLayout.TransferDstOptimal,
+            DstAccessMask = AccessFlags.TransferWriteBit,
+            SrcQueueFamilyIndex = Vk.QueueFamilyIgnored, DstQueueFamilyIndex = Vk.QueueFamilyIgnored
+        };
+        _vk.CmdPipelineBarrier(_command, readers, transfer, 0, 0, null, 0, null, 1, in upper);
+        RecordLinearMips(image, baseIsSource: true);
+        Transition(_color, ImageLayout.TransferSrcOptimal, ImageLayout.ShaderReadOnlyOptimal,
+            transfer, readers, AccessFlags.TransferReadBit, AccessFlags.ShaderReadBit);
+        upper.OldLayout = ImageLayout.TransferDstOptimal;
+        upper.NewLayout = ImageLayout.ShaderReadOnlyOptimal;
+        upper.SrcAccessMask = AccessFlags.TransferWriteBit;
+        upper.DstAccessMask = AccessFlags.ShaderReadBit;
+        _vk.CmdPipelineBarrier(_command, transfer, readers, 0, 0, null, 0, null, 1, in upper);
+    }
+
     private void EnsureTargetImage(string resource, ThreeImageSampler layout)
     {
         if (_threeDataImages.ContainsKey((resource, layout))) return;
@@ -36,6 +101,7 @@ public sealed unsafe partial class ForwardRenderer
             (definition is null && history is null) != (layout.Storage == ThreeImageStorage.ColorTarget) ||
             ((definition?.Format ?? history?.Format) == RenderBufferFormat.Rgba16Float) != (layout.Storage == ThreeImageStorage.TargetHalf))
             throw new RenderContractException("THREE_TARGET_FORMAT", resource);
+        if (BindSampleResult(plan, writer, resource, layout)) return;
         var binding = NewTargetImage(resource, layout, size, resolved, history is not null);
         _threeDataImages.Add((resource, layout), binding);
         if (ReferenceEquals(binding.Storage.Image, _color)) return;
@@ -82,7 +148,9 @@ public sealed unsafe partial class ForwardRenderer
                 ImageExtent = new(w, h, 1) };
             offset = checked(offset + (ulong)w * h * (uint)ThreeDataImageFormat(layout.Storage).Stride);
         }
-        var image = resolved && levels == 1 ? _color : Image(width, height, format, usage,
+        var image = resolved && levels == 1 ? _color :
+            resolved && _resolvedPyramid is { } chain && chain.MipLevels == levels ? chain :
+            Image(width, height, format, usage,
             ImageAspectFlags.ColorBit, levels, memoryKind: RenderMemoryKind.AuthorTargets);
         try
         {
@@ -92,7 +160,7 @@ public sealed unsafe partial class ForwardRenderer
         }
         catch
         {
-            if (!ReferenceEquals(image, _color)) Free(image);
+            if (image != _color && image != _resolvedPyramid) Free(image);
             throw;
         }
     }
@@ -101,7 +169,7 @@ public sealed unsafe partial class ForwardRenderer
     {
         _vk.DestroySampler(_device, binding.Sampler, null);
         Destroyed();
-        if (!ReferenceEquals(binding.Storage.Image, _color)) Free(binding.Storage.Image);
+        if (binding.Storage.Image != _color && binding.Storage.Image != _resolvedPyramid) Free(binding.Storage.Image);
     }
 
     private void RecordTargetImages(string writer)
@@ -129,6 +197,12 @@ public sealed unsafe partial class ForwardRenderer
             if (timing != null) BeginGpuWork(timing, statistics: false);
             const PipelineStageFlags readers = PipelineStageFlags.VertexShaderBit |
                 PipelineStageFlags.FragmentShaderBit | PipelineStageFlags.ComputeShaderBit;
+            if (image == _resolvedPyramid)
+            {
+                GenerateResolvedMips(image, readers);
+                rendered = image;
+                continue;
+            }
             // Overwrite the complete pyramid. Wait for previous readers even though
             // the old contents are discarded, including on a reused command slot.
             Transition(image, ImageLayout.Undefined, ImageLayout.TransferDstOptimal,

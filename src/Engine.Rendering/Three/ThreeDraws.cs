@@ -190,7 +190,8 @@ public static partial class THREE
 
         public void setClearColor(int color, double alpha = 1) => setClearColor(new Color(color), alpha);
 
-        private void AddDraw(Scene? scene, PerspectiveCamera? camera, ShaderMaterial? material, OrthographicCamera? orthographic = null)
+        private void AddDraw(Scene? scene, PerspectiveCamera? camera, ShaderMaterial? material, OrthographicCamera? orthographic = null,
+            Addons.IScreenEffect? effect = null)
         {
             if (scene is null && material is null)
                 throw new ArgumentNullException(nameof(material));
@@ -240,8 +241,10 @@ public static partial class THREE
             string id = frozen ? CookCall(slot).Id : Name("threePass", (uint)slot);
             var previous = commands.Count < layerDraws.Length ? layerDraws[commands.Count] : null;
             var hidden = scene is null ? null : HiddenMeshes(scene, (Object3D?)camera ?? orthographic, previous?.Hidden);
-            var overrides = scene?.overrideMaterial is { } overrideMaterial ? OverrideMaterials(scene, overrideMaterial, hidden,
+            var overrides = effect is not null ? EffectMaterials(effect, ref hidden, previous) :
+                scene?.overrideMaterial is { } overrideMaterial ? OverrideMaterials(scene, overrideMaterial, hidden,
                 frozen && commands.Count < previousCommands.Count ? previousCommands[commands.Count].Materials : null) : null;
+            if (effect is not null) color = new N.Vector4(.5f, .5f, .5f, 1);
             N.Matrix4x4 view = default, projection = default;
             ForwardCamera? renderCamera = null;
             var depthType = (activeTarget ?? composer?.Target)?.depthTexture?.type;
@@ -273,12 +276,13 @@ public static partial class THREE
                 draw = saved;
             }
             else if (!rotating && prior is { Hold: false, Resume: false, AttachmentGroup: null, FullscreenCopy: false,
-                    QuadSamplers: null, QuadValues: null, Materials: null, Clear: null } &&
+                    QuadSamplers: null, QuadValues: null, Clear: null } &&
                 prior.CookIndex == slot && prior.Id == id && prior.Target == activeTarget && prior.Scene == scene &&
                 prior.Camera == camera && prior.OrthographicCamera == orthographic && prior.Material == material &&
                 prior.ClearColor == color && prior.LoadsTarget == load && prior.Overlay == (overlay || split) &&
                 prior.ScreenRect == screenRect && prior.Layout == layout && ReferenceEquals(prior.Hidden, hidden) &&
-                clear is null && overrides is null && prior.View == view && prior.Projection == projection &&
+                clear is null && (overrides is null || effect is not null) && ReferenceEquals(prior.Materials, overrides) &&
+                prior.View == view && prior.Projection == projection &&
                 (source is null ? prior.RenderCamera is null : prior.RenderCamera is { } recorded &&
                     recorded.ThreeDepthType == depthType && recorded.ClearColor == color &&
                     recorded.Eye == source.World.Translation &&
@@ -380,7 +384,7 @@ public static partial class THREE
             if (end < draws.Length && lastScene != end - 1)
                 throw new RenderContractException("THREE_OVERLAY_POST",
                     "A clearDepth() overlay after fullscreen passes is not supported: the overlay draws inline with the main Forward pass. Remove the passes or draw the HUD as sprites in the main scene.");
-            if (draws[lastScene].OrthographicCamera is not null)
+            if (draws[lastScene].OrthographicCamera is { } ortho && composer?.SamplingPass?.camera != ortho)
                 throw new RenderContractException("THREE_ORTHOGRAPHIC_TARGET", "Follow the orthographic depth render with a PerspectiveCamera main draw.");
             if (frozen) CheckMrtPlan(draws);
             int main = lastScene;

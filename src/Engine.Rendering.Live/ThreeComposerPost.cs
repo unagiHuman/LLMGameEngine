@@ -9,35 +9,32 @@ public abstract partial class ThreePostModule<TScene> where TScene : THREE.IScen
 {
     private ShaderProgram ComposerOutput()
     {
-        var target = renderer.CookedComposer!.Target;
-        var graph = ThreeGlslMath.Graph();
-        var glsl = GlslInputs.Post(graph);
-        if (target is not null)
-            glsl.BindResource("composerTarget", graph.StorageBuffer("composerTarget", TextureMipFilter.None, target.type == THREE.HalfFloatType));
-        const string copy = """
-            uniform sampler2D iChannel0;
-            void mainImage(out vec4 color, in vec2 xy) {
-                color = texture(iChannel0, vUv);
-            }
-            """;
-        var input = glsl.CompilePost(target is null ? copy : copy.Replace("iChannel0", "composerTarget", StringComparison.Ordinal));
-        var enabled = graph.Uniform<ShaderFloat>(THREE.WebGLRenderer.ComposerOutputUniform);
-        var display = renderer.Display.FinishScreen(graph, input);
-        var output = graph.Select(graph.Less(graph.Constant(.5f), enabled), display, input);
-        graph.NoteGlslOutput(output);
-        return graph.Build("threeComposerOutput", GlslOutputs.Color(graph, output, ColorOutputEncoding.DisplaySrgb));
+        var composer = renderer.CookedComposer!;
+        var target = composer.Target is not null && composer.Registered.LastOrDefault(pass => pass is ShaderPass or IScreenEffect) is ShaderPass
+            ? composer.Target : null;
+        // Let OutputPass sample the blended image directly. Intermediate filters
+        // and explicit targets keep their own storage and scheduling contracts.
+        bool sampleImage = target is null && (composer.SamplingPass is not null &&
+            composer.Registered.All(p => p is SSAARenderPass or RenderPass or OutputPass) ||
+            composer.Registered.LastOrDefault(p => p is not OutputPass) is IScreenEffect);
+        return THREE.ComposerProgram(renderer.Display, target, sampleImage);
     }
 
     private SkeletonPostPass ConfigureComposer(EffectComposer composer, ColorPipelineBuilder colors,
         ShaderDevelopmentCooker cooker, Dictionary<string, RenderStorageBuffer> buffers)
     {
         var input = colors.SceneColor;
+        if (composer.SamplingPass is not null) input = CookSamples(colors, cooker);
         RenderStorageBuffer? intermediate = null;
-        for (int i = 1; i < composer.Registered.Count; i++)
+        for (int i = composer.At(0) is SSRPass ? 0 : 1; i < composer.Registered.Count; i++)
         {
             string id = EffectComposer.PassId(i);
             switch (composer.At(i))
             {
+                case IScreenEffect effect:
+                    input = CookScreenEffect(effect, colors, cooker, input, intermediate, composer.Target);
+                    intermediate = null;
+                    break;
                 case ShaderPass shader:
                     if (composer.TargetExtent is { } extent)
                         intermediate = CookComposerTarget(shader, colors, cooker, buffers, input, intermediate, id, extent, composer.Target!);
