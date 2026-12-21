@@ -65,3 +65,14 @@ CDN、three.js の examples、計測専用ページは含めていない。[前�
   - 全 request が 200、console の error は 0。
   - 既定の視点で、群れ、小魚の帯、岩、海底の光の模様が描かれた。
 - 別 origin の `itch-sab` が拒否された件：拒否の理由 `CorpNotSameOriginAfterDefaultedToSameOriginByCoep` は、子の文書に `Cross-Origin-Resource-Policy` が無いことによる。itch.io では、子の文書を配るのは itch.io 側なので、模擬の作りの問題と見る。この版は SharedArrayBuffer を使わないので、checkbox は入れなくてよい。実際の itch.io での動作は未確認。
+
+## 視点の操作が効かない件の修正（2026-12-21）
+
+- 利用者の報告：視点の切り替え（1〜5）と自由カメラ（0）が動かない。
+- 原因：itch.io ではゲームが別 origin の iframe に入るので、絵を一度クリックするまで key が届かない。それを知らせる表示も、key を使わない操作も無かった。直接開いた場合は key で切り替わることを確かめた。
+- 修正（`page.js`）：
+  - 画面の左下に視点のボタン（1 default〜5 school、0 free camera）を置いた。ボタンは index.js と同じ keydown を送るので、iframe に focus が無くても切り替わる。
+  - focus が無い間は「Click the picture to use the keys」と中央に出し、クリックで消える。
+- `export.mjs`：zip を作る `tar.exe` を `%SystemRoot%\System32\tar.exe` に固定した。Git Bash の GNU tar が先に見つかると ZIP を作れず失敗していた。
+- 確認（Claude desktop の browser pane）：別 port の親ページの iframe に入れて開いた。ボタン「2 hero」で主役の魚の視点に替わり、案内が消えた。「0 free camera」の後、S で後退、ドラッグで向きが変わった。
+- 作り直した zip は 26,172,185 byte。自動検査（check.mjs の 9 条件）は再実行していない。
