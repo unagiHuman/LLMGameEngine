@@ -32,7 +32,13 @@ public sealed unsafe partial class ForwardRenderer
     private long _historyFrames,_historyGeneration;
     private string _historyResetReason="created";
     private bool _historyValid;
-    private sealed class HistoryReceipt {public bool Valid;public long Frames,Generation;public string Reason="created";}
+    private sealed class HistoryReceipt
+    {
+        public bool Valid, SkipStore;
+        public long Frames, Generation;
+        public string Reason = "created";
+        public void Stored() { Valid = true; Frames++; }
+    }
     private readonly Dictionary<string,HistoryReceipt> _historyReceipts=new(StringComparer.Ordinal);
     private ColorHistoryInitializationObservation? _historyInitialization;
     private readonly bool _legacyHistoryInitialization=Environment.GetEnvironmentVariable("ENGINE_DEFERRED_LEGACY_HISTORY_INITIALIZATION")=="1";
@@ -209,12 +215,17 @@ public sealed unsafe partial class ForwardRenderer
     private void CommitColorHistories()
     {
         if(_colorHistories.Count==0)return;
+        bool stored = false;
         foreach(var h in _colorHistories.Values)
         {
+            var receipt = _historyReceipts[h.Id];
+            if (receipt.SkipStore) continue;
+            receipt.Stored();
+            stored = true;
             (_pipelineBuffers[h.Resource],_pipelineBuffers[h.NextResource])=(_pipelineBuffers[h.NextResource],_pipelineBuffers[h.Resource]);
             _completedHistoryBuffers[h.Id]=(_pipelineBuffers[h.Resource],_pipelineBuffers[h.NextResource]);
         }
-        _historyValid=true;_historyFrames++;foreach(var receipt in _historyReceipts.Values){receipt.Valid=true;receipt.Frames++;}
+        if (stored) { _historyValid = true; _historyFrames++; }
         ClearScheduledTemporal();
     }
     public bool HasColorHistory{get{Own();return _colorHistories.Count!=0;}}

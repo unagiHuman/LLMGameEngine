@@ -115,6 +115,7 @@ public sealed unsafe partial class ForwardRenderer
                 if(pass.Shader is not null)
                 {
                     CreateColorUniform(pass);
+                    RegisterSsrStages(pass);
                     // Native sampler metadata may share a canonical buffer. Accepted numeric
                     // values and replay preparation remain independent for every authored pass.
                     var uniformState=new RenderUniformPreparationState(pass.Shader.Program,
@@ -914,6 +915,7 @@ public sealed unsafe partial class ForwardRenderer
         InstancePackingSnapshot? viewRows = shareViewRows ? WriteInstances(input.Scene, instances, shareWithViews: true,
             selection: instanceSelection, attributeLayouts: attributeLayouts) : null;
         if (shareViewRows) ProfileScenePhase(ref sceneProfile, "main-instance-upload");
+        foreach (var stages in _ssrStages) stages.Prepare(_colorUniformValues[stages.Composite]["modeInfo"]);
         PrepareRenderViews(viewInput, shadow, shadowSize, displacementBounds, sharedPreparation?.Views, viewRows,
             ownedRows, preparedFrame?.IsPresentation == true);
         sceneProfile = BeginSceneProfile();
@@ -1011,13 +1013,24 @@ public sealed unsafe partial class ForwardRenderer
         for(int i=0;i<graph.Passes.Length;i++)
         {
             var pass=graph.Passes[i];if(deferredFrame is not null&&IsSourcePrepass(pass.Id)||gpuOnly&&pass.Id is "readback-pass" or "host-pass")continue;long recordStart=Stopwatch.GetTimestamp();if(recordPostQueries&&postQueries.Handle!=0)_vk.CmdWriteTimestamp(_command,PipelineStageFlags.TopOfPipeBit,postQueries,(uint)i*2);
-            int passWork = BeginGpuWork(pass.Id, pass.Id is not ("forward-pass" or "shadow-pass") &&
+            // A skipped first reader may still own the depth transition or the
+            // producer's visibility barrier. Keep graph edges and fixed query slots.
+            bool omitted = _ssrStages.Count != 0 && OmitSsrStage(pass.Id);
+            int passWork = omitted ? -1 : BeginGpuWork(pass.Id, pass.Id is not ("forward-pass" or "shadow-pass") &&
                 !(pass.Id == "ui-pack-pass" && earlyOutput));
             long barrierStart = commandSetup == 0 ? 0 : Stopwatch.GetTimestamp();
             foreach (var barrier in recordingPlan?[i].Barriers ?? graph.Barriers)
                 if ((recordingPlan is not null || barrier.BeforePass == pass.Id) && (!directSharedOutput || barrier.ResourceId != "output") &&
                     (!directDisplay || barrier.ResourceId != "packed"))
                     ApplyPipelineBarrier(barrier, shadow, earlyOutput ? sharedSlot!.SharedOutputUi : null);
+            if (omitted)
+            {
+                if (recordPostQueries && postQueries.Handle != 0)
+                    _vk.CmdWriteTimestamp(_command, PipelineStageFlags.BottomOfPipeBit, postQueries, (uint)i * 2 + 1);
+                cpu[i] = Stopwatch.GetElapsedTime(recordStart).TotalMilliseconds;
+                if (barrierStart != 0) barrierTicks += Stopwatch.GetTimestamp() - barrierStart;
+                continue;
+            }
             RecordTransientReuseBarrier(pass.Id);
             RecordComputeReuseBarrier(pass.Id);
             if (barrierStart != 0) barrierTicks += Stopwatch.GetTimestamp() - barrierStart;

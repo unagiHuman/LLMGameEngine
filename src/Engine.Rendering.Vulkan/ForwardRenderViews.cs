@@ -546,7 +546,7 @@ public sealed unsafe partial class ForwardRenderer
             var target = next[i];
             if (target.Resolve.HasColor && input.Scene.EnvironmentBackground is not null)
                 PrepareMultisampleViewBackground(target);
-            target.Hold = views.Views[i].Hold;
+            target.Hold = views.Views[i].Hold || HoldSsrNormals(views, target.Key.Id);
             target.Clear = views.Views[i].Clear;
             if (target.Hold)
             {

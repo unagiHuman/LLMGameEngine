@@ -270,10 +270,12 @@ internal static partial class Program
         builder.AddCamera("view", renderer.Setup(builder));
         var binding = SceneBuilderBinding(new string('0', 64));
         float gain = -1, opacity = -1;
+        SSRPass.Work work = default;
         Action<string?, string, T.ThreeUniformValue> submit = (_, name, v) =>
         {
             if (name == "aoOutput") gain = v.Value.Y;
             if (name == "ray") opacity = v.Value.X;
+            if (name == "modeInfo") work = SSRPass.Work.From(v.Value.X, v.Value.Y, v.Value.Z, v.Value.W);
         };
         long Frame(int i)
         {
@@ -294,6 +296,38 @@ internal static partial class Program
         Check("three-effects-uniforms" + suffix, gain == .64f && opacity == .32f && renderer.threeReplans == replans &&
             renderer.rejectedFrames == 0, renderer.frameRejection ?? "GTAO and SSR update the existing composer.");
         Check("three-effects-steady" + suffix, total == 0, $"64 updates including composer.render, scene views and post uniforms: {total} B.");
+        T.Object3D[] selection = [mesh];
+        T.Object3D[] empty = [];
+        long edits = renderer.topologyEdits;
+        long switchedBytes = 0;
+        bool correct = true;
+        for (int i = 0; i < 64; i++)
+        {
+            selection[0] = (i & 8) == 0 ? mesh : camera;
+            ssr.selects = (i & 7) switch { 2 or 3 => empty, 4 => null, _ => selection };
+            ssr.output = (i & 7) switch
+            {
+                1 or 3 => SSRPass.OUTPUT.SSR, 5 => SSRPass.OUTPUT.Beauty,
+                6 => SSRPass.OUTPUT.Normal, 7 => SSRPass.OUTPUT.Metalness, _ => SSRPass.OUTPUT.Default
+            };
+            ssr.blur = (i & 1) == 0;
+            ssr.bouncing = (i & 3) != 2;
+            switchedBytes += Frame(i);
+            bool reflects = ssr.selects is null || ssr.selects == selection && selection[0] == mesh;
+            correct &= ssr.Normals[mesh].uniforms["normalScale"].rawValue is double scale &&
+                scale == (reflects ? .5 : .25);
+            correct &= work == ((i & 7) switch
+            {
+                0 or 4 => new SSRPass.Work(true, true, true, true),
+                1 => new SSRPass.Work(true, false, true, true),
+                3 => new SSRPass.Work(false, false, true, false),
+                6 or 7 => new SSRPass.Work(false, false, false, true),
+                _ => default
+            });
+        }
+        Check("three-ssr-switch" + suffix, correct && switchedBytes == 0 && renderer.threeReplans == replans &&
+            renderer.topologyEdits == edits && renderer.rejectedFrames == 0,
+            $"64 blur/bounce/output/selects changes: {switchedBytes} B, {renderer.threeReplans - replans} replans, {renderer.topologyEdits - edits} edits, {renderer.rejectedFrames} rejected.");
         if (ground) return;
         ao.setSize(640, 360);
         ssr.setSize(640, 360);

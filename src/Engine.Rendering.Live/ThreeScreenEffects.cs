@@ -27,11 +27,13 @@ public abstract partial class ThreePostModule<TScene> where TScene : THREE.IScen
         internal readonly ScreenEffectState State;
         internal readonly ColorSampleBinding Incoming;
         private readonly ShaderDevelopmentCooker cooker;
+        private readonly bool effectIsSsr;
         private readonly Dictionary<string, Dictionary<string, float[]>> values = new();
 
         internal EffectStages(ColorPipelineBuilder colors, ShaderDevelopmentCooker cooker, IScreenEffect effect, ColorSampleBinding incoming)
         {
             Incoming = incoming;
+            effectIsSsr = effect is SSRPass;
             (Colors, this.cooker, State) = (colors, cooker, effect.State);
             effect.Submit(true, (pass, name, value) =>
             {
@@ -67,7 +69,8 @@ public abstract partial class ThreePostModule<TScene> where TScene : THREE.IScen
                 header.Append("uniform sampler2D ").Append(name).AppendLine(";");
             }
             var pixel = compiler.CompilePost(header.Append(fragment).ToString(), id + ".frag");
-            var program = graph.Build("threeScreenEffect", GlslOutputs.Color(graph, pixel));
+            var entry = effectIsSsr && id == State.Id ? SSRPass.CompositeProgram : "threeScreenEffect";
+            var program = graph.Build(entry, GlslOutputs.Color(graph, pixel));
             return Colors.Shader(id, input, cooker.Cook(program, RenderShaderKind.Color).Package, uniforms, samples: bindings);
         }
     }

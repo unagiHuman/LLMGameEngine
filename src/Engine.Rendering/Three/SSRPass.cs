@@ -17,6 +17,20 @@ public sealed class SSRPassParameters
 
 public sealed class SSRPass : Pass, IScreenEffect
 {
+    internal const string CompositeProgram = "threeSsrComposite";
+
+    // Decode the same modeInfo that the cooked composite sees, including after plan restore.
+    internal readonly record struct Work(bool Trace, bool Blur, bool Bounce, bool Normals)
+    {
+        internal static Work From(float output, float blur, float bounce, float selection)
+        {
+            bool reflection = output is OUTPUT.Default or OUTPUT.SSR;
+            bool trace = reflection && selection >= 0;
+            return new(trace, trace && blur > 0, reflection && bounce > 0,
+                trace || output == OUTPUT.Normal || output == OUTPUT.Metalness && selection > 0);
+        }
+    }
+
     public static class OUTPUT
     {
         public const int Default = 0, SSR = 1, Beauty = 3, Depth = 4, Normal = 5, Metalness = 7;
@@ -32,7 +46,8 @@ public sealed class SSRPass : Pass, IScreenEffect
         selects = parameters.selects;
         // The r174 constructor initially binds the beauty texture even when writing the bounce target.
         bounce = parameters.bouncing;
-        NonReflecting = new THREE.UnselectedNormal(state.Normal);
+        NonReflecting = new THREE.ReflectionNormal(state.Normal, register: true);
+        NonReflecting.Select(false);
         setSize(parameters.width, parameters.height);
     }
 
@@ -73,7 +88,8 @@ public sealed class SSRPass : Pass, IScreenEffect
 
     private readonly ScreenEffectState state = new();
     ScreenEffectState IScreenEffect.State => state;
-    internal readonly THREE.ShaderMaterial NonReflecting;
+    internal readonly THREE.ReflectionNormal NonReflecting;
+    internal readonly Dictionary<THREE.Mesh, THREE.ReflectionNormal> Normals = new();
 
     internal bool Reflects(THREE.Mesh mesh) => selects is null || Array.IndexOf(selects, mesh) >= 0;
 
@@ -84,7 +100,9 @@ public sealed class SSRPass : Pass, IScreenEffect
         state.Background(scene, ScreenEffectState.Vector(0, 0), set);
         set(state.Trace, "ray", ScreenEffectState.Vector(opacity, maxDistance, thickness, selected ? 1 : 0));
         set(state.Trace, "flags", ScreenEffectState.Vector(distanceAttenuation ? 1 : 0, fresnel ? 1 : 0, infiniteThick ? 1 : 0, readPrevious ? 1 : 0));
-        var mode = ScreenEffectState.Vector(selected ? output : -1, blur ? 1 : 0, bounce ? 1 : 0, selective ? 1 : 0);
+        // Null reflects everything. A negative mask means the reflection layer is known transparent.
+        var mode = ScreenEffectState.Vector(selected ? output : -1, blur ? 1 : 0, bounce ? 1 : 0,
+            selects is null ? 0 : selects.Length == 0 ? -1 : 1);
         set(state.Filter, "kernel", ScreenEffectState.Vector(width, height, selected && blur ? 1 : 0));
         set(state.Blur, "kernel", ScreenEffectState.Vector(width, height, selected && blur ? 1 : 0));
         set(state.History, "modeInfo", mode);

@@ -118,31 +118,44 @@ public abstract partial class ThreePostModule<TScene> where TScene : THREE.IScen
             }
 
             """;
-        var next = stages.Add(state.History, raw, composite + """
+        var next = stages.Add(state.History, input, composite + """
             void mainImage(out vec4 result, in vec2 pixel) {
-                result = textureLod(prior,vUv,0.0);
-                if (modeInfo.z>0.0 && (modeInfo.x==0.0 || modeInfo.x==1.0)) {
-                    vec4 base = floor(clamp(textureLod(beautyMap,vUv,0.0),0.0,1.0)*255.0+0.5)/255.0;
-                    vec4 sharp = textureLod(reflection,vUv,0.0);
-                    vec4 soft = textureLod(filtered,vUv,0.0);
-                    if (modeInfo.y>0.0 && modeInfo.x==1.0) base = soft;
-                    vec4 layer = (modeInfo.y>0.0 && modeInfo.x==0.0) ? soft : sharp;
-                    result = floor(over(base,layer)*255.0+0.5)/255.0;
+                vec4 base = floor(clamp(textureLod(beautyMap,vUv,0.0),0.0,1.0)*255.0+0.5)/255.0;
+                vec4 layer = vec4(0.0);
+                if (modeInfo.w>=0.0) {
+                    if (modeInfo.y>0.0 && modeInfo.x==0.0) layer = textureLod(filtered,vUv,0.0);
+                    else layer = textureLod(reflection,vUv,0.0);
                 }
+                // SSR-only with blur stores sharp over soft, even when both are empty.
+                if (modeInfo.y>0.0 && modeInfo.x==1.0) {
+                    base = vec4(0.0);
+                    if (modeInfo.w>=0.0) base = textureLod(filtered,vUv,0.0);
+                }
+                result = floor(over(base,layer)*255.0+0.5)/255.0;
             }
-            """, ("prior", history), ("beautyMap", beauty), ("reflection", Read(raw)), ("filtered", Read(smooth)));
+            """, ("beautyMap", beauty), ("reflection", Read(raw)), ("filtered", Read(smooth)));
         colors.StoreHistory(previous, next);
         return stages.Add(state.Id, input, Surface + Reflectors + composite + """
             void mainImage(out vec4 result, in vec2 pixel) {
-                vec4 base = textureLod(beautyMap,vUv,0.0);
-                vec4 layer = modeInfo.y>0.0 ? textureLod(filtered,vUv,0.0) : textureLod(reflection,vUv,0.0);
-                result = base;
-                if (modeInfo.x<0.0) result = textureLod(incomingMap,vUv,0.0);
-                if (modeInfo.x==0.0) result = modeInfo.z>0.0 ? textureLod(bounceMap,vUv,0.0) : over(base,layer);
-                if (modeInfo.x==1.0) result = layer;
-                if (modeInfo.x==4.0) result = vec4(vec3(depthPreview(vUv)),1.0);
-                if (modeInfo.x==5.0) result = textureLod(depthMap,vUv,0.0).r<1.0 ? vec4(orientation(vUv)*0.5+0.5,1.0) : normalClear;
-                if (modeInfo.x==7.0) result = vec4(vec3(modeInfo.w>0.0 && chosen() ? 1.0 : 0.0),1.0);
+                if (modeInfo.x<0.0) { result = textureLod(incomingMap,vUv,0.0); return; }
+                if (modeInfo.x==4.0) { result = vec4(vec3(depthPreview(vUv)),1.0); return; }
+                if (modeInfo.x==5.0) {
+                    result = textureLod(depthMap,vUv,0.0).r<1.0 ? vec4(orientation(vUv)*0.5+0.5,1.0) : normalClear;
+                    return;
+                }
+                if (modeInfo.x==7.0) {
+                    result = vec4(0.0,0.0,0.0,1.0);
+                    if (modeInfo.w>0.0 && chosen()) result.rgb = vec3(1.0);
+                    return;
+                }
+                if (modeInfo.x==0.0 && modeInfo.z>0.0) { result = textureLod(bounceMap,vUv,0.0); return; }
+                vec4 layer = vec4(0.0);
+                if (modeInfo.w>=0.0 && (modeInfo.x==0.0 || modeInfo.x==1.0)) {
+                    if (modeInfo.y>0.0) layer = textureLod(filtered,vUv,0.0);
+                    else layer = textureLod(reflection,vUv,0.0);
+                }
+                if (modeInfo.x==1.0) { result = layer; return; }
+                result = over(textureLod(beautyMap,vUv,0.0),layer);
             }
             """, ("depthMap", depth), ("normals", normal),
             ("incomingMap", stages.Incoming), ("beautyMap", beauty), ("reflection", Read(raw)),
