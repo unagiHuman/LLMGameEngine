@@ -45,6 +45,7 @@ namespace Engine.Three.Addons
     {
         private protected readonly THREE.WebGLRenderTarget target;
         private readonly THREE.PerspectiveCamera virtualCamera = new();
+        private readonly THREE.Vector3 lookTarget = new();
         private protected readonly double bias;
         private readonly THREE.Matrix4 textureMatrix;
         internal static int Live;
@@ -62,7 +63,7 @@ namespace Engine.Three.Addons
             this.target = target;
             bias = clipBias;
             textureMatrix = (THREE.Matrix4)this.material.uniforms["textureMatrix"].rawValue!;
-            Interlocked.Increment(ref Live);
+            if (this is not ReflectorForSSRPass) Interlocked.Increment(ref Live);
         }
 
         private protected static THREE.WebGLRenderTarget NewTarget(double width, double height) => new(width, height);
@@ -83,7 +84,10 @@ namespace Engine.Three.Addons
         public THREE.PerspectiveCamera camera => virtualCamera;
         public THREE.WebGLRenderTarget getRenderTarget() => target;
 
-        public void dispose() => Interlocked.Decrement(ref Live);
+        public void dispose()
+        {
+            if (this is not ReflectorForSSRPass) Interlocked.Decrement(ref Live);
+        }
 
         internal static THREE.Color ToColor(object? value, int fallback) => value switch
         {
@@ -115,12 +119,12 @@ namespace Engine.Three.Addons
             // scene, projected back onto the mirror surface, is the reflection, and triangle winding is unchanged.
             virtualCamera.position.set(ReflectPoint(eyePosition));
             virtualCamera.up.set(ReflectVector(upVector));
-            virtualCamera.lookAt(new THREE.Vector3().set(ReflectPoint(look)));
+            virtualCamera.lookAt(lookTarget.set(ReflectPoint(look)));
             (virtualCamera.fov, virtualCamera.aspect, virtualCamera.near, virtualCamera.far) = (viewer.fov, viewer.aspect, viewer.near, viewer.far);
             virtualCamera.zoom = viewer.zoom;
             virtualCamera.updateProjectionMatrix();
             var view = virtualCamera.View();
-            var projection = virtualCamera.projectionMatrix.value;
+            var projection = this is ReflectorForSSRPass ? viewer.projectionMatrix.value : virtualCamera.projectionMatrix.value;
 
             // uv = 0.5 * clip.xy / clip.w + 0.5 (row-vector form: world * view * projection * bias).
             var toUv = new N.Matrix4x4(.5f, 0, 0, 0, 0, .5f, 0, 0, 0, 0, 1, 0, .5f, .5f, 0, 1);
@@ -149,7 +153,12 @@ namespace Engine.Three.Addons
 
             bool shown = visible;
             visible = false;
-            try { renderer.RecordReflection(target, scene, virtualCamera, view, oblique); }
+            try
+            {
+                if (this is ReflectorForSSRPass ground)
+                    ground.PrepareGround(viewer, view, oblique);
+                renderer.RecordReflection(target, scene, virtualCamera, view, oblique, this is ReflectorForSSRPass);
+            }
             finally { visible = shown; }
         }
 
@@ -294,7 +303,7 @@ namespace Engine.Three
             {
                 if (Addons.Reflector.Live == 0 || recordingReflection) return;
                 reflectors.Clear();
-                scene.traverseVisible(node => { if (node is Addons.Reflector reflector) reflectors.Add(reflector); });
+                scene.traverseVisible(node => { if (node is Addons.Reflector reflector && reflector is not Addons.ReflectorForSSRPass) reflectors.Add(reflector); });
                 foreach (var reflector in reflectors)
                 {
                     // One reflection per mirror and frame: a second render of the same scene reuses it.
@@ -306,7 +315,7 @@ namespace Engine.Three
             }
 
             internal void RecordReflection(WebGLRenderTarget target, Scene scene, PerspectiveCamera camera,
-                N.Matrix4x4 view, N.Matrix4x4 obliqueProjection)
+                N.Matrix4x4 view, N.Matrix4x4 obliqueProjection, bool ground)
             {
                 var previous = activeTarget;
                 bool clear = autoClear;
@@ -317,6 +326,20 @@ namespace Engine.Three
                     setRenderTarget(target);
                     AddDraw(scene, camera, null);
                     var draw = commands[^1];
+                    // Per-view shader parameters require the ordinary lens. Apply the
+                    // oblique near plane to rasterization alone, as for other mirrors.
+                    if (ground)
+                    {
+                        var clip = N.Matrix4x4.Identity;
+                        clip.M22 = -1;
+                        clip.M33 = clip.M43 = .5f;
+                        if (draw.RenderCamera!.ViewProjection == view * obliqueProjection * clip) return;
+                        commands[^1] = draw with
+                        {
+                            RenderCamera = camera.Forward(view, obliqueProjection, draw.RenderCamera.ClearColor, target.depthTexture?.type)
+                        };
+                        return;
+                    }
                     commands[^1] = draw with
                     {
                         RenderCamera = camera.Forward(view, obliqueProjection) with { ClearColor = draw.RenderCamera!.ClearColor }

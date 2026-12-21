@@ -279,6 +279,7 @@ public static partial class THREE
                 }
                 CheckTransparentBatchQueue();
                 CaptureSwapBatches();
+                if (composer is { EffectCount: > 0 }) CaptureEffectMaterials(composer);
                 if (createdResources is { } resources)
                 {
                     var accounted = recipeOrder.Select(recipe => recipe.Material).Concat(cookedQuads).ToHashSet();

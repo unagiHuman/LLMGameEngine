@@ -4,7 +4,7 @@ using THREE = Engine.Three.THREE;
 namespace Engine.Three.Addons;
 
 /// <summary>A Cook-time Forward color chain. Register its possible passes in ThreeScene.Create().</summary>
-public sealed class EffectComposer
+public sealed partial class EffectComposer
 {
     private readonly THREE.WebGLRenderer renderer;
     private readonly List<Pass> active = [];
@@ -42,6 +42,7 @@ public sealed class EffectComposer
         pass.Owner = this;
         if (!registered.Contains(pass))
         {
+            if (pass is IScreenEffect) EffectCount++;
             int slot = index == active.Count ? registered.Count : registered.IndexOf(active[index]);
             registered.Insert(slot, pass);
         }
@@ -88,9 +89,10 @@ public sealed class EffectComposer
         if (running && Target is null && width == 0 && pixelRatio != 1)
             throw new RenderContractException("THREE_COMPOSER_SIZE", "Set the logical size when EffectComposer pixelRatio differs from 1.");
 
-        if (active.Count == 0 || active[0] is not RenderPass { enabled: true })
-            throw new RenderContractException("THREE_COMPOSER_ORDER", "Keep one enabled RenderPass at the start of EffectComposer.");
-        var selected = new bool[registered.Count];
+        if (active.Count == 0 || active[0] is not (RenderPass { enabled: true } or SSRPass { enabled: true }))
+            throw new RenderContractException("THREE_COMPOSER_ORDER", "Start EffectComposer with an enabled RenderPass or SSRPass.");
+        var selected = EffectCount != 0 ? SelectionBuffer() : new bool[registered.Count];
+        if (EffectCount != 0) FollowEffectSizes(viewport);
         int previous = -1;
         Pass? last = null;
         foreach (var pass in active)
@@ -106,11 +108,12 @@ public sealed class EffectComposer
         foreach (var pass in registered) pass.renderToScreen = ReferenceEquals(pass, last);
         if (Target is { } target)
         {
-            if (registered.Where((pass, index) => pass is ShaderPass && !selected[index]).Any())
-                throw new RenderContractException("THREE_COMPOSER_TARGET_CHAIN", "Keep all ShaderPass stages enabled with an explicit render target.");
+            for (int index = 0; index < registered.Count; index++)
+                if (registered[index] is ShaderPass && !selected[index])
+                    throw new RenderContractException("THREE_COMPOSER_TARGET_CHAIN", "Keep all ShaderPass stages enabled with an explicit render target.");
             targetExtent?.Check(THREE.TargetLayout.Capture(target), viewport);
         }
-        return selected;
+        return EffectCount != 0 ? PublishSelection(selected) : selected;
     }
 
     internal void FreezeTarget((int innerWidth, int innerHeight) viewport)
@@ -122,11 +125,11 @@ public sealed class EffectComposer
         // depthTexture holds the RenderPass scene depth (0..1, nonlinear, as in WebGL). ShaderPass stages may sample it.
         if (target.depthTexture is { compareFunction: not null })
             throw new RenderContractException("THREE_COMPOSER_TARGET", "Use a DepthTexture without compareFunction on the EffectComposer target.");
-        int firstShader = registered.FindIndex(pass => pass is ShaderPass);
+        int firstShader = registered.FindIndex(pass => pass is ShaderPass or IScreenEffect);
         if (firstShader < 0)
-            throw new RenderContractException("THREE_COMPOSER_TARGET_CHAIN", "An explicit render target requires at least one ShaderPass.");
+            throw new RenderContractException("THREE_COMPOSER_TARGET_CHAIN", "An explicit render target requires a ShaderPass, GTAOPass or SSRPass.");
         // UnrealBloomPass filters the full-resolution scene color with its own pyramid; the ShaderPass stages then run at the target size.
-        if (registered.Skip(firstShader).Any(pass => pass is UnrealBloomPass))
+        if (registered.SkipWhile(pass => pass is not ShaderPass).Any(pass => pass is UnrealBloomPass))
             throw new RenderContractException("THREE_COMPOSER_TARGET_CHAIN",
                 "With an explicit render target, add UnrealBloomPass before the first ShaderPass. Bloom after a target-sized ShaderPass has no Cook path.");
         targetExtent = THREE.PostTargetExtent.Capture(THREE.TargetLayout.Capture(target), viewport);
@@ -134,10 +137,10 @@ public sealed class EffectComposer
 
     internal void ValidateRegistration()
     {
-        if (registered.Count == 0 || registered[0] is not RenderPass ||
+        if (registered.Count == 0 || registered[0] is not (RenderPass or SSRPass) ||
             registered.Skip(1).Any(pass => pass is RenderPass) ||
             registered.SkipLast(1).Any(pass => pass is OutputPass))
-            throw new RenderContractException("THREE_COMPOSER_ORDER", "Register one RenderPass first and at most one OutputPass last.");
+            throw new RenderContractException("THREE_COMPOSER_ORDER", "Register RenderPass or SSRPass first and at most one OutputPass last.");
     }
 
     private static void ValidateSize(double width, double height, double ratio)
