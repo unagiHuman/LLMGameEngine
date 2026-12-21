@@ -30,7 +30,7 @@ public sealed unsafe partial class ForwardRenderer
 
     private void RegisterSsrStages(ColorPassDefinition pass)
     {
-        if (pass.Shader?.Program.EntryPoint != SSRPass.CompositeProgram ||
+        if (pass.Shader?.Program.EntryPoint is not (SSRPass.CompositeProgram or ScreenEffectState.SsrBlend) ||
             !pass.Id.StartsWith("user-three-composer-", StringComparison.Ordinal) ||
             pass.Uniforms.GetValueOrDefault("modeInfo") is not { Length: 4 }) return;
         string history = pass.Id[5..] + "-bounce";

@@ -13,6 +13,13 @@ internal interface IScreenEffect
 
 internal sealed class ScreenEffectState
 {
+    // Older packages have the same pass IDs but require buffer reads.
+    internal const string Reflection = "threeReflectionRgba8";
+    internal const string Visibility = "threeVisibilityHalf";
+    internal const string SsrBlend = "threeReflectionOver";
+    internal const string AoBlend = "threeVisibilityMultiply";
+    internal const string Bounce = "threeBounceOver";
+
     internal string Id = "", Trace = "", Filter = "", Blur = "", History = "";
     internal int Width, Height;
     internal bool Frozen;
