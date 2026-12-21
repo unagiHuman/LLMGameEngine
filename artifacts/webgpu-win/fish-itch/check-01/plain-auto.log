@@ -1,0 +1,37 @@
+2026-12-21T02:31:47.036Z 200 /games/reef/index.html
+2026-12-21T02:31:47.101Z 200 /games/reef/page.js
+2026-12-21T02:31:47.105Z 200 /games/reef/school.js
+2026-12-21T02:31:47.105Z 200 /games/reef/gpu/device.js
+2026-12-21T02:31:47.109Z 200 /games/reef/three/r174/build/three.module.js
+2026-12-21T02:31:47.110Z 200 /games/reef/util.js
+2026-12-21T02:31:47.110Z 200 /games/reef/world.js
+2026-12-21T02:31:47.137Z 200 /games/reef/three/r174/build/three.core.js
+2026-12-21T02:31:47.175Z warn The powerPreference option is currently ignored when calling requestAdapter() on Windows. See https://crbug.com/369219127
+2026-12-21T02:31:47.179Z 404 /favicon.ico
+2026-12-21T02:31:47.183Z error Failed to load resource: the server responded with a status of 404 (Not Found)
+2026-12-21T02:31:47.434Z 200 /games/reef/gpu/school.wgsl
+2026-12-21T02:31:47.511Z info ReefSchool GPU · WebGPU 計算（1 tick 遅れ）
+2026-12-21T02:31:47.512Z 200 /games/reef/index.js
+2026-12-21T02:31:47.523Z 200 /games/reef/env.js
+2026-12-21T02:31:47.523Z 200 /games/reef/caustics.js
+2026-12-21T02:31:47.524Z 200 /games/reef/seabed.js
+2026-12-21T02:31:47.524Z 200 /games/reef/surface.js
+2026-12-21T02:31:47.525Z 200 /games/reef/post.js
+2026-12-21T02:31:47.525Z 200 /games/reef/fishgeo.js
+2026-12-21T02:31:47.526Z 200 /games/reef/fishmat.js
+2026-12-21T02:31:47.526Z 200 /games/reef/fishmesh.js
+2026-12-21T02:31:47.527Z 200 /games/reef/particles.js
+2026-12-21T02:31:47.913Z 200 /games/reef/assets/ground/sand_03_diff_2k.jpg
+2026-12-21T02:31:47.914Z 200 /games/reef/assets/ground/sand_03_nor_gl_2k.jpg
+2026-12-21T02:31:47.915Z 200 /games/reef/assets/ground/sand_03_arm_2k.jpg
+2026-12-21T02:31:47.916Z 200 /games/reef/assets/ground/rocks_ground_02_col_2k.jpg
+2026-12-21T02:31:47.917Z 200 /games/reef/assets/ground/rocks_ground_02_nor_gl_2k.jpg
+2026-12-21T02:31:47.918Z 200 /games/reef/assets/ground/coast_sand_rocks_02_diff_2k.jpg
+2026-12-21T02:31:47.938Z 200 /games/reef/assets/ground/coast_sand_rocks_02_nor_gl_2k.jpg
+2026-12-21T02:31:49.457Z warn THREE.WebGLProgram: Program Info Log: (98,12-86): warning X3595: gradient instruction used in a loop with varying iteration; partial derivatives may have undefined value
+(98,12-86): warning X3595: gradient instruction used in a loop with varying iteration; partial derivatives may have undefined value
+2026-12-21T02:31:50.105Z warn THREE.WebGLProgram: Program Info Log: (106,12-86): warning X3595: gradient instruction used in a loop with varying iteration; partial derivatives may have undefined value
+(106,12-86): warning X3595: gradient instruction used in a loop with varying iteration; partial derivatives may have undefined value
+2026-12-21T02:31:50.596Z warn THREE.WebGLProgram: Program Info Log: (106,12-86): warning X3595: gradient instruction used in a loop with varying iteration; partial derivatives may have undefined value
+(106,12-86): warning X3595: gradient instruction used in a loop with varying iteration; partial derivatives may have undefined value
+2026-12-21T02:32:08.630Z 失敗 {"delivery":true,"mode":true,"notice":true,"ticks":true,"canvas":true,"errors":false}

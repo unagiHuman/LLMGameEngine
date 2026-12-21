@@ -1,0 +1,60 @@
+{
+  "kind": "plain",
+  "scenario": "missing",
+  "chrome": "Chrome/158.0.8127.109",
+  "exceptions": [],
+  "consoleErrors": [],
+  "failed": [],
+  "httpErrors": [],
+  "documents": [
+    {
+      "url": "http://127.0.0.1:54103/games/reef/index.html",
+      "status": 200,
+      "coop": null,
+      "coep": null
+    }
+  ],
+  "announcements": [
+    "ReefSchool JS · Error: navigator.gpu がありません"
+  ],
+  "embedding": "direct",
+  "mode": "js",
+  "reason": "Error: navigator.gpu がありません",
+  "requested": "auto",
+  "lag": 0,
+  "ticks": 664,
+  "skipped": 0,
+  "badge": "JS · Error: navigator.gpu がありません",
+  "hasGPU": false,
+  "isolated": false,
+  "viewport": [
+    1280,
+    720
+  ],
+  "canvas": {
+    "width": 1280,
+    "height": 720,
+    "mean": 80.95283477729927,
+    "variance": 296.12967683453644
+  },
+  "frameMs": {
+    "n": 600,
+    "median": 5.900000095367432,
+    "p95": 6.5
+  },
+  "intervalMs": {
+    "n": 600,
+    "median": 16.699999928474426,
+    "p95": 16.899999976158142
+  },
+  "notFound": 0,
+  "checks": {
+    "delivery": true,
+    "mode": true,
+    "notice": true,
+    "ticks": true,
+    "canvas": true,
+    "errors": true
+  },
+  "ok": true
+}

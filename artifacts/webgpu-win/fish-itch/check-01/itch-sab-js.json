@@ -1,0 +1,36 @@
+{
+  "kind": "itch-sab",
+  "scenario": "js",
+  "chrome": "Chrome/158.0.8127.109",
+  "exceptions": [],
+  "consoleErrors": [],
+  "failed": [
+    [
+      "http://127.0.0.1:49899/games/reef/index.html?offload=js",
+      {
+        "errorText": "net::ERR_BLOCKED_BY_RESPONSE"
+      }
+    ]
+  ],
+  "httpErrors": [],
+  "documents": [
+    {
+      "url": "http://127.0.0.1:49900/",
+      "status": 200,
+      "coop": "same-origin",
+      "coep": "credentialless"
+    }
+  ],
+  "announcements": [],
+  "error": "Error: ゲームの表示先が異なります",
+  "notFound": 0,
+  "checks": {
+    "delivery": false,
+    "mode": false,
+    "notice": false,
+    "ticks": false,
+    "canvas": false,
+    "errors": false
+  },
+  "ok": false
+}

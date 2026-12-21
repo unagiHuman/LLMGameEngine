@@ -1,0 +1,29 @@
+2026-12-21T02:35:13.111Z itch-sab js same-origin
+2026-12-21T02:35:13.154Z 外側 /
+2026-12-21T02:35:13.168Z 200 /games/reef/index.html?offload=js
+2026-12-21T02:35:13.173Z 200 /games/reef/page.js
+2026-12-21T02:35:13.176Z 200 /games/reef/school.js
+2026-12-21T02:35:13.177Z 200 /games/reef/gpu/device.js
+2026-12-21T02:35:13.179Z 200 /games/reef/three/r174/build/three.module.js
+2026-12-21T02:35:13.180Z 200 /games/reef/util.js
+2026-12-21T02:35:13.180Z 200 /games/reef/world.js
+2026-12-21T02:35:13.187Z 200 /games/reef/three/r174/build/three.core.js
+2026-12-21T02:35:13.215Z info ReefSchool JS · URL で JS を指定
+2026-12-21T02:35:13.217Z 200 /games/reef/index.js
+2026-12-21T02:35:13.224Z 200 /games/reef/env.js
+2026-12-21T02:35:13.224Z 200 /games/reef/caustics.js
+2026-12-21T02:35:13.225Z 200 /games/reef/seabed.js
+2026-12-21T02:35:13.225Z 200 /games/reef/surface.js
+2026-12-21T02:35:13.226Z 200 /games/reef/post.js
+2026-12-21T02:35:13.226Z 200 /games/reef/fishgeo.js
+2026-12-21T02:35:13.227Z 200 /games/reef/fishmat.js
+2026-12-21T02:35:13.228Z 200 /games/reef/fishmesh.js
+2026-12-21T02:35:13.228Z 200 /games/reef/particles.js
+2026-12-21T02:35:13.635Z 200 /games/reef/assets/ground/sand_03_diff_2k.jpg
+2026-12-21T02:35:13.637Z 200 /games/reef/assets/ground/sand_03_nor_gl_2k.jpg
+2026-12-21T02:35:13.638Z 200 /games/reef/assets/ground/sand_03_arm_2k.jpg
+2026-12-21T02:35:13.639Z 200 /games/reef/assets/ground/rocks_ground_02_col_2k.jpg
+2026-12-21T02:35:13.640Z 200 /games/reef/assets/ground/rocks_ground_02_nor_gl_2k.jpg
+2026-12-21T02:35:13.641Z 200 /games/reef/assets/ground/coast_sand_rocks_02_diff_2k.jpg
+2026-12-21T02:35:14.578Z 200 /games/reef/assets/ground/coast_sand_rocks_02_nor_gl_2k.jpg
+2026-12-21T02:35:26.363Z 成功 {"delivery":true,"mode":true,"notice":true,"ticks":true,"canvas":true,"errors":true}
