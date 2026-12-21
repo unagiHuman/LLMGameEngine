@@ -1,0 +1,74 @@
+{
+  "kind": "itch-sab",
+  "scenario": "auto",
+  "chrome": "Chrome/158.0.8127.109",
+  "exceptions": [],
+  "consoleErrors": [],
+  "failed": [],
+  "httpErrors": [],
+  "documents": [
+    {
+      "url": "http://127.0.0.1:49692/",
+      "status": 200,
+      "coop": "same-origin",
+      "coep": "credentialless"
+    },
+    {
+      "url": "http://127.0.0.1:49692/games/reef/index.html",
+      "status": 200,
+      "coop": null,
+      "coep": "require-corp"
+    }
+  ],
+  "announcements": [
+    "ReefSchool GPU · WebGPU 計算（1 tick 遅れ）"
+  ],
+  "embedding": "same-origin",
+  "mode": "gpu",
+  "reason": "",
+  "requested": "auto",
+  "lag": 1,
+  "adapter": {
+    "vendor": "nvidia",
+    "architecture": "lovelace",
+    "device": "",
+    "description": "",
+    "isFallbackAdapter": false,
+    "timestamp": true
+  },
+  "ticks": 664,
+  "skipped": 45,
+  "badge": "GPU · WebGPU 計算（1 tick 遅れ）",
+  "hasGPU": true,
+  "isolated": true,
+  "viewport": [
+    1280,
+    720
+  ],
+  "canvas": {
+    "width": 1280,
+    "height": 720,
+    "mean": 81.40507046262707,
+    "variance": 289.5754142937267
+  },
+  "frameMs": {
+    "n": 600,
+    "median": 1.10999995470047,
+    "p95": 18.919999957084656
+  },
+  "intervalMs": {
+    "n": 600,
+    "median": 16.669999957084656,
+    "p95": 33.324999928474426
+  },
+  "notFound": 0,
+  "checks": {
+    "delivery": true,
+    "mode": true,
+    "notice": true,
+    "ticks": true,
+    "canvas": true,
+    "errors": true
+  },
+  "ok": true
+}

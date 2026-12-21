@@ -1,0 +1,30 @@
+2026-12-21T02:34:18.896Z plain auto direct
+2026-12-21T02:34:18.916Z 200 /games/reef/index.html
+2026-12-21T02:34:18.924Z 200 /games/reef/page.js
+2026-12-21T02:34:18.927Z 200 /games/reef/school.js
+2026-12-21T02:34:18.928Z 200 /games/reef/gpu/device.js
+2026-12-21T02:34:18.931Z 200 /games/reef/three/r174/build/three.module.js
+2026-12-21T02:34:18.932Z 200 /games/reef/util.js
+2026-12-21T02:34:18.933Z 200 /games/reef/world.js
+2026-12-21T02:34:18.939Z 200 /games/reef/three/r174/build/three.core.js
+2026-12-21T02:34:18.970Z warn The powerPreference option is currently ignored when calling requestAdapter() on Windows. See https://crbug.com/369219127
+2026-12-21T02:34:19.076Z 200 /games/reef/gpu/school.wgsl
+2026-12-21T02:34:19.088Z info ReefSchool GPU · WebGPU 計算（1 tick 遅れ）
+2026-12-21T02:34:19.089Z 200 /games/reef/index.js
+2026-12-21T02:34:19.092Z 200 /games/reef/env.js
+2026-12-21T02:34:19.093Z 200 /games/reef/caustics.js
+2026-12-21T02:34:19.093Z 200 /games/reef/seabed.js
+2026-12-21T02:34:19.094Z 200 /games/reef/surface.js
+2026-12-21T02:34:19.094Z 200 /games/reef/post.js
+2026-12-21T02:34:19.094Z 200 /games/reef/fishgeo.js
+2026-12-21T02:34:19.096Z 200 /games/reef/fishmat.js
+2026-12-21T02:34:19.096Z 200 /games/reef/fishmesh.js
+2026-12-21T02:34:19.097Z 200 /games/reef/particles.js
+2026-12-21T02:34:19.508Z 200 /games/reef/assets/ground/sand_03_diff_2k.jpg
+2026-12-21T02:34:19.510Z 200 /games/reef/assets/ground/sand_03_nor_gl_2k.jpg
+2026-12-21T02:34:19.511Z 200 /games/reef/assets/ground/sand_03_arm_2k.jpg
+2026-12-21T02:34:19.512Z 200 /games/reef/assets/ground/rocks_ground_02_col_2k.jpg
+2026-12-21T02:34:19.513Z 200 /games/reef/assets/ground/rocks_ground_02_nor_gl_2k.jpg
+2026-12-21T02:34:19.514Z 200 /games/reef/assets/ground/coast_sand_rocks_02_diff_2k.jpg
+2026-12-21T02:34:19.543Z 200 /games/reef/assets/ground/coast_sand_rocks_02_nor_gl_2k.jpg
+2026-12-21T02:34:32.608Z 成功 {"delivery":true,"mode":true,"notice":true,"ticks":true,"canvas":true,"errors":true}

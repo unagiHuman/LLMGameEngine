@@ -1,0 +1,29 @@
+2026-12-21T02:35:26.365Z itch-sab missing same-origin
+2026-12-21T02:35:26.390Z 外側 /
+2026-12-21T02:35:26.411Z 200 /games/reef/index.html
+2026-12-21T02:35:26.418Z 200 /games/reef/page.js
+2026-12-21T02:35:26.420Z 200 /games/reef/school.js
+2026-12-21T02:35:26.421Z 200 /games/reef/gpu/device.js
+2026-12-21T02:35:26.423Z 200 /games/reef/three/r174/build/three.module.js
+2026-12-21T02:35:26.423Z 200 /games/reef/util.js
+2026-12-21T02:35:26.423Z 200 /games/reef/world.js
+2026-12-21T02:35:26.430Z 200 /games/reef/three/r174/build/three.core.js
+2026-12-21T02:35:26.477Z info ReefSchool JS · Error: navigator.gpu がありません
+2026-12-21T02:35:26.478Z 200 /games/reef/index.js
+2026-12-21T02:35:26.488Z 200 /games/reef/env.js
+2026-12-21T02:35:26.488Z 200 /games/reef/caustics.js
+2026-12-21T02:35:26.489Z 200 /games/reef/seabed.js
+2026-12-21T02:35:26.489Z 200 /games/reef/surface.js
+2026-12-21T02:35:26.490Z 200 /games/reef/post.js
+2026-12-21T02:35:26.490Z 200 /games/reef/fishgeo.js
+2026-12-21T02:35:26.491Z 200 /games/reef/fishmat.js
+2026-12-21T02:35:26.491Z 200 /games/reef/fishmesh.js
+2026-12-21T02:35:26.491Z 200 /games/reef/particles.js
+2026-12-21T02:35:26.913Z 200 /games/reef/assets/ground/sand_03_diff_2k.jpg
+2026-12-21T02:35:26.914Z 200 /games/reef/assets/ground/sand_03_nor_gl_2k.jpg
+2026-12-21T02:35:26.915Z 200 /games/reef/assets/ground/sand_03_arm_2k.jpg
+2026-12-21T02:35:26.916Z 200 /games/reef/assets/ground/rocks_ground_02_col_2k.jpg
+2026-12-21T02:35:26.917Z 200 /games/reef/assets/ground/rocks_ground_02_nor_gl_2k.jpg
+2026-12-21T02:35:26.918Z 200 /games/reef/assets/ground/coast_sand_rocks_02_diff_2k.jpg
+2026-12-21T02:35:27.874Z 200 /games/reef/assets/ground/coast_sand_rocks_02_nor_gl_2k.jpg
+2026-12-21T02:35:39.699Z 成功 {"delivery":true,"mode":true,"notice":true,"ticks":true,"canvas":true,"errors":true}

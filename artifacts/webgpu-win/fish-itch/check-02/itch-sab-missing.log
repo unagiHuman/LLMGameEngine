@@ -1,0 +1,11 @@
+2026-12-21T02:33:42.852Z 外側 /
+2026-12-21T02:33:42.868Z 200 /games/reef/index.html
+2026-12-21T02:33:42.869Z Audits.issueAdded {"code":"BlockedByResponseIssue","details":{"blockedByResponseIssueDetails":{"request":{"requestId":"91995B3D0CB5F1275D5DCDE2A4ED9A6E","url":"http://127.0.0.1:51317/games/reef/index.html"},"parentFrame":{"frameId":"FF7153999BC6942BC032E5A29FE75408"},"blockedFrame":{"frameId":"672876F2F18F6DAF445791F24482AC35"},"reason":"CorpNotSameOriginAfterDefaultedToSameOriginByCoep"}}}
+2026-12-21T02:33:42.870Z 通信失敗 http://127.0.0.1:51317/games/reef/index.html
+2026-12-21T02:33:42.870Z Network.loadingFailed {"requestId":"91995B3D0CB5F1275D5DCDE2A4ED9A6E","timestamp":723807.649117,"type":"Document","errorText":"net::ERR_BLOCKED_BY_RESPONSE","canceled":false,"blockedReason":"corp-not-same-origin-after-defaulted-to-same-origin-by-coep"}
+2026-12-21T02:33:42.912Z Error: ゲームの表示先が異なります
+    at trial (file:///C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/worktrees/webgpu-win/artifacts/webgpu-win/fish-itch/check.mjs:135:60)
+    at async file:///C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/worktrees/webgpu-win/artifacts/webgpu-win/fish-itch/check.mjs:221:22
+    at async withGpuLock (C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\fish-compute\gpu-lock.cjs:17:16)
+    at async file:///C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/worktrees/webgpu-win/artifacts/webgpu-win/fish-itch/check.mjs:181:3
+2026-12-21T02:33:43.004Z 失敗 {"delivery":false,"mode":false,"notice":false,"ticks":false,"canvas":false,"errors":false}

@@ -1,0 +1,66 @@
+{
+  "kind": "itch-plain",
+  "scenario": "js",
+  "chrome": "Chrome/158.0.8127.109",
+  "exceptions": [],
+  "consoleErrors": [],
+  "failed": [],
+  "httpErrors": [],
+  "documents": [
+    {
+      "url": "http://127.0.0.1:65220/",
+      "status": 200,
+      "coop": null,
+      "coep": null
+    },
+    {
+      "url": "http://127.0.0.1:65219/games/reef/index.html?offload=js",
+      "status": 200,
+      "coop": null,
+      "coep": null
+    }
+  ],
+  "announcements": [
+    "ReefSchool JS · URL で JS を指定"
+  ],
+  "embedding": "cross-origin",
+  "mode": "js",
+  "reason": "URL で JS を指定",
+  "requested": "js",
+  "lag": 0,
+  "ticks": 664,
+  "skipped": 0,
+  "badge": "JS · URL で JS を指定",
+  "hasGPU": true,
+  "isolated": false,
+  "viewport": [
+    1280,
+    720
+  ],
+  "canvas": {
+    "width": 1280,
+    "height": 720,
+    "mean": 80.89422914644061,
+    "variance": 295.0268544445371
+  },
+  "frameMs": {
+    "n": 600,
+    "median": 5.899999976158142,
+    "p95": 6.5
+  },
+  "intervalMs": {
+    "n": 600,
+    "median": 16.699999928474426,
+    "p95": 16.899999976158142
+  },
+  "notFound": 0,
+  "checks": {
+    "delivery": true,
+    "mode": true,
+    "notice": true,
+    "ticks": true,
+    "canvas": true,
+    "errors": true
+  },
+  "ok": true
+}

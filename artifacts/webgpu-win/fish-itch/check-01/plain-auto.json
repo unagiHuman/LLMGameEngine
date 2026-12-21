@@ -1,0 +1,74 @@
+{
+  "kind": "plain",
+  "scenario": "auto",
+  "chrome": "Chrome/158.0.8127.109",
+  "exceptions": [],
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "failed": [],
+  "httpErrors": [
+    [
+      404,
+      "http://127.0.0.1:50062/favicon.ico"
+    ]
+  ],
+  "documents": [
+    {
+      "url": "http://127.0.0.1:50062/games/reef/index.html",
+      "status": 200,
+      "coop": null,
+      "coep": null
+    }
+  ],
+  "announcements": [
+    "ReefSchool GPU · WebGPU 計算（1 tick 遅れ）"
+  ],
+  "mode": "gpu",
+  "reason": "",
+  "requested": "auto",
+  "lag": 1,
+  "adapter": {
+    "vendor": "nvidia",
+    "architecture": "lovelace",
+    "device": "",
+    "description": "",
+    "isFallbackAdapter": false,
+    "timestamp": true
+  },
+  "ticks": 664,
+  "skipped": 46,
+  "badge": "GPU · WebGPU 計算（1 tick 遅れ）",
+  "hasGPU": true,
+  "isolated": false,
+  "viewport": [
+    1280,
+    720
+  ],
+  "canvas": {
+    "width": 1280,
+    "height": 720,
+    "mean": 81.41576151688008,
+    "variance": 290.8597519487939
+  },
+  "frameMs": {
+    "n": 600,
+    "median": 4.600000023841858,
+    "p95": 18.200000047683716
+  },
+  "intervalMs": {
+    "n": 600,
+    "median": 16.699999928474426,
+    "p95": 33.200000047683716
+  },
+  "notFound": 1,
+  "checks": {
+    "delivery": true,
+    "mode": true,
+    "notice": true,
+    "ticks": true,
+    "canvas": true,
+    "errors": false
+  },
+  "ok": false
+}

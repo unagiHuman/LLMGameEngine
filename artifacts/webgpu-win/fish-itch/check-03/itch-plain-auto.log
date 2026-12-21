@@ -1,0 +1,31 @@
+2026-12-21T02:35:39.701Z itch-plain auto cross-origin
+2026-12-21T02:35:39.725Z 外側 /
+2026-12-21T02:35:39.735Z 200 /games/reef/index.html
+2026-12-21T02:35:39.739Z 200 /games/reef/page.js
+2026-12-21T02:35:39.742Z 200 /games/reef/school.js
+2026-12-21T02:35:39.743Z 200 /games/reef/gpu/device.js
+2026-12-21T02:35:39.745Z 200 /games/reef/three/r174/build/three.module.js
+2026-12-21T02:35:39.746Z 200 /games/reef/util.js
+2026-12-21T02:35:39.746Z 200 /games/reef/world.js
+2026-12-21T02:35:39.753Z 200 /games/reef/three/r174/build/three.core.js
+2026-12-21T02:35:39.784Z warn The powerPreference option is currently ignored when calling requestAdapter() on Windows. See https://crbug.com/369219127
+2026-12-21T02:35:39.912Z 200 /games/reef/gpu/school.wgsl
+2026-12-21T02:35:39.916Z info ReefSchool GPU · WebGPU 計算（1 tick 遅れ）
+2026-12-21T02:35:39.917Z 200 /games/reef/index.js
+2026-12-21T02:35:39.920Z 200 /games/reef/env.js
+2026-12-21T02:35:39.921Z 200 /games/reef/caustics.js
+2026-12-21T02:35:39.921Z 200 /games/reef/seabed.js
+2026-12-21T02:35:39.921Z 200 /games/reef/surface.js
+2026-12-21T02:35:39.922Z 200 /games/reef/post.js
+2026-12-21T02:35:39.922Z 200 /games/reef/fishgeo.js
+2026-12-21T02:35:39.923Z 200 /games/reef/fishmat.js
+2026-12-21T02:35:39.923Z 200 /games/reef/fishmesh.js
+2026-12-21T02:35:39.923Z 200 /games/reef/particles.js
+2026-12-21T02:35:40.324Z 200 /games/reef/assets/ground/sand_03_diff_2k.jpg
+2026-12-21T02:35:40.324Z 200 /games/reef/assets/ground/sand_03_nor_gl_2k.jpg
+2026-12-21T02:35:40.326Z 200 /games/reef/assets/ground/sand_03_arm_2k.jpg
+2026-12-21T02:35:40.327Z 200 /games/reef/assets/ground/rocks_ground_02_col_2k.jpg
+2026-12-21T02:35:40.328Z 200 /games/reef/assets/ground/rocks_ground_02_nor_gl_2k.jpg
+2026-12-21T02:35:40.329Z 200 /games/reef/assets/ground/coast_sand_rocks_02_diff_2k.jpg
+2026-12-21T02:35:40.348Z 200 /games/reef/assets/ground/coast_sand_rocks_02_nor_gl_2k.jpg
+2026-12-21T02:35:52.823Z 成功 {"delivery":true,"mode":true,"notice":true,"ticks":true,"canvas":true,"errors":true}

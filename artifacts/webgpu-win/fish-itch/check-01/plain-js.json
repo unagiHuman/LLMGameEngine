@@ -1,0 +1,66 @@
+{
+  "kind": "plain",
+  "scenario": "js",
+  "chrome": "Chrome/158.0.8127.109",
+  "exceptions": [],
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "failed": [],
+  "httpErrors": [
+    [
+      404,
+      "http://127.0.0.1:59016/favicon.ico"
+    ]
+  ],
+  "documents": [
+    {
+      "url": "http://127.0.0.1:59016/games/reef/index.html?offload=js",
+      "status": 200,
+      "coop": null,
+      "coep": null
+    }
+  ],
+  "announcements": [
+    "ReefSchool JS · URL で JS を指定"
+  ],
+  "mode": "js",
+  "reason": "URL で JS を指定",
+  "requested": "js",
+  "lag": 0,
+  "ticks": 664,
+  "skipped": 0,
+  "badge": "JS · URL で JS を指定",
+  "hasGPU": true,
+  "isolated": false,
+  "viewport": [
+    1280,
+    720
+  ],
+  "canvas": {
+    "width": 1280,
+    "height": 720,
+    "mean": 80.88354694093346,
+    "variance": 290.9729989098669
+  },
+  "frameMs": {
+    "n": 600,
+    "median": 5.899999976158142,
+    "p95": 6.400000095367432
+  },
+  "intervalMs": {
+    "n": 600,
+    "median": 16.699999928474426,
+    "p95": 16.899999976158142
+  },
+  "notFound": 1,
+  "checks": {
+    "delivery": true,
+    "mode": true,
+    "notice": true,
+    "ticks": true,
+    "canvas": true,
+    "errors": false
+  },
+  "ok": false
+}

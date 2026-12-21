@@ -1,0 +1,13 @@
+2026-12-21T02:31:46.464Z GPU ロック取得、待ち時間 1 ms C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\fish-itch\check-01
+2026-12-21T02:31:46.784Z Chrome/158.0.8127.109 headless new pid 61900
+2026-12-21T02:31:47.002Z WebGPU アダプター true
+2026-12-21T02:32:08.630Z plain auto 失敗
+2026-12-21T02:32:22.174Z plain js 失敗
+2026-12-21T02:32:35.478Z plain missing 失敗
+2026-12-21T02:32:35.678Z itch-sab auto 失敗
+2026-12-21T02:32:35.864Z itch-sab js 失敗
+2026-12-21T02:32:36.059Z itch-sab missing 失敗
+2026-12-21T02:32:49.980Z itch-plain auto 成功
+2026-12-21T02:33:03.394Z itch-plain js 成功
+2026-12-21T02:33:16.649Z itch-plain missing 成功
+2026-12-21T02:33:16.806Z Chrome 終了
