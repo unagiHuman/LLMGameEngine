@@ -147,6 +147,9 @@ public sealed unsafe partial class ForwardRenderer
         if (_overlayTargets.TryGetValue(target, out var cached)) return cached.Framebuffer;
         var view = new ImageViewCreateInfo { SType = StructureType.ImageViewCreateInfo, Image = target.Handle, ViewType = ImageViewType.Type2D,
             Format = Format.R8G8B8A8Srgb, SubresourceRange = new(ImageAspectFlags.ColorBit, 0, 1, 0, 1) };
+        // A shared UNORM slot can also be a storage image. Its sRGB view is attachment-only.
+        var usage = new ImageViewUsageCreateInfo { SType = StructureType.ImageViewUsageCreateInfo, Usage = ImageUsageFlags.ColorAttachmentBit };
+        if (_presentation is { Tiled: true }) view.PNext = &usage;
         Check(_vk.CreateImageView(_device, in view, null, out ImageView imageView), "UiCreateSrgbView"); Created();
         Framebuffer framebuffer = default;
         try
@@ -337,7 +340,7 @@ public sealed unsafe partial class ForwardRenderer
         MarkGpuInterval("overlay-end");
         if (publication is { } shared)
         {
-            if (attached) ReleasePresentation(shared);
+            if (attached) ReleasePresentation(shared, overlay: true);
             else RecordSharedGpuPublication(shared, target.Handle, target.Width, target.Height, prior);
             SubmitSharedGpuPublication(shared);
         }

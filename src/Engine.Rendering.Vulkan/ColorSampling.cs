@@ -17,6 +17,8 @@ public sealed unsafe partial class ForwardRenderer
         var rgb=_pipelineBuffers[fusion?.First.Output ?? (step.Id==FusedOutputPackPass?"scaled":
             custom?step.Custom!.ComputePair?.SecondResource??step.Custom!.AuxiliaryInput??step.Input:_neuralRgbSource)];
         var image=new DescriptorImageInfo{ImageView=custom?PipelineDepth.View:(sourceImage??_color).View,ImageLayout=custom?ImageLayout.DepthStencilReadOnlyOptimal:ImageLayout.ShaderReadOnlyOptimal};
+        if (UsesSceneImage(step))
+            image = new() { ImageView = _color.View, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
         var primary = _pipelineBuffers[input];
         if (step.Id == _displayPackPass)
         {
@@ -50,6 +52,16 @@ public sealed unsafe partial class ForwardRenderer
         if (combined != 0) sizes[count++] = new(DescriptorType.CombinedImageSampler, combined);
         return count;
     }
+    private bool UsesSceneImage(EffectStep step)
+    {
+        if (step is not { Input: DisplayHdrBuffer, Custom: { Input: "extracted", Shader.HasSceneImage: true } pass } ||
+            !pass.Samples.TryGetValue(ColorShaderAuthoring.SceneColorResource, out var scene) ||
+            !UsesUpscaledPrimary(pass, scene)) return false;
+        foreach (var pair in pass.Samples)
+            if (pair.Key != ColorShaderAuthoring.SceneColorResource && UsesUpscaledPrimary(pass, pair.Value)) return false;
+        return true;
+    }
+
     private bool UsesUpscaledPrimary(ColorPassDefinition pass, ColorSampleBinding binding)
         => UpscaleBeforeDisplay && pass.Shader?.Program.ColorOutputEncoding == ColorOutputEncoding.DisplaySrgb
            && binding.Producer is not null && binding.Resource == pass.Input;

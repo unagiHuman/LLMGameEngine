@@ -5,7 +5,7 @@ namespace Engine.Rendering;
 public static partial class ColorShaderAuthoring
 {
     internal static bool LegacyScalarBufferSampling=>Environment.GetEnvironmentVariable("ENGINE_SHADER_LEGACY_SCALAR_BUFFER_SAMPLING")=="1";
-    internal static string SamplingSource(ShaderProgram program,int uniformFloats,bool forceGuard=false,bool scalarBuffers=false,bool packedBuffers=false)
+    internal static string SamplingSource(ShaderProgram program,int uniformFloats,bool forceGuard=false,bool scalarBuffers=false,bool packedBuffers=false,bool sceneImage=false)
     {
         if(program.Resources.Length==0&&!forceGuard)return "";
         var text=new StringBuilder();
@@ -120,7 +120,11 @@ public static partial class ColorShaderAuthoring
             // The buffer descriptor starts at byte zero; each producer pixel is four
             // consecutive float32 values. A 16-byte element replaces four scalar loads
             // without changing channel order, interpolation, addressing or finite guards.
-            string Read(string x,string y,string level)=>buffer
+            bool scene = sceneImage && resource.Name == SceneColorResource;
+            string Read(string x,string y,string level) => scene
+                ? $"(_engineSceneImage?_engineDisplayTexel(int2({x},{y}),int2(width,height)):{ReadOriginal(x,y,level)})"
+                : ReadOriginal(x,y,level);
+            string ReadOriginal(string x,string y,string level)=>buffer
                 ?(packed?$"_enginePackedRead{n}({y}*width+{x})":scalarBuffers?$"float4({v}[({y}*width+{x})*4],{v}[({y}*width+{x})*4+1],{v}[({y}*width+{x})*4+2],{v}[({y}*width+{x})*4+3])":$"{v}[{y}*width+{x}]")
                 :resource.Kind=="depth2D" ? $"float4({v}.Load(int3({x},{y},{level})),0,0,1)"
                 :$"{v}.Load(int3({x},{y},{level}))";

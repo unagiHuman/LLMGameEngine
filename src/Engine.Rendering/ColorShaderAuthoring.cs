@@ -179,7 +179,7 @@ public static partial class ColorShaderAuthoring
     public static string Wrap(ShaderProgram program, ShaderBuildResult generated)
         =>Wrap(program,generated,LegacyScalarBufferSampling);
     internal static string Wrap(ShaderProgram program,ShaderBuildResult generated,bool scalarBuffers,bool legacyDisplayDepth=false,bool legacyPack=false,
-        bool legacyFragment=false, bool legacyDisplayFragment=false)
+        bool legacyFragment=false, bool legacyDisplayFragment=false, bool sceneImage=false)
     {
         Validate(program);
         if (!generated.Success || generated.Manifest!.IrSha256 != program.IrSha256 || ComputeShaderAuthoring.WithoutPackedBuffers(generated.Manifest.BindingAbi) != AbiFor(program))
@@ -195,7 +195,7 @@ public static partial class ColorShaderAuthoring
         string args = string.Join(",", program.Parameters.Select(p => p.Kind == "uniform" ? Uniform(p) :
             p.Name == ShaderProgram.GlslPassFragCoordinate ? ThreeFullscreenCoordinate : p.Name));
         bool sampled=program.Resources.Length>0;bool guarded=sampled||program.UsesTranscendentalExpressions||program.RequiresGraphFunctionChecks;
-        if(UsesView(program))return WrapView(program,generated,args,offset,sampled,scalarBuffers,legacyDisplayDepth);
+        if(UsesView(program))return WrapView(program,generated,args,offset,sampled,scalarBuffers,legacyDisplayDepth,sceneImage && CanSampleDisplayScene(program));
         bool pack = CanPackDisplay(program);
         bool vectorOutput = VectorOutput(program);
         bool attachment = !legacyFragment && program.FullscreenFragment && program.UsesThreeGpuMath &&

@@ -112,7 +112,39 @@ public static partial class ColorShaderAuthoring
     internal static bool CanMapDisplayDepth(ShaderProgram program) => program.UsesGlslPostView
         && program.ColorOutputEncoding == ColorOutputEncoding.DisplaySrgb && RenderViewInputs.RequiresImplicitDepth(program);
 
-    private static string WrapView(ShaderProgram program,ShaderBuildResult generated,string args,int uniformFloats,bool sampled,bool scalarBuffers,bool legacyDisplayDepth)
+    // A display post with explicit resources and no implicit depth can reuse slot zero.
+    // Its tensor path remains available to diagnostics and to arbitrary pass chains.
+    internal const uint DisplaySceneMode = 19;
+    internal const string DisplaySceneBinding = "[[vk::binding(0,0)]] Texture2D<float4> displayScene;";
+    internal const string SceneColorResource = "glslSceneColor";
+
+    internal static bool CanSampleDisplayScene(ShaderProgram program) => program.UsesGlslPostView
+        && !program.FullscreenFragment && program.ColorOutputEncoding == ColorOutputEncoding.DisplaySrgb
+        && !RenderViewInputs.RequiresImplicitDepth(program)
+        && !program.Parameters.Any(p => p.Kind == "input" && p.Name is "depth" or "color" or "auxColor")
+        && program.Resources.Any(r => r.Name == SceneColorResource && r.Kind == "colorBuffer")
+        && !program.Resources.Any(r => r.Kind is RenderMotionSampling.Kind or RenderIdentitySampling.Kind);
+
+    // Reconstruct the *display* texel before the author's own filter, including the
+    // clamp and float32 interpolation order of direct-frame.slang. Hardware linear
+    // filtering has different subtexel rounding at high-contrast boundaries.
+    private const string SceneImageSource = DisplaySceneBinding + "\n" + """
+        static bool _engineSceneImage;
+        float4 _engineDisplayTexel(int2 xy, int2 extent)
+        {
+            uint w,h;
+            displayScene.GetDimensions(w,h);
+            int2 last=int2(w,h)-1;
+            float2 q=clamp((float2(xy)+.5)*float2(w,h)/float2(extent)-.5,float2(0),float2(last));
+            int2 a=int2(floor(q)),b=min(a+1,last);
+            float2 f=frac(q);
+            float4 v=lerp(lerp(displayScene.Load(int3(a,0)),displayScene.Load(int3(b.x,a.y,0)),f.x),
+                          lerp(displayScene.Load(int3(a.x,b.y,0)),displayScene.Load(int3(b,0)),f.x),f.y);
+            return all((asuint(v)&uint4(0x7f800000u))!=uint4(0x7f800000u)) ? v : float4(asfloat(0x7fc00000u));
+        }
+        """;
+
+    private static string WrapView(ShaderProgram program,ShaderBuildResult generated,string args,int uniformFloats,bool sampled,bool scalarBuffers,bool legacyDisplayDepth,bool sceneImage)
     {
         // Keep the generated function first: adding View support must not shift its source-map lines.
         string output=sampled?"[[vk::binding(2,0)]] RWStructuredBuffer<uint> outputValues;":"[[vk::binding(2,0)]] RWStructuredBuffer<float> outputValues;";
@@ -128,7 +160,7 @@ public static partial class ColorShaderAuthoring
         """+"\n"+output+"\n"+"""
         [[vk::binding(3,0)]] StructuredBuffer<float> uniformValues;
         [[vk::binding(4,0)]] StructuredBuffer<float> auxValues;
-        """+"\n"+ UniformIndexSource.Helpers(program) + (guarded?SamplingSource(program,uniformFloats,forceGuard:program.UsesTranscendentalExpressions||program.RequiresGraphFunctionChecks,scalarBuffers:scalarBuffers,packedBuffers:ComputeShaderAuthoring.UsesPackedBuffers(generated.Manifest!.BindingAbi)):"")+ViewSource(program,uniformFloats)+"""
+        """+"\n"+ UniformIndexSource.Helpers(program) + (guarded?SamplingSource(program,uniformFloats,forceGuard:program.UsesTranscendentalExpressions||program.RequiresGraphFunctionChecks,scalarBuffers:scalarBuffers,packedBuffers:ComputeShaderAuthoring.UsesPackedBuffers(generated.Manifest!.BindingAbi),sceneImage:sceneImage):"")+ViewSource(program,uniformFloats)+"""
         struct Parameters { uint width,height,outWidth,outHeight; uint mode,uiCount,pad0,pad1; float threshold,intensity,exposure,contrast; float saturation,pad2,pad3,pad4; };
         [[vk::push_constant]] ConstantBuffer<Parameters> p;
 
@@ -168,6 +200,9 @@ public static partial class ColorShaderAuthoring
         }
         source = source.Replace("    float3 worldPosition;float viewDepth,cameraDistance;bool surfaceValid;", "", StringComparison.Ordinal)
             .Replace("    _engineViewReconstruct(uv,depth,worldPosition,viewDepth,cameraDistance,surfaceValid);", "", StringComparison.Ordinal);
+        if (sceneImage)
+            source = source.Replace("[[vk::binding(0,0)]] Texture2D<float> depthValues;", SceneImageSource, StringComparison.Ordinal)
+                .Replace("    _engineViewInvalid=false;", $"    _engineSceneImage=p.mode=={DisplaySceneMode};\n    _engineViewInvalid=false;", StringComparison.Ordinal);
         return program.Parameters.Any(parameter => parameter is { Kind: "input", Name: "depth" }) ? source
             : source.Replace("    float depth=depthValues.Load(int3(tid.xy,0));", "", StringComparison.Ordinal);
     }

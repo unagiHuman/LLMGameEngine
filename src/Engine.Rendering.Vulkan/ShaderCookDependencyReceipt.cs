@@ -125,7 +125,7 @@ public sealed partial class ShaderDevelopmentCooker
             // Capture the live scalar policy once for both request and actual wrapped bytes.
             string source = kind switch
             {
-                RenderShaderKind.Color => ColorShaderAuthoring.Wrap(program, generated, scalar),
+                RenderShaderKind.Color => ColorShaderAuthoring.Wrap(program, generated, scalar, sceneImage: true),
                 RenderShaderKind.Compute => ComputeShaderAuthoring.Wrap(program, generated, scalar),
                 _ => PostShaderAuthoring.Wrap(program, generated)
             };

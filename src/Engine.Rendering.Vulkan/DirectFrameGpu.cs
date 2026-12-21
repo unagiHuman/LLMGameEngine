@@ -12,19 +12,23 @@ public sealed unsafe partial class ForwardRenderer
         if (UpscaleBeforeDisplay && !_targetCopies.ContainsKey("extract-pass") &&
             _effectSteps.Any(step => step.Id == DisplayHdrUpscalePass && step.Input == "extracted"))
             plan.HdrInput = ComputePipeline(DirectFrameShaders.HdrInput, _effectLayout);
-        plan.Output = CreatePass(Format.R8G8B8A8Unorm);
+        if (!plan.Tiled) plan.Output = CreatePass(Format.R8G8B8A8Unorm);
         if (plan.Count > 1) plan.Intermediate = CreatePass(Format.R32G32B32A32Sfloat);
+        bool tiled = plan.Tiled;
+        var stage = tiled ? ShaderStageFlags.ComputeBit : ShaderStageFlags.FragmentBit;
         DescriptorSetLayoutBinding* bindings = stackalloc DescriptorSetLayoutBinding[2];
         bindings[0] = new(0, DescriptorType.SampledImage, 1, ShaderStageFlags.FragmentBit);
-        bindings[1] = new(1, DescriptorType.StorageBuffer, 1, ShaderStageFlags.FragmentBit);
+        bindings[1] = new(1, DescriptorType.StorageBuffer, 1, stage);
         var descriptor = new DescriptorSetLayoutCreateInfo { SType = StructureType.DescriptorSetLayoutCreateInfo,
             BindingCount = 2, PBindings = bindings };
         Check(CreateBudgetDescriptorSetLayout(_device, in descriptor, null, out plan.Binding), "DisplayBinding");
         Created();
-        var binding = plan.Binding;
-        var range = new PushConstantRange(ShaderStageFlags.FragmentBit, 0, (uint)sizeof(EffectParameters));
+        DescriptorSetLayout* sets = stackalloc DescriptorSetLayout[2];
+        sets[0] = plan.Binding;
+        if (tiled) sets[1] = DisplayLayout();
+        var range = new PushConstantRange(stage, 0, (uint)sizeof(EffectParameters));
         var layout = new PipelineLayoutCreateInfo { SType = StructureType.PipelineLayoutCreateInfo,
-            SetLayoutCount = 1, PSetLayouts = &binding, PushConstantRangeCount = 1, PPushConstantRanges = &range };
+            SetLayoutCount = tiled ? 2u : 1u, PSetLayouts = sets, PushConstantRangeCount = 1, PPushConstantRanges = &range };
         Check(CreateBudgetPipelineLayout(_device, in layout, null, out plan.Layout), "DisplayPipelineLayout");
         Created();
         uint count = (uint)plan.Count;
@@ -37,7 +41,7 @@ public sealed unsafe partial class ForwardRenderer
         Created();
 
         var allocate = new DescriptorSetAllocateInfo { SType = StructureType.DescriptorSetAllocateInfo,
-            DescriptorPool = plan.Pool, DescriptorSetCount = 1, PSetLayouts = &binding };
+            DescriptorPool = plan.Pool, DescriptorSetCount = 1, PSetLayouts = sets };
         var source = plan.Source ?? _color;
         var pixels = plan.Source is null ? _pipelineBuffers[plan.Input] : _defaultFxaaPacked ?? _pipelineBuffers["packed"];
         var buffer = new DescriptorBufferInfo(pixels.Handle, 0, plan.Source is null ? pixels.Bytes : 16UL);
@@ -46,8 +50,8 @@ public sealed unsafe partial class ForwardRenderer
         {
             bool last = i + 1 == plan.Count;
             var pass = last ? plan.Output : plan.Intermediate;
-            var shader = plan.Id(i) == FilterPass ? DirectFrameShaders.Fxaa : DirectFrameShaders.Display;
-            plan.Pipelines[i] = Pipeline(ThreeSampleShaders.Vertex, shader, pass, plan.Layout, false, false,
+            var shader = plan.Shader(i);
+            plan.Pipelines[i] = tiled ? ComputePipeline(shader, plan.Layout) : Pipeline(ThreeSampleShaders.Vertex, shader, pass, plan.Layout, false, false,
                 sceneBackground: true, rasterState: new(ForwardSide.Double, false));
             Check(_vk.AllocateDescriptorSets(_device, in allocate, out plan.Sets[i]), "DisplaySet");
             Created();
@@ -96,7 +100,7 @@ public sealed unsafe partial class ForwardRenderer
         if (_presentation is null) return;
         slot.Attachment = new NativeImage { Handle = slot.Image, View = slot.DisplayView,
             Format = Format.R8G8B8A8Unorm, Aspect = ImageAspectFlags.ColorBit, Width = width, Height = height };
-        slot.Frame = DisplayFramebuffer(_presentation.Output, slot.Attachment);
+        if (!_presentation.Tiled) slot.Frame = DisplayFramebuffer(_presentation.Output, slot.Attachment);
     }
 
     private void DestroyPresentation()
@@ -147,6 +151,25 @@ public sealed unsafe partial class ForwardRenderer
         bool last = index + 1 == plan.Count;
         var slot = target.Slot;
         var image = last ? slot.Attachment! : plan.Images[index]!;
+        if (plan.Tiled)
+        {
+            ValidateSharedGpuPublication(target);
+            SharedGpuNative.Barrier(_vk, _command, slot.Image,
+                slot.Initialized ? ImageLayout.General : ImageLayout.Undefined, ImageLayout.General,
+                slot.Initialized ? SlotAcquireFamily : SharedGpuNative.IgnoredFamily,
+                slot.Initialized ? SlotOwnerFamily : SharedGpuNative.IgnoredFamily,
+                0, AccessFlags.ShaderWriteBit, PipelineStageFlags.TopOfPipeBit, PipelineStageFlags.ComputeShaderBit);
+            var values = new EffectParameters { Width = plan.Width, Height = plan.Height, Mode = (uint)plan.First, Exposure = plan.Exposure ?? 1 };
+            _vk.CmdBindPipeline(_command, PipelineBindPoint.Compute, plan.Pipelines[index]);
+            _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Compute, plan.Layout, 0, 1, in plan.Sets[index], 0, null);
+            BindDisplayImage(plan.Layout, target);
+            _vk.CmdPushConstants(_command, plan.Layout, ShaderStageFlags.ComputeBit, 0, (uint)sizeof(EffectParameters), &values);
+            BudgetDispatch(_command, (plan.Width + 15) / 16, (plan.Height + 15) / 16, 1);
+            if (input.Overlay is { Quads.Count: > 0 })
+                Transition(image, ImageLayout.General, ImageLayout.ColorAttachmentOptimal, PipelineStageFlags.ComputeShaderBit,
+                    SampleWriter, AccessFlags.ShaderWriteBit, SampleBlend);
+            return;
+        }
         if (last)
         {
             ValidateSharedGpuPublication(target);
@@ -223,14 +246,17 @@ public sealed unsafe partial class ForwardRenderer
         }
     }
 
-    private void ReleasePresentation(SharedGpuPublication target)
+    private void ReleasePresentation(SharedGpuPublication target, bool overlay = false)
     {
         _presentationDraws++;
         MarkGpuInterval("presentation-copy-start");
-        Transition(target.Slot.Attachment!, ImageLayout.ColorAttachmentOptimal, ImageLayout.General,
-            SampleWriter, SampleWriter, AccessFlags.ColorAttachmentWriteBit, SampleBlend);
+        bool compute = !overlay && _presentation!.Tiled;
+        if (!compute)
+            Transition(target.Slot.Attachment!, ImageLayout.ColorAttachmentOptimal, ImageLayout.General,
+                SampleWriter, SampleWriter, AccessFlags.ColorAttachmentWriteBit, SampleBlend);
         SharedGpuNative.Barrier(_vk, _command, target.Slot.Image, ImageLayout.General, ImageLayout.General,
-            SlotOwnerFamily, SlotAcquireFamily, SampleBlend, 0, SampleWriter, PipelineStageFlags.BottomOfPipeBit);
+            SlotOwnerFamily, SlotAcquireFamily, compute ? AccessFlags.ShaderWriteBit : SampleBlend, 0,
+            compute ? PipelineStageFlags.ComputeShaderBit : SampleWriter, PipelineStageFlags.BottomOfPipeBit);
         MarkGpuInterval("presentation-copy-end");
     }
 }

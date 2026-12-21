@@ -19,9 +19,9 @@ public sealed unsafe partial class ForwardRenderer
         internal required string Input;
         internal required int FirstStep;
         internal required uint Width, Height;
-        internal bool Bloom, Fxaa, Scale, ImageInputs;
+        internal bool Bloom, Fxaa, Scale, ImageInputs, Tiled;
         internal Pipeline HdrInput;
-        internal string? Composer;
+        internal string? Composer, SceneReader;
         internal NativeImage? Source;
         internal float? Exposure;
         internal int Count => 1 + (Fxaa ? 1 : 0) + (Scale ? 1 : 0);
@@ -36,8 +36,10 @@ public sealed unsafe partial class ForwardRenderer
         internal CompiledRenderGraph? Basis, Graph;
         internal RenderPipelineShaderPaths? Paths;
         internal int Index(string id) => id == ResizePass ? Count - 1 : id == FilterPass && Fxaa ? 1 : 0;
-        internal string Id(int index) => index == 0 ? First == DisplayOp.Fxaa ? FilterPass : DisplayPass :
+        internal string Id(int index) => index == 0 ? (Tiled || First == DisplayOp.Fxaa ? FilterPass : DisplayPass) :
             index == 1 && Fxaa ? FilterPass : ResizePass;
+        internal SpirvAsset Shader(int index) => Id(index) != FilterPass ? DirectFrameShaders.Display :
+            Tiled ? DirectFrameShaders.TiledFxaa : DirectFrameShaders.Fxaa;
     }
 
     private ImagePresentation? _presentation;
@@ -152,10 +154,10 @@ public sealed unsafe partial class ForwardRenderer
     }
 
     private bool CanPresentImage(SharedGpuPublication? publication, ForwardFrameInput input)
-        => publication is { Slot.Frame.Handle: not 0 } && CanPresentImageCandidate(input);
+        => publication is { Slot.Attachment: not null } && CanPresentImageCandidate(input);
 
     private bool CanPresentImageCandidate(ForwardFrameInput input)
-        => _presentation is { } plan &&
+        => _presentation is { } plan && (!plan.Tiled || input.Ui.Length == 0) &&
             ReferenceEquals(plan.Paths, _pipelinePaths) && input.Scene.Views?.ColorSchedule is null &&
             (_recordingGpuFrame is null || RecordingLocalFrame);
 
@@ -176,6 +178,18 @@ public sealed unsafe partial class ForwardRenderer
         bool hdrInput = plan.HdrInput.Handle != 0 && basis.Passes.Any(p => p.Id == DisplayHdrUpscalePass) &&
             !basis.Passes.Any(p => p.Id is not ("extract-pass" or DisplayHdrUpscalePass) &&
                 p.Accesses.Any(a => a.ResourceId == "extracted"));
+        // The author may read only the display-sized color sample from the
+        // skipped buffer. Every other consumer must still see a materialized tensor.
+        plan.SceneReader = null;
+        if (hdrInput && _samples is null && plan.FirstStep >= 2 && _effectSteps[plan.FirstStep - 2].Id == DisplayHdrUpscalePass &&
+            !_targetCopies.ContainsKey(DisplayHdrUpscalePass) && _effectSteps[plan.FirstStep - 1] is { } reader &&
+            UsesSceneImage(reader) && reader.Output == plan.Input &&
+            !basis.Passes.Any(p => p.Id != reader.Id && p.Id != DisplayHdrUpscalePass &&
+                p.Accesses.Any(a => a.ResourceId == DisplayHdrBuffer)))
+        {
+            plan.SceneReader = reader.Id;
+            skip.Add(DisplayHdrUpscalePass);
+        }
         plan.ImageInputs |= hdrInput;
         if (plan.ImageInputs) skip.Add("extract-pass");
         string end = plan.Id(plan.Count - 1);
@@ -190,8 +204,8 @@ public sealed unsafe partial class ForwardRenderer
                 passes.Add(pass with
                 {
                     ShaderSha256 = hdrInput && pass.Id == DisplayHdrUpscalePass ? DirectFrameShaders.HdrInput.Sha256 : pass.ShaderSha256,
-                    After = pass.After.Where(id => id != "extract-pass").ToArray(),
-                    Accesses = pass.Accesses.Select(a => a.ResourceId == "extracted"
+                    After = pass.After.Where(id => id != "extract-pass" && (plan.SceneReader is null || id != DisplayHdrUpscalePass)).ToArray(),
+                    Accesses = pass.Accesses.Select(a => a.ResourceId == "extracted" || pass.Id == plan.SceneReader && a.ResourceId == DisplayHdrBuffer
                         ? new GraphAccess("color", _samples is null ? "compute-sampled-read" : "sampled-read")
                         : a).Distinct().ToArray()
                 });
@@ -205,9 +219,10 @@ public sealed unsafe partial class ForwardRenderer
             string id = plan.Id(i);
             string destination = i + 1 == plan.Count ? "output" : id + "-image";
             if (destination != "output") resources.Add(new(destination, "color", "RGBA32_SFLOAT", false, null));
-            var shader = id == FilterPass ? DirectFrameShaders.Fxaa : DirectFrameShaders.Display;
-            passes.Add(new(id, "Direct presentation", [new(source, i == 0 && plan.Source != _color ? "fragment-read" : "sampled-read"),
-                new(destination, "color-write")], [], "ForwardRenderer.DrawPresentation", shader.Sha256));
+            var shader = plan.Shader(i);
+            string read = plan.Tiled ? "compute-read" : i == 0 && plan.Source != _color ? "fragment-read" : "sampled-read";
+            passes.Add(new(id, "Direct presentation", [new(source, read),
+                new(destination, plan.Tiled ? "compute-image-write" : "color-write")], [], "ForwardRenderer.DrawPresentation", shader.Sha256));
             source = destination;
         }
         passes.AddRange(stores);

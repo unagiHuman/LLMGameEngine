@@ -100,7 +100,7 @@ public sealed unsafe partial class ForwardRenderer
                 var aux=custom?Source(ColorUniformId(step.Id)):_pipelineUi!;
                 var secondary=Source(step.Id==FusedOutputPackPass?"scaled":
                     custom?step.Custom!.AuxiliaryInput??step.Input:_neuralRgbSource);
-                WriteReplacementColorDescriptors(set,Source(step.Input),Source(step.Output),aux,secondary,custom);
+                WriteReplacementColorDescriptors(set,Source(step.Input),Source(step.Output),aux,secondary,custom && !UsesSceneImage(step));
                 if(custom)WriteColorSampleDescriptors(step,set,buffers);
             }
             Wait();Begin();
