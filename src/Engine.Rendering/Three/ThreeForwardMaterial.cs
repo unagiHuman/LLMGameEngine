@@ -297,6 +297,7 @@ public static partial class THREE
             if (VolumeBackground && !transparent && standard)
                 stem = MaterialShaderAuthoring.ThreeBackdropMarker + stem;
             if (lit && RectangularShadows) stem = MaterialShaderAuthoring.RectangularShadowMarker + stem;
+            if (cascadeReceiver && !transparent) stem = MaterialShaderAuthoring.IndexedSunMarker + stem;
             string entry = stem + (display is { } output
                 ? ThreeForwardFog.EntrySuffix(output, perView) : MaterialShaderAuthoring.OutputFogSuffix);
             if (transmissionVariant) entry = MaterialShaderAuthoring.ThreeTransmissionMarker + entry;

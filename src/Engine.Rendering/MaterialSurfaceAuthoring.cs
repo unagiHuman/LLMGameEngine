@@ -310,7 +310,8 @@ public static partial class MaterialShaderAuthoring
         string plainEnvironment = LitEnvironmentSource(GlslLitEnvironmentSource.Value, physical, fragment);
         surface = surface.Replace(plainEnvironment, LitEnvironmentSource(sceneLights, physical, fragment), StringComparison.Ordinal);
         return CascadeParameter(fragment) is null ? surface : ThreeCascadeLights(surface, localShadows,
-            fragment.EntryPoint.Contains(ThreeSoftSpotMarker, StringComparison.Ordinal), rectangular);
+            fragment.EntryPoint.Contains(ThreeSoftSpotMarker, StringComparison.Ordinal), rectangular,
+            fragment.EntryPoint.Contains(IndexedSunMarker, StringComparison.Ordinal));
     }
 
     private static string WrapSurface(ShaderProgram fragment,ShaderProgram vertex,string fixedForwardSource,string? fixedHdrSource,bool orientFaces=false)

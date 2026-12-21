@@ -128,6 +128,10 @@ internal static partial class Program
         var programs = renderer.CapturePrograms();
         Check("three-csm-receivers", programs.Count(p => p.Cook().Fragment.Parameters.Any(v => v.Name == "threeCascadeGroup")) == 1 &&
             renderer.SceneLighting!.LocalShadows.Count == 5 && taa.accumulateIndex == -1, "Cook distinguishes setupMaterial and consumes no samples.");
+        static float OrderedSun(ForwardSceneLighting lighting) => BitConverter.ToSingle(lighting.BufferData[12..]);
+        Check("three-csm-indexed", OrderedSun(renderer.SceneLighting!) == 5 &&
+            programs.Count(p => p.Cook().Fragment.EntryPoint.Contains(MaterialShaderAuthoring.IndexedSunMarker, StringComparison.Ordinal)) == 1,
+            "Only the registered receiver selects a single interval from a complete sun.");
         var builder = new RenderSceneBuilder();
         builder.AddCamera("main", renderer.Setup(builder));
         var host = new ThreePresentation();
@@ -146,6 +150,7 @@ internal static partial class Program
         csm.updateFrustums();
         for (int i = 3; i <= 8; ++i) Frame(i);
         Check("three-taa-hold", Frame(9).Count == 0 && taa.accumulateIndex == 32 && renderer.SceneLighting != old, "Held after 32. Fade updates the light buffer.");
+        Check("three-csm-overlap", OrderedSun(renderer.SceneLighting!) == 0, "Fade restores the overlapping light loop without a new Cook.");
         taa.accumulateIndex = -1;
         Check("three-taa-reset", Frame(10).Start == 0 && taa.accumulateIndex == 4, "Explicit restart.");
         taa.accumulate = false;
