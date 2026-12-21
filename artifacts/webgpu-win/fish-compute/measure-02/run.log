@@ -1,0 +1,188 @@
+2026-12-21T02:17:54.339Z ロック取得 50070 ms page
+2026-12-21T02:17:54.650Z Chrome/158.0.8127.109 headless new pid 51188
+2026-12-21T02:17:54.994Z probe http://127.0.0.1:60418/test.html?kind=probe
+2026-12-21T02:17:55.064Z probe warn The powerPreference option is currently ignored when calling requestAdapter() on Windows. See https://crbug.com/369219127
+2026-12-21T02:17:55.715Z probe 完了  {"vendor":"nvidia","architecture":"lovelace","device":"","description":"","isFallbackAdapter":false,"timestamp":true}
+2026-12-21T02:17:56.075Z js-1 http://127.0.0.1:60418/?offload=js&measure=1
+2026-12-21T02:17:57.873Z js-1 warn THREE.WebGLProgram: Program Info Log: (98,12-86): warning X3595: gradient instruction used in a loop with varying iteration; partial derivatives may have undefined value
+(98,12-86): warning X3595: gradient instruction used in a loop with varying iteration; partial derivatives may have undefined value
+2026-12-21T02:17:58.344Z js-1 warn THREE.WebGLProgram: Program Info Log: (106,12-86): warning X3595: gradient instruction used in a loop with varying iteration; partial derivatives may have undefined value
+(106,12-86): warning X3595: gradient instruction used in a loop with varying iteration; partial derivatives may have undefined value
+2026-12-21T02:17:58.750Z js-1 warn THREE.WebGLProgram: Program Info Log: (106,12-86): warning X3595: gradient instruction used in a loop with varying iteration; partial derivatives may have undefined value
+(106,12-86): warning X3595: gradient instruction used in a loop with varying iteration; partial derivatives may have undefined value
+2026-12-21T02:18:16.557Z js-1 log {
+  "ok": true,
+  "visibilityState": "visible",
+  "hasFocus": true,
+  "changes": [
+    {
+      "tick": 0,
+      "visibilityState": "visible",
+      "hasFocus": true
+    }
+  ],
+  "initial": 180,
+  "warm": 64,
+  "frameMs": {
+    "median": 5.889999985694885,
+    "p95": 6.409999966621399,
+    "max": 10.045000076293945,
+    "sum": 3559.1649997234344
+  },
+  "intervalMs": {
+    "median": 16.662500023841858,
+    "p95": 16.860000014305115,
+    "max": 18.384999990463257,
+    "sum": 999
+2026-12-21T02:18:16.949Z js-1 完了  {"median":5.394999980926514,"p95":5.915000081062317,"max":9.415000081062317,"sum":3265.899999856949}
+2026-12-21T02:18:17.283Z wasm-1 http://127.0.0.1:60418/?offload=wasm&measure=1
+2026-12-21T02:18:30.291Z wasm-1 log {
+  "ok": true,
+  "visibilityState": "visible",
+  "hasFocus": true,
+  "changes": [
+    {
+      "tick": 0,
+      "visibilityState": "visible",
+      "hasFocus": true
+    }
+  ],
+  "initial": 180,
+  "warm": 64,
+  "frameMs": {
+    "median": 5.932500064373016,
+    "p95": 6.370000004768372,
+    "max": 9.590000033378601,
+    "sum": 3578.625000834465
+  },
+  "intervalMs": {
+    "median": 16.669999957084656,
+    "p95": 16.860000014305115,
+    "max": 17.399999976158142,
+    "sum": 9999.
+2026-12-21T02:18:30.900Z wasm-1 完了  {"median":5.445000052452087,"p95":5.850000023841858,"max":8.93500006198883,"sum":3287.140000939369}
+2026-12-21T02:18:31.231Z gpu-1 http://127.0.0.1:60418/?offload=gpu&measure=1
+2026-12-21T02:18:31.298Z gpu-1 warn The powerPreference option is currently ignored when calling requestAdapter() on Windows. See https://crbug.com/369219127
+2026-12-21T02:18:44.234Z gpu-1 完了  {"median":8.800000011920929,"p95":11.419999957084656,"max":15.475000023841858,"sum":4245.1849982738495}
+2026-12-21T02:18:44.567Z gpu0-1 http://127.0.0.1:60418/?offload=gpu&lag=0&measure=1
+2026-12-21T02:18:44.633Z gpu0-1 warn The powerPreference option is currently ignored when calling requestAdapter() on Windows. See https://crbug.com/369219127
+2026-12-21T02:18:57.577Z gpu0-1 完了  {"median":9.965000033378601,"p95":11.674999952316284,"max":13.389999985694885,"sum":5374.654999732971}
+2026-12-21T02:18:57.907Z js-2 http://127.0.0.1:60418/?offload=js&measure=1
+2026-12-21T02:19:10.756Z js-2 log {
+  "ok": true,
+  "visibilityState": "visible",
+  "hasFocus": true,
+  "changes": [
+    {
+      "tick": 0,
+      "visibilityState": "visible",
+      "hasFocus": true
+    }
+  ],
+  "initial": 180,
+  "warm": 64,
+  "frameMs": {
+    "median": 5.814999938011169,
+    "p95": 6.360000014305115,
+    "max": 8.465000033378601,
+    "sum": 3497.6250010728836
+  },
+  "intervalMs": {
+    "median": 16.662499964237213,
+    "p95": 16.9099999666214,
+    "max": 17.509999990463257,
+    "sum": 9999.7
+2026-12-21T02:19:11.132Z js-2 完了  {"median":5.322500050067902,"p95":5.855000019073486,"max":7.934999942779541,"sum":3213.7999987602234}
+2026-12-21T02:19:11.459Z wasm-2 http://127.0.0.1:60418/?offload=wasm&measure=1
+2026-12-21T02:19:24.524Z wasm-2 log {
+  "ok": true,
+  "visibilityState": "visible",
+  "hasFocus": true,
+  "changes": [
+    {
+      "tick": 0,
+      "visibilityState": "visible",
+      "hasFocus": true
+    }
+  ],
+  "initial": 180,
+  "warm": 64,
+  "frameMs": {
+    "median": 5.985000014305115,
+    "p95": 6.600000023841858,
+    "max": 11.634999990463257,
+    "sum": 3626.53500020504
+  },
+  "intervalMs": {
+    "median": 16.665000081062317,
+    "p95": 16.865000009536743,
+    "max": 17.365000009536743,
+    "sum": 10000
+2026-12-21T02:19:25.082Z wasm-2 完了  {"median":5.485000014305115,"p95":6.019999980926514,"max":10.815000057220459,"sum":3328.3700001239777}
+2026-12-21T02:19:25.413Z gpu-2 http://127.0.0.1:60418/?offload=gpu&measure=1
+2026-12-21T02:19:25.479Z gpu-2 warn The powerPreference option is currently ignored when calling requestAdapter() on Windows. See https://crbug.com/369219127
+2026-12-21T02:19:38.436Z gpu-2 完了  {"median":9.552499949932098,"p95":11.524999976158142,"max":13.27999997138977,"sum":4689.05499958992}
+2026-12-21T02:19:38.760Z gpu0-2 http://127.0.0.1:60418/?offload=gpu&lag=0&measure=1
+2026-12-21T02:19:38.825Z gpu0-2 warn The powerPreference option is currently ignored when calling requestAdapter() on Windows. See https://crbug.com/369219127
+2026-12-21T02:19:51.760Z gpu0-2 完了  {"median":10.212500035762787,"p95":11.860000014305115,"max":12.919999957084656,"sum":5851.609999656677}
+2026-12-21T02:19:52.084Z js-3 http://127.0.0.1:60418/?offload=js&measure=1
+2026-12-21T02:20:04.956Z js-3 log {
+  "ok": true,
+  "visibilityState": "visible",
+  "hasFocus": true,
+  "changes": [
+    {
+      "tick": 0,
+      "visibilityState": "visible",
+      "hasFocus": true
+    }
+  ],
+  "initial": 180,
+  "warm": 64,
+  "frameMs": {
+    "median": 5.879999995231628,
+    "p95": 6.644999980926514,
+    "max": 9.184999942779541,
+    "sum": 3577.9599986076355
+  },
+  "intervalMs": {
+    "median": 16.665000021457672,
+    "p95": 16.884999990463257,
+    "max": 17.694999933242798,
+    "sum": 9999
+2026-12-21T02:20:05.387Z js-3 完了  {"median":5.39000004529953,"p95":6.084999918937683,"max":8.544999957084656,"sum":3288.04999935627}
+2026-12-21T02:20:05.711Z wasm-3 http://127.0.0.1:60418/?offload=wasm&measure=1
+2026-12-21T02:20:18.641Z wasm-3 log {
+  "ok": true,
+  "visibilityState": "visible",
+  "hasFocus": true,
+  "changes": [
+    {
+      "tick": 0,
+      "visibilityState": "visible",
+      "hasFocus": true
+    }
+  ],
+  "initial": 180,
+  "warm": 64,
+  "frameMs": {
+    "median": 6.0625,
+    "p95": 6.625,
+    "max": 9.950000047683716,
+    "sum": 3649.070001244545
+  },
+  "intervalMs": {
+    "median": 16.66000008583069,
+    "p95": 16.87000000476837,
+    "max": 17.049999952316284,
+    "sum": 9999.959999918938
+  },
+  "fps"
+2026-12-21T02:20:19.046Z wasm-3 完了  {"median":5.555000007152557,"p95":6.010000109672546,"max":9.205000042915344,"sum":3347.395000576973}
+2026-12-21T02:20:19.378Z gpu-3 http://127.0.0.1:60418/?offload=gpu&measure=1
+2026-12-21T02:20:19.446Z gpu-3 warn The powerPreference option is currently ignored when calling requestAdapter() on Windows. See https://crbug.com/369219127
+2026-12-21T02:20:32.393Z gpu-3 完了  {"median":8.960000038146973,"p95":11.324999928474426,"max":13.034999966621399,"sum":4315.499998807907}
+2026-12-21T02:20:32.723Z gpu0-3 http://127.0.0.1:60418/?offload=gpu&lag=0&measure=1
+2026-12-21T02:20:32.784Z gpu0-3 warn The powerPreference option is currently ignored when calling requestAdapter() on Windows. See https://crbug.com/369219127
+2026-12-21T02:20:46.024Z gpu0-3 完了  {"median":9.870000004768372,"p95":11.730000019073486,"max":12.744999885559082,"sum":5245.345000505447}
+2026-12-21T02:20:46.168Z 終了
