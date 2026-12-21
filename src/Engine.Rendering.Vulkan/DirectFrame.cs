@@ -20,6 +20,7 @@ public sealed unsafe partial class ForwardRenderer
         internal required int FirstStep;
         internal required uint Width, Height;
         internal bool Bloom, Fxaa, Scale, ImageInputs;
+        internal Pipeline HdrInput;
         internal string? Composer;
         internal NativeImage? Source;
         internal float? Exposure;
@@ -165,6 +166,12 @@ public sealed unsafe partial class ForwardRenderer
         // mip request still needs its own blits and is recorded as such.
         plan.ImageInputs = plan.FirstStep > 0 && !_targetCopies.ContainsKey("extract-pass") &&
             (_samples is not null || GetPipelineRecordingPlan(basis) is not null && _pipelineRecordingPlan!.CanDeferExtraction);
+        // Only a single bilinear reader may replace extraction. Other
+        // consumers (including copies and history) need the original tensor.
+        bool hdrInput = plan.HdrInput.Handle != 0 && basis.Passes.Any(p => p.Id == DisplayHdrUpscalePass) &&
+            !basis.Passes.Any(p => p.Id is not ("extract-pass" or DisplayHdrUpscalePass) &&
+                p.Accesses.Any(a => a.ResourceId == "extracted"));
+        plan.ImageInputs |= hdrInput;
         if (plan.ImageInputs) skip.Add("extract-pass");
         string end = plan.Id(plan.Count - 1);
         var passes = new List<GraphPass>();
@@ -177,6 +184,7 @@ public sealed unsafe partial class ForwardRenderer
             else if (plan.ImageInputs)
                 passes.Add(pass with
                 {
+                    ShaderSha256 = hdrInput && pass.Id == DisplayHdrUpscalePass ? DirectFrameShaders.HdrInput.Sha256 : pass.ShaderSha256,
                     After = pass.After.Where(id => id != "extract-pass").ToArray(),
                     Accesses = pass.Accesses.Select(a => a.ResourceId == "extracted"
                         ? new GraphAccess("color", _samples is null ? "compute-sampled-read" : "sampled-read")

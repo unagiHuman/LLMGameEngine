@@ -9,6 +9,9 @@ public sealed unsafe partial class ForwardRenderer
     private void CreatePresentation(ImagePresentation plan)
     {
         _presentation = plan;
+        if (UpscaleBeforeDisplay && !_targetCopies.ContainsKey("extract-pass") &&
+            _effectSteps.Any(step => step.Id == DisplayHdrUpscalePass && step.Input == "extracted"))
+            plan.HdrInput = ComputePipeline(DirectFrameShaders.HdrInput, _effectLayout);
         plan.Output = CreatePass(Format.R8G8B8A8Unorm);
         if (plan.Count > 1) plan.Intermediate = CreatePass(Format.R32G32B32A32Sfloat);
         DescriptorSetLayoutBinding* bindings = stackalloc DescriptorSetLayoutBinding[2];
@@ -108,6 +111,7 @@ public sealed unsafe partial class ForwardRenderer
             }
             if (slot.Frame.Handle != 0) { _vk.DestroyFramebuffer(_device, slot.Frame, null); Destroyed(); }
         }
+        if (plan.HdrInput.Handle != 0) { _vk.DestroyPipeline(_device, plan.HdrInput, null); Destroyed(); }
         foreach (var frame in plan.Frames)
             if (frame.Handle != 0) { _vk.DestroyFramebuffer(_device, frame, null); Destroyed(); }
         foreach (var pipeline in plan.Pipelines)
@@ -123,6 +127,17 @@ public sealed unsafe partial class ForwardRenderer
         if (plan.Output.Handle != 0) { _vk.DestroyRenderPass(_device, plan.Output, null); Destroyed(); }
         foreach (var image in plan.Images) if (image is not null) Free(image);
         _presentation = null;
+    }
+
+    private void DispatchDisplayInput(ImagePresentation plan)
+    {
+        var p = new EffectParameters { Width = _renderWidth, Height = _renderHeight,
+            OutWidth = plan.Width, OutHeight = plan.Height };
+        var set = FrameEffectSet(DisplayHdrUpscalePass);
+        _vk.CmdBindPipeline(_command, PipelineBindPoint.Compute, plan.HdrInput);
+        _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Compute, _effectLayout, 0, 1, in set, 0, null);
+        _vk.CmdPushConstants(_command, _effectLayout, ShaderStageFlags.ComputeBit, 0, (uint)sizeof(EffectParameters), &p);
+        BudgetDispatch(_command, (p.OutWidth + 7) / 8, (p.OutHeight + 7) / 8, 1);
     }
 
     private void DrawPresentation(string id, SharedGpuPublication target, ForwardFrameInput input, ref int draws)

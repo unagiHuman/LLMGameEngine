@@ -1095,6 +1095,8 @@ public sealed unsafe partial class ForwardRenderer
                 if (_forwardCube is { Update: true } && !graph.Passes.Any(p => p.Id == "transparent-pass"))
                     RecordCubeAt(_renderViewTargets.Count + 1 + _outputViews.Count, ref draws, ref instanceDraws);
             }
+            else if (imageFrame && pass.Id == DisplayHdrUpscalePass && _presentation is { ImageInputs: true, HdrInput.Handle: not 0 } hdr)
+                DispatchDisplayInput(hdr);
             else if (imageFrame && pass.Id is DisplayPass or FilterPass or ResizePass)
                 DrawPresentation(pass.Id, publication!.Value, input, ref draws);
             else if (directDisplay && pass.Id == _displayPackPass)

@@ -1,7 +1,11 @@
 // Compiled by eng/generate-direct-frame.ps1. FXAA uses the same sampling math
 // as effects.slang, with pixel() reading the preceding color attachment.
 [[vk::binding(0,0)]] Texture2D<float4> source;
+#ifdef ENGINE_HDR_INPUT
+[[vk::binding(2,0)]] RWStructuredBuffer<float4> outputPixels;
+#else
 [[vk::binding(1,0)]] StructuredBuffer<float4> inputPixels;
+#endif
 struct Settings {
     uint width, height, outWidth, outHeight;
     uint mode, fromBuffer, bloom, intermediate;
@@ -13,12 +17,27 @@ struct Settings {
 float4 pixel(int2 xy)
 {
     xy = clamp(xy, int2(0), int2(p.width-1,p.height-1));
+#ifndef ENGINE_HDR_INPUT
     if (p.fromBuffer != 0) return inputPixels[xy.y*p.width+xy.x];
+#endif
     return source.Load(int3(xy,0));
 }
 
 // ENGINE_SAMPLE_AND_FXAA
 
+#ifdef ENGINE_HDR_INPUT
+// A display-space author may require a Float4 input. Write just that
+// declared buffer, without exporting a second copy at render resolution.
+[shader("compute")]
+[numthreads(8,8,1)]
+void main(uint3 tid:SV_DispatchThreadID)
+{
+    if (tid.x >= p.outWidth || tid.y >= p.outHeight) return;
+    float2 q = (float2(tid.xy)+.5)*float2(p.width,p.height)/float2(p.outWidth,p.outHeight)-.5;
+    float4 v = samplePixel(q);
+    outputPixels[tid.y*p.outWidth+tid.x] = finite4(v) ? v : float4(asfloat(0x7fc00000u));
+}
+#else
 float3 encode(float3 linear, float exponent)
 {
     float3 c = max(linear,0);
@@ -68,3 +87,4 @@ float4 main(float4 position:SV_Position) : SV_Target0
     float alpha = p.bloom == 2 ? pixel(int2(position.xy)).a : 1;
     return float4(p.intermediate != 0 ? c : floor(saturate(c)*255+.5)/255,alpha);
 }
+#endif
