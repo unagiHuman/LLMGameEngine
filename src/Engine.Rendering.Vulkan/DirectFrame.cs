@@ -128,6 +128,11 @@ public sealed unsafe partial class ForwardRenderer
             cursor = 0;
         }
         if (cursor < 0 || cursor >= _effectSteps.Count) return null;
+        // A legacy display shader followed by bilinear scaling is sampled,
+        // even at 1:1. Float coordinate rounding is visible in saved replays.
+        // Read the author buffer at those coordinates in the final draw.
+        if (op == DisplayOp.Copy && _effectSteps[cursor].Id is "scale-pass" or FusedOutputPackPass)
+            op = DisplayOp.Scale;
         if (image is null && (!_pipelineBuffers.TryGetValue(input, out var pixels) || pixels.Bytes != (ulong)w * h * 16))
             return null;
         // A chain is eligible only when all removed producers feed the next
@@ -141,7 +146,7 @@ public sealed unsafe partial class ForwardRenderer
             plan.GeometryInputs.Any(g => removed.Contains(g.ResourceId) ||
                 g.PreviousWorld is { } previous && removed.Contains(previous.ResourceId)) ||
             _effectSteps.Skip(cursor).Any(s => _targetCopies.ContainsKey(s.Id)))) return null;
-        return new() { First = op, Fxaa = fxaa, Bloom = bloom, Scale = w != width || h != height,
+        return new() { First = op, Fxaa = fxaa, Bloom = bloom, Scale = op != DisplayOp.Scale && (w != width || h != height),
             Input = input, FirstStep = cursor, Width = w, Height = h, Source = image, Composer = composer,
             Exposure = exposure, Paths = paths };
     }
