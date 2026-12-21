@@ -424,7 +424,10 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             // Deferred uses its authored G-buffer. Keep only ABI-compatible placeholders for the
             // unused Forward attachments; source images and authored lighting shadows stay full size.
             uint forwardWidth=CompactDeferredAllocations?1u:_renderWidth,forwardHeight=CompactDeferredAllocations?1u:_renderHeight;
-            _color=Image(forwardWidth,forwardHeight,settings is null?Format.R8G8B8A8Unorm:HdrAttachmentFormat,_frameRecorder is null?HdrAttachmentUsage:HdrAttachmentUsage|ImageUsageFlags.TransferDstBit|ImageUsageFlags.TransferSrcBit,ImageAspectFlags.ColorBit,mutableSrgb:(settings is null||threeDirect)&&_overlayShaderPaths is not null);
+            _color = CreateResolvedPyramid(forwardWidth, forwardHeight) ?? Image(forwardWidth, forwardHeight,
+                settings is null ? Format.R8G8B8A8Unorm : HdrAttachmentFormat,
+                _frameRecorder is null ? HdrAttachmentUsage : HdrAttachmentUsage | ImageUsageFlags.TransferDstBit | ImageUsageFlags.TransferSrcBit,
+                ImageAspectFlags.ColorBit, mutableSrgb: (settings is null || threeDirect) && _overlayShaderPaths is not null);
             _ids=Image(forwardWidth,forwardHeight,Format.R32Uint,ImageUsageFlags.ColorAttachmentBit|ImageUsageFlags.TransferSrcBit|(_usesMotion?ImageUsageFlags.SampledBit:0),ImageAspectFlags.ColorBit);
             if(UsesSurfaceImage&&!UsesDirectDeferredGuide)_surfaceData=Image(_renderWidth,_renderHeight,Format.R32G32B32A32Sfloat,ImageUsageFlags.TransferSrcBit|ImageUsageFlags.SampledBit|(IsDeferred?ImageUsageFlags.TransferDstBit:ImageUsageFlags.ColorAttachmentBit),ImageAspectFlags.ColorBit);
             _depth=Image(forwardWidth,forwardHeight,_mainDepthFormat,ImageUsageFlags.DepthStencilAttachmentBit|ImageUsageFlags.TransferSrcBit|(pipelinePaths?.ColorPipeline is not null?ImageUsageFlags.SampledBit:0),ImageAspectFlags.DepthBit);

@@ -195,7 +195,7 @@ public sealed unsafe partial class ForwardRenderer
         {
             // After a resolve the persistent sum is still in shader-read layout.
             // The hold and result are discarded only after their last readers finish.
-            var reader = target == samples.Result ? PipelineStageFlags.ComputeShaderBit : SampleReader;
+            var reader = target == samples.Result ? PipelineStageFlags.ComputeShaderBit | SampleReader : SampleReader;
             Transition(target.Image, clear ? ImageLayout.Undefined : ImageLayout.ShaderReadOnlyOptimal,
                 ImageLayout.ColorAttachmentOptimal, reader | SampleWriter, SampleWriter,
                 AccessFlags.ShaderReadBit | AccessFlags.ColorAttachmentWriteBit, SampleBlend);
@@ -255,7 +255,7 @@ public sealed unsafe partial class ForwardRenderer
                 if (frame.End < 32) BlendSample(targets.Preview, 1 - frame.End / 32f);
                 _vk.CmdEndRenderPass(_command);
             }
-            FinishSampleImage(targets.Result, PipelineStageFlags.ComputeShaderBit);
+            FinishSampleImage(targets.Result, PipelineStageFlags.ComputeShaderBit | SampleReader);
             targets.Pending = _sampleResult is not null && _pipelinePaths!.DevelopmentNonfiniteCompute is null;
             if (!targets.Pending) DispatchEffect(_effectSteps[0], 0, targets.Output);
             if (input.Scene.Camera.ThreeSamples.HasValue)

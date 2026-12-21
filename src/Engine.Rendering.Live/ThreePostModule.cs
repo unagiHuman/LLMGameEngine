@@ -72,18 +72,7 @@ public abstract partial class ThreePostModule<TScene> : ISkeletonPostProcessing,
             display.NoteGlslOutput(output);
             return display.Build("threeScreenOutput", GlslOutputs.Color(display, output, ColorOutputEncoding.DisplaySrgb));
         }
-        // Without a final quad, match the WebGLRenderer defaults: NoToneMapping and SRGBColorSpace output.
-        var graph = new ShaderGraphBuilder();
-        var rgba = GlslInputs.Post(graph).CompilePost("""
-            uniform sampler2D iChannel0;
-            void mainImage(out vec4 color, in vec2 xy) {
-                vec4 linear = texture(iChannel0, vUv);
-                vec3 c = max(linear.rgb, vec3(0.0));
-                vec3 srgb = mix(pow(c, vec3(0.41666)) * 1.055 - vec3(0.055), c * 12.92, step(c, vec3(0.0031308)));
-                color = vec4(srgb, linear.a);
-            }
-            """);
-        return graph.Build("threeBasicPost", GlslOutputs.Color(graph, rgba, ColorOutputEncoding.DisplaySrgb));
+        return THREE.BasicScreenProgram();
     }
 
     public SkeletonPostPass ConfigurePost(ColorPipelineBuilder colors, ShaderDevelopmentCooker cooker)

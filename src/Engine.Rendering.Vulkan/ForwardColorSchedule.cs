@@ -188,8 +188,12 @@ public sealed unsafe partial class ForwardRenderer
                         AccessFlags.TransferReadBit, AccessFlags.MemoryWriteBit);
                 }
                 else if (!_colorTargetsInitialized) ClearHeldTarget(buffer, output.Pass.Clear, output.Half);
-                FiniteValidationBarrier(buffer, PipelineStageFlags.AllCommandsBit, PipelineStageFlags.AllCommandsBit,
-                    AccessFlags.MemoryWriteBit, AccessFlags.MemoryReadBit);
+                // A retained, unchanged buffer has no new write to publish.
+                if (!_colorTargetsInitialized || output.Source is not null)
+                    FiniteValidationBarrier(buffer, PipelineStageFlags.TransferBit,
+                        PipelineStageFlags.ComputeShaderBit | PipelineStageFlags.FragmentShaderBit |
+                        PipelineStageFlags.VertexShaderBit | PipelineStageFlags.TransferBit,
+                        AccessFlags.TransferWriteBit, AccessFlags.ShaderReadBit | AccessFlags.TransferReadBit);
             }
             return true;
         }

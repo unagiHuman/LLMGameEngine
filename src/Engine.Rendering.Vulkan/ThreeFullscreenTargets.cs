@@ -42,7 +42,8 @@ public sealed unsafe partial class ForwardRenderer
         foreach (var pass in plan.Passes)
         {
             if (pass.AuxiliaryInput == resource) return false;
-            if (pass.Input == resource && (pass.Shader?.Program is not { FullscreenFragment: true } program ||
+            if (pass.Input == resource && (pass.Shader?.Program is not { } program ||
+                !program.FullscreenFragment && !(program.UsesThreeGpuMath && program.EntryPoint == "threeComposerOutput") ||
                 program.Parameters.Any(p => p.Name is "color" or "auxColor"))) return false;
             if (pass.Shader is null) continue;
             foreach (var input in pass.Shader.Program.ResourceData)

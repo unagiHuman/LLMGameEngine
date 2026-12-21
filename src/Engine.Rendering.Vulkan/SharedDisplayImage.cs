@@ -63,7 +63,7 @@ public sealed unsafe partial class ForwardRenderer
         _vk.UpdateDescriptorSets(_device, 1, in write, 0, null);
     }
 
-    private void CreateDisplayView(SharedProducerSlot slot, int index)
+    private void CreateDisplayView(SharedProducerSlot slot, int index, bool storage)
     {
         var create = new ImageViewCreateInfo
         {
@@ -72,7 +72,7 @@ public sealed unsafe partial class ForwardRenderer
         };
         Check(_vk.CreateImageView(_device, in create, null, out slot.DisplayView), "CreateDisplayView");
         Created();
-        WriteDisplaySet(index + 1, slot.DisplayView);
+        if (storage) WriteDisplaySet(index + 1, slot.DisplayView);
     }
 
     private void BindDisplayImage(PipelineLayout layout, SharedGpuPublication? publication, PipelineBindPoint point = PipelineBindPoint.Compute)

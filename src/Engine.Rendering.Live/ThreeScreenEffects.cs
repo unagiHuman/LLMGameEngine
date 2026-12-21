@@ -46,6 +46,10 @@ public abstract partial class ThreePostModule<TScene> where TScene : THREE.IScen
             params (string Name, ColorSampleBinding Source)[] sources)
         {
             var graph = ThreeGlslMath.Graph();
+            // The composite and denoised color can feed a nearest-clamp
+            // consumer without a Float4 export. Preserve the software linear
+            // filter and the SSR bounce/history inputs at their original precision.
+            graph.FullscreenFragment = id == State.Id || !effectIsSsr && id == State.Filter;
             var compiler = new ShaderGlslCompiler(graph);
             compiler.Bind("vUv", graph.ReuseInput<ShaderFloat2>("uv", ShaderSemantic.None));
             compiler.Bind("fragCoord", graph.ReuseInput<ShaderFloat2>("uv", ShaderSemantic.None));
@@ -64,6 +68,8 @@ public abstract partial class ThreePostModule<TScene> where TScene : THREE.IScen
                 bindings.Add(name, source);
                 var sampler = source.Asset is not null ? graph.PostTexture2D(name, source.Semantic) :
                     source.DepthProducer is not null ? graph.Depth2D(name) :
+                    source.Producer is { } color && (color == Colors.SceneColor || name == "denoised") ?
+                        graph.ThreeSampleResult(name) :
                     source.BufferProducer?.Sampler(graph, name) ?? graph.ColorBuffer(name);
                 compiler.BindResource(name, sampler);
                 header.Append("uniform sampler2D ").Append(name).AppendLine(";");

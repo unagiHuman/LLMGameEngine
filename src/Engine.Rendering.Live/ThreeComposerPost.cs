@@ -12,28 +12,12 @@ public abstract partial class ThreePostModule<TScene> where TScene : THREE.IScen
         var composer = renderer.CookedComposer!;
         var target = composer.Target is not null && composer.Registered.LastOrDefault(pass => pass is ShaderPass or IScreenEffect) is ShaderPass
             ? composer.Target : null;
-        var graph = ThreeGlslMath.Graph();
-        var glsl = GlslInputs.Post(graph);
-        if (target is not null)
-            glsl.BindResource("composerTarget", graph.StorageBuffer("composerTarget", TextureMipFilter.None, target.type == THREE.HalfFloatType));
-        const string copy = """
-            uniform sampler2D iChannel0;
-            void mainImage(out vec4 color, in vec2 xy) {
-                color = texture(iChannel0, vUv);
-            }
-            """;
         // Let OutputPass sample the blended image directly. Intermediate filters
         // and explicit targets keep their own storage and scheduling contracts.
-        bool sampleImage = target is null && composer.SamplingPass is not null &&
-            composer.Registered.All(p => p is SSAARenderPass or RenderPass or OutputPass);
-        if (sampleImage) glsl.BindResource("sampleResult", graph.ThreeSampleResult());
-        var input = glsl.CompilePost(sampleImage ? copy.Replace("iChannel0", "sampleResult", StringComparison.Ordinal) :
-            target is null ? copy : copy.Replace("iChannel0", "composerTarget", StringComparison.Ordinal));
-        var enabled = graph.Uniform<ShaderFloat>(THREE.WebGLRenderer.ComposerOutputUniform);
-        var display = renderer.Display.FinishScreen(graph, input);
-        var output = graph.Select(graph.Less(graph.Constant(.5f), enabled), display, input);
-        graph.NoteGlslOutput(output);
-        return graph.Build("threeComposerOutput", GlslOutputs.Color(graph, output, ColorOutputEncoding.DisplaySrgb));
+        bool sampleImage = target is null && (composer.SamplingPass is not null &&
+            composer.Registered.All(p => p is SSAARenderPass or RenderPass or OutputPass) ||
+            composer.Registered.LastOrDefault(p => p is not OutputPass) is IScreenEffect);
+        return THREE.ComposerProgram(renderer.Display, target, sampleImage);
     }
 
     private SkeletonPostPass ConfigureComposer(EffectComposer composer, ColorPipelineBuilder colors,

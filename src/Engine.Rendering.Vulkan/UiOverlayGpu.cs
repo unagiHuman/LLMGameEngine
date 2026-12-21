@@ -281,7 +281,8 @@ public sealed unsafe partial class ForwardRenderer
         var key = (initial, readback is not null);
         if (!_overlayGraphs.TryGetValue(key, out var graph))
             _overlayGraphs.Add(key, graph = CompileOverlay(initial, key.Item2));
-        bool standalone = _recordingGpuFrame is null && !_splitSharedRecording;
+        bool attached = publication is { } sharedImage && ReferenceEquals(target, sharedImage.Slot.Attachment);
+        bool standalone = !attached && _recordingGpuFrame is null && !_splitSharedRecording;
         if (standalone) { Begin(gpuInterval: true); BeginGpuIntervalPasses(); }
         MarkGpuInterval("overlay-start");
         int overlayWork = BeginGpuWork("image-ui-overlay");
@@ -334,7 +335,12 @@ public sealed unsafe partial class ForwardRenderer
         EndGpuProfileDetail(timing);
         EndGpuWork("image-ui-overlay", overlayWork);
         MarkGpuInterval("overlay-end");
-        if (publication is { } shared) { RecordSharedGpuPublication(shared, target.Handle, target.Width, target.Height, prior); SubmitSharedGpuPublication(shared); }
+        if (publication is { } shared)
+        {
+            if (attached) ReleasePresentation(shared);
+            else RecordSharedGpuPublication(shared, target.Handle, target.Width, target.Height, prior);
+            SubmitSharedGpuPublication(shared);
+        }
         else Submit();
         // A rejected recording must retry the upload on the next frame.
         if (copyHud) { _liveHud = layer; _hudRevision = layer.CoverageRevision; }

@@ -548,7 +548,7 @@ public sealed unsafe partial class ForwardRenderer
         string? History, bool? TaaPreserved);
 
     private readonly record struct PendingPipeline(PipelineTemporal Temporal, PreparedDeferredFrame? Deferred,
-        ComputeReuseFrameReceipt Compute, long HistoryFrames, bool ThreeDirect, bool DeferExtraction, int Draws, int InstanceDraws);
+        ComputeReuseFrameReceipt Compute, long HistoryFrames, bool ThreeDirect, bool DeferExtraction, int DisplayStart, int Draws, int InstanceDraws);
 
     private void CommitTemporal(in PipelineTemporal frame, bool scheduled)
     {
@@ -582,6 +582,7 @@ public sealed unsafe partial class ForwardRenderer
         CommitTemporal(frame.Temporal, scheduled: true);
         _threeTensorsPending = frame.ThreeDirect;
         _extractionPending = frame.DeferExtraction;
+        _displayStart = frame.DisplayStart;
         _pipelineFrameAvailable = true;
         _pipelineDraws = frame.Draws;
         _pipelineInstanceDraws = frame.InstanceDraws;
@@ -593,6 +594,7 @@ public sealed unsafe partial class ForwardRenderer
     {
         internal PipelineTemporal Temporal;
         internal bool ThreeDirect, DeferExtraction;
+        internal int DisplayStart;
         internal CompiledRenderGraph? Graph;
         internal double[] Cpu = [];
         internal QueryPool PostQueries;
@@ -602,13 +604,14 @@ public sealed unsafe partial class ForwardRenderer
     private readonly SplitCompletionState _splitCompletionState = new();
     private Action? _splitCompletion;
 
-    private Action SplitCompletion(PipelineTemporal temporal, bool threeDirect, bool deferExtraction,
+    private Action SplitCompletion(PipelineTemporal temporal, bool threeDirect, bool deferExtraction, int displayStart,
         CompiledRenderGraph graph, double[] cpu, QueryPool postQueries, int draws, int instanceDraws, ForwardMaterial[] materials)
     {
         var state = _splitCompletionState;
         state.Temporal = temporal;
         state.ThreeDirect = threeDirect;
         state.DeferExtraction = deferExtraction;
+        state.DisplayStart = displayStart;
         state.Graph = graph;
         state.Cpu = cpu;
         state.PostQueries = postQueries;
@@ -629,6 +632,7 @@ public sealed unsafe partial class ForwardRenderer
             CommitTemporal(state.Temporal, scheduled: false);
             _threeTensorsPending = state.ThreeDirect;
             _extractionPending = state.DeferExtraction;
+            _displayStart = state.DisplayStart;
             ClearScheduledTemporal();
             ProfileMark("draw-fence-and-commit");
             ProfileGpuPasses(state.Graph!, state.Cpu, state.PostQueries);
@@ -901,7 +905,8 @@ public sealed unsafe partial class ForwardRenderer
 #if SHADER_DEVELOPMENT_WORKER
         frameGraph = WithProductPacingOutputPack(frameGraph);
 #endif
-        frameGraph = DescribeMultisampling(AddLocalShadowGraph(frameGraph, PipelineGraphCapacity));
+        frameGraph = DescribeMultisampling(gpuOnly && !buildMetadata && !diagnostics && _presentation is not null
+            ? PresentationShadows(frameGraph) : AddLocalShadowGraph(frameGraph, PipelineGraphCapacity));
         frameGraph = SelectColorSchedule(frameGraph, input.Scene.Views?.ColorSchedule);
         ValidatePipelinePostViewInputs(input.Scene.Views, frameGraph, ownedConfiguration);
         ProfileScenePhase(ref sceneProfile, "scene-graph");
@@ -937,7 +942,11 @@ public sealed unsafe partial class ForwardRenderer
             ProfileScenePhase(ref sceneProfile, "main-instance-upload");
         }
         var sharedSlot = sharedCommandIndex < 0 ? null : _sharedPreparationCommands[sharedCommandIndex]!;
-        bool earlyOutput = sharedSlot is not null && CanUseSharedOutputPack(sharedSlot, frameGraph);
+        bool imageFrame = gpuOnly && !buildMetadata && !diagnostics && CanPresentImage(publication, input) &&
+            (threeDirect == (_threeDirectMode is not null && _threeDirectBlocker is null));
+        int displayStart = imageFrame && !threeDirect ? _presentation!.FirstStep : -1;
+        if (imageFrame) frameGraph = PresentationGraph(_presentation!, frameGraph);
+        bool earlyOutput = !imageFrame && sharedSlot is not null && CanUseSharedOutputPack(sharedSlot, frameGraph);
         // Development proof pipelines also use this completed-frame UI payload.
         WritePipelineUi(input.Ui);
         WriteColorView(view);ProfileMark("validate-assets-scene-uniforms");
@@ -949,17 +958,17 @@ public sealed unsafe partial class ForwardRenderer
         PrepareComputeReuse(view);var graph=ComputeReuseGraph(frameGraph);int draws=0,instanceDraws=0;if(_pipelineCpuTimings.Length!=graph.Passes.Length)_pipelineCpuTimings=new double[graph.Passes.Length];var cpu=_pipelineCpuTimings;Array.Clear(cpu);_executedBarriers.Clear();_frameCopies.Clear();bool recordPostQueries=!gpuOnly||_gpuProfileActive;if(_recordingGpuFrame is{} recording)recording.Prepared=FrameTimingClock();
         var recordingPlan = GetPipelineRecordingPlan(graph);
         bool deferExtraction = gpuOnly && !diagnostics && !buildMetadata && publication.HasValue &&
-            !threeDirect && input.Scene.Views?.ColorSchedule is null &&
-            recordingPlan is not null && _pipelineRecordingPlan!.CanDeferExtraction;
+            !threeDirect && (input.Scene.Views?.ColorSchedule is null || _allowImagePresentation && CanUseImageInputs(input.Scene.Views.ColorSchedule)) &&
+            (imageFrame && _presentation!.ImageInputs || recordingPlan is not null && _pipelineRecordingPlan!.CanDeferExtraction);
         // Ordinary GPU1 presentation already packs into the shared slot. Create a
         // local image only when readback, an image overlay or a copy path needs it.
-        bool directSharedOutput = !_legacyOutputSharedCopy && !IsDeferred && gpuOnly && !buildMetadata &&
+        bool directSharedOutput = imageFrame || !_legacyOutputSharedCopy && !IsDeferred && gpuOnly && !buildMetadata &&
             (_recordingGpuFrame is null || RecordingLocalFrame) && input.Overlay is not { Quads.Count: > 0 } &&
             publication is { } sharedOutput && sharedOutput.Connection.Width == _pipelineSettings.OutputWidth &&
             sharedOutput.Connection.Height == _pipelineSettings.OutputHeight;
         if (!directSharedOutput && !blitColor) EnsurePipelineOutput();
-        bool directDisplay = directSharedOutput && !threeDirect && !diagnostics &&
-            publication!.Value.Slot.DisplayView.Handle != 0 && _displayPackPass is not null;
+        bool directDisplay = !imageFrame && directSharedOutput && !threeDirect && !diagnostics &&
+            publication!.Value.Connection.StorageOutput && _displayPackPass is not null;
         if (_recordingGpuFrame is null) RetireDataTextureUploads();
         if (sharedCommandIndex < 0) Begin(gpuInterval: gpuOnly);
         else
@@ -1042,6 +1051,7 @@ public sealed unsafe partial class ForwardRenderer
             long barrierStart = commandSetup == 0 ? 0 : Stopwatch.GetTimestamp();
             foreach (var barrier in recordingPlan?[i].Barriers ?? graph.Barriers)
                 if ((recordingPlan is not null || barrier.BeforePass == pass.Id) && (!directSharedOutput || barrier.ResourceId != "output") &&
+                    (!imageFrame || barrier.ResourceId is not ("display-fragment-image" or "display-fxaa-image")) &&
                     (!directDisplay || barrier.ResourceId != "packed") && (!holdRaster || barrier.ResourceId != "color"))
                     ApplyPipelineBarrier(barrier, shadow, earlyOutput ? sharedSlot!.SharedOutputUi : null);
             if (omitted)
@@ -1085,6 +1095,8 @@ public sealed unsafe partial class ForwardRenderer
                 if (_forwardCube is { Update: true } && !graph.Passes.Any(p => p.Id == "transparent-pass"))
                     RecordCubeAt(_renderViewTargets.Count + 1 + _outputViews.Count, ref draws, ref instanceDraws);
             }
+            else if (imageFrame && pass.Id is DisplayPass or FilterPass or ResizePass)
+                DrawPresentation(pass.Id, publication!.Value, input, ref draws);
             else if (directDisplay && pass.Id == _displayPackPass)
                 DispatchSharedDisplay(publication!.Value, _effectSteps[^1], (uint)input.Ui.Length);
             else if (sampling is { } samples && pass.Id == "user-" + ThreeSampleFrame.PassId)
@@ -1145,14 +1157,15 @@ public sealed unsafe partial class ForwardRenderer
         if(deferredFrame is not null)_deferredFramePendingSubmission=_submitted+1;
         if(input.Overlay is {Quads.Count:>0} imageUi)
         {
-            if(_recordingGpuFrame is null&&!_splitSharedRecording)Submit();
-            draws+=ExecuteUiOverlay(imageUi,blitColor?_color:_pipelineOutput!,
-                blitColor?ImageLayout.ColorAttachmentOptimal:gpuOnly?ImageLayout.TransferDstOptimal:ImageLayout.TransferSrcOptimal,
+            if(!imageFrame&&_recordingGpuFrame is null&&!_splitSharedRecording)Submit();
+            draws+=ExecuteUiOverlay(imageUi,imageFrame?publication!.Value.Slot.Attachment!:blitColor?_color:_pipelineOutput!,
+                imageFrame||blitColor?ImageLayout.ColorAttachmentOptimal:gpuOnly?ImageLayout.TransferDstOptimal:ImageLayout.TransferSrcOptimal,
                 gpuOnly?null:_pipelineReadback,publication);
         }
         else if(publication is {} sharedPublication)
         {
-            if (blitColor)
+            if (imageFrame) ReleasePresentation(sharedPublication);
+            else if (blitColor)
                 RecordSharedGpuPublication(sharedPublication, _color.Handle, _color.Width, _color.Height, ImageLayout.ColorAttachmentOptimal);
             else if (!directSharedOutput)
                 RecordSharedGpuPublication(sharedPublication,_pipelineOutput!.Handle,_pipelineOutput.Width,_pipelineOutput.Height,ImageLayout.TransferDstOptimal);
@@ -1182,7 +1195,7 @@ public sealed unsafe partial class ForwardRenderer
                 UsesForwardTaa ? viewInput.Scene.Views : null, rigidMotion, input.Scene.Camera);
             if (RecordingLocalFrame) CommitViewInspections();
             pending.Pipeline = new(temporal, deferredFrame, compute, _scheduledHistoryFrames,
-                threeDirect, deferExtraction, draws, instanceDraws);
+                threeDirect, deferExtraction, displayStart, draws, instanceDraws);
             return null;
         }
         if(_splitSharedRecording&&_pendingSharedFrame is{} split)
@@ -1190,7 +1203,7 @@ public sealed unsafe partial class ForwardRenderer
             if(gpuOnly&&!diagnostics&&!buildMetadata&&deferredFrame is null&&publication is not null)
             {
                 split.Motion = motionFrame;
-                split.Completion = SplitCompletion(temporal, threeDirect, deferExtraction, graph, cpu,
+                split.Completion = SplitCompletion(temporal, threeDirect, deferExtraction, displayStart, graph, cpu,
                     postQueries, draws, instanceDraws, input.Scene.Materials);
                 return null;
             }
@@ -1210,6 +1223,7 @@ public sealed unsafe partial class ForwardRenderer
             CommitTemporal(temporal, scheduled: false);
             _threeTensorsPending=threeDirect;
             _extractionPending=deferExtraction;
+            _displayStart=displayStart;
         }
         ClearScheduledTemporal();ProfileMark("draw-submit-and-fence");if(gpuOnly){ProfileGpuPasses(graph,cpu,postQueries);PartitionFusedPostGpuTimings();}_pipelineFrameAvailable=true;byte[] bytes=gpuOnly?[]:ReadPipelineBuffer(_pipelineReadback!,checked(_pipelineSettings.OutputWidth*_pipelineSettings.OutputHeight*4));ForwardGpuTimestamp[] records=[];var timings=gpuOnly?Array.Empty<ForwardPassTiming>():PipelineTimings(graph,cpu,out records);var s=_pipelineSettings;
         _pipelineDraws=draws;_pipelineInstanceDraws=instanceDraws;
