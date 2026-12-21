@@ -76,3 +76,14 @@ CDN、three.js の examples、計測専用ページは含めていない。[前�
 - `export.mjs`：zip を作る `tar.exe` を `%SystemRoot%\System32\tar.exe` に固定した。Git Bash の GNU tar が先に見つかると ZIP を作れず失敗していた。
 - 確認（Claude desktop の browser pane）：別 port の親ページの iframe に入れて開いた。ボタン「2 hero」で主役の魚の視点に替わり、案内が消えた。「0 free camera」の後、S で後退、ドラッグで向きが変わった。
 - 作り直した zip は 26,172,185 byte。自動検査（check.mjs の 9 条件）は再実行していない。
+
+## キーの押しっぱなしと、固定視点のマウス操作（2026-12-21）
+
+- 利用者の報告：自由カメラで W/A/S/D の移動が止まらなくなることがある。固定視点でもマウスで向きを変えたい。
+- 原因の見立て：押したまま枠（itch.io や artifact の iframe）の外へ focus が移ると、keyup が届かず、押した印が残る。e.key で記録していたので、Shift などで keydown と keyup の名前が変わる場合も残りうる。ドラッグも、枠の外で離すと pointerup が届かず続いていた。
+- 修正（`export.mjs` が index.js に入れる置換）：
+  - キーは e.code（KeyW など）で記録する。focus が外れた時と、ページが隠れた時に、押した印を全部消す。
+  - ドラッグは pointer を capture し、ボタンが離れていれば終える。
+  - 固定視点（1〜5）でも、ドラッグで向きを回せる。各視点のカメラの動きはそのまま、回した分を足す。視点のキーやボタンを押すと元の向きに戻る。
+- 確認（browser pane、素の server）：既定の視点でドラッグすると向きが変わった。自由カメラで W の keydown だけを送ると前へ進み、focus が外れる event の後は 3 秒止まったままだった。実際の S キーでは後ろへ動き、離すと止まった。console の error は 0。自動検査（check.mjs）は再実行していない。
+- artifact を同じ内容で更新した（版 1797825220-5c29）。zip も作り直した。
