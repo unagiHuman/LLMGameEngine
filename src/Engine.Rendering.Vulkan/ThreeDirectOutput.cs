@@ -56,13 +56,18 @@ public sealed unsafe partial class ForwardRenderer
     private void EnsureThreeDisplayTensors()
     {
         EnsureFullscreenTensors();
-        if (_extractionPending)
+        if (_extractionPending || _samples is { Pending: true })
         {
             // The extraction edge already transitioned color for sampling.
             // No other effect needs to be repeated (especially not history).
             Wait();
             Begin();
-            DispatchEffect(_effectSteps.Single(s => s.Id == "extract-pass"), 0);
+            if (_extractionPending) DispatchEffect(_effectSteps.Single(s => s.Id == "extract-pass"), 0);
+            if (_samples is { Pending: true } samples)
+            {
+                DispatchEffect(_effectSteps[0], 0, samples.Output);
+                samples.Pending = false;
+            }
             Submit();
             _extractionPending = false;
         }

@@ -6,8 +6,8 @@ namespace Engine.Rendering.Live;
 
 public abstract partial class ThreePostModule<TScene> where TScene : THREE.IScene
 {
-    // One cooked linear combination. The raster recorder binds a new sample and the
-    // preceding sum, then uses the same kernel to blend in the held preview.
+    // Retain the cooked identity fallback for an adjacent ordinary RenderPass
+    // and existing packages. Active sampling uses the Vulkan blend pipeline.
     private static RenderColor CookSamples(ColorPipelineBuilder colors, ShaderDevelopmentCooker cooker)
     {
         var graph = new ShaderGraphBuilder();

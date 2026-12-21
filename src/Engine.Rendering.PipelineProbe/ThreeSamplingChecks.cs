@@ -151,12 +151,26 @@ internal static partial class Program
         taa.accumulate = false;
         Check("three-taa-off", Frame(11).Count == 4 && taa.accumulateIndex == -1, "Spatial mode resets the temporal index.");
         for (int i = 12; i < 64; ++i) Frame(i);
-        for (int mode = 0; mode < 2; ++mode)
+        for (int mode = 0; mode < 3; ++mode)
         {
             taa.accumulate = mode != 0;
             long before = GC.GetAllocatedBytesForCurrentThread();
             for (int i = 64; i < 192; ++i)
             {
+                if (mode == 2)
+                {
+                    // Reuse the same cooked composer across a spatial frame, a
+                    // preview, one more temporal sample and a full restart.
+                    int phase = i & 3;
+                    taa.accumulate = phase != 0;
+                    taa.sampleLevel = phase switch { 1 => 2, 3 => 5, _ => 0 };
+                    if (phase == 3) taa.accumulateIndex = -1;
+                    var frame = Frame(i);
+                    if (frame.Count != (phase switch { 1 => 8, 3 => 64, _ => 1 }) ||
+                        taa.accumulateIndex != (phase switch { 0 => -1, 1 => 4, 2 => 5, _ => 32 }))
+                        throw new InvalidOperationException("Sampling controls did not update the submitted frame.");
+                    continue;
+                }
                 if (mode != 0 && taa.accumulateIndex == 32) taa.accumulateIndex = -1;
                 Frame(i);
             }
@@ -164,6 +178,7 @@ internal static partial class Program
             Check("three-sampling-allocation-" + mode, bytes == 0 && renderer.rejectedFrames == 0,
                 $"128 warmed composer, five-cascade update, post values and presentation frames: {bytes} B.");
         }
+        taa.sampleLevel = 2;
         fallback.enabled = true;
         taa.enabled = false;
         var direct = renderer.Update(builder, 3800, static (_, _, _) => { });

@@ -216,6 +216,8 @@ public sealed unsafe partial class ForwardRenderer
                 _colorPipelines.Add(step.Id, CreateFullscreenPipeline(step, shader, stepLayout));
                 continue;
             }
+            if (step.Id == "user-" + ThreeSampleFrame.PassId && step.Custom.Shader.Program.EntryPoint == ThreeSampleFrame.Entry)
+                CreateSampleTargets(step);
 #if SHADER_DEVELOPMENT_WORKER
             if (step.Custom.Kind == "shader" && BorrowDevelopmentColorPipeline(step.Id, shader, stepLayout) is { } borrowed)
             {
@@ -224,8 +226,6 @@ public sealed unsafe partial class ForwardRenderer
             }
 #endif
             _colorPipelines.Add(step.Id, ComputePipeline(shader, stepLayout));
-            if (step.Id == "user-" + ThreeSampleFrame.PassId && step.Custom.Shader.Program.EntryPoint == ThreeSampleFrame.Entry)
-                CreateSampleTargets(step);
         }
         if(_neuralModel is not null){var neuralShader=SpirvAsset.Read(_pipelinePaths.NeuralCompute!,5);_neuralShaderHash=neuralShader.Sha256;_neuralPipeline=ComputePipeline(neuralShader,_effectLayout);}
         InitializeDevelopmentNonfinite();
@@ -1015,6 +1015,17 @@ public sealed unsafe partial class ForwardRenderer
                 "Cook the same SSAARenderPass or TAARenderPass in the scene and post modules.");
             sampling = requested.Resume(_samples.Generation, _samples.Completed);
         }
+        else if (_sampleResult is not null)
+        {
+            // An adjacent ordinary RenderPass replaces the image at unit weight
+            // without advancing or resetting the retained temporal sum.
+            sampling = new ThreeSampleFrame(0, false, default, null);
+        }
+        // Sampling consumes the color attachment directly. Keep the last raster
+        // readable on held frames for explicit tensor requests after the fence.
+        if (sampling.HasValue) deferExtraction = _pipelinePaths!.DevelopmentNonfiniteCompute is null;
+        bool holdRaster = sampling is { Count: 0 } && !UsesTransparentLoadPass && !_activeSceneReadColor &&
+            !_activeSceneReadDepth && _outputViews.Count == 0;
         var viewReaders = _pipelinePaths?.ColorPipeline?.ViewReaderPasses;
         if (viewReaders is { Count: > 0 }) InitializeCubeReaders(input.Scene.Views?.CubeCapture);
         long barrierTicks = 0, drawTicks = 0, otherPassTicks = 0;
@@ -1026,7 +1037,7 @@ public sealed unsafe partial class ForwardRenderer
             long barrierStart = commandSetup == 0 ? 0 : Stopwatch.GetTimestamp();
             foreach (var barrier in recordingPlan?[i].Barriers ?? graph.Barriers)
                 if ((recordingPlan is not null || barrier.BeforePass == pass.Id) && (!directSharedOutput || barrier.ResourceId != "output") &&
-                    (!directDisplay || barrier.ResourceId != "packed"))
+                    (!directDisplay || barrier.ResourceId != "packed") && (!holdRaster || barrier.ResourceId != "color"))
                     ApplyPipelineBarrier(barrier, shadow, earlyOutput ? sharedSlot!.SharedOutputUi : null);
             RecordTransientReuseBarrier(pass.Id);
             RecordComputeReuseBarrier(pass.Id);
@@ -1051,7 +1062,7 @@ public sealed unsafe partial class ForwardRenderer
                 }
                 try
                 {
-                    if (sampling is not { Count: 0 } || UsesTransparentLoadPass || _activeSceneReadColor || _activeSceneReadDepth)
+                    if (!holdRaster)
                         RecordMainForward(input, shadow, instances, 0, ref draws, ref instanceDraws);
                 }
                 finally { _firstSampleClear = null; _skipMainObjectId = false; _mainResolve = default; }
@@ -1064,9 +1075,8 @@ public sealed unsafe partial class ForwardRenderer
             else if (directDisplay && pass.Id == _displayPackPass)
                 DispatchSharedDisplay(publication!.Value, _effectSteps[^1], (uint)input.Ui.Length);
             else if (sampling is { } samples && pass.Id == "user-" + ThreeSampleFrame.PassId)
-                RecordSamples(samples, graph, recordingPlan?[i].Effect ?? LookupEffect(pass.Id),
-                    input, shadow, instances, ref draws, ref instanceDraws);
-            else if ((deferExtraction || sampling is { Count: 0 }) && pass.Id == "extract-pass") { } // Still generate requested mips below.
+                RecordSamples(samples, graph, input, shadow, instances, ref draws, ref instanceDraws);
+            else if (deferExtraction && pass.Id == "extract-pass") { } // Still generate requested mips below.
             else if (threeDirect && pass.Id == "forward-fxaa-pass") RecordDefaultFxaa();
             else if (pass.Id == "ui-pack-pass" && earlyOutput)
             {
@@ -1591,6 +1601,8 @@ public sealed unsafe partial class ForwardRenderer
         if(b.ResourceId is "transparent-motion" or "transparent-guide" or "transparent-coverage" or "transparent-color"){Apply(b,shadow);return;}
         if(b.ResourceId is "shadow" or LocalShadowResource or "depth" or "objectId" or "surface-data" or "opaque-color" or "opaque-depth" or "opaque-color-copy" or "transmission-depth" or "transmission-depth-copy"){Apply(b,shadow);return;}
         PipelineStageFlags src=EffectStage(b.SourceStage),dst=EffectStage(b.DestinationStage);AccessFlags sa=b.SourceMask=="shader-write"?AccessFlags.ShaderWriteBit:b.SourceMask=="host-write"?AccessFlags.HostWriteBit:Mask(b.SourceMask),da=b.DestinationMask=="shader-write"?AccessFlags.ShaderWriteBit:Mask(b.DestinationMask);
+        if (_samples is not null && b.ResourceId == "color" && b.BeforePass == "extract-pass")
+            dst |= SampleReader;
         if(b.ResourceId is "color" or "output"||_colorSampleImages.ContainsKey(b.ResourceId)||_authoredImages.ContainsKey(b.ResourceId)||_deferredAttachmentImages.ContainsKey(b.ResourceId)){var image=b.ResourceId=="color"?_color:b.ResourceId=="output"?_pipelineOutput!:_deferredAttachmentImages.GetValueOrDefault(b.ResourceId)??_authoredImages.GetValueOrDefault(b.ResourceId)??_colorSampleImages[b.ResourceId];Transition(image,Layout(b.OldLayout),Layout(b.NewLayout),src,dst,sa,da);NoteBarrier(b,image.Handle.Handle,0,(uint)src,(uint)dst,(uint)sa,(uint)da,"vkCmdPipelineBarrier-image");return;}
         NativeBuffer buffer=b.ResourceId=="diagnostic-readback"?_readback:b.ResourceId=="pipeline-readback"?_pipelineReadback!:b.ResourceId=="ui"?preparedUi??_pipelineUi!:b.ResourceId=="model-weights"?_neuralWeights!:_pipelineBuffers[b.ResourceId];var barrier=new BufferMemoryBarrier{SType=StructureType.BufferMemoryBarrier,SrcAccessMask=sa,DstAccessMask=da,SrcQueueFamilyIndex=Vk.QueueFamilyIgnored,DstQueueFamilyIndex=Vk.QueueFamilyIgnored,Buffer=buffer.Handle,Offset=0,Size=buffer.Bytes};_vk.CmdPipelineBarrier(_command,src,dst,0,0,null,1,in barrier,0,null);NoteBarrier(b,0,buffer.Handle.Handle,(uint)src,(uint)dst,(uint)sa,(uint)da,"vkCmdPipelineBarrier-buffer");
     }

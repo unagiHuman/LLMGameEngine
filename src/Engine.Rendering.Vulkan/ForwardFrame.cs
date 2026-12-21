@@ -1477,7 +1477,7 @@ public sealed unsafe partial class ForwardRenderer
         _vk.CmdBindVertexBuffers(_command,0,deformationMotion||mesh.Tangents is not null?3u:2u,buffers,offsets);_vk.CmdBindIndexBuffer(_command,indices.Handle,0,IndexType.Uint32);_vk.CmdDrawIndexed(_command,mesh.IndexCount,(uint)count,0,0,0);
         CountGpuWorkDraw();
     }
-    private void Apply(GraphBarrier barrier,ShadowTarget shadow)
+    private void Apply(GraphBarrier barrier,ShadowTarget shadow,bool repeatedSample=false)
     {
         if(barrier.ResourceId=="fxaa-packed")
         {
@@ -1495,6 +1495,14 @@ public sealed unsafe partial class ForwardRenderer
         {dst|=PipelineStageFlags.EarlyFragmentTestsBit|PipelineStageFlags.LateFragmentTestsBit;dstAccess|=AccessFlags.DepthStencilAttachmentReadBit;}
         if (UsesForwardPostShadows && barrier.ResourceId == LocalShadowResource && barrier.NextAccess == "sampled-read")
             dst |= PipelineStageFlags.ComputeShaderBit;
+        if (repeatedSample)
+        {
+            if (barrier.PreviousAccess == "undefined" && barrier.NextAccess == "transfer-write")
+                src = barrier.ResourceId == "transmission-depth-copy"
+                    ? PipelineStageFlags.EarlyFragmentTestsBit | PipelineStageFlags.LateFragmentTestsBit : SampleReader;
+            Transition(image,Layout(barrier.OldLayout),Layout(barrier.NewLayout),src,dst,srcAccess,dstAccess);
+            return;
+        }
         Transition(image,Layout(barrier.OldLayout),Layout(barrier.NewLayout),src,dst,srcAccess,dstAccess);NoteBarrier(barrier,image.Handle.Handle,0,(uint)src,(uint)dst,(uint)srcAccess,(uint)dstAccess,"vkCmdPipelineBarrier-image");
     }
     private ForwardAssetNativeBinding[] NativeBindings(ForwardScene scene)

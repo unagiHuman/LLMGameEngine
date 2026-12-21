@@ -1,28 +1,63 @@
 using System.Numerics;
 using Engine.Rendering;
-using Engine.Three.Addons;
+using ThreeSampleFrame = Engine.Three.Addons.ThreeSampleFrame;
 using Silk.NET.Vulkan;
 
 namespace Engine.Rendering.Vulkan;
 
 public sealed unsafe partial class ForwardRenderer
 {
-    // All sums are private to this renderer. Command order on its graphics queue
-    // also orders successive frames, including frames submitted without a CPU wait.
+    private const PipelineStageFlags SampleWriter = PipelineStageFlags.ColorAttachmentOutputBit;
+    private const PipelineStageFlags SampleReader = PipelineStageFlags.FragmentShaderBit;
+    private const AccessFlags SampleBlend = AccessFlags.ColorAttachmentReadBit | AccessFlags.ColorAttachmentWriteBit;
+
+    private sealed class SampleImage
+    {
+        internal NativeImage Image = null!;
+        internal Framebuffer Frame;
+    }
+
     private sealed class SampleTargets
     {
-        internal readonly NativeBuffer[] Sums = new NativeBuffer[2];
-        internal NativeBuffer? Preview, Parameters;
+        internal readonly SampleImage Sum = new(), Hold = new(), Result = new();
         internal DescriptorPool Pool;
-        internal DescriptorSet First;
-        internal readonly DescriptorSet[] Add = new DescriptorSet[2], Finish = new DescriptorSet[2];
+        internal DescriptorSetLayout Binding;
+        internal PipelineLayout Layout;
+        internal Pipeline Blend;
+        internal RenderPass Clear, Load;
+        internal DescriptorSet Scene, Temporal, Preview, Output;
         internal int Sets, Completed, Generation;
-        internal bool Initialized, ClearFirst;
+        internal bool Pending;
     }
 
     private SampleTargets? _samples;
+    private NativeImage? _sampleResult;
     private Vector2 _sampleOffset;
     private Vector4? _firstSampleClear;
+
+    // This target is owned by the Three image table. The sample framebuffer
+    // borrows it and the ordinary buffer-to-image copy is never scheduled.
+    private bool BindSampleResult(ColorPipelinePlan plan, string writer, string resource, ThreeImageSampler layout)
+    {
+        if (writer != "user-" + ThreeSampleFrame.PassId || UpscaleBeforeDisplay ||
+            layout.Storage != ThreeImageStorage.ColorTarget || layout.Sampler.MipFilter != TextureMipFilter.None ||
+            plan.Passes is not [var aa, var display] || aa.Shader?.Program.EntryPoint != ThreeSampleFrame.Entry ||
+            display.Input != resource || display.Shader?.Program.EntryPoint != "threeComposerOutput" || display.Shader.UsesFragmentStage ||
+            display.Shader.Program.ResourceData.Length != 1) return false;
+        var image = NewSampleImage();
+        try
+        {
+            var sampler = CreateImageSampler(layout.Sampler, 1, false);
+            _threeDataImages.Add((resource, layout), new(new(image, [], 0), sampler));
+            _sampleResult = image;
+            return true;
+        }
+        catch { Free(image); throw; }
+    }
+
+    private NativeImage NewSampleImage() => Image(_renderWidth, _renderHeight, Format.R16G16B16A16Sfloat,
+        ImageUsageFlags.SampledBit | ImageUsageFlags.ColorAttachmentBit, ImageAspectFlags.ColorBit,
+        memoryKind: RenderMemoryKind.EngineTargets);
 
     private void CreateSampleTargets(EffectStep step)
     {
@@ -31,50 +66,99 @@ public sealed unsafe partial class ForwardRenderer
             shader.Manifest.BindingAbi != ColorShaderAuthoring.BindingAbi ||
             step.Custom.UniformValues.Length != 6 || !step.Custom.Uniforms.ContainsKey("clearValue"))
             throw new RenderContractException("THREE_SAMPLE_COOK", "Cook the scene pass before the first composer filter.");
+
+        const Format format = Format.R16G16B16A16Sfloat;
+        const FormatFeatureFlags required = FormatFeatureFlags.SampledImageBit | FormatFeatureFlags.ColorAttachmentBit |
+            FormatFeatureFlags.ColorAttachmentBlendBit;
+        _vk.GetPhysicalDeviceFormatProperties(_physical, format, out var properties);
+        if ((properties.OptimalTilingFeatures & required) != required)
+            throw new RenderContractException("THREE_SAMPLE_FORMAT", "Use a device with RGBA16F sampling and color blending.");
+
         var samples = _samples = new SampleTargets();
-        samples.ClearFirst = shader.Program.Parameters.First(p => p.Kind == "uniform").Name == "clearValue";
-        var input = _pipelineBuffers[step.Input];
-        var output = _pipelineBuffers[step.Output];
-        var usage = BufferUsageFlags.StorageBufferBit | BufferUsageFlags.TransferSrcBit | BufferUsageFlags.TransferDstBit;
-        for (int i = 0; i < 2; ++i) samples.Sums[i] = Buffer(input.Bytes, usage, BufferMemoryRole.GpuStorage);
-        samples.Preview = Buffer(input.Bytes, usage, BufferMemoryRole.GpuStorage);
-        samples.Parameters = Buffer(24, usage, BufferMemoryRole.GpuStorage);
+        samples.Clear = CreateSamplePass(AttachmentLoadOp.Clear);
+        samples.Load = CreateSamplePass(AttachmentLoadOp.Load);
+        CreateImage(samples.Sum);
+        CreateImage(samples.Hold);
+        CreateImage(samples.Result);
+
+        var binding = new DescriptorSetLayoutBinding(0, DescriptorType.SampledImage, 1, ShaderStageFlags.FragmentBit);
+        var layoutInfo = new DescriptorSetLayoutCreateInfo { SType = StructureType.DescriptorSetLayoutCreateInfo,
+            BindingCount = 1, PBindings = &binding };
+        Check(CreateBudgetDescriptorSetLayout(_device, in layoutInfo, null, out samples.Binding), "CreateSampleBinding");
+        Created();
+        var layout = samples.Binding;
+        var range = new PushConstantRange(ShaderStageFlags.FragmentBit, 0, sizeof(float));
+        var pipelineInfo = new PipelineLayoutCreateInfo { SType = StructureType.PipelineLayoutCreateInfo,
+            SetLayoutCount = 1, PSetLayouts = &layout, PushConstantRangeCount = 1, PPushConstantRanges = &range };
+        Check(CreateBudgetPipelineLayout(_device, in pipelineInfo, null, out samples.Layout), "CreateSampleLayout");
+        Created();
+        var add = new ForwardColorBlend(true, ForwardBlendFactor.One, ForwardBlendFactor.One, ForwardBlendOperation.Add,
+            ForwardBlendFactor.One, ForwardBlendFactor.One, ForwardBlendOperation.Add);
+        samples.Blend = Pipeline(ThreeSampleShaders.Vertex, ThreeSampleShaders.Fragment, samples.Clear, samples.Layout,
+            false, false, sceneBackground: true, rasterState: new(ForwardSide.Double, false, ColorBlend: add));
 
         DescriptorPoolSize* sizes = stackalloc DescriptorPoolSize[2];
-        sizes[0] = new(DescriptorType.SampledImage, 5);
-        sizes[1] = new(DescriptorType.StorageBuffer, 20);
+        sizes[0] = new(DescriptorType.SampledImage, 4);
+        sizes[1] = new(DescriptorType.StorageBuffer, 4);
         var info = new DescriptorPoolCreateInfo { SType = StructureType.DescriptorPoolCreateInfo,
-            MaxSets = 5, PoolSizeCount = 2, PPoolSizes = sizes };
+            MaxSets = 4, PoolSizeCount = 2, PPoolSizes = sizes };
         Check(CreateBudgetDescriptorPool(_device, in info, null, out samples.Pool), "CreateSamplePool");
         Created();
-        samples.First = Bind(input, input, samples.Sums[1]);
-        for (int i = 0; i < 2; ++i)
+        samples.Scene = Bind(_color);
+        samples.Temporal = Bind(samples.Sum.Image);
+        samples.Preview = Bind(samples.Hold.Image);
+        // Keep an on-demand Float4 view for tensor reads and buffer-based filters.
+        samples.Output = Allocate(_effectDescriptorLayout);
+        WriteEffectDescriptors(_effectSteps[0] with { Output = step.Output }, samples.Output, sourceImage: samples.Result.Image);
+
+        void CreateImage(SampleImage target)
         {
-            samples.Add[i] = Bind(input, samples.Sums[i], samples.Sums[1 - i]);
-            samples.Finish[i] = Bind(samples.Sums[i], samples.Preview, output);
+            target.Image = target == samples.Result && _sampleResult is not null ? _sampleResult : NewSampleImage();
+            var view = target.Image.View;
+            var frame = new FramebufferCreateInfo { SType = StructureType.FramebufferCreateInfo,
+                RenderPass = samples.Clear, Width = _renderWidth, Height = _renderHeight, Layers = 1,
+                AttachmentCount = 1, PAttachments = &view };
+            Check(_vk.CreateFramebuffer(_device, in frame, null, out target.Frame), "CreateSampleFramebuffer");
+            Created();
         }
 
-        DescriptorSet Bind(NativeBuffer source, NativeBuffer other, NativeBuffer destination)
+        DescriptorSet Allocate(DescriptorSetLayout setLayout)
         {
-            var layout = _effectDescriptorLayout;
             var allocate = new DescriptorSetAllocateInfo { SType = StructureType.DescriptorSetAllocateInfo,
-                DescriptorPool = samples.Pool, DescriptorSetCount = 1, PSetLayouts = &layout };
+                DescriptorPool = samples.Pool, DescriptorSetCount = 1, PSetLayouts = &setLayout };
             Check(_vk.AllocateDescriptorSets(_device, in allocate, out DescriptorSet set), "AllocateSampleSet");
             Created();
             ++samples.Sets;
-            DescriptorBufferInfo* buffers = stackalloc DescriptorBufferInfo[4];
-            buffers[0] = new(source.Handle, 0, source.Bytes);
-            buffers[1] = new(destination.Handle, 0, destination.Bytes);
-            buffers[2] = new(samples.Parameters.Handle, 0, samples.Parameters.Bytes);
-            buffers[3] = new(other.Handle, 0, other.Bytes);
-            WriteDescriptorSet* writes = stackalloc WriteDescriptorSet[4];
-            for (uint j = 0; j < 4; ++j)
-                writes[j] = new() { SType = StructureType.WriteDescriptorSet, DstSet = set,
-                    DstBinding = j + 1, DescriptorCount = 1, DescriptorType = DescriptorType.StorageBuffer,
-                    PBufferInfo = &buffers[j] };
-            _vk.UpdateDescriptorSets(_device, 4, writes, 0, null);
             return set;
         }
+
+        DescriptorSet Bind(NativeImage source)
+        {
+            var set = Allocate(samples.Binding);
+            var image = new DescriptorImageInfo { ImageView = source.View, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
+            var write = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstSet = set,
+                DescriptorCount = 1, DescriptorType = DescriptorType.SampledImage, PImageInfo = &image };
+            _vk.UpdateDescriptorSets(_device, 1, in write, 0, null);
+            return set;
+        }
+    }
+
+    private RenderPass CreateSamplePass(AttachmentLoadOp load)
+    {
+        var attachment = Attachment(Format.R16G16B16A16Sfloat, ImageLayout.ColorAttachmentOptimal);
+        attachment.LoadOp = load;
+        var color = new AttachmentReference(0, ImageLayout.ColorAttachmentOptimal);
+        var subpass = new SubpassDescription { PipelineBindPoint = PipelineBindPoint.Graphics,
+            ColorAttachmentCount = 1, PColorAttachments = &color };
+        // Consecutive additions read exactly the pixel the previous draw stored.
+        var dependency = new SubpassDependency(Vk.SubpassExternal, 0, SampleWriter, SampleWriter,
+            AccessFlags.ColorAttachmentWriteBit, SampleBlend, DependencyFlags.ByRegionBit);
+        var create = new RenderPassCreateInfo { SType = StructureType.RenderPassCreateInfo, AttachmentCount = 1,
+            PAttachments = &attachment, SubpassCount = 1, PSubpasses = &subpass,
+            DependencyCount = 1, PDependencies = &dependency };
+        Check(_vk.CreateRenderPass(_device, in create, null, out var pass), "CreateSamplePass");
+        Created();
+        return pass;
     }
 
     private void DestroySampleTargets()
@@ -86,103 +170,152 @@ public sealed unsafe partial class ForwardRenderer
             Destroyed();
             for (int i = 0; i < samples.Sets; ++i) Destroyed();
         }
-        foreach (var buffer in samples.Sums) if (buffer is not null) Free(buffer);
-        if (samples.Preview is not null) Free(samples.Preview);
-        if (samples.Parameters is not null) Free(samples.Parameters);
+        if (samples.Blend.Handle != 0) { _vk.DestroyPipeline(_device, samples.Blend, null); Destroyed(); }
+        if (samples.Layout.Handle != 0) { _vk.DestroyPipelineLayout(_device, samples.Layout, null); Destroyed(); }
+        if (samples.Binding.Handle != 0) { _vk.DestroyDescriptorSetLayout(_device, samples.Binding, null); Destroyed(); }
+        Release(samples.Sum);
+        Release(samples.Hold);
+        Release(samples.Result);
+        if (samples.Clear.Handle != 0) { _vk.DestroyRenderPass(_device, samples.Clear, null); Destroyed(); }
+        if (samples.Load.Handle != 0) { _vk.DestroyRenderPass(_device, samples.Load, null); Destroyed(); }
         _samples = null;
+        _sampleResult = null;
+
+        void Release(SampleImage target)
+        {
+            if (target.Frame.Handle != 0) { _vk.DestroyFramebuffer(_device, target.Frame, null); Destroyed(); }
+            if (target.Image is not null && target.Image != _sampleResult) Free(target.Image);
+        }
     }
 
-    private void SampleBarrier()
-    {
-        var barrier = new MemoryBarrier { SType = StructureType.MemoryBarrier,
-            SrcAccessMask = AccessFlags.MemoryWriteBit,
-            DstAccessMask = AccessFlags.MemoryReadBit | AccessFlags.MemoryWriteBit };
-        _vk.CmdPipelineBarrier(_command, PipelineStageFlags.AllCommandsBit, PipelineStageFlags.AllCommandsBit,
-            0, 1, in barrier, 0, null, 0, null);
-    }
-
-    private void CombineSamples(EffectStep step, DescriptorSet set, float weight, float other, Vector4 clear)
+    private void BeginSampleBlend(SampleImage target, bool first, bool clear, Vector4 background = default)
     {
         var samples = _samples!;
-        float* values = stackalloc float[6];
-        int c = samples.ClearFirst ? 0 : 2;
-        values[c] = clear.X;
-        values[c + 1] = clear.Y;
-        values[c + 2] = clear.Z;
-        values[c + 3] = clear.W;
-        values[samples.ClearFirst ? 4 : 0] = weight;
-        values[samples.ClearFirst ? 5 : 1] = other;
-        SampleBarrier();
-        _vk.CmdUpdateBuffer(_command, samples.Parameters!.Handle, 0, 24, values);
-        SampleBarrier();
-        DispatchEffect(step, 0, set);
+        if (first)
+        {
+            // After a resolve the persistent sum is still in shader-read layout.
+            // The hold and result are discarded only after their last readers finish.
+            var reader = target == samples.Result ? PipelineStageFlags.ComputeShaderBit : SampleReader;
+            Transition(target.Image, clear ? ImageLayout.Undefined : ImageLayout.ShaderReadOnlyOptimal,
+                ImageLayout.ColorAttachmentOptimal, reader | SampleWriter, SampleWriter,
+                AccessFlags.ShaderReadBit | AccessFlags.ColorAttachmentWriteBit, SampleBlend);
+        }
+        var value = new ClearValue { Color = new ClearColorValue(background.X, background.Y, background.Z, background.W) };
+        var begin = new RenderPassBeginInfo { SType = StructureType.RenderPassBeginInfo,
+            RenderPass = clear ? samples.Clear : samples.Load, Framebuffer = target.Frame,
+            RenderArea = new(default, new(_renderWidth, _renderHeight)), ClearValueCount = 1, PClearValues = &value };
+        _vk.CmdBeginRenderPass(_command, in begin, SubpassContents.Inline);
+        _sampleOffset = default;
+        Viewport(_renderWidth, _renderHeight);
+        _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, samples.Blend);
     }
 
-    private void RecordSamples(ThreeSampleFrame frame, CompiledRenderGraph graph, EffectStep step,
+    private void BlendSample(DescriptorSet source, float opacity)
+    {
+        var layout = _samples!.Layout;
+        _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, layout, 0, 1, in source, 0, null);
+        _vk.CmdPushConstants(_command, layout, ShaderStageFlags.FragmentBit, 0, sizeof(float), &opacity);
+        _vk.CmdDraw(_command, 3, 1, 0, 0);
+    }
+
+    private void FinishSampleImage(SampleImage target, PipelineStageFlags reader)
+        => Transition(target.Image, ImageLayout.ColorAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal,
+            SampleWriter, reader, AccessFlags.ColorAttachmentWriteBit, AccessFlags.ShaderReadBit);
+
+    private void RecordSamples(ThreeSampleFrame frame, CompiledRenderGraph graph,
         ForwardFrameInput input, ShadowTarget shadow, List<ForwardInstance> instances, ref int draws, ref int instanceDraws)
     {
         var targets = _samples!;
-        if (!targets.Initialized)
-        {
-            _vk.CmdFillBuffer(_command, targets.Preview!.Handle, 0, targets.Preview.Bytes, 0);
-            targets.Initialized = true;
-        }
-        int count = 0;
+        int spatial = frame.SpatialCount;
         try
         {
-            // The first raster and extraction ran in their normal graph slots.
-            // Reuse the same scene, shadows and material uploads for the rest.
+            // The first raster ran in the normal graph slot. A restart first draws
+            // SSAA directly into Hold, then starts an independent 32-sample sum.
             for (int i = 0; i < frame.Count; ++i)
             {
                 if (i != 0)
                 {
                     _sampleOffset = -frame.Offset(i);
-                    RepeatSample(graph, input, shadow, instances, ref draws, ref instanceDraws);
+                    RepeatSample(graph, input, shadow, instances, i == 1, i + 1 == frame.Count, ref draws, ref instanceDraws);
                 }
-                count = i < frame.SpatialCount ? i : frame.Start + i - frame.SpatialCount;
-                CombineSamples(step, count == 0 ? targets.First : targets.Add[count & 1],
-                    frame.Weight(i), count == 0 ? 0 : 1, default);
-                ++count;
-                if (frame.Index == -1 && i + 1 == frame.SpatialCount)
-                {
-                    SampleBarrier();
-                    var copy = new BufferCopy(0, 0, targets.Preview!.Bytes);
-                    _vk.CmdCopyBuffer(_command, targets.Sums[count & 1].Handle, targets.Preview.Handle, 1, in copy);
-                }
+                bool preview = i < spatial;
+                var image = !frame.Index.HasValue ? targets.Result : preview ? targets.Hold : targets.Sum;
+                bool first = i == 0 || i == spatial;
+                BeginSampleBlend(image, first, first && (preview || frame.Start == 0));
+                BlendSample(targets.Scene, frame.Weight(i));
+                _vk.CmdEndRenderPass(_command);
+                if (frame.Index.HasValue && (i + 1 == spatial || i + 1 == frame.Count))
+                    FinishSampleImage(image, SampleReader);
             }
-            targets.Completed = frame.End;
-            targets.Generation = frame.Generation;
-            if (frame.Index.HasValue) count = frame.End;
-            CombineSamples(step, targets.Finish[count & 1], 1, frame.Index.HasValue ? 1 - count / 32f : 0,
-                frame.Index.HasValue ? frame.ScreenClear : default);
+            if (frame.Index.HasValue)
+            {
+                // Keep the order and half-float rounding of the two separate draws.
+                BeginSampleBlend(targets.Result, true, true, frame.ScreenClear);
+                BlendSample(targets.Temporal, 1);
+                if (frame.End < 32) BlendSample(targets.Preview, 1 - frame.End / 32f);
+                _vk.CmdEndRenderPass(_command);
+            }
+            FinishSampleImage(targets.Result, PipelineStageFlags.ComputeShaderBit);
+            targets.Pending = _sampleResult is not null && _pipelinePaths!.DevelopmentNonfiniteCompute is null;
+            if (!targets.Pending) DispatchEffect(_effectSteps[0], 0, targets.Output);
+            if (input.Scene.Camera.ThreeSamples.HasValue)
+            {
+                targets.Completed = frame.End;
+                targets.Generation = frame.Generation;
+            }
         }
         finally { _sampleOffset = default; }
     }
 
     private void RepeatSample(CompiledRenderGraph graph, ForwardFrameInput input, ShadowTarget shadow,
-        List<ForwardInstance> instances, ref int draws, ref int instanceDraws)
+        List<ForwardInstance> instances, bool afterFirst, bool last, ref int draws, ref int instanceDraws)
     {
-        SampleBarrier();
-        // Replay only raster attachment transitions, never the shadow or scene producers.
-        foreach (var pass in graph.Passes)
+        // Back edges are local to the raster loop. Discard guides only after their
+        // previous attachment stores (or snapshot reads), not from TOP_OF_PIPE.
+        const PipelineStageFlags tests = PipelineStageFlags.EarlyFragmentTestsBit | PipelineStageFlags.LateFragmentTestsBit;
+        bool transparent = UsesTransparentLoadPass || _activeSceneReadColor || _activeSceneReadDepth;
+        bool diagnostic = afterFirst && _pipelinePaths!.DevelopmentNonfiniteCompute is not null;
+        Transition(_color, ImageLayout.ShaderReadOnlyOptimal, ImageLayout.ColorAttachmentOptimal,
+            SampleReader | (diagnostic ? PipelineStageFlags.ComputeShaderBit : 0), SampleWriter,
+            AccessFlags.ShaderReadBit, AccessFlags.ColorAttachmentWriteBit);
+        Transition(_depth, ImageLayout.Undefined, ImageLayout.DepthStencilAttachmentOptimal,
+            tests | (transparent ? SampleReader | PipelineStageFlags.TransferBit : 0), tests,
+            AccessFlags.DepthStencilAttachmentWriteBit, AccessFlags.DepthStencilAttachmentWriteBit);
+        DiscardColor(_ids);
+        if (UsesForwardSurfaceData) DiscardColor(_surfaceData!);
+        foreach (var output in _rasterOutputs) DiscardColor(_authoredImages[output.Resource]);
+        RecordForward(input, shadow, instances, 0, ref draws, ref instanceDraws);
+
+        // Only the scene needs replaying. Leave shadow producers, extraction,
+        // post passes and the graph's public barrier receipts outside the loop.
+        if (transparent)
         {
-            if (pass.Id is not ("forward-pass" or VolumeBackground or "opaque-depth-snapshot" or
-                "opaque-color-snapshot" or "transmission-depth-snapshot" or "transparent-pass" or "extract-pass")) continue;
-            foreach (var barrier in graph.Barriers)
-                if (barrier.BeforePass == pass.Id && barrier.ResourceId is ("color" or "opaque-color" or "depth" or
-                    "objectId" or "surface-data" or VolumeBackground or "opaque-depth" or "opaque-color-copy" or
-                    "transmission-depth" or "transmission-depth-copy"))
-                    ApplyPipelineBarrier(barrier, shadow);
-            switch (pass.Id)
+            foreach (var pass in graph.Passes)
             {
-                case "forward-pass": RecordForward(input, shadow, instances, 0, ref draws, ref instanceDraws); break;
-                case VolumeBackground: RecordVolumeView(input, shadow, instances, ref draws, ref instanceDraws); break;
-                case "opaque-depth-snapshot": RecordOpaqueDepthSnapshot(); break;
-                case "opaque-color-snapshot": RecordOpaqueColorSnapshot(); break;
-                case "transmission-depth-snapshot": RecordTransmissionDepthSnapshot(); break;
-                case "transparent-pass": RecordTransparentForward(input, shadow, instances, 0, ref draws, ref instanceDraws); break;
-                case "extract-pass": DispatchEffect(_effectSteps[0], 0); return;
+                if (pass.Id is not (VolumeBackground or "opaque-depth-snapshot" or "opaque-color-snapshot" or
+                    "transmission-depth-snapshot" or "transparent-pass")) continue;
+                foreach (var b in graph.Barriers)
+                {
+                    if (b.BeforePass != pass.Id) continue;
+                    if (b.ResourceId == VolumeBackground) ApplyVolumeBarrier(b);
+                    else if (b.ResourceId is "depth" or "opaque-color" or "opaque-depth" or "opaque-color-copy" or
+                        "transmission-depth" or "transmission-depth-copy") Apply(b, shadow, repeatedSample: true);
+                }
+                switch (pass.Id)
+                {
+                    case VolumeBackground: RecordVolumeView(input, shadow, instances, ref draws, ref instanceDraws); break;
+                    case "opaque-depth-snapshot": RecordOpaqueDepthSnapshot(); break;
+                    case "opaque-color-snapshot": RecordOpaqueColorSnapshot(); break;
+                    case "transmission-depth-snapshot": RecordTransmissionDepthSnapshot(); break;
+                    case "transparent-pass": RecordTransparentForward(input, shadow, instances, 0, ref draws, ref instanceDraws); break;
+                }
             }
         }
+        Transition(_color, ImageLayout.ColorAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal,
+            SampleWriter, SampleReader | (last ? PipelineStageFlags.ComputeShaderBit : 0),
+            AccessFlags.ColorAttachmentWriteBit, AccessFlags.ShaderReadBit);
+
+        void DiscardColor(NativeImage image) => Transition(image, ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal,
+            SampleWriter, SampleWriter, AccessFlags.ColorAttachmentWriteBit, AccessFlags.ColorAttachmentWriteBit);
     }
 }

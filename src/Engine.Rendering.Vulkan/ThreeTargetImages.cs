@@ -36,6 +36,7 @@ public sealed unsafe partial class ForwardRenderer
             (definition is null && history is null) != (layout.Storage == ThreeImageStorage.ColorTarget) ||
             ((definition?.Format ?? history?.Format) == RenderBufferFormat.Rgba16Float) != (layout.Storage == ThreeImageStorage.TargetHalf))
             throw new RenderContractException("THREE_TARGET_FORMAT", resource);
+        if (BindSampleResult(plan, writer, resource, layout)) return;
         var binding = NewTargetImage(resource, layout, size, resolved, history is not null);
         _threeDataImages.Add((resource, layout), binding);
         if (ReferenceEquals(binding.Storage.Image, _color)) return;
