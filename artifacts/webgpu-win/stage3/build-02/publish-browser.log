@@ -1,0 +1,15 @@
+C:\Users\tiger\UnityProj\LLMGameEngine\.tools\dotnet\dotnet.exe publish C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\stage3/herd/Herd.csproj --no-restore -c Release -o C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\stage3/out/site -p:DirectoryBuildPropsPath=C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\stage3/herd/Paths.props -p:RestoreLockedMode=true --disable-build-servers -p:StageRid=browser-wasm -r browser-wasm -p:RuntimeIdentifier=browser-wasm -p:DirectoryBuildTargetsPath=C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\stage3/herd/Browser.targets
+  Engine.Core -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\stage3\out\browser-wasm\Engine.Core\bin\Release\net10.0\Engine.Core.dll
+  Engine.Numerics.Deterministic -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\stage3\out\browser-wasm\Engine.Numerics.Deterministic\bin\Release\net10.0\Engine.Numerics.Deterministic.dll
+  Engine.Simulation.Fast -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\stage3\out\browser-wasm\Engine.Simulation.Fast\bin\Release\net10.0\Engine.Simulation.Fast.dll
+  Engine.Physics.SoftStep -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\stage3\out\browser-wasm\Engine.Physics.SoftStep\bin\Release\net10.0\Engine.Physics.SoftStep.dll
+  Engine.Physics.SoftStep.Fast -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\stage3\out\browser-wasm\Engine.Physics.SoftStep.Fast\bin\Release\net10.0\Engine.Physics.SoftStep.Fast.dll
+  Herd -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\stage3\out\browser-wasm\Herd\bin\Release\net10.0\browser-wasm\Herd.dll
+  Generating native code
+  LLVM compilation to IR finished in 0.59 seconds
+  LLVM generation of bitcode finished in 0.05 seconds
+  Object writing finished in 0.11 seconds, allocated 30.55 MB
+  cache:INFO: generating system asset: symbol_lists/36820d6c3511d0405c30a48b2857a758eaf32675.json... (this will be cached in "C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\.cache\emscripten\symbol_lists\36820d6c3511d0405c30a48b2857a758eaf32675.json" for subsequent builds)
+  cache:INFO:  - ok
+  Herd -> C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\worktrees\webgpu-win\artifacts\webgpu-win\stage3\out\site\
+exit=0 seconds=24.3683957
