@@ -26,6 +26,8 @@ public static partial class THREE
 
     public sealed class DirectionalLight : Light
     {
+        internal Addons.CSM? CascadeOwner { get; init; }
+        internal int CascadeIndex { get; init; }
         public DirectionalLight(Color? color = null, double intensity = 1) : base(color, intensity) => position.set(0, 1, 0);
 
         public Object3D target { get; set; } = new();

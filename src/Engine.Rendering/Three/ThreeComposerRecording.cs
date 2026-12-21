@@ -29,9 +29,9 @@ public static partial class THREE
         {
             if (owner != composer)
                 throw new RenderContractException("THREE_COMPOSER_OWNER", "The pass belongs to another EffectComposer.");
-            if (pass is not (RenderPass or ShaderPass or UnrealBloomPass or OutputPass))
+            if (pass is not (RenderPass or SSAARenderPass or ShaderPass or UnrealBloomPass or OutputPass))
                 throw new RenderContractException("THREE_COMPOSER_PASS_UNSUPPORTED",
-                    $"{pass.GetType().Name} has no Cook path. Use RenderPass, ShaderPass, UnrealBloomPass or OutputPass.");
+                    $"{pass.GetType().Name} has no Cook path. Use RenderPass, SSAARenderPass, TAARenderPass, ShaderPass, UnrealBloomPass or OutputPass.");
             if (!registered && (frozen || inAnimationCallback))
                 throw new RenderContractException("THREE_COMPOSER_PASS_NOT_COOKED",
                     "Add each possible pass in ThreeScene.Create(). Use enabled, removePass or addPass on an existing registered pass.");
@@ -62,8 +62,9 @@ public static partial class THREE
                     throw new RenderContractException("THREE_COMPOSER_TARGET", "Keep the cooked render target sampler and depthTexture.");
                 ValidateComposerValues(selection);
             }
-            var scene = (RenderPass)owner.At(0);
-            AddDraw(scene.scene, scene.camera, null);
+            if (owner.SamplingPass is not null) RecordSamples(owner.ScenePass(selection));
+            else if (owner.At(0) is RenderPass scene) AddDraw(scene.scene, scene.camera, null);
+            else throw new RenderContractException("THREE_COMPOSER_ORDER", "Register the scene pass first.");
             composerSelection = selection;
         }
 
@@ -140,7 +141,7 @@ public static partial class THREE
             for (int i = 0; i < composerSelection!.Length; i++)
             {
                 if (!composerSelection[i]) continue;
-                string id = EffectComposer.PassId(i);
+                string id = composer.SamplingPass is null ? EffectComposer.PassId(i) : composer.SamplePassId(i);
                 switch (composer.At(i))
                 {
                     case ShaderPass shader:

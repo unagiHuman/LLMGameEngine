@@ -3469,6 +3469,46 @@
       "refs": ["T:Engine.Three.GUI"],
       "searchTerms": ["GUI", "gui.add", "addColor", "addFolder", "onChange", "listen", "gui export"],
       "noEquivalent": false
+    },
+    {
+      "category": "Three.js-style authoring",
+      "name": "SSAARenderPass",
+      "engine": "Engine.Three.Addons.SSAARenderPass",
+      "difference": "先頭の描画パスに置く。sampleLevel は 0〜5。unbiased を false にすると等しい重みで合成する。",
+      "example": "using Engine.Three;\nusing Engine.Three.Addons;\nvar scene = new THREE.Scene();\nvar camera = new THREE.PerspectiveCamera();\nvar composer = new EffectComposer(new THREE.WebGLRenderer());\ncomposer.addPass(new SSAARenderPass(scene, camera) { sampleLevel = 2 });\ncomposer.addPass(new OutputPass());",
+      "refs": ["T:Engine.Three.Addons.SSAARenderPass"],
+      "searchTerms": ["SSAA", "unbiased", "sampleLevel", "THREE_SAMPLE_CAMERA"],
+      "noEquivalent": false
+    },
+    {
+      "category": "Three.js-style authoring",
+      "name": "TAARenderPass",
+      "engine": "Engine.Three.Addons.TAARenderPass",
+      "difference": "静止中に accumulate を有効にして 32 標本を蓄積する。視点や場面を変更したら accumulateIndex = -1 で再開する。",
+      "example": "using Engine.Three;\nusing Engine.Three.Addons;\nvar scene = new THREE.Scene();\nvar camera = new THREE.PerspectiveCamera();\nvar composer = new EffectComposer(new THREE.WebGLRenderer());\nvar taa = new TAARenderPass(scene, camera) { sampleLevel = 2, accumulate = true };\ncomposer.addPass(taa);\ncomposer.addPass(new OutputPass());\ntaa.accumulateIndex = -1;",
+      "refs": ["T:Engine.Three.Addons.TAARenderPass"],
+      "searchTerms": ["TAA", "accumulate", "accumulateIndex", "THREE_TAA_INDEX"],
+      "noEquivalent": false
+    },
+    {
+      "category": "Three.js-style authoring",
+      "name": "CSM",
+      "engine": "Engine.Three.Addons.CSM",
+      "difference": "段ごとに平行光を作る。Create で受影する材質を登録し、投影変更後に updateFrustums、描画前に update を呼ぶ。",
+      "example": "using Engine.Three;\nusing Engine.Three.Addons;\nvar scene = new THREE.Scene();\nvar camera = new THREE.PerspectiveCamera();\nvar csm = new CSM(new() { camera = camera, parent = scene, cascades = 4, maxFar = 80 });\ncsm.setupMaterial(new THREE.MeshStandardMaterial());\ncsm.update();",
+      "refs": ["T:Engine.Three.Addons.CSM"],
+      "searchTerms": ["CSMParameters", "cascaded shadow maps", "shadow cascades", "setupMaterial", "updateFrustums", "customSplitsCallback", "THREE_CSM_CASCADES"],
+      "noEquivalent": false
+    },
+    {
+      "category": "Three.js-style authoring",
+      "name": "CSMHelper",
+      "engine": "Engine.Three.Addons.CSMHelper",
+      "difference": "視錐台と段の境界、各光源の影の範囲を表示する。csm.update() の後に helper.update() を呼ぶ。",
+      "example": "using Engine.Three;\nusing Engine.Three.Addons;\nvar scene = new THREE.Scene();\nvar csm = new CSM(new() { camera = new THREE.PerspectiveCamera(), parent = scene });\nvar helper = new CSMHelper(csm) { displayPlanes = false };\nscene.add(helper);\ncsm.update();\nhelper.update();",
+      "refs": ["T:Engine.Three.Addons.CSMHelper"],
+      "searchTerms": ["displayFrustum", "displayPlanes", "displayShadowBounds", "updateVisibility"],
+      "noEquivalent": false
     }
   ]
 }

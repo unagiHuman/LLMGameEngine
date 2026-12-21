@@ -3,6 +3,7 @@ using System.Buffers.Binary;
 using System.Runtime.InteropServices;
 using Engine.Rendering;
 using Silk.NET.Vulkan;
+using Engine.Three.Addons;
 
 namespace Engine.Rendering.Vulkan;
 
@@ -223,6 +224,8 @@ public sealed unsafe partial class ForwardRenderer
             }
 #endif
             _colorPipelines.Add(step.Id, ComputePipeline(shader, stepLayout));
+            if (step.Id == "user-" + ThreeSampleFrame.PassId && step.Custom.Shader.Program.EntryPoint == ThreeSampleFrame.Entry)
+                CreateSampleTargets(step);
         }
         if(_neuralModel is not null){var neuralShader=SpirvAsset.Read(_pipelinePaths.NeuralCompute!,5);_neuralShaderHash=neuralShader.Sha256;_neuralPipeline=ComputePipeline(neuralShader,_effectLayout);}
         InitializeDevelopmentNonfinite();
@@ -1005,6 +1008,13 @@ public sealed unsafe partial class ForwardRenderer
         BeginGpuIntervalPasses();
         ProfilePipelineDetail("graph-record-setup", commandSetup == 0 ? 0 : Stopwatch.GetTimestamp() - commandSetup);
         int viewBoundary = 0;
+        var sampling = input.Scene.Camera.ThreeSamples;
+        if (sampling is { } requested)
+        {
+            if (_samples is null) throw new RenderContractException("THREE_SAMPLE_COOK",
+                "Cook the same SSAARenderPass or TAARenderPass in the scene and post modules.");
+            sampling = requested.Resume(_samples.Generation, _samples.Completed);
+        }
         var viewReaders = _pipelinePaths?.ColorPipeline?.ViewReaderPasses;
         if (viewReaders is { Count: > 0 }) InitializeCubeReaders(input.Scene.Views?.CubeCapture);
         long barrierTicks = 0, drawTicks = 0, otherPassTicks = 0;
@@ -1034,8 +1044,17 @@ public sealed unsafe partial class ForwardRenderer
                     _mainResolve = MainResolve(depthReader, input.Scene.EnvironmentBackground is not null);
                     _skipMainObjectId = true;
                 }
-                try { RecordMainForward(input, shadow, instances, 0, ref draws, ref instanceDraws); }
-                finally { _skipMainObjectId = false; _mainResolve = default; }
+                if (sampling is { Count: > 0 } first)
+                {
+                    _sampleOffset = -first.Offset(0);
+                    if (first.ClearScene && first.SpatialCount > 0) _firstSampleClear = first.ScreenClear;
+                }
+                try
+                {
+                    if (sampling is not { Count: 0 } || UsesTransparentLoadPass || _activeSceneReadColor || _activeSceneReadDepth)
+                        RecordMainForward(input, shadow, instances, 0, ref draws, ref instanceDraws);
+                }
+                finally { _firstSampleClear = null; _skipMainObjectId = false; _mainResolve = default; }
                 int viewportWork = BeginGpuWork("output-viewports");
                 RecordOutputViewports(ref draws, ref instanceDraws);
                 EndGpuWork("output-viewports", viewportWork);
@@ -1044,7 +1063,10 @@ public sealed unsafe partial class ForwardRenderer
             }
             else if (directDisplay && pass.Id == _displayPackPass)
                 DispatchSharedDisplay(publication!.Value, _effectSteps[^1], (uint)input.Ui.Length);
-            else if (deferExtraction && pass.Id == "extract-pass") { } // Still generate requested mips below.
+            else if (sampling is { } samples && pass.Id == "user-" + ThreeSampleFrame.PassId)
+                RecordSamples(samples, graph, recordingPlan?[i].Effect ?? LookupEffect(pass.Id),
+                    input, shadow, instances, ref draws, ref instanceDraws);
+            else if ((deferExtraction || sampling is { Count: 0 }) && pass.Id == "extract-pass") { } // Still generate requested mips below.
             else if (threeDirect && pass.Id == "forward-fxaa-pass") RecordDefaultFxaa();
             else if (pass.Id == "ui-pack-pass" && earlyOutput)
             {
@@ -1579,6 +1601,7 @@ public sealed unsafe partial class ForwardRenderer
     }
     private void DestroyRenderPipeline()
     {
+        DestroySampleTargets();
         _barrierReceipts.Clear();_taaUniformAppearance.Clear();_taaUniformLayoutStale.Clear();_uniformPreparation.Clear();_colorUniformValues.Clear();_uniformShadowValidation=null;
         DestroyDeferredSourceFrame();
         DestroyGeometryCompute();

@@ -32,6 +32,7 @@ public abstract partial class ThreePostModule<TScene> where TScene : THREE.IScen
         ShaderDevelopmentCooker cooker, Dictionary<string, RenderStorageBuffer> buffers)
     {
         var input = colors.SceneColor;
+        if (composer.SamplingPass is not null) input = CookSamples(colors, cooker);
         RenderStorageBuffer? intermediate = null;
         for (int i = 1; i < composer.Registered.Count; i++)
         {

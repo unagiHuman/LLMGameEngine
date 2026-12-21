@@ -4,7 +4,7 @@ using THREE = Engine.Three.THREE;
 namespace Engine.Three.Addons;
 
 /// <summary>A Cook-time Forward color chain. Register its possible passes in ThreeScene.Create().</summary>
-public sealed class EffectComposer
+public sealed partial class EffectComposer
 {
     private readonly THREE.WebGLRenderer renderer;
     private readonly List<Pass> active = [];
@@ -88,9 +88,9 @@ public sealed class EffectComposer
         if (running && Target is null && width == 0 && pixelRatio != 1)
             throw new RenderContractException("THREE_COMPOSER_SIZE", "Set the logical size when EffectComposer pixelRatio differs from 1.");
 
-        if (active.Count == 0 || active[0] is not RenderPass { enabled: true })
+        if (SamplingPass is null && (active.Count == 0 || active[0] is not RenderPass { enabled: true }))
             throw new RenderContractException("THREE_COMPOSER_ORDER", "Keep one enabled RenderPass at the start of EffectComposer.");
-        var selected = new bool[registered.Count];
+        var selected = SamplingPass is null ? new bool[registered.Count] : BeginSampleSelection();
         int previous = -1;
         Pass? last = null;
         foreach (var pass in active)
@@ -106,11 +106,12 @@ public sealed class EffectComposer
         foreach (var pass in registered) pass.renderToScreen = ReferenceEquals(pass, last);
         if (Target is { } target)
         {
-            if (registered.Where((pass, index) => pass is ShaderPass && !selected[index]).Any())
-                throw new RenderContractException("THREE_COMPOSER_TARGET_CHAIN", "Keep all ShaderPass stages enabled with an explicit render target.");
+            for (int i = 0; i < registered.Count; i++)
+                if (registered[i] is ShaderPass && !selected[i])
+                    throw new RenderContractException("THREE_COMPOSER_TARGET_CHAIN", "Keep all ShaderPass stages enabled with an explicit render target.");
             targetExtent?.Check(THREE.TargetLayout.Capture(target), viewport);
         }
-        return selected;
+        return SamplingPass is null ? selected : EndSampleSelection(selected);
     }
 
     internal void FreezeTarget((int innerWidth, int innerHeight) viewport)
@@ -134,8 +135,9 @@ public sealed class EffectComposer
 
     internal void ValidateRegistration()
     {
+        if (SamplingPass is { } sampling) { ValidateSamples(sampling); return; }
         if (registered.Count == 0 || registered[0] is not RenderPass ||
-            registered.Skip(1).Any(pass => pass is RenderPass) ||
+            registered.Skip(1).Any(pass => pass is RenderPass or SSAARenderPass) ||
             registered.SkipLast(1).Any(pass => pass is OutputPass))
             throw new RenderContractException("THREE_COMPOSER_ORDER", "Register one RenderPass first and at most one OutputPass last.");
     }

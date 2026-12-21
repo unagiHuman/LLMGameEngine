@@ -64,6 +64,7 @@ internal static partial class Program
         if(args.Length>0&&args[0]=="engine-limits-phase1ab")return EngineLimitsRun(args[1..]);
         if(args.Length==1&&args[0]=="scene-retained-declaration")return CoastalFocusedRun(()=>{Checks.AddRange(RenderSceneAuthoringChecks.Run());Checks.AddRange(RenderSceneDeclarationChecks.Run());});
         if (args is ["retained-scene-edits"]) return CoastalFocusedRun(RetainedSceneEditChecks);
+        if (args is ["three-sampling"]) return CoastalFocusedRun(CheckThreeSampling);
         if(args.Length==1&&args[0]=="ocean-surface-recipe-api")return CoastalFocusedRun(()=>Checks.AddRange(OceanSurfaceRecipeApiChecks.Run()));
         if(args.Length>0&&args[0]=="ocean-rendered-surface")return OceanRenderedSurfaceRun(args[1..]);
         if(args.Length==1&&args[0]=="immutable-sampler-metadata-api")return CoastalFocusedRun(ImmutableSamplerMetadataCpuChecks);

@@ -8,6 +8,7 @@ internal static partial class Program
 {
     private static void CheckThreeExhibitMaterials()
     {
+        CheckThreeSampling();
         CheckThreeAnisotropy();
         CheckThreePerCallQuads();
         CheckThreeSkippedChain();

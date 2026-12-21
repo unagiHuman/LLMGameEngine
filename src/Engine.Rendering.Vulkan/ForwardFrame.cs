@@ -454,7 +454,7 @@ public sealed unsafe partial class ForwardRenderer
         EnsureUiBufferCapacity(quads.Length); int vertex=0;foreach(var q in quads){Vector2[] positions=[new(q.X,q.Y),new(q.X+q.Width,q.Y),new(q.X+q.Width,q.Y+q.Height),new(q.X,q.Y),new(q.X+q.Width,q.Y+q.Height),new(q.X,q.Y+q.Height)];foreach(var p in positions){Span<float> data=MemoryMarshal.Cast<byte,float>(_uiBytes.AsSpan(vertex++*24,24));data[0]=2*p.X-1;data[1]=2*p.Y-1;Vector(data,2,q.ColorLinear);}}if(vertex>0)Write(_ui,_uiBytes.AsSpan(0,vertex*24));return (uint)vertex;
     }
     private void Viewport(uint size)=>Viewport(size,size);
-    private void Viewport(uint width,uint height){var viewport=new Viewport(0,0,width,height,0,1);var scissor=new Rect2D(new(0,0),new(width,height));_vk.CmdSetViewport(_command,0,1,in viewport);_vk.CmdSetScissor(_command,0,1,in scissor);}
+    private void Viewport(uint width,uint height){var viewport=new Viewport(_sampleOffset.X,_sampleOffset.Y,width,height,0,1);var scissor=new Rect2D(new(0,0),new(width,height));_vk.CmdSetViewport(_command,0,1,in viewport);_vk.CmdSetScissor(_command,0,1,in scissor);}
     private bool OutsideShadowMap(ForwardScene scene, ForwardInstance instance, Matrix4x4 projection,
         Dictionary<RetainedInstanceSet.GeometryReceipt, bool>? retained = null)
     {
@@ -769,6 +769,7 @@ public sealed unsafe partial class ForwardRenderer
                 "Ordered Three scene draws require inline Forward color and depth without a separate depth or transparent pass.");
         _boundForwardShadowSets = default;
         var background = input.Scene.Camera.ClearColor ?? new Vector4(.02f, .025f, .04f, 1);
+        if (_firstSampleClear is { } firstClear) background = firstClear;
         uint clearCount=_usesSurfaceData?4u:3u;ClearValue* clears=stackalloc ClearValue[7];clears[0]=new(){Color=new ClearColorValue(background.X,background.Y,background.Z,background.W)};clears[1]=new(){Color=new ClearColorValue(0u,0u,0u,0u)};clears[clearCount-1]=new(){DepthStencil=new(1,0)};if(_usesSurfaceData)clears[2]=new(){Color=new ClearColorValue(0f,0f,0f,0f)};
         foreach (var output in _rasterOutputs)
         {

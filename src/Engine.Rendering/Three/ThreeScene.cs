@@ -209,6 +209,7 @@ public static partial class THREE
             get
             {
                 CapturePrograms();
+                if (composer?.SamplingPass is not null) return 0;
                 if (!LegacyScreenFxaa && composer is { Registered.Count: > 1 }) return composer.Target?.samples ?? 0;
                 if (!LegacyScreenFxaa && declaration[mainDraw].Scene == presentationScene) return 0;
                 return declaration[mainDraw].Target?.samples ?? ScreenSamples;
