@@ -27,7 +27,7 @@ public abstract partial class ThreePostModule<TScene> where TScene : THREE.IScen
         colors.HistoryResetScope(previous, RenderHistoryResetScope.PreserveAppearance);
         var history = ColorSampleBinding.History(previous, TextureFilter.Nearest);
         var beauty = Read(colors.SceneColor);
-        // Three consecutive pixels per iteration cover a 16384-pixel axis within the existing GLSL guards.
+        // Four consecutive pixels per iteration cover a 16384-pixel axis within the existing GLSL guards.
         const string step = """
             vec2 uvHit = (start+k*stridePx)/size;
             if (min(uvHit.x,uvHit.y)<0.0 || max(uvHit.x,uvHit.y)>1.0) {
@@ -76,8 +76,8 @@ public abstract partial class ThreePostModule<TScene> where TScene : THREE.IScen
                     float gradient = (-1.0/endPoint.z-1.0/d)/max(lengthPx,1e-8);
                     // Walk one dominant-axis pixel at a time, interpolating reciprocal view depth.
                     bool done = false;
-                    for(float block=0.0; block<lengthPx; block+=6144.0) {
-                        for(float first=block; first<min(block+6144.0,lengthPx); first+=3.0) {
+                    for(float block=0.0; block<lengthPx; block+=8192.0) {
+                        for(float first=block; first<min(block+8192.0,lengthPx); first+=4.0) {
                             { float k=first;
                               {{step}}
                             }
@@ -87,6 +87,10 @@ public abstract partial class ThreePostModule<TScene> where TScene : THREE.IScen
                             }
                             if (first+2.0>=lengthPx) break;
                             { float k=first+2.0;
+                              {{step}}
+                            }
+                            if (first+3.0>=lengthPx) break;
+                            { float k=first+3.0;
                               {{step}}
                             }
                         }
@@ -120,7 +124,17 @@ public abstract partial class ThreePostModule<TScene> where TScene : THREE.IScen
             """;
         var next = stages.Add(state.History, input, composite + """
             void mainImage(out vec4 result, in vec2 pixel) {
+                if (modeInfo.x==-3.0) {
+                    if (modeInfo.z==0.0 && modeInfo.y>0.0) result = textureLod(filtered,vUv,0.0);
+                    else result = textureLod(reflection,vUv,0.0);
+                    return;
+                }
                 vec4 base = floor(clamp(textureLod(beautyMap,vUv,0.0),0.0,1.0)*255.0+0.5)/255.0;
+                if (modeInfo.x==-2.0) {
+                    result = base;
+                    if (modeInfo.z==1.0 && modeInfo.y>0.0) result = textureLod(filtered,vUv,0.0);
+                    return;
+                }
                 vec4 layer = vec4(0.0);
                 if (modeInfo.w>=0.0) {
                     if (modeInfo.y>0.0 && modeInfo.x==0.0) layer = textureLod(filtered,vUv,0.0);
@@ -137,6 +151,7 @@ public abstract partial class ThreePostModule<TScene> where TScene : THREE.IScen
         colors.StoreHistory(previous, next);
         return stages.Add(state.Id, input, Surface + Reflectors + composite + """
             void mainImage(out vec4 result, in vec2 pixel) {
+                if (modeInfo.x==-2.0) { result = textureLod(beautyMap,vUv,0.0); return; }
                 if (modeInfo.x<0.0) { result = textureLod(incomingMap,vUv,0.0); return; }
                 if (modeInfo.x==4.0) { result = vec4(vec3(depthPreview(vUv)),1.0); return; }
                 if (modeInfo.x==5.0) {

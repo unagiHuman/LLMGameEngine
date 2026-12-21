@@ -1,4 +1,5 @@
 using Engine.Rendering;
+using ScreenEffectState = Engine.Three.Addons.ScreenEffectState;
 using Silk.NET.Vulkan;
 
 namespace Engine.Rendering.Vulkan;
@@ -43,23 +44,53 @@ public sealed unsafe partial class ForwardRenderer
             Created();
         }
         _fullscreenVertex ??= _ownedMsaaShaders?.Vertex ?? ReadSceneEnvironmentShader(ForwardMsaaShaderProducts.VertexName, 0);
-        var pass = CreateFullscreenTarget(step) ? _fullscreenColorPass : _fullscreenPass;
+        var target = CreateFullscreenTarget(step);
+        var pass = target?.Pass ?? _fullscreenPass;
+        if (target?.BlendProgram is { } program)
+        {
+            bool ao = program == ScreenEffectState.AoBlend;
+            string uniform = ao ? "aoOutput" : "modeInfo";
+            if (step.Custom!.Uniforms.GetValueOrDefault(uniform) is not { Length: 4 })
+                throw new RenderContractException("THREE_COMPOSER_UNIFORM", step.Id);
+            var blend = ao
+                ? new ForwardColorBlend(true, ForwardBlendFactor.DestinationColor, ForwardBlendFactor.Zero, ForwardBlendOperation.Add,
+                    ForwardBlendFactor.DestinationAlpha, ForwardBlendFactor.Zero, ForwardBlendOperation.Add)
+                : new ForwardColorBlend(true, ForwardBlendFactor.SourceAlpha, ForwardBlendFactor.OneMinusSourceAlpha, ForwardBlendOperation.Add,
+                    ForwardBlendFactor.One, ForwardBlendFactor.OneMinusSourceAlpha, ForwardBlendOperation.Add);
+            target.Blend = Pipeline(_fullscreenVertex, fragment, pass, layout, false, false, sceneBackground: true,
+                rasterState: new(ForwardSide.Legacy, false, ColorBlend: blend));
+        }
         return Pipeline(_fullscreenVertex, fragment, pass, layout, false, false, sceneBackground: true);
     }
 
     private void DrawFullscreen(Pipeline pipeline, PipelineLayout layout, DescriptorSet set, EffectParameters parameters,
         FullscreenTarget? target = null)
     {
+        bool blend = false;
         if (target is not null)
         {
             target.Drawn = true;
             target.Pending = target.ImageOnly && _activeColorSchedule is null && _targetCopies[target.Id].Count == 1;
-            if (target.Pending) parameters.Mode = ColorShaderAuthoring.ColorAttachmentMode;
+            if (target.Pending)
+            {
+                parameters.Mode = ColorShaderAuthoring.ColorAttachmentMode;
+                if (target.BlendProgram is { } program)
+                {
+                    var mode = _colorUniformValues[target.Id][program == ScreenEffectState.AoBlend ? "aoOutput" : "modeInfo"];
+                    blend = program switch
+                    {
+                        ScreenEffectState.AoBlend => mode[0] == 0,
+                        ScreenEffectState.Bounce => mode[3] >= 0,
+                        _ => mode[0] == 0 && mode[2] <= 0 && mode[3] >= 0
+                    };
+                    if (blend) parameters.Pad2 = -2; // base
+                }
+            }
             if (RecordingGpuWork) MarkGpuInterval((target.Pending ? "image-only/" : "image-and-buffer/") + target.Id);
         }
         var begin = new RenderPassBeginInfo
         {
-            SType = StructureType.RenderPassBeginInfo, RenderPass = target is null ? _fullscreenPass : _fullscreenColorPass,
+            SType = StructureType.RenderPassBeginInfo, RenderPass = target?.Pass ?? _fullscreenPass,
             Framebuffer = target?.Frame ?? _fullscreenFramebuffer,
             RenderArea = new(default, new(parameters.OutWidth, parameters.OutHeight))
         };
@@ -69,6 +100,14 @@ public sealed unsafe partial class ForwardRenderer
         _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, layout, 0, 1, in set, 0, null);
         _vk.CmdPushConstants(_command, layout, ShaderStageFlags.FragmentBit, 0, (uint)sizeof(EffectParameters), &parameters);
         _vk.CmdDraw(_command, 3, 1, 0, 0);
+        if (blend)
+        {
+            // SSR's reflection-only output is exactly the source for NormalBlending.
+            parameters.Pad2 = target!.BlendProgram == ScreenEffectState.SsrBlend ? 1 : -3;
+            _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, target.Blend);
+            _vk.CmdPushConstants(_command, layout, ShaderStageFlags.FragmentBit, 0, (uint)sizeof(EffectParameters), &parameters);
+            _vk.CmdDraw(_command, 3, 1, 0, 0);
+        }
         _vk.CmdEndRenderPass(_command);
     }
 

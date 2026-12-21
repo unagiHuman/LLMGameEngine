@@ -86,7 +86,7 @@ public sealed unsafe partial class ForwardRenderer
 
     private void EnsureTargetImage(string resource, ThreeImageSampler layout)
     {
-        if (_threeDataImages.ContainsKey((resource, layout))) return;
+        if (_threeDataImages.ContainsKey((resource, layout)) || _bounceSources.ContainsKey(resource)) return;
         var plan = _pipelinePaths!.ColorPipeline!;
         bool resolved = resource == "extracted" && !IsDeferred;
         var definition = plan.Buffers.SingleOrDefault(b => b.Resource == resource);
@@ -98,7 +98,7 @@ public sealed unsafe partial class ForwardRenderer
                 ?? throw new RenderContractException("THREE_TARGET_WRITER", resource);
         if (definition?.DataTexture is not null ||
             definition?.MipFilter == TextureMipFilter.None && layout.Sampler.MipFilter != TextureMipFilter.None ||
-            (definition is null && history is null) != (layout.Storage == ThreeImageStorage.ColorTarget) ||
+            (definition is null && (history is null || history.Space != ShaderSemantic.None)) != (layout.Storage == ThreeImageStorage.ColorTarget) ||
             ((definition?.Format ?? history?.Format) == RenderBufferFormat.Rgba16Float) != (layout.Storage == ThreeImageStorage.TargetHalf))
             throw new RenderContractException("THREE_TARGET_FORMAT", resource);
         if (BindSampleResult(plan, writer, resource, layout)) return;
@@ -113,7 +113,8 @@ public sealed unsafe partial class ForwardRenderer
         (int Width, int Height) size, bool resolved, bool history = false)
     {
         uint width = (uint)size.Width, height = (uint)size.Height;
-        var format = resolved ? _color.Format : ThreeDataImageFormat(layout.Storage).Format;
+        var standard = ThreeDataImageFormat(layout.Storage).Format;
+        var format = resolved ? _color.Format : ScreenAttachmentFormat(resource, layout, standard);
         bool mip = layout.Sampler.MipFilter != TextureMipFilter.None;
         uint levels = mip ? 1u + (uint)System.Numerics.BitOperations.Log2(Math.Max(width, height)) : 1u;
         // Numerical producers already generate the declared packed pyramid. Copy
@@ -126,12 +127,16 @@ public sealed unsafe partial class ForwardRenderer
         if (layout.Sampler.UsesLinear || blit) features |= FormatFeatureFlags.SampledImageFilterLinearBit;
         if (blit) features |= FormatFeatureFlags.TransferSrcBit | FormatFeatureFlags.BlitSrcBit | FormatFeatureFlags.BlitDstBit;
         _vk.GetPhysicalDeviceFormatProperties(_physical, format, out var properties);
-        // Full-size color outputs are RGBA32F. A view of the same allocation
-        // can serve as the next quad's sampler and as this quad's framebuffer.
+        // Compact screen passes must draw directly into the sampled image.
+        if (!resolved && format != standard)
+            features |= FormatFeatureFlags.BlitSrcBit | FormatFeatureFlags.BlitDstBit | FormatFeatureFlags.ColorAttachmentBlendBit;
         bool attachment = !resolved && layout.Storage == ThreeImageStorage.ColorTarget && levels == 1 &&
             (properties.OptimalTilingFeatures & (FormatFeatureFlags.ColorAttachmentBit | FormatFeatureFlags.TransferSrcBit)) ==
                 (FormatFeatureFlags.ColorAttachmentBit | FormatFeatureFlags.TransferSrcBit) &&
             CanAttachFullscreenImage(resource, format, usage, width, height);
+        if (!resolved && format != standard && !attachment)
+            throw new RenderContractException("THREE_TARGET_IMAGE_FORMAT", resource);
+        if (!resolved && format != standard) _screenImages.Add(resource);
         if (attachment) usage |= ImageUsageFlags.ColorAttachmentBit | ImageUsageFlags.TransferSrcBit;
         if ((properties.OptimalTilingFeatures & features) != features ||
             _vk.GetPhysicalDeviceImageFormatProperties(_physical, format, ImageType.Type2D, ImageTiling.Optimal,
@@ -226,9 +231,21 @@ public sealed unsafe partial class ForwardRenderer
                 FiniteValidationBarrier(buffer, PipelineStageFlags.AllCommandsBit, PipelineStageFlags.TransferBit,
                     AccessFlags.MemoryWriteBit, AccessFlags.TransferReadBit);
                 if (timing != null) BeginGpuWork("buffer-to-image/" + key.Resource, statistics: false);
-                fixed (BufferImageCopy* regions = storage.Copies)
-                    _vk.CmdCopyBufferToImage(_command, buffer.Handle, image.Handle, ImageLayout.TransferDstOptimal,
-                        (uint)storage.Copies.Length, regions);
+                if (_screenImages.Contains(key.Resource) && image.Format != Format.R32G32B32A32Sfloat)
+                {
+                    // A scheduled hold/copy replaces a quad with a Float4 buffer producer.
+                    BeginScreenConversion();
+                    _vk.CmdCopyBufferToImage(_command, buffer.Handle, _screenConversion!.Handle,
+                        ImageLayout.TransferDstOptimal, 1, in storage.Copies[0]);
+                    EndScreenConversion();
+                    ConvertScreenTexels(_screenConversion, image);
+                }
+                else
+                {
+                    fixed (BufferImageCopy* regions = storage.Copies)
+                        _vk.CmdCopyBufferToImage(_command, buffer.Handle, image.Handle, ImageLayout.TransferDstOptimal,
+                            (uint)storage.Copies.Length, regions);
+                }
                 if (timing != null) EndGpuWork("buffer-to-image/" + key.Resource, -1);
                 FiniteValidationBarrier(buffer, PipelineStageFlags.TransferBit, PipelineStageFlags.AllCommandsBit,
                     AccessFlags.TransferReadBit, AccessFlags.MemoryWriteBit);

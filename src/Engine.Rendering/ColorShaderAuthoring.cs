@@ -1,4 +1,5 @@
 using System.Numerics;
+using Engine.Three.Addons;
 
 namespace Engine.Rendering;
 
@@ -190,7 +191,14 @@ public static partial class ColorShaderAuthoring
             int size = p.Type switch { ShaderValueType.Float => 1, ShaderValueType.Float2 => 2, ShaderValueType.Float3 => 3, _ => 4 };
             string value = string.Join(",", Enumerable.Range(offset, size).Select(i => "uniformValues[" + i + "]"));
             offset += size;
-            return size == 1 ? value : "float" + size + "(" + value + ")";
+            string argument = size == 1 ? value : "float" + size + "(" + value + ")";
+            // Share one descriptor set across both draws. The quad can override
+            // the selector through the unused spatial push constant. Z then
+            // carries the original output mode for the private bounce shader.
+            if (program.UsesThreeGpuMath && size == 4 && (program.EntryPoint, p.Name) is
+                (ScreenEffectState.SsrBlend or ScreenEffectState.Bounce, "modeInfo") or (ScreenEffectState.AoBlend, "aoOutput"))
+                return $"(p.pad2 == 0 ? {argument} : float4(p.pad2, {argument}.y, {argument}.x, {argument}.w))";
+            return argument;
         }
         string args = string.Join(",", program.Parameters.Select(p => p.Kind == "uniform" ? Uniform(p) :
             p.Name == ShaderProgram.GlslPassFragCoordinate ? ThreeFullscreenCoordinate : p.Name));

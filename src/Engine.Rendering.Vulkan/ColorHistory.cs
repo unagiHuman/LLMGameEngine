@@ -57,7 +57,10 @@ public sealed unsafe partial class ForwardRenderer
             foreach(var id in new[]{h.Resource,h.NextResource})
             {
                 _historyBufferIds.Add(id);
-                _pipelineBuffers.Add(id,Buffer((ulong)extent.Width*(ulong)extent.Height*(uint)NumericTextureStorage.BytesPerTexel(h.Format),BufferUsageFlags.StorageBufferBit|BufferUsageFlags.TransferSrcBit|BufferUsageFlags.TransferDstBit,BufferMemoryRole.GpuStorage));
+                ulong bytes = _bounceTokens.Contains(id) ? 16UL :
+                    (ulong)extent.Width * (ulong)extent.Height * (uint)NumericTextureStorage.BytesPerTexel(h.Format);
+                _pipelineBuffers.Add(id, Buffer(bytes, BufferUsageFlags.StorageBufferBit | BufferUsageFlags.TransferSrcBit |
+                    BufferUsageFlags.TransferDstBit, BufferMemoryRole.GpuStorage));
             }
         }
         if(_colorHistories.Count>0)ResetColorHistory(_resizeCandidate ? "window-resize" : "created");
@@ -155,6 +158,7 @@ public sealed unsafe partial class ForwardRenderer
         foreach(var h in selected)
         {
             var receipt=_historyReceipts[h.Id];
+            if (_bounceSources.ContainsKey(h.Resource)) _bounceClears.Add(h.Source);
             receipt.Valid=false;receipt.Frames=0;receipt.Generation++;receipt.Reason=reason;
         }
         // Legacy TAA drives jitter from the aggregate frame counter. In mixed
@@ -206,6 +210,7 @@ public sealed unsafe partial class ForwardRenderer
         if(!passId.StartsWith(store,StringComparison.Ordinal))return false;
         foreach(var h in _colorHistories.Values)if(passId.AsSpan(store.Length).SequenceEqual(h.Id))
         {
+            if (_bounceSources.ContainsKey(h.Resource)) return true;
             var source=_pipelineBuffers[h.Source];var target=_pipelineBuffers[h.NextResource];
             if(source.Bytes<target.Bytes)throw new RenderContractException("COLOR_HISTORY_EXTENT");
             var copy=new BufferCopy(0,0,target.Bytes);_vk.CmdCopyBuffer(_command,source.Handle,target.Handle,1,in copy);return true;
@@ -248,6 +253,13 @@ public sealed unsafe partial class ForwardRenderer
     public float[] ReadColorHistory(string id)
     {
         Own();if(!_colorHistories.TryGetValue(id,out var h))throw new RenderContractException("COLOR_HISTORY_ID");
+        if (_bounceSources.TryGetValue(h.Resource, out var source))
+        {
+            Wait();
+            if (!_historyReceipts[id].Valid) return new float[checked((int)(_renderWidth * _renderHeight * 4))];
+            EnsureFullscreenTensors();
+            return ReadColorTensor(_pipelineBuffers[source], source);
+        }
         return ReadColorTensor(_pipelineBuffers[h.Resource],h.Resource);
     }
     /// <summary>Owned declaration with current uniform values. GPU history contents are deliberately excluded.</summary>

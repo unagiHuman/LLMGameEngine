@@ -93,6 +93,7 @@ public sealed unsafe partial class ForwardRenderer
         string last="extracted";if(_pipelinePaths!.ColorPipeline?.Deferred is {} deferred){CreateDeferredPipeline(deferred);BindDirectDeferredGuide();CreatePremultipliedLayer();}else AddEffect("extract-pass","dummy",last,0);
         if(_pipelinePaths!.ColorPipeline is {} plan)
         {
+            SelectBounceImages(plan);
             CreateColorHistories(plan);
             var textureBindings = CollectThreeTextureBindings(plan, _materialProgramLibrary);
             CreateDataTextures(plan, textureBindings);
@@ -292,6 +293,8 @@ public sealed unsafe partial class ForwardRenderer
         // an unaccepted development candidate as disposable scratch.
         var kind = buffer?.DataTexture is not null ? RenderMemoryKind.AuthorTextures
             : buffer is not null || authorOutput ? RenderMemoryKind.AuthorTargets : RenderMemoryKind.EngineTargets;
+        // Attachment-only quads never access the storage output in normal frames.
+        if (_screenImages.Contains(output)) bytes = 16;
         _pipelineBuffers.Add(output, retained ?? (transient ? new NativeBuffer { Bytes = bytes } :
             Buffer(bytes, usage, BufferMemoryRole.GpuStorage, memoryKind: kind)));
     }
@@ -988,6 +991,7 @@ public sealed unsafe partial class ForwardRenderer
         if (localViewPost is not null) RecordLocalRenderViewPost(localViewPost);
         if(inlineTaaReset)RecordTaaAppearanceReset();
         RecordDataTextureCopies(postQueries);
+        InitializeScreenImages();
         RecordTargetImages(PreviousTargetImages);
         if(recordPostQueries&&postQueries.Handle!=0)_vk.CmdResetQueryPool(_command,postQueries,0,checked((uint)graph.Passes.Length*2));
         BeginGeometryValidation();
@@ -1485,10 +1489,10 @@ public sealed unsafe partial class ForwardRenderer
                 ? DecodeColorTensor(encoded, IsHalfTensor(resource))
                 : texture.SubmittedValues!.ToArray();
         }
-        if(_pipelineGraph is null||id is "dummy" or "packed"||id.StartsWith("image-packing-buffer-",StringComparison.Ordinal)||_colorUniformIds.Contains(resource)||_historyBufferIds.Contains(resource)||!_pipelineBuffers.TryGetValue(resource,out var source))throw new RenderContractException("PIPELINE_TENSOR_ID");
+        if(_pipelineGraph is null||id is "dummy" or "packed"||id.StartsWith("image-packing-buffer-",StringComparison.Ordinal)||_colorUniformIds.Contains(resource)||_historyBufferIds.Contains(resource)||!_pipelineBuffers.ContainsKey(resource))throw new RenderContractException("PIPELINE_TENSOR_ID");
         if(!_pipelineFrameAvailable)throw new RenderContractException("PIPELINE_NO_FRAME");
         EnsureThreeDisplayTensors();
-        return ReadColorTensor(source,id);
+        return ReadColorTensor(_pipelineBuffers[resource],id);
     }
     // Candidate validation must include transient and packing buffers without exposing them as public retained resources.
     internal float[] ReadPipelineCandidateOutput(ColorPassDefinition pass,string? outputResource=null)
@@ -1627,6 +1631,9 @@ public sealed unsafe partial class ForwardRenderer
 
     private void ApplyPipelineBarrier(GraphBarrier b,ShadowTarget shadow,NativeBuffer? preparedUi=null)
     {
+        // The attachment's subpass dependencies cover the real image edge.
+        if (_screenImages.Count != 0 && (_activeColorSchedule is null && _screenImages.Contains(b.ResourceId) ||
+            _bounceTokens.Contains(b.ResourceId))) return;
         if (b.ResourceId == "fxaa-packed" && _defaultFxaaPacked is not null) { Apply(b, shadow); return; }
         // Three image uploads already transition the real sampled subresources in
         // RecordThreeImageCopies. Keep the logical DataTexture edge in graph receipts.

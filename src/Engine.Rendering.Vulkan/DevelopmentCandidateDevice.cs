@@ -316,12 +316,26 @@ public sealed unsafe partial class ForwardRenderer
         if (_developmentDonor is not { } donor || _colorHistories.Count == 0) return;
 
         var preserved = _colorHistories.Values.Where(next =>
-            donor._colorHistories.TryGetValue(next.Id, out var previous) && previous == next).ToArray();
+            donor._colorHistories.TryGetValue(next.Id, out var previous) && previous == next &&
+            _bounceSources.ContainsKey(next.Resource) == donor._bounceSources.ContainsKey(next.Resource)).ToArray();
         if (preserved.Length == 0) return;
         using var timing = FirstFrameStage(DevelopmentFirstFrameTiming.Stage.History);
+        var images = new List<(FullscreenTarget Source, FullscreenTarget Target)>();
         var copied = new List<(NativeBuffer Source, NativeBuffer Target)>(preserved.Length * 2);
         foreach (var history in preserved)
         {
+            if (_bounceSources.TryGetValue(history.Resource, out var resource))
+            {
+                if (donor._historyReceipts[history.Id].Valid)
+                {
+                    var before = donor._fullscreenTargets.Values.Single(t => t.Resource == resource);
+                    var after = _fullscreenTargets.Values.Single(t => t.Resource == resource);
+                    if (before.Image.Width != after.Image.Width || before.Image.Height != after.Image.Height)
+                        throw new RenderContractException("SHADER_DEV_HISTORY_COPY_LAYOUT");
+                    images.Add((before, after));
+                }
+                continue;
+            }
             foreach (var id in new[] { history.Resource, history.NextResource })
             {
                 var source = donor._pipelineBuffers[id];
@@ -332,6 +346,7 @@ public sealed unsafe partial class ForwardRenderer
         }
 
         Begin();
+        foreach (var (source, target) in images) CopyBounceImage(source, target);
         foreach (var (source, target) in copied)
         {
             const AccessFlags prior = AccessFlags.MemoryReadBit | AccessFlags.MemoryWriteBit;

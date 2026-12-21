@@ -97,6 +97,12 @@ public abstract partial class ThreePostModule<TScene> where TScene : THREE.IScen
 
         return stages.Add(state.Id, input, Surface + """
             void mainImage(out vec4 result, in vec2 pixel) {
+                if (aoOutput.x==-2.0) { result = textureLod(diffuse,vUv,0.0); return; }
+                if (aoOutput.x==-3.0) {
+                    float factor = mix(1.0,textureLod(denoised,vUv,0.0).r,aoOutput.y);
+                    result = vec4(vec3(factor),1.0);
+                    return;
+                }
                 vec4 base = textureLod(diffuse,vUv,0.0);
                 vec4 clean = textureLod(denoised,vUv,0.0);
                 result = base;
@@ -110,7 +116,7 @@ public abstract partial class ThreePostModule<TScene> where TScene : THREE.IScen
                 if (aoOutput.x==5.0) result = clean;
             }
             """, ("depthMap", depth), ("normals", normal), ("diffuse", stages.Incoming),
-            ("unfiltered", Read(raw)), ("denoised", Read(filtered)));
+            ("unfiltered", ColorSampleBinding.Color(raw)), ("denoised", Read(filtered)));
     }
 
     // Batch adjacent samples when the requested disk or slice would exhaust the

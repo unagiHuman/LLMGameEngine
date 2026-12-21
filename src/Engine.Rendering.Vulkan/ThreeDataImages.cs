@@ -154,6 +154,7 @@ public sealed unsafe partial class ForwardRenderer
 
     private DescriptorImageInfo ThreeImageDescriptor(string resource, ThreeImageSampler layout)
     {
+        if (_bounceSources.TryGetValue(resource, out var source)) resource = source;
         if (!_threeDataImages.TryGetValue((resource, layout), out var image))
             throw new RenderContractException("THREE_IMAGE_UPLOAD_REQUIRED", $"'{resource}' needs the cooked image and sampler owned by this renderer.");
         return new() { ImageView = image.Storage.Image.View, ImageLayout = ImageLayout.ShaderReadOnlyOptimal, Sampler = image.Sampler };
