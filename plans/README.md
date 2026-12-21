@@ -1,4 +1,4 @@
-2026-12-20：[C# の計算を WebAssembly で動かす試作の指示書](engine-wasm-trial-workorder.md)を追加。段階 1（速さと結果の一致の測定）だけが対象。未着手。
+2026-12-21：[WebGPU 段階 3 の指示書](webgpu-windows-stage3-workorder.md)を追加。guinea-herd の計算を Windows の NativeAOT-LLVM で wasm にし、速さと結果の一致を測る。未着手。Mac の Mono 方式の[旧指示書](engine-wasm-trial-workorder.md)は取り下げ。
 
 2026-12-20：[Metal へ移る可能性を見込んだ描画の進め方](engine-metal-migration-plan.md)を追加。まず MoltenVK、次に薄い共通の層、必要なら Metal 版の順。方針の記録で、実装は未着手。
 
