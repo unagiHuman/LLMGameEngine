@@ -1,0 +1,233 @@
+# JS backend の作業予定
+
+2026-12-18 Claude。ユーザー指示「その三つも作業予定にいれてもらえる？」。J8（取り込みの準備）の後に行う 3 つの作業を、順番と範囲だけ決めて置く。各作業の詳しい作業指示（`plans/js-backend-*-jN-workorder.md`）は、着手の前に書く。この文書は実行の許可ではない。
+
+## ここまで（済）
+
+| 段階 | 内容 | 結果・報告 |
+|---|---|---|
+| J1 | V8（libnode）を CoreCLR・NativeAOT に組み込む | 合格（`artifacts/js-backend/j1`） |
+| J2 | WebGL2 の命令を Vulkan で実行し、Chrome と比べる | 合格（`j2/`） |
+| J3・J3b | engine の device と窓へ統合、1 frame 全体を JS 側で描く、SPIR-V の cache | 合格（`j3/`、`j3b/`） |
+| J4 | A の鹿を改変せずに動かす | 9 視点が Chrome とほぼ同じ、目隠し判定 4 対 5（`j4/`） |
+| J5 | C# の ECS を正本にして three.js へ描く | 行列一致、確保 0 B、決定論一致。接触ありの物理は止まる（`j5/`） |
+| J6 | 鹿の GPU の速さ | 描画は Chrome と同程度。差は提示の中断（`j6/`） |
+| J7 | 提示の方式（F1 同じ device／F2 DXGI flip）、窓に合わせた出力、GPU2 の揺れ | 選べる形で入れた。既定は不変（`j7/`） |
+| J8 | J3〜J7 を engine へ取り込む | 済。2026-12-18 `engine` に `e2007116` で merge・push、SDK `20261218-004320-e200711` を公開（`j8/`） |
+| J11 | 物理：箱の接触で止まる・Step が遅い | J11・J11b 済（`codex/physics-j11` 0c7aa7c8、2026-12-19 統合：engine `4ad040ee`、SDK `20261218-191839-4ad040e`）。角速度は 16 rad/s へ切り詰めて止まらなくなった（案 A、ユーザー決定）。既定の積み箱は次に接触の残差（`DYNAMICS_CONTACT_RESIDUAL`、tick 70〜180）で止まる。水平な箱は opt-in の `StepWithBoxFaces` で 600 tick。床に 3,000 個で 1 tick 約 1.2 s（`artifacts/physics-j11b/report.md`）。案 A′（残差の持ち越し）の J11c は作業指示 `plans/physics-contact-residual-j11c-workorder.md` を書いたが、ユーザーの提案で着手直後に止めた（変更なし）。solver の作り直しの調査（`plans/physics-solver-redesign-survey.md`）の結果を見てから決める |
+
+## 判断待ちの順番（2026-12-19 ユーザー「判断待ちのは優先順位順にこなしていって」、Claude が決めた順）
+1. **SoftStep S3**（眠り・island、body の増減、`SoftRigidSession`、E2 を接触ありで）：作業指示 `plans/physics-softstep-s3-workorder.md`、SoftStep の Opus session、branch `codex/physics-soft-s3`。今の物理が積み箱で止まるのが、ゲームを作る時の一番大きな詰まりなので先頭。
+2. **J9b-1**（`fetch`・`Blob`・`ImageBitmap`・`GLTFLoader`・Canvas 2D の文字・mouse 事件・窓の focus）：作業指示 `plans/js-backend-browser-parts-j9b1-workorder.md`、worktree engine-js、branch `codex/js-j9b`。Codex で始めたが、ユーザー「codexは今使わないで、opus5.5でよろ」で止め、Opus 5.5 の session（js-j9b）へ移した（J9b-2 も同じ session で続ける）。1 と file が重ならないので並べる。
+3. **J9b-2**（three.js の公式の例 20 本前後で、そのまま動く割合を測る）：download は同日ユーザー「よいよ」で承認、Claude が取得（`games/three-r174-examples`、r174 `c6620cee`、22 本・71 file・26 MB、repository の外）。作業指示 `plans/js-backend-threejs-examples-j9b2-workorder.md`、J9b-1 の後に同じ branch で。
+4. **J15**（普通の three.js の重さの測定）：J9b-1 の後。
+5. **SoftStep S4**（SoA／SIMD・彩色・並列、数千個の 64 Hz）：S3 の後。
+6. **J10**（engine 自身の描画を窓に合わせる）：J15 の後。
+7. **J13**（群衆）：J9b と S3 の後、最後。
+各段は統合（`engine` へ merge・push・SDK の公開）まで行う。
+- **1・2・3 済（2026-12-19）**：S3（`artifacts/physics-soft/s3/report.md`、9 基準中 8 合格。転がり抵抗 0 の球が眠らない 1 つは不合格のまま。全部眠った 3,000 個で 1 tick 0.002 ms、E2 を接触ありで 600 tick・1 tick 53.5 ms）と J9b（`artifacts/js-j9b/report.md`・`j9b2/report.md`、例 22 本中 20 本がそのまま動き Chrome と同じ絵。Draco と pointer lock は名前を出して止める）を 1 回で統合：engine `5903d9cb`、SDK `20261219-014502-5903d9c`。回帰・skeleton・game-three・確保・速さ 0、replay 114/114、IR 280/280、js-ecs-fast・js-three の画像は前と同じ byte。次の部品の案は pointer lock（半日）、Worker＋wasm の decoder（1 日）。
+- **4・5 着手（2026-12-19）**：J15 `plans/js-backend-plain-threejs-cost-j15-workorder.md`（js-j9b の session）、S4 `plans/physics-softstep-s4-workorder.md`（SoftStep の session）。
+
+## 次の 3 つ（この順。J8 の取り込みが `engine` に入ってから）
+
+### J9：SDK・template への組み込み（JS backend をゲーム制作で使えるようにする）
+- **J9a 済**（2026-12-18）：`engine` に `e1d04cc7` で merge・push、SDK `20261218-040558-e1d04cc` を公開。template js-three・js-ecs、SDK の JS の部品、dev の読み直し、見える HTML の UI（`artifacts/js-j9a/report.md`）。J9b は未着手。
+- **目的**：公開 SDK で新しいゲームを作る時に、three.js の JS をそのまま使ったゲームを作り、build・実行・製品化（NativeAOT）できること。
+- **決めた事**（2026-12-18 ユーザー）：
+  - template は**両方**：JS だけのゲームと、C# の ECS ＋ JS の描画（J5 の bridge）。今の template は `EcsWorld` を使わず、POCO と JSON。
+  - 見える HTML の UI（DOM の表示）は**範囲に入れる**。
+  - libnode（`libnode.dll` 111 MiB。今の公開 SDK は 213 MB）は**中間の形**：JS の部分は SDK の一部として同じ版で一緒に公開する（別 module にしない）。ただし `libnode.dll` は SDK の中に複製せず、承認済みの NuGet package（`Microsoft.JavaScript.LibNode.win-x64` 26.3.27）からゲームの build 時に取る。JS を使わないゲームの製品には入れない。SDK の build の隔離された NuGet cache でこの形が通らなければ、「browser の部品は既定で入れない」と同じく、選んだ時だけ SDK に入れる形にする（J9 の最初に確かめる）。
+- **まだ決める事**：
+  - three.js の版（r174 固定か）と、`third_party` の配り方（license の表示を含む）。
+- **範囲の候補**：
+  - `new-game` の JS 用 template、`build-game` で JS と three.js を製品へ同梱、dev session での JS の保存→再読込（hot reload）。
+  - SDK の docs：JS で書く時の入口、使える browser の機能の一覧（`spec/js-backend-browser-surface-v1.md`）と、使えない所の診断。
+  - 見える HTML の UI（DOM の表示）：three.js の例や鹿の panel が使う程度の DOM・CSS を、engine の UI で描く。対応する範囲と、対応しない所の診断を `spec/js-backend-browser-surface-v1.md` に書く。
+  - **ブラウザの部品を広げる**（2026-12-18 ユーザー「加えて」。普通の three.js のゲームが止まる所を先に埋める）：
+    - 画像・model の読み込み：`<img>`／`Image`、`fetch`（file と相対 URL。network は使わない）、`createImageBitmap`／`ImageBitmap`、`Blob`／`URL.createObjectURL` の必要な範囲。`TextureLoader`、`GLTFLoader`（`.gltf`／`.glb`、埋め込みと外部の画像）、`CubeTextureLoader` が three.js を変えずに動くこと。PNG・JPEG の decode は engine 側（C#）で行い、新しい package は足さない（必要なら作業指示で判断を仰ぐ）。
+    - 文字：Canvas 2D の `fillText`／`strokeText`／`measureText`／`font`。font の扱い（OS の font を読むか、同梱の font か）と Chrome と違う所は spec に書く。
+    - 入力：pointer から `mousedown`／`mouseup`／`mousemove`／`click`／`dblclick`／`contextmenu` を作る（Chrome と同じ順）。窓の `focus`／`blur`。文字入力と IME は範囲外（spec の「黙って違う所」に残す）。
+    - 上に入らない部品（Web Audio、2 つ目の WebGL canvas など）は今まで通り名前を出して止める。
+  - **three.js の例で測る**：three.js r174 の公式の例（`examples/*.html`）から 20 本前後を選び、そのまま動く割合を測る。
+    - 選び方：texture・model の読み込み、文字、OrbitControls などの入力、後処理（EffectComposer）、影、instancing、skinning／animation を含むように選ぶ。WebGPU・WebXR・音の例は除く。選んだ一覧と理由を報告に残す。
+    - 例の file（three.js の repository の物、MIT）は engine の repository に入れない。ローカルの外の場所に置き、使う版と hash を記録する。download が要るので、着手前にユーザーの了承を取る。
+    - 各例について：動いた／止まった（止まった部品の名前）／動くが絵が違う、を表にする。動いた物は Chrome（同じ大きさ・DPR 1）と画像を並べ、目で見た差を書く。
+    - 止まった物の原因を部品ごとに数え、次に足す部品の順を決める材料にする。
+- **確認**：公開 SDK から作った新しいゲームで、鹿相当の場面が CoreCLR・NativeAOT の製品で動くこと。SDK の既定の build（browser の部品なし）の大きさと時間が、JS を使わないゲームで変わらないこと。three.js の例 20 本前後の「そのまま動く割合」と、止まった部品の一覧。
+- **分け方**：作業が大きいので、J9a（SDK・template・HTML の UI）と J9b（部品を広げる・例で測る）に分けて作業指示を書く。J9b は J9a の template を使わずに sample で進められるので、並べてもよい（同じ file を触らない範囲で）。
+
+### J10：engine 自身の描画を窓の大きさに合わせる
+- **目的**：C# の描画（Forward、Engine.Three）も、描く大きさを窓の client × DPR に合わせられること。大きい画面で絵が引き伸ばされないこと。
+- **今**：画面へ出す経路は描画の解像度を 1920×1080 以下の 16:9 に限る（`ForwardRenderer.cs` の検査、spec `input-actions-window-v1.md`）。J7 で JS backend の経路だけ `WindowOutputSize.FollowClient` で窓に合わせられるようにした。engine の Forward は診断で止まる。
+- **範囲の候補**：
+  - 中間 target・History・影・後処理（SSGI、Bloom、FSR などの内部倍率）を、出力の大きさに追従させる。
+  - 大きさの上限は device の能力と DeviceBudget で決める（engine 独自の固定値を足さない。`three-limits-match-threejs` の方針）。
+  - 大きさを替える時の資源の作り直し・回収と、失敗時に旧い大きさで描き続けること。
+  - Engine.Three の `setSize`・`setPixelRatio` が Three.js と同じ意味になること。
+- **確認**：代表の scene を 1280×720・1920×1080・2560×1440 相当（DPR の上書き）で、近景・遠景の画像と GPU 時間・メモリ。既定（1920×1080 固定）の画像は byte 一致のまま。
+
+### J11：engine の物理（接触で止まる・Step が遅い）
+- **目的**：箱を床に落とし積む程度の接触で物理が止まらないこと。多数の body の Step を実用の速さにすること。
+- **今**（J5 の報告の「E2 の物理」）：
+  - 床と箱・箱どうしの接触があると、どの設定でも tick 58〜123 で `RIGID_ANGULAR_SPEED` か `DYNAMICS_CONTACT_RESIDUAL` で止まる（重力・摩擦・形・落下の高さ・生まれる場所を変えても同じ）。
+  - 接触なしでも、Step は 364 個で約 18 ms、3,640 個で約 217 ms。64 Hz（約 15.6 ms）に届かない。AGENTS.md の物理の「長期 64Hz は未達」とも関わる。
+  - `EcsPhysicsSession` は始めた後に body を増やせないので、J5 は `MutableRigidSession` を使った。body の上限は 4096。
+- **範囲の候補**：
+  - 止まる原因の特定（検査の閾値が正しいか、接触の解き方が発散しているか）と修正。検査を緩めて止まらなくするのではなく、発散の原因を直す。
+  - Step の時間の内訳（広域判定・接触・解く・積分）を測り、大きい順に直す。
+  - `EcsPhysicsSession` で body を増減できるようにするか。
+- **確認**：J5 の E2 を接触ありで 600 tick 止まらずに動くこと、決定論（`Save()` の hash）、物理の既存の回帰。速さの目標は作業指示で決める。
+- 物理の担当範囲（`plans/history/physics.md`、進捗文書）と重ならないかを着手前に確かめる。
+
+### J12：C# の ECS で大量のオブジェクトを動かし、three.js で描く（測定）
+2026-12-18 ユーザー「よろしく」。作業指示は `plans/js-backend-ecs-scale-j12-workorder.md`。
+- **目的**：「ブラウザの three.js では JS で動かすのが難しい量を、C# の ECS で動かして three.js で描ける」かを数字で確かめる。
+- **今**（J5）：つなぎは 3,640 個で表 0.27 ms・行列 0.06 ms・確保 0 B、描画側の合計は約 3.6 ms／frame。物理なしの ECS で 1 万個を超える数は測っていない。Chrome の three.js が JS で同じ動きをした場合との比較もない。
+- **範囲**：物理なしの ECS の system（群れなど）で 1 万・5 万・10 万個。engine＋ECS と Chrome の three.js（JS で同じ動き）を、tick・frame・GPU の時間で比べる。詰まった所（行列の転送、画面外の描画、ECS の Step）を特定する。高速化は別の作業。
+- 物理（J11）は使わない。
+
+### J13：群衆（ECS で動きとアニメーションを持ち、three.js で多数の骨入りの model を描く）
+2026-12-18 ユーザー「アニメーションも ECS にして、群衆が表現できると素敵」。作業指示は J12 と J9b の結果を見てから書く。
+- **目的**：数千〜数万の歩く・走るキャラクターを、C# の ECS で決定論的に動かし（移動とアニメーションの状態）、three.js で描く。
+- **形（案）**：
+  - ECS：移動（目的地へ向かい、近い者を避ける。一様格子で近傍を探す）と、アニメーションの状態（clip、再生位置、速さ、crossfade の相手と重み）を component に持ち、tick で進める。移動の速さで Walk／Run を選ぶ。状態は Save に入り、replay で一致する。engine の `GltfAnimationMixer` の規則（clip の長さ、crossfade）に合わせる。
+  - bridge：行列に加えて、kind ごとの「instance ごとの数値」（clip、再生位置、crossfade の相手・重み）を共有メモリで渡す道を足す（v1 は行列だけ）。
+  - three.js：three.js は `SkinnedMesh` を instancing できないので、読み込み時に clip ごとの骨の行列を texture に焼き（three.js の `AnimationMixer` で標本を取る）、1 つの `InstancedMesh` で描く。頂点 shader は instance の数値でその texture を読む（three.js の `onBeforeCompile`。three.js 自身は変えない）。
+  - 参考の比較：three.js の普通の書き方（1 体ずつ `SkinnedMesh`＋`AnimationMixer`）が何体で 60 fps を割るか。Chrome で同じ群衆を JS で動かした場合。
+- **model**：engine にある Khronos の Fox（`assets/models/fox/Fox.glb`、Survey／Walk／Run、CC0／CC BY 4.0、表記あり）。新しい download なし。
+- **前提**：`GLTFLoader` と glb の中の画像を読むため J9b（画像・model の読み込み）の後。数の上限と詰まる所は J12 の結果を使う。
+- **確認**：1,000・1 万・5 万体（届く所まで）で tick・frame・GPU の時間、近景で骨の動きと足の滑り、遠景で群れの見え方。決定論（`Save()` の hash）。
+
+### J14：ECS の速い道（大量の entity を毎 tick 動かす）
+2026-12-18 ユーザー「J14 に入れて」「それでよい」。作業指示 `plans/ecs-fast-path-j14-workorder.md`。**済**（2026-12-18）：10 万体 6 thread 12.5 ms／tick、64 Hz は約 12 万体まで（`artifacts/ecs-fast/j14/report.md`）。SoftStep S0〜S2 と一緒に `engine` の `319a7468` へ統合・push、SDK `20261218-053834-319a746` を公開。ただし速い道の project はまだ SDK に入っていない（ゲームから使うには SDK・template への組み込みが要る）。SoftMath と数の規則を共有の project へ移すのも残り。→ **J14b**（2026-12-18 ユーザー「始めて」）：作業指示 `plans/sdk-fast-soft-j14b-workorder.md`（共有の数の project、SDK の部品、template `js-ecs-fast`、docs `ecs-fast.md`・`softstep.md`）。**済**（2026-12-18）：`engine` の `d89cbccb` に統合・push、SDK `20261218-064449-d89cbcc` を公開（`artifacts/sdk-fast-soft/report.md`）。
+- **目的**：C# の ECS（`EcsWorld` の system）で、数万〜10 万の entity を決定論のまま毎 tick 動かし、64 Hz に近づける。J13（群衆）の前提。
+- **今**（J12 の途中の値、群れの動き、1 tick の中央値）：engine の ECS は 1 万個 27.8 ms・5 万 144.9 ms・10 万 303.3 ms。Chrome の JS は同じ動きで 6.0・37.4・80.6 ms（engine が約 4〜5 倍遅い）。1 万個の内訳は、群れの計算 5.3 ms に対し、system の呼び出しの仕組み 6.8 ms、行の読み書き（`setNumericRows` など）、残りが未分解。描く側（bridge＋three.js）は 10 万個で 1 frame 2.7 ms と Chrome と同等。
+- **論点**（J12 の報告で確かめる）：行の読み書きと system の呼び出しの重さ、Q32.32 の固定小数点の費用、まとまった配列を直接・SIMD・並列で回す道（SoftStep と同じ float32＋機種をまたぐ決定論の規則を使うか）、Save・replay・決定論の契約をどう保つか、既存の ECS の API・保存を変えずに並べて置けるか。
+- **確認**：J12 の群れの場面で 1 万・5 万・10 万個の tick の時間、決定論（CoreCLR／NativeAOT、Save→Load の継続）。既存の ECS の Save・試験は変えない。
+- **順番**：J12 の後、J13 の前。SoftStep（物理の作り直し）と数の規則・検査台を共有できるかを作業指示の時に決める。
+
+### J15：普通の three.js のまま、裏で ECS が肩代わりする（まず測定）
+2026-12-18 ユーザー「J15 に入れて」。LLM は普通の three.js（`Mesh`・`Object3D`・`animate()` のロジック）で書き、エンジンが裏で ECS を使って重さと決定論を肩代わりする。LLM に新しい書き方を覚えさせない。前に Claude が出した「JS から書く ECS」（JS の system を C# の ECS の列の上で回す）は、LLM に ECS の書き方を求めるので、こちらを先に見る。
+- **肩代わりできる見込みの物**：
+  - 物の位置と描画：`Object3D` の位置・回転を ECS の列に写し、行列の計算、画面外の除外、同じ形・材質の物を 1 draw にまとめる事を C# が並列で行う（three.js を書き換えずに WebGL の段でまとめる道もある）。
+  - 時間と乱数：`requestAnimationFrame` の時刻・`Math.random` を固定の tick・種つきの乱数にし、同じ入力から同じ絵にする。
+  - LLM が知っている形の部品：よく使われる JS の物理ライブラリと同じ形の API を、裏で SoftStep が動かす（`Engine.Three` と同じ考え方。外部の code は写さない）。
+- **肩代わりできない物**：`animate()` の中の任意のゲームのロジック（自動で ECS の system にして並列にはできない。JS の 1 thread のまま）。JS の変数の状態の Save・Load、読み直し後の状態の継続。
+- **まず測る**：素直に書いた three.js のゲーム（物を 1 個ずつ `Mesh` にする、`animate()` で動かす）を、物の数 1 千・1 万・5 万で、engine と Chrome で走らせ、1 frame の時間を JS のロジック、three.js の走査（`updateMatrixWorld`・描く物の一覧・並べ替え）、draw の回数と GPU に分ける。どの肩代わりが効くかを数で決めてから作る。
+- **順番**：J14b の後。J13（群衆）とは独立。作業指示はまだ書いていない。
+- **論点（追加）**：時間・乱数をエンジンが決めれば、状態を保存する代わりに入力の記録を早送りで流し直して、読み直しの後も同じ場面へ戻せる（長く遊ぶほど戻すのに時間がかかる。code を変えた所より前の動きが変われば着く場面も変わる）。
+- **後で（ユーザー 2026-12-18「後で」）**：JS で書いた重い所を、C# の system へ書き換える道。実行中に自動で訳すのは無理（型が決まらない、何を読み書きするか前もって分からない）。代わりに build の時に、測って重い関数を見つけ、決まった形（数の列を回す loop）なら道具が、そうでなければ LLM が C# の system に書き換える。決定論があるので、書き換える前と後の結果を tick ごとに比べて同じことを確かめられる。JS 側の呼び出しはそのまま残す。J15 の測定で、ロジックの重さが問題になると分かってから考える。
+
+### J16：魚群デモ（Three.js の見た目のまま、群れを C# の ECS で動かす）
+2026-12-18 ユーザー「Three.jsで作成した魚群をThree.js+ECSデモとして使いたい」「ないですので、作ることになります」「今すぐ始める」。
+- **形**：見た目の JS（魚の形・くねりの shader・水中・光・操作）はブラウザ版と ECS 版で共通。群れの計算だけを差し替える（ブラウザ版は JS、ECS 版は C# の速い道）。同じ絵で、60 fps を保てる魚の数・決定論・Save を並べて見せる。オリジナル、外部の素材なし、`games/` の下のゲーム（engine の source に入れない）。
+- **J16a（前半、着手 2026-12-18）**：ブラウザ版、Chrome での測定、ECS 版の設計。作業指示 `plans/fish-school-demo-j16a-workorder.md`。J14b と並行。
+- **J16a 済**（2026-12-18）：ブラウザ版 `games/fish-school-web`、Chrome で 60 fps・64 tick/s は 2 万匹まで（3 万で tick 15.7 ms）、決定論一致。画質は未受理（大きい魚が丸すぎる、ひれ、角張った岩）。報告 `artifacts/fish-school/j16a/report.md`。
+- **J16b 済**（2026-12-18）：engine の 2 点を `engine` の `9f7173c9` に統合・push、SDK `20261218-082655-9f7173c` を公開。ECS 版 `games/fish-school-ecs`。60 fps はブラウザ 2.5 万、ECS 6 thread 3 万・12 thread 5 万（64 tick/s は 10 万まで、50 ms の引っかかりは J17b）。環境光の不具合は J17a。見た目は未受理（`artifacts/fish-school/j16b/report.md`）。
+- **J16b の作業指示**（`plans/fish-school-demo-j16b-workorder.md`、branch `codex/fish-j16b`、見た目の直しも含む）：ECS 版、engine に足す 2 点（魚ごとの追加の値を instance 属性へ渡す、ページから C# へ小数の入力を送る）。最終の数は J14b の後に測り直す。
+
+- **J16c（着手 2026-12-18、作業指示 `plans/fish-school-look-j16c-workorder.md`）**：見た目を上げる。A 素材（BarramundiFish.glb CC0、Poly Haven の砂・岩 CC0）、B 絵作り（銀色・透けるひれ・色の抜け・粒・光の筋・bloom 等）、C 実写（Wikimedia Commons、6 枚・20 MB まで）と比べる。download はユーザー承認済み（2026-12-18）。J16 の session。
+
+- **J16c 済**（2026-12-18）：水・魚・砂・岩を作り直し（素材 CC0、bloom、色の抜け、光の筋、粒、水面の窓）。engine の直し 3 件（`<img>`、GLSL ES 1.00、APP13 の JPEG）を `engine` の `373b72df` に統合・push、SDK `20261218-111625-373b72d` を公開、`games/fish-school-ecs` をこの SDK へ指し直した。画質は未受理（大きい魚が灰色の石像、形が Barramundi）。報告 `artifacts/fish-school/j16c/report.md`。
+  - **未解決**：公開 SDK で build した ECS 版の 10 万匹・6 thread は p95 31〜40 ms・tick 中央 11.8〜16 ms。J16c・J17b が手元の SDK で測った値（p95 17.3 ms・tick 9.4 ms）より遅い。J16c の直しの有無では説明できない（直しの入った公開 SDK でも遅い）。調査（`artifacts/fish-school/slow-sdk/report.md`）：SDK・folder・exe 名の違いではなく、present が 60 Hz の vsync で待たなくなる時間帯に遅くなる（frame 中央 14 ms、present 中央 2〜9 ms、tick 12〜16 ms）。理由は未特定。次は `--stats` に present mode・画面・合成の状態を記録する。
+- **J16d（着手 2026-12-18、作業指示 `plans/fish-school-hero-fish-j16d-workorder.md`）**：魚 1 匹（trevally）の質を上げる。J16 の session。
+  - 結果（2026-12-18）：自作の trevally（`src/view/trevally.js`）と `?hero=1`。写真比較では未受理（頭が丸い玉、近景の鱗がモザイク、群れの中で灰色）。報告 `artifacts/fish-school/j16d/report.md`。
+  - engine の直し 1 つ（alpha to coverage、`1ec757c1`）をユーザー指示で統合：engine `b3edfcc6`、SDK `20261218-121140-b3edfcc`。integrate 全 0・speedgate 0、js-ecs-fast ALL PASS・画像同 byte。
+- **present の記録と既定の DxgiFlip（2026-12-18、ユーザー指示「A で進めて」）**：engine `6e40fe6a`、SDK `20261218-124422-6e40fe6`。--stats に presentation／presenter。JS のゲームの既定を DxgiFlip に（付けない時だけ RendererDevice へ戻し、記録する）。統合確認全 0、js-ecs-fast 同 byte。遅い回の主因は計算 thread の遅れ（tick 10→14〜18 ms）で、窓が後ろの時に多い。報告 `artifacts/fish-school/slow-sdk/report.md`。
+- **省電力の減速を外す（2026-12-18、ユーザー指示「統合して」）**：engine `37b20a0a`、SDK `20261218-130808-37b20a0`。JS のゲームは起動時に自分の process の EcoQoS を外す（`--allow-power-throttling` で比較）。100k 魚群で半分の速さに落ちる回が 3／6 → 0／6。tick が 13〜15 ms に伸びる回は残る（原因未確認）。
+- **J16f・TS-1（2026-12-19）**：J16f（海の写実、src/view のみ、game は git の外）。TS-1（隔離した Opus 5.5、TypeScript＋js-three、$26.78・89 分、1 万匹 60 fps）は J16f と目隠しで 9 対 1（左右を入れ替えて 2 回）。TS の型エラーは 1 件だけ（存在しない `Vector3.refract`）。報告 `artifacts/fish-school/ts1/report.md`。
+- **shader の WebGL 規則（2026-12-19、ユーザー指示「エンジン側のバグは直してください」「統合して」）**：engine `b7b159f2`、SDK `20261218-182508-b7b159f`。J16e の engine の違い 2 件を、shaderc の SPIR-V に後から規則を当てて直した（`SpirvWebGlRules`）。(1) 初期化しない Function／Private 変数を 0 に（ANGLE と同じ。three.js の物理材質の iridescence の欄が不定値で NaN → 黒い点。再現 226 → 0）。(2) 浮動小数の演算すべてに NoContraction（driver の FMA 融合で float hash が場所により変わり、値ノイズに継ぎ目。再現で消えた）。integrate j16e すべて 0、js-ecs-fast ALL PASS（3 画素が 1 段違う）。fish-school-ecs を新 SDK へ切り替え、det 851592098a897399 は CoreCLR／NativeAOT × 1・6 thread で同じ、10 万匹 p95 18.0 ms。速さは fish 10 万匹・TS-1 4K で旧版と雑音の範囲（GPU 時間は単独では測っていない）。
+
+### 魚群デモは TS 版で進める（2026-12-19 ユーザー「TS版で今後は進めます」）
+- Qiita の紹介記事のデモとして、魚群は TS-1（`games/ts-fish-1`、TypeScript＋js-three、目隠しで J16f に 9 対 1）を元にする。J16f（`games/fish-school-web`／`fish-school-ecs`）の見た目の手直しはしない。音は優先度が低い。
+- TS-1 の残る欠点：全体が青すぎる（砂も青）、魚が鱗の無い樹脂のよう、school の手前の魚の形が崩れる、default の群れが箱形。群れは JS（1 万匹）で、C# の ECS は使っていない。SDK は 37b20a0 の写し（`games/sdk-ts-1`）。
+
+### J18：TS の記述のまま、重い loop を開発中に C# の ECS へ移す（2026-12-19 ユーザー「その形で開始してください」、記事にする）
+- 設計と経緯 `plans/js-ts-offload-j18-design.md`、作業指示 `plans/js-ts-offload-j18-workorder.md`。題材は TS-1 の `school.ts`（変えない）。dev の命令 `offload add` で 1 回変換し、生成した C# は source に残す。TS が変わったら `JS_OFFLOAD_STALE` を出して JS に戻す。データは速い ECS の列、実行は `JobScheduler`、数の意味は JS。js-j9b の session、branch `codex/js-ts-offload`。
+- J15 の結果（`artifacts/js-j15/report.md`、branch `codex/js-j15`、未統合）：一番重いのは three.js の物ごとの発行の JS。engine は Chrome の 2〜2.3 倍遅く、差は WebGL の呼び出しではなく three.js の JS 自体。原因の調査は J18 の後。
+
+- **J18・S4・J15 統合（2026-12-19）**：engine `e8411f37`（候補 c6b929b7）、SDK `20261219-064254-e8411f3`。J18 は TS-1 を変えずに 60 fps 約 2 万→3 万匹、1 tick 2.8〜6.3 倍、JS と差 0（報告 `artifacts/js-ts-offload/report.md`、NativeAOT の offload は未確認）。統合で `dev-game.ps1` の `[switch]$Verify` と局所変数 `$verify` の衝突（大文字小文字を区別しない）を直した。S4 は E2 w6 16.2〜20.9 ms（目標未達、残りは古い ECS の `EcsComponent` の確保 約 9 MB/tick）→ S5（速い ECS の session、`plans/physics-softstep-s5-workorder.md`）。ユーザー「古いのは出来れば後で削除」：`SoftRigidSession` は S5 の後、古い ECS（`Engine.Simulation`、8 project が依存）は別に計画。J19（TS 版の見た目、`plans/fish-school-ts-look-j19-workorder.md`、games/ts-fish-2）を魚群の session で開始。
+
+- **2026-12-19 夕方**：S5＋jobs0 統合（engine `194f5c86`、SDK `20261219-090225-194f5c8`）。J20（three.js が遅い原因は V8 ではなく `gl` の Proxy と辞書の object、直して Chrome の 1.02〜1.24 倍、`artifacts/js-v8-speed/report.md`）を統合：engine `f363fdda`、SDK `20261219-100854-f363fdd`。記事の撮影で見つかった engine の未対応：classic の `<script>`（`JS_GAME_CLASSIC_SCRIPT`）、`Element.title` の代入（getter のみ）。J21（C# 側の記録と提示、`plans/js-record-present-j21-workorder.md`）と記事の仕上げ（`plans/qiita-article-finish-workorder.md`、Qiita の session）を並行。J22（Web Audio、`plans/js-webaudio-j22-workorder.md`）は J21 の後（ユーザー「J21 の後で J22 を始めて」）。J19c（魚の頭と鱗を形で作る）は J19 に 8 対 0。
+
+- **2026-12-19 夜**：J21（C# の記録と提示を JS と重ねる、60 fps の数 約 9 千→約 1.1 万、Chrome 約 1.3 万、`artifacts/js-record-present/report.md`）・J21b（古典的な script・反映属性・`:empty`、渓流が変更なしで動く、`artifacts/js-page-gaps/report.md`）・J22（Web Audio、three.js の音が JS を変えずに鳴る、Chrome の OfflineAudioContext と 13 試験一致、OGG は未対応、`artifacts/js-webaudio/report.md`、耳での確認は未）を統合：engine `72ee99d4`、SDK `20261219-134012-72ee99d`。古い公開 SDK 34 個を削除（ユーザー指示）。
+
+- **2026-12-19 深夜**：mac-port（ユーザーが Mac で作った macOS 対応、three.js のゲームが Mac の窓で動く）を統合：engine `25cc1fad`、SDK `20261219-144318-25cc1fa`。JS ホストの Node-API の context の漏れ（Windows でも約 1.8 MB/秒）も直った。Mac の切り替えは Windows の build 検査に合わせて `'$(OS)'` に書き換え、手直し後の Mac の build は未確認。Mac の build 設定を 1 か所に集める整理は後（`artifacts/js-mac-port/report.md`）。
+
+- **2026-12-20**：main を engine `25cc1fad` へ fast-forward（ユーザー承認）。ゲームのデモで足りない部品に着手（ユーザー「ゲームのデモで足りない部品にてをつけて」）：J23（pointer lock、Worker・WebAssembly、Draco・KTX2・Meshopt、続けて J10、`plans/js-demo-parts-j23-workorder.md`、JS の session、worktree engine-js）と J24（three.js から SoftStep を使う入口、cannon-es 等の形、`plans/js-physics-j24-workorder.md`、SoftStep の session、worktree engine-physics-soft）を並行。
+
+- **2026-12-20 早朝**：J23・J24 を engine `4d26e449` に統合（候補 `5c765745`）、SDK `20261219-175820-4d26e44` を公開。
+  - J23：pointer lock（Windows）、Worker と WebAssembly、three r174 の Draco・KTX2・Meshopt を変更なしで、BC の圧縮 texture、窓の per-monitor DPI と Engine.Three の `setSize`・`setPixelRatio`（報告 `artifacts/js-demo-parts/report.md`）。
+  - J24：`'cannon-es'` を SoftStep へ向ける JS の物理（報告 `artifacts/js-physics/report.md`、仕様 `spec/js-physics-cannon-v1.md`）。本物の cannon-es との比較は未実施（手元に無い）。
+  - 確認：integrate 全 0（game-three は 1 回目に開発セッションの `request.json` の共有違反で止まり、再実行で通過）、replay 114/114、IR 280/280、JS の雛形 2 つの画像は前と同じ byte、NativeAOT の js-three 製品 593 frame・16.67 ms・exit 0。
+
+- **2026-12-20**：開発セッションの命令の file（`request.json` 等）が一瞬「使用中」になると受け手ごと落ちる不具合を直し、engine `4adf264e`、SDK `20261219-215937-4adf264` を公開（`eng/binary-sdk/dev-session.ps1` の `Invoke-ControlFileRetry`、共有違反だけ最大 5 秒再試行）。integrate 全 0、DLL の差 0。
+
+- **2026-12-20**：J24b に着手（ユーザー「物理で足りないものを実装」）。衝突の filter と trigger、一斉に崩れる時の遅さ、円柱（`plans/js-physics-j24b-workorder.md`、SoftStep の session、`codex/js-physics-b`）。
+
+- **2026-12-20**：J24b を engine `e059ae72` に統合（候補 `f6dded5a`）、SDK `20261220-010236-e059ae7` を公開。衝突の filter・trigger、1 万個の崩れの遅さ（CoreCLR の段階 JIT、`AggressiveOptimization` で最大 33.7 → 13〜14.6 ms、落ち着いた後は CoreCLR で約 5% 遅い）、`CANNON.Cylinder`。報告 `artifacts/js-physics/report-b.md`。integrate 全 0、DLL の差は物理の 2 つだけ、JS の雛形の画像は同じ byte、NativeAOT 製品 601 frame・exit 0。本物の cannon-es との比較は未実施。
+
+- **2026-12-20**：main を engine `e059ae72` へ fast-forward（ユーザー承認）。J24c に着手（ユーザー「物理の残りをよろしく」、デモは別のスレッド）：崩れる間の遅い frame、`CANNON.ConvexPolyhedron`、球が眠らない・drop10k・P1flat Q6（`plans/js-physics-j24c-workorder.md`、`codex/js-physics-c`）。本物の cannon-es との比較は download の承認待ち。
+
+- **2026-12-20**：J24c を engine `79da6b9a` に統合（候補 `98b64798`）、SDK `20261220-032836-79da6b9` を公開、main も同じ所へ fast-forward（ユーザー承認）。1 万個の崩れの frame p99 31.2 → 19.4〜19.7 ms、`CANNON.ConvexPolyhedron`（PHYSOFT3）、その場で回る球の転がり抵抗。未達：drop10k 43.0 ms（目標 15.6）、P1flat Q6 922（基準 950）。直すと全場面の hash が変わるので baseline 更新の判断待ち。報告 `artifacts/js-physics/report-c.md`。
+
+- **2026-12-20**：ユーザー決定「よろしく」：drop10k と P1flat Q6 を直すため、SoftStep の決定論の baseline（全場面の hash）を更新してよい（基準は緩めない）。S6 に着手（`plans/physics-softstep-s6-workorder.md`、`codex/physics-soft-s6`）。
+
+- **2026-12-20**：SoftStep S6 を engine `f476b449` に統合（候補 `8a4479a3`）、SDK `20261220-054146-f476b44` を公開。P1flat Q6 922 → 995/1000（合格）、drop10k 41.8 → 24.1 ms（6 worker、目標 15.6 ms は未達。次は solve のデータを field ごとの配列に詰め直して 4 点ずつ）、契約 ID s6（s4 の保存は option なしで止まる）、全場面の hash を更新（ユーザー決定）。報告 `artifacts/js-physics/report-s6.md`。
+
+- **2026-12-20**：main を engine `f476b449` へ fast-forward（ユーザー承認）。S7 に着手（ユーザー「drop10k の速さもよろしく」、目標 6 worker で 15.6 ms、`plans/physics-softstep-s7-workorder.md`、`codex/physics-soft-s7`）。
+
+- **2026-12-20**：Mac 側から入った SoftStep の凸多面体と箱のすり抜けの修正（`3cff2443`、engine `e6a68a98`・`d239eded`）を Windows で確認し、SDK `20261220-070113-d239ede` を公開。integrate 全 0（DLL の差は SoftStep だけ）、JS の雛形の画像は同じ byte、JS の物理の確認 75/75（NativeAOT）、デモの hash は既定 `bf17c150` 不変・凸多面体の場面 `651b2054` → `573b5fd3`、1 万個 p99 18.9 ms、SoftStep 回帰 36 OK（S6 の baseline）、自己試験全合格。
+
+- **2026-12-20**：main を engine `d239eded` へ fast-forward（ユーザー承認）。片付け（ユーザー承認）：games の sdk-j24b・sdk-j24c・j24-demo・j24c-demo・s6b-*・s6p-* と公開 SDK 5 つ（4d26e44・4adf264・e059ae7・79da6b9・f476b44）を削除、デモの src は `artifacts/js-physics/demo-src-j24c/` に保存。J24d に着手（ユーザー「物理の修正は手をつけておいて」）：凸多面体の山が眠らない件、`Heightfield`・`Trimesh`、拘束は S7 の統合の後（`plans/physics-softstep-j24d-workorder.md`、新しい Opus の session、worktree engine-js、`codex/physics-soft-j24d`）。
+
+- **2026-12-20**：J25（three.js をエンジンの中で Chrome に近づける：発行、uniform、5 万個の ring の溢れ、updateMatrixWorld。libnode の pointer compression は対象外）の作業指示 `plans/js-speed-j25-workorder.md`（ユーザー「始めて」）。実装の並行は 2 系統まで（S7・J24d が動いている）なので、S7 の統合の後に J21 の session で engine-physics-soft を使って始める。
+
+- **2026-12-20**：ユーザー決定「外部向けの主な入口を、js-three にします。また、エンジンをインストールする bat を用意する必要がありますね」。J26（配布の手順、install.bat、js-three を主役にした文書、libnode と製品の license の表示）の作業指示 `plans/engine-distribution-j26-workorder.md`。実装の並行は 2 系統までのため、J25 との順番を決めてから始める。
+
+- **2026-12-20**：順番はユーザー決定「J25 を先に」。S7 の統合の後に J25、J25（または J24d）が終わって枠が空いたら J26。
+
+- **2026-12-20 夕方**：S7 統合（engine `edc2ca04`、SDK `20261220-090814-edc2ca0`）。drop10k 6 worker 24.1 → 約 15.0 ms（目標 15.6 ms）、hash は投機の距離 0.005 m だけで変わる（新基準 `artifacts/physics-soft/s7/baseline`）、契約 ID は s6。統合の確認：回帰全て 0、差は SoftStep の 4 file、JS template 画像一致、NativeAOT 製品 exit 0。merge の間に engine へ文書 3 commit が入ったため、候補の再利用ではなく作り直しで公開。Mac の Vector128 は未確認。J24d（段 1・2 済み：凸多面体・円柱の山が眠る、Heightfield・Trimesh、JS 87/87）に engine の取り込みと段 3 を依頼、J25 を J9b の session で開始（engine-physics-soft、`codex/js-speed-j25`）。
+
+- **2026-12-20**：main を engine `edc2ca04`（S7 入り）へ fast-forward（ユーザー「進めて」）。
+
+- **2026-12-20 夜**：J25 済（`codex/js-speed-j25` `b2877a57`、`artifacts/js-speed-j25/report.md`）。uniform の記録 135 → 103 ns／draw、5 万個の ring の溢れの写しを使い回して確保 8.4 MB → 16 KB／frame。gl.js は変えず（書き換え 2 案は速くならず）。場面 A の 60 fps の上限は約 1.15 万のまま、目標 1.2 万は未達：残る差は three.js の JS が libnode の V8 で遅いこと（gl 呼び出しは Chrome 以下、gl なしでも描画の段 9.9〜10.3 vs 7.3 ms）。J24d 段 3（joint：Point・Hinge＋motor・Distance・Lock、`2e8cbd15`）済、`_flush` の不具合を直してから J25 とまとめて統合。J26 を J9b の session で開始（engine-physics-soft、`codex/engine-distribution-j26`）。
+
+- **2026-12-20 夜**：libnode の差し替えの見積もり（ユーザー「download してよい」、Electron v45.8.2、`artifacts/js-v8-speed/electron/report.md`）。場面 C のロジック 1 万個：node.exe 23.6 ms、Electron の Node（pointer compression 有効）17.7 ms、Chrome 17.8 ms。three.js の Object3D の bench は Electron の方が遅い（2.29 vs 1.91 ms、`rotate`）。自前の build（ClangCL の部品が要る）はユーザーの判断待ち。
+
+- **2026-12-20 夜**：J24d（凸多面体の山の眠り、Heightfield・Trimesh、joint、cannon-es.js の _flush）と J25 を統合（engine `40070d75`、SDK `20261220-125235-40070d7`）。回帰全て 0、template 画像一致、物理の JS 検査 108/108（NativeAOT）。libnode の自前 build に着手（ユーザー「進める」「download してよい」）：今の libnode は Microsoft の v8-jsi（commit `18d52411`、Node 26.15＋未統合の埋め込み API `node_embedding_*`）なので、その source を `C:\Users\tiger\UnityProj\v8jsi\s` に取り、`--experimental-enable-pointer-compression`（sandbox なし）・Temporal なし・OpenSSL の asm なしで build。VS は 17.14＋ClangCL 19.1.5 にユーザーが更新。
+
+- **2026-12-20 夜**：J26（外部配布）統合（engine `f19954e8`、SDK `20261220-132240-f19954e`）。`eng/package-engine-sdk.ps1`（配布 ZIP 約 401 MiB）、`install.bat`／`engine` 命令（new・dev・release・uninstall）、js-three を主役の README・QUICKSTART、libnode 等の第三者表示と製品の THIRD-PARTY-NOTICES.txt、手元 path（user 名）の除去、scene-skeletal・CesiumMan を配布から除外。新 SDK は配布の検査で 1,713 file に不要な物なし。別の PC・前提の実際の導入・SmartScreen は未確認。報告 `artifacts/engine-distribution/report.md`。
+
+### J27（2026-12-21）：libnode を pointer compression 付きで作り直す（試し）
+
+- 同じ source（v8-jsi 18d52411、Node 26.15）を pointer compression・sandbox 無し・Temporal 無しで手元 build し、製品の libnode.dll だけ差し替えて交互に測った。場面 A の 60 fps 上限 約 11k → 12k〜12.5k、C 10k 40 → 33 ms（Chrome 32.1）、B 10k 約 4% 減。
+- 報告 `artifacts/js-v8-speed/libnode-pc/report.md`、DLL と nupkg の写しは `C:\Users\tiger\UnityProj\v8jsi\built-pc`。
+- 12-21 ユーザー決定「いれる」「Windows のみ、Mac は触らない」で engine に統合（f4dfc931）：`Engine.LibNode.win-x64` 26.15.0-pc.1 を `.tools/libnode-feed` から参照、SDK は packages/ に同梱（JS ゲームは libnode を download しない）。手順 `eng/libnode/`。stela manifest 無し・heap 4 GiB（Chrome と同じ）・Temporal 無し・署名無し。回帰すべて 0、JS 画像 2 枚同 byte、NativeAOT 製品 600 frame exit 0。物理の JS 確認（108）は今回再実行せず。
+- 同日、Mac 用 SDK に Engine.Js.Offload 等を足す `eng/mac/sdk-add-js-extras.sh` を engine に入れた（ee23fc05、SDK の中身は変わらないので公開なし）。
+
+- **2026-12-21 WebGPU（ブラウザ）**：段階 3（guinea-herd の計算を wasm で、Windows と全条件 hash 一致、3 万匹 p95 14.4 ms）、魚群の wasm の C#（JS と同じ速さ、NativeAOT-LLVM は wasm の thread 非対応）、魚群の WebGPU compute（1 万匹で frame の処理 5.9→0.6 ms、10 万匹 24 倍、小魚のずれ p95 約 3.9 cm を利用者が許可）、itch.io 版（静的 zip、header なし、GPU／JS 自動）を engine に統合（`316b21d2`、`9af30cf7`）。ブラウザ向け SDK `20261221-012758-ad7e8eb`。報告は `artifacts/webgpu-win/{stage3,fish,fish-compute,fish-itch}/report.md`。利用者の方針：エンジンの上は C# の並列のまま、ブラウザは itch.io に載せられる形、wasm の thread は使える時だけの上乗せ。
+
+### J17：J16b で見つかった engine の 2 つの問題（ユーザー 2026-12-18「統合して直して」）
+- **J17a 済**（2026-12-18）：原因は WebGL2 の層が新しい深度を 0 で始めていた事（WebGL は 1.0）。`engine` の `4b0d30cc` に統合・push、SDK `20261218-090750-4b0d30c` を公開（`artifacts/js-envlight/report.md`）。
+- **J17a**：engine の three.js で環境光（`scene.environment`、PMREM）がほとんど効かない。作業指示 `plans/js-envlight-j17a-workorder.md`（J16 の session が着手、worktree `engine-js`、branch `codex/js-envlight`）。
+- **J17b 済**（2026-12-18）：C# の tick を専用の thread で描画と重ね、snapshot・Write の並列・1 frame 2 tick まで。魚群 10 万匹で 12・6 thread とも 60 fps（J17b の測定）、tick の確保 0 B、hash 不変。`engine` の `fd9ab9f3` に統合・push、SDK `20261218-101809-fd9ab9f` を公開。`games/fish-school-ecs` をこの SDK へ指し直した。統合後の確認：決定論一致、12 thread 10 万匹 p95 17.5〜17.7 ms。6 thread 10 万匹は 34〜40 ms だったが、J16c の作業途中の重い page（bloom・新しい魚）で測った物で比較にならない。J16c の後に測り直す（`artifacts/js-tick-overlap/report.md`）。
+- **J17b**：tick と描画が同じ thread で、frame が 16.7 ms を超えると 50 ms の引っかかりが出る。目標は魚群 10 万匹で 12 thread 60 fps。作業指示 `plans/js-tick-overlap-j17b-workorder.md`（J14 の session、worktree `engine-ecs-fast`、branch `codex/js-tick-overlap`）。
+- 2 つは file が重ならないので並べる。J16b の統合の後に始める。
+
+### 後で：TypeScript で書く（ユーザー 2026-12-18「後で、TSで魚群デモをThree.js使って書くのをLLMにやらせてよいでしょうか」）
+- LLM に TypeScript＋three.js で魚群デモ（J16 と同じ物）を書かせる。型の検査で、走らせる前に誤りが分かる見込み。
+- 要る物：
+  - engine の JS backend が `.ts` を読めること。埋め込みの Node（v26）の型の除去（type stripping）で `.ts` の module をそのまま読める見込み（未確認）。読めなければ build の時に JS へ変換する。
+  - `dev-game` が `.ts` の保存も見ること。誤りの file:行を `.ts` の行で出すこと。
+  - 型の検査の道具（`typescript`）と three.js の型（`@types/three`、r174 に合う版）。どちらも npm からの download が要るので、その時にユーザーの承認を取る。
+  - Chrome 版も同じ `.ts` から作る（変換の道具が要る。これも download の承認）。
+- LLM に書かせるのは試行なので、始める時にユーザーの承認を取る。比べるなら、JS で書いた J16 と、同じ課題・同じ見た目の基準で。
+- 順番：J16b の後。**ユーザー 2026-12-18「J16が終わったら試してみてください」→ 同日「TS版はそれ以降に承認があればつくるかんじで」**：J16b の結果を見てユーザーが決める。始めるには改めてユーザーの承認が要る（自動では始めない）。npm からの download（`typescript`・`@types/three` と変換の道具）は、始める時に名前・出所・大きさを示して承認を取る。
+
+## 並べ方
+- J9 と J10 は、どちらも窓・描画・SDK に触るので、順に行う（J9 → J10）。J9b（部品を広げる・例で測る）は Engine.Js の JS 側と sample が中心なので、J9a と並べてよい。ただし実装の並行は最大 2 系統なので、J11b（物理）が終わってから始める。
+- J13 は J9b・J12・J14 の後。
+- J12 は測定で、J9・J10 と file がほぼ重ならない（sample と測定用の page だけ）。空いた系統から始めてよい。
+- J11 は物理だけで、J9・J10 と file が重ならないので、並行してよい（実装の並行は最大 2 系統）。GPU を使う確認は GPU lock で排他。
+- J8 の取り込みと、別に進む engine の作業（`codex/three-p102` など）の後に、それぞれ最新の `engine` から始める。
