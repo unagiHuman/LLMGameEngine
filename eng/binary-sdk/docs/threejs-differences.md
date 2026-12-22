@@ -27,6 +27,7 @@ This page lists only the differences that do not stop the game: the scene runs a
 - A draw that uses a per-render material (`mesh.material` changed between renders, or `scene.overrideMaterial`) casts no shadow.
 - Lights are selected by the layers of the main screen camera, also in offscreen renders.
 - `onBeforeRender` and `onAfterRender` also run for meshes that frustum culling later removes.
+- An `OrthographicCamera` scene draw into a target needs a `DepthTexture` on that target, and every scene target needs `depthBuffer: true`. A fullscreen plane has neither limit.
 - An offscreen render skips materials that sample the target it writes.
 - A scene target read before its first write holds its clear color and far depth. A sampler switched to a target with no color yet reads one default pixel in that frame.
 
@@ -60,12 +61,14 @@ This page lists only the differences that do not stop the game: the scene runs a
 - The lit scene and its views share one fog.
 - Reflections of `Reflector` and `Water` clip built-in materials at the plane, not `ShaderMaterial` objects.
 - `ShaderMaterial.depthWrite` and `depthTest` can change until the end of `Create()`; a later change stops.
+- Array uniforms take arrays or `List`s of numbers, `Vector2`, `Vector3`, `Color`, `Vector4` or `Matrix4`. The length is fixed when the scene is cooked.
 - HDR environment filtering, background mips and the BRDF can differ from WebGL.
 
 ## Color and blending
 
 - Transparent and additive draws blend in linear HDR before the output transform, while WebGL blends the encoded sRGB output. Partly transparent surfaces are slightly brighter (for example 102 instead of 96 for 50 % gray over dark gray).
 - Clipped ACES and AgX colors, filtered edges and temporal mixing can differ from WebGL. `FXAAShader` uses the engine's directional filter.
+- A material with additive, multiply or custom blending and `transparent: false` blends as in Three.js, but draws with the transparent objects, back to front.
 - `Color` reads the CSS colors Three.js reads. A style it cannot read stops with `THREE_COLOR_STYLE` instead of a console warning.
 - Fullscreen passes into byte targets compute in float and quantize on write. Fullscreen reads of a full-resolution float target interpolate in the shader.
 

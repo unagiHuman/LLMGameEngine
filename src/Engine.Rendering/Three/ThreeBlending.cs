@@ -86,8 +86,6 @@ public static partial class THREE
             // Enum.IsDefined metadata after a collection. Mode 3 is not supported.
             if (blending is not (NoBlending or NormalBlending or AdditiveBlending or MultiplyBlending or CustomBlending))
                 throw new RenderContractException("THREE_BLEND_MODE", "Material.blending requires NoBlending, NormalBlending, AdditiveBlending, MultiplyBlending or CustomBlending.");
-            if (!transparent && blending is AdditiveBlending or MultiplyBlending or CustomBlending)
-                throw new RenderContractException("THREE_BLEND_TRANSPARENCY", "Set transparent = true when using additive, multiply or custom blending.");
             if (blending == CustomBlending)
             {
                 var sourceAlpha = blendSrcAlpha ?? blendSrc;

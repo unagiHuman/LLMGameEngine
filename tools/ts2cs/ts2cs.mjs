@@ -88,7 +88,13 @@ const moduleOf = new Map(sources.map(sf => [sf.fileName, sf]));
 const className = sf => sf.fileName === path.resolve(entryFile).split(path.sep).join('/') || path.resolve(sf.fileName) === path.resolve(entryFile)
   ? sceneClass : moduleClass(pascal(path.basename(sf.fileName, '.ts')), sf);
 // C# has no member with the name of its class: school.ts with class School is SchoolModule.School.
-const moduleClass = (name, sf) => sf.statements.some(x => x.name?.text === name || ts.isVariableStatement(x) && x.declarationList.declarations.some(d => d.name.getText(sf) === name)) ? name + 'Module' : name;
+/** Top-level C# names of the SDK's game-three project: a file named input.ts or post.ts must not produce a second one. */
+const HOST_NAMES = new Set(['AuthorShaderIdentity', 'DevelopmentWindowResize', 'GameRules', 'GameShell', 'HudLines', 'Input', 'JsonFields', 'MaterialModule', 'PostModule', 'Program', 'Rect', 'SceneDraw', 'ThreeSceneRules']);
+const moduleClass = (name, sf) => {
+  const declared = sf.statements.some(x => x.name?.text === name || ts.isVariableStatement(x) && x.declarationList.declarations.some(d => d.name.getText(sf) === name));
+  const free = x => !HOST_NAMES.has(x) && !x.startsWith('Skeleton');
+  return !declared && free(name) ? name : free(name + 'Module') ? name + 'Module' : name + 'Source';
+};
 function pascal(s) { return s.replace(/(^|[-_.])(\w)/g, (_, __, c) => c.toUpperCase()); }
 
 // ---------------------------------------------------------------- names
