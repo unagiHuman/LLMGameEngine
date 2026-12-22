@@ -25,7 +25,7 @@ three.js のゲームも、ブラウザーを使わずに Vulkan で描画し、
 | Windows x64 | 開発の中心。描画、開発用の道具、製品の書き出しに対応 |
 | macOS（Apple Silicon） | three.js のゲームを窓で実行できる。配布用の道具は未整備 |
 | ブラウザー（WebGPU／WebAssembly） | 一部の雛形だけ対応。実験段階 |
-| iPhone | 開発中。このブランチには入っていない（`mac-port` ブランチ） |
+| iPhone | 開発中。実機（iPhone 16 Pro Max）で three.js のゲームが動くことを確認。コードは `engine` ブランチの `eng/ios/` など |
 
 ## 始め方
 
