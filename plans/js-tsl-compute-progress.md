@@ -90,5 +90,15 @@ TypeScript の関数1つを GLSL と WGSL へ変換する試作（`games/tsl-pro
 
 - 実際のウィンドウ（1600×900、60Hz、25 秒）：間隔の中央値 16.7 ms、p99 18.3 ms、最大 42.5 ms（起動直後）。
 - three.js r174 の WebGL2 backend は、MSAA の描画先の色だけを解決し奥行きを写さない（three.js 側の欠け。WebGPU は標本を直接読む）。そのため光の筋が明るくなり過ぎた。ゲーム側の `runtime.js` の `resolveDepth` で写す。
-- Windows の実行ファイルは、作業 branch から作った未公開の SDK（`artifacts/engine-sdk-staging/tsl1`）で作った。公開 SDK には compute がまだ無い。
+- Windows の実行ファイルは、統合後の公開 SDK で作り直した（下の節）。
 - NativeAOT の実行ファイル：記録した入力の再生と、ウィンドウ表示の結果は `games/worm-weave-tsl/out/stats-aot.json`、絵は `out/aot-pair.png`。
+
+## engine への統合と SDK の公開（2026-12-22）
+
+- `engine` の `c3d9d1a8` に統合・push、SDK `20261222-115811-c3d9d1a`（ブラウザの部品つき、直前の公開版と同じ構成）を公開。
+- 統合前の見直しで直した不具合：64 KiB 以下の uniform 専用 buffer を 64 KiB 超へ作り直すと、古い中身が使われ続けた。照合ページに `grown past 64 KiB` の行がある。
+- 直前の公開 SDK と比べて中身が変わった DLL は `Engine.Js` と `Engine.Rendering.WebGL2` だけ（version の文字列を除く）。このため Engine.Three の回帰は再実行していない。
+- 回帰：`envlight-check`・`j9b-check` 合格、mrt 22 行一致、compute のページ 8 行が Chrome と一致・5 行 ok。
+- 新旧 SDK の絵：template、worm-weave、aose-stream、j22-pages、公式例の water・shadowmap・unreal_bloom・physical_transmission が全画素同じ（動く公式例は時計と乱数を固定）。公式例の animation_keyframes は、モデルの読み込みが終わる frame で絵が変わる（旧 SDK だけでも2通り）。4 回ずつで同じ絵が両方に出た。
+- 描画の記録と提出の CPU 時間（毎 frame 4,000 個の mesh、3 回）：旧 9.58／9.45／8.79 ms、新 9.23／9.49／8.08 ms。
+- 未確認：NVIDIA 以外の GPU、macOS、Vulkan の検証層。TypeScript を compute へ変換する道具は試作で、SDK に入れていない。
