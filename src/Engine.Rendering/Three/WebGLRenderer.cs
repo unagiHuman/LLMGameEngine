@@ -406,7 +406,7 @@ public static partial class THREE
             Collect();
             RefreshWorld(force: true);
             CaptureRenderOrder();
-            hasNamedVertexAttributes = recipeOrder.Any(recipe => recipe.UsesVertexAttributes);
+            hasNamedVertexAttributes = recipeOrder.Any(recipe => recipe.UsesVertexAttributes || recipe.InstanceAttributes.Count != 0);
 
             var oldGeometry = geometries;
             var oldInstances = instances;
