@@ -32,56 +32,60 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `ShaderMaterial` | `Engine.Three.THREE.ShaderMaterial` | game-three の保持描画用。GLSL と uniform は Cook 時に照合し、数値更新はフレームへ反映する。 | [C#](#example-197) |
 | `setRenderTarget` | `Engine.Three.THREE.WebGLRenderer.setRenderTarget` | 最初のフレームで順序を記録する。描画先は最初の描画で初期化し、同一カメラの連続する場面を autoClear=false で深度共有できる。 | [C#](#example-198) |
 | `InstancedMesh` | `Engine.Three.THREE.InstancedMesh` | ShaderMaterial と組み込み材質の不透明・透過に対応。透過した組み込み材質では opacity と setColorAt を併用できる。バッチ内は行の登録順。 | [C#](#example-199) |
-| `Box3.setFromObject / expandByObject` | `Engine.Three.THREE.Box3` | glTF と instance を含む子孫メッシュの世界座標の頂点から境界を求める。 | [C#](#example-200) |
-| `Object3D.userData / isMesh / castShadow / receiveShadow` | `Engine.Three.THREE.Object3D` | 型フラグと影の設定を traverse 内で使える。userData の数値は double の式に直接渡せる。 | [C#](#example-201) |
-| `WebGLRenderer.capabilities.getMaxAnisotropy` | `Engine.Three.THREE.WebGLCapabilities` | Windows Forward の実機値を Cook で保存。初回の Create と再生中は保存値で分岐し、再生 GPU の能力が不足すると停止する。 | [C#](#example-202) |
-| `Matrix4.decompose / Matrix4.compose / Object3D.quaternion` | `Engine.Three.THREE.Matrix4 / Quaternion` | 列優先・右手系。makeTranslation、makeScale、軸回転、multiplyMatrices、invert、lookAt、makePerspective、makeOrthographic、compose/decompose など。負の行列式は X の負スケールに分け、特異行列の invert はゼロ行列を返す。角度はラジアン。 | [C#](#example-203) |
-| `Uniform.value.set / ShaderPass.uniforms` | `Engine.Three.THREE.UniformValue` | 元の Vector2 または Vector3 をキャストなしで更新する。引数の数と値の型が合わない場合は診断する。 | [C#](#example-204) |
-| `window.location.search` | `Engine.Three.THREE.Window.location / Engine.Three.THREE.Location.search` | ホストが撮影・起動で要求した視点を animation callback の前に反映する。指定なしの場合は空文字列。 | [C#](#example-205) |
-| `URLSearchParams` | `Engine.Three.Addons.URLSearchParams` | get は最初の値を返し、キーがなければ null。has はキーの有無を返す。 | [C#](#example-206) |
+| `Frustum / Plane / Sphere (Three)` | `Engine.Three.THREE.Frustum` | ゲーム側の可視判定に使う。行列は three.js と同じ clip（z は -w..w）。Frustum.intersectsObject は matrixWorld をそのまま使うので、動かした直後は updateMatrixWorld を呼ぶ。 | [C#](#example-200) |
+| `InstancedInterleavedBuffer / InterleavedBufferAttribute per instance` | `Engine.Three.THREE.InstancedInterleavedBuffer` | 1 行 = 1 instance。meshPerAttribute は 1、1 属性は 1〜4 の float で normalized なし。needsUpdate は buffer 全体を送る（addUpdateRange は記録だけ）。 | [C#](#example-201) |
+| `BufferGeometry.setDrawRange / drawRange` | `Engine.Three.THREE.BufferGeometry` | index（無ければ頂点）の範囲だけを描く。範囲を変えるとその geometry を送り直す。GLTFLoader の geometry は未対応。 | [C#](#example-202) |
+| `Color.setStyle / setHex / getHSL / offsetHSL` | `Engine.Three.THREE.Color` | CSS の色（#rgb、#rrggbb、rgb()、hsl()、色名）を読む。読めない色は three.js の警告ではなく THREE_COLOR_STYLE で止まる。 | [C#](#example-203) |
+| `Box3.setFromObject / expandByObject` | `Engine.Three.THREE.Box3` | glTF と instance を含む子孫メッシュの世界座標の頂点から境界を求める。 | [C#](#example-204) |
+| `Object3D.userData / isMesh / castShadow / receiveShadow` | `Engine.Three.THREE.Object3D` | 型フラグと影の設定を traverse 内で使える。userData の数値は double の式に直接渡せる。 | [C#](#example-205) |
+| `WebGLRenderer.capabilities.getMaxAnisotropy` | `Engine.Three.THREE.WebGLCapabilities` | Windows Forward の実機値を Cook で保存。初回の Create と再生中は保存値で分岐し、再生 GPU の能力が不足すると停止する。 | [C#](#example-206) |
+| `Matrix4.decompose / Matrix4.compose / Object3D.quaternion` | `Engine.Three.THREE.Matrix4 / Quaternion` | 列優先・右手系。makeTranslation、makeScale、軸回転、multiplyMatrices、invert、lookAt、makePerspective、makeOrthographic、compose/decompose など。負の行列式は X の負スケールに分け、特異行列の invert はゼロ行列を返す。角度はラジアン。 | [C#](#example-207) |
+| `Uniform.value.set / ShaderPass.uniforms` | `Engine.Three.THREE.UniformValue` | 元の Vector2 または Vector3 をキャストなしで更新する。引数の数と値の型が合わない場合は診断する。 | [C#](#example-208) |
+| `window.location.search` | `Engine.Three.THREE.Window.location / Engine.Three.THREE.Location.search` | ホストが撮影・起動で要求した視点を animation callback の前に反映する。指定なしの場合は空文字列。 | [C#](#example-209) |
+| `URLSearchParams` | `Engine.Three.Addons.URLSearchParams` | get は最初の値を返し、キーがなければ null。has はキーの有無を返す。 | [C#](#example-210) |
 | **Material** | | | |
-| `MeshStandardMaterial.roughnessMap / metalnessMap / aoMap` | `Engine.Three.THREE.MeshStandardMaterial` | ORM の R を間接光、G を粗さ、B を金属度に使う。aoMap は uv1 があるメッシュで uv1、ほかは uv を読む。 | [C#](#example-207) |
-| `Material.alphaTest / alphaMap / polygonOffset` | `Engine.Three.THREE.MeshColorMaterial / ForwardRasterState.PolygonOffset` | 色と影で同じ alphaTest を使う。alphaMap は G。正の polygonOffset は奥に寄せる。 | [C#](#example-208) |
-| `MeshStandardMaterial.envMap / envMapIntensity` | `Engine.Three.THREE.MeshStandardMaterial / ForwardEnvironment` | 材質別に HDR または DataTexture の equirectangular 環境と、撮影した cube を選択できる。 | [C#](#example-209) |
+| `MeshStandardMaterial.roughnessMap / metalnessMap / aoMap` | `Engine.Three.THREE.MeshStandardMaterial` | ORM の R を間接光、G を粗さ、B を金属度に使う。aoMap は uv1 があるメッシュで uv1、ほかは uv を読む。 | [C#](#example-211) |
+| `Material.alphaTest / alphaMap / polygonOffset` | `Engine.Three.THREE.MeshColorMaterial / ForwardRasterState.PolygonOffset` | 色と影で同じ alphaTest を使う。alphaMap は G。正の polygonOffset は奥に寄せる。 | [C#](#example-212) |
+| `MeshStandardMaterial.envMap / envMapIntensity` | `Engine.Three.THREE.MeshStandardMaterial / ForwardEnvironment` | 材質別に HDR または DataTexture の equirectangular 環境と、撮影した cube を選択できる。 | [C#](#example-213) |
 | **Three.js-style authoring** | | | |
-| `Points / PointsMaterial (Three)` | `Engine.Three.THREE.Points` | Create の中で作る。1 つの Points は 1 draw。engine が各点を画面に向いた四角形へ展開する。size・sizeAttenuation（画面の高さの半分で割る）・color・map・alphaMap・vertexColors・opacity・blending・depthWrite・alphaTest。ShaderMaterial では gl_PointSize（画素）と gl_PointCoord（左上原点）を使える。影は落とさない。 | [C#](#example-210) |
-| `Raycaster` | `Engine.Three.THREE.Raycaster` | CPU で author の geometry に当てる。setFromCamera（透視・直交）、intersectObject／intersectObjects（recursive）、near／far、params.Points.threshold。距離順に distance・point・face・faceIndex・object・uv・instanceId（InstancedMesh）・index（Points）を返す。Sprite は描く四角形に当てる（raycaster.camera が要る。setFromCamera が設定する）。Line は THREE_RAYCAST_LINE。 | [C#](#example-211) |
-| `Sprite / SpriteMaterial` | `Engine.Three.THREE.Sprite` | camera を向く四角形。center・rotation・sizeAttenuation・map・color・transparent・depthTest。同じ材質の Sprite は 1 つの材質で描く。HUD は depthTest = false と sizeAttenuation = false の Sprite で作る。 | [C#](#example-212) |
-| `LOD` | `Engine.Three.THREE.LOD` | addLevel(object, distance, hysteresis)・autoUpdate・getCurrentLevel・update(camera)。renderer.render の前に camera までの距離で 1 段だけ visible にする。 | [C#](#example-213) |
-| `BufferGeometry.dispose / Texture.dispose / WebGLRenderTarget.dispose` | `Engine.Three.THREE.BufferGeometry.dispose` | scene.remove の後に呼ぶ。外した geometry の GPU 領域は次の topology 変更で再利用・解放される。dispose した物を再び描くと THREE_GEOMETRY_DISPOSED・THREE_TEXTURE_DISPOSED・THREE_TARGET_DISPOSED。Cook 済み texture と target の GPU 領域は renderer を作り直すまで scene が持つ。 | [C#](#example-214) |
-| `Scene.overrideMaterial` | `Engine.Three.THREE.Scene.overrideMaterial` | render(scene, camera) の時点の値で、その描画の見えている Mesh 全部をこの材質で描く（各 render の材質差し替えと同じ経路）。材質は Create() で作る。上書きした描画は影を落とさない。InstancedMesh・InstancedBufferGeometry は行を上書き材質でもう一度描く（初回フレームに出た組み合わせだけ）。Line・Points・Sprite は THREE_OVERRIDE_MATERIAL、CubeCamera.update は上書き中の Scene を拒否する。 | [C#](#example-215) |
-| `GLSL3 / ShaderMaterial.glslVersion` | `Engine.Three.THREE.ShaderMaterial` | 頂点 out とフラグメント in は型と名前を合わせる。複数宣言を同じ行に置ける。数値 uniform は名前ごとに値を登録する。 | [C#](#example-216) |
-| `Vector3.reflect / applyAxisAngle / applyEuler` | `Engine.Three.THREE.Vector3` | 単位法線で反射する。回転軸も単位ベクトル、角度はラジアン。いずれも自身を書き換えて返す。 | [C#](#example-217) |
-| `Vector2 / Vector3 / Vector4.setComponent` | `Engine.Three.THREE.Vector4` | 添字は x から 0、1、2、3。ベクトルの次元を超える添字は例外。 | [C#](#example-218) |
-| `BufferGeometry.clone / deleteAttribute` | `Engine.Three.THREE.BufferGeometry` | 自作形状を属性・索引・境界ごと複製。glTF の取り込み形状は共有するか必要な属性を新しい形状に複製する。 | [C#](#example-219) |
-| `BufferAttribute.setXYZW / clone` | `Engine.Three.THREE.BufferAttribute` | 4 成分の属性を行単位で更新し needsUpdate を立てる。addUpdateRange の部分更新指定は使わない。 | [C#](#example-220) |
-| `InterleavedBuffer / InterleavedBufferAttribute` | `Engine.Three.THREE.InterleavedBufferAttribute` | stride と offset で 1 本の配列から複数の頂点属性を取り出す。GPU へは属性ごとの別ストリームとして送る。buffer.array を書き換えたら buffer.needsUpdate = true で、その buffer から作った全属性を更新する。 | [C#](#example-221) |
-| `Camera.projectionMatrixInverse` | `Engine.Three.THREE.PerspectiveCamera` | updateProjectionMatrix() が projectionMatrix と同時に更新する。PerspectiveCamera と OrthographicCamera にある。 | [C#](#example-222) |
-| `PointerEvent.movementX / WheelEvent.shiftKey / window blur` | `Engine.Three.THREE.PointerEvent` | movementX／movementY は前の pointer event からの移動量（client pixel）。WheelEvent は deltaX と shiftKey・ctrlKey・altKey・metaKey を持つ。window の blur は窓が focus を失った時に呼ばれる（keyup は来ないので押下中のキーを消す）。 | [C#](#example-223) |
-| `ShaderMaterial.defines (after construction)` | `Engine.Three.THREE.ShaderMaterial` | ThreeScene.Create() の終わりまでに material.defines へ入れた値で Cook する（WebGL の最初の compile と同じ時点）。それ以降に変えて needsUpdate = true にすると THREE_SHADER_DEFINES_CHANGED。実行中に切り替えるなら define ごとに材質を作って mesh.material を差し替える。 | [C#](#example-224) |
-| `ShaderMaterial uniforms not in GLSL / sampler value null` | `Engine.Three.THREE.ShaderMaterial` | WebGL と同じく、GLSL が宣言しない uniform と、sampler 以外の null 値は無視する（ShaderMaterial、FullScreenQuad、ShaderPass）。材質と pass で uniforms を共有してよい。GLSL が宣言した sampler2D の値が null か uniforms に無い場合は 1×1 の透明な黒を読む。 | [C#](#example-225) |
-| `Data3DTexture / sampler3D` | `Engine.Three.THREE.Data3DTexture` | 各軸で RepeatWrapping または ClampToEdgeWrapping。線形補間は端と先頭をまたぐ。texelFetch の整数座標には反復を適用しない。 | [C#](#example-226) |
-| `DataArrayTexture / sampler2DArray` | `Engine.Three.THREE.DataArrayTexture` | 層内で S・T の反復指定が可能。層番号は整数に丸めて範囲内に制限する。wrapR は ClampToEdgeWrapping。 | [C#](#example-227) |
-| `AnimationMixer` | `Engine.Three.THREE.AnimationMixer` | Create で対象とクリップを作り、毎フレーム update に秒数を渡す。SkinnedMesh の骨や通常の Object3D の位置などを動かせる。 | [C#](#example-228) |
-| `WebGLRenderTarget / DepthTexture` | `Engine.Three.THREE.WebGLRenderTarget` | 最初の描画で初期化する。場面の色・深度は後続のパスから読む。場面用は clamp。色は MRT を含め mip 対応、深度は原寸のみ。MRT や samples は下層の主ビュー設定とは別。 | [C#](#example-229) |
-| `FullScreenQuad / ping-pong` | `Engine.Three.THREE.FullScreenQuad` | 前回の値を読む処理は場面の前に置く。寸法・形式・フィルターが同じ 2 枚を用意し、書き込み後に交換する。uTime を毎フレーム更新しても履歴は残る。[加算例](../examples/three-ping-pong/README.md)。 | [C#](#example-230) |
-| `Clock / setAnimationLoop` | `Engine.Three.THREE.Clock` | Clock.getDelta() は秒。setAnimationLoop の時刻はミリ秒。 | [C#](#example-231) |
-| `EffectComposer / RenderPass / UnrealBloomPass / ShaderPass / OutputPass` | `Engine.Three.Addons.EffectComposer` | RenderPass の後に Bloom や FXAA を置き、最後に OutputPass を置く。SMAAPass は Cook 非対応。 | [C#](#example-232) |
-| `OrbitControls` | `Engine.Three.Addons.OrbitControls` | カメラと renderer.domElement を渡す。減衰中も描画前に update を呼ぶ。 | [C#](#example-233) |
-| `Reflector` | `Engine.Three.Addons.Reflector` | 場面内の平面鏡には Reflector を使う。任意のクリップ平面の指定とは異なる。 | [C#](#example-234) |
+| `Points / PointsMaterial (Three)` | `Engine.Three.THREE.Points` | Create の中で作る。1 つの Points は 1 draw。engine が各点を画面に向いた四角形へ展開する。size・sizeAttenuation（画面の高さの半分で割る）・color・map・alphaMap・vertexColors・opacity・blending・depthWrite・alphaTest。ShaderMaterial では gl_PointSize（画素）と gl_PointCoord（左上原点）を使える。影は落とさない。 | [C#](#example-214) |
+| `Raycaster` | `Engine.Three.THREE.Raycaster` | CPU で author の geometry に当てる。setFromCamera（透視・直交）、intersectObject／intersectObjects（recursive）、near／far、params.Points.threshold。距離順に distance・point・face・faceIndex・object・uv・instanceId（InstancedMesh）・index（Points）を返す。Sprite は描く四角形に当てる（raycaster.camera が要る。setFromCamera が設定する）。Line は THREE_RAYCAST_LINE。 | [C#](#example-215) |
+| `Sprite / SpriteMaterial` | `Engine.Three.THREE.Sprite` | camera を向く四角形。center・rotation・sizeAttenuation・map・color・transparent・depthTest。同じ材質の Sprite は 1 つの材質で描く。HUD は depthTest = false と sizeAttenuation = false の Sprite で作る。 | [C#](#example-216) |
+| `LOD` | `Engine.Three.THREE.LOD` | addLevel(object, distance, hysteresis)・autoUpdate・getCurrentLevel・update(camera)。renderer.render の前に camera までの距離で 1 段だけ visible にする。 | [C#](#example-217) |
+| `BufferGeometry.dispose / Texture.dispose / WebGLRenderTarget.dispose` | `Engine.Three.THREE.BufferGeometry.dispose` | scene.remove の後に呼ぶ。外した geometry の GPU 領域は次の topology 変更で再利用・解放される。dispose した物を再び描くと THREE_GEOMETRY_DISPOSED・THREE_TEXTURE_DISPOSED・THREE_TARGET_DISPOSED。Cook 済み texture と target の GPU 領域は renderer を作り直すまで scene が持つ。 | [C#](#example-218) |
+| `Scene.overrideMaterial` | `Engine.Three.THREE.Scene.overrideMaterial` | render(scene, camera) の時点の値で、その描画の見えている Mesh 全部をこの材質で描く（各 render の材質差し替えと同じ経路）。材質は Create() で作る。上書きした描画は影を落とさない。InstancedMesh・InstancedBufferGeometry は行を上書き材質でもう一度描く（初回フレームに出た組み合わせだけ）。Line・Points・Sprite は THREE_OVERRIDE_MATERIAL、CubeCamera.update は上書き中の Scene を拒否する。 | [C#](#example-219) |
+| `GLSL3 / ShaderMaterial.glslVersion` | `Engine.Three.THREE.ShaderMaterial` | 頂点 out とフラグメント in は型と名前を合わせる。複数宣言を同じ行に置ける。数値 uniform は名前ごとに値を登録する。 | [C#](#example-220) |
+| `Vector3.reflect / applyAxisAngle / applyEuler` | `Engine.Three.THREE.Vector3` | 単位法線で反射する。回転軸も単位ベクトル、角度はラジアン。いずれも自身を書き換えて返す。 | [C#](#example-221) |
+| `Vector2 / Vector3 / Vector4.setComponent` | `Engine.Three.THREE.Vector4` | 添字は x から 0、1、2、3。ベクトルの次元を超える添字は例外。 | [C#](#example-222) |
+| `BufferGeometry.clone / deleteAttribute` | `Engine.Three.THREE.BufferGeometry` | 自作形状を属性・索引・境界ごと複製。glTF の取り込み形状は共有するか必要な属性を新しい形状に複製する。 | [C#](#example-223) |
+| `BufferAttribute.setXYZW / clone` | `Engine.Three.THREE.BufferAttribute` | 4 成分の属性を行単位で更新し needsUpdate を立てる。addUpdateRange の部分更新指定は使わない。 | [C#](#example-224) |
+| `InterleavedBuffer / InterleavedBufferAttribute` | `Engine.Three.THREE.InterleavedBufferAttribute` | stride と offset で 1 本の配列から複数の頂点属性を取り出す。GPU へは属性ごとの別ストリームとして送る。buffer.array を書き換えたら buffer.needsUpdate = true で、その buffer から作った全属性を更新する。 | [C#](#example-225) |
+| `Camera.projectionMatrixInverse` | `Engine.Three.THREE.PerspectiveCamera` | updateProjectionMatrix() が projectionMatrix と同時に更新する。PerspectiveCamera と OrthographicCamera にある。 | [C#](#example-226) |
+| `PointerEvent.movementX / WheelEvent.shiftKey / window blur` | `Engine.Three.THREE.PointerEvent` | movementX／movementY は前の pointer event からの移動量（client pixel）。WheelEvent は deltaX と shiftKey・ctrlKey・altKey・metaKey を持つ。window の blur は窓が focus を失った時に呼ばれる（keyup は来ないので押下中のキーを消す）。 | [C#](#example-227) |
+| `ShaderMaterial.defines (after construction)` | `Engine.Three.THREE.ShaderMaterial` | ThreeScene.Create() の終わりまでに material.defines へ入れた値で Cook する（WebGL の最初の compile と同じ時点）。それ以降に変えて needsUpdate = true にすると THREE_SHADER_DEFINES_CHANGED。実行中に切り替えるなら define ごとに材質を作って mesh.material を差し替える。 | [C#](#example-228) |
+| `ShaderMaterial uniforms not in GLSL / sampler value null` | `Engine.Three.THREE.ShaderMaterial` | WebGL と同じく、GLSL が宣言しない uniform と、sampler 以外の null 値は無視する（ShaderMaterial、FullScreenQuad、ShaderPass）。材質と pass で uniforms を共有してよい。GLSL が宣言した sampler2D の値が null か uniforms に無い場合は 1×1 の透明な黒を読む。 | [C#](#example-229) |
+| `Data3DTexture / sampler3D` | `Engine.Three.THREE.Data3DTexture` | 各軸で RepeatWrapping または ClampToEdgeWrapping。線形補間は端と先頭をまたぐ。texelFetch の整数座標には反復を適用しない。 | [C#](#example-230) |
+| `DataArrayTexture / sampler2DArray` | `Engine.Three.THREE.DataArrayTexture` | 層内で S・T の反復指定が可能。層番号は整数に丸めて範囲内に制限する。wrapR は ClampToEdgeWrapping。 | [C#](#example-231) |
+| `AnimationMixer` | `Engine.Three.THREE.AnimationMixer` | Create で対象とクリップを作り、毎フレーム update に秒数を渡す。SkinnedMesh の骨や通常の Object3D の位置などを動かせる。 | [C#](#example-232) |
+| `WebGLRenderTarget / DepthTexture` | `Engine.Three.THREE.WebGLRenderTarget` | 最初の描画で初期化する。場面の色・深度は後続のパスから読む。場面用は clamp。色は MRT を含め mip 対応、深度は原寸のみ。MRT や samples は下層の主ビュー設定とは別。 | [C#](#example-233) |
+| `FullScreenQuad / ping-pong` | `Engine.Three.THREE.FullScreenQuad` | 前回の値を読む処理は場面の前に置く。寸法・形式・フィルターが同じ 2 枚を用意し、書き込み後に交換する。uTime を毎フレーム更新しても履歴は残る。[加算例](../examples/three-ping-pong/README.md)。 | [C#](#example-234) |
+| `Clock / setAnimationLoop` | `Engine.Three.THREE.Clock` | Clock.getDelta() は秒。setAnimationLoop の時刻はミリ秒。 | [C#](#example-235) |
+| `EffectComposer / RenderPass / UnrealBloomPass / ShaderPass / OutputPass` | `Engine.Three.Addons.EffectComposer` | RenderPass の後に Bloom や FXAA を置き、最後に OutputPass を置く。SMAAPass は Cook 非対応。 | [C#](#example-236) |
+| `OrbitControls` | `Engine.Three.Addons.OrbitControls` | カメラと renderer.domElement を渡す。減衰中も描画前に update を呼ぶ。 | [C#](#example-237) |
+| `Reflector` | `Engine.Three.Addons.Reflector` | 場面内の平面鏡には Reflector を使う。任意のクリップ平面の指定とは異なる。 | [C#](#example-238) |
 | **Shader** | | | |
-| `Material.alphaToCoverage` | `Engine.Three.THREE.Material.alphaToCoverage` | 既定は false。MSAA の描画先で葉などの alphaTest の縁を滑らかにする。ShaderMaterial と RawShaderMaterial は出力 alpha を使う。discard した画素は全標本を失う。画面全体には FXAAShader の pass を追加する。 | [C#](#example-235) |
+| `Material.alphaToCoverage` | `Engine.Three.THREE.Material.alphaToCoverage` | 既定は false。MSAA の描画先で葉などの alphaTest の縁を滑らかにする。ShaderMaterial と RawShaderMaterial は出力 alpha を使う。discard した画素は全標本を失う。画面全体には FXAAShader の pass を追加する。 | [C#](#example-239) |
 | **Three.js-style authoring** | | | |
-| `Vector2 / Vector3 / Vector4 / Quaternion / Matrix4 数値変換` | `Engine.Three.THREE.Vector3` | Engine.Three の追加。5 型の set(value) と toNumerics() は確保なしで System.Numerics の同名の値型と変換する。Matrix4 の対応先は行ベクトル形式の Matrix4x4（平行移動は M41～M43）。position などの参照は維持される。 | [C#](#example-236) |
-| `Raycaster.intersectObjects optionalTarget` | `Engine.Three.THREE.Raycaster` | Engine.Three の追加。intersectObject または intersectObjects の第 3 引数に RaycastResults を渡すと、距離順で結果を追記する。毎回 clear() し、入力配列も再利用すれば容量内で確保しない。添字と Count で読み、point、uv、face.normal は System.Numerics の値型。引数を省くと従来の独立した結果を返す。 | [C#](#example-237) |
-| `lil-gui の書き方` | `Engine.Three.GUI` | Create で GUI.add(object, property, min?, max?, step?) や addColor(object, property) を登録。addFolder、name、onChange、listen に対応。Windows の開発セッションで gui list / set / export を使う。画面パネルはなく、製品の登録は無処理。 | [C#](#example-238) |
-| `GTAOPass` | `Engine.Three.Addons.GTAOPass` | RenderPass の後で接地の陰影を計算し、Poisson フィルターでノイズを減らす。samples は Create で決め、blendIntensity や出力は毎フレーム更新できる。 | [C#](#example-239) |
-| `SSRPass` | `Engine.Three.Addons.SSRPass` | カメラに映る物を画面上で追跡して反射する。selects に反射面を指定し、null で全体を対象にする。bouncing で前の合成結果を読む。 | [C#](#example-240) |
-| `ReflectorForSSRPass` | `Engine.Three.Addons.ReflectorForSSRPass` | 平面鏡を床として scene に追加し、SSRPass の groundReflector に指定する。useDepthTexture で高さに応じた減衰を使える。 | [C#](#example-241) |
-| `SSAARenderPass` | `Engine.Three.Addons.SSAARenderPass` | 先頭の描画パスに置く。sampleLevel は 0〜5。unbiased を false にすると等しい重みで合成する。 | [C#](#example-242) |
-| `TAARenderPass` | `Engine.Three.Addons.TAARenderPass` | 静止中に accumulate を有効にして 32 標本を蓄積する。視点や場面を変更したら accumulateIndex = -1 で再開する。 | [C#](#example-243) |
-| `CSM` | `Engine.Three.Addons.CSM` | 段ごとに平行光を作る。Create で受影する材質を登録し、投影変更後に updateFrustums、描画前に update を呼ぶ。 | [C#](#example-244) |
-| `CSMHelper` | `Engine.Three.Addons.CSMHelper` | 視錐台と段の境界、各光源の影の範囲を表示する。csm.update() の後に helper.update() を呼ぶ。 | [C#](#example-245) |
+| `Vector2 / Vector3 / Vector4 / Quaternion / Matrix4 数値変換` | `Engine.Three.THREE.Vector3` | Engine.Three の追加。5 型の set(value) と toNumerics() は確保なしで System.Numerics の同名の値型と変換する。Matrix4 の対応先は行ベクトル形式の Matrix4x4（平行移動は M41～M43）。position などの参照は維持される。 | [C#](#example-240) |
+| `Raycaster.intersectObjects optionalTarget` | `Engine.Three.THREE.Raycaster` | Engine.Three の追加。intersectObject または intersectObjects の第 3 引数に RaycastResults を渡すと、距離順で結果を追記する。毎回 clear() し、入力配列も再利用すれば容量内で確保しない。添字と Count で読み、point、uv、face.normal は System.Numerics の値型。引数を省くと従来の独立した結果を返す。 | [C#](#example-241) |
+| `lil-gui の書き方` | `Engine.Three.GUI` | Create で GUI.add(object, property, min?, max?, step?) や addColor(object, property) を登録。addFolder、name、onChange、listen に対応。Windows の開発セッションで gui list / set / export を使う。画面パネルはなく、製品の登録は無処理。 | [C#](#example-242) |
+| `GTAOPass` | `Engine.Three.Addons.GTAOPass` | RenderPass の後で接地の陰影を計算し、Poisson フィルターでノイズを減らす。samples は Create で決め、blendIntensity や出力は毎フレーム更新できる。 | [C#](#example-243) |
+| `SSRPass` | `Engine.Three.Addons.SSRPass` | カメラに映る物を画面上で追跡して反射する。selects に反射面を指定し、null で全体を対象にする。bouncing で前の合成結果を読む。 | [C#](#example-244) |
+| `ReflectorForSSRPass` | `Engine.Three.Addons.ReflectorForSSRPass` | 平面鏡を床として scene に追加し、SSRPass の groundReflector に指定する。useDepthTexture で高さに応じた減衰を使える。 | [C#](#example-245) |
+| `SSAARenderPass` | `Engine.Three.Addons.SSAARenderPass` | 先頭の描画パスに置く。sampleLevel は 0〜5。unbiased を false にすると等しい重みで合成する。 | [C#](#example-246) |
+| `TAARenderPass` | `Engine.Three.Addons.TAARenderPass` | 静止中に accumulate を有効にして 32 標本を蓄積する。視点や場面を変更したら accumulateIndex = -1 で再開する。 | [C#](#example-247) |
+| `CSM` | `Engine.Three.Addons.CSM` | 段ごとに平行光を作る。Create で受影する材質を登録し、投影変更後に updateFrustums、描画前に update を呼ぶ。 | [C#](#example-248) |
+| `CSMHelper` | `Engine.Three.Addons.CSMHelper` | 視錐台と段の境界、各光源の影の範囲を表示する。csm.update() の後に helper.update() を呼ぶ。 | [C#](#example-249) |
 
 ## Lower-level engine APIs and other templates
 
@@ -2926,6 +2930,60 @@ mesh.instanceColor.needsUpdate = true;
 
 ## Example 200
 
+`Frustum / Plane / Sphere (Three)`
+
+[ゲーム側の作例](../docs/threejs-differences.md)
+
+```csharp
+using Engine.Three;
+var camera = new THREE.PerspectiveCamera(50, 1.5, 0.1, 100);
+var mesh = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+var frustum = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+bool visible = frustum.intersectsObject(mesh);
+```
+
+## Example 201
+
+`InstancedInterleavedBuffer / InterleavedBufferAttribute per instance`
+
+[ゲーム側の作例](../docs/threejs-differences.md)
+
+```csharp
+using Engine.Three;
+var rows = new float[16 * 8];
+var buffer = new THREE.InstancedInterleavedBuffer(rows, 8);
+var geometry = new THREE.InstancedBufferGeometry();
+geometry.setAttribute("iOffset", new THREE.InterleavedBufferAttribute(buffer, 3, 0));
+rows[0] = 1;
+buffer.needsUpdate = true;
+```
+
+## Example 202
+
+`BufferGeometry.setDrawRange / drawRange`
+
+[ゲーム側の作例](../docs/threejs-differences.md)
+
+```csharp
+using Engine.Three;
+var geometry = new THREE.PlaneGeometry(1, 1, 4, 4);
+geometry.setDrawRange(0, 6);
+```
+
+## Example 203
+
+`Color.setStyle / setHex / getHSL / offsetHSL`
+
+[ゲーム側の作例](../docs/threejs-differences.md)
+
+```csharp
+using Engine.Three;
+var color = new THREE.Color("#ff8800").offsetHSL(0.1, 0, 0);
+var hsl = color.getHSL(new THREE.HSL());
+```
+
+## Example 204
+
 `Box3.setFromObject / expandByObject`
 
 [ゲーム側の作例](../docs/threejs-differences.md)
@@ -2937,7 +2995,7 @@ var box = new Engine.Three.THREE.Box3().setFromObject(group);
 var size = box.getSize(new Engine.Three.THREE.Vector3());
 ```
 
-## Example 201
+## Example 205
 
 `Object3D.userData / isMesh / castShadow / receiveShadow`
 
@@ -2949,7 +3007,7 @@ lamp.userData["base"] = lamp.position.y;
 lamp.position.y = lamp.userData["base"] + 0.6;
 ```
 
-## Example 202
+## Example 206
 
 `WebGLRenderer.capabilities.getMaxAnisotropy`
 
@@ -2961,7 +3019,7 @@ var anisotropy = renderer.capabilities.getMaxAnisotropy();
 _ = (renderer.capabilities.maxTextureSize, renderer.capabilities.maxAttributes, renderer.capabilities.maxTextures, renderer.capabilities.maxSamples);
 ```
 
-## Example 203
+## Example 207
 
 `Matrix4.decompose / Matrix4.compose / Object3D.quaternion`
 
@@ -2978,7 +3036,7 @@ if (System.Math.Abs(point.x - 1) > 1e-5 || System.Math.Abs(point.y) > 1e-5)
     throw new System.InvalidOperationException();
 ```
 
-## Example 204
+## Example 208
 
 `Uniform.value.set / ShaderPass.uniforms`
 
@@ -2990,7 +3048,7 @@ var material = new Engine.Three.THREE.ShaderMaterial(new() { uniforms = new() { 
 material.uniforms["resolution"].value.set(1.0 / width, 1.0 / height);
 ```
 
-## Example 205
+## Example 209
 
 `window.location.search`
 
@@ -3001,7 +3059,7 @@ var window = Engine.Three.THREE.window;
 string search = window.location.search;
 ```
 
-## Example 206
+## Example 210
 
 `URLSearchParams`
 
@@ -3015,7 +3073,7 @@ string? view = query.get("view");
 bool hasView = query.has("view");
 ```
 
-## Example 207
+## Example 211
 
 `MeshStandardMaterial.roughnessMap / metalnessMap / aoMap`
 
@@ -3025,7 +3083,7 @@ var orm = new THREE.DataTexture(new byte[] { 220, 128, 40, 255 }, 1, 1);
 _ = new THREE.MeshStandardMaterial(new() { roughnessMap = orm, metalnessMap = orm, aoMap = orm, aoMapIntensity = .7, metalness = 1 });
 ```
 
-## Example 208
+## Example 212
 
 `Material.alphaTest / alphaMap / polygonOffset`
 
@@ -3034,7 +3092,7 @@ using Engine.Three;
 _ = new THREE.MeshBasicMaterial(new() { alphaTest = .5, polygonOffset = true, polygonOffsetFactor = -1, polygonOffsetUnits = -1 });
 ```
 
-## Example 209
+## Example 213
 
 `MeshStandardMaterial.envMap / envMapIntensity`
 
@@ -3044,7 +3102,7 @@ var cube = new THREE.WebGLCubeRenderTarget(64);
 _ = new THREE.MeshStandardMaterial(new() { envMap = cube.texture, envMapIntensity = .8 });
 ```
 
-## Example 210
+## Example 214
 
 `Points / PointsMaterial (Three)`
 
@@ -3057,7 +3115,7 @@ geometry.setAttribute("position", new THREE.Float32BufferAttribute(new float[] {
 var points = new THREE.Points(geometry, new THREE.PointsMaterial(new() { size = 0.1, transparent = true, depthWrite = false, blending = THREE.AdditiveBlending }));
 ```
 
-## Example 211
+## Example 215
 
 `Raycaster`
 
@@ -3071,7 +3129,7 @@ ray.setFromCamera(new THREE.Vector2(0, 0), camera);
 var hits = ray.intersectObjects(new THREE.Object3D[] { new THREE.Group() });
 ```
 
-## Example 212
+## Example 216
 
 `Sprite / SpriteMaterial`
 
@@ -3084,7 +3142,7 @@ label.scale.set(1.6, 0.4, 1);
 label.center.set(0.5, 0);
 ```
 
-## Example 213
+## Example 217
 
 `LOD`
 
@@ -3098,7 +3156,7 @@ lod.addLevel(new THREE.Group(), 20);
 int level = lod.getCurrentLevel();
 ```
 
-## Example 214
+## Example 218
 
 `BufferGeometry.dispose / Texture.dispose / WebGLRenderTarget.dispose`
 
@@ -3114,7 +3172,7 @@ scene.remove(mesh);
 geometry.dispose();
 ```
 
-## Example 215
+## Example 219
 
 `Scene.overrideMaterial`
 
@@ -3134,7 +3192,7 @@ scene.overrideMaterial = null;
 renderer.setRenderTarget(null); renderer.render(scene, camera);
 ```
 
-## Example 216
+## Example 220
 
 `GLSL3 / ShaderMaterial.glslVersion`
 
@@ -3149,7 +3207,7 @@ _ = new THREE.ShaderMaterial(new() {
 });
 ```
 
-## Example 217
+## Example 221
 
 `Vector3.reflect / applyAxisAngle / applyEuler`
 
@@ -3162,7 +3220,7 @@ v.reflect(new(0, 1, 0)).applyAxisAngle(new(0, 0, 1), System.Math.PI).applyEuler(
 if (v.distanceTo(new(-1, -2, 0)) > .00001) throw new System.InvalidOperationException();
 ```
 
-## Example 218
+## Example 222
 
 `Vector2 / Vector3 / Vector4.setComponent`
 
@@ -3175,7 +3233,7 @@ _ = new THREE.Vector3().setComponent(2, 1);
 _ = new THREE.Vector4().setComponent(3, 0);
 ```
 
-## Example 219
+## Example 223
 
 `BufferGeometry.clone / deleteAttribute`
 
@@ -3188,7 +3246,7 @@ var copy = plane.clone().deleteAttribute("uv");
 if (copy.getAttribute("uv") != null || plane.getAttribute("uv") == null) throw new System.InvalidOperationException();
 ```
 
-## Example 220
+## Example 224
 
 `BufferAttribute.setXYZW / clone`
 
@@ -3202,7 +3260,7 @@ b.needsUpdate = true;
 if (a.array[3] != 0 || b.array[3] != 1) throw new System.InvalidOperationException();
 ```
 
-## Example 221
+## Example 225
 
 `InterleavedBuffer / InterleavedBufferAttribute`
 
@@ -3218,7 +3276,7 @@ data.array[0] = .5f;
 data.needsUpdate = true;
 ```
 
-## Example 222
+## Example 226
 
 `Camera.projectionMatrixInverse`
 
@@ -3231,7 +3289,7 @@ camera.updateProjectionMatrix();
 var rays = new THREE.Matrix4().multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
 ```
 
-## Example 223
+## Example 227
 
 `PointerEvent.movementX / WheelEvent.shiftKey / window blur`
 
@@ -3246,7 +3304,7 @@ renderer.domElement.addEventListener("pointermove", (THREE.PointerEvent e) => { 
 renderer.domElement.addEventListener("wheel", (THREE.WheelEvent e) => { if (e.shiftKey) _ = e.deltaY != 0 ? e.deltaY : e.deltaX; });
 ```
 
-## Example 224
+## Example 228
 
 `ShaderMaterial.defines (after construction)`
 
@@ -3258,7 +3316,7 @@ var material = new THREE.ShaderMaterial(new() { fragmentShader = "void main(){\n
 material.defines["RIGGING"] = 1;
 ```
 
-## Example 225
+## Example 229
 
 `ShaderMaterial uniforms not in GLSL / sampler value null`
 
@@ -3271,7 +3329,7 @@ var pass = new THREE.FullScreenQuad(new THREE.ShaderMaterial(new() { uniforms = 
     fragmentShader = "uniform float time; uniform sampler2D mask; uniform sampler2D notInUniforms; void main(){gl_FragColor=texture(mask,vUv)+texture(notInUniforms,vUv)+vec4(time);}" }));
 ```
 
-## Example 226
+## Example 230
 
 `Data3DTexture / sampler3D`
 
@@ -3287,7 +3345,7 @@ _ = new THREE.ShaderMaterial(new() {
 });
 ```
 
-## Example 227
+## Example 231
 
 `DataArrayTexture / sampler2DArray`
 
@@ -3298,7 +3356,7 @@ using Engine.Three;
 _ = new THREE.DataArrayTexture(new byte[8], 1, 1, 2) { wrapS = THREE.RepeatWrapping, needsUpdate = true };
 ```
 
-## Example 228
+## Example 232
 
 `AnimationMixer`
 
@@ -3313,7 +3371,7 @@ mixer.clipAction(new THREE.AnimationClip("slide", 1, [path])).play();
 mixer.update(.25);
 ```
 
-## Example 229
+## Example 233
 
 `WebGLRenderTarget / DepthTexture`
 
@@ -3327,7 +3385,7 @@ renderer.setRenderTarget(rt);
 renderer.setRenderTarget(null);
 ```
 
-## Example 230
+## Example 234
 
 `FullScreenQuad / ping-pong`
 
@@ -3351,7 +3409,7 @@ r.setAnimationLoop(() => {
 });
 ```
 
-## Example 231
+## Example 235
 
 `Clock / setAnimationLoop`
 
@@ -3364,7 +3422,7 @@ var renderer = new THREE.WebGLRenderer();
 renderer.setAnimationLoop(() => { double dt = clock.getDelta(); });
 ```
 
-## Example 232
+## Example 236
 
 `EffectComposer / RenderPass / UnrealBloomPass / ShaderPass / OutputPass`
 
@@ -3380,7 +3438,7 @@ composer.addPass(new ShaderPass(PostShaders.FXAAShader));
 composer.addPass(new OutputPass());
 ```
 
-## Example 233
+## Example 237
 
 `OrbitControls`
 
@@ -3393,7 +3451,7 @@ var renderer = new THREE.WebGLRenderer();
 var controls = new OrbitControls(new THREE.PerspectiveCamera(), renderer.domElement);
 ```
 
-## Example 234
+## Example 238
 
 `Reflector`
 
@@ -3405,7 +3463,7 @@ using Engine.Three.Addons;
 _ = new Reflector(new THREE.PlaneGeometry(2, 2));
 ```
 
-## Example 235
+## Example 239
 
 `Material.alphaToCoverage`
 
@@ -3415,7 +3473,7 @@ var leaf = new THREE.MeshBasicMaterial(new() { alphaTest = .5, alphaToCoverage =
 _ = leaf;
 ```
 
-## Example 236
+## Example 240
 
 `Vector2 / Vector3 / Vector4 / Quaternion / Matrix4 数値変換`
 
@@ -3428,7 +3486,7 @@ var matrix = new THREE.Matrix4().set(System.Numerics.Matrix4x4.CreateTranslation
 _ = matrix.toNumerics();
 ```
 
-## Example 237
+## Example 241
 
 `Raycaster.intersectObjects optionalTarget`
 
@@ -3442,7 +3500,7 @@ caster.intersectObjects(targets, true, hits);
 if (hits.Count != 0) _ = hits[0].point;
 ```
 
-## Example 238
+## Example 242
 
 `lil-gui の書き方`
 
@@ -3453,7 +3511,7 @@ var offset = new THREE.Vector3();
 gui.addFolder("camera").add(offset, "x", -10, 10, 0.1).name("offset").listen();
 ```
 
-## Example 239
+## Example 243
 
 `GTAOPass`
 
@@ -3473,7 +3531,7 @@ composer.addPass(ao);
 composer.addPass(new OutputPass());
 ```
 
-## Example 240
+## Example 244
 
 `SSRPass`
 
@@ -3493,7 +3551,7 @@ composer.addPass(ssr);
 composer.addPass(new OutputPass());
 ```
 
-## Example 241
+## Example 245
 
 `ReflectorForSSRPass`
 
@@ -3515,7 +3573,7 @@ composer.addPass(new SSRPass(new() { renderer = renderer, scene = scene, camera 
 composer.addPass(new OutputPass());
 ```
 
-## Example 242
+## Example 246
 
 `SSAARenderPass`
 
@@ -3529,7 +3587,7 @@ composer.addPass(new SSAARenderPass(scene, camera) { sampleLevel = 2 });
 composer.addPass(new OutputPass());
 ```
 
-## Example 243
+## Example 247
 
 `TAARenderPass`
 
@@ -3545,7 +3603,7 @@ composer.addPass(new OutputPass());
 taa.accumulateIndex = -1;
 ```
 
-## Example 244
+## Example 248
 
 `CSM`
 
@@ -3559,7 +3617,7 @@ csm.setupMaterial(new THREE.MeshStandardMaterial());
 csm.update();
 ```
 
-## Example 245
+## Example 249
 
 `CSMHelper`
 

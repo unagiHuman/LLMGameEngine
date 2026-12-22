@@ -307,6 +307,14 @@ try {
             . (Join-Path $sdk 'standard-release-common.ps1')
             Add-SkeletonRuntimeShaders $sdk $output $binding.manifestSha256 $true
         }
+        # GPU kernels in TypeScript: the finished product converts src/**/*.compute.ts of the game into its own src
+        # (spec/js-compute-build-v1.md). Before the receipt, which lists the product's files.
+        if($manifest.templateId -like 'js-*' -and (Get-ChildItem -LiteralPath (Join-Path $gameRoot 'src') -File -Recurse -Filter '*.compute.ts' | Select-Object -First 1)){
+            $compute=@('--compute-convert',$gameRoot,'--compute-tools',(Join-Path $sdk 'tools/compute'))
+            if($Runtime -ceq 'NativeAOT'){& (Join-Path $output ($gameName+'.exe')) @compute}else{& $Dotnet (Join-Path $output ($gameName+'.dll')) @compute}
+            if($LASTEXITCODE -ne 0){throw 'JS_COMPUTE_FAILED: a kernel file did not convert; see the lines above.'}
+            Write-BuildTiming 'js-compute'
+        }
         Write-BuildTiming 'copy-render'
         if($Runtime -ceq 'Wasm'){
             & (Join-Path $sdk 'publish-browser-game.ps1') -Project $gameRoot -Product $output -OutputDirectory (Join-Path $output 'site')

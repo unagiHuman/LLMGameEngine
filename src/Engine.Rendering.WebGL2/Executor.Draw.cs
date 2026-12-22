@@ -35,6 +35,7 @@ unsafe sealed partial class Executor {
             BuildProgram(p, vs, fs, notes);
             p.VsWords = vs; p.FsWords = fs;
             p.UsesWindowY = UsesWindowY(fs);
+            (p.FsOutputs, p.FsNotFloat) = new Spirv(fs).FragmentOutputs();
             if (p.UsesWindowY) {
                 // A second fragment stage for drawing straight into the y-flipped engine output; same interface, so the
                 // same reflection patches apply (BuildProgram on copies).
@@ -54,6 +55,34 @@ unsafe sealed partial class Executor {
             ["rewrite"] = rv ?? rf ?? "", ["uniforms"] = p.Uniforms.Count, ["attribs"] = p.Attribs.Count, ["samplers"] = p.Samplers.Count,
             ["vsUbo"] = p.VsData?.Length ?? 0, ["fsUbo"] = p.FsData?.Length ?? 0, ["log"] = p.Log
         });
+        return p;
+    }
+    // ENGINE_compute: one GLSL ES 3.10 compute stage. Storage blocks read the binding points they declare (layout(binding = N)).
+    public static GlProgram LinkCompute(ShaderCompiler compiler, int id, string src, HashSet<string> notes, List<object> log) {
+        var p = new GlProgram { Id = id, IsCompute = true };
+        double ms = 0;
+        try {
+            var words = (uint[])compiler.Compile(src, false, out ms, out _, compute: true).Clone();
+            var cs = new Spirv(words);
+            var byName = new Dictionary<string, UniformInfo>();
+            if (cs.UniformBlock() is { } d) {
+                words[d.bindingAt] = 0; words[d.setAt] = 0; p.VsData = new byte[d.size];
+                foreach (var lf in d.leaves) { var u = new UniformInfo { Name = lf.Name, GlType = lf.GlType, Size = lf.Size }; u.Targets.Add((0, lf)); byName[lf.Name] = u; p.Uniforms.Add(u); }
+            }
+            uint next = 1;
+            AddSamplers(p, cs, words, byName, new(), ref next);
+            AddBlocks(p.Blocks, cs, words, ref next);
+            foreach (var b in cs.Blocks(12)) {
+                if (b.Declared >= 16) throw new Exception("unsupported storage block binding " + b.Declared + " (0..15)");
+                p.Storage.Add(new() { Name = b.Name, Binding = next, Point = b.Declared }); words[b.BindingAt] = next++; words[b.SetAt] = 0;
+            }
+            AddLocations(p);
+            p.VsWords = words; p.Ok = true;
+        } catch (Exception e) when (e is ShaderError || e.Message.Contains("unsupported")) {
+            p.Ok = false; p.Log = e.Message; notes.Add("compute link failed: " + e.Message.Split('\n')[0]);
+        }
+        p.CompileMs = ms;
+        log.Add(new Dictionary<string, object> { ["id"] = id, ["ok"] = p.Ok, ["compute"] = true, ["csCompileMs"] = ms, ["uniforms"] = p.Uniforms.Count, ["samplers"] = p.Samplers.Count, ["storage"] = p.Storage.Count, ["log"] = p.Log });
         return p;
     }
     static string SaveGlsl(string src, string ext, string glslDir) {
@@ -104,7 +133,23 @@ unsafe sealed partial class Executor {
         // samplers: shared binding by name across stages, from binding 2
         uint next = 2;
         var sb = new Dictionary<string, SamplerBinding>();
-        foreach (var (spv, words) in new[] { (vs, vsw), (fs, fsw) })
+        AddSamplers(p, vs, vsw, byName, sb, ref next); AddSamplers(p, fs, fsw, byName, sb, ref next);
+        // declared uniform blocks: one binding per name, shared by the stages (three.js WebGPURenderer's WebGL2 backend)
+        AddBlocks(p.Blocks, vs, vsw, ref next); AddBlocks(p.Blocks, fs, fsw, ref next);
+        AddLocations(p);
+        // attributes
+        p.Inputs = vs.Io(1);
+        foreach (var a in p.Inputs) p.Attribs.Add((a.Name, a.GlType, 1, a.Location));
+    }
+    static void AddBlocks(List<BlockBinding> blocks, Spirv spv, uint[] words, ref uint next) {
+        foreach (var v in spv.Blocks(2)) {
+            var b = blocks.Find(x => x.Name == v.Name);
+            if (b == null) blocks.Add(b = new() { Name = v.Name, Binding = next++, Size = v.Size });
+            else if (b.Size != v.Size) throw new Exception("unsupported uniform block with different declarations per stage " + v.Name);
+            words[v.BindingAt] = b.Binding; words[v.SetAt] = 0;
+        }
+    }
+    static void AddSamplers(GlProgram p, Spirv spv, uint[] words, Dictionary<string, UniformInfo> byName, Dictionary<string, SamplerBinding> sb, ref uint next) {
             foreach (var s in spv.Samplers()) {
                 if (!sb.TryGetValue(s.Name, out var b)) {
                     sb[s.Name] = b = new SamplerBinding { Name = s.Name, Binding = next++, Count = s.Count, Dim = s.Dim, Shadow = s.Shadow, Units = new int[s.Count], GlType = s.GlType };
@@ -115,6 +160,8 @@ unsafe sealed partial class Executor {
                 }
                 words[s.BindingAt] = b.Binding; words[s.SetAt] = 0;
             }
+    }
+    static void AddLocations(GlProgram p) {
         // GL-style locations: "a", "a[0]".."a[n-1]"
         foreach (var u in p.Uniforms) {
             if (u.Name.EndsWith("[0]")) {
@@ -123,18 +170,18 @@ unsafe sealed partial class Executor {
                 AddLoc(p, bse, u, 0);
             } else AddLoc(p, u.Name, u, 0);
         }
-        // attributes
-        p.Inputs = vs.Io(1);
-        foreach (var a in p.Inputs) p.Attribs.Add((a.Name, a.GlType, 1, a.Location));
     }
     // Render thread: modules and layouts for a linked program.
     void CreateProgramObjects(GlProgram p) {
-        p.Vs = Module(p.VsWords); p.Fs = Module(p.FsWords);
+        p.Vs = Module(p.VsWords); if (!p.IsCompute) p.Fs = Module(p.FsWords);
+        var both = p.IsCompute ? ShaderStageFlags.ComputeBit : ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit;
         if (p.FsFlipWords != null) p.FsFlip = Module(p.FsFlipWords);
         var binds = new List<DescriptorSetLayoutBinding>();
-        if (p.VsData != null) binds.Add(new DescriptorSetLayoutBinding(0, DescriptorType.UniformBuffer, 1, ShaderStageFlags.VertexBit));
+        if (p.VsData != null) binds.Add(new DescriptorSetLayoutBinding(0, DescriptorType.UniformBuffer, 1, p.IsCompute ? both : ShaderStageFlags.VertexBit));
         if (p.FsData != null) binds.Add(new DescriptorSetLayoutBinding(1, DescriptorType.UniformBuffer, 1, ShaderStageFlags.FragmentBit));
-        foreach (var s in p.Samplers) binds.Add(new DescriptorSetLayoutBinding(s.Binding, DescriptorType.CombinedImageSampler, (uint)s.Count, ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit));
+        foreach (var s in p.Samplers) binds.Add(new DescriptorSetLayoutBinding(s.Binding, DescriptorType.CombinedImageSampler, (uint)s.Count, both));
+        foreach (var b in p.Blocks) binds.Add(new DescriptorSetLayoutBinding(b.Binding, DescriptorType.UniformBuffer, 1, both));
+        foreach (var b in p.Storage) binds.Add(new DescriptorSetLayoutBinding(b.Binding, DescriptorType.StorageBuffer, 1, both));
         var arr = binds.ToArray();
         fixed (DescriptorSetLayoutBinding* pb = arr) {
             var ci = new DescriptorSetLayoutCreateInfo { SType = StructureType.DescriptorSetLayoutCreateInfo, Flags = DescriptorSetLayoutCreateFlags.PushDescriptorBitKhr, BindingCount = (uint)arr.Length, PBindings = pb };
@@ -156,6 +203,7 @@ unsafe sealed partial class Executor {
         }
     }
     void DestroyProgram(GlProgram p) {
+        if (p.ComputePipe.Handle != 0) vk.DestroyPipeline(g.Device, p.ComputePipe, null);
         if (p.Vs.Handle != 0) vk.DestroyShaderModule(g.Device, p.Vs, null);
         if (p.Fs.Handle != 0) vk.DestroyShaderModule(g.Device, p.Fs, null);
         if (p.FsFlip.Handle != 0) vk.DestroyShaderModule(g.Device, p.FsFlip, null);
@@ -172,6 +220,9 @@ unsafe sealed partial class Executor {
             j.WriteEndArray();
             j.WriteStartArray("attribs");
             foreach (var a in p.Attribs) { j.WriteStartArray(); j.WriteStringValue(a.name); j.WriteNumberValue(a.type); j.WriteNumberValue(a.size); j.WriteNumberValue(a.loc); j.WriteEndArray(); }
+            j.WriteEndArray();
+            j.WriteStartArray("blocks");
+            foreach (var b in p.Blocks) { j.WriteStartArray(); j.WriteStringValue(b.Name); j.WriteNumberValue(b.Size); j.WriteEndArray(); }
             j.WriteEndArray();
             j.WriteStartObject("locs");
             foreach (var (k, v) in p.LocByName) j.WriteNumber(k, v);
@@ -244,25 +295,75 @@ unsafe sealed partial class Executor {
         EndRendering();
         if (needBarrier) FullBarrier();
         var fb = fbos[drawFb];
-        var c = Resolve(fb.Color); var d = Resolve(fb.Depth ?? fb.Stencil);
-        uint w = c.view.Handle != 0 ? c.w : d.w, h = c.view.Handle != 0 ? c.h : d.h;
-        if (c.view.Handle != 0 && d.view.Handle != 0) { w = Math.Min(c.w, d.w); h = Math.Min(c.h, d.h); }
-        var ca = new RenderingAttachmentInfo { SType = StructureType.RenderingAttachmentInfo, ImageView = c.view, ImageLayout = ImageLayout.General, LoadOp = AttachmentLoadOp.Load, StoreOp = AttachmentStoreOp.Store };
-        var da = new RenderingAttachmentInfo { SType = StructureType.RenderingAttachmentInfo, ImageView = d.view, ImageLayout = ImageLayout.General, LoadOp = AttachmentLoadOp.Load, StoreOp = AttachmentStoreOp.Store };
-        var ri = new RenderingInfo {
-            SType = StructureType.RenderingInfo, RenderArea = new Rect2D(new Offset2D(0, 0), new Extent2D(w, h)), LayerCount = 1,
-            ColorAttachmentCount = c.view.Handle != 0 ? 1u : 0u, PColorAttachments = &ca,
-            PDepthAttachment = d.view.Handle != 0 ? &da : null, PStencilAttachment = d.view.Handle != 0 && d.stencil ? &da : null
-        };
-        if (g.Timing) Mark(passLabel = $"pass fb{drawFb} {w}x{h} s{(c.view.Handle != 0 ? c.samples : d.samples)} {(c.view.Handle != 0 ? c.fmt : "-")}/{(d.view.Handle != 0 ? d.fmt : "-")}");
-        vk.CmdBeginRendering(g.Cmd, &ri);
+        var d = Resolve(fb.Depth ?? fb.Stencil);
+        // GL draws into the intersection of the attached images, drawn into (gl.drawBuffers) or not.
+        uint w = uint.MaxValue, h = uint.MaxValue, count = 0; int samples = 0, drawMask = 0; ulong formats = 0; Format first = Format.Undefined;
+        if (d.view.Handle != 0) { w = d.w; h = d.h; samples = d.samples; }
+        var ca = stackalloc RenderingAttachmentInfo[MaxColorAttachments];
+        for (int k = 0; k < MaxColorAttachments; k++) {
+            // A gap (NONE, or nothing attached) stays a null view: output k is discarded there.
+            ca[k] = new RenderingAttachmentInfo { SType = StructureType.RenderingAttachmentInfo, ImageLayout = ImageLayout.General, LoadOp = AttachmentLoadOp.Load, StoreOp = AttachmentStoreOp.Store };
+            var c = Resolve(fb.Colors[k]);
+            if (c.view.Handle == 0) continue;
+            w = Math.Min(w, c.w); h = Math.Min(h, c.h);
+            if (samples != 0 && samples != c.samples) throw new Exception("framebuffer attachments with different samples (GL: FRAMEBUFFER_INCOMPLETE_MULTISAMPLE)");
+            samples = c.samples;
+            if (((fb.DrawMask >> k) & 1) == 0) continue;
+            ca[k].ImageView = c.view; count = (uint)k + 1; drawMask |= 1 << k; formats |= (ulong)(byte)c.fmt << 8 * k;
+            if (first == Format.Undefined) first = c.fmt;
+        }
+        if (samples == 0) { samples = 1; w = h = 0; }
+        if (g.Timing) Mark(passLabel = $"pass fb{drawFb} {w}x{h} s{samples} {(drawMask != 0 ? first : "-")}{(count > 1 ? "x" + System.Numerics.BitOperations.PopCount((uint)drawMask) : "")}/{(d.view.Handle != 0 ? d.fmt : "-")}");
+        Passes++;
+        if (g.WholePasses) {
+            // Begun in ReplayPass, when it is known how the pass starts and ends.
+            var formatsOf = stackalloc Format[MaxColorAttachments];
+            for (int k = 0; k < MaxColorAttachments; k++) {
+                bool drawn = ((drawMask >> k) & 1) != 0;
+                passColors[k] = ca[k].ImageView; formatsOf[k] = drawn ? (Format)(byte)(formats >> 8 * k) : Format.Undefined;
+                if (drawn) Use(fb.Colors[k]);
+            }
+            passColorCount = count; passDepth = d.view; passStencil = d.stencil; passClears = 0; passEmpty = true; passColorTo = passDepthTo = default;
+            Use(fb.Depth ?? fb.Stencil);
+            g.OpenPass(count, formatsOf, d.view.Handle != 0 ? d.fmt : Format.Undefined, d.stencil, samples);
+        } else {
+            var da = new RenderingAttachmentInfo { SType = StructureType.RenderingAttachmentInfo, ImageView = d.view, ImageLayout = ImageLayout.General, LoadOp = AttachmentLoadOp.Load, StoreOp = AttachmentStoreOp.Store };
+            var ri = new RenderingInfo {
+                SType = StructureType.RenderingInfo, RenderArea = new Rect2D(new Offset2D(0, 0), new Extent2D(w, h)), LayerCount = 1,
+                ColorAttachmentCount = count, PColorAttachments = ca,
+                PDepthAttachment = d.view.Handle != 0 ? &da : null, PStencilAttachment = d.view.Handle != 0 && d.stencil ? &da : null
+            };
+            vk.CmdBeginRendering(g.Cmd, &ri);
+        }
         inRendering = true; renderFb = drawFb; renderExtent = new Extent2D(w, h);
         renderFlip = drawFb == 0 && DefaultColor.External;
-        renderColorFmt = c.view.Handle != 0 ? c.fmt : Format.Undefined;
+        renderDrawMask = drawMask; renderColorFmts = formats;
         renderDepthFmt = d.view.Handle != 0 ? d.fmt : Format.Undefined;
-        renderSamples = c.view.Handle != 0 ? c.samples : d.view.Handle != 0 ? d.samples : 1;
-        if (c.view.Handle != 0 && d.view.Handle != 0 && c.samples != d.samples) throw new Exception("framebuffer attachments with different samples (GL: FRAMEBUFFER_INCOMPLETE_MULTISAMPLE)");
+        renderSamples = samples;
         boundPipeline = default; ForgetCommandState();
+    }
+    // WholePasses: the open pass (its draws are in g.Cmd). Passes numbers the passes, from the first frame on.
+    public int Passes; readonly ImageView[] passColors = new ImageView[MaxColorAttachments]; uint passColorCount; int passColorToIndex; ImageView passDepth, passColorTo, passDepthTo; bool passStencil, passEmpty; ImageAspectFlags passClears;
+    ClearColorValue passClearColor; ClearDepthStencilValue passClearDepth;
+    void Use(Attachment a) { if (a != null) (a.Rb ? rbs[a.Id] : textures[a.Id]).DrawnPass = Passes; }
+    void ReplayPass() {
+        var pass = g.ClosePass();
+        if (needBarrier) FullBarrier(); // the copies that came while the pass was open
+        AttachmentLoadOp Load(ImageAspectFlags aspect) => (passClears & aspect) != 0 ? AttachmentLoadOp.Clear : AttachmentLoadOp.Load;
+        var ca = stackalloc RenderingAttachmentInfo[MaxColorAttachments];
+        for (int k = 0; k < passColorCount; k++) ca[k] = new RenderingAttachmentInfo { SType = StructureType.RenderingAttachmentInfo, ImageView = passColors[k], ImageLayout = ImageLayout.General, LoadOp = Load(ImageAspectFlags.ColorBit), StoreOp = AttachmentStoreOp.Store, ClearValue = new ClearValue(passClearColor) };
+        if (passColorTo.Handle != 0) { ref var c = ref ca[passColorToIndex]; c.ResolveMode = ResolveModeFlags.AverageBit; c.ResolveImageView = passColorTo; c.ResolveImageLayout = ImageLayout.General; }
+        var da = new RenderingAttachmentInfo { SType = StructureType.RenderingAttachmentInfo, ImageView = passDepth, ImageLayout = ImageLayout.General, LoadOp = Load(ImageAspectFlags.DepthBit), StoreOp = AttachmentStoreOp.Store, ClearValue = new ClearValue(depthStencil: passClearDepth) };
+        if (passDepthTo.Handle != 0) { da.ResolveMode = ResolveModeFlags.SampleZeroBit; da.ResolveImageView = passDepthTo; da.ResolveImageLayout = ImageLayout.General; }
+        var sa = da; sa.LoadOp = Load(ImageAspectFlags.StencilBit);
+        var ri = new RenderingInfo {
+            SType = StructureType.RenderingInfo, Flags = RenderingFlags.ContentsSecondaryCommandBuffersBit, RenderArea = new Rect2D(new Offset2D(0, 0), renderExtent), LayerCount = 1,
+            ColorAttachmentCount = passColorCount, PColorAttachments = ca,
+            PDepthAttachment = passDepth.Handle != 0 ? &da : null, PStencilAttachment = passDepth.Handle != 0 && passStencil ? &sa : null
+        };
+        vk.CmdBeginRendering(g.Cmd, &ri);
+        vk.CmdExecuteCommands(g.Cmd, 1, &pass);
+        vk.CmdEndRendering(g.Cmd);
     }
     // J21: the command buffer's state set by the last draw (viewport, scissor, depth bias, blend constants, vertex and index
     // buffers): a draw records only what changed. Forgotten at every render pass start (a frame's first draw included).
@@ -279,10 +380,11 @@ unsafe sealed partial class Executor {
     }
     void Clear(int bits) {
         EnsureRendering();
-        var atts = stackalloc ClearAttachment[2]; uint n = 0;
-        if ((bits & 0x4000) != 0 && renderColorFmt != Format.Undefined && colorMask != 0) {
+        var atts = stackalloc ClearAttachment[MaxColorAttachments + 1]; uint n = 0;
+        if ((bits & 0x4000) != 0 && renderDrawMask != 0 && colorMask != 0) {
             if (colorMask != 15) Unsupported.Add("clear with partial colorMask");
-            atts[n++] = new ClearAttachment(ImageAspectFlags.ColorBit, 0, new ClearValue(new ClearColorValue(clearColor[0], clearColor[1], clearColor[2], clearColor[3])));
+            for (int k = 0; k < MaxColorAttachments; k++)
+                if (((renderDrawMask >> k) & 1) != 0) atts[n++] = new ClearAttachment(ImageAspectFlags.ColorBit, (uint)k, new ClearValue(new ClearColorValue(clearColor[0], clearColor[1], clearColor[2], clearColor[3])));
         }
         var aspect = (ImageAspectFlags)0;
         if ((bits & 0x100) != 0 && depthMask && renderDepthFmt != Format.Undefined) aspect |= ImageAspectFlags.DepthBit;
@@ -291,9 +393,74 @@ unsafe sealed partial class Executor {
         if (n == 0) return;
         var rect = new ClearRect(ScissorRect(), 0, 1);
         if (rect.Rect.Extent.Width == 0 || rect.Rect.Extent.Height == 0) return;
-        if (g.Timing) Mark("clear " + (n == 2 ? "color+depth" : atts[0].AspectMask == ImageAspectFlags.ColorBit ? "color" : "depth") + " in " + passLabel);
+        if (g.WholePasses) {
+            if (passEmpty && rect.Rect.Offset.X == 0 && rect.Rect.Offset.Y == 0 && rect.Rect.Extent.Width == renderExtent.Width && rect.Rect.Extent.Height == renderExtent.Height) {
+                for (int k = 0; k < n; k++) {
+                    passClears |= atts[k].AspectMask;
+                    if (atts[k].AspectMask == ImageAspectFlags.ColorBit) { passClearColor = atts[k].ClearValue.Color; continue; }
+                    if ((atts[k].AspectMask & ImageAspectFlags.DepthBit) != 0) passClearDepth.Depth = atts[k].ClearValue.DepthStencil.Depth;
+                    if ((atts[k].AspectMask & ImageAspectFlags.StencilBit) != 0) passClearDepth.Stencil = atts[k].ClearValue.DepthStencil.Stencil;
+                }
+                return;
+            }
+            passEmpty = false;
+        }
+        if (g.Timing) Mark("clear " + (aspect != 0 && n > 1 ? "color+depth" : atts[0].AspectMask == ImageAspectFlags.ColorBit ? "color" : "depth") + " in " + passLabel);
         vk.CmdClearAttachments(g.Cmd, n, atts, 1, &rect);
         if (g.Timing) Mark(passLabel + " draws");
+        // MoltenVK does not restore all draw state after a clear inside a pass (seen as wrong shadow edges): the next draw starts a new pass.
+        if (g.WholePasses) EndRendering();
+    }
+    // gl.clearBufferfv/iv/uiv/fi: one attachment, or depth and stencil together. type: 0 float, 1 int, 2 uint words.
+    void ClearBuffer(int kind, int index, int type, ReadOnlySpan<int> v) {
+        EnsureRendering();
+        ClearAttachment att;
+        if (kind == 0x1800) {
+            if (((renderDrawMask >> index) & 1) == 0 || colorMask == 0) return;
+            if (colorMask != 15) Unsupported.Add("clearBuffer with partial colorMask");
+            var c = new ClearColorValue(); for (int k = 0; k < 4; k++) (&c.Int32_0)[k] = v[k];
+            att = new ClearAttachment(ImageAspectFlags.ColorBit, (uint)index, new ClearValue(c));
+        } else {
+            var aspect = (ImageAspectFlags)0;
+            if (kind != 0x1802 && depthMask && renderDepthFmt != Format.Undefined) aspect |= ImageAspectFlags.DepthBit;
+            if (kind != 0x1801 && HasStencil(renderDepthFmt)) aspect |= ImageAspectFlags.StencilBit;
+            if (aspect == 0) return;
+            att = new ClearAttachment(aspect, 0, new ClearValue(depthStencil: new ClearDepthStencilValue(kind == 0x1802 ? 0 : BitConverter.Int32BitsToSingle(v[0]), (uint)(kind == 0x1802 ? v[0] : v[1]))));
+        }
+        var rect = new ClearRect(ScissorRect(), 0, 1);
+        if (rect.Rect.Extent.Width == 0 || rect.Rect.Extent.Height == 0) return;
+        passEmpty = false;
+        vk.CmdClearAttachments(g.Cmd, 1, &att, 1, &rect);
+        if (g.WholePasses) EndRendering(); // as in Clear
+    }
+    // ENGINE_compute. Every dispatch waits for what was recorded before it and is waited for by what follows (the backend's full
+    // barriers), so a page needs no memoryBarrier of its own.
+    public int Dispatches;
+    void Dispatch(uint x, uint y, uint z) {
+        var p = program;
+        if (p == null || !p.Ok || !p.IsCompute) throw new Exception("dispatchCompute without a linked compute program");
+        if (x == 0 || y == 0 || z == 0) return;
+        EndRendering();
+        if (needBarrier) FullBarrier();
+        if (g.Timing) Mark($"dispatch p{p.Id} {x}x{y}x{z}");
+        g.Uniforms.Reserve(UniformNeed(p));
+        if (p.Epoch != g.Generation) { p.VsDirty = true; p.Epoch = g.Generation; }
+        if (p.ComputePipe.Handle == 0) {
+            var ci = new ComputePipelineCreateInfo { SType = StructureType.ComputePipelineCreateInfo, Layout = p.Layout,
+                Stage = new PipelineShaderStageCreateInfo { SType = StructureType.PipelineShaderStageCreateInfo, Stage = ShaderStageFlags.ComputeBit, Module = p.Vs, PName = (byte*)Main } };
+            p.ComputePipe = g.CreateComputePipeline(&ci); PipelinesCreated++;
+        }
+        vk.CmdBindPipeline(g.Cmd, PipelineBindPoint.Compute, p.ComputePipe);
+        if (!BindResources(p, PipelineBindPoint.Compute)) return;
+        vk.CmdDispatch(g.Cmd, x, y, z);
+        needBarrier = true; Dispatches++;
+        if (g.WholePasses) FullBarrier(); // BeforeWrite only knows uploads
+    }
+    ulong UniformNeed(GlProgram p) {
+        ulong align = Math.Max(16, g.Props.Limits.MinUniformBufferOffsetAlignment);
+        ulong need = 16UL * 16 + (ulong)(p.VsData?.Length ?? 0) + (ulong)(p.FsData?.Length ?? 0) + 4 * align;
+        foreach (var b in p.Blocks) if (buffers.GetValueOrDefault(uniformPoints[b.Point].id)?.Shadow is { } bytes) need += (ulong)bytes.Length + align;
+        return need;
     }
     static Format AttrFormat(int type, int size, bool norm, bool integer) {
         int s = size - 1;
@@ -354,7 +521,7 @@ unsafe sealed partial class Executor {
         int funcs = 0;
         int dr = (depthTest ? 1 : 0) | (depthMask ? 2 : 0) | (depthFunc & 7) << 2 | (cull ? (cullMode == 0x404 ? 1 : cullMode == 0x405 ? 2 : 3) : 0) << 5
                  | (FrontFaceCw ? 0 : 1) << 7 | colorMask << 8 | (polyOffset ? 1 : 0) << 12 | (alphaToCoverage && renderSamples > 1 ? 1 : 0) << 13;
-        var key = new PipeKey(p.Id, layout, blendBits, funcs, dr, (int)renderColorFmt, (int)renderDepthFmt, mode, renderSamples, renderFlip && p.FsFlip.Handle != 0 ? (int)renderExtent.Height : 0);
+        var key = new PipeKey(p.Id, layout, blendBits, funcs, dr, renderColorFmts, (int)renderDepthFmt, mode, renderSamples, renderFlip && p.FsFlip.Handle != 0 ? (int)renderExtent.Height : 0);
         if (pipelines.TryGetValue(key, out var pipe)) return pipe;
         var (bs, at) = layouts[layout];
         var stages = stackalloc PipelineShaderStageCreateInfo[2];
@@ -378,17 +545,20 @@ unsafe sealed partial class Executor {
             // GL: alpha to coverage only acts on a multisampled framebuffer (with one sample it has no effect).
             var msaa = new PipelineMultisampleStateCreateInfo { SType = StructureType.PipelineMultisampleStateCreateInfo, RasterizationSamples = (SampleCountFlags)renderSamples, AlphaToCoverageEnable = alphaToCoverage && renderSamples > 1 };
             var ds = new PipelineDepthStencilStateCreateInfo { SType = StructureType.PipelineDepthStencilStateCreateInfo, DepthTestEnable = depthTest, DepthWriteEnable = depthTest && depthMask, DepthCompareOp = (CompareOp)(depthFunc - 0x200) };
-            var cba = new PipelineColorBlendAttachmentState {
+            // GL has one blend state and one colour mask for all draw buffers.
+            var blendState = new PipelineColorBlendAttachmentState {
                 BlendEnable = blend, SrcColorBlendFactor = blend ? Factor(srcRgb) : BlendFactor.One, DstColorBlendFactor = blend ? Factor(dstRgb) : BlendFactor.Zero, ColorBlendOp = Eq(eqRgb),
                 SrcAlphaBlendFactor = blend ? Factor(srcA) : BlendFactor.One, DstAlphaBlendFactor = blend ? Factor(dstA) : BlendFactor.Zero, AlphaBlendOp = Eq(eqA),
                 ColorWriteMask = (ColorComponentFlags)colorMask
             };
-            var cb = new PipelineColorBlendStateCreateInfo { SType = StructureType.PipelineColorBlendStateCreateInfo, AttachmentCount = renderColorFmt != Format.Undefined ? 1u : 0u, PAttachments = &cba };
+            uint colors = 32u - (uint)System.Numerics.BitOperations.LeadingZeroCount((uint)renderDrawMask);
+            var cba = stackalloc PipelineColorBlendAttachmentState[MaxColorAttachments]; var cf = stackalloc Format[MaxColorAttachments];
+            for (int k = 0; k < colors; k++) { cba[k] = blendState; cf[k] = (Format)(byte)(renderColorFmts >> 8 * k); }
+            var cb = new PipelineColorBlendStateCreateInfo { SType = StructureType.PipelineColorBlendStateCreateInfo, AttachmentCount = colors, PAttachments = cba };
             var dyn = stackalloc DynamicState[] { DynamicState.Viewport, DynamicState.Scissor, DynamicState.DepthBias, DynamicState.BlendConstants };
             var dy = new PipelineDynamicStateCreateInfo { SType = StructureType.PipelineDynamicStateCreateInfo, DynamicStateCount = 4, PDynamicStates = dyn };
-            var cf = renderColorFmt;
             var rinfo = new PipelineRenderingCreateInfo {
-                SType = StructureType.PipelineRenderingCreateInfo, ColorAttachmentCount = cf != Format.Undefined ? 1u : 0u, PColorAttachmentFormats = &cf,
+                SType = StructureType.PipelineRenderingCreateInfo, ColorAttachmentCount = colors, PColorAttachmentFormats = cf,
                 DepthAttachmentFormat = renderDepthFmt, StencilAttachmentFormat = HasStencil(renderDepthFmt) ? renderDepthFmt : Format.Undefined
             };
             var ci = new GraphicsPipelineCreateInfo {
@@ -402,15 +572,17 @@ unsafe sealed partial class Executor {
     }
     void Draw(int mode, int first, int count, int type, bool indexed, int instances) {
         var p = program;
-        if (p == null || !p.Ok || count == 0 || instances == 0) return;
+        if (p == null || !p.Ok || p.IsCompute || count == 0 || instances == 0) return;
         EnsureRendering();
+        // WebGL2: every draw buffer that is written needs an output of its type in the fragment shader; the draw is an error otherwise.
+        if (colorMask != 0 && (renderDrawMask & (~p.FsOutputs | p.FsNotFloat)) != 0) { RejectOutputs(p); return; }
         if (g.DrawTiming) Mark($"draw n{count}x{instances} m{mode}");
+        passEmpty = false;
         int layout = VertexLayout(p);
         if (Breakdown != null) Lap(1);
         // One uniform buffer for this draw: reserve everything first (the ring may switch buffers only here).
         if (p.Epoch != g.Generation) { p.VsDirty = p.FsDirty = true; }
-        ulong need = 16UL * 16 + (ulong)(p.VsData?.Length ?? 0) + (ulong)(p.FsData?.Length ?? 0) + 4 * (ulong)Math.Max(16, g.Props.Limits.MinUniformBufferOffsetAlignment);
-        if (g.Uniforms.Reserve(need)) p.VsDirty = p.FsDirty = true;
+        if (g.Uniforms.Reserve(UniformNeed(p))) p.VsDirty = p.FsDirty = true;
         if (p.Epoch != g.Generation) { p.VsDirty = p.FsDirty = true; p.Epoch = g.Generation; }
         var pipe = GetPipeline(p, layout, mode);
         var cmd = g.Cmd;
@@ -441,7 +613,7 @@ unsafe sealed partial class Executor {
             if (a.Enabled) {
                 var b = buffers.GetValueOrDefault(a.Buffer);
                 if (b == null || b.Buf.Handle == 0) { Unsupported.Add("draw with missing vertex buffer"); return; }
-                bufs[k] = b.Buf; offs[k] = (ulong)a.Offset;
+                b.DrawnPass = Passes; bufs[k] = b.Buf; offs[k] = (ulong)a.Offset;
             } else {
                 ulong o = UniformAlloc(16);
                 fixed (float* gv = &generic[loc * 4]) System.Buffer.MemoryCopy(gv, g.Uniforms.Ptr + o, 16, 16);
@@ -456,15 +628,45 @@ unsafe sealed partial class Executor {
             cmdVb[binding] = bufs[k].Handle; cmdVbOff[binding] = offs[k];
         }
         if (Breakdown != null) Lap(4);
-        // uniforms
+        if (!BindResources(p, PipelineBindPoint.Graphics)) return;
+        if (Breakdown != null) Lap(5);
+        if (indexed) {
+            var ib = buffers.GetValueOrDefault(vao.Element);
+            if (ib == null || ib.Buf.Handle == 0) { Unsupported.Add("drawElements without index buffer"); return; }
+            ib.DrawnPass = Passes;
+            if (type == 0x1401) { Unsupported.Add("UNSIGNED_BYTE indices"); return; }
+            var it = type == 0x1405 ? IndexType.Uint32 : IndexType.Uint16;
+            if (cmdIb != ib.Buf.Handle || cmdIbOff != (ulong)first || cmdIbType != it) { vk.CmdBindIndexBuffer(cmd, ib.Buf, (ulong)first, it); cmdIb = ib.Buf.Handle; cmdIbOff = (ulong)first; cmdIbType = it; }
+            vk.CmdDrawIndexed(cmd, (uint)count, (uint)instances, 0, 0, 0);
+        } else vk.CmdDraw(cmd, (uint)count, (uint)instances, (uint)first, 0);
+        Draws++;
+    }
+    // The uniform copies (reserved by the caller) and the push descriptors of a draw or a dispatch. False: named and not run.
+    bool BindResources(GlProgram p, PipelineBindPoint bindPoint) {
         if (p.VsData != null && p.VsDirty) { p.VsOff = UniformAlloc((ulong)p.VsData.Length); p.VsData.CopyTo(new Span<byte>(g.Uniforms.Ptr + p.VsOff, p.VsData.Length)); p.VsDirty = false; }
         if (p.FsData != null && p.FsDirty) { p.FsOff = UniformAlloc((ulong)p.FsData.Length); p.FsData.CopyTo(new Span<byte>(g.Uniforms.Ptr + p.FsOff, p.FsData.Length)); p.FsDirty = false; }
-        int nw = 2 + p.Samplers.Count, nimg = 0;
+        int nw = 2 + p.Samplers.Count + p.Blocks.Count + p.Storage.Count, nimg = 0;
         foreach (var s in p.Samplers) nimg += s.Count;
-        var writes = stackalloc WriteDescriptorSet[nw]; var bi = stackalloc DescriptorBufferInfo[2]; var ii = stackalloc DescriptorImageInfo[Math.Max(nimg, 1)];
+        var writes = stackalloc WriteDescriptorSet[nw]; var bi = stackalloc DescriptorBufferInfo[2 + p.Blocks.Count + p.Storage.Count]; var ii = stackalloc DescriptorImageInfo[Math.Max(nimg, 1)];
         uint wc = 0;
         if (p.VsData != null) { bi[0] = new DescriptorBufferInfo(g.Uniforms.Buffer, p.VsOff, (ulong)p.VsData.Length); writes[wc++] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstBinding = 0, DescriptorCount = 1, DescriptorType = DescriptorType.UniformBuffer, PBufferInfo = &bi[0] }; }
         if (p.FsData != null) { bi[1] = new DescriptorBufferInfo(g.Uniforms.Buffer, p.FsOff, (ulong)p.FsData.Length); writes[wc++] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstBinding = 1, DescriptorCount = 1, DescriptorType = DescriptorType.UniformBuffer, PBufferInfo = &bi[1] }; }
+        int bc = 2;
+        foreach (var k in p.Blocks) {
+            var pt = uniformPoints[k.Point]; var b = buffers.GetValueOrDefault(pt.id);
+            if (b == null || Math.Min(b.Size, pt.size == ulong.MaxValue ? b.Size : pt.offset + pt.size) < pt.offset + (ulong)k.Size) { RejectBlock(p, k, "uniform"); return false; }
+            if (b.Shadow != null) {
+                if (b.ShadowDirty || b.ShadowGen != g.Generation) { b.ShadowOff = UniformAlloc((ulong)b.Shadow.Length); b.Shadow.CopyTo(new Span<byte>(g.Uniforms.Ptr + b.ShadowOff, b.Shadow.Length)); b.ShadowDirty = false; b.ShadowGen = g.Generation; }
+                bi[bc] = new DescriptorBufferInfo(g.Uniforms.Buffer, b.ShadowOff + pt.offset, (ulong)k.Size);
+            } else { b.DrawnPass = Passes; bi[bc] = new DescriptorBufferInfo(b.Buf, pt.offset, (ulong)k.Size); }
+            writes[wc++] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstBinding = k.Binding, DescriptorCount = 1, DescriptorType = DescriptorType.UniformBuffer, PBufferInfo = &bi[bc++] };
+        }
+        foreach (var k in p.Storage) {
+            var pt = storagePoints[k.Point]; var b = buffers.GetValueOrDefault(pt.id);
+            if (b == null || b.Buf.Handle == 0) { RejectBlock(p, k, "storage"); return false; }
+            b.DrawnPass = Passes; bi[bc] = new DescriptorBufferInfo(b.Buf, pt.offset, pt.size == ulong.MaxValue ? Vk.WholeSize : pt.size);
+            writes[wc++] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstBinding = k.Binding, DescriptorCount = 1, DescriptorType = DescriptorType.StorageBuffer, PBufferInfo = &bi[bc++] };
+        }
         int ic = 0;
         foreach (var s in p.Samplers) {
             int start = ic;
@@ -474,21 +676,24 @@ unsafe sealed partial class Executor {
                 int tid = unit >= 0 && unit < 32 ? units[unit, slot] : 0;
                 var t = tid != 0 ? textures[tid] : null;
                 if (t == null || t.Img.Handle == 0) t = Dummy(s.Dim, s.Shadow);
+                t.DrawnPass = Passes;
                 ii[ic++] = new DescriptorImageInfo(SamplerFor(t), t.View, ImageLayout.General);
             }
             writes[wc++] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstBinding = s.Binding, DescriptorCount = (uint)s.Count, DescriptorType = DescriptorType.CombinedImageSampler, PImageInfo = &ii[start] };
         }
-        if (wc > 0) g.PushDescriptors(p.Layout, wc, writes);
-        if (Breakdown != null) Lap(5);
-        if (indexed) {
-            var ib = buffers.GetValueOrDefault(vao.Element);
-            if (ib == null || ib.Buf.Handle == 0) { Unsupported.Add("drawElements without index buffer"); return; }
-            if (type == 0x1401) { Unsupported.Add("UNSIGNED_BYTE indices"); return; }
-            var it = type == 0x1405 ? IndexType.Uint32 : IndexType.Uint16;
-            if (cmdIb != ib.Buf.Handle || cmdIbOff != (ulong)first || cmdIbType != it) { vk.CmdBindIndexBuffer(cmd, ib.Buf, (ulong)first, it); cmdIb = ib.Buf.Handle; cmdIbOff = (ulong)first; cmdIbType = it; }
-            vk.CmdDrawIndexed(cmd, (uint)count, (uint)instances, 0, 0, 0);
-        } else vk.CmdDraw(cmd, (uint)count, (uint)instances, (uint)first, 0);
-        Draws++;
+        if (wc > 0) g.PushDescriptors(p.Layout, wc, writes, bindPoint);
+        return true;
+    }
+    void RejectBlock(GlProgram p, BlockBinding k, string kind) {
+        string note = $"WEBGL2_BLOCK_WITHOUT_BUFFER: program {p.Id} does not run: {kind} block {k.Name} reads binding point {k.Point}, which has no buffer of its size (WebGL2: INVALID_OPERATION)";
+        if (Unsupported.Add(note)) Console.Error.WriteLine(note);
+    }
+    void RejectOutputs(GlProgram p) {
+        int missing = renderDrawMask & ~p.FsOutputs;
+        string note = missing != 0
+            ? $"WEBGL2_DRAW_BUFFER_WITHOUT_OUTPUT: program {p.Id} is not drawn: its fragment shader writes no output at location {System.Numerics.BitOperations.TrailingZeroCount(missing)}, which gl.drawBuffers enables (WebGL2: INVALID_OPERATION, active draw buffers with missing fragment shader outputs)"
+            : $"WEBGL2_DRAW_BUFFER_OUTPUT_TYPE: program {p.Id} is not drawn: its fragment output at location {System.Numerics.BitOperations.TrailingZeroCount(renderDrawMask & p.FsNotFloat)} is an integer and the attachment is not (WebGL2: INVALID_OPERATION)";
+        if (Unsupported.Add(note)) Console.Error.WriteLine(note);
     }
     // Bitwise: the same values (a NaN too) are not recorded again.
     static bool SameViewport(in Viewport a, in Viewport b) =>
@@ -508,8 +713,15 @@ unsafe sealed partial class Executor {
         var src = fbos[readFb]; var dst = fbos[drawFb];
         bool color = (mask & 0x4000) != 0, depth = (mask & 0x100) != 0;
         if ((mask & 0x400) != 0) throw new Exception("blitFramebuffer(STENCIL_BUFFER_BIT) is not in the Engine.WebGL2 surface");
-        var sc = color ? Resolve(src.Color) : default; var sd = depth ? Resolve(src.Depth ?? src.Stencil) : default;
-        var dc = color ? Resolve(dst.Color) : default; var dd = depth ? Resolve(dst.Depth ?? dst.Stencil) : default;
+        // GL ignores the colour bit when the read buffer or every draw buffer is NONE.
+        if (src.ReadIndex < 0 || dst.DrawMask == 0) color = false;
+        if (!color && !depth) return;
+        // GL writes every enabled draw buffer that has an image; three.js resolves MRT one attachment at a time.
+        int targets = 0;
+        if (color) for (int k = 0; k < MaxColorAttachments; k++) if (((dst.DrawMask >> k) & 1) != 0 && dst.Colors[k] != null) targets |= 1 << k;
+        if (System.Numerics.BitOperations.PopCount((uint)targets) > 1) throw new Exception("blitFramebuffer into more than one draw buffer is not in the Engine.WebGL2 surface (attach and resolve one at a time)");
+        var sc = color ? Resolve(src.Colors[src.ReadIndex]) : default; var sd = depth ? Resolve(src.Depth ?? src.Stencil) : default;
+        var dc = targets != 0 ? Resolve(dst.Colors[System.Numerics.BitOperations.TrailingZeroCount(targets)]) : default; var dd = depth ? Resolve(dst.Depth ?? dst.Stencil) : default;
         int samples = color ? sc.samples : sd.samples;
         if (samples <= 1) throw new Exception("blitFramebuffer between single-sample framebuffers is not in the Engine.WebGL2 surface (only the multisample resolve)");
         uint w = color ? sc.w : sd.w, h = color ? sc.h : sd.h;
@@ -518,6 +730,13 @@ unsafe sealed partial class Executor {
         if (drawFb == 0 && DefaultColor.External) throw new Exception("blitFramebuffer into the drawn-directly canvas is not in the Engine.WebGL2 surface");
         if (color && (dc.view.Handle == 0 || dc.fmt != sc.fmt || dc.w != w || dc.h != h || dc.samples != 1)) throw new Exception($"blitFramebuffer resolve: color {sc.fmt} {w}x{h} -> {dc.fmt} {dc.w}x{dc.h} (GL: INVALID_OPERATION)");
         if (depth && (dd.view.Handle == 0 || dd.fmt != sd.fmt || dd.w != w || dd.h != h || dd.samples != 1)) throw new Exception($"blitFramebuffer resolve: depth {sd.fmt} -> {dd.fmt} (GL: INVALID_OPERATION)");
+        if (g.WholePasses && inRendering && renderFb == readFb && w == renderExtent.Width && h == renderExtent.Height
+            && (!color || sc.view.Handle == passColors[src.ReadIndex].Handle && !UsedByPass(dst.Colors[System.Numerics.BitOperations.TrailingZeroCount(targets)])) && (!depth || sd.view.Handle == passDepth.Handle && !UsedByPass(dst.Depth ?? dst.Stencil))) {
+            passColorTo = dc.view; passColorToIndex = color ? src.ReadIndex : 0; passDepthTo = dd.view;
+            EndRendering();
+            Resolves++;
+            return;
+        }
         EndRendering();
         if (needBarrier) FullBarrier();
         if (g.Timing) Mark($"resolve {w}x{h} {(color ? sc.fmt.ToString() : "")}{(depth ? " depth " + sd.fmt : "")}");
@@ -537,19 +756,16 @@ unsafe sealed partial class Executor {
         Resolves++;
     }
     public int Resolves;
+    bool UsedByPass(Attachment a) => (a.Rb ? rbs[a.Id] : textures[a.Id]).DrawnPass == Passes;
     void ReadPixels(int x, int y, int w, int h) {
         var fb = fbos[readFb];
-        var a = fb.Color ?? throw new Exception("readPixels without color attachment");
+        var a = (fb.ReadIndex < 0 ? null : fb.Colors[fb.ReadIndex]) ?? throw new Exception("readPixels without color attachment (gl.readBuffer NONE or an index with nothing attached)");
         var t = a.Rb ? rbs[a.Id] : textures[a.Id];
         if (t.Samples > 1) throw new Exception("readPixels from a multisampled framebuffer (GL: INVALID_OPERATION)");
         if (t.Fmt != Format.R8G8B8A8Unorm && t.Fmt != Format.R8G8B8A8Srgb) throw new Exception("readPixels from " + t.Fmt);
         BeforeTransfer(); Mark("readPixels");
         ulong n = (ulong)(w * h * 4);
-        // Sized to the request (reused while readPixels keeps its size), so a larger canvas's buffer does not stay behind.
-        if (readbackSize != n) {
-            if (readback.Handle != 0) { var (ob, om) = (readback, readbackMem); g.Later(() => g.DestroyBuffer(ob, om)); }
-            (readback, readbackMem, var ptr) = g.CreateBuffer(n, BufferUsageFlags.TransferDstBit, true); readbackPtr = (byte*)ptr; readbackSize = n;
-        }
+        SizeReadback(n);
         if (t.External) {
             // The engine output is top row first: return GL rows (bottom first) by copying each row to its GL position.
             var rows = new BufferImageCopy[h];
@@ -560,9 +776,28 @@ unsafe sealed partial class Executor {
             var region = new BufferImageCopy { BufferOffset = 0, ImageSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, (uint)a.Level, (uint)a.Layer, 1), ImageOffset = new Offset3D(x, y, 0), ImageExtent = new Extent3D((uint)w, (uint)h, 1) };
             vk.CmdCopyImageToBuffer(g.Cmd, t.Img, ImageLayout.General, readback, 1, &region);
         }
+        // GL order: first row returned is the bottom row == image row 0 here (no flip anywhere).
+        PublishReadback(n);
+    }
+    // Sized to the request (reused while it keeps its size), so a larger canvas's buffer does not stay behind.
+    void SizeReadback(ulong n) {
+        if (readbackSize == n) return;
+        if (readback.Handle != 0) { var (ob, om) = (readback, readbackMem); g.Later(() => g.DestroyBuffer(ob, om)); }
+        (readback, readbackMem, var ptr) = g.CreateBuffer(n, BufferUsageFlags.TransferDstBit, true); readbackPtr = (byte*)ptr; readbackSize = n;
+    }
+    void PublishReadback(ulong n) {
         var hb = new MemoryBarrier { SType = StructureType.MemoryBarrier, SrcAccessMask = AccessFlags.TransferWriteBit, DstAccessMask = AccessFlags.HostReadBit };
         vk.CmdPipelineBarrier(g.Cmd, PipelineStageFlags.TransferBit, PipelineStageFlags.HostBit, 0, 1, &hb, 0, null, 0, null);
-        // GL order: first row returned is the bottom row == image row 0 here (no flip anywhere).
         ReadbackPtr = readbackPtr; ReadbackBytes = (int)n;
+    }
+    void ReadBufferData(GlBuffer b, int src, int size) {
+        Materialize(b);
+        if ((ulong)(src + size) > b.Size) throw new Exception("getBufferSubData out of range");
+        BeforeTransfer(); Mark("readBuffer");
+        SizeReadback((ulong)size);
+        var region = new BufferCopy((ulong)src, 0, (ulong)size);
+        vk.CmdCopyBuffer(g.Cmd, b.Buf, readback, 1, &region);
+        if (g.WholePasses) FullBarrier();
+        PublishReadback((ulong)size);
     }
 }

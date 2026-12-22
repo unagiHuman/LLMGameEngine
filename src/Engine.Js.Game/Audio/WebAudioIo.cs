@@ -13,6 +13,7 @@ internal sealed unsafe partial class WasapiOutput : IDisposable
     private readonly Thread thread;
     private volatile bool stop;
     private volatile bool suspended;
+    private static readonly bool Apple = OperatingSystem.IsMacOS() || OperatingSystem.IsIOS();
     private readonly ManualResetEventSlim ready = new();
     private readonly float[] left = new float[WebAudioGraph.Quantum], right = new float[WebAudioGraph.Quantum];
     private int staged, stagedAt;
@@ -40,7 +41,7 @@ internal sealed unsafe partial class WasapiOutput : IDisposable
     /// <summary>Opens the default device to learn its mix rate (the context's sampleRate); the graph is made for it.</summary>
     public static (double Rate, string Device) Probe()
     {
-        if (OperatingSystem.IsMacOS()) return ProbeMac();
+        if (Apple) return ProbeMac();
         int hr = CoInitializeEx(0, 0);
         nint enumerator = 0, device = 0, client = 0;
         try
@@ -96,7 +97,7 @@ internal sealed unsafe partial class WasapiOutput : IDisposable
 
     private void RunDevice()
     {
-        if (OperatingSystem.IsMacOS()) { RunMac(); return; }
+        if (Apple) { RunMac(); return; }
         int init = CoInitializeEx(0, 0);
         nint enumerator = 0, device = 0, client = 0, render = 0, evt = 0;
         try
@@ -339,7 +340,7 @@ internal static unsafe partial class AudioDecode
     private static int mfStarted;
     private static (float[][], double) MediaFoundation(byte[] bytes, string mime)
     {
-        if (OperatingSystem.IsMacOS()) return AudioToolbox(bytes, mime);
+        if (OperatingSystem.IsMacOS() || OperatingSystem.IsIOS()) return AudioToolbox(bytes, mime);
         int init = WasapiOutput.CoInitializeEx(0, 0);
         nint stream = 0, bs = 0, attrs = 0, reader = 0, type = 0, current = 0;
         try

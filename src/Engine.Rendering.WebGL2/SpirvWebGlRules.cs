@@ -9,7 +9,9 @@ namespace Engine.Rendering.WebGL2;
 //  2. Float arithmetic is not fused or regrouped. The driver otherwise contracts a*b+c into an FMA and refolds constants, so
 //     the same expression gives a different last bit in different places; float hashes (fract(p * 233.34) ...) turn that bit
 //     into a different value, e.g. a value noise whose two cells disagree on their shared corner, a visible seam. Every
-//     float arithmetic result gets the NoContraction decoration (what GLSL's `precise` does).
+//     float arithmetic result gets the NoContraction decoration (what GLSL's `precise` does). Left out where the backend
+//     asks for it (WebGl2BackendOptions.UnfusedArithmetic): on Metal every marked operation becomes a call of a function
+//     that may not be optimized, which made a fish game's long shaders about eight times slower.
 static class SpirvWebGlRules {
     const int OpDecorate = 71, OpTypePointer = 32, OpConstantNull = 46, OpVariable = 59, OpFunction = 54;
     const int StorageFunction = 7, StoragePrivate = 6, DecorationNoContraction = 42;
@@ -19,7 +21,7 @@ static class SpirvWebGlRules {
 
     public readonly record struct Counts(int ZeroInitialized, int NoContraction);
 
-    public static uint[] Apply(uint[] w, out Counts counts) {
+    public static uint[] Apply(uint[] w, bool unfused, out Counts counts) {
         if (w.Length < 5 || w[0] != 0x07230203) throw new ShaderError("SPIR-V rules: not SPIR-V");
         uint bound = w[3];
         var typeOp = new Dictionary<uint, int>();          // result id -> opcode, for the types (to skip opaque ones)
@@ -55,7 +57,7 @@ static class SpirvWebGlRules {
             i += n;
         }
         if (firstType < 0) firstType = w.Length;
-        arith.RemoveAll(marked.Contains);
+        if (unfused) arith.RemoveAll(marked.Contains); else arith.Clear();
 
         bool Opaque(uint t) {
             if (!typeOp.TryGetValue(t, out var op)) return true;

@@ -1,8 +1,9 @@
 # J15: one measurement pair, engine then Chrome (alternating), each under the GPU lock, with a power line before each.
 #   bash run.sh <outDir> <scene> <n> [extra query, e.g. &count=1] [capped]
-. C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/js-j9b/scripts/env.sh
-M=C:/Users/tiger/UnityProj/games/j15-plain/measure
-export J15_HTML=$(ls -d C:/Users/tiger/UnityProj/games/.build/J15Plain/CoreCLR-*[0-9a-f] | tail -1)/src/index.html
+H=$(cygpath -m "$HOME")
+. $H/UnityProj/LLMGameEngine/artifacts/js-j9b/scripts/env.sh
+M=$H/UnityProj/games/j15-plain/measure
+export J15_HTML=$(ls -d $H/UnityProj/games/.build/J15Plain/CoreCLR-*[0-9a-f] | tail -1)/src/index.html
 out=$1; scene=$2; n=$3; extra=$4; capped=$5; mkdir -p $out
 q="?stats=1&scene=$scene&n=$n$extra"; tag=$scene-$n$(case "$extra" in *count=1*) echo -count;; esac)$( [ -n "$capped" ] && echo -fifo )
 pwsh -NoProfile -File $M/power.ps1 -Out $out/power.txt -Label "engine $tag"

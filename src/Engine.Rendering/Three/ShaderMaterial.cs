@@ -79,8 +79,12 @@ public static partial class THREE
         public string fragmentShader { get; private set; }
 #endif
         public string? glslVersion { get; }
-        public bool depthWrite { get; }
-        public bool depthTest { get; }
+        /// <summary>depthWrite and depthTest can change until the end of ThreeScene.Create(), when Cook builds the pipeline.</summary>
+        public bool depthWrite { get => writesDepth; set => writesDepth = BeforeCook(writesDepth, value, "depthWrite"); }
+        public bool depthTest { get => testsDepth; set => testsDepth = BeforeCook(testsDepth, value, "depthTest"); }
+        private bool writesDepth, testsDepth;
+        private bool BeforeCook(bool current, bool value, string name) => value == current || !definesCooked ? value
+            : throw ThreeContract.Unsupported($"ShaderMaterial.{name} changed after Create()", "Set it before the end of Create(), or create one material per state and switch mesh.material.");
         public bool forceSinglePass { get; }
         public bool fog { get; set; }
         public bool toneMapped { get; }
@@ -100,8 +104,8 @@ public static partial class THREE
         /// <summary>Copies owner material values into uniforms before they are read (LineBasicMaterial).</summary>
         internal Action? BeforeRead { get; init; }
 
-        private readonly Side cookedSide;
-        private readonly bool cookedTransparent;
+        private Side cookedSide;
+        private bool cookedTransparent;
         private readonly string sourceFile;
         private readonly int sourceLine;
         private string definePrefix;
@@ -180,11 +184,11 @@ public static partial class THREE
             var matrices = uniforms.Where(pair => pair.Value?.rawValue is Matrix3 or Matrix4)
                 .Select(pair => (pair.Key, Enumerable.Range(0, pair.Value.rawValue is Matrix3 ? 3 : 4)
                     .Select(i => MatrixColumn(pair.Key, i)).ToArray())).ToArray();
-            var arrays = uniforms.Where(pair => pair.Value?.rawValue is Array)
-                .Select(pair => UniformArray.Capture(pair.Key, (Array)pair.Value.rawValue!)).ToArray();
+            var arrays = uniforms.Where(pair => pair.Value?.rawValue is System.Collections.IList)
+                .Select(pair => UniformArray.Capture(pair.Key, (System.Collections.IList)pair.Value.rawValue!)).ToArray();
             // A null value that no sampler declaration claims is ignored, as WebGL ignores an inactive uniform.
             var values = uniforms.Where(pair => !Samplers.ContainsKey(pair.Key) && pair.Value is not { rawValue: null } &&
-                    pair.Value?.rawValue is not (Texture or Matrix3 or Matrix4 or Array))
+                    pair.Value?.rawValue is not (Texture or Matrix3 or Matrix4 or System.Collections.IList))
                 .Select(pair => (pair.Key, UniformBinding(pair.Key), ReadUniform(pair.Key, pair.Value).Type)).ToArray();
             return (matrices, arrays, values, LayoutSource());
         }
@@ -198,6 +202,7 @@ public static partial class THREE
                     null => "null",
                     Texture => "texture",
                     Array array => array.GetType().Name + "[" + array.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + "]",
+                    System.Collections.IList list => list.GetType().ToString() + "[" + list.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) + "]",
                     var value => value.GetType().Name
                 }).Append(';');
             return text.ToString();
@@ -277,6 +282,7 @@ public static partial class THREE
         internal void RefreshCookDefinesAndDefaults(Action<DataTexture> register)
         {
             RefreshCookLayout();
+            if (!definesCooked) (cookedSide, cookedTransparent) = (side, transparent);
             definesCooked = true;
             checkedDefineRevision = Revision;
             var (source, lines) = FormatDefines(defines);
@@ -429,8 +435,9 @@ public static partial class THREE
                 checkedDefineRevision = Revision;
             }
             if (fog) throw UnsupportedProperty("ShaderMaterial.fog", "Apply fog in fragmentShader or use MeshStandardMaterial.");
+            if (!definesCooked) (cookedSide, cookedTransparent) = (side, transparent);
             if (side != cookedSide || transparent != cookedTransparent || opacity != 1)
-                throw ThreeContract.Unsupported("ShaderMaterial.side, transparent or opacity changed", "Set raster options at construction and write alpha in fragmentShader.");
+                throw ThreeContract.Unsupported("ShaderMaterial.side, transparent or opacity changed", "Set side and transparent before the end of Create() and write alpha in fragmentShader.");
             if (uniforms.Count != UniformLayout.Length + matrixLayout.Length + arrayLayout.Length + Samplers.Count - missingSamplers + inactiveSamplers +
                 IgnoredNullUniforms())
                 throw ThreeContract.Unsupported("ShaderMaterial.uniforms layout changed",
@@ -562,7 +569,7 @@ public static partial class THREE
         internal string UniformSignature() => string.Join("\n",
             UniformLayout.Select(input => input.Name + ":" + input.Type)
                 .Concat(matrixLayout.Select(matrix => matrix.Columns.Length == 4 ? matrix.Name : matrix.Name + ":mat3"))
-                .Concat(arrayLayout.Select(array => FormattableString.Invariant($"{array.Name}:{array.ArrayType.Name}:{array.Length}"))));
+                .Concat(arrayLayout.Select(array => FormattableString.Invariant($"{array.Name}:{array.ElementType.Name}[]:{array.Length}"))));
 
         private static (string Source, int Lines) FormatDefines(Dictionary<string, object?> defines)
         {
@@ -638,17 +645,34 @@ public static partial class THREE
 
         internal bool UsesFullscreenVertex() => FullscreenVarying is not null;
 
-        // The common screen-plane vertex shader: one vec2 varying set to uv and
-        // gl_Position = vec4(position.xy, 0, 1). It ignores the mesh and camera
+        // The common screen-plane vertex shader: one vec2 varying set to uv (or to the same value
+        // from the position) and gl_Position = vec4(position.xy, 0, 1). It ignores the mesh and camera
         // matrices, so a 2x2 PlaneGeometry covers the target exactly as a fullscreen pass.
+        private const string ScreenUv = @"(?:uv|(?<position>position\.xy\*0?\.50*\+(?:0?\.50*|vec2\(0?\.50*\))|0?\.50*\*position\.xy\+(?:0?\.50*|vec2\(0?\.50*\))))";
+        private const string ScreenPosition = @"gl_Position=vec4\(position\.xy,0?(?:\.0*)?,1(?:\.0*)?\);";
         private static readonly Regex ScreenPlaneVertex = new(
-            @"^varyingvec2([A-Za-z_][A-Za-z0-9_]*);voidmain\(\)\{\1=uv;gl_Position=vec4\(position\.xy,0(?:\.0*)?,1(?:\.0*)?\);\}$",
+            @"^varyingvec2(?<name>[A-Za-z_][A-Za-z0-9_]*);voidmain\(\)\{(?:\k<name>=" + ScreenUv + ";" + ScreenPosition +
+            "|" + ScreenPosition + @"\k<name>=" + ScreenUv + @";)\}$",
             RegexOptions.CultureInvariant);
+        private (string Source, string? Varying, bool FromPosition)? screenVertex;
+
+        private (string Source, string? Varying, bool FromPosition) ScreenVertex
+        {
+            get
+            {
+                if (screenVertex is { } known && ReferenceEquals(known.Source, vertexShader)) return known;
+                var match = ScreenPlaneVertex.Match(Regex.Replace(vertexShader, @"\s+", ""));
+                screenVertex = (vertexShader, match.Success ? match.Groups["name"].Value : null, match.Groups["position"].Success);
+                return screenVertex.Value;
+            }
+        }
 
         /// <summary>The fragment varying that carries the fullscreen uv, or null when the vertex shader is not a fullscreen one.</summary>
         internal string? FullscreenVarying
-            => !CustomVertexShader ? "vUv" : ScreenPlaneVertex.Match(Regex.Replace(vertexShader, @"\s+", "")) is { Success: true } match
-                ? match.Groups[1].Value : null;
+            => !CustomVertexShader ? "vUv" : ScreenVertex.Varying;
+
+        /// <summary>The fullscreen uv comes from the position, so the geometry needs no uv attribute.</summary>
+        internal bool FullscreenFromPosition => CustomVertexShader && ScreenVertex.FromPosition;
 
         internal float FullscreenDepth => CustomVertexShader && UsesFullscreenVertex() ? .5f : 0f;
 
@@ -768,7 +792,7 @@ public static partial class THREE
         internal void CheckVertexAttributes(BufferGeometry geometry)
         {
             foreach (var input in VertexAttributeLayout())
-                if (geometry.getAttribute(input.Name) is not { } stream || stream is InstancedBufferAttribute ||
+                if (geometry.getAttribute(input.Name) is not { } stream || stream.PerInstance ||
                     BufferGeometry.AttributeType(stream.itemSize) != input.Type)
                     throw new RenderContractException("THREE_ATTRIBUTE_LAYOUT",
                         $"ShaderMaterial '{Id}' expects a vertex attribute '{input.Name}' of type {input.Type}.");

@@ -176,7 +176,9 @@ public sealed unsafe partial class ForwardRenderer
 
     private void ValidateRenderViewDraws(ForwardScene scene, RenderViews views)
     {
-        bool split = UsesOpaqueDepthPhase || _mayReadOpaqueColor || _mayReadOpaqueViewDepth || Msaa != RenderMsaaSamples.Disabled;
+        // A multisampled main pass without opaque reads draws both queues in one pass, and so do its views
+        // (each view uses its own sample count and pipeline variants).
+        bool split = CanSplitMultisampledForward;
         var version = !_fullFrameValidation && scene.RetainedVersion is { } retained &&
             ReferenceEquals(retained.LayoutRows, scene.Instances) ? retained : null;
         bool drawingCube = views.CubeCapture is { } cube && WillCaptureCube(cube);

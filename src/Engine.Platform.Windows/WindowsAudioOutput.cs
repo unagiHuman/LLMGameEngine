@@ -12,7 +12,7 @@ public sealed record AudioOutputObservation(string Status, int SampleRate, int B
     long CompletedBlocks, long CancelledBlocks, long PlayedFrames, int Peak, string SubmittedPcmSha256, long HandlesOpened, long HandlesClosed,
     long Allocations, long Frees, long Prepared, long Unprepared, bool Paused, string? Fault, string Scope);
 
-/// <summary>Continuous stereo PCM16 waveOut adapter over a shared mixer. Its worker advances audio independently of rendering.
+/// <summary>Continuous stereo PCM16 waveOut (on macOS and iOS: AudioQueue) adapter over a shared mixer. Its worker advances audio independently of rendering.
 /// Only game PCM gain is changed. Driver-owned memory is freed only after successful unprepare.</summary>
 public sealed unsafe class WindowsAudioOutput : IDisposable
 {
@@ -34,7 +34,7 @@ public sealed unsafe class WindowsAudioOutput : IDisposable
     private static readonly List<object> quarantine = [];
     public WindowsAudioOutput(AudioMixer mixer, AudioOutputOptions? options = null)
     {
-        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("AUDIO_WINDOWS_ONLY");
+        if (!OperatingSystem.IsWindows() && !AudioNative.Apple) throw new PlatformNotSupportedException("AUDIO_WINDOWS_ONLY");
         this.mixer = mixer ?? throw new ArgumentNullException(nameof(mixer)); this.options = options ?? new();
         if (this.options.BlockFrames is < 64 or > 8192 || this.options.BufferCount is < 2 or > 8) throw new GameException("AUDIO_OUTPUT_SETTINGS");
         hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -106,7 +106,7 @@ public sealed unsafe class WindowsAudioOutput : IDisposable
             string sha = closed ? finalHash : Convert.ToHexStringLower(hash.GetCurrentHash());
             return new(quarantined ? "quarantined" : fault is not null ? "faulted" : closed ? "closed" : "running", mixer.SampleRate, options.BlockFrames,
                 slots.Count(s => s.Pending), submitted, completed, cancelled, position, peak, sha, handlesOpened, handlesClosed, allocations, frees, prepared, unprepared, paused, fault,
-                "Actual waveOut submit / WHDR_DONE / reset / unprepare. Submitted PCM and device clock are observations; speaker audibility is not asserted.");
+                (AudioNative.Apple ? "Actual AudioQueue enqueue / callback / stop / free." : "Actual waveOut submit / WHDR_DONE / reset / unprepare.") + " Submitted PCM and device clock are observations; speaker audibility is not asserted.");
         }
     }
     public void Dispose()
@@ -173,13 +173,23 @@ internal static partial class AudioNative
     [StructLayout(LayoutKind.Sequential, Pack = 2)] internal struct WaveFormat { internal ushort Tag, Channels; internal uint Rate, ByteRate; internal ushort Align, Bits, Extra; }
     [StructLayout(LayoutKind.Sequential)] internal struct WaveHeader { internal nint Data; internal uint Length, Recorded; internal nuint User; internal uint Flags, Loops; internal nint Next; internal nuint Reserved; }
     [StructLayout(LayoutKind.Sequential)] internal struct WaveTime { internal uint Type, Value, Padding; }
-    [LibraryImport("winmm.dll", EntryPoint = "waveOutOpen")] internal static partial uint Open(out nint handle, uint device, ref WaveFormat format, nint callback, nuint instance, uint flags);
-    [LibraryImport("winmm.dll", EntryPoint = "waveOutPrepareHeader")] internal static partial uint Prepare(nint device, nint header, uint bytes);
-    [LibraryImport("winmm.dll", EntryPoint = "waveOutWrite")] internal static partial uint Write(nint device, nint header, uint bytes);
-    [LibraryImport("winmm.dll", EntryPoint = "waveOutUnprepareHeader")] internal static partial uint Unprepare(nint device, nint header, uint bytes);
-    [LibraryImport("winmm.dll", EntryPoint = "waveOutReset")] internal static partial uint Reset(nint device);
-    [LibraryImport("winmm.dll", EntryPoint = "waveOutClose")] internal static partial uint Close(nint device);
-    [LibraryImport("winmm.dll", EntryPoint = "waveOutPause")] internal static partial uint Pause(nint device);
-    [LibraryImport("winmm.dll", EntryPoint = "waveOutRestart")] internal static partial uint Restart(nint device);
-    [LibraryImport("winmm.dll", EntryPoint = "waveOutGetPosition")] internal static partial uint Position(nint device, ref WaveTime time, uint bytes);
+    internal static readonly bool Apple = OperatingSystem.IsMacOS() || OperatingSystem.IsIOS();
+    internal static uint Open(out nint handle, uint device, ref WaveFormat format, nint callback, nuint instance, uint flags) => Apple ? AppleWaveOut.Open(out handle, format) : WaveOpen(out handle, device, ref format, callback, instance, flags);
+    internal static uint Prepare(nint device, nint header, uint bytes) => Apple ? AppleWaveOut.Prepare(device, header) : WavePrepare(device, header, bytes);
+    internal static uint Write(nint device, nint header, uint bytes) => Apple ? AppleWaveOut.Write(device, header) : WaveWrite(device, header, bytes);
+    internal static uint Unprepare(nint device, nint header, uint bytes) => Apple ? AppleWaveOut.Unprepare(device, header) : WaveUnprepare(device, header, bytes);
+    internal static uint Reset(nint device) => Apple ? AppleWaveOut.Reset(device) : WaveReset(device);
+    internal static uint Close(nint device) => Apple ? AppleWaveOut.Close(device) : WaveClose(device);
+    internal static uint Pause(nint device) => Apple ? AppleWaveOut.Pause(device) : WavePause(device);
+    internal static uint Restart(nint device) => Apple ? AppleWaveOut.Restart(device) : WaveRestart(device);
+    internal static uint Position(nint device, ref WaveTime time, uint bytes) => Apple ? AppleWaveOut.Position(device, ref time) : WavePosition(device, ref time, bytes);
+    [LibraryImport("winmm.dll", EntryPoint = "waveOutOpen")] private static partial uint WaveOpen(out nint handle, uint device, ref WaveFormat format, nint callback, nuint instance, uint flags);
+    [LibraryImport("winmm.dll", EntryPoint = "waveOutPrepareHeader")] private static partial uint WavePrepare(nint device, nint header, uint bytes);
+    [LibraryImport("winmm.dll", EntryPoint = "waveOutWrite")] private static partial uint WaveWrite(nint device, nint header, uint bytes);
+    [LibraryImport("winmm.dll", EntryPoint = "waveOutUnprepareHeader")] private static partial uint WaveUnprepare(nint device, nint header, uint bytes);
+    [LibraryImport("winmm.dll", EntryPoint = "waveOutReset")] private static partial uint WaveReset(nint device);
+    [LibraryImport("winmm.dll", EntryPoint = "waveOutClose")] private static partial uint WaveClose(nint device);
+    [LibraryImport("winmm.dll", EntryPoint = "waveOutPause")] private static partial uint WavePause(nint device);
+    [LibraryImport("winmm.dll", EntryPoint = "waveOutRestart")] private static partial uint WaveRestart(nint device);
+    [LibraryImport("winmm.dll", EntryPoint = "waveOutGetPosition")] private static partial uint WavePosition(nint device, ref WaveTime time, uint bytes);
 }

@@ -19,7 +19,7 @@ public static partial class THREE
         public double this[int index] { get => Storage[index]; set => Storage[index] = ToFloat(value); }
     }
 
-    public sealed class Vector2
+    public sealed partial class Vector2
     {
         private N.Vector2 current;
         public Vector2(double x = 0, double y = 0)
@@ -100,7 +100,7 @@ public static partial class THREE
     }
 
     /// <summary>A mutable XYZ vector. Matrix elements follow the Three.js column order.</summary>
-    public sealed class Vector3
+    public sealed partial class Vector3
     {
         private N.Vector3 standalone;
         public Vector3(double x = 0, double y = 0, double z = 0)
@@ -138,6 +138,13 @@ public static partial class THREE
         public Vector3 set(double x, double y, double z) => set(new N.Vector3(ToFloat(x), ToFloat(y), ToFloat(z)));
 
         public Vector3 copy(Vector3 v) => set(v.value);
+        public Vector3 setX(double x) { this.x = x; return this; }
+        public Vector3 setY(double y) { this.y = y; return this; }
+        public Vector3 setZ(double z) { this.z = z; return this; }
+        /// <summary>World space to normalized device coordinates (x, y, z in -1..1), from camera.matrixWorldInverse and projectionMatrix.</summary>
+        public Vector3 project(Camera camera) => applyMatrix4(camera.matrixWorldInverse).applyMatrix4(camera.projectionMatrix);
+        /// <summary>Normalized device coordinates to world space, from camera.projectionMatrixInverse and matrixWorld.</summary>
+        public Vector3 unproject(Camera camera) => applyMatrix4(camera.projectionMatrixInverse).applyMatrix4(camera.matrixWorld);
         public Vector3 setScalar(double scalar) => set(scalar, scalar, scalar);
         public Vector3 clone() => new(x, y, z);
         public Vector3 add(Vector3 v) => set(value + v.value);
@@ -218,7 +225,7 @@ public static partial class THREE
     }
 
     /// <summary>A mutable XYZW vector with float32 components.</summary>
-    public sealed class Vector4
+    public sealed partial class Vector4
     {
         private N.Vector4 current;
         public Vector4(double x = 0, double y = 0, double z = 0, double w = 1)
@@ -257,7 +264,7 @@ public static partial class THREE
     }
 
     /// <summary>A mutable 3×3 matrix with column-major elements and column-vector semantics.</summary>
-    public sealed class Matrix3
+    public sealed partial class Matrix3
     {
         private readonly float[] storage = [1, 0, 0, 0, 1, 0, 0, 0, 1];
         public Matrix4.Elements elements { get; }
@@ -285,7 +292,7 @@ public static partial class THREE
     }
 
     /// <summary>A mutable matrix with column-major elements and column-vector semantics.</summary>
-    public sealed class Matrix4
+    public sealed partial class Matrix4
     {
         private readonly float[] storage = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
         public Elements elements { get; }
@@ -522,7 +529,7 @@ public static partial class THREE
     }
 
     /// <summary>A mutable quaternion. Rotations are radians and use a right-handed coordinate system.</summary>
-    public sealed class Quaternion
+    public sealed partial class Quaternion
     {
         private N.Quaternion standalone;
         private TransformTable? table;
@@ -621,7 +628,7 @@ public static partial class THREE
     }
 
     /// <summary>Mutable intrinsic Euler angles in radians.</summary>
-    public sealed class Euler
+    public sealed partial class Euler
     {
         private float ax, ay, az;
         private string axes;
@@ -711,7 +718,7 @@ public static partial class THREE
     }
 
     /// <summary>A mutable linear RGB color. The hexadecimal constructor and setter decode sRGB.</summary>
-    public sealed class Color
+    public sealed partial class Color
     {
         private N.Vector3 current = N.Vector3.One;
         internal N.Vector3 value => current;
@@ -732,6 +739,15 @@ public static partial class THREE
             current = new(ToFloat(r), ToFloat(g), ToFloat(b));
             return this;
         }
+
+        /// <summary>r, g, b in colorSpace: LinearSRGBColorSpace (the default, stored as they are) or SRGBColorSpace.</summary>
+        public Color setRGB(double r, double g, double b, string colorSpace) => colorSpace switch
+        {
+            LinearSRGBColorSpace => setRGB(r, g, b),
+            SRGBColorSpace => setRGB(FromSrgb(r), FromSrgb(g), FromSrgb(b)),
+            _ => throw ThreeContract.Unsupported($"Color.setRGB color space '{colorSpace}'", "Use THREE.LinearSRGBColorSpace or THREE.SRGBColorSpace.")
+        };
+        private static double FromSrgb(double c) => c < 0.04045 ? c * 0.0773993808 : Math.Pow(c * 0.9478672986 + 0.0521327014, 2.4);
 
         public Color copy(Color color) => setRGB(color.r, color.g, color.b);
         public Color setHSL(double h, double s, double l) => SetHsl(ToFloat(h), ToFloat(s), ToFloat(l));

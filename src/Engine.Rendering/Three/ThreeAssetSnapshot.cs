@@ -329,6 +329,7 @@ public sealed class ThreeAssetSnapshot
     {
         ArgumentNullException.ThrowIfNull(url);
         string path = url.Replace('\\', '/');
+        if (path.StartsWith("./", StringComparison.Ordinal)) path = path[2..]; // the same file in a browser
         if (path.Length > 256 || !path.StartsWith("assets/", StringComparison.Ordinal) ||
             path.IndexOfAny([':', '?', '#', '\0', '*', '%', '"', '<', '>', '|']) >= 0 ||
             path.Split('/').Any(part => part.Length == 0 || part.EndsWith('.') || part.EndsWith(' ')) ||

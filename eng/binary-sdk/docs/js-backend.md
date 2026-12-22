@@ -66,9 +66,26 @@ an exception while loading keeps the old page drawing and prints `JS_GAME_RELOAD
 (`dev-game.ps1 status` / `iterate` show it too). Page state is not carried over: the new page starts from its module code.
 C# changes need `dev-game.ps1 update` (rebuild and restart). Typical save-to-picture time for the template: about 0.25 s.
 
+## GPU compute in TypeScript (`src/*.compute.ts`)
+
+Exported functions of `src/swarm.compute.ts` are GPU kernels; the page imports `./swarm.compute.js`, which `build-game.ps1`
+and the development session make in the product (never in `src/`), and runs them with `computeOf(renderer)` from
+`'engine/compute'`. On the engine they run through `ENGINE_compute` (below), in a browser on WebGPU. A file that does not
+convert stops the build, or keeps the previous page in a development session, with `src/<file>:<line>: JS_COMPUTE_CONVERT`
+and what to write instead. No Node.js installation. The language and the page's side: [tools/compute](../tools/compute/README.md);
+example: `examples/js-compute`.
+
+## Browser build
+
+`publish-js-web.ps1 -Project <game> -OutputDirectory <new folder>` (`engine web <folder>`) writes the game as static files with
+relative paths: upload the folder as it is (itch.io, any web server; no special headers). The page's import map gets the
+entries it lacks (`three`, `three/webgpu`, `three/tsl`, `three/addons/`, `engine/compute`). What only the engine has does not
+run there: C# (`Step`, `Tick`, offload falls back to its JavaScript), `engine/physics`. A page with kernels needs a browser
+with WebGPU (`JS_COMPUTE_UNAVAILABLE` otherwise).
+
 ## three.js
 
-The SDK carries three.js r174 (`js/three/r174`, MIT, with its LICENSE and SHA256SUMS). A product gets it as
+The SDK carries three.js r174 (`js/three/r174`, MIT, with its LICENSE and SHA256SUMS), with `three/webgpu` and `three/tsl`. A product gets it as
 `node_modules/three` unless the game folder has its own `node_modules/three/package.json`; then the game's whole
 `node_modules` is copied and used (Node's resolver, `three/addons/*` included). Only r174 is checked; other versions
 may work but are unconfirmed. The product prints `[engine] three.js r<REVISION> (<version>) from <path>` at start.
@@ -83,6 +100,22 @@ then window `load`. A classic `src` must be a file beside the page (else `JS_GAM
 after a module script, with `src`, or with broken JSON stops with `JS_GAME_IMPORTMAP_LATE` / `_SRC` / `_INVALID`. So
 a three.js example page (an import map and an inline module) or a bundled page (one inline classic script) opens
 unchanged when its files are beside it.
+
+### Many copies of a thing: `InstancedLod`
+
+`import {InstancedLod} from '../js/engine/instances.js'` draws thousands of trees, rocks or plants: only the copies the camera
+sees, each with the level of detail its size on the screen needs, optionally within a triangle budget and with shadows from
+copies outside the view. The choice runs in C#; in a browser the same steps run as JavaScript.
+
+```js
+const trees = new InstancedLod(count, [{geometry: near, material, pixels: 60}, {geometry: far, material, pixels: 1}],
+  {maxDistance: 300, maxTriangles: 500000, shadow: {level: 1, distance: 40}, colors: true});
+trees.setMatrixAt(i, matrix); trees.setColorAt(i, color); scene.add(trees);
+trees.update(camera, renderer);   // each frame, after the camera moved, before renderer.render
+```
+
+`pixels` is the radius on the screen in CSS pixels from which a level is used. Not for transparent things (drawn near to far) nor
+for copies that all move every frame (use the ECS bridge). Wrong arguments stop with `JS_INSTANCED_LOD_*`.
 
 ## libnode
 
@@ -129,7 +162,29 @@ The page's HTML is drawn by the engine UI over the canvas, from a CSS subset; te
 
 Supported: HTML parsed into a DOM tree, events with capture/bubble (mouse events and `click` from pointers),
 `requestAnimationFrame`, `innerWidth`, `resize`, `focus` / `blur`, `location`, `console`, range/select form values,
-WebGL2 (three.js r174's use, multisampled renderbuffers, blit resolve).
+WebGL2 (three.js r174's use, multisampled renderbuffers, blit resolve, multiple render targets).
+- Multiple render targets: `new THREE.WebGLRenderTarget(w, h, {count: n})` with `layout(location = i) out` in a GLSL3
+  `ShaderMaterial`, up to `MAX_DRAW_BUFFERS` / `MAX_COLOR_ATTACHMENTS` (8, or the GPU's limit if lower). Each texture may have
+  its own type (RGBA8, half, float); depth, `samples` (each target is resolved), mipmaps, blending, `clear()` and the color mask
+  act on every target, as in WebGL2. In raw WebGL2, `drawBuffers` takes `NONE` entries and `readBuffer` picks the attachment
+  that `readPixels` and `blitFramebuffer` read.
+  - A draw whose fragment shader has no float output for an enabled target is not drawn, as in Chrome (INVALID_OPERATION), and is
+    named once on stderr and under `unsupported` in the `--capture` / `--stats` summary: `WEBGL2_DRAW_BUFFER_WITHOUT_OUTPUT`
+    (e.g. a `MeshBasicMaterial` drawn into a `count: 2` target) or `WEBGL2_DRAW_BUFFER_OUTPUT_TYPE`.
+  - Throws where it is called: `WEBGL2_DRAW_BUFFERS_INVALID` (an entry other than `NONE` or its own `COLOR_ATTACHMENTi`),
+    `WEBGL2_DRAW_BUFFERS_LIMIT`, `WEBGL2_COLOR_ATTACHMENT_LIMIT`, `WEBGL2_READ_BUFFER_INVALID`.
+  - Not built: integer color targets, a blend state per target
+    (`OES_draw_buffers_indexed` is not offered), `gl_FragData` in GLSL ES 1.00, one `blitFramebuffer` into several targets.
+- Uniform blocks (`bindBufferBase` / `bindBufferRange`, 24 points), `copyBufferSubData`, `getBufferSubData` (waits for the GPU)
+  and `clearBufferfv/iv/uiv/fi`. three.js's `WebGPURenderer({forceWebGL: true})` and TSL node materials (`three/webgpu`,
+  `three/tsl`) run on these; there is no `navigator.gpu`. A block without a buffer of its size is not drawn and is named once:
+  `WEBGL2_BLOCK_WITHOUT_BUFFER`. three.js r174's WebGL2 path resolves only the color of a multisampled target, so its
+  `depthTexture` stays unwritten (in a browser too): copy the depth with `blitFramebuffer`.
+- GPU compute (kernels in TypeScript do this for you, see above): `const cs = gl.getExtension('ENGINE_compute')` (the engine only; in a browser it is `null`, use WebGPU there).
+  Create a shader of type `cs.COMPUTE_SHADER` in GLSL ES 3.10 (`#version 310 es`), link it alone in a program, set uniforms as usual, bind
+  storage buffers with `gl.bindBufferBase(cs.SHADER_STORAGE_BUFFER, n, buffer)` for `layout(std430, binding = n)` (0..15), and call
+  `cs.dispatchCompute(x, y, z)`. The engine orders dispatches and draws: no barrier calls. The same buffer can be a vertex
+  attribute, so results need not come back to JavaScript. Another point throws `WEBGL2_BUFFER_BINDING_POINT`.
 - Loading: `fetch` (GET of `file:`, `data:` and `blob:` URLs, relative to the page; a missing file rejects with
   `TypeError: Failed to fetch` and `JS_FETCH_NOT_FOUND` on the console; http(s) rejects the same way with
   `JS_FETCH_NETWORK`: there is no network), `Blob`, `URL.createObjectURL`, `<img>` (PNG, JPEG, BMP, GIF),
@@ -166,6 +221,17 @@ Shaders behave as in a browser in two ways a plain Vulkan driver does not (as AN
 variables read as zero (three.js relies on it, e.g. the physical material's iridescence fields), and float arithmetic
 is not fused into FMA or regrouped (`precise` on every operation), so float hashes such as `fract(p * 233.34)` give the
 same value for the same input everywhere (no seams in value noise).
+The second rule is left out on Metal (macOS, iOS), where it makes long shaders many times slower. To choose for one game
+on every system, set it in the game's project file: `true` lets arithmetic be fused, `false` keeps it as written.
+
+```xml
+<ItemGroup><RuntimeHostConfigurationOption Include="Engine.WebGL2.AllowContraction" Value="false" Trim="false" /></ItemGroup>
+```
+
+`--stats` reports the rule in use as `unfusedArithmetic`. If noise shows seams on a Mac, try `false` first.
+
+On Metal (macOS, iOS) a render pass is also kept in one piece: uploads of data the pass has not used yet run before it. The
+picture is the same. `Engine.WebGL2.WholePasses` (`true` or `false`, set the same way) chooses for one game on every system.
 
 The ECS bridge (`js-ecs`): C# writes three.js column-major matrices for each kind into shared memory; the page's
 `EcsBridge` places objects (`define(kind, {parent, create})`) or InstancedMeshes (`{instanced: true, geometry, material}`).

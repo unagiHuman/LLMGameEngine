@@ -61,7 +61,7 @@ public sealed unsafe partial class ForwardRenderer
         WindowPresentPath presentPath, string? pipelineCacheDirectory = null)
     {
         ArgumentNullException.ThrowIfNull(frameRecorder);
-        return new(paths, null, null, null, true, false, pipelineCacheDirectory, null, (width, height), frameRecorder: frameRecorder, presentPath: presentPath);
+        return new(paths, null, null, null, true, false, pipelineCacheDirectory, null, (width, height), frameRecorder: frameRecorder, requestedPresentPath: presentPath);
     }
     private readonly Dictionary<ulong, (Guid Owner, RenderMemoryAllocation Allocation)> _recorderAllocations = new();
 
@@ -72,6 +72,7 @@ public sealed unsafe partial class ForwardRenderer
     /// <summary>J23: the device's BC texture formats are enabled (textureCompressionBC).</summary>
     internal bool RecorderBlockCompression => _blockCompressionEnabled;
     internal bool RecorderPushDescriptorCore => _recorderPushDescriptorCore;
+    internal uint RecorderQueueFamily => DeviceInfo.QueueFamily;
     internal PipelineCache RecorderPipelineCache => _driverPipelineCache;
     internal object RecorderPipelineCacheAccess => _driverPipelineCacheAccess;
     internal string RecorderDeviceKey => _memoryDeviceKey;

@@ -46,6 +46,11 @@ function Export-SdkJsPayload([string]$Dotnet){
         $lock | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $filtered -Encoding utf8NoBOM
         Add-SdkPackagesFromLock $filtered
     }
+    # GPU kernels in TypeScript: the converter and the TypeScript it runs on (development tools; no product carries them).
+    foreach($f in 'run.mjs','convert.mjs','compute.d.ts','README.md'){Copy-SdkFile (Join-Path $taskRoot "tools/compute/$f") "tools/compute/$f"}
+    Copy-SdkFile (Join-Path $taskRoot 'third_party/typescript-5.7.3/typescript.js') 'tools/compute/typescript.js'
+    foreach($f in 'LICENSE.txt','ThirdPartyNoticeText.txt'){Copy-SdkFile (Join-Path $taskRoot "third_party/typescript-5.7.3/$f") "notices/typescript-5.7.3/$f"}
+    Copy-SdkFile (Join-Path $PSScriptRoot '../binary-sdk/publish-js-web.ps1') 'publish-js-web.ps1'
     Write-SdkJsProps
     Write-SdkText 'NuGet.js.Config' @'
 <?xml version="1.0" encoding="utf-8"?>
@@ -102,7 +107,8 @@ function Write-SdkJsProps {
   </PropertyGroup>
   <ItemGroup>
     <None Remove="src/**;node_modules/**" />
-    <Content Include="src/**" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- *.compute.ts: build-game.ps1 puts the converted .js into the product (spec/js-compute-build-v1.md). -->
+    <Content Include="src/**" Exclude="src/**/*.compute.ts" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="$(EngineBinarySdkRoot)js/engine/**" Link="js/engine/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="$(_EngineJsThree)**" Exclude="$(_EngineJsThree)README.md;$(_EngineJsThree)SHA256SUMS.txt" Condition="'$(_EngineJsThree)' != ''" Link="node_modules/three/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="node_modules/**" Condition="'$(_EngineJsThree)' == ''" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

@@ -131,19 +131,16 @@ public static partial class THREE
         {
             ArgumentNullException.ThrowIfNull(scene);
             ArgumentNullException.ThrowIfNull(camera);
-            if (activeTarget is not null && ScreenPlane(scene) is { } plane)
+            bool overlay = activeTarget is null && depthClearRequested && !autoClear;
+            if (!overlay && ScreenPlane(scene) is { } plane)
             {
                 // The plane's vertex shader ignores the camera and the mesh matrices, so the draw
-                // writes every texel of the target from the plane's uv: the same draw as a FullScreenQuad.
+                // writes every pixel of the output from the plane's uv: the same draw as a FullScreenQuad.
                 plane.CheckAlive();
                 AddDraw(null, null, plane);
                 SnapshotQuadSamplers(plane);
                 return;
             }
-            bool overlay = activeTarget is null && depthClearRequested && !autoClear;
-            if (activeTarget?.depthTexture is null && !overlay)
-                throw new RenderContractException("THREE_ORTHOGRAPHIC_TARGET",
-                    "Render an OrthographicCamera to a WebGLRenderTarget with a DepthTexture before the main camera, or draw it over the screen after autoClear = false and clearDepth().");
             AddDraw(scene, null, null, camera);
         }
 
@@ -406,7 +403,7 @@ public static partial class THREE
             Collect();
             RefreshWorld(force: true);
             CaptureRenderOrder();
-            hasNamedVertexAttributes = recipeOrder.Any(recipe => recipe.UsesVertexAttributes);
+            hasNamedVertexAttributes = recipeOrder.Any(recipe => recipe.UsesVertexAttributes || recipe.InstanceAttributes.Count != 0);
 
             var oldGeometry = geometries;
             var oldInstances = instances;

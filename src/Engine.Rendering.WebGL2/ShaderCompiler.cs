@@ -7,17 +7,24 @@ namespace Engine.Rendering.WebGL2;
 
 // GLSL ES 3.00 (as three.js builds it at run time) -> SPIR-V for Vulkan, inside the product, via shaderc.
 unsafe sealed class ShaderCompiler : IDisposable {
-    readonly Shaderc sc = Shaderc.GetApi();
+    // Null with a shader package: systems without shaderc (iOS) only read what a Mac translated.
+    readonly Shaderc sc;
     readonly Compiler* compiler;
     readonly CompileOptions* options;
+    readonly SpirvPackage package;
     readonly Dictionary<string, uint[]> cache = new();
     public int Compiled, CacheHits, ZeroInitialized, NoContraction; public double TotalMs;
     public readonly List<string> Rewrites = new();
     readonly SpirvDiskCache disk;
+    readonly bool unfused;
     public SpirvDiskCache Disk => disk;
 
-    public ShaderCompiler(string cacheDirectory = null, long cacheMaxBytes = SpirvDiskCache.DefaultMaxBytes) {
-        if (cacheDirectory != null) disk = new SpirvDiskCache(cacheDirectory, cacheMaxBytes);
+    public ShaderCompiler(string cacheDirectory, long cacheMaxBytes, bool unfusedArithmetic, string packagePath = null) {
+        unfused = unfusedArithmetic;
+        if (packagePath != null) { package = new SpirvPackage(packagePath, unfused); return; }
+        if (OperatingSystem.IsIOS()) throw new InvalidOperationException("WEBGL2_SHADER_PACKAGE_REQUIRED: iOS has no GLSL translator; set WebGl2BackendOptions.ShaderPackage to a package made on a Mac");
+        sc = Shaderc.GetApi();
+        if (cacheDirectory != null) disk = new SpirvDiskCache(cacheDirectory, cacheMaxBytes, unfused ? SpirvDiskCache.RulesVersion : SpirvDiskCache.RulesVersion + ", but arithmetic may be fused");
         compiler = sc.CompilerInitialize();
         options = sc.CompileOptionsInitialize();
         sc.CompileOptionsSetSourceLanguage(options, SourceLanguage.Glsl);
@@ -29,7 +36,7 @@ unsafe sealed class ShaderCompiler : IDisposable {
     }
 
     // Returns SPIR-V words or throws with the compiler log.
-    public uint[] Compile(string source, bool vertex, out double ms, out string rewrite) {
+    public uint[] Compile(string source, bool vertex, out double ms, out string rewrite, bool compute = false) {
         rewrite = null;
         string src = source;
         // Vulkan GLSL needs ES 310+; three.js emits "#version 300 es".
@@ -54,23 +61,25 @@ unsafe sealed class ShaderCompiler : IDisposable {
                 throw new ShaderError("fragment: GLSL ES 1.00 gl_FragData is not lowered (use gl_FragColor, or #version 300 es with an out variable)");
         }
         var t = Stopwatch.GetTimestamp();
-        string key = (vertex ? "v:" : "f:") + src;
+        string key = (compute ? "c:" : vertex ? "v:" : "f:") + src;
         if (cache.TryGetValue(key, out var hit)) { CacheHits++; ms = 0; return hit; }
+        ms = 0;
+        if (package != null) return cache[key] = package.Find(key) ?? throw SpirvPackage.Missing(key, vertex, package.Path);
         if (disk?.TryRead(key) is { } stored) { cache[key] = stored; ms = Stopwatch.GetElapsedTime(t).TotalMilliseconds; return stored; }
         var bytes = Encoding.UTF8.GetBytes(src);
         CompilationResult* r;
-        fixed (byte* p = bytes) r = sc.CompileIntoSpv(compiler, p, (nuint)bytes.Length, vertex ? ShaderKind.VertexShader : ShaderKind.FragmentShader, vertex ? "three.vert" : "three.frag", "main", options);
+        fixed (byte* p = bytes) r = sc.CompileIntoSpv(compiler, p, (nuint)bytes.Length, compute ? ShaderKind.ComputeShader : vertex ? ShaderKind.VertexShader : ShaderKind.FragmentShader, compute ? "three.comp" : vertex ? "three.vert" : "three.frag", "main", options);
         try {
             var status = sc.ResultGetCompilationStatus(r);
             if (status != CompilationStatus.Success) {
                 var msg = Marshal_PtrToString(sc.ResultGetErrorMessage(r));
-                throw new ShaderError((vertex ? "vertex" : "fragment") + ": " + status + "\n" + msg);
+                throw new ShaderError((compute ? "compute" : vertex ? "vertex" : "fragment") + ": " + status + "\n" + msg);
             }
             nuint len = sc.ResultGetLength(r);
             var words = new uint[(int)len / 4];
             fixed (uint* d = words) Buffer.MemoryCopy(sc.ResultGetBytes(r), d, (long)len, (long)len);
-            // WebGL's zero-initialized locals and unfused float arithmetic (SpirvWebGlRules)
-            words = SpirvWebGlRules.Apply(words, out var rules);
+            // WebGL's zero-initialized locals and, where asked for, unfused float arithmetic (SpirvWebGlRules)
+            words = SpirvWebGlRules.Apply(words, unfused, out var rules);
             ZeroInitialized += rules.ZeroInitialized; NoContraction += rules.NoContraction;
             ms = Stopwatch.GetElapsedTime(t).TotalMilliseconds;
             TotalMs += ms; Compiled++;
@@ -96,7 +105,9 @@ unsafe sealed class ShaderCompiler : IDisposable {
         return null;
     }
     static string Marshal_PtrToString(byte* p) { if (p == null) return ""; int n = 0; while (p[n] != 0) n++; return Encoding.UTF8.GetString(p, n); }
-    public void Dispose() { sc.CompileOptionsRelease(options); sc.CompilerRelease(compiler); sc.Dispose(); }
+    /// <summary>Adds every shader used so far to a package file. Returns the number of shaders in it.</summary>
+    public int WritePackage(string path) => SpirvPackage.Write(path, unfused, cache);
+    public void Dispose() { if (sc == null) return; sc.CompileOptionsRelease(options); sc.CompilerRelease(compiler); sc.Dispose(); }
 }
 sealed class ShaderError(string m) : Exception(m);
 
@@ -116,13 +127,14 @@ public sealed class SpirvDiskCache {
     public string Directory => dir;
     public long MaxBytes => maxBytes;
 
-    public SpirvDiskCache(string directory, long maxBytes = DefaultMaxBytes) {
+    public SpirvDiskCache(string directory, long maxBytes = DefaultMaxBytes) : this(directory, maxBytes, RulesVersion) { }
+    internal SpirvDiskCache(string directory, long maxBytes, string rulesVersion) {
         if (maxBytes <= 0) throw new ArgumentOutOfRangeException(nameof(maxBytes));
         dir = Path.GetFullPath(directory); this.maxBytes = maxBytes;
         System.IO.Directory.CreateDirectory(dir);
         string shaderc = Path.Combine(AppContext.BaseDirectory, "shaderc_shared.dll");
         byte[] lib = File.Exists(shaderc) ? SHA256.HashData(File.ReadAllBytes(shaderc)) : new byte[32];
-        versionHash = SHA256.HashData([.. lib, .. Encoding.UTF8.GetBytes(RulesVersion)]);
+        versionHash = SHA256.HashData([.. lib, .. Encoding.UTF8.GetBytes(rulesVersion)]);
     }
     string FileFor(string key) => Path.Combine(dir, Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(key))) + ".spv");
 

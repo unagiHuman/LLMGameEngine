@@ -9,7 +9,7 @@ export function environment({host, ring, partWords, info, width, height, canvas}
   const INLINE_MAX = 256 * 1024;
   let base = 0, end = partWords - 64, p = 0, ops = 0, ringBytes = 0, extBytes = 0, syncCalls = 0;
   const unknown = new Set(), stats = Object.create(null);
-  let nextId = 1;
+  let nextId = 1, frameCount = 0;
   const room = n => { if (p + n > end) flush(); };
   // The part is full mid-frame: C# copies [base, p) out as an earlier segment of this frame.
   function flush() { ringBytes += (p - base) * 4; host.overflow(base, p); p = base; }
@@ -66,6 +66,9 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     bptc: ['EXT_texture_compression_bptc', {COMPRESSED_RGBA_BPTC_UNORM_EXT: 0x8E8C, COMPRESSED_SRGB_ALPHA_BPTC_UNORM_EXT: 0x8E8D, COMPRESSED_RGB_BPTC_SIGNED_FLOAT_EXT: 0x8E8E, COMPRESSED_RGB_BPTC_UNSIGNED_FLOAT_EXT: 0x8E8F}],
     rgtc: ['EXT_texture_compression_rgtc', {COMPRESSED_RED_RGTC1_EXT: 0x8DBB, COMPRESSED_SIGNED_RED_RGTC1_EXT: 0x8DBC, COMPRESSED_RED_GREEN_RGTC2_EXT: 0x8DBD, COMPRESSED_SIGNED_RED_GREEN_RGTC2_EXT: 0x8DBE}],
   };
+  // ENGINE_compute: GLSL ES 3.10 compute programs with the OpenGL ES 3.1 names (no browser has it; a page asks for the extension
+  // and uses WebGPU in a browser). Storage blocks use layout(std430, binding = N) and gl.bindBufferBase(SHADER_STORAGE_BUFFER, N, b).
+  extensions.ENGINE_compute = {COMPUTE_SHADER: 0x91B9, SHADER_STORAGE_BUFFER: 0x90D2, dispatchCompute(x, y, z) { w3(OP.DISPATCH, x, y, z); }};
   const compressedFormats = [];
   for (const [family, [name, constants]] of Object.entries(COMPRESSED)) {
     if (!compressedFamilies.has(family)) continue;
@@ -85,13 +88,21 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     [GL.MAX_VERTEX_UNIFORM_VECTORS, limits.MAX_VERTEX_UNIFORM_VECTORS],
     [GL.MAX_FRAGMENT_UNIFORM_VECTORS, limits.MAX_FRAGMENT_UNIFORM_VECTORS],
     [GL.MAX_VARYING_VECTORS, limits.MAX_VARYING_VECTORS],
-    [GL.MAX_SAMPLES, limits.MAX_SAMPLES], [GL.MAX_UNIFORM_BUFFER_BINDINGS, 24],
-    [GL.MAX_DRAW_BUFFERS, 1], [GL.MAX_COLOR_ATTACHMENTS, 1],
+    [GL.MAX_SAMPLES, limits.MAX_SAMPLES], [GL.MAX_UNIFORM_BLOCK_SIZE, limits.MAX_UNIFORM_BLOCK_SIZE],
+    [GL.UNIFORM_BUFFER_OFFSET_ALIGNMENT, limits.UNIFORM_BUFFER_OFFSET_ALIGNMENT], [GL.MAX_UNIFORM_BUFFER_BINDINGS, 24],
+    [GL.MAX_DRAW_BUFFERS, limits.MAX_DRAW_BUFFERS], [GL.MAX_COLOR_ATTACHMENTS, limits.MAX_COLOR_ATTACHMENTS],
     [0x84FF, limits.MAX_TEXTURE_MAX_ANISOTROPY_EXT],
     [GL.COMPRESSED_TEXTURE_FORMATS ?? 0x86A3, new Uint32Array(compressedFormats)],
     [GL.IMPLEMENTATION_COLOR_READ_FORMAT, GL.RGBA], [GL.IMPLEMENTATION_COLOR_READ_TYPE, GL.UNSIGNED_BYTE],
   ]);
   let viewport = new Int32Array([0, 0, width, height]), scissor = new Int32Array([0, 0, width, height]);
+  let drawFramebuffer = null, readFramebuffer = null;
+  // A colour attachment point beyond MAX_COLOR_ATTACHMENTS stops here (WebGL: INVALID_ENUM / INVALID_OPERATION).
+  function attachment(att) {
+    const k = att - GL.COLOR_ATTACHMENT0;
+    if (k >= limits.MAX_COLOR_ATTACHMENTS && k < 32) throw Error('WEBGL2_COLOR_ATTACHMENT_LIMIT: COLOR_ATTACHMENT' + k + ' (MAX_COLOR_ATTACHMENTS is ' + limits.MAX_COLOR_ATTACHMENTS + ')');
+    return att;
+  }
   let unpackFlipY = false, unpackPremultiply = false;
 
   // J20: like a browser's WebGL2RenderingContext.prototype, the constants and methods live on a prototype object and the
@@ -121,6 +132,15 @@ export function environment({host, ring, partWords, info, width, height, canvas}
       else { const b = u8of(src, srcOffset, length); withData(OP.BUFFER_DATA, [t, b.length], b); }
     },
     bufferSubData(t, dst, src, srcOffset = 0, length = 0) { const b = u8of(src, srcOffset, length); withData(OP.BUFFER_SUB_DATA, [t, dst], b); },
+    copyBufferSubData(rt, wt, src, dst, size) { wN(OP.COPY_BUFFER, rt, wt, src, dst, size); },
+    // Synchronous, as readPixels is.
+    getBufferSubData(t, src, dst, dstOffset = 0, length = 0) { const b = u8of(dst, dstOffset, length); w3(OP.READ_BUFFER_DATA, t, src, b.length); readback(b); },
+    bindBufferBase(t, index, o) { wN(OP.BIND_BUFFER_RANGE, bufferPoint(t, index), index, id(o), 0, -1); },
+    bindBufferRange(t, index, o, offset, size) { wN(OP.BIND_BUFFER_RANGE, bufferPoint(t, index), index, id(o), offset, size); },
+    // The commands of a frame finish at most a few frames later: a sync object counts as signalled three frames on.
+    fenceSync() { return {frame: frameCount}; },
+    deleteSync() {},
+    clientWaitSync: s => (frameCount - s.frame >= 3 ? GL.ALREADY_SIGNALED : GL.TIMEOUT_EXPIRED),
     createTexture() { const o = new Obj('texture'); w1(OP.CREATE_TEXTURE, o.id); return o; },
     deleteTexture(o) { if (o) w1(OP.DELETE_TEXTURE, o.id); },
     bindTexture(t, o) { w2(OP.BIND_TEXTURE, t, id(o)); },
@@ -173,21 +193,47 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     },
     generateMipmap(t) { w1(OP.GENERATE_MIPMAP, t); },
     createFramebuffer() { const o = new Obj('framebuffer'); w1(OP.CREATE_FRAMEBUFFER, o.id); return o; },
-    deleteFramebuffer(o) { if (o) w1(OP.DELETE_FRAMEBUFFER, o.id); },
-    bindFramebuffer(t, o) { w2(OP.BIND_FRAMEBUFFER, t, id(o)); },
-    framebufferTexture2D(t, att, tt, tex, level) { wN(OP.FB_TEXTURE, t, att, tt, id(tex), level, 0); },
-    framebufferTextureLayer(t, att, tex, level, layer) { wN(OP.FB_TEXTURE, t, att, 0, id(tex), level, layer); },
+    deleteFramebuffer(o) {
+      if (!o) return;
+      if (o === drawFramebuffer) drawFramebuffer = null; // a bound framebuffer that is deleted leaves the canvas bound
+      if (o === readFramebuffer) readFramebuffer = null;
+      w1(OP.DELETE_FRAMEBUFFER, o.id);
+    },
+    bindFramebuffer(t, o) {
+      if (t !== GL.READ_FRAMEBUFFER) drawFramebuffer = o || null;
+      if (t !== GL.DRAW_FRAMEBUFFER) readFramebuffer = o || null;
+      w2(OP.BIND_FRAMEBUFFER, t, id(o));
+    },
+    framebufferTexture2D(t, att, tt, tex, level) { wN(OP.FB_TEXTURE, t, attachment(att), tt, id(tex), level, 0); },
+    framebufferTextureLayer(t, att, tex, level, layer) { wN(OP.FB_TEXTURE, t, attachment(att), 0, id(tex), level, layer); },
     createRenderbuffer() { const o = new Obj('renderbuffer'); w1(OP.CREATE_RENDERBUFFER, o.id); return o; },
     deleteRenderbuffer(o) { if (o) w1(OP.DELETE_RENDERBUFFER, o.id); },
     bindRenderbuffer(t, o) { w2(OP.BIND_RENDERBUFFER, t, id(o)); },
     renderbufferStorage(t, ifmt, w, h) { wN(OP.RB_STORAGE, 0, ifmt, w, h); },
     renderbufferStorageMultisample(t, s, ifmt, w, h) { wN(OP.RB_STORAGE, s, ifmt, w, h); },
-    framebufferRenderbuffer(t, att, rt, rb) { w3(OP.FB_RENDERBUFFER, t, att, id(rb)); },
+    framebufferRenderbuffer(t, att, rt, rb) { w3(OP.FB_RENDERBUFFER, t, attachment(att), id(rb)); },
     checkFramebufferStatus: () => GL.FRAMEBUFFER_COMPLETE,
-    drawBuffers(list) { if (list.length > 1) unknown.add('drawBuffers(MRT)'); },
-    readBuffer() {},
+    // One entry per fragment output: NONE, or (as WebGL2 requires) COLOR_ATTACHMENTi at index i; [BACK] for the canvas.
+    drawBuffers(list) {
+      let mask = 0;
+      if (list.length > limits.MAX_DRAW_BUFFERS) throw Error('WEBGL2_DRAW_BUFFERS_LIMIT: ' + list.length + ' draw buffers (MAX_DRAW_BUFFERS is ' + limits.MAX_DRAW_BUFFERS + ')');
+      if (!drawFramebuffer && list.length !== 1) throw Error('WEBGL2_DRAW_BUFFERS_INVALID: the canvas takes [BACK] or [NONE]');
+      for (let k = 0; k < list.length; k++) {
+        const v = list[k];
+        if (v === GL.NONE) continue;
+        if (v !== (drawFramebuffer ? GL.COLOR_ATTACHMENT0 + k : GL.BACK))
+          throw Error('WEBGL2_DRAW_BUFFERS_INVALID: entry ' + k + ' is 0x' + (+v).toString(16) + (drawFramebuffer ? ' (NONE or COLOR_ATTACHMENT' + k + ' there)' : ' (the canvas takes [BACK] or [NONE])'));
+        mask |= 1 << k;
+      }
+      w1(OP.DRAW_BUFFERS, mask);
+    },
+    readBuffer(src) {
+      const k = src === GL.NONE ? -1 : readFramebuffer ? src - GL.COLOR_ATTACHMENT0 : src === GL.BACK ? 0 : NaN;
+      if (!(k >= -1 && k < limits.MAX_COLOR_ATTACHMENTS)) throw Error('WEBGL2_READ_BUFFER_INVALID: 0x' + (+src).toString(16));
+      w1(OP.READ_BUFFER, k);
+    },
     blitFramebuffer(s0, s1, s2, s3, d0, d1, d2, d3, mask, filter) { wN(OP.BLIT_FRAMEBUFFER, s0, s1, s2, s3, d0, d1, d2, d3, mask, filter); },
-    invalidateFramebuffer() {},
+    invalidateFramebuffer() {}, invalidateSubFramebuffer() {},
     // shaders
     createShader(type) { const o = new Obj('shader'); o.type = type; o.source = ''; return o; },
     shaderSource(s, src) { s.source = src; },
@@ -200,10 +246,11 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     detachShader() {},
     bindAttribLocation() { unknown.add('bindAttribLocation'); },
     linkProgram(prog) {
+      const cs = prog.shaders.find(s => s.type === extensions.ENGINE_compute.COMPUTE_SHADER);
       const vs = prog.shaders.find(s => s.type === GL.VERTEX_SHADER), fs = prog.shaders.find(s => s.type === GL.FRAGMENT_SHADER);
       // GLSL -> SPIR-V and reflection run now on this (game) thread in C#; the render thread makes the Vulkan objects.
       syncCalls++;
-      prog.info = JSON.parse(host.link(prog.id, vs.source, fs.source));
+      prog.info = JSON.parse(cs ? host.linkCompute(prog.id, cs.source) : host.link(prog.id, vs.source, fs.source));
       prog.locs = new Map();
       for (const [name, loc] of Object.entries(prog.info.locs)) prog.locs.set(name, {id: loc, program: prog});
       w1(OP.LINK_PROGRAM, prog.id);
@@ -214,6 +261,7 @@ export function environment({host, ring, partWords, info, width, height, canvas}
       const i = linkInfo(prog);
       if (pname === GL.LINK_STATUS) return i.ok;
       if (pname === GL.ACTIVE_UNIFORMS) return i.uniforms.length;
+      if (pname === GL.ACTIVE_UNIFORM_BLOCKS) return i.blocks.length;
       if (pname === GL.ACTIVE_ATTRIBUTES) return i.attribs.length;
       if (pname === GL.VALIDATE_STATUS) return true;
       if (pname === GL.DELETE_STATUS) return false;
@@ -227,7 +275,11 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     getActiveAttrib(prog, i) { const a = linkInfo(prog).attribs[i]; return a && {name: a[0], type: a[1], size: a[2]}; },
     getAttribLocation(prog, name) { const a = linkInfo(prog).attribs.find(x => x[0] === name); return a ? a[3] : -1; },
     getUniformLocation(prog, name) { linkInfo(prog); return prog.locs.get(name) || null; },
-    getUniformBlockIndex() { unknown.add('getUniformBlockIndex'); return 0xFFFFFFFF; },
+    getUniformBlockIndex(prog, name) { const k = linkInfo(prog).blocks.findIndex(b => b[0] === name); return k < 0 ? GL.INVALID_INDEX : k; },
+    getActiveUniformBlockName(prog, k) { const b = linkInfo(prog).blocks[k]; return b ? b[0] : null; },
+    getActiveUniformBlockParameter(prog, k, pname) { if (pname === GL.UNIFORM_BLOCK_DATA_SIZE) return linkInfo(prog).blocks[k][1]; unknown.add('getActiveUniformBlockParameter:' + pname); return null; },
+    // A block the linker dropped has no index: WebGL reports INVALID_VALUE and goes on.
+    uniformBlockBinding(prog, k, point) { if (k === GL.INVALID_INDEX) return; bufferPoint(GL.UNIFORM_BUFFER, point); w3(OP.UNIFORM_BLOCK_BINDING, prog.id, k, point); },
     // vertex arrays
     createVertexArray() { const o = new Obj('vao'); w1(OP.CREATE_VAO, o.id); return o; },
     deleteVertexArray(o) { if (o) w1(OP.DELETE_VAO, o.id); },
@@ -272,6 +324,10 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     clearDepth(d) { room(2); ops++; I[p++] = OP.CLEAR_DEPTH; F[p++] = d; },
     clearStencil(s) { w1(OP.CLEAR_STENCIL, s); },
     clear(bits) { w1(OP.CLEAR, bits); },
+    clearBufferfv(kind, k, v, o = 0) { clearBuffer(kind, k, 0, F, v, o); },
+    clearBufferiv(kind, k, v, o = 0) { clearBuffer(kind, k, 1, I, v, o); },
+    clearBufferuiv(kind, k, v, o = 0) { clearBuffer(kind, k, 2, I, v, o); },
+    clearBufferfi(kind, k, depth, stencil) { room(8); ops++; I[p++] = OP.CLEAR_BUFFER; I[p++] = kind; I[p++] = k; I[p++] = 0; F[p++] = depth; I[p++] = stencil; p += 2; },
     // uniforms: loc.id; values copied into the ring
     uniform1f(l, x) { if (!l) return; room(5); ops++; I[p++] = OP.UNIFORM_F; I[p++] = l.id; I[p++] = 1; I[p++] = 1; F[p++] = x; },
     uniform2f(l, x, y) { if (!l) return; room(6); ops++; I[p++] = OP.UNIFORM_F; I[p++] = l.id; I[p++] = 2; I[p++] = 1; F[p++] = x; F[p++] = y; },
@@ -308,10 +364,7 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     readPixels(x, y, w, h, format, type, dst, dstOffset = 0) {
       if (format !== GL.RGBA || type !== GL.UNSIGNED_BYTE) throw Error('readPixels: only RGBA/UNSIGNED_BYTE');
       room(6); ops++; I[p++] = OP.READ_PIXELS; I[p++] = x; I[p++] = y; I[p++] = w; I[p++] = h; I[p++] = 0;
-      syncCalls++; ringBytes += (p - base) * 4;
-      // Synchronous: C# submits the frame so far to the engine, waits for its fence and copies the pixels; a new ring part follows.
-      const next = host.readPixels(base, p, u8of(dst, dstOffset, w * h * 4 / (dst.BYTES_PER_ELEMENT || 1)));
-      base = p; begin(next);
+      readback(u8of(dst, dstOffset, w * h * 4 / (dst.BYTES_PER_ELEMENT || 1)));
     },
     flush() {}, finish() {},
   };
@@ -337,6 +390,21 @@ export function environment({host, ring, partWords, info, width, height, canvas}
       if (bitmap && unpackFlipY) w2(OP.PIXEL_STORE, GL.UNPACK_FLIP_Y_WEBGL, 1);
       if (bitmap && unpackPremultiply) w2(OP.PIXEL_STORE, GL.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 1);
     }
+  }
+  // Synchronous: C# submits the frame so far to the engine, waits for its fence and copies the bytes; a new ring part follows.
+  function readback(bytes) {
+    syncCalls++; ringBytes += (p - base) * 4;
+    const next = host.readPixels(base, p, bytes);
+    base = p; begin(next);
+  }
+  function bufferPoint(t, index) {
+    const n = t === GL.UNIFORM_BUFFER ? 24 : t === 0x90D2 ? 16 : 0;
+    if (!(index >= 0 && index < n)) throw Error('WEBGL2_BUFFER_BINDING_POINT: target 0x' + (+t).toString(16) + ' index ' + index + (n ? ' (0..' + (n - 1) + ')' : ' is not in the Engine.WebGL2 surface'));
+    return t;
+  }
+  function clearBuffer(kind, k, type, view, v, o) {
+    room(8); ops++; I[p++] = OP.CLEAR_BUFFER; I[p++] = kind; I[p++] = k; I[p++] = type;
+    for (let c = 0; c < 4; c++) view[p++] = v[o + c] ?? 0;
   }
   function uvec(op, l, comps, v, o = 0, n = 0) {
     const len = n || (v.length - o), count = (len / comps) | 0;
@@ -369,7 +437,7 @@ export function environment({host, ring, partWords, info, width, height, canvas}
   return {
     canvas, gl, begin,
     // end of frame: the absolute end of this frame's words in the ring
-    endFrame() { ringBytes += (p - base) * 4; base = p; return p; },
+    endFrame() { frameCount++; ringBytes += (p - base) * 4; base = p; return p; },
     take() { const r = {ops, ringBytes, extBytes, syncCalls}; ops = ringBytes = extBytes = syncCalls = 0; return r; },
     unknown: () => [...unknown],
     stats: () => stats,

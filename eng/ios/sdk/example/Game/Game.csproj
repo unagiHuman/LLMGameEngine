@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The game itself: rules, scene and render plan. Nothing here knows about the iPhone. -->
+  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+  <Import Project="$(EngineIosSdk)build/Engine.Library.props" />
+</Project>

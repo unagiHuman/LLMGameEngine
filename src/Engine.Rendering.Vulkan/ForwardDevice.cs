@@ -86,8 +86,8 @@ public sealed unsafe partial class ForwardRenderer
         _vk.GetPhysicalDeviceFeatures(_physical,out var selectedFeatures);
         _independentBlendEnabled=selectedFeatures.IndependentBlend;
         _wireframeSupported = selectedFeatures.FillModeNonSolid;
-        bool textureAnisotropy = (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()) && selectedFeatures.SamplerAnisotropy;
-        _blockCompressionEnabled = (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()) && selectedFeatures.TextureCompressionBC;
+        bool textureAnisotropy = (OperatingSystem.IsWindows() || AppleHost.IsCurrent) && selectedFeatures.SamplerAnisotropy;
+        _blockCompressionEnabled = (OperatingSystem.IsWindows() || AppleHost.IsCurrent) && selectedFeatures.TextureCompressionBC;
         _gpuProfilePreciseCoverage = _gpuProfileDrawsEnabled && _gpuProfileCoverageRequested && selectedFeatures.OcclusionQueryPrecise;
         var enabledFeatures=new PhysicalDeviceFeatures{IndependentBlend=_independentBlendEnabled,SamplerAnisotropy=textureAnisotropy,FillModeNonSolid=_wireframeSupported,TextureCompressionBC=_blockCompressionEnabled};
         enabledFeatures.FragmentStoresAndAtomics = selectedFeatures.FragmentStoresAndAtomics;
@@ -107,7 +107,7 @@ public sealed unsafe partial class ForwardRenderer
         {
             SType = StructureType.DeviceCreateInfo, QueueCreateInfoCount = 1, PQueueCreateInfos = &queueCreate, PEnabledFeatures=&enabledFeatures
         };
-        var extensions=SharedGpuNative.DeviceExtensions(_vk,_physical);_memoryBudgetSupported=extensions.Contains("VK_EXT_memory_budget");_deviceLimits=RenderDeviceLimits.From(selectedProperties.Limits);var deviceId=new PhysicalDeviceIDProperties{SType=StructureType.PhysicalDeviceIDProperties};var identity=new PhysicalDeviceProperties2{SType=StructureType.PhysicalDeviceProperties2,PNext=&deviceId};_vk.GetPhysicalDeviceProperties2(_physical,&identity);_memoryDeviceKey=Convert.ToHexString(new ReadOnlySpan<byte>(deviceId.DeviceUuid,16));_deviceLuid=deviceId.DeviceLuidvalid?*(long*)deviceId.DeviceLuid:0;_gpuSharingSupported=extensions.Contains(SharedGpuNative.MemoryExtension)&&extensions.Contains(SharedGpuNative.SemaphoreExtension);
+        var extensions=SharedGpuNative.DeviceExtensions(_vk,_physical);_memoryBudgetSupported=extensions.Contains("VK_EXT_memory_budget");_deviceLimits=RenderDeviceLimits.From(selectedProperties.Limits);CheckVaryingLimits();var deviceId=new PhysicalDeviceIDProperties{SType=StructureType.PhysicalDeviceIDProperties};var identity=new PhysicalDeviceProperties2{SType=StructureType.PhysicalDeviceProperties2,PNext=&deviceId};_vk.GetPhysicalDeviceProperties2(_physical,&identity);_memoryDeviceKey=Convert.ToHexString(new ReadOnlySpan<byte>(deviceId.DeviceUuid,16));_deviceLuid=deviceId.DeviceLuidvalid?*(long*)deviceId.DeviceLuid:0;_gpuSharingSupported=extensions.Contains(SharedGpuNative.MemoryExtension)&&extensions.Contains(SharedGpuNative.SemaphoreExtension);
         byte[] memoryExtension=Encoding.UTF8.GetBytes(SharedGpuNative.MemoryExtension+"\0"),semaphoreExtension=Encoding.UTF8.GetBytes(SharedGpuNative.SemaphoreExtension+"\0");byte[] budgetExtension=Encoding.UTF8.GetBytes("VK_EXT_memory_budget\0");
         byte[] statsExtension=Encoding.UTF8.GetBytes("VK_KHR_pipeline_executable_properties\0");
         byte[] timingExtension=Encoding.UTF8.GetBytes("VK_EXT_calibrated_timestamps\0");

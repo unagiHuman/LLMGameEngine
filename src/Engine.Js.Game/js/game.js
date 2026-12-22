@@ -16,20 +16,23 @@ const path = process.getBuiltinModule('node:path');
 // The page's console and errors go to C# (takeLogs) as well as stdout.
 const logs = [];
 let errors = 0;
-const text = a => a.map(v => typeof v === 'string' ? v : (v && v.stack) || String(v)).join(' ');
+const describe = globalThis.__engineDescribe ?? (e => (e && e.stack) || String(e)); // JavaScriptCore's: jsc/web.js
+const text = a => a.map(v => typeof v === 'string' ? v : describe(v)).join(' ');
 for (const level of ['log', 'info', 'warn', 'error', 'debug']) {
   // C# prints these (dev: with the game's source paths), after load and after each frame.
   console[level] = (...a) => { if (level === 'error') errors++; logs.push({level, text: text(a)}); };
 }
 // Like a browser, an exception in one animation frame callback or event listener is reported and the others still run.
-globalThis.__pageError = e => { errors++; logs.push({level: 'error', text: 'Uncaught ' + ((e && e.stack) || String(e))}); };
+globalThis.__pageError = e => { errors++; logs.push({level: 'error', text: 'Uncaught ' + describe(e)}); };
 globalThis.reportError = globalThis.__pageError;
 process.on?.('unhandledRejection', e => globalThis.__pageError(e));
 
 let env = null;
 const pg = page({html: cfg.html, url: cfg.url, width: cfg.width, height: cfg.height, devicePixelRatio: cfg.devicePixelRatio ?? 1, makeGl(canvas, attrs) {
   if (env) throw Error('a second WebGL2 canvas is not in the Engine.Js browser surface');
-  env = environment({host, ring: globalThis.__ring, partWords: globalThis.__partWords, info, width: canvas.width, height: canvas.height, canvas});
+  env = environment({host, ring: globalThis.__ring, partWords: globalThis.__partWords, info, width: 0, height: 0, canvas});
+  // The backend's canvas starts at 300x150: a page that sized its canvas before getContext (WebGPURenderer does) tells it here.
+  canvas.resizeDrawingBuffer(canvas.width, canvas.height);
   env.attributes = attrs || {};
   return env.gl;
 }});
@@ -51,6 +54,7 @@ globalThis.uiTake = force => {
 };
 globalThis.takeLogs = () => JSON.stringify(logs.splice(0));
 globalThis.errorCount = () => errors;
+globalThis.canvasWidth = () => env ? env.gl.drawingBufferWidth : 0;
 globalThis.frame = (t, frame, base) => {
   audio?.tick();
   if (!env) { pg.runAnimationFrame(cfg.realTime ? performance.now() : t); return base; }
@@ -78,6 +82,12 @@ globalThis.finish = () => JSON.stringify({node: process.version, three, unknown:
 const scriptsOfPage = pageScripts(document, cfg.url, 'JS_GAME');
 const entries = scriptsOfPage.entries;
 if (!scriptsOfPage.steps.length) throw Error('JS_GAME_NO_ENTRY: ' + cfg.url + ' has no <script> to run (module or classic)');
+// 'engine/compute' (js/engine/compute.js): GPU compute for the page, from the same file a browser build carries.
+process.getBuiltinModule('node:module').registerHooks({
+  resolve(specifier, context, next) {
+    return specifier === 'engine/compute' ? {url: new URL('./compute.js', import.meta.url).href, format: 'module', shortCircuit: true} : next(specifier, context);
+  },
+});
 // J18: a page extension (Engine.Js.Offload) may add text to the end of the page's own modules as they load
 // (globalThis.__pageModuleAppend(url, source) -> string or null): the module runs unchanged, then the added lines in its
 // scope.

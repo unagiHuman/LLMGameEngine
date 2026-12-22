@@ -182,7 +182,7 @@ public static partial class THREE
         public Line computeLineDistances()
         {
             var positions = geometry.attributes.position;
-            if (geometry.RayIndices is not null)
+            if (geometry.HasIndex)
                 throw ThreeContract.Unsupported("computeLineDistances on indexed line geometry", "Use non-indexed positions for dashed lines.");
             var distances = new float[positions.count];
             for (int i = 1; i < distances.Length; i++)

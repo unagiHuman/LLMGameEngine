@@ -17,6 +17,8 @@ public sealed class WebGl2CommandFrame
     public IReadOnlyList<ReadOnlyMemory<int>> Overflow { get; init; } = [];
     /// <summary>Large payloads (over 256 KiB) copied at the gl call, addressed by (offset, length) in the words.</summary>
     public ReadOnlyMemory<byte> Arena { get; init; }
+    /// <summary>Large payloads kept outside <see cref="Arena"/>, one each: offset -1 - index in the words.</summary>
+    public IReadOnlyList<ReadOnlyMemory<byte>> ArenaApart { get; init; } = [];
     public long Sequence { get; init; }
     /// <summary>A new page replaces the previous one (a reload): before this frame runs, the backend drops every GL object,
     /// all GL state and the programs of the previous page, and draws with the programs linked since
@@ -59,6 +61,9 @@ public sealed record WebGl2BackendOptions
     public string SpirvCacheDirectory { get; init; }
     /// <summary>Byte limit of the SPIR-V disk cache (oldest files go first). Default 64 MiB.</summary>
     public long SpirvCacheMaxBytes { get; init; } = SpirvDiskCache.DefaultMaxBytes;
+    /// <summary>A shader package (<see cref="WebGl2Backend.WriteShaderPackage"/>) to read instead of translating GLSL. Required on iOS.
+    /// A shader that is not in it fails to link with WEBGL2_SHADER_NOT_PACKAGED. The SPIR-V disk cache is not used with it.</summary>
+    public string ShaderPackage { get; init; }
     /// <summary>Diagnostics: a GPU timestamp at every section of the frame (render pass, clear, resolve, mipmap, upload,
     /// output), read into <see cref="WebGl2CommandFrame.GpuSections"/>. Off by default. Timestamps serialize the sections.</summary>
     public bool PassTimestamps { get; init; }
@@ -67,6 +72,16 @@ public sealed record WebGl2BackendOptions
     /// <summary>J21 diagnostics: time the record by part (<see cref="WebGl2Backend.RecordBreakdown"/>). Off by default; two
     /// clock reads per command and a few per draw.</summary>
     public bool RecordBreakdown { get; init; }
+    /// <summary>Whether shader float arithmetic is kept as written, never fused or regrouped (what GLSL's <c>precise</c> does), so
+    /// that a float hash gives the same value everywhere and value noise has no seams. Null (the default) follows the game's
+    /// runtime option <c>Engine.WebGL2.AllowContraction</c> (true: may be fused) when it is set, else the graphics system:
+    /// kept on Vulkan drivers, not kept on Metal (macOS, iOS), where it makes long shaders many times slower.</summary>
+    public bool? UnfusedArithmetic { get; init; }
+    /// <summary>Whether a render pass is kept in one piece: uploads of data the pass has not used yet run before it, a clear at
+    /// its start replaces the load, and the multisample resolve right after it happens at its end. The picture is the same;
+    /// a tile-based GPU no longer stores and reloads the image each time. Null (the default) follows the game's
+    /// runtime option <c>Engine.WebGL2.WholePasses</c> when it is set, else: on Metal (macOS, iOS) only.</summary>
+    public bool? WholePasses { get; init; }
     /// <summary>Further Vulkan device extensions to require (enabled with the backend's own features; none by default).</summary>
     public IReadOnlyList<string> AdditionalDeviceExtensions { get; init; }
 }
@@ -102,6 +117,8 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
     public HashSet<string> LinkNotes { get; } = [];
     /// <summary>Per-program compile log (game thread).</summary>
     public List<object> ProgramLog { get; } = [];
+    /// <summary>The rule in use: <see cref="WebGl2BackendOptions.UnfusedArithmetic"/>, resolved for this system.</summary>
+    public bool UnfusedArithmetic { get; }
     public int ShadersCompiled => compiler.Compiled;
     public double ShaderCompileMilliseconds => compiler.TotalMs;
     public int Draws => executor?.Draws ?? 0;
@@ -110,6 +127,9 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
     public double PipelineCreateMilliseconds => gpu?.PipelineMs ?? 0;
     /// <summary>Whether the engine renderer offered a driver pipeline cache to the backend's pipelines.</summary>
     public bool UsesDriverPipelineCache => gpu?.UsesDriverCache ?? false;
+    /// <summary>Game thread: adds the SPIR-V of every shader linked so far to a package file for <see cref="WebGl2BackendOptions.ShaderPackage"/>
+    /// (an existing package at that path is kept and extended). Returns the number of shaders in the file.</summary>
+    public int WriteShaderPackage(string path) => compiler.WritePackage(path);
     /// <summary>SPIR-V disk cache counters, or null when it is off.</summary>
     public Dictionary<string, object> SpirvCacheSummary() => compiler.Disk is not { } d ? null : new()
     {
@@ -135,12 +155,18 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
         ArgumentNullException.ThrowIfNull(options);
         breakdown = options.RecordBreakdown;
         timing = options.PassTimestamps; drawTiming = options.PassTimestamps && options.DrawTimestamps;
+        wholePasses = options.WholePasses ?? (AppContext.TryGetSwitch("Engine.WebGL2.WholePasses", out bool whole) ? whole : AppleHost.IsCurrent);
         initialWidth = options.CanvasWidth; initialHeight = options.CanvasHeight; glslDirectory = options.GlslDirectory; wholeFrame = options.DrawsWholeFrame;
-        compiler = new ShaderCompiler(options.SpirvCacheDirectory, options.SpirvCacheMaxBytes);
+        UnfusedArithmetic = options.UnfusedArithmetic
+            ?? (AppContext.TryGetSwitch("Engine.WebGL2.AllowContraction", out bool fused) ? !fused : !AppleHost.IsCurrent);
+        compiler = new ShaderCompiler(options.SpirvCacheDirectory, options.SpirvCacheMaxBytes, UnfusedArithmetic, options.ShaderPackage);
         request = new("WebGL2 backend", true, true, true, options.AdditionalDeviceExtensions?.ToArray());
         if (glslDirectory != null) Directory.CreateDirectory(glslDirectory);
     }
 
+    private readonly bool wholePasses;
+    /// <summary>Render passes recorded so far (every frame).</summary>
+    public int RenderPasses => executor?.Passes ?? 0;
     internal override ForwardRecorderDeviceRequest DeviceRequest => request;
     internal override bool OwnsWholeFrame => wholeFrame;
     /// <summary>True while the WebGL default framebuffer is the engine output (whole-frame mode, canvas size == output size).</summary>
@@ -150,7 +176,7 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
     {
         try
         {
-            gpu = new Gpu(renderer, Owner) { Timing = timing, DrawTiming = drawTiming };
+            gpu = new Gpu(renderer, Owner) { Timing = timing, DrawTiming = drawTiming, WholePasses = wholePasses };
             deviceKey = renderer.RecorderDeviceKey;
             var lim = gpu.Props.Limits;
             info = Json(new()
@@ -170,7 +196,8 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
                     ["MAX_VERTEX_ATTRIBS"] = 16, ["MAX_VERTEX_UNIFORM_VECTORS"] = Math.Max(256, (int)lim.MaxUniformBufferRange / 16),
                     ["MAX_FRAGMENT_UNIFORM_VECTORS"] = Math.Max(224, (int)lim.MaxUniformBufferRange / 16),
                     ["MAX_VARYING_VECTORS"] = Math.Max(15, (int)Math.Min(lim.MaxVertexOutputComponents, lim.MaxFragmentInputComponents) / 4),
-                    ["MAX_SAMPLES"] = 4, ["MAX_TEXTURE_MAX_ANISOTROPY_EXT"] = (int)lim.MaxSamplerAnisotropy,
+                    ["MAX_COLOR_ATTACHMENTS"] = MaxColorTargets(lim), ["MAX_DRAW_BUFFERS"] = MaxColorTargets(lim),
+                    ["MAX_SAMPLES"] = 4, ["MAX_UNIFORM_BLOCK_SIZE"] = (int)Math.Min(lim.MaxUniformBufferRange, 65536), ["UNIFORM_BUFFER_OFFSET_ALIGNMENT"] = (int)Math.Max(16, lim.MinUniformBufferOffsetAlignment), ["MAX_TEXTURE_MAX_ANISOTROPY_EXT"] = (int)lim.MaxSamplerAnisotropy,
                 }
             });
         }
@@ -193,6 +220,14 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
     public string Link(int id, string vertexSource, string fragmentSource)
     {
         var p = Executor.Link(compiler, id, vertexSource, fragmentSource, glslDirectory, LinkNotes, ProgramLog);
+        (linking ?? programs)[id] = p;
+        return Executor.ProgramInfo(p);
+    }
+
+    /// <summary>Game thread, at linkProgram of a compute program (ENGINE_compute).</summary>
+    public string LinkCompute(int id, string source)
+    {
+        var p = Executor.LinkCompute(compiler, id, source, LinkNotes, ProgramLog);
         (linking ?? programs)[id] = p;
         return Executor.ProgramInfo(p);
     }
@@ -221,6 +256,7 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
         frames.TryDequeue(out var work);
         if (work != null && work.ResetContext) ResetContext(work.Programs);
         executor ??= new Executor(gpu, id => programs[id], initialWidth, initialHeight) { Breakdown = breakdown ? new long[Executor.BreakdownNames.Length] : null };
+        executor.NewCommands();
         if (wholeFrame) executor.BeginOutput(frame.Output, frame.Width, frame.Height, frame.OutputLayout);
         if (work != null)
         {
@@ -228,8 +264,8 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
             executor.ReadbackPtr = null; executor.ReadbackBytes = 0;
             lock (frames)
             {
-                foreach (var segment in work.Overflow) executor.Execute(segment.Span, work.Arena.Span);
-                executor.Execute(work.Words.Span, work.Arena.Span);
+                foreach (var segment in work.Overflow) executor.Execute(segment.Span, work.Arena.Span, work.ArenaApart);
+                executor.Execute(work.Words.Span, work.Arena.Span, work.ArenaApart);
             }
             work.ReadbackPointer = executor.ReadbackPtr; work.ReadbackBytes = executor.ReadbackBytes;
         }
@@ -273,6 +309,9 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
 
     /// <summary>Releases the shader compiler (after the presenter is disposed).</summary>
     public void DisposeCompiler() => compiler.Dispose();
+
+    private static int MaxColorTargets(in PhysicalDeviceLimits lim) =>
+        (int)Math.Min(Executor.MaxColorAttachments, Math.Min(lim.MaxColorAttachments, lim.MaxFragmentOutputAttachments));
 
     private static unsafe string CompressedFamilies(Gpu gpu, bool blockCompression)
     {

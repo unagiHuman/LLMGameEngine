@@ -11,9 +11,23 @@ public static partial class THREE
     public const BufferUsage StaticDrawUsage = BufferUsage.Static;
     public const BufferUsage DynamicDrawUsage = BufferUsage.Dynamic;
 
-    /// <summary>Mutable float32 vertex data (Three.js BufferAttribute; Float32BufferAttribute derives from it). Set needsUpdate after writing directly to the array.</summary>
+    /// <summary>A range of array elements marked by addUpdateRange.</summary>
+    public readonly record struct UpdateRange(int start, int count);
+
+    /// <summary>Mutable float32 vertex data (Three.js BufferAttribute; Float32BufferAttribute derives from it). Set needsUpdate after writing directly to the array.
+    /// A float[] or Float32Array given to BufferAttribute or InstancedBufferAttribute is kept, not copied, as in Three.js; Float32BufferAttribute copies it.</summary>
     public class BufferAttribute
     {
+        private List<UpdateRange>? ranges;
+        /// <summary>The ranges added since clearUpdateRanges. The engine uploads the whole attribute on needsUpdate, so a range never hides a change outside it.</summary>
+        public IReadOnlyList<UpdateRange> updateRanges => ranges ?? (IReadOnlyList<UpdateRange>)Array.Empty<UpdateRange>();
+        public void addUpdateRange(int start, int count) => (ranges ??= []).Add(new(start, count));
+        public void clearUpdateRanges() => ranges?.Clear();
+
+        /// <summary>One item per instance: InstancedBufferAttribute, or an InterleavedBufferAttribute over an InstancedInterleavedBuffer.</summary>
+        internal virtual bool PerInstance => false;
+        internal ShaderValueType Type => BufferGeometry.AttributeType(itemSize);
+
         public float[] array { get; }
         public int itemSize { get; }
         /// <summary>Optional name; morph targets use it for morphTargetDictionary.</summary>
@@ -33,7 +47,11 @@ public static partial class THREE
         public bool needsUpdate { set { if (value) Version++; } }
 
         public BufferAttribute(float[] array, int itemSize, bool normalized = false)
-            : this((IReadOnlyList<float>)array, itemSize, normalized) { }
+        {
+            ArgumentNullException.ThrowIfNull(array);
+            CheckItemSize(array.Length, itemSize);
+            (this.array, this.itemSize, this.normalized) = (array, itemSize, normalized);
+        }
 
         public BufferAttribute(Float32Array array, int itemSize, bool normalized = false)
             : this((array ?? throw new ArgumentNullException(nameof(array))).Storage, itemSize, normalized) { }
@@ -66,17 +84,41 @@ public static partial class THREE
         public BufferAttribute setXYZ(int index, double x, double y, double z)
         {
             if (itemSize < 3) throw new RenderContractException("THREE_ATTRIBUTE_SIZE", "Float32BufferAttribute.setXYZ requires itemSize >= 3.");
-            index = checked(index * itemSize);
-            (array[index], array[index + 1], array[index + 2]) = (ToFloat(x), ToFloat(y), ToFloat(z));
+            Write(index, 0, x);
+            Write(index, 1, y);
+            Write(index, 2, z);
             return this;
         }
 
-        public double getX(int index) => array[checked(index * itemSize)];
+        /// <summary>One component of one item. InterleavedBufferAttribute keeps them in its InterleavedBuffer.</summary>
+        private protected virtual double Read(int index, int component) => array[checked(index * itemSize + component)];
+        private protected virtual void Write(int index, int component, double value) => array[checked(index * itemSize + component)] = ToFloat(value);
+        private void Require(int size, string method)
+        {
+            if (itemSize < size) throw new RenderContractException("THREE_ATTRIBUTE_SIZE", $"{method} requires itemSize >= {size}.");
+        }
+
+        public double getX(int index) => Read(index, 0);
+        public double getW(int index) { Require(4, "getW"); return Read(index, 3); }
+        public double getComponent(int index, int component) { Require(component + 1, "getComponent"); return Read(index, component); }
+        public BufferAttribute setComponent(int index, int component, double value) { Require(component + 1, "setComponent"); Write(index, component, value); return this; }
+        public BufferAttribute setX(int index, double x) { Write(index, 0, x); return this; }
+        public BufferAttribute setZ(int index, double z) { Require(3, "setZ"); Write(index, 2, z); return this; }
+        public BufferAttribute setW(int index, double w) { Require(4, "setW"); Write(index, 3, w); return this; }
+        public BufferAttribute setXY(int index, double x, double y)
+        {
+            Require(2, "setXY");
+            Write(index, 0, x);
+            Write(index, 1, y);
+            return this;
+        }
         public BufferAttribute setXYZW(int index, double x, double y, double z, double w)
         {
             if (itemSize < 4) throw new RenderContractException("THREE_ATTRIBUTE_SIZE", "setXYZW requires itemSize >= 4.");
-            int i = checked(index * itemSize);
-            (array[i], array[i + 1], array[i + 2], array[i + 3]) = (ToFloat(x), ToFloat(y), ToFloat(z), ToFloat(w));
+            Write(index, 0, x);
+            Write(index, 1, y);
+            Write(index, 2, z);
+            Write(index, 3, w);
             return this;
         }
 
@@ -84,20 +126,20 @@ public static partial class THREE
         {
             BufferAttribute copy = this switch
             {
-                InstancedBufferAttribute instance => new InstancedBufferAttribute(array, itemSize, normalized, instance.meshPerAttribute),
+                InstancedBufferAttribute instance => new InstancedBufferAttribute((float[])array.Clone(), itemSize, normalized, instance.meshPerAttribute),
                 Uint16BufferAttribute => new Uint16BufferAttribute(Array.ConvertAll(array, v => checked((int)v)), itemSize, normalized),
                 Float32BufferAttribute => new Float32BufferAttribute(array, itemSize, normalized),
-                _ => new BufferAttribute(array, itemSize, normalized)
+                _ => new BufferAttribute((float[])array.Clone(), itemSize, normalized)
             };
             copy.name = name;
             return copy.setUsage(usage);
         }
 
-        public double getY(int index) => array[checked(index * itemSize + 1)];
-        public double getZ(int index) => array[checked(index * itemSize + 2)];
+        public double getY(int index) => Read(index, 1);
+        public double getZ(int index) => Read(index, 2);
         public BufferAttribute setY(int index, double y)
         {
-            array[checked(index * itemSize + 1)] = ToFloat(y);
+            Write(index, 1, y);
             return this;
         }
 
@@ -114,8 +156,9 @@ public static partial class THREE
     /// <summary>A BufferAttribute over float32 storage. Assignable to BufferAttribute, as in Three.js.</summary>
     public class Float32BufferAttribute : BufferAttribute
     {
-        public Float32BufferAttribute(float[] array, int itemSize, bool normalized = false) : base(array, itemSize, normalized) { }
-        public Float32BufferAttribute(Float32Array array, int itemSize, bool normalized = false) : base(array, itemSize, normalized) { }
+        public Float32BufferAttribute(float[] array, int itemSize, bool normalized = false) : base((IReadOnlyList<float>)array, itemSize, normalized) { }
+        public Float32BufferAttribute(Float32Array array, int itemSize, bool normalized = false)
+            : base((IReadOnlyList<float>)(array ?? throw new ArgumentNullException(nameof(array))).Storage, itemSize, normalized) { }
         public Float32BufferAttribute(IReadOnlyList<float> array, int itemSize, bool normalized = false) : base(array, itemSize, normalized) { }
         public Float32BufferAttribute(IReadOnlyList<double> array, int itemSize, bool normalized = false) : base(array, itemSize, normalized) { }
 
@@ -265,16 +308,15 @@ public static partial class THREE
             get
             {
                 foreach (var attribute in inputs.Values)
-                    if (attribute is InstancedBufferAttribute) return true;
+                    if (attribute.PerInstance) return true;
                 return false;
             }
         }
-        internal IEnumerable<KeyValuePair<string, InstancedBufferAttribute>> InstanceAttributes
-            => inputs.Where(pair => pair.Value is InstancedBufferAttribute)
-                .Select(pair => KeyValuePair.Create(pair.Key, (InstancedBufferAttribute)pair.Value));
+        internal IEnumerable<KeyValuePair<string, BufferAttribute>> InstanceAttributes
+            => inputs.Where(pair => pair.Value.PerInstance);
         internal static bool IsBuiltInAttribute(string name) => name is "position" or "normal" or "uv" or "skinIndex" or "skinWeight";
         internal IEnumerable<KeyValuePair<string, BufferAttribute>> VertexAttributes
-            => inputs.Where(pair => pair.Key != "color" && !IsBuiltInAttribute(pair.Key) && pair.Value is not InstancedBufferAttribute);
+            => inputs.Where(pair => pair.Key != "color" && !IsBuiltInAttribute(pair.Key) && !pair.Value.PerInstance);
         internal int VertexAttributeCount { get; private set; }
         internal static ShaderValueType AttributeType(int size) => size switch
         {
@@ -298,7 +340,37 @@ public static partial class THREE
 
         private (N.Vector3 Min, N.Vector3 Max) rayBounds;
         private int rayBoundsRevision = -1, rayBoundsVersion = -1;
-        internal uint[]? RayIndices => indices;
+        internal bool HasIndex => indices is not null;
+
+        /// <summary>The part of the index (or of the vertices without one) that is drawn, as in Three.js. Change it through setDrawRange.</summary>
+        public DrawRange drawRange { get; private set; } = new(0, double.PositiveInfinity);
+        public void setDrawRange(double start, double count)
+        {
+            if (!double.IsFinite(start) || start < 0 || start != Math.Truncate(start) ||
+                !double.IsPositiveInfinity(count) && (!double.IsFinite(count) || count < 0 || count != Math.Truncate(count)))
+                throw new RenderContractException("THREE_DRAW_RANGE", $"setDrawRange({start}, {count}) requires nonnegative integers; count may be PositiveInfinity.");
+            if (drawRange.start == start && drawRange.count == count) return;
+            drawRange = new(start, count);
+            Revision++;
+        }
+
+        private uint[]? rangedIndices;
+        private int rangedRevision = -1, rangedCount = -1;
+        /// <summary>The drawn indices: null when every vertex is drawn in order without an index.</summary>
+        internal uint[]? RayIndices
+        {
+            get
+            {
+                if (drawRange.IsFull) return indices;
+                int total = indices?.Length ?? getAttribute("position")?.count ?? 0;
+                if (rangedRevision == Revision && rangedCount == total) return rangedIndices;
+                int start = (int)Math.Min(drawRange.start, total), count = (int)Math.Min(drawRange.count, total - start);
+                rangedIndices = indices is null
+                    ? Enumerable.Range(start, count).Select(i => (uint)i).ToArray() : indices[start..(start + count)];
+                (rangedRevision, rangedCount) = (Revision, total);
+                return rangedIndices;
+            }
+        }
 
         internal (N.Vector3 Min, N.Vector3 Max) RayBounds()
         {
@@ -350,7 +422,7 @@ public static partial class THREE
             CheckAlive();
             if (inputs.Remove(name, out var attribute))
             {
-                if (attribute is not InstancedBufferAttribute && name != "color" && !IsBuiltInAttribute(name))
+                if (!attribute.PerInstance && name != "color" && !IsBuiltInAttribute(name))
                     VertexAttributeCount--;
                 Revision++;
             }
@@ -368,6 +440,7 @@ public static partial class THREE
             foreach (var (name, attribute) in inputs) copy.setAttribute(name, attribute.clone());
             copy.indices = indices?.ToArray();
             copy.groups = groups.ToArray();
+            copy.drawRange = drawRange;
             copy.morphAttributes.position = morphAttributes.position?.Select(a => a.clone()).ToArray();
             copy.morphAttributes.normal = morphAttributes.normal?.Select(a => a.clone()).ToArray();
             copy.morphTargetsRelative = morphTargetsRelative;
@@ -379,9 +452,9 @@ public static partial class THREE
         public BufferGeometry setAttribute(string name, BufferAttribute attribute)
         {
             ArgumentNullException.ThrowIfNull(attribute);
-            if (attribute is InstancedBufferAttribute)
+            if (attribute.PerInstance)
             {
-                if (inputs.TryGetValue(name, out var existing) && existing is not InstancedBufferAttribute && !IsBuiltInAttribute(name))
+                if (inputs.TryGetValue(name, out var existing) && !existing.PerInstance && !IsBuiltInAttribute(name))
                     throw new RenderContractException("THREE_ATTRIBUTE_RATE", $"'{name}' is already a vertex attribute.");
                 if (this is InstancedBufferGeometry)
                 {
@@ -428,7 +501,7 @@ public static partial class THREE
                     throw new RenderContractException("THREE_ATTRIBUTE_SIZE", $"BufferGeometry '{name}' requires itemSize 1 through 4.");
                 if (inputs.TryGetValue(name, out var existing))
                 {
-                    if (existing is InstancedBufferAttribute)
+                    if (existing.PerInstance)
                         throw new RenderContractException("THREE_ATTRIBUTE_RATE", $"'{name}' is already an instance attribute.");
                 }
                 else
@@ -561,7 +634,7 @@ public static partial class THREE
         // normals, imported meshes and any nonstandard layout to ToForward.
         internal bool MatchesDevelopmentMesh(ForwardMesh mesh)
         {
-            if (Disposed || importedMesh is not null || mesh.SourceSymbol != "THREE.BufferGeometry" ||
+            if (Disposed || importedMesh is not null || !drawRange.IsFull || mesh.SourceSymbol != "THREE.BufferGeometry" ||
                 mesh.FixedTopologyMotion || mesh.GpuSkinning is not null || mesh.GpuMorph is not null ||
                 !mesh.TangentData.IsEmpty || !mesh.VertexColorData.IsEmpty ||
                 mesh.CustomVertexData.Count != VertexAttributeCount ||
@@ -608,6 +681,7 @@ public static partial class THREE
             {
                 if (importedVersions != (Revision, PositionVersion, NormalVersion, UvVersion))
                     throw ThreeContract.Unsupported("Editing GLTFLoader geometry", "Edit the source model and Cook it again to preserve tangents and vertex colors.");
+                if (!drawRange.IsFull) throw ThreeContract.Unsupported("setDrawRange on GLTFLoader geometry", "Copy its attributes and index to a new BufferGeometry.");
                 RenderSceneBudget.Mesh(imported.Vertices.Length, imported.Indices.Length, budget, id);
                 return new(imported with { Id = id });
             }
@@ -640,6 +714,12 @@ public static partial class THREE
                         $"{owner ?? "BufferGeometry"} vertex {i}: normal ({normal.X}, {normal.Y}, {normal.Z}) is zero or not finite on a triangle with area. " +
                         "Give every drawn vertex a non-zero normal: fix the normal attribute, or remove duplicate positions before computeVertexNormals().");
                 vertices[i] = new(positions.XYZ(i), normal, uv?.XY(i) ?? N.Vector2.Zero);
+            }
+            if (!drawRange.IsFull)
+            {
+                triangles = RayIndices!;
+                // WebGL drops an incomplete last triangle. One zero-area triangle keeps an empty range registered and draws no pixel.
+                triangles = triangles.Length < 3 ? [0, 0, 0] : triangles[..(triangles.Length / 3 * 3)];
             }
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             hash.AppendData(MemoryMarshal.AsBytes(vertices.AsSpan()));
@@ -715,8 +795,13 @@ public static partial class THREE
         }
     }
 
+    /// <summary>Start and count of the drawn index or vertex range.</summary>
+    public sealed record DrawRange(double start, double count)
+    {
+        internal bool IsFull => start == 0 && double.IsPositiveInfinity(count);
+    }
+
     public sealed record GeometryGroup(int start, int count, int materialIndex);
-    public sealed record Sphere(Vector3 center, double radius);
 
     public sealed class PlaneGeometry : BufferGeometry
     {

@@ -67,6 +67,8 @@ player's PC. See the [distribution checklist](docs/distribution-checklist.md).
 | Compressed models and textures | `DRACOLoader`, `KTX2Loader`, `MeshoptDecoder` unchanged; decoders at `../node_modules/three/examples/jsm/libs/` (e.g. `dracoLoader.setDecoderPath('../node_modules/three/examples/jsm/libs/draco/gltf/')`). [Loading](docs/js-backend.md#browser-surface) |
 | Sound | `AudioContext` and three.js `AudioListener` / `Audio` / `PositionalAudio`; WAV, MP3, AAC. [Web Audio](docs/js-backend.md#web-audio-j22) |
 | HTML panels | Buttons, sliders, text from a CSS subset are drawn over the canvas. [Visible HTML](docs/js-backend.md#visible-html-panels-info-text-controls) |
+| GPU compute | Write `src/swarm.compute.ts` (TypeScript functions) and import `./swarm.compute.js`: the build and `engine dev` turn it into GPU kernels, on the engine and in a browser with WebGPU. [Guide](tools/compute/README.md), example `examples/js-compute` |
+| Browser version | `engine web C:\games\MyGame-web`: a static folder (itch.io, any web server). [Browser build](docs/js-backend.md#browser-build) |
 | Many objects | `engine new js-ecs-fast MyCrowd C:\games\MyCrowd`: a C# ECS moves tens of thousands of entities; the page draws them. [ECS fast path](docs/ecs-fast.md) |
 
 three.js is r174 (the SDK's copy); a game with its own `node_modules/three` uses that instead. The first build of a JS
@@ -85,6 +87,7 @@ The `engine` verbs call the SDK's scripts, which can be run directly from PowerS
 | `engine dev iterate -Capture shot.png` | `& "$sdk/dev-game.ps1" iterate -Capture shot.png -Project .` |
 | `engine check -Gpu` | `& "$sdk/check-game.ps1" -Project . -Gpu` |
 | `engine build -Runtime NativeAOT` | `& "$sdk/build-game.ps1" -Project . -Runtime NativeAOT` |
+| `engine web C:\games\MyGame-web` | `& "$sdk/publish-js-web.ps1" -Project . -OutputDirectory C:\games\MyGame-web` |
 | `engine release` | `& "$sdk/release-game.ps1" -Project . -Deliver deliverables` |
 
 ## For C#: game-three

@@ -16,7 +16,7 @@ push 済みの `engine` の先端で、`engine` ブランチまたは `origin/en
 pwsh -NoProfile -File eng/publish-engine-sdk.ps1
 ```
 
-- 置き場：`C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\engine-sdk\`（repository の共通 root 配下）。
+- 置き場：`$HOME\UnityProj\LLMGameEngine\artifacts\engine-sdk\`（repository の共通 root 配下）。
   - `builds/<UTC時刻>-<commit7>/EngineSdk/` … 公開した SDK 本体（`binary-sdk.json` を含む）。
   - `builds/<id>/publish.json`、`current.json` … commit・SDK path・`binary-sdk.json` の SHA256・公開時刻。
   - `history.jsonl` … 公開履歴（追記のみ）。
@@ -35,7 +35,7 @@ pwsh -NoProfile -File eng/publish-engine-sdk.ps1
 - 新しいゲームは、`current.json` が指す SDK の生成スクリプトで作る。ゲームの NuGet.Config は SDK の local feed だけを参照し、`game-sdk-manifest` が SDK manifest を固定する（[binary SDK 契約](binary-game-sdk-v1.md)）。
 
 ```powershell
-$sdk = (Get-Content C:\Users\tiger\UnityProj\LLMGameEngine\artifacts\engine-sdk\current.json -Raw | ConvertFrom-Json).sdk
+$sdk = (Get-Content $HOME\UnityProj\LLMGameEngine\artifacts\engine-sdk\current.json -Raw | ConvertFrom-Json).sdk
 pwsh -NoProfile -File "$sdk\new-game.ps1" -Template <template> -Name <Name> -OutputDirectory <new-game-dir>
 pwsh -NoProfile -File "$sdk\build-game.ps1" -Project <new-game-dir>\<Name>.csproj -Runtime CoreCLR -OutputDirectory <new-products-dir>
 ```
@@ -47,4 +47,4 @@ pwsh -NoProfile -File "$sdk\build-game.ps1" -Project <new-game-dir>\<Name>.cspro
 ## 4. 置き場所の注意（2026-10-25 の初回公開で確認）
 
 - 初回公開 `20261025-042722-d57b31e` から、`gravity-gate-development` の生成と CoreCLR Build（エラー0）を確認した。
-- 生成ゲームの NuGet.Config は SDK の `packages/` を **相対パス** で参照する。深い場所（例：一時フォルダの奥）に作ると Windows のパス上限 260 文字を超えて Build できない。ゲームは浅い場所（例：`C:\Users\tiger\UnityProj\games\<Name>`）に作る。作成後にゲームや SDK を移動しない。
+- 生成ゲームの NuGet.Config は SDK の `packages/` を **相対パス** で参照する。深い場所（例：一時フォルダの奥）に作ると Windows のパス上限 260 文字を超えて Build できない。ゲームは浅い場所（例：`$HOME\UnityProj\games\<Name>`）に作る。作成後にゲームや SDK を移動しない。

@@ -313,8 +313,9 @@ public static partial class THREE
             => System.Text.RegularExpressions.Regex.IsMatch(material.fragmentShader ?? "", @"\bdiscard\b");
 
         /// <summary>
-        /// The material of a scene that only holds a visible 2x2 PlaneGeometry mesh whose ShaderMaterial uses a
-        /// screen-plane vertex shader (varying vec2 U; U = uv; gl_Position = vec4(position.xy, 0, 1)), or null.
+        /// The material of a scene that only holds a visible 2x2 PlaneGeometry or one oversized triangle whose
+        /// ShaderMaterial uses a screen-plane vertex shader (varying vec2 U; U = uv or position.xy * 0.5 + 0.5;
+        /// gl_Position = vec4(position.xy, 0, 1)), or null.
         /// </summary>
         private static ShaderMaterial? ScreenPlane(Scene scene)
         {
@@ -328,7 +329,7 @@ public static partial class THREE
                 {
                     if (!child.visible) continue;
                     if (child is Mesh { material: ShaderMaterial material } mesh && mesh.GetType() == typeof(Mesh) && material.visible &&
-                        material.CustomVertexShader && material.FullscreenVarying is not null && CoversScreen(mesh.geometry))
+                        material.CustomVertexShader && CoversScreen(mesh.geometry, material))
                     {
                         found = material;
                         count++;
@@ -339,6 +340,53 @@ public static partial class THREE
             }
             Visit(scene);
             return count == 1 && !other ? found : null;
+        }
+
+        /// <summary>Whether the geometry covers the screen and carries the 0-1 uv that a fullscreen pass supplies.</summary>
+        internal static bool CoversScreen(BufferGeometry geometry, ShaderMaterial material)
+            => material.FullscreenVarying is not null &&
+                (CoversScreen(geometry) || IsScreenTriangle(geometry, material.FullscreenFromPosition, material.side));
+
+        /// <summary>One front-facing triangle (-1,-1), (3,-1), (-1,3): the usual fullscreen triangle.</summary>
+        private static bool IsScreenTriangle(BufferGeometry geometry, bool fromPosition, Side side)
+        {
+            if (geometry.GetType() != typeof(BufferGeometry) || side == BackSide ||
+                geometry.getAttribute("position") is not { itemSize: 2 or 3, array.Length: > 0 } position ||
+                position.array.Length != 3 * position.itemSize || geometry.index is not null) return false;
+            var values = position.array;
+            int size = position.itemSize;
+            int first = -1;
+            for (int i = 0; i < 3; i++) if (values[i * size] == -1 && values[i * size + 1] == -1) first = i;
+            if (first < 0) return false;
+            int right = (first + 1) % 3 * size, top = (first + 2) % 3 * size;
+            if (values[right] != 3 || values[right + 1] != -1 || values[top] != -1 || values[top + 1] != 3) return false;
+            if (fromPosition) return true;
+            if (geometry.getAttribute("uv") is not { itemSize: 2 } uv || uv.array.Length != 6) return false;
+            for (int i = 0; i < 3; i++)
+                if (uv.array[i * 2] != values[i * size] * .5f + .5f || uv.array[i * 2 + 1] != values[i * size + 1] * .5f + .5f) return false;
+            return true;
+        }
+
+        /// <summary>
+        /// WebGL never rejects a fragment on a target without a depth buffer. The engine's scene passes always own one,
+        /// so the picture is the same only when no drawn material tests depth.
+        /// </summary>
+        private static void CheckDepthless(ThreeDraw draw)
+        {
+            void Visit(Object3D node)
+            {
+                if (!node.visible) return;
+                if (node is Mesh mesh && draw.Hidden?.Contains(mesh) != true)
+                {
+                    var material = draw.Materials is { } overrides && overrides.TryGetValue(mesh, out var replaced) ? replaced : mesh.material;
+                    if (material.visible && (material switch { ShaderMaterial shader => shader.depthTest, BillboardMaterial billboard => billboard.depthTest, _ => true }))
+                        throw new RenderContractException("THREE_TARGET_DEPTHLESS",
+                            $"{draw.Label}: a scene drawn into a target with depthBuffer: false needs depthTest: false on every material.")
+                        { Hint = "Set depthTest: false on the scene's materials, or depthBuffer: true on the WebGLRenderTarget." };
+                }
+                foreach (var child in node.children) Visit(child);
+            }
+            Visit(draw.Scene!);
         }
 
         internal static bool CoversScreen(BufferGeometry geometry)
@@ -384,8 +432,6 @@ public static partial class THREE
             if (end < draws.Length && lastScene != end - 1)
                 throw new RenderContractException("THREE_OVERLAY_POST",
                     "A clearDepth() overlay after fullscreen passes is not supported: the overlay draws inline with the main Forward pass. Remove the passes or draw the HUD as sprites in the main scene.");
-            if (draws[lastScene].OrthographicCamera is { } ortho && composer?.SamplingPass?.camera != ortho)
-                throw new RenderContractException("THREE_ORTHOGRAPHIC_TARGET", "Follow the orthographic depth render with a PerspectiveCamera main draw.");
             if (frozen) CheckMrtPlan(draws);
             int main = lastScene;
             while (main > 0 && draws[main].LoadsTarget && draws[main - 1].Target == draws[main].Target) main--;
@@ -430,8 +476,7 @@ public static partial class THREE
                     throw new RenderContractException("THREE_TARGET_RED_RASTER",
                         $"{draw.Label}: use RedFormat on a fullscreen numerical target before the first scene render.");
                 if (draw.Scene is not null && !draw.FullscreenCopy && !target.depthBuffer)
-                    throw ThreeContract.Unsupported(draw.Label + " scene target options",
-                        "Scene targets require depthBuffer.");
+                    CheckDepthless(draw);
                 if (i > main && target.format == RedFormat)
                     throw new RenderContractException("THREE_TARGET_RED_COLOR_PASS",
                         $"{draw.Label}: RedFormat belongs to a fullscreen numerical target before the first scene render.");

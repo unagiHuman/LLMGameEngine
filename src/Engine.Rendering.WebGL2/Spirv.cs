@@ -10,7 +10,8 @@ sealed class Leaf {
     public string Name; public int GlType, Size = 1, Offset, ArrayStride, MatrixStride, Cols = 1, Rows = 1; public int Kind; // 0 float 1 int 2 uint 3 bool
     public int Extent => Offset + (Size - 1) * ArrayStride + (Cols - 1) * MatrixStride + Rows * 4;
 }
-sealed class IoVar { public string Name; public int Location, LocAt, Type, GlType, Locations = 1, Kind; }
+sealed class BlockVar { public string Name; public int Size, Declared, BindingAt, SetAt; }
+sealed class IoVar { public string Name; public int Id, Location, LocAt, Type, GlType, Locations = 1, Kind; }
 sealed class SamplerVar { public string Name; public int GlType, Count = 1, BindingAt, SetAt; public int Dim; public bool Shadow, IsArray; }
 
 sealed class Spirv {
@@ -51,6 +52,7 @@ sealed class Spirv {
                 case 26: Types[(int)w[i + 1]] = new() { Op = op }; break;
                 case 27: Types[(int)w[i + 1]] = new() { Op = op, A = (int)w[i + 2] }; break;
                 case 28: Types[(int)w[i + 1]] = new() { Op = op, A = (int)w[i + 2], B = (int)w[i + 3] }; break;
+                case 29: Types[(int)w[i + 1]] = new() { Op = op, A = (int)w[i + 2] }; break;
                 case 30: Types[(int)w[i + 1]] = new() { Op = op, Members = w.AsSpan(i + 2, n - 2).ToArray().Select(x => (int)x).ToArray() }; break;
                 case 32: Types[(int)w[i + 1]] = new() { Op = op, B = (int)w[i + 2], A = (int)w[i + 3] }; break;
                 case 43: Consts[(int)w[i + 2]] = w[i + 3]; break;
@@ -101,10 +103,7 @@ sealed class Spirv {
     // Default uniform block (relaxed rules: loose uniforms collected into one Block in Uniform storage).
     public (List<Leaf> leaves, int size, int bindingAt, int setAt, string block)? UniformBlock() {
         SpvVar found = null;
-        foreach (var v in Vars) if (v.Storage == 2 && Types[v.Type].Op == 32 && Decs.TryGetValue(PointeeId(v), out var l) && l.Any(d => d.dec == 2)) {
-                if (found != null) throw new Exception("more than one uniform block (UBO) is not supported in J2");
-                found = v;
-            }
+        foreach (var v in Vars) if (v.Storage == 2 && Types[v.Type].Op == 32 && Decs.TryGetValue(PointeeId(v), out var l) && l.Any(d => d.dec == 2) && Name(PointeeId(v)) == DefaultBlock) found = v;
         if (found == null) return null;
         int st = PointeeId(found);
         var leaves = new List<Leaf>();
@@ -117,6 +116,31 @@ sealed class Spirv {
         int size = 0; foreach (var lf in leaves) size = Math.Max(size, lf.Extent);
         Dec(found.Id, 33, out _, out int bAt); Dec(found.Id, 34, out _, out int sAt);
         return (leaves, (size + 15) & ~15, bAt, sAt, Name(st));
+    }
+    public const string DefaultBlock = "gl_DefaultUniformBlock";
+    // Declared interface blocks: storage 2 = uniform blocks (std140; the default block above is not one), 12 = shader storage blocks.
+    public List<BlockVar> Blocks(int storage) {
+        var r = new List<BlockVar>();
+        foreach (var v in Vars) {
+            if (v.Storage != storage) continue;
+            int st = PointeeId(v);
+            if (Name(st) == DefaultBlock) continue;
+            if (Types[st].Op == 28) throw new Exception("unsupported array of interface blocks " + Name(Types[st].A));
+            int size = 0;
+            if (storage == 2) {
+                var leaves = new List<Leaf>(); var ty = Types[st];
+                for (int m = 0; m < ty.Members.Length; m++) {
+                    MemberDecs.TryGetValue((st, m, 35), out int off); MemberDecs.TryGetValue((st, m, 7), out int ms);
+                    Flatten(ty.Members[m], off, "m" + m, ms, leaves);
+                }
+                foreach (var lf in leaves) size = Math.Max(size, lf.Extent);
+                size = (size + 15) & ~15;
+            }
+            Dec(v.Id, 33, out int declared, out int bAt); Dec(v.Id, 34, out _, out int sAt);
+            if (bAt == 0 || sAt == 0) throw new Exception("unsupported interface block without binding/set decoration " + Name(st));
+            r.Add(new() { Name = Name(st), Size = size, Declared = declared, BindingAt = bAt, SetAt = sAt });
+        }
+        return r;
     }
     void Flatten(int t, int offset, string name, int mstride, List<Leaf> outp) {
         var ty = Types[t];
@@ -175,11 +199,33 @@ sealed class Spirv {
             int locs = 1; int gl = 0, kind = 0;
             var ty = Types[t];
             if (ty.Op == 24) { locs = ty.B; (gl, kind, _, _) = GlType(t); }
-            else if (ty.Op == 28) { locs = (int)Consts[ty.B]; }
+            else if (ty.Op == 28) { locs = (int)Consts[ty.B]; if (Types[ty.A].Op is >= 20 and <= 23) (gl, kind, _, _) = GlType(ty.A); }
             else if (ty.Op != 30) (gl, kind, _, _) = GlType(t);
             if (!Dec(v.Id, 30, out int loc, out int at)) throw new Exception("io var without location " + Name(v.Id));
-            r.Add(new() { Name = Name(v.Id), Location = loc, LocAt = at, Type = t, GlType = gl, Locations = locs, Kind = kind });
+            r.Add(new() { Id = v.Id, Name = Name(v.Id), Location = loc, LocAt = at, Type = t, GlType = gl, Locations = locs, Kind = kind });
         }
         return r;
+    }
+
+    // MRT: the fragment outputs the shader statically uses (WebGL's active outputs; a declared but unused one stays an
+    // OpVariable in the SPIR-V), as a bit per location, and those of them that are not float.
+    public (int used, int notFloat) FragmentOutputs() {
+        var touched = new HashSet<int>();
+        for (int i = 5; i < W.Length;) {
+            int op = (int)(W[i] & 0xFFFF), n = (int)(W[i] >> 16);
+            switch (op) {
+                case 61: case 65: case 66: touched.Add((int)W[i + 3]); break;           // OpLoad, OpAccessChain, OpInBoundsAccessChain
+                case 62: touched.Add((int)W[i + 1]); break;                             // OpStore
+                case 63: touched.Add((int)W[i + 1]); touched.Add((int)W[i + 2]); break; // OpCopyMemory
+                case 57: for (int k = 4; k < n; k++) touched.Add((int)W[i + k]); break; // OpFunctionCall arguments
+            }
+            i += n;
+        }
+        int used = 0, notFloat = 0;
+        foreach (var o in Io(3)) {
+            if (!touched.Contains(o.Id)) continue;
+            for (int k = 0; k < o.Locations && o.Location + k < 32; k++) { used |= 1 << (o.Location + k); if (o.Kind != 0) notFloat |= 1 << (o.Location + k); }
+        }
+        return (used, notFloat);
     }
 }

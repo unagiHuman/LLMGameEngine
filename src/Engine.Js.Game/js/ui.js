@@ -997,7 +997,8 @@ export function installUi({document, win, measure, Element, Input, Select}) {
     return null;
   }
   const chain = el => { const s = new Set(); for (let n = el; n && n.nodeType === 1; n = n.parentNode) s.add(n); return s; };
-  let down = null, drag = null;
+  const downs = new Map(); // pointer id -> the element it went down on (two fingers press two buttons)
+  let drag = null;
   const fire = (el, type) => el.dispatchEvent(d => d.makeEvent(type, {bubbles: type !== 'focus' && type !== 'blur', cancelable: type === 'click'}));
   const focusable = el => ['button', 'input', 'select', 'a', 'textarea'].includes(el.localName) || el.hasAttribute('tabindex');
   function setRange(el, x) {
@@ -1025,27 +1026,28 @@ export function installUi({document, win, measure, Element, Input, Select}) {
   function after(type, target, ev, p) {
     if (type === 'pointermove' || type === 'pointerdown' || type === 'pointerup') { const h = chain(target); if (target.localName === 'canvas' && !hits.some(x => x.el === target)) h.clear(); hover = h; }
     if (type === 'pointerleave' || type === 'pointercancel') hover = new Set();
-    if (type === 'pointermove' && drag) setRange(drag.el, p.clientX);
+    if (type === 'pointercancel') { downs.delete(p.pointerId ?? 1); active = new Set(); if (drag?.id === (p.pointerId ?? 1)) drag = null; }
+    if (type === 'pointermove' && drag && drag.id === (p.pointerId ?? 1)) setRange(drag.el, p.clientX);
     if (type === 'pointerdown' && (p.button ?? 0) === 0) {
-      down = target; active = chain(target);
+      downs.set(p.pointerId ?? 1, target); active = chain(target);
       {
         // A click moves the focus (to the body when the target cannot take it, the canvas included).
         const f = focusable(target) && !target.hasAttribute('disabled') ? target : document.body;
         if (document.activeElement !== f) { const old = document.activeElement; f.focus(); if (old && old !== document.body) fire(old, 'blur'); if (f !== document.body) fire(f, 'focus'); }
       }
       if (!ev.defaultPrevented && !target.hasAttribute('disabled')) {
-        if (target.localName === 'input' && target.type === 'range') { drag = {el: target, start: target.value}; document._capture.set(p.pointerId ?? 1, target); setRange(target, p.clientX); }
+        if (target.localName === 'input' && target.type === 'range') { drag = {el: target, start: target.value, id: p.pointerId ?? 1}; document._capture.set(p.pointerId ?? 1, target); setRange(target, p.clientX); }
         if (target.localName === 'select') popup = {select: target, hover: target.selectedIndex};
       }
     }
     if (type === 'pointerup' && (p.button ?? 0) === 0) {
+      const down = downs.get(p.pointerId ?? 1); downs.delete(p.pointerId ?? 1);
       active = new Set();
-      if (drag) { const d = drag; drag = null; if (d.el.value !== d.start) fire(d.el, 'change'); }
+      if (drag && drag.id === (p.pointerId ?? 1)) { const d = drag; drag = null; if (d.el.value !== d.start) fire(d.el, 'change'); }
       if (down && target.localName !== 'canvas') {
         let common = target; const a = chain(down); while (common && !a.has(common)) common = common.parentElement;
         if (common && common.localName !== 'canvas' && common !== document.documentElement) click(common, p);
       }
-      down = null;
     }
   }
   // click, with the checkbox's toggle before the listeners (undone when a listener cancels), then input and change.
@@ -1055,7 +1057,8 @@ export function installUi({document, win, measure, Element, Input, Select}) {
     if (isBox && control.hasAttribute('disabled')) return;
     const before = isBox ? control.checked : null;
     if (isBox) control.checked = control.type === 'radio' ? true : !before;
-    const ok = el.dispatchEvent(d => d.makeEvent('click', {clientX: p.clientX, clientY: p.clientY, offsetX: p.clientX, offsetY: p.clientY, button: 0, buttons: 0, detail: 1}));
+    const ok = el.dispatchEvent(d => d.makeEvent('click', {clientX: p.clientX, clientY: p.clientY, offsetX: p.clientX, offsetY: p.clientY, button: 0, buttons: 0, detail: 1,
+      ...(p.pointerType === 'touch' ? {pointerId: p.pointerId, pointerType: 'touch', isPrimary: p.isPrimary} : {})}));
     if (isBox) {
       if (!ok) control.checked = before;
       else if (control.checked !== before) { fire(control, 'input'); fire(control, 'change'); }

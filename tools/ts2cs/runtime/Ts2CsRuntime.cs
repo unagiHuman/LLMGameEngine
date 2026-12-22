@@ -9,6 +9,9 @@ public static class Js
 {
     public static int ToInt32(double x)
     {
+        int small = (int)x;
+        if (small == x) return small;
+        if (Math.Abs(x) < 9e18) return unchecked((int)(long)x);
         if (double.IsNaN(x) || double.IsInfinity(x)) return 0;
         double t = Math.Truncate(x);
         double m = t % 4294967296.0;
@@ -16,6 +19,8 @@ public static class Js
         return unchecked((int)(uint)m);
     }
 
+    /// <summary>The index of a[i] op= x when calculating it changes something: calculated once, used for the write and the read.</summary>
+    public static int once(int i, out int at) => at = i;
     public static uint ToUint32(double x) => unchecked((uint)ToInt32(x));
     public static double band(double a, double b) => ToInt32(a) & ToInt32(b);
     public static double bor(double a, double b) => ToInt32(a) | ToInt32(b);
@@ -29,6 +34,11 @@ public static class Js
     /// <summary>JS truthiness of a number: 0 and NaN are false.</summary>
     public static bool truthy(double x) => x != 0 && !double.IsNaN(x);
     public static bool truthy(string? s) => !string.IsNullOrEmpty(s);
+    public static bool truthy(double? x) => x is { } v && truthy(v);
+    public static double or(double? a, double b) => truthy(a) ? a!.Value : b;
+    /// <summary><c>a || b</c> and <c>a &amp;&amp; b</c> on strings.</summary>
+    public static string or(string? a, string b) => truthy(a) ? a! : b;
+    public static string? and(string? a, string? b) => truthy(a) ? b : a;
     /// <summary><c>a || b</c> on numbers.</summary>
     public static double or(double a, double b) => truthy(a) ? a : b;
     /// <summary><c>a &amp;&amp; b</c> on numbers.</summary>
@@ -38,6 +48,8 @@ public static class Js
     public static int idx(double x) => (int)x;
 
     /// <summary>Index data for BufferGeometry.setIndex (Engine.Three takes int[]).</summary>
+    public static int[] indices(List<double>? a) => a is null ? null! : ints(a);
+    public static int[] indices(double[]? a) => a is null ? null! : ints(a);
     public static int[] indices(uint[] a)
     {
         var r = new int[a.Length];
@@ -45,6 +57,88 @@ public static class Js
         return r;
     }
 
+    /// <summary>geometry.index.array: Engine.Three gives a read-only int list; this is a copy to read.</summary>
+    public static int[] indexArray(IReadOnlyList<int>? a)
+    {
+        var r = new int[a!.Count];
+        for (int i = 0; i < r.Length; i++) r[i] = a[i];
+        return r;
+    }
+
+    /// <summary>new Array(n) for number[] that grows; the holes read as 0 until written.</summary>
+    public static List<double> numbers(double n) => filled<double>(n);
+    public static List<T> filled<T>(double n)
+    {
+        var r = new List<T>();
+        System.Runtime.InteropServices.CollectionsMarshal.SetCount(r, (int)n);
+        System.Runtime.InteropServices.CollectionsMarshal.AsSpan(r).Clear();
+        return r;
+    }
+
+    public static List<double> list(double[] a) => new(a);
+    public static List<double> list(float[] a) { var r = new List<double>(a.Length); foreach (float x in a) r.Add(x); return r; }
+    public static List<T> list<T>(IEnumerable<T> a) => new(a);
+
+    /// <summary>Array.from({ length: n }, f).</summary>
+    public static List<T> from<T>(double n, Func<T> f) { var r = new List<T>((int)n); for (int i = 0; i < (int)n; i++) r.Add(f()); return r; }
+    public static List<T> from<T>(double n, Func<object?, double, T> f) { var r = new List<T>((int)n); for (int i = 0; i < (int)n; i++) r.Add(f(null, i)); return r; }
+
+    /// <summary>Number(text || n) and Number(text ?? n).</summary>
+    public static double numberOrEmpty(string? s, double n) => string.IsNullOrEmpty(s) ? n : toNumber(s);
+    public static double numberOrNull(string? s, double n) => s is null ? n : toNumber(s);
+    /// <summary>map[key] ??= make().</summary>
+    public static V getOrSet<V>(Dictionary<string, V> map, string key, Func<V> make)
+    {
+        if (map.TryGetValue(key, out var v) && v is not null) return v;
+        return map[key] = make();
+    }
+    /// <summary>Object.keys and Object.values of a Record, in insertion order (until a key is removed).</summary>
+    public static List<string> keys<V>(Dictionary<string, V> map) => [.. map.Keys];
+    public static List<V> values<V>(Dictionary<string, V> map) => [.. map.Values];
+
+    /// <summary>{ ...a, ...b } on dictionaries: later sources win. The values stay the same objects.</summary>
+    public static D merge<D>(D into, params ReadOnlySpan<D> sources) where D : System.Collections.IDictionary
+    {
+        foreach (var source in sources)
+            foreach (System.Collections.DictionaryEntry e in source) into[e.Key] = e.Value;
+        return into;
+    }
+
+    // new Float32Array(list) and the other typed arrays, with the JS conversion of each element.
+    [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+    public static float[] floats(params ReadOnlySpan<double> a) { var r = new float[a.Length]; for (int i = 0; i < r.Length; i++) r[i] = (float)a[i]; return r; }
+    [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+    public static byte[] bytes(params ReadOnlySpan<double> a) { var r = new byte[a.Length]; for (int i = 0; i < r.Length; i++) r[i] = unchecked((byte)ToInt32(a[i])); return r; }
+    [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+    public static sbyte[] sbytes(params ReadOnlySpan<double> a) { var r = new sbyte[a.Length]; for (int i = 0; i < r.Length; i++) r[i] = unchecked((sbyte)ToInt32(a[i])); return r; }
+    [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+    public static short[] shorts(params ReadOnlySpan<double> a) { var r = new short[a.Length]; for (int i = 0; i < r.Length; i++) r[i] = unchecked((short)ToInt32(a[i])); return r; }
+    [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+    public static ushort[] ushorts(params ReadOnlySpan<double> a) { var r = new ushort[a.Length]; for (int i = 0; i < r.Length; i++) r[i] = unchecked((ushort)ToInt32(a[i])); return r; }
+    [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+    public static uint[] uints(params ReadOnlySpan<double> a) { var r = new uint[a.Length]; for (int i = 0; i < r.Length; i++) r[i] = ToUint32(a[i]); return r; }
+    [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+    public static int[] ints(params ReadOnlySpan<double> a) { var r = new int[a.Length]; for (int i = 0; i < r.Length; i++) r[i] = ToInt32(a[i]); return r; }
+    private static ReadOnlySpan<double> Span(List<double> a) => System.Runtime.InteropServices.CollectionsMarshal.AsSpan(a);
+    public static float[] floats(List<double> a) => floats(Span(a));
+    public static byte[] bytes(List<double> a) => bytes(Span(a));
+    public static ushort[] ushorts(List<double> a) => ushorts(Span(a));
+    public static uint[] uints(List<double> a) => uints(Span(a));
+    public static int[] ints(List<double> a) => ints(Span(a));
+    public static float[] floats(float[] a) => (float[])a.Clone();
+    public static uint[] uints(uint[] a) => (uint[])a.Clone();
+    public static int[] ints(int[] a) => (int[])a.Clone();
+
+    /// <summary>s.replace(/pattern/flags, text). $1 and $&amp; keep their JS meaning.</summary>
+    public static string replace(string s, string pattern, string flags, string to)
+    {
+        var o = System.Text.RegularExpressions.RegexOptions.ECMAScript;
+        if (flags.Contains('i')) o |= System.Text.RegularExpressions.RegexOptions.IgnoreCase;
+        if (flags.Contains('m')) o |= System.Text.RegularExpressions.RegexOptions.Multiline;
+        return new System.Text.RegularExpressions.Regex(pattern, o).Replace(s, to, flags.Contains('g') ? -1 : 1);
+    }
+
+    public static string str(double? x) => x is { } v ? str(v) : "undefined";
     /// <summary>JS Number#toString for concatenation and template strings.</summary>
     public static string str(double x)
     {
@@ -52,9 +146,15 @@ public static class Js
         if (double.IsPositiveInfinity(x)) return "Infinity";
         if (double.IsNegativeInfinity(x)) return "-Infinity";
         if (x == 0) return "0";
-        double a = Math.Abs(x);
-        if (a >= 1e21 || a < 1e-6) return x.ToString("R", CultureInfo.InvariantCulture).Replace("E+", "e+").Replace("E-", "e-");
-        return x.ToString("R", CultureInfo.InvariantCulture);
+        if (x == (int)x) return ((int)x).ToString(CultureInfo.InvariantCulture);
+        string text = x.ToString("R", CultureInfo.InvariantCulture);
+        int e = text.IndexOf('E');
+        if (e < 0) return text;
+        // .NET writes 1E+20 and 1E-06 where JS writes all digits (1e-6 to 1e21) or 1e+21 and 1e-7.
+        int power = int.Parse(text.AsSpan(e + 1), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
+        if (power is >= 21 or < -6) return text[..e] + (power < 0 ? "e-" : "e+") + Math.Abs(power).ToString(CultureInfo.InvariantCulture);
+        string sign = x < 0 ? "-" : "", digits = text[..e].Replace("-", "").Replace(".", "");
+        return power < 0 ? sign + "0." + new string('0', -power - 1) + digits : sign + digits.PadRight(power + 1, '0');
     }
 
     public static string str(string? s) => s ?? "undefined";
@@ -108,6 +208,8 @@ public static class JsMath
     public static double cbrt(double x) => Math.Cbrt(x);
     public static double exp(double x) => Math.Exp(x);
     public static double log(double x) => Math.Log(x);
+    public static double log1p(double x) { double u = 1 + x; return u == 1 || double.IsInfinity(u) ? x : Math.Log(u) * (x / (u - 1)); }
+    public static double expm1(double x) { double u = Math.Exp(x), v = u - 1; return u == 1 ? x : v == -1 || double.IsInfinity(u) ? v : v * x / Math.Log(u); }
     public static double log2(double x) => Math.Log2(x);
     public static double log10(double x) => Math.Log10(x);
     public static double pow(double x, double y) => Math.Pow(x, y);
@@ -125,6 +227,9 @@ public static class JsMath
     public static double max(double a, double b) => double.IsNaN(a) || double.IsNaN(b) ? double.NaN : Math.Max(a, b);
     public static double max(double a, double b, double c) => max(max(a, b), c);
     public static double imul(double a, double b) => Js.imul(a, b);
+    public static double min(params ReadOnlySpan<double> a) { double r = double.PositiveInfinity; foreach (double x in a) r = min(r, x); return r; }
+    public static double max(params ReadOnlySpan<double> a) { double r = double.NegativeInfinity; foreach (double x in a) r = max(r, x); return r; }
+    public static double hypot(params ReadOnlySpan<double> a) { double r = 0; foreach (double x in a) r += x * x; return Math.Sqrt(r); }
     [ThreadStatic] private static Random? random0;
     public static double random() => (random0 ??= new Random(0)).NextDouble();
 }
@@ -195,6 +300,9 @@ public static class JsArray
     public static void forEach(this double[] a, Action<double, double> f) { for (int i = 0; i < a.Length; i++) f(a[i], i); }
     public static bool some<T>(this List<T> a, Func<T, bool> f) { for (int i = 0; i < a.Count; i++) if (f(a[i])) return true; return false; }
     public static bool every<T>(this List<T> a, Func<T, bool> f) { for (int i = 0; i < a.Count; i++) if (!f(a[i])) return false; return true; }
+    public static bool some<T>(this List<T> a, Func<T, double, bool> f) { for (int i = 0; i < a.Count; i++) if (f(a[i], i)) return true; return false; }
+    public static bool every<T>(this List<T> a, Func<T, double, bool> f) { for (int i = 0; i < a.Count; i++) if (!f(a[i], i)) return false; return true; }
+    public static double findIndex<T>(this List<T> a, Func<T, bool> f) { for (int i = 0; i < a.Count; i++) if (f(a[i])) return i; return -1; }
     public static bool some(this double[] a, Func<double, bool> f) { for (int i = 0; i < a.Length; i++) if (f(a[i])) return true; return false; }
     public static double reduce(this double[] a, Func<double, double, double> f, double initial)
     {
@@ -217,6 +325,55 @@ public static class JsArray
         return r;
     }
 
+    /// <summary>map whose result is a number[] that is a List&lt;double&gt; in this program.</summary>
+    public static List<double> mapNumbers<T>(this IReadOnlyList<T> a, Func<T, double> f) { var r = new List<double>(a.Count); for (int i = 0; i < a.Count; i++) r.Add(f(a[i])); return r; }
+    public static List<double> mapNumbers<T>(this IReadOnlyList<T> a, Func<T, double, double> f) { var r = new List<double>(a.Count); for (int i = 0; i < a.Count; i++) r.Add(f(a[i], i)); return r; }
+    // Object3D.children is a read-only list in Engine.Three.
+    public static List<R> map<T, R>(this IReadOnlyList<T> a, Func<T, R> f) { var r = new List<R>(a.Count); for (int i = 0; i < a.Count; i++) r.Add(f(a[i])); return r; }
+    public static void forEach<T>(this IReadOnlyList<T> a, Action<T> f) { for (int i = 0; i < a.Count; i++) f(a[i]); }
+    public static T? find<T>(this List<T> a, Func<T, bool> f) { for (int i = 0; i < a.Count; i++) if (f(a[i])) return a[i]; return default; }
+    // number | undefined
+    public static T? popValue<T>(this List<T> a) where T : struct { if (a.Count == 0) return null; T v = a[^1]; a.RemoveAt(a.Count - 1); return v; }
+    public static T? shiftValue<T>(this List<T> a) where T : struct { if (a.Count == 0) return null; T v = a[0]; a.RemoveAt(0); return v; }
+    public static T? findValue<T>(this List<T> a, Func<T, bool> f) where T : struct { for (int i = 0; i < a.Count; i++) if (f(a[i])) return a[i]; return null; }
+    public static T? atValue<T>(this List<T> a, double i) where T : struct { int k = (int)(i < 0 ? a.Count + i : i); return k >= 0 && k < a.Count ? a[k] : null; }
+    /// <summary>a.push(...items).</summary>
+    public static double pushAll<T>(this List<T> a, List<T> items) { a.AddRange(items); return a.Count; }
+    /// <summary>a.length = n.</summary>
+    public static void setLength<T>(this List<T> a, double n)
+    {
+        int count = (int)n, before = a.Count;
+        System.Runtime.InteropServices.CollectionsMarshal.SetCount(a, count);
+        if (count > before) System.Runtime.InteropServices.CollectionsMarshal.AsSpan(a)[before..].Clear();
+    }
+
+    public static List<T> splice<T>(this List<T> a, double start, double deleteCount, params ReadOnlySpan<T> items)
+    {
+        int s = (int)start; if (s < 0) s = Math.Max(0, a.Count + s); s = Math.Min(s, a.Count);
+        int n = (int)Math.Clamp(deleteCount, 0, a.Count - s);
+        var removed = a.GetRange(s, n);
+        a.RemoveRange(s, n);
+        a.InsertRange(s, items);
+        return removed;
+    }
+
+    public static List<T> fill<T>(this List<T> a, T v) { System.Runtime.InteropServices.CollectionsMarshal.AsSpan(a).Fill(v); return a; }
+    public static float[] fill(this float[] a, double v) { Array.Fill(a, (float)v); return a; }
+    public static int[] fill(this int[] a, double v) { Array.Fill(a, Js.ToInt32(v)); return a; }
+    public static uint[] fill(this uint[] a, double v) { Array.Fill(a, Js.ToUint32(v)); return a; }
+    public static byte[] fill(this byte[] a, double v) { Array.Fill(a, unchecked((byte)Js.ToInt32(v))); return a; }
+    public static float[] slice(this float[] a, double start = 0) => a[(int)start..];
+    public static float[] slice(this float[] a, double start, double end) => a[(int)start..(int)end];
+    public static string join(this List<double> a, string sep = ",") => string.Join(sep, a.ConvertAll(Js.str));
+    public static double push<T>(this List<T> a, params ReadOnlySpan<T> v) { a.AddRange(v); return a.Count; }
+    public static List<T> filter<T>(this List<T> a, Func<T, double, bool> f)
+    {
+        var r = new List<T>();
+        for (int i = 0; i < a.Count; i++) if (f(a[i], i)) r.Add(a[i]);
+        return r;
+    }
+
+    public static List<T> splice<T>(this List<T> a, double start) => a.splice(start, double.PositiveInfinity);
     public static double push<T>(this List<T> a, T v) { a.Add(v); return a.Count; }
     public static double push<T>(this List<T> a, T v, T w) { a.Add(v); a.Add(w); return a.Count; }
     public static double unshift<T>(this List<T> a, T v) { a.Insert(0, v); return a.Count; }
@@ -234,10 +391,48 @@ public static class JsArray
     public static string join<T>(this List<T> a, string sep = ",") => string.Join(sep, a);
     public static List<T> sort<T>(this List<T> a, Func<T, T, double> f) { a.Sort((x, y) => Math.Sign(f(x, y))); return a; }
     public static double[] fill(this double[] a, double v) { Array.Fill(a, v); return a; }
+    public static double[] fill(this double[] a, double v, double start, double end = double.PositiveInfinity) { Part(a, start, end).Fill(v); return a; }
+    public static float[] fill(this float[] a, double v, double start, double end = double.PositiveInfinity) { Part(a, start, end).Fill((float)v); return a; }
+    public static byte[] fill(this byte[] a, double v, double start, double end = double.PositiveInfinity) { Part(a, start, end).Fill(unchecked((byte)Js.ToInt32(v))); return a; }
+    public static ushort[] fill(this ushort[] a, double v) { Array.Fill(a, unchecked((ushort)Js.ToInt32(v))); return a; }
+    private static Span<T> Part<T>(T[] a, double start, double end)
+    {
+        int At(double x) => (int)Math.Clamp(Math.Truncate(x < 0 ? a.Length + x : x), 0, a.Length);
+        int s = At(start);
+        return a.AsSpan(s, Math.Max(0, At(end) - s));
+    }
     public static float[] subarray(this float[] a, double start, double end) => a[(int)start..(int)end];
     public static uint[] subarray(this uint[] a, double start, double end) => a[(int)start..(int)end];
     public static void set(this float[] a, float[] from, double offset = 0) => Array.Copy(from, 0, a, (int)offset, from.Length);
     public static void set(this uint[] a, uint[] from, double offset = 0) => Array.Copy(from, 0, a, (int)offset, from.Length);
+}
+
+/// <summary>JS String methods. Comparisons are ordinal, as in JS.</summary>
+public static class JsString
+{
+    public static string replace(this string s, string from, string to)
+    {
+        int i = s.IndexOf(from, StringComparison.Ordinal);
+        return i < 0 ? s : string.Concat(s.AsSpan(0, i), to, s.AsSpan(i + from.Length));
+    }
+    public static string replaceAll(this string s, string from, string to) => s.Replace(from, to, StringComparison.Ordinal);
+    public static List<string> split(this string s, string by) => by.Length == 0 ? [.. s.Select(c => c.ToString())] : [.. s.Split(by)];
+    public static string trim(this string s) => s.Trim();
+    public static bool startsWith(this string s, string v) => s.StartsWith(v, StringComparison.Ordinal);
+    public static bool endsWith(this string s, string v) => s.EndsWith(v, StringComparison.Ordinal);
+    public static bool includes(this string s, string v) => s.Contains(v, StringComparison.Ordinal);
+    public static double indexOf(this string s, string v) => s.IndexOf(v, StringComparison.Ordinal);
+    public static string padStart(this string s, double n, string fill = " ") { while (s.Length < n) s = fill[..Math.Min(fill.Length, (int)n - s.Length)] + s; return s; }
+    public static string padEnd(this string s, double n, string fill = " ") { while (s.Length < n) s += fill[..Math.Min(fill.Length, (int)n - s.Length)]; return s; }
+    public static string toUpperCase(this string s) => s.ToUpperInvariant();
+    public static string toLowerCase(this string s) => s.ToLowerInvariant();
+    public static string slice(this string s, double start, double end = double.PositiveInfinity)
+    {
+        int from = At(start, s.Length), to = At(end, s.Length);
+        return from < to ? s[from..to] : "";
+        static int At(double x, int n) => (int)Math.Clamp(x < 0 ? n + x : x, 0, n);
+    }
+    public static double charCodeAt(this string s, double i) => i >= 0 && i < s.Length ? s[(int)i] : double.NaN;
 }
 
 /// <summary>JS Set and Map methods on HashSet and Dictionary.</summary>
@@ -248,8 +443,16 @@ public static class JsCollections
     public static bool delete<T>(this HashSet<T> s, T v) => s.Remove(v);
     public static void clear<T>(this HashSet<T> s) => s.Clear();
     public static bool has<K, V>(this Dictionary<K, V> m, K k) where K : notnull => m.ContainsKey(k);
-    public static V? get<K, V>(this Dictionary<K, V> m, K k) where K : notnull => m.TryGetValue(k, out var v) ? v : default;
+    public static V? get<K, V>(this Dictionary<K, V> m, K k) where K : notnull where V : class? => m.TryGetValue(k, out var v) ? v : null;
+    /// <summary>Map.get on numbers and booleans: null when the key is missing, where get would give 0.</summary>
+    public static V? getValue<K, V>(this Dictionary<K, V> m, K k) where K : notnull where V : struct => m.TryGetValue(k, out var v) ? v : null;
     public static Dictionary<K, V> set<K, V>(this Dictionary<K, V> m, K k, V v) where K : notnull { m[k] = v; return m; }
     public static bool delete<K, V>(this Dictionary<K, V> m, K k) where K : notnull => m.Remove(k);
     public static void clear<K, V>(this Dictionary<K, V> m) where K : notnull => m.Clear();
+}
+
+/// <summary>Map.get of numbers and other values: a missing key is undefined (null), not 0.</summary>
+public static class JsValueMap
+{
+    public static V? get<K, V>(this Dictionary<K, V> m, K k) where K : notnull where V : struct => m.TryGetValue(k, out var v) ? v : null;
 }

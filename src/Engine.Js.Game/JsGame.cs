@@ -127,6 +127,11 @@ public static class JsGame
         JsGameArgs a;
         try { a = JsGameArgs.Parse(args); }
         catch (ArgumentException e) { Console.Error.WriteLine(e.Message); return 2; }
+        if (a.ComputeConvert != null)
+        {
+            try { return JsCompute.Main(a.ComputeConvert, a.ComputeTools); }
+            catch (Exception e) { Console.Error.WriteLine(e is InvalidOperationException or IOException or JsGameException ? e.Message : e.ToString()); return 1; }
+        }
         a.PowerThrottling = a.AllowPowerThrottling ? "allowed (--allow-power-throttling)" : JsProcessPower.KeepExecutionSpeed();
         try
         {
@@ -151,6 +156,10 @@ internal sealed class JsGameArgs
     public string Capture, Stats, Dev, Query = "";
     /// <summary>J23: --input-replay file.json (with --capture or --self-test): input through the window's own handlers.</summary>
     public string InputReplay;
+    /// <summary>GPU kernels in TypeScript (JsCompute): --compute-convert &lt;game&gt; converts them into this product and exits;
+    /// --compute-tools &lt;dir&gt; is the SDK's converter (with it or with --dev).</summary>
+    public string ComputeConvert, ComputeTools;
+    public string ShaderPackage, ShaderPackageOut;
     public bool SelfTest, Hidden;
     public int Frames = -1, Width, Height;
     public double Seconds = 10;
@@ -177,8 +186,15 @@ internal sealed class JsGameArgs
                 case "--seconds": a.Seconds = double.Parse(Next(ref i, "--seconds"), CultureInfo.InvariantCulture); break;
                 case "--frames": a.Frames = int.Parse(Next(ref i, "--frames"), CultureInfo.InvariantCulture); break;
                 case "--dev": a.Dev = Path.GetFullPath(Next(ref i, "--dev")); break;
+                case "--compute-convert": a.ComputeConvert = Path.GetFullPath(Next(ref i, "--compute-convert")); break;
+                case "--compute-tools": a.ComputeTools = Path.GetFullPath(Next(ref i, "--compute-tools")); break;
                 case "--input-replay": a.InputReplay = Path.GetFullPath(Next(ref i, "--input-replay")); break;
                 case "--hidden": a.Hidden = true; break;
+                // macOS: the page on JavaScriptCore from a bundle.mjs file, as on iPhone (JsWebGl2Host.Bundle).
+                case "--js-bundle": JsWebGl2Host.Bundle = Path.GetFullPath(Next(ref i, "--js-bundle")); break;
+                // The translated shaders this run used, for an iPhone app (an existing file is extended), and a run that uses only such a file.
+                case "--shader-package-out": a.ShaderPackageOut = Path.GetFullPath(Next(ref i, "--shader-package-out")); break;
+                case "--shader-package": a.ShaderPackage = Path.GetFullPath(Next(ref i, "--shader-package")); break;
                 case "--present-overlap":
                     {
                         string v = Next(ref i, "--present-overlap");
@@ -257,7 +273,7 @@ internal sealed class JsGameHost : IDisposable
     private readonly JsTickThread tickThread;
     private TickState tickState;
     private long launchMainBytes, launchWorkerBytes; private double launchMainMs;
-    private double lastPresentMs, lastPresentWaitMs, lastBeforeFrameMs;
+    private double lastScriptMs, lastPresentMs, lastPresentWaitMs, lastBeforeFrameMs;
 
     public JsGameHost(JsGameOptions options, JsGameArgs args)
     {
@@ -269,7 +285,7 @@ internal sealed class JsGameHost : IDisposable
         string title = options.Title ?? TitleOf(File.ReadAllText(html)) ?? Path.GetFileNameWithoutExtension(Environment.ProcessPath ?? "game");
         int w = args.Width > 0 ? args.Width : options.Width, h = args.Height > 0 ? args.Height : options.Height;
         bool visible = !(args.Deterministic || args.Hidden);
-        backend = new WebGl2Backend(new WebGl2BackendOptions { CanvasWidth = 300, CanvasHeight = 150, DrawsWholeFrame = true });
+        backend = new WebGl2Backend(new WebGl2BackendOptions { CanvasWidth = 300, CanvasHeight = 150, DrawsWholeFrame = true, ShaderPackage = args.ShaderPackage });
         placeholder = current = Placeholder();
         ui = new JsHtmlUi { Note = n => Console.Error.WriteLine("warn: " + n) };
         presentOverlap = args.PresentOverlap;
@@ -280,13 +296,15 @@ internal sealed class JsGameHost : IDisposable
         // between frames, and the present thread owns the renderer and the presenter.
         if (MainThreadWindow) { CreateWindow(title, w, h, visible); present.Invoke(CreatePresenter); }
         else present.Invoke(() => { CreateWindow(title, w, h, visible); CreatePresenter(); });
-        if (args.Dev != null) dev = new JsDevWatcher(args.Dev, root, options.Html);
+        if (args.Dev != null && JsWebGl2Host.Bundle != null) throw new JsGameException("JS_GAME_DEV_BUNDLE: --dev reloads the game's module files; it does not work with --js-bundle (a file made from them)");
+        if (args.Dev != null) dev = new JsDevWatcher(args.Dev, root, options.Html, args.ComputeTools);
         if (args.InputReplay != null)
         {
             if (!args.Deterministic) throw new JsGameException("JS_GAME_INPUT_REPLAY_MODE: --input-replay runs with --capture or --self-test");
             replay = JsInputReplay.Load(args.InputReplay);
             OnWindowThread(window.BeginInputReplay);
         }
+        if (dev?.SourceError is { } bad) throw new JsGameException(bad);
         js = Load(1, out string failure);
         if (js == null) throw new JsGameException(failure);
         audio = loadedAudio;
@@ -322,7 +340,7 @@ internal sealed class JsGameHost : IDisposable
     {
         try
         {
-            renderer = ForwardRenderer.CreateWindowRenderer(Shaders(), window.Width, window.Height, backend, args.PresentPath);
+            renderer = ForwardRenderer.CreateWindowRenderer(Shaders(AppContext.BaseDirectory), window.Width, window.Height, backend, args.PresentPath);
             presenter = renderer.CreateWindowPresenter(hwnd, RenderPresentMode.Fifo, WindowOutputSize.FollowClient, 1);
         }
         catch (RenderContractException e) when (!args.PresentPathGiven && args.PresentPath == WindowPresentPath.DxgiFlip)
@@ -332,7 +350,7 @@ internal sealed class JsGameHost : IDisposable
             Console.Error.WriteLine("warn: JS_GAME_PRESENT_PATH_FALLBACK DxgiFlip -> RendererDevice (" + presentPathFallback + ")");
             renderer?.Dispose(); renderer = null;
             args.PresentPath = WindowPresentPath.RendererDevice;
-            renderer = ForwardRenderer.CreateWindowRenderer(Shaders(), window.Width, window.Height, backend, args.PresentPath);
+            renderer = ForwardRenderer.CreateWindowRenderer(Shaders(AppContext.BaseDirectory), window.Width, window.Height, backend, args.PresentPath);
             presenter = renderer.CreateWindowPresenter(hwnd, RenderPresentMode.Fifo, WindowOutputSize.FollowClient, 1);
         }
     }
@@ -347,9 +365,9 @@ internal sealed class JsGameHost : IDisposable
         return string.IsNullOrWhiteSpace(t) ? null : t;
     }
 
-    private static ForwardShaderPaths Shaders()
+    internal static ForwardShaderPaths Shaders(string root)
     {
-        string dir = Path.Combine(AppContext.BaseDirectory, "shaders");
+        string dir = Path.Combine(root, "shaders");
         string S(string name) => Path.Combine(dir, name);
         if (!File.Exists(S("forward.vert.spv"))) throw new JsGameException("JS_GAME_SHADERS_MISSING: " + dir + " (the SDK copies its fixed shaders into the product)");
         return new ForwardShaderPaths(S("forward.vert.spv"), S("forward.frag.spv"), S("shadow.vert.spv"), S("ui.vert.spv"), S("ui.frag.spv"), S("forward.frag.spv.reflection.json"))
@@ -357,7 +375,7 @@ internal sealed class JsGameHost : IDisposable
     }
 
     // The engine scene of a JS game is empty: the WebGL2 backend draws the whole frame into the engine output.
-    private static RenderSceneFrame Placeholder()
+    internal static RenderSceneFrame Placeholder()
     {
         string state = "js-game";
         string hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(state)));
@@ -510,9 +528,9 @@ internal sealed class JsGameHost : IDisposable
 
     public int Run()
     {
-        if (args.Capture != null) return Capture();
-        if (args.SelfTest) return SelfTest();
-        return Play();
+        int result = args.Capture != null ? Capture() : args.SelfTest ? SelfTest() : Play();
+        if (args.ShaderPackageOut != null) Console.WriteLine($"JS_GAME_SHADER_PACKAGE {backend.WriteShaderPackage(args.ShaderPackageOut)} shaders {args.ShaderPackageOut}");
+        return result;
     }
 
     private bool Ticking => options.Tick != null || options.Step != null;
@@ -564,7 +582,9 @@ internal sealed class JsGameHost : IDisposable
             before(context, alpha);
             lastBeforeFrameMs = Stopwatch.GetElapsedTime(b0).TotalMilliseconds;
         }
+        long script = Stopwatch.GetTimestamp();
         var f = js.CallFrame("frame", timeMs, frame);
+        lastScriptMs = Stopwatch.GetElapsedTime(script).TotalMilliseconds;
         UpdateUi();
         Submit(f, false);
         js.RunEventLoop();
@@ -637,7 +657,7 @@ internal sealed class JsGameHost : IDisposable
         DxgiPresentationStatistics dxgiStart = null;
         var intervals = new List<double>(4096); var pageMs = new List<double>(4096); var tickTimes = new List<double>(4096);
         var tickWaits = new List<double>(4096); var presentMs = new List<double>(4096); var beforeMs = new List<double>(4096);
-        var presentWaits = new List<double>(4096);
+        var presentWaits = new List<double>(4096); var scriptMs = new List<double>(4096);
         long tickBytes = 0; double tickFrom = -1;
         double last = 0, statsEnd = args.Stats != null ? args.Seconds * 1000 : double.PositiveInfinity;
         int frame = 0;
@@ -704,7 +724,7 @@ internal sealed class JsGameHost : IDisposable
             {
                 double t = clock.Elapsed.TotalMilliseconds;
                 if (frame == 31) { presentState.Begin(); dxgiStart = present.Invoke(() => presenter.DxgiPresentation()); }
-                if (frame > 30) { intervals.Add(t - last); pageMs.Add(page); presentMs.Add(lastPresentMs); presentWaits.Add(lastPresentWaitMs); beforeMs.Add(lastBeforeFrameMs); presentState.Sample(); }
+                if (frame > 30) { intervals.Add(t - last); pageMs.Add(page); scriptMs.Add(lastScriptMs); presentMs.Add(lastPresentMs); presentWaits.Add(lastPresentWaitMs); beforeMs.Add(lastBeforeFrameMs); presentState.Sample(); }
                 last = t;
                 if (t >= statsEnd + 500) break;
             }
@@ -721,6 +741,8 @@ internal sealed class JsGameHost : IDisposable
             var summary = new Dictionary<string, object>
             {
                 ["mode"] = "stats", ["frames"] = intervals.Count, ["frameIntervalMs"] = Percentiles(intervals), ["pageAndSubmitMs"] = Percentiles(pageMs),
+                // The page's animation frame alone (JavaScript with its gl calls), on this script engine.
+                ["scriptMs"] = Percentiles(scriptMs), ["scriptEngine"] = JsWebGl2Host.Bundle == null ? "libnode" : "JavaScriptCore",
                 ["output"] = $"{presenter.OutputExtent.Width}x{presenter.OutputExtent.Height}",
                 ["beforeFrameMs"] = Percentiles(beforeMs), ["presentCallMs"] = Percentiles(presentMs),
                 // J21: presentCallMs is the present thread's record + submit + present of a frame (of the previous frame,
@@ -799,8 +821,9 @@ internal sealed class JsGameHost : IDisposable
     private void Reload(IReadOnlyList<string> changed)
     {
         long t0 = Stopwatch.GetTimestamp();
-        EndPresent();
-        var next = Load(generation + 1, out string failure);
+        EndLastFrame();
+        string failure = dev.SourceError;
+        var next = failure == null ? Load(generation + 1, out failure) : null;
         double ms = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
         if (next == null)
         {
@@ -819,9 +842,17 @@ internal sealed class JsGameHost : IDisposable
         dev.Report(true, generation, ms, null, changed, loadNotices);
     }
 
+    // The frame in flight may be one that failed: it is reported, and the edit that repairs the page still loads.
+    private void EndLastFrame()
+    {
+        try { present.Wait(); }
+        catch (Exception e) { Console.Error.WriteLine("JS_GAME_FRAME_FAILED: " + dev.SourcePaths(e.Message)); }
+        EndPresent();
+    }
+
     private void DevCapture(JsDevCapture request)
     {
-        EndPresent();
+        EndLastFrame();
         try
         {
             if (uiLayer != null) CaptureWindow(request.Png, (int)context.Frame, 0);
@@ -846,7 +877,7 @@ internal sealed class JsGameHost : IDisposable
         {
             ["runtime"] = System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported ? "CoreCLR" : "NativeAOT",
             ["output"] = $"{presenter.OutputExtent.Width}x{presenter.OutputExtent.Height}", ["devicePixelRatio"] = dpr, ["presentPath"] = args.PresentPath.ToString(), ["presentPathFallback"] = presentPathFallback ?? "", ["powerThrottling"] = args.PowerThrottling,
-            ["draws"] = backend.Draws, ["pipelines"] = backend.PipelinesCreated, ["shadersCompiled"] = backend.ShadersCompiled,
+            ["draws"] = backend.Draws, ["pipelines"] = backend.PipelinesCreated, ["shadersCompiled"] = backend.ShadersCompiled, ["unfusedArithmetic"] = backend.UnfusedArithmetic,
             ["unsupported"] = backend.Unsupported(), ["linkNotes"] = backend.LinkNotes.Order().ToArray(), ["contextResets"] = backend.ContextResets,
             ["page"] = JsonDocument.Parse(js.Call("finish")).RootElement,
         };
@@ -899,6 +930,7 @@ internal sealed class JsGameConfig
 [System.Text.Json.Serialization.JsonSerializable(typeof(string))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(bool))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(JsDevStatus))]
+[System.Text.Json.Serialization.JsonSerializable(typeof(JsComputeResult))]
 internal sealed partial class JsGameJson : System.Text.Json.Serialization.JsonSerializerContext { }
 
 /// <summary>J17b: the thread that runs <see cref="JsGameOptions.Step"/>. One step at a time: Start, then Wait on the main
@@ -987,7 +1019,7 @@ public sealed class JsPageExtensionContext(JSValue global, string root, string h
 /// <summary>The registered page extensions (in registration order).</summary>
 public static class JsPageExtensions
 {
-    private static readonly List<IJsPageExtension> list = [];
+    private static readonly List<IJsPageExtension> list = [new JsInstances()]; // every page has js/engine/instances.js
     internal static IReadOnlyList<IJsPageExtension> All => list;
     public static void Add(IJsPageExtension extension)
     {

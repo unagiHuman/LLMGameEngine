@@ -16,6 +16,31 @@ unsafe sealed class Gpu {
     public bool ClipControl = true, Core14; KhrPushDescriptor pushKhr;
     public string DeviceName, Driver;
     public CommandBuffer Cmd;
+    // WebGl2BackendOptions.WholePasses: the draws of a render pass go into a secondary command buffer (Cmd while the pass is
+    // open), so that Frame, the engine's own command buffer, can still take copies that run before the pass.
+    public bool WholePasses; public CommandBuffer Frame;
+    readonly CommandPool[] passPools = new CommandPool[Slots]; readonly List<CommandBuffer>[] passes = { new(), new(), new() }; int passesUsed;
+    public void OpenPass(uint colors, Format* color, Format depth, bool stencil, int samples) {
+        var list = passes[Slot];
+        if (passPools[Slot].Handle == 0) {
+            var pci = new CommandPoolCreateInfo { SType = StructureType.CommandPoolCreateInfo, QueueFamilyIndex = Renderer.RecorderQueueFamily };
+            CommandPool pool; Check(vk.CreateCommandPool(Device, &pci, null, &pool)); passPools[Slot] = pool;
+        }
+        if (passesUsed == list.Count) {
+            var ai = new CommandBufferAllocateInfo { SType = StructureType.CommandBufferAllocateInfo, CommandPool = passPools[Slot], Level = CommandBufferLevel.Secondary, CommandBufferCount = 1 };
+            CommandBuffer made; Check(vk.AllocateCommandBuffers(Device, &ai, &made)); list.Add(made);
+        }
+        var cmd = list[passesUsed++];
+        var ri = new CommandBufferInheritanceRenderingInfo {
+            SType = StructureType.CommandBufferInheritanceRenderingInfo, ColorAttachmentCount = colors, PColorAttachmentFormats = color,
+            DepthAttachmentFormat = depth, StencilAttachmentFormat = stencil ? depth : Format.Undefined, RasterizationSamples = (SampleCountFlags)samples
+        };
+        var ii = new CommandBufferInheritanceInfo { SType = StructureType.CommandBufferInheritanceInfo, PNext = &ri };
+        var bi = new CommandBufferBeginInfo { SType = StructureType.CommandBufferBeginInfo, Flags = CommandBufferUsageFlags.OneTimeSubmitBit | CommandBufferUsageFlags.RenderPassContinueBit, PInheritanceInfo = &ii };
+        Check(vk.BeginCommandBuffer(cmd, &bi));
+        Cmd = cmd;
+    }
+    public CommandBuffer ClosePass() { var pass = Cmd; Check(vk.EndCommandBuffer(pass)); Cmd = Frame; return pass; }
     public int Slot = -1;
     // Per engine GPU slot (0, 1) and the synchronous GPU1 frame (2): retired objects and the host rings its commands read.
     public const int Slots = 3, SynchronousSlot = 2;
@@ -49,7 +74,8 @@ unsafe sealed class Gpu {
 
     // Called at the start of recording into an engine slot (the slot's previous submission has completed).
     public void BeginSlot(int slot, CommandBuffer cmd) {
-        Slot = slot; Cmd = cmd;
+        Slot = slot; Cmd = Frame = cmd; passesUsed = 0;
+        if (passPools[slot].Handle != 0) Check(vk.ResetCommandPool(Device, passPools[slot], 0));
         if (staging[slot] == null) {
             staging[slot] = new HostRing(this, 8 << 20, BufferUsageFlags.TransferSrcBit, 16);
             uniforms[slot] = new HostRing(this, 4 << 20, BufferUsageFlags.UniformBufferBit | BufferUsageFlags.VertexBufferBit, Math.Max(16, Props.Limits.MinUniformBufferOffsetAlignment));
@@ -71,7 +97,7 @@ unsafe sealed class Gpu {
     public void EndSlot() {
         vk.CmdWriteTimestamp(Cmd, PipelineStageFlags.BottomOfPipeBit, queries[Slot], 1);
         queried[Slot] = true;
-        Slot = -1; Cmd = default;
+        Slot = -1; Cmd = Frame = default;
     }
     // The engine fence of this slot's frame completed: read its GPU time, release retired objects, rewind its rings.
     public void CompleteSlot(int slot) {
@@ -140,9 +166,9 @@ unsafe sealed class Gpu {
     }
     // Released while recording slot k: freed when slot k's engine fence completes. Outside a frame: immediately (device idle).
     public void Later(Action a) { if (Slot >= 0) garbage[Slot].Add(a); else a(); }
-    public void PushDescriptors(PipelineLayout layout, uint count, WriteDescriptorSet* writes) {
-        if (Core14) vk.CmdPushDescriptorSet(Cmd, PipelineBindPoint.Graphics, layout, 0, count, writes);
-        else pushKhr.CmdPushDescriptorSet(Cmd, PipelineBindPoint.Graphics, layout, 0, count, writes);
+    public void PushDescriptors(PipelineLayout layout, uint count, WriteDescriptorSet* writes, PipelineBindPoint point = PipelineBindPoint.Graphics) {
+        if (Core14) vk.CmdPushDescriptorSet(Cmd, point, layout, 0, count, writes);
+        else pushKhr.CmdPushDescriptorSet(Cmd, point, layout, 0, count, writes);
     }
     public double PipelineMs; public bool UsesDriverCache;
     public Pipeline CreatePipeline(GraphicsPipelineCreateInfo* ci) {
@@ -155,11 +181,21 @@ unsafe sealed class Gpu {
         PipelineMs += System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds;
         return pipe;
     }
+    public Pipeline CreateComputePipeline(ComputePipelineCreateInfo* ci) {
+        Pipeline pipe;
+        long t = System.Diagnostics.Stopwatch.GetTimestamp();
+        var cache = Renderer.RecorderPipelineCache;
+        if (cache.Handle == 0) Check(vk.CreateComputePipelines(Device, default, 1, ci, null, &pipe));
+        else lock (Renderer.RecorderPipelineCacheAccess) Check(vk.CreateComputePipelines(Device, cache, 1, ci, null, &pipe));
+        PipelineMs += System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds;
+        return pipe;
+    }
     // Device idle: everything.
     public void Dispose() {
         for (int s = 0; s < Slots; s++) {
             foreach (var g in garbage[s]) g(); garbage[s].Clear();
             staging[s]?.Dispose(); uniforms[s]?.Dispose();
+            if (passPools[s].Handle != 0) vk.DestroyCommandPool(Device, passPools[s], null);
             if (queries[s].Handle != 0) vk.DestroyQueryPool(Device, queries[s], null);
         }
     }

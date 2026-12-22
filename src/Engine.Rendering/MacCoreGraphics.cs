@@ -3,7 +3,7 @@ using System.Security.Cryptography;
 
 namespace Engine.Rendering;
 
-/// <summary>macOS image decode (ImageIO) and font lookup (CoreText), shared by the asset cooker and the JS host.</summary>
+/// <summary>macOS and iOS image decode (ImageIO) and font lookup (CoreText), shared by the asset cooker and the JS host.</summary>
 internal static unsafe partial class MacCoreGraphics
 {
     internal const string CF = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation";

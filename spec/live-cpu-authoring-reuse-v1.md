@@ -41,7 +41,7 @@ Liveの`authoring-cpu-benchmark`は明示診断用CLIで、固定C／D／E制作
 
 ```powershell
 .tools/dotnet/dotnet.exe <products>/Engine.GraphicsShowcase.Live.dll authoring-cpu-benchmark `
-  --engine-root C:/Users/tiger/UnityProj/LLMGameEngine `
+  --engine-root $HOME/UnityProj/LLMGameEngine `
   --output <fresh-output> --variants <C-D-E-source-root> `
   --cook-cache <independent-cache> --rounds 4
 ```

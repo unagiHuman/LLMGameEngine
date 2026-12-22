@@ -37,6 +37,12 @@ public static partial class THREE
         public void addEventListener(string type, Action callback)
         {
             ArgumentNullException.ThrowIfNull(callback);
+            if (DomElement.IsPointer(type))
+            {
+                Action<PointerEvent> wrapped = _ => callback();
+                if (pointerCallbacks.TryAdd((type, callback), wrapped)) addEventListener(type, wrapped);
+                return;
+            }
             var listeners = Listeners(type);
             if (!listeners.Contains(callback)) listeners.Add(callback);
         }
@@ -44,18 +50,34 @@ public static partial class THREE
         public void removeEventListener(string type, Action callback)
         {
             ArgumentNullException.ThrowIfNull(callback);
+            if (DomElement.IsPointer(type))
+            {
+                if (pointerCallbacks.Remove((type, callback), out var wrapped)) removeEventListener(type, wrapped);
+                return;
+            }
             Listeners(type).Remove(callback);
         }
+
+        private readonly Dictionary<(string Type, Action Callback), Action<PointerEvent>> pointerCallbacks = [];
+
+        /// <summary>Pointer events bubble from the canvas to the window in a browser: these are the events of document.body.</summary>
+        public void addEventListener(string type, Action<PointerEvent> callback) => document.body.addEventListener(type, callback);
+        public void removeEventListener(string type, Action<PointerEvent> callback) => document.body.removeEventListener(type, callback);
+        public void addEventListener(string type, Action<WheelEvent> callback) => document.body.addEventListener(type, callback);
+        public void removeEventListener(string type, Action<WheelEvent> callback) => document.body.removeEventListener(type, callback);
 
         private List<Action> Listeners(string type) => type switch
         {
             "resize" => resizeListeners,
             "blur" => blurListeners,
-            _ => throw ThreeContract.Unsupported($"window event '{type}'", "Use resize or blur.")
+            _ => throw ThreeContract.Unsupported($"window event '{type}'", "Use resize, blur or a pointer event.")
         };
 
+        // e => ... without a parameter type stays a keyboard listener.
+        [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
         public void addEventListener(string type, Action<KeyboardEvent> callback)
             => keyboard.Add(KeyboardType(type), callback);
+        [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
         public void removeEventListener(string type, Action<KeyboardEvent> callback)
             => keyboard.Remove(KeyboardType(type), callback);
 
@@ -115,7 +137,7 @@ public static partial class THREE
     [ThreadStatic] internal static Engine.Rendering.RenderBudgetPolicy? CurrentDataBudget;
     // Only the Cook thread has physical limits during declaration. Playback checks the
     // packed buffers and actual images on the device that owns them.
-    internal sealed record CookLimits(uint Texture, uint Volume, uint Layers, uint UniformBytes, uint Attributes);
+    internal sealed record CookLimits(uint Texture, uint Volume, uint Layers, uint UniformBytes, uint Attributes, uint Varyings);
     [ThreadStatic] internal static CookLimits? CurrentLimits;
     internal static long InputLimit => CurrentDataBudget?.InputBytes ?? Engine.Rendering.RenderBudgetPolicy.DefaultInputBytes;
     internal const string DataBudgetHint =
@@ -160,6 +182,25 @@ public static partial class THREE
         public bool antialias { get; init; }
         /// <summary>Optional desktop screen MSAA override (2, 4 or 8). Zero lets the device choose.</summary>
         public int samples { get; init; }
+
+        // The browser context options. The engine's screen is opaque, has depth and no stencil, and is redrawn every frame:
+        // the values that ask for that are accepted, and others stop here instead of being ignored.
+        public bool alpha { get; init => field = Only(value, false, "alpha", "The game window is opaque; draw a background."); }
+        public bool depth { get; init => field = Only(value, true, "depth", "Set depthTest and depthWrite to false on the material."); } = true;
+        public bool stencil { get; init => field = Only(value, false, "stencil", "Use a mask texture or discard."); }
+        public bool premultipliedAlpha { get; init => field = Only(value, true, "premultipliedAlpha", "The game window is opaque."); } = true;
+        public bool preserveDrawingBuffer { get; init => field = Only(value, false, "preserveDrawingBuffer", "Keep the picture in a WebGLRenderTarget."); }
+        public bool logarithmicDepthBuffer { get; init => field = Only(value, false, "logarithmicDepthBuffer", "Raise camera.near."); }
+        /// <summary>default, high-performance or low-power. A browser hint; the engine chooses the device itself.</summary>
+        public string powerPreference
+        {
+            get;
+            init => field = value is "default" or "high-performance" or "low-power" ? value
+                : throw ThreeContract.Unsupported($"WebGLRenderer powerPreference '{value}'", "Use default, high-performance or low-power.");
+        } = "default";
+
+        private static bool Only(bool value, bool supported, string name, string hint) => value == supported ? value
+            : throw ThreeContract.Unsupported($"WebGLRenderer {name}: {(value ? "true" : "false")}", hint);
     }
 
     public sealed partial class WebGLRenderer
