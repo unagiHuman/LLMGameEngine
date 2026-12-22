@@ -16,8 +16,9 @@ namespace Samples.LanternTrail.Ios;
 
 /// <summary>--self-test: plays the whole game on the device with made-up fingers, on a save of its own.
 /// --brief reports every four seconds. --one-frame waits for the GPU inside each frame, to compare.
+/// --move: writes every image of slow pans (far, near), of the way from far to near and of a camera at rest.
 /// --soak N: keeps playing for N seconds and prints pace, GPU time, memory, heat and battery every half minute.</summary>
-internal sealed partial class TrailCheck(int soakSeconds, bool brief, bool overlap) : TrailPhone
+internal sealed partial class TrailCheck(int soakSeconds, bool brief, bool overlap, bool move) : TrailPhone
 {
     protected override string SaveName => "trail-check.save";
     private static string Output => Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
@@ -37,6 +38,7 @@ internal sealed partial class TrailCheck(int soakSeconds, bool brief, bool overl
         foreach (string old in Directory.Exists(Output) ? Directory.GetFiles(Output) : []) File.Delete(old);
         Directory.CreateDirectory(Output);
         if (soakSeconds > 0) { UIKit.UIApplication.SharedApplication.IdleTimerDisabled = true; UIKit.UIDevice.CurrentDevice.BatteryMonitoringEnabled = true; base.Start(); phase = 20; began = Stopwatch.GetTimestamp(); return; }
+        if (move) { base.Start(); phase = 30; wait = 5; return; }
         // A damaged save must not stop the game or disappear.
         string path = Path.Combine(IosGameHost.SaveDirectory, SaveName); File.Delete(path + ".refused"); File.WriteAllBytes(path, new byte[100]);
         stopwatch = Stopwatch.GetTimestamp(); base.Start(); fullWidth = Screen.Width;
@@ -109,6 +111,8 @@ internal sealed partial class TrailCheck(int soakSeconds, bool brief, bool overl
                 phase = 10;
                 Print("PASS"); break;
             case 14: view++; phase = 13; break;
+            case 30: if (view == Moves.Sum(m => m.Count)) { Print($"moves {view} images"); Print("PASS"); phase = 10; break; } phase = 31; break;
+            case 31: view++; phase = 30; break;
             case 20:
                 Walk(); double minutes = Stopwatch.GetElapsedTime(began).TotalMinutes;
                 if (interval.Count < (brief ? 230 : 1750)) break;
@@ -125,6 +129,20 @@ internal sealed partial class TrailCheck(int soakSeconds, bool brief, bool overl
     }
     protected override float PixelsPerPoint => Array.IndexOf(NSProcessInfo.ProcessInfo.Arguments, "--pixels") is > 0 and var at ? float.Parse(NSProcessInfo.ProcessInfo.Arguments[at + 1], System.Globalization.CultureInfo.InvariantCulture) : base.PixelsPerPoint;
     private const int Views = 5;
+    /// <summary>The pans move the whole orthographic image by a quarter of a pixel to the side and an eighth up or down for each image.</summary>
+    private static readonly (string Name, int Count)[] Moves = [("rest", 4), ("pan-far", 33), ("pan-near", 33), ("dolly", 49)];
+    private static ForwardCamera Between(ForwardCamera far, ForwardCamera near, float t) => far with
+    { ViewProjection = Matrix4x4.Lerp(far.ViewProjection, near.ViewProjection, t), Eye = Vector3.Lerp(far.Eye, near.Eye, t), ViewDirection = Vector3.Normalize(Vector3.Lerp(far.ViewDirection, near.ViewDirection, t)) };
+    private void PresentMove(ForwardFrameInput input)
+    {
+        int at = view, move = 0; while (at >= Moves[move].Count) at -= Moves[move++].Count;
+        float aspect = (float)Screen.Width / Screen.Height; var (width, height) = RenderSize; string name = Moves[move].Name;
+        ForwardCamera far = TrailScene.Camera(TrailLook.Day, false, aspect), near = TrailScene.Camera(TrailLook.Day, true, aspect), camera = name == "pan-near" ? near : far;
+        if (name == "dolly") camera = Between(far, near, at / (Moves[move].Count - 1f));
+        else if (name != "rest") camera = camera with { ViewProjection = camera.ViewProjection * Matrix4x4.CreateTranslation(.5f * at / width, .25f * at / height, 0) };
+        Presenter.Present(input with { Overlay = null, Scene = input.Scene with { Camera = camera } }, true);
+        Png.Write(Path.Combine(Output, $"{name}-{at:00}.png"), Presenter.CaptureDiagnosticRgba(), width, height);
+    }
     /// <summary>Along the edges, so that the game does not end.</summary>
     private void Walk()
     {
@@ -160,6 +178,7 @@ internal sealed partial class TrailCheck(int soakSeconds, bool brief, bool overl
 
     protected override void Present(RenderSceneFrame frame)
     {
+        if (phase == 31) { PresentMove(frame.ToForwardFrameInput()); return; }
         if (measure == 0 && phase != 14 && shot is null && overlap) { base.Present(frame); return; }
         var input = frame.ToForwardFrameInput();
         if (measure > 0)
@@ -171,7 +190,7 @@ internal sealed partial class TrailCheck(int soakSeconds, bool brief, bool overl
         {
             ForwardCamera far = TrailScene.Camera(TrailLook.Day, false, (float)Screen.Width / Screen.Height), near = TrailScene.Camera(TrailLook.Day, true, (float)Screen.Width / Screen.Height);
             float t = view / (Views - 1f);
-            input = input with { Scene = input.Scene with { Camera = far with { ViewProjection = Matrix4x4.Lerp(far.ViewProjection, near.ViewProjection, t), Eye = Vector3.Lerp(far.Eye, near.Eye, t), ViewDirection = Vector3.Normalize(Vector3.Lerp(far.ViewDirection, near.ViewDirection, t)) } } };
+            input = input with { Scene = input.Scene with { Camera = Between(far, near, t) } };
         }
         Presenter.Present(input, shot is not null);
         if (shot is null) return;
