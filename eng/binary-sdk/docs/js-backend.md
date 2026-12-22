@@ -129,7 +129,19 @@ The page's HTML is drawn by the engine UI over the canvas, from a CSS subset; te
 
 Supported: HTML parsed into a DOM tree, events with capture/bubble (mouse events and `click` from pointers),
 `requestAnimationFrame`, `innerWidth`, `resize`, `focus` / `blur`, `location`, `console`, range/select form values,
-WebGL2 (three.js r174's use, multisampled renderbuffers, blit resolve).
+WebGL2 (three.js r174's use, multisampled renderbuffers, blit resolve, multiple render targets).
+- Multiple render targets: `new THREE.WebGLRenderTarget(w, h, {count: n})` with `layout(location = i) out` in a GLSL3
+  `ShaderMaterial`, up to `MAX_DRAW_BUFFERS` / `MAX_COLOR_ATTACHMENTS` (8, or the GPU's limit if lower). Each texture may have
+  its own type (RGBA8, half, float); depth, `samples` (each target is resolved), mipmaps, blending, `clear()` and the color mask
+  act on every target, as in WebGL2. In raw WebGL2, `drawBuffers` takes `NONE` entries and `readBuffer` picks the attachment
+  that `readPixels` and `blitFramebuffer` read.
+  - A draw whose fragment shader has no float output for an enabled target is not drawn, as in Chrome (INVALID_OPERATION), and is
+    named once on stderr and under `unsupported` in the `--capture` / `--stats` summary: `WEBGL2_DRAW_BUFFER_WITHOUT_OUTPUT`
+    (e.g. a `MeshBasicMaterial` drawn into a `count: 2` target) or `WEBGL2_DRAW_BUFFER_OUTPUT_TYPE`.
+  - Throws where it is called: `WEBGL2_DRAW_BUFFERS_INVALID` (an entry other than `NONE` or its own `COLOR_ATTACHMENTi`),
+    `WEBGL2_DRAW_BUFFERS_LIMIT`, `WEBGL2_COLOR_ATTACHMENT_LIMIT`, `WEBGL2_READ_BUFFER_INVALID`.
+  - Not built: integer color targets, `clearBuffer*` (the methods are absent), a blend state per target
+    (`OES_draw_buffers_indexed` is not offered), `gl_FragData` in GLSL ES 1.00, one `blitFramebuffer` into several targets.
 - Loading: `fetch` (GET of `file:`, `data:` and `blob:` URLs, relative to the page; a missing file rejects with
   `TypeError: Failed to fetch` and `JS_FETCH_NOT_FOUND` on the console; http(s) rejects the same way with
   `JS_FETCH_NETWORK`: there is no network), `Blob`, `URL.createObjectURL`, `<img>` (PNG, JPEG, BMP, GIF),

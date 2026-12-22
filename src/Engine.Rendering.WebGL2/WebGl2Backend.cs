@@ -170,6 +170,7 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
                     ["MAX_VERTEX_ATTRIBS"] = 16, ["MAX_VERTEX_UNIFORM_VECTORS"] = Math.Max(256, (int)lim.MaxUniformBufferRange / 16),
                     ["MAX_FRAGMENT_UNIFORM_VECTORS"] = Math.Max(224, (int)lim.MaxUniformBufferRange / 16),
                     ["MAX_VARYING_VECTORS"] = Math.Max(15, (int)Math.Min(lim.MaxVertexOutputComponents, lim.MaxFragmentInputComponents) / 4),
+                    ["MAX_COLOR_ATTACHMENTS"] = MaxColorTargets(lim), ["MAX_DRAW_BUFFERS"] = MaxColorTargets(lim),
                     ["MAX_SAMPLES"] = 4, ["MAX_TEXTURE_MAX_ANISOTROPY_EXT"] = (int)lim.MaxSamplerAnisotropy,
                 }
             });
@@ -273,6 +274,9 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
 
     /// <summary>Releases the shader compiler (after the presenter is disposed).</summary>
     public void DisposeCompiler() => compiler.Dispose();
+
+    private static int MaxColorTargets(in PhysicalDeviceLimits lim) =>
+        (int)Math.Min(Executor.MaxColorAttachments, Math.Min(lim.MaxColorAttachments, lim.MaxFragmentOutputAttachments));
 
     private static unsafe string CompressedFamilies(Gpu gpu, bool blockCompression)
     {

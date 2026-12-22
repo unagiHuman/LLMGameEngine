@@ -35,6 +35,7 @@ unsafe sealed partial class Executor {
             BuildProgram(p, vs, fs, notes);
             p.VsWords = vs; p.FsWords = fs;
             p.UsesWindowY = UsesWindowY(fs);
+            (p.FsOutputs, p.FsNotFloat) = new Spirv(fs).FragmentOutputs();
             if (p.UsesWindowY) {
                 // A second fragment stage for drawing straight into the y-flipped engine output; same interface, so the
                 // same reflection patches apply (BuildProgram on copies).
@@ -244,24 +245,37 @@ unsafe sealed partial class Executor {
         EndRendering();
         if (needBarrier) FullBarrier();
         var fb = fbos[drawFb];
-        var c = Resolve(fb.Color); var d = Resolve(fb.Depth ?? fb.Stencil);
-        uint w = c.view.Handle != 0 ? c.w : d.w, h = c.view.Handle != 0 ? c.h : d.h;
-        if (c.view.Handle != 0 && d.view.Handle != 0) { w = Math.Min(c.w, d.w); h = Math.Min(c.h, d.h); }
-        var ca = new RenderingAttachmentInfo { SType = StructureType.RenderingAttachmentInfo, ImageView = c.view, ImageLayout = ImageLayout.General, LoadOp = AttachmentLoadOp.Load, StoreOp = AttachmentStoreOp.Store };
+        var d = Resolve(fb.Depth ?? fb.Stencil);
+        // GL draws into the intersection of the attached images, drawn into (gl.drawBuffers) or not.
+        uint w = uint.MaxValue, h = uint.MaxValue, count = 0; int samples = 0, drawMask = 0; ulong formats = 0; Format first = Format.Undefined;
+        if (d.view.Handle != 0) { w = d.w; h = d.h; samples = d.samples; }
+        var ca = stackalloc RenderingAttachmentInfo[MaxColorAttachments];
+        for (int k = 0; k < MaxColorAttachments; k++) {
+            // A gap (NONE, or nothing attached) stays a null view: output k is discarded there.
+            ca[k] = new RenderingAttachmentInfo { SType = StructureType.RenderingAttachmentInfo, ImageLayout = ImageLayout.General, LoadOp = AttachmentLoadOp.Load, StoreOp = AttachmentStoreOp.Store };
+            var c = Resolve(fb.Colors[k]);
+            if (c.view.Handle == 0) continue;
+            w = Math.Min(w, c.w); h = Math.Min(h, c.h);
+            if (samples != 0 && samples != c.samples) throw new Exception("framebuffer attachments with different samples (GL: FRAMEBUFFER_INCOMPLETE_MULTISAMPLE)");
+            samples = c.samples;
+            if (((fb.DrawMask >> k) & 1) == 0) continue;
+            ca[k].ImageView = c.view; count = (uint)k + 1; drawMask |= 1 << k; formats |= (ulong)(byte)c.fmt << 8 * k;
+            if (first == Format.Undefined) first = c.fmt;
+        }
+        if (samples == 0) { samples = 1; w = h = 0; }
         var da = new RenderingAttachmentInfo { SType = StructureType.RenderingAttachmentInfo, ImageView = d.view, ImageLayout = ImageLayout.General, LoadOp = AttachmentLoadOp.Load, StoreOp = AttachmentStoreOp.Store };
         var ri = new RenderingInfo {
             SType = StructureType.RenderingInfo, RenderArea = new Rect2D(new Offset2D(0, 0), new Extent2D(w, h)), LayerCount = 1,
-            ColorAttachmentCount = c.view.Handle != 0 ? 1u : 0u, PColorAttachments = &ca,
+            ColorAttachmentCount = count, PColorAttachments = ca,
             PDepthAttachment = d.view.Handle != 0 ? &da : null, PStencilAttachment = d.view.Handle != 0 && d.stencil ? &da : null
         };
-        if (g.Timing) Mark(passLabel = $"pass fb{drawFb} {w}x{h} s{(c.view.Handle != 0 ? c.samples : d.samples)} {(c.view.Handle != 0 ? c.fmt : "-")}/{(d.view.Handle != 0 ? d.fmt : "-")}");
+        if (g.Timing) Mark(passLabel = $"pass fb{drawFb} {w}x{h} s{samples} {(drawMask != 0 ? first : "-")}{(count > 1 ? "x" + System.Numerics.BitOperations.PopCount((uint)drawMask) : "")}/{(d.view.Handle != 0 ? d.fmt : "-")}");
         vk.CmdBeginRendering(g.Cmd, &ri);
         inRendering = true; renderFb = drawFb; renderExtent = new Extent2D(w, h);
         renderFlip = drawFb == 0 && DefaultColor.External;
-        renderColorFmt = c.view.Handle != 0 ? c.fmt : Format.Undefined;
+        renderDrawMask = drawMask; renderColorFmts = formats;
         renderDepthFmt = d.view.Handle != 0 ? d.fmt : Format.Undefined;
-        renderSamples = c.view.Handle != 0 ? c.samples : d.view.Handle != 0 ? d.samples : 1;
-        if (c.view.Handle != 0 && d.view.Handle != 0 && c.samples != d.samples) throw new Exception("framebuffer attachments with different samples (GL: FRAMEBUFFER_INCOMPLETE_MULTISAMPLE)");
+        renderSamples = samples;
         boundPipeline = default; ForgetCommandState();
     }
     // J21: the command buffer's state set by the last draw (viewport, scissor, depth bias, blend constants, vertex and index
@@ -279,10 +293,11 @@ unsafe sealed partial class Executor {
     }
     void Clear(int bits) {
         EnsureRendering();
-        var atts = stackalloc ClearAttachment[2]; uint n = 0;
-        if ((bits & 0x4000) != 0 && renderColorFmt != Format.Undefined && colorMask != 0) {
+        var atts = stackalloc ClearAttachment[MaxColorAttachments + 1]; uint n = 0;
+        if ((bits & 0x4000) != 0 && renderDrawMask != 0 && colorMask != 0) {
             if (colorMask != 15) Unsupported.Add("clear with partial colorMask");
-            atts[n++] = new ClearAttachment(ImageAspectFlags.ColorBit, 0, new ClearValue(new ClearColorValue(clearColor[0], clearColor[1], clearColor[2], clearColor[3])));
+            for (int k = 0; k < MaxColorAttachments; k++)
+                if (((renderDrawMask >> k) & 1) != 0) atts[n++] = new ClearAttachment(ImageAspectFlags.ColorBit, (uint)k, new ClearValue(new ClearColorValue(clearColor[0], clearColor[1], clearColor[2], clearColor[3])));
         }
         var aspect = (ImageAspectFlags)0;
         if ((bits & 0x100) != 0 && depthMask && renderDepthFmt != Format.Undefined) aspect |= ImageAspectFlags.DepthBit;
@@ -291,7 +306,7 @@ unsafe sealed partial class Executor {
         if (n == 0) return;
         var rect = new ClearRect(ScissorRect(), 0, 1);
         if (rect.Rect.Extent.Width == 0 || rect.Rect.Extent.Height == 0) return;
-        if (g.Timing) Mark("clear " + (n == 2 ? "color+depth" : atts[0].AspectMask == ImageAspectFlags.ColorBit ? "color" : "depth") + " in " + passLabel);
+        if (g.Timing) Mark("clear " + (aspect != 0 && n > 1 ? "color+depth" : atts[0].AspectMask == ImageAspectFlags.ColorBit ? "color" : "depth") + " in " + passLabel);
         vk.CmdClearAttachments(g.Cmd, n, atts, 1, &rect);
         if (g.Timing) Mark(passLabel + " draws");
     }
@@ -354,7 +369,7 @@ unsafe sealed partial class Executor {
         int funcs = 0;
         int dr = (depthTest ? 1 : 0) | (depthMask ? 2 : 0) | (depthFunc & 7) << 2 | (cull ? (cullMode == 0x404 ? 1 : cullMode == 0x405 ? 2 : 3) : 0) << 5
                  | (FrontFaceCw ? 0 : 1) << 7 | colorMask << 8 | (polyOffset ? 1 : 0) << 12 | (alphaToCoverage && renderSamples > 1 ? 1 : 0) << 13;
-        var key = new PipeKey(p.Id, layout, blendBits, funcs, dr, (int)renderColorFmt, (int)renderDepthFmt, mode, renderSamples, renderFlip && p.FsFlip.Handle != 0 ? (int)renderExtent.Height : 0);
+        var key = new PipeKey(p.Id, layout, blendBits, funcs, dr, renderColorFmts, (int)renderDepthFmt, mode, renderSamples, renderFlip && p.FsFlip.Handle != 0 ? (int)renderExtent.Height : 0);
         if (pipelines.TryGetValue(key, out var pipe)) return pipe;
         var (bs, at) = layouts[layout];
         var stages = stackalloc PipelineShaderStageCreateInfo[2];
@@ -378,17 +393,20 @@ unsafe sealed partial class Executor {
             // GL: alpha to coverage only acts on a multisampled framebuffer (with one sample it has no effect).
             var msaa = new PipelineMultisampleStateCreateInfo { SType = StructureType.PipelineMultisampleStateCreateInfo, RasterizationSamples = (SampleCountFlags)renderSamples, AlphaToCoverageEnable = alphaToCoverage && renderSamples > 1 };
             var ds = new PipelineDepthStencilStateCreateInfo { SType = StructureType.PipelineDepthStencilStateCreateInfo, DepthTestEnable = depthTest, DepthWriteEnable = depthTest && depthMask, DepthCompareOp = (CompareOp)(depthFunc - 0x200) };
-            var cba = new PipelineColorBlendAttachmentState {
+            // GL has one blend state and one colour mask for all draw buffers.
+            var blendState = new PipelineColorBlendAttachmentState {
                 BlendEnable = blend, SrcColorBlendFactor = blend ? Factor(srcRgb) : BlendFactor.One, DstColorBlendFactor = blend ? Factor(dstRgb) : BlendFactor.Zero, ColorBlendOp = Eq(eqRgb),
                 SrcAlphaBlendFactor = blend ? Factor(srcA) : BlendFactor.One, DstAlphaBlendFactor = blend ? Factor(dstA) : BlendFactor.Zero, AlphaBlendOp = Eq(eqA),
                 ColorWriteMask = (ColorComponentFlags)colorMask
             };
-            var cb = new PipelineColorBlendStateCreateInfo { SType = StructureType.PipelineColorBlendStateCreateInfo, AttachmentCount = renderColorFmt != Format.Undefined ? 1u : 0u, PAttachments = &cba };
+            uint colors = 32u - (uint)System.Numerics.BitOperations.LeadingZeroCount((uint)renderDrawMask);
+            var cba = stackalloc PipelineColorBlendAttachmentState[MaxColorAttachments]; var cf = stackalloc Format[MaxColorAttachments];
+            for (int k = 0; k < colors; k++) { cba[k] = blendState; cf[k] = (Format)(byte)(renderColorFmts >> 8 * k); }
+            var cb = new PipelineColorBlendStateCreateInfo { SType = StructureType.PipelineColorBlendStateCreateInfo, AttachmentCount = colors, PAttachments = cba };
             var dyn = stackalloc DynamicState[] { DynamicState.Viewport, DynamicState.Scissor, DynamicState.DepthBias, DynamicState.BlendConstants };
             var dy = new PipelineDynamicStateCreateInfo { SType = StructureType.PipelineDynamicStateCreateInfo, DynamicStateCount = 4, PDynamicStates = dyn };
-            var cf = renderColorFmt;
             var rinfo = new PipelineRenderingCreateInfo {
-                SType = StructureType.PipelineRenderingCreateInfo, ColorAttachmentCount = cf != Format.Undefined ? 1u : 0u, PColorAttachmentFormats = &cf,
+                SType = StructureType.PipelineRenderingCreateInfo, ColorAttachmentCount = colors, PColorAttachmentFormats = cf,
                 DepthAttachmentFormat = renderDepthFmt, StencilAttachmentFormat = HasStencil(renderDepthFmt) ? renderDepthFmt : Format.Undefined
             };
             var ci = new GraphicsPipelineCreateInfo {
@@ -404,6 +422,8 @@ unsafe sealed partial class Executor {
         var p = program;
         if (p == null || !p.Ok || count == 0 || instances == 0) return;
         EnsureRendering();
+        // WebGL2: every draw buffer that is written needs an output of its type in the fragment shader; the draw is an error otherwise.
+        if (colorMask != 0 && (renderDrawMask & (~p.FsOutputs | p.FsNotFloat)) != 0) { RejectOutputs(p); return; }
         if (g.DrawTiming) Mark($"draw n{count}x{instances} m{mode}");
         int layout = VertexLayout(p);
         if (Breakdown != null) Lap(1);
@@ -490,6 +510,13 @@ unsafe sealed partial class Executor {
         } else vk.CmdDraw(cmd, (uint)count, (uint)instances, (uint)first, 0);
         Draws++;
     }
+    void RejectOutputs(GlProgram p) {
+        int missing = renderDrawMask & ~p.FsOutputs;
+        string note = missing != 0
+            ? $"WEBGL2_DRAW_BUFFER_WITHOUT_OUTPUT: program {p.Id} is not drawn: its fragment shader writes no output at location {System.Numerics.BitOperations.TrailingZeroCount(missing)}, which gl.drawBuffers enables (WebGL2: INVALID_OPERATION, active draw buffers with missing fragment shader outputs)"
+            : $"WEBGL2_DRAW_BUFFER_OUTPUT_TYPE: program {p.Id} is not drawn: its fragment output at location {System.Numerics.BitOperations.TrailingZeroCount(renderDrawMask & p.FsNotFloat)} is an integer and the attachment is not (WebGL2: INVALID_OPERATION)";
+        if (Unsupported.Add(note)) Console.Error.WriteLine(note);
+    }
     // Bitwise: the same values (a NaN too) are not recorded again.
     static bool SameViewport(in Viewport a, in Viewport b) =>
         BitConverter.SingleToInt32Bits(a.X) == BitConverter.SingleToInt32Bits(b.X) && BitConverter.SingleToInt32Bits(a.Y) == BitConverter.SingleToInt32Bits(b.Y) &&
@@ -508,8 +535,15 @@ unsafe sealed partial class Executor {
         var src = fbos[readFb]; var dst = fbos[drawFb];
         bool color = (mask & 0x4000) != 0, depth = (mask & 0x100) != 0;
         if ((mask & 0x400) != 0) throw new Exception("blitFramebuffer(STENCIL_BUFFER_BIT) is not in the Engine.WebGL2 surface");
-        var sc = color ? Resolve(src.Color) : default; var sd = depth ? Resolve(src.Depth ?? src.Stencil) : default;
-        var dc = color ? Resolve(dst.Color) : default; var dd = depth ? Resolve(dst.Depth ?? dst.Stencil) : default;
+        // GL ignores the colour bit when the read buffer or every draw buffer is NONE.
+        if (src.ReadIndex < 0 || dst.DrawMask == 0) color = false;
+        if (!color && !depth) return;
+        // GL writes every enabled draw buffer that has an image; three.js resolves MRT one attachment at a time.
+        int targets = 0;
+        if (color) for (int k = 0; k < MaxColorAttachments; k++) if (((dst.DrawMask >> k) & 1) != 0 && dst.Colors[k] != null) targets |= 1 << k;
+        if (System.Numerics.BitOperations.PopCount((uint)targets) > 1) throw new Exception("blitFramebuffer into more than one draw buffer is not in the Engine.WebGL2 surface (attach and resolve one at a time)");
+        var sc = color ? Resolve(src.Colors[src.ReadIndex]) : default; var sd = depth ? Resolve(src.Depth ?? src.Stencil) : default;
+        var dc = targets != 0 ? Resolve(dst.Colors[System.Numerics.BitOperations.TrailingZeroCount(targets)]) : default; var dd = depth ? Resolve(dst.Depth ?? dst.Stencil) : default;
         int samples = color ? sc.samples : sd.samples;
         if (samples <= 1) throw new Exception("blitFramebuffer between single-sample framebuffers is not in the Engine.WebGL2 surface (only the multisample resolve)");
         uint w = color ? sc.w : sd.w, h = color ? sc.h : sd.h;
@@ -539,7 +573,7 @@ unsafe sealed partial class Executor {
     public int Resolves;
     void ReadPixels(int x, int y, int w, int h) {
         var fb = fbos[readFb];
-        var a = fb.Color ?? throw new Exception("readPixels without color attachment");
+        var a = (fb.ReadIndex < 0 ? null : fb.Colors[fb.ReadIndex]) ?? throw new Exception("readPixels without color attachment (gl.readBuffer NONE or an index with nothing attached)");
         var t = a.Rb ? rbs[a.Id] : textures[a.Id];
         if (t.Samples > 1) throw new Exception("readPixels from a multisampled framebuffer (GL: INVALID_OPERATION)");
         if (t.Fmt != Format.R8G8B8A8Unorm && t.Fmt != Format.R8G8B8A8Srgb) throw new Exception("readPixels from " + t.Fmt);
