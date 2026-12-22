@@ -66,7 +66,7 @@ public sealed class ThreeScene : THREE.IScene
         {
             var u = pass.material.uniforms;
             u["uTime"].value = time;
-            ((THREE.Vector2)u["uDir"].value).set(1.0, 0.0).multiplyScalar(2.0);
+            ((THREE.Vector2)u["uDir"].value).set((double)(1) / target.width, (double)(1) / -target.height).multiplyScalar((double)((triangle.index is not null ? 1 : 3)) / 2);
             u["uMap"].value = target.texture;
             frustum.setFromProjectionMatrix(camera.projectionMatrix);
             meshes[0].visible = frustum.intersectsObject(meshes[0]);
