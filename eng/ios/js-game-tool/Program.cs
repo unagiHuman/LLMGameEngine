@@ -77,8 +77,10 @@ internal static partial class Screen
 
     internal static int Pace(string folder, string query, double seconds, double ratio, double before)
     {
+        // PACE_LEAST=1: fewer pixels when the GPU is late, down to 1 per point.
+        double least = double.TryParse(Environment.GetEnvironmentVariable("PACE_LEAST"), CultureInfo.InvariantCulture, out var l) ? l : 0;
         var (width, height) = (2868, 1320); long t = System.Diagnostics.Stopwatch.GetTimestamp(); var hooks = Tool.Game(query);
-        using var game = new JsScreenGame(Layer(width, height, 3), width, height, 3, new() { Folder = folder, Query = query, PixelRatio = ratio, Game = hooks, CatchUp = false, PassTimes = Environment.GetEnvironmentVariable("PACE_PASSES") == "1" });
+        using var game = new JsScreenGame(Layer(width, height, 3), width, height, 3, new() { Folder = folder, Query = query, PixelRatio = ratio, LeastPixelRatio = least, Game = hooks, CatchUp = false, PassTimes = Environment.GetEnvironmentVariable("PACE_PASSES") == "1" });
         Console.WriteLine($"PACE {query} {game.RenderSize} loaded in {System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalSeconds:F1} s");
         List<double> frame = [], script = [], gpu = [], hook = []; double last = 1 / 60.0;
         for (t = System.Diagnostics.Stopwatch.GetTimestamp(); System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalSeconds < before;) { game.Frame([], 1 / 60.0); Between(0); }
@@ -89,7 +91,7 @@ internal static partial class Screen
         }
         foreach (var (pass, ms) in game.PassTimes.Where(p => p.Value > .15)) Console.WriteLine($"PASS {ms:F2} ms {pass}");
         string Line(List<double> v) { v.Sort(); return $"{v[v.Count / 2]:F1}/{v[v.Count * 95 / 100]:F1}/{v[^1]:F1}"; }
-        Console.WriteLine($"PACE median/p95/max ms: frame {Line(frame)}, script {Line(script)}, C# hooks {Line(hook)}, GPU {Line(gpu)}, {frame.Count} frames, errors {game.Errors}"); return game.Errors;
+        Console.WriteLine($"PACE median/p95/max ms: frame {Line(frame)}, script {Line(script)}, C# hooks {Line(hook)}, GPU {Line(gpu)}, {frame.Count} frames, errors {game.Errors}{(least > 0 ? $", pixel ratio {game.PagePixelRatio:F2}" : "")}"); return game.Errors;
     }
 
     internal static int Run(string folder, string output, string size, int frames, string query)

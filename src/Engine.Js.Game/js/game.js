@@ -52,6 +52,7 @@ globalThis.uiTake = force => {
 };
 globalThis.takeLogs = () => JSON.stringify(logs.splice(0));
 globalThis.errorCount = () => errors;
+globalThis.canvasWidth = () => env ? env.gl.drawingBufferWidth : 0;
 globalThis.frame = (t, frame, base) => {
   audio?.tick();
   if (!env) { pg.runAnimationFrame(cfg.realTime ? performance.now() : t); return base; }

@@ -1,4 +1,4 @@
-2026-12-22：[iOS 対応の段 1〜6-5](plans/engine-ios-port-progress.md)。Mac の窓で C# の場面を NativeAOT で表示し、iPhone の画面に C# の場面を MoltenVK で表示して負荷を計測。指の操作・音・保存・中断と復帰を足し、C# のゲーム 1 本を iPhone で実行し、10 分の動作で 60 fps とメモリを確認。iPhone 用 SDK の生成（`eng/ios/build-sdk.sh`）、ライセンス画面、プライバシーの申告を追加し、Mac とシミュレーターで確認。three.js のゲームは JavaScriptCore で動くアプリにまとめ、小さな見本を iPhone で 10 分 60 fps で確認。魚群ゲームの写しも iPhone で動いたが、340 匹は GPU の軽量化後に 10 分 60 fps、2 万匹は止まったカメラで短時間なら 60 fps、群れが密集すると約 18 fps（6-6 の途中）。Windows での再確認と残作業は専用報告を参照。
+2026-12-22：[iOS 対応の段 1〜6-5](plans/engine-ios-port-progress.md)。Mac の窓で C# の場面を NativeAOT で表示し、iPhone の画面に C# の場面を MoltenVK で表示して負荷を計測。指の操作・音・保存・中断と復帰を足し、C# のゲーム 1 本を iPhone で実行し、10 分の動作で 60 fps とメモリを確認。iPhone 用 SDK の生成（`eng/ios/build-sdk.sh`）、ライセンス画面、プライバシーの申告を追加し、Mac とシミュレーターで確認。three.js のゲームは JavaScriptCore で動くアプリにまとめ、小さな見本を iPhone で 10 分 60 fps で確認。魚群ゲームの写しも iPhone で動いたが、340 匹は GPU の軽量化後に 10 分 60 fps、2 万匹は止まったカメラで短時間なら 60 fps、群れが密集すると約 18 fps。340 匹で泳ぎ続けても 10 分ほぼ 60 fps。大量の物の描き分け（`InstancedLod`）と解像度の自動調整をエンジンに追加（6-6 の途中）。Windows での再確認と残作業は専用報告を参照。
 
 2026-12-20：[SoftStep の凸多面体と箱のすり抜け修正](plans/physics-softstep-convex-box-fix-progress.md)。箱の辺の表の誤りを修正。確認と未確認は専用報告を参照。
 

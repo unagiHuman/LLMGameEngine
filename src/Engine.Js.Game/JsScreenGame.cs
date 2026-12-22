@@ -15,6 +15,10 @@ public sealed record JsScreenGameOptions
     public string Folder { get; init; }
     /// <summary>Pixels the game draws per CSS pixel (a point on iPhone), never more than the screen has. The presenter enlarges the image.</summary>
     public double PixelRatio { get; init; } = 2;
+    /// <summary>More than 0: when the GPU makes frames late, the page draws fewer pixels, down to this many per CSS pixel, and more again
+    /// when there is room (<see cref="JsResolution"/>). The page learns it as in a browser: devicePixelRatio changes and a resize event
+    /// comes; its handler calls renderer.setPixelRatio(devicePixelRatio). The visible HTML keeps its full resolution.</summary>
+    public double LeastPixelRatio { get; init; }
     /// <summary>The page's location.search, with its "?".</summary>
     public string Query { get; init; } = "";
     /// <summary>Checks: the page's clock is the frame count (60 a second) and its sound renders into no device.</summary>
@@ -70,11 +74,16 @@ public sealed class JsScreenGame : IDisposable
                 presenter = renderer.CreateWindowPresenter(layer, RenderPresentMode.Fifo, WindowOutputSize.FollowClient, OutputScale);
             });
             Load(root, html);
+            if (options.LeastPixelRatio > 0 && !options.FixedSteps && options.LeastPixelRatio < Ratio) resolution = new(options.LeastPixelRatio, Ratio);
         }
         catch { Dispose(); throw; }
     }
 
     private double Ratio => Math.Min(options.PixelRatio, scale);
+    private JsResolution resolution;
+    private int resolutionCheck, canvasBefore;
+    /// <summary>window.devicePixelRatio now: less than the game's own ratio while <see cref="JsScreenGameOptions.LeastPixelRatio"/> saves GPU time.</summary>
+    public double PagePixelRatio => resolution?.Ratio ?? Ratio;
     private double OutputScale => Ratio / scale;
     private int Output(int pixels) => (int)Math.Round(pixels * OutputScale, MidpointRounding.AwayFromZero);
     private int CssWidth => (int)Math.Round(width / scale, MidpointRounding.AwayFromZero);
@@ -135,6 +144,7 @@ public sealed class JsScreenGame : IDisposable
     /// <summary>One displayed frame. Pointers are in the layer's pixels; seconds since the last frame (0 after a start or a pause).</summary>
     public void Frame(IReadOnlyList<PointerSample> pointers, double seconds)
     {
+        AdaptResolution(seconds);
         if (Behind()) { held.AddRange(pointers); heldSeconds += seconds; return; }
         if (held.Count > 0) { held.AddRange(pointers); pointers = [.. held]; held.Clear(); }
         seconds += heldSeconds; heldSeconds = 0;
@@ -160,6 +170,19 @@ public sealed class JsScreenGame : IDisposable
         PrintLogs();
     }
 
+    private void AdaptResolution(double seconds)
+    {
+        if (resolution == null) return;
+        if (resolutionCheck > 0 && --resolutionCheck == 0 && CanvasWidth() == canvasBefore)
+        {
+            Console.WriteLine("warn: JS_SCREEN_RESOLUTION_IGNORED: the page draws as many pixels as before devicePixelRatio changed. Call renderer.setPixelRatio(devicePixelRatio) and renderer.setSize(innerWidth, innerHeight) in its resize handler. LeastPixelRatio is off now.");
+            resolution = null; Guard(() => js.Resize(CssWidth, CssHeight, Ratio)); return;
+        }
+        if (!resolution.Frame(seconds, GpuMilliseconds)) return;
+        canvasBefore = CanvasWidth(); resolutionCheck = 3; // some pages change their size in the next frame
+        Guard(() => js.Resize(CssWidth, CssHeight, resolution.Ratio));
+    }
+    private int CanvasWidth() => int.Parse(js.Call("canvasWidth"), System.Globalization.CultureInfo.InvariantCulture);
     private double heldSeconds; private string folder, page;
     // The wait lasted for half a second. A skip that did not help (the GPU itself is late) makes the next try wait twice as long.
     private bool Behind()
@@ -189,7 +212,7 @@ public sealed class JsScreenGame : IDisposable
         if (scale != this.scale) throw new JsGameException("JS_SCREEN_SCALE: the layer's pixels per point cannot change while the game runs");
         this.width = width; this.height = height;
         present.Invoke(() => presenter.Resize((uint)width, (uint)height));
-        uiForce = true; Guard(() => js.Resize(CssWidth, CssHeight, Ratio));
+        uiForce = true; Guard(() => js.Resize(CssWidth, CssHeight, PagePixelRatio));
     }
 
     /// <summary>Before the app loses the screen: the page gets blur, and all GPU work is finished when this returns.</summary>
