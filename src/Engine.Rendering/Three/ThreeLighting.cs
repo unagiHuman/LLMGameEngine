@@ -127,9 +127,9 @@ public static partial class THREE
         public void updateProjectionMatrix()
         {
             var lens = Lens();
-            if (!(lens.Right > lens.Left && lens.Top > lens.Bottom && lens.Near >= 0 && lens.Far > lens.Near) ||
+            if (!(lens.Right > lens.Left && lens.Top > lens.Bottom && lens.Far > lens.Near) ||
                 !float.IsFinite(lens.Right - lens.Left) || !float.IsFinite(lens.Top - lens.Bottom) || !float.IsFinite(lens.Far - lens.Near))
-                throw new RenderContractException("THREE_ORTHOGRAPHIC_PROJECTION", "OrthographicCamera requires finite left < right, bottom < top and 0 ≤ near < far.");
+                throw new RenderContractException("THREE_ORTHOGRAPHIC_PROJECTION", "OrthographicCamera requires finite left < right, bottom < top and near < far.");
             var matrix = N.Matrix4x4.CreateOrthographicOffCenter(lens.Left, lens.Right, lens.Bottom, lens.Top, lens.Near, lens.Far);
             matrix.M33 *= 2;
             matrix.M43 = matrix.M43 * 2 - 1;

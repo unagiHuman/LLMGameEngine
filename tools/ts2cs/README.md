@@ -109,7 +109,7 @@ node tools/ts2cs/tests/run.mjs --typescript ... --three-types ...   # fixture（
 ## 既知の制限
 
 - `Engine.Three` の int の引数と定数の enum は `engine-api.json` で決める。公開 API を変えたら `generate-engine-api.ps1 -Rendering <Engine.Rendering.dll のある folder>` で作り直す。`int-params.json` は int と double の多重定義など、手で決める物。
-- module の class 名が中の class と重なる時は `Module` を付ける（`school.ts` の `School` → `SchoolModule.School`）。
+- module の class 名が中の class と重なる時は `Module` を付ける（`school.ts` の `School` → `SchoolModule.School`）。ひな形 game-three が使う名前（`Input`、`PostModule`、`MaterialModule` など）とも重ねない（`post.ts` → `PostSource`）。
 - `number[]` を `List<double>` にするゲームでは、穴のある配列（長さを超える添字への代入）は例外になる。
 - `List.Sort` は安定でない（JS の `sort` は安定）。
 - 出力は `#nullable enable annotations`（`?` の注釈は付けるが、null の警告は出さない。TS の `strict` が null を確かめる）。

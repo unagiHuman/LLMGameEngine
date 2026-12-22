@@ -16,6 +16,7 @@ public static partial class THREE
         {
             ArgumentNullException.ThrowIfNull(url);
             string path = url.Replace('\\', '/');
+            if (path.StartsWith("./", StringComparison.Ordinal)) path = path[2..]; // the same file in a browser
             if (!path.StartsWith("assets/", StringComparison.Ordinal) || path.Length > 256 ||
                 path.IndexOfAny([':', '?', '#', '\0']) >= 0 || path.Split('/').Any(part => part is "" or "." or "..") ||
                 System.IO.Path.GetExtension(path).ToLowerInvariant() is not (".png" or ".jpg" or ".jpeg"))
