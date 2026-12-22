@@ -1,14 +1,15 @@
 #!/bin/bash
-# Build the probe app with NativeAOT, install it on the connected iPhone and run its checks.
-#   eng/ios/run-probe.sh <output folder> [--update-lock] [--build-only] [--device <name or id>]
+# Build a check app with NativeAOT, install it on the connected iPhone and run its checks.
+#   eng/ios/run-probe.sh <output folder> [--app probe|scene] [--update-lock] [--build-only] [--device <name or id>]
 # Signing uses the development certificate and profile already on this Mac; nothing is created in the Apple account.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
-out=""; locked=true; build_only=false; device=""
+out=""; locked=true; build_only=false; device=""; app_name=probe
 while [ $# -gt 0 ]; do
   case "$1" in
     --update-lock) locked=false; shift ;;
     --build-only) build_only=true; shift ;;
+    --app) app_name="${2:?--app needs a value}"; shift 2 ;;
     --device) device="${2:?--device needs a value}"; shift 2 ;;
     -*) echo "unknown option: $1" >&2; exit 2 ;;
     *) out="$1"; shift ;;
@@ -17,7 +18,12 @@ done
 [ -n "$out" ] || { echo "usage: $0 <output folder> [--update-lock] [--build-only] [--device <name or id>]" >&2; exit 2; }
 export DOTNET_ROOT="$root/.tools/dotnet-ios" DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 [ -x "$DOTNET_ROOT/dotnet" ] || { echo "IOS_WORKLOAD_MISSING: run eng/ios/setup.sh first" >&2; exit 3; }
-project="$root/eng/ios/probe/IosProbe.csproj"; lock=packages.ios-arm64-native.lock.json
+case "$app_name" in
+  probe) project="$root/eng/ios/probe/IosProbe.csproj"; bundle=dev.llmgameengine.iosprobe ;;
+  scene) project="$root/eng/ios/scene/IosScene.csproj"; bundle=dev.llmgameengine.iosscene ;;
+  *) echo "unknown app: $app_name (probe or scene)" >&2; exit 2 ;;
+esac
+product="$(basename "$project" .csproj)"; lock=packages.ios-arm64-native.lock.json
 [ "$locked" = false ] || [ -f "$(dirname "$project")/$lock" ] || { echo "NATIVE_LOCK_MISSING: $lock (run once with --update-lock)" >&2; exit 3; }
 mkdir -p "$out"; out="$(cd "$out" && pwd)"
 # The iOS SDK makes the output relative to the project, which fails between folders without a common parent (/private/tmp).
@@ -25,7 +31,7 @@ case "$out" in "$root"/*) ;; *) echo "IOS_OUTPUT: use a folder inside $root, suc
 restore=(-p:RestoreLockedMode=$locked); [ "$locked" = true ] || restore+=(-p:RestoreForceEvaluate=true)
 cd "$root"
 "$DOTNET_ROOT/dotnet" publish "$project" -c Release "-p:NuGetLockFilePath=$lock" "${restore[@]}" --artifacts-path "$out/build" -nologo -v q
-app="$(find "$out/build/bin" -maxdepth 4 -name IosProbe.app -type d | head -1)"
+app="$(find "$out/build/bin" -maxdepth 4 -name "$product.app" -type d | head -1)"
 [ -n "$app" ] || { echo "IOS_APP_MISSING under $out/build" >&2; exit 4; }
 codesign --verify --strict "$app"
 echo "$app"
@@ -38,7 +44,7 @@ fi
 xcrun devicectl device install app --device "$device" "$app" --timeout 90 >"$out/install.log" 2>&1 || { tail -20 "$out/install.log" >&2; exit 6; }
 # The app stays open after its checks; stop watching when the last line appears or after a minute.
 : >"$out/run.log"
-xcrun devicectl device process launch --console --terminate-existing --device "$device" dev.llmgameengine.iosprobe >"$out/run.log" 2>&1 &
+xcrun devicectl device process launch --console --terminate-existing --device "$device" "$bundle" >"$out/run.log" 2>&1 &
 launch=$!
 for _ in $(seq 1 120); do
   grep -qE 'PROBE (PASS|FAIL)' "$out/run.log" && break
@@ -47,4 +53,10 @@ for _ in $(seq 1 120); do
 done
 kill $launch 2>/dev/null || true
 grep -oE 'PROBE .*|FAIL .*|[0-9]+ passed.*' "$out/run.log" || tail -20 "$out/run.log"
+# Images and measurements the app wrote; the calculation probe writes none.
+if [ "$app_name" = scene ]; then
+  rm -rf "$out/files"; mkdir -p "$out/files"
+  xcrun devicectl device copy from --device "$device" --domain-type appDataContainer --domain-identifier "$bundle" \
+    --source Documents --destination "$out/files" >"$out/copy.log" 2>&1 || { tail -5 "$out/copy.log" >&2; exit 7; }
+fi
 grep -q 'PROBE PASS' "$out/run.log"

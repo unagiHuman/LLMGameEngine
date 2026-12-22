@@ -14,7 +14,7 @@ public sealed class PostShaderPackage
 {
     public const string Abi="engine-post-64-v1";
     /// <summary>The pinned slangc of this host. Packages name the compiler that built them, so macOS has its own identity.</summary>
-    public static string CompilerBinarySha256=>OperatingSystem.IsMacOS()
+    public static string CompilerBinarySha256=>AppleHost.IsCurrent // an iPhone reads the packages a Mac cooked
         ?"d1d7dd986a765023b269efae76442107e521f2497f5145245dd87cd6e25e22cc"
         :"ed6092430562bfe4d82696abcef23134efdc15caff1f7cfc730b8bb26d930ddb";
     private readonly SpirvAsset asset;

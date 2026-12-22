@@ -54,12 +54,12 @@
 
 ## 段 3：iPhone に C# の場面を出す（続けるかの判断点）
 
-- [ ] 3-1 MoltenVK の framework をアプリに同梱し、`SystemVulkanContext.cs` から読む。版と SHA-256 を記録する
-- [ ] 3-2 OS の判定に iOS を足す（`ForwardWindowPresenter.cs`、`WindowPresentPath.cs`、`ForwardDevice.cs` など）。`IsMacOS()` は iOS で false になる
-- [ ] 3-3 実機の Vulkan の機能、拡張、形式、上限を書き出し、Mac と比べる
-- [ ] 3-4 Mac で変換した SPIR-V を同梱し、窓なしの描画を実機で行う
-- [ ] 3-5 CAMetalLayer を持つ画面に、小さな C# の場面を表示する
-- [ ] 3-6 GPU、CPU（うち MoltenVK）、メモリ、初回のシェーダー準備の時間を実機で測る
+- [x] 3-1 MoltenVK の framework をアプリに同梱し、`SystemVulkanContext.cs` から読む。版と SHA-256 を記録する
+- [x] 3-2 OS の判定に iOS を足す（`ForwardWindowPresenter.cs`、`WindowPresentPath.cs`、`ForwardDevice.cs` など）。`IsMacOS()` は iOS で false になる
+- [x] 3-3 実機の Vulkan の機能、拡張、形式、上限を書き出し、Mac と比べる
+- [x] 3-4 Mac で変換した SPIR-V を同梱し、窓なしの描画を実機で行う
+- [x] 3-5 CAMetalLayer を持つ画面に、小さな C# の場面を表示する
+- [x] 3-6 GPU、CPU（うち MoltenVK）、メモリ、初回のシェーダー準備の時間を実機で測る
 
 終了条件：実機に場面が出て、Mac の画像との差と、負荷の内訳が分かる。ここで続行と D4 を判断する。
 
