@@ -14,6 +14,8 @@ internal abstract class JsPageRuntime : IDisposable
     public virtual void Prepare() { }
     /// <summary>Starts the import of the entry module (a file URL, in a scope); globalThis.__engineLoad becomes 'ok' or 'failed: ...'.</summary>
     public abstract void Import(string url);
+    /// <summary>How a script the engine runs by itself, between the host's calls, opens the page.</summary>
+    public virtual void CalledFromOutside(Func<IDisposable> enter) { }
     /// <summary>One turn of the event loop while a page loads: may wait a moment for work.</summary>
     public abstract void LoopOnce();
     /// <summary>The event loop's due work, without waiting.</summary>

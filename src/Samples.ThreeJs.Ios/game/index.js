@@ -125,4 +125,10 @@ renderer.setAnimationLoop(now => {
   }
   mixer?.update(dt);
   renderer.render(scene, camera);
+  if (globalThis.report) tell();
 });
+// The app's self-test (FoxCheck.cs) reads these.
+function tell() {
+  const b = $('sound').getBoundingClientRect();
+  for (const [k, v] of Object.entries({score, x: fox.position.x, y: fox.position.y, z: fox.position.z, view: controls.getAzimuthalAngle(), quiet: +quiet, width: innerWidth, soundX: b.left + b.width / 2, soundY: b.top + b.height / 2})) report(k, v);
+}

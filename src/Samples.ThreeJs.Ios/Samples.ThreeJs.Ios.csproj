@@ -22,6 +22,7 @@
     <ProjectReference Include="../Engine.Js.Ios/Engine.Js.Ios.csproj" />
     <!-- Node for the Mac tools: an iPhone app must not carry it. -->
     <PackageReference Include="Microsoft.JavaScript.LibNode.osx-arm64" Version="[26.3.27]" ExcludeAssets="all" />
+    <Compile Include="../../assets/templates/scene-window/Png.cs.template" Link="Png.cs" />
     <NativeReference Include="$(MoltenVk)MoltenVK.xcframework" Kind="Framework" />
     <BundleResource Include="../../eng/ios/privacy/App.xcprivacy" LogicalName="PrivacyInfo.xcprivacy" />
     <BundleResource Include="$(JsGamePackage)THIRD-PARTY-NOTICES.txt" LogicalName="THIRD-PARTY-NOTICES.txt" />

@@ -82,6 +82,9 @@ public sealed class JsScreenGame : IDisposable
     public int Draws => backend.Draws;
     /// <summary>The page's animation frame alone (JavaScript with its gl calls), last frame, ms.</summary>
     public double ScriptMilliseconds { get; private set; }
+    /// <summary>GPU time of the page's drawing in a recent finished frame, ms (0: not known yet).</summary>
+    public double GpuMilliseconds { get; private set; }
+    private readonly Queue<WebGl2CommandFrame> recent = new();
     /// <summary>Frames of sound given to the device so far.</summary>
     public long SoundFrames => audio?.DeviceFrames ?? 0;
 
@@ -158,6 +161,7 @@ public sealed class JsScreenGame : IDisposable
     private void Submit(WebGl2CommandFrame frame, bool wait)
     {
         present.Wait(); // the previous frame: its ring part is free after this
+        recent.Enqueue(frame); if (recent.Count > 4 && recent.Dequeue().GpuMilliseconds is > 0 and var ms) GpuMilliseconds = ms;
         backend.Enqueue(frame); frameScene = current; frameWait = wait;
         present.Begin(presentFrame);
         if (wait) present.Wait();

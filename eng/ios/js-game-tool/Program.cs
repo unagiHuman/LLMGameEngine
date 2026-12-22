@@ -28,6 +28,11 @@ internal static partial class Screen
     [LibraryImport(ObjC, EntryPoint = "objc_msgSend")] private static partial void Send(nint target, nint selector, Rect value);
     [LibraryImport(ObjC, EntryPoint = "objc_msgSend")] private static partial void Send(nint target, nint selector, double value);
 
+    [LibraryImport("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")] private static partial int CFRunLoopRunInMode(nint mode, double seconds, byte returnAfterSource);
+    // As in an app: JavaScriptCore does its own work (what is left after its garbage collection) from the thread's run loop, between frames.
+    private static readonly nint DefaultMode = Marshal.ReadIntPtr(NativeLibrary.GetExport(NativeLibrary.Load("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"), "kCFRunLoopDefaultMode"));
+    private static void Between(double seconds) => CFRunLoopRunInMode(DefaultMode, seconds, 0);
+
     private static nint Layer(int width, int height, double scale, nint layer = 0)
     {
         if (layer == 0) { NativeLibrary.Load("/System/Library/Frameworks/QuartzCore.framework/QuartzCore"); layer = Send(Send(objc_getClass("CAMetalLayer"), sel_registerName("alloc")), sel_registerName("init")); }
@@ -51,6 +56,13 @@ internal static partial class Screen
             Png.Write(Path.Combine(output, "frame.png"), game.Capture(), game.RenderSize.Width, game.RenderSize.Height);
             Check($"no page errors ({game.Errors}), {game.Draws} draws", game.Errors == 0 && game.Draws > 0);
         }
+        // The iPhone app's self-test draws the same steps (phone-fixed.png of FoxCheck).
+        (width, height) = (2868, 1320); layer = Layer(width, height, 3);
+        using (var game = new JsScreenGame(layer, width, height, 3, new() { Folder = folder, FixedSteps = true }))
+        {
+            for (int i = 0; i < 120; i++) game.Frame(none, 1 / 60.0);
+            Png.Write(Path.Combine(output, "phone-fixed.png"), game.Capture(), game.RenderSize.Width, game.RenderSize.Height);
+        }
         // 2. An iPhone's screen: three pixels per point, drawn at two; fingers, pause, a new size, real sound.
         (width, height) = (2868, 1320); layer = Layer(width, height, 3);
         using (var game = new JsScreenGame(layer, width, height, 3, new() { Folder = folder }))
@@ -58,7 +70,7 @@ internal static partial class Screen
             Check($"draws {game.RenderSize}", game.RenderSize == (1912, 880));
             var script = new List<double>(); byte[] before = null;
             void Play(int count, Func<int, List<PointerSample>> fingers = null)
-            { for (int i = 0; i < count; i++) { game.Frame(fingers?.Invoke(i) ?? none, 1 / 60.0); script.Add(game.ScriptMilliseconds); } }
+            { for (int i = 0; i < count; i++) { game.Frame(fingers?.Invoke(i) ?? none, 1 / 60.0); script.Add(game.ScriptMilliseconds); Between(.004); } }
             byte[] Shot(string name) { var rgba = game.Capture(); Png.Write(Path.Combine(output, name + ".png"), rgba, game.RenderSize.Width, game.RenderSize.Height); return rgba; }
             Play(60); before = Shot("phone-start");
             // Points: the stick's middle is at (135, 347); the second finger drags the view, the third taps the jump button.
@@ -76,7 +88,8 @@ internal static partial class Screen
             game.SoundLost(); Thread.Sleep(300); if (hasSound) Check($"a new sound device ({game.SoundFrames})", game.SoundFrames > 0);
             (width, height) = (2400, 1200); Layer(width, height, 3, layer); game.Resize(width, height, 3); Play(30); Shot("phone-resized");
             Check($"a new size draws {game.RenderSize}", game.RenderSize == (1600, 800));
-            script.Sort(); Console.WriteLine($"script {script[script.Count / 2]:F2} ms median, {script[(int)(script.Count * .95)]:F2} ms 95 %");
+            for (int i = 0; i < 8; i++) { Play(30); Between(.3); } // garbage collections happen here
+            script.Sort(); Console.WriteLine($"script {script[script.Count / 2]:F2} ms median, {script[(int)(script.Count * .95)]:F2} ms 95 %, GPU {game.GpuMilliseconds:F2} ms");
             Check($"no page errors ({game.Errors})", game.Errors == 0);
         }
         Console.WriteLine(bad == 0 ? "JS_SCREEN PASS" : $"JS_SCREEN FAIL {bad}"); return bad == 0 ? 0 : 1;

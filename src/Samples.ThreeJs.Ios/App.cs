@@ -5,9 +5,16 @@ using Microsoft.JavaScript.NodeApi;
 
 namespace Samples.ThreeJs.Ios;
 
-internal static class App { private static void Main(string[] args) => IosGameHost.Run(args, () => new FoxForest()); }
+internal static class App
+{
+    private static void Main(string[] args)
+    {
+        string[] all = Foundation.NSProcessInfo.ProcessInfo.Arguments; int soak = Array.IndexOf(all, "--soak"), seconds = soak > 0 ? int.Parse(all[soak + 1]) : 0;
+        IosGameHost.Run(args, () => seconds > 0 || all.Contains("--self-test") ? new FoxCheck(seconds) : new FoxForest());
+    }
+}
 
-internal sealed class FoxForest : JsIosGame
+internal class FoxForest : JsIosGame
 {
     protected override JsScreenGameOptions Options => base.Options with { Game = new() { Setup = page => page.SetGlobal("showLicenses", JSValue.CreateFunction("showLicenses", _ =>
     {

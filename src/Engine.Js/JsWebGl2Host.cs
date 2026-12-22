@@ -74,6 +74,7 @@ public sealed class JsWebGl2Host : IDisposable
         for (int i = 0; i < parts; i++) arenas[i] = new byte[1 << 20];
         runtime = Bundle is { } bundle ? new Jsc.JscPageRuntime(bundle) : new NodePageRuntime(libnodePath, NodeArgs);
         scopes = new JsPageScopes(runtime);
+        runtime.CalledFromOutside(() => scopes.Enter());
     }
 
     /// <summary>The libnode file name of this platform (it sits beside the executable).</summary>

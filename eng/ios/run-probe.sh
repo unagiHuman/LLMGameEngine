@@ -1,6 +1,6 @@
 #!/bin/bash
 # Build a check app with NativeAOT, install it on the connected iPhone and run its checks.
-#   eng/ios/run-probe.sh <output folder> [--app probe|scene|game|js] [--soak <seconds, game only>] [--move, game only] [--update-lock] [--build-only] [--device <name or id>]
+#   eng/ios/run-probe.sh <output folder> [--app probe|scene|game|js] [--soak <seconds, game and js>] [--move, game only] [--update-lock] [--build-only] [--device <name or id>]
 # Signing uses the development certificate and profile already on this Mac; nothing is created in the Apple account.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -26,8 +26,7 @@ case "$app_name" in
   game) project="$root/src/Samples.LanternTrail.Ios/Samples.LanternTrail.Ios.csproj"; bundle=dev.llmgameengine.lanterntrail
     [ -f "$root/artifacts/ios/game-package/game/trail.dpv" ] || { echo "GAME_PACKAGE_MISSING: run eng/ios/build-game-package.sh artifacts/ios/game-package first" >&2; exit 3; } ;;
   js) project="$root/src/Samples.ThreeJs.Ios/Samples.ThreeJs.Ios.csproj"; bundle=dev.llmgameengine.foxforest
-    [ -f "$root/artifacts/ios/js-game-package/game/shaders.pkg" ] || { echo "GAME_PACKAGE_MISSING: run eng/ios/build-js-game-package.sh artifacts/ios/js-game-package first" >&2; exit 3; }
-    [ "$build_only" = true ] || { echo "the js app has no self-test yet: use --build-only" >&2; exit 2; } ;;
+    [ -f "$root/artifacts/ios/js-game-package/game/shaders.pkg" ] || { echo "GAME_PACKAGE_MISSING: run eng/ios/build-js-game-package.sh artifacts/ios/js-game-package first" >&2; exit 3; } ;;
   *) echo "unknown app: $app_name (probe, scene, game or js)" >&2; exit 2 ;;
 esac
 product="$(basename "$project" .csproj)"; lock=packages.ios-arm64-native.lock.json
@@ -52,7 +51,7 @@ fi
 xcrun devicectl device install app --device "$device" "$app" --timeout 90 >"$out/install.log" 2>&1 || { tail -20 "$out/install.log" >&2; exit 6; }
 # The app stays open after its checks; stop watching when the last line appears or after a minute (plus the soak time).
 : >"$out/run.log"
-arguments=(); [ "$app_name" != game ] || arguments=(--self-test)
+arguments=(); [ "$app_name" != game ] && [ "$app_name" != js ] || arguments=(--self-test)
 [ "$soak" = 0 ] || arguments=(--soak "$soak")
 [ "$move" = false ] || arguments=(--move)
 xcrun devicectl device process launch --console --terminate-existing --device "$device" "$bundle" "${arguments[@]+"${arguments[@]}"}" >"$out/run.log" 2>&1 &
@@ -63,7 +62,7 @@ for _ in $(seq 1 $((120 + soak * 3))); do
   sleep 0.5
 done
 # The game also has to survive a real trip to the background: open Settings over it and come back.
-if [ "$app_name" = game ] && [ "$soak" = 0 ] && [ "$move" = false ] && grep -q 'PROBE PASS' "$out/run.log"; then
+if [[ "$app_name" = game || "$app_name" = js ]] && [ "$soak" = 0 ] && [ "$move" = false ] && grep -q 'PROBE PASS' "$out/run.log"; then
   xcrun devicectl device process launch --device "$device" com.apple.Preferences >/dev/null 2>&1; sleep 3
   xcrun devicectl device process launch --device "$device" "$bundle" >/dev/null 2>&1
   for _ in $(seq 1 20); do grep -q 'PROBE back' "$out/run.log" && break; sleep 0.5; done
@@ -77,4 +76,4 @@ if [ "$app_name" != probe ]; then
     --source Documents --destination "$out/files" >"$out/copy.log" 2>&1 || { tail -5 "$out/copy.log" >&2; exit 7; }
 fi
 grep -q 'PROBE PASS' "$out/run.log"
-[ "$app_name" != game ] || [ "$soak" != 0 ] || [ "$move" = true ] || grep -qE 'PROBE back: [1-9][0-9]* new images, [1-9][0-9]* new frames of sound, paused False, same game True' "$out/run.log"
+[[ "$app_name" != game && "$app_name" != js ]] || [ "$soak" != 0 ] || [ "$move" = true ] || grep -qE 'PROBE back: [1-9][0-9]* new images, [1-9][0-9]* new frames of sound, paused False, same game True' "$out/run.log"

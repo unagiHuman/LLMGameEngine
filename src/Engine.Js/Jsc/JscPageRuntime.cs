@@ -25,6 +25,7 @@ internal sealed class JscPageRuntime : JsPageRuntime
     }
 
     public override JSRuntime Api => js;
+    public override void CalledFromOutside(Func<IDisposable> enter) => js.Outside = enter;
     public override Action Open(out JSRuntime.napi_env env)
     {
         int depth = js.Enter(); env = js.Env;

@@ -143,7 +143,16 @@ internal sealed unsafe class JscRuntime : JSRuntime, IDisposable
         var f = (Function)GCHandle.FromIntPtr(JSObjectGetPrivate(function)).Target!;
         return f.Runtime.Dispatch(f, self, count, args, exception);
     }
+    /// <summary>JavaScriptCore calls script by itself from the owner thread's run loop (FinalizationRegistry after a garbage
+    /// collection). Such a call finds no open page: this opens it, as a call from C# does.</summary>
+    internal Func<IDisposable>? Outside;
     private nint Dispatch(Function f, nint self, nuint count, nint* args, nint* exception)
+    {
+        if (disposed) return undefined; // the page is gone; its context only waits for its last collection
+        if (scopes.Count == 1 && Outside is { } enter) { using (enter()) return DispatchInside(f, self, count, args, exception); }
+        return DispatchInside(f, self, count, args, exception);
+    }
+    private nint DispatchInside(Function f, nint self, nuint count, nint* args, nint* exception)
     {
         int depth = Open();
         frames.Add(new CallbackFrame { This = self, Data = f.Data, Args = args, Count = (int)count });
