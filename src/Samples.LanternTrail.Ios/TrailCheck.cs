@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using AVFoundation;
 using Engine.Gameplay;
 using Engine.Gameplay.Scene;
@@ -13,8 +14,10 @@ using PointerSample = Engine.Gameplay.PointerSample;
 
 namespace Samples.LanternTrail.Ios;
 
-/// <summary>--self-test: plays the whole game on the device with made-up fingers, on a save of its own.</summary>
-internal sealed class TrailCheck : TrailPhone
+/// <summary>--self-test: plays the whole game on the device with made-up fingers, on a save of its own.
+/// --brief reports every four seconds. --one-frame waits for the GPU inside each frame, to compare.
+/// --soak N: keeps playing for N seconds and prints pace, GPU time, memory, heat and battery every half minute.</summary>
+internal sealed partial class TrailCheck(int soakSeconds, bool brief, bool overlap) : TrailPhone
 {
     protected override string SaveName => "trail-check.save";
     private static string Output => Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
@@ -23,6 +26,9 @@ internal sealed class TrailCheck : TrailPhone
     private string? shot;
     private long playedBefore, imagesBefore, tickBefore;
     private bool dashing, held;
+    private int measure, view, memoryWarnings;
+    private long began, reported;
+    private readonly List<double> gpu = [];
     private Vector2 thumb;
     private long stopwatch;
 
@@ -30,13 +36,7 @@ internal sealed class TrailCheck : TrailPhone
     {
         foreach (string old in Directory.Exists(Output) ? Directory.GetFiles(Output) : []) File.Delete(old);
         Directory.CreateDirectory(Output);
-        // GPU time of each pass at the size of the screen, before the game owns the display.
-        using (var renderer = DevelopmentPipelinePackage.Load(File.ReadAllBytes(Path.Combine(IosGameHost.BundleDirectory, "trail.dpv"))).CreateGpuPresentationRenderer(RenderSize.Width, RenderSize.Height))
-        {
-            var input = new TrailScene(Game.State, new string('0', 64)).Bind(Game.Capture(), TrailLook.Day, Game.World.Save(), aspect: (float)Screen.Width / Screen.Height).ToForwardFrameInput();
-            var image = renderer.CapturePipeline(input); for (int n = 0; n < 8; n++) image = renderer.CapturePipeline(input);
-            Print($"image {RenderSize.Width}x{RenderSize.Height} color {Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(image.ColorRgba))[..12]} gpu {image.PassTimings.Sum(p => p.GpuMilliseconds):F2} ms: " + string.Join(", ", image.PassTimings.Where(p => p.GpuMilliseconds > .05).Select(p => $"{p.PassId} {p.GpuMilliseconds:F2}")));
-        }
+        if (soakSeconds > 0) { UIKit.UIApplication.SharedApplication.IdleTimerDisabled = true; UIKit.UIDevice.CurrentDevice.BatteryMonitoringEnabled = true; base.Start(); phase = 20; began = Stopwatch.GetTimestamp(); return; }
         // A damaged save must not stop the game or disappear.
         string path = Path.Combine(IosGameHost.SaveDirectory, SaveName); File.Delete(path + ".refused"); File.WriteAllBytes(path, new byte[100]);
         stopwatch = Stopwatch.GetTimestamp(); base.Start(); fullWidth = Screen.Width;
@@ -59,7 +59,7 @@ internal sealed class TrailCheck : TrailPhone
     public override void Frame(IReadOnlyList<PointerSample> pointers, double seconds)
     {
         frame++; long start = Stopwatch.GetTimestamp(); base.Frame(pointers, seconds);
-        if (phase == 9 && seconds > 0) { frameTime.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds); interval.Add(seconds * 1000); }
+        if (phase is 9 or 20 && seconds > 0 && measure == 0) { frameTime.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds); interval.Add(seconds * 1000); }
         if (wait > 0) { wait--; return; }
         switch (phase)
         {
@@ -81,7 +81,8 @@ internal sealed class TrailCheck : TrailPhone
                 IosGameHost.InjectSize(Screen.Width * 3 / 4, Screen.Height); target = 1; wait = 30; phase = 40; break;
             case 40:
                 Check(Screen.Width == fullWidth * 3 / 4 && Renderer.OutputExtent == RenderSize && !Audio!.Observation().Paused && Audio.Observation().PlayedFrames > playedBefore, "a new window size rebuilds the display; the sound is back");
-                shot = "narrow"; IosGameHost.InjectSize(null, null); wait = 20; phase = 5; break;
+                shot = "narrow"; phase = 41; break;
+            case 41: if (shot is not null) break; IosGameHost.InjectSize(null, null); wait = 20; phase = 5; break;
             case 5:
                 Vector2[] route = [default, new(2400, -1200), new(0, 1600), new(0, 2500), new(0, 3600)];
                 if (Steer(route[target]) || Won) target++;
@@ -97,23 +98,56 @@ internal sealed class TrailCheck : TrailPhone
                 Check(sound.Status == "running" && sound.Fault is null && sound.PlayedFrames > 0 && sound.Peak > 0, "sound device");
                 Print($"played {sound.PlayedFrames} frames of sound, {frame} images"); target = 0; wait = 10; phase++; break;
             case 9: // five seconds of plain play, without image captures: along the edges, so that the game does not end
-                Vector2[] round = [new(2900, -2600), new(2900, 700), new(-2900, 700), new(-2900, -2600)];
-                if (Steer(round[target % 4])) target++;
+                Walk();
                 if (interval.Count < 300) break;
                 Release(); frameTime.Sort(); interval.Sort();
                 Print($"plain play: image interval median {interval[150]:F2} p95 {interval[285]:F2} max {interval[^1]:F2} ms, main thread median {frameTime[150]:F2} p95 {frameTime[285]:F2} max {frameTime[^1]:F2} ms, late images {interval.Count(i => i > 20)}, heat {NSProcessInfo.ProcessInfo.ThermalState}");
-                Print("PASS"); phase++; break;
+                measure = 60; phase = 12; break;
+            case 12: if (measure > 0) break; Print(Gpu()); phase = 13; break;
+            case 13: // from the far view to the near one, on the way through the middle distances
+                if (view < Views) { shot = "view-" + view; phase = 14; break; }
+                phase = 10;
+                Print("PASS"); break;
+            case 14: view++; phase = 13; break;
+            case 20:
+                Walk(); double minutes = Stopwatch.GetElapsedTime(began).TotalMinutes;
+                if (interval.Count < (brief ? 230 : 1750)) break;
+                if (reported == 0) { reported = 1; measure = brief ? 5 : 60; break; }
+                if (measure > 0) break;
+                frameTime.Sort(); interval.Sort(); int n = interval.Count; var device = UIKit.UIDevice.CurrentDevice;
+                Print($"soak {minutes:F1} min: image interval median {interval[n / 2]:F2} p95 {interval[n * 95 / 100]:F2} max {interval[^1]:F2} ms, late {interval.Count(i => i > 20)} of {n}, main thread p95 {frameTime[n * 95 / 100]:F2} ms, {Gpu()}, memory {Footprint() / 1048576.0:F1} MiB (managed {GC.GetTotalMemory(false) / 1048576.0:F1}), warnings {memoryWarnings}, heat {NSProcessInfo.ProcessInfo.ThermalState}, battery {device.BatteryLevel:P0} {device.BatteryState}");
+                interval.Clear(); frameTime.Clear(); reported = 0;
+                if (minutes * 60 >= soakSeconds) { Release(); Print("PASS"); phase = 10; }
+                break;
             case 11: // after a real trip to the background
                 Print($"back: {Presenter.Observation().PresentCount - imagesBefore} new images, {Audio!.Observation().PlayedFrames - playedBefore} new frames of sound, paused {Audio.Observation().Paused}, same game {Game.World.Tick >= tickBefore && Game.World.Tick < tickBefore + 60}"); phase = 10; break;
         }
     }
+    protected override float PixelsPerPoint => Array.IndexOf(NSProcessInfo.ProcessInfo.Arguments, "--pixels") is > 0 and var at ? float.Parse(NSProcessInfo.ProcessInfo.Arguments[at + 1], System.Globalization.CultureInfo.InvariantCulture) : base.PixelsPerPoint;
+    private const int Views = 5;
+    /// <summary>Along the edges, so that the game does not end.</summary>
+    private void Walk()
+    {
+        Vector2[] round = [new(2900, -2600), new(2900, 700), new(-2900, 700), new(-2900, -2600)];
+        if (Steer(round[target % 4])) target++;
+    }
+    private string Gpu() { gpu.Sort(); string text = $"GPU per image median {gpu[gpu.Count / 2]:F2} max {gpu[^1]:F2} ms"; gpu.Clear(); return text; }
+    /// <summary>phys_footprint of TASK_VM_INFO: the memory iOS counts against the app.</summary>
+    private static unsafe long Footprint()
+    {
+        byte* info = stackalloc byte[512]; uint count = 93;
+        return TaskInfo(Self(), 22, info, &count) == 0 ? *(long*)(info + 144) : 0;
+    }
+    [LibraryImport("/usr/lib/libSystem.dylib", EntryPoint = "task_info")] private static unsafe partial int TaskInfo(uint task, int flavor, void* info, uint* count);
+    [LibraryImport("/usr/lib/libSystem.dylib", EntryPoint = "task_self_trap")] private static partial uint Self();
+    public override void MemoryLow() => memoryWarnings++;
     /// <summary>Drags the left thumb toward a point of the floor, with the dash button held for the long ways. True on arrival.</summary>
     private bool Steer(Vector2 goal)
     {
         var way = goal - Player; if (way.Length() < 260) return true;
         var origin = new Vector2(Screen.Width * .2f, Screen.Height * .6f);
         if (!held) { thumb = origin; IosGameHost.InjectTouch(1, PointerEventKind.Down, origin); held = true; }
-        if (phase is 5 or 9 && !dashing) { IosGameHost.InjectTouch(2, PointerEventKind.Down, Center(DashButton)); dashing = true; }
+        if (phase is 5 or 9 or 20 && !dashing) { IosGameHost.InjectTouch(2, PointerEventKind.Down, Center(DashButton)); dashing = true; }
         // The game steers in eight directions of the floor: first the axis that is still far.
         var axis = new Vector2(MathF.Abs(way.X) > 130 ? MathF.Sign(way.X) : 0, MathF.Abs(way.Y) > 130 ? MathF.Sign(way.Y) : 0);
         var next = origin + ToScreen(Vector2.Normalize(axis)) * 40 * Screen.Scale;
@@ -124,11 +158,29 @@ internal sealed class TrailCheck : TrailPhone
     private static void Interrupt(int began) => NSNotificationCenter.DefaultCenter.PostNotificationName(AVAudioSession.InterruptionNotification, null,
         NSDictionary.FromObjectAndKey(NSNumber.FromUInt64((ulong)began), new NSString("AVAudioSessionInterruptionTypeKey")));
 
-    protected override void Present(ForwardFrameInput input)
+    protected override void Present(RenderSceneFrame frame)
     {
+        if (measure == 0 && phase != 14 && shot is null && overlap) { base.Present(frame); return; }
+        var input = frame.ToForwardFrameInput();
+        if (measure > 0)
+        {
+            var timings = Presenter.PresentWithTimings(input); gpu.Add(timings.Passes.Sum(p => p.GpuMilliseconds ?? 0)); if (--measure > 0 || soakSeconds > 0 && !brief) return;
+            Print("last image, GPU ms: " + string.Join(", ", timings.Passes.Select(p => $"{p.PassId} {p.GpuMilliseconds:F2}"))); return;
+        }
+        if (phase == 14)
+        {
+            ForwardCamera far = TrailScene.Camera(TrailLook.Day, false, (float)Screen.Width / Screen.Height), near = TrailScene.Camera(TrailLook.Day, true, (float)Screen.Width / Screen.Height);
+            float t = view / (Views - 1f);
+            input = input with { Scene = input.Scene with { Camera = far with { ViewProjection = Matrix4x4.Lerp(far.ViewProjection, near.ViewProjection, t), Eye = Vector3.Lerp(far.Eye, near.Eye, t), ViewDirection = Vector3.Normalize(Vector3.Lerp(far.ViewDirection, near.ViewDirection, t)) } } };
+        }
         Presenter.Present(input, shot is not null);
         if (shot is null) return;
-        var (width, height) = Renderer.OutputExtent; Png.Write(Path.Combine(Output, shot + ".png"), Presenter.CaptureDiagnosticRgba(), width, height); shot = null;
+        var (width, height) = Renderer.OutputExtent; var shown = Presenter.CaptureDiagnosticRgba();
+        // The display draws its last passes straight into the window image; the full pipeline must give the same pixels.
+        var full = Renderer.CapturePipeline(input).ColorRgba; int different = 0, worst = 0;
+        for (int i = 0; i < full.Length; i++) { int d = Math.Abs(full[i] - shown[i]); if (d > 0) { different++; worst = Math.Max(worst, d); } }
+        Print($"shot {shot} {width}x{height}: {different} of {full.Length} bytes differ from the full pipeline, at most by {worst}");
+        Png.Write(Path.Combine(Output, shot + ".png"), shown, width, height); shot = null;
     }
     public override void Suspend()
     {

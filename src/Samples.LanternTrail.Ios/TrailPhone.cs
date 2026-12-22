@@ -25,7 +25,8 @@ internal class TrailPhone : IosGame
     protected UiWidgetHandle DashButton, MuteButton, RestartButton, AgainButton;
     protected long PlayTicks, BestTicks;
     protected bool Muted;
-    private readonly TextAssetCache texts = new();
+    // The clock makes a new text every second; keep only a few of the old ones.
+    private readonly TextAssetCache texts = new(maximumTextureBytes: 4 * 1024 * 1024);
     private DevelopmentPipelinePackage package = null!;
     private TrailScene scene = null!;
     private AudioClip music = null!, effect = null!;
@@ -53,9 +54,10 @@ internal class TrailPhone : IosGame
         scene = new(Game.State, new string('0', 64)); BuildUi();
         Mixer.Play(music, new(Loop: true, Bus: "music")); Audio = new(Mixer);
     }
-    /// <summary>Two pixels per point: this screen has three, and five full-screen passes at three take the whole 60 Hz frame.
-    /// The presenter enlarges the image.</summary>
-    protected (int Width, int Height) RenderSize => ((int)MathF.Round(Screen.Width * 2 / Screen.Scale), (int)MathF.Round(Screen.Height * 2 / Screen.Scale));
+    /// <summary>The screen has three pixels per point. Under steady work iOS slows the GPU down, up to 2.5 times: at three pixels after twenty seconds,
+    /// at 2.5 after three minutes, and both then miss the 60 Hz frame. The presenter enlarges the image.</summary>
+    protected virtual float PixelsPerPoint => 2;
+    protected (int Width, int Height) RenderSize => ((int)MathF.Round(Screen.Width * PixelsPerPoint / Screen.Scale), (int)MathF.Round(Screen.Height * PixelsPerPoint / Screen.Scale));
     private void Connect()
     {
         string shaders = Path.Combine(IosGameHost.BundleDirectory, "shaders");
@@ -72,10 +74,10 @@ internal class TrailPhone : IosGame
         while (accumulator >= 1d / TrailGame.TicksPerSecond) { accumulator -= 1d / TrailGame.TicksPerSecond; Step(input); }
         ShowStatus();
         Layout = ui.Layout(Screen.Width, Screen.Height); Apply(Interaction.Refresh(Layout, new(Screen.Width, Screen.Height)));
-        var frame = scene.Bind(Game.Capture(), TrailLook.Day, Game.World.Save(), aspect: (float)Screen.Width / Screen.Height).ToForwardFrameInput();
-        Present(frame with { Overlay = Layout.Draw(Interaction) });
+        var frame = scene.Bind(Game.Capture(), TrailLook.Day, Game.World.Save(), aspect: (float)Screen.Width / Screen.Height).WithOverlay(Layout.Draw(Interaction));
+        Present(frame);
     }
-    protected virtual void Present(ForwardFrameInput frame) => Presenter.Present(frame);
+    protected virtual void Present(RenderSceneFrame frame) => Presenter.BeginPresent(frame);
 
     private void Step(TrailInput input)
     {

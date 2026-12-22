@@ -114,6 +114,7 @@ internal sealed class EngineSceneDelegate : UIWindowSceneDelegate
         Window.MakeKeyAndVisible(); IosGameHost.Active = this;
         var center = NSNotificationCenter.DefaultCenter;
         observers.Add(center.AddObserver(AVAudioSession.InterruptionNotification, Interruption));
+        observers.Add(center.AddObserver(UIApplication.DidReceiveMemoryWarningNotification, _ => Guard(() => game?.MemoryLow())));
         observers.Add(center.AddObserver(AVAudioSession.MediaServicesWereResetNotification, _ => Guard(() => { interrupted = false; Session(); game?.AudioLost(); Sound(); })));
         // The first frame starts the game, after the launch: a renderer built inside it would count against the launch limit.
         link = CADisplayLink.Create(() => Guard(Frame)); link.Paused = true;

@@ -1,14 +1,15 @@
 #!/bin/bash
 # Build a check app with NativeAOT, install it on the connected iPhone and run its checks.
-#   eng/ios/run-probe.sh <output folder> [--app probe|scene|game] [--update-lock] [--build-only] [--device <name or id>]
+#   eng/ios/run-probe.sh <output folder> [--app probe|scene|game] [--soak <seconds, game only>] [--update-lock] [--build-only] [--device <name or id>]
 # Signing uses the development certificate and profile already on this Mac; nothing is created in the Apple account.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
-out=""; locked=true; build_only=false; device=""; app_name=probe
+out=""; locked=true; build_only=false; soak=0; device=""; app_name=probe
 while [ $# -gt 0 ]; do
   case "$1" in
     --update-lock) locked=false; shift ;;
     --build-only) build_only=true; shift ;;
+    --soak) soak="${2:?--soak needs seconds}"; shift 2 ;;
     --app) app_name="${2:?--app needs a value}"; shift 2 ;;
     --device) device="${2:?--device needs a value}"; shift 2 ;;
     -*) echo "unknown option: $1" >&2; exit 2 ;;
@@ -44,17 +45,19 @@ if [ -z "$device" ]; then
   [ -n "$device" ] || { echo "IOS_DEVICE: connect one paired iPhone or name it with --device" >&2; exit 5; }
 fi
 xcrun devicectl device install app --device "$device" "$app" --timeout 90 >"$out/install.log" 2>&1 || { tail -20 "$out/install.log" >&2; exit 6; }
-# The app stays open after its checks; stop watching when the last line appears or after a minute.
+# The app stays open after its checks; stop watching when the last line appears or after a minute (plus the soak time).
 : >"$out/run.log"
-xcrun devicectl device process launch --console --terminate-existing --device "$device" "$bundle" $([ "$app_name" != game ] || echo --self-test) >"$out/run.log" 2>&1 &
+arguments=(); [ "$app_name" != game ] || arguments=(--self-test)
+[ "$soak" = 0 ] || arguments=(--soak "$soak")
+xcrun devicectl device process launch --console --terminate-existing --device "$device" "$bundle" "${arguments[@]+"${arguments[@]}"}" >"$out/run.log" 2>&1 &
 launch=$!
-for _ in $(seq 1 120); do
+for _ in $(seq 1 $((120 + soak * 3))); do
   grep -qE 'PROBE (PASS|FAIL)|IOS_GAME_FAILED' "$out/run.log" && break
   kill -0 $launch 2>/dev/null || break
   sleep 0.5
 done
 # The game also has to survive a real trip to the background: open Settings over it and come back.
-if [ "$app_name" = game ] && grep -q 'PROBE PASS' "$out/run.log"; then
+if [ "$app_name" = game ] && [ "$soak" = 0 ] && grep -q 'PROBE PASS' "$out/run.log"; then
   xcrun devicectl device process launch --device "$device" com.apple.Preferences >/dev/null 2>&1; sleep 3
   xcrun devicectl device process launch --device "$device" "$bundle" >/dev/null 2>&1
   for _ in $(seq 1 20); do grep -q 'PROBE back' "$out/run.log" && break; sleep 0.5; done
@@ -68,4 +71,4 @@ if [ "$app_name" != probe ]; then
     --source Documents --destination "$out/files" >"$out/copy.log" 2>&1 || { tail -5 "$out/copy.log" >&2; exit 7; }
 fi
 grep -q 'PROBE PASS' "$out/run.log"
-[ "$app_name" != game ] || grep -qE 'PROBE back: [1-9][0-9]* new images, [1-9][0-9]* new frames of sound, paused False, same game True' "$out/run.log"
+[ "$app_name" != game ] || [ "$soak" != 0 ] || grep -qE 'PROBE back: [1-9][0-9]* new images, [1-9][0-9]* new frames of sound, paused False, same game True' "$out/run.log"
