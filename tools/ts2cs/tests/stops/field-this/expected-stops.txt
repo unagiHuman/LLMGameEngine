@@ -1,0 +1,1 @@
+TS2CS_SYNTAX src/index.ts:2:25

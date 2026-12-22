@@ -304,7 +304,7 @@ internal sealed class ThreeJsSession : IDisposable
         {
             o["backend"] = JsonDocument.Parse(Backend.Info).RootElement;
             o["drawsDirectlyIntoEngineOutput"] = Backend.DrawsDirectly;
-            o["shadersCompiled"] = Backend.ShadersCompiled; o["shaderCompileMs"] = Backend.ShaderCompileMilliseconds;
+            o["shadersCompiled"] = Backend.ShadersCompiled; o["unfusedArithmetic"] = Backend.UnfusedArithmetic; o["shaderCompileMs"] = Backend.ShaderCompileMilliseconds;
             o["spirvCache"] = Backend.SpirvCacheSummary(); o["driverPipelineCache"] = Options.PipelineCacheDirectory; o["backendUsesDriverPipelineCache"] = Backend.UsesDriverPipelineCache;
             o["pipelines"] = Backend.PipelinesCreated; o["pipelineCreateMs"] = Backend.PipelineCreateMilliseconds;
             o["canvasResizes"] = Backend.CanvasResizes; o["multisampleResolves"] = Backend.MultisampleResolves; o["flippedPipelines"] = Backend.FlippedPipelines; o["ledgerBytes"] = Backend.LedgerBytes;

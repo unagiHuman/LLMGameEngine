@@ -66,15 +66,16 @@ try
 {
     if(test)
     {
-        try{using var invalid=renderer.CreateWindowPresenter(1);throw new Exception("INVALID_HWND_ACCEPTED");}catch(ArgumentException){}
+        try{using var invalid=renderer.CreateWindowPresenter(OperatingSystem.IsWindows()?1:0);throw new Exception("INVALID_HWND_ACCEPTED");}catch(ArgumentException){}
         if(renderer.SharedGpuProducerObservation().SlotCount!=0)throw new Exception("INVALID_HWND_ALLOCATED");
         bool ownerRejected=Task.Run(()=>{try{window.PumpEvents();return false;}catch(InvalidOperationException e)when(e.Message=="WINDOW_OWNER_THREAD"){return true;}}).GetAwaiter().GetResult();
         if(!ownerRejected)throw new Exception("WINDOW_OTHER_THREAD_ACCEPTED");
-        try{renderer.ConfigureGpuSharing(Environment.ProcessId);throw new Exception("SELF_PID_ACCEPTED");}catch(RenderContractException e)when(e.Code=="GPU_SHARED_CONSUMER_PID"){}
+        try{renderer.ConfigureGpuSharing(Environment.ProcessId);throw new Exception("SELF_PID_ACCEPTED");}catch(RenderContractException e)when(e.Code==(OperatingSystem.IsWindows()?"GPU_SHARED_CONSUMER_PID":"GPU_PRESENT_PATH_UNSUPPORTED")){}
     }
     presenter=renderer.CreateWindowPresenter(window.Handle);
     if(test){try{using var duplicate=renderer.CreateWindowPresenter(window.Handle);throw new Exception("DUPLICATE_WINDOW_ACCEPTED");}catch(RenderContractException e)when(e.Code=="GPU_SHARED_ALREADY_CONNECTED"){} }
-    WindowTestNative.Focus(window.Handle);
+    if(OperatingSystem.IsWindows())WindowTestNative.Focus(window.Handle);
+    else if(test&&playback is null)MacWindowTest.WaitForFocus(window);
     while(window.IsOpen)
     {
         frame++;
@@ -167,7 +168,7 @@ File.WriteAllBytes(Path.Combine(output,"session.bin"),finalState);File.WriteAllB
 File.WriteAllText(Path.Combine(output,"scene-graph.json"),graph.ToJson());recording.Save(Path.Combine(output,"input.json"));
 using(var stream=File.Create(Path.Combine(output,"window.json")))using(var writer=new Utf8JsonWriter(stream,new(){Indented=true}))
 {
-    writer.WriteStartObject();writer.WriteString("status","passed");writer.WriteBoolean("automatedWin32Messages",test&&playback is null);writer.WriteBoolean("replayed",playback is not null);
+    writer.WriteStartObject();writer.WriteString("status","passed");writer.WriteBoolean("automatedWin32Messages",test&&playback is null&&OperatingSystem.IsWindows());if(OperatingSystem.IsMacOS())writer.WriteBoolean("automatedMacEvents",test&&playback is null);writer.WriteBoolean("replayed",playback is not null);
     writer.WriteNumber("frames",p.PresentCount);writer.WriteNumber("selfChecks",selfChecks);writer.WriteNumber("cameraTravelFrames",cameraTravelFrames);
     writer.WriteBoolean("mouseRotated",rotated);writer.WriteBoolean("keyboardMoved",moved);writer.WriteBoolean("keyReleased",released);writer.WriteBoolean("focusCancelled",cancelled);
     writer.WriteBoolean("repeatSuppressed",repeat);writer.WriteBoolean("resized",resized);writer.WriteBoolean("entityResolved",resolved);writer.WriteBoolean("visualEntityResolved",visualResolved);
@@ -217,8 +218,20 @@ Vector2 Pixel(uint id)
     ScreenRay.Project(lastFrame.Camera,instance.World.Translation,viewport,out var pixel);
     return new((int)MathF.Round(pixel.X),(int)MathF.Round(pixel.Y));
 }
-void Send(uint message,nuint key,Vector2 point)=>WindowTestNative.Send(window.Handle,message,key,(nint)(((int)point.Y<<16)|((int)point.X&0xffff)));
-void Key(uint code,bool down,bool repeated=false)=>WindowTestNative.Send(window.Handle,down?0x100u:0x101u,code,repeated?(nint)(1L<<30):0);
+void Send(uint message,nuint key,Vector2 point)
+{
+    if(OperatingSystem.IsMacOS())MacWindowTest.Mouse(window,message,key,point);
+    else WindowTestNative.Send(window.Handle,message,key,(nint)(((int)point.Y<<16)|((int)point.X&0xffff)));
+}
+void Key(uint code,bool down,bool repeated=false)
+{
+    if(OperatingSystem.IsMacOS())MacWindowTest.Key(code,down,repeated);
+    else WindowTestNative.Send(window.Handle,down?0x100u:0x101u,code,repeated?(nint)(1L<<30):0);
+}
+void Focus(bool on)
+{
+    if(OperatingSystem.IsMacOS())MacWindowTest.Focus(on);else WindowTestNative.Focus(on?window.Handle:0);
+}
 void InjectTest()
 {
     if(frame==3){var point=Pixel(1);Send(0x201,1,point);Send(0x202,0,point);}
@@ -227,15 +240,16 @@ void InjectTest()
     if(frame==7)Send(0x200,1,pressPoint);
     if(frame==8)Send(0x202,0,pressPoint+new Vector2(60,0));
     if(frame==10){pressPoint=Pixel(100);Send(0x201,1,pressPoint);Key(0x57,true);}
-    if(frame==11)WindowTestNative.Focus(0);
-    if(frame==12){WindowTestNative.Focus(window.Handle);Send(0x202,0,pressPoint);}
-    if(frame==13)WindowTestNative.Size(window.Handle,0,0,0,1000,600,0x16);
+    if(frame==11)Focus(false);
+    if(frame==12){Focus(true);Send(0x202,0,pressPoint);}
+    if(frame==13){if(OperatingSystem.IsMacOS())MacWindowTest.Size(1000,600);else WindowTestNative.Size(window.Handle,0,0,0,1000,600,0x16);}
     if(frame==14)Send(0x204,2,new(400,300));
     if(frame==15){Send(0x200,2,new(440,315));Send(0x205,0,new(440,315));Key(0x57,true);}
     if(frame==16){Key(0x57,true,true);pressPoint=Pixel(100);Send(0x201,1,pressPoint);}
     if(frame==17)Key(0x52,true);
     if(frame==18){Key(0x52,false);Key(0x57,false);Send(0x202,0,pressPoint);}
-    if(frame==20)for(int n=0;n<4500;n++)Send(0x200,0,new(n%800,50));
+    // The AppKit queue keeps slightly fewer than 4500 posted events, so macOS overflows twice; the loss count adds up.
+    if(frame==20||frame==19&&OperatingSystem.IsMacOS())for(int n=0;n<4500;n++)Send(0x200,0,new(n%800,50));
     if(frame==21){Key(0x20,true);Key(0x20,false);}
     if(frame==23){Key(0x53,true);Key(0x10,true);}
 }
@@ -245,4 +259,48 @@ internal static partial class WindowTestNative
     [LibraryImport("user32.dll",EntryPoint="SetFocus")]internal static partial nint Focus(nint hwnd);
     [LibraryImport("user32.dll",EntryPoint="SendMessageW")]internal static partial nint Send(nint hwnd,uint message,nuint key,nint parameter);
     [LibraryImport("user32.dll",EntryPoint="SetWindowPos")]internal static partial int Size(nint hwnd,nint after,int x,int y,int width,int height,uint flags);
+}
+// macOS self-test: events posted to this process's own queue, so they reach GameWindow as AppKit delivers them.
+internal static partial class MacWindowTest
+{
+    private const string ObjC="/usr/lib/libobjc.A.dylib";
+    private readonly record struct Point(double X,double Y);
+    [LibraryImport(ObjC,EntryPoint="objc_getClass",StringMarshalling=StringMarshalling.Utf8)]private static partial nint Class(string name);
+    [LibraryImport(ObjC,EntryPoint="sel_registerName",StringMarshalling=StringMarshalling.Utf8)]private static partial nint Selector(string name);
+    [LibraryImport(ObjC,EntryPoint="objc_msgSend")]private static partial nint Send(nint target,nint selector);
+    [LibraryImport(ObjC,EntryPoint="objc_msgSend")]private static partial nint Send(nint target,nint selector,nint value);
+    [LibraryImport(ObjC,EntryPoint="objc_msgSend")]private static partial byte SendBool(nint target,nint selector);
+    [LibraryImport(ObjC,EntryPoint="objc_msgSend")]private static partial void SendPoint(nint target,nint selector,Point value);
+    [LibraryImport(ObjC,EntryPoint="objc_msgSend",StringMarshalling=StringMarshalling.Utf8)]private static partial nint SendText(nint target,nint selector,string value);
+    [LibraryImport(ObjC,EntryPoint="objc_msgSend")]private static partial void Post(nint target,nint selector,nint value,byte atStart);
+    [LibraryImport(ObjC,EntryPoint="objc_msgSend")]private static partial nint MouseEvent(nint target,nint selector,nuint type,Point at,nuint flags,double time,nint window,nint context,nint number,nint clicks,float pressure);
+    [LibraryImport(ObjC,EntryPoint="objc_msgSend")]private static partial nint KeyEvent(nint target,nint selector,nuint type,Point at,nuint flags,double time,nint window,nint context,nint text,nint plain,byte repeat,ushort code);
+    private static nint App=>Send(Class("NSApplication"),Selector("sharedApplication"));
+    private static nint window;
+    private static nint Number=>Send(window,Selector("windowNumber"));
+    private static void Queue(nint value)=>Post(App,Selector("postEvent:atStart:"),value,0);
+    internal static void WaitForFocus(GameWindow game)
+    {
+        window=Send(Send(App,Selector("windows")),Selector("firstObject"));
+        Send(window,Selector("setIgnoresMouseEvents:"),1); // the person's own mouse stays out of the test; posted events still arrive
+        for(int n=0;n<500&&SendBool(window,Selector("isKeyWindow"))==0;n++){game.PumpEvents();Thread.Sleep(10);}
+        if(SendBool(window,Selector("isKeyWindow"))==0)throw new Exception("WINDOW_MAC_NOT_ACTIVE");
+        game.PumpEvents();game.TakePointerEvents();
+    }
+    internal static void Focus(bool on)=>Send(window,Selector(on?"makeKeyAndOrderFront:":"orderOut:"),0);
+    internal static void Size(int width,int height)=>SendPoint(window,Selector("setContentSize:"),new(width,height));
+    // The Windows message numbers of the self-test, at a pixel from the top left.
+    internal static void Mouse(GameWindow game,uint message,nuint buttons,Vector2 pixel)
+    {
+        nuint type=message switch{0x201=>1,0x202=>2,0x204=>3,0x205=>4,_=>buttons==1?6u:buttons==2?7u:5u};
+        var at=new Point((pixel.X+.5)/game.PixelScale,(game.Height-pixel.Y-.5)/game.PixelScale);
+        Queue(MouseEvent(Class("NSEvent"),Selector("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"),type,at,0,0,Number,0,0,1,1));
+    }
+    internal static void Key(uint code,bool down,bool repeated)
+    {
+        var (key,text)=code switch{0x57u=>((ushort)0x0d,"w"),0x52u=>((ushort)0x0f,"r"),0x53u=>((ushort)0x01,"s"),0x20u=>((ushort)0x31," "),0x10u=>((ushort)0x38,""),_=>throw new ArgumentOutOfRangeException(nameof(code))};
+        bool shift=code==0x10;nint value=SendText(Class("NSString"),Selector("stringWithUTF8String:"),text);
+        Queue(KeyEvent(Class("NSEvent"),Selector("keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:characters:charactersIgnoringModifiers:isARepeat:keyCode:"),
+            shift?12u:down?10u:11u,default,shift&&down?0x20002u:0u,0,Number,0,value,value,repeated?(byte)1:(byte)0,key));
+    }
 }

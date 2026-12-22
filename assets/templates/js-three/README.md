@@ -15,4 +15,6 @@ SoftStep physics in cannon-es spelling (no package needed; `docs/js-backend.md`)
 ```
 
 The product also takes `--capture out.png [--frames N] [--size WxH]`, `--self-test` and `--stats out.json [--seconds S]`.
+Thousands of trees, rocks or plants: `import {InstancedLod} from '../js/engine/instances.js'` draws only what the camera sees,
+each with the detail its size on the screen needs (the choice runs in C#; usage at the top of that file).
 Supported browser features, what stops with a named diagnostic and what differs silently: the SDK's `docs/js-backend.md`.

@@ -17,6 +17,8 @@ public sealed class WebGl2CommandFrame
     public IReadOnlyList<ReadOnlyMemory<int>> Overflow { get; init; } = [];
     /// <summary>Large payloads (over 256 KiB) copied at the gl call, addressed by (offset, length) in the words.</summary>
     public ReadOnlyMemory<byte> Arena { get; init; }
+    /// <summary>Large payloads kept outside <see cref="Arena"/>, one each: offset -1 - index in the words.</summary>
+    public IReadOnlyList<ReadOnlyMemory<byte>> ArenaApart { get; init; } = [];
     public long Sequence { get; init; }
     /// <summary>A new page replaces the previous one (a reload): before this frame runs, the backend drops every GL object,
     /// all GL state and the programs of the previous page, and draws with the programs linked since
@@ -59,6 +61,9 @@ public sealed record WebGl2BackendOptions
     public string SpirvCacheDirectory { get; init; }
     /// <summary>Byte limit of the SPIR-V disk cache (oldest files go first). Default 64 MiB.</summary>
     public long SpirvCacheMaxBytes { get; init; } = SpirvDiskCache.DefaultMaxBytes;
+    /// <summary>A shader package (<see cref="WebGl2Backend.WriteShaderPackage"/>) to read instead of translating GLSL. Required on iOS.
+    /// A shader that is not in it fails to link with WEBGL2_SHADER_NOT_PACKAGED. The SPIR-V disk cache is not used with it.</summary>
+    public string ShaderPackage { get; init; }
     /// <summary>Diagnostics: a GPU timestamp at every section of the frame (render pass, clear, resolve, mipmap, upload,
     /// output), read into <see cref="WebGl2CommandFrame.GpuSections"/>. Off by default. Timestamps serialize the sections.</summary>
     public bool PassTimestamps { get; init; }
@@ -67,6 +72,11 @@ public sealed record WebGl2BackendOptions
     /// <summary>J21 diagnostics: time the record by part (<see cref="WebGl2Backend.RecordBreakdown"/>). Off by default; two
     /// clock reads per command and a few per draw.</summary>
     public bool RecordBreakdown { get; init; }
+    /// <summary>Whether shader float arithmetic is kept as written, never fused or regrouped (what GLSL's <c>precise</c> does), so
+    /// that a float hash gives the same value everywhere and value noise has no seams. Null (the default) follows the game's
+    /// runtime option <c>Engine.WebGL2.AllowContraction</c> (true: may be fused) when it is set, else the graphics system:
+    /// kept on Vulkan drivers, not kept on Metal (macOS, iOS), where it makes long shaders many times slower.</summary>
+    public bool? UnfusedArithmetic { get; init; }
     /// <summary>Further Vulkan device extensions to require (enabled with the backend's own features; none by default).</summary>
     public IReadOnlyList<string> AdditionalDeviceExtensions { get; init; }
 }
@@ -102,6 +112,8 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
     public HashSet<string> LinkNotes { get; } = [];
     /// <summary>Per-program compile log (game thread).</summary>
     public List<object> ProgramLog { get; } = [];
+    /// <summary>The rule in use: <see cref="WebGl2BackendOptions.UnfusedArithmetic"/>, resolved for this system.</summary>
+    public bool UnfusedArithmetic { get; }
     public int ShadersCompiled => compiler.Compiled;
     public double ShaderCompileMilliseconds => compiler.TotalMs;
     public int Draws => executor?.Draws ?? 0;
@@ -110,6 +122,9 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
     public double PipelineCreateMilliseconds => gpu?.PipelineMs ?? 0;
     /// <summary>Whether the engine renderer offered a driver pipeline cache to the backend's pipelines.</summary>
     public bool UsesDriverPipelineCache => gpu?.UsesDriverCache ?? false;
+    /// <summary>Game thread: adds the SPIR-V of every shader linked so far to a package file for <see cref="WebGl2BackendOptions.ShaderPackage"/>
+    /// (an existing package at that path is kept and extended). Returns the number of shaders in the file.</summary>
+    public int WriteShaderPackage(string path) => compiler.WritePackage(path);
     /// <summary>SPIR-V disk cache counters, or null when it is off.</summary>
     public Dictionary<string, object> SpirvCacheSummary() => compiler.Disk is not { } d ? null : new()
     {
@@ -136,7 +151,9 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
         breakdown = options.RecordBreakdown;
         timing = options.PassTimestamps; drawTiming = options.PassTimestamps && options.DrawTimestamps;
         initialWidth = options.CanvasWidth; initialHeight = options.CanvasHeight; glslDirectory = options.GlslDirectory; wholeFrame = options.DrawsWholeFrame;
-        compiler = new ShaderCompiler(options.SpirvCacheDirectory, options.SpirvCacheMaxBytes);
+        UnfusedArithmetic = options.UnfusedArithmetic
+            ?? (AppContext.TryGetSwitch("Engine.WebGL2.AllowContraction", out bool fused) ? !fused : !AppleHost.IsCurrent);
+        compiler = new ShaderCompiler(options.SpirvCacheDirectory, options.SpirvCacheMaxBytes, UnfusedArithmetic, options.ShaderPackage);
         request = new("WebGL2 backend", true, true, true, options.AdditionalDeviceExtensions?.ToArray());
         if (glslDirectory != null) Directory.CreateDirectory(glslDirectory);
     }
@@ -238,8 +255,8 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
             executor.ReadbackPtr = null; executor.ReadbackBytes = 0;
             lock (frames)
             {
-                foreach (var segment in work.Overflow) executor.Execute(segment.Span, work.Arena.Span);
-                executor.Execute(work.Words.Span, work.Arena.Span);
+                foreach (var segment in work.Overflow) executor.Execute(segment.Span, work.Arena.Span, work.ArenaApart);
+                executor.Execute(work.Words.Span, work.Arena.Span, work.ArenaApart);
             }
             work.ReadbackPointer = executor.ReadbackPtr; work.ReadbackBytes = executor.ReadbackBytes;
         }

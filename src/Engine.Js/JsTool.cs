@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using Microsoft.JavaScript.NodeApi;
-using Microsoft.JavaScript.NodeApi.Runtime;
 
 namespace Engine.Js;
 
@@ -12,20 +11,21 @@ public static class JsTool
     public static string Run(string libnodePath, string module, string input, TimeSpan? timeout = null)
     {
         if (!File.Exists(module)) throw new FileNotFoundException("JS_TOOL_MISSING: " + module, module);
-        using var runtime = JsWebGl2Host.CreateRuntime(libnodePath);
+        using var runtime = new NodePageRuntime(libnodePath, null);
         using var scopes = new JsPageScopes(runtime);
         using (scopes.Enter())
         {
+            runtime.Prepare();
             var global = JSValue.Global;
             global["__toolInput"] = JSValue.CreateStringUtf16(input);
-            JSValue.RunScript(JsWebGl2Host.ImportScript(new Uri(Path.GetFullPath(module)).AbsoluteUri));
+            runtime.Import(new Uri(Path.GetFullPath(module)).AbsoluteUri);
         }
         var deadline = Stopwatch.StartNew();
         while (true)
         {
             if (deadline.Elapsed > (timeout ?? TimeSpan.FromMinutes(1))) throw new InvalidOperationException("JS_TOOL_TIMEOUT: " + module);
             using var scope = scopes.Enter();
-            runtime.RunEventLoopOnce();
+            runtime.LoopOnce();
             var state = JSValue.Global["__engineLoad"];
             if (state.IsUndefined()) continue;
             string text = (string)state.CoerceToString();
