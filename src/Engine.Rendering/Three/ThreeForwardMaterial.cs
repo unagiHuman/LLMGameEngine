@@ -288,7 +288,7 @@ public static partial class THREE
             _ = g.Uniform<ShaderFloat4>(MaterialShaderAuthoring.OutputFogSettings);
             // Transparent entry names already include the blend and lighting prefixes.
             // Reuse the short stem for the soft receiver to stay inside the identifier limit.
-            string stem = transparent ? "shade" : recipe.Id;
+            string stem = !transparent ? recipe.Id : straightOutput ? "" : "shade";
             if (Material is MeshPhysicalMaterial && Imported is null)
                 stem = (softSpotShadows ? MaterialShaderAuthoring.ThreeSoftPhysicalMarker : MaterialShaderAuthoring.ThreePhysicalMarker)
                     + (transparent ? "" : recipe.Id);
@@ -309,7 +309,7 @@ public static partial class THREE
             }
             if (transparent)
                 entry = MaterialShaderAuthoring.ForwardPremultipliedEntryPoint(
-                    straightOutput ? MaterialShaderAuthoring.UnmultipliedForwardEntryPoint(entry) : entry, lit, classic);
+                    straightOutput ? MaterialShaderAuthoring.ThreeStraightBlendMarker + entry : entry, lit, classic);
             return g.BuildSurface(entry, surface, deviceMaterialAbi: true);
         }
 
