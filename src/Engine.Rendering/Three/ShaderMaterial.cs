@@ -104,8 +104,8 @@ public static partial class THREE
         /// <summary>Copies owner material values into uniforms before they are read (LineBasicMaterial).</summary>
         internal Action? BeforeRead { get; init; }
 
-        private readonly Side cookedSide;
-        private readonly bool cookedTransparent;
+        private Side cookedSide;
+        private bool cookedTransparent;
         private readonly string sourceFile;
         private readonly int sourceLine;
         private string definePrefix;
@@ -282,6 +282,7 @@ public static partial class THREE
         internal void RefreshCookDefinesAndDefaults(Action<DataTexture> register)
         {
             RefreshCookLayout();
+            if (!definesCooked) (cookedSide, cookedTransparent) = (side, transparent);
             definesCooked = true;
             checkedDefineRevision = Revision;
             var (source, lines) = FormatDefines(defines);
@@ -434,8 +435,9 @@ public static partial class THREE
                 checkedDefineRevision = Revision;
             }
             if (fog) throw UnsupportedProperty("ShaderMaterial.fog", "Apply fog in fragmentShader or use MeshStandardMaterial.");
+            if (!definesCooked) (cookedSide, cookedTransparent) = (side, transparent);
             if (side != cookedSide || transparent != cookedTransparent || opacity != 1)
-                throw ThreeContract.Unsupported("ShaderMaterial.side, transparent or opacity changed", "Set raster options at construction and write alpha in fragmentShader.");
+                throw ThreeContract.Unsupported("ShaderMaterial.side, transparent or opacity changed", "Set side and transparent before the end of Create() and write alpha in fragmentShader.");
             if (uniforms.Count != UniformLayout.Length + matrixLayout.Length + arrayLayout.Length + Samplers.Count - missingSamplers + inactiveSamplers +
                 IgnoredNullUniforms())
                 throw ThreeContract.Unsupported("ShaderMaterial.uniforms layout changed",
