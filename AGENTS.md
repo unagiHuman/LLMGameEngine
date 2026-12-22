@@ -1,3 +1,5 @@
+2026-12-22：[iOS 対応の段 1](plans/engine-ios-port-progress.md)。Mac の窓で C# の場面を NativeAOT で表示し、専用 lock の発行スクリプトを追加。Windows での再確認と残作業は専用報告を参照。
+
 2026-12-20：[SoftStep の凸多面体と箱のすり抜け修正](plans/physics-softstep-convex-box-fix-progress.md)。箱の辺の表の誤りを修正。確認と未確認は専用報告を参照。
 
 2026-12-19：[macOS 対応](plans/engine-mac-port-progress.md)。three.js のゲームを Mac の窓で実行（入力・画像・文字）。JS ホストの毎コマのメモリ漏れも修正。Windows での再確認と残作業は専用報告を参照。
