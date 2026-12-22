@@ -118,10 +118,12 @@ Mac と iPhone では未確認。
 Web Audio と three.js の音を C# のゲームでも鳴らす。`Engine.Three` に `THREE.WebAudio.*`（ブラウザの class）と `THREE.AudioListener`・`Audio`・`PositionalAudio`・`AudioAnalyser`・`AudioLoader` を足し、変換器はそのまま写す。鳴らす計算は js-three と同じコードで、`Engine.Rendering/AudioGraph`（計算）と `Engine.Assets/WebAudio`（再生装置・ファイルの復号）へ移して共有した。
 
 - 時刻：窓では再生装置の速さで進む。撮影と入力の再生では音を出さず、ゲームの時刻で進める（毎回同じ音になる）。`ENGINE_THREE_AUDIO_PCM=<file.wav>` で鳴らした内容を書き出す。
-- 確認（NativeAOT でない製品、Windows、1/60 秒刻みで 2 秒）：
+- 公開：engine `5d28dd27`、SDK `20261222-222429-5d28dd2`。
+- 確認（CoreCLR の製品、Windows、1/60 秒刻みで 2 秒）：
   - `j22-fish` の環境音：C# 版と JS 版の差は最大 0.0002、平均 0.000009。
   - 試験用ゲーム（全種類の音源、ファイル、停止と再開、終了の event）：最大 0.062、平均 0.0003。JS 版を 2 回動かした差（最大 0.061、平均 0.0003。three.js が実時計を使うため）と同じ大きさ。C# 版は 2 回とも完全に同じ。
-  - 再生装置で 2 秒鳴らして終了 0。開発中の保存で場面が差し替わる。
+  - NativeAOT の製品の音は CoreCLR の製品と完全に同じ。
+  - どちらも再生装置で 2 秒鳴らして終了 0。開発中の保存 2 回で場面が差し替わり、古い場面の音は止まる。
   - 前の SDK と比べて、JS のゲームの音の差は最大 0.000009、音の無い `game-three` の絵は全画素が同じ。
 - 停止の数（前 → 後）：fish-school-simulator 90 → 75、fish-school-win 96 → 81、j22-fish 22 → 0、ts-fish-2 0 → 0。
 - 残り：
