@@ -7,6 +7,7 @@ using Ts2Cs;
 
 public static class Semantics
 {
+    public static Save load(string text) => JsJson.parse(text, static _json => _json.Object(static _j0 => new Save() { score = _j0["score"].Number(), name = _j0["name"].String(), sound = _j0["sound"].Bool(), best = _j0["best"].None ? null : _j0["best"].Number(), last = _j0["last"].None ? null : _j0["last"].Number(), steps = _j0["steps"].Numbers(), spots = _j0["spots"].Items<Spot>(static _j1 => _j1.Object(static _j2 => new Spot() { x = _j2["x"].Number(), tag = _j2["tag"].None ? null : _j2["tag"].String() })), keys = _j0["keys"].Record<double>(static _j1 => _j1.Number()), grid = _j0["grid"].Items<double[]>(static _j1 => _j1.Numbers()), home = _j0["home"].Object(static _j1 => new Spot() { x = _j1["x"].Number(), tag = _j1["tag"].None ? null : _j1["tag"].String() }), mode = _j0["mode"].String() }));
     public static void log(string name, double v)
     {
         System.Console.WriteLine(name + " " + Js.str(v));
@@ -151,6 +152,99 @@ public static class Semantics
             log("fill", f[(int)(i_4)]);
             log("fill", b[(int)(i_4)]);
         }
+        foreach (double x_4 in new double[] { 0, -0, 3, 3.5, -7, 1e300, 9007199254740992, double.NaN, double.PositiveInfinity })
+        {
+            flag("integer", Js.isInteger(x_4));
+            flag("safe", Js.isSafeInteger(x_4));
+        }
+        System.Console.WriteLine(Js.fromCharCode(72, 105, (double)(65536) + 33) + Js.fromCharCode(12354));
+        foreach (string key in new List<string> { "KeyW", "keyq", "w", "Key", "KeyR" })
+        {
+            flag("key", Js.test("^(Key)?[WASDQE]$", "i", key));
+        }
+        var w = Js.floats([1, 2, 3, 4, 5, 6]);
+        void line(string name, float[] a)
+        {
+            string s = name;
+            for (double i_5 = 0; i_5 < a.Length; i_5++)
+            {
+                s += " " + Js.str(a[(int)(i_5)]);
+            }
+            System.Console.WriteLine(s);
+        }
+        w.copyWithin(0, 2);
+        line("within", w);
+        w.copyWithin(1, 0, 3);
+        line("within", w);
+        w.copyWithin(-2, -6, -3);
+        line("within", w);
+        w.copyWithin(4, 0);
+        line("within", w);
+        w.copyWithin(0, 5, 2);
+        line("within", w);
+        var small = new sbyte[4].fill(-1);
+        small.fill(200);
+        log("sbyte", small[2]);
+        var lod = new byte[4];
+        lod.set(b, 0);
+        log("set", lod[1]);
+        log("reduce", leaves.reduce((Leaf p, Leaf l_3) => p.id > l_3.id ? p : l_3).id);
+        log("reduce", new double[] { 4, 9, 2 }.reduce((double p, double x_5) => p - x_5));
+        var counter = new Counter();
+        var first = counter;
+        var add = (Func<double, double, double>)counter.add;
+        counter = new Counter();
+        add(2, 3);
+        add(4, 5);
+        log("bind", first.total);
+        log("bind", counter.total);
+        foreach (var at in new List<double?> { null, 1, 9 })
+        {
+            Leaf? leaf = at is null ? null : new Leaf() { id = at.Value, name = "q" };
+            bool? near = (leaf is not null ? (bool?)(leaf.id < 5) : null);
+            bool? both = (near is { } _t0 ? _t0 ? (bool?)(at == 1) : false : null);
+            flag("near", near is null);
+            flag("near", near == false);
+            flag("near", near == true);
+            flag("both", both is null);
+            if (near == true)
+            {
+                System.Console.WriteLine("is near");
+            }
+            flag("both", !(both == true));
+        }
+        var weak = new System.Runtime.CompilerServices.ConditionalWeakTable<Leaf, Counter>();
+        weak.set(leaves[0], first);
+        flag("weak", weak.has(leaves[0]));
+        flag("weak", weak.get(leaves[1]) is null);
+        log("weak", weak.get(leaves[0]).total);
+        flag("weak", weak.delete(leaves[0]));
+        flag("weak", weak.has(leaves[0]));
+        var target = new Obj_a_b_c() { a = 1, b = 2, c = "x" };
+        target.a = 5;
+        target.c = "y";
+        System.Console.WriteLine(target.c + Js.str(target.a) + Js.str(target.b));
+        var save = load("{\"score\":1.5e3,\"name\":\"A\\u3042\\n\\\"\",\"sound\":true,\"last\":null,\"steps\":[1,-0.25,1e-7],\"spots\":[{\"x\":3},{\"x\":4,\"tag\":\"t\"}],\"keys\":{\"b\":1,\"a\":2,\"b\":3},\"grid\":[[1],[2,3],[]],\"home\":{\"x\":7,\"extra\":1},\"mode\":\"b\",\"score\":12}");
+        log("score", save.score);
+        System.Console.WriteLine(save.name);
+        flag("sound", save.sound);
+        flag("best", save.best is null);
+        flag("last", save.last is null);
+        log("steps", save.steps[2]);
+        log("steps", save.steps.Length);
+        foreach (var p in save.spots)
+        {
+            System.Console.WriteLine(Js.str(p.x) + " " + (p.tag ?? "none"));
+        }
+        log("keys", save.keys["b"]);
+        log("keys", Js.keys(save.keys).Count);
+        log("grid", save.grid[1][1]);
+        log("home", save.home.x);
+        System.Console.WriteLine(save.mode);
+        var list = JsJson.parse("[true,false]", static _json => _json.Items<bool>(static _j0 => _j0.Bool()));
+        flag("list", list[0]);
+        double n = JsJson.parse(" -12.5 ", static _json => _json.Number());
+        log("number", n);
     }
     public class Base
     {
@@ -160,6 +254,34 @@ public static class Semantics
     public sealed class Leaf : Base
     {
         public string name = default!;
+    }
+    public sealed class Spot
+    {
+        public double x = default!;
+        public string? tag = default!;
+    }
+    public sealed class Save
+    {
+        public double score = default!;
+        public string name = default!;
+        public bool sound = default!;
+        public double? best = default!;
+        public double? last = default!;
+        public double[] steps = default!;
+        public List<Spot> spots = default!;
+        public Dictionary<string, double> keys = default!;
+        public List<double[]> grid = default!;
+        public Spot home = default!;
+        public string mode = default!;
+    }
+    public sealed class Counter
+    {
+        public double total = 0;
+        public double add(double a, double b)
+        {
+            this.total += a * b;
+            return this.total;
+        }
     }
     public static void Init()
     {

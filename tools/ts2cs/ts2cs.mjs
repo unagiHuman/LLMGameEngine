@@ -50,7 +50,8 @@ function stopAt(code, file, line, col, reason, instead) { stops.push({ code, fil
 const htmlPath = path.join(srcDir, 'index.html');
 if (!fs.existsSync(htmlPath)) fail('src/index.html is missing');
 const html = fs.readFileSync(htmlPath, 'utf8');
-const scriptMatch = /<script[^>]*type=["']module["'][^>]*src=["']\.\/([\w.-]+)\.js["'][^>]*>/i.exec(html);
+const scriptMatch = /<script[^>]*type=["']module["'][^>]*src=["']\.\/([\w.-]+)\.[jt]s["'][^>]*>/i.exec(html) ??
+  /<script[^>]*type=["']module["'][^>]*>\s*(?:await\s+)?import\s*\(?\s*["']\.\/([\w.-]+)\.[jt]s["']\s*\)?\s*;?\s*<\/script>/i.exec(html);
 if (!scriptMatch) fail('src/index.html has no <script type="module" src="./<name>.js">');
 const entryFile = path.join(srcDir, scriptMatch[1] + '.ts');
 const omittedHtml = [];
@@ -73,7 +74,7 @@ const files = fs.readdirSync(srcDir).filter(f => f.endsWith('.ts') && !f.endsWit
 if (!files.includes(entryFile)) fail(`entry ${rel(entryFile)} named by index.html is missing`);
 const options = {
   strict: true, noEmit: true, target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext,
-  moduleResolution: ts.ModuleResolutionKind.Bundler, lib: ['lib.es2022.d.ts', 'lib.dom.d.ts'], types: [], skipLibCheck: true,
+  moduleResolution: ts.ModuleResolutionKind.Bundler, lib: ['lib.es2022.d.ts', 'lib.dom.d.ts'], types: [], skipLibCheck: true, allowImportingTsExtensions: true,
   baseUrl: srcDir, paths: { three: [path.join(threeTypes, 'index.d.ts')], 'three/addons/*': [path.join(threeTypes, 'examples/jsm/*')] },
 };
 const program = ts.createProgram(files, options);
@@ -212,6 +213,7 @@ function isUniformSet(t) {
   const ps = t.getProperties();
   return ps.length > 0 && ps.every(p => isUniformShape(checker.getTypeOfSymbol(p)));
 }
+const eventClass = { KeyboardEvent: 'THREE.KeyboardEvent', PointerEvent: 'THREE.PointerEvent', WheelEvent: 'THREE.WheelEvent', MouseEvent: 'THREE.PointerEvent' };
 const userTypes = new Map(); // interface/alias symbol -> emitted
 function typeName(t, node, ctx = 'value') {
   if (t.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) { stop('TS2CS_ANY', node, `type '${checker.typeToString(t)}' has no C# type`, 'Write a concrete type.'); return 'object'; }
@@ -268,14 +270,29 @@ function typeName(t, node, ctx = 'value') {
   if (t.aliasSymbol?.getName() === 'Readonly' && isLibFile(declFile(t.aliasSymbol))) return typeName(t.aliasTypeArguments[0], node, ctx);
   const utility = t.aliasSymbol && isLibFile(declFile(t.aliasSymbol)) && ['Partial', 'Pick', 'Omit', 'Required'].includes(t.aliasSymbol.getName());
   const sym = utility ? t.getSymbol() : t.aliasSymbol ?? t.getSymbol();
+  // type Press = Pick<PointerEvent, …> has the name Press, and is the event all the same.
+  const aliased = !utility && t.aliasSymbol?.declarations?.find(ts.isTypeAliasDeclaration)?.type;
+  if (aliased && ts.isTypeReferenceNode(aliased) && ['Pick', 'Omit', 'Partial', 'Readonly', 'Required'].includes(aliased.typeName.getText())) {
+    const of = checker.getTypeFromTypeNode(aliased.typeArguments[0]).getSymbol();
+    if (of && eventClass[of.getName()] && isLibFile(declFile(of))) return eventClass[of.getName()];
+  }
   const name = sym?.getName();
   const file = declFile(sym);
-  if (utility) return anonClass(t, node);
+  if (utility) {
+    const event = t.aliasTypeArguments[0].getSymbol()?.getName();
+    if (eventClass[event] && isLibFile(declFile(t.aliasTypeArguments[0].getSymbol()))) return eventClass[event];
+    return anonClass(t, node);
+  }
   if (sym && isLibFile(file)) {
     const map = { Float32Array: 'float[]', Float64Array: 'double[]', Uint8Array: 'byte[]', Uint16Array: 'ushort[]', Uint32Array: 'uint[]', Int32Array: 'int[]', Int16Array: 'short[]', Int8Array: 'sbyte[]',
-      KeyboardEvent: 'THREE.KeyboardEvent', PointerEvent: 'THREE.PointerEvent', WheelEvent: 'THREE.WheelEvent', MouseEvent: 'THREE.PointerEvent',
+      ...eventClass, TextMetrics: 'THREE.TextMetrics',
       URLSearchParams: 'URLSearchParams', HTMLCanvasElement: 'THREE.CanvasElement', CanvasRenderingContext2D: 'THREE.CanvasRenderingContext2D' };
     if (name === 'Set') return `HashSet<${typeName(checker.getTypeArguments(t)[0], node)}>`;
+    if (name === 'WeakMap') {
+      const [k, v] = checker.getTypeArguments(t), value = typeName(v, node);
+      if (/^(double|bool|int|\()|\?$/.test(value)) stop('TS2CS_TYPE', node, `WeakMap of ${checker.typeToString(v)}`, 'Use a Map, or keep an object in the WeakMap.');
+      return `System.Runtime.CompilerServices.ConditionalWeakTable<${typeName(k, node)}, ${value}>`;
+    }
     if (name === 'Map') { const [k, v] = checker.getTypeArguments(t); return `Dictionary<${typeName(k, node)}, ${typeName(v, node)}>`; }
     if (map[name]) return map[name];
   }
@@ -568,6 +585,11 @@ function ex0(n) {
       const single = oneOrMany(from);
       if (single && cls(single) && cls(to) && checker.isTypeAssignableTo(nonNull(to), single)) return `((${csTypeQuiet(nonNull(to))})${wrap(n.expression)})`;
       if (cls(from) && cls(to) && checker.isTypeAssignableTo(nonNull(to), nonNull(from))) return `((${csTypeQuiet(nonNull(to))})${wrap(n.expression)})`;
+      // An array nobody else holds (slice, filter, concat, a literal): each element is cast into a new array.
+      const made = skipParens(n.expression), element = t => checker.isArrayType(t) ? checker.getTypeArguments(t)[0] : null;
+      const fresh = ts.isArrayLiteralExpression(made) || ts.isCallExpression(made) && ts.isPropertyAccessExpression(made.expression) && ['slice', 'filter', 'concat'].includes(made.expression.name.text);
+      if (fresh && element(from) && element(to) && cls(element(from)) && cls(element(to)) && checker.isTypeAssignableTo(element(to), element(from)))
+        return `Js.${toCs.endsWith('[]') ? 'castArray' : 'castList'}<${csTypeQuiet(element(to))}>(${ex(n.expression)})`;
       return stop('TS2CS_CAST', n, `'as' changes the type from '${checker.typeToString(from)}' to '${checker.typeToString(to)}'`, 'Declare the value with the type it has.');
     }
     case ts.SyntaxKind.NonNullExpression: return isNullableValue(typeOf(n.expression)) ? `${wrap(n.expression)}.Value` : ex(n.expression);
@@ -664,7 +686,7 @@ function domHint(name) {
 }
 
 const windowMembers = new Set(['innerWidth', 'innerHeight', 'devicePixelRatio', 'location', 'addEventListener', 'removeEventListener']);
-const eventTypes = { window: ['resize', 'blur', 'keydown', 'keyup'], dom: ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'click', 'wheel'] };
+const eventTypes = { window: ['resize', 'blur', 'keydown', 'keyup', 'pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'click', 'wheel'], dom: ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'click', 'wheel'] };
 const eventMembers = {
   KeyboardEvent: ['code', 'key', 'repeat'],
   PointerEvent: ['clientX', 'clientY', 'button', 'buttons', 'movementX', 'movementY', 'shiftKey', 'ctrlKey', 'altKey', 'metaKey'],
@@ -732,17 +754,21 @@ function propAccess0(n) {
     return ex(n.expression) + (isList(objT) ? '.Count' : '.Length');
   }
   if (sym && isLibFile(file)) {
-    const owner = sym.parent?.getName() ?? '';
+    // The members of Pick<PointerEvent, …> have no parent symbol, only the declaration they come from.
+    const owner = sym.parent?.getName() ?? sym.declarations?.[0]?.parent?.name?.getText() ?? '';
     if (owner === 'Window' || (ts.isIdentifier(n.expression) && n.expression.text === 'window')) {
       if (windowMembers.has(name)) return ex(n.expression) + '.' + name;
       return stop('TS2CS_DOM_API', n, `window.${name} is not in Engine.Three`, domHint(name));
     }
     if (owner === 'Location' && name === 'search') return ex(n.expression) + '.search';
+    if (owner === 'TextMetrics') return ex(n.expression) + '.' + name; // the C# compiler checks the member
     if ((owner === 'Set' || owner === 'Map') && name === 'size') return ex(n.expression) + '.Count';
+    // The host reports one pointer, and a browser numbers the mouse 1.
+    if (name === 'pointerId' && owner === 'PointerEvent' && isPure(n.expression)) return '1.0';
     if (eventMembers[owner]?.includes(name) || (owner === 'UIEvent' || owner === 'MouseEvent' || owner === 'KeyboardEvent' || owner === 'WheelEvent' || owner === 'PointerEvent') && Object.values(eventMembers).some(l => l.includes(name))) return ex(n.expression) + '.' + name;
     if (owner === 'Document' && ['createElement', 'body'].includes(name)) return ex(n.expression) + '.' + name;
     if (owner === 'URLSearchParams' && ['get', 'has'].includes(name)) return ex(n.expression) + '.' + name;
-    if (['Array', 'ReadonlyArray', 'String', 'Number', 'Float32Array', 'Uint8Array', 'Uint32Array', 'Uint16Array', 'Int32Array', 'Float64Array', 'Set', 'Map', 'Console', 'ArrayConstructor', 'NumberConstructor'].includes(owner)) return ex(n.expression) + '.' + name;
+    if (['Array', 'ReadonlyArray', 'String', 'Number', 'Float32Array', 'Uint8Array', 'Uint32Array', 'Uint16Array', 'Int32Array', 'Float64Array', 'Int16Array', 'Int8Array', 'Set', 'Map', 'WeakMap', 'Console', 'ArrayConstructor', 'NumberConstructor'].includes(owner)) return ex(n.expression) + '.' + name;
     if (owner === 'HTMLCanvasElement' || owner === 'HTMLElement' || owner === 'Element' || owner === 'EventTarget' || owner === 'CanvasRenderingContext2D' || owner === 'CanvasCompositing' || owner.startsWith('Canvas')) {
       if (isThreeFile(declFile(checker.getSymbolAtLocation(n.expression))) || ['addEventListener', 'removeEventListener', 'getContext', 'width', 'height'].includes(name) || owner.startsWith('Canvas')) return ex(n.expression) + '.' + name;
     }
@@ -857,9 +883,9 @@ function loadRuntimeMethods() {
   return out;
 }
 function runtimeMethodCheck(n, owner, name, objT) {
-  if (!/^(Array|ReadonlyArray|String|Set|Map|Number|(Float|Uint|Int)\d+(Clamped)?Array)$/.test(owner ?? '')) return true;
-  const cs = csTypeQuiet(nonNull(objT)), receiver = cs.replace(/<.*/, '');
-  const found = [receiver, ...(receiver === 'List' ? ['IReadOnlyList', 'IEnumerable'] : [])].flatMap(r => runtimeMethods.get(r + '.' + name) ?? []);
+  if (!/^(Array|ReadonlyArray|String|Set|Map|WeakMap|Number|(Float|Uint|Int)\d+(Clamped)?Array)$/.test(owner ?? '')) return true;
+  const cs = csTypeQuiet(nonNull(objT)), receiver = cs.replace(/<.*/, '').replace(/^.*\./, '');
+  const found = [receiver, ...(receiver === 'List' ? ['IReadOnlyList', 'IEnumerable'] : receiver.endsWith('[]') ? ['T[]', 'IReadOnlyList'] : [])].flatMap(r => runtimeMethods.get(r + '.' + name) ?? []);
   if (!found.length) { stop('TS2CS_ES_API', n, `${owner}.${name} (C# ${cs}) is not in the ts2cs runtime`, 'Write a for loop, or add it to tools/ts2cs/runtime/Ts2CsRuntime.cs.'); return false; }
   const k = n.arguments.length;
   if (!found.some(([a, b]) => k >= a && k <= b)) { stop('TS2CS_ES_API', n, `${owner}.${name} with ${k} arguments`, 'Write a for loop, or add the form to tools/ts2cs/runtime/Ts2CsRuntime.cs.'); return false; }
@@ -905,7 +931,8 @@ function call(n) {
     const name = e.name.text;
     const objT = typeOf(e.expression);
     const sym = checker.getSymbolAtLocation(e.name);
-    const owner = sym?.parent?.getName();
+    // window is Window & typeof globalThis: its members have no parent symbol.
+    const owner = sym?.parent?.getName() ?? (sym && isLibFile(declFile(sym)) ? sym.declarations[0].parent?.name?.getText() : undefined);
     const lib = sym && isLibFile(declFile(sym));
     if (ts.isIdentifier(e.expression) && e.expression.text === 'Math' && lib) {
       if (!mathMethods.has(name)) return stop('TS2CS_ES_API', n, `Math.${name} is not in the ts2cs runtime`, 'Write it with the functions listed in tools/ts2cs/runtime/Ts2CsRuntime.cs (JsMath), or add it there.');
@@ -913,8 +940,12 @@ function call(n) {
     }
     if (ts.isIdentifier(e.expression) && e.expression.text === 'Number' && lib) {
       if ((name === 'isFinite' || name === 'isNaN') && isNum(typeOf(n.arguments[0]))) return `double.${name === 'isNaN' ? 'IsNaN' : 'IsFinite'}(${ex(n.arguments[0])})`;
-      return stop('TS2CS_ES_API', n, `Number.${name}`, 'Use Number.isFinite or Number.isNaN of a number.');
+      if ((name === 'isInteger' || name === 'isSafeInteger') && isPlainNum(typeOf(n.arguments[0]))) return `Js.${name}(${ex(n.arguments[0])})`;
+      return stop('TS2CS_ES_API', n, `Number.${name}`, 'Use Number.isFinite, isNaN, isInteger or isSafeInteger of a number.');
     }
+    if (ts.isIdentifier(e.expression) && e.expression.text === 'String' && lib && name === 'fromCharCode' && !n.arguments.some(ts.isSpreadElement)) return `Js.fromCharCode(${args_(n)})`;
+    if (ts.isIdentifier(e.expression) && e.expression.text === 'JSON' && lib) return name === 'parse' ? jsonParse(n) : stop('TS2CS_ES_API', n, `JSON.${name}`, 'Write the text with a template string.');
+    if (lib && name === 'bind') return bindCall(n);
     if (ts.isIdentifier(e.expression) && e.expression.text === 'console' && lib) return `System.Console.WriteLine(${n.arguments.map(a => isNum(typeOf(a)) || isBool(typeOf(a)) ? `Js.str(${ex(a)})` : ex(a)).join(' + " " + ')})`;
     if (ts.isIdentifier(e.expression) && e.expression.text === 'Object' && lib && ['keys', 'values'].includes(name) && /^Dictionary<string,/.test(csTypeQuiet(typeOf(n.arguments[0]))))
       return `Js.${name}(${ex(n.arguments[0])})`;
@@ -927,7 +958,8 @@ function call(n) {
     if (lib && isNum(objT) && name === 'toString' && n.arguments.length === 0) return `Js.str(${ex(e.expression)})`;
     if (lib && owner === 'RegExp' && name === 'test' && ts.isRegularExpressionLiteral(skipParens(e.expression))) {
       const m = /^\/(.*)\/([a-z]*)$/s.exec(e.expression.getText());
-      if (m[2]) return stop('TS2CS_REGEX', n, `regular expression flags '${m[2]}'`, 'Drop the flags.');
+      if (/[^im]/.test(m[2])) return stop('TS2CS_REGEX', n, `regular expression flags '${m[2]}'`, 'Use only the flags i and m.');
+      if (m[2]) return `Js.test(${str(m[1])}, ${str(m[2])}, ${ex(n.arguments[0])})`;
       return `System.Text.RegularExpressions.Regex.IsMatch(${ex(n.arguments[0])}, ${str(m[1])})`;
     }
     if (lib && ['preventDefault', 'stopPropagation'].includes(name) && ['Event'].includes(owner)) {
@@ -941,9 +973,22 @@ function call(n) {
     if (lib && (owner === 'Window' || owner === 'EventTarget' || owner === 'HTMLElement' || owner === 'Element') && (name === 'addEventListener' || name === 'removeEventListener')) {
       const target = ts.isIdentifier(e.expression) && e.expression.text === 'window' ? 'window' : 'dom';
       const ev = n.arguments[0];
+      // Nothing opens a context menu in the engine: a listener that only prevents it has nothing to do.
+      const onlyPrevents = f => ts.isArrowFunction(f) && (ts.isBlock(f.body) ? f.body.statements.length === 1 && ts.isExpressionStatement(f.body.statements[0]) && prevents(f.body.statements[0].expression) : prevents(f.body));
+      const prevents = c => ts.isCallExpression(c) && ts.isPropertyAccessExpression(c.expression) && c.expression.name.text === 'preventDefault';
+      if (ts.isStringLiteral(ev) && ev.text === 'contextmenu' && n.arguments[1] && onlyPrevents(skipParens(n.arguments[1]))) {
+        report.dropped.push(`${rel(n.getSourceFile().fileName)}:${lineOf(n)} contextmenu listener (Engine.Three has no context menu)`);
+        return null;
+      }
       if (!ts.isStringLiteral(ev) || !eventTypes[target].includes(ev.text))
         return stop('TS2CS_DOM_API', n, `${target === 'window' ? 'window' : 'element'} event ${ev.getText()} is not in Engine.Three`, `Use one of: ${eventTypes[target].join(', ')}.`);
-      if (n.arguments.length > 2) return stop('TS2CS_DOM_API', n, 'listener options', 'Remove the third argument.');
+      if (n.arguments.length > 2) {
+        // passive only tells the browser whether preventDefault may follow.
+        const o = skipParens(n.arguments[2]);
+        if (!ts.isObjectLiteralExpression(o) || !o.properties.every(p => p.name?.getText() === 'passive')) return stop('TS2CS_DOM_API', n, 'listener options', 'Remove the third argument (only { passive } has no effect here).');
+        report.dropped.push(`${rel(n.getSourceFile().fileName)}:${lineOf(n)} { passive } (Engine.Three has no default browser action)`);
+        return `${ex(e)}(${ex(ev)}, ${ex(n.arguments[1])})`;
+      }
       return `${ex(e)}(${args_(n)})`;
     }
     // C# arrays have no views: subarray copies, which is only the same when the result is read at once.
@@ -975,6 +1020,64 @@ function call(n) {
     return `${ex(e)}${n.questionDotToken ? '?.Invoke' : ''}(${args_(n, null, calleeKeyOf(n))})`;
   }
   return `${ex(e)}${n.questionDotToken ? '?.Invoke' : ''}(${args_(n, null, calleeKeyOf(n))})`;
+}
+/** object.method.bind(object): a C# method group keeps its object, as bind does. */
+function bindCall(n) {
+  const m = skipParens(n.expression.expression), sym = ts.isPropertyAccessExpression(m) ? checker.getSymbolAtLocation(m.name) : undefined, d = sym?.valueDeclaration;
+  if (n.arguments.length === 1 && d && ts.isMethodDeclaration(d) && isUserFile(declFile(sym)) && isPure(m.expression) && m.expression.getText() === skipParens(n.arguments[0]).getText()) {
+    const t = csTypeQuiet(typeOf(m));
+    if (d.parameters.some(p => p.initializer || p.questionToken || p.dotDotDotToken)) return stop('TS2CS_ES_API', n, 'bind of a method with optional parameters', 'Write a function that calls the method.');
+    if (t !== 'object') return `(${t})${ex(m)}`;
+  }
+  return stop('TS2CS_ES_API', n, 'bind', 'Bind a method of a class in src to the object it is read from (a.f.bind(a)), or write a function that calls it.');
+}
+/** JSON.parse(text) read into the type the program declares for it. A value of another type throws, where JS would go on with it. */
+function jsonParse(n) {
+  const p = n.parent, t = ts.isAsExpression(p) ? checker.getTypeFromTypeNode(p.type) : checker.getContextualType(n);
+  const fail = why => { stop('TS2CS_ANY', n, `JSON.parse ${why}`, 'Declare the type of the result: const saved: Saved = JSON.parse(text), with an interface of numbers, strings, booleans, arrays and other interfaces.'); return null; };
+  if (n.arguments.length !== 1) { fail('with a reviver'); return 'default!'; }
+  if (!t || t.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) { fail('without a declared type'); return 'default!'; }
+  const open = [];
+  const read = (t, v) => {
+    if (t.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) return fail('into any');
+    if (hasNullish(t)) { const inner = read(nonNull(t), v); return inner && `${v}.None ? null : ${inner}`; }
+    if (isPlainNum(t) || t.isUnion() && isNum(t)) return `${v}.Number()`;
+    if (isStr(t) || isStringUnion(t)) return `${v}.String()`;
+    if (isBool(t)) return `${v}.Bool()`;
+    const cs = csTypeQuiet(t), item = `_j${open.length}`;
+    if (cs === 'double[]') return `${v}.Numbers()`;
+    if (cs === 'List<double>') return `Js.list(${v}.Numbers())`;
+    const nest = (e, body) => { open.push(e); const r = body(); open.pop(); return r; };
+    if (cs.startsWith('List<') && (checker.isArrayType(t) || checker.isTupleType(t))) {
+      const e = checker.getTypeArguments(t)[0], r = nest(null, () => read(e, item));
+      return r && `${v}.Items<${typeName(e, n)}>(static ${item} => ${r})`;
+    }
+    const value = recordValue(t) ?? (t.getStringIndexType() && !t.getProperties().length ? t.getStringIndexType() : undefined);
+    if (value && cs.startsWith('Dictionary<string,')) { const r = nest(null, () => read(value, item)); return r && `${v}.Record<${typeName(value, n)}>(static ${item} => ${r})`; }
+    const sym = t.aliasSymbol ?? t.getSymbol(), props = t.getProperties();
+    if (!(t.flags & ts.TypeFlags.Object) || t.isClass() || !isUserFile(declFile(sym)) || t.getCallSignatures().length || cs === 'object' || cs.startsWith('THREE.') || cs.startsWith('(')) return fail(`into '${checker.typeToString(t)}'`);
+    if (open.includes(t)) return fail(`into '${checker.typeToString(t)}', which contains itself`);
+    return nest(t, () => {
+      const fields = props.map(q => [q.getName(), read(checker.getTypeOfSymbolAtLocation(q, n), `${item}[${str(q.getName())}]`)]);
+      return fields.every(f => f[1]) ? `${v}.Object(static ${item} => new ${typeName(t, n)}() { ${fields.map(([k, r]) => `${esc(k)} = ${r}`).join(', ')} })` : null;
+    });
+  };
+  const r = read(t, 'Json');
+  if (!r) return 'default!';
+  // The text is read once: one lambda names the parsed value.
+  return `JsJson.parse(${ex(n.arguments[0])}, static _json => ${r.replaceAll(/\bJson\b/g, '_json')})`;
+}
+/** Object.assign(target, { a: x }) as a statement: the assignments it stands for. */
+function objectAssign(n) {
+  const e = n.expression, [to, from] = n.arguments ?? [];
+  if (!ts.isPropertyAccessExpression(e) || e.expression.getText() !== 'Object' || e.name.text !== 'assign' || n.arguments.length !== 2 || !isPure(to)) return null;
+  const t = typeOf(to), lit = skipParens(from);
+  if (isUniformSet(t) && isUniformSet(typeOf(from)) && !ts.isObjectLiteralExpression(lit)) return [`Js.merge(${ex(to)}, ${ex(from)})`];
+  if (!ts.isObjectLiteralExpression(lit) || recordValue(t) || t.getStringIndexType()) return null;
+  // Object.assign reads every value before it writes the first field.
+  const ps = lit.properties, constant = x => ts.isLiteralExpression(x) || [ts.SyntaxKind.TrueKeyword, ts.SyntaxKind.FalseKeyword, ts.SyntaxKind.NullKeyword].includes(x.kind) || ts.isIdentifier(x);
+  if (!ps.every(p => ts.isPropertyAssignment(p) && !ts.isComputedPropertyName(p.name) && t.getProperty(p.name.getText())) || ps.length > 1 && !ps.every(p => constant(skipParens(p.initializer)))) return null;
+  return ps.map(p => `${wrap(to)}.${esc(p.name.getText())} = ${propValue(p.initializer, t, p.name)}`);
 }
 // Array.from({ length: n }, (_, i) => x) and Array.from(list or Set).
 function arrayFrom(n) {
@@ -1040,6 +1143,7 @@ function newExpr(n) {
       if (n.arguments?.length) return stop('TS2CS_ES_API', n, `new ${name} with initial items`, 'Add them one by one.');
       return `new ${typeName(t, n)}()`;
     }
+    if (name === 'WeakMap' && !n.arguments?.length) return `new ${typeName(t, n)}()`;
     if (name === 'URLSearchParams') return `new URLSearchParams(${args_(n)})`;
     return stop('TS2CS_DOM_API', n, `new ${name} is not in Engine.Three`, domHint(name));
   }
@@ -1101,6 +1205,12 @@ function binary(n) {
     if (isStrOrNull(t) && isStrOrNull(typeOf(R))) return `Js.${k === ts.SyntaxKind.BarBarToken ? 'or' : 'and'}(${ex(L)}, ${ex(R)})`;
     if (isNum(t) && isNum(typeOf(R))) return `Js.${k === ts.SyntaxKind.BarBarToken ? 'or' : 'and'}(${ex(L)}, ${ex(R)})`;
     if (k === ts.SyntaxKind.BarBarToken && !isStr(t) && !isNum(t) && !isBool(t)) return `${ex(L)} ?? ${ex(R)}`;
+    // course && x < 1: undefined, false or true, a C# bool?.
+    if (k === ts.SyntaxKind.AmpersandAmpersandToken && hasNullish(t) && flag(typeOf(R))) {
+      const rest = t.types.filter(x => !(x.flags & nullish));
+      if (rest.every(x => x.flags & ts.TypeFlags.Object)) return `(${wrap(L)} is not null ? (bool?)(${ex(R)}) : null)`;
+      if (rest.every(x => x.flags & ts.TypeFlags.BooleanLike)) { const v = tmp(); return `(${wrap(L)} is { } ${v} ? ${v} ? (bool?)(${ex(R)}) : false : null)`; }
+    }
     return stop('TS2CS_TRUTHY', n, `'${n.operatorToken.getText()}' on '${checker.typeToString(t)}' depends on JS truthiness`, 'Compare explicitly (x !== "" ? x : y, x ?? y).');
   }
   if (k === ts.SyntaxKind.QuestionQuestionEqualsToken) {
@@ -1210,7 +1320,13 @@ function assign(n) {
 }
 
 function arrayLit(n, want) {
-  const t = nonNull(want ?? contextOrOwn(n));
+  let t = nonNull(want ?? contextOrOwn(n));
+  // c ? list : []: the empty array has the type of the other branch.
+  if (!n.elements.length && checker.isArrayType(t) && checker.getTypeArguments(t)[0].flags & ts.TypeFlags.Never) {
+    let p = n.parent;
+    while (ts.isParenthesizedExpression(p)) p = p.parent;
+    if (ts.isConditionalExpression(p)) t = nonNull(typeOf(skipParens(p.whenTrue) === n ? p.whenFalse : p.whenTrue));
+  }
   let tn = typeName(t, n);
   if (n.elements.some(ts.isSpreadElement)) {
     const c = tn.replace(/\?$/, '');
@@ -1255,6 +1371,7 @@ function objectLit(n, want, threeParameter = false) {
   const sym = ct.aliasSymbol ?? ct.getSymbol();
   const file = declFile(sym);
   const inThree = threeParameter || !!sym && isThreeFile(file);
+  if (Object.values(eventClass).includes(csTypeQuiet(ct))) return stop('TS2CS_DOM_API', n, 'an event made by the game', 'Give the function the numbers it needs instead of an event.');
   if (n.properties.some(ts.isSpreadAssignment)) return spreadObject(n, ct, inThree);
   for (const p of n.properties) {
     if (ts.isMethodDeclaration(p) || ts.isGetAccessor(p) || ts.isSetAccessor(p)) {
@@ -1585,6 +1702,8 @@ function stmt0(n, i) {
       return n.declarationList.declarations.map(d => varDecl(d, i, isLet)).join('');
     }
     case ts.SyntaxKind.ExpressionStatement: {
+      const each = ts.isCallExpression(n.expression) ? objectAssign(n.expression) : null;
+      if (each) return each.map(x => `${pad(i)}${x};\n`).join('');
       const e = ex(n.expression);
       if (e === null) return '';
       return `${pad(i)}${e};\n`;
@@ -1792,7 +1911,12 @@ function checkImports(sf) {
         continue;
       }
       stop('TS2CS_IMPORT', st, `import of '${spec}'`, "Only 'three', 'three/addons/*' (in Engine.Three.Addons) and ./ modules are converted.");
-    } else if (ts.isExportDeclaration(st) || ts.isExportAssignment(st)) stop('TS2CS_SYNTAX', st, 'export list / re-export', 'Put export on the declaration.');
+    } else if (ts.isExportDeclaration(st) && st.exportClause && ts.isNamedExports(st.exportClause) && st.exportClause.elements.every(x => !x.propertyName) &&
+      (!st.moduleSpecifier || st.moduleSpecifier.text.startsWith('./'))) {
+      // export { a, b } [from './x.js']: the importers read the module that declares the name.
+      const t = st.moduleSpecifier && program.getSourceFile(path.join(path.dirname(sf.fileName), st.moduleSpecifier.text.replace(/\.js$/, '.ts')));
+      if (t) deps.push(t);
+    } else if (ts.isExportDeclaration(st) || ts.isExportAssignment(st)) stop('TS2CS_SYNTAX', st, 'renamed or default export', 'Export the declaration under its own name.');
   }
   return deps;
 }
@@ -1812,7 +1936,7 @@ function emitModule(sf) {
   locals = null;
   const initCtx = { used: new Set(), scope: new Map(), tmp: 0 };
   for (const st of sf.statements) {
-    if (ts.isImportDeclaration(st)) continue;
+    if (ts.isImportDeclaration(st) || ts.isExportDeclaration(st)) continue;
     if (ts.isFunctionDeclaration(st)) {
       members.push(withFunction(() => {
         const ps = params(st), pre = takePrologue(), rt = returnType(st);
@@ -2080,7 +2204,7 @@ if (args['emit-js']) {
   const jsDir = path.resolve(args['emit-js']);
   fs.mkdirSync(jsDir, { recursive: true });
   for (const sf of sources) {
-    const out = ts.transpileModule(sf.getFullText(), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext }, fileName: sf.fileName });
+    const out = ts.transpileModule(sf.getFullText(), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, rewriteRelativeImportExtensions: true }, fileName: sf.fileName });
     fs.writeFileSync(path.join(jsDir, path.basename(sf.fileName, '.ts') + '.js'), out.outputText);
   }
 }

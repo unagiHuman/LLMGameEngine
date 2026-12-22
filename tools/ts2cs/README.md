@@ -10,7 +10,7 @@ node tools/ts2cs/tests/run.mjs --typescript ... --three-types ...   # fixture（
 node tools/ts2cs/tests/behaviour.mjs --typescript ... --three-types ...   # 同じ TS を Node と C# で動かし、出力を比べる（.NET 10 SDK が要る）
 ```
 
-- 入力：`<game>/src/index.html`（`<script type="module" src="./X.js">` が入口）、`src/*.ts`、`ts2cs.json`（省略可）。
+- 入力：`<game>/src/index.html`（`<script type="module" src="./X.js">` か、その中の `import('./X.ts')` が入口）、`src/*.ts`、`ts2cs.json`（省略可）。
   - `ts2cs.json`：`class`（入口の class 名、既定 `ThreeScene`）、`html`（`"stop"` 既定／`"omit"`）、`renderer`（`Create()` が返す C# の式。renderer が module の const でない時）。
   - 型の検査は変換器が固定の設定（strict、ES2022＋DOM、`three` と `three/addons/*` は `--three-types`）で行う。tsc の誤りは `TS2CS_TSC`。
 - 出力：1 module ＝ 1 class（`core.ts` → `Core.cs` の static class、入口 → `ThreeScene.cs` の `THREE.IScene`）、名前の無い object 型の class（`Ts2CsTypes.g.cs`）、JS の数の意味の runtime（`Ts2CsRuntime.g.cs`）。先頭に「生成物、手で直さない」の 1 行。時刻・絶対 path は出さない（同じ入力は byte 一致）。
@@ -39,6 +39,15 @@ node tools/ts2cs/tests/behaviour.mjs --typescript ... --three-types ...   # 同�
 | `get`／`set`、`constructor(readonly x: T)` | property、field と代入 |
 | `(() => { … })()` | `((Func<T>)(() => { … }))()` |
 | `as` で派生 class へ（`mesh.material as THREE.MeshBasicMaterial` も） | C# の cast（違えば `InvalidCastException`） |
+| `JSON.parse(text)` | 結果の型を宣言した所だけ（`const s: Saved = JSON.parse(t)`、`JSON.parse(t) as number[]`、戻り値）。数・文字列・真偽・配列・`Record`・`interface` を読む（`JsJson.parse`、reflection なし）。**型が違う値は、JS と違って実行時に例外**（場所を示す）。書いていない field は無視し、無い field は `null` か例外 |
+| `a.f.bind(a)` | `a.f`（C# の method group は object を持つ）。省略できる引数の無い、`src` の class の method だけ |
+| `children.slice(1) as THREE.Mesh[]` | 要素ごとに cast した新しい配列（`slice`・`filter`・`concat`・リテラルだけ） |
+| `WeakMap<K, V>` | `ConditionalWeakTable`（値が object の物） |
+| `Object.assign(a, { x: 1 })` の文 | `a.x = 1;`（値が定数か変数の時） |
+| `object && 真偽` を値として使う | `bool?`（`undefined` と `false` を分ける） |
+| `Number.isInteger`、`String.fromCharCode`、`copyWithin`、初期値の無い `reduce`、`/re/i.test(s)` | runtime の同じ名前の method |
+| `import … from './x.ts'`、`export { a, b }`、`export { a } from './x.js'` | 宣言した module の class を直接読む |
+| `Pick<PointerEvent, …>` | `THREE.PointerEvent` |
 | `s.replace(/re/g, t)` | `Js.replace`（flag は `g`・`i`・`m`、置き換えは文字列だけ） |
 | 関数型、callback | `Func<>` / `Action<>`、ラムダは引数の型を明示 |
 | `interface`、`type X = {…}`、`class` | module の class の入れ子の class（field は public） |
@@ -46,7 +55,7 @@ node tools/ts2cs/tests/behaviour.mjs --typescript ... --three-types ...   # 同�
 | three.js の引数の object リテラル | `new() { … }`。`{ [k]: IUniform }` は `new() { ["k"] = new THREE.Uniform(v) }` |
 | index signature の property（`uniforms.uTime`） | `uniforms["uTime"]` |
 | `THREE.X`、`import {X} from 'three'` | `THREE.X` |
-| `three/addons/*` | `Engine.Three.Addons`（`addons.json` の表。`FullScreenQuad` は `THREE.FullScreenQuad`） |
+| `three/addons/*` | `Engine.Three.Addons`（`addons.json` の表。`GTAOPass`・`SSRPass`・`SSAARenderPass`・`TAARenderPass`・`CSM` も。`FullScreenQuad` は `THREE.FullScreenQuad`） |
 | `Math.*`、`const {sin}=Math` | `JsMath.*`（JS と同じ NaN／`round` の意味）、module の転送 method |
 | `\|`,`&`,`^`,`<<`,`>>`,`>>>`,`~`、`Math.imul` | `Js.bor` など（ToInt32/ToUint32） |
 | 数の `a\|\|b`、`a&&b`、条件の数・文字 | `Js.or`/`Js.and`/`Js.truthy`（0・NaN・"" は偽） |
@@ -74,11 +83,12 @@ node tools/ts2cs/tests/behaviour.mjs --typescript ... --three-types ...   # 同�
 - `window.innerWidth`、`innerHeight`、`devicePixelRatio`、`window.location.search`（`location.search`）。
 - `window.addEventListener/removeEventListener`：`resize`、`blur`、`keydown`、`keyup`、`pointer…`、`click`、`wheel`。
 - `renderer.domElement.addEventListener`：`pointerdown`、`pointermove`、`pointerup`、`pointercancel`、`click`、`wheel`。
-- event の property：`KeyboardEvent` の `code`、`key`、`repeat`。`PointerEvent` の `clientX/Y`、`button(s)`、`movementX/Y`、`shiftKey` など。`WheelEvent` の `deltaX/Y/Z`、`deltaMode`、修飾キー。
+- event の property：`KeyboardEvent` の `code`、`key`、`repeat`。`PointerEvent` の `clientX/Y`、`button(s)`、`pointerId`（host の pointer は 1 つなので常に 1）、`movementX/Y`、`shiftKey` など。`WheelEvent` の `deltaX/Y/Z`、`deltaMode`、修飾キー。
 - `document.createElement('canvas')`（`THREE.document`、2D context）、`new URLSearchParams(s)` の `get`/`has`。
 - `renderer.setAnimationLoop(time => …)`：`time` の ms をそのまま渡す。
-- 省いて報告するもの：`document.body.appendChild`（host が窓を持つ）、`e.preventDefault()`／`stopPropagation()`。
-- 無いもの（`TS2CS_DOM_API`）：`performance.now`、`requestAnimationFrame`、`setTimeout`、`document.getElementById` などの DOM、`onX =` の event property。代わりは `setAnimationLoop` の time、`addEventListener`。
+- `measureText(s)` の `TextMetrics`。
+- 省いて報告するもの：`document.body.appendChild`（host が窓を持つ）、`preventDefault()` だけの `contextmenu` の listener、listener の `{ passive }`、`e.preventDefault()`／`stopPropagation()`。
+- 無いもの（`TS2CS_DOM_API`）：`setPointerCapture` と `lostpointercapture`、`performance.now`、`requestAnimationFrame`、`setTimeout`、`document.getElementById` などの DOM、`onX =` の event property。代わりは `setAnimationLoop` の time、`addEventListener`。
 
 ## 停止の code
 
@@ -87,7 +97,7 @@ node tools/ts2cs/tests/behaviour.mjs --typescript ... --three-types ...   # 同�
 | code | 止める所 |
 | --- | --- |
 | `TS2CS_TSC` | `tsc --strict` の誤り |
-| `TS2CS_ANY` | `any`、`unknown` |
+| `TS2CS_ANY` | `any`、`unknown`、型を宣言しない `JSON.parse` |
 | `TS2CS_CAST` | 型を変える `as`（同じ型・代入できる型への `as`、`as const` は通す） |
 | `TS2CS_DYNAMIC_PROPERTY` | 実行時の property の追加、`delete`、`in`、`for-in`、computed key、`Object.*` |
 | `TS2CS_EVAL` | `eval`、`Function`、prototype の書き換え |
@@ -104,7 +114,7 @@ node tools/ts2cs/tests/behaviour.mjs --typescript ... --three-types ...   # 同�
 | `TS2CS_DEFAULT_PARAM` | 定数でない引数の既定値 |
 | `TS2CS_GENERIC`、`TS2CS_OVERLOAD`、`TS2CS_TYPE` | 型引数、多重定義の関数型、写せない型 |
 | `TS2CS_ES_API` | 表に無い標準の API（`Float32Array.from` など）、残しておく `subarray`（C# の配列に view は無い）、比較関数の無い数の `sort()`。配列・文字列・`Set`・`Map`・`Math` の method は `runtime/Ts2CsRuntime.cs` にある物だけ通す |
-| `TS2CS_REGEX` | `/re/.test(s)` と `s.replace(/re/, t)` 以外の正規表現 |
+| `TS2CS_REGEX` | `/re/.test(s)`（flag は `i`・`m`）と `s.replace(/re/, t)` 以外の正規表現 |
 | `TS2CS_RENDERER` | renderer が 1 つの module の const でない |
 | `TS2CS_SYNTAX` | `src` に無い class の継承、複数または src の外の型の `interface` 継承、enum、generator、カンマ演算子など |
 
@@ -115,6 +125,7 @@ node tools/ts2cs/tests/behaviour.mjs --typescript ... --three-types ...   # 同�
 ## 既知の制限
 
 - `Engine.Three` の int の引数と定数の enum は `engine-api.json` で決める。公開 API を変えたら `generate-engine-api.ps1 -Rendering <Engine.Rendering.dll のある folder>` で作り直す。`int-params.json` は int と double の多重定義など、手で決める物。
+- `Engine.Three` の int の field（`sampleLevel`、`cascades`、GTAO の `samples` など）へ、リテラルでなく変数の数を入れると C# のビルドで止まる。TS 側でリテラルを書く。
 - module の class 名が中の class と重なる時は `Module` を付ける（`school.ts` の `School` → `SchoolModule.School`）。ひな形 game-three が使う名前（`Input`、`PostModule`、`MaterialModule` など）とも重ねない（`post.ts` → `PostSource`）。
 - `number[]` を `List<double>` にするゲームでは、穴のある配列（長さを超える添字への代入）は例外になる。
 - `List.Sort` は安定でない（JS の `sort` は安定）。
