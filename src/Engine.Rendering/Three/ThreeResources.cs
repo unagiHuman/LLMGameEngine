@@ -482,7 +482,7 @@ public static partial class THREE
                     bool compute = i < mainDraw || ColorTargetExtent(draw.Target) is not null;
                     string? pass = draw.Target is null ? null : draw.Id;
                     if (SubmitQuadCall(draw.CookIndex, pass, compute, setValue)) continue;
-                    if (iterations.Count != 0 && commands[i].QuadValues is { } snapshot)
+                    if ((iterations.Count != 0 || returnSteps is not null) && commands[i].QuadValues is { } snapshot)
                     {
                         foreach (var (name, value) in snapshot) setValue(pass, name, value.ForPost(compute));
                     }
