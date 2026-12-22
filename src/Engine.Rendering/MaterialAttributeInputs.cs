@@ -64,7 +64,7 @@ internal static class MaterialAttributeInputs
             (vertexCount > ForwardMesh.MaximumVertexAttributes || instanceCount > ForwardInstance.MaximumInstanceAttributes))
             throw new RenderContractException("MATERIAL_ATTRIBUTE_CAPACITY",
                 $"Material program requests {vertexCount} vertex and {instanceCount} instance attributes; maximum is four of each.");
-        if (ReadFragmentColor(fragment) && fragment.GlslVaryingData.Length == ShaderGlslVaryings.MaximumCount)
+        if (ReadFragmentColor(fragment) && fragment.GlslVaryingData.Length >= ShaderGlslVaryings.Capacity(fragment.Capacity))
             throw new RenderContractException("MATERIAL_GLSL_VARYING_CAPACITY", "vColor uses one additional smooth varying location.");
     }
 

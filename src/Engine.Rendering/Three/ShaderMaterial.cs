@@ -643,17 +643,34 @@ public static partial class THREE
 
         internal bool UsesFullscreenVertex() => FullscreenVarying is not null;
 
-        // The common screen-plane vertex shader: one vec2 varying set to uv and
-        // gl_Position = vec4(position.xy, 0, 1). It ignores the mesh and camera
+        // The common screen-plane vertex shader: one vec2 varying set to uv (or to the same value
+        // from the position) and gl_Position = vec4(position.xy, 0, 1). It ignores the mesh and camera
         // matrices, so a 2x2 PlaneGeometry covers the target exactly as a fullscreen pass.
+        private const string ScreenUv = @"(?:uv|(?<position>position\.xy\*0?\.50*\+(?:0?\.50*|vec2\(0?\.50*\))|0?\.50*\*position\.xy\+(?:0?\.50*|vec2\(0?\.50*\))))";
+        private const string ScreenPosition = @"gl_Position=vec4\(position\.xy,0?(?:\.0*)?,1(?:\.0*)?\);";
         private static readonly Regex ScreenPlaneVertex = new(
-            @"^varyingvec2([A-Za-z_][A-Za-z0-9_]*);voidmain\(\)\{\1=uv;gl_Position=vec4\(position\.xy,0(?:\.0*)?,1(?:\.0*)?\);\}$",
+            @"^varyingvec2(?<name>[A-Za-z_][A-Za-z0-9_]*);voidmain\(\)\{(?:\k<name>=" + ScreenUv + ";" + ScreenPosition +
+            "|" + ScreenPosition + @"\k<name>=" + ScreenUv + @";)\}$",
             RegexOptions.CultureInvariant);
+        private (string Source, string? Varying, bool FromPosition)? screenVertex;
+
+        private (string Source, string? Varying, bool FromPosition) ScreenVertex
+        {
+            get
+            {
+                if (screenVertex is { } known && ReferenceEquals(known.Source, vertexShader)) return known;
+                var match = ScreenPlaneVertex.Match(Regex.Replace(vertexShader, @"\s+", ""));
+                screenVertex = (vertexShader, match.Success ? match.Groups["name"].Value : null, match.Groups["position"].Success);
+                return screenVertex.Value;
+            }
+        }
 
         /// <summary>The fragment varying that carries the fullscreen uv, or null when the vertex shader is not a fullscreen one.</summary>
         internal string? FullscreenVarying
-            => !CustomVertexShader ? "vUv" : ScreenPlaneVertex.Match(Regex.Replace(vertexShader, @"\s+", "")) is { Success: true } match
-                ? match.Groups[1].Value : null;
+            => !CustomVertexShader ? "vUv" : ScreenVertex.Varying;
+
+        /// <summary>The fullscreen uv comes from the position, so the geometry needs no uv attribute.</summary>
+        internal bool FullscreenFromPosition => CustomVertexShader && ScreenVertex.FromPosition;
 
         internal float FullscreenDepth => CustomVertexShader && UsesFullscreenVertex() ? .5f : 0f;
 

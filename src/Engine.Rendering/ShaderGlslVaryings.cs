@@ -50,12 +50,24 @@ internal static class ShaderGlslVaryings
             source: source, expected: Declaration(fragment), actual: written);
     }
 
-    internal static void CheckCapacity(int count, ShaderSourceSpan source)
+    /// <summary>
+    /// User locations for a program. A device-budget program may use every location of the device it is cooked on
+    /// (without a device, playback checks the finished interface). One location stays free for gl_Position.
+    /// </summary>
+    internal static int Capacity(ShaderCapacity capacity) => capacity != ShaderCapacity.DeviceBudget ? MaximumCount
+        : Three.THREE.CurrentLimits is { Varyings: > 0 } limits ? Math.Max(MaximumCount, (int)Math.Min(limits.Varyings, 32) - 1 - FirstLocation)
+        : 32 - 1 - FirstLocation;
+
+    /// <summary>TEXCOORD16–18 name the attribute offsets, vColor and the volume scale.</summary>
+    internal static int SemanticIndex(int index) => index < 10 ? 6 + index : 10 + index;
+
+    internal static void CheckCapacity(int count, ShaderSourceSpan source, ShaderCapacity capacity)
     {
-        if (count > MaximumCount)
+        int maximum = Capacity(capacity);
+        if (count > maximum)
             throw ShaderErrors.Fail("MATERIAL_GLSL_VARYING_CAPACITY",
-                $"The current Forward VertexOutput needs {count} user locations with {MaximumCount} free (0–5 fixed, 6 numeric diagnostic, 16 available).",
-                source: source, expected: MaximumCount.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                $"The current Forward VertexOutput needs {count} user locations with {maximum} free (0–5 fixed, 6 numeric diagnostic, {maximum + FirstLocation} available).",
+                source: source, expected: maximum.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 actual: count.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 }
