@@ -1,6 +1,6 @@
 #!/bin/bash
 # The licenses of everything inside an iPhone app made with the engine, as one text file for the app and its license page.
-#   eng/ios/write-notices.sh <new file>     (after eng/ios/setup.sh and one restore of the iPhone app)
+#   eng/ios/write-notices.sh <new file> ["<title>=<license file>" ...]     (after eng/ios/setup.sh and one restore of the iPhone app)
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"; out="${1:?usage: $0 <new file>}"
 [ ! -e "$out" ] || { echo "OUTPUT_EXISTS: $out" >&2; exit 2; }
@@ -21,6 +21,7 @@ titles=(
   "cereal, inside MoltenVK - BSD 3-Clause")
 files=("$root/LICENSE" "$root/src/Engine.Rendering/Fonts/OFL.txt" "$root/src/Engine.Rendering/Ltc/THREE-LICENSE.txt" "$root/third_party/silk.net-2.23.0/LICENSE.md"
   "$root/third_party/microsoft.extensions.dependencymodel-9.0.9/LICENSE.TXT" "$packs/LICENSE.TXT" "$packs/THIRD-PARTY-NOTICES.TXT" "${ios}LICENSE" "$mvk" "$root/eng/ios/licenses/cereal-LICENSE.txt")
+for extra in "${@:2}"; do titles+=("${extra%%=*}"); files+=("${extra#*=}"); done
 for file in "${files[@]}"; do [ -s "$file" ] || { echo "NOTICE_MISSING: $file" >&2; exit 3; }; done
 mkdir -p "$(dirname "$out")"
 {

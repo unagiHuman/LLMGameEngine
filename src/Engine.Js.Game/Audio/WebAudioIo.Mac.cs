@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 
 namespace Engine.Js.Game.Audio;
 
-// macOS: the same render thread writes an AudioQueue of the default output device (float stereo at the context's rate; the
+// macOS and iOS: the same render thread writes an AudioQueue of the default output device (float stereo at the context's rate; the
 // queue converts for the device). The queue's own thread only says which buffer is free.
 internal sealed unsafe partial class WasapiOutput
 {
@@ -30,12 +30,24 @@ internal sealed unsafe partial class WasapiOutput
 
     private static (double Rate, string Device) ProbeMac()
     {
+        // iOS has no device list; the queue follows the route and converts.
+        if (OperatingSystem.IsIOS()) return (48000, "default");
         var address = new PropertyAddress { Selector = 0x644f7574 /* dOut */, Scope = 0x676c6f62 /* glob */ };
         uint device = 0, size = 4;
         if (AudioObjectGetPropertyData(1, &address, 0, 0, &size, &device) != 0 || device == 0) return (48000, null);
         address.Selector = 0x6e737274; // nsrt: the nominal sample rate
         double rate = 0; size = 8;
         return AudioObjectGetPropertyData(device, &address, 0, 0, &size, &rate) != 0 || rate <= 0 ? (48000, null) : (rate, "default");
+    }
+
+    // The app loses the sound (background, a call): the queue stops asking for buffers and the graph's time stands still.
+    private readonly object queueLock = new();
+    private nint liveQueue;
+    private bool held;
+    /// <summary>Apple systems: stops or restarts the device queue. Any thread. Returns the system's status (0: done).</summary>
+    public int Hold(bool on)
+    {
+        lock (queueLock) { held = on; return liveQueue == 0 ? 0 : on ? AudioQueuePause(liveQueue) : AudioQueueStart(liveQueue, 0); }
     }
 
     private void RunMac()
@@ -53,14 +65,14 @@ internal sealed unsafe partial class WasapiOutput
                 nint buffer = 0; status = AudioQueueAllocateBuffer(queue, MacFrames * 8, &buffer); state.Buffers[i] = buffer;
                 if (status == 0) status = MacWrite(queue, buffer);
             }
-            if (status == 0) status = AudioQueueStart(queue, 0);
+            if (status == 0) lock (queueLock) { liveQueue = queue; if (!held) status = AudioQueueStart(queue, 0); if (status != 0) liveQueue = 0; }
             if (status != 0) { Error = "JS_AUDIO_DEVICE_INIT: " + status; if (queue != 0) { AudioQueueDispose(queue, 1); queue = 0; } Clock(); return; }
             BufferFrames = MacBuffers * MacFrames; Device = device;
             ready.Set();
             long blocks = 0, before = 0;
             while (!stop)
             {
-                if (!state.Signal.WaitOne(200)) { Underruns++; continue; }
+                if (!state.Signal.WaitOne(200)) { if (!held) Underruns++; continue; }
                 if (blocks == 100) before = GC.GetAllocatedBytesForCurrentThread();
                 for (int i = 0; i < MacBuffers && status == 0; i++)
                     if (Interlocked.Exchange(ref state.Free[i], 0) != 0) status = MacWrite(queue, state.Buffers[i]);
@@ -71,7 +83,7 @@ internal sealed unsafe partial class WasapiOutput
         catch (Exception e) { Error = "JS_AUDIO_THREAD_FAILED: " + e.Message; }
         finally
         {
-            ready.Set();
+            ready.Set(); lock (queueLock) liveQueue = 0;
             if (queue != 0) { AudioQueueStop(queue, 1); AudioQueueDispose(queue, 1); } // no callback after this
             handle.Free(); state.Signal.Dispose();
         }
@@ -99,6 +111,7 @@ internal sealed unsafe partial class WasapiOutput
     [LibraryImport(Toolbox)] private static partial int AudioQueueAllocateBuffer(nint queue, uint bytes, nint* buffer);
     [LibraryImport(Toolbox)] private static partial int AudioQueueEnqueueBuffer(nint queue, nint buffer, uint packets, nint descriptions);
     [LibraryImport(Toolbox)] private static partial int AudioQueueStart(nint queue, nint time);
+    [LibraryImport(Toolbox)] private static partial int AudioQueuePause(nint queue);
     [LibraryImport(Toolbox)] private static partial int AudioQueueStop(nint queue, byte immediate);
     [LibraryImport(Toolbox)] private static partial int AudioQueueDispose(nint queue, byte immediate);
 }

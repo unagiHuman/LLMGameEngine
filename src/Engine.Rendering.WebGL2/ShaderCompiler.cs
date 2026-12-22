@@ -7,9 +7,11 @@ namespace Engine.Rendering.WebGL2;
 
 // GLSL ES 3.00 (as three.js builds it at run time) -> SPIR-V for Vulkan, inside the product, via shaderc.
 unsafe sealed class ShaderCompiler : IDisposable {
-    readonly Shaderc sc = Shaderc.GetApi();
+    // Null with a shader package: systems without shaderc (iOS) only read what a Mac translated.
+    readonly Shaderc sc;
     readonly Compiler* compiler;
     readonly CompileOptions* options;
+    readonly SpirvPackage package;
     readonly Dictionary<string, uint[]> cache = new();
     public int Compiled, CacheHits, ZeroInitialized, NoContraction; public double TotalMs;
     public readonly List<string> Rewrites = new();
@@ -17,8 +19,11 @@ unsafe sealed class ShaderCompiler : IDisposable {
     readonly bool unfused;
     public SpirvDiskCache Disk => disk;
 
-    public ShaderCompiler(string cacheDirectory, long cacheMaxBytes, bool unfusedArithmetic) {
+    public ShaderCompiler(string cacheDirectory, long cacheMaxBytes, bool unfusedArithmetic, string packagePath = null) {
         unfused = unfusedArithmetic;
+        if (packagePath != null) { package = new SpirvPackage(packagePath, unfused); return; }
+        if (OperatingSystem.IsIOS()) throw new InvalidOperationException("WEBGL2_SHADER_PACKAGE_REQUIRED: iOS has no GLSL translator; set WebGl2BackendOptions.ShaderPackage to a package made on a Mac");
+        sc = Shaderc.GetApi();
         if (cacheDirectory != null) disk = new SpirvDiskCache(cacheDirectory, cacheMaxBytes, unfused ? SpirvDiskCache.RulesVersion : SpirvDiskCache.RulesVersion + ", but arithmetic may be fused");
         compiler = sc.CompilerInitialize();
         options = sc.CompileOptionsInitialize();
@@ -58,6 +63,8 @@ unsafe sealed class ShaderCompiler : IDisposable {
         var t = Stopwatch.GetTimestamp();
         string key = (vertex ? "v:" : "f:") + src;
         if (cache.TryGetValue(key, out var hit)) { CacheHits++; ms = 0; return hit; }
+        ms = 0;
+        if (package != null) return cache[key] = package.Find(key) ?? throw SpirvPackage.Missing(key, vertex, package.Path);
         if (disk?.TryRead(key) is { } stored) { cache[key] = stored; ms = Stopwatch.GetElapsedTime(t).TotalMilliseconds; return stored; }
         var bytes = Encoding.UTF8.GetBytes(src);
         CompilationResult* r;
@@ -98,7 +105,9 @@ unsafe sealed class ShaderCompiler : IDisposable {
         return null;
     }
     static string Marshal_PtrToString(byte* p) { if (p == null) return ""; int n = 0; while (p[n] != 0) n++; return Encoding.UTF8.GetString(p, n); }
-    public void Dispose() { sc.CompileOptionsRelease(options); sc.CompilerRelease(compiler); sc.Dispose(); }
+    /// <summary>Adds every shader used so far to a package file. Returns the number of shaders in it.</summary>
+    public int WritePackage(string path) => SpirvPackage.Write(path, unfused, cache);
+    public void Dispose() { if (sc == null) return; sc.CompileOptionsRelease(options); sc.CompilerRelease(compiler); sc.Dispose(); }
 }
 sealed class ShaderError(string m) : Exception(m);
 

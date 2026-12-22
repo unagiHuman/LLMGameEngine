@@ -151,6 +151,7 @@ internal sealed class JsGameArgs
     public string Capture, Stats, Dev, Query = "";
     /// <summary>J23: --input-replay file.json (with --capture or --self-test): input through the window's own handlers.</summary>
     public string InputReplay;
+    public string ShaderPackage, ShaderPackageOut;
     public bool SelfTest, Hidden;
     public int Frames = -1, Width, Height;
     public double Seconds = 10;
@@ -181,6 +182,9 @@ internal sealed class JsGameArgs
                 case "--hidden": a.Hidden = true; break;
                 // macOS: the page on JavaScriptCore from a bundle.mjs file, as on iPhone (JsWebGl2Host.Bundle).
                 case "--js-bundle": JsWebGl2Host.Bundle = Path.GetFullPath(Next(ref i, "--js-bundle")); break;
+                // The translated shaders this run used, for an iPhone app (an existing file is extended), and a run that uses only such a file.
+                case "--shader-package-out": a.ShaderPackageOut = Path.GetFullPath(Next(ref i, "--shader-package-out")); break;
+                case "--shader-package": a.ShaderPackage = Path.GetFullPath(Next(ref i, "--shader-package")); break;
                 case "--present-overlap":
                     {
                         string v = Next(ref i, "--present-overlap");
@@ -271,7 +275,7 @@ internal sealed class JsGameHost : IDisposable
         string title = options.Title ?? TitleOf(File.ReadAllText(html)) ?? Path.GetFileNameWithoutExtension(Environment.ProcessPath ?? "game");
         int w = args.Width > 0 ? args.Width : options.Width, h = args.Height > 0 ? args.Height : options.Height;
         bool visible = !(args.Deterministic || args.Hidden);
-        backend = new WebGl2Backend(new WebGl2BackendOptions { CanvasWidth = 300, CanvasHeight = 150, DrawsWholeFrame = true });
+        backend = new WebGl2Backend(new WebGl2BackendOptions { CanvasWidth = 300, CanvasHeight = 150, DrawsWholeFrame = true, ShaderPackage = args.ShaderPackage });
         placeholder = current = Placeholder();
         ui = new JsHtmlUi { Note = n => Console.Error.WriteLine("warn: " + n) };
         presentOverlap = args.PresentOverlap;
@@ -325,7 +329,7 @@ internal sealed class JsGameHost : IDisposable
     {
         try
         {
-            renderer = ForwardRenderer.CreateWindowRenderer(Shaders(), window.Width, window.Height, backend, args.PresentPath);
+            renderer = ForwardRenderer.CreateWindowRenderer(Shaders(AppContext.BaseDirectory), window.Width, window.Height, backend, args.PresentPath);
             presenter = renderer.CreateWindowPresenter(hwnd, RenderPresentMode.Fifo, WindowOutputSize.FollowClient, 1);
         }
         catch (RenderContractException e) when (!args.PresentPathGiven && args.PresentPath == WindowPresentPath.DxgiFlip)
@@ -335,7 +339,7 @@ internal sealed class JsGameHost : IDisposable
             Console.Error.WriteLine("warn: JS_GAME_PRESENT_PATH_FALLBACK DxgiFlip -> RendererDevice (" + presentPathFallback + ")");
             renderer?.Dispose(); renderer = null;
             args.PresentPath = WindowPresentPath.RendererDevice;
-            renderer = ForwardRenderer.CreateWindowRenderer(Shaders(), window.Width, window.Height, backend, args.PresentPath);
+            renderer = ForwardRenderer.CreateWindowRenderer(Shaders(AppContext.BaseDirectory), window.Width, window.Height, backend, args.PresentPath);
             presenter = renderer.CreateWindowPresenter(hwnd, RenderPresentMode.Fifo, WindowOutputSize.FollowClient, 1);
         }
     }
@@ -350,9 +354,9 @@ internal sealed class JsGameHost : IDisposable
         return string.IsNullOrWhiteSpace(t) ? null : t;
     }
 
-    private static ForwardShaderPaths Shaders()
+    internal static ForwardShaderPaths Shaders(string root)
     {
-        string dir = Path.Combine(AppContext.BaseDirectory, "shaders");
+        string dir = Path.Combine(root, "shaders");
         string S(string name) => Path.Combine(dir, name);
         if (!File.Exists(S("forward.vert.spv"))) throw new JsGameException("JS_GAME_SHADERS_MISSING: " + dir + " (the SDK copies its fixed shaders into the product)");
         return new ForwardShaderPaths(S("forward.vert.spv"), S("forward.frag.spv"), S("shadow.vert.spv"), S("ui.vert.spv"), S("ui.frag.spv"), S("forward.frag.spv.reflection.json"))
@@ -360,7 +364,7 @@ internal sealed class JsGameHost : IDisposable
     }
 
     // The engine scene of a JS game is empty: the WebGL2 backend draws the whole frame into the engine output.
-    private static RenderSceneFrame Placeholder()
+    internal static RenderSceneFrame Placeholder()
     {
         string state = "js-game";
         string hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(state)));
@@ -513,9 +517,9 @@ internal sealed class JsGameHost : IDisposable
 
     public int Run()
     {
-        if (args.Capture != null) return Capture();
-        if (args.SelfTest) return SelfTest();
-        return Play();
+        int result = args.Capture != null ? Capture() : args.SelfTest ? SelfTest() : Play();
+        if (args.ShaderPackageOut != null) Console.WriteLine($"JS_GAME_SHADER_PACKAGE {backend.WriteShaderPackage(args.ShaderPackageOut)} shaders {args.ShaderPackageOut}");
+        return result;
     }
 
     private bool Ticking => options.Tick != null || options.Step != null;

@@ -143,7 +143,7 @@ internal sealed class WebAudioHost : IDisposable
             c.Graph = new WebAudioGraph(rate);
             bool first = !contexts.Exists(x => !x.Offline);
             if (stepped) { c.Stepped = true; if (first && !string.IsNullOrEmpty(tapPath)) c.Tap = new PcmTap(tapPath) { Rate = (int)rate }; }
-            else c.Output = WasapiOutput.Start(c.Graph, first ? tapPath : null);
+            else { c.Output = WasapiOutput.Start(c.Graph, first ? tapPath : null); if (held) c.Output.Hold(true); }
         }
         else c.Graph = new WebAudioGraph(rate);
         contexts.Add(c);
@@ -183,6 +183,28 @@ internal sealed class WebAudioHost : IDisposable
         }
     }
 
+    /// <summary>Frames of sound the realtime contexts gave to their devices.</summary>
+    public long DeviceFrames => contexts.Sum(c => c.Output?.FramesWritten ?? 0);
+    private bool held;
+    /// <summary>Apple systems: the app loses (true) or gets back (false) the sound; the page's contexts and their time wait. Returns
+    /// the first system error (0: none).</summary>
+    public int Hold(bool on)
+    {
+        held = on; int first = 0;
+        foreach (var c in contexts) if (!c.Closed && c.Output is { } output && output.Hold(on) is var status && first == 0) first = status;
+        return first;
+    }
+    /// <summary>Apple systems: the sound service restarted and the queues are dead. New ones continue the same graphs.</summary>
+    public void Reopen()
+    {
+        foreach (var c in contexts)
+        {
+            if (c.Closed || c.Output is not { } old) continue;
+            bool suspended = old.Suspended; old.Dispose();
+            c.Output = WasapiOutput.Start(c.Graph, null); c.Output.Suspended = suspended; if (held) c.Output.Hold(true);
+        }
+    }
+
     private static void Close(Context c)
     {
         if (c.Closed) return;
@@ -204,7 +226,7 @@ internal sealed class WebAudioHost : IDisposable
         if (rt != null)
         {
             o["sampleRate"] = rt.Graph.SampleRate; o["renderedFrames"] = rt.Graph.Frame; o["nodes"] = rt.Graph.Nodes.Count;
-            o["mode"] = rt.Output != null ? OperatingSystem.IsMacOS() ? "audioqueue" : "wasapi" : "fixed-step";
+            o["mode"] = rt.Output != null ? OperatingSystem.IsMacOS() || OperatingSystem.IsIOS() ? "audioqueue" : "wasapi" : "fixed-step";
             if (rt.Output is { } w)
             {
                 o["device"] = w.Device; o["deviceError"] = w.Error ?? ""; o["mixRate"] = w.MixRate; o["bufferFrames"] = w.BufferFrames;

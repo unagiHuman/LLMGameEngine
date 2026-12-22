@@ -1,6 +1,6 @@
 #!/bin/bash
 # Build a check app with NativeAOT, install it on the connected iPhone and run its checks.
-#   eng/ios/run-probe.sh <output folder> [--app probe|scene|game] [--soak <seconds, game only>] [--move, game only] [--update-lock] [--build-only] [--device <name or id>]
+#   eng/ios/run-probe.sh <output folder> [--app probe|scene|game|js] [--soak <seconds, game only>] [--move, game only] [--update-lock] [--build-only] [--device <name or id>]
 # Signing uses the development certificate and profile already on this Mac; nothing is created in the Apple account.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -25,7 +25,10 @@ case "$app_name" in
   scene) project="$root/eng/ios/scene/IosScene.csproj"; bundle=dev.llmgameengine.iosscene ;;
   game) project="$root/src/Samples.LanternTrail.Ios/Samples.LanternTrail.Ios.csproj"; bundle=dev.llmgameengine.lanterntrail
     [ -f "$root/artifacts/ios/game-package/game/trail.dpv" ] || { echo "GAME_PACKAGE_MISSING: run eng/ios/build-game-package.sh artifacts/ios/game-package first" >&2; exit 3; } ;;
-  *) echo "unknown app: $app_name (probe, scene or game)" >&2; exit 2 ;;
+  js) project="$root/src/Samples.ThreeJs.Ios/Samples.ThreeJs.Ios.csproj"; bundle=dev.llmgameengine.foxforest
+    [ -f "$root/artifacts/ios/js-game-package/game/shaders.pkg" ] || { echo "GAME_PACKAGE_MISSING: run eng/ios/build-js-game-package.sh artifacts/ios/js-game-package first" >&2; exit 3; }
+    [ "$build_only" = true ] || { echo "the js app has no self-test yet: use --build-only" >&2; exit 2; } ;;
+  *) echo "unknown app: $app_name (probe, scene, game or js)" >&2; exit 2 ;;
 esac
 product="$(basename "$project" .csproj)"; lock=packages.ios-arm64-native.lock.json
 [ "$locked" = false ] || [ -f "$(dirname "$project")/$lock" ] || { echo "NATIVE_LOCK_MISSING: $lock (run once with --update-lock)" >&2; exit 3; }
@@ -38,7 +41,7 @@ cd "$root"
 app="$(find "$out/build/bin" -maxdepth 4 -name "$product.app" -type d | head -1)"
 [ -n "$app" ] || { echo "IOS_APP_MISSING under $out/build" >&2; exit 4; }
 codesign --verify --strict "$app"
-[ "$app_name" != game ] || "$root/eng/ios/sdk/check-app.sh" "$app"
+[ "$app_name" != game ] && [ "$app_name" != js ] || "$root/eng/ios/sdk/check-app.sh" "$app"
 echo "$app"
 [ "$build_only" = false ] || exit 0
 if [ -z "$device" ]; then

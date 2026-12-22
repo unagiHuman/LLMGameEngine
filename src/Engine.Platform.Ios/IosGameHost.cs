@@ -225,6 +225,7 @@ internal sealed class EngineSceneDelegate : UIWindowSceneDelegate
     });
     private void Sound()
     {
+        game?.SoundAllowed(active && !interrupted);
         if (game?.Audio is not { } audio) return;
         // A call can still own the sound; the next activation or the end of the interruption tries again.
         try { if (active && !interrupted) audio.Resume(); else audio.Pause(); }

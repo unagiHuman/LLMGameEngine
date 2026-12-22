@@ -59,6 +59,9 @@ public sealed record WebGl2BackendOptions
     public string SpirvCacheDirectory { get; init; }
     /// <summary>Byte limit of the SPIR-V disk cache (oldest files go first). Default 64 MiB.</summary>
     public long SpirvCacheMaxBytes { get; init; } = SpirvDiskCache.DefaultMaxBytes;
+    /// <summary>A shader package (<see cref="WebGl2Backend.WriteShaderPackage"/>) to read instead of translating GLSL. Required on iOS.
+    /// A shader that is not in it fails to link with WEBGL2_SHADER_NOT_PACKAGED. The SPIR-V disk cache is not used with it.</summary>
+    public string ShaderPackage { get; init; }
     /// <summary>Diagnostics: a GPU timestamp at every section of the frame (render pass, clear, resolve, mipmap, upload,
     /// output), read into <see cref="WebGl2CommandFrame.GpuSections"/>. Off by default. Timestamps serialize the sections.</summary>
     public bool PassTimestamps { get; init; }
@@ -117,6 +120,9 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
     public double PipelineCreateMilliseconds => gpu?.PipelineMs ?? 0;
     /// <summary>Whether the engine renderer offered a driver pipeline cache to the backend's pipelines.</summary>
     public bool UsesDriverPipelineCache => gpu?.UsesDriverCache ?? false;
+    /// <summary>Game thread: adds the SPIR-V of every shader linked so far to a package file for <see cref="WebGl2BackendOptions.ShaderPackage"/>
+    /// (an existing package at that path is kept and extended). Returns the number of shaders in the file.</summary>
+    public int WriteShaderPackage(string path) => compiler.WritePackage(path);
     /// <summary>SPIR-V disk cache counters, or null when it is off.</summary>
     public Dictionary<string, object> SpirvCacheSummary() => compiler.Disk is not { } d ? null : new()
     {
@@ -145,7 +151,7 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
         initialWidth = options.CanvasWidth; initialHeight = options.CanvasHeight; glslDirectory = options.GlslDirectory; wholeFrame = options.DrawsWholeFrame;
         UnfusedArithmetic = options.UnfusedArithmetic
             ?? (AppContext.TryGetSwitch("Engine.WebGL2.AllowContraction", out bool fused) ? !fused : !AppleHost.IsCurrent);
-        compiler = new ShaderCompiler(options.SpirvCacheDirectory, options.SpirvCacheMaxBytes, UnfusedArithmetic);
+        compiler = new ShaderCompiler(options.SpirvCacheDirectory, options.SpirvCacheMaxBytes, UnfusedArithmetic, options.ShaderPackage);
         request = new("WebGL2 backend", true, true, true, options.AdditionalDeviceExtensions?.ToArray());
         if (glslDirectory != null) Directory.CreateDirectory(glslDirectory);
     }

@@ -439,3 +439,55 @@ crowd（2 万匹、JavaScriptCore、JIT なし、1920×1080、Mac M3）：
 検査：見本 3 件（1 件追加）と停止 12 件（1 件追加）が通過。同じ TypeScript を Node と C# で動かす `tests/behaviour.mjs` を足し、102 行すべて一致。前からある見本 2 件で変わったのは実行部品のファイルだけ。
 
 変換の結果が前と変わる恐れがあるのは、型付き配列の計算（JavaScript と同じ値になる向き）と、新しく変換時に止まる形。Windows のゲームでの再変換は未確認。
+
+## 段 6-4：iPhone に載せる準備（2026-12-22）
+
+three.js のゲームを、libnode と shaderc を含まない iPhone アプリ（NativeAOT、署名付き）にまとめられるようになった。**iPhone での実行はまだ**（6-5）。シミュレーターは、手元の MoltenVK に対応する版が無く描画できないため使っていない。代わりに、iPhone と同じ実行部を Mac の NativeAOT で動かして確かめた。
+
+使い方（Mac）：
+
+```
+eng/ios/build-js-game-package.sh artifacts/ios/js-game-package          # 見本。自分のゲームは --game <index.html のあるフォルダ>
+eng/ios/run-probe.sh artifacts/ios/js-app --app js --build-only
+```
+
+### 作った物
+
+- **シェーダーの同梱**（`SpirvPackage.cs`）：Mac でゲームを走らせて使われた GLSL を SPIR-V に変換し、1 ファイルにする。アプリは読むだけで、GLSL の変換器を呼ばない。`JsGame` の引数は `--shader-package-out`（書き出し。既存のファイルには足す）と `--shader-package`（それだけで実行）。
+- **窓を持たない実行部**（`JsScreenGame`）：CAMetalLayer と大きさを受け取り、コマ、指、大きさの変更、中断と復帰、音を扱う。Mac でも iPhone でも同じコード。
+- **`Engine.Js.Ios`**（`JsIosGame`）と、見本のアプリ `Samples.ThreeJs.Ios`（きつねの森。左の親指で移動、右でジャンプと視点、音、ライセンス画面）。
+- **指の入力**：指ごとの `pointerId` と `pointerType: 'touch'`。短く触ると `click` も届く。中断では押していた指が `pointercancel` になる。
+- **まとめるスクリプト**：module、シェーダー、素材、ライセンス文（three.js、node-api-dotnet、見本のきつね）を作り、できた物を iPhone の画面寸法で動かして検査する。
+
+### 確認の結果
+
+| 確認 | 結果 |
+| --- | --- |
+| 同梱したシェーダーだけの画像（1280×720） | その場で変換した画像と完全に一致 |
+| NativeAOT の実行ファイル単体（libnode、shaderc、js フォルダなし） | 全項目合格。120 コマ後の画像は CoreCLR の `--capture` と完全に一致 |
+| 従来の libnode との画像の差 | 値 1 個、差 1（6-3 と同じ） |
+| 指 3 本の同時操作、タップ、中断、復帰、画面寸法の変更 | イベントの種類と順番を確認 |
+| 音の停止、再開、出力の作り直し | 停止中は進まず、再開後に進む |
+| シェーダーが足りない、壊れている、版が違う、ファイルが無い | `WEBGL2_SHADER_NOT_PACKAGED`（材質の種類と対処を表示）、`_PACKAGE_REFUSED`、`_PACKAGE_MISSING` で知らせる |
+| iPhone 用の NativeAOT ビルド（lock 固定） | 成功、警告 0。アプリは約 23 MB。C# だけの iPhone ゲームもビルド成功 |
+| 変更前との比較（Mac、libnode） | 画像 19 枚、入力イベント 41 件が完全に一致。`j9b-check`、`envlight-check`、自己検査は合格 |
+
+1 コマの JavaScript（Mac、JIT なし、iPhone の画面寸法）は中央値約 1.0〜1.4 ms。
+
+### 制限
+
+- 同梱されるのは、まとめる時に実際に使われたシェーダーだけ。後の場面で初めて出る材質は `--frames` を延ばすか `--query` で通す。足りない時、その材質だけ描かれず、エラーを出してゲームは続く。
+- three.js は GPU の能力に合わせて GLSL を変えることがある。Mac と iPhone で文が違えば同じエラーになる。実機での一致は未確認。
+- 画面の拡大率は実行中に変えられない（`JS_SCREEN_SCALE`）。
+- 同時に触れた 2 本目以降の指でも、HTML の部品には `click` が届く（ブラウザでは届かないことがある）。
+- `localStorage` と CSS の `env(safe-area-inset-*)` は無い。保存と安全領域は 6-5 以降で扱う。
+- ボタンの文字の縦位置と幅の計算がブラウザと少し違う。Windows の見た目を変えないため直さず、見本の CSS で合わせた。
+
+### 変わった既存の動作
+
+- `setPointerCapture` などが canvas 以外の要素でも使える（前は TypeError）。
+- `IosGame` に `SoundAllowed` を追加（既定は何もしない）。
+
+### 未確認
+
+iPhone での描画・音・指・速さ、60 fps と 10 分の動作、Windows でのビルドと自己検査。

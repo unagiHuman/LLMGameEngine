@@ -60,7 +60,7 @@ internal sealed class JscPageRuntime : JsPageRuntime
         n["crc32"] = JSValue.CreateFunction("crc32", a => (double)Crc32(a[0].GetTypedArrayData<byte>()));
         n["random"] = JSValue.CreateFunction("random", a => Bytes(RandomNumberGenerator.GetBytes(a[0].GetValueInt32())));
         var global = JSValue.Global; global["__native"] = n;
-        string web = Path.Combine(AppContext.BaseDirectory, "js", "engine", "jsc", "web.js");
+        string web = Path.Combine(JsWebGl2Host.AppRoot, "js", "engine", "jsc", "web.js");
         js.Evaluate(File.ReadAllText(web), "engine/web.js");
         timer = new JSReference(JSValue.Global["__engineTimer"]);
     }
@@ -75,7 +75,7 @@ internal sealed class JscPageRuntime : JsPageRuntime
     {
         js.Evaluate(File.ReadAllText(bundle), "page.bundle.js");
         // The bundle names its modules from the app's folder.
-        string root = new Uri(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory) + "/").AbsoluteUri;
+        string root = new Uri(Path.TrimEndingDirectorySeparator(JsWebGl2Host.AppRoot) + "/").AbsoluteUri;
         if (!url.StartsWith(root, StringComparison.Ordinal)) throw new InvalidOperationException($"JS_IMPORT_NOT_BUNDLED: {url} is not in {root}");
         JSValue.Global.CallMethod("__engineStart", root, url[root.Length..]);
     }

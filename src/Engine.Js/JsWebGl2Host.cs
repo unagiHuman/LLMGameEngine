@@ -31,6 +31,8 @@ public sealed class JsWebGl2Host : IDisposable
     /// <summary>The page's script file made by Engine.Js bundle.mjs. When set, pages run on the system's JavaScriptCore (macOS,
     /// iOS) from this file instead of on libnode from the module files. Null (the default): libnode.</summary>
     public static string Bundle { get; set; }
+    /// <summary>The folder of the app's files (js/engine and the page) for a page on JavaScriptCore. Default: the executable's folder.</summary>
+    public static string AppRoot { get; set; } = AppContext.BaseDirectory;
     private readonly int owner = Environment.CurrentManagedThreadId;
     // J25: words copied out of a full ring part (overflow) go to pooled buffers. A frame's buffers return to the pool when
     // its ring part is used again (NextPart): the frame that last used a part is recorded by then, as the ring part itself.
@@ -282,6 +284,25 @@ public sealed class JsWebGl2Host : IDisposable
         else if (sample.Kind is PointerEventKind.Cancel or PointerEventKind.CancelAll) buttons = 0;
         int domButton = sample.Kind == PointerEventKind.Move ? -1 : button switch { PointerButton.Secondary => 2, PointerButton.Middle => 1, _ => 0 };
         return Dispatch(type, "canvas", $"{{\"clientX\":{F(sample.Position.X)},\"clientY\":{F(sample.Position.Y)},\"button\":{domButton},\"buttons\":{(int)buttons},\"pointerId\":1,\"pointerType\":\"mouse\"}}");
+    }
+    private readonly List<int> fingers = [];
+    /// <summary>One finger as pointer events with pointerType 'touch' and a pointerId of its own (client pixels). The first finger
+    /// down is the primary one. CancelAll (the game loses the screen) cancels every finger that is still down.</summary>
+    public void Touch(PointerSample sample)
+    {
+        if (sample.Kind == PointerEventKind.CancelAll) { foreach (int f in fingers.ToArray()) Finger("pointercancel", f, default); return; }
+        int finger = sample.Pointer.Id;
+        if (sample.Kind == PointerEventKind.Down) { if (!fingers.Contains(finger)) fingers.Add(finger); }
+        else if (!fingers.Contains(finger)) return;
+        Finger(sample.Kind switch { PointerEventKind.Down => "pointerdown", PointerEventKind.Up => "pointerup", PointerEventKind.Move => "pointermove", _ => "pointercancel" }, finger, sample.Position);
+    }
+    private int primaryFinger = -1;
+    private void Finger(string type, int finger, System.Numerics.Vector2 at)
+    {
+        if (type == "pointerdown" && fingers.Count == 1) primaryFinger = finger;
+        bool ends = type is "pointerup" or "pointercancel"; if (ends) fingers.Remove(finger);
+        Dispatch(type, "canvas", $"{{\"clientX\":{F(at.X)},\"clientY\":{F(at.Y)},\"button\":{(type == "pointermove" ? -1 : 0)},\"buttons\":{(ends ? 0 : 1)},\"pointerId\":{finger + 2},\"pointerType\":\"touch\",\"isPrimary\":{(finger == primaryFinger ? "true" : "false")}}}");
+        if (ends && finger == primaryFinger) primaryFinger = -1;
     }
     /// <summary>A GameWindow wheel delta (Windows units, 120 per notch, positive away from the user) as a DOM wheel event
     /// (deltaMode 0, 100 pixels per notch, positive toward the user as browsers report it).</summary>

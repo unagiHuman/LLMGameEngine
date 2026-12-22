@@ -1,0 +1,190 @@
+using System.Text.Json;
+using Engine.Gameplay;
+using Engine.Rendering;
+using Engine.Rendering.Vulkan;
+using Engine.Rendering.WebGL2;
+using Microsoft.JavaScript.NodeApi;
+using PointerSample = Engine.Gameplay.PointerSample;
+
+namespace Engine.Js.Game;
+
+/// <summary>A game's files and hooks for <see cref="JsScreenGame"/>.</summary>
+public sealed record JsScreenGameOptions
+{
+    /// <summary>The packed game (eng/ios/pack-js-game.sh): page.bundle.js, shaders.pkg, src/, js/ and shaders/.</summary>
+    public string Folder { get; init; }
+    /// <summary>Pixels the game draws per CSS pixel (a point on iPhone), never more than the screen has. The presenter enlarges the image.</summary>
+    public double PixelRatio { get; init; } = 2;
+    /// <summary>The page's location.search, with its "?".</summary>
+    public string Query { get; init; } = "";
+    /// <summary>Checks: the page's clock is the frame count (60 a second) and its sound renders into no device.</summary>
+    public bool FixedSteps { get; init; }
+    /// <summary>The page file, HtmlUi and the C# simulation hooks. Step runs on the calling thread between Tick and AfterStep.</summary>
+    public JsGameOptions Game { get; init; } = new();
+}
+
+/// <summary>A JS game on a CAMetalLayer that belongs to someone else (an iPhone app): no window, no command line, the page on
+/// JavaScriptCore from one packed file, shaders already translated. The owner calls every method on one thread; the renderer
+/// and the presenter live on a thread of their own, which draws frame N while the page writes frame N+1.</summary>
+public sealed class JsScreenGame : IDisposable
+{
+    private readonly JsScreenGameOptions options;
+    private readonly WebGl2Backend backend;
+    private readonly JsPresentThread present = new();
+    private readonly RenderSceneFrame placeholder = JsGameHost.Placeholder();
+    private readonly JsHtmlUi ui = new() { Note = n => Console.WriteLine("warn: " + n) };
+    private readonly JsGameContext context = new();
+    private readonly Action presentFrame;
+    private ForwardRenderer renderer;
+    private ForwardWindowPresenter presenter;
+    private JsWebGl2Host js;
+    private Audio.WebAudioHost audio;
+    private RenderSceneFrame current, frameScene;
+    private bool frameWait, uiForce = true, disposed;
+    private double scale, lastTick, clock;
+    private int width, height;
+
+    /// <param name="layer">The CAMetalLayer. It must stay until <see cref="Dispose"/>.</param>
+    /// <param name="width">Width in the layer's pixels.</param>
+    /// <param name="height">Height in the layer's pixels.</param>
+    /// <param name="scale">The layer's pixels per CSS pixel (contentsScale).</param>
+    public JsScreenGame(nint layer, int width, int height, double scale, JsScreenGameOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options); ArgumentNullException.ThrowIfNull(options.Folder);
+        this.options = options; this.width = width; this.height = height; this.scale = scale;
+        string root = Path.GetFullPath(options.Folder), html = Path.Combine(root, options.Game.Html);
+        if (!File.Exists(html)) throw new JsGameException("JS_GAME_HTML_MISSING: " + html);
+        JsWebGl2Host.AppRoot = root; JsWebGl2Host.Bundle = Path.Combine(root, "page.bundle.js");
+        backend = new WebGl2Backend(new WebGl2BackendOptions { CanvasWidth = 300, CanvasHeight = 150, DrawsWholeFrame = true, ShaderPackage = Path.Combine(root, "shaders.pkg") });
+        current = placeholder; presentFrame = PresentFrame;
+        try
+        {
+            present.Invoke(() =>
+            {
+                renderer = ForwardRenderer.CreateWindowRenderer(JsGameHost.Shaders(root), Output(width), Output(height), backend, WindowPresentPath.RendererDevice);
+                presenter = renderer.CreateWindowPresenter(layer, RenderPresentMode.Fifo, WindowOutputSize.FollowClient, OutputScale);
+            });
+            Load(root, html);
+        }
+        catch { Dispose(); throw; }
+    }
+
+    private double Ratio => Math.Min(options.PixelRatio, scale);
+    private double OutputScale => Ratio / scale;
+    private int Output(int pixels) => (int)Math.Round(pixels * OutputScale, MidpointRounding.AwayFromZero);
+    private int CssWidth => (int)Math.Round(width / scale, MidpointRounding.AwayFromZero);
+    private int CssHeight => (int)Math.Round(height / scale, MidpointRounding.AwayFromZero);
+    /// <summary>The size the game draws at.</summary>
+    public (int Width, int Height) RenderSize => (Output(width), Output(height));
+    public long Frames => context.Frame;
+    /// <summary>The page's errors so far (console.error and uncaught exceptions).</summary>
+    public int Errors => int.Parse(js.Call("errorCount"), System.Globalization.CultureInfo.InvariantCulture);
+    public int Draws => backend.Draws;
+    /// <summary>The page's animation frame alone (JavaScript with its gl calls), last frame, ms.</summary>
+    public double ScriptMilliseconds { get; private set; }
+    /// <summary>Frames of sound given to the device so far.</summary>
+    public long SoundFrames => audio?.DeviceFrames ?? 0;
+
+    private void Load(string root, string html)
+    {
+        string config = JsonSerializer.Serialize(new JsGameConfig
+        {
+            Html = File.ReadAllText(html), Url = new Uri(html).AbsoluteUri + options.Query, Width = CssWidth, Height = CssHeight, DevicePixelRatio = Ratio,
+            RealTime = !options.FixedSteps, Ui = options.Game.HtmlUi,
+        }, JsGameJson.Default.JsGameConfig);
+        js = new JsWebGl2Host(backend, Submit, null, ringParts: 2) { LoadTimeout = TimeSpan.FromMinutes(5) };
+        audio = new Audio.WebAudioHost(options.FixedSteps);
+        try
+        {
+            js.Run(Path.Combine(root, "js", "engine", "game.js"), g =>
+            {
+                g["__gameConfig"] = config;
+                g["__audio"] = audio.Bind();
+                if (options.Game.HtmlUi) g["__uiMeasure"] = JSValue.CreateFunction("uiMeasure", a => JSValue.CreateStringUtf16(JsHtmlUi.Measure((string)a[0], a[1].GetValueDouble(), a[2].GetValueInt32())));
+                foreach (var x in JsPageExtensions.All) x.Setup(new JsPageExtensionContext(g, root, html, false, options.FixedSteps, 1, new Dictionary<string, string>()));
+                if (options.Game.Setup is { } setup) { context.Enter(g); try { setup(context); } finally { context.Leave(); } }
+            });
+        }
+        catch (InvalidOperationException e) { PrintLogs(); throw new JsGameException("JS_GAME_LOAD_FAILED: " + e.Message); }
+        PrintLogs();
+    }
+
+    /// <summary>One displayed frame. Pointers are in the layer's pixels; seconds since the last frame (0 after a start or a pause).</summary>
+    public void Frame(IReadOnlyList<PointerSample> pointers, double seconds)
+    {
+        foreach (var p in pointers)
+            Guard(() => { var at = p with { Position = p.Position / (float)scale }; if (p.Pointer.Source == InputSource.Touch) js.Touch(at); else js.Pointer(at); });
+        Guard(js.RunMicrotasks);
+        var game = options.Game; double tick = 1.0 / Math.Max(1, game.TicksPerSecond);
+        clock += options.FixedSteps ? 1.0 / 60 : Math.Clamp(seconds, 0, .25);
+        bool ticks = game.Tick != null || game.Step != null;
+        while (ticks && clock - lastTick >= tick - 1e-9) { game.Tick?.Invoke(context); game.Step?.Invoke(context); game.AfterStep?.Invoke(context); context.Tick++; lastTick += tick; }
+        game.BeforeFrame?.Invoke(context, ticks ? Math.Clamp((clock - lastTick) / tick, 0, 1) : 1);
+        long t = System.Diagnostics.Stopwatch.GetTimestamp();
+        var words = js.CallFrame("frame", context.Frame * 1000.0 / 60, (int)context.Frame);
+        ScriptMilliseconds = System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds;
+        UpdateUi(); Submit(words, false); js.RunEventLoop(); context.Frame++;
+        if (options.FixedSteps) audio.Step(1 / 60.0);
+        PrintLogs();
+    }
+
+    /// <summary>The next page frame as RGBA (top row first) at <see cref="RenderSize"/>: the canvas with the visible HTML.</summary>
+    public byte[] Capture()
+    {
+        var words = js.CallFrame("frame", context.Frame * 1000.0 / 60, (int)context.Frame); UpdateUi(); var scene = current;
+        var rgba = present.Invoke(() => { presenter.EndPresent(); backend.Enqueue(words); presenter.Present(scene, captureDiagnostic: true); return presenter.CaptureDiagnosticRgba(); });
+        js.RunEventLoop(); context.Frame++; PrintLogs();
+        return rgba;
+    }
+
+    /// <summary>The layer changed its size or scale. The page keeps running and gets a resize event.</summary>
+    public void Resize(int width, int height, double scale)
+    {
+        if (scale != this.scale) throw new JsGameException("JS_SCREEN_SCALE: the layer's pixels per point cannot change while the game runs");
+        this.width = width; this.height = height;
+        present.Invoke(() => presenter.Resize((uint)width, (uint)height));
+        uiForce = true; Guard(() => js.Resize(CssWidth, CssHeight, Ratio));
+    }
+
+    /// <summary>Before the app loses the screen: the page gets blur, and all GPU work is finished when this returns.</summary>
+    public void Suspend() { Guard(() => { js.Touch(new(0, new(InputSource.Touch, "touch0"), PointerEventKind.CancelAll, default)); js.Focus(false); js.RunEventLoop(); }); PrintLogs(); present.Invoke(presenter.DrainForPause); }
+    /// <summary>The app is back; the page gets focus.</summary>
+    public void Resume() => Guard(() => { js.Focus(true); js.RunEventLoop(); });
+    /// <summary>Stops or restarts the device's sound; the page's audio time waits meanwhile.</summary>
+    public void SoundAllowed(bool allowed) { int status = audio?.Hold(!allowed) ?? 0; if (status != 0) Console.WriteLine("JS_AUDIO_HOLD " + status); }
+    /// <summary>The system's sound service restarted: open the device again for the same sound.</summary>
+    public void SoundLost() => audio?.Reopen();
+
+    private void Submit(WebGl2CommandFrame frame, bool wait)
+    {
+        present.Wait(); // the previous frame: its ring part is free after this
+        backend.Enqueue(frame); frameScene = current; frameWait = wait;
+        present.Begin(presentFrame);
+        if (wait) present.Wait();
+    }
+    private void PresentFrame() { presenter.BeginPresent(frameScene); if (frameWait) presenter.EndPresent(); }
+
+    private void UpdateUi()
+    {
+        if (!options.Game.HtmlUi) return;
+        string json = js.Call("uiTake", uiForce); uiForce = false;
+        if (json != null) { var (w, h) = RenderSize; current = placeholder.WithOverlay(ui.Build(json, w, h, Ratio)); }
+    }
+    private void PrintLogs()
+    {
+        string json; try { json = js.Call("takeLogs"); } catch (JSException) { return; } // the page failed before it had one
+        if (json is null or "[]") return;
+        using var log = JsonDocument.Parse(json);
+        foreach (var e in log.RootElement.EnumerateArray())
+            Console.WriteLine((e.GetProperty("level").GetString() is var level && level is "log" or "info" ? "" : level + ": ") + e.GetProperty("text").GetString());
+    }
+    private static void Guard(Action a) { try { a(); } catch (JSException e) { Console.WriteLine("JS_GAME_EVENT_FAILED: " + e.Message); } }
+
+    public void Dispose()
+    {
+        if (disposed) return; disposed = true;
+        try { present.Invoke(() => presenter?.EndPresent()); } catch (Exception e) { Console.WriteLine("JS_SCREEN_LAST_FRAME: " + e.Message); }
+        present.Invoke(() => { presenter?.Dispose(); renderer?.Dispose(); });
+        js?.Dispose(); audio?.Dispose(); backend.DisposeCompiler(); present.Dispose();
+    }
+}

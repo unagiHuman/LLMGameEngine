@@ -1,0 +1,46 @@
+#!/bin/bash
+# Mac side of a three.js game for iPhone: one script of the page and its modules, its translated shaders, its files and the notices.
+#   eng/ios/build-js-game-package.sh <new output folder> [--game <folder with index.html>] [--asset <file> ...] [--notice "<title>=<license file>" ...]
+#                                    [--three <three.js folder>] [--frames <n>] [--query "?a=1" ...]
+# Shaders are collected by running the page: once for --frames (600, ten seconds of play), and once more for each --query. A material that
+# appears only later must be reached this way; otherwise the app stops drawing it and names it (WEBGL2_SHADER_NOT_PACKAGED).
+# Without --game: the sample src/Samples.ThreeJs.Ios/game.
+set -euo pipefail
+root="$(cd "$(dirname "$0")/../.." && pwd)"; out="${1:?usage: $0 <new output folder> [--game <folder>] ...}"; shift
+game=""; three="$root/third_party/three/r174"; frames=600; assets=(); notices=(); queries=("")
+while [ $# -gt 0 ]; do
+  [ $# -ge 2 ] || { echo "$1 needs a value" >&2; exit 2; }
+  case "$1" in
+    --game) game="$(cd "$2" && pwd)" ;; --asset) assets+=("$2") ;; --notice) notices+=("$2") ;; --three) three="$(cd "$2" && pwd)" ;;
+    --frames) frames="$2" ;; --query) queries+=("$2") ;; *) echo "unknown option: $1" >&2; exit 2 ;;
+  esac; shift 2
+done
+if [ -z "$game" ]; then
+  game="$root/src/Samples.ThreeJs.Ios/game"; fox="$root/assets/models/fox"; assets+=("$fox/Fox.glb")
+  notices+=("Fox model by PixelMannen (CC0), rigging and animation by tomkranis, glTF conversion by @AsoboStudio and @scurest - CC BY 4.0=$fox/CC-BY-4.0.txt")
+fi
+[ -f "$game/index.html" ] || { echo "JS_GAME_HTML_MISSING: $game/index.html" >&2; exit 2; }
+[ ! -e "$out" ] || { echo "OUTPUT_EXISTS: $out" >&2; exit 2; }
+command -v node >/dev/null || { echo "NODE_MISSING: Node 24 or newer packs the modules" >&2; exit 3; }
+mkdir -p "$out/shaders"; out="$(cd "$out" && pwd)"; cd "$root"
+export DOTNET_ROOT="$root/.tools/dotnet" DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
+eng/ios/compile-shaders.sh "$out/shaders" & shaders=$!
+"$DOTNET_ROOT/dotnet" build eng/ios/js-game-tool/JsGameTool.csproj -c Release -o "$out/run" -v q -nologo -nr:false
+wait $shaders; rm "$out"/shaders/{hdr.frag,effects.comp}.spv*
+"$out/run/JsGameTool" cook-material "$root" "$out/shaders/material-default"
+# The page as a Mac game runs it.
+mkdir -p "$out/run/node_modules"; cp -R "$three" "$out/run/node_modules/three"; cp -R "$game" "$out/run/src"; cp -R "$out/shaders" "$out/run/shaders"
+for asset in "${assets[@]+"${assets[@]}"}"; do cp "$asset" "$out/run/src/"; done
+packed="$out/game"; mkdir -p "$packed/js/engine/jsc"
+node --experimental-import-meta-resolve src/Engine.Js/bundle/bundle.mjs --root "$out/run" --html src/index.html --out "$packed/page.bundle.js"
+for query in "${queries[@]}"; do
+  "$out/run/JsGameTool" --capture "$out/shaders-run.png" --frames "$frames" ${query:+--query "$query"} --js-bundle "$packed/page.bundle.js" --shader-package-out "$packed/shaders.pkg" >"$out/shaders-run.log" 2>&1 \
+    || { tail -20 "$out/shaders-run.log" >&2; exit 4; }
+  grep JS_GAME_SHADER_PACKAGE "$out/shaders-run.log"
+done
+cp -R "$out/shaders" "$packed/shaders"; cp "$out/run/js/engine/jsc/web.js" "$packed/js/engine/jsc/"
+# The page's files without its scripts, which are in page.bundle.js.
+(cd "$out/run" && find src -type f ! -name '*.js' ! -name '*.mjs' ! -name '*.ts' ! -name '*.map' ! -name '.*' | cpio -pdm --quiet "$packed")
+eng/ios/write-notices.sh "$out/THIRD-PARTY-NOTICES.txt" "three.js (the game's version) - MIT=$three/LICENSE" "node-api-dotnet 0.9.47 - MIT=$root/eng/ios/licenses/node-api-dotnet-LICENSE.txt" "${notices[@]+"${notices[@]}"}"
+"$out/run/JsGameTool" screen "$packed" "$out/check" | tee "$out/check.log" | grep -E 'ok  |FAIL|WEBGL2_|JS_|TOUCH|script|error' ; grep -q 'JS_SCREEN PASS' "$out/check.log"
+echo "JS_GAME_PACKAGE $(du -sh "$packed" | cut -f1) $packed"

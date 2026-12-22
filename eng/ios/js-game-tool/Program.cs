@@ -1,0 +1,84 @@
+using System.Globalization;
+using System.Numerics;
+using System.Runtime.InteropServices;
+using Engine.Gameplay;
+using Engine.Js.Game;
+using Engine.Rendering;
+using Engine.Rendering.Vulkan;
+using Samples.Scene;
+using PointerSample = Engine.Gameplay.PointerSample;
+
+// cook-material <repository> <new folder>       the fixed renderer's default material
+// screen <packed game> <new output folder> [WxH] [frames]   the packed game on a layer without a window: images, touches, pause
+// anything else: the page in a window or --capture, as every JS game (JsGame)
+switch (args.FirstOrDefault())
+{
+    case "cook-material": ShaderDevelopmentCooker.CookMaterialToDirectory(MaterialShaderAuthoring.Fragment(), MaterialShaderAuthoring.Vertex(), Path.GetFullPath(args[1]), Path.GetFullPath(args[2])); return 0;
+    case "screen": return Screen.Run(args[1], args[2], args.ElementAtOrDefault(3) ?? "1280x720", int.Parse(args.ElementAtOrDefault(4) ?? "120", CultureInfo.InvariantCulture));
+    default: return JsGame.Run(args, new JsGameOptions());
+}
+
+internal static partial class Screen
+{
+    private const string ObjC = "/usr/lib/libobjc.A.dylib";
+    private readonly record struct Rect(double X, double Y, double Width, double Height);
+    [LibraryImport(ObjC, StringMarshalling = StringMarshalling.Utf8)] private static partial nint objc_getClass(string name);
+    [LibraryImport(ObjC, StringMarshalling = StringMarshalling.Utf8)] private static partial nint sel_registerName(string name);
+    [LibraryImport(ObjC, EntryPoint = "objc_msgSend")] private static partial nint Send(nint target, nint selector);
+    [LibraryImport(ObjC, EntryPoint = "objc_msgSend")] private static partial void Send(nint target, nint selector, Rect value);
+    [LibraryImport(ObjC, EntryPoint = "objc_msgSend")] private static partial void Send(nint target, nint selector, double value);
+
+    private static nint Layer(int width, int height, double scale, nint layer = 0)
+    {
+        if (layer == 0) { NativeLibrary.Load("/System/Library/Frameworks/QuartzCore.framework/QuartzCore"); layer = Send(Send(objc_getClass("CAMetalLayer"), sel_registerName("alloc")), sel_registerName("init")); }
+        Send(layer, sel_registerName("setContentsScale:"), scale); Send(layer, sel_registerName("setBounds:"), new Rect(0, 0, width / scale, height / scale));
+        return layer;
+    }
+
+    internal static int Run(string folder, string output, string size, int frames)
+    {
+        output = Path.GetFullPath(output); Directory.CreateDirectory(output);
+        int[] wh = [.. size.Split('x').Select(int.Parse)]; var (width, height) = (wh[0], wh[1]); int bad = 0;
+        void Check(string what, bool ok) { Console.WriteLine($"{(ok ? "ok  " : "FAIL")} {what}"); if (!ok) bad++; }
+        long order = 0; List<PointerSample> none = [];
+        PointerSample Finger(int id, PointerEventKind kind, float x, float y, float scale) => new(++order, new(InputSource.Touch, "touch" + id, id), kind, new(x * scale, y * scale), PointerButton.Primary, width, height);
+
+        // 1. The same frames as --capture, one pixel per CSS pixel.
+        nint layer = Layer(width, height, 1);
+        using (var game = new JsScreenGame(layer, width, height, 1, new() { Folder = folder, PixelRatio = 1, FixedSteps = true }))
+        {
+            for (int i = 0; i < frames; i++) game.Frame(none, 1 / 60.0);
+            Png.Write(Path.Combine(output, "frame.png"), game.Capture(), game.RenderSize.Width, game.RenderSize.Height);
+            Check($"no page errors ({game.Errors}), {game.Draws} draws", game.Errors == 0 && game.Draws > 0);
+        }
+        // 2. An iPhone's screen: three pixels per point, drawn at two; fingers, pause, a new size, real sound.
+        (width, height) = (2868, 1320); layer = Layer(width, height, 3);
+        using (var game = new JsScreenGame(layer, width, height, 3, new() { Folder = folder }))
+        {
+            Check($"draws {game.RenderSize}", game.RenderSize == (1912, 880));
+            var script = new List<double>(); byte[] before = null;
+            void Play(int count, Func<int, List<PointerSample>> fingers = null)
+            { for (int i = 0; i < count; i++) { game.Frame(fingers?.Invoke(i) ?? none, 1 / 60.0); script.Add(game.ScriptMilliseconds); } }
+            byte[] Shot(string name) { var rgba = game.Capture(); Png.Write(Path.Combine(output, name + ".png"), rgba, game.RenderSize.Width, game.RenderSize.Height); return rgba; }
+            Play(60); before = Shot("phone-start");
+            // Points: the stick's middle is at (135, 347); the second finger drags the view, the third taps the jump button.
+            Play(60, i => i == 0 ? [Finger(0, PointerEventKind.Down, 135, 347, 3), Finger(1, PointerEventKind.Down, 500, 200, 3)] : [Finger(0, PointerEventKind.Move, 135, 347 - Math.Min(i * 4, 45), 3), Finger(1, PointerEventKind.Move, 500 + i, 200, 3)]);
+            Play(2, i => [Finger(2, i == 0 ? PointerEventKind.Down : PointerEventKind.Up, 828, 352, 3)]); Play(12);
+            var moved = Shot("phone-touch"); Console.WriteLine(moved.AsSpan().SequenceEqual(before) ? "note the picture is the same after the fingers" : "ok   the picture changed with the fingers");
+            Play(1, _ => [Finger(0, PointerEventKind.Up, 135, 300, 3), Finger(1, PointerEventKind.Up, 560, 200, 3)]);
+            bool hasSound = game.SoundFrames > 0; long sound = game.SoundFrames; Thread.Sleep(300);
+            if (hasSound) Check($"sound runs ({game.SoundFrames - sound} frames in 0.3 s)", game.SoundFrames > sound); else Console.WriteLine("ok   the page plays no sound: not checked");
+            Play(2, i => [Finger(0, i == 0 ? PointerEventKind.Down : PointerEventKind.Up, 500, 200, 3)]); // a tap
+            Play(1, _ => [Finger(0, PointerEventKind.Down, 500, 200, 3)]); // still down when the app loses the screen: cancelled
+            game.SoundAllowed(false); game.Suspend(); Thread.Sleep(200); sound = game.SoundFrames; Thread.Sleep(300);
+            if (hasSound) Check($"a pause stops the sound ({game.SoundFrames - sound})", game.SoundFrames == sound);
+            game.Resume(); game.SoundAllowed(true); Thread.Sleep(300); if (hasSound) Check($"the sound comes back ({game.SoundFrames - sound})", game.SoundFrames > sound);
+            game.SoundLost(); Thread.Sleep(300); if (hasSound) Check($"a new sound device ({game.SoundFrames})", game.SoundFrames > 0);
+            (width, height) = (2400, 1200); Layer(width, height, 3, layer); game.Resize(width, height, 3); Play(30); Shot("phone-resized");
+            Check($"a new size draws {game.RenderSize}", game.RenderSize == (1600, 800));
+            script.Sort(); Console.WriteLine($"script {script[script.Count / 2]:F2} ms median, {script[(int)(script.Count * .95)]:F2} ms 95 %");
+            Check($"no page errors ({game.Errors})", game.Errors == 0);
+        }
+        Console.WriteLine(bad == 0 ? "JS_SCREEN PASS" : $"JS_SCREEN FAIL {bad}"); return bad == 0 ? 0 : 1;
+    }
+}

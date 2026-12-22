@@ -137,6 +137,9 @@ export class Element extends Target {
   hasAttribute(n) { return this._attrs.has(n); }
   removeAttribute(n) { this._attrs.delete(n); }
   toggleAttribute(n, force) { const want = force === undefined ? !this.hasAttribute(n) : !!force; want ? this.setAttribute(n, '') : this.removeAttribute(n); return want; }
+  setPointerCapture(id) { this.ownerDocument._capture.set(id, this); }
+  releasePointerCapture(id) { if (this.ownerDocument._capture.get(id) === this) this.ownerDocument._capture.delete(id); }
+  hasPointerCapture(id) { return this.ownerDocument._capture.get(id) === this; }
   get hidden() { return this.hasAttribute('hidden'); } set hidden(v) { v ? this.setAttribute('hidden', '') : this.removeAttribute('hidden'); }
   get children() { return this.childNodes.filter(n => n instanceof Element); }
   get firstChild() { return this.childNodes[0] || null; }
@@ -250,9 +253,6 @@ export class Canvas extends Element {
   }
   // Un-premultiplied RGBA, top row first: what texImage2D receives from a 2D canvas.
   __pixels() { if (this._kind !== '2d') throw Error('texImage2D from a canvas without a 2D context is not in the Engine.Js browser surface'); return this._ctx.pixels(); }
-  setPointerCapture(id) { this.ownerDocument._capture.set(id, this); }
-  releasePointerCapture(id) { if (this.ownerDocument._capture.get(id) === this) this.ownerDocument._capture.delete(id); }
-  hasPointerCapture(id) { return this.ownerDocument._capture.get(id) === this; }
 }
 // <img>: src is read and decoded off the current call (the engine's WIC decoder, js/../JsWebGl2Host decodeImage), then
 // 'load' (or 'error') fires as in a browser. As a texImage2D source it gives RGBA8, not premultiplied, top row first, like
@@ -467,6 +467,9 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
   // secondary button's auxclick, dblclick after the second click. preventDefault on pointerdown suppresses the mouse
   // events (not click) until the pointer is up. A second button pressed while one is down is a pointermove (chorded);
   // a button that had another pressed after it gives mouseup detail 0 and no click.
+  // A finger (pointerType 'touch') has no mouse events of its own; a tap of the first finger gives mousemove, mousedown, mouseup
+  // and click after its pointerup, as browsers do.
+  let tap = null;
   let clicks = 0, lastDown = null, downTarget = null, suppress = false, focused = true;
   // J23: pointer lock through globalThis.__pointerLockHost(kind) ('lock', 'unadjusted', 'unlock'; Engine.Js.Game), whose
   // answer comes back as pointerLock(locked, error). As in Chrome: a request needs transient user activation (a keydown
@@ -588,6 +591,21 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
       if (props.button === 2) document._dispatch(document.makeEvent('contextmenu', {...modProps(), ...props, detail: 0}), target);
       interrupted.delete(props.button);
       if (!((props.buttons ?? 0))) { downTarget = null; suppress = false; interrupted.clear(); }
+    }
+    if (targetName === 'canvas' && props.pointerType === 'touch') {
+      if (type === 'pointerdown') tap = props.isPrimary ? {id: props.pointerId, x: props.clientX, y: props.clientY, t: performance.now(), target, quiet: ev.defaultPrevented} : null;
+      else if (tap && tap.id === props.pointerId) {
+        if (type === 'pointercancel' || Math.hypot(props.clientX - tap.x, props.clientY - tap.y) > 15) tap = null;
+        else if (type === 'pointerup') {
+          const {target: at, quiet, t} = tap; tap = null;
+          if (performance.now() - t < 700 && at === target) {
+            const mouse = {...modProps(), ...props, pointerId: undefined, pointerType: undefined, isPrimary: undefined, button: 0};
+            if (!quiet) for (const [name, buttons] of [['mousemove', 0], ['mousedown', 1], ['mouseup', 0]]) document._dispatch(document.makeEvent(name, {...mouse, buttons, detail: buttons || name === 'mouseup' ? 1 : 0}), target);
+            // The visible UI (ui.js) clicks its own elements.
+            if (!ui || target.localName === 'canvas' || target === document.body) document._dispatch(document.makeEvent('click', {...modProps(), ...props, buttons: 0, detail: 1}), target);
+          }
+        }
+      }
     }
     // After pointerup the capture is released (implicit release), as browsers do.
     if (type === 'pointerup' || type === 'pointercancel') document._capture.delete(props.pointerId ?? 1);

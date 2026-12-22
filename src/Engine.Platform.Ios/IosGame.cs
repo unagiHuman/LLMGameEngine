@@ -34,6 +34,8 @@ public abstract class IosGame
     public virtual void Suspend() { }
     /// <summary>The app is active again; frames follow.</summary>
     public virtual void Resume() { }
+    /// <summary>For sound the game plays without <see cref="Audio"/>: false when the app must be silent (paused, a call), true when it may play.</summary>
+    public virtual void SoundAllowed(bool allowed) { }
     /// <summary>The system restarted its sound service and the old output is dead. Dispose it and create a new one.</summary>
     public virtual void AudioLost() { }
     /// <summary>iOS is short of memory and may end the app: drop what can be loaded again.</summary>

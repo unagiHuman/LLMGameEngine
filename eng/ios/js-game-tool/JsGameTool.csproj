@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Mac side of a three.js iPhone game (eng/ios/build-js-game-package.sh): runs the page to collect its shaders, and runs the
+       packed game as the phone does, without a window. PublishAot=true checks the phone's kind of program on the Mac. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType><RuntimeIdentifier>osx-arm64</RuntimeIdentifier><Nullable>disable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks><GenerateDocumentationFile>false</GenerateDocumentationFile><JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+    <!-- Silk.NET's package lookup, as in Samples.ThreeJs. -->
+    <WarningsNotAsErrors Condition="'$(PublishAot)' == 'true'">$(WarningsNotAsErrors);IL3000;IL3002</WarningsNotAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../src/Engine.Js.Game/Engine.Js.Game.csproj" />
+    <Compile Include="../../../assets/templates/scene-window/Png.cs.template" Link="Png.cs" />
+  </ItemGroup>
+</Project>
