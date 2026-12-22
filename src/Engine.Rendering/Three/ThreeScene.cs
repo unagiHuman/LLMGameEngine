@@ -13,6 +13,7 @@ public static partial class THREE
 #if SHADER_DEVELOPMENT_WORKER
         internal DevelopmentGui? Gui;
 #endif
+        internal HtmlPage? Html;
         private readonly EventListeners<KeyboardEvent> keyboard = new();
         private readonly List<Action> resizeListeners = [];
         private readonly List<Action> blurListeners = [];
@@ -60,11 +61,12 @@ public static partial class THREE
 
         private readonly Dictionary<(string Type, Action Callback), Action<PointerEvent>> pointerCallbacks = [];
 
-        /// <summary>Pointer events bubble from the canvas to the window in a browser: these are the events of document.body.</summary>
-        public void addEventListener(string type, Action<PointerEvent> callback) => document.body.addEventListener(type, callback);
-        public void removeEventListener(string type, Action<PointerEvent> callback) => document.body.removeEventListener(type, callback);
-        public void addEventListener(string type, Action<WheelEvent> callback) => document.body.addEventListener(type, callback);
-        public void removeEventListener(string type, Action<WheelEvent> callback) => document.body.removeEventListener(type, callback);
+        /// <summary>Pointer events bubble from the canvas to the window in a browser: they come after
+        /// the listeners of the canvas or of the HTML element under the pointer, unless one of those called stopPropagation.</summary>
+        public void addEventListener(string type, Action<PointerEvent> callback) => document.body.WindowPointer.Add(DomElement.PointerType(type), callback);
+        public void removeEventListener(string type, Action<PointerEvent> callback) => document.body.WindowPointer.Remove(DomElement.PointerType(type), callback);
+        public void addEventListener(string type, Action<WheelEvent> callback) => document.body.WindowWheel.Add(DomElement.WheelType(type), callback);
+        public void removeEventListener(string type, Action<WheelEvent> callback) => document.body.WindowWheel.Remove(DomElement.WheelType(type), callback);
 
         private List<Action> Listeners(string type) => type switch
         {
