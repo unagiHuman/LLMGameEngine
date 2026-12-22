@@ -517,7 +517,7 @@ public sealed partial class ShaderDevelopmentReload : IDisposable
                             "The Forward adapter limits changed between post and material Cook. Restart the session and re-Cook.");
                     using var declarationBudget = Engine.Three.THREE.UseDataBudget(threeDataBudget,
                         cacheBudget?.ThreeLimits is { } limits ? new(limits.MaxImageDimension2D, limits.MaxImageDimension3D,
-                            limits.MaxImageArrayLayers, limits.MaxUniformBufferRange, limits.MaxVertexInputAttributes) : null);
+                            limits.MaxImageArrayLayers, limits.MaxUniformBufferRange, limits.MaxVertexInputAttributes, limits.MaxVaryingVectors) : null);
 #if SHADER_DEVELOPMENT_WORKER
                     if (source.Swap is { } swap)
                     {

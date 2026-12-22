@@ -137,7 +137,7 @@ public static partial class THREE
     [ThreadStatic] internal static Engine.Rendering.RenderBudgetPolicy? CurrentDataBudget;
     // Only the Cook thread has physical limits during declaration. Playback checks the
     // packed buffers and actual images on the device that owns them.
-    internal sealed record CookLimits(uint Texture, uint Volume, uint Layers, uint UniformBytes, uint Attributes);
+    internal sealed record CookLimits(uint Texture, uint Volume, uint Layers, uint UniformBytes, uint Attributes, uint Varyings);
     [ThreadStatic] internal static CookLimits? CurrentLimits;
     internal static long InputLimit => CurrentDataBudget?.InputBytes ?? Engine.Rendering.RenderBudgetPolicy.DefaultInputBytes;
     internal const string DataBudgetHint =

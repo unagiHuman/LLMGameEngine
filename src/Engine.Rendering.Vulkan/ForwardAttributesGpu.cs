@@ -34,6 +34,19 @@ public sealed unsafe partial class ForwardRenderer
     private static bool SameVertexStreams(ForwardMesh mesh, MeshTarget target)
         => target.VertexStreams is { } older ? older.SameVertexStreams(mesh) : !mesh.HasVertexStreams;
 
+    // A program cooked on another device can use more interface locations than this one has.
+    private void CheckVaryingLimits()
+    {
+        if (_materialProgramLibrary is null) return;
+        foreach (var package in _materialProgramLibrary.Packages)
+        {
+            int needed = ShaderGlslVaryings.FirstLocation + package.Fragment.GlslVaryings.Length + 1;
+            if (package.Fragment.GlslVaryings.Length > ShaderGlslVaryings.MaximumCount && needed > _deviceLimits.MaxVaryingVectors)
+                throw new RenderContractException("MATERIAL_GLSL_VARYING_CAPACITY",
+                    $"Program '{package.Fragment.EntryPoint}' needs {needed} interface locations; this device has {_deviceLimits.MaxVaryingVectors}.");
+        }
+    }
+
     private bool StandardVertexColors(ForwardMaterial material)
         => material.VertexColors && HasStandardEnvironmentSurface(material);
 

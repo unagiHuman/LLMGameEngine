@@ -53,7 +53,8 @@ public static partial class THREE
             commands[^1] = commands[^1] with
             {
                 QuadSamplers = values,
-                QuadValues = !frozen || iterations.Count != 0 ? material.ReadValues(pass: true).ToArray() : null
+                // Frames with a resolved target order (returnSteps) have no QuadCall slots; keep each call's values here.
+                QuadValues = !frozen || iterations.Count != 0 || returnSteps is not null && perCallQuads.Contains(material) ? material.ReadValues(pass: true).ToArray() : null
             };
         }
 

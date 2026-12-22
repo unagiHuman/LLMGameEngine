@@ -57,7 +57,7 @@ public sealed partial class ShaderGlslCompiler
         private ShaderValue Read(ShaderGlslVarying varying,ShaderGlslVarying? output)
         {
             if(output?.NodeId is null)throw ShaderGlslVaryings.Mismatch(varying,output,varying.Source);
-            ShaderGlslVaryings.CheckCapacity(reads.Count+1,varying.Source);
+            ShaderGlslVaryings.CheckCapacity(reads.Count+1,varying.Source,compiler.graph.Capacity);
             var graph=compiler.graph;
             string name="glslVarying"+reads.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
             while(graph.HasShaderSymbol(name)||vertexParameterNames.Contains(name))name+="_";

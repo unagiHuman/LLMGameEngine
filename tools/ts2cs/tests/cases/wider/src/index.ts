@@ -31,7 +31,7 @@ console.log(report());
 renderer.setAnimationLoop((time: number) => {
   const u = pass.material.uniforms;
   u.uTime.value = time;
-  u.uDir.value.set(1, 0).multiplyScalar(2);
+  u.uDir.value.set(1 / target.width, 1 / -target.height).multiplyScalar((triangle.index ? 1 : 3) / 2);
   u.uMap.value = target.texture;
   frustum.setFromProjectionMatrix(camera.projectionMatrix);
   meshes[0].visible = frustum.intersectsObject(meshes[0]);

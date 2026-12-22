@@ -308,7 +308,7 @@ public static partial class THREE
         private static Material MarkScreenPlane(BufferGeometry? geometry, Material material)
         {
             if (resourceRegistration is not null && geometry is not null && material is ShaderMaterial { CustomVertexShader: true } shader &&
-                shader.FullscreenVarying is not null && WebGLRenderer.CoversScreen(geometry))
+                WebGLRenderer.CoversScreen(geometry, shader))
                 shader.UsedAsQuad = true;
             return material;
         }

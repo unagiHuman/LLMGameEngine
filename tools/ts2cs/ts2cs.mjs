@@ -482,9 +482,13 @@ function isCsInt(n) {
   if (ts.isBinaryExpression(n) && [ts.SyntaxKind.PlusToken, ts.SyntaxKind.MinusToken, ts.SyntaxKind.AsteriskToken].includes(n.operatorToken.kind)) return isCsInt(n.left) && isCsInt(n.right);
   return false;
 }
-/** Also an element of an integer typed array: C# reads an int, so a / 2 must still divide doubles. */
+/** Also an element of an integer typed array or an int member of Engine.Three (renderTarget.width): C# reads an int, so 1 / a must still divide doubles. */
 function isCsIntValue(n) {
   n = skipParens(n);
+  const member = ts.isCallExpression(n) ? n.expression : n;
+  if (ts.isPropertyAccessExpression(member) && engineApi.intMembers.includes(member.name.text) && isThreeFile(declFile(checker.getSymbolAtLocation(member.name)))) return true;
+  if (ts.isPrefixUnaryExpression(n) && n.operator === ts.SyntaxKind.MinusToken) return isCsIntValue(n.operand);
+  if (ts.isConditionalExpression(n)) return isCsIntValue(n.whenTrue) && isCsIntValue(n.whenFalse);
   if (ts.isElementAccessExpression(n)) return ['byte', 'ushort', 'uint', 'int', 'short', 'sbyte'].includes(typedKind(typeOf(n.expression))) || typeOf(n.expression).aliasSymbol?.getName() === 'TypedArray';
   if (ts.isBinaryExpression(n) && [ts.SyntaxKind.PlusToken, ts.SyntaxKind.MinusToken, ts.SyntaxKind.AsteriskToken].includes(n.operatorToken.kind)) return isCsIntValue(n.left) && isCsIntValue(n.right);
   return isCsInt(n);
