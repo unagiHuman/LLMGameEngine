@@ -26,6 +26,7 @@ internal sealed class ThreeAssetCook : IDisposable
     {
         root = Path.GetDirectoryName(Path.GetDirectoryName(sceneFile)!)!;
         previous = THREE.AddonAssetCooker;
+        Engine.Assets.WebAudio.WebAudioPlayback.ConnectDecoder();
         THREE.AddonAssetCooker = Decode;
     }
 
@@ -37,7 +38,12 @@ internal sealed class ThreeAssetCook : IDisposable
         {
             var bytes = Read(relative);
             object value;
-            if (hdr)
+            if (THREE.AudioLoader.Extensions.Contains(Path.GetExtension(relative), StringComparer.OrdinalIgnoreCase))
+            {
+                outputBytes += bytes.Length;
+                value = new ThreeSoundFile(bytes);
+            }
+            else if (hdr)
             {
                 var image = EnvironmentImageCooker.ReadRadiance(bytes, budget ?? new RenderBudgetPolicy(inputBytes: 16L << 20));
                 var light = EnvironmentLighting.Cook(image, new EnvironmentCookOptions(SpecularSize: 64, DiffuseSize: 16, Samples: 64)).Lighting;
@@ -75,7 +81,7 @@ internal sealed class ThreeAssetCook : IDisposable
                 RenderContractException contract => contract.Code,
                 _ => "THREE_ASSET_READ"
             };
-            throw new RenderContractException(code, $"{(hdr ? "HDRLoader" : "GLTFLoader")} '{relative}': {error.Message}");
+            throw new RenderContractException(code, $"{(hdr ? "HDRLoader" : THREE.AudioLoader.Extensions.Contains(Path.GetExtension(relative), StringComparer.OrdinalIgnoreCase) ? "AudioLoader" : "GLTFLoader")} '{relative}': {error.Message}");
         }
     }
 

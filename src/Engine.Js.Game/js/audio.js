@@ -1,6 +1,6 @@
 // Engine.Js.Game (J22): Web Audio on the engine. The names and behaviour are the browser's (AudioContext,
 // OfflineAudioContext, GainNode, AudioBufferSourceNode, OscillatorNode, PannerNode, AnalyserNode, BiquadFilterNode,
-// AudioBuffer, AudioParam, AudioListener); the graph renders in C# (Audio/WebAudioGraph.cs) on an audio thread into
+// AudioBuffer, AudioParam, AudioListener); the graph renders in C# (Engine.Rendering/AudioGraph/WebAudioGraph.cs) on an audio thread into
 // WASAPI, 128 frames at a time, apart from the page's frames. This file only keeps the page's view of the nodes and
 // posts what the page does (__audio.post). Other nodes and methods stop with JS_AUDIO_UNSUPPORTED_<name>.
 // Differences from a browser: spec/js-backend-browser-surface-v1.md (Web Audio).

@@ -112,4 +112,22 @@ Mac と iPhone では未確認。
   - 入力欄・選択・画像・表は描かない（変換で止まる）。文字は 1 種類の font。
   - グラデーションの背景は角丸の外側まで四角く塗られる（js-three も同じ。前からの制限）。
   - iPhone のタッチでボタンが押せるかは未確認。今の host は mouse の pointer だけを渡すので、押せない見込み。
-  - 次は音声（項目 3）。
+
+## 音（2026-12-23）
+
+Web Audio と three.js の音を C# のゲームでも鳴らす。`Engine.Three` に `THREE.WebAudio.*`（ブラウザの class）と `THREE.AudioListener`・`Audio`・`PositionalAudio`・`AudioAnalyser`・`AudioLoader` を足し、変換器はそのまま写す。鳴らす計算は js-three と同じコードで、`Engine.Rendering/AudioGraph`（計算）と `Engine.Assets/WebAudio`（再生装置・ファイルの復号）へ移して共有した。
+
+- 時刻：窓では再生装置の速さで進む。撮影と入力の再生では音を出さず、ゲームの時刻で進める（毎回同じ音になる）。`ENGINE_THREE_AUDIO_PCM=<file.wav>` で鳴らした内容を書き出す。
+- 公開：engine `5d28dd27`、SDK `20261222-222429-5d28dd2`。
+- 確認（CoreCLR の製品、Windows、1/60 秒刻みで 2 秒）：
+  - `j22-fish` の環境音：C# 版と JS 版の差は最大 0.0002、平均 0.000009。
+  - 試験用ゲーム（全種類の音源、ファイル、停止と再開、終了の event）：最大 0.062、平均 0.0003。JS 版を 2 回動かした差（最大 0.061、平均 0.0003。three.js が実時計を使うため）と同じ大きさ。C# 版は 2 回とも完全に同じ。
+  - NativeAOT の製品の音は CoreCLR の製品と完全に同じ。
+  - どちらも再生装置で 2 秒鳴らして終了 0。開発中の保存 2 回で場面が差し替わり、古い場面の音は止まる。
+  - 前の SDK と比べて、JS のゲームの音の差は最大 0.000009、音の無い `game-three` の絵は全画素が同じ。
+- 停止の数（前 → 後）：fish-school-simulator 90 → 75、fish-school-win 96 → 81、j22-fish 22 → 0、ts-fish-2 0 → 0。
+- 残り：
+  - delay・convolver・compressor などの node は js-three にも無い。変換で止まる。
+  - fish-school の 2 つの残りは音ではなく、`Object.values`・`unknown`・generator・`subarray` など書き方の側。
+  - Mac と iPhone では未確認（再生のコードは js-three と同じ物）。
+  - 1/60 秒の時刻が 128 サンプルの境目にちょうど当たると、丸めで JS 版と 1 単位（2.7 ms）ずれることがある。

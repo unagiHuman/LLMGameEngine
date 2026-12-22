@@ -90,7 +90,7 @@ node tools/ts2cs/tests/html.mjs   # HTML の配置を js-three の ui.js と比�
 - `measureText(s)` の `TextMetrics`。
 - `renderer.domElement` を入れた変数・class の property・引数（`HTMLElement` か `HTMLCanvasElement` と書いた物）は `THREE.DomElement` になる。同じ引数に別の要素も渡すと止める。
 - 省いて報告するもの：`document.body.appendChild(renderer.domElement)`（host が窓を持つ）、`preventDefault()` だけの `contextmenu` の listener、listener の `{ passive }`、`e.preventDefault()`、pointer と wheel 以外の `stopPropagation()`。
-- 無いもの（`TS2CS_DOM_API`）：`setPointerCapture` と `lostpointercapture`、`performance.now`、`requestAnimationFrame`、`setTimeout`、`onX =` の event property。代わりは `setAnimationLoop` の time、`addEventListener`。
+- 無いもの（`TS2CS_DOM_API`）：`setPointerCapture` と `lostpointercapture`、`performance.now`、`requestAnimationFrame`、`setTimeout`、`onX =` の event property（音の `onended`・`onstatechange` は通す）。代わりは `setAnimationLoop` の time、`addEventListener`。
 
 ### HTML
 
@@ -102,6 +102,17 @@ node tools/ts2cs/tests/html.mjs   # HTML の配置を js-three の ui.js と比�
 - 効かない CSS（`transition`、`box-shadow`、`letter-spacing` など）は変換の時に `note:` と `htmlNotes` に出し、残りは描く。実行時にも `THREE_HTML_STYLE` を 1 回ずつ出す。
 - 止めるもの（`TS2CS_HTML_UI`）：`input`・`select`・`textarea`・`img`・`a`・表などの要素、`<link rel="stylesheet">`、`onclick=` などの属性、無い property と、`style` の無い性質。
 - `"html": "omit"` は前と同じで、`index.html` の要素を捨てて報告に載せる。
+
+### 音
+
+Web Audio と three.js の音は同じ名前で写る。鳴らす計算は js-three と同じ物（`Engine.Rendering/AudioGraph`）。
+
+- three.js：`THREE.AudioListener`、`Audio`、`PositionalAudio`、`AudioAnalyser`、`AudioContext.getContext()`、`AudioLoader.load`（`assets/` の `.wav`・`.mp3`・`.m4a`・`.aac`。ファイルは製品に入る）。
+- `AudioContext`（`new AudioContext()`、`{ sampleRate, latencyHint }`）、`GainNode`、`AudioBufferSourceNode`、`OscillatorNode`、`PannerNode`、`AnalyserNode`、`BiquadFilterNode`、`AudioBuffer`、`AudioParam` の予約、`context.listener` は `THREE.WebAudio.*` になる。
+- `resume()`・`suspend()`・`close()` は文として呼ぶ。`void ctx.resume()` と `ctx.resume().catch(…)` は通す。ブラウザの「操作するまで鳴らない」決まりは無い。
+- `node.onended = () => …` と `addEventListener('ended', …)` は、event を読まない関数だけ。
+- `typeof AudioContext !== 'function'` は `false` になる。
+- 止める物（`TS2CS_AUDIO`）：delay・convolver・compressor・wave shaper・worklet などの node、`setValueCurveAtTime`、`PeriodicWave`、`decodeAudioData`（`AudioLoader` を使う）、番号つきの `connect`、option つきの `new GainNode(ctx, {…})`。
 
 ## 停止の code
 
@@ -121,6 +132,7 @@ node tools/ts2cs/tests/html.mjs   # HTML の配置を js-three の ui.js と比�
 | `TS2CS_DOM_API` | 上の表に無いブラウザの API |
 | `TS2CS_AWAIT` | `await`、`async`、`Promise` |
 | `TS2CS_HTML_UI` | `Engine.Three` が描かない HTML の要素・属性・property（上の「HTML」） |
+| `TS2CS_AUDIO` | `Engine.Three` に無い Web Audio の node・member（上の「音」） |
 | `TS2CS_ARRAY_GROW` | tuple の長さを変える method |
 | `TS2CS_SPREAD` | 計算した値・無いかもしれない値の object spread、分割代入の rest |
 | `TS2CS_DESTRUCTURE` | 代入式の分割代入、`null` もあり得る field の既定値、引数の分割の既定値 |
