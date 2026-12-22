@@ -6,6 +6,8 @@ public static partial class MaterialShaderAuthoring
     // marker must still reconstruct the same sources, including their reflections.
     internal const string ThreePhysicalMarker = "pL_";
     internal const string ThreeSoftPhysicalMarker = ThreeSoftSpotMarker + "P";
+    // MeshStandardMaterial and MeshPhysicalMaterial since 2026-12-23: Lambert diffuse with every light, also next to IBL.
+    internal const string ThreeLambertMarker = "qL_";
     internal const string ThreeBackdropMarker = "vB_";
     internal const string ThreeAnisotropyFactors = "threeAnisotropyFactors";
     private static bool UsesThreeAnisotropy(ShaderProgram program) => UsesThreePhysicalLighting(program) &&
@@ -46,9 +48,31 @@ public static partial class MaterialShaderAuthoring
     internal static bool UsesThreePhysicalLighting(ShaderProgram program) =>
         program.SurfaceOutputs?.Physical is not null && HasOutputFog(program) &&
         (program.EntryPoint.Contains(ThreePhysicalMarker, StringComparison.Ordinal) ||
-         program.EntryPoint.Contains(ThreeSoftPhysicalMarker, StringComparison.Ordinal));
+         program.EntryPoint.Contains(ThreeSoftPhysicalMarker, StringComparison.Ordinal) || UsesThreeLambert(program));
 
-    internal static string ThreePhysicalLights(string lights, bool rectArea)
+    internal static bool UsesThreeLambert(ShaderProgram program) => HasOutputFog(program) &&
+        (program.EntryPoint.Contains(ThreeLambertMarker, StringComparison.Ordinal) ||
+         program.EntryPoint.Contains(RectangularLambertMarker, StringComparison.Ordinal) ||
+         program.EntryPoint.Contains(ThreeSoftLambertMarker, StringComparison.Ordinal));
+
+    // Three.js adds irradiance * BRDF_Lambert and one GGX lobe for each light, and irradiance * BRDF_Lambert for
+    // ambient and hemisphere light. Forward's energy-conserving split made these surfaces 4-8 % darker.
+    internal static string ThreeStandardLights(string lights)
+    {
+        void Replace(string original, string replacement)
+        {
+            var match = System.Text.RegularExpressions.Regex.Matches(lights,
+                System.Text.RegularExpressions.Regex.Escape(original).Replace("\\ ", "\\s+", StringComparison.Ordinal));
+            if (match.Count != 1) throw new RenderContractException("THREE_STANDARD_LIGHT_SOURCE", original);
+            lights = lights[..match[0].Index] + replacement + lights[(match[0].Index + match[0].Length)..];
+        }
+        Replace("* diffuse * max(1 - singleScatter - multiScatter, 0) * occlusion;", "* diffuse * occlusion;");
+        Replace("(diffuse * (1 - diffuseFresnel) + fresnel * compensation * (distribution * visibility));",
+            "(diffuse + fresnel * (distribution * visibility));");
+        return lights;
+    }
+
+    internal static string ThreePhysicalLights(string lights, bool rectArea, bool lambert = false)
     {
         void Replace(string original, string replacement)
         {
@@ -66,6 +90,7 @@ public static partial class MaterialShaderAuthoring
                 bool noIbl = sceneEnvironment.lighting.x == 0;
                 float fabricTransmission = 1 - .157 * max(sheen.r, max(sheen.g, sheen.b));
             """);
+        if (lambert) Replace("bool noIbl = sceneEnvironment.lighting.x == 0;", "const bool noIbl = true;");
         Replace("if (source.w == 3)", """
             if (source.w == 3 && noIbl)
                     {

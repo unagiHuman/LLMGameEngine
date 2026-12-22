@@ -581,7 +581,8 @@ internal sealed class BufferSourceNode : ScheduledSourceNode
         if (double.IsNaN(readIndex))
         {
             // Sub-frame start: a start time between frames moves the first read back by the fraction (Chrome).
-            double frac = startFrame - startTime * G.SampleRate;
+            // Never negative: startFrame allows 1e-9 of rounding, and a negative index would end the sound at once.
+            double frac = Math.Max(0, startFrame - startTime * G.SampleRate);
             readIndex = Math.Min(offset * bufferRate, length) + frac * rate;
             if (!double.IsInfinity(durationFrames)) durationFrames *= bufferRate;
         }

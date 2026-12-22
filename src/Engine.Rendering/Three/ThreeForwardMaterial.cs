@@ -289,14 +289,17 @@ public static partial class THREE
             // Transparent entry names already include the blend and lighting prefixes.
             // Reuse the short stem for the soft receiver to stay inside the identifier limit.
             string stem = !transparent ? recipe.Id : straightOutput ? "" : "shade";
-            if (Material is MeshPhysicalMaterial && Imported is null)
-                stem = (softSpotShadows ? MaterialShaderAuthoring.ThreeSoftPhysicalMarker : MaterialShaderAuthoring.ThreePhysicalMarker)
+            bool lambert = standard && Imported is null;
+            if (lambert)
+                stem = (softSpotShadows ? MaterialShaderAuthoring.ThreeSoftLambertMarker :
+                    RectangularShadows ? "" : MaterialShaderAuthoring.ThreeLambertMarker)
                     + (transparent ? "" : recipe.Id);
             else if (lit && softSpotShadows)
                 stem = MaterialShaderAuthoring.ThreeSoftSpotMarker + (transparent ? "" : recipe.Id);
             if (VolumeBackground && !transparent && standard)
                 stem = MaterialShaderAuthoring.ThreeBackdropMarker + stem;
-            if (lit && RectangularShadows) stem = MaterialShaderAuthoring.RectangularShadowMarker + stem;
+            if (lit && RectangularShadows)
+                stem = (lambert ? MaterialShaderAuthoring.RectangularLambertMarker : MaterialShaderAuthoring.RectangularShadowMarker) + stem;
             if (cascadeReceiver && !transparent) stem = MaterialShaderAuthoring.IndexedSunMarker + stem;
             string entry = stem + (display is { } output
                 ? ThreeForwardFog.EntrySuffix(output, perView) : MaterialShaderAuthoring.OutputFogSuffix);

@@ -65,9 +65,11 @@ This page lists only the differences that do not stop the game: the scene runs a
 - `ShaderMaterial.depthWrite` and `depthTest` can change until the end of `Create()`; a later change stops.
 - Array uniforms take arrays or `List`s of numbers, `Vector2`, `Vector3`, `Color`, `Vector4` or `Matrix4`. The length is fixed when the scene is cooked.
 - HDR environment filtering, background mips and the BRDF can differ from WebGL.
+- Scene lights on `MeshStandardMaterial` and `MeshPhysicalMaterial` use the Three.js Lambert and GGX sum. Materials that `GLTFLoader` creates keep the engine's energy-conserving split, so their lit faces are up to about 8 % darker (linear).
 
 ## Color and blending
 
+- When `UnrealBloomPass` is the last enabled pass, its output stays linear. Three.js converts the picture under the bloom to sRGB there. End with `OutputPass`.
 - Transparent and additive draws blend in linear HDR before the output transform, while WebGL blends the encoded sRGB output. Partly transparent surfaces are slightly brighter (for example 102 instead of 96 for 50 % gray over dark gray).
 - Clipped ACES and AgX colors, filtered edges and temporal mixing can differ from WebGL. `FXAAShader` uses the engine's directional filter.
 - A material with additive, multiply or custom blending and `transparent: false` blends as in Three.js, but draws with the transparent objects, back to front.

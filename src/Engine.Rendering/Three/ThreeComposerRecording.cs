@@ -16,7 +16,12 @@ public static partial class THREE
         internal bool HasComposer => composer is not null;
         internal EffectComposer? CookedComposer { get { CapturePrograms(); return composer; } }
         internal bool ComposerOutputEnabled => composer is not null && composer.Registered.Count != 0 &&
-            composer.Registered[^1] is OutputPass && composerSelection![^1];
+            (composer.Registered[^1] is OutputPass && composerSelection![^1] || ComposerDrawsScreen);
+
+        // Three.js draws the scene straight to the canvas when RenderPass is the only enabled pass,
+        // so its materials apply the renderer's tone mapping and output color space themselves.
+        private bool ComposerDrawsScreen => composer is not null && composerSelection is { } selection &&
+            selection.Length != 0 && selection[0] && composer.At(0) is RenderPass && !selection.AsSpan(1).Contains(true);
 
         internal void RegisterComposer(EffectComposer value)
         {

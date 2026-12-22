@@ -3644,6 +3644,7 @@ var listener = new THREE.AudioListener();
 camera.add(listener);
 var hit = new THREE.PositionalAudio(listener);
 hit.setRefDistance(2);
-new THREE.AudioLoader().load("assets/hit.wav", buffer => hit.setBuffer(buffer));
+// Call this inside ThreeScene.Create(), where assets are cooked.
+System.Action load = () => new THREE.AudioLoader().load("assets/hit.wav", buffer => hit.setBuffer(buffer));
 ```
 

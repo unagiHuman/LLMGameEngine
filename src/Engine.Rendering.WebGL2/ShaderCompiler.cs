@@ -118,7 +118,7 @@ sealed class ShaderError(string m) : Exception(m);
 public sealed class SpirvDiskCache {
     public const long DefaultMaxBytes = 64L << 20;
     /// <summary>Changes whenever ShaderCompiler's GLSL rewriting or compile options change.</summary>
-    public const string RulesVersion = "webgl2-glsl-3: 300es->310es, essl100->310es, average->j2_average, vulkan1.3, O0, relaxed, auto-bind, auto-map, zero-init locals, NoContraction";
+    public const string RulesVersion = "webgl2-glsl-4: 300es->310es, essl100->310es, average->j2_average, vulkan1.3, O0, relaxed, auto-bind, auto-map, zero-init locals and fragment outputs, NoContraction";
     static readonly byte[] Magic = "WGL2SPV1"u8.ToArray();
     readonly string dir; readonly long maxBytes; readonly byte[] versionHash;
     public int Hits, Misses, Rejected, Evicted;
