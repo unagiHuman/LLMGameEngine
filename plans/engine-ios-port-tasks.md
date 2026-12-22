@@ -20,14 +20,14 @@
 | C# の Forward 描画、窓なし（`ForwardProbe --gpu`、CoreCLR、MoltenVK） | 85 件合格。GPU 資源の残りは 0 |
 | C# の描画を窓に表示（`Samples.SceneWindow`、CoreCLR） | **失敗**。`GPU_PRESENT_PATH_UNSUPPORTED`。方式を指定しない時の既定が、Mac で使えない `SeparateDevice` だったため（`RendererDevice` を選ぶ公開の入口は元からある）。段 1 で修正済み |
 
-この表は段 1 を始める前の状態。その後の結果は[進捗](engine-ios-port-progress.md)。iOS は全て未確認。
+この表は段 1 を始める前の状態。その後の結果は[進捗](engine-ios-port-progress.md)。
 
 ## 決めること
 
 | 番号 | 内容 | 推奨 | 期限 |
 | --- | --- | --- | --- |
 | D1 | C# のゲームを先にするか | **決定：先にする**（2026-12-22） | 済み |
-| D2 | Xcode 26.3 に合う古い iOS workload に固定するか、macOS と Xcode を上げるか。最新の .NET 10 用は Xcode 27.3 と macOS 26.6 以上が必要（手元は macOS 15.6） | まず固定を試す | 段 2 の前 |
+| D2 | Xcode 26.3 に合う古い iOS workload に固定するか、macOS と Xcode を上げるか。最新の .NET 10 用は Xcode 27.3 と macOS 26.6 以上が必要（手元は macOS 15.6） | **決定：固定する**（workload 26.2.10233、2026-12-22） | 済み |
 | D3 | 対応する iOS と機種の下限。MoltenVK は iOS 15 以上 | 試作は手元の iPhone 16 Pro Max だけ | 段 4 の前 |
 | D4 | JS のゲームの動かし方 | 段 3 の結果を見て決める | 段 6 の前 |
 
@@ -45,10 +45,10 @@
 
 ## 段 2：iPhone で空のアプリを起動する
 
-- [ ] 2-1 iOS workload を入れ、SDK・workload・Xcode の版を記録して固定する（`global.json` の 10.0.403 と合う版を選ぶ）
-- [ ] 2-2 署名と provisioning を用意する。証明書は 1 件あり、iPhone は Mac に認識されている。Apple のアカウント操作はユーザーが行う
-- [ ] 2-3 `ios-arm64` の最小アプリ（C#、NativeAOT、UIKit の画面 1 枚）を作り、実機で起動する
-- [ ] 2-4 そのアプリで `Engine.Simulation.Fast` の自己検査を動かし、Mac と比べる
+- [x] 2-1 iOS workload を入れ、SDK・workload・Xcode の版を記録して固定する（`global.json` の 10.0.403 と合う版を選ぶ）
+- [x] 2-2 署名と provisioning を用意する。証明書は 1 件あり、iPhone は Mac に認識されている。Apple のアカウント操作はユーザーが行う
+- [x] 2-3 `ios-arm64` の最小アプリ（C#、NativeAOT、UIKit の画面 1 枚）を作り、実機で起動する
+- [x] 2-4 そのアプリで `Engine.Simulation.Fast` の自己検査を動かし、Mac と比べる
 
 終了条件：実機で起動し、計算の自己検査が通る。
 

@@ -37,3 +37,39 @@ branch `mac-port`（03ac04b0 から）。Apple M3、macOS 15.6、.NET 10.0.14、
 - 途中の版で 1 回だけ、CoreCLR の自己検査が 20 秒で終わらず打ち切った。原因は不明。その後の最終版 24 回では起きていない。
 - Windows の `SceneWindow` の記録はリポジトリに無く、Windows との画像比較はしていない。
 - 比べた計算は上の 2 場面だけ。物理の全機能の一致を示すものではない。
+
+## 段 2：iPhone で空のアプリを起動する（2026-12-22）
+
+ユーザーの承認で開始。D2 は「macOS と Xcode を上げず、合う版の workload に固定する」で成立した。
+
+### 固定した版
+
+| 項目 | 版 |
+| --- | --- |
+| Xcode | 26.3（iOS 26.2 SDK） |
+| .NET SDK | 10.0.403（`global.json` のまま） |
+| iOS workload | 26.2.10233（この版の推奨 Xcode が 26.3）。`eng/ios/workload.json` |
+| 実機 | iPhone 16 Pro Max、iOS 27.2.1、開発者モード有効 |
+
+### 足したもの
+
+- `eng/ios/setup.sh`：`.tools/dotnet` の写し `.tools/dotnet-ios` に workload を入れる。Mac のビルドが使う SDK は変えない。Xcode の版が違えば `IOS_XCODE_VERSION` で止まる。
+- `eng/ios/probe/`：C#、NativeAOT、UIKit の画面 1 枚の確認用アプリ（約 2.8 MB）。Windows・Mac と同じ検査のソースと記録を参照する。Windows には iOS workload が無いので、`src/` と solution には入れない。
+- `eng/ios/run-probe.sh <出力先>`：ビルド、署名、iPhone への導入、起動、判定。lock は `packages.ios-arm64-native.lock.json` で固定。
+  - 出力先はリポジトリの中（例 `artifacts/ios/probe`）に限る。`/private/tmp` に置くと iOS SDK が相対パスを作れず、ビルドが途中で失敗した。
+- 署名は、この Mac にある開発用の証明書とワイルドカード profile（2027-12-07 まで）を使った。Apple アカウントの操作はしていない。
+
+### 確認（iPhone 実機、3 回とも同じ結果）
+
+- `Engine.Simulation.Fast` の自己検査：65 件合格、失敗 0（Mac と同じ件数）
+- Windows の記録との比較：群れ 1 万体 64/64、SoftStep の箱 128/128 で全刻み一致
+- 記録を 1 か所変えたアプリでは `PROBE FAIL`、終了コード 1
+
+記録は `artifacts/ios/stage2-run.log`（git の対象外）。
+
+### 未確認・残り
+
+- 判定は実機のログで行った。iPhone の画面の見た目は確認していない。
+- `setup.sh` は通しで実行していない。同じ手順を手で実行して環境を作った。
+- 別の iPhone、シミュレーター、App Store 用の署名、描画は対象外。
+- iOS 27 の端末で動いたが、SDK は 26.2。新しい SDK が配布に必要になれば、macOS と Xcode の更新を改めて決める。

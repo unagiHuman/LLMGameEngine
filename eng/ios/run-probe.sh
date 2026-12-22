@@ -1,0 +1,50 @@
+#!/bin/bash
+# Build the probe app with NativeAOT, install it on the connected iPhone and run its checks.
+#   eng/ios/run-probe.sh <output folder> [--update-lock] [--build-only] [--device <name or id>]
+# Signing uses the development certificate and profile already on this Mac; nothing is created in the Apple account.
+set -euo pipefail
+root="$(cd "$(dirname "$0")/../.." && pwd)"
+out=""; locked=true; build_only=false; device=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --update-lock) locked=false; shift ;;
+    --build-only) build_only=true; shift ;;
+    --device) device="${2:?--device needs a value}"; shift 2 ;;
+    -*) echo "unknown option: $1" >&2; exit 2 ;;
+    *) out="$1"; shift ;;
+  esac
+done
+[ -n "$out" ] || { echo "usage: $0 <output folder> [--update-lock] [--build-only] [--device <name or id>]" >&2; exit 2; }
+export DOTNET_ROOT="$root/.tools/dotnet-ios" DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
+[ -x "$DOTNET_ROOT/dotnet" ] || { echo "IOS_WORKLOAD_MISSING: run eng/ios/setup.sh first" >&2; exit 3; }
+project="$root/eng/ios/probe/IosProbe.csproj"; lock=packages.ios-arm64-native.lock.json
+[ "$locked" = false ] || [ -f "$(dirname "$project")/$lock" ] || { echo "NATIVE_LOCK_MISSING: $lock (run once with --update-lock)" >&2; exit 3; }
+mkdir -p "$out"; out="$(cd "$out" && pwd)"
+# The iOS SDK makes the output relative to the project, which fails between folders without a common parent (/private/tmp).
+case "$out" in "$root"/*) ;; *) echo "IOS_OUTPUT: use a folder inside $root, such as artifacts/ios/probe" >&2; exit 2 ;; esac
+restore=(-p:RestoreLockedMode=$locked); [ "$locked" = true ] || restore+=(-p:RestoreForceEvaluate=true)
+cd "$root"
+"$DOTNET_ROOT/dotnet" publish "$project" -c Release "-p:NuGetLockFilePath=$lock" "${restore[@]}" --artifacts-path "$out/build" -nologo -v q
+app="$(find "$out/build/bin" -maxdepth 4 -name IosProbe.app -type d | head -1)"
+[ -n "$app" ] || { echo "IOS_APP_MISSING under $out/build" >&2; exit 4; }
+codesign --verify --strict "$app"
+echo "$app"
+[ "$build_only" = false ] || exit 0
+if [ -z "$device" ]; then
+  xcrun devicectl list devices --json-output "$out/devices.json" >/dev/null
+  device="$(python3 -I -c 'import json,sys; d=[x["identifier"] for x in json.load(open(sys.argv[1]))["result"]["devices"] if x["hardwareProperties"].get("platform")=="iOS" and x["connectionProperties"].get("pairingState")=="paired"]; print(d[0] if len(d)==1 else "")' "$out/devices.json")"
+  [ -n "$device" ] || { echo "IOS_DEVICE: connect one paired iPhone or name it with --device" >&2; exit 5; }
+fi
+xcrun devicectl device install app --device "$device" "$app" --timeout 90 >"$out/install.log" 2>&1 || { tail -20 "$out/install.log" >&2; exit 6; }
+# The app stays open after its checks; stop watching when the last line appears or after a minute.
+: >"$out/run.log"
+xcrun devicectl device process launch --console --terminate-existing --device "$device" dev.llmgameengine.iosprobe >"$out/run.log" 2>&1 &
+launch=$!
+for _ in $(seq 1 120); do
+  grep -qE 'PROBE (PASS|FAIL)' "$out/run.log" && break
+  kill -0 $launch 2>/dev/null || break
+  sleep 0.5
+done
+kill $launch 2>/dev/null || true
+grep -oE 'PROBE .*|FAIL .*|[0-9]+ passed.*' "$out/run.log" || tail -20 "$out/run.log"
+grep -q 'PROBE PASS' "$out/run.log"
