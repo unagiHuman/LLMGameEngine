@@ -127,6 +127,11 @@ public static class JsGame
         JsGameArgs a;
         try { a = JsGameArgs.Parse(args); }
         catch (ArgumentException e) { Console.Error.WriteLine(e.Message); return 2; }
+        if (a.ComputeConvert != null)
+        {
+            try { return JsCompute.Main(a.ComputeConvert, a.ComputeTools); }
+            catch (Exception e) { Console.Error.WriteLine(e is InvalidOperationException or IOException or JsGameException ? e.Message : e.ToString()); return 1; }
+        }
         a.PowerThrottling = a.AllowPowerThrottling ? "allowed (--allow-power-throttling)" : JsProcessPower.KeepExecutionSpeed();
         try
         {
@@ -151,6 +156,9 @@ internal sealed class JsGameArgs
     public string Capture, Stats, Dev, Query = "";
     /// <summary>J23: --input-replay file.json (with --capture or --self-test): input through the window's own handlers.</summary>
     public string InputReplay;
+    /// <summary>GPU kernels in TypeScript (JsCompute): --compute-convert &lt;game&gt; converts them into this product and exits;
+    /// --compute-tools &lt;dir&gt; is the SDK's converter (with it or with --dev).</summary>
+    public string ComputeConvert, ComputeTools;
     public string ShaderPackage, ShaderPackageOut;
     public bool SelfTest, Hidden;
     public int Frames = -1, Width, Height;
@@ -178,6 +186,8 @@ internal sealed class JsGameArgs
                 case "--seconds": a.Seconds = double.Parse(Next(ref i, "--seconds"), CultureInfo.InvariantCulture); break;
                 case "--frames": a.Frames = int.Parse(Next(ref i, "--frames"), CultureInfo.InvariantCulture); break;
                 case "--dev": a.Dev = Path.GetFullPath(Next(ref i, "--dev")); break;
+                case "--compute-convert": a.ComputeConvert = Path.GetFullPath(Next(ref i, "--compute-convert")); break;
+                case "--compute-tools": a.ComputeTools = Path.GetFullPath(Next(ref i, "--compute-tools")); break;
                 case "--input-replay": a.InputReplay = Path.GetFullPath(Next(ref i, "--input-replay")); break;
                 case "--hidden": a.Hidden = true; break;
                 // macOS: the page on JavaScriptCore from a bundle.mjs file, as on iPhone (JsWebGl2Host.Bundle).
@@ -287,13 +297,14 @@ internal sealed class JsGameHost : IDisposable
         if (MainThreadWindow) { CreateWindow(title, w, h, visible); present.Invoke(CreatePresenter); }
         else present.Invoke(() => { CreateWindow(title, w, h, visible); CreatePresenter(); });
         if (args.Dev != null && JsWebGl2Host.Bundle != null) throw new JsGameException("JS_GAME_DEV_BUNDLE: --dev reloads the game's module files; it does not work with --js-bundle (a file made from them)");
-        if (args.Dev != null) dev = new JsDevWatcher(args.Dev, root, options.Html);
+        if (args.Dev != null) dev = new JsDevWatcher(args.Dev, root, options.Html, args.ComputeTools);
         if (args.InputReplay != null)
         {
             if (!args.Deterministic) throw new JsGameException("JS_GAME_INPUT_REPLAY_MODE: --input-replay runs with --capture or --self-test");
             replay = JsInputReplay.Load(args.InputReplay);
             OnWindowThread(window.BeginInputReplay);
         }
+        if (dev?.SourceError is { } bad) throw new JsGameException(bad);
         js = Load(1, out string failure);
         if (js == null) throw new JsGameException(failure);
         audio = loadedAudio;
@@ -810,8 +821,9 @@ internal sealed class JsGameHost : IDisposable
     private void Reload(IReadOnlyList<string> changed)
     {
         long t0 = Stopwatch.GetTimestamp();
-        EndPresent();
-        var next = Load(generation + 1, out string failure);
+        EndLastFrame();
+        string failure = dev.SourceError;
+        var next = failure == null ? Load(generation + 1, out failure) : null;
         double ms = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
         if (next == null)
         {
@@ -830,9 +842,17 @@ internal sealed class JsGameHost : IDisposable
         dev.Report(true, generation, ms, null, changed, loadNotices);
     }
 
+    // The frame in flight may be one that failed: it is reported, and the edit that repairs the page still loads.
+    private void EndLastFrame()
+    {
+        try { present.Wait(); }
+        catch (Exception e) { Console.Error.WriteLine("JS_GAME_FRAME_FAILED: " + dev.SourcePaths(e.Message)); }
+        EndPresent();
+    }
+
     private void DevCapture(JsDevCapture request)
     {
-        EndPresent();
+        EndLastFrame();
         try
         {
             if (uiLayer != null) CaptureWindow(request.Png, (int)context.Frame, 0);
@@ -910,6 +930,7 @@ internal sealed class JsGameConfig
 [System.Text.Json.Serialization.JsonSerializable(typeof(string))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(bool))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(JsDevStatus))]
+[System.Text.Json.Serialization.JsonSerializable(typeof(JsComputeResult))]
 internal sealed partial class JsGameJson : System.Text.Json.Serialization.JsonSerializerContext { }
 
 /// <summary>J17b: the thread that runs <see cref="JsGameOptions.Step"/>. One step at a time: Start, then Wait on the main

@@ -4,6 +4,7 @@
 #   engine dev [start|iterate|stop|...] ...  dev-game.ps1 in the current game folder
 #   engine build [...]                       build-game.ps1
 #   engine check [...]                       check-game.ps1
+#   engine web <folder>                      publish-js-web.ps1: a JS game as a static folder for a browser
 #   engine release [...]                     release-game.ps1 -Deliver deliverables (NativeAOT product + 30 s run)
 #   engine sdk | doctor | uninstall | help
 # Options after the verb go to the script unchanged (-Capture shot.png, -Runtime NativeAOT, ...).
@@ -18,6 +19,7 @@ engine dev iterate -Capture shot.png    reload and save a picture
 engine dev stop                         close the development window
 engine build [-Runtime NativeAOT]       build the game into a folder
 engine check -Gpu                       build and run the game's self-check
+engine web <new folder>                 a js-three game as a folder for a browser (itch.io, any web server)
 engine release                          native product in deliverables\ (needs the Visual Studio C++ tools)
 engine sdk                              print the SDK folder
 engine doctor                           check this PC again (PowerShell, .NET, Vulkan)
@@ -80,6 +82,11 @@ switch ($verb) {
         Invoke-Sdk 'dev-game.ps1'
     }
     'build' { Set-Default 'Project' '.'; Invoke-Sdk 'build-game.ps1' }
+    'web' {
+        if ($positional.Count -gt 0) { $named['OutputDirectory'] = [IO.Path]::GetFullPath($positional[0]); $positional = @() }
+        Set-Default 'Project' '.'
+        Invoke-Sdk 'publish-js-web.ps1'
+    }
     'check' { Set-Default 'Project' '.'; Invoke-Sdk 'check-game.ps1' }
     'release' {
         Set-Default 'Project' '.'
