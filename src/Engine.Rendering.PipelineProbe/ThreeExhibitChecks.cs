@@ -194,6 +194,7 @@ internal static partial class Program
         internal static T.Uniform Input = null!;
         internal static T.Vector2 Step = null!;
         internal static T.WebGLRenderTarget? Swapped;
+        internal static bool Clears;
         public static T.WebGLRenderer Create()
         {
             var renderer = new T.WebGLRenderer();
@@ -226,6 +227,7 @@ internal static partial class Program
             renderer.setAnimationLoop(milliseconds =>
             {
                 renderer.setRenderTarget(main);
+                if (Clears) renderer.clear(true, true, false);
                 renderer.render(scene, camera);
                 double scale = milliseconds == 0 ? 1 : 2;
                 foreach (var (input, output, x) in new[] { (main, a, 1.0), (a, b, 2.0), (b, c, 3.0) })
@@ -403,6 +405,20 @@ internal static partial class Program
         PerCallQuadScene.Swapped = null;
         Update(48);
         Check("three-per-call-restored", renderer.frameRejection is null && Steps(2), renderer.frameRejection ?? "Restored calls are accepted.");
+
+        // An explicit clear() resolves the target order at Cook; the calls still keep their own values.
+        PerCallQuadScene.Clears = true;
+        try
+        {
+            renderer = T.WebGLRenderer.CreateScene<PerCallQuadScene>();
+            calls = renderer.CaptureDraws().Where(draw => draw.Material is not null && draw.Material.uniforms.ContainsKey("stepUV")).ToArray();
+            builder = new RenderSceneBuilder();
+            builder.AddCamera("view", renderer.Setup(builder));
+            Update(16);
+            Check("three-per-call-values-after-clear", calls.Length == 3 && renderer.frameRejection is null && Steps(2),
+                renderer.frameRejection ?? string.Join(", ", calls.Select(draw => values.GetValueOrDefault((draw.Id, "stepUV")))));
+        }
+        finally { PerCallQuadScene.Clears = false; }
     }
 
     // A numerical alternating chain drawn only in the first frame (a bake), then skipped: readers keep the last result.

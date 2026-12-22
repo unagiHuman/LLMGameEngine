@@ -177,5 +177,6 @@
     "WebGLRenderer.clearColor/1": [0],
     "WebGLRenderer.setClearColor/1": [0],
     "WebGLRenderer.setClearColor/2": [0]
-  }
+  },
+  "intMembers": ["a", "arcLengthDivisions", "b", "button", "buttons", "c", "count", "declarationRebuilds", "deltaMode", "depth", "depthPacking", "getCurrentLevel", "getHex", "getInterpolation", "getValueSize", "height", "id", "itemSize", "loop", "loopDelta", "mask", "materialIndex", "meshPerAttribute", "offset", "samples", "start", "stride", "topologyEdits", "unpackAlignment", "version", "width"]
 }

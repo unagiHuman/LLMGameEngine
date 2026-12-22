@@ -22,7 +22,29 @@
 
 ## 残り
 
-- 変換した魚群ゲーム（ts-fish-2）はまだ描けない。`OrthographicCamera` のシーンを、`DepthTexture` の無い描画先・`depthBuffer: false` の描画先・画面へ描く形
-  （コースティクス、自作の影、`PlaneGeometry` 以外の全画面三角形）を Engine.Three が受けないため。その先は未確認。
+- 変換した魚群と JS 版の差は、魚の輪郭の位置のわずかなずれが中心（下の節）。長い時間の動きのずれは未確認。
+- WebGPU では varying が 9 個を超える材質（魚群に 1 つある）は確かめていない。
 - 音声、DOM の UI と入力の置き換え、iOS の描画の土台は未着手。
 - ts2cs の SDK への同梱は未決定。
+
+## 直交カメラと全画面パス（同日の続き）
+
+変換した魚群ゲーム（ts-fish-2）が描けるようになった。同じ TS の JS 版と、t = 1 秒、1280×720 で比べた。
+
+| 視点 | 平均差（段） | 16 段を超える画素 | 画面の平均色の差 |
+| --- | --- | --- | --- |
+| 既定 | 1.60 | 1.7% | 0.1 段以内 |
+| 主役の魚 | 1.54 | 2.5% | 0.1 段以内 |
+| 群れ | 2.15 | 2.7% | 0.1 段以内 |
+| 直交カメラだけの小さなシーン | 0.09 | 0（最大 5 段） | 0.1 段以内 |
+
+エンジンで直したもの：
+
+- `OrthographicCamera` のシーンを、`DepthTexture` の無い描画先と画面へ描ける。`depthBuffer: false` の描画先は `depthTest: false` の材質だけなら描ける（違えば `THREE_TARGET_DEPTHLESS`）。
+- 三角形 1 枚の全画面パスと、`position.xy * 0.5 + 0.5` の uv。
+- varying の数の上限を device の値に合わせた（以前は 9 個で固定）。
+- `side` と `transparent` を `Create()` の終わりまで変えられる。
+- main が MSAA のとき、offscreen の描画で半透明を拒否していた。
+- `clear()` を呼ぶフレームで、同じ材質の全画面パスがすべて最後の uniform の値で描かれていた（ぼかしが縦だけになり、bloom が全体を明るくした）。確認項目 `three-per-call-values-after-clear` を追加。
+
+ts2cs で直したもの：`1 / renderTarget.width` が C# の整数の割り算で 0 になっていた。Engine.Three の int のメンバーを `engine-api.json` の `intMembers` に載せ、小数で割る。

@@ -834,7 +834,7 @@ internal static class ShaderValidation
                 throw ShaderErrors.Fail("SHADER_GLSL_VARYING_INTERFACE","Invalid GLSL varying declaration or node.",source:varying.Source,actual:varying.Name);
         }
         if(program.Stage==ShaderStage.Fragment&&program.GlslVaryingData.Length>0)
-            ShaderGlslVaryings.CheckCapacity(program.GlslVaryingData.Length,program.GlslVaryingData[^1].Source);
+            ShaderGlslVaryings.CheckCapacity(program.GlslVaryingData.Length,program.GlslVaryingData[^1].Source,program.Capacity);
         if(program.SurfaceOutputs is {} s)
         {
             if(program.Stage!=ShaderStage.Fragment||program.OutputNodeId!=s.BaseColor)throw ShaderErrors.Fail("SHADER_SURFACE_STAGE","Opaque Surface outputs require Fragment, no sampled resources, and BaseColor as the primary node.");

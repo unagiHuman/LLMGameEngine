@@ -78,7 +78,7 @@ public static partial class MaterialShaderAuthoring
             string type=ShaderTypes.Slang(varying.Type);
             string interpolation = varying.Flat ? "nointerpolation " : varying.Centroid ? "centroid " : "";
             declarations.Append(CultureInfo.InvariantCulture,
-                $" [[vk::location({ShaderGlslVaryings.FirstLocation+i})]] {interpolation}{type} _engineVarying{i}:TEXCOORD{6+i};");
+                $" [[vk::location({ShaderGlslVaryings.FirstLocation+i})]] {interpolation}{type} _engineVarying{i}:TEXCOORD{ShaderGlslVaryings.SemanticIndex(i)};");
             writes.Append(vertex.UsesThreeGpuMath
                 ? FormattableString.Invariant($"o._engineVarying{i}=_engineVertex.varying{field};")
                 : FormattableString.Invariant($"o._engineVarying{i}=_engineVertex.fault==0u?_engineVertex.varying{field}:{type}(0);"));
