@@ -21,6 +21,8 @@ internal sealed partial class FoxCheck(int soakSeconds) : FoxForest
     private int frame, phase, wait, memoryWarnings;
     private long began, soundBefore, framesBefore;
     private double scoreBefore;
+    private int skips, slow, delay = 14;
+    private readonly List<double> waits = [];
     private string? shot;
 
     protected override JsScreenGameOptions Options
@@ -28,7 +30,7 @@ internal sealed partial class FoxCheck(int soakSeconds) : FoxForest
         get
         {
             var o = base.Options; var setup = o.Game.Setup;
-            return o with { Game = new() { Setup = p =>
+            return o with { CatchUp = !NSProcessInfo.ProcessInfo.Arguments.Contains("--no-catch-up"), Game = new() { Setup = p =>
             {
                 setup?.Invoke(p);
                 p.SetGlobal("report", JSValue.CreateFunction("report", a => { page[(string)a[0]] = a[1].GetValueDouble(); return JSValue.Undefined; }));
@@ -94,8 +96,21 @@ internal sealed partial class FoxCheck(int soakSeconds) : FoxForest
             case 8:
                 Check(Page!.SoundFrames > soundBefore && Said("quiet") == 0, "the sound is back");
                 Check(Said("width") == Math.Round(Screen.Width / (double)Screen.Scale), $"the page got the new size {Said("width")}"); shot = "narrow"; phase = 81; break;
-            case 81: IosGameHost.InjectSize(null, null); wait = 90; phase = 9; break;
-            case 9: if (interval.Count < 300) break; Print("plain play: " + Pace()); Check(Page!.Errors == 0, "no page errors"); phase = 10; Print("PASS"); break;
+            case 81: skips = Page!.SkippedFrames; IosGameHost.InjectSize(null, null); wait = 90; phase = 9; break;
+            case 9: if (interval.Count < 300) break; Print("plain play: " + Pace()); Check(Page!.Errors == 0, "no page errors"); phase = 91; break;
+            // Late frames of several lengths until one leaves an extra image in the display's queue; then CatchUp has to take it out.
+            case 91:
+                if (delay > 40) { Print("no late frame of 14 to 40 ms made later frames wait"); phase = 10; Print("PASS"); break; }
+                Thread.Sleep(delay); wait = 6; phase = 92; break;
+            case 92:
+                waits.Add(Page!.WaitMilliseconds); if (waits.Count < 15) break;
+                double mean = waits.Average(); waits.Clear();
+                if (mean < 3) { delay += 2; phase = 91; break; }
+                Print($"after a frame {delay} ms late: every frame waits {mean:F1} ms"); phase = 93; break;
+            case 93: if (Page!.SkippedFrames == skips && ++slow < 240) break; wait = 20; phase = 94; break;
+            case 94:
+                waits.Add(Page!.WaitMilliseconds); if (waits.Count < 60) break;
+                Print($"{slow} frames later: skipped {Page.SkippedFrames - skips}, waits {waits.Average():F1} ms a frame"); phase = 10; Print("PASS"); break;
             case 11: // after a real trip to the background
                 Print($"back: {Page!.Frames - framesBefore} new images, {Page.SoundFrames - soundBefore} new frames of sound, paused False, same game {Said("score") == scoreBefore}"); phase = 10; break;
             case 20:
@@ -104,7 +119,7 @@ internal sealed partial class FoxCheck(int soakSeconds) : FoxForest
                 if (interval.Count < 1790) break;
                 Finger(1, PointerEventKind.Up, Stick);
                 double minutes = Stopwatch.GetElapsedTime(began).TotalMinutes; var device = UIKit.UIDevice.CurrentDevice;
-                Print($"soak {minutes:F1} min: {Pace()}, memory {Footprint() / 1048576.0:F1} MiB (managed {GC.GetTotalMemory(false) / 1048576.0:F1}), warnings {memoryWarnings}, page errors {Page!.Errors}, battery {device.BatteryLevel:P0} {device.BatteryState}"); wait = 1;
+                Print($"soak {minutes:F1} min: {Pace()}, memory {Footprint() / 1048576.0:F1} MiB (managed {GC.GetTotalMemory(false) / 1048576.0:F1}), warnings {memoryWarnings}, page errors {Page!.Errors}, skipped {Page.SkippedFrames}, battery {device.BatteryLevel:P0} {device.BatteryState}"); wait = 1;
                 if (minutes * 60 >= soakSeconds) { shot = "soak"; Print("PASS"); phase = 10; }
                 break;
         }

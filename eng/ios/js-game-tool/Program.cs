@@ -1,3 +1,4 @@
+#nullable disable
 using System.Globalization;
 using System.Numerics;
 using System.Runtime.InteropServices;
@@ -5,18 +6,25 @@ using Engine.Gameplay;
 using Engine.Js.Game;
 using Engine.Rendering;
 using Engine.Rendering.Vulkan;
+using Microsoft.JavaScript.NodeApi;
 using Samples.Scene;
 using PointerSample = Engine.Gameplay.PointerSample;
 
 // cook-material <repository> <new folder>       the fixed renderer's default material
-// screen <packed game> <new output folder> [WxH] [frames]   the packed game on a layer without a window: images, touches, pause
+// screen <packed game> <new output folder> [WxH] [frames] [query]   the packed game on a layer without a window: images, touches, pause
+// pace <packed game> <query> [seconds] [pixel ratio] [seconds left out first]   an iPhone's screen as fast as it goes: script, simulation and GPU time
 // anything else: the page in a window or --capture, as every JS game (JsGame)
 switch (args.FirstOrDefault())
 {
     case "cook-material": ShaderDevelopmentCooker.CookMaterialToDirectory(MaterialShaderAuthoring.Fragment(), MaterialShaderAuthoring.Vertex(), Path.GetFullPath(args[1]), Path.GetFullPath(args[2])); return 0;
-    case "screen": return Screen.Run(args[1], args[2], args.ElementAtOrDefault(3) ?? "1280x720", int.Parse(args.ElementAtOrDefault(4) ?? "120", CultureInfo.InvariantCulture));
-    default: return JsGame.Run(args, new JsGameOptions());
+    case "screen": return Screen.Run(args[1], args[2], args.ElementAtOrDefault(3) ?? "1280x720", int.Parse(args.ElementAtOrDefault(4) ?? "120", CultureInfo.InvariantCulture), args.ElementAtOrDefault(5) ?? "");
+    case "reload": return Screen.Reload(args[1], args[2], int.Parse(args.ElementAtOrDefault(3) ?? "3", CultureInfo.InvariantCulture), int.Parse(args.ElementAtOrDefault(4) ?? "300", CultureInfo.InvariantCulture));
+    case "pace": return Screen.Pace(args[1], args[2], double.Parse(args.ElementAtOrDefault(3) ?? "10", CultureInfo.InvariantCulture), double.Parse(args.ElementAtOrDefault(4) ?? "2", CultureInfo.InvariantCulture), double.Parse(args.ElementAtOrDefault(5) ?? "1", CultureInfo.InvariantCulture));
+    default: return JsGame.Run(args, Tool.Game(Array.IndexOf(args, "--query") is >= 0 and var q ? args[q + 1] : ""));
 }
+
+/// <summary>The game's C# hooks for a page query, one set for each page that starts.</summary>
+internal static class Tool { public static Func<string, JsGameOptions> Game = _ => new(); public static Action Dropped = () => { }; }
 
 internal static partial class Screen
 {
@@ -40,7 +48,51 @@ internal static partial class Screen
         return layer;
     }
 
-    internal static int Run(string folder, string output, string size, int frames)
+    /// <summary>Starts and drops the page several times: what one page leaves behind shows as growth from line to line.</summary>
+    internal static int Reload(string folder, string query, int times, int frames)
+    {
+        for (int k = 0; k < times; k++)
+        {
+            Once(folder, query, frames);
+            for (int i = 0; i < 3; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); Between(0.1); }
+            var info = GC.GetGCMemoryInfo();
+            Console.WriteLine($"RELOAD {k + 1} dropped: C# objects {GC.GetTotalMemory(true) >> 20} MiB, heap {info.TotalCommittedBytes >> 20} MiB, process {Footprint() >> 20} MiB");
+        }
+        return 0;
+    }
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static void Once(string folder, string query, int frames)
+    {
+        var hooks = Tool.Game(query); var (width, height) = (2868, 1320); nint layer = Layer(width, height, 3);
+        using (var game = new JsScreenGame(layer, width, height, 3, new() { Folder = folder, Query = query, Game = hooks, CatchUp = false }))
+        {
+            long peak = 0; for (int i = 0; i < frames; i++) { game.Frame([], 1 / 60.0); Between(0); peak = Math.Max(peak, Footprint()); }
+            Console.WriteLine($"RELOAD running: C# objects {GC.GetTotalMemory(false) >> 20} MiB, heap {GC.GetGCMemoryInfo().TotalCommittedBytes >> 20} MiB, process {Footprint() >> 20} MiB, highest {peak >> 20} MiB, errors {game.Errors}");
+        }
+        Tool.Dropped(); Send(layer, sel_registerName("release"));
+    }
+    [LibraryImport("/usr/lib/libSystem.B.dylib")] private static partial int proc_pid_rusage(int pid, int flavor, ref Usage usage);
+    [StructLayout(LayoutKind.Explicit, Size = 512)] private struct Usage { [FieldOffset(72)] public long Footprint; }
+    private static long Footprint() { Usage u = default; return proc_pid_rusage(Environment.ProcessId, 4, ref u) == 0 ? u.Footprint : 0; }
+
+    internal static int Pace(string folder, string query, double seconds, double ratio, double before)
+    {
+        var (width, height) = (2868, 1320); long t = System.Diagnostics.Stopwatch.GetTimestamp(); var hooks = Tool.Game(query);
+        using var game = new JsScreenGame(Layer(width, height, 3), width, height, 3, new() { Folder = folder, Query = query, PixelRatio = ratio, Game = hooks, CatchUp = false, PassTimes = Environment.GetEnvironmentVariable("PACE_PASSES") == "1" });
+        Console.WriteLine($"PACE {query} {game.RenderSize} loaded in {System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalSeconds:F1} s");
+        List<double> frame = [], script = [], gpu = [], hook = []; double last = 1 / 60.0;
+        for (t = System.Diagnostics.Stopwatch.GetTimestamp(); System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalSeconds < before;) { game.Frame([], 1 / 60.0); Between(0); }
+        for (t = System.Diagnostics.Stopwatch.GetTimestamp(); System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalSeconds < seconds;)
+        {
+            long f = System.Diagnostics.Stopwatch.GetTimestamp(); game.Frame([], last); Between(0);
+            last = System.Diagnostics.Stopwatch.GetElapsedTime(f).TotalSeconds; frame.Add(last * 1000); script.Add(game.ScriptMilliseconds); gpu.Add(game.GpuMilliseconds); hook.Add(game.HookMilliseconds);
+        }
+        foreach (var (pass, ms) in game.PassTimes.Where(p => p.Value > .15)) Console.WriteLine($"PASS {ms:F2} ms {pass}");
+        string Line(List<double> v) { v.Sort(); return $"{v[v.Count / 2]:F1}/{v[v.Count * 95 / 100]:F1}/{v[^1]:F1}"; }
+        Console.WriteLine($"PACE median/p95/max ms: frame {Line(frame)}, script {Line(script)}, C# hooks {Line(hook)}, GPU {Line(gpu)}, {frame.Count} frames, errors {game.Errors}"); return game.Errors;
+    }
+
+    internal static int Run(string folder, string output, string size, int frames, string query)
     {
         output = Path.GetFullPath(output); Directory.CreateDirectory(output);
         int[] wh = [.. size.Split('x').Select(int.Parse)]; var (width, height) = (wh[0], wh[1]); int bad = 0;
@@ -50,22 +102,28 @@ internal static partial class Screen
 
         // 1. The same frames as --capture, one pixel per CSS pixel.
         nint layer = Layer(width, height, 1);
-        using (var game = new JsScreenGame(layer, width, height, 1, new() { Folder = folder, PixelRatio = 1, FixedSteps = true }))
+        using (var game = new JsScreenGame(layer, width, height, 1, new() { Folder = folder, PixelRatio = 1, FixedSteps = true, Query = query, Game = Tool.Game(query) }))
         {
+            string thrown = game.InPage(() =>
+            {
+                var global = JSValue.Global; global["__throws"] = JSValue.CreateFunction("throws", _ => throw new InvalidOperationException("from C#"));
+                return (string)JSValue.RunScript("(() => { try { __throws(); return 'nothing'; } catch (e) { return String(e.message); } finally { delete globalThis.__throws; } })()");
+            });
+            Check($"a C# exception reaches the script ({thrown})", thrown == "from C#");
             for (int i = 0; i < frames; i++) game.Frame(none, 1 / 60.0);
             Png.Write(Path.Combine(output, "frame.png"), game.Capture(), game.RenderSize.Width, game.RenderSize.Height);
             Check($"no page errors ({game.Errors}), {game.Draws} draws", game.Errors == 0 && game.Draws > 0);
         }
         // The iPhone app's self-test draws the same steps (phone-fixed.png of FoxCheck).
         (width, height) = (2868, 1320); layer = Layer(width, height, 3);
-        using (var game = new JsScreenGame(layer, width, height, 3, new() { Folder = folder, FixedSteps = true }))
+        using (var game = new JsScreenGame(layer, width, height, 3, new() { Folder = folder, FixedSteps = true, Query = query, Game = Tool.Game(query) }))
         {
             for (int i = 0; i < 120; i++) game.Frame(none, 1 / 60.0);
             Png.Write(Path.Combine(output, "phone-fixed.png"), game.Capture(), game.RenderSize.Width, game.RenderSize.Height);
         }
         // 2. An iPhone's screen: three pixels per point, drawn at two; fingers, pause, a new size, real sound.
         (width, height) = (2868, 1320); layer = Layer(width, height, 3);
-        using (var game = new JsScreenGame(layer, width, height, 3, new() { Folder = folder }))
+        using (var game = new JsScreenGame(layer, width, height, 3, new() { Folder = folder, Query = query, Game = Tool.Game(query) }))
         {
             Check($"draws {game.RenderSize}", game.RenderSize == (1912, 880));
             var script = new List<double>(); byte[] before = null;

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Build a check app with NativeAOT, install it on the connected iPhone and run its checks.
-#   eng/ios/run-probe.sh <output folder> [--app probe|scene|game|js] [--soak <seconds, game and js>] [--move, game only] [--update-lock] [--build-only] [--device <name or id>]
+#   eng/ios/run-probe.sh <output folder> [--app probe|scene|game|js|<iOS game project>] [--soak <seconds, game and js>] [--move, game only] [--update-lock] [--build-only] [--device <name or id>]
 # Signing uses the development certificate and profile already on this Mac; nothing is created in the Apple account.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -27,7 +27,10 @@ case "$app_name" in
     [ -f "$root/artifacts/ios/game-package/game/trail.dpv" ] || { echo "GAME_PACKAGE_MISSING: run eng/ios/build-game-package.sh artifacts/ios/game-package first" >&2; exit 3; } ;;
   js) project="$root/src/Samples.ThreeJs.Ios/Samples.ThreeJs.Ios.csproj"; bundle=dev.llmgameengine.foxforest
     [ -f "$root/artifacts/ios/js-game-package/game/shaders.pkg" ] || { echo "GAME_PACKAGE_MISSING: run eng/ios/build-js-game-package.sh artifacts/ios/js-game-package first" >&2; exit 3; } ;;
-  *) echo "unknown app: $app_name (probe, scene, game or js)" >&2; exit 2 ;;
+  # A game's own project with checks of its own: it prints PROBE lines for --self-test and --soak, and PROBE PASS or FAIL at the end.
+  *.csproj) project="$(cd "$(dirname "$app_name")" && pwd)/$(basename "$app_name")"; app_name=project
+    bundle="$(sed -nE 's:.*<ApplicationId>([^<]+)</ApplicationId>.*:\1:p' "$project")"; [ -n "$bundle" ] || { echo "APPLICATION_ID_MISSING: $project" >&2; exit 2; } ;;
+  *) echo "unknown app: $app_name (probe, scene, game, js or a .csproj)" >&2; exit 2 ;;
 esac
 product="$(basename "$project" .csproj)"; lock=packages.ios-arm64-native.lock.json
 [ "$locked" = false ] || [ -f "$(dirname "$project")/$lock" ] || { echo "NATIVE_LOCK_MISSING: $lock (run once with --update-lock)" >&2; exit 3; }
@@ -40,7 +43,7 @@ cd "$root"
 app="$(find "$out/build/bin" -maxdepth 4 -name "$product.app" -type d | head -1)"
 [ -n "$app" ] || { echo "IOS_APP_MISSING under $out/build" >&2; exit 4; }
 codesign --verify --strict "$app"
-[ "$app_name" != game ] && [ "$app_name" != js ] || "$root/eng/ios/sdk/check-app.sh" "$app"
+[[ "$app_name" != game && "$app_name" != js && "$app_name" != project ]] || "$root/eng/ios/sdk/check-app.sh" "$app"
 echo "$app"
 [ "$build_only" = false ] || exit 0
 if [ -z "$device" ]; then
@@ -51,12 +54,12 @@ fi
 xcrun devicectl device install app --device "$device" "$app" --timeout 90 >"$out/install.log" 2>&1 || { tail -20 "$out/install.log" >&2; exit 6; }
 # The app stays open after its checks; stop watching when the last line appears or after a minute (plus the soak time).
 : >"$out/run.log"
-arguments=(); [ "$app_name" != game ] && [ "$app_name" != js ] || arguments=(--self-test)
+arguments=(); [[ "$app_name" != game && "$app_name" != js && "$app_name" != project ]] || arguments=(--self-test)
 [ "$soak" = 0 ] || arguments=(--soak "$soak")
 [ "$move" = false ] || arguments=(--move)
 xcrun devicectl device process launch --console --terminate-existing --device "$device" "$bundle" "${arguments[@]+"${arguments[@]}"}" >"$out/run.log" 2>&1 &
-launch=$!
-for _ in $(seq 1 $((120 + soak * 3))); do
+launch=$!; half_seconds=120; [ "$app_name" != project ] || half_seconds=360
+for _ in $(seq 1 $((half_seconds + soak * 3))); do
   grep -qE 'PROBE (PASS|FAIL)|IOS_GAME_FAILED' "$out/run.log" && break
   kill -0 $launch 2>/dev/null || break
   sleep 0.5

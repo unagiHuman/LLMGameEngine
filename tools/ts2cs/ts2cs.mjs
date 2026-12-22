@@ -196,7 +196,10 @@ function anonClass(t, node) {
     const v = t.getStringIndexType() ?? t.getNumberIndexType();
     return `Dictionary<${t.getStringIndexType() ? 'string' : 'double'}, ${typeName(v, node)}>`;
   }
+  // The class goes into a file of its own, so its field types carry their module's name wherever the literal was written.
+  const inside = currentClass; currentClass = '';
   const fields = props.map(p => [p.getName(), typeName(checker.getTypeOfSymbolAtLocation(p, node), node)]);
+  currentClass = inside;
   const key = fields.map(f => f.join(':')).join(';');
   let c = anonClasses.get(key);
   if (!c) {
@@ -209,6 +212,7 @@ function anonClass(t, node) {
   return c.name;
 }
 const typeOf = n => checker.getTypeAtLocation(n);
+const usesThis = n => n.kind === ts.SyntaxKind.ThisKeyword ? n : ts.isFunctionExpression(n) || ts.isClassLike(n) ? undefined : ts.forEachChild(n, usesThis);
 const isNum = t => !!(t.flags & (ts.TypeFlags.NumberLike)) || (t.isUnion() && t.types.every(x => x.flags & (ts.TypeFlags.NumberLike | ts.TypeFlags.Null | ts.TypeFlags.Undefined)) && t.types.some(x => x.flags & ts.TypeFlags.NumberLike));
 const isPlainNum = t => !!(t.flags & ts.TypeFlags.NumberLike);
 const isStr = t => !!(t.flags & ts.TypeFlags.StringLike);
@@ -1423,6 +1427,8 @@ function emitClass(st) {
   let s = `    public ${derived ? '' : 'sealed '}class ${esc(st.name.text)}${base ? ' : ' + base : ''}\n    {\n`;
   for (const m of st.members) {
     if (ts.isPropertyDeclaration(m)) {
+      const own = m.initializer && usesThis(m.initializer);
+      if (own) stop('TS2CS_SYNTAX', own, 'field initializer that reads `this`', 'Set the field in the constructor.');
       const t = checker.getTypeAtLocation(m);
       s += `        public ${m.modifiers?.some(x => x.kind === ts.SyntaxKind.StaticKeyword) ? 'static ' : ''}${typeName(t, m)} ${esc(m.name.getText())}${m.initializer ? ' = ' + withFunction(() => initValue(m.initializer, t)) : ' = default!'};\n`;
     } else if (ts.isConstructorDeclaration(m)) {

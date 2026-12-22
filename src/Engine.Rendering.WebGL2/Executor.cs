@@ -91,7 +91,7 @@ unsafe sealed partial class Executor : IDisposable {
     }
 
     // ---------------- command stream ----------------
-    public void Execute(ReadOnlySpan<int> w, ReadOnlySpan<byte> ext) {
+    public void Execute(ReadOnlySpan<int> w, ReadOnlySpan<byte> ext, IReadOnlyList<ReadOnlyMemory<byte>> apart) {
         var f = MemoryMarshal.Cast<int, float>(w);
         int i = 0;
         while (i < w.Length) {
@@ -107,7 +107,7 @@ unsafe sealed partial class Executor : IDisposable {
                 }
                 case Op.BUFFER_DATA: {
                     int t = w[i++], size = w[i++];
-                    var data = Payload(w, ref i, ext);
+                    var data = Payload(w, ref i, ext, apart);
                     var b = buffers[BufferFor(t)];
                     if (b.Buf.Handle == 0 || b.Size != (ulong)size) {
                         if (b.Buf.Handle != 0) { var (bb, bm) = (b.Buf, b.Mem); g.Later(() => g.DestroyBuffer(bb, bm)); }
@@ -119,7 +119,7 @@ unsafe sealed partial class Executor : IDisposable {
                 }
                 case Op.BUFFER_SUB_DATA: {
                     int t = w[i++], dst = w[i++];
-                    var data = Payload(w, ref i, ext);
+                    var data = Payload(w, ref i, ext, apart);
                     UploadBuffer(buffers[BufferFor(t)], (ulong)dst, data);
                     break;
                 }
@@ -157,7 +157,7 @@ unsafe sealed partial class Executor : IDisposable {
                 }
                 case Op.TEX_IMAGE: {
                     int t = w[i++], level = w[i++], ifmt = w[i++], tw = w[i++], th = w[i++], td = w[i++], fmt = w[i++], type = w[i++];
-                    var data = Payload(w, ref i, ext);
+                    var data = Payload(w, ref i, ext, apart);
                     var tex = Bound(t);
                     int layer = t >= 0x8515 && t <= 0x851A ? t - 0x8515 : 0;
                     if (level == 0) {
@@ -173,7 +173,7 @@ unsafe sealed partial class Executor : IDisposable {
                 }
                 case Op.TEX_SUB_IMAGE: {
                     int t = w[i++], level = w[i++], x = w[i++], y = w[i++], z = w[i++], tw = w[i++], th = w[i++], td = w[i++], fmt = w[i++], type = w[i++];
-                    var data = Payload(w, ref i, ext);
+                    var data = Payload(w, ref i, ext, apart);
                     int layer = t >= 0x8515 && t <= 0x851A ? t - 0x8515 : z;
                     Upload(Bound(t), level, x, y, layer, tw, th, td, fmt, type, data);
                     break;
@@ -181,7 +181,7 @@ unsafe sealed partial class Executor : IDisposable {
                 // J23: compressed (BC) data, as uploaded: no conversion, no flip (WebGL ignores UNPACK_FLIP_Y for compressed data).
                 case Op.COMPRESSED_TEX_IMAGE: {
                     int t = w[i++], level = w[i++], ifmt = w[i++], tw = w[i++], th = w[i++], td = w[i++];
-                    var data = Payload(w, ref i, ext);
+                    var data = Payload(w, ref i, ext, apart);
                     var tex = Bound(t);
                     bool face = t >= 0x8515 && t <= 0x851A;
                     int layer = face ? t - 0x8515 : 0;
@@ -197,7 +197,7 @@ unsafe sealed partial class Executor : IDisposable {
                 }
                 case Op.COMPRESSED_TEX_SUB_IMAGE: {
                     int t = w[i++], level = w[i++], x = w[i++], y = w[i++], z = w[i++], tw = w[i++], th = w[i++], td = w[i++]; i++; // format
-                    var data = Payload(w, ref i, ext);
+                    var data = Payload(w, ref i, ext, apart);
                     int layer = t >= 0x8515 && t <= 0x851A ? t - 0x8515 : z;
                     UploadCompressed(Bound(t), level, x, y, layer, tw, th, td, data);
                     break;
@@ -395,11 +395,11 @@ unsafe sealed partial class Executor : IDisposable {
         needBarrier = true;
     }
     static int BitOperations_Log2(int v) => System.Numerics.BitOperations.Log2((uint)Math.Max(v, 1));
-    // -2: none; -1 off len: large data copied into the frame arena at the gl call; n >= 0: inline bytes.
-    static ReadOnlySpan<byte> Payload(ReadOnlySpan<int> w, ref int i, ReadOnlySpan<byte> ext) {
+    // -2: none; -1 off len: large data copied into the frame arena at the gl call (off < 0: an array of its own); n >= 0: inline bytes.
+    static ReadOnlySpan<byte> Payload(ReadOnlySpan<int> w, ref int i, ReadOnlySpan<byte> ext, IReadOnlyList<ReadOnlyMemory<byte>> apart) {
         int n = w[i++];
         if (n == -2) return default;
-        if (n == -1) { int off = w[i++], len = w[i++]; return ext.Slice(off, len); }
+        if (n == -1) { int off = w[i++], len = w[i++]; return off < 0 ? apart[-1 - off].Span[..len] : ext.Slice(off, len); }
         var b = MemoryMarshal.AsBytes(w.Slice(i, (n + 3) >> 2))[..n];
         i += (n + 3) >> 2;
         return b;

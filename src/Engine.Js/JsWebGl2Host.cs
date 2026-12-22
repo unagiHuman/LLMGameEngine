@@ -47,6 +47,12 @@ public sealed class JsWebGl2Host : IDisposable
     // Large data written between frames, for the next frame's arena (offsets from its start).
     private byte[] pending = [];
     private int pendingUsed;
+    // Large data that does not fit an arena of ArenaMax bytes gets memory of its own (offset -1 - index): a load may upload
+    // hundreds of MiB in one frame. What the next frame of the same part does not need is freed.
+    private const int ArenaMax = 16 << 20;
+    private readonly List<JsUploadMemory>[] apart;
+    private readonly List<JsUploadMemory>[] apartFree;
+    private List<JsUploadMemory> pendingApart = [];
     private long sequence;
     private PointerButtons buttons;
     private bool inFrame, firstFrameKeepsPart, resetPending;
@@ -71,7 +77,8 @@ public sealed class JsWebGl2Host : IDisposable
         ring = GC.AllocateArray<int>(parts * partWords, pinned: true);
         arenas = new byte[parts][]; arenaUsed = new int[parts];
         partBuffers = new List<int[]>[parts]; partSegments = new List<ReadOnlyMemory<int>>[parts];
-        for (int i = 0; i < parts; i++) arenas[i] = new byte[1 << 20];
+        apart = new List<JsUploadMemory>[parts]; apartFree = new List<JsUploadMemory>[parts];
+        for (int i = 0; i < parts; i++) { arenas[i] = new byte[1 << 20]; apart[i] = []; apartFree[i] = []; }
         runtime = Bundle is { } bundle ? new Jsc.JscPageRuntime(bundle) : new NodePageRuntime(libnodePath, NodeArgs);
         scopes = new JsPageScopes(runtime);
         runtime.CalledFromOutside(() => scopes.Enter());
@@ -119,13 +126,24 @@ public sealed class JsWebGl2Host : IDisposable
                 if (!inFrame && !firstFrameKeepsPart)
                 {
                     int at = (pendingUsed + 15) & ~15, stop = checked(at + data.Length);
-                    if (stop > pending.Length) Array.Resize(ref pending, Math.Max(stop, pending.Length * 2));
-                    data.CopyTo(pending.AsSpan(at));
-                    pendingUsed = stop; CopiedBytes += data.Length;
+                    CopiedBytes += data.Length;
+                    if (stop > ArenaMax) at = Apart(pendingApart, null, data);
+                    else
+                    {
+                        if (stop > pending.Length) Array.Resize(ref pending, Math.Max(stop, pending.Length * 2));
+                        data.CopyTo(pending.AsSpan(at));
+                        pendingUsed = stop;
+                    }
                     CallbackTicks += Stopwatch.GetTimestamp() - t;
                     return JSValue.CreateNumber(at);
                 }
                 int off = (arenaUsed[part] + 15) & ~15, end = checked(off + data.Length);
+                if (end > ArenaMax)
+                {
+                    off = Apart(apart[part], apartFree[part], data); CopiedBytes += data.Length;
+                    CallbackTicks += Stopwatch.GetTimestamp() - t;
+                    return JSValue.CreateNumber(off);
+                }
                 if (end > arenas[part].Length)
                 {
                     var grown = new byte[Math.Max(end, arenas[part].Length * 2)];
@@ -213,6 +231,7 @@ public sealed class JsWebGl2Host : IDisposable
             pending.AsSpan(0, pendingUsed).CopyTo(arenas[part]);
             arenaUsed[part] = pendingUsed; pendingUsed = 0;
         }
+        if (pendingApart.Count > 0) { apart[part].AddRange(pendingApart); pendingApart = []; } // the part's list is empty here
         using var scope = scopes.Enter();
         var argv = new JSValue[args.Length + 1];
         for (int i = 0; i < args.Length; i++) argv[i] = Value(args[i]);
@@ -368,8 +387,22 @@ public sealed class JsWebGl2Host : IDisposable
     {
         part = (part + 1) % parts;
         arenaUsed[part] = 0;
+        foreach (IDisposable unused in apartFree[part]) unused.Dispose();
+        apartFree[part].Clear();
+        (apart[part], apartFree[part]) = (apartFree[part], apart[part]);
         ReleaseOverflow(part);
         return part * partWords;
+    }
+    private static int Apart(List<JsUploadMemory> to, List<JsUploadMemory> free, ReadOnlySpan<byte> data)
+    {
+        int best = -1;
+        for (int i = 0; free is not null && i < free.Count; i++)
+            if (free[i].Length >= data.Length && (best < 0 || free[i].Length < free[best].Length)) best = i;
+        JsUploadMemory memory;
+        if (best < 0) memory = new(data.Length);
+        else { memory = free[best]; free[best] = free[^1]; free.RemoveAt(free.Count - 1); }
+        data.CopyTo(memory.GetSpan()); memory.Used = data.Length; to.Add(memory);
+        return -to.Count;
     }
     // The smallest free buffer that holds n words, else a new one (a power of two of at least 64 Ki words).
     private int[] RentOverflow(int n)
@@ -406,6 +439,7 @@ public sealed class JsWebGl2Host : IDisposable
         return new WebGl2CommandFrame
         {
             Words = ring.AsMemory(b, end - b), Overflow = segments, Arena = arenas[part].AsMemory(0, arenaUsed[part]),
+            ArenaApart = apart[part].Count == 0 ? [] : apart[part].ConvertAll(a => (ReadOnlyMemory<byte>)a.Memory[..a.Used]),
             Sequence = ++sequence, ResetContext = reset,
         };
     }
@@ -437,6 +471,7 @@ public sealed class JsWebGl2Host : IDisposable
         if (tickCallback != null) { using (scopes.Enter()) tickCallback.Dispose(); tickCallback = null; }
         scopes.Dispose();
         runtime.Dispose();
+        if (runtime.FinishedWhenDisposed) scopes.Unpin();
     }
     private bool disposed;
     [Flags] private enum PointerButtons { Primary = 1, Secondary = 2, Middle = 4 }

@@ -17,6 +17,8 @@ public sealed class WebGl2CommandFrame
     public IReadOnlyList<ReadOnlyMemory<int>> Overflow { get; init; } = [];
     /// <summary>Large payloads (over 256 KiB) copied at the gl call, addressed by (offset, length) in the words.</summary>
     public ReadOnlyMemory<byte> Arena { get; init; }
+    /// <summary>Large payloads kept outside <see cref="Arena"/>, one each: offset -1 - index in the words.</summary>
+    public IReadOnlyList<ReadOnlyMemory<byte>> ArenaApart { get; init; } = [];
     public long Sequence { get; init; }
     /// <summary>A new page replaces the previous one (a reload): before this frame runs, the backend drops every GL object,
     /// all GL state and the programs of the previous page, and draws with the programs linked since
@@ -243,8 +245,8 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
             executor.ReadbackPtr = null; executor.ReadbackBytes = 0;
             lock (frames)
             {
-                foreach (var segment in work.Overflow) executor.Execute(segment.Span, work.Arena.Span);
-                executor.Execute(work.Words.Span, work.Arena.Span);
+                foreach (var segment in work.Overflow) executor.Execute(segment.Span, work.Arena.Span, work.ArenaApart);
+                executor.Execute(work.Words.Span, work.Arena.Span, work.ArenaApart);
             }
             work.ReadbackPointer = executor.ReadbackPtr; work.ReadbackBytes = executor.ReadbackBytes;
         }

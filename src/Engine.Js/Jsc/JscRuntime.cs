@@ -22,7 +22,7 @@ internal sealed unsafe class JscRuntime : JSRuntime, IDisposable
     private static readonly nint functionClass = MakeClass("EngineFunction", true), externalClass = MakeClass("EngineExternal", false);
 
     private readonly nint group, ctx, undefined;
-    private readonly nint functionPrototype, weakRef, weakRefDeref, errorConstructor, promiseConstructor, detach;
+    private readonly nint functionPrototype, weakRef, weakRefDeref, errorConstructor, promiseConstructor, detach, define;
     private readonly List<nint> permanent = [];
     private readonly List<List<nint>> scopes = [[]];
     private readonly Stack<List<nint>> freeScopes = new();
@@ -31,7 +31,11 @@ internal sealed unsafe class JscRuntime : JSRuntime, IDisposable
     // Finalizers run in a collection, on whatever thread it runs: they wait here for the owner thread.
     private readonly System.Collections.Concurrent.ConcurrentQueue<(napi_finalize Call, nint Data, nint Hint)> finalizers = new();
     private long nextReference;
-    private nint pending, instanceData;
+    private nint pending;
+    private int held; // functions, externals and buffers that script still holds
+    /// <summary>The page is disposed and every object it made has been finalized.</summary>
+    public bool Finished => disposed && Volatile.Read(ref held) == 0 && finalizers.IsEmpty;
+    private (napi_finalize Call, nint Data, nint Hint) instance;
     private bool disposed;
 
     public JscRuntime()
@@ -42,6 +46,7 @@ internal sealed unsafe class JscRuntime : JSRuntime, IDisposable
         functionPrototype = Permanent("Function.prototype");
         errorConstructor = Permanent("Error"); promiseConstructor = Permanent("Promise");
         weakRef = Permanent("(v => new WeakRef(v))"); weakRefDeref = Permanent("(w => w.deref())");
+        define = Permanent("((o, k, value, get, set, a) => { const d = {enumerable: !!(a & 2), configurable: !!(a & 4)}; if (get || set) { d.get = get; d.set = set; } else { d.value = value; d.writable = !!(a & 1); } Object.defineProperty(o, k, d); })");
         detach = Permanent("(b => { if (typeof b.transfer === 'function') b.transfer(); else structuredClone(b, {transfer: [b]}); })");
     }
 
@@ -90,6 +95,7 @@ internal sealed unsafe class JscRuntime : JSRuntime, IDisposable
         return Text((ReadOnlySpan<char>)chars[..Encoding.UTF8.GetChars(utf8, chars)]);
     }
 
+    private nint Hold(object o) { Interlocked.Increment(ref held); return GCHandle.ToIntPtr(GCHandle.Alloc(o)); }
     private static nint MakeClass(string name, bool callable)
     {
         var d = new ClassDefinition { ClassName = Marshal.StringToCoTaskMemUTF8(name), Finalize = &Finalized };
@@ -185,6 +191,7 @@ internal sealed unsafe class JscRuntime : JSRuntime, IDisposable
         if (data == 0) return;
         var h = GCHandle.FromIntPtr(data);
         if (h.Target is External { Finalize.Handle: not 0 } e) e.Runtime.finalizers.Enqueue((e.Finalize, e.Data, e.Hint));
+        Interlocked.Decrement(ref h.Target is Function f ? ref f.Runtime.held : ref ((External)h.Target!).Runtime.held);
         h.Free();
     }
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -193,6 +200,7 @@ internal sealed unsafe class JscRuntime : JSRuntime, IDisposable
         var h = GCHandle.FromIntPtr(data);
         var e = (External)h.Target!;
         if (e.Finalize.Handle != 0) e.Runtime.finalizers.Enqueue((e.Finalize, e.Data, e.Hint));
+        Interlocked.Decrement(ref e.Runtime.held);
         h.Free();
     }
     private void RunFinalizers()
@@ -203,8 +211,8 @@ internal sealed unsafe class JscRuntime : JSRuntime, IDisposable
     // ---- environment ----
     public override bool IsAvailable(string functionName) => true;
     public override napi_status GetVersion(napi_env env, out uint result) { result = 8; return napi_status.napi_ok; }
-    public override napi_status GetInstanceData(napi_env env, out nint result) { result = instanceData; return napi_status.napi_ok; }
-    public override napi_status SetInstanceData(napi_env env, nint data, napi_finalize finalize, nint hint) { instanceData = data; return napi_status.napi_ok; }
+    public override napi_status GetInstanceData(napi_env env, out nint result) { result = instance.Data; return napi_status.napi_ok; }
+    public override napi_status SetInstanceData(napi_env env, nint data, napi_finalize finalize, nint hint) { instance = (finalize, data, hint); return napi_status.napi_ok; }
     public override napi_status OpenHandleScope(napi_env env, out napi_handle_scope result) { result = new(Open()); return napi_status.napi_ok; }
     public override napi_status CloseHandleScope(napi_env env, napi_handle_scope scope) { Close((int)scope.Handle); return napi_status.napi_ok; }
     public override napi_status OpenEscapableHandleScope(napi_env env, out napi_escapable_handle_scope result) { result = new(Open()); return napi_status.napi_ok; }
@@ -432,9 +440,27 @@ internal sealed unsafe class JscRuntime : JSRuntime, IDisposable
     public override napi_status CreateFunction(napi_env env, string? name, napi_callback cb, nint data, out napi_value result)
     {
         var f = new Function { Runtime = this, Callback = cb, Data = data };
-        nint o = JSObjectMake(ctx, functionClass, GCHandle.ToIntPtr(GCHandle.Alloc(f)));
+        nint o = JSObjectMake(ctx, functionClass, Hold((object)(f)));
         JSObjectSetPrototype(ctx, o, functionPrototype);
         result = Handle(o);
+        return napi_status.napi_ok;
+    }
+    // The library sets the C# stack trace this way on an error that a C# function throws into script.
+    public override napi_status DefineProperties(napi_env env, napi_value js_object, ReadOnlySpan<napi_property_descriptor> properties)
+    {
+        nint* a = stackalloc nint[6];
+        foreach (var p in properties)
+        {
+            napi_value none = new(undefined), get = none, set = none, value = p.value.Handle == 0 ? none : p.value, name = p.name;
+            if (p.utf8name != 0) Take(Text(Marshal.PtrToStringUTF8(p.utf8name)!), out name);
+            if (p.method.Handle != 0) CreateFunction(env, null, p.method, p.data, out value);
+            if (p.getter.Handle != 0) CreateFunction(env, null, p.getter, p.data, out get);
+            if (p.setter.Handle != 0) CreateFunction(env, null, p.setter, p.data, out set);
+            nint e = 0;
+            a[0] = js_object.Handle; a[1] = name.Handle; a[2] = value.Handle; a[3] = get.Handle; a[4] = set.Handle; a[5] = JSValueMakeNumber(ctx, (int)p.attributes);
+            JSObjectCallAsFunction(ctx, define, 0, 6, a, &e);
+            if (e != 0) return Raise(e);
+        }
         return napi_status.napi_ok;
     }
     private static nint* Pack(ReadOnlySpan<napi_value> args, nint* to) { for (int i = 0; i < args.Length; i++) to[i] = args[i].Handle; return to; }
@@ -465,7 +491,7 @@ internal sealed unsafe class JscRuntime : JSRuntime, IDisposable
     public override napi_status CreateExternal(napi_env env, nint data, napi_finalize finalize_cb, nint finalize_hint, out napi_value result)
     {
         var x = new External { Runtime = this, Data = data, Finalize = finalize_cb, Hint = finalize_hint };
-        result = Handle(JSObjectMake(ctx, externalClass, GCHandle.ToIntPtr(GCHandle.Alloc(x)))); return napi_status.napi_ok;
+        result = Handle(JSObjectMake(ctx, externalClass, Hold((object)(x)))); return napi_status.napi_ok;
     }
     public override napi_status GetValueExternal(napi_env env, napi_value value, out nint result)
     {
@@ -488,7 +514,7 @@ internal sealed unsafe class JscRuntime : JSRuntime, IDisposable
     public override napi_status CreateArrayBuffer(napi_env env, nint external_data, int byte_length, napi_finalize finalize_cb, nint finalize_hint, out napi_value result)
     {
         var x = new External { Runtime = this, Data = external_data, Finalize = finalize_cb, Hint = finalize_hint };
-        nint e = 0, b = JSObjectMakeArrayBufferWithBytesNoCopy(ctx, external_data, (nuint)byte_length, &Deallocated, GCHandle.ToIntPtr(GCHandle.Alloc(x)), &e);
+        nint e = 0, b = JSObjectMakeArrayBufferWithBytesNoCopy(ctx, external_data, (nuint)byte_length, &Deallocated, Hold((object)(x)), &e);
         return Result(b, e, out result);
     }
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -642,5 +668,8 @@ internal sealed unsafe class JscRuntime : JSRuntime, IDisposable
         if (pending != 0) { JSValueUnprotect(ctx, pending); pending = 0; }
         JSGlobalContextRelease(ctx); JSContextGroupRelease(group);
         RunFinalizers();
+        // Last, as in Node: the library drops what it kept for this page (without this, a dropped page stays in memory).
+        if (instance.Call.Handle != 0) ((delegate* unmanaged[Cdecl]<napi_env, nint, nint, void>)instance.Call.Handle)(Env, instance.Data, instance.Hint);
+        instance = default;
     }
 }

@@ -21,6 +21,8 @@ internal abstract class JsPageRuntime : IDisposable
     /// <summary>The event loop's due work, without waiting.</summary>
     public abstract void LoopNoWait();
     public abstract void Dispose();
+    /// <summary>No finalizer of the page runs after <see cref="Dispose"/>.</summary>
+    public virtual bool FinishedWhenDisposed => false;
     protected static string Js(string s) => System.Text.Json.JsonSerializer.Serialize(s, JsStringContext.Default.String);
 }
 

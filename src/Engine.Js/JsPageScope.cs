@@ -21,7 +21,15 @@ internal sealed class JsPageScopes(JsPageRuntime runtime) : IDisposable
     {
         if (root is null) return;
         using (Enter()) root.Dispose();
-        root = null;
+        pinned = Pinned(root); root = null;
+    }
+    private nint pinned;
+    /// <summary>Frees the library's pin on the page's context, so that a dropped page leaves the memory. Only once the runtime
+    /// is gone and no finalizer of it can run any more: finalizers look the context up through this pin.</summary>
+    public void Unpin()
+    {
+        if (pinned != 0) System.Runtime.InteropServices.GCHandle.FromIntPtr(pinned).Free();
+        pinned = 0;
     }
 
     internal readonly struct Entered : IDisposable
@@ -61,5 +69,6 @@ internal sealed class JsPageScopes(JsPageRuntime runtime) : IDisposable
 
     // The package version is pinned; a version without these members fails at the first call, not silently.
     [UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = "get_CurrentOrNull")] private static extern JSValueScope? Current(JSValueScope? type);
+    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "get_RuntimeContextHandle")] private static extern nint Pinned(JSValueScope scope);
     [UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = "set_CurrentOrNull")] private static extern void SetCurrent(JSValueScope? type, JSValueScope? value);
 }

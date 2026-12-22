@@ -19,6 +19,11 @@ public sealed record JsScreenGameOptions
     public string Query { get; init; } = "";
     /// <summary>Checks: the page's clock is the frame count (60 a second) and its sound renders into no device.</summary>
     public bool FixedSteps { get; init; }
+    /// <summary>One long frame leaves an extra image waiting for the display, and it never leaves by itself while the game keeps the
+    /// display's pace: every later frame waits and touches show one image later. true: skip one frame when that wait lasts.</summary>
+    public bool CatchUp { get; init; } = true;
+    /// <summary>Diagnostics: <see cref="JsScreenGame.PassTimes"/> gets the GPU time of each pass. The measuring itself slows the GPU.</summary>
+    public bool PassTimes { get; init; }
     /// <summary>The page file, HtmlUi and the C# simulation hooks. Step runs on the calling thread between Tick and AfterStep.</summary>
     public JsGameOptions Game { get; init; } = new();
 }
@@ -55,7 +60,7 @@ public sealed class JsScreenGame : IDisposable
         string root = Path.GetFullPath(options.Folder), html = Path.Combine(root, options.Game.Html);
         if (!File.Exists(html)) throw new JsGameException("JS_GAME_HTML_MISSING: " + html);
         JsWebGl2Host.AppRoot = root; JsWebGl2Host.Bundle = Path.Combine(root, "page.bundle.js");
-        backend = new WebGl2Backend(new WebGl2BackendOptions { CanvasWidth = 300, CanvasHeight = 150, DrawsWholeFrame = true, ShaderPackage = Path.Combine(root, "shaders.pkg") });
+        backend = new WebGl2Backend(new WebGl2BackendOptions { CanvasWidth = 300, CanvasHeight = 150, DrawsWholeFrame = true, PassTimestamps = options.PassTimes, ShaderPackage = Path.Combine(root, "shaders.pkg") });
         current = placeholder; presentFrame = PresentFrame;
         try
         {
@@ -82,14 +87,29 @@ public sealed class JsScreenGame : IDisposable
     public int Draws => backend.Draws;
     /// <summary>The page's animation frame alone (JavaScript with its gl calls), last frame, ms.</summary>
     public double ScriptMilliseconds { get; private set; }
+    /// <summary>The game's own C# before the page's frame (Tick, Step, AfterStep, BeforeFrame), last frame, ms.</summary>
+    public double HookMilliseconds { get; private set; }
+    /// <summary>How long the last frame waited for the previous image to reach the display, ms.</summary>
+    public double WaitMilliseconds { get; private set; }
+    /// <summary>GPU milliseconds of each pass of a recent frame, in order (<see cref="JsScreenGameOptions.PassTimes"/>).</summary>
+    public IReadOnlyList<KeyValuePair<string, double>> PassTimes { get; private set; } = [];
+    /// <summary>Simulation steps left out because the steps themselves take longer than the time they stand for.</summary>
+    public long DroppedSteps { get; private set; }
+    /// <summary>Frames left out to empty the display's queue (<see cref="JsScreenGameOptions.CatchUp"/>).</summary>
+    public int SkippedFrames { get; private set; }
+    private readonly List<PointerSample> held = [];
+    private int waited, sinceSkip, patience = MinimumPatience;
+    private const int MinimumPatience = 30, MaximumPatience = 3600;
     /// <summary>GPU time of the page's drawing in a recent finished frame, ms (0: not known yet).</summary>
     public double GpuMilliseconds { get; private set; }
     private readonly Queue<WebGl2CommandFrame> recent = new();
     /// <summary>Frames of sound given to the device so far.</summary>
     public long SoundFrames => audio?.DeviceFrames ?? 0;
 
+    private JsPageExtensionContext Extension(JSValue global) => new(global, folder, page, false, options.FixedSteps, 1, new Dictionary<string, string>());
     private void Load(string root, string html)
     {
+        (folder, page) = (root, html);
         string config = JsonSerializer.Serialize(new JsGameConfig
         {
             Html = File.ReadAllText(html), Url = new Uri(html).AbsoluteUri + options.Query, Width = CssWidth, Height = CssHeight, DevicePixelRatio = Ratio,
@@ -104,7 +124,7 @@ public sealed class JsScreenGame : IDisposable
                 g["__gameConfig"] = config;
                 g["__audio"] = audio.Bind();
                 if (options.Game.HtmlUi) g["__uiMeasure"] = JSValue.CreateFunction("uiMeasure", a => JSValue.CreateStringUtf16(JsHtmlUi.Measure((string)a[0], a[1].GetValueDouble(), a[2].GetValueInt32())));
-                foreach (var x in JsPageExtensions.All) x.Setup(new JsPageExtensionContext(g, root, html, false, options.FixedSteps, 1, new Dictionary<string, string>()));
+                foreach (var x in JsPageExtensions.All) x.Setup(Extension(g));
                 if (options.Game.Setup is { } setup) { context.Enter(g); try { setup(context); } finally { context.Leave(); } }
             });
         }
@@ -115,14 +135,23 @@ public sealed class JsScreenGame : IDisposable
     /// <summary>One displayed frame. Pointers are in the layer's pixels; seconds since the last frame (0 after a start or a pause).</summary>
     public void Frame(IReadOnlyList<PointerSample> pointers, double seconds)
     {
+        if (Behind()) { held.AddRange(pointers); heldSeconds += seconds; return; }
+        if (held.Count > 0) { held.AddRange(pointers); pointers = [.. held]; held.Clear(); }
+        seconds += heldSeconds; heldSeconds = 0;
         foreach (var p in pointers)
             Guard(() => { var at = p with { Position = p.Position / (float)scale }; if (p.Pointer.Source == InputSource.Touch) js.Touch(at); else js.Pointer(at); });
         Guard(js.RunMicrotasks);
         var game = options.Game; double tick = 1.0 / Math.Max(1, game.TicksPerSecond);
         clock += options.FixedSteps ? 1.0 / 60 : Math.Clamp(seconds, 0, .25);
-        bool ticks = game.Tick != null || game.Step != null;
-        while (ticks && clock - lastTick >= tick - 1e-9) { game.Tick?.Invoke(context); game.Step?.Invoke(context); game.AfterStep?.Invoke(context); context.Tick++; lastTick += tick; }
+        bool ticks = game.Tick != null || game.Step != null; long hooks = System.Diagnostics.Stopwatch.GetTimestamp();
+        while (ticks && clock - lastTick >= tick - 1e-9)
+        {
+            game.Tick?.Invoke(context); game.Step?.Invoke(context); game.AfterStep?.Invoke(context); context.Tick++; lastTick += tick;
+            // Steps slower than real time: catching up would make the next frame later still. The game runs slower instead.
+            if (!options.FixedSteps && System.Diagnostics.Stopwatch.GetElapsedTime(hooks).TotalSeconds > tick && clock - lastTick >= tick) { DroppedSteps += (long)((clock - lastTick) / tick); lastTick = clock; }
+        }
         game.BeforeFrame?.Invoke(context, ticks ? Math.Clamp((clock - lastTick) / tick, 0, 1) : 1);
+        HookMilliseconds = System.Diagnostics.Stopwatch.GetElapsedTime(hooks).TotalMilliseconds;
         long t = System.Diagnostics.Stopwatch.GetTimestamp();
         var words = js.CallFrame("frame", context.Frame * 1000.0 / 60, (int)context.Frame);
         ScriptMilliseconds = System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds;
@@ -130,6 +159,20 @@ public sealed class JsScreenGame : IDisposable
         if (options.FixedSteps) audio.Step(1 / 60.0);
         PrintLogs();
     }
+
+    private double heldSeconds; private string folder, page;
+    // The wait lasted for half a second. A skip that did not help (the GPU itself is late) makes the next try wait twice as long.
+    private bool Behind()
+    {
+        sinceSkip++;
+        waited = WaitMilliseconds > 5 ? waited + 1 : 0;
+        if (!options.CatchUp || options.FixedSteps || waited < patience) return false;
+        patience = SkippedFrames > 0 && sinceSkip < patience + 60 ? Math.Min(patience * 2, MaximumPatience) : MinimumPatience;
+        waited = sinceSkip = 0; SkippedFrames++; WaitMilliseconds = 0; return true;
+    }
+
+    /// <summary>Runs C# that works with the page's script values (JSValue), between two frames.</summary>
+    public T InPage<T>(Func<T> work) { ArgumentNullException.ThrowIfNull(work); return js.InScope(work); }
 
     /// <summary>The next page frame as RGBA (top row first) at <see cref="RenderSize"/>: the canvas with the visible HTML.</summary>
     public byte[] Capture()
@@ -160,8 +203,10 @@ public sealed class JsScreenGame : IDisposable
 
     private void Submit(WebGl2CommandFrame frame, bool wait)
     {
+        long t = System.Diagnostics.Stopwatch.GetTimestamp();
         present.Wait(); // the previous frame: its ring part is free after this
-        recent.Enqueue(frame); if (recent.Count > 4 && recent.Dequeue().GpuMilliseconds is > 0 and var ms) GpuMilliseconds = ms;
+        WaitMilliseconds = System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds;
+        recent.Enqueue(frame); if (recent.Count > 4 && recent.Dequeue() is { GpuMilliseconds: > 0 } done) { GpuMilliseconds = done.GpuMilliseconds; PassTimes = done.GpuSections; }
         backend.Enqueue(frame); frameScene = current; frameWait = wait;
         present.Begin(presentFrame);
         if (wait) present.Wait();
@@ -189,6 +234,8 @@ public sealed class JsScreenGame : IDisposable
         if (disposed) return; disposed = true;
         try { present.Invoke(() => presenter?.EndPresent()); } catch (Exception e) { Console.WriteLine("JS_SCREEN_LAST_FRAME: " + e.Message); }
         present.Invoke(() => { presenter?.Dispose(); renderer?.Dispose(); });
+        // As JsGame does at its end: extensions let go of what they hold of the page.
+        if (js != null && folder != null) foreach (var x in JsPageExtensions.All) try { js.InScope(() => x.Finish(Extension(JSValue.Global), [])); } catch (Exception e) { Console.WriteLine("JS_SCREEN_EXTENSION: " + e.Message); }
         js?.Dispose(); audio?.Dispose(); backend.DisposeCompiler(); present.Dispose();
     }
 }

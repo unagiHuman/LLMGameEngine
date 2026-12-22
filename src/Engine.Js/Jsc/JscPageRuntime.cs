@@ -91,4 +91,5 @@ internal sealed class JscPageRuntime : JsPageRuntime
     public override void LoopOnce() { if (!RunTimers()) Thread.Sleep(1); }
     public override void LoopNoWait() => RunTimers();
     public override void Dispose() => js.Dispose();
+    public override bool FinishedWhenDisposed => js.Finished;
 }
