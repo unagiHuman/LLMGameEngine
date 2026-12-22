@@ -10,7 +10,7 @@ sealed class Leaf {
     public string Name; public int GlType, Size = 1, Offset, ArrayStride, MatrixStride, Cols = 1, Rows = 1; public int Kind; // 0 float 1 int 2 uint 3 bool
     public int Extent => Offset + (Size - 1) * ArrayStride + (Cols - 1) * MatrixStride + Rows * 4;
 }
-sealed class IoVar { public string Name; public int Location, LocAt, Type, GlType, Locations = 1, Kind; }
+sealed class IoVar { public string Name; public int Id, Location, LocAt, Type, GlType, Locations = 1, Kind; }
 sealed class SamplerVar { public string Name; public int GlType, Count = 1, BindingAt, SetAt; public int Dim; public bool Shadow, IsArray; }
 
 sealed class Spirv {
@@ -175,11 +175,33 @@ sealed class Spirv {
             int locs = 1; int gl = 0, kind = 0;
             var ty = Types[t];
             if (ty.Op == 24) { locs = ty.B; (gl, kind, _, _) = GlType(t); }
-            else if (ty.Op == 28) { locs = (int)Consts[ty.B]; }
+            else if (ty.Op == 28) { locs = (int)Consts[ty.B]; if (Types[ty.A].Op is >= 20 and <= 23) (gl, kind, _, _) = GlType(ty.A); }
             else if (ty.Op != 30) (gl, kind, _, _) = GlType(t);
             if (!Dec(v.Id, 30, out int loc, out int at)) throw new Exception("io var without location " + Name(v.Id));
-            r.Add(new() { Name = Name(v.Id), Location = loc, LocAt = at, Type = t, GlType = gl, Locations = locs, Kind = kind });
+            r.Add(new() { Id = v.Id, Name = Name(v.Id), Location = loc, LocAt = at, Type = t, GlType = gl, Locations = locs, Kind = kind });
         }
         return r;
+    }
+
+    // MRT: the fragment outputs the shader statically uses (WebGL's active outputs; a declared but unused one stays an
+    // OpVariable in the SPIR-V), as a bit per location, and those of them that are not float.
+    public (int used, int notFloat) FragmentOutputs() {
+        var touched = new HashSet<int>();
+        for (int i = 5; i < W.Length;) {
+            int op = (int)(W[i] & 0xFFFF), n = (int)(W[i] >> 16);
+            switch (op) {
+                case 61: case 65: case 66: touched.Add((int)W[i + 3]); break;           // OpLoad, OpAccessChain, OpInBoundsAccessChain
+                case 62: touched.Add((int)W[i + 1]); break;                             // OpStore
+                case 63: touched.Add((int)W[i + 1]); touched.Add((int)W[i + 2]); break; // OpCopyMemory
+                case 57: for (int k = 4; k < n; k++) touched.Add((int)W[i + k]); break; // OpFunctionCall arguments
+            }
+            i += n;
+        }
+        int used = 0, notFloat = 0;
+        foreach (var o in Io(3)) {
+            if (!touched.Contains(o.Id)) continue;
+            for (int k = 0; k < o.Locations && o.Location + k < 32; k++) { used |= 1 << (o.Location + k); if (o.Kind != 0) notFloat |= 1 << (o.Location + k); }
+        }
+        return (used, notFloat);
     }
 }

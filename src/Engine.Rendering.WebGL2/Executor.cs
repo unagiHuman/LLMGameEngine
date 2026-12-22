@@ -22,7 +22,12 @@ sealed class GlTexture {
     public Dictionary<long, ImageView> AttViews = new();
 }
 sealed class Attachment { public bool Rb; public int Id, Level, Layer; }
-sealed class Fbo { public Attachment Color, Depth, Stencil; }
+sealed class Fbo {
+    /// <summary>Colour attachments by index (WebGL2 COLOR_ATTACHMENT0 + i; the default framebuffer has one).</summary>
+    public readonly Attachment[] Colors = new Attachment[Executor.MaxColorAttachments]; public Attachment Depth, Stencil;
+    /// <summary>gl.drawBuffers: bit i draws output i into Colors[i]. gl.readBuffer: the attachment read, -1 for NONE.</summary>
+    public int DrawMask = 1, ReadIndex;
+}
 sealed class SamplerBinding { public string Name; public uint Binding; public int Count, Dim; public bool Shadow; public int[] Units; public int GlType; }
 sealed class UniformInfo { public string Name; public int GlType, Size; public List<(int stage, Leaf leaf)> Targets = new(); public SamplerBinding Sampler; }
 sealed class GlProgram {
@@ -34,14 +39,18 @@ sealed class GlProgram {
     public List<IoVar> Inputs = new(); public List<SamplerBinding> Samplers = new();
     public double CompileMs; public string VsFile, FsFile; public uint[] VsWords, FsWords; public long Epoch = -1;
     public bool UsesWindowY;
+    /// <summary>Colour outputs the fragment stage writes (a bit per location), and those that are not float.</summary>
+    public int FsOutputs, FsNotFloat;
     /// <summary>J25: a later link of the same id replaced this program (uniforms by location then reach the new one).</summary>
     public bool Replaced;
     /// <summary>The fragment stage for the y-flipped engine output: gl_FragCoord.y and dFdy as GL has them (window height by specialization constant 7).</summary>
     public uint[] FsFlipWords; public ShaderModule FsFlip;
 }
-readonly record struct PipeKey(int Program, int Layout, int Blend, int BlendFuncs, int DepthRaster, int ColorFmt, int DepthFmt, int Topology, int Samples, int FlipHeight);
+readonly record struct PipeKey(int Program, int Layout, int Blend, int BlendFuncs, int DepthRaster, ulong ColorFmts, int DepthFmt, int Topology, int Samples, int FlipHeight);
 
 unsafe sealed partial class Executor : IDisposable {
+    /// <summary>WebGL2 MAX_COLOR_ATTACHMENTS / MAX_DRAW_BUFFERS at most (Chrome's value too); the device's limit may be lower.</summary>
+    public const int MaxColorAttachments = 8;
     readonly Gpu g; readonly Vk vk; readonly Func<int, GlProgram> linked;
     public readonly HashSet<string> Unsupported = new();
     public readonly List<object> ProgramLog = new();
@@ -61,7 +70,9 @@ unsafe sealed partial class Executor : IDisposable {
     // Vulkan side
     public int Width, Height; public GlTexture DefaultColor, DefaultDepth;
     bool inRendering, needBarrier, renderFlip; int renderFb = -1;
-    bool FrontFaceCw => (frontFace == 0x901) != renderFlip; Extent2D renderExtent; Format renderColorFmt, renderDepthFmt;
+    bool FrontFaceCw => (frontFace == 0x901) != renderFlip; Extent2D renderExtent; Format renderDepthFmt;
+    // The colour attachments drawn into (a bit per index) and their formats, a byte per index (0: none; every colour format here is below 256).
+    int renderDrawMask; ulong renderColorFmts;
     Pipeline boundPipeline; readonly Dictionary<PipeKey, Pipeline> pipelines = new();
     readonly Dictionary<string, int> layoutIds = new(); readonly List<(VertexInputBindingDescription[] b, VertexInputAttributeDescription[] a)> layouts = new();
     readonly Dictionary<(int, int, int, int, int, int, int, int), Sampler> samplers = new();
@@ -85,7 +96,8 @@ unsafe sealed partial class Executor : IDisposable {
         for (int i = 0; i < 16; i++) generic[i * 4 + 3] = 1;
         DefaultColor = NewImage(0x8058, Format.R8G8B8A8Unorm, 0x0DE1, (uint)w, (uint)h, 1, 1);
         DefaultDepth = NewImage(0x88F0, Format.D24UnormS8Uint, 0x0DE1, (uint)w, (uint)h, 1, 1, clearDepthTo: 1);
-        fbos[0] = new Fbo { Color = new Attachment { Rb = true, Id = -1 }, Depth = new Attachment { Rb = true, Id = -2 } };
+        fbos[0] = new Fbo { Depth = new Attachment { Rb = true, Id = -2 } };
+        fbos[0].Colors[0] = new Attachment { Rb = true, Id = -1 };
         rbs[-1] = DefaultColor; rbs[-2] = DefaultDepth;
         foreach (var (dim, sh) in new[] { (1, false), (3, false), (2, false), (4, false), (1, true) }) Dummy(dim, sh);
     }
@@ -204,13 +216,19 @@ unsafe sealed partial class Executor : IDisposable {
                 }
                 case Op.GENERATE_MIPMAP: GenerateMipmap(Bound(w[i++])); break;
                 case Op.CREATE_FRAMEBUFFER: fbos[w[i++]] = new Fbo(); break;
-                case Op.DELETE_FRAMEBUFFER: fbos.Remove(w[i++]); break;
+                case Op.DELETE_FRAMEBUFFER: { int id = w[i++]; if (drawFb == id) drawFb = 0; if (readFb == id) readFb = 0; if (renderFb == id) EndRendering(); fbos.Remove(id); break; }
                 case Op.BIND_FRAMEBUFFER: {
                     int t = w[i++], id = w[i++];
                     if (t == 0x8D40 || t == 0x8CA9) drawFb = id;
                     if (t == 0x8D40 || t == 0x8CA8) readFb = id;
                     break;
                 }
+                case Op.DRAW_BUFFERS: {
+                    int mask = w[i++]; var fb = fbos[drawFb];
+                    if (fb.DrawMask != mask) { if (inRendering && renderFb == drawFb) EndRendering(); fb.DrawMask = mask; }
+                    break;
+                }
+                case Op.READ_BUFFER: fbos[readFb].ReadIndex = w[i++]; break;
                 case Op.FB_TEXTURE: {
                     int t = w[i++], att = w[i++], tt = w[i++], tex = w[i++], level = w[i++], layer = w[i++];
                     if (tt >= 0x8515 && tt <= 0x851A) layer = tt - 0x8515;
@@ -416,7 +434,7 @@ unsafe sealed partial class Executor : IDisposable {
         EndRendering();
         var fb = fbos[target == 0x8CA8 ? readFb : drawFb];
         switch (att) {
-            case 0x8CE0: fb.Color = a; break;
+            case >= 0x8CE0 and < 0x8CE0 + MaxColorAttachments: fb.Colors[att - 0x8CE0] = a; break;
             case 0x8D00: fb.Depth = a; break;
             case 0x8D20: fb.Stencil = a; break;
             case 0x821A: fb.Depth = a; fb.Stencil = a; break;

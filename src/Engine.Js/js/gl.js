@@ -86,12 +86,19 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     [GL.MAX_FRAGMENT_UNIFORM_VECTORS, limits.MAX_FRAGMENT_UNIFORM_VECTORS],
     [GL.MAX_VARYING_VECTORS, limits.MAX_VARYING_VECTORS],
     [GL.MAX_SAMPLES, limits.MAX_SAMPLES], [GL.MAX_UNIFORM_BUFFER_BINDINGS, 24],
-    [GL.MAX_DRAW_BUFFERS, 1], [GL.MAX_COLOR_ATTACHMENTS, 1],
+    [GL.MAX_DRAW_BUFFERS, limits.MAX_DRAW_BUFFERS], [GL.MAX_COLOR_ATTACHMENTS, limits.MAX_COLOR_ATTACHMENTS],
     [0x84FF, limits.MAX_TEXTURE_MAX_ANISOTROPY_EXT],
     [GL.COMPRESSED_TEXTURE_FORMATS ?? 0x86A3, new Uint32Array(compressedFormats)],
     [GL.IMPLEMENTATION_COLOR_READ_FORMAT, GL.RGBA], [GL.IMPLEMENTATION_COLOR_READ_TYPE, GL.UNSIGNED_BYTE],
   ]);
   let viewport = new Int32Array([0, 0, width, height]), scissor = new Int32Array([0, 0, width, height]);
+  let drawFramebuffer = null, readFramebuffer = null;
+  // A colour attachment point beyond MAX_COLOR_ATTACHMENTS stops here (WebGL: INVALID_ENUM / INVALID_OPERATION).
+  function attachment(att) {
+    const k = att - GL.COLOR_ATTACHMENT0;
+    if (k >= limits.MAX_COLOR_ATTACHMENTS && k < 32) throw Error('WEBGL2_COLOR_ATTACHMENT_LIMIT: COLOR_ATTACHMENT' + k + ' (MAX_COLOR_ATTACHMENTS is ' + limits.MAX_COLOR_ATTACHMENTS + ')');
+    return att;
+  }
   let unpackFlipY = false, unpackPremultiply = false;
 
   // J20: like a browser's WebGL2RenderingContext.prototype, the constants and methods live on a prototype object and the
@@ -173,19 +180,45 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     },
     generateMipmap(t) { w1(OP.GENERATE_MIPMAP, t); },
     createFramebuffer() { const o = new Obj('framebuffer'); w1(OP.CREATE_FRAMEBUFFER, o.id); return o; },
-    deleteFramebuffer(o) { if (o) w1(OP.DELETE_FRAMEBUFFER, o.id); },
-    bindFramebuffer(t, o) { w2(OP.BIND_FRAMEBUFFER, t, id(o)); },
-    framebufferTexture2D(t, att, tt, tex, level) { wN(OP.FB_TEXTURE, t, att, tt, id(tex), level, 0); },
-    framebufferTextureLayer(t, att, tex, level, layer) { wN(OP.FB_TEXTURE, t, att, 0, id(tex), level, layer); },
+    deleteFramebuffer(o) {
+      if (!o) return;
+      if (o === drawFramebuffer) drawFramebuffer = null; // a bound framebuffer that is deleted leaves the canvas bound
+      if (o === readFramebuffer) readFramebuffer = null;
+      w1(OP.DELETE_FRAMEBUFFER, o.id);
+    },
+    bindFramebuffer(t, o) {
+      if (t !== GL.READ_FRAMEBUFFER) drawFramebuffer = o || null;
+      if (t !== GL.DRAW_FRAMEBUFFER) readFramebuffer = o || null;
+      w2(OP.BIND_FRAMEBUFFER, t, id(o));
+    },
+    framebufferTexture2D(t, att, tt, tex, level) { wN(OP.FB_TEXTURE, t, attachment(att), tt, id(tex), level, 0); },
+    framebufferTextureLayer(t, att, tex, level, layer) { wN(OP.FB_TEXTURE, t, attachment(att), 0, id(tex), level, layer); },
     createRenderbuffer() { const o = new Obj('renderbuffer'); w1(OP.CREATE_RENDERBUFFER, o.id); return o; },
     deleteRenderbuffer(o) { if (o) w1(OP.DELETE_RENDERBUFFER, o.id); },
     bindRenderbuffer(t, o) { w2(OP.BIND_RENDERBUFFER, t, id(o)); },
     renderbufferStorage(t, ifmt, w, h) { wN(OP.RB_STORAGE, 0, ifmt, w, h); },
     renderbufferStorageMultisample(t, s, ifmt, w, h) { wN(OP.RB_STORAGE, s, ifmt, w, h); },
-    framebufferRenderbuffer(t, att, rt, rb) { w3(OP.FB_RENDERBUFFER, t, att, id(rb)); },
+    framebufferRenderbuffer(t, att, rt, rb) { w3(OP.FB_RENDERBUFFER, t, attachment(att), id(rb)); },
     checkFramebufferStatus: () => GL.FRAMEBUFFER_COMPLETE,
-    drawBuffers(list) { if (list.length > 1) unknown.add('drawBuffers(MRT)'); },
-    readBuffer() {},
+    // One entry per fragment output: NONE, or (as WebGL2 requires) COLOR_ATTACHMENTi at index i; [BACK] for the canvas.
+    drawBuffers(list) {
+      let mask = 0;
+      if (list.length > limits.MAX_DRAW_BUFFERS) throw Error('WEBGL2_DRAW_BUFFERS_LIMIT: ' + list.length + ' draw buffers (MAX_DRAW_BUFFERS is ' + limits.MAX_DRAW_BUFFERS + ')');
+      if (!drawFramebuffer && list.length !== 1) throw Error('WEBGL2_DRAW_BUFFERS_INVALID: the canvas takes [BACK] or [NONE]');
+      for (let k = 0; k < list.length; k++) {
+        const v = list[k];
+        if (v === GL.NONE) continue;
+        if (v !== (drawFramebuffer ? GL.COLOR_ATTACHMENT0 + k : GL.BACK))
+          throw Error('WEBGL2_DRAW_BUFFERS_INVALID: entry ' + k + ' is 0x' + (+v).toString(16) + (drawFramebuffer ? ' (NONE or COLOR_ATTACHMENT' + k + ' there)' : ' (the canvas takes [BACK] or [NONE])'));
+        mask |= 1 << k;
+      }
+      w1(OP.DRAW_BUFFERS, mask);
+    },
+    readBuffer(src) {
+      const k = src === GL.NONE ? -1 : readFramebuffer ? src - GL.COLOR_ATTACHMENT0 : src === GL.BACK ? 0 : NaN;
+      if (!(k >= -1 && k < limits.MAX_COLOR_ATTACHMENTS)) throw Error('WEBGL2_READ_BUFFER_INVALID: 0x' + (+src).toString(16));
+      w1(OP.READ_BUFFER, k);
+    },
     blitFramebuffer(s0, s1, s2, s3, d0, d1, d2, d3, mask, filter) { wN(OP.BLIT_FRAMEBUFFER, s0, s1, s2, s3, d0, d1, d2, d3, mask, filter); },
     invalidateFramebuffer() {},
     // shaders
