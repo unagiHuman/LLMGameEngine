@@ -1,0 +1,193 @@
+{
+  "schema_version": 1,
+  "project": "LLMGameEngine / Lantern Trail",
+  "reviewed_ref": "main as inspected 2026-10-18",
+  "review_mode": "desk",
+  "target_experience": "3つの灯りを集め、門を開いて到達する探索・達成感（仮説）",
+  "evidence": [
+    {
+      "id": "E1",
+      "kind": "source",
+      "ref": "src/Samples.LanternTrail/README.md",
+      "description": "目的と操作、既存Verify・Smokeの説明"
+    },
+    {
+      "id": "E2",
+      "kind": "source",
+      "ref": "src/Samples.LanternTrail/TrailGame.cs",
+      "description": "移動64/128 mm/tick、3灯りの取得・門・勝利のルール"
+    },
+    {
+      "id": "E3",
+      "kind": "source",
+      "ref": "spec/lantern-trail-authoring-v1.md",
+      "description": "制作対象、比較・操作・検証の限定範囲"
+    }
+  ],
+  "criteria": {
+    "target_experience": {
+      "risk": "unknown",
+      "confidence": "low",
+      "reason": "体験の対象層が未確認。探索・収集という解釈自体が仮説。",
+      "evidence_ids": [
+        "E1",
+        "E3"
+      ]
+    },
+    "core_loop": {
+      "risk": "medium",
+      "confidence": "medium",
+      "reason": "回収→門→出口は定義済み。状況の変化と飽きへの耐性は未観察。",
+      "evidence_ids": [
+        "E2"
+      ]
+    },
+    "meaningful_choices": {
+      "risk": "medium",
+      "confidence": "medium",
+      "reason": "灯りの順番は自由。ダッシュの利用判断に費用・制限が存在しない。",
+      "evidence_ids": [
+        "E2"
+      ]
+    },
+    "feedback": {
+      "risk": "unknown",
+      "confidence": "low",
+      "reason": "制作上の状態表示はあるが、理解可能性のプレイテストは未実施。",
+      "evidence_ids": [
+        "E1",
+        "E3"
+      ]
+    },
+    "risk_reward": {
+      "risk": "medium",
+      "confidence": "medium",
+      "reason": "当該ルールに失敗条件・ダッシュの資源コストはない。穏やかな探索なら意図的かもしれない。",
+      "evidence_ids": [
+        "E2"
+      ]
+    },
+    "mastery_pacing": {
+      "risk": "medium",
+      "confidence": "low",
+      "reason": "回収課題はあるが、技能の段階的導入を定義する証拠は不足。",
+      "evidence_ids": [
+        "E2"
+      ]
+    },
+    "balance": {
+      "risk": "medium",
+      "confidence": "medium",
+      "reason": "ダッシュは64→128 mm/tick。直接コストなし。ただし快適移動の選択は許容しうる。",
+      "evidence_ids": [
+        "E2"
+      ]
+    },
+    "replay_motivation": {
+      "risk": "unknown",
+      "confidence": "low",
+      "reason": "同じルールを繰り返したときの動機と実行動は未確認。",
+      "evidence_ids": [
+        "E1",
+        "E2"
+      ]
+    }
+  },
+  "mda": [
+    {
+      "mechanic": "入力Dashが有効なら移動量が64から128mm/tickになる。",
+      "dynamics_prediction": "徒歩よりダッシュが多く選択される可能性",
+      "target_aesthetics": "爽快感、または選択の単調化",
+      "test": "区間ごとのDash使用率・判断理由",
+      "evidence_ids": [
+        "E2"
+      ]
+    },
+    {
+      "mechanic": "灯りを3個回収すると門が開く。回収順は制約されない。",
+      "dynamics_prediction": "探索ルートを任意に選べるが帰結は似る可能性",
+      "target_aesthetics": "探索、達成感",
+      "test": "回収順序の分布・経路を選んだ理由",
+      "evidence_ids": [
+        "E2"
+      ]
+    }
+  ],
+  "issues": [
+    {
+      "id": "I1",
+      "severity": "medium",
+      "dimension": "meaningful_choices",
+      "fact": "Dashで移動量が2倍、移動コストは当該クラスにない",
+      "inference": "区間移動の意思決定が固定化する可能性",
+      "evidence_ids": [
+        "E2"
+      ]
+    },
+    {
+      "id": "I2",
+      "severity": "medium",
+      "dimension": "replay_motivation",
+      "fact": "3灯りは任意の順番で回収できる",
+      "inference": "順番の結果が変わらず探索の再挑戦動機が弱い可能性",
+      "evidence_ids": [
+        "E2"
+      ]
+    }
+  ],
+  "experiments": [
+    {
+      "id": "P1",
+      "issue_ids": [
+        "I1"
+      ],
+      "intervention": "ダッシュ中のみ旋回応答に短い遅れを導入し、移動速度2倍は維持。",
+      "predicted_dynamics": "直線ではダッシュ、灯り直前では徒歩・早めの減速を選び分ける。",
+      "target_experience": "移動判断と操作上達の手応え",
+      "metrics": [
+        "灯り到達区間のダッシュTick比率",
+        "灯り付近の過剰移動回数",
+        "クリア時間と操作の不満理由"
+      ],
+      "test_plan": "現行A/変更Bの同じコース、順序交代の少人数（例6〜10人）探索的試遊。開発中の構成変更は1要素だけ。",
+      "decision_rule": "理由を説明できる選択が増え、誤操作・不満が増えないなら検討継続。副作用のみ増えれば撤回。",
+      "side_effects": [
+        "操作応答の悪化",
+        "アクセシビリティ低下"
+      ],
+      "evidence_ids": [
+        "E2"
+      ],
+      "status": "not_run"
+    },
+    {
+      "id": "P2",
+      "issue_ids": [
+        "I2"
+      ],
+      "intervention": "最初に取得した灯りに対応する近道だけを開放する試作。",
+      "predicted_dynamics": "最初の回収場所を計画・再考するかもしれない。",
+      "target_experience": "発見、経路計画、再挑戦",
+      "metrics": [
+        "回収順序の分布",
+        "意思決定の理由",
+        "自発的な再挑戦・離脱理由"
+      ],
+      "test_plan": "P1とは別の条件で現行版と個別比較し、コース理解の確認後に自由回答を採る。",
+      "decision_rule": "選択を理解し、経路の多様性が増える場合に検討継続。単一最適解や混乱が強まれば不採用。",
+      "side_effects": [
+        "経路の単一化",
+        "ナビゲーションの混乱"
+      ],
+      "evidence_ids": [
+        "E2"
+      ],
+      "status": "not_run"
+    }
+  ],
+  "unknowns": [
+    "狙う対象プレイヤーと感情体験",
+    "操作の気持ちよさ・視認性の実感",
+    "実際の選択率、再プレイ、面白さの評価"
+  ]
+}

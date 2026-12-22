@@ -1,0 +1,4 @@
+interface:
+  display_name: "ゲームの面白さを設計・レビュー"
+  short_description: "MDA、ゲームデザイン理論、8軸評価で改善仮説とプレイテストを設計"
+  default_prompt: "$game-design-critique を使って、ゲームの見た目ではなくプレイヤーの行動・意思決定・ゲームループの面白さを分析し、根拠つきの改善案と検証手順を提案してください。"

@@ -14,6 +14,7 @@
 
 |スキル|使う場面|
 |---|---|
+|[game-design-critique](game-design-critique/SKILL.md)|MDA、レンズ型の問い、パターン、バランス理論でゲームの面白さを机上診断し、改善仮説と試遊手順を作る|
 |[llmgameengine-physics-logging](llmgameengine-physics-logging/SKILL.md)|物理ControllerのConsole／Lab／SDK9で、試遊・通常テスト・詳細調査のログ量を選ぶ|
 |[llmgameengine-gpu-profiling](llmgameengine-gpu-profiling/SKILL.md)|Nsight Graphicsの接続・GPU負荷計測・結果照合と同条件の速度比較|
 
@@ -24,3 +25,5 @@ GPU計測の呼出し例：`$llmgameengine-gpu-profiling この製品のGPU負�
 branch／worktreeごとに実装の対応範囲が異なる。スキルの配置先とエンジン実行先を区別し、対応するcheckoutを確認してから実行する。スキルの存在だけで全手順の実行を依頼されたとは扱わない。
 
 Codexのrepositoryスキル配置規約は[公式ドキュメント](https://learn.chatgpt.com/docs/build-skills#where-codex-loads-local-skills)に従う。スキル一覧へ反映されない場合はCodexを再起動する。
+
+ゲームデザインの呼出し例：`$game-design-critique Lantern Trailを面白さの観点でレビューして`。付属の机上レビューと検証器は[ゲームデザインSkill](game-design-critique/SKILL.md)にまとめる。人間のプレイテストの代わりにはしない。
