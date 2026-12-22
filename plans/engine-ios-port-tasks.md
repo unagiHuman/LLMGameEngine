@@ -65,12 +65,12 @@
 
 ## 段 4：アプリとして使える形にする
 
-- [ ] 4-1 画面と実行ループ：CADisplayLink、回転、safe area、画素の倍率。Xcode 27 を使うなら UIScene の対応も必須
-- [ ] 4-2 入力：マルチタッチを `PointerSample` へ渡す。今タッチを出すのは Windows だけ
-- [ ] 4-3 中断と復帰：背面では GPU への提出を止め、戻った時に表示を作り直す
-- [ ] 4-4 音：AVAudioSession、着信などの割り込み、出力先の切り替え
-- [ ] 4-5 画像と文字：`MacCoreGraphics.cs`、`WindowsTextRasterizer.Mac.cs` を iOS と共用する
-- [ ] 4-6 保存：セーブと cache をアプリ用の書き込み可能な場所へ置く。アプリ本体には書き込めない
+- [x] 4-1 画面と実行ループ：CADisplayLink、回転、safe area、画素の倍率。Xcode 27 を使うなら UIScene の対応も必須
+- [x] 4-2 入力：マルチタッチを `PointerSample` へ渡す。今タッチを出すのは Windows だけ
+- [x] 4-3 中断と復帰：背面では GPU への提出を止め、戻った時に表示を作り直す
+- [x] 4-4 音：AVAudioSession、着信などの割り込み、出力先の切り替え
+- [x] 4-5 画像と文字：`MacCoreGraphics.cs`、`WindowsTextRasterizer.Mac.cs` を iOS と共用する
+- [x] 4-6 保存：セーブと cache をアプリ用の書き込み可能な場所へ置く。アプリ本体には書き込めない
 - [ ] 4-7 テクスチャ：BC が使えない機種向けに ASTC を足す。非対応の時は具体的に診断する
 - [ ] 4-8 ゲームパッド（後回し可）
 

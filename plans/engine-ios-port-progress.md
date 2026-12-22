@@ -133,3 +133,54 @@ CPU の内訳（Instruments の Time Profiler、各 6 秒。計測の分だけ�
 - 長時間の発熱と電池、120 Hz、背面に回った時の動作、画面の回転、古い iPhone は未確認。
 - Windows での再確認は未実施。
 - 代表画像と数値は `artifacts/ios/stage3/`（git の対象外）。
+
+## 段 4：アプリとして使える形にする（2026-12-22）
+
+対象は手元の iPhone 16 Pro Max だけ（D3 の下限は未決定）。代表ゲームは `Samples.LanternTrail`（灯りを 3 つ集めて門を開き、出口へ進む）。左の親指で移動し、右の親指でダッシュする。
+
+### 使い方
+
+```bash
+eng/ios/build-game-package.sh artifacts/ios/game-package
+```
+
+```bash
+eng/ios/run-probe.sh artifacts/ios/game --app game
+```
+
+1 つ目は Mac でシェーダーとゲームの描画設定を変換し、最初の画像と Mac の音を確かめる。2 つ目は端末に入れ、作った指で最後まで遊ぶ検査を動かす。
+
+### 足した部品
+
+- **`src/Engine.Platform.Ios`**：ゲームは `IosGame` を継承し、`IosGameHost.Run(args, () => new MyGame())` で始める。画面の大きさ・倍率・safe area、複数の指（`PointerSample`、`InputSource.Touch`）、中断と復帰、音の一時停止、保存先（`SaveDirectory`、`CacheDirectory`）、書きかけを残さない保存（`WriteSave`）を受け持つ。
+- **音**：`WindowsAudioOutput` が Mac と iOS でも動く。中身は AudioQueue。公開の型と使い方は同じで、Windows の処理は `waveOut` のまま。Mac でも C# のゲームの音が出るようになった。iPhone では消音スイッチに従う（`SoloAmbient`）。
+- **画像と文字**：Mac の ImageIO／CoreText の処理を iOS でも使う。
+- **描画の大きさ**：`DevelopmentPipelinePackage.CreateGpuPresentationRenderer(width, height, …)` を追加。既存の呼び出しは 1920×1080 のまま。Deferred の package は明示して拒否する。
+
+### 実機で確認したこと
+
+`--self-test` の全項目が合格した。
+
+- 指での移動、2 本の指での移動＋ダッシュ、ボタン、門を抜けて終わり、もう一度遊ぶ、最高記録の保持
+- 保存した内容から同じゲームに戻る。壊れた保存は `.refused` として残し、最初から始める
+- 別のアプリを前に出して戻す（本物の切り替え、計 3 回以上）：映像、音、ゲームの続きが戻る
+- 音の割り込み（iOS の通知を模したもの）と、画面の大きさの変更（表示を作り直す）
+
+### 性能と画像
+
+- 後処理（Bloom、色調、トーンマップ、FXAA）つきの 2868×1320 の画像は、Mac と色のハッシュの先頭 12 桁が一致した。
+- 2868×1320 では GPU が 15.3 ms かかり、約 40 fps だった。CPU は 1 コマ 1.9 ms で、原因は RGBA32F の全画面の処理が 5 段続くこと。
+- ゲームは 1912×880（2 倍解像度）で描き、表示で拡大する。GPU 5.7〜6.0 ms（1 回だけ 8.0 ms）、5 秒間のコマ間隔は中央値 16.67、最大 16.70 ms、遅れ 0。
+- package から作る描画では、段をまとめる既存の最適化が効かない（`OwnedEffects` の時は対象外）。端末の解像度のまま描くには、ここと RGBA16F 化が候補。
+
+### Mac の回帰
+
+`SceneWindow` の自己検査 2 回と `ForwardProbe --gpu` の画像は変化なし。JS のゲーム 120 コマ、段 2・3 の実機アプリも合格。
+
+### 未確認・残り
+
+- 本物の指での操作感と、耳で聞いた音は、使う人の確認が要る。検査の指は View の下の `PointerSample` の入口から入れたので、`UITouch` からの変換は自動では確かめていない。
+- 本物の着信、イヤホンの抜き差し、音のサービスの再起動、縦向き、120 Hz、長時間の発熱と電池は未確認。
+- ASTC（4-7）とゲームパッド（4-8）は未着手。手元の iPhone は BC に対応するので、今は困らない。対応機種を広げる時に ASTC が要る。
+- Windows での再確認は未実施。今回は `WindowsAudioOutput` の呼び出し口も変えたので、Windows で音の作例（`scene-audio --self-test`）も確かめる。
+- 代表画像と結果は `artifacts/ios/stage4/`（git の対象外）。

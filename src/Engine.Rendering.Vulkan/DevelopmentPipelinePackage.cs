@@ -63,16 +63,28 @@ public sealed partial class DevelopmentPipelinePackage
     /// <summary>Create a GPU presentation renderer with explicit image-overlay shaders.</summary>
     public ForwardRenderer CreateGpuPresentationRenderer(UiOverlayShaderPaths overlayShaders)
     {ArgumentNullException.ThrowIfNull(overlayShaders);return CreateGpuPresentationRenderer(false,null,overlayShaders);}
+    /// <summary>Create a GPU presentation renderer that renders at the given size, such as a phone screen wider than 16:9.
+    /// The window presenter scales it when the window differs. The other overloads stay at 1920x1080. Deferred packages keep that fixed size and are refused here.</summary>
+    public ForwardRenderer CreateGpuPresentationRenderer(int width,int height,UiOverlayShaderPaths? overlayShaders=null,string? pipelineCacheDirectory=null)
+    {
+        if(Deferred is not null)throw new RenderContractException("GPU_PRESENT_RENDER_EXTENT","A deferred package presents at 1920x1080; use CreateGpuPresentationRenderer without a size.");
+        if(!ForwardRenderer.IsWindowPresentationExtent(width,height))throw new RenderContractException("GPU_PRESENT_RENDER_EXTENT",$"requested {width}x{height}; minimum 960x540.");
+        return CreateForwardPresentation(width,height,false,pipelineCacheDirectory,overlayShaders);
+    }
     /// <summary>Optional initialization timings and a device/driver/package-specific pipeline cache directory.</summary>
     public ForwardRenderer CreateGpuPresentationRenderer(bool profileInitialization,string? pipelineCacheDirectory)
         =>CreateGpuPresentationRenderer(profileInitialization,pipelineCacheDirectory,null);
     private ForwardRenderer CreateGpuPresentationRenderer(bool profileInitialization,string? pipelineCacheDirectory,UiOverlayShaderPaths? overlayShaders)
     {
         if(Deferred is not null)return CreateDeferredRenderer(Settings with{RenderWidth=1920,RenderHeight=1080,OutputWidth=1920,OutputHeight=1080},true,profileInitialization,pipelineCacheDirectory,overlayShaders);
+        return CreateForwardPresentation(null,null,profileInitialization,pipelineCacheDirectory,overlayShaders);
+    }
+    private ForwardRenderer CreateForwardPresentation(int? width,int? height,bool profileInitialization,string? pipelineCacheDirectory,UiOverlayShaderPaths? overlayShaders)
+    {
         var paths=new ForwardShaderPaths("","","","","",""){MaterialPackage=material,MaterialPrograms=MaterialPrograms,OwnedUiVertex=uiVertex,OwnedUiFragment=uiFragment,PipelineCacheIdentity=PayloadSha256,OverlayShaders=overlayShaders};
         paths=paths with {OwnedMsaaShaders=msaaShaders};
-        var display=Settings with{RenderWidth=1920,RenderHeight=1080,OutputWidth=1920,OutputHeight=1080};
-        return new(paths,display,new RenderPipelineShaderPaths(""){AuthoredPost=post,ColorPipeline=ColorPipeline,OwnedEffects=effects,OwnedImagePacking=imagePacking,OwnedTransientValidation=transientValidation,OwnedGeometryValidation=geometryValidation},null,true,profileInitialization,pipelineCacheDirectory);
+        int w=width??1920,h=height??1080;var display=Settings with{RenderWidth=w,RenderHeight=h,OutputWidth=w,OutputHeight=h};
+        return new(paths,display,new RenderPipelineShaderPaths(""){AuthoredPost=post,ColorPipeline=ColorPipeline,OwnedEffects=effects,OwnedImagePacking=imagePacking,OwnedTransientValidation=transientValidation,OwnedGeometryValidation=geometryValidation},null,true,profileInitialization,pipelineCacheDirectory,null,width is null?null:(w,h));
     }
     private ForwardRenderer CreateDeferredRenderer(RenderPipelineSettings settings,bool gpuPresentation,bool profileInitialization,string? pipelineCacheDirectory,UiOverlayShaderPaths? overlayShaders=null)
     {

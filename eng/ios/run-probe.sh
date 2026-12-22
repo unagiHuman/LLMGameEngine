@@ -1,6 +1,6 @@
 #!/bin/bash
 # Build a check app with NativeAOT, install it on the connected iPhone and run its checks.
-#   eng/ios/run-probe.sh <output folder> [--app probe|scene] [--update-lock] [--build-only] [--device <name or id>]
+#   eng/ios/run-probe.sh <output folder> [--app probe|scene|game] [--update-lock] [--build-only] [--device <name or id>]
 # Signing uses the development certificate and profile already on this Mac; nothing is created in the Apple account.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -21,7 +21,9 @@ export DOTNET_ROOT="$root/.tools/dotnet-ios" DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNE
 case "$app_name" in
   probe) project="$root/eng/ios/probe/IosProbe.csproj"; bundle=dev.llmgameengine.iosprobe ;;
   scene) project="$root/eng/ios/scene/IosScene.csproj"; bundle=dev.llmgameengine.iosscene ;;
-  *) echo "unknown app: $app_name (probe or scene)" >&2; exit 2 ;;
+  game) project="$root/src/Samples.LanternTrail.Ios/Samples.LanternTrail.Ios.csproj"; bundle=dev.llmgameengine.lanterntrail
+    [ -f "$root/artifacts/ios/game-package/game/trail.dpv" ] || { echo "GAME_PACKAGE_MISSING: run eng/ios/build-game-package.sh artifacts/ios/game-package first" >&2; exit 3; } ;;
+  *) echo "unknown app: $app_name (probe, scene or game)" >&2; exit 2 ;;
 esac
 product="$(basename "$project" .csproj)"; lock=packages.ios-arm64-native.lock.json
 [ "$locked" = false ] || [ -f "$(dirname "$project")/$lock" ] || { echo "NATIVE_LOCK_MISSING: $lock (run once with --update-lock)" >&2; exit 3; }
@@ -44,19 +46,26 @@ fi
 xcrun devicectl device install app --device "$device" "$app" --timeout 90 >"$out/install.log" 2>&1 || { tail -20 "$out/install.log" >&2; exit 6; }
 # The app stays open after its checks; stop watching when the last line appears or after a minute.
 : >"$out/run.log"
-xcrun devicectl device process launch --console --terminate-existing --device "$device" "$bundle" >"$out/run.log" 2>&1 &
+xcrun devicectl device process launch --console --terminate-existing --device "$device" "$bundle" $([ "$app_name" != game ] || echo --self-test) >"$out/run.log" 2>&1 &
 launch=$!
 for _ in $(seq 1 120); do
-  grep -qE 'PROBE (PASS|FAIL)' "$out/run.log" && break
+  grep -qE 'PROBE (PASS|FAIL)|IOS_GAME_FAILED' "$out/run.log" && break
   kill -0 $launch 2>/dev/null || break
   sleep 0.5
 done
+# The game also has to survive a real trip to the background: open Settings over it and come back.
+if [ "$app_name" = game ] && grep -q 'PROBE PASS' "$out/run.log"; then
+  xcrun devicectl device process launch --device "$device" com.apple.Preferences >/dev/null 2>&1; sleep 3
+  xcrun devicectl device process launch --device "$device" "$bundle" >/dev/null 2>&1
+  for _ in $(seq 1 20); do grep -q 'PROBE back' "$out/run.log" && break; sleep 0.5; done
+fi
 kill $launch 2>/dev/null || true
-grep -oE 'PROBE .*|FAIL .*|[0-9]+ passed.*' "$out/run.log" || tail -20 "$out/run.log"
+grep -oE 'PROBE .*|IOS_.*|FAIL .*|[0-9]+ passed.*' "$out/run.log" || tail -20 "$out/run.log"
 # Images and measurements the app wrote; the calculation probe writes none.
-if [ "$app_name" = scene ]; then
+if [ "$app_name" != probe ]; then
   rm -rf "$out/files"; mkdir -p "$out/files"
   xcrun devicectl device copy from --device "$device" --domain-type appDataContainer --domain-identifier "$bundle" \
     --source Documents --destination "$out/files" >"$out/copy.log" 2>&1 || { tail -5 "$out/copy.log" >&2; exit 7; }
 fi
 grep -q 'PROBE PASS' "$out/run.log"
+[ "$app_name" != game ] || grep -qE 'PROBE back: [1-9][0-9]* new images, [1-9][0-9]* new frames of sound, paused False, same game True' "$out/run.log"

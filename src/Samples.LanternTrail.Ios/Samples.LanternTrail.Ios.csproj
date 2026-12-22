@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Lantern Trail on an iPhone, played with the fingers. Build with eng/ios/run-probe.sh <output> (app: game). Its shaders come from eng/ios/build-game-package.sh. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-ios26.2</TargetFramework>
+    <RuntimeIdentifier>ios-arm64</RuntimeIdentifier>
+    <SupportedOSPlatformVersion>16.0</SupportedOSPlatformVersion>
+    <PublishAot>true</PublishAot>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <StartupObject>Samples.LanternTrail.Ios.App</StartupObject>
+    <ApplicationId>dev.llmgameengine.lanterntrail</ApplicationId>
+    <ApplicationTitle>Lantern Trail</ApplicationTitle>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+    <CodesignKey>Apple Development</CodesignKey>
+  </PropertyGroup>
+  <PropertyGroup><MoltenVk>../../.tools/moltenvk-ios-1.4.2/</MoltenVk><GamePackage>../../artifacts/ios/game-package/</GamePackage></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Samples.LanternTrail/Samples.LanternTrail.csproj" />
+    <ProjectReference Include="../Engine.Platform.Ios/Engine.Platform.Ios.csproj" />
+    <ProjectReference Include="../Engine.Assets/Engine.Assets.csproj" />
+    <ProjectReference Include="../Engine.Gameplay.Scene/Engine.Gameplay.Scene.csproj" />
+    <ProjectReference Include="../Engine.Rendering.Vulkan/Engine.Rendering.Vulkan.csproj" />
+    <Compile Include="../../assets/templates/scene-audio/AudioAssets.cs.template" Link="AudioAssets.cs" />
+    <Compile Include="../../assets/templates/scene-window/Png.cs.template" Link="Png.cs" />
+    <NativeReference Include="$(MoltenVk)MoltenVK.xcframework" Kind="Framework" />
+    <BundleResource Include="$(MoltenVk)LICENSE" LogicalName="MoltenVK-LICENSE.txt" />
+    <BundleResource Include="$(GamePackage)game/trail.dpv" LogicalName="trail.dpv" />
+    <BundleResource Include="$(GamePackage)shaders/ui-overlay.*.spv" LogicalName="shaders/%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

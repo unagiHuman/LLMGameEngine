@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Mac side of the iPhone game: translates its render pipeline into one package, draws the first image and checks the
+       audio output. dotnet GameTool.dll <repository> <shaders> <new output folder> -->
+  <PropertyGroup><OutputType>Exe</OutputType><AllowUnsafeBlocks>true</AllowUnsafeBlocks><GenerateDocumentationFile>false</GenerateDocumentationFile></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../src/Samples.LanternTrail/Samples.LanternTrail.csproj" />
+    <ProjectReference Include="../../../src/Engine.Assets/Engine.Assets.csproj" />
+    <ProjectReference Include="../../../src/Engine.Platform.Windows/Engine.Platform.Windows.csproj" />
+    <ProjectReference Include="../../../src/Engine.Rendering.Vulkan/Engine.Rendering.Vulkan.csproj" />
+    <Compile Include="../../../assets/templates/scene-audio/AudioAssets.cs.template" Link="AudioAssets.cs" />
+    <Compile Include="../../../assets/templates/scene-window/Png.cs.template" Link="Png.cs" />
+  </ItemGroup>
+</Project>
