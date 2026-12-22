@@ -3552,7 +3552,7 @@
       "name": "Audio / PositionalAudio",
       "engine": "Engine.Three.THREE.Audio",
       "difference": "ブラウザの Web Audio の class は THREE.WebAudio.* にある。HRTF は equalpower で鳴る。操作するまで鳴らない決まりは無い。撮影と入力の再生では音を出さない。",
-      "example": "using Engine.Three;\nvar camera = new THREE.PerspectiveCamera();\nvar listener = new THREE.AudioListener();\ncamera.add(listener);\nvar hit = new THREE.PositionalAudio(listener);\nhit.setRefDistance(2);\nnew THREE.AudioLoader().load(\"assets/hit.wav\", buffer => hit.setBuffer(buffer));",
+      "example": "using Engine.Three;\nvar camera = new THREE.PerspectiveCamera();\nvar listener = new THREE.AudioListener();\ncamera.add(listener);\nvar hit = new THREE.PositionalAudio(listener);\nhit.setRefDistance(2);\n// Call this inside ThreeScene.Create(), where assets are cooked.\nSystem.Action load = () => new THREE.AudioLoader().load(\"assets/hit.wav\", buffer => hit.setBuffer(buffer));",
       "refs": ["T:Engine.Three.THREE.Audio", "T:Engine.Three.THREE.PositionalAudio", "T:Engine.Three.THREE.AudioListener", "T:Engine.Three.THREE.AudioLoader"],
       "searchTerms": ["AudioListener", "AudioLoader", "AudioAnalyser", "AudioContext", "sound"],
       "noEquivalent": false
