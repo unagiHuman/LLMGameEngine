@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <title>きつねの森</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #20252e; }
+    #hud { position: absolute; top: 16px; left: 70px; padding: 8px 16px; border-radius: 10px; background: rgba(0,0,0,0.5); color: #fff; font-size: 18px; pointer-events: none; }
+    #menu { position: absolute; top: 16px; right: 70px; display: flex; gap: 12px; }
+    #menu button { height: 44px; line-height: 44px; padding: 0 14px; border: 0; border-radius: 10px; background: rgba(0,0,0,0.5); color: #fff; font-size: 16px; }
+    #stick { position: absolute; left: 70px; bottom: 28px; width: 130px; height: 130px; border-radius: 65px; background: rgba(255,255,255,0.18); }
+    #knob { position: absolute; left: 39px; top: 39px; width: 52px; height: 52px; border-radius: 26px; background: rgba(255,255,255,0.55); pointer-events: none; }
+    #jump { position: absolute; right: 80px; bottom: 40px; width: 96px; height: 96px; line-height: 96px; padding: 0; text-align: center; border: 0; border-radius: 48px; background: rgba(240,150,50,0.6); color: #fff; font-size: 18px; }
+  </style>
+</head>
+<body>
+  <div id="hud">スコア 0 / 12</div>
+  <div id="menu"><button id="sound">音を消す</button><button id="licenses">ライセンス</button></div>
+  <div id="stick"><div id="knob"></div></div>
+  <button id="jump">ジャンプ</button>
+  <script type="module" src="./index.js"></script>
+</body>
+</html>

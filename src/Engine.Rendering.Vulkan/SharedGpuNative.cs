@@ -103,6 +103,15 @@ internal static unsafe class SharedGpuNative
         var semaphoreInfo=new PhysicalDeviceExternalSemaphoreInfo{SType=StructureType.PhysicalDeviceExternalSemaphoreInfo,HandleType=ExternalSemaphoreHandleTypeFlags.OpaqueWin32Bit};var semaphoreProperties=new ExternalSemaphoreProperties{SType=StructureType.ExternalSemaphoreProperties};vk.GetPhysicalDeviceExternalSemaphoreProperties(physical,&semaphoreInfo,&semaphoreProperties);if((semaphoreProperties.ExternalSemaphoreFeatures&(ExternalSemaphoreFeatureFlags.ExportableBit|ExternalSemaphoreFeatureFlags.ImportableBit))!=(ExternalSemaphoreFeatureFlags.ExportableBit|ExternalSemaphoreFeatureFlags.ImportableBit))throw new NotSupportedException("GPU_SHARED_SEMAPHORE_CAPABILITY");
         vk.GetPhysicalDeviceFormatProperties(physical,Format.R8G8B8A8Unorm,out var format);if((format.OptimalTilingFeatures&(FormatFeatureFlags.BlitSrcBit|FormatFeatureFlags.BlitDstBit|FormatFeatureFlags.SampledImageFilterLinearBit))!=(FormatFeatureFlags.BlitSrcBit|FormatFeatureFlags.BlitDstBit|FormatFeatureFlags.SampledImageFilterLinearBit))throw new NotSupportedException("GPU_SHARED_BLIT_CAPABILITY");
     }
+    /// <summary>The same check for slots that never leave this device: no external memory or semaphore is involved.</summary>
+    internal static void ValidatePlainSlot(Vk vk, PhysicalDevice physical, uint width, uint height, bool storage, bool attachment)
+    {
+        var info = ImageInfo(width, height, null, storage, attachment);
+        if (vk.GetPhysicalDeviceImageFormatProperties(physical, info.Format, info.ImageType, info.Tiling, info.Usage, info.Flags, out var properties) != Result.Success)
+            throw new NotSupportedException("GPU_SHARED_IMAGE_CAPABILITY");
+        if (width > properties.MaxExtent.Width || height > properties.MaxExtent.Height)
+            throw new RenderContractException("GPU_SHARED_IMAGE_EXTENT", $"requested {width}x{height}; device maximum {properties.MaxExtent.Width}x{properties.MaxExtent.Height}.");
+    }
     internal static ImageCreateInfo ImageInfo(uint width,uint height,ExternalMemoryImageCreateInfo* external,bool storage=false,bool attachment=false)=>new(){SType=StructureType.ImageCreateInfo,PNext=external,ImageType=ImageType.Type2D,Format=Format.R8G8B8A8Unorm,Extent=new(width,height,1),MipLevels=1,ArrayLayers=1,Samples=SampleCountFlags.Count1Bit,Tiling=ImageTiling.Optimal,Flags=attachment?ImageCreateFlags.CreateMutableFormatBit:0,Usage=SharedUsage|(storage?ImageUsageFlags.StorageBit:0)|(attachment?ImageUsageFlags.ColorAttachmentBit:0),SharingMode=SharingMode.Exclusive,InitialLayout=ImageLayout.Undefined};
     internal static nint ExportMemory(Vk vk,Device device,DeviceMemory memory)
     {var info=new MemoryGetWin32HandleInfoKHR{SType=StructureType.MemoryGetWin32HandleInfoKhr,Memory=memory,HandleType=ExternalMemoryHandleTypeFlags.OpaqueWin32Bit};nint handle=0;var fn=(delegate* unmanaged<Device,MemoryGetWin32HandleInfoKHR*,nint*,Result>)DeviceProc(vk,device,"vkGetMemoryWin32HandleKHR");Check(fn(device,&info,&handle),"ExportMemory");return handle;}

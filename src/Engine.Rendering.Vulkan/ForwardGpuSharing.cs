@@ -44,41 +44,11 @@ public sealed unsafe partial class ForwardRenderer
                 throw new RenderContractException("GPU_PRESENT_PATH_UNSUPPORTED", "This platform presents with WindowPresentPath.RendererDevice only.");
             if (_sharedConnection is not null) throw new RenderContractException("GPU_SHARED_ALREADY_CONNECTED");
             _sharedPlainSlots = true;
-            return ConfigurePlainSlots(width, height, false);
+            var display = SelectDisplay(width, height, true, out bool storageSlots);
+            return ConfigurePlainSlots(width, height, storageSlots, display);
         }
         Own();if(!_gpuSharingSupported)throw new NotSupportedException("GPU_SHARED_DEVICE_EXTENSIONS");if(consumerProcessId<=0||consumerProcessId==Environment.ProcessId&&!localPresentation)throw new RenderContractException("GPU_SHARED_CONSUMER_PID");if(_sharedConnection is not null)throw new RenderContractException("GPU_SHARED_ALREADY_CONNECTED");SharedGpuNative.ValidateCapabilities(_vk,_physical,width,height,localPresentation);
-        bool storage = localPresentation && !_legacyOutputSharedCopy && _displayPackPass is not null &&
-            _effectSteps[^1].Custom?.Shader?.HasDisplayImage == true;
-        if (storage)
-        {
-            try { SharedGpuNative.ValidateCapabilities(_vk, _physical, width, height, true, storage: true); }
-            catch (NotSupportedException) { storage = false; }
-            catch (RenderContractException ex) when (ex.Message.Contains("GPU_SHARED_IMAGE_EXTENT", StringComparison.Ordinal))
-            { storage = false; }
-        }
-        var plan = localPresentation && _windowPresentPath != WindowPresentPath.DxgiFlip && !_legacySharedCopy
-            ? SelectPresentation(width, height) : null;
-        if (plan is { Bloom: false, Scale: false, Source: null } &&
-            (plan.First == DisplayOp.Aces && plan.Fxaa || plan.First == DisplayOp.Fxaa) &&
-            _displayPackPass is null && _deviceLimits.MaxComputeWorkGroupInvocations >= 256)
-        {
-            try
-            {
-                SharedGpuNative.ValidateCapabilities(_vk, _physical, width, height, true, storage: true, attachment: true);
-                storage = true;
-                plan.Tiled = true;
-                plan.Fxaa = false;
-            }
-            catch (NotSupportedException) { }
-            catch (RenderContractException ex) when (ex.Message.Contains("GPU_SHARED_IMAGE_EXTENT", StringComparison.Ordinal)) { }
-        }
-        if (plan is { Tiled: false })
-        {
-            try { SharedGpuNative.ValidateCapabilities(_vk, _physical, width, height, true, storage, attachment: true); }
-            catch (NotSupportedException) { plan = null; }
-            catch (RenderContractException ex) when (ex.Message.Contains("GPU_SHARED_IMAGE_EXTENT", StringComparison.Ordinal))
-            { plan = null; }
-        }
+        var plan = SelectDisplay(width, height, localPresentation, out bool storage);
         // J7: a same-device window presenter reads plain slots of this device; nothing is exported.
         _sharedPlainSlots = localPresentation && _windowPresentPath == WindowPresentPath.RendererDevice;
         if (_sharedPlainSlots) return ConfigurePlainSlots(width, height, storage, plan);
@@ -101,6 +71,49 @@ public sealed unsafe partial class ForwardRenderer
             _sharedSequence=0;_sharedCursor=0;_sharedImported=false;return _sharedConnection=new(Guid.NewGuid(),Environment.ProcessId,consumerProcessId,uuids.Device,uuids.Driver,width,height,_sharedSlots.Select(s=>s.Descriptor!).ToArray()) { StorageOutput = storage, AttachmentOutput = plan is not null };
         }
         catch{DestroyGpuSharing();throw;}
+    }
+    /// <summary>The direct presentation for this connection, and whether its slots also need storage usage.</summary>
+    private ImagePresentation? SelectDisplay(uint width, uint height, bool localPresentation, out bool storage)
+    {
+        storage = localPresentation && !_legacyOutputSharedCopy && _displayPackPass is not null &&
+            _effectSteps[^1].Custom?.Shader?.HasDisplayImage == true;
+        if (storage)
+        {
+            try { ValidateSlots(storage: true); }
+            catch (NotSupportedException) { storage = false; }
+            catch (RenderContractException ex) when (ex.Message.Contains("GPU_SHARED_IMAGE_EXTENT", StringComparison.Ordinal))
+            { storage = false; }
+        }
+        var plan = localPresentation && _windowPresentPath != WindowPresentPath.DxgiFlip && !_legacySharedCopy
+            ? SelectPresentation(width, height) : null;
+        if (plan is { Bloom: false, Scale: false, Source: null } &&
+            (plan.First == DisplayOp.Aces && plan.Fxaa || plan.First == DisplayOp.Fxaa) &&
+            _displayPackPass is null && _deviceLimits.MaxComputeWorkGroupInvocations >= 256)
+        {
+            try
+            {
+                ValidateSlots(storage: true, attachment: true);
+                storage = true;
+                plan.Tiled = true;
+                plan.Fxaa = false;
+            }
+            catch (NotSupportedException) { }
+            catch (RenderContractException ex) when (ex.Message.Contains("GPU_SHARED_IMAGE_EXTENT", StringComparison.Ordinal)) { }
+        }
+        if (plan is { Tiled: false })
+        {
+            try { ValidateSlots(storage, attachment: true); }
+            catch (NotSupportedException) { plan = null; }
+            catch (RenderContractException ex) when (ex.Message.Contains("GPU_SHARED_IMAGE_EXTENT", StringComparison.Ordinal))
+            { plan = null; }
+        }
+        return plan;
+
+        void ValidateSlots(bool storage, bool attachment = false)
+        {
+            if (OperatingSystem.IsWindows()) SharedGpuNative.ValidateCapabilities(_vk, _physical, width, height, true, storage, attachment);
+            else SharedGpuNative.ValidatePlainSlot(_vk, _physical, width, height, storage, attachment);
+        }
     }
     private SharedGpuConnection ConfigurePlainSlots(uint width, uint height, bool storage, ImagePresentation? plan = null)
     {

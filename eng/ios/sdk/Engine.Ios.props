@@ -1,0 +1,25 @@
+<Project>
+  <!-- An iPhone app with the engine: the import of the App project. EngineIosSdk is the folder of this SDK. -->
+  <PropertyGroup>
+    <EngineIosSdk>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..'))/</EngineIosSdk>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-ios26.2</TargetFramework>
+    <RuntimeIdentifier>ios-arm64</RuntimeIdentifier>
+    <SupportedOSPlatformVersion>16.0</SupportedOSPlatformVersion>
+    <PublishAot>true</PublishAot>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+    <CodesignKey Condition="'$(CodesignKey)' == ''">Apple Development</CodesignKey>
+    <!-- The game's own privacy manifest, when it collects data or uses more of the listed functions. -->
+    <EnginePrivacyManifest Condition="'$(EnginePrivacyManifest)' == ''">$(EngineIosSdk)app/PrivacyInfo.xcprivacy</EnginePrivacyManifest>
+  </PropertyGroup>
+  <Import Project="Engine.Library.props" />
+  <ItemGroup>
+    <Reference Include="$(EngineIosSdk)lib-ios/*.dll" />
+    <NativeReference Include="$(EngineIosSdk)moltenvk/MoltenVK.xcframework" Kind="Framework" />
+    <BundleResource Include="$(EnginePrivacyManifest)" LogicalName="PrivacyInfo.xcprivacy" />
+    <BundleResource Include="$(EngineIosSdk)THIRD-PARTY-NOTICES.txt" LogicalName="THIRD-PARTY-NOTICES.txt" />
+    <BundleResource Include="$(EngineIosSdk)shaders/ui-overlay.*.spv" LogicalName="shaders/%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

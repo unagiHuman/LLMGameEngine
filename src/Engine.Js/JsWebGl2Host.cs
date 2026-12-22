@@ -23,21 +23,16 @@ public sealed class JsWebGl2Host : IDisposable
     private readonly int[] ring;
     private readonly byte[][] arenas;
     private readonly int[] arenaUsed;
-    private readonly NodeEmbeddingRuntime runtime;
+    private readonly JsPageRuntime runtime;
     private readonly JsPageScopes scopes;
-    // Node initializes once per process: one platform for every host (a reloaded page gets a new runtime on it).
-    private static NodeEmbeddingPlatform platform;
-    // macOS: .NET suspends threads with SIGUSR1. Node would otherwise reset every signal handler at start and open its
-    // debugger port on that signal.
-    private static NodejsRuntime.NodeEmbeddingPlatformFlags? PlatformFlags => OperatingSystem.IsMacOS()
-        ? NodejsRuntime.NodeEmbeddingPlatformFlags.NoDefaultSignalHandling : null;
-    private static NodejsRuntime.NodeEmbeddingRuntimeFlags? RuntimeFlags => OperatingSystem.IsMacOS()
-        ? NodejsRuntime.NodeEmbeddingRuntimeFlags.DefaultFlags | NodejsRuntime.NodeEmbeddingRuntimeFlags.NoStartDebugSignalHandler : null;
-    private static string platformLibnode;
-    private static readonly object platformLock = new();
     /// <summary>Extra node / V8 command-line options for the process's one libnode platform (diagnostics, e.g. "--trace-opt",
     /// "--trace-deopt"). Read when the first host is created; later changes are ignored.</summary>
     public static string[] NodeArgs { get; set; } = [];
+    /// <summary>The page's script file made by Engine.Js bundle.mjs. When set, pages run on the system's JavaScriptCore (macOS,
+    /// iOS) from this file instead of on libnode from the module files. Null (the default): libnode.</summary>
+    public static string Bundle { get; set; }
+    /// <summary>The folder of the app's files (js/engine and the page) for a page on JavaScriptCore. Default: the executable's folder.</summary>
+    public static string AppRoot { get; set; } = AppContext.BaseDirectory;
     private readonly int owner = Environment.CurrentManagedThreadId;
     // J25: words copied out of a full ring part (overflow) go to pooled buffers. A frame's buffers return to the pool when
     // its ring part is used again (NextPart): the frame that last used a part is recorded by then, as the ring part itself.
@@ -52,6 +47,12 @@ public sealed class JsWebGl2Host : IDisposable
     // Large data written between frames, for the next frame's arena (offsets from its start).
     private byte[] pending = [];
     private int pendingUsed;
+    // Large data that does not fit an arena of ArenaMax bytes gets memory of its own (offset -1 - index): a load may upload
+    // hundreds of MiB in one frame. What the next frame of the same part does not need is freed.
+    private const int ArenaMax = 16 << 20;
+    private readonly List<JsUploadMemory>[] apart;
+    private readonly List<JsUploadMemory>[] apartFree;
+    private List<JsUploadMemory> pendingApart = [];
     private long sequence;
     private PointerButtons buttons;
     private bool inFrame, firstFrameKeepsPart, resetPending;
@@ -76,16 +77,11 @@ public sealed class JsWebGl2Host : IDisposable
         ring = GC.AllocateArray<int>(parts * partWords, pinned: true);
         arenas = new byte[parts][]; arenaUsed = new int[parts];
         partBuffers = new List<int[]>[parts]; partSegments = new List<ReadOnlyMemory<int>>[parts];
-        for (int i = 0; i < parts; i++) arenas[i] = new byte[1 << 20];
-        lock (platformLock)
-        {
-            if (platform is null) { platform = new NodeEmbeddingPlatform(new() { LibNodePath = libnodePath, Args = NodeArgs is { Length: > 0 } ? ["node", .. NodeArgs] : null, PlatformFlags = PlatformFlags }); platformLibnode = Path.GetFullPath(libnodePath); }
-            else if (!string.Equals(platformLibnode, Path.GetFullPath(libnodePath), StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("JS_LIBNODE_MISMATCH: libnode is already loaded from " + platformLibnode);
-        }
-        // The embedder main script only has built-in modules; keep a require for js/engine/import.cjs (see Run).
-        runtime = NodeEmbeddingRuntime.Create(platform, new() { RuntimeFlags = RuntimeFlags, MainScript = "globalThis.__engineRequire = require('module').createRequire(process.execPath);" });
+        apart = new List<JsUploadMemory>[parts]; apartFree = new List<JsUploadMemory>[parts];
+        for (int i = 0; i < parts; i++) { arenas[i] = new byte[1 << 20]; apart[i] = []; apartFree[i] = []; }
+        runtime = Bundle is { } bundle ? new Jsc.JscPageRuntime(bundle) : new NodePageRuntime(libnodePath, NodeArgs);
         scopes = new JsPageScopes(runtime);
+        runtime.CalledFromOutside(() => scopes.Enter());
     }
 
     /// <summary>The libnode file name of this platform (it sits beside the executable).</summary>
@@ -110,9 +106,9 @@ public sealed class JsWebGl2Host : IDisposable
     }
     private void Load(string url, Action<JSValue> globals, ref bool settled, ref string failure)
     {
-        if (!File.Exists(ImportHelper)) throw new FileNotFoundException("JS_IMPORT_HELPER_MISSING", ImportHelper);
         using (var scope = scopes.Enter())
         {
+            runtime.Prepare();
             var host = JSValue.CreateObject();
             host["info"] = JSValue.CreateFunction("info", a => JSValue.CreateStringUtf16(backend.Info));
             host["link"] = JSValue.CreateFunction("link", a =>
@@ -136,13 +132,24 @@ public sealed class JsWebGl2Host : IDisposable
                 if (!inFrame && !firstFrameKeepsPart)
                 {
                     int at = (pendingUsed + 15) & ~15, stop = checked(at + data.Length);
-                    if (stop > pending.Length) Array.Resize(ref pending, Math.Max(stop, pending.Length * 2));
-                    data.CopyTo(pending.AsSpan(at));
-                    pendingUsed = stop; CopiedBytes += data.Length;
+                    CopiedBytes += data.Length;
+                    if (stop > ArenaMax) at = Apart(pendingApart, null, data);
+                    else
+                    {
+                        if (stop > pending.Length) Array.Resize(ref pending, Math.Max(stop, pending.Length * 2));
+                        data.CopyTo(pending.AsSpan(at));
+                        pendingUsed = stop;
+                    }
                     CallbackTicks += Stopwatch.GetTimestamp() - t;
                     return JSValue.CreateNumber(at);
                 }
                 int off = (arenaUsed[part] + 15) & ~15, end = checked(off + data.Length);
+                if (end > ArenaMax)
+                {
+                    off = Apart(apart[part], apartFree[part], data); CopiedBytes += data.Length;
+                    CallbackTicks += Stopwatch.GetTimestamp() - t;
+                    return JSValue.CreateNumber(off);
+                }
                 if (end > arenas[part].Length)
                 {
                     var grown = new byte[Math.Max(end, arenas[part].Length * 2)];
@@ -199,11 +206,7 @@ public sealed class JsWebGl2Host : IDisposable
             global["__ring"] = JSValue.CreateExternalArrayBuffer<int>(ring.AsMemory());
             global["__partWords"] = partWords;
             globals?.Invoke(global);
-            // Node drains its nextTick and promise queues after libuv callbacks; a 1 ms interval keeps the loader moving
-            // while this thread pumps the loop, and is cleared when the import settles.
-            JSValue.RunScript("globalThis.__engineLoad = undefined; globalThis.__engineKeep = setInterval(() => {}, 1);" +
-                $"__engineRequire({Js(ImportHelper)})({Js(url)}).then(() => {{ globalThis.__engineLoad = 'ok'; }}, " +
-                "e => { globalThis.__engineLoad = 'failed: ' + (e && e.stack || e); }).finally(() => clearInterval(globalThis.__engineKeep));");
+            runtime.Import(url);
         }
         var deadline = Stopwatch.StartNew();
         while (!settled)
@@ -211,7 +214,7 @@ public sealed class JsWebGl2Host : IDisposable
             if (deadline.Elapsed > LoadTimeout) throw new InvalidOperationException("JS_MODULE_LOAD_TIMEOUT: " + url);
             // The module body calls C# host functions (info, link) from loop callbacks: they need this parent scope.
             using var scope = scopes.Enter();
-            runtime.RunEventLoopOnce();
+            runtime.LoopOnce();
             var state = JSValue.Global["__engineLoad"];
             if (state.IsUndefined()) continue;
             settled = true;
@@ -234,6 +237,7 @@ public sealed class JsWebGl2Host : IDisposable
             pending.AsSpan(0, pendingUsed).CopyTo(arenas[part]);
             arenaUsed[part] = pendingUsed; pendingUsed = 0;
         }
+        if (pendingApart.Count > 0) { apart[part].AddRange(pendingApart); pendingApart = []; } // the part's list is empty here
         using var scope = scopes.Enter();
         var argv = new JSValue[args.Length + 1];
         for (int i = 0; i < args.Length; i++) argv[i] = Value(args[i]);
@@ -262,10 +266,6 @@ public sealed class JsWebGl2Host : IDisposable
         return body();
     }
 
-    /// <summary>js/engine/import.cjs beside the app (Engine.Js content).</summary>
-    private static string ImportHelper => Path.Combine(AppContext.BaseDirectory, "js", "engine", "import.cjs");
-    private static string Js(string s) => System.Text.Json.JsonSerializer.Serialize(s, JsStringContext.Default.String);
-
     private static JSValue Value(object x) => x switch
     {
         string s => (JSValue)s, int i => (JSValue)i, double d => (JSValue)d, float f => (JSValue)(double)f, bool v => (JSValue)v,
@@ -274,7 +274,7 @@ public sealed class JsWebGl2Host : IDisposable
 
     /// <summary>Let libnode run due timers and promise jobs (once per frame). A timer may call C# host functions (an img element
     /// decoding): they need this parent scope, as while the module loads.</summary>
-    public void RunEventLoop() { Own(); using var scope = scopes.Enter(); RunTicks(); runtime.RunEventLoopNoWait(); }
+    public void RunEventLoop() { Own(); using var scope = scopes.Enter(); RunTicks(); runtime.LoopNoWait(); }
 
     /// <summary>J23: run the promise jobs and nextTick callbacks that are due (a browser's microtask checkpoint): after the
     /// page's input events and after each frame (<see cref="RunEventLoop"/>). Node runs them by itself only after its own
@@ -310,6 +310,25 @@ public sealed class JsWebGl2Host : IDisposable
         else if (sample.Kind is PointerEventKind.Cancel or PointerEventKind.CancelAll) buttons = 0;
         int domButton = sample.Kind == PointerEventKind.Move ? -1 : button switch { PointerButton.Secondary => 2, PointerButton.Middle => 1, _ => 0 };
         return Dispatch(type, "canvas", $"{{\"clientX\":{F(sample.Position.X)},\"clientY\":{F(sample.Position.Y)},\"button\":{domButton},\"buttons\":{(int)buttons},\"pointerId\":1,\"pointerType\":\"mouse\"}}");
+    }
+    private readonly List<int> fingers = [];
+    /// <summary>One finger as pointer events with pointerType 'touch' and a pointerId of its own (client pixels). The first finger
+    /// down is the primary one. CancelAll (the game loses the screen) cancels every finger that is still down.</summary>
+    public void Touch(PointerSample sample)
+    {
+        if (sample.Kind == PointerEventKind.CancelAll) { foreach (int f in fingers.ToArray()) Finger("pointercancel", f, default); return; }
+        int finger = sample.Pointer.Id;
+        if (sample.Kind == PointerEventKind.Down) { if (!fingers.Contains(finger)) fingers.Add(finger); }
+        else if (!fingers.Contains(finger)) return;
+        Finger(sample.Kind switch { PointerEventKind.Down => "pointerdown", PointerEventKind.Up => "pointerup", PointerEventKind.Move => "pointermove", _ => "pointercancel" }, finger, sample.Position);
+    }
+    private int primaryFinger = -1;
+    private void Finger(string type, int finger, System.Numerics.Vector2 at)
+    {
+        if (type == "pointerdown" && fingers.Count == 1) primaryFinger = finger;
+        bool ends = type is "pointerup" or "pointercancel"; if (ends) fingers.Remove(finger);
+        Dispatch(type, "canvas", $"{{\"clientX\":{F(at.X)},\"clientY\":{F(at.Y)},\"button\":{(type == "pointermove" ? -1 : 0)},\"buttons\":{(ends ? 0 : 1)},\"pointerId\":{finger + 2},\"pointerType\":\"touch\",\"isPrimary\":{(finger == primaryFinger ? "true" : "false")}}}");
+        if (ends && finger == primaryFinger) primaryFinger = -1;
     }
     /// <summary>A GameWindow wheel delta (Windows units, 120 per notch, positive away from the user) as a DOM wheel event
     /// (deltaMode 0, 100 pixels per notch, positive toward the user as browsers report it).</summary>
@@ -374,8 +393,22 @@ public sealed class JsWebGl2Host : IDisposable
     {
         part = (part + 1) % parts;
         arenaUsed[part] = 0;
+        foreach (IDisposable unused in apartFree[part]) unused.Dispose();
+        apartFree[part].Clear();
+        (apart[part], apartFree[part]) = (apartFree[part], apart[part]);
         ReleaseOverflow(part);
         return part * partWords;
+    }
+    private static int Apart(List<JsUploadMemory> to, List<JsUploadMemory> free, ReadOnlySpan<byte> data)
+    {
+        int best = -1;
+        for (int i = 0; free is not null && i < free.Count; i++)
+            if (free[i].Length >= data.Length && (best < 0 || free[i].Length < free[best].Length)) best = i;
+        JsUploadMemory memory;
+        if (best < 0) memory = new(data.Length);
+        else { memory = free[best]; free[best] = free[^1]; free.RemoveAt(free.Count - 1); }
+        data.CopyTo(memory.GetSpan()); memory.Used = data.Length; to.Add(memory);
+        return -to.Count;
     }
     // The smallest free buffer that holds n words, else a new one (a power of two of at least 64 Ki words).
     private int[] RentOverflow(int n)
@@ -412,6 +445,7 @@ public sealed class JsWebGl2Host : IDisposable
         return new WebGl2CommandFrame
         {
             Words = ring.AsMemory(b, end - b), Overflow = segments, Arena = arenas[part].AsMemory(0, arenaUsed[part]),
+            ArenaApart = apart[part].Count == 0 ? [] : apart[part].ConvertAll(a => (ReadOnlyMemory<byte>)a.Memory[..a.Used]),
             Sequence = ++sequence, ResetContext = reset,
         };
     }
@@ -443,6 +477,7 @@ public sealed class JsWebGl2Host : IDisposable
         if (tickCallback != null) { using (scopes.Enter()) tickCallback.Dispose(); tickCallback = null; }
         scopes.Dispose();
         runtime.Dispose();
+        if (runtime.FinishedWhenDisposed) scopes.Unpin();
     }
     private bool disposed;
     [Flags] private enum PointerButtons { Primary = 1, Secondary = 2, Middle = 4 }

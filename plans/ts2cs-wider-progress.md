@@ -48,3 +48,14 @@
 - `clear()` を呼ぶフレームで、同じ材質の全画面パスがすべて最後の uniform の値で描かれていた（ぼかしが縦だけになり、bloom が全体を明るくした）。確認項目 `three-per-call-values-after-clear` を追加。
 
 ts2cs で直したもの：`1 / renderTarget.width` が C# の整数の割り算で 0 になっていた。Engine.Three の int のメンバーを `engine-api.json` の `intMembers` に載せ、小数で割る。
+
+## 2026-12-22：mac-port の変更との統合
+
+iOS 対応（`mac-port`）で直した数の計算と、この文書の広げた範囲を、両方残して 1 つにした。
+
+- 型付き配列と整数の計算は、倍精度で計算して最後に 1 回だけ変換する。`Engine.Three` の整数の値（`renderTarget.width` など）にも同じ規則を使う。
+- `a[i++] += x` のように添字が何かを変える書き方は、止めずに、添字を 1 回だけ計算する C# を出す（`Js.once`）。
+- 配列・文字列・`Map`・`Math` の method は、ランタイムにある物だけを通す。以前は変換を通って C# のビルドで落ちていた `copyWithin`、初期値の無い `reduce` などを、変換の時点で止める。
+- 確認：`tests/run.mjs` はすべて成功、`tests/behaviour.mjs` は JavaScript と C# の出力 114 行が一致。魚群ゲームの 3 つの画面と直交カメラの例は停止 0。
+
+Mac と iPhone での作り直しは、この統合の後には未確認。

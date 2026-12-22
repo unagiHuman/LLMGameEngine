@@ -1,0 +1,17 @@
+<Project>
+  <!-- The Mac side of a three.js iPhone game, for a game's own project: a game with C# hooks imports this, adds its C# files and sets
+       Tool.Game in a module initializer. PublishAot=true checks the phone's kind of program on the Mac. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType><RuntimeIdentifier>osx-arm64</RuntimeIdentifier><AssemblyName>JsGameTool</AssemblyName>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks><GenerateDocumentationFile>false</GenerateDocumentationFile><JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+    <!-- Silk.NET's package lookup, as in Samples.ThreeJs. -->
+    <WarningsNotAsErrors Condition="'$(PublishAot)' == 'true'">$(WarningsNotAsErrors);IL3000;IL3002</WarningsNotAsErrors>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(MSBuildThisFileDirectory)../../../src/Engine.Js.Game/Engine.Js.Game.csproj" />
+    <Compile Include="$(MSBuildThisFileDirectory)Program.cs" Link="Tool.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../../../assets/templates/scene-window/Png.cs.template" Link="Png.cs" />
+    <Compile Include="$(MSBuildProjectDirectory)/*.cs" Exclude="$(MSBuildThisFileDirectory)Program.cs" />
+  </ItemGroup>
+</Project>

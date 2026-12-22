@@ -86,8 +86,8 @@ public sealed unsafe partial class ForwardRenderer
         _vk.GetPhysicalDeviceFeatures(_physical,out var selectedFeatures);
         _independentBlendEnabled=selectedFeatures.IndependentBlend;
         _wireframeSupported = selectedFeatures.FillModeNonSolid;
-        bool textureAnisotropy = (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()) && selectedFeatures.SamplerAnisotropy;
-        _blockCompressionEnabled = (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()) && selectedFeatures.TextureCompressionBC;
+        bool textureAnisotropy = (OperatingSystem.IsWindows() || AppleHost.IsCurrent) && selectedFeatures.SamplerAnisotropy;
+        _blockCompressionEnabled = (OperatingSystem.IsWindows() || AppleHost.IsCurrent) && selectedFeatures.TextureCompressionBC;
         _gpuProfilePreciseCoverage = _gpuProfileDrawsEnabled && _gpuProfileCoverageRequested && selectedFeatures.OcclusionQueryPrecise;
         var enabledFeatures=new PhysicalDeviceFeatures{IndependentBlend=_independentBlendEnabled,SamplerAnisotropy=textureAnisotropy,FillModeNonSolid=_wireframeSupported,TextureCompressionBC=_blockCompressionEnabled};
         enabledFeatures.FragmentStoresAndAtomics = selectedFeatures.FragmentStoresAndAtomics;

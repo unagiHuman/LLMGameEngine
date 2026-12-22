@@ -56,17 +56,18 @@ public sealed class TrailScene
     }
     private void Add(string id, string mesh, string material, Vector3 scale, Vector3 at)
         => Builder.AddInstance(id, mesh, material, Matrix4x4.CreateScale(scale) * Matrix4x4.CreateTranslation(at), nextId++, castShadow: material != "glow");
-    public static ForwardCamera Camera(TrailLook look, bool close = false)
+    // aspect: width over height of a window that is not 16:9; the height of the view stays.
+    public static ForwardCamera Camera(TrailLook look, bool close = false, float? aspect = null)
     {
         var eye = close ? new Vector3(4.1f, 5.3f, -6.5f) : new Vector3(8.4f, 10.4f, -13.5f);
         var target = close ? new Vector3(-.5f, .35f, -.8f) : new Vector3(0, .45f, .35f);
-        var projection = Matrix4x4.CreateOrthographic(close ? 7.2f : 13.8f, close ? 4.05f : 7.7625f, .1f, 70); projection.M22 *= -1;
+        var projection = Matrix4x4.CreateOrthographic(aspect is { } a ? a * (close ? 4.05f : 7.7625f) : close ? 7.2f : 13.8f, close ? 4.05f : 7.7625f, .1f, 70); projection.M22 *= -1;
         var lightProjection = Matrix4x4.CreateOrthographic(13, 13, .1f, 35); lightProjection.M22 *= -1;
         return new(Matrix4x4.CreateLookAt(eye, target, Vector3.UnitY) * projection, eye, Vector3.Normalize(eye - target), true,
             Matrix4x4.CreateLookAt(look.Sun, Vector3.Zero, Vector3.UnitY) * lightProjection, Vector3.Normalize(look.Sun),
             look.LightColor, look.Intensity, look.Ambient, 1);
     }
-    public RenderSceneFrame Bind(LogicSnapshot snapshot, TrailLook look, byte[] authoritativeSave, bool close = false)
+    public RenderSceneFrame Bind(LogicSnapshot snapshot, TrailLook look, byte[] authoritativeSave, bool close = false, float? aspect = null)
     {
         var s = state; var player = snapshot.Get("player"); var progress = snapshot.Get("progress");
         float x = player.Read(s.X) / 1000f, z = player.Read(s.Z) / 1000f;
@@ -93,7 +94,7 @@ public sealed class TrailScene
             visible[i] = show;
             Builder.SetInstanceMaterial("lamp" + i, i < progress.Read(s.Count) ? "glow" : "trim");
         }
-        Builder.SetCamera("camera", Camera(look, close));
+        Builder.SetCamera("camera", Camera(look, close, aspect));
         string canonical = "{\"saveSha256\":\"" + Convert.ToHexStringLower(SHA256.HashData(authoritativeSave)) + "\"}";
         var binding = new ForwardBinding("lantern-trail", sourceHash, canonical,
             Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(canonical))), sourceHash, checked((int)snapshot.Tick), 1, 1);

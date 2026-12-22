@@ -1,0 +1,14 @@
+<!doctype html>
+<!-- The pointer events a page gets from fingers: eng/ios/build-js-game-package.sh <out> --game eng/ios/js-game-tool/touch prints them as TOUCH lines. -->
+<html><head><style>body { margin: 0; } #b { position: absolute; left: 780px; top: 300px; width: 96px; height: 96px; background: #a40; }</style></head>
+<body><div id="b"></div><script type="module">
+import * as THREE from 'three';
+const renderer = new THREE.WebGLRenderer(), scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 10);
+renderer.setPixelRatio(devicePixelRatio); renderer.setSize(innerWidth, innerHeight); document.body.appendChild(renderer.domElement);
+camera.position.z = 3; scene.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshNormalMaterial()));
+let moves = 0;
+const say = e => { if (e.type.endsWith('move') && ++moves % 40) return; console.log('TOUCH', e.type, e.target === renderer.domElement ? 'canvas' : e.target.id || e.target.localName, e.pointerType ?? '-', e.pointerId ?? '-', e.isPrimary ?? '-', e.button, e.buttons, Math.round(e.clientX) + ',' + Math.round(e.clientY)); };
+for (const t of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'mousemove', 'mousedown', 'mouseup', 'click']) window.addEventListener(t, say);
+for (const t of ['blur', 'focus', 'resize']) window.addEventListener(t, () => { console.log('TOUCH', t, innerWidth, innerHeight, devicePixelRatio); if (t === 'resize') renderer.setSize(innerWidth, innerHeight); });
+renderer.setAnimationLoop(() => renderer.render(scene, camera));
+</script></body></html>

@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Mac side of a three.js iPhone game without C# of its own (eng/ios/build-js-game-package.sh): runs the page to collect its
+       shaders, and runs the packed game as the phone does, without a window. -->
+  <Import Project="JsGameTool.props" />
+</Project>

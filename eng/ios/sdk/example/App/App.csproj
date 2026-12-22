@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The iPhone app: screen, fingers, interface, sound and saves. Everything else comes from Engine.Ios.props. -->
+  <PropertyGroup>
+    <StartupObject>Samples.LanternTrail.Ios.App</StartupObject>
+    <ApplicationId>dev.llmgameengine.lanterntrail</ApplicationId>
+    <ApplicationTitle>Lantern Trail</ApplicationTitle>
+    <AppIcon>AppIcon</AppIcon>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+  </PropertyGroup>
+  <Import Project="$(EngineIosSdk)build/Engine.Ios.props" />
+  <ItemGroup>
+    <ProjectReference Include="../Game/Game.csproj" />
+    <BundleResource Include="../out/game/trail.dpv" LogicalName="trail.dpv" />
+  </ItemGroup>
+</Project>

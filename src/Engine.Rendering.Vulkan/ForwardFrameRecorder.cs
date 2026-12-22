@@ -61,7 +61,7 @@ public sealed unsafe partial class ForwardRenderer
         WindowPresentPath presentPath, string? pipelineCacheDirectory = null)
     {
         ArgumentNullException.ThrowIfNull(frameRecorder);
-        return new(paths, null, null, null, true, false, pipelineCacheDirectory, null, (width, height), frameRecorder: frameRecorder, presentPath: presentPath);
+        return new(paths, null, null, null, true, false, pipelineCacheDirectory, null, (width, height), frameRecorder: frameRecorder, requestedPresentPath: presentPath);
     }
     private readonly Dictionary<ulong, (Guid Owner, RenderMemoryAllocation Allocation)> _recorderAllocations = new();
 

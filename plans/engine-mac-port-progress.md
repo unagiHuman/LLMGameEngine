@@ -52,3 +52,42 @@
 - osx-arm64 の SDK 用 lock は repository に無いので、restore は lock を固定せず、lock は一時の build フォルダーに書く（`src/` は書き換えない）。
 - 確認（Windows）：Offload を抜いた SDK の写しに `--rid win-x64` で実行し、Offload だけが作られ、xml は公開 SDK と同じ byte。2 回目は「足りない物は無い」で終了。`src/` に差分なし。Mac での実行と、変換済み C# を戻したゲームの build・自己確認は Mac 側で行う。
 - 残り：Mac 用 SDK を engine の手順で作る事（`sdk-fast-soft.ps1` 等の `win-x64` 固定、osx-arm64 の SDK 用 lock）。
+
+## 2026-12-22：three.js のゲームの動作確認（iOS 対応の後）
+
+`aa773209` から一時の SDK を作り、魚群シミュレーターの固定版 `sim-44` の写しで確認した（元のゲームとセーブは変更なし）。Apple M3、1920×1080。別のセッションの計算が同時に動いていたので、速さは目安。
+
+- **画像**：餌の場面（200 コマ目）と 2 万匹の場面（120 コマ目）は、iOS 対応の前の `ee23fc0` と完全に一致。iOS 対応による three.js の画像の変化は見つからなかった。
+- **速さ**：今のエンジンのままでは遊べない。以前からの問題で、`ee23fc0` も同じ。
+
+| エンジン（サメの場面、各 20 秒） | フレーム間隔の中央値 |
+| --- | --- |
+| `ee23fc0`（2 回） | 130／110 ms |
+| `aa773209`（2 回） | 131／89 ms |
+| `ee23fc0` ＋ 試験用パッチ（今遊んでいる版） | 16.9 ms |
+| `aa773209` ＋ 試験用パッチ | 16.7 ms（2 万匹の場面も 16.7 ms） |
+
+- **原因**：`SpirvWebGlRules` が全ての浮動小数点演算に付ける `NoContraction`。Metal では最適化できない関数呼び出しになる。
+- **試験用パッチ**：`allow-contraction.patch`（既定は切、ゲームごとに選ぶ）は `aa773209` にもそのまま当たる。3 場面の画像は、今遊んでいる版と完全に一致。パッチなしとの差は、餌の場面で全体の 3.4% の値、平均 0.07／255、最大 95／255。この節の測定の後、形を変えてエンジンに入れた（下の節）。
+- **標準のサンプル**（パッチなし）：`j9b-check`、`envlight-check` は合格。場面 1〜5、`orbit`、`lifetime`、`ecs-fast`（1 万匹、60.0 fps）は成功。`window` は user32 で画面を撮るため Mac では動かない。Mac では `--present-path rendererdevice` を付ける。
+
+未確認：人の操作、耳での音、長時間の動作、Windows、iPhone（three.js は段 6）。サメの場面の撮影は、パッチなしだと 100 秒で終わらず比べていない。記録は `artifacts/mac/threejs-check-20261222/`（git の対象外）。
+
+## 2026-12-22：Metal では演算の厳密化を自動で外す
+
+ユーザーの承認で、上の試験用パッチを自動判定の形にして入れた。
+
+- **規則**：shader の演算を書いたまま残す指定（`NoContraction`）は、Metal（MoltenVK を使う macOS・iOS）では付けない。Windows は従来どおり付ける。
+- **ゲームごとの選択**：csproj の `RuntimeHostConfigurationOption` で `Engine.WebGL2.AllowContraction` を `true`（外す）か `false`（付ける）にすると、どの環境でもその指定が優先する。名前は試験用パッチと同じなので、魚群ゲームの設定はそのまま使える。C# からは `WebGl2BackendOptions.UnfusedArithmetic`。
+- **表示**：`--stats` と自己検査の結果に `unfusedArithmetic` を出す。
+- **SPIR-V の disk cache**：2 つの規則は版の文字が違い、混ざらない。厳密な側の版は変えていないので、Windows の既存の cache はそのまま使える作り。
+- 説明は [`js-backend.md`](../eng/binary-sdk/docs/js-backend.md) と[仕様](../spec/js-backend-browser-surface-v1.md)に追記。
+
+確認（Apple M3。`sim-44` の写しから設定を外し、自動判定だけで実行）：
+
+- サメの場面は中央値 16.7 ms、p99 19.5 ms（15 秒）。変更前は約 90〜130 ms。
+- 餌・サメ・2 万匹の 3 場面の画像は、今遊んでいる版と完全に一致。`false` にした 2 万匹の場面は、変更前のエンジンの画像と完全に一致。撮影に 93 秒かかり（自動判定なら 8 秒）、1 回目は 100 秒の打ち切りで失敗した。
+- `j9b-check`、`envlight-check`（Windows の Chrome の画像が基準）は合格。場面 1〜5、`orbit`、`ecs-fast` は成功。
+- **継ぎ目**：代表的な hash 4 種の値ノイズを、原点の近くと遠くで描いて調べ、外した場合も付けた場合も継ぎ目は 0 画素。入力を最後の桁ほどずらすと、同じ検査が 1,010〜71,354 画素を検出した。ほかの式で継ぎ目が出ないことまでは示さない。出た時は `false` を試す。
+
+未確認：Windows のビルドと動作、NativeAOT、iPhone の three.js（段 6）、M3 以外の Mac。手元の魚群ゲームは、今も以前の試験用 SDK を使っている。
