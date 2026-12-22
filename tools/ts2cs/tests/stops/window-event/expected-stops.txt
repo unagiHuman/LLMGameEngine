@@ -1,0 +1,13 @@
+TS2CS_DOM_API src/index.ts:6:1
+TS2CS_DOM_API src/index.ts:7:1
+TS2CS_DOM_API src/index.ts:8:1
+TS2CS_ES_API src/index.ts:9:12
+TS2CS_ES_API src/index.ts:9:38
+TS2CS_ANY src/index.ts:10:7
+TS2CS_ANY src/index.ts:10:15
+TS2CS_ANY src/index.ts:11:8
+TS2CS_ANY src/index.ts:11:13
+TS2CS_ANY src/index.ts:12:20
+TS2CS_ANY src/index.ts:13:23
+TS2CS_ES_API src/index.ts:14:13
+TS2CS_DOM_API src/index.ts:17:7

@@ -110,7 +110,7 @@ TypeScript の関数1つを GLSL と WGSL へ変換する試作（`games/tsl-pro
 - 作者は `src/<name>.compute.ts` に関数を書き、ページで `engine/compute` の `computeOf` から使う。buffer は引数の名前で渡す。build と開発 session が自動で変換する。
 - ブラウザ用は `publish-js-web.ps1`（導入版では `engine web <folder>`）。製品から、相対 path だけの静的なフォルダーを作る。
 
-確認（未 commit のツリーから作った SDK 候補、Windows、GPU 1台）：
+確認（SDK 候補、Windows、GPU 1台）：
 
 - 虫のゲームの写しを新しい入口へ直した。記録した入力の 960 frame 目の絵は、公開中の SDK の製品と全画素同じ（生成物と下回りの計 539 行がゲームから消える）。Chrome WebGPU でも error なしで動いた。
 - 最小例：CoreCLR と NativeAOT の絵は全画素同じ。エンジンと Chrome は、左上の文字を除いて差 >32 の画素が 0.0012%。
@@ -125,3 +125,21 @@ TypeScript の関数1つを GLSL と WGSL へ変換する試作（`games/tsl-pro
 - 失敗した frame の直後に直したページを保存すると、再読み込みせずに開発 session が終わった。
 
 未確認：NVIDIA 以外の GPU、macOS、Chrome 以外のブラウザ、itch.io への実際の掲載（同じ形の下位フォルダーから配って確認）。TypeScript 5.7.3 の file は npm の原本と照合していない。
+
+### 統合と公開
+
+- `engine` の `ff895392` に統合・push、SDK `20261222-145617-9e46443`（ブラウザの部品つき）を公開。統合の直前に入った iOS 対応と描画のまとめ方（WholePasses、Metal だけ）を取り込み、その tree の SDK 候補で上の確認をやり直した（公開版との差は README・スキルの文書だけ）。
+- Node.js の起動は `JsPageRuntime.cs` の `NodePageRuntime` へ移ったので、変換の道具（`JsTool`）もそれを使う。iPhone（JavaScriptCore）の上では変換を動かさない。変換済みの製品を iPhone へ載せる経路は未確認。
+
+## 虫のゲームの切り替えとヌメリ（2026-12-23）
+
+`games/worm-weave-tsl/`（git 外）を上の SDK と新しい書き方へ切り替え、粘液を足した。入れる前の写しは同所の `before-slime/`。
+
+- 体：肌の上に clearcoat の膜（粗さ 0.2、水滴状のむら）。肌は暗く赤くした。画面で数 px しかない虫では膜を弱く鈍くし、ちらつきを抑える。
+- 床：512×512（約 3 cm）の格子に、虫が触れた所の厚み・湿り・乾いた跡を持つ（kernel `spreadSlime`）。目地とくぼみに先にたまり、約 30 秒で乾き、鈍い跡が約 2 分残る。
+- 速さ（10万匹、1280×720、40 frame×3 を交互に2回、CoreCLR）：立ち姿の全体 約 8.7 → 9.8 ms、計算 0.69 → 0.81 ms、描画 7.9 → 8.7 ms。
+- 隣り合う frame の差（正面）：40 階調を超える画素 0.96% → 1.06%、80 を超える画素 0.16% → 0.25%。
+- 未対応：人形・壁・台の上の濡れ、虫の間で糸を引く粘液。床の格子の外（16 m 四方より外）には跡が残らない。
+- 製品（NativeAOT）：記録した入力3本（ぶつける・飛びつく・這う）が error なしで再生。ウィンドウ（1600×900 CSS px、出力 2000×1125、1008 frame）の間隔は中央値 16.7 ms、p99 18.3 ms、最大 242.7 ms（1 回だけの大きい値で、原因は未調査）。
+- Chrome WebGPU：実際のマウスとキーで、引き寄せる→ぶつける→崩れて這う→編み上がるまで error なし。
+- 見た目：反射が当たる角度では粘液に見えるが、上から見下ろすと茶色い染みに近い。画質は未受理。

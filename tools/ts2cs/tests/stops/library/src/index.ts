@@ -6,7 +6,7 @@ interface C extends A, B { z: number }
 const renderer = new THREE.WebGLRenderer();
 const c: C = { x: 1, y: 2, z: 3 };
 const list: C[] = [c];
-list.copyWithin(0, 1);
+list.lastIndexOf(c);
 list.forEach((v, i, all) => { v.x = i + all.length; });
 const f = new Float32Array(4);
 let n = new Names().v;

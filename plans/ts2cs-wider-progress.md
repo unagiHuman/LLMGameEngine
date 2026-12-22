@@ -59,3 +59,39 @@ iOS 対応（`mac-port`）で直した数の計算と、この文書の広げた
 - 確認：`tests/run.mjs` はすべて成功、`tests/behaviour.mjs` は JavaScript と C# の出力 114 行が一致。魚群ゲームの 3 つの画面と直交カメラの例は停止 0。
 
 Mac と iPhone での作り直しは、この統合の後には未確認。
+
+## 2026-12-23：軽い入力と標準機能、GTAO・SSR・TAA・CSM
+
+- 足した書き方：型を宣言した `JSON.parse`、`a.f.bind(a)`、`Pick<PointerEvent, …>` と `pointerId`、window の pointer・click・wheel、`WeakMap`、`copyWithin`、`Number.isInteger`、`String.fromCharCode`、`/re/i.test`、初期値の無い `reduce`、`Object.assign` の文、`.ts` の import、`export { … }`、`TextMetrics`。写し方は `tools/ts2cs/README.md`。
+- `JSON.parse` は型の違う値で例外を投げる（JS はそのまま進む）。
+- 対応表に `GTAOPass`、`SSRPass`、`SSAARenderPass`、`TAARenderPass`、`CSM`。
+
+停止の数（同じ入力、前 → 後）：
+
+| ゲーム | 前 | 後 | 残りの主な理由 |
+| --- | --- | --- | --- |
+| fish-school-simulator | 202 | 120 | 音声、HTML の画面、generator、型の無い JSON |
+| fish-school-win | 170 | 111 | 同じ |
+| j22-fish | 27 | 27 | 音声、HTML の画面だけ |
+| ts-fish-2 | 5 | 5 | HTML の画面だけ |
+
+確認：`tests/run.mjs` はすべて成功。`tests/behaviour.mjs` は JavaScript と C# の出力 188 行が一致（前は 114 行）。前から変換できた 5 つの入力は停止 0。
+
+GTAO・SSR・TAA の小さなシーン（どれも CSM の影つき、1280×720）を、公開 SDK `20261222-145617-9e46443` の NativeAOT の製品で描き、同じ TS の JS 版（同じ SDK の V8）と比べた。
+
+| シーン | 平均差（段） | 最大差 | 見たこと |
+| --- | --- | --- | --- |
+| GTAO | 7.2 | 12 | 接地の陰りは同じ。差は背景の既定の色と、面の明るさ |
+| TAA | 3.2 | 9 | 差は面の明るさ |
+| SSR | 比べられない | — | C# は箱と床の映り込みが出る。JS 版は全体にノイズが出る（下） |
+| 後処理なし（`RenderPass` だけ） | 43.7 | 180 | 下の色変換の違い |
+
+変換でなくエンジンの側に見つかった、未対応の点：
+
+- `EffectComposer` が `RenderPass` だけの時、three.js は画面へ直接描くので sRGB に変換するが、`Engine.Three` は変換せず暗い。`threejs-differences.md` に載っていない。
+- `scene.background` も clear color も無い時の背景が、`Engine.Three` では黒でなく (5, 6, 10)。同じく載っていない。
+- CSM の光を受ける `MeshStandardMaterial` の面が、JS 版より約 5〜8% 暗い。原因は調べていない。
+- js-three の SSR がノイズになる。`SSRShader` は `gl_FragColor` を書かずに `return` する経路を持ち、出力が 0 で始まらないと値が決まらない。これが原因と考えるが、修正して確かめてはいない。
+- js-three の SDK の three には `postprocessing`・`csm` などの addon が入っていない（比較では r174 の物を置いた）。
+
+Mac と iPhone では未確認。
