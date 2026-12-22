@@ -86,6 +86,7 @@ internal static partial class Screen
         for (t = System.Diagnostics.Stopwatch.GetTimestamp(); System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalSeconds < before;) { game.Frame([], 1 / 60.0); Between(0); }
         for (t = System.Diagnostics.Stopwatch.GetTimestamp(); System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalSeconds < seconds;)
         {
+            game.InPage(() => { var global = JSValue.Global; global["gpuMs"] = game.GpuMilliseconds; return 0; }); // for pages that measure themselves
             long f = System.Diagnostics.Stopwatch.GetTimestamp(); game.Frame([], last); Between(0);
             last = System.Diagnostics.Stopwatch.GetElapsedTime(f).TotalSeconds; frame.Add(last * 1000); script.Add(game.ScriptMilliseconds); gpu.Add(game.GpuMilliseconds); hook.Add(game.HookMilliseconds);
         }
