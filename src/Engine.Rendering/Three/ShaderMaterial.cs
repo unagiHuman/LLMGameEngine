@@ -79,8 +79,12 @@ public static partial class THREE
         public string fragmentShader { get; private set; }
 #endif
         public string? glslVersion { get; }
-        public bool depthWrite { get; }
-        public bool depthTest { get; }
+        /// <summary>depthWrite and depthTest can change until the end of ThreeScene.Create(), when Cook builds the pipeline.</summary>
+        public bool depthWrite { get => writesDepth; set => writesDepth = BeforeCook(writesDepth, value, "depthWrite"); }
+        public bool depthTest { get => testsDepth; set => testsDepth = BeforeCook(testsDepth, value, "depthTest"); }
+        private bool writesDepth, testsDepth;
+        private bool BeforeCook(bool current, bool value, string name) => value == current || !definesCooked ? value
+            : throw ThreeContract.Unsupported($"ShaderMaterial.{name} changed after Create()", "Set it before the end of Create(), or create one material per state and switch mesh.material.");
         public bool forceSinglePass { get; }
         public bool fog { get; set; }
         public bool toneMapped { get; }
@@ -180,11 +184,11 @@ public static partial class THREE
             var matrices = uniforms.Where(pair => pair.Value?.rawValue is Matrix3 or Matrix4)
                 .Select(pair => (pair.Key, Enumerable.Range(0, pair.Value.rawValue is Matrix3 ? 3 : 4)
                     .Select(i => MatrixColumn(pair.Key, i)).ToArray())).ToArray();
-            var arrays = uniforms.Where(pair => pair.Value?.rawValue is Array)
-                .Select(pair => UniformArray.Capture(pair.Key, (Array)pair.Value.rawValue!)).ToArray();
+            var arrays = uniforms.Where(pair => pair.Value?.rawValue is System.Collections.IList)
+                .Select(pair => UniformArray.Capture(pair.Key, (System.Collections.IList)pair.Value.rawValue!)).ToArray();
             // A null value that no sampler declaration claims is ignored, as WebGL ignores an inactive uniform.
             var values = uniforms.Where(pair => !Samplers.ContainsKey(pair.Key) && pair.Value is not { rawValue: null } &&
-                    pair.Value?.rawValue is not (Texture or Matrix3 or Matrix4 or Array))
+                    pair.Value?.rawValue is not (Texture or Matrix3 or Matrix4 or System.Collections.IList))
                 .Select(pair => (pair.Key, UniformBinding(pair.Key), ReadUniform(pair.Key, pair.Value).Type)).ToArray();
             return (matrices, arrays, values, LayoutSource());
         }
@@ -198,6 +202,7 @@ public static partial class THREE
                     null => "null",
                     Texture => "texture",
                     Array array => array.GetType().Name + "[" + array.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + "]",
+                    System.Collections.IList list => list.GetType().ToString() + "[" + list.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) + "]",
                     var value => value.GetType().Name
                 }).Append(';');
             return text.ToString();
@@ -562,7 +567,7 @@ public static partial class THREE
         internal string UniformSignature() => string.Join("\n",
             UniformLayout.Select(input => input.Name + ":" + input.Type)
                 .Concat(matrixLayout.Select(matrix => matrix.Columns.Length == 4 ? matrix.Name : matrix.Name + ":mat3"))
-                .Concat(arrayLayout.Select(array => FormattableString.Invariant($"{array.Name}:{array.ArrayType.Name}:{array.Length}"))));
+                .Concat(arrayLayout.Select(array => FormattableString.Invariant($"{array.Name}:{array.ElementType.Name}[]:{array.Length}"))));
 
         private static (string Source, int Lines) FormatDefines(Dictionary<string, object?> defines)
         {
@@ -768,7 +773,7 @@ public static partial class THREE
         internal void CheckVertexAttributes(BufferGeometry geometry)
         {
             foreach (var input in VertexAttributeLayout())
-                if (geometry.getAttribute(input.Name) is not { } stream || stream is InstancedBufferAttribute ||
+                if (geometry.getAttribute(input.Name) is not { } stream || stream.PerInstance ||
                     BufferGeometry.AttributeType(stream.itemSize) != input.Type)
                     throw new RenderContractException("THREE_ATTRIBUTE_LAYOUT",
                         $"ShaderMaterial '{Id}' expects a vertex attribute '{input.Name}' of type {input.Type}.");

@@ -5,7 +5,7 @@ namespace Engine.Three;
 
 public static partial class THREE
 {
-    public sealed class Ray
+    public sealed partial class Ray
     {
         public Vector3 origin { get; } = new();
         public Vector3 direction { get; } = new(0, 0, -1);
@@ -246,7 +246,7 @@ public static partial class THREE
                 N.Vector2? tex = uv is null ? null : uv.XY(a) * (1 - u - v) + uv.XY(b) * u + uv.XY(c) * v;
                 var normal = N.Vector3.Normalize(N.Vector3.Cross(e1, e2));
                 hits.Add(new(distance, origin + direction * distance,
-                    new(a, b, c, normal), i / 3, mesh, tex, instanceId));
+                    new(a, b, c, normal), (i + (int)geometry.drawRange.start) / 3, mesh, tex, instanceId));
             }
         }
 

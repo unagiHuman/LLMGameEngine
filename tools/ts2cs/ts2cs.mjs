@@ -86,7 +86,15 @@ for (const d of ts.getPreEmitDiagnostics(program)) {
 const sources = files.map(f => program.getSourceFile(f));
 const moduleOf = new Map(sources.map(sf => [sf.fileName, sf]));
 const className = sf => sf.fileName === path.resolve(entryFile).split(path.sep).join('/') || path.resolve(sf.fileName) === path.resolve(entryFile)
-  ? sceneClass : pascal(path.basename(sf.fileName, '.ts'));
+  ? sceneClass : moduleClass(pascal(path.basename(sf.fileName, '.ts')), sf);
+// C# has no member with the name of its class: school.ts with class School is SchoolModule.School.
+/** Top-level C# names of the SDK's game-three project: a file named input.ts or post.ts must not produce a second one. */
+const HOST_NAMES = new Set(['AuthorShaderIdentity', 'DevelopmentWindowResize', 'GameRules', 'GameShell', 'HudLines', 'Input', 'JsonFields', 'MaterialModule', 'PostModule', 'Program', 'Rect', 'SceneDraw', 'ThreeSceneRules']);
+const moduleClass = (name, sf) => {
+  const declared = sf.statements.some(x => x.name?.text === name || ts.isVariableStatement(x) && x.declarationList.declarations.some(d => d.name.getText(sf) === name));
+  const free = x => !HOST_NAMES.has(x) && !x.startsWith('Skeleton');
+  return !declared && free(name) ? name : free(name + 'Module') ? name + 'Module' : name + 'Source';
+};
 function pascal(s) { return s.replace(/(^|[-_.])(\w)/g, (_, __, c) => c.toUpperCase()); }
 
 // ---------------------------------------------------------------- names
@@ -111,6 +119,99 @@ function isTopLevel(decl) {
 
 // ---------------------------------------------------------------- types
 const anonClasses = new Map(); // key -> { name, fields }
+// number[] is double[]. When some code in src changes the length of a number[], every number[] of the program is a
+// List<double>, so all aliases of an array keep one representation. Arrays of a three.js class work the same, per class.
+let growNumbers = false;
+// engine-api.json is generated from Engine.Rendering.dll; int-params.json holds what reflection cannot tell (int beside double overloads).
+const readJson = name => JSON.parse(fs.readFileSync(path.join(here, name), 'utf8'));
+const engineApi = readJson('engine-api.json');
+const intParams = { ...engineApi.ints, ...readJson('int-params.json') };
+// THREE.AdditiveBlending has the type 2 in @types/three and THREE.Blending in Engine.Three. The declaration says which numbers are such constants.
+const isConstants = f => f.split(path.sep).join('/').endsWith('/@types/three/src/constants.d.ts');
+function enumOfAlias(sym) {
+  const d = sym?.declarations?.[0];
+  if (!d || !ts.isTypeAliasDeclaration(d) || !isConstants(declFile(sym))) return undefined;
+  let found;
+  const visit = x => { if (ts.isTypeQueryNode(x)) found ??= engineApi.enums[x.exprName.getText()]; else if (ts.isTypeReferenceNode(x)) found ??= enumOfAlias(resolveAlias(checker.getSymbolAtLocation(x.typeName))); ts.forEachChild(x, visit); };
+  visit(d.type);
+  return found;
+}
+function enumOfTypeNode(t) {
+  if (ts.isParenthesizedTypeNode(t)) return enumOfTypeNode(t.type);
+  if (ts.isUnionTypeNode(t)) { const all = t.types.filter(x => !(x.kind === ts.SyntaxKind.UndefinedKeyword || ts.isLiteralTypeNode(x) && x.literal.kind === ts.SyntaxKind.NullKeyword)).map(enumOfTypeNode); return all.every(x => x === all[0]) ? all[0] : undefined; }
+  if (ts.isTypeQueryNode(t)) return isConstants(declFile(resolveAlias(checker.getSymbolAtLocation(t.exprName)))) ? engineApi.enums[t.exprName.getText().split('.').pop()] : undefined;
+  return ts.isTypeReferenceNode(t) ? enumOfAlias(resolveAlias(checker.getSymbolAtLocation(ts.isQualifiedName(t.typeName) ? t.typeName.right : t.typeName))) : undefined;
+}
+function enumOfExpr(n, depth = 0) {
+  n = skipParens(n);
+  if (ts.isConditionalExpression(n)) { const a = enumOfExpr(n.whenTrue, depth); return a === enumOfExpr(n.whenFalse, depth) ? a : undefined; }
+  if (!ts.isIdentifier(n) && !ts.isPropertyAccessExpression(n) || depth > 4) return undefined;
+  const sym = resolveAlias(checker.getSymbolAtLocation(ts.isIdentifier(n) ? n : n.name)), d = sym?.declarations?.[0];
+  if (!d) return undefined;
+  return isConstants(declFile(sym)) ? engineApi.enums[sym.getName()] : enumOf(d, depth + 1);
+}
+/** The Engine.Three enum of a variable, parameter or property, from its declared type or initial value. */
+function enumOf(d, depth = 0) {
+  if (d.type) return enumOfTypeNode(d.type);
+  return d.initializer && ts.isExpression(d.initializer) ? enumOfExpr(d.initializer, depth) : undefined;
+}
+/** typeName of a declaration. */
+function declType(d, t) {
+  const e = d && enumOf(d);
+  if (!e) return typeName(t, d);
+  return `THREE.${e}${hasNullish(t) || t.flags & nullish ? '?' : ''}`;
+}
+const growThree = new Set();
+const growMethods = new Set(['push', 'pop', 'shift', 'unshift', 'splice']);
+function findGrowingArrays() {
+  const mark = t => {
+    t = nonNull(t);
+    if (!checker.isArrayType(t)) return;
+    const e = checker.getTypeArguments(t)[0];
+    if (e.flags & ts.TypeFlags.NumberLike) growNumbers = true;
+    else if (e.getSymbol() && isThreeFile(declFile(e.getSymbol()))) growThree.add(threeCsName(e));
+  };
+  const visit = n => {
+    if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && growMethods.has(n.expression.name.text)) mark(checker.getTypeAtLocation(n.expression.expression));
+    if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isPropertyAccessExpression(n.left) && n.left.name.text === 'length') mark(checker.getTypeAtLocation(n.left.expression));
+    ts.forEachChild(n, visit);
+  };
+  sources.forEach(visit);
+}
+const threeCsName = t => { const sym = t.aliasSymbol ?? t.getSymbol(); return isAddonFile(declFile(sym)) ? addonCs(sym.getName()) : 'THREE.' + sym.getName(); };
+const threeSymbolName = t => { const sym = t.getSymbol(); return sym && isThreeFile(declFile(sym)) ? sym.getName() : ''; };
+// Record<K, V>, also behind an alias of src, is a Dictionary<string, V> even when K is a list of names: DOF[view] reads it by key.
+function recordValue(t) {
+  const sym = t.aliasSymbol;
+  if (!sym) return undefined;
+  if (sym.getName() === 'Record' && isLibFile(declFile(sym))) return t.aliasTypeArguments[1];
+  const d = sym.declarations?.[0];
+  if (d && ts.isTypeAliasDeclaration(d) && isUserFile(declFile(sym)) && ts.isTypeReferenceNode(d.type) && d.type.typeName.getText() === 'Record') return checker.getTypeFromTypeNode(d.type.typeArguments[1]);
+  return undefined;
+}
+// { value: X } with nothing else is a three.js uniform (three.js itself only looks at .value), and an object whose
+// properties are all uniforms is a uniform set. X is limited to what Engine.Three accepts as a uniform value.
+function isUniformShape(t) {
+  if (!t || !(t.flags & ts.TypeFlags.Object) || t.getCallSignatures().length) return false;
+  if (threeSymbolName(t) === 'IUniform' || threeSymbolName(t) === 'Uniform') return true;
+  const name = t.getSymbol()?.getName();
+  if (name !== '__object' && name !== '__type') return false;
+  const ps = t.getProperties();
+  if (ps.length !== 1 || ps[0].getName() !== 'value') return false;
+  const v = checker.getTypeOfSymbol(ps[0]);
+  const ok = x => !!(x.flags & (ts.TypeFlags.NumberLike | ts.TypeFlags.BooleanLike | ts.TypeFlags.Null | ts.TypeFlags.Undefined)) ||
+    !!threeSymbolName(x) || typedKind(x) === 'float' || checker.isArrayType(x) && !!threeSymbolName(checker.getTypeArguments(x)[0]);
+  return v.isUnion() ? v.types.every(ok) : ok(v);
+}
+function isUniformSet(t) {
+  if (!t || !(t.flags & ts.TypeFlags.Object)) return false;
+  const rec = recordValue(t) ?? (t.getProperties().length === 0 ? t.getStringIndexType() : undefined);
+  if (rec) return threeSymbolName(rec) === 'IUniform' || isUniformShape(rec);
+  const name = t.getSymbol()?.getName();
+  if (name !== '__object' && name !== '__type') return false;
+  const ps = t.getProperties();
+  return ps.length > 0 && ps.every(p => isUniformShape(checker.getTypeOfSymbol(p)));
+}
 const userTypes = new Map(); // interface/alias symbol -> emitted
 function typeName(t, node, ctx = 'value') {
   if (t.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) { stop('TS2CS_ANY', node, `type '${checker.typeToString(t)}' has no C# type`, 'Write a concrete type.'); return 'object'; }
@@ -128,6 +229,11 @@ function typeName(t, node, ctx = 'value') {
     else if (rest.every(x => x.flags & (ts.TypeFlags.Boolean | ts.TypeFlags.BooleanLiteral))) inner = 'bool';
     else if (rest.every(x => x.flags & ts.TypeFlags.EnumLiteral)) inner = 'int';
     else if (rest.length === 1) inner = typeName(rest[0], node, ctx);
+    // Engine.Three derives InterleavedBufferAttribute from BufferAttribute, keeps vertex arrays as float[] and one material per mesh.
+    else if (rest.every(x => ['BufferAttribute', 'InterleavedBufferAttribute'].includes(threeSymbolName(x)))) inner = 'THREE.BufferAttribute';
+    else if (t.aliasSymbol?.getName() === 'TypedArray' && isThreeFile(declFile(t.aliasSymbol))) inner = 'float[]';
+    else if (rest.length === 2 && rest.some(x => threeSymbolName(x)) && rest.some(x => checker.isArrayType(x) && threeSymbolName(checker.getTypeArguments(x)[0]) === 'Material')) inner = 'THREE.Material';
+    else if (rest.length > 1 && rest.every(isUniformSet)) inner = 'THREE.Uniforms';
     else {
       stop('TS2CS_UNION', node, `union '${checker.typeToString(t)}' mixes types`, 'Give the value one type (split the parameter, or use a class with the variants as fields).');
       return 'object';
@@ -140,17 +246,31 @@ function typeName(t, node, ctx = 'value') {
     const args = checker.getTypeArguments(t);
     if (args.length && args.every(a => a.flags & (ts.TypeFlags.Number | ts.TypeFlags.NumberLiteral))) return 'double[]';
     if (args.length && args.every(a => checker.typeToString(a) === checker.typeToString(args[0]))) return `List<${typeName(args[0], node)}>`;
+    if (args.length && args.every(a => a.flags & ts.TypeFlags.StringLike)) return 'List<string>';
     return '(' + args.map(a => typeName(a, node)).join(', ') + ')';
   }
   if (checker.isArrayType(t)) {
     const e = checker.getTypeArguments(t)[0];
-    if (e.flags & (ts.TypeFlags.Number | ts.TypeFlags.NumberLiteral)) return 'double[]';
-    if (e.getSymbol() && isThreeFile(declFile(e.getSymbol()))) return `${typeName(e, node)}[]`;
+    if (e.flags & (ts.TypeFlags.Number | ts.TypeFlags.NumberLiteral)) return growNumbers ? 'List<double>' : 'double[]';
+    if (e.getSymbol() && isThreeFile(declFile(e.getSymbol())) && !growThree.has(threeCsName(e))) return `${typeName(e, node)}[]`;
     return `List<${typeName(e, node)}>`;
   }
-  const sym = t.aliasSymbol ?? t.getSymbol();
+  // THREE.BufferGeometry & { … } that only narrows members the class already has is the class.
+  if (t.isIntersection()) {
+    const three = t.types.filter(x => threeSymbolName(x));
+    if (three.length === 1 && t.types.every(x => x === three[0] || x.getProperties().every(p => three[0].getProperty(p.getName())))) return typeName(three[0], node, ctx);
+  }
+  if (isUniformSet(t)) return 'THREE.Uniforms';
+  if (isUniformShape(t)) return 'THREE.Uniform';
+  const record = recordValue(t);
+  if (record) return `Dictionary<string, ${typeName(record, node)}>`;
+  // Readonly<T> and Required<T> of a named type are T; Partial, Pick and Omit are read through their fields.
+  if (t.aliasSymbol?.getName() === 'Readonly' && isLibFile(declFile(t.aliasSymbol))) return typeName(t.aliasTypeArguments[0], node, ctx);
+  const utility = t.aliasSymbol && isLibFile(declFile(t.aliasSymbol)) && ['Partial', 'Pick', 'Omit', 'Required'].includes(t.aliasSymbol.getName());
+  const sym = utility ? t.getSymbol() : t.aliasSymbol ?? t.getSymbol();
   const name = sym?.getName();
   const file = declFile(sym);
+  if (utility) return anonClass(t, node);
   if (sym && isLibFile(file)) {
     const map = { Float32Array: 'float[]', Float64Array: 'double[]', Uint8Array: 'byte[]', Uint16Array: 'ushort[]', Uint32Array: 'uint[]', Int32Array: 'int[]', Int16Array: 'short[]', Int8Array: 'sbyte[]',
       KeyboardEvent: 'THREE.KeyboardEvent', PointerEvent: 'THREE.PointerEvent', WheelEvent: 'THREE.WheelEvent', MouseEvent: 'THREE.PointerEvent',
@@ -196,7 +316,10 @@ function anonClass(t, node) {
     const v = t.getStringIndexType() ?? t.getNumberIndexType();
     return `Dictionary<${t.getStringIndexType() ? 'string' : 'double'}, ${typeName(v, node)}>`;
   }
-  const fields = props.map(p => [p.getName(), typeName(checker.getTypeOfSymbolAtLocation(p, node), node)]);
+  const declared = p => { const d = p.valueDeclaration; return d && (ts.isPropertyAssignment(d) || ts.isPropertySignature(d)) && enumOf(d) ? declType(d, checker.getTypeOfSymbol(p)) : null; };
+  const fields = props.map(p => [p.getName(), declared(p) ?? (isGetterField(p) ? `Func<${typeName(checker.getTypeOfSymbolAtLocation(p, node), node)}>` : typeName(checker.getTypeOfSymbolAtLocation(p, node), node))]);
+  // The results of Color.getHSL and getRGB are written into an object the game made: it has to be the engine's class.
+  for (const c of ['HSL', 'RGB']) if (fields.length === 3 && fields.every(([k, v], i) => k === c[i].toLowerCase() && v === 'double')) return 'THREE.' + c;
   const key = fields.map(f => f.join(':')).join(';');
   let c = anonClasses.get(key);
   if (!c) {
@@ -209,9 +332,61 @@ function anonClass(t, node) {
   return c.name;
 }
 const typeOf = n => checker.getTypeAtLocation(n);
+// { get active() { … } } keeps a function in the field; reading .active calls it.
+const isGetterField = p => { const d = p?.declarations?.[0]; return !!d && ts.isGetAccessor(d) && ts.isObjectLiteralExpression(d.parent); };
+const nullish = ts.TypeFlags.Null | ts.TypeFlags.Undefined;
+const hasNullish = t => t.isUnion() && t.types.some(x => x.flags & nullish);
+/** number | undefined, boolean | null …: a C# Nullable<T>. */
+function isNullableValue(t) {
+  if (!t || !hasNullish(t)) return false;
+  const rest = t.types.filter(x => !(x.flags & nullish));
+  return rest.length > 0 && (rest.every(x => x.flags & ts.TypeFlags.NumberLike) || rest.every(x => x.flags & ts.TypeFlags.BooleanLike));
+}
+const isWriteTarget = n => ts.isBinaryExpression(n.parent) && n.parent.left === n && n.parent.operatorToken.kind === ts.SyntaxKind.EqualsToken;
+/** TypeScript narrowed number | undefined to number: C# reads .Value. */
+function narrowed(n, sym, text) {
+  if (!sym || isWriteTarget(n) || ts.isNonNullExpression(n.parent) || !isNullableValue(checker.getTypeOfSymbol(sym))) return text;
+  const t = typeOf(n);
+  return isNum(t) && !hasNullish(t) || isBool(t) && !hasNullish(t) ? text + '.Value' : text;
+}
+const baseChain = t => { const out = [], seen = new Set(); const go = x => { for (const b of checker.getBaseTypes(x.target ?? x) ?? []) if (!seen.has(b)) { seen.add(b); out.push(threeSymbolName(b)); go(b); } }; if ((t.target ?? t).isClassOrInterface?.()) go(t); return out; };
+/** An evolving let/const without a type (let a; const list = []): the type its uses see. */
+function evolvedType(name) {
+  const t = checker.getTypeAtLocation(name);
+  // let g = new THREE.IcosahedronGeometry(…); g = weld(g): TypeScript compares members, C# needs the base class.
+  const dv = name.parent;
+  if (ts.isVariableDeclaration(dv) && !dv.type && dv.initializer && threeSymbolName(t) && !(dv.parent.flags & ts.NodeFlags.Const)) {
+    const self = checker.getSymbolAtLocation(name);
+    let wide = t;
+    const visit = x => {
+      if (ts.isBinaryExpression(x) && x.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isIdentifier(x.left) && checker.getSymbolAtLocation(x.left) === self) {
+        const r = nonNull(typeOf(x.right));
+        if (threeSymbolName(r) && threeSymbolName(r) !== threeSymbolName(wide) && baseChain(wide).includes(threeSymbolName(r))) wide = r;
+      }
+      ts.forEachChild(x, visit);
+    };
+    visit(ts.findAncestor(name, x => ts.isFunctionLike(x) || ts.isSourceFile(x)));
+    return wide;
+  }
+  const open = x => !!(x.flags & ts.TypeFlags.Any) || checker.isArrayType(x) && !!(checker.getTypeArguments(x)[0].flags & (ts.TypeFlags.Any | ts.TypeFlags.Never));
+  if (!open(t)) return t;
+  const sym = checker.getSymbolAtLocation(name), found = [];
+  const scope = ts.findAncestor(name, x => ts.isFunctionLike(x) || ts.isSourceFile(x));
+  const visit = x => {
+    if (ts.isIdentifier(x) && x !== name && x.text === name.text && checker.getSymbolAtLocation(x) === sym) {
+      const u = isWriteTarget(x) ? checker.getBaseTypeOfLiteralType(typeOf(x.parent.right)) : typeOf(x);
+      if (!open(u) && !(u.flags & nullish)) found.push(u);
+    }
+    ts.forEachChild(x, visit);
+  };
+  if (scope) visit(scope);
+  return found.length && found.every(u => csTypeQuiet(u) === csTypeQuiet(found[0])) ? found[0] : t;
+}
 const isNum = t => !!(t.flags & (ts.TypeFlags.NumberLike)) || (t.isUnion() && t.types.every(x => x.flags & (ts.TypeFlags.NumberLike | ts.TypeFlags.Null | ts.TypeFlags.Undefined)) && t.types.some(x => x.flags & ts.TypeFlags.NumberLike));
 const isPlainNum = t => !!(t.flags & ts.TypeFlags.NumberLike);
+const isStringUnion = t => t.isUnion() && t.types.every(x => x.flags & ts.TypeFlags.StringLike);
 const isStr = t => !!(t.flags & ts.TypeFlags.StringLike);
+const isStrOrNull = t => isStr(t) || t.isUnion() && t.types.every(x => x.flags & (ts.TypeFlags.StringLike | nullish)) && t.types.some(x => x.flags & ts.TypeFlags.StringLike);
 const isBool = t => !!(t.flags & ts.TypeFlags.BooleanLike) || (t.isUnion() && t.types.every(x => x.flags & ts.TypeFlags.BooleanLike));
 const isNumArray = t => (checker.isArrayType(t) || checker.isTupleType(t)) && csTypeQuiet(t) === 'double[]';
 const isList = t => csTypeQuiet(t).startsWith('List<');
@@ -307,6 +482,13 @@ function isCsInt(n) {
   if (ts.isBinaryExpression(n) && [ts.SyntaxKind.PlusToken, ts.SyntaxKind.MinusToken, ts.SyntaxKind.AsteriskToken].includes(n.operatorToken.kind)) return isCsInt(n.left) && isCsInt(n.right);
   return false;
 }
+/** Also an element of an integer typed array: C# reads an int, so a / 2 must still divide doubles. */
+function isCsIntValue(n) {
+  n = skipParens(n);
+  if (ts.isElementAccessExpression(n)) return ['byte', 'ushort', 'uint', 'int', 'short', 'sbyte'].includes(typedKind(typeOf(n.expression))) || typeOf(n.expression).aliasSymbol?.getName() === 'TypedArray';
+  if (ts.isBinaryExpression(n) && [ts.SyntaxKind.PlusToken, ts.SyntaxKind.MinusToken, ts.SyntaxKind.AsteriskToken].includes(n.operatorToken.kind)) return isCsIntValue(n.left) && isCsIntValue(n.right);
+  return isCsInt(n);
+}
 const skipParens = n => { while (ts.isParenthesizedExpression(n)) n = n.expression; return n; };
 
 function str(s) { return JSON.stringify(s).replace(/[\u2028\u2029]/g, c => c === "\u2028" ? "\\u2028" : "\\u2029"); }
@@ -345,7 +527,7 @@ function ex0(n) {
       const parts = [n.head.text];
       for (const s of n.templateSpans) {
         const t = typeOf(s.expression);
-        parts.push({ expr: isNum(t) ? `Js.str(${ex(s.expression)})` : ex(s.expression) });
+        parts.push({ expr: isNum(t) || isBool(t) || isNullableValue(t) || !isStr(t) && isStrOrNull(t) ? `Js.str(${ex(s.expression)})` : ex(s.expression) });
         parts.push(s.literal.text);
       }
       return rawString(null, parts);
@@ -361,9 +543,20 @@ function ex0(n) {
       if (n.type && n.type.kind === ts.SyntaxKind.TypeReference && n.type.typeName.getText() === 'const') return ex(n.expression);
       const from = typeOf(n.expression), to = typeOf(n);
       if (checker.typeToString(from) === checker.typeToString(to) || checker.isTypeAssignableTo(from, to)) return ex(n.expression);
+      if (from.flags & ts.TypeFlags.StringLike && to.flags & ts.TypeFlags.StringLike || isStr(from) && to.isUnion() && to.types.every(x => x.flags & ts.TypeFlags.StringLike)) return ex(n.expression);
+      if (from.flags & ts.TypeFlags.NumberLike && to.isUnion() && to.types.every(x => x.flags & ts.TypeFlags.NumberLike)) return ex(n.expression);
+      const fromCs = csTypeQuiet(from), toCs = csTypeQuiet(to);
+      if (!(from.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) && fromCs === toCs && toCs !== 'object') return ex(n.expression);
+      // A downcast between classes is checked at run time in C# (InvalidCastException), where JS would go on with the wrong object.
+      const cls = t => { const x = nonNull(t); return (threeSymbolName(x) || (x.isClass?.() && isUserFile(declFile(x.getSymbol())))) && csTypeQuiet(x) !== 'object'; };
+      // mesh.material is Material | Material[] in the declarations and one Material in Engine.Three.
+      const oneOrMany = t => { const x = nonNull(t); return x.isUnion() && x.types.length === 2 && x.types.some(u => checker.isArrayType(u) && x.types.includes(checker.getTypeArguments(u)[0])) ? x.types.find(u => !checker.isArrayType(u)) : null; };
+      const single = oneOrMany(from);
+      if (single && cls(single) && cls(to) && checker.isTypeAssignableTo(nonNull(to), single)) return `((${csTypeQuiet(nonNull(to))})${wrap(n.expression)})`;
+      if (cls(from) && cls(to) && checker.isTypeAssignableTo(nonNull(to), nonNull(from))) return `((${csTypeQuiet(nonNull(to))})${wrap(n.expression)})`;
       return stop('TS2CS_CAST', n, `'as' changes the type from '${checker.typeToString(from)}' to '${checker.typeToString(to)}'`, 'Declare the value with the type it has.');
     }
-    case ts.SyntaxKind.NonNullExpression: return ex(n.expression);
+    case ts.SyntaxKind.NonNullExpression: return isNullableValue(typeOf(n.expression)) ? `${wrap(n.expression)}.Value` : ex(n.expression);
     case ts.SyntaxKind.PropertyAccessExpression: return propAccess(n);
     case ts.SyntaxKind.ElementAccessExpression: return elemAccess(n);
     case ts.SyntaxKind.CallExpression: return call(n);
@@ -386,7 +579,11 @@ function ex0(n) {
     case ts.SyntaxKind.ArrowFunction: case ts.SyntaxKind.FunctionExpression: return lambda(n);
     case ts.SyntaxKind.TypeOfExpression: return stop('TS2CS_TYPEOF', n, 'typeof checks a type at run time', 'Give the value one type.');
     case ts.SyntaxKind.AwaitExpression: return stop('TS2CS_AWAIT', n, 'await has no frame-synchronous C# form here', 'Load before the scene starts, or use the loader callbacks in a later version.');
-    case ts.SyntaxKind.DeleteExpression: return stop('TS2CS_DYNAMIC_PROPERTY', n, 'delete removes a property at run time', 'Use a Map, or set the field to null.');
+    case ts.SyntaxKind.DeleteExpression: {
+      const d = skipParens(n.expression), obj = d.expression;
+      if (obj && (recordValue(typeOf(obj)) || typeOf(obj).getStringIndexType() && !typeOf(obj).getProperties().length)) return `${ex(obj)}.Remove(${ts.isPropertyAccessExpression(d) ? str(d.name.text) : ex(d.argumentExpression)})`;
+    }
+      return stop('TS2CS_DYNAMIC_PROPERTY', n, 'delete removes a property at run time', 'Use a Map, or set the field to null.');
     case ts.SyntaxKind.RegularExpressionLiteral: return stop('TS2CS_REGEX', n, 'regular expression value', "Use it directly as /re/.test(s), or compare strings.");
     case ts.SyntaxKind.SpreadElement: return stop('TS2CS_SPREAD', n, 'spread', 'Pass the elements one by one.');
     case ts.SyntaxKind.VoidExpression: return stop('TS2CS_SYNTAX', n, 'void operator', 'Remove it.');
@@ -394,7 +591,21 @@ function ex0(n) {
   }
 }
 
-function ident(n) {
+/** ex(n) that can take a member access or a cast in front. */
+function wrap(n) {
+  const e = ex(n), k = skipParens(n);
+  return ts.isParenthesizedExpression(n) || ts.isIdentifier(k) || ts.isPropertyAccessExpression(k) || ts.isElementAccessExpression(k) || ts.isCallExpression(k) || k.kind === ts.SyntaxKind.ThisKeyword ? e : `(${e})`;
+}
+/** Names and property reads only: writing it twice reads the same value twice. */
+function isPure(n) {
+  n = skipParens(n);
+  if (ts.isNonNullExpression(n)) return isPure(n.expression);
+  if (ts.isPropertyAccessExpression(n)) return isPure(n.expression);
+  return ts.isIdentifier(n) || n.kind === ts.SyntaxKind.ThisKeyword;
+}
+
+function ident(n) { return narrowed(n, checker.getSymbolAtLocation(n), ident0(n)); }
+function ident0(n) {
   const name = n.text;
   if (name === 'undefined') return 'null';
   if (name === 'NaN') return 'double.NaN';
@@ -447,14 +658,63 @@ const eventMembers = {
   WheelEvent: ['deltaX', 'deltaY', 'deltaZ', 'deltaMode', 'shiftKey', 'ctrlKey', 'altKey', 'metaKey'],
 };
 
+// material.uniforms.uTexel.value is any in three.js types. The type comes from the { uTexel: { value: x } } that src declares.
+const uniformTypes = new Map(); // uniform name -> Set of C# types
+function findUniformTypes() {
+  const visit = n => {
+    if (ts.isPropertyAssignment(n) && ts.isObjectLiteralExpression(n.initializer) && n.initializer.properties.length === 1) {
+      const v = n.initializer.properties[0];
+      if (ts.isPropertyAssignment(v) && v.name.getText() === 'value') {
+        const cs = csTypeQuiet(nonNull(checker.getBaseTypeOfLiteralType(typeOf(v.initializer)))), key = n.name.getText().replace(/^['"]|['"]$/g, '');
+        if (cs !== 'object' && cs !== 'object?' && cs !== 'void') { if (!uniformTypes.has(key)) uniformTypes.set(key, new Set()); uniformTypes.get(key).add(cs); }
+      }
+    }
+    ts.forEachChild(n, visit);
+  };
+  sources.forEach(visit);
+}
+/** The C# type of `x.uName.value`, or undefined when n is not a uniform read of a known type. */
+function uniformRead(n) {
+  n = skipParens(n);
+  if (!ts.isPropertyAccessExpression(n) || n.name.text !== 'value' || !isUniformShape(nonNull(typeOf(n.expression)))) return undefined;
+  const own = checker.getTypeAtLocation(n);
+  if (!(own.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown))) { const cs = csTypeQuiet(nonNull(own)); return cs === 'object' || cs === 'object?' ? undefined : cs; }
+  const u = skipParens(n.expression);
+  const key = ts.isPropertyAccessExpression(u) ? u.name.text : ts.isElementAccessExpression(u) && ts.isStringLiteral(u.argumentExpression) ? u.argumentExpression.text : undefined;
+  const found = key && uniformTypes.get(key);
+  return found?.size === 1 ? [...found][0] : undefined;
+}
+/** u.x.value and what its methods return (Vector3, Matrix4, Color … return themselves). */
+function uniformChain(n) {
+  n = skipParens(n);
+  if (uniformRead(n)?.startsWith('THREE.')) return true;
+  return ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && !!(typeOf(n).flags & ts.TypeFlags.Any) && uniformChain(n.expression.expression);
+}
 function propAccess(n) {
+  const cast = uniformRead(n);
+  const compound = ts.isBinaryExpression(n.parent) && n.parent.left === n && n.parent.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && n.parent.operatorToken.kind <= ts.SyntaxKind.LastAssignment;
+  if (cast && !compound) return `((${cast})${ex(n.expression)}.value)`;
+  const sym = checker.getSymbolAtLocation(n.name);
+  if (isGetterField(sym)) return `${ex(n.expression)}.${esc(n.name.text)}()`;
+  return narrowed(n, sym, propAccess0(n));
+}
+function propAccess0(n) {
   const name = n.name.text;
   const objT = typeOf(n.expression);
+  // geometry.index.array and .count: Engine.Three gives the index as a read-only int list.
+  const inner = skipParens(ts.isNonNullExpression(n.expression) ? n.expression.expression : n.expression);
+  if (ts.isPropertyAccessExpression(inner) && inner.name.text === 'index' && threeSymbolName(nonNull(typeOf(inner.expression))) && /BufferAttribute/.test(checker.typeToString(typeOf(inner)))) {
+    if (name === 'count') return `${ex(inner)}${n.questionDotToken ? '?' : ''}.Count`;
+    if (name === 'array') return `Js.indexArray(${ex(inner)})`;
+  }
+  if (name === 'length' && ts.isPropertyAccessExpression(inner) && inner.name.text === 'children' && threeSymbolName(typeOf(inner.expression))) return ex(n.expression) + '.Count';
+  if (recordValue(objT) || isUniformSet(objT)) return `${ex(n.expression)}[${str(name)}]`;
+  if (objT.flags & ts.TypeFlags.Any && uniformChain(n.expression)) return `${ex(n.expression)}.${esc(name)}`; // the C# compiler checks the member
   if (objT.flags & ts.TypeFlags.Any) return stop('TS2CS_ANY', n, `'${n.expression.getText()}' is any`, 'Keep a typed reference to the value (for a uniform, the object you put in { value }).');
   const sym = checker.getSymbolAtLocation(n.name);
   const file = declFile(sym);
   if (ts.isIdentifier(n.expression) && n.expression.text === 'Math' && isLibFile(declFile(checker.getSymbolAtLocation(n.expression)))) return 'JsMath.' + name;
-  if (name === 'length' && (checker.isArrayType(objT) || checker.isTupleType(objT) || isStr(objT) || /^(Float|Uint|Int)\d+Array$/.test(objT.getSymbol()?.getName() ?? ''))) {
+  if (name === 'length' && (checker.isArrayType(objT) || checker.isTupleType(objT) || isStr(objT) || /^(Float|Uint|Int)\d+Array$/.test(objT.getSymbol()?.getName() ?? '') || objT.aliasSymbol?.getName() === 'TypedArray')) {
     return ex(n.expression) + (isList(objT) ? '.Count' : '.Length');
   }
   if (sym && isLibFile(file)) {
@@ -492,31 +752,44 @@ function elemAccess(n) {
     if (!ts.isNumericLiteral(arg)) return stop('TS2CS_SYNTAX', n, 'tuple element with a computed index', 'Use a literal index.');
     return `${ex(n.expression)}.Item${Number(arg.text) + 1}`;
   }
-  if (isStr(typeOf(arg))) return `${ex(n.expression)}[${ex(arg)}]`;
+  if (isStr(typeOf(arg)) || recordValue(objT)) return `${ex(n.expression)}[${isNum(typeOf(arg)) ? `Js.str(${ex(arg)})` : ex(arg)}]`;
   return `${ex(n.expression)}[${intIndex(arg)}]`;
 }
 
-const intParams = loadIntParams();
-function loadIntParams() {
-  const p = path.join(here, 'int-params.json');
-  return fs.existsSync(p) ? JSON.parse(fs.readFileSync(p, 'utf8')) : {};
-}
 function args_(n, sig, calleeKey) {
   const list = n.arguments ?? [];
   const out = [];
   const ints = intParams[`${calleeKey}/${list.length}`] ?? intParams[calleeKey] ?? [];
+  // f(...list) into a rest parameter: a C# collection expression.
+  const spreadAt = list.findIndex(a => ts.isSpreadElement(a) && !checker.isTupleType(typeOf(a.expression)));
+  if (spreadAt >= 0) {
+    const ps = checker.getResolvedSignature(n)?.declaration?.parameters;
+    const rest = ps?.findIndex(p => p.dotDotDotToken) ?? -1;
+    if (rest >= 0 && rest <= spreadAt)
+      return [...list.slice(0, rest).map(ex), `[${list.slice(rest).map(a => ts.isSpreadElement(a) ? '.. ' + wrap(a.expression) : ex(a)).join(', ')}]`].join(', ');
+  }
   list.forEach((a, i) => {
     if (ts.isSpreadElement(a)) {
+      const lit = skipParens(a.expression);
+      if (ts.isArrayLiteralExpression(lit) && !lit.elements.some(ts.isSpreadElement)) { out.push(...lit.elements.map(ex)); return; }
       const t = typeOf(a.expression);
       if (checker.isTupleType(t) && ts.isIdentifier(skipParens(a.expression))) {
         const k = checker.getTypeArguments(t).length;
         for (let j = 0; j < k; j++) out.push(`${ex(a.expression)}[${j}]`);
         return;
       }
+      if (checker.isTupleType(t) && isPure(a.expression) && !isList(t)) {
+        const k = checker.getTypeArguments(t).length;
+        for (let j = 0; j < k; j++) out.push(isNumArray(t) ? `${ex(a.expression)}[${j}]` : `${ex(a.expression)}.Item${j + 1}`);
+        return;
+      }
       out.push(stop('TS2CS_SPREAD', a, 'spread of an array whose length is not fixed', 'Type it as a tuple ([number, number, number]) held in a variable, or pass the elements.'));
       return;
     }
-    let e = ex(a);
+    // const options = { … } given to three.js: written out as the parameters it stands for.
+    const pt = declaredParameterType(a), literal = ts.isIdentifier(skipParens(a)) && pt && fromThree(pt) && onlyPassed(skipParens(a)) ? constLiteral(skipParens(a)) : null;
+    if (literal) { out.push(objectLit(literal, nonNull(pt), true)); return; }
+    let e = exTo(a, pt);
     // A function passed where the parameter type takes more arguments: C# method groups must match exactly.
     if (ts.isIdentifier(skipParens(a))) {
       const fs_ = typeOf(a).getCallSignatures();
@@ -530,10 +803,20 @@ function args_(n, sig, calleeKey) {
         else stops.length = before; // e.g. setAnimationLoop's XRFrame: Engine.Three passes the time only
       }
     }
-    if (ints.includes(i) && !isCsInt(a)) e = `(int)(${e})`;
+    if (ints.includes(i) && !isCsInt(a) && isNum(typeOf(a))) e = `(int)(${e})`;
     out.push(e);
   });
   return out.join(', ');
+}
+const fromThree = t => { const x = nonNull(t), sym = x.aliasSymbol ?? x.getSymbol(); return !!sym && isThreeFile(declFile(sym)); };
+// A fixed number tuple (double[]) given to a number[] that is a List<double> in this program.
+function exTo(n, target) {
+  const e = ex(n);
+  if (!growNumbers || !target || ts.isArrayLiteralExpression(skipParens(n))) return e;
+  const from = csTypeQuiet(nonNull(typeOf(n))), to = csTypeQuiet(nonNull(target));
+  if (from !== 'double[]' || to !== 'List<double>') return e;
+  report.bridged.push(`${rel(n.getSourceFile().fileName)}:${lineOf(n)} a number tuple is copied into a number[]`);
+  return `Js.list(${e})`;
 }
 function calleeKeyOf(n) {
   const e = n.expression;
@@ -546,6 +829,12 @@ function calleeKeyOf(n) {
 function call(n) {
   const e = n.expression;
   if (e.kind === ts.SyntaxKind.SuperKeyword) return null; // emitted as : base(...) by emitClass
+  const fn0 = skipParens(e);
+  if (ts.isArrowFunction(fn0) || ts.isFunctionExpression(fn0)) {
+    if (n.arguments.length) return stop('TS2CS_SYNTAX', n, 'function called where it is written, with arguments', 'Use local variables instead of the parameters.');
+    const rt = returnType(fn0);
+    return `((${rt === 'void' ? 'Action' : `Func<${rt}>`})(${ex(fn0)}))()`;
+  }
   if (ts.isIdentifier(e) && ['eval', 'Function'].includes(e.text)) return stop('TS2CS_EVAL', n, `${e.text} runs code made at run time`, 'Write the code directly.');
   if (ts.isIdentifier(e)) {
     const symFile = declFile(resolveAlias(checker.getSymbolAtLocation(e)));
@@ -555,6 +844,7 @@ function call(n) {
       if (e.text === 'isNaN') return `double.IsNaN(${ex(n.arguments[0])})`;
       if (e.text === 'isFinite') return `double.IsFinite(${ex(n.arguments[0])})`;
       if (e.text === 'Number') return numberOf(n.arguments[0]);
+      if (e.text === 'String' && n.arguments.length === 1) { const t = typeOf(n.arguments[0]); if (isNum(t) || isStrOrNull(t) || isBool(t)) return `Js.str(${ex(n.arguments[0])})`; }
       return stop('TS2CS_DOM_API', n, `'${e.text}' is not in Engine.Three`, domHint(e.text));
     }
   }
@@ -565,11 +855,13 @@ function call(n) {
     const owner = sym?.parent?.getName();
     const lib = sym && isLibFile(declFile(sym));
     if (ts.isIdentifier(e.expression) && e.expression.text === 'Math' && lib) {
-      if (['max', 'min', 'hypot'].includes(name) && (n.arguments.length < 2 || n.arguments.length > 3)) return stop('TS2CS_ES_API', n, `Math.${name} with ${n.arguments.length} arguments`, 'Use 2 or 3 arguments (nest the calls).');
       return `JsMath.${name}(${args_(n)})`;
     }
-    if (ts.isIdentifier(e.expression) && e.expression.text === 'console' && lib) return `System.Console.WriteLine(${n.arguments.map(a => isNum(typeOf(a)) ? `Js.str(${ex(a)})` : ex(a)).join(' + " " + ')})`;
+    if (ts.isIdentifier(e.expression) && e.expression.text === 'console' && lib) return `System.Console.WriteLine(${n.arguments.map(a => isNum(typeOf(a)) || isBool(typeOf(a)) ? `Js.str(${ex(a)})` : ex(a)).join(' + " " + ')})`;
+    if (ts.isIdentifier(e.expression) && e.expression.text === 'Object' && lib && ['keys', 'values'].includes(name) && /^Dictionary<string,/.test(csTypeQuiet(typeOf(n.arguments[0]))))
+      return `Js.${name}(${ex(n.arguments[0])})`;
     if (ts.isIdentifier(e.expression) && e.expression.text === 'Object' && lib) return stop('TS2CS_DYNAMIC_PROPERTY', n, `Object.${name} works on run-time properties`, 'Use a class or a Map.');
+    if (ts.isIdentifier(e.expression) && e.expression.text === 'Array' && lib && name === 'from') { const a = arrayFrom(n); if (a) return a; }
     if (ts.isIdentifier(e.expression) && e.expression.text === 'Array' && lib) return stop('TS2CS_ES_API', n, `Array.${name}`, 'Use new Array of a fixed length with a for loop, or a literal.');
     if (lib && owner && /^(Float|Uint|Int)\d+ArrayConstructor$/.test(owner)) return stop('TS2CS_ES_API', n, `${owner.replace('Constructor', '')}.${name}`, 'Create it with new and fill it in a for loop.');
     if (lib && isStr(objT) && name === 'toFixed') return stop('TS2CS_ES_API', n, 'toFixed on a string', '');
@@ -596,23 +888,59 @@ function call(n) {
       if (n.arguments.length > 2) return stop('TS2CS_DOM_API', n, 'listener options', 'Remove the third argument.');
       return `${ex(e)}(${args_(n)})`;
     }
-    if (lib && checker.isArrayType(objT) && (isNumArray(objT) || csTypeQuiet(objT).endsWith('[]')) && ['push', 'pop', 'shift', 'unshift', 'splice'].includes(name))
+    // C# arrays have no views: subarray copies, which is only the same when the result is read at once.
+    if (lib && name === 'subarray' && !((ts.isCallExpression(n.parent) && ts.isPropertyAccessExpression(n.parent.expression) && n.parent.expression.name.text === 'set' || ts.isNewExpression(n.parent)) && n.parent.arguments?.includes(n)))
+      return stop('TS2CS_ES_API', n, 'subarray kept as a view of the same data', 'Use slice() for a copy, or index the original array.');
+    if (lib && ['replace', 'replaceAll'].includes(name) && isStr(objT) && ts.isRegularExpressionLiteral(skipParens(n.arguments[0]))) {
+      const m = /^\/(.*)\/([a-z]*)$/s.exec(skipParens(n.arguments[0]).getText());
+      if (!/^[gim]*$/.test(m[2]) || !isStr(typeOf(n.arguments[1]))) return stop('TS2CS_REGEX', n, 'replace with this flag or a function', 'Use the flags g, i, m and a replacement string.');
+      return `Js.replace(${ex(e.expression)}, ${str(m[1])}, ${str(m[2])}, ${ex(n.arguments[1])})`;
+    }
+    if (lib && name === 'push' && isList(objT) && n.arguments.some(ts.isSpreadElement))
+      return `${ex(e.expression)}.pushAll([${n.arguments.map(a => ts.isSpreadElement(a) ? '.. ' + wrap(a.expression) : ex(a)).join(', ')}])`;
+    if (lib && name === 'map' && growNumbers && csTypeQuiet(typeOf(n)) === 'List<double>') return `${ex(e.expression)}.mapNumbers(${args_(n)})`;
+    if (lib && name === 'sort' && !n.arguments.length && (isNumArray(objT) || csTypeQuiet(objT) === 'List<double>')) return stop('TS2CS_ES_API', n, 'sort() of numbers without a comparator compares text', 'Use sort((a, b) => a - b).');
+    if (lib && owner === 'Map' && name === 'get' && isNullableValue(typeOf(n))) return `${ex(e.expression)}.getValue(${args_(n)})`;
+    // number | undefined: null when there is none, where the plain method would give 0.
+    if (lib && ['pop', 'shift', 'find', 'at'].includes(name) && isNullableValue(typeOf(n))) return `${ex(e.expression)}.${name}Value(${args_(n)})`;
+    if (lib && (checker.isArrayType(objT) || checker.isTupleType(objT)) && (isNumArray(objT) || csTypeQuiet(objT).endsWith('[]')) && ['push', 'pop', 'shift', 'unshift', 'splice'].includes(name))
       return stop('TS2CS_ARRAY_GROW', n, `${name} changes the length of ${checker.typeToString(objT)} (C# ${csTypeQuiet(objT)} has a fixed length)`, 'Create the array with its final length (new Array(n).fill(0)), or keep objects in an array of a class.');
     if (!lib && name === 'setIndex' && n.arguments.length === 1 && ts.isNewExpression(n.arguments[0]) && /BufferAttribute$/.test(n.arguments[0].expression.getText()) &&
       n.arguments[0].arguments?.length === 2 && n.arguments[0].arguments[1].getText() === '1' && typedKind(typeOf(n.arguments[0].arguments[0])) === 'uint') {
       report.bridged.push(`${rel(n.getSourceFile().fileName)}:${lineOf(n)} setIndex(new BufferAttribute(Uint32Array, 1)) -> setIndex(int[])`);
       return `${ex(e)}(Js.indices(${ex(n.arguments[0].arguments[0])}))`;
     }
+    if (!lib && name === 'setIndex' && n.arguments.length === 1 && ['List<double>', 'double[]'].includes(csTypeQuiet(nonNull(typeOf(n.arguments[0]))))) return `${ex(e)}(Js.indices(${ex(n.arguments[0])}))`;
     if (lib && name === 'entries') return stop('TS2CS_ES_API', n, 'entries() outside for-of', 'Use it as for (const [i, x] of a.entries()).');
-    return `${ex(e)}(${args_(n, null, calleeKeyOf(n))})`;
+    return `${ex(e)}${n.questionDotToken ? '?.Invoke' : ''}(${args_(n, null, calleeKeyOf(n))})`;
   }
-  return `${ex(e)}(${args_(n, null, calleeKeyOf(n))})`;
+  return `${ex(e)}${n.questionDotToken ? '?.Invoke' : ''}(${args_(n, null, calleeKeyOf(n))})`;
+}
+// Array.from({ length: n }, (_, i) => x) and Array.from(list or Set).
+function arrayFrom(n) {
+  const [src, fn] = n.arguments;
+  const want = csTypeQuiet(nonNull(typeOf(n)));
+  if (want === 'object' || n.arguments.length > 2) return null;
+  const o = skipParens(src);
+  if (ts.isObjectLiteralExpression(o)) {
+    const len = o.properties.length === 1 && ts.isPropertyAssignment(o.properties[0]) && o.properties[0].name.getText() === 'length' ? o.properties[0].initializer : null;
+    if (!len || !fn) return null;
+    const list = `Js.from${want === 'List<double>' ? '<double>' : ''}(${ex(len)}, ${ex(fn)})`;
+    return want.endsWith('[]') ? `${list}.ToArray()` : list;
+  }
+  const t = typeOf(src);
+  if (fn || !(isList(t) || isNumArray(t) || typedKind(t) || t.getSymbol()?.getName() === 'Set')) return null;
+  return want === 'double[]' || want.endsWith('[]') ? `Js.list(${ex(src)}).ToArray()` : `Js.list(${ex(src)})`;
 }
 function numberOf(a) {
   const t = typeOf(a);
   if (isStr(t)) return `Js.toNumber(${ex(a)})`;
   if (isBool(t)) return `Js.num(${ex(a)})`;
   if (isNum(t)) return ex(a);
+  // Number(text || 0), Number(text ?? 1)
+  const b = skipParens(a);
+  if (ts.isBinaryExpression(b) && [ts.SyntaxKind.BarBarToken, ts.SyntaxKind.QuestionQuestionToken].includes(b.operatorToken.kind) && isStrOrNull(typeOf(b.left)) && isNum(typeOf(b.right)))
+    return `Js.numberOr${b.operatorToken.kind === ts.SyntaxKind.BarBarToken ? 'Empty' : 'Null'}(${ex(b.left)}, ${ex(b.right)})`;
   return stop('TS2CS_UNION', a, 'Number() of a value that is not a string, boolean or number', 'Convert from one type.');
 }
 
@@ -623,18 +951,31 @@ function newExpr(n) {
   const file = declFile(sym);
   if (isLibFile(file)) {
     const name = sym.getName();
-    const typed = { Float32Array: 'float', Float64Array: 'double', Uint8Array: 'byte', Uint16Array: 'ushort', Uint32Array: 'uint', Int32Array: 'int' }[name];
+    const typed = { Float32Array: 'float', Float64Array: 'double', Uint8Array: 'byte', Uint16Array: 'ushort', Uint32Array: 'uint', Int32Array: 'int', Int16Array: 'short', Int8Array: 'sbyte' }[name];
     if (typed) {
+      const from = n.arguments?.length === 1 ? skipParens(n.arguments[0]) : null;
+      if (from && typed !== 'double' && (ts.isArrayLiteralExpression(from) || !isNum(typeOf(from)) && /^(double|float|byte|ushort|uint|int|short|sbyte)\[\]$|^List<double>$/.test(csTypeQuiet(typeOf(from))))) {
+        const items = ts.isArrayLiteralExpression(from) ? `[${from.elements.map(x => ts.isSpreadElement(x) ? '.. ' + wrap(x.expression) : ex(x)).join(', ')}]` : ex(from);
+        return `Js.${typed}s(${items})`;
+      }
       if (n.arguments?.length === 1 && isNum(typeOf(n.arguments[0]))) return `new ${typed}[${intIndex(n.arguments[0])}]`;
       return stop('TS2CS_ES_API', n, `new ${name} from an array`, 'Create it with a length and fill it in a for loop.');
     }
     if (name === 'Array') {
+      const call = ts.isPropertyAccessExpression(n.parent) && n.parent.name.text === 'fill' && ts.isCallExpression(n.parent.parent) ? n.parent.parent : null;
+      const own = nonNull(contextOrOwn(n)), t0 = call && csTypeQuiet(own) !== 'List<double>' ? nonNull(contextOrOwn(call)) : own;
+      if (growNumbers && n.arguments?.length === 1 && (csTypeQuiet(t0) === 'List<double>' || call && isNum(typeOf(call.arguments[0])))) return `Js.numbers(${ex(n.arguments[0])})`;
+      if (n.arguments?.length === 1 && isList(t0)) return `Js.filled<${csTypeQuiet(t0).slice(5, -1)}>(${ex(n.arguments[0])})`;
       if (n.arguments?.length === 1 && isNumArray(contextOrOwn(n))) return `new double[${intIndex(n.arguments[0])}]`;
       const fixed = csTypeQuiet(nonNull(contextOrOwn(n)));
       if (n.arguments?.length === 1 && fixed.endsWith('[]')) return `new ${fixed.slice(0, -2)}[${intIndex(n.arguments[0])}]`;
       return stop('TS2CS_ES_API', n, 'new Array', 'Use new Array(n) for number[] or a literal.');
     }
     if (name === 'Set' || name === 'Map') {
+      const init = n.arguments?.length === 1 ? skipParens(n.arguments[0]) : null;
+      if (init && name === 'Set' && !stopsIn(() => typeName(t, n)) && !typeOf(init).isUnion()) return `new ${typeName(t, n)}(${ts.isArrayLiteralExpression(init) ? `[${init.elements.map(x => ts.isSpreadElement(x) ? '.. ' + wrap(x.expression) : ex(x)).join(', ')}]` : ex(init)})`;
+      if (init && name === 'Map' && ts.isArrayLiteralExpression(init) && init.elements.every(x => ts.isArrayLiteralExpression(x) && x.elements.length === 2))
+        return `new ${typeName(t, n)}() { ${init.elements.map(x => `[${ex(x.elements[0])}] = ${ex(x.elements[1])}`).join(', ')} }`;
       if (n.arguments?.length) return stop('TS2CS_ES_API', n, `new ${name} with initial items`, 'Add them one by one.');
       return `new ${typeName(t, n)}()`;
     }
@@ -644,6 +985,8 @@ function newExpr(n) {
   if (isThreeFile(file)) return `new ${isAddonFile(file) ? addonCs(sym.getName()) : 'THREE.' + sym.getName()}(${args_(n, null, sym.getName() + '.constructor')})`;
   return `new ${typeName(t, n)}(${args_(n, null, '')})`;
 }
+
+function stopsIn(fn) { const k = stops.length; fn(); const hit = stops.length > k; stops.length = k; return hit; }
 
 const binOps = {
   [ts.SyntaxKind.PlusToken]: '+', [ts.SyntaxKind.MinusToken]: '-', [ts.SyntaxKind.AsteriskToken]: '*', [ts.SyntaxKind.SlashToken]: '/',
@@ -674,7 +1017,7 @@ function binary(n) {
   if ([ts.SyntaxKind.PlusEqualsToken, ts.SyntaxKind.MinusEqualsToken, ts.SyntaxKind.AsteriskEqualsToken, ts.SyntaxKind.SlashEqualsToken, ts.SyntaxKind.PercentEqualsToken].includes(k)) {
     dynamicPropertyCheck(L);
     const op = n.operatorToken.getText();
-    if (op === '+=' && isStr(typeOf(L)) && isNum(typeOf(R))) return `${ex(L)} += Js.str(${ex(R)})`;
+    if (op === '+=' && isStr(typeOf(L)) && (isNum(typeOf(R)) || isBool(typeOf(R)))) return `${ex(L)} += Js.str(${ex(R)})`;
     return `${ex(L)} ${op} ${typedArrayWrite(L, ex(R), true)}`;
   }
   if (k === ts.SyntaxKind.AsteriskAsteriskEqualsToken) return `${ex(L)} = JsMath.pow(${ex(L)}, ${ex(R)})`;
@@ -685,10 +1028,18 @@ function binary(n) {
     const t = typeOf(L);
     if (k === ts.SyntaxKind.QuestionQuestionToken) return `${ex(L)} ?? ${ex(R)}`;
     if (isBool(t) && isBool(typeOf(R))) return `${cond(L)} ${k === ts.SyntaxKind.BarBarToken ? '||' : '&&'} ${cond(R)}`;
-    if (isBool(typeOf(n))) return `${cond(L)} ${k === ts.SyntaxKind.BarBarToken ? '||' : '&&'} ${cond(R)}`;
-    if (isPlainNum(t) && isNum(typeOf(R))) return `Js.${k === ts.SyntaxKind.BarBarToken ? 'or' : 'and'}(${ex(L)}, ${ex(R)})`;
+    // (boolean | undefined) && boolean is a condition everywhere but in a value that keeps undefined apart from false.
+    const flag = x => isBool(x) || x.isUnion() && isNullableValue(x) && !x.types.some(y => y.flags & ts.TypeFlags.NumberLike);
+    if (isBool(typeOf(n)) || flag(t) && flag(typeOf(R)) && isConditionUse(n)) return `${cond(L)} ${k === ts.SyntaxKind.BarBarToken ? '||' : '&&'} ${cond(R)}`;
+    if (isStrOrNull(t) && isStrOrNull(typeOf(R))) return `Js.${k === ts.SyntaxKind.BarBarToken ? 'or' : 'and'}(${ex(L)}, ${ex(R)})`;
+    if (isNum(t) && isNum(typeOf(R))) return `Js.${k === ts.SyntaxKind.BarBarToken ? 'or' : 'and'}(${ex(L)}, ${ex(R)})`;
     if (k === ts.SyntaxKind.BarBarToken && !isStr(t) && !isNum(t) && !isBool(t)) return `${ex(L)} ?? ${ex(R)}`;
     return stop('TS2CS_TRUTHY', n, `'${n.operatorToken.getText()}' on '${checker.typeToString(t)}' depends on JS truthiness`, 'Compare explicitly (x !== "" ? x : y, x ?? y).');
+  }
+  if (k === ts.SyntaxKind.QuestionQuestionEqualsToken) {
+    if (recordValue(typeOf(L.expression ?? L)) && ts.isElementAccessExpression(L)) return `Js.getOrSet(${ex(L.expression)}, ${ex(L.argumentExpression)}, () => ${ex(R)})`;
+    if (ts.isElementAccessExpression(L) && isList(typeOf(L.expression))) return stop('TS2CS_SYNTAX', n, '??= on an array element that may be past the end', 'Fill the array first, or use a Map.');
+    return `(${ex(L)} ??= ${ex(R)})`;
   }
   const op = binOps[k];
   if (!op) return stop('TS2CS_SYNTAX', n, `operator ${n.operatorToken.getText()}`, 'See tools/ts2cs/README.md.');
@@ -701,7 +1052,7 @@ function binary(n) {
     const s = (x, t) => isStr(t) ? ex(x) : isNum(t) ? `Js.str(${ex(x)})` : isBool(t) ? `Js.str(${ex(x)})` : ex(x);
     return `${s(L, lt)} + ${s(R, rt)}`;
   }
-  if (['+', '-', '*', '/', '%'].includes(op) && isCsInt(L) && isCsInt(R)) return `(double)(${ex(L)}) ${op} ${ex(R)}`;
+  if (['+', '-', '*', '/', '%'].includes(op) && isCsIntValue(L) && isCsIntValue(R)) return `(double)(${ex(L)}) ${op} ${ex(R)}`;
   if (['+', '-', '*', '/', '%', '<', '>', '<=', '>='].includes(op) && (isBool(lt) || isBool(rt)))
     return `${isBool(lt) ? `Js.num(${ex(L)})` : ex(L)} ${op} ${isBool(rt) ? `Js.num(${ex(R)})` : ex(R)}`;
   return `${ex(L)} ${op} ${ex(R)}`;
@@ -718,14 +1069,22 @@ function prefix(n) {
   }
   return stop('TS2CS_SYNTAX', n, 'prefix operator', '');
 }
+/** The value of n is only tested, or passed where undefined and false act alike (an if, !, &&, a condition). */
+function isConditionUse(n) {
+  const p = n.parent;
+  if (ts.isParenthesizedExpression(p)) return isConditionUse(p);
+  if (ts.isBinaryExpression(p) && [ts.SyntaxKind.AmpersandAmpersandToken, ts.SyntaxKind.BarBarToken].includes(p.operatorToken.kind)) return isConditionUse(p);
+  return (ts.isIfStatement(p) || ts.isWhileStatement(p) || ts.isDoStatement(p)) && p.expression === n || ts.isConditionalExpression(p) && p.condition === n ||
+    ts.isForStatement(p) && p.condition === n || ts.isPrefixUnaryExpression(p) && p.operator === ts.SyntaxKind.ExclamationToken;
+}
 function cond(n) {
   const sn = skipParens(n);
   if (ts.isBinaryExpression(sn) && (sn.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken || sn.operatorToken.kind === ts.SyntaxKind.BarBarToken))
     return `(${cond(sn.left)} ${sn.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken ? '&&' : '||'} ${cond(sn.right)})`;
   const t = typeOf(n);
   if (isBool(t)) return ex(n);
-  if (isPlainNum(t)) return `Js.truthy(${ex(n)})`;
-  if (isStr(t)) return `Js.truthy(${ex(n)})`;
+  if (isNum(t) || isStrOrNull(t)) return `Js.truthy(${ex(n)})`;
+  if (t.isUnion() && isNullableValue(t)) return `${wrap(n)} == true`;
   if (t.isUnion() && t.types.some(x => x.flags & (ts.TypeFlags.Null | ts.TypeFlags.Undefined))) {
     const rest = t.types.filter(x => !(x.flags & (ts.TypeFlags.Null | ts.TypeFlags.Undefined)));
     if (rest.every(x => x.flags & (ts.TypeFlags.NumberLike | ts.TypeFlags.StringLike | ts.TypeFlags.BooleanLike)))
@@ -743,7 +1102,7 @@ function dynamicPropertyCheck(L) {
 }
 function typedKind(t) {
   const name = t.getSymbol()?.getName();
-  return { Float32Array: 'float', Uint8Array: 'byte', Uint16Array: 'ushort', Uint32Array: 'uint', Int32Array: 'int', Int16Array: 'short' }[name];
+  return { Float32Array: 'float', Uint8Array: 'byte', Uint16Array: 'ushort', Uint32Array: 'uint', Int32Array: 'int', Int16Array: 'short', Int8Array: 'sbyte' }[name];
 }
 function typedArrayWrite(L, value, compound = false) {
   if (!ts.isElementAccessExpression(L)) return value;
@@ -765,13 +1124,18 @@ function assign(n) {
     return stop('TS2CS_DOM_API', n, `${L.getText()} event property`, "Use addEventListener('" + L.name.text.replace(/^on/, '') + "', ...).");
   if (ts.isPropertyAccessExpression(L) && checker.getSymbolAtLocation(L.name)?.getName() === 'prototype') return stop('TS2CS_EVAL', n, 'prototype assignment', 'Use a class.');
   if (ts.isPropertyAccessExpression(L) && ts.isPropertyAccessExpression(L.expression) && L.expression.name.text === 'prototype') return stop('TS2CS_EVAL', n, 'prototype assignment', 'Use a class.');
-  return `${ex(L)} = ${typedArrayWrite(L, ex(n.right))}`;
+  if (ts.isPropertyAccessExpression(L) && L.name.text === 'length' && isList(typeOf(L.expression))) return `${ex(L.expression)}.setLength(${ex(n.right)})`;
+  return `${ex(L)} = ${typedArrayWrite(L, exTo(n.right, typeOf(L)))}`;
 }
 
 function arrayLit(n, want) {
   const t = nonNull(want ?? contextOrOwn(n));
   let tn = typeName(t, n);
-  if (n.elements.some(ts.isSpreadElement)) return stop('TS2CS_SPREAD', n, 'array spread', 'Build the array with a loop.');
+  if (n.elements.some(ts.isSpreadElement)) {
+    const c = tn.replace(/\?$/, '');
+    if (!c.startsWith('List<') && !c.endsWith('[]')) return stop('TS2CS_SPREAD', n, 'array spread', 'Build the array with a loop.');
+    return `(${c})[${n.elements.map(x => ts.isSpreadElement(x) ? '.. ' + wrap(x.expression) : ts.isObjectLiteralExpression(x) ? objectLit(x, elementTypeOf(t, 0)) : ex(x)).join(', ')}]`;
+  }
   const items = n.elements.map(e => ts.isArrayLiteralExpression(e) && (checker.isArrayType(t) || checker.isTupleType(t))
     ? arrayLit(e, elementTypeOf(t, n.elements.indexOf(e))) : ts.isObjectLiteralExpression(e) ? objectLit(e, elementTypeOf(t, n.elements.indexOf(e))) : ex(e));
   tn = tn.replace(/\?$/, '');
@@ -809,19 +1173,28 @@ function objectLit(n, want, threeParameter = false) {
   const ct = want ?? contextOrOwn(n);
   const sym = ct.aliasSymbol ?? ct.getSymbol();
   const file = declFile(sym);
+  const inThree = threeParameter || !!sym && isThreeFile(file);
+  if (n.properties.some(ts.isSpreadAssignment)) return spreadObject(n, ct, inThree);
   for (const p of n.properties) {
-    if (ts.isSpreadAssignment(p)) return stop('TS2CS_SPREAD', p, 'object spread', 'Assign the properties one by one.');
-    if (ts.isMethodDeclaration(p) || ts.isGetAccessor(p) || ts.isSetAccessor(p)) return stop('TS2CS_SYNTAX', p, 'method in an object literal', 'Use an arrow function property or a class.');
+    if (ts.isMethodDeclaration(p) || ts.isGetAccessor(p) || ts.isSetAccessor(p)) {
+      const usesThis = x => x.kind === ts.SyntaxKind.ThisKeyword || !ts.isFunctionExpression(x) && !ts.isClassLike(x) && !!ts.forEachChild(x, usesThis);
+      if (ts.isSetAccessor(p) || usesThis(p.body) || ts.isGetAccessor(p) && !isGetterField(ct.getProperty(p.name.getText())))
+        return stop('TS2CS_SYNTAX', p, 'accessor or method with this in an object literal', 'Use an arrow function property or a class.');
+    }
     if (p.name && ts.isComputedPropertyName(p.name)) return stop('TS2CS_DYNAMIC_PROPERTY', p, 'computed property name', 'Use a fixed name or a Map.');
   }
-  const value = p => ts.isShorthandPropertyAssignment(p) ? ident(p.name) : propValue(p.initializer, ct, p.name);
+  const value = p => propertyValue(p, ct);
   // three.js uniform: { value: x }
-  if (sym && isThreeFile(file) && sym.getName() === 'IUniform') {
+  if (isUniformShape(ct)) {
     const v = n.properties.find(p => p.name?.getText() === 'value');
     return `new THREE.Uniform(${v ? value(v) : 'null'})`;
   }
   const keyText = p => ts.isStringLiteral(p.name) ? p.name.text : p.name.getText();
-  const dictionary = (checker.getIndexInfosOfType(ct).length > 0 || ct.aliasSymbol?.getName() === 'Record') && ct.getProperties().length === 0;
+  if (isUniformSet(ct)) {
+    const items = n.properties.map(p => `[${str(keyText(p))}] = ${value(p)}`);
+    return `new${inThree ? '' : ' THREE.Uniforms'}()${items.length ? ` { ${items.join(', ')} }` : ''}`;
+  }
+  const dictionary = !!recordValue(ct) || (checker.getIndexInfosOfType(ct).length > 0 || ct.aliasSymbol?.getName() === 'Record') && ct.getProperties().length === 0;
   if (dictionary) {
     const tn = isThreeFile(file) || threeParameter ? 'new()' : `new ${typeName(ct, n)}()`;
     const items = n.properties.map(p => `[${str(keyText(p))}] = ${value(p)}`);
@@ -833,8 +1206,91 @@ function objectLit(n, want, threeParameter = false) {
   const items = n.properties.map(p => `${esc(keyText(p))} = ${value(p)}`);
   return items.length ? `${tn} { ${items.join(', ')} }` : tn;
 }
+function propertyValue(p, ct) {
+  if (ts.isShorthandPropertyAssignment(p)) return shorthand(p);
+  if (ts.isMethodDeclaration(p) || ts.isGetAccessor(p)) return lambda(p);
+  return propValue(p.initializer, ct, p.name);
+}
+// { active }: the symbol at the name is the new property, not the variable it reads.
+function shorthand(p) {
+  const sym = checker.getShorthandAssignmentValueSymbol(p), r = resolveAlias(sym), d = r?.declarations?.[0], name = p.name.text;
+  if (!r || !d || !isUserFile(declFile(r))) return ident0(p.name);
+  if (isTopLevel(d) || ts.isClassDeclaration(d)) return (d.getSourceFile() === currentModule ? '' : className(d.getSourceFile()) + '.') + esc(r.getName());
+  return narrowed(p.name, sym, locals?.scope.get(name) ?? esc(name));
+}
+/** { ...a, x: 1, ...b }: later parts win, as in JS. A field that is undefined in b keeps the earlier value. */
+function spreadObject(n, ct, inThree) {
+  const key = p => ts.isStringLiteral(p.name) ? p.name.text : p.name.getText();
+  if (isUniformSet(ct) || recordValue(ct) || ct.getProperties().length === 0 && ct.getStringIndexType()) {
+    const tn = typeName(ct, n), parts = [];
+    let own = [];
+    const flush = () => { if (own.length) parts.push(`new ${tn}() { ${own.join(', ')} }`); own = []; };
+    for (const p of n.properties) {
+      if (ts.isSpreadAssignment(p)) {
+        if (csTypeQuiet(typeOf(p.expression)) !== tn) return stop('TS2CS_SPREAD', p, `object spread of '${checker.typeToString(typeOf(p.expression))}' into ${tn}`, 'Give the source the same Record type.');
+        flush(); parts.push(ex(p.expression));
+      } else if (p.name && ts.isComputedPropertyName(p.name)) return stop('TS2CS_DYNAMIC_PROPERTY', p, 'computed property name', 'Use a fixed name or a Map.');
+      else own.push(`[${str(key(p))}] = ${propertyValue(p, ct)}`);
+    }
+    flush();
+    return `Js.merge(new ${tn}(), ${parts.join(', ')})`;
+  }
+  const fields = new Map(); // name -> C# value; a Map keeps the place of the first write
+  for (const p of n.properties) {
+    if (!ts.isSpreadAssignment(p)) {
+      if (!p.name || ts.isComputedPropertyName(p.name) || ts.isAccessor(p)) return stop('TS2CS_SPREAD', p, 'object spread next to a computed name or accessor', 'Assign the properties one by one.');
+      fields.set(key(p), propertyValue(p, ct));
+      continue;
+    }
+    // A const object of options ({ transparent: true, blending: THREE.AdditiveBlending }) goes into three.js parameters as it is written.
+    const src = skipParens(p.expression);
+    const literal = inThree && ts.isIdentifier(src) ? constLiteral(src) : null;
+    if (literal) { for (const q of literal.properties) fields.set(key(q), propertyValue(q, ct)); continue; }
+    if (inThree || !isPure(src)) return stop('TS2CS_SPREAD', p, inThree ? 'object spread into three.js parameters from a value that is not a const literal' : 'object spread of a computed value', 'Spread a const, or assign the properties one by one.');
+    const st = nonNull(typeOf(src));
+    if (hasNullish(typeOf(src))) return stop('TS2CS_SPREAD', p, 'object spread of a value that may be missing', 'Check it first.');
+    for (const q of st.getProperties()) {
+      const name = q.getName(), read = `${ex(src)}.${esc(name)}`;
+      if (!ct.getProperty(name)) continue; // a class has no undeclared fields
+      const optional = !!(q.flags & ts.SymbolFlags.Optional) || hasNullish(checker.getTypeOfSymbol(q));
+      fields.set(name, optional && fields.has(name) ? `${read} ?? ${fields.get(name)}` : read);
+    }
+  }
+  const items = [...fields].map(([k, v]) => `${esc(k)} = ${v}`);
+  return `${inThree ? 'new()' : `new ${typeName(ct, n)}()`} { ${items.join(', ')} }`;
+}
+/** Every use of the const passes it on whole (an argument or a spread): nobody can see that C# gets a new object. */
+function onlyPassed(id) {
+  const sym = resolveAlias(checker.getSymbolAtLocation(id));
+  let ok = true;
+  const visit = x => {
+    if (ts.isIdentifier(x) && x.text === id.text && !ts.isVariableDeclaration(x.parent) && !ts.isImportSpecifier(x.parent) && resolveAlias(checker.getSymbolAtLocation(x)) === sym &&
+      !ts.isSpreadAssignment(x.parent) && !ts.isNewExpression(x.parent)) ok = false;
+    ts.forEachChild(x, visit);
+  };
+  sources.forEach(visit);
+  return ok;
+}
+function constLiteral(id) {
+  const d = resolveAlias(checker.getSymbolAtLocation(id))?.valueDeclaration;
+  if (!d || !ts.isVariableDeclaration(d) || !(d.parent.flags & ts.NodeFlags.Const) || !d.initializer) return null;
+  const o = skipParens(ts.isAsExpression(d.initializer) ? d.initializer.expression : d.initializer);
+  if (!ts.isObjectLiteralExpression(o)) return null;
+  const constant = x => { x = skipParens(x); return ts.isNumericLiteral(x) || ts.isStringLiteral(x) || x.kind === ts.SyntaxKind.TrueKeyword || x.kind === ts.SyntaxKind.FalseKeyword ||
+    ts.isPrefixUnaryExpression(x) && constant(x.operand) || ts.isPropertyAccessExpression(x) && ts.isIdentifier(x.expression) && x.expression.text === 'THREE'; };
+  if (!o.properties.every(q => ts.isPropertyAssignment(q) && !ts.isComputedPropertyName(q.name) && constant(q.initializer))) return null;
+  // Not a constant when some code writes one of its properties.
+  const sym = resolveAlias(checker.getSymbolAtLocation(id));
+  let written = false;
+  const visit = x => { if (ts.isPropertyAccessExpression(x) && isWriteTarget(x) && resolveAlias(checker.getSymbolAtLocation(x.expression)) === sym) written = true; ts.forEachChild(x, visit); };
+  sources.forEach(visit);
+  return written ? null : o;
+}
 function propValue(init, ct, name) {
   const pt = ct.getProperty(ts.isStringLiteral(name) ? name.text : name.getText());
+  const element = pt ? undefined : recordValue(ct) ?? ct.getStringIndexType();
+  if (element && ts.isObjectLiteralExpression(init)) return objectLit(init, element);
+  if (element && ts.isArrayLiteralExpression(init)) return arrayLit(init, element);
   const want = pt ? nonNull(checker.getTypeOfSymbolAtLocation(pt, init)) : undefined;
   // three.js parameters typed 'any' that take an object literal (defines, userData): Engine.Three uses Dictionary<string, object?>.
   if (ts.isObjectLiteralExpression(init) && want && (want.flags & ts.TypeFlags.Any) && isThreeFile(declFile(pt))) {
@@ -843,7 +1299,7 @@ function propValue(init, ct, name) {
   }
   if (ts.isObjectLiteralExpression(init)) return objectLit(init, want && !want.isUnion() ? want : undefined, !!pt && isThreeFile(declFile(pt)));
   if (ts.isArrayLiteralExpression(init)) return arrayLit(init, want && !want.isUnion() ? want : undefined);
-  return ex(init);
+  return exTo(init, want);
 }
 
 let prologue = [];
@@ -865,9 +1321,17 @@ function params(fn) {
       for (const line of destructure(p.name, null, 0, tmpName, t).split('\n')) if (line.trim()) prologue.push(line.trim());
       return `${tn} ${tmpName}`;
     }
-    if (p.dotDotDotToken) return stop('TS2CS_SPREAD', p, 'rest parameter', 'Take an array.');
     const t = checker.getTypeAtLocation(p);
-    let tn = typeName(p.questionToken && !p.initializer ? t : t, p);
+    if (p.dotDotDotToken) {
+      const rest = typeName(t, p);
+      if (!checker.isArrayType(t)) return stop('TS2CS_SPREAD', p, `rest parameter of type ${checker.typeToString(t)}`, 'Take an array.');
+      return `params ${rest} ${declareLocal(p.name.text)}`;
+    }
+    if (!p.type && t.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.Undefined) && !p.initializer) {
+      const used = x => ts.isIdentifier(x) && x.text === p.name.text || !!ts.forEachChild(x, used);
+      if (!used(fn.body)) return `object? ${declareLocal(p.name.text)}`; // (_, i) => …
+    }
+    let tn = declType(p, t);
     const name = declareLocal(p.name.text);
     if (p.initializer) {
       const iv = p.initializer;
@@ -945,13 +1409,13 @@ function block(b, i, pre = []) {
   });
 }
 function body(st, i) {
-  if (ts.isBlock(st)) return block(st, i + 1);
-  return withBlock(() => pad(i) + '{\n' + stmt(st, i + 1) + pad(i) + '}\n');
+  const next = nextLabels.has(st) ? `${pad(i + 1)}${nextLabels.get(st)}_next: ;\n` : '';
+  if (ts.isBlock(st)) return next ? block(st, i + 1).replace(/}\n$/, m => '\u0000').replace(new RegExp(' *\u0000$'), () => next + pad(i) + '}\n') : block(st, i + 1);
+  return withBlock(() => pad(i) + '{\n' + stmt(st, i + 1) + next + pad(i) + '}\n');
 }
 function localType(decl) {
-  const t = checker.getTypeAtLocation(decl.name);
-  const tn = typeName(t, decl);
-  return tn;
+  if (decl.initializer && decl.name && checker.getTypeAtLocation(decl.name).flags & ts.TypeFlags.Any) { const u = uniformRead(decl.initializer); if (u) return u; }
+  return declType(decl, evolvedType(decl.name));
 }
 function varDecl(d, i, kindLet) {
   if (ts.isIdentifier(d.name)) {
@@ -960,17 +1424,19 @@ function varDecl(d, i, kindLet) {
     if (init && (ts.isArrowFunction(init) || ts.isFunctionExpression(init)) && !kindLet) return localFunction(d.name.text, init, i);
     const name = declareLocal(d.name.text);
     if (!init) return `${pad(i)}${tn} ${name} = default!;\n`;
-    const value = initValue(init, checker.getTypeAtLocation(d.name));
+    const value = initValue(init, evolvedType(d.name));
     if (['double', 'bool', 'string'].includes(tn) || tn.startsWith('(') || tn.endsWith('?') || value === 'null' || ts.isArrowFunction(init) || ts.isFunctionExpression(init))
       return `${pad(i)}${tn} ${name} = ${value};\n`;
-    return `${pad(i)}var ${name} = ${value};\n`;
+    // The declared type matters when it is wider than the value (const g: THREE.BufferGeometry = new THREE.PlaneGeometry()).
+    const wider = kindLet && !typeOf(init).isUnion() && !value.startsWith(`(${tn})`) && csTypeQuiet(typeOf(init)) !== tn && tn.startsWith('THREE.');
+    return `${pad(i)}${wider ? tn : 'var'} ${name} = ${value};\n`;
   }
   return destructure(d.name, d.initializer, i);
 }
 function initValue(init, t) {
   if (ts.isArrayLiteralExpression(init)) return arrayLit(init, t);
   if (ts.isObjectLiteralExpression(init)) return objectLit(init);
-  return ex(init);
+  return exTo(init, t);
 }
 function destructure(pattern, init, i, sourceExpr, sourceType) {
   let s = '';
@@ -979,13 +1445,17 @@ function destructure(pattern, init, i, sourceExpr, sourceType) {
     if (ts.isIdentifier(skipParens(init))) src = ex(init);
     else { src = tmp(); s += `${pad(i)}var ${src} = ${ex(init)};\n`; }
   }
-  const srcT = sourceExpr ? sourceType ?? null : typeOf(init);
+  const srcT = sourceExpr ? sourceType ?? null : ts.isVariableDeclaration(pattern.parent) && pattern.parent.type ? checker.getTypeFromTypeNode(pattern.parent.type) : typeOf(init);
   if (ts.isArrayBindingPattern(pattern)) {
     const tuple = srcT && checker.isTupleType(srcT) && !isNumArray(srcT) && !isList(srcT);
     pattern.elements.forEach((el, k) => {
       if (ts.isOmittedExpression(el)) return;
       if (el.dotDotDotToken) { s += pad(i) + stop('TS2CS_SPREAD', el, 'rest element', 'Read the elements by index.') + ';\n'; return; }
-      if (el.initializer) { s += pad(i) + stop('TS2CS_DESTRUCTURE', el, 'default in destructuring', 'Read the element and apply the default.') + ';\n'; return; }
+      if (el.initializer) {
+        if (!isNumArray(srcT) && csTypeQuiet(srcT) !== 'List<double>' || !ts.isIdentifier(el.name)) { s += pad(i) + stop('TS2CS_DESTRUCTURE', el, 'default in destructuring', 'Read the element and apply the default.') + ';\n'; return; }
+        s += `${pad(i)}double ${declareLocal(el.name.text)} = ${k} < ${src}.${csTypeQuiet(srcT) === 'double[]' ? 'Length' : 'Count'} ? ${src}[${k}] : ${ex(el.initializer)};\n`;
+        return;
+      }
       const access = tuple ? `${src}.Item${k + 1}` : `${src}[${k}]`;
       if (!ts.isIdentifier(el.name)) { s += destructure(el.name, null, i, access); return; }
       const tn = typeName(checker.getTypeAtLocation(el.name), el);
@@ -995,9 +1465,14 @@ function destructure(pattern, init, i, sourceExpr, sourceType) {
   }
   for (const el of pattern.elements) {
     if (el.dotDotDotToken) { s += pad(i) + stop('TS2CS_SPREAD', el, 'rest element', 'Read the fields.') + ';\n'; continue; }
-    if (el.initializer) { s += pad(i) + stop('TS2CS_DESTRUCTURE', el, 'default in destructuring', 'Read the field and apply the default.') + ';\n'; continue; }
     const key = el.propertyName ? el.propertyName.getText() : el.name.getText();
-    const access = `${src}.${esc(key)}`;
+    let access = `${src}.${esc(key)}`;
+    if (el.initializer) {
+      // The default applies to undefined only: a field that can also be null cannot tell them apart in C#.
+      const ft = srcT?.getProperty(key) ? checker.getTypeOfSymbol(srcT.getProperty(key)) : null;
+      if (!ft || !hasNullish(ft) || ft.types.some(x => x.flags & ts.TypeFlags.Null) || !ts.isIdentifier(el.name)) { s += pad(i) + stop('TS2CS_DESTRUCTURE', el, 'default in destructuring', 'Read the field and apply the default.') + ';\n'; continue; }
+      access += ` ?? ${ex(el.initializer)}`;
+    }
     if (!ts.isIdentifier(el.name)) { s += destructure(el.name, null, i, access); continue; }
     const tn = typeName(checker.getTypeAtLocation(el.name), el);
     s += `${pad(i)}${['double', 'bool', 'string'].includes(tn) ? tn : 'var'} ${declareLocal(el.name.text)} = ${access};\n`;
@@ -1049,8 +1524,9 @@ function stmt0(n, i) {
     case ts.SyntaxKind.ForInStatement: return pad(i) + stop('TS2CS_DYNAMIC_PROPERTY', n, 'for-in walks run-time properties', 'Use for-of over an array or a Map.') + ';\n';
     case ts.SyntaxKind.WhileStatement: return `${pad(i)}while (${cond(n.expression)})\n${body(n.statement, i)}`;
     case ts.SyntaxKind.DoStatement: return `${pad(i)}do\n${body(n.statement, i)}${pad(i)}while (${cond(n.expression)});\n`;
-    case ts.SyntaxKind.BreakStatement: return n.label ? pad(i) + stop('TS2CS_SYNTAX', n, 'labeled break', 'Use a flag.') + ';\n' : `${pad(i)}break;\n`;
-    case ts.SyntaxKind.ContinueStatement: return n.label ? pad(i) + stop('TS2CS_SYNTAX', n, 'labeled continue', 'Use a flag.') + ';\n' : `${pad(i)}continue;\n`;
+    case ts.SyntaxKind.BreakStatement: return n.label ? `${pad(i)}goto ${n.label.text}_end;\n` : `${pad(i)}break;\n`;
+    case ts.SyntaxKind.ContinueStatement: return n.label ? `${pad(i)}goto ${n.label.text}_next;\n` : `${pad(i)}continue;\n`;
+    case ts.SyntaxKind.LabeledStatement: return labeled(n, i);
     case ts.SyntaxKind.FunctionDeclaration: return localFunction(n.name.text, n, i);
     case ts.SyntaxKind.EmptyStatement: return '';
     case ts.SyntaxKind.ThrowStatement: return `${pad(i)}throw new System.InvalidOperationException(${isStr(typeOf(n.expression)) ? ex(n.expression) : str(n.expression.getText())});\n`;
@@ -1058,6 +1534,25 @@ function stmt0(n, i) {
     case ts.SyntaxKind.TypeAliasDeclaration: case ts.SyntaxKind.InterfaceDeclaration: return '';
     default: return pad(i) + stop('TS2CS_SYNTAX', n, `${ts.SyntaxKind[n.kind]} is outside the subset`, 'See tools/ts2cs/README.md.') + ';\n';
   }
+}
+// label: for (…) with break label / continue label: goto a mark after the loop, or at the end of its body.
+const nextLabels = new Map(); // loop -> label whose continue targets it
+function labeled(n, i) {
+  const loop = n.statement, name = n.label.text;
+  if (!(ts.isForStatement(loop) || ts.isForOfStatement(loop) || ts.isWhileStatement(loop) || ts.isDoStatement(loop) || ts.isBlock(loop))) return pad(i) + stop('TS2CS_SYNTAX', n, 'label on this statement', 'Label a loop.') + ';\n';
+  let breaks = false, continues = false;
+  const visit = x => { if ((ts.isBreakStatement(x) || ts.isContinueStatement(x)) && x.label?.text === name) ts.isBreakStatement(x) ? breaks = true : continues = true; ts.forEachChild(x, visit); };
+  visit(loop);
+  if (continues && ts.isForOfStatement(loop) && !ts.isIdentifier(loop.initializer.declarations?.[0]?.name ?? loop)) return pad(i) + stop('TS2CS_SYNTAX', n, 'labeled continue of a destructuring for-of', 'Use a flag.') + ';\n';
+  if (continues) nextLabels.set(loop.statement, name);
+  return stmt(loop, i) + (breaks ? `${pad(i)}${name}_end: ;\n` : '');
+}
+/** true when control cannot reach the statement after st. */
+function leaves(st) {
+  if (!st) return false;
+  if (ts.isBreakStatement(st) || ts.isReturnStatement(st) || ts.isThrowStatement(st) || ts.isContinueStatement(st)) return true;
+  if (ts.isBlock(st)) return leaves(st.statements[st.statements.length - 1]);
+  return ts.isIfStatement(st) && !!st.elseStatement && leaves(st.thenStatement) && leaves(st.elseStatement);
 }
 function switchStmt(n, i) {
   let s = `${pad(i)}switch (${ex(n.expression)})\n${pad(i)}{\n`;
@@ -1067,8 +1562,9 @@ function switchStmt(n, i) {
     if (!c.statements.length) return;
     s += withBlock(() => c.statements.map(x => stmt(x, i + 2)).join(''));
     const last = c.statements[c.statements.length - 1];
-    if (!(ts.isBreakStatement(last) || ts.isReturnStatement(last) || ts.isThrowStatement(last) || ts.isContinueStatement(last))) {
-      if (k < clauses.length - 1) s += pad(i + 2) + stop('TS2CS_SYNTAX', last, 'case falls through', 'End the case with break or return.') + ';\n';
+    if (!leaves(last)) {
+      const next = clauses[k + 1];
+      if (next) s += `${pad(i + 2)}goto ${ts.isDefaultClause(next) ? 'default' : `case ${ex(next.expression)}`};\n`;
       else s += `${pad(i + 2)}break;\n`;
     }
   });
@@ -1138,7 +1634,24 @@ function forOf(n, i) {
       return s + inner + `${pad(i)}}\n`;
     }
     const iterT = typeOf(it);
-    if (!(checker.isArrayType(iterT) || checker.isTupleType(iterT) || /^(Set|Float32Array|Uint8Array|Uint32Array)$/.test(iterT.getSymbol()?.getName() ?? '')))
+    const mapCall = ts.isCallExpression(it) && ts.isPropertyAccessExpression(it.expression) && !it.arguments.length && ['Map', 'Set'].includes(typeOf(it.expression.expression).getSymbol()?.getName()) ? it.expression : null;
+    const isMap = iterT.getSymbol()?.getName() === 'Map' || mapCall?.name.text === 'entries' && typeOf(mapCall.expression).getSymbol().getName() === 'Map';
+    if (isMap && ts.isArrayBindingPattern(decl.name)) {
+      const e = tmp();
+      let s = `${pad(i)}foreach (var ${e} in ${ex(mapCall ? mapCall.expression : it)})\n${pad(i)}{\n`;
+      decl.name.elements.forEach((el, k) => {
+        if (ts.isOmittedExpression(el)) return;
+        const read = `${e}.${k ? 'Value' : 'Key'}`;
+        if (ts.isIdentifier(el.name)) s += `${pad(i + 1)}var ${declareLocal(el.name.text)} = ${read};\n`;
+        else s += destructure(el.name, null, i + 1, read, checker.getTypeAtLocation(el.name));
+      });
+      return s + (ts.isBlock(n.statement) ? n.statement.statements.map(x => stmt(x, i + 1)).join('') : stmt(n.statement, i + 1)) + `${pad(i)}}\n`;
+    }
+    if (mapCall && ['keys', 'values'].includes(mapCall.name.text) && ts.isIdentifier(decl.name) && !containsAssignmentTo(n.statement, decl.name.text)) {
+      const isSet = typeOf(mapCall.expression).getSymbol().getName() === 'Set';
+      return `${pad(i)}foreach (var ${declareLocal(decl.name.text)} in ${ex(mapCall.expression)}${isSet ? '' : mapCall.name.text === 'keys' ? '.Keys' : '.Values'})\n${body(n.statement, i)}`;
+    }
+    if (!(checker.isArrayType(iterT) || checker.isTupleType(iterT) || /^(Set|(Float|Uint|Int)\d+Array)$/.test(iterT.getSymbol()?.getName() ?? '')))
       return pad(i) + stop('TS2CS_ES_API', it, `for-of over '${checker.typeToString(iterT)}'`, 'Iterate an array.') + ';\n';
     const reassigned = ts.isIdentifier(decl.name) && containsAssignmentTo(n.statement, decl.name.text);
     if (reassigned) return pad(i) + stop('TS2CS_SYNTAX', n, 'for-of variable is assigned in the loop', 'Copy it to a let inside the loop.') + ';\n';
@@ -1262,8 +1775,8 @@ function emitModule(sf) {
           init.push(code.replace(/^(\s*)(?:var|double|bool|string) (\w+) = /gm, (m, sp, nm) => names.some(e => esc(e.name.text) === nm) ? `${sp}${nm} = ` : m));
           continue;
         }
-        const t = checker.getTypeAtLocation(d.name);
-        const tn = typeName(t, d);
+        const t = evolvedType(d.name);
+        const tn = declType(d, t);
         members.push(`    public static ${tn} ${esc(d.name.text)} = default!;\n`);
         init.push(withFunction(() => d.initializer ? `        ${esc(d.name.text)} = ${initValue(d.initializer, t)};\n` : `        ${esc(d.name.text)} = default!;\n`, initCtx));
       }
@@ -1294,9 +1807,10 @@ function emitInterface(st) {
   const members = ts.isInterfaceDeclaration(st) ? st.members : st.type.members;
   let s = `    public sealed class ${esc(st.name.text)}\n    {\n`;
   for (const m of members) {
+    if (ts.isMethodSignature(m)) { s += `        public ${typeName(checker.getTypeAtLocation(m), m)} ${esc(m.name.getText())} = default!;\n`; continue; }
     if (!ts.isPropertySignature(m)) { stop('TS2CS_SYNTAX', m, 'interface member that is not a property', 'Use properties (function-typed properties are fine).'); continue; }
     const t = checker.getTypeAtLocation(m);
-    s += `        public ${typeName(t, m)} ${esc(m.name.getText())} = default!;\n`;
+    s += `        public ${declType(m, t)} ${esc(m.name.getText())} = default!;\n`;
   }
   return s + '    }\n';
 }
@@ -1319,21 +1833,32 @@ function emitClass(st) {
   for (const m of st.members) {
     if (ts.isPropertyDeclaration(m)) {
       const t = checker.getTypeAtLocation(m);
-      s += `        public ${m.modifiers?.some(x => x.kind === ts.SyntaxKind.StaticKeyword) ? 'static ' : ''}${typeName(t, m)} ${esc(m.name.getText())}${m.initializer ? ' = ' + withFunction(() => initValue(m.initializer, t)) : ' = default!'};\n`;
+      s += `        public ${m.modifiers?.some(x => x.kind === ts.SyntaxKind.StaticKeyword) ? 'static ' : ''}${declType(m, t)} ${esc(m.name.getText())}${m.initializer ? ' = ' + withFunction(() => initValue(m.initializer, t)) : ' = default!'};\n`;
     } else if (ts.isConstructorDeclaration(m)) {
       s += withFunction(() => {
         const ps = params(m), pre = takePrologue();
+        const kept = m.parameters.filter(p => ts.isParameterPropertyDeclaration(p, m));
+        pre.push(...kept.map(p => `this.${esc(p.name.text)} = ${esc(p.name.text)};`));
         const first = m.body.statements[0];
         let baseCall = '';
         if (first && ts.isExpressionStatement(first) && ts.isCallExpression(first.expression) && first.expression.expression.kind === ts.SyntaxKind.SuperKeyword)
           baseCall = ` : base(${args_(first.expression)})`;
-        return `        public ${esc(st.name.text)}(${ps})${baseCall}\n${block(m.body, 3, pre)}`;
+        const fields = kept.map(p => `        public ${declType(p, checker.getTypeAtLocation(p))} ${esc(p.name.text)} = default!;\n`).join('');
+        return `${fields}        public ${esc(st.name.text)}(${ps})${baseCall}\n${block(m.body, 3, pre)}`;
       });
     } else if (ts.isMethodDeclaration(m)) {
       const isStatic = m.modifiers?.some(x => x.kind === ts.SyntaxKind.StaticKeyword);
       const virt = isStatic ? 'static ' : baseMembers.has(m.name.getText()) ? 'override ' : derived ? 'virtual ' : '';
       s += withFunction(() => { const ps = params(m), pre = takePrologue(); return `        public ${virt}${returnType(m)} ${esc(m.name.getText())}(${ps})\n${block(m.body, 3, pre)}`; });
-    } else stop('TS2CS_SYNTAX', m, `${ts.SyntaxKind[m.kind]} in a class`, 'Use fields, a constructor and methods.');
+    } else if (ts.isGetAccessor(m) && !st.members.some(x => ts.isSetAccessor(x) && x.name.getText() === m.name.getText())) {
+      const isStatic = m.modifiers?.some(x => x.kind === ts.SyntaxKind.StaticKeyword);
+      s += withFunction(() => `        public ${isStatic ? 'static ' : baseMembers.has(m.name.getText()) ? 'override ' : derived ? 'virtual ' : ''}${returnType(m)} ${esc(m.name.getText())}\n        {\n            get\n${block(m.body, 4)}        }\n`);
+    } else if (ts.isSetAccessor(m)) {
+      const get = st.members.find(x => ts.isGetAccessor(x) && x.name.getText() === m.name.getText());
+      if (!get) { stop('TS2CS_SYNTAX', m, 'setter without a getter', 'Add a getter or use a method.'); continue; }
+      const p = m.parameters[0], tn = returnType(get);
+      s += `        public ${m.modifiers?.some(x => x.kind === ts.SyntaxKind.StaticKeyword) ? 'static ' : ''}${tn} ${esc(m.name.getText())}\n        {\n            get\n${withFunction(() => block(get.body, 4))}            set\n${withFunction(() => { const name = declareLocal(p.name.getText()); return block(m.body, 4, [`var ${name}${name === 'value' ? '_0 = value' : ' = value'};`].filter(() => name !== 'value')); })}        }\n`;
+    } else if (!ts.isGetAccessor(m)) stop('TS2CS_SYNTAX', m, `${ts.SyntaxKind[m.kind]} in a class`, 'Use fields, a constructor and methods.');
   }
   return s + '    }\n';
 }
@@ -1408,6 +1933,9 @@ const depsOf = new Map();
 for (const sf of sources) depsOf.set(sf, checkImports(sf));
 const outputs = new Map();
 const tsErrors = stops.length;
+dummy = sources[0];
+findGrowingArrays();
+findUniformTypes();
 {
   // Files with tsc errors are not converted; the others still report their stops.
   const tscFiles = new Set(stops.filter(s => s.code === 'TS2CS_TSC').map(s => s.file));
@@ -1440,6 +1968,7 @@ const result = {
   dropped: report.dropped,
   bridged: report.bridged,
   closures: report.closures,
+  growing: [...(growNumbers ? ['number[]'] : []), ...[...growThree].sort().map(x => x + '[]')],
   allocations: unique.length === 0 || !stops.some(s => s.code === 'TS2CS_TSC') ? countAllocations() : null,
 };
 if (args.report) fs.writeFileSync(args.report, JSON.stringify(result, null, 2) + '\n');

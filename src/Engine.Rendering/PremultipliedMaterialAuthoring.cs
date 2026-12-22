@@ -14,8 +14,12 @@ public static partial class MaterialShaderAuthoring
         program.EntryPoint.StartsWith(PremultipliedPrefix + ThreeBlendCutoutMarker, StringComparison.Ordinal);
     private const string UnmultipliedForwardMarker = "engineStraightBlend_";
     internal static string UnmultipliedForwardEntryPoint(string entry) => UnmultipliedForwardMarker + entry;
+    /// <summary>The same output for a built-in Three material, whose model, light and output names leave little of the 64 characters.</summary>
+    internal const string ThreeStraightBlendMarker = "bM_";
     internal static bool HasUnmultipliedForwardOutput(ShaderProgram program) =>
-        IsPremultiplied(program) && program.EntryPoint.Contains(UnmultipliedForwardMarker, StringComparison.Ordinal);
+        IsPremultiplied(program) && (program.EntryPoint.Contains(UnmultipliedForwardMarker, StringComparison.Ordinal) ||
+            IsForwardPremultipliedEntry(program.EntryPoint) && HasOutputFog(program) &&
+            program.EntryPoint.Contains("_" + ThreeStraightBlendMarker, StringComparison.Ordinal));
     private const string ForwardPremultipliedPrefix=PremultipliedPrefix+"surface_";
     internal static string ForwardPremultipliedEntryPoint(string entry, bool lit, ForwardClassicLighting? model) =>
         PremultipliedEntryPoint("surface_" + (model?.ToString() ?? (lit ? "Pbr" : "Unlit")) + "_" + entry);

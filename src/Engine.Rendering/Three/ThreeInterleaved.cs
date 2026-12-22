@@ -8,7 +8,7 @@ public static partial class THREE
     /// Float32 vertex data shared by several attributes, as in Three.js. Each vertex occupies stride floats.
     /// The buffer keeps the caller's array: write to it, then set needsUpdate so its attributes read the new values.
     /// </summary>
-    public sealed class InterleavedBuffer
+    public class InterleavedBuffer
     {
         private readonly List<WeakReference<InterleavedBufferAttribute>> attributes = [];
         public float[] array { get; }
@@ -49,6 +49,12 @@ public static partial class THREE
             }
         }
 
+        private List<UpdateRange>? ranges;
+        /// <summary>The ranges added since clearUpdateRanges. The engine uploads the whole buffer on needsUpdate.</summary>
+        public IReadOnlyList<UpdateRange> updateRanges => ranges ?? (IReadOnlyList<UpdateRange>)Array.Empty<UpdateRange>();
+        public void addUpdateRange(int start, int count) => (ranges ??= []).Add(new(start, count));
+        public void clearUpdateRanges() => ranges?.Clear();
+
         internal void Track(InterleavedBufferAttribute attribute) => attributes.Add(new(attribute));
 
         private IEnumerable<InterleavedBufferAttribute> Live()
@@ -57,6 +63,27 @@ public static partial class THREE
             foreach (var reference in attributes.ToArray())
                 if (reference.TryGetTarget(out var attribute)) yield return attribute;
         }
+    }
+
+    /// <summary>An InterleavedBuffer with one row per instance. Its attributes work like InstancedBufferAttribute.</summary>
+    public sealed class InstancedInterleavedBuffer : InterleavedBuffer
+    {
+        public int meshPerAttribute { get; }
+        public bool isInstancedInterleavedBuffer => true;
+
+        public InstancedInterleavedBuffer(float[] array, int stride, int meshPerAttribute = 1) : base(array, stride)
+            => this.meshPerAttribute = Check(meshPerAttribute);
+        public InstancedInterleavedBuffer(Float32Array array, int stride, int meshPerAttribute = 1) : base(array, stride)
+            => this.meshPerAttribute = Check(meshPerAttribute);
+
+        public new InstancedInterleavedBuffer setUsage(BufferUsage value)
+        {
+            base.setUsage(value);
+            return this;
+        }
+
+        private static int Check(int value) => value == 1 ? value
+            : throw ThreeContract.Unsupported($"InstancedInterleavedBuffer meshPerAttribute {value}", "Use 1: one row per instance.");
     }
 
     /// <summary>
@@ -68,6 +95,7 @@ public static partial class THREE
         public InterleavedBuffer data { get; }
         public int offset { get; }
         public bool isInterleavedBufferAttribute => true;
+        internal override bool PerInstance => data is InstancedInterleavedBuffer;
         /// <summary>The shared interleaved array (Three.js returns data.array).</summary>
         public new float[] array => data.array;
 
@@ -75,6 +103,8 @@ public static partial class THREE
             : base(Gather(interleavedBuffer, itemSize, offset), itemSize, normalized)
         {
             (data, this.offset) = (interleavedBuffer, offset);
+            if (interleavedBuffer is InstancedInterleavedBuffer && (itemSize > 4 || normalized))
+                throw ThreeContract.Unsupported("InstancedInterleavedBuffer attribute layout", "Use one float, vec2, vec3 or vec4 value per instance without normalization.");
             setUsage(interleavedBuffer.usage);
             interleavedBuffer.Track(this);
         }
@@ -98,6 +128,14 @@ public static partial class THREE
                 int start = vertex * buffer.stride + offset;
                 for (int k = 0; k < itemSize; k++) values[i++] = source[start + k];
             }
+        }
+
+        private protected override double Read(int index, int component) => data.array[checked(index * data.stride + offset + component)];
+        // The gathered copy too, so that needsUpdate on the attribute is enough.
+        private protected override void Write(int index, int component, double value)
+        {
+            base.Write(index, component, value);
+            data.array[checked(index * data.stride + offset + component)] = ToFloat(value);
         }
 
         internal void Refresh()

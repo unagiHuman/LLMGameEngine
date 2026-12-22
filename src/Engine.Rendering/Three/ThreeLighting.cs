@@ -108,7 +108,7 @@ public static partial class THREE
     }
 
     /// <summary>An orthographic camera in Three.js clip space. Directional shadows may also use its lens.</summary>
-    public sealed class OrthographicCamera : Object3D
+    public sealed class OrthographicCamera : Camera
     {
         public double left { get; set; }
         public double right { get; set; }
@@ -124,16 +124,12 @@ public static partial class THREE
             updateProjectionMatrix();
         }
 
-        public Matrix4 projectionMatrix { get; } = new();
-        /// <summary>The inverse of projectionMatrix, updated by updateProjectionMatrix as in Three.js.</summary>
-        public Matrix4 projectionMatrixInverse { get; } = new();
-        public Matrix4 matrixWorldInverse { get; } = new();
         public void updateProjectionMatrix()
         {
             var lens = Lens();
-            if (!(lens.Right > lens.Left && lens.Top > lens.Bottom && lens.Near >= 0 && lens.Far > lens.Near) ||
+            if (!(lens.Right > lens.Left && lens.Top > lens.Bottom && lens.Far > lens.Near) ||
                 !float.IsFinite(lens.Right - lens.Left) || !float.IsFinite(lens.Top - lens.Bottom) || !float.IsFinite(lens.Far - lens.Near))
-                throw new RenderContractException("THREE_ORTHOGRAPHIC_PROJECTION", "OrthographicCamera requires finite left < right, bottom < top and 0 ≤ near < far.");
+                throw new RenderContractException("THREE_ORTHOGRAPHIC_PROJECTION", "OrthographicCamera requires finite left < right, bottom < top and near < far.");
             var matrix = N.Matrix4x4.CreateOrthographicOffCenter(lens.Left, lens.Right, lens.Bottom, lens.Top, lens.Near, lens.Far);
             matrix.M33 *= 2;
             matrix.M43 = matrix.M43 * 2 - 1;
