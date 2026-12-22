@@ -30,7 +30,7 @@ internal sealed class JsDevStatus
 /// (capture) arrive as files in gameDir/.cache/js-dev/.</summary>
 internal sealed class JsDevWatcher : IDisposable
 {
-    private readonly string source, mirror, control;
+    private readonly string source, mirror, control, computeTools;
     private readonly FileSystemWatcher watcher;
     private readonly object gate = new();
     private long lastEvent;
@@ -39,8 +39,12 @@ internal sealed class JsDevWatcher : IDisposable
     private DateTime pendingSaveUtc;
     private bool pendingFrame;
 
-    public JsDevWatcher(string gameDir, string productDir, string html)
+    /// <summary>Why the saved sources cannot be loaded (a *.compute.ts that does not convert), or null.</summary>
+    public string SourceError { get; private set; }
+
+    public JsDevWatcher(string gameDir, string productDir, string html, string computeTools = null)
     {
+        this.computeTools = computeTools;
         source = Path.Combine(gameDir, "src");
         mirror = Path.Combine(productDir, "src");
         if (!Directory.Exists(source)) throw new JsGameException("JS_GAME_DEV_SOURCE_MISSING: " + source);
@@ -71,7 +75,10 @@ internal sealed class JsDevWatcher : IDisposable
             if (!dirty || Stopwatch.GetElapsedTime(lastEvent).TotalMilliseconds < 100) return false;
             dirty = false;
         }
+        string before = SourceError;
         var list = Mirror();
+        // Kernels that convert again, or a new message, are a change although no loaded file differs.
+        if (list.Count == 0 && before != SourceError) list.Add("(" + JsCompute.Extension + ")");
         if (list.Count == 0) return false;
         changed = list;
         pendingSaveUtc = list.Select(p => File.Exists(Path.Combine(source, p)) ? File.GetLastWriteTimeUtc(Path.Combine(source, p)) : DateTime.UtcNow).Max();
@@ -89,6 +96,7 @@ internal sealed class JsDevWatcher : IDisposable
             {
                 foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
                 {
+                    if (file.EndsWith(JsCompute.Extension, StringComparison.OrdinalIgnoreCase)) { seen.Add(Path.GetRelativePath(source, file)[..^3] + ".js"); continue; } // the generated file
                     string rel = Path.GetRelativePath(source, file);
                     seen.Add(rel);
                     string target = Path.Combine(mirror, rel);
@@ -110,6 +118,17 @@ internal sealed class JsDevWatcher : IDisposable
                 File.Delete(file);
                 changed.Add(rel.Replace('\\', '/') + " (deleted)");
             }
+        SourceError = null;
+        if (JsCompute.Any(source))
+        {
+            try
+            {
+                var r = JsCompute.Convert(source, mirror, computeTools);
+                changed.AddRange(r.Written.Select(f => f[..^3] + ".ts")); // named as the author's file
+                if (r.Errors.Length > 0) SourceError = string.Join('\n', r.Errors);
+            }
+            catch (Exception e) when (e is InvalidOperationException or JsGameException or IOException) { SourceError = e.Message; }
+        }
         return changed;
     }
 

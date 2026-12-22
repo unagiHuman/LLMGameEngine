@@ -60,7 +60,7 @@ function Start-Session {
     # closes. Make this process's standard handles non-inheritable first.
     if(-not ('JsDevHost.Handles' -as [type])){Add-Type -Namespace JsDevHost -Name Handles -MemberDefinition '[DllImport("kernel32.dll")] public static extern System.IntPtr GetStdHandle(int n); [DllImport("kernel32.dll")] public static extern bool SetHandleInformation(System.IntPtr h, int mask, int flags);'}
     foreach($n in -10,-11,-12){$h=[JsDevHost.Handles]::GetStdHandle($n);if($h -ne [IntPtr]::Zero -and $h -ne [IntPtr]::new(-1)){$null=[JsDevHost.Handles]::SetHandleInformation($h,1,0)}}
-    $p=Start-Process -FilePath $Dotnet -ArgumentList @((Join-Path $product ($manifest.gameName+'.dll')),'--dev',$Game) -PassThru `
+    $p=Start-Process -FilePath $Dotnet -ArgumentList @((Join-Path $product ($manifest.gameName+'.dll')),'--dev',$Game,'--compute-tools',(Join-Path $sdk 'tools/compute')) -PassThru `
         -RedirectStandardOutput $logOut -RedirectStandardError $logErr -WindowStyle Hidden
     $s=[ordered]@{processId=$p.Id;startedTicks=$p.StartTime.ToUniversalTime().Ticks;product=$product;output=$logOut;errors=$logErr}
     [IO.File]::WriteAllText($sessionFile,($s|ConvertTo-Json),[Text.UTF8Encoding]::new($false))
@@ -72,7 +72,7 @@ function Start-Session {
         if($watch.Elapsed.TotalSeconds -gt 120){throw 'JS_DEV_START_TIMEOUT: no page after 120 s; see '+$logErr}
         Start-Sleep -Milliseconds 100
     }
-    Write-Output ('JS_DEV_STARTED pid={0} in {1:F1} s. Save src/*.js or *.html to reload the page; C# changes: dev-game.ps1 update.' -f $p.Id,$clock.Elapsed.TotalSeconds)
+    Write-Output ('JS_DEV_STARTED pid={0} in {1:F1} s. Save src/*.js, *.compute.ts or *.html to reload the page; C# changes: dev-game.ps1 update.' -f $p.Id,$clock.Elapsed.TotalSeconds)
     Write-Output ('Output: '+$logOut+'  Errors: '+$logErr)
 }
 function Invoke-Capture {

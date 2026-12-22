@@ -77,6 +77,13 @@ public sealed class JsWebGl2Host : IDisposable
         arenas = new byte[parts][]; arenaUsed = new int[parts];
         partBuffers = new List<int[]>[parts]; partSegments = new List<ReadOnlyMemory<int>>[parts];
         for (int i = 0; i < parts; i++) arenas[i] = new byte[1 << 20];
+        runtime = CreateRuntime(libnodePath);
+        scopes = new JsPageScopes(runtime);
+    }
+
+    // A runtime on the process's one platform (a page's, or a tool's: JsTool).
+    internal static NodeEmbeddingRuntime CreateRuntime(string libnodePath)
+    {
         lock (platformLock)
         {
             if (platform is null) { platform = new NodeEmbeddingPlatform(new() { LibNodePath = libnodePath, Args = NodeArgs is { Length: > 0 } ? ["node", .. NodeArgs] : null, PlatformFlags = PlatformFlags }); platformLibnode = Path.GetFullPath(libnodePath); }
@@ -84,8 +91,17 @@ public sealed class JsWebGl2Host : IDisposable
                 throw new InvalidOperationException("JS_LIBNODE_MISMATCH: libnode is already loaded from " + platformLibnode);
         }
         // The embedder main script only has built-in modules; keep a require for js/engine/import.cjs (see Run).
-        runtime = NodeEmbeddingRuntime.Create(platform, new() { RuntimeFlags = RuntimeFlags, MainScript = "globalThis.__engineRequire = require('module').createRequire(process.execPath);" });
-        scopes = new JsPageScopes(runtime);
+        return NodeEmbeddingRuntime.Create(platform, new() { RuntimeFlags = RuntimeFlags, MainScript = "globalThis.__engineRequire = require('module').createRequire(process.execPath);" });
+    }
+
+    // Imports an ES module and leaves 'ok' or 'failed: ...' in globalThis.__engineLoad. Node drains its nextTick and promise queues
+    // after libuv callbacks; a 1 ms interval keeps the loader moving while the owner pumps the loop, and is cleared when the import settles.
+    internal static string ImportScript(string url)
+    {
+        if (!File.Exists(ImportHelper)) throw new FileNotFoundException("JS_IMPORT_HELPER_MISSING", ImportHelper);
+        return "globalThis.__engineLoad = undefined; globalThis.__engineKeep = setInterval(() => {}, 1);" +
+                $"__engineRequire({Js(ImportHelper)})({Js(url)}).then(() => {{ globalThis.__engineLoad = 'ok'; }}, " +
+                "e => { globalThis.__engineLoad = 'failed: ' + (e && e.stack || e); }).finally(() => clearInterval(globalThis.__engineKeep));";
     }
 
     /// <summary>The libnode file name of this platform (it sits beside the executable).</summary>
@@ -110,7 +126,6 @@ public sealed class JsWebGl2Host : IDisposable
     }
     private void Load(string url, Action<JSValue> globals, ref bool settled, ref string failure)
     {
-        if (!File.Exists(ImportHelper)) throw new FileNotFoundException("JS_IMPORT_HELPER_MISSING", ImportHelper);
         using (var scope = scopes.Enter())
         {
             var host = JSValue.CreateObject();
@@ -199,11 +214,7 @@ public sealed class JsWebGl2Host : IDisposable
             global["__ring"] = JSValue.CreateExternalArrayBuffer<int>(ring.AsMemory());
             global["__partWords"] = partWords;
             globals?.Invoke(global);
-            // Node drains its nextTick and promise queues after libuv callbacks; a 1 ms interval keeps the loader moving
-            // while this thread pumps the loop, and is cleared when the import settles.
-            JSValue.RunScript("globalThis.__engineLoad = undefined; globalThis.__engineKeep = setInterval(() => {}, 1);" +
-                $"__engineRequire({Js(ImportHelper)})({Js(url)}).then(() => {{ globalThis.__engineLoad = 'ok'; }}, " +
-                "e => { globalThis.__engineLoad = 'failed: ' + (e && e.stack || e); }).finally(() => clearInterval(globalThis.__engineKeep));");
+            JSValue.RunScript(ImportScript(url));
         }
         var deadline = Stopwatch.StartNew();
         while (!settled)

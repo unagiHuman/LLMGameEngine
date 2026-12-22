@@ -102,3 +102,26 @@ TypeScript の関数1つを GLSL と WGSL へ変換する試作（`games/tsl-pro
 - 新旧 SDK の絵：template、worm-weave、aose-stream、j22-pages、公式例の water・shadowmap・unreal_bloom・physical_transmission が全画素同じ（動く公式例は時計と乱数を固定）。公式例の animation_keyframes は、モデルの読み込みが終わる frame で絵が変わる（旧 SDK だけでも2通り）。4 回ずつで同じ絵が両方に出た。
 - 描画の記録と提出の CPU 時間（毎 frame 4,000 個の mesh、3 回）：旧 9.58／9.45／8.79 ms、新 9.23／9.49／8.08 ms。
 - 未確認：NVIDIA 以外の GPU、macOS、Vulkan の検証層。TypeScript を compute へ変換する道具は試作で、SDK に入れていない。
+
+## 変換の道具を SDK へ（2026-12-22、branch `codex/js-compute-build`）
+
+仕様は [js-compute-build-v1.md](../spec/js-compute-build-v1.md)、使い方は [tools/compute/README.md](../tools/compute/README.md)、最小例は `eng/binary-sdk/examples/js-compute/`（10万の火の粉）。
+
+- 作者は `src/<name>.compute.ts` に関数を書き、ページで `engine/compute` の `computeOf` から使う。buffer は引数の名前で渡す。build と開発 session が自動で変換する。
+- ブラウザ用は `publish-js-web.ps1`（導入版では `engine web <folder>`）。製品から、相対 path だけの静的なフォルダーを作る。
+
+確認（未 commit のツリーから作った SDK 候補、Windows、GPU 1台）：
+
+- 虫のゲームの写しを新しい入口へ直した。記録した入力の 960 frame 目の絵は、公開中の SDK の製品と全画素同じ（生成物と下回りの計 539 行がゲームから消える）。Chrome WebGPU でも error なしで動いた。
+- 最小例：CoreCLR と NativeAOT の絵は全画素同じ。エンジンと Chrome は、左上の文字を除いて差 >32 の画素が 0.0012%。
+- 製品に `.compute.ts` と変換器は入らない。変換できない書き方では build が行番号つきで止まり、製品が成立しない（20 件の書き方は変換器だけでも確認）。
+- 開発 session：保存から次の frame まで 0.6〜0.9 秒。壊れた kernel では前のページが動き続け、直すと戻る。
+- 既存ページ（新旧 SDK）：template、worm-weave、公式例の physical_transmission・shadowmap・water・unreal_bloom が全画素同じ。`envlight-check`・`j9b-check` 合格、compute の照合ページの行は前回と一致。
+
+確認の途中で見つけて直した不具合：
+
+- `engine/compute` が buffer だけを three.js に渡し、数値の型が無いまま描画していた（vec4 の buffer を `attribute()` で読む時）。`engine/compute` が three.js の登録も済ませる。
+- 描画の記録が途中で失敗すると、次の frame でプロセスごと落ちた（描画中の印が残り、別の command buffer で終了命令を呼んだ）。
+- 失敗した frame の直後に直したページを保存すると、再読み込みせずに開発 session が終わった。
+
+未確認：NVIDIA 以外の GPU、macOS、Chrome 以外のブラウザ、itch.io への実際の掲載（同じ形の下位フォルダーから配って確認）。TypeScript 5.7.3 の file は npm の原本と照合していない。

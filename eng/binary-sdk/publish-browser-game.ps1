@@ -2,6 +2,7 @@
 . (Join-Path $PSScriptRoot 'sdk-path.ps1')
 $ErrorActionPreference='Stop';$taskSdk=$PSScriptRoot;$taskGame=Resolve-SdkPath $Project;$taskProduct=Resolve-SdkPath $Product;$taskOutput=Resolve-SdkPath $OutputDirectory
 $taskManifest=Get-Content -LiteralPath (Join-Path $taskGame 'game-sdk-manifest.json') -Raw|ConvertFrom-Json
+if($taskManifest.templateId-like'js-*'){throw 'JS_WEB: a JS game is published with publish-js-web.ps1 -Project <game> -OutputDirectory <folder>.'}
 if($taskManifest.templateId-cnotin@('browser-host-v1','browser-scene-v1','browser-surface-v1')-or[IO.Path]::GetFullPath((Join-Path $taskGame $taskManifest.binarySdk.sdkRoot))-ine$taskSdk){throw 'Browser game binding required'}
 if((Get-FileHash -LiteralPath (Join-Path $taskSdk 'binary-sdk.json')).Hash.ToLowerInvariant()-cne$taskManifest.binarySdk.manifestSha256){throw 'SDK pin changed'}
 . (Join-Path $taskSdk 'sdk-components.ps1')

@@ -230,6 +230,7 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
         frames.TryDequeue(out var work);
         if (work != null && work.ResetContext) ResetContext(work.Programs);
         executor ??= new Executor(gpu, id => programs[id], initialWidth, initialHeight) { Breakdown = breakdown ? new long[Executor.BreakdownNames.Length] : null };
+        executor.NewCommands();
         if (wholeFrame) executor.BeginOutput(frame.Output, frame.Width, frame.Height, frame.OutputLayout);
         if (work != null)
         {

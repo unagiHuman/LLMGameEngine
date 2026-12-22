@@ -509,6 +509,8 @@ unsafe sealed partial class Executor : IDisposable {
         vk.CmdPipelineBarrier(g.Cmd, PipelineStageFlags.AllCommandsBit, PipelineStageFlags.AllCommandsBit, 0, 1, &mb, 0, null, 0, null);
         needBarrier = false;
     }
+    // A new command buffer. A frame whose recording stopped with an exception left its rendering open in one that is gone.
+    public void NewCommands() { inRendering = false; renderFb = -1; }
     public void EndRendering() {
         if (!inRendering) return;
         vk.CmdEndRendering(g.Cmd);

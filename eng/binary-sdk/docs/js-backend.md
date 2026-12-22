@@ -66,9 +66,26 @@ an exception while loading keeps the old page drawing and prints `JS_GAME_RELOAD
 (`dev-game.ps1 status` / `iterate` show it too). Page state is not carried over: the new page starts from its module code.
 C# changes need `dev-game.ps1 update` (rebuild and restart). Typical save-to-picture time for the template: about 0.25 s.
 
+## GPU compute in TypeScript (`src/*.compute.ts`)
+
+Exported functions of `src/swarm.compute.ts` are GPU kernels; the page imports `./swarm.compute.js`, which `build-game.ps1`
+and the development session make in the product (never in `src/`), and runs them with `computeOf(renderer)` from
+`'engine/compute'`. On the engine they run through `ENGINE_compute` (below), in a browser on WebGPU. A file that does not
+convert stops the build, or keeps the previous page in a development session, with `src/<file>:<line>: JS_COMPUTE_CONVERT`
+and what to write instead. No Node.js installation. The language and the page's side: [tools/compute](../tools/compute/README.md);
+example: `examples/js-compute`.
+
+## Browser build
+
+`publish-js-web.ps1 -Project <game> -OutputDirectory <new folder>` (`engine web <folder>`) writes the game as static files with
+relative paths: upload the folder as it is (itch.io, any web server; no special headers). The page's import map gets the
+entries it lacks (`three`, `three/webgpu`, `three/tsl`, `three/addons/`, `engine/compute`). What only the engine has does not
+run there: C# (`Step`, `Tick`, offload falls back to its JavaScript), `engine/physics`. A page with kernels needs a browser
+with WebGPU (`JS_COMPUTE_UNAVAILABLE` otherwise).
+
 ## three.js
 
-The SDK carries three.js r174 (`js/three/r174`, MIT, with its LICENSE and SHA256SUMS). A product gets it as
+The SDK carries three.js r174 (`js/three/r174`, MIT, with its LICENSE and SHA256SUMS), with `three/webgpu` and `three/tsl`. A product gets it as
 `node_modules/three` unless the game folder has its own `node_modules/three/package.json`; then the game's whole
 `node_modules` is copied and used (Node's resolver, `three/addons/*` included). Only r174 is checked; other versions
 may work but are unconfirmed. The product prints `[engine] three.js r<REVISION> (<version>) from <path>` at start.
@@ -147,7 +164,7 @@ WebGL2 (three.js r174's use, multisampled renderbuffers, blit resolve, multiple 
   `three/tsl`) run on these; there is no `navigator.gpu`. A block without a buffer of its size is not drawn and is named once:
   `WEBGL2_BLOCK_WITHOUT_BUFFER`. three.js r174's WebGL2 path resolves only the color of a multisampled target, so its
   `depthTexture` stays unwritten (in a browser too): copy the depth with `blitFramebuffer`.
-- GPU compute: `const cs = gl.getExtension('ENGINE_compute')` (the engine only; in a browser it is `null`, use WebGPU there).
+- GPU compute (kernels in TypeScript do this for you, see above): `const cs = gl.getExtension('ENGINE_compute')` (the engine only; in a browser it is `null`, use WebGPU there).
   Create a shader of type `cs.COMPUTE_SHADER` in GLSL ES 3.10 (`#version 310 es`), link it alone in a program, set uniforms as usual, bind
   storage buffers with `gl.bindBufferBase(cs.SHADER_STORAGE_BUFFER, n, buffer)` for `layout(std430, binding = n)` (0..15), and call
   `cs.dispatchCompute(x, y, z)`. The engine orders dispatches and draws: no barrier calls. The same buffer can be a vertex
