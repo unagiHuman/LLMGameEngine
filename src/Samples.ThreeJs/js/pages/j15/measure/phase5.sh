@@ -1,7 +1,8 @@
 # J15 phase 5: 60 fps checks one step below the misses of phase 3 (vsync on: engine product 1920x1080, Chrome capped).
-. C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/js-j9b/scripts/env.sh
-M=C:/Users/tiger/UnityProj/games/j15-plain/measure; O=C:/Users/tiger/UnityProj/games/j15-plain/out
-P=$(ls -d C:/Users/tiger/UnityProj/games/.build/J15Plain/CoreCLR-*[0-9a-f] | tail -1)
+H=$(cygpath -m "$HOME")
+. $H/UnityProj/LLMGameEngine/artifacts/js-j9b/scripts/env.sh
+M=$H/UnityProj/games/j15-plain/measure; O=$H/UnityProj/games/j15-plain/out
+P=$(ls -d $H/UnityProj/games/.build/J15Plain/CoreCLR-*[0-9a-f] | tail -1)
 export J15_HTML=$P/src/index.html
 for c in "A 5000" "D 5000"; do set -- $c
   pwsh -NoProfile -File $M/power.ps1 -Out $O/fps/power.txt -Label "product $1-$2"

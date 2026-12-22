@@ -13,12 +13,14 @@ sealed class GlBuffer {
     /// <summary>A small buffer only ever used as a uniform buffer keeps its bytes here instead of in a Vulkan buffer: a draw copies
     /// them into the frame's uniform ring when they changed, so that three.js's per-object bufferData does not end the render pass.</summary>
     public byte[] Shadow; public bool ShadowDirty; public long ShadowGen = -1; public ulong ShadowOff;
+    public long DrawnPass = -1, Written = -1; public ulong WrittenFrom, WrittenTo; // copied since barrier Written: this range
 }
 /// <summary>A std140 uniform block or a std430 storage block: its Vulkan binding and the GL binding point it reads.</summary>
 sealed class BlockBinding { public string Name; public uint Binding; public int Size, Point; }
 sealed class Attrib { public bool Enabled; public int Buffer, Size = 4, Type = 0x1406, Stride; public bool Norm, Integer; public long Offset; public int Divisor; }
 sealed class Vao { public Attrib[] A = Enumerable.Range(0, 16).Select(_ => new Attrib()).ToArray(); public int Element; public int Version; public int CacheProgram = -1, CacheVersion = -1, CacheLayout; }
 sealed class GlTexture {
+    public long DrawnPass = -1, Written = -1; // the last render pass that read or drew it; the barrier count at its last copy
     public int Id, Target; public Image Img; public DeviceMemory Mem; public ImageView View; public Format Fmt; public uint W, H, D, Layers, Levels;
     public ImageViewType ViewType; public bool Depth, Stencil;
     /// <summary>Samples per pixel (renderbufferStorageMultisample); 1 otherwise.</summary>
@@ -172,7 +174,7 @@ unsafe sealed partial class Executor : IDisposable {
                     if ((ulong)(src + size) > a.Size || (ulong)(dst + size) > b.Size) throw new Exception("copyBufferSubData out of range");
                     BeforeTransfer(); var region = new BufferCopy((ulong)src, (ulong)dst, (ulong)size);
                     if (size > 0) vk.CmdCopyBuffer(g.Cmd, a.Buf, b.Buf, 1, &region);
-                    needBarrier = true;
+                    needBarrier = true; if (g.WholePasses) FullBarrier(); // BeforeWrite only knows uploads
                     break;
                 }
                 case Op.READ_BUFFER_DATA: { int t = w[i++], src = w[i++], size = w[i++]; ReadBufferData(buffers[BufferFor(t)], src, size); break; }
@@ -476,7 +478,7 @@ unsafe sealed partial class Executor : IDisposable {
     }
     void CreateGpuBuffer(GlBuffer b, ulong size) {
         (b.Buf, b.Mem, _) = g.CreateBuffer(size, BufferUsageFlags.VertexBufferBit | BufferUsageFlags.IndexBufferBit | BufferUsageFlags.UniformBufferBit | BufferUsageFlags.StorageBufferBit | BufferUsageFlags.TransferDstBit | BufferUsageFlags.TransferSrcBit, false);
-        b.Size = size;
+        b.Size = size; b.DrawnPass = b.Written = -1;
     }
     // A uniform-only buffer that gets another use (vertex, storage, copy) moves to a Vulkan buffer.
     void Materialize(GlBuffer b) {
@@ -506,18 +508,30 @@ unsafe sealed partial class Executor : IDisposable {
     // ---------------- synchronization helpers ----------------
     void FullBarrier() {
         var mb = new MemoryBarrier { SType = StructureType.MemoryBarrier, SrcAccessMask = AccessFlags.MemoryWriteBit, DstAccessMask = AccessFlags.MemoryReadBit | AccessFlags.MemoryWriteBit };
-        vk.CmdPipelineBarrier(g.Cmd, PipelineStageFlags.AllCommandsBit, PipelineStageFlags.AllCommandsBit, 0, 1, &mb, 0, null, 0, null);
-        needBarrier = false;
+        vk.CmdPipelineBarrier(g.Frame, PipelineStageFlags.AllCommandsBit, PipelineStageFlags.AllCommandsBit, 0, 1, &mb, 0, null, 0, null);
+        needBarrier = false; barriers++;
     }
     // A new command buffer. A frame whose recording stopped with an exception left its rendering open in one that is gone.
     public void NewCommands() { inRendering = false; renderFb = -1; }
     public void EndRendering() {
         if (!inRendering) return;
-        vk.CmdEndRendering(g.Cmd);
+        if (g.WholePasses) ReplayPass(); else vk.CmdEndRendering(g.Cmd);
         inRendering = false; renderFb = -1;
         FullBarrier();
     }
     void BeforeTransfer() { EndRendering(); if (needBarrier) FullBarrier(); }
+    // A write to something the open render pass has not used goes before that pass (WholePasses); any other ends the pass.
+    // written: the barrier count at the target's last write. Writes to different targets need no barrier between them, so that
+    // Metal keeps a frame's many small copies in one encoder.
+    CommandBuffer BeforeWrite(long drawnPass, ref long written, string label) {
+        if (!g.WholePasses) { BeforeTransfer(); Mark(label); return g.Cmd; }
+        if (inRendering && drawnPass == Passes) EndRendering();
+        if (written == barriers) FullBarrier();
+        written = barriers;
+        if (!inRendering) Mark(label);
+        return g.Frame;
+    }
+    long barriers;
     // Diagnostics (PassTimestamps): a timestamp starts a section; consecutive uploads are one section.
     string lastMark, passLabel;
     void Mark(string label) {
@@ -533,11 +547,16 @@ unsafe sealed partial class Executor : IDisposable {
     void UploadBuffer(GlBuffer b, ulong dst, ReadOnlySpan<byte> data) {
         if (data.Length == 0) return;
         if (dst + (ulong)data.Length > b.Size) throw new Exception("bufferSubData out of range");
-        BeforeTransfer(); Mark("upload");
+        // Another part of a buffer copied since the last barrier: no barrier either.
+        ulong end = dst + (ulong)data.Length; long before = barriers;
+        bool apart = b.Written == barriers && (end <= b.WrittenFrom || dst >= b.WrittenTo);
+        if (apart) b.Written = -1;
+        var cmd = BeforeWrite(b.DrawnPass, ref b.Written, "upload");
+        (b.WrittenFrom, b.WrittenTo) = apart && before == barriers ? (Math.Min(b.WrittenFrom, dst), Math.Max(b.WrittenTo, end)) : (dst, end);
         ulong off = Stage(data, out var p);
         data.CopyTo(new Span<byte>(p, data.Length));
         var region = new BufferCopy(off, dst, (ulong)data.Length);
-        vk.CmdCopyBuffer(g.Cmd, g.Staging.Buffer, b.Buf, 1, &region);
+        vk.CmdCopyBuffer(cmd, g.Staging.Buffer, b.Buf, 1, &region);
         needBarrier = true; Uploads++; UploadBytes += data.Length;
     }
 
@@ -612,7 +631,7 @@ unsafe sealed partial class Executor : IDisposable {
         var n = NewImage(ifmt, vf, target, w, h, d, levels);
         if (t.Img.Handle != 0) Destroy(t);
         t.Img = n.Img; t.Mem = n.Mem; t.View = n.View; t.Fmt = n.Fmt; t.W = n.W; t.H = n.H; t.D = n.D; t.Layers = n.Layers; t.Levels = n.Levels;
-        t.ViewType = n.ViewType; t.Depth = n.Depth; t.Stencil = n.Stencil; t.Target = target; t.AttViews = new();
+        t.DrawnPass = -1; t.Written = n.Written; t.ViewType = n.ViewType; t.Depth = n.Depth; t.Stencil = n.Stencil; t.Target = target; t.AttViews = new();
     }
     // GL samples -> a Vulkan count the device offers for this attachment format (GL: at least the request, up to MAX_SAMPLES).
     int SampleCount(Format vf, int requested) {
@@ -624,7 +643,7 @@ unsafe sealed partial class Executor : IDisposable {
     // A new image starts like WebGL's: colour 0, depth 1.0 (the default clearDepth), stencil 0. Chrome clears a new depth renderbuffer
     // or depth texture that way before its first use; three.js PMREMGenerator.fromScene draws into a depth buffer it never clears (J17a).
     GlTexture NewImage(int ifmt, Format vf, int target, uint w, uint h, uint d, uint levels, float clearDepthTo = 1, int samples = 1) {
-        BeforeTransfer(); Mark("create image");
+        long written = -1; var cmd = BeforeWrite(-1, ref written, "create image");
         vf = DeviceDepthFormat(vf);
         bool depth = IsDepth(vf), cube = target == 0x8513, is3d = target == 0x806F, arr = target == 0x8C1A;
         var feats = Features(vf);
@@ -642,12 +661,12 @@ unsafe sealed partial class Executor : IDisposable {
         var range = new ImageSubresourceRange(full, 0, levels, 0, layers);
         var ib = new ImageMemoryBarrier { SType = StructureType.ImageMemoryBarrier, OldLayout = ImageLayout.Undefined, NewLayout = ImageLayout.General, Image = img, SubresourceRange = range,
             SrcQueueFamilyIndex = Vk.QueueFamilyIgnored, DstQueueFamilyIndex = Vk.QueueFamilyIgnored, DstAccessMask = AccessFlags.TransferWriteBit };
-        vk.CmdPipelineBarrier(g.Cmd, PipelineStageFlags.TopOfPipeBit, PipelineStageFlags.TransferBit, 0, 0, null, 0, null, 1, &ib);
-        if (depth) { var c = new ClearDepthStencilValue(clearDepthTo, 0); vk.CmdClearDepthStencilImage(g.Cmd, img, ImageLayout.General, &c, 1, &range); }
+        vk.CmdPipelineBarrier(cmd, PipelineStageFlags.TopOfPipeBit, PipelineStageFlags.TransferBit, 0, 0, null, 0, null, 1, &ib);
+        if (depth) { var c = new ClearDepthStencilValue(clearDepthTo, 0); vk.CmdClearDepthStencilImage(cmd, img, ImageLayout.General, &c, 1, &range); }
         else if (BlockBytes(vf) != 0) { } // a compressed image cannot be cleared; its levels come from compressedTex*Image
-        else { var c = new ClearColorValue(0, 0, 0, 0); vk.CmdClearColorImage(g.Cmd, img, ImageLayout.General, &c, 1, &range); }
+        else { var c = new ClearColorValue(0, 0, 0, 0); vk.CmdClearColorImage(cmd, img, ImageLayout.General, &c, 1, &range); }
         needBarrier = true;
-        return new GlTexture { Img = img, Mem = mem, View = view, Fmt = vf, W = w, H = h, D = is3d ? d : 1, Layers = layers, Levels = levels, ViewType = vt, Depth = depth, Stencil = HasStencil(vf), Target = target, Samples = samples };
+        return new GlTexture { Written = written, Img = img, Mem = mem, View = view, Fmt = vf, W = w, H = h, D = is3d ? d : 1, Layers = layers, Levels = levels, ViewType = vt, Depth = depth, Stencil = HasStencil(vf), Target = target, Samples = samples };
     }
     void Destroy(GlTexture t) {
         if (t.Img.Handle == 0) return;
@@ -670,7 +689,7 @@ unsafe sealed partial class Executor : IDisposable {
         int srcRow = (rowLen * srcBpp + unpackAlign - 1) / unpackAlign * unpackAlign;
         int dstRow = w * dstBpp;
         ulong n = (ulong)(dstRow * h * d);
-        BeforeTransfer(); Mark("upload");
+        var cmd = BeforeWrite(t.DrawnPass, ref t.Written, "upload");
         ulong off = Stage(n, out var p);
         for (int z = 0; z < d; z++)
             for (int r = 0; r < h; r++) {
@@ -691,7 +710,7 @@ unsafe sealed partial class Executor : IDisposable {
             BufferOffset = off, ImageSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, (uint)level, (uint)(t.ViewType == ImageViewType.Type3D ? 0 : layer), (uint)(t.ViewType == ImageViewType.Type2DArray ? d : 1)),
             ImageOffset = new Offset3D(x, y, t.ViewType == ImageViewType.Type3D ? layer : 0), ImageExtent = new Extent3D((uint)w, (uint)h, (uint)(t.ViewType == ImageViewType.Type3D ? d : 1))
         };
-        vk.CmdCopyBufferToImage(g.Cmd, g.Staging.Buffer, t.Img, ImageLayout.General, 1, &region);
+        vk.CmdCopyBufferToImage(cmd, g.Staging.Buffer, t.Img, ImageLayout.General, 1, &region);
         needBarrier = true; Uploads++; UploadBytes += (long)n;
     }
     // J23: block data of a BC texture level (or a region of whole blocks; a region may end at the level's edge).
@@ -702,14 +721,14 @@ unsafe sealed partial class Executor : IDisposable {
         if (bb == 0) { Unsupported.Add("compressedTex*Image into a " + t.Fmt + " texture"); return; }
         long need = (long)((w + 3) / 4) * ((h + 3) / 4) * bb * d;
         if (data.Length < need) { Unsupported.Add($"compressedTex*Image: {data.Length} bytes for {w}x{h}x{d} {t.Fmt} ({need} needed)"); return; }
-        BeforeTransfer(); Mark("upload compressed");
+        var cmd = BeforeWrite(t.DrawnPass, ref t.Written, "upload compressed");
         ulong off = Stage((ulong)need, out var p);
         data[..(int)need].CopyTo(new Span<byte>(p, (int)need));
         var region = new BufferImageCopy {
             BufferOffset = off, ImageSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, (uint)level, (uint)(t.ViewType == ImageViewType.Type3D ? 0 : layer), (uint)(t.ViewType == ImageViewType.Type2DArray ? d : 1)),
             ImageOffset = new Offset3D(x, y, t.ViewType == ImageViewType.Type3D ? layer : 0), ImageExtent = new Extent3D((uint)w, (uint)h, (uint)(t.ViewType == ImageViewType.Type3D ? d : 1))
         };
-        vk.CmdCopyBufferToImage(g.Cmd, g.Staging.Buffer, t.Img, ImageLayout.General, 1, &region);
+        vk.CmdCopyBufferToImage(cmd, g.Staging.Buffer, t.Img, ImageLayout.General, 1, &region);
         needBarrier = true; Uploads++; UploadBytes += need;
     }
     static int FormatOfTexture(GlTexture t, int fmt, int type) => t.Fmt switch {

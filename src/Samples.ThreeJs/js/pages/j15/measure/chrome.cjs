@@ -1,6 +1,6 @@
 // J15 Chrome side (run under the GPU lock): the product's src/index.html in a shown Chrome window 1920x1080, DPR 1,
 // ANGLE D3D11 (as J4/J6). node chrome.cjs <out.json> "<query>" [capped]   (default uncapped: --disable-gpu-vsync --disable-frame-rate-limit)
-const T = 'C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/threejs-comparison/tools/node_modules/';
+const T = require('os').homedir().replaceAll('\\','/')+'/UnityProj/LLMGameEngine/artifacts/threejs-comparison/tools/node_modules/';
 const puppeteer = require(T + 'puppeteer-core');
 const fs = require('fs'), path = require('path'), {pathToFileURL} = require('url');
 const [out, query, capped] = process.argv.slice(2);

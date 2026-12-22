@@ -1,6 +1,6 @@
 // Counts tool calls, not time, distinct incidents, or successful API discoveries.
 const fs=require('fs');const path=require('path');
-const base='C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/threejs-comparison/runs/B-1';
+const base=require('os').homedir().replaceAll('\\','/')+'/UnityProj/LLMGameEngine/artifacts/threejs-comparison/runs/B-1';
 const topics={shader:/shader|slang|expression|nativefunction/i,lighting_shadow:/shadow|lighting|sun|directional/i,text_hud:/\bhud\b|\btext\b|font|glyph|overlay/i,camera_input:/camera|viewpoint|mouse|keyboard|\binput\b/i,scene_objects:/scenegraph|scene.?builder|mesh|geometry|instance|terrain/i,tone_exposure:/tonemap|tone.map|exposure|reinhard|aces/i};
 const actions={search:/\b(cat|head|tail|grep|rg|find-api|Get-Content|Select-String|Get-ChildItem|ls)\b/i,edit:/\b(patch|replace|write|edit|sed\s+-i|Set-Content|Out-File|WriteAllText|heredoc|cat\s+>)\b/i,repair:/\b(fix|error|failed|failure|missing|unsupported|invalid|diagnos|exception|typo)\b/i};
 let calls=[];
