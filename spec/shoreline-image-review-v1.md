@@ -5,7 +5,7 @@
 `eng/compare-shoreline-images.py` は読み込んだ実Captureを並べ、泡の見え方を補助する画面上の指標を保存する。標準PythonとPillowだけを使い、追加packageのインストール、ネットワークアクセス、Engine Build／起動、Source変更は行わない。GPU実行はCapture取得側のreceiptで確認する。PNGの画素だけからGPU実行を認証しない。
 
 ```powershell
-& 'C:/Users/tiger/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/python.exe' `
+& "$HOME/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/python.exe" `
   eng/compare-shoreline-images.py `
   --baseline-dir artifacts/previous-live `
   --candidate-dir artifacts/candidate-live `

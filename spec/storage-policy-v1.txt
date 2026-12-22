@@ -15,8 +15,8 @@ MLRagdollTest Tools/log_index.py: SQLite派生索引は2GiB上限。上限超過
 engine.ps1以外を直接実行する全検証helperや、supervisorを経由しない手動プロセスには開始ガードが適用されない場合があります。
 
 手動確認（削除なし）:
-pwsh -NoProfile -File C:\Users\tiger\UnityProj\LLMGameEngine\eng\maintain-storage.ps1
-pwsh -NoProfile -File C:\Users\tiger\UnityProj\MLRagdollTest\Tools\maintain-storage.ps1
+pwsh -NoProfile -File $HOME\UnityProj\LLMGameEngine\eng\maintain-storage.ps1
+pwsh -NoProfile -File $HOME\UnityProj\MLRagdollTest\Tools\maintain-storage.ps1
 実際に整理する場合は末尾に -Apply。
 
 設定: 各スクリプトと同じフォルダのstorage-policy.json（cacheMaxGiB/cacheMaxAgeDays/logMinAgeDays/maxSeconds）。
@@ -31,7 +31,7 @@ pwsh -NoProfile -File C:\Users\tiger\UnityProj\MLRagdollTest\Tools\maintain-stor
 
 2026-10-16: 新規出力の保存時圧縮を設定。LLMGameEngine artifacts、MLRagdollTest results/Builds、および既存worktreeのartifactsにNTFS圧縮の継承属性を設定しました。既存ファイルを再帰圧縮せず、親・主要な既存コンテナーの属性だけを設定しています。定期整理でも主出力ルートの継承設定を維持します。これは出力先のファイルシステム属性であり、タスク停止とは別の設定です。
 旧ファイルは更新日時と作成日時が両方3日以上前のものを対象にします。MLRagdollTest Buildsも対象。SQLite/DBはwal/shm/journalがある場合は見送り。実割当が既に論理サイズより小さいものは再圧縮せず、長いパスはWindows標準のファイル圧縮APIで処理します。ソース・モデル・チェックポイント・使用中ファイルの保護と既存の容量ガードは維持します。
-設定を行った全ディレクトリの元属性と今回の処理記録: C:\Users\tiger\Documents\Codex\2026-10-06\pc\work\20261016-output-compression-settings.json
+設定を行った全ディレクトリの元属性と今回の処理記録: $HOME\Documents\Codex\2026-10-06\pc\work\20261016-output-compression-settings.json
 
 2026-10-17: 古い中間物と派生ログ索引を自動整理へ追加。
 中間物は更新日時・作成日時の両方が3日以上前であることを確認し、7日経過または中間キャッシュの容量目安超過時に古い順に整理します。新しくコピーされた旧日付ファイルも3日間保護します。追加範囲のbin/runtime・完成品・固有の実験ログは削除しません。__pycache__内も.pyc/.pyoだけが対象です。
@@ -46,7 +46,7 @@ LLMGameEngine artifacts/windows-foundation と MLRagdollTest results の旧ビ�
 旧ビルドを再実行する前は、各対象の RESTORE_SHARED_BUILD_PAYLOADS_20261018.txt にある restore-build.ps1 -Scope <旧出力名> を実行してください。保管庫のSHA照合後、元のファイル名と日時で復元します。異なる既存ファイルは上書きしません。
 .storage-shared-payloads は復元の正本であり不要キャッシュではありません。maintain-storage.ps1 の生成物探索から明示除外しました。復元先が存在する間は保管庫と台帳を削除しないでください。
 MLRagdollTestのログ整理は今回の明示指示に基づく非可逆の要点化です。終了記録・jobActive=0・使用中入力の除外を個別確認し、固定一覧のログと検証済みDBに対応する通信記録のみを削除しました。要点は各runの _STORAGE_ESSENCE_20261018 にあります。既存の判断・採否と将来のログ自動削除設定は変更していません。
-詳細: C:\Users\tiger\Documents\Codex\2026-10-06\pc\outputs\追加整理結果_20261018.json
+詳細: $HOME\Documents\Codex\2026-10-06\pc\outputs\追加整理結果_20261018.json
 
 2026-10-19: 追加整理（ユーザー明示指示）
 旧LLMGameEngine出力の完全一致データを追加集約。対象ルートのRESTORE_OLDER_ARTIFACTS_20261019.txt／RESTORE_SHARED_EVIDENCE_20261019.txtを参照し、再利用前に復元する。
@@ -55,7 +55,7 @@ MLRagdollTestは終了済みの固定一覧のログ・accepted DBを非可逆�
 新しいSQLiteのチャンク参照は既存read-only codecで全accepted行を復号・集計。モデル・learner/checkpoint・開始状態・teacher資産・既存の結果と採否は保持。生軌跡・配列・通信本文は復元不可。
 削除済み原本を参照する派生log_index/index.sqliteは排他確認後に退役。必要な現存scopeだけ再索引し、全resultsの再構築はしない。
 今回のログ要点化は明示指示に対する一度の整理。今後の無条件なログ削除や既存の自動整理スケジュール・閾値は変更していない。
-詳細: C:\Users\tiger\Documents\Codex\2026-10-06\pc\outputs\追加整理結果_20261019.json
+詳細: $HOME\Documents\Codex\2026-10-06\pc\outputs\追加整理結果_20261019.json
 
 2026-10-21: 容量不足に対する追加整理（ユーザー明示指示）
 終了・Job0・停止時間を確認した固定一覧のMLRagdollTest旧ログ/DBを選択集計し、原本SHA・全行件数・異常/欠測とgzip読戻しを検証してから非可逆に原本を削除。各runの_STORAGE_ESSENCE_20261021とREADMEを参照。現在のNone/right-stepとspec参照の入力root、モデル/learner/checkpoint、開始状態/config/teacher/既存判断/以前のessenceは保護。
@@ -63,8 +63,8 @@ MLRagdollTestは終了済みの固定一覧のログ・accepted DBを非可逆�
 .storage-shared-payloadsは復元正本であり、不要cacheとして削除しない。最新Player・Source・固有設定/状態/製品と旧canonical buildは保持。
 再生成可能な旧ログ索引のみ排他確認後に退役。必要な現存scopeだけ再索引し、全resultsの定期再構築は行わない。
 今回のログ要点化は明示指示に対する一度の整理であり、今後の無条件な生ログ削除、自動整理のスケジュール/閾値、学習開始の容量guardは変更していない。
-対象・抽出code・検証結果: C:\Users\tiger\Documents\Codex\2026-10-06\pc\work\cleanup-20261021
-最終報告: C:\Users\tiger\Documents\Codex\2026-10-06\pc\outputs\追加整理結果_20261021.json
+対象・抽出code・検証結果: $HOME\Documents\Codex\2026-10-06\pc\work\cleanup-20261021
+最終報告: $HOME\Documents\Codex\2026-10-06\pc\outputs\追加整理結果_20261021.json
 20261021の復元は今回差分のみ。過去のRESTORE_*.txtやrestore-shared-runtime.ps1がある旧出力では、過去分の復元も先に実行してください。複数回の整理を受けた旧ビルドは複数の復元手順が必要です。
 
 2026-10-21: artifactsの無劣化整理
@@ -72,5 +72,5 @@ LLMGameEngine/artifactsの古い生成物を固定一覧でNTFS圧縮し、同�
 作成日時は共有実体の日時になり、元の日時は固定一覧に保存。今回の統合分は読み取り・実行前の復元不要だが、以前のRESTORE_*.txtにある退役分の復元手順は引き続き有効。既存.storage-shared-payloadsと台帳、source/state/model/checkpoint、稼働中・新しい製品、固有の検証結果は保持。
 全候補の完了または明示的な保護を確認し、重複して確認していた補助走査は終了。容量は最終ファイルIDごとに一度だけ集計する。自動整理のスケジュールや削除期限は変更していない。
 詳細: artifacts/ARTIFACTS_STORAGE_20261021.txt
-結果: C:\Users\tiger\Documents\Codex\2026-10-06\pc\outputs\artifacts整理結果_20261021.json
-台帳・コード・検証結果: C:\Users\tiger\Documents\Codex\2026-10-06\pc\work\artifacts-cleanup-20261021
+結果: $HOME\Documents\Codex\2026-10-06\pc\outputs\artifacts整理結果_20261021.json
+台帳・コード・検証結果: $HOME\Documents\Codex\2026-10-06\pc\work\artifacts-cleanup-20261021
