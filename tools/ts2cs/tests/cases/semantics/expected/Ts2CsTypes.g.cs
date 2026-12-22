@@ -3,3 +3,14 @@
 using THREE = Engine.Three.THREE;
 using Engine.Three.Addons;
 
+public sealed class Obj_a_b_c
+{
+    public double a = default!;
+    public double b = default!;
+    public string c = default!;
+}
+public sealed class Obj_id_name
+{
+    public double id = default!;
+    public string name = default!;
+}
