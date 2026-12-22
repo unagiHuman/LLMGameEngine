@@ -145,7 +145,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     /// <summary>As <see cref="CreateDefaultPresentation(ForwardShaderPaths,int,int,bool,string?)"/>, with the device that presents to the window.</summary>
     public static ForwardRenderer CreateDefaultPresentation(ForwardShaderPaths paths, int width, int height, WindowPresentPath presentPath,
         bool profileInitialization = false, string? pipelineCacheDirectory = null)
-        => new(paths, null, null, null, true, profileInitialization, pipelineCacheDirectory, null, (width, height), presentPath: presentPath);
+        => new(paths, null, null, null, true, profileInitialization, pipelineCacheDirectory, null, (width, height), requestedPresentPath: presentPath);
 
     /// <summary>Create an HDR pipeline with a window-sized output and optional authored DisplaySrgb reconstruction.</summary>
     public static ForwardRenderer CreateWindowPipeline(ForwardShaderPaths paths, RenderPipelineSettings settings,
@@ -217,8 +217,10 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         : this(paths,settings,pipelinePaths,model,gpuPresentation,profileInitialization,pipelineCacheDirectory,gpuFrameTimingDirectory,null) { }
     internal ForwardRenderer(ForwardShaderPaths paths,RenderPipelineSettings? settings,RenderPipelineShaderPaths? pipelinePaths,FsrcnnModel? model,bool gpuPresentation,bool profileInitialization,string? pipelineCacheDirectory,string? gpuFrameTimingDirectory,(int Width,int Height)? presentationExtent,
         ForwardRenderer? developmentDonor = null, bool resizeCandidate = false, ForwardFrameRecorder? frameRecorder = null,
-        WindowPresentPath presentPath = WindowPresentPath.SeparateDevice)
+        WindowPresentPath? requestedPresentPath = null)
     {
+        // A caller that names no path gets the one its system can present with; a named path is never replaced.
+        var presentPath = requestedPresentPath ?? (gpuPresentation && developmentDonor is null ? DefaultWindowPresentPath : WindowPresentPath.SeparateDevice);
         ValidateFrameRecorderArguments(frameRecorder, settings, gpuPresentation, developmentDonor); _frameRecorder = frameRecorder;
         if (presentPath != WindowPresentPath.SeparateDevice && (presentPath is not (WindowPresentPath.RendererDevice or WindowPresentPath.DxgiFlip) || !gpuPresentation || developmentDonor is not null))
             throw new RenderContractException("GPU_PRESENT_RENDERER_DEVICE_UNSUPPORTED", $"WindowPresentPath {presentPath} needs a window renderer that creates its own device.");

@@ -8,11 +8,11 @@
 |Target|CPU / RID候補|開発/配布Runtimeの目標|検証時期|現在の証拠・不足|
 |---|---|---|---|---|
 |Windows|x64 / `win-x64`|CoreCLR開発、CoreCLR/NativeAOT実行|W1起動、W3描画、W101〜102再構築/最終試験|W1〜W11のWindows核に加え、W12〜W20のRepository検索と限定診断Alphaを実装。保存Source・fresh clone・CIの実行成否は[W20進捗](../plans/w12-w20-progress.md)で区別する。製品機能/配布品質は未検証。|
-|macOS|ARM64 / `osx-arm64`|CoreCLR開発、CoreCLR/NativeAOT＋Metal|W4 canary、W59〜60、W102|MacとApple署名環境があるとユーザー確認済み。機種/CPU/OS/Xcode/SDK/GPUと起動は未検証。|
+|macOS|ARM64 / `osx-arm64`|CoreCLR開発、CoreCLR/NativeAOT＋Metal|W4 canary、W59〜60、W102|2026-12-22：M3、macOS 15.6で、C#の場面をCoreCLRとNativeAOTの窓に表示し自己検査に合格（MoltenVK）。Metal版、別のMac、配布は未検証。[進捗](../plans/engine-ios-port-progress.md)。|
 |Linux|x64 / `linux-x64`|CoreCLR開発、CoreCLR/NativeAOT＋Vulkan|月次canary、W63〜64、W102|実機/指定distro/GPU/native build toolsは未確認。|
 |Android|ARM64 / `android-arm64`|検証した.NET for Android Runtimeを選定。固定.NET 10のCoreCLR/NativeAOTはexperimentalの別canary|W4、月次canary、W49〜52、W102|Android端末所有はユーザー確認済み。ADB/SDK/JDK/NDKのインストール版を棚卸し。現在ADB接続0台。機種/OS/API level/CPU、.NET Host、署名、起動は未検証。|
 |Meta Quest 3|ARM64 / `android-arm64`|C# Android Host＋OpenXR、実機検証したRuntime。AOTは別canary|W4、月次canary、W53〜58、W102|Quest 3所有はユーザー確認済み。OS/接続/開発者設定/loader/SDK/署名/起動は未検証。Stereo/入力/性能試験なし。|
-|iOS|ARM64 / `ios-arm64`|Desktop共有logic開発、実機NativeAOT＋Metal|W4 canary、W61〜62、W102|iPhone、Mac、Apple署名環境はユーザー確認済み。機種/OS/接続/起動、Xcode/iOS SDK、署名/provisioningの実行確認は未検証。|
+|iOS|ARM64 / `ios-arm64`|Desktop共有logic開発、実機NativeAOT＋Metal|W4 canary、W61〜62、W102|2026-12-22：iPhone 16 Pro Max 1台で、C#のゲーム1本をNativeAOT＋MoltenVKで実行。1912×880で10分間60 fps（35,020コマ中12コマ遅れ）。Metal版、他の機種、TestFlightとApp Storeは未検証。[進捗](../plans/engine-ios-port-progress.md)。|
 
 macOS と iOS の Metal は最終目標。2026-12-20 のユーザー決定により、まず MoltenVK で動かし、描画の共通の層を作ってから、必要なら Metal 版を足す。順番と判断の目安は[専用の計画](../plans/engine-metal-migration-plan.md)を参照。
 

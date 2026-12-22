@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The Mac side of eng/ios/scene: the same facts and off-screen image, to compare with the iPhone's files.
+       dotnet run with the shader folder and an output folder. -->
+  <PropertyGroup><OutputType>Exe</OutputType><AllowUnsafeBlocks>true</AllowUnsafeBlocks><GenerateDocumentationFile>false</GenerateDocumentationFile></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../src/Engine.Gameplay.Scene/Engine.Gameplay.Scene.csproj" />
+    <ProjectReference Include="../../../src/Engine.Rendering.Vulkan/Engine.Rendering.Vulkan.csproj" />
+    <Compile Include="../scene/SceneRun.cs" Link="SceneRun.cs" />
+    <Compile Include="../../../assets/templates/scene-window/SceneGame.cs.template" Link="SceneGame.cs" />
+    <Compile Include="../../../assets/templates/scene-window/Png.cs.template" Link="Png.cs" />
+  </ItemGroup>
+</Project>

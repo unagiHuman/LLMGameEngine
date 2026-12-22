@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A three.js game on an iPhone. game/ is an ordinary web page; eng/ios/build-js-game-package.sh packs it on the Mac. Build with eng/ios/run-probe.sh (app: js). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-ios26.2</TargetFramework>
+    <RuntimeIdentifier>ios-arm64</RuntimeIdentifier>
+    <SupportedOSPlatformVersion>16.0</SupportedOSPlatformVersion>
+    <PublishAot>true</PublishAot>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <ApplicationId>dev.llmgameengine.foxforest</ApplicationId>
+    <ApplicationTitle>きつねの森</ApplicationTitle>
+    <AppIcon>AppIcon</AppIcon>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+    <CodesignKey>Apple Development</CodesignKey>
+  </PropertyGroup>
+  <PropertyGroup><MoltenVk>../../.tools/moltenvk-ios-1.4.2/</MoltenVk><JsGamePackage>../../artifacts/ios/js-game-package/</JsGamePackage></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Engine.Js.Ios/Engine.Js.Ios.csproj" />
+    <!-- Node for the Mac tools: an iPhone app must not carry it. -->
+    <PackageReference Include="Microsoft.JavaScript.LibNode.osx-arm64" Version="[26.3.27]" ExcludeAssets="all" />
+    <Compile Include="../../assets/templates/scene-window/Png.cs.template" Link="Png.cs" />
+    <NativeReference Include="$(MoltenVk)MoltenVK.xcframework" Kind="Framework" />
+    <BundleResource Include="../../eng/ios/privacy/App.xcprivacy" LogicalName="PrivacyInfo.xcprivacy" />
+    <BundleResource Include="$(JsGamePackage)THIRD-PARTY-NOTICES.txt" LogicalName="THIRD-PARTY-NOTICES.txt" />
+    <BundleResource Include="$(JsGamePackage)game/**" LogicalName="js-game/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+  <!-- The Mac's copy of the page host's scripts; the app has them inside page.bundle.js. -->
+  <Target Name="LeaveOutMacScripts" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="$([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').StartsWith('js/')) or '%(Filename)%(Extension)' == 'import.cjs'" />
+    </ItemGroup>
+  </Target>
+</Project>

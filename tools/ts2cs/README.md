@@ -7,6 +7,7 @@ LLM は変換に入らない。範囲外の書き方は変換の時点で止め�
 node tools/ts2cs/ts2cs.mjs --typescript <node_modules/typescript> --three-types <node_modules/@types/three> `
   --in <game> --out <game-three の project>/AuthorShaders [--report r.json] [--emit-js <dir>]
 node tools/ts2cs/tests/run.mjs --typescript ... --three-types ...   # fixture（期待する C# と停止の例）
+node tools/ts2cs/tests/behaviour.mjs --typescript ... --three-types ...   # 同じ TS を Node と C# で動かし、出力を比べる（.NET 10 SDK が要る）
 ```
 
 - 入力：`<game>/src/index.html`（`<script type="module" src="./X.js">` が入口）、`src/*.ts`、`ts2cs.json`（省略可）。
@@ -50,7 +51,12 @@ node tools/ts2cs/tests/run.mjs --typescript ... --three-types ...   # fixture（
 | `\|`,`&`,`^`,`<<`,`>>`,`>>>`,`~`、`Math.imul` | `Js.bor` など（ToInt32/ToUint32） |
 | 数の `a\|\|b`、`a&&b`、条件の数・文字 | `Js.or`/`Js.and`/`Js.truthy`（0・NaN・"" は偽） |
 | object の `a\|\|b`、`??` | `??` |
-| int になり得る両辺の `/` `%` `+` `-` `*` | 左を `(double)` |
+| int・uint・float になり得る両辺（`Float32Array` などの要素を含む）の `/` `%` `+` `-` `*` | 左を `(double)`（JS は常に倍精度） |
+| 型付き配列の要素への `a[i] += x` など | `a[i] = (float)((double)a[i] + x)`（倍精度で計算し、書き込みで 1 回だけ丸める）。添字に副作用があれば停止 |
+| 省略できる数（`n?: number`、`number \| undefined`） | `double?`。TS が値ありと絞り込んだ所は `.Value` |
+| `Map.get`（値が数・真偽） | 無い key は `null`（`=== undefined` で分かる） |
+| `interface A extends B`（`B` は src の 1 つ） | `class A : B` |
+| `xs.map(() => null)` | 宣言した型から要素の型を付ける |
 | 添字 | `(int)` |
 | 数と文字の `+`、template の `${数}` | `Js.str`（JS の数の文字化） |
 | GLSL などの template 文字列 | raw 文字列 `"""…"""`、`${x}` は `$$"""…{{x}}…"""` |
@@ -97,10 +103,10 @@ node tools/ts2cs/tests/run.mjs --typescript ... --three-types ...   # fixture（
 | `TS2CS_DESTRUCTURE` | 代入式の分割代入、`null` もあり得る field の既定値、引数の分割の既定値 |
 | `TS2CS_DEFAULT_PARAM` | 定数でない引数の既定値 |
 | `TS2CS_GENERIC`、`TS2CS_OVERLOAD`、`TS2CS_TYPE` | 型引数、多重定義の関数型、写せない型 |
-| `TS2CS_ES_API` | 表に無い標準の API（`Float32Array.from` など）、残しておく `subarray`（C# の配列に view は無い）、比較関数の無い数の `sort()` |
+| `TS2CS_ES_API` | 表に無い標準の API（`Float32Array.from` など）、残しておく `subarray`（C# の配列に view は無い）、比較関数の無い数の `sort()`。配列・文字列・`Set`・`Map`・`Math` の method は `runtime/Ts2CsRuntime.cs` にある物だけ通す |
 | `TS2CS_REGEX` | `/re/.test(s)` と `s.replace(/re/, t)` 以外の正規表現 |
 | `TS2CS_RENDERER` | renderer が 1 つの module の const でない |
-| `TS2CS_SYNTAX` | `src` に無い class の継承、enum、generator、カンマ演算子など |
+| `TS2CS_SYNTAX` | `src` に無い class の継承、複数または src の外の型の `interface` 継承、enum、generator、カンマ演算子など |
 
 ## 報告（`--report`）
 

@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The scene of Samples.SceneWindow on an iPhone: Vulkan facts, one off-screen image, then the screen with timings.
+       Build it with eng/ios/run-probe.sh <output> (app: scene). eng/ios/scene-mac runs SceneRun.cs on a Mac to compare. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-ios26.2</TargetFramework>
+    <RuntimeIdentifier>ios-arm64</RuntimeIdentifier>
+    <SupportedOSPlatformVersion>16.0</SupportedOSPlatformVersion>
+    <PublishAot>true</PublishAot>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <StartupObject>IosScene.App</StartupObject>
+    <ApplicationId>dev.llmgameengine.iosscene</ApplicationId>
+    <ApplicationTitle>Engine Scene</ApplicationTitle>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+    <CodesignKey>Apple Development</CodesignKey>
+  </PropertyGroup>
+  <PropertyGroup><MoltenVk>../../../.tools/moltenvk-ios-1.4.2/</MoltenVk><Shaders>../../../artifacts/mac/shaders/</Shaders></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../src/Engine.Gameplay.Scene/Engine.Gameplay.Scene.csproj" />
+    <ProjectReference Include="../../../src/Engine.Rendering.Vulkan/Engine.Rendering.Vulkan.csproj" />
+    <Compile Include="../../../assets/templates/scene-window/SceneGame.cs.template" Link="SceneGame.cs" />
+    <Compile Include="../../../assets/templates/scene-window/Png.cs.template" Link="Png.cs" />
+    <NativeReference Include="$(MoltenVk)MoltenVK.xcframework" Kind="Framework" />
+    <BundleResource Include="$(MoltenVk)LICENSE" LogicalName="MoltenVK-LICENSE.txt" />
+    <!-- Shaders are translated on a Mac; an iPhone never compiles Slang. -->
+    <BundleResource Include="$(Shaders)**/*.spv;$(Shaders)**/*.json;$(Shaders)**/*.slang" LogicalName="shaders/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

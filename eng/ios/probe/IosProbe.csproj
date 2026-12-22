@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The smallest iPhone app of the engine: one UIKit screen that runs the calculation checks. Build it with
+       eng/ios/run-probe.sh, which selects the fixed workload (eng/ios/workload.json) and the lock files. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-ios26.2</TargetFramework>
+    <RuntimeIdentifier>ios-arm64</RuntimeIdentifier>
+    <SupportedOSPlatformVersion>16.0</SupportedOSPlatformVersion>
+    <PublishAot>true</PublishAot>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <StartupObject>IosProbe.App</StartupObject>
+    <ApplicationId>dev.llmgameengine.iosprobe</ApplicationId>
+    <ApplicationTitle>Engine Probe</ApplicationTitle>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+    <CodesignKey>Apple Development</CodesignKey>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../src/Samples.FastBoids/Samples.FastBoids.csproj" />
+    <ProjectReference Include="../../../src/Engine.Physics.SoftStep/Engine.Physics.SoftStep.csproj" />
+    <!-- The same checks as on Windows and Mac, not copies of them. -->
+    <Compile Include="../../../src/Engine.Simulation.Fast.Probe/SelfTests.cs" Link="FastProbe/SelfTests.cs" />
+    <Compile Include="../../../src/Engine.Simulation.Fast.Probe/Example.cs" Link="FastProbe/Example.cs" />
+    <Compile Include="../../../artifacts/webgpu-win/stage1/calc-probe/Calc.cs" Link="Calc.cs" />
+    <BundleResource Include="../../../artifacts/webgpu-win/stage1/calc-probe/trace-win.json" LogicalName="trace-win.json" />
+  </ItemGroup>
+</Project>

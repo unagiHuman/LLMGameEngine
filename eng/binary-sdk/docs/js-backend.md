@@ -84,6 +84,22 @@ after a module script, with `src`, or with broken JSON stops with `JS_GAME_IMPOR
 a three.js example page (an import map and an inline module) or a bundled page (one inline classic script) opens
 unchanged when its files are beside it.
 
+### Many copies of a thing: `InstancedLod`
+
+`import {InstancedLod} from '../js/engine/instances.js'` draws thousands of trees, rocks or plants: only the copies the camera
+sees, each with the level of detail its size on the screen needs, optionally within a triangle budget and with shadows from
+copies outside the view. The choice runs in C#; in a browser the same steps run as JavaScript.
+
+```js
+const trees = new InstancedLod(count, [{geometry: near, material, pixels: 60}, {geometry: far, material, pixels: 1}],
+  {maxDistance: 300, maxTriangles: 500000, shadow: {level: 1, distance: 40}, colors: true});
+trees.setMatrixAt(i, matrix); trees.setColorAt(i, color); scene.add(trees);
+trees.update(camera, renderer);   // each frame, after the camera moved, before renderer.render
+```
+
+`pixels` is the radius on the screen in CSS pixels from which a level is used. Not for transparent things (drawn near to far) nor
+for copies that all move every frame (use the ECS bridge). Wrong arguments stop with `JS_INSTANCED_LOD_*`.
+
 ## libnode
 
 libnode is the engine's own build of Node.js 26.15.0 (`Engine.LibNode.win-x64` 26.15.0-pc.1, in the SDK feed
@@ -188,6 +204,14 @@ Shaders behave as in a browser in two ways a plain Vulkan driver does not (as AN
 variables read as zero (three.js relies on it, e.g. the physical material's iridescence fields), and float arithmetic
 is not fused into FMA or regrouped (`precise` on every operation), so float hashes such as `fract(p * 233.34)` give the
 same value for the same input everywhere (no seams in value noise).
+The second rule is left out on Metal (macOS, iOS), where it makes long shaders many times slower. To choose for one game
+on every system, set it in the game's project file: `true` lets arithmetic be fused, `false` keeps it as written.
+
+```xml
+<ItemGroup><RuntimeHostConfigurationOption Include="Engine.WebGL2.AllowContraction" Value="false" Trim="false" /></ItemGroup>
+```
+
+`--stats` reports the rule in use as `unfusedArithmetic`. If noise shows seams on a Mac, try `false` first.
 
 The ECS bridge (`js-ecs`): C# writes three.js column-major matrices for each kind into shared memory; the page's
 `EcsBridge` places objects (`define(kind, {parent, create})`) or InstancedMeshes (`{instanced: true, geometry, material}`).

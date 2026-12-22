@@ -9,11 +9,11 @@ namespace Engine.Rendering.Vulkan;
 /// GPU2 (the render thread) and cross-process sharing keep the separate-device path.</summary>
 public enum WindowPresentPath
 {
-    /// <summary>Default. A second Vulkan device in the same process imports the renderer's three shared slots
+    /// <summary>Default on Windows (see <see cref="ForwardRenderer.DefaultWindowPresentPath"/>). A second Vulkan device in the same process imports the renderer's three shared slots
     /// (external memory and semaphores, NT handles), copies the finished frame and presents it.</summary>
     SeparateDevice = 0,
     /// <summary>The renderer's own device and queue create the swapchain, copy each finished frame and present it:
-    /// one GPU context, no second device and no NT handles. Needs VK_KHR_surface, VK_KHR_win32_surface,
+    /// one GPU context, no second device and no NT handles. Default on macOS, the only path there. Needs VK_KHR_surface, VK_KHR_win32_surface,
     /// VK_KHR_get_surface_capabilities2, surface_maintenance1, VK_KHR_swapchain and swapchain_maintenance1 on the
     /// selected device, and a graphics queue that can present to the window. Window renderers only (GPU1, owner thread);
     /// a renderer replacement (ReplaceRenderer / ReplaceWindowResolution) is rejected.</summary>
@@ -29,6 +29,10 @@ public enum WindowPresentPath
 public sealed unsafe partial class ForwardRenderer
 {
     private WindowPresentPath _windowPresentPath;
+
+    /// <summary>The path of a window renderer created without naming one: RendererDevice on macOS and iOS, which have no
+    /// cross-device sharing, and SeparateDevice elsewhere.</summary>
+    public static WindowPresentPath DefaultWindowPresentPath => AppleHost.IsCurrent ? WindowPresentPath.RendererDevice : WindowPresentPath.SeparateDevice;
     private long _deviceLuid;
     private string _rendererPresentMaintenance = "";
 
@@ -37,10 +41,10 @@ public sealed unsafe partial class ForwardRenderer
 
     private string[] RendererPresentInstanceExtensions()
     {
-        if (!OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS()) throw new RenderContractException("GPU_PRESENT_RENDERER_DEVICE_UNSUPPORTED", "WindowPresentPath.RendererDevice is available on Windows and macOS only.");
+        if (!OperatingSystem.IsWindows() && !AppleHost.IsCurrent) throw new RenderContractException("GPU_PRESENT_RENDERER_DEVICE_UNSUPPORTED", "WindowPresentPath.RendererDevice is available on Windows, macOS and iOS only.");
         if (!_gpuPresentation) throw new RenderContractException("GPU_PRESENT_RENDERER_DEVICE_UNSUPPORTED", "WindowPresentPath.RendererDevice needs a window renderer (gpuPresentation).");
         var available = SharedGpuNative.InstanceExtensions(_vk);
-        string[] required = ["VK_KHR_surface", OperatingSystem.IsMacOS() ? "VK_EXT_metal_surface" : "VK_KHR_win32_surface", "VK_KHR_get_surface_capabilities2"];
+        string[] required = ["VK_KHR_surface", AppleHost.IsCurrent ? "VK_EXT_metal_surface" : "VK_KHR_win32_surface", "VK_KHR_get_surface_capabilities2"];
         var missing = required.Where(n => !available.Contains(n)).ToList();
         string? maintenance = available.Contains("VK_KHR_surface_maintenance1") ? "VK_KHR_surface_maintenance1"
             : available.Contains("VK_EXT_surface_maintenance1") ? "VK_EXT_surface_maintenance1" : null;
