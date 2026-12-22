@@ -24,6 +24,7 @@ export function run(): void {
   log('imul', Math.imul(1103515245, 123456789));
   for (const x of [0, -0, 12, -12, 2147483647, 2147483648, 0.1, 123456.75, 1e20, 1.5e20, -1e20, 123456789012345680000, 1e21, -2.5e21, 0.000001, 0.0000123, -0.00001, 1e-7, 2.5e-10, NaN, Infinity]) console.log('text ' + x);
   log('log1p', Math.log1p(0)); log('log1p', Math.log1p(1)); log('expm1', Math.expm1(0));
+  for (const x of [0, 1e308, NaN, -Infinity, f[0] / 0]) { flag('finite', Number.isFinite(x)); flag('nan', Number.isNaN(x)); }
   // Missing map keys, optional numbers.
   const ages = new Map<string, number>(); ages.set('a', 0);
   const none = ages.get('b'), zero = ages.get('a');

@@ -86,6 +86,11 @@ public static class Semantics
         log("log1p", JsMath.log1p(0));
         log("log1p", JsMath.log1p(1));
         log("expm1", JsMath.expm1(0));
+        foreach (double x_3 in new double[] { 0, 1e308, double.NaN, -double.PositiveInfinity, (double)(f[0]) / 0 })
+        {
+            flag("finite", double.IsFinite(x_3));
+            flag("nan", double.IsNaN(x_3));
+        }
         var ages = new Dictionary<string, double>();
         ages.set("a", 0.0);
         double? none = ages.get("b");

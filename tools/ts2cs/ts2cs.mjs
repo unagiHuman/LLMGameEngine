@@ -641,6 +641,10 @@ function call(n) {
       if (!mathMethods.has(name)) return stop('TS2CS_ES_API', n, `Math.${name} is not in the ts2cs runtime`, 'Write it with the functions listed in tools/ts2cs/runtime/Ts2CsRuntime.cs (JsMath), or add it there.');
       return `JsMath.${name}(${args_(n)})`;
     }
+    if (ts.isIdentifier(e.expression) && e.expression.text === 'Number' && lib) {
+      if ((name === 'isFinite' || name === 'isNaN') && isNum(typeOf(n.arguments[0]))) return `double.${name === 'isNaN' ? 'IsNaN' : 'IsFinite'}(${ex(n.arguments[0])})`;
+      return stop('TS2CS_ES_API', n, `Number.${name}`, 'Use Number.isFinite or Number.isNaN of a number.');
+    }
     if (ts.isIdentifier(e.expression) && e.expression.text === 'console' && lib) return `System.Console.WriteLine(${n.arguments.map(a => isNum(typeOf(a)) ? `Js.str(${ex(a)})` : ex(a)).join(' + " " + ')})`;
     if (ts.isIdentifier(e.expression) && e.expression.text === 'Object' && lib) return stop('TS2CS_DYNAMIC_PROPERTY', n, `Object.${name} works on run-time properties`, 'Use a class or a Map.');
     if (ts.isIdentifier(e.expression) && e.expression.text === 'Array' && lib) return stop('TS2CS_ES_API', n, `Array.${name}`, 'Use new Array of a fixed length with a for loop, or a literal.');
