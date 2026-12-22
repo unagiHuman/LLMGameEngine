@@ -13,6 +13,7 @@
     <StartupObject>Samples.LanternTrail.Ios.App</StartupObject>
     <ApplicationId>dev.llmgameengine.lanterntrail</ApplicationId>
     <ApplicationTitle>Lantern Trail</ApplicationTitle>
+    <AppIcon>AppIcon</AppIcon>
     <ApplicationVersion>1</ApplicationVersion>
     <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
     <CodesignKey>Apple Development</CodesignKey>
@@ -27,7 +28,8 @@
     <Compile Include="../../assets/templates/scene-audio/AudioAssets.cs.template" Link="AudioAssets.cs" />
     <Compile Include="../../assets/templates/scene-window/Png.cs.template" Link="Png.cs" />
     <NativeReference Include="$(MoltenVk)MoltenVK.xcframework" Kind="Framework" />
-    <BundleResource Include="$(MoltenVk)LICENSE" LogicalName="MoltenVK-LICENSE.txt" />
+    <BundleResource Include="../../eng/ios/privacy/App.xcprivacy" LogicalName="PrivacyInfo.xcprivacy" />
+    <BundleResource Include="$(GamePackage)THIRD-PARTY-NOTICES.txt" LogicalName="THIRD-PARTY-NOTICES.txt" />
     <BundleResource Include="$(GamePackage)game/trail.dpv" LogicalName="trail.dpv" />
     <BundleResource Include="$(GamePackage)shaders/ui-overlay.*.spv" LogicalName="shaders/%(Filename)%(Extension)" />
   </ItemGroup>

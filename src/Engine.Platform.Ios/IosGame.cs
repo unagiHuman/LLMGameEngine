@@ -30,7 +30,7 @@ public abstract class IosGame
     public abstract void Frame(IReadOnlyList<PointerSample> pointers, double seconds);
     /// <summary>The size, the scale or the safe area changed; <see cref="Screen"/> already has the new values.</summary>
     public virtual void Resized() { }
-    /// <summary>The app stops being active: finish GPU work, which iOS refuses in the background, and save.</summary>
+    /// <summary>The app stops being active, or <see cref="IosGameHost.ShowText"/> covers the game: finish GPU work, which iOS refuses in the background, and save.</summary>
     public virtual void Suspend() { }
     /// <summary>The app is active again; frames follow.</summary>
     public virtual void Resume() { }

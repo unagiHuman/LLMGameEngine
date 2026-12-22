@@ -39,6 +39,10 @@ public static class IosGameHost
         File.Move(temporary, path, true);
     }
 
+    /// <summary>Covers the game with a page of text, such as the licenses, until the player closes it. The game pauses meanwhile,
+    /// with the same calls as for a trip to the background.</summary>
+    public static void ShowText(string title, string text, string close) => Active?.ShowText(title, text, close);
+
     /// <summary>Checks only: a finger without a hand. Positions are pixels; the sample joins the next frame like a real touch.</summary>
     public static void InjectTouch(int finger, PointerEventKind kind, Vector2 position) => Active?.Touch(100 + finger, kind, position);
     /// <summary>Checks only: give the game view another size in pixels, or the whole screen again.</summary>
@@ -90,6 +94,29 @@ internal sealed class EngineGameController : UIViewController
     public override UIRectEdge PreferredScreenEdgesDeferringSystemGestures => UIRectEdge.All;
 }
 
+/// <summary>A page of text over the game.</summary>
+[Register("EngineTextController")]
+internal sealed class EngineTextController(string title, string text, string close, Action closed) : UIViewController
+{
+    public override bool PrefersStatusBarHidden() => true;
+    public override void ViewDidLoad()
+    {
+        base.ViewDidLoad(); View!.BackgroundColor = UIColor.SystemBackground;
+        var heading = new UILabel { Text = title, Font = UIFont.PreferredHeadline, AdjustsFontForContentSizeCategory = true };
+        var button = new UIButton(UIButtonType.System); button.SetTitle(close, UIControlState.Normal);
+        button.TitleLabel!.Font = UIFont.PreferredHeadline; button.TitleLabel.AdjustsFontForContentSizeCategory = true;
+        button.TouchUpInside += (_, _) => { button.Enabled = false; DismissViewController(true, closed); };
+        var body = new UITextView { Text = text, Editable = false, Font = UIFont.PreferredFootnote, AdjustsFontForContentSizeCategory = true, AlwaysBounceVertical = true };
+        foreach (var part in new UIView[] { heading, button, body }) { part.TranslatesAutoresizingMaskIntoConstraints = false; View.AddSubview(part); }
+        var area = View.SafeAreaLayoutGuide;
+        NSLayoutConstraint.ActivateConstraints([
+            heading.LeadingAnchor.ConstraintEqualTo(area.LeadingAnchor, 16), heading.CenterYAnchor.ConstraintEqualTo(button.CenterYAnchor),
+            button.TrailingAnchor.ConstraintEqualTo(area.TrailingAnchor, -16), button.TopAnchor.ConstraintEqualTo(area.TopAnchor, 8), button.HeightAnchor.ConstraintGreaterThanOrEqualTo(44), button.WidthAnchor.ConstraintGreaterThanOrEqualTo(44),
+            body.TopAnchor.ConstraintEqualTo(button.BottomAnchor, 4), body.BottomAnchor.ConstraintEqualTo(area.BottomAnchor),
+            body.LeadingAnchor.ConstraintEqualTo(area.LeadingAnchor, 12), body.TrailingAnchor.ConstraintEqualTo(area.TrailingAnchor, -12)]);
+    }
+}
+
 /// <summary>One window: frames, touches, pauses and the sound session.</summary>
 [Register("EngineSceneDelegate")]
 internal sealed class EngineSceneDelegate : UIWindowSceneDelegate
@@ -99,7 +126,7 @@ internal sealed class EngineSceneDelegate : UIWindowSceneDelegate
     private EngineGameView view = null!;
     private CADisplayLink? link;
     private IosGame? game;
-    private bool active, interrupted, failed;
+    private bool foreground, covered, active, interrupted, failed;
     private double last;
     private long sequence;
     private int? forcedWidth, forcedHeight;
@@ -121,13 +148,23 @@ internal sealed class EngineSceneDelegate : UIWindowSceneDelegate
         link.AddToRunLoop(NSRunLoop.Main, NSRunLoopMode.Common);
     }
 
-    public override void DidBecomeActive(UIScene scene) => Guard(() =>
+    public override void DidBecomeActive(UIScene scene) { foreground = true; Activate(); }
+    public override void WillResignActive(UIScene scene) { foreground = false; Deactivate(); }
+    // Later, not inside the frame that asked for it: the pause finishes the GPU work of that frame.
+    internal void ShowText(string title, string text, string close) => UIApplication.SharedApplication.BeginInvokeOnMainThread(() =>
     {
+        if (covered || failed || Window?.RootViewController is not { } root) return;
+        covered = true; Deactivate();
+        root.PresentViewController(new EngineTextController(title, text, close, () => { covered = false; Activate(); }) { ModalPresentationStyle = UIModalPresentationStyle.FullScreen }, true, null);
+    });
+    private void Activate() => Guard(() =>
+    {
+        if (!foreground || covered) return;
         active = true; last = 0; interrupted = false; // iOS does not promise the end of an interruption to a paused app
         if (game is not null) { Session(); Sound(); game.Resume(); }
         if (link is not null) link.Paused = failed;
     });
-    public override void WillResignActive(UIScene scene) => Guard(() =>
+    private void Deactivate() => Guard(() =>
     {
         if (!active) return;
         active = false; if (link is not null) link.Paused = true;

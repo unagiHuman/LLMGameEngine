@@ -47,14 +47,18 @@ var mixer = new AudioMixer(); mixer.AddBus("music", 60); mixer.AddBus("sfx", 60)
 var cache = new AssetCache(output, Path.Combine(output, "cache"), new(64 * 1024 * 1024, 64 * 1024 * 1024));
 var music = Engine.Assets.WaveAudioImport.ImportCached(cache, "music.wav").Clip; var effect = Engine.Assets.WaveAudioImport.ImportCached(cache, "effect.wav").Clip;
 var audio = new WindowsAudioOutput(mixer);
-mixer.Play(music, new(Loop: true, Bus: "music")); mixer.Play(effect, new(Bus: "sfx")); Thread.Sleep(1200);
+mixer.Play(music, new(Loop: true, Bus: "music")); mixer.Play(effect, new(Bus: "sfx"));
+// A Mac that has been silent can take more than a second to start its output device; the measured time begins with the first sound.
+var start = System.Diagnostics.Stopwatch.StartNew(); while (audio.Observation().PlayedFrames == 0 && start.ElapsedMilliseconds < 5000) Thread.Sleep(5);
+long started = start.ElapsedMilliseconds; Thread.Sleep(1200);
 long playing = audio.Observation().PlayedFrames;
 audio.Pause(); Thread.Sleep(150); long paused = audio.Observation().PlayedFrames; Thread.Sleep(400); long still = audio.Observation().PlayedFrames;
 audio.Resume(); Thread.Sleep(600); long resumed = audio.Observation().PlayedFrames;
 audio.StopAndFlush(); long flushed = audio.Observation().PlayedFrames; int pending = audio.Observation().QueuedBlocks;
 mixer.Play(effect, new(Bus: "sfx")); bool drained = audio.Drain(); long afterDrain = audio.Observation().PlayedFrames;
 audio.Dispose(); var end = audio.Observation();
-Console.WriteLine($"AUDIO played {playing} paused {paused}/{still} resumed {resumed} flushed {flushed} drained {drained} {afterDrain} end {end.Status} blocks {end.SubmittedBlocks}={end.CompletedBlocks}+{end.CancelledBlocks} handles {end.HandlesOpened}/{end.HandlesClosed} memory {end.Allocations}/{end.Frees} prepared {end.Prepared}/{end.Unprepared} fault {end.Fault}");
+Console.WriteLine($"AUDIO start {started} ms played {playing} paused {paused}/{still} resumed {resumed} flushed {flushed} drained {drained} {afterDrain} end {end.Status} blocks {end.SubmittedBlocks}={end.CompletedBlocks}+{end.CancelledBlocks} handles {end.HandlesOpened}/{end.HandlesClosed} memory {end.Allocations}/{end.Frees} prepared {end.Prepared}/{end.Unprepared} fault {end.Fault}");
 bool good = playing is > 38000 and < 60000 && paused == still && resumed > paused + 15000 && flushed >= resumed && pending == 0 && drained && afterDrain > flushed && end.Status == "closed"
     && end.SubmittedBlocks == end.CompletedBlocks + end.CancelledBlocks && end.HandlesOpened == end.HandlesClosed && end.Allocations == end.Frees && end.Prepared == end.Unprepared && end.Fault is null;
+if (!good) Console.WriteLine(started >= 5000 ? "AUDIO_NO_START: the output device of this Mac played nothing for 5 s" : "AUDIO_CHECK: a value in the AUDIO line above is out of range");
 Console.WriteLine(good ? "GAME_TOOL PASS" : "GAME_TOOL FAIL"); return good ? 0 : 1;

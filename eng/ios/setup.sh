@@ -15,6 +15,7 @@ if [ ! -d "$root/.tools/moltenvk-ios-$mvk" ]; then
   mkdir -p "$root/.tools"; mv "$work/out/MoltenVK/MoltenVK/dynamic" "$root/.tools/moltenvk-ios-$mvk"
   mv "$work/out/MoltenVK/LICENSE" "$root/.tools/moltenvk-ios-$mvk/LICENSE"
 fi
+cp "$root/eng/ios/privacy/MoltenVK.xcprivacy" "$root/.tools/moltenvk-ios-$mvk/MoltenVK.xcframework/ios-arm64/MoltenVK.framework/PrivacyInfo.xcprivacy"
 [ ! -e "$root/.tools/dotnet-ios" ] || { echo "already prepared: $root/.tools/dotnet-ios"; exit 0; }
 cp -Rc "$root/.tools/dotnet" "$root/.tools/dotnet-ios.new"
 export DOTNET_ROOT="$root/.tools/dotnet-ios.new" DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1

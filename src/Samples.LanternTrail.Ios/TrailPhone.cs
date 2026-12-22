@@ -22,7 +22,7 @@ internal class TrailPhone : IosGame
     protected readonly AudioMixer Mixer = new();
     protected readonly UiInteraction Interaction = new();
     protected UiLayoutFrame Layout = null!;
-    protected UiWidgetHandle DashButton, MuteButton, RestartButton, AgainButton;
+    protected UiWidgetHandle DashButton, MuteButton, RestartButton, LicenseButton, AgainButton;
     protected long PlayTicks, BestTicks;
     protected bool Muted;
     // The clock makes a new text every second; keep only a few of the old ones.
@@ -118,6 +118,7 @@ internal class TrailPhone : IosGame
         {
             if (e.Kind != UiEventKind.Activated) continue;
             if (e.Target == MuteButton) { Muted = !Muted; Mixer.SetMuted(Muted); ui.SetImage(MuteButton, MuteLabel()); }
+            else if (e.Target == LicenseButton) IosGameHost.ShowText("ライセンス", File.ReadAllText(Path.Combine(IosGameHost.BundleDirectory, "THIRD-PARTY-NOTICES.txt")), "閉じる");
             else if (e.Target == RestartButton || e.Target == AgainButton) { Game = new(); scene = new(Game.State, new string('0', 64)); PlayTicks = 0; lights = 0; won = false; accumulator = 0; Save(); }
         }
     }
@@ -135,6 +136,7 @@ internal class TrailPhone : IosGame
         status = ui.AddImage("status", At(Vector2.Zero, 230, 40, 0, 0), Text(" ", 230, 40, 22, TextAlignment.Leading));
         RestartButton = ui.AddButton("restart", At(new(1, 0), 120, 48, 0, 0), Text("最初から", 96, 28, 17));
         MuteButton = ui.AddButton("mute", At(new(1, 0), 120, 48, 132, 0), MuteLabel());
+        LicenseButton = ui.AddButton("license", At(new(1, 0), 120, 48, 264, 0), Text("ライセンス", 96, 28, 17));
         var round = new UiButtonStyle { Normal = Vector4.Zero, Hover = Vector4.Zero, Pressed = Vector4.Zero, Disabled = Vector4.Zero, Focus = Vector4.Zero, Padding = Vector2.Zero };
         ui.AddImage("dash-disc", At(Vector2.One, 104, 104, 16, 16), disc, color: new(.95f, .62f, .2f, .35f));
         DashButton = ui.AddButton("dash", At(Vector2.One, 104, 104, 16, 16), Text("ダッシュ", 104, 31, 19), style: round);

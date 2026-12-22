@@ -38,6 +38,7 @@ cd "$root"
 app="$(find "$out/build/bin" -maxdepth 4 -name "$product.app" -type d | head -1)"
 [ -n "$app" ] || { echo "IOS_APP_MISSING under $out/build" >&2; exit 4; }
 codesign --verify --strict "$app"
+[ "$app_name" != game ] || "$root/eng/ios/sdk/check-app.sh" "$app"
 echo "$app"
 [ "$build_only" = false ] || exit 0
 if [ -z "$device" ]; then

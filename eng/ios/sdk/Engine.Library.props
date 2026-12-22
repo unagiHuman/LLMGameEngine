@@ -1,0 +1,9 @@
+<Project>
+  <!-- The engine without the iPhone parts: for the game's own library and for the Mac tool. -->
+  <PropertyGroup>
+    <LangVersion>14.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup><Reference Include="$(MSBuildThisFileDirectory)../lib/*.dll" /></ItemGroup>
+</Project>
