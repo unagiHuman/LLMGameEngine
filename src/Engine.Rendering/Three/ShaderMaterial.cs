@@ -79,8 +79,12 @@ public static partial class THREE
         public string fragmentShader { get; private set; }
 #endif
         public string? glslVersion { get; }
-        public bool depthWrite { get; }
-        public bool depthTest { get; }
+        /// <summary>depthWrite and depthTest can change until the end of ThreeScene.Create(), when Cook builds the pipeline.</summary>
+        public bool depthWrite { get => writesDepth; set => writesDepth = BeforeCook(writesDepth, value, "depthWrite"); }
+        public bool depthTest { get => testsDepth; set => testsDepth = BeforeCook(testsDepth, value, "depthTest"); }
+        private bool writesDepth, testsDepth;
+        private bool BeforeCook(bool current, bool value, string name) => value == current || !definesCooked ? value
+            : throw ThreeContract.Unsupported($"ShaderMaterial.{name} changed after Create()", "Set it before the end of Create(), or create one material per state and switch mesh.material.");
         public bool forceSinglePass { get; }
         public bool fog { get; set; }
         public bool toneMapped { get; }
@@ -768,7 +772,7 @@ public static partial class THREE
         internal void CheckVertexAttributes(BufferGeometry geometry)
         {
             foreach (var input in VertexAttributeLayout())
-                if (geometry.getAttribute(input.Name) is not { } stream || stream is InstancedBufferAttribute ||
+                if (geometry.getAttribute(input.Name) is not { } stream || stream.PerInstance ||
                     BufferGeometry.AttributeType(stream.itemSize) != input.Type)
                     throw new RenderContractException("THREE_ATTRIBUTE_LAYOUT",
                         $"ShaderMaterial '{Id}' expects a vertex attribute '{input.Name}' of type {input.Type}.");

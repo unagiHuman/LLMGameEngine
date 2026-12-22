@@ -68,7 +68,7 @@ public static partial class THREE
                 string inputName = attribute.Name switch { PointUv => "uv", PointColor => "color", _ => attribute.Name };
                 var original = input.getAttribute(inputName);
                 int components = (int)attribute.Type + 1;
-                if (original is not null && (original is InstancedBufferAttribute || original.count != positions.count ||
+                if (original is not null && (original.PerInstance || original.count != positions.count ||
                     original.itemSize != components && !(inputName == "color" && original.itemSize == 3 && components == 4)))
                     throw new RenderContractException("THREE_POINT_ATTRIBUTE_COUNT", $"Points requires one matching '{inputName}' item per position.");
                 if (original is null && inputName is not ("uv" or "color"))

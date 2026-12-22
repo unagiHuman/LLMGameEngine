@@ -328,18 +328,25 @@ public static partial class THREE
         }
     }
 
+    /// <summary>The matrices shared by PerspectiveCamera and OrthographicCamera, for code that takes either.</summary>
+    public abstract class Camera : Object3D
+    {
+        private protected Camera() { }
+        public Matrix4 projectionMatrix { get; } = new();
+        /// <summary>The inverse of projectionMatrix, updated by updateProjectionMatrix as in Three.js.</summary>
+        public Matrix4 projectionMatrixInverse { get; } = new();
+        /// <summary>Written by updateMatrixWorld and by rendering, as in Three.js.</summary>
+        public Matrix4 matrixWorldInverse { get; } = new();
+    }
+
     /// <summary>A perspective camera with vertical FOV in degrees and a WebGL-style projection matrix.</summary>
-    public sealed partial class PerspectiveCamera : Object3D
+    public sealed partial class PerspectiveCamera : Camera
     {
         private float fieldOfView, aspectRatio, nearPlane, farPlane;
         public double fov { get => fieldOfView; set => fieldOfView = ToFloat(value); }
         public double aspect { get => aspectRatio; set => aspectRatio = ToFloat(value); }
         public double near { get => nearPlane; set => nearPlane = ToFloat(value); }
         public double far { get => farPlane; set => farPlane = ToFloat(value); }
-        public Matrix4 projectionMatrix { get; } = new();
-        /// <summary>The inverse of projectionMatrix, updated by updateProjectionMatrix as in Three.js.</summary>
-        public Matrix4 projectionMatrixInverse { get; } = new();
-        public Matrix4 matrixWorldInverse { get; } = new();
 
         public PerspectiveCamera(double fov = 50, double aspect = 1, double near = .1, double far = 2000)
         {

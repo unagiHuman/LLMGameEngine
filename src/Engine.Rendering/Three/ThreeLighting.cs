@@ -108,7 +108,7 @@ public static partial class THREE
     }
 
     /// <summary>An orthographic camera in Three.js clip space. Directional shadows may also use its lens.</summary>
-    public sealed class OrthographicCamera : Object3D
+    public sealed class OrthographicCamera : Camera
     {
         public double left { get; set; }
         public double right { get; set; }
@@ -124,10 +124,6 @@ public static partial class THREE
             updateProjectionMatrix();
         }
 
-        public Matrix4 projectionMatrix { get; } = new();
-        /// <summary>The inverse of projectionMatrix, updated by updateProjectionMatrix as in Three.js.</summary>
-        public Matrix4 projectionMatrixInverse { get; } = new();
-        public Matrix4 matrixWorldInverse { get; } = new();
         public void updateProjectionMatrix()
         {
             var lens = Lens();

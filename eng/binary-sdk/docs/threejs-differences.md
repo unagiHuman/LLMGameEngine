@@ -17,6 +17,8 @@ This page lists only the differences that do not stop the game: the scene runs a
 - Device pixels (J10): a product started without `--width`, `--height`, `--capture`, an input replay or `--stats` is per-monitor DPI aware. There `window.innerWidth`/`innerHeight` are the client in CSS pixels, `window.devicePixelRatio` is the display's scale (1.25 at 125 %), and `renderer.setPixelRatio` and `renderer.setSize` take any value: the output is `floor(size × pixelRatio)` (`getDrawingBufferSize`) from the next frame, scaled into the window, and `setViewport`/`setScissor` are CSS pixels. Call `renderer.setPixelRatio(window.devicePixelRatio)` for a sharp image; the default ratio 1 draws at the CSS size, like Three.js. The canvas always fills the window (Three.js starts at 300 × 150 until `setSize`). `Create()` sees the real window, and `resize` fires when the window's size or scale changes. A game created before J10 keeps its `ThreeSceneRules.cs` and the old behaviour.
 - Captures, input replays, `--stats` and development sessions draw at the window's pixels with `window.devicePixelRatio` 1, so `setPixelRatio` takes only 1 and `setSize` only the window's size there. `Create()` runs with a 1280 × 720 window and an empty `location.search`; the real size arrives before the first `resize` event and the requested view before the first frame.
 - Space and R also run host actions. Escape closes the window.
+- Pointer and wheel listeners on `window` need the renderer to exist. They receive the events of its `domElement`.
+- `WebGLRenderer` accepts `alpha: false`, `depth: true`, `stencil: false`, `premultipliedAlpha: true`, `preserveDrawingBuffer: false` and any `powerPreference`. Other values stop.
 - `PointerLockControls` does not hide or confine the cursor. Turning stops at the window edge.
 
 ## Draws in one frame
@@ -40,6 +42,10 @@ This page lists only the differences that do not stop the game: the scene runs a
 
 - A mesh without `normal` gets normals computed from its triangles.
 - `ExtrudeGeometry` side walls are smooth and split where the outline turns more than 40°. Side UVs are (distance along the outline, z). Outline points closer than a quarter of the bevel merge.
+- `BufferAttribute` and `InstancedBufferAttribute` keep the `float[]` you pass, as Three.js does: write to it and set `needsUpdate`. `Float32BufferAttribute` copies it.
+- `addUpdateRange` is recorded, but `needsUpdate` always sends the whole attribute or interleaved buffer.
+- `setDrawRange` sends the geometry again when the range changes, so do not animate it on large meshes. It is not available on `GLTFLoader` geometry.
+- `InstancedInterleavedBuffer` takes `meshPerAttribute` 1 and attributes of 1 to 4 floats without normalization.
 - `Box3.setFromObject` uses vertex bounds for both values of `precise`.
 - Numbers written as `double` are stored as float32 in transforms, colors and uniforms.
 
@@ -53,12 +59,14 @@ This page lists only the differences that do not stop the game: the scene runs a
 - A shadow-casting `ShaderMaterial` runs its fragment shader in the directional shadow pass, so `discard` cuts the shadow without `customDepthMaterial`. There `gl_FragCoord.xy` is the shadow-map pixel with a top-left origin, and derivatives use shadow-map pixels.
 - The lit scene and its views share one fog.
 - Reflections of `Reflector` and `Water` clip built-in materials at the plane, not `ShaderMaterial` objects.
+- `ShaderMaterial.depthWrite` and `depthTest` can change until the end of `Create()`; a later change stops.
 - HDR environment filtering, background mips and the BRDF can differ from WebGL.
 
 ## Color and blending
 
 - Transparent and additive draws blend in linear HDR before the output transform, while WebGL blends the encoded sRGB output. Partly transparent surfaces are slightly brighter (for example 102 instead of 96 for 50 % gray over dark gray).
 - Clipped ACES and AgX colors, filtered edges and temporal mixing can differ from WebGL. `FXAAShader` uses the engine's directional filter.
+- `Color` reads the CSS colors Three.js reads. A style it cannot read stops with `THREE_COLOR_STYLE` instead of a console warning.
 - Fullscreen passes into byte targets compute in float and quantize on write. Fullscreen reads of a full-resolution float target interpolate in the shader.
 
 ## Textures and assets

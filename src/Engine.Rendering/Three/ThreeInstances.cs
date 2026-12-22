@@ -10,6 +10,7 @@ public static partial class THREE
     public sealed class InstancedBufferAttribute : BufferAttribute
     {
         public int meshPerAttribute { get; }
+        internal override bool PerInstance => true;
 
         public InstancedBufferAttribute(float[] array, int itemSize, bool normalized = false, int meshPerAttribute = 1)
             : base(array, itemSize, normalized)
@@ -36,14 +37,6 @@ public static partial class THREE
                     "Use one float, vec2, vec3 or vec4 value per instance without normalization.");
             return meshPerAttribute;
         }
-
-        internal ShaderValueType Type => itemSize switch
-        {
-            1 => ShaderValueType.Float,
-            2 => ShaderValueType.Float2,
-            3 => ShaderValueType.Float3,
-            _ => ShaderValueType.Float4
-        };
     }
 
     /// <summary>Triangle topology shared by rows of custom shader attributes.</summary>
@@ -61,6 +54,9 @@ public static partial class THREE
                 field = value;
             }
         } = double.PositiveInfinity;
+
+        /// <summary>See BufferGeometry.clone; the copy keeps instanceCount and its type, as in Three.js.</summary>
+        public new InstancedBufferGeometry clone() => (InstancedBufferGeometry)base.clone();
 
         private int capacityRevision = -1;
         private int capacity;
@@ -199,7 +195,7 @@ public static partial class THREE
             }
         }
 
-        private sealed record AttributeSnapshot(InstancedBufferAttribute Source, int Version, ForwardAttribute Data);
+        private sealed record AttributeSnapshot(BufferAttribute Source, int Version, ForwardAttribute Data);
 
         private static bool IsBatch(Mesh mesh) => mesh is InstancedMesh || mesh is not (Points or Sprite) && mesh.geometry is InstancedBufferGeometry;
 
@@ -267,7 +263,7 @@ public static partial class THREE
                         "Use InstancedBufferGeometry on Mesh with ShaderMaterial.");
                 if (!mesh.geometry.HasInstanceAttributes)
                     throw new RenderContractException("THREE_INSTANCE_ATTRIBUTE_LAYOUT",
-                        "InstancedBufferGeometry requires at least one InstancedBufferAttribute.");
+                        "InstancedBufferGeometry requires at least one InstancedBufferAttribute, or an InterleavedBufferAttribute over an InstancedInterleavedBuffer.");
             }
             if (UsesGroupedTransparency(mesh) && mesh.castShadow)
                 throw new RenderContractException("THREE_INSTANCE_TRANSPARENT_SHADOW",

@@ -21,11 +21,24 @@ node tools/ts2cs/tests/run.mjs --typescript ... --three-types ...   # fixture（
 | --- | --- |
 | `number` / `boolean` / `string` | `double` / `bool` / `string` |
 | 整数の形の数のリテラル | 行き先が数・整数の引数ならそのまま。`any`・`object`・`THREE.Uniform(v)`・`{ value: 0 }`（`IUniform`）・`u.value = 0` など数でない行き先では `0.0`（C# の int のままだと GLSL の float と型が合わない） |
-| `number[]`、数だけの tuple | `double[]`（長さ固定。`push` などは `TS2CS_ARRAY_GROW`） |
+| `number[]` | `double[]`。`src` のどこかで `number[]` の長さを変える（`push`／`pop`／`shift`／`unshift`／`splice`／`length =`）と、そのゲームの `number[]` はすべて `List<double>`（別名で持つ配列の型をそろえるため。報告の `growing`）。three の型の配列（`THREE.Mesh[]`）も型ごとに同じ |
+| 数だけの tuple | `double[]`（長さ固定。`push` などは `TS2CS_ARRAY_GROW`） |
 | 他の `T[]`、同じ型の tuple | `List<T>`（`push`/`map`/`forEach` などは runtime の拡張 method） |
 | 型の混ざる tuple | `ValueTuple`（`t[0]` → `t.Item1`、分割代入は添字） |
 | `Float32Array` / `Uint8Array` / `Uint32Array` など | `float[]` / `byte[]` / `uint[]`（書き込みを丸める。`Engine.Three` の `Float32Array` は `set`/`subarray` を持たないので使わない） |
-| `Set<T>` / `Map<K,V>` | `HashSet<T>` / `Dictionary<K,V>`（`has`/`add`/`delete`/`get`/`set`/`size`） |
+| `Set<T>` / `Map<K,V>` | `HashSet<T>` / `Dictionary<K,V>`（`has`/`add`/`delete`/`get`/`set`/`size`、初期値、`for (const [k, v] of map)`） |
+| `Record<K, V>` | `Dictionary<string, V>`（`delete r.a`、`Object.keys/values`、`??=` も） |
+| `{...a, x: 1}` | field の写し（`undefined` の field は前の値を残す）。Record・uniform の表は `Js.merge`。three.js の引数へ広げる物は、書き換えない const の object リテラルだけ |
+| `[...a, x]`、`f(...list)`、rest の引数 | collection 式、`params` |
+| `{ value: x }`、その表 | `THREE.Uniform`、`THREE.Uniforms`。`u.uTime.value` の型は、`src` が宣言した `{ uTime: { value: … } }` から決める（違えば実行時に `THREE_SHADER_UNIFORM_TYPE`） |
+| `number \| undefined` など | `double?`（TS が絞った所は `.Value`。`pop()`・`shift()`・`find()`・`Map.get()` は無ければ `null`） |
+| `const b: THREE.Blending`、`{ blending: THREE.AdditiveBlending }` | `Engine.Three` の enum（`engine-api.json`） |
+| `Array.from({length: n}, f)`、`Array.from(set)`、`new Float32Array(list)`、`new Array(n).fill(0)` | `Js.from`、`Js.list`、`Js.floats`、`Js.numbers` |
+| `label:` の付いた `break`／`continue`、`case` の fall through | `goto` |
+| `get`／`set`、`constructor(readonly x: T)` | property、field と代入 |
+| `(() => { … })()` | `((Func<T>)(() => { … }))()` |
+| `as` で派生 class へ | C# の cast（違えば `InvalidCastException`） |
+| `s.replace(/re/g, t)` | `Js.replace`（flag は `g`・`i`・`m`、置き換えは文字列だけ） |
 | 関数型、callback | `Func<>` / `Action<>`、ラムダは引数の型を明示 |
 | `interface`、`type X = {…}`、`class` | module の class の入れ子の class（field は public） |
 | 名前の無い object リテラル | `Obj_<field 名>` class（同じ形は 1 つ） |
@@ -53,7 +66,7 @@ node tools/ts2cs/tests/run.mjs --typescript ... --three-types ...   # fixture（
 ## 許可するブラウザの API（`Engine.Three` の実物から）
 
 - `window.innerWidth`、`innerHeight`、`devicePixelRatio`、`window.location.search`（`location.search`）。
-- `window.addEventListener/removeEventListener`：`resize`、`blur`、`keydown`、`keyup`。
+- `window.addEventListener/removeEventListener`：`resize`、`blur`、`keydown`、`keyup`、`pointer…`、`click`、`wheel`。
 - `renderer.domElement.addEventListener`：`pointerdown`、`pointermove`、`pointerup`、`pointercancel`、`click`、`wheel`。
 - event の property：`KeyboardEvent` の `code`、`key`、`repeat`。`PointerEvent` の `clientX/Y`、`button(s)`、`movementX/Y`、`shiftKey` など。`WheelEvent` の `deltaX/Y/Z`、`deltaMode`、修飾キー。
 - `document.createElement('canvas')`（`THREE.document`、2D context）、`new URLSearchParams(s)` の `get`/`has`。
@@ -79,15 +92,15 @@ node tools/ts2cs/tests/run.mjs --typescript ... --three-types ...   # fixture（
 | `TS2CS_DOM_API` | 上の表に無いブラウザの API |
 | `TS2CS_AWAIT` | `await`、`async`、`Promise` |
 | `TS2CS_HTML_UI` | `index.html` の目に見える要素（`"html": "omit"` で省き、報告に載せる） |
-| `TS2CS_ARRAY_GROW` | `number[]` の長さを変える method |
-| `TS2CS_SPREAD` | spread と rest（変数に入った tuple を引数へ広げるのは通す） |
-| `TS2CS_DESTRUCTURE` | 分割代入の既定値、代入式の分割代入、引数の分割 |
+| `TS2CS_ARRAY_GROW` | tuple の長さを変える method |
+| `TS2CS_SPREAD` | 計算した値・無いかもしれない値の object spread、分割代入の rest |
+| `TS2CS_DESTRUCTURE` | 代入式の分割代入、`null` もあり得る field の既定値、引数の分割の既定値 |
 | `TS2CS_DEFAULT_PARAM` | 定数でない引数の既定値 |
 | `TS2CS_GENERIC`、`TS2CS_OVERLOAD`、`TS2CS_TYPE` | 型引数、多重定義の関数型、写せない型 |
-| `TS2CS_ES_API` | 表に無い標準の API（`Array.from`、`Float32Array.from` など） |
-| `TS2CS_REGEX` | `/re/.test(s)` 以外の正規表現 |
+| `TS2CS_ES_API` | 表に無い標準の API（`Float32Array.from` など）、残しておく `subarray`（C# の配列に view は無い）、比較関数の無い数の `sort()` |
+| `TS2CS_REGEX` | `/re/.test(s)` と `s.replace(/re/, t)` 以外の正規表現 |
 | `TS2CS_RENDERER` | renderer が 1 つの module の const でない |
-| `TS2CS_SYNTAX` | 継承、enum、label、fall through、カンマ演算子など |
+| `TS2CS_SYNTAX` | `src` に無い class の継承、enum、generator、カンマ演算子など |
 
 ## 報告（`--report`）
 
@@ -95,7 +108,9 @@ node tools/ts2cs/tests/run.mjs --typescript ... --three-types ...   # fixture（
 
 ## 既知の制限
 
-- `Engine.Three` の int の引数は `int-params.json` の表で `(int)` を付ける。表に無い所は C# の build で分かる。
+- `Engine.Three` の int の引数と定数の enum は `engine-api.json` で決める。公開 API を変えたら `generate-engine-api.ps1 -Rendering <Engine.Rendering.dll のある folder>` で作り直す。`int-params.json` は int と double の多重定義など、手で決める物。
+- module の class 名が中の class と重なる時は `Module` を付ける（`school.ts` の `School` → `SchoolModule.School`）。
+- `number[]` を `List<double>` にするゲームでは、穴のある配列（長さを超える添字への代入）は例外になる。
 - `List.Sort` は安定でない（JS の `sort` は安定）。
 - 出力は `#nullable enable annotations`（`?` の注釈は付けるが、null の警告は出さない。TS の `strict` が null を確かめる）。
 - `allocations` は直接呼ぶ関数だけを辿る（object の property に入れた関数、例えば `ctx.render` の中は数えない）。
