@@ -4,6 +4,17 @@ public static partial class MaterialShaderAuthoring
 {
     internal const string RectangularShadowMarker = "rSm_";
     internal const string ThreeSoftSpotMarker = "sSp_";
+    // The same receivers with ThreeLambertMarker. One marker carries both to stay inside the identifier limit.
+    internal const string RectangularLambertMarker = "rQm_";
+    internal const string ThreeSoftLambertMarker = "sQp_";
+
+    internal static bool UsesRectangularShadow(ShaderProgram program) =>
+        program.EntryPoint.Contains(RectangularShadowMarker, StringComparison.Ordinal) ||
+        program.EntryPoint.Contains(RectangularLambertMarker, StringComparison.Ordinal);
+
+    internal static bool UsesThreeSoftSpot(ShaderProgram program) =>
+        program.EntryPoint.Contains(ThreeSoftSpotMarker, StringComparison.Ordinal) ||
+        program.EntryPoint.Contains(ThreeSoftLambertMarker, StringComparison.Ordinal);
 
     private static string SquareShadowSource(string source)
     {

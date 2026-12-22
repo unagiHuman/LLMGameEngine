@@ -224,9 +224,9 @@ public static partial class THREE
             N.Vector4? color = scene?.background is Color background
                 ? new(background.value, 1)
                 : clearRequested ? explicitClearColor : clearValue;
-            // A Three render target starts at black. Leaving this unset would add
+            // Three.js clears the canvas and render targets to black. Leaving this unset would add
             // Forward's default scene background to even the first additive draw.
-            if (activeTarget is not null && scene is not null)
+            if (scene is not null && (activeTarget is not null || scene.background is null && !overlay && !split && !load))
                 color ??= new N.Vector4(0, 0, 0, 1);
             ThreeAttachmentClear? clear = null;
             if (!overlay && (colorClears is not null || depthClearRequested) && (!autoClear || !drawn))

@@ -299,18 +299,20 @@ public static partial class MaterialShaderAuthoring
             _ => GlslLitLegacySceneLightsSource.Value
         };
         // Keep the exact source of pre-rectangle packages, including Gather and comparison variants.
-        bool rectangular = fragment.EntryPoint.Contains(RectangularShadowMarker, StringComparison.Ordinal) && HasOutputFog(fragment);
+        bool rectangular = UsesRectangularShadow(fragment) && HasOutputFog(fragment);
         if (localShadows && !rectangular) sceneLights = SquareShadowSource(sceneLights);
         bool physical = fragment.SurfaceOutputs!.Physical is not null;
-        if (localShadows && fragment.EntryPoint.Contains(ThreeSoftSpotMarker, StringComparison.Ordinal) && HasOutputFog(fragment))
+        if (localShadows && UsesThreeSoftSpot(fragment) && HasOutputFog(fragment))
             (surface, sceneLights) = ApplyThreeSoftSpot(surface, sceneLights, rectangular);
         if (UsesThreePhysicalLighting(fragment))
-            sceneLights = ThreePhysicalLights(sceneLights, rectArea);
+            sceneLights = ThreePhysicalLights(sceneLights, rectArea, UsesThreeLambert(fragment));
+        else if (UsesThreeLambert(fragment))
+            sceneLights = ThreeStandardLights(sceneLights);
         if (physical || ClassicLightingModel(fragment) is not null) sceneLights = "#define ENGINE_FORWARD_SCENE_LIGHTS 1\n" + sceneLights;
         string plainEnvironment = LitEnvironmentSource(GlslLitEnvironmentSource.Value, physical, fragment);
         surface = surface.Replace(plainEnvironment, LitEnvironmentSource(sceneLights, physical, fragment), StringComparison.Ordinal);
         return CascadeParameter(fragment) is null ? surface : ThreeCascadeLights(surface, localShadows,
-            fragment.EntryPoint.Contains(ThreeSoftSpotMarker, StringComparison.Ordinal), rectangular,
+            UsesThreeSoftSpot(fragment), rectangular,
             fragment.EntryPoint.Contains(IndexedSunMarker, StringComparison.Ordinal));
     }
 
@@ -440,7 +442,8 @@ public static partial class MaterialShaderAuthoring
                     forwardLight = forwardLight.Replace("specular.w, coat, 1, sheen", "specular.w, coat, 1 - _engineAuthoredSurface.threePbrFactors.y, sheen", StringComparison.Ordinal);
                 if (UsesThreePhysicalLighting(fragment))
                     forwardLight = Once(forwardLight, "_engineAuthoredSurface.emission * coatTransmission(coat, view)",
-                        "_engineAuthoredSurface.emission * coatTransmission(coat, view) * (sceneEnvironment.lighting.x == 0 ? 1 - .157 * max(sheen.r, max(sheen.g, sheen.b)) : 1)");
+                        "_engineAuthoredSurface.emission * coatTransmission(coat, view) * (" +
+                        (UsesThreeLambert(fragment) ? "" : "sceneEnvironment.lighting.x != 0 ? 1 : ") + "1 - .157 * max(sheen.r, max(sheen.g, sheen.b)))");
                 source = source[..start] + forwardLight + source[end..];
             }
             if(fragment.SurfaceOutputs!.LightingRadiance is not null)source=Once(source,"float3 linear=((diffuse+specular)*frame.lightColorAmbient.rgb*frame.lightDirectionIntensity.w*nl*visibility(i.world)+base*frame.lightColorAmbient.w+_engineAuthoredSurface.emission)*frame.eyeExposure.w;","float3 linear=(_engineAuthoredSurface.lightingRadiance+_engineAuthoredSurface.emission)*frame.eyeExposure.w;");
