@@ -27,6 +27,7 @@ This page lists only the differences that do not stop the game: the scene runs a
 - A draw that uses a per-render material (`mesh.material` changed between renders, or `scene.overrideMaterial`) casts no shadow.
 - Lights are selected by the layers of the main screen camera, also in offscreen renders.
 - `onBeforeRender` and `onAfterRender` also run for meshes that frustum culling later removes.
+- The number of varyings follows the device's vertex output limit (`MATERIAL_GLSL_VARYING_CAPACITY`); the engine uses some locations itself. WebGPU guarantees only 16 locations, so keep a material that also runs there to 9 varyings.
 - A scene drawn into a target with `depthBuffer: false` needs `depthTest: false` on every drawn material (`THREE_TARGET_DEPTHLESS`). A fullscreen pass has no such limit.
 - A transparent mesh in an offscreen render is rejected (`TARGET_RENDER_VIEWS_FORWARD`) when another material of the scene reads the opaque color or depth snapshot.
 - An offscreen render skips materials that sample the target it writes.
