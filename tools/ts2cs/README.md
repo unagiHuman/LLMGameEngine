@@ -88,6 +88,7 @@ node tools/ts2cs/tests/html.mjs   # HTML の配置を js-three の ui.js と比�
 - `document.createElement('canvas')`（`THREE.document`、2D context）、`new URLSearchParams(s)` の `get`/`has`。
 - `renderer.setAnimationLoop(time => …)`：`time` の ms をそのまま渡す。
 - `measureText(s)` の `TextMetrics`。
+- `renderer.domElement` を入れた変数・class の property・引数（`HTMLElement` か `HTMLCanvasElement` と書いた物）は `THREE.DomElement` になる。同じ引数に別の要素も渡すと止める。
 - 省いて報告するもの：`document.body.appendChild(renderer.domElement)`（host が窓を持つ）、`preventDefault()` だけの `contextmenu` の listener、listener の `{ passive }`、`e.preventDefault()`、pointer と wheel 以外の `stopPropagation()`。
 - 無いもの（`TS2CS_DOM_API`）：`setPointerCapture` と `lostpointercapture`、`performance.now`、`requestAnimationFrame`、`setTimeout`、`onX =` の event property。代わりは `setAnimationLoop` の time、`addEventListener`。
 

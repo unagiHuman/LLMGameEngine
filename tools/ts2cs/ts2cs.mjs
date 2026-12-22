@@ -199,9 +199,36 @@ function enumOf(d, depth = 0) {
 }
 /** typeName of a declaration. */
 function declType(d, t) {
+  if (d && screenDecls.has(d)) return 'THREE.DomElement' + (hasNullish(t) ? '?' : '');
   const e = d && enumOf(d);
   if (!e) return typeName(t, d);
   return `THREE.${e}${hasNullish(t) || t.flags & nullish ? '?' : ''}`;
+}
+/** The variables, members and parameters that hold renderer.domElement: TypeScript has one type for it and for a 2D canvas. */
+const screenDecls = new Set();
+const declOf = n => { const s = resolveAlias(checker.getSymbolAtLocation(ts.isPropertyAccessExpression(n) ? n.name : n)); return s?.valueDeclaration; };
+function isScreen(n) {
+  while (ts.isParenthesizedExpression(n) || ts.isNonNullExpression(n) || ts.isAsExpression(n)) n = n.expression;
+  if (!ts.isIdentifier(n) && !ts.isPropertyAccessExpression(n)) return false;
+  const d = declOf(n);
+  return !!d && (screenDecls.has(d) || d.name?.getText() === 'domElement' && isThreeFile(declFile(d.symbol)));
+}
+function findScreenDecls() {
+  const element = t => /^HTML(Canvas)?Element$/.test(nonNull(t).getSymbol()?.getName() ?? '');
+  const flows = [];
+  const flow = (d, value) => { if (d && value && isUserFile(d.getSourceFile().fileName) && value.kind !== ts.SyntaxKind.NullKeyword && element(checker.getTypeAtLocation(d))) flows.push([d, value]); };
+  const visit = n => {
+    if ((ts.isVariableDeclaration(n) || ts.isPropertyDeclaration(n) || ts.isParameter(n)) && n.initializer) flow(n, n.initializer);
+    if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken && (ts.isIdentifier(n.left) || ts.isPropertyAccessExpression(n.left))) flow(declOf(n.left), n.right);
+    if ((ts.isCallExpression(n) || ts.isNewExpression(n)) && n.arguments?.length) {
+      const list = checker.getResolvedSignature(n)?.declaration?.parameters;
+      if (list) n.arguments.forEach((a, i) => flow(list[i], a));
+    }
+    ts.forEachChild(n, visit);
+  };
+  for (const f of program.getSourceFiles()) if (isUserFile(f.fileName)) visit(f);
+  for (let grew = true; grew;) { grew = false; for (const [d, v] of flows) if (!screenDecls.has(d) && isScreen(v)) { screenDecls.add(d); grew = true; } }
+  for (const [d, v] of flows) if (screenDecls.has(d) && !isScreen(v)) stop('TS2CS_DOM_API', v, `'${d.name.getText()}' takes renderer.domElement and another element`, 'Use one function or variable for the canvas on the screen and another for the rest.');
 }
 const growThree = new Set();
 const growMethods = new Set(['push', 'pop', 'shift', 'unshift', 'splice']);
@@ -735,7 +762,7 @@ const htmlTypes = new Set(['Element', 'HTMLElement', 'HTMLDivElement', 'HTMLSpan
 const htmlMembers = new Set(['id', 'className', 'classList', 'style', 'hidden', 'disabled', 'textContent', 'localName', 'tagName', 'parentElement',
   'appendChild', 'removeChild', 'append', 'remove', 'getAttribute', 'setAttribute', 'hasAttribute', 'removeAttribute', 'addEventListener', 'removeEventListener', 'click']);
 const libTypeName = t => { const s = nonNull(t).getSymbol(); return s && isLibFile(declFile(s)) ? s.getName() : undefined; };
-const isHtml = n => !isThreeFile(declFile(checker.getSymbolAtLocation(n))) && htmlTypes.has(libTypeName(typeOf(n)));
+const isHtml = n => !isScreen(n) && !isThreeFile(declFile(checker.getSymbolAtLocation(n))) && htmlTypes.has(libTypeName(typeOf(n)));
 const isBody = n => { n = skipParens(n); return ts.isPropertyAccessExpression(n) && n.name.text === 'body' && libTypeName(typeOf(n.expression)) === 'Document'; };
 /** Members of the visible HTML; undefined for anything else. */
 function htmlMember(n, name) {
@@ -2246,6 +2273,7 @@ for (const sf of sources) depsOf.set(sf, checkImports(sf));
 const outputs = new Map();
 const tsErrors = stops.length;
 dummy = sources[0];
+findScreenDecls();
 findGrowingArrays();
 findUniformTypes();
 {
