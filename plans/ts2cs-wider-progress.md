@@ -131,3 +131,17 @@ Web Audio と three.js の音を C# のゲームでも鳴らす。`Engine.Three`
   - fish-school の 2 つの残りは音ではなく、`Object.values`・`unknown`・generator・`subarray` など書き方の側。
   - Mac と iPhone では未確認（再生のコードは js-three と同じ物）。
   - 1/60 秒の時刻が 128 サンプルの境目にちょうど当たると、丸めで JS 版と 1 単位（2.7 ms）ずれることがある。
+
+## C# 版と JS 版の絵の違い（2026-12-23）
+
+上の「未対応の点」を直した。公開：engine `9ce319ff`、SDK `20261222-234240-9ce319f`。
+
+- `EffectComposer` が `RenderPass` だけの時、`OutputPass` がなくても画面用のトーンマップと sRGB 変換をする。背景色にはトーンマップを掛けない。
+- 背景も clear color も無い画面は黒で始める。
+- 暗かったのは CSM ではなく `MeshStandardMaterial` の光の式。直接光は拡散光を反射の分だけ減らし、反射に補正を掛け、環境光と半球光も減らしていた。r174 と同じく Lambert ＋ GGX にした。`MeshPhysicalMaterial` は IBL のある場面だけ違っていたので同じ式にした（IBL の場面は比べていない）。
+- js-three の SSR のノイズは、フラグメントの出力が 0 で始まらないのが原因だった。ブラウザ（ANGLE）と同じく 0 で始める。
+- Web Audio：開始時刻の丸め誤差で、ループしない音が無音で終わるのを直した（Mac の確認で見つかった）。
+
+C# と JS の平均差（段、1280×720）：普通の光 0.21、半球光 0.04、CSM 0.20、`RenderPass` だけ 0.16、ACES と背景色 0.10、GTAO 0.02、SSR 0.03。面の色は 1 段以内、残りは主に輪郭の 1 画素。
+
+残り：`GLTFLoader` の材質は別のシェーダーで、光の当たる面が最大約 8% 暗い。`UnrealBloomPass` が最後の時は下の絵を sRGB に変換しない。どちらも `threejs-differences.md` に載せた。角丸の箱のグラデーションは角の外も塗る。
