@@ -35,5 +35,6 @@ renderer.setAnimationLoop((time: number) => {
   u.uMap.value = target.texture;
   frustum.setFromProjectionMatrix(camera.projectionMatrix);
   meshes[0].visible = frustum.intersectsObject(meshes[0]);
+  (meshes[1].material as THREE.MeshBasicMaterial).color.set(0xff8800);
   renderer.render(scene, camera);
 });

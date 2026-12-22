@@ -76,6 +76,12 @@ public static partial class THREE
         public InstancedInterleavedBuffer(Float32Array array, int stride, int meshPerAttribute = 1) : base(array, stride)
             => this.meshPerAttribute = Check(meshPerAttribute);
 
+        public new InstancedInterleavedBuffer setUsage(BufferUsage value)
+        {
+            base.setUsage(value);
+            return this;
+        }
+
         private static int Check(int value) => value == 1 ? value
             : throw ThreeContract.Unsupported($"InstancedInterleavedBuffer meshPerAttribute {value}", "Use 1: one row per instance.");
     }

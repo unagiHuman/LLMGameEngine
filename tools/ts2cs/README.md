@@ -37,7 +37,7 @@ node tools/ts2cs/tests/run.mjs --typescript ... --three-types ...   # fixture（
 | `label:` の付いた `break`／`continue`、`case` の fall through | `goto` |
 | `get`／`set`、`constructor(readonly x: T)` | property、field と代入 |
 | `(() => { … })()` | `((Func<T>)(() => { … }))()` |
-| `as` で派生 class へ | C# の cast（違えば `InvalidCastException`） |
+| `as` で派生 class へ（`mesh.material as THREE.MeshBasicMaterial` も） | C# の cast（違えば `InvalidCastException`） |
 | `s.replace(/re/g, t)` | `Js.replace`（flag は `g`・`i`・`m`、置き換えは文字列だけ） |
 | 関数型、callback | `Func<>` / `Action<>`、ラムダは引数の型を明示 |
 | `interface`、`type X = {…}`、`class` | module の class の入れ子の class（field は public） |
