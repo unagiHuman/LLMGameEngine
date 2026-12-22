@@ -8,6 +8,7 @@ node tools/ts2cs/ts2cs.mjs --typescript <node_modules/typescript> --three-types 
   --in <game> --out <game-three の project>/AuthorShaders [--report r.json] [--emit-js <dir>]
 node tools/ts2cs/tests/run.mjs --typescript ... --three-types ...   # fixture（期待する C# と停止の例）
 node tools/ts2cs/tests/behaviour.mjs --typescript ... --three-types ...   # 同じ TS を Node と C# で動かし、出力を比べる（.NET 10 SDK が要る）
+node tools/ts2cs/tests/html.mjs   # HTML の配置を js-three の ui.js と比べ、クリックの行き先を確かめる（src/Engine.Rendering の Release build が要る）
 ```
 
 - 入力：`<game>/src/index.html`（`<script type="module" src="./X.js">` か、その中の `import('./X.ts')` が入口）、`src/*.ts`、`ts2cs.json`（省略可）。
@@ -87,8 +88,19 @@ node tools/ts2cs/tests/behaviour.mjs --typescript ... --three-types ...   # 同�
 - `document.createElement('canvas')`（`THREE.document`、2D context）、`new URLSearchParams(s)` の `get`/`has`。
 - `renderer.setAnimationLoop(time => …)`：`time` の ms をそのまま渡す。
 - `measureText(s)` の `TextMetrics`。
-- 省いて報告するもの：`document.body.appendChild`（host が窓を持つ）、`preventDefault()` だけの `contextmenu` の listener、listener の `{ passive }`、`e.preventDefault()`／`stopPropagation()`。
-- 無いもの（`TS2CS_DOM_API`）：`setPointerCapture` と `lostpointercapture`、`performance.now`、`requestAnimationFrame`、`setTimeout`、`document.getElementById` などの DOM、`onX =` の event property。代わりは `setAnimationLoop` の time、`addEventListener`。
+- 省いて報告するもの：`document.body.appendChild(renderer.domElement)`（host が窓を持つ）、`preventDefault()` だけの `contextmenu` の listener、listener の `{ passive }`、`e.preventDefault()`、pointer と wheel 以外の `stopPropagation()`。
+- 無いもの（`TS2CS_DOM_API`）：`setPointerCapture` と `lostpointercapture`、`performance.now`、`requestAnimationFrame`、`setTimeout`、`onX =` の event property。代わりは `setAnimationLoop` の time、`addEventListener`。
+
+### HTML
+
+`index.html` の文字・ボタン・箱と、`document.createElement('div')` で作る要素は、`Engine.Three` の `THREE.document.page` になり、シーンの上に描く。ページの `<style>` と body は `Create()` の最初の `loadHtml` に入る。配置は js-three と同じ規則（`spec/js-backend-browser-surface-v1.md` の「見える HTML」）で、絵も同じ部品で描く。
+
+- 要素：div、p、h1〜h6、section などの箱、ul・ol・li（印は描かない）、pre、span、b、strong、i・em（傾けない）、small、label、kbd・code（UI の font）、button、br。
+- 要素の property：`id`、`className`、`classList`、`style`、`hidden`、`disabled`、`textContent`、`innerHTML`（代入）、`appendChild`・`append`・`removeChild`・`remove`・`parentElement`、属性の読み書き、`click()`。取得は `document.getElementById` と、文字列で書いた `document.querySelector`。
+- event：`click`、`pointerdown`・`move`・`up`・`cancel`、`pointerenter`・`leave`。要素の上の pointer はその要素、親、`window` の順に届き、canvas と OrbitControls には届かない。`stopPropagation()` で止まる。
+- 効かない CSS（`transition`、`box-shadow`、`letter-spacing` など）は変換の時に `note:` と `htmlNotes` に出し、残りは描く。実行時にも `THREE_HTML_STYLE` を 1 回ずつ出す。
+- 止めるもの（`TS2CS_HTML_UI`）：`input`・`select`・`textarea`・`img`・`a`・表などの要素、`<link rel="stylesheet">`、`onclick=` などの属性、無い property と、`style` の無い性質。
+- `"html": "omit"` は前と同じで、`index.html` の要素を捨てて報告に載せる。
 
 ## 停止の code
 
@@ -107,7 +119,7 @@ node tools/ts2cs/tests/behaviour.mjs --typescript ... --three-types ...   # 同�
 | `TS2CS_IMPORT` | `three`、`three/addons/*`（`Engine.Three.Addons` にある物）、`./` 以外の import |
 | `TS2CS_DOM_API` | 上の表に無いブラウザの API |
 | `TS2CS_AWAIT` | `await`、`async`、`Promise` |
-| `TS2CS_HTML_UI` | `index.html` の目に見える要素（`"html": "omit"` で省き、報告に載せる） |
+| `TS2CS_HTML_UI` | `Engine.Three` が描かない HTML の要素・属性・property（上の「HTML」） |
 | `TS2CS_ARRAY_GROW` | tuple の長さを変える method |
 | `TS2CS_SPREAD` | 計算した値・無いかもしれない値の object spread、分割代入の rest |
 | `TS2CS_DESTRUCTURE` | 代入式の分割代入、`null` もあり得る field の既定値、引数の分割の既定値 |
@@ -120,7 +132,7 @@ node tools/ts2cs/tests/behaviour.mjs --typescript ... --three-types ...   # 同�
 
 ## 報告（`--report`）
 
-`stops`（code ごとの行数）、`lines`（file ごとの行と停止した行）、`omittedHtml`、`dropped`、`bridged`（形を変えて渡した所）、`closures`（関数の局所変数を捕まえるラムダ）、`allocations`（`setAnimationLoop` から届く関数の `new`・配列・object リテラル・閉包の場所。TS 側の確保はそのまま残す）。
+`stops`（code ごとの行数）、`lines`（file ごとの行と停止した行）、`omittedHtml`、`htmlNotes`、`dropped`、`bridged`（形を変えて渡した所）、`closures`（関数の局所変数を捕まえるラムダ）、`allocations`（`setAnimationLoop` から届く関数の `new`・配列・object リテラル・閉包の場所。TS 側の確保はそのまま残す）。
 
 ## 既知の制限
 
