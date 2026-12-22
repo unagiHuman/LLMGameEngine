@@ -3,7 +3,7 @@
 param([Parameter(Mandatory)][switch]$RunWhenIdle)
 $ErrorActionPreference='Stop'
 if(-not$RunWhenIdle){throw 'Run only after the stage I2 instruction, when other work is idle.'}
-$root='C:/Users/tiger/UnityProj/LLMGameEngine'
+$root=$HOME.Replace('\','/')+'/UnityProj/LLMGameEngine'
 $base=Join-Path $root 'artifacts/engine-frame-overlap'
 $stage1=Join-Path $base 'stage1';$stage2=Join-Path $base 'stage2';$integrated=Join-Path $root 'artifacts/engine-speed-parts-integration/I1'
 $runtime=Join-Path $root 'artifacts/tidal-cove-runtime/20261107-015646-ac8107c'
@@ -68,7 +68,7 @@ function Run-C([string]$revision,[int]$capacity,[int]$view){
     $oldProducts='$products=Join-Path $base ''runtime''';$products=if($revision-eq'old'){Split-Path $oldLive -Parent}else{Split-Path $newLive -Parent}
     if(-not$play.Contains($oldProducts)){throw 'Unexpected stage1 product fixture.'};$play=$play.Replace($oldProducts,('$products='''+$products.Replace("'","''")+''''))
     $cache=Join-Path $out ("cache-$revision-gpu$capacity");[IO.Directory]::CreateDirectory($cache)|Out-Null
-    $play=$play.Replace('C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/engine-frame-overlap/stage1/cache-c/cook-cache',((Join-Path $cache 'cook-cache').Replace('\','/'))).Replace('C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/engine-frame-overlap/stage1/cache-c/pipeline-cache',((Join-Path $cache 'pipeline-cache').Replace('\','/')))
+    $play=$play.Replace("$root/artifacts/engine-frame-overlap/stage1/cache-c/cook-cache",((Join-Path $cache 'cook-cache').Replace('\','/'))).Replace("$root/artifacts/engine-frame-overlap/stage1/cache-c/pipeline-cache",((Join-Path $cache 'pipeline-cache').Replace('\','/')))
     $playPath=Join-Path $dir 'play-source.ps1';[IO.File]::WriteAllText($playPath,$play,[Text.UTF8Encoding]::new($false))
     $helper=[IO.File]::ReadAllText($helperTemplate);$oldRead='$play=[IO.File]::ReadAllText((Join-Path $rt ''play.ps1''))'
     if(-not$helper.Contains($oldRead)){throw 'Unexpected stage1 capture helper.'};$helper=$helper.Replace($oldRead,('$play=[IO.File]::ReadAllText('''+$playPath.Replace("'","''")+''')'))

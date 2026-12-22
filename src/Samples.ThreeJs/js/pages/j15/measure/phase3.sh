@@ -1,7 +1,8 @@
 # J15 phase 3: CPU profiles (A 10k, both sides), and 60 fps checks at the estimated limits (vsync on: engine product, Chrome capped).
-. C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/js-j9b/scripts/env.sh
-M=C:/Users/tiger/UnityProj/games/j15-plain/measure; O=C:/Users/tiger/UnityProj/games/j15-plain/out
-P=$(ls -d C:/Users/tiger/UnityProj/games/.build/J15Plain/CoreCLR-*[0-9a-f] | tail -1); cp C:/Users/tiger/UnityProj/games/j15-plain/src/* $P/src/
+H=$(cygpath -m "$HOME")
+. $H/UnityProj/LLMGameEngine/artifacts/js-j9b/scripts/env.sh
+M=$H/UnityProj/games/j15-plain/measure; O=$H/UnityProj/games/j15-plain/out
+P=$(ls -d $H/UnityProj/games/.build/J15Plain/CoreCLR-*[0-9a-f] | tail -1); cp $H/UnityProj/games/j15-plain/src/* $P/src/
 export J15_HTML=$P/src/index.html
 mkdir -p $O/profile $O/fps
 pwsh -NoProfile -File $M/power.ps1 -Out $O/profile/power.txt -Label "engine profile A-10000"

@@ -1,8 +1,8 @@
 #Requires -Version 7.0
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$OutputDirectory,[Parameter(Mandatory)][string]$GameDirectory,
-      [string]$Publication='C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/engine-sdk/current.json',
-      [string]$ComparisonSdk='C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/engine-sdk/builds/20261025-124012-1292d4c/EngineSdk')
+      [string]$Publication="$($HOME.Replace('\','/'))/UnityProj/LLMGameEngine/artifacts/engine-sdk/current.json",
+      [string]$ComparisonSdk="$($HOME.Replace('\','/'))/UnityProj/LLMGameEngine/artifacts/engine-sdk/builds/20261025-124012-1292d4c/EngineSdk")
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 $output=[IO.Path]::GetFullPath($OutputDirectory)

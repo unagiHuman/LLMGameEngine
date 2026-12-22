@@ -1,8 +1,9 @@
 # J15 phase 2 (after the main pass): engine C-50000 (shorter), WebGL call counts (Chrome), per-call cost probe (both),
 # the N sweep 2k/5k/20k (both, uncapped), and the JS game product --stats (the real entry) for A.
-. C:/Users/tiger/UnityProj/LLMGameEngine/artifacts/js-j9b/scripts/env.sh
-M=C:/Users/tiger/UnityProj/games/j15-plain/measure; O=C:/Users/tiger/UnityProj/games/j15-plain/out
-P=$(ls -d C:/Users/tiger/UnityProj/games/.build/J15Plain/CoreCLR-*[0-9a-f] | tail -1); cp C:/Users/tiger/UnityProj/games/j15-plain/src/* $P/src/
+H=$(cygpath -m "$HOME")
+. $H/UnityProj/LLMGameEngine/artifacts/js-j9b/scripts/env.sh
+M=$H/UnityProj/games/j15-plain/measure; O=$H/UnityProj/games/j15-plain/out
+P=$(ls -d $H/UnityProj/games/.build/J15Plain/CoreCLR-*[0-9a-f] | tail -1); cp $H/UnityProj/games/j15-plain/src/* $P/src/
 export J15_HTML=$P/src/index.html
 mkdir -p $O/c50 $O/count $O/glcost $O/sweep $O/product
 pwsh -NoProfile -File $M/power.ps1 -Out $O/c50/power.txt -Label "engine C-50000 short"
