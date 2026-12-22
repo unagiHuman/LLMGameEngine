@@ -1,3 +1,4 @@
+using Engine.Assets;
 using Engine.Gameplay;
 using Engine.Gameplay.Scene;
 using Engine.Rendering;
@@ -36,6 +37,8 @@ public abstract class ThreeSceneRules<TScene> : IRetainedSceneRules, ISkeletonTh
     }
     public string? ThreeDirectOutput => createdRenderer?.DirectOutput;
     public string? ThreeFrameRejection => createdRenderer?.frameRejection;
+    /// <summary>The scene's visible HTML (THREE.document.page) over the frame; null without one.</summary>
+    public UiLayer? ThreeHtml(int width, int height) => createdRenderer?.HtmlLayer(width, height, HtmlTextRasterizer.Shared);
     private SceneDraw draw = null!;
     private Action<string, string, THREE.ThreeUniformValue>? uniform;
     private Action<string, float[]>? texture;

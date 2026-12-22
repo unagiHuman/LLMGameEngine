@@ -50,7 +50,7 @@ public sealed class PointerLockControls : IDisposable
     public void @lock(bool unadjustedMovement = false)
     {
         if (isLocked) return;
-        isLocked = true;
+        isLocked = surface.Locked = true;
         (lastX, lastY) = (null, null);
         events.Dispatch("lock");
     }
@@ -58,7 +58,7 @@ public sealed class PointerLockControls : IDisposable
     public void unlock()
     {
         if (!isLocked) return;
-        isLocked = false;
+        isLocked = surface.Locked = false;
         events.Dispatch("unlock");
     }
 
@@ -125,6 +125,6 @@ public sealed class PointerLockControls : IDisposable
         surface.Pointer -= Pointer;
         window?.removeEventListener("keydown", keyDown);
         events.Clear();
-        isLocked = false;
+        isLocked = surface.Locked = false;
     }
 }

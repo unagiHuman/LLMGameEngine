@@ -1,0 +1,200 @@
+using System.Globalization;
+using System.Numerics;
+
+namespace Engine.Rendering;
+
+/// <summary>Text of an HTML page: the size of one line in device pixels, and its white texture (drawn with a colour).
+/// Every text uses the engine's UI font; CSS font-family is not read.</summary>
+public interface IHtmlTextRasterizer
+{
+    /// <summary>Transparent pixels around the text on each side of the cooked texture.</summary>
+    int Padding { get; }
+    (double Width, double Height) Measure(string text, double pixels, int weight);
+    Texture2DAsset Cook(string text, double pixels, int weight);
+}
+
+public enum HtmlDrawKind { Fill, Ring, Edges, Gradient, Text }
+
+/// <summary>One item of an HTML display list. Lengths are CSS pixels, colours are sRGB 0-255 with alpha 0-1.</summary>
+public sealed record HtmlDrawItem(HtmlDrawKind Kind, double X, double Y, double Width, double Height)
+{
+    public double Radius { get; init; }
+    /// <summary>Ring: one border width. Edges: top, right, bottom, left.</summary>
+    public double[] Borders { get; init; } = [];
+    /// <summary>One colour, or for Edges top, right, bottom, left.</summary>
+    public double[][] Colors { get; init; } = [];
+    public bool Horizontal { get; init; }
+    /// <summary>Gradient stops: position 0-1, red, green, blue, alpha.</summary>
+    public double[][] Stops { get; init; } = [];
+    public string Text { get; init; } = "";
+    public double FontSize { get; init; }
+    public int FontWeight { get; init; } = 400;
+    /// <summary>x, y, width, height; null when nothing clips the item.</summary>
+    public double[]? Clip { get; init; }
+}
+
+/// <summary>Draws an HTML display list as one engine UI layer: rectangles, rounded corners, linear gradients and text.
+/// The js-three backend and Engine.Three share it. Textures are kept while a layer uses them.</summary>
+public sealed class HtmlUiPainter(IHtmlTextRasterizer text)
+{
+    private readonly Dictionary<string, (Texture2DAsset Texture, long Used)> textures = new(StringComparer.Ordinal);
+    private long frame;
+    private bool quadLimitNoted;
+    public Action<string> Note { get; init; } = _ => { };
+
+    /// <summary>The layer for one display list (null when it draws nothing).</summary>
+    public UiLayer? Build(IReadOnlyList<HtmlDrawItem> items, int width, int height, double scale)
+    {
+        frame++;
+        var canvas = new UiCanvas(width, height);
+        int quads = 0;
+        bool Room(int n)
+        {
+            if (quads + n <= UiCanvas.MaximumQuads) { quads += n; return true; }
+            if (!quadLimitNoted) { quadLimitNoted = true; Note($"the page's visible HTML needs more than {UiCanvas.MaximumQuads} engine UI quads; the rest is not drawn"); }
+            return false;
+        }
+        float S(double v) => (float)(v * scale);
+        foreach (var e in items)
+        {
+            var r = new UiBounds(S(e.X), S(e.Y), S(e.Width), S(e.Height));
+            var clip = Clip(e.Clip, scale);
+            float radius = S(e.Radius);
+            switch (e.Kind)
+            {
+                case HtmlDrawKind.Fill:
+                {
+                    var color = Color(e.Colors[0]);
+                    if (color.W <= 0 || r.Width <= 0 || r.Height <= 0) break;
+                    if (radius < 0.75f) { if (Room(1)) canvas.AddPanel(r, color, clip); break; }
+                    Rounded(canvas, r, radius, 0, color, clip, Room);
+                    break;
+                }
+                case HtmlDrawKind.Ring:
+                {
+                    var color = Color(e.Colors[0]);
+                    float bw = S(e.Borders[0]);
+                    if (color.W <= 0 || bw <= 0 || r.Width <= 0 || r.Height <= 0) break;
+                    if (radius < 0.75f) { Edges(canvas, r, [bw, bw, bw, bw], [color, color, color, color], clip, Room); break; }
+                    Rounded(canvas, r, radius, bw, color, clip, Room);
+                    break;
+                }
+                case HtmlDrawKind.Edges:
+                    Edges(canvas, r, [.. e.Borders.Select(S)], [.. e.Colors.Select(Color)], clip, Room);
+                    break;
+                case HtmlDrawKind.Gradient:
+                    if (r.Width <= 0 || r.Height <= 0 || !Room(1)) break;
+                    canvas.AddImage(Gradient(e.Horizontal, e.Stops), r, Vector4.One, null, clip);
+                    break;
+                case HtmlDrawKind.Text:
+                {
+                    var color = Color(e.Colors[0]);
+                    if (color.W <= 0 || string.IsNullOrWhiteSpace(e.Text) || !Room(1)) break;
+                    double px = e.FontSize * scale;
+                    var tex = Cached($"t|{e.FontWeight}|{px.ToString("R", CultureInfo.InvariantCulture)}|{e.Text}", () => text.Cook(e.Text, px, e.FontWeight));
+                    canvas.AddImage(tex, new((float)Math.Round(r.X) - text.Padding, (float)Math.Round(r.Y) - text.Padding, tex.Width, tex.Height), color, null, clip);
+                    break;
+                }
+            }
+        }
+        // Textures no layer used for 120 builds are dropped (the renderer frees its copies when a frame stops using them).
+        foreach (var key in textures.Where(p => frame - p.Value.Used > 120).Select(p => p.Key).ToList()) textures.Remove(key);
+        return quads == 0 ? null : canvas.Build();
+    }
+
+    private Texture2DAsset Cached(string key, Func<Texture2DAsset> make)
+    {
+        var tex = textures.TryGetValue(key, out var t) ? t.Texture : make();
+        textures[key] = (tex, frame);
+        return tex;
+    }
+
+    // A white disc (or ring of width bw) of radius r pixels, antialiased: the four quarters are the corners of a box.
+    private Texture2DAsset Corner(int r, int bw) => Cached($"c|{r}|{bw}", () =>
+    {
+        int n = 2 * r; var px = new byte[n * n * 4];
+        for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++)
+            {
+                double d = Math.Sqrt((x + 0.5 - r) * (x + 0.5 - r) + (y + 0.5 - r) * (y + 0.5 - r));
+                double outer = Math.Clamp(r - d + 0.5, 0, 1), inner = bw > 0 ? Math.Clamp(r - bw - d + 0.5, 0, 1) : 0;
+                int i = (y * n + x) * 4; px[i] = px[i + 1] = px[i + 2] = 255; px[i + 3] = (byte)Math.Round(255 * (outer - inner));
+            }
+        return new Texture2DAsset(n, n, px, TextureColorSpace.Data, TextureSampler.Legacy(TextureFilter.Linear, TextureAddress.Clamp, false));
+    });
+
+    private void Rounded(UiCanvas canvas, UiBounds r, float radius, float bw, Vector4 color, UiBounds? clip, Func<int, bool> room)
+    {
+        radius = Math.Min(radius, Math.Min(r.Width, r.Height) / 2);
+        int R = Math.Max(1, (int)Math.Round(radius)), B = (int)Math.Round(bw);
+        if (B >= R) { if (bw > 0) Edges(canvas, r, [bw, bw, bw, bw], [color, color, color, color], clip, room); else if (room(1)) canvas.AddPanel(r, color, clip); return; }
+        var tex = Corner(R, B);
+        float x0 = r.X, y0 = r.Y, x1 = r.X + r.Width, y1 = r.Y + r.Height;
+        if (!room(4)) return;
+        canvas.AddImage(tex, new(x0, y0, R, R), color, new(0, 0, .5f, .5f), clip);
+        canvas.AddImage(tex, new(x1 - R, y0, R, R), color, new(.5f, 0, 1, .5f), clip);
+        canvas.AddImage(tex, new(x0, y1 - R, R, R), color, new(0, .5f, .5f, 1), clip);
+        canvas.AddImage(tex, new(x1 - R, y1 - R, R, R), color, new(.5f, .5f, 1, 1), clip);
+        if (bw <= 0)
+        {
+            if (!room(3)) return;
+            Panel(canvas, x0 + R, y0, x1 - R, y1, color, clip);
+            Panel(canvas, x0, y0 + R, x0 + R, y1 - R, color, clip);
+            Panel(canvas, x1 - R, y0 + R, x1, y1 - R, color, clip);
+        }
+        else
+        {
+            if (!room(4)) return;
+            Panel(canvas, x0 + R, y0, x1 - R, y0 + bw, color, clip);
+            Panel(canvas, x0 + R, y1 - bw, x1 - R, y1, color, clip);
+            Panel(canvas, x0, y0 + R, x0 + bw, y1 - R, color, clip);
+            Panel(canvas, x1 - bw, y0 + R, x1, y1 - R, color, clip);
+        }
+    }
+
+    private static void Edges(UiCanvas canvas, UiBounds r, float[] w, Vector4[] c, UiBounds? clip, Func<int, bool> room)
+    {
+        float x0 = r.X, y0 = r.Y, x1 = r.X + r.Width, y1 = r.Y + r.Height;
+        if (w[0] > 0 && c[0].W > 0 && room(1)) Panel(canvas, x0, y0, x1, y0 + w[0], c[0], clip);
+        if (w[2] > 0 && c[2].W > 0 && room(1)) Panel(canvas, x0, y1 - w[2], x1, y1, c[2], clip);
+        if (w[3] > 0 && c[3].W > 0 && room(1)) Panel(canvas, x0, y0 + w[0], x0 + w[3], y1 - w[2], c[3], clip);
+        if (w[1] > 0 && c[1].W > 0 && room(1)) Panel(canvas, x1 - w[1], y0 + w[0], x1, y1 - w[2], c[1], clip);
+    }
+
+    private static void Panel(UiCanvas canvas, float x0, float y0, float x1, float y1, Vector4 color, UiBounds? clip)
+    {
+        if (x1 - x0 <= 0 || y1 - y0 <= 0) return;
+        canvas.AddPanel(new(x0, y0, x1 - x0, y1 - y0), color, clip);
+    }
+
+    // sRGB stops in an sRGB texture (the GPU decodes to linear as it samples).
+    private Texture2DAsset Gradient(bool horizontal, double[][] stops) => Cached("g|" + (horizontal ? "h" : "v") +
+        string.Join('|', stops.Select(s => string.Join(',', s.Select(v => v.ToString("R", CultureInfo.InvariantCulture))))), () =>
+    {
+        const int n = 256; var px = new byte[n * 4];
+        for (int i = 0; i < n; i++)
+        {
+            double t = (i + 0.5) / n; int k = 0;
+            while (k < stops.Length - 2 && t > stops[k + 1][0]) k++;
+            var a = stops[k]; var b = stops[Math.Min(k + 1, stops.Length - 1)];
+            double f = b[0] > a[0] ? Math.Clamp((t - a[0]) / (b[0] - a[0]), 0, 1) : t >= b[0] ? 1 : 0;
+            // Premultiplied interpolation (CSS), stored straight.
+            double alpha = a[4] + (b[4] - a[4]) * f;
+            for (int c = 0; c < 3; c++)
+                px[i * 4 + c] = (byte)Math.Round(alpha > 0 ? (a[c + 1] * a[4] + (b[c + 1] * b[4] - a[c + 1] * a[4]) * f) / alpha : 0);
+            px[i * 4 + 3] = (byte)Math.Round(255 * alpha);
+        }
+        return new Texture2DAsset(horizontal ? n : 1, horizontal ? 1 : n, px, TextureColorSpace.Srgb,
+            TextureSampler.Legacy(TextureFilter.Linear, TextureAddress.Clamp, false));
+    });
+
+    private static float Lin(double c) { c /= 255; return (float)(c <= 0.04045 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4)); }
+    private static Vector4 Color(double[] c) => new(Lin(c[0]), Lin(c[1]), Lin(c[2]), (float)Math.Clamp(c[3], 0, 1));
+    private static UiBounds? Clip(double[]? c, double scale)
+    {
+        if (c is null) return null;
+        float w = (float)(c[2] * scale), h = (float)(c[3] * scale);
+        // An empty clip: a one-pixel area outside the layer, so nothing is drawn.
+        return w > 0 && h > 0 ? new UiBounds((float)(c[0] * scale), (float)(c[1] * scale), w, h) : new UiBounds(-4, -4, 1, 1);
+    }
+}

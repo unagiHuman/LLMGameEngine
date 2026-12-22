@@ -16,6 +16,8 @@ public static partial class THREE
         public bool ctrlKey { get; init; }
         public bool altKey { get; init; }
         public bool metaKey { get; init; }
+        /// <summary>The event goes no further: not to the elements around this one, nor to the window's and document's listeners.</summary>
+        public void stopPropagation() => propagationStopped = true;
     }
     public readonly record struct PointerEvent(PointerAction Action, MouseButton Button, double X, double Y, double Height)
     {
@@ -30,9 +32,11 @@ public static partial class THREE
         public bool ctrlKey { get; init; }
         public bool altKey { get; init; }
         public bool metaKey { get; init; }
+        /// <summary>The event goes no further: not to the elements around this one, nor to the window's and document's listeners.</summary>
+        public void stopPropagation() => propagationStopped = true;
     }
 
-    private sealed class EventListeners<T>
+    internal sealed class EventListeners<T>
     {
         private sealed record Registration(Action<T> Callback);
         private readonly Dictionary<string, List<Registration>> events = new(StringComparer.Ordinal);
@@ -69,12 +73,19 @@ public static partial class THREE
         internal event Action<double>? Wheel;
         private readonly EventListeners<PointerEvent> pointerListeners = new();
         private readonly EventListeners<WheelEvent> wheelListeners = new();
+        internal readonly EventListeners<PointerEvent> WindowPointer = new();
+        internal readonly EventListeners<WheelEvent> WindowWheel = new();
+        // A press that began on the canvas; what the primary button went down on.
+        private bool held, pressedCanvas;
+        private HtmlElement? pressed;
+        /// <summary>Set while PointerLockControls holds the pointer: it is over nothing then.</summary>
+        internal bool Locked;
         private int mouseButtons;
         private double lastX, lastY;
         private bool hasLast;
         internal Window? SceneWindow { get; set; }
         public bool HasListeners => Pointer is not null || Wheel is not null ||
-            pointerListeners.HasListeners || wheelListeners.HasListeners;
+            pointerListeners.HasListeners || wheelListeners.HasListeners || WindowPointer.HasListeners || WindowWheel.HasListeners;
 
         public void addEventListener(string type, Action<PointerEvent> callback)
             => pointerListeners.Add(PointerType(type), callback);
@@ -86,9 +97,9 @@ public static partial class THREE
             => wheelListeners.Remove(WheelType(type), callback);
 
         internal static bool IsPointer(string type) => type is "pointerdown" or "pointermove" or "pointerup" or "pointercancel" or "click";
-        private static string PointerType(string type) => IsPointer(type)
+        internal static string PointerType(string type) => IsPointer(type)
             ? type : throw ThreeContract.Unsupported($"domElement event '{type}'", "Use pointerdown, pointermove, pointerup, pointercancel or click.");
-        private static string WheelType(string type) => type == "wheel"
+        internal static string WheelType(string type) => type == "wheel"
             ? type : throw ThreeContract.Unsupported($"domElement event '{type}'", "Use wheel.");
 
         public void DispatchPointer(PointerEvent input)
@@ -102,7 +113,13 @@ public static partial class THREE
                 PointerAction.Cancel => 0,
                 _ => mouseButtons
             };
-            Pointer?.Invoke(input);
+            // The visible HTML is over the canvas: an element under the pointer takes the event. Controls keep a drag that
+            // started on the canvas (setPointerCapture) and a locked pointer.
+            var page = SceneWindow?.Html;
+            var target = Locked || held && Pointer is not null ? null : page?.Hit(input.X, input.Y);
+            if (target is null || input.Action == PointerAction.Cancel) Pointer?.Invoke(input);
+            if (input.Action == PointerAction.Down && before == 0) held = target is null;
+            if (mouseButtons == 0) held = false;
             var modifiers = SceneWindow?.Modifiers ?? default;
             input = input with
             {
@@ -118,29 +135,56 @@ public static partial class THREE
                 _ => "pointermove"
             };
             int button = input.Action is PointerAction.Down or PointerAction.Up ? (int)input.Button : -1;
-            Dispatch(pointerListeners, type, input with { button = button, buttons = mouseButtons });
-            // A primary-button press and release on the surface is a click.
-            if (input.Action == PointerAction.Up && input.Button == MouseButton.Left && (before & 1) != 0)
-                Dispatch(pointerListeners, "click", input with { button = 0, buttons = mouseButtons });
+            if (page is null && !HasListeners) return;
+            var previous = currentWindow;
+            currentWindow = SceneWindow ?? previous;
+            try
+            {
+                var e = input with { button = button, buttons = mouseButtons };
+                page?.Hover(input.Action == PointerAction.Cancel ? null : target, e);
+                if (type == "pointerdown" && input.Button == MouseButton.Left) (pressed, pressedCanvas) = (target, target is null);
+                if (type is "pointerdown" or "pointerup" or "pointercancel") page?.Press(type == "pointerdown" ? target : null);
+                Bubble(type, e, target, target is null);
+                // A primary-button press and release is a click on what holds both.
+                if (input.Action == PointerAction.Up && input.Button == MouseButton.Left && (before & 1) != 0)
+                {
+                    var common = target;
+                    while (common is not null && !common.Contains(pressed)) common = common.Parent;
+                    Bubble("click", input with { button = 0, buttons = mouseButtons }, common, target is null && pressedCanvas);
+                    pressed = null;
+                }
+            }
+            finally { currentWindow = previous; }
+        }
+
+        // The canvas or the element's listeners, those of the elements around it, then the window's.
+        private void Bubble(string type, PointerEvent e, HtmlElement? target, bool canvas)
+        {
+            propagationStopped = false;
+            if (canvas) pointerListeners.Dispatch(type, e); else target?.Bubble(type, e);
+            if (!propagationStopped) WindowPointer.Dispatch(type, e);
+            propagationStopped = false;
         }
 
         public void DispatchWheel(double steps)
         {
-            Wheel?.Invoke(steps);
+            bool canvas = Locked || !hasLast || SceneWindow?.Html?.Hit(lastX, lastY) is null;
+            if (canvas) Wheel?.Invoke(steps);
+            if (!HasListeners) return;
             var modifiers = SceneWindow?.Modifiers ?? default;
-            Dispatch(wheelListeners, "wheel", new(100 * steps)
+            var e = new WheelEvent(100 * steps)
             {
                 shiftKey = modifiers.Shift, ctrlKey = modifiers.Control, altKey = modifiers.Alt, metaKey = modifiers.Meta
-            });
-        }
-
-        private void Dispatch<T>(EventListeners<T> listeners, string type, T value)
-        {
-            if (!listeners.HasListeners) return;
+            };
             var previous = currentWindow;
             currentWindow = SceneWindow ?? previous;
-            try { listeners.Dispatch(type, value); }
-            finally { currentWindow = previous; }
+            propagationStopped = false;
+            try
+            {
+                if (canvas) wheelListeners.Dispatch("wheel", e);
+                if (!propagationStopped) WindowWheel.Dispatch("wheel", e);
+            }
+            finally { currentWindow = previous; propagationStopped = false; }
         }
     }
 
