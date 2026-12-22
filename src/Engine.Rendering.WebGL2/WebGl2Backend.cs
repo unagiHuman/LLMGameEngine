@@ -67,6 +67,11 @@ public sealed record WebGl2BackendOptions
     /// <summary>J21 diagnostics: time the record by part (<see cref="WebGl2Backend.RecordBreakdown"/>). Off by default; two
     /// clock reads per command and a few per draw.</summary>
     public bool RecordBreakdown { get; init; }
+    /// <summary>Whether shader float arithmetic is kept as written, never fused or regrouped (what GLSL's <c>precise</c> does), so
+    /// that a float hash gives the same value everywhere and value noise has no seams. Null (the default) follows the game's
+    /// runtime option <c>Engine.WebGL2.AllowContraction</c> (true: may be fused) when it is set, else the graphics system:
+    /// kept on Vulkan drivers, not kept on Metal (macOS, iOS), where it makes long shaders many times slower.</summary>
+    public bool? UnfusedArithmetic { get; init; }
     /// <summary>Further Vulkan device extensions to require (enabled with the backend's own features; none by default).</summary>
     public IReadOnlyList<string> AdditionalDeviceExtensions { get; init; }
 }
@@ -102,6 +107,8 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
     public HashSet<string> LinkNotes { get; } = [];
     /// <summary>Per-program compile log (game thread).</summary>
     public List<object> ProgramLog { get; } = [];
+    /// <summary>The rule in use: <see cref="WebGl2BackendOptions.UnfusedArithmetic"/>, resolved for this system.</summary>
+    public bool UnfusedArithmetic { get; }
     public int ShadersCompiled => compiler.Compiled;
     public double ShaderCompileMilliseconds => compiler.TotalMs;
     public int Draws => executor?.Draws ?? 0;
@@ -136,7 +143,9 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
         breakdown = options.RecordBreakdown;
         timing = options.PassTimestamps; drawTiming = options.PassTimestamps && options.DrawTimestamps;
         initialWidth = options.CanvasWidth; initialHeight = options.CanvasHeight; glslDirectory = options.GlslDirectory; wholeFrame = options.DrawsWholeFrame;
-        compiler = new ShaderCompiler(options.SpirvCacheDirectory, options.SpirvCacheMaxBytes);
+        UnfusedArithmetic = options.UnfusedArithmetic
+            ?? (AppContext.TryGetSwitch("Engine.WebGL2.AllowContraction", out bool fused) ? !fused : !AppleHost.IsCurrent);
+        compiler = new ShaderCompiler(options.SpirvCacheDirectory, options.SpirvCacheMaxBytes, UnfusedArithmetic);
         request = new("WebGL2 backend", true, true, true, options.AdditionalDeviceExtensions?.ToArray());
         if (glslDirectory != null) Directory.CreateDirectory(glslDirectory);
     }

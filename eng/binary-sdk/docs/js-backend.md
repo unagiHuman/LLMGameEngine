@@ -166,6 +166,14 @@ Shaders behave as in a browser in two ways a plain Vulkan driver does not (as AN
 variables read as zero (three.js relies on it, e.g. the physical material's iridescence fields), and float arithmetic
 is not fused into FMA or regrouped (`precise` on every operation), so float hashes such as `fract(p * 233.34)` give the
 same value for the same input everywhere (no seams in value noise).
+The second rule is left out on Metal (macOS, iOS), where it makes long shaders many times slower. To choose for one game
+on every system, set it in the game's project file: `true` lets arithmetic be fused, `false` keeps it as written.
+
+```xml
+<ItemGroup><RuntimeHostConfigurationOption Include="Engine.WebGL2.AllowContraction" Value="false" Trim="false" /></ItemGroup>
+```
+
+`--stats` reports the rule in use as `unfusedArithmetic`. If noise shows seams on a Mac, try `false` first.
 
 The ECS bridge (`js-ecs`): C# writes three.js column-major matrices for each kind into shared memory; the page's
 `EcsBridge` places objects (`define(kind, {parent, create})`) or InstancedMeshes (`{instanced: true, geometry, material}`).

@@ -14,10 +14,12 @@ unsafe sealed class ShaderCompiler : IDisposable {
     public int Compiled, CacheHits, ZeroInitialized, NoContraction; public double TotalMs;
     public readonly List<string> Rewrites = new();
     readonly SpirvDiskCache disk;
+    readonly bool unfused;
     public SpirvDiskCache Disk => disk;
 
-    public ShaderCompiler(string cacheDirectory = null, long cacheMaxBytes = SpirvDiskCache.DefaultMaxBytes) {
-        if (cacheDirectory != null) disk = new SpirvDiskCache(cacheDirectory, cacheMaxBytes);
+    public ShaderCompiler(string cacheDirectory, long cacheMaxBytes, bool unfusedArithmetic) {
+        unfused = unfusedArithmetic;
+        if (cacheDirectory != null) disk = new SpirvDiskCache(cacheDirectory, cacheMaxBytes, unfused ? SpirvDiskCache.RulesVersion : SpirvDiskCache.RulesVersion + ", but arithmetic may be fused");
         compiler = sc.CompilerInitialize();
         options = sc.CompileOptionsInitialize();
         sc.CompileOptionsSetSourceLanguage(options, SourceLanguage.Glsl);
@@ -69,8 +71,8 @@ unsafe sealed class ShaderCompiler : IDisposable {
             nuint len = sc.ResultGetLength(r);
             var words = new uint[(int)len / 4];
             fixed (uint* d = words) Buffer.MemoryCopy(sc.ResultGetBytes(r), d, (long)len, (long)len);
-            // WebGL's zero-initialized locals and unfused float arithmetic (SpirvWebGlRules)
-            words = SpirvWebGlRules.Apply(words, out var rules);
+            // WebGL's zero-initialized locals and, where asked for, unfused float arithmetic (SpirvWebGlRules)
+            words = SpirvWebGlRules.Apply(words, unfused, out var rules);
             ZeroInitialized += rules.ZeroInitialized; NoContraction += rules.NoContraction;
             ms = Stopwatch.GetElapsedTime(t).TotalMilliseconds;
             TotalMs += ms; Compiled++;
@@ -116,13 +118,14 @@ public sealed class SpirvDiskCache {
     public string Directory => dir;
     public long MaxBytes => maxBytes;
 
-    public SpirvDiskCache(string directory, long maxBytes = DefaultMaxBytes) {
+    public SpirvDiskCache(string directory, long maxBytes = DefaultMaxBytes) : this(directory, maxBytes, RulesVersion) { }
+    internal SpirvDiskCache(string directory, long maxBytes, string rulesVersion) {
         if (maxBytes <= 0) throw new ArgumentOutOfRangeException(nameof(maxBytes));
         dir = Path.GetFullPath(directory); this.maxBytes = maxBytes;
         System.IO.Directory.CreateDirectory(dir);
         string shaderc = Path.Combine(AppContext.BaseDirectory, "shaderc_shared.dll");
         byte[] lib = File.Exists(shaderc) ? SHA256.HashData(File.ReadAllBytes(shaderc)) : new byte[32];
-        versionHash = SHA256.HashData([.. lib, .. Encoding.UTF8.GetBytes(RulesVersion)]);
+        versionHash = SHA256.HashData([.. lib, .. Encoding.UTF8.GetBytes(rulesVersion)]);
     }
     string FileFor(string key) => Path.Combine(dir, Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(key))) + ".spv");
 
