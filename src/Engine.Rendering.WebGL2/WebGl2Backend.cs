@@ -77,6 +77,11 @@ public sealed record WebGl2BackendOptions
     /// runtime option <c>Engine.WebGL2.AllowContraction</c> (true: may be fused) when it is set, else the graphics system:
     /// kept on Vulkan drivers, not kept on Metal (macOS, iOS), where it makes long shaders many times slower.</summary>
     public bool? UnfusedArithmetic { get; init; }
+    /// <summary>Whether a render pass is kept in one piece: uploads of data the pass has not used yet run before it, a clear at
+    /// its start replaces the load, and the multisample resolve right after it happens at its end. The picture is the same;
+    /// a tile-based GPU no longer stores and reloads the image each time. Null (the default) follows the game's
+    /// runtime option <c>Engine.WebGL2.WholePasses</c> when it is set, else: on Metal (macOS, iOS) only.</summary>
+    public bool? WholePasses { get; init; }
     /// <summary>Further Vulkan device extensions to require (enabled with the backend's own features; none by default).</summary>
     public IReadOnlyList<string> AdditionalDeviceExtensions { get; init; }
 }
@@ -150,6 +155,7 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
         ArgumentNullException.ThrowIfNull(options);
         breakdown = options.RecordBreakdown;
         timing = options.PassTimestamps; drawTiming = options.PassTimestamps && options.DrawTimestamps;
+        wholePasses = options.WholePasses ?? (AppContext.TryGetSwitch("Engine.WebGL2.WholePasses", out bool whole) ? whole : AppleHost.IsCurrent);
         initialWidth = options.CanvasWidth; initialHeight = options.CanvasHeight; glslDirectory = options.GlslDirectory; wholeFrame = options.DrawsWholeFrame;
         UnfusedArithmetic = options.UnfusedArithmetic
             ?? (AppContext.TryGetSwitch("Engine.WebGL2.AllowContraction", out bool fused) ? !fused : !AppleHost.IsCurrent);
@@ -158,6 +164,9 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
         if (glslDirectory != null) Directory.CreateDirectory(glslDirectory);
     }
 
+    private readonly bool wholePasses;
+    /// <summary>Render passes recorded so far (every frame).</summary>
+    public int RenderPasses => executor?.Passes ?? 0;
     internal override ForwardRecorderDeviceRequest DeviceRequest => request;
     internal override bool OwnsWholeFrame => wholeFrame;
     /// <summary>True while the WebGL default framebuffer is the engine output (whole-frame mode, canvas size == output size).</summary>
@@ -167,7 +176,7 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
     {
         try
         {
-            gpu = new Gpu(renderer, Owner) { Timing = timing, DrawTiming = drawTiming };
+            gpu = new Gpu(renderer, Owner) { Timing = timing, DrawTiming = drawTiming, WholePasses = wholePasses };
             deviceKey = renderer.RecorderDeviceKey;
             var lim = gpu.Props.Limits;
             info = Json(new()

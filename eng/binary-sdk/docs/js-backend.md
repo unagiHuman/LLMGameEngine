@@ -213,6 +213,9 @@ on every system, set it in the game's project file: `true` lets arithmetic be fu
 
 `--stats` reports the rule in use as `unfusedArithmetic`. If noise shows seams on a Mac, try `false` first.
 
+On Metal (macOS, iOS) a render pass is also kept in one piece: uploads of data the pass has not used yet run before it. The
+picture is the same. `Engine.WebGL2.WholePasses` (`true` or `false`, set the same way) chooses for one game on every system.
+
 The ECS bridge (`js-ecs`): C# writes three.js column-major matrices for each kind into shared memory; the page's
 `EcsBridge` places objects (`define(kind, {parent, create})`) or InstancedMeshes (`{instanced: true, geometry, material}`).
 The page may send integer requests back (`ecs.request`); it never changes the world directly.
