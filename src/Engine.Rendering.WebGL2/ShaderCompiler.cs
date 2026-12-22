@@ -29,7 +29,7 @@ unsafe sealed class ShaderCompiler : IDisposable {
     }
 
     // Returns SPIR-V words or throws with the compiler log.
-    public uint[] Compile(string source, bool vertex, out double ms, out string rewrite) {
+    public uint[] Compile(string source, bool vertex, out double ms, out string rewrite, bool compute = false) {
         rewrite = null;
         string src = source;
         // Vulkan GLSL needs ES 310+; three.js emits "#version 300 es".
@@ -54,17 +54,17 @@ unsafe sealed class ShaderCompiler : IDisposable {
                 throw new ShaderError("fragment: GLSL ES 1.00 gl_FragData is not lowered (use gl_FragColor, or #version 300 es with an out variable)");
         }
         var t = Stopwatch.GetTimestamp();
-        string key = (vertex ? "v:" : "f:") + src;
+        string key = (compute ? "c:" : vertex ? "v:" : "f:") + src;
         if (cache.TryGetValue(key, out var hit)) { CacheHits++; ms = 0; return hit; }
         if (disk?.TryRead(key) is { } stored) { cache[key] = stored; ms = Stopwatch.GetElapsedTime(t).TotalMilliseconds; return stored; }
         var bytes = Encoding.UTF8.GetBytes(src);
         CompilationResult* r;
-        fixed (byte* p = bytes) r = sc.CompileIntoSpv(compiler, p, (nuint)bytes.Length, vertex ? ShaderKind.VertexShader : ShaderKind.FragmentShader, vertex ? "three.vert" : "three.frag", "main", options);
+        fixed (byte* p = bytes) r = sc.CompileIntoSpv(compiler, p, (nuint)bytes.Length, compute ? ShaderKind.ComputeShader : vertex ? ShaderKind.VertexShader : ShaderKind.FragmentShader, compute ? "three.comp" : vertex ? "three.vert" : "three.frag", "main", options);
         try {
             var status = sc.ResultGetCompilationStatus(r);
             if (status != CompilationStatus.Success) {
                 var msg = Marshal_PtrToString(sc.ResultGetErrorMessage(r));
-                throw new ShaderError((vertex ? "vertex" : "fragment") + ": " + status + "\n" + msg);
+                throw new ShaderError((compute ? "compute" : vertex ? "vertex" : "fragment") + ": " + status + "\n" + msg);
             }
             nuint len = sc.ResultGetLength(r);
             var words = new uint[(int)len / 4];

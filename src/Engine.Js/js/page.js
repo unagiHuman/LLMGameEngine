@@ -438,6 +438,8 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
     location: {href: u.href, protocol: u.protocol, host: u.host, hostname: u.hostname, port: u.port, pathname: u.pathname, search: u.search, hash: u.hash, origin: u.origin, toString: () => u.href},
     HTMLElement: Element, Element, HTMLCanvasElement: Canvas, HTMLInputElement: Input, HTMLSelectElement: Select, HTMLOptionElement: OptionElement,
     HTMLImageElement: ImageElement, ImageData,
+    // three.js's WebGPURenderer asks `source instanceof OffscreenCanvas` without a typeof guard: the name exists, making one stops.
+    OffscreenCanvas: class OffscreenCanvas { constructor() { throw Error('OffscreenCanvas is not in the Engine.Js browser surface (use a <canvas>)'); } },
     Image: function Image(width, height) { const i = document.createElement('img'); if (width !== undefined) i.width = width; if (height !== undefined) i.height = height; return i; },
     Option: function Option(text = '', value, defaultSelected = false, selected = false) {
       const o = document.createElement('option'); if (text !== '') o.textContent = String(text); if (value !== undefined) o.setAttribute('value', value);

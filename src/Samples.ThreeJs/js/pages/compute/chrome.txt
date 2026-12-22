@@ -1,0 +1,8 @@
+sizes: 80,32,true
+two blocks: 51,102,153,255
+sub data: 204,102,153,255
+range: 102,51,153,255
+grown past 64 KiB: 255,153,153,255
+small again: 153,204,153,255
+copy and read back: 0,0,2,3
+clearBufferfv: 51,102,153,204
