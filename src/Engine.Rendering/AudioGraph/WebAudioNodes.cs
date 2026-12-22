@@ -1,4 +1,5 @@
-namespace Engine.Js.Game.Audio;
+#nullable disable
+namespace Engine.Rendering.AudioGraph;
 
 /// <summary>PannerNode with the spec's equal-power panning (also for panningModel "HRTF": the engine has no HRTF data;
 /// listed as a difference), distance models linear / inverse / exponential and the sound cone. Positions and orientations

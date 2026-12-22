@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Engine.Assets")]
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Engine.Js")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Engine.Js.Game")]
 
 namespace Engine.Rendering;
 

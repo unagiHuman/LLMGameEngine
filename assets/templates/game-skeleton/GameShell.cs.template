@@ -39,6 +39,8 @@ public interface ISkeletonThreeAssets
     string? ThreeFrameRejection => null;
     /// <summary>The scene's visible HTML as a layer over the frame. Captures include it, as they do for a js-three game.</summary>
     UiLayer? ThreeHtml(int width, int height) => null;
+    /// <summary>The game is retired: stop the scene's sound.</summary>
+    void CloseThreeAudio() { }
     void SetThreeAssets(Engine.Three.ThreeAssetSnapshot assets);
     void SetThreeDeviceCapabilities(RenderDeviceCapabilities capabilities) { }
 }
@@ -257,6 +259,7 @@ public sealed class GameShell : IDisposable
             if (physics.Session.Tick != candidate.Tick) throw new InvalidOperationException("SKELETON_SAVE_CLOCK");
         }
         nextRules.Physics = physics;
+        CloseSceneAudio();
         Rules = nextRules; Tick = candidate.Tick; previous = candidate.Previous; Pending = candidate.Pending;
 #else
         PrimitiveScene? physics = null;
@@ -306,13 +309,22 @@ public sealed class GameShell : IDisposable
             probeActive = candidate.probeActive;
         }
     }
+    // The scene's sound belongs to the shell that holds the rules: a replaced scene goes silent, an adopted one plays on.
+    private bool sceneAudioMoved;
+    private void CloseSceneAudio()
+    {
+        if (!sceneAudioMoved) (Rules?.RetainedScene as ISkeletonThreeAssets)?.CloseThreeAudio();
+        sceneAudioMoved = false;
+    }
     public void RestoreDevelopmentLogic(GameShell candidate)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         ArgumentNullException.ThrowIfNull(candidate);
         ObjectDisposedException.ThrowIf(candidate.disposed, candidate);
         if (ReferenceEquals(this, candidate)) throw new InvalidOperationException("GAME_DEV_CANDIDATE_OWNER");
+        CloseSceneAudio();
         rulesFactory = candidate.rulesFactory; Rules = candidate.Rules;
+        candidate.sceneAudioMoved = true;
         Tick = candidate.Tick; previous = candidate.previous; Pending = candidate.Pending;
     }
 
@@ -1062,9 +1074,12 @@ public sealed class GameShell : IDisposable
     {
         if (disposed) return; disposed = true;
 #if SKELETON_DEV
+        CloseSceneAudio();
         // A retired checkpoint shell must not keep its collectible rules type or
         // factory alive while the renderer's owner remains in the same process.
         Rules = null!; rulesFactory = null!;
+#else
+        ((object)Rules as ISkeletonThreeAssets)?.CloseThreeAudio();
 #endif
         renderer?.Dispose();
         if (renderer is not null) { var r = renderer.Resources(); if (r.Live != 0 || r.AllocationBytes != 0) throw new InvalidOperationException("SKELETON_GPU_RETAINED"); }
