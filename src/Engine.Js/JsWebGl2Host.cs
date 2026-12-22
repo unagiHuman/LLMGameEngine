@@ -23,21 +23,14 @@ public sealed class JsWebGl2Host : IDisposable
     private readonly int[] ring;
     private readonly byte[][] arenas;
     private readonly int[] arenaUsed;
-    private readonly NodeEmbeddingRuntime runtime;
+    private readonly JsPageRuntime runtime;
     private readonly JsPageScopes scopes;
-    // Node initializes once per process: one platform for every host (a reloaded page gets a new runtime on it).
-    private static NodeEmbeddingPlatform platform;
-    // macOS: .NET suspends threads with SIGUSR1. Node would otherwise reset every signal handler at start and open its
-    // debugger port on that signal.
-    private static NodejsRuntime.NodeEmbeddingPlatformFlags? PlatformFlags => OperatingSystem.IsMacOS()
-        ? NodejsRuntime.NodeEmbeddingPlatformFlags.NoDefaultSignalHandling : null;
-    private static NodejsRuntime.NodeEmbeddingRuntimeFlags? RuntimeFlags => OperatingSystem.IsMacOS()
-        ? NodejsRuntime.NodeEmbeddingRuntimeFlags.DefaultFlags | NodejsRuntime.NodeEmbeddingRuntimeFlags.NoStartDebugSignalHandler : null;
-    private static string platformLibnode;
-    private static readonly object platformLock = new();
     /// <summary>Extra node / V8 command-line options for the process's one libnode platform (diagnostics, e.g. "--trace-opt",
     /// "--trace-deopt"). Read when the first host is created; later changes are ignored.</summary>
     public static string[] NodeArgs { get; set; } = [];
+    /// <summary>The page's script file made by Engine.Js bundle.mjs. When set, pages run on the system's JavaScriptCore (macOS,
+    /// iOS) from this file instead of on libnode from the module files. Null (the default): libnode.</summary>
+    public static string Bundle { get; set; }
     private readonly int owner = Environment.CurrentManagedThreadId;
     // J25: words copied out of a full ring part (overflow) go to pooled buffers. A frame's buffers return to the pool when
     // its ring part is used again (NextPart): the frame that last used a part is recorded by then, as the ring part itself.
@@ -77,14 +70,7 @@ public sealed class JsWebGl2Host : IDisposable
         arenas = new byte[parts][]; arenaUsed = new int[parts];
         partBuffers = new List<int[]>[parts]; partSegments = new List<ReadOnlyMemory<int>>[parts];
         for (int i = 0; i < parts; i++) arenas[i] = new byte[1 << 20];
-        lock (platformLock)
-        {
-            if (platform is null) { platform = new NodeEmbeddingPlatform(new() { LibNodePath = libnodePath, Args = NodeArgs is { Length: > 0 } ? ["node", .. NodeArgs] : null, PlatformFlags = PlatformFlags }); platformLibnode = Path.GetFullPath(libnodePath); }
-            else if (!string.Equals(platformLibnode, Path.GetFullPath(libnodePath), StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("JS_LIBNODE_MISMATCH: libnode is already loaded from " + platformLibnode);
-        }
-        // The embedder main script only has built-in modules; keep a require for js/engine/import.cjs (see Run).
-        runtime = NodeEmbeddingRuntime.Create(platform, new() { RuntimeFlags = RuntimeFlags, MainScript = "globalThis.__engineRequire = require('module').createRequire(process.execPath);" });
+        runtime = Bundle is { } bundle ? new Jsc.JscPageRuntime(bundle) : new NodePageRuntime(libnodePath, NodeArgs);
         scopes = new JsPageScopes(runtime);
     }
 
@@ -110,9 +96,9 @@ public sealed class JsWebGl2Host : IDisposable
     }
     private void Load(string url, Action<JSValue> globals, ref bool settled, ref string failure)
     {
-        if (!File.Exists(ImportHelper)) throw new FileNotFoundException("JS_IMPORT_HELPER_MISSING", ImportHelper);
         using (var scope = scopes.Enter())
         {
+            runtime.Prepare();
             var host = JSValue.CreateObject();
             host["info"] = JSValue.CreateFunction("info", a => JSValue.CreateStringUtf16(backend.Info));
             host["link"] = JSValue.CreateFunction("link", a =>
@@ -193,11 +179,7 @@ public sealed class JsWebGl2Host : IDisposable
             global["__ring"] = JSValue.CreateExternalArrayBuffer<int>(ring.AsMemory());
             global["__partWords"] = partWords;
             globals?.Invoke(global);
-            // Node drains its nextTick and promise queues after libuv callbacks; a 1 ms interval keeps the loader moving
-            // while this thread pumps the loop, and is cleared when the import settles.
-            JSValue.RunScript("globalThis.__engineLoad = undefined; globalThis.__engineKeep = setInterval(() => {}, 1);" +
-                $"__engineRequire({Js(ImportHelper)})({Js(url)}).then(() => {{ globalThis.__engineLoad = 'ok'; }}, " +
-                "e => { globalThis.__engineLoad = 'failed: ' + (e && e.stack || e); }).finally(() => clearInterval(globalThis.__engineKeep));");
+            runtime.Import(url);
         }
         var deadline = Stopwatch.StartNew();
         while (!settled)
@@ -205,7 +187,7 @@ public sealed class JsWebGl2Host : IDisposable
             if (deadline.Elapsed > LoadTimeout) throw new InvalidOperationException("JS_MODULE_LOAD_TIMEOUT: " + url);
             // The module body calls C# host functions (info, link) from loop callbacks: they need this parent scope.
             using var scope = scopes.Enter();
-            runtime.RunEventLoopOnce();
+            runtime.LoopOnce();
             var state = JSValue.Global["__engineLoad"];
             if (state.IsUndefined()) continue;
             settled = true;
@@ -256,10 +238,6 @@ public sealed class JsWebGl2Host : IDisposable
         return body();
     }
 
-    /// <summary>js/engine/import.cjs beside the app (Engine.Js content).</summary>
-    private static string ImportHelper => Path.Combine(AppContext.BaseDirectory, "js", "engine", "import.cjs");
-    private static string Js(string s) => System.Text.Json.JsonSerializer.Serialize(s, JsStringContext.Default.String);
-
     private static JSValue Value(object x) => x switch
     {
         string s => (JSValue)s, int i => (JSValue)i, double d => (JSValue)d, float f => (JSValue)(double)f, bool v => (JSValue)v,
@@ -268,7 +246,7 @@ public sealed class JsWebGl2Host : IDisposable
 
     /// <summary>Let libnode run due timers and promise jobs (once per frame). A timer may call C# host functions (an img element
     /// decoding): they need this parent scope, as while the module loads.</summary>
-    public void RunEventLoop() { Own(); using var scope = scopes.Enter(); RunTicks(); runtime.RunEventLoopNoWait(); }
+    public void RunEventLoop() { Own(); using var scope = scopes.Enter(); RunTicks(); runtime.LoopNoWait(); }
 
     /// <summary>J23: run the promise jobs and nextTick callbacks that are due (a browser's microtask checkpoint): after the
     /// page's input events and after each frame (<see cref="RunEventLoop"/>). Node runs them by itself only after its own

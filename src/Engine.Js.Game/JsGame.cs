@@ -179,6 +179,8 @@ internal sealed class JsGameArgs
                 case "--dev": a.Dev = Path.GetFullPath(Next(ref i, "--dev")); break;
                 case "--input-replay": a.InputReplay = Path.GetFullPath(Next(ref i, "--input-replay")); break;
                 case "--hidden": a.Hidden = true; break;
+                // macOS: the page on JavaScriptCore from a bundle.mjs file, as on iPhone (JsWebGl2Host.Bundle).
+                case "--js-bundle": JsWebGl2Host.Bundle = Path.GetFullPath(Next(ref i, "--js-bundle")); break;
                 case "--present-overlap":
                     {
                         string v = Next(ref i, "--present-overlap");
@@ -257,7 +259,7 @@ internal sealed class JsGameHost : IDisposable
     private readonly JsTickThread tickThread;
     private TickState tickState;
     private long launchMainBytes, launchWorkerBytes; private double launchMainMs;
-    private double lastPresentMs, lastPresentWaitMs, lastBeforeFrameMs;
+    private double lastScriptMs, lastPresentMs, lastPresentWaitMs, lastBeforeFrameMs;
 
     public JsGameHost(JsGameOptions options, JsGameArgs args)
     {
@@ -280,6 +282,7 @@ internal sealed class JsGameHost : IDisposable
         // between frames, and the present thread owns the renderer and the presenter.
         if (MainThreadWindow) { CreateWindow(title, w, h, visible); present.Invoke(CreatePresenter); }
         else present.Invoke(() => { CreateWindow(title, w, h, visible); CreatePresenter(); });
+        if (args.Dev != null && JsWebGl2Host.Bundle != null) throw new JsGameException("JS_GAME_DEV_BUNDLE: --dev reloads the game's module files; it does not work with --js-bundle (a file made from them)");
         if (args.Dev != null) dev = new JsDevWatcher(args.Dev, root, options.Html);
         if (args.InputReplay != null)
         {
@@ -564,7 +567,9 @@ internal sealed class JsGameHost : IDisposable
             before(context, alpha);
             lastBeforeFrameMs = Stopwatch.GetElapsedTime(b0).TotalMilliseconds;
         }
+        long script = Stopwatch.GetTimestamp();
         var f = js.CallFrame("frame", timeMs, frame);
+        lastScriptMs = Stopwatch.GetElapsedTime(script).TotalMilliseconds;
         UpdateUi();
         Submit(f, false);
         js.RunEventLoop();
@@ -637,7 +642,7 @@ internal sealed class JsGameHost : IDisposable
         DxgiPresentationStatistics dxgiStart = null;
         var intervals = new List<double>(4096); var pageMs = new List<double>(4096); var tickTimes = new List<double>(4096);
         var tickWaits = new List<double>(4096); var presentMs = new List<double>(4096); var beforeMs = new List<double>(4096);
-        var presentWaits = new List<double>(4096);
+        var presentWaits = new List<double>(4096); var scriptMs = new List<double>(4096);
         long tickBytes = 0; double tickFrom = -1;
         double last = 0, statsEnd = args.Stats != null ? args.Seconds * 1000 : double.PositiveInfinity;
         int frame = 0;
@@ -704,7 +709,7 @@ internal sealed class JsGameHost : IDisposable
             {
                 double t = clock.Elapsed.TotalMilliseconds;
                 if (frame == 31) { presentState.Begin(); dxgiStart = present.Invoke(() => presenter.DxgiPresentation()); }
-                if (frame > 30) { intervals.Add(t - last); pageMs.Add(page); presentMs.Add(lastPresentMs); presentWaits.Add(lastPresentWaitMs); beforeMs.Add(lastBeforeFrameMs); presentState.Sample(); }
+                if (frame > 30) { intervals.Add(t - last); pageMs.Add(page); scriptMs.Add(lastScriptMs); presentMs.Add(lastPresentMs); presentWaits.Add(lastPresentWaitMs); beforeMs.Add(lastBeforeFrameMs); presentState.Sample(); }
                 last = t;
                 if (t >= statsEnd + 500) break;
             }
@@ -721,6 +726,8 @@ internal sealed class JsGameHost : IDisposable
             var summary = new Dictionary<string, object>
             {
                 ["mode"] = "stats", ["frames"] = intervals.Count, ["frameIntervalMs"] = Percentiles(intervals), ["pageAndSubmitMs"] = Percentiles(pageMs),
+                // The page's animation frame alone (JavaScript with its gl calls), on this script engine.
+                ["scriptMs"] = Percentiles(scriptMs), ["scriptEngine"] = JsWebGl2Host.Bundle == null ? "libnode" : "JavaScriptCore",
                 ["output"] = $"{presenter.OutputExtent.Width}x{presenter.OutputExtent.Height}",
                 ["beforeFrameMs"] = Percentiles(beforeMs), ["presentCallMs"] = Percentiles(presentMs),
                 // J21: presentCallMs is the present thread's record + submit + present of a frame (of the previous frame,

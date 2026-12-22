@@ -291,3 +291,151 @@ eng/ios/build-sdk.sh artifacts/ios/sdk
 - SDK で作ったゲームを Xcode や TestFlight へ出す手順（5-6）、暗号の使用の申告（ユーザーの判断が要る）。
 - ホーム画面でのアイコンの見え方。
 - Mac の出力装置の起動が遅れた原因。1 回だけで、再現していない。
+
+## 段 6：three.js のゲームの方式の比較（2026-12-22、JavaScriptCore に決定）
+
+iPhone の通常のアプリは JIT を使えない。同じ条件を Mac（M3）で作り、JavaScript の時間を測った。エンジンのソースは変更していない。
+
+| 1 コマの JavaScript（`CallFrame`、中央値／95%） | JIT あり | JIT なし |
+| --- | --- | --- |
+| 小さな three.js ゲーム（1280×720） | 0.35〜1.07／0.53〜2.07 ms | 1.23〜2.81／1.43〜3.38 ms |
+| 魚群 `sim-44`、サメの場面（1920×1080） | 1.99／3.05 ms | 5.26／10.69 ms |
+| 魚群の起動時の準備 | 約 5 秒 | 約 101 秒 |
+
+- 行列と並べ替えだけの試験では、JIT なしは V8 で約 35 倍、JavaScriptCore で約 28 倍遅い（10.4 ms と 11.6 ms）。2 つの差は小さい。
+- 魚群の JIT なしは 60 fps の枠に入るが、フレーム間隔の 95% は 30.7 ms で、時々遅れる。ほかのセッションの計算が同時に動いていたので目安。JIT ありは 15 秒、JIT なしは約 200 秒の計測で、条件は同じではない。
+- 魚の動きは C# なので JIT の影響を受けない。
+- JIT なしの V8 では WebAssembly が使えず、Node の TypeScript 変換も動かない。測定では事前に JavaScript へ変換した。
+- iPhone の CPU、GPU、発熱は未測定。
+
+### 方式
+
+| 方式 | 良い所 | 問題 |
+| --- | --- | --- |
+| **JavaScriptCore をアプリ内で使う（推奨）** | iOS 標準で追加の配布物がない。描画、C# の ECS、保存は今のエンジンのまま。Mac でも同じ物が使え、開発しやすい | Node-API の部分と module の読み込みを作る。WebAssembly は使えない見込み |
+| Node を iOS 用に入れる | 今の作りに近い | 公開版は Node 18 系で、エンジンが使う埋め込み API がない。自前のビルドが要り、アプリも大きくなる |
+| WKWebView でブラウザ版を動かす | JIT が使える | エンジンの描画を使わない。C# とのメモリ共有ができず、魚群の作りを変える必要がある。iPhone では未測定 |
+
+### つなげる見込み
+
+- `Microsoft.JavaScript.NodeApi` の `JSRuntime` は差し替えられる（公開、仮想関数 182、抽象関数 0）。使う分だけを JavaScriptCore の C API で書く。
+- Node への依存は `module`、`vm`、`fs`、`url`、`buffer`、`util`、`worker_threads`。Worker は後回しにできる。
+- JavaScriptCore の公開 API に ES module の読み込みはないので、Mac でまとめてからアプリに入れる。
+- iOS 用の shaderc が NuGet にないので、Mac で変換したシェーダーを入れる。仕組みは既存の SPIR-V の disk cache を使える見込み。
+
+記録は `artifacts/ios/stage6-js/`（git の対象外）。
+
+## 段 6-3：Mac で JavaScriptCore につなぐ（2026-12-22）
+
+小さな three.js ゲーム（きつねの森：glTF、画像、影、HUD、音）を、libnode なしで Mac の JavaScriptCore で動かした。iPhone ではまだ動かしていない。既定は従来の libnode のまま。
+
+使い方（Mac）：
+
+```
+node --experimental-import-meta-resolve src/Engine.Js/bundle/bundle.mjs --root <ビルド済みゲームのフォルダ> --html src/index.html --out page.bundle.js
+<ゲーム> --js-bundle page.bundle.js
+```
+
+### 作った物
+
+- `src/Engine.Js/Jsc/`：Node-API の使う分を JavaScriptCore の公開 C API で書いた `JscRuntime`。未実装の関数は名前付きで止まる。
+- `src/Engine.Js/JsPageRuntime.cs`：libnode と JavaScriptCore を差し替える境界。libnode の側は元のコードを移しただけ。
+- `src/Engine.Js/bundle/bundle.mjs`：ES module、TypeScript、JSON を 1 つのスクリプトにまとめる。import map と Node の探し方に従う。解析には Node が内蔵する acorn を使い、追加のダウンロードはない（Node 24 以上。内蔵の場所は公開仕様ではないので、読めない時は `JS_BUNDLE_PARSER` で止まる）。
+- `src/Engine.Js/js/jsc/web.js`：URL、fetch の部品、Blob、タイマー、イベントなど、JavaScriptCore にないブラウザの機能。
+- 統計（`--stats`）に `scriptMs`（1 コマの JavaScript の時間）と `scriptEngine` を追加。
+
+### 確認の結果
+
+| 確認 | 結果 |
+| --- | --- |
+| きつねの森の画像（1280×720、120 コマ目） | 従来と 1 バイトだけ違う（差 1）。計算の丸めの差と推定 |
+| ECS の作例、文字、cube、画像と fetch の部品、環境光 | 従来と完全に一致 |
+| キーとポインタとホイールのイベント 21 件 | 従来と一致 |
+| 音の復号（wav、m4a、aac） | 従来と一致 |
+| `web.js` と Node の比較 | 227 項目すべて一致 |
+| module のまとめ（循環、名前の衝突、動的 import、TypeScript など） | Node と同じ出力 |
+| メモリ回収を頻繁に起こす試験 | 画像は一致、停止なし |
+| 60 秒の実行 | 60 fps、メモリは 250 MB で一定 |
+| 従来の libnode：自己検査、`j9b-check`、`envlight-check` | 合格 |
+
+1 コマの JavaScript（1280×720、中央値／95%）は、libnode 1.34／2.37 ms、JavaScriptCore 2.48／3.24 ms。この Mac のアプリでは JavaScriptCore の JIT が無効（`useJIT=false` を確認）なので、iPhone と同じ JIT なしの値になる。
+
+### 従来と違う所
+
+- 処理されなかった Promise のエラーが表示されない。公開 API に受け口がないため。開発中は従来の方式で確認する。
+- Worker は `JS_WORKER_UNSUPPORTED` で止まる。WebAssembly はない。まとめる時にも警告する。
+- const や import した名前への代入は、実行時でなくまとめる時に `JS_BUNDLE_CONST_WRITE` で止める。
+- 初期化前の let／const／class を別の module から読むと、エラーでなく undefined になる。
+- `--dev` とは併用できない（`JS_GAME_DEV_BUNDLE`）。物理（cannon-es 形式）と offload の拡張は未対応、未確認。
+
+### 未確認
+
+iPhone、NativeAOT、魚群ゲーム、Windows（libnode の側のコードを移したので、ビルドと動作の再確認が要る）。
+
+## 段 6：ts2cs で重い計算を C# に移す試験（2026-12-22）
+
+魚群ゲームの写し（`sim-44`）を JavaScriptCore（JIT なし、Mac M3）で動かし、起動時の重い計算を [ts2cs](../tools/ts2cs/README.md) で C# に変換した。元のゲームは変えていない。変換した TypeScript と C#、つなぎ、ゲームへの差分は `artifacts/ios/stage6-ts2cs/`。
+
+### 起動
+
+| | JavaScript のまま | サンゴ礁の生成を C# に |
+| --- | --- | --- |
+| 準備が終わるまで（JavaScriptCore） | 約 97 秒 | 9.1 秒 |
+| 最初の 1 コマまで | 約 98 秒（推定） | 9.6 秒 |
+
+- 準備 93 秒のうち 84 秒がサンゴ礁の生成（V8 の `--jitless` で計測）。C# では 3.0 秒（岩 1.1、形 0.2、配置 1.8）で、受け渡しは 0.03 秒。
+- 残りの約 6 秒は JavaScript（クジラ、海底、サンゴの物の組み立てなど）。
+- 変換した C# は NativeAOT でも同じ計算が動く（単体の実行ファイルで確認）。ゲーム全体の NativeAOT は未確認。
+
+### 元の計算との比較
+
+- 画像：hunt と crowd の 60 コマ目（1280×720）が元の JavaScript 版と完全に一致。比較では読み込みのコマ数を元とそろえた。そろえないと、魚の動き始めが早まり絵が変わる。
+- 形のデータ（岩 79 個を 3 段階、サンゴ 162 種）：細かさ 9 の岩を除き、個別に比べて全 byte 一致。
+- 配置：64,927 個の数と種類が一致。数値の差は最大 3.6e-12（`sin`／`cos` の最後の桁と推定）。
+
+### 毎コマの負荷（JIT なし、1920×1080）
+
+| 場面 | JavaScript 中央値／95% | コマの間隔 中央値 |
+| --- | --- | --- |
+| hunt（340 匹） | 4.6／6.8 ms | 16.7 ms |
+| crowd（2 万匹） | 22.8／37.5 ms | 33.1 ms |
+
+crowd は 60 fps に届かない。重いのは `play.ts` の毎コマの関数と `pack`、`sonar.ts` の `sample`、`input.ts` の `targetUnderSight` で、魚の配列をなめるループ。次の「毎コマのループを C# に」で移した。
+
+### 変換の手間
+
+- ゲーム全体では停止が 527 件。取り出した計算だけなら 32 件で、増える配列、`WeakMap`、`Record` などの書き換えで通った。
+- `Engine.Three` の `Vector3` は単精度なので、そのままでは配置が元と変わりうる。使う three.js の計算を倍精度の TypeScript に書き出して一緒に変換した。
+
+### 毎コマのループを C# に
+
+魚の数だけ回るループのうち、毎コマか 1 秒に 10 回走る 4 つ（描く魚の仕分け、ソナーの集計と地図、照準の判定、追う魚の検索）を `crowd.ts` 1 本にまとめ、ts2cs で C# にした。魚の配列は毎コマ C# 側へ写し、結果の配列は JavaScript と共有する。
+
+crowd（2 万匹、JavaScriptCore、JIT なし、1920×1080、Mac M3）：
+
+| | スクリプト 中央値／95% | コマの間隔 中央値／95% |
+| --- | --- | --- |
+| 元のループ（約 20 秒） | 23.1／37.6 ms | 33.9／48.5 ms |
+| 書き直した `crowd.ts` を JavaScript のまま（約 20 秒） | 7.0／21.2 ms | 16.6／22.2 ms |
+| 同じ `crowd.ts` を C# に（約 20 秒） | 3.7／4.3 ms | 16.7／17.4 ms |
+| 同じ C# 版（60 秒、3,207 コマ） | 3.6／11.7 ms | 16.7／17.3 ms |
+
+- 短縮の大半は、`Vector3` の method 呼び出しをやめて数だけのループに書き直した分。C# はさらに半分にし、ソナーが走るコマの山（約 20 ms）を消した。C# の中は 1 コマ約 0.4〜0.55 ms（写し 0.05 ms を含む）。
+- 60 秒の計測で 95% が 11.7 ms に上がる理由は調べていない。残りの JavaScript の負荷。
+- hunt（340 匹）は 4.4／5.3 ms。
+- 画像：crowd と hunt の 60 コマ目が元と完全に一致。
+- 数値：`sim-44` のループ、書き直した JavaScript、C# を実データで並べて比べ、差 0（crowd 120 コマで約 6,900 万値、hunt 180 コマで約 1,300 万値。照準は魚を狙う線を毎コマ 4 本足した）。
+- まだ JavaScript のまま：クリック時の魚の選択、餌を狙う時の数え上げ、産卵とサメの泡、追跡カメラなど、特定の場面だけで走るループ。その場面の速さは測っていない。
+- 未確認：iPhone での速さ（Mac より遅い）と GPU の負荷、ゲーム全体の NativeAOT、Windows。
+
+### ts2cs の修正（2026-12-22）
+
+1. 型付き配列の要素どうしの計算と複合代入を倍精度にした（前は単精度か int／uint で計算し、法線の最後の桁が変わった）。
+2. `Js.ToInt32` と `Js.str` に整数の速い道を足した。サンゴ礁の計算は 1 本のスレッドで 10.1 秒から 4.9 秒。
+3. 通るようにした形：`interface` の継承（src の 1 つ）、`splice`、型付き配列の `fill`、省略できる数、`Map.get` の `undefined` 判定、2 引数の `filter`／`some`／`every`、引数なしの `map`。
+4. 実行部品に無い配列・文字列・`Set`・`Map`・`Math` の method は、C# のビルドではなく変換時に止まるようにした。
+5. 追加した検査で見つけて直した別の欠陥：`1e20` や `0.000001` の文字の形、大きすぎる整数リテラル、`Math.log1p`／`expm1` の欠け。
+
+検査：見本 3 件（1 件追加）と停止 12 件（1 件追加）が通過。同じ TypeScript を Node と C# で動かす `tests/behaviour.mjs` を足し、102 行すべて一致。前からある見本 2 件で変わったのは実行部品のファイルだけ。
+
+変換の結果が前と変わる恐れがあるのは、型付き配列の計算（JavaScript と同じ値になる向き）と、新しく変換時に止まる形。Windows のゲームでの再変換は未確認。

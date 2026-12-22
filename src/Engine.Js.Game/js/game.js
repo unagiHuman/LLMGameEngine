@@ -16,13 +16,14 @@ const path = process.getBuiltinModule('node:path');
 // The page's console and errors go to C# (takeLogs) as well as stdout.
 const logs = [];
 let errors = 0;
-const text = a => a.map(v => typeof v === 'string' ? v : (v && v.stack) || String(v)).join(' ');
+const describe = globalThis.__engineDescribe ?? (e => (e && e.stack) || String(e)); // JavaScriptCore's: jsc/web.js
+const text = a => a.map(v => typeof v === 'string' ? v : describe(v)).join(' ');
 for (const level of ['log', 'info', 'warn', 'error', 'debug']) {
   // C# prints these (dev: with the game's source paths), after load and after each frame.
   console[level] = (...a) => { if (level === 'error') errors++; logs.push({level, text: text(a)}); };
 }
 // Like a browser, an exception in one animation frame callback or event listener is reported and the others still run.
-globalThis.__pageError = e => { errors++; logs.push({level: 'error', text: 'Uncaught ' + ((e && e.stack) || String(e))}); };
+globalThis.__pageError = e => { errors++; logs.push({level: 'error', text: 'Uncaught ' + describe(e)}); };
 globalThis.reportError = globalThis.__pageError;
 process.on?.('unhandledRejection', e => globalThis.__pageError(e));
 

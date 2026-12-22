@@ -10,6 +10,9 @@ public static class Js
 {
     public static int ToInt32(double x)
     {
+        int small = (int)x;
+        if (small == x) return small;
+        if (Math.Abs(x) < 9e18) return unchecked((int)(long)x);
         if (double.IsNaN(x) || double.IsInfinity(x)) return 0;
         double t = Math.Truncate(x);
         double m = t % 4294967296.0;
@@ -53,11 +56,18 @@ public static class Js
         if (double.IsPositiveInfinity(x)) return "Infinity";
         if (double.IsNegativeInfinity(x)) return "-Infinity";
         if (x == 0) return "0";
-        double a = Math.Abs(x);
-        if (a >= 1e21 || a < 1e-6) return x.ToString("R", CultureInfo.InvariantCulture).Replace("E+", "e+").Replace("E-", "e-");
-        return x.ToString("R", CultureInfo.InvariantCulture);
+        if (x == (int)x) return ((int)x).ToString(CultureInfo.InvariantCulture);
+        string text = x.ToString("R", CultureInfo.InvariantCulture);
+        int e = text.IndexOf('E');
+        if (e < 0) return text;
+        // .NET writes 1E+20 and 1E-06 where JS writes all digits (1e-6 to 1e21) or 1e+21 and 1e-7.
+        int power = int.Parse(text.AsSpan(e + 1), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
+        if (power is >= 21 or < -6) return text[..e] + (power < 0 ? "e-" : "e+") + Math.Abs(power).ToString(CultureInfo.InvariantCulture);
+        string sign = x < 0 ? "-" : "", digits = text[..e].Replace("-", "").Replace(".", "");
+        return power < 0 ? sign + "0." + new string('0', -power - 1) + digits : sign + digits.PadRight(power + 1, '0');
     }
 
+    public static string str(double? x) => x is { } v ? str(v) : "undefined";
     public static string str(string? s) => s ?? "undefined";
     public static string str(bool b) => b ? "true" : "false";
 
@@ -109,6 +119,8 @@ public static class JsMath
     public static double cbrt(double x) => Math.Cbrt(x);
     public static double exp(double x) => Math.Exp(x);
     public static double log(double x) => Math.Log(x);
+    public static double log1p(double x) { double u = 1 + x; return u == 1 || double.IsInfinity(u) ? x : Math.Log(u) * (x / (u - 1)); }
+    public static double expm1(double x) { double u = Math.Exp(x), v = u - 1; return u == 1 ? x : v == -1 || double.IsInfinity(u) ? v : v * x / Math.Log(u); }
     public static double log2(double x) => Math.Log2(x);
     public static double log10(double x) => Math.Log10(x);
     public static double pow(double x, double y) => Math.Pow(x, y);
@@ -196,6 +208,10 @@ public static class JsArray
     public static void forEach(this double[] a, Action<double, double> f) { for (int i = 0; i < a.Length; i++) f(a[i], i); }
     public static bool some<T>(this List<T> a, Func<T, bool> f) { for (int i = 0; i < a.Count; i++) if (f(a[i])) return true; return false; }
     public static bool every<T>(this List<T> a, Func<T, bool> f) { for (int i = 0; i < a.Count; i++) if (!f(a[i])) return false; return true; }
+    public static bool some<T>(this List<T> a, Func<T, double, bool> f) { for (int i = 0; i < a.Count; i++) if (f(a[i], i)) return true; return false; }
+    public static bool every<T>(this List<T> a, Func<T, double, bool> f) { for (int i = 0; i < a.Count; i++) if (!f(a[i], i)) return false; return true; }
+    public static double findIndex<T>(this List<T> a, Func<T, bool> f) { for (int i = 0; i < a.Count; i++) if (f(a[i])) return i; return -1; }
+    public static T? find<T>(this List<T> a, Func<T, bool> f) where T : class { for (int i = 0; i < a.Count; i++) if (f(a[i])) return a[i]; return null; }
     public static bool some(this double[] a, Func<double, bool> f) { for (int i = 0; i < a.Length; i++) if (f(a[i])) return true; return false; }
     public static double reduce(this double[] a, Func<double, double, double> f, double initial)
     {
@@ -218,6 +234,26 @@ public static class JsArray
         return r;
     }
 
+    public static List<T> filter<T>(this List<T> a, Func<T, double, bool> f)
+    {
+        var r = new List<T>();
+        for (int i = 0; i < a.Count; i++) if (f(a[i], i)) r.Add(a[i]);
+        return r;
+    }
+
+    /// <summary>JS splice: a negative start counts from the end; the removed items are returned.</summary>
+    public static List<T> splice<T>(this List<T> a, double start) => a.splice(start, double.PositiveInfinity);
+    public static List<T> splice<T>(this List<T> a, double start, double count)
+    {
+        int s = (int)Math.Clamp(Math.Truncate(start < 0 ? a.Count + start : start), 0, a.Count), n = (int)Math.Clamp(Math.Truncate(count), 0, a.Count - s);
+        var r = a.GetRange(s, n); a.RemoveRange(s, n); return r;
+    }
+    public static List<T> splice<T>(this List<T> a, double start, double count, T v)
+    {
+        int s = (int)Math.Clamp(Math.Truncate(start < 0 ? a.Count + start : start), 0, a.Count);
+        var r = a.splice(start, count); a.Insert(s, v); return r;
+    }
+
     public static double push<T>(this List<T> a, T v) { a.Add(v); return a.Count; }
     public static double push<T>(this List<T> a, T v, T w) { a.Add(v); a.Add(w); return a.Count; }
     public static double unshift<T>(this List<T> a, T v) { a.Insert(0, v); return a.Count; }
@@ -235,6 +271,20 @@ public static class JsArray
     public static string join<T>(this List<T> a, string sep = ",") => string.Join(sep, a);
     public static List<T> sort<T>(this List<T> a, Func<T, T, double> f) { a.Sort((x, y) => Math.Sign(f(x, y))); return a; }
     public static double[] fill(this double[] a, double v) { Array.Fill(a, v); return a; }
+    public static double[] fill(this double[] a, double v, double start, double end = double.PositiveInfinity) { Part(a, start, end).Fill(v); return a; }
+    public static float[] fill(this float[] a, double v) { Array.Fill(a, (float)v); return a; }
+    public static float[] fill(this float[] a, double v, double start, double end = double.PositiveInfinity) { Part(a, start, end).Fill((float)v); return a; }
+    public static byte[] fill(this byte[] a, double v) { Array.Fill(a, unchecked((byte)Js.ToInt32(v))); return a; }
+    public static byte[] fill(this byte[] a, double v, double start, double end = double.PositiveInfinity) { Part(a, start, end).Fill(unchecked((byte)Js.ToInt32(v))); return a; }
+    public static ushort[] fill(this ushort[] a, double v) { Array.Fill(a, unchecked((ushort)Js.ToInt32(v))); return a; }
+    public static uint[] fill(this uint[] a, double v) { Array.Fill(a, Js.ToUint32(v)); return a; }
+    public static int[] fill(this int[] a, double v) { Array.Fill(a, Js.ToInt32(v)); return a; }
+    private static Span<T> Part<T>(T[] a, double start, double end)
+    {
+        int At(double x) => (int)Math.Clamp(Math.Truncate(x < 0 ? a.Length + x : x), 0, a.Length);
+        int s = At(start);
+        return a.AsSpan(s, Math.Max(0, At(end) - s));
+    }
     public static float[] subarray(this float[] a, double start, double end) => a[(int)start..(int)end];
     public static uint[] subarray(this uint[] a, double start, double end) => a[(int)start..(int)end];
     public static void set(this float[] a, float[] from, double offset = 0) => Array.Copy(from, 0, a, (int)offset, from.Length);
@@ -249,8 +299,14 @@ public static class JsCollections
     public static bool delete<T>(this HashSet<T> s, T v) => s.Remove(v);
     public static void clear<T>(this HashSet<T> s) => s.Clear();
     public static bool has<K, V>(this Dictionary<K, V> m, K k) where K : notnull => m.ContainsKey(k);
-    public static V? get<K, V>(this Dictionary<K, V> m, K k) where K : notnull => m.TryGetValue(k, out var v) ? v : default;
+    public static V? get<K, V>(this Dictionary<K, V> m, K k) where K : notnull where V : class? => m.TryGetValue(k, out var v) ? v : null;
     public static Dictionary<K, V> set<K, V>(this Dictionary<K, V> m, K k, V v) where K : notnull { m[k] = v; return m; }
     public static bool delete<K, V>(this Dictionary<K, V> m, K k) where K : notnull => m.Remove(k);
     public static void clear<K, V>(this Dictionary<K, V> m) where K : notnull => m.Clear();
+}
+
+/// <summary>Map.get of numbers and other values: a missing key is undefined (null), not 0.</summary>
+public static class JsValueMap
+{
+    public static V? get<K, V>(this Dictionary<K, V> m, K k) where K : notnull where V : struct => m.TryGetValue(k, out var v) ? v : null;
 }

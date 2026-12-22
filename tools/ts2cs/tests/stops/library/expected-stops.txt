@@ -1,0 +1,8 @@
+TS2CS_SYNTAX src/index.ts:5:13
+TS2CS_ES_API src/index.ts:9:1
+TS2CS_ES_API src/index.ts:10:14
+TS2CS_ES_API src/index.ts:13:1
+TS2CS_SYNTAX src/index.ts:14:1
+TS2CS_ES_API src/index.ts:15:13
+TS2CS_SYNTAX src/names.ts:1:14
+TS2CS_ES_API src/names.ts:1:26
