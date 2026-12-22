@@ -23,11 +23,12 @@ This page lists only the differences that do not stop the game: the scene runs a
 
 ## Draws in one frame
 
-- A `ShaderMaterial` on a mesh has one set of uniform values per frame. Changing `uniforms[...].value` between two scene `render` calls draws both with the last value. A second material with its own uniforms gives a second value. Fullscreen passes (`FullScreenQuad`, or a screen plane with an `OrthographicCamera` into a target) draw each call with the values it held, as in WebGL.
+- A `ShaderMaterial` on a mesh has one set of uniform values per frame. Changing `uniforms[...].value` between two scene `render` calls draws both with the last value. A second material with its own uniforms gives a second value. Fullscreen passes (`FullScreenQuad`, or a screen plane or screen triangle drawn with an `OrthographicCamera`) draw each call with the values it held, as in WebGL.
 - A draw that uses a per-render material (`mesh.material` changed between renders, or `scene.overrideMaterial`) casts no shadow.
 - Lights are selected by the layers of the main screen camera, also in offscreen renders.
 - `onBeforeRender` and `onAfterRender` also run for meshes that frustum culling later removes.
-- An `OrthographicCamera` scene draw into a target needs a `DepthTexture` on that target, and every scene target needs `depthBuffer: true`. A fullscreen plane has neither limit.
+- A scene drawn into a target with `depthBuffer: false` needs `depthTest: false` on every drawn material (`THREE_TARGET_DEPTHLESS`). A fullscreen pass has no such limit.
+- A transparent mesh in an offscreen render is rejected (`TARGET_RENDER_VIEWS_FORWARD`) when another material of the scene reads the opaque color or depth snapshot.
 - An offscreen render skips materials that sample the target it writes.
 - A scene target read before its first write holds its clear color and far depth. A sampler switched to a target with no color yet reads one default pixel in that frame.
 
