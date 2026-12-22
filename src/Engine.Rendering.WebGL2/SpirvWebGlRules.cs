@@ -6,6 +6,8 @@ namespace Engine.Rendering.WebGL2;
 //     locals"); three.js relies on it, e.g. PhysicalMaterial's iridescenceFresnel/iridescenceF0 are only written when
 //     iridescence > 0 but are read through mix(F, iridescenceFresnel, 0.0), where a garbage NaN gives NaN, a black pixel.
 //     Every Function/Private OpVariable without an initializer gets OpConstantNull of its type.
+//     The outputs of a fragment shader start at zero too (ANGLE's "init output variables"): SSRShader returns without
+//     writing gl_FragColor where nothing is reflected, and its result is blended over the picture.
 //  2. Float arithmetic is not fused or regrouped. The driver otherwise contracts a*b+c into an FMA and refolds constants, so
 //     the same expression gives a different last bit in different places; float hashes (fract(p * 233.34) ...) turn that bit
 //     into a different value, e.g. a value noise whose two cells disagree on their shared corner, a visible seam. Every
@@ -14,7 +16,7 @@ namespace Engine.Rendering.WebGL2;
 //     that may not be optimized, which made a fish game's long shaders about eight times slower.
 static class SpirvWebGlRules {
     const int OpDecorate = 71, OpTypePointer = 32, OpConstantNull = 46, OpVariable = 59, OpFunction = 54;
-    const int StorageFunction = 7, StoragePrivate = 6, DecorationNoContraction = 42;
+    const int StorageFunction = 7, StoragePrivate = 6, StorageOutput = 3, ExecutionModelFragment = 4, OpEntryPoint = 15, DecorationNoContraction = 42;
     // OpFNegate, OpFAdd, OpFSub, OpFMul, OpFDiv, OpFRem, OpFMod, OpVectorTimesScalar, OpMatrixTimesScalar,
     // OpVectorTimesMatrix, OpMatrixTimesVector, OpMatrixTimesMatrix, OpDot: the instructions `precise` marks.
     static readonly HashSet<int> FloatArithmetic = [127, 129, 131, 133, 136, 140, 141, 142, 143, 144, 145, 146, 148];
@@ -30,6 +32,7 @@ static class SpirvWebGlRules {
         var pointee = new Dictionary<uint, (uint type, int storage, int at)>();   // pointer type id -> pointee, its position
         var floatTypes = new HashSet<uint>();               // OpTypeFloat and vectors/matrices of it
         int firstType = -1, firstFunction = w.Length;
+        bool fragment = false;
         // the uninitialized variables (position) and the float arithmetic results
         var uninit = new List<int>();
         var arith = new List<uint>();
@@ -40,6 +43,7 @@ static class SpirvWebGlRules {
             if (firstType < 0 && (op is >= 19 and <= 39 || op is >= 41 and <= 52 || op == OpVariable || op == OpFunction)) firstType = i;
             if (op is >= 19 and <= 39) typeOp[w[i + 1]] = op;
             switch (op) {
+                case OpEntryPoint: fragment |= w[i + 1] == ExecutionModelFragment; break;
                 case 22: floatTypes.Add(w[i + 1]); break;                                  // OpTypeFloat
                 case 23: case 24: if (floatTypes.Contains(w[i + 2])) floatTypes.Add(w[i + 1]); break;   // vector, matrix
                 case 28: case 29: arrayElem[w[i + 1]] = w[i + 2]; break;                   // array, runtime array
@@ -48,7 +52,7 @@ static class SpirvWebGlRules {
                 case OpDecorate: if (n >= 3 && w[i + 2] == DecorationNoContraction) marked.Add(w[i + 1]); break;
                 case OpFunction: if (firstFunction == w.Length) firstFunction = i; break;
                 case OpVariable:
-                    if (n == 4 && (w[i + 3] == StorageFunction || w[i + 3] == StoragePrivate)) uninit.Add(i);
+                    if (n == 4 && (w[i + 3] == StorageFunction || w[i + 3] == StoragePrivate || fragment && w[i + 3] == StorageOutput)) uninit.Add(i);
                     break;
                 default:
                     if (FloatArithmetic.Contains(op) && n >= 4 && floatTypes.Contains(w[i + 1])) arith.Add(w[i + 2]);

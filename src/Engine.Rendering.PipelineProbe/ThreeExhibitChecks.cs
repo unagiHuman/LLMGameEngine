@@ -113,9 +113,9 @@ internal static partial class Program
         setup.AddCamera("soft", soft.Setup(setup));
         soft.Update(setup, 0, (_, _, _) => { });
         var shadow = soft.SceneLighting!.LocalShadows.Values.Single();
-        Check("three-soft-spot", receiver.EntryPoint.Contains(MaterialShaderAuthoring.ThreeSoftSpotMarker, StringComparison.Ordinal)
+        Check("three-soft-spot", MaterialShaderAuthoring.UsesThreeSoftSpot(receiver)
             && shadow.Bias == -.00025f && shadow.NormalBias == .012f &&
-            programs.All(p => !p.EntryPoint.Contains(MaterialShaderAuthoring.ThreeSoftSpotMarker, StringComparison.Ordinal)),
+            programs.All(p => !MaterialShaderAuthoring.UsesThreeSoftSpot(p)),
             "Spot depth bias and world-space normal offset reach the soft receiver independently.");
     }
 

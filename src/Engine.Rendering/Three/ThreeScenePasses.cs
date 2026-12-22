@@ -337,13 +337,15 @@ public static partial class THREE
         {
             var draw = commands[index];
             bool ordered = renderOrders is not null, compensate = draw.Target is null && CompensateScreen;
+            // The canvas clear is not tone mapped, also when EffectComposer only draws the scene.
+            bool screenClear = compensate || draw.Target is null && ComposerDrawsScreen;
             if (presentation is { } slot && sequences[index] is null)
             {
                 if (index >= slot.Cameras.Length) Array.Resize(ref slot.Cameras, commands.Count);
                 ref var owned = ref slot.Cameras[index];
                 var source = draw.RenderCamera!;
                 var pose = usesOffscreenCameras ? PerViewCamera(draw) : source.ThreeCamera;
-                var clearValue = compensate && source.ClearColor is { } linear ? ScreenClear(linear) : source.ClearColor;
+                var clearValue = screenClear && source.ClearColor is { } linear ? ScreenClear(linear) : source.ClearColor;
                 if (owned is null || owned.ThreeRenderOrder != ordered || owned.ClearColor != clearValue ||
                     owned.Orthographic != source.Orthographic || owned.ThreeDepthType != source.ThreeDepthType ||
                     owned.ThreeDisplay != (compensate && usesOffscreenCameras) ||
@@ -359,20 +361,20 @@ public static partial class THREE
             // Ordered multi-draw clears depend on subsequent commands and must be rebuilt.
             if (sequences[index] is null && ReferenceEquals(cached.Draw, draw) &&
                 cached.PerView == usesOffscreenCameras && cached.OffCenter == offCenterCameras &&
-                cached.Ordered == ordered && cached.Compensate == compensate) return cached.Camera;
+                cached.Ordered == ordered && cached.Compensate == screenClear) return cached.Camera;
 
             var camera = draw.RenderCamera!;
-            if (usesOffscreenCameras || ordered || compensate)
+            if (usesOffscreenCameras || ordered || screenClear)
                 camera = camera with
                 {
                     ThreeCamera = usesOffscreenCameras ? PerViewCamera(draw) : camera.ThreeCamera,
                     ThreeRenderOrder = ordered,
                     ThreeDisplay = compensate && usesOffscreenCameras,
-                    ClearColor = compensate && camera.ClearColor is { } color ? ScreenClear(color) : camera.ClearColor
+                    ClearColor = screenClear && camera.ClearColor is { } color ? ScreenClear(color) : camera.ClearColor
                 };
             if (sequences[index] is not { } sequence)
             {
-                cached = new(draw, usesOffscreenCameras, offCenterCameras, ordered, compensate, camera);
+                cached = new(draw, usesOffscreenCameras, offCenterCameras, ordered, screenClear, camera);
                 return camera;
             }
             if (draw.Target is null)
