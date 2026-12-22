@@ -806,7 +806,8 @@ export function installUi({document, win, measure, Element, Input, Select}) {
   function paint(root, vw, vh) {
     const list = [], hits = [];
     const positioned = [];
-    const visit = (b, clip, op, layer) => {
+    // clip: what clips b; outer: what clips the absolute boxes in b (an overflow box clips them only when it is positioned).
+    const visit = (b, clip, outer, op) => {
       if (b.text != null || b.br) return;
       const s = b.s;
       const o = op * (s.opacity == null ? 1 : Math.max(0, Math.min(1, +s.opacity)));
@@ -823,25 +824,27 @@ export function installUi({document, win, measure, Element, Input, Select}) {
       }
       if (visible && b.replaced) control(list, b, clip, o);
       let inner = clip;
-      if ((s['overflow-x'] && s['overflow-x'] !== 'visible') || (s['overflow-y'] && s['overflow-y'] !== 'visible')) {
+      // The overflow of <html> and <body> is the window's: it clips nothing here.
+      if (b.el !== document.documentElement && b.el !== document.body && ((s['overflow-x'] && s['overflow-x'] !== 'visible') || (s['overflow-y'] && s['overflow-y'] !== 'visible'))) {
         const c = [b.x + b.bd[3], b.y + b.bd[0], b.w - b.bd[1] - b.bd[3], b.h - b.bd[0] - b.bd[2]];
         inner = clip ? intersect(clip, c) : c;
       }
+      const forAbsolute = b.pos === 'static' ? outer : inner;
       for (const r of b.textRuns || []) if (r.s.visibility !== 'hidden') text(list, r, inner, o);
       for (const c of [...b.children, ...(b.anons || [])]) {
         if (c.text != null || c.br) continue;
-        if (c.pos !== 'static' && c.pos != null) { positioned.push({b: c, clip: c.pos === 'fixed' ? null : inner, op: o, z: parseInt(c.s['z-index']) || 0, order: positioned.length}); continue; }
-        visit(c, inner, o);
+        if (c.pos !== 'static' && c.pos != null) { positioned.push({b: c, clip: c.pos === 'fixed' ? null : c.pos === 'absolute' ? forAbsolute : inner, op: o, z: parseInt(c.s['z-index']) || 0, order: positioned.length}); continue; }
+        visit(c, inner, forAbsolute, o);
       }
     };
     let cut = -1, cutHits = 0;
-    visit(root, null, 1);
+    visit(root, null, null, 1);
     // Positioned boxes after the flow content, by z-index (one stacking context: the page).
     for (let k = 0; k < positioned.length; k++) {
       const sorted = positioned.slice(k).sort((a, b) => a.z - b.z || a.order - b.order);
       positioned.length = k; positioned.push(...sorted);
       const p = positioned[k];
-      visit(p.b, p.clip, p.op);
+      visit(p.b, p.clip, p.clip, p.op);
     }
     if (cut >= 0) return {list: list.slice(cut), hits: hits.slice(cutHits)};
     // No WebGL2 canvas in the document: the engine still draws it under the UI; the page's own backgrounds would hide it.
@@ -938,11 +941,6 @@ export function installUi({document, win, measure, Element, Input, Select}) {
       }
       layoutAbsolute(b, cb);
     }
-    // Relative offsets move a box and its content.
-    for (const b of placed.values()) if (b.pos === 'relative' && b !== root) {
-      const fs = b.s['font-size'], dx = len(b.s.left, 0, fs) ?? -(len(b.s.right, 0, fs) ?? 0), dy = len(b.s.top, 0, fs) ?? -(len(b.s.bottom, 0, fs) ?? 0);
-      if (dx || dy) shift(b, dx, dy);
-    }
     // Text runs belong to the box that owns their line (merged per line and style).
     const byOwner = new Map();
     for (const r of runs) { const o = r.owner; (byOwner.get(o) || byOwner.set(o, []).get(o)).push(r); }
@@ -957,13 +955,18 @@ export function installUi({document, win, measure, Element, Input, Select}) {
       for (const m of merged) m.text = m.text.replace(/ +$/, '');
       o.textRuns = merged.filter(m => m.text);
     }
+    // Relative offsets move a box and its content (with the text runs above).
+    for (const b of placed.values()) if (b.pos === 'relative' && b !== root) {
+      const fs = b.s['font-size'], dx = len(b.s.left, 0, fs) ?? -(len(b.s.right, 0, fs) ?? 0), dy = len(b.s.top, 0, fs) ?? -(len(b.s.bottom, 0, fs) ?? 0);
+      if (dx || dy) shift(b, dx, dy);
+    }
     boxes = placed;
     return paint(root, vw, vh);
   }
   function shift(b, dx, dy) {
-    b.x += dx; b.y += dy;
+    if (b.x != null) { b.x += dx; b.y += dy; } // an inline box has fragments only
     for (const r of b.textRuns || []) { r.x += dx; r.y += dy; }
-    for (const c of b.children || []) if (c.x != null && c.pos !== 'absolute' && c.pos !== 'fixed') shift(c, dx, dy);
+    for (const c of [...b.children || [], ...b.anons || []]) if ((c.x != null || c.display === 'inline') && c.pos !== 'absolute' && c.pos !== 'fixed') shift(c, dx, dy);
     if (b.frags) for (const r of b.frags.values()) { r.x0 += dx; r.x1 += dx; r.y0 += dy; r.y1 += dy; }
   }
 

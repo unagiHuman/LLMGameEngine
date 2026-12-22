@@ -1,0 +1,1108 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+using Engine.Rendering;
+
+namespace Engine.Three;
+
+// The visible HTML's CSS and layout: the C# form of the js-three backend's src/Engine.Js.Game/js/ui.js, without form controls.
+// Both give the same display list for the same page (tools/ts2cs/tests/html.mjs); change them together.
+public static partial class THREE
+{
+    internal readonly record struct HtmlDeclaration(string Name, string Value, bool Important);
+    internal sealed record HtmlRule(Func<HtmlElement, bool> Match, (int Id, int Class, int Tag) Weight, List<HtmlDeclaration> Declarations, int Origin, string? Media);
+
+    internal static partial class HtmlCss
+    {
+        internal static readonly string[] Sides = ["top", "right", "bottom", "left"];
+        internal static readonly HashSet<string> Shorthands = new(StringComparer.Ordinal)
+        {
+            "margin", "padding", "inset", "border", "border-top", "border-right", "border-bottom", "border-left", "border-width", "border-color",
+            "border-style", "background", "font", "flex", "flex-flow", "gap", "grid-gap", "overflow", "place-content", "place-items"
+        };
+
+        internal static List<HtmlDeclaration> Declarations(string body)
+        {
+            var result = new List<HtmlDeclaration>();
+            foreach (string part in Split(body, ';'))
+            {
+                int colon = part.IndexOf(':');
+                if (colon < 0) continue;
+                string name = part[..colon].Trim().ToLowerInvariant(), value = part[(colon + 1)..].Trim();
+                var important = Regex.Match(value, @"!\s*important\s*$", RegexOptions.IgnoreCase);
+                if (important.Success) value = value[..important.Index].Trim();
+                if (name.Length != 0 && value.Length != 0) result.Add(new(name, value, important.Success));
+            }
+            return result;
+        }
+
+        // Splits outside quotes, parentheses and brackets.
+        internal static List<string> Split(string s, char separator)
+        {
+            var result = new List<string>();
+            int depth = 0, start = 0; char quote = '\0';
+            for (int k = 0; k <= s.Length; k++)
+            {
+                char c = k < s.Length ? s[k] : separator;
+                if (k < s.Length && quote != 0) { if (c == quote) quote = '\0'; continue; }
+                if (k < s.Length && c is '"' or '\'') quote = c;
+                else if (c is '(' or '[') depth++;
+                else if (c is ')' or ']') depth--;
+                else if ((separator == ' ' ? char.IsWhiteSpace(c) : c == separator) && depth <= 0 || k == s.Length)
+                {
+                    string part = s[start..k].Trim();
+                    if (part.Length != 0) result.Add(part);
+                    start = k + 1;
+                }
+            }
+            return result;
+        }
+
+        internal static double? Number(string? s) => double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out double v) ? v : null;
+    }
+
+    public sealed partial class HtmlPage
+    {
+        // ---------- style sheets ----------
+        private int parsedSheets = -1;
+        private readonly List<HtmlRule> rules = [];
+
+        private void ParseSheets()
+        {
+            if (parsedSheets == Sheets.Count) return;
+            parsedSheets = Sheets.Count;
+            rules.Clear();
+            Sheet(HtmlCss.UserAgent, 0);
+            foreach (string s in Sheets) Sheet(s, 1);
+        }
+
+        private void Sheet(string text, int origin)
+        {
+            text = Regex.Replace(text, @"/\*[\s\S]*?\*/", "");
+            int i = 0;
+            Block(null);
+            void Block(string? media)
+            {
+                while (true)
+                {
+                    while (i < text.Length && char.IsWhiteSpace(text[i])) i++;
+                    if (i >= text.Length) return;
+                    if (text[i] == '}') { i++; return; }
+                    if (text[i] == '@')
+                    {
+                        int stop = text.AsSpan(i).IndexOfAny('{', ';');
+                        string head = stop < 0 ? text[i..] : text[i..(i + stop)];
+                        i = stop < 0 ? text.Length : i + stop + 1;
+                        string rule = Regex.Match(head, @"^@[\w-]+").Value;
+                        if (stop >= 0 && text[i - 1] == ';') { if (rule != "@charset") Note(rule + " (not applied)"); continue; }
+                        if (rule == "@media") { string query = head[6..].Trim(); Block(media is null ? query : media + " and " + query); continue; }
+                        Note(rule + " (not applied)");
+                        for (int depth = 1; i < text.Length && depth > 0; i++) depth += text[i] == '{' ? 1 : text[i] == '}' ? -1 : 0;
+                        continue;
+                    }
+                    int open = text.IndexOf('{', i);
+                    if (open < 0) return;
+                    int close = text.IndexOf('}', open);
+                    if (close < 0) close = text.Length;
+                    var declarations = HtmlCss.Declarations(text[(open + 1)..close]);
+                    foreach (string selector in HtmlCss.Split(text[i..open], ','))
+                        if (Selector(selector) is { } s) rules.Add(new(s.Match, s.Weight, declarations, origin, media));
+                    i = Math.Min(text.Length, close + 1);
+                }
+            }
+        }
+
+        /// <summary>Compound selectors joined by descendant (space) and child (&gt;) combinators; null (and a note) outside the subset.</summary>
+        internal (Func<HtmlElement, bool> Match, (int, int, int) Weight)? Selector(string text)
+        {
+            var chain = new List<(Func<HtmlElement, bool> Test, bool Child)>();
+            (int Id, int Class, int Tag) weight = default;
+            bool child = false;
+            foreach (string token in Regex.Replace(text, @"\s*>\s*", " > ").Trim().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (token == ">") { child = true; continue; }
+                if (Compound(token, text) is not { } c) return null;
+                weight = (weight.Id + c.Weight.Item1, weight.Class + c.Weight.Item2, weight.Tag + c.Weight.Item3);
+                chain.Add((c.Test, child));
+                child = false;
+            }
+            if (chain.Count == 0) return null;
+            return (e =>
+            {
+                int k = chain.Count - 1;
+                if (!chain[k].Test(e)) return false;
+                HtmlElement? node = e;
+                for (; k > 0; k--)
+                {
+                    bool direct = chain[k].Child;
+                    var test = chain[k - 1].Test;
+                    node = node!.Parent;
+                    if (!direct) while (node is not null && !test(node)) node = node.Parent;
+                    if (node is null || direct && !test(node)) return false;
+                }
+                return true;
+            }, weight);
+        }
+
+        private (Func<HtmlElement, bool> Test, (int, int, int) Weight)? Compound(string token, string whole)
+        {
+            var parts = Regex.Matches(token, @"::?[\w-]+(\([^)]*\))?|^[a-zA-Z][\w-]*|\*|#[\w-]+|\.[\w-]+|\[[^\]]+\]").Select(m => m.Value).ToArray();
+            (Func<HtmlElement, bool>, (int, int, int))? No(string why) { Note($"\"{whole}\"{why}; the rule is not applied"); return null; }
+            if (string.Concat(parts) != token) return No("");
+            int ids = 0, classes = 0, tags = 0;
+            var tests = new List<Func<HtmlElement, bool>>();
+            foreach (string p in parts)
+            {
+                string name = p[1..];
+                if (p == "*") continue;
+                if (p.StartsWith("::", StringComparison.Ordinal)) return No($" (pseudo-element {p})");
+                if (p[0] == '#') { ids++; tests.Add(e => e.id == name); }
+                else if (p[0] == '.') { classes++; tests.Add(e => e.classList.contains(name)); }
+                else if (p[0] == '[')
+                {
+                    classes++;
+                    var m = Regex.Match(p, @"^\[\s*([\w-]+)\s*(?:([~|^$*]?=)\s*(""[^""]*""|'[^']*'|[^\]]*?))?\s*\]$");
+                    if (!m.Success) return No("");
+                    string key = m.Groups[1].Value, op = m.Groups[2].Value, v = m.Groups[3].Value.Trim('"', '\'');
+                    tests.Add(e => e.getAttribute(key) is { } a && op switch
+                    {
+                        "" => true, "=" => a == v, "~=" => a.Split((char[]?)null).Contains(v), "^=" => a.StartsWith(v, StringComparison.Ordinal),
+                        "$=" => a.EndsWith(v, StringComparison.Ordinal), "*=" => a.Contains(v, StringComparison.Ordinal),
+                        _ => a == v || a.StartsWith(v + "-", StringComparison.Ordinal)
+                    });
+                }
+                else if (p[0] == ':')
+                {
+                    classes++;
+                    int open = p.IndexOf('(');
+                    string pseudo = (open < 0 ? name : p[1..open]).ToLowerInvariant(), argument = open < 0 ? "" : p[(open + 1)..^1].Trim();
+                    if (Pseudo(pseudo, argument, whole) is not { } test) return No($" ({p})");
+                    tests.Add(test);
+                }
+                else { tags++; string tag = p.ToLowerInvariant(); tests.Add(e => e.localName == tag); }
+            }
+            return (e => tests.TrueForAll(t => t(e)), (ids, classes, tags));
+        }
+
+        private Func<HtmlElement, bool>? Pseudo(string name, string argument, string whole)
+        {
+            switch (name)
+            {
+                case "hover": return e => hover.Contains(e);
+                case "active": return e => active.Contains(e);
+                case "disabled": return e => e.disabled;
+                case "enabled": return e => !e.disabled;
+                case "root": return e => e.Parent is null;
+                case "empty": return e => e.Nodes.Count == 0;
+                case "not": return Compound(argument, whole) is { } c ? e => !c.Test(e) : null;
+                case "only-child": return e => e.Parent?.Elements.Count() == 1;
+            }
+            bool last = name is "last-child" or "nth-last-child";
+            (int A, int B)? every = name switch { "first-child" or "last-child" => (0, 1), "nth-child" or "nth-last-child" => Every(argument), _ => null };
+            if (every is not var (a, b)) return null;
+            return e =>
+            {
+                if (e.Parent is not { } parent) return false;
+                var all = parent.Elements.ToList();
+                int i = last ? all.Count - all.IndexOf(e) : all.IndexOf(e) + 1;
+                return a == 0 ? i == b : (i - b) / (double)a >= 0 && (i - b) % a == 0;
+            };
+            static (int, int)? Every(string s)
+            {
+                s = Regex.Replace(s, @"\s+", "").ToLowerInvariant();
+                if (s == "odd") return (2, 1);
+                if (s == "even") return (2, 0);
+                var m = Regex.Match(s, @"^(?:([+-]?\d*)n)?([+-]?\d+)?$");
+                if (!m.Success || s.Length == 0) return null;
+                string a = m.Groups[1].Value;
+                int step = !s.Contains('n') ? 0 : a is "" or "+" ? 1 : a == "-" ? -1 : int.Parse(a, CultureInfo.InvariantCulture);
+                return (step, m.Groups[2].Success ? int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture) : 0);
+            }
+        }
+
+        private bool Media(string query) => query.Split(',').Any(q => Regex.Split(q, @"\band\b", RegexOptions.IgnoreCase).All(part =>
+        {
+            string s = part.Trim().ToLowerInvariant();
+            if (s is "" or "screen" or "all" or "only screen") return true;
+            if (s == "print") return false;
+            var m = Regex.Match(s, @"^\(\s*(min|max)-(width|height)\s*:\s*([\d.]+)(px|em|rem)?\s*\)$");
+            if (m.Success)
+            {
+                double v = HtmlCss.Number(m.Groups[3].Value) ?? 0, x = m.Groups[2].Value == "width" ? viewWidth : viewHeight;
+                if (m.Groups[4].Value is "em" or "rem") v *= 16;
+                return m.Groups[1].Value == "min" ? x >= v : x <= v;
+            }
+            m = Regex.Match(s, @"^\(\s*orientation\s*:\s*(landscape|portrait)\s*\)$");
+            if (m.Success) return viewWidth >= viewHeight == (m.Groups[1].Value == "landscape");
+            m = Regex.Match(s, @"^\(\s*prefers-color-scheme\s*:\s*(light|dark)\s*\)$");
+            if (m.Success) return m.Groups[1].Value == "light";
+            Note($"@media {s} (treated as not matching)");
+            return false;
+        }));
+
+        // ---------- computed style ----------
+        private sealed class Computed(HtmlElement? element, Dictionary<string, string> values, Dictionary<string, string> variables)
+        {
+            internal readonly HtmlElement? Element = element;
+            internal readonly Dictionary<string, string> Values = values, Variables = variables;
+            internal double FontSize = 16;
+            internal int FontWeight = 400;
+            internal double[] Color = [0, 0, 0, 1];
+            internal string? this[string name] => Values.TryGetValue(name, out var v) ? v : null;
+            internal string Display => this["display"] ?? "inline";
+
+            // The box around loose text in a flex container: the container's inherited values only.
+            internal Computed Anonymous()
+            {
+                var own = Values.Where(p => HtmlCss.Inherited.Contains(p.Key)).ToDictionary(StringComparer.Ordinal);
+                own["display"] = "block";
+                return new(Element, own, Variables) { FontSize = FontSize, FontWeight = FontWeight, Color = Color };
+            }
+        }
+
+        private Computed Compute(HtmlElement e, Computed parent, List<HtmlRule> applied)
+        {
+            var found = new List<(HtmlDeclaration D, int Origin, (int, int, int) Weight)>();
+            foreach (var r in applied) if (r.Match(e)) foreach (var d in r.Declarations) found.Add((d, r.Origin, r.Weight));
+            if (e.getAttribute("style") is { } attribute) foreach (var d in HtmlCss.Declarations(attribute)) found.Add((d, 2, default));
+            foreach (var (name, value) in e.style.Values) if (value.Length != 0) found.Add((new(name, value, false), 2, default));
+            // A stable order: later declarations of the same weight win.
+            var order = found.OrderBy(x => x.D.Important).ThenBy(x => x.D.Important ? -x.Origin : x.Origin).ThenBy(x => x.Weight).Select(x => x.D).ToList();
+            var variables = parent.Variables;
+            if (order.Exists(d => d.Name.StartsWith("--", StringComparison.Ordinal)))
+            {
+                variables = new(variables, StringComparer.Ordinal);
+                foreach (var d in order) if (d.Name.StartsWith("--", StringComparison.Ordinal)) variables[d.Name] = d.Value;
+            }
+            var declared = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var d in order)
+            {
+                if (d.Name.StartsWith("--", StringComparison.Ordinal)) continue;
+                string? value = d.Value.Contains("var(", StringComparison.Ordinal) ? Substitute(d.Value, variables) : d.Value;
+                if (value is null) { Note($"{d.Name}: {d.Value} (an undefined var())"); continue; }
+                if (HtmlCss.Shorthands.Contains(d.Name)) Expand(d.Name, value, declared); else declared[d.Name] = value;
+            }
+            var own = parent.Values.Where(p => HtmlCss.Inherited.Contains(p.Key)).ToDictionary(StringComparer.Ordinal);
+            var s = new Computed(e, own, variables) { FontSize = parent.FontSize, FontWeight = parent.FontWeight, Color = parent.Color };
+            foreach (var (name, raw) in declared)
+            {
+                string value = raw.Trim();
+                bool inherited = HtmlCss.Inherited.Contains(name);
+                if (value is "initial" or "unset" or "revert")
+                {
+                    if (value == "initial" || !inherited) own.Remove(name);
+                    if (value == "initial" && name == "color") s.Color = [0, 0, 0, 1];
+                    continue;
+                }
+                if (!HtmlCss.Supported.Contains(name))
+                {
+                    if (!HtmlCss.Quiet.Contains(name) && !name.StartsWith("-webkit-scrollbar", StringComparison.Ordinal))
+                        Note(name + (name is "transition" or "animation" ? " (values change at once)" : " (not applied)"));
+                    continue;
+                }
+                if (value == "inherit") { if (parent[name] is { } p) own[name] = p; else own.Remove(name); }
+                else own[name] = value;
+            }
+            if (declared.TryGetValue("font-size", out var size) && size != "inherit") s.FontSize = FontSize(size, parent.FontSize);
+            if (declared.TryGetValue("color", out var color) && color != "inherit" && color is not ("initial" or "unset" or "revert"))
+                s.Color = Color(color, parent.Color) ?? parent.Color;
+            if (declared.TryGetValue("font-weight", out var weight)) s.FontWeight = weight switch
+            {
+                "normal" or "initial" => 400, "bold" => 700, "bolder" => Math.Min(900, parent.FontWeight + 300), "lighter" => Math.Max(100, parent.FontWeight - 300),
+                _ => HtmlCss.Number(weight) is >= 100 and <= 900 and var n ? (int)n : parent.FontWeight
+            };
+            if (e.hidden) own["display"] = "none";
+            if (s["letter-spacing"] is { } spacing && spacing != "normal" && !Regex.IsMatch(spacing, @"^0*\.?0*[a-z]*$")) Note("letter-spacing (text is drawn without the extra spacing)");
+            if (s["font-style"] is { } slant && slant != "normal") Note($"font-style: {slant} (drawn upright)");
+            return s;
+        }
+
+        private static string? Substitute(string value, Dictionary<string, string> variables)
+        {
+            for (int guard = 0; value.Contains("var(", StringComparison.Ordinal) && guard < 16; guard++)
+            {
+                var m = Regex.Match(value, @"var\(\s*(--[\w-]+)\s*(?:,\s*([^()]*(?:\([^()]*\))?[^()]*))?\)");
+                if (!m.Success) return null;
+                if (!variables.TryGetValue(m.Groups[1].Value, out var v)) v = m.Groups[2].Success ? m.Groups[2].Value : null;
+                if (v is null) return null;
+                value = value[..m.Index] + v.Trim() + value[(m.Index + m.Length)..];
+            }
+            return value;
+        }
+
+        private void Expand(string name, string value, Dictionary<string, string> set)
+        {
+            var parts = HtmlCss.Split(value, ' ');
+            if (parts.Count == 0) return;
+            void Four(string prefix, string suffix = "")
+            {
+                string a = parts[0], b = parts.Count > 1 ? parts[1] : a, c = parts.Count > 2 ? parts[2] : a, d = parts.Count > 3 ? parts[3] : b;
+                (set[prefix + "top" + suffix], set[prefix + "right" + suffix], set[prefix + "bottom" + suffix], set[prefix + "left" + suffix]) = (a, b, c, d);
+            }
+            switch (name)
+            {
+                case "margin" or "padding": Four(name + "-"); return;
+                case "inset": Four(""); return;
+                case "border-width" or "border-color" or "border-style": Four("border-", name[6..]); return;
+                case "border" or "border-top" or "border-right" or "border-bottom" or "border-left":
+                {
+                    string w = "medium", s = "none", c = "currentcolor";
+                    foreach (string p in parts)
+                        if (Regex.IsMatch(p, "^(none|hidden|solid|dashed|dotted|double|groove|ridge|inset|outset)$", RegexOptions.IgnoreCase)) s = p.ToLowerInvariant();
+                        else if (Regex.IsMatch(p, @"^([\d.]+(px|em|rem)?|thin|medium|thick)$", RegexOptions.IgnoreCase)) w = p;
+                        else c = p;
+                    foreach (string side in name == "border" ? HtmlCss.Sides : [name[7..]])
+                        (set[$"border-{side}-width"], set[$"border-{side}-style"], set[$"border-{side}-color"]) = (w, s, c);
+                    return;
+                }
+                case "background":
+                {
+                    if (value == "none") { (set["background-color"], set["background-image"]) = ("transparent", "none"); return; }
+                    var g = Regex.Match(value, @"(linear-gradient\(.*\)|url\(.*?\)|(?:radial|conic|repeating-[\w-]+)-gradient\(.*\))", RegexOptions.IgnoreCase);
+                    set["background-image"] = g.Success ? g.Value : "none";
+                    set["background-color"] = HtmlCss.Split(g.Success ? value.Remove(g.Index, g.Length) : value, ' ').LastOrDefault(p =>
+                        !Regex.IsMatch(p, @"^(no-repeat|repeat|repeat-x|repeat-y|center|top|left|right|bottom|fixed|scroll|cover|contain|/|border-box|padding-box|content-box)$", RegexOptions.IgnoreCase)) ?? "transparent";
+                    return;
+                }
+                case "font":
+                {
+                    var m = Regex.Match(value.Trim(), @"^(.*?)([\d.]+(?:px|em|rem|%|pt)|xx-small|x-small|small|medium|large|x-large|xx-large|smaller|larger)(?:\s*/\s*([^\s]+))?\s+(.+)$", RegexOptions.IgnoreCase);
+                    if (!m.Success) { Note("font: " + value); return; }
+                    (set["font-style"], set["font-weight"]) = ("normal", "normal");
+                    foreach (string p in HtmlCss.Split(m.Groups[1].Value, ' '))
+                    {
+                        if (Regex.IsMatch(p, @"^(bold|bolder|lighter|normal|\d00)$", RegexOptions.IgnoreCase)) set["font-weight"] = p;
+                        if (Regex.IsMatch(p, "^(italic|oblique)$", RegexOptions.IgnoreCase)) set["font-style"] = p;
+                    }
+                    (set["font-size"], set["line-height"]) = (m.Groups[2].Value, m.Groups[3].Success ? m.Groups[3].Value : "normal");
+                    return;
+                }
+                case "flex":
+                {
+                    var numbers = parts.Where(p => Regex.IsMatch(p, @"^[\d.]+$")).ToList();
+                    string? basis = parts.Find(p => !Regex.IsMatch(p, @"^[\d.]+$"));
+                    (set["flex-grow"], set["flex-shrink"], set["flex-basis"]) = value switch
+                    {
+                        "none" => ("0", "0", "auto"),
+                        "auto" => ("1", "1", "auto"),
+                        _ => (numbers.Count > 0 ? numbers[0] : "1", numbers.Count > 1 ? numbers[1] : "1", basis ?? "0%")
+                    };
+                    return;
+                }
+                case "flex-flow": foreach (string p in parts) set[p.Contains("wrap", StringComparison.Ordinal) ? "flex-wrap" : "flex-direction"] = p; return;
+                case "gap" or "grid-gap": (set["row-gap"], set["column-gap"]) = (parts[0], parts.Count > 1 ? parts[1] : parts[0]); return;
+                case "overflow": (set["overflow-x"], set["overflow-y"]) = (parts[0], parts.Count > 1 ? parts[1] : parts[0]); return;
+                default: Note(name + " (grid alignment, not applied)"); return;
+            }
+        }
+
+        private double FontSize(string v, double parent) => v switch
+        {
+            "xx-small" => 9, "x-small" => 10, "small" => 13, "medium" => 16, "large" => 18, "x-large" => 24, "xx-large" => 32,
+            "smaller" => parent / 1.2, "larger" => parent * 1.2, _ => Length(v, parent, parent) ?? parent
+        };
+
+        // A length in CSS pixels, null for auto / unknown. basis: what % refers to.
+        private double? Length(string? v, double? basis, double fontSize)
+        {
+            if (v is null or "auto" or "none" or "") return null;
+            v = v.Trim();
+            var m = Regex.Match(v, @"^(-?[\d.]+)(px|%|em|rem|vw|vh|vmin|vmax|pt|ch|ex)?$");
+            if (m.Success && HtmlCss.Number(m.Groups[1].Value) is { } n) return Unit(n, m.Groups[2].Value, basis, fontSize);
+            if (v is "thin") return 1;
+            if (v is "medium") return 3;
+            if (v is "thick") return 5;
+            if (v.StartsWith("calc(", StringComparison.Ordinal) && Calc(v[4..], basis, fontSize) is var (known, result) && known) return result;
+            Note("the length " + v + " (not applied)");
+            return null;
+        }
+        private double? Unit(double n, string unit, double? basis, double fontSize) => unit switch
+        {
+            "%" => n * basis / 100, "em" => n * fontSize, "rem" => n * 16, "pt" => n * 4 / 3, "ch" or "ex" => n * fontSize / 2,
+            "vw" => n * viewWidth / 100, "vh" => n * viewHeight / 100,
+            "vmin" => n * Math.Min(viewWidth, viewHeight) / 100, "vmax" => n * Math.Max(viewWidth, viewHeight) / 100, _ => n
+        };
+        // + - * / and parentheses over lengths. Known is false for other text; the value is null for a % of an unknown size.
+        private (bool Known, double? Value) Calc(string text, double? basis, double fontSize)
+        {
+            int i = 0; bool known = true;
+            double? value = Sum();
+            Space();
+            return (known && i == text.Length, value is { } v && double.IsFinite(v) ? v : null);
+            void Space() { while (i < text.Length && char.IsWhiteSpace(text[i])) i++; }
+            bool Take(char c) { Space(); if (i < text.Length && text[i] == c) { i++; return true; } return false; }
+            double? Sum() { var a = Product(); while (true) if (Take('+')) a += Product(); else if (Take('-')) a -= Product(); else return a; }
+            double? Product() { var a = Atom(); while (true) if (Take('*')) a *= Atom(); else if (Take('/')) a /= Atom(); else return a; }
+            double? Atom()
+            {
+                if (Take('-')) return -Atom();
+                if (Take('(')) { var a = Sum(); known &= Take(')'); return a; }
+                Space();
+                var m = Regex.Match(text[i..], @"^([\d.]+)(px|%|em|rem|vw|vh|vmin|vmax|pt)?");
+                if (!m.Success || HtmlCss.Number(m.Groups[1].Value) is not { } n) { known = false; i = text.Length; return null; }
+                i += m.Length;
+                return Unit(n, m.Groups[2].Value, basis, fontSize);
+            }
+        }
+
+        private double[]? Color(string v, double[] current)
+        {
+            v = v.Trim().ToLowerInvariant();
+            if (v == "currentcolor") return current;
+            if (HtmlCss.Named.TryGetValue(v, out var named)) return named;
+            var m = Regex.Match(v, "^#([0-9a-f]{3,8})$");
+            if (m.Success)
+            {
+                string h = m.Groups[1].Value;
+                if (h.Length is 3 or 4) h = string.Concat(h.Select(c => new string(c, 2)));
+                if (h.Length is not (6 or 8)) return null;
+                double Byte(int at) => Convert.ToInt32(h.Substring(at, 2), 16);
+                return [Byte(0), Byte(2), Byte(4), h.Length == 8 ? Byte(6) / 255 : 1];
+            }
+            m = Regex.Match(v, @"^(rgba?|hsla?)\((.*)\)$");
+            if (m.Success)
+            {
+                var p = Regex.Split(m.Groups[2].Value, @"[\s,/]+").Where(x => x.Length != 0).ToArray();
+                double N(string x) => HtmlCss.Number(x.TrimEnd('%').Replace("deg", "", StringComparison.Ordinal)) ?? 0;
+                if (p.Length >= 3)
+                {
+                    double a = p.Length < 4 ? 1 : p[3].EndsWith('%') ? N(p[3]) / 100 : N(p[3]);
+                    if (m.Groups[1].Value.StartsWith("rgb", StringComparison.Ordinal))
+                        return [.. p.Take(3).Select(x => x.EndsWith('%') ? N(x) * 2.55 : N(x)), a];
+                    double hue = N(p[0]) / 360, s = N(p[1]) / 100, l = N(p[2]) / 100;
+                    double F(int n) { double k = (n + hue * 12) % 12; return 255 * (l - s * Math.Min(l, 1 - l) * Math.Max(-1, Math.Min(Math.Min(k - 3, 9 - k), 1))); }
+                    return [F(0), F(8), F(4), a];
+                }
+            }
+            Note("the color " + v + " (not applied)");
+            return null;
+        }
+
+        private (bool Horizontal, double[][] Stops)? Gradient(string v, double[] current)
+        {
+            var m = Regex.Match(v.Trim(), @"^linear-gradient\((.*)\)$", RegexOptions.IgnoreCase | RegexOptions.Singleline);
+            if (!m.Success) { Note($"background-image: {v[..Math.Min(40, v.Length)]} (not drawn)"); return null; }
+            var parts = HtmlCss.Split(m.Groups[1].Value, ',');
+            string direction = "to bottom";
+            if (parts.Count > 0 && Regex.IsMatch(parts[0], @"^(to\s|[-\d.]+deg)")) { direction = parts[0]; parts.RemoveAt(0); }
+            if (direction is not ("to bottom" or "180deg" or "to top" or "0deg" or "to right" or "90deg" or "to left" or "270deg"))
+                Note($"linear-gradient direction {direction} (drawn top to bottom)");
+            var colors = new List<double[]>();
+            var at = new List<double?>();
+            foreach (string part in parts)
+            {
+                var p = HtmlCss.Split(part, ' ');
+                if (Color(p[0], current) is not { } c) return null;
+                colors.Add(c);
+                at.Add(p.Count > 1 && p[1].EndsWith('%') ? HtmlCss.Number(p[1][..^1]) / 100 : null);
+            }
+            if (colors.Count < 2) return null;
+            at[0] ??= 0;
+            at[^1] ??= 1;
+            for (int i = 1; i < at.Count - 1; i++)
+            {
+                if (at[i] is not null) continue;
+                int j = i;
+                while (at[j] is null) j++;
+                double a = at[i - 1]!.Value, b = at[j]!.Value;
+                for (int k = i; k < j; k++) at[k] = a + (b - a) * (k - i + 1) / (j - i + 1);
+            }
+            bool reverse = direction is "to top" or "0deg" or "to left" or "270deg";
+            var stops = colors.Select((c, i) => (double[])[reverse ? 1 - at[i]!.Value : at[i]!.Value, .. c]);
+            return (direction is "to right" or "90deg" or "to left" or "270deg", [.. reverse ? stops.Reverse() : stops]);
+        }
+
+        // ---------- text ----------
+        private readonly Dictionary<(string, double, int), (double W, double H)> measured = [];
+        private double textScale = 1;
+        private double viewWidth, viewHeight;
+        private (double W, double H) TextSize(string text, double px, int weight)
+        {
+            if (measured.TryGetValue((text, px, weight), out var r)) return r;
+            if (measured.Count > 20000) measured.Clear();
+            var (w, h) = rasterizer!.Measure(text, Math.Min(256, Math.Max(1, px * textScale)), weight);
+            return measured[(text, px, weight)] = (w / textScale, h / textScale);
+        }
+        private double SpaceWidth(Computed s) => Math.Max(0, TextSize("x x", s.FontSize, s.FontWeight).W - TextSize("xx", s.FontSize, s.FontWeight).W);
+        private double TextHeight(Computed s) => TextSize("Xg", s.FontSize, s.FontWeight).H;
+        private double LineHeight(Computed s)
+        {
+            string v = s["line-height"] ?? "normal";
+            if (v == "normal") return TextHeight(s);
+            return HtmlCss.Number(v) is { } factor ? factor * s.FontSize : Length(v, s.FontSize, s.FontSize) ?? TextHeight(s);
+        }
+        private static string Transform(string t, Computed s) => s["text-transform"] switch { "uppercase" => t.ToUpperInvariant(), "lowercase" => t.ToLowerInvariant(), _ => t };
+
+        // ---------- boxes ----------
+        private sealed class Line { internal readonly List<Atom> Atoms = []; internal double Width; internal Atom? Break; }
+        private sealed class Atom
+        {
+            internal required Computed Style;
+            internal required Box[] Owners;
+            internal bool IsBreak, Space, Keep, Wrap;
+            internal string? Word;
+            internal Box? Content;
+            internal double Width;
+            internal int Spaces;
+        }
+        private sealed record Run(Box Owner, Computed Style, Line Line, bool Space) { internal double X, Y, Width, Height; internal string Text = ""; }
+        private sealed class Fragment { internal double X0 = double.PositiveInfinity, X1 = double.NegativeInfinity, Y0, Y1; }
+        private sealed class Box(HtmlElement? element, Computed style)
+        {
+            internal readonly HtmlElement? Element = element;
+            internal readonly Computed Style = style;
+            internal string Display = "block", Position = "static";
+            internal string? Text;
+            internal bool Break, Anonymous;
+            internal readonly List<Box> Children = [];
+            internal List<Box> AnonymousItems = [];
+            internal double[] Margin = [0, 0, 0, 0], Padding = [0, 0, 0, 0], Border = [0, 0, 0, 0];
+            internal bool[] Auto = [false, false, false, false];
+            internal double X = double.NaN, Y, W, H, MarginWidth, MarginHeight;
+            internal (double X, double Y)? Static;
+            internal OrderedDictionary<Line, Fragment>? Fragments;
+            internal List<Run> Runs = [];
+            internal double Base, Grow, Shrink, Minimum, MainMargin;
+            internal bool InFlow => Text is not null || Break || Position is not ("absolute" or "fixed");
+            internal bool Inline => Text is not null || Break || Display is "inline" or "inline-block" or "inline-flex";
+            internal double Horizontal => Padding[1] + Padding[3] + Border[1] + Border[3];
+            internal double Vertical => Padding[0] + Padding[2] + Border[0] + Border[2];
+            internal double ContentX => X + Border[3] + Padding[3];
+            internal double ContentY => Y + Border[0] + Padding[0];
+        }
+
+        private Box? Build(HtmlElement e, Computed inherited, Box? parent, List<HtmlRule> applied)
+        {
+            var s = Compute(e, inherited, applied);
+            string display = s.Display;
+            if (display == "none") return null;
+            string position = s["position"] ?? "static";
+            if (display is "grid" or "inline-grid" or "table" or "table-row" or "table-cell")
+            {
+                Note($"display: {display} (laid out as a block)");
+                display = display.StartsWith("inline", StringComparison.Ordinal) ? "inline-block" : "block";
+            }
+            if (display == "list-item") display = "block";
+            if (position is "absolute" or "fixed" || parent?.Display == "flex") display = display is "inline-flex" or "flex" ? "flex" : "block";
+            if (position == "sticky") { Note("position: sticky (laid out as relative)"); position = "relative"; }
+            var box = new Box(e, s) { Display = display, Position = position };
+            foreach (var n in e.Nodes)
+            {
+                if (n is HtmlText t) { if (t.Data.Length != 0) box.Children.Add(new(null, s) { Text = t.Data }); continue; }
+                var child = (HtmlElement)n;
+                if (child.localName == "br") { box.Children.Add(new(null, s) { Break = true }); continue; }
+                if (Build(child, s, box, applied) is not { } c) continue;
+                if (c.Display == "contents") box.Children.AddRange(c.Children); else box.Children.Add(c);
+            }
+            return box;
+        }
+
+        private void Edges(Box b, double width)
+        {
+            var s = b.Style;
+            for (int k = 0; k < 4; k++)
+            {
+                string side = HtmlCss.Sides[k];
+                b.Margin[k] = Length(s["margin-" + side], width, s.FontSize) ?? 0;
+                b.Auto[k] = s["margin-" + side] == "auto";
+                b.Padding[k] = Length(s["padding-" + side], width, s.FontSize) ?? 0;
+                b.Border[k] = s[$"border-{side}-style"] is null or "none" or "hidden" ? 0 : Length(s[$"border-{side}-width"] ?? "medium", null, s.FontSize) ?? 0;
+            }
+        }
+        // A width / height declaration as a border-box size, or null.
+        private double? Declared(Box b, string name, double? basis)
+        {
+            if (Length(b.Style[name], basis, b.Style.FontSize) is not { } v) return null;
+            return b.Style["box-sizing"] == "border-box" ? v : v + (name.Contains("width", StringComparison.Ordinal) ? b.Horizontal : b.Vertical);
+        }
+        private double Clamp(Box b, string name, double v, double? basis)
+        {
+            if (Declared(b, "max-" + name, basis) is { } max) v = Math.Min(v, max);
+            if (Declared(b, "min-" + name, basis) is { } min) v = Math.Max(v, min);
+            return v;
+        }
+
+        private List<Box> absolutes = [];
+        private List<Run> runs = [];
+        private List<(Box Box, Line Line)> fragments = [];
+        private Dictionary<HtmlElement, Box> placed = [];
+        private bool measuring;
+
+        private static readonly Regex Words = new("[ ]+|[⺀-ヿ㐀-鿿豈-﫿＀-￯]|[^ ⺀-ヿ㐀-鿿豈-﫿＀-￯]+", RegexOptions.CultureInvariant);
+        private void Atoms(IEnumerable<Box> items, List<Atom> result, Box[] owners)
+        {
+            foreach (var item in items)
+            {
+                var s = item.Style;
+                if (item.Break) { result.Add(new() { IsBreak = true, Style = s, Owners = owners }); continue; }
+                if (item.Text is not null)
+                {
+                    string ws = s["white-space"] ?? "normal";
+                    bool spaces = ws is "pre" or "pre-wrap" or "break-spaces", wrap = ws is not ("nowrap" or "pre");
+                    string text = Transform(item.Text, s);
+                    var lines = spaces || ws == "pre-line" ? text.Split('\n') : [text.Replace('\n', ' ')];
+                    for (int k = 0; k < lines.Length; k++)
+                    {
+                        if (k > 0) result.Add(new() { IsBreak = true, Style = s, Owners = owners });
+                        foreach (Match m in Words.Matches(spaces ? lines[k] : Regex.Replace(lines[k], @"[ \t\r\f]+", " ")))
+                            result.Add(m.Value[0] == ' ' ? new() { Space = true, Spaces = m.Length, Keep = spaces, Wrap = wrap, Style = s, Owners = owners }
+                                : new() { Word = m.Value, Wrap = wrap, Style = s, Owners = owners });
+                    }
+                    continue;
+                }
+                if (item.Display == "inline")
+                {
+                    Edges(item, 0);
+                    Box[] inner = [.. owners, item];
+                    result.Add(new() { Style = s, Owners = inner, Width = item.Margin[3] + item.Border[3] + item.Padding[3] });
+                    Atoms(item.Children.Where(c => c.InFlow), result, inner);
+                    result.Add(new() { Style = s, Owners = inner, Width = item.Margin[1] + item.Border[1] + item.Padding[1] });
+                    if (!measuring) absolutes.AddRange(item.Children.Where(c => !c.InFlow));
+                    continue;
+                }
+                result.Add(new() { Content = item, Style = s, Owners = owners });
+            }
+        }
+
+        // The widest line without wrapping.
+        private double WidestLine(List<Box> items)
+        {
+            bool before = measuring;
+            measuring = true;
+            try { return Lines(items, double.PositiveInfinity, false).Max(l => l.Width); }
+            finally { measuring = before; }
+        }
+
+        private List<Line> Lines(List<Box> items, double w, bool wrap)
+        {
+            var atoms = new List<Atom>();
+            Atoms(items, atoms, []);
+            var line = new Line();
+            var lines = new List<Line> { line };
+            void Next() => lines.Add(line = new());
+            static void Trim(Line l) { while (l.Atoms.Count > 0 && l.Atoms[^1] is { Space: true, Keep: false } last) { l.Width -= last.Width; l.Atoms.RemoveAt(l.Atoms.Count - 1); } }
+            foreach (var a in atoms)
+            {
+                if (a.IsBreak) { line.Break = a; Next(); continue; }
+                if (a is { Space: true, Keep: false } && (line.Atoms.Count == 0 || line.Atoms[^1].Space)) continue;
+                if (a.Word is not null) a.Width = TextSize(a.Word, a.Style.FontSize, a.Style.FontWeight).W;
+                else if (a.Space) a.Width = SpaceWidth(a.Style) * (a.Keep ? a.Spaces : 1);
+                else if (a.Content is not null) { SizeInline(a.Content, w); a.Width = a.Content.MarginWidth; }
+                bool breakable = a.Word is not null ? a.Wrap : a.Content is not null && a.Style["white-space"] != "nowrap";
+                if (wrap && breakable && line.Atoms.Count > 0 && line.Width + a.Width > w + 0.01) { Trim(line); Next(); }
+                line.Atoms.Add(a);
+                line.Width += a.Width;
+            }
+            foreach (var l in lines) Trim(l);
+            return lines;
+        }
+
+        // Lays out inline content at (x, y) in width w; returns the height.
+        private double LayoutInline(List<Box> items, double x, double y, double w, Box container)
+        {
+            double cy = y;
+            foreach (var l in Lines(items, w, true))
+            {
+                if (l.Atoms.Count == 0 && l.Break is null) continue;
+                double lh = l.Atoms.Count == 0 ? LineHeight(l.Break!.Style) : 0;
+                foreach (var a in l.Atoms) lh = Math.Max(lh, a.Content?.MarginHeight ?? LineHeight(a.Style));
+                double cx = x + container.Style["text-align"] switch { "center" => (w - l.Width) / 2, "right" or "end" => w - l.Width, _ => 0 };
+                foreach (var a in l.Atoms)
+                {
+                    if (a.Content is { } content) PlaceInline(content, cx + content.Margin[3], cy + (lh - content.MarginHeight) / 2 + content.Margin[0]);
+                    else if (a.Word is not null || a.Space)
+                    {
+                        double th = TextHeight(a.Style);
+                        runs.Add(new(a.Owners.Length > 0 ? a.Owners[^1] : container, a.Style, l, a.Word is null)
+                            { X = cx, Y = cy + (lh - th) / 2, Width = a.Width, Height = th, Text = a.Word ?? " " });
+                    }
+                    foreach (var o in a.Owners)
+                    {
+                        o.Fragments ??= [];
+                        if (!o.Fragments.TryGetValue(l, out var f)) { o.Fragments.Add(l, f = new() { Y0 = cy, Y1 = cy + lh }); fragments.Add((o, l)); }
+                        f.X0 = Math.Min(f.X0, cx);
+                        f.X1 = Math.Max(f.X1, cx + a.Width);
+                    }
+                    cx += a.Width;
+                }
+                cy += lh;
+            }
+            return cy - y;
+        }
+
+        private void SizeInline(Box b, double available)
+        {
+            Edges(b, available);
+            double w = Declared(b, "width", available) ?? Math.Min(MaxContent(b), Math.Max(0, available - b.Margin[1] - b.Margin[3]));
+            b.W = Clamp(b, "width", w, available);
+            b.MarginWidth = b.W + b.Margin[1] + b.Margin[3];
+            b.H = Clamp(b, "height", Declared(b, "height", null) ?? ContentHeight(b, b.W), null);
+            b.MarginHeight = b.H + b.Margin[0] + b.Margin[2];
+        }
+
+        private double ContentHeight(Box b, double w)
+        {
+            int run = runs.Count, absolute = absolutes.Count, fragment = fragments.Count;
+            bool before = measuring;
+            measuring = true;
+            double h = LayoutContent(b, 0, 0, w - b.Horizontal, true);
+            measuring = before;
+            runs.RemoveRange(run, runs.Count - run);
+            absolutes.RemoveRange(absolute, absolutes.Count - absolute);
+            foreach (var (box, line) in fragments.Skip(fragment)) box.Fragments!.Remove(line);
+            fragments.RemoveRange(fragment, fragments.Count - fragment);
+            return h + b.Vertical;
+        }
+
+        private void PlaceInline(Box b, double x, double y)
+        {
+            (b.X, b.Y) = (x, y);
+            double h = LayoutContent(b, b.ContentX, b.ContentY, b.W - b.Horizontal, false);
+            if (b.Style["height"] is null or "auto") b.H = Clamp(b, "height", h + b.Vertical, null);
+            placed[b.Element!] = b;
+        }
+
+        // The max-content width (border box) of a box.
+        private double MaxContent(Box b)
+        {
+            Edges(b, 0);
+            if (Declared(b, "width", null) is { } declared) return declared;
+            double w = 0;
+            if (b.Display == "flex")
+            {
+                bool row = Row(b);
+                var items = FlexItems(b);
+                foreach (var item in items)
+                {
+                    double iw = MaxContent(item) + item.Margin[1] + item.Margin[3];
+                    w = row ? w + iw : Math.Max(w, iw);
+                }
+                if (row && items.Count > 1) w += (Length(b.Style["column-gap"], 0, b.Style.FontSize) ?? 0) * (items.Count - 1);
+            }
+            else
+            {
+                var line = new List<Box>();
+                foreach (var c in b.Children.Where(c => c.InFlow))
+                {
+                    if (c.Inline) { line.Add(c); continue; }
+                    Flush();
+                    double cw = MaxContent(c);
+                    w = Math.Max(w, cw + c.Margin[1] + c.Margin[3]);
+                }
+                Flush();
+                void Flush() { if (line.Count > 0) w = Math.Max(w, WidestLine(line)); line.Clear(); }
+            }
+            return w + b.Horizontal;
+        }
+
+        private static bool Row(Box b) => !(b.Style["flex-direction"] ?? "row").StartsWith("column", StringComparison.Ordinal);
+        private static List<Box> FlexItems(Box b)
+        {
+            var items = new List<Box>();
+            var run = new List<Box>();
+            foreach (var c in b.Children)
+            {
+                if (!c.InFlow) continue;
+                if (c.Text is not null || c.Break) { run.Add(c); continue; }
+                Flush();
+                items.Add(c);
+            }
+            Flush();
+            return items;
+            void Flush()
+            {
+                if (run.Exists(r => r.Text is null || !string.IsNullOrWhiteSpace(r.Text)))
+                {
+                    var box = new Box(b.Element, b.Style.Anonymous()) { Anonymous = true };
+                    box.Children.AddRange(run);
+                    items.Add(box);
+                }
+                run.Clear();
+            }
+        }
+
+        // Lays out a box's content at (x, y) with content width w; returns the content height.
+        private double LayoutContent(Box b, double x, double y, double w, bool measureOnly)
+        {
+            if (b.Display == "flex") return LayoutFlex(b, x, y, w, measureOnly);
+            double cy = y, margin = 0;
+            var line = new List<Box>();
+            foreach (var c in b.Children)
+            {
+                if (!c.InFlow) { c.Static = (x, cy + (line.Count > 0 ? 0 : margin)); absolutes.Add(c); continue; }
+                if (c.Inline) { line.Add(c); continue; }
+                Flush();
+                Edges(c, w);
+                double collapsed = Math.Max(margin, c.Margin[0]);
+                LayoutBlock(c, x, cy + collapsed - c.Margin[0], w);
+                cy += collapsed + c.H;
+                margin = c.Margin[2];
+            }
+            Flush();
+            return cy + margin - y;
+            void Flush()
+            {
+                if (line.Exists(r => r.Text is null || !string.IsNullOrWhiteSpace(r.Text) || b.Style["white-space"] == "pre"))
+                {
+                    cy += margin;
+                    margin = 0;
+                    cy += LayoutInline(line, x, cy, w, b);
+                }
+                line.Clear();
+            }
+        }
+
+        // A block-level box at margin-box origin (x, y) in available width w.
+        private void LayoutBlock(Box b, double x, double y, double w, double? forcedWidth = null, double? forcedHeight = null)
+        {
+            Edges(b, w);
+            double? declared = forcedWidth ?? Declared(b, "width", w);
+            double bw = Clamp(b, "width", declared ?? w - b.Margin[1] - b.Margin[3], w), left = b.Margin[3];
+            if (declared is not null && forcedWidth is null)
+            {
+                if (b.Auto[1] && b.Auto[3]) left = (w - bw) / 2;
+                else if (b.Auto[3]) left = w - bw - b.Margin[1];
+            }
+            (b.X, b.Y, b.W) = (x + left, y + b.Margin[0], bw);
+            double content = LayoutContent(b, b.ContentX, b.ContentY, bw - b.Horizontal, false);
+            b.H = Clamp(b, "height", forcedHeight ?? Declared(b, "height", null) ?? content + b.Vertical, null);
+            if (!b.Anonymous) placed[b.Element!] = b;
+        }
+
+        private double LayoutFlex(Box b, double x, double y, double w, bool measureOnly)
+        {
+            var s = b.Style;
+            bool row = Row(b);
+            if (s["flex-wrap"] is { } wrap && wrap != "nowrap") Note($"flex-wrap: {wrap} (one line)");
+            double gap = Length(s[row ? "column-gap" : "row-gap"], w, s.FontSize) ?? 0;
+            foreach (var c in b.Children) if (!c.InFlow) { c.Static = (x, y); absolutes.Add(c); }
+            var items = FlexItems(b);
+            if ((s["flex-direction"] ?? "").EndsWith("reverse", StringComparison.Ordinal)) items.Reverse();
+            if (!measureOnly) b.AnonymousItems = items.FindAll(i => i.Anonymous);
+            double? height = Declared(b, "height", null) - b.Vertical, size = row ? w : height;
+            foreach (var i in items)
+            {
+                Edges(i, w);
+                string? basis = i.Style["flex-basis"];
+                i.Base = basis is not (null or "auto" or "content") ? (Length(basis, size, i.Style.FontSize) ?? 0) + (row ? i.Horizontal : i.Vertical)
+                    : row ? Declared(i, "width", w) ?? MaxContentIn(i, w) : Declared(i, "height", null) ?? ContentHeight(i, CrossWidth(i, w));
+                i.Grow = HtmlCss.Number(i.Style["flex-grow"]) ?? 0;
+                i.Shrink = HtmlCss.Number(i.Style["flex-shrink"]) ?? 1;
+                i.Minimum = row ? Declared(i, "min-width", w) ?? (i.Style["min-width"] is null or "auto" ? MinContent(i, w) : 0) : Declared(i, "min-height", null) ?? 0;
+                i.MainMargin = row ? i.Margin[1] + i.Margin[3] : i.Margin[0] + i.Margin[2];
+            }
+            double Used() => items.Sum(i => i.Base + i.MainMargin) + gap * Math.Max(0, items.Count - 1);
+            double main = size ?? Used(), free = main - Used();
+            if (free > 0)
+            {
+                double grow = items.Sum(i => i.Grow);
+                if (grow > 0) { foreach (var i in items) i.Base += free * i.Grow / grow; free = 0; }
+            }
+            else if (free < 0)
+            {
+                double shrink = items.Sum(i => i.Shrink * i.Base);
+                if (shrink > 0) foreach (var i in items) i.Base = Math.Max(i.Minimum, i.Base + free * i.Shrink * i.Base / shrink);
+                free = main - Used();
+            }
+            int before = row ? 3 : 0, after = row ? 1 : 2;
+            int autos = items.Sum(i => (i.Auto[before] ? 1 : 0) + (i.Auto[after] ? 1 : 0));
+            foreach (var i in items)
+            {
+                if (row) { i.W = i.Base; i.H = Clamp(i, "height", Declared(i, "height", null) ?? ContentHeight(i, i.W), null); }
+                else { i.H = i.Base; i.W = Clamp(i, "width", Declared(i, "width", w) ?? CrossWidth(i, w), w); }
+            }
+            double Cross(Box i) => row ? i.H + i.Margin[0] + i.Margin[2] : i.W + i.Margin[1] + i.Margin[3];
+            double cross = row ? height ?? items.Select(Cross).Append(0).Max() : w;
+            if (measureOnly) return row ? cross : main;
+            double pos = 0, between = gap;
+            if (autos == 0 && free > 0)
+                switch (s["justify-content"])
+                {
+                    case "center": pos = free / 2; break;
+                    case "flex-end" or "end" or "right": pos = free; break;
+                    case "space-between" when items.Count > 1: between += free / (items.Count - 1); break;
+                    case "space-around": between += free / items.Count; pos = free / items.Count / 2; break;
+                    case "space-evenly": between += free / (items.Count + 1); pos = free / (items.Count + 1); break;
+                }
+            double each = autos > 0 && free > 0 ? free / autos : 0;
+            foreach (var i in items)
+            {
+                string align = i.Style["align-self"] is { } own && own != "auto" ? own : s["align-items"] ?? "stretch";
+                if (align == "stretch" && i.Style[row ? "height" : "width"] is (null or "auto"))
+                {
+                    if (row) i.H = Clamp(i, "height", cross - i.Margin[0] - i.Margin[2], null);
+                    else i.W = Clamp(i, "width", cross - i.Margin[1] - i.Margin[3], w);
+                }
+                double rest = cross - Cross(i), offset = align switch { "center" or "baseline" => rest / 2, "flex-end" or "end" => rest, _ => 0 };
+                pos += i.Auto[before] ? each : 0;
+                if (row) LayoutBlock(i, x + pos, y + offset, w, i.W, i.H); else LayoutBlock(i, x + offset, y + pos, w, i.W, i.H);
+                pos += (row ? i.W : i.H) + i.MainMargin + (i.Auto[after] ? each : 0) + between;
+            }
+            return row ? cross : Math.Max(main, pos - between);
+        }
+
+        // MaxContent and MinContent resolve percentages against 0: the box's own edges are set again after them.
+        private double MaxContentIn(Box b, double w) { double v = MaxContent(b); Edges(b, w); return v; }
+        private double CrossWidth(Box b, double w) { double v = MaxContentIn(b, w); return Math.Min(v, w - b.Margin[1] - b.Margin[3]); }
+        private double MinContent(Box b, double w)
+        {
+            double m = 0;
+            Walk(b);
+            return Math.Min(m + b.Horizontal, MaxContentIn(b, w));
+            void Walk(Box n)
+            {
+                if (n.Text is not null) { foreach (string t in n.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)) m = Math.Max(m, TextSize(Transform(t, n.Style), n.Style.FontSize, n.Style.FontWeight).W); return; }
+                foreach (var c in n.Children) if (c.InFlow) Walk(c);
+            }
+        }
+
+        private void LayoutAbsolute(Box b, (double X, double Y, double W, double H) cb)
+        {
+            Edges(b, cb.W);
+            var s = b.Style;
+            double? left = Length(s["left"], cb.W, s.FontSize), right = Length(s["right"], cb.W, s.FontSize),
+                top = Length(s["top"], cb.H, s.FontSize), bottom = Length(s["bottom"], cb.H, s.FontSize);
+            double? declared = Declared(b, "width", cb.W);
+            double w = declared ?? (left is { } l && right is { } r ? cb.W - l - r - b.Margin[1] - b.Margin[3]
+                : Math.Min(MaxContentIn(b, cb.W), Math.Max(0, cb.W - (left ?? 0) - (right ?? 0) - b.Margin[1] - b.Margin[3])));
+            w = Clamp(b, "width", w, cb.W);
+            double h = Declared(b, "height", cb.H) ?? (top is { } t && bottom is { } u ? cb.H - t - u - b.Margin[0] - b.Margin[2] : ContentHeight(b, w));
+            h = Clamp(b, "height", h, cb.H);
+            double x = left is not null ? cb.X + left.Value : right is not null ? cb.X + cb.W - right.Value - b.Margin[1] - w - b.Margin[3] : b.Static?.X ?? cb.X;
+            double y = top is not null ? cb.Y + top.Value : bottom is not null ? cb.Y + cb.H - bottom.Value - b.Margin[2] - h - b.Margin[0] : b.Static?.Y ?? cb.Y;
+            LayoutBlock(b, x, y, w + b.Margin[1] + b.Margin[3], w, h);
+        }
+
+        /// <summary>The page laid out in a window of this CSS size, as the items to draw. scale: device pixels per CSS pixel.</summary>
+        public IReadOnlyList<HtmlDrawItem> DisplayList(double width, double height, double scale, IHtmlTextRasterizer text)
+        {
+            if (textScale != scale || !ReferenceEquals(rasterizer, text)) measured.Clear();
+            (viewWidth, viewHeight, textScale, rasterizer) = (width, height, scale, text);
+            ParseSheets();
+            var applied = rules.FindAll(r => r.Media is null || Media(r.Media));
+            (runs, absolutes, fragments, placed, hits) = ([], [], [], [], []);
+            if (Build(Root, new(null, [], []), null, applied) is not { } root) return [];
+            root.Position = "relative";
+            LayoutBlock(root, 0, 0, width);
+            // Outermost first; the containing block is the nearest positioned ancestor's padding box (the viewport for fixed).
+            for (int k = 0; k < absolutes.Count; k++)
+            {
+                var b = absolutes[k];
+                var containing = (0.0, 0.0, width, height);
+                if (b.Position == "absolute")
+                    for (var a = b.Element!.Parent; a is not null && a != Root; a = a.Parent)
+                        if (placed.TryGetValue(a, out var p) && p.Position != "static")
+                        {
+                            containing = (p.X + p.Border[3], p.Y + p.Border[0], p.W - p.Border[1] - p.Border[3], p.H - p.Border[0] - p.Border[2]);
+                            break;
+                        }
+                LayoutAbsolute(b, containing);
+            }
+            // Text belongs to the box that owns its line, merged per line and style.
+            foreach (var r in runs)
+            {
+                if (r.Owner.Runs is [.., var last] && last.Line == r.Line && last.Style == r.Style && Math.Abs(last.X + last.Width - r.X) < 0.5)
+                {
+                    last.Text += r.Text;
+                    last.Width = r.X + r.Width - last.X;
+                }
+                else if (!r.Space) r.Owner.Runs.Add(r);
+            }
+            foreach (var b in placed.Values)
+                if (b.Position == "relative" && b != root)
+                {
+                    var s = b.Style;
+                    double dx = Length(s["left"], 0, s.FontSize) ?? -(Length(s["right"], 0, s.FontSize) ?? 0);
+                    double dy = Length(s["top"], 0, s.FontSize) ?? -(Length(s["bottom"], 0, s.FontSize) ?? 0);
+                    if (dx != 0 || dy != 0) Shift(b, dx, dy);
+                }
+            return Paint(root);
+        }
+
+        private static void Shift(Box b, double dx, double dy)
+        {
+            (b.X, b.Y) = (b.X + dx, b.Y + dy);
+            foreach (var r in b.Runs) (r.X, r.Y) = (r.X + dx, r.Y + dy);
+            foreach (var c in b.Children.Concat(b.AnonymousItems)) if (c.InFlow) Shift(c, dx, dy);
+            if (b.Fragments is not null) foreach (var f in b.Fragments.Values) (f.X0, f.X1, f.Y0, f.Y1) = (f.X0 + dx, f.X1 + dx, f.Y0 + dy, f.Y1 + dy);
+        }
+
+        // ---------- paint ----------
+        private List<(HtmlElement Element, double[] Rect, double[]? Clip)> hits = [];
+
+        private List<HtmlDrawItem> Paint(Box root)
+        {
+            var list = new List<HtmlDrawItem>();
+            var positioned = new List<(Box Box, double[]? Clip, double Opacity, int Z, int Order)>();
+            Visit(root, null, null, 1);
+            // Positioned boxes after the flow content, by z-index (one stacking context: the page).
+            for (int k = 0; k < positioned.Count; k++)
+            {
+                var rest = positioned.Skip(k).OrderBy(p => p.Z).ThenBy(p => p.Order).ToList();
+                positioned.RemoveRange(k, positioned.Count - k);
+                positioned.AddRange(rest);
+                Visit(positioned[k].Box, positioned[k].Clip, positioned[k].Clip, positioned[k].Opacity);
+            }
+            return list;
+
+            // clip: what clips b; outer: what clips the absolute boxes in b (an overflow box clips them only when it is positioned).
+            void Visit(Box b, double[]? clip, double[]? outer, double opacity)
+            {
+                if (b.Text is not null || b.Break) return;
+                bool inline = b.Display == "inline";
+                if (double.IsNaN(b.X) && !inline) return;
+                var s = b.Style;
+                opacity *= Math.Clamp(HtmlCss.Number(s["opacity"]) ?? 1, 0, 1);
+                bool visible = s["visibility"] is not ("hidden" or "collapse"), page = b.Element is null || b.Element.localName is "html" or "body";
+                // The scene is drawn under the page: its own background would hide it.
+                if (visible && !page)
+                    foreach (double[] r in inline ? b.Fragments?.Values.Select(f => (double[])[f.X0, f.Y0, f.X1 - f.X0, f.Y1 - f.Y0]).ToArray() ?? [] : [[b.X, b.Y, b.W, b.H]])
+                    {
+                        if (!b.Anonymous) Decorate(list, b, r, clip, opacity);
+                        if (s["pointer-events"] != "none") hits.Add((b.Element!, r, clip));
+                    }
+                var inner = clip;
+                // The overflow of <html> and <body> is the window's: it clips nothing here.
+                if (!inline && !page && ((s["overflow-x"] ?? "visible") != "visible" || (s["overflow-y"] ?? "visible") != "visible"))
+                {
+                    inner = [b.X + b.Border[3], b.Y + b.Border[0], b.W - b.Border[1] - b.Border[3], b.H - b.Border[0] - b.Border[2]];
+                    if (clip is not null) inner = Intersect(clip, inner);
+                }
+                var forAbsolute = b.Position == "static" ? outer : inner;
+                foreach (var r in b.Runs)
+                    if (r.Style["visibility"] != "hidden" && r.Style.Color[3] != 0 && r.Text.TrimEnd(' ') is { Length: > 0 } text)
+                        list.Add(new(HtmlDrawKind.Text, Round(r.X), Round(r.Y), Round(r.Width), Round(r.Height))
+                            { Text = text, FontSize = Round(r.Style.FontSize), FontWeight = r.Style.FontWeight, Colors = [Tint(r.Style.Color, opacity)], Clip = inner });
+                foreach (var c in b.Children.Concat(b.AnonymousItems))
+                {
+                    if (c.Text is not null || c.Break) continue;
+                    if (c.Position == "static") Visit(c, inner, forAbsolute, opacity);
+                    else positioned.Add((c, c.Position switch { "fixed" => null, "absolute" => forAbsolute, _ => inner }, opacity, (int)(HtmlCss.Number(c.Style["z-index"]) ?? 0), positioned.Count));
+                }
+            }
+        }
+
+        private static double[] Intersect(double[] a, double[] b)
+        {
+            double x = Math.Max(a[0], b[0]), y = Math.Max(a[1], b[1]);
+            return [x, y, Math.Max(0, Math.Min(a[0] + a[2], b[0] + b[2]) - x), Math.Max(0, Math.Min(a[1] + a[3], b[1] + b[3]) - y)];
+        }
+        private static double Round(double v) => Math.Floor(v * 100 + 0.5) / 100;
+        private static double[] Tint(double[] c, double opacity) => [Math.Floor(c[0] + 0.5), Math.Floor(c[1] + 0.5), Math.Floor(c[2] + 0.5), Round(c[3] * opacity)];
+
+        private void Decorate(List<HtmlDrawItem> list, Box b, double[] r, double[]? clip, double opacity)
+        {
+            var s = b.Style;
+            HtmlDrawItem Item(HtmlDrawKind kind) => new(kind, Round(r[0]), Round(r[1]), Round(r[2]), Round(r[3])) { Clip = clip };
+            double radius = Round(Math.Min(Length(s["border-radius"], r[2], s.FontSize) ?? 0, Math.Min(r[2], r[3]) / 2));
+            if (Color(s["background-color"] ?? "transparent", s.Color) is { } background && background[3] > 0)
+                list.Add(Item(HtmlDrawKind.Fill) with { Radius = radius, Colors = [Tint(background, opacity)] });
+            if (s["background-image"] is { } image && image != "none" && Gradient(image, s.Color) is { } g)
+                list.Add(Item(HtmlDrawKind.Gradient) with { Horizontal = g.Horizontal, Stops = [.. g.Stops.Select(t => (double[])[Round(t[0]), .. Tint(t[1..], opacity)])] });
+            if (!b.Border.Any(v => v > 0)) return;
+            double[][] colors = [.. HtmlCss.Sides.Select(side => Color(s[$"border-{side}-color"] ?? "currentcolor", s.Color) ?? s.Color)];
+            if (radius > 0 && b.Border.All(v => v == b.Border[0]) && colors.All(c => c.SequenceEqual(colors[0])))
+                list.Add(Item(HtmlDrawKind.Ring) with { Radius = radius, Borders = [Round(b.Border[0])], Colors = [Tint(colors[0], opacity)] });
+            else list.Add(Item(HtmlDrawKind.Edges) with { Borders = [.. b.Border.Select(Round)], Colors = [.. colors.Select(c => Tint(c, opacity))] });
+        }
+    }
+}

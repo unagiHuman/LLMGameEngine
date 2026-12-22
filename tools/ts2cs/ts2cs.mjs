@@ -55,18 +55,59 @@ const scriptMatch = /<script[^>]*type=["']module["'][^>]*src=["']\.\/([\w.-]+)\.
 if (!scriptMatch) fail('src/index.html has no <script type="module" src="./<name>.js">');
 const entryFile = path.join(srcDir, scriptMatch[1] + '.ts');
 const omittedHtml = [];
-{
-  const body = (/<body[^>]*>([\s\S]*)<\/body>/i.exec(html)?.[1] ?? '')
-    .replace(/<!--[\s\S]*?-->/g, '').replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<style[\s\S]*?<\/style>/gi, '');
-  const bodyLine = html.slice(0, html.search(/<body/i)).split('\n').length;
-  const tags = [...body.matchAll(/<([a-zA-Z][\w-]*)([^>]*)>/g)].map(m => m[1] + (/\bid=["']([^"']+)/.exec(m[2]) ? '#' + /\bid=["']([^"']+)/.exec(m[2])[1] : ''));
-  const text = body.replace(/<[^>]*>/g, '').trim();
-  if (tags.length || text) {
-    const list = tags.length ? tags : ['text'];
-    if (htmlMode === 'omit') omittedHtml.push(...list);
-    else stopAt('TS2CS_HTML_UI', 'src/index.html', bodyLine, 1, `visible HTML elements (${list.join(', ')}) have no C# equivalent`,
-      'Draw the information in the scene, or set "html": "omit" in ts2cs.json to drop them (they are listed in the report).');
+const htmlNotes = [];
+// The elements and element.style properties of Engine.Three's visible HTML, read from its source.
+const threeSource = f => fs.readFileSync(path.join(here, '..', '..', 'src', 'Engine.Rendering', 'Three', f), 'utf8');
+const quoted = t => new Set([...t.matchAll(/"([^"]+)"/g)].map(m => m[1]));
+const htmlTags = quoted(/Supported = new\(StringComparer\.Ordinal\)\s*\{([\s\S]*?)\};/.exec(threeSource('ThreeHtml.cs'))[1]);
+const htmlTables = threeSource('ThreeHtmlTables.cs');
+const cssTable = n => quoted(new RegExp(n + String.raw` = new\(StringComparer\.Ordinal\)\s*\{([\s\S]*?)\};`).exec(htmlTables)[1]);
+const cssKnown = new Set([...cssTable('Supported'), ...cssTable('Quiet')]);
+const styleMembers = new Set([...htmlTables.matchAll(/public string (\w+) \{/g)].map(m => m[1]));
+const cssShorthand = p => styleMembers.has(p.replace(/-([a-z])/g, (m, c) => c.toUpperCase()));
+function noteCss(text, file, line) {
+  for (const [, p] of text.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/(?:^|[;{])\s*([a-z-]+)\s*:[^{};]*(?=[;}]|$)/gi)) {
+    const name = p.toLowerCase();
+    if (!name.startsWith('--') && !cssKnown.has(name) && !cssShorthand(name)) htmlNotes.push(`${file}:${line} CSS ${name} is not applied`);
   }
+}
+let usesHtml = false; // the program or index.html has visible HTML
+let pageHtml = '';
+{
+  const lineAt = i => html.slice(0, i).split('\n').length;
+  const blank = t => t.replace(/[^\n]/g, ' ');
+  const open = html.search(/<body/i), start = open < 0 ? html.length : open;
+  const styles = [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi)];
+  // Scripts, comments and style sheets become spaces: positions stay those of the file.
+  const body = html.slice(start, html.search(/<\/body>/i) < 0 ? undefined : html.search(/<\/body>/i))
+    .replace(/<!--[\s\S]*?-->|<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, blank);
+  const bodyTag = /^<body[^>]*>/i.exec(body)?.[0] ?? '';
+  const content = blank(bodyTag) + body.slice(bodyTag.length);
+  const tags = [...content.matchAll(/<([a-zA-Z][\w-]*)((?:"[^"]*"|'[^']*'|[^>"'])*)>/g)].map(m => ({ tag: m[1].toLowerCase(), attrs: m[2], line: lineAt(start + m.index),
+    name: m[1] + (/\bid=["']([^"']+)/.exec(m[2]) ? '#' + /\bid=["']([^"']+)/.exec(m[2])[1] : '') }));
+  if (tags.length || content.replace(/<[^>]*>/g, '').trim()) {
+    if (htmlMode === 'omit') omittedHtml.push(...tags.length ? tags.map(t => t.name) : ['text']);
+    else {
+      usesHtml = true;
+      for (const t of tags) {
+        if (!htmlTags.has(t.tag)) stopAt('TS2CS_HTML_UI', 'src/index.html', t.line, 1, `<${t.name}> is not drawn by Engine.Three`,
+          'Use text elements, <button> and boxes (tools/ts2cs/README.md, "HTML"), draw it in the scene, or set "html": "omit" in ts2cs.json to drop the page\'s HTML.');
+        const handler = /(?:^|\s)(on[a-z]+)\s*=/i.exec(t.attrs);
+        if (handler) stopAt('TS2CS_HTML_UI', 'src/index.html', t.line, 1, `the attribute ${handler[1]} of <${t.name}>`, `Use addEventListener("${handler[1].slice(2)}", …) in the script.`);
+        const inline = /\bstyle\s*=\s*("[^"]*"|'[^']*')/i.exec(t.attrs);
+        if (inline) noteCss(inline[1].slice(1, -1), 'src/index.html', t.line);
+      }
+      if (tags.some(t => t.tag === 'li') && !styles.some(m => /list-style(-type)?\s*:\s*none/.test(m[1]))) htmlNotes.push('src/index.html list markers are not drawn');
+    }
+  }
+  pageHtml = styles.map(m => `<style>${m[1]}</style>\n`).join('') + (bodyTag || '<body>') + content.slice(bodyTag.length).replace(/[ \t]+$/gm, '').replace(/\n{2,}/g, '\n') + '</body>';
+}
+/** Once the program is read: what matters only when there is visible HTML. */
+function checkPage() {
+  if (!usesHtml) return;
+  const line = i => html.slice(0, i).split('\n').length;
+  for (const m of html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi)) noteCss(m[1], 'src/index.html', line(m.index));
+  for (const m of html.matchAll(/<link\b[^>]*rel=["']?stylesheet[^>]*>/gi)) stopAt('TS2CS_HTML_UI', 'src/index.html', line(m.index), 1, 'a linked style sheet', 'Put the rules in a <style> element.');
 }
 
 // ---------------------------------------------------------------- program
@@ -158,9 +199,36 @@ function enumOf(d, depth = 0) {
 }
 /** typeName of a declaration. */
 function declType(d, t) {
+  if (d && screenDecls.has(d)) return 'THREE.DomElement' + (hasNullish(t) ? '?' : '');
   const e = d && enumOf(d);
   if (!e) return typeName(t, d);
   return `THREE.${e}${hasNullish(t) || t.flags & nullish ? '?' : ''}`;
+}
+/** The variables, members and parameters that hold renderer.domElement: TypeScript has one type for it and for a 2D canvas. */
+const screenDecls = new Set();
+const declOf = n => { const s = resolveAlias(checker.getSymbolAtLocation(ts.isPropertyAccessExpression(n) ? n.name : n)); return s?.valueDeclaration; };
+function isScreen(n) {
+  while (ts.isParenthesizedExpression(n) || ts.isNonNullExpression(n) || ts.isAsExpression(n)) n = n.expression;
+  if (!ts.isIdentifier(n) && !ts.isPropertyAccessExpression(n)) return false;
+  const d = declOf(n);
+  return !!d && (screenDecls.has(d) || d.name?.getText() === 'domElement' && isThreeFile(declFile(d.symbol)));
+}
+function findScreenDecls() {
+  const element = t => /^HTML(Canvas)?Element$/.test(nonNull(t).getSymbol()?.getName() ?? '');
+  const flows = [];
+  const flow = (d, value) => { if (d && value && isUserFile(d.getSourceFile().fileName) && value.kind !== ts.SyntaxKind.NullKeyword && element(checker.getTypeAtLocation(d))) flows.push([d, value]); };
+  const visit = n => {
+    if ((ts.isVariableDeclaration(n) || ts.isPropertyDeclaration(n) || ts.isParameter(n)) && n.initializer) flow(n, n.initializer);
+    if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken && (ts.isIdentifier(n.left) || ts.isPropertyAccessExpression(n.left))) flow(declOf(n.left), n.right);
+    if ((ts.isCallExpression(n) || ts.isNewExpression(n)) && n.arguments?.length) {
+      const list = checker.getResolvedSignature(n)?.declaration?.parameters;
+      if (list) n.arguments.forEach((a, i) => flow(list[i], a));
+    }
+    ts.forEachChild(n, visit);
+  };
+  for (const f of program.getSourceFiles()) if (isUserFile(f.fileName)) visit(f);
+  for (let grew = true; grew;) { grew = false; for (const [d, v] of flows) if (!screenDecls.has(d) && isScreen(v)) { screenDecls.add(d); grew = true; } }
+  for (const [d, v] of flows) if (screenDecls.has(d) && !isScreen(v)) stop('TS2CS_DOM_API', v, `'${d.name.getText()}' takes renderer.domElement and another element`, 'Use one function or variable for the canvas on the screen and another for the rest.');
 }
 const growThree = new Set();
 const growMethods = new Set(['push', 'pop', 'shift', 'unshift', 'splice']);
@@ -286,7 +354,9 @@ function typeName(t, node, ctx = 'value') {
   if (sym && isLibFile(file)) {
     const map = { Float32Array: 'float[]', Float64Array: 'double[]', Uint8Array: 'byte[]', Uint16Array: 'ushort[]', Uint32Array: 'uint[]', Int32Array: 'int[]', Int16Array: 'short[]', Int8Array: 'sbyte[]',
       ...eventClass, TextMetrics: 'THREE.TextMetrics',
-      URLSearchParams: 'URLSearchParams', HTMLCanvasElement: 'THREE.CanvasElement', CanvasRenderingContext2D: 'THREE.CanvasRenderingContext2D' };
+      URLSearchParams: 'URLSearchParams', HTMLCanvasElement: 'THREE.CanvasElement', CanvasRenderingContext2D: 'THREE.CanvasRenderingContext2D',
+      CSSStyleDeclaration: 'THREE.HtmlStyle', DOMTokenList: 'THREE.HtmlClassList' };
+    if (htmlTypes.has(name)) return 'THREE.HtmlElement';
     if (name === 'Set') return `HashSet<${typeName(checker.getTypeArguments(t)[0], node)}>`;
     if (name === 'WeakMap') {
       const [k, v] = checker.getTypeArguments(t), value = typeName(v, node);
@@ -578,6 +648,8 @@ function ex0(n) {
       if (from.flags & ts.TypeFlags.NumberLike && to.isUnion() && to.types.every(x => x.flags & ts.TypeFlags.NumberLike)) return ex(n.expression);
       const fromCs = csTypeQuiet(from), toCs = csTypeQuiet(to);
       if (!(from.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) && fromCs === toCs && toCs !== 'object') return ex(n.expression);
+      // Every visible HTML element is one class.
+      if (toCs === 'THREE.HtmlElement' && csTypeQuiet(nonNull(from)) === toCs) return ex(n.expression);
       // A downcast between classes is checked at run time in C# (InvalidCastException), where JS would go on with the wrong object.
       const cls = t => { const x = nonNull(t); return (threeSymbolName(x) || (x.isClass?.() && isUserFile(declFile(x.getSymbol())))) && csTypeQuiet(x) !== 'object'; };
       // mesh.material is Material | Material[] in the declarations and one Material in Engine.Three.
@@ -685,8 +757,34 @@ function domHint(name) {
   }[name] ?? 'Use the browser APIs listed in tools/ts2cs/README.md (window size/location/events, document.createElement("canvas"), URLSearchParams).';
 }
 
+// The types of a visible HTML element: Engine.Three has one class for them.
+const htmlTypes = new Set(['Element', 'HTMLElement', 'HTMLDivElement', 'HTMLSpanElement', 'HTMLButtonElement', 'HTMLParagraphElement', 'HTMLHeadingElement', 'HTMLLabelElement', 'HTMLUListElement', 'HTMLOListElement', 'HTMLLIElement', 'HTMLPreElement']);
+const htmlMembers = new Set(['id', 'className', 'classList', 'style', 'hidden', 'disabled', 'textContent', 'localName', 'tagName', 'parentElement',
+  'appendChild', 'removeChild', 'append', 'remove', 'getAttribute', 'setAttribute', 'hasAttribute', 'removeAttribute', 'addEventListener', 'removeEventListener', 'click']);
+const libTypeName = t => { const s = nonNull(t).getSymbol(); return s && isLibFile(declFile(s)) ? s.getName() : undefined; };
+const isHtml = n => !isScreen(n) && !isThreeFile(declFile(checker.getSymbolAtLocation(n))) && htmlTypes.has(libTypeName(typeOf(n)));
+const isBody = n => { n = skipParens(n); return ts.isPropertyAccessExpression(n) && n.name.text === 'body' && libTypeName(typeOf(n.expression)) === 'Document'; };
+/** Members of the visible HTML; undefined for anything else. */
+function htmlMember(n, name) {
+  const type = libTypeName(typeOf(n.expression)), dot = n.questionDotToken ? '?.' : '.';
+  const assigned = ts.isBinaryExpression(n.parent) && n.parent.left === n && n.parent.operatorToken.kind === ts.SyntaxKind.EqualsToken;
+  if (type === 'Document' && ['getElementById', 'querySelector'].includes(name)) {
+    const wanted = ts.isCallExpression(n.parent) && n.parent.arguments[0];
+    if (name === 'querySelector' && !(wanted && ts.isStringLiteral(wanted) && !/(^|[\s>,])canvas\b/.test(wanted.text)))
+      return stop('TS2CS_HTML_UI', n, 'querySelector of the canvas or of a computed selector', 'Use renderer.domElement for the canvas, and a literal selector or getElementById for the HTML.');
+    usesHtml ||= htmlMode !== 'omit'; return ex(n.expression) + '.' + name; }
+  if (type === 'CSSStyleDeclaration') {
+    if (styleMembers.has(name) || ['cssText', 'setProperty', 'getPropertyValue', 'removeProperty'].includes(name)) return ex(n.expression) + dot + name;
+    return stop('TS2CS_HTML_UI', n, `element.style.${name} is not applied by Engine.Three`, 'Remove it, or use the properties in tools/ts2cs/README.md ("HTML").');
+  }
+  if (type === 'DOMTokenList' && ['add', 'remove', 'toggle', 'contains'].includes(name)) return ex(n.expression) + dot + name;
+  if (!isHtml(n.expression)) return undefined;
+  if (htmlMembers.has(name) || name === 'innerHTML' && assigned) return ex(n.expression) + dot + name;
+  return stop('TS2CS_HTML_UI', n, `element.${name} is not in Engine.Three`, name === 'innerText' ? 'Use textContent.' : name.startsWith('on') ? `Use addEventListener("${name.slice(2)}", …).` : `Use one of: ${[...htmlMembers].join(', ')}, innerHTML (assignment).`);
+}
 const windowMembers = new Set(['innerWidth', 'innerHeight', 'devicePixelRatio', 'location', 'addEventListener', 'removeEventListener']);
-const eventTypes = { window: ['resize', 'blur', 'keydown', 'keyup', 'pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'click', 'wheel'], dom: ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'click', 'wheel'] };
+const eventTypes = { window: ['resize', 'blur', 'keydown', 'keyup', 'pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'click', 'wheel'], dom: ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'click', 'wheel'],
+  html: ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'click', 'pointerenter', 'pointerleave'] };
 const eventMembers = {
   KeyboardEvent: ['code', 'key', 'repeat'],
   PointerEvent: ['clientX', 'clientY', 'button', 'buttons', 'movementX', 'movementY', 'shiftKey', 'ctrlKey', 'altKey', 'metaKey'],
@@ -766,7 +864,11 @@ function propAccess0(n) {
     // The host reports one pointer, and a browser numbers the mouse 1.
     if (name === 'pointerId' && owner === 'PointerEvent' && isPure(n.expression)) return '1.0';
     if (eventMembers[owner]?.includes(name) || (owner === 'UIEvent' || owner === 'MouseEvent' || owner === 'KeyboardEvent' || owner === 'WheelEvent' || owner === 'PointerEvent') && Object.values(eventMembers).some(l => l.includes(name))) return ex(n.expression) + '.' + name;
+    // document.body is the canvas for listeners, and the page's body for everything else.
+    if (owner === 'Document' && name === 'body' && ts.isPropertyAccessExpression(n.parent) && !['addEventListener', 'removeEventListener'].includes(n.parent.name.text)) { usesHtml = true; return ex(n.expression) + '.page.body'; }
     if (owner === 'Document' && ['createElement', 'body'].includes(name)) return ex(n.expression) + '.' + name;
+    const htmlAccess = isBody(n.expression) && ['addEventListener', 'removeEventListener'].includes(name) ? undefined : htmlMember(n, name);
+    if (htmlAccess !== undefined) return htmlAccess;
     if (owner === 'URLSearchParams' && ['get', 'has'].includes(name)) return ex(n.expression) + '.' + name;
     if (['Array', 'ReadonlyArray', 'String', 'Number', 'Float32Array', 'Uint8Array', 'Uint32Array', 'Uint16Array', 'Int32Array', 'Float64Array', 'Int16Array', 'Int8Array', 'Set', 'Map', 'WeakMap', 'Console', 'ArrayConstructor', 'NumberConstructor'].includes(owner)) return ex(n.expression) + '.' + name;
     if (owner === 'HTMLCanvasElement' || owner === 'HTMLElement' || owner === 'Element' || owner === 'EventTarget' || owner === 'CanvasRenderingContext2D' || owner === 'CanvasCompositing' || owner.startsWith('Canvas')) {
@@ -962,16 +1064,25 @@ function call(n) {
       if (m[2]) return `Js.test(${str(m[1])}, ${str(m[2])}, ${ex(n.arguments[0])})`;
       return `System.Text.RegularExpressions.Regex.IsMatch(${ex(n.arguments[0])}, ${str(m[1])})`;
     }
+    if (lib && name === 'stopPropagation' && owner === 'Event' && ['THREE.PointerEvent', 'THREE.WheelEvent'].includes(csTypeQuiet(nonNull(objT)))) return `${ex(e.expression)}.stopPropagation()`;
     if (lib && ['preventDefault', 'stopPropagation'].includes(name) && ['Event'].includes(owner)) {
       report.dropped.push(`${rel(n.getSourceFile().fileName)}:${lineOf(n)} ${name}() (Engine.Three has no default browser action)`);
       return null;
     }
-    if (lib && owner === 'Node' && name === 'appendChild') {
+    if (lib && name === 'createElement' && owner === 'Document') {
+      const tag = n.arguments[0];
+      if (ts.isStringLiteral(tag) && tag.text !== 'canvas') {
+        if (!htmlTags.has(tag.text)) return stop('TS2CS_HTML_UI', n, `<${tag.text}> is not drawn by Engine.Three`, `Use "canvas" or one of: ${[...htmlTags].slice(2).join(', ')}.`);
+        usesHtml = true;
+        return `${ex(e.expression)}.createHtmlElement(${ex(tag)})`;
+      }
+    }
+    if (lib && owner === 'Node' && name === 'appendChild' && !isHtml(n.arguments[0])) {
       report.dropped.push(`${rel(n.getSourceFile().fileName)}:${lineOf(n)} appendChild (the host owns the window)`);
       return null;
     }
     if (lib && (owner === 'Window' || owner === 'EventTarget' || owner === 'HTMLElement' || owner === 'Element') && (name === 'addEventListener' || name === 'removeEventListener')) {
-      const target = ts.isIdentifier(e.expression) && e.expression.text === 'window' ? 'window' : 'dom';
+      const target = ts.isIdentifier(e.expression) && e.expression.text === 'window' ? 'window' : isHtml(e.expression) && !isBody(e.expression) ? 'html' : 'dom';
       const ev = n.arguments[0];
       // Nothing opens a context menu in the engine: a listener that only prevents it has nothing to do.
       const onlyPrevents = f => ts.isArrowFunction(f) && (ts.isBlock(f.body) ? f.body.statements.length === 1 && ts.isExpressionStatement(f.body.statements[0]) && prevents(f.body.statements[0].expression) : prevents(f.body));
@@ -2004,7 +2115,7 @@ function emitModule(sf) {
   if (isEntry) {
     const order = initOrder(sf).filter(m => m !== sf).map(m => `        ${className(m)}.Init();\n`).join('');
     const renderer = findRenderer(sf);
-    out += `\n    public static THREE.WebGLRenderer Create()\n    {\n${order}        Init();\n        return ${renderer};\n    }\n`;
+    out += `\n    public static THREE.WebGLRenderer Create()\n    {\n/*page*/${order}        Init();\n        return ${renderer};\n    }\n`;
   }
   out += '}\n';
   return out;
@@ -2162,6 +2273,7 @@ for (const sf of sources) depsOf.set(sf, checkImports(sf));
 const outputs = new Map();
 const tsErrors = stops.length;
 dummy = sources[0];
+findScreenDecls();
 findGrowingArrays();
 findUniformTypes();
 {
@@ -2169,6 +2281,7 @@ findUniformTypes();
   const tscFiles = new Set(stops.filter(s => s.code === 'TS2CS_TSC').map(s => s.file));
   for (const sf of sources) if (!tscFiles.has(rel(sf.fileName))) outputs.set(className(sf), emitModule(sf));
 }
+checkPage();
 // line accounting
 const lineStats = {};
 for (const sf of sources) {
@@ -2193,6 +2306,7 @@ const result = {
   stops: Object.fromEntries(Object.entries(byCode).sort().map(([k, v]) => [k, v.size])),
   lines: lineStats,
   omittedHtml,
+  htmlNotes: [...new Set(htmlNotes)],
   dropped: report.dropped,
   bridged: report.bridged,
   closures: report.closures,
@@ -2208,10 +2322,13 @@ if (args['emit-js']) {
     fs.writeFileSync(path.join(jsDir, path.basename(sf.fileName, '.ts') + '.js'), out.outputText);
   }
 }
+for (const n of new Set(htmlNotes)) console.error('note: ' + n);
 if (unique.length) { console.error(`ts2cs: stopped (${unique.length} diagnostics) in ${elapsedMs.toFixed(0)} ms`); process.exit(1); }
 if (outDir) {
   fs.mkdirSync(outDir, { recursive: true });
-  for (const [name, text] of outputs) fs.writeFileSync(path.join(outDir, `${name}.cs`), text.replace(/\r\n/g, '\n'));
+  const quotes = '"'.repeat(Math.max(3, ...[...pageHtml.matchAll(/"+/g)].map(m => m[0].length + 1)));
+  const load = usesHtml && htmlMode !== 'omit' ? `        THREE.document.loadHtml(\n${quotes}\n${pageHtml}\n${quotes});\n` : '';
+  for (const [name, text0] of outputs) { const text = text0.replace('/*page*/', () => load); fs.writeFileSync(path.join(outDir, `${name}.cs`), text.replace(/\r\n/g, '\n')); }
   let types = '// <auto-generated> ts2cs: object literal types without a name. Do not edit by hand.\n#nullable enable annotations\nusing THREE = Engine.Three.THREE;\nusing Engine.Three.Addons;\n\n';
   for (const c of [...anonClasses.values()].sort((a, b) => a.name < b.name ? -1 : 1)) {
     types += `public sealed class ${c.name}\n{\n${c.fields.map(([n, t]) => `    public ${t} ${esc(n)} = default!;\n`).join('')}}\n`;

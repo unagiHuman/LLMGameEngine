@@ -68,7 +68,7 @@ J4 で A の鹿（ゲーム側 `src/shell.html` と `src/index.js`、一字も�
 
 ## 見える HTML（J9a、JS のゲーム `Engine.Js.Game`）
 
-JS のゲーム（template `js-three`・`js-ecs`、`JsGameOptions.HtmlUi` が既定の true）では、ページの HTML を engine の UI で canvas の上に描く（`js/engine/ui.js` が CSS と layout、`JsHtmlUi.cs` が engine の `UiCanvas` で描く）。`Samples.ThreeJs` の入口（J4）は描かない（下の1〜4の「J4 の入口」）。
+JS のゲーム（template `js-three`・`js-ecs`、`JsGameOptions.HtmlUi` が既定の true）では、ページの HTML を engine の UI で canvas の上に描く（`js/engine/ui.js` が CSS と layout、`JsHtmlUi.cs` が `Engine.Rendering` の `HtmlUiPainter` で描く。`Engine.Three` の `THREE.document.page` も同じ規則の C# 版と同じ painter を使う：`ThreeHtmlLayout.cs`。片方を変えたら `tools/ts2cs/tests/html.mjs` で比べる）。`Samples.ThreeJs` の入口（J4）は描かない（下の1〜4の「J4 の入口」）。
 
 | 部品 | 中身 |
 | --- | --- |

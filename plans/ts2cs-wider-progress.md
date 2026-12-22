@@ -95,3 +95,21 @@ GTAO・SSR・TAA の小さなシーン（どれも CSM の影つき、1280×720�
 - js-three の SDK の three には `postprocessing`・`csm` などの addon が入っていない（比較では r174 の物を置いた）。
 
 Mac と iPhone では未確認。
+
+## HTML の画面（2026-12-23）
+
+`index.html` の文字・ボタン・箱と、スクリプトが作る要素を、変換した C# のゲームでも描く。`Engine.Three` に `THREE.document.page` を足し、CSS の配置は js-three の `ui.js` と同じ規則を C# で持つ（`ThreeHtmlLayout.cs`）。絵は両方とも `HtmlUiPainter` で描く。
+
+- 確認：
+  - `tools/ts2cs/tests/html.mjs`：11 ページの描く物の一覧が `ui.js` と C# で一致。変換したゲームのボタン・窓・canvas へのクリックの行き先も一致。
+  - 同じゲームの C# 版と JS 版（1280×720、NativeAOT の製品）：HTML の部分は全画素が同じ。差は時刻で回る箱の輪郭だけ。
+  - `ts-fish-2` は `"html": "omit"` なしで停止 0。前は落としていた操作説明が出る。
+  - HTML の無い `game-three` の絵は、前の SDK と全画素が同じ。
+- 停止の数（前 → 後）：fish-school-simulator 120 → 90、fish-school-win 111 → 96、j22-fish 27 → 22、ts-fish-2 5 → 0。残りの主な理由は音声。
+- 一緒に直した `ui.js` の誤り：相対配置の箱の中の文字が動かない、`<body>` と位置を指定しない箱の `overflow: hidden` が絶対配置の子を切る。
+- `const canvas = renderer.domElement` と、それを受ける関数・class が C# の型の誤りになっていた。`THREE.DomElement` として写す。
+- 残り：
+  - 入力欄・選択・画像・表は描かない（変換で止まる）。文字は 1 種類の font。
+  - グラデーションの背景は角丸の外側まで四角く塗られる（js-three も同じ。前からの制限）。
+  - iPhone のタッチでボタンが押せるかは未確認。今の host は mouse の pointer だけを渡すので、押せない見込み。
+  - 次は音声（項目 3）。

@@ -37,6 +37,8 @@ public interface ISkeletonThreeAssets
     string? ThreeDirectOutput => null;
     /// <summary>The contract message that rejected the last UpdateScene, or null when it was accepted. A rejected frame keeps the previous image.</summary>
     string? ThreeFrameRejection => null;
+    /// <summary>The scene's visible HTML as a layer over the frame. Captures include it, as they do for a js-three game.</summary>
+    UiLayer? ThreeHtml(int width, int height) => null;
     void SetThreeAssets(Engine.Three.ThreeAssetSnapshot assets);
     void SetThreeDeviceCapabilities(RenderDeviceCapabilities capabilities) { }
 }
@@ -944,6 +946,12 @@ public sealed class GameShell : IDisposable
     private readonly HudLines presentationLines = new();
     private RenderSceneFrame WithHud(RenderSceneFrame frame, int width, int height)
     {
+#if SKELETON_DEV
+        var html = (Rules.RetainedScene as ISkeletonThreeAssets)?.ThreeHtml(width, height);
+#else
+        var html = ((object)Rules as ISkeletonThreeAssets)?.ThreeHtml(width, height);
+#endif
+        if (html is not null) frame = frame.WithOverlay(html);
         if (HideCaptureOverlay) return frame;
         var lines = presentationLines;
         lines.Clear();
@@ -956,7 +964,8 @@ public sealed class GameShell : IDisposable
         var advice = WindowsTextRasterizer.FitWithCanvasAdvice(label, new(FontSize: 22, Width: canvasWidth, Height: canvasHeight), 12);
         if (!advice.Fits) throw new TextAssetException(advice);
         var ui = new UiDocument(); ui.AddImage("hud", UiRectTransform.Fixed(16,16,canvasWidth,canvasHeight), text.GetOrCook(label, advice.Options).Texture);
-        return frame.WithOverlay(ui.Layout(width,height).Draw(new UiInteraction()));
+        var hud = ui.Layout(width,height).Draw(new UiInteraction());
+        return frame.WithOverlay(html is null ? hud : UiLayer.Compose(html, hud));
     }
     private static RenderSceneFrame BuildScene(RenderSceneBuilder builder, ForwardBinding binding, bool authorOrder, bool shadows)
         => authorOrder ? builder.BuildFrameInAuthorOrder(binding, "main", shadowEnabled: shadows)

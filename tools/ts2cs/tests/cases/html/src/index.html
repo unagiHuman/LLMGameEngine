@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><title>html</title>
+<style>
+  :root { --accent: #4fd1c5; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #06263d; color: #eaf4f8; font-family: system-ui, sans-serif; }
+  #top { position: fixed; left: 0; right: 0; top: 0; display: flex; justify-content: space-between; align-items: center; padding: 12px 18px; }
+  .badge { background: rgba(4, 24, 38, .7); border-radius: 18px; padding: 6px 16px; font-size: 18px; font-weight: 600; }
+  .badge.hot { color: #ffd166; }
+  #menu { position: absolute; left: 50%; top: 130px; width: 360px; margin-left: -200px; padding: 20px; border: 1px solid var(--accent);
+    border-radius: 14px; background: linear-gradient(to bottom, #0b3b57, #06263d); }
+  #menu h1 { margin: 0 0 12px; font-size: 30px; text-align: center; }
+  #menu p { margin: 8px 0; line-height: 1.6; }
+  .row { display: flex; gap: 10px; margin-top: 16px; }
+  .row button { flex: 1; padding: 10px; font-size: 16px; color: #04202f; background: var(--accent); border: none; border-radius: 8px; }
+  .row button:hover { background: #7fe5db; }
+  .row button:disabled { opacity: .4; }
+  #help { position: absolute; left: 12px; bottom: 10px; color: #cfe6f2; font-size: 13px; }
+</style></head>
+<body>
+  <div id="top"><span id="score" class="badge">SCORE 0</span><span class="badge">TIME 0:42</span></div>
+  <div id="menu">
+    <h1>潮の庭</h1>
+    <p>群れを導いて、光の筋を追いかけてください。<b>WASD</b> で動きます。</p>
+    <div class="row"><button id="start">はじめる</button><button id="load" disabled>つづきから</button></div>
+  </div>
+  <div id="help">H: help · drag: look</div>
+  <script type="module" src="./index.js"></script>
+</body></html>

@@ -1,1 +1,10 @@
 TS2CS_HTML_UI src/index.html:3:1
+TS2CS_HTML_UI src/index.html:3:1
+TS2CS_HTML_UI src/index.html:4:1
+TS2CS_DOM_API src/index.ts:6:1
+TS2CS_DOM_API src/index.ts:7:1
+TS2CS_HTML_UI src/index.ts:8:1
+TS2CS_DOM_API src/index.ts:9:7
+TS2CS_HTML_UI src/index.ts:9:15
+TS2CS_HTML_UI src/index.ts:10:14
+TS2CS_HTML_UI src/index.html:2:1

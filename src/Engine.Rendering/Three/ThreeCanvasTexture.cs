@@ -21,13 +21,22 @@ public static partial class THREE
         public DomElement body => lastCreatedRenderer?.domElement ?? throw new RenderContractException("THREE_DOCUMENT_BODY",
             "document.body is the renderer's input surface. Create the WebGLRenderer before using document.body or document.addEventListener.");
 
-        /// <summary>Pointer events ("click", "pointerdown", ...) on the presentation surface; see <see cref="body"/>.</summary>
-        public void addEventListener(string type, Action callback)
+        /// <summary>Pointer events ("click", "pointerdown", ...) of the window: on the canvas and on the visible HTML.</summary>
+        public void addEventListener(string type, Action callback) => window.addEventListener(type, callback);
+        public void addEventListener(string type, Action<PointerEvent> callback) => window.addEventListener(type, callback);
+
+        /// <summary>The visible HTML of this scene's window, drawn over the scene. Add elements to <c>page.body</c>.</summary>
+        public HtmlPage page => window.Html ??= new();
+        /// <summary>Adds a page's HTML (style sheets, body and its elements) to <see cref="page"/>. Call it in IScene.Create.</summary>
+        public void loadHtml(string html) => page.Load(html);
+        /// <summary>An element of the visible HTML (createElement makes a canvas).</summary>
+        public HtmlElement createHtmlElement(string tagName) => new(tagName);
+        public HtmlElement? getElementById(string id) => window.Html?.Find(e => e.id == id);
+        public HtmlElement? querySelector(string selector)
         {
-            ArgumentNullException.ThrowIfNull(callback);
-            body.addEventListener(type, (PointerEvent _) => callback());
+            var tests = HtmlCss.Split(selector, ',').Select(s => page.Selector(s)?.Match ?? throw HtmlError("SELECTOR", $"'{s}' is outside the supported selectors.")).ToList();
+            return page.Find(e => tests.Exists(t => t(e)));
         }
-        public void addEventListener(string type, Action<PointerEvent> callback) => body.addEventListener(type, callback);
     }
 
     public sealed class CanvasElement
