@@ -29,7 +29,9 @@ process.on?.('unhandledRejection', e => globalThis.__pageError(e));
 let env = null;
 const pg = page({html: cfg.html, url: cfg.url, width: cfg.width, height: cfg.height, devicePixelRatio: cfg.devicePixelRatio ?? 1, makeGl(canvas, attrs) {
   if (env) throw Error('a second WebGL2 canvas is not in the Engine.Js browser surface');
-  env = environment({host, ring: globalThis.__ring, partWords: globalThis.__partWords, info, width: canvas.width, height: canvas.height, canvas});
+  env = environment({host, ring: globalThis.__ring, partWords: globalThis.__partWords, info, width: 0, height: 0, canvas});
+  // The backend's canvas starts at 300x150: a page that sized its canvas before getContext (WebGPURenderer does) tells it here.
+  canvas.resizeDrawingBuffer(canvas.width, canvas.height);
   env.attributes = attrs || {};
   return env.gl;
 }});

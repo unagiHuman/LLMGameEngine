@@ -8,7 +8,14 @@ using VkBuffer = Silk.NET.Vulkan.Buffer;
 
 namespace Engine.Rendering.WebGL2;
 
-sealed class GlBuffer { public VkBuffer Buf; public DeviceMemory Mem; public ulong Size; }
+sealed class GlBuffer {
+    public VkBuffer Buf; public DeviceMemory Mem; public ulong Size;
+    /// <summary>A small buffer only ever used as a uniform buffer keeps its bytes here instead of in a Vulkan buffer: a draw copies
+    /// them into the frame's uniform ring when they changed, so that three.js's per-object bufferData does not end the render pass.</summary>
+    public byte[] Shadow; public bool ShadowDirty; public long ShadowGen = -1; public ulong ShadowOff;
+}
+/// <summary>A std140 uniform block or a std430 storage block: its Vulkan binding and the GL binding point it reads.</summary>
+sealed class BlockBinding { public string Name; public uint Binding; public int Size, Point; }
 sealed class Attrib { public bool Enabled; public int Buffer, Size = 4, Type = 0x1406, Stride; public bool Norm, Integer; public long Offset; public int Divisor; }
 sealed class Vao { public Attrib[] A = Enumerable.Range(0, 16).Select(_ => new Attrib()).ToArray(); public int Element; public int Version; public int CacheProgram = -1, CacheVersion = -1, CacheLayout; }
 sealed class GlTexture {
@@ -37,6 +44,9 @@ sealed class GlProgram {
     public List<UniformInfo> Uniforms = new(); public List<(string name, int type, int size, int loc)> Attribs = new();
     public List<(UniformInfo u, int element)> Locs = new(); public Dictionary<string, int> LocByName = new();
     public List<IoVar> Inputs = new(); public List<SamplerBinding> Samplers = new();
+    public List<BlockBinding> Blocks = new(), Storage = new();
+    /// <summary>ENGINE_compute: the compute stage is Vs/VsWords/VsData (default block at binding 0) and there is no Fs.</summary>
+    public bool IsCompute; public Pipeline ComputePipe;
     public double CompileMs; public string VsFile, FsFile; public uint[] VsWords, FsWords; public long Epoch = -1;
     public bool UsesWindowY;
     /// <summary>Colour outputs the fragment stage writes (a bit per location), and those that are not float.</summary>
@@ -59,7 +69,9 @@ unsafe sealed partial class Executor : IDisposable {
     readonly Dictionary<int, Fbo> fbos = new(); readonly Dictionary<int, GlTexture> rbs = new();
     readonly Dictionary<int, GlProgram> programs = new(); readonly Dictionary<int, Vao> vaos = new();
     // GL state
-    int arrayBuffer, otherBuffer; Vao vao; GlProgram program; int drawFb, readFb, boundRb;
+    int arrayBuffer, uniformBuffer, copyReadBuffer, copyWriteBuffer, storageBuffer, otherBuffer;
+    const int GlUniformBuffer = 0x8A11, GlStorageBuffer = 0x90D2, MaxShadow = 65536;
+    readonly (int id, ulong offset, ulong size)[] uniformPoints = new (int, ulong, ulong)[24], storagePoints = new (int, ulong, ulong)[16]; Vao vao; GlProgram program; int drawFb, readFb, boundRb;
     int activeUnit; readonly int[,] units = new int[32, 4]; // 0=2D 1=cube 2=3D 3=2DArray
     bool blend, depthTest, cull, scissorTest, polyOffset, stencilTest, alphaToCoverage;
     int eqRgb = 0x8006, eqA = 0x8006, srcRgb = 1, dstRgb = 0, srcA = 1, dstA = 0, depthFunc = 0x201, cullMode = 0x405, frontFace = 0x901, colorMask = 15;
@@ -114,17 +126,23 @@ unsafe sealed partial class Executor : IDisposable {
                 case Op.DELETE_BUFFER: { if (buffers.Remove(w[i++], out var b) && b.Buf.Handle != 0) { var (bb, bm) = (b.Buf, b.Mem); g.Later(() => g.DestroyBuffer(bb, bm)); } break; }
                 case Op.BIND_BUFFER: {
                     int t = w[i++], id = w[i++];
-                    if (t == 0x8893) { vao.Element = id; } else if (t == 0x8892) arrayBuffer = id; else otherBuffer = id;
+                    if (t == 0x8893) { vao.Element = id; } else BindSlot(t, id);
+                    if (t != GlUniformBuffer && id != 0) Materialize(buffers[id]);
                     break;
                 }
                 case Op.BUFFER_DATA: {
                     int t = w[i++], size = w[i++];
                     var data = Payload(w, ref i, ext);
                     var b = buffers[BufferFor(t)];
+                    if (t == GlUniformBuffer && size <= MaxShadow && b.Buf.Handle == 0) {
+                        if (b.Shadow == null || b.Shadow.Length != size) b.Shadow = new byte[size]; else if (data.Length < size) Array.Clear(b.Shadow);
+                        data.CopyTo(b.Shadow); b.Size = (ulong)size; b.ShadowDirty = true;
+                        break;
+                    }
                     if (b.Buf.Handle == 0 || b.Size != (ulong)size) {
                         if (b.Buf.Handle != 0) { var (bb, bm) = (b.Buf, b.Mem); g.Later(() => g.DestroyBuffer(bb, bm)); }
-                        (b.Buf, b.Mem, _) = g.CreateBuffer((ulong)size, BufferUsageFlags.VertexBufferBit | BufferUsageFlags.IndexBufferBit | BufferUsageFlags.UniformBufferBit | BufferUsageFlags.TransferDstBit | BufferUsageFlags.TransferSrcBit, false);
-                        b.Size = (ulong)size;
+                        b.Shadow = null; // a uniform buffer that outgrew the shadow size
+                        CreateGpuBuffer(b, (ulong)size);
                     }
                     if (data.Length > 0) UploadBuffer(b, 0, data);
                     break;
@@ -132,9 +150,33 @@ unsafe sealed partial class Executor : IDisposable {
                 case Op.BUFFER_SUB_DATA: {
                     int t = w[i++], dst = w[i++];
                     var data = Payload(w, ref i, ext);
-                    UploadBuffer(buffers[BufferFor(t)], (ulong)dst, data);
+                    var b = buffers[BufferFor(t)];
+                    if (b.Shadow != null) {
+                        if ((ulong)dst + (ulong)data.Length > b.Size) throw new Exception("bufferSubData out of range");
+                        data.CopyTo(b.Shadow.AsSpan(dst)); b.ShadowDirty = true;
+                    } else UploadBuffer(b, (ulong)dst, data);
                     break;
                 }
+                case Op.UNIFORM_BLOCK_BINDING: { int id = w[i++], block = w[i++], point = w[i++]; programs[id].Blocks[block].Point = point; break; }
+                case Op.BIND_BUFFER_RANGE: {
+                    int t = w[i++], point = w[i++], id = w[i++], offset = w[i++], size = w[i++]; // size -1: the whole buffer
+                    BindSlot(t, id);
+                    if (t == GlStorageBuffer && id != 0) Materialize(buffers[id]);
+                    (t == GlUniformBuffer ? uniformPoints : storagePoints)[point] = (id, (ulong)offset, size < 0 ? ulong.MaxValue : (ulong)size);
+                    break;
+                }
+                case Op.CLEAR_BUFFER: { int kind = w[i++], index = w[i++], type = w[i++]; var v = w.Slice(i, 4); i += 4; ClearBuffer(kind, index, type, v); break; }
+                case Op.COPY_BUFFER: {
+                    int rt = w[i++], wt = w[i++], src = w[i++], dst = w[i++], size = w[i++];
+                    var a = buffers[BufferFor(rt)]; var b = buffers[BufferFor(wt)]; Materialize(a); Materialize(b);
+                    if ((ulong)(src + size) > a.Size || (ulong)(dst + size) > b.Size) throw new Exception("copyBufferSubData out of range");
+                    BeforeTransfer(); var region = new BufferCopy((ulong)src, (ulong)dst, (ulong)size);
+                    if (size > 0) vk.CmdCopyBuffer(g.Cmd, a.Buf, b.Buf, 1, &region);
+                    needBarrier = true;
+                    break;
+                }
+                case Op.READ_BUFFER_DATA: { int t = w[i++], src = w[i++], size = w[i++]; ReadBufferData(buffers[BufferFor(t)], src, size); break; }
+                case Op.DISPATCH: { int x = w[i++], y = w[i++], z = w[i++]; Dispatch((uint)x, (uint)y, (uint)z); break; }
                 case Op.CREATE_TEXTURE: textures[w[i]] = new GlTexture { Id = w[i] }; i++; break;
                 case Op.DELETE_TEXTURE: { if (textures.Remove(w[i++], out var t)) Destroy(t); break; }
                 case Op.BIND_TEXTURE: { int t = w[i++], id = w[i++]; units[activeUnit, TargetSlot(t)] = id; break; }
@@ -422,7 +464,26 @@ unsafe sealed partial class Executor : IDisposable {
         i += (n + 3) >> 2;
         return b;
     }
-    int BufferFor(int target) => target == 0x8893 ? vao.Element : target == 0x8892 ? arrayBuffer : otherBuffer;
+    int BufferFor(int target) => target switch {
+        0x8893 => vao.Element, 0x8892 => arrayBuffer, GlUniformBuffer => uniformBuffer, 0x8F36 => copyReadBuffer, 0x8F37 => copyWriteBuffer, GlStorageBuffer => storageBuffer, _ => otherBuffer
+    };
+    void BindSlot(int target, int id) {
+        switch (target) {
+            case 0x8892: arrayBuffer = id; break; case GlUniformBuffer: uniformBuffer = id; break;
+            case 0x8F36: copyReadBuffer = id; break; case 0x8F37: copyWriteBuffer = id; break;
+            case GlStorageBuffer: storageBuffer = id; break; default: otherBuffer = id; break;
+        }
+    }
+    void CreateGpuBuffer(GlBuffer b, ulong size) {
+        (b.Buf, b.Mem, _) = g.CreateBuffer(size, BufferUsageFlags.VertexBufferBit | BufferUsageFlags.IndexBufferBit | BufferUsageFlags.UniformBufferBit | BufferUsageFlags.StorageBufferBit | BufferUsageFlags.TransferDstBit | BufferUsageFlags.TransferSrcBit, false);
+        b.Size = size;
+    }
+    // A uniform-only buffer that gets another use (vertex, storage, copy) moves to a Vulkan buffer.
+    void Materialize(GlBuffer b) {
+        if (b.Shadow == null) return;
+        var bytes = b.Shadow; b.Shadow = null;
+        CreateGpuBuffer(b, (ulong)bytes.Length); UploadBuffer(b, 0, bytes);
+    }
     static int TargetSlot(int t) => t switch { 0x0DE1 => 0, 0x8513 => 1, 0x806F => 2, 0x8C1A => 3, _ => throw new Exception("texture target 0x" + t.ToString("X")) };
     GlTexture Bound(int target) {
         if (target >= 0x8515 && target <= 0x851A) target = 0x8513;

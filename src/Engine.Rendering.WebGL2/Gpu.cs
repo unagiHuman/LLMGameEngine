@@ -140,9 +140,9 @@ unsafe sealed class Gpu {
     }
     // Released while recording slot k: freed when slot k's engine fence completes. Outside a frame: immediately (device idle).
     public void Later(Action a) { if (Slot >= 0) garbage[Slot].Add(a); else a(); }
-    public void PushDescriptors(PipelineLayout layout, uint count, WriteDescriptorSet* writes) {
-        if (Core14) vk.CmdPushDescriptorSet(Cmd, PipelineBindPoint.Graphics, layout, 0, count, writes);
-        else pushKhr.CmdPushDescriptorSet(Cmd, PipelineBindPoint.Graphics, layout, 0, count, writes);
+    public void PushDescriptors(PipelineLayout layout, uint count, WriteDescriptorSet* writes, PipelineBindPoint point = PipelineBindPoint.Graphics) {
+        if (Core14) vk.CmdPushDescriptorSet(Cmd, point, layout, 0, count, writes);
+        else pushKhr.CmdPushDescriptorSet(Cmd, point, layout, 0, count, writes);
     }
     public double PipelineMs; public bool UsesDriverCache;
     public Pipeline CreatePipeline(GraphicsPipelineCreateInfo* ci) {
@@ -152,6 +152,15 @@ unsafe sealed class Gpu {
         UsesDriverCache = cache.Handle != 0;
         if (cache.Handle == 0) Check(vk.CreateGraphicsPipelines(Device, default, 1, ci, null, &pipe));
         else lock (Renderer.RecorderPipelineCacheAccess) Check(vk.CreateGraphicsPipelines(Device, cache, 1, ci, null, &pipe));
+        PipelineMs += System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds;
+        return pipe;
+    }
+    public Pipeline CreateComputePipeline(ComputePipelineCreateInfo* ci) {
+        Pipeline pipe;
+        long t = System.Diagnostics.Stopwatch.GetTimestamp();
+        var cache = Renderer.RecorderPipelineCache;
+        if (cache.Handle == 0) Check(vk.CreateComputePipelines(Device, default, 1, ci, null, &pipe));
+        else lock (Renderer.RecorderPipelineCacheAccess) Check(vk.CreateComputePipelines(Device, cache, 1, ci, null, &pipe));
         PipelineMs += System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds;
         return pipe;
     }

@@ -140,8 +140,18 @@ WebGL2 (three.js r174's use, multisampled renderbuffers, blit resolve, multiple 
     (e.g. a `MeshBasicMaterial` drawn into a `count: 2` target) or `WEBGL2_DRAW_BUFFER_OUTPUT_TYPE`.
   - Throws where it is called: `WEBGL2_DRAW_BUFFERS_INVALID` (an entry other than `NONE` or its own `COLOR_ATTACHMENTi`),
     `WEBGL2_DRAW_BUFFERS_LIMIT`, `WEBGL2_COLOR_ATTACHMENT_LIMIT`, `WEBGL2_READ_BUFFER_INVALID`.
-  - Not built: integer color targets, `clearBuffer*` (the methods are absent), a blend state per target
+  - Not built: integer color targets, a blend state per target
     (`OES_draw_buffers_indexed` is not offered), `gl_FragData` in GLSL ES 1.00, one `blitFramebuffer` into several targets.
+- Uniform blocks (`bindBufferBase` / `bindBufferRange`, 24 points), `copyBufferSubData`, `getBufferSubData` (waits for the GPU)
+  and `clearBufferfv/iv/uiv/fi`. three.js's `WebGPURenderer({forceWebGL: true})` and TSL node materials (`three/webgpu`,
+  `three/tsl`) run on these; there is no `navigator.gpu`. A block without a buffer of its size is not drawn and is named once:
+  `WEBGL2_BLOCK_WITHOUT_BUFFER`. three.js r174's WebGL2 path resolves only the color of a multisampled target, so its
+  `depthTexture` stays unwritten (in a browser too): copy the depth with `blitFramebuffer`.
+- GPU compute: `const cs = gl.getExtension('ENGINE_compute')` (the engine only; in a browser it is `null`, use WebGPU there).
+  Create a shader of type `cs.COMPUTE_SHADER` in GLSL ES 3.10 (`#version 310 es`), link it alone in a program, set uniforms as usual, bind
+  storage buffers with `gl.bindBufferBase(cs.SHADER_STORAGE_BUFFER, n, buffer)` for `layout(std430, binding = n)` (0..15), and call
+  `cs.dispatchCompute(x, y, z)`. The engine orders dispatches and draws: no barrier calls. The same buffer can be a vertex
+  attribute, so results need not come back to JavaScript. Another point throws `WEBGL2_BUFFER_BINDING_POINT`.
 - Loading: `fetch` (GET of `file:`, `data:` and `blob:` URLs, relative to the page; a missing file rejects with
   `TypeError: Failed to fetch` and `JS_FETCH_NOT_FOUND` on the console; http(s) rejects the same way with
   `JS_FETCH_NETWORK`: there is no network), `Blob`, `URL.createObjectURL`, `<img>` (PNG, JPEG, BMP, GIF),

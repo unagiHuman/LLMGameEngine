@@ -171,7 +171,7 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
                     ["MAX_FRAGMENT_UNIFORM_VECTORS"] = Math.Max(224, (int)lim.MaxUniformBufferRange / 16),
                     ["MAX_VARYING_VECTORS"] = Math.Max(15, (int)Math.Min(lim.MaxVertexOutputComponents, lim.MaxFragmentInputComponents) / 4),
                     ["MAX_COLOR_ATTACHMENTS"] = MaxColorTargets(lim), ["MAX_DRAW_BUFFERS"] = MaxColorTargets(lim),
-                    ["MAX_SAMPLES"] = 4, ["MAX_TEXTURE_MAX_ANISOTROPY_EXT"] = (int)lim.MaxSamplerAnisotropy,
+                    ["MAX_SAMPLES"] = 4, ["MAX_UNIFORM_BLOCK_SIZE"] = (int)Math.Min(lim.MaxUniformBufferRange, 65536), ["UNIFORM_BUFFER_OFFSET_ALIGNMENT"] = (int)Math.Max(16, lim.MinUniformBufferOffsetAlignment), ["MAX_TEXTURE_MAX_ANISOTROPY_EXT"] = (int)lim.MaxSamplerAnisotropy,
                 }
             });
         }
@@ -194,6 +194,14 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
     public string Link(int id, string vertexSource, string fragmentSource)
     {
         var p = Executor.Link(compiler, id, vertexSource, fragmentSource, glslDirectory, LinkNotes, ProgramLog);
+        (linking ?? programs)[id] = p;
+        return Executor.ProgramInfo(p);
+    }
+
+    /// <summary>Game thread, at linkProgram of a compute program (ENGINE_compute).</summary>
+    public string LinkCompute(int id, string source)
+    {
+        var p = Executor.LinkCompute(compiler, id, source, LinkNotes, ProgramLog);
         (linking ?? programs)[id] = p;
         return Executor.ProgramInfo(p);
     }
