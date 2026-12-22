@@ -1,0 +1,12 @@
+import * as THREE from 'three';
+const listener = new THREE.AudioListener();
+const ctx = new AudioContext({ sampleRate: 44100 });
+const delay = ctx.createDelay();
+const shaper = new WaveShaperNode(ctx);
+const loud = new GainNode(ctx, { gain: 0.5 });
+const tone = ctx.createOscillator();
+tone.onended = e => console.log(e.type);
+tone.connect(loud, 0, 1);
+const p = ctx.resume();
+ctx.resume().then(() => tone.start());
+tone.frequency.setValueCurveAtTime(new Float32Array(4), 0, 1);

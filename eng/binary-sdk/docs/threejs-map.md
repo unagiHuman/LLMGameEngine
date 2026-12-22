@@ -86,6 +86,7 @@ Generated from `api-search/threejs-map.json` by `eng/generate-threejs-map.ps1`; 
 | `TAARenderPass` | `Engine.Three.Addons.TAARenderPass` | 静止中に accumulate を有効にして 32 標本を蓄積する。視点や場面を変更したら accumulateIndex = -1 で再開する。 | [C#](#example-247) |
 | `CSM` | `Engine.Three.Addons.CSM` | 段ごとに平行光を作る。Create で受影する材質を登録し、投影変更後に updateFrustums、描画前に update を呼ぶ。 | [C#](#example-248) |
 | `CSMHelper` | `Engine.Three.Addons.CSMHelper` | 視錐台と段の境界、各光源の影の範囲を表示する。csm.update() の後に helper.update() を呼ぶ。 | [C#](#example-249) |
+| `Audio / PositionalAudio` | `Engine.Three.THREE.Audio` | ブラウザの Web Audio の class は THREE.WebAudio.* にある。HRTF は equalpower で鳴る。操作するまで鳴らない決まりは無い。撮影と入力の再生では音を出さない。 | [C#](#example-250) |
 
 ## Lower-level engine APIs and other templates
 
@@ -3630,5 +3631,19 @@ var helper = new CSMHelper(csm) { displayPlanes = false };
 scene.add(helper);
 csm.update();
 helper.update();
+```
+
+## Example 250
+
+`Audio / PositionalAudio`
+
+```csharp
+using Engine.Three;
+var camera = new THREE.PerspectiveCamera();
+var listener = new THREE.AudioListener();
+camera.add(listener);
+var hit = new THREE.PositionalAudio(listener);
+hit.setRefDistance(2);
+new THREE.AudioLoader().load("assets/hit.wav", buffer => hit.setBuffer(buffer));
 ```
 

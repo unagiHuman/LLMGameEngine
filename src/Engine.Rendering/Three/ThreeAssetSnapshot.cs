@@ -28,7 +28,7 @@ public sealed class ThreeAssetSnapshot
         stream.Position = 0;
         using var reader = new BinaryReader(stream, Utf8);
         int version = reader.ReadInt32();
-        if (version is not (1 or 2 or 3)) throw Invalid();
+        if (version is not (1 or 2 or 3 or 4)) throw Invalid();
         int count = Count(reader, (int)(stream.Length - stream.Position) / 2);
         var result = new ThreeAssetSnapshot();
         for (int i = 0; i < count; i++)
@@ -37,7 +37,7 @@ public sealed class ThreeAssetSnapshot
             switch (reader.ReadByte())
             {
                 case 1:
-                    result.Add(AssetPath(path, "GLTFLoader", ".glb", ".gltf"), ReadModel(reader, version));
+                    result.Add(AssetPath(path, "GLTFLoader", ".glb", ".gltf"), ReadModel(reader, Math.Min(version, 3)));
                     break;
                 case 2:
                     int samples = reader.ReadInt32();
@@ -45,6 +45,11 @@ public sealed class ThreeAssetSnapshot
                     var diffuse = ReadCube(reader);
                     var specular = ReadCube(reader);
                     result.Add(AssetPath(path, "HDRLoader", ".hdr"), EnvironmentLighting.RestoreFiltered(diffuse, specular, source, samples));
+                    break;
+                case 3:
+                    var sound = new byte[Count(reader, (int)(stream.Length - stream.Position))];
+                    reader.BaseStream.ReadExactly(sound);
+                    result.Add(AssetPath(path, "AudioLoader", THREE.AudioLoader.Extensions), new ThreeSoundFile(sound));
                     break;
                 default: throw Invalid();
             }
@@ -58,11 +63,13 @@ public sealed class ThreeAssetSnapshot
     {
         using var stream = new MemoryStream();
         using var writer = new BinaryWriter(stream, Utf8, leaveOpen: true);
-        // Version 2 adds skins and keys. Version 3 carries budgeted scenes and morphs.
+        // Version 2 adds skins and keys. Version 3 carries budgeted scenes and morphs, version 4 sound files.
         bool animated = assets.Values.Any(asset => asset is ThreeGltfData { Skins.Length: > 0 } or ThreeGltfData { Tracks.Length: > 0 });
         bool extended = assets.Values.OfType<ThreeGltfData>().Any(model =>
             model.Document?.OwnedScene.DeviceBudget is not null || model.Morphs.Count > 0);
-        writer.Write(extended ? 3 : animated ? 2 : 1);
+        bool sounds = assets.Values.Any(asset => asset is ThreeSoundFile);
+        extended |= sounds;
+        writer.Write(sounds ? 4 : extended ? 3 : animated ? 2 : 1);
         writer.Write(assets.Count);
         foreach (var (path, asset) in assets.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
@@ -98,6 +105,12 @@ public sealed class ThreeAssetSnapshot
                 writer.Write(environment.SourceContentSha256);
                 WriteCube(writer, environment.DiffuseCube);
                 WriteCube(writer, environment.SpecularCube);
+            }
+            else if (asset is ThreeSoundFile sound)
+            {
+                writer.Write((byte)3);
+                writer.Write(sound.Bytes.Length);
+                writer.Write(sound.Bytes);
             }
             else throw Invalid();
             if (stream.Length > Array.MaxLength) throw Invalid();
@@ -340,6 +353,9 @@ public sealed class ThreeAssetSnapshot
 
     private static RenderContractException Invalid() => new("THREE_ASSET_PACKAGE", "Invalid or oversized cooked Three asset package.");
 }
+
+/// <summary>An audio file as it is (WAV, MP3, AAC): it is decoded where it plays, at the context's rate.</summary>
+internal sealed record ThreeSoundFile(byte[] Bytes);
 
 internal sealed record ThreeGltfData(RenderSceneDocument? Document, ThreeGltfNode[] Nodes, int[] PlacementNodes,
     GLTFAnimationClip[] Animations, string[] Diagnostics)

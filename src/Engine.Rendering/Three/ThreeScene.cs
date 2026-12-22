@@ -13,6 +13,7 @@ public static partial class THREE
 #if SHADER_DEVELOPMENT_WORKER
         internal DevelopmentGui? Gui;
 #endif
+        internal WebAudio.Session? Audio;
         internal HtmlPage? Html;
         private readonly EventListeners<KeyboardEvent> keyboard = new();
         private readonly List<Action> resizeListeners = [];

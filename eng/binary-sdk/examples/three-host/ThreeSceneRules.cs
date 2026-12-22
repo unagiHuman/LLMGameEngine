@@ -16,6 +16,7 @@ public abstract class ThreeSceneRules<TScene> : IRetainedSceneRules, ISkeletonTh
     public void Step(in Input input) => State.Tick++;
     public void Hud(HudLines hud) { }
 
+    static ThreeSceneRules() => Engine.Assets.WebAudio.WebAudioPlayback.ConnectDecoder();
     private ThreeAssetSnapshot? assets;
     private RenderDeviceCapabilities? device;
     private THREE.WebGLRenderer? createdRenderer;
@@ -39,6 +40,7 @@ public abstract class ThreeSceneRules<TScene> : IRetainedSceneRules, ISkeletonTh
     public string? ThreeFrameRejection => createdRenderer?.frameRejection;
     /// <summary>The scene's visible HTML (THREE.document.page) over the frame; null without one.</summary>
     public UiLayer? ThreeHtml(int width, int height) => createdRenderer?.HtmlLayer(width, height, HtmlTextRasterizer.Shared);
+    public void CloseThreeAudio() => createdRenderer?.CloseAudio();
     private SceneDraw draw = null!;
     private Action<string, string, THREE.ThreeUniformValue>? uniform;
     private Action<string, float[]>? texture;
@@ -118,6 +120,7 @@ public abstract class ThreeSceneRules<TScene> : IRetainedSceneRules, ISkeletonTh
         renderer.SetCaptureView(draw.CaptureView);
         SetDrawSize(draw);
         double milliseconds = State.Tick * (1000.0 / 64);
+        renderer.AdvanceAudio(milliseconds / 1000);
         uniform ??= SetUniform;
         draw.Camera = draw.Presentation is { } frames
             ? frames.Update(renderer, draw.Builder, milliseconds, uniform)
@@ -128,6 +131,7 @@ public abstract class ThreeSceneRules<TScene> : IRetainedSceneRules, ISkeletonTh
         draw.Views = draw.Presentation is { } owner ? owner.Views : renderer.SceneViews();
         renderer.UpdateTextures(texture ??= SetDataTexture);
         renderer.UpdatePostValues(post ??= SetPostValue);
+        renderer.FollowAudio();
     }
 
     private void SetUniform(string program, string name, THREE.ThreeUniformValue value)

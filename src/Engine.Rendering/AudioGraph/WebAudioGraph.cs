@@ -1,6 +1,7 @@
+#nullable disable
 using System.Collections.Concurrent;
 
-namespace Engine.Js.Game.Audio;
+namespace Engine.Rendering.AudioGraph;
 
 /// <summary>J22: the node graph of one Web Audio context (js/engine/audio.js), rendered in quanta of 128 frames as the
 /// Web Audio spec and Chrome do. The page's thread only enqueues commands (<see cref="Post"/>); the thread that renders

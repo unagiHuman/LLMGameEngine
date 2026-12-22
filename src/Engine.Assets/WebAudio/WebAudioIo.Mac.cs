@@ -1,7 +1,9 @@
+#nullable disable
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using Engine.Rendering.AudioGraph;
 
-namespace Engine.Js.Game.Audio;
+namespace Engine.Assets.WebAudio;
 
 // macOS and iOS: the same render thread writes an AudioQueue of the default output device (float stereo at the context's rate; the
 // queue converts for the device). The queue's own thread only says which buffer is free.

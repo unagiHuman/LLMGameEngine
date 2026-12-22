@@ -982,11 +982,11 @@ try{
                     }
                     # Files the scene never loaded cannot change its owned addon snapshot.
                     if(-not $forceProcess){
-                        $changed=@($changed | Where-Object {$_ -notmatch '^assets/.+\.(glb|gltf|hdr)$'})
+                        $changed=@($changed | Where-Object {$_ -notmatch '^assets/.+\.(glb|gltf|hdr|wav|mp3|m4a|aac)$'})
                     }
                 }else{
                     # Older development hosts do not write the Cook input receipt.
-                    $hasPossibleAddon=@(@($accepted.Keys)+@($next.Keys) | Where-Object {$_ -match '^assets/.+\.(glb|gltf|hdr)$'}).Count -gt 0
+                    $hasPossibleAddon=@(@($accepted.Keys)+@($next.Keys) | Where-Object {$_ -match '^assets/.+\.(glb|gltf|hdr|wav|mp3|m4a|aac)$'}).Count -gt 0
                     if($hasPossibleAddon -and @($changed | Where-Object {$_ -like 'assets/*' -or (Test-DevThreeSource $_) -or $shaderFiles -ccontains $_}).Count){
                         $forceProcess=$true
                         $fallbackReason='GAME_DEV_THREE_ASSET_TIER3: the development host does not report its glTF/HDR inputs.'

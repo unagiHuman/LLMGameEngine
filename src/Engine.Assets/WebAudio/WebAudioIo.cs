@@ -1,13 +1,15 @@
+#nullable disable
 using System.Buffers.Binary;
 using System.Runtime.InteropServices;
+using Engine.Rendering.AudioGraph;
 
-namespace Engine.Js.Game.Audio;
+namespace Engine.Assets.WebAudio;
 
 /// <summary>J22: a realtime context's output. A thread of its own renders the graph quantum by quantum into the default
 /// render device through WASAPI shared mode (event driven, float stereo at the device's mix rate, converted by the audio
 /// engine if the device mixes in another format). No device: the same thread runs on a clock (JS_AUDIO_NO_DEVICE) so
 /// that time still goes on. Rendering allocates nothing per block (checked: <see cref="BlockBytes"/>).</summary>
-internal sealed unsafe partial class WasapiOutput : IDisposable
+internal sealed unsafe partial class WasapiOutput : IWebAudioOutput
 {
     private readonly WebAudioGraph graph;
     private readonly Thread thread;
@@ -20,6 +22,8 @@ internal sealed unsafe partial class WasapiOutput : IDisposable
     private readonly float[] stage = new float[WebAudioGraph.Quantum * 2];
     private readonly PcmTap tap;
     public string Device = "", Error;
+    string IWebAudioOutput.Error => Error;
+    double IWebAudioOutput.Latency => StreamLatency + BufferFrames / Math.Max(1, MixRate);
     public double MixRate;
     public int BufferFrames;
     public double StreamLatency;
@@ -206,40 +210,6 @@ internal sealed unsafe partial class WasapiOutput : IDisposable
     [LibraryImport("kernel32.dll")] private static partial nint CreateEventW(nint attributes, int manual, int initial, nint name);
     [LibraryImport("kernel32.dll")] private static partial uint WaitForSingleObject(nint handle, uint ms);
     [LibraryImport("kernel32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool CloseHandle(nint handle);
-}
-
-/// <summary>The test tap (J22): what goes to WASAPI (or to the clock / the fixed-step run), float stereo, as a WAV file.
-/// Set by ENGINE_JS_AUDIO_PCM=&lt;path&gt;.</summary>
-internal sealed class PcmTap : IDisposable
-{
-    private readonly FileStream file;
-    private long frames;
-    private readonly int rate;
-    public PcmTap(string path, int rate = 0)
-    {
-        this.rate = rate;
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
-        file = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read, 1 << 16);
-        file.Write(new byte[44]);
-    }
-    public int Rate { get; set; }
-    public void Write(ReadOnlySpan<float> interleaved)
-    {
-        file.Write(MemoryMarshal.AsBytes(interleaved));
-        frames += interleaved.Length / 2;
-    }
-    public void Dispose()
-    {
-        int r = Rate > 0 ? Rate : rate > 0 ? rate : 48000;
-        Span<byte> h = stackalloc byte[44];
-        "RIFF"u8.CopyTo(h); BinaryPrimitives.WriteUInt32LittleEndian(h[4..], (uint)(36 + frames * 8)); "WAVE"u8.CopyTo(h[8..]);
-        "fmt "u8.CopyTo(h[12..]); BinaryPrimitives.WriteUInt32LittleEndian(h[16..], 16); BinaryPrimitives.WriteUInt16LittleEndian(h[20..], 3);
-        BinaryPrimitives.WriteUInt16LittleEndian(h[22..], 2); BinaryPrimitives.WriteUInt32LittleEndian(h[24..], (uint)r); BinaryPrimitives.WriteUInt32LittleEndian(h[28..], (uint)r * 8);
-        BinaryPrimitives.WriteUInt16LittleEndian(h[32..], 8); BinaryPrimitives.WriteUInt16LittleEndian(h[34..], 32);
-        "data"u8.CopyTo(h[36..]); BinaryPrimitives.WriteUInt32LittleEndian(h[40..], (uint)(frames * 8));
-        file.Position = 0; file.Write(h);
-        file.Dispose();
-    }
 }
 
 /// <summary>decodeAudioData (J22): WAV through the engine's import (Engine.Assets WaveAudioImport), MP3 and AAC (ADTS,

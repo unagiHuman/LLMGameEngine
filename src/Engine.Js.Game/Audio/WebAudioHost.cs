@@ -1,3 +1,5 @@
+using Engine.Assets.WebAudio;
+using Engine.Rendering.AudioGraph;
 using Microsoft.JavaScript.NodeApi;
 
 namespace Engine.Js.Game.Audio;

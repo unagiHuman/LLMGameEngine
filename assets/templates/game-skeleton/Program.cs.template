@@ -421,6 +421,8 @@ using var framePacer = capEnabled ? new WindowFramePacer(window.Handle, capRate)
 #if DEBUG
 DevelopmentTiming(devControl, "window", developmentStage); developmentStage = Stopwatch.GetTimestamp();
 #endif
+// Sound plays in a window with a running clock. Captures and replays render it silently with the game's time.
+if (releaseCaptureView is null && inputReplay is null && devFixedTick < 0) Engine.Assets.WebAudio.WebAudioPlayback.ConnectDevice();
 using var game = GameShell.Create(args[0]);
 #if !DEBUG && !SKELETON_DEV
 (int Width, int Height)? rejectedBuffer = null;

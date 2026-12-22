@@ -357,6 +357,7 @@ function typeName(t, node, ctx = 'value') {
       URLSearchParams: 'URLSearchParams', HTMLCanvasElement: 'THREE.CanvasElement', CanvasRenderingContext2D: 'THREE.CanvasRenderingContext2D',
       CSSStyleDeclaration: 'THREE.HtmlStyle', DOMTokenList: 'THREE.HtmlClassList' };
     if (htmlTypes.has(name)) return 'THREE.HtmlElement';
+    if (audioMembers[name]) return 'THREE.WebAudio.' + name;
     if (name === 'Set') return `HashSet<${typeName(checker.getTypeArguments(t)[0], node)}>`;
     if (name === 'WeakMap') {
       const [k, v] = checker.getTypeArguments(t), value = typeName(v, node);
@@ -694,7 +695,7 @@ function ex0(n) {
       return stop('TS2CS_DYNAMIC_PROPERTY', n, 'delete removes a property at run time', 'Use a Map, or set the field to null.');
     case ts.SyntaxKind.RegularExpressionLiteral: return stop('TS2CS_REGEX', n, 'regular expression value', "Use it directly as /re/.test(s), or compare strings.");
     case ts.SyntaxKind.SpreadElement: return stop('TS2CS_SPREAD', n, 'spread', 'Pass the elements one by one.');
-    case ts.SyntaxKind.VoidExpression: return stop('TS2CS_SYNTAX', n, 'void operator', 'Remove it.');
+    case ts.SyntaxKind.VoidExpression: if (isAudioPromise(n.expression)) return ex(n.expression); return stop('TS2CS_SYNTAX', n, 'void operator', 'Remove it.');
     default: return stop('TS2CS_SYNTAX', n, `${ts.SyntaxKind[n.kind]} is outside the subset`, 'See tools/ts2cs/README.md for the subset.');
   }
 }
@@ -782,6 +783,53 @@ function htmlMember(n, name) {
   if (htmlMembers.has(name) || name === 'innerHTML' && assigned) return ex(n.expression) + dot + name;
   return stop('TS2CS_HTML_UI', n, `element.${name} is not in Engine.Three`, name === 'innerText' ? 'Use textContent.' : name.startsWith('on') ? `Use addEventListener("${name.slice(2)}", …).` : `Use one of: ${[...htmlMembers].join(', ')}, innerHTML (assignment).`);
 }
+// Web Audio: THREE.WebAudio has these classes and members with the browser's names. Anything else stops.
+const audioMembers = {
+  BaseAudioContext: ['sampleRate', 'currentTime', 'destination', 'listener', 'state', 'onstatechange', 'addEventListener', 'removeEventListener', 'createGain', 'createBufferSource', 'createOscillator', 'createPanner', 'createAnalyser', 'createBiquadFilter', 'createBuffer'],
+  AudioContext: ['baseLatency', 'outputLatency', 'resume', 'suspend', 'close', 'addEventListener', 'removeEventListener'],
+  AudioParam: ['value', 'defaultValue', 'minValue', 'maxValue', 'automationRate', 'setValueAtTime', 'linearRampToValueAtTime', 'exponentialRampToValueAtTime', 'setTargetAtTime', 'cancelScheduledValues', 'cancelAndHoldAtTime'],
+  AudioNode: ['context', 'numberOfInputs', 'numberOfOutputs', 'channelCount', 'channelCountMode', 'channelInterpretation', 'connect', 'disconnect'],
+  AudioDestinationNode: ['maxChannelCount'],
+  AudioListener: ['positionX', 'positionY', 'positionZ', 'forwardX', 'forwardY', 'forwardZ', 'upX', 'upY', 'upZ', 'setPosition', 'setOrientation'],
+  GainNode: ['gain'],
+  AudioScheduledSourceNode: ['onended', 'start', 'stop', 'addEventListener', 'removeEventListener'],
+  AudioBufferSourceNode: ['buffer', 'playbackRate', 'detune', 'loop', 'loopStart', 'loopEnd', 'start', 'addEventListener', 'removeEventListener'],
+  OscillatorNode: ['type', 'frequency', 'detune', 'addEventListener', 'removeEventListener'],
+  PannerNode: ['panningModel', 'distanceModel', 'refDistance', 'maxDistance', 'rolloffFactor', 'coneInnerAngle', 'coneOuterAngle', 'coneOuterGain', 'positionX', 'positionY', 'positionZ', 'orientationX', 'orientationY', 'orientationZ', 'setPosition', 'setOrientation'],
+  AnalyserNode: ['fftSize', 'frequencyBinCount', 'minDecibels', 'maxDecibels', 'smoothingTimeConstant', 'getFloatFrequencyData', 'getByteFrequencyData', 'getFloatTimeDomainData', 'getByteTimeDomainData'],
+  BiquadFilterNode: ['type', 'frequency', 'detune', 'Q', 'gain'],
+  AudioBuffer: ['sampleRate', 'length', 'duration', 'numberOfChannels', 'getChannelData', 'copyFromChannel', 'copyToChannel'],
+};
+const audioHint = 'Use the Web Audio members listed in tools/ts2cs/README.md ("Sound"); make other sounds as samples in an AudioBuffer.';
+/** A member of Web Audio; undefined for anything else. */
+function audioMember(n, name, owner) {
+  if (!owner || !Object.hasOwn(audioMembers, owner)) return undefined;
+  if (!audioMembers[owner].includes(name)) return stop('TS2CS_AUDIO', n, `'${owner}.${name}' is not in Engine.Three`, name === 'decodeAudioData' ? 'Use THREE.AudioLoader with a file in assets/.' : audioHint);
+  return ex(n.expression) + (n.questionDotToken ? '?.' : '.') + name;
+}
+/** An event handler of Web Audio: C# calls it without the event. */
+function audioHandler(n) {
+  const f = skipParens(n);
+  if ((ts.isArrowFunction(f) || ts.isFunctionExpression(f)) && f.parameters.length || !ts.isArrowFunction(f) && !ts.isFunctionExpression(f) && nonNull(typeOf(f)).getCallSignatures()[0]?.getParameters().length)
+    return stop('TS2CS_AUDIO', n, 'sound event handler that reads the event', 'Write a function without parameters.');
+  return ts.isArrowFunction(f) || ts.isFunctionExpression(f) ? lambda(f) : ex(f);
+}
+/** ctx.resume(), suspend(), close(): done when they return, so their promise can only be ignored. */
+function audioPromise(n) {
+  let p = n.parent;
+  while (ts.isParenthesizedExpression(p) || ts.isVoidExpression(p)) p = p.parent;
+  return ts.isExpressionStatement(p) || ts.isArrowFunction(p) && !ts.isBlock(n.parent) || ts.isBinaryExpression(p) && ts.isExpressionStatement(p.parent) || ts.isConditionalExpression(p) && ts.isExpressionStatement(p.parent);
+}
+const isAudioPromise = n => { n = skipParens(n); return ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && ['resume', 'suspend', 'close'].includes(n.expression.name.text) && ['BaseAudioContext', 'AudioContext'].includes(checker.getSymbolAtLocation(n.expression.name)?.parent?.getName()); };
+/** typeof AudioContext === 'function': the engine always has it. */
+function audioTypeof(n) {
+  const L = skipParens(n.left), R = skipParens(n.right), op = n.operatorToken.kind;
+  const same = [ts.SyntaxKind.EqualsEqualsToken, ts.SyntaxKind.EqualsEqualsEqualsToken].includes(op), other = [ts.SyntaxKind.ExclamationEqualsToken, ts.SyntaxKind.ExclamationEqualsEqualsToken].includes(op);
+  if (!same && !other || !ts.isTypeOfExpression(L) || !ts.isStringLiteral(R)) return undefined;
+  const e = skipParens(L.expression);
+  if (!(ts.isIdentifier(e) || ts.isPropertyAccessExpression(e) && e.expression.getText() === 'window') || (ts.isIdentifier(e) ? e : e.name).text !== 'AudioContext' || !isLibFile(declFile(checker.getSymbolAtLocation(ts.isIdentifier(e) ? e : e.name)))) return undefined;
+  return String((R.text === 'function') === same);
+}
 const windowMembers = new Set(['innerWidth', 'innerHeight', 'devicePixelRatio', 'location', 'addEventListener', 'removeEventListener']);
 const eventTypes = { window: ['resize', 'blur', 'keydown', 'keyup', 'pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'click', 'wheel'], dom: ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'click', 'wheel'],
   html: ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'click', 'pointerenter', 'pointerleave'] };
@@ -859,6 +907,8 @@ function propAccess0(n) {
       return stop('TS2CS_DOM_API', n, `window.${name} is not in Engine.Three`, domHint(name));
     }
     if (owner === 'Location' && name === 'search') return ex(n.expression) + '.search';
+    const audio = audioMember(n, name, owner);
+    if (audio !== undefined) return audio;
     if (owner === 'TextMetrics') return ex(n.expression) + '.' + name; // the C# compiler checks the member
     if ((owner === 'Set' || owner === 'Map') && name === 'size') return ex(n.expression) + '.Count';
     // The host reports one pointer, and a browser numbers the mouse 1.
@@ -1036,6 +1086,18 @@ function call(n) {
     // window is Window & typeof globalThis: its members have no parent symbol.
     const owner = sym?.parent?.getName() ?? (sym && isLibFile(declFile(sym)) ? sym.declarations[0].parent?.name?.getText() : undefined);
     const lib = sym && isLibFile(declFile(sym));
+    if (lib && owner === 'Promise' && name === 'catch') {
+      // ctx.resume().catch(() => {}): it does not fail.
+      const c = skipParens(e.expression);
+      if (ts.isCallExpression(c) && ts.isPropertyAccessExpression(c.expression) && ['BaseAudioContext', 'AudioContext'].includes(checker.getSymbolAtLocation(c.expression.name)?.parent?.getName()) && audioPromise(n)) return audioMember(c.expression, c.expression.name.text, 'AudioContext') + '()';
+    }
+    if (lib && owner && Object.hasOwn(audioMembers, owner)) {
+      if (['resume', 'suspend', 'close'].includes(name) && !audioPromise(n)) return stop('TS2CS_AUDIO', n, `the promise of AudioContext.${name}`, `Call ${name}() as a statement: it is done when it returns.`);
+      if (['addEventListener', 'removeEventListener'].includes(name)) return `${ex(e)}(${ex(n.arguments[0])}, ${audioHandler(n.arguments[1])})`;
+      if (name === 'disconnect' && n.arguments.length > 1 || name === 'connect' && n.arguments.length > 1 && !n.arguments.slice(1).every(a => a.getText() === '0')) return stop('TS2CS_AUDIO', n, `${name} of a numbered output or input`, 'The nodes of Engine.Three have one output and one input: leave the numbers out.');
+      if (name === 'connect') return `${ex(e)}(${ex(n.arguments[0])})`;
+      return `${ex(e)}(${args_(n)})`;
+    }
     if (ts.isIdentifier(e.expression) && e.expression.text === 'Math' && lib) {
       if (!mathMethods.has(name)) return stop('TS2CS_ES_API', n, `Math.${name} is not in the ts2cs runtime`, 'Write it with the functions listed in tools/ts2cs/runtime/Ts2CsRuntime.cs (JsMath), or add it there.');
       return `JsMath.${name}(${args_(n)})`;
@@ -1255,6 +1317,14 @@ function newExpr(n) {
       return `new ${typeName(t, n)}()`;
     }
     if (name === 'WeakMap' && !n.arguments?.length) return `new ${typeName(t, n)}()`;
+    if (Object.hasOwn(audioMembers, name)) {
+      const a = n.arguments ?? [], o = a[0] && skipParens(a[0]);
+      if (name === 'AudioContext' && !a.length) return 'new THREE.WebAudio.AudioContext()';
+      if (name === 'AudioContext' && a.length === 1 && ts.isObjectLiteralExpression(o) && o.properties.every(p => ts.isPropertyAssignment(p) && (p.name.getText() === 'sampleRate' || p.name.getText() === 'latencyHint' && ts.isStringLiteral(p.initializer))))
+        return `new THREE.WebAudio.AudioContext(new() { ${o.properties.map(p => `${p.name.getText()} = ${ex(p.initializer)}`).join(', ')} })`;
+      if (/Node$/.test(name) && !['AudioNode', 'AudioScheduledSourceNode', 'AudioDestinationNode'].includes(name) && a.length === 1) return `new THREE.WebAudio.${name}(${ex(a[0])})`;
+      return stop('TS2CS_AUDIO', n, `new ${name} with options`, 'Use the create methods of the context (ctx.createGain()) and set the values after.');
+    }
     if (name === 'URLSearchParams') return `new URLSearchParams(${args_(n)})`;
     return stop('TS2CS_DOM_API', n, `new ${name} is not in Engine.Three`, domHint(name));
   }
@@ -1286,6 +1356,8 @@ function operand(n) {
 function binary(n) {
   const k = n.operatorToken.kind;
   const L = n.left, R = n.right;
+  const has = audioTypeof(n);
+  if (has !== undefined) return has;
   if (k === ts.SyntaxKind.CommaToken) return stop('TS2CS_SYNTAX', n, 'comma operator', 'Split into statements.');
   if (k === ts.SyntaxKind.InKeyword) return stop('TS2CS_DYNAMIC_PROPERTY', n, "'in' checks a property at run time", 'Use a field or a Map.');
   if (k === ts.SyntaxKind.InstanceOfKeyword) return `${ex(L)} is ${ex(R)}`;
@@ -1422,6 +1494,8 @@ function assign(n) {
   dynamicPropertyCheck(L);
   if (ts.isPropertyAccessExpression(L) && ts.isIdentifier(L.expression) && L.expression.text === 'window')
     return stop('TS2CS_DOM_API', n, `window.${L.name.text} assignment`, "Use window.addEventListener('" + L.name.text.replace(/^on/, '') + "', ...).");
+  if (ts.isPropertyAccessExpression(L) && ['onended', 'onstatechange'].includes(L.name.text) && Object.hasOwn(audioMembers, checker.getSymbolAtLocation(L.name)?.parent?.getName() ?? ''))
+    return `${ex(L)} = ${skipParens(n.right).kind === ts.SyntaxKind.NullKeyword ? 'null' : audioHandler(n.right)}`;
   if (ts.isPropertyAccessExpression(L) && /^on[a-z]+$/.test(L.name.text))
     return stop('TS2CS_DOM_API', n, `${L.getText()} event property`, "Use addEventListener('" + L.name.text.replace(/^on/, '') + "', ...).");
   if (ts.isPropertyAccessExpression(L) && checker.getSymbolAtLocation(L.name)?.getName() === 'prototype') return stop('TS2CS_EVAL', n, 'prototype assignment', 'Use a class.');
