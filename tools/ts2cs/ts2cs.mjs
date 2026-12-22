@@ -549,6 +549,10 @@ function ex0(n) {
       if (!(from.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) && fromCs === toCs && toCs !== 'object') return ex(n.expression);
       // A downcast between classes is checked at run time in C# (InvalidCastException), where JS would go on with the wrong object.
       const cls = t => { const x = nonNull(t); return (threeSymbolName(x) || (x.isClass?.() && isUserFile(declFile(x.getSymbol())))) && csTypeQuiet(x) !== 'object'; };
+      // mesh.material is Material | Material[] in the declarations and one Material in Engine.Three.
+      const oneOrMany = t => { const x = nonNull(t); return x.isUnion() && x.types.length === 2 && x.types.some(u => checker.isArrayType(u) && x.types.includes(checker.getTypeArguments(u)[0])) ? x.types.find(u => !checker.isArrayType(u)) : null; };
+      const single = oneOrMany(from);
+      if (single && cls(single) && cls(to) && checker.isTypeAssignableTo(nonNull(to), single)) return `((${csTypeQuiet(nonNull(to))})${wrap(n.expression)})`;
       if (cls(from) && cls(to) && checker.isTypeAssignableTo(nonNull(to), nonNull(from))) return `((${csTypeQuiet(nonNull(to))})${wrap(n.expression)})`;
       return stop('TS2CS_CAST', n, `'as' changes the type from '${checker.typeToString(from)}' to '${checker.typeToString(to)}'`, 'Declare the value with the type it has.');
     }

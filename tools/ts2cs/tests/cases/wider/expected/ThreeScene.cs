@@ -70,6 +70,7 @@ public sealed class ThreeScene : THREE.IScene
             u["uMap"].value = target.texture;
             frustum.setFromProjectionMatrix(camera.projectionMatrix);
             meshes[0].visible = frustum.intersectsObject(meshes[0]);
+            (((THREE.MeshBasicMaterial)meshes[1].material)).color.set(0xff8800);
             renderer.render(scene, camera);
         });
     }
