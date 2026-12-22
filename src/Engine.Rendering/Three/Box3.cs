@@ -5,7 +5,7 @@ namespace Engine.Three;
 public static partial class THREE
 {
     /// <summary>An axis-aligned box. Object bounds include descendant meshes and their active instances.</summary>
-    public sealed class Box3(Vector3? min = null, Vector3? max = null)
+    public sealed partial class Box3(Vector3? min = null, Vector3? max = null)
     {
         public Vector3 min { get; set; } = min ?? new(double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity);
         public Vector3 max { get; set; } = max ?? new(double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity);
@@ -50,6 +50,20 @@ public static partial class THREE
             var value = point.value;
             min.set(N.Vector3.Min(min.value, value));
             max.set(N.Vector3.Max(max.value, value));
+            return this;
+        }
+
+        public Box3 expandByVector(Vector3 vector)
+        {
+            min.sub(vector);
+            max.add(vector);
+            return this;
+        }
+
+        public Box3 expandByScalar(double scalar)
+        {
+            min.set(min.x - scalar, min.y - scalar, min.z - scalar);
+            max.set(max.x + scalar, max.y + scalar, max.z + scalar);
             return this;
         }
 

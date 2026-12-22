@@ -85,7 +85,8 @@ public static partial class THREE
         public void removeEventListener(string type, Action<WheelEvent> callback)
             => wheelListeners.Remove(WheelType(type), callback);
 
-        private static string PointerType(string type) => type is "pointerdown" or "pointermove" or "pointerup" or "pointercancel" or "click"
+        internal static bool IsPointer(string type) => type is "pointerdown" or "pointermove" or "pointerup" or "pointercancel" or "click";
+        private static string PointerType(string type) => IsPointer(type)
             ? type : throw ThreeContract.Unsupported($"domElement event '{type}'", "Use pointerdown, pointermove, pointerup, pointercancel or click.");
         private static string WheelType(string type) => type == "wheel"
             ? type : throw ThreeContract.Unsupported($"domElement event '{type}'", "Use wheel.");
