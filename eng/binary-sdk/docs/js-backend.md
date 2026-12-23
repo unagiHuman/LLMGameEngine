@@ -125,6 +125,18 @@ The SDK carries three.js r174 (`js/three/r174`, MIT, with its LICENSE and SHA256
 `node_modules/three` unless the game folder has its own `node_modules/three/package.json`; then the game's whole
 `node_modules` is copied and used (Node's resolver, `three/addons/*` included). Only r174 is checked; other versions
 may work but are unconfirmed. The product prints `[engine] three.js r<REVISION> (<version>) from <path>` at start.
+All of three.js' add-ons are there (`three/addons/...`, `import {...} from 'three/addons'`), except the large libraries nothing
+else needs (`libs/ammo`, `rhino3dm`, the Draco encoder). Being importable is not the same as working on the engine:
+
+- Checked against Chrome: `OrbitControls`, `PointerLockControls`, `GLTFLoader`, `DRACOLoader`, `KTX2Loader`, `Octree` and `Capsule`,
+  `EffectComposer` with `RenderPass`, `UnrealBloomPass` and `OutputPass`, `Sky`, `RoundedBoxGeometry`, `SimplexNoise`,
+  `MeshSurfaceSampler`, `SkeletonUtils`. `lil-gui` is drawn, but its number, text and color fields cannot be typed in.
+- Do not work: `physics/RapierPhysics` and `physics/JoltPhysics` (load from the network), `physics/AmmoPhysics` (needs ammo),
+  `webxr/*`. Files for `WebGPURenderer` need `three/webgpu`.
+- The others are unchecked.
+
+A walking character: `examples/js-character`.
+
 The page's scripts run as in a browser: `<script type="importmap">` (`imports` and `scopes`) maps specifiers first,
 then `<script type="module">` with `src` or inline runs in document order (relative imports resolve against the page).
 A bare specifier the map does not name still resolves from `node_modules`. Scripts of other types (`x-shader/x-vertex`,
@@ -327,8 +339,11 @@ gets the same module (the engine has no network); one that points at a file of t
 - Values cross as float32 (`(float)` of the page's double); after a step `body.position` etc. hold float32 values. The same page
   and input give the same `CANNON.engineInfo(world).hash` (after `CANNON.engineProfile(world, true)` it also has `jsMs`: the
   page thread's time in `world.step` by part, ms: flush, tick, read, events, add, interpolate); `--capture` / `--self-test` step once per `fixedStep()` call.
-- Stops with `JS_PHYSICS_UNSUPPORTED_<NAME>` where used: kinematic planes, other shapes (general convex, trimesh,
-  heightfield, particle; cones and cylinders of more than 32 segments), compounds and shape offsets, constraints and springs, vehicles, collision filters on shapes (set them on the body),
+- For static bodies also `Trimesh(vertices, indices)` and `Heightfield(data, {elementSize})`. Joints: `PointToPointConstraint`,
+  `HingeConstraint` (with its motor), `DistanceConstraint` and the others the spec lists.
+- Stops with `JS_PHYSICS_UNSUPPORTED_<NAME>` where used: meshes and height fields on moving bodies or as triggers, `Particle`, cones,
+  cylinders of more than 32 segments, a second shape or a shape offset on a body, `ConeTwistConstraint`, own equations, vehicles,
+  collision filters on shapes (set them on the body),
   linear/angular factors other than all-1 (angular all-0 = `fixedRotation`), `body.sleep()`, a changed fixed time step.
 - Silently different (full list in the spec `js-physics-cannon-v1`): a different solver (trajectories differ from cannon-es),
   sleep by island with one threshold per world, contacts begin/end on a positive normal impulse, rays test every body, the

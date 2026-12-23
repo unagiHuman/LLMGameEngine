@@ -84,7 +84,7 @@ SOFTWARE.
     )
     $js=@(
         @('three.js r174','MIT','node_modules/three',@('js/three/r174/LICENSE')),
-        @('Decoders shipped with three.js r174 (Draco, Basis Universal: Apache-2.0; meshoptimizer, ktx-parse, zstddec: MIT; zstd: BSD)','see the list','node_modules/three/examples/jsm/libs',@('js/three/r174/examples/jsm/libs/LICENSES.md','js/three/r174/examples/jsm/libs/Apache-2.0.txt')),
+        @('Libraries shipped with three.js r174 (Draco, Basis Universal, Chevrotain: Apache-2.0; potpack: ISC; zstd: BSD; the others: MIT)','see the list','node_modules/three/examples/jsm/libs',@('js/three/r174/examples/jsm/libs/LICENSES.md','js/three/r174/examples/jsm/libs/Apache-2.0.txt')),
         @('Node.js 26.15.0 (libnode, built from microsoft/v8-jsi with V8 pointer compression: Engine.LibNode.win-x64 26.15.0-pc.1) with V8, ICU, OpenSSL, libuv and its other bundled components','Node.js license (MIT and the bundled components'' licenses) and v8-jsi''s MIT license','libnode.dll',@('notices/engine.libnode.win-x64-26.15.0-pc.1/LICENSE','notices/engine.libnode.win-x64-26.15.0-pc.1/LICENSE.v8-jsi.txt')),
         @('Microsoft.JavaScript.NodeApi 0.9.47','MIT','Microsoft.JavaScript.NodeApi.dll',@('notices/microsoft.javascript.nodeapi-0.9.47/LICENSE.txt')),
         @('shaderc (Silk.NET.Shaderc.Native 2.23.0)','Apache-2.0','shaderc_shared.dll',@('notices/silk.net.shaderc.native-2.23.0/Apache-2.0.txt'))

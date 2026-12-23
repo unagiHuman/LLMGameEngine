@@ -117,6 +117,11 @@ function compile(selector) {
 // element.style: values are kept as own properties (camelCase, custom properties as "--name"), as J4 / J9a read them.
 // setProperty / getPropertyValue / removeProperty (J9b-2, e.g. lil-gui) live on the prototype, so Object.keys sees values only.
 const camelCase = p => p.startsWith('--') ? p : p.replace(/-([a-z])/g, (m, c) => c.toUpperCase());
+// getElementsByClassName: the elements with every one of the names (none for no name).
+function withClasses(elements, names) {
+  const all = String(names).split(/\s+/).filter(Boolean);
+  return all.length ? [...elements].filter(e => { const has = e.className.split(/\s+/); return all.every(n => has.includes(n)); }) : [];
+}
 class Style {
   setProperty(name, value) { const k = camelCase(String(name)); if (value === null || value === '') delete this[k]; else this[k] = String(value); }
   getPropertyValue(name) { return this[camelCase(String(name))] ?? ''; }
@@ -176,6 +181,7 @@ export class Element extends Target {
   *_walk() { for (const c of this.childNodes) if (c instanceof Element) { yield c; yield* c._walk(); } }
   querySelectorAll(selector) { const fs = compile(selector); return [...this._walk()].filter(e => fs.some(f => f(e))); }
   querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+  getElementsByClassName(names) { return withClasses(this._walk(), names); }
   getElementsByTagName(tag) { return [...this._walk()].filter(e => tag === '*' || e.localName === tag.toLowerCase()); }
   focus() { this.ownerDocument.activeElement = this; }
   blur() { const d = this.ownerDocument; if (d.activeElement === this) d.activeElement = d.body; }
@@ -353,6 +359,7 @@ class Document extends Target {
   getElementById(id) { for (const e of this.documentElement._walk()) if (e.id === id) return e; return null; }
   querySelectorAll(s) { const fs = compile(s); return [this.documentElement, ...this.documentElement._walk()].filter(e => fs.some(f => f(e))); }
   querySelector(s) { return this.querySelectorAll(s)[0] || null; }
+  getElementsByClassName(names) { return withClasses([this.documentElement, ...this.documentElement._walk()], names); }
   getElementsByTagName(t) { return [this.documentElement, ...this.documentElement.getElementsByTagName(t)].filter(e => t === '*' || e.localName === t); }
   get defaultView() { return globalThis; }
   makeEvent(type, props) {
