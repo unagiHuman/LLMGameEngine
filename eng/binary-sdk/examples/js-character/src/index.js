@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import {Character, LevelOctree, Mover} from './character.js';
 import {loadModel, Model} from './model.js';
+import {Poses} from './pose.js';
 import {makeLevel, makeMovers} from './level.js';
 
 const renderer = new THREE.WebGLRenderer({antialias: true});
@@ -32,10 +33,11 @@ const people = [[0, 4], [-2.5, 1], [8.5, 5]].map(([x, z]) => new Character(world
 for (const person of people) { person.movers = movers; person.others = people; }
 const character = people[0];
 
-// The bodies: one file, three models, each with its own shirt. Which clip plays is model.js.
+// The bodies: one file, three models, each with its own shirt. Which clip plays is model.js; feet on steps, look and lean are pose.js.
 const file = await loadModel('./hero.glb');
+const poses = new Poses();
 const bodies = people.map((person, i) => {
-  const model = new Model(file, person);
+  const model = poses.add(new Model(file, person));
   model.object.traverse(mesh => {
     if (mesh.material?.name !== 'shirt') return;
     mesh.material = mesh.material.clone(); mesh.material.color.set([0xd9622b, 0x3f7f5a, 0x6a5aa8][i]);
@@ -44,6 +46,14 @@ const bodies = people.map((person, i) => {
   return model;
 });
 const body = bodies[0].object;
+// Everybody looks at the nearest other face within 5 m.
+function lookAround() {
+  for (const model of bodies) {
+    let nearest = 5, other = null;
+    for (const {character: c} of bodies) { const far = c.position.distanceTo(model.character.position); if (c !== model.character && far < nearest) { nearest = far; other = c; } }
+    model.look = other && (model.look ?? new THREE.Vector3()).copy(other.position).setY(other.position.y + 1.5);
+  }
+}
 character.addEventListener('land', ({speed, fall}) => {});   // the place for a sound or dust
 
 // Input. The view: a click takes the mouse (Escape gives it back).
@@ -128,7 +138,8 @@ renderer.setAnimationLoop(now => {
   people[1].update(dt);                                    // stands there; the other walks in a circle
   const x = 6 + 2.5 * Math.cos(time * 0.6) - people[2].feet.x, z = 5 + 2.5 * Math.sin(time * 0.6) - people[2].feet.z, far = Math.max(1, Math.hypot(x, z));
   people[2].update(dt, {x: x / far, z: z / far});
-  for (const model of bodies) model.update(dt);
+  lookAround();
+  poses.update(dt);
 
   sun.position.copy(character.position).add(new THREE.Vector3(9, 18, 7));
   sun.target.position.copy(character.position);
