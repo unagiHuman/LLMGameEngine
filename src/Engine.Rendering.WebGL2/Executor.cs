@@ -37,6 +37,9 @@ sealed class GlTexture {
     public bool Discarded;
     /// <summary>Its image lies in memory shared with other discarded targets; null when it has memory of its own.</summary>
     public SharedTargets.Place Place;
+    /// <summary>The open pass started it cleared, and nothing says yet that its contents are needed after the pass: it has an image
+    /// without memory (<see cref="TransientTargets"/>). The end of the pass gives it a place, unless the page has given it up by then.</summary>
+    public bool Transient;
     static long serials; public readonly long Serial = ++serials;
 }
 sealed class Attachment { public bool Rb; public int Id, Level, Layer; }
@@ -533,7 +536,13 @@ unsafe sealed partial class Executor : IDisposable {
         needBarrier = false; barriers++;
     }
     // A new command buffer. A frame whose recording stopped with an exception left its rendering open in one that is gone.
-    public void NewCommands() { inRendering = false; renderFb = -1; }
+    public void NewCommands() {
+        if (inRendering && g.WholePasses) {
+            for (int k = 0; k < passColorCount; k++) GiveUp(Attached(passAttachments[k]), 3);
+            GiveUp(Attached(passDepthAttachment), 3);
+        }
+        inRendering = false; renderFb = -1;
+    }
     public void EndRendering() {
         if (!inRendering) return;
         if (g.WholePasses) ReplayPass(); else vk.CmdEndRendering(g.Cmd);
@@ -700,6 +709,7 @@ unsafe sealed partial class Executor : IDisposable {
         return new GlTexture { Written = written, Img = img, Mem = mem, View = view, Fmt = vf, W = w, H = h, D = is3d ? d : 1, Layers = layers, Levels = levels, ViewType = vt, Depth = depth, Stencil = HasStencil(vf), Target = target, Samples = samples };
     }
     void Destroy(GlTexture t) {
+        if (t.Transient) EndRendering(); // now it has a place
         t.Discarded = false;
         if (t.Img.Handle == 0) return;
         if (t.Place != null) {
@@ -855,6 +865,6 @@ unsafe sealed partial class Executor : IDisposable {
         foreach (var t in dummies) if (t != null) Destroy(t);
         foreach (var b in buffers.Values) if (b.Buf.Handle != 0) g.DestroyBuffer(b.Buf, b.Mem);
         if (readback.Handle != 0) g.DestroyBuffer(readback, readbackMem);
-        shared?.Dispose();
+        shared?.Dispose(); transient?.Dispose();
     }
 }

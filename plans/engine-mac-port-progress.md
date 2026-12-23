@@ -91,3 +91,23 @@
 - **継ぎ目**：代表的な hash 4 種の値ノイズを、原点の近くと遠くで描いて調べ、外した場合も付けた場合も継ぎ目は 0 画素。入力を最後の桁ほどずらすと、同じ検査が 1,010〜71,354 画素を検出した。ほかの式で継ぎ目が出ないことまでは示さない。出た時は `false` を試す。
 
 未確認：Windows のビルドと動作、NativeAOT、iPhone の three.js（段 6）、M3 以外の Mac。手元の魚群ゲームは、今も以前の試験用 SDK を使っている。
+
+## 2026-12-23：three.js のゲームの GPU メモリを減らす
+
+- **実体のない描画先**：1 回の描画の始めに消し、終わってすぐ `gl.invalidateFramebuffer` で捨てる奥行きと複数サンプルの画像に、メモリを付けない（Metal の memoryless、Vulkan の `TRANSIENT_ATTACHMENT` と `LAZILY_ALLOCATED`）。描画を後から記録する `WholePasses` の時だけ働く。捨てずに使う時は、記録する時に今までの置き場を取る。既定は macOS だけ入。`Engine.WebGL2.TransientTargets` か `WebGl2BackendOptions.TransientTargets` で選ぶ。`--stats` の `discardedTargets.transient` に枚数を出す。
+- **表示用の写し**：Mac と iPhone で、FIFO 固定の表示だけ 3 枚から 2 枚にした。Immediate と、表示方法を途中で替えられる窓は 3 枚のまま（2 枚にすると `GPU_SHARED_SLOTS_BUSY` で止まることを `pace --immediate` で確認）。
+- **ゲーム側の条件**：画面（`null`）を、最後に描いた直後に、ほかの描画先より先に捨てる。説明は [`js-backend.md`](../eng/binary-sdk/docs/js-backend.md)。
+
+確認（Apple M3。別の作業が同時に動いていたので、速さは目安）：
+
+| 魚群ゲーム（340 匹、窓 3420×1964、交互に各 2 回） | 前（`a2386ae4`） | 後 |
+| --- | ---: | ---: |
+| 遊んでいる間のメモリ | 1237／1251 MB | 1050／1009 MB |
+| 最大 | 1688／1635 MB | 1382／1411 MB |
+| フレーム間隔の中央値 | 16.7／16.6 ms | 16.7／16.7 ms |
+
+- 魚群ゲームの 3 場面の画像は前と完全に一致。
+- 見本ページ `discard`、`memory` は Chrome の行と一致、`passes` は合格し画像も前と一致。`WholePasses` と `TransientTargets` をそれぞれ `false` にしても合格し、画像は同じ設定の前の版と一致。`j9b-check`、`envlight-check` は合格。
+- 直前の版（`8e409205` に同じ変更）では、1 回の描画に 990 万三角形、窓の大きさを変え続ける 24 秒の試験でもエラーなし。
+
+未確認：iPhone の動作（表示用の写し 2 枚は iPhone でも有効。実体のない描画先は既定で切）、Windows のビルドと動作（どちらの変更も Mac と iPhone 以外では無効にする条件）、Vulkan の検証レイヤー、M3 以外の Mac。Windows の公開 SDK は作っていない。

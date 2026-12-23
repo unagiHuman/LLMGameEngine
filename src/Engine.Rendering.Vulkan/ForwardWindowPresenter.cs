@@ -94,6 +94,7 @@ public sealed unsafe partial class ForwardRenderer
             }
             catch { dxgi.Dispose(); if (_sharedConnection is not null) DisconnectGpuSharing(); throw; }
         }
+        ChoosePlainSlots(presentMode, enableDynamicPresentModes);
         var connection = ConfigureLocalGpuSharing();
         if (_windowPresentPath == WindowPresentPath.RendererDevice)
         {
