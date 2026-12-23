@@ -7,7 +7,8 @@ namespace Engine.Platform.Windows;
 
 /// <summary>macOS: the handle is a CAMetalLayer, which the Vulkan presenter turns into a Metal surface. A hidden window is
 /// only the layer (off-screen frames and captures), sized in pixels. A visible window is an NSWindow hosting the layer: the
-/// requested size is in points, so Width and Height are that size times <see cref="PixelScale"/>. It needs the process's
+/// requested size is in points, so Width and Height are that size times <see cref="PixelScale"/>; with DeviceSizedClient
+/// and without PerMonitorDpi it is in pixels, as on Windows. It needs the process's
 /// main thread. Pointer positions are pixels from the top left, as on Windows.</summary>
 public sealed unsafe partial class GameWindow
 {
@@ -56,6 +57,12 @@ public sealed unsafe partial class GameWindow
             MacNative.Send(macView, "setWantsLayer:", 1);
             MacNative.Send(layer, "setOpaque:", 1);
             windows.TryAdd(macWindow, this);
+            // A size in device pixels (captures, --width/--height), as on Windows without PerMonitorDpi.
+            if (options.DeviceSizedClient && !options.PerMonitorDpi)
+            {
+                double scale = MacNative.SendDouble(macWindow, MacNative.Selector("backingScaleFactor"));
+                MacNative.SendSize(macWindow, MacNative.Selector("setContentSize:"), new(options.Width / scale, options.Height / scale));
+            }
             UpdateMacSize();
             MacNative.Send(macWindow, "center");
             MacNative.Send(macWindow, "makeKeyAndOrderFront:", 0);

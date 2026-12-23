@@ -143,7 +143,8 @@ public sealed unsafe partial class ForwardRenderer
         if (!OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS()) return null;
         try
         {
-            using var vk = Vk.GetApi();
+            // macOS: Silk's own search does not know MoltenVK; use the renderer's loader.
+            using var vk = OperatingSystem.IsMacOS() ? new Vk(new SystemVulkanContext()) : Vk.GetApi();
             uint required = Vk.MakeVersion(1, 1, 0);
             uint version = 0;
             if (vk.EnumerateInstanceVersion(ref version) != Result.Success || version < required) return null;
