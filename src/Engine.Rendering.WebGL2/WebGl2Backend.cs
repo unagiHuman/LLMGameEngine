@@ -184,8 +184,8 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
                 ["device"] = gpu.DeviceName,
                 ["driver"] = gpu.Driver,
                 // J23: the compressed texture families the device samples (WEBGL_compressed_texture_s3tc, ..._s3tc_srgb,
-                // EXT_texture_compression_bptc, ..._rgtc), comma separated.
-                ["compressed"] = CompressedFamilies(gpu, renderer.RecorderBlockCompression),
+                // EXT_texture_compression_bptc, ..._rgtc, WEBGL_compressed_texture_astc), comma separated.
+                ["compressed"] = CompressedFamilies(gpu, renderer.RecorderBlockCompression, renderer.RecorderAstc),
                 ["params"] = new Dictionary<string, object>
                 {
                     // From the Vulkan limits, never below the WebGL2 minimums.
@@ -313,9 +313,8 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
     private static int MaxColorTargets(in PhysicalDeviceLimits lim) =>
         (int)Math.Min(Executor.MaxColorAttachments, Math.Min(lim.MaxColorAttachments, lim.MaxFragmentOutputAttachments));
 
-    private static unsafe string CompressedFamilies(Gpu gpu, bool blockCompression)
+    private static unsafe string CompressedFamilies(Gpu gpu, bool blockCompression, bool astc)
     {
-        if (!blockCompression) return "";
         bool Sampled(params Format[] formats)
         {
             foreach (var f in formats)
@@ -327,6 +326,8 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
             return true;
         }
         var list = new List<string>();
+        if (astc && Sampled([.. Enumerable.Range(0, Executor.AstcBlocks.Length * 2).Select(i => Format.Astc4x4UnormBlock + i)])) list.Add("astc");
+        if (!blockCompression) return string.Join(',', list);
         if (Sampled(Format.BC1RgbUnormBlock, Format.BC1RgbaUnormBlock, Format.BC2UnormBlock, Format.BC3UnormBlock)) list.Add("s3tc");
         if (Sampled(Format.BC1RgbSrgbBlock, Format.BC1RgbaSrgbBlock, Format.BC2SrgbBlock, Format.BC3SrgbBlock)) list.Add("s3tc_srgb");
         if (Sampled(Format.BC7UnormBlock, Format.BC7SrgbBlock, Format.BC6HSfloatBlock, Format.BC6HUfloatBlock)) list.Add("bptc");

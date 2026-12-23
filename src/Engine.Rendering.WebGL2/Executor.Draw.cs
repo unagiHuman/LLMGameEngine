@@ -708,7 +708,8 @@ unsafe sealed partial class Executor {
     int renderSamples = 1;
     public int FlippedPipelines;
     // blitFramebuffer: the multisample resolve three.js does after drawing into a multisampled render target
-    // (whole image, same rectangle, color average / depth sample 0, as resolve hardware does). Other blits stop here by name.
+    // (whole image, same rectangle, color average / depth sample 0, as resolve hardware does), and the same blit between images
+    // of one sample (three.js samples: 1), a plain copy. Other blits stop here by name.
     void BlitFramebuffer(int s0, int s1, int s2, int s3, int d0, int d1, int d2, int d3, int mask) {
         var src = fbos[readFb]; var dst = fbos[drawFb];
         bool color = (mask & 0x4000) != 0, depth = (mask & 0x100) != 0;
@@ -723,13 +724,13 @@ unsafe sealed partial class Executor {
         var sc = color ? Resolve(src.Colors[src.ReadIndex]) : default; var sd = depth ? Resolve(src.Depth ?? src.Stencil) : default;
         var dc = targets != 0 ? Resolve(dst.Colors[System.Numerics.BitOperations.TrailingZeroCount(targets)]) : default; var dd = depth ? Resolve(dst.Depth ?? dst.Stencil) : default;
         int samples = color ? sc.samples : sd.samples;
-        if (samples <= 1) throw new Exception("blitFramebuffer between single-sample framebuffers is not in the Engine.WebGL2 surface (only the multisample resolve)");
         uint w = color ? sc.w : sd.w, h = color ? sc.h : sd.h;
         if (s0 != 0 || s1 != 0 || s2 != w || s3 != h || d0 != 0 || d1 != 0 || d2 != w || d3 != h)
-            throw new Exception($"blitFramebuffer resolve of part of the image ({s0},{s1})-({s2},{s3}) -> ({d0},{d1})-({d2},{d3}) is not in the Engine.WebGL2 surface");
+            throw new Exception($"blitFramebuffer {(samples > 1 ? "resolve" : "copy")} of part of the image ({s0},{s1})-({s2},{s3}) -> ({d0},{d1})-({d2},{d3}) is not in the Engine.WebGL2 surface");
         if (drawFb == 0 && DefaultColor.External) throw new Exception("blitFramebuffer into the drawn-directly canvas is not in the Engine.WebGL2 surface");
         if (color && (dc.view.Handle == 0 || dc.fmt != sc.fmt || dc.w != w || dc.h != h || dc.samples != 1)) throw new Exception($"blitFramebuffer resolve: color {sc.fmt} {w}x{h} -> {dc.fmt} {dc.w}x{dc.h} (GL: INVALID_OPERATION)");
         if (depth && (dd.view.Handle == 0 || dd.fmt != sd.fmt || dd.w != w || dd.h != h || dd.samples != 1)) throw new Exception($"blitFramebuffer resolve: depth {sd.fmt} -> {dd.fmt} (GL: INVALID_OPERATION)");
+        if (samples <= 1) { CopyWhole(src, dst, color, depth, w, h, System.Numerics.BitOperations.TrailingZeroCount(targets)); return; }
         if (g.WholePasses && inRendering && renderFb == readFb && w == renderExtent.Width && h == renderExtent.Height
             && (!color || sc.view.Handle == passColors[src.ReadIndex].Handle && !UsedByPass(dst.Colors[System.Numerics.BitOperations.TrailingZeroCount(targets)])) && (!depth || sd.view.Handle == passDepth.Handle && !UsedByPass(dst.Depth ?? dst.Stencil))) {
             passColorTo = dc.view; passColorToIndex = color ? src.ReadIndex : 0; passDepthTo = dd.view;
@@ -754,6 +755,24 @@ unsafe sealed partial class Executor {
         vk.CmdEndRendering(g.Cmd);
         FullBarrier();
         Resolves++;
+    }
+    void CopyWhole(Fbo src, Fbo dst, bool color, bool depth, uint w, uint h, int target) {
+        if (!color && !depth) return;
+        if (readFb == 0 && DefaultColor.External) throw new Exception("blitFramebuffer from the drawn-directly canvas is not in the Engine.WebGL2 surface");
+        BeforeTransfer(); Mark($"copy {w}x{h}");
+        if (color) Copy(src.Colors[src.ReadIndex], dst.Colors[target], ImageAspectFlags.ColorBit);
+        if (depth) Copy(src.Depth ?? src.Stencil, dst.Depth ?? dst.Stencil, ImageAspectFlags.DepthBit);
+        FullBarrier();
+
+        void Copy(Attachment a, Attachment b, ImageAspectFlags aspect) {
+            var (from, to) = (a.Rb ? rbs[a.Id] : textures[a.Id], b.Rb ? rbs[b.Id] : textures[b.Id]);
+            if (from.Samples != 1) throw new Exception("blitFramebuffer: color and depth differ in samples (GL: incomplete framebuffer)");
+            if (from == to) throw new Exception("blitFramebuffer from an image to itself (GL: INVALID_OPERATION)");
+            var region = new ImageCopy {
+                SrcSubresource = new ImageSubresourceLayers(aspect, (uint)a.Level, (uint)a.Layer, 1),
+                DstSubresource = new ImageSubresourceLayers(aspect, (uint)b.Level, (uint)b.Layer, 1), Extent = new Extent3D(w, h, 1) };
+            vk.CmdCopyImage(g.Cmd, from.Img, ImageLayout.General, to.Img, ImageLayout.General, 1, &region);
+        }
     }
     public int Resolves;
     bool UsedByPass(Attachment a) => (a.Rb ? rbs[a.Id] : textures[a.Id]).DrawnPass == Passes;

@@ -54,6 +54,8 @@ internal static partial class Screen
         for (int k = 0; k < times; k++)
         {
             Once(folder, query, frames);
+            // RELOAD_AT_ONCE=1: the next page starts at once, as in a game that changes its page (with DOTNET_GCHeapHardLimit: a phone's small heap).
+            if (Environment.GetEnvironmentVariable("RELOAD_AT_ONCE") == "1") { Console.WriteLine($"RELOAD {k + 1} dropped, not collected: C# objects {GC.GetTotalMemory(false) >> 20} MiB"); continue; }
             for (int i = 0; i < 3; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); Between(0.1); }
             var info = GC.GetGCMemoryInfo();
             Console.WriteLine($"RELOAD {k + 1} dropped: C# objects {GC.GetTotalMemory(true) >> 20} MiB, heap {info.TotalCommittedBytes >> 20} MiB, process {Footprint() >> 20} MiB");

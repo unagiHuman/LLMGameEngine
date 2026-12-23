@@ -1,3 +1,4 @@
+2026-12-23：[iOS 対応の引き継ぎメモ](engine-ios-handoff-2026-12-23.md)。行ったこと、次に行うこと、未確認の一覧。
 2026-12-22：[iOS 対応のタスクリスト](engine-ios-port-tasks.md)を追加。C# のゲームを NativeAOT と MoltenVK で先に動かす。段 1（Mac の C# 経路）と段 2（iPhone での起動）、段 3（iPhone での描画と負荷）、段 4（iPhone で遊べるゲーム）、段 5 の前半（性能と発熱）の結果は[進捗](engine-ios-port-progress.md)。
 
 2026-12-21：[guinea-herd を Unity 7 の ECS へ移す計画](guinea-herd-unity7-port-plan.md)を追加。計画だけで、着手は未定。

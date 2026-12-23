@@ -620,16 +620,23 @@ unsafe sealed partial class Executor : IDisposable {
             case 0x8DBC: return (Format.BC4SNormBlock, 0, 0, 6);
             case 0x8DBD: return (Format.BC5UnormBlock, 0, 0, 6);
             case 0x8DBE: return (Format.BC5SNormBlock, 0, 0, 6);
+            // ASTC (WEBGL_compressed_texture_astc): GL and Vulkan list the block sizes in the same order.
+            case >= 0x93B0 and <= 0x93BD: return (Format.Astc4x4UnormBlock + (ifmt - 0x93B0) * 2, 0, 0, 6);
+            case >= 0x93D0 and <= 0x93DD: return (Format.Astc4x4SrgbBlock + (ifmt - 0x93D0) * 2, 0, 0, 6);
             case 0x1902: return type == 0x1406 ? (Format.D32Sfloat, 4, 4, 5) : type == 0x1403 ? (Format.D16Unorm, 2, 2, 5) : (Format.X8D24UnormPack32, 4, 4, 5);
         }
         throw new Exception($"texture format 0x{ifmt:X}/0x{fmt:X}/0x{type:X} not supported in J2");
     }
-    // J23: bytes per 4x4 block of a BC format (0: not block compressed).
+    // The block sizes of ASTC in the order of its formats; every block is 16 bytes.
+    internal static readonly (int W, int H)[] AstcBlocks = [(4, 4), (5, 4), (5, 5), (6, 5), (6, 6), (8, 5), (8, 6), (8, 8), (10, 5), (10, 6), (10, 8), (10, 10), (12, 10), (12, 12)];
+    static bool IsAstc(Format f) => f is >= Format.Astc4x4UnormBlock and <= Format.Astc12x12SrgbBlock;
+    static (int W, int H) BlockSize(Format f) => IsAstc(f) ? AstcBlocks[(f - Format.Astc4x4UnormBlock) / 2] : (4, 4);
+    // J23: bytes per block of a compressed format (0: not block compressed).
     internal static int BlockBytes(Format f) => f switch {
         Format.BC1RgbUnormBlock or Format.BC1RgbaUnormBlock or Format.BC1RgbSrgbBlock or Format.BC1RgbaSrgbBlock or Format.BC4UnormBlock or Format.BC4SNormBlock => 8,
         Format.BC2UnormBlock or Format.BC2SrgbBlock or Format.BC3UnormBlock or Format.BC3SrgbBlock or Format.BC5UnormBlock or Format.BC5SNormBlock
             or Format.BC6HUfloatBlock or Format.BC6HSfloatBlock or Format.BC7UnormBlock or Format.BC7SrgbBlock => 16,
-        _ => 0,
+        _ => IsAstc(f) ? 16 : 0,
     };
     static bool IsDepth(Format f) => f is Format.D16Unorm or Format.X8D24UnormPack32 or Format.D32Sfloat or Format.D24UnormS8Uint or Format.D32SfloatS8Uint;
     static bool HasStencil(Format f) => f is Format.D24UnormS8Uint or Format.D32SfloatS8Uint;
@@ -728,13 +735,14 @@ unsafe sealed partial class Executor : IDisposable {
         vk.CmdCopyBufferToImage(cmd, g.Staging.Buffer, t.Img, ImageLayout.General, 1, &region);
         needBarrier = true; Uploads++; UploadBytes += (long)n;
     }
-    // J23: block data of a BC texture level (or a region of whole blocks; a region may end at the level's edge).
+    // J23: block data of a compressed texture level (or a region of whole blocks; a region may end at the level's edge).
     void UploadCompressed(GlTexture t, int level, int x, int y, int layer, int w, int h, int d, ReadOnlySpan<byte> data) {
         if (w == 0 || h == 0) return;
         if (t.Img.Handle == 0) throw new Exception("compressed upload to undefined texture");
         int bb = BlockBytes(t.Fmt);
         if (bb == 0) { Unsupported.Add("compressedTex*Image into a " + t.Fmt + " texture"); return; }
-        long need = (long)((w + 3) / 4) * ((h + 3) / 4) * bb * d;
+        var (bw, bh) = BlockSize(t.Fmt);
+        long need = (long)((w + bw - 1) / bw) * ((h + bh - 1) / bh) * bb * d;
         if (data.Length < need) { Unsupported.Add($"compressedTex*Image: {data.Length} bytes for {w}x{h}x{d} {t.Fmt} ({need} needed)"); return; }
         var cmd = BeforeWrite(t.DrawnPass, ref t.Written, "upload compressed");
         ulong off = Stage((ulong)need, out var p);

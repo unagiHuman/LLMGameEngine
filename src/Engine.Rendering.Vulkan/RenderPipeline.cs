@@ -170,6 +170,7 @@ public sealed unsafe partial class ForwardRenderer
         ConfigureGeometryCompute();
         if(HasMaterialFields)ValidateMaterialFieldSubmission();
         ConfigureTransientBufferReuse();
+        ConfigureSharedEffectBuffers();
         var bindings=stackalloc DescriptorSetLayoutBinding[5];bindings[0]=new(0,DescriptorType.SampledImage,1,ShaderStageFlags.ComputeBit);for(uint i=1;i<5;i++)bindings[i]=new(i,DescriptorType.StorageBuffer,1,ShaderStageFlags.ComputeBit);
         var layout=new DescriptorSetLayoutCreateInfo{SType=StructureType.DescriptorSetLayoutCreateInfo,BindingCount=5,PBindings=bindings};Check(CreateBudgetDescriptorSetLayout(_device,in layout,null,out _effectDescriptorLayout),"CreateEffectDescriptorLayout");Created();
         var range=new PushConstantRange(ShaderStageFlags.ComputeBit,0,(uint)sizeof(EffectParameters));DescriptorSetLayout dsl=_effectDescriptorLayout;var pl=new PipelineLayoutCreateInfo{SType=StructureType.PipelineLayoutCreateInfo,SetLayoutCount=1,PSetLayouts=&dsl,PushConstantRangeCount=1,PPushConstantRanges=&range};Check(CreateBudgetPipelineLayout(_device,in pl,null,out _effectLayout),"CreateEffectLayout");Created();
@@ -496,6 +497,7 @@ public sealed unsafe partial class ForwardRenderer
         PreparedSharedViewFrame? sharedPreparation=null, bool splitAfterSkin = false)
     {
         Own();
+        if (publication is null || !gpuOnly || input.Scene.Views?.ColorSchedule is not null) SeparateEffectBuffers("outputs-kept-for-reading");
         var command = _command;
         try{return ExecutePipelineCoreImplementation(input,diagnostics,gpuOnly,buildMetadata,publication,preparedFrame,sharedPreparation,splitAfterSkin);}
         catch{AbortComputeReuse();if(_deferredFramePendingSubmission>0&&_submitted>=_deferredFramePendingSubmission&&!_poisoned)Poison("Deferred frame failed after QueueSubmit; owner must be recreated");if(publication is {} shared)PoisonSubmittedSharedPublication(shared);throw;}
@@ -1067,6 +1069,7 @@ public sealed unsafe partial class ForwardRenderer
                 continue;
             }
             RecordTransientReuseBarrier(pass.Id);
+            RecordSharedEffectBarrier(pass.Id);
             RecordComputeReuseBarrier(pass.Id);
             if (barrierStart != 0) barrierTicks += Stopwatch.GetTimestamp() - barrierStart;
             if (viewReaders is { Count: > 0 } && viewReaders.Contains(pass.Id) && !SkipComputeDispatch(pass.Id))
@@ -1494,6 +1497,7 @@ public sealed unsafe partial class ForwardRenderer
         }
         if(_pipelineGraph is null||id is "dummy" or "packed"||id.StartsWith("image-packing-buffer-",StringComparison.Ordinal)||_colorUniformIds.Contains(resource)||_historyBufferIds.Contains(resource)||!_pipelineBuffers.ContainsKey(resource))throw new RenderContractException("PIPELINE_TENSOR_ID");
         if(!_pipelineFrameAvailable)throw new RenderContractException("PIPELINE_NO_FRAME");
+        RequireEffectOutputs();
         EnsureThreeDisplayTensors();
         return ReadColorTensor(_pipelineBuffers[resource],id);
     }
@@ -1501,6 +1505,7 @@ public sealed unsafe partial class ForwardRenderer
     internal float[] ReadPipelineCandidateOutput(ColorPassDefinition pass,string? outputResource=null)
     {
         Own();if(!_pipelineFrameAvailable)throw new RenderContractException("PIPELINE_NO_FRAME");
+        RequireEffectOutputs();
         EnsureThreeDisplayTensors();
         string id=outputResource??PipelineCandidateOutputResource(pass);
         if(!PipelineCandidateOutputResources(pass).Contains(id,StringComparer.Ordinal))throw new RenderContractException("PIPELINE_TENSOR_ID");
@@ -1526,6 +1531,7 @@ public sealed unsafe partial class ForwardRenderer
     public void ValidatePipelineFiniteOutputs()
     {
         Own(); if (!_pipelineFrameAvailable) throw new RenderContractException("PIPELINE_NO_FRAME");
+        RequireEffectOutputs();
         EnsureThreeDisplayTensors();
         if (TryValidateOwnedPipelineFiniteOutputs(out var invalid))
         { if (invalid is not null) throw PipelineNonfiniteError(invalid); return; }

@@ -8,6 +8,8 @@
     <SupportedOSPlatformVersion>16.0</SupportedOSPlatformVersion>
     <PublishAot>true</PublishAot>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- The concurrent collector keeps tables as large as the spread of its addresses: about 4 GiB on an iPhone, most of what an app may still reserve. -->
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
     <CodesignKey Condition="'$(CodesignKey)' == ''">Apple Development</CodesignKey>
@@ -16,6 +18,8 @@
   </PropertyGroup>
   <Import Project="Engine.Library.props" />
   <ItemGroup>
+    <!-- Give room inside the C# heap back instead of keeping it for later: less memory for a little more collection work. -->
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="5" />
     <Reference Include="$(EngineIosSdk)lib-ios/*.dll" />
     <NativeReference Include="$(EngineIosSdk)moltenvk/MoltenVK.xcframework" Kind="Framework" />
     <BundleResource Include="$(EnginePrivacyManifest)" LogicalName="PrivacyInfo.xcprivacy" />

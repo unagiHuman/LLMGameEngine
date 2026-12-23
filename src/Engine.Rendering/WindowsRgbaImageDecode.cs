@@ -21,10 +21,7 @@ internal static unsafe partial class WindowsRgbaImageDecode
     internal static (int Width, int Height) Decode(byte[] owned, Func<uint, uint, long> validateExtent, Func<int, Span<byte>> allocate)
     {
         if (OperatingSystem.IsMacOS() || OperatingSystem.IsIOS())
-        {
-            var (w, h, rgba, _) = MacCoreGraphics.Decode(owned, validateExtent);
-            rgba.CopyTo(allocate(rgba.Length)); return (w, h);
-        }
+            return MacCoreGraphics.Decode(owned, validateExtent, bytes => allocate(bytes));
         nint factory = 0, stream = 0, decoder = 0, frame = 0, converter = 0;
         int initialized = CoInitializeEx(0, 0);
         if (initialized < 0 && initialized != unchecked((int)0x80010106)) Hr(initialized);

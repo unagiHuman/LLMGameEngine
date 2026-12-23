@@ -20,6 +20,15 @@ internal static unsafe partial class MacCoreGraphics
     /// WIC decode of Windows. The caller bounds the extent before pixel allocation.</summary>
     internal static (int Width, int Height, byte[] Rgba, string SourceHash) Decode(byte[] encoded, Func<uint, uint, long> validateExtent)
     {
+        byte[] rgba = [];
+        var (width, height) = Decode(encoded, validateExtent, bytes => rgba = new byte[bytes]);
+        return (width, height, rgba, Convert.ToHexStringLower(SHA256.HashData(encoded)));
+    }
+    /// <summary>The memory for the pixels of a decoded image, whose size in bytes is given. Called once.</summary>
+    internal delegate Span<byte> PixelMemory(int bytes);
+    /// <summary>The same pixels, written into the caller's memory.</summary>
+    internal static (int Width, int Height) Decode(byte[] encoded, Func<uint, uint, long> validateExtent, PixelMemory memory)
+    {
         nint data = 0, source = 0, image = 0;
         VImageBuffer buffer = default;
         try
@@ -34,7 +43,7 @@ internal static unsafe partial class MacCoreGraphics
             int status = CGImageSourceGetStatusAtIndex(source, 0);
             if (image == 0 || status != 0) throw Failed("ImageIO status " + status);
             uint width = checked((uint)CGImageGetWidth(image)), height = checked((uint)CGImageGetHeight(image));
-            byte[] pixels = new byte[checked((int)validateExtent(width, height))];
+            var pixels = memory(checked((int)validateExtent(width, height)));
             // Convert only the layout: the destination keeps the image's own colour space.
             nint space = CGImageGetColorSpace(image);
             if (space != 0 && CGColorSpaceGetModel(space) == 5 /* indexed */) space = CGColorSpaceGetBaseColorSpace(space);
@@ -52,12 +61,12 @@ internal static unsafe partial class MacCoreGraphics
             for (int y = 0; y < height; y++)
             {
                 byte* row = buffer.Data + (nuint)y * buffer.RowBytes;
-                var target = pixels.AsSpan(checked((int)(y * width * 4)), (int)width * 4);
+                var target = pixels.Slice(checked((int)(y * width * 4)), (int)width * 4);
                 if (!gray) { new ReadOnlySpan<byte>(row, target.Length).CopyTo(target); continue; }
                 for (int x = 0; x < width; x++)
                 { target[4 * x] = target[4 * x + 1] = target[4 * x + 2] = row[2 * x]; target[4 * x + 3] = row[2 * x + 1]; }
             }
-            return ((int)width, (int)height, pixels, Convert.ToHexStringLower(SHA256.HashData(encoded)));
+            return ((int)width, (int)height);
         }
         finally
         {
