@@ -25,7 +25,8 @@ and Windows limits paths to 260 characters.
 
 The game is `src/index.html` and `src/index.js`; `Program.cs` only calls `JsGame.Run`. `index.js` is a plain three.js
 module (`import * as THREE from 'three'`, `three/addons/...`). Images, glTF and sounds go beside the page and load with
-relative paths (`new GLTFLoader().load('assets/fox.glb', ...)`).
+relative paths (`new GLTFLoader().load('assets/fox.glb', ...)`). Save progress with `localStorage` and read Xbox gamepads with
+`navigator.getGamepads()`, as in a browser ([details](docs/js-backend.md#saved-data-and-gamepads)).
 
 ## Develop: save, see
 
@@ -63,6 +64,7 @@ player's PC. See the [distribution checklist](docs/distribution-checklist.md).
 | What | How |
 | --- | --- |
 | Physics | `import * as CANNON from 'cannon-es'`: the engine's deterministic solver in cannon-es spelling (bodies, boxes, spheres, cylinders, convex shapes, contact events, rays). [Physics](docs/js-backend.md#physics-cannon-es-on-softstep-j24) |
+| Walking character | Copy `examples/js-character/src/character.js`: walking, running, jumping, slopes, steps, walls, lifts, moving platforms, doors, other characters, on any level of three.js meshes; an animated model (`model.js`: stand, walk, run, jump, fall, land, blended), its feet on steps and slopes, its look and lean (`pose.js`). [Guide](examples/js-character/README.md) |
 | Mouse look | `element.requestPointerLock()` after a click, then three.js `PointerLockControls`. [Input](docs/js-backend.md#c-entry-enginejsgamejsgamerunargs-jsgameoptions) |
 | Compressed models and textures | `DRACOLoader`, `KTX2Loader`, `MeshoptDecoder` unchanged; decoders at `../node_modules/three/examples/jsm/libs/` (e.g. `dracoLoader.setDecoderPath('../node_modules/three/examples/jsm/libs/draco/gltf/')`). [Loading](docs/js-backend.md#browser-surface) |
 | Sound | `AudioContext` and three.js `AudioListener` / `Audio` / `PositionalAudio`; WAV, MP3, AAC. [Web Audio](docs/js-backend.md#web-audio-j22) |

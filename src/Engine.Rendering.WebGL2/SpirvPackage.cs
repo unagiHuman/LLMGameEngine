@@ -12,7 +12,7 @@ internal sealed class SpirvPackage
     // magic(8) rules sha256(32) count(4), then per shader key(32) words(4) payload; sha256 of all before it(32).
     private static readonly byte[] Magic = "WGL2PKG1"u8.ToArray();
     private readonly Dictionary<string, (int At, int Words)> index = new(StringComparer.Ordinal);
-    private readonly byte[] bytes;
+    private readonly Microsoft.Win32.SafeHandles.SafeFileHandle file; // read again for each shader: the whole package need not stay in memory
     public int Count => index.Count;
     public string Path { get; }
 
@@ -24,7 +24,7 @@ internal sealed class SpirvPackage
     {
         Path = System.IO.Path.GetFullPath(path);
         if (!File.Exists(Path)) throw new InvalidOperationException("WEBGL2_SHADER_PACKAGE_MISSING: " + Path);
-        var b = bytes = File.ReadAllBytes(Path);
+        file = File.OpenHandle(Path, share: FileShare.Read | FileShare.Delete); var b = new byte[checked((int)RandomAccess.GetLength(file))]; Read(b, 0);
         InvalidOperationException Bad(string why) => new("WEBGL2_SHADER_PACKAGE_REFUSED: " + Path + ": " + why);
         if (b.Length < 76 || !b.AsSpan(0, 8).SequenceEqual(Magic)) throw Bad("not a shader package");
         if (!SHA256.HashData(b.AsSpan(0, b.Length - 32)).AsSpan().SequenceEqual(b.AsSpan(b.Length - 32))) throw Bad("damaged (checksum)");
@@ -40,7 +40,13 @@ internal sealed class SpirvPackage
     public uint[] Find(string text)
     {
         if (!index.TryGetValue(Key(text), out var e)) return null;
-        var words = new uint[e.Words]; Buffer.BlockCopy(bytes, e.At, words, 0, 4 * e.Words); return words;
+        return Words(e.At, e.Words);
+    }
+    private uint[] Words(int at, int count) { var words = new uint[count]; Read(System.Runtime.InteropServices.MemoryMarshal.AsBytes(words.AsSpan()), at); return words; }
+    private void Read(Span<byte> to, long at)
+    {
+        for (int n; to.Length > 0; to = to[n..], at += n)
+            if ((n = RandomAccess.Read(file, to, at)) == 0) throw new InvalidOperationException("WEBGL2_SHADER_PACKAGE_REFUSED: " + Path + ": the file became shorter while the game runs");
     }
 
     public static ShaderError Missing(string text, bool vertex, string path)
@@ -59,7 +65,8 @@ internal sealed class SpirvPackage
         if (File.Exists(path))
         {
             var old = new SpirvPackage(path, unfused);
-            foreach (var (key, e) in old.index) { var words = new uint[e.Words]; Buffer.BlockCopy(old.bytes, e.At, words, 0, 4 * e.Words); all[key] = words; }
+            foreach (var (key, e) in old.index) all[key] = old.Words(e.At, e.Words);
+            old.file.Dispose();
         }
         foreach (var (text, words) in shaders) all[Key(text)] = words;
         using var to = new MemoryStream(); var number = new byte[4];

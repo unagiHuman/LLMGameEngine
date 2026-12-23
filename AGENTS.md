@@ -1,3 +1,7 @@
+2026-12-23：[three.js のゲームの転送用メモリの削減](plans/engine-ios-port-progress.md#c-のメモリの持ち主と転送用メモリの削減2026-12-23mac-と-iphone-で確認)。C# の領域の外に置き、使い終わると返す。340 匹で Mac は約 95、iPhone は約 107 MiB 減。瞬間の最大は減っていない。Windows は未確認。
+
+2026-12-23：[Mac の GPU メモリ削減](plans/engine-mac-port-progress.md#2026-12-23threejs-のゲームの-gpu-メモリを減らす)。実体のない描画先と表示用の写し 2 枚。iPhone でも確認し、既定で有効。Windows は未確認。
+
 2026-12-22：[iOS 対応の段 1〜6-5](plans/engine-ios-port-progress.md)。Mac の窓で C# の場面を NativeAOT で表示し、iPhone の画面に C# の場面を MoltenVK で表示して負荷を計測。指の操作・音・保存・中断と復帰を足し、C# のゲーム 1 本を iPhone で実行し、10 分の動作で 60 fps とメモリを確認。iPhone 用 SDK の生成（`eng/ios/build-sdk.sh`）、ライセンス画面、プライバシーの申告を追加し、Mac とシミュレーターで確認。three.js のゲームは JavaScriptCore で動くアプリにまとめ、小さな見本を iPhone で 10 分 60 fps で確認。魚群ゲームの写しも iPhone で動いたが、340 匹は GPU の軽量化後に 10 分 60 fps、2 万匹は止まったカメラで短時間なら 60 fps、群れが密集すると約 18 fps。340 匹で泳ぎ続けても 10 分ほぼ 60 fps。大量の物の描き分け（`InstancedLod`）と解像度の自動調整をエンジンに追加（6-6 の途中）。描画の途中の転送を前へ回して描画を 1 回にまとめ、340 匹・720 行で 10 分遅れなし。メモリを削減し、iPhone の 340 匹で約 1.80 → 1.36 GB、60 fps のまま。ASTC の画像に対応し、小さい C# のゲームの作業用メモリも削減（Mac だけで確認）。続きは[引き継ぎメモ](plans/engine-ios-handoff-2026-12-23.md)。Windows での再確認と残作業は専用報告を参照。
 
 2026-12-20：[SoftStep の凸多面体と箱のすり抜け修正](plans/physics-softstep-convex-box-fix-progress.md)。箱の辺の表の誤りを修正。確認と未確認は専用報告を参照。

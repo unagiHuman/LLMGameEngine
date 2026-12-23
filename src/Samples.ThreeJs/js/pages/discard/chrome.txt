@@ -1,0 +1,6 @@
+DISCARD the same frame, wrong ones 0
+DISCARD a history, wrong ones 0
+DISCARD a pass left out, wrong ones 0
+DISCARD kept into the next frame, wrong ones 0
+DISCARD deleted after a draw, wrong ones 0
+DISCARD error 0

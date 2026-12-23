@@ -82,6 +82,11 @@ public sealed record WebGl2BackendOptions
     /// a tile-based GPU no longer stores and reloads the image each time. Null (the default) follows the game's
     /// runtime option <c>Engine.WebGL2.WholePasses</c> when it is set, else: on Metal (macOS, iOS) only.</summary>
     public bool? WholePasses { get; init; }
+    /// <summary>With <see cref="WholePasses"/>: whether a depth or multisampled target that is cleared at the start of a pass and
+    /// given up right after it (<c>gl.invalidateFramebuffer</c>) has an image without memory. The picture is the same. Null (the
+    /// default) follows the game's runtime option <c>Engine.WebGL2.TransientTargets</c> when it is set, else: on Metal
+    /// (macOS, iOS) only.</summary>
+    public bool? TransientTargets { get; init; }
     /// <summary>Further Vulkan device extensions to require (enabled with the backend's own features; none by default).</summary>
     public IReadOnlyList<string> AdditionalDeviceExtensions { get; init; }
 }
@@ -156,6 +161,7 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
         breakdown = options.RecordBreakdown;
         timing = options.PassTimestamps; drawTiming = options.PassTimestamps && options.DrawTimestamps;
         wholePasses = options.WholePasses ?? (AppContext.TryGetSwitch("Engine.WebGL2.WholePasses", out bool whole) ? whole : AppleHost.IsCurrent);
+        transientTargets = options.TransientTargets ?? (AppContext.TryGetSwitch("Engine.WebGL2.TransientTargets", out bool without) ? without : AppleHost.IsCurrent);
         initialWidth = options.CanvasWidth; initialHeight = options.CanvasHeight; glslDirectory = options.GlslDirectory; wholeFrame = options.DrawsWholeFrame;
         UnfusedArithmetic = options.UnfusedArithmetic
             ?? (AppContext.TryGetSwitch("Engine.WebGL2.AllowContraction", out bool fused) ? !fused : !AppleHost.IsCurrent);
@@ -164,7 +170,7 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
         if (glslDirectory != null) Directory.CreateDirectory(glslDirectory);
     }
 
-    private readonly bool wholePasses;
+    private readonly bool wholePasses, transientTargets;
     /// <summary>Render passes recorded so far (every frame).</summary>
     public int RenderPasses => executor?.Passes ?? 0;
     internal override ForwardRecorderDeviceRequest DeviceRequest => request;
@@ -248,6 +254,9 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
     /// <summary>Native bytes currently recorded under <see cref="Owner"/> in the engine device ledger.</summary>
     public long LedgerBytes => deviceKey is null ? 0 : ForwardRenderer.RecorderLedgerBytes(deviceKey, Owner);
 
+    /// <summary>The render targets that share memory because the page gives their contents up (gl.invalidateFramebuffer).</summary>
+    public SharedTargetMemory SharedTargetMemory => executor?.SharedTargetMemory ?? default;
+
     internal override unsafe void Record(ForwardRenderer renderer, in ForwardRecorderFrame frame)
     {
         long start = Stopwatch.GetTimestamp();
@@ -255,7 +264,7 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
         gpu.BeginSlot(slot, frame.Command);
         frames.TryDequeue(out var work);
         if (work != null && work.ResetContext) ResetContext(work.Programs);
-        executor ??= new Executor(gpu, id => programs[id], initialWidth, initialHeight) { Breakdown = breakdown ? new long[Executor.BreakdownNames.Length] : null };
+        executor ??= new Executor(gpu, id => programs[id], initialWidth, initialHeight) { UsesTransientTargets = transientTargets, Breakdown = breakdown ? new long[Executor.BreakdownNames.Length] : null };
         executor.NewCommands();
         if (wholeFrame) executor.BeginOutput(frame.Output, frame.Width, frame.Height, frame.OutputLayout);
         if (work != null)
@@ -270,6 +279,7 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
             work.ReadbackPointer = executor.ReadbackPtr; work.ReadbackBytes = executor.ReadbackBytes;
         }
         if (wholeFrame) executor.EndOutput(); else executor.CopyCanvasTo(frame.Output, frame.Width, frame.Height);
+        executor.EndFrame(partOfFrame: work is null or { ReadbackBytes: > 0 });
         gpu.EndSlot();
         slotFrames[slot] = work;
         if (work != null) work.RecordEndTicks = Stopwatch.GetTimestamp();

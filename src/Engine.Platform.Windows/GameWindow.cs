@@ -240,7 +240,7 @@ public sealed unsafe partial class GameWindow : IDisposable
     }
     private void Sample(InputSource source, string device, string control, int value)
     { if (actions.Accepts(source, control)) actions.Submit(new(source, device, control, value)); }
-    private void LoseFocus() { focused = false; if (pointerLocked) Unlock(); EndMouse(); actions.Cancel(); connectedControllers.Clear(); Pointer(PointerEventKind.CancelAll, Vector2.Zero); }
+    private void LoseFocus() { focused = false; if (pointerLocked) Unlock(); EndMouse(); actions.Cancel(); connectedControllers.Clear(); ReleaseGamepads(); Pointer(PointerEventKind.CancelAll, Vector2.Zero); }
     private void EndMouse(bool cancelPointer = true)
     {
         dragging = false; mouseButtons = 0; actions.Cancel(InputSource.Mouse);
@@ -258,12 +258,14 @@ public sealed unsafe partial class GameWindow : IDisposable
     private static readonly string[] ControllerDevices = ["gamepad0", "gamepad1", "gamepad2", "gamepad3"];
     private void PollControllers()
     {
+        if (replayInput) return; // J28: a replay's result does not depend on the pads of this PC
+        long now = Environment.TickCount64;
         for (uint user = 0; user < ControllerDevices.Length; user++)
         {
             string device = ControllerDevices[user];
-            if (WindowNative.Controller(user, out var state) != 0)
+            if (!ReadGamepad(user, now, out var pad))
             { if (connectedControllers.Remove(user)) actions.Cancel(InputSource.Gamepad, device); continue; }
-            connectedControllers.Add(user); var pad = state.Pad;
+            connectedControllers.Add(user);
             Sample(InputSource.Gamepad, device, "left-x", Math.Max(-32767, (int)pad.LeftX)); Sample(InputSource.Gamepad, device, "left-y", Math.Max(-32767, (int)pad.LeftY));
             Sample(InputSource.Gamepad, device, "right-x", Math.Max(-32767, (int)pad.RightX)); Sample(InputSource.Gamepad, device, "right-y", Math.Max(-32767, (int)pad.RightY));
             Sample(InputSource.Gamepad, device, "left-trigger", pad.LeftTrigger); Sample(InputSource.Gamepad, device, "right-trigger", pad.RightTrigger);

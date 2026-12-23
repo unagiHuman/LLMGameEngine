@@ -81,7 +81,7 @@ public sealed unsafe partial class SharedGpuPresenter:IDisposable
     internal SharedGpuPresenter(nint hwnd,SharedGpuConnection connection,RendererPresentContext device,RenderPresentMode presentMode,bool dynamicPresentModes=false,bool profileInitialization=false)
     {
         if(!OperatingSystem.IsWindows()&&!AppleHost.IsCurrent)throw new NotSupportedException("GPU_SHARED_WINDOWS_ONLY");
-        if(hwnd==0||connection.ConsumerProcessId!=Environment.ProcessId||connection.ProducerProcessId!=Environment.ProcessId||connection.Id==Guid.Empty||connection.Slots.Length!=3||device.Slots.Length!=3)throw new RenderContractException("GPU_SHARED_CONNECTION_METADATA");
+        if(hwnd==0||connection.ConsumerProcessId!=Environment.ProcessId||connection.ProducerProcessId!=Environment.ProcessId||connection.Id==Guid.Empty||connection.Slots.Length is not(2 or 3)||device.Slots.Length!=connection.Slots.Length)throw new RenderContractException("GPU_SHARED_CONNECTION_METADATA");
         _borrowedDevice=true;_localPresentation=true;_presentMode=presentMode;_swapchainBaseMode=presentMode;_dynamicPresentModes=dynamicPresentModes;_connection=connection with{Slots=connection.Slots.ToArray()};
         _vk=device.Vk;_instance=device.Instance;_physical=device.Physical;_device=device.Device;_queue=device.Queue;_family=device.Family;_maintenanceExtension=device.SwapchainMaintenance;
         long stage=profileInitialization?System.Diagnostics.Stopwatch.GetTimestamp():0;
@@ -138,7 +138,7 @@ public sealed unsafe partial class SharedGpuPresenter:IDisposable
     {
         Own();
         if(!_borrowedDevice||_slots.Count!=0)throw new RenderContractException("GPU_PRESENT_OUTPUT_RESIZE_STATE");
-        if(connection.ConsumerProcessId!=Environment.ProcessId||connection.Slots.Length!=3||device.Slots.Length!=3)throw new RenderContractException("GPU_SHARED_CONNECTION_METADATA");
+        if(connection.ConsumerProcessId!=Environment.ProcessId||connection.Slots.Length!=_connection.Slots.Length||device.Slots.Length!=connection.Slots.Length)throw new RenderContractException("GPU_SHARED_CONNECTION_METADATA");
         _connection=connection with{Slots=connection.Slots.ToArray()};
         foreach(var s in device.Slots)_slots.Add(new ConsumerSlot{Image=s.Image,Ready=s.Ready,Released=s.Released,Borrowed=true});
         if(_dxgi is not null)_extent=new(connection.Width,connection.Height);

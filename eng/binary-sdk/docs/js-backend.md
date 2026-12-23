@@ -40,7 +40,8 @@ game thread; its WebGL2 calls run on the engine's Vulkan device and draw the win
   upload rings) at the end of the run. Small buffers share 8 MiB blocks, an upload ring that a load made large shrinks again
   after 120 quiet frames, and an `<img>` of 256 KiB or more of pixels goes back to its encoded bytes after its texture upload
   (used again, it is decoded once more and then kept). To use less: compressed textures (KTX2; BC7 on Windows is a quarter
-  of RGBA8), smaller render targets, and no second copy of a geometry's arrays.
+  of RGBA8), smaller render targets, targets that share memory (`discardTarget`, below), and no second copy of a geometry's
+  arrays.
 - `--stats` also writes `presentation` (the window's monitor and refresh rate, the share of measured frames the window
   was in front and who was in front otherwise, DWM's composition rate, and on `DxgiFlip` how many presents were composed,
   shown through an overlay or by independent flip) and `presenter` (present mode, present fence, queue depth). Compare
@@ -57,11 +58,40 @@ game thread; its WebGL2 calls run on the engine's Vulkan device and draw the win
   `three/addons/controls/PointerLockControls.js`) turns the camera with the mouse. The cursor is hidden and kept in the
   window; Esc, a focus loss or a reload ends the lock. macOS refuses with `JS_POINTER_LOCK_UNSUPPORTED`.
 - `--input-replay input.json` with `--capture` or `--self-test`: keys, mouse buttons and moves, relative mouse movement
-  and focus changes go through the window's own input path at fixed frames, without OS input. Version 1:
+  gamepads and focus changes go through the window's own input path at fixed frames, without OS input. Version 1:
   `{"version":1,"events":[{"frame":5,"type":"pointerDown","button":"left","x":320,"y":180},{"frame":10,"type":"movement","dx":20,"dy":0},{"frame":20,"type":"keyDown","code":"Escape"}]}`.
   Types: `keyDown` / `keyUp` (`code`, optional `key`), `pointerDown` / `pointerUp` (`button`, `x`, `y`), `pointerMove`
-  (`x`, `y`), `movement` (`dx`, `dy`), `focus` (`focused`). With `"finger"` (0 to 9) `pointerDown`, `pointerMove`,
+  (`x`, `y`), `movement` (`dx`, `dy`), `focus` (`focused`), `gamepadConnect` / `gamepadDisconnect` (`index` 0 to 3) and `gamepad`
+  (`{"frame":10,"type":"gamepad","index":0,"axes":[0,-1],"buttons":{"0":1}}`: the page's own values, what is left out stays). With `"finger"` (0 to 9) `pointerDown`, `pointerMove`,
   `pointerUp` and `pointerCancel` are that finger (`pointerType` `touch`) instead of the mouse. Pages log what they check with `console.log`.
+
+## Saved data and gamepads
+
+Written as for a browser; a browser build uses the browser's own.
+
+```js
+const best = Number(localStorage.getItem('best') ?? 0);
+localStorage.setItem('best', String(Math.max(best, score)));   // kept after the game is closed
+
+const pad = navigator.getGamepads()[0];                        // ask again every frame; null until a button is pressed
+if (pad) { move(pad.axes[0], pad.axes[1]); if (pad.buttons[0].pressed) jump(); }   // axes[1]: down is positive
+```
+
+- `localStorage` is saved for the Windows user in `%LOCALAPPDATA%\LLMGameEngine\Games\<id>` (`local-storage.bin`, the version
+  before it as `.bak`). The id is `JsGameOptions.StorageId`, by default the game's assembly name: set it, and keep it, when
+  players' data must survive a rename. A development session has its own data in the `dev` folder there.
+- A change is in the file within about a second, and at the end of the game. At most 5,242,880 characters, keys and values together;
+  above it `setItem` throws `QuotaExceededError`, as in Chrome. There is no `indexedDB`.
+- `--capture`, `--self-test` and `--stats` start with an empty `localStorage` and save nothing. `--storage <folder>` uses that
+  folder instead, in every mode.
+- Named on stderr, while the game goes on: `JS_STORAGE_CORRUPT` (the `.bak` is used, the damaged file is kept),
+  `JS_STORAGE_IN_USE` (a second copy of the game reads but does not save), `JS_STORAGE_VERSION`, `JS_STORAGE_READ_FAILED`,
+  `JS_STORAGE_WRITE_FAILED`. `JS_STORAGE_ID_INVALID` stops the start.
+- `sessionStorage` lasts for the run, development reloads included.
+- Gamepads are the XInput ones (Xbox and compatible; Steam Input makes others look like one), up to 4, with the standard
+  mapping, `gamepadconnected` / `gamepaddisconnected` and `vibrationActuator.playEffect('dual-rumble', ...)`. No dead zone is applied:
+  ignore small stick values yourself. While the window has no focus nothing is pressed and the motors stop. The Guide button is never
+  pressed. macOS and iOS: `getGamepads()` has no gamepads yet, and iOS has no `localStorage` yet.
 
 ## Development reload
 
@@ -95,6 +125,18 @@ The SDK carries three.js r174 (`js/three/r174`, MIT, with its LICENSE and SHA256
 `node_modules/three` unless the game folder has its own `node_modules/three/package.json`; then the game's whole
 `node_modules` is copied and used (Node's resolver, `three/addons/*` included). Only r174 is checked; other versions
 may work but are unconfirmed. The product prints `[engine] three.js r<REVISION> (<version>) from <path>` at start.
+All of three.js' add-ons are there (`three/addons/...`, `import {...} from 'three/addons'`), except the large libraries nothing
+else needs (`libs/ammo`, `rhino3dm`, the Draco encoder). Being importable is not the same as working on the engine:
+
+- Checked against Chrome: `OrbitControls`, `PointerLockControls`, `GLTFLoader`, `DRACOLoader`, `KTX2Loader`, `Octree` and `Capsule`,
+  `EffectComposer` with `RenderPass`, `UnrealBloomPass` and `OutputPass`, `Sky`, `RoundedBoxGeometry`, `SimplexNoise`,
+  `MeshSurfaceSampler`, `SkeletonUtils`. `lil-gui` is drawn, but its number, text and color fields cannot be typed in.
+- Do not work: `physics/RapierPhysics` and `physics/JoltPhysics` (load from the network), `physics/AmmoPhysics` (needs ammo),
+  `webxr/*`. Files for `WebGPURenderer` need `three/webgpu`.
+- The others are unchecked.
+
+A walking character, with an animated model (`GLTFLoader`, `AnimationMixer`, blended clips, feet on steps and slopes): `examples/js-character`.
+
 The page's scripts run as in a browser: `<script type="importmap">` (`imports` and `scopes`) maps specifiers first,
 then `<script type="module">` with `src` or inline runs in document order (relative imports resolve against the page).
 A bare specifier the map does not name still resolves from `node_modules`. Scripts of other types (`x-shader/x-vertex`,
@@ -122,6 +164,36 @@ trees.update(camera, renderer);   // each frame, after the camera moved, before 
 
 `pixels` is the radius on the screen in CSS pixels from which a level is used. Not for transparent things (drawn near to far) nor
 for copies that all move every frame (use the ECS bridge). Wrong arguments stop with `JS_INSTANCED_LOD_*`.
+
+### Render targets that share memory: `discardTarget`
+
+Every render target keeps its memory for good, also while nothing needs what is in it: the multisampled buffers after three.js
+resolved them, a blur's half-size image after the next pass read it. `import {discardTarget} from '../js/engine/targets.js'`
+says that a target's contents are no longer needed; until it is drawn into again, other targets use its memory.
+
+```js
+renderer.setRenderTarget(sceneRT); renderer.render(scene, camera);     // sceneRT: samples 4, depthTexture
+discardTarget(renderer, sceneRT, {keepTextures: true});               // the samples (the largest part) go, the textures stay
+blur.render(renderer, half);  bloom.render(renderer, small);
+discardTarget(renderer, half);                                        // after the last pass that reads half.texture
+composite.render(renderer, null);
+for (const t of [sceneRT, small, null]) discardTarget(renderer, t);   // null: the canvas's depth, after its last draw
+```
+
+- Call it only for a target that is cleared or drawn over whole before it is read again. Keep the previous frame of an effect
+  (ping-pong), a shadow map or mirror that is not drawn every frame, and a target that several `render()` calls still add to.
+- It is `gl.invalidateFramebuffer`, which raw WebGL2 code may call itself; browsers accept it too. three.js calls it for the
+  samples on its own only on Quest. Cube, array, 3D and mipmapped targets keep their memory.
+- A draw, `readPixels` or `blitFramebuffer` that uses a target between the call and the next drawing gets zeros, and the
+  `unsupported` list and stderr name it (`WEBGL2_DISCARDED_TARGET_READ`, with its size and format).
+- The engine finds places as the targets come; when a frame's order has been the same for 30 frames it computes the smallest
+  arrangement and moves to it, so memory is briefly higher then. What nothing used for 120 frames is freed.
+- On a Mac and an iPhone, a depth or multisampled target that a pass starts cleared and that is given up right after the pass takes no memory
+  at all. Give up the canvas (`null`) first, right after its last draw: giving up another target first ends the canvas's pass,
+  and its depth then needs memory. `Engine.WebGL2.TransientTargets` (`true` or `false`, set in the project file like
+  `Engine.WebGL2.WholePasses`) chooses for one game.
+- `discardedTargets` in `--stats`: how many targets share, `ownBytes` they would take each on its own, `bytes` they take;
+  `transient`: how many images have no memory.
 
 ## libnode
 
@@ -272,8 +344,11 @@ gets the same module (the engine has no network); one that points at a file of t
 - Values cross as float32 (`(float)` of the page's double); after a step `body.position` etc. hold float32 values. The same page
   and input give the same `CANNON.engineInfo(world).hash` (after `CANNON.engineProfile(world, true)` it also has `jsMs`: the
   page thread's time in `world.step` by part, ms: flush, tick, read, events, add, interpolate); `--capture` / `--self-test` step once per `fixedStep()` call.
-- Stops with `JS_PHYSICS_UNSUPPORTED_<NAME>` where used: kinematic planes, other shapes (general convex, trimesh,
-  heightfield, particle; cones and cylinders of more than 32 segments), compounds and shape offsets, constraints and springs, vehicles, collision filters on shapes (set them on the body),
+- For static bodies also `Trimesh(vertices, indices)` and `Heightfield(data, {elementSize})`. Joints: `PointToPointConstraint`,
+  `HingeConstraint` (with its motor), `DistanceConstraint` and the others the spec lists.
+- Stops with `JS_PHYSICS_UNSUPPORTED_<NAME>` where used: meshes and height fields on moving bodies or as triggers, `Particle`, cones,
+  cylinders of more than 32 segments, a second shape or a shape offset on a body, `ConeTwistConstraint`, own equations, vehicles,
+  collision filters on shapes (set them on the body),
   linear/angular factors other than all-1 (angular all-0 = `fixedRotation`), `body.sleep()`, a changed fixed time step.
 - Silently different (full list in the spec `js-physics-cannon-v1`): a different solver (trajectories differ from cannon-es),
   sleep by island with one threshold per world, contacts begin/end on a positive normal impulse, rays test every body, the

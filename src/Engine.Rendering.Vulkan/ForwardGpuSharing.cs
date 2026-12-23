@@ -115,13 +115,19 @@ public sealed unsafe partial class ForwardRenderer
             else SharedGpuNative.ValidatePlainSlot(_vk, _physical, width, height, storage, attachment);
         }
     }
+    // Plain output slots of a window presenter. On Apple's shared memory a slot of a Retina window is 27 MB, and FIFO shows the
+    // older frame before the next one is submitted: two are enough. Immediate shows it while the next one is submitted, with
+    // another possibly in flight, so it needs three; so does a presenter whose mode can change.
+    private int _plainSlotCount = 3;
+    private void ChoosePlainSlots(RenderPresentMode mode, bool dynamicModes)
+        => _plainSlotCount = AppleHost.IsCurrent && mode == RenderPresentMode.Fifo && !dynamicModes ? 2 : 3;
     private SharedGpuConnection ConfigurePlainSlots(uint width, uint height, bool storage, ImagePresentation? plan = null)
     {
         var uuids = SharedGpuNative.Uuids(_vk, _physical);
         try
         {
             if (plan is not null) CreatePresentation(plan);
-            for (int index = 0; index < 3; index++)
+            for (int index = 0; index < _plainSlotCount; index++)
             {
                 var slot = new SharedProducerSlot(); _sharedSlots.Add(slot);
                 var imageCreate = SharedGpuNative.ImageInfo(width, height, null, storage, plan is not null);
