@@ -135,7 +135,7 @@ else needs (`libs/ammo`, `rhino3dm`, the Draco encoder). Being importable is not
   `webxr/*`. Files for `WebGPURenderer` need `three/webgpu`.
 - The others are unchecked.
 
-A walking character: `examples/js-character`.
+A walking character, with an animated model (`GLTFLoader`, `AnimationMixer`, blended clips): `examples/js-character`.
 
 The page's scripts run as in a browser: `<script type="importmap">` (`imports` and `scopes`) maps specifiers first,
 then `<script type="module">` with `src` or inline runs in document order (relative imports resolve against the page).

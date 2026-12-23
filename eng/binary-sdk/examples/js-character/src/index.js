@@ -1,6 +1,7 @@
 // A character on a small test level: keyboard and mouse, or a gamepad. The movement is character.js.
 import * as THREE from 'three';
 import {Character, LevelOctree, Mover} from './character.js';
+import {loadModel, Model} from './model.js';
 import {makeLevel, makeMovers} from './level.js';
 
 const renderer = new THREE.WebGLRenderer({antialias: true});
@@ -31,42 +32,19 @@ const people = [[0, 4], [-2.5, 1], [8.5, 5]].map(([x, z]) => new Character(world
 for (const person of people) { person.movers = movers; person.others = people; }
 const character = people[0];
 
-// A body: a capsule with limbs that swing with the distance walked. Put your model here.
-const dark = new THREE.MeshStandardMaterial({color: 0x2f3b4a, roughness: 0.8}), skin = new THREE.MeshStandardMaterial({color: 0xe6b48c, roughness: 0.7});
-function makeBody(character, color) {
-  const body = new THREE.Group(), limbs = [], cloth = new THREE.MeshStandardMaterial({color, roughness: 0.8});
-  const part = (geometry, material, x, y, z) => {
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.position.set(x, y, z); mesh.castShadow = true; body.add(mesh); return mesh;
-  };
-  part(new THREE.CapsuleGeometry(0.21, 0.36, 6, 16), cloth, 0, 1.05, 0);
-  part(new THREE.SphereGeometry(0.17, 20, 14), skin, 0, 1.53, 0);
-  part(new THREE.BoxGeometry(0.2, 0.06, 0.08), dark, 0, 1.56, 0.14);
-  for (const [x, y, length, radius, material, phase] of [[-0.11, 0.8, 0.62, 0.085, dark, 0], [0.11, 0.8, 0.62, 0.085, dark, Math.PI],
-    [-0.29, 1.27, 0.46, 0.06, cloth, Math.PI], [0.29, 1.27, 0.46, 0.06, cloth, 0]]) {
-    const geometry = new THREE.CapsuleGeometry(radius, length, 4, 10).translate(0, -length / 2, 0);
-    limbs.push([part(geometry, material, x, y, 0), phase]);
-  }
-  scene.add(body);
-  let walked = 0, lean = 0, squash = 0;
-  character.addEventListener('land', ({speed}) => { squash = Math.min(0.25, speed * 0.02); });   // the place for a sound or dust
-  const update = dt => {
-    const speed = Math.hypot(character.velocity.x, character.velocity.z);   // on a platform: relative to it
-    body.position.copy(character.position);
-    body.rotation.y += character.turned;
-    if (speed > 0.2) {
-      const to = Math.atan2(character.velocity.x, character.velocity.z) - body.rotation.y;
-      body.rotation.y += Math.atan2(Math.sin(to), Math.cos(to)) * (1 - Math.exp(-14 * dt));
-    }
-    walked += speed * dt;
-    lean += ((character.grounded ? Math.min(1, speed / 5) : 0.5) - lean) * (1 - Math.exp(-12 * dt));
-    for (const [limb, phase] of limbs) limb.rotation.x = Math.sin(walked * 3.2 + phase) * 0.8 * lean;
-    squash *= Math.exp(-10 * dt);
-    body.scale.set(1 + squash / 2, 1 - squash, 1 + squash / 2);
-  };
-  return {body, update};
-}
-const bodies = [0xd9622b, 0x3f7f5a, 0x6a5aa8].map((color, i) => makeBody(people[i], color)), body = bodies[0].body;
+// The bodies: one file, three models, each with its own shirt. Which clip plays is model.js.
+const file = await loadModel('./hero.glb');
+const bodies = people.map((person, i) => {
+  const model = new Model(file, person);
+  model.object.traverse(mesh => {
+    if (mesh.material?.name !== 'shirt') return;
+    mesh.material = mesh.material.clone(); mesh.material.color.set([0xd9622b, 0x3f7f5a, 0x6a5aa8][i]);
+  });
+  scene.add(model.object);
+  return model;
+});
+const body = bodies[0].object;
+character.addEventListener('land', ({speed, fall}) => {});   // the place for a sound or dust
 
 // Input. The view: a click takes the mouse (Escape gives it back).
 const keys = new Set();
@@ -150,7 +128,7 @@ renderer.setAnimationLoop(now => {
   people[1].update(dt);                                    // stands there; the other walks in a circle
   const x = 6 + 2.5 * Math.cos(time * 0.6) - people[2].feet.x, z = 5 + 2.5 * Math.sin(time * 0.6) - people[2].feet.z, far = Math.max(1, Math.hypot(x, z));
   people[2].update(dt, {x: x / far, z: z / far});
-  for (const {update} of bodies) update(dt);
+  for (const model of bodies) model.update(dt);
 
   sun.position.copy(character.position).add(new THREE.Vector3(9, 18, 7));
   sun.target.position.copy(character.position);

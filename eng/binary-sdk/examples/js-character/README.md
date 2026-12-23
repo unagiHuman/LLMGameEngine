@@ -1,7 +1,8 @@
-# js-character: a character that walks, runs, jumps and rides platforms
+# js-character: an animated character that walks, runs, jumps and rides platforms
 
-Plain three.js; the same files run in a browser. `src/character.js` is the movement (copy it into a game), `src/index.js` the
-keyboard, mouse and gamepad, the camera and the body, `src/level.js` a small test level.
+Plain three.js; the same files run in a browser. `src/character.js` is the movement (copy it into a game), `src/model.js` an
+animated model on it, `src/hero.glb` that model, `src/index.js` the keyboard, mouse and gamepad and the camera, `src/level.js` a
+small test level.
 
 ```powershell
 & "$sdk/new-game.ps1" -Template js-three -Name Walker -OutputDirectory C:\games\Walker
@@ -11,20 +12,22 @@ Copy-Item "$sdk/examples/js-character/src/*" C:\games\Walker\src -Force
 
 ```js
 import {Character, LevelOctree} from './character.js';
+import {loadModel, Model} from './model.js';
 const world = new LevelOctree().fromGraphNode(level);           // the level's meshes, once, before play
 const character = new Character(world, new THREE.Vector3(0, 0, 0), {jumpHeight: 1.5});
+const model = new Model(await loadModel('./hero.glb'), character);   // one file serves any number of Models
+scene.add(model.object);
 // each frame:
 character.update(dt, {x, z, run});                              // x, z: the direction to go, length 0..1
-model.position.copy(character.position);                        // the feet
+model.update(dt);                                               // places the model and chooses its clips
 // when the button goes down: character.jump();   when it comes up: character.releaseJump();   (a short press jumps less high)
 ```
 
 Speeds, jump height, the steepest slope and the highest step are in `defaults` at the top of `character.js`, with units.
-`character.grounded` and `character.velocity` choose an animation. Walking up a slope or steps keeps the horizontal speed.
+Walking up a slope or steps keeps the horizontal speed.
 
 - Lifts, moving platforms, turntables and doors: `character.movers = [new Mover(mesh)]`. Move and turn the mesh as you like, each
-  frame before `character.update`; the character rides on it, keeps its speed in a jump and is pushed by it. Add
-  `character.turned` to the model's `rotation.y`. A mover has few triangles (boxes), is not part of the level's tree, and moves by
+  frame before `character.update`; the character rides on it, keeps its speed in a jump and is pushed by it. A mover has few triangles (boxes), is not part of the level's tree, and moves by
   less than 0.35 m (the radius) in a frame.
 - Other characters: `character.others = everyone` (one array for all, itself included). They stop each other and slide round;
   nobody is pushed away, and nobody can stand on a head.
@@ -35,3 +38,20 @@ Speeds, jump height, the steepest slope and the highest step are in `defaults` a
   shapes instead of the drawn ones: `fromGraphNode(collisionGroup)`; the group need not be in the scene.
 - `LevelOctree` is three.js' `Octree` with a margin at the top and fewer levels. With `Octree` itself, a flat top of the level can
   be missing, and boxes that overlap with sides in one plane can fill the memory.
+
+## Another model
+
+```js
+const file = await loadModel('./Fox.glb', {
+  clips: {idle: 'Survey', walk: 'Walk', run: 'Run', jump: 'Run', fall: 'Run', land: 'Survey'},   // its names; one may serve twice
+  walkCycle: 1.2, runCycle: 2.5,     // m that one round of the walk and the run goes
+  scale: 0.012, facing: 0,           // to metres; facing (radians) if it does not look along +z
+});
+```
+
+- A name that the file does not have stops with the list of the names it has.
+- The clips stay in place: `character.js` moves the model. A walk that moves its root bone forward needs that track removed.
+- `walkCycle` and `runCycle` keep the feet from sliding: change them until a foot on the ground stays there.
+- The model's origin is between its feet. The capsule (`radius`, `height` in `character.js`) should be about its size.
+- The feet do not adapt to steps and slopes. There is one walk, forward: the model turns to where it goes.
+- `node make-model.mjs <SDK>/js/three/r174` writes `src/hero.glb` again: its shape and its poses are numbers in that file.
