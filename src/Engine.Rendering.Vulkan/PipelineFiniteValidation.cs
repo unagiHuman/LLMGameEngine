@@ -59,6 +59,7 @@ public sealed unsafe partial class ForwardRenderer
         cancellation.ThrowIfCancellationRequested();
         if (_pipelineGraph is null || _pipelinePaths is null) throw new RenderContractException("PIPELINE_UNAVAILABLE");
         if (!_pipelineFrameAvailable) throw new RenderContractException("PIPELINE_NO_FRAME");
+        RequireEffectOutputs();
         EnsureThreeDisplayTensors();
         string[] ids = FiniteOutputIds(); resources = ids.Length;
         if (_pipelinePaths.ColorPipeline?.UsesNumericTextures == true)
