@@ -41,7 +41,7 @@ J4 で A の鹿（ゲーム側 `src/shell.html` と `src/index.js`、一字も�
 | GLSL ES 1.00 の shader（J16c） | `#version` の無い（または `#version 100` の）shader を WebGL2 と同じく受ける。three.js の GLSL3 の prefix と同じ置き換えで ES 3.10 にする（`attribute`／`varying` → `in`／`out`、`texture2D`／`textureCube` → `texture`、`gl_FragColor` → location 0 の出力）。`gl_FragData` は compile の失敗にする（理由は shader の info log）。three.js の `OutputPass` 等の `RawShaderMaterial` |
 | alpha to coverage（J16d） | `enable(SAMPLE_ALPHA_TO_COVERAGE)` を WebGL2 と同じく受ける。多標本の描画先では fragment の alpha を標本の覆いに変える（Vulkan の `alphaToCoverageEnable`）。1 標本の描画先では効かない（GL と同じ）。three.js の `Material.alphaToCoverage`（薄いひれ等の並べ替えの要らない半透明） |
 | shader の初期値と演算（J16e 修正） | WebGL（ANGLE）と同じく、初期化しない変数は 0 から始まる（SPIR-V の Function／Private 変数に `OpConstantNull` の初期値）。浮動小数の演算は FMA への融合や組み替えをしない（演算すべてに `NoContraction`、GLSL の `precise` と同じ）。three.js の物理材質の iridescence の欄は条件付きでしか書かれず、Vulkan では不定値が NaN の黒い点になった。float の hash（`fract(p * 233.34)` 等）は同じ入力で場所により最後の bit が変わり、値ノイズの cell の縁に継ぎ目が出た。SPIR-V の disk cache の規則の版を上げた（旧 cache は使わない）。Metal（macOS・iOS）だけは `NoContraction` を付けない（長い shader が約 8 倍遅くなるため。2026-12-22）。ゲームごとに `Engine.WebGL2.AllowContraction` で選べる |
-| WebGL2 | `renderbufferStorageMultisample` で本物の多標本（Vulkan の sample 数）。<br>`blitFramebuffer` は多標本の解決だけ：画像全体を同じ矩形で、色は平均、深度は sample 0。dynamic rendering の resolve で行う |
+| WebGL2 | `renderbufferStorageMultisample` で本物の多標本（Vulkan の sample 数）。<br>`blitFramebuffer` は画像全体を同じ矩形で：多標本の解決（色は平均、深度は sample 0）と、同じ形式の単標本どうしの写し（three.js の `samples: 1`）。dynamic rendering の resolve で行う |
 | 上下反転 | engine の出力へ直接描く時、`gl_FragCoord` か `dFdy` を使う fragment shader には別版を使う。別版では `gl_FragCoord.y = 高さ − y`、`dFdy` は符号を反転する。高さは specialization constant 7 で与える |
 | 読み込み中の描画 | 読み込み中の命令（256 KiB を超える data も）は最初の frame に入る。最初の frame は読み込みと同じ ring の part を使う |
 | frame の間の描画（J9b） | loader の callback（event loop）で描いた命令は次の frame の前に入る。256 KiB を超える data も次の frame の arena へ写す（前は `JS_GL_LARGE_DATA_OUTSIDE_FRAME` で止まった。`GLTFLoader` の読み込み後に `render()` する普通の書き方） |
@@ -60,7 +60,7 @@ J4 で A の鹿（ゲーム側 `src/shell.html` と `src/index.js`、一字も�
 - pointer lock：`Samples.ThreeJs` など host の無い所では `requestPointerLock()` は console.error に `JS_POINTER_LOCK_UNSUPPORTED`、document へ `pointerlockerror`、promise は `NotSupportedError` で拒む。JS のゲームは J23 で対応（上の表）。macOS の JS のゲームは `JS_POINTER_LOCK_UNSUPPORTED: WINDOW_POINTER_LOCK_UNSUPPORTED_MACOS`（Mac で確かめられないので作っていない。`pointerlockerror` と `NotSupportedError`）
 - Web Audio：上の部品にないノードと method は `JS_AUDIO_UNSUPPORTED_<名前>`（`ConvolverNode`・`DelayNode`・`DynamicsCompressorNode`・`WaveShaperNode`・`StereoPannerNode`・`ChannelSplitter`／`MergerNode`・`ConstantSourceNode`・`IIRFilterNode`・`ScriptProcessorNode`・`AudioWorklet`・`PeriodicWave`・`createMediaElementSource` 等の media の source、`setValueCurveAtTime`、`getFrequencyResponse`、`channelCount` 3 以上、3ch 以上の `OfflineAudioContext`、`sinkId`）。`decodeAudioData` の OGG（Vorbis／Opus）は `JS_AUDIO_FORMAT_UNSUPPORTED_OGG`、FLAC は `…_FLAC`、分からない形は `JS_AUDIO_FORMAT_UNKNOWN`、壊れた file は `JS_AUDIO_DECODE_FAILED`（どれも `EncodingError` で Promise を拒み、error callback も呼ぶ）。出力の装置が無い時は console に `JS_AUDIO_NO_DEVICE` を出し、時計で時間だけ進む
 - 2つ目の WebGL2 canvas、2D の canvas・`<img>`・`ImageBitmap` 以外の画像 source（video 等）、RGBA／UNSIGNED_BYTE 以外の画像 upload、http(s) の URL の `<img>`（`JS_IMAGE_LOAD_FAILED`）、`fetch` の GET 以外、`createImageBitmap` の切り抜き（引数 5 つ）
-- `blitFramebuffer`：解決以外の形（単標本どうし、画像の一部、stencil、直接描く canvas への blit）
+- `blitFramebuffer`：画像の一部、拡大縮小、形式の変換、stencil、直接描く canvas との間の blit
 - 多標本の framebuffer からの `readPixels`、sample 数の違う attachment
 
 ## 見える HTML（J9a、JS のゲーム `Engine.Js.Game`）

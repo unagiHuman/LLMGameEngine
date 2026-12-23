@@ -197,7 +197,7 @@ unsafe sealed class Gpu {
 unsafe sealed class HostRing : IDisposable {
     readonly Gpu gpu; public VkBuffer Buffer; DeviceMemory mem; public byte* Ptr; public ulong Size, Used; readonly ulong align;
     readonly BufferUsageFlags usage;
-    public HostRing(Gpu g, ulong size, BufferUsageFlags usage, ulong align) { gpu = g; this.usage = usage; this.align = align; Alloc(size); }
+    public HostRing(Gpu g, ulong size, BufferUsageFlags usage, ulong align) { gpu = g; this.usage = usage; this.align = align; least = size; Alloc(size); }
     void Alloc(ulong size) { (Buffer, mem, var p) = gpu.CreateBuffer(size, usage, true); Ptr = (byte*)p; Size = size; Used = 0; }
     // Makes room for n bytes in one buffer (switching buffers if needed). Returns true if the buffer changed.
     public bool Reserve(ulong n) {
@@ -219,6 +219,13 @@ unsafe sealed class HostRing : IDisposable {
         ulong off = (Used + align - 1) / align * align;
         Used = off + n; return off;
     }
-    public void Reset() => Used = 0;
+    // A load may need a hundred times what play does. After QuietFrames frames of this slot that used less than an eighth, a quarter is enough.
+    // The slot's last submission has completed here, and nothing of this frame refers to the buffer yet.
+    const int QuietFrames = 120; readonly ulong least; int quiet;
+    public void Reset() {
+        quiet = Size > least && Used < Size / 8 ? quiet + 1 : 0; Used = 0;
+        if (quiet < QuietFrames) return;
+        quiet = 0; gpu.DestroyBuffer(Buffer, mem); Alloc(Math.Max(least, Size / 4)); gpu.Generation++;
+    }
     public void Dispose() => gpu.DestroyBuffer(Buffer, mem);
 }

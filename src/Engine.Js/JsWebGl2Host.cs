@@ -40,7 +40,10 @@ public sealed class JsWebGl2Host : IDisposable
     private List<int[]> overflowBuffers = [];
     private readonly List<int[]>[] partBuffers;
     private readonly List<ReadOnlyMemory<int>>[] partSegments;
-    private readonly List<int[]> freeBuffers = [];
+    // Each with the turn it came back in: one that no frame has needed for FreeTurns is dropped (a load needs far more than play).
+    private readonly List<(int[] Buffer, long Turn)> freeBuffers = [];
+    private const int FreeTurns = 120;
+    private long turn;
     private readonly Stack<List<ReadOnlyMemory<int>>> freeSegmentLists = new();
     private readonly Stack<List<int[]>> freeBufferLists = new();
     private int part = -1;
@@ -173,8 +176,17 @@ public sealed class JsWebGl2Host : IDisposable
                 try
                 {
                     var bytes = a[0].GetTypedArrayData<byte>().ToArray();
-                    var (w, h, rgba, _) = Engine.Rendering.WindowsRgbaImageDecode.Decode(bytes, (x, y) =>
-                        x == 0 || y == 0 || x > 16384 || y > 16384 ? throw new Engine.Rendering.RenderContractException("IMAGE_EXTENT", $"{x}x{y}: an image is 1..16384 pixels on a side") : (long)x * y * 4);
+                    Func<uint, uint, long> extent = (x, y) =>
+                        x == 0 || y == 0 || x > 16384 || y > 16384 ? throw new Engine.Rendering.RenderContractException("IMAGE_EXTENT", $"{x}x{y}: an image is 1..16384 pixels on a side") : (long)x * y * 4;
+                    if (OperatingSystem.IsMacOS() || OperatingSystem.IsIOS())
+                    {
+                        // Into the script's own memory, not the C# heap: a page keeps its images, and an iPhone runs out of room for that heap first.
+                        JSValue pixels = default;
+                        var (width, height) = Engine.Rendering.MacCoreGraphics.Decode(bytes, extent, n => (pixels = JSValue.CreateArrayBuffer(n)).GetArrayBufferInfo());
+                        o["width"] = width; o["height"] = height; o["data"] = pixels;
+                        return o;
+                    }
+                    var (w, h, rgba, _) = Engine.Rendering.WindowsRgbaImageDecode.Decode(bytes, extent);
                     o["width"] = w; o["height"] = h; o["data"] = JSValue.CreateExternalArrayBuffer(rgba.AsMemory());
                 }
                 catch (Exception e) when (e is Engine.Rendering.RenderContractException or InvalidOperationException) { o["error"] = JSValue.CreateStringUtf16(e.Message); }
@@ -391,6 +403,9 @@ public sealed class JsWebGl2Host : IDisposable
         apartFree[part].Clear();
         (apart[part], apartFree[part]) = (apartFree[part], apart[part]);
         ReleaseOverflow(part);
+        turn++;
+        for (int i = freeBuffers.Count - 1; i >= 0; i--)
+            if (turn - freeBuffers[i].Turn > FreeTurns) { freeBuffers[i] = freeBuffers[^1]; freeBuffers.RemoveAt(freeBuffers.Count - 1); }
         return part * partWords;
     }
     private static int Apart(List<JsUploadMemory> to, List<JsUploadMemory> free, ReadOnlySpan<byte> data)
@@ -409,15 +424,15 @@ public sealed class JsWebGl2Host : IDisposable
     {
         int best = -1;
         for (int i = 0; i < freeBuffers.Count; i++)
-            if (freeBuffers[i].Length >= n && (best < 0 || freeBuffers[i].Length < freeBuffers[best].Length)) best = i;
+            if (freeBuffers[i].Buffer.Length >= n && (best < 0 || freeBuffers[i].Buffer.Length < freeBuffers[best].Buffer.Length)) best = i;
         if (best < 0) return new int[(int)Math.Min(Array.MaxLength, System.Numerics.BitOperations.RoundUpToPowerOf2((uint)Math.Max(n, 1 << 16)))];
-        var buffer = freeBuffers[best];
+        var buffer = freeBuffers[best].Buffer;
         freeBuffers[best] = freeBuffers[^1]; freeBuffers.RemoveAt(freeBuffers.Count - 1);
         return buffer;
     }
     private void ReleaseOverflow(int k)
     {
-        if (partBuffers[k] is { } buffers) { freeBuffers.AddRange(buffers); buffers.Clear(); freeBufferLists.Push(buffers); partBuffers[k] = null; }
+        if (partBuffers[k] is { } buffers) { foreach (var b in buffers) freeBuffers.Add((b, turn)); buffers.Clear(); freeBufferLists.Push(buffers); partBuffers[k] = null; }
         if (partSegments[k] is { } segments) { segments.Clear(); freeSegmentLists.Push(segments); partSegments[k] = null; }
     }
     private WebGl2CommandFrame Take(int end)

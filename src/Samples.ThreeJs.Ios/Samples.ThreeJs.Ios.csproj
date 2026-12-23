@@ -7,6 +7,8 @@
     <SupportedOSPlatformVersion>16.0</SupportedOSPlatformVersion>
     <PublishAot>true</PublishAot>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- The concurrent collector keeps tables as large as the spread of its addresses: about 4 GiB on an iPhone, most of what an app may still reserve. -->
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
@@ -19,6 +21,8 @@
   </PropertyGroup>
   <PropertyGroup><MoltenVk>../../.tools/moltenvk-ios-1.4.2/</MoltenVk><JsGamePackage>../../artifacts/ios/js-game-package/</JsGamePackage></PropertyGroup>
   <ItemGroup>
+    <!-- Give room inside the C# heap back instead of keeping it for later: less memory for a little more collection work. -->
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="5" />
     <ProjectReference Include="../Engine.Js.Ios/Engine.Js.Ios.csproj" />
     <!-- Node for the Mac tools: an iPhone app must not carry it. -->
     <PackageReference Include="Microsoft.JavaScript.LibNode.osx-arm64" Version="[26.3.27]" ExcludeAssets="all" />
