@@ -10,7 +10,7 @@ import {installWorkers, workerStats, shutdownWorkers} from './worker.js';
 
 const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
 const RAW = new Set(['script', 'style', 'textarea', 'title']);
-const NO_BUBBLE = new Set(['focus', 'blur', 'load', 'resize', 'pointerenter', 'pointerleave', 'mouseenter', 'mouseleave', 'gotpointercapture', 'lostpointercapture']);
+const NO_BUBBLE = new Set(['focus', 'blur', 'load', 'resize', 'pointerenter', 'pointerleave', 'mouseenter', 'mouseleave']);
 const ENTITIES = {amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' '};
 const decode = s => s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e) => e[0] === '#'
   ? String.fromCodePoint(e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : +e.slice(1)) : ENTITIES[e] ?? m);
@@ -138,7 +138,7 @@ export class Element extends Target {
   removeAttribute(n) { this._attrs.delete(n); }
   toggleAttribute(n, force) { const want = force === undefined ? !this.hasAttribute(n) : !!force; want ? this.setAttribute(n, '') : this.removeAttribute(n); return want; }
   setPointerCapture(id) { this.ownerDocument._capture.set(id, this); }
-  releasePointerCapture(id) { if (this.ownerDocument._capture.get(id) === this) this.ownerDocument._capture.delete(id); }
+  releasePointerCapture(id) { const d = this.ownerDocument; if (d._capture.get(id) === this) { d._capture.delete(id); d._lost.push([id, this]); } }
   hasPointerCapture(id) { return this.ownerDocument._capture.get(id) === this; }
   get hidden() { return this.hasAttribute('hidden'); } set hidden(v) { v ? this.setAttribute('hidden', '') : this.removeAttribute('hidden'); }
   get children() { return this.childNodes.filter(n => n instanceof Element); }
@@ -325,7 +325,7 @@ reflect(OptionElement, 'label', function () { return this.getAttribute('label') 
 class Document extends Target {
   constructor(makeGl) {
     super();
-    this._makeGl = makeGl; this._capture = new Map(); this._notes = new Set();
+    this._makeGl = makeGl; this._capture = new Map(); this._lost = []; this._notes = new Set();
     this.nodeType = 9; this.nodeName = '#document'; this.childNodes = []; this.parentNode = null;
     this.documentElement = this.createElement('html'); this.documentElement.parentNode = this; this.childNodes.push(this.documentElement);
     this.head = this.documentElement.appendChild(this.createElement('head'));
@@ -537,7 +537,9 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
     } else if (targetName === 'window') target = winTarget;
     else {
       const id = props.pointerId ?? 1;
-      target = locked || document._capture.get(id) || (ui && 'clientX' in props && ui.hit(props.clientX, props.clientY)) || pointed();
+      let owner = document._capture.get(id);
+      if (owner && !owner.isConnected) { document._capture.delete(id); owner = null; }
+      target = locked || owner || (ui && 'clientX' in props && ui.hit(props.clientX, props.clientY)) || pointed();
       if (locked) {
         // Locked: the position stays; movement only from the host's relative moves (movement()).
         if (!props._movement) { props.movementX = 0; props.movementY = 0; }
@@ -551,6 +553,8 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
         props.offsetX = props.pageX = props.screenX = props.clientX; props.offsetY = props.pageY = props.screenY = props.clientY;
       }
     }
+    // What a finger goes down on receives its events until it is lifted, as in browsers (implicit capture).
+    if (targetName === 'canvas' && type === 'pointerdown' && props.pointerType === 'touch') document._capture.set(props.pointerId, target);
     const mouseType = mouse ? 'mouse' + type.slice(7) : null;
     if (mouse && type !== 'pointermove') {
       const bit = BIT[props.button] ?? 0, others = (props.buttons ?? 0) & ~bit;
@@ -600,7 +604,7 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
         if (type === 'pointercancel' || Math.hypot(props.clientX - tap.x, props.clientY - tap.y) > 15) tap = null;
         else if (type === 'pointerup') {
           const {target: at, quiet, t} = tap; tap = null;
-          if (performance.now() - t < 700 && at === target) {
+          if (performance.now() - t < 700 && at === target && !(ui && ui.hit(props.clientX, props.clientY) && target.localName === 'canvas')) {
             const mouse = {...modProps(), ...props, pointerId: undefined, pointerType: undefined, isPrimary: undefined, button: 0};
             if (!quiet) for (const [name, buttons] of [['mousemove', 0], ['mousedown', 1], ['mouseup', 0]]) document._dispatch(document.makeEvent(name, {...mouse, buttons, detail: buttons || name === 'mouseup' ? 1 : 0}), target);
             // The visible UI (ui.js) clicks its own elements.
@@ -610,7 +614,11 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
       }
     }
     // After pointerup the capture is released (implicit release), as browsers do.
-    if (type === 'pointerup' || type === 'pointercancel') document._capture.delete(props.pointerId ?? 1);
+    if (type === 'pointerup' || type === 'pointercancel') {
+      const id = props.pointerId ?? 1, had = document._capture.get(id);
+      if (had && !(props.buttons ?? 0)) { document._capture.delete(id); document._lost.push([id, had]); }
+    }
+    for (const [id, el] of document._lost.splice(0)) document._dispatch(document.makeEvent('lostpointercapture', {...modProps(), ...props, pointerId: id, button: 0, detail: 0}), el);
     if (type === 'pointercancel') { suppress = false; downTarget = null; }
     return prevented;
   }

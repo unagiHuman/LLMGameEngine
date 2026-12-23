@@ -172,11 +172,12 @@
     "Vector4.setComponent/2": [0],
     "Vector4.toArray/2": [1],
     "WebGLCapabilities.SetDeviceLimits/5": [0],
+    "WebGLRenderer.HtmlLayer/3": [0, 1],
     "WebGLRenderer.SetDrawingBuffer/2": [0, 1],
     "WebGLRenderer.SetViewport/2": [0, 1],
     "WebGLRenderer.clearColor/1": [0],
     "WebGLRenderer.setClearColor/1": [0],
     "WebGLRenderer.setClearColor/2": [0]
   },
-  "intMembers": ["a", "arcLengthDivisions", "b", "button", "buttons", "c", "count", "declarationRebuilds", "deltaMode", "depth", "depthPacking", "getCurrentLevel", "getHex", "getInterpolation", "getValueSize", "height", "id", "itemSize", "loop", "loopDelta", "mask", "materialIndex", "meshPerAttribute", "offset", "samples", "start", "stride", "topologyEdits", "unpackAlignment", "version", "width"]
+  "intMembers": ["a", "arcLengthDivisions", "b", "button", "buttons", "c", "count", "declarationRebuilds", "deltaMode", "depth", "depthPacking", "getCurrentLevel", "getHex", "getInterpolation", "getValueSize", "height", "id", "itemSize", "loop", "loopDelta", "mask", "materialIndex", "meshPerAttribute", "offset", "pointerId", "samples", "start", "stride", "topologyEdits", "unpackAlignment", "version", "width"]
 }

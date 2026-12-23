@@ -25,6 +25,8 @@ Write a version 1 JSON file. `ticks` is the total number of 1/64-second simulati
 
 Use physical codes such as `KeyW`, `Digit2`, `ArrowUp` and `Space`. `key` optionally supplies the layout-dependent value. Letters default to lowercase and digits to their digit character. A repeated `keyDown` for a held code sets `repeat`. Pointer coordinates are signed client pixels. Down and up accept `left`, `right` or `middle` (default `left`). A `wheel` event takes integer `steps`, positive for downward scrolling. An empty `events` array gives a baseline with the same duration. Limits are 1 MiB, 4,096 events and 38,400 ticks.
 
+For fingers, add `"finger"` (0 to 9, without `button`) to `pointerDown`, `pointerMove`, `pointerUp` or `pointerCancel`: `{"tick":3,"type":"pointerDown","finger":1,"x":300,"y":240}`.
+
 Choose new `.png` or `.ppm` and `.json` paths. The state file includes the executed tick and event counts, output dimensions, window focus and the JSON from `GameRules.Inspect`. Include important gameplay state in `Inspect` so the test can compare it. Choose the same `--width` and `--height` for a baseline and a replay. To test camera switching, bind the digit in the game and omit a fixed `--view`.
 
 ## Legacy scripted launcher

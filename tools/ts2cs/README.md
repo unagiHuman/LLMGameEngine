@@ -9,6 +9,7 @@ node tools/ts2cs/ts2cs.mjs --typescript <node_modules/typescript> --three-types 
 node tools/ts2cs/tests/run.mjs --typescript ... --three-types ...   # fixture（期待する C# と停止の例）
 node tools/ts2cs/tests/behaviour.mjs --typescript ... --three-types ...   # 同じ TS を Node と C# で動かし、出力を比べる（.NET 10 SDK が要る）
 node tools/ts2cs/tests/html.mjs   # HTML の配置を js-three の ui.js と比べ、クリックの行き先を確かめる（src/Engine.Rendering の Release build が要る）
+node tools/ts2cs/tests/touch.mjs --typescript ... --three <three.js の package>   # 同じ指の動きを js-three と C# に流し、届く event とカメラを比べる
 ```
 
 - 入力：`<game>/src/index.html`（`<script type="module" src="./X.js">` か、その中の `import('./X.ts')` が入口）、`src/*.ts`、`ts2cs.json`（省略可）。
@@ -83,14 +84,15 @@ node tools/ts2cs/tests/html.mjs   # HTML の配置を js-three の ui.js と比�
 
 - `window.innerWidth`、`innerHeight`、`devicePixelRatio`、`window.location.search`（`location.search`）。
 - `window.addEventListener/removeEventListener`：`resize`、`blur`、`keydown`、`keyup`、`pointer…`、`click`、`wheel`。
-- `renderer.domElement.addEventListener`：`pointerdown`、`pointermove`、`pointerup`、`pointercancel`、`click`、`wheel`。
-- event の property：`KeyboardEvent` の `code`、`key`、`repeat`。`PointerEvent` の `clientX/Y`、`button(s)`、`pointerId`（host の pointer は 1 つなので常に 1）、`movementX/Y`、`shiftKey` など。`WheelEvent` の `deltaX/Y/Z`、`deltaMode`、修飾キー。
+- `renderer.domElement.addEventListener`：`pointerdown`、`pointermove`、`pointerup`、`pointercancel`、`lostpointercapture`、`click`、`wheel`。
+- event の property：`KeyboardEvent` の `code`、`key`、`repeat`。`PointerEvent` の `clientX/Y`、`button(s)`、`pointerId`（マウスは 1、指は 1 本ごとに別の番号）、`pointerType`（`mouse` か `touch`）、`isPrimary`、`movementX/Y`、`shiftKey` など。`WheelEvent` の `deltaX/Y/Z`、`deltaMode`、修飾キー。
 - `document.createElement('canvas')`（`THREE.document`、2D context）、`new URLSearchParams(s)` の `get`/`has`。
 - `renderer.setAnimationLoop(time => …)`：`time` の ms をそのまま渡す。
 - `measureText(s)` の `TextMetrics`。
 - `renderer.domElement` を入れた変数・class の property・引数（`HTMLElement` か `HTMLCanvasElement` と書いた物）は `THREE.DomElement` になる。同じ引数に別の要素も渡すと止める。
 - 省いて報告するもの：`document.body.appendChild(renderer.domElement)`（host が窓を持つ）、`preventDefault()` だけの `contextmenu` の listener、listener の `{ passive }`、`e.preventDefault()`、pointer と wheel 以外の `stopPropagation()`。
-- 無いもの（`TS2CS_DOM_API`）：`setPointerCapture` と `lostpointercapture`、`performance.now`、`requestAnimationFrame`、`setTimeout`、`onX =` の event property（音の `onended`・`onstatechange` は通す）。代わりは `setAnimationLoop` の time、`addEventListener`。
+- 指は pointer の event で届く（`touchstart` などは無い）。`setPointerCapture`・`releasePointerCapture`・`hasPointerCapture` は canvas と HTML の要素の両方で使える。
+- 無いもの（`TS2CS_DOM_API`）：`performance.now`、`requestAnimationFrame`、`setTimeout`、`onX =` の event property（音の `onended`・`onstatechange` は通す）。代わりは `setAnimationLoop` の time、`addEventListener`。
 
 ### HTML
 

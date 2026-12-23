@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using Engine.Gameplay;
 using Engine.Platform.Windows;
 
 namespace Engine.Js.Game;
@@ -10,10 +11,11 @@ namespace Engine.Js.Game;
 /// <code>{"version":1,"events":[{"frame":0,"type":"pointerDown","button":"left","x":320,"y":180}, ...]}</code>
 /// Types: keyDown / keyUp (code, optional key and repeat), pointerDown / pointerUp (button left|right|middle, x, y: client
 /// pixels), pointerMove (x, y), movement (dx, dy: relative, as the mouse moves while the pointer is locked), focus
-/// (focused: true|false; the window starts focused). Events of a frame run in file order. Limits: 1 MiB, 4096 events.</summary>
+/// (focused: true|false; the window starts focused). With <c>"finger"</c> 0 to 9, pointerDown, pointerMove, pointerUp and
+/// pointerCancel are that finger instead of the mouse. Events of a frame run in file order. Limits: 1 MiB, 4096 events.</summary>
 internal sealed class JsInputReplay
 {
-    private readonly record struct Event(int Frame, string Type, string Code, string Key, bool Repeat, uint Message, int X, int Y, bool Focused);
+    private readonly record struct Event(int Frame, string Type, string Code, string Key, bool Repeat, uint Message, int X, int Y, bool Focused, int Finger = -1);
     private readonly List<Event> events = [];
     private int next;
     public int Count => events.Count;
@@ -38,15 +40,19 @@ internal sealed class JsInputReplay
             string type = e.GetProperty("type").GetString();
             string Str(string name) => e.TryGetProperty(name, out var p) ? p.GetString() : null;
             int Int(string name) => e.TryGetProperty(name, out var p) ? p.GetInt32() : throw new JsGameException($"JS_GAME_INPUT_REPLAY_FIELD: {type} at frame {frame} needs {name}");
+            int finger = e.TryGetProperty("finger", out var f) ? f.GetInt32() : -1;
+            if (finger is < -1 or > 9 || finger >= 0 && !type.StartsWith("pointer", StringComparison.Ordinal))
+                throw new JsGameException("JS_GAME_INPUT_REPLAY_FIELD: finger is 0 to 9, for pointer events");
             Event item = type switch
             {
+                "pointerDown" or "pointerMove" or "pointerUp" or "pointerCancel" when finger >= 0 => new(frame, type, null, null, false, 0, Int("x"), Int("y"), false, finger),
                 "keyDown" or "keyUp" => new(frame, type, Str("code") ?? throw new JsGameException("JS_GAME_INPUT_REPLAY_FIELD: " + type + " needs code"),
                     Str("key") ?? KeyOf(Str("code")), e.TryGetProperty("repeat", out var r) && r.GetBoolean(), 0, 0, 0, false),
                 "pointerDown" or "pointerUp" => new(frame, type, null, null, false, Button(Str("button") ?? "left", type == "pointerDown"), Int("x"), Int("y"), false),
                 "pointerMove" => new(frame, type, null, null, false, 0x200, Int("x"), Int("y"), false),
                 "movement" => new(frame, type, null, null, false, 0, Int("dx"), Int("dy"), false),
                 "focus" => new(frame, type, null, null, false, 0, 0, 0, e.GetProperty("focused").GetBoolean()),
-                _ => throw new JsGameException("JS_GAME_INPUT_REPLAY_TYPE: " + type + " (keyDown, keyUp, pointerDown, pointerUp, pointerMove, movement, focus)"),
+                _ => throw new JsGameException("JS_GAME_INPUT_REPLAY_TYPE: " + type + " (keyDown, keyUp, pointerDown, pointerUp, pointerMove, pointerCancel with a finger, movement, focus)"),
             };
             replay.events.Add(item);
         }
@@ -79,6 +85,8 @@ internal sealed class JsInputReplay
                 case "keyDown": case "keyUp": window.ReplayKey(e.Type == "keyDown", e.Code, e.Key, e.Repeat); break;
                 case "movement": window.ReplayMovement(e.X, e.Y); break;
                 case "focus": window.ReplayFocus(e.Focused); break;
+                case var type when e.Finger >= 0:
+                    window.ReplayTouch(type switch { "pointerDown" => PointerEventKind.Down, "pointerUp" => PointerEventKind.Up, "pointerMove" => PointerEventKind.Move, _ => PointerEventKind.Cancel }, e.Finger, e.X, e.Y); break;
                 default: window.ReplayMouse(e.Message, e.X, e.Y); break;
             }
         }
