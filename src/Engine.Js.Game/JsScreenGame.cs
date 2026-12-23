@@ -135,7 +135,7 @@ public sealed class JsScreenGame : IDisposable
             Html = File.ReadAllText(html), Url = new Uri(html).AbsoluteUri + options.Query, Width = CssWidth, Height = CssHeight, DevicePixelRatio = Ratio,
             RealTime = !options.FixedSteps, Ui = options.Game.HtmlUi,
         }, JsGameJson.Default.JsGameConfig);
-        js = new JsWebGl2Host(backend, Submit, null, ringParts: 2) { LoadTimeout = TimeSpan.FromMinutes(5) };
+        js = new JsWebGl2Host(backend, Submit, null, ringParts: 2, partBytes: 2 << 20) { LoadTimeout = TimeSpan.FromMinutes(5) };
         audio = new Audio.WebAudioHost(options.FixedSteps);
         try
         {
