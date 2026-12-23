@@ -36,6 +36,11 @@ game thread; its WebGL2 calls run on the engine's Vulkan device and draw the win
   `RendererDevice` and says so (`JS_GAME_PRESENT_PATH_FALLBACK` on stderr, `presentPathFallback` in `--stats`); a path
   given on the command line is never replaced. `SeparateDevice` cannot follow the window and stops with
   `GPU_PRESENT_OUTPUT_RESIZE_UNSUPPORTED`.
+- `backendMemoryBytes` in the `--stats` summary is the memory the WebGL2 layer holds (textures, buffers, render targets,
+  upload rings) at the end of the run. Small buffers share 8 MiB blocks, an upload ring that a load made large shrinks again
+  after 120 quiet frames, and an `<img>` of 256 KiB or more of pixels goes back to its encoded bytes after its texture upload
+  (used again, it is decoded once more and then kept). To use less: compressed textures (KTX2; BC7 on Windows is a quarter
+  of RGBA8), smaller render targets, and no second copy of a geometry's arrays.
 - `--stats` also writes `presentation` (the window's monitor and refresh rate, the share of measured frames the window
   was in front and who was in front otherwise, DWM's composition rate, and on `DxgiFlip` how many presents were composed,
   shown through an overlay or by independent flip) and `presenter` (present mode, present fence, queue depth). Compare

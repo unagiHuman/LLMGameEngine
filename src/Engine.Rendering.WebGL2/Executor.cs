@@ -23,6 +23,10 @@ sealed class GlTexture {
     public long DrawnPass = -1, Written = -1; // the last render pass that read or drew it; the barrier count at its last copy
     public int Id, Target; public Image Img; public DeviceMemory Mem; public ImageView View; public Format Fmt; public uint W, H, D, Layers, Levels;
     public ImageViewType ViewType; public bool Depth, Stencil;
+    /// <summary>texStorage: the number of levels never changes.</summary>
+    public bool Immutable;
+    /// <summary>A mipmapped minification filter on a texture whose other levels were never defined: it samples as black, as in WebGL.</summary>
+    public bool Incomplete => Levels == 1 && !Immutable && !External && MinF >= 0x2700 && Math.Max(W, H) > 1 && (ViewType is ImageViewType.Type2D or ImageViewType.TypeCube);
     /// <summary>Samples per pixel (renderbufferStorageMultisample); 1 otherwise.</summary>
     public int Samples = 1;
     /// <summary>The engine output (not owned): only views are destroyed.</summary>
@@ -145,6 +149,7 @@ unsafe sealed partial class Executor : IDisposable {
                         if (b.Buf.Handle != 0) { var (bb, bm) = (b.Buf, b.Mem); g.Later(() => g.DestroyBuffer(bb, bm)); }
                         b.Shadow = null; // a uniform buffer that outgrew the shadow size
                         CreateGpuBuffer(b, (ulong)size);
+                        if (data.Length < size && g.InBlock(b.Buf)) Zero(b, (ulong)data.Length);
                     }
                     if (data.Length > 0) UploadBuffer(b, 0, data);
                     break;
@@ -209,6 +214,7 @@ unsafe sealed partial class Executor : IDisposable {
                 case Op.TEX_STORAGE: {
                     int t = w[i++], levels = w[i++], ifmt = w[i++], tw = w[i++], th = w[i++], td = w[i++];
                     Define(Bound(t), t, ifmt, 0, 0, (uint)tw, (uint)th, (uint)td, (uint)levels);
+                    Bound(t).Immutable = true;
                     break;
                 }
                 case Op.TEX_IMAGE: {
@@ -219,11 +225,13 @@ unsafe sealed partial class Executor : IDisposable {
                     if (level == 0) {
                         bool face = t >= 0x8515 && t <= 0x851A;
                         int dt = face ? 0x8513 : t;
-                        uint lv = dt == 0x806F || dt == 0x8C1A ? 1u : (uint)(BitOperations_Log2(Math.Max(tw, th)) + 1);
+                        // Without pixels it is a render target: one level, until something asks for the others (AllLevels).
+                        uint lv = dt == 0x806F || dt == 0x8C1A || data.Length == 0 ? 1u : (uint)(BitOperations_Log2(Math.Max(tw, th)) + 1);
                         bool same = tex.Img.Handle != 0 && tex.W == tw && tex.H == th && tex.Fmt == MapFormat(ifmt, fmt, type).vk && tex.Target == dt &&
                                     (dt == 0x0DE1 || dt == 0x8513 || tex.D == td || tex.Layers == td);
                         if (!same) Define(tex, dt, ifmt, fmt, type, (uint)tw, (uint)th, (uint)td, lv);
                     }
+                    else if (level >= tex.Levels) AllLevels(tex);
                     if (data.Length > 0) Upload(tex, level, 0, 0, layer, tw, th, td, fmt, type, data);
                     break;
                 }
@@ -276,6 +284,7 @@ unsafe sealed partial class Executor : IDisposable {
                 case Op.FB_TEXTURE: {
                     int t = w[i++], att = w[i++], tt = w[i++], tex = w[i++], level = w[i++], layer = w[i++];
                     if (tt >= 0x8515 && tt <= 0x851A) layer = tt - 0x8515;
+                    if (level > 0 && textures.TryGetValue(tex, out var image) && level >= image.Levels) AllLevels(image);
                     Attach(t, att, tex == 0 ? null : new Attachment { Id = tex, Level = level, Layer = layer });
                     break;
                 }
@@ -477,8 +486,14 @@ unsafe sealed partial class Executor : IDisposable {
         }
     }
     void CreateGpuBuffer(GlBuffer b, ulong size) {
-        (b.Buf, b.Mem, _) = g.CreateBuffer(size, BufferUsageFlags.VertexBufferBit | BufferUsageFlags.IndexBufferBit | BufferUsageFlags.UniformBufferBit | BufferUsageFlags.StorageBufferBit | BufferUsageFlags.TransferDstBit | BufferUsageFlags.TransferSrcBit, false);
+        (b.Buf, b.Mem, _) = g.CreateBuffer((size + 3) & ~3ul, BufferUsageFlags.VertexBufferBit | BufferUsageFlags.IndexBufferBit | BufferUsageFlags.UniformBufferBit | BufferUsageFlags.StorageBufferBit | BufferUsageFlags.TransferDstBit | BufferUsageFlags.TransferSrcBit, false);
         b.Size = size; b.DrawnPass = b.Written = -1;
+    }
+    // bufferData without data (or with less) gives zeros in WebGL; a buffer in a shared block may start with an earlier buffer's bytes.
+    void Zero(GlBuffer b, ulong from) {
+        var cmd = BeforeWrite(b.DrawnPass, ref b.Written, "upload");
+        vk.CmdFillBuffer(cmd, b.Buf, from & ~3ul, Vk.WholeSize, 0);
+        (b.WrittenFrom, b.WrittenTo) = (0, b.Size); needBarrier = true;
     }
     // A uniform-only buffer that gets another use (vertex, storage, copy) moves to a Vulkan buffer.
     void Materialize(GlBuffer b) {
@@ -605,16 +620,23 @@ unsafe sealed partial class Executor : IDisposable {
             case 0x8DBC: return (Format.BC4SNormBlock, 0, 0, 6);
             case 0x8DBD: return (Format.BC5UnormBlock, 0, 0, 6);
             case 0x8DBE: return (Format.BC5SNormBlock, 0, 0, 6);
+            // ASTC (WEBGL_compressed_texture_astc): GL and Vulkan list the block sizes in the same order.
+            case >= 0x93B0 and <= 0x93BD: return (Format.Astc4x4UnormBlock + (ifmt - 0x93B0) * 2, 0, 0, 6);
+            case >= 0x93D0 and <= 0x93DD: return (Format.Astc4x4SrgbBlock + (ifmt - 0x93D0) * 2, 0, 0, 6);
             case 0x1902: return type == 0x1406 ? (Format.D32Sfloat, 4, 4, 5) : type == 0x1403 ? (Format.D16Unorm, 2, 2, 5) : (Format.X8D24UnormPack32, 4, 4, 5);
         }
         throw new Exception($"texture format 0x{ifmt:X}/0x{fmt:X}/0x{type:X} not supported in J2");
     }
-    // J23: bytes per 4x4 block of a BC format (0: not block compressed).
+    // The block sizes of ASTC in the order of its formats; every block is 16 bytes.
+    internal static readonly (int W, int H)[] AstcBlocks = [(4, 4), (5, 4), (5, 5), (6, 5), (6, 6), (8, 5), (8, 6), (8, 8), (10, 5), (10, 6), (10, 8), (10, 10), (12, 10), (12, 12)];
+    static bool IsAstc(Format f) => f is >= Format.Astc4x4UnormBlock and <= Format.Astc12x12SrgbBlock;
+    static (int W, int H) BlockSize(Format f) => IsAstc(f) ? AstcBlocks[(f - Format.Astc4x4UnormBlock) / 2] : (4, 4);
+    // J23: bytes per block of a compressed format (0: not block compressed).
     internal static int BlockBytes(Format f) => f switch {
         Format.BC1RgbUnormBlock or Format.BC1RgbaUnormBlock or Format.BC1RgbSrgbBlock or Format.BC1RgbaSrgbBlock or Format.BC4UnormBlock or Format.BC4SNormBlock => 8,
         Format.BC2UnormBlock or Format.BC2SrgbBlock or Format.BC3UnormBlock or Format.BC3SrgbBlock or Format.BC5UnormBlock or Format.BC5SNormBlock
             or Format.BC6HUfloatBlock or Format.BC6HSfloatBlock or Format.BC7UnormBlock or Format.BC7SrgbBlock => 16,
-        _ => 0,
+        _ => IsAstc(f) ? 16 : 0,
     };
     static bool IsDepth(Format f) => f is Format.D16Unorm or Format.X8D24UnormPack32 or Format.D32Sfloat or Format.D24UnormS8Uint or Format.D32SfloatS8Uint;
     static bool HasStencil(Format f) => f is Format.D24UnormS8Uint or Format.D32SfloatS8Uint;
@@ -631,7 +653,7 @@ unsafe sealed partial class Executor : IDisposable {
         var n = NewImage(ifmt, vf, target, w, h, d, levels);
         if (t.Img.Handle != 0) Destroy(t);
         t.Img = n.Img; t.Mem = n.Mem; t.View = n.View; t.Fmt = n.Fmt; t.W = n.W; t.H = n.H; t.D = n.D; t.Layers = n.Layers; t.Levels = n.Levels;
-        t.DrawnPass = -1; t.Written = n.Written; t.ViewType = n.ViewType; t.Depth = n.Depth; t.Stencil = n.Stencil; t.Target = target; t.AttViews = new();
+        t.Immutable = false; t.DrawnPass = -1; t.Written = n.Written; t.ViewType = n.ViewType; t.Depth = n.Depth; t.Stencil = n.Stencil; t.Target = target; t.AttViews = new();
     }
     // GL samples -> a Vulkan count the device offers for this attachment format (GL: at least the request, up to MAX_SAMPLES).
     int SampleCount(Format vf, int requested) {
@@ -642,7 +664,7 @@ unsafe sealed partial class Executor : IDisposable {
     }
     // A new image starts like WebGL's: colour 0, depth 1.0 (the default clearDepth), stencil 0. Chrome clears a new depth renderbuffer
     // or depth texture that way before its first use; three.js PMREMGenerator.fromScene draws into a depth buffer it never clears (J17a).
-    GlTexture NewImage(int ifmt, Format vf, int target, uint w, uint h, uint d, uint levels, float clearDepthTo = 1, int samples = 1) {
+    GlTexture NewImage(int ifmt, Format vf, int target, uint w, uint h, uint d, uint levels, float clearDepthTo = 1, int samples = 1, float clearAlphaTo = 0) {
         long written = -1; var cmd = BeforeWrite(-1, ref written, "create image");
         vf = DeviceDepthFormat(vf);
         bool depth = IsDepth(vf), cube = target == 0x8513, is3d = target == 0x806F, arr = target == 0x8C1A;
@@ -664,7 +686,7 @@ unsafe sealed partial class Executor : IDisposable {
         vk.CmdPipelineBarrier(cmd, PipelineStageFlags.TopOfPipeBit, PipelineStageFlags.TransferBit, 0, 0, null, 0, null, 1, &ib);
         if (depth) { var c = new ClearDepthStencilValue(clearDepthTo, 0); vk.CmdClearDepthStencilImage(cmd, img, ImageLayout.General, &c, 1, &range); }
         else if (BlockBytes(vf) != 0) { } // a compressed image cannot be cleared; its levels come from compressedTex*Image
-        else { var c = new ClearColorValue(0, 0, 0, 0); vk.CmdClearColorImage(cmd, img, ImageLayout.General, &c, 1, &range); }
+        else { var c = new ClearColorValue(0, 0, 0, clearAlphaTo); vk.CmdClearColorImage(cmd, img, ImageLayout.General, &c, 1, &range); }
         needBarrier = true;
         return new GlTexture { Written = written, Img = img, Mem = mem, View = view, Fmt = vf, W = w, H = h, D = is3d ? d : 1, Layers = layers, Levels = levels, ViewType = vt, Depth = depth, Stencil = HasStencil(vf), Target = target, Samples = samples };
     }
@@ -713,13 +735,14 @@ unsafe sealed partial class Executor : IDisposable {
         vk.CmdCopyBufferToImage(cmd, g.Staging.Buffer, t.Img, ImageLayout.General, 1, &region);
         needBarrier = true; Uploads++; UploadBytes += (long)n;
     }
-    // J23: block data of a BC texture level (or a region of whole blocks; a region may end at the level's edge).
+    // J23: block data of a compressed texture level (or a region of whole blocks; a region may end at the level's edge).
     void UploadCompressed(GlTexture t, int level, int x, int y, int layer, int w, int h, int d, ReadOnlySpan<byte> data) {
         if (w == 0 || h == 0) return;
         if (t.Img.Handle == 0) throw new Exception("compressed upload to undefined texture");
         int bb = BlockBytes(t.Fmt);
         if (bb == 0) { Unsupported.Add("compressedTex*Image into a " + t.Fmt + " texture"); return; }
-        long need = (long)((w + 3) / 4) * ((h + 3) / 4) * bb * d;
+        var (bw, bh) = BlockSize(t.Fmt);
+        long need = (long)((w + bw - 1) / bw) * ((h + bh - 1) / bh) * bb * d;
         if (data.Length < need) { Unsupported.Add($"compressedTex*Image: {data.Length} bytes for {w}x{h}x{d} {t.Fmt} ({need} needed)"); return; }
         var cmd = BeforeWrite(t.DrawnPass, ref t.Written, "upload compressed");
         ulong off = Stage((ulong)need, out var p);
@@ -741,7 +764,22 @@ unsafe sealed partial class Executor : IDisposable {
         Format.B10G11R11UfloatPack32 => 0x8C3A,
         _ => 0x81A6,
     };
+    // A texture defined without pixels has one level (most render targets never use another): give it the whole chain, level 0 kept.
+    void AllLevels(GlTexture t) {
+        uint levels = (uint)(BitOperations_Log2((int)Math.Max(t.W, t.H)) + 1);
+        if (t.Img.Handle == 0 || t.External || t.Immutable || t.Levels != 1 || levels == 1 || t.ViewType is not (ImageViewType.Type2D or ImageViewType.TypeCube) || t.Samples > 1) return;
+        EndRendering();
+        var n = NewImage(0, t.Fmt, t.Target, (uint)t.W, (uint)t.H, 1, levels);
+        BeforeTransfer();
+        var aspect = t.Depth ? ImageAspectFlags.DepthBit | (t.Stencil ? ImageAspectFlags.StencilBit : 0) : ImageAspectFlags.ColorBit;
+        var region = new ImageCopy { SrcSubresource = new(aspect, 0, 0, t.Layers), DstSubresource = new(aspect, 0, 0, t.Layers), Extent = new Extent3D((uint)t.W, (uint)t.H, 1) };
+        vk.CmdCopyImage(g.Cmd, t.Img, ImageLayout.General, n.Img, ImageLayout.General, 1, &region);
+        needBarrier = true;
+        Destroy(t);
+        t.Img = n.Img; t.Mem = n.Mem; t.View = n.View; t.Levels = n.Levels; t.DrawnPass = -1; t.Written = barriers; t.AttViews = new();
+    }
     void GenerateMipmap(GlTexture t) {
+        if (t.Levels <= 1) AllLevels(t);
         if (t.Levels <= 1) return;
         if (BlockBytes(t.Fmt) != 0) { Unsupported.Add("generateMipmap of a compressed texture (INVALID_OPERATION in WebGL)"); return; }
         BeforeTransfer();
@@ -787,7 +825,7 @@ unsafe sealed partial class Executor : IDisposable {
         int k = shadow ? 4 : dim switch { 1 => 0, 3 => 1, 2 => 2, _ => 3 };
         if (dummies[k] != null) return dummies[k];
         int target = dim switch { 3 => 0x8513, 2 => 0x806F, 4 => 0x8C1A, _ => 0x0DE1 };
-        var t = NewImage(shadow ? 0x81A6 : 0x8058, shadow ? Format.X8D24UnormPack32 : Format.R8G8B8A8Unorm, target, 1, 1, 1, 1, clearDepthTo: 0); // unbound shadow sampler: as before
+        var t = NewImage(shadow ? 0x81A6 : 0x8058, shadow ? Format.X8D24UnormPack32 : Format.R8G8B8A8Unorm, target, 1, 1, 1, 1, clearDepthTo: 0, clearAlphaTo: 1); // unbound shadow sampler: as before; colour: opaque black (WebGL)
         if (shadow) t.CompareMode = 0x884E;
         return dummies[k] = t;
     }

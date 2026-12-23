@@ -63,6 +63,7 @@ public sealed class JsScreenGame : IDisposable
         this.options = options; this.width = width; this.height = height; this.scale = scale;
         string root = Path.GetFullPath(options.Folder), html = Path.Combine(root, options.Game.Html);
         if (!File.Exists(html)) throw new JsGameException("JS_GAME_HTML_MISSING: " + html);
+        CollectDropped();
         JsWebGl2Host.AppRoot = root; JsWebGl2Host.Bundle = Path.Combine(root, "page.bundle.js");
         backend = new WebGl2Backend(new WebGl2BackendOptions { CanvasWidth = 300, CanvasHeight = 150, DrawsWholeFrame = true, PassTimestamps = options.PassTimes, ShaderPackage = Path.Combine(root, "shaders.pkg") });
         current = placeholder; presentFrame = PresentFrame;
@@ -77,6 +78,16 @@ public sealed class JsScreenGame : IDisposable
             if (options.LeastPixelRatio > 0 && !options.FixedSteps && options.LeastPixelRatio < Ratio) resolution = new(options.LeastPixelRatio, Ratio);
         }
         catch { Dispose(); throw; }
+    }
+
+    // A dropped page is hundreds of MiB of C# objects, some only free after their finalizers. The collector alone lets them stay
+    // beside the next page's, and an iPhone's memory for one app is limited: the next page can end with "Insufficient memory".
+    private static int dropped;
+    private static void CollectDropped()
+    {
+        if (Interlocked.Exchange(ref dropped, 0) == 0) return;
+        for (int i = 0; i < 2; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); }
+        GC.Collect();
     }
 
     private double Ratio => Math.Min(options.PixelRatio, scale);
@@ -260,5 +271,6 @@ public sealed class JsScreenGame : IDisposable
         // As JsGame does at its end: extensions let go of what they hold of the page.
         if (js != null && folder != null) foreach (var x in JsPageExtensions.All) try { js.InScope(() => x.Finish(Extension(JSValue.Global), [])); } catch (Exception e) { Console.WriteLine("JS_SCREEN_EXTENSION: " + e.Message); }
         js?.Dispose(); audio?.Dispose(); backend.DisposeCompiler(); present.Dispose();
+        Volatile.Write(ref dropped, 1);
     }
 }

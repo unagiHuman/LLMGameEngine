@@ -7,6 +7,8 @@
     <SupportedOSPlatformVersion>16.0</SupportedOSPlatformVersion>
     <PublishAot>true</PublishAot>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- The concurrent collector keeps tables as large as the spread of its addresses: about 4 GiB on an iPhone, most of what an app may still reserve. -->
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
@@ -20,6 +22,8 @@
   </PropertyGroup>
   <PropertyGroup><MoltenVk>../../.tools/moltenvk-ios-1.4.2/</MoltenVk><GamePackage>../../artifacts/ios/game-package/</GamePackage></PropertyGroup>
   <ItemGroup>
+    <!-- Give room inside the C# heap back instead of keeping it for later: less memory for a little more collection work. -->
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="5" />
     <ProjectReference Include="../Samples.LanternTrail/Samples.LanternTrail.csproj" />
     <ProjectReference Include="../Engine.Platform.Ios/Engine.Platform.Ios.csproj" />
     <ProjectReference Include="../Engine.Assets/Engine.Assets.csproj" />

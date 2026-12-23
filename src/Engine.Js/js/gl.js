@@ -65,6 +65,9 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     s3tc_srgb: ['WEBGL_compressed_texture_s3tc_srgb', {COMPRESSED_SRGB_S3TC_DXT1_EXT: 0x8C4C, COMPRESSED_SRGB_ALPHA_S3TC_DXT1_EXT: 0x8C4D, COMPRESSED_SRGB_ALPHA_S3TC_DXT3_EXT: 0x8C4E, COMPRESSED_SRGB_ALPHA_S3TC_DXT5_EXT: 0x8C4F}],
     bptc: ['EXT_texture_compression_bptc', {COMPRESSED_RGBA_BPTC_UNORM_EXT: 0x8E8C, COMPRESSED_SRGB_ALPHA_BPTC_UNORM_EXT: 0x8E8D, COMPRESSED_RGB_BPTC_SIGNED_FLOAT_EXT: 0x8E8E, COMPRESSED_RGB_BPTC_UNSIGNED_FLOAT_EXT: 0x8E8F}],
     rgtc: ['EXT_texture_compression_rgtc', {COMPRESSED_RED_RGTC1_EXT: 0x8DBB, COMPRESSED_SIGNED_RED_RGTC1_EXT: 0x8DBC, COMPRESSED_RED_GREEN_RGTC2_EXT: 0x8DBD, COMPRESSED_SIGNED_RED_GREEN_RGTC2_EXT: 0x8DBE}],
+    // Apple GPUs. The names go by block size, in the order of their values.
+    astc: ['WEBGL_compressed_texture_astc', Object.fromEntries(['4x4', '5x4', '5x5', '6x5', '6x6', '8x5', '8x6', '8x8', '10x5', '10x6', '10x8', '10x10', '12x10', '12x12'].flatMap((size, i) =>
+      [[`COMPRESSED_RGBA_ASTC_${size}_KHR`, 0x93B0 + i], [`COMPRESSED_SRGB8_ALPHA8_ASTC_${size}_KHR`, 0x93D0 + i]]))],
   };
   // ENGINE_compute: GLSL ES 3.10 compute programs with the OpenGL ES 3.1 names (no browser has it; a page asks for the extension
   // and uses WebGPU in a browser). Storage blocks use layout(std430, binding = N) and gl.bindBufferBase(SHADER_STORAGE_BUFFER, N, b).
@@ -74,6 +77,7 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     if (!compressedFamilies.has(family)) continue;
     extensions[name] = constants; compressedFormats.push(...Object.values(constants));
   }
+  if (extensions.WEBGL_compressed_texture_astc) extensions.WEBGL_compressed_texture_astc.getSupportedProfiles = () => ['ldr'];
   const params = new Map([
     [GL.VERSION, 'WebGL 2.0 (engine Vulkan backend J3)'],
     [GL.SHADING_LANGUAGE_VERSION, 'WebGL GLSL ES 3.00'],
@@ -387,6 +391,7 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     if (bitmap && unpackPremultiply) w2(OP.PIXEL_STORE, GL.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0);
     try { withData(op, header, data); }
     finally {
+      if (kind === 'img') src.__uploaded();
       if (bitmap && unpackFlipY) w2(OP.PIXEL_STORE, GL.UNPACK_FLIP_Y_WEBGL, 1);
       if (bitmap && unpackPremultiply) w2(OP.PIXEL_STORE, GL.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 1);
     }

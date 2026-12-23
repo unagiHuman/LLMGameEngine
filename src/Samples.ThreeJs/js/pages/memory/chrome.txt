@@ -1,0 +1,12 @@
+MEMORY bufferData(size) after reuse, sum of the bytes 0
+MEMORY buffers kept, wrong ones 0
+MEMORY bufferSubData into zeros 10
+MEMORY 3 bytes 24
+MEMORY mipmap filter, one level defined 0,0,0,255
+MEMORY generateMipmap 255,0,0,255 255,0,0,255 255,0,0,255
+MEMORY nearest, one level 0,255,0,255
+MEMORY levels drawn one by one 255,0,0,255 0,255,0,255 0,0,255,255 255,255,255,255
+MEMORY cube faces, level 2 0,51,102,153,204,255
+MEMORY one image uploaded three times 255,128,0,255 32,64,96,255 255,128,0,255 512x512
+MEMORY and drawn on a 2D canvas 255,128,0,255
+MEMORY done 0

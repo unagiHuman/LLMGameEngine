@@ -258,12 +258,12 @@ export class Canvas extends Element {
 // 'load' (or 'error') fires as in a browser. As a texImage2D source it gives RGBA8, not premultiplied, top row first, like
 // a canvas; UNPACK_FLIP_Y / UNPACK_PREMULTIPLY_ALPHA then apply as to array data.
 class ImageElement extends Element {
-  constructor(doc, tag) { super(doc, tag); this._src = ''; this._data = null; this._w = 0; this._h = 0; this._done = true; this._gen = 0; this.crossOrigin = null; this.decoding = 'auto'; }
+  constructor(doc, tag) { super(doc, tag); this._src = ''; this._data = this._bytes = this._encoded = null; this._again = false; this._w = 0; this._h = 0; this._done = true; this._gen = 0; this.crossOrigin = null; this.decoding = 'auto'; }
   get src() { return this._src; }
   set src(v) {
     const gen = ++this._gen, doc = this.ownerDocument;
     let url; try { url = new URL(String(v), doc._baseUrl); } catch { url = null; }
-    this._src = url ? url.href : String(v); this._done = false; this._data = null; this._w = this._h = 0;
+    this._src = url ? url.href : String(v); this._done = false; this._data = this._bytes = this._encoded = null; this._again = false; this._w = this._h = 0;
     const pending = url && resource(url);
     const load = async () => {
       let error = null;
@@ -272,7 +272,7 @@ class ImageElement extends Element {
         const {bytes} = await pending;
         if (gen !== this._gen) return;
         const r = decodeImage(bytes);
-        this._data = r.data; this._w = r.width; this._h = r.height;
+        this._data = r.data; this._w = r.width; this._h = r.height; this._bytes = bytes;
       } catch (e) { error = e; }
       if (gen !== this._gen) return;
       this._done = true;
@@ -285,10 +285,20 @@ class ImageElement extends Element {
   get naturalWidth() { return this._w; } get naturalHeight() { return this._h; }
   get width() { return this.hasAttribute('width') ? +this.getAttribute('width') : this._w; } set width(v) { this.setAttribute('width', v); }
   get height() { return this.hasAttribute('height') ? +this.getAttribute('height') : this._h; } set height(v) { this.setAttribute('height', v); }
-  decode() { return this._done ? (this._data ? Promise.resolve() : Promise.reject(Error('EncodingError'))) : new Promise((ok, no) => {
+  decode() { return this._done ? (this._data || this._encoded ? Promise.resolve() : Promise.reject(Error('EncodingError'))) : new Promise((ok, no) => {
     const f = ev => { this.removeEventListener('load', f); this.removeEventListener('error', f); ev.type === 'load' ? ok() : no(Error('EncodingError')); };
     this.addEventListener('load', f); this.addEventListener('error', f); }); }
-  __pixels() { if (!this._data) throw Error('texImage2D from an <img> that has not loaded (' + this._src + ')'); return this._data; }
+  __pixels() {
+    if (!this._data && this._encoded) {
+      const r = decodeImage(this._encoded);
+      this._data = r.data; this._encoded = null; this._again = true; // used again: kept from now on
+    }
+    if (!this._data) throw Error('texImage2D from an <img> that has not loaded (' + this._src + ')');
+    return this._data;
+  }
+  // The GPU has the pixels now, and a page seldom needs them again: a large image goes back to its encoded bytes, as browsers do.
+  // The upload has its own copy; transfer(0) frees the pixels now rather than at the next full garbage collection.
+  __uploaded() { if (this._data && !this._again && this._bytes && this._data.length >= 1 << 18) { this._encoded = this._bytes; this._data.buffer.transfer?.(0); this._data = null; } }
 }
 const CLASSES = {input: Input, option: OptionElement, select: Select, canvas: Canvas, img: ImageElement};
 

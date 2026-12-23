@@ -71,6 +71,8 @@ public sealed unsafe partial class ForwardRenderer
     internal Instance RecorderInstance => _instance;
     /// <summary>J23: the device's BC texture formats are enabled (textureCompressionBC).</summary>
     internal bool RecorderBlockCompression => _blockCompressionEnabled;
+    /// <summary>The device's ASTC texture formats (LDR) are enabled: Apple GPUs.</summary>
+    internal bool RecorderAstc => _astcEnabled;
     internal bool RecorderPushDescriptorCore => _recorderPushDescriptorCore;
     internal uint RecorderQueueFamily => DeviceInfo.QueueFamily;
     internal PipelineCache RecorderPipelineCache => _driverPipelineCache;

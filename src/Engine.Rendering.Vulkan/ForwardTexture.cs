@@ -6,7 +6,7 @@ namespace Engine.Rendering.Vulkan;
 public sealed unsafe partial class ForwardRenderer
 {
     private readonly bool _hardwareSrgbTextures;
-    private bool _blockCompressionEnabled;
+    private bool _blockCompressionEnabled, _astcEnabled;
     private static string TextureHash(ForwardMaterial material)=>material.BaseTexture?.ContentSha256??ForwardReloadPayload.Hash(material.BaseColorSrgbRgba);
     private void ValidateTextureBackend(ForwardMaterial material)
     {
