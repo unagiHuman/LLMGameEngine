@@ -154,6 +154,9 @@ public sealed unsafe partial class GameWindow
     /// <summary>Input replay: a key as the window's <see cref="Keyboard"/> event reports it.</summary>
     public void ReplayKey(bool down, string code, string key, bool repeat) { Own(); if (replayInput && focused) Keyboard?.Invoke(new WindowKeyEvent(down, code, key, repeat)); }
     /// <summary>Input replay: a mouse message at client pixels (0x200 move, 0x201/0x202 left, 0x204/0x205 right, 0x207/0x208 middle).</summary>
+    /// <summary>Input replay: one finger (0 to 9) at client pixels.</summary>
+    public void ReplayTouch(Engine.Gameplay.PointerEventKind kind, int finger, int x, int y)
+    { Own(); if (replayInput && focused) Pointer(kind, new(x, y), key: new(Engine.Gameplay.InputSource.Touch, "touch" + finger, finger)); }
     public void ReplayMouse(uint message, int x, int y) { Own(); if (replayInput) Process(message, 0, (nint)((y & 0xffff) << 16 | (x & 0xffff))); }
     /// <summary>Input replay: relative mouse movement (as raw input or a move from the lock's centre while locked; a move by
     /// that much from the last position otherwise).</summary>

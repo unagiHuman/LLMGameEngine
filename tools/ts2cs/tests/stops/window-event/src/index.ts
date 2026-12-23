@@ -3,7 +3,7 @@ const renderer = new THREE.WebGLRenderer();
 interface Loop { next: Loop | null; at: number }
 class Part { n = 0; go(k = 1): void { this.n += k; } }
 const part = new Part(), other = new Part();
-window.addEventListener('lostpointercapture', () => {});
+window.addEventListener('touchstart', () => {});
 window.addEventListener('contextmenu', e => { e.preventDefault(); part.n = 1; });
 window.addEventListener('wheel', () => {}, {once: true});
 const go = part.go.bind(part), odd = part.go.bind(other);

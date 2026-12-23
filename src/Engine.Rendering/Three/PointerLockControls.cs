@@ -90,6 +90,7 @@ public sealed class PointerLockControls : IDisposable
 
     private void Pointer(THREE.PointerEvent input)
     {
+        if (input.pointerType == "touch") return; // only the mouse can be locked
         if (!enabled || !isLocked || input.Action != THREE.PointerAction.Move)
         {
             if (input.Action == THREE.PointerAction.Cancel) (lastX, lastY) = (null, null);

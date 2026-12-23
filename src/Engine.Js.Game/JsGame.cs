@@ -331,7 +331,13 @@ internal sealed class JsGameHost : IDisposable
         };
         window.PointerLockChanged += (locked, error) => input.Enqueue(() => js?.PointerLock(locked, error));
         window.PointerMovement += (dx, dy) => input.Enqueue(() => js?.Movement(dx / dpr, dy / dpr));
-        window.PresentationPointer += p => input.Enqueue(() => js?.Pointer(p with { Position = p.Position / (float)dpr }));
+        window.PresentationPointer += p => input.Enqueue(() =>
+        {
+            var at = p with { Position = p.Position / (float)dpr };
+            if (p.Pointer.Source == InputSource.Touch) { js?.Touch(at); return; }
+            if (p.Kind == PointerEventKind.CancelAll) js?.Touch(at); // the window lost the focus: the fingers too
+            js?.Pointer(at);
+        });
         window.PresentationWheel += d => { var (x, y) = window.PointerPosition; input.Enqueue(() => js?.Wheel(d, (float)(x / dpr), (float)(y / dpr))); };
     }
 

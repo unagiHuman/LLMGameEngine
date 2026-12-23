@@ -61,7 +61,7 @@ public static partial class THREE
     /// An element of the page's visible HTML, drawn over the scene with the engine UI: blocks, text, buttons, rows and columns
     /// (flex) and absolute or fixed boxes. Create one with <c>document.createHtmlElement</c> and add it to <c>document.page.body</c>.
     /// </summary>
-    public sealed class HtmlElement : HtmlNode
+    public sealed partial class HtmlElement : HtmlNode
     {
         internal static readonly HashSet<string> Supported = new(StringComparer.Ordinal)
         {
@@ -170,9 +170,9 @@ public static partial class THREE
 
         private static string EventType(string type) => type switch
         {
-            "pointerdown" or "pointermove" or "pointerup" or "pointercancel" or "click" or "pointerenter" or "pointerleave" => type,
+            "pointerdown" or "pointermove" or "pointerup" or "pointercancel" or "lostpointercapture" or "click" or "pointerenter" or "pointerleave" => type,
             _ => throw ThreeContract.Unsupported($"HTML element event '{type}'",
-                "Use click, pointerdown, pointermove, pointerup, pointercancel, pointerenter or pointerleave.")
+                "Use click, pointerdown, pointermove, pointerup, pointercancel, lostpointercapture, pointerenter or pointerleave (fingers are pointer events too).")
         };
         public void addEventListener(string type, Action<PointerEvent> callback) => listeners.Add(EventType(type), callback);
         public void removeEventListener(string type, Action<PointerEvent> callback) => listeners.Remove(EventType(type), callback);
@@ -315,7 +315,8 @@ public static partial class THREE
         }
 
         // ---------- pointer ----------
-        private HashSet<HtmlElement> hover = [], active = [];
+        // over: the elements the mouse is over. hover, active: what the style sheet's :hover and :active match.
+        private HashSet<HtmlElement> over = [], hover = [], active = [];
         private static HashSet<HtmlElement> Chain(HtmlElement? e) { var s = new HashSet<HtmlElement>(); for (; e is not null; e = e.Parent) s.Add(e); return s; }
 
         /// <summary>The element under the pointer in the last drawn layout; null for the canvas.</summary>
@@ -332,12 +333,28 @@ public static partial class THREE
 
         internal void Hover(HtmlElement? target, PointerEvent e)
         {
-            if (target is null && hover.Count == 0) return;
+            if (target is null && over.Count == 0 && hover.Count == 0) return;
             var next = Chain(target);
-            if (next.SetEquals(hover)) return;
-            var before = hover;
-            hover = next;
-            HtmlChanged();
+            if (!next.SetEquals(hover)) { hover = next; HtmlChanged(); }
+            Cross(ref over, next, e);
+        }
+
+        // A finger is over what receives its events, from the moment it goes down until it is lifted. As on a phone, :hover
+        // stays on the last element touched.
+        internal void Touch(HtmlElement? target, ref HashSet<HtmlElement> fingerOver, bool down, bool ends, PointerEvent e)
+        {
+            var next = Chain(target);
+            if (!next.SetEquals(hover)) { hover = next; HtmlChanged(); }
+            if ((down || ends) && (active.Count != 0 || down && next.Count != 0)) { active = down ? next : []; HtmlChanged(); }
+            Cross(ref fingerOver, next, e);
+        }
+        internal void Leave(ref HashSet<HtmlElement> fingerOver, PointerEvent e) => Cross(ref fingerOver, [], e);
+
+        private static void Cross(ref HashSet<HtmlElement> over, HashSet<HtmlElement> next, PointerEvent e)
+        {
+            if (next.SetEquals(over)) return;
+            var before = over;
+            over = next;
             foreach (var left in before) if (!next.Contains(left)) left.Fire("pointerleave", e);
             foreach (var entered in next.Reverse()) if (!before.Contains(entered)) entered.Fire("pointerenter", e);
         }

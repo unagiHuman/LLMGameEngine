@@ -28,7 +28,7 @@ public sealed class ThreeScene : THREE.IScene
         {
             return;
         }
-        pointer = 1.0;
+        pointer = ((double)e.pointerId);
         x = e.clientX;
         y = e.clientY;
     }
@@ -86,7 +86,7 @@ public sealed class ThreeScene : THREE.IScene
         THREE.window.addEventListener("pointerdown", press);
         THREE.window.addEventListener("pointerup", (THREE.PointerEvent e) =>
         {
-            if (1.0 == pointer)
+            if (((double)e.pointerId) == pointer)
             {
                 pointer = -1;
             }

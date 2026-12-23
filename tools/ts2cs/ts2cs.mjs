@@ -761,7 +761,8 @@ function domHint(name) {
 // The types of a visible HTML element: Engine.Three has one class for them.
 const htmlTypes = new Set(['Element', 'HTMLElement', 'HTMLDivElement', 'HTMLSpanElement', 'HTMLButtonElement', 'HTMLParagraphElement', 'HTMLHeadingElement', 'HTMLLabelElement', 'HTMLUListElement', 'HTMLOListElement', 'HTMLLIElement', 'HTMLPreElement']);
 const htmlMembers = new Set(['id', 'className', 'classList', 'style', 'hidden', 'disabled', 'textContent', 'localName', 'tagName', 'parentElement',
-  'appendChild', 'removeChild', 'append', 'remove', 'getAttribute', 'setAttribute', 'hasAttribute', 'removeAttribute', 'addEventListener', 'removeEventListener', 'click']);
+  'appendChild', 'removeChild', 'append', 'remove', 'getAttribute', 'setAttribute', 'hasAttribute', 'removeAttribute', 'addEventListener', 'removeEventListener', 'click',
+  'setPointerCapture', 'releasePointerCapture', 'hasPointerCapture']);
 const libTypeName = t => { const s = nonNull(t).getSymbol(); return s && isLibFile(declFile(s)) ? s.getName() : undefined; };
 const isHtml = n => !isScreen(n) && !isThreeFile(declFile(checker.getSymbolAtLocation(n))) && htmlTypes.has(libTypeName(typeOf(n)));
 const isBody = n => { n = skipParens(n); return ts.isPropertyAccessExpression(n) && n.name.text === 'body' && libTypeName(typeOf(n.expression)) === 'Document'; };
@@ -831,11 +832,11 @@ function audioTypeof(n) {
   return String((R.text === 'function') === same);
 }
 const windowMembers = new Set(['innerWidth', 'innerHeight', 'devicePixelRatio', 'location', 'addEventListener', 'removeEventListener']);
-const eventTypes = { window: ['resize', 'blur', 'keydown', 'keyup', 'pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'click', 'wheel'], dom: ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'click', 'wheel'],
-  html: ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'click', 'pointerenter', 'pointerleave'] };
+const eventTypes = { window: ['resize', 'blur', 'keydown', 'keyup', 'pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'lostpointercapture', 'click', 'wheel'], dom: ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'lostpointercapture', 'click', 'wheel'],
+  html: ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'lostpointercapture', 'click', 'pointerenter', 'pointerleave'] };
 const eventMembers = {
   KeyboardEvent: ['code', 'key', 'repeat'],
-  PointerEvent: ['clientX', 'clientY', 'button', 'buttons', 'movementX', 'movementY', 'shiftKey', 'ctrlKey', 'altKey', 'metaKey'],
+  PointerEvent: ['pointerId', 'pointerType', 'isPrimary', 'clientX', 'clientY', 'button', 'buttons', 'movementX', 'movementY', 'shiftKey', 'ctrlKey', 'altKey', 'metaKey'],
   MouseEvent: ['clientX', 'clientY', 'button', 'buttons', 'movementX', 'movementY', 'shiftKey', 'ctrlKey', 'altKey', 'metaKey'],
   WheelEvent: ['deltaX', 'deltaY', 'deltaZ', 'deltaMode', 'shiftKey', 'ctrlKey', 'altKey', 'metaKey'],
 };
@@ -911,8 +912,7 @@ function propAccess0(n) {
     if (audio !== undefined) return audio;
     if (owner === 'TextMetrics') return ex(n.expression) + '.' + name; // the C# compiler checks the member
     if ((owner === 'Set' || owner === 'Map') && name === 'size') return ex(n.expression) + '.Count';
-    // The host reports one pointer, and a browser numbers the mouse 1.
-    if (name === 'pointerId' && owner === 'PointerEvent' && isPure(n.expression)) return '1.0';
+    if (name === 'pointerId' && owner === 'PointerEvent') return `((double)${ex(n.expression)}.pointerId)`; // an int in C#
     if (eventMembers[owner]?.includes(name) || (owner === 'UIEvent' || owner === 'MouseEvent' || owner === 'KeyboardEvent' || owner === 'WheelEvent' || owner === 'PointerEvent') && Object.values(eventMembers).some(l => l.includes(name))) return ex(n.expression) + '.' + name;
     // document.body is the canvas for listeners, and the page's body for everything else.
     if (owner === 'Document' && name === 'body' && ts.isPropertyAccessExpression(n.parent) && !['addEventListener', 'removeEventListener'].includes(n.parent.name.text)) { usesHtml = true; return ex(n.expression) + '.page.body'; }
@@ -922,7 +922,7 @@ function propAccess0(n) {
     if (owner === 'URLSearchParams' && ['get', 'has'].includes(name)) return ex(n.expression) + '.' + name;
     if (['Array', 'ReadonlyArray', 'String', 'Number', 'Float32Array', 'Uint8Array', 'Uint32Array', 'Uint16Array', 'Int32Array', 'Float64Array', 'Int16Array', 'Int8Array', 'Set', 'Map', 'WeakMap', 'Console', 'ArrayConstructor', 'NumberConstructor'].includes(owner)) return ex(n.expression) + '.' + name;
     if (owner === 'HTMLCanvasElement' || owner === 'HTMLElement' || owner === 'Element' || owner === 'EventTarget' || owner === 'CanvasRenderingContext2D' || owner === 'CanvasCompositing' || owner.startsWith('Canvas')) {
-      if (isThreeFile(declFile(checker.getSymbolAtLocation(n.expression))) || ['addEventListener', 'removeEventListener', 'getContext', 'width', 'height'].includes(name) || owner.startsWith('Canvas')) return ex(n.expression) + '.' + name;
+      if (isThreeFile(declFile(checker.getSymbolAtLocation(n.expression))) || ['addEventListener', 'removeEventListener', 'setPointerCapture', 'releasePointerCapture', 'hasPointerCapture', 'getContext', 'width', 'height'].includes(name) || owner.startsWith('Canvas')) return ex(n.expression) + '.' + name;
     }
     return stop('TS2CS_DOM_API', n, `'${owner ? owner + '.' : ''}${name}' is not in Engine.Three`, domHint(name));
   }
@@ -1154,7 +1154,7 @@ function call(n) {
         return null;
       }
       if (!ts.isStringLiteral(ev) || !eventTypes[target].includes(ev.text))
-        return stop('TS2CS_DOM_API', n, `${target === 'window' ? 'window' : 'element'} event ${ev.getText()} is not in Engine.Three`, `Use one of: ${eventTypes[target].join(', ')}.`);
+        return stop('TS2CS_DOM_API', n, `${target === 'window' ? 'window' : 'element'} event ${ev.getText()} is not in Engine.Three`, `${ev.getText().includes('touch') ? 'Fingers are pointer events (pointerType "touch", one pointerId each). ' : ''}Use one of: ${eventTypes[target].join(', ')}.`);
       if (n.arguments.length > 2) {
         // passive only tells the browser whether preventDefault may follow.
         const o = skipParens(n.arguments[2]);
@@ -1747,7 +1747,9 @@ function lambda(n) {
       const extraTypes = sig.getParameters().slice(n.parameters.length).map(p => checker.getTypeOfSymbolAtLocation(p, n));
       const domOnly = extraTypes.some(t => { const d = t.getSymbol()?.declarations?.[0]; return d && /lib\.dom/.test(d.getSourceFile().fileName) && !csTypeQuiet(t).startsWith('THREE.'); });
       const extra = [];
-      if (!domOnly) for (const [k, t] of extraTypes.entries()) { const before = stops.length; const tn = typeName(t, n); if (stops.length !== before) { stops.length = before; break; } extra.push(`${tn} _${n.parameters.length + k}`); }
+      if (!domOnly) for (const [k, t] of extraTypes.entries()) { const before = stops.length; const tn = typeName(t, n); if (stops.length !== before) { stops.length = before; break; }
+        if (tn === 'THREE.Event' && !n.parameters.length) break; // controls.addEventListener('start', () => …): the C# overload without an event
+        extra.push(`${tn} _${n.parameters.length + k}`); }
       ps = `(${[n.parameters.length ? ps.slice(1, -1) : '', ...extra].filter(Boolean).join(', ')})`;
     }
     const pre = takePrologue();

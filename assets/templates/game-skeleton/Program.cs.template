@@ -2313,9 +2313,9 @@ internal sealed class SkeletonInputReplay(int ticks, SkeletonInputReplay.Event[]
     internal (int X, int Y) PointerPosition => position;
     internal ReadOnlySpan<ReplayPointerSample> Pointers => System.Runtime.InteropServices.CollectionsMarshal.AsSpan(pointers);
 
-    internal enum Kind { KeyDown, KeyUp, PointerDown, PointerMove, PointerUp, Wheel }
+    internal enum Kind { KeyDown, KeyUp, PointerDown, PointerMove, PointerUp, PointerCancel, Wheel }
     internal readonly record struct Event(int Tick, Kind Kind, string Code = "", string Key = "", int X = 0, int Y = 0,
-        PointerButton Button = PointerButton.Primary, int Steps = 0);
+        PointerButton Button = PointerButton.Primary, int Steps = 0, int Finger = -1);
 
     internal static SkeletonInputReplay Read(string path)
     {
@@ -2354,7 +2354,7 @@ internal sealed class SkeletonInputReplay(int ticks, SkeletonInputReplay.Event[]
         Kind kind = type switch
         {
             "keyDown" => Kind.KeyDown, "keyUp" => Kind.KeyUp, "pointerDown" => Kind.PointerDown,
-            "pointerMove" => Kind.PointerMove, "pointerUp" => Kind.PointerUp, "wheel" => Kind.Wheel,
+            "pointerMove" => Kind.PointerMove, "pointerUp" => Kind.PointerUp, "pointerCancel" => Kind.PointerCancel, "wheel" => Kind.Wheel,
             _ => throw new ArgumentException($"unknown event type '{type}'.")
         };
         if (kind is Kind.KeyDown or Kind.KeyUp)
@@ -2374,7 +2374,15 @@ internal sealed class SkeletonInputReplay(int ticks, SkeletonInputReplay.Event[]
             if (steps is < -1000 or > 1000) throw new ArgumentException("wheel steps must be -1000..1000.");
             return new(at, kind, Steps: steps);
         }
-        CheckFields(item, "tick", "type", "x", "y", "button");
+        int finger = -1;
+        if (item.TryGetProperty("finger", out var fingerValue))
+        {
+            CheckFields(item, "tick", "type", "x", "y", "finger");
+            finger = fingerValue.GetInt32();
+            if (finger is < 0 or > 9) throw new ArgumentException("finger must be 0..9.");
+        }
+        else if (kind == Kind.PointerCancel) throw new ArgumentException("pointerCancel requires a finger.");
+        else CheckFields(item, "tick", "type", "x", "y", "button");
         int x = item.GetProperty("x").GetInt32(), y = item.GetProperty("y").GetInt32();
         if (x is < short.MinValue or > short.MaxValue || y is < short.MinValue or > short.MaxValue)
             throw new ArgumentException("pointer coordinates must be signed 16-bit client pixels.");
@@ -2383,7 +2391,7 @@ internal sealed class SkeletonInputReplay(int ticks, SkeletonInputReplay.Event[]
             "left" => PointerButton.Primary, "right" => PointerButton.Secondary, "middle" => PointerButton.Middle,
             _ => throw new ArgumentException("button must be left, right or middle.")
         } : PointerButton.Primary;
-        return new(at, kind, X: x, Y: y, Button: button);
+        return new(at, kind, X: x, Y: y, Button: button, Finger: finger);
     }
 
     private static void CheckFields(JsonElement item, params string[] allowed)
@@ -2431,8 +2439,26 @@ internal sealed class SkeletonInputReplay(int ticks, SkeletonInputReplay.Event[]
                     if (entry.Steps != 0) presentation?.PresentWheelInput(entry.Steps);
                     break;
                 default:
+                    var kind = entry.Kind switch { Kind.PointerDown => PointerEventKind.Down, Kind.PointerUp => PointerEventKind.Up,
+                        Kind.PointerCancel => PointerEventKind.Cancel, _ => PointerEventKind.Move };
+                    if (entry.Finger >= 0)
+                    {
+                        string touch = "touch" + entry.Finger.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                        if (kind is PointerEventKind.Down or PointerEventKind.Move)
+                        {
+                            Submit(map, InputSource.Touch, "contact", 1, touch);
+                            Submit(map, InputSource.Touch, "position-x", Math.Clamp((int)((long)entry.X * 32767 / Math.Max(1, width)), 0, 32767), touch);
+                            Submit(map, InputSource.Touch, "position-y", Math.Clamp((int)((long)entry.Y * 32767 / Math.Max(1, height)), 0, 32767), touch);
+                        }
+                        else if (kind == PointerEventKind.Up) map.Release(InputSource.Touch, touch);
+                        else map.Cancel(InputSource.Touch, touch);
+                        var contact = new ReplayPointerSample(++sequence, new(InputSource.Touch, touch, entry.Finger), kind,
+                            new Vector2(entry.X, entry.Y), PointerButton.Primary, width, height);
+                        pointers.Add(contact);
+                        presentation?.PresentPointerSample(contact);
+                        break;
+                    }
                     position = (entry.X, entry.Y);
-                    var kind = entry.Kind switch { Kind.PointerDown => PointerEventKind.Down, Kind.PointerUp => PointerEventKind.Up, _ => PointerEventKind.Move };
                     if (kind != PointerEventKind.Move)
                     {
                         string control = entry.Button switch { PointerButton.Secondary => "right", PointerButton.Middle => "middle", _ => "left" };
@@ -2449,9 +2475,9 @@ internal sealed class SkeletonInputReplay(int ticks, SkeletonInputReplay.Event[]
         return map.TakeSnapshot();
     }
 
-    private static void Submit(InputActionMap map, InputSource source, string control, int value)
+    private static void Submit(InputActionMap map, InputSource source, string control, int value, string device = Device)
     {
-        if (map.Accepts(source, control)) map.Submit(new(source, Device, control, value));
+        if (map.Accepts(source, control)) map.Submit(new(source, device, control, value));
     }
 
     internal void WriteReceipt(string path, uint width, uint height, bool focused, string inspect)
