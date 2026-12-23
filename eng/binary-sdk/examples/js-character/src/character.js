@@ -279,7 +279,8 @@ export class Character extends EventDispatcher {
     v.y = Math.max(v.y - s.gravity * dt, -s.maxFallSpeed);
     for (let i = 0; i < 6; i++) {
       let deepest = null;
-      for (const c of this.contacts(feet, feet.y)) if (!deepest || c.depth > deepest.depth) deepest = c;
+      for (const c of this.contacts(feet, feet.y))               // right on an edge the top and the side are as deep: the top counts
+        if (!deepest || c.depth > deepest.depth + 1e-6 || (c.depth > deepest.depth - 1e-6 && c.face > deepest.face)) deepest = c;
       if (!deepest || deepest.depth < TOUCH / 10) break;
       const n = deepest.normal;
       feet.addScaledVector(n, deepest.depth);
