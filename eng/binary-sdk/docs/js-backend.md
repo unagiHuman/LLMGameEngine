@@ -58,11 +58,40 @@ game thread; its WebGL2 calls run on the engine's Vulkan device and draw the win
   `three/addons/controls/PointerLockControls.js`) turns the camera with the mouse. The cursor is hidden and kept in the
   window; Esc, a focus loss or a reload ends the lock. macOS refuses with `JS_POINTER_LOCK_UNSUPPORTED`.
 - `--input-replay input.json` with `--capture` or `--self-test`: keys, mouse buttons and moves, relative mouse movement
-  and focus changes go through the window's own input path at fixed frames, without OS input. Version 1:
+  gamepads and focus changes go through the window's own input path at fixed frames, without OS input. Version 1:
   `{"version":1,"events":[{"frame":5,"type":"pointerDown","button":"left","x":320,"y":180},{"frame":10,"type":"movement","dx":20,"dy":0},{"frame":20,"type":"keyDown","code":"Escape"}]}`.
   Types: `keyDown` / `keyUp` (`code`, optional `key`), `pointerDown` / `pointerUp` (`button`, `x`, `y`), `pointerMove`
-  (`x`, `y`), `movement` (`dx`, `dy`), `focus` (`focused`). With `"finger"` (0 to 9) `pointerDown`, `pointerMove`,
+  (`x`, `y`), `movement` (`dx`, `dy`), `focus` (`focused`), `gamepadConnect` / `gamepadDisconnect` (`index` 0 to 3) and `gamepad`
+  (`{"frame":10,"type":"gamepad","index":0,"axes":[0,-1],"buttons":{"0":1}}`: the page's own values, what is left out stays). With `"finger"` (0 to 9) `pointerDown`, `pointerMove`,
   `pointerUp` and `pointerCancel` are that finger (`pointerType` `touch`) instead of the mouse. Pages log what they check with `console.log`.
+
+## Saved data and gamepads
+
+Written as for a browser; a browser build uses the browser's own.
+
+```js
+const best = Number(localStorage.getItem('best') ?? 0);
+localStorage.setItem('best', String(Math.max(best, score)));   // kept after the game is closed
+
+const pad = navigator.getGamepads()[0];                        // ask again every frame; null until a button is pressed
+if (pad) { move(pad.axes[0], pad.axes[1]); if (pad.buttons[0].pressed) jump(); }   // axes[1]: down is positive
+```
+
+- `localStorage` is saved for the Windows user in `%LOCALAPPDATA%\LLMGameEngine\Games\<id>` (`local-storage.bin`, the version
+  before it as `.bak`). The id is `JsGameOptions.StorageId`, by default the game's assembly name: set it, and keep it, when
+  players' data must survive a rename. A development session has its own data in the `dev` folder there.
+- A change is in the file within about a second, and at the end of the game. At most 5,242,880 characters, keys and values together;
+  above it `setItem` throws `QuotaExceededError`, as in Chrome. There is no `indexedDB`.
+- `--capture`, `--self-test` and `--stats` start with an empty `localStorage` and save nothing. `--storage <folder>` uses that
+  folder instead, in every mode.
+- Named on stderr, while the game goes on: `JS_STORAGE_CORRUPT` (the `.bak` is used, the damaged file is kept),
+  `JS_STORAGE_IN_USE` (a second copy of the game reads but does not save), `JS_STORAGE_VERSION`, `JS_STORAGE_READ_FAILED`,
+  `JS_STORAGE_WRITE_FAILED`. `JS_STORAGE_ID_INVALID` stops the start.
+- `sessionStorage` lasts for the run, development reloads included.
+- Gamepads are the XInput ones (Xbox and compatible; Steam Input makes others look like one), up to 4, with the standard
+  mapping, `gamepadconnected` / `gamepaddisconnected` and `vibrationActuator.playEffect('dual-rumble', ...)`. No dead zone is applied:
+  ignore small stick values yourself. While the window has no focus nothing is pressed and the motors stop. The Guide button is never
+  pressed. macOS and iOS: `getGamepads()` has no gamepads yet, and iOS has no `localStorage` yet.
 
 ## Development reload
 
