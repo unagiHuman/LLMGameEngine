@@ -7,6 +7,8 @@ import {png} from './png.js';
 import {installUi} from './ui.js';
 import {pageScripts} from './scripts.js';
 import {installAudio} from './audio.js';
+import {installStorage} from './storage.js';
+import {installGamepads} from './gamepad.js';
 const host = globalThis.__host;
 const info = JSON.parse(host.info());
 const cfg = JSON.parse(globalThis.__gameConfig);
@@ -39,6 +41,9 @@ const pg = page({html: cfg.html, url: cfg.url, width: cfg.width, height: cfg.hei
 globalThis.__dom = pg;
 // Web Audio (J22): C# renders the graph; nothing starts until the page makes an AudioContext.
 const audio = globalThis.__audio ? installAudio(globalThis, globalThis.__audio) : null;
+// J28: localStorage / sessionStorage and the gamepads, where the host has them.
+if (globalThis.__storage) installStorage(globalThis, globalThis.__storage, globalThis.__sessionStorage);
+const gamepads = globalThis.__gamepads ? installGamepads(globalThis, globalThis.__gamepads) : null;
 // The page's visible HTML through the engine UI (JsGameOptions.HtmlUi): C# takes the display list after each frame.
 let ui = null, notesShown = 0;
 if (cfg.ui) {
@@ -57,6 +62,7 @@ globalThis.errorCount = () => errors;
 globalThis.canvasWidth = () => env ? env.gl.drawingBufferWidth : 0;
 globalThis.frame = (t, frame, base) => {
   audio?.tick();
+  gamepads?.update(cfg.realTime ? performance.now() : t);
   if (!env) { pg.runAnimationFrame(cfg.realTime ? performance.now() : t); return base; }
   env.begin(base);
   pg.runAnimationFrame(cfg.realTime ? performance.now() : t);
