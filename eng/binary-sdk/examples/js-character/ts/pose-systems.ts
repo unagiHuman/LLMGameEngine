@@ -15,7 +15,7 @@ const tz = (qx: number, qy: number, qz: number, qw: number, x: number, y: number
 const clamp = (v: number, low: number, high: number): number => Math.min(high, Math.max(low, v));
 
 export interface PoseSettings {
-  settle: number; bodySettle: number; stayLow: number; maxDrop: number; toe: number; ahead: number;
+  settle: number; shiftTime: number; bodySettle: number; stayLow: number; maxDrop: number; toe: number; ahead: number;
   leanMost: number; leanGain: number; leanTime: number;
   lookSide: number; lookUp: number; lookBehind: number; lookTime: number;
 }
@@ -40,6 +40,7 @@ export class PoseSystems {
   readonly bones: Float32Array;      // 10: thigh from hips, shin from thigh, foot from shin, the ankle's height when standing
   readonly clip: Float32Array;       // 12: the clip's turns of thigh, shin and foot
   readonly hit: Float32Array;        // 5, world: the ground's height under the foot, its normal, and 1 (0: none)
+  readonly want: Float32Array;       // m: how far forward the foot should be put, to have its whole sole on one step
   // What the systems keep and hand on.
   readonly body: Float32Array;       // 7: the hips in the clip
   readonly moved: Float32Array;      // 7: the hips now
@@ -53,6 +54,7 @@ export class PoseSystems {
   readonly foot: Float32Array;       // 6, world: x and z of the ankle, of the toes, and of where the toes will be in a moment
   readonly lastX: Float32Array; readonly lastZ: Float32Array; readonly lastY: Float32Array;
   readonly slopeX: Float32Array; readonly slopeZ: Float32Array;       // of the last hit: rise per metre along x and z
+  readonly shift: Float32Array;      // m: how far forward it is put
   readonly late: Float32Array;       // m: what is left of the last jump of the ground's height
   readonly offset: Float32Array;     // m: the ground under the foot above the person's place
   readonly tiltX: Float32Array; readonly tiltZ: Float32Array;
@@ -67,7 +69,7 @@ export class PoseSystems {
     this.place = people(3); this.turn = people(2); this.face = people(2); this.speed = people(2); this.grounded = people(); this.rise = people();
     this.look = people(4); this.eyes = people(); this.base = people(8); this.hips = people(7); this.spine = people(24); this.share = people(3);
     this.owner = new Int32Array(capacity * 2).map((_, k) => k >> 1);
-    this.bones = legs(10); this.clip = legs(12); this.hit = legs(5);
+    this.bones = legs(10); this.clip = legs(12); this.hit = legs(5); this.want = legs(); this.shift = legs();
     this.body = people(7); this.moved = people(7); this.on = people(); this.drop = people(); this.need = people(); this.high = people(); this.climb = people(); this.lagX = people(); this.lagZ = people();
     this.lookYaw = people(); this.lookPitch = people();
     this.ankle = legs(7); this.foot = legs(6); this.lastX = legs(); this.lastZ = legs(); this.lastY = legs(); this.slopeX = legs(); this.slopeZ = legs();
@@ -77,7 +79,7 @@ export class PoseSystems {
 
   /** Where the clip puts hips and feet: pose.js then looks for the ground there. */
   reach(dt: number, settings: PoseSettings): void {
-    const {base, hips, body, bones, clip, owner, ankle, foot, place, turn, face, was, lastX, lastZ} = this;
+    const {base, hips, body, bones, clip, owner, ankle, foot, place, turn, face, was, lastX, lastZ, shift} = this;
     const count = this.count, legs = this.count * 2, toe = settings.toe, ahead = dt > 0 ? settings.ahead / dt : 0;
     for (let i = 0, b = 0, h = 0; i < count; i++, b += 8, h += 7) {
       const qx = base[b + 3], qy = base[b + 4], qz = base[b + 5], qw = base[b + 6], s = base[b + 7];
@@ -96,6 +98,7 @@ export class PoseSystems {
         const nx = mx(qx, qy, qz, qw, bx, by, bz, bw), ny = my(qx, qy, qz, qw, bx, by, bz, bw), nz = mz(qx, qy, qz, qw, bx, by, bz, bw), nw = mw(qx, qy, qz, qw, bx, by, bz, bw);
         qx = nx; qy = ny; qz = nz; qw = nw;
       }
+      x += face[i * 2] * shift[k]; z += face[i * 2 + 1] * shift[k];
       ankle[a] = x; ankle[a + 1] = y; ankle[a + 2] = z; ankle[a + 3] = qx; ankle[a + 4] = qy; ankle[a + 5] = qz; ankle[a + 6] = qw;
       const sin = turn[i * 2], cos = turn[i * 2 + 1], ex = x + face[i * 2] * toe, ez = z + face[i * 2 + 1] * toe;
       const ax = place[i * 3] + cos * x + sin * z, az = place[i * 3 + 2] - sin * x + cos * z, px = place[i * 3] + cos * ex + sin * ez, pz = place[i * 3 + 2] - sin * ex + cos * ez;
@@ -107,16 +110,17 @@ export class PoseSystems {
 
   /** From the ground found (hit) to the bones: hipsOut, spineOut, legOut. */
   solve(dt: number, settings: PoseSettings): void {
-    const {base, body, moved, bones, clip, owner, ankle, foot, place, turn, face, speed, grounded, rise, look, eyes, spine, share, hit} = this;
+    const {base, body, moved, bones, clip, owner, ankle, foot, place, turn, face, speed, grounded, rise, look, eyes, spine, share, hit, want, shift} = this;
     const {on, drop, need, high, climb, lagX, lagZ, lookYaw, lookPitch, lastX, lastZ, lastY, slopeX, slopeZ, late, offset, tiltX, tiltZ, was, hipsOut, spineOut, legOut} = this;
     const count = this.count, legs = this.count * 2;
     const {maxDrop, leanMost, leanGain, leanTime, lookSide, lookUp, lookBehind} = settings;
-    const settled = Math.exp(-dt / settings.settle), bodyPart = 1 - Math.exp(-dt / settings.bodySettle), upPart = 1 - Math.exp(-dt / settings.stayLow);
+    const settled = Math.exp(-dt / settings.settle), shiftPart = 1 - Math.exp(-dt / settings.shiftTime), bodyPart = 1 - Math.exp(-dt / settings.bodySettle), upPart = 1 - Math.exp(-dt / settings.stayLow);
     const leanPart = 1 - Math.exp(-dt / leanTime), lookPart = 1 - Math.exp(-dt / settings.lookTime);
 
     // The ground under each foot. A slope is followed exactly; where the height jumps (a step), the jump is caught up with quickly.
     for (let k = 0, h = 0, f = 0; k < legs; k++, h += 5, f += 6) {
       const i = owner[k], root = place[i * 3 + 1], x = foot[f], z = foot[f + 1];
+      shift[k] += (want[k] * grounded[i] - shift[k]) * shiftPart;
       if (grounded[i] === 0) { was[k] = 0; continue; }
       let y = root, sx = 0, sz = 0;
       if (hit[h + 4] !== 0) { y = hit[h]; sx = -hit[h + 1] / hit[h + 2]; sz = -hit[h + 3] / hit[h + 2]; }
@@ -194,7 +198,7 @@ export class PoseSystems {
       }
     }
 
-    // Each leg from the moved hips to its ankle: the knee bends in the clip's own direction.
+    // Each leg from the moved hips to its ankle: the knee bends to the side it has in the clip.
     for (let k = 0, b = 0, c = 0, a = 0; k < legs; k++, b += 10, c += 12, a += 7) {
       const i = owner[k], h = i * 7, follow = on[i], qx = moved[h + 3], qy = moved[h + 4], qz = moved[h + 5], qw = moved[h + 6];
       const b0 = bones[b], b1 = bones[b + 1], b2 = bones[b + 2], b3 = bones[b + 3], b4 = bones[b + 4], b5 = bones[b + 5], b6 = bones[b + 6], b7 = bones[b + 7], b8 = bones[b + 8], sole = bones[b + 9];
@@ -217,12 +221,13 @@ export class PoseSystems {
       const far = clamp(way, Math.abs(thigh - shin) + 0.01, (thigh + shin) * 0.9995);
       dx /= way; dy /= way; dz /= way;
       const along = (thigh * thigh - shin * shin + far * far) / (2 * far), out = Math.sqrt(Math.max(0, thigh * thigh - along * along));
-      const dot = kx * dx + ky * dy + kz * dz;
-      let ox = kx - dx * dot, oy = ky - dy * dot, oz = kz - dz * dot, long = Math.sqrt(ox * ox + oy * oy + oz * oz);
-      if (long < 1e-4) {                                     // a straight leg: the knee goes forward
-        const fx = face[i * 2], fz = face[i * 2 + 1], forward = fx * dx + fz * dz;
-        ox = fx - dx * forward; oy = -dy * forward; oz = fz - dz * forward; long = Math.sqrt(ox * ox + oy * oy + oz * oz) + 1e-9;
-      }
+      // The knee's side: where it is off the clip's own line from hip to ankle (forward, if that leg is straight), turned with the line.
+      const cx = kx + nx, cy = ky + ny, cz = kz + nz, whole = Math.sqrt(cx * cx + cy * cy + cz * cz) + 1e-9, qa = cx / whole, qb = cy / whole, qc = cz / whole;
+      const dot = kx * qa + ky * qb + kz * qc, off0 = kx - qa * dot, off1 = ky - qb * dot, off2 = kz - qc * dot;
+      const fx = face[i * 2], fz = face[i * 2 + 1], some = Math.max(0, 0.02 - Math.sqrt(off0 * off0 + off1 * off1 + off2 * off2)), forward = fx * qa + fz * qc;
+      const s0 = off0 + (fx - qa * forward) * some, s1 = off1 - qb * forward * some, s2 = off2 + (fz - qc * forward) * some;
+      const part = (s0 * dx + s1 * dy + s2 * dz) / Math.max(1e-3, 1 + qa * dx + qb * dy + qc * dz);
+      const ox = s0 - part * (qa + dx), oy = s1 - part * (qb + dy), oz = s2 - part * (qc + dz), long = Math.sqrt(ox * ox + oy * oy + oz * oz) + 1e-9;
       const ex = dx * along + ox / long * out, ey = dy * along + oy / long * out, ez = dz * along + oz / long * out;            // hip to the new knee
 
       // The shortest turn from the old thigh to the new one, then the same for the shin.
