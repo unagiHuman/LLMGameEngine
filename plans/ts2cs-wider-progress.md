@@ -145,3 +145,12 @@ Web Audio と three.js の音を C# のゲームでも鳴らす。`Engine.Three`
 C# と JS の平均差（段、1280×720）：普通の光 0.21、半球光 0.04、CSM 0.20、`RenderPass` だけ 0.16、ACES と背景色 0.10、GTAO 0.02、SSR 0.03。面の色は 1 段以内、残りは主に輪郭の 1 画素。
 
 残り：`GLTFLoader` の材質は別のシェーダーで、光の当たる面が最大約 8% 暗い。`UnrealBloomPass` が最後の時は下の絵を sRGB に変換しない。どちらも `threejs-differences.md` に載せた。角丸の箱のグラデーションは角の外も塗る。
+
+## タッチ操作（2026-12-23）
+
+公開：engine `30d7d148`、SDK `20261223-040018-30d7d14`。
+
+- C# 版の three.js のゲームに、指が 1 本ごとの pointer event（`pointerType` は `touch`）で届く。押した相手が離すまで受け取る。`setPointerCapture`・`lostpointercapture`、タップの `click`、`OrbitControls` の 1 本指と 2 本指（`touches`）。js-three も同じ規則にし、Windows の js-three では指をマウスと分けた。
+- ts2cs：`pointerId`・`pointerType`・`isPrimary`・capture。`controls.addEventListener('start', () => …)` がビルドできない C# になるのも直した。
+- 確認：`tools/ts2cs/tests/touch.mjs` で 45 手順・73 event が js-three（本物の three.js）と一致、カメラの差 6e-7 以下。製品どうしの絵は平均 0.24 段で、差は輪郭だけ。
+- 残り：実機の指は未確認（記録した入力の再生で確かめた）。`game-three` を iOS のアプリにする入口が無い。前に作った C# のゲームは `ThreeSceneRules.cs` を作り直すまでマウスだけ。HTML の入力欄と画像は未対応。
