@@ -135,6 +135,12 @@ unsafe sealed class Gpu {
             if ((bits & (1u << i)) != 0 && (mem.MemoryTypes[i].PropertyFlags & want) == want) return (uint)i;
         throw new Exception("memory type " + want);
     }
+    /// <summary>Memory of tile-based GPUs that is only taken when an attachment is stored; -1 when there is none.</summary>
+    public int LazyMemoryType(uint bits) {
+        for (int i = 0; i < mem.MemoryTypeCount; i++)
+            if ((bits & (1u << i)) != 0 && (mem.MemoryTypes[i].PropertyFlags & MemoryPropertyFlags.LazilyAllocatedBit) != 0) return i;
+        return -1;
+    }
     DeviceMemory Allocate(MemoryRequirements req, MemoryPropertyFlags flags) {
         var mai = new MemoryAllocateInfo { SType = StructureType.MemoryAllocateInfo, AllocationSize = req.Size, MemoryTypeIndex = MemoryType(req.MemoryTypeBits, flags) };
         Check(Renderer.AllocateRecorderMemory(in mai, Owner, out var m));

@@ -80,7 +80,7 @@ public sealed unsafe partial class ForwardRenderer
     {
         Own();
         if (_windowPresentPath == WindowPresentPath.SeparateDevice) throw new RenderContractException("GPU_PRESENT_RENDERER_DEVICE_REQUIRED");
-        if (_sharedSlots.Count != 3) throw new RenderContractException("GPU_SHARED_NOT_CONNECTED");
+        if (_sharedSlots.Count != (_sharedPlainSlots ? _plainSlotCount : 3)) throw new RenderContractException("GPU_SHARED_NOT_CONNECTED");
         return new(_vk, _instance, _physical, _device, _queue, DeviceInfo.QueueFamily, _rendererPresentMaintenance,
             _sharedSlots.Select(s => (s.Image, s.Ready, s.Released)).ToArray());
     }
@@ -91,6 +91,6 @@ public sealed unsafe partial class ForwardRenderer
     private uint SlotOwnerFamily => _sharedPlainSlots ? SharedGpuNative.IgnoredFamily : DeviceInfo.QueueFamily;
 }
 
-/// <summary>The renderer's Vulkan objects lent to a same-device window presenter, and its three slots.</summary>
+/// <summary>The renderer's Vulkan objects lent to a same-device window presenter, and its slots.</summary>
 internal sealed record RendererPresentContext(Vk Vk, Instance Instance, PhysicalDevice Physical, Device Device, Queue Queue,
     uint Family, string SwapchainMaintenance, (Image Image, VkSemaphore Ready, VkSemaphore Released)[] Slots);

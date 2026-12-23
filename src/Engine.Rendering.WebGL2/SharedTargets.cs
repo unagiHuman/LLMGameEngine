@@ -4,7 +4,46 @@ namespace Engine.Rendering.WebGL2;
 
 /// <summary>What a frame's discarded targets hold: how many there are, the bytes they would take each on its own, and the bytes
 /// they take together.</summary>
-public readonly record struct SharedTargetMemory(int Targets, long OwnBytes, long Bytes);
+public readonly record struct SharedTargetMemory(int Targets, long OwnBytes, long Bytes) {
+    /// <summary>Images without memory: targets that lived inside one render pass (a tile-based GPU only).</summary>
+    public int Transient { get; init; }
+}
+
+// Targets that a pass starts cleared and the page gives up right after it (a multisampled buffer that was resolved, a depth
+// buffer): on a tile-based GPU their pixels never leave the tile memory, so the image needs no memory at all.
+unsafe sealed class TransientTargets(Gpu g) : IDisposable {
+    const int Unused = 120;
+    internal sealed class Entry { public Image Image; public DeviceMemory Memory; public ImageView View; public Dictionary<long, ImageView> Views = new(); public int Idle; }
+    readonly Dictionary<(SharedTargets.Desc, long), Entry> entries = new();
+    public int Count => entries.Count;
+    /// <summary>Null: this device has no such memory for the image.</summary>
+    public Entry Take(SharedTargets.Desc d, long target) {
+        if (entries.TryGetValue((d, target), out var e)) { e.Idle = 0; return e; }
+        var usage = ImageUsageFlags.TransientAttachmentBit | (d.Depth ? ImageUsageFlags.DepthStencilAttachmentBit : ImageUsageFlags.ColorAttachmentBit);
+        var image = g.CreateUnboundImage(d.Fmt, d.W, d.H, usage, (SampleCountFlags)d.Samples);
+        MemoryRequirements req; g.vk.GetImageMemoryRequirements(g.Device, image, &req);
+        int type = g.LazyMemoryType(req.MemoryTypeBits);
+        if (type < 0) { g.vk.DestroyImage(g.Device, image, null); return null; }
+        // Not in the ledger: it takes nothing.
+        var info = new MemoryAllocateInfo { SType = StructureType.MemoryAllocateInfo, AllocationSize = req.Size, MemoryTypeIndex = (uint)type };
+        DeviceMemory memory; Gpu.Check(g.vk.AllocateMemory(g.Device, &info, null, &memory));
+        Gpu.Check(g.vk.BindImageMemory(g.Device, image, memory, 0));
+        var aspect = d.Depth ? ImageAspectFlags.DepthBit | (d.Stencil ? ImageAspectFlags.StencilBit : 0) : ImageAspectFlags.ColorBit;
+        var to = new ImageMemoryBarrier { SType = StructureType.ImageMemoryBarrier, OldLayout = ImageLayout.Undefined, NewLayout = ImageLayout.General, Image = image,
+            SubresourceRange = new ImageSubresourceRange(aspect, 0, 1, 0, 1), SrcQueueFamilyIndex = Vk.QueueFamilyIgnored, DstQueueFamilyIndex = Vk.QueueFamilyIgnored, DstAccessMask = AccessFlags.MemoryWriteBit };
+        g.vk.CmdPipelineBarrier(g.Frame, PipelineStageFlags.TopOfPipeBit, PipelineStageFlags.AllCommandsBit, 0, 0, null, 0, null, 1, &to);
+        return entries[(d, target)] = new Entry { Image = image, Memory = memory, View = g.CreateView(image, ImageViewType.Type2D, d.Fmt, d.Depth ? ImageAspectFlags.DepthBit : ImageAspectFlags.ColorBit, 0, 1, 0, 1) };
+    }
+    public void EndFrame() {
+        foreach (var (key, e) in entries) if (++e.Idle > Unused) { entries.Remove(key); g.Later(() => Free(e)); }
+    }
+    void Free(Entry e) {
+        foreach (var v in e.Views.Values) g.vk.DestroyImageView(g.Device, v, null);
+        g.vk.DestroyImageView(g.Device, e.View, null); g.vk.DestroyImage(g.Device, e.Image, null); g.vk.FreeMemory(g.Device, e.Memory, null);
+    }
+    // Device idle: everything.
+    public void Dispose() { foreach (var e in entries.Values) Free(e); entries.Clear(); }
+}
 
 // Memory for render targets whose contents the page gave up with gl.invalidateFramebuffer. Such a target has no memory until it is
 // drawn into again; then it takes a free place in blocks that all of them share (images over the same memory, one after another).
