@@ -25,7 +25,8 @@ and Windows limits paths to 260 characters.
 
 The game is `src/index.html` and `src/index.js`; `Program.cs` only calls `JsGame.Run`. `index.js` is a plain three.js
 module (`import * as THREE from 'three'`, `three/addons/...`). Images, glTF and sounds go beside the page and load with
-relative paths (`new GLTFLoader().load('assets/fox.glb', ...)`).
+relative paths (`new GLTFLoader().load('assets/fox.glb', ...)`). Save progress with `localStorage` and read Xbox gamepads with
+`navigator.getGamepads()`, as in a browser ([details](docs/js-backend.md#saved-data-and-gamepads)).
 
 ## Develop: save, see
 

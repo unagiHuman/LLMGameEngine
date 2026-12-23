@@ -24,6 +24,9 @@ public sealed class JsGameOptions
     /// <summary>Initial window client size in pixels. The engine output and the page's canvas follow the window.</summary>
     public int Width { get; init; } = 1280;
     public int Height { get; init; } = 720;
+    /// <summary>J28: the folder name of the page's localStorage: %LOCALAPPDATA%\LLMGameEngine\Games\&lt;StorageId&gt; (a
+    /// development session: its dev folder). Default: the game's assembly name. Players keep their data while it stays.</summary>
+    public string StorageId { get; init; }
     /// <summary>Before each page load (also after a development reload): set globals, expose an ECS bridge.</summary>
     public Action<JsGameContext> Setup { get; init; }
     /// <summary>A fixed simulation step (<see cref="TicksPerSecond"/>), before the frames that follow it. With
@@ -99,6 +102,8 @@ public sealed class JsGameContext
 /// (and out.png.json): the canvas, with the page's visible HTML over it when there is any.</item>
 /// <item><c>--query "?a=1"</c>: the page's location.search (and hash).</item>
 /// <item><c>--self-test [--frames 120]</c>: hidden; fails on a load error, an uncaught exception, console.error or no draw.</item>
+/// <item><c>--storage folder</c>: where the page's localStorage is saved. Without it, play and --dev use the game's own
+/// folder (<see cref="JsGameOptions.StorageId"/>); --capture, --self-test and --stats start empty and save nothing.</item>
 /// <item><c>--stats out.json [--seconds 10]</c>: shown, real time; frame intervals, the page's frame time, the time in
 /// BeforeFrame and in the present call, and with a <see cref="JsGameOptions.Tick"/> or <see cref="JsGameOptions.Step"/> the
 /// tick time, ticks per second and the managed bytes allocated while ticking (with Step: the wait for it, and the bytes of
@@ -160,6 +165,8 @@ internal sealed class JsGameArgs
     /// --compute-tools &lt;dir&gt; is the SDK's converter (with it or with --dev).</summary>
     public string ComputeConvert, ComputeTools;
     public string ShaderPackage, ShaderPackageOut;
+    /// <summary>J28: --storage folder for localStorage, in every mode.</summary>
+    public string Storage;
     public bool SelfTest, Hidden;
     public int Frames = -1, Width, Height;
     public double Seconds = 10;
@@ -189,6 +196,7 @@ internal sealed class JsGameArgs
                 case "--compute-convert": a.ComputeConvert = Path.GetFullPath(Next(ref i, "--compute-convert")); break;
                 case "--compute-tools": a.ComputeTools = Path.GetFullPath(Next(ref i, "--compute-tools")); break;
                 case "--input-replay": a.InputReplay = Path.GetFullPath(Next(ref i, "--input-replay")); break;
+                case "--storage": a.Storage = Path.GetFullPath(Next(ref i, "--storage")); break;
                 case "--hidden": a.Hidden = true; break;
                 // macOS: the page on JavaScriptCore from a bundle.mjs file, as on iPhone (JsWebGl2Host.Bundle).
                 case "--js-bundle": JsWebGl2Host.Bundle = Path.GetFullPath(Next(ref i, "--js-bundle")); break;
@@ -222,7 +230,7 @@ internal sealed class JsGameArgs
                 case var x when (x.StartsWith("--offload-", StringComparison.Ordinal) && x.Length > "--offload-".Length)
                     || (x.StartsWith("--physics-", StringComparison.Ordinal) && x.Length > "--physics-".Length):   // J24: Engine.Js.Physics
                     a.Extension[x[2..]] = Next(ref i, x); break;
-                default: throw new ArgumentException("JS_GAME_ARGUMENT: unknown " + args[i] + " (--capture, --self-test, --stats, --frames, --seconds, --size, --dev, --hidden, --present-path, --present-overlap, --allow-power-throttling, --query, --offload-*, --physics-*)");
+                default: throw new ArgumentException("JS_GAME_ARGUMENT: unknown " + args[i] + " (--capture, --self-test, --stats, --frames, --seconds, --size, --dev, --hidden, --present-path, --present-overlap, --allow-power-throttling, --query, --storage, --offload-*, --physics-*)");
             }
         if ((a.Capture != null ? 1 : 0) + (a.SelfTest ? 1 : 0) + (a.Stats != null ? 1 : 0) + (a.Dev != null ? 1 : 0) > 1)
             throw new ArgumentException("JS_GAME_ARGUMENT: choose one of --capture, --self-test, --stats, --dev");
@@ -263,6 +271,9 @@ internal sealed class JsGameHost : IDisposable
     private Audio.WebAudioHost audio, loadedAudio;
     private int generation;
     private readonly JsInputReplay replay;
+    // J28: the page's saved values (localStorage), those of this run (sessionStorage), and its gamepads.
+    private readonly JsStorage storage, sessionStorage;
+    private readonly JsGamepads gamepads;
     // What the page extensions said while the page loaded (dev status shows them).
     private readonly List<string> loadNotices = [];
     private long sizeRevision;
@@ -279,6 +290,9 @@ internal sealed class JsGameHost : IDisposable
     {
         this.options = options; this.args = args;
         if (options.Step != null) tickThread = new JsTickThread(options.Step, context);
+        string storageId = JsStorage.CheckId(options.StorageId ?? System.Reflection.Assembly.GetEntryAssembly()?.GetName().Name ?? Path.GetFileNameWithoutExtension(Environment.ProcessPath ?? "game"));
+        storage = new JsStorage(args.Storage ?? (args.Deterministic || args.Stats != null ? null : JsStorage.DefaultFolder(storageId, args.Dev != null)));
+        sessionStorage = new JsStorage(null);
         root = AppContext.BaseDirectory;
         html = Path.GetFullPath(Path.Combine(root, options.Html));
         if (!File.Exists(html)) throw new JsGameException("JS_GAME_HTML_MISSING: " + html);
@@ -304,9 +318,11 @@ internal sealed class JsGameHost : IDisposable
             replay = JsInputReplay.Load(args.InputReplay);
             OnWindowThread(window.BeginInputReplay);
         }
+        gamepads = new JsGamepads(window, replay, real: !args.Deterministic);
         if (dev?.SourceError is { } bad) throw new JsGameException(bad);
         js = Load(1, out string failure);
         if (js == null) throw new JsGameException(failure);
+        gamepads.Loaded();
         audio = loadedAudio;
         dev?.Loaded(loadNotices);
     }
@@ -449,6 +465,8 @@ internal sealed class JsGameHost : IDisposable
             {
                 g["__gameConfig"] = config;
                 g["__audio"] = pageAudio.Bind();
+                g["__storage"] = storage.Bind(); g["__sessionStorage"] = sessionStorage.Bind();
+                g["__gamepads"] = gamepads.Bind();
                 // J23: the page's requestPointerLock / exitPointerLock (page.js); the answer comes as window.PointerLockChanged.
                 g["__pointerLockHost"] = JSValue.CreateFunction("pointerLock", a =>
                 {
@@ -588,6 +606,7 @@ internal sealed class JsGameHost : IDisposable
             before(context, alpha);
             lastBeforeFrameMs = Stopwatch.GetElapsedTime(b0).TotalMilliseconds;
         }
+        gamepads.Update();
         long script = Stopwatch.GetTimestamp();
         var f = js.CallFrame("frame", timeMs, frame);
         lastScriptMs = Stopwatch.GetElapsedTime(script).TotalMilliseconds;
@@ -840,6 +859,7 @@ internal sealed class JsGameHost : IDisposable
         }
         var old = js; js = next;
         old.Dispose();
+        gamepads.Loaded(); storage.Flush();
         window.RequestPointerLock(false); // J23: a new page starts unlocked, as after a navigation
         audio?.Dispose(); audio = loadedAudio;
         uiForce = true; current = placeholder; uiLayer = null;
@@ -899,10 +919,12 @@ internal sealed class JsGameHost : IDisposable
 
     public void Dispose()
     {
+        gamepads?.StopVibration();
         tickThread?.Dispose();
         try { present.Invoke(() => { if (window.IsOpen) presenter.EndPresent(); }); } catch { }
         present.Invoke(() => { window.BeforeClose = null; presenter?.Dispose(); renderer?.Dispose(); });
         js?.Dispose();
+        storage.Dispose(); sessionStorage.Dispose();
         audio?.Dispose(); loadedAudio?.Dispose();
         backend?.DisposeCompiler();
         dev?.Dispose();

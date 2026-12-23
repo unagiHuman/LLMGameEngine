@@ -11,13 +11,20 @@ namespace Engine.Js.Game;
 /// <code>{"version":1,"events":[{"frame":0,"type":"pointerDown","button":"left","x":320,"y":180}, ...]}</code>
 /// Types: keyDown / keyUp (code, optional key and repeat), pointerDown / pointerUp (button left|right|middle, x, y: client
 /// pixels), pointerMove (x, y), movement (dx, dy: relative, as the mouse moves while the pointer is locked), focus
-/// (focused: true|false; the window starts focused). With <c>"finger"</c> 0 to 9, pointerDown, pointerMove, pointerUp and
+/// (focused: true|false; the window starts focused), gamepadConnect / gamepadDisconnect (index 0 to 3) and gamepad (index,
+/// axes: up to 4 numbers -1 to 1 with down positive, buttons: {"0": 1, "7": 0.5} by the standard mapping's number; connects it; what an
+/// event leaves out stays; J28). With <c>"finger"</c> 0 to 9, pointerDown, pointerMove, pointerUp and
 /// pointerCancel are that finger instead of the mouse. Events of a frame run in file order. Limits: 1 MiB, 4096 events.</summary>
 internal sealed class JsInputReplay
 {
-    private readonly record struct Event(int Frame, string Type, string Code, string Key, bool Repeat, uint Message, int X, int Y, bool Focused, int Finger = -1);
+    private readonly record struct Event(int Frame, string Type, string Code, string Key, bool Repeat, uint Message, int X, int Y, bool Focused, int Finger = -1, double[] Pad = null);
     private readonly List<Event> events = [];
     private int next;
+    private readonly bool[] connected = new bool[GameWindow.GamepadCount];
+    private readonly double[][] pads = [.. Enumerable.Range(0, GameWindow.GamepadCount).Select(_ => new double[JsGamepads.Values])];
+    /// <summary>J28: the replayed gamepads, as the page sees them (4 axes, 17 buttons).</summary>
+    public bool Connected(int index) => connected[index];
+    public ReadOnlySpan<double> Gamepad(int index) => pads[index];
     public int Count => events.Count;
     public int Applied { get; private set; }
 
@@ -51,8 +58,10 @@ internal sealed class JsInputReplay
                 "pointerDown" or "pointerUp" => new(frame, type, null, null, false, Button(Str("button") ?? "left", type == "pointerDown"), Int("x"), Int("y"), false),
                 "pointerMove" => new(frame, type, null, null, false, 0x200, Int("x"), Int("y"), false),
                 "movement" => new(frame, type, null, null, false, 0, Int("dx"), Int("dy"), false),
+                "gamepadConnect" or "gamepadDisconnect" => new(frame, type, null, null, false, 0, PadIndex(Int("index"), frame), 0, false),
+                "gamepad" => new(frame, type, null, null, false, 0, PadIndex(Int("index"), frame), 0, false, -1, PadValues(e, frame)),
                 "focus" => new(frame, type, null, null, false, 0, 0, 0, e.GetProperty("focused").GetBoolean()),
-                _ => throw new JsGameException("JS_GAME_INPUT_REPLAY_TYPE: " + type + " (keyDown, keyUp, pointerDown, pointerUp, pointerMove, pointerCancel with a finger, movement, focus)"),
+                _ => throw new JsGameException("JS_GAME_INPUT_REPLAY_TYPE: " + type + " (keyDown, keyUp, pointerDown, pointerUp, pointerMove, pointerCancel with a finger, movement, focus, gamepadConnect, gamepadDisconnect, gamepad)"),
             };
             replay.events.Add(item);
         }
@@ -64,6 +73,29 @@ internal sealed class JsInputReplay
         "left" => down ? 0x201u : 0x202u, "right" => down ? 0x204u : 0x205u, "middle" => down ? 0x207u : 0x208u,
         _ => throw new JsGameException("JS_GAME_INPUT_REPLAY_FIELD: button left, right or middle"),
     };
+
+    private static int PadIndex(int index, int frame) => index is >= 0 and < GameWindow.GamepadCount ? index
+        : throw new JsGameException($"JS_GAME_INPUT_REPLAY_FIELD: gamepad index 0 to 3 (got {index} at frame {frame})");
+    // The values an event gives; NaN: not given.
+    private static double[] PadValues(JsonElement e, int frame)
+    {
+        var v = new double[JsGamepads.Values]; Array.Fill(v, double.NaN);
+        double In(JsonElement p, double least, string what) => p.ValueKind == JsonValueKind.Number && p.GetDouble() is var d && d >= least && d <= 1 ? d
+            : throw new JsGameException($"JS_GAME_INPUT_REPLAY_FIELD: gamepad {what} is a number from {least} to 1 (frame {frame})");
+        if (e.TryGetProperty("axes", out var axes))
+        {
+            if (axes.ValueKind != JsonValueKind.Array || axes.GetArrayLength() > JsGamepads.Axes) throw new JsGameException($"JS_GAME_INPUT_REPLAY_FIELD: gamepad axes is an array of up to 4 numbers (frame {frame})");
+            int i = 0; foreach (var a in axes.EnumerateArray()) v[i++] = In(a, -1, "axes");
+        }
+        if (e.TryGetProperty("buttons", out var buttons))
+        {
+            if (buttons.ValueKind != JsonValueKind.Object) throw new JsGameException($"JS_GAME_INPUT_REPLAY_FIELD: gamepad buttons is an object of number: value (frame {frame})");
+            foreach (var b in buttons.EnumerateObject())
+                v[JsGamepads.Axes + (int.TryParse(b.Name, NumberStyles.None, CultureInfo.InvariantCulture, out int n) && n < JsGamepads.Buttons ? n
+                    : throw new JsGameException($"JS_GAME_INPUT_REPLAY_FIELD: gamepad button 0 to 16 (got {b.Name} at frame {frame})"))] = In(b.Value, 0, "buttons");
+        }
+        return v;
+    }
 
     // The key value of a code on a US layout (letters lower case).
     private static string KeyOf(string code) => code switch
@@ -84,7 +116,11 @@ internal sealed class JsInputReplay
             {
                 case "keyDown": case "keyUp": window.ReplayKey(e.Type == "keyDown", e.Code, e.Key, e.Repeat); break;
                 case "movement": window.ReplayMovement(e.X, e.Y); break;
-                case "focus": window.ReplayFocus(e.Focused); break;
+                // The values are let go with the focus, and come back only with the next event.
+                case "focus": window.ReplayFocus(e.Focused); if (!e.Focused) foreach (var p in pads) Array.Clear(p); break;
+                case "gamepadConnect": connected[e.X] = true; break;
+                case "gamepadDisconnect": connected[e.X] = false; Array.Clear(pads[e.X]); break;
+                case "gamepad": connected[e.X] = true; if (window.Focused) for (int i = 0; i < e.Pad.Length; i++) if (!double.IsNaN(e.Pad[i])) pads[e.X][i] = e.Pad[i]; break;
                 case var type when e.Finger >= 0:
                     window.ReplayTouch(type switch { "pointerDown" => PointerEventKind.Down, "pointerUp" => PointerEventKind.Up, "pointerMove" => PointerEventKind.Move, _ => PointerEventKind.Cancel }, e.Finger, e.X, e.Y); break;
                 default: window.ReplayMouse(e.Message, e.X, e.Y); break;

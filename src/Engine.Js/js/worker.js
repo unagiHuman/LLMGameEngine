@@ -99,7 +99,8 @@ g.fetch = async (input, init) => {
 };
 void nodeFetch;
 // Buffer stays: Node's own fetch / Response use it.
-for (const k of ['process', 'require', 'module', 'exports', '__filename', '__dirname', 'global']) { try { delete g[k]; } catch { } }
+// localStorage: a browser's workers have none either (J28).
+for (const k of ['localStorage', 'sessionStorage', 'Storage', 'process', 'require', 'module', 'exports', '__filename', '__dirname', 'global']) { try { delete g[k]; } catch { } }
 function listen() { port.on('message', data => { if (!closing) target.dispatchEvent(new MessageEvent('message', {data})); }); port.on('messageerror', data => { if (!closing) target.dispatchEvent(new MessageEvent('messageerror', {data})); }); }
 if (d.type === 'module') {
   const src = u.protocol === 'file:' ? u.href : 'data:text/javascript;base64,' + Buf.from(d.source).toString('base64');
