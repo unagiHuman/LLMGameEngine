@@ -163,12 +163,16 @@ unsafe sealed class Gpu {
         if (!blocks.Release(b.Handle)) Renderer.FreeRecorderMemory(m);
     }
     public void FreeMemory(DeviceMemory m) => Renderer.FreeRecorderMemory(m);
-    public (Image, DeviceMemory) CreateImage(ImageType type, Format f, uint w, uint h, uint d, uint layers, uint levels, ImageUsageFlags usage, ImageCreateFlags flags, SampleCountFlags samples = SampleCountFlags.Count1Bit) {
+    Image CreateUnboundImage(ImageType type, Format f, uint w, uint h, uint d, uint layers, uint levels, ImageUsageFlags usage, ImageCreateFlags flags, SampleCountFlags samples) {
         var ici = new ImageCreateInfo {
             SType = StructureType.ImageCreateInfo, ImageType = type, Format = f, Extent = new Extent3D(w, h, d), MipLevels = levels, ArrayLayers = layers,
             Samples = samples, Tiling = ImageTiling.Optimal, Usage = usage, SharingMode = SharingMode.Exclusive, InitialLayout = ImageLayout.Undefined, Flags = flags
         };
-        Image img; Check(vk.CreateImage(Device, &ici, null, &img));
+        Image img; Check(vk.CreateImage(Device, &ici, null, &img)); return img;
+    }
+    public Image CreateUnboundImage(Format f, uint w, uint h, ImageUsageFlags usage, SampleCountFlags samples) => CreateUnboundImage(ImageType.Type2D, f, w, h, 1, 1, 1, usage, 0, samples);
+    public (Image, DeviceMemory) CreateImage(ImageType type, Format f, uint w, uint h, uint d, uint layers, uint levels, ImageUsageFlags usage, ImageCreateFlags flags, SampleCountFlags samples = SampleCountFlags.Count1Bit) {
+        var img = CreateUnboundImage(type, f, w, h, d, layers, levels, usage, flags, samples);
         MemoryRequirements req; vk.GetImageMemoryRequirements(Device, img, &req);
         var m = Allocate(req, MemoryPropertyFlags.DeviceLocalBit);
         Check(vk.BindImageMemory(Device, img, m, 0));

@@ -40,7 +40,8 @@ game thread; its WebGL2 calls run on the engine's Vulkan device and draw the win
   upload rings) at the end of the run. Small buffers share 8 MiB blocks, an upload ring that a load made large shrinks again
   after 120 quiet frames, and an `<img>` of 256 KiB or more of pixels goes back to its encoded bytes after its texture upload
   (used again, it is decoded once more and then kept). To use less: compressed textures (KTX2; BC7 on Windows is a quarter
-  of RGBA8), smaller render targets, and no second copy of a geometry's arrays.
+  of RGBA8), smaller render targets, targets that share memory (`discardTarget`, below), and no second copy of a geometry's
+  arrays.
 - `--stats` also writes `presentation` (the window's monitor and refresh rate, the share of measured frames the window
   was in front and who was in front otherwise, DWM's composition rate, and on `DxgiFlip` how many presents were composed,
   shown through an overlay or by independent flip) and `presenter` (present mode, present fence, queue depth). Compare
@@ -122,6 +123,31 @@ trees.update(camera, renderer);   // each frame, after the camera moved, before 
 
 `pixels` is the radius on the screen in CSS pixels from which a level is used. Not for transparent things (drawn near to far) nor
 for copies that all move every frame (use the ECS bridge). Wrong arguments stop with `JS_INSTANCED_LOD_*`.
+
+### Render targets that share memory: `discardTarget`
+
+Every render target keeps its memory for good, also while nothing needs what is in it: the multisampled buffers after three.js
+resolved them, a blur's half-size image after the next pass read it. `import {discardTarget} from '../js/engine/targets.js'`
+says that a target's contents are no longer needed; until it is drawn into again, other targets use its memory.
+
+```js
+renderer.setRenderTarget(sceneRT); renderer.render(scene, camera);     // sceneRT: samples 4, depthTexture
+discardTarget(renderer, sceneRT, {keepTextures: true});               // the samples (the largest part) go, the textures stay
+blur.render(renderer, half);  bloom.render(renderer, small);
+discardTarget(renderer, half);                                        // after the last pass that reads half.texture
+composite.render(renderer, null);
+for (const t of [sceneRT, small, null]) discardTarget(renderer, t);   // null: the canvas's depth, after its last draw
+```
+
+- Call it only for a target that is cleared or drawn over whole before it is read again. Keep the previous frame of an effect
+  (ping-pong), a shadow map or mirror that is not drawn every frame, and a target that several `render()` calls still add to.
+- It is `gl.invalidateFramebuffer`, which raw WebGL2 code may call itself; browsers accept it too. three.js calls it for the
+  samples on its own only on Quest. Cube, array, 3D and mipmapped targets keep their memory.
+- A draw, `readPixels` or `blitFramebuffer` that uses a target between the call and the next drawing gets zeros, and the
+  `unsupported` list and stderr name it (`WEBGL2_DISCARDED_TARGET_READ`, with its size and format).
+- The engine finds places as the targets come; when a frame's order has been the same for 30 frames it computes the smallest
+  arrangement and moves to it, so memory is briefly higher then. What nothing used for 120 frames is freed.
+- `discardedTargets` in `--stats`: how many targets share, `ownBytes` they would take each on its own, `bytes` they take.
 
 ## libnode
 

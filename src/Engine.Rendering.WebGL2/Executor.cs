@@ -33,6 +33,11 @@ sealed class GlTexture {
     public bool External;
     public int MinF = 0x2702, MagF = 0x2601, WrapS = 0x2901, WrapT = 0x2901, WrapR = 0x2901, CompareMode, CompareFunc = 0x203, Aniso = 1;
     public Dictionary<long, ImageView> AttViews = new();
+    /// <summary>The page gave its contents up (invalidateFramebuffer): it has no image until it is drawn into again (Revive).</summary>
+    public bool Discarded;
+    /// <summary>Its image lies in memory shared with other discarded targets; null when it has memory of its own.</summary>
+    public SharedTargets.Place Place;
+    static long serials; public readonly long Serial = ++serials;
 }
 sealed class Attachment { public bool Rb; public int Id, Level, Layer; }
 sealed class Fbo {
@@ -280,6 +285,7 @@ unsafe sealed partial class Executor : IDisposable {
                     if (fb.DrawMask != mask) { if (inRendering && renderFb == drawFb) EndRendering(); fb.DrawMask = mask; }
                     break;
                 }
+                case Op.INVALIDATE_FRAMEBUFFER: { int t = w[i++], colors = w[i++], rest = w[i++]; Invalidate(fbos[t == 0x8CA8 ? readFb : drawFb], colors, rest); break; }
                 case Op.READ_BUFFER: fbos[readFb].ReadIndex = w[i++]; break;
                 case Op.FB_TEXTURE: {
                     int t = w[i++], att = w[i++], tt = w[i++], tex = w[i++], level = w[i++], layer = w[i++];
@@ -295,7 +301,7 @@ unsafe sealed partial class Executor : IDisposable {
                     int samples = w[i++], ifmt = w[i++], rw = w[i++], rh = w[i++];
                     var rb = rbs[boundRb];
                     EndRendering();
-                    if (rb.Img.Handle != 0) Destroy(rb);
+                    Destroy(rb);
                     var (vf, _, _, _) = MapFormat(ifmt, 0, 0);
                     var nr = NewImage(ifmt, vf, 0x0DE1, (uint)rw, (uint)rh, 1, 1, samples: SampleCount(vf, samples));
                     nr.Id = rb.Id; rbs[boundRb] = nr;
@@ -651,7 +657,7 @@ unsafe sealed partial class Executor : IDisposable {
     void Define(GlTexture t, int target, int ifmt, int fmt, int type, uint w, uint h, uint d, uint levels) {
         var (vf, _, _, _) = MapFormat(ifmt, fmt, type);
         var n = NewImage(ifmt, vf, target, w, h, d, levels);
-        if (t.Img.Handle != 0) Destroy(t);
+        Destroy(t);
         t.Img = n.Img; t.Mem = n.Mem; t.View = n.View; t.Fmt = n.Fmt; t.W = n.W; t.H = n.H; t.D = n.D; t.Layers = n.Layers; t.Levels = n.Levels;
         t.Immutable = false; t.DrawnPass = -1; t.Written = n.Written; t.ViewType = n.ViewType; t.Depth = n.Depth; t.Stencil = n.Stencil; t.Target = target; t.AttViews = new();
     }
@@ -664,15 +670,18 @@ unsafe sealed partial class Executor : IDisposable {
     }
     // A new image starts like WebGL's: colour 0, depth 1.0 (the default clearDepth), stencil 0. Chrome clears a new depth renderbuffer
     // or depth texture that way before its first use; three.js PMREMGenerator.fromScene draws into a depth buffer it never clears (J17a).
+    ImageUsageFlags UsageOf(Format vf, int samples, bool is3d) {
+        var usage = ImageUsageFlags.SampledBit | ImageUsageFlags.TransferDstBit | ImageUsageFlags.TransferSrcBit;
+        if (samples > 1) usage = ImageUsageFlags.TransferDstBit; // multisampled renderbuffer: drawn and resolved only
+        if (IsDepth(vf)) usage |= ImageUsageFlags.DepthStencilAttachmentBit;
+        else if ((Features(vf) & FormatFeatureFlags.ColorAttachmentBit) != 0 && !is3d) usage |= ImageUsageFlags.ColorAttachmentBit;
+        return usage;
+    }
     GlTexture NewImage(int ifmt, Format vf, int target, uint w, uint h, uint d, uint levels, float clearDepthTo = 1, int samples = 1, float clearAlphaTo = 0) {
         long written = -1; var cmd = BeforeWrite(-1, ref written, "create image");
         vf = DeviceDepthFormat(vf);
         bool depth = IsDepth(vf), cube = target == 0x8513, is3d = target == 0x806F, arr = target == 0x8C1A;
-        var feats = Features(vf);
-        var usage = ImageUsageFlags.SampledBit | ImageUsageFlags.TransferDstBit | ImageUsageFlags.TransferSrcBit;
-        if (samples > 1) usage = ImageUsageFlags.TransferDstBit; // multisampled renderbuffer: drawn and resolved only
-        if (depth) usage |= ImageUsageFlags.DepthStencilAttachmentBit;
-        else if ((feats & FormatFeatureFlags.ColorAttachmentBit) != 0 && !is3d) usage |= ImageUsageFlags.ColorAttachmentBit;
+        var usage = UsageOf(vf, samples, is3d);
         uint layers = cube ? 6 : arr ? d : 1;
         var (img, mem) = g.CreateImage(is3d ? ImageType.Type3D : ImageType.Type2D, vf, w, h, is3d ? d : 1, layers, levels, usage, cube ? ImageCreateFlags.CreateCubeCompatibleBit : 0, (SampleCountFlags)samples);
         var aspect = depth ? ImageAspectFlags.DepthBit : ImageAspectFlags.ColorBit;
@@ -691,7 +700,12 @@ unsafe sealed partial class Executor : IDisposable {
         return new GlTexture { Written = written, Img = img, Mem = mem, View = view, Fmt = vf, W = w, H = h, D = is3d ? d : 1, Layers = layers, Levels = levels, ViewType = vt, Depth = depth, Stencil = HasStencil(vf), Target = target, Samples = samples };
     }
     void Destroy(GlTexture t) {
+        t.Discarded = false;
         if (t.Img.Handle == 0) return;
+        if (t.Place != null) {
+            if (inRendering) EndRendering(); // the open pass may use it, and the next owner of the memory may be written before that pass
+            shared.Return(t.Place); t.Place = null; t.Img = default; return;
+        }
         if (t.External) {
             var (v, av) = (t.View, t.AttViews.Values.ToArray());
             g.Later(() => { foreach (var a in av) vk.DestroyImageView(g.Device, a, null); vk.DestroyImageView(g.Device, v, null); });
@@ -704,6 +718,7 @@ unsafe sealed partial class Executor : IDisposable {
     static ushort Half(float v) => BitConverter.HalfToUInt16Bits((Half)v);
     void Upload(GlTexture t, int level, int x, int y, int layer, int w, int h, int d, int fmt, int type, ReadOnlySpan<byte> data) {
         if (data.Length == 0 || w == 0 || h == 0) return;
+        Revive(t, true);
         if (t.Img.Handle == 0) throw new Exception("upload to undefined texture");
         var (_, srcBpp, dstBpp, kind) = MapFormat(FormatOfTexture(t, fmt, type), fmt, type);
         if (kind == 5) { Unsupported.Add("depth texture upload"); return; }
@@ -766,6 +781,7 @@ unsafe sealed partial class Executor : IDisposable {
     };
     // A texture defined without pixels has one level (most render targets never use another): give it the whole chain, level 0 kept.
     void AllLevels(GlTexture t) {
+        Revive(t, true);
         uint levels = (uint)(BitOperations_Log2((int)Math.Max(t.W, t.H)) + 1);
         if (t.Img.Handle == 0 || t.External || t.Immutable || t.Levels != 1 || levels == 1 || t.ViewType is not (ImageViewType.Type2D or ImageViewType.TypeCube) || t.Samples > 1) return;
         EndRendering();
@@ -839,5 +855,6 @@ unsafe sealed partial class Executor : IDisposable {
         foreach (var t in dummies) if (t != null) Destroy(t);
         foreach (var b in buffers.Values) if (b.Buf.Handle != 0) g.DestroyBuffer(b.Buf, b.Mem);
         if (readback.Handle != 0) g.DestroyBuffer(readback, readbackMem);
+        shared?.Dispose();
     }
 }

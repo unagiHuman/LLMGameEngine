@@ -308,6 +308,7 @@ internal sealed class ThreeJsSession : IDisposable
             o["spirvCache"] = Backend.SpirvCacheSummary(); o["driverPipelineCache"] = Options.PipelineCacheDirectory; o["backendUsesDriverPipelineCache"] = Backend.UsesDriverPipelineCache;
             o["pipelines"] = Backend.PipelinesCreated; o["pipelineCreateMs"] = Backend.PipelineCreateMilliseconds;
             o["canvasResizes"] = Backend.CanvasResizes; o["multisampleResolves"] = Backend.MultisampleResolves; o["flippedPipelines"] = Backend.FlippedPipelines; o["ledgerBytes"] = Backend.LedgerBytes;
+            if (Backend.SharedTargetMemory is { Targets: > 0 } st) o["discardedTargets"] = new Dictionary<string, object> { ["targets"] = st.Targets, ["ownBytes"] = st.OwnBytes, ["bytes"] = st.Bytes };
             o["copiedBytes"] = Js.CopiedBytes; o["unsupported"] = Backend.Unsupported(); o["linkNotes"] = Backend.LinkNotes.Order().ToArray();
             o["js"] = JsonDocument.Parse(Js.Call("finish")).RootElement;
         }

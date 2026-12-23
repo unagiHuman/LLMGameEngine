@@ -248,6 +248,9 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
     /// <summary>Native bytes currently recorded under <see cref="Owner"/> in the engine device ledger.</summary>
     public long LedgerBytes => deviceKey is null ? 0 : ForwardRenderer.RecorderLedgerBytes(deviceKey, Owner);
 
+    /// <summary>The render targets that share memory because the page gives their contents up (gl.invalidateFramebuffer).</summary>
+    public SharedTargetMemory SharedTargetMemory => executor?.SharedTargetMemory ?? default;
+
     internal override unsafe void Record(ForwardRenderer renderer, in ForwardRecorderFrame frame)
     {
         long start = Stopwatch.GetTimestamp();
@@ -270,6 +273,7 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
             work.ReadbackPointer = executor.ReadbackPtr; work.ReadbackBytes = executor.ReadbackBytes;
         }
         if (wholeFrame) executor.EndOutput(); else executor.CopyCanvasTo(frame.Output, frame.Width, frame.Height);
+        executor.EndFrame(partOfFrame: work is null or { ReadbackBytes: > 0 });
         gpu.EndSlot();
         slotFrames[slot] = work;
         if (work != null) work.RecordEndTicks = Stopwatch.GetTimestamp();

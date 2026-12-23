@@ -888,6 +888,7 @@ internal sealed class JsGameHost : IDisposable
             ["page"] = JsonDocument.Parse(js.Call("finish")).RootElement,
         };
         if (audio?.Stats() is { } a) o["audio"] = a;
+        if (backend.SharedTargetMemory is { Targets: > 0 } st) o["discardedTargets"] = new Dictionary<string, object> { ["targets"] = st.Targets, ["ownBytes"] = st.OwnBytes, ["bytes"] = st.Bytes };
         // J23: the page's Workers, when it started any.
         if (js.WorkerStats() is { } ws && JsonDocument.Parse(ws).RootElement is var w && w.GetProperty("started").GetInt32() > 0) o["workers"] = w;
         foreach (var (k, v) in extra) o[k] = v;

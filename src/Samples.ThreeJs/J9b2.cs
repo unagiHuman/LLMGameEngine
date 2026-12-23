@@ -82,6 +82,8 @@ internal static class J9b2
             r["pageNotes"] = fin.GetProperty("pageNotes");
             r["unknownGl"] = fin.GetProperty("unknown");
             r["title"] = fin.GetProperty("title");
+            if (s.Backend.Unsupported() is { Length: > 0 } notes) r["glNotes"] = notes;
+            if (s.Backend.SharedTargetMemory is { Targets: > 0 } st) r["discardedTargets"] = new Dictionary<string, object> { ["targets"] = st.Targets, ["ownBytes"] = st.OwnBytes, ["bytes"] = st.Bytes };
         }
         catch (Exception e)
         {
