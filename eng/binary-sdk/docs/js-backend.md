@@ -188,10 +188,10 @@ for (const t of [sceneRT, small, null]) discardTarget(renderer, t);   // null: t
   `unsupported` list and stderr name it (`WEBGL2_DISCARDED_TARGET_READ`, with its size and format).
 - The engine finds places as the targets come; when a frame's order has been the same for 30 frames it computes the smallest
   arrangement and moves to it, so memory is briefly higher then. What nothing used for 120 frames is freed.
-- On a Mac, a depth or multisampled target that a pass starts cleared and that is given up right after the pass takes no memory
+- On a Mac and an iPhone, a depth or multisampled target that a pass starts cleared and that is given up right after the pass takes no memory
   at all. Give up the canvas (`null`) first, right after its last draw: giving up another target first ends the canvas's pass,
   and its depth then needs memory. `Engine.WebGL2.TransientTargets` (`true` or `false`, set in the project file like
-  `Engine.WebGL2.WholePasses`) chooses for one game; it is off on iOS, where it has not been measured.
+  `Engine.WebGL2.WholePasses`) chooses for one game.
 - `discardedTargets` in `--stats`: how many targets share, `ownBytes` they would take each on its own, `bytes` they take;
   `transient`: how many images have no memory.
 

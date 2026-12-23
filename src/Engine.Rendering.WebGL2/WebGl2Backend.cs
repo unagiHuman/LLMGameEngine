@@ -84,8 +84,8 @@ public sealed record WebGl2BackendOptions
     public bool? WholePasses { get; init; }
     /// <summary>With <see cref="WholePasses"/>: whether a depth or multisampled target that is cleared at the start of a pass and
     /// given up right after it (<c>gl.invalidateFramebuffer</c>) has an image without memory. The picture is the same. Null (the
-    /// default) follows the game's runtime option <c>Engine.WebGL2.TransientTargets</c> when it is set, else: on macOS only (not
-    /// measured on iOS, where a pass with very many vertices could run out of tile memory).</summary>
+    /// default) follows the game's runtime option <c>Engine.WebGL2.TransientTargets</c> when it is set, else: on Metal
+    /// (macOS, iOS) only.</summary>
     public bool? TransientTargets { get; init; }
     /// <summary>Further Vulkan device extensions to require (enabled with the backend's own features; none by default).</summary>
     public IReadOnlyList<string> AdditionalDeviceExtensions { get; init; }
@@ -161,7 +161,7 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
         breakdown = options.RecordBreakdown;
         timing = options.PassTimestamps; drawTiming = options.PassTimestamps && options.DrawTimestamps;
         wholePasses = options.WholePasses ?? (AppContext.TryGetSwitch("Engine.WebGL2.WholePasses", out bool whole) ? whole : AppleHost.IsCurrent);
-        transientTargets = options.TransientTargets ?? (AppContext.TryGetSwitch("Engine.WebGL2.TransientTargets", out bool without) ? without : OperatingSystem.IsMacOS());
+        transientTargets = options.TransientTargets ?? (AppContext.TryGetSwitch("Engine.WebGL2.TransientTargets", out bool without) ? without : AppleHost.IsCurrent);
         initialWidth = options.CanvasWidth; initialHeight = options.CanvasHeight; glslDirectory = options.GlslDirectory; wholeFrame = options.DrawsWholeFrame;
         UnfusedArithmetic = options.UnfusedArithmetic
             ?? (AppContext.TryGetSwitch("Engine.WebGL2.AllowContraction", out bool fused) ? !fused : !AppleHost.IsCurrent);

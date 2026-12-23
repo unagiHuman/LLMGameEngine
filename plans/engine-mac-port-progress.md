@@ -94,7 +94,7 @@
 
 ## 2026-12-23：three.js のゲームの GPU メモリを減らす
 
-- **実体のない描画先**：1 回の描画の始めに消し、終わってすぐ `gl.invalidateFramebuffer` で捨てる奥行きと複数サンプルの画像に、メモリを付けない（Metal の memoryless、Vulkan の `TRANSIENT_ATTACHMENT` と `LAZILY_ALLOCATED`）。描画を後から記録する `WholePasses` の時だけ働く。捨てずに使う時は、記録する時に今までの置き場を取る。既定は macOS だけ入。`Engine.WebGL2.TransientTargets` か `WebGl2BackendOptions.TransientTargets` で選ぶ。`--stats` の `discardedTargets.transient` に枚数を出す。
+- **実体のない描画先**：1 回の描画の始めに消し、終わってすぐ `gl.invalidateFramebuffer` で捨てる奥行きと複数サンプルの画像に、メモリを付けない（Metal の memoryless、Vulkan の `TRANSIENT_ATTACHMENT` と `LAZILY_ALLOCATED`）。描画を後から記録する `WholePasses` の時だけ働く。捨てずに使う時は、記録する時に今までの置き場を取る。既定は Mac と iPhone で入（iPhone は下の確認の後に追加）。`Engine.WebGL2.TransientTargets` か `WebGl2BackendOptions.TransientTargets` で選ぶ。`--stats` の `discardedTargets.transient` に枚数を出す。
 - **表示用の写し**：Mac と iPhone で、FIFO 固定の表示だけ 3 枚から 2 枚にした。Immediate と、表示方法を途中で替えられる窓は 3 枚のまま（2 枚にすると `GPU_SHARED_SLOTS_BUSY` で止まることを `pace --immediate` で確認）。
 - **ゲーム側の条件**：画面（`null`）を、最後に描いた直後に、ほかの描画先より先に捨てる。説明は [`js-backend.md`](../eng/binary-sdk/docs/js-backend.md)。
 
@@ -110,4 +110,18 @@
 - 見本ページ `discard`、`memory` は Chrome の行と一致、`passes` は合格し画像も前と一致。`WholePasses` と `TransientTargets` をそれぞれ `false` にしても合格し、画像は同じ設定の前の版と一致。`j9b-check`、`envlight-check` は合格。
 - 直前の版（`8e409205` に同じ変更）では、1 回の描画に 990 万三角形、窓の大きさを変え続ける 24 秒の試験でもエラーなし。
 
-未確認：iPhone の動作（表示用の写し 2 枚は iPhone でも有効。実体のない描画先は既定で切）、Windows のビルドと動作（どちらの変更も Mac と iPhone 以外では無効にする条件）、Vulkan の検証レイヤー、M3 以外の Mac。Windows の公開 SDK は作っていない。
+### iPhone での確認（2026-12-23、iPhone 16 Pro Max、魚群ゲームの写し、1912×880）
+
+同じアプリの中で切り替えて比べた。メモリは、C# の作業用の分（毎回 370〜500 MB の間で変わる）を引いた値。
+
+| 場面 | 実体のない描画先 切 | 入 |
+| --- | ---: | ---: |
+| 340 匹（各 2 回） | 548／534 MB | 469／477 MB |
+| 2 万匹（各 1 回） | 642 MB | 581 MB |
+
+- 静止画は、340 匹、2 万匹、2 万匹の場面を 1 回の描画で 6 回重ねた物の 3 つとも、入と切で完全に一致。エラーとメモリの警告は 0。頂点が多い時にタイルのメモリが足りなくなる失敗は、この範囲では起きなかった。
+- 340 匹の速さ：充電中に続けて測った回は、1 回目が 60.0 fps、後の 3 回は入と切のどちらも 52〜55 fps。充電せずに測り直した 6 回（全て入）は 59.2〜60.0 fps。
+- 表示用の写し：2 枚は 60.0／60.0／59.2 fps、3 枚は 60.0／60.0／59.7 fps。メモリは 2 枚が 504／490／487 MB、3 枚が 488／492／496 MB で、iPhone では差が見えない。
+- 各場面は 8〜12 秒。長い時間の動作と、ほかの iPhone は確かめていない。
+
+未確認：Windows のビルドと動作（どちらの変更も Mac と iPhone 以外では無効にする条件）、Vulkan の検証レイヤー、M3 以外の Mac。Windows の公開 SDK は作っていない。
