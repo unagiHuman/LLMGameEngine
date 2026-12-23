@@ -57,7 +57,8 @@ poses.update(dt);
 - Another model needs the names of its bones: `poses.add(model, {hips: 'mixamorigHips', chest: null, ...})` (`bones` in
   `pose.js`). Two legs of thigh, shin and foot; the thighs hang on the hips.
 - The ground is the level given to `Character`: with simple shapes instead of the drawn ones, the feet stand on the simple ones.
-- The foot stays where the clip puts it, in the plane: on stairs a heel can brush the edge of a step.
+- On stairs a foot goes up to 12 cm forward or back from where the clip puts it, to have its whole sole on one step (`shiftMost`; `toe`
+  and `heel` are the length of the sole from the ankle). On steps less deep than the sole it stays where the clip puts it.
 
 It is built as an ECS: `pose-systems.js` holds a row per person and per leg in typed arrays, and its systems (`reach`, `solve`) loop over
 the rows. They run as JavaScript everywhere, and that is fast enough: 1000 people take 0.6 ms a frame (Windows, 16 threads). The same

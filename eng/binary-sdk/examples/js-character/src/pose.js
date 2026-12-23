@@ -10,7 +10,8 @@ export const defaults = {
   settle: 0.045, bodySettle: 0.08,    // s: a foot (the body) has made two thirds of a step's height after this time
   stayLow: 0.5,                      // s: and comes up again this slowly, so that it does not bob on a slope
   maxDrop: 0.35,                     // m: the body goes down by no more than this for a low foot
-  toe: 0.16,                         // m, from the ankle: ground there counts too
+  toe: 0.16, heel: 0.06,             // m, from the ankle: the sole, which looks for a place on one step
+  shiftMost: 0.12, shiftTime: 0.04,  // m forward or back from where the clip puts the foot; s
   ahead: 0.04,                       // s: a foot in motion rises this long before it comes to a step
   leanMost: 0.16, leanGain: 0.25, leanTime: 0.15,          // radians; part of the lean that would balance; s
   lookSide: 1.2, lookUp: 0.6, lookBehind: 2, lookTime: 0.18,   // radians: as far as it turns; not at what is further round; s
@@ -68,7 +69,7 @@ export class Poses {
     this.rows[i] = this.rows[last]; this.rows.pop(); t.count = last;       // the last row fills the gap
     for (const column of Object.values(t)) if (ArrayBuffer.isView(column) && column !== t.owner) { const size = column.length / t.capacity; column.copyWithin(i * size, last * size, (last + 1) * size); }
   }
-  clear(i) { const {systems: t} = this; for (const c of [t.on, t.drop, t.need, t.high, t.climb, t.lagX, t.lagZ, t.lookYaw, t.lookPitch]) c[i] = 0; for (const c of [t.was, t.late, t.offset, t.tiltX, t.tiltZ]) c[2 * i] = c[2 * i + 1] = 0; }
+  clear(i) { const {systems: t} = this; for (const c of [t.on, t.drop, t.need, t.high, t.climb, t.lagX, t.lagZ, t.lookYaw, t.lookPitch]) c[i] = 0; for (const c of [t.was, t.late, t.offset, t.shift, t.want, t.tiltX, t.tiltZ]) c[2 * i] = c[2 * i + 1] = 0; }
 
   // The mixer writes a bone only when its clip's value changes: it must find what it wrote last, not what was made of it.
   restore({hips, own, place, turns}) { hips.position.copy(place); for (let k = 0; k < own.length; k++) own[k].quaternion.copy(turns[k]); }
@@ -109,34 +110,62 @@ export class Poses {
 
   // The ground for one foot: under its ankle, or a step that its toes are over, or soon will be. Each is a plane, taken at the ankle.
   ground(character, k) {
-    const {hit, foot} = this.systems, x = foot[k * 6], z = foot[k * 6 + 1], root = character.position.y, {stepHeight} = character.settings;
-    const top = root + stepHeight + 0.15, slope = character.walkable();
-    const none = root - stepHeight - 0.3;
-    let best = none, most = none;     // most: the highest ground met; a plane that falls away does not lift the foot over it
+    const {systems: {hit, foot, shift, want, ankle, bones}, settings: {toe, heel, shiftMost}} = this, f = k * 6, x = foot[f], z = foot[f + 1];
+    const {stepHeight} = character.settings, root = character.position.y, top = root + stepHeight + 0.15, none = root - stepHeight - 0.3;
+    let best = none, most = none;      // most: the highest ground met; a plane that falls away does not lift the foot over it
     hit[k * 5 + 4] = 0;
     for (let end = 0; end < 3; end++) {
-      const px = foot[k * 6 + end * 2], pz = foot[k * 6 + end * 2 + 1];
-      if (end === 2 && Math.hypot(px - foot[k * 6 + 2], pz - foot[k * 6 + 3]) < 0.02) break;
-      found.length = 0;
-      character.world.getRayTriangles(ray.set(point.set(px, top, pz), down), found);
-      for (const mover of character.movers) if (px > mover.box.min.x && px < mover.box.max.x && pz > mover.box.min.z && pz < mover.box.max.z) found.push(...mover.triangles);
-      let height = none, nx = 0, ny = 1, nz = 0;
-      for (const {a, b, c} of found) {
-        const ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z, vx = c.x - a.x, vy = c.y - a.y, vz = c.z - a.z, up = uz * vx - ux * vz;   // twice its area from above; its front is up
-        if (up < 1e-9) continue;
-        const wx = px - a.x, wz = pz - a.z, s = (wz * vx - wx * vz) / up, r = (uz * wx - ux * wz) / up;
-        if (s < -1e-6 || r < -1e-6 || s + r > 1 + 1e-6) continue;
-        const y = a.y + uy * s + vy * r;
-        if (y <= height || y > top) continue;
-        const fx = uy * vz - uz * vy, fz = ux * vy - uy * vx, size = Math.hypot(fx, up, fz);
-        if (up / size < slope) continue;
-        height = y; nx = fx / size; ny = up / size; nz = fz / size;
-      }
-      if (height === none) continue;
-      most = Math.max(most, height);
-      const at = Math.min(most, height + (nx * (px - x) + nz * (pz - z)) / ny);
+      const px = foot[f + end * 2], pz = foot[f + end * 2 + 1];
+      if (end === 2 && Math.hypot(px - foot[f + 2], pz - foot[f + 3]) < 0.02) break;
+      if (!probe(character, px, pz, top, none)) continue;
+      most = Math.max(most, under.y);
+      const at = Math.min(most, planeAt(px, pz, x, z));
       if (at <= best) continue;
-      best = at; hit[k * 5] = at; hit[k * 5 + 1] = nx; hit[k * 5 + 2] = ny; hit[k * 5 + 3] = nz; hit[k * 5 + 4] = 1;
+      best = at; hit[k * 5] = at; hit[k * 5 + 1] = under.nx; hit[k * 5 + 2] = under.ny; hit[k * 5 + 3] = under.nz; hit[k * 5 + 4] = 1;
+    }
+    // A place for the whole sole on one step, forward or back from where the clip puts it: the nearest one, and rather the one chosen before.
+    const ax = (foot[f + 2] - x) / toe, az = (foot[f + 3] - z) / toe, now = shift[k], old = want[k];
+    const fits = by => {                 // heel, ankle and toes on one plane
+      let first = null;
+      for (const along of [-heel, 0, toe]) {
+        const px = x + ax * (by - now + along), pz = z + az * (by - now + along);
+        if (!probe(character, px, pz, top, none)) return false;
+        const at = planeAt(px, pz, x, z);
+        if (Math.abs(at - (first ??= at)) > 0.04) return false;
+      }
+      return true;
+    };
+    let cost = Infinity, whole = fits(0); want[k] = 0;
+    if (!whole) for (let n = -4; n <= 4; n++) {
+      const by = n * shiftMost / 4, c = Math.abs(by) + Math.abs(by - old);
+      if (n && c < cost && fits(by)) { cost = c; want[k] = by; whole = true; }
+    }
+    // A foot that is about to stand, or stands, is on that step, also while its toes are still a little over the next one.
+    if (whole && Math.abs(want[k] - now) < 0.035 && ankle[k * 7 + 1] - bones[k * 10 + 9] < 0.03 && probe(character, x + ax * (want[k] - now), z + az * (want[k] - now), top, none)) {
+      hit[k * 5] = planeAt(x + ax * (want[k] - now), z + az * (want[k] - now), x, z); hit[k * 5 + 1] = under.nx; hit[k * 5 + 2] = under.ny; hit[k * 5 + 3] = under.nz; hit[k * 5 + 4] = 1;
     }
   }
+}
+
+// The highest walkable ground between `none` and `top` at a place: its height and normal in `under`.
+const under = {y: 0, nx: 0, ny: 1, nz: 0};
+const planeAt = (px, pz, x, z) => under.y + (under.nx * (px - x) + under.nz * (pz - z)) / under.ny;    // that plane's height at x, z
+function probe(character, px, pz, top, none) {
+  const slope = character.walkable();
+  found.length = 0;
+  character.world.getRayTriangles(ray.set(point.set(px, top, pz), down), found);
+  for (const mover of character.movers) if (px > mover.box.min.x && px < mover.box.max.x && pz > mover.box.min.z && pz < mover.box.max.z) found.push(...mover.triangles);
+  under.y = none;
+  for (const {a, b, c} of found) {
+    const ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z, vx = c.x - a.x, vy = c.y - a.y, vz = c.z - a.z, up = uz * vx - ux * vz;   // twice its area from above; its front is up
+    if (up < 1e-9) continue;
+    const wx = px - a.x, wz = pz - a.z, s = (wz * vx - wx * vz) / up, r = (uz * wx - ux * wz) / up;
+    if (s < -1e-6 || r < -1e-6 || s + r > 1 + 1e-6) continue;
+    const y = a.y + uy * s + vy * r;
+    if (y <= under.y || y > top) continue;
+    const fx = uy * vz - uz * vy, fz = ux * vy - uy * vx, size = Math.hypot(fx, up, fz);
+    if (up / size < slope) continue;
+    under.y = y; under.nx = fx / size; under.ny = up / size; under.nz = fz / size;
+  }
+  return under.y > none;
 }
