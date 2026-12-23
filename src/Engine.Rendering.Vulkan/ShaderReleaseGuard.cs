@@ -20,6 +20,7 @@ public static class ShaderReleaseGuard
     {
         string root=Path.GetFullPath(directory);
         if(!Directory.Exists(root)) throw new DirectoryNotFoundException(root);
+        var files=new List<string>();
         var pending=new Stack<string>();pending.Push(root);
         while(pending.Count!=0)
         foreach(string path in Directory.EnumerateFileSystemEntries(pending.Pop()))
@@ -27,8 +28,17 @@ public static class ShaderReleaseGuard
             var attributes=File.GetAttributes(path);
             if((attributes&FileAttributes.ReparsePoint)!=0) throw new RenderContractException("GAME_SHADER_RELEASE_PATH",path);
             if((attributes&FileAttributes.Directory)!=0){pending.Push(path);continue;}
-            VerifyFile(path);
+            files.Add(path);
         }
+        // Virus scanners hold the first open of every newly written file (about 20 ms for a small one), so open several at a time.
+        // The first failure in the order of the listing is the one reported, as when checking one by one.
+        var failures=new System.Runtime.ExceptionServices.ExceptionDispatchInfo?[files.Count];
+        Parallel.For(0,files.Count,new ParallelOptions{MaxDegreeOfParallelism=4},(i,state)=>
+        {
+            try{VerifyFile(files[i]);}
+            catch(Exception e){failures[i]=System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e);state.Break();}
+        });
+        foreach(var failure in failures)failure?.Throw();
     }
 
     /// <summary>Reject iteration markers in individual shader products and DPV closures.</summary>
