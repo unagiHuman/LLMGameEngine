@@ -1,4 +1,4 @@
-2026-12-22：[iOS 対応の段 1〜6-5](plans/engine-ios-port-progress.md)。Mac の窓で C# の場面を NativeAOT で表示し、iPhone の画面に C# の場面を MoltenVK で表示して負荷を計測。指の操作・音・保存・中断と復帰を足し、C# のゲーム 1 本を iPhone で実行し、10 分の動作で 60 fps とメモリを確認。iPhone 用 SDK の生成（`eng/ios/build-sdk.sh`）、ライセンス画面、プライバシーの申告を追加し、Mac とシミュレーターで確認。three.js のゲームは JavaScriptCore で動くアプリにまとめ、小さな見本を iPhone で 10 分 60 fps で確認。魚群ゲームの写しも iPhone で動いたが、340 匹は GPU の軽量化後に 10 分 60 fps、2 万匹は止まったカメラで短時間なら 60 fps、群れが密集すると約 18 fps。340 匹で泳ぎ続けても 10 分ほぼ 60 fps。大量の物の描き分け（`InstancedLod`）と解像度の自動調整をエンジンに追加（6-6 の途中）。描画の途中の転送を前へ回して描画を 1 回にまとめ、340 匹・720 行で 10 分遅れなし。メモリを削減し、iPhone の 340 匹で約 1.80 → 1.36 GB、60 fps のまま。ASTC の画像に対応し、小さい C# のゲームの作業用メモリも削減（Mac だけで確認）。続きは[引き継ぎメモ](plans/engine-ios-handoff-2026-12-23.md)。Windows での再確認と残作業は専用報告を参照。
+2026-12-22：[iOS 対応の段 1〜6-5](plans/engine-ios-port-progress.md)。Mac の窓で C# の場面を NativeAOT で表示し、iPhone の画面に C# の場面を MoltenVK で表示して負荷を計測。指の操作・音・保存・中断と復帰を足し、C# のゲーム 1 本を iPhone で実行し、10 分の動作で 60 fps とメモリを確認。iPhone 用 SDK の生成（`eng/ios/build-sdk.sh`）、ライセンス画面、プライバシーの申告を追加し、Mac とシミュレーターで確認。three.js のゲームは JavaScriptCore で動くアプリにまとめ、小さな見本を iPhone で 10 分 60 fps で確認。魚群ゲームの写しも iPhone で動いたが、340 匹は GPU の軽量化後に 10 分 60 fps、2 万匹は止まったカメラで短時間なら 60 fps、群れが密集すると約 18 fps。340 匹で泳ぎ続けても 10 分ほぼ 60 fps。大量の物の描き分け（`InstancedLod`）と解像度の自動調整をエンジンに追加（6-6 の途中）。描画の途中の転送を前へ回して描画を 1 回にまとめ、340 匹・720 行で 10 分遅れなし。メモリを削減し、iPhone の 340 匹で約 1.80 → 1.36 GB、60 fps のまま。ASTC の画像に対応し、小さい C# のゲームの作業用メモリも削減（Mac だけで確認）。[TestFlight へ送る仕組み](plans/engine-ios-testflight.md)を追加し、魚群ゲームの公開版 `sim-62` を送信（iPhone での動作は未確認）。続きは[引き継ぎメモ](plans/engine-ios-handoff-2026-12-23.md)。Windows での再確認と残作業は専用報告を参照。
 
 2026-12-20：[SoftStep の凸多面体と箱のすり抜け修正](plans/physics-softstep-convex-box-fix-progress.md)。箱の辺の表の誤りを修正。確認と未確認は専用報告を参照。
 
@@ -132,6 +132,7 @@ Unityのプロフェッショナル
 
 - 物理Controllerの試遊・通常テスト・詳細調査のログ切替: [llmgameengine-physics-logging](.agents/skills/llmgameengine-physics-logging/SKILL.md)。Console／Lab／SDK9のログ運用に適用する。
 - Nsight Graphicsの接続・GPU負荷計測・結果照合: [llmgameengine-gpu-profiling](.agents/skills/llmgameengine-gpu-profiling/SKILL.md)。接続確認、Shader分析、同条件の速度比較を目的に応じて選ぶ。
+- 「TestFlightでビルドして」「TestFlightに上げて」と頼まれた時の、iPhone用のビルド・検査・送信: [llmgameengine-testflight](.agents/skills/llmgameengine-testflight/SKILL.md)。送信はユーザーがそのゲームについて頼んだ時だけ行う。
 - スキルの配置先と実装checkoutは別に確認する。別作業中のbranchを切り替えず、対応する既存worktreeを再利用する。スキル文書は全手順の実行許可を意味しない。
 
 ## 計画書の参照

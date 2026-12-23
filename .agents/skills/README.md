@@ -16,6 +16,7 @@
 |---|---|
 |[llmgameengine-physics-logging](llmgameengine-physics-logging/SKILL.md)|物理ControllerのConsole／Lab／SDK9で、試遊・通常テスト・詳細調査のログ量を選ぶ|
 |[llmgameengine-gpu-profiling](llmgameengine-gpu-profiling/SKILL.md)|Nsight Graphicsの接続・GPU負荷計測・結果照合と同条件の速度比較|
+|[llmgameengine-testflight](llmgameengine-testflight/SKILL.md)|「TestFlightでビルドして」と頼まれた時に、iPhone用のゲームをビルド・検査して送る（Mac）|
 
 呼出し例：`$llmgameengine-physics-logging 普段のテスト用にLabを起動してください`。
 

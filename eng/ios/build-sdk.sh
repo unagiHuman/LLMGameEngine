@@ -26,7 +26,7 @@ slang=slang-2026.19-macos-aarch64; mkdir -p "$out/cook/.tools/$slang"/{bin,lib}
 cp ".tools/$slang/bin/slangc" "$out/cook/.tools/$slang/bin/"; cp -P ".tools/$slang"/lib/*.dylib "$out/cook/.tools/$slang/lib/"; cp -R third_party/slang-2026.19 "$out/cook/.tools/$slang/licenses"
 cp -R .tools/moltenvk-ios-1.4.2/. "$out/moltenvk/"; cp eng/ios/privacy/App.xcprivacy "$out/app/PrivacyInfo.xcprivacy"
 eng/ios/write-notices.sh "$out/THIRD-PARTY-NOTICES.txt"; cp LICENSE "$out/"
-cp eng/ios/sdk/*.props eng/ios/workload.json global.json "$out/build/"; cp eng/ios/sdk/{setup,new-game,build-game,check-app}.sh eng/ios/sdk/README.md "$out/"
+cp eng/ios/sdk/*.props eng/ios/workload.json global.json "$out/build/"; cp eng/ios/sdk/{setup,new-game,build-game,check-app,testflight}.sh eng/ios/sdk/README.md "$out/"
 sed -i '' "s/@DOTNET_SHA512@/5893c66b48ea3674c7da18501059d606e96f3672fabe4d5e41762e692c7c83df3ee0b2b9dc5a0786191da2dc413d7335158101c14c935ab217f31ac2529770f3/" "$out/setup.sh"
 cp -R eng/ios/sdk/example "$out/example"; cp src/Samples.LanternTrail/*.cs "$out/example/Game/"
 cp src/Samples.LanternTrail.Ios/*.cs src/Samples.LanternTrail.Ios/Info.plist "$out/example/App/"; cp eng/ios/game-tool/Program.cs "$out/example/Cook/"

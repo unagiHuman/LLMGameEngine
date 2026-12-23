@@ -20,6 +20,8 @@ C# のゲームを、エンジンのソースなしで iPhone アプリにする
 
 1 つ目は、動く作例（灯りを集めるゲーム）を自分の名前で写す。2 つ目は、ビルドし、つないだ iPhone で最後まで自動で遊んで確かめる。普通に開く時は `--run`、ビルドだけなら何も付けない。
 
+TestFlight へは `./build-game.sh <ゲームのフォルダー> --testflight` で、送らずに確かめる。`--upload` を足すと送る。先に、bundle ID の登録と App Store Connect でのアプリの作成が要る。指定できることは `testflight.sh` の先頭にある。
+
 ## ゲームのフォルダー
 
 | 場所 | 中身 |
@@ -37,4 +39,4 @@ C# のゲームを、エンジンのソースなしで iPhone アプリにする
 - **アイコン**：`App/Assets.xcassets/AppIcon.appiconset/icon-1024.png` を差し替える。1024×1024、透過なしの PNG。
 - **ライセンス**：`THIRD-PARTY-NOTICES.txt` はアプリに入る。作例の「ライセンス」ボタンのように、遊ぶ人が読める場所を残す。ゲームに足した素材や部品の分は自分で足す。
 - **プライバシー**：`app/PrivacyInfo.xcprivacy` は「何も集めない、送らない」という申告。通信、分析、広告、`NSUserDefaults` を使うなら、写しを直して `App.csproj` の `EnginePrivacyManifest` で指定する。`build-game.sh` は、使っている関数の種類が申告にあるかだけを確かめる。申告の内容の正しさはゲームの作者が確かめる。
-- **未対応**：Deferred の描画、three.js のゲーム、シミュレーターでの描画、App Store 用の書き出し。
+- **未対応**：Deferred の描画、three.js のゲーム、シミュレーターでの描画。

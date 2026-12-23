@@ -41,7 +41,8 @@ for query in "${queries[@]}"; do
     || { tail -20 "$out/shaders-run.log" >&2; exit 4; }
   grep JS_GAME_SHADER_PACKAGE "$out/shaders-run.log"
 done
-cp -R "$out/shaders" "$packed/shaders"; cp "$out/run/js/engine/jsc/web.js" "$packed/js/engine/jsc/"
+# Without the cook's own records: nothing reads them, and they name folders of this Mac.
+cp -R "$out/shaders" "$packed/shaders"; find "$packed/shaders" \( -name '*.source-map.json' -o -name '*.compiler.log' \) -delete; cp "$out/run/js/engine/jsc/web.js" "$packed/js/engine/jsc/"
 # The page's files without its scripts, which are in page.bundle.js.
 (cd "$out/run" && find src -type f ! -name '*.js' ! -name '*.mjs' ! -name '*.ts' ! -name '*.map' ! -name '.*' | cpio -pdm --quiet "$packed")
 eng/ios/write-notices.sh "$out/THIRD-PARTY-NOTICES.txt" "three.js (the game's version) - MIT=$three/LICENSE" "node-api-dotnet 0.9.47 - MIT=$root/eng/ios/licenses/node-api-dotnet-LICENSE.txt" "${notices[@]+"${notices[@]}"}"
