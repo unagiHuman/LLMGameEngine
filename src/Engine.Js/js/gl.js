@@ -123,6 +123,8 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     getParameter(k) {
       if (k === GL.VIEWPORT) return viewport.slice();
       if (k === GL.SCISSOR_BOX) return scissor.slice();
+      if (k === GL.DRAW_FRAMEBUFFER_BINDING) return drawFramebuffer;
+      if (k === GL.READ_FRAMEBUFFER_BINDING) return readFramebuffer;
       if (!params.has(k)) { unknown.add('getParameter:' + k); return 0; }
       return params.get(k);
     },
@@ -237,7 +239,19 @@ export function environment({host, ring, partWords, info, width, height, canvas}
       w1(OP.READ_BUFFER, k);
     },
     blitFramebuffer(s0, s1, s2, s3, d0, d1, d2, d3, mask, filter) { wN(OP.BLIT_FRAMEBUFFER, s0, s1, s2, s3, d0, d1, d2, d3, mask, filter); },
-    invalidateFramebuffer() {}, invalidateSubFramebuffer() {},
+    // The contents of these attachments are no longer needed: until they are drawn into again, other targets may use their memory.
+    invalidateFramebuffer(t, list) {
+      const bound = t === GL.READ_FRAMEBUFFER ? readFramebuffer : drawFramebuffer;
+      let colors = 0, rest = 0;
+      for (const a of list) {
+        if (a === (bound ? GL.DEPTH_ATTACHMENT : GL.DEPTH)) rest |= 1;
+        else if (a === (bound ? GL.STENCIL_ATTACHMENT : GL.STENCIL)) rest |= 2;
+        else if (bound && a === GL.DEPTH_STENCIL_ATTACHMENT) rest |= 3;
+        else if (bound && a >= GL.COLOR_ATTACHMENT0 && a < GL.COLOR_ATTACHMENT0 + limits.MAX_COLOR_ATTACHMENTS) colors |= 1 << a - GL.COLOR_ATTACHMENT0;
+      }
+      if (colors | rest) w3(OP.INVALIDATE_FRAMEBUFFER, t, colors, rest);
+    },
+    invalidateSubFramebuffer() {}, // a part of an image keeps its memory
     // shaders
     createShader(type) { const o = new Obj('shader'); o.type = type; o.source = ''; return o; },
     shaderSource(s, src) { s.source = src; },
