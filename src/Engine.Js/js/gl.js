@@ -387,6 +387,7 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     if (bitmap && unpackPremultiply) w2(OP.PIXEL_STORE, GL.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0);
     try { withData(op, header, data); }
     finally {
+      if (kind === 'img') src.__uploaded();
       if (bitmap && unpackFlipY) w2(OP.PIXEL_STORE, GL.UNPACK_FLIP_Y_WEBGL, 1);
       if (bitmap && unpackPremultiply) w2(OP.PIXEL_STORE, GL.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 1);
     }

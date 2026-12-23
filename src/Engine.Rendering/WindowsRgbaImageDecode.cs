@@ -13,7 +13,19 @@ internal static unsafe partial class WindowsRgbaImageDecode
     internal static (int Width, int Height, byte[] Rgba, string SourceHash) Decode(ReadOnlySpan<byte> encoded, Func<uint, uint, long> validateExtent)
     {
         if (OperatingSystem.IsMacOS() || OperatingSystem.IsIOS()) return MacCoreGraphics.Decode(encoded.ToArray(), validateExtent);
-        byte[] owned = encoded.ToArray(); nint factory = 0, stream = 0, decoder = 0, frame = 0, converter = 0;
+        byte[] owned = encoded.ToArray(), pixels = [];
+        var (width, height) = Decode(owned, validateExtent, bytes => pixels = new byte[bytes]);
+        return (width, height, pixels, Convert.ToHexStringLower(SHA256.HashData(owned)));
+    }
+    /// <summary>Decodes into memory of the caller's choice: <paramref name="allocate"/> gets the byte count once the extent is known.</summary>
+    internal static (int Width, int Height) Decode(byte[] owned, Func<uint, uint, long> validateExtent, Func<int, Span<byte>> allocate)
+    {
+        if (OperatingSystem.IsMacOS() || OperatingSystem.IsIOS())
+        {
+            var (w, h, rgba, _) = MacCoreGraphics.Decode(owned, validateExtent);
+            rgba.CopyTo(allocate(rgba.Length)); return (w, h);
+        }
+        nint factory = 0, stream = 0, decoder = 0, frame = 0, converter = 0;
         int initialized = CoInitializeEx(0, 0);
         if (initialized < 0 && initialized != unchecked((int)0x80010106)) Hr(initialized);
         var pin = GCHandle.Alloc(owned, GCHandleType.Pinned);
@@ -40,11 +52,11 @@ internal static unsafe partial class WindowsRgbaImageDecode
                 Guid rgbaFormat = new("f5c7ad2d-6a8d-43dd-a7a8-a29935261ae9");
                 Hr(((delegate* unmanaged[Stdcall]<nint, nint, Guid*, uint, nint, double, uint, int>)Vtable(converter)[8])
                     (converter, frame, &rgbaFormat, 0, 0, 0, 0));
-                byte[] pixels = new byte[checked((int)pixelBytes)];
+                var pixels = allocate(checked((int)pixelBytes));
                 fixed (byte* destination = pixels)
                     Hr(((delegate* unmanaged[Stdcall]<nint, void*, uint, uint, byte*, int>)Vtable(converter)[7])
                         (converter, null, width * 4, (uint)pixels.Length, destination));
-                return ((int)width, (int)height, pixels, Convert.ToHexStringLower(SHA256.HashData(owned)));
+                return ((int)width, (int)height);
             }
         }
         finally

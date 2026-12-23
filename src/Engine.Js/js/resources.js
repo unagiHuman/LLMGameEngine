@@ -45,7 +45,7 @@ export async function resource(url) {
 export function decodeImage(bytes) {
   const r = globalThis.__host.decodeImage(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength));
   if (r.error) throw new DOMException(r.error, 'InvalidStateError');
-  return {data: new Uint8Array(r.data), width: r.width, height: r.height};
+  return {data: r.data, width: r.width, height: r.height};
 }
 
 const token = Symbol();
