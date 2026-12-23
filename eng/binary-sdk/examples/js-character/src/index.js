@@ -73,16 +73,35 @@ function readInput(dt) {
   return {x: x * Math.cos(yaw) + y * Math.sin(yaw), z: y * Math.cos(yaw) - x * Math.sin(yaw), run};
 }
 
-// The camera: behind the character, in front of walls. It moves in at once and out again slowly.
+// The camera: behind the character, in front of walls, and near enough that no wall hides the body. It moves in at once and
+// out again slowly.
 const head = new THREE.Vector3(), back = new THREE.Vector3(), ray = new THREE.Ray();
+const point = new THREE.Vector3(), to = new THREE.Vector3(), bodyRay = new THREE.Ray();
 let distance = 4.5, headY = null;
+// Whether shoulders and hips can be seen from this far behind the head (and a little below it: room under the camera).
+function seesBody(far) {
+  for (const [side, height] of [[-0.25, 1.2], [0.25, 1.2], [-0.15, 0.8], [0.15, 0.8]]) {
+    point.copy(character.position); point.x += Math.cos(yaw) * side; point.y += height; point.z -= Math.sin(yaw) * side;
+    to.copy(head).addScaledVector(back, far).sub(point); to.y -= 0.12;
+    const length = to.length(), hit = world.rayIntersect(bodyRay.set(point, to.normalize()));
+    if (hit && hit.distance < length) return false;
+  }
+  return true;
+}
+// The most room up to `far` that shows the body. Not nearer than 1.5 m: behind a low wall the head over it is enough.
+function roomForBody(far) {
+  if (far <= 1.5 || seesBody(far)) return far;
+  let near = 1.5;
+  for (let i = 0; i < 7; i++) { const middle = (near + far) / 2; if (seesBody(middle)) near = middle; else far = middle; }
+  return near;
+}
 function moveCamera(dt) {
   headY ??= character.position.y;
   headY += (character.position.y - headY) * (1 - Math.exp(-14 * dt));   // steps do not shake the view
   head.set(character.position.x, headY + 1.45, character.position.z);
   back.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
   ray.set(head, back);
-  const hit = world.rayIntersect(ray), room = Math.max(0.4, Math.min(4.5, hit ? hit.distance - 0.25 : 4.5));
+  const hit = world.rayIntersect(ray), room = roomForBody(Math.max(0.4, Math.min(4.5, hit ? hit.distance - 0.25 : 4.5)));
   distance = room < distance ? room : distance + (room - distance) * (1 - Math.exp(-4 * dt));
   camera.position.copy(head).addScaledVector(back, distance);
   camera.lookAt(head);
