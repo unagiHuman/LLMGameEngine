@@ -60,7 +60,9 @@ poses.update(dt);
 - The foot stays where the clip puts it, in the plane: on stairs a heel can brush the edge of a step.
 
 It is built as an ECS: `pose-systems.js` holds a row per person and per leg in typed arrays, and its systems (`reach`, `solve`) loop over
-the rows. They run as JavaScript everywhere. For hundreds of people in the engine, the same systems run as C# on the threads of its ECS:
+the rows. They run as JavaScript everywhere, and that is fast enough: 1000 people take 0.6 ms a frame (Windows, 16 threads). The same
+systems convert to C# on the threads of the engine's ECS, with the same results to the last bit. For these two that gains nothing up to
+1000 people (0.8 ms); it is worth it once you add heavier work to the rows:
 
 ```powershell
 Copy-Item "$sdk/examples/js-character/ts","$sdk/examples/js-character/tsconfig.json" C:\games\Walker -Recurse   # tsconfig's typeRoots: where TypeScript is
