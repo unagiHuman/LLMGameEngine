@@ -178,10 +178,13 @@ public sealed class JsWebGl2Host : IDisposable
                 var o = JSValue.CreateObject();
                 try
                 {
-                    var bytes = a[0].GetTypedArrayData<byte>().ToArray();
-                    var (w, h, rgba, _) = Engine.Rendering.WindowsRgbaImageDecode.Decode(bytes, (x, y) =>
-                        x == 0 || y == 0 || x > 16384 || y > 16384 ? throw new Engine.Rendering.RenderContractException("IMAGE_EXTENT", $"{x}x{y}: an image is 1..16384 pixels on a side") : (long)x * y * 4);
-                    o["width"] = w; o["height"] = h; o["data"] = JSValue.CreateExternalArrayBuffer(rgba.AsMemory());
+                    // The pixels go into memory of the JS engine: the page can free it at once (ArrayBuffer.transfer), while an external
+                    // buffer is only freed by the Node event loop, which does not turn for a page without timers.
+                    JSTypedArray<byte> rgba = default;
+                    var (w, h) = Engine.Rendering.WindowsRgbaImageDecode.Decode(a[0].GetTypedArrayData<byte>().ToArray(), (x, y) =>
+                        x == 0 || y == 0 || x > 16384 || y > 16384 ? throw new Engine.Rendering.RenderContractException("IMAGE_EXTENT", $"{x}x{y}: an image is 1..16384 pixels on a side") : (long)x * y * 4,
+                        n => (rgba = new(n)).Span);
+                    o["width"] = w; o["height"] = h; o["data"] = rgba;
                 }
                 catch (Exception e) when (e is Engine.Rendering.RenderContractException or InvalidOperationException) { o["error"] = JSValue.CreateStringUtf16(e.Message); }
                 return o;

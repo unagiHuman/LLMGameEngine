@@ -46,6 +46,8 @@ unsafe sealed class Gpu {
     public const int Slots = 3, SynchronousSlot = 2;
     readonly List<Action>[] garbage = { new(), new(), new() };
     readonly HostRing[] staging = new HostRing[Slots], uniforms = new HostRing[Slots];
+    readonly bool[] recording = new bool[Slots]; // from BeginSlot until the slot's fence has completed
+    readonly BufferBlocks blocks;
     readonly QueryPool[] queries = new QueryPool[Slots];
     readonly bool[] queried = new bool[Slots];
     public double[] SlotGpuMs = new double[Slots];
@@ -61,7 +63,7 @@ unsafe sealed class Gpu {
     public HostRing Uniforms => uniforms[Slot];
 
     public Gpu(ForwardRenderer renderer, Guid owner) {
-        Renderer = renderer; Owner = owner;
+        Renderer = renderer; Owner = owner; blocks = new(this);
         vk = renderer.RecorderVk; Device = renderer.RecorderDevice; Phys = renderer.RecorderPhysicalDevice; Instance = renderer.RecorderInstance;
         PhysicalDeviceProperties p; vk.GetPhysicalDeviceProperties(Phys, &p); Props = p;
         PhysicalDeviceMemoryProperties mp; vk.GetPhysicalDeviceMemoryProperties(Phys, &mp); mem = mp;
@@ -74,7 +76,7 @@ unsafe sealed class Gpu {
 
     // Called at the start of recording into an engine slot (the slot's previous submission has completed).
     public void BeginSlot(int slot, CommandBuffer cmd) {
-        Slot = slot; Cmd = Frame = cmd; passesUsed = 0;
+        Slot = slot; Cmd = Frame = cmd; passesUsed = 0; recording[slot] = true;
         if (passPools[slot].Handle != 0) Check(vk.ResetCommandPool(Device, passPools[slot], 0));
         if (staging[slot] == null) {
             staging[slot] = new HostRing(this, 8 << 20, BufferUsageFlags.TransferSrcBit, 16);
@@ -120,7 +122,11 @@ unsafe sealed class Gpu {
         }
         foreach (var g in garbage[slot]) g();
         garbage[slot].Clear();
+        recording[slot] = false;
         staging[slot]?.Reset(); uniforms[slot]?.Reset();
+        // The rings of a slot that is no longer used (a load's synchronous frames) shrink too.
+        for (int s = 0; s < Slots; s++)
+            if (s != slot && !recording[s]) { staging[s]?.Reset(); uniforms[s]?.Reset(); }
         Generation++;
     }
 
@@ -138,13 +144,24 @@ unsafe sealed class Gpu {
         var bci = new BufferCreateInfo { SType = StructureType.BufferCreateInfo, Size = Math.Max(size, 4), Usage = usage, SharingMode = SharingMode.Exclusive };
         VkBuffer b; Check(vk.CreateBuffer(Device, &bci, null, &b));
         MemoryRequirements req; vk.GetBufferMemoryRequirements(Device, b, &req);
+        if (!host && req.Size <= BufferBlocks.Largest) {
+            var (block, offset) = blocks.Take(b.Handle, req);
+            Check(vk.BindBufferMemory(Device, b, block, offset));
+            return (b, block, 0);
+        }
         var m = Allocate(req, host ? MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit : MemoryPropertyFlags.DeviceLocalBit);
         Check(vk.BindBufferMemory(Device, b, m, 0));
         void* ptr = null;
         if (host) Check(vk.MapMemory(Device, m, 0, Vk.WholeSize, 0, &ptr));
         return (b, m, (nint)ptr);
     }
-    public void DestroyBuffer(VkBuffer b, DeviceMemory m) { vk.DestroyBuffer(Device, b, null); Renderer.FreeRecorderMemory(m); }
+    /// <summary>The buffer lies in a shared block, whose bytes may be an earlier buffer's.</summary>
+    public bool InBlock(VkBuffer b) => blocks.Holds(b.Handle);
+    internal DeviceMemory AllocateBlock(MemoryRequirements like, ulong size) { like.Size = size; return Allocate(like, MemoryPropertyFlags.DeviceLocalBit); }
+    public void DestroyBuffer(VkBuffer b, DeviceMemory m) {
+        vk.DestroyBuffer(Device, b, null);
+        if (!blocks.Release(b.Handle)) Renderer.FreeRecorderMemory(m);
+    }
     public void FreeMemory(DeviceMemory m) => Renderer.FreeRecorderMemory(m);
     public (Image, DeviceMemory) CreateImage(ImageType type, Format f, uint w, uint h, uint d, uint layers, uint levels, ImageUsageFlags usage, ImageCreateFlags flags, SampleCountFlags samples = SampleCountFlags.Count1Bit) {
         var ici = new ImageCreateInfo {
@@ -198,15 +215,17 @@ unsafe sealed class Gpu {
             if (passPools[s].Handle != 0) vk.DestroyCommandPool(Device, passPools[s], null);
             if (queries[s].Handle != 0) vk.DestroyQueryPool(Device, queries[s], null);
         }
+        blocks.Dispose();
     }
 }
 
 // Host-visible linear allocator for one engine slot, rewound when the slot's fence completes.
-// When full mid-frame it switches to a larger buffer; the old one retires with the slot.
+// When full mid-frame it switches to a larger buffer; the old one retires with the slot. A load's large uploads would leave
+// it at hundreds of MiB: after QuietFrames frames that needed a quarter of it at most, it shrinks to twice what they needed.
 unsafe sealed class HostRing : IDisposable {
     readonly Gpu gpu; public VkBuffer Buffer; DeviceMemory mem; public byte* Ptr; public ulong Size, Used; readonly ulong align;
-    readonly BufferUsageFlags usage;
-    public HostRing(Gpu g, ulong size, BufferUsageFlags usage, ulong align) { gpu = g; this.usage = usage; this.align = align; Alloc(size); }
+    readonly BufferUsageFlags usage; readonly ulong first; ulong recent; int quiet; const int QuietFrames = 120;
+    public HostRing(Gpu g, ulong size, BufferUsageFlags usage, ulong align) { gpu = g; this.usage = usage; this.align = align; first = size; Alloc(size); }
     void Alloc(ulong size) { (Buffer, mem, var p) = gpu.CreateBuffer(size, usage, true); Ptr = (byte*)p; Size = size; Used = 0; }
     // Makes room for n bytes in one buffer (switching buffers if needed). Returns true if the buffer changed.
     public bool Reserve(ulong n) {
@@ -228,6 +247,20 @@ unsafe sealed class HostRing : IDisposable {
         ulong off = (Used + align - 1) / align * align;
         Used = off + n; return off;
     }
-    public void Reset() => Used = 0;
+    // The slot's fence has completed: nothing on the GPU reads this buffer.
+    public void Reset() {
+        if (Size > first) {
+            if (Used > Size / 4) { quiet = 0; recent = 0; }
+            else {
+                recent = Math.Max(recent, Used);
+                if (++quiet >= QuietFrames) {
+                    ulong size = first; while (size < recent * 2) size *= 2;
+                    quiet = 0; recent = 0;
+                    if (size < Size) { gpu.DestroyBuffer(Buffer, mem); Alloc(size); }
+                }
+            }
+        }
+        Used = 0;
+    }
     public void Dispose() => gpu.DestroyBuffer(Buffer, mem);
 }

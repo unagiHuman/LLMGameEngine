@@ -675,7 +675,7 @@ unsafe sealed partial class Executor {
                 int slot = s.Dim switch { 1 => 0, 3 => 1, 2 => 2, _ => 3 };
                 int tid = unit >= 0 && unit < 32 ? units[unit, slot] : 0;
                 var t = tid != 0 ? textures[tid] : null;
-                if (t == null || t.Img.Handle == 0) t = Dummy(s.Dim, s.Shadow);
+                if (t == null || t.Img.Handle == 0 || t.Incomplete) t = Dummy(s.Dim, s.Shadow);
                 t.DrawnPass = Passes;
                 ii[ic++] = new DescriptorImageInfo(SamplerFor(t), t.View, ImageLayout.General);
             }
