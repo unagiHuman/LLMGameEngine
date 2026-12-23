@@ -84,6 +84,7 @@ public sealed unsafe partial class ForwardRenderer
         _hdrBlendSupported = donor._hdrBlendSupported;
         _wireframeSupported = donor._wireframeSupported;
         _blockCompressionEnabled = donor._blockCompressionEnabled;
+        _astcEnabled = donor._astcEnabled;
         _gpuFrameCalibrated = donor._gpuFrameCalibrated;
         _pipelineStatsEnabled = donor._pipelineStatsEnabled;
         _pipelineStatsUnavailable = donor._pipelineStatsUnavailable;
