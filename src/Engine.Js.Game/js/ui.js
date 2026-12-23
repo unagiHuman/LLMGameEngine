@@ -1047,8 +1047,10 @@ export function installUi({document, win, measure, Element, Input, Select}) {
       const down = downs.get(p.pointerId ?? 1); downs.delete(p.pointerId ?? 1);
       active = new Set();
       if (drag && drag.id === (p.pointerId ?? 1)) { const d = drag; drag = null; if (d.el.value !== d.start) fire(d.el, 'change'); }
-      if (down && target.localName !== 'canvas') {
-        let common = target; const a = chain(down); while (common && !a.has(common)) common = common.parentElement;
+      // A finger keeps its first element until it is lifted; the click needs the finger still there.
+      const at = p.pointerType === 'touch' ? hit(p.clientX, p.clientY) : target;
+      if (down && at && at.localName !== 'canvas') {
+        let common = at; const a = chain(down); while (common && !a.has(common)) common = common.parentElement;
         if (common && common.localName !== 'canvas' && common !== document.documentElement) click(common, p);
       }
     }

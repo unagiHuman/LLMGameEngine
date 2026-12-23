@@ -4,7 +4,7 @@ using THREE = Engine.Three.THREE;
 
 namespace Engine.Three.Addons;
 
-/// <summary>Perspective orbit, dolly and screen-space pan on the render owner's mouse surface.</summary>
+/// <summary>Perspective orbit, dolly and screen-space pan on the render owner's surface, with the mouse or with fingers.</summary>
 public sealed class OrbitControls : IDisposable
 {
     private readonly THREE.PerspectiveCamera camera;
@@ -36,6 +36,8 @@ public sealed class OrbitControls : IDisposable
     public double autoRotateSpeed { get; set; } = 2;
     /// <summary>The action of each mouse button: <c>mouseButtons.LEFT = THREE.MOUSE.ROTATE</c>. null disables a button.</summary>
     public THREE.MouseButtons mouseButtons { get; set; } = new();
+    /// <summary>The action of one finger and of two: <c>touches.ONE = THREE.TOUCH.PAN</c>. null disables it.</summary>
+    public THREE.Touches touches { get; set; } = new();
     private readonly THREE.ControlEvents events = new();
     private THREE.MOUSE? dragAction;
 
@@ -64,7 +66,7 @@ public sealed class OrbitControls : IDisposable
             !double.IsFinite(minDistance) || minDistance is < 0 or > float.MaxValue ||
             !(maxDistance >= minDistance) || !(minPolarAngle >= 0 && minPolarAngle <= maxPolarAngle && maxPolarAngle <= Math.PI) ||
             double.IsNaN(minAzimuthAngle) || double.IsNaN(maxAzimuthAngle) || !(minAzimuthAngle <= maxAzimuthAngle) ||
-            !double.IsFinite(zoomSpeed) || !double.IsFinite(rotateSpeed) || !double.IsFinite(panSpeed) || mouseButtons is null)
+            !double.IsFinite(zoomSpeed) || !double.IsFinite(rotateSpeed) || !double.IsFinite(panSpeed) || mouseButtons is null || touches is null)
             throw new RenderContractException("THREE_ORBIT_VALUE", "OrbitControls requires a detached perspective camera, finite input and ordered distance/polar/azimuth bounds.");
 
         // Express the offset in a Y-up frame, even for cameras with a custom up.
@@ -77,7 +79,7 @@ public sealed class OrbitControls : IDisposable
         double radius = Math.Sqrt((double)offset.X * offset.X + (double)offset.Y * offset.Y + (double)offset.Z * offset.Z);
         double theta = Math.Atan2(offset.X, offset.Z);
         double polar = radius == 0 ? 0 : Math.Acos(Math.Clamp(offset.Y / radius, -1, 1));
-        if (autoRotate && dragButton is null)
+        if (autoRotate && dragButton is null && touchAction is null)
             yawDelta -= Math.Tau * autoRotateSpeed * seconds / 60;
         double fraction = enableDamping ? dampingFactor : 1;
         theta += yawDelta * fraction;
@@ -123,6 +125,7 @@ public sealed class OrbitControls : IDisposable
 
     private void Pointer(THREE.PointerEvent input)
     {
+        if (input.pointerType == "touch") { Finger(input); return; }
         if (input.Action == THREE.PointerAction.Cancel || input.Action == THREE.PointerAction.Up && input.Button == dragButton)
         {
             if (dragButton is not null) events.Dispatch("end");
@@ -134,7 +137,7 @@ public sealed class OrbitControls : IDisposable
             throw new RenderContractException("THREE_ORBIT_INPUT", "Pointer coordinates require a positive client height.");
         if (input.Action == THREE.PointerAction.Down)
         {
-            if (dragButton is not null) return;
+            if (dragButton is not null || fingers.Count != 0) return;
             THREE.MOUSE? action = input.Button switch
             {
                 THREE.MouseButton.Left => mouseButtons.LEFT,
@@ -151,28 +154,95 @@ public sealed class OrbitControls : IDisposable
         if (input.Action != THREE.PointerAction.Move || dragButton is null) return;
         double dx = input.X - lastX, dy = input.Y - lastY;
         (lastX, lastY) = (input.X, input.Y);
-        if (dragAction == THREE.MOUSE.ROTATE)
-        {
-            yawDelta -= Math.Tau * dx / input.Height * rotateSpeed;
-            polarDelta -= Math.Tau * dy / input.Height * rotateSpeed;
-        }
+        if (dragAction == THREE.MOUSE.ROTATE) Rotate(dx, dy, input.Height);
         else if (dragAction == THREE.MOUSE.DOLLY)
         {
             if (dy != 0) scale *= Math.Pow(.95, -dy / 4 * zoomSpeed);
         }
-        else
-        {
-            double height = 2 * camera.position.distanceTo(target) * Math.Tan(camera.fov * (Math.PI / 360));
-            var right = N.Vector3.Transform(N.Vector3.UnitX, camera.quaternion.value);
-            var up = N.Vector3.Transform(N.Vector3.UnitY, camera.quaternion.value);
-            panDelta += (right * (float)-dx + up * (float)dy) * (float)(height / input.Height * panSpeed);
-        }
+        else Pan(dx, dy, input.Height);
         update();
+    }
+
+    private void Rotate(double dx, double dy, double clientHeight)
+    {
+        yawDelta -= Math.Tau * dx / clientHeight * rotateSpeed;
+        polarDelta -= Math.Tau * dy / clientHeight * rotateSpeed;
+    }
+
+    private void Pan(double dx, double dy, double clientHeight)
+    {
+        double height = 2 * camera.position.distanceTo(target) * Math.Tan(camera.fov * (Math.PI / 360));
+        var right = N.Vector3.Transform(N.Vector3.UnitX, camera.quaternion.value);
+        var up = N.Vector3.Transform(N.Vector3.UnitY, camera.quaternion.value);
+        panDelta += (right * (float)-dx + up * (float)dy) * (float)(height / clientHeight * panSpeed);
+    }
+
+    // The fingers that are down, in the order they went down, as in three.js: one rotates, two dolly and pan (touches), a
+    // third stops. Lifting one of two continues with the other.
+    private readonly List<(int Id, double X, double Y)> fingers = [];
+    private THREE.TOUCH? touchAction;
+    private double touchX, touchY, touchDistance;
+
+    private void Finger(THREE.PointerEvent input)
+    {
+        int at = fingers.FindIndex(f => f.Id == input.pointerId);
+        if (input.Action is THREE.PointerAction.Up or THREE.PointerAction.Cancel)
+        {
+            if (at < 0) return;
+            fingers.RemoveAt(at);
+            if (fingers.Count == 0) { touchAction = null; events.Dispatch("end"); }
+            else if (fingers.Count == 1) StartTouch();
+            return;
+        }
+        if (!enabled) return;
+        if (!double.IsFinite(input.X) || !double.IsFinite(input.Y) || !double.IsFinite(input.Height) || input.Height <= 0)
+            throw new RenderContractException("THREE_ORBIT_INPUT", "Pointer coordinates require a positive client height.");
+        if (input.Action == THREE.PointerAction.Down)
+        {
+            if (at >= 0 || dragButton is not null) return;
+            fingers.Add((input.pointerId, input.X, input.Y));
+            StartTouch();
+            return;
+        }
+        if (at < 0) return;
+        fingers[at] = (input.pointerId, input.X, input.Y);
+        if (touchAction is not { } action) return;
+        double oldX = touchX, oldY = touchY, oldDistance = touchDistance;
+        MeasureTouch();
+        bool rotate = action is THREE.TOUCH.ROTATE or THREE.TOUCH.DOLLY_ROTATE;
+        if (fingers.Count == 2 && enableZoom && oldDistance > 0 && touchDistance > 0) scale /= Math.Pow(touchDistance / oldDistance, zoomSpeed);
+        if (rotate && enableRotate) Rotate(touchX - oldX, touchY - oldY, input.Height);
+        if (!rotate && enablePan) Pan(touchX - oldX, touchY - oldY, input.Height);
+        update();
+    }
+
+    // One finger's position, or the middle of two and the distance between them.
+    private void MeasureTouch()
+    {
+        var (_, x, y) = fingers[0];
+        if (fingers.Count == 1) { (touchX, touchY, touchDistance) = (x, y, 0); return; }
+        var (_, u, v) = fingers[1];
+        (touchX, touchY, touchDistance) = ((x + u) / 2, (y + v) / 2, Math.Sqrt((u - x) * (u - x) + (v - y) * (v - y)));
+    }
+
+    private void StartTouch()
+    {
+        touchAction = (fingers.Count, fingers.Count == 1 ? touches.ONE : touches.TWO) switch
+        {
+            (1, THREE.TOUCH.ROTATE) when enableRotate => THREE.TOUCH.ROTATE,
+            (1, THREE.TOUCH.PAN) when enablePan => THREE.TOUCH.PAN,
+            (2, THREE.TOUCH.DOLLY_PAN) when enableZoom || enablePan => THREE.TOUCH.DOLLY_PAN,
+            (2, THREE.TOUCH.DOLLY_ROTATE) when enableZoom || enableRotate => THREE.TOUCH.DOLLY_ROTATE,
+            _ => null
+        };
+        if (touchAction is null) return;
+        MeasureTouch();
+        events.Dispatch("start");
     }
 
     private void Wheel(double steps)
     {
-        if (!enabled || !enableZoom || dragButton is not null || steps == 0) return;
+        if (!enabled || !enableZoom || dragButton is not null || touchAction is not null || steps == 0) return;
         if (!double.IsFinite(steps))
             throw new RenderContractException("THREE_ORBIT_INPUT", "Scroll steps must be finite.");
         events.Dispatch("start");
@@ -186,7 +256,8 @@ public sealed class OrbitControls : IDisposable
     {
         surface.Pointer -= Pointer;
         surface.Wheel -= Wheel;
-        (dragButton, dragAction) = (null, null);
+        (dragButton, dragAction, touchAction) = (null, null, null);
+        fingers.Clear();
         events.Clear();
     }
 }

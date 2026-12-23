@@ -79,8 +79,14 @@ public abstract class ThreeSceneRules<TScene> : IRetainedSceneRules, ISkeletonTh
     public void PresentPointerSample(Engine.Gameplay.PointerSample pointer)
     {
         // The desktop window cancels every pointer when it loses focus: that is the scene window's blur.
-        if (pointer.Kind == PointerEventKind.CancelAll) { createdRenderer?.DispatchBlur(); return; }
-        if (createdRenderer?.domElement is not { } surface || pointer.Pointer.Source != InputSource.Mouse ||
+        if (pointer.Kind == PointerEventKind.CancelAll)
+        {
+            createdRenderer?.domElement.CancelTouches();
+            createdRenderer?.DispatchBlur();
+            return;
+        }
+        bool touch = pointer.Pointer.Source == InputSource.Touch;
+        if (createdRenderer?.domElement is not { } surface || !touch && pointer.Pointer.Source != InputSource.Mouse ||
             (pointer.SurfaceHeight <= 0 && pointer.Kind is PointerEventKind.Down or PointerEventKind.Move)) return;
         var action = pointer.Kind switch
         {
@@ -97,7 +103,12 @@ public abstract class ThreeSceneRules<TScene> : IRetainedSceneRules, ISkeletonTh
         };
         // J10: the window reports device pixels; the page sees CSS pixels (clientX = device pixels / devicePixelRatio).
         double scale = hostWindow?.DevicePixelRatio ?? 1;
-        surface.DispatchPointer(new(action, button, pointer.Position.X / scale, pointer.Position.Y / scale, pointer.SurfaceHeight / scale));
+        surface.DispatchPointer(new(action, button, pointer.Position.X / scale, pointer.Position.Y / scale, pointer.SurfaceHeight / scale)
+        {
+            // The mouse is pointer 1, as in browsers; each finger has its own number.
+            pointerId = touch ? pointer.Pointer.Id + 2 : 1,
+            pointerType = touch ? "touch" : "mouse"
+        });
     }
 
     public void SetupScene(SceneDraw draw)

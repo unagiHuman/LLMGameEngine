@@ -18,6 +18,7 @@ This page lists only the differences that do not stop the game: the scene runs a
 - Captures, input replays, `--stats` and development sessions draw at the window's pixels with `window.devicePixelRatio` 1, so `setPixelRatio` takes only 1 and `setSize` only the window's size there. `Create()` runs with a 1280 × 720 window and an empty `location.search`; the real size arrives before the first `resize` event and the requested view before the first frame.
 - Space and R also run host actions. Escape closes the window.
 - Pointer and wheel listeners on `window` need the renderer to exist. They receive the events of its `domElement`.
+- Fingers are pointer events, as in browsers: `pointerType` is `"touch"`, each finger has its own `pointerId`, and what it goes down on keeps receiving its events until it is lifted. There are no `touchstart`/`touchmove`/`touchend` and no mouse events after a tap; a tap gives `click`. `setPointerCapture` and `lostpointercapture` work on the canvas and on HTML elements. A game created before this keeps its `ThreeSceneRules.cs`, which passes only the mouse.
 - `WebGLRenderer` accepts `alpha: false`, `depth: true`, `stencil: false`, `premultipliedAlpha: true`, `preserveDrawingBuffer: false` and any `powerPreference`. Other values stop.
 - `PointerLockControls` does not hide or confine the cursor. Turning stops at the window edge.
 

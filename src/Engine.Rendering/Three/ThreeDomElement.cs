@@ -21,6 +21,12 @@ public static partial class THREE
     }
     public readonly record struct PointerEvent(PointerAction Action, MouseButton Button, double X, double Y, double Height)
     {
+        /// <summary>1 for the mouse; each finger has its own number while it is down.</summary>
+        public int pointerId { get; init; } = 1;
+        /// <summary>"mouse" or "touch".</summary>
+        public string pointerType { get; init; } = "mouse";
+        /// <summary>False for a finger put down while another one is.</summary>
+        public bool isPrimary { get; init; } = true;
         public double clientX => X;
         public double clientY => Y;
         public int button { get; init; } = -1;
@@ -67,7 +73,7 @@ public static partial class THREE
     }
 
     /// <summary>A presentation input surface. The Windows host supplies client pixels and normalized scroll steps.</summary>
-    public sealed class DomElement
+    public sealed partial class DomElement
     {
         internal event Action<PointerEvent>? Pointer;
         internal event Action<double>? Wheel;
@@ -96,14 +102,16 @@ public static partial class THREE
         public void removeEventListener(string type, Action<WheelEvent> callback)
             => wheelListeners.Remove(WheelType(type), callback);
 
-        internal static bool IsPointer(string type) => type is "pointerdown" or "pointermove" or "pointerup" or "pointercancel" or "click";
+        internal static bool IsPointer(string type) => type is "pointerdown" or "pointermove" or "pointerup" or "pointercancel" or "lostpointercapture" or "click";
         internal static string PointerType(string type) => IsPointer(type)
-            ? type : throw ThreeContract.Unsupported($"domElement event '{type}'", "Use pointerdown, pointermove, pointerup, pointercancel or click.");
+            ? type : throw ThreeContract.Unsupported($"domElement event '{type}'", "Use pointerdown, pointermove, pointerup, pointercancel, lostpointercapture or click (fingers are pointer events too).");
         internal static string WheelType(string type) => type == "wheel"
             ? type : throw ThreeContract.Unsupported($"domElement event '{type}'", "Use wheel.");
 
+        /// <summary>One pointer event of the host. A finger has pointerType "touch" and a pointerId of its own.</summary>
         public void DispatchPointer(PointerEvent input)
         {
+            if (input.pointerType == "touch") { DispatchTouch(input); return; }
             int before = mouseButtons;
             int bit = input.Button switch { MouseButton.Left => 1, MouseButton.Right => 2, _ => 4 };
             mouseButtons = input.Action switch
@@ -116,7 +124,8 @@ public static partial class THREE
             // The visible HTML is over the canvas: an element under the pointer takes the event. Controls keep a drag that
             // started on the canvas (setPointerCapture) and a locked pointer.
             var page = SceneWindow?.Html;
-            var target = Locked || held && Pointer is not null ? null : page?.Hit(input.X, input.Y);
+            var target = Captured(input.pointerId, page, out var owner) ? owner
+                : Locked || held && Pointer is not null ? null : page?.Hit(input.X, input.Y);
             if (target is null || input.Action == PointerAction.Cancel) Pointer?.Invoke(input);
             if (input.Action == PointerAction.Down && before == 0) held = target is null;
             if (mouseButtons == 0) held = false;
@@ -145,6 +154,8 @@ public static partial class THREE
                 if (type == "pointerdown" && input.Button == MouseButton.Left) (pressed, pressedCanvas) = (target, target is null);
                 if (type is "pointerdown" or "pointerup" or "pointercancel") page?.Press(type == "pointerdown" ? target : null);
                 Bubble(type, e, target, target is null);
+                if (mouseButtons == 0) Release(input.pointerId);
+                SendLost(e);
                 // A primary-button press and release is a click on what holds both.
                 if (input.Action == PointerAction.Up && input.Button == MouseButton.Left && (before & 1) != 0)
                 {
@@ -158,10 +169,11 @@ public static partial class THREE
         }
 
         // The canvas or the element's listeners, those of the elements around it, then the window's.
-        private void Bubble(string type, PointerEvent e, HtmlElement? target, bool canvas)
+        private void Bubble(string type, PointerEvent e, HtmlElement? target, bool canvas, PointerEvent? controls = null)
         {
             propagationStopped = false;
-            if (canvas) pointerListeners.Dispatch(type, e); else target?.Bubble(type, e);
+            if (canvas) { pointerListeners.Dispatch(type, e); if (controls is { } input) Pointer?.Invoke(input); }
+            else target?.Bubble(type, e);
             if (!propagationStopped) WindowPointer.Dispatch(type, e);
             propagationStopped = false;
         }

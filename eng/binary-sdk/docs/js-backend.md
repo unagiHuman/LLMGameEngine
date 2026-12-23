@@ -55,7 +55,8 @@ game thread; its WebGL2 calls run on the engine's Vulkan device and draw the win
   and focus changes go through the window's own input path at fixed frames, without OS input. Version 1:
   `{"version":1,"events":[{"frame":5,"type":"pointerDown","button":"left","x":320,"y":180},{"frame":10,"type":"movement","dx":20,"dy":0},{"frame":20,"type":"keyDown","code":"Escape"}]}`.
   Types: `keyDown` / `keyUp` (`code`, optional `key`), `pointerDown` / `pointerUp` (`button`, `x`, `y`), `pointerMove`
-  (`x`, `y`), `movement` (`dx`, `dy`), `focus` (`focused`). Pages log what they check with `console.log`.
+  (`x`, `y`), `movement` (`dx`, `dy`), `focus` (`focused`). With `"finger"` (0 to 9) `pointerDown`, `pointerMove`,
+  `pointerUp` and `pointerCancel` are that finger (`pointerType` `touch`) instead of the mouse. Pages log what they check with `console.log`.
 
 ## Development reload
 
