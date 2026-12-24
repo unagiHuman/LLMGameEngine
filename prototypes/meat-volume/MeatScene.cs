@@ -20,7 +20,7 @@ internal sealed class MeatScene
     private readonly ForwardMaterial[] materials;
     public readonly float BoardTop; public MeatSkin? Skin { get; }
     public float Yaw = .55f, Pitch = .50f, Distance = .62f; public Vector3 Target = new(0, -.01f, 0);
-    public MeatFire? Fire { get; } public MeatKindle? Kindle { get; } private readonly ForwardMesh? camp;
+    public MeatFire? Fire { get; } public MeatKindle? Kindle { get; } public MeatSpit? Spit { get; } private readonly ForwardMesh? camp;
     public long UploadedVertices { get; private set; }
     public Vector3 Eye { get; private set; }
 
@@ -46,7 +46,7 @@ internal sealed class MeatScene
         if (fire) { programs.Remove("iron"); programs.Remove("table"); /* at most eight programs; "camp" draws all that stands around the fire */ programs["camp"] = Lit("camp", MeatCamp.Glsl, "noise"); programs["flame"] = Clear("flame", MeatFire.FlameGlsl, true, "noise"); } return new(programs);
     }
 
-    public MeatScene(MeatVolume volume, MeatSurface surface, MeatSoft soft, bool plain = false, bool skin = false, bool hide = false, bool fire = false, bool kindle = false)
+    public MeatScene(MeatVolume volume, MeatSurface surface, MeatSoft soft, bool plain = false, bool skin = false, bool hide = false, bool fire = false, bool kindle = false, bool spit = false)
     {
         (this.volume, this.surface, Soft) = (volume, surface, soft); tissue = MeatTissue.For(volume);
         float low = 0; foreach (var p in surface.Patches.Values) foreach (var c in p.Vertices) low = Math.Min(low, c.Position.Y);
@@ -57,7 +57,7 @@ internal sealed class MeatScene
         soft.PlateMiddle = new(.425f, 0); soft.PlateHalf = new(.13f, .15f); soft.PlateTop = low; Heat = new(volume, soft); Smoke = new(Heat); Juice = new(volume, soft, Heat);
         plate = Slab("plate", new(.295f, low - .025f, -.15f), new(.555f, low, .15f));
         knife = Knife();
-        if (fire) { Heat.Fire = Juice.Fire = Fire = new(soft); soft.TableTop = Fire.Ground; camp = Fire.Camp.Still(Hash, soft.BoardHalf); if (kindle) Kindle = new(Fire); }
+        if (fire) { Heat.Fire = Juice.Fire = Fire = new(soft, spit); soft.TableTop = Fire.Ground; if (spit) { soft.PlateOpen = true; Spit = new(volume, soft, Fire, new(.17f, low + .055f, .15f)); } camp = Fire.Camp.Still(Hash, soft.BoardHalf); if (kindle) Kindle = new(Fire); }
         ForwardMaterial M(string id, float roughness, Dictionary<string, Texture2DAsset>? textures = null) =>
             new(id, Vector4.One, 0, roughness, [255, 255, 255, 255], Hash, "MeatScene") { ProgramBinding = new(id, textures: textures) };
         var meat = new Dictionary<string, Texture2DAsset> { ["fiber"] = Image("longitudinal"), ["grain"] = Image("cross-section") }; var wood = new Dictionary<string, Texture2DAsset>();
@@ -170,7 +170,7 @@ internal sealed class MeatScene
     public bool InTurns; private readonly List<Piecewise> uncoloured = [];
     private void Colour()
     {
-        cool++; if (looked != Heat.Version) { cool = 0; bool soon = looked < 0; looked = Heat.Version; uncoloured.Clear(); uncoloured.AddRange(meshes.Values); if (soon || !InTurns) share = uncoloured.Count; else share = (uncoloured.Count + 2) / 3; }
+        cool++; if (looked != Heat.Version) { cool = 0; bool soon = looked < 0 || uncoloured.Count > 0; /* pictures come more slowly than heat: do not begin again with the same third */ looked = Heat.Version; uncoloured.Clear(); uncoloured.AddRange(meshes.Values); if (soon || !InTurns) share = uncoloured.Count; else share = (uncoloured.Count + 2) / 3; }
         if (uncoloured.Count == 0) return; var list = uncoloured[..Math.Min(share, uncoloured.Count)]; uncoloured.RemoveRange(0, list.Count); var work = new List<(Piecewise Mesh, int From, Vector4[] Color, Vector2[] Tissue)>();
         foreach (var m in list)
         {
@@ -223,7 +223,7 @@ internal sealed class MeatScene
                 if (m.Pucker is { } folds) { float alpha = tint![n].W; done = Math.Clamp((alpha - (m.Uncut[n].IsCut ? .5f : 0)) / .49f, 0, 1); if (done > 0) { ref readonly var f = ref folds[n]; up = Vector3.Normalize(up - done * new Vector3(Vector3.Dot(f.X, up), Vector3.Dot(f.Y, up), Vector3.Dot(f.Z, up))); } }
                 m.Up![n] = up; var (p, normal) = m.Hooks[n].Cell >= 0 ? Soft.Deform(m.Hooks[n], up) : (m.Rest[n].Position, up);
                 if (done > 0) p += done * (m.Hooks[n].Cell >= 0 ? Soft.Deform(m.Hooks[n], m.Pucker![n].Way).Normal : m.Pucker![n].Way) * m.Pucker[n].Far;
-                if (p.Y < floor && p.Y > floor - .003f && (MathF.Abs(p.X) < .27f && MathF.Abs(p.Z) < deep || MathF.Abs(p.X - .425f) < .13f && MathF.Abs(p.Z) < .15f)) p.Y = floor; // contact points are 6 mm apart; hide what lies between them
+                if (p.Y < floor && p.Y > floor - .003f && (MathF.Abs(p.X) < .27f && MathF.Abs(p.Z) < deep || !Soft.PlateOpen && MathF.Abs(p.X - .425f) < .13f && MathF.Abs(p.Z) < .15f)) p.Y = floor; // contact points are 6 mm apart; hide what lies between them
                 vertices[n] = new(p, normal, shown[n]);
             }
         }); moving.Clear();
@@ -324,7 +324,7 @@ internal sealed class MeatScene
     {
         var list = new List<ForwardMesh>(meshes.Count + 2); var instances = new List<ForwardInstance>(meshes.Count + 2);
         void Add(ForwardMesh mesh, int material, Matrix4x4 world, bool shadow = false) { list.Add(mesh); instances.Add(new((uint)list.Count, list.Count - 1, material, world, shadow || material is not (3 or > 4), mesh.Id)); }
-        int air0 = materials.Length - 1; if (Fire is null) { Add(board, 1, Matrix4x4.Identity); Add(table, 3, Matrix4x4.Identity); Add(plate, 4, Matrix4x4.Identity); } else { Add(camp!, air0 - 1, Matrix4x4.Identity); Add(Fire.Bed(Hash), air0 - 1, Matrix4x4.Identity); if (Kindle is not null) foreach (var (mesh, world) in Kindle.Draw(Hash)) Add(mesh, air0 - 1, world, true); } foreach (var w in walls) Add(w, 3, Matrix4x4.Identity);
+        int air0 = materials.Length - 1; if (Fire is null) { Add(board, 1, Matrix4x4.Identity); Add(table, 3, Matrix4x4.Identity); Add(plate, 4, Matrix4x4.Identity); } else { Add(camp!, air0 - 1, Matrix4x4.Identity); Add(Fire.Bed(Hash), air0 - 1, Matrix4x4.Identity); if (Spit is not null) { var (mesh, world) = Spit.Draw(Hash); Add(mesh, air0 - 1, world, true); } if (Kindle is not null) foreach (var (mesh, world) in Kindle.Draw(Hash)) Add(mesh, air0 - 1, world, true); } foreach (var w in walls) Add(w, 3, Matrix4x4.Identity);
         if (meat) foreach (var m in meshes.Values) Add(m.Drawn, 0, Matrix4x4.Identity); if (meat && Skin is not null) foreach (var m in Sheet()) Add(m, 2, Matrix4x4.Identity);
         if (blade is { } k)
         {

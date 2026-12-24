@@ -39,6 +39,8 @@ public sealed class MeatSoft
     public float MeatFriction { get; init; } = .4f;
     public float BoardTop = float.NegativeInfinity, TableTop = float.NegativeInfinity; public Vector2 BoardHalf = new(.27f, .18f);
     /// <summary>A second raised slab: the hot plate. Middle and half size along x and z, and its top.</summary>
+    /// <summary>There is no plate or grate: what is let go there falls through.</summary>
+    public bool PlateOpen;
     public Vector2 PlateMiddle, PlateHalf; public float PlateTop = float.NegativeInfinity;
     /// <summary>No cell counts as emptier than this, so no corner becomes too light to stay calm.</summary>
     public float LeastFill { get; init; } = .2f;
@@ -590,6 +592,7 @@ public sealed class MeatSoft
             if ((sub & 1) == 0) for (int k = 0; k < meetingCount; k++) Touch(meetings[k]); else for (int k = meetingCount - 1; k >= 0; k--) Touch(meetings[k]);
             if (Knife is { } blade) { Vector3 along = Vector3.Normalize(blade.B - blade.A), up = -blade.Travel; up = Vector3.Normalize(up - along * Vector3.Dot(up, along)); var side = Vector3.Cross(along, up); float length = Vector3.Distance(blade.A, blade.B); foreach (int n in onBlade) TouchBlade(n, blade.A, along, up, side, length); }
             foreach (var (n, offset, weight) in held) { var pull = (goal + Vector3.Transform(offset, handTurn) - Blend(x, samples[n].Cell, samples[n].Lo, samples[n].Hi)) * (.5f * weight); float l = pull.Length(), most = .003f * weight; if (l > most) pull *= most / l; Push(n, pull); }
+            if (Spit is { Pins.Count: > 0 }) HoldOnStick();
             foreach (int n in onBoard) if (cells[samples[n].Cell].Bone == 0) TouchBoard(n);
             if (stiff) SettleBone(h);
             Lap(2); float keep = 1 - .15f * h; const float fastest = 4;
@@ -748,7 +751,7 @@ public sealed class MeatSoft
         float ex = BoardHalf.X - MathF.Abs(p.X), ez = BoardHalf.Y - MathF.Abs(p.Z), top = BoardTop - p.Y;
         if (ex > 0 && ez > 0 && top > 0) { deep = top; if (top > .01f && Math.Min(ex, ez) < top) { deep = Math.Min(ex, ez); normal = ex < ez ? new Vector3(MathF.Sign(p.X), 0, 0) : new Vector3(0, 0, MathF.Sign(p.Z)); } }
         float qx = PlateHalf.X - MathF.Abs(p.X - PlateMiddle.X), qz = PlateHalf.Y - MathF.Abs(p.Z - PlateMiddle.Y), over = PlateTop - p.Y;
-        if (qx > 0 && qz > 0 && over > 0) { deep = over; normal = Vector3.UnitY; if (over > .01f && Math.Min(qx, qz) < over) { deep = Math.Min(qx, qz); normal = qx < qz ? new Vector3(MathF.Sign(p.X - PlateMiddle.X), 0, 0) : new Vector3(0, 0, MathF.Sign(p.Z - PlateMiddle.Y)); } }
+        if (!PlateOpen && qx > 0 && qz > 0 && over > 0) { deep = over; normal = Vector3.UnitY; if (over > .01f && Math.Min(qx, qz) < over) { deep = Math.Min(qx, qz); normal = qx < qz ? new Vector3(MathF.Sign(p.X - PlateMiddle.X), 0, 0) : new Vector3(0, 0, MathF.Sign(p.Z - PlateMiddle.Y)); } }
         return (deep, normal);
     }
     private void TouchBoard(int n)
@@ -797,6 +800,49 @@ public sealed class MeatSoft
     public Vector3 Hand => hand;
     public void Release() { held.Clear(); parting.Clear(); ripping.Clear(); led = false; Bone.Held = null; }
 
+    // ---- on a stick --------------------------------------------------------------------------------------------------
+
+    /// <summary>A stick through a lump, along its own x. The pins are grains around it, with their places beside it.</summary>
+    public sealed class Stick
+    {
+        public Vector3 At; public Quaternion Turn = Quaternion.Identity;
+        /// <summary>0: every pin where it was taken; 1: in its place on the stick.</summary>
+        public float Drawn; internal readonly List<(int Grain, Vector3 From, Vector3 To)> Pins = [];
+    }
+    public Stick? Spit;
+    /// <summary>Fixes a lump on the stick: a ring of grains every centimetre, far enough out that the lump cannot slip round. The stick goes through the middle of every slice, so a lump that hung bent is drawn straight, by <see cref="Stick.Drawn"/>.</summary>
+    internal int Pin(int piece, Vector3 at, Quaternion turn)
+    {
+        const float Slice = .010f; if (Spit is not { } s) return 0; s.Pins.Clear(); (s.At, s.Turn, s.Drawn) = (at, turn, 0); var back = Quaternion.Conjugate(turn); var own = new List<(int Grain, Vector3 At)>(); var middles = new Dictionary<int, (Vector3 Sum, int Count)>();
+        for (int i = 0; i < volume.Inside.Length; i++) if (volume.Inside[i] && PieceOf(i) == piece) { var p = Vector3.Transform(At(i) - at, back); own.Add((i, p)); int k = (int)MathF.Floor(p.X / Slice); middles.TryGetValue(k, out var m); middles[k] = (m.Sum + p, m.Count + 1); }
+        int most = middles.Values.Select(m => m.Count).DefaultIfEmpty(1).Max(); var best = new Dictionary<(int, int), (float Off, int Grain, Vector3 From, Vector3 To)>();
+        foreach (var (grain, p) in own)
+        {
+            int k = (int)MathF.Floor(p.X / Slice); var m = middles[k]; if (m.Count < most / 6) continue; /* the thin ends hang free */ var to = (p - m.Sum / m.Count) with { X = p.X }; float r = MathF.Sqrt(to.Y * to.Y + to.Z * to.Z); if (r > .011f) continue;
+            var key = (k, (to.Y > 0 ? 1 : 0) + (to.Z > 0 ? 2 : 0)); float off = MathF.Abs(r - .008f); if (!best.TryGetValue(key, out var was) || off < was.Off) best[key] = (off, grain, p, to);
+        }
+        foreach (var (_, grain, from, to) in best.Values) s.Pins.Add((grain, from, to)); if (Wake(piece)) Schedule(); return s.Pins.Count;
+    }
+    public void MoveStick(Vector3 at, Quaternion turn)
+    {
+        if (Spit is not { } s) return; bool moved = Vector3.DistanceSquared(at, s.At) > 1e-10f || MathF.Abs(Quaternion.Dot(turn, s.Turn)) < .9999999f; (s.At, s.Turn) = (at, turn); if (s.Pins.Count == 0) return; s.Pins.RemoveAll(p => grainCell[p.Grain] < 0);
+        if (!moved) return; bool woke = false; foreach (int piece in s.Pins.Select(p => PieceOf(p.Grain)).Distinct().ToArray()) woke |= Wake(piece); if (woke) Schedule();
+    }
+    /// <summary>The meat may shrink along the stick, but it stays around it and turns with it.</summary>
+    private void HoldOnStick()
+    {
+        var s = Spit!; var along = Vector3.Transform(Vector3.UnitX, s.Turn); float mean = 0; int count = 0;
+        foreach (var (grain, near, to) in s.Pins) if (grainCell[grain] is >= 0 and var cell && !cells[cell].Asleep) { mean += Vector3.Dot(s.At + Vector3.Transform(Vector3.Lerp(near, to, s.Drawn), s.Turn) - At(grain), along); count++; }
+        if (count == 0) return; mean /= count;
+        foreach (var (grain, near, to) in s.Pins)
+        {
+            int cell = grainCell[grain]; if (cell < 0 || cells[cell].Asleep) continue; var (lo, hi) = Weights(new Vector3(grain % volume.Nx % Side + .5f, grain / volume.Nx % volume.Ny % Side + .5f, grain / (volume.Nx * volume.Ny) % Side + .5f) / Side);
+            var pull = s.At + Vector3.Transform(Vector3.Lerp(near, to, s.Drawn), s.Turn) - Blend(x, cell, lo, hi); pull += along * (mean - Vector3.Dot(pull, along)); pull *= .5f; float l = pull.Length(); if (l > .003f) pull *= .003f / l;
+            float yield = 0; for (int k = 0; k < 8; k++) { float t = k < 4 ? lo[k] : hi[k - 4]; yield += w[corners[cell * 8 + k]] * t * t; } if (yield < 1e-9f) continue;
+            for (int k = 0; k < 8; k++) { int n = corners[cell * 8 + k]; x[n] += pull * (w[n] * (k < 4 ? lo[k] : hi[k - 4]) / yield); }
+        }
+    }
+
     // ---- cooking ---------------------------------------------------------------------------------------------------
 
     private readonly HashSet<int> restless = [];
@@ -813,7 +859,7 @@ public sealed class MeatSoft
     internal HashSet<int> LumpsOnPlate(float reach = .003f)
     {
         var found = new HashSet<int>(); if (float.IsNegativeInfinity(PlateTop)) return found;
-        for (int n = 0; n < sampleCount; n++) { var p = Blend(x, samples[n].Cell, samples[n].Lo, samples[n].Hi); if (p.Y < PlateTop + reach && p.Y > PlateTop - .01f && MathF.Abs(p.X - PlateMiddle.X) < PlateHalf.X && MathF.Abs(p.Z - PlateMiddle.Y) < PlateHalf.Y) found.Add(cells[samples[n].Cell].Piece); }
+        for (int n = 0; n < sampleCount; n++) { var p = Blend(x, samples[n].Cell, samples[n].Lo, samples[n].Hi); if (p.Y < PlateTop + reach && p.Y > PlateTop - (PlateOpen ? .12f : .01f) && MathF.Abs(p.X - PlateMiddle.X) < PlateHalf.X && MathF.Abs(p.Z - PlateMiddle.Y) < PlateHalf.Y) found.Add(cells[samples[n].Cell].Piece); }
         return found;
     }
     /// <summary>Height above the plate of the open face at a distance, in grains, along an axis from a grain. Gap: only where the face looks down. Height: also for the sides, not for the top.</summary>

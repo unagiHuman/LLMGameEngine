@@ -13,7 +13,9 @@ public sealed class MeatFire
     /// <summary>Radiant heat of the embers at the grate, W/m2, and the temperature of the gas between the bars. Set so that a thin steak browns in one to two minutes a side, not measured.</summary>
     public const float Radiance = 22000, Gas = 240, GasContact = 26, BarTemperature = 105;
     public readonly Vector2 Middle, Half; public readonly float Top, Ground; private readonly MeatSoft soft; private readonly Random random = new(29);
-    public MeatFire(MeatSoft soft) { this.soft = soft; Middle = soft.PlateMiddle; Half = soft.PlateHalf; Top = soft.PlateTop; Ground = Top - Deep; Camp = new(this); var r = new Random(7); for (int n = 0; n < flames.Length; n++) flames[n] = Fresh(r, n); }
+    /// <summary>Meat turns on a stick over the embers, and no grate lies between.</summary>
+    public readonly bool Spit;
+    public MeatFire(MeatSoft soft, bool spit = false) { this.soft = soft; Spit = spit; Middle = soft.PlateMiddle; Half = soft.PlateHalf; Top = soft.PlateTop; Ground = Top - Deep; Camp = new(this); var r = new Random(7); for (int n = 0; n < flames.Length; n++) flames[n] = Fresh(r, n); }
 
     /// <summary>Height of the embers. The bed is a flat heap.</summary>
     public float Embers(float x, float z) { float a = (x - Middle.X) / .125f, b = (z - Middle.Y) / .150f; return Ground + .042f * Math.Max(0, 1 - MathF.Pow(a * a + b * b, 1.4f)); }
@@ -26,7 +28,7 @@ public sealed class MeatFire
         float up = p.Y - Top, x = MathF.Abs(p.X - Middle.X) / Half.X, z = MathF.Abs(p.Z - Middle.Y) / Half.Y; if (up > Reach || up < -.1f || x > 1.15f || z > 1.15f) return default;
         float sees = Math.Clamp(.36f - .64f * way.Y, 0, 1), far = .085f / (.085f + Math.Max(0, up)), edge = Math.Clamp((1.15f - Math.Max(x, z)) / .35f, 0, 1), blaze = 0;
         for (int n = 0; n < flareCount; n++) { ref readonly var f = ref flares[n]; float dx = p.X - f.At.X, dz = p.Z - f.At.Z; blaze += f.Now * MathF.Exp(-(dx * dx + dz * dz) / (.022f * .022f)); }
-        float off = MathF.Abs(MathF.IEEERemainder(p.X - Middle.X - Pitch / 2, Pitch)); /* a stick below the meat keeps the glow off it */ if (way.Y < -.3f && up < .02f) sees *= 1 - .75f * Math.Clamp((Shade - off) / .002f, 0, 1) * (1 - up / .02f); return (Strength * sees * far * edge * (1 + Math.Min(.8f, .6f * blaze)), way.Y < -.3f ? Strength * MathF.Exp(-Math.Max(0, up - .0006f) / .0011f) * Math.Clamp((Bar - off) / .001f + .5f, 0, 1) : 0);
+        if (Spit) return (Strength * sees * far * edge * (1 + Math.Min(.8f, .6f * blaze)), 0); float off = MathF.Abs(MathF.IEEERemainder(p.X - Middle.X - Pitch / 2, Pitch)); /* a stick below the meat keeps the glow off it */ if (way.Y < -.3f && up < .02f) sees *= 1 - .75f * Math.Clamp((Shade - off) / .002f, 0, 1) * (1 - up / .02f); return (Strength * sees * far * edge * (1 + Math.Min(.8f, .6f * blaze)), way.Y < -.3f ? Strength * MathF.Exp(-Math.Max(0, up - .0006f) / .0011f) * Math.Clamp((Bar - off) / .001f + .5f, 0, 1) : 0);
     }
 
     // ---- what falls in -----------------------------------------------------------------------------------------------
@@ -57,7 +59,9 @@ public sealed class MeatFire
     }
     private void Throw(Vector3 at) { if (sparkCount < sparks.Length) sparks[sparkCount++] = new() { At = at + new Vector3(0, .004f, 0), Speed = new(R(-.13f, .13f), R(.35f, .95f), R(-.13f, .13f)), Life = R(.35f, 1.1f) }; }
     private float R(float lo, float hi) => lo + (hi - lo) * random.NextSingle();
-    private Flame Fresh(Random r, int n) { float a = n * 2.4f + r.NextSingle(), far = MathF.Sqrt((n + .5f) / flames.Length); return new() { At = Middle + new Vector2(MathF.Cos(a) * .112f, MathF.Sin(a) * .135f) * far, Life = .9f + 1.6f * r.NextSingle(), Age = r.NextSingle(), Tall = .05f + .06f * r.NextSingle(), Wide = .012f + .010f * r.NextSingle(), Seed = r.NextSingle() }; }
+    /// <summary>Under a spit the logs burn at the back, and the meat hangs over the glowing embers in front of them.</summary>
+    private Vector2 Spot(float a, float far) { var p = new Vector2(MathF.Cos(a) * .112f, MathF.Sin(a) * .135f) * far; if (Spit) p.Y = -.045f - .085f * MathF.Abs(p.Y) / .135f; return Middle + p; }
+    private Flame Fresh(Random r, int n) { float a = n * 2.4f + r.NextSingle(), far = MathF.Sqrt((n + .5f) / flames.Length); return new() { At = Spot(a, far), Life = .9f + 1.6f * r.NextSingle(), Age = r.NextSingle(), Tall = .05f + .06f * r.NextSingle(), Wide = .012f + .010f * r.NextSingle(), Seed = r.NextSingle() }; }
 
     /// <summary>One step of the fire, in real time.</summary>
     public void Step(float dt)
@@ -74,7 +78,7 @@ public sealed class MeatFire
             if (s.At.Y > Top - .004f && Covered(s.At.X, s.At.Z) < s.At.Y) continue; sparks[left++] = s;
         }
         sparkCount = left; sparkDue -= dt; if (sparkDue < 0 && Strength > .5f) { sparkDue = R(.10f, .7f); float a = R(0, MathF.Tau), far = R(0, .1f); Throw(new(Middle.X + MathF.Cos(a) * far, Ground + .035f, Middle.Y + MathF.Sin(a) * far)); }
-        for (int n = 0; n < flames.Length; n++) { ref var f = ref flames[n]; f.Age += dt; if (f.Age < f.Life) continue; float a = R(0, MathF.Tau), far = MathF.Sqrt(R(.05f, 1)); f = new() { At = Middle + new Vector2(MathF.Cos(a) * .112f, MathF.Sin(a) * .135f) * far, Life = R(.7f, 2.2f), Tall = R(.05f, .125f), Wide = R(.011f, .023f), Seed = random.NextSingle() }; }
+        for (int n = 0; n < flames.Length; n++) { ref var f = ref flames[n]; f.Age += dt; if (f.Age < f.Life) continue; float a = R(0, MathF.Tau), far = MathF.Sqrt(R(.05f, 1)); f = new() { At = Spot(a, far), Life = R(.7f, 2.2f), Tall = R(.05f, .125f), Wide = R(.011f, .023f), Seed = random.NextSingle() }; }
     }
 
     // ---- where the meat is in the way ----------------------------------------------------------------------------------
@@ -115,13 +119,13 @@ public sealed class MeatFire
         foreach (var (_, at, tall, wide, strong, seed) in list)
         {
             // The gas climbs until meat stops it, then runs along its underside and up beside it.
-            var p = at; float step = tall / (Rows - 1); var side = Vector3.Normalize(Vector3.Cross(Vector3.UnitY, eye - at)); float spread = 1, cut = 1;
+            var p = at; float free = Spit ? Covered(at.X, at.Z) - at.Y : 0, step = (Spit && free < 1 ? Math.Min(tall, Math.Max(.03f, free)) : tall) / (Rows - 1); var side = Vector3.Normalize(Vector3.Cross(Vector3.UnitY, eye - at)); float spread = 1, cut = 1;
             for (int r = 0; r < Rows; r++)
             {
                 float t = r / (Rows - 1f); if (r > 0)
                 {
-                    var away = Away(p.X, p.Z); float roof = Covered(p.X, p.Z); var way = new Vector3(away.X * .9f, 1, away.Y * .9f); way = Vector3.Normalize(way); var to = p + way * step;
-                    if (to.Y > roof - .002f && p.Y < roof + .03f) { var flat = away.LengthSquared() > 1e-4f ? Vector2.Normalize(away) : default; to = new(p.X + flat.X * step, Math.Min(p.Y, roof - .002f), p.Z + flat.Y * step); if (flat == default) cut *= .3f; spread = Math.Min(1.35f, spread + .1f); } p = to;
+                    var away = Away(p.X, p.Z); float roof = Covered(p.X, p.Z); var way = Spit ? Vector3.UnitY : new Vector3(away.X * .9f, 1, away.Y * .9f); way = Vector3.Normalize(way); var to = p + way * step;
+                    if (!Spit && to.Y > roof - .002f && p.Y < roof + .03f) { var flat = away.LengthSquared() > 1e-4f ? Vector2.Normalize(away) : default; to = new(p.X + flat.X * step, Math.Min(p.Y, roof - .002f), p.Z + flat.Y * step); if (flat == default) cut *= .3f; spread = Math.Min(1.35f, spread + .1f); } p = to;
                 }
                 float sway = MathF.Sin(time * 9 + seed * 40 - t * 5) * .10f * t; var c = p + side * (sway * wide * 3); float q = Math.Clamp(strong * cut, 0, 1); var pack = new Vector3(1.2f * (q - .5f), 0, 0); pack.Z = MathF.Sqrt(1 - pack.X * pack.X);
                 for (int k = 0; k < 2; k++) v[(count * Rows + r) * 2 + k] = new(c + side * ((k * 2 - 1) * wide * spread * 1.5f), pack, new(4 * (int)(seed * 63) + (k * 2 - 1), 4 * clock + t));
@@ -137,18 +141,18 @@ public sealed class MeatFire
         // Liquid is drawn as such: a ball with a neck or a tail, on a quad that faces the eye. The shader makes the round body from the profile; tail and length are in radii.
         int fall = 0; void Liquid(Vector3 at, float radius, Vector3 down, float tail, float length, bool held)
         {
-            if (fall >= Falling) return; var face = Vector3.Normalize(eye - at); var along = down - face * Vector3.Dot(down, face); if (along.LengthSquared() < 1e-4f) along = Vector3.Cross(face, Vector3.UnitX); along = Vector3.Normalize(along); tail = Math.Clamp(tail, 0, 8); length = Math.Clamp(length, .7f, 2.7f);
-            var cross = Vector3.Normalize(Vector3.Cross(face, along)) * (radius * 1.1f); along *= radius; int i = Tongues * Rows * 2 + (Sparks + fall++) * 4; float top = length + tail + .1f, end = length + .1f, side = held ? 4 : 0; var pack = Vector3.Normalize(new Vector3(1, -1 - (length - .7f) * .25f, tail * .075f));
-            v[i] = new(at - cross - along * top, pack, new(side - 1.1f, -top)); v[i + 1] = new(at + cross - along * top, pack, new(side + 1.1f, -top)); v[i + 2] = new(at + cross + along * end, pack, new(side + 1.1f, end)); v[i + 3] = new(at - cross + along * end, pack, new(side - 1.1f, end));
+            if (fall >= Falling) return; var face = Vector3.Normalize(eye - at); var along = down - face * Vector3.Dot(down, face); if (along.LengthSquared() < 1e-4f) along = Vector3.Cross(face, Vector3.UnitX); along = Vector3.Normalize(along); tail = Math.Clamp(tail, 0, 8); length = Math.Clamp(length, .7f, 3.4f);
+            float half = held ? 1.75f : 1.1f; var cross = Vector3.Normalize(Vector3.Cross(face, along)) * (radius * half); along *= radius; int i = Tongues * Rows * 2 + (Sparks + fall++) * 4; float top = held ? .15f : length + tail + .1f, end = held ? tail + .1f : length + .1f, side = held ? 4 : 0; var pack = Vector3.Normalize(new Vector3(1, -1 - (length - .7f) * .25f, tail * .075f));
+            v[i] = new(at - cross - along * top, pack, new(side - half, -top)); v[i + 1] = new(at + cross - along * top, pack, new(side + half, -top)); v[i + 2] = new(at + cross + along * end, pack, new(side + half, end)); v[i + 3] = new(at - cross + along * end, pack, new(side - half, end));
         }
-        const float Seen = 1.12f; // drawn a little larger than life, to be read from the player's distance
+        static float Read(float r) => 1.2f * (r + Math.Max(0, .0026f - r) * .40f); // a little larger than life, small ones more so
         juice.Falling((at, speed, radius, age, own) =>
         {
-            // The torn neck snaps back into the ball, which goes on wobbling; now and then a small drop from the neck follows.
-            radius *= Seen; float quick = speed.Length(), wobble = .24f * MathF.Exp(-age * 7) * MathF.Cos(age * 120), blur = quick / 260 / 2 / radius; var down = quick > .01f ? speed / quick : -Vector3.UnitY; Liquid(at, radius, down, 2.6f * MathF.Max(0, 1 - age / .07f), 1 + wobble + blur, false);
-            if ((own & 1) == 0 && age > .02f) { float small = radius * (.30f + .02f * (own >> 1 & 7)); Liquid(at - down * (radius * (3.4f + 9 * age)), small, down, 0, 1 + wobble * .5f + Math.Min(1.2f, blur * 2), false); }
+            // The torn thread runs into the ball, which goes on wobbling between flat and long. The thread leaves two or three far smaller drops. The faster, the longer the streak that an eye or a camera sees.
+            radius = Read(radius); float quick = speed.Length(), wobble = .26f * MathF.Exp(-age * 9) * MathF.Cos(age * 95), streak = quick / 260 / 2 / radius; Liquid(at, radius, -Vector3.UnitY, 2.2f * MathF.Max(0, 1 - age / .045f), 1 + wobble + streak, false);
+            for (int k = 0; k < (own % 5 == 0 ? 0 : 1 + own / 5 % 2); k++) { float luck = MathF.Abs(MathF.Sin(own * 7.13f + k * 2.7f)), small = radius * (k == 0 ? .20f + .16f * luck : .12f + .06f * luck), back = radius * (2.0f + 1.9f * luck + 2.8f * k) * Math.Min(1, .4f + age * 14) + .25f * age * (.05f + .03f * k); if (age > .012f) Liquid(at + new Vector3(0, back, 0), small, -Vector3.UnitY, 0, 1 + Math.Min(1.6f, quick / 260 / 2 / small), false); }
         });
-        juice.Hanging((at, radius, down, sag) => { radius *= Seen * (.55f + .45f * down); float low = radius * (1.7f * down - .8f) + sag * Seen; Liquid(at - Vector3.UnitY * low + Vector3.Normalize(eye - at) * (radius * .4f), radius, -Vector3.UnitY, Math.Max(0, low / radius - .75f), 1 + .10f * down, true); });
+        juice.Hanging((at, radius, deep) => { radius = Read(radius); Liquid(at + Vector3.UnitY * .0006f + Vector3.Normalize(eye - at) * (radius * .4f), radius, -Vector3.UnitY, deep, 1, true); });
         return new ForwardMesh("flames", v, Corners, hash, "MeatFire");
     }
 
@@ -170,32 +174,41 @@ public sealed class MeatFire
         varying vec3 vWorldPosition;
         uniform sampler2D opaqueViewDepth;
         uniform sampler2D opaqueColor;
-        """ + "\n" + Fast + "\n" + """
-        // Half the width of a drop at height y, downward, in radii: a ball, and above it a neck that is thin in the middle and wide where it holds on, or a tail that ends in a point.
-        float profile(float y, float tall, float tail, float grip) {
-            float ball = sqrt(max(0.0, 1.0 - y * y / (tall * tall))), up = -y, top = tall + tail; if (up < 0.0 || tail < 0.02) { return ball; }
-            float neck = mix(0.30 * max(0.0, 1.0 - up / top), 0.42 / (1.0 + 0.75 * tail) + 0.45 * exp((up - top) * 1.8), grip) * step(up, top);
-            // The ball runs into its neck without a corner, like a pear.
-            float high = 1.15 + 0.75 * min(1.0, 0.6 * tail), bell = up < high * tall ? 0.5 + 0.5 * cos(3.14159 * up / (high * tall)) : 0.0; return mix(ball, neck + (1.0 - min(neck, 1.0)) * bell, smoothstep(0.0, 0.8, tail));
+        varying vec3 vViewDirection;
+        """ + "\n" + Fast + "\n" + Mirror + "\n" + """
+        // A soft maximum: two bodies of liquid that touch run into one another without an edge.
+        float join(float a, float b, float k) { float h = max(k - abs(a - b), 0.0) / k; return max(a, b) + h * h * k * 0.25; }
+        // Half the width, in radii, at a depth y. Hanging: the wide foot on the wet skin, a neck that thins as it is drawn out, the bag below. Falling: a ball, at first with the rest of its thread above.
+        float profile(float y, float tall, float tail, bool held) {
+            if (held) {
+                float c = tail - 1.0, bag = sqrt(max(0.0, 1.0 - (y - c) * (y - c))), out2 = max(0.0, tail - 1.9), thin = 0.86 / (1.0 + 1.7 * out2 * sqrt(out2) + 0.6 * out2);
+                float neck = (thin + (0.95 - 0.35 * thin) * exp(-max(y, 0.0) / (0.30 + 0.10 * out2))) * (1.0 - smoothstep(c - 0.2, c + 0.35, y)); // Above, the bag tapers into the neck: a pear, later a tear.
+                float pear = (1.0 - smoothstep(c - 0.85, c - 0.05, y)) * 0.70 * exp(-max(0.0, c - y - 0.70) * 1.9); neck = max(neck, pear); return y > tail ? 0.0 : join(bag, neck, 0.90) * smoothstep(0.0, 0.06, tail - y + 0.03);
+            }
+            float ball = sqrt(max(0.0, 1.0 - y * y / (tall * tall))), up = -y, top = tall + tail; if (tail < 0.02) { return ball; }
+            return join(ball, 0.16 * smoothstep(0.0, 0.5, top - up) * step(0.0, up), 0.30 * step(0.0, up) + 0.001);
         }
         void main() {
             vec3 n = normalize(vNormal); gl_FragColor = vec4(0.0);
             if (n.x > 0.3 && n.y < -0.5) {
-                bool held = vUv.x > 2.0; float x = held ? vUv.x - 4.0 : vUv.x, y = vUv.y, tail = n.z / n.x / 0.075, tall = 0.7 + (-n.y / n.x - 1.0) * 4.0, grip = held ? 1.0 : 0.0;
-                float w = profile(y, tall, tail, grip), slope = clamp((profile(y + 0.03, tall, tail, grip) - profile(y - 0.03, tall, tail, grip)) / 0.06, -6.0, 6.0), r = abs(x) / max(w, 0.001);
+                bool held = vUv.x > 2.0; float x = held ? vUv.x - 4.0 : vUv.x, y = vUv.y, tail = n.z / n.x / 0.075, tall = 0.7 + (-n.y / n.x - 1.0) * 4.0, w = profile(y, tall, tail, held), r = abs(x) / max(w, 0.001);
                 if (w > 0.01 && r < 1.0) {
-                    float z = w * sqrt(max(0.0, 1.0 - r * r)); vec3 s = normalize(vec3(x, -w * slope, z + 0.02)); float rim = 1.0 - s.z;
-                    // A drop is a strong lens: what lies behind appears in it upside down and squeezed. Fat takes the blue out of it.
-                    vec2 bend = s.xy * vec2(0.050, 0.089) * (0.35 + 1.4 * dot(s.xy, s.xy)); vec3 through = min(textureLod(opaqueColor, clamp(vScreenUv - bend, vec2(0.002), vec2(0.998)), 0.0).rgb, vec3(4.0)) * mix(vec3(1.0), vec3(0.95, 0.62, 0.24), clamp(0.35 + 0.65 * z, 0.0, 1.0));
-                    through *= 1.0 - 0.80 * smoothstep(0.45, 0.95, rim);
-                    // The fire is not in that picture: upside down in the drop it stands as bright tongues in the upper half, with a clear dark belt below them.
-                    float fire = mix(0.10, 1.0, smoothstep(0.45, 0.18, distance(vWorldPosition, vec3(0.425, -0.10, 0.0)))), fresnel = 0.03 + 0.97 * pow(rim, 5.0);
-                    float ragged = fast(vec3(s.x * 4.5, s.y * 1.6, 3.0) + vWorldPosition * 90.0), tongue = smoothstep(0.00, 0.40, -s.y - 0.60 * ragged - 0.45 * s.x * s.x + 0.06) * (1.0 - smoothstep(0.42, 0.72, rim));
-                    vec3 light = mix(vec3(0.85, 0.20, 0.015), vec3(2.0, 1.02, 0.26), tongue * tongue) * tongue * fire;
-                    // Light that entered above leaves as a thin crescent at the lower edge; the sky edges the shoulder.
-                    float crescent = smoothstep(0.30, 0.48, rim) * (1.0 - smoothstep(0.62, 0.86, rim)) * smoothstep(0.35, 0.85, s.y); light += vec3(2.2, 0.95, 0.22) * crescent * mix(0.35, 1.0, fire) + vec3(0.30, 0.36, 0.46) * fresnel * smoothstep(0.0, -0.7, s.y) + vec3(0.012, 0.005, 0.001);
-                    light += vec3(7.0, 6.2, 5.0) * smoothstep(0.986, 0.996, dot(s, normalize(vec3(-0.40, -0.46, 0.79))));
-                    float fade = held ? smoothstep(-tall - tail, -tall - tail + 0.35, y) : 1.0; float solid = clamp(0.42 + 0.60 * smoothstep(0.10, 0.60, rim) + 0.6 * max(light.r, light.b), 0.0, 0.97); gl_FragColor = vec4(through + light, solid * fade * (1.0 - smoothstep(0.90, 1.0, r)));
+                    float slope = clamp((profile(y + 0.04, tall, tail, held) - profile(y - 0.04, tall, tail, held)) / 0.08, -5.0, 5.0), z = w * sqrt(max(0.0, 1.0 - r * r)), streak = held ? 0.0 : max(0.0, tall - 1.25);
+                    // The body of the drop in the world: v points to the eye.
+                    vec3 v = normalize(vViewDirection), up = normalize(vec3(0.0, 1.0, 0.0) - v * v.y), right = cross(up, v), s = normalize(vec3(x, -w * slope, z + 0.02)), front = right * s.x - up * s.y + v * s.z;
+                    // A clear ball turns the picture behind it upside down and gathers it. Several samples: melted fat is a little cloudy, and nothing in so small a drop has a hard border.
+                    float nv = clamp(dot(front, v), 0.0, 1.0), fresnel = 0.035 + 0.965 * pow(1.0 - nv, 5.0), path = 2.0 * z; vec2 bend = -vec2(x, w * slope * 0.6) / max(w, 0.05) * (0.35 + 0.65 * r * r) * vec2(0.030, 0.053) * min(w, 1.0); vec3 behind = vec3(0.0);
+                    for (int k = 0; k < 5; k++) { vec2 aside = k == 0 ? vec2(0.0) : vec2(k < 3 ? 1.0 : -1.0, k == 1 || k == 3 ? 1.0 : -1.0) * vec2(0.006, 0.010); behind += min(textureLod(opaqueColor, clamp(vScreenUv + bend + aside, vec2(0.002), vec2(0.998)), 0.0).rgb, vec3(1.5)) * 0.2; }
+                    // The fire below lights the drop from within: strongest near the rim that faces away from it, upside down like all the rest, and a little everywhere.
+                    float warm = smoothstep(0.45, 0.16, distance(vWorldPosition, vec3(0.425, -0.10, 0.0))), rise = dot(s, vec3(0.0, -1.0, 0.0)), flicker = 0.8 + 0.4 * fast(vWorldPosition * 45.0);
+                    vec3 glow = vec3(1.15, 0.36, 0.045) * warm * flicker * (0.10 + 0.42 * smoothstep(-0.2, 0.95, -rise) * (1.0 - 0.6 * nv) + 0.55 * smoothstep(0.35, 1.0, rise) * (1.0 - 0.5 * nv));
+                    vec3 amber = exp(-path * vec3(0.04, 0.26, 0.80)), shine = min(mirror(reflect(-v, front), 0.0), vec3(1.2)) * min(fresnel, 0.45);
+                    // Two small gleams: the fire's brightest place, and the pale sky.
+                    vec3 bounce = reflect(-v, front); shine += vec3(5.5, 5.0, 4.2) * smoothstep(0.965, 0.995, dot(bounce, normalize(-right * 0.50 + up * 0.66 + v * 0.56))) + vec3(1.5, 0.72, 0.22) * smoothstep(0.86, 0.99, dot(bounce, normalize(right * 0.30 - up * 0.80 + v * 0.52)));
+                    vec3 light = (behind * 1.2 * amber + glow) * (1.0 - 0.55 * smoothstep(0.62, 0.97, r)) + shine; // seen through its edge, a drop is dark
+                    // At speed the picture smears along the fall and lets the background through.
+                    float cover = (1.0 - smoothstep(0.86, 1.0, r)) / (1.0 + 1.1 * streak) * mix(1.0, smoothstep(0.0, 0.45, 1.0 - abs(y) / (tall + tail)), min(1.0, 2.0 * streak));
+                    if (held) { cover *= smoothstep(-0.12, 0.30, y); } gl_FragColor = vec4(light, 0.95 * cover);
                 }
             }
             else if (n.y < -0.5) { float x = clamp(1.0 - abs(vUv.x), 0.0, 1.0); float t = clamp(vUv.y, 0.0, 1.0); gl_FragColor = vec4(mix(vec3(1.6, 0.42, 0.05), vec3(5.0, 2.2, 0.55), x * x * t), pow(x, 3.0) * t * t * (1.0 - smoothstep(0.80, 1.0, t))); }

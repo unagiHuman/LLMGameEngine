@@ -43,6 +43,12 @@ public readonly record struct Taste(float Grams, float Core, float Crust, float 
 /// </summary>
 public sealed class MeatMeal(MeatVolume volume, MeatSoft soft, MeatHeat heat)
 {
+    /// <summary>Meat on this stick is lifted by the stick.</summary>
+    public MeatSpit? Spit; private bool stick; private Quaternion raised = Quaternion.Identity, stickTurn = Quaternion.Identity;
+    private Vector3 Grip => stick ? Spit!.At : soft.Hand; private Quaternion GripTurn => stick ? stickTurn : soft.HandTurn;
+    private void Move(Vector3 to, Quaternion turn) { if (stick) { Spit!.At = to; stickTurn = turn; Spit.Lift = turn * raised; } else { soft.MoveHand(to); soft.TurnHand(turn); } }
+    private void Free() { if (stick) { Spit!.Held = false; stick = false; } else soft.Release(); }
+
     /// <summary>Half the width and the depth of a hearty bite, and half of how far the mouth opens. Metres.</summary>
     public const float Wide = .029f, Deep = .030f, Open = .021f;
     /// <summary>Kilograms: more than this is not lifted to the mouth. Grams: less than this goes in whole.</summary>
@@ -68,11 +74,11 @@ public sealed class MeatMeal(MeatVolume volume, MeatSoft soft, MeatHeat heat)
         if (Active) { if (phase is Phase.Show or Phase.Lower) Next(); else again = true; return Answer.Yes; }
         int piece = soft.PieceOf(grain); if (piece < 0) return Answer.Nothing; var own = Own(piece); if (Kilograms(own.Count) > Heaviest) return Answer.TooBig;
         (this.eye, forward) = (eye, Vector3.Normalize(target - eye)); side = Vector3.Normalize(Vector3.Cross(forward, Vector3.UnitY)); up = Vector3.Cross(side, forward); towards = Vector3.Normalize(-(forward with { Y = 0 })); leaning = now = 0;
-        Finished = false; if (!Hold(own)) return Answer.Nothing; home = soft.Hand - moved; ToMouth(own, 44); return Answer.Yes;
+        Finished = false; if (!Hold(own)) return Answer.Nothing; home = Grip - moved; ToMouth(own, 44); return Answer.Yes;
     }
 
     /// <summary>Lets go of the lump where it is.</summary>
-    public void Stop() { if (Active) soft.Release(); phase = Phase.None; again = false; }
+    public void Stop() { if (Active) Free(); phase = Phase.None; again = false; }
 
     private static float Kilograms(int grains, double h) => (float)(grains * h * h * h * 1060); private float Kilograms(int grains) => Kilograms(grains, volume.H);
     private List<int> Own(int piece) { var own = new List<int>(); for (int i = 0; i < volume.Inside.Length; i++) if (volume.Inside[i] && soft.PieceOf(i) == piece) own.Add(i); return own; }
@@ -81,7 +87,7 @@ public sealed class MeatMeal(MeatVolume volume, MeatSoft soft, MeatHeat heat)
     private bool Hold(List<int> own)
     {
         Vector3 mean = default; foreach (int i in own) mean += soft.At(i); mean /= own.Count; float back = own.Max(i => Vector3.Dot(mean - soft.At(i), towards)); var want = mean - towards * back * .35f;
-        hold = own.MinBy(i => Vector3.DistanceSquared(soft.At(i), want)); return soft.Grab(soft.At(hold), hold, .045f);
+        if (Spit?.Carries(soft.PieceOf(own[0])) == true) { hold = Spit.Near(soft.PieceOf(own[0]), want); stick = Spit.Held = true; raised = Spit.Lift; stickTurn = Quaternion.Identity; return true; } if (stick) Free(); hold = own.MinBy(i => Vector3.DistanceSquared(soft.At(i), want)); return soft.Grab(soft.At(hold), hold, .045f);
     }
 
     /// <summary>Where the teeth meet the lump: the edge nearest to the eater, rather in the middle than at the side.</summary>
@@ -94,18 +100,18 @@ public sealed class MeatMeal(MeatVolume volume, MeatSoft soft, MeatHeat heat)
 
     private void Go(Phase next, int steps, Vector3 hand, float lean, float twist = 0)
     {
-        (phase, tick, length, fromHand, fromTurn) = (next, 0, steps, soft.Hand, soft.HandTurn); toHand = hand; toTurn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, twist) * Quaternion.CreateFromAxisAngle(Vector3.Cross(towards, Vector3.UnitY), lean - leaning);
+        (phase, tick, length, fromHand, fromTurn) = (next, 0, steps, Grip, GripTurn); toHand = hand; toTurn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, twist) * Quaternion.CreateFromAxisAngle(Vector3.Cross(towards, Vector3.UnitY), lean - leaning);
     }
     private void ToMouth(List<int> own, int steps) { Go(Phase.Lift, steps, Place(own, eye + forward * .225f - up * .040f, Lean, now), Lean); now = Lean; }
     /// <summary>The hand's place that brings the biting edge to a point while the lump leans.</summary>
-    private Vector3 Place(List<int> own, Vector3 point, float lean, float now) { var arm = Edge(own) - soft.Hand; return point - Vector3.Transform(arm, Quaternion.CreateFromAxisAngle(Vector3.Cross(towards, Vector3.UnitY), lean - now)); }
+    private Vector3 Place(List<int> own, Vector3 point, float lean, float now) { var arm = Edge(own) - Grip; return point - Vector3.Transform(arm, Quaternion.CreateFromAxisAngle(Vector3.Cross(towards, Vector3.UnitY), lean - now)); }
 
     /// <summary>One step of the hand. Call before the meat's own step.</summary>
     public void Step()
     {
-        if (Since < int.MaxValue / 2) Since++; if (phase is Phase.None or Phase.Due) return; if (!soft.Holding) { phase = Phase.None; again = false; return; }
+        if (Since < int.MaxValue / 2) Since++; if (phase is Phase.None or Phase.Due) return; if (stick ? !Spit!.Loaded : !soft.Holding) { Free(); phase = Phase.None; again = false; return; }
         tick++; float t = Math.Clamp(tick / (float)length, 0, 1), s = phase == Phase.Tear ? 1 - (1 - t) * (1 - t) : t * t * (3 - 2 * t); var hand = Vector3.Lerp(fromHand, toHand, s);
-        soft.MoveHand(hand); soft.TurnHand(Quaternion.Slerp(fromTurn, toTurn, s)); if (tick < length) return;
+        Move(hand, Quaternion.Slerp(fromTurn, toTurn, s)); if (tick < length) return;
         switch (phase)
         {
             case Phase.Lift: Go(Phase.Close, Closing, toHand - forward * .012f, Lean); toTurn = fromTurn; break;
@@ -113,28 +119,28 @@ public sealed class MeatMeal(MeatVolume volume, MeatSoft soft, MeatHeat heat)
             case Phase.Tear: Go(Phase.Settle, Settling, afterwards, Shown); now = Shown; break;
             case Phase.Settle: Go(Phase.Show, Seen, toHand, Shown); toTurn = fromTurn; break;
             case Phase.Show: Down(); break;
-            case Phase.Lower: soft.Release(); phase = Phase.None; again = false; break;
+            case Phase.Lower: Free(); phase = Phase.None; again = false; break;
         }
         if (phase == Phase.Show && again) Next();
     }
     private Vector3 afterwards;
     private void Next() { again = false; ToMouth(Own(soft.PieceOf(hold)), 20); }
-    private void Down() { var to = home + new Vector3(0, .012f, 0); Go(Phase.Lower, Lowering, to, 0); }
+    private void Down() { var to = stick ? home : home + new Vector3(0, .012f, 0); Go(Phase.Lower, Lowering, to, 0); }
 
     /// <summary>Closes the teeth. Returns what the mouthful was like, or null when nothing was between them.</summary>
     public Taste? Bite()
     {
         if (!Due) return null; int piece = soft.PieceOf(hold); if (piece < 0) { Stop(); return null; } var own = Own(piece); var field = new float[volume.Inside.Length]; Array.Fill(field, float.NaN);
         var lean = Quaternion.CreateFromAxisAngle(Vector3.Cross(towards, Vector3.UnitY), Lean); Vector3 inward = -Vector3.Transform(towards, lean), over = Vector3.Transform(Vector3.UnitY, lean), tip = Edge(own);
-        float half = .004f; foreach (int i in own) { var p = soft.At(i) - tip; if (MathF.Abs(Vector3.Dot(p, side)) < Wide && Vector3.Dot(p, inward) < Deep) half = Math.Max(half, MathF.Abs(Vector3.Dot(p, over))); } half = Math.Min(half, Open);
+        float half = .004f; foreach (int i in own) { var p = soft.At(i) - tip; if (MathF.Abs(Vector3.Dot(p, side)) < Wide && Vector3.Dot(p, inward) < Deep) half = Math.Max(half, MathF.Abs(Vector3.Dot(p, over))); } float open = stick ? .032f : Open; /* a roast on a stick is bitten right down to the wood */ half = Math.Min(half, open);
         Parallel.For(0, (own.Count + 1023) / 1024, part => { for (int n = part * 1024; n < Math.Min(own.Count, part * 1024 + 1024); n++) field[own[n]] = Mouth(own[n], soft.At(own[n]) - tip); });
         var taken = own.Where(i => field[i] < 0).ToList(); bool all = (own.Count - taken.Count) * (Kilograms(1) * 1000) < Morsel; if (all) { taken = own; foreach (int i in own) field[i] = -1; }
         if (taken.Count == 0) { Stop(); return null; }
-        var taste = Taste.Of(taken, volume, heat); soft.Bite(own, field); heat.Bitten = true; Last = taste; Bites++; Since = 0; Finished = all; again = false; if (all) { phase = Phase.None; return taste; }
+        var taste = Taste.Of(taken, volume, heat); soft.Bite(own, field); heat.Bitten = true; Last = taste; Bites++; Since = 0; Finished = all; again = false; if (all) { if (stick) Free(); phase = Phase.None; return taste; }
         // What hangs together with the grip stays in the hand; a scrap torn loose falls.
-        if (soft.PieceOf(hold) < 0) hold = own.FirstOrDefault(i => volume.Inside[i], -1); if (hold < 0) { phase = Phase.None; return taste; } var rest = Own(soft.PieceOf(hold)); if (!Hold(rest)) { phase = Phase.None; return taste; } leaning = Lean;
+        if (soft.PieceOf(hold) < 0) hold = own.FirstOrDefault(i => volume.Inside[i], -1); if (hold < 0) { if (stick) Free(); phase = Phase.None; return taste; } var rest = Own(soft.PieceOf(hold)); if (!Hold(rest)) { phase = Phase.None; return taste; } leaning = Lean;
         // The head pulls one way and the hand the other, with a twist.
-        var grip = soft.Hand; Vector3 middle = default; foreach (int i in rest) middle += soft.At(i); middle /= rest.Count; // the lump, not its nearest corner, comes to the middle of the picture
+        var grip = Grip; Vector3 middle = default; foreach (int i in rest) middle += soft.At(i); middle /= rest.Count; // the lump, not its nearest corner, comes to the middle of the picture
         afterwards = Place(rest, eye + forward * .235f + up * .002f, Shown, Lean) + side * Vector3.Dot(Edge(rest) - middle, side); Go(Phase.Tear, Tearing, grip + forward * .050f - up * .012f, Lean, Bites % 2 == 0 ? .16f : -.16f); return taste;
 
         // Negative inside the mouthful. Metres, roughly.
@@ -144,7 +150,7 @@ public sealed class MeatMeal(MeatVolume volume, MeatSoft soft, MeatHeat heat)
             // The front teeth leave a row of shallow hollows at both sides; between them the meat does not part cleanly but tears, and fibres stay behind.
             float near = Math.Clamp(MathF.Abs(high) / half, 0, 1); near *= near; float along = MathF.Atan2(x, Math.Max(y, 1e-3f)) * .028f; f -= .0013f * near * (MathF.Abs(MathF.Cos(MathF.PI * along / .0085f)) - .4f);
             float tuft = Fray(volume.Position(grain % volume.Nx, grain / volume.Nx % volume.Ny, grain / (volume.Nx * volume.Ny)).ToVector3()); f += (1 - near) * (.0022f + .0030f * tuft) + near * .0008f * tuft;
-            return Math.Max(f, MathF.Abs(high) - Open);
+            return Math.Max(f, MathF.Abs(high) - open);
         }
     }
 

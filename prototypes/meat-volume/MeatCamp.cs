@@ -58,6 +58,12 @@ internal sealed class MeatCamp(MeatFire fire)
         var s = new CampShape(); var r = new Random(3); var (middle, half, top, ground) = (fire.Middle, fire.Half, fire.Top, fire.Ground); float x0 = middle.X - half.X + .006f, x1 = middle.X + half.X, z0 = middle.Y - half.Y + .010f, z1 = middle.Y + half.Y - .010f;
         s.Table(table.X, table.Y, top, ground);
         // The grate: green sticks side by side on two poles, the poles in forked stakes.
+        if (fire.Spit) foreach (float x in new[] { x0, x1 + .020f })
+        {
+            float high = top + MeatSpit.High; var neck = new Vector3(x, high - MeatSpit.Thick - .010f, middle.Y); s.Rod(new(x + Range(r, -.010f, .010f), ground - .02f, middle.Y + Range(r, -.010f, .010f)), neck, .0095f, 11, 4, .3f, 8, 50 + (int)(x * 40), default, .15f);
+            foreach (int side in new[] { -1, 1 }) s.Rod(neck - new Vector3(0, .006f, 0), neck + new Vector3(0, .030f + .014f * r.NextSingle(), side * .0175f), .0062f, 9, 4, .25f, 5, 70 + side, new(0, -.002f, side * .003f), .25f);
+        }
+        else {
         int k = 0; for (float x = middle.X - MeatFire.Pitch * 5.5f; x < middle.X + half.X - .008f; x += MeatFire.Pitch, k++) { float a = .0040f + .0008f * r.NextSingle(); s.Rod(new(x + Range(r, -.002f, .002f), top - a, z0 - Range(r, .012f, .040f)), new(x + Range(r, -.002f, .002f), top - a * .9f, z1 + Range(r, .012f, .045f)), a, 9, 4, .22f, 14, k, new(Range(r, -.0014f, .0014f), 0, 0), .12f); }
         foreach (float z in new[] { z0, z1 })
         {
@@ -67,6 +73,7 @@ internal sealed class MeatCamp(MeatFire fire)
                 var neck = new Vector3(x + Range(r, -.003f, .003f), top - .036f, z); s.Rod(new(neck.X + Range(r, -.010f, .010f), ground - .02f, z + Range(r, -.010f, .010f)), neck, .0095f, 11, 4, .3f, 8, 50 + (int)(x * 40 + z * 70), default, .15f);
                 foreach (int side in new[] { -1, 1 }) s.Rod(neck - new Vector3(0, .006f, 0), neck + new Vector3(0, .027f + .016f * r.NextSingle(), side * .0165f), .0062f, 9, 4, .25f, 5, 70 + side, new(0, -.002f, side * .003f), .25f);
             }
+        }
         }
         // Flat stones on edge throw the heat back; smaller ones close the ring.
         foreach (var (a, wide, tall, lean) in new[] { (-1.95f, .105f, .060f, .20f), (-1.05f, .088f, .070f, .16f), (-.10f, .080f, .052f, .24f) }) { var o = new Vector3(MathF.Cos(a) * .200f, 0, MathF.Sin(a) * .235f); s.Chunk(new Vector3(middle.X, ground + tall * .85f, middle.Y) + o, new(wide, tall, .012f), Quaternion.CreateFromYawPitchRoll(MathF.Atan2(-o.X, -o.Z), -lean, Range(r, -.12f, .12f)), r, 2, Vector4.One, .42f); }

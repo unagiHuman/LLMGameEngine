@@ -11,7 +11,7 @@ namespace MeatVolumePrototype;
 public sealed class MeatJuice
 {
     public const int Most = 420;
-    private struct Bead { public int Grain, Piece; public Vector3 Rest, Normal, At, Way, Speed; public float Grams, Shown, Red, Let, Age; public bool Falls; }
+    private struct Bead { public int Grain, Piece; public Vector3 Rest, Normal, At, Way, Speed; public float Grams, Shown, Red, Let, Left, Age; public bool Falls; }
     private readonly Bead[] beads = new Bead[Most]; private int count; private readonly MeatVolume volume; private readonly MeatSoft soft; private readonly MeatHeat heat; private readonly Random random = new(3);
     private sealed class Well { public float Skin, Cut; public List<MeatHeat.Site> Wounds = []; }
     private readonly Dictionary<int, Well> wells = []; public readonly Pool Plate, Board; private int beat;
@@ -26,10 +26,20 @@ public sealed class MeatJuice
     public float Ground => soft.PlateTop;
     /// <summary>Drops in the air: place, speed, radius, seconds since they came loose, and a number of their own.</summary>
     internal void Falling(Action<Vector3, Vector3, float, float, int> see) { for (int n = 0; n < count; n++) if (beads[n].Falls) see(beads[n].At, beads[n].Speed, Ball(beads[n].Grams), beads[n].Age, beads[n].Grain); }
-    /// <summary>Beads that have swollen below the lump: the point where they hold on, the radius, how far they have come down, 0 to 1, and how far the neck is drawn out, in metres.</summary>
-    internal void Hanging(Action<Vector3, float, float, float> see) { for (int n = 0; n < count; n++) { ref readonly var b = ref beads[n]; if (b.Falls) continue; float down = b.Let > 0 ? 1 : Math.Clamp((-b.Way.Y - .35f) / .4f, 0, 1) * Math.Clamp((b.Shown - .010f) / .030f, 0, 1); if (down > .02f) see(b.At, Ball(b.Shown), down, Sag(b)); } }
+    /// <summary>Beads that have swollen below the lump: the point where they hold on, the radius of the liquid as a ball, and how far it reaches down, in such radii.</summary>
+internal void Hanging(Action<Vector3, float, float> see)
+    {
+        for (int n = 0; n < count; n++)
+        {
+            ref readonly var b = ref beads[n]; if (b.Falls) continue; float below = b.Let > 0 ? 1 : Math.Clamp((-b.Way.Y - .30f) / .35f, 0, 1) * Math.Clamp((b.Shown - .006f) / .010f, 0, 1); if (below < .02f) continue;
+            // It swells from a low dome to a full bag; then its neck runs out. What stays behind after a drop fell springs back and trembles.
+            float full = Math.Clamp(b.Shown / (.045f * Hold(b)), 0, 1.2f), radius = Ball(b.Shown), deep = (.30f + 1.55f * MathF.Pow(full, .8f)) * below; if (b.Left > 0) { float since = beat / 60f - b.Left; deep += (1.5f * MathF.Exp(-since * 16) + .30f * MathF.Exp(-since * 5) * MathF.Sin(since * 55)) * below; }
+            see(b.At, radius * (1 + .45f * Math.Max(0, 1 - deep / 1.8f)), Math.Max(.12f, deep) + Sag(b) / radius);
+        }
+    }
+    private float Hold(in Bead b) { if (Fire is null) return 1; float chance = MathF.Abs(MathF.Sin(b.Grain * 12.9898f)); return Fire.Spit ? .30f + 1.15f * chance * chance : .50f + .45f * chance; }
     /// <summary>Seconds in which the neck of a drop thins until it breaks, and how far the drop sinks meanwhile. Fat is thick, so it draws a thread.</summary>
-    private const float Necking = .30f; private static float Sag(in Bead b) => b.Let <= 0 ? 0 : 4.6f * Ball(b.Grams) * MathF.Pow(Math.Min(1, b.Let / Necking), 2.4f);
+    private float Necking => Fire is { Spit: true } ? .55f : .30f; private float Sag(in Bead b) => b.Let <= 0 ? 0 : 5.2f * Ball(b.Grams) * MathF.Pow(Math.Min(1, b.Let / Necking), 2.4f);
     /// <summary>Set: no plate catches the juice; it drips between the bars into the embers.</summary>
     public MeatFire? Fire;
     public int Running { get; private set; }
@@ -105,8 +115,8 @@ public sealed class MeatJuice
         {
             film = new float[volume.Inside.Length]; damp = new float[film.Length]; origin = volume.Origin.ToVector3(); unit = (float)volume.H;
         }
-        foreach (int i in filmed) film[i] = 0; filmed.Clear(); int left = 0;
-        for (int n = 0; n < damped.Count; n++) { int i = damped[n]; damp[i] -= .0072f + .036f * damp[i]; if (damp[i] <= 0) damp[i] = 0; else damped[left++] = i; } damped.RemoveRange(left, damped.Count - left);
+        foreach (int i in filmed) film[i] = 0; filmed.Clear(); int left = 0; float dries = Fire is { Spit: true } ? .22f : 1; // melted fat does not dry
+        for (int n = 0; n < damped.Count; n++) { int i = damped[n]; damp[i] -= (.0072f + .036f * damp[i]) * dries; if (damp[i] <= 0) damp[i] = 0; else damped[left++] = i; } damped.RemoveRange(left, damped.Count - left);
         for (int n = 0; n < count; n++)
         {
             ref readonly var b = ref beads[n]; if (b.Falls || b.Shown <= 0) continue; float r = Math.Max(.0021f, Reach(b, b.Shown)), wide = r / unit; var g = (b.Rest - origin) / unit; float top = Math.Min(1.1f, b.Shown * 1e-6f / (MathF.PI * r * r * .5f) * 1000); int k = (int)MathF.Ceiling(wide) + 1; int x0 = (int)g.X, y0 = (int)g.Y, z0 = (int)g.Z;
@@ -144,12 +154,18 @@ public sealed class MeatJuice
             b.Age += dt; b.Speed.Y -= 9.81f * dt; b.At += b.Speed * dt; if (Fire is not null && MathF.Abs(b.At.X) > soft.BoardHalf.X) { if (Fire.Over(b.At) ? b.At.Y < Fire.Embers(b.At.X, b.At.Z) : b.At.Y < Fire.Ground) { if (Fire.Over(b.At)) { Fire.Drop(b.At, b.Grams); Fallen++; } else Lost += b.Grams; b.Grams = 0; } return true; } if (Over(b.At) is { } pool) { if (b.At.Y < soft.PlateTop + .001f) { pool.Add(b.At, b.Grams); Fallen++; b.Grams = 0; } } else if (b.At.Y < soft.TableTop) { Lost += b.Grams; b.Grams = 0; } return true;
         }
         if (soft.Carry(b.Grain, b.Rest, b.Normal) is not { } now || soft.PieceOf(b.Grain) is var piece && piece < 0) { Lost += b.Grams; b.Grams = 0; return true; } // it went with its mouthful or crumb
-        b.Piece = piece; b.At = now.At; b.Way = now.Way; if (b.Let > 0) { b.Let += dt; if (b.Let >= Necking) { float ball = Ball(b.Grams); b.At -= Vector3.UnitY * (Sag(b) + ball); b.Speed = new(0, -4.6f * 2.4f * ball / Necking, 0); b.Falls = true; b.Age = 0; } return true; } if (b.Grams < .0009f) { float dry = Math.Min(b.Grams, b.Grams * .05f * dt + 1e-6f); b.Grams -= dry; Dried += dry; }
+        b.Piece = piece; b.At = now.At; b.Way = now.Way; if (b.Let > 0) { b.Let += dt; if (b.Let >= Necking)
+            {
+                // The thread breaks. On the spit a quarter of the juice stays, draws back, and the next drop swells at the same place; from the grate all of it falls.
+                float ball = Ball(b.Grams), part = Fire is { Spit: true } ? .76f : 1; var drop = b with { Grams = b.Grams * part, Shown = b.Grams * part, At = b.At - Vector3.UnitY * (Sag(b) + .85f * ball), Speed = new(0, -.12f, 0), Falls = true, Age = 0, Let = 0 }; if (left2 >= behind.Length) return true; behind[left2++] = drop; b.Grams *= 1 - part; b.Shown = b.Grams; b.Let = 0; b.Left = beat / 60f; b.Speed = default;
+            }
+            return true;
+        } if (b.Grams < .0009f) { float dry = Math.Min(b.Grams, b.Grams * .05f * dt + 1e-6f); b.Grams -= dry; Dried += dry; }
         var down = new Vector3(0, -1, 0); var along = down - b.Way * Vector3.Dot(down, b.Way); float steep = along.Length();
         // At the foot of the lump the bead joins the pool.
         if (b.At.Y < soft.PlateTop + .0032f && Over(b.At) is { } ground && (Fire is null || ground != Plate)) { ground.Add(b.At + b.Way with { Y = 0 } * .004f, b.Grams); b.Grams = 0; return false; }
         // Over the fire few heavy drops fall, one here and one there, each after it has swollen; no two places let go at the same weight.
-        float hold = Fire is null ? 1 : .50f + .45f * MathF.Abs(MathF.Sin(b.Grain * 12.9898f)); if (b.Way.Y < -.55f && b.Grams > (Fire is null ? .016f : .045f) * hold || b.Way.Y < -.1f && steep < .35f && b.Grams > (Fire is null ? .011f : .012f) * hold) { if (Fire is null) b.Falls = true; else b.Let = 1e-4f; b.Speed = default; return true; }
+        float hold = Hold(b); if (b.Way.Y < -.55f && b.Grams > (Fire is null ? .016f : .045f) * hold || b.Way.Y < -.1f && steep < .35f && b.Grams > (Fire is null ? .011f : .012f) * hold) { if (Fire is null) b.Falls = true; else b.Let = 1e-4f; b.Speed = default; return true; }
         float drive = b.Grams * steep / Heavy; if (drive < 1 || steep < .02f) { b.Speed *= MathF.Exp(-9 * dt); return false; }
         var speed = along / steep * Math.Min(.085f, .006f + .022f * (drive - 1)); b.Speed += (speed - b.Speed) * Math.Min(1, 10 * dt); b.Rest += soft.Uncarry(b.Grain, b.Speed * dt); Settle(ref b);
         // A runner leaves a few small beads behind.
@@ -175,6 +191,12 @@ public sealed class MeatJuice
                 if (beads[a].Speed.LengthSquared() < 1e-7f && beads[b].Grams > beads[a].Grams) continue; // the smaller flows into the larger, unless it runs
                 float all = beads[a].Grams + beads[b].Grams, t = beads[b].Grams / all; beads[a].Red += (beads[b].Red - beads[a].Red) * t; beads[a].Shown = Math.Max(beads[a].Shown, beads[b].Shown); beads[a].Grams = all; beads[b].Grams = 0; ra = Reach(beads[a], all);
             }
+        }
+        if (Fire is { Spit: true }) for (int a = beat % 4; a < count; a += 4)
+        {
+            // Below the lump juice does not wait where it came out: the film carries it to the nearest heavier drop, so it drips from few places.
+            if (beads[a].Grams <= 0 || beads[a].Falls || beads[a].Let > 0 || beads[a].Way.Y > -.45f) continue; int to = -1; float near = .024f * .024f; for (int b = 0; b < count; b++) { if (a == b || beads[b].Falls || beads[b].Piece != beads[a].Piece || beads[b].Grams <= beads[a].Grams || beads[b].Way.Y > -.45f) continue; float d = Vector3.DistanceSquared(beads[a].At, beads[b].At); if (d < near) { near = d; to = b; } }
+            if (to < 0) continue; var way = beads[to].At - beads[a].At; way -= beads[a].Way * Vector3.Dot(way, beads[a].Way); if (way.LengthSquared() < 1e-9f) continue; beads[a].Rest += soft.Uncarry(beads[a].Grain, Vector3.Normalize(way) * (.040f * 4 / 60)); Settle(ref beads[a]);
         }
         int left = 0; for (int n = 0; n < count; n++) if (beads[n].Grams > 0) beads[left++] = beads[n]; count = left;
     }
