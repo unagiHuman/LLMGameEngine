@@ -23,7 +23,7 @@ const decode = s => s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e) => e[0] ==
 class Text {
   constructor(data) { this.data = data; this.parentNode = null; this.nodeType = 3; this.nodeName = '#text'; }
   get textContent() { return this.data; } set textContent(v) { this.data = String(v); }
-  remove() { if (this.parentNode) this.parentNode.removeChild(this); }
+  cloneNode() { return new Text(this.data); }
 }
 
 class ClassList {
@@ -64,7 +64,7 @@ function compound(s) {
 // (ui.js). Returns a test, a reason (string) for a known name with an argument outside the subset, or null for other names.
 // :empty: no element child and no text (comments are not kept in the tree; whitespace is text, as in Chrome).
 export function structuralPseudo(name, arg) {
-  const siblings = el => el.parentElement ? el.parentElement.children : null;
+  const siblings = el => el.parentNode?.children ?? null;
   const ofType = el => { const c = siblings(el); return c && c.filter(x => x.localName === el.localName); };
   const nth = (list, back) => {
     const ab = anPlusB(arg);
@@ -148,6 +148,81 @@ class Style {
   removeProperty(name) { const k = camelCase(String(name)), v = this[k] ?? ''; delete this[k]; return v; }
 }
 
+// What elements, fragments and texts have in common, copied into their classes (adopt, below).
+const asNode = n => n?.nodeType ? n : new Text(String(n));
+const missing = what => new DOMException(what + ': the node is not a child of this node', 'NotFoundError');
+class ChildNode {
+  get parentElement() { return this.parentNode instanceof Element ? this.parentNode : null; }
+  get nextSibling() { const l = this.parentNode?.childNodes; return l?.[l.indexOf(this) + 1] ?? null; }
+  get previousSibling() { const l = this.parentNode?.childNodes; return l?.[l.indexOf(this) - 1] ?? null; }
+  getRootNode() { let n = this; while (n.parentNode) n = n.parentNode; return n; }
+  get isConnected() { return this.getRootNode().nodeType === 9; }
+  remove() { if (this.parentNode) this.parentNode.removeChild(this); }
+  // The nodes may be neighbours of this one, or this one itself: the place is found among those that stay.
+  before(...nodes) { const p = this.parentNode; if (!p) return; let at = this.previousSibling; while (nodes.includes(at)) at = at.previousSibling; const f = gather(nodes); p.insertBefore(f, at ? at.nextSibling : p.firstChild); }
+  after(...nodes) { const p = this.parentNode; if (!p) return; let at = this.nextSibling; while (nodes.includes(at)) at = at.nextSibling; p.insertBefore(gather(nodes), at); }
+  replaceWith(...nodes) { const p = this.parentNode; if (!p) return; let at = this.nextSibling; while (nodes.includes(at)) at = at.nextSibling; const f = gather(nodes); if (this.parentNode === p) p.removeChild(this); p.insertBefore(f, at); }
+}
+class ParentNode {
+  get children() { return this.childNodes.filter(n => n instanceof Element); }
+  get childElementCount() { return this.children.length; }
+  get firstChild() { return this.childNodes[0] ?? null; }
+  get lastChild() { return this.childNodes.at(-1) ?? null; }
+  get firstElementChild() { return this.childNodes.find(n => n instanceof Element) ?? null; }
+  get lastElementChild() { return this.childNodes.findLast(n => n instanceof Element) ?? null; }
+  hasChildNodes() { return this.childNodes.length > 0; }
+  append(...nodes) { for (const n of nodes) this.appendChild(asNode(n)); }
+  prepend(...nodes) { const f = gather(nodes); this.insertBefore(f, this.firstChild); }
+  replaceChildren(...nodes) { const f = gather(nodes); for (const n of [...this.childNodes]) this.removeChild(n); this.appendChild(f); }
+  appendChild(n) { return this.insertBefore(n, null); }
+  insertBefore(n, ref) {
+    if (ref && ref.parentNode !== this) throw missing('insertBefore');
+    if (n === this || n.childNodes?.length && n.contains(this)) throw new DOMException('the new child contains this node', 'HierarchyRequestError');
+    if (n === ref) ref = n.nextSibling;
+    const nodes = n.nodeType === 11 ? n.childNodes.splice(0) : [n]; if (nodes[0] === n && n.parentNode) n.parentNode.removeChild(n);
+    for (const c of nodes) c.parentNode = this;
+    if (ref) this.childNodes.splice(this.childNodes.indexOf(ref), 0, ...nodes); else for (const c of nodes) this.childNodes.push(c);
+    return n;
+  }
+  replaceChild(n, old) { if (old.parentNode !== this) throw missing('replaceChild'); if (n !== old) { let at = old.nextSibling; if (at === n) at = n.nextSibling; this.removeChild(old); this.insertBefore(n, at); } return old; }
+  removeChild(n) {
+    if (n.parentNode !== this) throw missing('removeChild');
+    this.childNodes.splice(this.childNodes.indexOf(n), 1); n.parentNode = null;
+    const d = this.ownerDocument; if (d?._lockRemoved && d.pointerLockElement && n.contains?.(d.pointerLockElement)) d._lockRemoved(); // J23
+    return n;
+  }
+  contains(n) { for (; n; n = n.parentNode) if (n === this) return true; return false; }
+  get textContent() { return this.childNodes.map(n => n.textContent).join(''); }
+  set textContent(v) { for (const n of this.childNodes) n.parentNode = null; this.childNodes = []; if (v !== '' && v != null) this.appendChild(new Text(String(v))); }
+  *_walk() { for (const c of this.childNodes) if (c instanceof Element) { yield c; yield* c._walk(); } }
+  querySelectorAll(selector) { const fs = compile(selector); return [...this._walk()].filter(e => fs.some(f => f(e))); }
+  querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+}
+const adopt = (cls, from) => { for (const [k, d] of Object.entries(Object.getOwnPropertyDescriptors(from.prototype))) if (k !== 'constructor' && !Object.hasOwn(cls.prototype, k)) Object.defineProperty(cls.prototype, k, d); };
+// createDocumentFragment, <template>.content: its children move out of it when it is put somewhere.
+class Fragment extends Target {
+  constructor(doc) { super(); this.ownerDocument = doc; this.nodeType = 11; this.nodeName = '#document-fragment'; this.childNodes = []; this.parentNode = null; }
+  get isConnected() { return false; } getRootNode() { return this; }
+  getElementById(id) { for (const e of this._walk()) if (e.id === id) return e; return null; }
+  cloneNode(deep = false) { const f = new Fragment(this.ownerDocument); if (deep) for (const n of this.childNodes) f.appendChild(n.cloneNode(true)); return f; }
+}
+adopt(Fragment, ParentNode); adopt(Text, ChildNode);
+const gather = nodes => { const f = new Fragment(null); f.append(...nodes); return f; };
+
+// el.dataset: the data-* attributes, fooBar for data-foo-bar.
+const dataName = k => { if (/-[a-z]/.test(k)) throw new DOMException(`dataset: '${k}' is not a valid property name`, 'SyntaxError'); return 'data-' + k.replace(/[A-Z]/g, c => '-' + c.toLowerCase()); };
+const dataKeys = el => [...el._attrs.keys()].filter(n => /^data-[^A-Z]*$/.test(n)).map(n => n.slice(5).replace(/-([a-z])/g, (m, c) => c.toUpperCase()));
+const DATASET = {
+  get: (t, k) => typeof k === 'string' && !/-[a-z]/.test(k) && t.el.hasAttribute(dataName(k)) ? t.el.getAttribute(dataName(k)) : Object.prototype[k],
+  set: (t, k, v) => { t.el.setAttribute(dataName(String(k)), String(v)); return true; },
+  has: (t, k) => typeof k === 'string' && dataKeys(t.el).includes(k) || k in Object.prototype,
+  deleteProperty: (t, k) => { if (typeof k === 'string' && !/-[a-z]/.test(k)) t.el.removeAttribute(dataName(k)); return true; },
+  ownKeys: t => dataKeys(t.el),
+  getOwnPropertyDescriptor: (t, k) => typeof k === 'string' && dataKeys(t.el).includes(k) ? {value: t.el.getAttribute(dataName(k)), writable: true, enumerable: true, configurable: true} : undefined,
+  defineProperty: (t, k, d) => { t.el.setAttribute(dataName(String(k)), String(d.value)); return true; },
+};
+class Dataset { constructor(el) { Object.defineProperty(this, 'el', {value: el, configurable: true, enumerable: false}); } }
+
 export class Element extends Target {
   constructor(doc, tag) {
     super();
@@ -166,12 +241,6 @@ export class Element extends Target {
   releasePointerCapture(id) { const d = this.ownerDocument; if (d._capture.get(id) === this) { d._capture.delete(id); d._lost.push([id, this]); } }
   hasPointerCapture(id) { return this.ownerDocument._capture.get(id) === this; }
   get hidden() { return this.hasAttribute('hidden'); } set hidden(v) { v ? this.setAttribute('hidden', '') : this.removeAttribute('hidden'); }
-  get children() { return this.childNodes.filter(n => n instanceof Element); }
-  get firstChild() { return this.childNodes[0] || null; }
-  get parentElement() { return this.parentNode instanceof Element ? this.parentNode : null; }
-  get isConnected() { let n = this; while (n.parentNode) n = n.parentNode; return n === this.ownerDocument; }
-  getRootNode() { let n = this; while (n.parentNode) n = n.parentNode; return n; }
-  contains(n) { for (; n; n = n.parentNode) if (n === this) return true; return false; }
   // Pointer lock (J23): with a host that locks the window's cursor (Engine.Js.Game), as in a browser (page() below).
   // Without one (J9b-2, Samples.ThreeJs) it is not in the surface: the request is named on the console and fails as a
   // denied lock does in a browser ('pointerlockerror' on the document, a rejected promise).
@@ -184,17 +253,17 @@ export class Element extends Target {
     p.catch(() => { });
     return p;
   }
-  append(...nodes) { for (const n of nodes) this.appendChild(typeof n === 'string' ? new Text(n) : n); }
-  appendChild(n) { if (n.parentNode) n.parentNode.removeChild(n); n.parentNode = this; this.childNodes.push(n); return n; }
-  insertBefore(n, ref) { if (!ref) return this.appendChild(n); if (n.parentNode) n.parentNode.removeChild(n); n.parentNode = this; this.childNodes.splice(this.childNodes.indexOf(ref), 0, n); return n; }
-  removeChild(n) {
-    const i = this.childNodes.indexOf(n); if (i >= 0) this.childNodes.splice(i, 1); n.parentNode = null;
-    const d = this.ownerDocument; if (d?._lockRemoved && d.pointerLockElement && n.contains?.(d.pointerLockElement)) d._lockRemoved(); // J23
-    return n;
+  // A copy: attributes, style and what a control holds, not the listeners; deep: with everything in it.
+  cloneNode(deep = false) {
+    const c = new this.constructor(this.ownerDocument, this._svg ? this.tagName : this.localName);
+    for (const [n, v] of this._attrs) c.setAttribute(n, v);
+    Object.assign(c.style, this.style); for (const k of ['_value', '_checked']) if (this[k] != null) c[k] = this[k];
+    if (deep) for (const n of this.childNodes) c.appendChild(n.cloneNode(true));
+    return c;
   }
-  remove() { if (this.parentNode) this.parentNode.removeChild(this); }
-  get textContent() { return this.childNodes.map(n => n.textContent).join(''); }
-  set textContent(v) { for (const n of this.childNodes) n.parentNode = null; this.childNodes = []; if (v !== '' && v != null) this.appendChild(new Text(String(v))); }
+  get dataset() { return this._dataset ??= new Proxy(new Dataset(this), DATASET); }
+  get nextElementSibling() { let n = this.nextSibling; while (n && !(n instanceof Element)) n = n.nextSibling; return n; }
+  get previousElementSibling() { let n = this.previousSibling; while (n && !(n instanceof Element)) n = n.previousSibling; return n; }
   get innerHTML() { return this.childNodes.map(n => serialize(n, RAW_TEXT.has(this.localName))).join(''); }
   set innerHTML(v) { this.textContent = ''; v = v === null ? '' : String(v); if (RAW_TEXT.has(this.localName)) this.textContent = v; else parse(v, this.ownerDocument, this); }
   get outerHTML() { return serialize(this); }
@@ -209,9 +278,6 @@ export class Element extends Target {
   get innerText() { return this.textContent; } set innerText(v) { this.textContent = v; }
   matches(selector) { return compile(selector).some(f => f(this)); }
   closest(selector) { const fs = compile(selector); for (let e = this; e instanceof Element; e = e.parentNode) if (fs.some(f => f(e))) return e; return null; }
-  *_walk() { for (const c of this.childNodes) if (c instanceof Element) { yield c; yield* c._walk(); } }
-  querySelectorAll(selector) { const fs = compile(selector); return [...this._walk()].filter(e => fs.some(f => f(e))); }
-  querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
   getElementsByClassName(names) { return withClasses(this._walk(), names); }
   getElementsByTagName(tag) { return [...this._walk()].filter(e => tag === '*' || e.localName === tag.toLowerCase()); }
   focus() { this.ownerDocument.activeElement = this; }
@@ -220,6 +286,15 @@ export class Element extends Target {
   // No layout: an element has no box. Canvases report their CSS size at the window origin.
   getBoundingClientRect() { return {left: 0, top: 0, x: 0, y: 0, width: 0, height: 0, right: 0, bottom: 0}; }
   dispatchEvent(ev) { const d = this.ownerDocument; if (typeof ev === 'function') ev = ev(d); return d._dispatch(ev, this); }
+}
+
+adopt(Element, ParentNode); adopt(Element, ChildNode);
+// <template>: what is written in it is in .content, not in the page.
+class TemplateElement extends Element {
+  constructor(doc, tag) { super(doc, tag); this.content = new Fragment(doc); }
+  get innerHTML() { return this.content.childNodes.map(n => serialize(n)).join(''); }
+  set innerHTML(v) { this.content.textContent = ''; parse(v === null ? '' : String(v), this.ownerDocument, this); }
+  cloneNode(deep = false) { const c = super.cloneNode(deep); if (deep) c.content.appendChild(this.content.cloneNode(true)); return c; }
 }
 
 // An element in an <svg> (from the page's HTML, innerHTML or createElementNS): ui.js draws the shapes.
@@ -354,7 +429,7 @@ class ImageElement extends Element {
   // The upload has its own copy; transfer(0) frees the pixels now rather than at the next full garbage collection.
   __uploaded() { if (this._data && !this._again && this._bytes && this._data.length >= 1 << 18) { this._encoded = this._bytes; this._data.buffer.transfer?.(0); this._data = null; } }
 }
-const CLASSES = {input: Input, option: OptionElement, select: Select, canvas: Canvas, img: ImageElement};
+const CLASSES = {input: Input, option: OptionElement, select: Select, canvas: Canvas, img: ImageElement, template: TemplateElement};
 
 // J21b: reflected attributes (HTML's IDL attributes): each property reads and writes its content attribute, with the
 // browser's name and conversion (a string, a boolean for presence, an enumerated or integer value with its default).
@@ -404,6 +479,9 @@ class Document extends Target {
   writeln() { this.write(); }
   createElementNS(ns, tag) { return ns === SVG_NS ? new SvgElement(this, String(tag)) : this.createElement(tag); }
   createTextNode(t) { return new Text(String(t)); }
+  createDocumentFragment() { return new Fragment(this); }
+  importNode(n, deep = false) { return n.cloneNode(deep); }
+  adoptNode(n) { n.remove?.(); return n; }
   getElementById(id) { for (const e of this.documentElement._walk()) if (e.id === id) return e; return null; }
   querySelectorAll(s) { const fs = compile(s); return [this.documentElement, ...this.documentElement._walk()].filter(e => fs.some(f => f(e))); }
   querySelector(s) { return this.querySelectorAll(s)[0] || null; }
@@ -445,7 +523,7 @@ class Document extends Target {
 // into: the element whose content it is (innerHTML), whose scripts do not run.
 function parse(html, doc, into) {
   const stack = [into ?? doc.documentElement];
-  const top = () => stack[stack.length - 1];
+  const top = () => stack[stack.length - 1], put = n => (top() instanceof TemplateElement ? top().content : top()).appendChild(n);
   let i = 0;
   while (i < html.length) {
     if (html.startsWith('<!--', i)) { const e = html.indexOf('-->', i + 4); i = e < 0 ? html.length : e + 3; continue; }
@@ -468,7 +546,7 @@ function parse(html, doc, into) {
       }
       if (into && (name === 'html' || name === 'head' || name === 'body')) continue;
       let el = svg ? null : name === 'html' ? doc.documentElement : name === 'head' ? doc.head : name === 'body' ? doc.body : null;
-      if (!el) { el = svg ? new SvgElement(doc, name) : doc.createElement(name); (name === 'meta' || name === 'title' || name === 'style' || name === 'link') && top() === doc.documentElement ? doc.head.appendChild(el) : top().appendChild(el); }
+      if (!el) { el = svg ? new SvgElement(doc, name) : doc.createElement(name); (name === 'meta' || name === 'title' || name === 'style' || name === 'link') && top() === doc.documentElement ? doc.head.appendChild(el) : put(el); }
       for (const [n, v] of attrs) el.setAttribute(n, v);
       if (RAW.has(name) && !(svg && name === 'title')) {
         const e = html.toLowerCase().indexOf('</' + name, i), text = html.slice(i, e < 0 ? html.length : e);
@@ -482,7 +560,7 @@ function parse(html, doc, into) {
     }
     const e = html.indexOf('<', i + 1), text = html.slice(i, e < 0 ? html.length : e); i = e < 0 ? html.length : e;
     if (top() === doc.documentElement || top() === doc.head) { if (!text.trim()) continue; }
-    top().appendChild(new Text(decode(text)));
+    put(new Text(decode(text)));
   }
 }
 
@@ -504,7 +582,7 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
   globalThis.__engineShutdown = () => shutdownWorkers();
   Object.assign(win, {window: win, self: win, document, devicePixelRatio, top: win, parent: win,
     location: {href: u.href, protocol: u.protocol, host: u.host, hostname: u.hostname, port: u.port, pathname: u.pathname, search: u.search, hash: u.hash, origin: u.origin, toString: () => u.href},
-    HTMLElement: Element, Element, SVGElement: SvgElement, HTMLCanvasElement: Canvas, HTMLInputElement: Input, HTMLSelectElement: Select, HTMLOptionElement: OptionElement,
+    HTMLElement: Element, Element, SVGElement: SvgElement, DocumentFragment: Fragment, HTMLTemplateElement: TemplateElement, Text, HTMLCanvasElement: Canvas, HTMLInputElement: Input, HTMLSelectElement: Select, HTMLOptionElement: OptionElement,
     HTMLImageElement: ImageElement, ImageData,
     // three.js's WebGPURenderer asks `source instanceof OffscreenCanvas` without a typeof guard: the name exists, making one stops.
     OffscreenCanvas: class OffscreenCanvas { constructor() { throw Error('OffscreenCanvas is not in the Engine.Js browser surface (use a <canvas>)'); } },

@@ -261,7 +261,12 @@ The page's HTML is drawn by the engine UI over the canvas, from a CSS subset; te
   textarea, text inputs, a visible 2D canvas), `JS_UI_QUAD_LIMIT` (over 512 engine UI quads).
 - `transform` is 2D: `rotateX` / `rotateY` flatten the box as a browser does without `perspective`; `getBoundingClientRect`,
   clicks and `overflow` follow it. `animation` has every easing (also per keyframe), delay, count, direction, fill mode and
-  `animation-play-state`, and fires `animationstart` / `iteration` / `end` / `cancel`; `element.animate()` is not there.
+  `animation-play-state`, and fires `animationstart` / `iteration` / `end` / `cancel`.
+- `element.animate(keyframes, options)` as in browsers: both keyframe forms, offsets, easings, delay, count, direction, fill; `finished`, `onfinish`,
+  `play()`, `pause()`, `reverse()`, `finish()`, `cancel()`, `currentTime`, `playbackRate`, `commitStyles()`, `getAnimations()`. It needs no `transition` or
+  `@keyframes` in the page. Not there: `composite: 'add'` (named in the log, drawn as replace), scroll timelines; `getAnimations()` lists only these.
+- Building lists and menus: `cloneNode`, `<template>` with `.content`, `createDocumentFragment`, `replaceChildren`, `prepend`, `before`, `after`,
+  `replaceWith`, `replaceChild`, `firstElementChild`, `nextElementSibling` ... and `dataset`. Not there: `DOMParser`, `MutationObserver`, `classList.replace`.
 - `transition` moves transforms, lengths, colors, opacity, shadows, font-size and visibility on the `requestAnimationFrame` clock, with
   every easing, delay and reversal as in a browser, and fires `transitionrun` / `start` / `end` / `cancel`. Setting a value,
   reading `offsetWidth` or `getComputedStyle`, then setting another starts from the first, as in a browser. A moving

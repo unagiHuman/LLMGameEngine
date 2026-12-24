@@ -7,6 +7,7 @@
 // The list of what differs from a browser is in spec/js-backend-browser-surface-v1.md.
 import {structuralPseudo, selectorParts, selectorMatch} from './page.js';
 import {shapesOf, draw as drawSvg, onShape, shapeBox, presented, viewBox, geometryOf, boxOf, lengthOf, pointAt} from './svg.js';
+import {animations} from './animate.js';
 import {words, slashes, parseTracks, parseAreas, lines, place, sizeTracks, positions} from './grid.js';
 
 const UA = `
@@ -436,6 +437,7 @@ export function installUi({document, win, measure, image, Element, Input, Select
       if (still) return s;
       move(el, s, styles?.get(el));
       animate(el, s, styles?.get(el), parent, fixed);
+      if (scripted.any() && !s.gone) for (const {rule, part} of scripted.parts(el)) apply(rule, part, null, s, parent, fixed);
       out.set(el, s);
       return s;
     };
@@ -495,8 +497,8 @@ export function installUi({document, win, measure, image, Element, Input, Select
     }
     return r;
   }
-  function easing(v) {
-    v = v.trim().toLowerCase();
+  function easing(v, strict) {
+    v = v.trim().toLowerCase(); if (v === 'linear') return x => x;
     let b = EASE[v]; const m = /^(cubic-bezier|steps)\((.*)\)$/.exec(v), a = m ? m[2].split(',').map(x => x.trim()) : [];
     if (m && m[1] === 'cubic-bezier') b = a.map(Number);
     if (b && b.length === 4 && b.every(Number.isFinite)) {
@@ -508,6 +510,7 @@ export function installUi({document, win, measure, image, Element, Input, Select
       const jumps = side === 'jump-none' ? Math.max(1, n - 1) : side === 'jump-both' ? n + 1 : n;
       return x => x >= 1 ? 1 : Math.min(1, Math.max(0, (Math.floor(x * n + 1e-9) + (start ? 1 : 0)) / jumps));
     }
+    if (strict) return null;
     note('JS_UI_CSS_UNSUPPORTED', 'the easing ' + v + ' (drawn as ease)'); return easing('ease');
   }
   const plain = (p, v, s) => { if (COLORS.includes(p)) { const c = color(v, s.color); return c ? css(c) : String(v); } v = String(v); return /^[-+]?0*\.?0*(px)?$/.test(v) && /0/.test(v) ? '0' : v; };
@@ -587,7 +590,7 @@ export function installUi({document, win, measure, image, Element, Input, Select
   }
   function flush(el) {
     const all = rules();
-    if (!sheetMoves && !el.style?.transition && !el.style?.animation && !el.style?.animationName && !/transition|animation/.test(el.getAttribute?.('style') ?? '')) return;
+    if (styles?.has(el) && !sheetMoves && !scripted.any() && !el.style?.transition && !el.style?.animation && !el.style?.animationName && !/transition|animation/.test(el.getAttribute?.('style') ?? '')) return;
     const line = []; for (let n = el; n && n.nodeType === 1; n = n.parentNode) line.unshift(n);
     if (line[0] !== document.documentElement) return;
     styles ??= new Map();
@@ -623,8 +626,8 @@ export function installUi({document, win, measure, image, Element, Input, Select
         else if (p === 'color') { if (/currentcolor/i.test(v)) own = true; v = color(v, parent.color); } else if (p === 'font-size') { own = true; v = fontSize(v, parent['font-size']); } else if (p === 'letter-spacing') { own = true; v = spacing(v, s['font-size']); } else if (p === 'font-weight') { own = true; v = weight(v, parent['font-weight']); }
         if (v == null) return;
         let l = out.get(p); if (!l) out.set(p, l = []);
-        if (l.at(-1)?.offset === f.offset) l.pop();
-        l.push({offset: f.offset, value: v, ease: f.ease});
+        if (l.at(-1)?.offset === f.offset && (!k.scripted || l.at(-1).frame === f)) l.pop();
+        l.push({offset: f.offset, value: v, ease: f.ease, frame: f});
       };
       if (SHORT.has(d.prop)) expand(d.prop, value, set); else set(d.prop, value);
     }
@@ -653,19 +656,33 @@ export function installUi({document, win, measure, image, Element, Input, Select
       if (over && time >= 0 && part === 0 && index > 0) { index--; part = 1; }
       if (time >= 0 && !over && index > r.index) { r.index = index; heard(el, 'animationiteration', a.name, index * a.duration); }
       if (a.direction === 'reverse' || a.direction === (index % 2 ? 'alternate' : 'alternate-reverse')) part = 1 - part;
-      for (const [p, l] of tracks(k, s, parent)) {
-        if (fixed?.has(p)) continue;
-        const base = s[p] ?? INITIAL[p];
-        let j = 0; while (j < l.length && l[j].offset <= part) j++;
-        const x = l[j - 1] ?? {offset: 0, value: base}, y = l[j] ?? (x.offset < 1 ? {offset: 1, value: base} : x);
-        const f = y.offset > x.offset ? (x.ease ? easing(x.ease) : a.ease)((part - x.offset) / (y.offset - x.offset)) : 0;
-        let v = f === 0 ? x.value : f === 1 ? y.value : x.value == null || y.value == null || !MOVING.includes(p) ? undefined : between(p, x.value, y.value, f, s);
-        if (v === undefined) v = f < .5 ? x.value : y.value;
-        s.target ??= {}; if (!(p in s.target)) s.target[p] = base;
-        if (v == null) delete s[p]; else s[p] = v;
-      }
+      apply(k, part, a.ease, s, parent, fixed);
     }
   }
+  // The keyframes k at part (0 to 1, or beyond with an easing that overshoots) over the styles s; ease: between keyframes that name none.
+  function apply(k, part, ease, s, parent, fixed) {
+    for (const [p, frames] of tracks(k, s, parent)) {
+      if (fixed?.has(p)) continue;
+      const base = s[p] ?? INITIAL[p], l = [...frames];
+      if (l[0].offset > 0) l.unshift({offset: 0, value: base}); if (l.at(-1).offset < 1) l.push({offset: 1, value: base});
+      let j = 1; while (j < l.length - 1 && l[j].offset <= part) j++;
+      const x = l[j - 1], y = l[j] ?? x, t = y.offset > x.offset ? (part - x.offset) / (y.offset - x.offset) : 1, by = x.ease ? easing(x.ease) : ease, f = by && t >= 0 && t <= 1 ? by(t) : t;
+      let v = f === 0 ? x.value : f === 1 ? y.value : x.value == null || y.value == null || !MOVING.includes(p) ? undefined : between(p, x.value, y.value, f, s);
+      if (v === undefined) v = f < .5 ? x.value : y.value;
+      s.target ??= {}; if (!(p in s.target)) s.target[p] = base;
+      if (v == null) delete s[p]; else s[p] = v;
+    }
+  }
+  // Animations made by scripts (animate.js), over those of the page's rules.
+  const scripted = animations({now: () => now, easing: v => easing(v, true), note: what => note('JS_UI_CSS_UNSUPPORTED', what), short: p => SHORT.has(p) ? 1 : 0,
+    pseudo: (el, name) => { const kind = /^::?(before|after)$/i.exec(name)?.[1].toLowerCase(); if (!kind) throw new DOMException(`animate: the pseudo-element '${name}'`, 'SyntaxError'); return pseudoOf(el, kind); },
+    pseudosOf: el => Object.values(pseudos.get(el) ?? {}),
+    commit(el, props) { const c = win.getComputedStyle(el); for (const p of props) if (SHORT.has(p)) note('JS_UI_CSS_UNSUPPORTED', 'commitStyles() of ' + p); else el.style.setProperty(p, c.getPropertyValue(p)); }}, Object.getPrototypeOf(Element));
+  Element.prototype.animate = function (frames, options) { return scripted.animate(this, frames, options); };
+  Element.prototype.getAnimations = function (o) { return [this, ...(o?.subtree ? this._walk() : [])].flatMap(e => [...scripted.listed(e), ...(o?.subtree ? Object.values(pseudos.get(e) ?? {}).flatMap(scripted.listed) : [])]); };
+  document.getAnimations = () => document.documentElement.getAnimations({subtree: true});
+  document.timeline = {get currentTime() { return now; }};
+  win.Animation = scripted.Animation; win.KeyframeEffect = scripted.KeyframeEffect;
 
   // ---------- transforms ----------
   // A 2D matrix [a, b, c, d, e, f] as in CSS. A list of functions is kept as text; Mix is what lies between two lists that
@@ -1852,12 +1869,16 @@ export function installUi({document, win, measure, image, Element, Input, Select
     // After the frame's animation callbacks: the display list as JSON when it changed, else null.
     // time: the frame's requestAnimationFrame time in ms, the clock of the transitions.
     frame(force, time = now) {
-      now = time; turn++;
+      now = time; turn++; scripted.step();
       const {list, hits: h} = layout(); hits = h;
       const all = list.concat(popupList());
       if (images.size) dropImages(); if (drawings.size) dropDrawings();
       // After the frame's styles, so what a listener changes shows in the next frame.
       for (const [el, type, propertyName, elapsedTime] of ended.splice(0)) (el.host ?? el).dispatchEvent(d => d.makeEvent(type, {[type.startsWith('animation') ? 'animationName' : 'propertyName']: propertyName, elapsedTime, pseudoElement: el.pseudo ? '::' + el.pseudo : '', cancelable: false}));
+      for (const [a, type, currentTime] of scripted.news.splice(0)) {
+        const e = document.makeEvent(type, {currentTime, timelineTime: now, bubbles: false, cancelable: false}); a.dispatchEvent(e);
+        try { a['on' + type]?.call(a, e); } catch (x) { if (!globalThis.__pageError) throw x; globalThis.__pageError(x); }
+      }
       const json = JSON.stringify(all);
       if (json === last && !force) return null;
       last = json; return json;
