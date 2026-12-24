@@ -14,9 +14,10 @@ public static partial class THREE
     internal static partial class HtmlCss
     {
         internal static readonly string[] Sides = ["top", "right", "bottom", "left"];
+        internal static readonly string[] Corners = ["border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius"];
         internal static readonly HashSet<string> Shorthands = new(StringComparer.Ordinal)
         {
-            "margin", "padding", "inset", "border", "border-top", "border-right", "border-bottom", "border-left", "border-width", "border-color",
+            "border-radius", "margin", "padding", "inset", "border", "border-top", "border-right", "border-bottom", "border-left", "border-width", "border-color",
             "border-style", "background", "font", "flex", "flex-flow", "gap", "grid-gap", "word-wrap", "overflow", "place-content", "place-items"
         };
 
@@ -340,6 +341,17 @@ public static partial class THREE
             switch (name)
             {
                 case "margin" or "padding": Four(name + "-"); return;
+                case "border-radius": // across / down, from the top left
+                {
+                    var axes = HtmlCss.Split(value, '/').Select(v => HtmlCss.Split(v.Trim(), ' ')).ToList();
+                    for (int k = 0; k < 4; k++)
+                    {
+                        string At(List<string> v) => v[k < v.Count ? k : k == 3 && v.Count > 1 ? 1 : 0];
+                        string across = At(axes[0]), down = At(axes[^1]);
+                        set[HtmlCss.Corners[k]] = across == down ? across : across + " " + down;
+                    }
+                    return;
+                }
                 case "inset": Four(""); return;
                 case "border-width" or "border-color" or "border-style": Four("border-", name[6..]); return;
                 case "border" or "border-top" or "border-right" or "border-bottom" or "border-left":
@@ -1372,9 +1384,14 @@ public static partial class THREE
                 if (!inline && !page && ((s["overflow-x"] ?? "visible") != "visible" || (s["overflow-y"] ?? "visible") != "visible"))
                 {
                     inner = [b.X + b.Border[3], b.Y + b.Border[0], b.W - b.Border[1] - b.Border[3], b.H - b.Border[0] - b.Border[2]];
-                    double radius = Math.Min(Length(FirstRadius(s), b.W, s.FontSize) ?? 0, Math.Min(b.W, b.H) / 2), rx = radius - Math.Max(b.Border[1], b.Border[3]), ry = radius - Math.Max(b.Border[0], b.Border[2]);
-                    if (rx > 0 && ry > 0) inner = [.. inner, .. inner, rx, ry];
-                    if (clip is not null) inner = Intersect(clip, inner);
+                    double[] radii = Corners(s, b.W, b.H);
+                    if (radii.Length > 1 || radii[0] > 0 && b.Border.Any(v => v != b.Border[0])) inner = RoundOff(inner, Within(radii, b.Border), clip, 0);
+                    else
+                    {
+                        double left = radii[0] - b.Border[0];
+                        if (left > 0) inner = [.. inner, .. inner, left, left];
+                        if (clip is not null) inner = Intersect(clip, inner);
+                    }
                 }
                 var forAbsolute = b.Position == "static" ? outer : inner;
                 foreach (var r in b.Runs)
@@ -1404,25 +1421,52 @@ public static partial class THREE
         private static double Round(double v) => Math.Floor(v * 100 + 0.5) / 100;
         private static double[] Tint(double[] c, double opacity) => [Math.Floor(c[0] + 0.5), Math.Floor(c[1] + 0.5), Math.Floor(c[2] + 0.5), Round(c[3] * opacity)];
 
-        private string? FirstRadius(Computed s)
+        // The radii of the box w by h: one where its corners are the same and round, else across and down of each from the top left.
+        private double[] Corners(Computed s, double w, double h)
         {
-            if (s["border-radius"] is not { } v || HtmlCss.Split(v.Trim(), ' ') is not { Count: > 1 } several) return s["border-radius"];
-            Note("border-radius with several values (the first is used)"); return several[0];
+            if (HtmlCss.Corners.All(p => s[p] is null)) return [0];
+            double[] c = new double[8];
+            for (int k = 0; k < 4; k++)
+            {
+                var v = HtmlCss.Split((s[HtmlCss.Corners[k]] ?? "0").Trim(), ' ');
+                double p = Length(v[0], w, s.FontSize) ?? 0, q = Length(v[^1], h, s.FontSize) ?? 0;
+                if (p > 0 && q > 0) (c[2 * k], c[2 * k + 1]) = (p, q);
+            }
+            double f = 1;
+            foreach (var (sum, side) in ((double, double)[])[(c[0] + c[2], w), (c[4] + c[6], w), (c[1] + c[7], h), (c[3] + c[5], h)]) if (sum > 0) f = Math.Min(f, side / sum);
+            for (int k = 0; k < 8; k++) c[k] *= f;
+            return c.All(x => Math.Abs(x - c[0]) < .005) ? [c[0]] : c;
+        }
+        private static double[] Eight(double[] c) => c.Length > 1 ? c : [.. Enumerable.Repeat(c[0], 8)];
+        // The corners inside edges of the widths e.
+        private static double[] Within(double[] c, double[] e) => [.. Eight(c).Zip((double[])[e[3], e[0], e[1], e[0], e[1], e[2], e[3], e[2]], (v, d) => Math.Max(0, v - d))];
+        // clip, cut to the box r with corners c of their own (more: px around r that its straight sides leave). Each corner is one of a larger round box.
+        private static double[] RoundOff(double[] r, double[] c, double[]? clip, double more)
+        {
+            List<double> cut = [r[0] - more, r[1] - more, r[2] + 2 * more, r[3] + 2 * more];
+            for (int k = 0; k < 4; k++)
+                if (c[2 * k] is > 0 and var p && c[2 * k + 1] is > 0 and var q) cut.AddRange([k is 0 or 3 ? r[0] : r[0] - p, k < 2 ? r[1] : r[1] - q, r[2] + p, r[3] + q, p, q]);
+            return clip is null ? [.. cut] : Intersect(clip, [.. cut]);
         }
 
         private void Decorate(List<HtmlDrawItem> list, Box b, double[] r, double[]? clip, double opacity)
         {
             var s = b.Style;
             HtmlDrawItem Item(HtmlDrawKind kind) => new(kind, Round(r[0]), Round(r[1]), Round(r[2]), Round(r[3])) { Clip = clip };
-            double radius = Round(Math.Min(Length(FirstRadius(s), r[2], s.FontSize) ?? 0, Math.Min(r[2], r[3]) / 2));
+            double[] radii = Corners(s, r[2], r[3]);
+            bool many = radii.Length > 1; // corners of their own: a clip cuts them
+            double radius = many ? 0 : Round(radii[0]);
+            var own = many ? RoundOff(r, radii, clip, 1) : clip;
             if (Color(s["background-color"] ?? "transparent", s.Color) is { } background && background[3] > 0)
-                list.Add(Item(HtmlDrawKind.Fill) with { Radius = radius, Colors = [Tint(background, opacity)] });
+                list.Add(Item(HtmlDrawKind.Fill) with { Clip = own, Radius = radius, Colors = [Tint(background, opacity)] });
             if (s["background-image"] is { } image && image != "none" && Gradient(image, s.Color) is { } g)
-                list.Add(Item(HtmlDrawKind.Gradient) with { Radius = radius, Horizontal = g.Horizontal, Stops = [.. g.Stops.Select(t => (double[])[Round(t[0]), .. Tint(t[1..], opacity)])] });
+                list.Add(Item(HtmlDrawKind.Gradient) with { Clip = own, Radius = radius, Horizontal = g.Horizontal, Stops = [.. g.Stops.Select(t => (double[])[Round(t[0]), .. Tint(t[1..], opacity)])] });
             if (!b.Border.Any(v => v > 0)) return;
             double[][] colors = [.. HtmlCss.Sides.Select(side => Color(s[$"border-{side}-color"] ?? "currentcolor", s.Color) ?? s.Color)];
             if (radius > 0 && b.Border.All(v => v == b.Border[0]) && colors.All(c => c.SequenceEqual(colors[0])))
                 list.Add(Item(HtmlDrawKind.Ring) with { Radius = radius, Borders = [Round(b.Border[0])], Colors = [Tint(colors[0], opacity)] });
+            else if (many || radius > 0 || Enumerable.Range(0, 4).Any(k => b.Border[k] > 0 && b.Border[(k + 1) % 4] > 0 && !colors[k].SequenceEqual(colors[(k + 1) % 4])))
+                list.Add(Item(HtmlDrawKind.RoundEdges) with { Borders = [.. b.Border.Select(Round)], Colors = [.. colors.Select(c => Tint(c, opacity))], Radii = [.. Eight(radii).Select(Round)] });
             else list.Add(Item(HtmlDrawKind.Edges) with { Borders = [.. b.Border.Select(Round)], Colors = [.. colors.Select(c => Tint(c, opacity))] });
         }
     }

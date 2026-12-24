@@ -47,21 +47,32 @@ internal sealed class JsHtmlUi
     // ["s", ..., radius, dx, dy, blur, spread, color, inset, clip] and ["i", ..., image, [sx, sy, sw, sh], radius, opacity, clip],
     // ["p", ..., image | ["h" | "v" | [kind, a, b, c, d, repeat], stops], [x, y, w, h, step x, step y], radius, opacity, clip]. A text with letter-spacing is [text, spacing]; a weight in the page's own fonts is [weight, their list].
     // Under a CSS transform two more follow: [a, b, c, d, e, f, scale to make textures at] and the clips outside it, each [x, y, w, h, a, b, c, d, e, f, ...round].
+    // ["B", ..., widths, colors, radii, clip]: a border whose sides or corners differ; radii: across and down of each corner from the top left, as they can
+    // also stand for the radius of "s". ["G", effects, masks, opacity, items, clip]: a box with a filter or a mask and all in it (HtmlDrawItem.Items).
     // A clip is [x, y, w, h, ...round]; round: x, y, w, h, radius across, radius down of each box with round corners around it.
     private static HtmlDrawItem Item(JsonElement e)
     {
         HtmlDrawItem Of(HtmlDrawKind kind, int clip) => new(kind, e[1].GetDouble(), e[2].GetDouble(), e[3].GetDouble(), e[4].GetDouble())
             { Clip = e[clip].ValueKind == JsonValueKind.Array ? Numbers(e[clip]) : null, Transform = e.GetArrayLength() > clip + 1 ? Numbers(e[clip + 1]) : null,
               OuterClips = e.GetArrayLength() > clip + 2 ? [.. e[clip + 2].EnumerateArray().Select(Numbers)] : [] };
+        HtmlDrawItem Cornered(HtmlDrawItem i, JsonElement radius) => radius.ValueKind == JsonValueKind.Array ? i with { Radii = Numbers(radius) } : i with { Radius = radius.GetDouble() };
+        if (e[0].GetString() == "G")
+            return new(HtmlDrawKind.Group, 0, 0, 0, 0)
+            {
+                Effects = [.. e[1].EnumerateArray().Select(Numbers)], Masks = [.. e[2].EnumerateArray().Select(m => new HtmlMask([.. m[0].EnumerateArray().Select(Item)], m[1].GetInt32(), m[2].GetInt32() != 0))],
+                Opacity = e[3].GetDouble(), Items = [.. e[4].EnumerateArray().Select(Item)], Clip = e[5].ValueKind == JsonValueKind.Array ? Numbers(e[5]) : null,
+                Transform = e.GetArrayLength() > 6 ? Numbers(e[6]) : null, OuterClips = e.GetArrayLength() > 7 ? [.. e[7].EnumerateArray().Select(Numbers)] : []
+            };
         return e[0].GetString() switch
         {
+            "B" => Of(HtmlDrawKind.RoundEdges, 8) with { Borders = Numbers(e[5]), Colors = [.. e[6].EnumerateArray().Select(Numbers)], Radii = Numbers(e[7]) },
             "f" => Of(HtmlDrawKind.Fill, 7) with { Radius = e[5].GetDouble(), Colors = [Numbers(e[6])] },
             "F" => Of(HtmlDrawKind.Ring, 8) with { Radius = e[5].GetDouble(), Borders = [e[6].GetDouble()], Colors = [Numbers(e[7])] },
             "b" => Of(HtmlDrawKind.Edges, 7) with { Borders = Numbers(e[5]), Colors = [.. e[6].EnumerateArray().Select(Numbers)] },
             "g" => Of(HtmlDrawKind.Gradient, 8) with { Radius = e[7].GetDouble(), Horizontal = e[5].GetString() == "h", Stops = [.. e[6].EnumerateArray().Select(Numbers)] },
             "t" => Of(HtmlDrawKind.Text, 9) with { Text = Text(e[5]), LetterSpacing = Spacing(e[5]), FontSize = e[6].GetDouble(), FontWeight = First(e[7]).GetInt32(), Font = e[7].ValueKind == JsonValueKind.Array ? e[7][1].GetInt32() : 0, Colors = [Numbers(e[8])] },
             "T" => Of(HtmlDrawKind.TextShadow, 10) with { Text = Text(e[5]), LetterSpacing = Spacing(e[5]), FontSize = e[6].GetDouble(), FontWeight = First(e[7]).GetInt32(), Font = e[7].ValueKind == JsonValueKind.Array ? e[7][1].GetInt32() : 0, Colors = [Numbers(e[8])], Blur = e[9].GetDouble() },
-            "s" => Of(HtmlDrawKind.Shadow, 12) with { Radius = e[5].GetDouble(), OffsetX = e[6].GetDouble(), OffsetY = e[7].GetDouble(), Blur = e[8].GetDouble(), Spread = e[9].GetDouble(), Colors = [Numbers(e[10])], Inset = e[11].GetInt32() != 0 },
+            "s" => Cornered(Of(HtmlDrawKind.Shadow, 12), e[5]) with { OffsetX = e[6].GetDouble(), OffsetY = e[7].GetDouble(), Blur = e[8].GetDouble(), Spread = e[9].GetDouble(), Colors = [Numbers(e[10])], Inset = e[11].GetInt32() != 0 },
             "i" => Of(HtmlDrawKind.Image, 9) with { Image = e[5].GetInt32(), Source = Numbers(e[6]), Radius = e[7].GetDouble(), Opacity = e[8].GetDouble() },
             "p" => (e[5].ValueKind == JsonValueKind.Array ? Of(HtmlDrawKind.Pattern, 9) with { Horizontal = e[5][0].ValueKind == JsonValueKind.String && e[5][0].GetString() == "h", Shape = e[5][0].ValueKind == JsonValueKind.Array ? Numbers(e[5][0]) : [], Stops = [.. e[5][1].EnumerateArray().Select(Numbers)] }
                 : Of(HtmlDrawKind.Pattern, 9) with { Image = e[5].GetInt32() }) with { Tile = Numbers(e[6]), Radius = e[7].GetDouble(), Opacity = e[8].GetDouble() },

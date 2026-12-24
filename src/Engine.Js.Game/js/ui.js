@@ -53,12 +53,13 @@ svg{overflow:hidden}
 const INHERITED = new Set(['color', 'font-size', 'font-weight', 'font-family', 'font-style', 'line-height', 'white-space', 'text-align',
   'visibility', 'pointer-events', 'letter-spacing', 'accent-color', 'caret-color', 'cursor', 'text-transform', 'word-break', 'overflow-wrap', 'text-shadow',
   'fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-opacity', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'stroke-dasharray', 'stroke-dashoffset']);
+const RADII = ['top-left', 'top-right', 'bottom-right', 'bottom-left'].map(c => `border-${c}-radius`), MASK = ['image', 'position', 'size', 'repeat', 'origin', 'clip', 'composite', 'mode'];
 const SVG_LENGTHS = ['stroke-width', 'stroke-dashoffset', 'cx', 'cy', 'r', 'x', 'y', 'rx', 'ry'], SVG_UNITS = ['fill-opacity', 'stroke-opacity', 'stop-opacity'];
 const SUPPORTED = new Set(['display', 'position', 'top', 'right', 'bottom', 'left', 'width', 'height', 'min-width', 'min-height', 'max-width',
   'max-height', 'margin-top', 'margin-right', 'margin-bottom', 'margin-left', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left',
   'border-top-width', 'border-right-width', 'border-bottom-width', 'border-left-width', 'border-top-color', 'border-right-color',
   'border-bottom-color', 'border-left-color', 'border-top-style', 'border-right-style', 'border-bottom-style', 'border-left-style',
-  'border-radius', 'background-color', 'background-image', 'color', 'font-size', 'font-weight', 'opacity', 'visibility', 'line-height',
+  ...RADII, 'filter', ...MASK.map(p => 'mask-' + p), 'background-color', 'background-image', 'color', 'font-size', 'font-weight', 'opacity', 'visibility', 'line-height',
   'white-space', 'text-align', 'box-sizing', 'flex-direction', 'flex-grow', 'flex-shrink', 'flex-basis', 'align-items', 'align-self',
   'justify-content', 'row-gap', 'column-gap', 'z-index', 'pointer-events', 'accent-color', 'overflow-x', 'overflow-y', 'flex-wrap',
   'font-style', 'font-family', 'text-transform', 'box-shadow', 'text-shadow', 'object-fit', 'letter-spacing', 'word-break', 'overflow-wrap', 'vertical-align', 'content', 'order',
@@ -93,16 +94,20 @@ const TRANSFORMS = ['transform', 'translate', 'rotate', 'scale'];
 // CSS transitions: the properties that move, their initial values and the groups of transition-property.
 const COLORS = ['color', 'background-color', 'fill', 'stroke', 'stop-color', ...SIDES.map(s => `border-${s}-color`)];
 const LENGTHS = ['width', 'height', 'min-width', 'min-height', 'max-width', 'max-height', ...SIDES, ...SIDES.map(s => 'margin-' + s), ...SIDES.map(s => 'padding-' + s),
-  ...SIDES.map(s => `border-${s}-width`), 'border-radius', 'row-gap', 'column-gap', 'flex-basis', 'line-height', ...SVG_LENGTHS];
-const LAYERED = ['background-position', 'background-size'];
-const MOVING = [...COLORS, ...LENGTHS, ...LAYERED, 'font-size', 'letter-spacing', 'opacity', ...SVG_UNITS, 'stroke-dasharray', 'flex-grow', 'flex-shrink', 'box-shadow', 'text-shadow', 'visibility', ...TRANSFORMS];
-const INITIAL = {fill: 'black', stroke: 'none', 'stop-color': 'black', 'fill-opacity': '1', 'stroke-opacity': '1', 'stop-opacity': '1', 'stroke-width': '1px', 'stroke-dashoffset': '0px', 'stroke-dasharray': 'none', cx: '0px', cy: '0px', r: '0px', x: '0px', y: '0px', rx: 'auto', ry: 'auto', transform: 'none', translate: 'none', rotate: 'none', scale: 'none', opacity: '1', 'flex-grow': '0', 'flex-shrink': '1', 'background-color': 'transparent', 'border-radius': '0px', 'box-shadow': 'none', 'text-shadow': 'none', 'letter-spacing': 'normal', 'background-position': '0% 0%', 'background-size': 'auto',
+  ...SIDES.map(s => `border-${s}-width`), ...RADII, 'row-gap', 'column-gap', 'flex-basis', 'line-height', ...SVG_LENGTHS];
+const LAYERED = ['background-position', 'background-size', 'mask-position', 'mask-size'];
+const MOVING = [...COLORS, ...LENGTHS, ...LAYERED, 'font-size', 'letter-spacing', 'opacity', ...SVG_UNITS, 'stroke-dasharray', 'flex-grow', 'flex-shrink', 'box-shadow', 'text-shadow', 'visibility', 'filter', ...TRANSFORMS];
+const INITIAL = {fill: 'black', stroke: 'none', 'stop-color': 'black', 'fill-opacity': '1', 'stroke-opacity': '1', 'stop-opacity': '1', 'stroke-width': '1px', 'stroke-dashoffset': '0px', 'stroke-dasharray': 'none', cx: '0px', cy: '0px', r: '0px', x: '0px', y: '0px', rx: 'auto', ry: 'auto', transform: 'none', translate: 'none', rotate: 'none', scale: 'none', opacity: '1', 'flex-grow': '0', 'flex-shrink': '1', 'background-color': 'transparent', ...Object.fromEntries(RADII.map(p => [p, '0px'])), filter: 'none', 'mask-image': 'none', 'mask-position': '0% 0%', 'mask-size': 'auto', 'box-shadow': 'none', 'text-shadow': 'none', 'letter-spacing': 'normal', 'background-position': '0% 0%', 'background-size': 'auto',
   'min-width': 'auto', 'min-height': 'auto', 'max-width': 'none', 'max-height': 'none', 'flex-basis': 'auto', width: 'auto', height: 'auto', 'row-gap': '0px', 'column-gap': '0px',
   ...Object.fromEntries(SIDES.flatMap(s => [[s, 'auto'], ['margin-' + s, '0px'], ['padding-' + s, '0px'], [`border-${s}-width`, 'medium'], [`border-${s}-color`, 'currentcolor']]))};
 const GROUPS = {all: MOVING, margin: SIDES.map(s => 'margin-' + s), padding: SIDES.map(s => 'padding-' + s), inset: SIDES, gap: ['row-gap', 'column-gap'],
-  flex: ['flex-grow', 'flex-shrink', 'flex-basis'], font: ['font-size', 'line-height'], background: ['background-color', ...LAYERED],
+  flex: ['flex-grow', 'flex-shrink', 'flex-basis'], font: ['font-size', 'line-height'], background: ['background-color', 'background-position', 'background-size'], mask: ['mask-position', 'mask-size'], 'border-radius': RADII,
   border: SIDES.flatMap(s => [`border-${s}-width`, `border-${s}-color`]), 'border-color': SIDES.map(s => `border-${s}-color`), 'border-width': SIDES.map(s => `border-${s}-width`),
   ...Object.fromEntries(SIDES.map(s => ['border-' + s, [`border-${s}-width`, `border-${s}-color`]]))};
+// The functions of filter: what a missing value stands for, the value that changes nothing, and the highest one.
+const FILTERS = {blur: ['0px', '0px'], 'drop-shadow': [null, '0px 0px 0px transparent'], 'hue-rotate': ['0deg', '0deg'], brightness: [1, 1], contrast: [1, 1], saturate: [1, 1], opacity: [1, 1, 1], grayscale: [1, 0, 1], sepia: [1, 0, 1], invert: [1, 0, 1]};
+// The older names with a prefix (style.webkitFilter has no dash before it).
+const plainName = p => /^-?webkit-(filter|mask|border)/.test(p) ? p.replace(/^-?webkit-/, '') : p;
 const EASE = {ease: [.25, .1, .25, 1], linear: [0, 0, 1, 1], 'ease-in': [.42, 0, 1, 1], 'ease-out': [0, 0, .58, 1], 'ease-in-out': [.42, 0, .58, 1]};
 
 export function installUi({document, win, measure, image, advances, clipboard, textInput, Element, Input, Select}) {
@@ -173,7 +178,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
       const prop = part.slice(0, c).trim().toLowerCase(); let value = part.slice(c + 1).trim();
       if (!prop || !value) continue;
       const important = /!\s*important\s*$/i.test(value); if (important) value = value.replace(/!\s*important\s*$/i, '').trim();
-      out.push({prop, value, important});
+      out.push({prop: plainName(prop), value, important});
     }
     return out;
   }
@@ -285,7 +290,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     if (st) for (const k of Object.keys(st)) {
       const v = st[k]; if (v === '' || v == null || typeof v === 'function') continue;
       if (k === 'cssText') { out.push(...parseDecls(String(v))); continue; }
-      out.push({prop: k.startsWith('--') ? k : kebab(k), value: String(v), important: false});
+      out.push({prop: k.startsWith('--') ? k : plainName(kebab(k)), value: String(v), important: false});
     }
     return out;
   }
@@ -298,6 +303,27 @@ export function installUi({document, win, measure, image, advances, clipboard, t
       case 'border-width': return box('border', '-width');
       case 'border-color': return box('border', '-color');
       case 'border-style': return box('border', '-style');
+      case 'border-radius': { // across / down, from the top left
+        const [a, b = a] = slashes(value).map(v => { const [w, x = w, y = w, z = x] = words(v); return [w, x, y, z]; });
+        RADII.forEach((p, k) => set(p, a[k] === b[k] ? a[k] : a[k] + ' ' + b[k])); return;
+      }
+      case 'mask': {
+        const l = Object.fromEntries(MASK.map(p => [p, []]));
+        for (const layer of splitTop(value)) {
+          const at = [], size = [], repeat = [], box = []; let picture = 'none', sized = false, how = 'add', mode = 'match-source';
+          for (const p of words(layer.replace(/(\([^()]*(?:\([^()]*\)[^()]*)*\)|"[^"]*"|'[^']*')|\//g, (m, kept) => kept ?? ' / '))) {
+            const q = p.toLowerCase();
+            if (q === '/') sized = true; else if (/^(url|image-set|[\w-]*gradient)\(/.test(q)) picture = p; else if (q === 'none') continue;
+            else if (/^(no-repeat|repeat|repeat-x|repeat-y|space|round)$/.test(q)) repeat.push(q); else if (/-box$|^no-clip$/.test(q)) box.push(q);
+            else if (/^(add|subtract|intersect|exclude)$/.test(q)) how = q; else if (/^(alpha|luminance|match-source)$/.test(q)) mode = q;
+            else if (sized && size.length < 2 && /^(cover|contain|auto|[-+.\d]|calc\()/.test(q)) size.push(q); else if (/^(left|right|top|bottom|center|[-+.\d]|calc\()/.test(q)) at.push(q);
+          }
+          const v = {image: picture, position: at.join(' ') || '0% 0%', size: size.join(' ') || 'auto', repeat: repeat.join(' ') || 'repeat', origin: box.find(b => b !== 'no-clip') ?? 'border-box', clip: box.at(-1) ?? 'border-box', composite: how, mode};
+          for (const p of MASK) l[p].push(v[p]);
+        }
+        for (const p of MASK) set('mask-' + p, l[p].every(v => v === l[p][0]) && (p !== 'image' || l[p][0] === 'none') ? l[p][0] : l[p].join(', '));
+        return;
+      }
       case 'border': case 'border-top': case 'border-right': case 'border-bottom': case 'border-left': {
         const sides = prop === 'border' ? SIDES : [prop.slice(7)];
         let w = 'medium', s = 'none', c = 'currentcolor';
@@ -405,7 +431,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   }
   const splitValues = words;
   const named = v => /^-?\d|^span\b|^auto$/i.test(v.trim()) ? 'auto' : v;
-  const SHORT = new Set(['outline', 'margin', 'padding', 'inset', 'border', 'border-top', 'border-right', 'border-bottom', 'border-left', 'border-width',
+  const SHORT = new Set(['border-radius', 'mask', 'outline', 'margin', 'padding', 'inset', 'border', 'border-top', 'border-right', 'border-bottom', 'border-left', 'border-width',
     'border-color', 'border-style', 'background', 'font', 'flex', 'flex-flow', 'gap', 'grid-gap', 'word-wrap', 'overflow', 'place-content', 'place-items', 'place-self', 'grid-column', 'grid-row', 'grid-area', 'grid-template', 'grid', 'transition', 'animation']);
 
   let restyle = null;
@@ -554,11 +580,13 @@ export function installUi({document, win, measure, image, advances, clipboard, t
       }
       return out.join(', ') || 'none';
     }
+    if (p === 'filter') return betweenFilters(a, b, t, s);
+    if (RADII.includes(p) && (/^[^(]*\s/.test(a) || /^[^(]*\s/.test(b))) { const [x, y = x] = splitValues(a), [u, v = u] = splitValues(b); return betweenLengths(x, u, t, s) + ' ' + betweenLengths(y, v, t, s); }
     if (p === 'letter-spacing') return mix(+a || 0, +b || 0) || 'normal';
     if (typeof a === 'number' && typeof b === 'number') return Math.max(1, mix(a, b)); // font-size
     if (LAYERED.includes(p)) {
-      const read = v => splitTop(v).map(p === 'background-position' ? placeOf : sizeOf), x = read(a), y = read(b);
-      if (x.length !== y.length || p === 'background-size' && [...x, ...y].flat().some(v => /^(auto|cover|contain)$/.test(v))) return undefined;
+      const read = v => splitTop(v).map(p.endsWith('position') ? placeOf : sizeOf), x = read(a), y = read(b);
+      if (x.length !== y.length || p.endsWith('size') && [...x, ...y].flat().some(v => /^(auto|cover|contain)$/.test(v))) return undefined;
       return x.map((v, k) => v.map((c, i) => betweenLengths(c, y[k][i], t, s)).join(' ')).join(', ');
     }
     const m = /^(-?[\d.]+)([a-z%]*)$/i.exec(a), n = /^(-?[\d.]+)([a-z%]*)$/i.exec(b);
@@ -701,7 +729,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   const scripted = animations({now: () => now, easing: v => easing(v, true), note: what => note('JS_UI_CSS_UNSUPPORTED', what), short: p => SHORT.has(p) ? 1 : 0,
     pseudo: (el, name) => { const kind = /^::?(before|after)$/i.exec(name)?.[1].toLowerCase(); if (!kind) throw new DOMException(`animate: the pseudo-element '${name}'`, 'SyntaxError'); return pseudoOf(el, kind); },
     pseudosOf: el => Object.values(pseudos.get(el) ?? {}),
-    commit(el, props) { const c = win.getComputedStyle(el); for (const p of props) if (SHORT.has(p)) note('JS_UI_CSS_UNSUPPORTED', 'commitStyles() of ' + p); else el.style.setProperty(p, c.getPropertyValue(p)); }}, Object.getPrototypeOf(Element));
+    commit(el, props) { const c = win.getComputedStyle(el); for (const p of props) if (SHORT.has(p) && p !== 'border-radius') note('JS_UI_CSS_UNSUPPORTED', 'commitStyles() of ' + p); else el.style.setProperty(p, c.getPropertyValue(p)); }}, Object.getPrototypeOf(Element));
   Element.prototype.animate = function (frames, options) { return scripted.animate(this, frames, options); };
   Element.prototype.getAnimations = function (o) { return [this, ...(o?.subtree ? this._walk() : [])].flatMap(e => [...scripted.listed(e), ...(o?.subtree ? Object.values(pseudos.get(e) ?? {}).flatMap(scripted.listed) : [])]); };
   document.getAnimations = () => document.documentElement.getAnimations({subtree: true});
@@ -825,6 +853,79 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     return r;
   }
 
+  // ---------- filters and masks ----------
+  // filter as [name, value]: a number, a length in px, turns or one shadow; an unknown function makes the whole list invalid.
+  const parsedFilters = new Map();
+  function filters(v, s) {
+    if (!v || v === 'none') return [];
+    const key = v + '|' + s.color + '|' + s['font-size']; let r = parsedFilters.get(key); if (r) return r;
+    if (parsedFilters.size > 2000) parsedFilters.clear();
+    r = [];
+    for (const one of splitValues(v)) {
+      const m = /^([\w-]+)\((.*)\)$/s.exec(one.trim()), name = m?.[1].toLowerCase(), f = FILTERS[name], arg = m?.[2].trim(); let x;
+      if (name === 'url') { note('JS_UI_CSS_UNSUPPORTED', 'filter: ' + one + ' (an SVG filter; not applied)'); continue; }
+      if (f) {
+        if (name === 'drop-shadow') x = shadows(arg, s)[0]; else if (name === 'blur') x = len(arg || f[0], null, s['font-size']); else if (name === 'hue-rotate') x = turns(arg || f[0]);
+        else x = arg ? /^[-+]?[\d.]+(e[-+]?\d+)?%?$/i.test(arg) ? parseFloat(arg) / (arg.endsWith('%') ? 100 : 1) : null : f[0];
+        if (typeof x === 'number' && name !== 'hue-rotate') x = x < 0 ? null : Math.min(x, f[2] ?? Infinity);
+      }
+      if (x == null || Number.isNaN(x)) { note('JS_UI_CSS_UNSUPPORTED', 'filter: ' + v); r = []; break; }
+      r.push([name, x]);
+    }
+    parsedFilters.set(key, r); return r;
+  }
+  function betweenFilters(a, b, t, s) {
+    const x = filters(a, s), y = filters(b, s), none = n => filters(`${n}(${FILTERS[n][1]})`, s)[0], out = [];
+    for (let k = 0; k < Math.max(x.length, y.length); k++) {
+      const [n, u] = x[k] ?? none(y[k][0]), [m, v] = y[k] ?? none(n); if (n !== m) return undefined;
+      const mix = (p, q) => num(p + (q - p) * t);
+      out.push(n + '(' + (n === 'drop-shadow' ? `${mix(u.x, v.x)}px ${mix(u.y, v.y)}px ${num(Math.max(0, +mix(u.blur, v.blur)))}px ${css(mixColor(u.color, v.color, t))}` : n === 'hue-rotate' ? mix(u, v) + 'turn' : num(Math.max(0, +mix(u, v))) + (n === 'blur' ? 'px' : '')) + ')');
+    }
+    return out.join(' ') || 'none';
+  }
+  // The color functions as [3 x 3 for red, green and blue, what is added, what alpha is multiplied by].
+  function tint(name, v) {
+    const row = (a, b, c) => [a, b, c], k = 1 - v, flat = (m, add = 0, alpha = 1) => [0, ...m, add, alpha].map(R6), all = (x, add) => flat([x, 0, 0, 0, x, 0, 0, 0, x], add);
+    switch (name) {
+      case 'brightness': return all(v); case 'contrast': return all(v, .5 - .5 * v); case 'invert': return all(1 - 2 * v, v); case 'opacity': return flat([1, 0, 0, 0, 1, 0, 0, 0, 1], 0, v);
+      case 'grayscale': return flat([...row(.2126 + .7874 * k, .7152 - .7152 * k, .0722 - .0722 * k), ...row(.2126 - .2126 * k, .7152 + .2848 * k, .0722 - .0722 * k), ...row(.2126 - .2126 * k, .7152 - .7152 * k, .0722 + .9278 * k)]);
+      case 'sepia': return flat([...row(.393 + .607 * k, .769 - .769 * k, .189 - .189 * k), ...row(.349 - .349 * k, .686 + .314 * k, .168 - .168 * k), ...row(.272 - .272 * k, .534 - .534 * k, .131 + .869 * k)]);
+      case 'saturate': return flat([...row(.213 + .787 * v, .715 - .715 * v, .072 - .072 * v), ...row(.213 - .213 * v, .715 + .285 * v, .072 - .072 * v), ...row(.213 - .213 * v, .715 - .715 * v, .072 + .928 * v)]);
+    }
+    const c = Math.cos(v * 2 * Math.PI), d = Math.sin(v * 2 * Math.PI);
+    return flat([...row(.213 + c * .787 - d * .213, .715 - c * .715 - d * .715, .072 - c * .072 + d * .928), ...row(.213 - c * .213 + d * .143, .715 + c * .285 + d * .14, .072 - c * .072 - d * .283), ...row(.213 - c * .213 - d * .787, .715 - c * .715 + d * .715, .072 + c * .928 + d * .072)]);
+  }
+  // What is done to the picture of the box and all in it, in its own px: [0, a color matrix], [1, blur across, down], [2, a shadow].
+  function effects(b) {
+    const out = [];
+    for (const [name, v] of filters(b.s.filter, b.s)) {
+      if (name === 'blur') { if (v > 0) out.push([1, R6(v), R6(v)]); }
+      else if (name === 'drop-shadow') { if (v.color[3] > 0) out.push([2, R6(v.x), R6(v.y), R6(v.blur), R6(v.blur), ...rgba(v.color, 1)]); }
+      else if (v !== FILTERS[name][1] && !(name === 'hue-rotate' && v === 0)) out.push(tint(name, v));
+    }
+    return out;
+  }
+  const boxed = (b, what) => b.display !== 'inline' || b.replaced || (note('JS_UI_CSS_UNSUPPORTED', what + ' of an inline element (not applied: give it display: inline-block)'), false);
+  const filtered = b => !b.anon && b.s && b.s.filter && b.s.filter !== 'none' && boxed(b, 'filter'), masked = b => !b.anon && b.s && b.s['mask-image'] && b.s['mask-image'] !== 'none' && boxed(b, 'mask');
+  const holds = b => moves(b) || filtered(b); // the absolute and fixed boxes in b are placed in it
+  // The radii of the box w by h: one number where its corners are the same and round, else across and down of each from the top left.
+  function corners(s, w, h) {
+    const v = RADII.map(p => s[p]), fs = s['font-size']; if (!v[0] && !v[1] && !v[2] && !v[3]) return 0;
+    if (v[0] && v[0] === v[1] && v[0] === v[2] && v[0] === v[3] && !/[\s%]/.test(v[0])) return Math.max(0, Math.min(len(v[0], w, fs) ?? 0, w / 2, h / 2));
+    const c = v.flatMap(x => { const [a = '0', b = a] = words(x ?? '0'), p = len(a, w, fs) ?? 0, q = len(b, h, fs) ?? 0; return p > 0 && q > 0 ? [p, q] : [0, 0]; });
+    const f = Math.min(1, w / (c[0] + c[2]), w / (c[4] + c[6]), h / (c[1] + c[7]), h / (c[3] + c[5])); for (let k = 0; k < 8; k++) c[k] = c[k] * f || 0;
+    return c.every(x => Math.abs(x - c[0]) < .005) ? c[0] : c;
+  }
+  const eight = c => Array.isArray(c) ? c : Array(8).fill(c), R2s = c => Array.isArray(c) ? c.map(R2) : R2(c);
+  // The corners inside edges of the widths e, and with those edges outside (which = -1).
+  const within1 = (c, e) => eight(c).map((v, k) => [e[3], e[0], e[1], e[0], e[1], e[2], e[3], e[2]][k]).map((d, k) => Math.max(0, eight(c)[k] - d));
+  // clip, cut to the box r with corners c of their own (more: px around r that its straight sides leave). Each corner is one of a larger round box.
+  function roundOff(r, c, clip, more = 0) {
+    const [x, y, w, h] = r, out = [x - more, y - more, w + 2 * more, h + 2 * more]; c = eight(c);
+    for (let k = 0; k < 4; k++) { const p = c[2 * k], q = c[2 * k + 1]; if (p > 0 && q > 0) out.push(k === 0 || k === 3 ? x : x - p, k < 2 ? y : y - q, w + p, h + q, p, q); }
+    return clip ? intersect(clip, out) : out;
+  }
+
   // ---------- images ----------
   // C# keeps the pixels of each <img> the page shows, by a number; it is told when one goes or changes.
   const images = new Map(); let nextImage = 1, turn = 0;
@@ -855,7 +956,8 @@ export function installUi({document, win, measure, image, advances, clipboard, t
       const dw = Math.min(w, nw * k), dh = Math.min(h, nh * k);
       to = [x + (w - dw) / 2, y + (h - dh) / 2, dw, dh]; from = [(nw - dw / k) / 2, (nh - dh / k) / 2, dw / k, dh / k];
     }
-    const radius = Math.max(0, Math.min(rounding(b.s, b.w) ?? 0, b.w / 2, b.h / 2) - Math.max(b.bd[0] + b.pd[0], b.bd[3] + b.pd[3]));
+    let radius = corners(b.s, b.w, b.h); const around = SIDES.map((_, k) => b.bd[k] + b.pd[k]);
+    if (Array.isArray(radius) || radius > 0 && around.some(v => v !== around[0])) { clip = roundOff([x, y, w, h], within1(radius, around), clip, 1); radius = 0; } else radius = Math.max(0, radius - around[0]);
     list.push(['i', ...to.map(R2), imageOf(el), from.map(R2), to[2] === w && to[3] === h ? R2(radius) : 0, R2(o), clip]);
   }
   // <svg>: the picture of its shapes at the size it is shown, made again when a shape, a style or the size changes.
@@ -1619,25 +1721,27 @@ export function installUi({document, win, measure, image, advances, clipboard, t
 
   // ---------- paint ----------
   function paint(root, vw, vh) {
-    const list = [], hits = [];
-    const positioned = [];
+    let list = [], positioned = []; const hits = [];
     // clip: what clips b; outer: what clips the absolute boxes in b (an overflow box clips them only when it is positioned).
     // g: the transforms around b: m the exact matrix (null: none), drawn the one to draw with, tag what the items get, over the
-    // clips of the spaces outside [x, y, w, h, ...matrix], clip what clips a fixed box.
-    const visit = (b, clip, outer, op, g) => {
+    // clips of the spaces outside [x, y, w, h, ...matrix], clip what clips a fixed box. A group is a space of its own, made once and moved
+    // whole: in it here, tag and over are those from the group on; from: the drawn matrix of the group, k its size, within the clip and g around it.
+    // whole: b is drawn as a group, which has its opacity.
+    const visit = (b, clip, outer, op, g, whole) => {
       if (b.text != null || b.br) return;
-      const s = b.s, moved = transformOf(b);
+      const s = b.s, moved = whole ? null : transformOf(b);
       if (moved) {
-        const d = drawing(b.el, g.m ? mul(g.m, moved) : moved), flat = !moved[1] && !moved[2] && moved[0] && moved[3];
-        const over = clip && !flat ? [...g.over, [...clip.slice(0, 4), ...(g.drawn ?? [1, 0, 0, 1, 0, 0]), ...clip.slice(4)].map(R6)] : g.over;
+        const here = g.here ? mul(g.here, moved) : moved, d = drawing(b.el, here), flat = !moved[1] && !moved[2] && moved[0] && moved[3];
+        const over = clip && !flat ? [...g.over, [...clip.slice(0, 4), ...(g.tag ? g.tag.slice(0, 6) : [1, 0, 0, 1, 0, 0]), ...clip.slice(4)].map(R6)] : g.over;
         if (clip) { if (flat) { const p = back(moved, clip[0], clip[1]), q = back(moved, clip[0] + clip[2], clip[1] + clip[3]); const from = clip; clip = [Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.abs(q[0] - p[0]), Math.abs(q[1] - p[1])];
           for (let k = 4; k < from.length; k += 6) { const a = back(moved, from[k], from[k + 1]), e = back(moved, from[k] + from[k + 2], from[k + 1] + from[k + 3]); clip.push(Math.min(a[0], e[0]), Math.min(a[1], e[1]), Math.abs(e[0] - a[0]), Math.abs(e[1] - a[1]), from[k + 4] / Math.abs(moved[0]), from[k + 5] / Math.abs(moved[3])); } } else clip = null; }
-        g = {m: g.m ? mul(g.m, moved) : moved, drawn: d.m, tag: [...d.m, d.k].map(R6), over, clip}; outer = clip;
+        g = {m: g.m ? mul(g.m, moved) : moved, here, drawn: g.from ? mul(g.from, d.m) : d.m, tag: [...d.m, d.k].map(R6), over, clip, from: g.from, k: g.k, within: g.within}; outer = clip;
       }
+      if (!whole && (filtered(b) || masked(b)) && group(b, clip, op, g)) return;
       b.m = g.m;
       const first = list.length, touch = (r, c) => { if (s['pointer-events'] !== 'none') hits.push({el: b.el.host ?? b.el, r, clip: c, g}); };
       const tag = from => { if (g.tag) for (let k = from; k < list.length; k++) g.over.length ? list[k].push(g.tag, g.over) : list[k].push(g.tag); };
-      const o = op * (s.opacity == null ? 1 : Math.max(0, Math.min(1, +s.opacity)));
+      const o = whole ? op : op * (s.opacity == null ? 1 : Math.max(0, Math.min(1, +s.opacity)));
       const visible = s.visibility !== 'hidden' && s.visibility !== 'collapse';
       if (b.x == null && b.display !== 'inline') return;
       // The WebGL2 canvas is drawn under the whole UI: what a browser paints before it is behind it.
@@ -1651,23 +1755,23 @@ export function installUi({document, win, measure, image, advances, clipboard, t
         touch(fr, clip);
       }
       if (b.svg) {
-        vector(list, b, clip, visible ? o : 0, g.tag ? g.tag[6] : 1); const [x, y] = contentOfBox(b), free = s['overflow-x'] === 'visible';
+        vector(list, b, clip, visible ? o : 0, (g.tag ? g.tag[6] : 1) * g.k); const [x, y] = contentOfBox(b), free = s['overflow-x'] === 'visible';
         for (const [el, one] of b.shapes?.owners ?? []) { hits.push({el, r: free ? [-1e6, -1e6, 2e6, 2e6] : rect, clip, g, on: (u, v) => onShape(one, u - x, v - y)}); if (!boxes.has(el)) boxes.set(el, shapeRect(b, one, x, y)); }
       } else if (visible && b.replaced) control(list, b, clip, o);
       let inner = clip;
       // The overflow of <html> and <body> is the window's: it clips nothing here.
       if (b.el !== document.documentElement && b.el !== document.body && ((s['overflow-x'] && s['overflow-x'] !== 'visible') || (s['overflow-y'] && s['overflow-y'] !== 'visible'))) {
-        const c = [b.x + b.bd[3], b.y + b.bd[0], b.w - b.bd[1] - b.bd[3], b.h - b.bd[0] - b.bd[2]], radius = Math.min(rounding(s, b.w) ?? 0, b.w / 2, b.h / 2), rx = radius - Math.max(b.bd[1], b.bd[3]), ry = radius - Math.max(b.bd[0], b.bd[2]);
-        if (rx > 0 && ry > 0) c.push(...c, rx, ry);
-        inner = clip ? intersect(clip, c) : c;
+        const c = [b.x + b.bd[3], b.y + b.bd[0], b.w - b.bd[1] - b.bd[3], b.h - b.bd[0] - b.bd[2]], radius = corners(s, b.w, b.h);
+        if (Array.isArray(radius) || radius > 0 && b.bd.some(v => v !== b.bd[0])) inner = roundOff(c, within1(radius, b.bd), clip);
+        else { const left = radius - b.bd[0]; if (left > 0) c.push(...c, left, left); inner = clip ? intersect(clip, c) : c; }
       }
-      const forAbsolute = b.pos === 'static' && !moved ? outer : inner;
+      const forAbsolute = b.pos === 'static' && !moved && !whole && !filtered(b) ? outer : inner;
       for (const r of b.textRuns || []) if (r.s.visibility !== 'hidden') text(list, r, inner, o);
       tag(first);
       for (const c of [...b.children, ...(b.anons || [])]) {
         if (c.text != null || c.br) continue;
         const flow = c.pos === 'static' || c.pos == null;
-        if (!flow || moves(c)) { positioned.push({b: c, clip: c.pos === 'fixed' ? g.clip : c.pos === 'absolute' ? forAbsolute : inner, op: o, g, z: flow ? 0 : parseInt(c.s['z-index']) || 0, order: positioned.length}); continue; }
+        if (!flow || moves(c) || filtered(c) || masked(c)) { positioned.push({b: c, clip: c.pos === 'fixed' ? g.clip : c.pos === 'absolute' ? forAbsolute : inner, op: o, g, z: flow ? 0 : parseInt(c.s['z-index']) || 0, order: positioned.length}); continue; }
         visit(c, inner, forAbsolute, o, g);
       }
       if (visible && s['outline-style'] && s['outline-style'] !== 'none' && b.tag !== 'canvas' && b.el !== document.body) {
@@ -1675,14 +1779,41 @@ export function installUi({document, win, measure, image, advances, clipboard, t
       }
     };
     let cut = -1, cutHits = 0;
-    visit(root, null, null, 1, {m: null, drawn: null, tag: null, over: [], clip: null});
-    // Positioned boxes after the flow content, by z-index (one stacking context: the page).
-    for (let k = 0; k < positioned.length; k++) {
-      const sorted = positioned.slice(k).sort((a, b) => a.z - b.z || a.order - b.order);
-      positioned.length = k; positioned.push(...sorted);
-      const p = positioned[k];
-      visit(p.b, p.clip, p.clip, p.op, p.g);
-    }
+    // Positioned boxes after the flow content, by z-index (a stacking context each: the page, and every group).
+    const stack = () => {
+      for (let k = 0; k < positioned.length; k++) {
+        const sorted = positioned.slice(k).sort((a, b) => a.z - b.z || a.order - b.order);
+        positioned.length = k; positioned.push(...sorted);
+        const p = positioned[k];
+        visit(p.b, p.clip, p.clip, p.op, p.g);
+      }
+    };
+    // A box with a filter or a mask: ["G", effects, masks, opacity, what is in it, clip], drawn as one picture. In it nothing is clipped from
+    // outside (a blur would show the cut), so a hit looks at that clip too. False: nothing to do to the picture.
+    const group = (b, clip, op, g) => {
+      const s = b.s, game = b => b.tag === 'canvas' && b.el._kind === 'webgl2' || (b.children ?? []).some(game);
+      if (b.x == null) return false;
+      if (game(b)) { note('JS_UI_CSS_UNSUPPORTED', (filtered(b) ? 'filter' : 'mask') + ' of the WebGL canvas, or of an element around it (not applied)'); return false; }
+      const fx = filtered(b) ? effects(b) : [], on = masked(b); if (!fx.length && !on) return false;
+      const o = op * (s.opacity == null ? 1 : Math.max(0, Math.min(1, +s.opacity))), outside = [list, positioned]; list = []; positioned = [];
+      visit(b, null, null, 1, {m: g.m, here: null, drawn: g.drawn, tag: null, over: [], clip: null, from: g.drawn, k: g.k * (g.tag ? g.tag[6] : 1), within: {clip, g}}, true); stack();
+      const items = list.filter(i => !i.root); let masks = [];
+      if (on) {
+        const images = splitTop(s['mask-image']), part = (p, k, initial) => { const l = splitTop(s['mask-' + p] ?? initial); return l[k % l.length].trim(); };
+        masks = images.map((v, k) => {
+          const l = [], box = part('clip', k, 'border-box'), e = SIDES.map((_, n) => /^(border-box|no-clip)$/.test(box) ? 0 : b.bd[n] + (box === 'content-box' ? b.pd[n] : 0)), how = part('composite', k, 'add'), r = [b.x + e[3], b.y + e[0], b.w - e[1] - e[3], b.h - e[0] - e[2]];
+          if (v.trim() !== 'none') layer(l, b, v.trim(), k, [b.x, b.y, b.w, b.h], 0, box === 'no-clip' ? null : roundOff(r, within1(corners(s, b.w, b.h), e), null, 0), 1, 'mask');
+          return [l, {add: 0, 'source-over': 0, subtract: 1, 'source-out': 1, intersect: 2, 'source-in': 2, exclude: 3, xor: 3}[how] ?? 0, part('mode', k, 'match-source') === 'luminance' ? 1 : 0];
+        });
+      }
+      [list, positioned] = outside;
+      if (items.length && o > 0) {
+        const item = ['G', fx, masks, R2(o), items, clip]; if (g.tag) { item.push(g.tag); if (g.over.length) item.push(g.over); }
+        list.push(item);
+      }
+      return true;
+    };
+    visit(root, null, null, 1, {m: null, here: null, drawn: null, tag: null, over: [], clip: null, from: null, k: 1}); stack();
     if (cut >= 0) return {list: list.slice(cut), hits: hits.slice(cutHits)};
     // No WebGL2 canvas in the document: the engine still draws it under the UI; the page's own backgrounds would hide it.
     return {list: list.filter(i => !i.root), hits};
@@ -1705,44 +1836,44 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   };
   const R2 = v => Math.round(v * 100) / 100, R6 = v => Math.round(v * 1e6) / 1e6;
   const rgba = (c, o) => [Math.round(c[0]), Math.round(c[1]), Math.round(c[2]), R2((c[3] ?? 1) * o)];
-  const rounding = (s, w) => len(s['border-radius'] && words(s['border-radius'].replace(/^([^(]*)\//, '$1 '))[0], w, s['font-size']);
   // auto: the ring of a focused element as Chrome draws it, dark with a light edge.
   function outline(list, b, r, clip, o) {
     const s = b.s, fs = s['font-size'], auto = s['outline-style'] === 'auto', w = auto ? 2 : len(s['outline-width'] ?? 'medium', null, fs) ?? 0, c = /^(auto|invert)$/i.test(s['outline-color'] ?? 'auto') ? auto ? [16, 16, 16, 1] : s.color : color(s['outline-color'], s.color); if (!(w > 0) || !c || !(c[3] > 0)) return;
-    const radius = s.native ? 2 : Math.min(rounding(s, r[2]) ?? 0, r[2] / 2, r[3] / 2), off = (len(s['outline-offset'] ?? '0', null, fs) ?? 0) + (auto ? (b.bd ?? []).length && b.bd.every(v => v >= 1) ? 0 : 1 : w);
-    const ring = (e, k, col) => list.push(['F', R2(r[0] - e), R2(r[1] - e), R2(r[2] + 2 * e), R2(r[3] + 2 * e), R2(auto ? Math.max(3, radius + e) : radius > 0 ? Math.max(0, radius + e) : 0), R2(k), rgba(col, o), clip]);
+    const radius = s.native ? 2 : corners(s, r[2], r[3]), off = (len(s['outline-offset'] ?? '0', null, fs) ?? 0) + (auto ? (b.bd ?? []).length && b.bd.every(v => v >= 1) ? 0 : 1 : w);
+    const ring = (e, k, col) => Array.isArray(radius) ? list.push(['B', R2(r[0] - e), R2(r[1] - e), R2(r[2] + 2 * e), R2(r[3] + 2 * e), Array(4).fill(R2(k)), Array(4).fill(rgba(col, o)), radius.map(v => R2(auto ? Math.max(3, v + e) : v > 0 ? Math.max(0, v + e) : 0)), clip]) : list.push(['F', R2(r[0] - e), R2(r[1] - e), R2(r[2] + 2 * e), R2(r[3] + 2 * e), R2(auto ? Math.max(3, radius + e) : radius > 0 ? Math.max(0, radius + e) : 0), R2(k), rgba(col, o), clip]);
     if (auto) ring(off + 1, 1, [255, 255, 255, 1]); ring(off, w, c);
   }
   function box(list, b, r, clip, o, inline) {
     const s = b.s, cur = s.color;
     if (b.field && s.native) { list.push(['f', ...r.map(R2), 2, rgba(b.el.hasAttribute('disabled') ? [246, 246, 246, .676] : color(s['background-color'], cur), o), clip], ['F', ...r.map(R2), 2, 1, rgba(color(s['border-top-color'], cur), o), clip]); return; }
     const bg = color(s['background-color'] ?? 'transparent', cur);
-    const radius = Math.min(rounding(s, r[2]) ?? 0, r[2] / 2, r[3] / 2);
-    if (s['border-radius'] && /\s|\//.test(s['border-radius'].trim())) note('JS_UI_CSS_UNSUPPORTED', 'border-radius with several values (the first is used)');
-    const cast = shadows(s['box-shadow'], s), shadow = (d, q, rad) => { if (d.color[3] * o > 0) list.push(['s', ...q.map(R2), R2(rad), R2(d.x), R2(d.y), R2(d.blur), R2(d.spread), rgba(d.color, o), d.inset ? 1 : 0, clip]); };
+    const radius = corners(s, r[2], r[3]), many = Array.isArray(radius), full = many ? 0 : radius, own = many ? roundOff(r, radius, clip, 1) : clip; // corners of their own: a clip cuts them
+    const cast = shadows(s['box-shadow'], s), shadow = (d, q, rad) => { if (d.color[3] * o > 0) list.push(['s', ...q.map(R2), R2s(rad), R2(d.x), R2(d.y), R2(d.blur), R2(d.spread), rgba(d.color, o), d.inset ? 1 : 0, clip]); };
     for (let k = cast.length - 1; k >= 0; k--) if (!cast[k].inset) shadow(cast[k], r, radius);
-    if (bg && bg[3] > 0) list.push(['f', ...r.map(R2), R2(radius), rgba(bg, o), clip]);
+    if (bg && bg[3] > 0) list.push(['f', ...r.map(R2), R2(full), rgba(bg, o), own]);
     const img = s['background-image'];
-    if (img && img !== 'none') { const l = splitTop(img); for (let k = l.length - 1; k >= 0; k--) if (l[k] !== 'none') layer(list, b, l[k], k, r, radius, clip, o); }
+    if (img && img !== 'none') { const l = splitTop(img); for (let k = l.length - 1; k >= 0; k--) if (l[k] !== 'none') layer(list, b, l[k], k, r, full, own, o); }
     if (cast.some(d => d.inset)) {
       const e = b.bd || [0, 0, 0, 0], q = [r[0] + e[3], r[1] + e[0], r[2] - e[1] - e[3], r[3] - e[0] - e[2]];
-      for (let k = cast.length - 1; k >= 0; k--) if (cast[k].inset) shadow(cast[k], q, Math.max(0, radius - Math.max(e[0], e[3])));
+      for (let k = cast.length - 1; k >= 0; k--) if (cast[k].inset) shadow(cast[k], q, many || radius > 0 && e.some(v => v !== e[0]) ? within1(radius, e) : Math.max(0, radius - e[0]));
     }
     if (!inline || true) {
       const bw = b.bd || [0, 0, 0, 0];
       if (bw.some(v => v > 0)) {
         const cols = SIDES.map(side => color(s['border-' + side + '-color'] ?? 'currentcolor', cur) || cur);
         const uniform = bw.every(v => v === bw[0]) && cols.every(c => c.join() === cols[0].join());
-        if (radius > 0 && uniform) list.push(['F', ...r.map(R2), R2(radius), R2(bw[0]), rgba(cols[0], o), clip]);
+        const mitred = bw.some((v, k) => v > 0 && bw[(k + 1) % 4] > 0 && cols[k].join() !== cols[(k + 1) % 4].join());
+        if (full > 0 && uniform) list.push(['F', ...r.map(R2), R2(radius), R2(bw[0]), rgba(cols[0], o), clip]);
+        else if (many || full > 0 || mitred) list.push(['B', ...r.map(R2), bw.map(R2), cols.map(c => rgba(c, o)), eight(radius).map(R2), clip]);
         else list.push(['b', ...r.map(R2), bw.map(R2), cols.map(c => rgba(c, o)), clip]);
       }
     }
   }
   // One background layer: an image or a gradient in tiles, over the box r.
-  function layer(list, b, v, k, r, radius, clip, o) {
-    const s = b.s, fs = s['font-size'], part = (p, initial) => { const l = splitTop(s['background-' + p] ?? initial); return l[k % l.length]; };
+  function layer(list, b, v, k, r, radius, clip, o, set = 'background') {
+    const s = b.s, fs = s['font-size'], part = (p, initial) => { const l = splitTop(s[set + '-' + p] ?? initial); return l[k % l.length]; };
     const el = /^url\(/i.test(v) ? backdrop(v) : null; if (!el && /^url\(/i.test(v) || o <= 0) return;
-    const e = b.bd || [0, 0, 0, 0], i = b.pd || [0, 0, 0, 0], from = part('origin', 'padding-box'), d = SIDES.map((_, n) => from === 'border-box' ? 0 : e[n] + (from === 'content-box' ? i[n] : 0));
+    const e = b.bd || [0, 0, 0, 0], i = b.pd || [0, 0, 0, 0], from = part('origin', set === 'mask' ? 'border-box' : 'padding-box'), d = SIDES.map((_, n) => from === 'border-box' ? 0 : e[n] + (from === 'content-box' ? i[n] : 0));
     const size = sizeOf(part('size', 'auto')), at = placeOf(part('position', '0% 0%')), [rx, ry = rx] = {'repeat-x': ['repeat', 'no-repeat'], 'repeat-y': ['no-repeat', 'repeat']}[part('repeat', 'repeat')] ?? words(part('repeat', 'repeat'));
     const stops = g => g.stops.map(st => [R6(st[0]), ...rgba(st.slice(1), o)]);
     if (!el && size[0] === 'auto' && !size[1]?.match(/\d/) && at.join() === '0%,0%') { const g = gradient(v, s.color, r[2], r[3], fs); if (!g) return; if (!Array.isArray(g.dir)) { list.push(['g', ...r.map(R2), g.dir, stops(g).map(st => [R2(st[0]), ...st.slice(1)]), R2(radius), clip]); return; } }
@@ -1873,8 +2004,8 @@ export function installUi({document, win, measure, image, advances, clipboard, t
       const b = absolutes[k];
       let cb = viewport;
       for (let a = b.el.parentElement; a; a = a.parentElement) {
-        const ab = placed.get(a) ?? inlineOf(a); if (!ab || b.pos === 'fixed' && !moves(ab)) continue;
-        if (ab.pos !== 'static' || moves(ab) || a === document.documentElement) { cb = a === document.documentElement ? viewport : insideOf(ab); b.within = ab; break; }
+        const ab = placed.get(a) ?? inlineOf(a); if (!ab || b.pos === 'fixed' && !holds(ab)) continue;
+        if (ab.pos !== 'static' || holds(ab) || a === document.documentElement) { cb = a === document.documentElement ? viewport : insideOf(ab); b.within = ab; break; }
       }
       layoutAbsolute(b, cb);
     }
@@ -1941,7 +2072,10 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   function hit(x, y) {
     for (let k = hits.length - 1; k >= 0; k--) {
       const {el, r, clip, g, on} = hits[k], [u, v] = back(g.drawn, x, y);
-      if (inside(r, u, v) && (!on || on(u, v)) && (!clip || inClip(clip, u, v)) && g.over.every(c => inClip([...c.slice(0, 4), ...c.slice(10)], ...back(c.slice(4, 10), x, y)))) return el;
+      if (!inside(r, u, v) || on && !on(u, v)) continue;
+      let shown = true;
+      for (let c = {clip, g}; c && shown; c = c.g.within) shown = (!c.clip || inClip(c.clip, ...back(c.g.drawn, x, y))) && c.g.over.every(q => inClip([...q.slice(0, 4), ...q.slice(10)], ...back(c.g.from ? mul(c.g.from, q.slice(4, 10)) : q.slice(4, 10), x, y)));
+      if (shown) return el;
     }
     return null;
   }
@@ -2044,7 +2178,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   // The element offsetLeft and offsetTop count from: the nearest positioned one around it, else <body>.
   const parentOf = el => {
     const b = boxes.get(el); if (!b || b.pos === 'fixed' || el === document.body || el === document.documentElement) return null;
-    for (let a = el.parentElement; a; a = a.parentElement) { const q = boxes.get(a); if (a === document.body || a === document.documentElement) return document.body; if (q && (q.pos && q.pos !== 'static' || moves(q))) return a; } return null;
+    for (let a = el.parentElement; a; a = a.parentElement) { const q = boxes.get(a); if (a === document.body || a === document.documentElement) return document.body; if (q && (q.pos && q.pos !== 'static' || holds(q))) return a; } return null;
   };
   const whole = b => around(partsOf(b)), inline = b => b.x == null && !!b.frags;
   const fromParent = (b, i) => { const p = b.el && parentOf(b.el), q = p && p !== document.body && boxes.get(p); return partsOf(b)[0][i] - (q ? partsOf(q)[0][i] + (inline(q) ? 0 : q.bd[i ? 0 : 3]) : 0); };
@@ -2064,6 +2198,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     flush(el);
     const kind = pseudo && /^::?(before|after)$/i.exec(pseudo)?.[1].toLowerCase(), s = (styles && styles.get(kind ? pseudos.get(el)?.[kind] : el)) || {};
     const get = p => {
+      if (p === 'border-radius') { const c = RADII.map(q => splitValues(String(s[q] ?? '0px'))), a = c.map(v => v[0]), b = c.map(v => v[1] ?? v[0]), few = ([w, x, y, z]) => (z !== x ? [w, x, y, z] : y !== w ? [w, x, y] : x !== w ? [w, x] : [w]).join(' '); return a.join() === b.join() ? few(a) : few(a) + ' / ' + few(b); }
       const v = s[p];
       if (p === 'transform' && v && v !== 'none') { const b = boxes.get(el); return `matrix(${matrixOf(v, b?.w ?? 0, b?.h ?? 0, s['font-size']).map(num).join(', ')})`; }
       return v == null ? '' : Array.isArray(v) ? `rgba(${v[0]}, ${v[1]}, ${v[2]}, ${v[3]})` : p === 'font-size' || p === 'letter-spacing' && typeof v === 'number' ? v + 'px' : String(v); };
