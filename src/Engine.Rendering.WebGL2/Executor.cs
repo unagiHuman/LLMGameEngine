@@ -12,6 +12,9 @@ sealed class GlBuffer {
     public VkBuffer Buf; public DeviceMemory Mem; public ulong Size;
     /// <summary>A small buffer only ever used as a uniform buffer keeps its bytes here instead of in a Vulkan buffer: a draw copies
     /// them into the frame's uniform ring when they changed, so that three.js's per-object bufferData does not end the render pass.</summary>
+    /// <summary>readPixels into this buffer (PIXEL_PACK_BUFFER) also puts the pixels where the CPU reads them, so that a later
+    /// getBufferSubData need not wait.</summary>
+    public VkBuffer Host; public DeviceMemory HostMem; public nint HostPtr; public ulong HostSize; public int HostSerial;
     public byte[] Shadow; public bool ShadowDirty; public long ShadowGen = -1; public ulong ShadowOff;
     public long DrawnPass = -1, Written = -1; public ulong WrittenFrom, WrittenTo; // copied since barrier Written: this range
 }
@@ -83,7 +86,7 @@ unsafe sealed partial class Executor : IDisposable {
     readonly Dictionary<int, Fbo> fbos = new(); readonly Dictionary<int, GlTexture> rbs = new();
     readonly Dictionary<int, GlProgram> programs = new(); readonly Dictionary<int, Vao> vaos = new();
     // GL state
-    int arrayBuffer, uniformBuffer, copyReadBuffer, copyWriteBuffer, storageBuffer, otherBuffer;
+    int arrayBuffer, uniformBuffer, copyReadBuffer, copyWriteBuffer, storageBuffer, packBuffer, otherBuffer;
     const int GlUniformBuffer = 0x8A11, GlStorageBuffer = 0x90D2, MaxShadow = 65536;
     readonly (int id, ulong offset, ulong size)[] uniformPoints = new (int, ulong, ulong)[24], storagePoints = new (int, ulong, ulong)[16]; Vao vao; GlProgram program; int drawFb, readFb, boundRb;
     int activeUnit; readonly int[,] units = new int[32, 4]; // 0=2D 1=cube 2=3D 3=2DArray
@@ -137,7 +140,7 @@ unsafe sealed partial class Executor : IDisposable {
             if (Breakdown != null) bt = Stopwatch.GetTimestamp();
             switch (op) {
                 case Op.CREATE_BUFFER: buffers[w[i++]] = new GlBuffer(); break;
-                case Op.DELETE_BUFFER: { if (buffers.Remove(w[i++], out var b) && b.Buf.Handle != 0) { var (bb, bm) = (b.Buf, b.Mem); g.Later(() => g.DestroyBuffer(bb, bm)); } break; }
+                case Op.DELETE_BUFFER: { if (buffers.Remove(w[i++], out var b)) FreeHost(b); if (b != null && b.Buf.Handle != 0) { var (bb, bm) = (b.Buf, b.Mem); g.Later(() => g.DestroyBuffer(bb, bm)); } break; }
                 case Op.BIND_BUFFER: {
                     int t = w[i++], id = w[i++];
                     if (t == 0x8893) { vao.Element = id; } else BindSlot(t, id);
@@ -380,8 +383,8 @@ unsafe sealed partial class Executor : IDisposable {
                     break;
                 }
                 case Op.READ_PIXELS: {
-                    int x = w[i++], y = w[i++], rw = w[i++], rh = w[i++]; i++;
-                    ReadPixels(x, y, rw, rh);
+                    int x = w[i++], y = w[i++], rw = w[i++], rh = w[i++], pack = w[i++], serial = w[i++]; // pack: -1 to the page, else the byte offset in the PIXEL_PACK_BUFFER
+                    ReadPixels(x, y, rw, rh, pack, serial);
                     break;
                 }
                 case Op.BLIT_FRAMEBUFFER: {
@@ -485,13 +488,13 @@ unsafe sealed partial class Executor : IDisposable {
         return b;
     }
     int BufferFor(int target) => target switch {
-        0x8893 => vao.Element, 0x8892 => arrayBuffer, GlUniformBuffer => uniformBuffer, 0x8F36 => copyReadBuffer, 0x8F37 => copyWriteBuffer, GlStorageBuffer => storageBuffer, _ => otherBuffer
+        0x8893 => vao.Element, 0x8892 => arrayBuffer, GlUniformBuffer => uniformBuffer, 0x8F36 => copyReadBuffer, 0x8F37 => copyWriteBuffer, GlStorageBuffer => storageBuffer, GlPackBuffer => packBuffer, _ => otherBuffer
     };
     void BindSlot(int target, int id) {
         switch (target) {
             case 0x8892: arrayBuffer = id; break; case GlUniformBuffer: uniformBuffer = id; break;
             case 0x8F36: copyReadBuffer = id; break; case 0x8F37: copyWriteBuffer = id; break;
-            case GlStorageBuffer: storageBuffer = id; break; default: otherBuffer = id; break;
+            case GlStorageBuffer: storageBuffer = id; break; case GlPackBuffer: packBuffer = id; break; default: otherBuffer = id; break;
         }
     }
     void CreateGpuBuffer(GlBuffer b, ulong size) {
@@ -863,7 +866,7 @@ unsafe sealed partial class Executor : IDisposable {
         foreach (var t in textures.Values) Destroy(t);
         foreach (var t in rbs.Values) Destroy(t);
         foreach (var t in dummies) if (t != null) Destroy(t);
-        foreach (var b in buffers.Values) if (b.Buf.Handle != 0) g.DestroyBuffer(b.Buf, b.Mem);
+        foreach (var b in buffers.Values) { if (b.Buf.Handle != 0) g.DestroyBuffer(b.Buf, b.Mem); if (b.Host.Handle != 0) { Packed?.TryRemove(b.HostSerial, out _); g.DestroyBuffer(b.Host, b.HostMem); } }
         if (readback.Handle != 0) g.DestroyBuffer(readback, readbackMem);
         shared?.Dispose(); transient?.Dispose();
     }
