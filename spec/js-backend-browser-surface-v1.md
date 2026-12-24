@@ -79,14 +79,17 @@ JS のゲーム（template `js-three`・`js-ecs`、`JsGameOptions.HtmlUi` が既
 | 性質 | position（static・relative・absolute・fixed）、top／left／right／bottom、inset、width／height、min-／max-、margin、padding、box-sizing、background-color、`linear-gradient`（上下・左右）、color、font-size、font-weight、`font`、line-height、border、border-radius（1つの値）、display（block・inline・inline-block・flex・inline-flex・none）、`hidden`、opacity、visibility、pointer-events、text-align、white-space、flex-direction・grow・shrink・basis、gap、align-items／-self、justify-content、overflow（矩形の clip）、z-index、accent-color、text-transform |
 | 文字 | engine の UI の font（Yu Gothic UI、DirectWrite）で描く。CSS の font-family は読まない |
 | pointer | panel の上の pointer はその要素へ、それ以外は canvas へ。`:hover` は pointer の下の要素とその祖先 |
+| 影 | `box-shadow`（複数、広がり、`inset`）と `text-shadow`。ぼかしは CSS と同じ標準偏差（半径の半分）。箱の下には描かない。混ぜ方が linear なので、暗い影は Chrome と同じ暗さになる濃さへ直して描く |
+| 画像 | `<img>` を箱の大きさへ縮めて描く（premultiplied の sRGB で平均）。`width`・`height` 属性、片方だけの大きさ、`max-width`、`object-fit`、`border-radius`。`object-position` は中央だけ |
+| transition | 長さ・色・`opacity`・影・`font-size`・`visibility`。時計は `requestAnimationFrame` の時刻。`cubic-bezier`・`steps`・遅れ・途中での引き返し・`transitionrun`／`start`／`end`／`cancel`。`offsetWidth`・`getBoundingClientRect`・`getComputedStyle` を読むと、その時の値が始まりになる |
 | 既定の動作 | pointer の down と up が同じ要素の時に `click`（canvas 以外）。button の click、range の drag（`input`、離した時に `change`）、checkbox・radio（`input`・`change`、listener が取り消すと元に戻す）、label の click を control へ、select の一覧（engine が描く。選ぶと `input`・`change`）。押した要素へ focus を移す（focus できない要素なら body） |
 | 箱の情報 | `getBoundingClientRect`・`offsetWidth` 等は layout の結果。`getComputedStyle` は計算した値 |
 
 範囲の外のもの（名前を出す。止めない）：ページの notes に1回ずつ入り、起動時の log に `warn: JS_UI_...` と出る。
 
-- `JS_UI_CSS_UNSUPPORTED`：範囲外の性質（例：`transition`、`text-shadow`、`box-shadow`、`letter-spacing`、`display: grid`、`place-content`、`float`、`flex-wrap`、`@font-face`、`<link rel=stylesheet>`、範囲外の色・長さ）。その性質は描かない、または注記の形（grid は block）で描く。
+- `JS_UI_CSS_UNSUPPORTED`：範囲外の性質（例：`transform`、`animation`、`filter`、`background-image: url()`、`letter-spacing`、`display: grid`、`place-content`、`float`、`flex-wrap`、`@font-face`、`<link rel=stylesheet>`、範囲外の色・長さ）。その性質は描かない、または注記の形（grid は block）で描く。
 - `JS_UI_SELECTOR_UNSUPPORTED`：兄弟の組み合わせ（`+`・`~`）、疑似要素（`::before` 等）、他の疑似 class。その規則は使わない。
-- `JS_UI_ELEMENT_UNSUPPORTED`：img、svg、video、iframe、table、textarea、文字の input（値の箱だけ描き、入力はできない）、見えている 2D の canvas。
+- `JS_UI_ELEMENT_UNSUPPORTED`：svg、video、iframe、table、textarea、文字の input（値の箱だけ描き、入力はできない）、見えている 2D の canvas。
 - `JS_UI_QUAD_LIMIT`：engine の UI の 512 quad を超えた分は描かない。
 
 ## 黙って違う所

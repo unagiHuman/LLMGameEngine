@@ -310,7 +310,6 @@ public static partial class THREE
                 "normal" or "initial" => 400, "bold" => 700, "bolder" => Math.Min(900, parent.FontWeight + 300), "lighter" => Math.Max(100, parent.FontWeight - 300),
                 _ => HtmlCss.Number(weight) is >= 100 and <= 900 and var n ? (int)n : parent.FontWeight
             };
-            if (e.hidden) own["display"] = "none";
             if (s["letter-spacing"] is { } spacing && spacing != "normal" && !Regex.IsMatch(spacing, @"^0*\.?0*[a-z]*$")) Note("letter-spacing (text is drawn without the extra spacing)");
             if (s["font-style"] is { } slant && slant != "normal") Note($"font-style: {slant} (drawn upright)");
             return s;

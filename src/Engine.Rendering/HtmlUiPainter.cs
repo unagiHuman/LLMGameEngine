@@ -13,7 +13,7 @@ public interface IHtmlTextRasterizer
     Texture2DAsset Cook(string text, double pixels, int weight);
 }
 
-public enum HtmlDrawKind { Fill, Ring, Edges, Gradient, Text }
+public enum HtmlDrawKind { Fill, Ring, Edges, Gradient, Text, Shadow, TextShadow, Image }
 
 /// <summary>One item of an HTML display list. Lengths are CSS pixels, colours are sRGB 0-255 with alpha 0-1.</summary>
 public sealed record HtmlDrawItem(HtmlDrawKind Kind, double X, double Y, double Width, double Height)
@@ -29,13 +29,24 @@ public sealed record HtmlDrawItem(HtmlDrawKind Kind, double X, double Y, double 
     public string Text { get; init; } = "";
     public double FontSize { get; init; }
     public int FontWeight { get; init; } = 400;
+    /// <summary>Shadow: how far it is moved from the box, its CSS blur (twice the standard deviation) and growth.</summary>
+    public double OffsetX { get; init; }
+    public double OffsetY { get; init; }
+    public double Blur { get; init; }
+    public double Spread { get; init; }
+    /// <summary>Shadow: inside the box (which is then the padding box) instead of around it.</summary>
+    public bool Inset { get; init; }
+    /// <summary>Image: the number given to <see cref="HtmlUiPainter.SetImage"/>, and the part of it (x, y, width, height in its pixels).</summary>
+    public int Image { get; init; }
+    public double[] Source { get; init; } = [];
+    public double Opacity { get; init; } = 1;
     /// <summary>x, y, width, height; null when nothing clips the item.</summary>
     public double[]? Clip { get; init; }
 }
 
-/// <summary>Draws an HTML display list as one engine UI layer: rectangles, rounded corners, linear gradients and text.
+/// <summary>Draws an HTML display list as one engine UI layer: rectangles, rounded corners, linear gradients, text, shadows and images.
 /// The js-three backend and Engine.Three share it. Textures are kept while a layer uses them.</summary>
-public sealed class HtmlUiPainter(IHtmlTextRasterizer text)
+public sealed partial class HtmlUiPainter(IHtmlTextRasterizer text)
 {
     private readonly Dictionary<string, (Texture2DAsset Texture, long Used)> textures = new(StringComparer.Ordinal);
     private long frame;
@@ -86,6 +97,9 @@ public sealed class HtmlUiPainter(IHtmlTextRasterizer text)
                     if (r.Width <= 0 || r.Height <= 0 || !Room(1)) break;
                     canvas.AddImage(Gradient(e.Horizontal, e.Stops), r, Vector4.One, null, clip);
                     break;
+                case HtmlDrawKind.Shadow: Shadow(canvas, e, r, scale, clip, Room); break;
+                case HtmlDrawKind.TextShadow: TextShadow(canvas, e, r, scale, clip, Room); break;
+                case HtmlDrawKind.Image: Image(canvas, e, r, scale, clip, Room); break;
                 case HtmlDrawKind.Text:
                 {
                     var color = Color(e.Colors[0]);

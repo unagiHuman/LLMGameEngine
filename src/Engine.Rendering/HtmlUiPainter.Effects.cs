@@ -1,0 +1,263 @@
+using System.Globalization;
+using System.Numerics;
+
+namespace Engine.Rendering;
+
+// CSS shadows and <img>. Their textures are made on the CPU at the size they are drawn, and kept like the text's.
+public sealed partial class HtmlUiPainter
+{
+    private const int MaximumSide = 1024; // of one UI texture
+    private readonly Dictionary<int, (int Width, int Height, byte[] Rgba)> images = [];
+
+    /// <summary>The pixels of an image of the page (RGBA8 sRGB, not premultiplied, top row first), or null to let go of it.</summary>
+    public void SetImage(int image, int width, int height, byte[]? rgba)
+    {
+        if (rgba is null) { images.Remove(image); return; }
+        if (width < 1 || height < 1 || rgba.LongLength != (long)width * height * 4) throw new RenderContractException("UI_IMAGE");
+        images[image] = (width, height, rgba);
+    }
+
+    private static string Key(params ReadOnlySpan<double> v)
+    {
+        var s = new System.Text.StringBuilder();
+        foreach (double x in v) s.Append('|').Append(x.ToString("R", CultureInfo.InvariantCulture));
+        return s.ToString();
+    }
+
+    private static Texture2DAsset White(int w, int h, float[] alpha)
+    {
+        var px = new byte[w * h * 4];
+        for (int i = 0; i < alpha.Length; i++) { px[i * 4] = px[i * 4 + 1] = px[i * 4 + 2] = 255; px[i * 4 + 3] = (byte)Math.Round(255 * Math.Clamp(alpha[i], 0, 1)); }
+        return new Texture2DAsset(w, h, px, TextureColorSpace.Data, TextureSampler.Legacy(TextureFilter.Linear, TextureAddress.Clamp, false));
+    }
+
+    // The UI blends in linear light, a browser in sRGB: the coverage at which a dark shadow darkens (a bright glow
+    // brightens) what is under it as much as in a browser. The same over everything for black; else as over a dark grey.
+    private static double Coverage(double a, double[] c)
+    {
+        double light = (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255;
+        const double under = 0.3, power = 2.2;
+        if (Math.Abs(light - under) < 0.01) light = under + 0.01;
+        return (Math.Pow(light * a + under * (1 - a), power) - Math.Pow(under, power)) / (Math.Pow(light, power) - Math.Pow(under, power));
+    }
+    private static Vector4 Opaque(double[] c) => Color([c[0], c[1], c[2], 1]);
+
+    // A box's shadow is constant along the straight middle of each side: the texture leaves that part out (three equal
+    // texels stand for it), so its size depends on the blur and the corners, not on the box.
+    private void Shadow(UiCanvas canvas, HtmlDrawItem e, UiBounds box, double scale, UiBounds? clip, Func<int, bool> room)
+    {
+        double alpha = Math.Clamp(e.Colors[0][3], 0, 1);
+        int left = (int)Math.Round(box.X), top = (int)Math.Round(box.Y), width = (int)Math.Round(box.X + box.Width) - left, height = (int)Math.Round(box.Y + box.Height) - top;
+        if (alpha <= 0 || width <= 0 || height <= 0) return;
+        double sigma = e.Blur * scale / 2, spread = e.Spread * scale, dx = Math.Round(e.OffsetX * scale), dy = Math.Round(e.OffsetY * scale), radius = Math.Min(e.Radius * scale, Math.Min(width, height) / 2.0);
+        // Very large blurs are made at a part of the size.
+        double step = 1; Axis x, y;
+        while (true)
+        {
+            x = Axis.Of(width / step, dx / step, sigma / step, spread / step, radius / step, e.Inset);
+            y = Axis.Of(height / step, dy / step, sigma / step, spread / step, radius / step, e.Inset);
+            if (x.Texels <= MaximumSide && y.Texels <= MaximumSide) break;
+            step *= 2;
+        }
+        double sr = Grown(radius / step, (e.Inset ? -spread : spread) / step);
+        string key = "s" + (e.Inset ? "i" : "o") + Key(x.Size, y.Size, x.From, y.From, x.Texels, y.Texels, x.A0, x.A1, y.A0, y.A1, sigma / step, radius / step, sr, alpha) + string.Join(',', e.Colors[0]);
+        var texture = Cached(key, () =>
+        {
+            int w = x.Texels, h = y.Texels; var shape = new float[w * h];
+            for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) shape[j * w + i] = Inside(i + x.From + .5, j + y.From + .5, x.A0, y.A0, x.A1, y.A1, sr);
+            Blur(shape, w, h, sigma / step);
+            for (int j = 0; j < h; j++)
+                for (int i = 0; i < w; i++)
+                {
+                    float inside = Inside(i + x.From + .5, j + y.From + .5, 0, 0, x.Size, y.Size, radius / step);
+                    double a = e.Inset ? (1 - shape[j * w + i]) * inside : shape[j * w + i] * (1 - inside);
+                    shape[j * w + i] = (float)Coverage(a * alpha, e.Colors[0]);
+                }
+            return White(w, h, shape);
+        });
+        var color = Opaque(e.Colors[0]);
+        foreach (var v in y.Parts(height, step))
+            foreach (var u in x.Parts(width, step))
+            {
+                // Nothing of an outer shadow shows in the middle of its box.
+                if (u.Middle && v.Middle && !e.Inset) continue;
+                float x0 = (float)u.D0, y0 = (float)v.D0, x1 = (float)u.D1, y1 = (float)v.D1;
+                if (x1 <= x0 || y1 <= y0) continue;
+                if (!room(1)) return;
+                canvas.AddImage(texture, new(left + x0, top + y0, x1 - x0, y1 - y0), color,
+                    new((float)(u.S0 / x.Texels), (float)(v.S0 / y.Texels), (float)(u.S1 / x.Texels), (float)(v.S1 / y.Texels)), clip);
+            }
+    }
+
+    // One axis of the shadow's texture, in texels from the box's edge: the box (Size, without the part left out), the
+    // shadow's shape (A0..A1), the texture's first texel (From) and size, and where the constant part is (Cut, -1: none).
+    private readonly record struct Axis(double Size, double A0, double A1, int From, int Texels, int Cut)
+    {
+        public static Axis Of(double size, double offset, double sigma, double spread, double radius, bool inset)
+        {
+            double grow = inset ? -spread : spread, reach = Math.Ceiling(3 * sigma) + 1, corner = radius + Math.Abs(spread);
+            int near = (int)Math.Ceiling(Math.Max(radius, offset - grow + corner + reach)) + 1, far = (int)Math.Ceiling(Math.Max(radius, -offset - grow + corner + reach)) + 1;
+            near = Math.Max(near, 1); far = Math.Max(far, 1);
+            double kept = Math.Min(size, near + far + 3); int cut = kept < size ? near : -1;
+            // The left out part is a whole number of texels where the texture is at full size.
+            double a0 = offset - grow, a1 = kept + offset + grow;
+            int from = inset ? 0 : (int)Math.Floor(Math.Min(0, a0 - reach)), to = inset ? (int)Math.Ceiling(kept) : (int)Math.Ceiling(Math.Max(kept, a1 + reach));
+            return new(kept, a0, a1, from, Math.Max(1, to - from), cut);
+        }
+        // Destination (pixels from the box's edge) and source (texels) of the parts.
+        public IEnumerable<(double D0, double D1, double S0, double S1, bool Middle)> Parts(double full, double step)
+        {
+            double end = From + Texels, more = full - Size * step;
+            if (Cut < 0) { yield return (From * step, end * step, 0, Texels, false); yield break; }
+            yield return (From * step, Cut * step, 0, Cut - From, false);
+            yield return (Cut * step, (Cut + 3) * step + more, Cut - From + 1, Cut - From + 2, true);
+            yield return ((Cut + 3) * step + more, end * step + more, Cut - From + 3, Texels, false);
+        }
+    }
+
+    // CSS: a corner that is sharp stays sharp, and a small one grows by less than the spread.
+    private static double Grown(double radius, double spread)
+    {
+        if (radius <= 0) return 0;
+        if (spread <= 0) return Math.Max(0, radius + spread);
+        double k = radius < spread ? 1 + Math.Pow(radius / spread - 1, 3) : 1;
+        return radius + spread * k;
+    }
+
+    // How much of the pixel around (x, y) a rounded rectangle covers.
+    private static float Inside(double x, double y, double x0, double y0, double x1, double y1, double r)
+    {
+        if (x1 <= x0 || y1 <= y0) return 0;
+        r = Math.Min(r, Math.Min(x1 - x0, y1 - y0) / 2);
+        double cx = Math.Max(x0 + r - x, x - (x1 - r)), cy = Math.Max(y0 + r - y, y - (y1 - r));
+        if (cx > 0 && cy > 0 && r > 0) return (float)Math.Clamp(r - Math.Sqrt(cx * cx + cy * cy) + .5, 0, 1);
+        return (float)(Math.Clamp(Math.Min(x + .5, x1) - Math.Max(x - .5, x0), 0, 1) * Math.Clamp(Math.Min(y + .5, y1) - Math.Max(y - .5, y0), 0, 1));
+    }
+
+    // Gaussian; from a deviation of 8 three box blurs, which take the same time for any size. Values beyond the edges repeat.
+    private static void Blur(float[] a, int w, int h, double sigma)
+    {
+        if (sigma < 0.05) return;
+        double[] kernel = [];
+        int[] boxes = [];
+        if (sigma < 8)
+        {
+            int n = (int)Math.Ceiling(3 * sigma); kernel = new double[2 * n + 1]; double sum = 0;
+            for (int k = -n; k <= n; k++) sum += kernel[k + n] = Math.Exp(-k * k / (2 * sigma * sigma));
+            for (int k = 0; k < kernel.Length; k++) kernel[k] /= sum;
+        }
+        else
+        {
+            // Odd widths whose variances add up to sigma squared.
+            int low = (int)Math.Sqrt(4 * sigma * sigma + 1); if (low % 2 == 0) low--;
+            int lows = (int)Math.Round((12 * sigma * sigma - 3.0 * low * low - 12 * low - 9) / (-4.0 * low - 4));
+            boxes = [.. Enumerable.Range(0, 3).Select(k => k < lows ? low : low + 2)];
+        }
+        var from = new float[Math.Max(w, h)]; var to = new float[Math.Max(w, h)];
+        void Line(int start, int stride, int n)
+        {
+            for (int i = 0; i < n; i++) from[i] = a[start + i * stride];
+            if (kernel.Length > 0)
+            {
+                int m = kernel.Length / 2;
+                for (int i = 0; i < n; i++) { double v = 0; for (int k = -m; k <= m; k++) v += kernel[k + m] * from[Math.Clamp(i + k, 0, n - 1)]; to[i] = (float)v; }
+                (from, to) = (to, from);
+            }
+            foreach (int size in boxes)
+            {
+                int m = size / 2; double sum = 0;
+                for (int k = -m; k <= m; k++) sum += from[Math.Clamp(k, 0, n - 1)];
+                for (int i = 0; i < n; i++) { to[i] = (float)(sum / size); sum += from[Math.Min(i + m + 1, n - 1)] - from[Math.Max(i - m, 0)]; }
+                (from, to) = (to, from);
+            }
+            for (int i = 0; i < n; i++) a[start + i * stride] = from[i];
+        }
+        for (int j = 0; j < h; j++) Line(j * w, 1, w);
+        for (int i = 0; i < w; i++) Line(i, w, h);
+    }
+
+    private void TextShadow(UiCanvas canvas, HtmlDrawItem e, UiBounds r, double scale, UiBounds? clip, Func<int, bool> room)
+    {
+        double alpha = Math.Clamp(e.Colors[0][3], 0, 1), px = e.FontSize * scale, sigma = e.Blur * scale / 2;
+        if (alpha <= 0 || string.IsNullOrWhiteSpace(e.Text) || !room(1)) return;
+        int pad = (int)Math.Ceiling(3 * sigma);
+        var tex = Cached("b" + Key(e.FontWeight, px, sigma, alpha) + string.Join(',', e.Colors[0]) + "|" + e.Text, () =>
+        {
+            var glyphs = text.Cook(e.Text, px, e.FontWeight); var source = glyphs.Rgba;
+            int w = Math.Min(MaximumSide, glyphs.Width + 2 * pad), h = Math.Min(MaximumSide, glyphs.Height + 2 * pad); var a = new float[w * h];
+            for (int y = 0; y < glyphs.Height && y + pad < h; y++) for (int x = 0; x < glyphs.Width && x + pad < w; x++) a[(y + pad) * w + x + pad] = source[(y * glyphs.Width + x) * 4 + 3] / 255f;
+            Blur(a, w, h, sigma);
+            for (int i = 0; i < a.Length; i++) a[i] = (float)Coverage(a[i] * alpha, e.Colors[0]);
+            return White(w, h, a);
+        });
+        canvas.AddImage(tex, new((float)Math.Round(r.X) - text.Padding - pad, (float)Math.Round(r.Y) - text.Padding - pad, tex.Width, tex.Height), Opaque(e.Colors[0]), null, clip);
+    }
+
+    // The image at the size it is drawn, in pieces of at most one UI texture.
+    private void Image(UiCanvas canvas, HtmlDrawItem e, UiBounds r, double scale, UiBounds? clip, Func<int, bool> room)
+    {
+        if (!images.TryGetValue(e.Image, out var image)) return;
+        int left = (int)Math.Round(r.X), top = (int)Math.Round(r.Y), width = (int)Math.Round(r.X + r.Width) - left, height = (int)Math.Round(r.Y + r.Height) - top;
+        if (width <= 0 || height <= 0) return;
+        double radius = Math.Min(e.Radius * scale, Math.Min(width, height) / 2.0); var s = e.Source;
+        var view = new UiBounds(0, 0, canvas.Width, canvas.Height);
+        for (int ty = 0; ty < height; ty += MaximumSide)
+            for (int tx = 0; tx < width; tx += MaximumSide)
+            {
+                int w = Math.Min(MaximumSide, width - tx), h = Math.Min(MaximumSide, height - ty), px = tx, py = ty;
+                if (left + tx >= view.Width || top + ty >= view.Height || left + tx + w <= 0 || top + ty + h <= 0) continue;
+                if (!room(1)) return;
+                var tex = Cached("i" + Key(e.Image, width, height, tx, ty, s[0], s[1], s[2], s[3], radius), () => Resample(image, s, width, height, px, py, w, h, radius));
+                canvas.AddImage(tex, new(left + tx, top + ty, w, h), new(1, 1, 1, (float)Math.Clamp(e.Opacity, 0, 1)), null, clip);
+            }
+    }
+
+    // A triangle as wide as one drawn pixel covers in the image (at least one image pixel): bilinear when it grows, an
+    // average when it shrinks. On premultiplied sRGB values, as browsers scale.
+    private static Texture2DAsset Resample((int Width, int Height, byte[] Rgba) image, double[] s, int width, int height, int tx, int ty, int w, int h, double radius)
+    {
+        static (int First, float[] Weight)[] Weights(double from, double size, int full, int start, int count, int limit)
+        {
+            double k = size / full, reach = Math.Max(1, k);
+            int lowest = Math.Clamp((int)Math.Floor(from), 0, limit - 1), highest = Math.Clamp((int)Math.Ceiling(from + size) - 1, lowest, limit - 1);
+            var all = new (int, float[])[count];
+            for (int i = 0; i < count; i++)
+            {
+                double centre = from + (start + i + .5) * k - .5; int a = (int)Math.Ceiling(centre - reach), b = (int)Math.Floor(centre + reach);
+                int first = Math.Clamp(a, lowest, highest), last = Math.Clamp(b, lowest, highest); var v = new float[last - first + 1]; double sum = 0;
+                for (int j = a; j <= b; j++) { double q = Math.Max(0, 1 - Math.Abs(j - centre) / reach); v[Math.Clamp(j, lowest, highest) - first] += (float)q; sum += q; }
+                for (int j = 0; j < v.Length; j++) v[j] /= (float)sum;
+                all[i] = (first, v);
+            }
+            return all;
+        }
+        var xs = Weights(s[0], s[2], width, tx, w, image.Width); var ys = Weights(s[1], s[3], height, ty, h, image.Height);
+        int top = ys.Min(v => v.First), rows = ys.Max(v => v.First + v.Weight.Length) - top;
+        var across = new float[rows * w * 4]; var src = image.Rgba;
+        Parallel.For(0, rows, j =>
+        {
+            int row = (top + j) * image.Width * 4, o = j * w * 4;
+            for (int i = 0; i < w; i++, o += 4)
+            {
+                var (first, weight) = xs[i]; float r = 0, g = 0, b = 0, a = 0; int p = row + first * 4;
+                foreach (float q in weight) { float qa = q * src[p + 3]; r += src[p] * qa; g += src[p + 1] * qa; b += src[p + 2] * qa; a += qa; p += 4; }
+                across[o] = r; across[o + 1] = g; across[o + 2] = b; across[o + 3] = a;
+            }
+        });
+        var px = new byte[w * h * 4];
+        Parallel.For(0, h, j =>
+        {
+            var (first, weight) = ys[j]; int o = j * w * 4;
+            for (int i = 0; i < w; i++, o += 4)
+            {
+                float r = 0, g = 0, b = 0, a = 0; int p = ((first - top) * w + i) * 4;
+                foreach (float q in weight) { r += q * across[p]; g += q * across[p + 1]; b += q * across[p + 2]; a += q * across[p + 3]; p += w * 4; }
+                if (a <= 0) continue;
+                px[o] = (byte)Math.Clamp(r / a + .5f, 0, 255); px[o + 1] = (byte)Math.Clamp(g / a + .5f, 0, 255); px[o + 2] = (byte)Math.Clamp(b / a + .5f, 0, 255);
+                if (radius > 0) a *= Inside(tx + i + .5, ty + j + .5, 0, 0, width, height, radius);
+                px[o + 3] = (byte)Math.Clamp(a + .5f, 0, 255);
+            }
+        });
+        return new Texture2DAsset(w, h, px, TextureColorSpace.Srgb, TextureSampler.Legacy(TextureFilter.Linear, TextureAddress.Clamp, false));
+    }
+}
