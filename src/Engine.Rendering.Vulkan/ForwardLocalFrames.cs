@@ -19,14 +19,20 @@ public sealed unsafe partial class ForwardRenderer
     private bool HasLocalSlots => _gpuFrames.Count != 0 && _gpuFrames[0].Local;
     internal bool HasLocalDeformation => _gpuSkins.Count != 0;
 
-    internal string? LocalFrameFallback(RenderSceneFrame frame)
+    /// <summary>The next local frame: an immutable authoring snapshot, or a caller-owned value input whose
+    /// bytes are validated and copied into the slot before the submission returns.</summary>
+    internal readonly record struct LocalFrameSource(RenderSceneFrame? Snapshot, ForwardFrameInput? Values)
+    {
+        internal ForwardFrameInput Input => Values ?? Snapshot!.BorrowForRendering().Input;
+    }
+
+    internal string? LocalFrameFallback(LocalFrameSource frame)
     {
         CheckOwner();
-        var scene = frame.BorrowForRendering().Input.Scene;
-        var plan = _pipelinePaths?.ColorPipeline;
+        var scene = frame.Input.Scene;
         List<string>? reasons = _traceLocalFrameFallbacks ? [] : null;
         if (_localSlotsUnavailable is not null && Reject(_localSlotsUnavailable)) return _localSlotsUnavailable;
-        if ((IsDeferred || _pipelineSettings is not null && plan is null) &&
+        if ((IsDeferred || _neuralModel is not null) &&
             Reject("frames-in-flight-forward-pipeline")) return "frames-in-flight-forward-pipeline";
         if (DevelopmentNonfiniteMarkers || _legacySharedCopy || _legacyCpuPreparation || _legacyFrameMetadata || _legacyUniformPreparation)
             if (Reject("frames-in-flight-synchronous-renderer")) return "frames-in-flight-synchronous-renderer";
@@ -86,14 +92,17 @@ public sealed unsafe partial class ForwardRenderer
     internal sealed class LocalCompletion
     {
         internal LocalGpuFrame? Frame;
+        // The shared slot the draw was submitted to. It is known before the fence.
+        internal LocalGpuFrame Submitted;
         internal System.Runtime.ExceptionServices.ExceptionDispatchInfo? Error;
     }
 
-    internal bool SubmitLocalFrame(RenderSceneFrame scene, string? sceneId, long sequence, long started, LocalCompletion ticket)
+    internal bool SubmitLocalFrame(LocalFrameSource source, string? sceneId, long sequence, long started, LocalCompletion ticket)
     {
         CheckOwner();
         var plan = _pipelinePaths?.ColorPipeline;
-        var snapshot = scene.BorrowForRendering();
+        var snapshot = source.Snapshot?.BorrowForRendering();
+        var input = source.Input;
         long preparationStarted = FrameTimingClock();
         _preparingLocalFrame = true;
         _localFrameRequest = sequence;
@@ -101,24 +110,24 @@ public sealed unsafe partial class ForwardRenderer
         try
         {
             if (sceneId is not null)
-                ValidateCompositionFrame(plan ?? throw new RenderContractException("TARGET_DECLARATION_REQUIRED"), scene, sceneId);
+                ValidateCompositionFrame(plan ?? throw new RenderContractException("TARGET_DECLARATION_REQUIRED"), source.Snapshot!, sceneId);
             else if (plan?.Composition is not null)
                 throw new RenderContractException("TARGET_SCENE_ID_REQUIRED", "Present the frame with the scene id of the pipeline's target declaration.");
-            var prepared = sceneId is null ? null : PrepareNextSharedViewFrame(scene, sceneId);
+            var prepared = sceneId is null ? null : PrepareNextSharedViewFrame(source.Snapshot!, sceneId);
             if (prepared is not null) _renderViewProgramBindings = prepared.ViewBindings;
             else
             {
                 // Unchanged declarations reuse the accepted configuration, as the GPU1 path does in
                 // ExecutePipelineCore. Their view contract and material programs were validated when it
                 // was accepted; a changed declaration has no reusable configuration and is validated in full.
-                _localPipelineConfiguration = ReusablePipelineConfiguration(snapshot.Input, snapshot.BorrowsSnapshot);
+                _localPipelineConfiguration = ReusablePipelineConfiguration(input, snapshot?.BorrowsSnapshot == true);
                 _renderViewProgramBindings = _localPipelineConfiguration is { } configuration
-                    ? PreparePipelineViewContract(snapshot.Input.Scene, configuration)
-                    : RenderViewProgramBindings(snapshot.Input.Scene);
+                    ? PreparePipelineViewContract(input.Scene, configuration)
+                    : RenderViewProgramBindings(input.Scene);
             }
             ticket.Frame = null;
             ticket.Error = null;
-            SubmitGpuFrame(snapshot.Input, sequence, [], [], 0, started, snapshot,
+            SubmitGpuFrame(input, sequence, [], [], 0, started, snapshot,
                 preparationStarted, null, null, sharedPreparation: prepared, localTicket: ticket);
             AcceptSharedPreparation(prepared);
             _lastSharedPreparationSkip = null;

@@ -210,9 +210,10 @@ public sealed unsafe partial class ForwardRenderer
             // CPU inspection ahead of the native buffer contents.
             if(_pipelineSettings is not null)
             {
-                var replayPasses=_pipelinePaths!.ColorPipeline!.Passes;
-                for(int passIndex=0;passIndex<replayPasses.Count;passIndex++)
-                    if(replayPasses[passIndex].Shader is not null)ReplayAcceptedUniforms(replayPasses[passIndex]);
+                // The built-in finish has no authored passes. Its values travel in push constants.
+                var replayPasses=_pipelinePaths?.ColorPipeline?.Passes;
+                for(int passIndex=0;passIndex<(replayPasses?.Count??0);passIndex++)
+                    if(replayPasses![passIndex].Shader is not null)ReplayAcceptedUniforms(replayPasses[passIndex]);
                 ExecutePipelineCore(input, false, true, false, slot.Publication, prepared, sharedPreparation);
             }
             else
@@ -223,6 +224,7 @@ public sealed unsafe partial class ForwardRenderer
                     slot.Local && CanPresentImageCandidate(input) ? slot.Publication : null);
             }
             if (!slot.Submitted || slot.Finish is null && slot.Pipeline is null) throw new RenderContractException("GPU_FRAMES_NOT_SUBMITTED");
+            if (localTicket is not null) localTicket.Submitted = slot.Publication.Info;
             slot.Uploads.MarkSubmitted();
             slot.PreviousMeshes.Clear();
             var ticket = slot.Completion?.Task;
