@@ -66,9 +66,9 @@ public static class HeatChecks
     }
 
     private static (MeatVolume, MeatSurface, MeatSoft) Make(P3 size, Func<P3, double> f) { var (v, s) = MeatChecks.Make(size, .002, f); return (v, s, new MeatSoft(v, s)); }
-    private static MeatSoft OnPlate(MeatSoft soft) { float low = soft.Measure().Lowest; soft.PlateHalf = new(.2f, .2f); soft.PlateTop = low; soft.TableTop = low - .02f; return soft; }
-    private static (MeatVolume, MeatSurface, MeatSoft) Steak(double half) { var (v, s, soft) = Make(new(.12, half * 2 + .006, .09), p => { double x = p.X / .052, z = p.Z / .037; return Math.Max((Math.Sqrt(x * x + z * z) - 1) * .037, Math.Abs(p.Y) - half); }); return (v, s, OnPlate(soft)); }
-    private static void Fry(MeatSoft soft, MeatHeat heat, float seconds) { for (float t = 0; t < seconds; t += 1 / 3f) { soft.Step(); heat.Advance(1 / 3f); } }
+    internal static MeatSoft OnPlate(MeatSoft soft) { float low = soft.Measure().Lowest; soft.PlateHalf = new(.2f, .2f); soft.PlateTop = low; soft.TableTop = low - .02f; return soft; }
+    internal static (MeatVolume, MeatSurface, MeatSoft) Steak(double half) { var (v, s, soft) = Make(new(.12, half * 2 + .006, .09), p => { double x = p.X / .052, z = p.Z / .037; return Math.Max((Math.Sqrt(x * x + z * z) - 1) * .037, Math.Abs(p.Y) - half); }); return (v, s, OnPlate(soft)); }
+    internal static void Fry(MeatSoft soft, MeatHeat heat, float seconds) { for (float t = 0; t < seconds; t += 1 / 3f) { soft.Step(); heat.Advance(1 / 3f); } }
     private static float Up(MeatSoft soft, MeatVolume v) => soft.At(v.Index(v.Nx / 2, v.Ny / 2 + 2, v.Nz / 2)).Y - soft.At(v.Index(v.Nx / 2, v.Ny / 2 - 2, v.Nz / 2)).Y;
     private static float Mean(MeatVolume v, MeatHeat heat, float[] of, bool below) { double sum = 0; int count = 0; for (int i = 0; i < of.Length; i++) { if (!v.Inside[i]) continue; int y = i / v.Nx % v.Ny; if (below ? !v.Inside[i - v.Step(1)] : !v.Inside[i + v.Step(1)]) { sum += of[i]; count++; } } return (float)(sum / count); }
 

@@ -14,6 +14,9 @@ internal static class SoundChecks
         Check("silent without heat", before.Level == 0 && after.Level < 1e-4, $"{before.Level:F5} before, {after.Level:F5} after");
         Check("more boiling is louder", strong.Level > 1.8 * weak.Level && weak.Level > dry.Level && dry.Level > .003, $"strong {Db(strong.Level)}, weak {Db(weak.Level)}, only browning {Db(dry.Level)}");
         Check("no clipping", clipped == 0, $"{clipped} samples, peak {heard.Max(s => Math.Abs((int)s)) / 32768.0:F2}"); Check("mostly high", strong.Middle is > 3000 and < 9000, $"half of the power lies above {strong.Middle:F0} Hz when strong, {weak.Middle:F0} Hz when weak");
+        // Teeth. Chewing must be softer than the first bite, and a crust must sound brighter than raw meat.
+        (double Level, double Middle) Teeth(bool first, float crust) { using var mouth = new MeatSound(false); var own = new List<short>(); for (int k = 0; k < 6; k++) { mouth.Chew(first, crust, .9f); for (int n = 0; n < 30; n++) { var pcm = new short[1600]; clipped += mouth.Mixer.Mix(pcm).ClippedSamples; own.AddRange(pcm); } } heard.AddRange(own); return Measure(own, 0); }
+        clipped = 0; var bite = Teeth(true, .8f); var chew = Teeth(false, .8f); var raw = Teeth(true, 0); Check("biting and chewing", bite.Level > 1.3 * chew.Level && chew.Level > .004 && bite.Middle > 1.2 * raw.Middle && raw.Middle is > 300 and < 2500 && clipped == 0, $"bite {Db(bite.Level)}, half above {bite.Middle:F0} Hz; chewing {Db(chew.Level)}; raw bite {Db(raw.Level)}, half above {raw.Middle:F0} Hz; {clipped} samples clipped");
         MeatSound.Wave(path, heard); File.WriteAllText(Path.ChangeExtension(path, ".txt"), text.ToString()); return all;
         static string Db(double v) => $"{20 * Math.Log10(Math.Max(v, 1e-9)):F1} dB";
     }

@@ -296,6 +296,14 @@ public sealed class MeatSoft
         (edgeA, edgeB) = (a, b); RefreshSurface(); return severed;
     }
 
+    /// <summary>Takes a mouthful out of one lump. Values below zero, one for each listed grain, are inside the mouth. Lets go of the lump.</summary>
+    internal void Bite(IReadOnlyList<int> grains, float[] value) => Team.During(() =>
+    {
+        if (grains.Count == 0) return; Release(); trails = []; left = []; Knife = null; int piece = PieceOf(grains[0]); if (piece >= 0 && Wake(piece)) Schedule();
+        var touched = new HashSet<int>(); foreach (int i in grains) if (value[i] < 0) { touched.Add(LatticeOf(i)); for (int axis = 0; axis < 3; axis++) { touched.Add(LatticeOf(i + volume.Step(axis))); touched.Add(LatticeOf(i - volume.Step(axis))); } }
+        volume.TakeOut(grains, value); Regroup(touched); Rewire(touched); RefreshSurface();
+    });
+
     /// <summary>Where each lump, uncut, would have the points of a straight edge. Points in the air follow the nearest cell.</summary>
     private Dictionary<int, P3[]> Locate(Vector3 a, Vector3 b)
     {
@@ -599,7 +607,7 @@ public sealed class MeatSoft
     public void MoveHand(Vector3 to) => hand = to;
     private Quaternion handTurn = Quaternion.Identity;
     /// <summary>Turns the pinch itself, measured from when it took hold.</summary>
-    public void TurnHand(Quaternion turn) => handTurn = turn;
+    public void TurnHand(Quaternion turn) => handTurn = turn; public Quaternion HandTurn => handTurn;
     /// <summary>Takes a lump by a wide grip around its middle, as tongs or a spatula would.</summary>
     public bool GrabMiddle(int anchor)
     {

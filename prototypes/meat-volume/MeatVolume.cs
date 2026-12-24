@@ -154,6 +154,22 @@ public sealed class MeatVolume
 
     internal void Remove(int i) { if (!Inside[i]) return; Inside[i] = false; GrainCount--; MarkDirty(i % Nx, i / Nx % Ny, i / (Nx * Ny)); }
 
+    /// <summary>
+    /// Takes out every listed grain whose value is negative. The new faces lie where the value, given at all listed grains, passes zero;
+    /// they count as cut faces. Grains that are not listed have the value NaN and are left alone.
+    /// </summary>
+    internal void TakeOut(IReadOnlyList<int> grains, float[] value)
+    {
+        foreach (int i in grains) for (int axis = 0; axis < 3; axis++)
+        {
+            int j = i + Step(axis); if (!Linked(i, axis) || !Inside[j] || float.IsNaN(value[j]) || value[i] < 0 == value[j] < 0) continue;
+            int kept = value[i] < 0 ? j : i; var slope = new P3(Slope(kept, 0), Slope(kept, 1), Slope(kept, 2)); if (slope.Length < 1e-9) slope = Axis(axis);
+            Sever(i % Nx, i / Nx % Ny, i / (Nx * Ny), axis, Math.Clamp(value[i] / (value[i] - value[j]), .02, .98), slope.Unit(), -1);
+        }
+        foreach (int i in grains) if (value[i] < 0) Remove(i);
+        double Slope(int i, int axis) { int s = Step(axis); double here = value[i], low = value[i - s], high = value[i + s]; return double.IsNaN(low) ? double.IsNaN(high) ? 0 : high - here : double.IsNaN(high) ? here - low : (high - low) / 2; }
+    }
+
     /// <summary>The surface cells touching a link lie in up to four cells around it.</summary>
     private void MarkDirty(int x, int y, int z)
     {

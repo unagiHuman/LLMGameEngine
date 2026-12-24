@@ -22,6 +22,8 @@ public sealed class MeatHeat
     private const float Wrap = 220;
 
     public readonly float[] Temperature, Cooked, Firm, Water, Brown;
+    /// <summary>The highest temperature a grain ever had. Doneness follows it.</summary>
+    public readonly float[] Peak;
     /// <summary>Share of a grain's cube that is meat: the blade may pass close to a grain or far from it.</summary>
     private readonly float[] filled;
     private readonly float[] next; private readonly bool[] exposed; private readonly MeatVolume volume; private readonly MeatSoft soft;
@@ -61,7 +63,7 @@ public sealed class MeatHeat
     public MeatHeat(MeatVolume volume, MeatSoft soft)
     {
         (this.volume, this.soft) = (volume, soft); int n = volume.Inside.Length; boiled = new float[n]; oozed = new float[n]; watched = new bool[n]; Temperature = new float[n]; Array.Fill(Temperature, Room); next = new float[n]; Array.Fill(next, Room);
-        (Cooked, Firm, Water, Brown, exposed) = (new float[n], new float[n], new float[n], new float[n], new bool[n]); Array.Fill(Water, 1); filled = new float[n]; Array.Fill(filled, 1);
+        (Cooked, Firm, Water, Brown, exposed) = (new float[n], new float[n], new float[n], new float[n], new bool[n]); Array.Fill(Water, 1); filled = new float[n]; Array.Fill(filled, 1); Peak = new float[n]; Array.Fill(Peak, Room);
     }
 
     /// <summary>Lets the given cooking time pass. Call it after the meat moved.</summary>
@@ -100,6 +102,9 @@ public sealed class MeatHeat
         Vents = [.. vents.Values];
     }
 
+    /// <summary>The next new faces were made by teeth: they press more juice out than a blade, and it runs from a few places.</summary>
+    public bool Bitten; private int mouths;
+
     /// <summary>Lists the grains and open faces of every lump that is warm or lies on the plate.</summary>
     private void Watch()
     {
@@ -129,9 +134,14 @@ public sealed class MeatHeat
         foreach (var f in open)
         {
             if (!cut || !watched[f.Grain] || Temperature[f.Grain] < 34 || Cooked[f.Grain] < .03f || Water[f.Grain] < .45f || dryness.ContainsKey((f.Grain, f.Axis * 2 + (f.Way > 0 ? 1 : 0)))) continue;
-            float loose = .50f * MathF.Sqrt(Cooked[f.Grain]) * f.Part * (Water[f.Grain] - .4f) / .6f; Water[f.Grain] -= loose; wounds.Add((new(f.Grain, f.Axis, f.Way, f.Depth), loose * WaterPerVolume * 1000 * (float)(volume.H * volume.H * volume.H)));
+            float loose = (Bitten ? .85f : .50f) * MathF.Sqrt(Cooked[f.Grain]) * f.Part * (Water[f.Grain] - .4f) / .6f; Water[f.Grain] -= loose; float grams = loose * WaterPerVolume * 1000 * (float)(volume.H * volume.H * volume.H); if (Bitten) for (int k = 0, i = f.Grain; k < 4; k++)
+            {
+                // Teeth squeeze the meat some millimetres deep.
+                int next = Inward(i, f.Axis, f.Way); if (next == i) break; i = next; if (Cooked[i] < .03f || Water[i] < .45f) continue; float more = .55f * MathF.Sqrt(Cooked[i]) * f.Part * (Water[i] - .4f) / .6f; Water[i] -= more; grams += more * WaterPerVolume * 1000 * (float)(volume.H * volume.H * volume.H);
+            }
+            if (Bitten && wounds.Count > 0 && mouths++ % 11 != 0) wounds[^1] = (wounds[^1].Site, wounds[^1].Grams + grams); else wounds.Add((new(f.Grain, f.Axis, f.Way, f.Depth), grams));
         }
-        Array.Clear(watched); foreach (int i in grains) watched[i] = true; byPiece.Clear();
+        if (cut) Bitten = false; Array.Clear(watched); foreach (int i in grains) watched[i] = true; byPiece.Clear();
         active = [.. grains]; near = [.. links]; faces = [.. open]; for (int n = 0; n < faces.Length; n++) { int piece = soft.PieceOf(faces[n].Grain); if (!byPiece.TryGetValue(piece, out var own)) byPiece[piece] = own = []; own.Add(n); } Version++;
     }
 
@@ -196,6 +206,7 @@ public sealed class MeatHeat
             {
                 int i = active[n]; float t = then[i];
                 if (Evaporates && t > 100 && Water[i] > .15f) { Water[i] -= HeatPerVolume * (t - 100) / (WaterPerVolume * BoilHeat); boiled[i] += HeatPerVolume * (t - 100) / BoilHeat * h * h * h; then[i] = t = 100; }
+                if (t > Peak[i]) Peak[i] = t;
                 // The red pigment turns between about 52 and 74 degrees, the fibres tighten and lose juice a little later.
                 float quick = 1 - MathF.Exp(-dt / 12); float c = Ease(52, 74, t), s = Ease(58, 84, t); if (c > Cooked[i]) Cooked[i] += (c - Cooked[i]) * quick; if (s > Firm[i]) { float more = (s - Firm[i]) * quick; Firm[i] += more; Water[i] = Math.Max(.1f, Water[i] - .33f * more); float drop = .5f * .33f * more * WaterPerVolume * h * h * h; boiled[i] += drop; oozed[i] += drop; }
             }

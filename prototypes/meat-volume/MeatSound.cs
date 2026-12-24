@@ -34,6 +34,14 @@ public sealed class MeatSound : IDisposable
         // Now and then a larger bubble or a drop of fat bursts.
         popDue -= dt * loud * 5; if (popDue < 0 && loud > .03f) { popDue = -MathF.Log(1 - random.NextSingle()); if (Mixer.Observation().Voices < 20) Mixer.Play(Clips.Value.Pops[random.Next(Clips.Value.Pops.Length)], new(GainPermille: (int)(1000 * Math.Min(1, .35f + loud) * (.25f + .75f * random.NextSingle())))); }
     }
+    /// <summary>Teeth: the first bite tears, later ones only chew. A browned outside crackles, the inside is soft and wet.</summary>
+    public void Chew(bool first, float crust, float juice)
+    {
+        var random = this.random; float crisp = Math.Clamp(crust * 1.3f, 0, 1.2f) * (first ? 1 : .45f), soft = (first ? .85f : .55f) * (.5f + .5f * juice) * (1 - .3f * Math.Clamp(crust, 0, 1));
+        if (crisp > .05f) Mixer.Play(Teeth.Value.Crisp[random.Next(4)], new(GainPermille: (int)(1000 * crisp * .75f))); Mixer.Play((first ? Teeth.Value.Tear : Teeth.Value.Wet)[random.Next(4)], new(GainPermille: (int)(1000 * soft)));
+    }
+    /// <summary>Two warm notes for meat done just right.</summary>
+    public void Praise() => Mixer.Play(Teeth.Value.Bell, new(GainPermille: 600));
     public void Dispose() => output?.Dispose();
 
     /// <summary>For checks and films: the next stretch of sound, without a device.</summary>
@@ -73,6 +81,36 @@ public sealed class MeatSound : IDisposable
         // The low bubbling of juice below the meat.
         for (int m = 0, all = (int)(bursts * .02 * seconds); m < all; m++) Burst(ears, random.Next(n), .20 * Math.Exp(.5 * Normal(random)), 380 + 700 * random.NextDouble(), .004 + .004 * random.NextDouble(), random.NextDouble(), random);
         double gain = level / Math.Sqrt((Math.Pow(Rms(ears[0]), 2) + Math.Pow(Rms(ears[1]), 2)) / 2); return Clip(ears, gain);
+    }
+
+    private static readonly Lazy<(AudioClip[] Crisp, AudioClip[] Tear, AudioClip[] Wet, AudioClip Bell)> Teeth = new(() => ([.. Enumerable.Range(0, 4).Select(Crunch)], [.. Enumerable.Range(0, 4).Select(n => Squash(n, .26, 1100, .9, .34))], [.. Enumerable.Range(4, 4).Select(n => Squash(n, .19, 620, .7, .26))], Chime()));
+
+    /// <summary>A crust that breaks: many small cracks within a tenth of a second, dense at first.</summary>
+    private static AudioClip Crunch(int seed)
+    {
+        var random = new Random(300 + seed); int n = Rate / 4; var ears = new[] { new double[n], new double[n] };
+        for (int m = 0; m < 150; m++) { double t = .004 + .14 * Math.Pow(random.NextDouble(), 1.7); Burst(ears, (int)(t * Rate), .5 * Math.Exp(.4 * Normal(random)) * Math.Exp(-t / .09), 1500 * Math.Pow(2, 2.0 * random.NextDouble()), .0008 + .0022 * random.NextDouble(), .35 + .3 * random.NextDouble(), random); }
+        double peak = ears.Max(e => e.Max(Math.Abs)); return Clip(ears, 1.1 / peak);
+    }
+
+    /// <summary>Soft wet meat between teeth: noise low in the voice's range that swells, sticks and lets go, with a few small smacks.</summary>
+    private static AudioClip Squash(int seed, double seconds, double middle, double width, double level)
+    {
+        var random = new Random(400 + seed); int n = (int)(Rate * (seconds + .08)); var ears = new[] { new double[n], new double[n] }; var stick = new double[n]; for (int i = 0; i < n; i++) stick[i] = random.NextDouble() * 2 - 1; Low(stick, 38); Low(stick, 38); double rms = Rms(stick);
+        for (int ear = 0; ear < 2; ear++)
+        {
+            var noise = new double[n]; for (int i = 0; i < n; i++) noise[i] = random.NextDouble() * 2 - 1; Band(noise, middle * (.92 + .16 * random.NextDouble()), width);
+            for (int i = 0; i < n; i++) { double t = i / (double)Rate / seconds; ears[ear][i] = t >= 1 ? 0 : noise[i] * Math.Pow(Math.Sin(Math.PI * Math.Pow(t, .6)), 1.5) * Math.Exp(.55 * stick[i] / rms); }
+        }
+        for (int m = 0; m < 5; m++) Burst(ears, (int)(Rate * seconds * (.15 + .7 * random.NextDouble())), .25 * Rms(ears[0]) * 9 * random.NextDouble(), 500 + 1100 * random.NextDouble(), .003 + .004 * random.NextDouble(), .5, random);
+        double peak = ears.Max(e => e.Max(Math.Abs)); return Clip(ears, level / peak * 1.6);
+    }
+
+    private static AudioClip Chime()
+    {
+        int n = Rate * 5 / 4; var ears = new[] { new double[n], new double[n] };
+        foreach (var (start, pitch) in new[] { (0.0, 523.25), (.13, 783.99) }) for (int i = (int)(start * Rate); i < n; i++) { double t = i / (double)Rate - start, s = Math.Min(1, t / .004) * (Math.Sin(Math.Tau * pitch * t) * Math.Exp(-t / .32) + .30 * Math.Sin(Math.Tau * pitch * 3.93 * t) * Math.Exp(-t / .07)) * Math.Min(1, (n - i) / 2000.0); ears[0][i] += s; ears[1][i] += s; }
+        double peak = ears.Max(e => e.Max(Math.Abs)); return Clip(ears, .30 / peak);
     }
 
     private static AudioClip Pop(int seed)
