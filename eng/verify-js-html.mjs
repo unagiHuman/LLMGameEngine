@@ -1,6 +1,6 @@
 // node eng/verify-js-html.mjs   (no GPU, no .NET)
 // The page's visible HTML (js/engine/ui.js): CSS transitions, animations, transforms, shadows, <img> boxes, grids, pseudo-elements,
-// siblings, letter-spacing, backgrounds, flex-wrap, gradients, round clips and <svg>, against values worked out from CSS.
+// siblings, letter-spacing, backgrounds, flex-wrap, gradients, round clips, <svg>, nodes and element.animate(), against values worked out from CSS.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -141,4 +141,18 @@ open('svg{width:20px;height:20px}', '<div id="d"></div>'); id('d').innerHTML = '
 sent.length = 0; at(0); assert.deepEqual([...sent[0][3].slice(0, 4)], [10, 11, 12, 255]); assert.equal(ui.hit(5, 5).id, 'v'); assert.ok([...document._notes].some(n => n.includes('<text> in <svg>')));
 assert.ok(id('d').innerHTML.startsWith('<svg viewBox="0 0 2 2"><defs><path id="u" d="M0 0h2v2H0z"></path></defs>') && id('d').innerHTML.endsWith('<b>a &amp; b</b>')); id('d').insertAdjacentHTML('afterbegin', '<i id="n"></i>'); assert.equal(id('d').firstChild.id, 'n');
 const made = document.createElementNS('http://www.w3.org/2000/svg', 'linearGradient'); assert.deepEqual([made.tagName, made instanceof SVGElement, id('v').ownerSVGElement.localName], ['linearGradient', true, 'svg']); id('d').innerHTML = ''; assert.equal(id('d').childNodes.length, 0);
+// Nodes: copies, neighbours, fragments, <template>, dataset; what a browser refuses is refused.
+open('li{height:10px}', '<ul id="l"><li id="a" data-foo-bar="1">x</li></ul><template id="t"><li class="row"></li></template>'); const ul = id('l');
+const copy = id('a').cloneNode(true); copy.id = 'b'; copy.dataset.fooBar = 2; ul.append(copy); assert.deepEqual([id('a').dataset.fooBar, copy.getAttribute('data-foo-bar'), ul.lastChild === copy, copy.previousSibling === id('a'), {...copy.dataset}], ['1', '2', true, true, {fooBar: '2'}]);
+for (const n of ['p', 'q']) { const r = id('t').content.cloneNode(true); r.firstElementChild.id = n; ul.prepend(r); } at(0); assert.deepEqual([ul.children.map(e => e.id).join(''), rect('b')[1], document.querySelectorAll('.row').length], ['qpab', 46, 2]);
+ul.replaceChildren(id('b'), id('q')); assert.deepEqual(ul.children.map(e => e.id).join(''), 'bq'); id('q').after(id('b'), 'z'); assert.equal(ul.textContent, 'xz'); assert.equal(ul.firstChild.id, 'q');
+assert.throws(() => ul.removeChild(id('t')), {name: 'NotFoundError'}); assert.throws(() => id('q').append(ul), {name: 'HierarchyRequestError'});
+
+// element.animate(): it starts with the frame, moves the box, ends with its event and promise; fill keeps it; pause, seek, cancel; over the page's rules but not over !important.
+open('#a{width:100px;height:10px;opacity:.5}#b{width:10px;opacity:.5!important}', '<div id="a"></div><div id="b"></div>'); at(1000); const heardOf = [], el = id('a');
+let an = el.animate([{width: '100px'}, {width: '200px'}], {duration: 100, id: 'n'}); an.onfinish = e => heardOf.push([e.type, e.currentTime, e.target === an]); an.finished.then(x => heardOf.push(x.id)); assert.deepEqual([an.playState, an.currentTime], ['running', 0]);
+at(1016); near(rect('a')[2], 100); at(1066); near(rect('a')[2], 150); near(an.currentTime, 50); at(1116); near(rect('a')[2], 100); await null; assert.deepEqual([heardOf, an.playState, el.getAnimations().length], [[['finish', 100, true], 'n'], 'finished', 0]);
+an = el.animate({opacity: 1}, {duration: 100, fill: 'forwards'}); id('b').animate({opacity: 1}, 100); at(1200); at(1250); near(parseFloat(style('a', 'opacity')), .75); near(parseFloat(style('b', 'opacity')), .5); at(1400); near(parseFloat(style('a', 'opacity')), 1); an.cancel(); at(1410); near(parseFloat(style('a', 'opacity')), .5); assert.equal(an.playState, 'idle');
+an = el.animate({transform: ['none', 'translateX(100px)']}, {duration: 100, iterations: Infinity, direction: 'alternate'}); at(1500); at(1550); near(rect('a')[0], 50); an.pause(); at(1590); near(rect('a')[0], 50); an.currentTime = 150; at(1600); near(rect('a')[0], 50); an.currentTime = 110; an.play(); at(1700); at(1710); near(rect('a')[0], 80); an.reverse(); at(1720); near(rect('a')[0], 90); an.cancel();
+for (let k = 0; k < 5; k++) { el.animate({opacity: [0, 1]}, {duration: 10, fill: 'forwards'}); at(2000 + 100 * k); at(2050 + 100 * k); } assert.equal(el.getAnimations().length, 1); assert.throws(() => el.animate({opacity: 1}, {duration: '1s'}), TypeError);
 fs.rmSync(tmp, {recursive: true, force: true}); console.log('js html: all checks passed');
