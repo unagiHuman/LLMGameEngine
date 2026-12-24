@@ -48,7 +48,7 @@ foreach (var p in JsonDocument.Parse(File.ReadAllText(args[0])).RootElement.Enum
         HtmlDrawKind.Fill => ["f", i.X, i.Y, i.Width, i.Height, i.Radius, i.Colors[0], i.Clip],
         HtmlDrawKind.Ring => ["F", i.X, i.Y, i.Width, i.Height, i.Radius, i.Borders[0], i.Colors[0], i.Clip],
         HtmlDrawKind.Edges => ["b", i.X, i.Y, i.Width, i.Height, i.Borders, i.Colors, i.Clip],
-        HtmlDrawKind.Gradient => ["g", i.X, i.Y, i.Width, i.Height, i.Horizontal ? "h" : "v", i.Stops, i.Clip],
+        HtmlDrawKind.Gradient => ["g", i.X, i.Y, i.Width, i.Height, i.Horizontal ? "h" : "v", i.Stops, i.Radius, i.Clip],
         _ => ["t", i.X, i.Y, i.Width, i.Height, i.Text, i.FontSize, i.FontWeight, i.Colors[0], i.Clip]
     })).ToList());
 }

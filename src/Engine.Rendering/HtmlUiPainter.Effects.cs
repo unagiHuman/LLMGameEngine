@@ -44,7 +44,7 @@ public sealed partial class HtmlUiPainter
 
     // A box's shadow is constant along the straight middle of each side: the texture leaves that part out (three equal
     // texels stand for it), so its size depends on the blur and the corners, not on the box.
-    private void Shadow(UiCanvas canvas, HtmlDrawItem e, UiBounds box, double scale, UiBounds? clip, Func<int, bool> room)
+    private void Shadow(Sink canvas, HtmlDrawItem e, UiBounds box, double scale, UiBounds? clip, Func<int, bool> room)
     {
         double alpha = Math.Clamp(e.Colors[0][3], 0, 1);
         int left = (int)Math.Round(box.X), top = (int)Math.Round(box.Y), width = (int)Math.Round(box.X + box.Width) - left, height = (int)Math.Round(box.Y + box.Height) - top;
@@ -176,7 +176,7 @@ public sealed partial class HtmlUiPainter
         for (int i = 0; i < w; i++) Line(i, w, h);
     }
 
-    private void TextShadow(UiCanvas canvas, HtmlDrawItem e, UiBounds r, double scale, UiBounds? clip, Func<int, bool> room)
+    private void TextShadow(Sink canvas, HtmlDrawItem e, UiBounds r, double scale, UiBounds? clip, Func<int, bool> room)
     {
         double alpha = Math.Clamp(e.Colors[0][3], 0, 1), px = e.FontSize * scale, sigma = e.Blur * scale / 2;
         if (alpha <= 0 || string.IsNullOrWhiteSpace(e.Text) || !room(1)) return;
@@ -194,7 +194,7 @@ public sealed partial class HtmlUiPainter
     }
 
     // The image at the size it is drawn, in pieces of at most one UI texture.
-    private void Image(UiCanvas canvas, HtmlDrawItem e, UiBounds r, double scale, UiBounds? clip, Func<int, bool> room)
+    private void Image(Sink canvas, HtmlDrawItem e, UiBounds r, double scale, UiBounds? clip, Func<int, bool> room)
     {
         if (!images.TryGetValue(e.Image, out var image)) return;
         int left = (int)Math.Round(r.X), top = (int)Math.Round(r.Y), width = (int)Math.Round(r.X + r.Width) - left, height = (int)Math.Round(r.Y + r.Height) - top;
@@ -205,16 +205,16 @@ public sealed partial class HtmlUiPainter
             for (int tx = 0; tx < width; tx += MaximumSide)
             {
                 int w = Math.Min(MaximumSide, width - tx), h = Math.Min(MaximumSide, height - ty), px = tx, py = ty;
-                if (left + tx >= view.Width || top + ty >= view.Height || left + tx + w <= 0 || top + ty + h <= 0) continue;
+                if (!canvas.Transformed && (left + tx >= view.Width || top + ty >= view.Height || left + tx + w <= 0 || top + ty + h <= 0)) continue;
                 if (!room(1)) return;
-                var tex = Cached("i" + Key(e.Image, width, height, tx, ty, s[0], s[1], s[2], s[3], radius), () => Resample(image, s, width, height, px, py, w, h, radius));
+                var tex = Cached("i" + Key(e.Image, width, height, tx, ty, s[0], s[1], s[2], s[3], radius) + (canvas.Tilted ? "~" : ""), () => Resample(image, s, width, height, px, py, w, h, radius, canvas.Tilted));
                 canvas.AddImage(tex, new(left + tx, top + ty, w, h), new(1, 1, 1, (float)Math.Clamp(e.Opacity, 0, 1)), null, clip);
             }
     }
 
     // A triangle as wide as one drawn pixel covers in the image (at least one image pixel): bilinear when it grows, an
     // average when it shrinks. On premultiplied sRGB values, as browsers scale.
-    private static Texture2DAsset Resample((int Width, int Height, byte[] Rgba) image, double[] s, int width, int height, int tx, int ty, int w, int h, double radius)
+    private static Texture2DAsset Resample((int Width, int Height, byte[] Rgba) image, double[] s, int width, int height, int tx, int ty, int w, int h, double radius, bool soft)
     {
         static (int First, float[] Weight)[] Weights(double from, double size, int full, int start, int count, int limit)
         {
@@ -254,6 +254,8 @@ public sealed partial class HtmlUiPainter
                 foreach (float q in weight) { r += q * across[p]; g += q * across[p + 1]; b += q * across[p + 2]; a += q * across[p + 3]; p += w * 4; }
                 if (a <= 0) continue;
                 px[o] = (byte)Math.Clamp(r / a + .5f, 0, 255); px[o + 1] = (byte)Math.Clamp(g / a + .5f, 0, 255); px[o + 2] = (byte)Math.Clamp(b / a + .5f, 0, 255);
+                // The outermost pixels of a turned image are left clear: the filter makes a smooth edge of them.
+                if (soft && (tx + i == 0 || ty + j == 0 || tx + i == width - 1 || ty + j == height - 1)) a = 0;
                 if (radius > 0) a *= Inside(tx + i + .5, ty + j + .5, 0, 0, width, height, radius);
                 px[o + 3] = (byte)Math.Clamp(a + .5f, 0, 255);
             }

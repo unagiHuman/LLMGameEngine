@@ -221,7 +221,8 @@ The page's HTML is drawn by the engine UI over the canvas, from a CSS subset; te
   display block / inline / inline-block / flex / none, `hidden` (as in a browser: a `display` rule of the page wins over it),
   opacity, visibility, pointer-events, text-align,
   white-space, flex-direction / grow / shrink / basis, gap, align-items, justify-content, overflow (clip), z-index,
-  accent-color, `box-shadow` (several, spread, `inset`), `text-shadow`, `transition`, `@media` width/height, `var()`. Selectors: tag, #id, .class, [attr], descendant, `>`, `:hover`,
+  accent-color, `box-shadow` (several, spread, `inset`), `text-shadow`, `transform` (with
+  `translate` / `rotate` / `scale`, `transform-origin`), `transition`, `animation` with `@keyframes`, `@media` width/height, `var()`. Selectors: tag, #id, .class, [attr], descendant, `>`, `:hover`,
   `:active`, `:focus`, `:checked`, `:disabled`, `:not()`, and the structural ones as `querySelector` has them
   (`:empty`, `:root`, `:first-child`, `:last-child`, `:only-child`, `:*-of-type`, `:nth-child()` and the other `:nth-*`).
   Element properties read and write their attributes as in a browser (`title`, `id`, `className`, `hidden`, `lang`,
@@ -230,13 +231,16 @@ The page's HTML is drawn by the engine UI over the canvas, from a CSS subset; te
   element fires `click`; button, range drag (`input`, then `change`), checkbox / radio, label → control, and select
   (an engine-drawn option list; `input` + `change`) work. The pressed element takes the focus.
 - Outside the subset is named once in the log, not dropped silently: `warn: JS_UI_CSS_UNSUPPORTED <property>`
-  (e.g. transform, animation, filter, letter-spacing, grid, `background-image: url()`), `JS_UI_SELECTOR_UNSUPPORTED` (`+`, `~`,
+  (e.g. filter, `perspective`, letter-spacing, grid, `background-image: url()`), `JS_UI_SELECTOR_UNSUPPORTED` (`+`, `~`,
   `::before`, other pseudo-classes: the rule is not used), `JS_UI_ELEMENT_UNSUPPORTED` (svg, video, table,
   textarea, text inputs, a visible 2D canvas), `JS_UI_QUAD_LIMIT` (over 512 engine UI quads).
-- `transition` moves lengths, colors, opacity, shadows, font-size and visibility on the `requestAnimationFrame` clock, with
+- `transform` is 2D: `rotateX` / `rotateY` flatten the box as a browser does without `perspective`; `getBoundingClientRect`,
+  clicks and `overflow` follow it. `animation` has every easing (also per keyframe), delay, count, direction, fill mode and
+  `animation-play-state`, and fires `animationstart` / `iteration` / `end` / `cancel`; `element.animate()` is not there.
+- `transition` moves transforms, lengths, colors, opacity, shadows, font-size and visibility on the `requestAnimationFrame` clock, with
   every easing, delay and reversal as in a browser, and fires `transitionrun` / `start` / `end` / `cancel`. Setting a value,
   reading `offsetWidth` or `getComputedStyle`, then setting another starts from the first, as in a browser. A moving
-  `font-size`, image size or blur makes new textures each frame: prefer moving `opacity`, `left` / `top` and colors.
+  `font-size`, image size or blur makes new textures each frame: prefer moving `transform`, `opacity` and colors.
 - Silently different: text metrics and wrapping, vertical centering instead of baselines, no parent/child margin
   collapsing, one stacking context, linear-light blending, what a browser paints before the WebGL2 canvas (html / body
   backgrounds) is not drawn, no keyboard default actions (Space/Enter on buttons, Tab, arrow keys on range/select),
