@@ -32,7 +32,8 @@ public sealed class WebGl2CommandFrame
     public double GpuMilliseconds { get; internal set; }
     /// <summary>GPU time of each section of this frame in record order (label, ms), when <see cref="WebGl2BackendOptions.PassTimestamps"/> is on.</summary>
     public IReadOnlyList<KeyValuePair<string, double>> GpuSections { get; internal set; } = [];
-    public bool Completed { get; internal set; }
+    public bool Completed { get => completed; internal set => completed = value; }
+    private volatile bool completed; // the game thread also polls it (TakePacked)
     /// <summary>Render thread: when the engine observed this frame's fence (Stopwatch ticks).</summary>
     public long CompletedTicks { get; internal set; }
     internal unsafe byte* ReadbackPointer;
@@ -238,6 +239,17 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
         return Executor.ProgramInfo(p);
     }
 
+    /// <summary>Game thread: the pixels of a readPixels into a PIXEL_PACK_BUFFER (its serial), from byte <paramref name="from"/> of
+    /// them. False while the GPU has not finished that frame: getBufferSubData then waits, as in WebGL2.</summary>
+    public unsafe bool TakePacked(int serial, int from, Span<byte> destination)
+    {
+        if (!packed.TryGetValue(serial, out var p) || !p.Frame.Completed || (ulong)from + (ulong)destination.Length > p.Size) return false;
+        new ReadOnlySpan<byte>((byte*)p.Pointer + from, destination.Length).CopyTo(destination);
+        return true;
+    }
+    internal readonly record struct PackedRead(WebGl2CommandFrame Frame, nint Pointer, ulong Size);
+    private readonly ConcurrentDictionary<int, PackedRead> packed = new();
+
     /// <summary>Game thread: queue one frame's commands. Submit one engine frame per queued command frame.</summary>
     public void Enqueue(WebGl2CommandFrame frame)
     {
@@ -270,7 +282,7 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
         if (work != null)
         {
             work.Slot = slot; work.RecordStartTicks = start;
-            executor.ReadbackPtr = null; executor.ReadbackBytes = 0;
+            executor.ReadbackPtr = null; executor.ReadbackBytes = 0; executor.Work = work; executor.Packed = packed;
             lock (frames)
             {
                 foreach (var segment in work.Overflow) executor.Execute(segment.Span, work.Arena.Span, work.ArenaApart);
