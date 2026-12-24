@@ -8,6 +8,11 @@ export function environment({host, ring, partWords, info, width, height, canvas}
   const I = new Int32Array(ring), F = new Float32Array(ring), U8 = new Uint8Array(ring);
   const INLINE_MAX = 256 * 1024;
   let base = 0, end = partWords - 64, p = 0, ops = 0, ringBytes = 0, extBytes = 0, syncCalls = 0;
+  // packBuffer.packed: its last readPixels, as long as nothing else wrote to it; .mixed: it was bound elsewhere too, where writes are not followed
+  let packBuffer = null;
+  // three.js's readRenderTargetPixelsAsync never deletes its buffer; a browser frees it with the object, so here too.
+  const forgotten = new FinalizationRegistry(n => w1(OP.DELETE_BUFFER, n));
+  const unpacked = () => { if (packBuffer) packBuffer.packed = null; };
   const unknown = new Set(), stats = Object.create(null);
   let nextId = 1, frameCount = 0;
   const room = n => { if (p + n > end) flush(); };
@@ -153,18 +158,23 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     getShaderPrecisionFormat: () => ({rangeMin: 127, rangeMax: 127, precision: 23}),
     // objects
     createBuffer() { const o = new Obj('buffer'); w1(OP.CREATE_BUFFER, o.id); return o; },
-    deleteBuffer(o) { if (o) w1(OP.DELETE_BUFFER, o.id); },
-    bindBuffer(t, o) { w2(OP.BIND_BUFFER, t, id(o)); },
+    deleteBuffer(o) { if (o === packBuffer) packBuffer = null; if (o) w1(OP.DELETE_BUFFER, o.id); },
+    bindBuffer(t, o) { if (t === GL.PIXEL_PACK_BUFFER) packBuffer = o; else if (o) o.mixed = true; w2(OP.BIND_BUFFER, t, id(o)); },
     bufferData(t, src, usage, srcOffset = 0, length = 0) {
+      if (t === GL.PIXEL_PACK_BUFFER) unpacked();
       if (typeof src === 'number') withData(OP.BUFFER_DATA, [t, src], null);
       else { const b = u8of(src, srcOffset, length); withData(OP.BUFFER_DATA, [t, b.length], b); }
     },
-    bufferSubData(t, dst, src, srcOffset = 0, length = 0) { const b = u8of(src, srcOffset, length); withData(OP.BUFFER_SUB_DATA, [t, dst], b); },
-    copyBufferSubData(rt, wt, src, dst, size) { wN(OP.COPY_BUFFER, rt, wt, src, dst, size); },
-    // Synchronous, as readPixels is.
-    getBufferSubData(t, src, dst, dstOffset = 0, length = 0) { const b = u8of(dst, dstOffset, length); w3(OP.READ_BUFFER_DATA, t, src, b.length); readback(b); },
-    bindBufferBase(t, index, o) { wN(OP.BIND_BUFFER_RANGE, bufferPoint(t, index), index, id(o), 0, -1); },
-    bindBufferRange(t, index, o, offset, size) { wN(OP.BIND_BUFFER_RANGE, bufferPoint(t, index), index, id(o), offset, size); },
+    bufferSubData(t, dst, src, srcOffset = 0, length = 0) { if (t === GL.PIXEL_PACK_BUFFER) unpacked(); const b = u8of(src, srcOffset, length); withData(OP.BUFFER_SUB_DATA, [t, dst], b); },
+    copyBufferSubData(rt, wt, src, dst, size) { if (wt === GL.PIXEL_PACK_BUFFER) unpacked(); wN(OP.COPY_BUFFER, rt, wt, src, dst, size); },
+    // Synchronous, as readPixels is. Pixels that readPixels put there in a frame the GPU has finished are taken without a wait.
+    getBufferSubData(t, src, dst, dstOffset = 0, length = 0) {
+      const b = u8of(dst, dstOffset, length), q = t === GL.PIXEL_PACK_BUFFER && packBuffer && !packBuffer.mixed && packBuffer.packed;
+      if (q && src >= q.offset && src + b.length <= q.offset + q.size && host.takePacked(q.serial, src - q.offset, b)) return;
+      w3(OP.READ_BUFFER_DATA, t, src, b.length); readback(b);
+    },
+    bindBufferBase(t, index, o) { if (o) o.mixed = true; wN(OP.BIND_BUFFER_RANGE, bufferPoint(t, index), index, id(o), 0, -1); },
+    bindBufferRange(t, index, o, offset, size) { if (o) o.mixed = true; wN(OP.BIND_BUFFER_RANGE, bufferPoint(t, index), index, id(o), offset, size); },
     // The commands of a frame finish at most a few frames later: a sync object counts as signalled three frames on.
     fenceSync() { return {frame: frameCount}; },
     deleteSync() {},
@@ -403,7 +413,14 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     drawElementsInstanced(m, count, type, off, inst) { if (motionDraw) linkMotion(); w6(OP.DRAW, m, off, count, type, 1, inst); },
     readPixels(x, y, w, h, format, type, dst, dstOffset = 0) {
       if (format !== GL.RGBA || type !== GL.UNSIGNED_BYTE) throw Error('readPixels: only RGBA/UNSIGNED_BYTE');
-      room(6); ops++; I[p++] = OP.READ_PIXELS; I[p++] = x; I[p++] = y; I[p++] = w; I[p++] = h; I[p++] = 0;
+      // With a PIXEL_PACK_BUFFER bound dst is an offset in it: a copy on the GPU, nothing waits (WebGL2; three.js readRenderTargetPixelsAsync).
+      const pack = typeof dst === 'number';
+      if (pack !== !!packBuffer) throw Error(pack ? 'readPixels: an offset needs a buffer bound to PIXEL_PACK_BUFFER' : 'readPixels: a buffer is bound to PIXEL_PACK_BUFFER, so the destination is an offset in it');
+      if (pack && (dst < 0 || dst % 4)) throw Error('readPixels: the PIXEL_PACK_BUFFER offset must be a multiple of 4, not ' + dst);
+      const serial = pack ? host.packSerial() : 0; if (pack && !packBuffer.followed) { packBuffer.followed = true; forgotten.register(packBuffer, packBuffer.id); }
+      if (pack) packBuffer.packed = {serial, offset: dst, size: w * h * 4};
+      room(7); ops++; I[p++] = OP.READ_PIXELS; I[p++] = x; I[p++] = y; I[p++] = w; I[p++] = h; I[p++] = pack ? dst : -1; I[p++] = serial;
+      if (pack) return;
       readback(u8of(dst, dstOffset, w * h * 4 / (dst.BYTES_PER_ELEMENT || 1)));
     },
     flush() {}, finish() {},

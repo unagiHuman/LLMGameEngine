@@ -54,9 +54,18 @@ internal sealed class WebAudioGraph
                 AudioNodeKind.Panner => new PannerNode(this, c.A),
                 AudioNodeKind.Analyser => new AnalyserNode(this, c.A),
                 AudioNodeKind.Biquad => new BiquadNode(this, c.A),
+                AudioNodeKind.Delay => new DelayNode(this, c.A, c.X),
+                AudioNodeKind.Convolver => new ConvolverNode(this, c.A),
+                AudioNodeKind.Compressor => new DynamicsCompressorNode(this, c.A),
+                AudioNodeKind.StereoPanner => new StereoPannerNode(this, c.A),
+                AudioNodeKind.WaveShaper => new WaveShaperNode(this, c.A),
+                AudioNodeKind.ConstantSource => new ConstantSourceNode(this, c.A),
+                AudioNodeKind.Splitter => new ChannelSplitterNode(this, c.A),
+                AudioNodeKind.Merger => new ChannelMergerNode(this, c.A, (int)c.X),
+                AudioNodeKind.Iir => new IirFilterNode(this, c.A),
                 _ => null,
             };
-            if ((AudioNodeKind)c.B == AudioNodeKind.Oscillator) WaveTables.Prepare();
+            if ((AudioNodeKind)c.B == AudioNodeKind.Oscillator) WaveTables.Prepare(SampleRate);
         }
         commands.Enqueue(c);
     }
@@ -101,17 +110,26 @@ internal sealed class WebAudioGraph
     }
 
     private bool sweep;
-    // Released nodes that nothing plays into any more (their sources ended) go, a few quanta after.
+    // Released nodes that nothing the page holds, no playing source and no echo or reverb still sounding plays into any more go,
+    // a few quanta after (a loop of released nodes too).
     private void Sweep()
     {
-        sweep = false;
+        if (orderDirty) Sort();
+        sweep = false; int mark = ++visitMark; bool more;
+        foreach (var n in Nodes) if (!n.Released || n is ScheduledSourceNode { Playing: true } || n.TailActive) n.Mark = mark;
+        do
+        {
+            more = false;
+            for (int i = 0; i < orderCount; i++)
+            {
+                var n = order[i]; if (n.Mark == mark) continue;
+                foreach (var x in n.Inputs) if (x.Node.Mark == mark) { n.Mark = mark; more = true; break; }
+            }
+        } while (more);
         for (int i = Nodes.Count - 1; i >= 0; i--)
         {
-            if (i >= Nodes.Count) continue;
-            var n = Nodes[i];
-            if (!n.Released || n is ScheduledSourceNode { Playing: true }) continue;
-            if (n.Inputs.Count == 0) { Remove(n); sweep = true; }
-            else sweep = true;
+            var n = Nodes[i]; if (!n.Released) continue;
+            sweep = true; if (n.Mark != mark) Remove(n);
         }
     }
 
@@ -126,9 +144,9 @@ internal sealed class WebAudioGraph
     {
         if (n.Mark == visitMark) return;
         n.Mark = visitMark;
-        foreach (var (src, _) in n.Inputs) Visit(src);
-        foreach (var p in n.Params) foreach (var src in p.Inputs) Visit(src);
-        if (n is PannerNode) foreach (var p in Listener.All) foreach (var src in p.Inputs) Visit(src);
+        foreach (var x in n.Inputs) Visit(x.Node);
+        foreach (var p in n.Params) foreach (var x in p.Inputs) Visit(x.Node);
+        if (n is PannerNode) foreach (var p in Listener.All) foreach (var x in p.Inputs) Visit(x.Node);
         order[orderCount++] = n;
     }
 
@@ -145,20 +163,22 @@ internal sealed class WebAudioGraph
                 {
                     var src = Find(c.A); var dst = Find(c.B);
                     if (src == null || dst == null) break;
-                    if (c.C < 0) { if (!dst.Inputs.Contains((src, 0))) dst.Inputs.Add((src, 0)); }
-                    else { var p = ParamOf(dst, c.C); if (p != null && !p.Inputs.Contains(src)) p.Inputs.Add(src); }
+                    // X: the output of the source; Y: the input of the destination.
+                    var link = new AudioInput(src, (int)c.X, c.C < 0 ? (int)c.Y : 0); var to = c.C < 0 ? dst.Inputs : ParamOf(dst, c.C)?.Inputs;
+                    if (to != null && !Linked(to, link)) to.Add(link);
                     orderDirty = true;
                     break;
                 }
             case AudioOp.Disconnect:
                 {
-                    // A: source; B: destination node or -1 (all); C: param index or -1 (the node's input) or -2 (both).
+                    // A: source; B: destination node or -1 (all); C: param index or -1 (the node's input) or -2 (both);
+                    // X: 1 + the output, Y: 1 + the input (0: all).
                     var src = Find(c.A); if (src == null) break;
                     foreach (var n in Nodes)
                     {
                         if (c.B >= 0 && n.Id != c.B) continue;
-                        if (c.C < 0) RemoveInput(n, src);
-                        if (c.C != -1) foreach (var p in AllParams(n)) if (c.C < 0 || p.Index == c.C) p.Inputs.Remove(src);
+                        if (c.C < 0) Unlink(n.Inputs, src, (int)c.X, (int)c.Y);
+                        if (c.C != -1) foreach (var p in AllParams(n)) if (c.C < 0 || p.Index == c.C) Unlink(p.Inputs, src, (int)c.X);
                     }
                     orderDirty = true;
                     break;
@@ -170,6 +190,7 @@ internal sealed class WebAudioGraph
                     if (p == null) break;
                     // Ramps: Z is the context time when the page called the method (where a ramp with no event before starts).
                     var type = (AudioEvent)c.C;
+                    if (type == AudioEvent.Curve) { p.ScheduleCurve(c.X, c.Y, (float[])c.Obj); break; }
                     p.Schedule(type, c.X, c.Y, c.Z, c.W, type is AudioEvent.LinearRamp or AudioEvent.ExponentialRamp ? c.Z : Frame / SampleRate);
                     break;
                 }
@@ -190,7 +211,7 @@ internal sealed class WebAudioGraph
                     n.Released = true;
                     // A source still playing goes when it ends; any other node when nothing plays into it (the sweep).
                     if (n is ScheduledSourceNode s && s.Playing) break;
-                    if (n.Inputs.Count > 0) { sweep = true; break; }
+                    if (n.Inputs.Count > 0 || n.TailActive) { sweep = true; break; }
                     Remove(n);
                     break;
                 }
@@ -204,14 +225,17 @@ internal sealed class WebAudioGraph
     internal void Remove(AudioNodeBase n)
     {
         Nodes.Remove(n); byId.Remove(n.Id);
-        foreach (var m in Nodes) { RemoveInput(m, n); foreach (var p in AllParams(m)) p.Inputs.Remove(n); }
-        foreach (var p in Listener.All) p.Inputs.Remove(n);
+        foreach (var m in Nodes) { Unlink(m.Inputs, n); foreach (var p in AllParams(m)) Unlink(p.Inputs, n); }
+        foreach (var p in Listener.All) Unlink(p.Inputs, n);
         orderDirty = true;
     }
 
-    private static void RemoveInput(AudioNodeBase n, AudioNodeBase src)
+    private static bool Linked(List<AudioInput> list, in AudioInput x)
+    { foreach (var i in list) if (i.Node == x.Node && i.Output == x.Output && i.Input == x.Input) return true; return false; }
+    private static void Unlink(List<AudioInput> list, AudioNodeBase src, int output = 0, int input = 0)
     {
-        for (int i = n.Inputs.Count - 1; i >= 0; i--) if (n.Inputs[i].Node == src) n.Inputs.RemoveAt(i);
+        for (int i = list.Count - 1; i >= 0; i--)
+            if (list[i].Node == src && (output == 0 || list[i].Output == output - 1) && (input == 0 || list[i].Input == input - 1)) list.RemoveAt(i);
     }
 
     private AudioParamTimeline ParamOf(AudioNodeBase n, int index) => index >= 0 && index < n.Params.Length ? n.Params[index] : null;
@@ -219,8 +243,11 @@ internal sealed class WebAudioGraph
 }
 
 internal enum AudioOp : byte { Create, Connect, Disconnect, Param, Attr, Start, Stop, Release }
-internal enum AudioNodeKind : byte { Destination, Gain, BufferSource, Oscillator, Panner, Analyser, Biquad }
-internal enum AudioEvent : byte { SetValue, LinearRamp, ExponentialRamp, SetTarget, Cancel, CancelAndHold, SetValueNow }
+internal enum AudioNodeKind : byte { Destination, Gain, BufferSource, Oscillator, Panner, Analyser, Biquad, Delay, Convolver, Compressor, StereoPanner, WaveShaper, ConstantSource, Splitter, Merger, Iir }
+internal enum AudioEvent : byte { SetValue, LinearRamp, ExponentialRamp, SetTarget, Cancel, CancelAndHold, SetValueNow, Curve }
+
+/// <summary>A connection: an output of a node into an input of another (or into a param).</summary>
+internal readonly struct AudioInput(AudioNodeBase node, int output, int input) { public readonly AudioNodeBase Node = node; public readonly int Output = output, Input = input; }
 
 internal struct AudioCommand
 {
@@ -235,7 +262,7 @@ internal struct AudioCommand
 /// Passed events are dropped as rendering goes on; the last one is kept as (prevTime, prevValue) for the next ramp.</summary>
 internal sealed class AudioParamTimeline
 {
-    private struct Ev { public AudioEvent Type; public double Time, Value, Tau, InitialValue, CallTime; }
+    private struct Ev { public AudioEvent Type; public double Time, Value, Tau, InitialValue, CallTime; public float[] Curve; }
     private Ev[] ev = new Ev[8];
     private int count;
     public readonly int Index;
@@ -246,8 +273,9 @@ internal sealed class AudioParamTimeline
     private double intrinsic;
     private bool hasPrev;
     private AudioEvent prevType;
-    private double prevTime, prevValue, prevTarget, prevTau;
-    public readonly List<AudioNodeBase> Inputs = new(2);
+    private double prevTime, prevValue, prevTarget, prevTau; // a curve: prevTau is its duration, prevTarget the time it is held from
+    private float[] prevCurve;
+    public readonly List<AudioInput> Inputs = new(2);
     /// <summary>The values of the current quantum (a-rate) or Values[0] for all (k-rate).</summary>
     public readonly float[] Values = new float[WebAudioGraph.Quantum];
     /// <summary>All values of the current quantum are the same (no automation in it, no inputs).</summary>
@@ -273,10 +301,15 @@ internal sealed class AudioParamTimeline
                 {
                     int k = 0; while (k < count && ev[k].Time < time) k++;
                     count = k;
+                    // A curve that is running at that time goes too: the value it has reached stays.
+                    if (hasPrev && prevType == AudioEvent.Curve && prevTime + prevTau > time) { prevType = AudioEvent.SetValue; prevValue = intrinsic = Last; }
+                    else if (count > 0 && ev[count - 1] is { Type: AudioEvent.Curve } last && last.Time + last.Tau > time) count--;
                     return;
                 }
             case AudioEvent.CancelAndHold:
                 {
+                    if (hasPrev && prevType == AudioEvent.Curve && prevTime + prevTau > time) { int j = 0; while (j < count && ev[j].Time < time) j++; count = j; prevTarget = Math.Min(prevTarget, time); return; }
+                    for (int j = 0; j < count; j++) if (ev[j].Type == AudioEvent.Curve && ev[j].Time <= time && ev[j].Time + ev[j].Tau > time) { ev[j].Value = time; count = j + 1; return; }
                     double v = ValueAt(time);
                     int k = 0; while (k < count && ev[k].Time < time) k++;
                     count = k;
@@ -286,6 +319,17 @@ internal sealed class AudioParamTimeline
         }
         Insert(new Ev { Type = type, Time = time, Value = value, Tau = tau, InitialValue = initialValue, CallTime = now });
     }
+
+    /// <summary>setValueCurveAtTime: Tau is the duration; Value the time the curve is held from (cancelAndHoldAtTime).</summary>
+    public void ScheduleCurve(double time, double duration, float[] curve)
+        => Insert(new Ev { Type = AudioEvent.Curve, Time = time, Tau = duration, Value = double.PositiveInfinity, Curve = curve });
+    private static double CurveAt(float[] c, double t0, double duration, double held, double t)
+    {
+        t = Math.Min(t, held); if (t >= t0 + duration) return c[^1];
+        double x = Math.Max(0, (t - t0) / duration * (c.Length - 1)); int k = (int)x;
+        return k + 1 < c.Length ? c[k] + (x - k) * (c[k + 1] - (double)c[k]) : c[^1];
+    }
+    private bool CurveRuns(double t) => prevType == AudioEvent.Curve && t < Math.Min(prevTime + prevTau, prevTarget);
 
     private void Insert(Ev e)
     {
@@ -309,16 +353,19 @@ internal sealed class AudioParamTimeline
         while (k < count && ev[k].Time <= t)
         {
             double before = Eval(ev[k], hp, pt, ptime, pv, ptarget, ptau, intr, ev[k].Time, k);
-            if (ev[k].Type == AudioEvent.SetTarget) { pv = before; ptarget = ev[k].Value; ptau = ev[k].Tau; } else pv = ev[k].Value;
+            if (ev[k].Type == AudioEvent.SetTarget) { pv = before; ptarget = ev[k].Value; ptau = ev[k].Tau; }
+            else if (ev[k].Type == AudioEvent.Curve) pv = ev[k].Curve[^1];
+            else pv = ev[k].Value;
             pt = ev[k].Type; ptime = ev[k].Time; hp = true; k++;
         }
         if (k < count) return Eval(ev[k], hp, pt, ptime, pv, ptarget, ptau, intr, t, k);
         return Hold(hp, pt, ptime, pv, ptarget, ptau, intr, t);
     }
 
-    private static double Hold(bool hp, AudioEvent pt, double ptime, double pv, double ptarget, double ptau, double intr, double t)
+    private double Hold(bool hp, AudioEvent pt, double ptime, double pv, double ptarget, double ptau, double intr, double t)
     {
         if (!hp) return intr;
+        if (pt == AudioEvent.Curve) return ptime == prevTime && prevCurve != null ? CurveAt(prevCurve, ptime, ptau, ptarget, t) : pv;
         if (pt == AudioEvent.SetTarget) return ptau <= 0 ? ptarget : ptarget + (pv - ptarget) * Math.Exp(-(t - ptime) / ptau);
         return pv;
     }
@@ -330,7 +377,7 @@ internal sealed class AudioParamTimeline
         {
             // The ramp runs from the previous event (its time and value); with none, from when the ramp was called (Chrome).
             double t0, v0;
-            if (hp) { t0 = ptime; v0 = pt == AudioEvent.SetTarget ? pv : pv; }
+            if (hp) { t0 = pt == AudioEvent.Curve ? Math.Min(ptime + ptau, ptarget) : ptime; v0 = pt == AudioEvent.Curve ? Hold(hp, pt, ptime, pv, ptarget, ptau, intr, t0) : pv; }
             else { t0 = e.CallTime; v0 = e.InitialValue; }
             if (t < t0) return Hold(hp, pt, ptime, pv, ptarget, ptau, intr, t);
             double t1 = e.Time, v1 = e.Value;
@@ -348,7 +395,7 @@ internal sealed class AudioParamTimeline
     {
         double sr = g.SampleRate;
         int n = ARate ? WebAudioGraph.Quantum : 1;
-        bool automated = count > 0 || (hasPrev && prevType == AudioEvent.SetTarget);
+        bool automated = count > 0 || (hasPrev && (prevType == AudioEvent.SetTarget || CurveRuns(f / sr)));
         if (!automated)
         {
             float v = (float)Math.Clamp(intrinsic, Min, Max);
@@ -367,9 +414,10 @@ internal sealed class AudioParamTimeline
                     ref var e = ref ev[0];
                     double before = e.Type is AudioEvent.LinearRamp or AudioEvent.ExponentialRamp ? e.Value : Hold(hasPrev, prevType, prevTime, prevValue, prevTarget, prevTau, intrinsic, e.Time);
                     if (e.Type == AudioEvent.SetTarget) { prevValue = before; prevTarget = e.Value; prevTau = e.Tau; }
+                    else if (e.Type == AudioEvent.Curve) { prevCurve = e.Curve; prevTarget = e.Value; prevTau = e.Tau; prevValue = CurveAt(e.Curve, e.Time, e.Tau, e.Value, double.PositiveInfinity); }
                     else prevValue = e.Value;
                     prevType = e.Type; prevTime = e.Time; hasPrev = true;
-                    count--; Array.Copy(ev, 1, ev, 0, count);
+                    count--; Array.Copy(ev, 1, ev, 0, count); ev[count] = default;
                 }
                 double v = count > 0 ? Eval(ev[0], hasPrev, prevType, prevTime, prevValue, prevTarget, prevTau, intrinsic, t, 0)
                                      : Hold(hasPrev, prevType, prevTime, prevValue, prevTarget, prevTau, intrinsic, t);
@@ -377,7 +425,8 @@ internal sealed class AudioParamTimeline
             }
             if (!ARate) Values.AsSpan(1).Fill(Values[0]);
             // With no event left, the timeline holds: its value becomes the intrinsic one.
-            if (count == 0 && !(hasPrev && prevType == AudioEvent.SetTarget)) intrinsic = prevValue;
+            if (count == 0 && prevType == AudioEvent.Curve) intrinsic = Hold(hasPrev, prevType, prevTime, prevValue, prevTarget, prevTau, intrinsic, (f + WebAudioGraph.Quantum) / sr);
+            else if (count == 0 && !(hasPrev && prevType == AudioEvent.SetTarget)) intrinsic = prevValue;
             else if (count == 0)
             {
                 double t = (f + WebAudioGraph.Quantum) / sr;
@@ -389,7 +438,7 @@ internal sealed class AudioParamTimeline
         // Audio-rate inputs (an oscillator into a gain): summed into the values, down-mixed to mono.
         foreach (var src in Inputs)
         {
-            var o = src.Out; bool st = src.OutChannels > 1;
+            var (o, channels) = src.Node.Output(src.Output); bool st = channels > 1;
             if (ARate) for (int i = 0; i < WebAudioGraph.Quantum; i++) Values[i] += st ? 0.5f * (o[0][i] + o[1][i]) : o[0][i];
             else { float a = st ? 0.5f * (o[0][0] + o[1][0]) : o[0][0]; Values.AsSpan().Fill(Values[0] + a); }
         }
@@ -418,7 +467,7 @@ internal abstract class AudioNodeBase
 {
     public readonly int Id;
     protected readonly WebAudioGraph G;
-    public readonly List<(AudioNodeBase Node, int Output)> Inputs = new(4);
+    public readonly List<AudioInput> Inputs = new(4);
     public AudioParamTimeline[] Params = [];
     public readonly float[][] Out = [new float[WebAudioGraph.Quantum], new float[WebAudioGraph.Quantum]];
     public int OutChannels = 1;
@@ -429,6 +478,13 @@ internal abstract class AudioNodeBase
     public bool Discrete;
     public int Mark;
     public bool Released;
+    /// <summary>How long the node sounds after its input has gone silent (0: not at all, or not worth keeping it for).</summary>
+    protected long TailFrames;
+    private long lastInput = -1;
+    /// <summary>The input was not silent (above -140 dB) less than TailFrames ago.</summary>
+    public bool TailActive => lastInput >= 0 && G.Frame - lastInput <= TailFrames;
+    /// <summary>The channels of output o and how many of them sound.</summary>
+    public virtual (float[][] Channels, int Count) Output(int o) => (Out, OutChannels);
 
     protected AudioNodeBase(WebAudioGraph g, int id) { G = g; Id = id; }
 
@@ -436,25 +492,26 @@ internal abstract class AudioNodeBase
     {
         foreach (var p in Params) p.Compute(f);
         MixInputs();
+        if (TailFrames > 0 && (In[0].AsSpan().ContainsAnyExceptInRange(-1e-7f, 1e-7f) || InChannels > 1 && In[1].AsSpan().ContainsAnyExceptInRange(-1e-7f, 1e-7f))) lastInput = f;
         Process(f);
     }
 
-    private void MixInputs()
+    protected virtual void MixInputs()
     {
         int computed = 1;
         if (Inputs.Count > 0)
         {
-            int max = 1; foreach (var (n, _) in Inputs) max = Math.Max(max, n.OutChannels);
+            int max = 1; foreach (var x in Inputs) max = Math.Max(max, x.Node.Output(x.Output).Count);
             computed = ChannelCountMode switch { 0 => max, 1 => Math.Min(max, ChannelCount), _ => ChannelCount };
         }
         else if (ChannelCountMode == 2) computed = ChannelCount;
         InChannels = Math.Min(computed, 2);
         Array.Clear(In[0]); Array.Clear(In[1]);
-        foreach (var (n, _) in Inputs)
+        foreach (var x in Inputs)
         {
-            var o = n.Out;
-            if (n.OutChannels == InChannels) { for (int c = 0; c < InChannels; c++) Add(In[c], o[c]); }
-            else if (n.OutChannels == 1) { Add(In[0], o[0]); if (!Discrete) Add(In[1], o[0]); }
+            var (o, n) = x.Node.Output(x.Output);
+            if (n == InChannels) { for (int c = 0; c < InChannels; c++) Add(In[c], o[c]); }
+            else if (n == 1) { Add(In[0], o[0]); if (!Discrete) Add(In[1], o[0]); }
             else if (Discrete) Add(In[0], o[0]);
             else for (int i = 0; i < WebAudioGraph.Quantum; i++) In[0][i] += 0.5f * (o[0][i] + o[1][i]);
         }
@@ -613,80 +670,94 @@ internal sealed class BufferSourceNode : ScheduledSourceNode
     }
 }
 
-/// <summary>OscillatorNode: sine from Math.Sin; square, sawtooth and triangle from band-limited tables (partials up to
-/// the Nyquist frequency of the oscillator's frequency, normalized to a peak of 1 as Chrome's PeriodicWave).</summary>
+/// <summary>OscillatorNode: sine from Math.Sin; square, sawtooth, triangle and a PeriodicWave from band-limited tables
+/// (<see cref="WaveTable"/>).</summary>
 internal sealed class OscillatorNode : ScheduledSourceNode
 {
     private int type; // 0 sine, 1 square, 2 sawtooth, 3 triangle
-    private double phase;
+    private double phase; private WaveTable wave;
     public OscillatorNode(WebAudioGraph g, int id) : base(g, id)
     {
         double ny = g.SampleRate / 2;
         Params = [new AudioParamTimeline(g, 0, 440, -ny, ny, true), new AudioParamTimeline(g, 1, 0, float.MinValue, float.MaxValue, true)];
     }
-    public override void SetAttr(int code, double value, object obj) { if (code == 0) type = (int)value; else base.SetAttr(code, value, obj); }
+    public override void SetAttr(int code, double value, object obj) {
+        if (code == 0) { type = (int)value; wave = type is > 0 and < 4 ? WaveTables.Of(type, G.SampleRate) : null; }
+        else if (code == 1) { type = 4; wave = (WaveTable)obj; } // setPeriodicWave
+        else base.SetAttr(code, value, obj);
+    }
     protected override bool Generate(long f, int from, int to)
     {
         OutChannels = 1;
         var freq = Params[0]; var det = Params[1];
-        double sr = G.SampleRate;
+        double last = double.NaN; int size = WaveTable.SizeFor(G.SampleRate); float scale = (float)(size / G.SampleRate); float[] few = null, many = null; float mix = 0;
         for (int i = from; i < to; i++)
         {
             double hz = freq.Values[i] * (det.Values[i] == 0 ? 1 : Math.Pow(2, det.Values[i] / 1200.0));
-            Out[0][i] = type == 0 ? (float)Math.Sin(2 * Math.PI * phase) : WaveTables.Sample(type, phase, Math.Abs(hz), sr);
-            phase += hz / sr; phase -= Math.Floor(phase);
+            Out[0][i] = (float)Math.Sin(2 * Math.PI * phase);
+            if (wave != null) { if (hz != last) { last = hz; wave.Pick(Math.Abs(hz), out many, out few, out mix); } Out[0][i] = wave.Read(phase, many, few, mix); }
+            phase += (float)hz * scale / (double)size; phase -= Math.Floor(phase);
         }
         return false;
     }
 }
 
-internal static class WaveTables
+/// <summary>A periodic wave as Chrome's PeriodicWave: one table for every third of an octave, each without the partials that would
+/// pass the Nyquist frequency there, normalized by the first table's peak; a frequency between two tables blends them.</summary>
+internal sealed class WaveTable
 {
-    private const int Size = 4096;
-    private static readonly float[][][] tables = new float[4][][];
-    private static readonly object gate = new();
-    // Table r holds the partials up to 2^r (r = 0..11).
-    /// <summary>Makes the tables on the calling (page) thread, before an oscillator renders.</summary>
-    public static void Prepare() { For(1); For(2); For(3); }
-    private static float[][] For(int type)
+    private readonly float[][] tables; private readonly int size; private readonly double lowest;
+    public static int SizeFor(double sampleRate) => sampleRate <= 24000 ? 2048 : sampleRate <= 88200 ? 4096 : 16384;
+    /// <summary>cos[k] and sin[k] are partial k; the DC term (0) is not used.</summary>
+    public WaveTable(float[] cos, float[] sin, double sampleRate, bool normalize)
     {
-        var t = tables[type];
-        if (t != null) return t;
-        lock (gate)
+        size = SizeFor(sampleRate); int most = size / 2; lowest = sampleRate / 2 / most;
+        tables = new float[(int)(0.5 + 3 * Math.Log2(size))][]; double scale = 1; var fft = new AudioFft(size); float[] re = new float[size], im = new float[size];
+        for (int r = 0; r < tables.Length; r++)
         {
-            if (tables[type] != null) return tables[type];
-            t = new float[12][];
-            for (int r = 0; r < 12; r++)
-            {
-                int partials = 1 << r; var w = new double[Size]; double peak = 0;
-                for (int k = 1; k <= partials; k++)
-                {
-                    double b = type switch
-                    {
-                        1 => (k & 1) == 1 ? 4 / (Math.PI * k) : 0,
-                        2 => 2 / (Math.PI * k) * ((k & 1) == 1 ? 1 : -1),
-                        _ => (k & 1) == 1 ? 8 / (Math.PI * Math.PI * k * k) * (((k - 1) / 2 & 1) == 0 ? 1 : -1) : 0,
-                    };
-                    if (b == 0) continue;
-                    for (int i = 0; i < Size; i++) w[i] += b * Math.Sin(2 * Math.PI * k * i / Size);
-                }
-                foreach (var v in w) peak = Math.Max(peak, Math.Abs(v));
-                t[r] = new float[Size + 1];
-                for (int i = 0; i < Size; i++) t[r][i] = (float)(w[i] / (peak == 0 ? 1 : peak));
-                t[r][Size] = t[r][0];
-            }
-            tables[type] = t;
-            return t;
+            int partials = Math.Min((int)(Math.Pow(2, -r / 3.0) * most), cos.Length - 1); Array.Clear(re); Array.Clear(im);
+            // sum c cos + s sin is the real part of the forward transform of c + i s.
+            for (int k = 1; k <= partials && k < most; k++) { re[k] = cos[k]; im[k] = sin[k]; }
+            fft.Transform(re, im);
+            if (r == 0 && normalize) { double peak = 0; foreach (float v in re) peak = Math.Max(peak, Math.Abs(v)); if (peak > 0) scale = 1 / peak; }
+            var t = tables[r] = new float[size + 1]; for (int i = 0; i < size; i++) t[i] = (float)(re[i] * scale); t[size] = t[0];
         }
     }
-    public static float Sample(int type, double phase, double hz, double sr)
+    /// <summary>The two tables for a frequency: with more partials, with fewer, and how much of the second.</summary>
+    public void Pick(double hz, out float[] many, out float[] few, out float mix)
     {
-        var t = For(type);
-        int maxPartials = hz <= 0 ? 2048 : (int)Math.Min(2048, Math.Floor(sr / 2 / hz));
-        int r = 0; while (r < 11 && (2 << r) <= maxPartials) r++;
-        double x = phase * Size; int k = (int)x; double fr = x - k;
-        var tab = t[r];
-        return (float)(tab[k] + (tab[k + 1] - tab[k]) * fr);
+        double at = Math.Clamp(1 + 3 * Math.Log2(hz > 0 ? hz / lowest : 0.5), 0, tables.Length - 1); int k = (int)at;
+        many = tables[k]; few = tables[Math.Min(k + 1, tables.Length - 1)]; mix = (float)(at - k);
+    }
+    public float Read(double phase, float[] many, float[] few, float mix)
+    {
+        double x = phase * size; int k = (int)x; if (k >= size) k = 0; float w = (float)(x - k);
+        float a = many[k] + w * (many[k + 1] - many[k]), b = few[k] + w * (few[k + 1] - few[k]);
+        return a + mix * (b - a);
+    }
+}
+
+internal static class WaveTables
+{
+    private static readonly Dictionary<(int, double), WaveTable> made = [];
+    /// <summary>Makes the tables on the calling (page) thread, before an oscillator renders.</summary>
+    public static void Prepare(double sampleRate) { for (int t = 1; t < 4; t++) Of(t, sampleRate); }
+    /// <summary>1 square, 2 sawtooth, 3 triangle.</summary>
+    public static WaveTable Of(int type, double sampleRate)
+    {
+        lock (made)
+        {
+            if (made.TryGetValue((type, sampleRate), out var t)) return t;
+            var b = new float[8193];
+            for (int k = 1; k < b.Length; k++)
+                b[k] = (float)(type switch
+                {
+                    1 => (k & 1) == 1 ? 4 / (Math.PI * k) : 0,
+                    2 => 2 / (Math.PI * k) * ((k & 1) == 1 ? 1 : -1),
+                    _ => (k & 1) == 1 ? 8 / (Math.PI * Math.PI * k * k) * (((k - 1) / 2 & 1) == 0 ? 1 : -1) : 0,
+                });
+            return made[(type, sampleRate)] = new WaveTable(new float[b.Length], b, sampleRate, true);
+        }
     }
 }
 
