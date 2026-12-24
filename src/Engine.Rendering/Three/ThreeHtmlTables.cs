@@ -17,9 +17,11 @@ public static partial class THREE
             h4{font-weight:bold;margin:1.33em 0}
             b,strong{font-weight:bold}
             small{font-size:smaller}
+            sub{vertical-align:sub;font-size:smaller}
+            sup{vertical-align:super;font-size:smaller}
             pre{white-space:pre;margin:1em 0}
             ul,ol{margin:1em 0;padding-left:40px}
-            button{display:inline-block;font-size:13.333px;color:#000;border:1px solid #767676;border-radius:2px;background-color:#efefef;padding:1px 6px;text-align:center;white-space:nowrap}
+            button{display:inline-block;box-sizing:border-box;font-size:13.333px;color:#000;border:1px solid #767676;border-radius:2px;background-color:#efefef;padding:1px 6px;text-align:center;white-space:nowrap}
             label{cursor:default}
             """;
         internal static readonly HashSet<string> Inherited = new(StringComparer.Ordinal)
@@ -37,7 +39,7 @@ public static partial class THREE
             "color", "font-size", "font-weight", "opacity", "visibility", "line-height", "white-space", "text-align", "box-sizing",
             "flex-direction", "flex-grow", "flex-shrink", "flex-basis", "align-items", "align-self", "align-content", "justify-content", "row-gap",
             "column-gap", "z-index", "pointer-events", "accent-color", "overflow-x", "overflow-y", "flex-wrap", "font-style",
-            "text-transform", "word-break", "overflow-wrap"
+            "text-transform", "word-break", "overflow-wrap", "vertical-align"
         };
         // No visible effect here, by design.
         internal static readonly HashSet<string> Quiet = new(StringComparer.Ordinal)

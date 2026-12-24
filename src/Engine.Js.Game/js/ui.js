@@ -28,6 +28,8 @@ h3{font-size:1.17em;font-weight:bold;margin:1em 0}
 h4{font-weight:bold;margin:1.33em 0}
 b,strong,th{font-weight:bold}
 small{font-size:smaller}
+sub{vertical-align:sub;font-size:smaller}
+sup{vertical-align:super;font-size:smaller}
 a{color:#0000ee;cursor:pointer}
 pre{white-space:pre;margin:1em 0}
 ul,ol{margin:1em 0;padding-left:40px}
@@ -59,7 +61,7 @@ const SUPPORTED = new Set(['display', 'position', 'top', 'right', 'bottom', 'lef
   'border-radius', 'background-color', 'background-image', 'color', 'font-size', 'font-weight', 'opacity', 'visibility', 'line-height',
   'white-space', 'text-align', 'box-sizing', 'flex-direction', 'flex-grow', 'flex-shrink', 'flex-basis', 'align-items', 'align-self',
   'justify-content', 'row-gap', 'column-gap', 'z-index', 'pointer-events', 'accent-color', 'overflow-x', 'overflow-y', 'flex-wrap',
-  'font-style', 'font-family', 'text-transform', 'box-shadow', 'text-shadow', 'object-fit', 'letter-spacing', 'word-break', 'overflow-wrap', 'content', 'order',
+  'font-style', 'font-family', 'text-transform', 'box-shadow', 'text-shadow', 'object-fit', 'letter-spacing', 'word-break', 'overflow-wrap', 'vertical-align', 'content', 'order',
   'background-position', 'background-size', 'background-repeat', 'background-origin',
   'align-content', 'justify-items', 'justify-self', 'grid-template-columns', 'grid-template-rows', 'grid-template-areas', 'grid-auto-columns',
   'grid-auto-rows', 'grid-auto-flow', 'grid-column-start', 'grid-column-end', 'grid-row-start', 'grid-row-end',
@@ -1003,7 +1005,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   const ownFont = (s, t) => s['font-family'] && pageFonts.used ? pageFonts.stack(s['font-family'], s['font-weight'], s['font-style'] ?? 'normal', installed)?.list(t) ?? 0 : 0;
   // The weight in a display list entry: with fonts of the page's own [weight, their number].
   const face = (s, t) => { const n = ownFont(s, t); return n ? [s['font-weight'], n] : s['font-weight']; };
-  // [width, height], and in the page's own fonts the ascent and the line gap.
+  // [width, height], and in the page's own fonts the ascent, the line gap and the height of an x.
   function textSize(t, s) {
     const px = s['font-size'], w = s['font-weight'], n = ownFont(s, t), key = w + (n ? '/' + n : '') + '|' + px + '|' + t;
     let r = measured.get(key);
@@ -1025,6 +1027,13 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     if (/^[\d.]+$/.test(v)) return +v * s['font-size'];
     return len(v, s['font-size'], s['font-size']) ?? textSize('Xg', s)[1];
   };
+  // How a style's text stands on its baseline, in whole device pixels as in Chrome: a and h: its ascent and height, up and down: its line's height over and under the baseline.
+  let stood = new Map(); // in this layout
+  function standing(s) {
+    const known = stood.get(s); if (known) return known;
+    const dpr = win.devicePixelRatio || 1, r = textSize('Xg', s), high = lineHeightOf(s), a = r[2] ?? Math.round(s['font-size'] * 1.079 * dpr) / dpr, up = a + Math.floor((high - r[1]) / 2 * dpr + 1e-6) / dpr;
+    const v = {a, h: r[1], up, down: high - up, s}; stood.set(s, v); return v;
+  }
   const transform = (t, s) => s['text-transform'] === 'uppercase' ? t.toUpperCase() : s['text-transform'] === 'lowercase' ? t.toLowerCase() : t;
 
   // ---------- boxes ----------
@@ -1201,6 +1210,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
       if (a.br) { line.br = a; line = {atoms: [], w: 0}; lines.push(line); continue; }
       if (a.space && !a.keep && (!line.atoms.length || line.atoms[line.atoms.length - 1].space)) continue;
       a.aw = widthOf(a);
+      if (a.close && !a.aw && !line.atoms.length && lines.at(-2)?.br) { lines.at(-2).atoms.push(a); continue; } // it ends with the line break before it
       if (!measureOnly && line.atoms.length && (a.word || a.box || a.close && a.aw > 0) && line.w + a.aw > w + 0.01) {
         // The new line starts at the last place a line can break: here, or before what this belongs to, with the inline boxes that start there.
         const l = line.atoms; let k = l.length; if (!a.brk) { k--; while (k > 0 && !l[k].brk) k--; }
@@ -1227,47 +1237,76 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     }
     for (const l of lines) while (l.atoms.length && l.atoms[l.atoms.length - 1].space && !l.atoms[l.atoms.length - 1].keep) l.w -= l.atoms.pop().aw;
     if (measureOnly) return Math.max(0, ...lines.map(l => l.w));
-    let cy = y;
+    let cy = y, first = null, last = null;
     const align = container.s['text-align'];
     for (const l of lines) {
       if (!l.atoms.length && !l.br) continue;
-      let lh = 0;
-      for (const a of l.atoms) lh = Math.max(lh, a.box ? a.box.mh : lineHeightOf(a.s));
-      if (!l.atoms.length) lh = lineHeightOf(l.br.s);
-      // With a font of the page's own in the line its texts stand on one baseline, each in its own line height (rounded as in Chrome).
-      const stand = l.atoms.some(a => a.s && !a.box && ownFont(a.s, ' ')) ? new Map() : null, dpr = win.devicePixelRatio || 1;
-      if (stand) {
-        let up = 0, down = 0;
-        for (const q of new Set([container.s, ...l.atoms.filter(a => !a.box).map(a => a.s)])) {
-          const r = textSize('Xg', q), high = lineHeightOf(q), top = Math.floor((high - r[1]) / 2 * dpr + 1e-6) / dpr, a = top + (r[2] ?? Math.round(q['font-size'] * 1.079 * dpr) / dpr);
-          up = Math.max(up, a); down = Math.max(down, high - a); stand.set(q, [a, top]);
-        }
-        for (const [q, [a, top]] of stand) stand.set(q, up - a + top);
-        lh = Math.max(lh, up + down);
-      }
-      const topOf = (q, th) => cy + (stand?.get(q) ?? (lh - th) / 2);
+      const stand = standLine(l, container), lh = stand.high;
+      if (!l.empty) { first ??= cy + stand.up; last = cy + stand.up; }
       let cx = x + (align === 'center' ? (w - l.w) / 2 : align === 'right' || align === 'end' ? w - l.w : 0);
       for (const a of l.atoms) {
         if (a.box) {
-          const bx = cx + a.box.m[3], by = cy + (lh - a.box.mh) / 2 + a.box.m[0];
-          placeAtomic(a.box, bx, by);
+          placeAtomic(a.box, cx + a.box.m[3], cy + stand.top(a.box) + a.box.m[0]);
         } else if (a.word || a.space) {
-          const th = textSize('Xg', a.s)[1];
-          a.x = cx; a.y = topOf(a.s, th); a.h = th;
+          const q = a.owners.at(-1) ?? container, th = textSize('Xg', a.s)[1];
+          a.x = cx; a.y = cy + stand.top(q); a.h = th;
           if (a.word) runs.push({owner: a.owners[a.owners.length - 1] || container, s: a.s, x: a.x, y: a.y, w: a.aw, h: th, text: a.word, line: l});
           else runs.push({owner: a.owners[a.owners.length - 1] || container, s: a.s, x: a.x, y: a.y, w: a.aw, h: th, text: ' ', line: l, space: true});
         }
         // An inline box is as high as its own text with its padding and border, and its margin is outside it.
         for (const o of a.owners) {
           const f = (o.frags ??= new Map()); let r = f.get(l);
-          if (!r) { const h = textSize('Xg', o.s)[1], top = topOf(o.s, h); r = {x0: Infinity, x1: -Infinity, y0: top - o.pd[0] - o.bd[0], y1: top + h + o.pd[2] + o.bd[2]}; f.set(l, r); fragLog.push([o, l]); }
+          if (!r) { const h = textSize('Xg', o.s)[1], top = cy + stand.top(o); r = {x0: Infinity, x1: -Infinity, y0: top - o.pd[0] - o.bd[0], y1: l.empty ? top : top + h + o.pd[2] + o.bd[2]}; f.set(l, r); fragLog.push([o, l]); }
           r.x0 = Math.min(r.x0, cx + (a.open === o ? o.m[3] : 0)); r.x1 = Math.max(r.x1, cx + a.aw - (a.close === o ? o.m[1] : 0));
         }
         cx += a.aw;
       }
       cy += lh;
     }
+    lineBases = [first, last];
     return cy - y;
+  }
+  let lineBases = [null, null]; // where the first and the last line of the inline content just laid out stand
+  // How the texts and boxes of a line stand: high: its height, up: its baseline from its top, top(o): the top of the text of an inline element
+  // (or of the block around), or of a box's margin box, from the line's top.
+  function standLine(l, container) {
+    if (l.atoms.length && l.atoms.every(a => !a.box && !a.owners.length) && !l.br?.owners.length) { const t = standing(container.s), top = t.up - t.a; return {high: t.up + t.down, up: t.up, top: () => top}; } // only the text of the block itself
+    const nodes = new Map(), main = {up: -Infinity, down: -Infinity}, groups = [main], dpr = win.devicePixelRatio || 1; // groups: what is aligned with the line's top or bottom, on a baseline of its own
+    const put = (o, m, parent) => {
+      const v = parent && o.s['vertical-align'], px = parent && parent.s['font-size']; let g = parent?.g ?? main, shift = parent?.shift ?? 0;
+      if (v && v !== 'baseline') {
+        if (v === 'top' || v === 'bottom') { groups.push(g = {up: -Infinity, down: -Infinity, side: v}); shift = 0; }
+        else shift += v === 'sub' ? px / 5 + 1 / dpr : v === 'super' ? -(px / 3 + 1 / dpr) : v === 'text-top' ? m.up - parent.a : v === 'text-bottom' ? parent.h - parent.a - m.down
+          : v === 'middle' ? (m.up - m.down - (textSize('Xg', parent.s)[4] ?? parent.s['font-size'] * .5453)) / 2 : -(len(v, lineHeightOf(o.s), o.s['font-size']) ?? 0);
+      }
+      g.up = Math.max(g.up, m.up - shift); g.down = Math.max(g.down, m.down + shift);
+      const n = {...m, g, shift}; nodes.set(o, n); return n;
+    };
+    const root = put(container, standing(container.s), null), of = (owners, i = owners.length - 1) => i < 0 ? root : nodes.get(owners[i]) ?? put(owners[i], standing(owners[i].s), of(owners, i - 1));
+    for (const a of l.atoms) {
+      const parent = of(a.owners);
+      if (a.box) { const b = a.box, block = inner(b.display) === 'block', cut = block && !b.replaced && b.tag !== 'button' && [b.s['overflow-x'], b.s['overflow-y']].some(v => v && v !== 'visible'), up = b.m[0] + ((cut ? null : baseOf(b, block)) ?? b.h + b.m[2]); put(b, {a: up, h: b.mh, up, down: b.mh - up, s: b.s}, parent); }
+    }
+    if (l.br) of(l.br.owners);
+    let high = main.up + main.down;
+    // The highest of them, when it is higher than the rest of the line, makes the line higher: away from the side it is aligned with.
+    const most = groups.slice(1).reduce((a, g) => !a || g.up + g.down > a.up + a.down ? g : a, null), more = most ? most.up + most.down - high : 0; if (more > 0) { main[most.side === 'top' ? 'down' : 'up'] += more; high += more; }
+    // A line of inline elements with nothing in them has no height.
+    l.empty = !l.br && l.atoms.every(a => (a.open || a.close) && !a.w);
+    return {high: l.empty ? 0 : high, up: main.up, top: o => { const n = nodes.get(o), g = n.g; return (g.side === 'top' ? g.up : g.side ? high - g.down : main.up) + n.shift - n.a; }};
+  }
+  // Where the text of a box stands, from the top of its border box: its first line, or its last. null: it has none.
+  function baseOf(b, last) {
+    const s = b.s;
+    if (b.replaced) {
+      if (b.tag === 'input' && ['checkbox', 'radio', 'range'].includes(b.el.type)) return b.h;
+      if (b.tag !== 'input' && b.tag !== 'select') return null;
+      const t = standing(s); return (b.h - t.h) / 2 + t.a;
+    }
+    if (!b.laid) contentHeight(b, b.w);
+    const button = b.tag === 'button' && inner(b.display) === 'block', free = button ? b.h - vpb(b) - b.inside : 0; let v = last ? b.last : b.first; if (typeof v === 'function') v = v();
+    if (v == null) { return inner(b.display) !== 'block' ? b.h : button ? b.h - b.bd[2] - b.pd[2] : null; }
+    return b.bd[0] + b.pd[0] + v + (free > .01 ? free / 2 : 0);
   }
   let runs = [], fragLog = [];
   // Width of an atomic inline (inline-block, replaced) from its content: margin-box width in a.box.mw.
@@ -1286,7 +1325,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     const h = inHeight(b, declared(b, 'height', null), () => layoutContent(b, 0, 0, w - hpb(b), true));
     runs.length = save; absolutes.length = saveAbs;
     for (const [o, l] of fragLog.splice(saveFrags)) o.frags.delete(l);
-    return h + vpb(b);
+    b.inside = h; return h + vpb(b);
   }
   function placeAtomic(b, x, y) {
     b.x = x; b.y = y;
@@ -1333,12 +1372,14 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   // Lays out a box's content at the content-box origin (x, y) with content width w; returns the content height.
   function layoutContent(b, x, y, w, measureOnly) {
     if (b.replaced) return 0;
+    b.laid = true; b.first = b.last = null;
+    const stands = (first, last) => { b.first ??= first == null ? null : first - y; if (last != null) b.last = last - y; };
     if (inner(b.display) === 'flex') return layoutFlex(b, x, y, w, measureOnly);
     if (inner(b.display) === 'grid') return layoutGrid(b, x, y, w, measureOnly);
     let cy = y, run = [], prevMargin = 0;
     const flush = () => {
       if (!run.length) return;
-      if (run.some(r => !(r.text != null && !r.text.trim() && (b.ws || 'normal') !== 'pre'))) { cy += prevMargin; prevMargin = 0; cy += layoutInline(run, x, cy, w, b); }
+      if (run.some(r => !(r.text != null && !r.text.trim() && (b.ws || 'normal') !== 'pre'))) { cy += prevMargin; prevMargin = 0; cy += layoutInline(run, x, cy, w, b); stands(...lineBases); }
       run = [];
     };
     for (const c of b.children) {
@@ -1348,6 +1389,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
       edges(c, w);
       const collapse = Math.max(prevMargin, c.m[0]);
       layoutBlock(c, x, cy + collapse - c.m[0], w);
+      if (!c.replaced) { const f = b.first == null ? baseOf(c) : null, at = c.y - y, was = b.last; if (f != null) b.first = at + f; b.last = () => { const t = baseOf(c, true); return t != null ? at + t : typeof was === 'function' ? was() : was; }; }
       cy += collapse - c.m[0] + c.m[0] + c.h; prevMargin = c.m[2];
     }
     flush();
@@ -1385,7 +1427,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     if (!measureOnly) b.anons = items.filter(i => i.anon);
     const high = b.anon ? null : within; // the content height, when the box has one: declared, stretched, between top and bottom
     const mainSize = row ? w : high, most = row || high != null || b.anon ? null : declared(b, 'max-height', null), limit = mainSize ?? (most == null ? Infinity : Math.max(0, most - vpb(b)));
-    const alignOf = it => (it.s['align-self'] && it.s['align-self'] !== 'auto' ? it.s['align-self'] : s['align-items']) || 'stretch';
+    const alignOf = it => { const v = (it.s['align-self'] && it.s['align-self'] !== 'auto' ? it.s['align-self'] : s['align-items']) || 'stretch'; return v === 'first baseline' ? 'baseline' : v === 'last baseline' ? 'flex-end' : v === 'baseline' && !row ? 'flex-start' : v; };
     for (const it of items) {
       edges(it, w);
       const al = alignOf(it); let basis = it.s['flex-basis'];
@@ -1415,8 +1457,10 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     }
     const crossOf = it => row ? it.h + it.m[0] + it.m[2] : it.w + it.m[1] + it.m[3], whole = row ? high : w;
     for (const l of lines) l.cross = wrap || whole == null ? Math.max(0, ...l.items.map(crossOf)) : whole;
+    // The items aligned by their baselines: the line is as high as they need.
+    const stood = it => it.m[0] + (baseOf(it) ?? it.h), based = it => row && alignOf(it) === 'baseline' && !it.mAuto[0] && !it.mAuto[2];
+    for (const l of lines) { const on = l.items.filter(based); if (!on.length) continue; l.up = Math.max(...on.map(stood)); if (wrap || whole == null) l.cross = Math.max(l.cross, l.up + Math.max(...on.map(it => crossOf(it) - stood(it)))); }
     const total = lines.reduce((a, l) => a + l.cross, 0) + apart * Math.max(0, lines.length - 1), cross = whole ?? total;
-    if (measureOnly) return row ? cross : main;
     // [before the first, more between two] of the free room along an axis.
     const share = (how, free, n) => how === 'center' ? [free / 2, 0] : how === 'flex-end' ? [free, 0] : free <= 0 ? [0, 0]
       : how === 'space-between' && n > 1 ? [0, free / (n - 1)] : how === 'space-around' ? [free / n / 2, free / n] : how === 'space-evenly' ? [free / (n + 1), free / (n + 1)] : [0, 0];
@@ -1433,14 +1477,17 @@ export function installUi({document, win, measure, image, advances, clipboard, t
         const al = side(alignOf(it), false), own = it.s[row ? 'height' : 'width'], aside = it.mAuto[near] || it.mAuto[far];
         if ((al === 'stretch' || al === 'normal') && !aside && (own == null || own === 'auto') && (!it.replaced || it.pic || it.field)) { if (row) it.h = clampH(it, l.cross - it.m[0] - it.m[2], null); else it.w = clampW(it, l.cross - it.m[1] - it.m[3], w); }
         const turned = !up || aside ? al : al === 'flex-end' ? 'flex-start' : al === 'center' || al === 'baseline' ? al : 'flex-end';
-        const off = from + offset(turned === 'baseline' ? 'center' : turned, l.cross - crossOf(it), it.mAuto[near], it.mAuto[far]), size = it.base + it.mainM;
+        const off = from + (based(it) ? l.up - stood(it) : 0) + offset(turned, l.cross - crossOf(it), it.mAuto[near], it.mAuto[far]), size = it.base + it.mainM;
         pos += it.mAuto[reverse ? last : first] ? each : 0;
         const p = reverse ? main - pos - size : pos;
-        layoutBlock(it, row ? x + p : x + off, row ? y + off : y + p, w, it.w, it.h);
+        it.at = row ? off : p; if (!measureOnly) layoutBlock(it, row ? x + p : x + off, row ? y + off : y + p, w, it.w, it.h);
         pos += size + (it.mAuto[reverse ? first : last] ? each : 0) + gap + between;
       }
       at += l.cross + apart + more;
     }
+    // It stands where an item of its first (last) line does: one aligned by its baseline, else the first of them.
+    const stands = it => it && it.at + stood(it);
+    b.first = () => stands(row ? lines[0]?.items.find(based) ?? lines[0]?.items[0] : items[0]); b.last = () => stands(row ? lines.at(-1)?.items.find(based) ?? lines.at(-1)?.items[0] : items.at(-1));
     return row ? cross : main;
   }
   // The items of one line grow or shrink to its length (it.base becomes the size); returns the room that is left (less than 0: they stick out).
@@ -1493,18 +1540,24 @@ export function installUi({document, win, measure, image, advances, clipboard, t
       if (iw == null && it.replaced) { it.w = null; if (!fills(it, how)) iw = fluid(it) ? room : intrinsic(it)[0]; }
       iw ??= fills(it, how) && !it.mAuto[1] && !it.mAuto[3] ? room : Math.min(maxContent(it), Math.max(room, minWidth(it))); edges(it, aw);
       it.w = iw = clampW(it, Math.max(0, iw), aw); Object.assign(i, {aw, iw, dx: from + offset(how, room - iw, it.mAuto[3], it.mAuto[1])});
-      const h = clampH(it, declared(it, 'height', null) ?? (it.replaced ? intrinsic(it)[1] : contentHeight(it, iw)), null), size = () => h + it.m[0] + it.m[2]; i.h = h;
+      const h = clampH(it, declared(it, 'height', null) ?? (it.replaced ? intrinsic(it)[1] : contentHeight(it, iw)), null), size = () => h + it.m[0] + it.m[2] + (i.lower ?? 0); i.h = it.h = h;
       return {from: i.row.start, to: i.row.start + i.row.span, min: size, max: size, least: size};
     });
+    // The items of a row aligned by their baselines.
+    const stood = it => it.m[0] + (baseOf(it) ?? it.h), on = items.filter(i => own(i.it, 'align-self', 'align-items') === 'baseline' && !i.it.mAuto[0] && !i.it.mAuto[2]);
+    for (const i of on) i.lower = Math.max(...on.filter(o => o.row.start === i.row.start).map(o => stood(o.it))) - stood(i.it);
     const how = s['align-content'] ?? 'normal', sized = sizeTracks(g.rows, wants, high, g.rg, how === 'normal' || how === 'stretch', false);
-    if (!measureOnly) {
+    {
       const rows = positions(g.rows, sized.sizes, sized.total, high, g.rg, how);
       for (const i of items) {
         const it = i.it, [from] = rows[i.row.start], ah = rows[i.row.start + i.row.span - 1][1] - from, how = own(it, 'align-self', 'align-items'), room = ah - it.m[0] - it.m[2];
         const fixed = declared(it, 'height', ah), auto = it.mAuto[0] || it.mAuto[2], ih = clampH(it, fixed ?? (fills(it, how) && !auto ? Math.max(0, room) : i.h), ah);
-        within = ah; layoutBlock(it, x + i.dx, y + from + offset(how, room - ih, it.mAuto[0], it.mAuto[2]), i.aw, i.iw, ih); within = null;
+        it.at = from + (i.lower ?? 0) + offset(how, room - ih, it.mAuto[0], it.mAuto[2]); it.h = ih; if (measureOnly) continue;
+        within = ah; layoutBlock(it, x + i.dx, y + it.at, i.aw, i.iw, ih); within = null;
       }
     }
+    const stands = (row, l = items.filter(i => i.row.start === row)) => { const i = l.find(i => on.includes(i)) ?? l.sort((a, b) => a.column.start - b.column.start)[0]; return i && i.it.at + stood(i.it); };
+    b.first = () => stands(Math.min(...items.map(i => i.row.start))); b.last = () => stands(Math.max(...items.map(i => i.row.start)));
     within = was;
     return sized.total;
   }
@@ -1807,7 +1860,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     const vw = win.innerWidth, vh = win.innerHeight;
     styles = computeStyles(rules());
     const root = build(document.documentElement, styles, null);
-    runs = []; absolutes = []; placed = new Map(); fragLog = [];
+    runs = []; absolutes = []; placed = new Map(); fragLog = []; stood = new Map();
     if (!root) return {list: [], hits: []};
     root.pos = 'relative';
     edges(root, vw); within = vh;
@@ -1979,8 +2032,9 @@ export function installUi({document, win, measure, image, advances, clipboard, t
 
   // ---------- DOM additions (boxes, checked, computed style) ----------
   // The boxes [x, y, w, h] of an element on the page before its transforms: one for each line it is on when it is inline.
+  // The box around the parts; those without a width count only when there is nothing else.
   const partsOf = b => b.x == null && b.frags ? [...b.frags.values()].map(f => [f.x0, f.y0, f.x1 - f.x0, f.y1 - f.y0]) : [[b.x, b.y, b.w, b.h]];
-  const around = l => { const x = Math.min(...l.map(r => r[0])), y = Math.min(...l.map(r => r[1])); return [x, y, Math.max(...l.map(r => r[0] + r[2])) - x, Math.max(...l.map(r => r[1] + r[3])) - y]; };
+  const around = l => { if (l.some(r => r[2] > 0)) l = l.filter(r => r[2] > 0); const x = Math.min(...l.map(r => r[0])), y = Math.min(...l.map(r => r[1])); return [x, y, Math.max(...l.map(r => r[0] + r[2])) - x, Math.max(...l.map(r => r[1] + r[3])) - y]; };
   const rectFrom = ([x, y, w, h]) => ({left: x, top: y, x, y, width: w, height: h, right: x + w, bottom: y + h});
   const rectsOf = el => { const b = boxes.get(el); return b ? partsOf(b).map(r => b.m ? bounds(b.m, ...r) : r) : null; };
   const rectOf = el => { const l = rectsOf(el); return l && rectFrom(l.length === 1 ? l[0] : around(l)); };
