@@ -228,11 +228,11 @@ The page's HTML is drawn by the engine UI over the canvas, from a CSS subset; te
   `img` (PNG, JPEG, BMP, GIF; `width` / `height` attributes, `object-fit`, rounded corners; the missing side follows the shape).
 - CSS from `<style>`, `style=""` and `element.style`: position static / relative / absolute / fixed, top / left / right /
   bottom / inset, width / height (min / max), margin, padding, box-sizing, border, border-radius (one value),
-  background-color, `background` in layers of `url()` and `linear-gradient` (vertical / horizontal) with `background-position` / `size`
+  background-color, `background` in layers of `url()` and gradients (`linear` at any angle, `radial`, `conic`, `repeating-`) with `background-position` / `size`
   (`cover`, `contain`) / `repeat` (`space`, `round`) / `origin`, color, font-size, font-weight, `font`, line-height, letter-spacing,
   display block / inline / inline-block / flex / inline-flex / grid / none, `hidden` (as in a browser: a `display` rule of the page wins over it),
   opacity, visibility, pointer-events, text-align,
-  white-space, flex-direction / grow / shrink / basis, gap, align-* / justify-* / place-*, order, overflow (clip), z-index,
+  white-space, flex-direction / grow / shrink / basis, flex-wrap, gap, align-* / justify-* / place-*, order, overflow (clip, with the round corners of the box), z-index,
   accent-color, `box-shadow` (several, spread, `inset`), `text-shadow`, `transform` (with
   `translate` / `rotate` / `scale`, `transform-origin`), `transition`, `animation` with `@keyframes`, `@media` width/height, `var()`. Selectors: tag, #id, .class, [attr], descendant, `>`, `+`, `~`, `::before` / `::after`, `:hover`,
   `:active`, `:focus`, `:checked`, `:disabled`, `:not()`, and the structural ones as `querySelector` has them
@@ -241,12 +241,14 @@ The page's HTML is drawn by the engine UI over the canvas, from a CSS subset; te
   `dir`, `tabIndex`, input `type` / `name` / `disabled`, ...).
 - `display: grid`: `grid-template-columns` / `rows` / `areas` (px, %, `fr`, `auto`, `min-content`, `max-content`, `minmax()`, `fit-content()`, `repeat()`
   with `auto-fill` / `auto-fit`, named lines), `grid-auto-*`, `grid-column` / `row` / `area` with `span`, gaps and alignment, as in a browser. No `subgrid`.
+- Gradients that are not along the box are made as a picture of its size: one whose size, position or colours change every frame costs
+  more than one that is moved with `transform` or faded with `opacity`.
 - `::before` / `::after`: `content` of strings, escapes and `attr()`; `url()` and `counter()` are named in the log. Clicks go to the element.
 - Pointer over a panel goes to that element (with `:hover`); elsewhere to the canvas. A press and release on the same
   element fires `click`; button, range drag (`input`, then `change`), checkbox / radio, label → control, and select
   (an engine-drawn option list; `input` + `change`) work. The pressed element takes the focus.
 - Outside the subset is named once in the log, not dropped silently: `warn: JS_UI_CSS_UNSUPPORTED <property>`
-  (e.g. filter, `perspective`, `flex-wrap`, radial or diagonal gradients, `background-clip`), `JS_UI_SELECTOR_UNSUPPORTED` (other
+  (e.g. filter, `perspective`, `background-clip`, `mask`, `border-radius` with several values: the first is used), `JS_UI_SELECTOR_UNSUPPORTED` (other
   pseudo-elements and pseudo-classes: the rule is not used), `JS_UI_ELEMENT_UNSUPPORTED` (svg, video, table,
   textarea, text inputs, a visible 2D canvas), `JS_UI_QUAD_LIMIT` (over 512 engine UI quads).
 - `transform` is 2D: `rotateX` / `rotateY` flatten the box as a browser does without `perspective`; `getBoundingClientRect`,

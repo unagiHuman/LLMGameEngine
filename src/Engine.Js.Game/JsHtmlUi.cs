@@ -39,8 +39,9 @@ internal sealed class JsHtmlUi
     // ["f", x, y, w, h, radius, color, clip], ["F", ..., radius, border, color, clip], ["b", ..., widths, colors, clip],
     // ["g", ..., "h" | "v", stops, radius, clip], ["t", ..., text, size, weight, color, clip], ["T", ..., text, size, weight, color, blur, clip],
     // ["s", ..., radius, dx, dy, blur, spread, color, inset, clip] and ["i", ..., image, [sx, sy, sw, sh], radius, opacity, clip],
-    // ["p", ..., image | ["h" | "v", stops], [x, y, w, h, step x, step y], radius, opacity, clip]. A text with letter-spacing is [text, spacing].
-    // Under a CSS transform two more follow: [a, b, c, d, e, f, scale to make textures at] and the clips outside it, each [x, y, w, h, a, b, c, d, e, f].
+    // ["p", ..., image | ["h" | "v" | [kind, a, b, c, d, repeat], stops], [x, y, w, h, step x, step y], radius, opacity, clip]. A text with letter-spacing is [text, spacing].
+    // Under a CSS transform two more follow: [a, b, c, d, e, f, scale to make textures at] and the clips outside it, each [x, y, w, h, a, b, c, d, e, f, ...round].
+    // A clip is [x, y, w, h, ...round]; round: x, y, w, h, radius across, radius down of each box with round corners around it.
     private static HtmlDrawItem Item(JsonElement e)
     {
         HtmlDrawItem Of(HtmlDrawKind kind, int clip) => new(kind, e[1].GetDouble(), e[2].GetDouble(), e[3].GetDouble(), e[4].GetDouble())
@@ -56,7 +57,7 @@ internal sealed class JsHtmlUi
             "T" => Of(HtmlDrawKind.TextShadow, 10) with { Text = Text(e[5]), LetterSpacing = Spacing(e[5]), FontSize = e[6].GetDouble(), FontWeight = e[7].GetInt32(), Colors = [Numbers(e[8])], Blur = e[9].GetDouble() },
             "s" => Of(HtmlDrawKind.Shadow, 12) with { Radius = e[5].GetDouble(), OffsetX = e[6].GetDouble(), OffsetY = e[7].GetDouble(), Blur = e[8].GetDouble(), Spread = e[9].GetDouble(), Colors = [Numbers(e[10])], Inset = e[11].GetInt32() != 0 },
             "i" => Of(HtmlDrawKind.Image, 9) with { Image = e[5].GetInt32(), Source = Numbers(e[6]), Radius = e[7].GetDouble(), Opacity = e[8].GetDouble() },
-            "p" => (e[5].ValueKind == JsonValueKind.Array ? Of(HtmlDrawKind.Pattern, 9) with { Horizontal = e[5][0].GetString() == "h", Stops = [.. e[5][1].EnumerateArray().Select(Numbers)] }
+            "p" => (e[5].ValueKind == JsonValueKind.Array ? Of(HtmlDrawKind.Pattern, 9) with { Horizontal = e[5][0].ValueKind == JsonValueKind.String && e[5][0].GetString() == "h", Shape = e[5][0].ValueKind == JsonValueKind.Array ? Numbers(e[5][0]) : [], Stops = [.. e[5][1].EnumerateArray().Select(Numbers)] }
                 : Of(HtmlDrawKind.Pattern, 9) with { Image = e[5].GetInt32() }) with { Tile = Numbers(e[6]), Radius = e[7].GetDouble(), Opacity = e[8].GetDouble() },
             var kind => throw new InvalidDataException("JS_UI_ITEM: " + kind)
         };

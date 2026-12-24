@@ -390,7 +390,8 @@ public static partial class THREE
                 case "flex-flow": foreach (string p in parts) set[p.Contains("wrap", StringComparison.Ordinal) ? "flex-wrap" : "flex-direction"] = p; return;
                 case "gap" or "grid-gap": (set["row-gap"], set["column-gap"]) = (parts[0], parts.Count > 1 ? parts[1] : parts[0]); return;
                 case "overflow": (set["overflow-x"], set["overflow-y"]) = (parts[0], parts.Count > 1 ? parts[1] : parts[0]); return;
-                default: Note(name + " (grid alignment, not applied)"); return;
+                case "place-content": (set["align-content"], set["justify-content"]) = (parts[0], parts.Count > 1 ? parts[1] : parts[0]); return;
+                default: set["align-items"] = parts[0]; return; // place-items: justify-items is for a grid only
             }
         }
 
@@ -562,7 +563,7 @@ public static partial class THREE
             internal (double X, double Y)? Static;
             internal OrderedDictionary<Line, Fragment>? Fragments;
             internal List<Run> Runs = [];
-            internal double Base, Grow, Shrink, Minimum, MainMargin;
+            internal double Base, Grow, Shrink, Minimum, Maximum, MainMargin, Start, Size, Off;
             internal bool InFlow => Text is not null || Break || Position is not ("absolute" or "fixed");
             internal bool Inline => Text is not null || Break || Display is "inline" or "inline-block" or "inline-flex";
             internal double Horizontal => Padding[1] + Padding[3] + Border[1] + Border[3];
@@ -890,77 +891,117 @@ public static partial class THREE
             if (!b.Anonymous) placed[b.Element!] = b;
         }
 
+        private sealed class FlexLine { internal readonly List<Box> Items = []; internal double Used, Cross, Free; }
+        private static bool Wraps(Box b) => (b.Style["flex-wrap"] ?? "").StartsWith("wrap", StringComparison.Ordinal);
+
         private double LayoutFlex(Box b, double x, double y, double w, bool measureOnly)
         {
             var s = b.Style;
-            bool row = Row(b);
-            if (s["flex-wrap"] is { } wrap && wrap != "nowrap") Note($"flex-wrap: {wrap} (one line)");
-            double gap = Length(s[row ? "column-gap" : "row-gap"], w, s.FontSize) ?? 0;
+            bool row = Row(b), reverse = (s["flex-direction"] ?? "").EndsWith("reverse", StringComparison.Ordinal), wrap = Wraps(b), up = s["flex-wrap"] == "wrap-reverse";
+            double gap = Length(s[row ? "column-gap" : "row-gap"], w, s.FontSize) ?? 0, apart = Length(s[row ? "row-gap" : "column-gap"], w, s.FontSize) ?? 0;
             foreach (var c in b.Children) if (!c.InFlow) { c.Static = (x, y); absolutes.Add(c); }
             var items = FlexItems(b);
-            if ((s["flex-direction"] ?? "").EndsWith("reverse", StringComparison.Ordinal)) items.Reverse();
             if (!measureOnly) b.AnonymousItems = items.FindAll(i => i.Anonymous);
             // The content height, when the box has one: declared, stretched, between top and bottom.
             double? height = b.Anonymous ? null : within, size = row ? w : height;
+            double limit = size ?? (!b.Anonymous && Declared(b, "max-height", null) is { } most ? Math.Max(0, most - b.Vertical) : double.PositiveInfinity);
+            string side = row ? "width" : "height"; double? basisOf = row ? w : null;
+            string AlignOf(Box i) => i.Style["align-self"] is { } own && own != "auto" ? own : s["align-items"] ?? "stretch";
             foreach (var i in items)
             {
                 Edges(i, w);
                 string? basis = i.Style["flex-basis"];
-                i.Base = basis is not (null or "auto" or "content") ? (Length(basis, size, i.Style.FontSize) ?? 0) + (row ? i.Horizontal : i.Vertical)
-                    : row ? Declared(i, "width", w) ?? MaxContentIn(i, w) : Declared(i, "height", null) ?? ContentHeight(i, CrossWidth(i, w));
+                if (basis is "auto" or "content" || size is null && basis is not null && basis.EndsWith('%')) basis = null;
+                double? content = null, own = Declared(i, side, basisOf); double edges = row ? i.Horizontal : i.Vertical;
+                double Content() => content ??= row ? MaxContentIn(i, w) : ContentHeight(i, Declared(i, "width", w) ?? CrossWidth(i, w));
+                i.Base = basis is not null ? Math.Max(edges, (Length(basis, size, i.Style.FontSize) ?? 0) + (i.Style["box-sizing"] == "border-box" ? 0 : edges)) : own ?? Content();
                 i.Grow = HtmlCss.Number(i.Style["flex-grow"]) ?? 0;
                 i.Shrink = HtmlCss.Number(i.Style["flex-shrink"]) ?? 1;
-                i.Minimum = row ? Declared(i, "min-width", w) ?? (i.Style["min-width"] is null or "auto" ? MinContent(i, w) : 0) : Declared(i, "min-height", null) ?? 0;
+                // The automatic minimum is what the content needs, but not more than the item's own size; a box that clips has none.
+                i.Maximum = Declared(i, "max-" + side, basisOf) ?? double.PositiveInfinity;
+                i.Minimum = Declared(i, "min-" + side, basisOf) ?? (!i.Anonymous && (i.Style["overflow-x"] ?? "visible") != "visible" ? 0 : Math.Min(Math.Min(i.Maximum, own ?? double.PositiveInfinity), row ? MinContent(i, w) : Content()));
+                i.Start = Math.Max(i.Minimum, Math.Min(i.Maximum, i.Base));
                 i.MainMargin = row ? i.Margin[1] + i.Margin[3] : i.Margin[0] + i.Margin[2];
             }
-            double Used() => items.Sum(i => i.Base + i.MainMargin) + gap * Math.Max(0, items.Count - 1);
-            double main = size ?? Used(), free = main - Used();
-            if (free > 0)
+            var lines = new List<FlexLine>();
+            foreach (var i in items)
             {
-                double grow = items.Sum(i => i.Grow);
-                if (grow > 0) { foreach (var i in items) i.Base += free * i.Grow / grow; free = 0; }
+                double outer = i.Start + i.MainMargin;
+                if (lines.Count > 0 && (!wrap || lines[^1].Used + gap + outer <= limit + .01)) lines[^1].Used += gap + outer; else lines.Add(new() { Used = outer });
+                lines[^1].Items.Add(i);
             }
-            else if (free < 0)
-            {
-                double shrink = items.Sum(i => i.Shrink * i.Base);
-                if (shrink > 0) foreach (var i in items) i.Base = Math.Max(i.Minimum, i.Base + free * i.Shrink * i.Base / shrink);
-                free = main - Used();
-            }
-            int before = row ? 3 : 0, after = row ? 1 : 2;
-            int autos = items.Sum(i => (i.Auto[before] ? 1 : 0) + (i.Auto[after] ? 1 : 0));
+            double main = size ?? Math.Min(limit, lines.Select(l => l.Used).Append(0).Max());
+            foreach (var l in lines) l.Free = Stretch(l, main, gap);
             foreach (var i in items)
             {
                 if (row) { i.W = i.Base; i.H = Clamp(i, "height", Declared(i, "height", null) ?? ContentHeight(i, i.W), null); }
                 else { i.H = i.Base; i.W = Clamp(i, "width", Declared(i, "width", w) ?? CrossWidth(i, w), w); }
             }
             double Cross(Box i) => row ? i.H + i.Margin[0] + i.Margin[2] : i.W + i.Margin[1] + i.Margin[3];
-            double cross = row ? height ?? items.Select(Cross).Append(0).Max() : w;
+            double? whole = row ? height : w;
+            foreach (var l in lines) l.Cross = wrap || whole is null ? l.Items.Select(Cross).Append(0).Max() : whole.Value;
+            double total = lines.Sum(l => l.Cross) + apart * Math.Max(0, lines.Count - 1), cross = whole ?? total;
             if (measureOnly) return row ? cross : main;
-            double pos = 0, between = gap;
-            if (autos == 0 && free > 0)
-                switch (s["justify-content"])
-                {
-                    case "center": pos = free / 2; break;
-                    case "flex-end" or "end" or "right": pos = free; break;
-                    case "space-between" when items.Count > 1: between += free / (items.Count - 1); break;
-                    case "space-around": between += free / items.Count; pos = free / items.Count / 2; break;
-                    case "space-evenly": between += free / (items.Count + 1); pos = free / (items.Count + 1); break;
-                }
-            double each = autos > 0 && free > 0 ? free / autos : 0;
-            foreach (var i in items)
+            // Before the first and more between two, of the free room along an axis.
+            static (double Before, double More) Share(string how, double free, int n) => how switch
             {
-                string align = i.Style["align-self"] is { } own && own != "auto" ? own : s["align-items"] ?? "stretch";
-                if (align == "stretch" && i.Style[row ? "height" : "width"] is (null or "auto"))
+                "center" => (free / 2, 0), "flex-end" => (free, 0), _ when free <= 0 => (0, 0),
+                "space-between" when n > 1 => (0, free / (n - 1)), "space-around" => (free / n / 2, free / n), "space-evenly" => (free / (n + 1), free / (n + 1)), _ => (0, 0)
+            };
+            // start, end, left and right are sides of the box; flex-start and flex-end turn round with the direction.
+            static string Side(string how, bool turned) => how switch { "start" or "left" => turned ? "flex-end" : "flex-start", "end" or "right" => turned ? "flex-start" : "flex-end", _ => how };
+            string lineUp = Side(s["align-content"] ?? "normal", up), justify = Side(s["justify-content"] ?? "flex-start", reverse); double room = cross - total;
+            var (at, more) = wrap ? Share(lineUp, room, lines.Count) : (0, 0);
+            if (wrap && room > 0 && (lineUp is "normal" or "stretch")) foreach (var l in lines) l.Cross += Math.Max(0, room) / lines.Count;
+            int first = row ? 3 : 0, last = row ? 1 : 2, near = row ? 0 : 3, far = row ? 2 : 1;
+            foreach (var l in lines)
+            {
+                int autos = l.Items.Sum(i => (i.Auto[first] ? 1 : 0) + (i.Auto[last] ? 1 : 0)); double each = autos > 0 && l.Free > 0 ? l.Free / autos : 0;
+                var (pos, between) = each > 0 ? (0, 0) : Share(justify, l.Free, l.Items.Count); double from = up ? cross - at - l.Cross : at;
+                foreach (var i in l.Items)
                 {
-                    if (row) i.H = Clamp(i, "height", cross - i.Margin[0] - i.Margin[2], null);
-                    else i.W = Clamp(i, "width", cross - i.Margin[1] - i.Margin[3], w);
+                    string align = Side(AlignOf(i), false); bool aside = i.Auto[near] || i.Auto[far];
+                    if (align is "stretch" or "normal" && !aside && i.Style[row ? "height" : "width"] is (null or "auto"))
+                    {
+                        if (row) i.H = Clamp(i, "height", l.Cross - i.Margin[0] - i.Margin[2], null);
+                        else i.W = Clamp(i, "width", l.Cross - i.Margin[1] - i.Margin[3], w);
+                    }
+                    double rest = l.Cross - Cross(i), outer2 = i.Base + i.MainMargin;
+                    double offset = from + (aside ? Math.Max(0, rest) * (i.Auto[near] ? i.Auto[far] ? .5 : 1 : 0) : align switch { "center" or "baseline" => rest / 2, "flex-end" => up ? 0 : rest, _ => up ? rest : 0 });
+                    pos += i.Auto[reverse ? last : first] ? each : 0;
+                    double p = reverse ? main - pos - outer2 : pos;
+                    if (row) LayoutBlock(i, x + p, y + offset, w, i.W, i.H); else LayoutBlock(i, x + offset, y + p, w, i.W, i.H);
+                    pos += outer2 + (i.Auto[reverse ? first : last] ? each : 0) + gap + between;
                 }
-                double rest = cross - Cross(i), offset = align switch { "center" or "baseline" => rest / 2, "flex-end" or "end" => rest, _ => 0 };
-                pos += i.Auto[before] ? each : 0;
-                if (row) LayoutBlock(i, x + pos, y + offset, w, i.W, i.H); else LayoutBlock(i, x + offset, y + pos, w, i.W, i.H);
-                pos += (row ? i.W : i.H) + i.MainMargin + (i.Auto[after] ? each : 0) + between;
+                at += l.Cross + apart + more;
             }
-            return row ? cross : Math.Max(main, pos - between);
+            return row ? cross : main;
+        }
+
+        // The items of one line grow or shrink to its length (Base becomes the size); returns the room that is left (less than 0: they stick out).
+        private static double Stretch(FlexLine l, double main, double gap)
+        {
+            bool growing = l.Used < main; double room = main - gap * (l.Items.Count - 1) - l.Items.Sum(i => i.MainMargin);
+            foreach (var i in l.Items) i.Size = i.Start;
+            var open = l.Items.FindAll(i => (growing ? i.Grow : i.Shrink) != 0 && !(growing ? i.Base > i.Start : i.Base < i.Start));
+            double Rest() => room - l.Items.Sum(i => open.Contains(i) ? i.Base : i.Size);
+            double all = Rest();
+            while (open.Count > 0)
+            {
+                double free = Rest(), sum = open.Sum(i => growing ? i.Grow : i.Shrink), off = 0;
+                if (sum < 1 && Math.Abs(all * sum) < Math.Abs(free)) free = all * sum;
+                double parts = growing ? sum : open.Sum(i => i.Shrink * i.Base);
+                foreach (var i in open)
+                {
+                    double want = parts > 0 && (growing ? free > 0 : free < 0) ? i.Base + free * (growing ? i.Grow : i.Shrink * i.Base) / parts : i.Base;
+                    i.Size = Math.Max(i.Minimum, Math.Min(i.Maximum, want)); off += i.Off = i.Size - want;
+                }
+                if (Math.Abs(off) < 1e-6) break;
+                open = open.FindAll(i => off > 0 ? i.Off <= 0 : i.Off >= 0);
+            }
+            double left = room;
+            foreach (var i in l.Items) { i.Base = i.Size; left -= i.Size; }
+            return Math.Abs(left) < 1e-6 ? 0 : left;
         }
 
         // MaxContent and MinContent resolve percentages against 0: the box's own edges are set again after them.
@@ -1090,6 +1131,8 @@ public static partial class THREE
                 if (!inline && !page && ((s["overflow-x"] ?? "visible") != "visible" || (s["overflow-y"] ?? "visible") != "visible"))
                 {
                     inner = [b.X + b.Border[3], b.Y + b.Border[0], b.W - b.Border[1] - b.Border[3], b.H - b.Border[0] - b.Border[2]];
+                    double radius = Math.Min(Length(FirstRadius(s), b.W, s.FontSize) ?? 0, Math.Min(b.W, b.H) / 2), rx = radius - Math.Max(b.Border[1], b.Border[3]), ry = radius - Math.Max(b.Border[0], b.Border[2]);
+                    if (rx > 0 && ry > 0) inner = [.. inner, .. inner, rx, ry];
                     if (clip is not null) inner = Intersect(clip, inner);
                 }
                 var forAbsolute = b.Position == "static" ? outer : inner;
@@ -1109,16 +1152,28 @@ public static partial class THREE
         private static double[] Intersect(double[] a, double[] b)
         {
             double x = Math.Max(a[0], b[0]), y = Math.Max(a[1], b[1]);
-            return [x, y, Math.Max(0, Math.Min(a[0] + a[2], b[0] + b[2]) - x), Math.Max(0, Math.Min(a[1] + a[3], b[1] + b[3]) - y)];
+            double w = Math.Max(0, Math.Min(a[0] + a[2], b[0] + b[2]) - x), h = Math.Max(0, Math.Min(a[1] + a[3], b[1] + b[3]) - y);
+            List<double> clip = [x, y, w, h];
+            // The round boxes of both; one whose corners are all outside makes no difference.
+            foreach (var l in (double[][])[a, b])
+                for (int k = 4; k < l.Length; k += 6)
+                    if ((x < l[k] + l[k + 4] || x + w > l[k] + l[k + 2] - l[k + 4]) && (y < l[k + 1] + l[k + 5] || y + h > l[k + 1] + l[k + 3] - l[k + 5])) clip.AddRange(l[k..(k + 6)]);
+            return [.. clip];
         }
         private static double Round(double v) => Math.Floor(v * 100 + 0.5) / 100;
         private static double[] Tint(double[] c, double opacity) => [Math.Floor(c[0] + 0.5), Math.Floor(c[1] + 0.5), Math.Floor(c[2] + 0.5), Round(c[3] * opacity)];
+
+        private string? FirstRadius(Computed s)
+        {
+            if (s["border-radius"] is not { } v || HtmlCss.Split(v.Trim(), ' ') is not { Count: > 1 } several) return s["border-radius"];
+            Note("border-radius with several values (the first is used)"); return several[0];
+        }
 
         private void Decorate(List<HtmlDrawItem> list, Box b, double[] r, double[]? clip, double opacity)
         {
             var s = b.Style;
             HtmlDrawItem Item(HtmlDrawKind kind) => new(kind, Round(r[0]), Round(r[1]), Round(r[2]), Round(r[3])) { Clip = clip };
-            double radius = Round(Math.Min(Length(s["border-radius"], r[2], s.FontSize) ?? 0, Math.Min(r[2], r[3]) / 2));
+            double radius = Round(Math.Min(Length(FirstRadius(s), r[2], s.FontSize) ?? 0, Math.Min(r[2], r[3]) / 2));
             if (Color(s["background-color"] ?? "transparent", s.Color) is { } background && background[3] > 0)
                 list.Add(Item(HtmlDrawKind.Fill) with { Radius = radius, Colors = [Tint(background, opacity)] });
             if (s["background-image"] is { } image && image != "none" && Gradient(image, s.Color) is { } g)

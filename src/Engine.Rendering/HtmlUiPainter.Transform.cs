@@ -5,12 +5,12 @@ namespace Engine.Rendering;
 // CSS transforms: an item is laid out in its own space as without one, and its quads are moved, cut and drawn as polygons.
 public sealed partial class HtmlUiPainter
 {
-    private sealed class Sink
+    private sealed partial class Sink
     {
         private readonly UiCanvas canvas;
         private readonly Func<int, bool> room;
         private readonly Matrix3x2 matrix;
-        private readonly (Matrix3x2 Inverse, float[] Area)[] outer = [];
+        private readonly (Matrix3x2 Inverse, Vector3[] Sides)[] outer = [];
         public bool Transformed { get; }
         /// <summary>The edges are not along the pixels: they need smooth ones.</summary>
         public bool Tilted { get; }
@@ -24,18 +24,17 @@ public sealed partial class HtmlUiPainter
             double k = page / scale;
             Transformed = true; Tilted = Math.Abs(m[1]) + Math.Abs(m[2]) > 1e-6;
             matrix = new((float)(m[0] * k), (float)(m[1] * k), (float)(m[2] * k), (float)(m[3] * k), (float)(m[4] * page), (float)(m[5] * page));
-            outer = new (Matrix3x2, float[])[clips.Length];
+            outer = new (Matrix3x2, Vector3[])[clips.Length];
             for (int i = 0; i < clips.Length; i++)
             {
                 var c = clips[i];
                 var space = new Matrix3x2((float)(c[4] * page), (float)(c[5] * page), (float)(c[6] * page), (float)(c[7] * page), (float)(c[8] * page), (float)(c[9] * page));
                 // A clip in a space seen from its side leaves nothing.
-                outer[i] = Matrix3x2.Invert(space, out var inverse) ? (inverse, [(float)c[0], (float)c[1], (float)(c[0] + c[2]), (float)(c[1] + c[3])]) : (default, [1, 1, 0, 0]);
+                outer[i] = Matrix3x2.Invert(space, out var inverse) ? (inverse, Sides(c, page)) : (default, [new(0, 0, -1)]);
             }
         }
 
-        public void AddPanel(UiBounds r, Vector4 color, UiBounds? clip) => AddImage(UiCanvas.White, r, color, null, clip);
-        public void AddImage(Texture2DAsset texture, UiBounds r, Vector4? color, Vector4? uv, UiBounds? clip)
+        private void Put(Texture2DAsset texture, UiBounds r, Vector4? color, Vector4? uv, UiBounds? clip)
         {
             if (!Transformed) { canvas.AddImage(texture, r, color, uv, clip); return; }
             float x0 = r.X, y0 = r.Y, x1 = r.X + r.Width, y1 = r.Y + r.Height; var t = uv ?? new(0, 0, 1, 1);
@@ -43,10 +42,11 @@ public sealed partial class HtmlUiPainter
             if (x1 <= x0 || y1 <= y0) return;
             (Vector2, Vector2) At(float x, float y) => (Vector2.Transform(new(x, y), matrix), new(t.X + (t.Z - t.X) * ((x - r.X) / r.Width), t.Y + (t.W - t.Y) * ((y - r.Y) / r.Height)));
             List<(Vector2 P, Vector2 Uv)> points = [At(x0, y0), At(x1, y0), At(x1, y1), At(x0, y1)];
-            foreach (var (inverse, area) in outer)
-                for (int side = 0; side < 4 && points.Count > 0; side++)
+            foreach (var (inverse, sides) in outer)
+                foreach (var side in sides)
                 {
-                    float Inside(Vector2 p) { p = Vector2.Transform(p, inverse); return side switch { 0 => p.X - area[0], 1 => p.Y - area[1], 2 => area[2] - p.X, _ => area[3] - p.Y }; }
+                    float Inside(Vector2 p) { p = Vector2.Transform(p, inverse); return side.X * p.X + side.Y * p.Y + side.Z; }
+                    if (points.Count == 0 || points.TrueForAll(p => Inside(p.P) >= 0)) continue;
                     var kept = new List<(Vector2, Vector2)>(points.Count + 1);
                     for (int i = 0; i < points.Count; i++)
                     {
