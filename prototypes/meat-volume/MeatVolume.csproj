@@ -5,8 +5,8 @@
     <IsAotCompatible>false</IsAotCompatible><TieredPGO>false</TieredPGO><TieredCompilation>false</TieredCompilation>
     <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
     <!-- A local macOS build of the engine. The game never builds engine source.
-         It differs from the engine in three patches kept beside it. half-color-mac: Apple GPUs can blend smoke only into 16-bit colour. queued-present: a picture is drawn while the next one is prepared. moving-mesh: meshes that change shape do not wait for the last picture. -->
-    <EngineSdk Condition="'$(EngineSdk)' == ''">$(MSBuildThisFileDirectory)../../artifacts/mac/engine-sdk/20261224-8e40920-moving-mesh-osx-arm64</EngineSdk>
+         It differs from the engine in four patches kept beside it. half-color-mac: Apple GPUs can blend smoke only into 16-bit colour. queued-present: a picture is drawn while the next one is prepared. moving-mesh: meshes that change shape do not wait for the last picture. quick-material: the smoke, which runs without checks, can read a picture and the depth. -->
+    <EngineSdk Condition="'$(EngineSdk)' == ''">$(MSBuildThisFileDirectory)../../artifacts/mac/engine-sdk/20261224-8e40920-quick-material-osx-arm64</EngineSdk>
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="$(EngineSdk)/lib/Engine.*.dll" Private="true" />

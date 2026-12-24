@@ -32,14 +32,14 @@ internal sealed class MeatScene
             return cooker.CookMaterial(graph.BuildSurface(name, glsl.CompileLitMaterial(source, name + ".frag.glsl"))).Package;
         }
         // The smoke lights itself, so its program leaves out the fixed light with the shadow, which added nothing to it. It also runs without the checks
-        // of every step, which keep the Mac's compiler from simplifying. Such a program may use the depth, but no picture together with it.
+        // of every step, which keep the Mac's compiler from simplifying.
         MaterialShaderPackage Clear(string name, string source, bool quick, params string[] textures)
         {
             var graph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, quick ? ShaderNumericChecks.ThreeGpu : ShaderNumericChecks.FinalOutput); var glsl = GlslInputs.Material(graph, graph.Constant(0f)); foreach (string t in textures) glsl.BindResource(t, graph.Texture2D(t, ShaderSemantic.None));
             var surface = GlslOutputs.TranslucentMaterial(graph, glsl.CompileTranslucentMaterial(source, name + ".frag.glsl")); if (quick) surface = surface with { LightingRadiance = graph.Constant(Vector3.Zero, ShaderSemantic.LinearColor) };
             return cooker.CookMaterial(graph.BuildSurface(name, surface)).Package;
         }
-        return new(new Dictionary<string, MaterialShaderPackage> { ["smoke"] = Clear("smoke", MeatSmoke.Glsl, true), ["beads"] = Clear("beads", MeatJuice.BeadGlsl, false, "noise"), ["pool"] = Clear("pool", MeatJuice.PoolGlsl, false, "noise"), ["meat"] = Lit("meat", plain ? MeatGlsl.Plain : hide ? MeatGlsl.Skinned : MeatGlsl.Meat, plain ? ["fiber", "grain"] : ["fiber", "grain", "noise", "bump"]), ["board"] = Lit("board", plain ? MeatGlsl.Steel : MeatGlsl.Board, plain ? [] : ["noise"]), ["skin"] = Lit("skin", MeatSkin.Glsl, "noise"), ["iron"] = Lit("iron", plain ? MeatGlsl.Steel : MeatGlsl.Iron, plain ? [] : ["noise"]), ["table"] = Lit("table", plain ? MeatGlsl.Steel : MeatGlsl.Table, plain ? [] : ["noise"]) });
+        return new(new Dictionary<string, MaterialShaderPackage> { ["smoke"] = Clear("smoke", MeatSmoke.Glsl, true, "noise"), ["beads"] = Clear("beads", MeatJuice.BeadGlsl, false, "noise"), ["pool"] = Clear("pool", MeatJuice.PoolGlsl, false, "noise"), ["meat"] = Lit("meat", plain ? MeatGlsl.Plain : hide ? MeatGlsl.Skinned : MeatGlsl.Meat, plain ? ["fiber", "grain"] : ["fiber", "grain", "noise", "bump"]), ["board"] = Lit("board", plain ? MeatGlsl.Steel : MeatGlsl.Board, plain ? [] : ["noise"]), ["skin"] = Lit("skin", MeatSkin.Glsl, "noise"), ["iron"] = Lit("iron", plain ? MeatGlsl.Steel : MeatGlsl.Iron, plain ? [] : ["noise"]), ["table"] = Lit("table", plain ? MeatGlsl.Steel : MeatGlsl.Table, plain ? [] : ["noise"]) });
     }
 
     public MeatScene(MeatVolume volume, MeatSurface surface, MeatSoft soft, bool plain = false, bool skin = false, bool hide = false)
@@ -57,7 +57,7 @@ internal sealed class MeatScene
             new(id, Vector4.One, 0, roughness, [255, 255, 255, 255], Hash, "MeatScene") { ProgramBinding = new(id, textures: textures) };
         var meat = new Dictionary<string, Texture2DAsset> { ["fiber"] = Image("longitudinal"), ["grain"] = Image("cross-section") }; var wood = new Dictionary<string, Texture2DAsset>();
         if (!plain) { meat["noise"] = wood["noise"] = Noise(); meat["bump"] = Slopes.Value; }
-        materials = [M("meat", .4f, meat), M("board", .7f, wood), M("skin", .3f, new() { ["noise"] = plain ? Noise() : wood["noise"] }), M("table", .5f, plain ? [] : new() { ["noise"] = wood["noise"] }), M("iron", .5f, plain ? [] : new() { ["noise"] = wood["noise"] }), M("smoke", 1) with { Blend = ForwardMaterialBlend.Premultiplied, AuthorOrderedPremultiplied = true }, M("beads", 1, new() { ["noise"] = plain ? Noise() : wood["noise"] }) with { Blend = ForwardMaterialBlend.Premultiplied, AuthorOrderedPremultiplied = true }, M("pool", 1, new() { ["noise"] = plain ? Noise() : wood["noise"] }) with { Blend = ForwardMaterialBlend.Premultiplied, AuthorOrderedPremultiplied = true }];
+        materials = [M("meat", .4f, meat), M("board", .7f, wood), M("skin", .3f, new() { ["noise"] = plain ? Noise() : wood["noise"] }), M("table", .5f, plain ? [] : new() { ["noise"] = wood["noise"] }), M("iron", .5f, plain ? [] : new() { ["noise"] = wood["noise"] }), M("smoke", 1, new() { ["noise"] = plain ? Noise() : wood["noise"] }) with { Blend = ForwardMaterialBlend.Premultiplied, AuthorOrderedPremultiplied = true }, M("beads", 1, new() { ["noise"] = plain ? Noise() : wood["noise"] }) with { Blend = ForwardMaterialBlend.Premultiplied, AuthorOrderedPremultiplied = true }, M("pool", 1, new() { ["noise"] = plain ? Noise() : wood["noise"] }) with { Blend = ForwardMaterialBlend.Premultiplied, AuthorOrderedPremultiplied = true }];
         if (skin) { Soft.PrepareDrawing(); Skin = new(soft, surface, tissue, hide); } Refresh(all: true); Move();
     }
 

@@ -94,16 +94,12 @@ public sealed class MeatSmoke(MeatHeat heat)
         varying vec2 vUv;
         varying vec3 vNormal;
         varying vec3 vWorldPosition;
+        uniform sampler2D noise;
         uniform sampler2D opaqueViewDepth;
-        // The random values are computed, not read from a picture: a program without checks (see MeatScene.Cook) cannot read a picture and the depth together.
-        vec4 chance(vec4 x, vec4 y, float z) {
-            x = fract(x * 0.1031); y = fract(y * 0.1030); vec4 w = vec4(fract(z * 0.0973));
-            vec4 d = x * (y + 33.33) + y * (w + 33.33) + w * (x + 33.33); return fract((x + y + 2.0 * d) * (w + d));
-        }
         float fast(vec3 x) {
-            vec3 i = mod(floor(x), 256.0), j = mod(i + 1.0, 256.0), f = fract(x); f = f * f * (3.0 - 2.0 * f);
-            vec4 x4 = vec4(i.x, j.x, i.x, j.x), y4 = vec4(i.y, i.y, j.y, j.y);
-            vec4 four = mix(chance(x4, y4, i.z), chance(x4, y4, j.z), f.z); vec2 two = mix(four.xz, four.yw, f.x); return mix(two.x, two.y, f.y);
+            vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
+            vec2 two = textureLod(noise, (i.xy + vec2(37.0, 239.0) * i.z + f.xy + 0.5) / 256.0, 0.0).yx;
+            return mix(two.x, two.y, f.z);
         }
         void main() {
             vec2 whole = floor(vUv / 4.0 + 0.5), face = vUv - 4.0 * whole; vec3 n = normalize(vNormal);
