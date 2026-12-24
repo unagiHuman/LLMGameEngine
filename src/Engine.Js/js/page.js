@@ -36,8 +36,7 @@ class ClassList {
 
 // Selectors: compound selectors of tag, #id, .class, [attr], [attr=value], :hover (never: nothing is laid out) and the
 // structural pseudo-classes (J21b: :empty, :root, :first-child, :nth-child(an+b), ...; structuralPseudo), joined by the
-// descendant (space) and child (>) combinators (J9b-2), in comma lists. Sibling combinators (+ ~) and other
-// pseudo-classes stop with a name.
+// descendant (space), child (>) and sibling (+ ~) combinators, in comma lists. Other pseudo-classes stop with a name.
 function compound(s) {
   const parts = s.match(/(^[a-z][\w-]*|\*|#[\w-]+|\.[\w-]+|\[[^\]]+\]|:[\w-]+(\([^)]*\))?)/gi) || [];
   if (!s || parts.join('') !== s) throw Error('selector "' + s + '" is not in the Engine.Js browser surface');
@@ -93,24 +92,40 @@ function anPlusB(arg) {
   return [m[1] === '' || m[1] === '+' ? 1 : m[1] === '-' ? -1 : +m[1], m[2] ? +m[2] : 0];
 }
 const nthMatch = (a, b, i) => a === 0 ? i === b : (i - b) / a >= 0 && (i - b) % a === 0;
+// The compound selectors of a selector without commas, each with the combinator before it (' ', '>', '+', '~'; null for the
+// first), or null when it is not one. Shared with the visible UI's CSS (ui.js), like selectorMatch.
+export function selectorParts(s) {
+  const out = []; let depth = 0, quote = '', text = '', comb = null;
+  const end = () => { if (text) out.push({text, comb: comb || (out.length ? ' ' : null)}); if (text) comb = null; text = ''; };
+  for (const c of s.trim()) {
+    if (quote) { if (c === quote) quote = ''; }
+    else if (c === '"' || c === "'") quote = c;
+    else if (c === '(' || c === '[') depth++; else if (c === ')' || c === ']') depth--;
+    else if (!depth && /[\s>+~]/.test(c)) { end(); if (/\s/.test(c)) continue; if (comb) return null; comb = c; continue; }
+    text += c;
+  }
+  end();
+  return out.length && !comb && !out[0].comb && !depth && !quote ? out : null;
+}
+// Whether an element matches a chain of {test, comb}, from the right.
+export function selectorMatch(chain) {
+  const at = (el, i) => {
+    if (!chain[i].test(el)) return false;
+    if (i === 0) return true;
+    const comb = chain[i].comb;
+    if (comb === '>') { const p = el.parentElement; return !!p && at(p, i - 1); }
+    if (comb === ' ') { for (let p = el.parentElement; p; p = p.parentElement) if (at(p, i - 1)) return true; return false; }
+    const l = el.parentNode?.childNodes ?? [];
+    for (let k = l.indexOf(el) - 1; k >= 0; k--) if (l[k].nodeType === 1) { if (at(l[k], i - 1)) return true; if (comb === '+') return false; }
+    return false;
+  };
+  return el => at(el, chain.length - 1);
+}
 function compile(selector) {
   return selector.split(',').map(s => s.trim()).map(s => {
-    if (/[+~]/.test(s.replace(/\[[^\]]*\]/g, ''))) throw Error('selector "' + s + '" (sibling combinators) is not in the Engine.Js browser surface');
-    const tokens = s.replace(/\s*>\s*/g, ' > ').split(/\s+/).filter(Boolean);
-    const chain = [];
-    for (let k = 0, comb = null; k < tokens.length; k++) {
-      if (tokens[k] === '>') { if (!chain.length || comb) throw Error('selector "' + s + '" is not in the Engine.Js browser surface'); comb = '>'; continue; }
-      chain.push({test: compound(tokens[k]), comb: chain.length ? (comb || ' ') : null}); comb = null;
-    }
-    if (!chain.length) throw Error('selector "' + s + '" is not in the Engine.Js browser surface');
-    const match = (el, i) => {
-      if (!chain[i].test(el)) return false;
-      if (i === 0) return true;
-      if (chain[i].comb === '>') { const p = el.parentElement; return !!p && match(p, i - 1); }
-      for (let p = el.parentElement; p; p = p.parentElement) if (match(p, i - 1)) return true;
-      return false;
-    };
-    return el => match(el, chain.length - 1);
+    const parts = selectorParts(s);
+    if (!parts) throw Error('selector "' + s + '" is not in the Engine.Js browser surface');
+    return selectorMatch(parts.map(p => ({test: compound(p.text), comb: p.comb})));
   });
 }
 

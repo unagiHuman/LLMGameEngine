@@ -70,15 +70,18 @@ J4 で A の鹿（ゲーム側 `src/shell.html` と `src/index.js`、一字も�
 
 ## 見える HTML（J9a、JS のゲーム `Engine.Js.Game`）
 
-JS のゲーム（template `js-three`・`js-ecs`、`JsGameOptions.HtmlUi` が既定の true）では、ページの HTML を engine の UI で canvas の上に描く（`js/engine/ui.js` が CSS と layout、`JsHtmlUi.cs` が `Engine.Rendering` の `HtmlUiPainter` で描く。`Engine.Three` の `THREE.document.page` も同じ規則の C# 版と同じ painter を使う：`ThreeHtmlLayout.cs`。片方を変えたら `tools/ts2cs/tests/html.mjs` で比べる）。`Samples.ThreeJs` の入口（J4）は描かない（下の1〜4の「J4 の入口」）。
+JS のゲーム（template `js-three`・`js-ecs`、`JsGameOptions.HtmlUi` が既定の true）では、ページの HTML を engine の UI で canvas の上に描く（`js/engine/ui.js` が CSS と layout、`grid.js` が grid の計算、`JsHtmlUi.cs` が `Engine.Rendering` の `HtmlUiPainter` で描く。`Engine.Three` の `THREE.document.page` も同じ規則の C# 版と同じ painter を使う：`ThreeHtmlLayout.cs`。片方を変えたら `tools/ts2cs/tests/html.mjs` で比べる。grid・背景の画像・`letter-spacing`・疑似要素・兄弟の selector は JS 版だけ）。`Samples.ThreeJs` の入口（J4）は描かない（下の1〜4の「J4 の入口」）。
 
 | 部品 | 中身 |
 | --- | --- |
 | 要素 | div、span、p、a、button、`input`（range・checkbox・radio・button）、select、label、h1〜h3、b、strong、small、nav、br。他の要素は inline か block として layout する |
-| CSS | `<style>` と style 属性と `element.style`。selector：tag、#id、.class、[attr]、[attr=v]、子孫（空白）、子（>）、`:hover`・`:active`・`:focus`・`:checked`・`:disabled`・`:not()`、構造の疑似 class（`:empty`・`:root`・`:first-child`・`:nth-child()` 等、上の「要素」と同じ。J21b）。範囲外の疑似 class の規則は `JS_UI_SELECTOR_UNSUPPORTED` に名前を出して適用しない。`@media`（min/max-width・height、orientation）。`!important`、継承、`var()` |
-| 性質 | position（static・relative・absolute・fixed）、top／left／right／bottom、inset、width／height、min-／max-、margin、padding、box-sizing、background-color、`linear-gradient`（上下・左右）、color、font-size、font-weight、`font`、line-height、border、border-radius（1つの値）、display（block・inline・inline-block・flex・inline-flex・none）、`hidden`、opacity、visibility、pointer-events、text-align、white-space、flex-direction・grow・shrink・basis、gap、align-items／-self、justify-content、overflow（矩形の clip）、z-index、accent-color、text-transform |
+| CSS | `<style>` と style 属性と `element.style`。selector：tag、#id、.class、[attr]、[attr=v]、子孫（空白）、子（>）、隣（+）、後の兄弟（~）、`::before`・`::after`、`:hover`・`:active`・`:focus`・`:checked`・`:disabled`・`:not()`、構造の疑似 class（`:empty`・`:root`・`:first-child`・`:nth-child()` 等、上の「要素」と同じ。J21b）。範囲外の疑似 class の規則は `JS_UI_SELECTOR_UNSUPPORTED` に名前を出して適用しない。`@media`（min/max-width・height、orientation）。`!important`、継承、`var()` |
+| 性質 | position（static・relative・absolute・fixed）、top／left／right／bottom、inset、width／height、min-／max-、margin、padding、box-sizing、background-color、`linear-gradient`（上下・左右）、color、font-size、font-weight、`font`、line-height、border、border-radius（1つの値）、display（block・inline・inline-block・flex・inline-flex・grid・none）、letter-spacing、order、`hidden`、opacity、visibility、pointer-events、text-align、white-space、flex-direction・grow・shrink・basis、gap、align-items／-self、justify-content、overflow（矩形の clip）、z-index、accent-color、text-transform |
 | 文字 | engine の UI の font（Yu Gothic UI、DirectWrite）で描く。CSS の font-family は読まない |
 | pointer | panel の上の pointer はその要素へ、それ以外は canvas へ。`:hover` は pointer の下の要素とその祖先 |
+| grid | `grid-template-columns`・`rows`・`areas`（px、%、`fr`、`auto`、`min-content`、`max-content`、`minmax()`、`fit-content()`、`repeat()`、`auto-fill`・`auto-fit`、線の名前）、`grid-auto-*`、`grid-column`・`row`・`area` と `span`、gap、`align-*`・`justify-*`・`place-*`。`subgrid` はない |
+| 背景 | `url()` と `linear-gradient`（上下・左右）を何層でも。`background-position`・`size`（`cover`・`contain`）・`repeat`（`space`・`round`）・`origin`。多く並ぶ時は1枚の texture にまとめて描く |
+| 疑似要素 | `::before`・`::after`。`content` は文字列、escape、`attr()`。click は元の要素へ届く。transition と animation の事件は `pseudoElement` を持つ |
 | 影 | `box-shadow`（複数、広がり、`inset`）と `text-shadow`。ぼかしは CSS と同じ標準偏差（半径の半分）。箱の下には描かない。混ぜ方が linear なので、暗い影は Chrome と同じ暗さになる濃さへ直して描く |
 | 画像 | `<img>` を箱の大きさへ縮めて描く（premultiplied の sRGB で平均）。`width`・`height` 属性、片方だけの大きさ、`max-width`、`object-fit`、`border-radius`。`object-position` は中央だけ |
 | transform | `transform`（`translate`・`scale`・`rotate`・`skew`・`matrix` と X／Y の形）、`translate`・`rotate`・`scale`、`transform-origin`。2D だけ。`rotateX`／`rotateY` は `perspective` なしのブラウザーと同じ幅の縮みになる。`getBoundingClientRect`・click・`overflow` の切り取りも変形に従う。変形した箱は中の absolute・fixed の基準になる |
@@ -89,8 +92,8 @@ JS のゲーム（template `js-three`・`js-ecs`、`JsGameOptions.HtmlUi` が既
 
 範囲の外のもの（名前を出す。止めない）：ページの notes に1回ずつ入り、起動時の log に `warn: JS_UI_...` と出る。
 
-- `JS_UI_CSS_UNSUPPORTED`：範囲外の性質（例：`filter`、`perspective`、`background-image: url()`、`letter-spacing`、`display: grid`、`place-content`、`float`、`flex-wrap`、`@font-face`、`<link rel=stylesheet>`、範囲外の色・長さ）。その性質は描かない、または注記の形（grid は block）で描く。
-- `JS_UI_SELECTOR_UNSUPPORTED`：兄弟の組み合わせ（`+`・`~`）、疑似要素（`::before` 等）、他の疑似 class。その規則は使わない。
+- `JS_UI_CSS_UNSUPPORTED`：範囲外の性質（例：`filter`、`perspective`、`background-clip`、斜めや円の gradient、`content: url()`・`counter()`、`float`、`flex-wrap`、`@font-face`、`<link rel=stylesheet>`、範囲外の色・長さ）。その性質は描かない、または注記の形で描く。
+- `JS_UI_SELECTOR_UNSUPPORTED`：`::before`・`::after` 以外の疑似要素、範囲外の疑似 class。その規則は使わない。
 - `JS_UI_ELEMENT_UNSUPPORTED`：svg、video、iframe、table、textarea、文字の input（値の箱だけ描き、入力はできない）、見えている 2D の canvas。
 - `JS_UI_QUAD_LIMIT`：engine の UI の 512 quad を超えた分は描かない。
 

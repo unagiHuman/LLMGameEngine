@@ -84,6 +84,7 @@ public static unsafe partial class WindowsTextRasterizer
                 Check(((delegate* unmanaged[Stdcall]<nint, char*, uint, nint, float, float, nint*, int>)Table(factory)[18])(
                     factory, content, (uint)text.Length, format, options.Width - 2 * options.Padding, options.Height - 2 * options.Padding, &layout));
             Own(layout);
+            if (options.CharacterSpacing != 0) SetSpacing(layout, options.CharacterSpacing, text.Length);
             Check(((delegate* unmanaged[Stdcall]<nint, TextMetrics*, int>)Table(layout)[60])(layout, &metrics));
             bool clipped = metrics.Height > options.Height - 2 * options.Padding + .01f
                 || metrics.WidthIncludingTrailingWhitespace > options.Width - 2 * options.Padding + .01f;
@@ -158,6 +159,15 @@ public static unsafe partial class WindowsTextRasterizer
             layer.CoverageRevision++;
             return layer;
         }
+    }
+
+    // IDWriteTextLayout1.SetCharacterSpacing(leading, trailing, minimum advance, range).
+    private static void SetSpacing(nint layout, float trailing, int length)
+    {
+        Guid iid = new("9064d822-80a7-465c-a986-df65f78b8feb"); nint layout1 = 0;
+        Check(((delegate* unmanaged[Stdcall]<nint, Guid*, nint*, int>)Table(layout)[0])(layout, &iid, &layout1)); Own(layout1);
+        try { Check(((delegate* unmanaged[Stdcall]<nint, float, float, float, ulong, int>)Table(layout1)[69])(layout1, 0, trailing, 0, (ulong)(uint)length << 32)); }
+        finally { Close(layout1); }
     }
 
     private static void DrawLayout(nint layout, LayoutDrawContext context, float x, float y,

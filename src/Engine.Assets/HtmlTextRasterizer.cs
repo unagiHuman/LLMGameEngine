@@ -18,12 +18,13 @@ public sealed class HtmlTextRasterizer : IHtmlTextRasterizer
         return (m.RequiredWidth - 2 * Padding, m.RequiredHeight - 2 * Padding);
     }
 
-    public Texture2DAsset Cook(string text, double pixels, int weight)
+    public Texture2DAsset Cook(string text, double pixels, int weight) => Cook(text, pixels, weight, 0);
+    public Texture2DAsset Cook(string text, double pixels, int weight, double spacing)
     {
         text = Clean(text);
-        var m = WindowsTextRasterizer.Measure(text, Options(pixels, weight, 1024, 1024));
+        var m = WindowsTextRasterizer.Measure(text, Options(pixels, weight, 1024, 1024) with { CharacterSpacing = (float)spacing });
         return WindowsTextRasterizer.Cook(text, Options(pixels, weight, Math.Clamp(m.RequiredWidth, 2 * Padding + 1, 1024),
-            Math.Clamp(m.RequiredHeight, 2 * Padding + 1, 1024))).Texture;
+            Math.Clamp(m.RequiredHeight, 2 * Padding + 1, 1024)) with { CharacterSpacing = (float)spacing }).Texture;
     }
 
     private TextCookOptions Options(double pixels, int weight, int w, int h)

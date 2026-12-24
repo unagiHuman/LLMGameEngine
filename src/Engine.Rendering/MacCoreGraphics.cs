@@ -142,6 +142,7 @@ internal static unsafe partial class MacCoreGraphics
     [LibraryImport(CF)] private static partial nint CFSetCreate(nint allocator, nint* values, nint count, nint callbacks);
     [LibraryImport(CF)] internal static partial nint CFArrayGetCount(nint array);
     [LibraryImport(CF)] private static partial nint CFArrayGetValueAtIndex(nint array, nint index);
+    [LibraryImport(CF)] internal static partial nint CFNumberCreate(nint allocator, nint type, void* value);
     [LibraryImport(CF)] private static partial byte CFNumberGetValue(nint number, nint type, void* value);
     [LibraryImport(CT)] private static partial nint CTFontDescriptorCreateWithAttributes(nint attributes);
     [LibraryImport(CT)] private static partial nint CTFontDescriptorCreateMatchingFontDescriptors(nint descriptor, nint mandatory);

@@ -1,11 +1,12 @@
 // Engine.Js.Game (J9a): the page's visible HTML, drawn by the engine UI over the WebGL2 canvas.
 // A small CSS engine (the page's <style> sheets, style attributes and element.style), a layout of blocks, inline text,
-// basic flex rows/columns and absolute/fixed boxes, and a display list the C# host draws with UiCanvas (rectangles,
+// basic flex rows/columns, grids (grid.js) and absolute/fixed boxes, and a display list the C# host draws with UiCanvas (rectangles,
 // rounded corners, vertical/horizontal gradients and text cooked by the engine's UI font). Pointer events go to the
 // element under the pointer (the canvas when no panel is there); buttons, range, checkbox and select get their
 // default actions. What is outside this subset is named once in the page notes (JS_UI_*), never silently dropped.
 // The list of what differs from a browser is in spec/js-backend-browser-surface-v1.md.
-import {structuralPseudo} from './page.js';
+import {structuralPseudo, selectorParts, selectorMatch} from './page.js';
+import {words, slashes, parseTracks, parseAreas, lines, place, sizeTracks, positions} from './grid.js';
 
 const UA = `
 html,body,div,p,h1,h2,h3,h4,h5,h6,nav,section,header,footer,main,article,aside,form,fieldset,figure,figcaption,
@@ -25,6 +26,7 @@ a{color:#0000ee;cursor:pointer}
 pre{white-space:pre;margin:1em 0}
 ul,ol{margin:1em 0;padding-left:40px}
 button,select{display:inline-block;font-size:13.333px;color:#000;border:1px solid #767676;border-radius:2px;background-color:#efefef;padding:1px 6px;text-align:center;white-space:nowrap}
+button,select,input{letter-spacing:normal}
 select{background-color:#fff;padding:1px 2px 1px 4px;text-align:left}
 input{display:inline-block;font-size:13.333px}
 input[type=range]{width:129px;height:16px;margin:2px}
@@ -41,7 +43,10 @@ const SUPPORTED = new Set(['display', 'position', 'top', 'right', 'bottom', 'lef
   'border-radius', 'background-color', 'background-image', 'color', 'font-size', 'font-weight', 'opacity', 'visibility', 'line-height',
   'white-space', 'text-align', 'box-sizing', 'flex-direction', 'flex-grow', 'flex-shrink', 'flex-basis', 'align-items', 'align-self',
   'justify-content', 'row-gap', 'column-gap', 'z-index', 'pointer-events', 'accent-color', 'overflow-x', 'overflow-y', 'flex-wrap',
-  'font-style', 'text-transform', 'box-shadow', 'text-shadow', 'object-fit',
+  'font-style', 'text-transform', 'box-shadow', 'text-shadow', 'object-fit', 'letter-spacing', 'content', 'order',
+  'background-position', 'background-size', 'background-repeat', 'background-origin',
+  'align-content', 'justify-items', 'justify-self', 'grid-template-columns', 'grid-template-rows', 'grid-template-areas', 'grid-auto-columns',
+  'grid-auto-rows', 'grid-auto-flow', 'grid-column-start', 'grid-column-end', 'grid-row-start', 'grid-row-end',
   'transition-property', 'transition-duration', 'transition-timing-function', 'transition-delay', 'transform', 'transform-origin', 'translate', 'rotate', 'scale',
   ...['name', 'duration', 'timing-function', 'delay', 'iteration-count', 'direction', 'fill-mode', 'play-state'].map(p => 'animation-' + p)]);
 // No visible effect in this surface, by design (documented in the spec, no note): the engine UI font is used for every text.
@@ -71,12 +76,13 @@ const TRANSFORMS = ['transform', 'translate', 'rotate', 'scale'];
 const COLORS = ['color', 'background-color', ...SIDES.map(s => `border-${s}-color`)];
 const LENGTHS = ['width', 'height', 'min-width', 'min-height', 'max-width', 'max-height', ...SIDES, ...SIDES.map(s => 'margin-' + s), ...SIDES.map(s => 'padding-' + s),
   ...SIDES.map(s => `border-${s}-width`), 'border-radius', 'row-gap', 'column-gap', 'flex-basis', 'line-height'];
-const MOVING = [...COLORS, ...LENGTHS, 'font-size', 'opacity', 'flex-grow', 'flex-shrink', 'box-shadow', 'text-shadow', 'visibility', ...TRANSFORMS];
-const INITIAL = {transform: 'none', translate: 'none', rotate: 'none', scale: 'none', opacity: '1', 'flex-grow': '0', 'flex-shrink': '1', 'background-color': 'transparent', 'border-radius': '0px', 'box-shadow': 'none', 'text-shadow': 'none',
+const LAYERED = ['background-position', 'background-size'];
+const MOVING = [...COLORS, ...LENGTHS, ...LAYERED, 'font-size', 'letter-spacing', 'opacity', 'flex-grow', 'flex-shrink', 'box-shadow', 'text-shadow', 'visibility', ...TRANSFORMS];
+const INITIAL = {transform: 'none', translate: 'none', rotate: 'none', scale: 'none', opacity: '1', 'flex-grow': '0', 'flex-shrink': '1', 'background-color': 'transparent', 'border-radius': '0px', 'box-shadow': 'none', 'text-shadow': 'none', 'letter-spacing': 'normal', 'background-position': '0% 0%', 'background-size': 'auto',
   'min-width': 'auto', 'min-height': 'auto', 'max-width': 'none', 'max-height': 'none', 'flex-basis': 'auto', width: 'auto', height: 'auto', 'row-gap': '0px', 'column-gap': '0px',
   ...Object.fromEntries(SIDES.flatMap(s => [[s, 'auto'], ['margin-' + s, '0px'], ['padding-' + s, '0px'], [`border-${s}-width`, 'medium'], [`border-${s}-color`, 'currentcolor']]))};
 const GROUPS = {all: MOVING, margin: SIDES.map(s => 'margin-' + s), padding: SIDES.map(s => 'padding-' + s), inset: SIDES, gap: ['row-gap', 'column-gap'],
-  flex: ['flex-grow', 'flex-shrink', 'flex-basis'], font: ['font-size', 'line-height'], background: ['background-color'],
+  flex: ['flex-grow', 'flex-shrink', 'flex-basis'], font: ['font-size', 'line-height'], background: ['background-color', ...LAYERED],
   border: SIDES.flatMap(s => [`border-${s}-width`, `border-${s}-color`]), 'border-color': SIDES.map(s => `border-${s}-color`), 'border-width': SIDES.map(s => `border-${s}-width`),
   ...Object.fromEntries(SIDES.map(s => ['border-' + s, [`border-${s}-width`, `border-${s}-color`]]))};
 const EASE = {ease: [.25, .1, .25, 1], linear: [0, 0, 1, 1], 'ease-in': [.42, 0, 1, 1], 'ease-out': [0, 0, .58, 1], 'ease-in-out': [.42, 0, .58, 1]};
@@ -100,7 +106,7 @@ export function installUi({document, win, measure, image, Element, Input, Select
   }
   function parseSheet(text, origin) {
     const rules = [];
-    text = text.replace(/\/\*[\s\S]*?\*\//g, '');
+    text = text.replace(/("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|\/\*[\s\S]*?\*\//g, (m, string) => string ?? '');
     let i = 0;
     const skipBlock = () => { let depth = 1; while (i < text.length && depth) { if (text[i] === '{') depth++; else if (text[i] === '}') depth--; i++; } };
     function block(media) {
@@ -118,18 +124,23 @@ export function installUi({document, win, measure, image, Element, Input, Select
           continue;
         }
         const open = text.indexOf('{', i); if (open < 0) return;
-        const close = text.indexOf('}', open);
+        const close = blockEnd(text, open);
         const sel = text.slice(i, open).trim(), body = text.slice(open + 1, close < 0 ? text.length : close);
         i = close < 0 ? text.length : close + 1;
         const decls = parseDecls(body);
         for (const s of splitTop(sel)) {
           const c = compileSelector(s);
-          if (c) rules.push({match: c.match, spec: c.spec, decls, origin, order: order++, media});
+          if (c) rules.push({match: c.match, spec: c.spec, pseudo: c.pseudo, decls, origin, order: order++, media});
         }
       }
     }
     block(null);
     return rules;
+  }
+  // The } of a rule, not one in a string.
+  function blockEnd(text, k) {
+    for (let quote = ''; k < text.length; k++) { const c = text[k]; if (quote) { if (c === '\\') k++; else if (c === quote) quote = ''; } else if (c === '"' || c === "'") quote = c; else if (c === '}') return k; }
+    return -1;
   }
   function splitTop(s) {
     const out = []; let depth = 0, start = 0;
@@ -152,45 +163,32 @@ export function installUi({document, win, measure, image, Element, Input, Select
     const out = []; let depth = 0, start = 0, quote = null;
     for (let k = 0; k < body.length; k++) {
       const c = body[k];
-      if (quote) { if (c === quote) quote = null; continue; }
+      if (quote) { if (c === '\\') k++; else if (c === quote) quote = null; continue; }
       if (c === '"' || c === "'") quote = c; else if (c === '(') depth++; else if (c === ')') depth--; else if (c === ';' && !depth) { out.push(body.slice(start, k)); start = k + 1; }
     }
     out.push(body.slice(start));
     return out;
   }
-  // Compound selectors joined by descendant (space) and child (>) combinators.
+  // Compound selectors joined by descendant (space), child (>) and sibling (+ ~) combinators; ::before or ::after at the end.
   function compileSelector(s) {
-    const tokens = s.replace(/\s*>\s*/g, ' > ').trim().split(/\s+/);
-    const chain = [];
-    let spec = [0, 0, 0];
-    for (let k = 0; k < tokens.length; k++) {
-      const t = tokens[k];
-      if (t === '>') { chain.push('>'); continue; }
-      if (t === '+' || t === '~') { note('JS_UI_SELECTOR_UNSUPPORTED', '"' + s + '" (sibling combinator ' + t + '; the rule is not applied)'); return null; }
-      const c = compound(t, s); if (!c) return null;
-      spec = spec.map((v, j) => v + c.spec[j]);
-      chain.push(c.test);
+    const parts = selectorParts(s);
+    if (!parts) { note('JS_UI_SELECTOR_UNSUPPORTED', '"' + s + '" (the rule is not applied)'); return null; }
+    const chain = []; let spec = [0, 0, 0], pseudo = null;
+    for (const p of parts) {
+      const c = compound(p.text, s); if (!c) return null;
+      if (pseudo) { note('JS_UI_SELECTOR_UNSUPPORTED', '"' + s + '" (the rule is not applied)'); return null; }
+      pseudo = c.pseudo; spec = spec.map((v, j) => v + c.spec[j]); chain.push({test: c.test, comb: p.comb});
     }
-    const match = el => {
-      let k = chain.length - 1;
-      if (!chain[k](el)) return false;
-      let node = el;
-      for (k--; k >= 0; k--) {
-        if (chain[k] === '>') { k--; node = node.parentElement; if (!node || !chain[k](node)) return false; continue; }
-        const test = chain[k];
-        for (node = node.parentElement; node && !test(node); node = node.parentElement);
-        if (!node) return false;
-      }
-      return true;
-    };
-    return {match, spec};
+    return {match: selectorMatch(chain), spec, pseudo};
   }
   function compound(t, whole) {
     const parts = t.match(/(::?[\w-]+(\([^)]*\))?|^[a-z][\w-]*|\*|#[\w-]+|\.[\w-]+|\[[^\]]+\])/gi) || [];
     if (parts.join('') !== t) { note('JS_UI_SELECTOR_UNSUPPORTED', '"' + whole + '" (the rule is not applied)'); return null; }
-    const spec = [0, 0, 0], tests = [];
+    const spec = [0, 0, 0], tests = []; let element = null;
     for (const p of parts) {
       if (p === '*') continue;
+      if (/^::?(before|after)$/i.test(p) && !element) { element = p.replace(/:/g, '').toLowerCase(); spec[2]++; continue; }
+      if (element) { note('JS_UI_SELECTOR_UNSUPPORTED', '"' + whole + '" (after ::' + element + '; the rule is not applied)'); return null; }
       if (p.startsWith('::')) { note('JS_UI_SELECTOR_UNSUPPORTED', '"' + whole + '" (pseudo-element ' + p + '; the rule is not applied)'); return null; }
       if (p[0] === '#') { spec[0]++; tests.push(el => el.id === p.slice(1)); continue; }
       if (p[0] === '.') { spec[1]++; tests.push(el => el.classList.contains(p.slice(1))); continue; }
@@ -215,7 +213,7 @@ export function installUi({document, win, measure, image, Element, Input, Select
       }
       spec[2]++; const tag = p.toLowerCase(); tests.push(el => el.localName === tag);
     }
-    return {spec, test: el => tests.every(f => f(el))};
+    return {spec, pseudo: element, test: el => tests.every(f => f(el))};
   }
   function pseudo(name, arg, whole) {
     switch (name) {
@@ -290,11 +288,23 @@ export function installUi({document, win, measure, image, Element, Input, Select
         return;
       }
       case 'background': {
-        if (value === 'none') { set('background-color', 'transparent'); set('background-image', 'none'); return; }
-        const g = /(linear-gradient\(.*\)|url\(.*?\)|(?:radial|conic|repeating-[\w-]+)-gradient\(.*\))/i.exec(value);
-        set('background-image', g ? g[1] : 'none');
-        const rest = splitValues(g ? value.replace(g[1], '') : value).filter(p => !/^(no-repeat|repeat|repeat-x|repeat-y|center|top|left|right|bottom|fixed|scroll|cover|contain|\/|border-box|padding-box|content-box)$/i.test(p));
-        set('background-color', rest.length ? rest[rest.length - 1] : 'transparent');
+        // One layer per comma, the first on top; the color is the last one's.
+        const l = {image: [], position: [], size: [], repeat: [], origin: []}; let last = 'transparent';
+        for (const layer of splitTop(value)) {
+          const at = [], size = [], repeat = [], box = []; let picture = 'none', c = null, sized = false;
+          for (const p of words(layer.replace(/(\([^()]*(?:\([^()]*\)[^()]*)*\)|"[^"]*"|'[^']*')|\//g, (m, kept) => kept ?? ' / '))) {
+            const q = p.toLowerCase();
+            if (q === '/') sized = true; else if (/^(url|image-set|[\w-]*gradient)\(/.test(q)) picture = p; else if (q === 'none') continue;
+            else if (/^(no-repeat|repeat|repeat-x|repeat-y|space|round)$/.test(q)) repeat.push(q); else if (/^(fixed|scroll|local)$/.test(q)) continue;
+            else if (/^(border|padding|content)-box$/.test(q)) box.push(q);
+            else if (sized && size.length < 2 && /^(cover|contain|auto|[-+.\d]|calc\()/.test(q)) size.push(q);
+            else if (/^(left|right|top|bottom|center|[-+.\d]|calc\()/.test(q)) at.push(q); else c = p;
+          }
+          l.image.push(picture); l.position.push(at.join(' ') || '0% 0%'); l.size.push(size.join(' ') || 'auto'); l.repeat.push(repeat.join(' ') || 'repeat'); l.origin.push(box[0] ?? 'padding-box');
+          last = c ?? 'transparent';
+        }
+        set('background-color', last);
+        for (const k in l) set('background-' + k, l[k].every(v => v === l[k][0]) && (k !== 'image' || l[k][0] === 'none') ? l[k][0] : l[k].join(', '));
         return;
       }
       case 'font': {
@@ -346,28 +356,45 @@ export function installUi({document, win, measure, image, Element, Input, Select
         for (const k in l) set('animation-' + k, l[k].join(', '));
         return;
       }
-      case 'place-content': case 'place-items': note('JS_UI_CSS_UNSUPPORTED', prop + ' (grid alignment)'); return;
+      case 'place-content': case 'place-items': case 'place-self': { const k = prop.slice(6); set('align-' + k, parts[0]); set('justify-' + k, parts[1] ?? parts[0]); return; }
+      // Grid lines: one name stands for both ends of its area.
+      case 'grid-column': case 'grid-row': { const [a, b] = slashes(value); set(prop + '-start', a); set(prop + '-end', b ?? named(a)); return; }
+      case 'grid-area': { const [a, b = named(a), c = named(a), d = named(b)] = slashes(value); set('grid-row-start', a); set('grid-column-start', b); set('grid-row-end', c); set('grid-column-end', d); return; }
+      case 'grid-template': case 'grid': {
+        const [rows, columns = 'none'] = slashes(value), flow = v => v.replace(/\bauto-flow\b/, '').replace(/\bdense\b/, '').trim() || 'auto', dense = /\bdense\b/.test(value) ? ' dense' : '';
+        const l = {'template-rows': rows, 'template-columns': columns, 'template-areas': 'none'};
+        if (prop === 'grid') Object.assign(l, {'auto-rows': 'auto', 'auto-columns': 'auto', 'auto-flow': 'row'});
+        if (/\bauto-flow\b/.test(rows)) Object.assign(l, {'template-rows': 'none', 'auto-rows': flow(rows), 'auto-flow': 'row' + dense});
+        else if (/\bauto-flow\b/.test(columns)) Object.assign(l, {'template-columns': 'none', 'auto-columns': flow(columns), 'auto-flow': 'column' + dense});
+        else if (/["']/.test(rows)) { // "a b" 40px "c d": the areas with the size of each row
+          const areas = [], sizes = []; let sized = true;
+          for (const w of words(rows)) if (/^["']/.test(w)) { if (!sized) sizes.push('auto'); areas.push(w); sized = false; } else { sizes.push(w); if (w[0] !== '[') sized = true; }
+          if (!sized) sizes.push('auto');
+          l['template-areas'] = areas.join(' '); l['template-rows'] = sizes.join(' ');
+        }
+        for (const k in l) set('grid-' + k, l[k]);
+        return;
+      }
       default: set(prop, value);
     }
   }
-  function splitValues(v) {
-    const out = []; let depth = 0, cur = '';
-    for (const c of v.trim()) { if (c === '(') depth++; if (c === ')') depth--; if (/\s/.test(c) && !depth) { if (cur) out.push(cur); cur = ''; } else cur += c; }
-    if (cur) out.push(cur);
-    return out;
-  }
+  const splitValues = words;
+  const named = v => /^-?\d|^span\b|^auto$/i.test(v.trim()) ? 'auto' : v;
   const SHORT = new Set(['margin', 'padding', 'inset', 'border', 'border-top', 'border-right', 'border-bottom', 'border-left', 'border-width',
-    'border-color', 'border-style', 'background', 'font', 'flex', 'flex-flow', 'gap', 'grid-gap', 'overflow', 'place-content', 'place-items', 'transition', 'animation']);
+    'border-color', 'border-style', 'background', 'font', 'flex', 'flex-flow', 'gap', 'grid-gap', 'overflow', 'place-content', 'place-items', 'place-self', 'grid-column', 'grid-row', 'grid-area', 'grid-template', 'grid', 'transition', 'animation']);
 
   function computeStyles(allRules, only) {
     const out = only ? styles : new Map();
-    const active = allRules.filter(r => !r.media || matchMedia(r.media));
+    const active = {element: [], before: [], after: []};
+    for (const r of allRules) if (!r.media || matchMedia(r.media)) active[r.pseudo ?? 'element'].push(r);
     const root = {color: [0, 0, 0, 1], 'font-size': 16, 'font-weight': 400, 'line-height': 'normal', 'white-space': 'normal', 'text-align': 'start',
       visibility: 'visible', 'pointer-events': 'auto', 'letter-spacing': 'normal', 'accent-color': 'auto', 'text-shadow': 'none', vars: {}, 'font-style': 'normal', 'text-transform': 'none'};
-    const visit = (el, parent) => {
+    // el: an element, or one of its pseudo-elements (pseudoOf), whose rules match the element (null when there are none).
+    const cascade = (el, parent, kind, host) => {
       const decls = [];
-      for (const r of active) if (r.match(el)) for (const d of r.decls) decls.push({d, imp: d.important ? 1 : 0, origin: r.origin, spec: r.spec, order: r.order});
-      let k = 1e9; for (const d of inlineDecls(el)) decls.push({d, imp: d.important ? 1 : 0, origin: 2, spec: [0, 0, 0], order: k++});
+      for (const r of kind ? active[kind] : active.element) if (r.match(host)) for (const d of r.decls) decls.push({d, imp: d.important ? 1 : 0, origin: r.origin, spec: r.spec, order: r.order});
+      if (kind && !decls.length) return null;
+      let k = 1e9; if (!kind) for (const d of inlineDecls(el)) decls.push({d, imp: d.important ? 1 : 0, origin: 2, spec: [0, 0, 0], order: k++});
       decls.sort((a, b) => a.imp - b.imp || (a.imp ? b.origin - a.origin : a.origin - b.origin) || a.spec[0] - b.spec[0] || a.spec[1] - b.spec[1] || a.spec[2] - b.spec[2] || a.order - b.order);
       const spec = {}, vars = {...parent.vars}; let fixed = null; // the !important properties: no animation changes them
       for (const {d} of decls) if (d.prop.startsWith('--')) vars[d.prop] = d.value;
@@ -394,17 +421,45 @@ export function installUi({document, win, measure, image, Element, Input, Select
       s['font-size'] = fontSize(spec['font-size'] && spec['font-size'] !== 'inherit' ? spec['font-size'] : null, parent['font-size']);
       if (typeof s.color === 'string') s.color = color(s.color, parent.color) || parent.color;
       s['font-weight'] = weight(s['font-weight'], parent['font-weight']);
-      if (typeof s['letter-spacing'] === 'string' && s['letter-spacing'] !== 'normal' && parseFloat(s['letter-spacing']) !== 0) note('JS_UI_CSS_UNSUPPORTED', 'letter-spacing (text is drawn without the extra spacing)');
+      if (typeof s['letter-spacing'] === 'string' && s['letter-spacing'] !== 'normal') s['letter-spacing'] = spacing(s['letter-spacing'], s['font-size']);
+      if (kind) { const t = contentOf(s.content, host); el.childNodes = t ? [{nodeType: 3, data: t}] : []; if (t == null) s.display = 'none'; }
       if (s['font-style'] && s['font-style'] !== 'normal') note('JS_UI_CSS_UNSUPPORTED', 'font-style: ' + s['font-style'] + ' (drawn upright)');
       s.gone = !!parent.gone || s.display === 'none';
       move(el, s, styles?.get(el));
       animate(el, s, styles?.get(el), parent, fixed);
       out.set(el, s);
+      return s;
+    };
+    const visit = (el, parent) => {
+      const s = cascade(el, parent, null, el);
+      if (active.before.length || active.after.length || shownPseudo) for (const kind of ['before', 'after']) if (active[kind].length || pseudos.has(el)) { const p = pseudoOf(el, kind); if (cascade(p, s, kind, el)) shownPseudo = true; else out.delete(p); }
       if (!only) for (const c of el.children) visit(c, s);
       return s;
     };
     if (only) { let s = root; for (const el of only) s = visit(el, s); } else visit(document.documentElement, root);
     return out;
+  }
+
+  // ---------- pseudo-elements ----------
+  // ::before and ::after are boxes without an element: this stands for it wherever a box needs one, the same from frame to frame.
+  let shownPseudo = false; // whether the page ever had one
+  const pseudos = new WeakMap(); // element -> {before, after}
+  function pseudoOf(host, pseudo) {
+    let p = pseudos.get(host); if (!p) pseudos.set(host, p = {});
+    return p[pseudo] ??= {pseudo, host, localName: '::' + pseudo, nodeType: 1, parentElement: host, parentNode: host, childNodes: [], getAttribute: () => null, hasAttribute: () => false};
+  }
+  // The text of `content`, or null when it makes no box.
+  function contentOf(v, host) {
+    if (!v || v === 'none' || v === 'normal') return null;
+    let t = '';
+    for (const w of words(v)) {
+      if (w === '/') break; // the words after it are for screen readers
+      const a = /^attr\(\s*([\w-]+)\s*\)$/i.exec(w);
+      if (a) t += host.getAttribute(a[1]) ?? '';
+      else if (/^["']/.test(w)) t += w.slice(1, -1).replace(/\\(?:([0-9a-f]{1,6})\s?|(\n)|([\s\S]))/gi, (m, hex, line, c) => hex ? String.fromCodePoint(Math.min(parseInt(hex, 16), 0x10ffff) || 0xfffd) : line ? '' : c);
+      else note('JS_UI_CSS_UNSUPPORTED', 'content: ' + w.slice(0, 40) + ' (left out)');
+    }
+    return t;
   }
 
   // ---------- transitions ----------
@@ -462,7 +517,13 @@ export function installUi({document, win, measure, image, Element, Input, Select
       }
       return out.join(', ') || 'none';
     }
+    if (p === 'letter-spacing') return mix(+a || 0, +b || 0) || 'normal';
     if (typeof a === 'number' && typeof b === 'number') return Math.max(1, mix(a, b)); // font-size
+    if (LAYERED.includes(p)) {
+      const read = v => splitTop(v).map(p === 'background-position' ? placeOf : sizeOf), x = read(a), y = read(b);
+      if (x.length !== y.length || p === 'background-size' && [...x, ...y].flat().some(v => /^(auto|cover|contain)$/.test(v))) return undefined;
+      return x.map((v, k) => v.map((c, i) => betweenLengths(c, y[k][i], t, s)).join(' ')).join(', ');
+    }
     const m = /^(-?[\d.]+)([a-z%]*)$/i.exec(a), n = /^(-?[\d.]+)([a-z%]*)$/i.exec(b);
     if (p === 'opacity' || p.startsWith('flex-g') || p.startsWith('flex-s')) return m && n && !m[2] && !n[2] ? String(mix(+m[1], +n[1])) : undefined;
     const floor = LENGTHS.indexOf(p) < 6 || p.startsWith('padding') || p.startsWith('border') ? 0 : -Infinity;
@@ -548,7 +609,7 @@ export function installUi({document, win, measure, image, Element, Input, Select
       const set = (p, v) => {
         if (!SUPPORTED.has(p)) { if (!QUIET.has(p)) note('JS_UI_CSS_UNSUPPORTED', p); return; }
         if (v === 'inherit' || v === 'unset' && INHERITED.has(p)) { own = true; v = parent[p]; } else if (v === 'initial' || v === 'unset') v = INITIAL[p];
-        else if (p === 'color') { if (/currentcolor/i.test(v)) own = true; v = color(v, parent.color); } else if (p === 'font-size') { own = true; v = fontSize(v, parent['font-size']); } else if (p === 'font-weight') { own = true; v = weight(v, parent['font-weight']); }
+        else if (p === 'color') { if (/currentcolor/i.test(v)) own = true; v = color(v, parent.color); } else if (p === 'font-size') { own = true; v = fontSize(v, parent['font-size']); } else if (p === 'letter-spacing') { own = true; v = spacing(v, s['font-size']); } else if (p === 'font-weight') { own = true; v = weight(v, parent['font-weight']); }
         if (v == null) return;
         let l = out.get(p); if (!l) out.set(p, l = []);
         if (l.at(-1)?.offset === f.offset) l.pop();
@@ -714,7 +775,14 @@ export function installUi({document, win, measure, image, Element, Input, Select
 
   // ---------- images ----------
   // C# keeps the pixels of each <img> the page shows, by a number; it is told when one goes or changes.
-  const images = new Map(); let nextImage = 1;
+  const images = new Map(); let nextImage = 1, turn = 0;
+  // Background images: by address, read when a box first shows one. C# lets go of its pixels 120 frames after the last one did.
+  const backdrops = new Map();
+  function backdrop(v) {
+    const url = /^url\(\s*(["']?)([\s\S]*?)\1\s*\)$/i.exec(v)[2]; let el = backdrops.get(url);
+    if (!el) { if (backdrops.size > 64) for (const [k, e] of backdrops) if (turn - e._shown > 120) backdrops.delete(k); el = document.createElement('img'); el.src = url; backdrops.set(url, el); }
+    el._shown = turn; return el.complete && el.naturalWidth && el.naturalHeight ? el : null;
+  }
   function imageOf(el) {
     let i = images.get(el);
     if (i && i.gen === el._gen) return i.id;
@@ -723,7 +791,7 @@ export function installUi({document, win, measure, image, Element, Input, Select
     image(i.id, el.naturalWidth, el.naturalHeight, el.__pixels()); el.__uploaded();
     images.set(el, i); return i.id;
   }
-  function dropImages() { for (const [el, i] of images) if (!el.isConnected || i.gen !== el._gen) { image(i.id, 0, 0, null); images.delete(el); } }
+  function dropImages() { for (const [el, i] of images) if (!el.isConnected && !(turn - el._shown <= 120) || i.gen !== el._gen) { image(i.id, 0, 0, null); images.delete(el); } }
   function picture(list, b, clip, o) {
     const el = b.el, nw = el.naturalWidth, nh = el.naturalHeight;
     const x = b.x + b.bd[3] + b.pd[3], y = b.y + b.bd[0] + b.pd[0], w = b.w - hpb(b), h = b.h - vpb(b);
@@ -747,6 +815,7 @@ export function installUi({document, win, measure, image, Element, Input, Select
     }
     return value;
   }
+  const spacing = (v, fs) => typeof v === 'number' ? v : (v && v !== 'normal' ? len(v, fs, fs) : 0) || 'normal';
   function fontSize(v, parent) {
     if (v == null) return parent;
     const k = {'xx-small': 9, 'x-small': 10, small: 13, medium: 16, large: 18, 'x-large': 24, 'xx-large': 32, smaller: parent / 1.2, larger: parent * 1.2}[v];
@@ -807,8 +876,21 @@ export function installUi({document, win, measure, image, Element, Input, Select
     }
     note('JS_UI_CSS_UNSUPPORTED', 'the color ' + v); return null;
   }
+  // background-position as [x, y], background-size as [width, height] or one word.
+  function placeOf(v) {
+    const near = {left: '0%', top: '0%', center: '50%', right: '100%', bottom: '100%'}, w = words(v);
+    if (w.length > 2) {
+      const out = ['50%', '50%'];
+      for (let k = 0; k < w.length; k++) { const p = w[k]; if (p === 'center') continue; const from = near[p]; let by = null; if (w[k + 1] && !near[w[k + 1]]) by = w[++k].replace(/^calc/, ''); out[p === 'top' || p === 'bottom' ? 1 : 0] = !by ? from : from === '0%' ? 'calc(' + by + ')' : 'calc(100% - ' + by + ')'; }
+      return out;
+    }
+    let [x, y = 'center'] = w; if (/^(top|bottom)$/.test(x) || /^(left|right)$/.test(y)) [x, y] = [y, x];
+    return [near[x] ?? x, near[y] ?? y];
+  }
+  const sizeOf = v => { const [w, h = 'auto'] = words(v); return w === 'cover' || w === 'contain' ? [w] : [w, h]; };
   // linear-gradient(...) as stops [t, r, g, b, a] along a vertical or horizontal axis.
-  function gradient(v, current) {
+  // w, h: the size of its tile, for stops in pixels.
+  function gradient(v, current, w, h, fs) {
     const m = /^linear-gradient\((.*)\)$/i.exec(v.trim());
     if (!m) { note('JS_UI_CSS_UNSUPPORTED', 'background-image: ' + v.slice(0, 40) + ' (not drawn)'); return null; }
     const args = splitTop(m[1]);
@@ -816,10 +898,11 @@ export function installUi({document, win, measure, image, Element, Input, Select
     if (/^(to\s|[-\d.]+deg)/.test(args[0])) dir = args.shift().trim();
     const axis = {'to bottom': ['v', false], '180deg': ['v', false], 'to top': ['v', true], '0deg': ['v', true], 'to right': ['h', false], '90deg': ['h', false], 'to left': ['h', true], '270deg': ['h', true]}[dir];
     if (!axis) { note('JS_UI_CSS_UNSUPPORTED', 'linear-gradient direction ' + dir + ' (drawn top to bottom)'); }
-    const stops = args.map(a => { const p = splitValues(a); return {c: color(p[0], current), at: p[1] && p[1].endsWith('%') ? parseFloat(p[1]) / 100 : null}; });
+    const size = axis?.[0] === 'h' ? w : h, stops = args.flatMap(a => { const p = splitValues(a), c = color(p[0], current), at = p.slice(1).map(x => x.endsWith('%') ? parseFloat(x) / 100 : size > 0 ? (len(x, size, fs) ?? 0) / size : 0); return at.length ? at.map(x => ({c, at: x})) : [{c, at: null}]; });
     if (stops.some(s => !s.c) || stops.length < 2) return null;
     stops.forEach((s, i) => { if (s.at == null) s.at = i === 0 ? 0 : i === stops.length - 1 ? 1 : null; });
     for (let i = 1; i < stops.length - 1; i++) if (stops[i].at == null) { let j = i; while (stops[j].at == null) j++; const a = stops[i - 1].at, b = stops[j].at; for (let k = i; k < j; k++) stops[k].at = a + (b - a) * (k - i + 1) / (j - i + 1); }
+    for (let i = 1; i < stops.length; i++) stops[i].at = Math.max(stops[i].at, stops[i - 1].at);
     let out = stops.map(s => [s.at, ...s.c]);
     if (axis && axis[1]) out = out.reverse().map(s => [1 - s[0], ...s.slice(1)]);
     return {dir: axis ? axis[0] : 'v', stops: out};
@@ -838,6 +921,9 @@ export function installUi({document, win, measure, image, Element, Input, Select
     }
     return r;
   }
+  // letter-spacing adds to the width of each character (a combining mark is part of the one before).
+  const count = t => { let n = 0; for (const c of t) if (!/[\p{M}\u200d]/u.test(c)) n++; return n; };
+  const wordWidth = (t, s) => textSize(t, s['font-size'], s['font-weight'])[0] + (typeof s['letter-spacing'] === 'number' ? s['letter-spacing'] * count(t) : 0);
   const spaceWidth = (px, w) => Math.max(0, textSize('x x', px, w)[0] - textSize('xx', px, w)[0]);
   const lineHeightOf = s => {
     const v = s['line-height'];
@@ -848,6 +934,7 @@ export function installUi({document, win, measure, image, Element, Input, Select
   const transform = (t, s) => s['text-transform'] === 'uppercase' ? t.toUpperCase() : s['text-transform'] === 'lowercase' ? t.toLowerCase() : t;
 
   // ---------- boxes ----------
+  const inner = d => d === 'flex' || d === 'inline-flex' ? 'flex' : d === 'grid' || d === 'inline-grid' ? 'grid' : 'block'; // how a box lays out what is in it
   const REPLACED = new Set(['input', 'select', 'canvas', 'img', 'svg', 'video', 'textarea', 'iframe']);
   function build(el, styles, parent) {
     const s = styles.get(el);
@@ -858,17 +945,19 @@ export function installUi({document, win, measure, image, Element, Input, Select
     if (tag === 'canvas' && el._kind === '2d') note('JS_UI_ELEMENT_UNSUPPORTED', 'a visible 2D <canvas> (not drawn; use it as a texture)');
     const pos = s.position || 'static';
     let display = s.display;
-    if (display === 'grid' || display === 'inline-grid' || display === 'table' || display === 'table-row' || display === 'table-cell' || display === 'list-item') {
+    if (display === 'table' || display === 'table-row' || display === 'table-cell' || display === 'list-item') {
       if (display !== 'list-item') note('JS_UI_CSS_UNSUPPORTED', 'display: ' + display + ' (laid out as a block)');
       display = display.startsWith('inline') ? 'inline-block' : 'block';
     }
     if (s.float && s.float !== 'none') note('JS_UI_CSS_UNSUPPORTED', 'float');
-    if (pos === 'absolute' || pos === 'fixed') display = display === 'inline-flex' ? 'flex' : display === 'flex' ? 'flex' : 'block';
-    else if (parent && (parent.display === 'flex')) display = display === 'inline-flex' || display === 'flex' ? 'flex' : 'block';
+    if (pos === 'absolute' || pos === 'fixed') display = inner(display);
+    else if (parent && inner(parent.display) !== 'block') display = inner(display);
     if (pos === 'sticky') note('JS_UI_CSS_UNSUPPORTED', 'position: sticky (laid out as relative)');
     const box = {el, s, display, pos: pos === 'sticky' ? 'relative' : pos, children: [], tag, replaced: REPLACED.has(tag) || tag === 'button' && false};
     if (box.replaced) return box;
     const ws = s['white-space'];
+    const generated = kind => { const p = shownPseudo && !el.pseudo && pseudos.get(el)?.[kind], c = p && build(p, styles, box); if (c) box.children.push(...c.display === 'contents' ? c.children : [c]); };
+    generated('before');
     for (const n of el.childNodes) {
       if (n.nodeType === 3) { if (n.data) box.children.push({text: n.data, s, parent: box}); continue; }
       if (n.nodeType !== 1) continue;
@@ -877,11 +966,12 @@ export function installUi({document, win, measure, image, Element, Input, Select
       if (c.display === 'contents') { box.children.push(...c.children); continue; }
       box.children.push(c);
     }
+    generated('after');
     box.ws = ws;
     return box;
   }
   const inFlow = b => !b.text && !b.br && (b.pos === 'absolute' || b.pos === 'fixed') ? false : true;
-  const isInline = b => b.text != null || b.br || b.display === 'inline' || b.display === 'inline-block' || b.display === 'inline-flex' || (b.replaced && b.display !== 'block');
+  const isInline = b => b.text != null || b.br || b.display === 'inline' || b.display === 'inline-block' || b.display === 'inline-flex' || b.display === 'inline-grid' || (b.replaced && b.display !== 'block');
   const sides = (s, name, suffix, base) => SIDES.map(side => len(s[name + '-' + side + suffix], base, s['font-size']) ?? 0);
   function edges(b, cbW) {
     const s = b.s;
@@ -975,8 +1065,9 @@ export function installUi({document, win, measure, image, Element, Input, Select
     const atoms = atomsOf(items, [], []);
     const lines = []; let line = {atoms: [], w: 0}; lines.push(line);
     const widthOf = a => {
-      if (a.word) return textSize(a.word, a.s['font-size'], a.s['font-weight'])[0];
-      if (a.space) return a.keep ? a.space * spaceWidth(a.s['font-size'], a.s['font-weight']) : spaceWidth(a.s['font-size'], a.s['font-weight']);
+      const ls = +a.s?.['letter-spacing'] || 0;
+      if (a.word) return wordWidth(a.word, a.s);
+      if (a.space) return (a.keep ? a.space : 1) * (spaceWidth(a.s['font-size'], a.s['font-weight']) + ls);
       if (a.box) { if (a.bw == null) sizeAtomic(a.box, w); return a.box.mw; }
       return a.w || 0;
     };
@@ -1012,7 +1103,12 @@ export function installUi({document, win, measure, image, Element, Input, Select
           if (a.word) runs.push({owner: a.owners[a.owners.length - 1] || container, s: a.s, x: a.x, y: a.y, w: a.aw, h: th, text: a.word, line: l});
           else runs.push({owner: a.owners[a.owners.length - 1] || container, s: a.s, x: a.x, y: a.y, w: a.aw, h: th, text: ' ', line: l, space: true});
         }
-        for (const o of a.owners) { const f = (o.frags ??= new Map()); let r = f.get(l); if (!r) { r = {x0: Infinity, x1: -Infinity, y0: cy, y1: cy + lh}; f.set(l, r); fragLog.push([o, l]); } r.x0 = Math.min(r.x0, cx); r.x1 = Math.max(r.x1, cx + a.aw); }
+        // An inline box is as high as its own text with its padding and border, and its margin is outside it.
+        for (const o of a.owners) {
+          const f = (o.frags ??= new Map()); let r = f.get(l);
+          if (!r) { const h = textSize('Xg', o.s['font-size'], o.s['font-weight'])[1], top = cy + (lh - h) / 2; r = {x0: Infinity, x1: -Infinity, y0: top - o.pd[0] - o.bd[0], y1: top + h + o.pd[2] + o.bd[2]}; f.set(l, r); fragLog.push([o, l]); }
+          r.x0 = Math.min(r.x0, cx + (a.open === o ? o.m[3] : 0)); r.x1 = Math.max(r.x1, cx + a.aw - (a.close === o ? o.m[1] : 0));
+        }
         cx += a.aw;
       }
       cy += lh;
@@ -1052,7 +1148,8 @@ export function installUi({document, win, measure, image, Element, Input, Select
     if (b.replaced) return intrinsic(b)[0];
     const kids = b.children.filter(inFlow);
     let w = 0;
-    if (b.display === 'flex') {
+    if (inner(b.display) === 'grid') return gridColumns(b, null).total + hpb(b);
+    if (inner(b.display) === 'flex') {
       const row = !(b.s['flex-direction'] || 'row').startsWith('column');
       const gap = len(b.s['column-gap'], 0, b.s['font-size']) ?? 0;
       const items = flexItems(b);
@@ -1068,7 +1165,7 @@ export function installUi({document, win, measure, image, Element, Input, Select
   }
   function flexItems(b) {
     const out = []; let run = [];
-    const flush = () => { if (run.some(r => r.text == null || r.text.trim())) out.push({anon: true, el: b.el, s: b.anonStyle ??= {...b.s, display: 'block', width: null, height: null, 'min-width': null, 'max-width': null, margin: null,
+    const flush = () => { if (run.some(r => r.text == null || r.text.trim())) out.push({anon: true, el: b.el, s: b.anonStyle ??= {...b.s, display: 'block', width: null, height: null, 'min-width': null, 'max-width': null, 'min-height': null, 'max-height': null, 'align-self': null, margin: null,
       ...Object.fromEntries(['margin', 'padding'].flatMap(p => SIDES.map(sd => [p + '-' + sd, '0']))), 'border-top-style': 'none', 'border-right-style': 'none', 'border-bottom-style': 'none', 'border-left-style': 'none',
       'background-color': null, 'background-image': null, 'box-shadow': null, 'flex-grow': '0', 'flex-shrink': '1', 'flex-basis': 'auto', opacity: null, position: 'static'}, display: 'block', pos: 'static', children: run, tag: '#anon'}); run = []; };
     for (const c of b.children) {
@@ -1077,12 +1174,13 @@ export function installUi({document, win, measure, image, Element, Input, Select
       flush(); out.push(c);
     }
     flush();
-    return out;
+    return out.some(i => i.s.order != null && !i.anon) ? out.map((i, k) => [i.anon ? 0 : parseInt(i.s.order) || 0, k, i]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(i => i[2]) : out;
   }
   // Lays out a box's content at the content-box origin (x, y) with content width w; returns the content height.
   function layoutContent(b, x, y, w, measureOnly) {
     if (b.replaced) return 0;
-    if (b.display === 'flex') return layoutFlex(b, x, y, w, measureOnly);
+    if (inner(b.display) === 'flex') return layoutFlex(b, x, y, w, measureOnly);
+    if (inner(b.display) === 'grid') return layoutGrid(b, x, y, w, measureOnly);
     let cy = y, run = [], prevMargin = 0;
     const flush = () => {
       if (!run.length) return;
@@ -1116,6 +1214,8 @@ export function installUi({document, win, measure, image, Element, Input, Select
     }
     b.x = x + mx; b.y = y + b.m[0]; b.w = bw;
     let bh = forcedH ?? declared(b, 'height', null);
+    // A min-height that is more than the content is a height the items fill and are centred in.
+    if (bh == null && inner(b.display) !== 'block' && b.s['min-height'] != null) { const high = contentHeight(b, bw), least = clampH(b, high, null); if (least > high) bh = least; }
     const ch = b.replaced ? intrinsic(b)[1] - vpb(b) : inHeight(b, bh, () => layoutContent(b, b.x + b.bd[3] + b.pd[3], b.y + b.bd[0] + b.pd[0], bw - hpb(b)));
     if (bh == null) bh = ch + vpb(b);
     b.h = clampH(b, bh, null);
@@ -1130,13 +1230,13 @@ export function installUi({document, win, measure, image, Element, Input, Select
     for (const c of b.children) if (!inFlow(c)) { c.staticPos = [x, y]; absolutes.push(c); }
     if (reverse) items = items.reverse();
     if (!measureOnly) b.anons = items.filter(i => i.anon);
-    const definiteH = declared(b, 'height', null);
-    const mainSize = row ? w : (definiteH != null ? definiteH - vpb(b) : null);
+    const high = b.anon ? null : within; // the content height, when the box has one: declared, stretched, between top and bottom
+    const mainSize = row ? w : high;
     for (const it of items) {
       edges(it, w);
       const basis = it.s['flex-basis'];
       const itsAlign = (it.s['align-self'] && it.s['align-self'] !== 'auto' ? it.s['align-self'] : s['align-items']) || 'stretch';
-      if (it.tag === 'img' && row && definiteH != null && (itsAlign === 'stretch' || itsAlign === 'normal')) it.stretched = clampH(it, definiteH - vpb(b) - it.m[0] - it.m[2], null);
+      if (it.tag === 'img' && row && high != null && (itsAlign === 'stretch' || itsAlign === 'normal')) it.stretched = clampH(it, high - it.m[0] - it.m[2], null);
       let base = basis && basis !== 'auto' && basis !== 'content' ? (len(basis, mainSize, it.s['font-size']) ?? 0) + (row ? hpb(it) : vpb(it)) : null;
       if (base == null) base = row ? (declared(it, 'width', w) ?? (it.replaced ? intrinsic(it)[0] : maxContent(it))) : (declared(it, 'height', null) ?? (it.replaced ? intrinsic(it)[1] : contentHeight(it, crossWidth(it, w))));
       it.base = base; it.grow = +(it.s['flex-grow'] ?? 0) || 0; it.shrink = it.s['flex-shrink'] == null ? 1 : +it.s['flex-shrink'];
@@ -1159,7 +1259,7 @@ export function installUi({document, win, measure, image, Element, Input, Select
       else { it.h = it.base; it.w = declared(it, 'width', w) ?? (it.replaced ? intrinsic(it)[0] : crossWidth(it, w)); it.w = clampW(it, it.w, w); }
     }
     const crossOf = it => row ? it.h + it.m[0] + it.m[2] : it.w + it.m[1] + it.m[3];
-    let cross = row ? (definiteH != null ? definiteH - vpb(b) : Math.max(0, ...items.map(crossOf))) : w;
+    let cross = row ? (high != null ? high : Math.max(0, ...items.map(crossOf))) : w;
     if (measureOnly) return row ? cross : main;
     let pos = 0, between = gap;
     const jc = s['justify-content'] || 'flex-start';
@@ -1188,11 +1288,90 @@ export function installUi({document, win, measure, image, Element, Input, Select
     }
     return row ? cross : Math.max(main, pos - between);
   }
+  // ---------- grid ----------
+  // The items of a grid with the tracks they cover, and its columns in the content width w (null: as wide as the content wants, or with
+  // small as narrow as it can be).
+  function gridColumns(b, w, high = null, small = false) {
+    const s = b.s, fs = s['font-size'], px = base => v => len(v, base, fs), gap = (p, base) => s[p] === 'normal' ? 0 : len(s[p], base, fs) ?? 0, cg = gap('column-gap', w), rg = gap('row-gap', high);
+    const unknown = v => note('JS_UI_CSS_UNSUPPORTED', 'grid-template: ' + v + ' (laid out as auto)'), area = parseAreas(s['grid-template-areas']);
+    const c = parseTracks(s['grid-template-columns'], w, cg, px(w), unknown), r = parseTracks(s['grid-template-rows'], high, rg, px(high), unknown);
+    for (const [n, a] of area.areas) for (const [names, from, to] of [[r.names, a[0], a[2]], [c.names, a[1], a[3]]]) { names.set(n + '-start', [from, ...names.get(n + '-start') ?? []]); names.set(n + '-end', [to, ...names.get(n + '-end') ?? []]); }
+    const columns = Math.max(c.tracks.length, area.columns), rows = Math.max(r.tracks.length, area.rows);
+    const items = flexItems(b).map(it => { const v = p => it.anon ? null : it.s['grid-' + p]; return {it, column: lines(v('column-start'), v('column-end'), columns, c.names), row: lines(v('row-start'), v('row-end'), rows, r.names)}; });
+    const g = place(items, rows, columns, s['grid-auto-flow'] ?? 'row');
+    // Tracks outside the template repeat grid-auto-*, away from it on both sides.
+    const full = (list, before, n, auto, base) => { const more = parseTracks(auto || 'auto', base, 0, px(base), unknown).tracks, m = more.length || 1; return Array.from({length: n}, (_, i) => ({...list[i - before] ?? more[(((i < before ? i - before : i - before - list.length) % m) + m) % m]})); };
+    const cols = full(c.tracks, g.before.column, g.columns, s['grid-auto-columns'], w), lin = full(r.tracks, g.before.row, g.rows, s['grid-auto-rows'], high);
+    for (const [fit, list, k] of [[c.fit, cols, 'column'], [r.fit, lin, 'row']]) if (fit) for (let i = fit[0]; i < fit[1]; i++) { const at = i + g.before[k]; if (!items.some(x => x[k].start <= at && x[k].start + x[k].span > at)) list[at].gone = true; }
+    const outer = (it, v) => clampW(it, v, null) + it.m[1] + it.m[3], once = f => { let v; return () => v ??= f(); };
+    const wants = items.map(({it, column}) => {
+      edges(it, 0); const own = declared(it, 'width', null), min = once(() => outer(it, own ?? minWidth(it))), clipped = it.s['overflow-x'] && it.s['overflow-x'] !== 'visible' && !it.anon;
+      return {from: column.start, to: column.start + column.span, min, max: once(() => outer(it, own ?? maxContent(it))), least: () => own == null && clipped ? outer(it, 0) : min()};
+    });
+    const how = s['justify-content'] ?? 'normal', sized = sizeTracks(cols, wants, w, cg, how === 'normal' || how === 'stretch', small);
+    return {items, rows: lin, rg, total: sized.total, columns: positions(cols, sized.sizes, sized.total, w, cg, how)};
+  }
+  function layoutGrid(b, x, y, w, measureOnly) {
+    const s = b.s, high = b.anon ? null : within, g = gridColumns(b, w, high), items = g.items;
+    for (const c of b.children) if (!inFlow(c)) { c.staticPos = [x, y]; absolutes.push(c); }
+    if (!measureOnly) b.anons = items.filter(i => i.it.anon).map(i => i.it);
+    const own = (it, p, all) => { const v = it.anon ? null : it.s[p]; return ((v && v !== 'auto' ? v : s[all]) ?? 'normal').replace(/^(safe|unsafe|first|last)\s+/, ''); };
+    const fills = (it, how) => how === 'stretch' || how === 'normal' && !it.replaced;
+    const was = within; within = null; // while the rows get their size, a height in % is not known
+    const wants = items.map(i => {
+      const it = i.it, [from] = g.columns[i.column.start], to = g.columns[i.column.start + i.column.span - 1][1], aw = to - from; edges(it, aw);
+      const how = own(it, 'justify-self', 'justify-items'), room = aw - it.m[1] - it.m[3]; let iw = declared(it, 'width', aw);
+      if (iw == null && it.replaced) { it.w = null; if (!fills(it, how)) iw = intrinsic(it)[0]; }
+      iw ??= fills(it, how) && !it.mAuto[1] && !it.mAuto[3] ? room : Math.min(maxContent(it), Math.max(room, minWidth(it))); edges(it, aw);
+      it.w = iw = clampW(it, Math.max(0, iw), aw); Object.assign(i, {aw, iw, dx: from + offset(how, room - iw, it.mAuto[3], it.mAuto[1])});
+      const h = clampH(it, declared(it, 'height', null) ?? (it.replaced ? intrinsic(it)[1] : contentHeight(it, iw)), null), size = () => h + it.m[0] + it.m[2]; i.h = h;
+      return {from: i.row.start, to: i.row.start + i.row.span, min: size, max: size, least: size};
+    });
+    const how = s['align-content'] ?? 'normal', sized = sizeTracks(g.rows, wants, high, g.rg, how === 'normal' || how === 'stretch', false);
+    if (!measureOnly) {
+      const rows = positions(g.rows, sized.sizes, sized.total, high, g.rg, how);
+      for (const i of items) {
+        const it = i.it, [from] = rows[i.row.start], ah = rows[i.row.start + i.row.span - 1][1] - from, how = own(it, 'align-self', 'align-items'), room = ah - it.m[0] - it.m[2];
+        const fixed = declared(it, 'height', ah), auto = it.mAuto[0] || it.mAuto[2], ih = clampH(it, fixed ?? (fills(it, how) && !auto ? Math.max(0, room) : i.h), ah);
+        within = ah; layoutBlock(it, x + i.dx, y + from + offset(how, room - ih, it.mAuto[0], it.mAuto[2]), i.aw, i.iw, ih); within = null;
+      }
+    }
+    within = was;
+    return sized.total;
+  }
+  // How far into its area an item goes: auto margins take the free room before the alignment does.
+  const offset = (how, free, before, after) => before || after ? Math.max(0, free) * (before ? after ? .5 : 1 : 0) : how === 'center' ? free / 2 : how === 'end' || how === 'flex-end' || how === 'self-end' || how === 'right' ? free : 0;
+  // The narrowest a box can be without its content sticking out (border box).
+  function minWidth(b) {
+    edges(b, 0);
+    const own = declared(b, 'width', null); if (own != null) return clampW(b, own, null);
+    if (b.replaced) return intrinsic(b)[0];
+    const kind = inner(b.display), each = it => { const v = minWidth(it); return v + it.m[1] + it.m[3]; }; let w = 0;
+    if (kind === 'grid') w = gridColumns(b, null, null, true).total;
+    else if (kind === 'flex') {
+      const l = flexItems(b).map(each);
+      w = (b.s['flex-direction'] || 'row').startsWith('column') ? Math.max(0, ...l) : l.reduce((a, v) => a + v, 0) + (len(b.s['column-gap'], 0, b.s['font-size']) ?? 0) * Math.max(0, l.length - 1);
+    } else {
+      let run = [];
+      const flush = () => {
+        const kept = absolutes.length; let line = 0;
+        for (const a of atomsOf(run, [], [])) {
+          if (a.br || a.space && (a.wrap || a.keep && a.wrap)) { line = 0; continue; }
+          if (a.word && a.wrap || a.box && a.s['white-space'] !== 'nowrap') line = 0;
+          line += a.word ? wordWidth(a.word, a.s) : a.box ? each(a.box) : a.space ? a.space * wordWidth(' ', a.s) : a.w || 0; w = Math.max(w, line);
+        }
+        absolutes.length = kept; run = [];
+      };
+      for (const c of b.children) { if (!inFlow(c)) continue; if (isInline(c)) run.push(c); else { flush(); w = Math.max(w, each(c)); } }
+      flush();
+    }
+    return clampW(b, w + hpb(b), null);
+  }
   const crossWidth = (it, w) => Math.min(maxContent(it), w - (it.m ? it.m[1] + it.m[3] : 0));
   function minContent(b) {
     if (b.replaced) return declared(b, 'width', null) ?? intrinsic(b)[0];
     let m = 0;
-    const walk = n => { if (n.text != null) { for (const t of n.text.split(/\s+/)) if (t) m = Math.max(m, textSize(transform(t, n.s), n.s['font-size'], n.s['font-weight'])[0]); return; } if (n.children) for (const c of n.children) if (inFlow(c)) walk(c); };
+    const walk = n => { if (n.text != null) { for (const t of n.text.split(/\s+/)) if (t) m = Math.max(m, wordWidth(transform(t, n.s), n.s)); return; } if (n.children) for (const c of n.children) if (inFlow(c)) walk(c); };
     walk(b);
     return Math.min(m + hpb(b), maxContent(b));
   }
@@ -1232,7 +1411,7 @@ export function installUi({document, win, measure, image, Element, Input, Select
         g = {m: g.m ? mul(g.m, moved) : moved, drawn: d.m, tag: [...d.m, d.k].map(R6), over, clip}; outer = clip;
       }
       b.m = g.m;
-      const first = list.length, touch = (r, c) => { if (s['pointer-events'] !== 'none') hits.push({el: b.el, r, clip: c, g}); };
+      const first = list.length, touch = (r, c) => { if (s['pointer-events'] !== 'none') hits.push({el: b.el.host ?? b.el, r, clip: c, g}); };
       const tag = from => { if (g.tag) for (let k = from; k < list.length; k++) g.over.length ? list[k].push(g.tag, g.over) : list[k].push(g.tag); };
       const o = op * (s.opacity == null ? 1 : Math.max(0, Math.min(1, +s.opacity)));
       const visible = s.visibility !== 'hidden' && s.visibility !== 'collapse';
@@ -1288,7 +1467,7 @@ export function installUi({document, win, measure, image, Element, Input, Select
     for (let k = cast.length - 1; k >= 0; k--) if (!cast[k].inset) shadow(cast[k], r, radius);
     if (bg && bg[3] > 0) list.push(['f', ...r.map(R2), R2(radius), rgba(bg, o), clip]);
     const img = s['background-image'];
-    if (img && img !== 'none') { const g = gradient(img, cur); if (g) list.push(['g', ...r.map(R2), g.dir, g.stops.map(st => [R2(st[0]), ...rgba(st.slice(1), o)]), R2(radius), clip]); }
+    if (img && img !== 'none') { const l = splitTop(img); for (let k = l.length - 1; k >= 0; k--) if (l[k] !== 'none') layer(list, b, l[k], k, r, radius, clip, o); }
     if (cast.some(d => d.inset)) {
       const e = b.bd || [0, 0, 0, 0], q = [r[0] + e[3], r[1] + e[0], r[2] - e[1] - e[3], r[3] - e[0] - e[2]];
       for (let k = cast.length - 1; k >= 0; k--) if (cast[k].inset) shadow(cast[k], q, Math.max(0, radius - Math.max(e[0], e[3])));
@@ -1303,12 +1482,46 @@ export function installUi({document, win, measure, image, Element, Input, Select
       }
     }
   }
+  // One background layer: an image or a gradient in tiles, over the box r.
+  function layer(list, b, v, k, r, radius, clip, o) {
+    const s = b.s, fs = s['font-size'], part = (p, initial) => { const l = splitTop(s['background-' + p] ?? initial); return l[k % l.length]; };
+    const el = /^url\(/i.test(v) ? backdrop(v) : null; if (!el && /^url\(/i.test(v) || o <= 0) return;
+    const e = b.bd || [0, 0, 0, 0], i = b.pd || [0, 0, 0, 0], from = part('origin', 'padding-box'), d = SIDES.map((_, n) => from === 'border-box' ? 0 : e[n] + (from === 'content-box' ? i[n] : 0));
+    const size = sizeOf(part('size', 'auto')), at = placeOf(part('position', '0% 0%')), [rx, ry = rx] = {'repeat-x': ['repeat', 'no-repeat'], 'repeat-y': ['no-repeat', 'repeat']}[part('repeat', 'repeat')] ?? words(part('repeat', 'repeat'));
+    const stops = g => g.stops.map(st => [R6(st[0]), ...rgba(st.slice(1), o)]);
+    if (!el && size[0] === 'auto' && !size[1]?.match(/\d/) && at.join() === '0%,0%') { const g = gradient(v, s.color, r[2], r[3], fs); if (g) list.push(['g', ...r.map(R2), g.dir, stops(g).map(st => [R2(st[0]), ...st.slice(1)]), R2(radius), clip]); return; }
+    const q = [r[0] + d[3], r[1] + d[0], r[2] - d[1] - d[3], r[3] - d[0] - d[2]]; if (q[2] <= 0 || q[3] <= 0) return;
+    const nw = el?.naturalWidth ?? q[2], nh = el?.naturalHeight ?? q[3]; let w, h;
+    if (size.length === 1) { const f = el ? size[0] === 'cover' ? Math.max(q[2] / nw, q[3] / nh) : Math.min(q[2] / nw, q[3] / nh) : 1; w = nw * f; h = nh * f; }
+    else { w = len(size[0], q[2], fs); h = len(size[1], q[3], fs); if (w == null && h == null) { w = nw; h = nh; } else if (el) { w ??= h * nw / nh; h ??= w * nh / nw; } else { w ??= q[2]; h ??= q[3]; } }
+    if (!(w > 0 && h > 0)) return;
+    // Along one axis: the size, where the first tile is, the step (0: one tile) and the tiles that show.
+    const axis = (how, size, start, room, p, a, z) => {
+      if (how === 'round') size = room / Math.max(1, Math.round(room / size));
+      let step = how === 'no-repeat' ? 0 : size, first = start + (len(p, room - size, fs) ?? 0);
+      if (how === 'space') { const n = Math.floor(room / size); if (n > 1) { step = (room - size) / (n - 1); first = start; } else step = 0; }
+      return {size, step, first, n: step ? [Math.ceil((a - first - size) / step + 1e-6), Math.floor((z - first) / step - 1e-6)] : first < z && first + size > a ? [0, 0] : [0, -1]};
+    };
+    const X = axis(rx, w, q[0], q[2], at[0], r[0], r[0] + r[2]), Y = axis(ry, h, q[1], q[3], at[1], r[1], r[1] + r[3]), n = (X.n[1] - X.n[0] + 1) * (Y.n[1] - Y.n[0] + 1); w = X.size; h = Y.size;
+    if (X.n[1] < X.n[0] || Y.n[1] < Y.n[0]) return;
+    const g = el ? null : gradient(v, s.color, w, h, fs), hard = g?.stops.some((st, k) => k && st[0] === g.stops[k - 1][0]); if (!el && !g) return; // hard: lines, as sharp as the pixels
+    const x = X.first + X.n[0] * X.step, y = Y.first + Y.n[0] * Y.step, near = .01;
+    const single = n === 1, covers = single && x <= r[0] + near && y <= r[1] + near && x + w >= r[0] + r[2] - near && y + h >= r[1] + r[3] - near;
+    const clear = !radius || single && (x >= r[0] + radius && x + w <= r[0] + r[2] - radius || y >= r[1] + radius && y + h <= r[1] + r[3] - radius); // no tile reaches a round corner
+    if (el && single && (clear || covers)) {
+      const to = intersect([x, y, w, h], r), f = nw / w, u = nh / h;
+      if (to[2] > 0 && to[3] > 0) list.push(['i', ...to.map(R2), imageOf(el), [(to[0] - x) * f, (to[1] - y) * u, to[2] * f, to[3] * u].map(R2), covers ? R2(radius) : 0, R2(o), clip]);
+    } else if (n <= 16 && clear && !hard) {
+      const cut = clip ? intersect(clip, r) : r;
+      for (let j = Y.n[0]; j <= Y.n[1]; j++) for (let t = X.n[0]; t <= X.n[1]; t++) { const to = [X.first + t * X.step, Y.first + j * Y.step, w, h].map(R2); list.push(el ? ['i', ...to, imageOf(el), [0, 0, nw, nh], 0, R2(o), cut] : ['g', ...to, g.dir, stops(g), 0, cut]); }
+    } else list.push(['p', ...r.map(R2), el ? imageOf(el) : [g.dir, stops(g)], [x - r[0], y - r[1], w, h, X.step, Y.step].map(R6), R2(radius), el ? R2(o) : 1, clip]);
+  }
   function text(list, run, clip, o) {
     const c = run.s.color; if (!c) return;
-    const cast = shadows(run.s['text-shadow'], run.s);
-    for (let k = cast.length - 1; k >= 0; k--) { const d = cast[k]; if (d.color[3] * o > 0) list.push(['T', R2(run.x + d.x), R2(run.y + d.y), R2(run.w), R2(run.h), run.text, R2(run.s['font-size']), run.s['font-weight'], rgba(d.color, o), R2(d.blur), clip]); }
+    const cast = shadows(run.s['text-shadow'], run.s), ls = +run.s['letter-spacing'] || 0, words = ls ? [run.text, R6(ls)] : run.text; // with letter-spacing: [text, spacing]
+    for (let k = cast.length - 1; k >= 0; k--) { const d = cast[k]; if (d.color[3] * o > 0) list.push(['T', R2(run.x + d.x), R2(run.y + d.y), R2(run.w), R2(run.h), words, R2(run.s['font-size']), run.s['font-weight'], rgba(d.color, o), R2(d.blur), clip]); }
     if (c[3] === 0) return;
-    list.push(['t', R2(run.x), R2(run.y), R2(run.w), R2(run.h), run.text, R2(run.s['font-size']), run.s['font-weight'], rgba(c, o), clip]);
+    list.push(['t', R2(run.x), R2(run.y), R2(run.w), R2(run.h), words, R2(run.s['font-size']), run.s['font-weight'], rgba(c, o), clip]);
   }
   function control(list, b, clip, o) {
     const el = b.el, s = b.s, r = [b.x, b.y, b.w, b.h];
@@ -1522,13 +1735,13 @@ export function installUi({document, win, measure, image, Element, Input, Select
     if (!Object.getOwnPropertyDescriptor(Element.prototype, name)) Object.defineProperty(Element.prototype, name, {get() { flush(this); const b = boxes.get(this); return b ? f(b) : 0; }, configurable: true});
   if (!Object.getOwnPropertyDescriptor(Input.prototype, 'checked')) Object.defineProperty(Input.prototype, 'checked', {get() { return this._checked ?? this.hasAttribute('checked'); }, set(v) { this._checked = !!v; }, configurable: true});
   for (const C of [Element, Select]) if (!Object.getOwnPropertyDescriptor(C.prototype, 'disabled')) Object.defineProperty(C.prototype, 'disabled', {get() { return this.hasAttribute('disabled'); }, set(v) { v ? this.setAttribute('disabled', '') : this.removeAttribute('disabled'); }, configurable: true});
-  win.getComputedStyle = el => {
+  win.getComputedStyle = (el, pseudo) => {
     flush(el);
-    const s = (styles && styles.get(el)) || {};
+    const kind = pseudo && /^::?(before|after)$/i.exec(pseudo)?.[1].toLowerCase(), s = (styles && styles.get(kind ? pseudos.get(el)?.[kind] : el)) || {};
     const get = p => {
       const v = s[p];
       if (p === 'transform' && v && v !== 'none') { const b = boxes.get(el); return `matrix(${matrixOf(v, b?.w ?? 0, b?.h ?? 0, s['font-size']).map(num).join(', ')})`; }
-      return v == null ? '' : Array.isArray(v) ? `rgba(${v[0]}, ${v[1]}, ${v[2]}, ${v[3]})` : p === 'font-size' ? v + 'px' : String(v); };
+      return v == null ? '' : Array.isArray(v) ? `rgba(${v[0]}, ${v[1]}, ${v[2]}, ${v[3]})` : p === 'font-size' || p === 'letter-spacing' && typeof v === 'number' ? v + 'px' : String(v); };
     return new Proxy({getPropertyValue: get}, {get: (t, k) => k in t ? t[k] : typeof k === 'string' ? get(kebab(k)) : undefined});
   };
 
@@ -1539,12 +1752,12 @@ export function installUi({document, win, measure, image, Element, Input, Select
     // After the frame's animation callbacks: the display list as JSON when it changed, else null.
     // time: the frame's requestAnimationFrame time in ms, the clock of the transitions.
     frame(force, time = now) {
-      now = time;
+      now = time; turn++;
       const {list, hits: h} = layout(); hits = h;
       const all = list.concat(popupList());
       if (images.size) dropImages();
       // After the frame's styles, so what a listener changes shows in the next frame.
-      for (const [el, type, propertyName, elapsedTime] of ended.splice(0)) el.dispatchEvent(d => d.makeEvent(type, {[type.startsWith('animation') ? 'animationName' : 'propertyName']: propertyName, elapsedTime, pseudoElement: '', cancelable: false}));
+      for (const [el, type, propertyName, elapsedTime] of ended.splice(0)) (el.host ?? el).dispatchEvent(d => d.makeEvent(type, {[type.startsWith('animation') ? 'animationName' : 'propertyName']: propertyName, elapsedTime, pseudoElement: el.pseudo ? '::' + el.pseudo : '', cancelable: false}));
       const json = JSON.stringify(all);
       if (json === last && !force) return null;
       last = json; return json;

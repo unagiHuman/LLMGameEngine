@@ -11,9 +11,11 @@ public interface IHtmlTextRasterizer
     int Padding { get; }
     (double Width, double Height) Measure(string text, double pixels, int weight);
     Texture2DAsset Cook(string text, double pixels, int weight);
+    /// <summary>With <paramref name="spacing"/> pixels more after each character (CSS letter-spacing).</summary>
+    Texture2DAsset Cook(string text, double pixels, int weight, double spacing) => Cook(text, pixels, weight);
 }
 
-public enum HtmlDrawKind { Fill, Ring, Edges, Gradient, Text, Shadow, TextShadow, Image }
+public enum HtmlDrawKind { Fill, Ring, Edges, Gradient, Text, Shadow, TextShadow, Image, Pattern }
 
 /// <summary>One item of an HTML display list. Lengths are CSS pixels, colours are sRGB 0-255 with alpha 0-1.</summary>
 public sealed record HtmlDrawItem(HtmlDrawKind Kind, double X, double Y, double Width, double Height)
@@ -29,6 +31,11 @@ public sealed record HtmlDrawItem(HtmlDrawKind Kind, double X, double Y, double 
     public string Text { get; init; } = "";
     public double FontSize { get; init; }
     public int FontWeight { get; init; } = 400;
+    /// <summary>Text: more room after each character.</summary>
+    public double LetterSpacing { get; init; }
+    /// <summary>Pattern: an image (or, with Stops, a gradient) again and again inside the box: x and y of the first tile from the box,
+    /// its width and height, and the steps to the next (0: only one).</summary>
+    public double[] Tile { get; init; } = [];
     /// <summary>Shadow: how far it is moved from the box, its CSS blur (twice the standard deviation) and growth.</summary>
     public double OffsetX { get; init; }
     public double OffsetY { get; init; }
@@ -72,7 +79,7 @@ public sealed partial class HtmlUiPainter(IHtmlTextRasterizer text)
         }
         double page = scale;
         float S(double v) => (float)(v * scale);
-        foreach (var e in items)
+        foreach (var e in items.SelectMany(i => Fitting(i, page)))
         {
             var canvas = flat; scale = page;
             if (e.Transform is { } m)
@@ -120,20 +127,41 @@ public sealed partial class HtmlUiPainter(IHtmlTextRasterizer text)
                 case HtmlDrawKind.Shadow: Shadow(canvas, e, r, scale, clip, Room); break;
                 case HtmlDrawKind.TextShadow: TextShadow(canvas, e, r, scale, clip, Room); break;
                 case HtmlDrawKind.Image: Image(canvas, e, r, scale, clip, Room); break;
+                case HtmlDrawKind.Pattern: Pattern(canvas, e, r, scale, clip, Room); break;
                 case HtmlDrawKind.Text:
                 {
                     var color = Color(e.Colors[0]);
                     if (color.W <= 0 || string.IsNullOrWhiteSpace(e.Text) || !Room(1)) break;
                     double px = e.FontSize * scale;
-                    var tex = Cached($"t|{e.FontWeight}|{px.ToString("R", CultureInfo.InvariantCulture)}|{e.Text}", () => text.Cook(e.Text, px, e.FontWeight));
+                    var tex = Cached($"t|{e.FontWeight}|{px.ToString("R", CultureInfo.InvariantCulture)}{Spacing(e, scale)}|{e.Text}", () => text.Cook(e.Text, px, e.FontWeight, e.LetterSpacing * scale));
                     canvas.AddImage(tex, new((float)Math.Round(r.X) - text.Padding, (float)Math.Round(r.Y) - text.Padding, tex.Width, tex.Height), color, null, clip);
                     break;
                 }
             }
         }
-        // Textures no layer used for 120 builds are dropped (the renderer frees its copies when a frame stops using them).
-        foreach (var key in textures.Where(p => frame - p.Value.Used > 120).Select(p => p.Key).ToList()) textures.Remove(key);
+        // Textures no layer used for 120 builds are dropped (the renderer frees its copies when a frame stops using them); a pattern,
+        // which can be as large as the page and new in each frame while it moves, after 2.
+        foreach (var key in textures.Where(p => frame - p.Value.Used > (p.Key[0] == 'p' ? 2 : 120)).Select(p => p.Key).ToList()) textures.Remove(key);
         return quads == 0 ? null : output.Build();
+    }
+
+    private static string Spacing(HtmlDrawItem e, double scale) => e.LetterSpacing == 0 ? "" : "+" + (e.LetterSpacing * scale).ToString("R", CultureInfo.InvariantCulture);
+
+    // A line of text longer than one texture, in parts that fit: cut at a space where there is one. (A transformed one is made smaller.)
+    private IEnumerable<HtmlDrawItem> Fitting(HtmlDrawItem e, double scale)
+    {
+        double room = MaximumSide - 2 * text.Padding - 8 - 6 * e.Blur * scale;
+        if (e.Kind is not (HtmlDrawKind.Text or HtmlDrawKind.TextShadow) || e.Transform is not null || e.Width * scale <= room || room < 64) { yield return e; yield break; }
+        var ends = StringInfo.ParseCombiningCharacters(e.Text).Skip(1).Append(e.Text.Length).ToArray(); double spacing = e.LetterSpacing * scale, px = e.FontSize * scale;
+        double Width(int from, int to) => text.Measure(e.Text[from..to], px, e.FontWeight).Width + spacing * ends.Count(k => k > from && k <= to);
+        for (int start = 0, first = 0; start < e.Text.Length;)
+        {
+            int low = first, high = ends.Length - 1; // the last end that fits
+            while (low < high) { int middle = (low + high + 1) / 2; if (Width(start, ends[middle]) <= room) low = middle; else high = middle - 1; }
+            int cut = low; if (cut < ends.Length - 1) for (int k = low; k > first; k--) if (e.Text[ends[k] - 1] == ' ') { cut = k; break; }
+            yield return e with { X = e.X + (Width(0, start) / scale), Width = Width(start, ends[cut]) / scale, Text = e.Text[start..ends[cut]] };
+            start = ends[cut]; first = cut + 1;
+        }
     }
 
     private Texture2DAsset Cached(string key, Func<Texture2DAsset> make)
