@@ -1,0 +1,116 @@
+using System.Numerics;
+
+namespace MeatVolumePrototype;
+
+/// <summary>
+/// One evening at the camp, from the cold wood to the last bite. It only watches the meat, the hide and the fire and says what could be done next;
+/// nothing is locked, so a player may skin the leg before making the fire, or cut a slice through a small opening in the hide.
+/// </summary>
+internal sealed class MeatNight(MeatVolume volume, MeatSoft soft, MeatScene scene, MeatMeal meal)
+{
+    public enum Aim { Title, Fire, Hide, Meat, Grill, Eat, Plate }
+    public static readonly string[] Steps = ["火", "皮", "肉", "焼く", "食べる"];
+    /// <summary>Grams: a smaller scrap does not count as a piece of meat for the fire.</summary>
+    public const float Portion = 40;
+    private const int Every = 7; private readonly float gram = (float)(volume.H * volume.H * volume.H * 1.06e6); private readonly int whole = scene.Skin?.Points ?? 0;
+    private readonly HashSet<int> freed = []; private readonly List<(Taste Taste, string Name)> eaten = []; private int looked; private bool open;
+
+    public Aim Now { get; private set; } = Aim.Title;
+    /// <summary>Seconds since the first click, and since the present aim began.</summary>
+    public float Time { get; private set; }
+    public float Since { get; private set; }
+    /// <summary>The player left the fire place for the leg before the fire burned.</summary>
+    public bool Away { get; private set; }
+    public bool Lit => scene.Kindle is not { Active: true };
+    public bool Lighting => !Lit && !Away && Now is not (Aim.Title or Aim.Plate);
+    public bool Playing => Now is not (Aim.Title or Aim.Plate);
+    public string Hint { get; private set; } = "";
+    /// <summary>What came off the bone just now, to be said once.</summary>
+    public string? News { get; set; }
+    public bool[] Done { get; } = new bool[5];
+    public float OffBone { get; private set; }
+    public float Eaten => eaten.Sum(e => e.Taste.Grams);
+    public int Bites => eaten.Count;
+
+    public void Begin() { if (Now == Aim.Title) Go(Lit ? Aim.Hide : Aim.Fire); }
+    /// <summary>Leaves the unfinished fire for the leg, or goes back to it. Not while an ember is alive in the hands.</summary>
+    public bool Turn() { if (Lit || !Playing || !Away && scene.Kindle!.Now != MeatKindle.Step.Drill) return false; Away = !Away; if (Away) { scene.Kindle!.Hand = null; scene.Kindle.Blowing = false; } looked = 0; return true; }
+    private void Go(Aim next) { if (next == Now) return; Now = next; Since = 0; }
+
+    /// <summary>A view that suits the aim. The fire place has its own.</summary>
+    public (float Yaw, float Pitch, float Distance, Vector3 Target)? View => Now switch
+    {
+        Aim.Title => (.42f, .34f, 1.12f, new(.12f, .02f, 0)),
+        Aim.Hide => (.10f, .85f, .66f, new(-.005f, -.01f, .01f)),
+        Aim.Meat => (.05f, .95f, .80f, new(-.005f, -.01f, .015f)),
+        Aim.Grill or Aim.Eat => (.20f, .75f, .95f, new(.19f, -.03f, -.03f)),
+        _ => null,
+    };
+
+    /// <summary>What the piece in the hand is called.</summary>
+    public string Name(int piece)
+    {
+        if (volume.Kind is not { } kind) return "肉"; var many = new int[MeatLeg.Names.Length]; for (int i = 0; i < volume.Inside.Length; i += Every) if (volume.Inside[i] && kind[i] is > 0 and <= MeatLeg.Muscles && soft.PieceOf(i) == piece) many[kind[i]]++;
+        int best = Array.IndexOf(many, many.Max()); return best == 0 ? "肉" : MeatLeg.Names[best];
+    }
+    public void Ate(Taste taste, string name) { eaten.Add((taste, name)); Done[4] = true; looked = 0; }
+
+    private sealed class Lump { public int Count, Low, High; public Vector3 Sum; public float Under, Over; public int Black, Skin; public List<float> Peak = []; public Dictionary<int, List<float>> Bites = []; public Vector3 Middle => Sum / Count; }
+
+    /// <summary>Call between two steps of the meat, sixty times a second. Looks at the meat four times a second.</summary>
+    public void Step(float dt)
+    {
+        Since += dt; if (!Playing) return; Time += dt; if (looked-- > 0) return; looked = 15;
+        var lumps = new Dictionary<int, Lump>(); var heat = scene.Heat; var all = new int[MeatLeg.Muscles + 1]; var off = new int[MeatLeg.Muscles + 1]; var bony = new Dictionary<int, bool>();
+        for (int i = 0; i < volume.Inside.Length; i += Every)
+        {
+            if (!volume.Inside[i] || volume.IsBone(i)) continue; int piece = soft.PieceOf(i); if (piece < 0) continue; if (!bony.TryGetValue(piece, out bool on)) bony[piece] = on = soft.HasBone(piece); int kind = volume.Kind?[i] ?? 0; if (kind is > 0 and <= MeatLeg.Muscles) { all[kind]++; if (!on) off[kind]++; }
+            if (on) continue; if (!lumps.TryGetValue(piece, out var l)) lumps[piece] = l = new(); l.Count++; l.Sum += soft.At(i); l.Peak.Add(heat.Peak[i]); int patch = i % volume.Nx / 15 + 64 * (i / (volume.Nx * volume.Ny) / 15); if (!l.Bites.TryGetValue(patch, out var b)) l.Bites[patch] = b = []; b.Add(heat.Peak[i]);
+        }
+        OffBone = lumps.Values.Sum(l => l.Count) * Every * gram; foreach (int small in lumps.Where(l => l.Value.Count * Every * gram < Portion).Select(l => l.Key).ToArray()) lumps.Remove(small);
+        for (int kind = 1; kind <= MeatLeg.Muscles; kind++) if (all[kind] > 0 && off[kind] > .7f * all[kind] && freed.Add(kind) && !Done[4]) News = $"{MeatLeg.Names[kind]}が取れた　{off[kind] * Every * gram:F0} g";
+        // Meat with the hide still on it is not ready for the fire.
+        foreach (int covered in lumps.Keys.Where(p => scene.Skin?.Covers(p) == true).ToArray()) lumps.Remove(covered);
+        float bare = scene.Skin is { } skin ? skin.Free / (float)skin.Points : 1; Done[0] = Lit; Done[1] |= bare > .55f || lumps.Count > 0; Done[2] |= lumps.Count > 0; open |= scene.Skin is { } cut && cut.Points > whole;
+        // The largest piece over the fire: how far each side has browned.
+        Lump? frying = null; int its = -1; if (scene.Fire is { } fire) foreach (var (p, l) in lumps) if (fire.Over(l.Middle) && l.Middle.Y < fire.Top + .07f && (frying is null || l.Count > frying.Count)) (frying, its) = (l, p);
+        float core = 0; if (frying is not null)
+        {
+            float middle = frying.Middle.Y; for (int i = 0; i < volume.Inside.Length; i += Every) { if (!volume.Inside[i] || soft.PieceOf(i) != its) continue; bool skinned = false; for (int axis = 0; axis < 3; axis++) skinned |= !volume.Linked(i, axis) || !volume.Linked(i - volume.Step(axis), axis); if (!skinned) continue; frying.Skin++; if (heat.Brown[i] > 2.6f) frying.Black++; if (soft.At(i).Y < middle) { frying.Low++; frying.Under += heat.Brown[i]; } else { frying.High++; frying.Over += heat.Brown[i]; } }
+            core = Coldest(frying);
+        }
+        float best = lumps.Count == 0 ? 0 : lumps.Values.Max(Coldest); Done[3] |= best >= 48;
+        if (!Lit && !Away) Go(Aim.Fire); else if (!Done[1]) Go(Aim.Hide); else if (lumps.Count == 0 && !Done[4]) Go(Aim.Meat); else if (!Lit) Go(Aim.Fire); else Go(Done[3] ? Aim.Eat : Aim.Grill);
+        Hint = Now switch
+        {
+            Aim.Fire when Away => "肉は用意できた。T で焚き火へ戻り、火を起こす",
+            Aim.Fire => scene.Kindle!.Now == MeatKindle.Step.Drill ? "先に肉をさばくなら T" : "",
+            Aim.Hide when !open => "右ドラッグで、脚の上に長い切れ目を入れる",
+            Aim.Hide when bare < .10f => "切れ目の端を左ドラッグでつまみ、外へめくる",
+            Aim.Hide => "Q で刃を寝かせ、左でめくりながら右も押すと、付け根がはがれる",
+            Aim.Meat => "筋肉を左ドラッグでつまんで引き離す。骨の際は右ドラッグで切る",
+            _ when lumps.Count == 0 => Done[4] ? "肉をもっと外すか、Enter でごちそうさま" : "",
+            _ when frying is null => Done[4] ? "次の肉を網へ運ぶか、Enter でごちそうさま" : best >= 48 ? "肉に重ねて Space でかじる" : "肉を左ドラッグで網へ運ぶ。右ドラッグで薄く切ると早く焼ける",
+            _ when frying.Black > .30f * frying.Skin => "焦げてきた！　火から離そう",
+            _ when frying.Low > 0 && frying.High > 0 && frying.Under / frying.Low > .28f && frying.Over / frying.High < .12f => "下の面に焼き目がついた。肉に重ねて F で裏返す",
+            _ when core < 48 => "中はまだ冷たい。じっくり焼く",
+            _ when core < 56 => "中はレア。もう少しで、いちばんうまい",
+            _ when core < 62 => "今が食べごろ！　肉に重ねて Space でかじる",
+            _ => "よく火が通った。肉に重ねて Space でかじる",
+        };
+    }
+    // A bite is judged by the coolest quarter of its own meat, so the piece is ready when its coldest mouthful is: patches of 3 cm, scraps left out.
+    private static float Coldest(Lump l) { var full = l.Bites.Values.Where(b => b.Count >= 60).ToList(); if (full.Count == 0) full = [l.Peak]; return full.Min(Core); }
+    private static float Core(List<float> peak) { peak.Sort(); return peak.Take(Math.Max(1, peak.Count / 4)).Average(); }
+
+    /// <summary>What the evening came to. Only after something was eaten.</summary>
+    public sealed record Summary(int Stars, string Dish, string Words, IReadOnlyList<(string Name, string Value)> Lines);
+    public Summary? Result { get; private set; }
+    public bool Finish()
+    {
+        if (!Playing || eaten.Count == 0 || meal.Active) return false; double burnt = 0; for (int i = 0; i < volume.Inside.Length; i++) if (volume.Inside[i] && !volume.IsBone(i) && scene.Heat.Brown[i] > 2.6f) burnt += gram; burnt += eaten.Sum(e => e.Taste.Burnt ? e.Taste.Grams : 0);
+        var top = eaten.MaxBy(e => e.Taste.Stars * 1000 + e.Taste.Juice); int stars = (int)MathF.Round(eaten.Sum(e => e.Taste.Stars * e.Taste.Grams) / Eaten); int minutes = (int)Time / 60, seconds = (int)Time % 60;
+        string words = stars == 0 ? "腹はふくれたが、次はもっとうまく焼きたい" : burnt > 60 ? "うまかった。でも、焦がした分がもったいない" : stars == 3 ? "言うことなし。火と肉に感謝して、眠ろう" : Eaten < 80 ? "うまい。もう少し食べてもよかった" : "いい夜だ。腹も心も温まった";
+        Result = new(stars, $"{top.Taste.Title}の{top.Name}", words, [("食べた量", $"{Eaten:F0} g（{Bites} 口）"), ("外した肉", $"{OffBone + Eaten:F0} g"), ("焦がした量", $"{burnt:F0} g"), ("かかった時間", minutes > 0 ? $"{minutes} 分 {seconds} 秒" : $"{seconds} 秒")]); Go(Aim.Plate); return true;
+    }
+}

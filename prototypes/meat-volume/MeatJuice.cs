@@ -11,7 +11,7 @@ namespace MeatVolumePrototype;
 public sealed class MeatJuice
 {
     public const int Most = 420;
-    private struct Bead { public int Grain, Piece; public Vector3 Rest, Normal, At, Way, Speed; public float Grams, Shown, Red; public bool Falls; }
+    private struct Bead { public int Grain, Piece; public Vector3 Rest, Normal, At, Way, Speed; public float Grams, Shown, Red, Let, Age; public bool Falls; }
     private readonly Bead[] beads = new Bead[Most]; private int count; private readonly MeatVolume volume; private readonly MeatSoft soft; private readonly MeatHeat heat; private readonly Random random = new(3);
     private sealed class Well { public float Skin, Cut; public List<MeatHeat.Site> Wounds = []; }
     private readonly Dictionary<int, Well> wells = []; public readonly Pool Plate, Board; private int beat;
@@ -24,7 +24,12 @@ public sealed class MeatJuice
     /// <summary>Grams that boil away on the open plate per second of cooking.</summary>
     public float Boiling { get; private set; }
     public float Ground => soft.PlateTop;
-    internal void Falling(Action<Vector3, Vector3, float> see) { for (int n = 0; n < count; n++) if (beads[n].Falls) see(beads[n].At, beads[n].Speed, Radius(beads[n].Grams)); }
+    /// <summary>Drops in the air: place, speed, radius, seconds since they came loose, and a number of their own.</summary>
+    internal void Falling(Action<Vector3, Vector3, float, float, int> see) { for (int n = 0; n < count; n++) if (beads[n].Falls) see(beads[n].At, beads[n].Speed, Ball(beads[n].Grams), beads[n].Age, beads[n].Grain); }
+    /// <summary>Beads that have swollen below the lump: the point where they hold on, the radius, how far they have come down, 0 to 1, and how far the neck is drawn out, in metres.</summary>
+    internal void Hanging(Action<Vector3, float, float, float> see) { for (int n = 0; n < count; n++) { ref readonly var b = ref beads[n]; if (b.Falls) continue; float down = b.Let > 0 ? 1 : Math.Clamp((-b.Way.Y - .35f) / .4f, 0, 1) * Math.Clamp((b.Shown - .010f) / .030f, 0, 1); if (down > .02f) see(b.At, Ball(b.Shown), down, Sag(b)); } }
+    /// <summary>Seconds in which the neck of a drop thins until it breaks, and how far the drop sinks meanwhile. Fat is thick, so it draws a thread.</summary>
+    private const float Necking = .30f; private static float Sag(in Bead b) => b.Let <= 0 ? 0 : 4.6f * Ball(b.Grams) * MathF.Pow(Math.Min(1, b.Let / Necking), 2.4f);
     /// <summary>Set: no plate catches the juice; it drips between the bars into the embers.</summary>
     public MeatFire? Fire;
     public int Running { get; private set; }
@@ -85,6 +90,8 @@ public sealed class MeatJuice
 
     /// <summary>Base radius of a bead, metres. Heavy beads spread instead of growing taller.</summary>
     private static float Radius(float grams) { float a = .01084f * MathF.Cbrt(grams); return a < .0026f ? a : .0026f * MathF.Pow(a / .0026f, 1.4f); }
+    /// <summary>Radius of a free ball of juice. On the meat a bead is flat and wide, so <see cref="Radius"/> is larger.</summary>
+    private static float Ball(float grams) => .0062f * MathF.Cbrt(grams);
     private const float Heavy = .0045f;
     /// <summary>On a level face juice lies as a film over half a millimetre deep; on a wall it hangs together as a drop.</summary>
     private static float Reach(in Bead b, float grams) { float wall = Radius(grams) * 1.5f, flat = Math.Min(.012f, .034f * MathF.Sqrt(grams)), t = Math.Clamp((b.Way.Y - .6f) / .3f, 0, 1); return wall + (Math.Max(wall, flat) - wall) * t; }
@@ -134,14 +141,15 @@ public sealed class MeatJuice
         b.Shown += (b.Grams - b.Shown) * Math.Min(1, 7 * dt);
         if (b.Falls)
         {
-            b.Speed.Y -= 9.81f * dt; b.At += b.Speed * dt; if (Fire is not null && MathF.Abs(b.At.X) > soft.BoardHalf.X) { if (Fire.Over(b.At) ? b.At.Y < Fire.Embers(b.At.X, b.At.Z) : b.At.Y < Fire.Ground) { if (Fire.Over(b.At)) { Fire.Drop(b.At, b.Grams); Fallen++; } else Lost += b.Grams; b.Grams = 0; } return true; } if (Over(b.At) is { } pool) { if (b.At.Y < soft.PlateTop + .001f) { pool.Add(b.At, b.Grams); Fallen++; b.Grams = 0; } } else if (b.At.Y < soft.TableTop) { Lost += b.Grams; b.Grams = 0; } return true;
+            b.Age += dt; b.Speed.Y -= 9.81f * dt; b.At += b.Speed * dt; if (Fire is not null && MathF.Abs(b.At.X) > soft.BoardHalf.X) { if (Fire.Over(b.At) ? b.At.Y < Fire.Embers(b.At.X, b.At.Z) : b.At.Y < Fire.Ground) { if (Fire.Over(b.At)) { Fire.Drop(b.At, b.Grams); Fallen++; } else Lost += b.Grams; b.Grams = 0; } return true; } if (Over(b.At) is { } pool) { if (b.At.Y < soft.PlateTop + .001f) { pool.Add(b.At, b.Grams); Fallen++; b.Grams = 0; } } else if (b.At.Y < soft.TableTop) { Lost += b.Grams; b.Grams = 0; } return true;
         }
-        if (soft.Carry(b.Grain, b.Rest, b.Normal) is not { } now || soft.PieceOf(b.Grain) is var piece && piece < 0) { b.Falls = true; b.Speed = default; return true; }
-        b.Piece = piece; b.At = now.At; b.Way = now.Way; if (b.Grams < .0009f) { float dry = Math.Min(b.Grams, b.Grams * .05f * dt + 1e-6f); b.Grams -= dry; Dried += dry; }
+        if (soft.Carry(b.Grain, b.Rest, b.Normal) is not { } now || soft.PieceOf(b.Grain) is var piece && piece < 0) { Lost += b.Grams; b.Grams = 0; return true; } // it went with its mouthful or crumb
+        b.Piece = piece; b.At = now.At; b.Way = now.Way; if (b.Let > 0) { b.Let += dt; if (b.Let >= Necking) { float ball = Ball(b.Grams); b.At -= Vector3.UnitY * (Sag(b) + ball); b.Speed = new(0, -4.6f * 2.4f * ball / Necking, 0); b.Falls = true; b.Age = 0; } return true; } if (b.Grams < .0009f) { float dry = Math.Min(b.Grams, b.Grams * .05f * dt + 1e-6f); b.Grams -= dry; Dried += dry; }
         var down = new Vector3(0, -1, 0); var along = down - b.Way * Vector3.Dot(down, b.Way); float steep = along.Length();
         // At the foot of the lump the bead joins the pool.
         if (b.At.Y < soft.PlateTop + .0032f && Over(b.At) is { } ground && (Fire is null || ground != Plate)) { ground.Add(b.At + b.Way with { Y = 0 } * .004f, b.Grams); b.Grams = 0; return false; }
-        if (b.Way.Y < -.55f && b.Grams > (Fire is null ? .016f : .045f) || b.Way.Y < -.1f && steep < .35f && b.Grams > .011f) { b.Falls = true; b.Speed = default; return true; }
+        // Over the fire few heavy drops fall, one here and one there, each after it has swollen; no two places let go at the same weight.
+        float hold = Fire is null ? 1 : .50f + .45f * MathF.Abs(MathF.Sin(b.Grain * 12.9898f)); if (b.Way.Y < -.55f && b.Grams > (Fire is null ? .016f : .045f) * hold || b.Way.Y < -.1f && steep < .35f && b.Grams > (Fire is null ? .011f : .014f) * hold) { if (Fire is null) b.Falls = true; else b.Let = 1e-4f; b.Speed = default; return true; }
         float drive = b.Grams * steep / Heavy; if (drive < 1 || steep < .02f) { b.Speed *= MathF.Exp(-9 * dt); return false; }
         var speed = along / steep * Math.Min(.085f, .006f + .022f * (drive - 1)); b.Speed += (speed - b.Speed) * Math.Min(1, 10 * dt); b.Rest += soft.Uncarry(b.Grain, b.Speed * dt); Settle(ref b);
         // A runner leaves a few small beads behind.
@@ -208,7 +216,7 @@ public sealed class MeatJuice
     /// <summary>All beads as one mesh of small domes. Null when there are none.</summary>
     public ForwardMesh? Mesh(Vector3 eye, string hash)
     {
-        Span<int> seen = stackalloc int[Domes]; int shown = 0; for (int n = 0; n < count && shown < Domes - spits.Length; n++) if (beads[n].Falls || beads[n].Shown > .0025f && beads[n].Way.Y < .62f) seen[shown++] = n;
+        Span<int> seen = stackalloc int[Domes]; int shown = 0; for (int n = 0; n < count && shown < Domes - spits.Length; n++) if (beads[n].Falls && Fire is null || !beads[n].Falls && beads[n].Shown > .0025f && beads[n].Way.Y < .62f) seen[shown++] = n;
         if (shown + spitCount == 0) return null; var v = new ForwardVertex[Domes * Points]; Array.Fill(v, new(eye, Vector3.UnitY, default));
         for (int n = 0; n < Domes; n++)
         {
@@ -219,7 +227,7 @@ public sealed class MeatJuice
                 continue;
             }
             if (n >= shown) continue;
-            ref readonly var b = ref beads[seen[n]]; float a = n < shown ? Radius(b.Shown) * (b.Falls ? 1 : Math.Clamp((b.Shown - .0025f) / .004f, 0, 1) * Math.Clamp((.62f - b.Way.Y) / .25f, 0, 1)) : 0, tall = Math.Min(.46f * a, .0019f); Vector3 at = b.At, up = b.Way;
+            ref readonly var b = ref beads[seen[n]]; float a = n < shown ? Radius(b.Shown) * (b.Falls ? 1 : Math.Clamp((b.Shown - .0025f) / .004f, 0, 1) * Math.Clamp((.62f - b.Way.Y) / .25f, 0, 1)) : 0, tall = Math.Min(.46f * a, .0019f); if (Fire is not null && !b.Falls) a *= 1 - Math.Clamp((-b.Way.Y - .30f) / .35f, 0, 1) * Math.Clamp((b.Shown - .006f) / .010f, 0, 1); /* below, it is drawn as a hanging drop */ Vector3 at = b.At, up = b.Way;
             if (b.Falls) { up = Vector3.Normalize(eye - at); a *= .8f; tall = a * .9f; }
             // Beads follow the skin that is drawn, which lies up to half a millimetre outside the smooth one.
             var side = b.Speed - up * Vector3.Dot(b.Speed, up); float fast = side.Length(), pull = Math.Min(1.7f, fast * 24); var x = fast > .001f ? side / fast : Vector3.Normalize(Vector3.Cross(up, MathF.Abs(up.X) < .8f ? Vector3.UnitX : Vector3.UnitZ)); var z = Vector3.Cross(x, up); at += up * .00025f;

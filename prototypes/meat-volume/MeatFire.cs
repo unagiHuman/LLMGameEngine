@@ -134,11 +134,21 @@ public sealed class MeatFire
             v[i] = new(s.At - cross - run / 2, pack, new(-1, fade)); v[i + 1] = new(s.At + cross - run / 2, pack, new(1, fade)); v[i + 2] = new(s.At + cross + run / 2, pack, new(1, fade)); v[i + 3] = new(s.At - cross + run / 2, pack, new(-1, fade));
         }
         // Drops on their way down: the eye sees a short bright streak, as long as the drop falls in a sixtieth of a second.
-        int fall = 0; juice.Falling((at, speed, radius) =>
+        // Liquid is drawn as such: a ball with a neck or a tail, on a quad that faces the eye. The shader makes the round body from the profile; tail and length are in radii.
+        int fall = 0; void Liquid(Vector3 at, float radius, Vector3 down, float tail, float length, bool held)
         {
-            if (fall >= Falling) return; var face = Vector3.Normalize(eye - at); var run = speed / 60; run -= face * Vector3.Dot(run, face); var along = run.LengthSquared() > 1e-9f ? Vector3.Normalize(run) : -Vector3.UnitY; var cross = Vector3.Normalize(Vector3.Cross(face, along)) * (radius * .85f); run = run / 2 + along * radius; int i = Tongues * Rows * 2 + (Sparks + fall++) * 4; var pack = Vector3.Normalize(new Vector3(.6f, -.75f, .2f));
-            v[i] = new(at - cross - run, pack, new(-1, 0)); v[i + 1] = new(at + cross - run, pack, new(1, 0)); v[i + 2] = new(at + cross + run, pack, new(1, 1)); v[i + 3] = new(at - cross + run, pack, new(-1, 1));
+            if (fall >= Falling) return; var face = Vector3.Normalize(eye - at); var along = down - face * Vector3.Dot(down, face); if (along.LengthSquared() < 1e-4f) along = Vector3.Cross(face, Vector3.UnitX); along = Vector3.Normalize(along); tail = Math.Clamp(tail, 0, 8); length = Math.Clamp(length, .7f, 2.7f);
+            var cross = Vector3.Normalize(Vector3.Cross(face, along)) * (radius * 1.1f); along *= radius; int i = Tongues * Rows * 2 + (Sparks + fall++) * 4; float top = length + tail + .1f, end = length + .1f, side = held ? 4 : 0; var pack = Vector3.Normalize(new Vector3(1, -1 - (length - .7f) * .25f, tail * .075f));
+            v[i] = new(at - cross - along * top, pack, new(side - 1.1f, -top)); v[i + 1] = new(at + cross - along * top, pack, new(side + 1.1f, -top)); v[i + 2] = new(at + cross + along * end, pack, new(side + 1.1f, end)); v[i + 3] = new(at - cross + along * end, pack, new(side - 1.1f, end));
+        }
+        const float Seen = 1.12f; // drawn a little larger than life, to be read from the player's distance
+        juice.Falling((at, speed, radius, age, own) =>
+        {
+            // The torn neck snaps back into the ball, which goes on wobbling; now and then a small drop from the neck follows.
+            radius *= Seen; float quick = speed.Length(), wobble = .24f * MathF.Exp(-age * 7) * MathF.Cos(age * 120), blur = quick / 260 / 2 / radius; var down = quick > .01f ? speed / quick : -Vector3.UnitY; Liquid(at, radius, down, 2.6f * MathF.Max(0, 1 - age / .07f), 1 + wobble + blur, false);
+            if ((own & 1) == 0 && age > .02f) { float small = radius * (.30f + .02f * (own >> 1 & 7)); Liquid(at - down * (radius * (3.4f + 9 * age)), small, down, 0, 1 + wobble * .5f + Math.Min(1.2f, blur * 2), false); }
         });
+        juice.Hanging((at, radius, down, sag) => { radius *= Seen * (.55f + .45f * down); float low = radius * (1.7f * down - .8f) + sag * Seen; Liquid(at - Vector3.UnitY * low + Vector3.Normalize(eye - at) * (radius * .4f), radius, -Vector3.UnitY, Math.Max(0, low / radius - .75f), 1 + .10f * down, true); });
         return new ForwardMesh("flames", v, Corners, hash, "MeatFire");
     }
 
@@ -159,11 +169,36 @@ public sealed class MeatFire
         varying vec3 vNormal;
         varying vec3 vWorldPosition;
         uniform sampler2D opaqueViewDepth;
+        uniform sampler2D opaqueColor;
         """ + "\n" + Fast + "\n" + """
+        // Half the width of a drop at height y, downward, in radii: a ball, and above it a neck that is thin in the middle and wide where it holds on, or a tail that ends in a point.
+        float profile(float y, float tall, float tail, float grip) {
+            float ball = sqrt(max(0.0, 1.0 - y * y / (tall * tall))), up = -y, top = tall + tail; if (up < 0.0 || tail < 0.02) { return ball; }
+            float neck = mix(0.30 * max(0.0, 1.0 - up / top), 0.42 / (1.0 + 0.75 * tail) + 0.45 * exp((up - top) * 1.8), grip) * step(up, top);
+            // The ball runs into its neck without a corner, like a pear.
+            float high = 1.15 + 0.75 * min(1.0, 0.6 * tail), bell = up < high * tall ? 0.5 + 0.5 * cos(3.14159 * up / (high * tall)) : 0.0; return mix(ball, neck + (1.0 - min(neck, 1.0)) * bell, smoothstep(0.0, 0.8, tail));
+        }
         void main() {
             vec3 n = normalize(vNormal); gl_FragColor = vec4(0.0);
-            if (n.y < -0.5) { float x = clamp(1.0 - abs(vUv.x), 0.0, 1.0); float down = vUv.y, body = down < 0.82 ? 0.12 + 0.88 * pow(down / 0.82, 2.0) : sqrt(max(0.0, 1.0 - pow((down - 0.82) / 0.18, 2.0))), off = abs(vUv.x) / max(body, 0.02);
-                gl_FragColor = n.x > 0.3 ? vec4(mix(vec3(0.42, 0.085, 0.018), vec3(1.7, 0.62, 0.17), pow(clamp(1.0 - abs(vUv.x / max(body, 0.02) + 0.3) * 1.6, 0.0, 1.0), 2.0)), (0.30 + 0.60 * down) * (1.0 - smoothstep(0.7, 1.0, off))) : vec4(vec3(5.0, 1.9, 0.38), x * vUv.y); }
+            if (n.x > 0.3 && n.y < -0.5) {
+                bool held = vUv.x > 2.0; float x = held ? vUv.x - 4.0 : vUv.x, y = vUv.y, tail = n.z / n.x / 0.075, tall = 0.7 + (-n.y / n.x - 1.0) * 4.0, grip = held ? 1.0 : 0.0;
+                float w = profile(y, tall, tail, grip), slope = clamp((profile(y + 0.03, tall, tail, grip) - profile(y - 0.03, tall, tail, grip)) / 0.06, -6.0, 6.0), r = abs(x) / max(w, 0.001);
+                if (w > 0.01 && r < 1.0) {
+                    float z = w * sqrt(max(0.0, 1.0 - r * r)); vec3 s = normalize(vec3(x, -w * slope, z + 0.02)); float rim = 1.0 - s.z;
+                    // A drop is a strong lens: what lies behind appears in it upside down and squeezed. Fat takes the blue out of it.
+                    vec2 bend = s.xy * vec2(0.050, 0.089) * (0.35 + 1.4 * dot(s.xy, s.xy)); vec3 through = min(textureLod(opaqueColor, clamp(vScreenUv - bend, vec2(0.002), vec2(0.998)), 0.0).rgb, vec3(4.0)) * mix(vec3(1.0), vec3(0.95, 0.62, 0.24), clamp(0.35 + 0.65 * z, 0.0, 1.0));
+                    through *= 1.0 - 0.80 * smoothstep(0.45, 0.95, rim);
+                    // The fire is not in that picture: upside down in the drop it stands as bright tongues in the upper half, with a clear dark belt below them.
+                    float fire = mix(0.10, 1.0, smoothstep(0.45, 0.18, distance(vWorldPosition, vec3(0.425, -0.10, 0.0)))), fresnel = 0.03 + 0.97 * pow(rim, 5.0);
+                    float ragged = fast(vec3(s.x * 4.5, s.y * 1.6, 3.0) + vWorldPosition * 90.0), tongue = smoothstep(0.00, 0.40, -s.y - 0.60 * ragged - 0.45 * s.x * s.x + 0.06) * (1.0 - smoothstep(0.42, 0.72, rim));
+                    vec3 light = mix(vec3(0.85, 0.20, 0.015), vec3(2.0, 1.02, 0.26), tongue * tongue) * tongue * fire;
+                    // Light that entered above leaves as a thin crescent at the lower edge; the sky edges the shoulder.
+                    float crescent = smoothstep(0.30, 0.48, rim) * (1.0 - smoothstep(0.62, 0.86, rim)) * smoothstep(0.35, 0.85, s.y); light += vec3(2.2, 0.95, 0.22) * crescent * mix(0.35, 1.0, fire) + vec3(0.30, 0.36, 0.46) * fresnel * smoothstep(0.0, -0.7, s.y) + vec3(0.012, 0.005, 0.001);
+                    light += vec3(7.0, 6.2, 5.0) * smoothstep(0.986, 0.996, dot(s, normalize(vec3(-0.40, -0.46, 0.79))));
+                    float fade = held ? smoothstep(-tall - tail, -tall - tail + 0.35, y) : 1.0; float solid = clamp(0.42 + 0.60 * smoothstep(0.10, 0.60, rim) + 0.6 * max(light.r, light.b), 0.0, 0.97); gl_FragColor = vec4(through + light, solid * fade * (1.0 - smoothstep(0.90, 1.0, r)));
+                }
+            }
+            else if (n.y < -0.5) { float x = clamp(1.0 - abs(vUv.x), 0.0, 1.0); float t = clamp(vUv.y, 0.0, 1.0); gl_FragColor = vec4(mix(vec3(1.6, 0.42, 0.05), vec3(5.0, 2.2, 0.55), x * x * t), pow(x, 3.0) * t * t * (1.0 - smoothstep(0.80, 1.0, t))); }
             else {
                 float whole = floor(vUv.x / 4.0 + 0.5), seed = whole / 64.0, x = vUv.x - 4.0 * whole, beat = floor(vUv.y / 4.0) / 2048.0, t = clamp(vUv.y - 4.0 * floor(vUv.y / 4.0), 0.0, 1.0), strong = clamp(n.x / 1.2 + 0.5, 0.0, 1.0);
                 // The pattern rises about a metre a second and stretches with the gas.
@@ -184,7 +219,9 @@ public sealed class MeatFire
         vec3 mirror(vec3 d, float lamp) {
             vec3 c = mix(vec3(0.010, 0.010, 0.013), vec3(0.028, 0.034, 0.050), clamp(d.y * 0.8 + 0.35, 0.0, 1.0));
             float back = max(0.0, dot(d, vec3(-0.3029, 0.5426, -0.7835))), moon = max(0.0, dot(d, vec3(-0.6272, 0.7108, -0.3178))), low = exp(-pow((d.y - 0.10) / 0.30, 2.0));
-            c += vec3(2.6, 0.95, 0.20) * low * (0.55 + 0.45 * sin(d.x * 7.0 + 1.0) * sin(d.z * 6.0)) + vec3(3.4, 0.95, 0.14) * smoothstep(-0.1, -0.7, d.y);
+            // The bed of embers fills the view below meat on the grill, but is one patch in one direction for meat held up to the mouth.
+            vec3 way = vec3(0.425, -0.150, 0.0) - vWorldPosition; float far = max(length(way), 0.02), size = 0.16 / far, edge = 1.0 / sqrt(1.0 + size * size), seen = smoothstep(edge - 0.30, edge + 0.08, dot(d, way / far)), near = smoothstep(0.35, 1.0, size);
+            c += vec3(2.6, 0.95, 0.20) * low * near * (0.55 + 0.45 * sin(d.x * 7.0 + 1.0) * sin(d.z * 6.0)) + vec3(3.4, 0.95, 0.14) * seen * mix(1.0, smoothstep(0.1, -0.5, d.y), near);
             c += lamp * (vec3(1.0, 0.74, 0.42) * 40.0 * pow(back, 900.0) + vec3(1.0, 0.50, 0.17) * (3.0 * pow(back, 70.0) + 0.8 * pow(back, 9.0)));
             return c + vec3(0.62, 0.74, 1.0) * (14.0 * pow(moon, 600.0) + 0.8 * pow(moon, 40.0));
         }

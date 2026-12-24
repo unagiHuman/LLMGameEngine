@@ -17,7 +17,7 @@ public readonly record struct Taste(float Grams, float Core, float Crust, float 
     /// <summary>0 to 3. Lean venison is best a little red inside, with a browned outside.</summary>
     public int Stars => Burnt || Doneness == Doneness.Raw ? 0 : Math.Max(1, (Doneness switch { Doneness.MediumRare => 3, Doneness.WellDone => 1, _ => 2 }) - (Browned ? 0 : 1));
     public string Title => Burnt ? "黒こげ" : Doneness switch { Doneness.Raw => "生焼け", Doneness.Rare => "レア", Doneness.MediumRare => "ミディアムレア", Doneness.Medium => "ミディアム", _ => "ウェルダン" };
-    public string Words => Burnt ? "苦い……。鉄板に置きすぎた" : Doneness switch
+    public string Words => Burnt ? "苦い……。火に当てすぎた" : Doneness switch
     {
         Doneness.Raw => Browned ? "外は香ばしいのに、中が冷たい" : "まだ冷たい。もっと焼こう", _ when !Browned => "やわらかい。焼き目がつけば、もっとうまい",
         Doneness.Rare => "しっとり。赤身の味が濃い", Doneness.MediumRare => "うまい！　肉汁があふれる", Doneness.Medium => "香ばしくて、かみごたえがある", _ => "かたい。少し焼きすぎた"

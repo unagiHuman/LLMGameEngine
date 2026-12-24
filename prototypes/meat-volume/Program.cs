@@ -23,12 +23,12 @@ if (mode == "pace") return Pace.Run(args.Contains("--long")) ? 0 : 1;
 if (mode == "bone") return LegChecks.Run(args.Length > 1 && args[1].Contains('.') ? args[1] : null, args.SkipWhile(a => a != "--part").Skip(1).FirstOrDefault()) ? 0 : 1;
 if (mode == "check") return MeatChecks.Run(args.Length > 1 ? args[1] : null) ? 0 : 1;
 
-bool hidden = mode is "grill" or "sizzle" or "juicy" or "eat" or "campfire" or "spark" or "shot" or "look" or "drive" or "knife" or "peel" or "skinning" or "film" or "smoke" or "leg" or "butcher" || args.Contains("--hidden");
+bool hidden = mode is "grill" or "sizzle" or "juicy" or "eat" or "campfire" or "drip" or "spark" or "shot" or "look" or "drive" or "knife" or "peel" or "skinning" or "nightcheck" or "film" or "smoke" or "leg" || mode == "butcher" && !args.Contains("--window") || args.Contains("--hidden");
 string root = AppContext.BaseDirectory; while (!File.Exists(Path.Combine(root, "LLMGameEngine.slnx"))) root = Path.GetDirectoryName(root) ?? throw new DirectoryNotFoundException("repository root");
 string home = Path.Combine(root, "artifacts/mac/meat-volume"), shaders = Path.Combine(home, "shaders");
-string? output = mode is "grill" or "sizzle" or "juicy" or "eat" or "campfire" or "spark" or "frybench" or "smoke" or "shot" or "bench" or "drive" or "knife" or "peel" or "skinning" or "cost" or "film" or "look" or "leg" or "butcher" ? Path.GetFullPath(args[1]) : null; if (output is not null) { if (Directory.Exists(output)) throw new IOException("Output exists: " + output); Directory.CreateDirectory(output); }
+string? output = mode is "grill" or "sizzle" or "juicy" or "eat" or "campfire" or "drip" or "spark" or "frybench" or "smoke" or "shot" or "bench" or "drive" or "knife" or "peel" or "skinning" or "nightcheck" or "cost" or "film" or "look" or "leg" or "butcher" ? Path.GetFullPath(args[1]) : null; if (output is not null) { if (Directory.Exists(output)) throw new IOException("Output exists: " + output); Directory.CreateDirectory(output); }
 
-bool furred = args.Contains("--hide") || mode == "skinning", skinned = furred || args.Contains("--skin") || mode == "peel"; bool kindle = args.Contains("--kindle") || mode == "spark", fire = kindle || args.Contains("--fire") || mode == "campfire", leg = args.Contains("--leg") || mode is "leg" or "butcher"; (Vector3, Vector3, Vector3)? flat = null; MeatSkin.Lay = !args.Contains("--straight"); // hair drawn as before, only to compare
+bool evening = mode is "night" or "nightcheck"; bool furred = evening || args.Contains("--hide") || mode == "skinning", skinned = furred || args.Contains("--skin") || mode == "peel"; bool kindle = evening || args.Contains("--kindle") || mode == "spark", fire = kindle || args.Contains("--fire") || mode is "campfire" or "drip", leg = evening || args.Contains("--leg") || mode is "leg" or "butcher"; (Vector3, Vector3, Vector3)? flat = null; MeatSkin.Lay = !args.Contains("--straight"); // hair drawn as before, only to compare
 (MeatVolume, MeatSurface) Raw() => leg ? MeatChecks.MakeLeg(grain) : MeatChecks.Make(MeatShapes.Size, grain, MeatShapes.Haunch);
 var (volume, surface) = Raw(); var soft = new MeatSoft(volume, surface) { Sleeps = !args.Contains("--old") }; var scene = new MeatScene(volume, surface, soft, args.Contains("--plain"), skinned, furred, fire, kindle);
 string cook = Path.Combine(Path.GetTempPath(), "meat-cook-" + Environment.ProcessId);
@@ -36,16 +36,16 @@ using var cooker = new ShaderDevelopmentCooker(root, cook, Path.Combine(home, "c
 var programs = MeatScene.Cook(cooker, args.Contains("--plain"), furred, fire, leg); var standard = cooker.CookMaterial(MaterialShaderAuthoring.SurfaceFragment()).Package;
 string S(string name) => Path.Combine(shaders, name);
 var paths = new ForwardShaderPaths(S("forward.vert.spv"), S("hdr.frag.spv"), S("shadow.vert.spv"), S("ui.vert.spv"), S("ui.frag.spv"), S("forward.frag.spv.reflection.json")) { MaterialPackage = standard, MaterialPrograms = programs, OverlayShaders = new(S("ui-overlay.vert.spv"), S("ui-overlay.frag.spv")) };
-var actions = new InputActionMap([new("exit", InputSource.Keyboard, "escape"), new("reset", InputSource.Keyboard, "r"), new("turn", InputSource.Keyboard, "f"), new("mute", InputSource.Keyboard, "m"), new("eat", InputSource.Keyboard, "space"), new("shallower", InputSource.Keyboard, "q"), new("deeper", InputSource.Keyboard, "e")]);
-using var window = new GameWindow(actions, new("Meat: right-drag = cut | Q / E = shallower / deeper blade | left-drag meat = pinch and lift | left-drag empty = look | wheel = zoom | F = turn over | Space = bite | M = sound off/on | R = new | Esc") { Visible = !hidden, Width = hidden ? 1920 : 1280, Height = hidden ? 1080 : 720 });
+var actions = new InputActionMap([new("exit", InputSource.Keyboard, "escape"), new("reset", InputSource.Keyboard, "r"), new("turn", InputSource.Keyboard, "f"), new("mute", InputSource.Keyboard, "m"), new("eat", InputSource.Keyboard, "space"), new("finish", InputSource.Keyboard, "enter"), new("camp", InputSource.Keyboard, "t"), new("shallower", InputSource.Keyboard, "q"), new("deeper", InputSource.Keyboard, "e")]);
+using var window = new GameWindow(actions, new("Meat: right-drag = cut | Q / E = shallower / deeper blade | left-drag meat = pinch and lift | left-drag empty = look | wheel = zoom | F = turn over | Space = bite | Enter = finish the meal | T = fire / leg | M = sound off/on | R = new | Esc") { Visible = !hidden, Width = hidden ? 1920 : 1280, Height = hidden ? 1080 : 720 });
 // Apple GPUs cannot blend smoke into 32-bit floating-point colour.
 var renderer = new ForwardRenderer(paths, new RenderPipelineSettings(1920, 1080, 1920, 1080, Exposure: 1.35f, Contrast: 1.14f, Saturation: 1f, Fxaa: !args.Contains("--no-fxaa")) { HdrColor = RenderHdrColorFormat.Rgba16Float }, new RenderPipelineShaderPaths(S("effects.comp.spv")), gpuPresentation: true);
-var presenter = mode == "cost" || args.Contains("--immediate") ? renderer.CreateWindowPresenter(window.Handle, RenderPresentMode.Immediate) : renderer.CreateWindowPresenter(window.Handle); int tick = 0; bool passed = true; string hinted = ""; float cooking = 0; (int Tick, Vector3 From, Vector3 Axis)? turning = null; MeatSound? sound = null; var meal = new MeatMeal(volume, soft, scene.Heat); var words = new MeatWords(); (string Title, string Words, string Detail, int Stars)? said = null; int saidAt = 0, chewed = 0;
-try { if (mode == "shot") Shots(); else if (mode == "look") LookAtMeat(); else if (mode == "leg") LookAtLeg(); else if (mode == "butcher") Butcher(); else if (mode == "film") Film(); else if (mode is "grill" or "sizzle" or "juicy" or "eat" or "campfire" or "spark") Grill(); else if (mode is "frybench" or "smoke") FryBench(); else if (mode == "bench") Bench(); else if (mode == "cost") Cost(); else if (mode == "drive") passed = Drive(); else if (mode == "knife") passed = Knife(); else if (mode is "peel" or "skinning") passed = Peel(); else Play(); }
+var presenter = mode == "cost" || args.Contains("--immediate") ? renderer.CreateWindowPresenter(window.Handle, RenderPresentMode.Immediate) : renderer.CreateWindowPresenter(window.Handle); int tick = 0; bool passed = true; string hinted = ""; float cooking = 0; (int Tick, Vector3 From, Vector3 Axis)? turning = null; MeatSound? sound = null; var meal = new MeatMeal(volume, soft, scene.Heat); var words = new MeatWords(); MeatNight? night = null; (float At, (float Yaw, float Pitch, float Distance, Vector3 Target) From)? glide = null; MeatNight.Aim aimed = MeatNight.Aim.Title; bool wasAway = false; string bite = "肉"; (string Title, string Words, string Detail, int Stars)? said = null; int saidAt = 0, chewed = 0;
+try { if (mode == "shot") Shots(); else if (mode == "look") LookAtMeat(); else if (mode == "leg") LookAtLeg(); else if (mode == "butcher") Butcher(); else if (mode == "film") Film(); else if (mode is "grill" or "sizzle" or "juicy" or "eat" or "campfire" or "drip" or "spark") Grill(); else if (mode is "frybench" or "smoke") FryBench(); else if (mode == "bench") Bench(); else if (mode == "cost") Cost(); else if (mode == "drive") passed = Drive(); else if (mode == "knife") passed = Knife(); else if (mode is "peel" or "skinning") passed = Peel(); else if (mode == "nightcheck") passed = NightCheck(); else Play(); }
 finally { sound?.Dispose(); presenter.Dispose(); renderer.Dispose(); if (Directory.Exists(cook)) Directory.Delete(cook, true); }
 var left = renderer.Resources(); Console.WriteLine($"GPU resources left: {left.Live}"); return passed && left.Live == 0 ? 0 : 1;
 
-void NewMeat() { (volume, surface) = Raw(); soft = new(volume, surface); var old = scene; scene = new(volume, surface, soft, args.Contains("--plain"), skinned, furred, fire, old.Kindle is { Active: true }) { InTurns = old.InTurns, Yaw = old.Yaw, Pitch = old.Pitch, Distance = old.Distance, Target = old.Target }; meal = new(volume, soft, scene.Heat); said = null; }
+void NewMeat(bool wood = false) { (volume, surface) = Raw(); soft = new(volume, surface); var old = scene; scene = new(volume, surface, soft, args.Contains("--plain"), skinned, furred, fire, wood || old.Kindle is { Active: true }) { InTurns = old.InTurns, Yaw = old.Yaw, Pitch = old.Pitch, Distance = old.Distance, Target = old.Target }; meal = new(volume, soft, scene.Heat); said = null; }
 void Picture(string name) { scene.Move(); presenter.Present(scene.Frame(tick++, Shown()), true); Png(Path.Combine(output!, name + ".png"), presenter.CaptureDiagnosticRgba(), 1920, 1080); Console.WriteLine($"{name}: {soft.Pieces.Count} lumps"); }
 (Vector3, Vector3, Vector3)? Shown() => flat ?? (soft.Knife is { } k ? Vector3.Distance(k.A, k.B) < .2f ? (k.B - Vector3.Normalize(k.B - k.A) * Math.Min(.16f, scene.Distance * .5f), k.B, k.Travel) : (Vector3.Lerp(k.A, k.B, .5f) - Vector3.Normalize(k.B - k.A) * .12f, Vector3.Lerp(k.A, k.B, .5f) + Vector3.Normalize(k.B - k.A) * .12f, k.Travel) : null);
 void Rest(int steps) { for (int n = 0; n < steps; n++) soft.Step(); }
@@ -90,10 +90,25 @@ void LookAtLeg()
 // The leg taken apart: a muscle opened by hand, the knife along the bone, turned over, the meat off. 30 half-size pictures a second.
 void Butcher()
 {
-    int step = 0, picture = 0, few = args.Contains("--few") ? 20 : 1; var log = new List<string>(); scene.Filmed = true; Rest(60); Look(.10f, .85f, .62f, new(-.005f, -.01f, .01f));
+    int step = 0, picture = 0, few = args.Contains("--few") ? 20 : 1; bool timed = args.Contains("--window"); var log = new List<string>(); scene.Filmed = !timed; scene.InTurns = timed; Rest(60); Look(.10f, .85f, .62f, new(-.005f, -.01f, .01f));
     var hides = new List<double>();
-    void Next() { scene.Refresh(); if (soft.Part() > 0) scene.Refresh(); soft.Step(); scene.Skin?.Step(); scene.Flow(MeatSoft.StepTime); if (step++ % 2 != 0) return; if (picture++ % few != 0) return; scene.Move(); presenter.Present(scene.Frame(tick++, Shown()), true); if (scene.Skin is { } worn) hides.Add(worn.PeltTime); Png(Path.Combine(output!, $"{picture - 1:D4}.png"), Half(presenter.CaptureDiagnosticRgba(), 1920, 1080), 960, 540); }
-    void Note(string what) { string line = $"picture {picture}: {what}; {string.Join(" ", soft.Pieces)} grains, {volume.CutLinks} links parted"; if (scene.Skin is { Fur: true } coat) { var (hairs, fold, layer) = coat.Poking(); line += $"; hairs through the leather {fold} at folds and {layer} between layers, of {hairs}, hide made in {hides.Order().ElementAtOrDefault(hides.Count / 2):F1} ms, p95 {hides.Order().ElementAtOrDefault(hides.Count * 95 / 100):F1}"; hides.Clear(); var (sides, middle, fast) = coat.Tangled(); line += $"; {sides} sides through the leather, free points move {middle * 1000:F1} mm/s, one in twenty {fast * 1000:F0}, {coat.Dozing} of {coat.Free} asleep, step {coat.StepTime:F2} ms"; } log.Add(line); Console.WriteLine(line); }
+    // With --window the same work is shown in a window as in play, one step to a picture, and timed instead of filmed.
+    var rows = new List<(double Interval, double Hand, double Shape, double Gather, double Present, double Wait, double Soft, double Skin)>(); var stages = new List<string>(); long shownAt = 0;
+    static double Ms(long a, long b) => (b - a) * 1000.0 / Stopwatch.Frequency;
+    void Timed()
+    {
+        window.PumpEvents(); if (!window.IsOpen) throw new OperationCanceledException("The window was closed."); long t0 = Stopwatch.GetTimestamp(); scene.Refresh(); if (soft.Part() > 0) scene.Refresh(); long t1 = Stopwatch.GetTimestamp(); scene.Ready(); var gathered = new ManualResetEventSlim(); double a = 0, b = 0;
+        var moving = Task.Run(() => { long s = Stopwatch.GetTimestamp(); soft.Step(); a = Ms(s, Stopwatch.GetTimestamp()); gathered.Wait(); s = Stopwatch.GetTimestamp(); scene.Skin?.Step(); b = Ms(s, Stopwatch.GetTimestamp()); scene.Flow(MeatSoft.StepTime); cooking += MeatSoft.StepTime; if (cooking > .0999f) { scene.Cook(cooking); cooking = 0; } });
+        scene.Follow(); long t2 = Stopwatch.GetTimestamp(); var frame = scene.Frame(tick++, Shown()); long t3 = Stopwatch.GetTimestamp(); gathered.Set(); var shown = Show(frame, []); moving.Wait(); long now = Stopwatch.GetTimestamp();
+        if (shownAt != 0) rows.Add((Ms(shownAt, now), Ms(shownAt, t1), Ms(t1, t2), Ms(t2, t3), shown.Work, shown.Wait, a, b)); shownAt = now; if (rows.Count > 0 && rows[^1] is { Interval: > 20 } r && args.Contains("--slow")) Console.WriteLine($"  slow {rows.Count}: {r.Interval:F1} ms = hand and cut {r.Hand:F1}, shape {r.Shape:F1}, gather {r.Gather:F1}, present {r.Present:F1}, meat {r.Soft:F1}, hide {r.Skin:F1}; collections {GC.CollectionCount(0)} {GC.CollectionCount(1)} {GC.CollectionCount(2)}, pause so far {GC.GetTotalPauseDuration().TotalMilliseconds:F0} ms");
+    }
+    void Report(string what)
+    {
+        string Q(Func<(double Interval, double Hand, double Shape, double Gather, double Present, double Wait, double Soft, double Skin), double> f) { var v = rows.Select(f).Order().ToArray(); return $"{v[v.Length / 2]:F1}/{v[v.Length * 95 / 100]:F1}"; }
+        if (rows.Count > 0) stages.Add($"{what}: {rows.Count} frames, interval {Q(r => r.Interval)}/{rows.Max(r => r.Interval):F1} ms, over 20 ms {rows.Count(r => r.Interval > 20)} | hand and cut {Q(r => r.Hand)} | shape {Q(r => r.Shape)} | gather {Q(r => r.Gather)} | present {Q(r => r.Present)} | wait {Q(r => r.Wait)} | meat {Q(r => r.Soft)} | hide {Q(r => r.Skin)}"); if (rows.Count > 0) Console.WriteLine(stages[^1]); rows.Clear(); shownAt = 0; File.WriteAllLines(Path.Combine(output!, "window.txt"), stages);
+    }
+    void Next() { if (timed) { Timed(); return; } scene.Refresh(); if (soft.Part() > 0) scene.Refresh(); soft.Step(); scene.Skin?.Step(); scene.Flow(MeatSoft.StepTime); if (step++ % 2 != 0) return; if (picture++ % few != 0) return; scene.Move(); presenter.Present(scene.Frame(tick++, Shown()), true); if (scene.Skin is { } worn) hides.Add(worn.PeltTime); Png(Path.Combine(output!, $"{picture - 1:D4}.png"), Half(presenter.CaptureDiagnosticRgba(), 1920, 1080), 960, 540); }
+    void Note(string what) { if (timed) { Report(what); return; } string line = $"picture {picture}: {what}; {string.Join(" ", soft.Pieces)} grains, {volume.CutLinks} links parted"; if (scene.Skin is { Fur: true } coat) { var (hairs, fold, layer) = coat.Poking(); line += $"; hairs through the leather {fold} at folds and {layer} between layers, of {hairs}, hide made in {hides.Order().ElementAtOrDefault(hides.Count / 2):F1} ms, p95 {hides.Order().ElementAtOrDefault(hides.Count * 95 / 100):F1}"; hides.Clear(); var (sides, middle, fast) = coat.Tangled(); line += $"; {sides} sides through the leather, free points move {middle * 1000:F1} mm/s, one in twenty {fast * 1000:F0}, {coat.Dozing} of {coat.Free} asleep, step {coat.StepTime:F2} ms"; } log.Add(line); Console.WriteLine(line); }
     void Wait(int n) { while (n-- > 0) Next(); }
     void Pull(int kind, Vector3 near, Vector3 by, int steps, int hold) { int grain = LegChecks.Skin(volume, surface, kind, near); if (!soft.Grab(soft.At(grain), grain)) throw new InvalidOperationException("no hold"); var from = soft.Hand; for (int n = 1; n <= steps + hold; n++) { soft.MoveHand(from + by * Smooth(n / (float)steps)); Next(); } }
     // The hide: one cut along the leg, then each half is drawn over its side while the blade works below it.
@@ -123,7 +138,7 @@ void Butcher()
             foreach (var by in way) { for (int n = 1; n <= 110; n++) { soft.MoveHand(from + Vector3.Lerp(was, by, Smooth(n / 110f))); Next(); } was = by; } Wait(20); Note($"{MeatLeg.Names[kind]}, off the bone {soft.PieceOf(grain) != soft.PieceOf(LegChecks.BoneGrain(volume))}"); soft.Release(); Wait(40);
         }
         Look(.05f, .95f, .80f, new(-.005f, -.01f, .015f)); Off(4, new(.01f, .03f, .07f), new(-.02f, .06f, .10f), new(-.13f, .02f, .11f)); Off(1, new(.03f, .04f, -.05f), new(0, .05f, -.06f), new(.03f, -.005f, -.075f)); Off(2, new(.02f, .06f, .02f), new(.02f, .11f, .06f), new(.09f, -.01f, .15f));
-        Wait(40); File.WriteAllLines(Path.Combine(output!, "butcher.txt"), log); return;
+        Wait(40); if (timed) { Report("at rest"); Wait(180); Report("left alone"); var sum = new Dictionary<string, List<double>>(); presenter.EndPresent(); for (int n = 0; n < 16; n++) { var t = presenter.PresentWithTimings(scene.Frame(tick++, null)); if (n >= 4) foreach (var q in t.Passes) { if (!sum.TryGetValue(q.PassId, out var l)) sum[q.PassId] = l = []; l.Add(q.GpuMilliseconds ?? 0); } } stages.Add("GPU ms: " + string.Join(", ", sum.Select(q => (q.Key, q.Value.Order().ElementAt(q.Value.Count / 2))).Where(q => q.Item2 > .05).Select(q => $"{q.Key} {q.Item2:F2}"))); Console.WriteLine(stages[^1]); File.WriteAllLines(Path.Combine(output!, "window.txt"), stages); return; } File.WriteAllLines(Path.Combine(output!, "butcher.txt"), log); return;
     }
     Pull(4, new(.01f, .02f, .08f), new(0, .05f, .09f), 90, 30); Note("eye of round drawn off"); soft.Release(); Wait(30);
     LegChecks.Trace(soft, LegChecks.Ways[0], 110, Next, false); Note("knife before the bone"); Wait(15); LegChecks.Trace(soft, LegChecks.Ways[1], 110, Next, false); Note("knife behind the bone"); Wait(15); if (args.Contains("--short")) { Wait(45); File.WriteAllLines(Path.Combine(output!, "butcher.txt"), log); return; }
@@ -163,6 +178,12 @@ void Grill()
     if (eats) { Meal(); return; }
     if (mode == "spark") { Spark(); return; }
     if (camps) { Camp(); return; }
+    // Fat and juice dripping from meat held over the embers, from close by, every sixtieth of a second.
+    if (mode == "drip")
+    {
+        unseen = true; for (int n = 0; n < 420; n++) Next(.3f, 6); if (!soft.GrabMiddle(anchor)) throw new InvalidOperationException("no slice"); var held = soft.Hand; for (int n = 0; n < 80; n++) { float t = Smooth(n / 60f); soft.MoveHand(held + new Vector3(0, .085f * t, 0)); soft.TurnHand(Quaternion.CreateFromAxisAngle(Vector3.UnitX, .42f * t)); Next(.1f, 6); }
+        unseen = false; Look(.30f, .10f, .24f, new(.425f, scene.BoardTop + .045f, .02f)); for (int n = 0; n < 150; n++) Next(.1f, 1); Say("dripped", anchor); return;
+    }
     for (int n = 0; n < (live ? 560 : 270); n++) { Next(.5f, 6); if (n % 60 == 10) Say("frying", anchor); } Say("before turning", anchor); TurnOver(); Say("turned", anchor); for (int n = 0; n < (live ? 360 : 270); n++) Next(.5f, 6); Say("second side done", anchor); TurnOver();
     for (int n = 0; n < 30; n++) Next(); if (close) Look(.42f, .46f, .215f, new(.435f, -.032f, 0)); else Look(.30f, .62f, .34f, new(.425f, -.04f, 0));
     float middle = soft.At(anchor).X; Vector3 span = new(0, 0, .13f), down = -Vector3.UnitY, edge = new(middle, scene.BoardTop + .06f, 0); soft.LiftBlade(); for (int n = 0; n < 30; n++) { soft.Slice(edge - span, edge + span); scene.Refresh(); soft.Knife = new(edge - span, edge + span, down); edge += down * .0022f; Next(); } soft.LiftBlade();
@@ -274,7 +295,7 @@ void StartTurning(Hand hand)
 void Eat(Hand hand)
 {
     if (turning is not null || hand.Cutting || hand.Peeling) return; 
-    if (hand.Holding) { soft.Release(); hand.Holding = false; } hand.Looking = false; int grain = meal.Active ? 0 : scene.Pick(hand.Last)?.Grain ?? -1; if (grain < 0) return; if (!meal.Active && scene.Skin?.Covers(soft.PieceOf(grain)) == true) { Say("", "皮が付いたままでは食べられない"); return; } if (!meal.Active && soft.HasBone(soft.PieceOf(grain))) { Say("", "骨が付いている。肉を切り離してから食べよう"); return; } scene.Camera(); hand.Lifted = null;
+    if (hand.Holding) { soft.Release(); hand.Holding = false; } hand.Looking = false; int grain = meal.Active ? 0 : scene.Pick(hand.Last)?.Grain ?? -1; if (grain < 0) return; if (!meal.Active && scene.Skin?.Covers(soft.PieceOf(grain)) == true) { Say("", "皮が付いたままでは食べられない"); return; } if (!meal.Active && soft.HasBone(soft.PieceOf(grain))) { Say("", "骨が付いている。肉を切り離してから食べよう"); return; } scene.Camera(); hand.Lifted = null; if (night is not null && !meal.Active) bite = night.Name(soft.PieceOf(grain));
     if (meal.Begin(grain, scene.Eye, scene.Target) == MeatMeal.Answer.TooBig) Say("", "大きすぎる。切り分けてから食べよう");
 }
 void Say(string title, string text, string detail = "", int stars = -1) { said = (title, text, detail, stars); saidAt = tick; }
@@ -282,8 +303,37 @@ void Say(string title, string text, string detail = "", int stars = -1) { said =
 // Like a cut, a bite changes the meat between two of its steps.
 void Serve()
 {
-    if (meal.Due && meal.Bite() is { } t) { scene.Refresh(); chewed = 0; sound?.Chew(true, t.Crust, t.Juice); if (t.Stars == 3) sound?.Praise(); Say(t.Title, t.Words, $"中の温度 {t.Core:F0}℃　　肉汁 {t.Juice * 100:F0}%", t.Stars); }
+    if (meal.Due && meal.Bite() is { } t) { scene.Refresh(); chewed = 0; sound?.Chew(true, t.Crust, t.Juice); night?.Ate(t, bite); if (t.Stars == 3) sound?.Praise(); Say(t.Title, t.Words, $"中の温度 {t.Core:F0}℃　　肉汁 {t.Juice * 100:F0}%", t.Stars); }
     int[] beat = [30, 58, 85, 113, 140]; if (meal.Last is { } last && chewed < beat.Length && meal.Since >= beat[chewed]) { chewed++; sound?.Chew(false, last.Crust * (1 - .15f * chewed), last.Juice); }
+}
+UiLayer? Overlay()
+{
+    if (night is null) return Spoken(); if (night.Now == MeatNight.Aim.Title) return words.Opening(night.Since); if (night.Result is { } dish) return words.Plate(dish, night.Since);
+    int at = night.Now switch { MeatNight.Aim.Fire => 0, MeatNight.Aim.Hide => 1, MeatNight.Aim.Meat => 2, MeatNight.Aim.Grill => 3, _ => 4 }; var aim = words.Aim(MeatNight.Steps, night.Done, at, night.Hint, night.Since); return Spoken() is { } s ? UiLayer.Compose(aim, s) : aim;
+}
+
+// ---- an evening from the cold wood to the last bite ----
+void NewNight() { turning = null; cooking = 0; NewMeat(true); night = new(volume, soft, scene, meal); aimed = MeatNight.Aim.Title; wasAway = false; glide = null; if (night.View is { } v) (scene.Yaw, scene.Pitch, scene.Distance, scene.Target) = v; }
+// The first click only begins; while the fire is made the pointer works the bow; after the last bite it does nothing.
+void Steer(Hand hand, PointerEventKind kind, PointerButton button, Vector2 at)
+{
+    if (night!.Now == MeatNight.Aim.Title) { if (kind == PointerEventKind.Down) night.Begin(); hand.Last = at; return; }
+    if (night.Now == MeatNight.Aim.Plate || meal.Active) { hand.Last = at; return; }
+    if (night.Lighting) { Kindling(hand, scene.Kindle!, kind, button, at); return; }
+    if (hand.Rubbing is not null) { hand.Rubbing = null; if (scene.Kindle is { } k) { k.Hand = null; k.Blowing = false; } }
+    Pointer(hand, kind, button, at); if (hand.Looking) glide = null;
+}
+void Leave(Hand hand) { if (hand.Peeling || hand.Holding || hand.Cutting || meal.Active) return; if (night!.Turn()) { hand.Rubbing = null; hand.Looking = false; said = null; hinted = ""; } }
+// Between two steps of the meat. When the aim changes and the hands are empty, the eye moves over once, slowly; the player's own turn of the view ends that.
+void Evening(Hand hand)
+{
+    night!.Step(1 / 60f); if (night.Lighting) { glide = null; scene.Watch(1 / 60f); Guide(scene.Kindle!); } if (night.News is { } news) { night.News = null; Say("", news); }
+    if ((night.Now != aimed || night.Away != wasAway) && !hand.Peeling && !hand.Holding && !hand.Cutting && !meal.Active)
+    {
+        bool same = aimed is MeatNight.Aim.Grill or MeatNight.Aim.Eat && night.Now is MeatNight.Aim.Grill or MeatNight.Aim.Eat; aimed = night.Now; wasAway = night.Away; if (!same && !night.Lighting && night.View is not null) glide = (0, (scene.Yaw, scene.Pitch, scene.Distance, scene.Target));
+        hand.Reach = aimed == MeatNight.Aim.Hide ? 0 : Hand.Reaches.Length - 1;
+    }
+    if (glide is { } g && night.View is { } to && !meal.Active) { float at = g.At + 1 / 132f, t = Smooth(at); scene.Yaw = float.Lerp(g.From.Yaw, to.Yaw, t); scene.Pitch = float.Lerp(g.From.Pitch, to.Pitch, t); scene.Distance = float.Lerp(g.From.Distance, to.Distance, t); scene.Target = Vector3.Lerp(g.From.Target, to.Target, t); glide = at >= 1 ? null : g with { At = at }; }
 }
 UiLayer? Spoken() => said is { } s ? words.Layer(s.Title, s.Words, s.Detail, s.Stars, (tick - saidAt) / (mode == "eat" ? 30f : 60f)) : null;
 
@@ -341,13 +391,18 @@ void FryBench()
 
 void Play()
 {
-    scene.InTurns = true; sound = new(true, args.Contains("--mute")); var hand = new Hand(); float wheel = 0; window.PresentationWheel += d => wheel += d; double owed = 0; scene.Distance = .85f; scene.Target = new(.17f, -.03f, 0); scene.Yaw = .30f; long last = Stopwatch.GetTimestamp(); Task? moving = null; if (scene.Kindle is not null) (scene.Yaw, scene.Pitch, scene.Distance, scene.Target) = scene.Kindle.View;
+    scene.InTurns = true; sound = new(true, args.Contains("--mute")); var hand = new Hand(); float wheel = 0; window.PresentationWheel += d => wheel += d; double owed = 0; scene.Distance = .85f; scene.Target = new(.17f, -.03f, 0); scene.Yaw = .30f; long last = Stopwatch.GetTimestamp(); Task? moving = null; if (evening) NewNight(); else if (scene.Kindle is not null) (scene.Yaw, scene.Pitch, scene.Distance, scene.Target) = scene.Kindle.View;
     while (window.IsOpen)
     {
         var input = window.PumpEvents(); var pointers = window.TakePointerEvents(); moving?.Wait(); if (!window.IsOpen || input["exit"].Pressed) break;
-        if (input["reset"].Pressed) { NewMeat(); hand = new() { Reach = hand.Reach }; turning = null; cooking = 0; }
+        if (input["reset"].Pressed) { if (night is not null) NewNight(); else NewMeat(); hand = new() { Reach = hand.Reach }; turning = null; cooking = 0; }
+        if (night is not null) { if (input["camp"].Pressed) Leave(hand); if (input["finish"].Pressed) { if (night.Finish()) { said = null; sound.Praise(); } } }
         if (input["mute"].Pressed) sound.Mute(!sound.Muted);
-        if (scene.Kindle is { Active: true } making)
+        if (night is not null)
+        {
+            foreach (var e in pointers) Steer(hand, e.Kind, e.Button, new(e.Position.X / Math.Max(1, e.SurfaceWidth), e.Position.Y / Math.Max(1, e.SurfaceHeight))); pointers = []; if (wheel != 0) { if (night.Playing && !night.Lighting) glide = null; else wheel = 0; } Evening(hand);
+        }
+        else if (scene.Kindle is { Active: true } making)
         {
             // Until the fire burns, the pointer works the bow and the breath.
             foreach (var e in pointers) Kindling(hand, making, e.Kind, e.Button, new(e.Position.X / Math.Max(1, e.SurfaceWidth), e.Position.Y / Math.Max(1, e.SurfaceHeight)));
@@ -355,7 +410,7 @@ void Play()
         }
         if (hand.Holding || hand.Cutting) turning = null;
         if (input["shallower"].Pressed) hand.Reach = Math.Max(skinned ? -1 : 1, hand.Reach - 1); if (input["deeper"].Pressed) hand.Reach = Math.Min(Hand.Reaches.Length - 1, hand.Reach + 1);
-        bool lighting = scene.Kindle is { Active: true }; if (input["eat"].Pressed && !lighting) Eat(hand); if (input["turn"].Pressed && !lighting && !meal.Active) { hand.Lifted = null; StartTurning(hand); }
+        bool lighting = night is not null ? !night.Playing || night.Lighting : scene.Kindle is { Active: true }; if (input["eat"].Pressed && !lighting) Eat(hand); if (input["turn"].Pressed && !lighting && !meal.Active) { hand.Lifted = null; StartTurning(hand); }
         if (wheel != 0) { scene.Distance = Math.Clamp(scene.Distance * MathF.Exp(-wheel * .0008f), .15f, 1.2f); wheel = 0; }
         if (meal.Active) foreach (var e in pointers) hand.Last = new(e.Position.X / Math.Max(1, e.SurfaceWidth), e.Position.Y / Math.Max(1, e.SurfaceHeight)); else foreach (var e in pointers) Pointer(hand, e.Kind, e.Button, new(e.Position.X / Math.Max(1, e.SurfaceWidth), e.Position.Y / Math.Max(1, e.SurfaceHeight)));
         Finish(hand); Serve(); soft.Braced = hand.Peeling; if (soft.Part() > 0) scene.Refresh(); scene.Ready(); var blade = Shown(); var gauge = lighting ? null : Gauge(hand); var gathered = new ManualResetEventSlim();
@@ -365,7 +420,7 @@ void Play()
         moving = Task.Run(() =>
         {
             for (int n = 0; n < steps; n++) Live(gathered);
-        }); scene.Follow(); var frame = scene.Frame(tick++, blade) with { Overlay = Spoken() }; if (gauge is not null) frame = frame with { Ui = gauge }; gathered.Set(); presenter.BeginPresent(frame);
+        }); scene.Follow(); var frame = scene.Frame(tick++, blade) with { Overlay = Overlay() }; if (gauge is not null) frame = frame with { Ui = gauge }; gathered.Set(); presenter.BeginPresent(frame);
     }
     moving?.Wait();
 }
@@ -553,6 +608,58 @@ bool Light()
     Say($"holding the button blows it into flame in {blow / 60f:F1} s", k.Now == MeatKindle.Step.Lay && blow < 1500); if (held) Point(PointerEventKind.Up, new(.5f, .5f)); for (int n = 0; n < 60; n++) Frame(); Shot("4-lit"); int grow = 0; while (k.Active && grow++ < 1800) Frame(); for (int n = 0; n < 30; n++) Frame(); Shot("5-fire"); Say($"the wood burns {grow / 60f:F1} s later, strength {scene.Fire!.Strength:F2}", !k.Active && scene.Fire.Strength == 1);
     scene.Move(); Vector3 mean = default; int count = 0; for (int i = 0; i < volume.Inside.Length; i++) if (volume.Inside[i]) { mean += soft.At(i); count++; } var c = Vector4.Transform(new Vector4(mean / count, 1), scene.Camera().ViewProjection); var at = new Vector2(c.X / c.W * .5f + .5f, c.Y / c.W * .5f + .5f); Point(PointerEventKind.Down, at); Frame(); Say($"after that the same pointer picks up the meat: held {soft.Holding}", soft.Holding); Point(PointerEventKind.Up, at);
     NewMeat(); Say($"new meat keeps the fire: strength {scene.Fire!.Strength:F2}", scene.Kindle is null && scene.Fire.Strength == 1); File.WriteAllText(Path.Combine(output!, "drive.txt"), report.ToString()); return all;
+}
+
+// A whole evening, sent through the same functions as play: begin, look at the leg first, the fire, the hide, the meat, the grill, the bites, the dish, and a new evening.
+bool NightCheck()
+{
+    scene.InTurns = true; NewNight(); var hand = new Hand(); bool all = true, movie = args.Contains("--movie"); var report = new StringBuilder(); int frames = 0, shots = 0; var clock = Stopwatch.StartNew(); float jump = 0, tilt = 0;
+    void Say(string what, bool ok) { all &= ok; string line = $"{(ok ? "ok  " : "FAIL")} {what}"; report.AppendLine(line); Console.WriteLine($"{line} [{clock.Elapsed.TotalSeconds:F0} s]"); }
+    void Draw(bool keep) { if (soft.Part() > 0) scene.Refresh(); scene.Move(); window.PumpEvents(); var frame = scene.Frame(tick, Shown()) with { Overlay = Overlay() }; if (night!.Playing && !night.Lighting) frame = frame with { Ui = Gauge(hand) }; presenter.Present(frame, keep); }
+    void Frame() { float yaw = scene.Yaw, pitch = scene.Pitch; Evening(hand); jump = Math.Max(jump, MathF.Abs(scene.Yaw - yaw) * 60); tilt = Math.Max(tilt, MathF.Abs(scene.Pitch - pitch) * 60); Finish(hand); Serve(); soft.Braced = hand.Peeling || scene.Skin?.Holding == true; if (soft.Part() > 0) scene.Refresh(); if (frames++ % (movie ? 4 : 8) == 0) { Draw(movie); if (movie) Png(Path.Combine(output!, $"{shots++:D4}.png"), Half(presenter.CaptureDiagnosticRgba(), 1920, 1080), 960, 540); } tick++; Live(); }
+    void Still(int n) { while (n-- > 0) Frame(); }
+    void Shot(string name) { if (movie) return; Draw(true); Png(Path.Combine(output!, name + ".png"), presenter.CaptureDiagnosticRgba(), 1920, 1080); }
+    Vector2 On(Vector3 p) { var c = Vector4.Transform(new Vector4(p, 1), scene.Camera().ViewProjection); return new(c.X / c.W * .5f + .5f, c.Y / c.W * .5f + .5f); }
+    void Go(PointerButton button, Vector3[] way, int steps) { Steer(hand, PointerEventKind.Down, button, On(way[0])); Frame(); for (int n = 1; n <= steps; n++) { float t = n / (float)steps * (way.Length - 1); int k = Math.Min((int)t, way.Length - 2); Steer(hand, PointerEventKind.Move, button, On(Vector3.Lerp(way[k], way[k + 1], t - k))); Frame(); } Steer(hand, PointerEventKind.Up, button, On(way[^1])); }
+    Vector3 Middle(int piece) { Vector3 m = default; int left = 0; for (int i = 0; i < volume.Inside.Length; i += 5) if (volume.Inside[i] && soft.PieceOf(i) == piece) { m += soft.At(i); left++; } return m / Math.Max(1, left); }
+    int Free() { int bone = soft.PieceOf(LegChecks.BoneGrain(volume)); return Enumerable.Range(0, volume.Inside.Length).Where(i => volume.Inside[i] && soft.PieceOf(i) != bone).GroupBy(soft.PieceOf).Where(g => g.Count() > 5000).OrderBy(g => g.Count()).First().First(); }
+
+    Still(movie ? 150 : 120); Shot("1-title"); Say($"it waits for a click: {night!.Now}", night.Now == MeatNight.Aim.Title && night.Time == 0); Steer(hand, PointerEventKind.Down, PointerButton.Primary, new(.5f, .5f)); Steer(hand, PointerEventKind.Up, PointerButton.Primary, new(.5f, .5f)); Still(90);
+    Say($"then the fire comes first: {night.Now}, \"{said?.Words}\"", night.Now == MeatNight.Aim.Fire && night.Lighting); Shot("2-fire");
+    if (!movie) { Leave(hand); Still(170); Shot("3-leg-first"); bool left = night is { Now: MeatNight.Aim.Hide, Lighting: false }; Leave(hand); Still(170); Say($"T leaves the cold wood for the leg and comes back: {left}, {night.Lighting}", left && night.Lighting); }
+    var k = scene.Kindle!; Steer(hand, PointerEventKind.Down, PointerButton.Primary, new(.5f, .5f)); int saw = 0; while (k.Now == MeatKindle.Step.Drill && saw++ < 1800) { Steer(hand, PointerEventKind.Move, PointerButton.Primary, new(.5f + .15f * MathF.Sin(saw / 60f * 1.4f * MathF.Tau), .5f)); Frame(); } Steer(hand, PointerEventKind.Up, PointerButton.Primary, new(.5f, .5f));
+    while (k.Now == MeatKindle.Step.Carry) Frame(); Leave(hand); bool kept = night.Lighting; bool held = false; int blow = 0; while (k.Now == MeatKindle.Step.Blow && blow++ < 1800) { if (!held && k.Air > .95f) { Steer(hand, PointerEventKind.Down, PointerButton.Primary, new(.5f, .5f)); held = true; } else if (held && k.Air < .1f) { Steer(hand, PointerEventKind.Up, PointerButton.Primary, new(.5f, .5f)); held = false; } Frame(); } if (held) Steer(hand, PointerEventKind.Up, PointerButton.Primary, new(.5f, .5f));
+    for (int n = 0; k.Active && n < 1800; n++) Frame(); Still(170); Say($"the fire burns, a live ember was not left alone: {kept}; next: {night.Now}, blade {(hand.Reach == 0 ? "at the hide" : "elsewhere")}, \"{night.Hint}\"", night is { Lit: true, Now: MeatNight.Aim.Hide } && kept && hand.Reach == 0); Shot("4-hide");
+
+    // One cut with the pointer, then the script of the leg's film draws the hide off.
+    Go(PointerButton.Secondary, [new(.18f, .03f, -.004f), new(.06f, .05f, -.004f), new(-.06f, .045f, -.004f), new(-.19f, .02f, -.004f)], 90); Still(40); int sheets = scene.Skin!.Measure().Sheets.Count; Say($"one stroke of the pointer opens the hide: {sheets} sheets, no meat cut: {volume.CutLinks} links, \"{night.Hint}\"", scene.Skin.Points > 0 && volume.CutLinks == 0 && night.Hint.Contains("つまみ"));
+    Flay(Frame); Still(200); Say($"with the hide drawn off the meat is next: {scene.Skin.Free} of {scene.Skin.Points} points free, {night.Now}, \"{night.Hint}\"", night is { Now: MeatNight.Aim.Meat } && night.Done[1]); Shot("5-meat");
+    int grain = LegChecks.Skin(volume, surface, 4, new(.01f, .03f, .07f)); if (soft.Grab(soft.At(grain), grain)) { var from = soft.Hand; Vector3 was = default; foreach (var by in new Vector3[] { new(-.02f, .06f, .10f), new(-.13f, .02f, .11f) }) { for (int n = 1; n <= 110; n++) { soft.MoveHand(from + Vector3.Lerp(was, by, Smooth(n / 110f))); hand.Holding = true; Frame(); } was = by; } Still(20); soft.Release(); hand.Holding = false; }
+    Still(30); string told = said?.Words ?? ""; Shot("6-freed"); Still(150); Say($"a muscle is off: \"{told}\", {night.OffBone:F0} g, {night.Now}, \"{night.Hint}\"", told.StartsWith("シキンボ") && night.Now == MeatNight.Aim.Grill);
+    // A slice for the fire: two strokes across the loose muscle.
+    var big = Middle(soft.PieceOf(grain)); foreach (float x in new[] { .012f, -.008f }) { Go(PointerButton.Secondary, [new(big.X + x, big.Y, big.Z - .055f), new(big.X + x, big.Y, big.Z + .06f)], 40); Still(30); }
+    int slice = Free(); var at = Middle(soft.PieceOf(slice)); var grill = new Vector3(.42f, scene.BoardTop + .03f, 0); Go(PointerButton.Primary, [at, at + new Vector3(0, .12f, 0), grill + new Vector3(0, .10f, 0), grill], 130); Still(60); string first = night.Hint; bool turned = false; int fried = 0; string flip = "";
+    while (!night.Hint.Contains("食べごろ") && !night.Hint.Contains("よく火") && fried++ < 3600) { if (night.Hint.Contains("裏返す") && turning is null && !turned) { flip = night.Hint; Shot("7-turn"); hand.Last = On(Middle(soft.PieceOf(slice))); StartTurning(hand); turned = turning is not null; } Frame(); }
+    Say($"on the grill: \"{first}\", then \"{flip}\" (turned {turned}), after {fried / 60f:F0} s \"{night.Hint}\"", turned && fried < 3600 && night.Now == MeatNight.Aim.Eat); Shot("8-ready"); bool early = night.Finish(); var cores = new List<string>(); var peaks = Enumerable.Range(0, volume.Inside.Length).Where(i => volume.Inside[i] && soft.PieceOf(i) == soft.PieceOf(slice)).Select(i => scene.Heat.Peak[i]).Order().ToArray(); Console.WriteLine($"  lattice {volume.Nx} {volume.Ny} {volume.Nz}, coldest quarter of the slice {peaks.Take(peaks.Length / 4).Average():F1}");
+    for (int b = 0; b < 3 && volume.Inside[slice]; b++) { hand.Last = On(Middle(soft.PieceOf(slice))); Eat(hand); int from = night.Bites; for (int n = 0; n < 160 && night.Bites == from; n++) Frame(); Still(60); if (b == 0) Shot("9-bite"); cores.Add($"{meal.Last?.Core:F0}"); } for (int n = 0; n < 600 && meal.Active; n++) Frame(); Still(40);
+    Say($"{night.Bites} bites at {string.Join(" ", cores)} degrees, {night.Eaten:F0} g, no dish before the first bite: {!early}; \"{night.Hint}\"", night.Bites >= 2 && !early && night.Done.All(d => d)); bool over = night.Finish(); said = null; Still(movie ? 330 : 240); Shot("10-dish"); var dish = night.Result; Steer(hand, PointerEventKind.Down, PointerButton.Primary, new(.4f, .5f)); Steer(hand, PointerEventKind.Up, PointerButton.Primary, new(.4f, .5f));
+    Say($"the dish: {dish?.Dish}, {dish?.Stars} stars, {string.Join(", ", dish?.Lines.Select(l => l.Name + " " + l.Value) ?? [])}, \"{dish?.Words}\"; the pointer rests: {!soft.Holding}", over && dish is not null && !soft.Holding); Say($"the eye turns gently: at most {jump * 57.3f:F0} and {tilt * 57.3f:F0} degrees a second", jump * 57.3f < 60 && tilt * 57.3f < 60);
+    NewNight(); Still(30); Say($"another evening starts cold: {night.Now}, fire {scene.Fire!.Strength:F2}, {soft.Pieces.Count} lump", night.Now == MeatNight.Aim.Title && scene.Fire.Strength == 0 && !night.Lit && soft.Pieces.Count == 1); File.WriteAllText(Path.Combine(output!, "night.txt"), report.ToString()); return all;
+}
+// Each half of the opened hide is drawn over its side while the blade works below it.
+void Flay(Action next)
+{
+    var skin = scene.Skin!; soft.Braced = true; foreach (int side in new[] { 1, -1 })
+    {
+        var hem = skin.Rim(new(.02f, .05f, -.004f + .006f * side)); scene.Camera(); var way = Vector3.Normalize(hem + new Vector3(0, 0, .004f * side) - scene.Eye); if (skin.Grab(scene.Eye, way, 9) is null) { Console.WriteLine("no hold on the hide"); continue; } var from = skin.Hand; Vector3[] path = [from, new(.02f, .095f, .05f * side), new(.02f, .10f, .11f * side), new(.02f, .06f, .19f * side), new(.02f, .03f, .225f * side)];
+        for (int n = 1; n <= 260; n++)
+        {
+            soft.Braced = true; float t = Math.Min(1, n / 221f) * (path.Length - 1); int k = Math.Min((int)t, path.Length - 2); skin.MoveHand(Vector3.Lerp(path[k], path[k + 1], t - k)); float u = n / 260f, z = side * (.008f + .095f * u), x = .16f * MathF.Sin(n * .21f), y = .05f; for (; y > -.05f && MeatLeg.Outer(new(x, y, z)) > 0; y -= .002f) { }
+            if (n > 25) { skin.Slide(new(x, y, z), Vector3.Normalize(new(0, -.3f, side)), Vector3.UnitX, .045f); flat = (new(x + .13f, y + .012f, z), new(x - .03f, y + .002f, z), Vector3.UnitZ * side); } next();
+        }
+        flat = null; skin.Release(); for (int n = 0; n < 30; n++) next();
+    }
+    soft.Braced = false;
 }
 
 // The leg with the pointer alone: bone is no food, the knife along the bone frees a lump, a slice of it cooks and is eaten.
