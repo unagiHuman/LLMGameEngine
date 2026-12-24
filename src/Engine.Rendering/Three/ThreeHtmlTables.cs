@@ -7,6 +7,7 @@ public static partial class THREE
     {
         internal const string UserAgent = """
             html,body,div,p,h1,h2,h3,h4,h5,h6,nav,section,header,footer,main,article,aside,figure,figcaption,address,blockquote,center,menu,ul,ol,li,pre{display:block}
+            [hidden]{display:none}
             html{color:#000;font-size:16px}
             body{margin:8px}
             p{margin:1em 0}
