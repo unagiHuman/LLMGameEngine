@@ -127,7 +127,8 @@ public sealed unsafe partial class GameWindow : IDisposable
         TakeLockRequest(); TakeTextRequest();
         if (window != 0 && !script.BeginFrame(InspectState)) Close();
         if (window != 0 && OperatingSystem.IsMacOS()) PumpMac();
-        else while (window != 0 && WindowNative.Peek(out var message, window, 0, 0, 1) != 0)
+        // With text input also the messages of the thread's other windows: the input method has hidden ones, and shows no candidate list without them.
+        else while (window != 0 && WindowNative.Peek(out var message, TextInput is null ? window : 0, 0, 0, 1) != 0)
         { WindowNative.Translate(ref message); WindowNative.Dispatch(ref message); }
         if (callbackError is { } error) { callbackError = null; throw new InvalidOperationException("WINDOW_CALLBACK", error); }
         if (focused && window != 0 && !OperatingSystem.IsMacOS()) PollControllers();

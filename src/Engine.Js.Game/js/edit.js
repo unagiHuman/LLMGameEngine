@@ -207,7 +207,7 @@ export function editor({document, win, box, advances, height, rest, note, clipbo
       send(el, 'compositionstart', {data: v.slice(a, b)}); if (!comp) return;
     }
     if (m.kind === 'end') { if (comp.text) put(''); return finish(); }
-    put(m.text, m.kind === 'commit', m.caret, m.target); if (m.kind === 'commit' || !m.text) finish();
+    if (m.kind === 'commit') put(m.text, true); else put(m.text, false, m.caret, m.target); if (m.kind === 'commit' || !m.text) finish();
   }
   function put(t, last, caret = t.length, target = null) {
     const {el, a} = comp, data = t; send(el, 'compositionupdate', {data, cancelable: false}); if (!comp) return; send(el, 'beforeinput', {inputType: 'insertCompositionText', data, isComposing: true, cancelable: false}); if (!comp) return;
