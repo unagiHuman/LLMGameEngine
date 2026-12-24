@@ -8,11 +8,14 @@ import {Context2D, ImageData} from './canvas2d.js';
 import {installResources, resource, decodeImage} from './resources.js';
 import {installFonts} from './fonts.js';
 import {installWorkers, workerStats, shutdownWorkers} from './worker.js';
+import {watching, Nodes, childrenChanged, attributeChanged, textChanged, MutationObserver, MutationRecord} from './mutations.js';
+import {observers} from './observers.js';
+import {parseXml, XML_NS, XLINK_NS, XMLNS_NS} from './xml.js';
 
 const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
 const RAW = new Set(['script', 'style', 'textarea', 'title']);
 // SVG names the HTML parser gives back their capitals.
-const SVG_NS = 'http://www.w3.org/2000/svg';
+const SVG_NS = 'http://www.w3.org/2000/svg', HTML_NS = 'http://www.w3.org/1999/xhtml';
 const SVG_CASE = new Map(('viewBox preserveAspectRatio gradientUnits gradientTransform spreadMethod pathLength clipPathUnits maskUnits maskContentUnits patternUnits patternContentUnits ' +
   'patternTransform markerWidth markerHeight markerUnits refX refY stdDeviation textLength lengthAdjust startOffset attributeName repeatCount keyTimes calcMode ' +
   'linearGradient radialGradient clipPath textPath foreignObject animateTransform animateMotion').split(' ').map(n => [n.toLowerCase(), n]));
@@ -22,21 +25,31 @@ const decode = s => s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e) => e[0] ==
   ? String.fromCodePoint(e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : +e.slice(1)) : ENTITIES[e] ?? m);
 
 class Text {
-  constructor(data) { this.data = data; this.parentNode = null; this.nodeType = 3; this.nodeName = '#text'; }
-  get textContent() { return this.data; } set textContent(v) { this.data = String(v); }
+  hasChildNodes() { return false; }
+  constructor(data) { this._data = data; this.parentNode = null; this.nodeType = 3; this.nodeName = '#text'; }
+  get data() { return this._data; } set data(v) { const old = this._data; this._data = v === null ? '' : String(v); if (watching) textChanged(this, old); }
+  get nodeValue() { return this._data; } set nodeValue(v) { this.data = v; } get length() { return this._data.length; }
+  get textContent() { return this.data; } set textContent(v) { this.data = v; }
   cloneNode() { return new Text(this.data); }
 }
+
+// A CDATA section of an XML document: a text of its own kind.
+class CData extends Text { constructor(data) { super(data); this.nodeType = 4; this.nodeName = '#cdata-section'; } cloneNode() { return new CData(this._data); } }
 
 class ClassList {
   constructor(el) { this.el = el; }
   _get() { return (this.el.getAttribute('class') || '').split(/\s+/).filter(Boolean); }
-  _set(list) { this.el.setAttribute('class', list.join(' ')); }
+  _set(list) { if (list.length || this.el.hasAttribute('class')) this.el.setAttribute('class', list.join(' ')); }
   add(...c) { const l = this._get(); for (const x of c) if (!l.includes(x)) l.push(x); this._set(l); }
   remove(...c) { this._set(this._get().filter(x => !c.includes(x))); }
   contains(c) { return this._get().includes(c); }
+  replace(a, b) { const l = this._get(); if (!l.includes(a)) return false; this._set([...new Set(l.map(x => x === a ? b : x))]); return true; }
+  item(i) { return this._get()[i] ?? null; }
+  forEach(fn, self) { this._get().forEach((c, i) => fn.call(self, c, i, this)); }
+  [Symbol.iterator]() { return this._get()[Symbol.iterator](); }
   toggle(c, force) { const has = this.contains(c), want = force === undefined ? !has : !!force; if (want !== has) want ? this.add(c) : this.remove(c); return want; }
   get length() { return this._get().length; }
-  get value() { return this.el.getAttribute('class') || ''; }
+  get value() { return this.el.getAttribute('class') || ''; } set value(v) { this.el.setAttribute('class', v); }
   toString() { return this.value; }
 }
 
@@ -50,7 +63,11 @@ function compound(s) {
     if (p === '*') return true;
     if (p[0] === '#') return el.id === p.slice(1);
     if (p[0] === '.') return el.classList.contains(p.slice(1));
-    if (p[0] === '[') { const [n, v] = p.slice(1, -1).split('='); return v === undefined ? el.hasAttribute(n) : el.getAttribute(n) === v.replace(/^["']|["']$/g, ''); }
+    if (p[0] === '[') {
+      const [, n, how, q] = /^\[\s*([^\s~|^$*=\]]+)\s*(?:([~|^$*]?=)\s*(.*?)\s*)?\]$/s.exec(p) ?? []; if (!n) throw Error('selector ' + p + ' is not in the Engine.Js browser surface');
+      const a = el.getAttribute(n), v = q?.replace(/^["']|["']$/g, ''); if (!how || a === null) return a !== null;
+      return how === '=' ? a === v : how === '~=' ? !!v && a.split(/\s+/).includes(v) : how === '|=' ? a === v || a.startsWith(v + '-') : !!v && (how === '^=' ? a.startsWith(v) : how === '$=' ? a.endsWith(v) : a.includes(v));
+    }
     if (p === ':hover') { const h = el.ownerDocument._hover; if (h) return h(el); el.ownerDocument._notes.add(':hover is always false (no layout, no pointer position over elements)'); return false; }
     if (STATES[p]) return STATES[p](el);
     if (p[0] === ':') {
@@ -58,13 +75,14 @@ function compound(s) {
       if (typeof t === 'function') return t(el);
       throw Error('selector ' + p + ' is not in the Engine.Js browser surface' + (t ? ' (' + t + ')' : ''));
     }
-    return el.localName === p.toLowerCase();
+    return el._xml ? localOf(el.nodeName) === p : el.localName === p.toLowerCase();
   });
 }
 
 // The states of a control, for querySelector and the visible UI's CSS.
 const field = el => el.localName === 'textarea' || el.localName === 'input' && !['checkbox', 'radio', 'range', 'button', 'submit', 'reset', 'color', 'file', 'image', 'hidden'].includes(el.type);
 export const STATES = {
+  ':fullscreen': el => !!el.ownerDocument._full?.includes(el),
   ':checked': el => el.localName === 'option' ? el.selected : !!el.checked, ':disabled': el => el.hasAttribute('disabled'), ':enabled': el => ['input', 'button', 'select', 'textarea', 'option'].includes(el.localName) && !el.hasAttribute('disabled'),
   ':focus': el => el.ownerDocument.activeElement === el && el !== el.ownerDocument.body, ':required': el => el.hasAttribute('required'), ':optional': el => ['input', 'select', 'textarea'].includes(el.localName) && !el.hasAttribute('required'),
   ':read-write': el => field(el) && !el.hasAttribute('readonly') && !el.hasAttribute('disabled'), ':read-only': el => !STATES[':read-write'](el), ':placeholder-shown': el => field(el) && el.hasAttribute('placeholder') && !(el._value ?? el.value),
@@ -159,6 +177,28 @@ class Style {
   removeProperty(name) { const k = camelCase(String(name)), v = this[k] ?? ''; delete this[k]; return v; }
 }
 
+// A style property that is not set reads '' (undefined: no such property), by both of its names.
+for (const p of ('align-content align-items align-self animation animation-delay animation-direction animation-duration animation-fill-mode animation-iteration-count animation-name animation-play-state animation-timing-function ' +
+  'aspect-ratio backdrop-filter background background-clip background-color background-image background-origin background-position background-repeat background-size border border-bottom border-bottom-color border-bottom-left-radius border-bottom-right-radius ' +
+  'border-bottom-style border-bottom-width border-color border-left border-left-color border-left-style border-left-width border-radius border-right border-right-color border-right-style border-right-width border-style border-top border-top-color border-top-left-radius ' +
+  'border-top-right-radius border-top-style border-top-width border-width bottom box-shadow box-sizing clip clip-path clip-rule color column-gap content cursor direction display fill fill-opacity fill-rule filter flex flex-basis flex-direction flex-flow flex-grow flex-shrink ' +
+  'flex-wrap font font-family font-feature-settings font-kerning font-size font-stretch font-style font-variant font-weight gap grid grid-area grid-auto-columns grid-auto-flow grid-auto-rows grid-column grid-row grid-template grid-template-areas grid-template-columns ' +
+  'grid-template-rows height inset justify-content justify-items justify-self left letter-spacing line-height list-style margin margin-bottom margin-left margin-right margin-top mask mask-image max-height max-width min-height min-width mix-blend-mode object-fit ' +
+  'object-position opacity order outline outline-color outline-offset outline-style outline-width overflow overflow-x overflow-y padding padding-bottom padding-left padding-right padding-top perspective pointer-events position resize right rotate row-gap scale stop-color ' +
+  'stop-opacity stroke stroke-dasharray stroke-dashoffset stroke-linecap stroke-linejoin stroke-miterlimit stroke-opacity stroke-width text-align text-anchor text-decoration text-indent text-overflow text-shadow text-transform top touch-action transform transform-origin ' +
+  'transform-style transition transition-delay transition-duration transition-property transition-timing-function translate user-select vertical-align visibility white-space width will-change word-break word-spacing z-index').split(' ')) {
+  const k = camelCase(p); Object.defineProperty(Style.prototype, k, {value: '', writable: true, configurable: true});
+  if (k !== p) Object.defineProperty(Style.prototype, p, {get() { return this[k]; }, set(v) { this[k] = v; }, configurable: true});
+}
+// The declarations of a style attribute or a rule, into a style: for SVG files (DOMParser), whose readers look at element.style.
+function declare(style, text) {
+  for (const [, name, value] of text.replace(/\/\*.*?\*\//gs, '').matchAll(/([\w-]+)\s*:\s*((?:"[^"]*"|'[^']*'|\([^)]*\)|[^;"'(])+)/g)) {
+    const v = value.replace(/!\s*important\s*$/i, '').trim(); if (!v) continue;
+    style[camelCase(name)] = v;
+  }
+  return style;
+}
+
 // What elements, fragments and texts have in common, copied into their classes (adopt, below).
 const asNode = n => n?.nodeType ? n : new Text(String(n));
 const missing = what => new DOMException(what + ': the node is not a child of this node', 'NotFoundError');
@@ -172,44 +212,68 @@ class ChildNode {
   // The nodes may be neighbours of this one, or this one itself: the place is found among those that stay.
   before(...nodes) { const p = this.parentNode; if (!p) return; let at = this.previousSibling; while (nodes.includes(at)) at = at.previousSibling; const f = gather(nodes); p.insertBefore(f, at ? at.nextSibling : p.firstChild); }
   after(...nodes) { const p = this.parentNode; if (!p) return; let at = this.nextSibling; while (nodes.includes(at)) at = at.nextSibling; p.insertBefore(gather(nodes), at); }
-  replaceWith(...nodes) { const p = this.parentNode; if (!p) return; let at = this.nextSibling; while (nodes.includes(at)) at = at.nextSibling; const f = gather(nodes); if (this.parentNode === p) p.removeChild(this); p.insertBefore(f, at); }
+  replaceWith(...nodes) { const p = this.parentNode; if (!p) return; let at = this.nextSibling; while (nodes.includes(at)) at = at.nextSibling; const f = gather(nodes); if (this.parentNode === p) p._swap(f, this, at); else p.insertBefore(f, at); }
 }
 class ParentNode {
   get children() { return this.childNodes.filter(n => n instanceof Element); }
   get childElementCount() { return this.children.length; }
+  hasChildNodes() { return this.childNodes.length > 0; }
   get firstChild() { return this.childNodes[0] ?? null; }
   get lastChild() { return this.childNodes.at(-1) ?? null; }
   get firstElementChild() { return this.childNodes.find(n => n instanceof Element) ?? null; }
   get lastElementChild() { return this.childNodes.findLast(n => n instanceof Element) ?? null; }
   hasChildNodes() { return this.childNodes.length > 0; }
-  append(...nodes) { for (const n of nodes) this.appendChild(asNode(n)); }
+  append(...nodes) { if (nodes.length === 1) this.appendChild(asNode(nodes[0])); else if (nodes.length) this.appendChild(gather(nodes)); }
   prepend(...nodes) { const f = gather(nodes); this.insertBefore(f, this.firstChild); }
-  replaceChildren(...nodes) { const f = gather(nodes); for (const n of [...this.childNodes]) this.removeChild(n); this.appendChild(f); }
+  replaceChildren(...nodes) { const f = gather(nodes), doc = this.ownerDocument; for (const n of f.childNodes) if (doc && n.ownerDocument && n.ownerDocument !== doc) moveTo(n, doc); this._replaceAll(f.childNodes.splice(0)); }
   appendChild(n) { return this.insertBefore(n, null); }
-  insertBefore(n, ref) {
+  insertBefore(n, ref, quiet = false) {
     if (ref && ref.parentNode !== this) throw missing('insertBefore');
     if (n === this || n.childNodes?.length && n.contains(this)) throw new DOMException('the new child contains this node', 'HierarchyRequestError');
     if (n === ref) ref = n.nextSibling;
-    const nodes = n.nodeType === 11 ? n.childNodes.splice(0) : [n]; if (nodes[0] === n && n.parentNode) n.parentNode.removeChild(n);
-    for (const c of nodes) c.parentNode = this;
+    const whole = n.nodeType === 11, nodes = whole ? n.childNodes.splice(0) : [n]; if (whole) { if (watching && nodes.length) childrenChanged(n, [], nodes, null, null); } else if (n.parentNode) n.parentNode.removeChild(n);
+    const doc = this.ownerDocument; for (const c of nodes) { c.parentNode = this; if (doc && c.ownerDocument && c.ownerDocument !== doc) moveTo(c, doc); }
+    const before = watching ? ref ? ref.previousSibling : this.lastChild : null;
     if (ref) this.childNodes.splice(this.childNodes.indexOf(ref), 0, ...nodes); else for (const c of nodes) this.childNodes.push(c);
+    if (watching && nodes.length && !quiet) childrenChanged(this, nodes, [], before, ref);
     return n;
   }
-  replaceChild(n, old) { if (old.parentNode !== this) throw missing('replaceChild'); if (n !== old) { let at = old.nextSibling; if (at === n) at = n.nextSibling; this.removeChild(old); this.insertBefore(n, at); } return old; }
+  replaceChild(n, old) { if (old.parentNode !== this) throw missing('replaceChild'); if (n !== old) { let at = old.nextSibling; if (at === n) at = n.nextSibling; this._swap(n, old, at); } return old; }
+  // n (a node, or a fragment's) in the place of old, before at: one change to an observer.
+  _swap(n, old, at) {
+    if (!watching) { this.removeChild(old); this.insertBefore(n, at); return; }
+    if (n === this || n.contains?.(this)) throw new DOMException('the new child contains this node', 'HierarchyRequestError'); if (n.nodeType !== 11 && n.parentNode) n.parentNode.removeChild(n);
+    const before = old.previousSibling, nodes = n.nodeType === 11 ? [...n.childNodes] : [n]; this._cut(old, false); this.insertBefore(n, at, true); childrenChanged(this, nodes, [old], before, at);
+  }
   removeChild(n) {
     if (n.parentNode !== this) throw missing('removeChild');
-    const doc = this.ownerDocument; if (doc?._active && doc._active !== doc.body && n.contains?.(doc._active) && n.isConnected) { doc._focus(doc.body); if (n.parentNode !== this) throw missing('removeChild'); } // its blur listeners may move it
-    this.childNodes.splice(this.childNodes.indexOf(n), 1); n.parentNode = null;
-    const d = this.ownerDocument; if (d?._lockRemoved && d.pointerLockElement && n.contains?.(d.pointerLockElement)) d._lockRemoved(); // J23
+    this._cut(n, watching > 0);
     return n;
+  }
+  _cut(n, tell) {
+    const doc = this.ownerDocument; if (doc?._active && doc._active !== doc.body && n.contains?.(doc._active) && n.isConnected) { doc._focus(doc.body); if (n.parentNode !== this) throw missing('removeChild'); } // its blur listeners may move it
+    const at = this.childNodes.indexOf(n); this.childNodes.splice(at, 1); n.parentNode = null;
+    if (tell) childrenChanged(this, [], [n], this.childNodes[at - 1] ?? null, this.childNodes[at] ?? null);
+    const d = this.ownerDocument; if (d?._lockRemoved && d.pointerLockElement && n.contains?.(d.pointerLockElement)) d._lockRemoved(); // J23
+    if (d?._full?.some(e => n.contains?.(e))) d._fullRemoved(n);
   }
   contains(n) { for (; n; n = n.parentNode) if (n === this) return true; return false; }
   get textContent() { return this.childNodes.map(n => n.textContent).join(''); }
-  set textContent(v) { for (const n of [...this.childNodes]) if (n.nodeType === 1) this.removeChild(n); else n.parentNode = null; this.childNodes = []; if (v !== '' && v != null) this.appendChild(new Text(String(v))); }
+  set textContent(v) {
+    const t = v == null ? '' : String(v); this._replaceAll(t ? [new Text(t)] : []);
+  }
+  // Other children in the place of all: one change to an observer.
+  _replaceAll(nodes) {
+    const old = [...this.childNodes]; for (const n of old) if (n.nodeType !== 1) n.parentNode = null; else if (n.parentNode === this) this._cut(n, false);
+    this.childNodes = new this.childNodes.constructor(); for (const n of nodes) { n.parentNode = this; this.childNodes.push(n); }
+    if (watching && (old.length || nodes.length)) childrenChanged(this, nodes, old, null, null);
+  }
   *_walk() { for (const c of this.childNodes) if (c instanceof Element) { yield c; yield* c._walk(); } }
   querySelectorAll(selector) { const fs = compile(selector); return [...this._walk()].filter(e => fs.some(f => f(e))); }
   querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
 }
+// A node that goes to another document, with all in it: what a document of DOMParser does not load loads then.
+function moveTo(n, doc) { if (!n.childNodes) return; n.ownerDocument = doc; n._moved?.(); for (const c of n.childNodes) moveTo(c, doc); }
 const adopt = (cls, from) => { for (const [k, d] of Object.entries(Object.getOwnPropertyDescriptors(from.prototype))) if (k !== 'constructor' && !Object.hasOwn(cls.prototype, k)) Object.defineProperty(cls.prototype, k, d); };
 // createDocumentFragment, <template>.content: its children move out of it when it is put somewhere.
 class Fragment extends Target {
@@ -219,7 +283,7 @@ class Fragment extends Target {
   cloneNode(deep = false) { const f = new Fragment(this.ownerDocument); if (deep) for (const n of this.childNodes) f.appendChild(n.cloneNode(true)); return f; }
 }
 adopt(Fragment, ParentNode); adopt(Text, ChildNode);
-const gather = nodes => { const f = new Fragment(null); f.append(...nodes); return f; };
+const gather = nodes => { const f = new Fragment(null); for (const n of nodes) f.appendChild(asNode(n)); return f; };
 
 // el.dataset: the data-* attributes, fooBar for data-foo-bar.
 const dataName = k => { if (/-[a-z]/.test(k)) throw new DOMException(`dataset: '${k}' is not a valid property name`, 'SyntaxError'); return 'data-' + k.replace(/[A-Z]/g, c => '-' + c.toLowerCase()); };
@@ -245,9 +309,26 @@ export class Element extends Target {
   get id() { return this.getAttribute('id') || ''; } set id(v) { this.setAttribute('id', v); }
   get className() { return this.getAttribute('class') || ''; } set className(v) { this.setAttribute('class', v); }
   getAttribute(n) { return this._attrs.has(n) ? this._attrs.get(n) : null; }
-  setAttribute(n, v) { this._attrs.set(n, String(v)); }
+  setAttribute(n, v) { if (!watching) { this._attrs.set(n, String(v)); return; } const old = this._attrs.get(n) ?? null; this._attrs.set(n, String(v)); attributeChanged(this, n, old); }
   hasAttribute(n) { return this._attrs.has(n); }
-  removeAttribute(n) { this._attrs.delete(n); }
+  removeAttribute(n) { const old = this._attrs.get(n); if (this._attrs.delete(n) && watching) attributeChanged(this, n, old); }
+  getAttributeNames() { return [...this._attrs.keys()]; } hasAttributes() { return this._attrs.size > 0; }
+  get attributes() { return new Attributes(this); } getAttributeNode(n) { return this._attrs.has(n) ? new Attr(this, n) : null; }
+  // By namespace: the attribute with this local name whose prefix stands for it here.
+  _named(ns, local) { if (!ns) return this._attrs.has(local) ? local : null; for (const n of this._attrs.keys()) if (n.includes(':') && localOf(n) === local && this.lookupNamespaceURI(n.slice(0, n.indexOf(':'))) === ns) return n; return null; }
+  getAttributeNS(ns, local) { const n = this._named(ns, local); return n === null ? null : this.getAttribute(n); }
+  hasAttributeNS(ns, local) { return this._named(ns, local) !== null; }
+  setAttributeNS(ns, name, v) { this.setAttribute(this._named(ns, localOf(String(name))) ?? String(name), v); }
+  removeAttributeNS(ns, local) { const n = this._named(ns, local); if (n !== null) this.removeAttribute(n); }
+  lookupNamespaceURI(prefix) {
+    if (prefix === 'xml') return XML_NS; if (prefix === 'xmlns') return XMLNS_NS; const key = prefix ? 'xmlns:' + prefix : 'xmlns';
+    for (let e = this; e?.nodeType === 1; e = e.parentNode) if (e._attrs.has(key)) return e._attrs.get(key) || null;
+    return prefix === 'xlink' && !this._xml ? XLINK_NS : prefix ? null : this.namespaceURI;
+  }
+  get namespaceURI() { return HTML_NS; } get prefix() { return null; } get nodeValue() { return null; }
+  // Fullscreen: with a host whose window does it (page() below).
+  requestFullscreen(options) { return this.ownerDocument._requestFull(this, options); }
+  webkitRequestFullscreen() { this.requestFullscreen().catch(() => { }); }
   toggleAttribute(n, force) { const want = force === undefined ? !this.hasAttribute(n) : !!force; want ? this.setAttribute(n, '') : this.removeAttribute(n); return want; }
   setPointerCapture(id) { this.ownerDocument._capture.set(id, this); }
   releasePointerCapture(id) { const d = this.ownerDocument; if (d._capture.get(id) === this) { d._capture.delete(id); d._lost.push([id, this]); } }
@@ -267,31 +348,34 @@ export class Element extends Target {
   }
   // A copy: attributes, style and what a control holds, not the listeners; deep: with everything in it.
   cloneNode(deep = false) {
-    const c = new this.constructor(this.ownerDocument, this._svg ? this.tagName : this.localName);
+    const c = this._same();
     for (const [n, v] of this._attrs) c.setAttribute(n, v);
     Object.assign(c.style, this.style); for (const k of ['_value', '_checked']) if (this[k] != null) c[k] = this[k];
     if (deep) for (const n of this.childNodes) c.appendChild(n.cloneNode(true));
     return c;
   }
+  _same() { const c = new this.constructor(this.ownerDocument, this._svg ? this.tagName : this.localName); return this._xml ? Object.assign(c, {_xml: true, nodeName: this.nodeName, tagName: this.nodeName}) : c; }
   get dataset() { return this._dataset ??= new Proxy(new Dataset(this), DATASET); }
   get nextElementSibling() { let n = this.nextSibling; while (n && !(n instanceof Element)) n = n.nextSibling; return n; }
   get previousElementSibling() { let n = this.previousSibling; while (n && !(n instanceof Element)) n = n.previousSibling; return n; }
   get innerHTML() { return this.childNodes.map(n => serialize(n, RAW_TEXT.has(this.localName))).join(''); }
-  set innerHTML(v) { this.textContent = ''; v = v === null ? '' : String(v); if (RAW_TEXT.has(this.localName)) this.textContent = v; else parse(v, this.ownerDocument, this); }
+  set innerHTML(v) { v = v === null ? '' : String(v); if (RAW_TEXT.has(this.localName)) this.textContent = v; else this._replaceAll(this._parsed(v)); }
+  _parsed(html) { if (!html) return []; const box = this._svg ? new SvgElement(this.ownerDocument, this.localName) : new Element(this.ownerDocument, this.localName); parse(html, this.ownerDocument, box); return box.childNodes; }
   get outerHTML() { return serialize(this); }
   insertAdjacentHTML(position, html) {
     const at = String(position).toLowerCase(), inside = at === 'afterbegin' || at === 'beforeend', to = inside ? this : this.parentNode;
     if (!inside && at !== 'beforebegin' && at !== 'afterend') throw new DOMException('insertAdjacentHTML: ' + position, 'SyntaxError');
     if (!(to instanceof Element)) throw new DOMException('insertAdjacentHTML: the element has no parent', 'NoModificationAllowedError');
     const before = at === 'beforebegin' ? this : at === 'afterbegin' ? this.firstChild : at === 'afterend' ? to.childNodes[to.childNodes.indexOf(this) + 1] ?? null : null;
-    const box = to._svg ? new SvgElement(this.ownerDocument, to.localName) : new Element(this.ownerDocument, to.localName); parse(String(html), this.ownerDocument, box);
-    for (const n of [...box.childNodes]) to.insertBefore(n, before);
+    const f = new Fragment(this.ownerDocument); for (const n of to._parsed(String(html))) { n.parentNode = f; f.childNodes.push(n); }
+    to.insertBefore(f, before);
   }
   get innerText() { return this.textContent; } set innerText(v) { this.textContent = v; }
   matches(selector) { return compile(selector).some(f => f(this)); }
   closest(selector) { const fs = compile(selector); for (let e = this; e instanceof Element; e = e.parentNode) if (fs.some(f => f(e))) return e; return null; }
   getElementsByClassName(names) { return withClasses(this._walk(), names); }
-  getElementsByTagName(tag) { return [...this._walk()].filter(e => tag === '*' || e.localName === tag.toLowerCase()); }
+  getElementsByTagName(tag) { return tagged(this._walk(), tag); }
+  getElementsByTagNameNS(ns, local) { return taggedNS(this._walk(), ns, local); }
   focus() { const d = this.ownerDocument; if (d._canFocus(this)) d._focus(this); }
   blur() { const d = this.ownerDocument; if (d.activeElement === this) d._focus(d.body); }
   click() { this.dispatchEvent(d => d.makeEvent('click', {})); }
@@ -301,11 +385,35 @@ export class Element extends Target {
 }
 
 adopt(Element, ParentNode); adopt(Element, ChildNode);
+const localOf = name => name.slice(name.indexOf(':') + 1);
+function tagged(list, tag) { tag = String(tag); const low = tag.toLowerCase(), out = []; for (const e of list) if (tag === '*' || (e._xml ? e.nodeName === tag : e.localName === low)) out.push(e); return out; }
+function taggedNS(list, ns, local) { const out = []; for (const e of list) if ((ns === '*' || (e.namespaceURI ?? '') === (ns ?? '')) && (local === '*' || localOf(e._xml || e._svg ? e.nodeName : e.localName) === local)) out.push(e); return out; }
+// element.attributes: as they are now, by number and by name.
+class Attr {
+  constructor(el, name) { this.ownerElement = el; this.name = this.nodeName = name; this.nodeType = 2; this.specified = true; }
+  get value() { return this.ownerElement.getAttribute(this.name); } set value(v) { this.ownerElement.setAttribute(this.name, v); }
+  get nodeValue() { return this.value; } get textContent() { return this.value; } get localName() { return localOf(this.name); }
+  get prefix() { const k = this.name.indexOf(':'); return k > 0 ? this.name.slice(0, k) : null; }
+}
+class Attributes {
+  constructor(el) {
+    let i = 0; const hide = (k, value) => Object.defineProperty(this, k, {value, configurable: true}); hide('_el', el);
+    for (const n of el._attrs.keys()) { const a = new Attr(el, n); this[i++] = a; if (!(n in this)) hide(n, a); } hide('length', i);
+  }
+  item(i) { return this[i] ?? null; } getNamedItem(n) { return this._el.getAttributeNode(n); }
+  [Symbol.iterator]() { return Array.prototype[Symbol.iterator].call(this); }
+}
+// An element of an XML document (DOMParser) that is neither HTML nor SVG: its names are as written.
+class XmlElement extends Element {
+  constructor(doc, name, ns) { super(doc, name); this.tagName = this.nodeName = name; this.localName = localOf(name); this._ns = ns; this._xml = true; this.childNodes = new Nodes(); }
+  get namespaceURI() { return this._ns; } get prefix() { const k = this.nodeName.indexOf(':'); return k > 0 ? this.nodeName.slice(0, k) : null; }
+  _same() { return new XmlElement(this.ownerDocument, this.nodeName, this._ns); }
+}
 // <template>: what is written in it is in .content, not in the page.
 class TemplateElement extends Element {
   constructor(doc, tag) { super(doc, tag); this.content = new Fragment(doc); }
   get innerHTML() { return this.content.childNodes.map(n => serialize(n)).join(''); }
-  set innerHTML(v) { this.content.textContent = ''; parse(v === null ? '' : String(v), this.ownerDocument, this); }
+  set innerHTML(v) { this.content.textContent = ''; for (const n of this._parsed(v === null ? '' : String(v))) { n.parentNode = null; this.content.appendChild(n); } }
   cloneNode(deep = false) { const c = super.cloneNode(deep); if (deep) c.content.appendChild(this.content.cloneNode(true)); return c; }
 }
 
@@ -314,12 +422,20 @@ class SvgElement extends Element {
   constructor(doc, tag) { super(doc, tag); this.tagName = this.nodeName = SVG_CASE.get(this.localName) ?? tag; this._svg = true; }
   get namespaceURI() { return SVG_NS; }
   get ownerSVGElement() { for (let n = this.parentNode; n?._svg; n = n.parentNode) if (n.localName === 'svg') return n; return null; }
+  get viewportElement() { return this.ownerSVGElement; }
+  // The rules of a <style> in it, to read.
+  get sheet() {
+    if (this.localName !== 'style') return undefined;
+    const cssRules = []; for (const [, name, body] of this.textContent.replace(/\/\*.*?\*\//gs, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)) if (!name.trim().startsWith('@')) cssRules.push({type: 1, selectorText: name.trim(), style: declare(new Style(), body)});
+    return {cssRules, ownerNode: this};
+  }
 }
 const RAW_TEXT = new Set(['script', 'style']);
 const escape = (s, quote) => { s = s.replace(/&/g, '&amp;').replace(/\u00a0/g, '&nbsp;'); return quote ? s.replace(/"/g, '&quot;') : s.replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
 function serialize(n, raw = false) {
-  if (n.nodeType === 3) return raw ? n.data : escape(n.data);
+  if (n.nodeType === 3) return raw ? n.data : escape(n.data); if (n.nodeType === 4) return `<![CDATA[${n.data}]]>`;
   const name = n._svg ? n.tagName : n.localName, attrs = [...n._attrs].map(([k, v]) => ` ${k}="${escape(v, true)}"`).join('');
+  if (n.ownerDocument?._xml) return `<${n.nodeName}${attrs}` + (n.childNodes.length ? `>${n.childNodes.map(c => serialize(c)).join('')}</${n.nodeName}>` : '/>');
   return `<${name}${attrs}>` + (VOID.has(name) ? '' : n.innerHTML + `</${name}>`);
 }
 
@@ -462,7 +578,9 @@ export class Canvas extends Element {
     else if (this.resizeDrawingBuffer) this.resizeDrawingBuffer(this.width, this.height);
   }
   // CSS size: style width/height in px when set, else the bitmap size.
-  get clientWidth() { return parseFloat(this.style.width) || this.width; } get clientHeight() { return parseFloat(this.style.height) || this.height; }
+  // In fullscreen the window's; the visible UI (ui.js) gives the size of the page's CSS.
+  get clientWidth() { return this.ownerDocument.fullscreenElement === this ? globalThis.innerWidth : this._cssSize?.(0) ?? (parseFloat(this.style.width) || this.width); }
+  get clientHeight() { return this.ownerDocument.fullscreenElement === this ? globalThis.innerHeight : this._cssSize?.(1) ?? (parseFloat(this.style.height) || this.height); }
   get offsetWidth() { return this.clientWidth; } get offsetHeight() { return this.clientHeight; }
   getBoundingClientRect() { const w = this.clientWidth, h = this.clientHeight; return {left: 0, top: 0, x: 0, y: 0, width: w, height: h, right: w, bottom: h}; }
   getContext(kind, attrs) {
@@ -485,7 +603,7 @@ class ImageElement extends Element {
   // src in the page's HTML, setAttribute('src') and the property load alike.
   setAttribute(n, v) { super.setAttribute(n, v); if (String(n).toLowerCase() === 'src') this._load(v); }
   _load(v) {
-    const gen = ++this._gen, doc = this.ownerDocument;
+    const gen = ++this._gen, doc = this.ownerDocument; if (doc._inert) { this._src = String(v); return; }
     let url; try { url = new URL(String(v), doc._baseUrl); } catch { url = null; }
     this._src = url ? url.href : String(v); this._done = false; this._data = this._bytes = this._encoded = null; this._again = false; this._w = this._h = 0;
     const pending = url && resource(url);
@@ -505,6 +623,7 @@ class ImageElement extends Element {
     };
     queueMicrotask(load);
   }
+  _moved() { if (this.hasAttribute('src') && !this.ownerDocument._inert) this._load(this.getAttribute('src')); }
   get complete() { return this._done; }
   get naturalWidth() { return this._w; } get naturalHeight() { return this._h; }
   get width() { return this.hasAttribute('width') ? +this.getAttribute('width') : this._w; } set width(v) { this.setAttribute('width', v); }
@@ -586,6 +705,8 @@ class Document extends Target {
     this.head = this.documentElement.appendChild(this.createElement('head'));
     this.body = this.documentElement.appendChild(this.createElement('body'));
     this.pointerLockElement = null; this.exitPointerLock = () => { };
+    this._full = []; // the elements in fullscreen, the last one on top
+    this.contentType = 'text/html';
     this._active = this.body; this.hidden = false; this.visibilityState = 'visible'; this.readyState = 'loading'; this.title = '';
     this.currentScript = null; // J21b: the classic <script> element while it runs (scripts.js), else null (as for modules)
   }
@@ -604,17 +725,28 @@ class Document extends Target {
     if (old !== body && old) { tell('blur', old, el); if (this._active === el) tell('focusout', old, el); }
     if (here(el)) { this._entered?.(el); tell('focus', el, old); if (here(el)) tell('focusin', el, old); }
   }
-  createElementNS(ns, tag) { return ns === SVG_NS ? new SvgElement(this, String(tag)) : this.createElement(tag); }
+  createElementNS(ns, tag) { return ns === SVG_NS ? new SvgElement(this, String(tag)) : this._xml && ns !== HTML_NS ? new XmlElement(this, String(tag), ns || null) : Document.prototype.createElement.call(this, tag); }
+  get fullscreenElement() { return this._full.at(-1) ?? null; } get webkitFullscreenElement() { return this.fullscreenElement; }
+  get fullscreenEnabled() { return !!this._fullHost; } get webkitFullscreenEnabled() { return this.fullscreenEnabled; }
+  webkitExitFullscreen() { this.exitFullscreen().catch(() => { }); }
+  exitFullscreen() { return this._exitFull ? this._exitFull() : Promise.reject(new TypeError('Document not active')); }
+  _requestFull(el) {
+    console.error('JS_FULLSCREEN_UNSUPPORTED: requestFullscreen() (this window does not go fullscreen; document.fullscreenEnabled is false)');
+    queueMicrotask(() => this._dispatch(this.makeEvent('fullscreenerror', {cancelable: false}), el.isConnected ? el : this));
+    const p = Promise.reject(new TypeError('Fullscreen is not supported by Engine.Js here')); p.catch(() => { }); return p;
+  }
   createTextNode(t) { return new Text(String(t)); }
   createDocumentFragment() { return new Fragment(this); }
-  importNode(n, deep = false) { return n.cloneNode(deep); }
-  adoptNode(n) { n.remove?.(); return n; }
+  importNode(n, deep = false) { const c = n.cloneNode(deep); moveTo(c, this); return c; }
+  adoptNode(n) { n.remove?.(); moveTo(n, this); return n; }
   getElementById(id) { for (const e of this.documentElement._walk()) if (e.id === id) return e; return null; }
   querySelectorAll(s) { const fs = compile(s); return [this.documentElement, ...this.documentElement._walk()].filter(e => fs.some(f => f(e))); }
   querySelector(s) { return this.querySelectorAll(s)[0] || null; }
   getElementsByClassName(names) { return withClasses([this.documentElement, ...this.documentElement._walk()], names); }
-  getElementsByTagName(t) { return [this.documentElement, ...this.documentElement.getElementsByTagName(t)].filter(e => t === '*' || e.localName === t); }
-  get defaultView() { return globalThis; }
+  *_all() { yield this.documentElement; yield* this.documentElement._walk(); }
+  getElementsByTagName(t) { return tagged(this._all(), t); }
+  getElementsByTagNameNS(ns, local) { return taggedNS(this._all(), ns, local); }
+  get defaultView() { return this._inert ? null : globalThis; }
   makeEvent(type, props) {
     return Object.assign({type, bubbles: !NO_BUBBLE.has(type), cancelable: true, defaultPrevented: false, _stopped: false, _immediate: false, timeStamp: performance.now(), isTrusted: true,
       preventDefault() { if (this.cancelable) this.defaultPrevented = true; }, stopPropagation() { this._stopped = true; }, stopImmediatePropagation() { this._stopped = this._immediate = true; },
@@ -628,7 +760,7 @@ class Document extends Target {
   _dispatch(ev, target) {
     const win = globalThis.__pageWindow, path = [];
     for (let n = target; n; n = n.parentNode) path.push(n);
-    if (path[path.length - 1] === this) path.push(win);
+    if (path[path.length - 1] === this && !this._inert) path.push(win);
     ev.target = target === win ? globalThis : target; ev._path = path.map(n => n === win ? globalThis : n);
     const fire = (node, phase) => {
       ev.currentTarget = node === win ? globalThis : node;
@@ -643,6 +775,36 @@ class Document extends Target {
     if (ev.bubbles) for (let k = 1; k < path.length && !ev._stopped; k++) fire(path[k], 3);
     return !ev.defaultPrevented;
   }
+}
+
+// new DOMParser().parseFromString(text, type): a document of its own, where nothing runs, loads or is shown.
+class DOMParser {
+  parseFromString(text, type) {
+    if (type === 'text/html') { const doc = new Document(null); doc._inert = true; parse(String(text), doc); doc.readyState = 'complete'; return doc; }
+    if (!['text/xml', 'application/xml', 'application/xhtml+xml', 'image/svg+xml'].includes(type)) throw new TypeError(`Failed to execute 'parseFromString' on 'DOMParser': The provided value '${type}' is not a valid enum value of type SupportedType.`);
+    return new XmlDocument(String(text), type);
+  }
+}
+class XmlDocument extends Document {
+  constructor(text, type) {
+    super(null); this._inert = this._xml = true; this.contentType = type; this.readyState = 'complete'; this.head = this.body = this._active = null;
+    const element = (name, attributes, ns) => {
+      const el = ns === SVG_NS || ns === HTML_NS ? this.createElementNS(ns, localOf(name)) : new XmlElement(this, name, ns);
+      if (el instanceof XmlElement === false) { el.nodeName = el.tagName = name; el.childNodes = new Nodes(); el._xml = true; }
+      for (const [n, v] of attributes) el.setAttribute(n, v);
+      if (ns === SVG_NS && el.hasAttribute('style')) declare(el.style, el.getAttribute('style'));
+      return el;
+    };
+    let {root, error} = parseXml(text, {element, text: t => new Text(t), cdata: t => new CData(t)});
+    if (error) { // Chrome's report: in the root as far as it was read, or in a page of its own
+      const report = element('parsererror', [['style', 'display: block; white-space: pre; border: 2px solid #c77; padding: 0 1em 0 1em; margin: 1em; background-color: #fdd; color: black']], HTML_NS);
+      for (const [tag, t] of [['h3', 'This page contains the following errors:'], ['div', error + '\n'], ['h3', 'Below is a rendering of the page up to the first error.']]) report.appendChild(element(tag, tag === 'div' ? [['style', 'font-family:monospace;font-size:12px']] : [], HTML_NS)).textContent = t;
+      if (root) root.insertBefore(report, root.firstChild); else { root = element('html', [], HTML_NS); const body = root.appendChild(element('body', [], HTML_NS)); body.appendChild(report); }
+    }
+    this.documentElement = root; root.parentNode = this; this.childNodes = new Nodes(); this.childNodes.push(root);
+  }
+  get textContent() { return null; } hasChildNodes() { return !!this.documentElement; } get firstChild() { return this.documentElement; } get children() { return [this.documentElement]; } get firstElementChild() { return this.documentElement; }
+  createElement(tag) { return this.contentType === 'application/xhtml+xml' ? super.createElement(tag) : new XmlElement(this, String(tag), null); }
 }
 
 // Minimal HTML parser: start/end tags with attributes, text, comments, doctype, void and raw-text elements.
@@ -729,6 +891,7 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
     ...(FormFields ? {FormData: FormFields} : null),
     HTMLElement: Element, Element, SVGElement: SvgElement, DocumentFragment: Fragment, HTMLTemplateElement: TemplateElement, Text, HTMLCanvasElement: Canvas, HTMLInputElement: Input, HTMLTextAreaElement: TextArea, HTMLFormElement: Form, HTMLButtonElement: Button, HTMLSelectElement: Select, HTMLOptionElement: OptionElement,
     HTMLImageElement: ImageElement, ImageData,
+    DOMParser, MutationObserver, MutationRecord, Document, Attr,
     // three.js's WebGPURenderer asks `source instanceof OffscreenCanvas` without a typeof guard: the name exists, making one stops.
     OffscreenCanvas: class OffscreenCanvas { constructor() { throw Error('OffscreenCanvas is not in the Engine.Js browser surface (use a <canvas>)'); } },
     Image: function Image(width, height) { const i = document.createElement('img'); if (width !== undefined) i.width = width; if (height !== undefined) i.height = height; return i; },
@@ -750,6 +913,49 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
   const mods = new Set(), last = new Map();
   const modProps = () => ({shiftKey: mods.has('ShiftLeft') || mods.has('ShiftRight'), ctrlKey: mods.has('ControlLeft') || mods.has('ControlRight'),
     altKey: mods.has('AltLeft') || mods.has('AltRight'), metaKey: mods.has('MetaLeft') || mods.has('MetaRight')});
+  // Fullscreen through globalThis.__fullscreenHost(on) (Engine.Js.Game), whose answer comes back as fullscreen(on, error) once the window has
+  // its new size. As in Chrome: a request needs the same user activation as the pointer lock, and uses it up; the promise, then with the next
+  // frame fullscreenchange / fullscreenerror at the element, bubbling; an element asked for while another one is there goes on top of it; Escape and a reload leave it whole.
+  const fullHost = globalThis.__fullscreenHost, soon = [];
+  let fullAsked = [], fullLeft = [];
+  const full = document._full, fullEvent = (type, el) => document._dispatch(document.makeEvent(type, {cancelable: false}), el?.isConnected ? el : document);
+  if (typeof fullHost === 'function') {
+    document._fullHost = fullHost;
+    document._requestFull = el => {
+      const active = performance.now() - lastActivation <= 5000;
+      if (!el.isConnected || !active) {
+        later('fullscreenerror', el);
+        const p = Promise.reject(new TypeError(active ? 'Element is not connected' : 'Permissions check failed')); p.catch(() => { }); return p;
+      }
+      lastActivation = -Infinity; if (document.fullscreenElement === el) return Promise.resolve();
+      return new Promise((resolve, reject) => {
+        if (full.length) { enter(el); later('fullscreenchange', el); resolve(); } else { fullAsked.push({el, resolve, reject}); if (fullAsked.length === 1) fullHost(true); }
+      });
+    };
+    document._exitFull = () => {
+      if (!full.length) return Promise.reject(new TypeError('Document not active'));
+      return new Promise(resolve => {
+        if (full.length > 1) { later('fullscreenchange', full.pop()); resolve(); } else { fullLeft.push(resolve); if (fullLeft.length === 1) fullHost(false); }
+      });
+    };
+    document._fullRemoved = n => {
+      const top = document.fullscreenElement; for (let k = full.length - 1; k >= 0; k--) if (n.contains(full[k])) full.splice(k, 1);
+      if (!full.length) fullHost(false); if (document.fullscreenElement !== top) later('fullscreenchange', document);
+    };
+  }
+  const later = (type, el) => soon.push(() => fullEvent(type, el)), enter = el => { const k = full.indexOf(el); if (k >= 0) full.splice(k, 1); full.push(el); };
+  function fullscreen(on, error) {
+    const asked = fullAsked; fullAsked = [];
+    if (error) { for (const {el, reject} of asked) { later('fullscreenerror', el); reject(new TypeError('Fullscreen request denied (' + error + ')')); } for (const f of fullLeft.splice(0)) f(); return; }
+    if (on) {
+      const there = asked.filter(a => a.el.isConnected); for (const a of there) enter(a.el);
+      for (const a of asked) if (there.includes(a)) { later('fullscreenchange', a.el); a.resolve(); } else { later('fullscreenerror', a.el); a.reject(new TypeError('Element is not connected')); }
+      if (!full.length) fullHost(false);
+      return;
+    }
+    const top = full.at(-1); full.length = 0; if (top) later('fullscreenchange', top); for (const f of fullLeft.splice(0)) f();
+    for (const {el, reject} of asked) { later('fullscreenerror', el); reject(new TypeError('Fullscreen request aborted')); }
+  }
   // The element under the pointer: no layout, so the last canvas in the body (the page's full-window canvas).
   const pointed = () => { const c = document.body.getElementsByTagName('canvas'); return c[c.length - 1] || document.body; };
   // An optional visible UI (Engine.Js.Game ui.js): it hit-tests its boxes, may take the pointer (an open select list)
@@ -784,7 +990,7 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
       };
       if (!el.isConnected || !focused) return fail('WrongDocumentError', 'The root document of this element is not valid for pointer lock.');
       if (lockPending) return fail('InvalidStateError', 'Pointer lock is pending.');
-      if (!document.pointerLockElement && !unlockedByPage && !(performance.now() - lastActivation <= 5000))
+      if (!document.pointerLockElement && !unlockedByPage && !document._full.length && !fullAsked.length && !(performance.now() - lastActivation <= 5000))
         return fail('NotAllowedError', 'A user gesture is required to request Pointer Lock.');
       return new Promise((resolve, reject) => { lockPending = {el, resolve, reject}; lockHost(options?.unadjustedMovement ? 'unadjusted' : 'lock'); });
     };
@@ -813,6 +1019,15 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
       lockEvent('pointerlockchange');
     }
   }
+  // ResizeObserver, IntersectionObserver: on the boxes of the visible UI (ui.js), else canvases have their size and <html> and <body> the window's.
+  const whole = el => el.localName === 'canvas' ? [el.clientWidth, el.clientHeight] : el === document.documentElement || el === document.body ? [cssW, cssH] : null;
+  const plain = el => { const s = el.isConnected && whole(el); return s ? {x: 0, y: 0, width: s[0], height: s[1], outerWidth: s[0], outerHeight: s[1], left: 0, top: 0} : null; };
+  const seen = observers({
+    layout: t => ui?.layout?.(t), box: el => ui?.box ? ui.box(el) : plain(el), ratio: () => win.devicePixelRatio, report: e => { if (!globalThis.__pageError) throw e; globalThis.__pageError(e); },
+    rect: el => ui?.box ? ui.rect(el) : plain(el) && {left: 0, top: 0, width: whole(el)[0], height: whole(el)[1]},
+    clips: (el, root) => ui?.clips?.(el, root) ?? [], rootRect: el => el && (ui?.box ? ui.inside(el) : plain(el)) || {left: 0, top: 0, width: cssW, height: cssH},
+  });
+  Object.assign(win, {ResizeObserver: seen.ResizeObserver, ResizeObserverEntry: seen.ResizeObserverEntry, IntersectionObserver: seen.IntersectionObserver, IntersectionObserverEntry: seen.IntersectionObserverEntry});
   const interrupted = new Set();
   const BIT = [1, 4, 2];
   function dispatch(type, targetName, props) {
@@ -937,12 +1152,17 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
     composition: json => ui?.composition?.(JSON.parse(json)),
     // J23: the host's pointer lock answer, and relative mouse movement while locked (CSS pixels).
     pointerLock: (locked, error) => pointerLock(!!locked, error || null),
+    // The window's fullscreen answer, after its new size.
+    fullscreen: (on, error) => fullscreen(!!on, error || null),
     movement: (dx, dy, buttons) => { if (document.pointerLockElement) dispatch('pointermove', 'canvas', {movementX: dx, movementY: dy, buttons, button: -1, pointerId: 1, pointerType: 'mouse', isPrimary: true, _movement: true}); },
     resize(w, h, dpr) { cssW = w; cssH = h; if (dpr !== undefined) win.devicePixelRatio = dpr; document._dispatch(document.makeEvent('resize', {}), winTarget); },
     // With globalThis.__pageError (Engine.Js.Game), an exception in one callback is reported and the others still run.
+    // The observers run after them, inside the frame.
     runAnimationFrame(t) {
+      for (const f of soon.splice(0)) { if (!globalThis.__pageError) f(); else try { f(); } catch (e) { globalThis.__pageError(e); } }
       const list = [...rafs.values()]; rafs = new Map();
       for (const fn of list) { if (!globalThis.__pageError) fn(t); else try { fn(t); } catch (e) { globalThis.__pageError(e); } }
+      seen.run(t);
     },
   };
 }

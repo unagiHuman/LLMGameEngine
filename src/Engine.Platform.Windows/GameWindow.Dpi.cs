@@ -23,8 +23,12 @@ public sealed unsafe partial class GameWindow
     private void DpiChanged(nuint key, nint parameter)
     {
         PixelScale = (uint)(key & 0xffff) / 96.0;
-        var suggested = *(WindowNative.Rect*)parameter;
-        DpiNative.SetWindowPos(window, 0, suggested.Left, suggested.Top, suggested.Right - suggested.Left, suggested.Bottom - suggested.Top, 0x0014);
+        if (fullscreen) CoverDisplay();
+        else
+        {
+            var suggested = *(WindowNative.Rect*)parameter;
+            DpiNative.SetWindowPos(window, 0, suggested.Left, suggested.Top, suggested.Right - suggested.Left, suggested.Bottom - suggested.Top, 0x0014);
+        }
         UpdateSize();
         SizeRevision++; // the scale changed even when the device pixels did not
     }

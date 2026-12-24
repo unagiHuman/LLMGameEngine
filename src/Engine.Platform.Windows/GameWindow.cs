@@ -98,7 +98,8 @@ public sealed unsafe partial class GameWindow : IDisposable
         }
         else if (perMonitorDpi) PixelScale = dpi / 96.0;
         UpdateSize();
-        if (options.Visible) WindowNative.Show(window, 5);
+        shown = options.Visible;
+        if (shown) WindowNative.Show(window, 5);
     }
     public nint Handle { get { Own(); return window; } }
     public bool IsOpen => window != 0;
@@ -124,7 +125,7 @@ public sealed unsafe partial class GameWindow : IDisposable
     private void DispatchEvents()
     {
         Own();
-        TakeLockRequest(); TakeTextRequest();
+        TakeLockRequest(); TakeTextRequest(); TakeFullscreenRequest();
         if (window != 0 && !script.BeginFrame(InspectState)) Close();
         if (window != 0 && OperatingSystem.IsMacOS()) PumpMac();
         // With text input also the messages of the thread's other windows: the input method has hidden ones, and shows no candidate list without them.
@@ -170,6 +171,7 @@ public sealed unsafe partial class GameWindow : IDisposable
         if (message == 5) { UpdateSize(minimized: key == 1); if (pointerLocked && !replayInput) ClipToClient(); return false; }
         if (message == 3) { if (pointerLocked && !replayInput) ClipToClient(); return false; }
         if (message == 0x2e0 && perMonitorDpi) { DpiChanged(key, parameter); return true; }
+        if (message == 0x7e && fullscreen && shown && !replayInput) { CoverDisplay(); return false; }
         if (message == 0x20 && pointerLocked && !replayInput && ((long)parameter & 0xffff) == 1) { LockNative.SetCursor(0); return true; }
         if (message == 0xff) { RawInput(parameter); return false; }
         if (message == 7) { focused = true; return false; }

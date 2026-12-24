@@ -345,12 +345,18 @@ internal sealed class JsGameHost : IDisposable
         dpr = args.Deterministic ? 1 : WindowScale();
         sizeRevision = window.SizeRevision;
         window.BeforeClose = MainThreadWindow ? () => present.Invoke(endPresent) : endPresent;
-        // J23: Escape ends the pointer lock (the browser's unlock gesture) and does not reach the page.
+        // J23: Escape ends the pointer lock and fullscreen (the browser's gesture for both) and does not reach the page.
         window.Keyboard += k =>
         {
-            if (k.Down && k.Code == "Escape" && window.PointerLocked) { window.RequestPointerLock(false); return; }
+            if (k.Down && k.Code == "Escape" && (window.PointerLocked || window.Fullscreen))
+            {
+                if (window.PointerLocked) window.RequestPointerLock(false);
+                if (window.Fullscreen) window.RequestFullscreen(false);
+                return;
+            }
             input.Enqueue(() => js?.Key(k.Down, k.Key, k.Code, k.Repeat));
         };
+        window.FullscreenChanged += (on, error) => fullscreenAnswers.Enqueue((on, error));
         window.PointerLockChanged += (locked, error) => input.Enqueue(() => js?.PointerLock(locked, error));
         // Text fields (js/edit.js): typed text and the input method, which stays off until a field has the focus.
         window.OwnClipboard = args.Deterministic || args.Hidden;
@@ -365,6 +371,19 @@ internal sealed class JsGameHost : IDisposable
             js?.Pointer(at);
         });
         window.PresentationWheel += d => { var (x, y) = window.PointerPosition; input.Enqueue(() => js?.Wheel(d, (float)(x / dpr), (float)(y / dpr))); };
+    }
+
+    // The window's fullscreen answers go to the page after its new size, as in a browser (resize, then fullscreenchange): they are
+    // taken before the size is looked at.
+    private readonly System.Collections.Concurrent.ConcurrentQueue<(bool On, string Error)> fullscreenAnswers = new();
+    private readonly List<(bool On, string Error)> fullscreenTaken = [];
+    private void TakeFullscreenAnswers() { while (fullscreenAnswers.TryDequeue(out var a)) fullscreenTaken.Add(a); }
+    private void TellFullscreen()
+    {
+        if (fullscreenTaken.Count == 0) return;
+        foreach (var (on, error) in fullscreenTaken) Guard(() => js.Fullscreen(on, error));
+        fullscreenTaken.Clear();
+        Guard(js.RunMicrotasks);
     }
 
     // --stats: GPU times (gpuFrom: when the measured frames begin).
@@ -494,6 +513,10 @@ internal sealed class JsGameHost : IDisposable
                     window.RequestPointerLock(kind != "unlock", kind == "unadjusted");
                     return JSValue.Undefined;
                 });
+                // requestFullscreen / exitFullscreen (page.js); the answer comes as window.FullscreenChanged. Not where the window's image
+                // cannot follow its size: the page then sees document.fullscreenEnabled false.
+                if (!OperatingSystem.IsMacOS() && args.PresentPath != WindowPresentPath.SeparateDevice)
+                    g["__fullscreenHost"] = JSValue.CreateFunction("fullscreen", a => { window.RequestFullscreen((bool)a[0]); return JSValue.Undefined; });
                 if (options.HtmlUi) g["__uiMeasure"] = JSValue.CreateFunction("uiMeasure", a => JSValue.CreateStringUtf16(JsHtmlUi.Measure((string)a[0], a[1].GetValueDouble(), a[2].GetValueInt32(), a.Length > 3 ? a[3].GetValueInt32() : 0)));
                 if (options.HtmlUi && !OperatingSystem.IsMacOS())
                 {
@@ -672,6 +695,7 @@ internal sealed class JsGameHost : IDisposable
             }
             while (input.TryDequeue(out var a)) Guard(a);
             Guard(js.RunMicrotasks); // J23: the promise jobs the input events queued, before the frame (as in a browser)
+            TakeFullscreenAnswers(); TellFullscreen(); // the size stays in fixed steps
             Step(i, i * 1000.0 / 60, 1, true); // Submit pumps the window's messages
             // Fixed steps: the page's sound renders here, 1/60 s a frame (no device; ENGINE_JS_AUDIO_PCM gets it).
             audio?.Step(1 / 60.0);
@@ -736,6 +760,7 @@ internal sealed class JsGameHost : IDisposable
             // J9b: the window's focus as the page's window focus/blur and document.hasFocus() (shown windows only: a hidden
             // capture or self-test window never has the OS focus, and the page keeps hasFocus() true like a headless browser).
             if (!(args.Deterministic || args.Hidden) && window.Focused != pageFocused) { pageFocused = window.Focused; Guard(() => js.Focus(pageFocused)); }
+            TakeFullscreenAnswers();
             if (window.SizeRevision != sizeRevision)
             {
                 sizeRevision = window.SizeRevision;
@@ -744,6 +769,7 @@ internal sealed class JsGameHost : IDisposable
                 uiForce = true;
                 Guard(() => js.Resize(CssWidth, CssHeight, dpr));
             }
+            TellFullscreen();
             if (dev != null && dev.Changed(out var changed)) { FinishStep(); Reload(changed); }
             double now = clock.Elapsed.TotalMilliseconds;
             bool any = false;
@@ -906,7 +932,8 @@ internal sealed class JsGameHost : IDisposable
         var old = js; js = next;
         old.Dispose();
         gamepads.Loaded(); storage.Flush();
-        window.RequestPointerLock(false); // J23: a new page starts unlocked, as after a navigation
+        window.RequestPointerLock(false); // J23: a new page starts unlocked, as after a navigation, and not in fullscreen
+        if (window.Fullscreen) window.RequestFullscreen(false);
         window.RequestTextInput("cancel"); window.RequestTextInput("off");
         audio?.Dispose(); audio = loadedAudio;
         uiForce = true; current = placeholder; uiLayer = null;

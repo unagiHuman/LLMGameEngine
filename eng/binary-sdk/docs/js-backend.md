@@ -64,6 +64,11 @@ game thread; its WebGL2 calls run on the engine's Vulkan device and draw the win
   `pointerlockchange` and `movementX/Y` work, so three.js `PointerLockControls` (shipped as
   `three/addons/controls/PointerLockControls.js`) turns the camera with the mouse. The cursor is hidden and kept in the
   window; Esc, a focus loss or a reload ends the lock. macOS refuses with `JS_POINTER_LOCK_UNSUPPORTED`.
+- Fullscreen (Windows): `element.requestFullscreen()` (after a click or key, as in a browser), `document.exitFullscreen()`, `fullscreenElement`,
+  `fullscreenchange`, `:fullscreen` and the `webkit...` names. The window covers its display without a frame (the display mode stays), `resize` fires, then
+  `fullscreenchange`. Esc leaves it (with the pointer lock) and does not reach the page. Ask `document.documentElement` for the whole page: any other
+  element is alone in the window, as in a browser. macOS, iOS and `--present-path separatedevice`: `document.fullscreenEnabled` is false and a request
+  is refused with `JS_FULLSCREEN_UNSUPPORTED`; hide the button there.
 - `--input-replay input.json` with `--capture` or `--self-test`: keys, mouse buttons and moves, relative mouse movement
   gamepads and focus changes go through the window's own input path at fixed frames, without OS input. Version 1:
   `{"version":1,"events":[{"frame":5,"type":"pointerDown","button":"left","x":320,"y":180},{"frame":10,"type":"movement","dx":20,"dy":0},{"frame":20,"type":"keyDown","code":"Escape"}]}`.
@@ -310,7 +315,12 @@ The page's HTML is drawn by the engine UI over the canvas, from a CSS subset; te
   `play()`, `pause()`, `reverse()`, `finish()`, `cancel()`, `currentTime`, `playbackRate`, `commitStyles()`, `getAnimations()`. It needs no `transition` or
   `@keyframes` in the page. Not there: `composite: 'add'` (named in the log, drawn as replace), scroll timelines; `getAnimations()` lists only these.
 - Building lists and menus: `cloneNode`, `<template>` with `.content`, `createDocumentFragment`, `replaceChildren`, `prepend`, `before`, `after`,
-  `replaceWith`, `replaceChild`, `firstElementChild`, `nextElementSibling` ... and `dataset`. Not there: `DOMParser`, `MutationObserver`, `classList.replace`.
+  `replaceWith`, `replaceChild`, `firstElementChild`, `nextElementSibling` ... and `dataset`.
+- `ResizeObserver` and `IntersectionObserver` run after the frame's `requestAnimationFrame` callbacks and before it is drawn, so a renderer resized (and
+  drawn) in the callback shows in that frame; while one observes, the HTML is laid out twice a frame (a HUD of 60 boxes: about 2 ms more on the CPU; `disconnect()` ends it, and the `resize` event costs nothing). `MutationObserver` as in browsers. A canvas whose size the page's CSS gives (`width: 100%`)
+  reports it as `clientWidth` / `clientHeight`; the engine still draws the WebGL canvas over the whole window.
+- `DOMParser` reads XML, SVG and HTML, so three.js `SVGLoader`, `ColladaLoader`, `KMZLoader`, `3MFLoader`, `AMFLoader` and XML `VTKLoader` files load.
+  Not there: `XMLSerializer` (use `outerHTML`), XPath, comments in the tree.
 - `transition` moves transforms, lengths, colors, opacity, shadows, font-size and visibility on the `requestAnimationFrame` clock, with
   every easing, delay and reversal as in a browser, and fires `transitionrun` / `start` / `end` / `cancel`. Setting a value,
   reading `offsetWidth` or `getComputedStyle`, then setting another starts from the first, as in a browser. A moving
