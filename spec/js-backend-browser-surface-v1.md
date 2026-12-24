@@ -70,11 +70,11 @@ J4 で A の鹿（ゲーム側 `src/shell.html` と `src/index.js`、一字も�
 
 ## 見える HTML（J9a、JS のゲーム `Engine.Js.Game`）
 
-JS のゲーム（template `js-three`・`js-ecs`、`JsGameOptions.HtmlUi` が既定の true）では、ページの HTML を engine の UI で canvas の上に描く（`js/engine/ui.js` が CSS と layout、`grid.js` が grid の計算、`JsHtmlUi.cs` が `Engine.Rendering` の `HtmlUiPainter` で描く。`Engine.Three` の `THREE.document.page` も同じ規則の C# 版と同じ painter を使う：`ThreeHtmlLayout.cs`。片方を変えたら `tools/ts2cs/tests/html.mjs` で比べる。grid・SVG・背景の画像・斜めや円のグラデーション・`letter-spacing`・疑似要素・兄弟の selector は JS 版だけ。`flex-wrap` と角丸の切り取りは両方）。`Samples.ThreeJs` の入口（J4）は描かない（下の1〜4の「J4 の入口」）。
+JS のゲーム（template `js-three`・`js-ecs`、`JsGameOptions.HtmlUi` が既定の true）では、ページの HTML を engine の UI で canvas の上に描く（`js/engine/ui.js` が CSS と layout、`grid.js` が grid の計算、`JsHtmlUi.cs` が `Engine.Rendering` の `HtmlUiPainter` で描く。`Engine.Three` の `THREE.document.page` も同じ規則の C# 版と同じ painter を使う：`ThreeHtmlLayout.cs`。片方を変えたら `tools/ts2cs/tests/html.mjs` で比べる。grid・SVG・背景の画像・斜めや円のグラデーション・`letter-spacing`・疑似要素・兄弟の selector は JS 版だけ。文字の欄は JS 版だけ。`flex-wrap` と角丸の切り取りは両方）。`Samples.ThreeJs` の入口（J4）は描かない（下の1〜4の「J4 の入口」）。
 
 | 部品 | 中身 |
 | --- | --- |
-| 要素 | div、span、p、a、button、`input`（range・checkbox・radio・button）、select、label、h1〜h3、b、strong、small、nav、br。他の要素は inline か block として layout する |
+| 要素 | div、span、p、a、button、form、`input`（文字の欄・range・checkbox・radio・button・submit・reset）、textarea、select、label、h1〜h3、b、strong、small、nav、br。他の要素は inline か block として layout する |
 | CSS | `<style>` と style 属性と `element.style`。selector：tag、#id、.class、[attr]、[attr=v]、子孫（空白）、子（>）、隣（+）、後の兄弟（~）、`::before`・`::after`、`:hover`・`:active`・`:focus`・`:checked`・`:disabled`・`:not()`、構造の疑似 class（`:empty`・`:root`・`:first-child`・`:nth-child()` 等、上の「要素」と同じ。J21b）。範囲外の疑似 class の規則は `JS_UI_SELECTOR_UNSUPPORTED` に名前を出して適用しない。`@media`（min/max-width・height、orientation）。`!important`、継承、`var()` |
 | 性質 | position（static・relative・absolute・fixed）、top／left／right／bottom、inset、width／height、min-／max-、margin、padding、box-sizing、background-color、`linear-gradient`（上下・左右）、color、font-size、font-weight、`font`、line-height、border、border-radius（1つの値）、display（block・inline・inline-block・flex・inline-flex・grid・none）、letter-spacing、order、`hidden`、opacity、visibility、pointer-events、text-align、white-space、flex-direction・wrap・grow・shrink・basis、gap、align-items／-self、justify-content、overflow（箱の角丸でも切る）、z-index、accent-color、text-transform |
 | 文字 | engine の UI の font（Yu Gothic UI、DirectWrite）で描く。CSS の font-family は読まない |
@@ -89,14 +89,17 @@ JS のゲーム（template `js-three`・`js-ecs`、`JsGameOptions.HtmlUi` が既
 | animation | `@keyframes` と `animation`（複数、easing、遅れ、回数、向き、fill、`animation-play-state`）。`animationstart`／`iteration`／`end`／`cancel`。`!important` の値は変えない |
 | `element.animate()` | `animate.js`。keyframes の 2 つの形、`offset`・`easing`、時間の指定すべて、`Animation`（`finished`・`finish`／`cancel` の事件・`play`・`pause`・`reverse`・`finish`・`cancel`・`currentTime`・`playbackRate`・`commitStyles`）、`KeyframeEffect`、`getAnimations`、`document.timeline`。page の規則の animation より上、`!important` より下。`composite` は replace だけ（他は `JS_UI_CSS_UNSUPPORTED`）。`getAnimations` は CSS の transition と animation を含まない。`reverse()` と `playbackRate` は次の frame を待たずに変わる |
 | transition | 変形・長さ・色・`opacity`・影・`font-size`・`visibility`。時計は `requestAnimationFrame` の時刻。`cubic-bezier`・`steps`・遅れ・途中での引き返し・`transitionrun`／`start`／`end`／`cancel`。`offsetWidth`・`getBoundingClientRect`・`getComputedStyle` を読むと、その時の値が始まりになる |
-| 既定の動作 | pointer の down と up が同じ要素の時に `click`（canvas 以外）。button の click、range の drag（`input`、離した時に `change`）、checkbox・radio（`input`・`change`、listener が取り消すと元に戻す）、label の click を control へ、select の一覧（engine が描く。選ぶと `input`・`change`）。押した要素へ focus を移す（focus できない要素なら body） |
+| 文字の欄（Windows） | `edit.js`。`input`（text・search・password・number・email・tel・url）と textarea。打鍵、IME（`compositionstart`／`update`／`end`、`isComposing`、下線、候補の窓は caret の横）、選択（key・mouse・単語・全部）、取り消しとやり直し、copy・cut・paste、`beforeinput`／`input`／`change`／`select`、`selectionStart` 等・`setRangeText`、`maxlength`・`readonly`・`disabled`・`placeholder`・`autofocus`、`::placeholder`・`::selection`・`caret-color`・`outline`・`:focus-visible`。窓の側は `GameWindow.TextInput.cs`。IME は文字の欄に focus がある間だけ有効（game の key を取られない）。隠れた窓と入力の再生では OS の clipboard を使わず、中だけの物を使う |
+| form | `submit`（Enter、button。`type` を書かない `<button>` は submit）、`requestSubmit`・`reset`・`FormData`・`checkValidity`。page は移らないので `submit` を取り消さないと `JS_FORM_SUBMIT_UNSUPPORTED`。不正な欄へ focus を移し `JS_FORM_INVALID`（吹き出しは出ない） |
+| 既定の動作 | Tab・Shift+Tab で focus を移す（輪を描く）。Enter・Space で button を押す（Space は checkbox・radio も）。pointer の down と up が同じ要素の時に `click`（canvas 以外）。button の click、range の drag（`input`、離した時に `change`）、checkbox・radio（`input`・`change`、listener が取り消すと元に戻す）、label の click を control へ、select の一覧（engine が描く。選ぶと `input`・`change`）。押した要素へ focus を移す（focus できない要素なら body） |
 | 箱の情報 | `getBoundingClientRect`・`offsetWidth` 等は layout の結果。`getComputedStyle` は計算した値 |
 
 範囲の外のもの（名前を出す。止めない）：ページの notes に1回ずつ入り、起動時の log に `warn: JS_UI_...` と出る。
 
 - `JS_UI_CSS_UNSUPPORTED`：範囲外の性質（例：`filter`、`perspective`、`background-clip`、`mask`、複数の値の `border-radius`（最初の値を使う）、`content: url()`・`counter()`、`float`、`@font-face`、`<link rel=stylesheet>`、範囲外の色・長さ）。その性質は描かない、または注記の形で描く。
 - `JS_UI_SELECTOR_UNSUPPORTED`：`::before`・`::after` 以外の疑似要素、範囲外の疑似 class。その規則は使わない。
-- `JS_UI_ELEMENT_UNSUPPORTED`：`<svg>` の中の `text`・`image`・`foreignObject`・`<animate>` 等、video、iframe、table、textarea、文字の input（値の箱だけ描き、入力はできない）、見えている 2D の canvas。
+- `JS_UI_ELEMENT_UNSUPPORTED`：`<svg>` の中の `text`・`image`・`foreignObject`・`<animate>` 等、video、iframe、table、見えている 2D の canvas。
+- `JS_TEXT_INPUT_UNSUPPORTED`：窓が文字を渡さない所（macOS・iOS）で文字の欄に focus が移った。
 - `JS_UI_QUAD_LIMIT`：engine の UI の 512 quad を超えた分は描かない。
 
 ## 黙って違う所
@@ -112,11 +115,9 @@ JS のゲーム（template `js-three`・`js-ecs`、`JsGameOptions.HtmlUi` が既
    - J4 の入口（`Samples.ThreeJs`）は今までどおり HTML を描かない。
 2. pointer：panel の上の pointer はその要素へ届く。それ以外は body の最後の canvas へ届く（canvas の箱の外でも）。J4 の入口は今までどおりいつも canvas へ。
 3. 既定の動作をしない：
-   - focus のある button を Space や Enter で押すこと
-   - Tab で focus を移すこと
-   - scroll
+   - scroll（textarea の中は wheel と caret で動く）
    - key で range・select の値を変えること
-   - 文字の入力
+   - `contenteditable`、`input` の date・time・color・file
    - J4 の入口では、select の一覧・range の drag・利用者の操作からの `input`／`change` もしない
 4. mouse 系（J9b）：`mouseover`／`mouseout`／`mouseenter`／`mouseleave`（と pointer の同類）は作らない（要素の箱が無い）。wheel の 1 notch は `deltaY` 100（Chrome は画面の拡大率で変わる。この PC の CDP の入力では 1.25 倍だった。実 notch は未確認）。最初の move の `movementX/Y` は 0（Chrome は前の OS の cursor の位置との差）。
 5. 窓の focus（J9b）：隠れた窓（capture・self-test）は OS の focus を持たないが、`hasFocus()` は true のまま（headless の Chrome と同じ）。`visibilitychange` は来ない。Chrome との事件の比べは未（CDP で窓の focus を外す手が無い）。engine の側の順は確かめた。
@@ -127,7 +128,7 @@ JS のゲーム（template `js-three`・`js-ecs`、`JsGameOptions.HtmlUi` が既
 8. `invalidateFramebuffer`・`readBuffer` は何もしない（ヒントなので結果は変わらない）。
 9. requestAnimationFrame の時刻は engine の frame を始めた時の `performance.now()`。vsync の時刻ではない。
 10. `devicePixelRatio` は、`--capture`・`--self-test`・入力の再生では 1 で固定（J10 から、普通の起動では窓の DPI / 96。この PC の 4K・125 % の画面では 1.25 で、Chrome の普通の窓と同じ）。比較では Chrome も 1 に固定した。CSS の大きさは `canvas.style.width/height` だけを `clientWidth` 等に使う。
-11. 文字入力と IME はない。`key`／`code` は GameWindow からの対応による。
+11. `key`／`code` は GameWindow からの対応による。文字の欄：textarea の大きさを変えるつまみは無く、scroll の棒は細くて引けない。I 字の cursor は出ない。入力された欄だけが IME を使う。macOS・iOS では入力できない（名前を出す）。
 12. `navigator` は Node のもの。
 13. 型を書いていない `package.json` の下の `.js` は、Node が CommonJS として読みかけてから ES module として読み直す。その時の警告が console.error に出る（Chrome は bundle を読む）。
 14. `MAX_SAMPLES` は 4。多標本の深度の解決は sample 0（ANGLE／D3D11 の方式は未確認）。

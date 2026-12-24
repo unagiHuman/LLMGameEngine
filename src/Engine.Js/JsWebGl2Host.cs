@@ -317,6 +317,20 @@ public sealed class JsWebGl2Host : IDisposable
     /// <summary>keydown / keyup on the document (key and code as the DOM names them).</summary>
     public bool Key(bool down, string key, string code, bool repeat = false)
         => Dispatch(down ? "keydown" : "keyup", "document", $"{{\"key\":{Q(key)},\"code\":{Q(code)},\"repeat\":{(repeat ? "true" : "false")}}}");
+    /// <summary>What a key typed, for the text field that has the focus (after its keydown).</summary>
+    public void Text(string text)
+    {
+        Own();
+        using var scope = scopes.Enter();
+        JSValue.Global["__dom"].CallMethod("text", JSValue.CreateStringUtf16(text));
+    }
+    /// <summary>The input method's text (js/edit.js): kind start, update, commit or end; the caret in it and the part being converted.</summary>
+    public void Composition(string kind, string text, int caret, int targetStart, int targetEnd)
+    {
+        Own();
+        using var scope = scopes.Enter();
+        JSValue.Global["__dom"].CallMethod("composition", $"{{\"kind\":{Q(kind)},\"text\":{Q(text)},\"caret\":{caret}{(targetEnd > targetStart ? $",\"target\":[{targetStart},{targetEnd}]" : "")}}}");
+    }
     /// <summary>The window gained or lost the OS focus: window focus/blur (and blur/focus of the focused element) and
     /// document.hasFocus(), as a browser does when its window is activated or deactivated. Only changes fire events.</summary>
     public void Focus(bool focused)

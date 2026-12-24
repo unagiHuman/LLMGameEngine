@@ -18,6 +18,11 @@ public sealed class HtmlTextRasterizer : IHtmlTextRasterizer
         return (m.RequiredWidth - 2 * Padding, m.RequiredHeight - 2 * Padding);
     }
 
+    /// <summary>The right edge (device pixels) of each UTF-16 unit of one line of text, or null where only Measure is there. The
+    /// units of one character share its edge; letters drawn as one shape divide it.</summary>
+    public float[]? Advances(string text, double pixels, int weight)
+        => text.Length == 0 ? [] : WindowsTextRasterizer.Advances(Clean(text), Options(pixels, weight, 1024, 1024));
+
     public Texture2DAsset Cook(string text, double pixels, int weight) => Cook(text, pixels, weight, 0);
     public Texture2DAsset Cook(string text, double pixels, int weight, double spacing)
     {

@@ -213,7 +213,8 @@ public sealed partial class HtmlUiPainter(IHtmlTextRasterizer text)
     private void Rounded(Sink canvas, UiBounds r, float radius, float bw, Vector4 color, UiBounds? clip, Func<int, bool> room)
     {
         radius = Math.Min(radius, Math.Min(r.Width, r.Height) / 2);
-        int R = Math.Max(1, (int)Math.Round(radius)), B = (int)Math.Round(bw);
+        // Never more than half the box: the corners would overlap, a darker line in a translucent colour (55 px high, radius 27.5).
+        int R = Math.Max(1, Math.Min((int)Math.Round(radius), (int)(Math.Min(r.Width, r.Height) / 2))), B = (int)Math.Round(bw);
         if (B >= R) { if (bw > 0) Edges(canvas, r, [bw, bw, bw, bw], [color, color, color, color], clip, room); else if (room(1)) canvas.AddPanel(r, color, clip); return; }
         var tex = Corner(R, B);
         float x0 = r.X, y0 = r.Y, x1 = r.X + r.Width, y1 = r.Y + r.Height;

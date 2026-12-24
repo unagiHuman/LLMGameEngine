@@ -124,10 +124,11 @@ public sealed unsafe partial class GameWindow : IDisposable
     private void DispatchEvents()
     {
         Own();
-        TakeLockRequest();
+        TakeLockRequest(); TakeTextRequest();
         if (window != 0 && !script.BeginFrame(InspectState)) Close();
         if (window != 0 && OperatingSystem.IsMacOS()) PumpMac();
-        else while (window != 0 && WindowNative.Peek(out var message, window, 0, 0, 1) != 0)
+        // With text input also the messages of the thread's other windows: the input method has hidden ones, and shows no candidate list without them.
+        else while (window != 0 && WindowNative.Peek(out var message, TextInput is null ? window : 0, 0, 0, 1) != 0)
         { WindowNative.Translate(ref message); WindowNative.Dispatch(ref message); }
         if (callbackError is { } error) { callbackError = null; throw new InvalidOperationException("WINDOW_CALLBACK", error); }
         if (focused && window != 0 && !OperatingSystem.IsMacOS()) PollControllers();
@@ -157,7 +158,7 @@ public sealed unsafe partial class GameWindow : IDisposable
     {
         if (windows.TryGetValue(hwnd, out var value))
         {
-            try { if (value.Process(message, key, parameter)) return 0; }
+            try { if (value.TextAnswer(message, key, parameter, out nint answer)) return answer; if (value.Process(message, key, parameter)) return 0; }
             catch (Exception error) { value.callbackError ??= error; return 0; }
         }
         return WindowNative.Default(hwnd, message, key, parameter);
@@ -185,6 +186,7 @@ public sealed unsafe partial class GameWindow : IDisposable
             // Leave system keys (including Alt-F4) to DefWindowProc.
             return message is 0x100 or 0x101;
         }
+        if (message is 0x102 or 0x10d or 0x10e or 0x10f or 0x282) return TextMessage(message, key, parameter);
         if (message is >= 0x200 and <= 0x20e)
         {
             if (!replayInput && ((long)WindowNative.ExtraInfo() & 0xffffff80L) == 0xff515700L) return false;

@@ -47,8 +47,12 @@ const gamepads = globalThis.__gamepads ? installGamepads(globalThis, globalThis.
 // The page's visible HTML through the engine UI (JsGameOptions.HtmlUi): C# takes the display list after each frame.
 let ui = null, notesShown = 0, frameTime = 0;
 if (cfg.ui) {
-  ui = installUi({document, win: globalThis, measure: globalThis.__uiMeasure, image: globalThis.__uiImage, Element: globalThis.HTMLElement, Input: globalThis.HTMLInputElement, Select: globalThis.HTMLSelectElement});
+  const clip = globalThis.__clipboardHost;
+  ui = installUi({document, win: globalThis, measure: globalThis.__uiMeasure, image: globalThis.__uiImage, advances: globalThis.__uiAdvances, textInput: globalThis.__textInputHost,
+    clipboard: clip && {read: () => clip(), write: t => { clip(t); }}, Element: globalThis.HTMLElement, Input: globalThis.HTMLInputElement, Select: globalThis.HTMLSelectElement});
   pg.setUi(ui);
+  // navigator.clipboard: writing; a browser asks the user before a page reads.
+  if (clip && !navigator.clipboard) Object.defineProperty(navigator, 'clipboard', {value: {writeText: async t => { clip(String(t)); }, readText: async () => { throw new DOMException('Read permission denied.', 'NotAllowedError'); }}, configurable: true});
 }
 globalThis.uiTake = force => {
   if (!ui) return null;

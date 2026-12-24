@@ -70,7 +70,8 @@ game thread; its WebGL2 calls run on the engine's Vulkan device and draw the win
   Types: `keyDown` / `keyUp` (`code`, optional `key`), `pointerDown` / `pointerUp` (`button`, `x`, `y`), `pointerMove`
   (`x`, `y`), `movement` (`dx`, `dy`), `focus` (`focused`), `gamepadConnect` / `gamepadDisconnect` (`index` 0 to 3) and `gamepad`
   (`{"frame":10,"type":"gamepad","index":0,"axes":[0,-1],"buttons":{"0":1}}`: the page's own values, what is left out stays). With `"finger"` (0 to 9) `pointerDown`, `pointerMove`,
-  `pointerUp` and `pointerCancel` are that finger (`pointerType` `touch`) instead of the mouse. Pages log what they check with `console.log`.
+  `pointerUp` and `pointerCancel` are that finger (`pointerType` `touch`) instead of the mouse. A `keyDown` whose `key` is one character also types it into the
+  focused text field; `text` (`text`) types a string, `composition` (`text`, `caret`, `targetStart`, `targetEnd`) and `compositionEnd` play an input method. Pages log what they check with `console.log`.
 
 ## Saved data and gamepads
 
@@ -224,7 +225,7 @@ contain `libnode.dll` and run when copied elsewhere. Games of other templates ne
 The page's HTML is drawn by the engine UI over the canvas, from a CSS subset; text uses the engine UI font
 (Yu Gothic UI), not the CSS font-family.
 
-- Elements: div, span, p, a, button, `input` range / checkbox / radio / button, select, label, h1–h3, b, small, nav, br, and
+- Elements: div, span, p, a, button, `form`, `input` (text fields, range / checkbox / radio / button), `textarea`, select, label, h1–h3, b, small, nav, br, and
   `img` (PNG, JPEG, BMP, GIF; `width` / `height` attributes, `object-fit`, rounded corners; the missing side follows the shape).
 - CSS from `<style>`, `style=""` and `element.style`: position static / relative / absolute / fixed, top / left / right /
   bottom / inset, width / height (min / max), margin, padding, box-sizing, border, border-radius (one value),
@@ -255,10 +256,20 @@ The page's HTML is drawn by the engine UI over the canvas, from a CSS subset; te
 - Pointer over a panel goes to that element (with `:hover`); elsewhere to the canvas. A press and release on the same
   element fires `click`; button, range drag (`input`, then `change`), checkbox / radio, label → control, and select
   (an engine-drawn option list; `input` + `change`) work. The pressed element takes the focus.
+- Text fields (`<input>` of type text, search, password, number, email, tel, url, and `<textarea>`) on Windows: typing, the input method (Japanese
+  conversion in the field, the candidates beside the caret, `composition*` events, `isComposing`), selection with keys and mouse, words, undo / redo, copy / cut /
+  paste, `maxlength`, `readonly`, `disabled`, `placeholder`, `autofocus`, `selectionStart` / `setSelectionRange()` / `select()`, `beforeinput` / `input` /
+  `change`, `::placeholder`, `::selection`, `caret-color`, `outline`, `:focus-visible`. The input method is on only while a text field has the focus,
+  so game keys are never taken by it. Ignore game keys while typing: `if (e.target.matches?.('input, textarea')) return;`.
+- Forms: Enter and a `<button>` (its type is `submit` unless you write `type="button"`) send `submit`; `required`, `min`, `pattern` ... are checked,
+  `FormData(form)`, `reset()`. The page never leaves: handle `submit` in the page (otherwise `JS_FORM_SUBMIT_UNSUPPORTED`). An invalid field takes the
+  focus and `JS_FORM_INVALID` is logged; there is no message bubble. Tab moves the focus (with a visible ring; `outline: none` removes it), Enter and Space press buttons.
+- Not there: text fields on macOS and iOS (`JS_TEXT_INPUT_UNSUPPORTED` in the log), in C# `Engine.Three` pages, types date / time / color / file, `contenteditable`,
+  the resize grip of a `<textarea>` (its scroll bar is thin and not dragged), the I-beam cursor, `navigator.clipboard.readText()`.
 - Outside the subset is named once in the log, not dropped silently: `warn: JS_UI_CSS_UNSUPPORTED <property>`
-  (e.g. filter, `perspective`, `background-clip`, `mask`, `border-radius` with several values: the first is used), `JS_UI_SELECTOR_UNSUPPORTED` (other
+  (e.g. `filter`, `perspective`, `background-clip`, `mask`, `border-radius` with several values: the first is used), `JS_UI_SELECTOR_UNSUPPORTED` (other
   pseudo-elements and pseudo-classes: the rule is not used), `JS_UI_ELEMENT_UNSUPPORTED` (video, table,
-  textarea, text inputs, a visible 2D canvas), `JS_UI_QUAD_LIMIT` (over 512 engine UI quads).
+  a visible 2D canvas), `JS_UI_QUAD_LIMIT` (over 512 engine UI quads).
 - `transform` is 2D: `rotateX` / `rotateY` flatten the box as a browser does without `perspective`; `getBoundingClientRect`,
   clicks and `overflow` follow it. `animation` has every easing (also per keyframe), delay, count, direction, fill mode and
   `animation-play-state`, and fires `animationstart` / `iteration` / `end` / `cancel`.
@@ -273,8 +284,7 @@ The page's HTML is drawn by the engine UI over the canvas, from a CSS subset; te
   `font-size`, image size or blur makes new textures each frame: prefer moving `transform`, `opacity` and colors.
 - Silently different: text metrics and wrapping, vertical centering instead of baselines, letter-spacing not drawn in the text of select / input, no parent/child margin
   collapsing, one stacking context, what a browser paints before the WebGL2 canvas (html / body
-  backgrounds) is not drawn, no keyboard default actions (Space/Enter on buttons, Tab, arrow keys on range/select),
-  no text input. `JsGameOptions.HtmlUi = false` draws only the canvas and sends every pointer event to it.
+  backgrounds) is not drawn, no arrow keys on range / select. `JsGameOptions.HtmlUi = false` draws only the canvas and sends every pointer event to it.
 
 ## Browser surface
 
