@@ -188,7 +188,7 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
             var lim = gpu.Props.Limits;
             info = Json(new()
             {
-                ["device"] = gpu.DeviceName,
+                ["device"] = gpu.DeviceName, ["motion"] = SupportsMotion(gpu),
                 ["driver"] = gpu.Driver,
                 // J23: the compressed texture families the device samples (WEBGL_compressed_texture_s3tc, ..._s3tc_srgb,
                 // EXT_texture_compression_bptc, ..._rgtc, WEBGL_compressed_texture_astc), comma separated.
@@ -239,6 +239,18 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
         return Executor.ProgramInfo(p);
     }
 
+    /// <summary>Game thread, before a program's first draw into a target with motion (ENGINE_motion): "" or why it cannot write motion.</summary>
+    public string LinkMotion(int id, string vertexSource, string fragmentSource)
+    {
+        var p = (linking ?? programs)[id];
+        p.Motion = Executor.LinkMotion(compiler, p, vertexSource, fragmentSource, LinkNotes, ProgramLog, glslDirectory, out var why);
+        return p.Motion != null ? "" : why;
+    }
+
+    /// <summary>Game thread, before the first upscale (ENGINE_upscale): its shaders. Throws when they cannot be compiled.</summary>
+    public void LinkUpscale() => upscale ??= new UpscaleCode(compiler);
+    private volatile UpscaleCode upscale;
+
     /// <summary>Game thread: the pixels of a readPixels into a PIXEL_PACK_BUFFER (its serial), from byte <paramref name="from"/> of
     /// them. False while the GPU has not finished that frame: getBufferSubData then waits, as in WebGL2.</summary>
     public unsafe bool TakePacked(int serial, int from, Span<byte> destination)
@@ -277,7 +289,7 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
         frames.TryDequeue(out var work);
         if (work != null && work.ResetContext) ResetContext(work.Programs);
         executor ??= new Executor(gpu, id => programs[id], initialWidth, initialHeight) { UsesTransientTargets = transientTargets, Breakdown = breakdown ? new long[Executor.BreakdownNames.Length] : null };
-        executor.NewCommands();
+        executor.NewCommands(); executor.UpscaleCode = upscale;
         if (wholeFrame) executor.BeginOutput(frame.Output, frame.Width, frame.Height, frame.OutputLayout);
         if (work != null)
         {
@@ -332,6 +344,13 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
     /// <summary>Releases the shader compiler (after the presenter is disposed).</summary>
     public void DisposeCompiler() => compiler.Dispose();
 
+    // ENGINE_motion and ENGINE_upscale: checked on Windows only so far. 16 more vertex attributes; FSR 2 writes r8, rg8, r16f and rg16f images.
+    private static unsafe bool SupportsMotion(Gpu gpu)
+    {
+        if (!OperatingSystem.IsWindows() || gpu.Props.Limits.MaxVertexInputAttributes < 32 || gpu.Props.Limits.MaxVertexInputBindings < 32) return false;
+        PhysicalDeviceFeatures f; gpu.vk.GetPhysicalDeviceFeatures(gpu.Phys, &f);
+        return f.ShaderStorageImageExtendedFormats;
+    }
     private static int MaxColorTargets(in PhysicalDeviceLimits lim) =>
         (int)Math.Min(Executor.MaxColorAttachments, Math.Min(lim.MaxColorAttachments, lim.MaxFragmentOutputAttachments));
 
