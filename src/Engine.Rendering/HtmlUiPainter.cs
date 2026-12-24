@@ -19,12 +19,19 @@ public interface IHtmlTextRasterizer
     int PaddingOf(int font, double pixels) => Padding;
 }
 
-public enum HtmlDrawKind { Fill, Ring, Edges, Gradient, Text, Shadow, TextShadow, Image, Pattern }
+public enum HtmlDrawKind { Fill, Ring, Edges, Gradient, Text, Shadow, TextShadow, Image, Pattern, RoundEdges, Group }
 
 /// <summary>One item of an HTML display list. Lengths are CSS pixels, colours are sRGB 0-255 with alpha 0-1.</summary>
 public sealed record HtmlDrawItem(HtmlDrawKind Kind, double X, double Y, double Width, double Height)
 {
     public double Radius { get; init; }
+    /// <summary>RoundEdges and Shadow: the radii of corners that differ, across and down of each from the top left (instead of Radius).</summary>
+    public double[] Radii { get; init; } = [];
+    /// <summary>Group: what is drawn into its picture, in the pixels of the page; then the effects one after the other: 0 and a colour matrix (3 x 3, what is added,
+    /// what alpha is multiplied by), 1 and a blur (deviation across and down), 2 and a shadow (moved across and down, deviations, colour); then the masks, the first on top.</summary>
+    public IReadOnlyList<HtmlDrawItem> Items { get; init; } = [];
+    public double[][] Effects { get; init; } = [];
+    public HtmlMask[] Masks { get; init; } = [];
     /// <summary>Ring: one border width. Edges: top, right, bottom, left.</summary>
     public double[] Borders { get; init; } = [];
     /// <summary>One colour, or for Edges top, right, bottom, left.</summary>
@@ -79,7 +86,17 @@ public sealed partial class HtmlUiPainter(IHtmlTextRasterizer text)
     public UiLayer? Build(IReadOnlyList<HtmlDrawItem> items, int width, int height, double scale)
     {
         frame++; int quads = 0;
-        var output = new UiCanvas(width, height) { Browser = true }; var flat = new Sink(output, Room) { Cached = Cached };
+        var output = new UiCanvas(width, height) { Browser = true }; Paint(items, output, scale, ref quads);
+        // Textures no layer used for 120 builds are dropped (the renderer frees its copies when a frame stops using them); a pattern, a corner or a
+        // group, which can be as large as the page and new in each frame while it moves, after 2.
+        foreach (var key in textures.Where(p => frame - p.Value.Used > (p.Key[0] is 'p' or 'k' or 'G' ? 2 : 120)).Select(p => p.Key).ToList()) textures.Remove(key);
+        if (pictures.Count > 0) foreach (var key in pictures.Where(p => frame - p.Value.Used > 2).Select(p => p.Key).ToList()) pictures.Remove(key);
+        return quads == 0 ? null : output.Build();
+    }
+
+    private void Paint(IReadOnlyList<HtmlDrawItem> items, UiCanvas output, double scale, ref int counted)
+    {
+        int quads = 0, width = output.Width, height = output.Height; var flat = new Sink(output, Room) { Cached = Cached };
         bool Room(int n)
         {
             if (quads + n <= UiCanvas.MaximumQuads) { quads += n; return true; }
@@ -133,6 +150,8 @@ public sealed partial class HtmlUiPainter(IHtmlTextRasterizer text)
                     if (!Room(1)) break;
                     canvas.AddImage(Gradient(e.Horizontal, e.Stops), r, Vector4.One, null, clip);
                     break;
+                case HtmlDrawKind.RoundEdges: RoundEdges(canvas, e, r, scale, clip, Room); break;
+                case HtmlDrawKind.Group: Group(canvas, e, width, height, scale, Room); break;
                 case HtmlDrawKind.Shadow: Shadow(canvas, e, r, scale, clip, Room); break;
                 case HtmlDrawKind.TextShadow: TextShadow(canvas, e, r, scale, clip, Room); break;
                 case HtmlDrawKind.Image: Image(canvas, e, r, scale, clip, Room); break;
@@ -150,10 +169,7 @@ public sealed partial class HtmlUiPainter(IHtmlTextRasterizer text)
                 }
             }
         }
-        // Textures no layer used for 120 builds are dropped (the renderer frees its copies when a frame stops using them); a pattern or a corner,
-        // which can be as large as the page and new in each frame while it moves, after 2.
-        foreach (var key in textures.Where(p => frame - p.Value.Used > (p.Key[0] is 'p' or 'k' ? 2 : 120)).Select(p => p.Key).ToList()) textures.Remove(key);
-        return quads == 0 ? null : output.Build();
+        counted = quads;
     }
 
     // Chrome (Skia) draws the edges of light text stronger and those of dark text a little weaker, by the lightness of its colour in 8 steps:

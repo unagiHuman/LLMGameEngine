@@ -43,6 +43,7 @@ public sealed partial class HtmlUiPainter
                 // (Of a tilted item every quad is cut at the same places: a vertex on the side of the next one would leave a gap of a pixel.)
                 if (innerRight < innerLeft) innerLeft = innerRight = (left + right) / 2;
                 if (innerBottom < innerTop) innerTop = innerBottom = (top + bottom) / 2;
+                if (Tilted) { left--; top--; right++; bottom++; } // a turned box has a soft edge around it
                 Corner(left, top, innerLeft, innerTop); Corner(innerRight, top, right, innerTop);
                 Corner(left, innerBottom, innerLeft, bottom); Corner(innerRight, innerBottom, right, bottom);
             }
@@ -97,7 +98,7 @@ public sealed partial class HtmlUiPainter
                 {
                     float cx = x + i + .5f, cy = y + j + .5f; double inside = 1;
                     for (int k = 0; k < Rounds.Length && inside > 0; k++) inside *= Covered(cx, cy, Rounds[k], Radii[k]);
-                    if (inside <= 0) continue;
+                    if (inside <= 0 && !Tilted) continue; // turned, the clear pixels are mixed into the edge: they keep their colour
                     // As the GPU's linear filter.
                     double u = Math.Clamp((uv.X + (uv.Z - uv.X) * ((cx - r.X) / r.Width)) * tw - .5, 0, tw - 1), v = Math.Clamp((uv.Y + (uv.W - uv.Y) * ((cy - r.Y) / r.Height)) * th - .5, 0, th - 1);
                     if (Math.Abs(u - Math.Round(u)) < .002) u = Math.Round(u); if (Math.Abs(v - Math.Round(v)) < .002) v = Math.Round(v);

@@ -34,6 +34,14 @@ public sealed partial class HtmlUiPainter
             }
         }
 
+        /// <summary>The part of the space the items are laid out in that the canvas shows; null: none, or too much to tell.</summary>
+        public UiBounds? Shown()
+        {
+            if (!Matrix3x2.Invert(matrix, out var back)) return null;
+            var p = (Vector2[])[Vector2.Transform(default, back), Vector2.Transform(new(Width, 0), back), Vector2.Transform(new(0, Height), back), Vector2.Transform(new(Width, Height), back)];
+            float x = p.Min(v => v.X), y = p.Min(v => v.Y), w = p.Max(v => v.X) - x, h = p.Max(v => v.Y) - y; return w < 16384 && h < 16384 ? new(x, y, w, h) : null;
+        }
+
         private void Put(Texture2DAsset texture, UiBounds r, Vector4? color, Vector4? uv, UiBounds? clip)
         {
             if (!Transformed) { canvas.AddImage(texture, r, color, uv, clip); return; }

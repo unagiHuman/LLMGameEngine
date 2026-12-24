@@ -41,6 +41,7 @@ public sealed partial class HtmlUiPainter
         int left = (int)Math.Round(box.X), top = (int)Math.Round(box.Y), width = (int)Math.Round(box.X + box.Width) - left, height = (int)Math.Round(box.Y + box.Height) - top;
         if (alpha <= 0 || width <= 0 || height <= 0) return;
         double sigma = e.Blur * scale / 2, spread = e.Spread * scale, dx = Math.Round(e.OffsetX * scale), dy = Math.Round(e.OffsetY * scale), radius = Math.Min(e.Radius * scale, Math.Min(width, height) / 2.0);
+        double[] own = e.Radii.Length > 0 ? Fitted(e.Radii, width, height, scale) : []; if (own.Length > 0) radius = own.Max(); // corners that differ
         // Very large blurs are made at a part of the size.
         double step = 1; Axis x, y;
         while (true)
@@ -51,16 +52,17 @@ public sealed partial class HtmlUiPainter
             step *= 2;
         }
         double sr = Grown(radius / step, (e.Inset ? -spread : spread) / step);
-        string key = "s" + (e.Inset ? "i" : "o") + Key(x.Size, y.Size, x.From, y.From, x.Texels, y.Texels, x.A0, x.A1, y.A0, y.A1, sigma / step, radius / step, sr);
+        string key = "s" + (e.Inset ? "i" : "o") + Key(x.Size, y.Size, x.From, y.From, x.Texels, y.Texels, x.A0, x.A1, y.A0, y.A1, sigma / step, radius / step, sr) + Key(own);
         var texture = Cached(key, () =>
         {
-            int w = x.Texels, h = y.Texels; var shape = new float[w * h];
-            for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) shape[j * w + i] = Inside(i + x.From + .5, j + y.From + .5, x.A0, y.A0, x.A1, y.A1, sr);
-            Blur(shape, w, h, sigma / step);
+            // The edges repeat in the blur: an inset shadow needs what is around its box.
+            int w = x.Texels, h = y.Texels, pad = e.Inset ? (int)Math.Ceiling(3 * sigma / step) + 1 : 0, pw = w + 2 * pad, ph = h + 2 * pad; var shape = new float[pw * ph]; double[] at = [.. own.Select(v => v / step)], cast = [.. at.Select(v => Grown(v, (e.Inset ? -spread : spread) / step))];
+            for (int j = 0; j < ph; j++) for (int i = 0; i < pw; i++) shape[j * pw + i] = own.Length > 0 ? (float)Inside(i - pad + x.From + .5, j - pad + y.From + .5, x.A0, y.A0, x.A1, y.A1, cast.AsSpan()) : Inside(i - pad + x.From + .5, j - pad + y.From + .5, x.A0, y.A0, x.A1, y.A1, sr);
+            Blur(shape, pw, ph, sigma / step); var all = shape; if (pad > 0) { shape = new float[w * h]; for (int j = 0; j < h; j++) all.AsSpan((j + pad) * pw + pad, w).CopyTo(shape.AsSpan(j * w, w)); }
             for (int j = 0; j < h; j++)
                 for (int i = 0; i < w; i++)
                 {
-                    float inside = Inside(i + x.From + .5, j + y.From + .5, 0, 0, x.Size, y.Size, radius / step);
+                    float inside = own.Length > 0 ? (float)Inside(i + x.From + .5, j + y.From + .5, 0, 0, x.Size, y.Size, at.AsSpan()) : Inside(i + x.From + .5, j + y.From + .5, 0, 0, x.Size, y.Size, radius / step);
                     double a = e.Inset ? (1 - shape[j * w + i]) * inside : shape[j * w + i] * (1 - inside);
                     shape[j * w + i] = (float)a;
                 }

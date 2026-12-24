@@ -255,7 +255,7 @@ The page's HTML is drawn by the engine UI over the canvas, from a CSS subset; te
 - Elements: div, span, p, a, button, `form`, `input` (text fields, range / checkbox / radio / button), `textarea`, select, label, h1–h3, b, small, nav, br, and
   `img` (PNG, JPEG, BMP, GIF; `width` / `height` attributes, `object-fit`, rounded corners; the missing side follows the shape).
 - CSS from `<style>`, `style=""` and `element.style`: position static / relative / absolute / fixed, top / left / right /
-  bottom / inset, width / height (min / max), margin, padding, box-sizing, border, border-radius (one value),
+  bottom / inset, width / height (min / max), margin, padding, box-sizing, border, border-radius (each corner, `across / down`, %), `filter`, `mask`,
   background-color, `background` in layers of `url()` and gradients (`linear` at any angle, `radial`, `conic`, `repeating-`) with `background-position` / `size`
   (`cover`, `contain`) / `repeat` (`space`, `round`) / `origin`, color, font-size, font-weight, `font`, line-height, letter-spacing,
   display block / inline / inline-block / flex / inline-flex / grid / none, `hidden` (as in a browser: a `display` rule of the page wins over it),
@@ -271,6 +271,12 @@ The page's HTML is drawn by the engine UI over the canvas, from a CSS subset; te
   with `auto-fill` / `auto-fit`, named lines), `grid-auto-*`, `grid-column` / `row` / `area` with `span`, gaps and alignment, as in a browser. No `subgrid`.
 - Gradients that are not along the box are made as a picture of its size: one whose size, position or colours change every frame costs
   more than one that is moved with `transform` or faded with `opacity`.
+- `filter` (`blur`, `brightness`, `contrast`, `grayscale`, `sepia`, `saturate`, `hue-rotate`, `invert`, `opacity`, `drop-shadow`) and `mask` (layers of
+  `url()` and gradients with size, position, repeat, `composite`, `mode`) work on an element with all in it. Not applied, and named in the log: on the
+  game's canvas or an element around it (use a three.js pass), on an inline element (give it `display: inline-block`), `url()` filters.
+- A filter or a mask is made on the CPU once and kept: a still one costs nothing more, and neither does moving or fading it with `transform` / `opacity`.
+  One that changes every frame costs CPU time by its size: for a 400 x 200 panel (window at 125 %) about 2 ms a frame for colours, 4 for a mask or a
+  `blur`, 6 for a `drop-shadow`; a `blur` of the whole 1280 x 720 page about 22 ms, too much for 60 FPS: fade in a still blurred copy with `opacity` instead.
 - `<svg>` in the page (also put in with `innerHTML` or `createElementNS`): `path`, `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, `g`,
   `use`, `symbol`, `defs`, nested `svg`, linear and radial gradients, dashes, `viewBox`, `preserveAspectRatio`, `currentColor`, `transform`, and CSS for all
   of them (rules, transitions, `@keyframes`: `stroke-dashoffset`, `fill`, `r`, `transform` ...). Shapes take clicks and `:hover`; `getTotalLength()`,
@@ -294,7 +300,7 @@ The page's HTML is drawn by the engine UI over the canvas, from a CSS subset; te
 - Not there: text fields on macOS and iOS (`JS_TEXT_INPUT_UNSUPPORTED` in the log), in C# `Engine.Three` pages, types date / time / color / file, `contenteditable`,
   the resize grip of a `<textarea>` (its scroll bar is thin and not dragged), the I-beam cursor, `navigator.clipboard.readText()`.
 - Outside the subset is named once in the log, not dropped silently: `warn: JS_UI_CSS_UNSUPPORTED <property>`
-  (e.g. `filter`, `perspective`, `background-clip`, `mask`, `border-radius` with several values: the first is used), `JS_UI_SELECTOR_UNSUPPORTED` (other
+  (e.g. `backdrop-filter`, `perspective`, `background-clip`, `filter: url()`), `JS_UI_SELECTOR_UNSUPPORTED` (other
   pseudo-elements and pseudo-classes: the rule is not used), `JS_UI_ELEMENT_UNSUPPORTED` (video, table,
   a visible 2D canvas), `JS_UI_QUAD_LIMIT` (over 512 engine UI quads).
 - `transform` is 2D: `rotateX` / `rotateY` flatten the box as a browser does without `perspective`; `getBoundingClientRect`,
