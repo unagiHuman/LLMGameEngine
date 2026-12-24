@@ -18,12 +18,22 @@ public sealed class MeatSoft
     public const float StepTime = 1 / 60f;
     public int Substeps { get; init; } = 8;
     public float Density { get; init; } = 1060;
-    /// <summary>Resistance to changing shape, pascals. Relaxed muscle lies around a few thousand.</summary>
-    public float Shear { get; init; } = 5000;
+    /// <summary>Resistance to changing shape, pascals. Raw beef: 11 400 give or take 2 900 across the fibres, 24 400 along them, at 10 Hz.</summary>
+    public float Shear { get; init; } = 9000;
     /// <summary>Resistance to changing volume, pascals.</summary>
     public float Bulk { get; init; } = 150000;
     /// <summary>How long the inner friction remembers a movement, seconds.</summary>
     public float Damping { get; init; } = .012f;
+    /// <summary>How fast a lump as a whole stops quivering, per second. The friction inside the cells hardly reaches slow, wide swings; flesh loses about a third of the energy it stores in each radian (loss tangent 0.34), at 4 Hz that is 2 pi 4 0.34 = 8.5.</summary>
+    public float Quiet { get; init; } = 8.5f;
+    /// <summary>How fast raw meat that lies flat stops rocking and sliding, per second: it is wet and sticks to what it lies on. Less, the smaller the part that touches.</summary>
+    public float Tack { get; init; } = 8;
+    /// <summary>The share of its surface with which a lump must touch before it sticks at all, and before it sticks fully.</summary>
+    public Vector2 Sticks { get; init; } = new(.05f, .15f);
+    /// <summary>Share of the stiffness left to cells that hold a sheet of about half their size.</summary>
+    public float ThinStiff { get; init; } = .45f;
+    /// <summary>How fast meat that hangs from the hand stops swinging, per second.</summary>
+    public float Hangs { get; init; } = 3;
     public Vector3 Gravity { get; init; } = new(0, -9.81f, 0);
     public float BoardFriction { get; init; } = .6f;
     public float MeatFriction { get; init; } = .4f;
@@ -472,9 +482,15 @@ public sealed class MeatSoft
         {
             int cell = grainCell[s.Cell]; if (cell < 0) continue; var own = s; own.Anchor = s.Cell; own.Cell = cell; (own.Lo, own.Hi) = Weights((s.Rest - CellCorner(cells[cell].Lattice)) / size); samples[sampleCount++] = own;
         }
+        // A sheet thinner than a cell reaches through one or two layers of cells, which then bend far less readily than the sheet would. It gets less stiffness, or a 5 mm slice would stand on its edge 9 cm tall.
+        if (slack.Length < cells.Length) { slack = new float[cells.Length]; thick = new float[cells.Length]; } var points = new int[cellCount]; Array.Clear(slack); for (int n = 0; n < sampleCount; n++) { slack[samples[n].Cell] += samples[n].Thick; points[samples[n].Cell]++; }
+        for (int n = 0; n < cellCount; n++) { thick[n] = points[n] == 0 ? 1 : Math.Clamp((slack[n] / points[n] - .0065f) / .0045f, 0, 1); slack[n] = ThinStiff + (1 - ThinStiff) * thick[n]; }
+        // Muscles still on the leg give way more easily: how they part from it by hand was matched to that. Once off, a piece is as firm as any other.
+        if (volume.Kind is not null) { var whole = new HashSet<int>(); for (int n = 0; n < cellCount; n++) if (cells[n].Alive && cells[n].Bone > 0) whole.Add(cells[n].Piece); for (int n = 0; n < cellCount; n++) if (whole.Contains(cells[n].Piece)) slack[n] = OnLeg; else slack[n] = Math.Max(slack[n], OnLeg); }
         Place();
     }
 
+    private const float OnLeg = 5f / 9; private float[] slack = [], thick = [];
     private const float Spacing = .006f;
     /// <summary>How much meat lies behind a surface point, up to about 12 mm.</summary>
     private float Thickness(int grain, Vector3 normal)
@@ -581,7 +597,32 @@ public sealed class MeatSoft
             long c1 = System.Diagnostics.Stopwatch.GetTimestamp(); if (Damping > 0) for (int colour = 0; colour < 8; colour++) { var list = batches[colour]; Team.Each(list.Count, b => { for (int k = list[b].Start; k < list[b].End; k++) DampCell(order[k], h); }); }
             CellTime += System.Diagnostics.Stopwatch.GetTimestamp() - c1; Lap(1);
         }
-        if (volume.Kind is not null) Cling();
+        if (Quiet > 0 || Tack > 0) Hush(); if (volume.Kind is not null) Cling();
+    }
+
+    private struct Body { public float Mass, Xx, Yy, Zz, Xy, Xz, Yz; public Vector3 Middle, Go, Spin, Turn, First; public bool Known; public float Slow, Thick, Keep; public int Cells, Points, Touching; }
+    private Body[] bodies = []; private int[] bodyOf = [];
+    /// <summary>Slows what a lump does beyond travelling and turning as one body. Both of those stay as they are.</summary>
+    private void Hush()
+    {
+        if (bodyOf.Length < nodeCount) bodyOf = new int[x.Length]; Array.Fill(bodyOf, -1, 0, nodeCount); int most = 0; for (int n = 0; n < cellCount; n++) if (cells[n].Alive && !cells[n].Asleep) { int piece = cells[n].Piece; most = Math.Max(most, piece + 1); for (int k = 0; k < 8; k++) bodyOf[corners[n * 8 + k]] = piece; }
+        if (bodies.Length < most) bodies = new Body[most + 8]; Array.Clear(bodies); for (int n = 0; n < cellCount; n++) if (cells[n].Alive && !cells[n].Asleep) { bodies[cells[n].Piece].Thick += thick[n]; bodies[cells[n].Piece].Cells++; }
+        for (int n = 0; n < nodeCount; n++) if (bodyOf[n] >= 0 && w[n] > 0) { ref var b = ref bodies[bodyOf[n]]; float m = 1 / w[n]; b.Mass += m; b.Middle += x[n] * m; b.Go += v[n] * m; }
+        bool leg = volume.Kind is not null; int inHand = held.Count > 0 ? cells[samples[held[0].Sample].Cell].Piece : -1;
+        if (!leg)
+        {
+            for (int n = 0; n < sampleCount; n++) { ref readonly var s = ref samples[n]; if (cells[s.Cell].Alive && !cells[s.Cell].Asleep) bodies[cells[s.Cell].Piece].Points++; }
+            foreach (int n in onBoard) { ref readonly var s = ref samples[n]; if (cells[s.Cell].Asleep) continue; var p = Blend(x, s.Cell, s.Lo, s.Hi); if (Under(p with { Y = p.Y - .001f }).Deep > 0) bodies[cells[s.Cell].Piece].Touching++; }
+        }
+        for (int k = 0; k < most; k++) if (bodies[k].Mass > 0) { bodies[k].Middle /= bodies[k].Mass; bodies[k].Go /= bodies[k].Mass; }
+        for (int n = 0; n < nodeCount; n++) if (bodyOf[n] >= 0 && w[n] > 0) { ref var b = ref bodies[bodyOf[n]]; float m = 1 / w[n]; var r = x[n] - b.Middle; b.Spin += Vector3.Cross(r, v[n] - b.Go) * m; b.Xx += (r.Y * r.Y + r.Z * r.Z) * m; b.Yy += (r.X * r.X + r.Z * r.Z) * m; b.Zz += (r.X * r.X + r.Y * r.Y) * m; b.Xy -= r.X * r.Y * m; b.Xz -= r.X * r.Z * m; b.Yz -= r.Y * r.Z * m; }
+        for (int k = 0; k < most; k++) if (bodies[k].Mass > 0)
+        {
+            ref var b = ref bodies[k]; b.Keep = MathF.Exp(-Quiet * StepTime * MathF.Max(.15f, b.Thick / b.Cells)); /* a thin sheet swings slower, and loses its swing slower */ float size = (b.Xx + b.Yy + b.Zz) / 3; if (size < 1e-12f) continue; float s = 1 / size;
+            if (b.Known = Matrix4x4.Invert(new(b.Xx * s, b.Xy * s, b.Xz * s, 0, b.Xy * s, b.Yy * s, b.Yz * s, 0, b.Xz * s, b.Yz * s, b.Zz * s, 0, 0, 0, 0, 1), out var back)) b.First = b.Turn = Vector3.Transform(b.Spin * s, back);
+            if (!leg && k == inHand) { b.Turn *= MathF.Exp(-Hangs * StepTime); b.Slow = 1; } else b.Slow = MathF.Exp(-Tack * StepTime * Math.Clamp(((float)b.Touching / Math.Max(1, b.Points) - Sticks.X) / (Sticks.Y - Sticks.X), 0, 1));
+        }
+        for (int n = 0; n < nodeCount; n++) if (bodyOf[n] >= 0 && w[n] > 0 && bodies[bodyOf[n]] is { Known: true } b) { var whole = b.Go + Vector3.Cross(b.Turn, x[n] - b.Middle); v[n] = whole * b.Slow + (v[n] - (b.Go + Vector3.Cross(b.First, x[n] - b.Middle))) * b.Keep; }
     }
 
     private readonly HashSet<int> wet = [];
@@ -626,7 +667,7 @@ public sealed class MeatSoft
             turn = Quaternion.Normalize(Quaternion.CreateFromAxisAngle(omega / angle, angle) * turn);
         }
         info.Turn = turn; ref readonly var form = ref forms[cell];
-        float stiff = heavy * Shear * form.Stiff * size * fill * h * h, bend = Bend(fill), half = size / 2, a = stiff / (1 + stiff), b = bend * stiff / (1 + bend * stiff);
+        float stiff = heavy * Shear * form.Stiff * slack[cell] * size * fill * h * h, bend = Bend(fill), half = size / 2, a = stiff / (1 + stiff), b = bend * stiff / (1 + bend * stiff);
         Vector3 e0 = (f0 - r0 * form.Size.X) * (a * half), e1 = (f1 - r1 * form.Size.Y) * (a * half), e2 = (f2 - r2 * form.Size.Z) * (a * half);
         for (int k = 0; k < 8; k++)
         {
@@ -647,7 +688,7 @@ public sealed class MeatSoft
     private void DampCell(int cell, float h)
     {
         ref var info = ref cells[cell]; float fill = Math.Max(info.Fill, LeastFill); var node = corners.AsSpan(cell * 8, 8); Vector3 mean = default; float heavy = 0; for (int k = 0; k < 8; k++) { mean += v[node[k]]; heavy = Math.Max(heavy, w[node[k]]); } mean *= .125f;
-        Frame(cell, out var g0, out var g1, out var g2, v); Axes(info.Turn, out var r0, out var r1, out var r2); float half = size / 2, slow = heavy * Shear * forms[cell].Stiff * size * fill * Damping * h, bend = Bend(fill), a = slow / (1 + slow) * half, b = bend * slow / (1 + bend * slow);
+        Frame(cell, out var g0, out var g1, out var g2, v); Axes(info.Turn, out var r0, out var r1, out var r2); float half = size / 2, slow = heavy * Shear * forms[cell].Stiff * slack[cell] * size * fill * Damping * h, bend = Bend(fill), a = slow / (1 + slow) * half, b = bend * slow / (1 + bend * slow);
         float s00 = Vector3.Dot(r0, g0), s11 = Vector3.Dot(r1, g1), s22 = Vector3.Dot(r2, g2), s01 = .5f * (Vector3.Dot(r0, g1) + Vector3.Dot(r1, g0)), s02 = .5f * (Vector3.Dot(r0, g2) + Vector3.Dot(r2, g0)), s12 = .5f * (Vector3.Dot(r1, g2) + Vector3.Dot(r2, g1));
         Vector3 e0 = (r0 * s00 + r1 * s01 + r2 * s02) * a, e1 = (r0 * s01 + r1 * s11 + r2 * s12) * a, e2 = (r0 * s02 + r1 * s12 + r2 * s22) * a;
         for (int k = 0; k < 8; k++)

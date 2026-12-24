@@ -142,7 +142,7 @@ public sealed class MeatSkin
             if (changed) { changed = false; busy = Apiece(links.Where(l => (!stuck[l.A] || !stuck[l.B]) && !Sleeps(l.A))); for (int n = 0; n < count; n++) if (!stuck[n] && !known[n] && !Sleeps(n)) { known[n] = true; ground[n] = soft.SkinNear(x[n]); } }
             for (int n = 0; n < count; n++) { was[n] = x[n]; if (known[n] && !stuck[n] && !fingers.Contains(n)) x[n] += (v[n] + new Vector3(0, -9.81f, 0) * h) * h; }
             // The fingers pull only so hard: they wait when the sheet is tight.
-            float reach = .0002f * Math.Clamp(1.5f - tight / .13f, fur ? 0 : .03f, 1);
+            float reach = .0002f * Math.Clamp(1.5f - tight / (fur ? .13f : .12f), fur ? 0 : .03f, 1);
             foreach (var (n, offset) in held) { var pull = (hand + offset - x[n]) * .4f; float l = pull.Length(); if (l > reach) pull *= reach / l; x[n] += pull; }
             Array.Clear(load); if (fur) Apart(give, was); tight = Tighten(give, load); // the sides have the last word, or layers would stretch the hide
             for (int n = 0; n < count; n++)

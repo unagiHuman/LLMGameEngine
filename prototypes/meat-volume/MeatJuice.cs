@@ -149,7 +149,7 @@ public sealed class MeatJuice
         // At the foot of the lump the bead joins the pool.
         if (b.At.Y < soft.PlateTop + .0032f && Over(b.At) is { } ground && (Fire is null || ground != Plate)) { ground.Add(b.At + b.Way with { Y = 0 } * .004f, b.Grams); b.Grams = 0; return false; }
         // Over the fire few heavy drops fall, one here and one there, each after it has swollen; no two places let go at the same weight.
-        float hold = Fire is null ? 1 : .50f + .45f * MathF.Abs(MathF.Sin(b.Grain * 12.9898f)); if (b.Way.Y < -.55f && b.Grams > (Fire is null ? .016f : .045f) * hold || b.Way.Y < -.1f && steep < .35f && b.Grams > (Fire is null ? .011f : .014f) * hold) { if (Fire is null) b.Falls = true; else b.Let = 1e-4f; b.Speed = default; return true; }
+        float hold = Fire is null ? 1 : .50f + .45f * MathF.Abs(MathF.Sin(b.Grain * 12.9898f)); if (b.Way.Y < -.55f && b.Grams > (Fire is null ? .016f : .045f) * hold || b.Way.Y < -.1f && steep < .35f && b.Grams > (Fire is null ? .011f : .012f) * hold) { if (Fire is null) b.Falls = true; else b.Let = 1e-4f; b.Speed = default; return true; }
         float drive = b.Grams * steep / Heavy; if (drive < 1 || steep < .02f) { b.Speed *= MathF.Exp(-9 * dt); return false; }
         var speed = along / steep * Math.Min(.085f, .006f + .022f * (drive - 1)); b.Speed += (speed - b.Speed) * Math.Min(1, 10 * dt); b.Rest += soft.Uncarry(b.Grain, b.Speed * dt); Settle(ref b);
         // A runner leaves a few small beads behind.
