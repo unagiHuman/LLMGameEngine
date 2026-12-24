@@ -34,6 +34,13 @@ wait $shaders; rm "$out"/shaders/{hdr.frag,effects.comp}.spv*
 # The page as a Mac game runs it.
 mkdir -p "$out/run/node_modules"; cp -R "$three" "$out/run/node_modules/three"; cp -R "$game" "$out/run/src"; cp -R "$out/shaders" "$out/run/shaders"
 for asset in "${assets[@]+"${assets[@]}"}"; do cp "$asset" "$out/run/src/"; done
+# GPU kernels in TypeScript (src/**/*.compute.ts), as the SDK's build does it.
+if [ -n "$(find "$out/run/src" -name '*.compute.ts' -print -quit)" ]; then
+  mkdir "$out/compute"; cp tools/compute/*.mjs third_party/typescript-5.7.3/typescript.js "$out/compute/"
+  SOURCE="$out/run/src" TOOL="$out/compute/run.mjs" node --input-type=module -e '
+    const {SOURCE: source, TOOL} = process.env; globalThis.__toolInput = JSON.stringify({source, target: source}); await import(TOOL);
+    const r = JSON.parse(globalThis.__toolOutput); for (const f in r.kernels) console.log("JS_COMPUTE src/" + f + ": " + r.kernels[f].join(", ")); for (const e of r.errors) console.error(e); process.exit(r.errors.length ? 4 : 0);'
+fi
 packed="$out/game"; mkdir -p "$packed/js/engine/jsc"
 node --experimental-import-meta-resolve src/Engine.Js/bundle/bundle.mjs --root "$out/run" --html src/index.html --out "$packed/page.bundle.js"
 for query in "${queries[@]}"; do
@@ -41,7 +48,8 @@ for query in "${queries[@]}"; do
     || { tail -20 "$out/shaders-run.log" >&2; exit 4; }
   grep JS_GAME_SHADER_PACKAGE "$out/shaders-run.log"
 done
-cp -R "$out/shaders" "$packed/shaders"; cp "$out/run/js/engine/jsc/web.js" "$packed/js/engine/jsc/"
+# Without the cook's own records: nothing reads them, and they name folders of this Mac.
+cp -R "$out/shaders" "$packed/shaders"; find "$packed/shaders" \( -name '*.source-map.json' -o -name '*.compiler.log' \) -delete; cp "$out/run/js/engine/jsc/web.js" "$packed/js/engine/jsc/"
 # The page's files without its scripts, which are in page.bundle.js.
 (cd "$out/run" && find src -type f ! -name '*.js' ! -name '*.mjs' ! -name '*.ts' ! -name '*.map' ! -name '.*' | cpio -pdm --quiet "$packed")
 eng/ios/write-notices.sh "$out/THIRD-PARTY-NOTICES.txt" "three.js (the game's version) - MIT=$three/LICENSE" "node-api-dotnet 0.9.47 - MIT=$root/eng/ios/licenses/node-api-dotnet-LICENSE.txt" "${notices[@]+"${notices[@]}"}"
