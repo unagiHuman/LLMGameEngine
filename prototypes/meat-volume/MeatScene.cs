@@ -267,12 +267,17 @@ internal sealed class MeatScene
         return made.Where(m => m is not null)!;
     }
 
+    /// <summary>For the cost test: 0 as in play, 1 the last sheet again, 2 without hair, 3 no sheet.</summary>
+    public int SheetTest; private ForwardMesh[]? lastSheet;
+    private ForwardMesh[] Sheet() { Skin!.Unseen = Distance * .00018f; return Sheets(); }
+    private ForwardMesh[] Sheets() => SheetTest switch { 0 => lastSheet = Skin!.Mesh(Hash), 1 => lastSheet ??= Skin!.Mesh(Hash), 2 => Skin!.Mesh(Hash)[..1], _ => [] };
+
     public ForwardFrameInput Frame(int tick, (Vector3 A, Vector3 B, Vector3 Along)? blade = null, bool meat = true)
     {
         var list = new List<ForwardMesh>(meshes.Count + 2); var instances = new List<ForwardInstance>(meshes.Count + 2);
         void Add(ForwardMesh mesh, int material, Matrix4x4 world, bool shadow = false) { list.Add(mesh); instances.Add(new((uint)list.Count, list.Count - 1, material, world, shadow || material is not (3 or > 4), mesh.Id)); }
         Add(board, 1, Matrix4x4.Identity); Add(table, 3, Matrix4x4.Identity); foreach (var w in walls) Add(w, 3, Matrix4x4.Identity); Add(plate, 4, Matrix4x4.Identity);
-        if (meat) foreach (var m in meshes.Values) Add(m.Drawn, 0, Matrix4x4.Identity); if (meat && Skin is not null) foreach (var m in Skin.Mesh(Hash)) Add(m, 2, Matrix4x4.Identity);
+        if (meat) foreach (var m in meshes.Values) Add(m.Drawn, 0, Matrix4x4.Identity); if (meat && Skin is not null) foreach (var m in Sheet()) Add(m, 2, Matrix4x4.Identity);
         if (blade is { } k)
         {
             Vector3 x = k.B - k.A, y = -Vector3.Normalize(k.Along) * .035f, z = Vector3.Normalize(Vector3.Cross(x, y)) * .0012f, o = (k.A + k.B) / 2 + y / 2;

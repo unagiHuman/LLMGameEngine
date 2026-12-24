@@ -115,7 +115,7 @@ public sealed class MeatSkin
             list.Add(new(a, b, Vector3.Distance(rest[a].Position, rest[b].Position), 1)); if (d < 0) { rim[a] = rim[b] = true; continue; }
             list.Add(new(c, d, Vector3.Distance(rest[c].Position, rest[d].Position), fold)); // resists folding a little
         }
-        links = [.. list]; changed = true;
+        links = [.. list]; changed = true; knitted++;
     }
 
     public void Step()
@@ -211,16 +211,31 @@ public sealed class MeatSkin
 
     /// <summary>Draws the ends of every busy link towards their distance. Notes how hard each stuck point is pulled and returns the greatest stretch met at the start.</summary>
     private Vector3[] pulls = [];
+    private (int A, int B, float Length, float Far)[] sides = []; private Link[]? sidesOf;
     private float Tighten(float[] give, float[] load)
     {
         var at = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(x); var held = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(stuck); float tight = 0;
-        for (int turn = 0; turn < (fur ? 24 : 6); turn++) for (int k = 0; k < busy.Length; k++)
+        for (int turn = 0; turn < 6; turn++) for (int k = 0; k < busy.Length; k++)
         {
-            ref readonly var link = ref busy[turn % 2 == 0 ? k : busy.Length - 1 - k]; if (link.Firm < 1 && turn > 1) continue; bool spare = turn > 5; ref var a = ref at[link.A]; ref var b = ref at[link.B]; var way = b - a; float l = way.Length(), off = l - link.Length; if (l < 1e-9f || link.Firm < 1 && off > 0 || spare && off < .06f * link.Length) continue; // the last turns are for sides that are still far too long
+            ref readonly var link = ref busy[turn % 2 == 0 ? k : busy.Length - 1 - k]; if (link.Firm < 1 && turn > 1) continue; ref var a = ref at[link.A]; ref var b = ref at[link.B]; var way = b - a; float l = way.Length(), off = l - link.Length; if (l < 1e-9f || link.Firm < 1 && off > 0) continue;
             float wa = give[link.A], wb = give[link.B]; if (wa + wb == 0) continue; // the meat holds a stuck point, the fingers a pinched one
-            if (off > 0 && !spare) { float part = off / link.Length; if (turn == 0 && part > tight && link.Length > .001f && (!fur || held[link.A] != held[link.B])) tight = part; if (held[link.A] != held[link.B]) { load[held[link.A] ? link.A : link.B] += part; pulls[held[link.A] ? link.A : link.B] += way * ((held[link.A] ? part : -part) / l); } }
+            if (off > 0) { float part = off / link.Length; if (turn == 0 && part > tight && link.Length > .001f && (!fur || held[link.A] != held[link.B])) tight = part; if (held[link.A] != held[link.B]) { load[held[link.A] ? link.A : link.B] += part; pulls[held[link.A] ? link.A : link.B] += way * ((held[link.A] ? part : -part) / l); } }
             // Membrane hardly stretches but folds without effort.
             way *= off / l * (off > 0 ? 1.2f : link.Firm * .5f) / (wa + wb); a += way * wa; b -= way * wb;
+        }
+        // Sides of the hide that are still far too long get more turns. Most are not, and comparing squares is enough to pass them.
+        if (fur)
+        {
+            if (!ReferenceEquals(sidesOf, busy)) { sidesOf = busy; sides = [.. busy.Where(l => l.Firm == 1).Select(l => (l.A, l.B, l.Length, 1.06f * 1.06f * l.Length * l.Length))]; }
+            for (int turn = 0; turn < 18; turn++)
+            {
+            bool any = false; for (int k = 0; k < sides.Length; k++)
+            {
+                ref readonly var side = ref sides[turn % 2 == 0 ? k : sides.Length - 1 - k]; ref var a = ref at[side.A]; ref var b = ref at[side.B]; var way = b - a; float square = way.LengthSquared(); if (square < side.Far) continue; any = true;
+                float l = MathF.Sqrt(square), wa = give[side.A], wb = give[side.B]; if (wa + wb == 0) continue; way *= (l - side.Length) / l * 1.2f / (wa + wb); a += way * wa; b -= way * wb;
+            }
+            if (!any) break;
+            }
         }
         return tight;
     }
@@ -316,9 +331,12 @@ public sealed class MeatSkin
     public Vector3 Middle(bool free) { Vector3 sum = default; int count = 0; for (int n = 0; n < x.Count; n++) if (stuck[n] != free) { sum += x[n]; count++; } return count == 0 ? default : sum / count; }
 
     /// <summary>The hide: leather with a white inner side and a thick edge, and thousands of short hairs that lie towards the tail. uv.y 2 outside, 3 inside and edge; a hair has uv.x 10 at the root to 11 at the tip.</summary>
+    private (ForwardMesh Mesh, Vector3[] Made)?[] coats = []; private int knitted, coatOf = -1; public int CoatsMade;
+    /// <summary>Hair that moved less than this keeps its picture, metres. The scene sets about a quarter of a pixel.</summary>
+    public float Unseen = .00004f; public int Coats => coats.Length;
     private ForwardMesh[] Pelt(string hash, Vector3[] normal)
     {
-        const int hairs = 8; const float half = .0011f; int count = x.Count, edge = count * 2, part = 2500; var vertices = new ForwardVertex[edge + border.Count * 4]; var tint = new Vector4[vertices.Length]; var indices = new uint[faces.Count * 6 + border.Count * 6];
+        const int hairs = 8; const float half = .0011f; int count = x.Count, edge = count * 2, part = 320; var vertices = new ForwardVertex[edge + border.Count * 4]; var tint = new Vector4[vertices.Length]; var indices = new uint[faces.Count * 6 + border.Count * 6];
         var ups = new Vector3[count]; Vector4 Place(Vector3 p) => new(p / .4f + new Vector3(.5f), 1);
         for (int n = 0; n < count; n++)
         {
@@ -332,11 +350,15 @@ public sealed class MeatSkin
             vertices[o] = new(x[a] - ups[a] * half, side, new(1, 3)); vertices[o + 1] = new(x[b] - ups[b] * half, side, new(1, 3)); vertices[o + 2] = new(x[b] + ups[b] * half, side, new(1, 3)); vertices[o + 3] = new(x[a] + ups[a] * half, side, new(1, 3)); tint[o] = tint[o + 3] = Place(rest[a].Position); tint[o + 1] = tint[o + 2] = Place(rest[b].Position);
             indices[i] = (uint)o; indices[i + 1] = (uint)o + 1; indices[i + 2] = (uint)o + 2; indices[i + 3] = (uint)o; indices[i + 4] = (uint)o + 2; indices[i + 5] = (uint)o + 3;
         }
-        // One mesh holds at most 65,536 vertices, so the hair comes in several.
-        var coats = Enumerable.Range(0, (faces.Count + part - 1) / part).Select(g => { int size = Math.Min(part, faces.Count - g * part) * hairs * 3; return (Vertices: new ForwardVertex[size], Tint: new Vector4[size], Indices: new uint[size]); }).ToArray();
-        Parallel.For(0, faces.Count, f =>
+        // The hair comes in small groups. One that hardly moved since it was last made is not made and sent again: most of the hide lies still while a part is pulled.
+        int groups = (faces.Count + part - 1) / part; if (coatOf != knitted) { coatOf = knitted; coats = new (ForwardMesh, Vector3[])?[groups]; }
+        Parallel.For(0, groups, g =>
         {
-            var (vertices, tint, indices) = coats[f / part]; var (a, b, c) = faces[f]; Vector3 r1 = rest[b].Position - rest[a].Position, r2 = rest[c].Position - rest[a].Position, e1 = x[b] - x[a], e2 = x[c] - x[a], up = ups[a] + ups[b] + ups[c]; up = up.LengthSquared() > 1e-12f ? Vector3.Normalize(up) : Vector3.UnitY; var own = rest[a].Normal;
+        int first = g * part, many = Math.Min(part, faces.Count - first); var now = new Vector3[many * 3]; for (int f = 0; f < many; f++) { var (a, b, c) = faces[first + f]; now[f * 3] = x[a]; now[f * 3 + 1] = x[b]; now[f * 3 + 2] = x[c]; }
+        if (coats[g] is { } old) { bool still = true; for (int n = 0; still && n < now.Length; n++) still = Vector3.DistanceSquared(now[n], old.Made[n]) < Unseen * Unseen; if (still) return; }
+        int size = many * hairs * 3; var vertices = new ForwardVertex[size]; var tint = new Vector4[size]; var indices = new uint[size]; for (int f = first; f < first + many; f++)
+        {
+            var (a, b, c) = faces[f]; Vector3 r1 = rest[b].Position - rest[a].Position, r2 = rest[c].Position - rest[a].Position, e1 = x[b] - x[a], e2 = x[c] - x[a], up = ups[a] + ups[b] + ups[c]; up = up.LengthSquared() > 1e-12f ? Vector3.Normalize(up) : Vector3.UnitY; var own = rest[a].Normal;
             float d11 = r1.LengthSquared(), d12 = Vector3.Dot(r1, r2), d22 = r2.LengthSquared(), det = Math.Max(1e-14f, d11 * d22 - d12 * d12); uint seed = (uint)f * 2654435761u + 77;
             float Next() { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; return (seed & 0xffffff) / 16777216f; }
             for (int k = 0; k < hairs; k++)
@@ -348,8 +370,10 @@ public sealed class MeatSkin
                 vertices[o] = new(root - wide, shine, new(10, tone)); vertices[o + 1] = new(root + way * length, shine, new(11, tone)); vertices[o + 2] = new(root + wide, shine, new(10, tone)); tint[o] = tint[o + 1] = tint[o + 2] = where; indices[i] = (uint)o; indices[i + 1] = (uint)o + 1; indices[i + 2] = (uint)o + 2;
                 if (Vector3.Dot(Vector3.Cross(vertices[o + 1].Position - vertices[o].Position, vertices[o + 2].Position - vertices[o].Position), up) < 0) (indices[i + 1], indices[i + 2]) = (indices[i + 2], indices[i + 1]);
             }
+        }
+        coats[g] = (new ForwardMesh($"hair-{g}", vertices, indices, hash, "MeatSkin") { VertexColors = tint }, now); Interlocked.Increment(ref CoatsMade);
         });
-        return [new ForwardMesh("hide", vertices, indices, hash, "MeatSkin") { VertexColors = tint }, .. coats.Select((c, n) => new ForwardMesh($"hair-{n}", c.Vertices, c.Indices, hash, "MeatSkin") { VertexColors = c.Tint })];
+        return [new ForwardMesh("hide", vertices, indices, hash, "MeatSkin") { VertexColors = tint }, .. coats.Select(c => c!.Value.Mesh)];
     }
 
     /// <summary>Both sides of the sheet. uv.x: 0 stuck to 1 loose; uv.y: 0 outside, 1 the side that lay on the meat; the colour carries the place in the uncut shape.</summary>
@@ -380,15 +404,17 @@ public sealed class MeatSkin
         }
         void main() {
             vec3 p = (vColor.rgb - 0.5) * 0.4; float loose = clamp(vUv.x, 0.0, 1.0), below = clamp(vUv.y, 0.0, 1.0);
-            float strand = fast(p * vec3(30.0, 700.0, 700.0)), line = fast(p * vec3(60.0, 1500.0, 1500.0) + 9.0), cloud = fast(p * vec3(26.0, 60.0, 60.0) + 3.0);
-            float web = fast(p * vec3(70.0, 260.0, 260.0) + 31.0), thick = smoothstep(0.15, 0.75, 0.50 * cloud + 0.30 * web + 0.20 * strand);
+            bool pelt = vUv.y > 1.5 && vUv.x < 5.0, hair = vUv.x > 5.0; float gloss = 0.0, strand = 0.5, line = 0.5, cloud = 0.5, web = 0.5; vec3 color = vec3(0.0);
+            if (!hair) { // hair needs none of these patterns, and there is a lot of it
+            strand = fast(p * vec3(30.0, 700.0, 700.0)); line = fast(p * vec3(60.0, 1500.0, 1500.0) + 9.0); cloud = fast(p * vec3(26.0, 60.0, 60.0) + 3.0);
+            web = fast(p * vec3(70.0, 260.0, 260.0) + 31.0); float thick = smoothstep(0.15, 0.75, 0.50 * cloud + 0.30 * web + 0.20 * strand);
             vec3 tight = mix(vec3(0.190, 0.050, 0.050), vec3(0.340, 0.285, 0.330), thick);
             vec3 free = mix(vec3(0.660, 0.540, 0.470), vec3(0.860, 0.800, 0.720), 0.25 * strand + 0.75 * cloud);
             free = mix(vec3(0.640, 0.300, 0.250), free, 0.35 + 0.65 * thick); // thin places let the red through
-            vec3 color = mix(tight, free, loose);
+            color = mix(tight, free, loose);
             float left = below * smoothstep(0.45, 0.75, 0.6 * cloud + 0.4 * strand); color = mix(color, vec3(0.230, 0.050, 0.035), 0.65 * left);
             color *= mix(0.86 + 0.28 * line, 0.95 + 0.10 * line, loose);
-            bool pelt = vUv.y > 1.5 && vUv.x < 5.0, hair = vUv.x > 5.0; float gloss = 0.0;
+            }
             if (pelt) {
                 if (vUv.y > 2.5) {
                     // The side that lay on the meat: milky white and smooth, pink in places, with a few red smears.
