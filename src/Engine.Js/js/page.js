@@ -266,7 +266,10 @@ export class Canvas extends Element {
 class ImageElement extends Element {
   constructor(doc, tag) { super(doc, tag); this._src = ''; this._data = this._bytes = this._encoded = null; this._again = false; this._w = 0; this._h = 0; this._done = true; this._gen = 0; this.crossOrigin = null; this.decoding = 'auto'; }
   get src() { return this._src; }
-  set src(v) {
+  set src(v) { this.setAttribute('src', v); }
+  // src in the page's HTML, setAttribute('src') and the property load alike.
+  setAttribute(n, v) { super.setAttribute(n, v); if (String(n).toLowerCase() === 'src') this._load(v); }
+  _load(v) {
     const gen = ++this._gen, doc = this.ownerDocument;
     let url; try { url = new URL(String(v), doc._baseUrl); } catch { url = null; }
     this._src = url ? url.href : String(v); this._done = false; this._data = this._bytes = this._encoded = null; this._again = false; this._w = this._h = 0;
@@ -442,12 +445,13 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
   const winTarget = new Target();
   globalThis.__pageWindow = winTarget;
   const document = new Document(makeGl);
-  parse(html, document);
-  document.readyState = 'complete';
-  let cssW = width, cssH = height, rafId = 0, rafs = new Map();
+  // Before the page is read: its <img src> load as they are met.
   const u = new URL(url);
   document._baseUrl = u.href;
   installResources(u.href);
+  parse(html, document);
+  document.readyState = 'complete';
+  let cssW = width, cssH = height, rafId = 0, rafs = new Map();
   installWorkers(); // J23
   globalThis.__workerStats = () => JSON.stringify(workerStats());
   globalThis.__engineShutdown = () => shutdownWorkers();

@@ -45,14 +45,14 @@ const audio = globalThis.__audio ? installAudio(globalThis, globalThis.__audio) 
 if (globalThis.__storage) installStorage(globalThis, globalThis.__storage, globalThis.__sessionStorage);
 const gamepads = globalThis.__gamepads ? installGamepads(globalThis, globalThis.__gamepads) : null;
 // The page's visible HTML through the engine UI (JsGameOptions.HtmlUi): C# takes the display list after each frame.
-let ui = null, notesShown = 0;
+let ui = null, notesShown = 0, frameTime = 0;
 if (cfg.ui) {
-  ui = installUi({document, win: globalThis, measure: globalThis.__uiMeasure, Element: globalThis.HTMLElement, Input: globalThis.HTMLInputElement, Select: globalThis.HTMLSelectElement});
+  ui = installUi({document, win: globalThis, measure: globalThis.__uiMeasure, image: globalThis.__uiImage, Element: globalThis.HTMLElement, Input: globalThis.HTMLInputElement, Select: globalThis.HTMLSelectElement});
   pg.setUi(ui);
 }
 globalThis.uiTake = force => {
   if (!ui) return null;
-  const json = ui.frame(force);
+  const json = ui.frame(force, frameTime);
   const notes = pg.notes();
   for (; notesShown < notes.length; notesShown++) console.warn(notes[notesShown]);
   return json;
@@ -62,10 +62,11 @@ globalThis.errorCount = () => errors;
 globalThis.canvasWidth = () => env ? env.gl.drawingBufferWidth : 0;
 globalThis.frame = (t, frame, base) => {
   audio?.tick();
-  gamepads?.update(cfg.realTime ? performance.now() : t);
-  if (!env) { pg.runAnimationFrame(cfg.realTime ? performance.now() : t); return base; }
+  frameTime = cfg.realTime ? performance.now() : t;
+  gamepads?.update(frameTime);
+  if (!env) { pg.runAnimationFrame(frameTime); return base; }
   env.begin(base);
-  pg.runAnimationFrame(cfg.realTime ? performance.now() : t);
+  pg.runAnimationFrame(frameTime);
   return env.endFrame();
 };
 // readPixels of the page's WebGL2 canvas through the command ring, written as a PNG.

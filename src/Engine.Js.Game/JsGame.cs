@@ -475,6 +475,7 @@ internal sealed class JsGameHost : IDisposable
                     return JSValue.Undefined;
                 });
                 if (options.HtmlUi) g["__uiMeasure"] = JSValue.CreateFunction("uiMeasure", a => JSValue.CreateStringUtf16(JsHtmlUi.Measure((string)a[0], a[1].GetValueDouble(), a[2].GetValueInt32())));
+                if (options.HtmlUi) g["__uiImage"] = JSValue.CreateFunction("uiImage", ui.Image);
                 loadNotices.Clear();
                 foreach (var x in JsPageExtensions.All) x.Setup(new JsPageExtensionContext(g, root, html, args.Dev != null, args.Deterministic, gen, args.Extension, loadNotices));
                 if (options.Setup is { } setup) { context.Enter(g); try { setup(context); } finally { context.Leave(); } }

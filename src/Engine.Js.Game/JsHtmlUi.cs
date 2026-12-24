@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using Engine.Assets;
 using Engine.Rendering;
+using Microsoft.JavaScript.NodeApi;
 
 namespace Engine.Js.Game;
 
@@ -27,8 +28,17 @@ internal sealed class JsHtmlUi
         return painter.Build([.. doc.RootElement.EnumerateArray().Select(Item)], width, height, dpr);
     }
 
+    /// <summary>The pixels of one of the page's images (RGBA8, not premultiplied, top row first), or null when it is gone.</summary>
+    public JSValue Image(JSCallbackArgs a)
+    {
+        int width = a[1].GetValueInt32(), height = a[2].GetValueInt32();
+        painter.SetImage(a[0].GetValueInt32(), width, height, width == 0 ? null : a[3].GetTypedArrayData<byte>().ToArray());
+        return JSValue.Undefined;
+    }
+
     // ["f", x, y, w, h, radius, color, clip], ["F", ..., radius, border, color, clip], ["b", ..., widths, colors, clip],
-    // ["g", ..., "h" | "v", stops, clip] and ["t", ..., text, size, weight, color, clip].
+    // ["g", ..., "h" | "v", stops, clip], ["t", ..., text, size, weight, color, clip], ["T", ..., text, size, weight, color, blur, clip],
+    // ["s", ..., radius, dx, dy, blur, spread, color, inset, clip] and ["i", ..., image, [sx, sy, sw, sh], radius, opacity, clip].
     private static HtmlDrawItem Item(JsonElement e)
     {
         HtmlDrawItem Of(HtmlDrawKind kind, int clip) => new(kind, e[1].GetDouble(), e[2].GetDouble(), e[3].GetDouble(), e[4].GetDouble())
@@ -40,6 +50,9 @@ internal sealed class JsHtmlUi
             "b" => Of(HtmlDrawKind.Edges, 7) with { Borders = Numbers(e[5]), Colors = [.. e[6].EnumerateArray().Select(Numbers)] },
             "g" => Of(HtmlDrawKind.Gradient, 7) with { Horizontal = e[5].GetString() == "h", Stops = [.. e[6].EnumerateArray().Select(Numbers)] },
             "t" => Of(HtmlDrawKind.Text, 9) with { Text = e[5].GetString(), FontSize = e[6].GetDouble(), FontWeight = e[7].GetInt32(), Colors = [Numbers(e[8])] },
+            "T" => Of(HtmlDrawKind.TextShadow, 10) with { Text = e[5].GetString(), FontSize = e[6].GetDouble(), FontWeight = e[7].GetInt32(), Colors = [Numbers(e[8])], Blur = e[9].GetDouble() },
+            "s" => Of(HtmlDrawKind.Shadow, 12) with { Radius = e[5].GetDouble(), OffsetX = e[6].GetDouble(), OffsetY = e[7].GetDouble(), Blur = e[8].GetDouble(), Spread = e[9].GetDouble(), Colors = [Numbers(e[10])], Inset = e[11].GetInt32() != 0 },
+            "i" => Of(HtmlDrawKind.Image, 9) with { Image = e[5].GetInt32(), Source = Numbers(e[6]), Radius = e[7].GetDouble(), Opacity = e[8].GetDouble() },
             var kind => throw new InvalidDataException("JS_UI_ITEM: " + kind)
         };
     }

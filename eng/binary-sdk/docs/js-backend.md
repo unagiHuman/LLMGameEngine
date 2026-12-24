@@ -213,13 +213,14 @@ contain `libnode.dll` and run when copied elsewhere. Games of other templates ne
 The page's HTML is drawn by the engine UI over the canvas, from a CSS subset; text uses the engine UI font
 (Yu Gothic UI), not the CSS font-family.
 
-- Elements: div, span, p, a, button, `input` range / checkbox / radio / button, select, label, h1–h3, b, small, nav, br.
+- Elements: div, span, p, a, button, `input` range / checkbox / radio / button, select, label, h1–h3, b, small, nav, br, and
+  `img` (PNG, JPEG, BMP, GIF; `width` / `height` attributes, `object-fit`, rounded corners; the missing side follows the shape).
 - CSS from `<style>`, `style=""` and `element.style`: position static / relative / absolute / fixed, top / left / right /
   bottom / inset, width / height (min / max), margin, padding, box-sizing, border, border-radius (one value),
   background-color, `linear-gradient` (vertical / horizontal), color, font-size, font-weight, `font`, line-height,
   display block / inline / inline-block / flex / none, `hidden`, opacity, visibility, pointer-events, text-align,
   white-space, flex-direction / grow / shrink / basis, gap, align-items, justify-content, overflow (clip), z-index,
-  accent-color, `@media` width/height, `var()`. Selectors: tag, #id, .class, [attr], descendant, `>`, `:hover`,
+  accent-color, `box-shadow` (several, spread, `inset`), `text-shadow`, `transition`, `@media` width/height, `var()`. Selectors: tag, #id, .class, [attr], descendant, `>`, `:hover`,
   `:active`, `:focus`, `:checked`, `:disabled`, `:not()`, and the structural ones as `querySelector` has them
   (`:empty`, `:root`, `:first-child`, `:last-child`, `:only-child`, `:*-of-type`, `:nth-child()` and the other `:nth-*`).
   Element properties read and write their attributes as in a browser (`title`, `id`, `className`, `hidden`, `lang`,
@@ -228,9 +229,13 @@ The page's HTML is drawn by the engine UI over the canvas, from a CSS subset; te
   element fires `click`; button, range drag (`input`, then `change`), checkbox / radio, label → control, and select
   (an engine-drawn option list; `input` + `change`) work. The pressed element takes the focus.
 - Outside the subset is named once in the log, not dropped silently: `warn: JS_UI_CSS_UNSUPPORTED <property>`
-  (e.g. transition, text-shadow, box-shadow, letter-spacing, grid), `JS_UI_SELECTOR_UNSUPPORTED` (`+`, `~`,
-  `::before`, other pseudo-classes: the rule is not used), `JS_UI_ELEMENT_UNSUPPORTED` (img, svg, video, table,
+  (e.g. transform, animation, filter, letter-spacing, grid, `background-image: url()`), `JS_UI_SELECTOR_UNSUPPORTED` (`+`, `~`,
+  `::before`, other pseudo-classes: the rule is not used), `JS_UI_ELEMENT_UNSUPPORTED` (svg, video, table,
   textarea, text inputs, a visible 2D canvas), `JS_UI_QUAD_LIMIT` (over 512 engine UI quads).
+- `transition` moves lengths, colors, opacity, shadows, font-size and visibility on the `requestAnimationFrame` clock, with
+  every easing, delay and reversal as in a browser, and fires `transitionrun` / `start` / `end` / `cancel`. Setting a value,
+  reading `offsetWidth` or `getComputedStyle`, then setting another starts from the first, as in a browser. A moving
+  `font-size`, image size or blur makes new textures each frame: prefer moving `opacity`, `left` / `top` and colors.
 - Silently different: text metrics and wrapping, vertical centering instead of baselines, no parent/child margin
   collapsing, one stacking context, linear-light blending, what a browser paints before the WebGL2 canvas (html / body
   backgrounds) is not drawn, no keyboard default actions (Space/Enter on buttons, Tab, arrow keys on range/select),
