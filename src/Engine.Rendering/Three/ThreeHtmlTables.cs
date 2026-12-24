@@ -35,7 +35,7 @@ public static partial class THREE
             "border-top-color", "border-right-color", "border-bottom-color", "border-left-color", "border-top-style",
             "border-right-style", "border-bottom-style", "border-left-style", "border-radius", "background-color", "background-image",
             "color", "font-size", "font-weight", "opacity", "visibility", "line-height", "white-space", "text-align", "box-sizing",
-            "flex-direction", "flex-grow", "flex-shrink", "flex-basis", "align-items", "align-self", "justify-content", "row-gap",
+            "flex-direction", "flex-grow", "flex-shrink", "flex-basis", "align-items", "align-self", "align-content", "justify-content", "row-gap",
             "column-gap", "z-index", "pointer-events", "accent-color", "overflow-x", "overflow-y", "flex-wrap", "font-style",
             "text-transform"
         };
@@ -127,6 +127,7 @@ public static partial class THREE
         public string flexShrink { get => Get("flex-shrink"); set => Set("flex-shrink", value); }
         public string flexBasis { get => Get("flex-basis"); set => Set("flex-basis", value); }
         public string alignItems { get => Get("align-items"); set => Set("align-items", value); }
+        public string alignContent { get => Get("align-content"); set => Set("align-content", value); }
         public string alignSelf { get => Get("align-self"); set => Set("align-self", value); }
         public string justifyContent { get => Get("justify-content"); set => Set("justify-content", value); }
         public string rowGap { get => Get("row-gap"); set => Set("row-gap", value); }

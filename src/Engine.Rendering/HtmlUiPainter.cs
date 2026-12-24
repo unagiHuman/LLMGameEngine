@@ -36,6 +36,9 @@ public sealed record HtmlDrawItem(HtmlDrawKind Kind, double X, double Y, double 
     /// <summary>Pattern: an image (or, with Stops, a gradient) again and again inside the box: x and y of the first tile from the box,
     /// its width and height, and the steps to the next (0: only one).</summary>
     public double[] Tile { get; init; } = [];
+    /// <summary>Pattern with Stops that do not run along the box: 0 (a line), a, b, c, d: the place in the gradient is (x - a) * c + (y - b) * d;
+    /// 1 (an ellipse), centre, radii; 2 (around a point), centre, first turn, 0. Then 1 when the stops repeat. In CSS pixels of the tile.</summary>
+    public double[] Shape { get; init; } = [];
     /// <summary>Shadow: how far it is moved from the box, its CSS blur (twice the standard deviation) and growth.</summary>
     public double OffsetX { get; init; }
     public double OffsetY { get; init; }
@@ -47,12 +50,13 @@ public sealed record HtmlDrawItem(HtmlDrawKind Kind, double X, double Y, double 
     public int Image { get; init; }
     public double[] Source { get; init; } = [];
     public double Opacity { get; init; } = 1;
-    /// <summary>x, y, width, height; null when nothing clips the item.</summary>
+    /// <summary>x, y, width, height, then for each box with round corners around it x, y, width, height and the radii across and down;
+    /// null when nothing clips the item.</summary>
     public double[]? Clip { get; init; }
     /// <summary>A CSS transform of the item and its Clip: the matrix a, b, c, d, e, f, then the scale at which the item's text and
     /// corners are made. Null when there is none.</summary>
     public double[]? Transform { get; init; }
-    /// <summary>With Transform: clips outside it, each x, y, width, height and the matrix of its own space.</summary>
+    /// <summary>With Transform: clips outside it, each x, y, width, height, the matrix of its own space, and round boxes as in Clip.</summary>
     public double[][] OuterClips { get; init; } = [];
 }
 
@@ -68,9 +72,8 @@ public sealed partial class HtmlUiPainter(IHtmlTextRasterizer text)
     /// <summary>The layer for one display list (null when it draws nothing).</summary>
     public UiLayer? Build(IReadOnlyList<HtmlDrawItem> items, int width, int height, double scale)
     {
-        frame++;
-        var output = new UiCanvas(width, height); var flat = new Sink(output, null!);
-        int quads = 0;
+        frame++; int quads = 0;
+        var output = new UiCanvas(width, height); var flat = new Sink(output, Room) { Cached = Cached };
         bool Room(int n)
         {
             if (quads + n <= UiCanvas.MaximumQuads) { quads += n; return true; }
@@ -89,10 +92,10 @@ public sealed partial class HtmlUiPainter(IHtmlTextRasterizer text)
                 // A long text at a large scale: made smaller, so that its texture stays within the limit.
                 if (e.Kind is HtmlDrawKind.Text or HtmlDrawKind.TextShadow) made = Math.Min(made, (MaximumSide - 24 - 6 * e.Blur * page) / (Math.Max(e.Width, e.Height) * page));
                 if (made <= 0) continue;
-                scale = page * made; canvas = new Sink(output, Room, m, e.OuterClips, scale, page);
+                scale = page * made; canvas = new Sink(output, Room, m, e.OuterClips, scale, page) { Cached = Cached };
             }
             var r = new UiBounds(S(e.X), S(e.Y), S(e.Width), S(e.Height));
-            var clip = Clip(e.Clip, scale);
+            var clip = Clip(e.Clip, scale); canvas.Round(e.Clip, scale);
             float radius = S(e.Radius);
             switch (e.Kind)
             {
@@ -139,9 +142,9 @@ public sealed partial class HtmlUiPainter(IHtmlTextRasterizer text)
                 }
             }
         }
-        // Textures no layer used for 120 builds are dropped (the renderer frees its copies when a frame stops using them); a pattern,
+        // Textures no layer used for 120 builds are dropped (the renderer frees its copies when a frame stops using them); a pattern or a corner,
         // which can be as large as the page and new in each frame while it moves, after 2.
-        foreach (var key in textures.Where(p => frame - p.Value.Used > (p.Key[0] == 'p' ? 2 : 120)).Select(p => p.Key).ToList()) textures.Remove(key);
+        foreach (var key in textures.Where(p => frame - p.Value.Used > (p.Key[0] is 'p' or 'k' ? 2 : 120)).Select(p => p.Key).ToList()) textures.Remove(key);
         return quads == 0 ? null : output.Build();
     }
 
@@ -260,6 +263,15 @@ public sealed partial class HtmlUiPainter(IHtmlTextRasterizer text)
         for (int c = 0; c < 3; c++)
             px[c] = (byte)Math.Round(alpha > 0 ? (a[c + 1] * a[4] + (b[c + 1] * b[4] - a[c + 1] * a[4]) * f) / alpha : 0);
         px[3] = (byte)Math.Round(255 * alpha);
+    }
+    // Where the point (x, y) of a tile is in a gradient with a shape of its own.
+    private static double GradientPlace(double[] shape, double[][] stops, double x, double y)
+    {
+        x -= shape[1]; y -= shape[2];
+        double t = shape[0] switch { 0 => x * shape[3] + y * shape[4], 1 => Math.Sqrt(x * x / (shape[3] * shape[3]) + y * y / (shape[4] * shape[4])), _ => Math.Atan2(x, -y) / (2 * Math.PI) - shape[3] };
+        if (shape[0] == 2) t -= Math.Floor(t);
+        double first = stops[0][0], length = stops[^1][0] - first;
+        return shape[5] == 0 ? t : length > 1e-9 ? first + (t - first) - Math.Floor((t - first) / length) * length : stops[^1][0];
     }
 
     private static float Lin(double c) { c /= 255; return (float)(c <= 0.04045 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4)); }

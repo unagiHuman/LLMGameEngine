@@ -803,7 +803,7 @@ export function installUi({document, win, measure, image, Element, Input, Select
       const dw = Math.min(w, nw * k), dh = Math.min(h, nh * k);
       to = [x + (w - dw) / 2, y + (h - dh) / 2, dw, dh]; from = [(nw - dw / k) / 2, (nh - dh / k) / 2, dw / k, dh / k];
     }
-    const radius = Math.max(0, Math.min(len(b.s['border-radius'], b.w, b.s['font-size']) ?? 0, b.w / 2, b.h / 2) - Math.max(b.bd[0] + b.pd[0], b.bd[3] + b.pd[3]));
+    const radius = Math.max(0, Math.min(rounding(b.s, b.w) ?? 0, b.w / 2, b.h / 2) - Math.max(b.bd[0] + b.pd[0], b.bd[3] + b.pd[3]));
     list.push(['i', ...to.map(R2), imageOf(el), from.map(R2), to[2] === w && to[3] === h ? R2(radius) : 0, R2(o), clip]);
   }
   function substitute(value, vars) {
@@ -888,24 +888,44 @@ export function installUi({document, win, measure, image, Element, Input, Select
     return [near[x] ?? x, near[y] ?? y];
   }
   const sizeOf = v => { const [w, h = 'auto'] = words(v); return w === 'cover' || w === 'contain' ? [w] : [w, h]; };
-  // linear-gradient(...) as stops [t, r, g, b, a] along a vertical or horizontal axis.
-  // w, h: the size of its tile, for stops in pixels.
+  // A gradient as stops [t, r, g, b, a] and dir: 'h' or 'v' (along the box), or its shape [kind, a, b, c, d, repeat] in px of its tile:
+  // 0 a line (t = (x - a) * c + (y - b) * d), 1 an ellipse (centre a, b and radii c, d), 2 around a point (centre a, b, from the turn c).
+  // w, h: the size of its tile.
+  const turns = v => { const m = /^([-+\d.]+)(deg|grad|rad|turn)?$/.exec(v); return m && (m[2] || +m[1] === 0) ? +m[1] / {deg: 360, grad: 400, rad: 2 * Math.PI, turn: 1}[m[2] ?? 'deg'] : null; };
   function gradient(v, current, w, h, fs) {
-    const m = /^linear-gradient\((.*)\)$/i.exec(v.trim());
-    if (!m) { note('JS_UI_CSS_UNSUPPORTED', 'background-image: ' + v.slice(0, 40) + ' (not drawn)'); return null; }
-    const args = splitTop(m[1]);
-    let dir = 'to bottom';
-    if (/^(to\s|[-\d.]+deg)/.test(args[0])) dir = args.shift().trim();
-    const axis = {'to bottom': ['v', false], '180deg': ['v', false], 'to top': ['v', true], '0deg': ['v', true], 'to right': ['h', false], '90deg': ['h', false], 'to left': ['h', true], '270deg': ['h', true]}[dir];
-    if (!axis) { note('JS_UI_CSS_UNSUPPORTED', 'linear-gradient direction ' + dir + ' (drawn top to bottom)'); }
-    const size = axis?.[0] === 'h' ? w : h, stops = args.flatMap(a => { const p = splitValues(a), c = color(p[0], current), at = p.slice(1).map(x => x.endsWith('%') ? parseFloat(x) / 100 : size > 0 ? (len(x, size, fs) ?? 0) / size : 0); return at.length ? at.map(x => ({c, at: x})) : [{c, at: null}]; });
+    const m = /^(repeating-)?(linear|radial|conic)-gradient\((.*)\)$/is.exec(v.trim()), no = why => { note('JS_UI_CSS_UNSUPPORTED', 'background-image: ' + v.slice(0, 40) + why + ' (not drawn)'); return null; };
+    if (!m) return no('');
+    const kind = m[2].toLowerCase(), args = splitTop(m[3]), repeat = m[1] ? 1 : 0;
+    let first = args[0].trim().toLowerCase(), dir, size, turned = false;
+    if (/(^|\s)in\s/.test(first)) return no(' (colors in another space)');
+    if (kind === 'linear') {
+      let t = turns(first), to = /^to\s+(.*)$/.exec(first)?.[1].split(/\s+/); if (t != null || to) args.shift(); else t = .5;
+      if (to) { const x = to.includes('right') ? 1 : to.includes('left') ? -1 : 0, y = to.includes('bottom') ? 1 : to.includes('top') ? -1 : 0; t = Math.atan2(x && y ? x * h : x, x && y ? -y * w : -y) / (2 * Math.PI); }
+      t -= Math.floor(t); const quarter = Math.round(t * 4) % 4;
+      if (Math.abs(t * 4 - Math.round(t * 4)) < 1e-6 && !repeat) { dir = quarter % 2 ? 'h' : 'v'; turned = quarter === 0 || quarter === 3; size = quarter % 2 ? w : h; }
+      else { const x = Math.sin(t * 2 * Math.PI), y = -Math.cos(t * 2 * Math.PI); size = Math.abs(w * x) + Math.abs(h * y); dir = [0, w / 2 - x * size / 2, h / 2 - y * size / 2, x / size, y / size, repeat]; }
+    } else {
+      const at = /(?:^|\s)at\s+(.*)$/.exec(first)?.[1], p = placeOf(at ?? 'center'), x = len(p[0], w, fs) ?? w / 2, y = len(p[1], h, fs) ?? h / 2, own = first.replace(/(?:^|\s)at\s+.*$/, '').trim();
+      if (kind === 'conic') { const from = /^from\s+(\S+)$/.exec(own); if (from || at) args.shift(); size = 0; dir = [2, x, y, from ? turns(from[1]) ?? 0 : 0, 0, repeat]; }
+      else {
+        const shaped = /^(circle|ellipse|closest-|farthest-|[-+.\d]|calc\()/.test(own); if (shaped || at) args.shift();
+        const l = shaped ? words(own) : [], how = l.find(q => /^(closest|farthest)-/.test(q)) ?? 'farthest-corner', sizes = l.filter(q => /^([-+.\d]|calc\()/.test(q)), circle = l.includes('circle') || sizes.length === 1;
+        const pick = how.startsWith('closest') ? Math.min : Math.max, sx = pick(Math.abs(x), Math.abs(w - x)), sy = pick(Math.abs(y), Math.abs(h - y)); let rx, ry;
+        if (sizes.length) { rx = len(sizes[0], w, fs) ?? 0; ry = sizes.length > 1 ? len(sizes[1], h, fs) ?? 0 : rx; }
+        else if (circle) rx = ry = how.endsWith('side') ? pick(sx, sy) : Math.hypot(sx, sy); else { const k = how.endsWith('side') ? 1 : Math.SQRT2; rx = sx * k; ry = sy * k; }
+        rx = Math.max(rx, 1e-3); ry = Math.max(ry, 1e-3); size = rx; dir = [1, x, y, rx, ry, repeat];
+      }
+    }
+    const place = q => q.endsWith('%') ? parseFloat(q) / 100 : kind === 'conic' ? turns(q) ?? 0 : size > 0 ? (len(q, size, fs) ?? 0) / size : 0;
+    const stops = args.flatMap(q => { const p = splitValues(q), c = color(p[0], current), at = p.slice(1).map(place); return at.length ? at.map(x => ({c, at: x})) : [{c, at: null}]; });
     if (stops.some(s => !s.c) || stops.length < 2) return null;
     stops.forEach((s, i) => { if (s.at == null) s.at = i === 0 ? 0 : i === stops.length - 1 ? 1 : null; });
+    // A place before an earlier one moves up to it; those without one are spread between their neighbours.
+    let top = -Infinity; for (const s of stops) if (s.at != null) top = s.at = Math.max(s.at, top);
     for (let i = 1; i < stops.length - 1; i++) if (stops[i].at == null) { let j = i; while (stops[j].at == null) j++; const a = stops[i - 1].at, b = stops[j].at; for (let k = i; k < j; k++) stops[k].at = a + (b - a) * (k - i + 1) / (j - i + 1); }
-    for (let i = 1; i < stops.length; i++) stops[i].at = Math.max(stops[i].at, stops[i - 1].at);
     let out = stops.map(s => [s.at, ...s.c]);
-    if (axis && axis[1]) out = out.reverse().map(s => [1 - s[0], ...s.slice(1)]);
-    return {dir: axis ? axis[0] : 'v', stops: out};
+    if (turned) out = out.reverse().map(s => [1 - s[0], ...s.slice(1)]);
+    return {dir, stops: out};
   }
 
   // ---------- text ----------
@@ -1222,71 +1242,85 @@ export function installUi({document, win, measure, image, Element, Input, Select
     if (!b.anon) placed.set(b.el, b);
     return b;
   }
+  const once = f => { let v; return () => v ??= f(); };
   function layoutFlex(b, x, y, w, measureOnly) {
-    const s = b.s, row = !(s['flex-direction'] || 'row').startsWith('column'), reverse = (s['flex-direction'] || '').endsWith('reverse');
-    if (s['flex-wrap'] && s['flex-wrap'] !== 'nowrap') note('JS_UI_CSS_UNSUPPORTED', 'flex-wrap: ' + s['flex-wrap'] + ' (one line)');
-    const gap = len(row ? s['column-gap'] : s['row-gap'], w, s['font-size']) ?? 0;
-    let items = flexItems(b);
+    const s = b.s, dir = s['flex-direction'] || 'row', row = !dir.startsWith('column'), reverse = dir.endsWith('reverse'), wrap = /^wrap/.test(s['flex-wrap'] || ''), up = s['flex-wrap'] === 'wrap-reverse';
+    const gap = len(row ? s['column-gap'] : s['row-gap'], w, s['font-size']) ?? 0, apart = len(row ? s['row-gap'] : s['column-gap'], w, s['font-size']) ?? 0;
+    const items = flexItems(b);
     for (const c of b.children) if (!inFlow(c)) { c.staticPos = [x, y]; absolutes.push(c); }
-    if (reverse) items = items.reverse();
     if (!measureOnly) b.anons = items.filter(i => i.anon);
     const high = b.anon ? null : within; // the content height, when the box has one: declared, stretched, between top and bottom
-    const mainSize = row ? w : high;
+    const mainSize = row ? w : high, most = row || high != null || b.anon ? null : declared(b, 'max-height', null), limit = mainSize ?? (most == null ? Infinity : Math.max(0, most - vpb(b)));
+    const alignOf = it => (it.s['align-self'] && it.s['align-self'] !== 'auto' ? it.s['align-self'] : s['align-items']) || 'stretch';
     for (const it of items) {
       edges(it, w);
-      const basis = it.s['flex-basis'];
-      const itsAlign = (it.s['align-self'] && it.s['align-self'] !== 'auto' ? it.s['align-self'] : s['align-items']) || 'stretch';
-      if (it.tag === 'img' && row && high != null && (itsAlign === 'stretch' || itsAlign === 'normal')) it.stretched = clampH(it, high - it.m[0] - it.m[2], null);
-      let base = basis && basis !== 'auto' && basis !== 'content' ? (len(basis, mainSize, it.s['font-size']) ?? 0) + (row ? hpb(it) : vpb(it)) : null;
-      if (base == null) base = row ? (declared(it, 'width', w) ?? (it.replaced ? intrinsic(it)[0] : maxContent(it))) : (declared(it, 'height', null) ?? (it.replaced ? intrinsic(it)[1] : contentHeight(it, crossWidth(it, w))));
-      it.base = base; it.grow = +(it.s['flex-grow'] ?? 0) || 0; it.shrink = it.s['flex-shrink'] == null ? 1 : +it.s['flex-shrink'];
-      it.minMain = row ? (declared(it, 'min-width', w) ?? (it.s['min-width'] == null || it.s['min-width'] === 'auto' ? minContent(it) : 0)) : (declared(it, 'min-height', null) ?? 0);
+      const al = alignOf(it); let basis = it.s['flex-basis'];
+      if (it.tag === 'img' && row && !wrap && high != null && (al === 'stretch' || al === 'normal')) it.stretched = clampH(it, high - it.m[0] - it.m[2], null);
+      if (basis === 'auto' || basis === 'content' || basis && mainSize == null && basis.endsWith('%')) basis = null;
+      const content = once(() => row ? (it.replaced ? intrinsic(it)[0] : maxContent(it)) : it.replaced ? intrinsic(it)[1] : contentHeight(it, declared(it, 'width', w) ?? crossWidth(it, w))), own = declared(it, row ? 'width' : 'height', row ? w : null);
+      it.base = basis ? Math.max(row ? hpb(it) : vpb(it), (len(basis, mainSize, it.s['font-size']) ?? 0) + (it.s['box-sizing'] === 'border-box' ? 0 : row ? hpb(it) : vpb(it))) : own ?? content();
+      it.grow = +(it.s['flex-grow'] ?? 0) || 0; it.shrink = it.s['flex-shrink'] == null ? 1 : +it.s['flex-shrink'];
+      // The automatic minimum is what the content needs, but not more than the item's own size; a box that clips has none.
+      const least = declared(it, row ? 'min-width' : 'min-height', row ? w : null), hides = it.s['overflow-x'] && it.s['overflow-x'] !== 'visible' && !it.anon, greatest = declared(it, row ? 'max-width' : 'max-height', row ? w : null) ?? Infinity;
+      it.minMain = least ?? (hides ? 0 : Math.min(greatest, own ?? Infinity, row ? minContent(it) : content()));
+      it.maxMain = greatest; it.hyp = Math.max(it.minMain, Math.min(greatest, it.base));
       it.mainM = row ? it.m[1] + it.m[3] : it.m[0] + it.m[2];
     }
-    let used = items.reduce((a, it) => a + it.base + it.mainM, 0) + gap * Math.max(0, items.length - 1);
-    let main = mainSize ?? used;
-    let free = main - used;
-    if (free > 0) { const g = items.reduce((a, it) => a + it.grow, 0); if (g > 0) for (const it of items) it.base += free * it.grow / g; free = g > 0 ? 0 : free; }
-    else if (free < 0) {
-      const sw = items.reduce((a, it) => a + it.shrink * it.base, 0);
-      if (sw > 0) for (const it of items) it.base = Math.max(it.minMain, it.base + free * it.shrink * it.base / sw);
-      free = main - items.reduce((a, it) => a + it.base + it.mainM, 0) - gap * Math.max(0, items.length - 1);
+    const lines = [];
+    for (const it of items) {
+      const l = lines[lines.length - 1], size = it.hyp + it.mainM;
+      if (l && (!wrap || l.used + gap + size <= limit + .01)) { l.items.push(it); l.used += gap + size; } else lines.push({items: [it], used: size, cross: 0});
     }
-    const autoM = items.reduce((a, it) => a + (row ? (it.mAuto[1] ? 1 : 0) + (it.mAuto[3] ? 1 : 0) : (it.mAuto[0] ? 1 : 0) + (it.mAuto[2] ? 1 : 0)), 0);
+    const main = mainSize ?? Math.min(limit, lines.reduce((a, l) => Math.max(a, l.used), 0));
+    for (const l of lines) l.free = stretchLine(l, main, gap);
     // Cross sizes.
     for (const it of items) {
       if (row) { it.w = it.base; it.h = declared(it, 'height', null) ?? (it.replaced ? intrinsic(it)[1] : contentHeight(it, it.w)); it.h = clampH(it, it.h, null); }
       else { it.h = it.base; it.w = declared(it, 'width', w) ?? (it.replaced ? intrinsic(it)[0] : crossWidth(it, w)); it.w = clampW(it, it.w, w); }
     }
-    const crossOf = it => row ? it.h + it.m[0] + it.m[2] : it.w + it.m[1] + it.m[3];
-    let cross = row ? (high != null ? high : Math.max(0, ...items.map(crossOf))) : w;
+    const crossOf = it => row ? it.h + it.m[0] + it.m[2] : it.w + it.m[1] + it.m[3], whole = row ? high : w;
+    for (const l of lines) l.cross = wrap || whole == null ? Math.max(0, ...l.items.map(crossOf)) : whole;
+    const total = lines.reduce((a, l) => a + l.cross, 0) + apart * Math.max(0, lines.length - 1), cross = whole ?? total;
     if (measureOnly) return row ? cross : main;
-    let pos = 0, between = gap;
-    const jc = s['justify-content'] || 'flex-start';
-    if (autoM === 0 && free > 0) {
-      if (jc === 'center') pos = free / 2; else if (jc === 'flex-end' || jc === 'end' || jc === 'right') pos = free;
-      else if (jc === 'space-between' && items.length > 1) between = gap + free / (items.length - 1);
-      else if (jc === 'space-around') { between = gap + free / items.length; pos = free / items.length / 2; }
-      else if (jc === 'space-evenly') { between = gap + free / (items.length + 1); pos = free / (items.length + 1); }
-    }
-    const each = autoM && free > 0 ? free / autoM : 0;
-    for (const it of items) {
-      const al = (it.s['align-self'] && it.s['align-self'] !== 'auto' ? it.s['align-self'] : s['align-items']) || 'stretch';
-      const autoCross = row ? (it.s.height == null || it.s.height === 'auto') : (it.s.width == null || it.s.width === 'auto');
-      if (al === 'stretch' && autoCross && (!it.replaced || it.tag === 'img')) { if (row) it.h = clampH(it, cross - it.m[0] - it.m[2], null); else it.w = clampW(it, cross - it.m[1] - it.m[3], w); }
-      const c = crossOf(it);
-      const off = al === 'center' ? (cross - c) / 2 : al === 'flex-end' || al === 'end' ? cross - c : al === 'baseline' ? (cross - c) / 2 : 0;
-      if (row) {
-        pos += it.mAuto[3] ? each : 0;
-        layoutBlock(it, x + pos, y + off, w, it.w, it.h);
-        pos += it.w + it.m[1] + it.m[3] + (it.mAuto[1] ? each : 0) + between;
-      } else {
-        pos += it.mAuto[0] ? each : 0;
-        layoutBlock(it, x + off, y + pos, w, it.w, it.h);
-        pos += it.h + it.m[0] + it.m[2] + (it.mAuto[2] ? each : 0) + between;
+    // [before the first, more between two] of the free room along an axis.
+    const share = (how, free, n) => how === 'center' ? [free / 2, 0] : how === 'flex-end' ? [free, 0] : free <= 0 ? [0, 0]
+      : how === 'space-between' && n > 1 ? [0, free / (n - 1)] : how === 'space-around' ? [free / n / 2, free / n] : how === 'space-evenly' ? [free / (n + 1), free / (n + 1)] : [0, 0];
+    // start, end, left and right are sides of the box; flex-start and flex-end turn round with the direction.
+    const side = (how, turned) => how === 'start' || how === 'left' ? turned ? 'flex-end' : 'flex-start' : how === 'end' || how === 'right' ? turned ? 'flex-start' : 'flex-end' : how;
+    const ac = side(s['align-content'] || 'normal', up), room = cross - total, [before, more] = wrap ? share(ac, room, lines.length) : [0, 0];
+    if (wrap && room > 0 && (ac === 'normal' || ac === 'stretch')) for (const l of lines) l.cross += room / lines.length;
+    const jc = side(s['justify-content'] || 'flex-start', reverse), [first, last] = row ? [3, 1] : [0, 2], [near, far] = row ? [0, 2] : [3, 1];
+    let at = before;
+    for (const l of lines) {
+      const autos = l.items.reduce((a, it) => a + it.mAuto[first] + it.mAuto[last], 0), each = autos && l.free > 0 ? l.free / autos : 0, [start, between] = each ? [0, 0] : share(jc, l.free, l.items.length);
+      const from = up ? cross - at - l.cross : at; let pos = start;
+      for (const it of l.items) {
+        const al = side(alignOf(it), false), own = it.s[row ? 'height' : 'width'], aside = it.mAuto[near] || it.mAuto[far];
+        if ((al === 'stretch' || al === 'normal') && !aside && (own == null || own === 'auto') && (!it.replaced || it.tag === 'img')) { if (row) it.h = clampH(it, l.cross - it.m[0] - it.m[2], null); else it.w = clampW(it, l.cross - it.m[1] - it.m[3], w); }
+        const turned = !up || aside ? al : al === 'flex-end' ? 'flex-start' : al === 'center' || al === 'baseline' ? al : 'flex-end';
+        const off = from + offset(turned === 'baseline' ? 'center' : turned, l.cross - crossOf(it), it.mAuto[near], it.mAuto[far]), size = it.base + it.mainM;
+        pos += it.mAuto[reverse ? last : first] ? each : 0;
+        const p = reverse ? main - pos - size : pos;
+        layoutBlock(it, row ? x + p : x + off, row ? y + off : y + p, w, it.w, it.h);
+        pos += size + (it.mAuto[reverse ? first : last] ? each : 0) + gap + between;
       }
+      at += l.cross + apart + more;
     }
-    return row ? cross : Math.max(main, pos - between);
+    return row ? cross : main;
+  }
+  // The items of one line grow or shrink to its length (it.base becomes the size); returns the room that is left (less than 0: they stick out).
+  function stretchLine(l, main, gap) {
+    const gaps = gap * (l.items.length - 1), growing = l.used < main, room = main - gaps - l.items.reduce((a, it) => a + it.mainM, 0);
+    let open = l.items.filter(it => { const f = growing ? it.grow : it.shrink; if (!f || (growing ? it.base > it.hyp : it.base < it.hyp)) { it.size = it.hyp; return false; } return true; });
+    const rest = () => room - l.items.reduce((a, it) => a + (open.includes(it) ? it.base : it.size), 0), whole = rest();
+    while (open.length) {
+      let free = rest(); const sum = open.reduce((a, it) => a + (growing ? it.grow : it.shrink), 0); if (sum < 1 && Math.abs(whole * sum) < Math.abs(free)) free = whole * sum;
+      const parts = growing ? sum : open.reduce((a, it) => a + it.shrink * it.base, 0); let off = 0;
+      for (const it of open) { const want = parts > 0 && (growing ? free > 0 : free < 0) ? it.base + free * (growing ? it.grow : it.shrink * it.base) / parts : it.base; it.size = Math.max(it.minMain, Math.min(it.maxMain, want)); off += it.off = it.size - want; }
+      open = Math.abs(off) < 1e-6 ? [] : open.filter(it => off > 0 ? it.off <= 0 : it.off >= 0);
+    }
+    let left = room; for (const it of l.items) { it.base = it.size; left -= it.size; }
+    return Math.abs(left) < 1e-6 ? 0 : left;
   }
   // ---------- grid ----------
   // The items of a grid with the tracks they cover, and its columns in the content width w (null: as wide as the content wants, or with
@@ -1303,7 +1337,7 @@ export function installUi({document, win, measure, image, Element, Input, Select
     const full = (list, before, n, auto, base) => { const more = parseTracks(auto || 'auto', base, 0, px(base), unknown).tracks, m = more.length || 1; return Array.from({length: n}, (_, i) => ({...list[i - before] ?? more[(((i < before ? i - before : i - before - list.length) % m) + m) % m]})); };
     const cols = full(c.tracks, g.before.column, g.columns, s['grid-auto-columns'], w), lin = full(r.tracks, g.before.row, g.rows, s['grid-auto-rows'], high);
     for (const [fit, list, k] of [[c.fit, cols, 'column'], [r.fit, lin, 'row']]) if (fit) for (let i = fit[0]; i < fit[1]; i++) { const at = i + g.before[k]; if (!items.some(x => x[k].start <= at && x[k].start + x[k].span > at)) list[at].gone = true; }
-    const outer = (it, v) => clampW(it, v, null) + it.m[1] + it.m[3], once = f => { let v; return () => v ??= f(); };
+    const outer = (it, v) => clampW(it, v, null) + it.m[1] + it.m[3];
     const wants = items.map(({it, column}) => {
       edges(it, 0); const own = declared(it, 'width', null), min = once(() => outer(it, own ?? minWidth(it))), clipped = it.s['overflow-x'] && it.s['overflow-x'] !== 'visible' && !it.anon;
       return {from: column.start, to: column.start + column.span, min, max: once(() => outer(it, own ?? maxContent(it))), least: () => own == null && clipped ? outer(it, 0) : min()};
@@ -1350,7 +1384,7 @@ export function installUi({document, win, measure, image, Element, Input, Select
     if (kind === 'grid') w = gridColumns(b, null, null, true).total;
     else if (kind === 'flex') {
       const l = flexItems(b).map(each);
-      w = (b.s['flex-direction'] || 'row').startsWith('column') ? Math.max(0, ...l) : l.reduce((a, v) => a + v, 0) + (len(b.s['column-gap'], 0, b.s['font-size']) ?? 0) * Math.max(0, l.length - 1);
+      w = (b.s['flex-direction'] || 'row').startsWith('column') || /^wrap/.test(b.s['flex-wrap'] || '') ? Math.max(0, ...l) : l.reduce((a, v) => a + v, 0) + (len(b.s['column-gap'], 0, b.s['font-size']) ?? 0) * Math.max(0, l.length - 1);
     } else {
       let run = [];
       const flush = () => {
@@ -1406,8 +1440,9 @@ export function installUi({document, win, measure, image, Element, Input, Select
       const s = b.s, moved = transformOf(b);
       if (moved) {
         const d = drawing(b.el, g.m ? mul(g.m, moved) : moved), flat = !moved[1] && !moved[2] && moved[0] && moved[3];
-        const over = clip && !flat ? [...g.over, [...clip, ...(g.drawn ?? [1, 0, 0, 1, 0, 0])].map(R6)] : g.over;
-        if (clip) { if (flat) { const p = back(moved, clip[0], clip[1]), q = back(moved, clip[0] + clip[2], clip[1] + clip[3]); clip = [Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.abs(q[0] - p[0]), Math.abs(q[1] - p[1])]; } else clip = null; }
+        const over = clip && !flat ? [...g.over, [...clip.slice(0, 4), ...(g.drawn ?? [1, 0, 0, 1, 0, 0]), ...clip.slice(4)].map(R6)] : g.over;
+        if (clip) { if (flat) { const p = back(moved, clip[0], clip[1]), q = back(moved, clip[0] + clip[2], clip[1] + clip[3]); const from = clip; clip = [Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.abs(q[0] - p[0]), Math.abs(q[1] - p[1])];
+          for (let k = 4; k < from.length; k += 6) { const a = back(moved, from[k], from[k + 1]), e = back(moved, from[k] + from[k + 2], from[k + 1] + from[k + 3]); clip.push(Math.min(a[0], e[0]), Math.min(a[1], e[1]), Math.abs(e[0] - a[0]), Math.abs(e[1] - a[1]), from[k + 4] / Math.abs(moved[0]), from[k + 5] / Math.abs(moved[3])); } } else clip = null; }
         g = {m: g.m ? mul(g.m, moved) : moved, drawn: d.m, tag: [...d.m, d.k].map(R6), over, clip}; outer = clip;
       }
       b.m = g.m;
@@ -1429,7 +1464,8 @@ export function installUi({document, win, measure, image, Element, Input, Select
       let inner = clip;
       // The overflow of <html> and <body> is the window's: it clips nothing here.
       if (b.el !== document.documentElement && b.el !== document.body && ((s['overflow-x'] && s['overflow-x'] !== 'visible') || (s['overflow-y'] && s['overflow-y'] !== 'visible'))) {
-        const c = [b.x + b.bd[3], b.y + b.bd[0], b.w - b.bd[1] - b.bd[3], b.h - b.bd[0] - b.bd[2]];
+        const c = [b.x + b.bd[3], b.y + b.bd[0], b.w - b.bd[1] - b.bd[3], b.h - b.bd[0] - b.bd[2]], radius = Math.min(rounding(s, b.w) ?? 0, b.w / 2, b.h / 2), rx = radius - Math.max(b.bd[1], b.bd[3]), ry = radius - Math.max(b.bd[0], b.bd[2]);
+        if (rx > 0 && ry > 0) c.push(...c, rx, ry);
         inner = clip ? intersect(clip, c) : c;
       }
       const forAbsolute = b.pos === 'static' && !moved ? outer : inner;
@@ -1455,13 +1491,27 @@ export function installUi({document, win, measure, image, Element, Input, Select
     // No WebGL2 canvas in the document: the engine still draws it under the UI; the page's own backgrounds would hide it.
     return {list: list.filter(i => !i.root), hits};
   }
-  const intersect = (a, b) => { const x = Math.max(a[0], b[0]), y = Math.max(a[1], b[1]); return [x, y, Math.max(0, Math.min(a[0] + a[2], b[0] + b[2]) - x), Math.max(0, Math.min(a[1] + a[3], b[1] + b[3]) - y)]; };
+  // A clip is [x, y, w, h] and, for each round box it is in, x, y, w, h and the two radii of its corners.
+  const intersect = (a, b) => {
+    const x = Math.max(a[0], b[0]), y = Math.max(a[1], b[1]), out = [x, y, Math.max(0, Math.min(a[0] + a[2], b[0] + b[2]) - x), Math.max(0, Math.min(a[1] + a[3], b[1] + b[3]) - y)];
+    for (const l of [a, b]) for (let k = 4; k < l.length; k += 6) {
+      const [rx, ry, rw, rh, cx, cy] = l.slice(k, k + 6); // one whose corners are all outside makes no difference
+      if ((x < rx + cx || x + out[2] > rx + rw - cx) && (y < ry + cy || y + out[3] > ry + rh - cy)) out.push(rx, ry, rw, rh, cx, cy);
+    }
+    return out;
+  };
+  const inClip = (c, x, y) => {
+    if (!inside(c, x, y)) return false;
+    for (let k = 4; k < c.length; k += 6) { const u = Math.max(c[k] + c[k + 4] - x, x - c[k] - c[k + 2] + c[k + 4], 0) / c[k + 4], v = Math.max(c[k + 1] + c[k + 5] - y, y - c[k + 1] - c[k + 3] + c[k + 5], 0) / c[k + 5]; if (u * u + v * v > 1) return false; }
+    return true;
+  };
   const R2 = v => Math.round(v * 100) / 100, R6 = v => Math.round(v * 1e6) / 1e6;
   const rgba = (c, o) => [Math.round(c[0]), Math.round(c[1]), Math.round(c[2]), R2((c[3] ?? 1) * o)];
+  const rounding = (s, w) => len(s['border-radius'] && words(s['border-radius'].replace(/^([^(]*)\//, '$1 '))[0], w, s['font-size']);
   function box(list, b, r, clip, o, inline) {
     const s = b.s, cur = s.color;
     const bg = color(s['background-color'] ?? 'transparent', cur);
-    const radius = Math.min(len(s['border-radius'], r[2], s['font-size']) ?? 0, r[2] / 2, r[3] / 2);
+    const radius = Math.min(rounding(s, r[2]) ?? 0, r[2] / 2, r[3] / 2);
     if (s['border-radius'] && /\s|\//.test(s['border-radius'].trim())) note('JS_UI_CSS_UNSUPPORTED', 'border-radius with several values (the first is used)');
     const cast = shadows(s['box-shadow'], s), shadow = (d, q, rad) => { if (d.color[3] * o > 0) list.push(['s', ...q.map(R2), R2(rad), R2(d.x), R2(d.y), R2(d.blur), R2(d.spread), rgba(d.color, o), d.inset ? 1 : 0, clip]); };
     for (let k = cast.length - 1; k >= 0; k--) if (!cast[k].inset) shadow(cast[k], r, radius);
@@ -1489,7 +1539,7 @@ export function installUi({document, win, measure, image, Element, Input, Select
     const e = b.bd || [0, 0, 0, 0], i = b.pd || [0, 0, 0, 0], from = part('origin', 'padding-box'), d = SIDES.map((_, n) => from === 'border-box' ? 0 : e[n] + (from === 'content-box' ? i[n] : 0));
     const size = sizeOf(part('size', 'auto')), at = placeOf(part('position', '0% 0%')), [rx, ry = rx] = {'repeat-x': ['repeat', 'no-repeat'], 'repeat-y': ['no-repeat', 'repeat']}[part('repeat', 'repeat')] ?? words(part('repeat', 'repeat'));
     const stops = g => g.stops.map(st => [R6(st[0]), ...rgba(st.slice(1), o)]);
-    if (!el && size[0] === 'auto' && !size[1]?.match(/\d/) && at.join() === '0%,0%') { const g = gradient(v, s.color, r[2], r[3], fs); if (g) list.push(['g', ...r.map(R2), g.dir, stops(g).map(st => [R2(st[0]), ...st.slice(1)]), R2(radius), clip]); return; }
+    if (!el && size[0] === 'auto' && !size[1]?.match(/\d/) && at.join() === '0%,0%') { const g = gradient(v, s.color, r[2], r[3], fs); if (!g) return; if (!Array.isArray(g.dir)) { list.push(['g', ...r.map(R2), g.dir, stops(g).map(st => [R2(st[0]), ...st.slice(1)]), R2(radius), clip]); return; } }
     const q = [r[0] + d[3], r[1] + d[0], r[2] - d[1] - d[3], r[3] - d[0] - d[2]]; if (q[2] <= 0 || q[3] <= 0) return;
     const nw = el?.naturalWidth ?? q[2], nh = el?.naturalHeight ?? q[3]; let w, h;
     if (size.length === 1) { const f = el ? size[0] === 'cover' ? Math.max(q[2] / nw, q[3] / nh) : Math.min(q[2] / nw, q[3] / nh) : 1; w = nw * f; h = nh * f; }
@@ -1504,17 +1554,17 @@ export function installUi({document, win, measure, image, Element, Input, Select
     };
     const X = axis(rx, w, q[0], q[2], at[0], r[0], r[0] + r[2]), Y = axis(ry, h, q[1], q[3], at[1], r[1], r[1] + r[3]), n = (X.n[1] - X.n[0] + 1) * (Y.n[1] - Y.n[0] + 1); w = X.size; h = Y.size;
     if (X.n[1] < X.n[0] || Y.n[1] < Y.n[0]) return;
-    const g = el ? null : gradient(v, s.color, w, h, fs), hard = g?.stops.some((st, k) => k && st[0] === g.stops[k - 1][0]); if (!el && !g) return; // hard: lines, as sharp as the pixels
+    const g = el ? null : gradient(v, s.color, w, h, fs), hard = g?.stops.some((st, k) => k && st[0] === g.stops[k - 1][0]), shaped = Array.isArray(g?.dir); if (!el && !g) return; // hard: lines, as sharp as the pixels
     const x = X.first + X.n[0] * X.step, y = Y.first + Y.n[0] * Y.step, near = .01;
     const single = n === 1, covers = single && x <= r[0] + near && y <= r[1] + near && x + w >= r[0] + r[2] - near && y + h >= r[1] + r[3] - near;
     const clear = !radius || single && (x >= r[0] + radius && x + w <= r[0] + r[2] - radius || y >= r[1] + radius && y + h <= r[1] + r[3] - radius); // no tile reaches a round corner
     if (el && single && (clear || covers)) {
       const to = intersect([x, y, w, h], r), f = nw / w, u = nh / h;
       if (to[2] > 0 && to[3] > 0) list.push(['i', ...to.map(R2), imageOf(el), [(to[0] - x) * f, (to[1] - y) * u, to[2] * f, to[3] * u].map(R2), covers ? R2(radius) : 0, R2(o), clip]);
-    } else if (n <= 16 && clear && !hard) {
+    } else if (n <= 16 && clear && !hard && !shaped) {
       const cut = clip ? intersect(clip, r) : r;
       for (let j = Y.n[0]; j <= Y.n[1]; j++) for (let t = X.n[0]; t <= X.n[1]; t++) { const to = [X.first + t * X.step, Y.first + j * Y.step, w, h].map(R2); list.push(el ? ['i', ...to, imageOf(el), [0, 0, nw, nh], 0, R2(o), cut] : ['g', ...to, g.dir, stops(g), 0, cut]); }
-    } else list.push(['p', ...r.map(R2), el ? imageOf(el) : [g.dir, stops(g)], [x - r[0], y - r[1], w, h, X.step, Y.step].map(R6), R2(radius), el ? R2(o) : 1, clip]);
+    } else list.push(['p', ...r.map(R2), el ? imageOf(el) : shaped ? [g.dir.map(R6), g.stops.map(st => [R6(st[0]), ...rgba(st.slice(1), 1)])] : [g.dir, stops(g)], [x - r[0], y - r[1], w, h, X.step, Y.step].map(R6), R2(radius), el || shaped ? R2(o) : 1, clip]);
   }
   function text(list, run, clip, o) {
     const c = run.s.color; if (!c) return;
@@ -1646,7 +1696,7 @@ export function installUi({document, win, measure, image, Element, Input, Select
   function hit(x, y) {
     for (let k = hits.length - 1; k >= 0; k--) {
       const {el, r, clip, g} = hits[k], [u, v] = back(g.drawn, x, y);
-      if (inside(r, u, v) && (!clip || inside(clip, u, v)) && g.over.every(c => inside(c, ...back(c.slice(4), x, y)))) return el;
+      if (inside(r, u, v) && (!clip || inClip(clip, u, v)) && g.over.every(c => inClip([...c.slice(0, 4), ...c.slice(10)], ...back(c.slice(4, 10), x, y)))) return el;
     }
     return null;
   }

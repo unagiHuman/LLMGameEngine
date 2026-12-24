@@ -227,6 +227,12 @@ public sealed partial class HtmlUiPainter
         byte[] Tile()
         {
             if (!gradient) return Resample(image, [0, 0, image.Width, image.Height], mw, mh, 0, 0, mw, mh, 0, false).Rgba.ToArray();
+            if (e.Shape.Length > 0)
+            {
+                var shaped = new byte[mw * mh * 4]; double sx = e.Tile[2] / mw, sy = e.Tile[3] / mh;
+                Parallel.For(0, mh, j => { for (int i = 0; i < mw; i++) GradientAt(e.Stops, GradientPlace(e.Shape, e.Stops, (i + .5) * sx, (j + .5) * sy), shaped.AsSpan((j * mw + i) * 4, 4)); });
+                return shaped;
+            }
             var px = new byte[mw * mh * 4]; int n = e.Horizontal ? mw : mh; var line = new byte[n * 4];
             for (int i = 0; i < n; i++) GradientAt(e.Stops, (i + .5) / n, line.AsSpan(i * 4, 4));
             for (int j = 0; j < mh; j++) { if (e.Horizontal) line.CopyTo(px, j * mw * 4); else for (int i = 0; i < mw; i++) line.AsSpan(j * 4, 4).CopyTo(px.AsSpan((j * mw + i) * 4)); }
@@ -239,7 +245,7 @@ public sealed partial class HtmlUiPainter
             for (int i = 0; i < count; i++) { double at = from + i + .5 - first; if (step > 0) at -= Math.Floor(at / step) * step; map[i] = at < 0 || at >= size ? -1 : (int)(at / k); }
             return map;
         }
-        string key = "p" + Key(e.Image, width, height, x0, y0, tw, th, stepX, stepY, radius) + (gradient ? GradientKey(e.Horizontal, e.Stops) : "") + (canvas.Tilted ? "~" : "");
+        string key = "p" + Key(e.Image, width, height, x0, y0, tw, th, stepX, stepY, radius) + (gradient ? GradientKey(e.Horizontal, e.Stops) + Key(e.Shape) : "") + (canvas.Tilted ? "~" : "");
         for (int ty = 0; ty < height; ty += MaximumSide)
             for (int tx = 0; tx < width; tx += MaximumSide)
             {

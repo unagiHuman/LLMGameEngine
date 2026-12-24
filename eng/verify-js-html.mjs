@@ -1,6 +1,6 @@
 // node eng/verify-js-html.mjs   (no GPU, no .NET)
 // The page's visible HTML (js/engine/ui.js): CSS transitions, animations, transforms, shadows, <img> boxes, grids, pseudo-elements,
-// siblings, letter-spacing and backgrounds, against values worked out from CSS.
+// siblings, letter-spacing, backgrounds, flex-wrap, gradients and round clips, against values worked out from CSS.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -113,4 +113,18 @@ sent.length = 0; assert.deepEqual(at(0).map(i => i[0]), ['f', 'g', 'p']); for (l
 const kindsB = l.map(i => i[0]); assert.deepEqual([kindsB[0], kindsB[1], kindsB[2]], ['f', 'i', 'g']); assert.deepEqual(l[1].slice(1, 7).concat(l[1][8]), [0, 0, 100, 100, 1, [50, 0, 100, 100], 1]); assert.equal(sent.length, 1);
 assert.equal(kindsB.filter(k => k === 'i').length, 1 + 8); assert.deepEqual(l.filter(i => i[0] === 'p').map(i => i[6].slice(2)), [[10, 5, 10, 5], [20, 100, 20, 100]]);
 id('d').style.backgroundPosition = '10px 0'; at(100); near(at(600).at(-1)[6][0], 5 - 20); for (const i of 'abc') id(i).remove(); for (let k = 0; k < 125; k++) at(700 + k); assert.deepEqual(sent.at(-1), [1, 0, 0, null]);
+// flex-wrap, and one line with limits, turned round and with too little room (all compared with Chrome in artifacts/js-html-css).
+open('i{height:20px}#g{display:flex;flex-wrap:wrap;width:250px;height:100px;gap:10px;align-content:center}#g i{width:100px}#h{display:flex;width:300px}#h i{flex:1}#d{max-width:50px}#r{display:flex;flex-direction:row-reverse;width:200px}#e,#f{width:50px}#s{display:flex;width:100px;height:60px;justify-content:center}#j{width:140px;flex-shrink:0;margin:auto 0}',
+  '<div id="g"><i id="a"></i><i id="b"></i><i id="c"></i></div><div id="h"><i id="d"></i><i id="k"></i></div><div id="r"><i id="e"></i><i id="f"></i></div><div id="s"><i id="j"></i></div>');
+at(0); for (const [i, r] of Object.entries({a: [0, 25, 100, 20], b: [110, 25, 100, 20], c: [0, 55, 100, 20], d: [0, 100, 50, 20], k: [50, 100, 250, 20], e: [150, 120, 50, 20], f: [100, 120, 50, 20], j: [-20, 160, 140, 20]})) close(rect(i), r);
+
+// Gradients with a shape of their own, in px of their tile; the opacity of the box is apart from the colours.
+open('div{width:100px;height:100px}#a{background:linear-gradient(45deg,red,blue);opacity:.5}#b{background:radial-gradient(circle at 25% 50%,red 10px,blue)}#c{background:conic-gradient(from .25turn,red 90deg,blue 0)}#d{background:repeating-linear-gradient(90deg,red 0 10px,blue 10px 20px)}#e{background:linear-gradient(-90deg,red,blue)}', '<div id="a"></div><div id="b"></div><div id="c"></div><div id="d"></div><div id="e"></div>');
+l = at(0); const shape = k => l[k][5][0]; assert.deepEqual(l.map(i => i[0]), ['p', 'p', 'p', 'p', 'g']); close(shape(0), [0, 0, 100, .005, -.005, 0]); assert.equal(l[0][8], .5); assert.deepEqual(l[0][5][1][0], [0, 255, 0, 0, 1]);
+close(shape(1), [1, 25, 50, 90.14, 90.14, 0]); near(l[1][5][1][0][0], 10 / 90.1388); assert.deepEqual([shape(2), l[2][5][1].map(s => s[0])], [[2, 50, 50, .25, 0, 0], [.25, .25]]); assert.equal(shape(3)[5], 1); assert.deepEqual([l[4][5], l[4][6][0].slice(1, 4)], ['h', [0, 0, 255]]);
+
+// A box with round corners that clips: the clip of what is in it has them, moved and scaled with a transform; nor is it hit there.
+open('#a{position:absolute;left:10px;top:10px;width:100px;height:60px;border:2px solid;border-radius:20px;overflow:hidden}#b{width:100px;height:60px;background:red}.s{transform:scale(2)}.r{transform:rotate(90deg)}#c{border-radius:calc(4px + 6px) 3px;width:50px;height:50px;background:blue}', '<div id="c"></div><div id="a"><div id="b"></div></div>');
+const red = () => at(0).find(i => i[0] === 'f' && i[6].join() === '255,0,0,1'); assert.equal(at(0)[0][5], 10); assert.deepEqual(red()[7], [12, 12, 100, 60, 12, 12, 100, 60, 18, 18]); assert.deepEqual([ui.hit(60, 40).id, ui.hit(13, 13)?.id], ['b', 'a']);
+id('b').className = 's'; assert.deepEqual(red()[7].slice(4), red()[7].slice(0, 4).concat([9, 9])); id('b').className = 'r'; l = red(); assert.deepEqual([l[7], l[9][0].length, l[9][0].slice(10)], [null, 16, [12, 12, 100, 60, 18, 18]]);
 fs.rmSync(tmp, {recursive: true, force: true}); console.log('js html: all checks passed');
