@@ -16,14 +16,14 @@ internal sealed class MeatScene
     /// <summary>One GPU mesh: the uncut points, where they hang in the moving cells, and the copy drawn last.</summary>
     private sealed class Piecewise { public required SurfaceVertex[] Rest; public required Vector2[] Tissue; public required ForwardMesh Base { get; set; } public MeatSoft.Hook[] Hooks = []; public ForwardMesh Drawn = null!; public int[] Cells = []; public bool Rests; public required SurfaceVertex[] Uncut; public required Vector4[] Color; public bool Touched, Fresh; public Vector2[]? Shown; public ForwardMesh? Film, FilmOf; public float[]? Cling; public Fold[]? Pucker; public Vector3[]? Up; }
     private readonly Dictionary<int, Piecewise> meshes = []; private int version = -1;
-    private readonly ForwardMesh board, table, knife, plate; public readonly MeatHeat Heat; public readonly MeatSmoke Smoke; public readonly MeatJuice Juice; public bool ShowsSmoke = true, ShowsJuice = true, Filmed; private int looked = -1; private readonly MeatTissue tissue;
+    private readonly ForwardMesh[] walls; private readonly ForwardMesh board, table, knife, plate; public readonly MeatHeat Heat; public readonly MeatSmoke Smoke; public readonly MeatJuice Juice; public bool ShowsSmoke = true, ShowsJuice = true, Filmed; private int looked = -1; private readonly MeatTissue tissue;
     private readonly ForwardMaterial[] materials;
-    public readonly float BoardTop;
+    public readonly float BoardTop; public MeatSkin? Skin { get; }
     public float Yaw = .55f, Pitch = .50f, Distance = .62f; public Vector3 Target = new(0, -.01f, 0);
     public long UploadedVertices { get; private set; }
     public Vector3 Eye { get; private set; }
 
-    public static MaterialProgramLibrary Cook(ShaderDevelopmentCooker cooker, bool plain)
+    public static MaterialProgramLibrary Cook(ShaderDevelopmentCooker cooker, bool plain, bool hide = false)
     {
         MaterialShaderPackage Lit(string name, string source, params string[] textures)
         {
@@ -36,25 +36,26 @@ internal sealed class MeatScene
             var graph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput); var glsl = GlslInputs.Material(graph, graph.Constant(0f)); foreach (string t in textures) glsl.BindResource(t, graph.Texture2D(t, ShaderSemantic.None));
             return cooker.CookMaterial(graph.BuildSurface(name, GlslOutputs.TranslucentMaterial(graph, glsl.CompileTranslucentMaterial(source, name + ".frag.glsl")))).Package;
         }
-        return new(new Dictionary<string, MaterialShaderPackage> { ["smoke"] = Clear("smoke", MeatSmoke.Glsl, "noise"), ["beads"] = Clear("beads", MeatJuice.BeadGlsl, "noise"), ["pool"] = Clear("pool", MeatJuice.PoolGlsl, "noise"), ["meat"] = Lit("meat", plain ? MeatGlsl.Plain : MeatGlsl.Meat, plain ? ["fiber", "grain"] : ["fiber", "grain", "noise", "bump"]), ["board"] = Lit("board", plain ? MeatGlsl.Steel : MeatGlsl.Board, plain ? [] : ["noise"]), ["steel"] = Lit("steel", MeatGlsl.Steel), ["iron"] = Lit("iron", plain ? MeatGlsl.Steel : MeatGlsl.Iron, plain ? [] : ["noise"]), ["table"] = Lit("table", plain ? MeatGlsl.Steel : MeatGlsl.Table, plain ? [] : ["noise"]) });
+        return new(new Dictionary<string, MaterialShaderPackage> { ["smoke"] = Clear("smoke", MeatSmoke.Glsl, "noise"), ["beads"] = Clear("beads", MeatJuice.BeadGlsl, "noise"), ["pool"] = Clear("pool", MeatJuice.PoolGlsl, "noise"), ["meat"] = Lit("meat", plain ? MeatGlsl.Plain : hide ? MeatGlsl.Skinned : MeatGlsl.Meat, plain ? ["fiber", "grain"] : ["fiber", "grain", "noise", "bump"]), ["board"] = Lit("board", plain ? MeatGlsl.Steel : MeatGlsl.Board, plain ? [] : ["noise"]), ["skin"] = Lit("skin", MeatSkin.Glsl, "noise"), ["iron"] = Lit("iron", plain ? MeatGlsl.Steel : MeatGlsl.Iron, plain ? [] : ["noise"]), ["table"] = Lit("table", plain ? MeatGlsl.Steel : MeatGlsl.Table, plain ? [] : ["noise"]) });
     }
 
-    public MeatScene(MeatVolume volume, MeatSurface surface, MeatSoft soft, bool plain = false)
+    public MeatScene(MeatVolume volume, MeatSurface surface, MeatSoft soft, bool plain = false, bool skin = false, bool hide = false)
     {
         (this.volume, this.surface, Soft) = (volume, surface, soft); tissue = MeatTissue.For(volume);
         float low = 0; foreach (var p in surface.Patches.Values) foreach (var c in p.Vertices) low = Math.Min(low, c.Position.Y);
         BoardTop = low; soft.BoardTop = low; soft.TableTop = low - .025f; soft.BoardHalf = new(.27f, .18f);
         table = Slab("table", new(-3f, low - .065f, -5f), new(3f, low - .025f, 1.5f));
+        walls = [Slab("wall-back", new(-3, low - .03f, -5.1f), new(3, 2.5f, -5)), Slab("wall-front", new(-3, low - .03f, 1.5f), new(3, 2.5f, 1.6f)), Slab("wall-left", new(-3.1f, low - .03f, -5), new(-3, 2.5f, 1.5f)), Slab("wall-right", new(3, low - .03f, -5), new(3.1f, 2.5f, 1.5f))];
         board = Slab("board", new(-.27f, low - .025f, -.18f), new(.27f, low, .18f));
         soft.PlateMiddle = new(.425f, 0); soft.PlateHalf = new(.13f, .15f); soft.PlateTop = low; Heat = new(volume, soft); Smoke = new(Heat); Juice = new(volume, soft, Heat);
         plate = Slab("plate", new(.295f, low - .025f, -.15f), new(.555f, low, .15f));
-        knife = Slab("knife", new(-.5f, -.5f, -.5f), new(.5f, .5f, .5f));
+        knife = Slab("knife", new(-.5f, -.5f, -.5f), new(.5f, .5f, .5f)); knife = knife with { Vertices = [.. knife.Vertices.ToArray().Select(c => new ForwardVertex(c.Position, c.Normal, new(10, 0)))] };
         ForwardMaterial M(string id, float roughness, Dictionary<string, Texture2DAsset>? textures = null) =>
             new(id, Vector4.One, 0, roughness, [255, 255, 255, 255], Hash, "MeatScene") { ProgramBinding = new(id, textures: textures) };
         var meat = new Dictionary<string, Texture2DAsset> { ["fiber"] = Image("longitudinal"), ["grain"] = Image("cross-section") }; var wood = new Dictionary<string, Texture2DAsset>();
         if (!plain) { meat["noise"] = wood["noise"] = Noise(); meat["bump"] = Slopes.Value; }
-        materials = [M("meat", .4f, meat), M("board", .7f, wood), M("steel", .3f), M("table", .5f, plain ? [] : new() { ["noise"] = wood["noise"] }), M("iron", .5f, plain ? [] : new() { ["noise"] = wood["noise"] }), M("smoke", 1, new() { ["noise"] = plain ? Noise() : wood["noise"] }) with { Blend = ForwardMaterialBlend.Premultiplied, AuthorOrderedPremultiplied = true }, M("beads", 1, new() { ["noise"] = plain ? Noise() : wood["noise"] }) with { Blend = ForwardMaterialBlend.Premultiplied, AuthorOrderedPremultiplied = true }, M("pool", 1, new() { ["noise"] = plain ? Noise() : wood["noise"] }) with { Blend = ForwardMaterialBlend.Premultiplied, AuthorOrderedPremultiplied = true }];
-        Refresh(all: true); Move();
+        materials = [M("meat", .4f, meat), M("board", .7f, wood), M("skin", .3f, new() { ["noise"] = plain ? Noise() : wood["noise"] }), M("table", .5f, plain ? [] : new() { ["noise"] = wood["noise"] }), M("iron", .5f, plain ? [] : new() { ["noise"] = wood["noise"] }), M("smoke", 1, new() { ["noise"] = plain ? Noise() : wood["noise"] }) with { Blend = ForwardMaterialBlend.Premultiplied, AuthorOrderedPremultiplied = true }, M("beads", 1, new() { ["noise"] = plain ? Noise() : wood["noise"] }) with { Blend = ForwardMaterialBlend.Premultiplied, AuthorOrderedPremultiplied = true }, M("pool", 1, new() { ["noise"] = plain ? Noise() : wood["noise"] }) with { Blend = ForwardMaterialBlend.Premultiplied, AuthorOrderedPremultiplied = true }];
+        if (skin) { Soft.PrepareDrawing(); Skin = new(soft, surface, tissue, hide); } Refresh(all: true); Move();
     }
 
     /// <summary>One lookup gives two neighbouring layers of a three-dimensional noise: red repeats green, shifted by (37, 239).</summary>
@@ -117,7 +118,7 @@ internal sealed class MeatScene
         Parallel.ForEach(parts.Values.SelectMany(l => l).Where(p => p.Drawn is null), patch =>
         {
             var points = new SurfaceVertex[patch.Vertices.Count]; var flesh = new Vector2[points.Length];
-            for (int i = 0; i < points.Length; i++) { points[i] = tissue.Uneven(patch.Vertices[i]); flesh[i] = tissue.At(patch.Vertices[i].Position); }
+            for (int i = 0; i < points.Length; i++) { points[i] = tissue.Uneven(patch.Vertices[i]); flesh[i] = tissue.At(patch.Vertices[i].Position); if (Skin is { Fur: false } && !patch.Vertices[i].IsCut) flesh[i].Y = Math.Min(flesh[i].Y, .40f); }
             patch.Drawn = (points, flesh);
         });
         foreach (var (key, list) in parts)
@@ -165,7 +166,7 @@ internal sealed class MeatScene
     public int MeshCount => meshes.Count; private int turn;
     public void Move(int every = 1)
     {
-        Colour(); Soft.PrepareDrawing(); bool hang = version != Soft.Version; version = Soft.Version; float floor = BoardTop + .0001f; UploadedVertices = meshes.Values.Sum(m => m.Rest.Length);
+        Colour(); Soft.PrepareDrawing(); Skin?.Follow(); bool hang = version != Soft.Version; version = Soft.Version; float floor = BoardTop + .0001f; UploadedVertices = meshes.Values.Sum(m => m.Rest.Length);
         int only = turn++; Parallel.ForEach(meshes, pair =>
         {
             var m = pair.Value; bool fresh = m.Fresh; m.Fresh = false; if (every > 1 && !hang && (pair.Key + only) % every != 0) return;
@@ -269,13 +270,13 @@ internal sealed class MeatScene
     public ForwardFrameInput Frame(int tick, (Vector3 A, Vector3 B, Vector3 Along)? blade = null, bool meat = true)
     {
         var list = new List<ForwardMesh>(meshes.Count + 2); var instances = new List<ForwardInstance>(meshes.Count + 2);
-        void Add(ForwardMesh mesh, int material, Matrix4x4 world) { list.Add(mesh); instances.Add(new((uint)list.Count, list.Count - 1, material, world, material is not (3 or > 4), mesh.Id)); }
-        Add(board, 1, Matrix4x4.Identity); Add(table, 3, Matrix4x4.Identity); Add(plate, 4, Matrix4x4.Identity);
-        if (meat) foreach (var m in meshes.Values) Add(m.Drawn, 0, Matrix4x4.Identity);
+        void Add(ForwardMesh mesh, int material, Matrix4x4 world, bool shadow = false) { list.Add(mesh); instances.Add(new((uint)list.Count, list.Count - 1, material, world, shadow || material is not (3 or > 4), mesh.Id)); }
+        Add(board, 1, Matrix4x4.Identity); Add(table, 3, Matrix4x4.Identity); foreach (var w in walls) Add(w, 3, Matrix4x4.Identity); Add(plate, 4, Matrix4x4.Identity);
+        if (meat) foreach (var m in meshes.Values) Add(m.Drawn, 0, Matrix4x4.Identity); if (meat && Skin is not null) foreach (var m in Skin.Mesh(Hash)) Add(m, 2, Matrix4x4.Identity);
         if (blade is { } k)
         {
             Vector3 x = k.B - k.A, y = -Vector3.Normalize(k.Along) * .035f, z = Vector3.Normalize(Vector3.Cross(x, y)) * .0012f, o = (k.A + k.B) / 2 + y / 2;
-            Add(knife, 2, new(x.X, x.Y, x.Z, 0, y.X, y.Y, y.Z, 0, z.X, z.Y, z.Z, 0, o.X, o.Y, o.Z, 1));
+            Add(knife, 3, new(x.X, x.Y, x.Z, 0, y.X, y.Y, y.Z, 0, z.X, z.Y, z.Z, 0, o.X, o.Y, o.Z, 1), true);
         }
         var camera = Camera(); if (ShowsJuice) { if (Filmed || tick % 3 == 0 || onPlate is null) { onPlate = Juice.Plate.Mesh("juice-plate", BoardTop, Hash); onBoard = Juice.Board.Mesh("juice-board", BoardTop, Hash); } if (onPlate is { } a) Add(a, 7, Matrix4x4.Identity); if (onBoard is { } b) Add(b, 7, Matrix4x4.Identity); if (meat) foreach (var f in Film()) Add(f, 6, Matrix4x4.Identity); if (Juice.Mesh(Eye, Hash) is { } c) Add(c, 6, Matrix4x4.Identity); }
         if (ShowsSmoke && Smoke.Mesh(Eye, Target, Hash) is { } air) Add(air, 5, Matrix4x4.Identity);
@@ -458,9 +459,11 @@ internal static class MeatGlsl
             return mix(two.x, two.y, f.z);
         }
         void main() {
+            if (vUv.x > 5.0) { materialBaseColor = vec3(0.62, 0.64, 0.67); materialMetallic = 0.6; materialRoughness = 0.28; } // the knife shares this program
+            else {
             float speck = fast(vWorldPosition * 520.0), cloud = fast(vWorldPosition * 21.0);
             materialBaseColor = vec3(0.030, 0.019, 0.012) * exp(-1.6 * max(length(vWorldPosition.xz - vec2(0.2, 0.0)) - 0.25, 0.0)) * (0.7 + 0.6 * cloud) * (0.9 + 0.2 * speck);
-            materialRoughness = 0.62 + 0.1 * cloud; materialMetallic = 1.0;
+            materialRoughness = 0.62 + 0.1 * cloud; materialMetallic = 1.0; }
         }
         """;
     /// <summary>A black iron plate with a thin film of fat.</summary>
@@ -484,6 +487,11 @@ internal static class MeatGlsl
         uniform sampler2D grain;
         void main() { materialBaseColor = texture(fiber, vColor.rg * 3.0).rgb + texture(grain, vColor.gb * 3.0).rgb * 0.2; materialRoughness = 0.5; }
         """;
+    /// <summary>Meat just out of its hide still wears its membrane: darker, purple flesh under a blue-silver film with a white web.</summary>
+    public static readonly string Skinned = Meat.Replace("color = mix(color, vec3(0.330, 0.205, 0.215) * (0.75 + 0.5 * strand), film * (0.22 + 0.30 * cloud));", """
+        float web = smoothstep(0.55, 0.90, 0.6 * fast(q * vec3(38.0, 260.0, 260.0) + 63.0) + 0.4 * strand); film = (1.0 - cut) * smoothstep(0.30, 0.56, membrane + 0.10 * (strand - 0.5)); color *= mix(vec3(1.0), vec3(0.62, 0.55, 0.85), 1.0 - cut);
+            color = mix(color, vec3(0.250, 0.235, 0.330) * (0.70 + 0.6 * strand), film * (0.30 + 0.40 * cloud)); color = mix(color, vec3(0.430, 0.400, 0.460), (1.0 - cut) * web * 0.30 * film);
+        """);
     public const string Steel = """
         void main() { materialBaseColor = vec3(0.62, 0.64, 0.67); materialMetallic = 0.6; materialRoughness = 0.28; }
         """;

@@ -7,7 +7,7 @@ namespace MeatVolumePrototype;
 /// <summary>Numerical checks of the volume, the cuts and the derived surface. No GPU.</summary>
 public static class MeatChecks
 {
-    private sealed record Shape(int Open, double Volume, double WorstOff, double RimGap);
+    internal sealed record Shape(int Open, double Volume, double WorstOff, double RimGap);
 
     public static bool Run(string? report)
     {
@@ -129,7 +129,7 @@ public static class MeatChecks
         return list;
     }
 
-    private static Shape Measure(MeatSurface s, int piece, Func<P3, double> off, List<P3>? rim = null)
+    internal static Shape Measure(MeatSurface s, int piece, Func<P3, double> off, List<P3>? rim = null)
     {
         var edges = new Dictionary<(Vector3, Vector3), int>(); double volume = 0, worst = 0; var points = new HashSet<Vector3>(); var triangles = new List<(Vector3, Vector3, Vector3)>();
         foreach (var (key, patch) in s.Patches)

@@ -64,6 +64,8 @@ public sealed class MeatSoft
     /// <summary>Grains in each separate lump, largest first.</summary>
     public IReadOnlyList<int> Pieces { get; private set; } = [];
     public bool Holding => held.Count > 0;
+    /// <summary>Outside forces on places of the meat for the next steps, newtons: what a sheet that is being pulled off does to it. They count only while the lumps are the ones they were made for.</summary>
+    internal readonly List<(Hook At, Vector3 Newton)> Tugs = []; internal int TugVersion = -1;
 
     public MeatSoft(MeatVolume volume, MeatSurface surface)
     {
@@ -251,7 +253,10 @@ public sealed class MeatSoft
     private const int EdgePoints = 65;
     /// <summary>For each lump, the last blade edge as places in the uncut shape. Consecutive patches meet there exactly, however the meat has moved meanwhile.</summary>
     private Dictionary<int, P3[]> trails = []; private Vector3 edgeA, edgeB; private readonly Dictionary<int, int> cameFrom = [];
-    public void LiftBlade() { trails.Clear(); Knife = null; }
+    public void LiftBlade() { if (trails.Count > 0) (left, leftCuts) = (trails, volume.CutLinks); trails = []; Knife = null; }
+    private Dictionary<int, P3[]> left = []; private int leftCuts;
+    /// <summary>Puts the blade back where it was lifted, in the shape of the uncut meat, so that a stroke goes on without leaving a thin bridge. Not after another cut.</summary>
+    public bool ResumeBlade() { if (left.Count == 0 || leftCuts != volume.CutLinks) return false; trails = left; left = []; return true; }
 
     /// <summary>Continues a stroke to a new edge position, in the shape the meat has right now. Returns the severed links.</summary>
     public int Slice(Vector3 a, Vector3 b)
@@ -369,6 +374,17 @@ public sealed class MeatSoft
     private const float Cube = .007f;
     private static int Hash(int x, int y, int z) => (x * 73856093 ^ y * 19349663 ^ z * 83492791) & (1 << 15) - 2;
 
+    /// <summary>The meat skin nearest to a point, within about 9 mm, as the last search of the contacts left it.</summary>
+    internal (Vector3 At, Vector3 Up, bool Any) SkinNear(Vector3 p)
+    {
+        int bx = (int)MathF.Floor(p.X / Cube), by = (int)MathF.Floor(p.Y / Cube), bz = (int)MathF.Floor(p.Z / Cube), best = -1; float near = .009f * .009f; if (gridItem.Length < sampleCount) return default;
+        for (int dz = -1; dz <= 1; dz++) for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++)
+        {
+            int key = Hash(bx + dx, by + dy, bz + dz); for (int k = gridStart[key]; k < gridStart[key + 1]; k++) { int n = gridItem[k]; if (n >= sampleCount) continue; float d = Vector3.DistanceSquared(samples[n].At, p); if (d < near) { near = d; best = n; } }
+        }
+        return best < 0 ? default : (samples[best].At, samples[best].Facing, true);
+    }
+
     /// <summary>Finds, once per step, which points may touch the board, the blade or other meat.</summary>
     private void FindContacts(bool all = false)
     {
@@ -415,11 +431,13 @@ public sealed class MeatSoft
     /// <summary>Advances the meat by one sixtieth of a second.</summary>
     public void Step()
     {
+        if (Tugs.Count > 0 && TugVersion == Version) { float sum = 0; foreach (var t in Tugs) sum += t.Newton.Length(); if (sum > 2 && Tugs[0].At.Cell >= 0 && Wake(cells[Tugs[0].At.Cell].Piece)) Schedule(); }
         if (order.Length == 0 && held.Count == 0) { SearchTime = CellTime = 0; pairs.Clear(); return; } // everything sleeps, so nothing can disturb anything
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp(); FindContacts(); if (Settle()) FindContacts(); long t1 = System.Diagnostics.Stopwatch.GetTimestamp(); SearchTime = t1 - t0; CellTime = 0; float h = StepTime / Substeps;
         for (int sub = 0; sub < Substeps; sub++)
         {
             for (int n = 0; n < nodeCount; n++) { before[n] = x[n]; if (!still[n]) x[n] += (v[n] + Gravity * h) * h; }
+            if (TugVersion == Version) foreach (var (at, newton) in Tugs) if (at.Cell >= 0 && !cells[at.Cell].Asleep) for (int k = 0; k < 8; k++) { int n = corners[at.Cell * 8 + k]; x[n] += newton * (w[n] * h * h * (k < 4 ? at.Lo[k] : at.Hi[k - 4])); }
             long c0 = System.Diagnostics.Stopwatch.GetTimestamp(); for (int colour = 0; colour < 8; colour++) { var list = batches[colour]; Parallel.For(0, list.Count, b => { for (int k = list[b].Start; k < list[b].End; k++) SolveCell(order[k], h); }); }
             CellTime += System.Diagnostics.Stopwatch.GetTimestamp() - c0;
             if ((sub & 1) == 0) foreach (var (a, b) in pairs) Touch(a, b); else for (int k = pairs.Count - 1; k >= 0; k--) Touch(pairs[k].A, pairs[k].B);
@@ -613,6 +631,8 @@ public sealed class MeatSoft
 
     public readonly record struct Hook(int Cell, Vector4 Lo, Vector4 Hi);
     /// <summary>Where a drawn point is attached. Stays valid until the next cut.</summary>
+    /// <summary>The number of the lump a grain belongs to, or -1 when the grain is gone.</summary>
+    internal int PieceAt(int grain) => grainCell[grain] is >= 0 and var cell ? cells[cell].Piece : -1;
     public Hook Attach(in SurfaceVertex c) { int cell = grainCell[c.Anchor]; if (cell < 0) return new(-1, default, default); var (lo, hi) = Weights((c.Position - CellCorner(cells[cell].Lattice)) / size); return new(cell, lo, hi); }
     public (Vector3 Position, Vector3 Normal) Deform(in Hook hook, Vector3 normal)
     {
