@@ -14,14 +14,17 @@ internal sealed class JsHtmlUi
     public Action<string> Note { get; init; } = _ => { };
     public JsHtmlUi() => painter = new(HtmlTextRasterizer.Shared) { Note = n => Note("JS_UI_QUAD_LIMIT: " + n) };
 
-    /// <summary>Width and height (device pixels) of one line of text at <paramref name="px"/> device pixels.</summary>
     /// <summary>The right edge of each UTF-16 unit, comma separated; empty when it is not known.</summary>
-    public static string Advances(string text, double px, int weight)
-        => HtmlTextRasterizer.Shared.Advances(text, px, weight) is { } edges ? string.Join(',', edges.Select(e => e.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture))) : "";
-    public static string Measure(string text, double px, int weight)
+    public static string Advances(string text, double px, int weight, int font)
+        => HtmlTextRasterizer.Shared.Advances(text, px, weight, font) is { } edges ? string.Join(',', edges.Select(e => e.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture))) : "";
+    /// <summary>Width and height (device pixels) of one line of text at <paramref name="px"/> device pixels; for the page's own fonts
+    /// (font: the number of their list) then the ascent and the line gap.</summary>
+    public static string Measure(string text, double px, int weight, int font)
     {
-        var (w, h) = HtmlTextRasterizer.Shared.Measure(text, px, weight);
-        return w.ToString(CultureInfo.InvariantCulture) + "," + h.ToString(CultureInfo.InvariantCulture);
+        var (w, h) = HtmlTextRasterizer.Shared.Measure(text, px, weight, font);
+        string size = w.ToString(CultureInfo.InvariantCulture) + "," + h.ToString(CultureInfo.InvariantCulture); if (font == 0) return size;
+        var (ascent, _, gap) = HtmlTextRasterizer.Shared.Line(px, font);
+        return size + "," + ascent.ToString(CultureInfo.InvariantCulture) + "," + gap.ToString(CultureInfo.InvariantCulture);
     }
 
     /// <summary>The layer for one display list (null when it draws nothing).</summary>
@@ -42,7 +45,7 @@ internal sealed class JsHtmlUi
     // ["f", x, y, w, h, radius, color, clip], ["F", ..., radius, border, color, clip], ["b", ..., widths, colors, clip],
     // ["g", ..., "h" | "v", stops, radius, clip], ["t", ..., text, size, weight, color, clip], ["T", ..., text, size, weight, color, blur, clip],
     // ["s", ..., radius, dx, dy, blur, spread, color, inset, clip] and ["i", ..., image, [sx, sy, sw, sh], radius, opacity, clip],
-    // ["p", ..., image | ["h" | "v" | [kind, a, b, c, d, repeat], stops], [x, y, w, h, step x, step y], radius, opacity, clip]. A text with letter-spacing is [text, spacing].
+    // ["p", ..., image | ["h" | "v" | [kind, a, b, c, d, repeat], stops], [x, y, w, h, step x, step y], radius, opacity, clip]. A text with letter-spacing is [text, spacing]; a weight in the page's own fonts is [weight, their list].
     // Under a CSS transform two more follow: [a, b, c, d, e, f, scale to make textures at] and the clips outside it, each [x, y, w, h, a, b, c, d, e, f, ...round].
     // A clip is [x, y, w, h, ...round]; round: x, y, w, h, radius across, radius down of each box with round corners around it.
     private static HtmlDrawItem Item(JsonElement e)
@@ -56,8 +59,8 @@ internal sealed class JsHtmlUi
             "F" => Of(HtmlDrawKind.Ring, 8) with { Radius = e[5].GetDouble(), Borders = [e[6].GetDouble()], Colors = [Numbers(e[7])] },
             "b" => Of(HtmlDrawKind.Edges, 7) with { Borders = Numbers(e[5]), Colors = [.. e[6].EnumerateArray().Select(Numbers)] },
             "g" => Of(HtmlDrawKind.Gradient, 8) with { Radius = e[7].GetDouble(), Horizontal = e[5].GetString() == "h", Stops = [.. e[6].EnumerateArray().Select(Numbers)] },
-            "t" => Of(HtmlDrawKind.Text, 9) with { Text = Text(e[5]), LetterSpacing = Spacing(e[5]), FontSize = e[6].GetDouble(), FontWeight = e[7].GetInt32(), Colors = [Numbers(e[8])] },
-            "T" => Of(HtmlDrawKind.TextShadow, 10) with { Text = Text(e[5]), LetterSpacing = Spacing(e[5]), FontSize = e[6].GetDouble(), FontWeight = e[7].GetInt32(), Colors = [Numbers(e[8])], Blur = e[9].GetDouble() },
+            "t" => Of(HtmlDrawKind.Text, 9) with { Text = Text(e[5]), LetterSpacing = Spacing(e[5]), FontSize = e[6].GetDouble(), FontWeight = First(e[7]).GetInt32(), Font = e[7].ValueKind == JsonValueKind.Array ? e[7][1].GetInt32() : 0, Colors = [Numbers(e[8])] },
+            "T" => Of(HtmlDrawKind.TextShadow, 10) with { Text = Text(e[5]), LetterSpacing = Spacing(e[5]), FontSize = e[6].GetDouble(), FontWeight = First(e[7]).GetInt32(), Font = e[7].ValueKind == JsonValueKind.Array ? e[7][1].GetInt32() : 0, Colors = [Numbers(e[8])], Blur = e[9].GetDouble() },
             "s" => Of(HtmlDrawKind.Shadow, 12) with { Radius = e[5].GetDouble(), OffsetX = e[6].GetDouble(), OffsetY = e[7].GetDouble(), Blur = e[8].GetDouble(), Spread = e[9].GetDouble(), Colors = [Numbers(e[10])], Inset = e[11].GetInt32() != 0 },
             "i" => Of(HtmlDrawKind.Image, 9) with { Image = e[5].GetInt32(), Source = Numbers(e[6]), Radius = e[7].GetDouble(), Opacity = e[8].GetDouble() },
             "p" => (e[5].ValueKind == JsonValueKind.Array ? Of(HtmlDrawKind.Pattern, 9) with { Horizontal = e[5][0].ValueKind == JsonValueKind.String && e[5][0].GetString() == "h", Shape = e[5][0].ValueKind == JsonValueKind.Array ? Numbers(e[5][0]) : [], Stops = [.. e[5][1].EnumerateArray().Select(Numbers)] }
@@ -66,7 +69,8 @@ internal sealed class JsHtmlUi
         };
     }
 
-    private static string Text(JsonElement e) => (e.ValueKind == JsonValueKind.Array ? e[0] : e).GetString()!;
+    private static JsonElement First(JsonElement e) => e.ValueKind == JsonValueKind.Array ? e[0] : e;
+    private static string Text(JsonElement e) => First(e).GetString()!;
     private static double Spacing(JsonElement e) => e.ValueKind == JsonValueKind.Array ? e[1].GetDouble() : 0;
     private static double[] Numbers(JsonElement e) => [.. e.EnumerateArray().Select(v => v.GetDouble())];
 }

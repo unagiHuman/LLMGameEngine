@@ -6,6 +6,7 @@
 import {Target} from './dom.js';
 import {Context2D, ImageData} from './canvas2d.js';
 import {installResources, resource, decodeImage} from './resources.js';
+import {installFonts} from './fonts.js';
 import {installWorkers, workerStats, shutdownWorkers} from './worker.js';
 
 const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
@@ -710,6 +711,7 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
   const u = new URL(url);
   document._baseUrl = u.href;
   installResources(u.href);
+  installFonts(document, u.href);
   parse(html, document);
   document.readyState = 'complete';
   let cssW = width, cssH = height, rafId = 0, rafs = new Map();

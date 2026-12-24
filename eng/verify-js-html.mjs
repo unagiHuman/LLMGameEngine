@@ -1,6 +1,6 @@
 // node eng/verify-js-html.mjs   (no GPU, no .NET)
 // The page's visible HTML (js/engine/ui.js): CSS transitions, animations, transforms, shadows, <img> boxes, grids, pseudo-elements,
-// siblings, letter-spacing, backgrounds, flex-wrap, gradients, round clips, <svg>, nodes, element.animate() and text fields, against values worked out from CSS
+// siblings, letter-spacing, backgrounds, flex-wrap, gradients, round clips, <svg>, nodes, element.animate(), text fields and @font-face, against values worked out from CSS
 // or recorded in Chrome.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -191,5 +191,23 @@ fields('', '<form id="f"><input id="a" name="who" required><input id="b" name="n
 id('b').focus(); key('ArrowUp'); key('ArrowUp'); key('ArrowUp'); key('x'); assert.equal(id('b').value, '4'); said.length = 0; key('Enter'); assert.deepEqual([said, sentBy, document.activeElement.id], [['beforeinput b insertLineBreak', 'click k', 'invalid a', 'blur b', 'focus a'], null, 'a']);
 key('q'); key('Enter'); assert.equal(sentBy, 'k who,q n,4 go,1'); for (const want of ['b', 'k', 'r', 'BODY', 'a']) { key('Tab'); assert.equal(document.activeElement.id || document.activeElement.nodeName, want); } key('Tab', S); key('Tab', S); id('r').focus(); key(' ', {}, 'Space'); assert.deepEqual([id('a').value, id('b').value], ['', '2']);
 assert.deepEqual([id('a').matches(':invalid'), id('b').matches(':valid'), id('a').validity.valueMissing], [true, true, true]); id('h').focus(); assert.equal(document.activeElement.id, 'r'); id('r').remove(); assert.equal(document.activeElement, document.body);
+}
+// The page's own fonts: which look (font/weight/simulated) a text asks for, what is read, and when the engine's font stays (a number, not [weight, list]).
+{ const css = `@font-face{font-family:"My Font";src:url(one.ttf)}@font-face{font-family:My Font;font-weight:700;src:url(two.woff2)format("woff2")}
+/* @font-face{font-family:No;src:url(no.ttf)} */@font-face{font-family:Var;font-weight:100 900;src:url(var.ttf);unicode-range:U+0-7F}@font-face{font-family:Bad;src:url(bad.ttf)}@font-face{font-family:Gone;src:url(gone.ttf)}
+div{position:absolute;font-size:20px}`;
+  const lists = [], read = [], errors = [], log = console.error, H = globalThis.__host; for (const f of ['one.ttf', 'two.woff2', 'var.ttf', 'bad.ttf']) fs.writeFileSync(path.join(tmp, f), f);
+  H.fontAdd = b => { const n = Buffer.from(b).toString(); read.push(n); return n === 'bad.ttf' ? 'INVALID: broken' : String(read.length); }; H.fontList = l => lists.push(l); H.font = n => n === 'Yu Gothic UI' ? 'x|1000|900|200|0|0|0|900|-200' : 'missing'; console.error = m => errors.push(m);
+  const line = (style, text = 'abc', more = '') => { open(css + more, `<div id="a" style="${style}">${text}</div>`); const t = at(0).find(i => i[0] === 't'); return [t[7], Array.isArray(t[7]) ? lists[t[7][1] - 1] : null]; };
+  assert.deepEqual(line("font-family:'my font'")[1], '1/400/0/'); assert.deepEqual(read, ['one.ttf']); // only what is needed
+  assert.match(line('font-family:My Font;font-weight:600')[1], /^\d+\/700\/0\/$/); assert.match(line('font-family:My Font;font-style:italic')[1], /^\d+\/400\/2\/$/); assert.match(line('font-family:Var;font-weight:350')[1], /^\d+\/350\/0\/0-127$/);
+  read.length = 0; assert.equal(line('font-family:Var', '焚き火')[1]?.split('/')[1] ?? '400', '400'); assert.equal(line('font-family:Yu Gothic UI,My Font')[0], 400); assert.equal(line('')[0], 400);
+  errors.length = 0; assert.equal(line('font-family:Bad')[0], 400); assert.equal(line('font-family:Gone')[0], 400); assert.deepEqual(errors.map(e => e.split(':')[0]), ['JS_FONT_INVALID', 'JS_FETCH_NOT_FOUND']);
+  // document.fonts and FontFace.
+  open(css, '<div id="a" style="font-family:Mine">x</div>'); assert.deepEqual([document.fonts.size, document.fonts.check('12px "My Font"'), [...document.fonts][0].status], [5, false, 'unloaded']);
+  assert.equal((await document.fonts.load('bold 12px My Font'))[0].weight, '700'); assert.equal(document.fonts.check('bold 12px My Font'), true); await assert.rejects(document.fonts.load('12px Gone'), {name: 'NetworkError'});
+  assert.equal(at(0).find(i => i[0] === 't')[7], 400); const mine = new FontFace('Mine', new TextEncoder().encode('mine')); assert.equal(mine.status, 'loaded'); document.fonts.add(mine); assert.ok(Array.isArray(at(16).find(i => i[0] === 't')[7]));
+  document.fonts.delete(mine); assert.equal(at(32).find(i => i[0] === 't')[7], 400); assert.throws(() => new FontFace('X', 'url(a)', {weight: 'heavy'}), {name: 'SyntaxError'});
+  console.error = log; delete H.fontAdd; delete H.fontList; delete H.font;
 }
 fs.rmSync(tmp, {recursive: true, force: true}); console.log('js html: all checks passed');

@@ -9,7 +9,7 @@ const segments = kind => { try { return new Intl.Segmenter(undefined, {granulari
 const graphemes = segments('grapheme'), wordSegments = segments('word');
 const marks = (t, by) => { const out = [0]; if (by) for (const s of by.segment(t)) out.push(s.index + s.segment.length); else for (const c of t) out.push(out.at(-1) + c.length); return out; };
 
-export function editor({document, win, box, advances, height, rest, note, clipboard, textInput, click}) {
+export function editor({document, win, box, advances, height, rest, font = () => 0, note, clipboard, textInput, click}) {
   const states = new WeakMap(); // field -> {undo, redo, told: the value of the last change event, sx, sy, goal, up, reveal}
   const stateOf = el => { let s = states.get(el); if (!s) states.set(el, s = {undo: [], redo: [], told: null, sx: 0, sy: 0, goal: null, up: false, reveal: false}); return s; };
   const many = el => el.localName === 'textarea', raw = el => many(el) ? el.value : el._value ?? el.value;
@@ -28,14 +28,14 @@ export function editor({document, win, box, advances, height, rest, note, clipbo
   // The x of each offset in t, 0 first.
   const laid = new Map();
   function xs(t, s) {
-    const ls = +s['letter-spacing'] || 0, key = s['font-size'] + '|' + s['font-weight'] + '|' + ls + '|' + t; let r = laid.get(key);
+    const ls = +s['letter-spacing'] || 0, key = s['font-size'] + '|' + s['font-weight'] + '|' + font(s, t) + '|' + ls + '|' + t; let r = laid.get(key);
     if (!r) { if (laid.size > 400) laid.clear(); r = advances(t, s); if (ls) { let n = 0; r = r.map((x, i) => i && r[i] !== r[i - 1] ? x + ls * ++n : x + ls * n); } laid.set(key, r); }
     return r;
   }
   const TOKENS = /[ \t]+|[\u2e80-\u30ff\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]|[^ \t\u2e80-\u30ff\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]+/g;
   // [{from, to, x: the offsets' x in the paragraph, at: the paragraph's start}]; a <textarea> wraps at w, spaces hang over the edge.
   function linesOf(el, s, w) {
-    const t = shown(el), st = stateOf(el), wrap = many(el) && el.getAttribute('wrap') !== 'off' && !/^(pre|nowrap)$/.test(s['white-space']), key = [w, wrap, s['font-size'], s['font-weight'], s['letter-spacing'], t].join('|');
+    const t = shown(el), st = stateOf(el), wrap = many(el) && el.getAttribute('wrap') !== 'off' && !/^(pre|nowrap)$/.test(s['white-space']), key = [w, wrap, s['font-size'], s['font-weight'], font(s, t), s['letter-spacing'], t].join('|');
     if (st.key === key) return st.lines;
     const out = []; let at = 0;
     for (const p of many(el) ? t.split('\n') : [t]) {

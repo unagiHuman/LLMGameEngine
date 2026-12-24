@@ -79,7 +79,7 @@ JS のゲーム（template `js-three`・`js-ecs`、`JsGameOptions.HtmlUi` が既
 | 要素 | div、span、p、a、button、form、`input`（文字の欄・range・checkbox・radio・button・submit・reset）、textarea、select、label、h1〜h3、b、strong、small、nav、br。他の要素は inline か block として layout する |
 | CSS | `<style>` と style 属性と `element.style`。selector：tag、#id、.class、[attr]、[attr=v]、子孫（空白）、子（>）、隣（+）、後の兄弟（~）、`::before`・`::after`、`:hover`・`:active`・`:focus`・`:checked`・`:disabled`・`:not()`、構造の疑似 class（`:empty`・`:root`・`:first-child`・`:nth-child()` 等、上の「要素」と同じ。J21b）。範囲外の疑似 class の規則は `JS_UI_SELECTOR_UNSUPPORTED` に名前を出して適用しない。`@media`（min/max-width・height、orientation）。`!important`、継承、`var()` |
 | 性質 | position（static・relative・absolute・fixed）、top／left／right／bottom、inset、width／height、min-／max-、margin、padding、box-sizing、background-color、`linear-gradient`（上下・左右）、color、font-size、font-weight、`font`、line-height、border、border-radius（1つの値）、display（block・inline・inline-block・flex・inline-flex・grid・none）、letter-spacing、order、`hidden`、opacity、visibility、pointer-events、text-align、white-space、flex-direction・wrap・grow・shrink・basis、gap、align-items／-self、justify-content、overflow（箱の角丸でも切る）、z-index、accent-color、text-transform |
-| 文字 | engine の UI の font（Yu Gothic UI、DirectWrite）で描く。CSS の font-family は読まない |
+| 文字 | engine の UI の font（Yu Gothic UI、DirectWrite）で描く。ページ自身の font（`@font-face`・`FontFace`・`document.fonts`、TTF・OTF・WOFF・WOFF2、file・`data:`・`blob:`）は `font-family` の名前で使い、Canvas 2D とも共有する（Windows）。太さは CSS の近い順、可変 font は wght と opsz の軸、無い太字・斜体は擬似（幅は変えない、Chrome と同じ）、`unicode-range`。行の高さ・baseline は Chrome と同じ数え方。Windows の font や総称の名前は今までどおり読まず、一覧はそこで終わる。最初に要る frame で同期に読む |
 | pointer | panel の上の pointer はその要素へ、それ以外は canvas へ。`:hover` は pointer の下の要素とその祖先 |
 | grid | `grid-template-columns`・`rows`・`areas`（px、%、`fr`、`auto`、`min-content`、`max-content`、`minmax()`、`fit-content()`、`repeat()`、`auto-fill`・`auto-fit`、線の名前）、`grid-auto-*`、`grid-column`・`row`・`area` と `span`、gap、`align-*`・`justify-*`・`place-*`。`subgrid` はない |
 | 背景 | `url()` と `linear-gradient`（どの角度でも）・`radial-gradient`・`conic-gradient`・`repeating-` を何層でも。箱の向きに沿わないグラデーションは、描く大きさの絵にして貼る（大きさや色が毎 frame 変わると作り直す。`transform` と `opacity` の変化では作り直さない）。`background-position`・`size`（`cover`・`contain`）・`repeat`（`space`・`round`）・`origin`。多く並ぶ時は1枚の texture にまとめて描く |
@@ -98,7 +98,7 @@ JS のゲーム（template `js-three`・`js-ecs`、`JsGameOptions.HtmlUi` が既
 
 範囲の外のもの（名前を出す。止めない）：ページの notes に1回ずつ入り、起動時の log に `warn: JS_UI_...` と出る。
 
-- `JS_UI_CSS_UNSUPPORTED`：範囲外の性質（例：`filter`、`perspective`、`background-clip`、`mask`、複数の値の `border-radius`（最初の値を使う）、`content: url()`・`counter()`、`float`、`@font-face`、`<link rel=stylesheet>`、範囲外の色・長さ）。その性質は描かない、または注記の形で描く。
+- `JS_UI_CSS_UNSUPPORTED`：範囲外の性質（例：`filter`、`perspective`、`background-clip`、`mask`、複数の値の `border-radius`（最初の値を使う）、`content: url()`・`counter()`、`float`、`@font-face` の `size-adjust`・`ascent-override` 等、`<link rel=stylesheet>`、範囲外の色・長さ）。その性質は描かない、または注記の形で描く。
 - `JS_UI_SELECTOR_UNSUPPORTED`：`::before`・`::after` 以外の疑似要素、範囲外の疑似 class。その規則は使わない。
 - `JS_UI_ELEMENT_UNSUPPORTED`：`<svg>` の中の `text`・`image`・`foreignObject`・`<animate>` 等、video、iframe、table、見えている 2D の canvas。
 - `JS_TEXT_INPUT_UNSUPPORTED`：窓が文字を渡さない所（macOS・iOS）で文字の欄に focus が移った。
@@ -107,6 +107,7 @@ JS のゲーム（template `js-three`・`js-ecs`、`JsGameOptions.HtmlUi` が既
 ## 黙って違う所
 
 1. **見える HTML は CSS の部分集合で描く**（上の節）。名前を出す範囲外の他に、次は黙って違う：
+   - 自前の font の違い：`local()` は読まずに次の候補を使う。macOS・iOS は `JS_FONT_UNSUPPORTED` を 1 回出し engine の font で描く。変換した C# の HTML（ts2cs）は `@font-face` を読まない。自前の font を使わない行は次のとおり。
    - 文字は engine の UI の font で、行の高さ `normal` はその font の高さ。文字の幅・折り返しの位置・太さは Chrome と少し違う。縦の位置は行の中央（baseline 揃えではない）。
    - margin の相殺は兄弟の間だけ（親と子の間はしない）。z-index は1つの重なり（ページ全体）の中だけで並べる。opacity は要素ごとの色に掛ける（重なった子は別々に透ける）。
    - 枠の角は1つの半径、色は4辺で違うと角を丸めない。inline の要素の枠は行ごとの箱に4辺とも描く。

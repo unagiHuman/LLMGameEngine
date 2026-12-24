@@ -239,7 +239,16 @@ contain `libnode.dll` and run when copied elsewhere. Games of other templates ne
 ## Visible HTML (panels, info text, controls)
 
 The page's HTML is drawn by the engine UI over the canvas, from a CSS subset; text uses the engine UI font
-(Yu Gothic UI), not the CSS font-family.
+(Yu Gothic UI), or the page's own fonts (`@font-face`, below). A `font-family` that names a Windows or generic font changes nothing.
+
+- The page's own fonts (Windows): `@font-face` in `<style>` with `url()` of a TTF, OTF, WOFF or WOFF2 file of the game (put it under `src`), a `data:` or `blob:`
+  URL; `font-weight` (a range for variable fonts), `font-style`, `unicode-range`; `FontFace`, `document.fonts` (`add`, `load`, `ready`, `check`). HTML and
+  Canvas 2D use them, with widths and line heights as in Chrome. The nearest weight is taken; bold and slant are simulated when the font has none.
+  A font is read when it is first needed, in that frame (11 MB of WOFF2: about 0.2 s): `await document.fonts.load('20px Name')` while loading avoids the pause.
+  - Put the page's font first in `font-family`: the list ends at the first name that is a font of Windows or generic. Characters no font of the page has are in the engine's font.
+  - Not read: `local()`, `size-adjust`, `ascent-override` and the like, `font-feature-settings`, `<link rel=stylesheet>` (a Google Fonts link: put the file in the game).
+  - macOS and iOS: `JS_FONT_UNSUPPORTED` once, and the engine's font. Check the licence of a font before it goes into a game.
+  - Errors: `JS_FETCH_NOT_FOUND ... (a font)`, `JS_FONT_INVALID` (not a font DirectWrite reads), `JS_FONT_SOURCE_UNSUPPORTED`, `JS_FONT_FACE_INVALID`.
 
 - Elements: div, span, p, a, button, `form`, `input` (text fields, range / checkbox / radio / button), `textarea`, select, label, h1–h3, b, small, nav, br, and
   `img` (PNG, JPEG, BMP, GIF; `width` / `height` attributes, `object-fit`, rounded corners; the missing side follows the shape).
@@ -348,7 +357,7 @@ WebGL2 (three.js r174's use, multisampled renderbuffers, blit resolve, multiple 
   `compressedTexSubImage2D` (and 3D).
 - Canvas 2D subset: paths (lines, quadratic and cubic curves, arcs, ellipses, rects), transforms, fill (nonzero), stroke
   (caps, joins), `fillRect` / `strokeRect` / `clearRect`, rect clips, CSS colors, and text: `font`, `fillText`,
-  `strokeText` (with `maxWidth`), `measureText`, `textAlign`, `textBaseline`. Fonts are the Windows fonts found by family
+  `strokeText` (with `maxWidth`), `measureText`, `textAlign`, `textBaseline`. Fonts are the page's own (`@font-face`, `FontFace`) and the Windows fonts found by family
   name; the generic families map as Chrome (Japanese) maps them on Windows 11 (sans-serif → Noto Sans JP, serif → Noto
   Serif JP, monospace → MS Gothic, system-ui → Yu Gothic UI). A family Windows lacks uses the sans-serif font and is
   named once: `JS_FONT_FALLBACK <name>`. `drawImage` (2D canvas, `<img>`, ImageBitmap; scale and move only),
