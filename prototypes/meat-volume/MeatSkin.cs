@@ -1,3 +1,7 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.Arm;
+using System.Runtime.Intrinsics.X86;
 using System.Numerics;
 using Engine.Rendering;
 
@@ -123,7 +127,7 @@ public sealed class MeatSkin
     public void Step() { long t = System.Diagnostics.Stopwatch.GetTimestamp(); Advance(); StepTime += (System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds - StepTime) * .05; }
     private void Advance()
     {
-        if (changed) { changed = false; busy = [.. links.Where(l => (!stuck[l.A] || !stuck[l.B]) && !Sleeps(l.A))]; }
+        if (changed) { changed = false; busy = Apiece(links.Where(l => (!stuck[l.A] || !stuck[l.B]) && !Sleeps(l.A))); }
         if (fur) Rouse(); soft.Tugs.Clear(); if (busy.Length == 0 && held.Count == 0) return; if (pulls.Length != x.Count) pulls = new Vector3[x.Count]; Array.Clear(pulls); const float h = MeatSoft.StepTime / Substeps; int count = x.Count;
         // The meat below each free point is found once per step.
         var ground = new (Vector3 At, Vector3 Up, bool Any)[count]; var known = new bool[count]; for (int n = 0; n < count; n++) known[n] = !stuck[n] && !Sleeps(n); Parallel.For(0, count, n => { if (known[n]) ground[n] = soft.SkinNear(x[n]); });
@@ -135,7 +139,7 @@ public sealed class MeatSkin
         for (int sub = 0; sub < Substeps; sub++)
         {
             // A point freed a moment ago takes part at once; a whole step later it would have been flung away.
-            if (changed) { changed = false; busy = [.. links.Where(l => (!stuck[l.A] || !stuck[l.B]) && !Sleeps(l.A))]; for (int n = 0; n < count; n++) if (!stuck[n] && !known[n] && !Sleeps(n)) { known[n] = true; ground[n] = soft.SkinNear(x[n]); } }
+            if (changed) { changed = false; busy = Apiece(links.Where(l => (!stuck[l.A] || !stuck[l.B]) && !Sleeps(l.A))); for (int n = 0; n < count; n++) if (!stuck[n] && !known[n] && !Sleeps(n)) { known[n] = true; ground[n] = soft.SkinNear(x[n]); } }
             for (int n = 0; n < count; n++) { was[n] = x[n]; if (known[n] && !stuck[n] && !fingers.Contains(n)) x[n] += (v[n] + new Vector3(0, -9.81f, 0) * h) * h; }
             // The fingers pull only so hard: they wait when the sheet is tight.
             float reach = .0002f * Math.Clamp(1.5f - tight / .13f, fur ? 0 : .03f, 1);
@@ -158,7 +162,7 @@ public sealed class MeatSkin
                 var speed = (x[n] - was[n]) / h; if (touches) speed *= .80f; speed *= 1 - drag * h; float fast = speed.Length(); if (fast > 1.2f) speed *= 1.2f / fast; v[n] = speed;
             }
         }
-        if (changed) { changed = false; busy = [.. links.Where(l => (!stuck[l.A] || !stuck[l.B]) && !Sleeps(l.A))]; }
+        if (changed) { changed = false; busy = Apiece(links.Where(l => (!stuck[l.A] || !stuck[l.B]) && !Sleeps(l.A))); }
         if (fur) Doze();
         // What holds the sheet is the meat: it is pulled the other way, as hard as fingers can pull at most.
         if (!fur || held.Count == 0) { Force = 0; return; } /* a film is too weak to move the lump */ float sum = 0; foreach (var p in pulls) sum += p.Length(); float newton = Math.Min(Strength, sum / Substeps * 2.5f), rate = Force = Force + (newton - Force) * .25f; if (sum < 1e-6f) return;
@@ -198,35 +202,53 @@ public sealed class MeatSkin
     }
     // ---- leather on leather ------------------------------------------------------------------------------------------
 
-    private const float Thick = .0026f, Aware = .0070f; private Dictionary<(int, int), sbyte> sides1 = []; private (int Point, int Face, Vector3 Share, sbyte Side)[] layers = [];
+    private const float Thick = .0026f, Aware = .0070f; private int[] first = []; private (int Point, int Face, Vector3 Share, sbyte Side)[] layers = [];
     /// <summary>Which points of the hide are close to another part of it, and on which side they came. The side is kept as long as they stay close.</summary>
     private void Layers()
     {
-        Leather(); int count = x.Count; if (earlier.Length != count) earlier = [.. x]; var found = new List<(int, int, Vector3, sbyte)>[count]; Parallel.For(0, count, n =>
+        Leather(); int count = x.Count; if (earlier.Length != count) earlier = [.. x]; if (homeOf != knitted || home.Length != count) { homeOf = knitted; home = [.. rest.Select(r => r.Position)]; } var found = new List<(int, int, Vector3, sbyte)>[count]; Parallel.For(0, count, n =>
         {
             if (stuck[n] || Sleeps(n)) return; var p = x[n]; List<(int, int, Vector3, sbyte)>? own = null; float aware = Aware + Math.Min(.02f, Vector3.Distance(p, earlier[n])); Vector3 lo = p - new Vector3(aware), hi = p + new Vector3(aware);
             for (int i = Of(lo.X); i <= Of(hi.X); i++) for (int j = Of(lo.Y); j <= Of(hi.Y); j++) for (int k = Of(lo.Z); k <= Of(hi.Z); k++) { int slot = Slot(i, j, k); for (int m = starts[slot]; m < starts[slot + 1]; m++)
             {
-                int t = lying[m]; var (a, b, c) = faces[t]; if (a == n || b == n || c == n || Vector3.DistanceSquared(rest[n].Position, rest[a].Position) < .016f * .016f && sheet[a] == sheet[n]) continue;
-                Vector3 e1 = x[b] - x[a], e2 = x[c] - x[a], d = p - x[a], up = Vector3.Cross(e1, e2); float area = up.LengthSquared(); if (area < 1e-14f) continue; float far = Vector3.Dot(d, up) / MathF.Sqrt(area); if (MathF.Abs(far) > aware) continue;
-                float w = Vector3.Dot(Vector3.Cross(e1, d), up) / area, u = Vector3.Dot(Vector3.Cross(d, e2), up) / area; if (u < -.05f || w < -.05f || u + w > 1.05f) continue; if (own is not null && own.Any(o => o.Item2 == t)) continue;
-                (own ??= []).Add((n, t, new(1 - u - w, u, w), sides1.TryGetValue((n, t), out sbyte side) ? side : Came(n, t, far)));
+                int t = lying[m]; var (a, b, c) = faces[t]; if (a == n || b == n || c == n || Vector3.DistanceSquared(home[n], home[a]) < .016f * .016f && sheet[a] == sheet[n]) continue;
+                Vector3 at = x[a], e1 = x[b] - at, e2 = x[c] - at, d = p - at, up = Vector3.Cross(e1, e2); float area = up.LengthSquared(); if (area < 1e-14f) continue; float far = Vector3.Dot(d, up) / MathF.Sqrt(area); if (MathF.Abs(far) > aware) continue;
+                float w = Vector3.Dot(Vector3.Cross(e1, d), up) / area, u = Vector3.Dot(Vector3.Cross(d, e2), up) / area; if (u < -.05f || w < -.05f || u + w > 1.05f) continue; bool twice = false; for (int o = 0; own is not null && o < own.Count; o++) twice |= own[o].Item2 == t; if (twice) continue;
+                (own ??= []).Add((n, t, new(1 - u - w, u, w), Had(n, t) is var side and not 0 ? side : Came(n, t, far)));
             } }
             if (own is not null) found[n] = own;
         });
-        layers = [.. found.Where(f => f is not null).SelectMany(f => f)]; sides1 = new(layers.Length); foreach (var (n, t, _, side) in layers) sides1[(n, t)] = side;
+        var starts1 = new int[count + 1]; for (int n = 0; n < count; n++) starts1[n + 1] = starts1[n] + (found[n]?.Count ?? 0);
+        var now = new (int Point, int Face, Vector3 Share, sbyte Side)[starts1[count]]; for (int n = 0; n < count; n++) found[n]?.CopyTo(now, starts1[n]); (layers, first) = (now, starts1); Agree();
         // Over the border to the next triangle the side stays the same.
         earlier = [.. x];
+        sbyte Had(int n, int t) { if (first.Length == count + 1) for (int k = first[n]; k < first[n + 1]; k++) if (layers[k].Face == t) return layers[k].Side; return 0; }
         sbyte Came(int n, int t, float far) { if (lastSide.Length == count && lastSide[n] != 0 && lastFace[n] < faces.Count && Vector3.DistanceSquared(rest[faces[lastFace[n]].A].Position, rest[faces[t].A].Position) < .020f * .020f) return lastSide[n]; var (a, b, c) = faces[t]; float then = Vector3.Dot(earlier[n] - earlier[a], Vector3.Cross(earlier[b] - earlier[a], earlier[c] - earlier[a])); return (sbyte)((then != 0 ? then : far) >= 0 ? 1 : -1); }
         if (lastSide.Length != count) { lastSide = new sbyte[count]; lastFace = new int[count]; } Array.Clear(lastSide); foreach (var (n, t, _, side) in layers) (lastSide[n], lastFace[n]) = (side, t);
     }
+    /// <summary>A few points that slipped through to the wrong side go back to the side of their neighbours.</summary>
+    private void Agree()
+    {
+        int count = x.Count; if (nextOf != links) { nextOf = links; next = new int[count][]; var lists = new List<int>[count]; foreach (var l in links) if (l.Firm == 1) { (lists[l.A] ??= []).Add(l.B); (lists[l.B] ??= []).Add(l.A); } for (int n = 0; n < count; n++) next[n] = lists[n]?.ToArray() ?? []; }
+        var agreed = ((int Point, int Face, Vector3 Share, sbyte Side)[])layers.Clone(); Parallel.For(0, count, n =>
+        {
+            for (int k = first[n]; k < first[n + 1]; k++)
+            {
+                var place = home[faces[layers[k].Face].A]; int same = 0, other = 0;
+                foreach (int m in next[n]) { int vote = 0; for (int j = first[m]; j < first[m + 1]; j++) if (Vector3.DistanceSquared(home[faces[layers[j].Face].A], place) < .012f * .012f) vote += layers[j].Side; if (vote * layers[k].Side > 0) same++; else if (vote != 0) other++; }
+                if (other >= 2 && other > same) agreed[k].Side = (sbyte)-layers[k].Side;
+            }
+        });
+        layers = agreed;
+    }
+    private Vector3[] home = []; private int homeOf = -1; private int[][] next = []; private Link[]? nextOf;
     private Vector3[] earlier = []; private sbyte[] lastSide = []; private int[] lastFace = [];
     /// <summary>Keeps two layers of leather a thickness apart.</summary>
     private void Apart(float[] give, Vector3[] was)
     {
         foreach (var (n, t, share, side) in layers)
         {
-            var (a, b, c) = faces[t]; var up = Vector3.Cross(x[b] - x[a], x[c] - x[a]); float l = up.Length(); if (l < .3f * Vector3.Cross(rest[b].Position - rest[a].Position, rest[c].Position - rest[a].Position).Length() || l < 1e-8f) continue; up *= side / l; /* a crushed triangle has no trusty side */ var on = x[a] * share.X + x[b] * share.Y + x[c] * share.Z; float deep = Thick - Vector3.Dot(x[n] - on, up); if (deep <= 0 || deep > .012f) continue;
+            var (a, b, c) = faces[t]; var up = Vector3.Cross(x[b] - x[a], x[c] - x[a]); float l = up.Length(); if (l < .3f * Vector3.Cross(home[b] - home[a], home[c] - home[a]).Length() || l < 1e-8f) continue; up *= side / l; /* a crushed triangle has no trusty side */ var on = x[a] * share.X + x[b] * share.Y + x[c] * share.Z; float deep = Thick - Vector3.Dot(x[n] - on, up); if (deep <= 0 || deep > .012f) continue;
             float wn = give[n], wa = give[a] * share.X, wb = give[b] * share.Y, wc = give[c] * share.Z, all = wn + wa * share.X + wb * share.Y + wc * share.Z; if (all < .01f) continue;
             float near = -Vector3.Dot(x[n] - was[n] - (x[a] - was[a]) * share.X - (x[b] - was[b]) * share.Y - (x[c] - was[c]) * share.Z, up), stop = Math.Min(Math.Min(deep, .0012f), Math.Max(0, near)) / all, ease = Math.Min(deep - stop * all, .00012f) / all; var move = up * (stop + ease); var free = up * ease;
             x[n] += move * wn; was[n] += free * wn; x[a] -= move * wa; was[a] -= free * wa; x[b] -= move * wb; was[b] -= free * wb; x[c] -= move * wc; was[c] -= free * wc;
@@ -279,35 +301,87 @@ public sealed class MeatSkin
         int Slot(int n) => slot[n] >= 0 ? slot[n] : slot[n] = Add(points[n]);
     }
 
+    /// <summary>
+    /// Puts the links in order: the sides between a stuck point and a free one, the other sides in fours, then the folds.
+    /// The sheet is parted into eight strips, and each four takes one side of every other four strips, as they follow each other along the sheet: so a pull runs through a whole strip in one turn.
+    /// (Sides picked only so that none share a point are quicker still, but then a taut rim gives way like rubber.)
+    /// </summary>
+    private Link[] Apiece(IEnumerable<Link> some)
+    {
+        woven = [.. some]; var part = woven.ToLookup(l => l.Firm < 1 ? 2 : stuck[l.A] != stuck[l.B] ? 0 : 1); var folds = Sorted(part[2]).SelectMany(g => g).ToArray(); var free = part[1].ToArray();
+        var fours = new List<Link>(free.Length); var odd = new List<Link>(); int strip = free.Length / 8; var taken = new HashSet<int>();
+        for (int k = 0; k < strip; k++) for (int side = 0; side < 8; side += 4)
+        {
+            taken.Clear(); bool apart = true; for (int n = side; n < side + 4; n++) { var l = free[n * strip + k]; apart &= taken.Add(l.A) & taken.Add(l.B); }
+            for (int n = side; n < side + 4; n++) (apart ? fours : odd).Add(free[n * strip + k]);
+        }
+        odd.AddRange(free.Skip(strip * 8)); Link[] first = [.. part[0], .. odd]; single = first.Length; four = fours.Count; return [.. first, .. fours, .. folds];
+        List<List<Link>> Sorted(IEnumerable<Link> links)
+        {
+            var used = new ulong[x.Count]; var groups = new List<List<Link>>();
+            foreach (var l in links) { int g = Math.Min(63, System.Numerics.BitOperations.TrailingZeroCount(~(used[l.A] | used[l.B]))); while (groups.Count <= g) groups.Add([]); groups[g].Add(l); used[l.A] |= 1ul << g; used[l.B] |= 1ul << g; }
+            if (groups.Count > 63) throw new InvalidOperationException("Too many sides meet in one point of the hide."); return groups;
+        }
+    }
+    private Vector3[] pulls = []; private Link[] woven = []; private int single, four; private Vector4[] spots = [];
+
     /// <summary>Draws the ends of every busy link towards their distance. Notes how hard each stuck point is pulled and returns the greatest stretch met at the start.</summary>
-    private Vector3[] pulls = [];
-    private (int A, int B, float Length, float Far)[] sides = []; private Link[]? sidesOf;
     private float Tighten(float[] give, float[] load)
     {
-        var at = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(x); var held = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(stuck); float tight = 0;
-        for (int turn = 0; turn < 6; turn++) for (int k = 0; k < busy.Length; k++)
+        int count = x.Count; if (spots.Length != count) spots = new Vector4[count]; var at = spots; var list = busy; float tight = 0; for (int n = 0; n < count; n++) at[n] = new(x[n], give[n]);
+        // The first turn goes along the sheet one by one: it tells how tight the sheet is, which the fingers go by.
+        foreach (ref readonly var link in woven.AsSpan()) One(link, 0);
+        for (int turn = 1; turn < 6; turn++)
         {
-            ref readonly var link = ref busy[turn % 2 == 0 ? k : busy.Length - 1 - k]; if (link.Firm < 1 && turn > 1) continue; ref var a = ref at[link.A]; ref var b = ref at[link.B]; var way = b - a; float l = way.Length(), off = l - link.Length; if (l < 1e-9f || link.Firm < 1 && off > 0) continue;
-            float wa = give[link.A], wb = give[link.B]; if (wa + wb == 0) continue; // the meat holds a stuck point, the fingers a pinched one
-            if (off > 0) { float part = off / link.Length; if (turn == 0 && part > tight && link.Length > .001f && (!fur || held[link.A] != held[link.B])) tight = part; if (held[link.A] != held[link.B]) { load[held[link.A] ? link.A : link.B] += part; pulls[held[link.A] ? link.A : link.B] += way * ((held[link.A] ? part : -part) / l); } }
+            if (!fur) { for (int k = 0; k < woven.Length; k++) { ref readonly var link = ref woven[turn % 2 == 0 ? k : woven.Length - 1 - k]; if (link.Firm == 1 || turn == 1) One(link, turn); } continue; } // a film is small, and tears where the order says
+            if (turn % 2 == 0) { for (int k = 0; k < single; k++) One(list[k], turn); Fours(at, list, single, four, false); }
+            else { if (turn == 1) for (int k = list.Length - 1; k >= single + four; k--) One(list[k], turn); Fours(at, list, single, four, true); for (int k = single - 1; k >= 0; k--) One(list[k], turn); }
+        }
+        // Sides of the hide that are still far too long get more turns. All are looked at each time: one that is drawn in may make its neighbour too long.
+        for (int turn = 0, any = 1; fur && any > 0 && turn < 18; turn++)
+        {
+            any = 0; if (turn % 2 == 0) { for (int k = 0; k < single; k++) Far(list[k], ref any); if (Fours(at, list, single, four, false, true)) any++; } else { if (Fours(at, list, single, four, true, true)) any++; for (int k = single - 1; k >= 0; k--) Far(list[k], ref any); }
+        }
+        for (int n = 0; n < count; n++) x[n] = at[n].AsVector3(); return tight;
+
+        void Far(in Link link, ref int any)
+        {
+            ref var a = ref at[link.A]; ref var b = ref at[link.B]; var way = (b - a).AsVector3(); float square = way.LengthSquared(); if (square < TooFar * link.Length * link.Length) return; any++;
+            float l = MathF.Sqrt(square), wa = a.W, wb = b.W; if (wa + wb == 0) return; way *= (l - link.Length) / l * 1.2f / (wa + wb); a += new Vector4(way * wa, 0); b -= new Vector4(way * wb, 0);
+        }
+        void One(in Link link, int turn)
+        {
+            ref var a = ref at[link.A]; ref var b = ref at[link.B]; var way = (b - a).AsVector3(); float l = way.Length(), off = l - link.Length; if (l < 1e-9f || link.Firm < 1 && off > 0) return;
+            float wa = a.W, wb = b.W; if (wa + wb == 0) return; // the meat holds a stuck point, the fingers a pinched one
+            if (off > 0) { float part = off / link.Length; bool bond = stuck[link.A] != stuck[link.B]; if (turn == 0 && part > tight && link.Length > .001f && (!fur || bond)) tight = part; if (bond) { load[stuck[link.A] ? link.A : link.B] += part; pulls[stuck[link.A] ? link.A : link.B] += way * ((stuck[link.A] ? part : -part) / l); } }
             // Membrane hardly stretches but folds without effort.
-            way *= off / l * (off > 0 ? 1.2f : link.Firm * .5f) / (wa + wb); a += way * wa; b -= way * wb;
+            way *= off / l * (off > 0 ? 1.2f : link.Firm * .5f) / (wa + wb); a += new Vector4(way * wa, 0); b -= new Vector4(way * wb, 0);
         }
-        // Sides of the hide that are still far too long get more turns. Most are not, and comparing squares is enough to pass them.
-        if (fur)
+    }
+    private const float TooFar = 1.06f * 1.06f;
+    /// <summary>The same for sides between points that are both free, four at a time; no two of the four share a point. With far, only those that are far too long; returns whether there were any.</summary>
+    private static bool Fours(Vector4[] at, Link[] list, int from, int count, bool back, bool far = false)
+    {
+        ref var p = ref System.Runtime.InteropServices.MemoryMarshal.GetArrayDataReference(at); Vector128<float> tiny = Vector128.Create(1e-9f), pull = Vector128.Create(1.2f), push = Vector128.Create(.5f), limit = Vector128.Create(TooFar); bool any = false;
+        for (int n = 0; n < count; n += 4)
         {
-            if (!ReferenceEquals(sidesOf, busy)) { sidesOf = busy; sides = [.. busy.Where(l => l.Firm == 1).Select(l => (l.A, l.B, l.Length, 1.06f * 1.06f * l.Length * l.Length))]; }
-            for (int turn = 0; turn < 18; turn++)
-            {
-            bool any = false; for (int k = 0; k < sides.Length; k++)
-            {
-                ref readonly var side = ref sides[turn % 2 == 0 ? k : sides.Length - 1 - k]; ref var a = ref at[side.A]; ref var b = ref at[side.B]; var way = b - a; float square = way.LengthSquared(); if (square < side.Far) continue; any = true;
-                float l = MathF.Sqrt(square), wa = give[side.A], wb = give[side.B]; if (wa + wb == 0) continue; way *= (l - side.Length) / l * 1.2f / (wa + wb); a += way * wa; b -= way * wb;
-            }
-            if (!any) break;
-            }
+            int k = from + (back ? count - 4 - n : n); ref readonly var l0 = ref list[k]; ref readonly var l1 = ref list[k + 1]; ref readonly var l2 = ref list[k + 2]; ref readonly var l3 = ref list[k + 3];
+            ref var a0 = ref Unsafe.Add(ref p, l0.A); ref var a1 = ref Unsafe.Add(ref p, l1.A); ref var a2 = ref Unsafe.Add(ref p, l2.A); ref var a3 = ref Unsafe.Add(ref p, l3.A); ref var b0 = ref Unsafe.Add(ref p, l0.B); ref var b1 = ref Unsafe.Add(ref p, l1.B); ref var b2 = ref Unsafe.Add(ref p, l2.B); ref var b3 = ref Unsafe.Add(ref p, l3.B);
+            var (dx, dy, dz, _) = Turned4((b0 - a0).AsVector128(), (b1 - a1).AsVector128(), (b2 - a2).AsVector128(), (b3 - a3).AsVector128());
+            var square = dx * dx + dy * dy + dz * dz; var length = Vector128.Create(l0.Length, l1.Length, l2.Length, l3.Length); var chosen = Vector128<float>.AllBitsSet; if (far) { chosen = Vector128.GreaterThan(square, limit * length * length); if (chosen == Vector128<float>.Zero) continue; any = true; }
+            var long4 = Vector128.Max(tiny, Vector128.Sqrt(square)); var off = (long4 - length) & chosen; var sum = Vector128.Max(tiny, Vector128.Create(a0.W + b0.W, a1.W + b1.W, a2.W + b2.W, a3.W + b3.W)); /* two pinched points do not move at all */
+            var part = off * Vector128.ConditionalSelect(Vector128.GreaterThan(off, Vector128<float>.Zero), pull, push) / (long4 * sum); var (w0, w1, w2, w3) = Turned4(dx * part, dy * part, dz * part, Vector128<float>.Zero);
+            a0 += w0.AsVector4() * a0.W; b0 -= w0.AsVector4() * b0.W; a1 += w1.AsVector4() * a1.W; b1 -= w1.AsVector4() * b1.W; a2 += w2.AsVector4() * a2.W; b2 -= w2.AsVector4() * b2.W; a3 += w3.AsVector4() * a3.W; b3 -= w3.AsVector4() * b3.W;
         }
-        return tight;
+        return any;
+    }
+    /// <summary>Four points as rows become their x, y, z and w, or back.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static (Vector128<float>, Vector128<float>, Vector128<float>, Vector128<float>) Turned4(Vector128<float> a, Vector128<float> b, Vector128<float> c, Vector128<float> d)
+    {
+        if (AdvSimd.Arm64.IsSupported) { var e = AdvSimd.Arm64.ZipLow(a, c); var f = AdvSimd.Arm64.ZipLow(b, d); var g = AdvSimd.Arm64.ZipHigh(a, c); var h = AdvSimd.Arm64.ZipHigh(b, d); return (AdvSimd.Arm64.ZipLow(e, f), AdvSimd.Arm64.ZipHigh(e, f), AdvSimd.Arm64.ZipLow(g, h), AdvSimd.Arm64.ZipHigh(g, h)); }
+        if (Sse.IsSupported) { var e = Sse.UnpackLow(a, c); var f = Sse.UnpackLow(b, d); var g = Sse.UnpackHigh(a, c); var h = Sse.UnpackHigh(b, d); return (Sse.UnpackLow(e, f), Sse.UnpackHigh(e, f), Sse.UnpackLow(g, h), Sse.UnpackHigh(g, h)); }
+        return (Vector128.Create(a[0], b[0], c[0], d[0]), Vector128.Create(a[1], b[1], c[1], d[1]), Vector128.Create(a[2], b[2], c[2], d[2]), Vector128.Create(a[3], b[3], c[3], d[3]));
     }
 
     /// <summary>Cuts the sheet where the moving blade edge went through it. The cut runs along the sides of triangles, whose corners first move onto it.</summary>
