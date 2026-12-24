@@ -1,5 +1,6 @@
 // node eng/verify-js-html.mjs   (no GPU, no .NET)
-// The page's visible HTML (js/engine/ui.js): CSS transitions, animations, transforms, shadows and <img> boxes, against values worked out from CSS.
+// The page's visible HTML (js/engine/ui.js): CSS transitions, animations, transforms, shadows, <img> boxes, grids, pseudo-elements,
+// siblings, letter-spacing and backgrounds, against values worked out from CSS.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -90,4 +91,26 @@ const box = i => { const r = id(i).getBoundingClientRect(); return [r.width, r.h
 assert.deepEqual(['a', 'b', 'c', 'd', 'e'].map(box), [[200, 100], [50, 25], [100, 100], [40, 20], [80, 40]]);
 assert.deepEqual(drawn[2][6], [50, 0, 100, 100]); assert.equal(sent.length, 5); at(40); assert.equal(sent.length, 5);
 id('a').remove(); at(60); assert.deepEqual(sent.at(-1), [1, 0, 0, null]);
+
+// Siblings, pseudo-elements (generated text, transitions, clicks go to the element) and letter-spacing.
+open('#a+p{left:9px}#a~.z{top:7px}p{position:absolute;margin:0}#b{position:absolute;left:0;top:0;width:100px;height:50px}#b::before{content:"\\201C" attr(data-n) "}";color:#010203}#b::after{content:"";position:absolute;left:0;bottom:0;width:20px;height:5px;background:#040506;transition:width 1s linear}#b.on:after{width:60px}#c::before{color:red}',
+  '<i id="a"></i><p id="p">x</p><p id="q" class="z">y</p><div id="b" data-n="7"></div><i id="c">c</i>');
+let l = at(0); assert.deepEqual([rect('p')[0], rect('q')[1]], [9, 7]); assert.equal(document.querySelector('#a + p').id, 'p'); assert.equal(document.querySelectorAll('i ~ div').length, 1); assert.equal(document.querySelector('p + i'), null);
+assert.equal(l.find(i => i[0] === 't' && i[8].join() === '1,2,3,1')[5], '\u201c7}'); assert.equal(l.filter(i => i[0] === 't').length, 4); assert.equal(l.find(i => i[0] === 'f')[3], 20); assert.equal(ui.hit(5, 48).id, 'b');
+const heardP = []; id('b').addEventListener('transitionend', e => heardP.push(e.pseudoElement + e.propertyName)); id('b').className = 'on'; at(100); near(at(600).find(i => i[0] === 'f')[3], 40); at(1101); assert.deepEqual(heardP, ['::afterwidth']);
+assert.equal(getComputedStyle(id('b'), '::before').getPropertyValue('content').slice(0, 7), '"\\201C"');
+open('span{display:inline-block;font-size:10px;transition:letter-spacing 1s linear}#a{letter-spacing:.2em}', '<span id="a">ab cd</span><span id="b">ab cd</span>');
+l = at(0); near(rect('a')[2] - rect('b')[2], 10); assert.deepEqual([l[0][5], l[1][5]], [['ab cd', 2], 'ab cd']); id('a').style.letterSpacing = '4px'; at(1); near(rect('b')[2] + 15, (at(501), rect('a')[2]));
+
+// Grids (all of it is compared with Chrome in artifacts/js-html-css): areas, fr, spans, auto-fill, alignment, percent of an area, and a flex box between top and bottom.
+open('#g{display:grid;width:300px;height:200px;grid-template:"a a" 40px "b c" 1fr / 1fr 3fr;gap:20px}#a{grid-area:a}#b{grid-area:b}#c{grid-area:c;place-self:center end;width:50%;height:50%}#h{display:grid;width:250px;grid-template-columns:repeat(auto-fill,minmax(60px,1fr));gap:10px}#e{grid-column:span 2;height:10px}#f{height:5px}#o{position:fixed;inset:0;display:flex;align-items:center}#i{height:100px;width:10px}',
+  '<div id="g"><div id="a"></div><div id="b"></div><div id="c"></div></div><div id="h"><div id="d"></div><div id="e"></div><div id="f"></div></div><div id="o"><div id="i"></div></div>');
+at(0); for (const [i, r] of Object.entries({a: [0, 0, 300, 40], b: [0, 60, 70, 140], c: [195, 95, 105, 70], d: [0, 200, 76.67, 10], e: [86.67, 200, 163.33, 10], f: [0, 220, 76.67, 5], i: [0, 200, 10, 100]})) close(rect(i), r);
+
+// Backgrounds: images (200 x 100) and gradients in tiles, layers, and a position that moves.
+open('div{width:100px;height:100px}#a{background:url(a.png) center/cover no-repeat,#123}#b{background:url("a.png") 0 0/50px,linear-gradient(red,blue)}#c{background:url(a.png);background-size:10px}#d{background:linear-gradient(90deg,#fff 50%,#000 50%) 0 0/20px 100%;transition:background-position 1s linear;border-radius:5px}', '<div id="a"></div><div id="b"></div><div id="c"></div><div id="d"></div>');
+sent.length = 0; assert.deepEqual(at(0).map(i => i[0]), ['f', 'g', 'p']); for (let k = 0; k < 20 && !sent.length; k++) { await new Promise(r => setTimeout(r, 5)); l = at(20); }
+const kindsB = l.map(i => i[0]); assert.deepEqual([kindsB[0], kindsB[1], kindsB[2]], ['f', 'i', 'g']); assert.deepEqual(l[1].slice(1, 7).concat(l[1][8]), [0, 0, 100, 100, 1, [50, 0, 100, 100], 1]); assert.equal(sent.length, 1);
+assert.equal(kindsB.filter(k => k === 'i').length, 1 + 8); assert.deepEqual(l.filter(i => i[0] === 'p').map(i => i[6].slice(2)), [[10, 5, 10, 5], [20, 100, 20, 100]]);
+id('d').style.backgroundPosition = '10px 0'; at(100); near(at(600).at(-1)[6][0], 5 - 20); for (const i of 'abc') id(i).remove(); for (let k = 0; k < 125; k++) at(700 + k); assert.deepEqual(sent.at(-1), [1, 0, 0, null]);
 fs.rmSync(tmp, {recursive: true, force: true}); console.log('js html: all checks passed');

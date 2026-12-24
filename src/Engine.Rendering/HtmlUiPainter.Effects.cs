@@ -181,9 +181,9 @@ public sealed partial class HtmlUiPainter
         double alpha = Math.Clamp(e.Colors[0][3], 0, 1), px = e.FontSize * scale, sigma = e.Blur * scale / 2;
         if (alpha <= 0 || string.IsNullOrWhiteSpace(e.Text) || !room(1)) return;
         int pad = (int)Math.Ceiling(3 * sigma);
-        var tex = Cached("b" + Key(e.FontWeight, px, sigma, alpha) + string.Join(',', e.Colors[0]) + "|" + e.Text, () =>
+        var tex = Cached("b" + Key(e.FontWeight, px, sigma, alpha) + string.Join(',', e.Colors[0]) + Spacing(e, scale) + "|" + e.Text, () =>
         {
-            var glyphs = text.Cook(e.Text, px, e.FontWeight); var source = glyphs.Rgba;
+            var glyphs = text.Cook(e.Text, px, e.FontWeight, e.LetterSpacing * scale); var source = glyphs.Rgba;
             int w = Math.Min(MaximumSide, glyphs.Width + 2 * pad), h = Math.Min(MaximumSide, glyphs.Height + 2 * pad); var a = new float[w * h];
             for (int y = 0; y < glyphs.Height && y + pad < h; y++) for (int x = 0; x < glyphs.Width && x + pad < w; x++) a[(y + pad) * w + x + pad] = source[(y * glyphs.Width + x) * 4 + 3] / 255f;
             Blur(a, w, h, sigma);
@@ -209,6 +209,63 @@ public sealed partial class HtmlUiPainter
                 if (!room(1)) return;
                 var tex = Cached("i" + Key(e.Image, width, height, tx, ty, s[0], s[1], s[2], s[3], radius) + (canvas.Tilted ? "~" : ""), () => Resample(image, s, width, height, px, py, w, h, radius, canvas.Tilted));
                 canvas.AddImage(tex, new(left + tx, top + ty, w, h), new(1, 1, 1, (float)Math.Clamp(e.Opacity, 0, 1)), null, clip);
+            }
+    }
+
+    // A background in tiles: one tile at the size it is drawn, then the part of the box that each texture covers.
+    private void Pattern(Sink canvas, HtmlDrawItem e, UiBounds r, double scale, UiBounds? clip, Func<int, bool> room)
+    {
+        bool gradient = e.Stops.Length > 0; var image = (Width: 0, Height: 0, Rgba: Array.Empty<byte>());
+        if (!gradient && !images.TryGetValue(e.Image, out image)) return;
+        int left = (int)Math.Round(r.X), top = (int)Math.Round(r.Y), width = (int)Math.Round(r.X + r.Width) - left, height = (int)Math.Round(r.Y + r.Height) - top;
+        if (width <= 0 || height <= 0) return;
+        double x0 = e.Tile[0] * scale, y0 = e.Tile[1] * scale, stepX = e.Tile[4] * scale, stepY = e.Tile[5] * scale, radius = Math.Min(e.Radius * scale, Math.Min(width, height) / 2.0);
+        // Whole pixels, so that the edges of a tile are as sharp as those of the image. A tile larger than the box is only as fine as needed.
+        int tw = Math.Max(1, (int)Math.Round(e.Tile[2] * scale)), th = Math.Max(1, (int)Math.Round(e.Tile[3] * scale));
+        double kx = Math.Max(1, tw / 4096.0), ky = Math.Max(1, th / 4096.0); int mw = (int)(tw / kx), mh = (int)(th / ky);
+        byte[]? tile = null;
+        byte[] Tile()
+        {
+            if (!gradient) return Resample(image, [0, 0, image.Width, image.Height], mw, mh, 0, 0, mw, mh, 0, false).Rgba.ToArray();
+            var px = new byte[mw * mh * 4]; int n = e.Horizontal ? mw : mh; var line = new byte[n * 4];
+            for (int i = 0; i < n; i++) GradientAt(e.Stops, (i + .5) / n, line.AsSpan(i * 4, 4));
+            for (int j = 0; j < mh; j++) { if (e.Horizontal) line.CopyTo(px, j * mw * 4); else for (int i = 0; i < mw; i++) line.AsSpan(j * 4, 4).CopyTo(px.AsSpan((j * mw + i) * 4)); }
+            return px;
+        }
+        // The texel of the tile that each pixel of an axis shows (-1: none). A step within half a pixel of the tile's size leaves no line between.
+        static int[] Map(int from, int count, double first, double step, int size, double k)
+        {
+            var map = new int[count]; if (step > 0 && Math.Abs(step - size) < .51) size = (int)Math.Ceiling(step);
+            for (int i = 0; i < count; i++) { double at = from + i + .5 - first; if (step > 0) at -= Math.Floor(at / step) * step; map[i] = at < 0 || at >= size ? -1 : (int)(at / k); }
+            return map;
+        }
+        string key = "p" + Key(e.Image, width, height, x0, y0, tw, th, stepX, stepY, radius) + (gradient ? GradientKey(e.Horizontal, e.Stops) : "") + (canvas.Tilted ? "~" : "");
+        for (int ty = 0; ty < height; ty += MaximumSide)
+            for (int tx = 0; tx < width; tx += MaximumSide)
+            {
+                int w = Math.Min(MaximumSide, width - tx), h = Math.Min(MaximumSide, height - ty), ox = tx, oy = ty;
+                if (!canvas.Transformed && (left + tx >= canvas.Width || top + ty >= canvas.Height || left + tx + w <= 0 || top + ty + h <= 0)) continue;
+                if (!room(1)) return;
+                var texture = Cached(key + Key(tx, ty), () =>
+                {
+                    var source = tile ??= Tile(); int[] xs = Map(ox, w, x0, stepX, tw, kx), ys = Map(oy, h, y0, stepY, th, ky); var px = new byte[w * h * 4];
+                    for (int j = 0; j < h; j++)
+                    {
+                        if (ys[j] < 0) continue;
+                        int row = Math.Min(ys[j], mh - 1) * mw;
+                        for (int i = 0; i < w; i++)
+                        {
+                            if (xs[i] < 0) continue;
+                            int o = (j * w + i) * 4, p = (row + Math.Min(xs[i], mw - 1)) * 4;
+                            px[o] = source[p]; px[o + 1] = source[p + 1]; px[o + 2] = source[p + 2]; double a = source[p + 3];
+                            if (canvas.Tilted && (ox + i == 0 || oy + j == 0 || ox + i == width - 1 || oy + j == height - 1)) a = 0;
+                            if (radius > 0) a *= Inside(ox + i + .5, oy + j + .5, 0, 0, width, height, radius);
+                            px[o + 3] = (byte)Math.Clamp(a + .5, 0, 255);
+                        }
+                    }
+                    return new Texture2DAsset(w, h, px, TextureColorSpace.Srgb, TextureSampler.Legacy(TextureFilter.Linear, TextureAddress.Clamp, false));
+                });
+                canvas.AddImage(texture, new(left + tx, top + ty, w, h), new(1, 1, 1, (float)Math.Clamp(e.Opacity, 0, 1)), null, clip);
             }
     }
 

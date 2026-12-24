@@ -228,22 +228,26 @@ The page's HTML is drawn by the engine UI over the canvas, from a CSS subset; te
   `img` (PNG, JPEG, BMP, GIF; `width` / `height` attributes, `object-fit`, rounded corners; the missing side follows the shape).
 - CSS from `<style>`, `style=""` and `element.style`: position static / relative / absolute / fixed, top / left / right /
   bottom / inset, width / height (min / max), margin, padding, box-sizing, border, border-radius (one value),
-  background-color, `linear-gradient` (vertical / horizontal), color, font-size, font-weight, `font`, line-height,
-  display block / inline / inline-block / flex / none, `hidden` (as in a browser: a `display` rule of the page wins over it),
+  background-color, `background` in layers of `url()` and `linear-gradient` (vertical / horizontal) with `background-position` / `size`
+  (`cover`, `contain`) / `repeat` (`space`, `round`) / `origin`, color, font-size, font-weight, `font`, line-height, letter-spacing,
+  display block / inline / inline-block / flex / inline-flex / grid / none, `hidden` (as in a browser: a `display` rule of the page wins over it),
   opacity, visibility, pointer-events, text-align,
-  white-space, flex-direction / grow / shrink / basis, gap, align-items, justify-content, overflow (clip), z-index,
+  white-space, flex-direction / grow / shrink / basis, gap, align-* / justify-* / place-*, order, overflow (clip), z-index,
   accent-color, `box-shadow` (several, spread, `inset`), `text-shadow`, `transform` (with
-  `translate` / `rotate` / `scale`, `transform-origin`), `transition`, `animation` with `@keyframes`, `@media` width/height, `var()`. Selectors: tag, #id, .class, [attr], descendant, `>`, `:hover`,
+  `translate` / `rotate` / `scale`, `transform-origin`), `transition`, `animation` with `@keyframes`, `@media` width/height, `var()`. Selectors: tag, #id, .class, [attr], descendant, `>`, `+`, `~`, `::before` / `::after`, `:hover`,
   `:active`, `:focus`, `:checked`, `:disabled`, `:not()`, and the structural ones as `querySelector` has them
   (`:empty`, `:root`, `:first-child`, `:last-child`, `:only-child`, `:*-of-type`, `:nth-child()` and the other `:nth-*`).
   Element properties read and write their attributes as in a browser (`title`, `id`, `className`, `hidden`, `lang`,
   `dir`, `tabIndex`, input `type` / `name` / `disabled`, ...).
+- `display: grid`: `grid-template-columns` / `rows` / `areas` (px, %, `fr`, `auto`, `min-content`, `max-content`, `minmax()`, `fit-content()`, `repeat()`
+  with `auto-fill` / `auto-fit`, named lines), `grid-auto-*`, `grid-column` / `row` / `area` with `span`, gaps and alignment, as in a browser. No `subgrid`.
+- `::before` / `::after`: `content` of strings, escapes and `attr()`; `url()` and `counter()` are named in the log. Clicks go to the element.
 - Pointer over a panel goes to that element (with `:hover`); elsewhere to the canvas. A press and release on the same
   element fires `click`; button, range drag (`input`, then `change`), checkbox / radio, label → control, and select
   (an engine-drawn option list; `input` + `change`) work. The pressed element takes the focus.
 - Outside the subset is named once in the log, not dropped silently: `warn: JS_UI_CSS_UNSUPPORTED <property>`
-  (e.g. filter, `perspective`, letter-spacing, grid, `background-image: url()`), `JS_UI_SELECTOR_UNSUPPORTED` (`+`, `~`,
-  `::before`, other pseudo-classes: the rule is not used), `JS_UI_ELEMENT_UNSUPPORTED` (svg, video, table,
+  (e.g. filter, `perspective`, `flex-wrap`, radial or diagonal gradients, `background-clip`), `JS_UI_SELECTOR_UNSUPPORTED` (other
+  pseudo-elements and pseudo-classes: the rule is not used), `JS_UI_ELEMENT_UNSUPPORTED` (svg, video, table,
   textarea, text inputs, a visible 2D canvas), `JS_UI_QUAD_LIMIT` (over 512 engine UI quads).
 - `transform` is 2D: `rotateX` / `rotateY` flatten the box as a browser does without `perspective`; `getBoundingClientRect`,
   clicks and `overflow` follow it. `animation` has every easing (also per keyframe), delay, count, direction, fill mode and
@@ -252,7 +256,7 @@ The page's HTML is drawn by the engine UI over the canvas, from a CSS subset; te
   every easing, delay and reversal as in a browser, and fires `transitionrun` / `start` / `end` / `cancel`. Setting a value,
   reading `offsetWidth` or `getComputedStyle`, then setting another starts from the first, as in a browser. A moving
   `font-size`, image size or blur makes new textures each frame: prefer moving `transform`, `opacity` and colors.
-- Silently different: text metrics and wrapping, vertical centering instead of baselines, no parent/child margin
+- Silently different: text metrics and wrapping, vertical centering instead of baselines, letter-spacing not drawn in the text of select / input, no parent/child margin
   collapsing, one stacking context, linear-light blending, what a browser paints before the WebGL2 canvas (html / body
   backgrounds) is not drawn, no keyboard default actions (Space/Enter on buttons, Tab, arrow keys on range/select),
   no text input. `JsGameOptions.HtmlUi = false` draws only the canvas and sends every pointer event to it.
@@ -307,10 +311,10 @@ WebGL2 (three.js r174's use, multisampled renderbuffers, blit resolve, multiple 
   Serif JP, monospace → MS Gothic, system-ui → Yu Gothic UI). A family Windows lacks uses the sans-serif font and is
   named once: `JS_FONT_FALLBACK <name>`. `drawImage` (2D canvas, `<img>`, ImageBitmap; scale and move only),
   `getImageData` / `putImageData` / `createImageData`. 2D canvases, `<img>` and ImageBitmaps upload as textures.
-- `querySelector(All)`: tag, #id, .class, [attr], descendant and `>` combinators, comma lists.
+- `querySelector(All)`: tag, #id, .class, [attr], descendant, `>`, `+` and `~` combinators, comma lists.
   `element.style.setProperty` / `getPropertyValue` / `removeProperty` keep values (lil-gui works unchanged).
 Stops with a named diagnostic: Canvas 2D outside the subset (gradients, patterns, shadows, dashes, `drawImage` under a
-rotation), sibling combinators (`+`, `~`) in `querySelector`, `requestPointerLock()` on macOS (`JS_POINTER_LOCK_UNSUPPORTED`),
+rotation), `requestPointerLock()` on macOS (`JS_POINTER_LOCK_UNSUPPORTED`),
 a second WebGL2 canvas, video, other `blitFramebuffer` forms, Web Audio nodes outside the built set,
 `SharedWorker` / `ServiceWorker` (absent), http(s) in workers.
 Silently different (full list: engine spec `js-backend-browser-surface-v1.md`): the visible HTML above, no

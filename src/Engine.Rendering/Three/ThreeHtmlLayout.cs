@@ -540,7 +540,7 @@ public static partial class THREE
             internal bool IsBreak, Space, Keep, Wrap;
             internal string? Word;
             internal Box? Content;
-            internal double Width;
+            internal double Width, Before, After; // the margin of the box that opens or closes here
             internal int Spaces;
         }
         private sealed record Run(Box Owner, Computed Style, Line Line, bool Space) { internal double X, Y, Width, Height; internal string Text = ""; }
@@ -583,7 +583,7 @@ public static partial class THREE
                 display = display.StartsWith("inline", StringComparison.Ordinal) ? "inline-block" : "block";
             }
             if (display == "list-item") display = "block";
-            if (position is "absolute" or "fixed" || parent?.Display == "flex") display = display is "inline-flex" or "flex" ? "flex" : "block";
+            if (position is "absolute" or "fixed" || parent?.Display is "flex" or "inline-flex") display = display is "inline-flex" or "flex" ? "flex" : "block";
             if (position == "sticky") { Note("position: sticky (laid out as relative)"); position = "relative"; }
             var box = new Box(e, s) { Display = display, Position = position };
             foreach (var n in e.Nodes)
@@ -666,9 +666,9 @@ public static partial class THREE
                 {
                     Edges(item, 0);
                     Box[] inner = [.. owners, item];
-                    result.Add(new() { Style = s, Owners = inner, Width = item.Margin[3] + item.Border[3] + item.Padding[3] });
+                    result.Add(new() { Style = s, Owners = inner, Width = item.Margin[3] + item.Border[3] + item.Padding[3], Before = item.Margin[3] });
                     Atoms(item.Children.Where(c => c.InFlow), result, inner);
-                    result.Add(new() { Style = s, Owners = inner, Width = item.Margin[1] + item.Border[1] + item.Padding[1] });
+                    result.Add(new() { Style = s, Owners = inner, Width = item.Margin[1] + item.Border[1] + item.Padding[1], After = item.Margin[1] });
                     if (!measuring) absolutes.AddRange(item.Children.Where(c => !c.InFlow));
                     continue;
                 }
@@ -728,12 +728,18 @@ public static partial class THREE
                         runs.Add(new(a.Owners.Length > 0 ? a.Owners[^1] : container, a.Style, l, a.Word is null)
                             { X = cx, Y = cy + (lh - th) / 2, Width = a.Width, Height = th, Text = a.Word ?? " " });
                     }
+                    // An inline box is as high as its own text with its padding and border, and its margin is outside it.
                     foreach (var o in a.Owners)
                     {
                         o.Fragments ??= [];
-                        if (!o.Fragments.TryGetValue(l, out var f)) { o.Fragments.Add(l, f = new() { Y0 = cy, Y1 = cy + lh }); fragments.Add((o, l)); }
-                        f.X0 = Math.Min(f.X0, cx);
-                        f.X1 = Math.Max(f.X1, cx + a.Width);
+                        if (!o.Fragments.TryGetValue(l, out var f))
+                        {
+                            double th = TextHeight(o.Style), top = cy + (lh - th) / 2;
+                            o.Fragments.Add(l, f = new() { Y0 = top - o.Padding[0] - o.Border[0], Y1 = top + th + o.Padding[2] + o.Border[2] }); fragments.Add((o, l));
+                        }
+                        bool own = o == a.Owners[^1];
+                        f.X0 = Math.Min(f.X0, cx + (own ? a.Before : 0));
+                        f.X1 = Math.Max(f.X1, cx + a.Width - (own ? a.After : 0));
                     }
                     cx += a.Width;
                 }
@@ -780,7 +786,7 @@ public static partial class THREE
             Edges(b, 0);
             if (Declared(b, "width", null) is { } declared) return declared;
             double w = 0;
-            if (b.Display == "flex")
+            if (b.Display is "flex" or "inline-flex")
             {
                 bool row = Row(b);
                 var items = FlexItems(b);
@@ -836,7 +842,7 @@ public static partial class THREE
         // Lays out a box's content at (x, y) with content width w; returns the content height.
         private double LayoutContent(Box b, double x, double y, double w, bool measureOnly)
         {
-            if (b.Display == "flex") return LayoutFlex(b, x, y, w, measureOnly);
+            if (b.Display is "flex" or "inline-flex") return LayoutFlex(b, x, y, w, measureOnly);
             double cy = y, margin = 0;
             var line = new List<Box>();
             foreach (var c in b.Children)
@@ -877,6 +883,8 @@ public static partial class THREE
             }
             (b.X, b.Y, b.W) = (x + left, y + b.Margin[0], bw);
             double? given = forcedHeight ?? Declared(b, "height", null);
+            // A min-height that is more than the content is a height the items fill and are centred in.
+            if (given is null && b.Display is "flex" or "inline-flex" && b.Style["min-height"] is not null) { double high = ContentHeight(b, bw), least = Clamp(b, "height", high, null); if (least > high) given = least; }
             double content = InHeight(b, given, b.ContentX, b.ContentY, bw - b.Horizontal, false);
             b.H = Clamp(b, "height", given ?? content + b.Vertical, null);
             if (!b.Anonymous) placed[b.Element!] = b;
@@ -892,7 +900,8 @@ public static partial class THREE
             var items = FlexItems(b);
             if ((s["flex-direction"] ?? "").EndsWith("reverse", StringComparison.Ordinal)) items.Reverse();
             if (!measureOnly) b.AnonymousItems = items.FindAll(i => i.Anonymous);
-            double? height = Declared(b, "height", null) - b.Vertical, size = row ? w : height;
+            // The content height, when the box has one: declared, stretched, between top and bottom.
+            double? height = b.Anonymous ? null : within, size = row ? w : height;
             foreach (var i in items)
             {
                 Edges(i, w);
