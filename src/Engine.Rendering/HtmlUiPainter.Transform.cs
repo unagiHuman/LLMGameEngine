@@ -94,7 +94,7 @@ public sealed partial class HtmlUiPainter
                     GradientAt(gradient.Stops, Math.Clamp(gradient.Horizontal ? (i + x.From + .5) / x.Size : (j + y.From + .5) / y.Size, 0, 1), o);
                     o[3] = (byte)Math.Round(o[3] * a[j * w + i]);
                 }
-            return new Texture2DAsset(w, h, bytes, TextureColorSpace.Srgb, TextureSampler.Legacy(TextureFilter.Linear, TextureAddress.Clamp, false));
+            return new Texture2DAsset(w, h, bytes, TextureColorSpace.Data, TextureSampler.Legacy(TextureFilter.Linear, TextureAddress.Clamp, false));
         });
         foreach (var v in y.Parts(height, stepY))
             foreach (var u in x.Parts(width, stepX))

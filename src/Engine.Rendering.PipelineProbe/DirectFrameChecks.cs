@@ -84,7 +84,10 @@ internal static partial class Program
         {
             Ui = [new(.151f, .103f, .313f, .54f, new(.27f, .4f, .31f, 1)),
                 new(.25f, .32f, .19f, .21f, new(.68f, .125f, .56f, 1))],
-            Overlay = new UiCanvas(1920, 1080).AddPanel(new(360, 110, 180, 96), new(.7f, .2f, .4f, .55f)).Build()
+            // An engine panel, an HTML one that covers a part of a solid one, and an engine one again: two ways of blending in one overlay.
+            Overlay = UiLayer.Compose(new UiCanvas(1920, 1080).AddPanel(new(360, 110, 180, 96), new(.7f, .2f, .4f, .55f)).AddPanel(new(100, 900, 90, 60), new(.7f, .2f, .4f, 1)).Build(),
+                new UiCanvas(1920, 1080) { Browser = true }.AddPanel(new(130, 900, 60, 60), new(0, .5f, 0, .5f)).Build(),
+                new UiCanvas(1920, 1080).AddPanel(new(160, 900, 30, 60), new(0, .5f, 0, .5f)).Build())
         };
         nint window = NativeDemo.Create(0, "STATIC", "Direct frame verification", 0x10cf0000,
             0, 0, 960, 540, 0, 0, NativeDemo.Module(null), 0);
@@ -114,6 +117,12 @@ internal static partial class Program
                     full.Graph.Passes.Any(p => p.Id == "readback-pass") &&
                     tensor.AsSpan().SequenceEqual(renderer.ReadPipelineTensor("extracted")),
                     "Readback of the last displayed color and explicit extraction agree.");
+                byte[] At(int x) => visible.AsSpan((930 * 1920 + x) * 4, 3).ToArray();
+                static double Light(double v) => v <= .04045 ? v / 12.92 : Math.Pow((v + .055) / 1.055, 2.4);
+                byte[] solid = At(115), html = At(145), both = At(175); double[] green = [0, .5, 0];
+                Check(id + "-html-blend", Enumerable.Range(0, 3).All(c => Math.Abs(html[c] - (solid[c] * .5 + green[c] * 127.5)) <= 1) &&
+                    Enumerable.Range(0, 3).All(c => Math.Abs(Light(both[c] / 255.0) - (Light(html[c] / 255.0) * .5 + green[c] * .5)) < .01),
+                    $"HTML quads blend stored values, engine quads light: {string.Join(',', solid)} {string.Join(',', html)} {string.Join(',', both)}");
                 int maximum = 0, changed = 0;
                 for (int i = 0; i < visible.Length; i += 4)
                 {

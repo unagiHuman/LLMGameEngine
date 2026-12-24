@@ -90,7 +90,7 @@ public sealed partial class HtmlUiPainter
         // The texture as it is drawn at r, in the pixels x..x + w and y..y + h, without what is outside the round boxes.
         private Texture2DAsset Cut(Texture2DAsset texture, UiBounds r, Vector4 uv, int x, int y, int w, int h)
         {
-            var source = texture.Rgba; int tw = texture.Width, th = texture.Height; bool srgb = texture.ColorSpace == TextureColorSpace.Srgb; var px = new byte[w * h * 4];
+            var source = texture.Rgba; int tw = texture.Width, th = texture.Height; var px = new byte[w * h * 4];
             Span<int> at = stackalloc int[4]; Span<float> part = stackalloc float[4];
             for (int j = 0; j < h; j++)
                 for (int i = 0; i < w; i++)
@@ -109,9 +109,9 @@ public sealed partial class HtmlUiPainter
                         (part[0], part[1], part[2], part[3]) = ((1 - fu) * (1 - fv), fu * (1 - fv), (1 - fu) * fv, fu * fv);
                         for (int c = 0; c < 4; c++)
                         {
-                            float sum = 0; bool light = srgb && c < 3;
-                            for (int q = 0; q < 4; q++) sum += part[q] * (light ? Lin(source[at[q] + c]) : source[at[q] + c]);
-                            o[c] = (byte)Math.Clamp((light ? 255 * (sum <= .0031308f ? sum * 12.92f : 1.055f * MathF.Pow(sum, 1 / 2.4f) - .055f) : sum) + .5f, 0, 255);
+                            float sum = 0;
+                            for (int q = 0; q < 4; q++) sum += part[q] * source[at[q] + c];
+                            o[c] = (byte)Math.Clamp(sum + .5f, 0, 255);
                         }
                     }
                     o[3] = (byte)Math.Round(o[3] * inside);

@@ -73,7 +73,7 @@ public sealed partial class HtmlUiPainter(IHtmlTextRasterizer text)
     public UiLayer? Build(IReadOnlyList<HtmlDrawItem> items, int width, int height, double scale)
     {
         frame++; int quads = 0;
-        var output = new UiCanvas(width, height); var flat = new Sink(output, Room) { Cached = Cached };
+        var output = new UiCanvas(width, height) { Browser = true }; var flat = new Sink(output, Room) { Cached = Cached };
         bool Room(int n)
         {
             if (quads + n <= UiCanvas.MaximumQuads) { quads += n; return true; }
@@ -136,7 +136,8 @@ public sealed partial class HtmlUiPainter(IHtmlTextRasterizer text)
                     var color = Color(e.Colors[0]);
                     if (color.W <= 0 || string.IsNullOrWhiteSpace(e.Text) || !Room(1)) break;
                     double px = e.FontSize * scale;
-                    var tex = Cached($"t|{e.FontWeight}|{px.ToString("R", CultureInfo.InvariantCulture)}{Spacing(e, scale)}|{e.Text}", () => text.Cook(e.Text, px, e.FontWeight, e.LetterSpacing * scale));
+                    int light = Lightness(e.Colors[0]);
+                    var tex = Cached($"t{light}|{e.FontWeight}|{px.ToString("R", CultureInfo.InvariantCulture)}{Spacing(e, scale)}|{e.Text}", () => Weighed(text.Cook(e.Text, px, e.FontWeight, e.LetterSpacing * scale), light));
                     canvas.AddImage(tex, new((float)Math.Round(r.X) - text.Padding, (float)Math.Round(r.Y) - text.Padding, tex.Width, tex.Height), color, null, clip);
                     break;
                 }
@@ -146,6 +147,27 @@ public sealed partial class HtmlUiPainter(IHtmlTextRasterizer text)
         // which can be as large as the page and new in each frame while it moves, after 2.
         foreach (var key in textures.Where(p => frame - p.Value.Used > (p.Key[0] is 'p' or 'k' ? 2 : 120)).Select(p => p.Key).ToList()) textures.Remove(key);
         return quads == 0 ? null : output.Build();
+    }
+
+    // Chrome (Skia) draws the edges of light text stronger and those of dark text a little weaker, by the lightness of its colour in 8 steps:
+    // as if it were blended in linear light over its opposite, with more contrast for dark text. Gamma and contrast fit Chrome on Windows.
+    private static int Lightness(double[] c) => (int)Math.Clamp(.2126 * c[0] + .7152 * c[1] + .0722 * c[2] + .5, 0, 255) >> 5;
+    private static readonly byte[]?[] Weights = new byte[8][];
+    private static Texture2DAsset Weighed(Texture2DAsset glyphs, int light)
+    {
+        var table = Weights[light];
+        if (table is null)
+        {
+            const double gamma = 2.2; double text = light / 7.0, under = 1 - text, a = Math.Pow(text, gamma), b = Math.Pow(under, gamma); table = new byte[256];
+            for (int i = 0; i < 256; i++)
+            {
+                double x = i / 255.0; x += (1 - x) * x * b;
+                table[i] = (byte)Math.Clamp(255 * (Math.Pow(a * x + b * (1 - x), 1 / gamma) - under) / (text - under) + .5, 0, 255);
+            }
+            Weights[light] = table;
+        }
+        var px = glyphs.Rgba; for (int i = 3; i < px.Length; i += 4) px[i] = table[px[i]];
+        return new Texture2DAsset(glyphs.Width, glyphs.Height, px, glyphs.ColorSpace, glyphs.Sampler);
     }
 
     private static string Spacing(HtmlDrawItem e, double scale) => e.LetterSpacing == 0 ? "" : "+" + (e.LetterSpacing * scale).ToString("R", CultureInfo.InvariantCulture);
@@ -244,12 +266,11 @@ public sealed partial class HtmlUiPainter(IHtmlTextRasterizer text)
 
     private static string GradientKey(bool horizontal, double[][] stops) => "g|" + (horizontal ? "h" : "v") +
         string.Join('|', stops.Select(s => string.Join(',', s.Select(v => v.ToString("R", CultureInfo.InvariantCulture)))));
-    // sRGB stops in an sRGB texture (the GPU decodes to linear as it samples).
     private Texture2DAsset Gradient(bool horizontal, double[][] stops) => Cached(GradientKey(horizontal, stops), () =>
     {
         const int n = 256; var px = new byte[n * 4];
         for (int i = 0; i < n; i++) GradientAt(stops, (i + 0.5) / n, px.AsSpan(i * 4, 4));
-        return new Texture2DAsset(horizontal ? n : 1, horizontal ? 1 : n, px, TextureColorSpace.Srgb,
+        return new Texture2DAsset(horizontal ? n : 1, horizontal ? 1 : n, px, TextureColorSpace.Data,
             TextureSampler.Legacy(TextureFilter.Linear, TextureAddress.Clamp, false));
     });
     private static void GradientAt(double[][] stops, double t, Span<byte> px)
@@ -274,8 +295,8 @@ public sealed partial class HtmlUiPainter(IHtmlTextRasterizer text)
         return shape[5] == 0 ? t : length > 1e-9 ? first + (t - first) - Math.Floor((t - first) / length) * length : stops[^1][0];
     }
 
-    private static float Lin(double c) { c /= 255; return (float)(c <= 0.04045 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4)); }
-    private static Vector4 Color(double[] c) => new(Lin(c[0]), Lin(c[1]), Lin(c[2]), (float)Math.Clamp(c[3], 0, 1));
+    // All colours and textures here are sRGB values and are blended as such, like in a browser (UiImageQuad.Browser).
+    private static Vector4 Color(double[] c) => new((float)Math.Clamp(c[0] / 255, 0, 1), (float)Math.Clamp(c[1] / 255, 0, 1), (float)Math.Clamp(c[2] / 255, 0, 1), (float)Math.Clamp(c[3], 0, 1));
     private static UiBounds? Clip(double[]? c, double scale)
     {
         if (c is null) return null;

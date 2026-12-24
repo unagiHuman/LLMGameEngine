@@ -94,11 +94,12 @@ public sealed unsafe partial class ForwardRenderer
         Transition(image, ImageLayout.TransferDstOptimal, ImageLayout.ShaderReadOnlyOptimal,
             PipelineStageFlags.TransferBit, PipelineStageFlags.FragmentShaderBit, AccessFlags.TransferWriteBit, AccessFlags.ShaderReadBit);
     }
-    private readonly Dictionary<NativeImage, (ImageView View, Framebuffer Framebuffer)> _overlayTargets =
-        new(ReferenceEqualityComparer.Instance);
-    private RenderPass _overlayPass;
+    private sealed record OverlayView(ImageView View, Framebuffer Framebuffer);
+    // For each image: its sRGB view (blends in linear light) and its plain one (blends the stored values, as a browser does).
+    private readonly Dictionary<NativeImage, OverlayView?[]> _overlayTargets = new(ReferenceEqualityComparer.Instance);
+    private RenderPass _overlayPass, _overlayBrowserPass;
     private PipelineLayout _overlayLayout;
-    private Pipeline _overlayPipeline;
+    private Pipeline _overlayPipeline, _overlayBrowserPipeline;
     private readonly record struct OverlayResult(int Quads, int Textures, ulong Bytes, long Serial, CompiledRenderGraph? Graph, string Scope);
     private readonly Dictionary<(string Access, bool Readback), CompiledRenderGraph> _overlayGraphs = new();
     private readonly HashSet<string> _overlayWanted = new(StringComparer.Ordinal);
@@ -127,26 +128,35 @@ public sealed unsafe partial class ForwardRenderer
         if (_overlayShaderPaths is null) return;
         _vk.GetPhysicalDeviceFormatProperties(_physical, Format.R8G8B8A8Srgb, out var properties);
         if ((properties.OptimalTilingFeatures & FormatFeatureFlags.ColorAttachmentBlendBit) == 0) throw new RenderContractException("UI_SRGB_BLEND_UNAVAILABLE");
-        var attachment = Attachment(Format.R8G8B8A8Srgb, ImageLayout.ColorAttachmentOptimal); attachment.LoadOp = AttachmentLoadOp.Load;
-        var color = new AttachmentReference(0, ImageLayout.ColorAttachmentOptimal);
-        var subpass = new SubpassDescription { PipelineBindPoint = PipelineBindPoint.Graphics, ColorAttachmentCount = 1, PColorAttachments = &color };
-        var pass = new RenderPassCreateInfo { SType = StructureType.RenderPassCreateInfo, AttachmentCount = 1, PAttachments = &attachment, SubpassCount = 1, PSubpasses = &subpass };
-        Check(_vk.CreateRenderPass(_device, in pass, null, out _overlayPass), "UiCreatePass"); Created();
+        _overlayPass = CreateOverlayPass(Format.R8G8B8A8Srgb); _overlayBrowserPass = CreateOverlayPass(Format.R8G8B8A8Unorm);
         var descriptor = _materialLayout;
         var layout = new PipelineLayoutCreateInfo { SType = StructureType.PipelineLayoutCreateInfo, SetLayoutCount = 1, PSetLayouts = &descriptor };
         Check(CreateBudgetPipelineLayout(_device, in layout, null, out _overlayLayout), "UiCreateLayout"); Created();
         _overlayPipeline = Pipeline(SpirvAsset.Read(_overlayShaderPaths.Vertex, 0), SpirvAsset.Read(_overlayShaderPaths.Fragment, 4),
             _overlayPass, _overlayLayout, false, true, imageUi: true);
+        _overlayBrowserPipeline = Pipeline(SpirvAsset.Read(_overlayShaderPaths.Vertex, 0), SpirvAsset.Read(_overlayShaderPaths.Fragment, 4),
+            _overlayBrowserPass, _overlayLayout, false, true, imageUi: true);
         _overlayVertices = Buffer((ulong)_overlayBytes.Length, BufferUsageFlags.VertexBufferBit);
+    }
+
+    private RenderPass CreateOverlayPass(Format format)
+    {
+        var attachment = Attachment(format, ImageLayout.ColorAttachmentOptimal); attachment.LoadOp = AttachmentLoadOp.Load;
+        var color = new AttachmentReference(0, ImageLayout.ColorAttachmentOptimal);
+        var subpass = new SubpassDescription { PipelineBindPoint = PipelineBindPoint.Graphics, ColorAttachmentCount = 1, PColorAttachments = &color };
+        var pass = new RenderPassCreateInfo { SType = StructureType.RenderPassCreateInfo, AttachmentCount = 1, PAttachments = &attachment, SubpassCount = 1, PSubpasses = &subpass };
+        Check(_vk.CreateRenderPass(_device, in pass, null, out var created), "UiCreatePass"); Created();
+        return created;
     }
 
     // The shared pipeline allocates its output lazily. Bind the image actually
     // being published, retaining both targets across direct/fallback switches.
-    private Framebuffer OverlayFramebuffer(NativeImage target)
+    private Framebuffer OverlayFramebuffer(NativeImage target, bool browser)
     {
-        if (_overlayTargets.TryGetValue(target, out var cached)) return cached.Framebuffer;
+        if (!_overlayTargets.TryGetValue(target, out var views)) _overlayTargets.Add(target, views = new OverlayView?[2]);
+        if (views[browser ? 1 : 0] is { } cached) return cached.Framebuffer;
         var view = new ImageViewCreateInfo { SType = StructureType.ImageViewCreateInfo, Image = target.Handle, ViewType = ImageViewType.Type2D,
-            Format = Format.R8G8B8A8Srgb, SubresourceRange = new(ImageAspectFlags.ColorBit, 0, 1, 0, 1) };
+            Format = browser ? Format.R8G8B8A8Unorm : Format.R8G8B8A8Srgb, SubresourceRange = new(ImageAspectFlags.ColorBit, 0, 1, 0, 1) };
         // A shared UNORM slot can also be a storage image. Its sRGB view is attachment-only.
         var usage = new ImageViewUsageCreateInfo { SType = StructureType.ImageViewUsageCreateInfo, Usage = ImageUsageFlags.ColorAttachmentBit };
         if (_presentation is { Tiled: true }) view.PNext = &usage;
@@ -154,10 +164,10 @@ public sealed unsafe partial class ForwardRenderer
         Framebuffer framebuffer = default;
         try
         {
-            var create = new FramebufferCreateInfo { SType = StructureType.FramebufferCreateInfo, RenderPass = _overlayPass, AttachmentCount = 1,
+            var create = new FramebufferCreateInfo { SType = StructureType.FramebufferCreateInfo, RenderPass = browser ? _overlayBrowserPass : _overlayPass, AttachmentCount = 1,
                 PAttachments = &imageView, Width = target.Width, Height = target.Height, Layers = 1 };
             Check(_vk.CreateFramebuffer(_device, in create, null, out framebuffer), "UiCreateFramebuffer"); Created();
-            _overlayTargets.Add(target, (imageView, framebuffer));
+            views[browser ? 1 : 0] = new(imageView, framebuffer);
             return framebuffer;
         }
         catch
@@ -165,6 +175,15 @@ public sealed unsafe partial class ForwardRenderer
             if (framebuffer.Handle != 0) { _vk.DestroyFramebuffer(_device, framebuffer, null); Destroyed(); }
             _vk.DestroyImageView(_device, imageView, null); Destroyed();
             throw;
+        }
+    }
+    private void DestroyOverlayViews(OverlayView?[] views)
+    {
+        foreach (var view in views)
+        {
+            if (view is null) continue;
+            _vk.DestroyFramebuffer(_device, view.Framebuffer, null); Destroyed();
+            _vk.DestroyImageView(_device, view.View, null); Destroyed();
         }
     }
     private void ValidateUiOverlay(UiLayer? layer)
@@ -314,13 +333,26 @@ public sealed unsafe partial class ForwardRenderer
             }
             if (pass.Id == "image-ui-pass")
             {
-                var begin = new RenderPassBeginInfo { SType = StructureType.RenderPassBeginInfo, RenderPass = _overlayPass, Framebuffer = OverlayFramebuffer(target),
-                    RenderArea = new(new(0, 0), new(target.Width, target.Height)) };
-                _vk.CmdBeginRenderPass(_command, in begin, SubpassContents.Inline); Viewport(target.Width, target.Height);
-                _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, _overlayPipeline);
+                void BeginOverlay(bool browser)
+                {
+                    var begin = new RenderPassBeginInfo { SType = StructureType.RenderPassBeginInfo, RenderPass = browser ? _overlayBrowserPass : _overlayPass,
+                        Framebuffer = OverlayFramebuffer(target, browser), RenderArea = new(new(0, 0), new(target.Width, target.Height)) };
+                    _vk.CmdBeginRenderPass(_command, in begin, SubpassContents.Inline); Viewport(target.Width, target.Height);
+                    _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, browser ? _overlayBrowserPipeline : _overlayPipeline);
+                }
+                bool asBrowser = layer.Quads[0].Browser; BeginOverlay(asBrowser);
                 VkBuffer buffer = _overlayVertices!.Handle; ulong offset = 0; _vk.CmdBindVertexBuffers(_command, 0, 1, in buffer, in offset);
                 for (int q = 0; q < layer.Quads.Count; q++)
                 {
+                    if (layer.Quads[q].Browser != asBrowser)
+                    {
+                        // The other way of blending: through the other view of the same image, after what is drawn so far.
+                        _vk.CmdEndRenderPass(_command);
+                        Transition(target, ImageLayout.ColorAttachmentOptimal, ImageLayout.ColorAttachmentOptimal,
+                            PipelineStageFlags.ColorAttachmentOutputBit, PipelineStageFlags.ColorAttachmentOutputBit,
+                            AccessFlags.ColorAttachmentWriteBit, AccessFlags.ColorAttachmentReadBit | AccessFlags.ColorAttachmentWriteBit);
+                        BeginOverlay(asBrowser = !asBrowser);
+                    }
                     var set = _overlayTextures[replaced ?? layer.Quads[q].Texture.ContentSha256].Target.Set;
                     _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, _overlayLayout, 0, 1, in set, 0, null);
                     _vk.CmdDraw(_command, 6, 1, (uint)q * 6, 0);
@@ -371,14 +403,12 @@ public sealed unsafe partial class ForwardRenderer
         if (_hudUpload is not null) { Free(_hudUpload); _hudUpload = null; }
         _liveHud = null;
         foreach (var texture in _overlayTextures.Values) FreeMaterialDescriptors(texture.Target); _overlayTextures.Clear();
-        if (_overlayPipeline.Handle != 0) { _vk.DestroyPipeline(_device, _overlayPipeline, null); Destroyed(); }
-        foreach (var target in _overlayTargets.Values)
-        {
-            _vk.DestroyFramebuffer(_device, target.Framebuffer, null); Destroyed();
-            _vk.DestroyImageView(_device, target.View, null); Destroyed();
-        }
+        foreach (var pipeline in (Pipeline[])[_overlayPipeline, _overlayBrowserPipeline])
+            if (pipeline.Handle != 0) { _vk.DestroyPipeline(_device, pipeline, null); Destroyed(); }
+        foreach (var views in _overlayTargets.Values) DestroyOverlayViews(views);
         _overlayTargets.Clear();
-        if (_overlayPass.Handle != 0) { _vk.DestroyRenderPass(_device, _overlayPass, null); Destroyed(); }
+        foreach (var pass in (RenderPass[])[_overlayPass, _overlayBrowserPass])
+            if (pass.Handle != 0) { _vk.DestroyRenderPass(_device, pass, null); Destroyed(); }
         if (_overlayLayout.Handle != 0) { _vk.DestroyPipelineLayout(_device, _overlayLayout, null); Destroyed(); }
     }
 }
