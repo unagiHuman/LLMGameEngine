@@ -42,6 +42,13 @@ game thread; its WebGL2 calls run on the engine's Vulkan device and draw the win
   (used again, it is decoded once more and then kept). To use less: compressed textures (KTX2; BC7 on Windows is a quarter
   of RGBA8), smaller render targets, targets that share memory (`discardTarget`, below), and no second copy of a geometry's
   arrays.
+- `gpuFrameMs` and `gpuPageMs` in `--stats` are GPU times from the device's own clock (`median`, `p95`, `p99`, `max`, `mean`;
+  the first 30 frames are left out, as everywhere in the summary). `gpuFrameMs` is the whole engine frame: the page's drawing,
+  its visible HTML and the output. `gpuPageMs` is the page's drawing (three.js) alone. The frame interval cannot fall below the
+  display's refresh, so `gpuFrameMs` is what tells how much room is left. The copy to the window and the desktop's
+  composition are in neither. A GPU with little to do lowers its clock, so a light scene at 60 Hz reads longer than the same
+  work takes under load (measured: about 1.6 times at 5 ms, 3 times at 2 ms): the room left is larger than it looks, and two
+  runs compare only with the same scene, size and power state. Empty (`{}`) on a device without timestamps.
 - `--stats` also writes `presentation` (the window's monitor and refresh rate, the share of measured frames the window
   was in front and who was in front otherwise, DWM's composition rate, and on `DxgiFlip` how many presents were composed,
   shown through an overlay or by independent flip) and `presenter` (present mode, present fence, queue depth). Compare
