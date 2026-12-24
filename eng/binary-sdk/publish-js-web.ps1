@@ -3,7 +3,7 @@
 #   publish-js-web.ps1 -Project <game> -OutputDirectory <new folder> [-Product <built product>] [-Html src/index.html]
 # It takes the pages from a product (built here when none is given), where src/*.compute.ts are already converted: their
 # kernels run as WGSL on the browser's WebGPU. The page's import map gets the entries it lacks: three, three/webgpu,
-# three/tsl, three/addons/ and engine/compute. C# parts (Step, offload, engine/physics) are not in a browser build.
+# three/tsl, three/addons/, engine/compute and engine/motion (which has nothing to offer there: null). C# parts (Step, offload, engine/physics) are not in a browser build.
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$Project,[Parameter(Mandatory)][string]$OutputDirectory,[string]$Product,[string]$Html='src/index.html',[string]$Dotnet)
 $ErrorActionPreference='Stop'
@@ -46,6 +46,7 @@ try{
     }
     $null=[IO.Directory]::CreateDirectory((Join-Path $output 'engine'))
     Copy-Item -LiteralPath (Join-Path $from 'js/engine/compute.js') -Destination (Join-Path $output 'engine/compute.js')
+    Copy-Item -LiteralPath (Join-Path $from 'js/engine/motion.js') -Destination (Join-Path $output 'engine/motion.js')
 
     $up='../'*($Html.Split('/').Count-1)
     if(-not $up){$up='./'}
@@ -60,7 +61,7 @@ try{
     # As three.js' own WebGPU examples: a page on three/webgpu gets the same build for 'three' (its addons import that).
     $main=if($scripts -match "['""]three/webgpu['""]"){'three.webgpu.js'}else{'three.module.js'}
     $defaults=[ordered]@{'three'="${up}node_modules/three/build/$main";'three/webgpu'="${up}node_modules/three/build/three.webgpu.js"
-        'three/tsl'="${up}node_modules/three/build/three.tsl.js";'three/addons/'="${up}node_modules/three/examples/jsm/";'engine/compute'="${up}engine/compute.js"}
+        'three/tsl'="${up}node_modules/three/build/three.tsl.js";'three/addons/'="${up}node_modules/three/examples/jsm/";'engine/compute'="${up}engine/compute.js";'engine/motion'="${up}engine/motion.js"}
     $file=Join-Path $output $Html
     $text=[IO.File]::ReadAllText($file)
     $found=[regex]::Match($text,'(?is)<script\b[^>]*\btype\s*=\s*["'']?importmap["'']?[^>]*>(.*?)</script>')

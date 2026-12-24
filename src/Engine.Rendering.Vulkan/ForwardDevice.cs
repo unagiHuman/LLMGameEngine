@@ -92,6 +92,7 @@ public sealed unsafe partial class ForwardRenderer
         _gpuProfilePreciseCoverage = _gpuProfileDrawsEnabled && _gpuProfileCoverageRequested && selectedFeatures.OcclusionQueryPrecise;
         var enabledFeatures=new PhysicalDeviceFeatures{IndependentBlend=_independentBlendEnabled,SamplerAnisotropy=textureAnisotropy,FillModeNonSolid=_wireframeSupported,TextureCompressionBC=_blockCompressionEnabled,TextureCompressionAstcLdr=_astcEnabled};
         enabledFeatures.FragmentStoresAndAtomics = selectedFeatures.FragmentStoresAndAtomics;
+        enabledFeatures.ShaderStorageImageExtendedFormats = selectedFeatures.ShaderStorageImageExtendedFormats; // FSR 2 (js-three)
         enabledFeatures.OcclusionQueryPrecise = _gpuProfilePreciseCoverage;
         _shadowStatisticsSupported = _shadowStatisticsRequested && !IsDeferred && selectedFeatures.PipelineStatisticsQuery;
         _colorStatisticsSupported = _colorStatisticsRequested && !IsDeferred && selectedFeatures.PipelineStatisticsQuery;

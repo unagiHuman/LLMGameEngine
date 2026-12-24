@@ -13,6 +13,9 @@
     <PackageReference Include="Silk.NET.Shaderc" Version="[2.23.0]" />
     <PackageReference Include="Silk.NET.Shaderc.Native" Version="[2.23.0]" />
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="../../third_party/amd-fidelityfx-fsr2-2.2.1/shaders/*" LogicalName="fsr2/%(Filename)%(Extension)" />
+  </ItemGroup>
   <ItemGroup Condition="'$(EngineSdkLibraries)' == ''">
     <ProjectReference Include="../Engine.Rendering.Vulkan/Engine.Rendering.Vulkan.csproj" />
   </ItemGroup>
