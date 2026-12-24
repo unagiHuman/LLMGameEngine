@@ -24,7 +24,7 @@ public static class MeatLeg
         new(new(.040, .000, .069), new(.122, .027, .024), .20), new(new(.136, .004, -.006), new(.052, .044, .064), 0)
     ];
     private readonly record struct Rod(P3 A, P3 B, double Ra, double Rb);
-    private static readonly Rod shank = new(new(-.066, 0, .008), new(-.158, 0, .001), .034, .0125), core = new(new(.130, 0, .006), new(-.070, 0, .000), .036, .030);
+    private static readonly Rod shank = new(new(-.066, .013, .017), new(-.158, .007, .006), .032, .0120), core = new(new(.130, 0, .006), new(-.052, .002, .002), .036, .030);
     // Thigh bone, its head, the two halves of the knee, shin bone, hock.
     private static readonly Rod[] bones =
     [

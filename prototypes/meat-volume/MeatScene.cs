@@ -137,7 +137,7 @@ internal sealed class MeatScene
         {
             var patch = undrawn[at];
             var points = new SurfaceVertex[patch.Vertices.Count]; var flesh = new Vector2[points.Length];
-            for (int i = 0; i < points.Length; i++) { points[i] = tissue.Uneven(patch.Vertices[i]); flesh[i] = tissue.At(patch.Vertices[i].Position); if (volume.Kind is not null && !patch.Vertices[i].IsCut && flesh[i].X > .004f) flesh[i].Y = .95f; /* parted along a seam */ if (Skin is { Fur: false } && !patch.Vertices[i].IsCut) flesh[i].Y = Math.Min(flesh[i].Y, .40f); if (volume.IsBone(patch.Vertices[i].Anchor)) flesh[i].Y = 2; }
+            for (int i = 0; i < points.Length; i++) { points[i] = tissue.Uneven(patch.Vertices[i]); flesh[i] = tissue.At(patch.Vertices[i].Position); if (volume.Kind is not null && !patch.Vertices[i].IsCut && flesh[i].X > .004f) flesh[i].Y = .90f + .09f * Math.Clamp((flesh[i].X - .004f) / .010f, 0, 1); /* parted along a seam; the rest tells how far in */ if (Skin is { Fur: false } && !patch.Vertices[i].IsCut) flesh[i].Y = Math.Min(flesh[i].Y, .40f); if (volume.IsBone(patch.Vertices[i].Anchor)) flesh[i].Y = 2; }
             patch.Drawn = (points, flesh);
         });
         foreach (var (key, list) in parts)
@@ -551,11 +551,11 @@ internal static class MeatGlsl
     /// </summary>
     public static string Leg()
     {
-        string s = Skinned.Replace("smoothstep(0.30, 0.56, membrane", "smoothstep(0.47, 0.66, membrane"); int from = s.IndexOf("// Two sheets between muscles", StringComparison.Ordinal), to = s.IndexOf("// Silverskin: a thin", StringComparison.Ordinal);
+        string s = Skinned.Replace("smoothstep(0.30, 0.56, membrane", "smoothstep(0.47, 0.66, membrane").Replace("film * (0.30 + 0.40 * cloud)", "film * (0.10 + 0.62 * smoothstep(0.30, 0.70, 0.6 * cloud + 0.4 * strand))").Replace("web * 0.30 * film", "web * 0.22 * film").Replace("vec3(0.250, 0.235, 0.330) *", "vec3(0.215, 0.180, 0.250) *"); int from = s.IndexOf("// Two sheets between muscles", StringComparison.Ordinal), to = s.IndexOf("// Silverskin: a thin", StringComparison.Ordinal);
         s = s[..from] + """
             float uneven = fast(q * 95.0), seam = 0.0; vec2 own = muscle(p); float bone = step(1.2, vUv.y) * (1.0 - cut);
                 // No two muscles have quite the same red.
-                float shade = fract(own.x * 0.618); color *= mix(vec3(0.72, 0.70, 0.84), vec3(1.02, 0.94, 0.96), shade) * mix(vec3(1.0), vec3(0.66, 0.60, 0.80), cut);
+                float shade = fract(own.x * 0.618); color *= mix(vec3(0.60, 0.74, 1.00), vec3(0.82, 0.92, 1.12), shade) * mix(vec3(1.0), vec3(0.66, 0.60, 0.80), cut);
                 if (own.y < 0.012 + 2.0 * pixel) {
                     float life = fast(q * vec3(24.0, 42.0, 42.0) + 9.0), wide = mix(0.0022, 0.0014, cut) * (0.35 + 1.5 * uneven * smoothstep(0.15, 0.75, life)) + 0.0011 * (fast(q * vec3(150.0, 520.0, 520.0) + 2.0) - 0.5);
                     seam = (1.0 - smoothstep(max(wide, 0.0), max(wide, 0.0) + 0.0012 + pixel, own.y));
@@ -566,7 +566,20 @@ internal static class MeatGlsl
             """ + s[to..];
         s = s.Replace("(vColor.rgb - 0.5) * 0.4;", "(vColor.rgb - 0.5) * 0.48;").Replace("float brown = cut > 0.5 ? vUv.y : vUv.x, membrane = cut > 0.5 ? 0.0 : vUv.y;", "float brown = cut > 0.5 ? vUv.y : vUv.x, membrane = cut > 0.5 ? 0.0 : min(vUv.y, 1.0);");
         s = s.Replace("void main() {", MeatLeg.Glsl() + "void main() {").Replace("// Cooking: the red turns pink", """
-            if (bone > 0.5) {
+            float parted = (1.0 - cut) * (1.0 - bone) * smoothstep(0.78, 0.90, membrane);
+                if (parted > 0.0) {
+                    // A face that was drawn off its neighbour: wet burgundy flesh with its fibres showing, silver film left on it in patches, a few white threads, a pale frayed rim.
+                    float inside = smoothstep(0.90, 0.99, membrane), patch1 = fast(q * vec3(13.0, 27.0, 27.0) + 91.0), fine = fast(q * vec3(52.0, 390.0, 390.0) + 17.0), fray = fast(q * vec3(120.0, 160.0, 160.0) + 41.0);
+                    vec3 bare = vec3(0.086, 0.017, 0.031) * (0.55 + 0.55 * strand + 0.45 * fine) * mix(0.85, 1.15, cloud);
+                    float left1 = smoothstep(0.50, 0.66, patch1 + 0.16 * (strand - 0.5) + 0.10 * (fray - 0.5));
+                    bare = mix(bare, vec3(0.235, 0.165, 0.225) * (0.65 + 0.7 * fine), left1 * (0.35 + 0.35 * cloud));
+                    vec2 net = abs(fract(vec2(q.x * 0.55 + q.z + 0.5 * q.y, q.x * 0.30 - q.z + 0.7 * q.y) * vec2(23.0, 17.0) + 1.3 * vec2(fast(q * 21.0 + 33.0), fast(q * 17.0 + 63.0))) - 0.5); float wide1 = 0.012 + 20.0 * pixel; vec2 on = (1.0 - smoothstep(vec2(0.3 * wide1), vec2(wide1), net)) * smoothstep(vec2(0.50), vec2(0.68), vec2(fast(q * vec3(23.0, 37.0, 37.0) + 71.0), fast(q * vec3(29.0, 41.0, 41.0) + 7.0)));
+                    float thread = max(on.x, 0.8 * on.y) * min(1.0, 0.022 / wide1);
+                    bare = mix(bare, vec3(0.520, 0.370, 0.370), 0.55 * thread);
+                    float rim = (1.0 - smoothstep(0.10, 0.75, inside + 0.8 * (fray - 0.5))) * smoothstep(0.30, 0.55, cloud + 0.3 * (fray - 0.5)); bare = mix(bare, vec3(0.470, 0.275, 0.255) * (0.75 + 0.5 * fray), 0.70 * rim);
+                    color = mix(color, bare, parted); film = mix(film, 0.25 + 0.55 * left1, parted); seam *= 1.0 - parted; dome = mix(dome, 0.00055 * fine + 0.00045 * strand + 0.0006 * rim * fray, parted);
+                }
+                if (bone > 0.5) {
                     // Living bone is not white: ivory with a pink cast, thin red threads of meat left on it, bluish gristle at its ends.
                     float pit = fast(q * vec3(210.0, 330.0, 330.0) + 13.0), left = smoothstep(0.56, 0.80, 0.55 * strand + 0.45 * cloud), gristle = smoothstep(0.150, 0.162, p.x) + smoothstep(-0.172, -0.180, p.x);
                     color = mix(vec3(0.600, 0.450, 0.360), vec3(0.700, 0.580, 0.470), 0.6 * uneven + 0.4 * pit); color = mix(color, vec3(0.480, 0.190, 0.160), 0.45 * smoothstep(0.45, 0.80, cloud)); color = mix(color, vec3(0.300, 0.040, 0.032), 0.75 * left);

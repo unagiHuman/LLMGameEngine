@@ -44,17 +44,32 @@ public static class LegChecks
             var (v, s, soft) = Leg(); for (int n = 0; n < 40; n++) soft.Step(); int strokes = Debone(soft, v); var counts = Counts(v, soft); int loose = v.Kind!.Where((k, i) => v.Inside[i] && k != MeatLeg.Bone && soft.PieceOf(i) != counts.Bone).Count(), meat = v.Kind!.Where((k, i) => v.Inside[i] && k != MeatLeg.Bone).Count();
             var m = soft.Measure(); s.Update(); int open = 0; foreach (int p in s.Patches.Keys.Select(k => k.Piece).Distinct()) open += MeatChecks.Measure(s, p, _ => 0).Open; Check("the cut leg has no holes in its surface", open == 0, $"open edges {open} on {soft.Pieces.Count} lumps"); Check("boned out", loose > .85 * meat, $"{strokes} strokes, {soft.Pieces.Count} lumps, {loose * 100.0 / meat:F0} % of the meat is off the bone, inverted {m.Inverted}");
         }
-        foreach (var (digit, kind, near, way) in Pulls) if (only?.Contains(digit) != false)
+        foreach (var (digit, kind, near, way) in Pulls) if (only?.Contains(digit) != false) { var (v, s, soft) = Leg(); Settle(soft, 40); Pull(v, s, soft, kind, near, way, "whole by hand"); }
+        if (only?.Contains('d') != false) { var (v, s, soft) = Leg(); Settle(soft, 40); Roll(soft, v); Pull(v, s, soft, 3, new(.03f, -.05f, .03f), new(0, .18f, .08f), "from the leg turned over"); }
+        if (only?.Contains('e') != false)
         {
-            // A whole muscle by hand alone: taken anywhere along it, drawn away from the leg.
-            var (v, s, soft) = Leg(); for (int n = 0; n < 40; n++) soft.Step(); int grain = Skin(v, s, kind, near); bool held = soft.Grab(soft.At(grain), grain); var start = soft.Hand; var own = Enumerable.Range(0, v.Inside.Length).Where(i => v.Inside[i] && v.Kind![i] == kind).ToArray(); int free = -1, inverted = 0; float worst = 0; int core = BoneGrain(v); var bone = soft.At(core); var road = new StringBuilder(); var time = new List<double>();
+            // A muscle cut across down to the bone still hangs together beside it. Drawn at one end, it rips on from the cut: that half comes, and nothing is drawn out like dough.
+            var (v, s, soft) = Leg(); Settle(soft, 40); Blade(soft, new(.03f, 0, -.11f), new(.03f, 0, .11f), 60); Settle(soft, 40); s.Update(); Pull(v, s, soft, 2, new(-.03f, .06f, .02f), new(-.04f, .18f, .06f), "after a cut across", .3, 1500);
+        }
+        if (only?.Contains('f') != false)
+        {
+            // One after the other until the bone is bare.
+            var (v, s, soft) = Leg(); Settle(soft, 40); foreach (var (kind, near, way) in new[] { (4, new Vector3(.01f, .03f, .07f), new Vector3(0, .08f, .20f)), (1, new(.03f, .04f, -.05f), new(0, .10f, -.20f)), (2, new(.02f, .06f, .02f), new(.05f, .18f, .16f)), (5, new(.14f, .04f, -.01f), new(.14f, .14f, 0)), (3, new(.03f, -.02f, .05f), new(0, .06f, .22f)), (6, new(-.09f, .03f, 0), new(-.02f, .14f, .16f)) })
+            { s.Update(); Pull(v, s, soft, kind, near, way, "in turn"); soft.Release(); Settle(soft, 60); }
+            Check("the bone is bare", OffBone(soft, v) > .97f, $"{OffBone(soft, v) * 100:F1} % of the meat is off, {soft.Pieces.Count} lumps");
+        }
+        void Settle(MeatSoft soft, int steps) { for (int n = 0; n < steps; n++) { soft.Step(); soft.Part(); } }
+        // Taken anywhere along it, drawn away from the leg.
+        void Pull(MeatVolume v, MeatSurface s, MeatSoft soft, int kind, Vector3 near, Vector3 way, string how, double share = .9, int torn = 0)
+        {
+            int grain = Skin(v, s, kind, near); var own = Muscle(v, grain); bool held = soft.Grab(soft.At(grain), grain); var start = soft.Hand; int free = -1, inverted = 0; float worst = 0; int core = BoneGrain(v); var bone = soft.At(core); var road = new StringBuilder(); var time = new List<double>(); int wrong0 = Links(v).Wrong;
             for (int n = 0; n < 300 && free < 0; n++)
             {
                 soft.MoveHand(start + way * Math.Min(1, n / 200f)); long t = Stopwatch.GetTimestamp(); soft.Step(); soft.Part(); time.Add(Stopwatch.GetElapsedTime(t).TotalMilliseconds); if (n % 10 != 0) continue; worst = Math.Max(worst, Stretch(v, soft, own)); inverted = Math.Max(inverted, soft.Measure().Inverted); if (n % 30 == 0) road.Append($" {v.CutLinks}/{Stretch(v, soft, own):F2}");
-                int piece = soft.PieceOf(grain); if (piece != soft.PieceOf(BoneGrain(v)) && own.Count(i => soft.PieceOf(i) == piece) > .9 * own.Length) free = n;
+                int piece = soft.PieceOf(grain); if (piece != soft.PieceOf(core) && own.Count(i => soft.PieceOf(i) == piece) > share * own.Length) free = n;
             }
-            int mine = soft.PieceOf(grain), lump = Enumerable.Range(0, v.Inside.Length).Count(i => v.Inside[i] && soft.PieceOf(i) == mine), wrong = Links(v).Wrong; time.Sort();
-            Check($"{MeatLeg.Names[kind]} drawn off whole by hand", held && free >= 0 && wrong == 0 && worst < 1.6f && Vector3.Distance(bone, soft.At(core)) < .001f && lump < own.Length * 1.1 && inverted < 5, $"off after {(free < 0 ? "never" : $"{free / 60f:F1} s")}, lump {lump} of its {own.Length} grains, longest stretch {worst:F2}, inside muscles {wrong} links, bone moved {Vector3.Distance(bone, soft.At(core)) * 1000:F1} mm, inverted {inverted}; links/stretch{road}; step median {time[time.Count / 2]:F1}, p95 {time[time.Count * 95 / 100]:F1} ms");
+            int mine = soft.PieceOf(grain), lump = Enumerable.Range(0, v.Inside.Length).Count(i => v.Inside[i] && soft.PieceOf(i) == mine), wrong = Links(v).Wrong - wrong0; time.Sort();
+            Check($"{MeatLeg.Names[kind]} drawn off {how}", held && free >= 0 && wrong <= torn && worst < 1.6f && Vector3.Distance(bone, soft.At(core)) < .001f && lump < own.Length * 1.1 && inverted < 5, $"off after {(free < 0 ? "never" : $"{free / 60f:F1} s")}, lump {lump} of its {own.Length} grains, longest stretch {worst:F2}, inside muscles {wrong} links, bone moved {Vector3.Distance(bone, soft.At(core)) * 1000:F1} mm, inverted {inverted}; links/stretch{road}; step median {time[time.Count / 2]:F1}, p95 {time[time.Count * 95 / 100]:F1} ms");
         }
         if (only?.Contains('a') != false)
         {
@@ -68,7 +83,7 @@ public static class LegChecks
     }
 
     /// <summary>Which muscle, where it is taken, and where the hand goes.</summary>
-    private static readonly (char Digit, int Kind, Vector3 Near, Vector3 Way)[] Pulls = [('6', 4, new(.01f, .03f, .07f), new(0, .08f, .20f)), ('7', 4, new(.10f, .02f, .09f), new(-.04f, .08f, .20f)), ('8', 2, new(.02f, .06f, .02f), new(0, .20f, .06f)), ('9', 1, new(.03f, .04f, -.05f), new(0, .10f, -.20f))];
+    private static readonly (char Digit, int Kind, Vector3 Near, Vector3 Way)[] Pulls = [('6', 4, new(.01f, .03f, .07f), new(0, .08f, .20f)), ('7', 4, new(.10f, .02f, .09f), new(-.04f, .08f, .20f)), ('8', 2, new(.02f, .06f, .02f), new(0, .20f, .06f)), ('9', 1, new(.03f, .04f, -.05f), new(0, .10f, -.20f)), ('b', 5, new(.14f, .05f, -.01f), new(.12f, .16f, 0)), ('c', 6, new(-.09f, .03f, .01f), new(-.02f, .16f, .10f))];
     /// <summary>The 99th percentile of how much longer 12 mm have become inside a muscle, along any axis of the lattice.</summary>
     private static float Stretch(MeatVolume v, MeatSoft soft, int[] own)
     {
@@ -82,10 +97,19 @@ public static class LegChecks
         {
             foreach (var way in Ways) { Trace(soft, way, way.Length == 2 ? 45 : 90); strokes++; for (int n = 0; n < 5; n++) soft.Step(); }
             float off = OffBone(soft, v); Console.WriteLine($"      side {side + 1}, bone's top {Vector3.Transform(Vector3.UnitY, soft.Bone.Pose.Turn)}: {string.Join(" ", soft.Pieces)} grains, {off * 100:F0} % off the bone"); if (off > .95f || side == 4) break;
-            if (!soft.GrabMiddle(BoneGrain(v))) throw new InvalidOperationException("no leg"); var start = soft.Hand;
-            for (int n = 0; n <= HeatChecks.Turning; n++) { var (to, turn) = HeatChecks.TurnAt(n, start, Vector3.UnitX); soft.MoveHand(to); soft.TurnHand(turn); soft.Step(); } soft.Release(); for (int n = 0; n < 60; n++) soft.Step();
+            Roll(soft, v);
         }
         return strokes;
+    }
+    /// <summary>All grains of one muscle that hang together with this one.</summary>
+    private static int[] Muscle(MeatVolume v, int from)
+    {
+        var seen = new HashSet<int> { from }; var todo = new Queue<int>([from]); while (todo.TryDequeue(out int i)) for (int axis = 0; axis < 3; axis++) { int s = v.Step(axis); if (v.Inside[i + s] && v.Linked(i, axis) && v.Kind![i + s] == v.Kind[from] && seen.Add(i + s)) todo.Enqueue(i + s); if (v.Inside[i - s] && v.Linked(i - s, axis) && v.Kind![i - s] == v.Kind[from] && seen.Add(i - s)) todo.Enqueue(i - s); }
+        return [.. seen];
+    }
+    internal static void Roll(MeatSoft soft, MeatVolume v)
+    {
+        if (!soft.GrabMiddle(BoneGrain(v))) throw new InvalidOperationException("no leg"); var start = soft.Hand; for (int n = 0; n <= HeatChecks.Turning; n++) { var (to, turn) = HeatChecks.TurnAt(n, start, Vector3.UnitX); soft.MoveHand(to); soft.TurnHand(turn); soft.Step(); } soft.Release(); for (int n = 0; n < 60; n++) soft.Step();
     }
     internal static int BoneGrain(MeatVolume v) => Enumerable.Range(0, v.Inside.Length).First(i => v.Inside[i] && v.IsBone(i) && v.Position(i % v.Nx, 0, 0).X > 0);
     /// <summary>The share of the meat that no longer hangs on the bone.</summary>

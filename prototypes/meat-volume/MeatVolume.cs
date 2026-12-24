@@ -102,6 +102,26 @@ public sealed class MeatVolume
         int slot = NewSlot(i, axis); Set(slot, t, g, false); Set(slot + 1, t, g * -1, false); CutLinks++; MarkDirty(x, y, z); return true;
     }
 
+    /// <summary>The cut of a blade inside one muscle that lies nearest to a grain, within a box of grains: a place on it and its direction. Seams parted by hand do not count.</summary>
+    internal bool Notch(int x0, int y0, int z0, int x1, int y1, int z1, byte kind, out P3 at, out P3 normal)
+    {
+        at = normal = default; double best = double.MaxValue; var middle = (Position(x0, y0, z0) + Position(x1, y1, z1)) * .5;
+        for (int z = z0; z < z1; z++) for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) { int i = Index(x, y, z); if (Kind![i] != kind) continue; for (int axis = 0; axis < 3; axis++)
+        {
+            if (!Crossed(i, axis) || Kind[i + Step(axis)] != kind) continue; ref readonly var c = ref SeenFrom(i, axis, false); if (!c.IsCut) continue; var p = Position(x, y, z) + Axis(axis) * (c.T * H); double far = (p - middle).Length; if (far < best) { best = far; at = p; normal = new P3(c.Nx, c.Ny, c.Nz); }
+        } }
+        return best < double.MaxValue;
+    }
+    /// <summary>A knife has cut into the meat itself.</summary>
+    internal bool Bladed { get; private set; }
+    /// <summary>Tears a link where the plane of a cut, carried on, passes between its two grains.</summary>
+    internal bool Tear(int i, int axis, P3 at, P3 normal)
+    {
+        int j = i + Step(axis); if (Kind is null || !Linked(i, axis) || !Inside[j] || Kind[i] != Kind[j] || Kind[i] == MeatLeg.Bone) return false; int x = i % Nx, y = i / Nx % Ny, z = i / (Nx * Ny);
+        double a = P3.Dot(Position(x, y, z) - at, normal), b = a + Get(normal, axis) * H; if (a < 0 == b < 0) return false; if (b < a) normal *= -1;
+        double t = Math.Clamp(a / (a - b), .02, .98); int slot = NewSlot(i, axis); Set(slot, t, normal, true); Set(slot + 1, t, normal, true); CutLinks++; MarkDirty(x, y, z); return true;
+    }
+
     internal int Index(int x, int y, int z) => x + Nx * (y + Ny * z);
     internal int Step(int axis) => axis == 0 ? 1 : axis == 1 ? Nx : Nx * Ny;
     internal P3 Position(int x, int y, int z) => new(Origin.X + x * H, Origin.Y + y * H, Origin.Z + z * H);
@@ -163,7 +183,7 @@ public sealed class MeatVolume
         }
         if (Get(normal, axis) < 0) normal *= -1; // from the low grain towards the high grain
         int slot = link[i * 3 + axis]; bool fresh = slot == 0;
-        if (fresh) { slot = NewSlot(i, axis); Set(slot, t, normal, true); Set(slot + 1, t, normal, true); CutLinks++; if (Allow is not null) Severed.Add((i, axis)); }
+        Bladed = true; if (fresh) { slot = NewSlot(i, axis); Set(slot, t, normal, true); Set(slot + 1, t, normal, true); CutLinks++; if (Allow is not null) Severed.Add((i, axis)); }
         else
         {
             // A second pass through the same gap: each side keeps the face nearest to its own grain.
