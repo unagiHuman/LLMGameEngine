@@ -38,7 +38,7 @@ internal sealed class JsHtmlUi
     public JSValue Image(JSCallbackArgs a)
     {
         int width = a[1].GetValueInt32(), height = a[2].GetValueInt32();
-        painter.SetImage(a[0].GetValueInt32(), width, height, width == 0 ? null : a[3].GetTypedArrayData<byte>().ToArray());
+        painter.SetImage(a[0].GetValueInt32(), width, height, width == 0 ? null : a[3].GetTypedArrayData<byte>().ToArray(), a.Length > 4 && a[4].IsBoolean() && (bool)a[4]);
         return JSValue.Undefined;
     }
 

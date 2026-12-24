@@ -8,15 +8,16 @@ public sealed partial class HtmlUiPainter
 {
     private const int MaximumSide = 1024; // of one UI texture
     private readonly Dictionary<int, (int Width, int Height, byte[] Rgba)> images = [];
+    private readonly HashSet<int> films = []; // images that change every few frames: the GPU scales them
 
     /// <summary>The pixels of an image of the page (RGBA8 sRGB, not premultiplied, top row first), or null to let go of it.</summary>
-    public void SetImage(int image, int width, int height, byte[]? rgba)
+    public void SetImage(int image, int width, int height, byte[]? rgba, bool film = false)
     {
         // Its textures too: a drawing that changes every frame has a new number each time.
         string made = "i" + Key(image) + "|"; foreach (var key in textures.Keys.Where(k => k.StartsWith(made, StringComparison.Ordinal)).ToList()) textures.Remove(key);
-        if (rgba is null) { images.Remove(image); return; }
+        if (rgba is null) { images.Remove(image); films.Remove(image); return; }
         if (width < 1 || height < 1 || rgba.LongLength != (long)width * height * 4) throw new RenderContractException("UI_IMAGE");
-        images[image] = (width, height, rgba);
+        images[image] = (width, height, rgba); if (film) films.Add(image); else films.Remove(image);
     }
 
     private static string Key(params ReadOnlySpan<double> v)
@@ -193,6 +194,7 @@ public sealed partial class HtmlUiPainter
         if (width <= 0 || height <= 0) return;
         double radius = Math.Min(e.Radius * scale, Math.Min(width, height) / 2.0); var s = e.Source;
         var view = new UiBounds(0, 0, canvas.Width, canvas.Height);
+        if (films.Contains(e.Image) && radius <= 0 && !canvas.Tilted && s[2] <= 2 * width && s[3] <= 2 * height) { Film(canvas, e, image, left, top, width, height, clip, room); return; }
         for (int ty = 0; ty < height; ty += MaximumSide)
             for (int tx = 0; tx < width; tx += MaximumSide)
             {
@@ -201,6 +203,27 @@ public sealed partial class HtmlUiPainter
                 if (!room(1)) return;
                 var tex = Cached("i" + Key(e.Image, width, height, tx, ty, s[0], s[1], s[2], s[3], radius) + (canvas.Tilted ? "~" : ""), () => Resample(image, s, width, height, px, py, w, h, radius, canvas.Tilted));
                 canvas.AddImage(tex, new(left + tx, top + ty, w, h), new(1, 1, 1, (float)Math.Clamp(e.Opacity, 0, 1)), null, clip);
+            }
+    }
+
+    // The picture of a film in pieces of its own pixels, each with its neighbours' next pixels around it for the linear filter.
+    private void Film(Sink canvas, HtmlDrawItem e, (int Width, int Height, byte[] Rgba) image, int left, int top, int width, int height, UiBounds? clip, Func<int, bool> room)
+    {
+        const int Side = MaximumSide - 2; var s = e.Source; double x1 = Math.Min(image.Width, s[0] + s[2]), y1 = Math.Min(image.Height, s[1] + s[3]);
+        for (double y = Math.Max(0, s[1]); y < y1; y = Math.Floor(y) + Side)
+            for (double x = Math.Max(0, s[0]); x < x1; x = Math.Floor(x) + Side)
+            {
+                if (!room(1)) return;
+                double right = Math.Min(x1, Math.Floor(x) + Side), bottom = Math.Min(y1, Math.Floor(y) + Side);
+                int a = Math.Max(0, (int)Math.Floor(x) - 1), b = Math.Max(0, (int)Math.Floor(y) - 1), w = Math.Min(image.Width, (int)Math.Ceiling(right) + 1) - a, h = Math.Min(image.Height, (int)Math.Ceiling(bottom) + 1) - b;
+                var texture = Cached("i" + Key(e.Image, a, b, w, h) + "f", () =>
+                {
+                    var px = new byte[w * h * 4]; for (int j = 0; j < h; j++) image.Rgba.AsSpan(((b + j) * image.Width + a) * 4, w * 4).CopyTo(px.AsSpan(j * w * 4));
+                    return Texture2DAsset.Passing(w, h, px, TextureColorSpace.Data, TextureSampler.Legacy(TextureFilter.Linear, TextureAddress.Clamp, false));
+                });
+                float X(double v) => (float)(left + (v - s[0]) / s[2] * width); float Y(double v) => (float)(top + (v - s[1]) / s[3] * height);
+                canvas.AddImage(texture, new(X(x), Y(y), X(right) - X(x), Y(bottom) - Y(y)), new(1, 1, 1, (float)Math.Clamp(e.Opacity, 0, 1)),
+                    new((float)((x - a) / w), (float)((y - b) / h), (float)((right - a) / w), (float)((bottom - b) / h)), clip);
             }
     }
 

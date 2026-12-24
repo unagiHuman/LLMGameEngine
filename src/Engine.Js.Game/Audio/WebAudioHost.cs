@@ -162,6 +162,13 @@ internal sealed class WebAudioHost : IDisposable
         return o;
     }
 
+    /// <summary>A media element's sound becomes a node of a context (js/engine/audio.js made its number).</summary>
+    public void Attach(int context, int node, MediaTrack track)
+    {
+        var c = contexts[context]; if (c.Closed) return;
+        var n = new MediaStreamNode(c.Graph, node, track); c.Graph.Post(new AudioCommand { Op = AudioOp.Create, A = node, Obj = n }); track.Reader = n;
+    }
+
     private JSValue Create(double rate, bool offline)
     {
         var c = new Context { Offline = offline };

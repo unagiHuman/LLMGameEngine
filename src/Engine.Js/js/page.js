@@ -10,6 +10,7 @@ import {installFonts} from './fonts.js';
 import {installWorkers, workerStats, shutdownWorkers} from './worker.js';
 import {watching, Nodes, childrenChanged, attributeChanged, textChanged, MutationObserver, MutationRecord} from './mutations.js';
 import {observers} from './observers.js';
+import {mediaElements, mediaFrame, TimeRanges, MediaError} from './media.js';
 import {parseXml, XML_NS, XLINK_NS, XMLNS_NS} from './xml.js';
 
 const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
@@ -656,7 +657,8 @@ const FormFields = PlainFormData && class FormData extends PlainFormData {
   }
 };
 class Button extends Element { get form() { const id = this.getAttribute('form'); return id ? this.ownerDocument.getElementById(id) : this.closest('form'); } get value() { return this.getAttribute('value') ?? ''; } set value(v) { this.setAttribute('value', v); } }
-const CLASSES = {textarea: TextArea, form: Form, button: Button, input: Input, option: OptionElement, select: Select, canvas: Canvas, img: ImageElement, template: TemplateElement};
+const {HTMLMediaElement, HTMLVideoElement, HTMLAudioElement, HTMLSourceElement} = mediaElements(Element);
+const CLASSES = {video: HTMLVideoElement, audio: HTMLAudioElement, source: HTMLSourceElement, textarea: TextArea, form: Form, button: Button, input: Input, option: OptionElement, select: Select, canvas: Canvas, img: ImageElement, template: TemplateElement};
 
 // J21b: reflected attributes (HTML's IDL attributes): each property reads and writes its content attribute, with the
 // browser's name and conversion (a string, a boolean for presence, an enumerated or integer value with its default).
@@ -890,7 +892,8 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
     location: {href: u.href, protocol: u.protocol, host: u.host, hostname: u.hostname, port: u.port, pathname: u.pathname, search: u.search, hash: u.hash, origin: u.origin, toString: () => u.href},
     ...(FormFields ? {FormData: FormFields} : null),
     HTMLElement: Element, Element, SVGElement: SvgElement, DocumentFragment: Fragment, HTMLTemplateElement: TemplateElement, Text, HTMLCanvasElement: Canvas, HTMLInputElement: Input, HTMLTextAreaElement: TextArea, HTMLFormElement: Form, HTMLButtonElement: Button, HTMLSelectElement: Select, HTMLOptionElement: OptionElement,
-    HTMLImageElement: ImageElement, ImageData,
+    HTMLImageElement: ImageElement, ImageData, HTMLMediaElement, HTMLVideoElement, HTMLAudioElement, HTMLSourceElement, TimeRanges, MediaError,
+    Audio: function Audio(src) { const a = document.createElement('audio'); a.setAttribute('preload', 'auto'); if (src !== undefined) a.src = src; return a; },
     DOMParser, MutationObserver, MutationRecord, Document, Attr,
     // three.js's WebGPURenderer asks `source instanceof OffscreenCanvas` without a typeof guard: the name exists, making one stops.
     OffscreenCanvas: class OffscreenCanvas { constructor() { throw Error('OffscreenCanvas is not in the Engine.Js browser surface (use a <canvas>)'); } },
@@ -1159,6 +1162,7 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
     // With globalThis.__pageError (Engine.Js.Game), an exception in one callback is reported and the others still run.
     // The observers run after them, inside the frame.
     runAnimationFrame(t) {
+      mediaFrame(t);
       for (const f of soon.splice(0)) { if (!globalThis.__pageError) f(); else try { f(); } catch (e) { globalThis.__pageError(e); } }
       const list = [...rafs.values()]; rafs = new Map();
       for (const fn of list) { if (!globalThis.__pageError) fn(t); else try { fn(t); } catch (e) { globalThis.__pageError(e); } }

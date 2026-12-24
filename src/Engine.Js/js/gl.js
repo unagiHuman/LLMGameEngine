@@ -198,7 +198,7 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     texImage2D(t, level, ifmt, w, h, border, format, type, pixels, srcOffset = 0) {
       if (arguments.length === 6) { // (target, level, internalformat, format, type, source)
         const src = imageSource(border), f = w, ty = h;
-        return upload(OP.TEX_IMAGE, [t, level, ifmt, src.naturalWidth ?? src.width, src.naturalHeight ?? src.height, 1, f, ty], src, f, ty);
+        return upload(OP.TEX_IMAGE, [t, level, ifmt, wide(src), high(src), 1, f, ty], src, f, ty);
       }
       if (pixels instanceof ImageBitmap) return upload(OP.TEX_IMAGE, [t, level, ifmt, w, h, 1, format, type], pixels, format, type);
       const b = pixels ? u8of(pixels, srcOffset) : null;
@@ -211,7 +211,7 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     texSubImage2D(t, level, x, y, w, h, format, type, pixels, srcOffset = 0) {
       if (arguments.length === 7) { // (target, level, x, y, format, type, source)
         const src = imageSource(format), f = w, ty = h;
-        return upload(OP.TEX_SUB_IMAGE, [t, level, x, y, 0, src.naturalWidth ?? src.width, src.naturalHeight ?? src.height, 1, f, ty], src, f, ty);
+        return upload(OP.TEX_SUB_IMAGE, [t, level, x, y, 0, wide(src), high(src), 1, f, ty], src, f, ty);
       }
       if (pixels instanceof ImageBitmap) return upload(OP.TEX_SUB_IMAGE, [t, level, x, y, 0, w, h, 1, format, type], pixels, format, type);
       withData(OP.TEX_SUB_IMAGE, [t, level, x, y, 0, w, h, 1, format, type], u8of(pixels, srcOffset));
@@ -428,17 +428,19 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     },
     flush() {}, finish() {},
   };
-  // DOM image sources: a canvas with a 2D context or a loaded <img> (their pixels, top row first, not premultiplied, as a
+  const wide = s => s.videoWidth ?? s.naturalWidth ?? s.width, high = s => s.videoHeight ?? s.naturalHeight ?? s.height;
+  // DOM image sources: a <video> (its picture now), a canvas with a 2D context or a loaded <img> (their pixels, top row first, not premultiplied, as a
   // browser hands them to WebGL; UNPACK_FLIP_Y / UNPACK_PREMULTIPLY_ALPHA then apply as to array data).
   function imageSource(src) {
     if (src && typeof src.__pixels === 'function') return src;
     const name = src && src.constructor ? src.constructor.name : typeof src;
-    throw Error('tex(Sub)Image2D from ' + name + ' is not in the Engine.Js browser surface (a canvas with a 2D context or an <img>)');
+    throw Error('tex(Sub)Image2D from ' + name + ' is not in the Engine.Js browser surface (a canvas with a 2D context, an <img> or a <video>)');
   }
   function upload(op, header, src, format, type) {
     const bitmap = src instanceof ImageBitmap;
-    const kind = bitmap ? 'bitmap' : src.localName === 'img' ? 'img' : 'canvas2d';
-    if (format !== GL.RGBA || type !== GL.UNSIGNED_BYTE) throw Error('tex(Sub)Image2D from ' + (kind === 'img' ? 'an <img>' : 'a canvas') + ': only RGBA/UNSIGNED_BYTE in the Engine.Js browser surface');
+    const kind = bitmap ? 'bitmap' : src.localName === 'img' || src.localName === 'video' ? src.localName : 'canvas2d';
+    if (format !== GL.RGBA || type !== GL.UNSIGNED_BYTE) throw Error('tex(Sub)Image2D from ' + (kind === 'img' ? 'an <img>' : kind === 'video' ? 'a <video>' : 'a canvas') + ': only RGBA/UNSIGNED_BYTE in the Engine.Js browser surface');
+    if (kind === 'video' && !(src._shown >= 0)) { stats['image:video before its first picture'] = (stats['image:video before its first picture'] || 0) + 1; return; } // as in a browser: nothing is uploaded
     stats['image:' + kind] = (stats['image:' + kind] || 0) + 1;
     const data = src.__pixels();
     // ImageBitmap already has its final orientation and alpha. Scope the overrides to

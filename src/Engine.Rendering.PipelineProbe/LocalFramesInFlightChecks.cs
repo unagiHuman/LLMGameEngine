@@ -43,6 +43,13 @@ internal static partial class Program
         var blank = materialEdited.WithOverlay(new UiLayer(1920, 1080, [quad]));
         var white = new Texture2DAsset(1, 1, [255, 255, 255, 255], TextureColorSpace.Data, TextureFilter.Linear);
         var baked = materialEdited.WithOverlay(new UiLayer(1920, 1080, [quad with { Texture = white }]));
+        // Several pictures of one size (films, lines of text) beside one that stays: 0 -> 1 changes two at once, 1 -> 2 one while the
+        // other moves to another place, 2 -> 3 has fewer.
+        Texture2DAsset Picture(byte red, byte blue) => new(2, 1, [red, 0, blue, 255, blue, red, 0, 255], TextureColorSpace.Data, TextureFilter.Nearest);
+        Texture2DAsset[] pictures = [Picture(255, 0), Picture(0, 255), Picture(200, 90), Picture(90, 200), Picture(30, 60)];
+        RenderSceneFrame Pictures(params int[] shown) => materialEdited.WithOverlay(new UiLayer(1920, 1080,
+            [quad with { Texture = white }, .. shown.Select((k, i) => quad with { Texture = pictures[k], Bounds = new(700 + 100 * i, 400, 80, 40) })]));
+        RenderSceneFrame[] several = [Pictures(0, 1), Pictures(2, 3), Pictures(3, 4), Pictures(4)];
         RenderSceneFrame Label(byte alpha)
         {
             coverage[0] = alpha;
@@ -73,6 +80,14 @@ internal static partial class Program
                 expected.Add(single.CaptureDiagnosticRgba());
                 Check("local-hud-visible", !expected[3].AsSpan().SequenceEqual(expected[4]),
                     "A live label covers the background.");
+                foreach (var frame in several)
+                {
+                    single.Present(blank, "world"); // another number of pictures: each is uploaded anew
+                    single.Present(frame, "world", captureDiagnostic: true);
+                    expected.Add(single.CaptureDiagnosticRgba());
+                }
+                Check("local-pictures-visible", Enumerable.Range(5, 3).All(i => !expected[i].AsSpan().SequenceEqual(expected[i + 1])),
+                    "Each set of pictures looks different in the one-frame reference.");
             }
 
             var candidate = Renderer();
@@ -120,6 +135,17 @@ internal static partial class Program
                 local.BeginPresent(blank, "world");
                 CheckOverlap("local-live-to-static");
                 CheckImage(3);
+
+                local.Present(several[0], "world");
+                foreach (var (from, to) in new[] { (0, 1), (1, 2), (2, 1), (1, 0) })
+                {
+                    local.BeginPresent(several[from], "world");
+                    local.BeginPresent(several[to], "world");
+                    CheckOverlap($"local-pictures-{from}-{to}");
+                    CheckImage(5 + to);
+                }
+                local.Present(several[3], "world", captureDiagnostic: true);
+                Check("local-pictures-fewer", expected[8].AsSpan().SequenceEqual(local.CaptureDiagnosticRgba()), "Fewer pictures than before.");
 
                 void CheckOverlap(string name)
                 {

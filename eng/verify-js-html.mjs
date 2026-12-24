@@ -289,4 +289,23 @@ div{position:absolute;font-size:20px}`;
   open('', '<div id="h"></div>'); const h = read('<title>T</title><img id="i" src="a.png"><p>x', 'text/html'); assert.equal(h.title, 'T'); const i = h.body.firstChild; await new Promise(f => setTimeout(f, 20)); assert.equal(i.naturalWidth, 0); id('h').append(i); await new Promise(f => i.addEventListener('load', f)); assert.equal(i.naturalWidth, 200); assert.equal(i.ownerDocument, document);
   assert.throws(() => read('<a/>', 'text/plain'), {name: 'TypeError'}); }
 
+// <video>: the events in Chrome's order, seeking, the end, its box and its picture, against a reader of our own.
+{ const film = {stage: 1, at: 0, play: false, seek: null, pictures: 1, calls: []}, px = new ArrayBuffer(8 * 4 * 4); fs.writeFileSync(path.join(tmp, 'f.mp4'), 'x');
+  globalThis.__media = {stepped: true, make: () => 1, load: (_, f) => film.calls.push('load ' + path.basename(f)), unload() { }, free() { }, play: (_, on) => { film.play = on; }, seek: (_, t) => { film.seek = t; }, sound: (_, v, r) => film.calls.push(`sound ${v} ${r}`), message: () => null, pixels: () => px,
+    tick(_, now, o) { if (film.seek != null) { film.at = film.seek; film.seek = null; film.pictures++; } else if (film.play && film.at < 2) { film.at = Math.min(2, film.at + .5); film.pictures++; } o.set([film.stage, 8, 4, 0, 1, 0, 0, film.at >= 2 ? 1 : 0, 0, 2, film.at, film.at, film.pictures]); }};
+  const dom = page({html: '<style>body{margin:0}</style><video id="v" src="f.mp4" muted style="position:absolute;left:10px;top:20px;width:100px;height:100px"></video><video id="w" style="position:absolute"></video>', url: pathToFileURL(path.join(tmp, 'index.html')).href, width: 1000, height: 500});
+  sent = []; forget(); ui = installUi({document, win: globalThis, measure, image: (...a) => sent.push(a), Element: HTMLElement, Input: HTMLInputElement, Select: HTMLSelectElement});
+  const v = id('v'), seen = [], rest = () => new Promise(f => setTimeout(f, 30)), frame = async t => { dom.runAnimationFrame(t); await rest(); };
+  for (const t of ['loadstart', 'durationchange', 'loadedmetadata', 'loadeddata', 'canplay', 'canplaythrough', 'play', 'playing', 'pause', 'seeking', 'seeked', 'ended', 'error']) v.addEventListener(t, () => seen.push(t));
+  assert.deepEqual([v.paused, v.readyState, v.duration, v.videoWidth], [true, 0, NaN, 0]); at(0); await rest(); await frame(0); await frame(16);
+  assert.deepEqual(seen.splice(0), ['loadstart', 'durationchange', 'loadedmetadata', 'loadeddata', 'canplay', 'canplaythrough']); assert.deepEqual([v.videoWidth, v.videoHeight, v.duration, v.readyState, film.calls[0]], [8, 4, 2, 4, 'load f.mp4']);
+  const box = at(1).find(i => i[0] === 'i'); assert.deepEqual(box.slice(1, 5), [10, 45, 100, 50]); assert.equal(sent.at(-1)[4], true); // contained in its box
+  { const r = id('w').getBoundingClientRect(); assert.deepEqual([r.width, r.height], [300, 150]); }
+  v.currentTime = 1; assert.deepEqual([v.seeking, v.currentTime], [true, 1]); await frame(32); assert.deepEqual([v.seeking, v.currentTime, seen.splice(0).join(' ')], [false, 1, 'seeking seeked canplay canplaythrough']);
+  const times = []; v.requestVideoFrameCallback((_, m) => times.push(m.mediaTime, m.width)); let done = false; v.play().then(() => { done = true; }); await frame(48); assert.ok(done && !v.paused); assert.deepEqual(times, [1.5, 8]);
+  await frame(64); await frame(80); assert.deepEqual([v.ended, v.paused, seen.splice(0).join(' ')], [true, true, 'play playing pause ended']);
+  v.volume = .5; assert.throws(() => { v.volume = 2; }, {name: 'IndexSizeError'}); v.muted = false; assert.equal(film.calls.at(-1), 'sound 0.5 1');
+  const bad = document.createElement('video'); bad.src = 'none.mp4'; const say = console.error; console.error = () => { }; await assert.rejects(Promise.all([bad.play(), (async () => { await rest(); await frame(96); })()]), {name: 'NotSupportedError'}); console.error = say; assert.equal(bad.error.code, 4);
+  assert.deepEqual(['video/mp4', 'audio/mpeg', 'text/plain'].map(t => v.canPlayType(t)), ['maybe', 'probably', '']); for (const e of [v, bad]) { e.removeAttribute('src'); e.load(); } await rest(); await frame(112); await frame(128); }
+
 fs.rmSync(tmp, {recursive: true, force: true}); console.log('js html: all checks passed');

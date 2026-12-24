@@ -175,6 +175,18 @@ export function installAudio(win, A) {
   }
   handler(AudioScheduledSourceNode.prototype, 'ended');
 
+  // The sound of an <audio> or <video> (media.js); from then on it is heard only through this node.
+  class MediaElementAudioSourceNode extends AudioNode {
+    #el;
+    constructor(ctx, o) {
+      const el = o?.mediaElement; if (!(el instanceof win.HTMLMediaElement)) throw new TypeError('MediaElementAudioSourceNode: mediaElement is not an <audio> or <video>');
+      if (el._node && !el._node._own) throw domError('createMediaElementSource: the element is already connected to a different MediaElementSourceNode', 'InvalidStateError');
+      super(ctx, 0, 0, 1); this.#el = el; el._node?.disconnect(); el._node = this;
+      if (!el._id) el._prepare(); win.__media.attach(el._id, ctx._id, this._id); released.register(this, {ctx, id: this._id});
+    }
+    get mediaElement() { return this.#el; }
+  }
+
   class AudioBufferSourceNode extends AudioScheduledSourceNode {
     #buffer = null; #rate; #detune; #loop = false; #ls = 0; #le = 0;
     constructor(ctx, o = {}) {
@@ -527,7 +539,7 @@ export function installAudio(win, A) {
     }
   }
   handler(BaseAudioContext.prototype, 'statechange');
-  for (const [m, n] of [['createScriptProcessor', 'ScriptProcessorNode'], ['createMediaElementSource', 'MediaElementAudioSourceNode'],
+  for (const [m, n] of [['createScriptProcessor', 'ScriptProcessorNode'],
     ['createMediaStreamSource', 'MediaStreamAudioSourceNode'], ['createMediaStreamDestination', 'MediaStreamAudioDestinationNode'],
     ['createMediaStreamTrackSource', 'MediaStreamTrackAudioSourceNode']])
     BaseAudioContext.prototype[m] = function () { unsupported(n, `${m} (${n})`); };
@@ -557,7 +569,7 @@ export function installAudio(win, A) {
       A.state(this._id, op);
       return new Promise(r => setTimeout(() => { this._setState(s); r(); }, 0));
     }
-    createMediaElementSource() { unsupported('MediaElementAudioSourceNode', 'createMediaElementSource (an <audio> or <video> element as a source)'); }
+    createMediaElementSource(el) { return new MediaElementAudioSourceNode(this, {mediaElement: el}); }
   }
 
   // Renders on the page's thread when startRendering is called (the J22 check against Chrome's OfflineAudioContext),
@@ -623,8 +635,10 @@ export function installAudio(win, A) {
 
   Object.assign(win, {AudioContext, OfflineAudioContext, BaseAudioContext, AudioNode, AudioParam, AudioBuffer, AudioListener, AudioDestinationNode,
     AudioScheduledSourceNode, GainNode, AudioBufferSourceNode, OscillatorNode, PannerNode, AnalyserNode, BiquadFilterNode, DelayNode, ConvolverNode,
-    DynamicsCompressorNode, StereoPannerNode, WaveShaperNode, ConstantSourceNode, ChannelSplitterNode, ChannelMergerNode, IIRFilterNode, PeriodicWave});
-  for (const n of ['ScriptProcessorNode', 'MediaElementAudioSourceNode', 'MediaStreamAudioSourceNode',
+    DynamicsCompressorNode, StereoPannerNode, WaveShaperNode, ConstantSourceNode, ChannelSplitterNode, ChannelMergerNode, IIRFilterNode, PeriodicWave, MediaElementAudioSourceNode});
+  // Elements that no graph took: one context of their own, made by the first that is heard.
+  let own = null; win.__mediaAudio = {speakers(el) { own ??= new AudioContext(); const n = new MediaElementAudioSourceNode(own, {mediaElement: el}); n._own = true; n.connect(own.destination); return n; }};
+  for (const n of ['ScriptProcessorNode', 'MediaStreamAudioSourceNode',
     'MediaStreamAudioDestinationNode', 'AudioWorkletNode'])
     win[n] = function () { unsupported(n); };
   return {tick() { for (const c of contexts) if (c._playing.size) c._poll(); }};
