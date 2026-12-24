@@ -461,7 +461,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             if(_timestampBits>0){var create=new QueryPoolCreateInfo{SType=StructureType.QueryPoolCreateInfo,QueryType=QueryType.Timestamp,QueryCount=_defaultFxaaShaderPath is null?8u:12u};Check(_vk.CreateQueryPool(_device,in create,null,out _queries),"CreateQueryPool");Created();}
             if(settings is not null)CreateRenderPipeline();if(_defaultFxaaShaderPath is not null)CreateDefaultFxaa();CreateUiOverlay();
             InitializationStage("render-pipeline",ref initializationStage);
-            SaveDriverPipelineCache();
+            if(_frameRecorder is null)SaveDriverPipelineCache(); // With a recorder: at the end, with the recorder's own pipelines (Dispose).
             InitializationStage("driver-cache-save",ref initializationStage);_initializing=false;
             if(DistributionResourceAudit.Enabled){DistributionResourceAudit.RendererStarted();_distributionAuditRegistered=true;}
             _frameRecorder?.Attach(this);
@@ -776,6 +776,8 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             if(_fence.Handle!=0){_vk.DestroyFence(_device,_fence,null);Destroyed();}if(_commandPool.Handle!=0){_vk.DestroyCommandPool(_device,_commandPool,null);Destroyed();}
             foreach(var buffer in _buffers.ToArray())Free(buffer);
             foreach(var image in _images.ToArray())Free(image);
+            // A frame recorder creates its pipelines while it draws, long after the constructor: they are kept here.
+            if(_frameRecorder is not null&&result==Result.Success)SaveDriverPipelineCache();
             DestroyDriverPipelineCache();
             if (_developmentDevice is null)
             {

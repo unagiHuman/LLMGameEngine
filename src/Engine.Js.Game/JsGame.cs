@@ -102,7 +102,7 @@ public sealed class JsGameContext
 /// (and out.png.json): the canvas, with the page's visible HTML over it when there is any.</item>
 /// <item><c>--query "?a=1"</c>: the page's location.search (and hash).</item>
 /// <item><c>--self-test [--frames 120]</c>: hidden; fails on a load error, an uncaught exception, console.error or no draw.</item>
-/// <item><c>--storage folder</c>: where the page's localStorage is saved. Without it, play and --dev use the game's own
+/// <item><c>--storage folder</c>: where the page's localStorage and the driver's compiled pipelines are saved. Without it, play and --dev use the game's own
 /// folder (<see cref="JsGameOptions.StorageId"/>); --capture, --self-test and --stats start empty and save nothing.</item>
 /// <item><c>--stats out.json [--seconds 10]</c>: shown, real time; frame intervals, the page's frame time, the GPU time
 /// of the whole engine frame (gpuFrameMs) and of the page's drawing in it (gpuPageMs), the time in
@@ -274,6 +274,8 @@ internal sealed class JsGameHost : IDisposable
     private readonly JsInputReplay replay;
     // J28: the page's saved values (localStorage), those of this run (sessionStorage), and its gamepads.
     private readonly JsStorage storage, sessionStorage;
+    // Where the driver's compiled pipelines are kept for the next start (beside the saved values), or null.
+    private readonly string pipelineFolder;
     private readonly JsGamepads gamepads;
     // What the page extensions said while the page loaded (dev status shows them).
     private readonly List<string> loadNotices = [];
@@ -292,7 +294,9 @@ internal sealed class JsGameHost : IDisposable
         this.options = options; this.args = args;
         if (options.Step != null) tickThread = new JsTickThread(options.Step, context);
         string storageId = JsStorage.CheckId(options.StorageId ?? System.Reflection.Assembly.GetEntryAssembly()?.GetName().Name ?? Path.GetFileNameWithoutExtension(Environment.ProcessPath ?? "game"));
-        storage = new JsStorage(args.Storage ?? (args.Deterministic || args.Stats != null ? null : JsStorage.DefaultFolder(storageId, args.Dev != null)));
+        string saved = args.Storage ?? (args.Deterministic || args.Stats != null ? null : JsStorage.DefaultFolder(storageId, args.Dev != null));
+        storage = new JsStorage(saved);
+        pipelineFolder = saved == null ? null : Path.Combine(saved, "pipelines");
         sessionStorage = new JsStorage(null);
         root = AppContext.BaseDirectory;
         html = Path.GetFullPath(Path.Combine(root, options.Html));
@@ -368,9 +372,12 @@ internal sealed class JsGameHost : IDisposable
     // Present thread: the renderer and the window presenter (their owner thread).
     private void CreatePresenter()
     {
+        // The driver's compiled pipelines from the game's last run: without them the first frame creates them one by one (about
+        // 0.5 s in a game with 28). Four files (a file is of one GPU and driver version), the oldest goes first.
+        var shaders = Shaders(AppContext.BaseDirectory) with { PipelineCacheBudget = new(64 << 20, 128 << 20, 4) };
         try
         {
-            renderer = ForwardRenderer.CreateWindowRenderer(Shaders(AppContext.BaseDirectory), window.Width, window.Height, backend, args.PresentPath);
+            renderer = ForwardRenderer.CreateWindowRenderer(shaders, window.Width, window.Height, backend, args.PresentPath, pipelineFolder);
             presenter = renderer.CreateWindowPresenter(hwnd, RenderPresentMode.Fifo, WindowOutputSize.FollowClient, 1);
         }
         catch (RenderContractException e) when (!args.PresentPathGiven && args.PresentPath == WindowPresentPath.DxgiFlip)
@@ -380,7 +387,7 @@ internal sealed class JsGameHost : IDisposable
             Console.Error.WriteLine("warn: JS_GAME_PRESENT_PATH_FALLBACK DxgiFlip -> RendererDevice (" + presentPathFallback + ")");
             renderer?.Dispose(); renderer = null;
             args.PresentPath = WindowPresentPath.RendererDevice;
-            renderer = ForwardRenderer.CreateWindowRenderer(Shaders(AppContext.BaseDirectory), window.Width, window.Height, backend, args.PresentPath);
+            renderer = ForwardRenderer.CreateWindowRenderer(shaders, window.Width, window.Height, backend, args.PresentPath, pipelineFolder);
             presenter = renderer.CreateWindowPresenter(hwnd, RenderPresentMode.Fifo, WindowOutputSize.FollowClient, 1);
         }
         if (gpuStatistics != null) presenter.MeasureGpuFrames(gpuStatistics);
@@ -920,13 +927,20 @@ internal sealed class JsGameHost : IDisposable
         return new() { ["median"] = P(0.5), ["p95"] = P(0.95), ["p99"] = P(0.99), ["max"] = s[^1], ["mean"] = s.Average() };
     }
 
+    private Dictionary<string, object> PipelineCache()
+    {
+        DriverPipelineCacheObservation c = null;
+        present.Invoke(() => c = renderer.DriverPipelineCacheObservation());
+        return new() { ["enabled"] = c.Enabled, ["loadedBytes"] = c.LoadedBytes, ["rejected"] = c.Rejected, ["diagnostic"] = c.Diagnostic ?? "" };
+    }
+
     private string Summary(Dictionary<string, object> extra)
     {
         var o = new Dictionary<string, object>
         {
             ["runtime"] = System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported ? "CoreCLR" : "NativeAOT",
             ["output"] = $"{presenter.OutputExtent.Width}x{presenter.OutputExtent.Height}", ["devicePixelRatio"] = dpr, ["presentPath"] = args.PresentPath.ToString(), ["presentPathFallback"] = presentPathFallback ?? "", ["powerThrottling"] = args.PowerThrottling,
-            ["draws"] = backend.Draws, ["pipelines"] = backend.PipelinesCreated, ["shadersCompiled"] = backend.ShadersCompiled, ["unfusedArithmetic"] = backend.UnfusedArithmetic,
+            ["draws"] = backend.Draws, ["pipelines"] = backend.PipelinesCreated, ["pipelineCreateMs"] = backend.PipelineCreateMilliseconds, ["pipelineCache"] = PipelineCache(), ["shadersCompiled"] = backend.ShadersCompiled, ["unfusedArithmetic"] = backend.UnfusedArithmetic,
             ["unsupported"] = backend.Unsupported(), ["linkNotes"] = backend.LinkNotes.Order().ToArray(), ["contextResets"] = backend.ContextResets, ["backendMemoryBytes"] = backend.LedgerBytes,
             ["page"] = JsonDocument.Parse(js.Call("finish")).RootElement,
         };

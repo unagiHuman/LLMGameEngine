@@ -95,6 +95,10 @@ if (pad) { move(pad.axes[0], pad.axes[1]); if (pad.buttons[0].pressed) jump(); }
   `JS_STORAGE_IN_USE` (a second copy of the game reads but does not save), `JS_STORAGE_VERSION`, `JS_STORAGE_READ_FAILED`,
   `JS_STORAGE_WRITE_FAILED`. `JS_STORAGE_ID_INVALID` stops the start.
 - `sessionStorage` lasts for the run, development reloads included.
+- The `pipelines` folder beside `local-storage.bin` is the engine's: the driver's compiled pipelines, written when the game closes,
+  so that the next start does not create them again in the first frame. It holds no player data and can be deleted; a damaged file or
+  one of another GPU or driver is not used. The first start on a PC still creates them. `--stats` shows `pipelineCreateMs` and
+  `pipelineCache`; to measure a second start, run it twice with the same `--storage <folder>`. Not on iOS.
 - Gamepads are the XInput ones (Xbox and compatible; Steam Input makes others look like one), up to 4, with the standard
   mapping, `gamepadconnected` / `gamepaddisconnected` and `vibrationActuator.playEffect('dual-rumble', ...)`. No dead zone is applied:
   ignore small stick values yourself. While the window has no focus nothing is pressed and the motors stop. The Guide button is never
