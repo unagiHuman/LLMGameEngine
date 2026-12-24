@@ -2,6 +2,8 @@
 // input method, as Chrome on Windows does it, and their drawing. ui.js calls it with the boxes and styles it worked out; the
 // window's part (typed text, compositions, the place of the candidate list) comes through page.js and `host`.
 // Positions are UTF-16 offsets in the value. el._sel = [anchor, focus] (page.js).
+import {pieces} from './linebreak.js';
+
 const KINDS = new Set(['text', 'search', 'tel', 'url', 'email', 'password', 'number']);
 export const isField = el => el.localName === 'textarea' || el.localName === 'input' && KINDS.has(el.type);
 const NEWLINE = /\r\n|\r|\n/g, BLINK = 500, CARET = 1;
@@ -32,7 +34,6 @@ export function editor({document, win, box, advances, height, rest, font = () =>
     if (!r) { if (laid.size > 400) laid.clear(); r = advances(t, s); if (ls) { let n = 0; r = r.map((x, i) => i && r[i] !== r[i - 1] ? x + ls * ++n : x + ls * n); } laid.set(key, r); }
     return r;
   }
-  const TOKENS = /[ \t]+|[\u2e80-\u30ff\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]|[^ \t\u2e80-\u30ff\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]+/g;
   // [{from, to, x: the offsets' x in the paragraph, at: the paragraph's start}]; a <textarea> wraps at w, spaces hang over the edge.
   function linesOf(el, s, w) {
     const t = shown(el), st = stateOf(el), wrap = many(el) && el.getAttribute('wrap') !== 'off' && !/^(pre|nowrap)$/.test(s['white-space']), key = [w, wrap, s['font-size'], s['font-weight'], font(s, t), s['letter-spacing'], t].join('|');
@@ -40,7 +41,9 @@ export function editor({document, win, box, advances, height, rest, font = () =>
     const out = []; let at = 0;
     for (const p of many(el) ? t.split('\n') : [t]) {
       const x = xs(p, s); let from = 0;
-      if (wrap && x[p.length] > w) for (const m of p.matchAll(TOKENS)) {
+      let next = 0;
+      if (wrap && x[p.length] > w) for (const word of pieces(p, s['word-break'], true)) {
+        const m = {0: word, index: next}; next += word.length;
         if (/^[ \t]/.test(m[0]) || x[m.index + m[0].length] - x[from] <= w + .01) continue;
         if (m.index > from) { out.push({from: at + from, to: at + m.index, x, at, soft: true}); from = m.index; }
         if (x[m.index + m[0].length] - x[from] > w + .01) for (const k of marks(m[0], graphemes)) if (k && x[m.index + k] - x[from] > w + .01) { // a word wider than the field

@@ -37,7 +37,7 @@ public static partial class THREE
             "color", "font-size", "font-weight", "opacity", "visibility", "line-height", "white-space", "text-align", "box-sizing",
             "flex-direction", "flex-grow", "flex-shrink", "flex-basis", "align-items", "align-self", "align-content", "justify-content", "row-gap",
             "column-gap", "z-index", "pointer-events", "accent-color", "overflow-x", "overflow-y", "flex-wrap", "font-style",
-            "text-transform"
+            "text-transform", "word-break", "overflow-wrap"
         };
         // No visible effect here, by design.
         internal static readonly HashSet<string> Quiet = new(StringComparer.Ordinal)
@@ -47,7 +47,7 @@ public static partial class THREE
             "-moz-osx-font-smoothing", "appearance", "-webkit-appearance", "-moz-appearance", "will-change", "resize",
             "scroll-behavior", "-webkit-tap-highlight-color", "caret-color", "tab-size", "-webkit-text-size-adjust", "text-size-adjust",
             "text-rendering", "font-variant-numeric", "font-feature-settings", "overscroll-behavior", "content-visibility", "speak",
-            "list-style", "list-style-type", "word-break", "overflow-wrap", "word-wrap"
+            "list-style", "list-style-type"
         };
         internal static readonly Dictionary<string, double[]> Named = new(StringComparer.Ordinal)
         {

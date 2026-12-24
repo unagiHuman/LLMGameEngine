@@ -32,4 +32,9 @@ export default [
     ['a', 'b', 'c', 'd', 'e', 'g', 'h', 'k'].map(k => `<div class="f ${k}"><i>unbreakable</i><i>a b</i><i>c</i></div>`).join(''))],
   ['round clips', 600, 400, 1, page('.r{width:120px;height:60px;border-radius:14px;border:2px solid #333;overflow:hidden;margin:6px} .r>div{height:30px;background:#c33} .n{border-radius:20px;overflow:hidden;height:50px;width:300px} .p{height:20px;width:60%;overflow:hidden;border-radius:10px} .p>div{width:40%;background:#4c4;height:100%}',
     '<div class="r"><div>text</div><div class="n"><div>inner</div></div></div><div class="p"><div></div></div>')],
+  ['line breaks', 900, 900, 1, page('p{margin:0 0 6px;background:#ddd} .a{width:9.5em} .b{width:60px} .c{width:110px} b{padding:0 6px;border:1px solid} .d{white-space:nowrap} .e{overflow-wrap:anywhere} .f{word-break:break-all} .g{word-break:keep-all} .h{display:flex;width:100px} .h>i{flex:0 0 60px}',
+    '<p class="a">森の奥で火をおこし、鹿肉をゆっくりと焼く。「風が<b>吹く</b>、と」煙が流れ（星が見え）はじめる…朝まで静かに待つ！</p><p class="b">foo-bar a 10-20 b abc de<b>fgh</b>ij what?yes (end). 3.5%</p><p class="c">some text <span class="d">that stays whole</span> and more <b>padded words here</b></p>'
+    + ['e', 'f', 'g'].map(k => `<p class="c ${k}">a verylongwordthatdoesnotfit<b>andmore</b> 森の奥で火を、おこし 👍🏽👨‍👩‍👧 e\u0301nd</p>`).join('') + '<div class="h"><div class="e">longwordhere</div><i>b</i></div><div class="h"><div>森の、奥well-done</div><i>b</i></div>')],
+  ['moved boxes', 500, 300, 1, page('.r{position:relative;left:20px;top:8px;height:40px;background:#ddd} .x{position:absolute;left:5px;top:6px;width:30px;height:9px;background:#c33} .s{position:absolute;width:10px;height:4px;background:#33c} b{position:relative;left:7px;top:3px;background:#cc3}',
+    '<div class="r">Text<div class="x"></div><div class="s"></div></div><p>Text with <b>bold<span class="x"></span></b> end</p>')],
 ];

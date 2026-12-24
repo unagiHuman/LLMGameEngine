@@ -17,7 +17,7 @@ public static partial class THREE
         internal static readonly HashSet<string> Shorthands = new(StringComparer.Ordinal)
         {
             "margin", "padding", "inset", "border", "border-top", "border-right", "border-bottom", "border-left", "border-width", "border-color",
-            "border-style", "background", "font", "flex", "flex-flow", "gap", "grid-gap", "overflow", "place-content", "place-items"
+            "border-style", "background", "font", "flex", "flex-flow", "gap", "grid-gap", "word-wrap", "overflow", "place-content", "place-items"
         };
 
         internal static List<HtmlDeclaration> Declarations(string body)
@@ -389,6 +389,7 @@ public static partial class THREE
                 }
                 case "flex-flow": foreach (string p in parts) set[p.Contains("wrap", StringComparison.Ordinal) ? "flex-wrap" : "flex-direction"] = p; return;
                 case "gap" or "grid-gap": (set["row-gap"], set["column-gap"]) = (parts[0], parts.Count > 1 ? parts[1] : parts[0]); return;
+                case "word-wrap": set["overflow-wrap"] = value.Trim(); return;
                 case "overflow": (set["overflow-x"], set["overflow-y"]) = (parts[0], parts.Count > 1 ? parts[1] : parts[0]); return;
                 case "place-content": (set["align-content"], set["justify-content"]) = (parts[0], parts.Count > 1 ? parts[1] : parts[0]); return;
                 default: set["align-items"] = parts[0]; return; // place-items: justify-items is for a grid only
@@ -538,7 +539,8 @@ public static partial class THREE
         {
             internal required Computed Style;
             internal required Box[] Owners;
-            internal bool IsBreak, Space, Keep, Wrap;
+            internal bool IsBreak, Space, Keep, Wrap, Opens, Closes;
+            internal bool Split, Breaks; // the text was cut before this word; a line can break before this
             internal string? Word;
             internal Box? Content;
             internal double Width, Before, After; // the margin of the box that opens or closes here
@@ -561,6 +563,7 @@ public static partial class THREE
             internal bool[] Auto = [false, false, false, false];
             internal double X = double.NaN, Y, W, H, MarginWidth, MarginHeight;
             internal (double X, double Y)? Static;
+            internal Box? Within; // what an absolute box is placed in
             internal OrderedDictionary<Line, Fragment>? Fragments;
             internal List<Run> Runs = [];
             internal double Base, Grow, Shrink, Minimum, Maximum, MainMargin, Start, Size, Off;
@@ -641,7 +644,7 @@ public static partial class THREE
         private Dictionary<HtmlElement, Box> placed = [];
         private bool measuring;
 
-        private static readonly Regex Words = new("[ ]+|[⺀-ヿ㐀-鿿豈-﫿＀-￯]|[^ ⺀-ヿ㐀-鿿豈-﫿＀-￯]+", RegexOptions.CultureInvariant);
+        private static readonly Regex Words = new("[ ]+|[^ ]+", RegexOptions.CultureInvariant);
         private void Atoms(IEnumerable<Box> items, List<Atom> result, Box[] owners)
         {
             foreach (var item in items)
@@ -657,9 +660,15 @@ public static partial class THREE
                     for (int k = 0; k < lines.Length; k++)
                     {
                         if (k > 0) result.Add(new() { IsBreak = true, Style = s, Owners = owners });
-                        foreach (Match m in Words.Matches(spaces ? lines[k] : Regex.Replace(lines[k], @"[ \t\r\f]+", " ")))
-                            result.Add(m.Value[0] == ' ' ? new() { Space = true, Spaces = m.Length, Keep = spaces, Wrap = wrap, Style = s, Owners = owners }
-                                : new() { Word = m.Value, Wrap = wrap, Style = s, Owners = owners });
+                        string line = spaces ? lines[k] : Regex.Replace(lines[k], @"[ \t\r\f]+", " ");
+                        bool split = false;
+                        foreach (string part in wrap ? ThreeLineBreak.Pieces(line, s["word-break"]) : Words.Matches(line).Select(m => m.Value))
+                        {
+                            bool space = part[0] == ' ';
+                            result.Add(space ? new() { Space = true, Spaces = part.Length, Keep = spaces, Wrap = wrap, Style = s, Owners = owners }
+                                : new() { Word = part, Wrap = wrap, Split = split, Style = s, Owners = owners });
+                            split = !space;
+                        }
                     }
                     continue;
                 }
@@ -667,9 +676,9 @@ public static partial class THREE
                 {
                     Edges(item, 0);
                     Box[] inner = [.. owners, item];
-                    result.Add(new() { Style = s, Owners = inner, Width = item.Margin[3] + item.Border[3] + item.Padding[3], Before = item.Margin[3] });
+                    result.Add(new() { Style = s, Owners = inner, Width = item.Margin[3] + item.Border[3] + item.Padding[3], Before = item.Margin[3], Opens = true });
                     Atoms(item.Children.Where(c => c.InFlow), result, inner);
-                    result.Add(new() { Style = s, Owners = inner, Width = item.Margin[1] + item.Border[1] + item.Padding[1], After = item.Margin[1] });
+                    result.Add(new() { Style = s, Owners = inner, Width = item.Margin[1] + item.Border[1] + item.Padding[1], After = item.Margin[1], Closes = true });
                     if (!measuring) absolutes.AddRange(item.Children.Where(c => !c.InFlow));
                     continue;
                 }
@@ -677,19 +686,53 @@ public static partial class THREE
             }
         }
 
+        // Marks where a line can break before a word or a box: as in one text over all the inline elements. top: the style around them.
+        private static void MarkBreaks(List<Atom> atoms, Computed top)
+        {
+            static bool Wraps(Computed s) => s["white-space"] is not ("nowrap" or "pre");
+            bool any = false, spaceBefore = false, wrapBefore = false, here = false;
+            int end = 0, earlier = 0;
+            foreach (var a in atoms)
+            {
+                if (a.IsBreak) { any = here = false; continue; }
+                if (a.Opens && a.Owners[^1].Element?.localName == "wbr") here = Wraps(a.Owners.Length > 1 ? a.Owners[^2].Style : top);
+                if (a.Space) { wrapBefore = a.Wrap || any && spaceBefore && wrapBefore; any = spaceBefore = true; here = false; continue; }
+                if (a.Word is null && a.Content is null) continue;
+                bool wrap = a.Word is not null ? a.Wrap : Wraps(a.Owners.Length > 0 ? a.Owners[^1].Style : top);
+                a.Breaks = here || any && (spaceBefore ? wrapBefore : wrap && wrapBefore && (a.Split
+                    || ThreeLineBreak.Breaks(end, a.Word is null ? ThreeLineBreak.Object : ThreeLineBreak.First(a.Word), a.Word is null ? null : a.Style["word-break"], end, earlier)));
+                (any, spaceBefore, wrapBefore, here) = (true, false, wrap, false);
+                end = a.Word is null ? ThreeLineBreak.Object : ThreeLineBreak.Last(a.Word);
+                earlier = a.Word is { Length: > 1 } w ? w[^2] : -1;
+            }
+        }
+        // overflow-wrap: a word wider than the line breaks at any character.
+        private static bool Anywhere(Computed s) => s["overflow-wrap"] is "anywhere" or "break-word" || s["word-break"] == "break-word";
+        private static List<string> Characters(string t)
+        {
+            var parts = new List<string>();
+            foreach (var r in t.EnumerateRunes())
+                if (parts.Count > 0 && (r.Value is 0x200d or >= 0x1f3fb and <= 0x1f3ff || parts[^1][^1] == '\u200d'
+                    || System.Text.Rune.GetUnicodeCategory(r) is UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark)) parts[^1] += r.ToString();
+                else parts.Add(r.ToString());
+            return parts;
+        }
+        private double WordWidth(string t, Computed s) => TextSize(t, s.FontSize, s.FontWeight).W;
+
         // The widest line without wrapping.
         private double WidestLine(List<Box> items)
         {
             bool before = measuring;
             measuring = true;
-            try { return Lines(items, double.PositiveInfinity, false).Max(l => l.Width); }
+            try { return Lines(items, double.PositiveInfinity, false, items[0].Style).Max(l => l.Width); }
             finally { measuring = before; }
         }
 
-        private List<Line> Lines(List<Box> items, double w, bool wrap)
+        private List<Line> Lines(List<Box> items, double w, bool wrap, Computed top)
         {
             var atoms = new List<Atom>();
             Atoms(items, atoms, []);
+            MarkBreaks(atoms, top);
             var line = new Line();
             var lines = new List<Line> { line };
             void Next() => lines.Add(line = new());
@@ -701,8 +744,45 @@ public static partial class THREE
                 if (a.Word is not null) a.Width = TextSize(a.Word, a.Style.FontSize, a.Style.FontWeight).W;
                 else if (a.Space) a.Width = SpaceWidth(a.Style) * (a.Keep ? a.Spaces : 1);
                 else if (a.Content is not null) { SizeInline(a.Content, w); a.Width = a.Content.MarginWidth; }
-                bool breakable = a.Word is not null ? a.Wrap : a.Content is not null && a.Style["white-space"] != "nowrap";
-                if (wrap && breakable && line.Atoms.Count > 0 && line.Width + a.Width > w + 0.01) { Trim(line); Next(); }
+                if (wrap && line.Atoms.Count > 0 && (a.Word is not null || a.Content is not null || a.Closes && a.Width > 0) && line.Width + a.Width > w + 0.01)
+                {
+                    // The new line starts at the last place a line can break: here, or before what this belongs to, with the inline boxes that start there.
+                    var l = line.Atoms;
+                    int k = l.Count;
+                    if (!a.Breaks) { k--; while (k > 0 && !l[k].Breaks) k--; }
+                    while (k > 0 && l[k - 1].Opens) k--;
+                    if (k > 0)
+                    {
+                        var moved = l.GetRange(k, l.Count - k);
+                        double wide = moved.Sum(m => m.Width);
+                        l.RemoveRange(k, moved.Count);
+                        line.Width -= wide;
+                        Trim(line);
+                        Next();
+                        line.Atoms.AddRange(moved);
+                        line.Width = wide;
+                    }
+                }
+                if (wrap && a.Word is not null && a.Wrap && line.Width + a.Width > w + 0.01 && Anywhere(a.Style))
+                {
+                    var all = Characters(a.Word);
+                    for (int from = 0; from < all.Count;)
+                    {
+                        int n = 0;
+                        while (from + n < all.Count && line.Width + WordWidth(string.Concat(all.GetRange(from, n + 1)), a.Style) <= w + 0.01) n++;
+                        if (n > 0 || line.Atoms.TrueForAll(o => o.Opens))
+                        {
+                            n = Math.Max(n, 1);
+                            string word = string.Concat(all.GetRange(from, n));
+                            from += n;
+                            var part = new Atom { Word = word, Wrap = true, Style = a.Style, Owners = a.Owners, Width = WordWidth(word, a.Style), Breaks = a.Breaks };
+                            line.Atoms.Add(part);
+                            line.Width += part.Width;
+                        }
+                        if (from < all.Count) Next();
+                    }
+                    continue;
+                }
                 line.Atoms.Add(a);
                 line.Width += a.Width;
             }
@@ -714,7 +794,7 @@ public static partial class THREE
         private double LayoutInline(List<Box> items, double x, double y, double w, Box container)
         {
             double cy = y;
-            foreach (var l in Lines(items, w, true))
+            foreach (var l in Lines(items, w, true, container.Style))
             {
                 if (l.Atoms.Count == 0 && l.Break is null) continue;
                 double lh = l.Atoms.Count == 0 ? LineHeight(l.Break!.Style) : 0;
@@ -1014,7 +1094,14 @@ public static partial class THREE
             return Math.Min(m + b.Horizontal, MaxContentIn(b, w));
             void Walk(Box n)
             {
-                if (n.Text is not null) { foreach (string t in n.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)) m = Math.Max(m, TextSize(Transform(t, n.Style), n.Style.FontSize, n.Style.FontWeight).W); return; }
+                if (n.Text is not null)
+                {
+                    bool wrap = n.Style["white-space"] is not ("nowrap" or "pre"), anywhere = wrap && (n.Style["overflow-wrap"] == "anywhere" || n.Style["word-break"] == "break-word");
+                    foreach (string part in Transform(n.Text, n.Style).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+                        foreach (string t in wrap ? ThreeLineBreak.Pieces(part, n.Style["word-break"]) : [part])
+                            m = Math.Max(m, anywhere ? Characters(t).Max(c => WordWidth(c, n.Style)) : WordWidth(t, n.Style));
+                    return;
+                }
                 foreach (var c in n.Children) if (c.InFlow) Walk(c);
             }
         }
@@ -1050,15 +1137,29 @@ public static partial class THREE
             LayoutBlock(root, 0, 0, width);
             within = null;
             // Outermost first; the containing block is the nearest positioned ancestor's padding box (the viewport for fixed).
+            var inlines = new Dictionary<HtmlElement, Box>();
+            int seen = 0;
+            Box? Inline(HtmlElement e)
+            {
+                for (; seen < fragments.Count; seen++) if (fragments[seen].Box.Element is { } own) inlines[own] = fragments[seen].Box;
+                return inlines.GetValueOrDefault(e);
+            }
             for (int k = 0; k < absolutes.Count; k++)
             {
                 var b = absolutes[k];
                 var containing = (0.0, 0.0, width, height);
                 if (b.Position == "absolute")
                     for (var a = b.Element!.Parent; a is not null && a != Root; a = a.Parent)
-                        if (placed.TryGetValue(a, out var p) && p.Position != "static")
+                        if ((placed.GetValueOrDefault(a) ?? Inline(a)) is { } p && p.Position != "static")
                         {
-                            containing = (p.X + p.Border[3], p.Y + p.Border[0], p.W - p.Border[1] - p.Border[3], p.H - p.Border[0] - p.Border[2]);
+                            var (x, y, w, h) = (p.X, p.Y, p.W, p.H);
+                            if (double.IsNaN(x) && p.Fragments is { Count: > 0 } parts)
+                            {
+                                (x, y) = (parts.Values.Min(f => f.X0), parts.Values.Min(f => f.Y0));
+                                (w, h) = (parts.Values.Max(f => f.X1) - x, parts.Values.Max(f => f.Y1) - y);
+                            }
+                            containing = (x + p.Border[3], y + p.Border[0], w - p.Border[1] - p.Border[3], h - p.Border[0] - p.Border[2]);
+                            b.Within = p;
                             break;
                         }
                 LayoutAbsolute(b, containing);
@@ -1073,7 +1174,7 @@ public static partial class THREE
                 }
                 else if (!r.Space) r.Owner.Runs.Add(r);
             }
-            foreach (var b in placed.Values)
+            foreach (var b in placed.Values.Concat(fragments.Select(f => f.Box).Distinct()))
                 if (b.Position == "relative" && b != root)
                 {
                     var s = b.Style;
@@ -1084,13 +1185,25 @@ public static partial class THREE
             return Paint(root);
         }
 
-        private static void Shift(Box b, double dx, double dy)
+        // An absolute box in b moves with it when b, or a box in b, is what it is placed in, or where it has no offset of its own.
+        private static void Shift(Box b, double dx, double dy, Box? top = null)
         {
+            top ??= b;
             (b.X, b.Y) = (b.X + dx, b.Y + dy);
             foreach (var r in b.Runs) (r.X, r.Y) = (r.X + dx, r.Y + dy);
-            foreach (var c in b.Children.Concat(b.AnonymousItems)) if (c.InFlow) Shift(c, dx, dy);
+            foreach (var c in b.Children.Concat(b.AnonymousItems))
+            {
+                if (c.InFlow) { Shift(c, dx, dy, top); continue; }
+                if (c.Position == "fixed") continue;
+                bool all = false;
+                for (var e = c.Within?.Element; e is not null && !all; e = e.Parent) all = e == top.Element;
+                double x = all || !Placed(c, "left") && !Placed(c, "right") ? dx : 0, y = all || !Placed(c, "top") && !Placed(c, "bottom") ? dy : 0;
+                if (x != 0 || y != 0) Shift(c, x, y, all ? top : c);
+            }
             if (b.Fragments is not null) foreach (var f in b.Fragments.Values) (f.X0, f.X1, f.Y0, f.Y1) = (f.X0 + dx, f.X1 + dx, f.Y0 + dy, f.Y1 + dy);
         }
+
+        private static bool Placed(Box b, string side) => b.Style[side] is not (null or "auto");
 
         // ---------- paint ----------
         private List<(HtmlElement Element, double[] Rect, double[]? Clip)> hits = [];
