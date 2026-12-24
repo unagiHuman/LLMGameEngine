@@ -6,6 +6,8 @@
 // default actions. What is outside this subset is named once in the page notes (JS_UI_*), never silently dropped.
 // The list of what differs from a browser is in spec/js-backend-browser-surface-v1.md.
 import {structuralPseudo, selectorParts, selectorMatch, STATES} from './page.js';
+import {pageFonts} from './fonts.js';
+import {installed} from './canvas2d.js';
 import {editor, isField} from './edit.js';
 import {shapesOf, draw as drawSvg, onShape, shapeBox, presented, viewBox, geometryOf, boxOf, lengthOf, pointAt} from './svg.js';
 import {animations} from './animate.js';
@@ -56,15 +58,15 @@ const SUPPORTED = new Set(['display', 'position', 'top', 'right', 'bottom', 'lef
   'border-radius', 'background-color', 'background-image', 'color', 'font-size', 'font-weight', 'opacity', 'visibility', 'line-height',
   'white-space', 'text-align', 'box-sizing', 'flex-direction', 'flex-grow', 'flex-shrink', 'flex-basis', 'align-items', 'align-self',
   'justify-content', 'row-gap', 'column-gap', 'z-index', 'pointer-events', 'accent-color', 'overflow-x', 'overflow-y', 'flex-wrap',
-  'font-style', 'text-transform', 'box-shadow', 'text-shadow', 'object-fit', 'letter-spacing', 'content', 'order',
+  'font-style', 'font-family', 'text-transform', 'box-shadow', 'text-shadow', 'object-fit', 'letter-spacing', 'content', 'order',
   'background-position', 'background-size', 'background-repeat', 'background-origin',
   'align-content', 'justify-items', 'justify-self', 'grid-template-columns', 'grid-template-rows', 'grid-template-areas', 'grid-auto-columns',
   'grid-auto-rows', 'grid-auto-flow', 'grid-column-start', 'grid-column-end', 'grid-row-start', 'grid-row-end',
   'transition-property', 'transition-duration', 'transition-timing-function', 'transition-delay', 'transform', 'transform-origin', 'translate', 'rotate', 'scale',
   'fill', 'fill-rule', 'stroke', 'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'stroke-dasharray', 'stop-color', 'vector-effect', 'transform-box', 'outline-color', 'outline-style', 'outline-width', 'outline-offset', 'caret-color', ...SVG_LENGTHS, ...SVG_UNITS,
   ...['name', 'duration', 'timing-function', 'delay', 'iteration-count', 'direction', 'fill-mode', 'play-state'].map(p => 'animation-' + p)]);
-// No visible effect in this surface, by design (documented in the spec, no note): the engine UI font is used for every text.
-const QUIET = new Set(['font-family', 'cursor', 'user-select', '-webkit-user-select', '-moz-user-select', '-ms-user-select', 'touch-action',
+// No visible effect in this surface, by design (documented in the spec, no note): text is in the engine's UI font or the page's own fonts (fonts.js).
+const QUIET = new Set(['cursor', 'user-select', '-webkit-user-select', '-moz-user-select', '-ms-user-select', 'touch-action',
   '-webkit-font-smoothing', '-moz-osx-font-smoothing',
   'appearance', '-webkit-appearance', '-moz-appearance', 'will-change', 'backface-visibility', '-webkit-backface-visibility', 'transform-style', 'resize', 'scroll-behavior', '-webkit-tap-highlight-color',
   'tab-size', '-webkit-text-size-adjust', 'text-size-adjust', 'text-rendering', 'font-variant-numeric', 'font-feature-settings',
@@ -134,7 +136,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
           i++;
           if (m[1] === 'media') block(media ? media + ' and ' + m[2].trim() : m[2].trim());
           else if (/^(-webkit-)?keyframes$/i.test(m[1])) { const from = i; skipBlock(); parseKeyframes(m[2].trim().replace(/^["']|["']$/g, ''), text.slice(from, i - 1), media); }
-          else { note('JS_UI_CSS_UNSUPPORTED', '@' + m[1]); skipBlock(); }
+          else { if (!/^font-face$/i.test(m[1])) note('JS_UI_CSS_UNSUPPORTED', '@' + m[1]); skipBlock(); } // @font-face: fonts.js
           continue;
         }
         const open = text.indexOf('{', i); if (open < 0) return;
@@ -263,6 +265,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   const uaRules = parseSheet(UA, 0);
   let sheetMoves = false, sheetKey = null, pageRules = [];
   function rules() {
+    pageFonts.sync();
     const styles = document.getElementsByTagName('style');
     const key = styles.map(s => s.textContent).join('\u0000');
     if (key !== sheetKey) { sheetKey = key; keyframes.clear(); pageRules = styles.flatMap(s => parseSheet(s.textContent, 1)); sheetMoves = /transition|animation/.test(key); }
@@ -321,6 +324,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
         return;
       }
       case 'font': {
+        if (/^(inherit|initial|unset|revert)$/i.test(value.trim())) { for (const p of ['font-style', 'font-weight', 'font-size', 'line-height', 'font-family']) set(p, value.trim().toLowerCase()); return; }
         const m = /^(.*?)([\d.]+(?:px|em|rem|%|pt)|xx-small|x-small|small|medium|large|x-large|xx-large|smaller|larger)(?:\s*\/\s*([^\s]+))?\s+(.+)$/i.exec(value.trim());
         if (!m) { note('JS_UI_CSS_UNSUPPORTED', 'font: ' + value); return; }
         let weight = 'normal', style = 'normal';
@@ -444,7 +448,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
       s['font-weight'] = weight(s['font-weight'], parent['font-weight']);
       if (typeof s['letter-spacing'] === 'string' && s['letter-spacing'] !== 'normal') s['letter-spacing'] = spacing(s['letter-spacing'], s['font-size']);
       if (kind) { const t = contentOf(s.content, host); el.childNodes = t ? [{nodeType: 3, data: t}] : []; if (t == null) s.display = 'none'; }
-      if (s['font-style'] && s['font-style'] !== 'normal') note('JS_UI_CSS_UNSUPPORTED', 'font-style: ' + s['font-style'] + ' (drawn upright)');
+      if (s['font-style'] && s['font-style'] !== 'normal' && !ownFont(s, ' ')) note('JS_UI_CSS_UNSUPPORTED', 'font-style: ' + s['font-style'] + ' (drawn upright)');
       s.gone = !!parent.gone || s.display === 'none';
       if (!kind && isField(el)) {
         s.native = !decls.some(({d, origin}) => origin && /^(border|background)/.test(d.prop)); // Chrome draws its own box until the page styles it
@@ -994,26 +998,31 @@ export function installUi({document, win, measure, image, advances, clipboard, t
 
   // ---------- text ----------
   const measured = new Map();
-  function textSize(t, px, w) {
-    const key = w + '|' + px + '|' + t;
+  // The number of the page's own fonts (fonts.js) for a text, 0: the engine's UI font.
+  const ownFont = (s, t) => s['font-family'] && pageFonts.used ? pageFonts.stack(s['font-family'], s['font-weight'], s['font-style'] ?? 'normal', installed)?.list(t) ?? 0 : 0;
+  // The weight in a display list entry: with fonts of the page's own [weight, their number].
+  const face = (s, t) => { const n = ownFont(s, t); return n ? [s['font-weight'], n] : s['font-weight']; };
+  // [width, height], and in the page's own fonts the ascent and the line gap.
+  function textSize(t, s) {
+    const px = s['font-size'], w = s['font-weight'], n = ownFont(s, t), key = w + (n ? '/' + n : '') + '|' + px + '|' + t;
     let r = measured.get(key);
     if (!r) {
       if (measured.size > 20000) measured.clear();
       const dpr = win.devicePixelRatio || 1;
-      const [mw, mh] = measure(t, Math.min(256, Math.max(1, px * dpr)), w).split(',').map(Number);
-      r = [mw / dpr, mh / dpr]; measured.set(key, r);
+      r = measure(t, Math.min(256, Math.max(1, px * dpr)), w, n).split(',').map(v => v / dpr); measured.set(key, r);
     }
     return r;
   }
   // letter-spacing adds to the width of each character (a combining mark is part of the one before).
   const count = t => { let n = 0; for (const c of t) if (!/[\p{M}\u200d]/u.test(c)) n++; return n; };
-  const wordWidth = (t, s) => textSize(t, s['font-size'], s['font-weight'])[0] + (typeof s['letter-spacing'] === 'number' ? s['letter-spacing'] * count(t) : 0);
-  const spaceWidth = (px, w) => Math.max(0, textSize('x x', px, w)[0] - textSize('xx', px, w)[0]);
+  const wordWidth = (t, s) => textSize(t, s)[0] + (typeof s['letter-spacing'] === 'number' ? s['letter-spacing'] * count(t) : 0);
+  // Between two characters in a font of the page's own: with their kerning over the space.
+  const spaceWidth = (s, a, b) => ownFont(s, ' ') ? a && b ? Math.max(0, textSize(a + ' ' + b, s)[0] - textSize(a, s)[0] - textSize(b, s)[0]) : textSize(' ', s)[0] : Math.max(0, textSize('x x', s)[0] - textSize('xx', s)[0]);
   const lineHeightOf = s => {
     const v = s['line-height'];
-    if (v == null || v === 'normal') return textSize('Xg', s['font-size'], s['font-weight'])[1];
+    if (v == null || v === 'normal') { const r = textSize('Xg', s); return r[1] + (r[3] ?? 0); }
     if (/^[\d.]+$/.test(v)) return +v * s['font-size'];
-    return len(v, s['font-size'], s['font-size']) ?? textSize('Xg', s['font-size'], s['font-weight'])[1];
+    return len(v, s['font-size'], s['font-size']) ?? textSize('Xg', s)[1];
   };
   const transform = (t, s) => s['text-transform'] === 'uppercase' ? t.toUpperCase() : s['text-transform'] === 'lowercase' ? t.toLowerCase() : t;
 
@@ -1094,19 +1103,19 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   const fluid = b => { if (!b.svg || declared(b, 'height', null) != null || b.stretched != null) return false; const n = naturalSvg(b.el); return n.w == null && n.shape != null; };
   const widest = (b, w) => Math.max(0, w - b.m[1] - b.m[3]);
   // The height of a line in a field, rounded as Chrome rounds the font's (ascent and descent each on their own).
-  const fieldLine = s => { const v = s['line-height'], px = s['font-size']; return v == null || v === 'normal' ? Math.round(px * 1.079) + Math.round(px * .251) : lineHeightOf(s); };
+  const fieldLine = s => { const v = s['line-height'], px = s['font-size']; return (v == null || v === 'normal') && !ownFont(s, 'Xg') ? Math.round(px * 1.079) + Math.round(px * .251) : lineHeightOf(s); };
   const PRESSED = new Set(['button', 'submit', 'reset']), labelOf = el => el.value || (el.hasAttribute('value') ? ' ' : {submit: 'Submit', reset: 'Reset'}[el.type] ?? ' ');
   // Intrinsic size of replaced elements and controls (border box).
   function intrinsic(b) {
     const el = b.el, s = b.s;
     if (b.tag === 'canvas') return [el.clientWidth, el.clientHeight];
     if (b.tag === 'select') {
-      let w = 0; for (const o of el.options) w = Math.max(w, textSize(o.text || ' ', s['font-size'], s['font-weight'])[0]);
+      let w = 0; for (const o of el.options) w = Math.max(w, textSize(o.text || ' ', s)[0]);
       return [w + 20 + hpb(b), lineHeightOf(s) + vpb(b)];
     }
     if (b.tag === 'input') {
       if (el.type === 'range') return [129, 16]; if (el.type === 'checkbox' || el.type === 'radio') return [13, 13];
-      if (PRESSED.has(el.type)) return [textSize(labelOf(el), s['font-size'], s['font-weight'])[0] + 12 + 4, lineHeightOf(s) + 4];
+      if (PRESSED.has(el.type)) return [textSize(labelOf(el), s)[0] + 12 + 4, lineHeightOf(s) + 4];
       return [Math.round(s['font-size'] * (.4593 * el.size + 1.74)) + hpb(b), fieldLine(s) + vpb(b)];
     }
     if (b.tag === 'textarea') return [Math.round(s['font-size'] * .4593 * el.cols) + 15 + hpb(b), fieldLine(s) * el.rows + vpb(b)];
@@ -1158,11 +1167,12 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   // Lays out inline atoms at (x, y) in width w; returns the height. measureOnly: the widest line without wrapping.
   function layoutInline(items, x, y, w, container, measureOnly) {
     const atoms = atomsOf(items, [], []);
+    if (pageFonts.used) atoms.forEach((a, i) => { const p = atoms[i - 1], n = atoms[i + 1]; if (a.space && p?.word && n?.word && p.s === a.s && n.s === a.s) { a.before = [...p.word].at(-1); a.after = [...n.word][0]; } });
     const lines = []; let line = {atoms: [], w: 0}; lines.push(line);
     const widthOf = a => {
       const ls = +a.s?.['letter-spacing'] || 0;
       if (a.word) return wordWidth(a.word, a.s);
-      if (a.space) return (a.keep ? a.space : 1) * (spaceWidth(a.s['font-size'], a.s['font-weight']) + ls);
+      if (a.space) return (a.keep ? a.space : 1) * (spaceWidth(a.s, a.before, a.after) + ls);
       if (a.box) { if (a.bw == null) sizeAtomic(a.box, w); return a.box.mw; }
       return a.w || 0;
     };
@@ -1172,9 +1182,13 @@ export function installUi({document, win, measure, image, advances, clipboard, t
       a.aw = widthOf(a);
       const breakable = a.word ? a.wrap : a.box ? a.s['white-space'] !== 'nowrap' : false;
       if (!measureOnly && breakable && line.atoms.length && line.w + a.aw > w + 0.01) {
-        while (line.atoms.length && line.atoms[line.atoms.length - 1].space && !line.atoms[line.atoms.length - 1].keep) line.w -= line.atoms.pop().aw;
-        line = {atoms: [], w: 0}; lines.push(line);
-        if (a.space && !a.keep) continue;
+        // An inline box that starts here starts on the new line.
+        const opened = []; let room = 0; while (line.atoms.at(-1)?.open) { const o = line.atoms.pop(); line.w -= o.aw; room += o.aw; opened.unshift(o); }
+        if (line.atoms.length) {
+          while (line.atoms.length && line.atoms[line.atoms.length - 1].space && !line.atoms[line.atoms.length - 1].keep) line.w -= line.atoms.pop().aw;
+          line = {atoms: [], w: 0}; lines.push(line);
+        }
+        line.atoms.push(...opened); line.w += room;
       }
       line.atoms.push(a); line.w += a.aw;
     }
@@ -1187,21 +1201,33 @@ export function installUi({document, win, measure, image, advances, clipboard, t
       let lh = 0;
       for (const a of l.atoms) lh = Math.max(lh, a.box ? a.box.mh : lineHeightOf(a.s));
       if (!l.atoms.length) lh = lineHeightOf(l.br.s);
+      // With a font of the page's own in the line its texts stand on one baseline, each in its own line height (rounded as in Chrome).
+      const stand = l.atoms.some(a => a.s && !a.box && ownFont(a.s, ' ')) ? new Map() : null, dpr = win.devicePixelRatio || 1;
+      if (stand) {
+        let up = 0, down = 0;
+        for (const q of new Set([container.s, ...l.atoms.filter(a => !a.box).map(a => a.s)])) {
+          const r = textSize('Xg', q), high = lineHeightOf(q), top = Math.floor((high - r[1]) / 2 * dpr + 1e-6) / dpr, a = top + (r[2] ?? Math.round(q['font-size'] * 1.079 * dpr) / dpr);
+          up = Math.max(up, a); down = Math.max(down, high - a); stand.set(q, [a, top]);
+        }
+        for (const [q, [a, top]] of stand) stand.set(q, up - a + top);
+        lh = Math.max(lh, up + down);
+      }
+      const topOf = (q, th) => cy + (stand?.get(q) ?? (lh - th) / 2);
       let cx = x + (align === 'center' ? (w - l.w) / 2 : align === 'right' || align === 'end' ? w - l.w : 0);
       for (const a of l.atoms) {
         if (a.box) {
           const bx = cx + a.box.m[3], by = cy + (lh - a.box.mh) / 2 + a.box.m[0];
           placeAtomic(a.box, bx, by);
         } else if (a.word || a.space) {
-          const th = textSize('Xg', a.s['font-size'], a.s['font-weight'])[1];
-          a.x = cx; a.y = cy + (lh - th) / 2; a.h = th;
+          const th = textSize('Xg', a.s)[1];
+          a.x = cx; a.y = topOf(a.s, th); a.h = th;
           if (a.word) runs.push({owner: a.owners[a.owners.length - 1] || container, s: a.s, x: a.x, y: a.y, w: a.aw, h: th, text: a.word, line: l});
           else runs.push({owner: a.owners[a.owners.length - 1] || container, s: a.s, x: a.x, y: a.y, w: a.aw, h: th, text: ' ', line: l, space: true});
         }
         // An inline box is as high as its own text with its padding and border, and its margin is outside it.
         for (const o of a.owners) {
           const f = (o.frags ??= new Map()); let r = f.get(l);
-          if (!r) { const h = textSize('Xg', o.s['font-size'], o.s['font-weight'])[1], top = cy + (lh - h) / 2; r = {x0: Infinity, x1: -Infinity, y0: top - o.pd[0] - o.bd[0], y1: top + h + o.pd[2] + o.bd[2]}; f.set(l, r); fragLog.push([o, l]); }
+          if (!r) { const h = textSize('Xg', o.s)[1], top = topOf(o.s, h); r = {x0: Infinity, x1: -Infinity, y0: top - o.pd[0] - o.bd[0], y1: top + h + o.pd[2] + o.bd[2]}; f.set(l, r); fragLog.push([o, l]); }
           r.x0 = Math.min(r.x0, cx + (a.open === o ? o.m[3] : 0)); r.x1 = Math.max(r.x1, cx + a.aw - (a.close === o ? o.m[1] : 0));
         }
         cx += a.aw;
@@ -1662,9 +1688,9 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   function text(list, run, clip, o) {
     const c = run.s.color; if (!c) return;
     const cast = shadows(run.s['text-shadow'], run.s), ls = +run.s['letter-spacing'] || 0, words = ls ? [run.text, R6(ls)] : run.text; // with letter-spacing: [text, spacing]
-    for (let k = cast.length - 1; k >= 0; k--) { const d = cast[k]; if (d.color[3] * o > 0) list.push(['T', R2(run.x + d.x), R2(run.y + d.y), R2(run.w), R2(run.h), words, R2(run.s['font-size']), run.s['font-weight'], rgba(d.color, o), R2(d.blur), clip]); }
+    for (let k = cast.length - 1; k >= 0; k--) { const d = cast[k]; if (d.color[3] * o > 0) list.push(['T', R2(run.x + d.x), R2(run.y + d.y), R2(run.w), R2(run.h), words, R2(run.s['font-size']), face(run.s, run.text), rgba(d.color, o), R2(d.blur), clip]); }
     if (c[3] === 0) return;
-    list.push(['t', R2(run.x), R2(run.y), R2(run.w), R2(run.h), words, R2(run.s['font-size']), run.s['font-weight'], rgba(c, o), clip]);
+    list.push(['t', R2(run.x), R2(run.y), R2(run.w), R2(run.h), words, R2(run.s['font-size']), face(run.s, run.text), rgba(c, o), clip]);
   }
   function control(list, b, clip, o) {
     const el = b.el, s = b.s, r = [b.x, b.y, b.w, b.h];
@@ -1690,39 +1716,39 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     }
     if (b.tag === 'select') {
       const opt = el.options[el.selectedIndex];
-      const lh = lineHeightOf(s), th = textSize('Xg', s['font-size'], s['font-weight'])[1];
-      if (opt) list.push(['t', R2(b.x + b.bd[3] + b.pd[3]), R2(b.y + (b.h - th) / 2), R2(b.w - 20), R2(th), opt.text || ' ', R2(s['font-size']), s['font-weight'], rgba(s.color, o), clip]);
-      list.push(['t', R2(b.x + b.w - 16), R2(b.y + (b.h - th) / 2), 12, R2(th), '▾', R2(s['font-size']), s['font-weight'], rgba(s.color, o), clip]);
+      const lh = lineHeightOf(s), th = textSize('Xg', s)[1];
+      if (opt) list.push(['t', R2(b.x + b.bd[3] + b.pd[3]), R2(b.y + (b.h - th) / 2), R2(b.w - 20), R2(th), opt.text || ' ', R2(s['font-size']), face(s, opt.text), rgba(s.color, o), clip]);
+      list.push(['t', R2(b.x + b.w - 16), R2(b.y + (b.h - th) / 2), 12, R2(th), '▾', R2(s['font-size']), face(s, '▾'), rgba(s.color, o), clip]);
       void lh;
       return;
     }
     if (b.tag === 'input' && PRESSED.has(el.type)) {
-      const th = textSize('Xg', s['font-size'], s['font-weight'])[1], label = labelOf(el), tw = textSize(label, s['font-size'], s['font-weight'])[0];
+      const th = textSize('Xg', s)[1], label = labelOf(el), tw = textSize(label, s)[0];
       list.push(['f', ...r.map(R2), 2, rgba([239, 239, 239, 1], o), clip]);
       list.push(['F', ...r.map(R2), 2, 1, rgba([118, 118, 118, 1], o), clip]);
-      list.push(['t', R2(b.x + (b.w - tw) / 2), R2(b.y + (b.h - th) / 2), R2(tw), R2(th), label, R2(s['font-size']), s['font-weight'], rgba([0, 0, 0, 1], o), clip]);
+      list.push(['t', R2(b.x + (b.w - tw) / 2), R2(b.y + (b.h - th) / 2), R2(tw), R2(th), label, R2(s['font-size']), face(s, label), rgba([0, 0, 0, 1], o), clip]);
       return;
     }
     if (b.field) {
       const within = v => v && clip ? intersect(clip, v) : v ?? clip;
       edit.paint(el, {fill: (x, y, w, h, c, view, rad = 0) => list.push(['f', R2(x), R2(y), R2(w), R2(h), rad, rgba(c, o), within(view)]),
-        text: (x, y, t, w, c, view) => text(list, {x, y, w, h: textSize('Xg', s['font-size'], s['font-weight'])[1], text: t, s: c === s.color ? s : {...s, color: c}}, within(view), o)},
+        text: (x, y, t, w, c, view) => text(list, {x, y, w, h: textSize('Xg', s)[1], text: t, s: c === s.color ? s : {...s, color: c}}, within(view), o)},
       {hint: s.hint ?? s, picked: s.picked ? {color: s.picked.color, background: color(s.picked['background-color'] ?? 'transparent', s.picked.color)} : {color: [255, 255, 255, 1], background: [51, 103, 209, 1]},
         caretColor: s['caret-color'] && s['caret-color'] !== 'auto' ? color(s['caret-color'], s.color) ?? s.color : s.color});
       return;
     }
     if (b.tag === 'input') { // a kind that cannot be edited here
-      const th = textSize('Xg', s['font-size'], s['font-weight'])[1];
-      if (el.value) list.push(['t', R2(b.x + 3), R2(b.y + (b.h - th) / 2), R2(b.w - 6), R2(th), String(el.value), R2(s['font-size']), s['font-weight'], rgba(s.color, o), [b.x + 2, b.y, b.w - 4, b.h]]);
+      const th = textSize('Xg', s)[1];
+      if (el.value) list.push(['t', R2(b.x + 3), R2(b.y + (b.h - th) / 2), R2(b.w - 6), R2(th), String(el.value), R2(s['font-size']), face(s, String(el.value)), rgba(s.color, o), [b.x + 2, b.y, b.w - 4, b.h]]);
     }
   }
 
   // ---------- text fields (edit.js) ----------
-  const prefixes = (t, s) => { const out = [0]; let k = 0; for (const c of t) { k += c.length; const x = textSize(t.slice(0, k), s['font-size'], s['font-weight'])[0]; while (out.length <= k) out.push(x); } return out; };
+  const prefixes = (t, s) => { const out = [0]; let k = 0; for (const c of t) { k += c.length; const x = textSize(t.slice(0, k), s)[0]; while (out.length <= k) out.push(x); } return out; };
   const edit = editor({document, win, note, textInput, clipboard: clipboard ?? {held: '', read() { return this.held; }, write(t) { this.held = t; }},
-    box: el => { const b = boxes.get(el); return b?.x != null && b.field ? b : null; }, height: fieldLine, rest: s => textSize('Xg', s['font-size'], s['font-weight'])[1], click: el => click(el, {clientX: 0, clientY: 0}, 0),
+    box: el => { const b = boxes.get(el); return b?.x != null && b.field ? b : null; }, height: fieldLine, rest: s => textSize('Xg', s)[1], font: ownFont, click: el => click(el, {clientX: 0, clientY: 0}, 0),
     advances: (t, s) => { if (!t) return [0]; if (!advances) return prefixes(t, s); const dpr = win.devicePixelRatio || 1, out = [0];
-      for (let k = 0; k < t.length; k += 4000) { const l = advances(t.slice(k, k + 4000), Math.min(256, Math.max(1, s['font-size'] * dpr)), s['font-weight']), x = out.at(-1); if (!l) return prefixes(t, s); for (const v of l.split(',')) out.push(x + v / dpr); }
+      for (let k = 0; k < t.length; k += 4000) { const l = advances(t.slice(k, k + 4000), Math.min(256, Math.max(1, s['font-size'] * dpr)), s['font-weight'], ownFont(s, t)), x = out.at(-1); if (!l) return prefixes(t, s); for (const v of l.split(',')) out.push(x + v / dpr); }
       return out; }});
   // Whether an element is shown now, for the focus: with what the page just changed.
   function fresh(el) {
@@ -1801,17 +1827,17 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     const box = rectOf(popup.select), b = {x: box.x, y: box.y, w: box.width, h: box.height, s: at.s};
     const el = popup.select, opts = el.options, s = b.s;
     const optStyle = o => styles.get(o) || s;
-    const lh = Math.max(lineHeightOf(s), 18), w = Math.max(b.w, ...opts.map(o => textSize(o.text || ' ', s['font-size'], s['font-weight'])[0] + 16));
+    const lh = Math.max(lineHeightOf(s), 18), w = Math.max(b.w, ...opts.map(o => textSize(o.text || ' ', s)[0] + 16));
     let y = b.y + b.h; const h = lh * opts.length;
     if (y + h > win.innerHeight && b.y - h >= 0) y = b.y - h;
     popup.rect = [b.x, y, w, h]; popup.lh = lh;
     const list = [['f', R2(b.x), R2(y), R2(w), R2(h), 0, rgba(color(optStyle(opts[0] || el)['background-color'], s.color) || [255, 255, 255, 1], 1), null],
       ['b', R2(b.x), R2(y), R2(w), R2(h), [1, 1, 1, 1], SIDES.map(() => [118, 118, 118, 1]), null]];
-    const th = textSize('Xg', s['font-size'], s['font-weight'])[1];
+    const th = textSize('Xg', s)[1];
     opts.forEach((o, i) => {
       const os = optStyle(o), on = i === popup.hover;
       if (on) list.push(['f', R2(b.x + 1), R2(y + i * lh), R2(w - 2), R2(lh), 0, [30, 144, 255, 1], null]);
-      list.push(['t', R2(b.x + 6), R2(y + i * lh + (lh - th) / 2), R2(w - 12), R2(th), o.text || ' ', R2(s['font-size']), s['font-weight'], on ? [255, 255, 255, 1] : rgba(os.color || s.color, 1), null]);
+      list.push(['t', R2(b.x + 6), R2(y + i * lh + (lh - th) / 2), R2(w - 12), R2(th), o.text || ' ', R2(s['font-size']), face(s, o.text), on ? [255, 255, 255, 1] : rgba(os.color || s.color, 1), null]);
     });
     return list;
   }

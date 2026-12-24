@@ -175,6 +175,9 @@ public sealed class JsWebGl2Host : IDisposable
             host["font"] = JSValue.CreateFunction("font", a => JSValue.CreateStringUtf16(JsFontOutlines.Font((string)a[0], a[1].GetValueInt32(), a[2].GetValueInt32())));
             host["glyphs"] = JSValue.CreateFunction("glyphs", a =>
                 JSValue.CreateStringUtf16(JsFontOutlines.Glyphs((string)a[0], a[1].GetValueInt32(), a[2].GetValueInt32(), (string)a[3])));
+            // The page's own fonts (js/engine/fonts.js): a file's bytes give its number or why not; a list of looks gives the list's number.
+            host["fontAdd"] = JSValue.CreateFunction("fontAdd", a => JSValue.CreateStringUtf16(Engine.Rendering.WebFonts.Add(a[0].GetTypedArrayData<byte>().ToArray())));
+            host["fontList"] = JSValue.CreateFunction("fontList", a => Engine.Rendering.WebFonts.List((string)a[0]));
             host["readPixels"] = JSValue.CreateFunction("readPixels", a =>
             {
                 // Synchronous like WebGL: the frame so far goes to the engine, which completes it; then a new ring part.
