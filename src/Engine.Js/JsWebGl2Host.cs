@@ -351,6 +351,14 @@ public sealed class JsWebGl2Host : IDisposable
         using var scope = scopes.Enter();
         JSValue.Global["__dom"].CallMethod("pointerLock", locked, error is null ? JSValue.Null : (JSValue)error);
     }
+    /// <summary>The window's fullscreen state (the answer to the page's __fullscreenHost request, or Escape): fullscreenchange /
+    /// fullscreenerror and the promises. Sent after the window's new size. <paramref name="error"/>: the refusal's code.</summary>
+    public void Fullscreen(bool on, string error)
+    {
+        Own();
+        using var scope = scopes.Enter();
+        JSValue.Global["__dom"].CallMethod("fullscreen", on, error is null ? JSValue.Null : (JSValue)error);
+    }
     /// <summary>J23: relative mouse movement while the pointer is locked (CSS pixels): pointermove and mousemove with
     /// movementX/Y on the locked element.</summary>
     public void Movement(double dx, double dy)

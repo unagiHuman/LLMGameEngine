@@ -19,6 +19,7 @@ html,body,div,p,h1,h2,h3,h4,h5,h6,nav,section,header,footer,main,article,aside,f
 details,summary,address,blockquote,center,dl,dt,dd,hr,legend,menu,ul,ol,li,pre{display:block}
 head,script,style,title,meta,link,template,option,optgroup,datalist,noscript,base{display:none}
 [hidden]{display:none}
+:not(:root):fullscreen{position:fixed!important;inset:0!important;margin:0!important;box-sizing:border-box!important;min-width:0!important;max-width:none!important;min-height:0!important;max-height:none!important;width:100%!important;height:100%!important;transform:none!important}
 html{color:#000;font-size:16px}
 body{margin:8px}
 p{margin:1em 0}
@@ -640,7 +641,9 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     for (const p in shown) if (shown[p] !== undefined) { s.target[p] = value(s, p); s[p] = shown[p]; }
     if (!runs.size) moving.delete(el);
   }
+  // The boxes are those of the last layout; one for another window size, or none yet, is made first.
   function flush(el) {
+    if (!laying && (laid[0] !== win.innerWidth || laid[1] !== win.innerHeight)) layout();
     const all = rules();
     if (styles?.has(el) && !sheetMoves && !scripted.any() && !el.style?.transition && !el.style?.animation && !el.style?.animationName && !/transition|animation/.test(el.getAttribute?.('style') ?? '')) return;
     const line = []; for (let n = el; n && n.nodeType === 1; n = n.parentNode) line.unshift(n);
@@ -1220,7 +1223,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   // Intrinsic size of replaced elements and controls (border box).
   function intrinsic(b) {
     const el = b.el, s = b.s;
-    if (b.tag === 'canvas') return [el.clientWidth, el.clientHeight];
+    if (b.tag === 'canvas') return [parseFloat(el.style.width) || el.width, parseFloat(el.style.height) || el.height];
     if (b.tag === 'select') {
       let w = 0; for (const o of el.options) w = Math.max(w, textSize(o.text || ' ', s)[0]);
       return [w + 20 + hpb(b), lineHeightOf(s) + vpb(b)];
@@ -1813,7 +1816,11 @@ export function installUi({document, win, measure, image, advances, clipboard, t
       }
       return true;
     };
-    visit(root, null, null, 1, {m: null, here: null, drawn: null, tag: null, over: [], clip: null, from: null, k: 1}); stack();
+    // An element in fullscreen is alone in the window, on black (its ::backdrop) where the game is not in it.
+    const alone = document.fullscreenElement, on = alone && alone !== document.documentElement ? boxes.get(alone) : root;
+    const game = b => b.tag === 'canvas' && b.el._kind === 'webgl2' || (b.children ?? []).some(game);
+    if (on !== root && !(on && game(on))) list.push(['f', 0, 0, R2(vw), R2(vh), 0, [0, 0, 0, 1], null]);
+    if (on) visit(on, null, null, 1, {m: null, here: null, drawn: null, tag: null, over: [], clip: null, from: null, k: 1}); stack();
     if (cut >= 0) return {list: list.slice(cut), hits: hits.slice(cutHits)};
     // No WebGL2 canvas in the document: the engine still draws it under the UI; the page's own backgrounds would hide it.
     return {list: list.filter(i => !i.root), hits};
@@ -1986,9 +1993,10 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   if (Area) for (const [name, d] of Object.entries({scrollTop: {get() { return edit.scrollTop(this); }, set(v) { edit.scrollTop(this, v); }}, scrollHeight: {get() { return edit.scrollHeight(this); }}})) Object.defineProperty(Area, name, {...d, configurable: true});
 
   // ---------- one frame ----------
-  let hover = new Set(), active = new Set(), hits = [], boxes = new Map(), last = null, popup = null, styles = null;
-  function layout() {
-    const vw = win.innerWidth, vh = win.innerHeight;
+  let hover = new Set(), active = new Set(), hits = [], boxes = new Map(), last = null, popup = null, styles = null, laid = [], laying = false;
+  function layout() { laying = true; try { return layoutPage(); } finally { laying = false; } }
+  function layoutPage() {
+    const vw = win.innerWidth, vh = win.innerHeight; laid = [vw, vh];
     styles = computeStyles(rules());
     const root = build(document.documentElement, styles, null);
     runs = []; absolutes = []; placed = new Map(); fragLog = []; stood = new Map();
@@ -2003,7 +2011,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     for (let k = 0; k < absolutes.length; k++) {
       const b = absolutes[k];
       let cb = viewport;
-      for (let a = b.el.parentElement; a; a = a.parentElement) {
+      if (b.el !== document.fullscreenElement) for (let a = b.el.parentElement; a; a = a.parentElement) {
         const ab = placed.get(a) ?? inlineOf(a); if (!ab || b.pos === 'fixed' && !holds(ab)) continue;
         if (ab.pos !== 'static' || holds(ab) || a === document.documentElement) { cb = a === document.documentElement ? viewport : insideOf(ab); b.within = ab; break; }
       }
@@ -2174,6 +2182,13 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   const rectOf = el => { const l = rectsOf(el); return l && rectFrom(l.length === 1 ? l[0] : around(l)); };
   const baseRect = Element.prototype.getBoundingClientRect;
   Element.prototype.getBoundingClientRect = function () { flush(this); return this.localName !== 'canvas' && rectOf(this) || baseRect.call(this); };
+  // A canvas whose size the page's CSS gives: [width, height] of its box, null for one that has the size of its picture.
+  const Game = win.HTMLCanvasElement?.prototype;
+  if (Game) Game._cssSize = function (i) {
+    if (!this.isConnected || laying) return null; flush(this);
+    const v = styles?.get(this)?.[i ? 'height' : 'width'], b = v != null && v !== 'auto' ? boxes.get(this) : null;
+    return b?.x == null ? null : Math.round(i ? b.h - b.bd[0] - b.bd[2] : b.w - b.bd[1] - b.bd[3]);
+  };
   Element.prototype.getClientRects = function () { flush(this); const l = this.localName === 'canvas' ? [baseRect.call(this)] : (rectsOf(this) ?? []).map(rectFrom); l.item = i => l[i] ?? null; return l; };
   // The element offsetLeft and offsetTop count from: the nearest positioned one around it, else <body>.
   const parentOf = el => {
@@ -2205,7 +2220,21 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     return new Proxy({getPropertyValue: get}, {get: (t, k) => k in t ? t[k] : typeof k === 'string' ? get(kebab(k)) : undefined});
   };
 
+  // What cuts an element: the boxes around it whose overflow is not visible, up to root.
+  const cutsOf = (el, root) => {
+    const out = []; for (let a = el.parentElement; a && a !== root && a !== document.body && a !== document.documentElement; a = a.parentElement) { const s = styles.get(a); if (s && [s['overflow-x'], s['overflow-y']].some(v => v && v !== 'visible') && boxes.get(a)?.x != null) out.push(insideRect(a)); }
+    return out;
+  };
+  const insideRect = el => { const b = boxes.get(el), s = styles.get(el); if (b?.x == null) return null; const cut = [s['overflow-x'], s['overflow-y']].some(v => v && v !== 'visible'); const r = cut ? [b.x + b.bd[3], b.y + b.bd[0], b.w - b.bd[1] - b.bd[3], b.h - b.bd[0] - b.bd[2]] : [b.x, b.y, b.w, b.h]; return rectFrom(b.m ? bounds(b.m, ...r) : r); };
   return {
+    // For ResizeObserver and IntersectionObserver (observers.js), after the frame's animation callbacks.
+    layout(time) { now = time; layout(); }, clips: cutsOf, inside: insideRect, rect: el => !el.isConnected || !boxes.has(el) ? null : el.localName === 'canvas' ? el.getBoundingClientRect() : rectOf(el),
+    box(el) {
+      const b = el.isConnected && boxes.get(el); if (!b) return null; if (el.localName === 'canvas') { const w = el.clientWidth, h = el.clientHeight; return {x: 0, y: 0, width: w, height: h, outerWidth: w, outerHeight: h, left: 0, top: 0}; }
+      if (el._svg && el.localName !== 'svg') { const q = el.getBBox(); return {x: q.x, y: q.y, width: q.width, height: q.height, outerWidth: q.width, outerHeight: q.height, left: 0, top: 0}; }
+      if (b.x == null) return null; // inline: no size of its own
+      const [t, r, d, l] = SIDES.map((_, k) => b.bd[k] + b.pd[k]); return {x: b.x + l, y: b.y + t, width: Math.max(0, b.w - l - r), height: Math.max(0, b.h - t - d), outerWidth: b.w, outerHeight: b.h, left: b.pd[3], top: b.pd[0]};
+    },
     intercept, after,
     hit(x, y) { return hit(x, y); },
     hovered: el => hover.has(el),

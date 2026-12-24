@@ -1,6 +1,6 @@
 // node eng/verify-js-html.mjs   (no GPU, no .NET)
 // The page's visible HTML (js/engine/ui.js): CSS transitions, animations, transforms, shadows, <img> boxes, grids, pseudo-elements,
-// siblings, letter-spacing, backgrounds, flex-wrap, gradients, round clips, <svg>, nodes, element.animate(), text fields and @font-face, against values worked out from CSS
+// siblings, letter-spacing, backgrounds, flex-wrap, gradients, round clips, <svg>, nodes, element.animate(), text fields, @font-face, fullscreen, the observers and DOMParser, against values worked out from CSS
 // or recorded in Chrome.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -14,10 +14,11 @@ globalThis.__host = {decodeImage: () => ({width: 200, height: 100, data: new Uin
 const {page} = await import(pathToFileURL(path.join(tmp, 'page.js')).href), {installUi} = await import(pathToFileURL(path.join(tmp, 'ui.js')).href);
 const measure = (t, px) => t.length * px / 2 + ',' + px * 1.25;
 let now = 0, ui, sent;
+const forget = () => { for (const k of ['offsetWidth', 'offsetHeight', 'clientWidth', 'clientHeight', 'offsetLeft', 'offsetTop']) delete HTMLElement.prototype[k]; }; // of the page before
 function open(css, body) {
   page({html: `<style>body{margin:0}${css}</style>${body}`, url: pathToFileURL(path.join(tmp, 'index.html')).href, width: 1000, height: 500});
   sent = []; now = 0;
-  for (const k of ['offsetWidth', 'offsetHeight', 'clientWidth', 'clientHeight', 'offsetLeft', 'offsetTop']) delete HTMLElement.prototype[k]; // of the page before
+  forget();
   ui = installUi({document, win: globalThis, measure, image: (...a) => sent.push(a), Element: HTMLElement, Input: HTMLInputElement, Select: HTMLSelectElement});
 }
 const at = t => JSON.parse(ui.frame(true, now = t)), id = i => document.getElementById(i), style = (i, p) => getComputedStyle(id(i)).getPropertyValue(p);
@@ -253,4 +254,39 @@ div{position:absolute;font-size:20px}`;
   document.fonts.delete(mine); assert.equal(at(32).find(i => i[0] === 't')[7], 400); assert.throws(() => new FontFace('X', 'url(a)', {weight: 'heavy'}), {name: 'SyntaxError'});
   console.error = log; delete H.fontAdd; delete H.fontList; delete H.font;
 }
+// Fullscreen: a request needs a key or a click and uses it up; the promise, then the event with the next frame; the panel alone in the window,
+// on black without the game; one on top of another; its removal; what the host refuses.
+{ const asked = []; globalThis.__fullscreenHost = on => { asked.push(on); };
+  const pg = page({html: '<style>body{margin:0}#a{position:relative;width:50px;height:20px;background:#f00;transform:rotate(9deg)}#b{height:10px;background:#0f0}</style><div id="z">z</div><div id="a"><div id="b"></div></div>', url: pathToFileURL(path.join(tmp, 'index.html')).href, width: 1000, height: 500}); now = 0; forget();
+  ui = installUi({document, win: globalThis, measure, image() { }, Element: HTMLElement, Input: HTMLInputElement, Select: HTMLSelectElement}); pg.setUi(ui);
+  const press = () => pg.dispatch('keydown', 'document', '{"key":"f","code":"KeyF"}'), log = [], frame = () => { pg.runAnimationFrame(now += 16); return JSON.parse(ui.frame(true, now)); }, a = id('a'), b = id('b');
+  for (const k of ['fullscreenchange', 'fullscreenerror']) document.addEventListener(k, e => log.push(k.slice(10) + ' ' + (e.target.id ?? 'document') + ' ' + (document.fullscreenElement?.id ?? 'none')));
+  assert.equal(document.fullscreenEnabled, true); await assert.rejects(a.requestFullscreen(), {name: 'TypeError'}); frame(); assert.deepEqual(log.splice(0), ['error a none']); assert.deepEqual(asked, []);
+  press(); const first = a.requestFullscreen(); assert.deepEqual(asked.splice(0), [true]); assert.equal(document.fullscreenElement, null); pg.resize(1600, 900, 1); pg.fullscreen(true, null); await first; assert.equal(document.fullscreenElement, a); assert.deepEqual(log, []);
+  const full = frame(); assert.deepEqual(log.splice(0), ['change a a']); assert.deepEqual(full[0].slice(0, 7), ['f', 0, 0, 1600, 900, 0, [0, 0, 0, 1]]); assert.deepEqual(full[1].slice(1, 5), [0, 0, 1600, 900]); assert.equal(full.length, 3); assert.equal(a.matches(':fullscreen'), true);
+  await assert.rejects(b.requestFullscreen()); press(); await b.requestFullscreen(); assert.equal(document.fullscreenElement, b); await document.exitFullscreen(); assert.equal(document.fullscreenElement, a); assert.deepEqual(asked, []); frame(); log.length = 0;
+  a.remove(); assert.equal(document.fullscreenElement, null); assert.deepEqual(asked.splice(0), [false]); pg.fullscreen(false, null); frame(); assert.deepEqual(log.splice(0), ['change document none']); await assert.rejects(document.exitFullscreen(), {name: 'TypeError'});
+  press(); const refused = id('z').requestFullscreen(); pg.fullscreen(false, 'NO'); await assert.rejects(refused, /NO/); frame(); assert.deepEqual(log.splice(0), ['error z none']);
+  press(); const left = document.documentElement.requestFullscreen(); pg.fullscreen(true, null); await left; const all = frame(); assert.ok(all.some(i => i[0] === 't' && i[5] === 'z')); pg.fullscreen(false, null); assert.equal(document.fullscreenElement, null); // Escape
+  delete globalThis.__fullscreenHost; const error = console.error, named = []; console.error = t => named.push(t.split(':')[0]); open('', '<div id="a"></div>'); assert.equal(document.fullscreenEnabled, false); await assert.rejects(id('a').requestFullscreen(), {name: 'TypeError'}); assert.deepEqual(named, ['JS_FULLSCREEN_UNSUPPORTED']); console.error = error; }
+
+// The observers run inside the frame, after its callbacks: what the page resizes there is in that frame.
+{ const pg = page({html: '<style>body{margin:0}#g{position:fixed;inset:0 25% 0 0}canvas{display:block;width:100%;height:50%}</style><div id="g"><canvas id="c"></canvas></div>', url: pathToFileURL(path.join(tmp, 'index.html')).href, width: 1000, height: 500}); now = 0; forget();
+  ui = installUi({document, win: globalThis, measure, image() { }, Element: HTMLElement, Input: HTMLInputElement, Select: HTMLSelectElement}); pg.setUi(ui); const c = id('c'), log = [], frame = () => pg.runAnimationFrame(now += 16);
+  assert.deepEqual([c.clientWidth, c.clientHeight, id('g').clientWidth], [750, 250, 750]); // read before the first frame
+  new ResizeObserver(l => { const r = l[0].contentRect; c.width = r.width; log.push(r.width + 'x' + r.height); }).observe(id('g')); const seen = []; new IntersectionObserver(l => seen.push(l[0].isIntersecting)).observe(c);
+  frame(); frame(); assert.deepEqual(log, ['750x500']); assert.equal(c.width, 750); pg.resize(600, 300, 1); assert.equal(c.clientWidth, 450); frame(); assert.deepEqual(log.slice(1), ['450x300']); id('g').style.display = 'none'; frame(); frame(); assert.deepEqual(log.slice(2), ['0x0']); assert.deepEqual(seen, [true, false]);
+  const told = [], errors = [], m = new MutationObserver(l => told.push(...l.map(r => r.type + ' ' + (r.attributeName ?? r.addedNodes.length + '-' + r.removedNodes.length)))); m.observe(document.body, {childList: true, subtree: true, attributes: true}); const p = document.createElement('p'); document.body.append(p); p.textContent = 'x'; p.textContent = 'y'; p.style.color = 'red'; p.classList.add('k'); await 0; await 0;
+  assert.deepEqual(told, ['childList 1-0', 'childList 1-0', 'childList 1-1', 'attributes style', 'attributes class']); m.disconnect(); p.id = 'q'; await 0; assert.equal(told.length, 5);
+  globalThis.__pageError = e => errors.push(e.message); let w = 1; const o = new ResizeObserver(() => { p.style.width = ++w + 'px'; }); p.style.width = '1px'; o.observe(p); frame(); assert.equal(w, 2); assert.match(errors[0], /undelivered notifications/); o.disconnect(); delete globalThis.__pageError; }
+
+// DOMParser: XML with namespaces, entities and errors; an SVG file as three.js's SVGLoader reads it; HTML that loads nothing until it is in the page.
+{ const read = (t, type = 'application/xml') => new DOMParser().parseFromString(t, type), d = read('<!DOCTYPE r [<!ENTITY n "urn:n">]><r xmlns:q="&n;"><q:K a="1&lt;2" q:b="3"/><k><![CDATA[<x>]]></k></r>');
+  assert.equal(d.documentElement.firstChild.nodeName, 'q:K'); assert.equal(d.documentElement.firstChild.getAttributeNS('urn:n', 'b'), '3'); assert.equal(d.querySelector('K').getAttribute('a'), '1<2'); assert.equal(d.querySelectorAll('k').length, 1); assert.equal(d.querySelector('k').textContent, '<x>');
+  assert.equal(d.documentElement.childNodes.item(1).nodeName, 'k'); assert.equal(d.documentElement.firstChild.attributes.a.value, '1<2'); assert.equal(read('<a><b></a>').querySelector('parsererror div').textContent, 'error on line 1 at column 11: Opening and ending tag mismatch: b line 1 and a\n');
+  assert.deepEqual([d.hasChildNodes(), d.querySelector('k').hasChildNodes(), d.querySelector('k').firstChild.hasChildNodes()], [true, true, false]);
+  const s = read('<svg xmlns="http://www.w3.org/2000/svg"><style>.a{fill:red}</style><g style="stroke-width:2"/></svg>', 'image/svg+xml'), g = s.querySelector('g'); assert.deepEqual([g.style['stroke-width'], g.style.fill, g.namespaceURI, s.querySelector('style').sheet.cssRules[0].style.fill], ['2', '', 'http://www.w3.org/2000/svg', 'red']);
+  open('', '<div id="h"></div>'); const h = read('<title>T</title><img id="i" src="a.png"><p>x', 'text/html'); assert.equal(h.title, 'T'); const i = h.body.firstChild; await new Promise(f => setTimeout(f, 20)); assert.equal(i.naturalWidth, 0); id('h').append(i); await new Promise(f => i.addEventListener('load', f)); assert.equal(i.naturalWidth, 200); assert.equal(i.ownerDocument, document);
+  assert.throws(() => read('<a/>', 'text/plain'), {name: 'TypeError'}); }
+
 fs.rmSync(tmp, {recursive: true, force: true}); console.log('js html: all checks passed');
