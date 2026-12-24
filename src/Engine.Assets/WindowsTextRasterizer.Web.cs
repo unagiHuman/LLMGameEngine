@@ -15,6 +15,13 @@ public static unsafe partial class WindowsTextRasterizer
         return (Round(look.Ascent), Round(look.Descent), Round(look.Gap));
     }
 
+    /// <summary>The height of an x in the first font of a list, in device pixels.</summary>
+    internal static double WebXHeight(int list, double pixels)
+    {
+        var look = (Array.Find(WebFonts.Of(list), e => e.Covers(' ')) ?? WebFonts.Of(list)[0]).At(pixels);
+        return look.XHeight * pixels / look.Em;
+    }
+
     internal static double WebWidth(string text, int list, double pixels, int weight)
     {
         if (text.Length == 0) return 0;

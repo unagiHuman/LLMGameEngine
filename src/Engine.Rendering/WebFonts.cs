@@ -13,7 +13,7 @@ internal static unsafe partial class WebFonts
     internal sealed class Look
     {
         internal nint Face, Plain, Collection; internal string Family = ""; internal bool Simulated => Face != Plain;
-        internal int Size, Em, Ascent, Descent, Gap;
+        internal int Size, Em, Ascent, Descent, Gap, XHeight;
         private readonly Dictionary<int, bool> has = [];
         internal bool Has(int character)
         {
@@ -112,7 +112,7 @@ internal static unsafe partial class WebFonts
                 }
                 Metrics m;
                 ((delegate* unmanaged[Stdcall]<nint, Metrics*, void>)Table(face)[8])(face, &m);
-                look = new() { Face = face, Plain = plain, Size = optical ? size : 0, Collection = collection, Family = family, Em = m.UnitsPerEm, Ascent = m.Ascent, Descent = m.Descent, Gap = m.LineGap };
+                look = new() { Face = face, Plain = plain, Size = optical ? size : 0, Collection = collection, Family = family, Em = m.UnitsPerEm, Ascent = m.Ascent, Descent = m.Descent, Gap = m.LineGap, XHeight = m.XHeight };
                 face = plain = collection = 0;
                 return looks[(id, weight, simulations, size)] = look;
             }

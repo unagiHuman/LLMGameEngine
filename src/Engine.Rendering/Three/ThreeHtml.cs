@@ -67,7 +67,7 @@ public static partial class THREE
         {
             "html", "body", "div", "p", "h1", "h2", "h3", "h4", "h5", "h6", "nav", "section", "header", "footer", "main", "article", "aside",
             "figure", "figcaption", "address", "blockquote", "center", "menu", "ul", "ol", "li", "pre",
-            "span", "b", "strong", "i", "em", "small", "label", "button", "br", "wbr", "kbd", "code"
+            "span", "b", "strong", "i", "em", "small", "sub", "sup", "label", "button", "br", "wbr", "kbd", "code"
         };
         private readonly Dictionary<string, string> attributes = new(StringComparer.Ordinal);
         private readonly Dictionary<(string, Action), Action<PointerEvent>> callbacks = [];

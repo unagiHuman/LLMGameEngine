@@ -531,6 +531,13 @@ public static partial class THREE
             if (v == "normal") return TextHeight(s);
             return HtmlCss.Number(v) is { } factor ? factor * s.FontSize : Length(v, s.FontSize, s.FontSize) ?? TextHeight(s);
         }
+        // How a style's text stands on its baseline, in whole device pixels as in Chrome: its ascent and height, and its line's height over and under the baseline.
+        private readonly record struct Standing(double Ascent, double Height, double Up, double Down);
+        private Standing Stand(Computed s)
+        {
+            double h = TextHeight(s), high = LineHeight(s), a = Math.Floor(s.FontSize * 1.079 * textScale + .5) / textScale, up = a + Math.Floor((high - h) / 2 * textScale + 1e-6) / textScale;
+            return new(a, h, up, high - up);
+        }
         private static string Transform(string t, Computed s) => s["text-transform"] switch { "uppercase" => t.ToUpperInvariant(), "lowercase" => t.ToLowerInvariant(), _ => t };
 
         // ---------- boxes ----------
@@ -563,6 +570,9 @@ public static partial class THREE
             internal bool[] Auto = [false, false, false, false];
             internal double X = double.NaN, Y, W, H, MarginWidth, MarginHeight;
             internal (double X, double Y)? Static;
+            internal bool Laid; // its content was laid out: Inside is its height, First and Last where its first and last line stand in it
+            internal double Inside, At;
+            internal Func<double?>? First, Last;
             internal Box? Within; // what an absolute box is placed in
             internal OrderedDictionary<Line, Fragment>? Fragments;
             internal List<Run> Runs = [];
@@ -621,6 +631,7 @@ public static partial class THREE
             b.Outer = (was, true);
             if (!b.Anonymous) within = height is { } h ? Math.Max(0, h - b.Vertical) : null;
             double content = LayoutContent(b, x, y, w, measureOnly);
+            b.Inside = content;
             within = was; b.Outer = outer;
             return content;
         }
@@ -783,6 +794,7 @@ public static partial class THREE
                     }
                     continue;
                 }
+                if (a.Closes && a.Width == 0 && line.Atoms.Count == 0 && lines.Count > 1 && lines[^2].Break is not null) { lines[^2].Atoms.Add(a); continue; } // it ends with the line break before it
                 line.Atoms.Add(a);
                 line.Width += a.Width;
             }
@@ -794,20 +806,22 @@ public static partial class THREE
         private double LayoutInline(List<Box> items, double x, double y, double w, Box container)
         {
             double cy = y;
+            double? firstBase = null, lastBase = null;
             foreach (var l in Lines(items, w, true, container.Style))
             {
                 if (l.Atoms.Count == 0 && l.Break is null) continue;
-                double lh = l.Atoms.Count == 0 ? LineHeight(l.Break!.Style) : 0;
-                foreach (var a in l.Atoms) lh = Math.Max(lh, a.Content?.MarginHeight ?? LineHeight(a.Style));
+                var stand = new LineStand(this, l, container);
+                double lh = stand.High;
+                if (!stand.Empty) { firstBase ??= cy + stand.Up; lastBase = cy + stand.Up; }
                 double cx = x + container.Style["text-align"] switch { "center" => (w - l.Width) / 2, "right" or "end" => w - l.Width, _ => 0 };
                 foreach (var a in l.Atoms)
                 {
-                    if (a.Content is { } content) PlaceInline(content, cx + content.Margin[3], cy + (lh - content.MarginHeight) / 2 + content.Margin[0]);
+                    if (a.Content is { } content) PlaceInline(content, cx + content.Margin[3], cy + stand.Top(content) + content.Margin[0]);
                     else if (a.Word is not null || a.Space)
                     {
                         double th = TextHeight(a.Style);
                         runs.Add(new(a.Owners.Length > 0 ? a.Owners[^1] : container, a.Style, l, a.Word is null)
-                            { X = cx, Y = cy + (lh - th) / 2, Width = a.Width, Height = th, Text = a.Word ?? " " });
+                            { X = cx, Y = cy + stand.Top(a.Owners.Length > 0 ? a.Owners[^1] : container), Width = a.Width, Height = th, Text = a.Word ?? " " });
                     }
                     // An inline box is as high as its own text with its padding and border, and its margin is outside it.
                     foreach (var o in a.Owners)
@@ -815,8 +829,8 @@ public static partial class THREE
                         o.Fragments ??= [];
                         if (!o.Fragments.TryGetValue(l, out var f))
                         {
-                            double th = TextHeight(o.Style), top = cy + (lh - th) / 2;
-                            o.Fragments.Add(l, f = new() { Y0 = top - o.Padding[0] - o.Border[0], Y1 = top + th + o.Padding[2] + o.Border[2] }); fragments.Add((o, l));
+                            double th = TextHeight(o.Style), top = cy + stand.Top(o);
+                            o.Fragments.Add(l, f = new() { Y0 = top - o.Padding[0] - o.Border[0], Y1 = stand.Empty ? top : top + th + o.Padding[2] + o.Border[2] }); fragments.Add((o, l));
                         }
                         bool own = o == a.Owners[^1];
                         f.X0 = Math.Min(f.X0, cx + (own ? a.Before : 0));
@@ -826,8 +840,93 @@ public static partial class THREE
                 }
                 cy += lh;
             }
+            lineBases = (firstBase, lastBase);
             return cy - y;
         }
+        private (double? First, double? Last) lineBases; // where the first and the last line of the inline content just laid out stand
+
+        // How the texts and boxes of a line stand. High: its height, Up: its baseline from its top, Top(o): the top of the text of an inline element
+        // (or of the block around), or of a box's margin box, from the line's top.
+        private sealed class LineStand
+        {
+            private sealed class Group { internal double Up = double.NegativeInfinity, Down = double.NegativeInfinity; internal string? Side; internal double Height => Up + Down; }
+            private sealed record Node(Standing Text, Computed Style, Group Group, double Shift);
+            private readonly HtmlPage page;
+            private readonly Dictionary<Box, Node> nodes = [];
+            private readonly List<Group> groups = [new()]; // after the first: what is aligned with the line's top or bottom, on a baseline of its own
+            private readonly Node root;
+            internal readonly double High;
+            internal readonly bool Empty;
+            internal double Up => groups[0].Up;
+
+            internal LineStand(HtmlPage page, Line l, Box container)
+            {
+                this.page = page;
+                root = Put(container, page.Stand(container.Style), null);
+                foreach (var a in l.Atoms)
+                {
+                    var parent = Of(a.Owners, a.Owners.Length - 1);
+                    if (a.Content is not { } b) continue;
+                    bool block = b.Display != "inline-flex", cut = block && b.Element?.localName != "button" && ((b.Style["overflow-x"] ?? "visible") != "visible" || (b.Style["overflow-y"] ?? "visible") != "visible");
+                    double up = b.Margin[0] + ((cut ? null : page.BaseOf(b, block)) ?? b.H + b.Margin[2]);
+                    Put(b, new(up, b.MarginHeight, up, b.MarginHeight - up), parent);
+                }
+                if (l.Break is { } br) Of(br.Owners, br.Owners.Length - 1);
+                var main = groups[0];
+                High = main.Height;
+                // The highest of them, when it is higher than the rest of the line, makes the line higher: away from the side it is aligned with.
+                if (groups.Skip(1).MaxBy(g => g.Height) is { } most && most.Height > High)
+                {
+                    if (most.Side == "top") main.Down += most.Height - High; else main.Up += most.Height - High;
+                    High = most.Height;
+                }
+                // A line of inline elements with nothing in them has no height.
+                Empty = l.Break is null && l.Atoms.TrueForAll(a => (a.Opens || a.Closes) && a.Width == 0);
+                bottom = High;
+                if (Empty) High = 0;
+            }
+            private readonly double bottom;
+
+            private Node Of(Box[] owners, int i) => i < 0 ? root : nodes.GetValueOrDefault(owners[i]) ?? Put(owners[i], page.Stand(owners[i].Style), Of(owners, i - 1));
+            private Node Put(Box o, Standing m, Node? parent)
+            {
+                var g = parent?.Group ?? groups[0];
+                double shift = parent?.Shift ?? 0;
+                if (parent is not null && o.Style["vertical-align"] is { } v and not "baseline")
+                {
+                    double pixel = 1 / page.textScale, px = parent.Style.FontSize;
+                    if (v is "top" or "bottom") { groups.Add(g = new() { Side = v }); shift = 0; }
+                    else shift += v switch
+                    {
+                        "sub" => px / 5 + pixel,
+                        "super" => -(px / 3 + pixel),
+                        "text-top" => m.Up - parent.Text.Ascent,
+                        "text-bottom" => parent.Text.Height - parent.Text.Ascent - m.Down,
+                        "middle" => (m.Up - m.Down - parent.Style.FontSize * .5453) / 2,
+                        _ => -(page.Length(v, page.LineHeight(o.Style), o.Style.FontSize) ?? 0)
+                    };
+                }
+                g.Up = Math.Max(g.Up, m.Up - shift);
+                g.Down = Math.Max(g.Down, m.Down + shift);
+                return nodes[o] = new(m, o.Style, g, shift);
+            }
+            internal double Top(Box o)
+            {
+                var n = nodes[o];
+                return n.Group.Side switch { "top" => n.Group.Up, "bottom" => bottom - n.Group.Down, _ => Up } + n.Shift - n.Text.Ascent;
+            }
+        }
+
+        // Where the text of a box stands, from the top of its border box: its first line, or its last. null: it has none.
+        private double? BaseOf(Box b, bool last)
+        {
+            if (!b.Laid) ContentHeight(b, b.W);
+            bool flex = b.Display is "flex" or "inline-flex", button = !flex && b.Element?.localName == "button" && !b.Anonymous;
+            if ((last ? b.Last : b.First)?.Invoke() is not { } v) return flex ? b.H : button ? b.H - b.Border[2] - b.Padding[2] : null;
+            return b.Border[0] + b.Padding[0] + v + (button ? Spare(b) / 2 : 0);
+        }
+        // The free height in a button higher than what is in it, which it has in the middle.
+        private static double Spare(Box b) => b.H - b.Vertical - b.Inside is > .01 and var free ? free : 0;
 
         private void SizeInline(Box b, double available)
         {
@@ -923,7 +1022,14 @@ public static partial class THREE
         // Lays out a box's content at (x, y) with content width w; returns the content height.
         private double LayoutContent(Box b, double x, double y, double w, bool measureOnly)
         {
+            b.Laid = true;
+            b.First = b.Last = null;
             if (b.Display is "flex" or "inline-flex") return LayoutFlex(b, x, y, w, measureOnly);
+            void Stands(double? first, double? last)
+            {
+                if (first is { } f) b.First ??= () => f - y;
+                if (last is { } t) b.Last = () => t - y;
+            }
             double cy = y, margin = 0;
             var line = new List<Box>();
             foreach (var c in b.Children)
@@ -934,6 +1040,7 @@ public static partial class THREE
                 Edges(c, w);
                 double collapsed = Math.Max(margin, c.Margin[0]);
                 LayoutBlock(c, x, cy + collapsed - c.Margin[0], w);
+                Stands(c.Y + BaseOf(c, false), c.Y + BaseOf(c, true));
                 cy += collapsed + c.H;
                 margin = c.Margin[2];
             }
@@ -946,6 +1053,7 @@ public static partial class THREE
                     cy += margin;
                     margin = 0;
                     cy += LayoutInline(line, x, cy, w, b);
+                    Stands(lineBases.First, lineBases.Last);
                 }
                 line.Clear();
             }
@@ -971,7 +1079,7 @@ public static partial class THREE
             if (!b.Anonymous) placed[b.Element!] = b;
         }
 
-        private sealed class FlexLine { internal readonly List<Box> Items = []; internal double Used, Cross, Free; }
+        private sealed class FlexLine { internal readonly List<Box> Items = []; internal double Used, Cross, Free, Up; }
         private static bool Wraps(Box b) => (b.Style["flex-wrap"] ?? "").StartsWith("wrap", StringComparison.Ordinal);
 
         private double LayoutFlex(Box b, double x, double y, double w, bool measureOnly)
@@ -986,7 +1094,8 @@ public static partial class THREE
             double? height = b.Anonymous ? null : within, size = row ? w : height;
             double limit = size ?? (!b.Anonymous && Declared(b, "max-height", null) is { } most ? Math.Max(0, most - b.Vertical) : double.PositiveInfinity);
             string side = row ? "width" : "height"; double? basisOf = row ? w : null;
-            string AlignOf(Box i) => i.Style["align-self"] is { } own && own != "auto" ? own : s["align-items"] ?? "stretch";
+            string AlignOf(Box i) => (i.Style["align-self"] is { } own && own != "auto" ? own : s["align-items"] ?? "stretch") switch
+                { "first baseline" => row ? "baseline" : "flex-start", "baseline" when !row => "flex-start", "last baseline" => "flex-end", var v => v };
             foreach (var i in items)
             {
                 Edges(i, w);
@@ -1020,8 +1129,17 @@ public static partial class THREE
             double Cross(Box i) => row ? i.H + i.Margin[0] + i.Margin[2] : i.W + i.Margin[1] + i.Margin[3];
             double? whole = row ? height : w;
             foreach (var l in lines) l.Cross = wrap || whole is null ? l.Items.Select(Cross).Append(0).Max() : whole.Value;
+            // The items aligned by their baselines: the line is as high as they need.
+            double Stood(Box i) => i.Margin[0] + (BaseOf(i, false) ?? i.H);
+            bool Based(Box i) => row && AlignOf(i) == "baseline" && !i.Auto[0] && !i.Auto[2];
+            foreach (var l in lines)
+            {
+                var on = l.Items.FindAll(Based);
+                if (on.Count == 0) continue;
+                l.Up = on.Max(Stood);
+                if (wrap || whole is null) l.Cross = Math.Max(l.Cross, l.Up + on.Max(i => Cross(i) - Stood(i)));
+            }
             double total = lines.Sum(l => l.Cross) + apart * Math.Max(0, lines.Count - 1), cross = whole ?? total;
-            if (measureOnly) return row ? cross : main;
             // Before the first and more between two, of the free room along an axis.
             static (double Before, double More) Share(string how, double free, int n) => how switch
             {
@@ -1047,14 +1165,21 @@ public static partial class THREE
                         else i.W = Clamp(i, "width", l.Cross - i.Margin[1] - i.Margin[3], w);
                     }
                     double rest = l.Cross - Cross(i), outer2 = i.Base + i.MainMargin;
-                    double offset = from + (aside ? Math.Max(0, rest) * (i.Auto[near] ? i.Auto[far] ? .5 : 1 : 0) : align switch { "center" or "baseline" => rest / 2, "flex-end" => up ? 0 : rest, _ => up ? rest : 0 });
+                    double offset = from + (aside ? Math.Max(0, rest) * (i.Auto[near] ? i.Auto[far] ? .5 : 1 : 0) : align switch { "center" => rest / 2, "baseline" when row => l.Up - Stood(i), "flex-end" => up ? 0 : rest, _ => up ? rest : 0 });
                     pos += i.Auto[reverse ? last : first] ? each : 0;
                     double p = reverse ? main - pos - outer2 : pos;
-                    if (row) LayoutBlock(i, x + p, y + offset, w, i.W, i.H); else LayoutBlock(i, x + offset, y + p, w, i.W, i.H);
+                    i.At = row ? offset : p;
+                    if (measureOnly) { }
+                    else if (row) LayoutBlock(i, x + p, y + offset, w, i.W, i.H); else LayoutBlock(i, x + offset, y + p, w, i.W, i.H);
                     pos += outer2 + (i.Auto[reverse ? first : last] ? each : 0) + gap + between;
                 }
                 at += l.Cross + apart + more;
             }
+            // It stands where an item of its first (last) line does: one aligned by its baseline, else the first of them.
+            double? Of(Box? i) => i is null ? null : i.At + Stood(i);
+            Box? In(FlexLine? l) => l?.Items.Find(Based) ?? l?.Items.FirstOrDefault();
+            b.First = () => Of(row ? In(lines.FirstOrDefault()) : items.FirstOrDefault());
+            b.Last = () => Of(row ? In(lines.LastOrDefault()) : items.LastOrDefault());
             return row ? cross : main;
         }
 
@@ -1174,6 +1299,9 @@ public static partial class THREE
                 }
                 else if (!r.Space) r.Owner.Runs.Add(r);
             }
+            // A button higher than what is in it has it in the middle.
+            foreach (var b in placed.Values)
+                if (b.Element!.localName == "button" && b.Display is not ("flex" or "inline-flex") && Spare(b) is > 0 and var free) { Shift(b, 0, free / 2); b.Y -= free / 2; }
             foreach (var b in placed.Values.Concat(fragments.Select(f => f.Box).Distinct()))
                 if (b.Position == "relative" && b != root)
                 {

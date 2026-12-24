@@ -41,6 +41,7 @@ public sealed class HtmlTextRasterizer : IHtmlTextRasterizer
     }
     /// <summary>The ascent, descent and line gap of the first font of a list, in whole device pixels.</summary>
     public (int Ascent, int Descent, int Gap) Line(double pixels, int font) => WindowsTextRasterizer.WebLine(font, Pixels(pixels));
+    public double XHeight(double pixels, int font) => WindowsTextRasterizer.WebXHeight(font, Pixels(pixels));
     public float[]? Advances(string text, double pixels, int weight, int font)
         => font == 0 || text.Length == 0 ? Advances(text, pixels, weight) : WindowsTextRasterizer.WebAdvances(Clean(text), font, Pixels(pixels), weight);
     public Texture2DAsset Cook(string text, double pixels, int weight, double spacing, int font)

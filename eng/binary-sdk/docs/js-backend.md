@@ -260,7 +260,7 @@ The page's HTML is drawn by the engine UI over the canvas, from a CSS subset; te
   (`cover`, `contain`) / `repeat` (`space`, `round`) / `origin`, color, font-size, font-weight, `font`, line-height, letter-spacing,
   display block / inline / inline-block / flex / inline-flex / grid / none, `hidden` (as in a browser: a `display` rule of the page wins over it),
   opacity, visibility, pointer-events, text-align,
-  white-space, word-break, overflow-wrap (lines break where Chrome breaks them, Japanese punctuation too; `<wbr>`), flex-direction / grow / shrink / basis, flex-wrap, gap, align-* / justify-* / place-*, order, overflow (clip, with the round corners of the box), z-index,
+  white-space, word-break, overflow-wrap (lines break where Chrome breaks them, Japanese punctuation too; `<wbr>`), vertical-align (texts, pictures, buttons and inline boxes stand on one baseline as in Chrome), flex-direction / grow / shrink / basis, flex-wrap, gap, align-* / justify-* / place-*, order, overflow (clip, with the round corners of the box), z-index,
   accent-color, `box-shadow` (several, spread, `inset`), `text-shadow`, `transform` (with
   `translate` / `rotate` / `scale`, `transform-origin`), `transition`, `animation` with `@keyframes`, `@media` width/height, `var()`. Selectors: tag, #id, .class, [attr], descendant, `>`, `+`, `~`, `::before` / `::after`, `:hover`,
   `:active`, `:focus`, `:checked`, `:disabled`, `:not()`, and the structural ones as `querySelector` has them
@@ -309,7 +309,7 @@ The page's HTML is drawn by the engine UI over the canvas, from a CSS subset; te
   every easing, delay and reversal as in a browser, and fires `transitionrun` / `start` / `end` / `cancel`. Setting a value,
   reading `offsetWidth` or `getComputedStyle`, then setting another starts from the first, as in a browser. A moving
   `font-size`, image size or blur makes new textures each frame: prefer moving `transform`, `opacity` and colors.
-- Silently different: text metrics and wrapping, vertical centering instead of baselines, letter-spacing not drawn in the text of select / input, no parent/child margin
+- Silently different: text metrics, letter-spacing not drawn in the text of select / input, no parent/child margin
   collapsing, one stacking context, what a browser paints before the WebGL2 canvas (html / body
   backgrounds) is not drawn, no arrow keys on range / select. `JsGameOptions.HtmlUi = false` draws only the canvas and sends every pointer event to it.
 

@@ -18,13 +18,13 @@ internal sealed class JsHtmlUi
     public static string Advances(string text, double px, int weight, int font)
         => HtmlTextRasterizer.Shared.Advances(text, px, weight, font) is { } edges ? string.Join(',', edges.Select(e => e.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture))) : "";
     /// <summary>Width and height (device pixels) of one line of text at <paramref name="px"/> device pixels; for the page's own fonts
-    /// (font: the number of their list) then the ascent and the line gap.</summary>
+    /// (font: the number of their list) then the ascent, the line gap and the height of an x.</summary>
     public static string Measure(string text, double px, int weight, int font)
     {
         var (w, h) = HtmlTextRasterizer.Shared.Measure(text, px, weight, font);
         string size = w.ToString(CultureInfo.InvariantCulture) + "," + h.ToString(CultureInfo.InvariantCulture); if (font == 0) return size;
         var (ascent, _, gap) = HtmlTextRasterizer.Shared.Line(px, font);
-        return size + "," + ascent.ToString(CultureInfo.InvariantCulture) + "," + gap.ToString(CultureInfo.InvariantCulture);
+        return size + "," + ascent.ToString(CultureInfo.InvariantCulture) + "," + gap.ToString(CultureInfo.InvariantCulture) + "," + HtmlTextRasterizer.Shared.XHeight(px, font).ToString(CultureInfo.InvariantCulture);
     }
 
     /// <summary>The layer for one display list (null when it draws nothing).</summary>
