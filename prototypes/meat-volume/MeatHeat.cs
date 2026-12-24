@@ -1,0 +1,232 @@
+using System.Numerics;
+
+namespace MeatVolumePrototype;
+
+/// <summary>
+/// Heat inside the meat, one temperature per grain. It flows only through links that hold, so a cut stops it.
+/// From the temperature follow colour, firmness and crust; none of them goes back when the meat cools.
+/// Units are metres, seconds, watts and degrees Celsius. Heat does not pass between lumps that lie on each other.
+/// </summary>
+public sealed class MeatHeat
+{
+    public const float Conductivity = .48f, HeatPerVolume = 3.7e6f, BoilHeat = 2.26e6f, WaterPerVolume = 780;
+    public float Room { get; init; } = 20;
+    /// <summary>Watts per square metre and degree between a hot plate and meat pressed on it.</summary>
+    public float PlateContact { get; init; } = 700;
+    public float AirContact { get; init; } = 12;
+    public bool Evaporates { get; init; } = true;
+    /// <summary>For checks: every surface is held against a bath of this temperature instead of plate and air.</summary>
+    public float? Bath { get; init; }
+    public float PlateTemperature = 210;
+    /// <summary>W/m2K from steam and fat to the sides just above the plate. Chosen by eye against films of griddled steak, not measured.</summary>
+    private const float Wrap = 220;
+
+    public readonly float[] Temperature, Cooked, Firm, Water, Brown;
+    /// <summary>Share of a grain's cube that is meat: the blade may pass close to a grain or far from it.</summary>
+    private readonly float[] filled;
+    private readonly float[] next; private readonly bool[] exposed; private readonly MeatVolume volume; private readonly MeatSoft soft;
+    private struct Face { public int Grain, Upper, Lower; public float Between; public sbyte Axis, Way; public float Depth, Share, Part, Dry, Skin, Gap, Height, Press, Steam, Smoke; }
+    private Face[] faces = []; private int[] active = []; private byte[] near = []; private int seenVersion = -1; private HashSet<int> hot = [];
+    /// <summary>Changes whenever the look of the meat may have changed.</summary>
+    public int Version { get; private set; }
+    public double Seconds { get; private set; }
+    public int ActiveGrains => active.Length;
+    public bool IsHot(int piece) => hot.Contains(piece);
+    private readonly Dictionary<(int, int), float> dryness = [];
+
+    /// <summary>What leaves one warm lump, per second of cooking: grams of water boiling at the plate, grams rising from its other faces, and smoke (square metres of dry meat browning as fast as at 160 degrees).</summary>
+    public sealed class Vent { public int Piece; public float Contact, Boiling, Steaming, Smoke; internal readonly List<int> Rim = [], Open = [];
+        /// <summary>Grams of juice pressed out since the last call that did not boil below the lump: through the warm skin, and from faces just cut.</summary>
+        public float Juice, Bleeding; internal readonly List<Site> Wounds = []; }
+    /// <summary>A place on an open face, in the uncut shape.</summary>
+    internal readonly record struct Site(int Grain, int Axis, int Way, float Depth);
+    public IReadOnlyList<Vent> Vents { get; private set; } = [];
+    private readonly float[] boiled, oozed; private readonly bool[] watched; private readonly List<(Site Site, float Grams)> wounds = [];
+
+    /// <summary>Where juice comes out: anywhere on the lump, but sooner where the meat below the skin is cooked.</summary>
+    internal Site? Pore(int piece, Random random)
+    {
+        if (!byPiece.TryGetValue(piece, out var own) || own.Count == 0) return null; Site at = default;
+        for (int n = 0; n < 8; n++) { ref readonly var f = ref faces[own[random.Next(own.Count)]]; at = new(f.Grain, f.Axis, f.Way, f.Depth); if (f.Press < .1f && random.NextSingle() < .03f + Cooked[f.Lower]) break; }
+        return at;
+    }
+    private readonly Dictionary<int, List<int>> byPiece = [];
+
+    /// <summary>A place where steam leaves a lump: beside the plate, or anywhere on its warm skin.</summary>
+    public (Vector3 Point, Vector3 Way)? Mouth(Vent vent, bool atPlate, Random random)
+    {
+        var from = atPlate ? vent.Rim : vent.Open; if (from.Count == 0) return null; var f = faces[from[random.Next(from.Count)]]; return soft.FaceAt(f.Grain, f.Axis, f.Way * f.Depth);
+    }
+
+    public MeatHeat(MeatVolume volume, MeatSoft soft)
+    {
+        (this.volume, this.soft) = (volume, soft); int n = volume.Inside.Length; boiled = new float[n]; oozed = new float[n]; watched = new bool[n]; Temperature = new float[n]; Array.Fill(Temperature, Room); next = new float[n]; Array.Fill(next, Room);
+        (Cooked, Firm, Water, Brown, exposed) = (new float[n], new float[n], new float[n], new float[n], new bool[n]); Array.Fill(Water, 1); filled = new float[n]; Array.Fill(filled, 1);
+    }
+
+    /// <summary>Lets the given cooking time pass. Call it after the meat moved.</summary>
+    public void Advance(float seconds)
+    {
+        if (seconds <= 0) return; Seconds += seconds; Watch(); if (active.Length == 0) { Vents = []; return; } Measure();
+        int steps = (int)MathF.Ceiling(seconds / 1f); for (int n = 0; n < steps; n++) Step(seconds / steps);
+        Tell(); Count(seconds); Version++;
+    }
+
+    /// <summary>Adds up what every lump gave off since the last call.</summary>
+    private void Count(float seconds)
+    {
+        var vents = new Dictionary<int, Vent>(); float side = (float)(volume.H * volume.H); Vent Of(int grain) { int piece = soft.PieceOf(grain); if (!vents.TryGetValue(piece, out var v)) vents[piece] = v = new() { Piece = piece }; return v; }
+        for (int n = 0; n < faces.Length; n++)
+        {
+            ref var f = ref faces[n]; var v = Of(f.Grain); float grams = f.Steam * f.Share * side * 1000 / seconds; v.Contact += f.Press * f.Share * side; v.Smoke += f.Smoke * f.Share * side / seconds;
+            if (f.Press > .1f) v.Boiling += grams; else { v.Steaming += grams; if (f.Skin > Room + 25) v.Open.Add(n); }
+            f.Steam = f.Smoke = 0;
+        }
+        foreach (int i in active) { if (boiled[i] != 0) { Of(i).Boiling += boiled[i] * 1000 / seconds; boiled[i] = 0; } if (oozed[i] != 0) { Of(i).Juice += oozed[i] * 1000; oozed[i] = 0; } }
+        foreach (var (site, grams) in wounds) { var v = Of(site.Grain); v.Wounds.Add(site); v.Bleeding += grams; } wounds.Clear();
+        // Steam made under a lump comes out around its foot.
+        foreach (var v in vents.Values) if (v.Contact > 0) for (int n = 0; n < faces.Length; n++) { ref var f = ref faces[n]; if (f.Press <= .1f && soft.PieceOf(f.Grain) == v.Piece && soft.FaceAt(f.Grain, f.Axis, f.Way * f.Depth) is { } at && at.Point.Y < soft.PlateTop + .006f && at.Way.Y < .6f) v.Rim.Add(n); }
+        Vents = [.. vents.Values];
+    }
+
+    /// <summary>Lists the grains and open faces of every lump that is warm or lies on the plate.</summary>
+    private void Watch()
+    {
+        var wanted = Bath is null ? soft.LumpsOnPlate() : [.. Enumerable.Range(0, volume.Inside.Length).Where(i => volume.Inside[i]).Select(soft.PieceOf).Distinct()];
+        bool cut = seenVersion != soft.Version;
+        if (cut) { for (int i = 0; i < Temperature.Length; i++) if (volume.Inside[i] && Temperature[i] > Room + 2) wanted.Add(soft.PieceOf(i)); }
+        else foreach (int i in active) if (Temperature[i] > Room + 2) wanted.Add(soft.PieceOf(i));
+        if (!cut && wanted.SetEquals(hot)) return;
+        foreach (var f in faces) dryness[(f.Grain, f.Axis * 2 + (f.Way > 0 ? 1 : 0))] = f.Dry;
+        hot = wanted; seenVersion = soft.Version; var grains = new List<int>(); var links = new List<byte>(); var open = new List<Face>();
+        if (hot.Count > 0) for (int i = 0; i < volume.Inside.Length; i++)
+        {
+            if (!volume.Inside[i] || !hot.Contains(soft.PieceOf(i))) continue; byte held = 0; exposed[i] = false;
+            for (int axis = 0; axis < 3; axis++) for (int way = -1; way <= 1; way += 2)
+            {
+                int other = i + way * volume.Step(axis), low = Math.Min(i, other); if (volume.Linked(low, axis) && volume.Inside[other]) { held |= (byte)(1 << axis * 2 + (way > 0 ? 1 : 0)); continue; }
+                float depth = .5f, share = 1; if (volume.Crossed(low, axis)) { ref readonly var c = ref volume.SeenFrom(low, axis, way < 0); depth = way > 0 ? c.T : 1 - c.T; share = MathF.Abs(axis == 0 ? c.Nx : axis == 1 ? c.Ny : c.Nz); }
+                // Two grains further in, between which the point 3 mm below the face lies.
+                float at = Math.Clamp(depth, .2f, 1); int upper = i; if (at < .5f) { upper = Inward(i, axis, way); at++; } int lower = Inward(upper, axis, way); float between = Math.Clamp(1.5f - at, 0, 1);
+                exposed[i] = true; open.Add(new() { Grain = i, Axis = (sbyte)axis, Way = (sbyte)way, Depth = Math.Clamp(depth, .2f, 1), Upper = upper, Lower = lower, Between = between, Share = share, Skin = Temperature[i], Dry = dryness.GetValueOrDefault((i, axis * 2 + (way > 0 ? 1 : 0))) });
+            }
+            // A slanted face opens two or three sides of one grain. They brown it together, not each in full.
+            float whole = 0; int first = open.Count; while (first > 0 && open[first - 1].Grain == i) whole += open[--first].Share; float meat = 1; for (int k = first; k < open.Count; k++) { var f = open[k]; f.Part = f.Share / Math.Max(whole, .01f); open[k] = f; meat += f.Share * (f.Depth - .5f); } filled[i] = Math.Clamp(meat, .5f, 1.8f);
+            grains.Add(i); links.Add(held);
+        }
+        // Cutting warm meat opens its cells: a face that was not there before, on a grain that was already warm, bleeds for a while.
+        foreach (var f in open)
+        {
+            if (!cut || !watched[f.Grain] || Temperature[f.Grain] < 34 || Cooked[f.Grain] < .03f || Water[f.Grain] < .45f || dryness.ContainsKey((f.Grain, f.Axis * 2 + (f.Way > 0 ? 1 : 0)))) continue;
+            float loose = .50f * MathF.Sqrt(Cooked[f.Grain]) * f.Part * (Water[f.Grain] - .4f) / .6f; Water[f.Grain] -= loose; wounds.Add((new(f.Grain, f.Axis, f.Way, f.Depth), loose * WaterPerVolume * 1000 * (float)(volume.H * volume.H * volume.H)));
+        }
+        Array.Clear(watched); foreach (int i in grains) watched[i] = true; byPiece.Clear();
+        active = [.. grains]; near = [.. links]; faces = [.. open]; for (int n = 0; n < faces.Length; n++) { int piece = soft.PieceOf(faces[n].Grain); if (!byPiece.TryGetValue(piece, out var own)) byPiece[piece] = own = []; own.Add(n); } Version++;
+    }
+
+    private int Inward(int grain, int axis, int way) { int next = grain - way * volume.Step(axis); return volume.Linked(Math.Min(grain, next), axis) && volume.Inside[next] ? next : grain; }
+
+    /// <summary>How far each open face is from the plate. Infinite when it does not look at it.</summary>
+    private void Measure() => Parallel.For(0, (faces.Length + 1023) / 1024, part =>
+    {
+        for (int n = part * 1024; n < Math.Min(faces.Length, part * 1024 + 1024); n++) { ref var f = ref faces[n]; f.Height = float.PositiveInfinity; f.Gap = Bath is null ? soft.PlateGap(f.Grain, f.Axis, f.Way * f.Depth, out f.Height) : 0; }
+    });
+
+    private const float Cool = 17.27f, Shift = 237.3f;
+    /// <summary>Kilograms of vapour per cubic metre in air that is full of it.</summary>
+    private static float Vapour(float t) { t = Math.Min(t, 100); return 1.323f * MathF.Exp(Cool * t / (t + Shift)) / (t + 273) ; }
+    private static float Ease(float low, float high, float t) { t = Math.Clamp((t - low) / (high - low), 0, 1); return t * t * (3 - 2 * t); }
+
+    private void Step(float dt)
+    {
+        float h = (float)volume.H, spread = Conductivity / HeatPerVolume / (h * h) * dt; int sy = volume.Step(1), sz = volume.Step(2); float[] now = Temperature, then = next;
+        Parallel.For(0, (active.Length + 2047) / 2048, part =>
+        {
+            for (int n = part * 2048; n < Math.Min(active.Length, part * 2048 + 2048); n++)
+            {
+                int i = active[n], held = near[n]; float t = now[i], sum = 0;
+                if ((held & 1) != 0) sum += now[i - 1] - t; if ((held & 2) != 0) sum += now[i + 1] - t; if ((held & 4) != 0) sum += now[i - sy] - t; if ((held & 8) != 0) sum += now[i + sy] - t; if ((held & 16) != 0) sum += now[i - sz] - t; if ((held & 32) != 0) sum += now[i + sz] - t;
+                then[i] = t + spread * sum / filled[i];
+            }
+        });
+        // Faces of one grain lie next to each other in the list, so a part may start only at a new grain.
+        int parts = Math.Max(1, faces.Length / 1024); Parallel.For(0, parts, part =>
+        {
+            int start = Edge(part), stop = Edge(part + 1); float room = .5f * Vapour(Room);
+            for (int n = start; n < stop; n++)
+            {
+                ref var f = ref faces[n]; int i = f.Grain; float inner = Conductivity / (f.Depth * h), t = now[i], skin, crust = 0, dryBefore = f.Dry;
+                if (Bath is { } bath) { skin = (PlateContact * bath + inner * t) / (PlateContact + inner); }
+                else
+                {
+                    float plate = PlateContact * MathF.Exp(-Math.Max(0, f.Gap - .0006f) / .0011f), air = AirContact * (1 - plate / PlateContact), wet = Evaporates ? 1 - f.Dry : 0;
+                    // Steam and spitting fat wrap the foot of the lump, so its sides turn pale from below, as on a real griddle.
+                    float wrap = PlateTemperature > 110 ? Wrap * MathF.Exp(-Math.Max(0, f.Height) / .022f) * (1 - plate / PlateContact) : 0, sum = plate + air + wrap + inner, drive = plate * PlateTemperature + air * Room + wrap * 104 + inner * t;
+                    // Water leaving the skin takes heat along. Found by a few steps of Newton's method.
+                    skin = f.Skin; float open = 1 - wrap / Wrap, steam = air * 8.8e-4f * BoilHeat * wet * open; /* Inside a cloud of steam nothing dries, so nothing cools the side. */ for (int k = 0; k < 3; k++) { float v = Vapour(skin), slope = skin < 100 ? v * Cool * Shift / ((skin + Shift) * (skin + Shift)) : 0; skin -= (sum * skin - drive + steam * (v - room)) / (sum + steam * slope); }
+                    // The crust is thinner than a grain. It is judged from the temperature 3 mm down, which does not depend on where the blade passed between two grains.
+                    const float deep = Conductivity / .003f; float below = now[f.Upper] + (now[f.Lower] - now[f.Upper]) * f.Between, even = plate + air + wrap + deep, heatIn = plate * PlateTemperature + air * Room + wrap * 104 + deep * below; crust = heatIn / even;
+                    if (skin > 100 && wet > 0)
+                    {
+                        // The skin stays near boiling until its own water is gone: about 0.25 mm of it.
+                        float spare = heatIn - even * 100; f.Dry = Math.Min(1, f.Dry + Math.Max(0, spare) * dt / (.25f * BoilHeat)); skin = 100 + (skin - 100) * f.Dry * f.Dry;
+                    }
+                    float mist = Math.Max(0, Vapour(skin) - room) * air * 8.8e-4f * wet * open; f.Press = plate / PlateContact; f.Steam += mist * dt + (f.Dry - dryBefore) * .25f;
+                    if (crust > 115) f.Smoke += f.Dry * f.Press * dt * MathF.Pow(2, (crust - 160) / 11);
+                    if (steam > 0) Water[i] = Math.Max(.1f, Water[i] - Math.Max(0, Vapour(skin) - room) * air * 8.8e-4f * wet * open * f.Share * dt / (h * WaterPerVolume * filled[i]));
+                }
+                f.Skin = skin; then[i] += (skin - t) * inner * f.Share * dt / (HeatPerVolume * h * filled[i]);
+                if (crust > 115) Brown[i] = Math.Min(4, Brown[i] + f.Part * f.Dry * dt / 420 * MathF.Pow(2, (crust - 160) / 11));
+            }
+        });
+        Parallel.For(0, (active.Length + 2047) / 2048, part =>
+        {
+            for (int n = part * 2048; n < Math.Min(active.Length, part * 2048 + 2048); n++)
+            {
+                int i = active[n]; float t = then[i];
+                if (Evaporates && t > 100 && Water[i] > .15f) { Water[i] -= HeatPerVolume * (t - 100) / (WaterPerVolume * BoilHeat); boiled[i] += HeatPerVolume * (t - 100) / BoilHeat * h * h * h; then[i] = t = 100; }
+                // The red pigment turns between about 52 and 74 degrees, the fibres tighten and lose juice a little later.
+                float quick = 1 - MathF.Exp(-dt / 12); float c = Ease(52, 74, t), s = Ease(58, 84, t); if (c > Cooked[i]) Cooked[i] += (c - Cooked[i]) * quick; if (s > Firm[i]) { float more = (s - Firm[i]) * quick; Firm[i] += more; Water[i] = Math.Max(.1f, Water[i] - .33f * more); float drop = .5f * .33f * more * WaterPerVolume * h * h * h; boiled[i] += drop; oozed[i] += drop; }
+            }
+        });
+        Parallel.For(0, (active.Length + 4095) / 4096, part => { for (int n = part * 4096; n < Math.Min(active.Length, part * 4096 + 4096); n++) now[active[n]] = then[active[n]]; });
+        int Edge(int part) { if (part >= parts) return faces.Length; int n = (int)((long)faces.Length * part / parts); while (n > 0 && n < faces.Length && faces[n].Grain == faces[n - 1].Grain) n++; return n; }
+    }
+
+    /// <summary>Tells every warm cell how firm it became and how far it should shrink, on its hot side more than on its cool side.</summary>
+    private void Tell()
+    {
+        var sums = new Dictionary<int, Gather>(); foreach (int i in active)
+        {
+            int cell = soft.CellOf(i); if (cell < 0) continue; ref var g = ref System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(sums, cell, out _);
+            const int S = MeatSoft.Side; var u = (new Vector3(i % volume.Nx % S, i / volume.Nx % volume.Ny % S, i / (volume.Nx * volume.Ny) % S) - new Vector3((S - 1) / 2f)) * (2f / S);
+            // Fibres run along x. They first grow thinner, then shorter.
+            float across = .05f * Cooked[i] + .05f * Firm[i], along = .14f * Firm[i]; g.Count++; g.Place += u; g.Square += u * u; g.Across += across; g.Along += along; g.AcrossAt += u * across; g.AlongAt += u * along; g.Firm += Firm[i]; g.Cooked += Cooked[i];
+        }
+        foreach (var (cell, g) in sums)
+        {
+            float n = g.Count; Vector3 mid = g.Place / n, wide = g.Square / n - mid * mid + new Vector3(.08f); float across = g.Across / n, along = g.Along / n;
+            Vector3 a = Vector3.Clamp((g.AcrossAt / n - mid * across) / wide, new(-.08f), new(.08f)), l = Vector3.Clamp((g.AlongAt / n - mid * along) / wide, new(-.08f), new(.08f));
+            across -= Vector3.Dot(a, mid); along -= Vector3.Dot(l, mid); soft.Shape(cell, new(1 - Math.Clamp(along, 0, .2f), 1 - Math.Clamp(across, 0, .15f), 1 - Math.Clamp(across, 0, .15f)), a, l, 1 + .8f * g.Cooked / n + 2.6f * g.Firm / n);
+        }
+        soft.ShapesChanged();
+    }
+    private struct Gather { public int Count; public Vector3 Place, Square, AcrossAt, AlongAt; public float Across, Along, Firm, Cooked; }
+
+    /// <summary>How cooked and how brown a drawn point is: the mean of the grains of the same lump around it.</summary>
+    public (float Cooked, float Brown) Look(in SurfaceVertex c, int piece)
+    {
+        var o = volume.Origin; float h = (float)volume.H, gx = (c.Position.X - (float)o.X) / h, gy = (c.Position.Y - (float)o.Y) / h, gz = (c.Position.Z - (float)o.Z) / h;
+        int x = Math.Clamp((int)gx, 1, volume.Nx - 3), y = Math.Clamp((int)gy, 1, volume.Ny - 3), z = Math.Clamp((int)gz, 1, volume.Nz - 3); float cooked = 0, brown = 0, all = 0, skin = 0;
+        for (int dz = -1; dz <= 2; dz++) for (int dy = -1; dy <= 2; dy++) for (int dx = -1; dx <= 2; dx++)
+        {
+            int i = volume.Index(x + dx, y + dy, z + dz); if (!volume.Inside[i] || soft.PieceOf(i) != piece) continue;
+            float fx = gx - x - dx, fy = gy - y - dy, fz = gz - z - dz, w = 1 - (fx * fx + fy * fy + fz * fz) / 3.2f; if (w <= 0) continue; w *= w;
+            all += w; cooked += w * Cooked[i]; if (exposed[i]) { skin += w; brown += w * Brown[i]; }
+        }
+        return (all > 0 ? cooked / all : Cooked[c.Anchor], skin > 0 ? brown / skin : Brown[c.Anchor]);
+    }
+
+    /// <summary>For checks: total heat above the room, joules.</summary>
+    public double Heat() { double sum = 0; for (int i = 0; i < Temperature.Length; i++) if (volume.Inside[i]) sum += (Temperature[i] - Room) * filled[i]; return sum * HeatPerVolume * volume.H * volume.H * volume.H; }
+}

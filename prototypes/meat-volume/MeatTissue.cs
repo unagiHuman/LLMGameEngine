@@ -1,0 +1,67 @@
+using System.Numerics;
+
+namespace MeatVolumePrototype;
+
+/// <summary>What each grain is made of: depth below the uncut skin in metres (x), closeness to the outer membrane (y), and how unevenly it lies. Fixed for a lump's whole life.</summary>
+public sealed class MeatTissue
+{
+    private static readonly Dictionary<(int, int, int), MeatTissue> made = [];
+    private readonly MeatVolume volume; private readonly Vector2[] value; private readonly Vector3[] shift;
+
+    /// <summary>The pattern depends only on the lattice, so equal lattices share it.</summary>
+    public static MeatTissue For(MeatVolume v) => made.TryGetValue((v.Nx, v.Ny, v.Nz), out var t) ? t : made[(v.Nx, v.Ny, v.Nz)] = new(v);
+
+    private MeatTissue(MeatVolume v)
+    {
+        volume = v; value = new Vector2[v.Nx * v.Ny * v.Nz]; shift = new Vector3[value.Length];
+        Parallel.For(0, v.Nz, z =>
+        {
+            for (int y = 0; y < v.Ny; y++) for (int x = 0; x < v.Nx; x++)
+            {
+                Vector3 p = v.Position(x, y, z).ToVector3(), m = p * new Vector3(14, 22, 22) + new Vector3(21);
+                value[v.Index(x, y, z)] = new((float)-MeatShapes.Haunch(v.Position(x, y, z)),
+                    .55f * Noise(m) + .3f * Noise(m * 2.1f + new Vector3(7.3f)) + .15f * Noise(m * 4.3f + new Vector3(3.1f)));
+                // Bundles of fibres run along x: long that way, a few millimetres across.
+                Vector3 wide = p * new Vector3(26, 62, 62), small = p * new Vector3(48, 170, 170);
+                float Wave(Vector3 at, float seed) => 2 * Noise(at + new Vector3(seed, seed * 1.7f, seed * 2.3f)) - 1;
+                shift[v.Index(x, y, z)] = new(.0011f * Wave(wide, 31) + .0009f * Wave(small, 47), .0015f * Wave(wide, 59) + .0007f * Wave(small, 71), .0015f * Wave(wide, 83) + .0007f * Wave(small, 97));
+            }
+        });
+    }
+
+    /// <summary>
+    /// Moves a point by a field that depends only on its place. Both faces of a cut and the skin at its rim move alike,
+    /// so no gap opens, while the rim of every slice waves and the bundles stand out. The meat itself is not changed.
+    /// </summary>
+    public SurfaceVertex Uneven(in SurfaceVertex c)
+    {
+        var o = volume.Origin; float h = (float)volume.H; var g = (c.Position - new Vector3((float)o.X, (float)o.Y, (float)o.Z)) / h;
+        int x = Math.Clamp((int)g.X, 0, volume.Nx - 2), y = Math.Clamp((int)g.Y, 0, volume.Ny - 2), z = Math.Clamp((int)g.Z, 0, volume.Nz - 2);
+        var f = g - new Vector3(x, y, z); int i = volume.Index(x, y, z), sy = volume.Nx, sz = volume.Nx * volume.Ny;
+        Vector3 x00 = shift[i + 1] - shift[i], x10 = shift[i + sy + 1] - shift[i + sy], x01 = shift[i + sz + 1] - shift[i + sz], x11 = shift[i + sz + sy + 1] - shift[i + sz + sy];
+        Vector3 a = shift[i] + x00 * f.X, b = shift[i + sy] + x10 * f.X, d = shift[i + sz] + x01 * f.X, e = shift[i + sz + sy] + x11 * f.X;
+        Vector3 low = a + (b - a) * f.Y, high = d + (e - d) * f.Y, alongX = Vector3.Lerp(Vector3.Lerp(x00, x10, f.Y), Vector3.Lerp(x01, x11, f.Y), f.Z), alongY = Vector3.Lerp(b - a, e - d, f.Z), n = c.Normal;
+        var slope = new Vector3(Vector3.Dot(alongX, n), Vector3.Dot(alongY, n), Vector3.Dot(high - low, n)) / h;
+        return c with { Position = c.Position + low + (high - low) * f.Z, Normal = Vector3.Normalize(n - slope) };
+    }
+
+    public Vector2 At(Vector3 p)
+    {
+        var o = volume.Origin; float h = (float)volume.H, gx = (p.X - (float)o.X) / h, gy = (p.Y - (float)o.Y) / h, gz = (p.Z - (float)o.Z) / h;
+        int x = Math.Clamp((int)gx, 0, volume.Nx - 2), y = Math.Clamp((int)gy, 0, volume.Ny - 2), z = Math.Clamp((int)gz, 0, volume.Nz - 2);
+        float fx = gx - x, fy = gy - y, fz = gz - z; int i = volume.Index(x, y, z), sy = volume.Nx, sz = volume.Nx * volume.Ny;
+        Vector2 Row(int k) => value[k] + (value[k + 1] - value[k]) * fx;
+        Vector2 a = Row(i), b = Row(i + sy), c = Row(i + sz), d = Row(i + sz + sy); a += (b - a) * fy; c += (d - c) * fy; return a + (c - a) * fz;
+    }
+
+    private static float Noise(Vector3 p)
+    {
+        int x = (int)MathF.Floor(p.X), y = (int)MathF.Floor(p.Y), z = (int)MathF.Floor(p.Z); float fx = Ease(p.X - x), fy = Ease(p.Y - y), fz = Ease(p.Z - z);
+        float a = Mix(Mix(Hash(x, y, z), Hash(x + 1, y, z), fx), Mix(Hash(x, y + 1, z), Hash(x + 1, y + 1, z), fx), fy);
+        float b = Mix(Mix(Hash(x, y, z + 1), Hash(x + 1, y, z + 1), fx), Mix(Hash(x, y + 1, z + 1), Hash(x + 1, y + 1, z + 1), fx), fy);
+        return Mix(a, b, fz);
+        static float Ease(float t) => t * t * t * (t * (t * 6 - 15) + 10);
+        static float Mix(float a, float b, float t) => a + (b - a) * t;
+        static float Hash(int x, int y, int z) { uint h = unchecked((uint)(x * 374761393 + y * 668265263 + z * 1274126177)); h = unchecked((h ^ h >> 13) * 1274126177u); h = unchecked((h ^ h >> 15) * 2246822519u); return ((h ^ h >> 16) & 0xffffff) / 16777215f; }
+    }
+}

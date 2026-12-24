@@ -1,0 +1,654 @@
+using System.Numerics;
+
+namespace MeatVolumePrototype;
+
+/// <summary>A blade in the world: its edge, the way it travels, and how it is wedge shaped above the edge.</summary>
+public readonly record struct Blade(Vector3 A, Vector3 B, Vector3 Travel);
+
+/// <summary>
+/// Moves the meat. The grains are wrapped in 12 mm cells whose corners carry the mass. Where a cut separates the grains
+/// inside a cell, the cell is doubled and each copy carries only its own grains, so both sides move freely.
+/// Cells resist stretching and squeezing; the surface follows the cells. Units are metres, kilograms and seconds.
+/// </summary>
+public sealed class MeatSoft
+{
+    public const int Side = 6; // grains per cell edge
+    public const float StepTime = 1 / 60f;
+    public int Substeps { get; init; } = 8;
+    public float Density { get; init; } = 1060;
+    /// <summary>Resistance to changing shape, pascals. Relaxed muscle lies around a few thousand.</summary>
+    public float Shear { get; init; } = 5000;
+    /// <summary>Resistance to changing volume, pascals.</summary>
+    public float Bulk { get; init; } = 150000;
+    /// <summary>How long the inner friction remembers a movement, seconds.</summary>
+    public float Damping { get; init; } = .012f;
+    public Vector3 Gravity { get; init; } = new(0, -9.81f, 0);
+    public float BoardFriction { get; init; } = .6f;
+    public float MeatFriction { get; init; } = .4f;
+    public float BoardTop = float.NegativeInfinity, TableTop = float.NegativeInfinity; public Vector2 BoardHalf = new(.27f, .18f);
+    /// <summary>A second raised slab: the hot plate. Middle and half size along x and z, and its top.</summary>
+    public Vector2 PlateMiddle, PlateHalf; public float PlateTop = float.NegativeInfinity;
+    /// <summary>No cell counts as emptier than this, so no corner becomes too light to stay calm.</summary>
+    public float LeastFill { get; init; } = .2f;
+    /// <summary>Share of a sideways slip that one contact point takes back at a time. Many points share the same corners, so taking all of it makes them fight.</summary>
+    public float Grip { get; init; } = .5f;
+    /// <summary>Lumps with fewer grains than this (64 grains = 0.5 cubic centimetres) disappear.</summary>
+    public int Crumb { get; init; } = 64;
+    /// <summary>Lumps that came to rest stop being computed until something disturbs them.</summary>
+    public bool Sleeps { get; init; } = true;
+    public Blade? Knife; public bool SelfContact { get; init; } = true;
+
+    private struct Cell { public int Lattice, Grains, Piece, First; public float Fill; public Quaternion Turn; public bool Alive, Asleep; }
+    private struct Sample { public int Cell, Anchor; public Vector3 Rest, Normal, At, Facing; public bool Cut, Placed; public float Thick, Yield; public Vector4 Lo, Hi; }
+
+    private readonly MeatVolume volume; private readonly MeatSurface surface;
+    private readonly int cx, cy, cz; private readonly float size; private readonly Vector3 corner;
+    private readonly int[] grainCell; private readonly List<int>[] copies; private readonly List<(int Low, int High)>?[] joins;
+    /// <summary>What cooking did to a cell: its rest size, how that size changes from side to side, and how much stiffer it is.</summary>
+    private struct Form { public Vector3 Size, Across, Along; public float Stiff, Told; public bool Bent; public static readonly Form Raw = new() { Size = Vector3.One, Stiff = 1 }; }
+    private Form[] forms = new Form[4096];
+    private Cell[] cells = new Cell[4096]; private int[] corners = new int[4096 * 8]; private int cellCount; private readonly Stack<int> free = [];
+    private Vector3[] x = [], v = [], before = []; private float[] w = []; private int nodeCount;
+    private Vector3[] tilt = []; // per node: three columns that turn uncut normals into world normals
+    private int[] order = []; private readonly List<(int Start, int End)>[] batches = [.. Enumerable.Range(0, 8).Select(_ => new List<(int, int)>())];
+    private readonly Dictionary<int, Sample[]> blockSamples = []; private Sample[] samples = []; private int sampleCount;
+    private readonly List<(int A, int B)> pairs = []; private readonly List<int> onBoard = [], onBlade = [];
+    private readonly List<(int Sample, Vector3 Offset)> held = []; private Vector3 hand;
+    public long SearchTime { get; private set; } public long CellTime { get; private set; }
+    /// <summary>Changes whenever a cut rebuilt the cells.</summary>
+    public int Version { get; private set; }
+    public int CellCount { get; private set; }
+    public int NodeCount => nodeCount;
+    public int SampleCount => sampleCount;
+    public int PairCount => pairs.Count;
+    /// <summary>Grains in each separate lump, largest first.</summary>
+    public IReadOnlyList<int> Pieces { get; private set; } = [];
+    public bool Holding => held.Count > 0;
+
+    public MeatSoft(MeatVolume volume, MeatSurface surface)
+    {
+        (this.volume, this.surface) = (volume, surface); size = (float)(volume.H * Side); corner = (volume.Origin - new P3(.5, .5, .5) * volume.H).ToVector3();
+        (cx, cy, cz) = ((volume.Nx + Side - 1) / Side, (volume.Ny + Side - 1) / Side, (volume.Nz + Side - 1) / Side);
+        grainCell = new int[volume.Nx * volume.Ny * volume.Nz]; Array.Fill(grainCell, -1); copies = new List<int>[cx * cy * cz]; joins = new List<(int, int)>?[copies.Length * 3];
+        for (int n = 0; n < copies.Length; n++) copies[n] = [];
+        var all = new HashSet<int>(Enumerable.Range(0, copies.Length)); Regroup(all); Rewire(all); Resample([.. Enumerable.Range(0, volume.DirtyBlocks.Length)]);
+    }
+
+    private int LatticeOf(int grain) => grain % volume.Nx / Side + cx * (grain / volume.Nx % volume.Ny / Side + cy * (grain / (volume.Nx * volume.Ny) / Side));
+    private Vector3 CellCorner(int lattice) => corner + size * new Vector3(lattice % cx, lattice / cx % cy, lattice / (cx * cy));
+    private static (Vector4, Vector4) Weights(Vector3 u)
+    {
+        float a = 1 - u.X, b = u.X; var row = new Vector4(a, b, a, b) * new Vector4(1 - u.Y, 1 - u.Y, u.Y, u.Y); return (row * (1 - u.Z), row * u.Z);
+    }
+    private Vector3 Blend(Vector3[] of, int cell, Vector4 lo, Vector4 hi)
+    {
+        int c = cell * 8; return of[corners[c]] * lo.X + of[corners[c + 1]] * lo.Y + of[corners[c + 2]] * lo.Z + of[corners[c + 3]] * lo.W + of[corners[c + 4]] * hi.X + of[corners[c + 5]] * hi.Y + of[corners[c + 6]] * hi.Z + of[corners[c + 7]] * hi.W;
+    }
+
+    // ---- structure ------------------------------------------------------------------------------------------------
+
+    private int NewCell()
+    {
+        if (free.TryPop(out int id)) return id; if (cellCount == cells.Length) { Array.Resize(ref cells, cellCount * 2); Array.Resize(ref corners, cellCount * 16); Array.Resize(ref forms, cellCount * 2); }
+        return cellCount++;
+    }
+
+    /// <summary>Splits the grains of each given cell into the groups that still hold together.</summary>
+    private void Regroup(HashSet<int> lattices)
+    {
+        var queue = new int[Side * Side * Side]; var retired = new List<int>(); int sy = volume.Nx, sz = volume.Nx * volume.Ny; var inherit = new List<(int New, int Old)>();
+        foreach (int lattice in lattices)
+        {
+            var old = copies[lattice].ToArray(); copies[lattice].Clear(); int x0 = lattice % cx * Side, y0 = lattice / cx % cy * Side, z0 = lattice / (cx * cy) * Side;
+            int x1 = Math.Min(x0 + Side, volume.Nx), y1 = Math.Min(y0 + Side, volume.Ny), z1 = Math.Min(z0 + Side, volume.Nz);
+            var fresh = new List<int>();
+            for (int z = z0; z < z1; z++) for (int y = y0; y < y1; y++) for (int px = x0; px < x1; px++)
+            {
+                int start = volume.Index(px, y, z); if (!volume.Inside[start]) { grainCell[start] = -1; continue; }
+                if (fresh.Contains(grainCell[start])) continue;
+                int from = grainCell[start], id = NewCell(), head = 0, tail = 0; fresh.Add(id); copies[lattice].Add(id); grainCell[start] = id; queue[tail++] = start;
+                while (head < tail)
+                {
+                    int i = queue[head++], gx = i % volume.Nx, gy = i / volume.Nx % volume.Ny, gz = i / sz;
+                    if (gx + 1 < x1) Visit(i + 1, i, 0); if (gx > x0) Visit(i - 1, i - 1, 0); if (gy + 1 < y1) Visit(i + sy, i, 1); if (gy > y0) Visit(i - sy, i - sy, 1); if (gz + 1 < z1) Visit(i + sz, i, 2); if (gz > z0) Visit(i - sz, i - sz, 2);
+                }
+                cells[id] = new() { Lattice = lattice, Grains = tail, First = start, Fill = (float)tail / queue.Length, Turn = from >= 0 ? cells[from].Turn : Quaternion.Identity, Alive = true, Asleep = from >= 0 && cells[from].Asleep, Piece = from >= 0 ? cells[from].Piece : 0 };
+                forms[id] = from >= 0 ? forms[from] : Form.Raw;
+                if (from >= 0) Array.Copy(corners, from * 8, corners, id * 8, 8); else for (int k = 0; k < 8; k++) corners[id * 8 + k] = -1;
+                void Visit(int to, int low, int axis) { if (grainCell[to] != id && volume.Inside[to] && volume.Linked(low, axis)) { grainCell[to] = id; queue[tail++] = to; } }
+            }
+            retired.AddRange(old);
+        }
+        foreach (int id in retired) { cells[id].Alive = false; free.Push(id); } // only now, so no number is reused while old grains still refer to it
+    }
+
+    /// <summary>Joins the corners of neighbouring cells that hold together, counts the lumps and prepares the order of work.</summary>
+    private void Rewire(HashSet<int> lattices)
+    {
+        int[] step = [1, cx, cx * cy];
+        foreach (int lattice in lattices) for (int axis = 0; axis < 3; axis++) { JoinFace(lattice, axis); if (lattice - step[axis] is var low && Along(lattice, axis) > 0 && !lattices.Contains(low)) JoinFace(low, axis); }
+        // Lumps, and grains too few to matter.
+        var parent = new int[cellCount]; for (int n = 0; n < cellCount; n++) parent[n] = n;
+        foreach (var list in joins) if (list is not null) foreach (var (a, b) in list) Union(parent, a, b);
+        var weight = new int[cellCount]; for (int n = 0; n < cellCount; n++) if (cells[n].Alive) weight[Find(parent, n)] += cells[n].Grains;
+        cameFrom.Clear();
+        for (int n = 0; n < cellCount; n++)
+        {
+            if (!cells[n].Alive) continue; int root = Find(parent, n); cameFrom.TryAdd(root, cells[n].Piece); cells[n].Piece = root; if (weight[cells[n].Piece] >= Crumb) continue;
+            int l = cells[n].Lattice, x0 = l % cx * Side, y0 = l / cx % cy * Side, z0 = l / (cx * cy) * Side;
+            for (int z = z0; z < Math.Min(z0 + Side, volume.Nz); z++) for (int y = y0; y < Math.Min(y0 + Side, volume.Ny); y++) for (int px = x0; px < Math.Min(x0 + Side, volume.Nx); px++)
+            { int i = volume.Index(px, y, z); if (grainCell[i] == n) { volume.Remove(i); grainCell[i] = -1; } }
+            cells[n].Alive = false; copies[l].Remove(n); free.Push(n); for (int axis = 0; axis < 3; axis++) { joins[l * 3 + axis]?.RemoveAll(j => j.Low == n); if (Along(l, axis) > 0) joins[(l - step[axis]) * 3 + axis]?.RemoveAll(j => j.High == n); }
+        }
+        // A lump sleeps or wakes as a whole. Its number may have changed; what it rests on has not.
+        var awake = new HashSet<int>(); for (int n = 0; n < cellCount; n++) if (cells[n].Alive && !cells[n].Asleep) awake.Add(cells[n].Piece); for (int n = 0; n < cellCount; n++) if (awake.Contains(cells[n].Piece)) cells[n].Asleep = false;
+        var kept = props.ToArray(); props.Clear(); foreach (var (now, was) in cameFrom) if (!awake.Contains(now)) foreach (var (piece, list) in kept) if (piece == was) props[now] = list; calm.Clear(); tired.Clear(); sinceLook = 0;
+        Pieces = [.. weight.Where(g => g >= Crumb).OrderDescending()];
+
+        var slot = new int[cellCount * 8]; for (int n = 0; n < slot.Length; n++) slot[n] = n;
+        for (int f = 0; f < joins.Length; f++) if (joins[f] is { } list) { int axis = f % 3; foreach (var (a, b) in list) for (int k = 0; k < 8; k++) if ((k >> axis & 1) == 1) Union(slot, a * 8 + k, b * 8 + (k ^ 1 << axis)); }
+        var number = new int[slot.Length]; Array.Fill(number, -1); var nx = new List<Vector3>(nodeCount + 256); var nv = new List<Vector3>(nodeCount + 256); int alive = 0;
+        for (int n = 0; n < cellCount; n++)
+        {
+            if (!cells[n].Alive) continue; alive++; var low = CellCorner(cells[n].Lattice);
+            for (int k = 0; k < 8; k++)
+            {
+                int root = Find(slot, n * 8 + k), was = corners[n * 8 + k];
+                if (number[root] < 0) { number[root] = nx.Count; nx.Add(was >= 0 ? x[was] : low + size * new Vector3(k & 1, k >> 1 & 1, k >> 2)); nv.Add(was >= 0 ? v[was] : default); }
+                corners[n * 8 + k] = number[root];
+            }
+        }
+        Version++; CellCount = alive; nodeCount = nx.Count; x = [.. nx]; v = [.. nv]; before = new Vector3[nodeCount]; w = new float[nodeCount]; tilt = new Vector3[nodeCount * 3];
+        for (int n = 0; n < cellCount; n++) if (cells[n].Alive) for (int k = 0; k < 8; k++) w[corners[n * 8 + k]] += Density * size * size * size * Math.Max(cells[n].Fill, LeastFill) / 8;
+        for (int n = 0; n < nodeCount; n++) w[n] = 1 / w[n];
+
+        Schedule();
+    }
+
+    /// <summary>Lists the awake cells. Cells of one colour share no corner; copies in one place may, so they stay together in one batch.</summary>
+    private void Schedule()
+    {
+        still = new bool[nodeCount]; for (int n = 0; n < cellCount; n++) if (cells[n].Alive && cells[n].Asleep) for (int k = 0; k < 8; k++) { int c = corners[n * 8 + k]; still[c] = true; v[c] = default; }
+        order = new int[CellCount]; int at = 0;
+        for (int colour = 0; colour < 8; colour++)
+        {
+            batches[colour].Clear(); int start = at;
+            for (int z = colour >> 2; z < cz; z += 2) for (int y = colour >> 1 & 1; y < cy; y += 2) for (int px = colour & 1; px < cx; px += 2)
+            { foreach (int id in copies[px + cx * (y + cy * z)]) if (!cells[id].Asleep) order[at++] = id; if (at - start >= 48) { batches[colour].Add((start, at)); start = at; } }
+            if (at > start) batches[colour].Add((start, at));
+        }
+    }
+
+    // ---- rest ------------------------------------------------------------------------------------------------------
+
+    private const int Watch = 10; private const float Calm = .0005f, Shove = .25f, Slip = .002f;
+    private bool[] still = []; private int sinceLook; private Vector3[] seen = []; private int seenVersion = -1;
+    private readonly Dictionary<int, int> calm = [], tired = []; private readonly Dictionary<int, (int Grain, Vector3 At)[]> props = [];
+    public int AsleepCells { get { int count = 0; for (int n = 0; n < cellCount; n++) if (cells[n].Alive && cells[n].Asleep) count++; return count; } }
+    public bool Asleep(int cell) => cell < 0 || cells[cell].Asleep;
+    private Vector3 Middle(Vector3[] of, int cell) { Vector3 m = default; for (int k = 0; k < 8; k++) m += of[corners[cell * 8 + k]]; return m / 8; }
+
+    private bool Wake(int piece)
+    {
+        bool any = false; for (int n = 0; n < cellCount; n++) if (cells[n].Alive && cells[n].Piece == piece && cells[n].Asleep) { cells[n].Asleep = false; any = true; }
+        if (any) { props.Remove(piece); calm.Remove(piece); } return any;
+    }
+
+    /// <summary>Wakes lumps that are pushed or whose support moved, and lets lumps sleep whose cells all stayed in place for half a second.</summary>
+    private bool Settle()
+    {
+        if (!Sleeps) return false; bool changed = false;
+        foreach (var (a, b) in pairs)
+        {
+            int one = samples[a].Cell, two = samples[b].Cell; if (cells[one].Asleep == cells[two].Asleep || Vector3.Dot(samples[a].At - samples[b].At, samples[b].Facing) > .001f) continue;
+            if (Vector3.Dot(Middle(v, one) - Middle(v, two), samples[b].Facing) < -Shove) changed |= Wake(cells[cells[one].Asleep ? one : two].Piece);
+        }
+        // One trembling edge is not a lost support: a third of the remembered points must have moved.
+        foreach (var (piece, list) in props.ToArray())
+        {
+            int gone = 0; foreach (var (grain, at) in list) if (grainCell[grain] < 0 || Vector3.DistanceSquared(At(grain), at) > Slip * Slip) gone++;
+            if (gone * 3 > list.Length) changed |= Wake(piece);
+        }
+        if (++sinceLook >= Watch)
+        {
+            sinceLook = 0; bool same = seenVersion == Version; seenVersion = Version; if (seen.Length < cellCount) Array.Resize(ref seen, cells.Length);
+            var moved = new Dictionary<int, (double Sum, int Count)>(); int holding = held.Count > 0 ? cells[samples[held[0].Sample].Cell].Piece : -1;
+            for (int n = 0; n < cellCount; n++) if (cells[n].Alive && !cells[n].Asleep) { var m = Middle(x, n); moved.TryGetValue(cells[n].Piece, out var was); moved[cells[n].Piece] = (was.Sum + Vector3.DistanceSquared(m, seen[n]), was.Count + 1); seen[n] = m; }
+            if (same) foreach (var (piece, (sum, count)) in moved)
+            {
+                double step = Math.Sqrt(sum / count); int shaking = tired[piece] = piece != holding && step < 3 * Calm ? tired.GetValueOrDefault(piece) + 1 : 0; // what only trembles for seconds may stop sooner
+                int quiet = piece != holding && step < Calm * Math.Min(3, 1 + shaking / 12f) ? calm.GetValueOrDefault(piece) + 1 : 0; calm[piece] = quiet; if (quiet < 30 / Watch) continue;
+                var near = new List<(int, Vector3)>(); float deepest = 0;
+                foreach (var (a, b) in pairs)
+                {
+                    bool first = cells[samples[a].Cell].Piece == piece, second = cells[samples[b].Cell].Piece == piece; if (first == second || Vector3.Dot(samples[a].At - samples[b].At, samples[b].Facing) > .0015f) continue;
+                    deepest = Math.Max(deepest, -Vector3.Dot(samples[a].At - samples[b].At, samples[b].Facing)); int grain = samples[first ? b : a].Anchor; near.Add((grain, At(grain)));
+                }
+                if (deepest > .0022f && quiet < 150 / Watch) continue; // do not freeze an edge while it is stuck in its neighbour, but wait 2 s at most
+                props[piece] = [.. near.Where((_, n) => n % (near.Count / 48 + 1) == 0)]; calm.Remove(piece); changed = true; for (int n = 0; n < cellCount; n++) if (cells[n].Alive && cells[n].Piece == piece) cells[n].Asleep = true;
+            }
+        }
+        if (changed) Schedule(); return changed; // the contacts were listed without the sleepers, so they must be listed again
+    }
+
+    private int Along(int lattice, int axis) => axis == 0 ? lattice % cx : axis == 1 ? lattice / cx % cy : lattice / (cx * cy);
+    private void JoinFace(int lattice, int axis)
+    {
+        var list = joins[lattice * 3 + axis]; list?.Clear(); int count = axis == 0 ? cx : axis == 1 ? cy : cz; if (Along(lattice, axis) + 1 >= count || copies[lattice].Count == 0) return;
+        Span<int> g = stackalloc int[3]; Span<int> lo = [lattice % cx * Side, lattice / cx % cy * Side, lattice / (cx * cy) * Side], n = [volume.Nx, volume.Ny, volume.Nz]; int p = (axis + 1) % 3, q = (axis + 2) % 3;
+        g[axis] = lo[axis] + Side - 1; if (g[axis] + 1 >= n[axis]) return;
+        for (g[p] = lo[p]; g[p] < Math.Min(lo[p] + Side, n[p]); g[p]++) for (g[q] = lo[q]; g[q] < Math.Min(lo[q] + Side, n[q]); g[q]++)
+        {
+            int i = volume.Index(g[0], g[1], g[2]), j = i + volume.Step(axis); if (!volume.Linked(i, axis) || !volume.Inside[j]) continue;
+            list ??= joins[lattice * 3 + axis] = []; var pair = (grainCell[i], grainCell[j]); if (!list.Contains(pair)) list.Add(pair);
+        }
+    }
+    private static int Find(int[] parent, int n) { while (parent[n] != n) n = parent[n] = parent[parent[n]]; return n; }
+    private static void Union(int[] parent, int a, int b) { a = Find(parent, a); b = Find(parent, b); if (a != b) parent[Math.Max(a, b)] = Math.Min(a, b); }
+
+    // ---- cutting ---------------------------------------------------------------------------------------------------
+
+    private const int EdgePoints = 65;
+    /// <summary>For each lump, the last blade edge as places in the uncut shape. Consecutive patches meet there exactly, however the meat has moved meanwhile.</summary>
+    private Dictionary<int, P3[]> trails = []; private Vector3 edgeA, edgeB; private readonly Dictionary<int, int> cameFrom = [];
+    public void LiftBlade() { trails.Clear(); Knife = null; }
+
+    /// <summary>Continues a stroke to a new edge position, in the shape the meat has right now. Returns the severed links.</summary>
+    public int Slice(Vector3 a, Vector3 b)
+    {
+        int severed = 0; if (trails.Count == 0) { (edgeA, edgeB) = (a, b); trails = Locate(a, b); return 0; }
+        int steps = Math.Clamp((int)MathF.Ceiling(Math.Max(Vector3.Distance(a, edgeA), Vector3.Distance(b, edgeB)) / .005f), 1, 12); Vector3 a0 = edgeA, b0 = edgeB;
+        for (int n = 1; n <= steps; n++)
+        {
+            Vector3 a1 = Vector3.Lerp(edgeA, a, (float)n / steps), b1 = Vector3.Lerp(edgeB, b, (float)n / steps); var normal = Vector3.Cross(b1 - a1, (a1 + b1 - a0 - b0) / 2); if (normal.LengthSquared() < 1e-16f) continue; normal = Vector3.Normalize(normal);
+            var next = Locate(a1, b1); volume.Severed.Clear();
+            foreach (var (piece, to) in next)
+            {
+                if (!trails.TryGetValue(piece, out var from)) continue; Vector3 origin = a1; int only = piece;
+                // One lump may be folded: the places must also lie near the blade in the world.
+                volume.Allow = i => grainCell[i] >= 0 && cells[grainCell[i]].Piece == only && MathF.Abs(Vector3.Dot(At(i) - origin, normal)) < .008f;
+                for (int k = 0; k + 1 < EdgePoints; k++) severed += volume.CutSweep(from[k], from[k + 1], to[k], to[k + 1]);
+            }
+            volume.Allow = null; trails = next; (a0, b0) = (a1, b1); if (volume.Severed.Count == 0) continue;
+            var touched = new HashSet<int>(); foreach (var (low, axis) in volume.Severed) { touched.Add(LatticeOf(low)); touched.Add(LatticeOf(low + volume.Step(axis))); }
+            Release(); foreach (var (low, _) in volume.Severed) if (grainCell[low] >= 0 && cells[grainCell[low]].Asleep) Wake(cells[grainCell[low]].Piece); Regroup(touched); Rewire(touched); var kept = trails; trails = []; foreach (var (now, was) in cameFrom) if (kept.TryGetValue(was, out var t)) trails[now] = t;
+        }
+        (edgeA, edgeB) = (a, b); RefreshSurface(); return severed;
+    }
+
+    /// <summary>Where each lump, uncut, would have the points of a straight edge. Points in the air follow the nearest cell.</summary>
+    private Dictionary<int, P3[]> Locate(Vector3 a, Vector3 b)
+    {
+        var names = new List<int>(); var slot = new int[cellCount]; var middle = new Vector3[cellCount]; for (int n = 0; n < cellCount; n++) if (cells[n].Alive && cells[n].Piece == n) { slot[n] = names.Count; names.Add(n); }
+        for (int n = 0; n < cellCount; n++) if (cells[n].Alive) { Vector3 m = default; for (int k = 0; k < 8; k++) m += x[corners[n * 8 + k]]; middle[n] = m / 8; }
+        var found = names.Select(_ => new P3[EdgePoints]).ToArray();
+        Parallel.For(0, EdgePoints, point =>
+        {
+            var p = Vector3.Lerp(a, b, point / (EdgePoints - 1f)); Span<int> near = stackalloc int[names.Count], best = stackalloc int[names.Count]; Span<float> far = stackalloc float[names.Count], over = stackalloc float[names.Count]; far.Fill(float.MaxValue); over.Fill(float.MaxValue);
+            for (int n = 0; n < cellCount; n++)
+            {
+                if (!cells[n].Alive) continue; int s = slot[cells[n].Piece]; float d = Vector3.DistanceSquared(middle[n], p); if (d < far[s]) { far[s] = d; near[s] = n; }
+                if (d > size * size * 1.7f) continue; var u = Vector3.Abs(Inside(n, middle[n], p)); float o = Math.Max(u.X, Math.Max(u.Y, u.Z)); if (o < over[s]) { over[s] = o; best[s] = n; }
+            }
+            // In the air every cell nearby has a say, more the closer it is, so the remembered edge has no jumps from cell to cell.
+            Span<Vector3> sum = stackalloc Vector3[names.Count]; Span<float> weight = stackalloc float[names.Count]; sum.Clear(); weight.Clear();
+            for (int n = 0; n < cellCount; n++)
+            {
+                if (!cells[n].Alive) continue; int s = slot[cells[n].Piece]; if (over[s] <= .5f) continue; float reach = MathF.Sqrt(far[s]) + 1.6f * size - Vector3.Distance(middle[n], p); if (reach <= 0) continue;
+                reach *= reach * cells[n].Fill; sum[s] += Uncut(n) * reach; weight[s] += reach;
+            }
+            for (int s = 0; s < names.Count; s++) found[s][point] = P3.From(over[s] <= .5f ? Uncut(best[s]) : sum[s] / weight[s]);
+            Vector3 Uncut(int n) => CellCorner(cells[n].Lattice) + (Inside(n, middle[n], p) + new Vector3(.5f)) * size;
+        });
+        var result = new Dictionary<int, P3[]>(); for (int s = 0; s < names.Count; s++) result[names[s]] = found[s]; return result;
+
+        // Position inside a cell in uncut cell lengths, 0 = middle.
+        Vector3 Inside(int n, Vector3 mean, Vector3 p)
+        {
+            Frame(n, out var f0, out var f1, out var f2, x); float det = Math.Max(.05f, Vector3.Dot(f0, Vector3.Cross(f1, f2))); var d = (p - mean) / (det * size); var u = new Vector3(Vector3.Dot(d, Vector3.Cross(f1, f2)), Vector3.Dot(d, Vector3.Cross(f2, f0)), Vector3.Dot(d, Vector3.Cross(f0, f1)));
+            if (Vector3.Abs(u) is var far && Math.Max(far.X, Math.Max(far.Y, far.Z)) > .8f) return u;
+            for (int round = 0; round < 2; round++) { var (lo, hi) = Weights(u + new Vector3(.5f)); d = (p - Blend(x, n, lo, hi)) / (det * size); u += new Vector3(Vector3.Dot(d, Vector3.Cross(f1, f2)), Vector3.Dot(d, Vector3.Cross(f2, f0)), Vector3.Dot(d, Vector3.Cross(f0, f1))); }
+            return u;
+        }
+    }
+
+    /// <summary>Rebuilds the drawn faces near the last cuts.</summary>
+    private void RefreshSurface()
+    {
+        var dirty = new List<int>(); for (int n = 0; n < volume.DirtyBlocks.Length; n++) if (volume.DirtyBlocks[n]) dirty.Add(n);
+        if (dirty.Count == 0) { surface.Changed.Clear(); return; }
+        surface.Update(); Resample(dirty);
+    }
+
+    private Vector3 GrainAt(int cell, int gx, int gy, int gz) { var (lo, hi) = Weights(new Vector3(gx + .5f, gy + .5f, gz + .5f) / Side); return Blend(x, cell, lo, hi); }
+
+    // ---- contact points --------------------------------------------------------------------------------------------
+
+    /// <summary>Thins the drawn points of the given blocks to about one per 6 mm for each side.</summary>
+    private void Resample(IReadOnlyList<int> blocks)
+    {
+        foreach (int block in blocks) blockSamples.Remove(block);
+        var wanted = blocks.ToHashSet(); var built = new List<(int Block, SurfacePatch Patch)>(); foreach (var (key, patch) in surface.Patches) if (wanted.Contains(key.Block)) built.Add((key.Block, patch));
+        foreach (var group in built.GroupBy(b => b.Block))
+        {
+            var list = new List<Sample>();
+            foreach (var (_, patch) in group) foreach (var c in patch.Vertices)
+            {
+                if (!volume.Inside[c.Anchor]) continue; bool near = false; int cell = grainCell[c.Anchor];
+                foreach (var o in list) if (Vector3.DistanceSquared(o.Rest, c.Position) < Spacing * Spacing && Vector3.Dot(o.Normal, c.Normal) > .6f && cells[grainCell[o.Cell]].Piece == cells[cell].Piece) { near = true; break; }
+                if (!near) list.Add(new() { Cell = c.Anchor, Rest = c.Position, Normal = c.Normal, Cut = c.IsCut, Thick = Thickness(c.Anchor, c.Normal) }); // the anchor grain; its cell is looked up below
+            }
+            blockSamples[group.Key] = [.. list];
+        }
+        int count = blockSamples.Values.Sum(s => s.Length); if (samples.Length < count) samples = new Sample[count * 3 / 2]; sampleCount = 0;
+        foreach (var list in blockSamples.Values) foreach (var s in list)
+        {
+            int cell = grainCell[s.Cell]; if (cell < 0) continue; var own = s; own.Anchor = s.Cell; own.Cell = cell; (own.Lo, own.Hi) = Weights((s.Rest - CellCorner(cells[cell].Lattice)) / size); samples[sampleCount++] = own;
+        }
+        Place();
+    }
+
+    private const float Spacing = .006f;
+    /// <summary>How much meat lies behind a surface point, up to about 12 mm.</summary>
+    private float Thickness(int grain, Vector3 normal)
+    {
+        var a = Vector3.Abs(normal); int axis = a.X > a.Y && a.X > a.Z ? 0 : a.Y > a.Z ? 1 : 2, step = normal[axis] > 0 ? -volume.Step(axis) : volume.Step(axis), count = 1;
+        while (count < 6) { int next = grain + step; if (!volume.Inside[next] || !volume.Linked(Math.Min(grain, next), axis)) break; grain = next; count++; } return count * (float)volume.H * a[axis];
+    }
+
+    private void Place() => Parallel.For(0, (sampleCount + 511) / 512, part =>
+    {
+        for (int n = part * 512; n < Math.Min(sampleCount, part * 512 + 512); n++)
+        {
+            ref var s = ref samples[n]; if (s.Placed && cells[s.Cell].Asleep) continue; s.Placed = cells[s.Cell].Asleep; s.At = Blend(x, s.Cell, s.Lo, s.Hi); s.Yield = cells[s.Cell].Asleep ? 0 : Yield(s); Frame(s.Cell, out var f0, out var f1, out var f2, x);
+            var facing = Vector3.Cross(f1, f2) * s.Normal.X + Vector3.Cross(f2, f0) * s.Normal.Y + Vector3.Cross(f0, f1) * s.Normal.Z; float l = facing.Length(); s.Facing = l > 1e-9f ? facing / l : s.Normal;
+        }
+    });
+
+    private readonly bool[] stirring = new bool[1 << 15]; private int[] gridStart = new int[1 << 15], gridItem = []; private int[] partner = [];
+    private const float Cube = .007f;
+    private static int Hash(int x, int y, int z) => (x * 73856093 ^ y * 19349663 ^ z * 83492791) & (1 << 15) - 2;
+
+    /// <summary>Finds, once per step, which points may touch the board, the blade or other meat.</summary>
+    private void FindContacts(bool all = false)
+    {
+        Place(); pairs.Clear(); onBoard.Clear(); onBlade.Clear();
+        for (int n = 0; n < sampleCount; n++)
+        {
+            if (cells[samples[n].Cell].Asleep) continue;
+            if (samples[n].At.Y < BoardTop + .05f || samples[n].At.Y < TableTop + .05f || samples[n].At.Y < PlateTop + .05f) onBoard.Add(n);
+            if (Knife is { } k && samples[n].Cut && Vector3.DistanceSquared(samples[n].At, k.A) + Vector3.DistanceSquared(samples[n].At, k.B) < 1.2f * Vector3.DistanceSquared(k.A, k.B) + .01f) onBlade.Add(n);
+        }
+        if (gridItem.Length < sampleCount) { gridItem = new int[samples.Length]; partner = new int[samples.Length]; }
+        Array.Clear(gridStart); Array.Clear(stirring); for (int n = 0; n < sampleCount; n++) { int key = Key(samples[n].At); gridStart[key + 1]++; if (!cells[samples[n].Cell].Asleep) stirring[key] = true; }
+        for (int n = 1; n < gridStart.Length; n++) gridStart[n] += gridStart[n - 1];
+        var next = new int[gridStart.Length]; Array.Copy(gridStart, next, next.Length); for (int n = 0; n < sampleCount; n++) gridItem[next[Key(samples[n].At)]++] = n;
+        Parallel.For(0, (sampleCount + 255) / 256, part => { for (int n = part * 256; n < Math.Min(sampleCount, part * 256 + 256); n++) partner[n] = Partner(n, all); });
+        if (SelfContact) for (int n = 0; n < sampleCount; n++) if (partner[n] >= 0) pairs.Add((n, partner[n]));
+        static int Key(Vector3 p) => Hash((int)MathF.Floor(p.X / Cube), (int)MathF.Floor(p.Y / Cube), (int)MathF.Floor(p.Z / Cube));
+    }
+
+    // Deeper than half the thinner sheet means the point has the far side in view, not the near one.
+    private static float Deepest(in Sample a, in Sample b) => Math.Min(.0045f, .5f * Math.Min(a.Thick, b.Thick));
+
+    private int Partner(int n, bool all)
+    {
+        ref readonly var s = ref samples[n]; bool idle = !all && cells[s.Cell].Asleep; int gx = (int)MathF.Floor(s.At.X / Cube), gy = (int)MathF.Floor(s.At.Y / Cube), gz = (int)MathF.Floor(s.At.Z / Cube), best = -1; float near = Cube * Cube;
+        for (int dz = -1; dz <= 1; dz++) for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++)
+        {
+            int key = Hash(gx + dx, gy + dy, gz + dz); if (idle && !stirring[key]) continue; // two sleepers need no contact
+            for (int k = gridStart[key]; k < gridStart[key + 1]; k++)
+            {
+                int m = gridItem[k]; ref readonly var o = ref samples[m]; float far = Vector3.DistanceSquared(s.At, o.At); if (far >= near || o.Cell == s.Cell || idle && cells[o.Cell].Asleep) continue;
+                if (Vector3.Dot(s.Facing, o.Facing) > -.3f) continue;
+                // Front and back of one thin flap also face apart. They were never outside each other in the uncut shape.
+                if (cells[o.Cell].Piece == cells[s.Cell].Piece && Vector3.Dot(s.Rest - o.Rest, o.Normal) < -.0004f) continue;
+                if (Vector3.Dot(s.At - o.At, o.Facing) < -Deepest(s, o)) continue;
+                near = far; best = m;
+            }
+        }
+        return best;
+    }
+
+    // ---- motion ----------------------------------------------------------------------------------------------------
+
+    /// <summary>Advances the meat by one sixtieth of a second.</summary>
+    public void Step()
+    {
+        if (order.Length == 0 && held.Count == 0) { SearchTime = CellTime = 0; pairs.Clear(); return; } // everything sleeps, so nothing can disturb anything
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp(); FindContacts(); if (Settle()) FindContacts(); long t1 = System.Diagnostics.Stopwatch.GetTimestamp(); SearchTime = t1 - t0; CellTime = 0; float h = StepTime / Substeps;
+        for (int sub = 0; sub < Substeps; sub++)
+        {
+            for (int n = 0; n < nodeCount; n++) { before[n] = x[n]; if (!still[n]) x[n] += (v[n] + Gravity * h) * h; }
+            long c0 = System.Diagnostics.Stopwatch.GetTimestamp(); for (int colour = 0; colour < 8; colour++) { var list = batches[colour]; Parallel.For(0, list.Count, b => { for (int k = list[b].Start; k < list[b].End; k++) SolveCell(order[k], h); }); }
+            CellTime += System.Diagnostics.Stopwatch.GetTimestamp() - c0;
+            if ((sub & 1) == 0) foreach (var (a, b) in pairs) Touch(a, b); else for (int k = pairs.Count - 1; k >= 0; k--) Touch(pairs[k].A, pairs[k].B);
+            if (Knife is { } blade) foreach (int n in onBlade) TouchBlade(n, blade);
+            foreach (var (n, offset) in held) { var pull = (hand + Vector3.Transform(offset, handTurn) - Blend(x, samples[n].Cell, samples[n].Lo, samples[n].Hi)) * .5f; float l = pull.Length(); if (l > .003f) pull *= .003f / l; Push(n, pull); }
+            foreach (int n in onBoard) TouchBoard(n);
+            float keep = 1 - .15f * h; const float fastest = 4;
+            for (int n = 0; n < nodeCount; n++) { if (still[n]) continue; var u = (x[n] - before[n]) / h * keep; float l = u.LengthSquared(); if (l > fastest * fastest) { u *= fastest / MathF.Sqrt(l); x[n] = before[n] + u * h; } v[n] = u; }
+            long c1 = System.Diagnostics.Stopwatch.GetTimestamp(); if (Damping > 0) for (int colour = 0; colour < 8; colour++) { var list = batches[colour]; Parallel.For(0, list.Count, b => { for (int k = list[b].Start; k < list[b].End; k++) DampCell(order[k], h); }); }
+            CellTime += System.Diagnostics.Stopwatch.GetTimestamp() - c1;
+        }
+    }
+
+    /// <summary>The cell's average deformation: where its three edges point now, 1 = uncut length.</summary>
+    private void Frame(int cell, out Vector3 f0, out Vector3 f1, out Vector3 f2, Vector3[] of)
+    {
+        int c = cell * 8; Vector3 a = of[corners[c]], b = of[corners[c + 1]], d = of[corners[c + 2]], e = of[corners[c + 3]], f = of[corners[c + 4]], g = of[corners[c + 5]], i = of[corners[c + 6]], j = of[corners[c + 7]];
+        float s = 1 / (4 * size); f0 = (b - a + e - d + g - f + j - i) * s; f1 = (d - a + e - b + i - f + j - g) * s; f2 = (f - a + g - b + i - d + j - e) * s;
+    }
+
+    private void SolveCell(int cell, float h)
+    {
+        ref var info = ref cells[cell]; float fill = Math.Max(info.Fill, LeastFill); var node = corners.AsSpan(cell * 8, 8); Span<Vector3> p = stackalloc Vector3[8]; Vector3 mean = default; float heavy = 0;
+        for (int k = 0; k < 8; k++) { int n = node[k]; p[k] = x[n]; mean += p[k]; heavy = Math.Max(heavy, w[n]); }
+        mean *= .125f; Frame(cell, out var f0, out var f1, out var f2, x); float s = 1 / (4 * size);
+        // The turn that fits the cell best, improved from the last one.
+        var turn = info.Turn; Vector3 r0 = default, r1 = default, r2 = default;
+        for (int round = 0; ; round++)
+        {
+            Axes(turn, out r0, out r1, out r2); if (round == 2) break;
+            var omega = 1.5f * (Vector3.Cross(r0, f0) + Vector3.Cross(r1, f1) + Vector3.Cross(r2, f2)) / (MathF.Abs(Vector3.Dot(r0, f0) + Vector3.Dot(r1, f1) + Vector3.Dot(r2, f2)) + 1e-6f); float angle = omega.Length(); if (angle < 1e-7f) break;
+            turn = Quaternion.Normalize(Quaternion.CreateFromAxisAngle(omega / angle, angle) * turn);
+        }
+        info.Turn = turn; ref readonly var form = ref forms[cell];
+        float stiff = heavy * Shear * form.Stiff * size * fill * h * h, bend = Bend(fill), half = size / 2, a = stiff / (1 + stiff), b = bend * stiff / (1 + bend * stiff);
+        Vector3 e0 = (f0 - r0 * form.Size.X) * (a * half), e1 = (f1 - r1 * form.Size.Y) * (a * half), e2 = (f2 - r2 * form.Size.Z) * (a * half);
+        for (int k = 0; k < 8; k++)
+        {
+            float i = (k & 1) != 0 ? 1 : -1, j = (k & 2) != 0 ? 1 : -1, l = (k & 4) != 0 ? 1 : -1; int n = node[k];
+            var bent = p[k] - mean - (f0 * i + f1 * j + f2 * l) * half;
+            // A side that shrank more pulls the cell crooked, which is how a slice curls.
+            if (form.Bent) bent += (r0 * (i * (j * form.Along.Y + l * form.Along.Z)) + r1 * (j * (i * form.Across.X + l * form.Across.Z)) + r2 * (l * (i * form.Across.X + j * form.Across.Y))) * half;
+            x[n] = p[k] - (e0 * i + e1 * j + e2 * l + bent * b) * (w[n] / heavy);
+        }
+        Frame(cell, out f0, out f1, out f2, x); Vector3 c0 = Vector3.Cross(f1, f2) * s, c1 = Vector3.Cross(f2, f0) * s, c2 = Vector3.Cross(f0, f1) * s; float swell = Vector3.Dot(f0, c0) / s - form.Size.X * form.Size.Y * form.Size.Z, sum = 0; Span<Vector3> pull = stackalloc Vector3[8];
+        for (int k = 0; k < 8; k++) { pull[k] = ((k & 1) != 0 ? c0 : -c0) + ((k & 2) != 0 ? c1 : -c1) + ((k & 4) != 0 ? c2 : -c2); sum += w[node[k]] * pull[k].LengthSquared(); }
+        float push = -swell / (sum + 1 / (Bulk * size * size * size * fill * h * h)); for (int k = 0; k < 8; k++) x[node[k]] += pull[k] * (w[node[k]] * push);
+    }
+
+    private static float Bend(float fill) => Math.Clamp(fill * fill / 3, .1f, .34f);
+
+    /// <summary>Inner friction: slows the change of shape, never turning or travelling. Kept apart from the elastic part so it cannot shift where the meat comes to rest.</summary>
+    private void DampCell(int cell, float h)
+    {
+        ref var info = ref cells[cell]; float fill = Math.Max(info.Fill, LeastFill); var node = corners.AsSpan(cell * 8, 8); Vector3 mean = default; float heavy = 0; for (int k = 0; k < 8; k++) { mean += v[node[k]]; heavy = Math.Max(heavy, w[node[k]]); } mean *= .125f;
+        Frame(cell, out var g0, out var g1, out var g2, v); Axes(info.Turn, out var r0, out var r1, out var r2); float half = size / 2, slow = heavy * Shear * forms[cell].Stiff * size * fill * Damping * h, bend = Bend(fill), a = slow / (1 + slow) * half, b = bend * slow / (1 + bend * slow);
+        float s00 = Vector3.Dot(r0, g0), s11 = Vector3.Dot(r1, g1), s22 = Vector3.Dot(r2, g2), s01 = .5f * (Vector3.Dot(r0, g1) + Vector3.Dot(r1, g0)), s02 = .5f * (Vector3.Dot(r0, g2) + Vector3.Dot(r2, g0)), s12 = .5f * (Vector3.Dot(r1, g2) + Vector3.Dot(r2, g1));
+        Vector3 e0 = (r0 * s00 + r1 * s01 + r2 * s02) * a, e1 = (r0 * s01 + r1 * s11 + r2 * s12) * a, e2 = (r0 * s02 + r1 * s12 + r2 * s22) * a;
+        for (int k = 0; k < 8; k++)
+        {
+            float i = (k & 1) != 0 ? 1 : -1, j = (k & 2) != 0 ? 1 : -1, l = (k & 4) != 0 ? 1 : -1; int n = node[k];
+            v[n] -= (e0 * i + e1 * j + e2 * l + (v[n] - mean - (g0 * i + g1 * j + g2 * l) * half) * b) * (w[n] / heavy);
+        }
+    }
+
+    private static void Axes(Quaternion q, out Vector3 x, out Vector3 y, out Vector3 z)
+    {
+        float xx = q.X * q.X, yy = q.Y * q.Y, zz = q.Z * q.Z, xy = q.X * q.Y, xz = q.X * q.Z, yz = q.Y * q.Z, wx = q.W * q.X, wy = q.W * q.Y, wz = q.W * q.Z;
+        x = new(1 - 2 * (yy + zz), 2 * (xy + wz), 2 * (xz - wy)); y = new(2 * (xy - wz), 1 - 2 * (xx + zz), 2 * (yz + wx)); z = new(2 * (xz + wy), 2 * (yz - wx), 1 - 2 * (xx + yy));
+    }
+
+    private float Yield(in Sample s)
+    {
+        float sum = 0; int c = s.Cell * 8; for (int k = 0; k < 8; k++) { float n = k < 4 ? s.Lo[k] : s.Hi[k - 4]; sum += w[corners[c + k]] * n * n; } return sum;
+    }
+    private void Shift(in Sample s, Vector3 impulse) { if (cells[s.Cell].Asleep) return; int c = s.Cell * 8; for (int k = 0; k < 8; k++) { int n = corners[c + k]; x[n] += impulse * (w[n] * (k < 4 ? s.Lo[k] : s.Hi[k - 4])); } }
+    private void Push(int n, Vector3 move) => Shift(samples[n], move / samples[n].Yield);
+
+    /// <summary>Moves a point without giving it speed: used to undo an overlap that is already there.</summary>
+    private void Ease(in Sample s, Vector3 impulse) { if (cells[s.Cell].Asleep) return; int c = s.Cell * 8; for (int k = 0; k < 8; k++) { int n = corners[c + k]; var d = impulse * (w[n] * (k < 4 ? s.Lo[k] : s.Hi[k - 4])); x[n] += d; before[n] += d; } }
+
+    // Every contact stops the approach at once. What still overlaps is eased apart slowly and adds no speed.
+    private void Touch(int one, int two)
+    {
+        if (cells[samples[one].Cell].Asleep && cells[samples[two].Cell].Asleep) return;
+        ref readonly var a = ref samples[one]; ref readonly var b = ref samples[two]; Vector3 pa = Blend(x, a.Cell, a.Lo, a.Hi), pb = Blend(x, b.Cell, b.Lo, b.Hi), gap = pa - pb, n = Vector3.Normalize(b.Facing - a.Facing); float deep = -Vector3.Dot(gap, n); if (deep <= 0) return;
+        if ((gap + n * deep).LengthSquared() > .005f * .005f || deep > .006f) return; // beside the point, not under it
+        Vector3 slide = pa - Blend(before, a.Cell, a.Lo, a.Hi) - pb + Blend(before, b.Cell, b.Lo, b.Hi); float approach = Math.Max(0, -Vector3.Dot(slide, n)), stop = Math.Min(deep, approach); slide -= n * Vector3.Dot(slide, n); float l = slide.Length(), give = 1 / (a.Yield + b.Yield);
+        var move = n * stop; if (l > 1e-9f) move -= slide * Math.Min(Grip, MeatFriction * stop / l); Shift(a, move * give); Shift(b, -move * give);
+        var rest = n * (Math.Min(deep - stop, .0005f) * .15f * give); Ease(a, rest); Ease(b, -rest);
+    }
+
+    private void TouchBoard(int n)
+    {
+        ref readonly var s = ref samples[n]; var p = Blend(x, s.Cell, s.Lo, s.Hi); Vector3 normal = Vector3.UnitY; float deep = TableTop - p.Y;
+        float ex = BoardHalf.X - MathF.Abs(p.X), ez = BoardHalf.Y - MathF.Abs(p.Z), top = BoardTop - p.Y;
+        if (ex > 0 && ez > 0 && top > 0) { deep = top; if (top > .01f && Math.Min(ex, ez) < top) { deep = Math.Min(ex, ez); normal = ex < ez ? new Vector3(MathF.Sign(p.X), 0, 0) : new Vector3(0, 0, MathF.Sign(p.Z)); } }
+        float qx = PlateHalf.X - MathF.Abs(p.X - PlateMiddle.X), qz = PlateHalf.Y - MathF.Abs(p.Z - PlateMiddle.Y), over = PlateTop - p.Y;
+        if (qx > 0 && qz > 0 && over > 0) { deep = over; normal = Vector3.UnitY; if (over > .01f && Math.Min(qx, qz) < over) { deep = Math.Min(qx, qz); normal = qx < qz ? new Vector3(MathF.Sign(p.X - PlateMiddle.X), 0, 0) : new Vector3(0, 0, MathF.Sign(p.Z - PlateMiddle.Y)); } }
+        if (deep <= 0) return; var slide = p - Blend(before, s.Cell, s.Lo, s.Hi); float stop = Math.Min(deep, Math.Max(0, -Vector3.Dot(slide, normal))), give = 1 / s.Yield; slide -= normal * Vector3.Dot(slide, normal); float l = slide.Length();
+        var move = normal * stop; if (l > 1e-9f) move -= slide * Math.Min(Grip, BoardFriction * stop / l); Shift(s, move * give); Ease(s, normal * (Math.Min(deep - stop, .001f) * .5f * give));
+    }
+
+    /// <summary>The blade is thin at the edge and thicker above, so it presses the two sides apart.</summary>
+    private void TouchBlade(int n, Blade blade)
+    {
+        ref readonly var s = ref samples[n]; Vector3 along = Vector3.Normalize(blade.B - blade.A), up = -blade.Travel; up = Vector3.Normalize(up - along * Vector3.Dot(up, along)); var side = Vector3.Cross(along, up);
+        var p = Blend(x, s.Cell, s.Lo, s.Hi) - blade.A; float height = Vector3.Dot(p, up), t = Vector3.Dot(p, along); if (height < .004f || height > .04f || t < 0 || t > Vector3.Distance(blade.A, blade.B)) return;
+        float faces = Vector3.Dot(s.Facing, side); if (MathF.Abs(faces) < .5f) return; float sign = faces > 0 ? 1 : -1, deep = sign * Vector3.Dot(p, side) + Math.Min(.0015f, (height - .004f) * .08f);
+        if (deep > 0 && deep < .004f) Ease(s, side * (-sign * Math.Min(deep, .0003f) * .5f / s.Yield));
+    }
+
+    // ---- hand ------------------------------------------------------------------------------------------------------
+
+    /// <summary>Pinches the meat around a point on its surface.</summary>
+    public bool Grab(Vector3 at, int anchor, float radius = .025f)
+    {
+        held.Clear(); handTurn = Quaternion.Identity; int cell = grainCell[anchor]; if (cell < 0) return false; if (Wake(cells[cell].Piece)) Schedule(); Place(); hand = at;
+        for (int n = 0; n < sampleCount; n++) if (cells[samples[n].Cell].Piece == cells[cell].Piece && Vector3.Distance(samples[n].At, at) < radius) held.Add((n, samples[n].At - at)); return held.Count > 0;
+    }
+    public void MoveHand(Vector3 to) => hand = to;
+    private Quaternion handTurn = Quaternion.Identity;
+    /// <summary>Turns the pinch itself, measured from when it took hold.</summary>
+    public void TurnHand(Quaternion turn) => handTurn = turn;
+    /// <summary>Takes a lump by a wide grip around its middle, as tongs or a spatula would.</summary>
+    public bool GrabMiddle(int anchor)
+    {
+        int piece = PieceOf(anchor); if (piece < 0) return false; Place(); Vector3 mean = default; int count = 0; for (int n = 0; n < sampleCount; n++) if (cells[samples[n].Cell].Piece == piece) { mean += samples[n].At; count++; }
+        if (count == 0) return false; mean /= count; return Grab(mean, anchor, .05f);
+    }
+    public Vector3 Hand => hand;
+    public void Release() => held.Clear();
+
+    // ---- cooking ---------------------------------------------------------------------------------------------------
+
+    private readonly HashSet<int> restless = [];
+    internal void Shape(int cell, Vector3 rest, Vector3 across, Vector3 along, float stiff)
+    {
+        ref var f = ref forms[cell]; f.Size = rest; f.Across = across; f.Along = along; f.Stiff = stiff; f.Bent = across != default || along != default;
+        float sum = rest.X + rest.Y + rest.Z + across.X + across.Y + across.Z + along.Y + along.Z; if (MathF.Abs(sum - f.Told) > .006f) { f.Told = sum; restless.Add(cells[cell].Piece); }
+    }
+    /// <summary>Wakes lumps whose rest shape moved noticeably.</summary>
+    internal void ShapesChanged() { bool any = false; foreach (int piece in restless) any |= Wake(piece); restless.Clear(); if (any) Schedule(); }
+    /// <summary>Lumps with a point close above the hot plate.</summary>
+    internal HashSet<int> LumpsOnPlate()
+    {
+        var found = new HashSet<int>(); if (float.IsNegativeInfinity(PlateTop)) return found;
+        for (int n = 0; n < sampleCount; n++) { var p = Blend(x, samples[n].Cell, samples[n].Lo, samples[n].Hi); if (p.Y < PlateTop + .003f && p.Y > PlateTop - .01f && MathF.Abs(p.X - PlateMiddle.X) < PlateHalf.X && MathF.Abs(p.Z - PlateMiddle.Y) < PlateHalf.Y) found.Add(cells[samples[n].Cell].Piece); }
+        return found;
+    }
+    /// <summary>Height above the plate of the open face at a distance, in grains, along an axis from a grain. Gap: only where the face looks down. Height: also for the sides, not for the top.</summary>
+    internal float PlateGap(int grain, int axis, float along, out float height)
+    {
+        height = float.PositiveInfinity; int cell = grainCell[grain]; if (cell < 0) return float.PositiveInfinity; var u = new Vector3(grain % volume.Nx % Side + .5f, grain / volume.Nx % volume.Ny % Side + .5f, grain / (volume.Nx * volume.Ny) % Side + .5f); u[axis] += along;
+        var (lo, hi) = Weights(u / Side); var p = Blend(x, cell, lo, hi); if (p.Y > PlateTop + .034f || p.Y < PlateTop - .01f || MathF.Abs(p.X - PlateMiddle.X) > PlateHalf.X || MathF.Abs(p.Z - PlateMiddle.Y) > PlateHalf.Y) return float.PositiveInfinity;
+        Frame(cell, out var f0, out var f1, out var f2, x); var way = (axis == 0 ? f0 : axis == 1 ? f1 : f2) * MathF.Sign(along); if (way.Y < .5f * way.Length()) height = p.Y - PlateTop; return way.Y < -.15f * way.Length() ? p.Y - PlateTop : float.PositiveInfinity;
+    }
+    /// <summary>Where the open face at a distance, in grains, along an axis from a grain lies now, and which way it looks.</summary>
+    internal (Vector3 Point, Vector3 Way)? FaceAt(int grain, int axis, float along)
+    {
+        int cell = grainCell[grain]; if (cell < 0) return null; var u = new Vector3(grain % volume.Nx % Side + .5f, grain / volume.Nx % volume.Ny % Side + .5f, grain / (volume.Nx * volume.Ny) % Side + .5f); u[axis] += along;
+        var (lo, hi) = Weights(u / Side); Frame(cell, out var f0, out var f1, out var f2, x); var way = (axis == 0 ? f0 : axis == 1 ? f1 : f2) * MathF.Sign(along); float l = way.Length(); return l < 1e-9f ? null : (Blend(x, cell, lo, hi), way / l);
+    }
+    /// <summary>Where a point near a grain, given in the uncut shape, is now, and which way its skin looks.</summary>
+    internal (Vector3 At, Vector3 Way)? Carry(int grain, Vector3 rest, Vector3 normal)
+    {
+        int cell = grainCell[grain]; if (cell < 0) return null; var (lo, hi) = Weights((rest - CellCorner(cells[cell].Lattice)) / size); Frame(cell, out var f0, out var f1, out var f2, x);
+        var way = Vector3.Cross(f1, f2) * normal.X + Vector3.Cross(f2, f0) * normal.Y + Vector3.Cross(f0, f1) * normal.Z; float l = way.Length(); return (Blend(x, cell, lo, hi), l > 1e-9f ? way / l : Vector3.UnitY);
+    }
+    /// <summary>The step in the uncut shape that looks like this small step now.</summary>
+    internal Vector3 Uncarry(int grain, Vector3 step)
+    {
+        int cell = grainCell[grain]; if (cell < 0) return default; Frame(cell, out var f0, out var f1, out var f2, x); var c = Vector3.Cross(f1, f2); float det = Vector3.Dot(f0, c); if (MathF.Abs(det) < .05f) return default;
+        return new Vector3(Vector3.Dot(step, c), Vector3.Dot(step, Vector3.Cross(f2, f0)), Vector3.Dot(step, Vector3.Cross(f0, f1))) / det;
+    }
+    /// <summary>For checks: the mean rest size and stiffness of a lump's cells.</summary>
+    internal (Vector3 Size, float Stiff) MeanForm(int piece) { Vector3 a = default; float s = 0; int c = 0; for (int n = 0; n < cellCount; n++) if (cells[n].Alive && cells[n].Piece == piece) { a += forms[n].Size; s += forms[n].Stiff; c++; } return (a / c, s / c); }
+
+    // ---- drawing and measuring -------------------------------------------------------------------------------------
+
+    /// <summary>Call once before <see cref="Deform"/>: averages the cells' turning at the corners, so light stays smooth across cells.</summary>
+    public void PrepareDrawing()
+    {
+        Array.Clear(tilt);
+        for (int n = 0; n < cellCount; n++)
+        {
+            if (!cells[n].Alive) continue; Frame(n, out var f0, out var f1, out var f2, x); Vector3 c0 = Vector3.Cross(f1, f2) * cells[n].Fill, c1 = Vector3.Cross(f2, f0) * cells[n].Fill, c2 = Vector3.Cross(f0, f1) * cells[n].Fill;
+            for (int k = 0; k < 8; k++) { int t = corners[n * 8 + k] * 3; tilt[t] += c0; tilt[t + 1] += c1; tilt[t + 2] += c2; }
+        }
+    }
+
+    public readonly record struct Hook(int Cell, Vector4 Lo, Vector4 Hi);
+    /// <summary>Where a drawn point is attached. Stays valid until the next cut.</summary>
+    public Hook Attach(in SurfaceVertex c) { int cell = grainCell[c.Anchor]; if (cell < 0) return new(-1, default, default); var (lo, hi) = Weights((c.Position - CellCorner(cells[cell].Lattice)) / size); return new(cell, lo, hi); }
+    public (Vector3 Position, Vector3 Normal) Deform(in Hook hook, Vector3 normal)
+    {
+        var p = Blend(x, hook.Cell, hook.Lo, hook.Hi); Vector3 t0 = default, t1 = default, t2 = default; int c = hook.Cell * 8;
+        for (int k = 0; k < 8; k++) { int t = corners[c + k] * 3; float q = Math.Max(0, k < 4 ? hook.Lo[k] : hook.Hi[k - 4]); t0 += tilt[t] * q; t1 += tilt[t + 1] * q; t2 += tilt[t + 2] * q; }
+        var n = t0 * normal.X + t1 * normal.Y + t2 * normal.Z; float l = n.Length(); return (p, l > 1e-9f ? n / l : normal);
+    }
+    public Vector3 At(int grain) => GrainAt(grainCell[grain], grain % volume.Nx % Side, grain / volume.Nx % volume.Ny % Side, grain / (volume.Nx * volume.Ny) % Side);
+    public int CellOf(int grain) => grainCell[grain];
+    public int PieceOf(int grain) => grainCell[grain] < 0 ? -1 : cells[grainCell[grain]].Piece;
+
+    public sealed record State(double Mass, double Volume, Vector3 Centre, Vector3 Momentum, Vector3 Spin, float Fastest, float Lowest, float Highest, int Inverted, float DeepestOverlap);
+    public State Measure()
+    {
+        double mass = 0, space = 0; Vector3 centre = default, momentum = default, spin = default; float fastest = 0, low = float.MaxValue, high = float.MinValue, overlap = 0; int inverted = 0;
+        for (int n = 0; n < nodeCount; n++) { float m = 1 / w[n]; mass += m; centre += x[n] * m; momentum += v[n] * m; fastest = Math.Max(fastest, v[n].Length()); } centre /= (float)mass;
+        for (int n = 0; n < nodeCount; n++) spin += Vector3.Cross(x[n] - centre, v[n]) / w[n];
+        for (int n = 0; n < cellCount; n++) if (cells[n].Alive) { Frame(n, out var f0, out var f1, out var f2, x); float j = Vector3.Dot(f0, Vector3.Cross(f1, f2)); space += j * cells[n].Grains * volume.H * volume.H * volume.H; if (!(j > 0)) inverted++; }
+        FindContacts(all: true); for (int n = 0; n < sampleCount; n++) { low = Math.Min(low, samples[n].At.Y); high = Math.Max(high, samples[n].At.Y); }
+        foreach (var (a, b) in pairs) overlap = Math.Max(overlap, -Vector3.Dot(samples[a].At - samples[b].At, samples[b].Facing));
+        return new(mass, space, centre, momentum, spin, fastest, low, high, inverted, overlap);
+    }
+    public string Span(int axis) { float lo = 9, hi = -9; for (int n = 0; n < sampleCount; n++) { lo = Math.Min(lo, samples[n].At[axis]); hi = Math.Max(hi, samples[n].At[axis]); } return $"{lo * 1000:F1}..{hi * 1000:F1}"; }
+    public string Fastest() { int m = 0; for (int n = 0; n < nodeCount; n++) if (v[n].LengthSquared() > v[m].LengthSquared()) m = n; var t = $"{v[m]} at {x[m]} mass {1000 / w[m]:F3} g cells"; for (int n = 0; n < cellCount; n++) if (cells[n].Alive) for (int k = 0; k < 8; k++) if (corners[n * 8 + k] == m) t += $" [{n} fill {cells[n].Fill:F2} k{k} lattice {cells[n].Lattice}]"; return t; }
+    /// <summary>For checks: where the contact points on the surface are now. Their order holds until the next cut.</summary>
+    public Vector3[] SurfacePoints() { Place(); var at = new Vector3[sampleCount]; for (int n = 0; n < sampleCount; n++) at[n] = samples[n].At; return at; }
+    /// <summary>For checks: how deep each touching pair of different lumps, or of folds of one lump, overlaps, in metres, shallow to deep.</summary>
+    public float[] Overlaps(bool folds = false) { FindContacts(all: true); return [.. pairs.Where(p => cells[samples[p.A].Cell].Piece == cells[samples[p.B].Cell].Piece == folds).Select(p => -Vector3.Dot(samples[p.A].At - samples[p.B].At, samples[p.B].Facing)).Order()]; }
+    /// <summary>For checks: lumps that touch neither the board, the table, other meat nor the hand.</summary>
+    public int Floating()
+    {
+        FindContacts(all: true); var lumps = new HashSet<int>(); for (int n = 0; n < cellCount; n++) if (cells[n].Alive) lumps.Add(cells[n].Piece);
+        for (int n = 0; n < sampleCount; n++) { var p = samples[n].At; bool on = MathF.Abs(p.X) < BoardHalf.X && MathF.Abs(p.Z) < BoardHalf.Y; if (p.Y < (on ? BoardTop : TableTop) + .001f) lumps.Remove(cells[samples[n].Cell].Piece); }
+        foreach (var (a, b) in pairs) { int one = cells[samples[a].Cell].Piece, two = cells[samples[b].Cell].Piece; if (one != two && Vector3.Dot(samples[a].At - samples[b].At, samples[b].Facing) < .001f) { lumps.Remove(one); lumps.Remove(two); } }
+        foreach (var (n, _) in held) lumps.Remove(cells[samples[n].Cell].Piece); return lumps.Count;
+    }
+    /// <summary>For checks: gives every corner a velocity from its place.</summary>
+    public void SetVelocity(Func<Vector3, Vector3> at) { bool any = false; for (int n = 0; n < cellCount; n++) { any |= cells[n].Asleep; cells[n].Asleep = false; } if (any) Schedule(); for (int n = 0; n < nodeCount; n++) v[n] = at(x[n]); }
+}

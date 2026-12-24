@@ -1,0 +1,400 @@
+using System.Numerics;
+using Engine.Rendering;
+
+namespace MeatVolumePrototype;
+
+/// <summary>
+/// Juice that the heat presses out of the meat. It wells up as beads that ride on the moving skin, grow, join, run down when they are heavy,
+/// drip from lifted meat, and gather on plate and board. On the hot plate it boils away and leaves a brown glaze.
+/// Every gram comes from <see cref="MeatHeat"/> and is counted until it has boiled off or fallen beside the plate.
+/// </summary>
+public sealed class MeatJuice
+{
+    public const int Most = 420;
+    private struct Bead { public int Grain, Piece; public Vector3 Rest, Normal, At, Way, Speed; public float Grams, Shown, Red; public bool Falls; }
+    private readonly Bead[] beads = new Bead[Most]; private int count; private readonly MeatVolume volume; private readonly MeatSoft soft; private readonly MeatHeat heat; private readonly Random random = new(3);
+    private sealed class Well { public float Skin, Cut; public List<MeatHeat.Site> Wounds = []; }
+    private readonly Dictionary<int, Well> wells = []; public readonly Pool Plate, Board; private int beat;
+    public double Received { get; private set; }
+    public double Lost { get; private set; }
+    public double Dried { get; private set; }
+    public int Count => count;
+    public double Riding { get { double g = 0; for (int n = 0; n < count; n++) g += beads[n].Grams; return g; } }
+    public double Waiting => springs + cuts + wells.Values.Sum(w => (double)w.Skin + w.Cut);
+    /// <summary>Grams that boil away on the open plate per second of cooking.</summary>
+    public float Boiling { get; private set; }
+    public float Ground => soft.PlateTop;
+    public int Running { get; private set; }
+    public int Fallen { get; private set; }
+
+    public MeatJuice(MeatVolume volume, MeatSoft soft, MeatHeat heat)
+    {
+        (this.volume, this.soft, this.heat) = (volume, soft, heat); Plate = new(soft.PlateMiddle - soft.PlateHalf, soft.PlateMiddle + soft.PlateHalf, .003f, true); Board = new(-soft.BoardHalf, soft.BoardHalf, .004f, false);
+    }
+
+    /// <summary>Call after every <see cref="MeatHeat.Advance"/> with the same seconds.</summary>
+    public void Take(float seconds)
+    {
+        foreach (var v in heat.Vents)
+        {
+            if (v.Juice + v.Bleeding <= 0) continue; if (!wells.TryGetValue(v.Piece, out var w)) wells[v.Piece] = w = new(); Received += v.Juice + v.Bleeding; w.Skin += v.Juice; w.Cut += v.Bleeding;
+            if (v.Wounds.Count > 0) { if (w.Wounds.Count > 4000) w.Wounds.Clear(); w.Wounds.AddRange(v.Wounds); }
+        }
+        foreach (var v in heat.Vents)
+        {
+            if (v.Boiling <= 0 || v.Rim.Count == 0) continue; float grams = v.Boiling * .3f * seconds; v.Boiling *= .7f; Received += grams;
+            float fierce = Math.Clamp(MathF.Sqrt(v.Boiling / .08f), 0, 1); const int Mouths = 24;
+            for (int n = 0; n < Mouths; n++) { if (heat.Mouth(v, true, random) is { } at) { Plate.Add(at.Point + at.Way with { Y = 0 } * (.001f + .005f * random.NextSingle()), grams / Mouths, .25f + .75f * fierce); if (random.NextSingle() < .35f * fierce && spitCount < spits.Length) spits[spitCount++] = new() { At = at.Point + at.Way with { Y = 0 } * .002f, Speed = at.Way with { Y = 0 } * (.15f * random.NextSingle()) + new Vector3(random.NextSingle() - .5f, 0, random.NextSingle() - .5f) * .25f + new Vector3(0, .22f + .65f * MathF.Pow(random.NextSingle(), 2.5f), 0), Size = .00022f + .00032f * random.NextSingle() }; } else Lost += grams / Mouths; }
+        }
+        float flux = heat.PlateContact * (heat.PlateTemperature - 100) / MeatHeat.BoilHeat / 1000; // metres of water per second
+        Boiling = Plate.Boil(flux * seconds) / seconds;
+    }
+
+    public void Step(float dt)
+    {
+        beat++; foreach (var (piece, w) in wells)
+        {
+            // What was pressed out reaches the skin within about a second; a cut bleeds for some seconds.
+            float a = Math.Min(w.Skin, w.Skin * dt * 1.6f + .0004f * dt), b = Math.Min(w.Cut, w.Cut * dt * .9f + .0004f * dt); w.Skin -= a; w.Cut -= b; Spring(piece, a, null); Spring(piece, b, w.Wounds);
+        }
+        int left = 0, running = 0; for (int n = 0; n < count; n++) { if (Move(ref beads[n], dt)) running++; if (beads[n].Grams > 0) beads[left++] = beads[n]; } count = left; Running = running;
+        int stay = 0; for (int n = 0; n < spitCount; n++) { ref var s = ref spits[n]; s.Speed.Y -= 9.81f * dt; s.At += s.Speed * dt; if (s.At.Y > soft.PlateTop + .0004f) spits[stay++] = s; } spitCount = stay;
+        Join(); Plate.Flow(); Board.Flow();
+    }
+
+    private float springs; private float cuts;
+    private void Spring(int piece, float grams, List<MeatHeat.Site>? wounds)
+    {
+        if (grams <= 0) return; ref float held = ref springs; if (wounds is not null) held = ref cuts; const float drop = .0016f; float gone = grams; int most = (int)(grams / drop) + (random.NextSingle() < grams / drop % 1 ? 1 : 0); if (most == 0) { held += grams; return; } gone += held; held = 0;
+        for (int n = 0; n < most; n++)
+        {
+            float part = gone / most; if ((wounds is { Count: > 0 } ? wounds[random.Next(wounds.Count)] : heat.Pore(piece, random)) is not { } site || soft.PieceOf(site.Grain) != piece) { Lost += part; continue; }
+            int g = site.Grain, nx = volume.Nx, ny = volume.Ny; var rest = volume.Position(g % nx, g / nx % ny, g / (nx * ny)).ToVector3(); rest[site.Axis] += site.Way * site.Depth * (float)volume.H; Vector3 normal = default; normal[site.Axis] = site.Way; if (wounds is null) for (int again = 0; again < 6 && Patch(rest, 105) < .62f; again++) { if (heat.Pore(piece, random) is not { } other || soft.PieceOf(other.Grain) != piece) break; g = other.Grain; site = other; rest = volume.Position(g % nx, g / nx % ny, g / (nx * ny)).ToVector3(); rest[site.Axis] += site.Way * site.Depth * (float)volume.H; normal = default; normal[site.Axis] = site.Way; } rest += new Vector3(R(), R(), R()) * .0008f;
+            // A pore feeds the bead that already sits there.
+            int near = -1; float best = .0042f * .0042f; for (int k = 0; k < count; k++) if (beads[k].Piece == piece && !beads[k].Falls) { float d = Vector3.DistanceSquared(beads[k].Rest, rest); if (d < best) { best = d; near = k; } }
+            if (near < 0 && count >= Most) { float least = float.MaxValue; for (int k = 0; k < count; k++) if (beads[k].Piece == piece && !beads[k].Falls) { float d = Vector3.DistanceSquared(beads[k].Rest, rest); if (d < least) { least = d; near = k; } } }
+            if (near >= 0) { beads[near].Grams += part; continue; }
+            if (count >= Most) { held += part; continue; } // no bead of this lump to join: it waits below the skin
+            var bead = new Bead { Grain = g, Piece = piece, Rest = rest, Normal = normal, Grams = part, Red = 1 - heat.Cooked[g] }; Settle(ref bead); beads[count++] = bead;
+        }
+        float R() => random.NextSingle() * 2 - 1;
+    }
+
+    /// <summary>Base radius of a bead, metres. Heavy beads spread instead of growing taller.</summary>
+    private static float Radius(float grams) { float a = .01084f * MathF.Cbrt(grams); return a < .0026f ? a : .0026f * MathF.Pow(a / .0026f, 1.4f); }
+    private const float Heavy = .0045f;
+    /// <summary>On a level face juice lies as a film over half a millimetre deep; on a wall it hangs together as a drop.</summary>
+    private static float Reach(in Bead b, float grams) { float wall = Radius(grams) * 1.5f, flat = Math.Min(.012f, .034f * MathF.Sqrt(grams)), t = Math.Clamp((b.Way.Y - .6f) / .3f, 0, 1); return wall + (Math.Max(wall, flat) - wall) * t; }
+
+    // The film as it is drawn: millimetres of juice on the points of the meat's own lattice. "damp" stays behind where juice has been.
+    private float[] film = [], damp = []; private readonly List<int> filmed = [], damped = []; private Vector3 origin; private float unit;
+    /// <summary>Spreads the beads out as a film. Call once per picture.</summary>
+    public void Spread()
+    {
+        if (film.Length == 0)
+        {
+            film = new float[volume.Inside.Length]; damp = new float[film.Length]; origin = volume.Origin.ToVector3(); unit = (float)volume.H;
+        }
+        foreach (int i in filmed) film[i] = 0; filmed.Clear(); int left = 0;
+        for (int n = 0; n < damped.Count; n++) { int i = damped[n]; damp[i] -= .0072f + .036f * damp[i]; if (damp[i] <= 0) damp[i] = 0; else damped[left++] = i; } damped.RemoveRange(left, damped.Count - left);
+        for (int n = 0; n < count; n++)
+        {
+            ref readonly var b = ref beads[n]; if (b.Falls || b.Shown <= 0) continue; float r = Math.Max(.0021f, Reach(b, b.Shown)), wide = r / unit; var g = (b.Rest - origin) / unit; float top = Math.Min(1.1f, b.Shown * 1e-6f / (MathF.PI * r * r * .5f) * 1000); int k = (int)MathF.Ceiling(wide) + 1; int x0 = (int)g.X, y0 = (int)g.Y, z0 = (int)g.Z;
+            for (int z = Math.Max(0, z0 - k); z <= Math.Min(volume.Nz - 1, z0 + k + 1); z++) for (int y = Math.Max(0, y0 - k); y <= Math.Min(volume.Ny - 1, y0 + k + 1); y++) for (int x = Math.Max(0, x0 - k); x <= Math.Min(volume.Nx - 1, x0 + k + 1); x++)
+            {
+                var d = new Vector3(x, y, z) - g; float off = Vector3.Dot(d, b.Normal); if (MathF.Abs(off) > 3) continue; float t = 1 - (d - b.Normal * off).LengthSquared() / (wide * wide); if (t <= 0) continue; int i = volume.Index(x, y, z);
+                if (film[i] == 0) filmed.Add(i); film[i] += top * t * (.4f + .6f * t); float stays = Math.Min(.3f, .5f * film[i]); if (stays > damp[i]) { if (damp[i] == 0) damped.Add(i); damp[i] = stays; }
+            }
+        }
+    }
+    /// <summary>Millimetres of juice at a point of the uncut shape, and the way it thickens (mm per lattice step).</summary>
+    internal (float Deep, Vector3 Rise) FilmAt(Vector3 rest)
+    {
+        if (film.Length == 0) return default; var g = (rest - origin) / unit; float d = Read(g); if (d <= 0) return default;
+        return (d, new Vector3(Read(g + Vector3.UnitX) - Read(g - Vector3.UnitX), Read(g + Vector3.UnitY) - Read(g - Vector3.UnitY), Read(g + Vector3.UnitZ) - Read(g - Vector3.UnitZ)) / 2);
+    }
+    private float Read(Vector3 g)
+    {
+        int x = Math.Clamp((int)g.X, 0, volume.Nx - 2), y = Math.Clamp((int)g.Y, 0, volume.Ny - 2), z = Math.Clamp((int)g.Z, 0, volume.Nz - 2), i = volume.Index(x, y, z), sy = volume.Nx, sz = sy * volume.Ny; float a = Math.Clamp(g.X - x, 0, 1), b = Math.Clamp(g.Y - y, 0, 1), c = Math.Clamp(g.Z - z, 0, 1);
+        float V(int n) => film[n] + damp[n]; float L(int n) => V(n) + (V(n + 1) - V(n)) * a; float P(int n) => L(n) + (L(n + sy) - L(n)) * b; return P(i) + (P(i + sz) - P(i)) * c;
+    }
+    /// <summary>0..1, in patches about a centimetre wide: where the meat lets juice through, and where a film clings.</summary>
+    internal static float Patch(Vector3 p, float per)
+    {
+        p = p * per + new Vector3(50); int x = (int)p.X, y = (int)p.Y, z = (int)p.Z; float a = p.X - x, b = p.Y - y, c = p.Z - z; a *= a * (3 - 2 * a); b *= b * (3 - 2 * b); c *= c * (3 - 2 * c);
+        static float H(int x, int y, int z) { uint h = (uint)(x * 374761393 + y * 668265263 + z * 1274126177); h = (h ^ h >> 13) * 1274126177; return ((h ^ h >> 16) & 0xffff) / 65535f; }
+        float L(int y, int z) => H(x, y, z) + (H(x + 1, y, z) - H(x, y, z)) * a; float P(int z) => L(y, z) + (L(y + 1, z) - L(y, z)) * b; return P(z) + (P(z + 1) - P(z)) * c;
+    }
+
+    private bool Move(ref Bead b, float dt)
+    {
+        b.Shown += (b.Grams - b.Shown) * Math.Min(1, 7 * dt);
+        if (b.Falls)
+        {
+            b.Speed.Y -= 9.81f * dt; b.At += b.Speed * dt; if (Over(b.At) is { } pool) { if (b.At.Y < soft.PlateTop + .001f) { pool.Add(b.At, b.Grams); Fallen++; b.Grams = 0; } } else if (b.At.Y < soft.TableTop) { Lost += b.Grams; b.Grams = 0; } return true;
+        }
+        if (soft.Carry(b.Grain, b.Rest, b.Normal) is not { } now || soft.PieceOf(b.Grain) is var piece && piece < 0) { b.Falls = true; b.Speed = default; return true; }
+        b.Piece = piece; b.At = now.At; b.Way = now.Way; if (b.Grams < .0009f) { float dry = Math.Min(b.Grams, b.Grams * .05f * dt + 1e-6f); b.Grams -= dry; Dried += dry; }
+        var down = new Vector3(0, -1, 0); var along = down - b.Way * Vector3.Dot(down, b.Way); float steep = along.Length();
+        // At the foot of the lump the bead joins the pool.
+        if (b.At.Y < soft.PlateTop + .0032f && Over(b.At) is { } ground) { ground.Add(b.At + b.Way with { Y = 0 } * .004f, b.Grams); b.Grams = 0; return false; }
+        if (b.Way.Y < -.55f && b.Grams > .016f || b.Way.Y < -.1f && steep < .35f && b.Grams > .011f) { b.Falls = true; b.Speed = default; return true; }
+        float drive = b.Grams * steep / Heavy; if (drive < 1 || steep < .02f) { b.Speed *= MathF.Exp(-9 * dt); return false; }
+        var speed = along / steep * Math.Min(.085f, .006f + .022f * (drive - 1)); b.Speed += (speed - b.Speed) * Math.Min(1, 10 * dt); b.Rest += soft.Uncarry(b.Grain, b.Speed * dt); Settle(ref b);
+        // A runner leaves a few small beads behind.
+        if (count < Most - 40 && random.NextSingle() < b.Speed.Length() * dt * 130 && b.Grams > .008f) { b.Grams -= .0007f; if (left2 < behind.Length) behind[left2++] = b with { Grams = .0007f, Shown = .0002f, Speed = default }; }
+        return true;
+    }
+    /// <summary>Specks of fat that hop around the foot of the meat. For the eye only: they carry no weight.</summary>
+    private struct Spit { public Vector3 At, Speed; public float Size; }
+    private readonly Spit[] spits = new Spit[60]; private int spitCount;
+    private readonly Bead[] behind = new Bead[32]; private int left2;
+
+    private Pool? Over(Vector3 p) => MathF.Abs(p.X - soft.PlateMiddle.X) < soft.PlateHalf.X && MathF.Abs(p.Z - soft.PlateMiddle.Y) < soft.PlateHalf.Y ? Plate : MathF.Abs(p.X) < soft.BoardHalf.X && MathF.Abs(p.Z) < soft.BoardHalf.Y ? Board : null;
+
+    private void Join()
+    {
+        for (int n = 0; n < left2 && count < Most; n++) beads[count++] = behind[n]; left2 = 0;
+        for (int a = 0; a < count; a++)
+        {
+            if (beads[a].Grams <= 0 || beads[a].Falls || beads[a].Speed.LengthSquared() < 1e-7f && (a + beat) % 6 != 0) continue; float ra = Reach(beads[a], beads[a].Grams);
+            for (int b = 0; b < count; b++)
+            {
+                if (a == b || beads[b].Grams <= 0 || beads[b].Falls || beads[b].Piece != beads[a].Piece) continue; float reach = (ra + Reach(beads[b], beads[b].Grams)) * .5f; if (Vector3.DistanceSquared(beads[a].At, beads[b].At) > reach * reach) continue;
+                if (beads[a].Speed.LengthSquared() < 1e-7f && beads[b].Grams > beads[a].Grams) continue; // the smaller flows into the larger, unless it runs
+                float all = beads[a].Grams + beads[b].Grams, t = beads[b].Grams / all; beads[a].Red += (beads[b].Red - beads[a].Red) * t; beads[a].Shown = Math.Max(beads[a].Shown, beads[b].Shown); beads[a].Grams = all; beads[b].Grams = 0; ra = Reach(beads[a], all);
+            }
+        }
+        int left = 0; for (int n = 0; n < count; n++) if (beads[n].Grams > 0) beads[left++] = beads[n]; count = left;
+    }
+
+    /// <summary>Puts a bead back onto the skin of its lump: the mean plane of the open faces around it.</summary>
+    private void Settle(ref Bead b)
+    {
+        float h = (float)volume.H; var o = volume.Origin.ToVector3(); var g = (b.Rest - o) / h; int x = Math.Clamp((int)g.X, 1, volume.Nx - 3), y = Math.Clamp((int)g.Y, 1, volume.Ny - 3), z = Math.Clamp((int)g.Z, 1, volume.Nz - 3); Vector3 mean = default, normal = default; float all = 0, nearest = 99; int grain = -1;
+        for (int dz = -1; dz <= 2; dz++) for (int dy = -1; dy <= 2; dy++) for (int dx = -1; dx <= 2; dx++)
+        {
+            int i = volume.Index(x + dx, y + dy, z + dz); if (!volume.Inside[i] || soft.PieceOf(i) != b.Piece) continue; var at = new Vector3(x + dx, y + dy, z + dz);
+            for (int axis = 0; axis < 3; axis++) for (int way = -1; way <= 1; way += 2)
+            {
+                int other = i + way * volume.Step(axis), low = Math.Min(i, other); if (volume.Linked(low, axis) && volume.Inside[other]) continue; float depth = .5f; Vector3 n = default; n[axis] = way;
+                if (volume.Crossed(low, axis)) { ref readonly var c = ref volume.SeenFrom(low, axis, way < 0); depth = way > 0 ? c.T : 1 - c.T; n = new(c.Nx, c.Ny, c.Nz); if (n[axis] * way < 0) n = -n; }
+                var p = at; p[axis] += way * depth; float far = Vector3.DistanceSquared(p, g), w = 1 - far / 4.4f; if (w <= 0) continue; w = w * w * Math.Max(.05f, Vector3.Dot(n, b.Normal) + .3f); mean += p * w; normal += n * w; all += w; if (far < nearest) { nearest = far; grain = i; }
+            }
+        }
+        if (grain < 0 || normal.LengthSquared() < 1e-9f) { b.Falls = true; b.Speed = default; return; }
+        normal = Vector3.Normalize(normal); mean /= all; b.Rest = o + (g - normal * Vector3.Dot(g - mean, normal)) * h; b.Normal = normal; b.Grain = grain;
+    }
+
+    // ---- drawing ---------------------------------------------------------------------------------------------------
+
+    private const int Around = 9, Points = 1 + 2 * Around, Domes = 200;
+    private static readonly uint[] Corners = [.. Enumerable.Range(0, Domes).SelectMany(n => Enumerable.Range(0, Around).SelectMany(k => { int j = (k + 1) % Around; return new[] { 0, 1 + k, 1 + j, 1 + k, 1 + Around + k, 1 + Around + j, 1 + k, 1 + Around + j, 1 + j }; }).Select(k => (uint)(n * Points + k)))];
+
+    /// <summary>For checks: the farthest any riding bead is from the nearest grain of its own lump, metres.</summary>
+    internal float WorstOff()
+    {
+        float worst = 0; for (int n = 0; n < count; n++)
+        {
+            ref readonly var b = ref beads[n]; if (b.Falls) continue; var g = (b.Rest - volume.Origin.ToVector3()) / (float)volume.H; float near = 9; for (int z = -2; z <= 3; z++) for (int y = -2; y <= 3; y++) for (int x = -2; x <= 3; x++)
+            { var p = new Vector3((int)g.X + x, (int)g.Y + y, (int)g.Z + z); int i = volume.Index((int)p.X, (int)p.Y, (int)p.Z); if (i >= 0 && i < volume.Inside.Length && volume.Inside[i] && soft.PieceOf(i) == b.Piece) near = Math.Min(near, Vector3.Distance(p, g)); }
+            worst = Math.Max(worst, near * (float)volume.H);
+        }
+        return worst;
+    }
+    /// <summary>All beads as one mesh of small domes. Null when there are none.</summary>
+    public ForwardMesh? Mesh(Vector3 eye, string hash)
+    {
+        Span<int> seen = stackalloc int[Domes]; int shown = 0; for (int n = 0; n < count && shown < Domes - spits.Length; n++) if (beads[n].Falls || beads[n].Shown > .0025f && beads[n].Way.Y < .62f) seen[shown++] = n;
+        if (shown + spitCount == 0) return null; var v = new ForwardVertex[Domes * Points]; Array.Fill(v, new(eye, Vector3.UnitY, default));
+        for (int n = 0; n < Domes; n++)
+        {
+            if (n >= Domes - spits.Length)
+            {
+                int k = n - (Domes - spits.Length); if (k >= spitCount) continue; ref readonly var s = ref spits[k]; var face = Vector3.Normalize(eye - s.At); var run = s.Speed - face * Vector3.Dot(s.Speed, face); float quick = run.Length(); run = quick > .01f ? run / quick : Vector3.Normalize(Vector3.Cross(face, Vector3.UnitX)); var wide = Vector3.Cross(face, run); float length = s.Size + quick * .0035f;
+                v[n * Points] = new(s.At, face, new(-1, 1)); for (int m = 0; m < Around; m++) { var (si, co) = MathF.SinCos(m * MathF.Tau / Around); var flat = run * (co * length) + wide * (si * s.Size); v[n * Points + 1 + m] = new(s.At + flat * .6f, face, new(-1, .7f)); v[n * Points + 1 + Around + m] = new(s.At + flat, face, new(-1, 0)); }
+                continue;
+            }
+            if (n >= shown) continue;
+            ref readonly var b = ref beads[seen[n]]; float a = n < shown ? Radius(b.Shown) * (b.Falls ? 1 : Math.Clamp((b.Shown - .0025f) / .004f, 0, 1) * Math.Clamp((.62f - b.Way.Y) / .25f, 0, 1)) : 0, tall = Math.Min(.46f * a, .0019f); Vector3 at = b.At, up = b.Way;
+            if (b.Falls) { up = Vector3.Normalize(eye - at); a *= .8f; tall = a * .9f; }
+            // Beads follow the skin that is drawn, which lies up to half a millimetre outside the smooth one.
+            var side = b.Speed - up * Vector3.Dot(b.Speed, up); float fast = side.Length(), pull = Math.Min(1.7f, fast * 24); var x = fast > .001f ? side / fast : Vector3.Normalize(Vector3.Cross(up, MathF.Abs(up.X) < .8f ? Vector3.UnitX : Vector3.UnitZ)); var z = Vector3.Cross(x, up); at += up * .00025f;
+            float red = Math.Clamp(b.Red, 0, 1); v[n * Points] = new(at + up * tall, up, new(red, 1));
+            for (int k = 0; k < Around; k++)
+            {
+                var (s, c) = MathF.SinCos(k * MathF.Tau / Around); float tail = c < 0 ? 1 + pull : 1, thin = c < 0 ? 1 - .35f * MathF.Min(1, pull) * -c : 1; var flat = x * (c * tail) + z * (s * thin); var lean = Vector3.Normalize(x * c / tail + z * s);
+                v[n * Points + 1 + k] = new(at + flat * (a * .62f) + up * (tall * .66f), Vector3.Normalize(up + lean * .62f), new(red, .66f)); v[n * Points + 1 + Around + k] = new(at + flat * a - up * .0002f, Vector3.Normalize(up * .55f + lean), new(red, 0));
+            }
+        }
+        return new ForwardMesh("juice-beads", v, Corners, hash, "MeatJuice");
+    }
+
+    /// <summary>A thin layer of juice on a flat surface, kept as depths on a grid.</summary>
+    public sealed class Pool
+    {
+        public readonly bool Hot; private readonly Vector2 low; private readonly float cell; private readonly int nx, nz; private readonly float[] depth, glaze, hold, fat, fizz; private float[] next; private readonly uint[] quads; private int beat; private bool wet;
+        public Pool(Vector2 low, Vector2 high, float cell, bool hot)
+        {
+            (this.low, this.cell, Hot) = (low, cell, hot); nx = (int)((high.X - low.X) / cell) + 1; nz = (int)((high.Y - low.Y) / cell) + 1; depth = new float[nx * nz]; next = new float[depth.Length]; fat = new float[depth.Length]; fizz = new float[depth.Length]; glaze = new float[depth.Length]; hold = new float[depth.Length]; var random = new Random(17);
+            for (int n = 0; n < hold.Length; n++) hold[n] = random.NextSingle(); for (int round = 0; round < 2; round++) for (int z = 1; z < nz - 1; z++) for (int x = 1; x < nx - 1; x++) { int i = z * nx + x; hold[i] = (hold[i] * 2 + hold[i - 1] + hold[i + 1] + hold[i - nx] + hold[i + nx]) / 6; }
+            var q = new List<uint>(); for (int z = 0; z < nz - 1; z++) for (int x = 0; x < nx - 1; x++) { uint i = (uint)(z * nx + x), r = i + 1, d = i + (uint)nx, e = d + 1; q.AddRange((x + z & 1) == 0 ? [i, d, r, r, d, e] : [i, d, e, i, e, r]); } quads = [.. q];
+        }
+        public double Grams { get { double s = 0; foreach (float d in depth) s += d; foreach (float d in fat) s += d; return s * cell * cell * 1e6; } }
+        /// <summary>The share of juice that is fat and stays liquid on the plate. More than lean venison gives, for the look.</summary>
+        private const float Fat = .09f;
+        public double Boiled { get; private set; }
+        /// <summary>Square metres that look wet: water and fat, weighted as they are drawn.</summary>
+        public double WetArea { get { int n = 0; for (int i = 0; i < depth.Length; i++) if (depth[i] + 2 * fat[i] > .00012f) n++; return n * (double)cell * cell; } }
+        public float Brownest => glaze.Max();
+        public void Add(Vector3 p, float grams, float boils = .6f)
+        {
+            float gx = Math.Clamp((p.X - low.X) / cell, 1, nx - 2.01f), gz = Math.Clamp((p.Z - low.Y) / cell, 1, nz - 2.01f); int x = (int)gx, z = (int)gz; float fx = gx - x, fz = gz - z, d = grams * 1e-6f / (cell * cell); int i = z * nx + x; if (Hot) for (int b = 0; b < 2; b++) for (int a = 0; a < 2; a++) fizz[i + b * nx + a] = Math.Min(1.2f, fizz[i + b * nx + a] + boils); if (Hot) { float o = d * Fat; d -= o; fat[i] += o * (1 - fx) * (1 - fz); fat[i + 1] += o * fx * (1 - fz); fat[i + nx] += o * (1 - fx) * fz; fat[i + nx + 1] += o * fx * fz; } depth[i] += d * (1 - fx) * (1 - fz); depth[i + 1] += d * fx * (1 - fz); depth[i + nx] += d * (1 - fx) * fz; depth[i + nx + 1] += d * fx * fz; wet = true;
+        }
+        /// <summary>Juice spreads into wet neighbours freely, but wets dry ground only once it stands high enough at the edge.</summary>
+        public void Flow()
+        {
+            beat++; if (!wet) return; for (int i = 0; i < fizz.Length; i++) fizz[i] *= .982f; Array.Copy(depth, next, depth.Length); bool any = false;
+            for (int z = 0; z < nz; z++) for (int x = 0; x < nx; x++)
+            {
+                int i = z * nx + x; float d = depth[i]; if (d <= 1e-7f) continue; any = true; if (x + 1 < nx) Pass(i, i + 1); if (x > 0) Pass(i, i - 1); if (z + 1 < nz) Pass(i, i + nx); if (z > 0) Pass(i, i - nx);
+                void Pass(int a, int b) { float over = depth[a] - depth[b]; if (over <= 0 || depth[b] < 5e-5f && glaze[b] < .02f && depth[a] < .0007f + .0006f * hold[b]) return; float q = .13f * over; next[a] -= q; next[b] += q; }
+            }
+            Array.Copy(next, depth, depth.Length); wet = any;
+            if (!Hot) return; Array.Copy(fat, next, fat.Length); // hot fat is thin and creeps outward until it is a fifth of a millimetre deep
+            for (int z = 0; z < nz; z++) for (int x = 0; x < nx; x++)
+            {
+                int i = z * nx + x; float d = fat[i]; if (d <= 1e-7f) continue; if (x + 1 < nx) Creep(i, i + 1); if (x > 0) Creep(i, i - 1); if (z + 1 < nz) Creep(i, i + nx); if (z > 0) Creep(i, i - nx);
+                void Creep(int a, int b) { float over = fat[a] - fat[b]; if (over <= 0 || fat[b] < 3e-5f && fat[a] < .00016f + .00014f * hold[b]) return; float q = .10f * over; next[a] -= q; next[b] += q; }
+            }
+            Array.Copy(next, fat, fat.Length);
+        }
+        /// <summary>Takes away what the heat of the plate boils off, leaves its solids as glaze, and returns the grams.</summary>
+        public float Boil(float metres)
+        {
+            if (!Hot || !wet) return 0; double gone = 0; for (int i = 0; i < depth.Length; i++) { float d = depth[i]; if (d <= 0) continue; float q = Math.Min(d, metres * .75f * Math.Min(1, .15f + d / .0006f)); depth[i] = d - q; gone += q; if (d > .00025f) fizz[i] = Math.Max(fizz[i], .35f); glaze[i] = Math.Min(1.6f, glaze[i] + q * 210); } Boiled += gone * cell * cell * 1e6; return (float)(gone * cell * cell * 1e6);
+        }
+        /// <summary>A random wet place, for steam.</summary>
+        public Vector2? Place(Random random) { for (int n = 0; n < 30; n++) { int i = random.Next(depth.Length); if (depth[i] > .0002f) return low + new Vector2(i % nx, i / nx) * cell; } return null; }
+        private static readonly float[] Bell = [.0625f, .25f, .375f, .25f, .0625f];
+        public ForwardMesh? Mesh(string id, float y, string hash)
+        {
+            if (!wet && (!Hot || glaze.Max() < .02f)) return null; var v = new ForwardVertex[depth.Length]; float clock = 4 * (beat & 1023);
+            for (int z = 0; z < nz; z++) for (int x = 0; x < nx; x++)
+            {
+                int i = z * nx + x; float D(int a, int b) { int k = Math.Clamp(z + b, 0, nz - 1) * nx + Math.Clamp(x + a, 0, nx - 1); return depth[k] + fat[k] * 2; } float soft = 0, boil = 0; for (int b = -2; b <= 2; b++) for (int a = -2; a <= 2; a++) { float w = Bell[a + 2] * Bell[b + 2]; soft += D(a, b) * w; boil += fizz[Math.Clamp(z + b, 0, nz - 1) * nx + Math.Clamp(x + a, 0, nx - 1)] * w; }
+                var slope = new Vector3(D(-1, 0) - D(1, 0), 2 * cell, D(0, -1) - D(0, 1)); slope.X *= 1.6f; slope.Z *= 1.6f; v[i] = new(new(low.X + x * cell, y + .0003f + .6f * soft, low.Y + z * cell), Vector3.Normalize(slope), new(Math.Min(4, soft * 1000), clock + 1.2f + (soft * 1000 > .12f ? -Math.Min(1, boil) : Math.Min(1.4f, glaze[i]))));
+            }
+            return new ForwardMesh(id, v, quads, hash, "MeatJuice");
+        }
+    }
+
+    /// <summary>The kitchen of <see cref="MeatScene"/> as a wet surface mirrors it: lamp, window and the key light.</summary>
+    private const string Mirror = """
+        float panel(vec3 d, vec3 at, vec3 right, vec3 up, vec2 size, float edge) {
+            float t = dot(d, at); vec3 o = d / max(t, 0.05);
+            return step(0.05, t) * clamp((size.x - abs(dot(o, right))) * edge + 0.5, 0.0, 1.0) * clamp((size.y - abs(dot(o, up))) * edge + 0.5, 0.0, 1.0);
+        }
+        vec3 mirror(vec3 d, float lamp) {
+            vec3 c = mix(vec3(0.030, 0.022, 0.016), vec3(0.060, 0.045, 0.032), clamp(d.y * 0.8 + 0.35, 0.0, 1.0));
+            c += vec3(7.0, 6.0, 4.6) * panel(d, vec3(0.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), vec2(0.42, 0.09), 5.0);
+            float key = max(0.0, dot(d, vec3(-0.6272, 0.7108, -0.3178)));
+            // A warm lamp low behind the plate, as food is photographed: it is what makes a wet surface glisten.
+            float back = max(0.0, dot(d, vec3(-0.3029, 0.5426, -0.7835)));
+            c += lamp * (vec3(1.0, 0.90, 0.74) * 70.0 * pow(back, 1100.0) + vec3(1.0, 0.62, 0.30) * (4.5 * pow(back, 90.0) + 0.6 * pow(back, 12.0)));
+            return c + vec3(1.0, 0.82, 0.58) * (90.0 * pow(key, 700.0) + 6.0 * pow(key, 50.0));
+        }
+        """;
+
+    public const string BeadGlsl = """
+        varying vec2 vUv;
+        varying vec3 vNormal;
+        varying vec3 vWorldPosition;
+        varying vec3 vViewDirection;
+        uniform sampler2D noise;
+        float fast(vec3 x) {
+            vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
+            vec2 two = textureLod(noise, (i.xy + vec2(37.0, 239.0) * i.z + f.xy + 0.5) / 256.0, 0.0).yx;
+            return mix(two.x, two.y, f.z);
+        }
+        """ + "\n" + Mirror + "\n" + """
+        void main() {
+            if (vUv.x < -0.5) { float glow = smoothstep(0.0, 0.7, vUv.y); gl_FragColor = vec4(vec3(1.5, 0.95, 0.48), 0.85 * glow); }
+            // Above 1.5 this is the clear wet coat over the meat. x: millimetres of juice, y - 2: 0 raw .. 1 browned.
+            else if (vUv.y > 1.5) {
+                float deep = vUv.x, brown = clamp(vUv.y - 2.0, 0.0, 1.0), wet = smoothstep(0.03, 0.13, deep); gl_FragColor = vec4(0.0);
+                if (wet > 0.002) {
+                    // A thin film follows the bumps below it; a deep one is smooth.
+                vec3 p = vWorldPosition, bump = vec3(fast(p * 520.0), 0.5, fast(p * 520.0 + 40.0)) + 0.6 * vec3(fast(p * 1300.0 + 9.0), 0.5, fast(p * 1300.0 + 70.0)) - vec3(0.8, 0.8, 0.8);
+                vec3 n = normalize(normalize(vNormal) + bump * mix(1.0, 0.30, smoothstep(0.10, 0.60, deep))), v = normalize(vViewDirection); float nv = clamp(dot(n, v), 0.0, 1.0), fresnel = 0.03 + 0.97 * pow(1.0 - nv, 5.0);
+                    vec3 shine = mirror(reflect(-v, n), 1.0) * min(fresnel, 0.5) * wet;
+                    // Wet meat is darker and richer than dry meat.
+                    vec3 body = mix(vec3(0.110, 0.005, 0.004), vec3(0.140, 0.036, 0.005), brown); float cover = wet * (1.0 - exp(-0.60 * deep - 0.28));
+                    float alpha = clamp(cover + max(shine.r, shine.b), 0.0, 0.95);
+                    if (alpha > 0.003) { gl_FragColor = vec4((body * cover + shine) / alpha, alpha); }
+                }
+            } else {
+                vec3 n = normalize(vNormal), v = normalize(vViewDirection), light = vec3(-0.6272, 0.7108, -0.3178); float nv = clamp(dot(n, v), 0.0, 1.0), red = vUv.x, thick = clamp(vUv.y, 0.0, 1.0);
+                float fresnel = 0.03 + 0.97 * pow(1.0 - nv, 5.0);
+                vec3 shine = mirror(reflect(-v, n), 1.0) * min(fresnel, 0.5);
+                float gather = pow(clamp(dot(normalize(n + vec3(0.0, 0.25, 0.0)), normalize(vec3(-light.x, 0.55, -light.z))), 0.0, 1.0), 3.0);
+                vec3 body = mix(vec3(0.34, 0.110, 0.020), vec3(0.30, 0.022, 0.012), red * 0.85) * (0.35 + 1.1 * gather);
+                float edge = smoothstep(0.0, 0.30, thick), cover = edge * (0.10 + 0.08 * thick), alpha = clamp(cover + max(shine.r, shine.b) * edge, 0.02, 0.95);
+                gl_FragColor = vec4((body * cover + shine * edge) / alpha, alpha);
+            }
+        }
+        """;
+
+    public const string PoolGlsl = """
+        varying vec2 vUv;
+        varying vec3 vNormal;
+        varying vec3 vWorldPosition;
+        varying vec3 vViewDirection;
+        uniform sampler2D noise;
+        float fast(vec3 x) {
+            vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
+            vec2 two = textureLod(noise, (i.xy + vec2(37.0, 239.0) * i.z + f.xy + 0.5) / 256.0, 0.0).yx;
+            return mix(two.x, two.y, f.z);
+        }
+        """ + "\n" + Mirror + "\n" + """
+        // Bubbles sit on a jittered grid; each swells, bursts and comes back elsewhere. x, y: lean of the dome; z: how much of a bubble; w: its wall.
+        vec4 bubbles(vec2 p, float size, float time, float many) {
+            vec2 g = p / size, id = floor(g), f = fract(g); vec4 best = vec4(0.0);
+            for (int k = 0; k < 4; k++) {
+                vec2 o = vec2(mod(float(k), 2.0), floor(float(k) / 2.0)) - step(f, vec2(0.5)), cell = id + o;
+                vec4 r = textureLod(noise, (cell + 0.5) / 256.0, 0.0); float run = time * (1.6 + 2.2 * r.x) + r.y * 7.0, turn = floor(run), age = run - turn;
+                vec4 q = textureLod(noise, (cell + 0.5 + turn * vec2(17.0, 29.0)) / 256.0, 0.0);
+                if (q.x > many) { continue; }
+                vec2 d = f - o - 0.5 - 0.5 * (vec2(q.y, r.x) - 0.5); float radius = (0.14 + 0.30 * r.y) * sqrt(age), t = length(d) / max(radius, 0.01);
+                if (t < 1.0) { best = vec4(d / max(radius, 0.01) * t, 1.0 - smoothstep(0.92, 1.0, t), smoothstep(0.62, 0.95, t)); }
+            }
+            return best;
+        }
+        void main() {
+            // uv.y: beat * 4 + 1.2 + (brown stain where dry, minus boiling where wet).
+            float beat = floor(vUv.y / 4.0), state = vUv.y - 4.0 * beat - 1.2, time = beat / 60.0, depth = vUv.x, glaze = max(state, 0.0), fizz = clamp(-state, 0.0, 1.0); vec2 p = vWorldPosition.xz; bool hot = p.x > 0.29;
+            gl_FragColor = vec4(0.0);
+            if (depth > 0.01 || glaze > 0.01) {
+                float rough = fast(vec3(p * 120.0, 3.0)), fine = fast(vec3(p * 900.0, 7.0));
+                float edge = 0.09 + 0.26 * rough, wet = smoothstep(edge, edge + 0.07, depth), rim = wet * (1.0 - smoothstep(edge + 0.07, edge + 0.30, depth));
+                vec3 v = normalize(vViewDirection); vec2 ripple = vec2(fast(vec3(p * 75.0, 1.0 + time)), fast(vec3(p * 75.0, 21.0 + time))) + 0.5 * vec2(fast(vec3(p * 260.0, 5.0 + 2.0 * time)), fast(vec3(p * 260.0, 31.0 + 2.0 * time))) - 0.75;
+                vec3 n = normalize(vNormal + vec3(ripple.x, 0.0, ripple.y) * (0.22 + 0.35 * fizz));
+                // Small clear bubbles crowd where the juice boils: thin bright walls, dark inside.
+                vec4 bubble = vec4(0.0);
+                if (hot && fizz > 0.05 && wet > 0.0) {
+                    bubble = bubbles(p, 0.0062, time * 1.5, 0.75 * fizz); if (bubble.z < 0.01) bubble = bubbles(p + 3.1, 0.0034, time * 2.0, 1.1 * fizz); if (bubble.z < 0.01) bubble = bubbles(p + 7.7, 0.0019, time * 2.6, 1.3 * fizz);
+                    bubble *= wet;
+                }
+                n = normalize(mix(n, vec3(bubble.x, 0.75, bubble.y), 0.9 * bubble.z));
+                float nv = clamp(dot(n, v), 0.0, 1.0), fresnel = 0.03 + 0.97 * pow(1.0 - nv, 5.0); vec3 shine = mirror(reflect(-v, n), 0.45) * min(fresnel, 0.24);
+                // Clear fat and juice: the black iron shows through, only thick or frothing juice has colour of its own.
+                vec3 juice = hot ? mix(vec3(0.120, 0.038, 0.006), vec3(0.150, 0.052, 0.010), fizz) : mix(vec3(0.36, 0.050, 0.030), vec3(0.20, 0.012, 0.008), clamp(depth * 0.5, 0.0, 1.0));
+                float cover = wet * (hot ? 0.20 + 0.36 * (1.0 - exp(-0.45 * depth)) : 1.0 - exp(-0.95 * (depth + 0.10)));
+                juice = mix(juice, vec3(0.62, 0.33, 0.12), 0.8 * bubble.w * bubble.z); cover = max(cover, 0.55 * bubble.w * bubble.z);
+                float stain = hot ? smoothstep(0.05, 0.9, glaze * (0.45 + 0.9 * rough)) * 0.55 * (1.0 - wet) : 0.0; vec3 fond = mix(vec3(0.070, 0.024, 0.008), vec3(0.022, 0.008, 0.004), smoothstep(0.4, 1.3, glaze)) * (0.8 + 0.4 * fine);
+                float shown = clamp(max(shine.r, shine.b), 0.0, 1.0) * wet, alpha = clamp(cover + stain + shown, 0.0, 0.97);
+                if (alpha > 0.003) { gl_FragColor = vec4((juice * cover + fond * stain + shine * wet) / alpha, alpha); }
+            }
+        }
+        """;
+}

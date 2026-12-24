@@ -1,0 +1,245 @@
+using System.Numerics;
+
+namespace MeatVolumePrototype;
+
+/// <summary>A point in double precision, metres. Cut tests must give the same answer from both sides.</summary>
+public readonly record struct P3(double X, double Y, double Z)
+{
+    public static P3 operator +(P3 a, P3 b) => new(a.X + b.X, a.Y + b.Y, a.Z + b.Z);
+    public static P3 operator -(P3 a, P3 b) => new(a.X - b.X, a.Y - b.Y, a.Z - b.Z);
+    public static P3 operator *(P3 a, double s) => new(a.X * s, a.Y * s, a.Z * s);
+    public static double Dot(P3 a, P3 b) => a.X * b.X + a.Y * b.Y + a.Z * b.Z;
+    public static P3 Cross(P3 a, P3 b) => new(a.Y * b.Z - a.Z * b.Y, a.Z * b.X - a.X * b.Z, a.X * b.Y - a.Y * b.X);
+    public double Length => Math.Sqrt(Dot(this, this));
+    public P3 Unit() { double l = Length; return l > 0 ? this * (1 / l) : default; }
+    public Vector3 ToVector3() => new((float)X, (float)Y, (float)Z);
+    public static P3 From(Vector3 v) => new(v.X, v.Y, v.Z);
+}
+
+/// <summary>
+/// The meat itself: grains on a lattice in the uncut, undeformed shape, plus the links between neighbours.
+/// A cut only severs links and remembers where and at what angle the blade crossed them.
+/// The surface, and later the elastic cells, are derived copies that can always be rebuilt.
+/// </summary>
+public sealed class MeatVolume
+{
+    /// <summary>Where the surface crosses one link, seen from one end. T runs from the low grain (0) to the high grain (1).</summary>
+    internal struct Crossing { public float T, Nx, Ny, Nz; public bool IsCut; }
+
+    public const int Block = 8;
+    public readonly int Nx, Ny, Nz;
+    public readonly double H;
+    public readonly P3 Origin;
+    internal readonly bool[] Inside;
+    // Per grain and axis: slot*2 is the crossing seen by the low end, slot*2+1 by the high end. 0 = no crossing.
+    private readonly int[] link;
+    private Crossing[] crossings = new Crossing[1 << 16];
+    private int crossingCount = 2;
+    public int GrainCount { get; private set; }
+    public int CutLinks { get; private set; }
+    /// <summary>The lump each grain belongs to, or -1. A lump keeps its number when a part is cut off; the part gets a new one.</summary>
+    public int[] Piece { get; private set; }
+    /// <summary>Grains in each living lump, and the lump it was cut from (-1 for the first).</summary>
+    public SortedDictionary<int, (int Grains, int From)> Pieces { get; } = [];
+    public int PieceCount => Pieces.Count;
+    private int[] previousPiece; private readonly int[] queue; private int nextPiece;
+    internal readonly bool[] DirtyBlocks;
+    internal readonly int Bx, By, Bz;
+
+    /// <param name="distance">Signed distance to the uncut outer surface, negative inside.</param>
+    public MeatVolume(P3 size, double grain, Func<P3, double> distance)
+    {
+        H = grain;
+        // Two empty layers around the meat, so every surface cell lies inside the lattice.
+        Nx = (int)Math.Ceiling(size.X / H) + 4; Ny = (int)Math.Ceiling(size.Y / H) + 4; Nz = (int)Math.Ceiling(size.Z / H) + 4;
+        Origin = new(-(Nx - 1) * H / 2, -(Ny - 1) * H / 2, -(Nz - 1) * H / 2);
+        Inside = new bool[Nx * Ny * Nz]; link = new int[Inside.Length * 3]; Piece = new int[Inside.Length]; previousPiece = new int[Inside.Length]; queue = new int[Inside.Length]; Array.Fill(Piece, -1);
+        (Bx, By, Bz) = ((Nx + Block - 1) / Block, (Ny + Block - 1) / Block, (Nz + Block - 1) / Block);
+        DirtyBlocks = new bool[Bx * By * Bz]; var d = new double[Inside.Length];
+        Parallel.For(0, Nz, z =>
+        {
+            for (int y = 0; y < Ny; y++) for (int x = 0; x < Nx; x++)
+            {
+                int i = Index(x, y, z); d[i] = distance(Position(x, y, z));
+                bool edge = x == 0 || y == 0 || z == 0 || x == Nx - 1 || y == Ny - 1 || z == Nz - 1;
+                Inside[i] = d[i] < 0 && !edge;
+            }
+        });
+        for (int z = 0; z < Nz; z++) for (int y = 0; y < Ny; y++) for (int x = 0; x < Nx; x++)
+        {
+            int i = Index(x, y, z); if (Inside[i]) GrainCount++;
+            for (int axis = 0; axis < 3; axis++)
+            {
+                if (!HasNeighbour(x, y, z, axis)) continue;
+                int j = i + Step(axis); if (Inside[i] == Inside[j]) continue;
+                P3 a = Position(x, y, z), b = a + Axis(axis) * H; double lo = 0, hi = 1;
+                for (int n = 0; n < 24; n++) { double m = (lo + hi) / 2; if (distance(a + (b - a) * m) < 0 == Inside[i]) lo = m; else hi = m; }
+                P3 p = a + (b - a) * lo; const double e = 1e-5;
+                var g = new P3(distance(p + new P3(e, 0, 0)) - distance(p - new P3(e, 0, 0)), distance(p + new P3(0, e, 0)) - distance(p - new P3(0, e, 0)), distance(p + new P3(0, 0, e)) - distance(p - new P3(0, 0, e))).Unit();
+                int slot = NewSlot(i, axis); Set(slot, lo, g, false); Set(slot + 1, lo, g, false);
+            }
+        }
+        FindPieces();
+        Array.Fill(DirtyBlocks, true);
+    }
+
+    internal int Index(int x, int y, int z) => x + Nx * (y + Ny * z);
+    internal int Step(int axis) => axis == 0 ? 1 : axis == 1 ? Nx : Nx * Ny;
+    internal P3 Position(int x, int y, int z) => new(Origin.X + x * H, Origin.Y + y * H, Origin.Z + z * H);
+    internal static P3 Axis(int axis) => axis == 0 ? new(1, 0, 0) : axis == 1 ? new(0, 1, 0) : new(0, 0, 1);
+    private bool HasNeighbour(int x, int y, int z, int axis) => axis == 0 ? x + 1 < Nx : axis == 1 ? y + 1 < Ny : z + 1 < Nz;
+    private int NewSlot(int grain, int axis)
+    {
+        if (crossingCount + 2 > crossings.Length) Array.Resize(ref crossings, crossings.Length * 2);
+        int slot = crossingCount; crossingCount += 2; link[grain * 3 + axis] = slot; return slot;
+    }
+    private void Set(int slot, double t, P3 n, bool cut) => crossings[slot] = new() { T = (float)t, Nx = (float)n.X, Ny = (float)n.Y, Nz = (float)n.Z, IsCut = cut };
+    /// <summary>True when the two grains hold together: both are meat and no blade has passed between them.</summary>
+    internal bool Linked(int grain, int axis) => link[grain * 3 + axis] == 0 && Inside[grain];
+    internal bool Crossed(int grain, int axis) => link[grain * 3 + axis] != 0;
+    internal ref readonly Crossing SeenFrom(int grain, int axis, bool highEnd) => ref crossings[link[grain * 3 + axis] + (highEnd ? 1 : 0)];
+
+    /// <summary>
+    /// Severs every link crossed by the four-cornered patch a0-b0-b1-a1 that the blade edge swept.
+    /// Consecutive patches share an edge; the shared edge gives the same answer to both, so no link slips between them.
+    /// </summary>
+    /// <param name="only">Cut this lump alone, or every lump when negative.</param>
+    public int CutSweep(P3 a0, P3 b0, P3 a1, P3 b1, int only = -1) => CutTriangle(a0, b0, b1, only) + CutTriangle(a0, b1, a1, only);
+
+    private int CutTriangle(P3 a, P3 b, P3 c, int only)
+    {
+        P3 normal = P3.Cross(b - a, c - a); if (normal.Length < 1e-14) return 0; normal = normal.Unit();
+        int severed = 0; Span<int> at = stackalloc int[3];
+        for (int axis = 0; axis < 3; axis++)
+        {
+            // Look along the axis: each lattice line meets the triangle at most once.
+            int u = (axis + 1) % 3, v = (axis + 2) % 3; double nw = Get(normal, axis);
+            if (Math.Abs(nw) < 1e-9) continue;
+            double au = Get(a, u), av = Get(a, v), bu = Get(b, u), bv = Get(b, v), cu = Get(c, u), cv = Get(c, v);
+            int u0 = Low(Math.Min(au, Math.Min(bu, cu)), u), u1 = High(Math.Max(au, Math.Max(bu, cu)), u);
+            int v0 = Low(Math.Min(av, Math.Min(bv, cv)), v), v1 = High(Math.Max(av, Math.Max(bv, cv)), v);
+            for (int iv = v0; iv <= v1; iv++) for (int iu = u0; iu <= u1; iu++)
+            {
+                double pu = Get(Origin, u) + iu * H, pv = Get(Origin, v) + iv * H;
+                bool s0 = Side(au, av, bu, bv, pu, pv), s1 = Side(bu, bv, cu, cv, pu, pv), s2 = Side(cu, cv, au, av, pu, pv);
+                if (s0 != s1 || s1 != s2) continue;
+                double w = Get(a, axis) - ((pu - au) * Get(normal, u) + (pv - av) * Get(normal, v)) / nw;
+                double g = (w - Get(Origin, axis)) / H; int k = (int)Math.Floor(g);
+                if (k < 0 || k + 1 >= Count(axis)) continue;
+                at[axis] = k; at[u] = iu; at[v] = iv;
+                if (Sever(at[0], at[1], at[2], axis, g - k, normal, only)) severed++;
+            }
+        }
+        return severed;
+    }
+
+    private bool Sever(int x, int y, int z, int axis, double t, P3 normal, int only)
+    {
+        int i = Index(x, y, z), j = i + Step(axis); if (!Inside[i] && !Inside[j]) return false;
+        bool low = Inside[i] && (only < 0 || Piece[i] == only) && (Allow is null || Allow(i)), high = Inside[j] && (only < 0 || Piece[j] == only) && (Allow is null || Allow(j)); if (!low && !high) return false;
+        if (Get(normal, axis) < 0) normal *= -1; // from the low grain towards the high grain
+        int slot = link[i * 3 + axis]; bool fresh = slot == 0;
+        if (fresh) { slot = NewSlot(i, axis); Set(slot, t, normal, true); Set(slot + 1, t, normal, true); CutLinks++; if (Allow is not null) Severed.Add((i, axis)); }
+        else
+        {
+            // A second pass through the same gap: each side keeps the face nearest to its own grain.
+            if (low && t < crossings[slot].T) Set(slot, t, normal, true);
+            if (high && t > crossings[slot + 1].T) Set(slot + 1, t, normal, true);
+        }
+        MarkDirty(x, y, z); return fresh;
+    }
+
+    /// <summary>When set, only grains it accepts are cut. The low ends of freshly severed links are collected in <see cref="Severed"/>.</summary>
+    internal Func<int, bool>? Allow; internal readonly List<(int Low, int Axis)> Severed = [];
+
+    internal void Remove(int i) { if (!Inside[i]) return; Inside[i] = false; GrainCount--; MarkDirty(i % Nx, i / Nx % Ny, i / (Nx * Ny)); }
+
+    /// <summary>The surface cells touching a link lie in up to four cells around it.</summary>
+    private void MarkDirty(int x, int y, int z)
+    {
+        for (int dz = -1; dz <= 1; dz++) for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++)
+        {
+            int bx = (x + dx) / Block, by = (y + dy) / Block, bz = (z + dz) / Block;
+            if (x + dx >= 0 && y + dy >= 0 && z + dz >= 0 && bx < Bx && by < By && bz < Bz) DirtyBlocks[bx + Bx * (by + By * bz)] = true;
+        }
+    }
+
+    // The same edge is evaluated in one fixed direction, so two triangles sharing it can never both miss a point.
+    private static bool Side(double au, double av, double bu, double bv, double pu, double pv)
+    {
+        bool flip = bu < au || bu == au && bv < av; if (flip) (au, av, bu, bv) = (bu, bv, au, av);
+        return (bu - au) * (pv - av) - (bv - av) * (pu - au) >= 0 != flip;
+    }
+    private int Low(double value, int axis) => Math.Max(0, (int)Math.Floor((value - Get(Origin, axis)) / H));
+    private int High(double value, int axis) => Math.Min(Count(axis) - 1, (int)Math.Ceiling((value - Get(Origin, axis)) / H));
+    private int Count(int axis) => axis == 0 ? Nx : axis == 1 ? Ny : Nz;
+    internal static double Get(P3 p, int axis) => axis == 0 ? p.X : axis == 1 ? p.Y : p.Z;
+
+    /// <summary>
+    /// Finds which grains still hold together. The largest part of a divided lump keeps the lump's number.
+    /// Parts smaller than <paramref name="crumb"/> grains are removed. Returns how many grains that cost.
+    /// </summary>
+    public int FindPieces(int crumb = 0)
+    {
+        (Piece, previousPiece) = (previousPiece, Piece); Array.Fill(Piece, -1);
+        int sy = Nx, sz = Nx * Ny, removed = 0; var found = new List<(int Id, int Size, int From, int First)>();
+        for (int start = 0; start < Inside.Length; start++)
+        {
+            if (!Inside[start] || Piece[start] >= 0) continue;
+            int id = found.Count, head = 0, tail = 0; Piece[start] = id; queue[tail++] = start;
+            while (head < tail)
+            {
+                int i = queue[head++], l = i * 3;
+                if (link[l] == 0 && Piece[i + 1] < 0) { Piece[i + 1] = id; queue[tail++] = i + 1; }
+                if (link[l + 1] == 0 && Piece[i + sy] < 0) { Piece[i + sy] = id; queue[tail++] = i + sy; }
+                if (link[l + 2] == 0 && Piece[i + sz] < 0) { Piece[i + sz] = id; queue[tail++] = i + sz; }
+                if (link[l - 3] == 0 && Piece[i - 1] < 0) { Piece[i - 1] = id; queue[tail++] = i - 1; }
+                if (link[(i - sy) * 3 + 1] == 0 && Piece[i - sy] < 0) { Piece[i - sy] = id; queue[tail++] = i - sy; }
+                if (link[(i - sz) * 3 + 2] == 0 && Piece[i - sz] < 0) { Piece[i - sz] = id; queue[tail++] = i - sz; }
+            }
+            int size = tail;
+            if (tail < crumb)
+            {
+                for (int n = 0; n < tail; n++) { int i = queue[n]; Inside[i] = false; MarkDirty(i % Nx, i / Nx % Ny, i / (Nx * Ny)); }
+                GrainCount -= tail; removed += tail; size = 0; // the crossings around it now separate meat from nothing
+            }
+            found.Add((id, size, previousPiece[start], start));
+        }
+        var map = new int[found.Count]; Array.Fill(map, -1); var taken = new HashSet<int>(); Pieces.Clear();
+        foreach (var f in found.Where(f => f.Size > 0).OrderByDescending(f => f.Size).ThenBy(f => f.Id))
+        {
+            bool keeps = f.From >= 0 && taken.Add(f.From); int id = keeps ? f.From : nextPiece++; map[f.Id] = id; Pieces[id] = (f.Size, keeps ? id : f.From);
+        }
+        for (int z = 0, i = 0; z < Nz; z++) for (int y = 0; y < Ny; y++)
+        {
+            int row = Bx * (y / Block + By * (z / Block));
+            for (int x = 0; x < Nx; x++, i++)
+            {
+                int now = Piece[i]; if (now < 0) continue;
+                now = Piece[i] = map[now]; if (now == previousPiece[i]) continue;
+                // A face is filed with the link's low end, which may lie in the block before this grain's.
+                DirtyBlocks[row + x / Block] = DirtyBlocks[row + (x - 1) / Block] = true;
+                DirtyBlocks[x / Block + Bx * ((y - 1) / Block + By * (z / Block))] = DirtyBlocks[x / Block + Bx * (y / Block + By * ((z - 1) / Block))] = true;
+            }
+        }
+        return removed;
+    }
+}
+
+/// <summary>An uncut lump: a rounded block with gentle dents, like trimmed haunch rather than a brick.</summary>
+public static class MeatShapes
+{
+    public static readonly P3 Size = new(.24, .10, .16);
+    public static double Haunch(P3 p)
+    {
+        const double round = .032;
+        double wave = .0035 * Math.Sin(p.X * 31 + 1.3) * Math.Cos(p.Z * 37 - .4) + .0022 * Math.Sin(p.X * 63 - p.Y * 55 + p.Z * 41);
+        double taper = 1 - .22 * (p.X / .12) * (p.X / .12);
+        double hx = .114 - round, hy = .046 * taper - round * .9, hz = .076 * (1 - .12 * p.X / .12) - round;
+        double qx = Math.Abs(p.X) - hx, qy = Math.Abs(p.Y) - Math.Max(.004, hy), qz = Math.Abs(p.Z) - hz;
+        double outside = Math.Sqrt(Math.Pow(Math.Max(qx, 0), 2) + Math.Pow(Math.Max(qy, 0), 2) + Math.Pow(Math.Max(qz, 0), 2));
+        return outside + Math.Min(Math.Max(qx, Math.Max(qy, qz)), 0) - round + wave;
+    }
+    public static Func<P3, double> Sphere(double radius) => p => p.Length - radius;
+    public static Func<P3, double> Box(double x, double y, double z) => p => Math.Max(Math.Abs(p.X) - x, Math.Max(Math.Abs(p.Y) - y, Math.Abs(p.Z) - z));
+}
