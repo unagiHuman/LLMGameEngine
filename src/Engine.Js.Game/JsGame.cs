@@ -352,6 +352,10 @@ internal sealed class JsGameHost : IDisposable
             input.Enqueue(() => js?.Key(k.Down, k.Key, k.Code, k.Repeat));
         };
         window.PointerLockChanged += (locked, error) => input.Enqueue(() => js?.PointerLock(locked, error));
+        // Text fields (js/edit.js): typed text and the input method, which stays off until a field has the focus.
+        window.OwnClipboard = args.Deterministic || args.Hidden;
+        window.RequestTextInput("off");
+        window.TextInput += t => input.Enqueue(() => { if (t.Kind == "text") js?.Text(t.Text); else js?.Composition(t.Kind, t.Text, t.Caret, t.TargetStart, t.TargetEnd); });
         window.PointerMovement += (dx, dy) => input.Enqueue(() => js?.Movement(dx / dpr, dy / dpr));
         window.PresentationPointer += p => input.Enqueue(() =>
         {
@@ -491,6 +495,18 @@ internal sealed class JsGameHost : IDisposable
                     return JSValue.Undefined;
                 });
                 if (options.HtmlUi) g["__uiMeasure"] = JSValue.CreateFunction("uiMeasure", a => JSValue.CreateStringUtf16(JsHtmlUi.Measure((string)a[0], a[1].GetValueDouble(), a[2].GetValueInt32())));
+                if (options.HtmlUi && !OperatingSystem.IsMacOS())
+                {
+                    g["__uiAdvances"] = JSValue.CreateFunction("uiAdvances", a => JSValue.CreateStringUtf16(JsHtmlUi.Advances((string)a[0], a[1].GetValueDouble(), a[2].GetValueInt32())));
+                    // The kind and the caret's place in CSS pixels (js/edit.js); its text comes as window.TextInput.
+                    g["__textInputHost"] = JSValue.CreateFunction("textInput", a =>
+                    {
+                        window.RequestTextInput((string)a[0], (int)Math.Round(a[1].GetValueDouble() * dpr), (int)Math.Round(a[2].GetValueDouble() * dpr), (int)Math.Round(a[3].GetValueDouble() * dpr));
+                        return JSValue.Undefined;
+                    });
+                    g["__clipboardHost"] = JSValue.CreateFunction("clipboard", a =>
+                    { if (a.Length == 0) return JSValue.CreateStringUtf16(window.ReadClipboard()); window.WriteClipboard((string)a[0]); return JSValue.Undefined; });
+                }
                 if (options.HtmlUi) g["__uiImage"] = JSValue.CreateFunction("uiImage", ui.Image);
                 loadNotices.Clear();
                 foreach (var x in JsPageExtensions.All) x.Setup(new JsPageExtensionContext(g, root, html, args.Dev != null, args.Deterministic, gen, args.Extension, loadNotices));
@@ -891,6 +907,7 @@ internal sealed class JsGameHost : IDisposable
         old.Dispose();
         gamepads.Loaded(); storage.Flush();
         window.RequestPointerLock(false); // J23: a new page starts unlocked, as after a navigation
+        window.RequestTextInput("cancel"); window.RequestTextInput("off");
         audio?.Dispose(); audio = loadedAudio;
         uiForce = true; current = placeholder; uiLayer = null;
         Guard(() => js.Resize(CssWidth, CssHeight, dpr));

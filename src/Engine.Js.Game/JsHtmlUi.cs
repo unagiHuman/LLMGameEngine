@@ -15,6 +15,9 @@ internal sealed class JsHtmlUi
     public JsHtmlUi() => painter = new(HtmlTextRasterizer.Shared) { Note = n => Note("JS_UI_QUAD_LIMIT: " + n) };
 
     /// <summary>Width and height (device pixels) of one line of text at <paramref name="px"/> device pixels.</summary>
+    /// <summary>The right edge of each UTF-16 unit, comma separated; empty when it is not known.</summary>
+    public static string Advances(string text, double px, int weight)
+        => HtmlTextRasterizer.Shared.Advances(text, px, weight) is { } edges ? string.Join(',', edges.Select(e => e.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture))) : "";
     public static string Measure(string text, double px, int weight)
     {
         var (w, h) = HtmlTextRasterizer.Shared.Measure(text, px, weight);

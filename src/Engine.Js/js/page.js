@@ -51,6 +51,7 @@ function compound(s) {
     if (p[0] === '.') return el.classList.contains(p.slice(1));
     if (p[0] === '[') { const [n, v] = p.slice(1, -1).split('='); return v === undefined ? el.hasAttribute(n) : el.getAttribute(n) === v.replace(/^["']|["']$/g, ''); }
     if (p === ':hover') { const h = el.ownerDocument._hover; if (h) return h(el); el.ownerDocument._notes.add(':hover is always false (no layout, no pointer position over elements)'); return false; }
+    if (STATES[p]) return STATES[p](el);
     if (p[0] === ':') {
       const t = structuralPseudo(p.slice(1).replace(/\(.*$/, '').toLowerCase(), (/\((.*)\)$/.exec(p) || [])[1]);
       if (typeof t === 'function') return t(el);
@@ -59,6 +60,15 @@ function compound(s) {
     return el.localName === p.toLowerCase();
   });
 }
+
+// The states of a control, for querySelector and the visible UI's CSS.
+const field = el => el.localName === 'textarea' || el.localName === 'input' && !['checkbox', 'radio', 'range', 'button', 'submit', 'reset', 'color', 'file', 'image', 'hidden'].includes(el.type);
+export const STATES = {
+  ':checked': el => el.localName === 'option' ? el.selected : !!el.checked, ':disabled': el => el.hasAttribute('disabled'), ':enabled': el => ['input', 'button', 'select', 'textarea', 'option'].includes(el.localName) && !el.hasAttribute('disabled'),
+  ':focus': el => el.ownerDocument.activeElement === el && el !== el.ownerDocument.body, ':required': el => el.hasAttribute('required'), ':optional': el => ['input', 'select', 'textarea'].includes(el.localName) && !el.hasAttribute('required'),
+  ':read-write': el => field(el) && !el.hasAttribute('readonly') && !el.hasAttribute('disabled'), ':read-only': el => !STATES[':read-write'](el), ':placeholder-shown': el => field(el) && el.hasAttribute('placeholder') && !(el._value ?? el.value),
+  ':valid': el => el.localName === 'form' ? el._controls().every(e => !e.validity || e.validity.valid) : !!el.validity && el.willValidate && el.validity.valid, ':invalid': el => el.localName === 'form' ? !STATES[':valid'](el) : !!el.validity && !el.validity.valid,
+};
 
 // J21b: the structural pseudo-classes as a browser matches them, for querySelector here and for the visible UI's CSS
 // (ui.js). Returns a test, a reason (string) for a known name with an argument outside the subset, or null for other names.
@@ -187,13 +197,14 @@ class ParentNode {
   replaceChild(n, old) { if (old.parentNode !== this) throw missing('replaceChild'); if (n !== old) { let at = old.nextSibling; if (at === n) at = n.nextSibling; this.removeChild(old); this.insertBefore(n, at); } return old; }
   removeChild(n) {
     if (n.parentNode !== this) throw missing('removeChild');
+    const doc = this.ownerDocument; if (doc?._active && doc._active !== doc.body && n.contains?.(doc._active) && n.isConnected) { doc._focus(doc.body); if (n.parentNode !== this) throw missing('removeChild'); } // its blur listeners may move it
     this.childNodes.splice(this.childNodes.indexOf(n), 1); n.parentNode = null;
     const d = this.ownerDocument; if (d?._lockRemoved && d.pointerLockElement && n.contains?.(d.pointerLockElement)) d._lockRemoved(); // J23
     return n;
   }
   contains(n) { for (; n; n = n.parentNode) if (n === this) return true; return false; }
   get textContent() { return this.childNodes.map(n => n.textContent).join(''); }
-  set textContent(v) { for (const n of this.childNodes) n.parentNode = null; this.childNodes = []; if (v !== '' && v != null) this.appendChild(new Text(String(v))); }
+  set textContent(v) { for (const n of [...this.childNodes]) if (n.nodeType === 1) this.removeChild(n); else n.parentNode = null; this.childNodes = []; if (v !== '' && v != null) this.appendChild(new Text(String(v))); }
   *_walk() { for (const c of this.childNodes) if (c instanceof Element) { yield c; yield* c._walk(); } }
   querySelectorAll(selector) { const fs = compile(selector); return [...this._walk()].filter(e => fs.some(f => f(e))); }
   querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
@@ -280,8 +291,8 @@ export class Element extends Target {
   closest(selector) { const fs = compile(selector); for (let e = this; e instanceof Element; e = e.parentNode) if (fs.some(f => f(e))) return e; return null; }
   getElementsByClassName(names) { return withClasses(this._walk(), names); }
   getElementsByTagName(tag) { return [...this._walk()].filter(e => tag === '*' || e.localName === tag.toLowerCase()); }
-  focus() { this.ownerDocument.activeElement = this; }
-  blur() { const d = this.ownerDocument; if (d.activeElement === this) d.activeElement = d.body; }
+  focus() { const d = this.ownerDocument; if (d._canFocus(this)) d._focus(this); }
+  blur() { const d = this.ownerDocument; if (d.activeElement === this) d._focus(d.body); }
   click() { this.dispatchEvent(d => d.makeEvent('click', {})); }
   // No layout: an element has no box. Canvases report their CSS size at the window origin.
   getBoundingClientRect() { return {left: 0, top: 0, x: 0, y: 0, width: 0, height: 0, right: 0, bottom: 0}; }
@@ -311,6 +322,85 @@ function serialize(n, raw = false) {
   return `<${name}${attrs}>` + (VOID.has(name) ? '' : n.innerHTML + `</${name}>`);
 }
 
+// What a text field has: its selection in UTF-16 units, _sel = [anchor, focus]. The visible UI (edit.js) edits and draws it.
+const SELECTABLE = new Set(['text', 'search', 'tel', 'url', 'password', 'textarea']);
+class TextField {
+  _range2() { const n = this.value.length, [a, b] = this._sel ?? [0, 0]; return [Math.min(a, n), Math.min(b, n)]; }
+  _selectable(what) { if (!SELECTABLE.has(this.type)) throw new DOMException(`${what}: the input element's type ('${this.type}') does not support selection.`, 'InvalidStateError'); }
+  get selectionStart() { return SELECTABLE.has(this.type) ? Math.min(...this._range2()) : null; } set selectionStart(v) { this._selectable('selectionStart'); const e = Math.max(+v || 0, this.selectionEnd); this.setSelectionRange(v, e, this.selectionDirection); }
+  get selectionEnd() { return SELECTABLE.has(this.type) ? Math.max(...this._range2()) : null; } set selectionEnd(v) { this._selectable('selectionEnd'); this.setSelectionRange(Math.min(this.selectionStart, +v || 0), v, this.selectionDirection); }
+  get selectionDirection() { if (!SELECTABLE.has(this.type)) return null; const [a, b] = this._range2(); return b < a && !this._mouse ? 'backward' : 'forward'; } set selectionDirection(v) { this._selectable('selectionDirection'); this.setSelectionRange(this.selectionStart, this.selectionEnd, v); }
+  setSelectionRange(a, b, direction) {
+    this._selectable('setSelectionRange'); const n = this.value.length; b = Math.min(Math.max(0, Math.trunc(+b) || 0), n); a = Math.min(Math.max(0, Math.trunc(+a) || 0), b);
+    this._select(...direction === 'backward' ? [b, a] : [a, b]);
+  }
+  // The selection changed by the page or the user: 'select' comes in a task of its own, for one that holds text.
+  _select(a, b) {
+    const [p, q] = this._range2(); this._mouse = false; this._sel = [a, b]; if (p === a && q === b) return;
+    this.ownerDocument._selectionMoved?.(this);
+    if (a !== b && !this._telling) { this._telling = true; setTimeout(() => { this._telling = false; this.dispatchEvent(d => d.makeEvent('select', {cancelable: false})); }, 0); }
+  }
+  select() { this._select(0, this.value.length); }
+  setRangeText(text, start, end, mode = 'preserve') {
+    this._selectable('setRangeText'); text = String(text); let a = this.selectionStart, b = this.selectionEnd; const n = this.value.length;
+    if (start === undefined) { start = a; end = b; } start = Math.min(Math.max(0, start | 0), n); end = Math.min(Math.max(0, end | 0), n); if (start > end) throw new DOMException('setRangeText: the start is after the end', 'IndexSizeError');
+    this._put(this.value.slice(0, start) + text + this.value.slice(end)); const to = start + text.length, d = text.length - (end - start);
+    if (mode === 'select') [a, b] = [start, to]; else if (mode === 'start') a = b = start; else if (mode === 'end') a = b = to;
+    else { if (a > end) a += d; else if (a > start) a = start; if (b > end) b += d; else if (b > start) b = to; }
+    this._select(a, b);
+  }
+  // A value from the page: the cursor goes to its end when it is another one.
+  _setValue(v) { const before = this.value; this._put(v); if (this.value !== before) { const n = this.value.length; this._sel = [n, n]; this._mouse = false; } }
+  _put(v) { this._value = v; this._typed = false; this.ownerDocument._valueSet?.(this); }
+  get textLength() { return this.value.length; }
+}
+// Constraint validation: what a form checks before it submits.
+class Checked {
+  get form() { const id = this.getAttribute('form'); return id ? this.ownerDocument.getElementById(id) : this.closest('form'); }
+  get willValidate() { return !this.hasAttribute('disabled') && !this.hasAttribute('readonly') && !['hidden', 'button', 'reset'].includes(this.type); }
+  setCustomValidity(m) { this._custom = String(m); }
+  get validity() {
+    const v = String(this.value ?? ''), t = this.type, n = parseFloat(v), at = k => this.getAttribute(k), one = k => { const x = parseFloat(at(k)); return Number.isFinite(x) ? x : null; }, box = t === 'checkbox' || t === 'radio', num = t === 'number' || t === 'range', r = {};
+    r.valueMissing = this.hasAttribute('required') && (t === 'checkbox' ? !this.checked : t === 'radio' ? !(this.form ?? this.ownerDocument.body)._controls?.().some(e => e.type === 'radio' && e.getAttribute('name') === at('name') && e.checked) && !this.checked : v === '');
+    r.badInput = t === 'number' && v === '' && !!this._value; if (r.badInput) r.valueMissing = false;
+    r.typeMismatch = v !== '' && (t === 'email' ? !v.split(this.hasAttribute('multiple') ? ',' : '\0').every(x => /^[\w.!#$%&'*+\/=?^`{|}~-]+@[a-z\d](?:[a-z\d-]*[a-z\d])?(?:\.[a-z\d](?:[a-z\d-]*[a-z\d])?)*$/i.test(x.trim())) : t === 'url' && !URL.canParse(v));
+    r.patternMismatch = false; if (v !== '' && at('pattern') !== null && (SELECTABLE.has(t) || t === 'email')) try { r.patternMismatch = !new RegExp('^(?:' + at('pattern') + ')$', 'v').test(v); } catch { }
+    const text = SELECTABLE.has(t) || t === 'email'; r.tooShort = text && !!this._typed && v !== '' && v.length < (one('minlength') ?? 0); r.tooLong = text && !!this._typed && v.length > (one('maxlength') ?? Infinity);
+    r.rangeUnderflow = num && v !== '' && n < (one('min') ?? -Infinity); r.rangeOverflow = num && v !== '' && n > (one('max') ?? Infinity);
+    const step = at('step') === 'any' ? 0 : one('step') > 0 ? one('step') : 1, from = one('min') ?? 0; r.stepMismatch = t === 'number' && v !== '' && step > 0 && !box && Math.abs((n - from) / step - Math.round((n - from) / step)) > 1e-7;
+    r.customError = !!this._custom; r.valid = !this.willValidate || !Object.values(r).some(Boolean); return r;
+  }
+  get validationMessage() { const v = this.validity; if (v.valid) return ''; return this._custom || Object.keys(v).find(k => v[k]); }
+  checkValidity() { const ok = this.validity.valid; if (!ok) this.dispatchEvent(d => d.makeEvent('invalid', {bubbles: false})); return ok; }
+  reportValidity() { const ok = this.checkValidity(); if (!ok) this.focus(); return ok; }
+}
+class TextArea extends Element {
+  constructor(doc, tag) { super(doc, tag); this._value = null; }
+  get type() { return 'textarea'; }
+  get defaultValue() { return this.textContent.replace(/^\r?\n/, ''); } set defaultValue(v) { this.textContent = String(v); }
+  get value() { return (this._value ?? this.defaultValue).replace(/\r\n?/g, '\n'); } set value(v) { this._setValue(v === null ? '' : String(v)); }
+}
+class Form extends Element {
+  // The fields in the form and those that name it.
+  _controls() { return [...this.ownerDocument.documentElement._walk()].filter(e => ['input', 'select', 'textarea', 'button'].includes(e.localName) && e.form === this); }
+  get elements() { const l = this._controls().filter(e => e.type !== 'image'); for (const e of l) for (const k of [e.id, e.getAttribute('name')]) if (k && !(k in l)) l[k] = e; l.namedItem = k => l.find(e => e.id === k || e.getAttribute('name') === k) ?? null; l.item = i => l[i] ?? null; return l; }
+  get length() { return this.elements.length; }
+  checkValidity() { return this._controls().filter(e => e.validity && !e.checkValidity()).length === 0; }
+  reportValidity() { const ok = this.checkValidity(); if (!ok) this._controls().find(e => e.validity && !e.validity.valid)?.focus(); return ok; }
+  // As pressing its button does: the check, then 'submit'. There is no page to go to: a submit that no listener prevents is named.
+  requestSubmit(submitter = null) {
+    if (this._sending) return; this._sending = true;
+    try {
+      if (!this.hasAttribute('novalidate') && !submitter?.hasAttribute('formnovalidate') && !this.reportValidity()) { this.ownerDocument._notes.add('JS_FORM_INVALID: a form was not submitted because a field is not valid (no message is drawn; the first such field takes the focus)'); return; }
+      if (this.dispatchEvent(d => d.makeEvent('submit', {submitter}))) this.submit();
+    } finally { this._sending = false; }
+  }
+  submit() { this.ownerDocument._notes.add('JS_FORM_SUBMIT_UNSUPPORTED: a form was submitted without preventDefault() (a browser would load another page; nothing happens here)'); }
+  reset() {
+    if (!this.dispatchEvent(d => d.makeEvent('reset', {}))) return;
+    for (const e of this._controls()) if (e.localName === 'select') { e._selected = null; } else if (e.localName !== 'button') { if (e._setValue) e._setValue(e.defaultValue); e._value = null; if (e.localName === 'input') e._checked = undefined; }
+  }
+}
 class Input extends Element {
   constructor(doc, tag) { super(doc, tag); this._value = null; }
   get value() {
@@ -319,7 +409,11 @@ class Input extends Element {
     if (this.type === 'number') return /^-?(\d+(\.\d+)?|\.\d+)([eE][+-]?\d+)?$/.test(raw ?? '') ? raw : '';
     return this.type === 'range' ? this._range(raw) : raw ?? '';
   }
-  set value(v) { this._value = String(v); }
+  set value(v) {
+    v = v === null ? '' : String(v); if (this.type !== 'range' && this.type !== 'checkbox' && this.type !== 'radio') v = v.replace(/[\r\n]/g, '');
+    if (this.type === 'number' && !/^-?(\d+(\.\d+)?|\.\d+)([eE][+-]?\d+)?$/.test(v)) v = '';
+    this._setValue(v);
+  }
   // J21b: a number input's or a range's value as a number (NaN when empty), and setting it sets the value.
   get valueAsNumber() { const v = this.value; return v === '' ? NaN : +v; }
   set valueAsNumber(v) { if (this.type !== 'number' && this.type !== 'range') throw new DOMException('valueAsNumber is not settable for type ' + this.type, 'InvalidStateError'); this.value = Number.isFinite(v) ? String(v) : ''; }
@@ -429,7 +523,20 @@ class ImageElement extends Element {
   // The upload has its own copy; transfer(0) frees the pixels now rather than at the next full garbage collection.
   __uploaded() { if (this._data && !this._again && this._bytes && this._data.length >= 1 << 18) { this._encoded = this._bytes; this._data.buffer.transfer?.(0); this._data = null; } }
 }
-const CLASSES = {input: Input, option: OptionElement, select: Select, canvas: Canvas, img: ImageElement, template: TemplateElement};
+for (const c of [Input, TextArea]) adopt(c, TextField); for (const c of [Input, TextArea, Select]) adopt(c, Checked);
+// new FormData(form, submitter): the fields that have a name, as they would be sent.
+const PlainFormData = globalThis.FormData;
+const FormFields = PlainFormData && class FormData extends PlainFormData {
+  constructor(form, submitter) {
+    super(); if (!form) return;
+    for (const e of form._controls()) {
+      const name = e.getAttribute('name'), t = e.type; if (!name || e.hasAttribute('disabled') || (e.localName === 'button' || ['button', 'submit', 'reset', 'image'].includes(t)) && e !== submitter) continue;
+      if (t === 'checkbox' || t === 'radio') { if (e.checked) this.append(name, e.getAttribute('value') ?? 'on'); } else if (t !== 'file') this.append(name, String(e.value).replace(/\n/g, e.localName === 'textarea' ? '\r\n' : ' '));
+    }
+  }
+};
+class Button extends Element { get form() { const id = this.getAttribute('form'); return id ? this.ownerDocument.getElementById(id) : this.closest('form'); } get value() { return this.getAttribute('value') ?? ''; } set value(v) { this.setAttribute('value', v); } }
+const CLASSES = {textarea: TextArea, form: Form, button: Button, input: Input, option: OptionElement, select: Select, canvas: Canvas, img: ImageElement, template: TemplateElement};
 
 // J21b: reflected attributes (HTML's IDL attributes): each property reads and writes its content attribute, with the
 // browser's name and conversion (a string, a boolean for presence, an enumerated or integer value with its default).
@@ -452,7 +559,15 @@ reflect(Element, 'draggable', function () { const v = (this.getAttribute('dragga
 // <input>: type (an unknown or missing type reads "text", as in a browser), the string and boolean attributes, defaultValue.
 const INPUT_TYPES = new Set(['text', 'search', 'tel', 'url', 'email', 'password', 'date', 'month', 'week', 'time', 'datetime-local', 'number', 'range', 'color', 'checkbox', 'radio', 'file', 'submit', 'image', 'reset', 'button', 'hidden']);
 reflect(Input, 'type', function () { const v = (this.getAttribute('type') ?? '').toLowerCase(); return INPUT_TYPES.has(v) ? v : 'text'; }, function (v) { this.setAttribute('type', String(v)); });
-for (const p of ['min', 'max', 'step', 'name', 'placeholder']) reflectString(Input, p);
+for (const p of ['min', 'max', 'step', 'name', 'placeholder', 'pattern', 'autocomplete']) reflectString(Input, p);
+for (const p of ['name', 'placeholder', 'autocomplete', 'wrap']) reflectString(TextArea, p);
+for (const p of ['name', 'autocomplete', 'action']) reflectString(Form, p); reflectBool(Form, 'noValidate');
+for (const p of ['inputMode', 'enterKeyHint']) reflectString(Element, p);
+for (const p of ['disabled', 'readOnly', 'required']) reflectBool(TextArea, p);
+reflectString(Button, 'name'); reflectBool(Button, 'disabled');
+reflect(Button, 'type', function () { const v = (this.getAttribute('type') ?? '').toLowerCase(); return v === 'button' || v === 'reset' ? v : 'submit'; }, function (v) { this.setAttribute('type', String(v)); });
+const reflectNumber = (cls, prop, initial, least = 0) => reflect(cls, prop, function () { const v = parseInt(this.getAttribute(prop.toLowerCase())); return v >= least ? v : initial; }, function (v) { this.setAttribute(prop.toLowerCase(), String(Math.trunc(+v) || 0)); });
+for (const c of [Input, TextArea]) for (const p of ['maxLength', 'minLength']) reflectNumber(c, p, -1); reflectNumber(Input, 'size', 20, 1); reflectNumber(TextArea, 'rows', 2, 1); reflectNumber(TextArea, 'cols', 20, 1);
 reflectString(Input, 'defaultValue', 'value');
 for (const [p, a] of [['disabled', 'disabled'], ['readOnly', 'readonly'], ['required', 'required'], ['multiple', 'multiple'], ['defaultChecked', 'checked']]) reflectBool(Input, p, a);
 for (const p of ['name']) reflectString(Select, p);
@@ -470,13 +585,24 @@ class Document extends Target {
     this.head = this.documentElement.appendChild(this.createElement('head'));
     this.body = this.documentElement.appendChild(this.createElement('body'));
     this.pointerLockElement = null; this.exitPointerLock = () => { };
-    this.activeElement = this.body; this.hidden = false; this.visibilityState = 'visible'; this.readyState = 'loading'; this.title = '';
+    this._active = this.body; this.hidden = false; this.visibilityState = 'visible'; this.readyState = 'loading'; this.title = '';
     this.currentScript = null; // J21b: the classic <script> element while it runs (scripts.js), else null (as for modules)
   }
   createElement(tag) { const C = CLASSES[tag.toLowerCase()] || Element; return new C(this, tag); }
   // J21b: the page is parsed before its scripts run, so text written into the parser cannot land where a browser puts it.
   write() { throw Error('JS_DOCUMENT_WRITE_UNSUPPORTED: document.write() (the engine parses the whole page before its scripts run, so written text has no place in the parser; build the elements with createElement and appendChild)'); }
   writeln() { this.write(); }
+  get activeElement() { return this._active?.isConnected ? this._active : this.body; }
+  // What takes the focus: a control that is not disabled, a link, or anything with a tabindex, when it is shown (_shown: ui.js).
+  _canFocus(el) { const t = el.localName; return el.isConnected && !el.hasAttribute('disabled') && el.type !== 'hidden' && (/^\s*[+-]?\d/.test(el.getAttribute('tabindex') ?? '') || (t === 'a' || t === 'area' ? el.hasAttribute('href') : FOCUSABLE.has(t))) && (!this._shown || this._shown(el)); }
+  // Moves the focus (to the body: takes it away) with Chrome's events; _leave: what the visible UI does first (change, an open composition).
+  _focus(el) {
+    const old = this._active; if (old === el) return; this._leave?.(old); if (this._active !== old) return;
+    const body = this.body, tell = (type, to, other) => this._dispatch(this.makeEvent(type, {cancelable: false, relatedTarget: other === body ? null : other}), to), here = to => this._active === el && to !== body;
+    this._active = el;
+    if (old !== body && old) { tell('blur', old, el); if (this._active === el) tell('focusout', old, el); }
+    if (here(el)) { this._entered?.(el); tell('focus', el, old); if (here(el)) tell('focusin', el, old); }
+  }
   createElementNS(ns, tag) { return ns === SVG_NS ? new SvgElement(this, String(tag)) : this.createElement(tag); }
   createTextNode(t) { return new Text(String(t)); }
   createDocumentFragment() { return new Fragment(this); }
@@ -564,6 +690,16 @@ function parse(html, doc, into) {
   }
 }
 
+// KeyboardEvent.keyCode (Windows virtual keys of a US layout), which many pages still read.
+const KEY_CODES = {Backspace: 8, Tab: 9, Enter: 13, NumpadEnter: 13, ShiftLeft: 16, ShiftRight: 16, ControlLeft: 17, ControlRight: 17, AltLeft: 18, AltRight: 18, Pause: 19, CapsLock: 20, Escape: 27, Space: 32, PageUp: 33, PageDown: 34, End: 35, Home: 36,
+  ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, PrintScreen: 44, Insert: 45, Delete: 46, MetaLeft: 91, MetaRight: 92, ContextMenu: 93, NumpadMultiply: 106, NumpadAdd: 107, NumpadSubtract: 109, NumpadDecimal: 110, NumpadDivide: 111, NumLock: 144, ScrollLock: 145,
+  Semicolon: 186, Equal: 187, Comma: 188, Minus: 189, Period: 190, Slash: 191, Backquote: 192, BracketLeft: 219, Backslash: 220, BracketRight: 221, Quote: 222, IntlBackslash: 226};
+function keyCodeOf(code = '', key = '') {
+  if (/^[a-z]$/i.test(key)) return key.toUpperCase().charCodeAt(0);
+  const m = /^(Key|Digit|Numpad|F)([A-Z]|\d+)$/.exec(code); if (!m) return KEY_CODES[code] ?? 0;
+  return m[1] === 'Numpad' ? 96 + +m[2] : m[1] === 'F' ? 111 + +m[2] : m[2].charCodeAt(0);
+}
+
 // The page: document from HTML, the window globals a page script reads, and the inputs C# sends.
 export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
   const win = globalThis;
@@ -582,7 +718,8 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
   globalThis.__engineShutdown = () => shutdownWorkers();
   Object.assign(win, {window: win, self: win, document, devicePixelRatio, top: win, parent: win,
     location: {href: u.href, protocol: u.protocol, host: u.host, hostname: u.hostname, port: u.port, pathname: u.pathname, search: u.search, hash: u.hash, origin: u.origin, toString: () => u.href},
-    HTMLElement: Element, Element, SVGElement: SvgElement, DocumentFragment: Fragment, HTMLTemplateElement: TemplateElement, Text, HTMLCanvasElement: Canvas, HTMLInputElement: Input, HTMLSelectElement: Select, HTMLOptionElement: OptionElement,
+    ...(FormFields ? {FormData: FormFields} : null),
+    HTMLElement: Element, Element, SVGElement: SvgElement, DocumentFragment: Fragment, HTMLTemplateElement: TemplateElement, Text, HTMLCanvasElement: Canvas, HTMLInputElement: Input, HTMLTextAreaElement: TextArea, HTMLFormElement: Form, HTMLButtonElement: Button, HTMLSelectElement: Select, HTMLOptionElement: OptionElement,
     HTMLImageElement: ImageElement, ImageData,
     // three.js's WebGPURenderer asks `source instanceof OffscreenCanvas` without a typeof guard: the name exists, making one stops.
     OffscreenCanvas: class OffscreenCanvas { constructor() { throw Error('OffscreenCanvas is not in the Engine.Js browser surface (use a <canvas>)'); } },
@@ -677,7 +814,7 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
     let target;
     const mouse = targetName === 'canvas' && (props.pointerType ?? 'mouse') === 'mouse' && /^pointer(down|up|move)$/.test(type);
     if (targetName === 'document') {
-      target = document.activeElement || document.body;
+      target = document.activeElement || document.body; props.keyCode = props.which = props.key === 'Process' ? 229 : keyCodeOf(props.code, props.key); props.isComposing = !!ui?.composing?.();
       if (type === 'keydown') mods.add(props.code); else if (type === 'keyup') mods.delete(props.code);
       if (type === 'keydown' && props.key !== 'Escape') lastActivation = performance.now();
     } else if (targetName === 'window') target = winTarget;
@@ -719,12 +856,13 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
     const ev = document.makeEvent(type, {...modProps(), ...props, detail: 0});
     const result = document._dispatch(ev, target);
     let prevented = !result;
+    if (targetName === 'document') ui?.key?.(ev, prevented);
     if (mouse) {
       if (type === 'pointerdown') suppress = ev.defaultPrevented;
       if (!suppress) {
         const m = document.makeEvent(mouseType, {...modProps(), ...props, pointerId: undefined, pointerType: undefined, isPrimary: undefined,
           button: mouseType === 'mousemove' ? 0 : props.button, detail: mouseType === 'mousemove' ? 0 : props.detail});
-        if (!document._dispatch(m, target)) prevented = true;
+        if (!document._dispatch(m, target)) { prevented = true; if (mouseType === 'mousedown') props.kept = true; } // a prevented mousedown moves no focus
       }
       if (mouseType === 'mousedown') downTarget = target;
     }
@@ -773,9 +911,9 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
   function setFocus(on) {
     on = !!on;
     if (on === focused) return;
-    focused = on;
+    focused = on; ui?.windowFocus?.(on);
     const el = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
-    if (!on && el) document._dispatch(document.makeEvent('blur', {}), el);
+    if (!on && el) { document._leave?.(el, true); document._dispatch(document.makeEvent('blur', {cancelable: false}), el); }
     document._dispatch(document.makeEvent(on ? 'focus' : 'blur', {}), winTarget);
     if (on && el) document._dispatch(document.makeEvent('focus', {}), el);
   }
@@ -786,6 +924,9 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
     setUi(u) { ui = u; document._hover = u ? el => u.hovered(el) : null; },
     dispatch: (type, target, json) => dispatch(type, target, json ? JSON.parse(json) : {}),
     focus: on => setFocus(on),
+    // Text from the keyboard (what the key pressed just before types) and from the input method.
+    text: t => ui?.text?.(String(t)),
+    composition: json => ui?.composition?.(JSON.parse(json)),
     // J23: the host's pointer lock answer, and relative mouse movement while locked (CSS pixels).
     pointerLock: (locked, error) => pointerLock(!!locked, error || null),
     movement: (dx, dy, buttons) => { if (document.pointerLockElement) dispatch('pointermove', 'canvas', {movementX: dx, movementY: dy, buttons, button: -1, pointerId: 1, pointerType: 'mouse', isPrimary: true, _movement: true}); },

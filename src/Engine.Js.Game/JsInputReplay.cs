@@ -13,11 +13,13 @@ namespace Engine.Js.Game;
 /// pixels), pointerMove (x, y), movement (dx, dy: relative, as the mouse moves while the pointer is locked), focus
 /// (focused: true|false; the window starts focused), gamepadConnect / gamepadDisconnect (index 0 to 3) and gamepad (index,
 /// axes: up to 4 numbers -1 to 1 with down positive, buttons: {"0": 1, "7": 0.5} by the standard mapping's number; connects it; what an
-/// event leaves out stays; J28). With <c>"finger"</c> 0 to 9, pointerDown, pointerMove, pointerUp and
+/// event leaves out stays; J28). A keyDown whose key is one character also types it into the text field that has the focus (not with
+/// Control or Alt held); text (text) types any text, composition (text, optional caret, targetStart, targetEnd) is the input method's
+/// text so far and compositionEnd (text; without it, cancelled) its end. With <c>"finger"</c> 0 to 9, pointerDown, pointerMove, pointerUp and
 /// pointerCancel are that finger instead of the mouse. Events of a frame run in file order. Limits: 1 MiB, 4096 events.</summary>
 internal sealed class JsInputReplay
 {
-    private readonly record struct Event(int Frame, string Type, string Code, string Key, bool Repeat, uint Message, int X, int Y, bool Focused, int Finger = -1, double[] Pad = null);
+    private readonly record struct Event(int Frame, string Type, string Code, string Key, bool Repeat, uint Message, int X, int Y, bool Focused, int Finger = -1, double[] Pad = null, WindowTextEvent Text = default);
     private readonly List<Event> events = [];
     private int next;
     private readonly bool[] connected = new bool[GameWindow.GamepadCount];
@@ -25,6 +27,7 @@ internal sealed class JsInputReplay
     /// <summary>J28: the replayed gamepads, as the page sees them (4 axes, 17 buttons).</summary>
     public bool Connected(int index) => connected[index];
     public ReadOnlySpan<double> Gamepad(int index) => pads[index];
+    private readonly HashSet<string> held = []; // Control and Alt: their keys type nothing
     public int Count => events.Count;
     public int Applied { get; private set; }
 
@@ -47,6 +50,7 @@ internal sealed class JsInputReplay
             string type = e.GetProperty("type").GetString();
             string Str(string name) => e.TryGetProperty(name, out var p) ? p.GetString() : null;
             int Int(string name) => e.TryGetProperty(name, out var p) ? p.GetInt32() : throw new JsGameException($"JS_GAME_INPUT_REPLAY_FIELD: {type} at frame {frame} needs {name}");
+            string Text() => Str("text") ?? throw new JsGameException($"JS_GAME_INPUT_REPLAY_FIELD: {type} at frame {frame} needs text");
             int finger = e.TryGetProperty("finger", out var f) ? f.GetInt32() : -1;
             if (finger is < -1 or > 9 || finger >= 0 && !type.StartsWith("pointer", StringComparison.Ordinal))
                 throw new JsGameException("JS_GAME_INPUT_REPLAY_FIELD: finger is 0 to 9, for pointer events");
@@ -60,8 +64,12 @@ internal sealed class JsInputReplay
                 "movement" => new(frame, type, null, null, false, 0, Int("dx"), Int("dy"), false),
                 "gamepadConnect" or "gamepadDisconnect" => new(frame, type, null, null, false, 0, PadIndex(Int("index"), frame), 0, false),
                 "gamepad" => new(frame, type, null, null, false, 0, PadIndex(Int("index"), frame), 0, false, -1, PadValues(e, frame)),
+                "text" => new(frame, type, null, null, false, 0, 0, 0, false, Text: new("text", Text())),
+                "composition" => new(frame, type, null, null, false, 0, 0, 0, false, Text: new("update", Text(), e.TryGetProperty("caret", out _) ? Int("caret") : Text().Length,
+                    e.TryGetProperty("targetStart", out _) ? Int("targetStart") : 0, e.TryGetProperty("targetEnd", out _) ? Int("targetEnd") : 0)),
+                "compositionEnd" => new(frame, type, null, null, false, 0, 0, 0, false, Text: new("commit", Str("text") ?? "")),
                 "focus" => new(frame, type, null, null, false, 0, 0, 0, e.GetProperty("focused").GetBoolean()),
-                _ => throw new JsGameException("JS_GAME_INPUT_REPLAY_TYPE: " + type + " (keyDown, keyUp, pointerDown, pointerUp, pointerMove, pointerCancel with a finger, movement, focus, gamepadConnect, gamepadDisconnect, gamepad)"),
+                _ => throw new JsGameException("JS_GAME_INPUT_REPLAY_TYPE: " + type + " (keyDown, keyUp, pointerDown, pointerUp, pointerMove, pointerCancel with a finger, movement, focus, text, composition, compositionEnd, gamepadConnect, gamepadDisconnect, gamepad)"),
             };
             replay.events.Add(item);
         }
@@ -114,7 +122,13 @@ internal sealed class JsInputReplay
             var e = events[next++]; Applied++;
             switch (e.Type)
             {
-                case "keyDown": case "keyUp": window.ReplayKey(e.Type == "keyDown", e.Code, e.Key, e.Repeat); break;
+                case "keyDown": case "keyUp":
+                    bool down = e.Type == "keyDown"; window.ReplayKey(down, e.Code, e.Key, e.Repeat);
+                    if (e.Code is "ControlLeft" or "ControlRight" or "AltLeft" or "AltRight") { if (down) held.Add(e.Code); else held.Remove(e.Code); }
+                    else if (down && held.Count == 0 && new StringInfo(e.Key).LengthInTextElements == 1) window.ReplayText(new("text", e.Key));
+                    break;
+                case "text": case "composition": window.ReplayText(e.Text); break;
+                case "compositionEnd": if (e.Text.Text.Length > 0) window.ReplayText(e.Text); window.ReplayText(new("end")); break;
                 case "movement": window.ReplayMovement(e.X, e.Y); break;
                 // The values are let go with the focus, and come back only with the next event.
                 case "focus": window.ReplayFocus(e.Focused); if (!e.Focused) foreach (var p in pads) Array.Clear(p); break;
