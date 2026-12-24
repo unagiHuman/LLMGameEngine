@@ -1,21 +1,22 @@
 #!/bin/bash
 # Mac side of a three.js game for iPhone: one script of the page and its modules, its translated shaders, its files and the notices.
 #   eng/ios/build-js-game-package.sh <new output folder> [--game <folder with index.html>] [--asset <file> ...] [--notice "<title>=<license file>" ...]
-#                                    [--tool <project>] [--three <three.js folder>] [--frames <n>] [--query "?a=1" ...]
+#                                    [--tool <project>] [--three <three.js folder>] [--frames <n>] [--query "?a=1" ... | --only-query "?a=1"]
 # Shaders are collected by running the page: once for --frames (600, ten seconds of play), and once more for each --query. A material that
 # appears only later must be reached this way; otherwise the app stops drawing it and names it (WEBGL2_SHADER_NOT_PACKAGED).
 # --tool: the Mac project of a game with C# of its own; it imports eng/ios/js-game-tool/JsGameTool.props.
+# --only-query <query>: this one run instead, for a game that plays itself through everything.
 # With --query the first one also is the scene the packed game is checked with.
 # Without --game: the sample src/Samples.ThreeJs.Ios/game.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"; out="${1:?usage: $0 <new output folder> [--game <folder>] ...}"; shift
-game=""; tool="eng/ios/js-game-tool/JsGameTool.csproj"; three="$root/third_party/three/r174"; frames=600; assets=(); notices=(); queries=("")
+game=""; tool="eng/ios/js-game-tool/JsGameTool.csproj"; three="$root/third_party/three/r174"; frames=600; assets=(); notices=(); queries=(""); once=0
 while [ $# -gt 0 ]; do
   [ $# -ge 2 ] || { echo "$1 needs a value" >&2; exit 2; }
   case "$1" in
     --game) game="$(cd "$2" && pwd)" ;; --asset) assets+=("$2") ;; --notice) notices+=("$2") ;; --three) three="$(cd "$2" && pwd)" ;;
     --tool) tool="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")" ;;
-    --frames) frames="$2" ;; --query) queries+=("$2") ;; *) echo "unknown option: $1" >&2; exit 2 ;;
+    --frames) frames="$2" ;; --query) queries+=("$2") ;; --only-query) queries=("$2" "$2"); once=1 ;; *) echo "unknown option: $1" >&2; exit 2 ;;
   esac; shift 2
 done
 if [ -z "$game" ]; then
@@ -43,7 +44,7 @@ if [ -n "$(find "$out/run/src" -name '*.compute.ts' -print -quit)" ]; then
 fi
 packed="$out/game"; mkdir -p "$packed/js/engine/jsc"
 node --experimental-import-meta-resolve src/Engine.Js/bundle/bundle.mjs --root "$out/run" --html src/index.html --out "$packed/page.bundle.js"
-for query in "${queries[@]}"; do
+for query in "${queries[@]:$once}"; do
   "$out/run/JsGameTool" --capture "$out/shaders-run.png" --frames "$frames" ${query:+--query "$query"} --js-bundle "$packed/page.bundle.js" --shader-package-out "$packed/shaders.pkg" >"$out/shaders-run.log" 2>&1 \
     || { tail -20 "$out/shaders-run.log" >&2; exit 4; }
   grep JS_GAME_SHADER_PACKAGE "$out/shaders-run.log"

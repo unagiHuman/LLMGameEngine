@@ -456,7 +456,7 @@ export function environment({host, ring, partWords, info, width, height, canvas}
   return {
     canvas, gl, begin,
     // end of frame: the absolute end of this frame's words in the ring
-    endFrame() { frameCount++; ringBytes += (p - base) * 4; base = p; return p; },
+    endFrame() { frameCount++; ringBytes += (p - base) * 4; base = p; host.endFrame?.(p); return p; },
     take() { const r = {ops, ringBytes, extBytes, syncCalls}; ops = ringBytes = extBytes = syncCalls = 0; return r; },
     unknown: () => [...unknown],
     stats: () => stats,

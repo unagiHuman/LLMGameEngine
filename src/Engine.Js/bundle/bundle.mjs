@@ -48,6 +48,8 @@ if (opt.html) {
 
 function resolve(specifier, parent) {
   if (specifier.startsWith('node:')) stop('JS_BUNDLE_BUILTIN', `'${specifier}' in ${rel(parent)}: Node's modules are not on JavaScriptCore`);
+  // The engine's own module name, as js/engine/game.js resolves it.
+  if (specifier === 'engine/compute') return rootUrl + 'js/engine/compute.js';
   const base = parent.replace(/#.*$/, '');
   const m = mapped(specifier, base);
   if (m) return m;

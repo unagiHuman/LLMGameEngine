@@ -64,7 +64,7 @@ const NAMED = {transparent: [0, 0, 0, 0], black: [0, 0, 0], white: [255, 255, 25
 const CJK = /[⺀-ヿ㐀-鿿豈-﫿＀-￯]/;
 const WS = /[ \t\n\r\f]+/g;
 
-export function installUi({document, win, measure, Element, Input, Select}) {
+export function installUi({document, win, measure, Element, Input, Select, reuse = true}) { // reuse: false works everything out in every frame (for checking)
   const notes = document._notes;
   const noted = new Set();
   const note = (code, what) => { const k = code + ': ' + what; if (!noted.has(k)) { noted.add(k); notes.add(k); } };
@@ -224,8 +224,7 @@ export function installUi({document, win, measure, Element, Input, Select}) {
   const uaRules = parseSheet(UA, 0);
   let sheetKey = null, pageRules = [];
   function rules() {
-    const styles = document.getElementsByTagName('style');
-    const key = styles.map(s => s.textContent).join('\u0000');
+    const styles = document.getElementsByTagName('style'), key = styles.map(s => s.textContent).join('\u0000');
     if (key !== sheetKey) { sheetKey = key; pageRules = styles.flatMap(s => parseSheet(s.textContent, 1)); }
     for (const l of document.getElementsByTagName('link')) if ((l.getAttribute('rel') || '').toLowerCase() === 'stylesheet') note('JS_UI_CSS_UNSUPPORTED', '<link rel="stylesheet" href="' + l.getAttribute('href') + '"> (not loaded)');
     return [...uaRules, ...pageRules];
@@ -301,12 +300,45 @@ export function installUi({document, win, measure, Element, Input, Select}) {
   const SHORT = new Set(['margin', 'padding', 'inset', 'border', 'border-top', 'border-right', 'border-bottom', 'border-left', 'border-width',
     'border-color', 'border-style', 'background', 'font', 'flex', 'flex-flow', 'gap', 'grid-gap', 'overflow', 'place-content', 'place-items']);
 
-  function computeStyles(allRules) {
+  // ---------- what changed since the last frame ----------
+  // Everything a layout reads from the page: the tree, attributes, controls, pointer and focus states (these decide which rules
+  // match), element.style and the texts. 0: nothing changed, 1: only element.style and texts (`restyled` has the elements), 2: more.
+  let seen = [], seenTexts = [], seenInline = new Map(), restyled = new Set();
+  function changes() {
+    const now = [win.innerWidth, win.innerHeight, win.devicePixelRatio, document.activeElement], texts = [], inline = new Map();
+    let level = 0; restyled = new Set();
+    const visit = el => {
+      const nodes = el.childNodes, st = el.style;
+      now.push(el, nodes.length, hover.has(el), active.has(el), el._checked, el._value, el._selected, el._kind);
+      for (const [k, v] of el._attrs) now.push(k, v);
+      if (st) {
+        const was = seenInline.get(el), mine = [];
+        for (const k of Object.keys(st)) mine.push(k, st[k]);
+        inline.set(el, mine);
+        if (!was || was.length !== mine.length || mine.some((v, i) => v !== was[i])) { restyled.add(el); level = 1; }
+      }
+      for (const n of nodes) {
+        if (n.nodeType === 3) { now.push(n, n.data === '', el.localName === 'style' ? n.data : null); texts.push(n.data); } // :empty asks for the second; a <style>'s text is rules
+        else if (n.nodeType === 1) visit(n);
+      }
+    };
+    visit(document.documentElement);
+    const differs = (a, b) => { if (a.length !== b.length) return true; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return true; return false; };
+    if (texts.length !== seenTexts.length || differs(texts, seenTexts)) level = 1;
+    if (differs(now, seen)) level = 2;
+    seen = now; seenTexts = texts; seenInline = inline;
+    return level;
+  }
+
+  // kept: the styles of the last frame when the same rules match as then. An element whose own and parent's style is as before keeps its style.
+  function computeStyles(allRules, kept) {
     const styles = new Map();
     const active = allRules.filter(r => !r.media || matchMedia(r.media));
     const root = {color: [0, 0, 0, 1], 'font-size': 16, 'font-weight': 400, 'line-height': 'normal', 'white-space': 'normal', 'text-align': 'start',
       visibility: 'visible', 'pointer-events': 'auto', 'letter-spacing': 'normal', 'accent-color': 'auto', vars: {}, 'font-style': 'normal', 'text-transform': 'none'};
     const visit = (el, parent) => {
+      const old = kept && !restyled.has(el) ? kept.get(el) : null;
+      if (old && (el === document.documentElement || kept.get(el.parentNode) === parent)) { styles.set(el, old); for (const c of el.children) visit(c, old); return; }
       const decls = [];
       for (const r of active) if (r.match(el)) for (const d of r.decls) decls.push({d, imp: d.important ? 1 : 0, origin: r.origin, spec: r.spec, order: r.order});
       let k = 1e9; for (const d of inlineDecls(el)) decls.push({d, imp: d.important ? 1 : 0, origin: 2, spec: [0, 0, 0], order: k++});
@@ -920,10 +952,10 @@ export function installUi({document, win, measure, Element, Input, Select}) {
   }
 
   // ---------- one frame ----------
-  let hover = new Set(), active = new Set(), hits = [], boxes = new Map(), last = null, popup = null, styles = null;
-  function layout() {
+  let hover = new Set(), active = new Set(), hits = [], boxes = new Map(), last = null, popup = null, hadPopup = false, styles = null, usedRules = null;
+  function layout(level) {
     const vw = win.innerWidth, vh = win.innerHeight;
-    styles = computeStyles(rules());
+    styles = computeStyles(level < 2 ? usedRules : usedRules = rules(), level < 2 ? styles : null);
     const root = build(document.documentElement, styles, null);
     runs = []; absolutes = []; placed = new Map(); fragLog = [];
     if (!root) return {list: [], hits: []};
@@ -1095,7 +1127,10 @@ export function installUi({document, win, measure, Element, Input, Select}) {
     hovered: el => hover.has(el),
     // After the frame's animation callbacks: the display list as JSON when it changed, else null.
     frame(force) {
-      const {list, hits: h} = layout(); hits = h;
+      const level = reuse ? changes() : 2;
+      if (level === 0 && !force && !popup && !hadPopup && last !== null) return null;
+      hadPopup = !!popup;
+      const {list, hits: h} = layout(level); hits = h;
       const all = list.concat(popupList());
       const json = JSON.stringify(all);
       if (json === last && !force) return null;

@@ -148,8 +148,17 @@ internal sealed class EngineSceneDelegate : UIWindowSceneDelegate
         link.AddToRunLoop(NSRunLoop.Main, NSRunLoopMode.Common);
     }
 
-    public override void DidBecomeActive(UIScene scene) { foreground = true; Activate(); }
-    public override void WillResignActive(UIScene scene) { foreground = false; Deactivate(); }
+    public override void DidBecomeActive(UIScene scene) { EndGrace(); foreground = true; Activate(); }
+    public override void WillResignActive(UIScene scene) { Grace(); foreground = false; Deactivate(); }
+    // iOS ends an app that still holds a file lock when it is put to sleep (0xDEAD10CC): two seconds for what is being written, such as the
+    // system's own store of compiled shaders.
+    public override void DidEnterBackground(UIScene scene)
+    {
+        nint mine = grace; CoreFoundation.DispatchQueue.MainQueue.DispatchAfter(new CoreFoundation.DispatchTime(CoreFoundation.DispatchTime.Now, TimeSpan.FromSeconds(2)), () => { if (grace == mine) EndGrace(); });
+    }
+    private nint grace = UIApplication.BackgroundTaskInvalid;
+    private void Grace() { EndGrace(); grace = UIApplication.SharedApplication.BeginBackgroundTask("finish writing", EndGrace); }
+    private void EndGrace() { nint old = grace; grace = UIApplication.BackgroundTaskInvalid; if (old != UIApplication.BackgroundTaskInvalid) UIApplication.SharedApplication.EndBackgroundTask(old); }
     // Later, not inside the frame that asked for it: the pause finishes the GPU work of that frame.
     internal void ShowText(string title, string text, string close) => UIApplication.SharedApplication.BeginInvokeOnMainThread(() =>
     {

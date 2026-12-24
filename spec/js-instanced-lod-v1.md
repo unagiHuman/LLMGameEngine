@@ -53,3 +53,20 @@ protected override JsScreenGameOptions Options => base.Options with { LeastPixel
 - 下げる条件は、1 秒の間に「コマが遅れた」と「GPU 時間が 1 コマの 8 割を超えた」の両方。暇な GPU は遅く動くので、GPU 時間だけでは判断しない。スクリプトが遅い時は下げない。
 - 余裕が 10 秒続くと 1 段（最大の 1/12）戻す。戻してすぐまた遅れたら、次に戻すまでの時間を倍にする（最長 160 秒）。
 - 窓で動く `JsGame`（Windows・Mac）には無い。
+
+## 動いていない物の行列を省く（`js/engine/matrices.js`）
+
+three.js は、描くたびに全部の物の `matrix` と `matrixWorld` を計算し直す。JIT の無い iPhone では、これが重い。
+次の 1 行で、位置・向き・大きさと親が前と同じ物の計算を省く。計算は three.js の関数のままなので、結果は最後のビットまで同じになる。
+
+```js
+import {skipStillObjects} from '../js/engine/matrices.js';
+skipStillObjects(THREE.Object3D);                  // ページで 1 回
+skipStillObjects(THREE.Object3D, {check: true});   // 省かずに確かめ、違いがあれば JS_STILL_MATRIX_WRITTEN で名前を出して直す
+```
+
+- 呼ばないページは、これまでと同じ動き。
+- three.js と違う所：`matrixAutoUpdate` が true のまま `matrix` や `matrixWorld` を直接書き換えると、その物か親が動くまで書いた値が残る（three.js は次の描画で元へ戻す）。直接書く物は `matrixAutoUpdate = false` にする。その物は three.js と同じ手順で扱う。
+- `updateMatrix` や `updateMatrixWorld` を上書きした物も、three.js と同じ手順で扱う。
+
+確認：`node eng/verify-js-reuse.mjs`。

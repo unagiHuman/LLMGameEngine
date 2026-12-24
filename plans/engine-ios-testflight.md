@@ -51,7 +51,7 @@ ASC_KEY_PATH=~/.appstoreconnect/private_keys/AuthKey_....p8
 
 ## 知っておくこと
 
-- **暗号の申告**：魚群ゲームの main の写し（`artifacts/ios/fishmain`）のほかは、`Info.plist` に `ITSAppUsesNonExemptEncryption` を書いていない。送った後、App Store Connect の画面で答えるまでテストを始められない。毎回の質問をなくすには、ユーザーが内容を判断してから値を書く。
+- **暗号の申告**：魚群ゲームの main の写し（`artifacts/ios/fishmain`）と、2026-12-24 に送った別のゲームのほかは、`Info.plist` に `ITSAppUsesNonExemptEncryption` を書いていない。送った後、App Store Connect の画面で答えるまでテストを始められない。毎回の質問をなくすには、ユーザーが内容を判断してから値を書く。
 - **Xcode の期限**：Apple の[提出の案内](https://developer.apple.com/app-store/submissions/)によると、2027 年 4 月から iOS 27 の SDK が必要。今は Xcode 26.3 と iOS workload 26.2 に固定しているので、それまでに上げる。
 - ビルドを試せるのは最大 90 日。内部テスターは最大 100 人。
 - 魚群ゲームは、公開版 `sim-62` の写し `artifacts/ios/fish62` を使う（git の管理外、進み具合の保存あり）。`artifacts/ios/fish` は古い `sim-44` の写し。
@@ -66,6 +66,8 @@ ASC_KEY_PATH=~/.appstoreconnect/private_keys/AuthKey_....p8
 - **送信**（魚群ゲーム `sim-62`、版 1.0、ビルド 202612230947、内部テスター専用）：Xcode のログインで成功。約 2 分 20 秒。数分後に App Store Connect に並び、暗号の申告待ちになった。配布用の署名は Xcode が用意した。`MoltenVK.framework` の dSYM がないという警告が出るが、送信は通る（MoltenVK の中のクラッシュは番地だけになる）。
 - **2 回目の送信**（魚群ゲームの main の写し `artifacts/ios/fishmain`、版 1.0、ビルド 202612231213、内部テスター専用）：成功。52 MB。数分で処理が終わり、暗号の申告待ちになった。申告はビルドごとに必要。
 - **3 回目の送信**（同じ写し、ビルド 202612231339）：成功。ユーザーの判断で、このゲームの `Info.plist` に `ITSAppUsesNonExemptEncryption` を `false` で入れた。暗号や通信の機能を足した時は見直す。
+- **別のゲームの初めての送信**（非公開の three.js のゲーム、版 1.0、ビルド 202612240548、内部テスター専用、2026-12-24）：成功。46 MB。約 5 分後の確認で「テスト中」になっていた。ユーザーの判断で、このゲームも `ITSAppUsesNonExemptEncryption` は `false`。
+- **アプリの登録がない時**：送信は `Error Downloading App Information` で止まる。先に Apple Developer で App ID を、App Store Connect でアプリを登録する。
 - **止まるべき場合**：シミュレーター用のアプリ、アイコンのないアプリ、中身の足りない API キーの設定、この Mac のフォルダー名が入ったアプリ。どれも送る前に理由を出して停止。
 
 ## まだ確かめていないこと

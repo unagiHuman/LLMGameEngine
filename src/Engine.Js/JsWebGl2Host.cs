@@ -57,6 +57,9 @@ public sealed class JsWebGl2Host : IDisposable
     private long sequence;
     private PointerButtons buttons;
     private bool inFrame, firstFrameKeepsPart, resetPending;
+    // The frame as the script ended it. JavaScriptCore runs the promise jobs that wait before CallMethod returns: what they
+    // write comes after this frame, like everything else between two frames.
+    private WebGl2CommandFrame ended;
 
     /// <summary>Game-thread C# time spent inside gl callbacks (big-data copies, ring overflow, GLSL link), Stopwatch ticks.</summary>
     public long CallbackTicks { get; private set; }
@@ -175,11 +178,21 @@ public sealed class JsWebGl2Host : IDisposable
             host["font"] = JSValue.CreateFunction("font", a => JSValue.CreateStringUtf16(JsFontOutlines.Font((string)a[0], a[1].GetValueInt32(), a[2].GetValueInt32())));
             host["glyphs"] = JSValue.CreateFunction("glyphs", a =>
                 JSValue.CreateStringUtf16(JsFontOutlines.Glyphs((string)a[0], a[1].GetValueInt32(), a[2].GetValueInt32(), (string)a[3])));
+            host["endFrame"] = JSValue.CreateFunction("endFrame", a =>
+            {
+                if (!inFrame || firstFrameKeepsPart) return JSValue.Undefined; // a page that draws while its module loads
+                ended = Take(a[0].GetValueInt32()); inFrame = false;
+                return JSValue.Undefined;
+            });
             host["readPixels"] = JSValue.CreateFunction("readPixels", a =>
             {
                 // Synchronous like WebGL: the frame so far goes to the engine, which completes it; then a new ring part.
-                var frame = Take(a[1].GetValueInt32());
+                // Between frames the large data waits in pending: the words written since the last frame refer to it.
+                bool between = !inFrame && !firstFrameKeepsPart;
+                if (ended is { } before) { submit(before, true); ended = null; } // a promise job right after the frame: the frame comes first
+                var frame = Take(a[1].GetValueInt32(), between);
                 submit(frame, true);
+                if (between) { pending.Reset(); foreach (IDisposable done in pendingApart) done.Dispose(); pendingApart.Clear(); }
                 var dst = a[2].GetTypedArrayData<byte>();
                 frame.CopyReadback(dst);
                 LastReadback = dst.ToArray();
@@ -222,9 +235,14 @@ public sealed class JsWebGl2Host : IDisposable
         var argv = new JSValue[args.Length + 1];
         for (int i = 0; i < args.Length; i++) argv[i] = Value(args[i]);
         argv[^1] = b;
-        inFrame = true;
-        try { return Take(JSValue.Global.CallMethod(function, argv).GetValueInt32()); }
-        finally { inFrame = false; }
+        inFrame = true; ended = null;
+        try
+        {
+            int end = JSValue.Global.CallMethod(function, argv).GetValueInt32();
+            if (inFrame) return Take(end); // a function that does not call endFrame
+            return ended ?? Take(part * partWords); // submitted already by a readPixels: nothing is left of the frame
+        }
+        finally { inFrame = false; ended = null; }
     }
 
     /// <summary>Call a script function with string/number arguments (no drawing). Returns its result as a string.</summary>
@@ -409,8 +427,9 @@ public sealed class JsWebGl2Host : IDisposable
         if (partBuffers[k] is { } buffers) { foreach (var b in buffers) freeBuffers.Add((b, turn)); buffers.Clear(); freeBufferLists.Push(buffers); partBuffers[k] = null; }
         if (partSegments[k] is { } segments) { segments.Clear(); freeSegmentLists.Push(segments); partSegments[k] = null; }
     }
-    private WebGl2CommandFrame Take(int end)
+    private WebGl2CommandFrame Take(int end, bool between = false)
     {
+        var large = between ? pendingApart : apart[part];
         int b = part * partWords;
         if (end < b || end > b + partWords) throw new InvalidOperationException($"JS_RING_END end={end} part={part}");
         // Words written after this point (between frames) start a new list, carried into the next frame. The frame's buffers
@@ -427,8 +446,8 @@ public sealed class JsWebGl2Host : IDisposable
         bool reset = resetPending; resetPending = false;
         return new WebGl2CommandFrame
         {
-            Words = ring.Memory.Slice(b, end - b), Overflow = segments, Arena = arenas[part].Share(),
-            ArenaApart = apart[part].Count == 0 ? [] : apart[part].ConvertAll(a => (ReadOnlyMemory<byte>)a.Memory[..a.Used]),
+            Words = ring.Memory.Slice(b, end - b), Overflow = segments, Arena = (between ? pending : arenas[part]).Share(),
+            ArenaApart = large.Count == 0 ? [] : large.ConvertAll(a => (ReadOnlyMemory<byte>)a.Memory[..a.Used]),
             Sequence = ++sequence, ResetContext = reset,
         };
     }
