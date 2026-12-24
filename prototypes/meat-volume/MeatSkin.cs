@@ -127,6 +127,7 @@ public sealed class MeatSkin
     public void Step() { long t = System.Diagnostics.Stopwatch.GetTimestamp(); Advance(); StepTime += (System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds - StepTime) * .05; }
     private void Advance()
     {
+        Undercut();
         if (changed) { changed = false; busy = Apiece(links.Where(l => (!stuck[l.A] || !stuck[l.B]) && !Sleeps(l.A))); }
         if (fur) Rouse(); soft.Tugs.Clear(); if (busy.Length == 0 && held.Count == 0) return; if (pulls.Length != x.Count) pulls = new Vector3[x.Count]; Array.Clear(pulls); const float h = MeatSoft.StepTime / Substeps; int count = x.Count;
         // The meat below each free point is found once per step.
@@ -144,7 +145,7 @@ public sealed class MeatSkin
             // The fingers pull only so hard: they wait when the sheet is tight.
             float reach = .0002f * Math.Clamp(1.5f - tight / (fur ? .13f : .12f), fur ? 0 : .03f, 1);
             foreach (var (n, offset) in held) { var pull = (hand + offset - x[n]) * .4f; float l = pull.Length(); if (l > reach) pull *= reach / l; x[n] += pull; }
-            Array.Clear(load); if (fur) Apart(give, was); tight = Tighten(give, load); // the sides have the last word, or layers would stretch the hide
+            Array.Clear(load); if (fur) Apart(give, was); tight = Tighten(give, load); strain = tight; // the sides have the last word, or layers would stretch the hide
             for (int n = 0; n < count; n++)
             {
                 if (stuck[n])
@@ -411,7 +412,7 @@ public sealed class MeatSkin
                 // Each side holds on to the meat on its own side of the cut.
                 int own = rest[n].Anchor; float far = 0; foreach (int f in group) foreach (int c in new[] { faces[f].A, faces[f].B, faces[f].C }) { float d = MathF.Abs(Vector3.Dot(x[c] - a0, plane)); if (d > far) { far = d; own = rest[c].Anchor; } }
                 if (first) { first = false; if (list.Count > group.Count) { rest[n] = rest[n] with { Anchor = own }; hooks[n] = soft.Attach(rest[n]); } continue; }
-                int copy = Add(rest[n]); x[copy] = x[n]; v[copy] = v[n]; place[copy] = place[n]; up[copy] = up[n]; rest[copy] = rest[n] with { Anchor = own }; hooks[copy] = soft.Attach(rest[copy]); stuck[copy] = stuck[n]; worn[copy] = worn[n];
+                int copy = Add(rest[n]); x[copy] = x[n]; v[copy] = v[n]; place[copy] = place[n]; up[copy] = up[n]; rest[copy] = rest[n] with { Anchor = own }; hooks[copy] = soft.Attach(rest[copy]); stuck[copy] = stuck[n]; worn[copy] = worn[n]; slit.Add(n); slit.Add(copy);
                 foreach (int f in group) { var t = faces[f]; foreach (int c in new[] { t.A, t.B, t.C }) if (c != n && cut.Contains(n < c ? (n, c) : (c, n))) cut.Add((c, copy)); }
                 foreach (int f in group) { var t = faces[f]; faces[f] = (t.A == n ? copy : t.A, t.B == n ? copy : t.B, t.C == n ? copy : t.C); }
             }
@@ -438,6 +439,72 @@ public sealed class MeatSkin
             found = (rest[n] with { Position = Mix(rest[a].Position, rest[b].Position, rest[c].Position), Normal = Vector3.Normalize(Mix(rest[a].Normal, rest[b].Normal, rest[c].Normal)) }, Mix(x[a], x[b], x[c]));
         }
         if (found is not { } now) return; rest[n] = now.Uncut; x[n] = now.At; hooks[n] = soft.Attach(rest[n]); if (hooks[n].Cell >= 0) { var (p, normal) = soft.DeformNow(hooks[n], rest[n].Normal); place[n] = p + normal * Gap; up[n] = normal; }
+    }
+
+    private readonly HashSet<int> slit = [];
+    /// <summary>For checks: from where to where the cut goes along the leg, and the hide itself, millimetres.</summary>
+    public string SlitSpan => slit.Count == 0 ? "" : $"{slit.Min(n => x[n].X) * 1000:F0}..{slit.Max(n => x[n].X) * 1000:F0} of {x.Min(p => p.X) * 1000:F0}..{x.Max(p => p.X) * 1000:F0}";
+    /// <summary>Hide is stretched over the body: along a finished cut its edges draw back a little and show the meat between them.</summary>
+    public void Gape()
+    {
+        if (slit.Count == 0) return; var mine = new Dictionary<int, List<int>>(); for (int f = 0; f < faces.Count; f++) foreach (int c in new[] { faces[f].A, faces[f].B, faces[f].C }) if (slit.Contains(c)) { if (!mine.TryGetValue(c, out var l)) mine[c] = l = []; l.Add(f); }
+        foreach (var (n, list) in mine)
+        {
+            if (!stuck[n] || !rim[n]) continue; Vector3 mean = default; int many = 0; foreach (int f in list) foreach (int c in new[] { faces[f].A, faces[f].B, faces[f].C }) if (!slit.Contains(c)) { mean += x[c]; many++; } if (many == 0) continue;
+            var way = mean / many - x[n]; float far = way.Length(); if (far > .001f) Shift(n, list, x[n] + way * Math.Min(.45f, .0030f / far));
+        }
+        slit.Clear(); Knit();
+    }
+
+    /// <summary>What the line of sight meets first of the sheet: how far, whether it still sticks there, and how far the nearest place is that fingers can get hold of.</summary>
+    public (float Far, bool Stuck, float Reach, int Sheet)? Under(Vector3 eye, Vector3 way)
+    {
+        float best = float.MaxValue; int under = -1; bool firm = false;
+        foreach (var (a, b, c) in faces)
+        {
+            Vector3 e1 = x[b] - x[a], e2 = x[c] - x[a], s = Vector3.Cross(way, e2); float det = Vector3.Dot(e1, s); if (MathF.Abs(det) < 1e-14f) continue; var from = eye - x[a]; float u = Vector3.Dot(from, s) / det; if (u < 0 || u > 1) continue;
+            var r = Vector3.Cross(from, e1); float w = Vector3.Dot(way, r) / det, t = Vector3.Dot(e2, r) / det; if (w >= 0 && u + w <= 1 && t > 0 && t < best) { best = t; under = a; firm = stuck[a] && stuck[b] && stuck[c]; }
+        }
+        if (under < 0) return null; return (best, firm, Edge(eye + way * best, sheet[under]) is { } n ? Vector3.Distance(x[n], eye + way * best) : float.MaxValue, sheet[under]);
+    }
+    private int? Edge(Vector3 at, int own = -1)
+    {
+        int? found = null; float best = float.MaxValue; for (int n = 0; n < x.Count; n++) if ((rim[n] || !stuck[n]) && (own < 0 || sheet[n] == own)) { float d = Vector3.DistanceSquared(x[n], at); if (d < best) (best, found) = (d, n); }
+        return found;
+    }
+    /// <summary>For checks: how much of one sheet still sticks, and where.</summary>
+    public (int Count, Vector3 Middle) Rests(int own) { int many = 0; Vector3 sum = default; for (int n = 0; n < x.Count; n++) if (stuck[n] && sheet[n] == own && hooks[n].Cell >= 0) { many++; sum += place[n]; } return (many, sum / Math.Max(1, many)); }
+    /// <summary>The pinched sheet does not stick to anything any more.</summary>
+    public bool Loose => held.Count > 0 && Rests(sheet[held[0].Point]).Count == 0;
+    public bool Near(Vector3 at, float reach) => Edge(at) is { } n && Vector3.Distance(x[n], at) < reach;
+    /// <summary>Pinches the nearest edge or loose part within reach of a point. Returns the place it was taken at.</summary>
+    public Vector3? Pinch(Vector3 at, float reach, int own = -1)
+    {
+        if (Edge(at, own) is not { } under || Vector3.Distance(x[under], at) > reach) return null; held.Clear(); hand = x[under];
+        var next = new Dictionary<int, List<int>>(); foreach (var l in links) if (l.Firm == 1) { next.TryAdd(l.A, []); next.TryAdd(l.B, []); next[l.A].Add(l.B); next[l.B].Add(l.A); } if (!next.ContainsKey(under)) return null;
+        var taken = new List<int> { under }; var seen = new HashSet<int> { under }; for (int k = 0; k < taken.Count; k++) foreach (int n in next[taken[k]]) if (Vector3.Distance(x[n], hand) < grip && seen.Add(n)) taken.Add(n);
+        foreach (int n in taken) { held.Add((n, x[n] - hand)); if (stuck[n]) { stuck[n] = false; changed = true; } } return hand;
+    }
+
+    /// <summary>The other hand works a knife below the hide by itself while the hide is pulled.</summary>
+    public bool Helped { get; set; }
+    /// <summary>That knife, from the handle to the tip, and the way it goes. Nothing while there is no work for it.</summary>
+    public (Vector3 A, Vector3 B, Vector3 Travel)? Blade { get; private set; }
+    public string Trace => $"front {fronts}, strain {strain:F3}, pinched {Pinched * 1000:F0}, hand {hand * 1000:F0}, free {Free}, knife {Blade?.B * 1000:F0}"; private int fronts;
+    private float saw; private int swing = 1; private Vector3 row; private float strain;
+    /// <summary>The knife goes to and fro along the line where hide and meat meet, and parts it only beside the fingers and where the hide is lifted or drawn tight: who does not pull gets nothing.</summary>
+    private void Undercut()
+    {
+        if (!Helped || held.Count == 0) { Blade = null; row = default; return; }
+        const float half = .022f, lifted = .0012f, speed = .34f; int mine = sheet[held[0].Point]; var front = new List<int>(); var fingers = held.Select(p => p.Point).ToHashSet(); Vector3 mean = default, ahead = default;
+        if (strain > .03f) foreach (var l in links) { if (l.Firm != 1 || stuck[l.A] == stuck[l.B]) continue; int s = stuck[l.A] ? l.A : l.B, f = stuck[l.A] ? l.B : l.A; if (sheet[s] != mine || hooks[s].Cell < 0 || !fingers.Contains(f) && Vector3.DistanceSquared(x[f], place[f]) < lifted * lifted && Vector3.Distance(x[s], x[f]) < 1.03f * l.Length) continue; front.Add(s); mean += place[s]; ahead += place[s] - place[f]; }
+        fronts = front.Count; if (front.Count < 2) { Blade = null; return; } mean /= front.Count;
+        // The line runs across the way the parting goes.
+        var normal = Vector3.Zero; foreach (int n in front) normal += up[n]; var line = Vector3.Cross(normal, ahead); if (line.LengthSquared() < 1e-14f) { Blade = null; return; } line = Vector3.Normalize(line); if (Vector3.Dot(line, row) < 0) line = -line; row = row == default ? line : Vector3.Normalize(row * .9f + line * .1f);
+        float lo = front.Min(n => Vector3.Dot(place[n] - mean, row)), hi = front.Max(n => Vector3.Dot(place[n] - mean, row)); saw += swing * speed * MeatSoft.StepTime; if (saw > hi) (saw, swing) = (hi, -1); else if (saw < lo) (saw, swing) = (lo, 1);
+        Vector3 at = default, face = default; float all = 0; foreach (int n in front) { float d = MathF.Abs(Vector3.Dot(place[n] - mean, row) - saw); float w = 1 / (.004f + d); w *= w; at += place[n] * w; face += up[n] * w; all += w; if (d > half) continue; worn[n] += .34f; if (worn[n] > 1) { stuck[n] = false; v[n] = default; changed = true; } }
+        at /= all; face = Vector3.Normalize(face); var travel = Vector3.Normalize(ahead); travel = Vector3.Normalize(travel - face * Vector3.Dot(travel, face)); var lies = Vector3.Normalize(Vector3.Cross(face, travel)); if (lies.X < 0) lies = -lies;
+        var next = (A: at + lies * .13f + face * .012f, B: at - lies * .025f + face * .0015f, travel); Blade = Blade is { } was ? (Vector3.Lerp(was.A, next.A, .3f), Vector3.Lerp(was.B, next.B, .3f), travel) : next;
     }
 
     /// <summary>Pinches the sheet where the line of sight meets it, if an edge or a loose part is near enough to get hold of. Returns the distance.</summary>

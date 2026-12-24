@@ -62,13 +62,13 @@ public sealed class MeatMeal(MeatVolume volume, MeatSoft soft, MeatHeat heat)
 
     public enum Answer { Yes, Nothing, TooBig }
 
-    /// <summary>Brings the lump of this grain to the mouth, or takes the next bite of the one in the hand.</summary>
-    public Answer Begin(int grain, Vector3 eye, Vector3 target)
+    /// <summary>Brings the lump of this grain to the mouth, or takes the next bite of the one in the hand. Moved: how far it was carried already, so that it goes back to where it lay.</summary>
+    public Answer Begin(int grain, Vector3 eye, Vector3 target, Vector3 moved = default)
     {
         if (Active) { if (phase is Phase.Show or Phase.Lower) Next(); else again = true; return Answer.Yes; }
         int piece = soft.PieceOf(grain); if (piece < 0) return Answer.Nothing; var own = Own(piece); if (Kilograms(own.Count) > Heaviest) return Answer.TooBig;
         (this.eye, forward) = (eye, Vector3.Normalize(target - eye)); side = Vector3.Normalize(Vector3.Cross(forward, Vector3.UnitY)); up = Vector3.Cross(side, forward); towards = Vector3.Normalize(-(forward with { Y = 0 })); leaning = now = 0;
-        Finished = false; if (!Hold(own)) return Answer.Nothing; home = soft.Hand; ToMouth(own, 44); return Answer.Yes;
+        Finished = false; if (!Hold(own)) return Answer.Nothing; home = soft.Hand - moved; ToMouth(own, 44); return Answer.Yes;
     }
 
     /// <summary>Lets go of the lump where it is.</summary>

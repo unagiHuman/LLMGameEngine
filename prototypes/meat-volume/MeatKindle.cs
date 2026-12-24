@@ -95,10 +95,10 @@ public sealed class MeatKindle
         Step.Drill when Ember > 0 => ("", "火種ができた！ そのまま"),
         Step.Drill when Tip > 300 => ("", "その調子。焦げた粉がたまっている"),
         Step.Drill when Tip > 170 => ("", "煙が出てきた。もっと速く"),
-        Step.Drill => Lost > 0 ? ("", "火種が消えた。もう一度、左右に大きくこする") : ("", "左ドラッグで、弓を左右に大きく動かす"),
+        Step.Drill => Lost > 0 ? ("", "火種が消えた。もう一度、左右に大きくこする") : ("", "弓をつかんで、左右に大きく動かす"),
         Step.Carry => ("", "火種を火口へ移す"),
         Step.Blow when spent || Air < .05f => ("", "息を吸って"),
-        Step.Blow => ("", "左ボタンを押している間、息を吹きかける"),
+        Step.Blow => ("", "押している間、息を吹きかける"),
         Step.Lay => ("着火！", ""),
         _ => ("", ""),
     };

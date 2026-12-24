@@ -56,7 +56,7 @@ internal sealed class MeatScene
         board = Slab("board", new(-.27f, low - .025f, -soft.BoardHalf.Y), new(.27f, low, soft.BoardHalf.Y));
         soft.PlateMiddle = new(.425f, 0); soft.PlateHalf = new(.13f, .15f); soft.PlateTop = low; Heat = new(volume, soft); Smoke = new(Heat); Juice = new(volume, soft, Heat);
         plate = Slab("plate", new(.295f, low - .025f, -.15f), new(.555f, low, .15f));
-        knife = Slab("knife", new(-.5f, -.5f, -.5f), new(.5f, .5f, .5f)); knife = knife with { Vertices = [.. knife.Vertices.ToArray().Select(c => new ForwardVertex(c.Position, c.Normal, new(10, 0)))] };
+        knife = Knife();
         if (fire) { Heat.Fire = Juice.Fire = Fire = new(soft); soft.TableTop = Fire.Ground; camp = Fire.Camp.Still(Hash, soft.BoardHalf); if (kindle) Kindle = new(Fire); }
         ForwardMaterial M(string id, float roughness, Dictionary<string, Texture2DAsset>? textures = null) =>
             new(id, Vector4.One, 0, roughness, [255, 255, 255, 255], Hash, "MeatScene") { ProgramBinding = new(id, textures: textures) };
@@ -274,7 +274,7 @@ internal sealed class MeatScene
         var (origin, direction) = Ray(at); float best = float.MaxValue; int grain = -1;
         foreach (var m in meshes.Values)
         {
-            var vertices = m.Drawn.Vertices; var indices = m.Drawn.Indices;
+            if (m.Drawn is null) continue; var vertices = m.Drawn.Vertices; var indices = m.Drawn.Indices;
             for (int i = 0; i < indices.Length; i += 3)
             {
                 Vector3 a = vertices[indices[i]].Position, e1 = vertices[indices[i + 1]].Position - a, e2 = vertices[indices[i + 2]].Position - a;
@@ -339,6 +339,17 @@ internal sealed class MeatScene
         return new(binding, new([.. list], materials, [.. instances], camera) { Environment = Fire is null ? Room.Value : Night.Value, Lighting = Fire?.Lights() }, "Desktop", true, false, []) { DepthPrepass = true }; // without it every hidden cut face is shaded too
     }
 
+    /// <summary>A hunter's knife in a unit box: the handle at -x, the tip at +x, the edge at -y.</summary>
+    private static ForwardMesh Knife()
+    {
+        var v = new List<ForwardVertex>(); var idx = new List<uint>(); Shape([new(-.24f, -.42f), new(.16f, -.50f), new(.32f, -.42f), new(.43f, -.22f), new(.50f, .10f), new(.36f, .32f), new(.20f, .42f), new(-.24f, .42f)], .5f, 10); Shape([new(-.50f, -.30f), new(-.44f, -.38f), new(-.24f, -.30f), new(-.22f, -.48f), new(-.20f, -.48f), new(-.20f, .46f), new(-.24f, .46f), new(-.46f, .44f), new(-.50f, .34f)], 5, 20);
+        return new ForwardMesh("knife", [.. v], [.. idx], Hash, "MeatScene") { VertexColors = [.. Enumerable.Repeat(Vector4.One, v.Count)] };
+        void Shape(Vector2[] line, float thick, float mark)
+        {
+            foreach (float side in new[] { 1f, -1f }) { uint s = (uint)v.Count; v.Add(new(new((line[0].X + line[^1].X + line[2].X) / 3, 0, thick * side), Vector3.UnitZ * side, new(mark, 0))); foreach (var p in line) v.Add(new(new(p, thick * side), Vector3.UnitZ * side, new(mark, 0))); for (uint n = 0; n < line.Length; n++) { uint a = s + 1 + n, b = s + 1 + (n + 1) % (uint)line.Length; idx.AddRange(side > 0 ? [s, a, b] : [s, b, a]); } }
+            for (int n = 0; n < line.Length; n++) { Vector2 p = line[n], q = line[(n + 1) % line.Length]; var normal = Vector3.Normalize(new(q.Y - p.Y, p.X - q.X, 0)); uint s = (uint)v.Count; foreach (var c in new[] { new Vector3(p, -thick), new(q, -thick), new(q, thick), new(p, thick) }) v.Add(new(c, normal, new(mark, 0))); idx.AddRange([s, s + 1, s + 2, s, s + 2, s + 3]); }
+        }
+    }
     private static ForwardMesh Slab(string id, Vector3 lo, Vector3 hi)
     {
         var v = new List<ForwardVertex>(); var idx = new List<uint>(); var c = (lo + hi) / 2; var h = (hi - lo) / 2;
@@ -513,7 +524,8 @@ internal static class MeatGlsl
             return mix(two.x, two.y, f.z);
         }
         void main() {
-            if (vUv.x > 5.0) { materialBaseColor = vec3(0.62, 0.64, 0.67); materialMetallic = 0.6; materialRoughness = 0.28; } // the knife shares this program
+            if (vUv.x > 15.0) { materialBaseColor = vec3(0.075, 0.034, 0.015); materialMetallic = 0.0; materialRoughness = 0.55; } // its handle
+            else if (vUv.x > 5.0) { materialBaseColor = vec3(0.62, 0.64, 0.67); materialMetallic = 0.6; materialRoughness = 0.28; } // the knife shares this program
             else {
             float speck = fast(vWorldPosition * 520.0), cloud = fast(vWorldPosition * 21.0);
             materialBaseColor = vec3(0.030, 0.019, 0.012) * exp(-1.6 * max(length(vWorldPosition.xz - vec2(0.2, 0.0)) - 0.25, 0.0)) * (0.7 + 0.6 * cloud) * (0.9 + 0.2 * speck);

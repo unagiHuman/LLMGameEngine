@@ -50,13 +50,31 @@ internal sealed class MeatWords
         var canvas = new UiCanvas(Width, Height); for (int n = 0; n < 12; n++) canvas.AddPanel(new(0, 0, 640 + n * 24, 176 + n * 7), new(0, 0, 0, .055f)); /* a soft shade below the words */ float x = 60; for (int n = 0; n < steps.Length; n++) { bool here = n == now; int size = here ? 38 : 28; Put(canvas, Side(steps[n], size), x, here ? 44 : 52, here ? Gold : done[n] ? Pale : Dim, 1); float wide = steps[n].Length * size; canvas.AddPanel(new(x + 2, 104, wide, here ? 4 : 2), new(here ? Gold : done[n] ? Pale : Dim, here ? 1 : .7f)); x += wide + 34; }
         if (hint.Length > 0) Put(canvas, Side(hint, 27), 60, 122, Pale, Ease(age / .3f)); return canvas.Build();
     }
+    /// <summary>Words to click. The rectangles are in the picture's 1920 by 1080.</summary>
+    public UiLayer? Buttons(IReadOnlyList<(string Text, UiBounds At)> list, Vector2 pointer)
+    {
+        if (list.Count == 0) return null; var canvas = new UiCanvas(Width, Height); foreach (var (text, r) in list) { bool on = Inside(r, pointer); canvas.AddPanel(r, new(on ? new Vector3(.30f, .16f, .03f) : new(.03f, .025f, .02f), on ? .92f : .72f)); canvas.AddPanel(new(r.X, r.Y + r.Height - 3, r.Width, 3), new(Gold, on ? 1 : .55f)); Put(canvas, Side(text, 28), r.X + 24, r.Y + 4, on ? Pale : Gold, 1); } return canvas.Build();
+    }
+    public static bool Inside(UiBounds r, Vector2 at) => at.X * Width >= r.X && at.X * Width < r.X + r.Width && at.Y * Height >= r.Y && at.Y * Height < r.Y + r.Height;
+    /// <summary>Beside the pointer: what a press would do there.</summary>
+    public UiLayer Mark(string text, Vector2 at)
+    {
+        var canvas = new UiCanvas(Width, Height); var t = Side(text, 24); float x = Math.Clamp(at.X * Width + 26, 0, Width - text.Length * 24 - 40), y = Math.Clamp(at.Y * Height + 18, 0, Height - 60); canvas.AddPanel(new(x - 10, y + 4, text.Length * 24 + 20, 40), new(0, 0, 0, .5f)); Put(canvas, t, x, y, Pale, 1); return canvas.Build();
+    }
+    /// <summary>For films: where the pointer is, and whether its button is down.</summary>
+    public UiLayer Dot(Vector2 at, bool down) { var canvas = new UiCanvas(Width, Height); var t = Side(down ? "●" : "○", 44); Put(canvas, t, at.X * Width - 23, at.Y * Height - t.Height / 2f, down ? Gold : Pale, 1); return canvas.Build(); }
+    /// <summary>The near edge of the picture, where meat is let go to be eaten.</summary>
+    public UiLayer Mouth(bool here)
+    {
+        var canvas = new UiCanvas(Width, Height); for (int n = 0; n < 8; n++) canvas.AddPanel(new(0, 908 + n * 12, Width, 172 - n * 12), new(here ? new Vector3(.36f, .17f, .02f) : new(0, 0, 0), here ? .10f : .06f)); Middle(canvas, here ? "離すと食べる" : "ここへ引き寄せて食べる", 36, 978, here ? new(1, .82f, .40f) : Pale, 1); return canvas.Build();
+    }
     /// <summary>The evening is over: one dish, and what it took.</summary>
     public UiLayer Plate(MeatNight.Summary dish, float age)
     {
         var canvas = new UiCanvas(Width, Height); float a = Ease(age / .5f); canvas.AddPanel(new(0, 170, Width, 740), new(.004f, .003f, .003f, .80f * a)); canvas.AddPanel(new(0, 170, Width, 3), new(Gold, .8f * a)); canvas.AddPanel(new(0, 907, Width, 3), new(Gold, .8f * a));
         Middle(canvas, "今夜の一皿", 34, 200, Dim * 1.6f, a); Middle(canvas, dish.Dish, 80, 262, Pale, Ease((age - .4f) / .5f)); Middle(canvas, new string('★', dish.Stars) + new string('☆', 3 - dish.Stars), 56, 392, dish.Stars > 0 ? Gold : Dim, Ease((age - 1.0f) / .4f));
         for (int n = 0; n < dish.Lines.Count; n++) { float b = Ease((age - 1.4f - .2f * n) / .4f); if (b <= 0) continue; Put(canvas, Side(dish.Lines[n].Name, 32), 640, 510 + n * 56, Dim * 1.6f, b); Put(canvas, Side(dish.Lines[n].Value, 32), 980, 510 + n * 56, Pale, b); }
-        Middle(canvas, dish.Words, 34, 764, Pale, Ease((age - 2.4f) / .5f)); Middle(canvas, "R でもう一度　　Esc で終わる", 26, 846, Gold, Ease((age - 3.0f) / .5f)); return canvas.Build();
+        Middle(canvas, dish.Words, 34, 764, Pale, Ease((age - 2.4f) / .5f)); return canvas.Build();
     }
     private static float Ease(float t) { t = Math.Clamp(t, 0, 1); return t * t * (3 - 2 * t); }
 }

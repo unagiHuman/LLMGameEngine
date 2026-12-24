@@ -180,7 +180,7 @@ internal sealed class MeatCamp(MeatFire fire)
                 // Dry split wood, scorched where vColor.g is low.
                 float grain = fast(vec3(vUv.y * 24.0, run * 14.0, 2.0) + p * vec3(12.0, 160.0, 160.0)), line = 0.5 + 0.5 * sin(p.z * 1500.0 + 6.0 * big); c = mix(vec3(0.23, 0.150, 0.082), vec3(0.42, 0.305, 0.185), 0.55 * grain + 0.25 * line + 0.2 * mid); c = mix(vec3(0.012, 0.009, 0.007), c, smoothstep(0.1, 0.9, vColor.g)); e = vec3(2.2, 0.28, 0.016) * smoothstep(0.1, 1.0, vColor.r) * step(vColor.r, 0.995) * (0.4 + 0.6 * fine);
             } else {
-                c = vec3(0.62, 0.64, 0.67); materialMetallic = 0.6; rough = 0.28;
+                bool wooden = vUv.x > 15.0; c = wooden ? vec3(0.075, 0.034, 0.015) : vec3(0.62, 0.64, 0.67); materialMetallic = wooden ? 0.0 : 0.6; rough = wooden ? 0.55 : 0.28;
             }
             c /= 1.0 + pow(length(p.xz - vec2(0.425, 0.0)) / 1.1, 3.0);
             materialBaseColor = c / max(vColor.rgb, vec3(0.05)); materialRoughness = rough; materialEmission = e;

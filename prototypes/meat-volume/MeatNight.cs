@@ -14,6 +14,14 @@ internal sealed class MeatNight(MeatVolume volume, MeatSoft soft, MeatScene scen
     public const float Portion = 40;
     private const int Every = 7; private readonly float gram = (float)(volume.H * volume.H * volume.H * 1.06e6); private readonly int whole = scene.Skin?.Points ?? 0;
     private readonly HashSet<int> freed = []; private readonly List<(Taste Taste, string Name)> eaten = []; private int looked; private bool open;
+    /// <summary>Points of the hide that the blade has doubled: how long the cut is.</summary>
+    public int Slit => (scene.Skin?.Points ?? 0) - whole;
+    /// <summary>The blade is still on its way.</summary>
+    public bool Cutting { get; set; }
+    /// <summary>The hide was opened far enough to be drawn off.</summary>
+    public bool Open => open;
+    /// <summary>A piece is cooked enough to be worth eating.</summary>
+    public bool Cooked => Done[3];
 
     public Aim Now { get; private set; } = Aim.Title;
     /// <summary>Seconds since the first click, and since the present aim began.</summary>
@@ -71,36 +79,37 @@ internal sealed class MeatNight(MeatVolume volume, MeatSoft soft, MeatScene scen
         for (int kind = 1; kind <= MeatLeg.Muscles; kind++) if (all[kind] > 0 && off[kind] > .7f * all[kind] && freed.Add(kind) && !Done[4]) News = $"{MeatLeg.Names[kind]}が取れた　{off[kind] * Every * gram:F0} g";
         // Meat with the hide still on it is not ready for the fire.
         foreach (int covered in lumps.Keys.Where(p => scene.Skin?.Covers(p) == true).ToArray()) lumps.Remove(covered);
-        float bare = scene.Skin is { } skin ? skin.Free / (float)skin.Points : 1; Done[0] = Lit; Done[1] |= bare > .55f || lumps.Count > 0; Done[2] |= lumps.Count > 0; open |= scene.Skin is { } cut && cut.Points > whole;
+        float bare = scene.Skin is { } skin ? skin.Free / (float)skin.Points : 1; Done[0] = Lit; Done[1] |= bare > .85f || lumps.Count > 0; Done[2] |= lumps.Count > 0; open |= Slit >= 30;
         // The largest piece over the fire: how far each side has browned.
         Lump? frying = null; int its = -1; if (scene.Fire is { } fire) foreach (var (p, l) in lumps) if (fire.Over(l.Middle) && l.Middle.Y < fire.Top + .07f && (frying is null || l.Count > frying.Count)) (frying, its) = (l, p);
         float core = 0; if (frying is not null)
         {
             float middle = frying.Middle.Y; for (int i = 0; i < volume.Inside.Length; i += Every) { if (!volume.Inside[i] || soft.PieceOf(i) != its) continue; bool skinned = false; for (int axis = 0; axis < 3; axis++) skinned |= !volume.Linked(i, axis) || !volume.Linked(i - volume.Step(axis), axis); if (!skinned) continue; frying.Skin++; if (heat.Brown[i] > 2.6f) frying.Black++; if (soft.At(i).Y < middle) { frying.Low++; frying.Under += heat.Brown[i]; } else { frying.High++; frying.Over += heat.Brown[i]; } }
-            core = Coldest(frying);
+            core = (Coldest(frying) + Usual(frying)) / 2; // between the coldest mouthful and the usual one: the first alone called too late, and most of the slice was overdone
         }
         float best = lumps.Count == 0 ? 0 : lumps.Values.Max(Coldest); Done[3] |= best >= 48;
         if (!Lit && !Away) Go(Aim.Fire); else if (!Done[1]) Go(Aim.Hide); else if (lumps.Count == 0 && !Done[4]) Go(Aim.Meat); else if (!Lit) Go(Aim.Fire); else Go(Done[3] ? Aim.Eat : Aim.Grill);
         Hint = Now switch
         {
-            Aim.Fire when Away => "肉は用意できた。T で焚き火へ戻り、火を起こす",
-            Aim.Fire => scene.Kindle!.Now == MeatKindle.Step.Drill ? "先に肉をさばくなら T" : "",
-            Aim.Hide when !open => "右ドラッグで、脚の上に長い切れ目を入れる",
-            Aim.Hide when bare < .10f => "切れ目の端を左ドラッグでつまみ、外へめくる",
-            Aim.Hide => "Q で刃を寝かせ、左でめくりながら右も押すと、付け根がはがれる",
-            Aim.Meat => "筋肉を左ドラッグでつまんで引き離す。骨の際は右ドラッグで切る",
-            _ when lumps.Count == 0 => Done[4] ? "肉をもっと外すか、Enter でごちそうさま" : "",
-            _ when frying is null => Done[4] ? "次の肉を網へ運ぶか、Enter でごちそうさま" : best >= 48 ? "肉に重ねて Space でかじる" : "肉を左ドラッグで網へ運ぶ。右ドラッグで薄く切ると早く焼ける",
+            Aim.Fire when Away => "肉は用意できた。右上の「焚き火へ」で戻り、火を起こす",
+            Aim.Fire => "",
+            Aim.Hide when !open => Slit > 0 && !Cutting ? "切れ目が短い。脚の端から端まで、続けてなぞる" : "脚の外から、端から端まで長くなぞって切る",
+            Aim.Hide when bare < .10f => "切れ目の端をつまんで、外へ引く",
+            Aim.Hide => "引き続けると、包丁が付け根をはがしていく。反対側もめくる",
+            Aim.Meat => "筋肉をつかんで引き離す。肉の外からなぞると切れる",
+            _ when lumps.Count == 0 => Done[4] ? "肉をもっと外すか、「ごちそうさま」で終える" : "",
+            _ when frying is null => Done[4] ? "次の肉を網へ運ぶか、「ごちそうさま」で終える" : best >= 48 ? "肉をつかみ、手前へ引き寄せて食べる" : "肉をつかんで網へ運ぶ。外からなぞって薄く切ると早く焼ける",
             _ when frying.Black > .30f * frying.Skin => "焦げてきた！　火から離そう",
-            _ when frying.Low > 0 && frying.High > 0 && frying.Under / frying.Low > .28f && frying.Over / frying.High < .12f => "下の面に焼き目がついた。肉に重ねて F で裏返す",
+            _ when frying.Low > 0 && frying.High > 0 && frying.Under / frying.Low > .28f && frying.Over / frying.High < .12f => "下の面に焼き目がついた。肉をクリックして裏返す",
             _ when core < 48 => "中はまだ冷たい。じっくり焼く",
             _ when core < 56 => "中はレア。もう少しで、いちばんうまい",
-            _ when core < 62 => "今が食べごろ！　肉に重ねて Space でかじる",
-            _ => "よく火が通った。肉に重ねて Space でかじる",
+            _ when core < 62 => "今が食べごろ！　つかんで、手前へ引き寄せて食べる",
+            _ => "よく火が通った。つかんで、手前へ引き寄せて食べる",
         };
     }
     // A bite is judged by the coolest quarter of its own meat, so the piece is ready when its coldest mouthful is: patches of 3 cm, scraps left out.
     private static float Coldest(Lump l) { var full = l.Bites.Values.Where(b => b.Count >= 60).ToList(); if (full.Count == 0) full = [l.Peak]; return full.Min(Core); }
+    private static float Usual(Lump l) { var full = l.Bites.Values.Where(b => b.Count >= 60).Select(Core).Order().ToList(); return full.Count == 0 ? Core(l.Peak) : full[full.Count / 2]; }
     private static float Core(List<float> peak) { peak.Sort(); return peak.Take(Math.Max(1, peak.Count / 4)).Average(); }
 
     /// <summary>What the evening came to. Only after something was eaten.</summary>
