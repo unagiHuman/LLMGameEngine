@@ -49,6 +49,8 @@ sealed class GlTexture {
     /// <summary>The open pass started it cleared, and nothing says yet that its contents are needed after the pass: it has an image
     /// without memory (<see cref="TransientTargets"/>). The end of the pass gives it a place, unless the page has given it up by then.</summary>
     public bool Transient;
+    /// <summary>ENGINE_motion: the last motion frame that placed vertices with it, and a copy of what frame KeptFrame read.</summary>
+    public int MotionFrame = -1, KeptFrame = -1; public GlTexture Kept;
     static long serials; public readonly long Serial = ++serials;
 }
 sealed class Attachment { public bool Rb; public int Id, Level, Layer; }
@@ -60,7 +62,9 @@ sealed class Fbo {
     /// <summary>ENGINE_motion: the texture that takes the motion, and whether the next pass empties it.</summary>
     public Attachment Motion; public bool MotionFresh;
 }
-sealed class SamplerBinding { public string Name; public uint Binding; public int Count, Dim; public bool Shadow; public int[] Units; public int GlType; }
+sealed class SamplerBinding { public string Name; public uint Binding; public int Count, Dim; public bool Shadow; public int[] Units; public int GlType;
+    /// <summary>ENGINE_motion: reads the texture as the last frame did.</summary>
+    public bool Previous; }
 sealed class UniformInfo { public string Name; public int GlType, Size; public List<(int stage, Leaf leaf)> Targets = new(); public SamplerBinding Sampler; }
 sealed class GlProgram {
     public int Id; public bool Ok; public string Log = "";
@@ -207,7 +211,7 @@ unsafe sealed partial class Executor : IDisposable {
                 case Op.READ_BUFFER_DATA: { int t = w[i++], src = w[i++], size = w[i++]; ReadBufferData(buffers[BufferFor(t)], src, size); break; }
                 case Op.DISPATCH: { int x = w[i++], y = w[i++], z = w[i++]; Dispatch((uint)x, (uint)y, (uint)z); break; }
                 case Op.CREATE_TEXTURE: textures[w[i]] = new GlTexture { Id = w[i] }; i++; break;
-                case Op.DELETE_TEXTURE: { if (textures.Remove(w[i++], out var t)) Destroy(t); break; }
+                case Op.DELETE_TEXTURE: { if (upscalers.Remove(w[i], out var up)) UpDestroy(up); if (textures.Remove(w[i++], out var t)) Destroy(t); break; }
                 case Op.BIND_TEXTURE: { int t = w[i++], id = w[i++]; units[activeUnit, TargetSlot(t)] = id; break; }
                 case Op.ACTIVE_TEXTURE: activeUnit = w[i++]; break;
                 case Op.TEX_PARAMETER: {
@@ -336,6 +340,7 @@ unsafe sealed partial class Executor : IDisposable {
                 case Op.DELETE_PROGRAM: i++; break;
                 case Op.MOTION_PROGRAM: { var p = programs[w[i++]]; if (p.Motion is { MotionReady: false } m) { CreateProgramObjects(m); m.MotionReady = true; } break; }
                 case Op.UPSCALE: { int c = w[i++], d = w[i++], m = w[i++], o = w[i++]; Upscale(c, d, m, o, MemoryMarshal.Cast<int, UpscaleFrame>(w.Slice(i, UpscaleFrame.Words))[0]); i += UpscaleFrame.Words; break; }
+                case Op.MOTION_OBJECT: motionObject = w[i++]; break;
                 case Op.MOTION_STILL: motionStill = w[i++] != 0; break;
                 case Op.MOTION_FRAME: { int fb = w[i++], tex = w[i++]; MotionFrame(fb, tex); break; }
                 case Op.USE_PROGRAM: { int id = w[i++]; program = id == 0 ? null : programs[id]; break; }
@@ -728,6 +733,7 @@ unsafe sealed partial class Executor : IDisposable {
         return new GlTexture { Written = written, Img = img, Mem = mem, View = view, Fmt = vf, W = w, H = h, D = is3d ? d : 1, Layers = layers, Levels = levels, ViewType = vt, Depth = depth, Stencil = HasStencil(vf), Target = target, Samples = samples };
     }
     void Destroy(GlTexture t) {
+        if (t.Kept is { } kept) { t.Kept = null; t.MotionFrame = t.KeptFrame = -1; Destroy(kept); }
         if (t.Transient) EndRendering(); // now it has a place
         t.Discarded = false;
         if (t.Img.Handle == 0) return;
@@ -751,6 +757,7 @@ unsafe sealed partial class Executor : IDisposable {
         if (t.Img.Handle == 0) throw new Exception("upload to undefined texture");
         var (_, srcBpp, dstBpp, kind) = MapFormat(FormatOfTexture(t, fmt, type), fmt, type);
         if (kind == 5) { Unsupported.Add("depth texture upload"); return; }
+        KeepForMotion(t);
         int rowLen = unpackRowLength > 0 ? unpackRowLength : w;
         int srcRow = (rowLen * srcBpp + unpackAlign - 1) / unpackAlign * unpackAlign;
         int dstRow = w * dstBpp;

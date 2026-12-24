@@ -79,21 +79,24 @@ export function environment({host, ring, partWords, info, width, height, canvas}
   extensions.ENGINE_compute = {COMPUTE_SHADER: 0x91B9, SHADER_STORAGE_BUFFER: 0x90D2, dispatchCompute(x, y, z) { w3(OP.DISPATCH, x, y, z); }};
   // ENGINE_motion ('engine/motion'): a framebuffer that also takes the motion of its pixels. frame(framebuffer, texture) starts a
   // frame; texture null ends it. A program is linked once more for it at its first opaque draw there.
-  let motionDraw = false, blendOn = false, current = null; const motionRefused = [];
-  extensions.ENGINE_motion = {
-    frame(fb, texture) { fb.motion = !!texture; w2(OP.MOTION_FRAME, id(fb), id(texture)); motionDraw = !!drawFramebuffer?.motion; },
+  let motionDraw = false, blendOn = false, current = null, object = 0, objectSent = 0; const motionRefused = [];
+  if (info.motion) extensions.ENGINE_motion = {
+    frame(fb, texture) { fb.motion = !!texture; w2(OP.MOTION_FRAME, id(fb), id(texture)); objectSent = 0; motionDraw = !!drawFramebuffer?.motion; },
+    // whose draws come next: the same number in the next frame is the same thing (0: told apart by buffers alone)
+    object(number) { object = number; },
     still(on) { w1(OP.MOTION_STILL, on ? 1 : 0); },
     stats: () => ({refused: motionRefused}),
   };
   // ENGINE_upscale ('engine/motion' upscalerOf): AMD FSR 2. One frame: the textures, the numbers of UpscaleFrame, the far matrix.
-  extensions.ENGINE_upscale = {
+  if (info.motion) extensions.ENGINE_upscale = {
     link() { host.linkUpscale(); },
     run(color, depth, motion, output, numbers, reset, far) {
       room(29); ops++; I[p++] = OP.UPSCALE; I[p++] = id(color); I[p++] = id(depth); I[p++] = id(motion); I[p++] = id(output);
       for (let k = 0; k < 7; k++) F[p++] = numbers[k]; I[p++] = reset ? 1 : 0; for (let k = 0; k < 16; k++) F[p++] = far[k];
     },
   };
-  function linkMotion() {
+  function motionProgram() {
+    if (object !== objectSent) w1(OP.MOTION_OBJECT, objectSent = object);
     const prog = current; if (!prog || blendOn || prog.motion !== undefined) return;
     const of = type => prog.shaders.find(s => s.type === type).source, why = host.linkMotion(prog.id, of(GL.VERTEX_SHADER), of(GL.FRAGMENT_SHADER));
     prog.motion = !why;
@@ -407,10 +410,10 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     uniformMatrix3fv(l, t, v, o, n) { if (l) umat(l, 3, 3, t, v, o, n); },
     uniformMatrix4fv(l, t, v, o, n) { if (l) umat(l, 4, 4, t, v, o, n); },
     // draws
-    drawArrays(m, first, count) { if (motionDraw) linkMotion(); w6(OP.DRAW, m, first, count, 0, -1, 1); },
-    drawArraysInstanced(m, first, count, inst) { if (motionDraw) linkMotion(); w6(OP.DRAW, m, first, count, 0, -1, inst); },
-    drawElements(m, count, type, off) { if (motionDraw) linkMotion(); w6(OP.DRAW, m, off, count, type, 1, 1); },
-    drawElementsInstanced(m, count, type, off, inst) { if (motionDraw) linkMotion(); w6(OP.DRAW, m, off, count, type, 1, inst); },
+    drawArrays(m, first, count) { if (motionDraw) motionProgram(); w6(OP.DRAW, m, first, count, 0, -1, 1); },
+    drawArraysInstanced(m, first, count, inst) { if (motionDraw) motionProgram(); w6(OP.DRAW, m, first, count, 0, -1, inst); },
+    drawElements(m, count, type, off) { if (motionDraw) motionProgram(); w6(OP.DRAW, m, off, count, type, 1, 1); },
+    drawElementsInstanced(m, count, type, off, inst) { if (motionDraw) motionProgram(); w6(OP.DRAW, m, off, count, type, 1, inst); },
     readPixels(x, y, w, h, format, type, dst, dstOffset = 0) {
       if (format !== GL.RGBA || type !== GL.UNSIGNED_BYTE) throw Error('readPixels: only RGBA/UNSIGNED_BYTE');
       // With a PIXEL_PACK_BUFFER bound dst is an offset in it: a copy on the GPU, nothing waits (WebGL2; three.js readRenderTargetPixelsAsync).

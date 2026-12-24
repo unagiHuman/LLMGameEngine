@@ -168,9 +168,15 @@ unsafe sealed partial class Executor {
     void Upscale(int colorId, int depthId, int motionId, int outId, in UpscaleFrame f) {
         if (colorId == 0) { if (upscalers.Remove(outId, out var gone)) UpDestroy(gone); return; }
         GlTexture color = textures[colorId], depth = textures[depthId], motion = textures[motionId], to = textures[outId];
-        if (depth.W != color.W || depth.H != color.H || motion.W != color.W || motion.H != color.H || color.W > to.W || color.H > to.H || color.W < 128 || color.H < 128 || to.Fmt != Format.R16G16B16A16Sfloat)
-            throw new Exception($"ENGINE_UPSCALE_TARGETS: colour {color.W}x{color.H}, depth {depth.W}x{depth.H} and motion {motion.W}x{motion.H} must have one size, at least 128 and no larger than the RGBA16F output {to.W}x{to.H} {to.Fmt}");
+        if (depth.W != color.W || depth.H != color.H || motion.W != color.W || motion.H != color.H || color.W > to.W || color.H > to.H || to.Fmt != Format.R16G16B16A16Sfloat)
+            throw new Exception($"ENGINE_UPSCALE_TARGETS: colour {color.W}x{color.H}, depth {depth.W}x{depth.H} and motion {motion.W}x{motion.H} must have one size no larger than the RGBA16F output {to.W}x{to.H} {to.Fmt}");
         EndRendering(); Revive(to, true); BeforeTransfer();
+        if (color.W < 128 || color.H < 128) { // a window made tiny: FSR's pyramid needs more, so only enlarged
+            var whole = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1); var blit = new ImageBlit { SrcSubresource = whole, DstSubresource = whole };
+            blit.SrcOffsets[1] = new Offset3D((int)color.W, (int)color.H, 1); blit.DstOffsets[1] = new Offset3D((int)to.W, (int)to.H, 1);
+            vk.CmdBlitImage(g.Cmd, color.Img, ImageLayout.General, to.Img, ImageLayout.General, 1, &blit, Filter.Linear);
+            FullBarrier(); to.Written = -1; if (upscalers.Remove(outId, out var old)) UpDestroy(old); return;
+        }
         if (upPipes == null) UpPipelines();
         if (upscalers.TryGetValue(outId, out var u) && (u.Rw != color.W || u.Rh != color.H || u.Dw != to.W || u.Dh != to.H)) { UpDestroy(u); u = null; }
         if (u == null) upscalers[outId] = u = UpCreate(color.W, color.H, to.W, to.H);

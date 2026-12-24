@@ -74,4 +74,5 @@ export const OP={
   MOTION_FRAME:73,
   MOTION_STILL:74,
   UPSCALE:75,
+  MOTION_OBJECT:76,
 };

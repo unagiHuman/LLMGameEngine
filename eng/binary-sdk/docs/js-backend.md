@@ -123,11 +123,27 @@ convert stops the build, or keeps the previous page in a development session, wi
 and what to write instead. No Node.js installation. The language and the page's side: [tools/compute](../tools/compute/README.md);
 example: `examples/js-compute`.
 
+## Motion and upscaling (`engine/motion`)
+
+`upscalerOf` draws a scene with fewer pixels and makes the full picture from the frames before it (AMD FSR 2.2.1), in place of
+antialiasing. Copy `examples/js-upscale/src/picture.js` and call `picture.render(scene, camera, seconds)` instead of
+`renderer.render(scene, camera)`. Nothing changes for a page that does not import `engine/motion`.
+
+- The engine makes the motion of every pixel from the page's own shaders (`motionOf`; also for a motion blur or an antialiasing
+  of your own): matrices, bones, instances, wind in a vertex shader, buffers written by a kernel. `WebGLRenderer` and
+  `WebGPURenderer({forceWebGL: true})`. Each program is compiled once more at its first draw there.
+- Not in the motion: transparent materials, textures that flow, moving shadows, morph targets, GLSL ES 1.00 shaders
+  (`ENGINE_MOTION_PROGRAM` names a program that has none). These, and crowds of thin fast things, get a trail or a blur.
+- It pays where the pixels are the cost. Compare `gpuFrameMs` in `--stats` with and without: a light scene gets slower. It takes
+  about 100 MB at 1920x1080.
+- The target has one HalfFloat texture, a `depthTexture` and samples 0; a perspective camera. After a jump of the camera pass `reset`.
+- Windows only so far. Elsewhere (a browser, a Mac) both return null and `picture.js` draws at full size.
+
 ## Browser build
 
 `publish-js-web.ps1 -Project <game> -OutputDirectory <new folder>` (`engine web <folder>`) writes the game as static files with
 relative paths: upload the folder as it is (itch.io, any web server; no special headers). The page's import map gets the
-entries it lacks (`three`, `three/webgpu`, `three/tsl`, `three/addons/`, `engine/compute`). What only the engine has does not
+entries it lacks (`three`, `three/webgpu`, `three/tsl`, `three/addons/`, `engine/compute`, `engine/motion`). What only the engine has does not
 run there: C# (`Step`, `Tick`, offload falls back to its JavaScript), `engine/physics`. A page with kernels needs a browser
 with WebGPU (`JS_COMPUTE_UNAVAILABLE` otherwise).
 

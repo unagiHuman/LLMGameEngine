@@ -88,6 +88,17 @@ unsafe sealed class ShaderCompiler : IDisposable {
             return words;
         } finally { sc.ResultRelease(r); }
     }
+    /// <summary>The GLSL ES 3.00 text as the compiler sees it: without #if, #define and the like.</summary>
+    public string Preprocess(string source, bool vertex) {
+        if (sc == null) throw new ShaderError("a shader package has no preprocessor");
+        var bytes = Encoding.UTF8.GetBytes("#version 310 es\n#define average j2_average\n#define sampler j2_sampler\n" + source["#version 300 es".Length..]);
+        CompilationResult* r;
+        fixed (byte* p = bytes) r = sc.CompileIntoPreprocessedText(compiler, p, (nuint)bytes.Length, vertex ? ShaderKind.VertexShader : ShaderKind.FragmentShader, "three", "main", options);
+        try {
+            if (sc.ResultGetCompilationStatus(r) != CompilationStatus.Success) throw new ShaderError("preprocessor: " + Marshal_PtrToString(sc.ResultGetErrorMessage(r)));
+            return Encoding.UTF8.GetString(sc.ResultGetBytes(r), (int)sc.ResultGetLength(r));
+        } finally { sc.ResultRelease(r); }
+    }
     // The shader's text without its "#version 100" line, or null when it declares another version. Only comments and blank
     // space may come before #version (GLSL ES 1.00 section 3.4); none at all means 1.00.
     static string Essl100Body(string src) {

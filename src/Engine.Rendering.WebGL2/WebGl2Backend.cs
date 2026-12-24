@@ -188,7 +188,7 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
             var lim = gpu.Props.Limits;
             info = Json(new()
             {
-                ["device"] = gpu.DeviceName,
+                ["device"] = gpu.DeviceName, ["motion"] = SupportsMotion(gpu),
                 ["driver"] = gpu.Driver,
                 // J23: the compressed texture families the device samples (WEBGL_compressed_texture_s3tc, ..._s3tc_srgb,
                 // EXT_texture_compression_bptc, ..._rgtc, WEBGL_compressed_texture_astc), comma separated.
@@ -344,6 +344,13 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
     /// <summary>Releases the shader compiler (after the presenter is disposed).</summary>
     public void DisposeCompiler() => compiler.Dispose();
 
+    // ENGINE_motion and ENGINE_upscale: checked on Windows only so far. 16 more vertex attributes; FSR 2 writes r8, rg8, r16f and rg16f images.
+    private static unsafe bool SupportsMotion(Gpu gpu)
+    {
+        if (!OperatingSystem.IsWindows() || gpu.Props.Limits.MaxVertexInputAttributes < 32 || gpu.Props.Limits.MaxVertexInputBindings < 32) return false;
+        PhysicalDeviceFeatures f; gpu.vk.GetPhysicalDeviceFeatures(gpu.Phys, &f);
+        return f.ShaderStorageImageExtendedFormats;
+    }
     private static int MaxColorTargets(in PhysicalDeviceLimits lim) =>
         (int)Math.Min(Executor.MaxColorAttachments, Math.Min(lim.MaxColorAttachments, lim.MaxFragmentOutputAttachments));
 

@@ -802,7 +802,7 @@ unsafe sealed partial class Executor {
                 if (t is { Discarded: true }) NoteDiscarded(t, "a draw binds");
                 if (t == null || t.Img.Handle == 0 || t.Incomplete) t = Dummy(s.Dim, s.Shadow);
                 t.DrawnPass = Passes;
-                ii[ic++] = new DescriptorImageInfo(SamplerFor(t), t.View, ImageLayout.General);
+                ii[ic++] = new DescriptorImageInfo(SamplerFor(t), MotionView(s, t), ImageLayout.General);
             }
             writes[wc++] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstBinding = s.Binding, DescriptorCount = (uint)s.Count, DescriptorType = DescriptorType.CombinedImageSampler, PImageInfo = &ii[start] };
         }

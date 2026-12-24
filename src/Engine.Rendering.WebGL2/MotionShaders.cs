@@ -13,6 +13,9 @@ static class MotionShaders {
     /// <summary>The colour attachment that takes the motion.</summary>
     public const int Slot = 1;
 
+    /// <summary>Data textures three.js' WebGLRenderer writes anew when an object moves: the second run reads the last frame's.</summary>
+    public static readonly string[] MovingTextures = ["boneTexture"];
+
     readonly record struct Token(string Text, bool Word);
 
     static List<Token> Tokens(string s) {
@@ -32,10 +35,13 @@ static class MotionShaders {
         return r;
     }
 
-    /// <summary>Null when the shader cannot be doubled; why says what stands in the way.</summary>
-    public static string Vertex(string source, out string why) {
+    /// <summary>Whether the preprocessor has to run first: the text is not yet what the compiler sees (three.js' WebGLRenderer).</summary>
+    public static bool HasDirectives(string source) => source.Split('\n').Any(l => l.TrimStart() is var t && (t.StartsWith("#if") || t.StartsWith("#el") || t.StartsWith("#define") || t.StartsWith("#undef")));
+
+    /// <summary>Null when the shader cannot be doubled; why says what stands in the way. locations: the page's program's attributes.</summary>
+    public static string Vertex(string source, Dictionary<string, int> locations, out string why) {
         why = null;
-        if (!source.StartsWith("#version 300 es")) { why = "only #version 300 es"; return null; }
+        if (!source.StartsWith("#version 300 es") && !source.StartsWith("#version 310 es")) { why = "only #version 300 es"; return null; }
         var head = new StringBuilder(); var body = new StringBuilder();
         foreach (var line in source.Split('\n')) {
             var t = line.TrimStart();
@@ -53,13 +59,21 @@ static class MotionShaders {
             if (end) { units.Add(unit); unit = new(); }
         }
         var names = new HashSet<string> { "gl_Position", "gl_PointSize" };
-        foreach (var u in units) Declared(u, names);
+        foreach (var u in units) { Declared(u, names); foreach (var t in u) if (t.Word && Has(u, "uniform") && MovingTextures.Contains(t.Text)) names.Add(t.Text); }
         var first = new StringBuilder(); var second = new StringBuilder("highp vec4 mvp_gl_Position;\nhighp float mvp_gl_PointSize;\n");
-        foreach (var u in units) {
+        foreach (var unitText in units) {
+            var u = unitText;
+            // An attribute without a location (WebGLRenderer) has the one the page's program gave it; one that program does not read is a variable.
+            if (Top(u, "in") && !Has(u, "location") && !u.Exists(t => t.Text == "{")) {
+                var own = new HashSet<string>(); Declared(u, own); int word = u.FindIndex(t => t.Word && t.Text == "in");
+                if (own.Count == 1 && locations.TryGetValue(own.First(), out int at0))
+                    u = [new("layout", true), new("(", false), new(" ", false), new("location", true), new(" ", false), new("=", false), new(" ", false), new(at0.ToString(), false), new(")", false), new(" ", false), .. u];
+                else u = [.. u[..word], .. u[(word + 1)..]];
+            }
             foreach (var t in u) first.Append(t.Text == "main" ? "mvp_now" : t.Text);
             first.Append('\n');
             int at = u.FindIndex(t => t.Word);
-            if (at < 0 || u[at].Text is "precision" or "struct" || Has(u, "uniform") && u.Exists(t => t.Word && t.Text.Contains("sampler"))) continue;
+            if (at < 0 || u[at].Text is "precision" or "struct" || Has(u, "uniform") && u.Exists(t => t.Word && t.Text.Contains("sampler")) && !u.Exists(t => t.Word && MovingTextures.Contains(t.Text))) continue;
             bool input = Has(u, "in"), output = Has(u, "out"), function = !Has(u, "uniform") && !input && !output && u.Exists(t => t.Text == "{");
             // Not a parameter's "in" or "out": those stand inside parentheses.
             if (input || output) { input = Top(u, "in"); output = Top(u, "out"); function = !input && !output && u.Exists(t => t.Text == "{"); }

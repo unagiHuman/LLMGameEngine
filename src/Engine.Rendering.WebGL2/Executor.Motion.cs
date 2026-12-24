@@ -8,6 +8,7 @@ namespace Engine.Rendering.WebGL2;
 // as they are; this file keeps what they read for one frame and gives it to the doubled vertex shader (MotionShaders).
 //   uniform blocks   their bytes at the last draw, by buffer (three.js WebGPURenderer: one buffer per object, one per camera)
 //   uniforms         the default block at the same draw of the last frame
+//   data textures    three.js WebGLRenderer's bones: as the last frame read them
 //   vertex buffers   the same buffer when it was not written since, else a copy made just before the first write
 sealed class MotionBlock { public int Frame = -1, BeforeFrame = -1; public byte[] Now, Before; public ulong Ring; public long RingGeneration = -1; }
 sealed class MotionDraw { public int Frame = -1; public byte[] Uniforms; public readonly MotionAttrib[] A = new MotionAttrib[16]; }
@@ -15,7 +16,7 @@ record struct MotionAttrib(int Buffer, int Serial, long Offset, int Type, int Si
 sealed class MotionDraws { public int Frame = -1, Count; public readonly List<MotionDraw> List = new(); }
 
 unsafe sealed partial class Executor {
-    int motionFrame; bool renderMotion, motionStill;
+    int motionFrame, motionObject; bool renderMotion, motionStill, motionKnown;
     readonly Dictionary<int, MotionBlock> motionBlocks = new(); readonly Dictionary<ulong, MotionDraws> motionDraws = new();
     /// <summary>Diagnostics: draws that wrote motion, of those the ones without a last frame, and vertex buffers copied before a write.</summary>
     public int MotionDrawn, MotionNew, MotionCopies; public long MotionCopyBytes;
@@ -27,12 +28,18 @@ unsafe sealed partial class Executor {
 
     /// <summary>Game thread: the program that also writes motion. null and why when its shaders cannot be doubled.</summary>
     public static GlProgram LinkMotion(ShaderCompiler compiler, GlProgram p, string vs, string fs, HashSet<string> notes, List<object> log, string glslDir, out string why) {
-        var v = MotionShaders.Vertex(vs, out why); if (v == null) return null;
+        if (vs.StartsWith("#version 300 es") && MotionShaders.HasDirectives(vs)) {
+            try { vs = compiler.Preprocess(vs, true); } catch (ShaderError e) { why = e.Message; return null; }
+        }
+        var v = MotionShaders.Vertex(vs, p.Attribs.ToDictionary(a => a.name, a => a.loc), out why); if (v == null) return null;
         var f = MotionShaders.Fragment(fs, out why); if (f == null) return null;
         var m = Link(compiler, -p.Id, v, f, glslDir, notes, log);
         if (!m.Ok) { why = m.Log; return null; }
         m.MotionOf = p;
-        foreach (var s in m.Samplers) if (p.Samplers.Find(x => x.Name == s.Name) is { } of) s.Units = of.Units;
+        foreach (var s in m.Samplers) {
+            s.Previous = s.Name.StartsWith(MotionShaders.Prefix);
+            if (p.Samplers.Find(x => x.Name == (s.Previous ? s.Name[MotionShaders.Prefix.Length..] : s.Name)) is { } of) s.Units = of.Units;
+        }
         foreach (var b in m.Blocks) {
             b.Previous = b.Name.StartsWith(MotionShaders.Prefix);
             b.Source = p.Blocks.Find(x => x.Name == (b.Previous ? b.Name[MotionShaders.Prefix.Length..] : b.Name));
@@ -60,14 +67,14 @@ unsafe sealed partial class Executor {
     MotionDraw PrepareMotion(GlProgram p, GlProgram m) {
         ulong key = (uint)p.Id;
         foreach (var b in m.Blocks) if (b.Previous) key = key * 1000003 + (uint)uniformPoints[b.Source.Point].id;
-        if (p.Blocks.Count == 0) key = key * 1000003 + (uint)vao.Id;
+        if (p.Blocks.Count == 0) key = (key * 1000003 + (uint)motionObject) * 1000003 + (uint)vao.Id;
         if (!motionDraws.TryGetValue(key, out var same)) motionDraws[key] = same = new();
         if (same.Frame != motionFrame) { same.Frame = motionFrame; same.Count = 0; }
         if (same.Count == same.List.Count) same.List.Add(new());
         var d = same.List[same.Count++];
         // Counted as standing still in the world: only what it shares with other objects (the camera) is the last frame's.
         bool known = d.Frame == motionFrame - 1 && !motionStill;
-        MotionDrawn++; if (!known) MotionNew++;
+        MotionDrawn++; if (!known) MotionNew++; motionKnown = known;
         foreach (var b in m.Blocks) {
             if (!b.Previous) continue;
             var pt = uniformPoints[b.Point]; var buf = buffers.GetValueOrDefault(pt.id); b.RingBuffer = default;
@@ -122,6 +129,23 @@ unsafe sealed partial class Executor {
         vk.CmdCopyBuffer(g.Cmd, b.Buf, b.Kept, 1, &region);
         FullBarrier(); b.KeptFrame = b.MotionFrame; MotionCopies++; MotionCopyBytes += (long)b.Size;
     }
+    // The same for a data texture that places vertices.
+    void KeepForMotion(GlTexture t) {
+        if (t.MotionFrame < 0 || t.MotionFrame < motionFrame - 1 || t.KeptFrame == t.MotionFrame || t.Img.Handle == 0 || t.ViewType != ImageViewType.Type2D) return;
+        EndRendering();
+        t.Kept ??= NewImage(0, t.Fmt, t.Target, t.W, t.H, 1, 1);
+        BeforeTransfer();
+        var part = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1);
+        var region = new ImageCopy { SrcSubresource = part, DstSubresource = part, Extent = new Extent3D(t.W, t.H, 1) };
+        vk.CmdCopyImage(g.Cmd, t.Img, ImageLayout.General, t.Kept.Img, ImageLayout.General, 1, &region);
+        FullBarrier(); t.KeptFrame = t.MotionFrame; MotionCopies++; MotionCopyBytes += (long)t.W * t.H * 16;
+    }
+    // A data texture of a motion draw: as this frame reads it, or for the second run as the last one did.
+    ImageView MotionView(SamplerBinding s, GlTexture t) {
+        if (!s.Previous) return t.View;
+        t.MotionFrame = motionFrame;
+        return motionKnown && t.Kept != null && t.KeptFrame == motionFrame - 1 ? t.Kept.View : t.View;
+    }
     void ForgetMotion(GlBuffer b) {
         b.Serial++; b.MotionFrame = b.KeptFrame = -1;
         if (b.Kept.Handle == 0) return;
@@ -133,7 +157,7 @@ unsafe sealed partial class Executor {
         if (fb.Motion?.Id != texture) { if (inRendering) EndRendering(); fb.Motion = texture == 0 ? null : new Attachment { Id = texture }; }
         else if (inRendering && renderFb == fbo) EndRendering();
         if (texture == 0) return;
-        fb.MotionFresh = true; motionFrame++; motionStill = false;
+        fb.MotionFresh = true; motionFrame++; motionStill = false; motionObject = 0;
         if (motionFrame % 256 == 0) foreach (var (k, v) in motionDraws) if (v.Frame < motionFrame - 2) motionDraws.Remove(k);
     }
 }
