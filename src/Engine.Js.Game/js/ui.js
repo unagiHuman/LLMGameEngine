@@ -334,7 +334,6 @@ export function installUi({document, win, measure, Element, Input, Select}) {
       s['font-size'] = fontSize(spec['font-size'] && spec['font-size'] !== 'inherit' ? spec['font-size'] : null, parent['font-size']);
       if (typeof s.color === 'string') s.color = color(s.color, parent.color) || parent.color;
       s['font-weight'] = weight(s['font-weight'], parent['font-weight']);
-      if (el.hidden) s.display = 'none';
       if (typeof s['letter-spacing'] === 'string' && s['letter-spacing'] !== 'normal' && parseFloat(s['letter-spacing']) !== 0) note('JS_UI_CSS_UNSUPPORTED', 'letter-spacing (text is drawn without the extra spacing)');
       if (s['font-style'] && s['font-style'] !== 'normal') note('JS_UI_CSS_UNSUPPORTED', 'font-style: ' + s['font-style'] + ' (drawn upright)');
       styles.set(el, s);

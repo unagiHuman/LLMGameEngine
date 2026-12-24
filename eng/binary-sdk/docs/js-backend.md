@@ -217,7 +217,8 @@ The page's HTML is drawn by the engine UI over the canvas, from a CSS subset; te
 - CSS from `<style>`, `style=""` and `element.style`: position static / relative / absolute / fixed, top / left / right /
   bottom / inset, width / height (min / max), margin, padding, box-sizing, border, border-radius (one value),
   background-color, `linear-gradient` (vertical / horizontal), color, font-size, font-weight, `font`, line-height,
-  display block / inline / inline-block / flex / none, `hidden`, opacity, visibility, pointer-events, text-align,
+  display block / inline / inline-block / flex / none, `hidden` (as in a browser: a `display` rule of the page wins over it),
+  opacity, visibility, pointer-events, text-align,
   white-space, flex-direction / grow / shrink / basis, gap, align-items, justify-content, overflow (clip), z-index,
   accent-color, `@media` width/height, `var()`. Selectors: tag, #id, .class, [attr], descendant, `>`, `:hover`,
   `:active`, `:focus`, `:checked`, `:disabled`, `:not()`, and the structural ones as `querySelector` has them
