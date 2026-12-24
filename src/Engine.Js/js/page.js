@@ -646,12 +646,18 @@ class Document extends Target {
 }
 
 // Minimal HTML parser: start/end tags with attributes, text, comments, doctype, void and raw-text elements.
-// html/head/body tags merge into the document's own. No implied end tags beyond the end-tag search.
+// html/head/body tags merge into the document's own; without them <head> and <body> are implied, as in a browser. No implied end tags beyond the end-tag search.
 // into: the element whose content it is (innerHTML), whose scripts do not run.
+const HEAD = new Set(['meta', 'title', 'style', 'link', 'script', 'base', 'template', 'noscript']);
 function parse(html, doc, into) {
   const stack = [into ?? doc.documentElement];
   const top = () => stack[stack.length - 1], put = n => (top() instanceof TemplateElement ? top().content : top()).appendChild(n);
-  let i = 0;
+  let i = 0, inBody = false;
+  // Where content outside <head> and <body> belongs: the body once it has begun, or with the first thing that is not for the head.
+  const place = name => {
+    if (into || top() !== doc.documentElement && top() !== doc.head || name === 'html' || name === 'head') return;
+    if (name === 'body' || inBody || !HEAD.has(name)) { inBody = true; stack.length = 1; if (name !== 'body') stack.push(doc.body); } else if (top() !== doc.head) { stack.length = 1; stack.push(doc.head); }
+  };
   while (i < html.length) {
     if (html.startsWith('<!--', i)) { const e = html.indexOf('-->', i + 4); i = e < 0 ? html.length : e + 3; continue; }
     if (html.startsWith('<!', i)) { const e = html.indexOf('>', i); i = e < 0 ? html.length : e + 1; continue; }
@@ -672,8 +678,8 @@ function parse(html, doc, into) {
         attrs.push([svg ? SVG_CASE.get(a[1].toLowerCase()) ?? a[1].toLowerCase() : a[1].toLowerCase(), a[2] === undefined ? '' : decode(a[2].replace(/^["']|["']$/g, ''))]);
       }
       if (into && (name === 'html' || name === 'head' || name === 'body')) continue;
-      let el = svg ? null : name === 'html' ? doc.documentElement : name === 'head' ? doc.head : name === 'body' ? doc.body : null;
-      if (!el) { el = svg ? new SvgElement(doc, name) : doc.createElement(name); (name === 'meta' || name === 'title' || name === 'style' || name === 'link') && top() === doc.documentElement ? doc.head.appendChild(el) : put(el); }
+      place(name); let el = svg ? null : name === 'html' ? doc.documentElement : name === 'head' ? doc.head : name === 'body' ? doc.body : null;
+      if (!el) { el = svg ? new SvgElement(doc, name) : doc.createElement(name); put(el); }
       for (const [n, v] of attrs) el.setAttribute(n, v);
       if (RAW.has(name) && !(svg && name === 'title')) {
         const e = html.toLowerCase().indexOf('</' + name, i), text = html.slice(i, e < 0 ? html.length : e);
@@ -686,7 +692,7 @@ function parse(html, doc, into) {
       continue;
     }
     const e = html.indexOf('<', i + 1), text = html.slice(i, e < 0 ? html.length : e); i = e < 0 ? html.length : e;
-    if (top() === doc.documentElement || top() === doc.head) { if (!text.trim()) continue; }
+    if (top() === doc.documentElement || top() === doc.head) { if (!text.trim()) continue; place('#text'); }
     put(new Text(decode(text)));
   }
 }

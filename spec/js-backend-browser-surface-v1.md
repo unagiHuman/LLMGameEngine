@@ -79,6 +79,8 @@ JS のゲーム（template `js-three`・`js-ecs`、`JsGameOptions.HtmlUi` が既
 | CSS | `<style>` と style 属性と `element.style`。selector：tag、#id、.class、[attr]、[attr=v]、子孫（空白）、子（>）、隣（+）、後の兄弟（~）、`::before`・`::after`、`:hover`・`:active`・`:focus`・`:checked`・`:disabled`・`:not()`、構造の疑似 class（`:empty`・`:root`・`:first-child`・`:nth-child()` 等、上の「要素」と同じ。J21b）。範囲外の疑似 class の規則は `JS_UI_SELECTOR_UNSUPPORTED` に名前を出して適用しない。`@media`（min/max-width・height、orientation）。`!important`、継承、`var()` |
 | 性質 | position（static・relative・absolute・fixed）、top／left／right／bottom、inset、width／height、min-／max-、margin、padding、box-sizing、background-color、`linear-gradient`（上下・左右）、color、font-size、font-weight、`font`、line-height、border、border-radius（1つの値）、display（block・inline・inline-block・flex・inline-flex・grid・none）、letter-spacing、order、`hidden`、opacity、visibility、pointer-events、text-align、white-space、flex-direction・wrap・grow・shrink・basis、gap、align-items／-self、justify-content、overflow（箱の角丸でも切る）、z-index、accent-color、text-transform |
 | 文字 | engine の UI の font（Yu Gothic UI、DirectWrite）で描く。ページ自身の font（`@font-face`・`FontFace`・`document.fonts`、TTF・OTF・WOFF・WOFF2、file・`data:`・`blob:`）は `font-family` の名前で使い、Canvas 2D とも共有する（Windows）。太さは CSS の近い順、可変 font は wght と opsz の軸、無い太字・斜体は擬似（幅は変えない、Chrome と同じ）、`unicode-range`。行の高さ・baseline は Chrome と同じ数え方。Windows の font や総称の名前は今までどおり読まず、一覧はそこで終わる。最初に要る frame で同期に読む |
+| 改行 | Chrome 159 が2文字の間で改行する組み合わせを実測した表（`linebreak.js`、C# は `ThreeLineBreak.cs`）で折る。行頭の「、」「。」「）」、行末の「（」、`-` の後、要素をまたぐ語も同じ所。`word-break`・`overflow-wrap`（`word-wrap`）・`<wbr>`、`textarea` も。辞書が要る言語（タイ語など）は空白だけ |
+| 要素の位置 | `getBoundingClientRect`・`getClientRects`・`offset*`・`offsetParent` は文中の要素（`<b>`・`<span>`）でも値を返す。`offsetLeft`／`Top` は `offsetParent` からの整数 |
 | pointer | panel の上の pointer はその要素へ、それ以外は canvas へ。`:hover` は pointer の下の要素とその祖先 |
 | grid | `grid-template-columns`・`rows`・`areas`（px、%、`fr`、`auto`、`min-content`、`max-content`、`minmax()`、`fit-content()`、`repeat()`、`auto-fill`・`auto-fit`、線の名前）、`grid-auto-*`、`grid-column`・`row`・`area` と `span`、gap、`align-*`・`justify-*`・`place-*`。`subgrid` はない |
 | 背景 | `url()` と `linear-gradient`（どの角度でも）・`radial-gradient`・`conic-gradient`・`repeating-` を何層でも。箱の向きに沿わないグラデーションは、描く大きさの絵にして貼る（大きさや色が毎 frame 変わると作り直す。`transform` と `opacity` の変化では作り直さない）。`background-position`・`size`（`cover`・`contain`）・`repeat`（`space`・`round`）・`origin`。多く並ぶ時は1枚の texture にまとめて描く |
@@ -106,6 +108,7 @@ JS のゲーム（template `js-three`・`js-ecs`、`JsGameOptions.HtmlUi` が既
 ## 黙って違う所
 
 1. **見える HTML は CSS の部分集合で描く**（上の節）。名前を出す範囲外の他に、次は黙って違う：
+   - 自前の日本語 font で「。「」のように約物が続くと、Chrome は間を詰める（`text-spacing-trim`）が engine は詰めない。文中の箱（`inline-block`・button）は行の中央に置き、baseline には揃えない。
    - 自前の font の違い：`local()` は読まずに次の候補を使う。macOS・iOS は `JS_FONT_UNSUPPORTED` を 1 回出し engine の font で描く。変換した C# の HTML（ts2cs）は `@font-face` を読まない。自前の font を使わない行は次のとおり。
    - 文字は engine の UI の font で、行の高さ `normal` はその font の高さ。文字の幅・折り返しの位置・太さは Chrome と少し違う。縦の位置は行の中央（baseline 揃えではない）。
    - margin の相殺は兄弟の間だけ（親と子の間はしない）。z-index は1つの重なり（ページ全体）の中だけで並べる。opacity は要素ごとの色に掛ける（重なった子は別々に透ける）。

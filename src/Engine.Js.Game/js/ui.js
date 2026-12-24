@@ -10,6 +10,7 @@ import {pageFonts} from './fonts.js';
 import {installed} from './canvas2d.js';
 import {editor, isField} from './edit.js';
 import {shapesOf, draw as drawSvg, onShape, shapeBox, presented, viewBox, geometryOf, boxOf, lengthOf, pointAt} from './svg.js';
+import {pieces, breaks, lastOf, OBJECT} from './linebreak.js';
 import {animations} from './animate.js';
 import {words, slashes, parseTracks, parseAreas, lines, place, sizeTracks, positions} from './grid.js';
 
@@ -58,7 +59,7 @@ const SUPPORTED = new Set(['display', 'position', 'top', 'right', 'bottom', 'lef
   'border-radius', 'background-color', 'background-image', 'color', 'font-size', 'font-weight', 'opacity', 'visibility', 'line-height',
   'white-space', 'text-align', 'box-sizing', 'flex-direction', 'flex-grow', 'flex-shrink', 'flex-basis', 'align-items', 'align-self',
   'justify-content', 'row-gap', 'column-gap', 'z-index', 'pointer-events', 'accent-color', 'overflow-x', 'overflow-y', 'flex-wrap',
-  'font-style', 'font-family', 'text-transform', 'box-shadow', 'text-shadow', 'object-fit', 'letter-spacing', 'content', 'order',
+  'font-style', 'font-family', 'text-transform', 'box-shadow', 'text-shadow', 'object-fit', 'letter-spacing', 'word-break', 'overflow-wrap', 'content', 'order',
   'background-position', 'background-size', 'background-repeat', 'background-origin',
   'align-content', 'justify-items', 'justify-self', 'grid-template-columns', 'grid-template-rows', 'grid-template-areas', 'grid-auto-columns',
   'grid-auto-rows', 'grid-auto-flow', 'grid-column-start', 'grid-column-end', 'grid-row-start', 'grid-row-end',
@@ -70,7 +71,7 @@ const QUIET = new Set(['cursor', 'user-select', '-webkit-user-select', '-moz-use
   '-webkit-font-smoothing', '-moz-osx-font-smoothing',
   'appearance', '-webkit-appearance', '-moz-appearance', 'will-change', 'backface-visibility', '-webkit-backface-visibility', 'transform-style', 'resize', 'scroll-behavior', '-webkit-tap-highlight-color',
   'tab-size', '-webkit-text-size-adjust', 'text-size-adjust', 'text-rendering', 'font-variant-numeric', 'font-feature-settings',
-  'overscroll-behavior', 'content-visibility', 'speak', 'list-style', 'list-style-type', 'word-break', 'overflow-wrap', 'word-wrap']);
+  'overscroll-behavior', 'content-visibility', 'speak', 'list-style', 'list-style-type']);
 const SIDES = ['top', 'right', 'bottom', 'left'];
 const NAMED = {transparent: [0, 0, 0, 0], black: [0, 0, 0], white: [255, 255, 255], gray: [128, 128, 128], grey: [128, 128, 128],
   silver: [192, 192, 192], red: [255, 0, 0], maroon: [128, 0, 0], orange: [255, 165, 0], yellow: [255, 255, 0], olive: [128, 128, 0],
@@ -84,7 +85,6 @@ const NAMED = {transparent: [0, 0, 0, 0], black: [0, 0, 0], white: [255, 255, 25
   chocolate: [210, 105, 30], sienna: [160, 82, 45], wheat: [245, 222, 179], lavender: [230, 230, 250], turquoise: [64, 224, 208],
   darkred: [139, 0, 0], darkblue: [0, 0, 139], lightblue: [173, 216, 230], lightgreen: [144, 238, 144], hotpink: [255, 105, 180],
   orangered: [255, 69, 0], greenyellow: [173, 255, 47], slategray: [112, 128, 144], darkslategray: [47, 79, 79], gainsboro: [220, 220, 220]};
-const CJK = /[⺀-ヿ㐀-鿿豈-﫿＀-￯]/;
 const WS = /[ \t\n\r\f]+/g;
 
 const TRANSFORMS = ['transform', 'translate', 'rotate', 'scale'];
@@ -341,6 +341,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
       }
       case 'flex-flow': for (const p of parts) set(/wrap/.test(p) ? 'flex-wrap' : 'flex-direction', p); return;
       case 'gap': set('row-gap', parts[0]); set('column-gap', parts[1] ?? parts[0]); return;
+      case 'word-wrap': set('overflow-wrap', value.trim()); return;
       case 'grid-gap': set('row-gap', parts[0]); set('column-gap', parts[1] ?? parts[0]); return;
       case 'overflow': set('overflow-x', parts[0]); set('overflow-y', parts[1] ?? parts[0]); return;
       case 'transition': {
@@ -403,7 +404,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   const splitValues = words;
   const named = v => /^-?\d|^span\b|^auto$/i.test(v.trim()) ? 'auto' : v;
   const SHORT = new Set(['outline', 'margin', 'padding', 'inset', 'border', 'border-top', 'border-right', 'border-bottom', 'border-left', 'border-width',
-    'border-color', 'border-style', 'background', 'font', 'flex', 'flex-flow', 'gap', 'grid-gap', 'overflow', 'place-content', 'place-items', 'place-self', 'grid-column', 'grid-row', 'grid-area', 'grid-template', 'grid', 'transition', 'animation']);
+    'border-color', 'border-style', 'background', 'font', 'flex', 'flex-flow', 'gap', 'grid-gap', 'word-wrap', 'overflow', 'place-content', 'place-items', 'place-self', 'grid-column', 'grid-row', 'grid-area', 'grid-template', 'grid', 'transition', 'animation']);
 
   let restyle = null;
   function computeStyles(allRules, only) {
@@ -1143,9 +1144,11 @@ export function installUi({document, win, measure, image, advances, clipboard, t
         lines.forEach((line, li) => {
           if (li) out.push({br: true, s, owners});
           if (!keepSpaces) line = line.replace(/[ \t\r\f]+/g, ' ');
-          for (const tok of line.match(/ +|[⺀-ヿ㐀-鿿豈-﫿＀-￯]|[^ ⺀-ヿ㐀-鿿豈-﫿＀-￯]+/g) || []) {
+          let split = false; // the text was cut before this word: a line can break there
+          for (const tok of wrap ? pieces(line, s['word-break']) : line.match(/ +|[^ ]+/g) || []) {
             if (tok[0] === ' ') out.push({space: tok.length, s, owners, wrap, keep: keepSpaces});
-            else out.push({word: tok, s, owners, wrap: wrap, cjk: CJK.test(tok)});
+            else out.push({word: tok, s, owners, wrap, split});
+            split = tok[0] !== ' ';
           }
         });
         continue;
@@ -1164,9 +1167,27 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     return out;
   }
   let absolutes = [];
+  // The atoms with brk where a line can break before a word or a box: as in one text over all the inline elements. top: the style around them.
+  function broken(atoms, top) {
+    const wraps = s => !/^(nowrap|pre)$/.test(s?.['white-space'] ?? 'normal'); let last = null, here = false;
+    for (const a of atoms) {
+      if (a.br) { last = null; here = false; continue; }
+      if (a.open?.tag === 'wbr') here = wraps(a.owners.at(-2)?.s ?? top);
+      if (a.space) { last = {space: true, wrap: a.wrap || !!last?.space && last.wrap}; here = false; continue; }
+      if (!a.word && !a.box) continue;
+      const wrap = a.word ? a.wrap : wraps(a.owners.at(-1)?.s ?? top), first = a.word ? a.word.codePointAt(0) : OBJECT;
+      a.brk = here || !!last && (last.space ? last.wrap : wrap && last.wrap && (!!a.split || breaks(last.end, first, a.word ? a.s['word-break'] : undefined, last.end, last.earlier)));
+      last = {wrap, end: a.word ? lastOf(a.word) : OBJECT, earlier: a.word?.charCodeAt(a.word.length - 2)}; here = false;
+    }
+    return atoms;
+  }
+  // overflow-wrap: a word wider than the line breaks at any character.
+  const anywhere = s => /^(anywhere|break-word)$/.test(s['overflow-wrap'] ?? '') || s['word-break'] === 'break-word';
+  const leastOf = (t, s, wrap) => wrap && (s['overflow-wrap'] === 'anywhere' || s['word-break'] === 'break-word') ? Math.max(...characters(t).map(c => wordWidth(c, s))) : wordWidth(t, s);
+  const characters = t => { const out = []; for (const c of t) { if (out.length && (/^[\p{M}\u200d\u{1f3fb}-\u{1f3ff}]$/u.test(c) || out.at(-1).endsWith('\u200d'))) out[out.length - 1] += c; else out.push(c); } return out; };
   // Lays out inline atoms at (x, y) in width w; returns the height. measureOnly: the widest line without wrapping.
   function layoutInline(items, x, y, w, container, measureOnly) {
-    const atoms = atomsOf(items, [], []);
+    const atoms = broken(atomsOf(items, [], []), container.s);
     if (pageFonts.used) atoms.forEach((a, i) => { const p = atoms[i - 1], n = atoms[i + 1]; if (a.space && p?.word && n?.word && p.s === a.s && n.s === a.s) { a.before = [...p.word].at(-1); a.after = [...n.word][0]; } });
     const lines = []; let line = {atoms: [], w: 0}; lines.push(line);
     const widthOf = a => {
@@ -1180,15 +1201,27 @@ export function installUi({document, win, measure, image, advances, clipboard, t
       if (a.br) { line.br = a; line = {atoms: [], w: 0}; lines.push(line); continue; }
       if (a.space && !a.keep && (!line.atoms.length || line.atoms[line.atoms.length - 1].space)) continue;
       a.aw = widthOf(a);
-      const breakable = a.word ? a.wrap : a.box ? a.s['white-space'] !== 'nowrap' : false;
-      if (!measureOnly && breakable && line.atoms.length && line.w + a.aw > w + 0.01) {
-        // An inline box that starts here starts on the new line.
-        const opened = []; let room = 0; while (line.atoms.at(-1)?.open) { const o = line.atoms.pop(); line.w -= o.aw; room += o.aw; opened.unshift(o); }
-        if (line.atoms.length) {
-          while (line.atoms.length && line.atoms[line.atoms.length - 1].space && !line.atoms[line.atoms.length - 1].keep) line.w -= line.atoms.pop().aw;
-          line = {atoms: [], w: 0}; lines.push(line);
+      if (!measureOnly && line.atoms.length && (a.word || a.box || a.close && a.aw > 0) && line.w + a.aw > w + 0.01) {
+        // The new line starts at the last place a line can break: here, or before what this belongs to, with the inline boxes that start there.
+        const l = line.atoms; let k = l.length; if (!a.brk) { k--; while (k > 0 && !l[k].brk) k--; }
+        while (k > 0 && l[k - 1].open) k--;
+        if (k > 0) {
+          const moved = l.splice(k), wide = moved.reduce((n, o) => n + o.aw, 0); line.w -= wide;
+          while (l.length && l[l.length - 1].space && !l[l.length - 1].keep) line.w -= l.pop().aw;
+          line = {atoms: moved, w: wide}; lines.push(line);
         }
-        line.atoms.push(...opened); line.w += room;
+      }
+      if (!measureOnly && a.word && a.wrap && line.w + a.aw > w + 0.01 && anywhere(a.s)) {
+        const all = characters(a.word);
+        for (let from = 0; from < all.length;) {
+          let n = 0; while (from + n < all.length && line.w + wordWidth(all.slice(from, from + n + 1).join(''), a.s) <= w + 0.01) n++;
+          if (n || line.atoms.every(o => o.open)) {
+            const word = all.slice(from, from += Math.max(n, 1)).join(''), part = {...a, word, aw: wordWidth(word, a.s)};
+            line.atoms.push(part); line.w += part.aw;
+          }
+          if (from < all.length) { line = {atoms: [], w: 0}; lines.push(line); }
+        }
+        continue;
       }
       line.atoms.push(a); line.w += a.aw;
     }
@@ -1490,11 +1523,11 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     } else {
       let run = [];
       const flush = () => {
-        const kept = absolutes.length; let line = 0;
-        for (const a of atomsOf(run, [], [])) {
-          if (a.br || a.space && (a.wrap || a.keep && a.wrap)) { line = 0; continue; }
-          if (a.word && a.wrap || a.box && a.s['white-space'] !== 'nowrap') line = 0;
-          line += a.word ? wordWidth(a.word, a.s) : a.box ? each(a.box) : a.space ? a.space * wordWidth(' ', a.s) : a.w || 0; w = Math.max(w, line);
+        const kept = absolutes.length; let line = 0, opened = 0; // opened: the inline boxes that start before the next word
+        for (const a of broken(atomsOf(run, [], []), b.s)) {
+          if (a.br || a.space && a.wrap) { line = opened = 0; continue; }
+          if (a.brk) line = opened; opened = a.open ? opened + a.w : 0;
+          line += a.word ? leastOf(a.word, a.s, a.wrap) : a.box ? each(a.box) : a.space ? a.space * wordWidth(' ', a.s) : a.w || 0; w = Math.max(w, line);
         }
         absolutes.length = kept; run = [];
       };
@@ -1507,7 +1540,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   function minContent(b) {
     if (b.replaced) return declared(b, 'width', null) ?? intrinsic(b)[0];
     let m = 0;
-    const walk = n => { if (n.text != null) { for (const t of n.text.split(/\s+/)) if (t) m = Math.max(m, wordWidth(transform(t, n.s), n.s)); return; } if (n.children) for (const c of n.children) if (inFlow(c)) walk(c); };
+    const walk = n => { if (n.text != null) { const wrap = !/^(nowrap|pre)$/.test(n.s['white-space'] ?? ''); for (const part of n.text.split(/\s+/)) for (const t of wrap ? pieces(transform(part, n.s), n.s['word-break']) : [transform(part, n.s)]) if (t) m = Math.max(m, leastOf(t, n.s, wrap)); return; } if (n.children) for (const c of n.children) if (inFlow(c)) walk(c); };
     walk(b);
     return Math.min(m + hpb(b), maxContent(b));
   }
@@ -1558,6 +1591,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
       if (b.tag === 'canvas' && b.el._kind === 'webgl2') { cut = list.length; cutHits = hits.length; }
       const rect = [b.x, b.y, b.w, b.h];
       if (visible && b.display !== 'inline') { const n = list.length; box(list, b, rect, clip, o); if (b.el === document.documentElement || b.el === document.body) for (let k = n; k < list.length; k++) list[k].root = true; if (b.el !== document.documentElement && b.el !== document.body) touch(rect, clip); }
+      if (b.display === 'inline' && b.frags?.size && !b.el.pseudo && !boxes.has(b.el)) boxes.set(b.el, b);
       if (visible && b.display === 'inline' && b.frags) for (const r of b.frags.values()) {
         const fr = [r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0];
         box(list, b, fr, clip, o, true);
@@ -1779,13 +1813,15 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     edges(root, vw); within = vh;
     layoutBlock(root, 0, 0, vw); within = null;
     // Absolutes, outermost first; each one's containing block is its nearest positioned ancestor (or the viewport).
-    const viewport = {x: 0, y: 0, w: vw, h: vh};
+    const viewport = {x: 0, y: 0, w: vw, h: vh}, inlines = new Map(); let seen = 0;
+    const inlineOf = el => { for (; seen < fragLog.length; seen++) inlines.set(fragLog[seen][0].el, fragLog[seen][0]); return inlines.get(el); };
+    const insideOf = b => { const [x, y, w, h] = around(partsOf(b)); return {x: x + b.bd[3], y: y + b.bd[0], w: w - b.bd[1] - b.bd[3], h: h - b.bd[0] - b.bd[2]}; };
     for (let k = 0; k < absolutes.length; k++) {
       const b = absolutes[k];
       let cb = viewport;
       for (let a = b.el.parentElement; a; a = a.parentElement) {
-        const ab = placed.get(a); if (!ab || b.pos === 'fixed' && !moves(ab)) continue;
-        if (ab.pos !== 'static' || moves(ab) || a === document.documentElement) { cb = a === document.documentElement ? viewport : {x: ab.x + ab.bd[3], y: ab.y + ab.bd[0], w: ab.w - ab.bd[1] - ab.bd[3], h: ab.h - ab.bd[0] - ab.bd[2]}; break; }
+        const ab = placed.get(a) ?? inlineOf(a); if (!ab || b.pos === 'fixed' && !moves(ab)) continue;
+        if (ab.pos !== 'static' || moves(ab) || a === document.documentElement) { cb = a === document.documentElement ? viewport : insideOf(ab); b.within = ab; break; }
       }
       layoutAbsolute(b, cb);
     }
@@ -1806,17 +1842,22 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     // A button higher than what is in it has it in the middle.
     for (const b of placed.values()) if (b.tag === 'button' && inner(b.display) === 'block') { const free = b.h - vpb(b) - b.inside; if (free > .01) { shift(b, 0, free / 2); b.y -= free / 2; } }
     // Relative offsets move a box and its content (with the text runs above).
-    for (const b of placed.values()) if (b.pos === 'relative' && b !== root) {
+    for (const b of [...placed.values(), ...new Set(fragLog.map(f => f[0]))]) if (b.pos === 'relative' && b !== root) {
       const fs = b.s['font-size'], dx = len(b.s.left, 0, fs) ?? -(len(b.s.right, 0, fs) ?? 0), dy = len(b.s.top, 0, fs) ?? -(len(b.s.bottom, 0, fs) ?? 0);
       if (dx || dy) shift(b, dx, dy);
     }
     boxes = placed;
     return paint(root, vw, vh);
   }
-  function shift(b, dx, dy) {
+  // An absolute box in b moves with it when b, or a box in b, is what it is placed in, or where it has no offset of its own.
+  function shift(b, dx, dy, top = b) {
     if (b.x != null) { b.x += dx; b.y += dy; } // an inline box has fragments only
     for (const r of b.textRuns || []) { r.x += dx; r.y += dy; }
-    for (const c of [...b.children || [], ...b.anons || []]) if ((c.x != null || c.display === 'inline') && c.pos !== 'absolute' && c.pos !== 'fixed') shift(c, dx, dy);
+    for (const c of [...b.children || [], ...b.anons || []]) {
+      if (c.x == null && c.display !== 'inline' || c.pos === 'fixed') continue;
+      const all = c.pos !== 'absolute' || c.within && (c.within === top || top.el?.contains?.(c.within.el)), own = (p, q) => !all && [c.s[p], c.s[q]].some(v => v != null && v !== 'auto');
+      const x = own('left', 'right') ? 0 : dx, y = own('top', 'bottom') ? 0 : dy; if (x || y) shift(c, x, y, all ? top : c);
+    }
     if (b.frags) for (const r of b.frags.values()) { r.x0 += dx; r.x1 += dx; r.y0 += dy; r.y1 += dy; }
   }
 
@@ -1937,11 +1978,25 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   }
 
   // ---------- DOM additions (boxes, checked, computed style) ----------
-  const rectOf = el => { const b = boxes.get(el); if (!b) return null; const [x, y, w, h] = b.m && b.x != null ? bounds(b.m, b.x, b.y, b.w, b.h) : [b.x, b.y, b.w, b.h]; return {left: x, top: y, x, y, width: w, height: h, right: x + w, bottom: y + h}; };
+  // The boxes [x, y, w, h] of an element on the page before its transforms: one for each line it is on when it is inline.
+  const partsOf = b => b.x == null && b.frags ? [...b.frags.values()].map(f => [f.x0, f.y0, f.x1 - f.x0, f.y1 - f.y0]) : [[b.x, b.y, b.w, b.h]];
+  const around = l => { const x = Math.min(...l.map(r => r[0])), y = Math.min(...l.map(r => r[1])); return [x, y, Math.max(...l.map(r => r[0] + r[2])) - x, Math.max(...l.map(r => r[1] + r[3])) - y]; };
+  const rectFrom = ([x, y, w, h]) => ({left: x, top: y, x, y, width: w, height: h, right: x + w, bottom: y + h});
+  const rectsOf = el => { const b = boxes.get(el); return b ? partsOf(b).map(r => b.m ? bounds(b.m, ...r) : r) : null; };
+  const rectOf = el => { const l = rectsOf(el); return l && rectFrom(l.length === 1 ? l[0] : around(l)); };
   const baseRect = Element.prototype.getBoundingClientRect;
   Element.prototype.getBoundingClientRect = function () { flush(this); return this.localName !== 'canvas' && rectOf(this) || baseRect.call(this); };
-  for (const [name, f] of [['offsetWidth', b => b.w], ['offsetHeight', b => b.h], ['clientWidth', b => b.w - b.bd[1] - b.bd[3]], ['clientHeight', b => b.h - b.bd[0] - b.bd[2]], ['offsetLeft', b => b.x], ['offsetTop', b => b.y]])
-    if (!Object.getOwnPropertyDescriptor(Element.prototype, name)) Object.defineProperty(Element.prototype, name, {get() { flush(this); const b = boxes.get(this); return b ? f(b) : 0; }, configurable: true});
+  Element.prototype.getClientRects = function () { flush(this); const l = this.localName === 'canvas' ? [baseRect.call(this)] : (rectsOf(this) ?? []).map(rectFrom); l.item = i => l[i] ?? null; return l; };
+  // The element offsetLeft and offsetTop count from: the nearest positioned one around it, else <body>.
+  const parentOf = el => {
+    const b = boxes.get(el); if (!b || b.pos === 'fixed' || el === document.body || el === document.documentElement) return null;
+    for (let a = el.parentElement; a; a = a.parentElement) { const q = boxes.get(a); if (a === document.body || a === document.documentElement) return document.body; if (q && (q.pos && q.pos !== 'static' || moves(q))) return a; } return null;
+  };
+  const whole = b => around(partsOf(b)), inline = b => b.x == null && !!b.frags;
+  const fromParent = (b, i) => { const p = b.el && parentOf(b.el), q = p && p !== document.body && boxes.get(p); return partsOf(b)[0][i] - (q ? partsOf(q)[0][i] + (inline(q) ? 0 : q.bd[i ? 0 : 3]) : 0); };
+  for (const [name, f] of [['offsetWidth', b => whole(b)[2]], ['offsetHeight', b => whole(b)[3]], ['clientWidth', b => inline(b) ? 0 : b.w - b.bd[1] - b.bd[3]], ['clientHeight', b => inline(b) ? 0 : b.h - b.bd[0] - b.bd[2]], ['offsetLeft', b => fromParent(b, 0)], ['offsetTop', b => fromParent(b, 1)]])
+    if (!Object.getOwnPropertyDescriptor(Element.prototype, name)) Object.defineProperty(Element.prototype, name, {get() { flush(this); const b = boxes.get(this); return b ? Math.round(f(b)) : 0; }, configurable: true});
+  Object.defineProperty(Element.prototype, 'offsetParent', {get() { flush(this); return parentOf(this); }, configurable: true});
   if (!Object.getOwnPropertyDescriptor(Input.prototype, 'checked')) Object.defineProperty(Input.prototype, 'checked', {get() { return this._checked ?? this.hasAttribute('checked'); }, set(v) { this._checked = !!v; }, configurable: true});
   for (const C of [Element, Select]) if (!Object.getOwnPropertyDescriptor(C.prototype, 'disabled')) Object.defineProperty(C.prototype, 'disabled', {get() { return this.hasAttribute('disabled'); }, set(v) { v ? this.setAttribute('disabled', '') : this.removeAttribute('disabled'); }, configurable: true});
   // The measures of a shape in its own space.
