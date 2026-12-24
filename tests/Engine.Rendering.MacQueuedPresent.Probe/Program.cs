@@ -26,15 +26,24 @@ RenderSceneFrame Frame(int n)
     var panel = ForwardGeometry.Quad("panel", .7f);
     for (int i = 0; i < panel.Vertices.Length; i++) panel.Vertices[i].Position.X *= .5f + .05f * (n % 7);
     var scene = new RenderSceneBuilder().AddMesh(panel)
+        .AddMesh(Strip(1 + n * 5 % 11))
         .AddMesh(n % 12 < 6 ? ForwardGeometry.Quad("other", .6f) : ForwardGeometry.Sphere("other"))
         .AddOpaqueMaterial("paint", new(.7f, .1f * (n % 5), .2f, 1)).AddOpaqueMaterial("second", new(.1f, .3f, .8f, 1));
     scene.AddInstance("a", "panel", "paint", Matrix4x4.CreateTranslation(.03f * (n % 9), 0, 0), 1, false);
     scene.AddInstance("b", "other", "second", Matrix4x4.CreateScale(.3f) * Matrix4x4.CreateTranslation(-.5f, .3f, 0), 2, false);
+    scene.AddInstance("d", "strip", "paint", Matrix4x4.CreateTranslation(0, -.4f, 0), 4, false);
     if (n % 4 == 3) scene.AddInstance("c", "panel", "second", Matrix4x4.CreateScale(.4f) * Matrix4x4.CreateTranslation(.4f, -.6f, 0), 3, false);
     scene.AddCamera("view", ForwardCamera.Patch);
     for (int q = 0; q <= n % 3; q++) scene.AddUi(new UiQuad(.02f + .05f * q + .002f * n, .03f, .03f, .05f, new(1, .5f, 0, 1)));
     var frame = scene.BuildFrame(binding with { Tick = n }, "view", shadowEnabled: false);
     return n % 5 == 0 ? frame : frame.WithOverlay(Layer(n % 2 == 0 ? white : gray, 900 + 5 * n));
+}
+// Its size changes in every frame, as the faces of something that is being cut.
+ForwardMesh Strip(int quads)
+{
+    var one = ForwardGeometry.Quad("one", .65f); var vertices = new List<ForwardVertex>(); var indices = new List<uint>();
+    for (int q = 0; q < quads; q++) { foreach (uint i in one.Indices) indices.Add(i + (uint)vertices.Count); foreach (var v in one.Vertices) vertices.Add(v with { Position = new(-.8f + .14f * q + v.Position.X * .1f, v.Position.Y * .1f, v.Position.Z) }); }
+    return new ForwardMesh("strip", [.. vertices], [.. indices], Hash("strip"), "probe");
 }
 UiLayer Layer(Texture2DAsset texture, int x) => (UiLayer)typeof(UiLayer).GetConstructors(BindingFlags.NonPublic | BindingFlags.Instance).First(c => c.GetParameters().Length == 4)
     .Invoke([1920, 1080, new[] { new UiImageQuad(texture, new(x, 520, 80, 40), new(0, 0, 1, 1), Vector4.One) }, null]);

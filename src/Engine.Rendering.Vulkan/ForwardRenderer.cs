@@ -91,7 +91,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
     private bool UsesStencil=>_pipelineSettings?.Stencil==true;
     private static bool HasStencil(Format format)=>format is Format.D32SfloatS8Uint or Format.D24UnormS8Uint or Format.D16UnormS8Uint;
     private sealed class ShadowTarget{public NativeImage Image=null!;public Framebuffer Framebuffer;public DescriptorSet Set;public Matrix4x4? CullingProjection;public NativeBuffer? MergedInstances;public ShadowPackingReceipt? PackedRanges;public Extent2D LastDrawnSize;}
-    private sealed class MeshTarget{public NativeBuffer Vertices=null!,Indices=null!;public NativeBuffer? Tangents;public byte[] TangentBytes=[];public uint IndexCount;public string Hash="";public byte[] VertexBytes=[],IndexBytes=[];public ForwardMesh? VertexStreams;public ForwardClipBounds? ClipBounds;
+    private sealed class MeshTarget{public NativeBuffer Vertices=null!,Indices=null!;public NativeBuffer? Tangents;public byte[] TangentBytes=[];public uint IndexCount;public byte[] VertexBytes=[],IndexBytes=[];public ForwardMesh? VertexStreams;public ForwardClipBounds? ClipBounds;
         public bool MutableGeometry;
         public MeshMemoryPlacement Placement;
         public LocalShadowMesh? LocalShadowGeometry;
@@ -99,6 +99,17 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
         // The private immutable copy whose bytes VertexBytes/IndexBytes hold, or null when unproven.
         public ForwardMesh? OwnedSource;
         public MeshTarget CopyReceipt() => (MeshTarget)MemberwiseClone();
+        private string? hash = "";
+        /// <summary>The content identity. A mesh that a local frame deforms every frame computes it only when it is read.</summary>
+        public string Hash
+        {
+            get => hash ??= HashMeshContent(VertexBytes, IndexBytes, TangentBytes, VertexStreams);
+            set => hash = value;
+        }
+        public void DeferHash() => hash = null;
+        // Set while no other receipt shares VertexBytes. A deformation may then reuse the array it retires.
+        public bool OwnsVertexBytes;
+        public byte[]? SpareVertexBytes;
     }
     private sealed class MaterialTarget
     {
