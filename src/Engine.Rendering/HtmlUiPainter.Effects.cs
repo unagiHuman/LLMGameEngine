@@ -171,16 +171,16 @@ public sealed partial class HtmlUiPainter
     {
         double alpha = Math.Clamp(e.Colors[0][3], 0, 1), px = e.FontSize * scale, sigma = e.Blur * scale / 2;
         if (alpha <= 0 || string.IsNullOrWhiteSpace(e.Text) || !room(1)) return;
-        int pad = (int)Math.Ceiling(3 * sigma);
+        int pad = (int)Math.Ceiling(3 * sigma), around = text.PaddingOf(e.Font, px);
         var tex = Cached("b" + Key(e.FontWeight, px, sigma) + Spacing(e, scale) + "|" + e.Text, () =>
         {
-            var glyphs = text.Cook(e.Text, px, e.FontWeight, e.LetterSpacing * scale); var source = glyphs.Rgba;
+            var glyphs = text.Cook(e.Text, px, e.FontWeight, e.LetterSpacing * scale, e.Font); var source = glyphs.Rgba;
             int w = Math.Min(MaximumSide, glyphs.Width + 2 * pad), h = Math.Min(MaximumSide, glyphs.Height + 2 * pad); var a = new float[w * h];
             for (int y = 0; y < glyphs.Height && y + pad < h; y++) for (int x = 0; x < glyphs.Width && x + pad < w; x++) a[(y + pad) * w + x + pad] = source[(y * glyphs.Width + x) * 4 + 3] / 255f;
             Blur(a, w, h, sigma);
             return White(w, h, a);
         });
-        canvas.AddImage(tex, new((float)Math.Round(r.X) - text.Padding - pad, (float)Math.Round(r.Y) - text.Padding - pad, tex.Width, tex.Height), Color(e.Colors[0]), null, clip);
+        canvas.AddImage(tex, new((float)Math.Round(r.X) - around - pad, (float)Math.Round(r.Y) - around - pad, tex.Width, tex.Height), Color(e.Colors[0]), null, clip);
     }
 
     // The image at the size it is drawn, in pieces of at most one UI texture.

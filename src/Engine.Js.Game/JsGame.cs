@@ -494,10 +494,10 @@ internal sealed class JsGameHost : IDisposable
                     window.RequestPointerLock(kind != "unlock", kind == "unadjusted");
                     return JSValue.Undefined;
                 });
-                if (options.HtmlUi) g["__uiMeasure"] = JSValue.CreateFunction("uiMeasure", a => JSValue.CreateStringUtf16(JsHtmlUi.Measure((string)a[0], a[1].GetValueDouble(), a[2].GetValueInt32())));
+                if (options.HtmlUi) g["__uiMeasure"] = JSValue.CreateFunction("uiMeasure", a => JSValue.CreateStringUtf16(JsHtmlUi.Measure((string)a[0], a[1].GetValueDouble(), a[2].GetValueInt32(), a.Length > 3 ? a[3].GetValueInt32() : 0)));
                 if (options.HtmlUi && !OperatingSystem.IsMacOS())
                 {
-                    g["__uiAdvances"] = JSValue.CreateFunction("uiAdvances", a => JSValue.CreateStringUtf16(JsHtmlUi.Advances((string)a[0], a[1].GetValueDouble(), a[2].GetValueInt32())));
+                    g["__uiAdvances"] = JSValue.CreateFunction("uiAdvances", a => JSValue.CreateStringUtf16(JsHtmlUi.Advances((string)a[0], a[1].GetValueDouble(), a[2].GetValueInt32(), a.Length > 3 ? a[3].GetValueInt32() : 0)));
                     // The kind and the caret's place in CSS pixels (js/edit.js); its text comes as window.TextInput.
                     g["__textInputHost"] = JSValue.CreateFunction("textInput", a =>
                     {

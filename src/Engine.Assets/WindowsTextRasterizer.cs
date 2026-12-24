@@ -258,6 +258,7 @@ public static unsafe partial class WindowsTextRasterizer
         try
         {
             if (run == null || run->Count > 65_536 || !float.IsFinite(x) || !float.IsFinite(y)) throw new TextAssetException("TEXT_GLYPH_RUN");
+            GlyphRun own; if (effect != 0) { own = *run; own.FontFace = effect; run = &own; } // a page's own font (WindowsTextRasterizer.Web.cs)
             context.Runs++; context.Glyphs = checked(context.Glyphs + (int)run->Count);
             // Factory2 supports grayscale AA directly. DWRITE_TEXTURE_ALIASED_1x1 carries its 8-bit coverage.
             Check(((delegate* unmanaged[Stdcall]<nint, GlyphRun*, Matrix*, uint, uint, uint, uint, float, float, nint*, int>)Table(context.Factory)[30])(

@@ -173,6 +173,9 @@ public sealed class JsWebGl2Host : IDisposable
             host["font"] = JSValue.CreateFunction("font", a => JSValue.CreateStringUtf16(JsFontOutlines.Font((string)a[0], a[1].GetValueInt32(), a[2].GetValueInt32())));
             host["glyphs"] = JSValue.CreateFunction("glyphs", a =>
                 JSValue.CreateStringUtf16(JsFontOutlines.Glyphs((string)a[0], a[1].GetValueInt32(), a[2].GetValueInt32(), (string)a[3])));
+            // The page's own fonts (js/engine/fonts.js): a file's bytes give its number or why not; a list of looks gives the list's number.
+            host["fontAdd"] = JSValue.CreateFunction("fontAdd", a => JSValue.CreateStringUtf16(Engine.Rendering.WebFonts.Add(a[0].GetTypedArrayData<byte>().ToArray())));
+            host["fontList"] = JSValue.CreateFunction("fontList", a => Engine.Rendering.WebFonts.List((string)a[0]));
             host["packSerial"] = JSValue.CreateFunction("packSerial", a => JSValue.CreateNumber(Interlocked.Increment(ref packSerial)));
             host["takePacked"] = JSValue.CreateFunction("takePacked", a =>
                 JSValue.GetBoolean(backend.TakePacked(a[0].GetValueInt32(), a[1].GetValueInt32(), a[2].GetTypedArrayData<byte>())));

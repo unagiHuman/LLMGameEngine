@@ -8,6 +8,7 @@
 // textAlign, textBaseline, direction ltr. Glyph outlines come from the OS fonts through DirectWrite (__host.font/glyphs)
 // and are filled with this rasterizer (no hinting, no kerning or ligatures). Coverage is the exact area of each pixel
 // (one antialiasing method; browsers differ from each other here). Anything else stops with its name.
+import {pageFonts} from './fonts.js';
 const SUBSET = 'is not in the Engine.Js Canvas 2D subset';
 
 const NAMED = {
@@ -74,6 +75,7 @@ function parseFont(v) {
   const families = m[4].split(',').map(f => f.trim().replace(/^["']|["']$/g, '')).filter(Boolean);
   return {style, weight, size, families, text: s};
 }
+// The page's own fonts (fonts.js) come first; C# knows one by '\u0001' and its look.
 const fonts = new Map(); // "family|weight|style" -> {family, upem, ascent, descent, typoAsc, typoDesc, glyphs: Map}
 function openFont(family, weight, style) {
   const key = family.toLowerCase() + '|' + weight + '|' + style;
@@ -87,9 +89,15 @@ function openFont(family, weight, style) {
   fonts.set(key, f);
   return f;
 }
+export const installed = family => family.toLowerCase() in GENERIC || !!openFont(family, 400, 0);
+const STYLES = ['normal', 'oblique', 'italic'], openLook = (p, size) => openFont('\u0001' + p.look + '/' + (p.face._sized ? Math.round(size) : 16), 0, 0);
 // The first family of the list the OS has (generic names mapped as Chrome maps them), else Yu Gothic UI with a note.
 function resolveFont(spec, notes) {
-  if (spec._face) return spec._face;
+  if (!spec._synced) { spec._synced = true; pageFonts.sync(); }
+  if (spec._face && spec._version === pageFonts.version) return spec._face;
+  spec._face = null; const own = pageFonts.stack(spec.families, spec.weight, STYLES[spec.style], installed), ready = own?.ready ?? [];
+  spec._version = pageFonts.version;
+  if (ready.length) return (spec._face = {...openLook(ready.find(p => p.face._covers(32)) ?? ready[0], spec.size), size: spec.size, weight: spec.weight, style: spec.style, own});
   const first = names => { for (const n of names) { const f = openFont(n, spec.weight, spec.style); if (f) return f; } return null; };
   for (const name of spec.families) {
     const f = first(GENERIC[name.toLowerCase()] || [name]);
@@ -101,7 +109,14 @@ function resolveFont(spec, notes) {
 }
 // The glyphs of a string: [{font, gid, advance (design units), path: [[op, ...coords]]}], with a per-character fallback
 // to Yu Gothic UI for characters the font lacks (as browsers fall back per character).
-function glyphsOf(font, text) {
+function glyphsOf(font, text, only) { // only: no other font for a character this one lacks
+  if (font.own) {
+    font.own.need(text); const looks = font.own.ready, rest = {...font, own: null};
+    return [...text].flatMap(c => {
+      for (const p of looks) if (p.face._covers(c.codePointAt(0))) { const g = glyphsOf(openLook(p, font.size), c, true)[0]; if (g.glyph.gid !== 0) return [g]; }
+      return glyphsOf(rest, c);
+    });
+  }
   const cps = [...text];
   const need = cps.filter(c => !font.glyphs.has(c));
   if (need.length) {
@@ -115,7 +130,7 @@ function glyphsOf(font, text) {
   const out = [];
   for (const c of cps) {
     let g = font.glyphs.get(c), f = font;
-    if (g.gid === 0 && !/\s/.test(c)) {
+    if (g.gid === 0 && !only && !/\s/.test(c)) {
       for (const name of [...GENERIC['sans-serif'], ...FALLBACKS]) {
         if (name === font.family) continue;
         const fb = openFont(name, font.weight, font.style), h = fb && glyphsOf(fb, c)[0];
