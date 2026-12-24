@@ -109,10 +109,7 @@ public sealed unsafe partial class ForwardRenderer
         foreach (var slot in _sharedSlots)
         {
             if (slot.Attachment is not null && _overlayTargets.Remove(slot.Attachment, out var overlay))
-            {
-                _vk.DestroyFramebuffer(_device, overlay.Framebuffer, null); Destroyed();
-                _vk.DestroyImageView(_device, overlay.View, null); Destroyed();
-            }
+                DestroyOverlayViews(overlay);
             if (slot.Frame.Handle != 0) { _vk.DestroyFramebuffer(_device, slot.Frame, null); Destroyed(); }
         }
         if (plan.HdrInput.Handle != 0) { _vk.DestroyPipeline(_device, plan.HdrInput, null); Destroyed(); }

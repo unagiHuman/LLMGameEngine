@@ -31,17 +31,6 @@ public sealed partial class HtmlUiPainter
         return new Texture2DAsset(w, h, px, TextureColorSpace.Data, TextureSampler.Legacy(TextureFilter.Linear, TextureAddress.Clamp, false));
     }
 
-    // The UI blends in linear light, a browser in sRGB: the coverage at which a dark shadow darkens (a bright glow
-    // brightens) what is under it as much as in a browser. The same over everything for black; else as over a dark grey.
-    private static double Coverage(double a, double[] c)
-    {
-        double light = (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255;
-        const double under = 0.3, power = 2.2;
-        if (Math.Abs(light - under) < 0.01) light = under + 0.01;
-        return (Math.Pow(light * a + under * (1 - a), power) - Math.Pow(under, power)) / (Math.Pow(light, power) - Math.Pow(under, power));
-    }
-    private static Vector4 Opaque(double[] c) => Color([c[0], c[1], c[2], 1]);
-
     // A box's shadow is constant along the straight middle of each side: the texture leaves that part out (three equal
     // texels stand for it), so its size depends on the blur and the corners, not on the box.
     private void Shadow(Sink canvas, HtmlDrawItem e, UiBounds box, double scale, UiBounds? clip, Func<int, bool> room)
@@ -60,7 +49,7 @@ public sealed partial class HtmlUiPainter
             step *= 2;
         }
         double sr = Grown(radius / step, (e.Inset ? -spread : spread) / step);
-        string key = "s" + (e.Inset ? "i" : "o") + Key(x.Size, y.Size, x.From, y.From, x.Texels, y.Texels, x.A0, x.A1, y.A0, y.A1, sigma / step, radius / step, sr, alpha) + string.Join(',', e.Colors[0]);
+        string key = "s" + (e.Inset ? "i" : "o") + Key(x.Size, y.Size, x.From, y.From, x.Texels, y.Texels, x.A0, x.A1, y.A0, y.A1, sigma / step, radius / step, sr);
         var texture = Cached(key, () =>
         {
             int w = x.Texels, h = y.Texels; var shape = new float[w * h];
@@ -71,11 +60,11 @@ public sealed partial class HtmlUiPainter
                 {
                     float inside = Inside(i + x.From + .5, j + y.From + .5, 0, 0, x.Size, y.Size, radius / step);
                     double a = e.Inset ? (1 - shape[j * w + i]) * inside : shape[j * w + i] * (1 - inside);
-                    shape[j * w + i] = (float)Coverage(a * alpha, e.Colors[0]);
+                    shape[j * w + i] = (float)a;
                 }
             return White(w, h, shape);
         });
-        var color = Opaque(e.Colors[0]);
+        var color = Color(e.Colors[0]);
         foreach (var v in y.Parts(height, step))
             foreach (var u in x.Parts(width, step))
             {
@@ -181,16 +170,15 @@ public sealed partial class HtmlUiPainter
         double alpha = Math.Clamp(e.Colors[0][3], 0, 1), px = e.FontSize * scale, sigma = e.Blur * scale / 2;
         if (alpha <= 0 || string.IsNullOrWhiteSpace(e.Text) || !room(1)) return;
         int pad = (int)Math.Ceiling(3 * sigma);
-        var tex = Cached("b" + Key(e.FontWeight, px, sigma, alpha) + string.Join(',', e.Colors[0]) + Spacing(e, scale) + "|" + e.Text, () =>
+        var tex = Cached("b" + Key(e.FontWeight, px, sigma) + Spacing(e, scale) + "|" + e.Text, () =>
         {
             var glyphs = text.Cook(e.Text, px, e.FontWeight, e.LetterSpacing * scale); var source = glyphs.Rgba;
             int w = Math.Min(MaximumSide, glyphs.Width + 2 * pad), h = Math.Min(MaximumSide, glyphs.Height + 2 * pad); var a = new float[w * h];
             for (int y = 0; y < glyphs.Height && y + pad < h; y++) for (int x = 0; x < glyphs.Width && x + pad < w; x++) a[(y + pad) * w + x + pad] = source[(y * glyphs.Width + x) * 4 + 3] / 255f;
             Blur(a, w, h, sigma);
-            for (int i = 0; i < a.Length; i++) a[i] = (float)Coverage(a[i] * alpha, e.Colors[0]);
             return White(w, h, a);
         });
-        canvas.AddImage(tex, new((float)Math.Round(r.X) - text.Padding - pad, (float)Math.Round(r.Y) - text.Padding - pad, tex.Width, tex.Height), Opaque(e.Colors[0]), null, clip);
+        canvas.AddImage(tex, new((float)Math.Round(r.X) - text.Padding - pad, (float)Math.Round(r.Y) - text.Padding - pad, tex.Width, tex.Height), Color(e.Colors[0]), null, clip);
     }
 
     // The image at the size it is drawn, in pieces of at most one UI texture.
@@ -269,7 +257,7 @@ public sealed partial class HtmlUiPainter
                             px[o + 3] = (byte)Math.Clamp(a + .5, 0, 255);
                         }
                     }
-                    return new Texture2DAsset(w, h, px, TextureColorSpace.Srgb, TextureSampler.Legacy(TextureFilter.Linear, TextureAddress.Clamp, false));
+                    return new Texture2DAsset(w, h, px, TextureColorSpace.Data, TextureSampler.Legacy(TextureFilter.Linear, TextureAddress.Clamp, false));
                 });
                 canvas.AddImage(texture, new(left + tx, top + ty, w, h), new(1, 1, 1, (float)Math.Clamp(e.Opacity, 0, 1)), null, clip);
             }
@@ -323,6 +311,6 @@ public sealed partial class HtmlUiPainter
                 px[o + 3] = (byte)Math.Clamp(a + .5f, 0, 255);
             }
         });
-        return new Texture2DAsset(w, h, px, TextureColorSpace.Srgb, TextureSampler.Legacy(TextureFilter.Linear, TextureAddress.Clamp, false));
+        return new Texture2DAsset(w, h, px, TextureColorSpace.Data, TextureSampler.Legacy(TextureFilter.Linear, TextureAddress.Clamp, false));
     }
 }

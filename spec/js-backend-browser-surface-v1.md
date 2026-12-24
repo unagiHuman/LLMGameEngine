@@ -82,7 +82,7 @@ JS のゲーム（template `js-three`・`js-ecs`、`JsGameOptions.HtmlUi` が既
 | grid | `grid-template-columns`・`rows`・`areas`（px、%、`fr`、`auto`、`min-content`、`max-content`、`minmax()`、`fit-content()`、`repeat()`、`auto-fill`・`auto-fit`、線の名前）、`grid-auto-*`、`grid-column`・`row`・`area` と `span`、gap、`align-*`・`justify-*`・`place-*`。`subgrid` はない |
 | 背景 | `url()` と `linear-gradient`（どの角度でも）・`radial-gradient`・`conic-gradient`・`repeating-` を何層でも。箱の向きに沿わないグラデーションは、描く大きさの絵にして貼る（大きさや色が毎 frame 変わると作り直す。`transform` と `opacity` の変化では作り直さない）。`background-position`・`size`（`cover`・`contain`）・`repeat`（`space`・`round`）・`origin`。多く並ぶ時は1枚の texture にまとめて描く |
 | 疑似要素 | `::before`・`::after`。`content` は文字列、escape、`attr()`。click は元の要素へ届く。transition と animation の事件は `pseudoElement` を持つ |
-| 影 | `box-shadow`（複数、広がり、`inset`）と `text-shadow`。ぼかしは CSS と同じ標準偏差（半径の半分）。箱の下には描かない。混ぜ方が linear なので、暗い影は Chrome と同じ暗さになる濃さへ直して描く |
+| 影 | `box-shadow`（複数、広がり、`inset`）と `text-shadow`。ぼかしは CSS と同じ標準偏差（半径の半分）。箱の下には描かない |
 | 画像 | `<img>` を箱の大きさへ縮めて描く（premultiplied の sRGB で平均）。`width`・`height` 属性、片方だけの大きさ、`max-width`、`object-fit`、`border-radius`。`object-position` は中央だけ |
 | transform | `transform`（`translate`・`scale`・`rotate`・`skew`・`matrix` と X／Y の形）、`translate`・`rotate`・`scale`、`transform-origin`。2D だけ。`rotateX`／`rotateY` は `perspective` なしのブラウザーと同じ幅の縮みになる。`getBoundingClientRect`・click・`overflow` の切り取りも変形に従う。変形した箱は中の absolute・fixed の基準になる |
 | animation | `@keyframes` と `animation`（複数、easing、遅れ、回数、向き、fill、`animation-play-state`）。`animationstart`／`iteration`／`end`／`cancel`。`!important` の値は変えない。`element.animate()` はない |
@@ -103,7 +103,7 @@ JS のゲーム（template `js-three`・`js-ecs`、`JsGameOptions.HtmlUi` が既
    - 文字は engine の UI の font で、行の高さ `normal` はその font の高さ。文字の幅・折り返しの位置・太さは Chrome と少し違う。縦の位置は行の中央（baseline 揃えではない）。
    - margin の相殺は兄弟の間だけ（親と子の間はしない）。z-index は1つの重なり（ページ全体）の中だけで並べる。opacity は要素ごとの色に掛ける（重なった子は別々に透ける）。
    - 枠の角は1つの半径、色は4辺で違うと角を丸めない。inline の要素の枠は行ごとの箱に4辺とも描く。
-   - 色の混ぜ方は linear（engine の UI の sRGB view）。Chrome は sRGB のまま混ぜるので、半透明の縁や文字の antialias が少し違う。
+   - 色の混ぜ方は Chrome と同じ（sRGB の値のまま）。文字の縁も、文字の色の明るさに応じた Chrome（Windows、灰色の antialias）の補正に合わせる。HTML の quad だけ同じ画像の UNORM view に描く。engine の UI（`UiCanvas`）は従来どおり linear で、1枚の overlay に両方を混ぜられる。
    - WebGL2 の canvas より前に描かれる物（html・body の背景、canvas より前の flow の物）は描かない（canvas の下になるため）。canvas は位置・大きさにかかわらず窓全体に出る。
    - range・checkbox・select・button の見た目は Chrome に似せた engine の絵。select の一覧は engine が描く（OS の一覧ではない）。
    - J4 の入口（`Samples.ThreeJs`）は今までどおり HTML を描かない。

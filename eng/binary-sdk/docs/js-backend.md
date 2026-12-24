@@ -259,7 +259,7 @@ The page's HTML is drawn by the engine UI over the canvas, from a CSS subset; te
   reading `offsetWidth` or `getComputedStyle`, then setting another starts from the first, as in a browser. A moving
   `font-size`, image size or blur makes new textures each frame: prefer moving `transform`, `opacity` and colors.
 - Silently different: text metrics and wrapping, vertical centering instead of baselines, letter-spacing not drawn in the text of select / input, no parent/child margin
-  collapsing, one stacking context, linear-light blending, what a browser paints before the WebGL2 canvas (html / body
+  collapsing, one stacking context, what a browser paints before the WebGL2 canvas (html / body
   backgrounds) is not drawn, no keyboard default actions (Space/Enter on buttons, Tab, arrow keys on range/select),
   no text input. `JsGameOptions.HtmlUi = false` draws only the canvas and sends every pointer event to it.
 
