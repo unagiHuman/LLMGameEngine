@@ -27,6 +27,7 @@ for (let i = 0; i < COUNT; i++) { const a = i / COUNT * 2 * Math.PI; bars.setMat
 bars.castShadow = true; scene.add(bars);
 
 const small = new Picture(renderer, {scale: 0.67}), plain = new Picture(renderer, {scale: 0.67});
+if (!small.up) document.getElementById('info').textContent = 'There is no FSR 2 here: drawn at full size.';
 let held = false;
 plain.up = null; plain.screen.material.map = plain.target.texture;           // for comparison: the same pixels, only enlarged
 window.addEventListener('pointerdown', () => { held = true; });

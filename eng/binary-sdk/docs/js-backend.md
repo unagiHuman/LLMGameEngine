@@ -134,8 +134,10 @@ antialiasing. Copy `examples/js-upscale/src/picture.js` and call `picture.render
   `WebGPURenderer({forceWebGL: true})`. Each program is compiled once more at its first draw there.
 - Not in the motion: transparent materials, textures that flow, moving shadows, morph targets, GLSL ES 1.00 shaders
   (`ENGINE_MOTION_PROGRAM` names a program that has none). These, and crowds of thin fast things, get a trail or a blur.
-- It pays where the pixels are the cost. Compare `gpuFrameMs` in `--stats` with and without: a light scene gets slower. At
-  1920x1080 it took about 2 ms and 220 MB on an NVIDIA GeForce RTX 4070 Laptop GPU.
+- It pays where the pixels are the cost. Compare `gpuFrameMs` in `--stats` with and without. At 2400x1350 on a GeForce RTX 4070
+  Laptop, scale 0.67: `examples/js-upscale` with 200 lights 10.3 -> 6.5 ms, a light game 3.4 -> 4.9 ms. It took about 220 MB there.
+- `picture.js` tone maps the whole picture, as three.js' `OutputPass` does: a plain `scene.background` colour and shader materials
+  that did without tone mapping look a little different.
 - The target has one HalfFloat texture, a `depthTexture` and samples 0; a perspective camera. After a jump of the camera pass `reset`.
 - Windows only so far. Elsewhere (a browser, a Mac) both return null and `picture.js` draws at full size.
 
