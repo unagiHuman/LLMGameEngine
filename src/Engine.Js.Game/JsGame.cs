@@ -104,7 +104,8 @@ public sealed class JsGameContext
 /// <item><c>--self-test [--frames 120]</c>: hidden; fails on a load error, an uncaught exception, console.error or no draw.</item>
 /// <item><c>--storage folder</c>: where the page's localStorage is saved. Without it, play and --dev use the game's own
 /// folder (<see cref="JsGameOptions.StorageId"/>); --capture, --self-test and --stats start empty and save nothing.</item>
-/// <item><c>--stats out.json [--seconds 10]</c>: shown, real time; frame intervals, the page's frame time, the time in
+/// <item><c>--stats out.json [--seconds 10]</c>: shown, real time; frame intervals, the page's frame time, the GPU time
+/// of the whole engine frame (gpuFrameMs) and of the page's drawing in it (gpuPageMs), the time in
 /// BeforeFrame and in the present call, and with a <see cref="JsGameOptions.Tick"/> or <see cref="JsGameOptions.Step"/> the
 /// tick time, ticks per second and the managed bytes allocated while ticking (with Step: the wait for it, and the bytes of
 /// the main-thread hooks, the tick thread and <see cref="JsGameOptions.StepWorkerAllocatedBytes"/>).</item>
@@ -302,6 +303,7 @@ internal sealed class JsGameHost : IDisposable
         backend = new WebGl2Backend(new WebGl2BackendOptions { CanvasWidth = 300, CanvasHeight = 150, DrawsWholeFrame = true, ShaderPackage = args.ShaderPackage });
         placeholder = current = Placeholder();
         ui = new JsHtmlUi { Note = n => Console.Error.WriteLine("warn: " + n) };
+        if (args.Stats != null) gpuStatistics = new GpuFrameStatistics();
         presentOverlap = args.PresentOverlap;
         presentFrame = PresentFrame;
         endPresent = () => presenter?.EndPresent();
@@ -357,6 +359,12 @@ internal sealed class JsGameHost : IDisposable
         window.PresentationWheel += d => { var (x, y) = window.PointerPosition; input.Enqueue(() => js?.Wheel(d, (float)(x / dpr), (float)(y / dpr))); };
     }
 
+    // --stats: GPU times (gpuFrom: when the measured frames begin).
+    private readonly GpuFrameStatistics gpuStatistics;
+    private long gpuFrom = long.MaxValue;
+    private readonly Queue<(WebGl2CommandFrame Frame, bool Measured)> pageGpu = new();
+    private readonly List<double> pageGpuMs = [];
+
     // Present thread: the renderer and the window presenter (their owner thread).
     private void CreatePresenter()
     {
@@ -375,6 +383,7 @@ internal sealed class JsGameHost : IDisposable
             renderer = ForwardRenderer.CreateWindowRenderer(Shaders(AppContext.BaseDirectory), window.Width, window.Height, backend, args.PresentPath);
             presenter = renderer.CreateWindowPresenter(hwnd, RenderPresentMode.Fifo, WindowOutputSize.FollowClient, 1);
         }
+        if (gpuStatistics != null) presenter.MeasureGpuFrames(gpuStatistics);
     }
 
     // J10: the window is per-monitor DPI aware (GameWindowOptions.PerMonitorDpi), so the Windows DPI is the display's.
@@ -613,9 +622,16 @@ internal sealed class JsGameHost : IDisposable
         lastScriptMs = Stopwatch.GetElapsedTime(script).TotalMilliseconds;
         UpdateUi();
         Submit(f, false);
+        if (gpuStatistics != null && f != null) { CollectPageGpu(); pageGpu.Enqueue((f, gpuFrom != long.MaxValue)); }
         js.RunEventLoop();
         context.Frame++;
         PrintLogs(js);
+    }
+
+    // --stats: the GPU time of the page's frames that have completed since (a frame's object is let go then: it refers to its upload memory).
+    private void CollectPageGpu()
+    {
+        while (pageGpu.TryPeek(out var p) && p.Frame.Completed) { pageGpu.Dequeue(); if (p.Measured && p.Frame.GpuMilliseconds > 0) pageGpuMs.Add(p.Frame.GpuMilliseconds); }
     }
 
     // Fixed steps: one tick and one frame each, at t = frame * 1000/60.
@@ -749,7 +765,7 @@ internal sealed class JsGameHost : IDisposable
             if (args.Stats != null)
             {
                 double t = clock.Elapsed.TotalMilliseconds;
-                if (frame == 31) { presentState.Begin(); dxgiStart = present.Invoke(() => presenter.DxgiPresentation()); }
+                if (frame == 31) { gpuFrom = Stopwatch.GetTimestamp(); presentState.Begin(); dxgiStart = present.Invoke(() => presenter.DxgiPresentation()); }
                 if (frame > 30) { intervals.Add(t - last); pageMs.Add(page); scriptMs.Add(lastScriptMs); presentMs.Add(lastPresentMs); presentWaits.Add(lastPresentWaitMs); beforeMs.Add(lastBeforeFrameMs); presentState.Sample(); }
                 last = t;
                 if (t >= statsEnd + 500) break;
@@ -764,12 +780,18 @@ internal sealed class JsGameHost : IDisposable
         present.Invoke(() => { if (window.IsOpen) presenter.EndPresent(); });
         if (args.Stats != null)
         {
+            CollectPageGpu();
+            var gpuFrames = gpuStatistics.Durations(gpuFrom);
             var summary = new Dictionary<string, object>
             {
                 ["mode"] = "stats", ["frames"] = intervals.Count, ["frameIntervalMs"] = Percentiles(intervals), ["pageAndSubmitMs"] = Percentiles(pageMs),
                 // The page's animation frame alone (JavaScript with its gl calls), on this script engine.
                 ["scriptMs"] = Percentiles(scriptMs), ["scriptEngine"] = JsWebGl2Host.Bundle == null ? "libnode" : "JavaScriptCore",
                 ["output"] = $"{presenter.OutputExtent.Width}x{presenter.OutputExtent.Height}",
+                // The GPU's own clock. gpuFrameMs: the whole engine frame (the page's drawing, its HTML, the output);
+                // gpuPageMs: the page's drawing alone. Empty when the device has no timestamps. Not in either: the copy to
+                // the window and the desktop's composition.
+                ["gpuFrameMs"] = Percentiles(gpuFrames), ["gpuPageMs"] = Percentiles(pageGpuMs),
                 ["beforeFrameMs"] = Percentiles(beforeMs), ["presentCallMs"] = Percentiles(presentMs),
                 // J21: presentCallMs is the present thread's record + submit + present of a frame (of the previous frame,
                 // as each frame reads it); presentWaitMs the main thread's wait for it before handing over the next one.
