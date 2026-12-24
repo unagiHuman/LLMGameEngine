@@ -9,7 +9,7 @@ using Engine.Rendering;
 using Engine.Rendering.Vulkan;
 using MeatVolumePrototype;
 
-// MeatVolume check [report.txt] | soft [report.txt] [--quick] | pace | shot <new folder> | bench <new folder> [--hidden] [--serial] [--old] | cost <new folder> | drive <new folder> | film <new folder> | look <new folder> | grill <new folder> | sizzle <new folder> | juicy <new folder> | sound <new file.wav> | frybench <new folder> | play     options: --grain 2, --speed 10, --mute
+// MeatVolume check [report.txt] | soft [report.txt] [--quick] | pace | shot <new folder> | bench <new folder> [--hidden] [--serial] [--old] | cost <new folder> | drive <new folder> | film <new folder> | look <new folder> | grill <new folder> | sizzle <new folder> | juicy <new folder> | sound <new file.wav> | frybench <new folder> | smoke <new folder> | play     options: --grain 2, --speed 10, --mute
 string mode = args.Length > 0 ? args[0] : "play"; double grain = .002; float speed = 10;
 for (int n = 1; n < args.Length - 1; n++) if (args[n] == "--grain") grain = double.Parse(args[n + 1], System.Globalization.CultureInfo.InvariantCulture) / 1000;
 for (int n = 1; n < args.Length - 1; n++) if (args[n] == "--speed") speed = float.Parse(args[n + 1], System.Globalization.CultureInfo.InvariantCulture);
@@ -19,10 +19,10 @@ if (mode == "sound") return SoundChecks.Run(args[1]) ? 0 : 1;
 if (mode == "pace") return Pace.Run(args.Contains("--long")) ? 0 : 1;
 if (mode == "check") return MeatChecks.Run(args.Length > 1 ? args[1] : null) ? 0 : 1;
 
-bool hidden = mode is "grill" or "sizzle" or "juicy" or "shot" or "look" or "drive" or "knife" or "peel" or "skinning" or "film" || args.Contains("--hidden");
+bool hidden = mode is "grill" or "sizzle" or "juicy" or "shot" or "look" or "drive" or "knife" or "peel" or "skinning" or "film" or "smoke" || args.Contains("--hidden");
 string root = AppContext.BaseDirectory; while (!File.Exists(Path.Combine(root, "LLMGameEngine.slnx"))) root = Path.GetDirectoryName(root) ?? throw new DirectoryNotFoundException("repository root");
 string home = Path.Combine(root, "artifacts/mac/meat-volume"), shaders = Path.Combine(home, "shaders");
-string? output = mode is "grill" or "sizzle" or "juicy" or "frybench" or "shot" or "bench" or "drive" or "knife" or "peel" or "skinning" or "cost" or "film" or "look" ? Path.GetFullPath(args[1]) : null; if (output is not null) { if (Directory.Exists(output)) throw new IOException("Output exists: " + output); Directory.CreateDirectory(output); }
+string? output = mode is "grill" or "sizzle" or "juicy" or "frybench" or "smoke" or "shot" or "bench" or "drive" or "knife" or "peel" or "skinning" or "cost" or "film" or "look" ? Path.GetFullPath(args[1]) : null; if (output is not null) { if (Directory.Exists(output)) throw new IOException("Output exists: " + output); Directory.CreateDirectory(output); }
 
 bool furred = args.Contains("--hide") || mode == "skinning", skinned = furred || args.Contains("--skin") || mode == "peel"; (Vector3, Vector3, Vector3)? flat = null;
 var (volume, surface) = MeatChecks.Make(MeatShapes.Size, grain, MeatShapes.Haunch); var soft = new MeatSoft(volume, surface) { Sleeps = !args.Contains("--old") }; var scene = new MeatScene(volume, surface, soft, args.Contains("--plain"), skinned, furred);
@@ -36,7 +36,7 @@ using var window = new GameWindow(actions, new("Meat: right-drag = cut | Q / E =
 // Apple GPUs cannot blend smoke into 32-bit floating-point colour.
 var renderer = new ForwardRenderer(paths, new RenderPipelineSettings(1920, 1080, 1920, 1080, Exposure: 1.35f, Contrast: 1.14f, Saturation: 1f, Fxaa: !args.Contains("--no-fxaa")) { HdrColor = RenderHdrColorFormat.Rgba16Float }, new RenderPipelineShaderPaths(S("effects.comp.spv")), gpuPresentation: true);
 var presenter = mode == "cost" || args.Contains("--immediate") ? renderer.CreateWindowPresenter(window.Handle, RenderPresentMode.Immediate) : renderer.CreateWindowPresenter(window.Handle); int tick = 0; bool passed = true; float cooking = 0; (int Tick, Vector3 From, Vector3 Axis)? turning = null; MeatSound? sound = null;
-try { if (mode == "shot") Shots(); else if (mode == "look") LookAtMeat(); else if (mode == "film") Film(); else if (mode is "grill" or "sizzle" or "juicy") Grill(); else if (mode == "frybench") FryBench(); else if (mode == "bench") Bench(); else if (mode == "cost") Cost(); else if (mode == "drive") passed = Drive(); else if (mode == "knife") passed = Knife(); else if (mode is "peel" or "skinning") passed = Peel(); else Play(); }
+try { if (mode == "shot") Shots(); else if (mode == "look") LookAtMeat(); else if (mode == "film") Film(); else if (mode is "grill" or "sizzle" or "juicy") Grill(); else if (mode is "frybench" or "smoke") FryBench(); else if (mode == "bench") Bench(); else if (mode == "cost") Cost(); else if (mode == "drive") passed = Drive(); else if (mode == "knife") passed = Knife(); else if (mode is "peel" or "skinning") passed = Peel(); else Play(); }
 finally { sound?.Dispose(); presenter.Dispose(); renderer.Dispose(); if (Directory.Exists(cook)) Directory.Delete(cook, true); }
 var left = renderer.Resources(); Console.WriteLine($"GPU resources left: {left.Live}"); return passed && left.Live == 0 ? 0 : 1;
 
@@ -185,6 +185,25 @@ void Live(ManualResetEventSlim? gathered = null)
 }
 
 // Three thick slices fry side by side while the picture is presented as in play.
+void SmokeCost()
+{
+    // The same smoke every time, from far and from near: what it costs the GPU, and two pictures to compare.
+    scene.Refresh(all: true); for (int n = 0; n < 420; n++) Live();
+    foreach (var (name, distance, middle) in new[] { ("far", .62f, new Vector3(.24f, -.03f, 0)), ("near", .26f, new Vector3(.40f, -.01f, 0)) })
+    {
+        Look(.30f, name == "far" ? .55f : .35f, distance, middle); var line = new StringBuilder(name);
+        foreach (bool smoke in new[] { true, false })
+        {
+            scene.ShowsSmoke = smoke; scene.Move(); var all = new List<double>(); for (int n = 0; n < 24; n++) { var t = presenter.PresentWithTimings(scene.Frame(tick++, null)); if (n >= 4) all.Add(t.Passes.Sum(q => q.GpuMilliseconds ?? 0)); } all.Sort(); line.Append($" | {(smoke ? "with" : "without")} smoke {all[all.Count / 2]:F2} ms (best {all[0]:F2})");
+            tick = 600; presenter.Present(scene.Frame(tick++, null), true); Png(Path.Combine(output!, name + (smoke ? "" : "-clear") + ".png"), presenter.CaptureDiagnosticRgba(), 1920, 1080);
+        }
+        Console.WriteLine($"{line}; {scene.Smoke.Count} clouds, painted {scene.Smoke.Painted(scene.Eye, scene.Target, .55f):F2} screens");
+    }
+    // A few moments in a row, to see that nothing jumps.
+    scene.ShowsSmoke = true; Look(.30f, .55f, .62f, new(.24f, -.03f, 0));
+    for (int k = 0; k < 6; k++) { for (int n = 0; n < 5; n++) Live(); scene.Move(); presenter.Present(scene.Frame(tick++, null), true); Png(Path.Combine(output!, $"then-{k}.png"), presenter.CaptureDiagnosticRgba(), 1920, 1080); }
+}
+
 void FryBench()
 {
     var anchors = new List<int>(); for (int k = 0; k < 4; k++) { Stroke(.088f - k * .018f); Rest(20); if (k > 0) anchors.Add(volume.Index((int)((.088 - (k - .5) * .018 - volume.Origin.X) / volume.H), volume.Ny / 2, volume.Nz / 2)); }
@@ -193,6 +212,7 @@ void FryBench()
         int a = anchors[k]; if (!soft.GrabMiddle(a)) throw new InvalidOperationException("no slice"); var from = soft.Hand; var up = Vector3.Normalize(soft.At(a + 2) - soft.At(a - 2)); var axis = Vector3.Cross(up, Vector3.UnitY); var lay = axis.Length() < .05f ? Quaternion.Identity : Quaternion.CreateFromAxisAngle(Vector3.Normalize(axis), MathF.Acos(Math.Clamp(up.Y, -1, 1)));
         for (int n = 0; n < 110; n++) { float b = Smooth((n - 25) / 50f); var at = Vector3.Lerp(from + new Vector3(0, .12f * Smooth(n / 35f), 0), new Vector3(.36f + .065f * k, scene.BoardTop + .105f, (k - 1) * .09f), b); at.Y -= .095f * Smooth((n - 75) / 30f); soft.MoveHand(at); soft.TurnHand(Quaternion.Slerp(Quaternion.Identity, lay, b)); soft.Step(); } soft.Release(); Rest(20);
     }
+    if (mode == "smoke") { SmokeCost(); return; }
     scene.InTurns = !args.Contains("--hash"); sound = new(true, muted: true); scene.Refresh(all: true); Look(.30f, .55f, .62f, new(.24f, -.03f, 0)); var rows = new List<(double Move, double Shape, double Present, double Wait, double Interval, bool Beside)>(); var build = new List<double>(); var hashes = new List<string>(); scene.ShowsJuice = !args.Contains("--dry"); long previous = Stopwatch.GetTimestamp(); Task<double>? step = null;
     for (int frame = 0; frame < 900 && window.IsOpen; frame++)
     {
