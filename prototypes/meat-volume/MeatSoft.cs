@@ -40,7 +40,7 @@ public sealed class MeatSoft
     public bool Sleeps { get; init; } = true;
     public Blade? Knife; public bool SelfContact { get; init; } = true;
 
-    private struct Cell { public int Lattice, Grains, Piece, First; public float Fill, Bone; public Vector3 Seam; public Quaternion Turn; public bool Alive, Asleep; }
+    private struct Cell { public int Lattice, Grains, Piece, First; public float Fill, Bone; public Vector3 Seam; public Quaternion Turn; public bool Alive, Asleep, Clings; }
     private struct Sample { public int Cell, Anchor; public Vector3 Rest, Normal, At, Facing; public bool Cut, Placed; public float Thick, Yield; public Vector4 Lo, Hi; }
 
     private readonly MeatVolume volume; private readonly MeatSurface surface;
@@ -56,7 +56,10 @@ public sealed class MeatSoft
     private int[] order = []; private readonly List<(int Start, int End)>[] batches = [.. Enumerable.Range(0, 8).Select(_ => new List<(int, int)>())];
     private readonly Dictionary<int, Sample[]> blockSamples = []; private Sample[] samples = []; private int sampleCount;
     private readonly List<(int A, int B)> pairs = []; private readonly List<int> onBoard = [], onBlade = [];
-    private readonly List<(int Sample, Vector3 Offset)> held = []; private Vector3 hand;
+    // Drawing a muscle off the leg: how fast the grip fades along it, how loose it gets, how far the fingers lead (m); how far a seam is drawn before it opens at its open edge, inside, askew, and off the bone;
+    // how many cells open at once, 20 times a second; and the pull at which the fingers wait. Chosen so that a muscle comes off in one to three seconds and is not drawn thin.
+    private const float Fade = .08f, Loosest = .15f, Lead = .015f, SeamEdge = 1.07f, SeamInside = 1.25f, SeamAskew = 1.20f, OffBone = 1.20f, Enough = 1.2f; private const int AtOnce = 6;
+    private readonly List<(int Sample, Vector3 Offset, float Weight)> held = []; private bool fist; private Vector3 hand;
     /// <summary>For the pace test: ticks spent so far. Steps: contacts, cells, touching. Cuts: finding the edge, severing, regrouping, faces, contact points.</summary>
     public readonly long[] Spent = new long[8]; private long lap; private void Lap(int part) { long now = System.Diagnostics.Stopwatch.GetTimestamp(); if (part >= 0) Spent[part] += now - lap; lap = now; }
     /// <summary>For checks: everything that moves, as one number.</summary>
@@ -142,7 +145,11 @@ public sealed class MeatSoft
     private void Fabric(int id, ReadOnlySpan<int> grains)
     {
         Span<int> of = stackalloc int[MeatLeg.Bone + 1]; of.Clear(); Vector3 mean = default; foreach (int i in grains) { of[volume.Kind![i]]++; mean += new Vector3(i % volume.Nx, i / volume.Nx % volume.Ny, i / (volume.Nx * volume.Ny)); }
-        cells[id].Bone = of[MeatLeg.Bone] / (float)grains.Length; int a = 1, b = 0; for (int n = 2; n <= MeatLeg.Muscles; n++) if (of[n] > of[a]) a = n; for (int n = 1; n <= MeatLeg.Muscles; n++) if (n != a && of[n] > (b == 0 ? 0 : of[b])) b = n; if (b == 0) return;
+        cells[id].Bone = of[MeatLeg.Bone] / (float)grains.Length; int a = 1, b = 0; for (int n = 2; n <= MeatLeg.Muscles; n++) if (of[n] > of[a]) a = n; for (int n = 1; n <= MeatLeg.Muscles; n++) if (n != a && of[n] > (b == 0 ? 0 : of[b])) b = n; 
+        // The seam may also run just between this cell and the next.
+        foreach (int i in grains) for (int axis = 0; axis < 3; axis++) { int s = volume.Step(axis); if (volume.Inside[i + s] && volume.Linked(i, axis)) Beside(volume.Kind![i], volume.Kind[i + s]); if (volume.Inside[i - s] && volume.Linked(i - s, axis)) Beside(volume.Kind![i], volume.Kind[i - s]); }
+        void Beside(int own, int other) { if (own == other) return; if (own == MeatLeg.Bone || other == MeatLeg.Bone) cells[id].Clings = true; else if (b == 0) b = other == a ? own : other; }
+        if (b == 0 || b == a) return;
         mean /= grains.Length; cells[id].Seam = MeatLeg.Slope(q => MeatLeg.Between(a, b, q), volume.Origin + new P3(mean.X, mean.Y, mean.Z) * volume.H).ToVector3();
     }
 
@@ -302,15 +309,21 @@ public sealed class MeatSoft
         return count;
     }
 
-    private readonly List<int> parting = []; private int sincePart;
+    private readonly List<(int Cell, bool Bone)> parting = []; private readonly List<(float Pull, int Cell, bool Bone)> opening = []; private float[] drawn = []; private int sincePart; private byte drawnOut; private float strain, ease; /* checks since a seam last gave way: then the hand draws harder, bit by bit */ private int idle;
     /// <summary>Muscles hang together along their seams by loose tissue only. Where a hand draws two of them apart the seam opens, beginning where it is open already.</summary>
     private void WatchSeams()
     {
-        if (volume.Kind is null || held.Count == 0 || led || trails.Count > 0 || ++sincePart < 3) return; sincePart = 0; parting.Clear(); int mine = cells[samples[held[0].Sample].Cell].Piece;
+        if (volume.Kind is null || held.Count == 0 || led || trails.Count > 0 || ++sincePart < 3) return; sincePart = 0; idle++; parting.Clear(); int mine = cells[samples[held[0].Sample].Cell].Piece;
+        if (drawn.Length < cellCount) drawn = new float[cells.Length]; drawnOut = volume.Kind[samples[held[0].Sample].Anchor]; opening.Clear();
+        for (int n = 0; n < cellCount; n++) { if (!cells[n].Alive || cells[n].Piece != mine) { drawn[n] = 0; continue; } Frame(n, out var f0, out var f1, out var f2, x); drawn[n] = MathF.Sqrt(Math.Max(f0.LengthSquared(), Math.Max(f1.LengthSquared(), f2.LengthSquared()))); }
         for (int n = 0; n < cellCount; n++)
         {
-            if (!cells[n].Alive || cells[n].Seam == default || cells[n].Piece != mine) continue; Frame(n, out var f0, out var f1, out var f2, x); var s = cells[n].Seam; float open = (f0 * s.X + f1 * s.Y + f2 * s.Z).Length(); if (open < 1.07f || open < 1.40f && !AtFront(cells[n].Lattice)) continue; parting.Add(n);
+            ref var c = ref cells[n]; if (!c.Alive || c.Piece != mine || c.Seam == default && !c.Clings) continue; Frame(n, out var f0, out var f1, out var f2, x); var s = c.Seam; float open = (f0 * s.X + f1 * s.Y + f2 * s.Z).Length(), most = c.Clings || c.Bone > 0 ? Around(c.Lattice) : drawn[n]; // next to the bone nothing gives; the flesh beside it shows the pull
+            bool front = AtFront(c.Lattice), off = (c.Clings || c.Bone > 0) && most > OffBone && front; if (off || s != default && (open > SeamInside || most > SeamAskew || open > SeamEdge && front)) opening.Add((Math.Max(open, most), n, off));
         }
+        // It opens little by little, where it is drawn the most.
+        opening.Sort((a, b) => b.Pull.CompareTo(a.Pull)); foreach (var (_, cell, bone) in opening) parting.Add((cell, bone)); strain = 0; for (int n = 0; n < cellCount; n++) if (drawn[n] > strain && cells[n].Bone == 0 && volume.Kind[cells[n].First] == drawnOut) strain = drawn[n];
+        float Around(int l) { float most = 0; int px = l % cx, y = l / cx % cy, z = l / (cx * cy); for (int k = Math.Max(0, z - 1); k <= Math.Min(cz - 1, z + 1); k++) for (int j = Math.Max(0, y - 1); j <= Math.Min(cy - 1, y + 1); j++) for (int i = Math.Max(0, px - 1); i <= Math.Min(cx - 1, px + 1); i++) foreach (int id in copies[i + cx * (j + cy * k)]) most = Math.Max(most, drawn[id]); return most; }
         bool AtFront(int l) { int px = l % cx, y = l / cx % cy, z = l / (cx * cy); for (int k = z - 1; k <= z + 1; k++) for (int j = y - 1; j <= y + 1; j++) for (int i = px - 1; i <= px + 1; i++) { if (i < 0 || j < 0 || k < 0 || i >= cx || j >= cy || k >= cz) return true; var c = copies[i + cx * (j + cy * k)]; if (c.Count != 1 || cells[c[0]].Fill < .9f) return true; } return false; }
     }
     /// <summary>Opens the seams that the last step found overdrawn. Like a cut, it runs between two steps. Returns the parted links.</summary>
@@ -318,19 +331,21 @@ public sealed class MeatSoft
     {
         if (parting.Count == 0) return 0; int count = 0; Team.During(() =>
         {
-            volume.Severed.Clear(); foreach (int id in parting)
+            volume.Severed.Clear(); int opened = 0; foreach (var (id, bone) in parting)
             {
+                if (opened >= AtOnce) break; int had = count;
                 if (!cells[id].Alive) continue; int l = cells[id].Lattice, x0 = l % cx * Side, y0 = l / cx % cy * Side, z0 = l / (cx * cy) * Side;
                 for (int z = Math.Max(1, z0 - 1); z < Math.Min(z0 + Side, volume.Nz - 1); z++) for (int y = Math.Max(1, y0 - 1); y < Math.Min(y0 + Side, volume.Ny - 1); y++) for (int px = Math.Max(1, x0 - 1); px < Math.Min(x0 + Side, volume.Nx - 1); px++)
                 {
-                    int i = volume.Index(px, y, z); for (int axis = 0; axis < 3; axis++) { int j = i + volume.Step(axis); if (grainCell[i] != id && grainCell[j] != id || volume.IsBone(i) || volume.IsBone(j) || !volume.Unseam(i, axis)) continue; volume.Severed.Add((i, axis)); count++; }
+                    int i = volume.Index(px, y, z); for (int axis = 0; axis < 3; axis++) { int j = i + volume.Step(axis); if (grainCell[i] != id && grainCell[j] != id || volume.Kind![i] != drawnOut && volume.Kind[j] != drawnOut || !bone && (volume.IsBone(i) || volume.IsBone(j)) || !volume.Unseam(i, axis)) continue; volume.Severed.Add((i, axis)); count++; }
                 }
+                if (count > had) { opened++; idle = 0; }
             }
-            parting.Clear(); if (count == 0) return; var grip = held.Select(h => (samples[h.Sample].Anchor, samples[h.Sample].Rest, h.Offset)).ToArray();
+            parting.Clear(); if (count == 0) return; var grip = held.Select(h => (samples[h.Sample].Anchor, samples[h.Sample].Rest, h.Offset, h.Weight)).ToArray();
             var touched = new HashSet<int>(); foreach (var (low, axis) in volume.Severed) { touched.Add(LatticeOf(low)); touched.Add(LatticeOf(low + volume.Step(axis))); }
             Regroup(touched); Rewire(touched); RefreshSurface(); var find = new Dictionary<(int, Vector3), int>(); for (int n = 0; n < sampleCount; n++) find[(samples[n].Anchor, samples[n].Rest)] = n;
-            held.Clear(); foreach (var (anchor, rest, offset) in grip) if (find.TryGetValue((anchor, rest), out int n)) held.Add((n, offset)); if (held.Count > 0) return;
-            for (int n = 0; n < sampleCount; n++) foreach (var g in grip) if (samples[n].Anchor == g.Anchor) { held.Add((n, g.Offset)); break; }
+            held.Clear(); foreach (var (anchor, rest, offset, weight) in grip) if (find.TryGetValue((anchor, rest), out int n)) held.Add((n, offset, weight)); if (fist && held.Count > 0 && !HasBone(cells[samples[held[0].Sample].Cell].Piece)) { fist = false; ease = Lead; held.RemoveAll(h => h.Weight < 1); } /* off the leg it hangs from the fingers */ if (held.Count > 0) return;
+            for (int n = 0; n < sampleCount; n++) foreach (var g in grip) if (samples[n].Anchor == g.Anchor) { held.Add((n, g.Offset, g.Weight)); break; }
         });
         return count;
     }
@@ -538,7 +553,7 @@ public sealed class MeatSoft
     {
         if (Tugs.Count > 0 && TugVersion == Version) { float sum = 0; foreach (var t in Tugs) sum += t.Newton.Length(); if (sum > 2 && Tugs[0].At.Cell >= 0 && Wake(cells[Tugs[0].At.Cell].Piece)) Schedule(); }
         if (order.Length == 0 && held.Count == 0) { SearchTime = CellTime = 0; pairs.Clear(); return; } // everything sleeps, so nothing can disturb anything
-        long t0 = System.Diagnostics.Stopwatch.GetTimestamp(); FindContacts(); if (Settle()) FindContacts(); long t1 = System.Diagnostics.Stopwatch.GetTimestamp(); SearchTime = t1 - t0; Meet(); CellTime = 0; float h = StepTime / Substeps; bool stiff = Bone.Any && !BoneSleeps; if (led) Bone.Held = (hand + Vector3.Transform(ledFrom.Centre - ledHand, handTurn), handTurn * ledFrom.Turn); else if ((Knife is not null || Braced) && held.Count == 0) { Bone.Held ??= Bone.Pose; steady = true; } else if (steady) { steady = false; if (held.Count == 0) Bone.Held = null; } // while the knife works the other hand keeps the bone in its place Spent[0] += SearchTime; Lap(-1);
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp(); FindContacts(); if (Settle()) FindContacts(); long t1 = System.Diagnostics.Stopwatch.GetTimestamp(); SearchTime = t1 - t0; Meet(); CellTime = 0; float h = StepTime / Substeps; var goal = Goal(); bool stiff = Bone.Any && !BoneSleeps; if (led) Bone.Held = (hand + Vector3.Transform(ledFrom.Centre - ledHand, handTurn), handTurn * ledFrom.Turn); else if ((Knife is not null || Braced) && held.Count == 0) { Bone.Held ??= Bone.Pose; steady = true; } else if (steady) { steady = false; if (held.Count == 0) Bone.Held = null; } // while the knife works the other hand keeps the bone in its place Spent[0] += SearchTime; Lap(-1);
         for (int sub = 0; sub < Substeps; sub++)
         {
             for (int n = 0; n < nodeCount; n++) { before[n] = x[n]; if (!still[n]) x[n] += (v[n] + Gravity * h) * h; }
@@ -547,7 +562,7 @@ public sealed class MeatSoft
             CellTime += System.Diagnostics.Stopwatch.GetTimestamp() - c0; Lap(1);
             if ((sub & 1) == 0) for (int k = 0; k < meetingCount; k++) Touch(meetings[k]); else for (int k = meetingCount - 1; k >= 0; k--) Touch(meetings[k]);
             if (Knife is { } blade) { Vector3 along = Vector3.Normalize(blade.B - blade.A), up = -blade.Travel; up = Vector3.Normalize(up - along * Vector3.Dot(up, along)); var side = Vector3.Cross(along, up); float length = Vector3.Distance(blade.A, blade.B); foreach (int n in onBlade) TouchBlade(n, blade.A, along, up, side, length); }
-            foreach (var (n, offset) in held) { var pull = (hand + Vector3.Transform(offset, handTurn) - Blend(x, samples[n].Cell, samples[n].Lo, samples[n].Hi)) * .5f; float l = pull.Length(); if (l > .003f) pull *= .003f / l; Push(n, pull); }
+            foreach (var (n, offset, weight) in held) { var pull = (goal + Vector3.Transform(offset, handTurn) - Blend(x, samples[n].Cell, samples[n].Lo, samples[n].Hi)) * (.5f * weight); float l = pull.Length(), most = .003f * weight; if (l > most) pull *= most / l; Push(n, pull); }
             foreach (int n in onBoard) if (cells[samples[n].Cell].Bone == 0) TouchBoard(n);
             if (stiff) SettleBone(h);
             Lap(2); float keep = 1 - .15f * h; const float fastest = 4;
@@ -555,6 +570,16 @@ public sealed class MeatSoft
             long c1 = System.Diagnostics.Stopwatch.GetTimestamp(); if (Damping > 0) for (int colour = 0; colour < 8; colour++) { var list = batches[colour]; Team.Each(list.Count, b => { for (int k = list[b].Start; k < list[b].End; k++) DampCell(order[k], h); }); }
             CellTime += System.Diagnostics.Stopwatch.GetTimestamp() - c1; Lap(1);
         }
+        if (volume.Kind is not null) Cling();
+    }
+
+    private readonly HashSet<int> wet = [];
+    /// <summary>Raw meat sticks to what it lies on: a muscle that is let go flops over and stays, it does not roll away like a log. Only for the pieces of a leg.</summary>
+    private void Cling()
+    {
+        const float Tack = 8; wet.Clear(); foreach (int n in onBoard) { ref readonly var s = ref samples[n]; int piece = cells[s.Cell].Piece; if (wet.Contains(piece) || cells[s.Cell].Asleep) continue; var p = Blend(x, s.Cell, s.Lo, s.Hi); if (Under(p with { Y = p.Y - .001f }).Deep > 0) wet.Add(piece); }
+        if (held.Count > 0) wet.Remove(cells[samples[held[0].Sample].Cell].Piece); if (wet.Count == 0) return; float keep = 1 - Tack * StepTime / 8; // each corner is shared by up to eight cells
+        wet.RemoveWhere(HasBone); for (int n = 0; n < cellCount; n++) if (cells[n].Alive && !cells[n].Asleep && wet.Contains(cells[n].Piece)) for (int k = 0; k < 8; k++) v[corners[n * 8 + k]] *= keep;
     }
 
     /// <summary>The bone takes the place that fits its cells best, and stops on the board as one body.</summary>
@@ -696,11 +721,18 @@ public sealed class MeatSoft
     public bool Grab(Vector3 at, int anchor, float radius = .025f)
     {
         Release(); handTurn = Quaternion.Identity; int cell = grainCell[anchor]; if (cell < 0) return false; if (Wake(cells[cell].Piece)) Schedule(); Place(); hand = at;
-        for (int n = 0; n < sampleCount; n++) if (cells[samples[n].Cell].Piece == cells[cell].Piece && Vector3.Distance(samples[n].At, at) < radius && (volume.Kind is null || radius > .03f || volume.Kind[samples[n].Anchor] == volume.Kind[anchor])) held.Add((n, samples[n].At - at));
+        for (int n = 0; n < sampleCount; n++) if (cells[samples[n].Cell].Piece == cells[cell].Piece && Vector3.Distance(samples[n].At, at) < radius && (volume.Kind is null || radius > .03f || volume.Kind[samples[n].Anchor] == volume.Kind[anchor])) held.Add((n, samples[n].At - at, 1));
+        // A muscle still on the leg is taken with the whole hand: what lies further along it comes along ever more loosely.
+        strain = ease = idle = 0; fist = held.Count > 0 && radius <= .03f && Bone.Any && !volume.IsBone(anchor) && HasBone(cells[cell].Piece); if (fist) for (int n = 0; n < sampleCount; n++) { float far = Vector3.Distance(samples[n].At, at) - radius; if (far >= 0 && cells[samples[n].Cell].Piece == cells[cell].Piece && volume.Kind![samples[n].Anchor] == volume.Kind[anchor]) held.Add((n, samples[n].At - at, Math.Max(MathF.Exp(-far / Fade), Loosest))); }
         // While one hand draws at a muscle, the other keeps the bone where it is. Taken by the bone, the whole leg comes along.
         if (held.Count > 0 && Bone.Any && !volume.IsBone(anchor) && HasBone(cells[cell].Piece)) Bone.Held = Bone.Pose; return held.Count > 0;
     }
     public void MoveHand(Vector3 to) => hand = to;
+    /// <summary>Where the fingers really get to. On a muscle that still clings to the leg they stay close to the muscle as a whole: it follows as its seams give way, instead of being drawn out into a point.</summary>
+    private Vector3 Goal()
+    {
+        if (!fist && ease == 0 || held.Count == 0) return hand; Vector3 mean = default; foreach (var (n, offset, _) in held) mean += Blend(x, samples[n].Cell, samples[n].Lo, samples[n].Hi) - Vector3.Transform(offset, handTurn); mean /= held.Count; var way = hand - mean; float far = way.Length(); float lead = ease > 0 ? ease : Lead * Math.Clamp((Enough - strain) * 4 + 1, Math.Min(.4f, idle * .02f), 1); if (ease > 0) ease = far > lead ? ease * 1.04f : 0; /* come off, it catches up with the hand smoothly */ return far > lead ? mean + way * (lead / far) : hand;
+    }
     private Quaternion handTurn = Quaternion.Identity;
     /// <summary>Turns the pinch itself, measured from when it took hold.</summary>
     public void TurnHand(Quaternion turn) => handTurn = turn; public Quaternion HandTurn => handTurn;
@@ -814,7 +846,7 @@ public sealed class MeatSoft
         FindContacts(all: true); var lumps = new HashSet<int>(); for (int n = 0; n < cellCount; n++) if (cells[n].Alive) lumps.Add(cells[n].Piece);
         for (int n = 0; n < sampleCount; n++) { var p = samples[n].At; bool on = MathF.Abs(p.X) < BoardHalf.X && MathF.Abs(p.Z) < BoardHalf.Y; if (p.Y < (on ? BoardTop : TableTop) + .001f) lumps.Remove(cells[samples[n].Cell].Piece); }
         foreach (var (a, b) in pairs) { int one = cells[samples[a].Cell].Piece, two = cells[samples[b].Cell].Piece; if (one != two && Vector3.Dot(samples[a].At - samples[b].At, samples[b].Facing) < .001f) { lumps.Remove(one); lumps.Remove(two); } }
-        foreach (var (n, _) in held) lumps.Remove(cells[samples[n].Cell].Piece); return lumps.Count;
+        foreach (var (n, _, _) in held) lumps.Remove(cells[samples[n].Cell].Piece); return lumps.Count;
     }
     /// <summary>For checks: gives every corner a velocity from its place.</summary>
     public void SetVelocity(Func<Vector3, Vector3> at) { bool any = false; for (int n = 0; n < cellCount; n++) { any |= cells[n].Asleep; cells[n].Asleep = false; } if (any) Schedule(); for (int n = 0; n < nodeCount; n++) v[n] = at(x[n]); }

@@ -113,6 +113,17 @@ void Butcher()
     }
     void Turn() { int bone = LegChecks.Skin(volume, surface, MeatLeg.Bone, new(.17f, 0, 0)); if (!soft.GrabMiddle(bone)) throw new InvalidOperationException("no leg"); var from = soft.Hand; for (int n = 0; n <= HeatChecks.Turning; n++) { var (to, turn) = HeatChecks.TurnAt(n, from, Vector3.UnitX); soft.MoveHand(to); soft.TurnHand(turn); Next(); } soft.Release(); Wait(40); }
     Wait(30); Note("whole"); if (scene.Skin is not null) { Hide(); Note("hide off"); }
+    if (args.Contains("--hands"))
+    {
+        // No knife: three muscles drawn off one after the other and laid beside the leg.
+        void Off(int kind, Vector3 near, params Vector3[] way)
+        {
+            int grain = LegChecks.Skin(volume, surface, kind, near); if (!soft.Grab(soft.At(grain), grain)) { Note($"no hold on {MeatLeg.Names[kind]}"); return; } var from = soft.Hand; Vector3 was = default;
+            foreach (var by in way) { for (int n = 1; n <= 110; n++) { soft.MoveHand(from + Vector3.Lerp(was, by, Smooth(n / 110f))); Next(); } was = by; } Wait(20); Note($"{MeatLeg.Names[kind]}, off the bone {soft.PieceOf(grain) != soft.PieceOf(LegChecks.BoneGrain(volume))}"); soft.Release(); Wait(40);
+        }
+        Look(.05f, .95f, .80f, new(-.005f, -.01f, .015f)); Off(4, new(.01f, .03f, .07f), new(-.02f, .06f, .10f), new(-.13f, .02f, .11f)); Off(1, new(.03f, .04f, -.05f), new(0, .05f, -.06f), new(.03f, -.005f, -.075f)); Off(2, new(.02f, .06f, .02f), new(.02f, .11f, .06f), new(.09f, -.01f, .15f));
+        Wait(40); File.WriteAllLines(Path.Combine(output!, "butcher.txt"), log); return;
+    }
     Pull(4, new(.01f, .02f, .08f), new(0, .05f, .09f), 90, 30); Note("eye of round drawn off"); soft.Release(); Wait(30);
     LegChecks.Trace(soft, LegChecks.Ways[0], 110, Next, false); Note("knife before the bone"); Wait(15); LegChecks.Trace(soft, LegChecks.Ways[1], 110, Next, false); Note("knife behind the bone"); Wait(15); if (args.Contains("--short")) { Wait(45); File.WriteAllLines(Path.Combine(output!, "butcher.txt"), log); return; }
     LegChecks.Trace(soft, LegChecks.Ways[2], 90, Next, false); Wait(5); LegChecks.Trace(soft, LegChecks.Ways[3], 90, Next, false); Wait(10); LegChecks.Trace(soft, LegChecks.Ways[4], 45, Next, false); Wait(5); LegChecks.Trace(soft, LegChecks.Ways[5], 45, Next, false); Wait(5); Note("over the bone");
