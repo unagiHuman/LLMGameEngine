@@ -830,7 +830,7 @@ public sealed class MeatSoft
         for (int k = 0; k < 8; k++) { int t = corners[c + k] * 3; float q = Math.Max(0, k < 4 ? hook.Lo[k] : hook.Hi[k - 4]); t0 += tilt[t] * q; t1 += tilt[t + 1] * q; t2 += tilt[t + 2] * q; }
         var n = t0 * normal.X + t1 * normal.Y + t2 * normal.Z; float l = n.Length(); return (p, l > 1e-9f ? n / l : normal);
     }
-    public Vector3 At(int grain) => GrainAt(grainCell[grain], grain % volume.Nx % Side, grain / volume.Nx % volume.Ny % Side, grain / (volume.Nx * volume.Ny) % Side);
+    public Vector3 At(int grain) => grainCell[grain] < 0 ? throw new InvalidOperationException("The grain is gone.") : GrainAt(grainCell[grain], grain % volume.Nx % Side, grain / volume.Nx % volume.Ny % Side, grain / (volume.Nx * volume.Ny) % Side);
     public int CellOf(int grain) => grainCell[grain];
     public int PieceOf(int grain) => grainCell[grain] < 0 ? -1 : cells[grainCell[grain]].Piece;
 

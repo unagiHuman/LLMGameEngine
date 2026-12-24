@@ -336,8 +336,11 @@ public sealed class MeatSkin
     private (ForwardMesh Mesh, Vector3[] Made)?[] coats = []; private int knitted, coatOf = -1; public int CoatsMade;
     /// <summary>Hair that moved less than this keeps its picture, metres. The scene sets about a quarter of a pixel.</summary>
     public float Unseen = .00004f; public int Coats => coats.Length;
+    /// <summary>What the last picture of the hide took, milliseconds.</summary>
+    public double PeltTime { get; private set; }
     private ForwardMesh[] Pelt(string hash, Vector3[] normal)
     {
+        long began = System.Diagnostics.Stopwatch.GetTimestamp();
         const float half = .0011f; int count = x.Count, edge = count * 2, part = 320; var vertices = new ForwardVertex[edge + border.Count * 4]; var tint = new Vector4[vertices.Length]; var indices = new uint[faces.Count * 6 + border.Count * 6];
         var ups = new Vector3[count]; float scale = tissue.Volume.ColourScale; Vector4 Place(Vector3 p) => new(p / scale + new Vector3(.5f), 1);
         for (int n = 0; n < count; n++)
@@ -353,29 +356,115 @@ public sealed class MeatSkin
             indices[i] = (uint)o; indices[i + 1] = (uint)o + 1; indices[i + 2] = (uint)o + 2; indices[i + 3] = (uint)o; indices[i + 4] = (uint)o + 2; indices[i + 5] = (uint)o + 3;
         }
         // The hair comes in small groups. One that hardly moved since it was last made is not made and sent again: most of the hide lies still while a part is pulled.
-        int groups = (faces.Count + part - 1) / part; if (coatOf != knitted) { coatOf = knitted; coats = new (ForwardMesh, Vector3[])?[groups]; }
+        int groups = (faces.Count + part - 1) / part; if (coatOf != knitted) { coatOf = knitted; coats = new (ForwardMesh, Vector3[])?[groups]; bends = new Vector3[faces.Count * hairs]; looks = new int[groups]; } turn++;
+        if (Lay) Leather(); pictured = [.. x];
         Parallel.For(0, groups, g =>
         {
         int first = g * part, many = Math.Min(part, faces.Count - first); var now = new Vector3[many * 3]; for (int f = 0; f < many; f++) { var (a, b, c) = faces[first + f]; now[f * 3] = x[a]; now[f * 3 + 1] = x[b]; now[f * 3 + 2] = x[c]; }
-        if (coats[g] is { } old) { bool still = true; for (int n = 0; still && n < now.Length; n++) still = Vector3.DistanceSquared(now[n], old.Made[n]) < Unseen * Unseen; if (still) return; }
-        int size = many * hairs * 3; var vertices = new ForwardVertex[size]; var tint = new Vector4[size]; var indices = new uint[size]; for (int f = first; f < first + many; f++)
+        // Leather that comes near bends this hair too, so its points count as well.
+        if (Lay) { Vector3 low = now[0], top = now[0]; foreach (var p in now) { low = Vector3.Min(low, p); top = Vector3.Max(top, p); } low -= new Vector3(Longest); top += new Vector3(Longest); var close = new List<Vector3>(now); foreach (var p in x) if (p.X > low.X && p.Y > low.Y && p.Z > low.Z && p.X < top.X && p.Y < top.Y && p.Z < top.Z) close.Add(p); now = [.. close]; }
+        bool every = coats[g] is null, moved = true; if (coats[g] is { } old) { bool still = now.Length == old.Made.Length; for (int n = 0; still && n < now.Length; n++) still = Vector3.DistanceSquared(now[n], old.Made[n]) < Unseen * Unseen; if (still && (looks[g] >= Turns || !Lay)) return; moved = !still; }
+        looks[g] = every ? Turns : moved ? 1 : looks[g] + 1; var stamp = new int[Lay ? faces.Count : 0]; var locks = new (Vector3 Root, Vector3 Way, float Length, Vector3 Wide, float Shine, float Tone, float U, float W)[hairs]; var beside = new List<int>(); var above = new List<int>(); int size = many * hairs * 3; var vertices = new ForwardVertex[size]; var tint = new Vector4[size]; var indices = new uint[size]; for (int f = first; f < first + many; f++)
         {
             var (a, b, c) = faces[f]; Vector3 r1 = rest[b].Position - rest[a].Position, r2 = rest[c].Position - rest[a].Position, e1 = x[b] - x[a], e2 = x[c] - x[a], up = ups[a] + ups[b] + ups[c]; up = up.LengthSquared() > 1e-12f ? Vector3.Normalize(up) : Vector3.UnitY; var own = rest[a].Normal;
-            float d11 = r1.LengthSquared(), d12 = Vector3.Dot(r1, r2), d22 = r2.LengthSquared(), det = Math.Max(1e-14f, d11 * d22 - d12 * d12); uint seed = (uint)f * 2654435761u + 77;
+            float d11 = r1.LengthSquared(), d12 = Vector3.Dot(r1, r2), d22 = r2.LengthSquared(), det = Math.Max(1e-14f, d11 * d22 - d12 * d12); uint seed = (uint)f * 2654435761u + 77; bool look = every || (turn + f) % Turns == 0; above.Clear(); bool wide1 = false; Vector3 least = new(9), most = new(-9);
             float Next() { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; return (seed & 0xffffff) / 16777216f; }
             for (int k = 0; k < hairs; k++)
             {
                 float u = Next(), w = Next(); if (u + w > 1) (u, w) = (1 - u, 1 - w); var lie = new Vector3(-1, -.45f, (Next() - .5f) * .5f + own.Z * .1f); lie -= own * Vector3.Dot(lie, own);
                 float p = Vector3.Dot(lie, r1), q = Vector3.Dot(lie, r2); var way = e1 * ((d22 * p - d12 * q) / det) + e2 * ((d11 * q - d12 * p) / det); way = way.LengthSquared() > 1e-14f ? Vector3.Normalize(way) : up;
-                way = Vector3.Normalize(way + up * (.16f + .22f * Next())); float length = .012f * (.7f + .6f * Next()); var root = x[a] + e1 * u + e2 * w + up * half * .6f; var wide = Vector3.Normalize(Vector3.Cross(up, way)) * (.0006f + .0004f * Next());
-                var shine = Vector3.Normalize(up - way * .25f + wide * (900 * (Next() - .5f))); int o = (f % part * hairs + k) * 3, i = o; float tone = Next(); var where = Place(rest[a].Position + r1 * u + r2 * w);
-                vertices[o] = new(root - wide, shine, new(10, tone)); vertices[o + 1] = new(root + way * length, shine, new(11, tone)); vertices[o + 2] = new(root + wide, shine, new(10, tone)); tint[o] = tint[o + 1] = tint[o + 2] = where; indices[i] = (uint)o; indices[i + 1] = (uint)o + 1; indices[i + 2] = (uint)o + 2;
+                way = Vector3.Normalize(way + up * (.16f + .22f * Next())); float length = .012f * (.7f + .6f * Next()); var root = x[a] + e1 * u + e2 * w + up * half * .6f; var wide = Vector3.Normalize(Vector3.Cross(up, way)) * (.0006f + .0004f * Next()); float turned = Next(), tone = Next(); locks[k] = (root, way, length, wide, turned, tone, u, w); var end = root + way * length; least = Vector3.Min(least, Vector3.Min(root, end)); most = Vector3.Max(most, Vector3.Max(root, end));
+            }
+            if (Lay && look) Before(f, stamp, above, least, most); var t1 = Vector3.Normalize(e1); var t3 = Vector3.Normalize(Vector3.Cross(e1, e2)); var t2 = Vector3.Cross(t3, t1);
+            for (int k = 0; k < hairs; k++)
+            {
+                var (root, way, length, wide, turned, tone, u, w) = locks[k]; var tip = root + way * length; ref var bend = ref bends[f * hairs + k];
+                if (Lay && look) { bend = default; if (above.Count > 0) { var free = tip; tip = Clear(above, beside, f, stamp, ref wide1, root, tip); if (tip != free) { var d = tip - root; bend = new(Vector3.Dot(d, t1), Vector3.Dot(d, t2), Vector3.Dot(d, t3)); } } }
+                else if (Lay && bend != default) tip = root + t1 * bend.X + t2 * bend.Y + t3 * bend.Z;
+                if (bend != default) way = Vector3.Normalize(tip - root);
+                var shine = Vector3.Normalize(up - way * .25f + wide * (900 * (turned - .5f))); int o = (f % part * hairs + k) * 3, i = o; var where = Place(rest[a].Position + r1 * u + r2 * w);
+                vertices[o] = new(root - wide, shine, new(10, tone)); vertices[o + 1] = new(tip, shine, new(11, tone)); vertices[o + 2] = new(root + wide, shine, new(10, tone)); tint[o] = tint[o + 1] = tint[o + 2] = where; indices[i] = (uint)o; indices[i + 1] = (uint)o + 1; indices[i + 2] = (uint)o + 2;
                 if (Vector3.Dot(Vector3.Cross(vertices[o + 1].Position - vertices[o].Position, vertices[o + 2].Position - vertices[o].Position), up) < 0) (indices[i + 1], indices[i + 2]) = (indices[i + 2], indices[i + 1]);
             }
         }
         coats[g] = (new ForwardMesh($"hair-{g}", vertices, indices, hash, "MeatSkin") { VertexColors = tint }, now); Interlocked.Increment(ref CoatsMade);
         });
-        return [new ForwardMesh("hide", vertices, indices, hash, "MeatSkin") { VertexColors = tint }, .. coats.Select(c => c!.Value.Mesh)];
+        PeltTime = System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds; return [new ForwardMesh("hide", vertices, indices, hash, "MeatSkin") { VertexColors = tint }, .. coats.Select(c => c!.Value.Mesh)];
+    }
+
+    /// <summary>Hairs of the last picture that go through leather: through the fold they grow on, and through another part of the hide that lies over it.</summary>
+    public (int Hairs, int Fold, int Layer) Poking()
+    {
+        if (pictured.Length != x.Count) return default; Leather(pictured); var stamp = new int[faces.Count]; var beside = new List<int>();
+        int all = 0, fold = 0, layer = 0, own = 0; foreach (var coat in coats) if (coat is { } made)
+        {
+            var q = made.Mesh.Vertices; for (int o = 0; o + 2 < q.Length; o += 3)
+            {
+                int f = own + o / 3 / hairs; all++; Vector3 root = (q[o].Position + q[o + 2].Position) / 2, tip = q[o + 1].Position; bool near = false, far = false; if (o / 3 % hairs == 0) Beside(f, stamp, beside, pictured);
+                foreach (int t in beside) if (Through(root, tip, faces[t], pictured) < 1) { if (Vector3.Distance(rest[faces[t].A].Position, rest[faces[f].A].Position) < .025f) near = true; else far = true; }
+                if (far) layer++; else if (near) fold++;
+            }
+            own += q.Length / 3 / hairs;
+        }
+        return (all, fold, layer);
+    }
+    /// <summary>Longest hair, metres. Lay false draws the hair straight, only to compare.</summary>
+    private const float Longest = .0156f, Cube = .010f; internal static bool Lay = true; private static int Of(float q) => (int)MathF.Floor(q / Cube);
+    /// <summary>How each hair is bent aside, seen from its own triangle; nothing for a straight one. Every picture looks anew at one triangle in four, and goes on until all were seen after the hide came to rest.</summary>
+    private Vector3[] bends = []; private int[] looks = []; private int turn; private const int Turns = 4;
+    private Vector3[] pictured = []; private const int Slots = 8192; private readonly int[] starts = new int[Slots + 1]; private int[] lying = [];
+    private static int Slot(int i, int j, int k) => (i * 73856093 ^ j * 19349663 ^ k * 83492791) & (Slots - 1);
+    /// <summary>Notes which triangles of the hide lie in each small cube of space.</summary>
+    private void Leather(Vector3[]? of = null)
+    {
+        var at = of is null ? System.Runtime.InteropServices.CollectionsMarshal.AsSpan(x) : of; Array.Clear(starts); for (int pass = 0; pass < 2; pass++)
+        {
+            for (int f = 0; f < faces.Count; f++) { var (a, b, c) = faces[f]; var lo = Vector3.Min(at[a], Vector3.Min(at[b], at[c])); var hi = Vector3.Max(at[a], Vector3.Max(at[b], at[c])); for (int i = Of(lo.X); i <= Of(hi.X); i++) for (int j = Of(lo.Y); j <= Of(hi.Y); j++) for (int k = Of(lo.Z); k <= Of(hi.Z); k++) { int slot = Slot(i, j, k); if (pass == 0) starts[slot]++; else lying[--starts[slot]] = f; } }
+            if (pass == 1) break; int sum = 0; for (int n = 0; n < Slots; n++) starts[n] = sum += starts[n]; starts[Slots] = sum; if (lying.Length < sum) lying = new int[sum * 5 / 4];
+        }
+    }
+    /// <summary>All triangles that hair of this one can reach, whichever way it lies.</summary>
+    private void Beside(int f, int[] stamp, List<int> beside, Vector3[]? of = null)
+    {
+        var at = of is null ? System.Runtime.InteropServices.CollectionsMarshal.AsSpan(x) : of; beside.Clear(); var (a, b, c) = faces[f]; Vector3 lo = Vector3.Min(at[a], Vector3.Min(at[b], at[c])) - new Vector3(Longest), hi = Vector3.Max(at[a], Vector3.Max(at[b], at[c])) + new Vector3(Longest); int mark = 2 * f + 2; stamp[f] = mark;
+        for (int i = Of(lo.X); i <= Of(hi.X); i++) for (int j = Of(lo.Y); j <= Of(hi.Y); j++) for (int k = Of(lo.Z); k <= Of(hi.Z); k++) { int slot = Slot(i, j, k); for (int m = starts[slot]; m < starts[slot + 1]; m++) { int t = lying[m]; if (stamp[t] == mark) continue; stamp[t] = mark; beside.Add(t); } }
+    }
+    /// <summary>The triangles that stand in the box around the straight hairs of this one and rise above it. Hair climbs all along, so nothing else can be in its way; mostly there is none.</summary>
+    private void Before(int f, int[] stamp, List<int> above, Vector3 lo, Vector3 hi)
+    {
+        var at = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(x); var all = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(faces); var (a, b, c) = all[f]; Vector3 p = at[a], n = Vector3.Normalize(Vector3.Cross(at[b] - p, at[c] - p)); int mark = 2 * f + 1; stamp[f] = mark;
+        for (int i = Of(lo.X); i <= Of(hi.X); i++) for (int j = Of(lo.Y); j <= Of(hi.Y); j++) for (int k = Of(lo.Z); k <= Of(hi.Z); k++) { int slot = Slot(i, j, k); for (int m = starts[slot]; m < starts[slot + 1]; m++)
+        {
+            int t = lying[m]; if (stamp[t] == mark) continue; stamp[t] = mark; var (q, r, s) = all[t]; Vector3 A = at[q], B = at[r], C = at[s]; float u = Vector3.Dot(A - p, n), v = Vector3.Dot(B - p, n), w = Vector3.Dot(C - p, n); if (Math.Max(u, Math.Max(v, w)) < .0002f) continue;
+            Vector3 low = Vector3.Min(A, Vector3.Min(B, C)), top = Vector3.Max(A, Vector3.Max(B, C)); if (low.X > hi.X || low.Y > hi.Y || low.Z > hi.Z || top.X < lo.X || top.Y < lo.Y || top.Z < lo.Z) continue; above.Add(t);
+        } }
+    }
+    /// <summary>Lays a hair down before the leather it would go through. Where there is no room for that it ends there.</summary>
+    private Vector3 Clear(List<int> above, List<int> beside, int own, int[] stamp, ref bool wide, Vector3 root, Vector3 tip)
+    {
+        float length = Vector3.Distance(root, tip); bool bent = false; for (int round = 0; round < 3; round++)
+        {
+            var (_, by) = First(above, root, tip); if (by < 0) break; bent = true;
+            var (a, b, c) = faces[by]; var n = Vector3.Normalize(Vector3.Cross(x[b] - x[a], x[c] - x[a])); float side = Vector3.Dot(root - x[a], n); if (side < 0) (n, side) = (-n, -side);
+            tip += n * (Math.Min(side, .0015f) - Vector3.Dot(tip - x[a], n)); tip = root + Vector3.Normalize(tip - root) * length;
+        }
+        if (!bent) return tip; if (!wide) { wide = true; Beside(own, stamp, beside); } // a bent hair may meet what a straight one could not
+        var (first, _) = First(beside, root, tip); return first < 1 ? root + (tip - root) * Math.Max(first - .0008f / length, first * .5f) : tip;
+    }
+    private (float At, int By) First(List<int> list, Vector3 root, Vector3 tip)
+    {
+        float first = 1; int by = -1; var at = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(x); var all = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(faces); var way = tip - root; foreach (int t in System.Runtime.InteropServices.CollectionsMarshal.AsSpan(list))
+        {
+            ref var f = ref all[t]; Vector3 p = at[f.A], e1 = at[f.B] - p, e2 = at[f.C] - p, h = Vector3.Cross(way, e2), s = root - p; float det = Vector3.Dot(e1, h); if (MathF.Abs(det) < 1e-14f) continue; det = 1 / det; float u = Vector3.Dot(s, h) * det; if (u < 0 || u > 1) continue;
+            var r = Vector3.Cross(s, e1); float w = Vector3.Dot(way, r) * det; if (w < 0 || u + w > 1) continue; float far = Vector3.Dot(e2, r) * det; if (far > 0 && far < first) (first, by) = (far, t);
+        }
+        return (first, by);
+    }
+    /// <summary>How far along the way a triangle is met, 0 to 1; 1 when it is not.</summary>
+    private float Through(Vector3 from, Vector3 to, (int A, int B, int C) f, Vector3[]? of)
+    {
+        var at = of is null ? System.Runtime.InteropServices.CollectionsMarshal.AsSpan(x) : of; Vector3 way = to - from, e1 = at[f.B] - at[f.A], e2 = at[f.C] - at[f.A], h = Vector3.Cross(way, e2); float det = Vector3.Dot(e1, h); if (MathF.Abs(det) < 1e-14f) return 1;
+        var s = from - at[f.A]; float u = Vector3.Dot(s, h) / det; if (u < 0 || u > 1) return 1; var r = Vector3.Cross(s, e1); float w = Vector3.Dot(way, r) / det, t = Vector3.Dot(e2, r) / det; return w >= 0 && u + w <= 1 && t > 0 && t < 1 ? t : 1;
     }
 
     /// <summary>Both sides of the sheet. uv.x: 0 stuck to 1 loose; uv.y: 0 outside, 1 the side that lay on the meat; the colour carries the place in the uncut shape.</summary>
