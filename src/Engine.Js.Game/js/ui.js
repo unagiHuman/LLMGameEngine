@@ -6,6 +6,7 @@
 // default actions. What is outside this subset is named once in the page notes (JS_UI_*), never silently dropped.
 // The list of what differs from a browser is in spec/js-backend-browser-surface-v1.md.
 import {structuralPseudo, selectorParts, selectorMatch} from './page.js';
+import {shapesOf, draw as drawSvg, onShape, shapeBox, presented, viewBox, geometryOf, boxOf, lengthOf, pointAt} from './svg.js';
 import {words, slashes, parseTracks, parseAreas, lines, place, sizeTracks, positions} from './grid.js';
 
 const UA = `
@@ -32,10 +33,13 @@ input{display:inline-block;font-size:13.333px}
 input[type=range]{width:129px;height:16px;margin:2px}
 input[type=checkbox],input[type=radio]{width:13px;height:13px;margin:3px 3px 3px 4px}
 label{cursor:default}
+svg{overflow:hidden}
 `;
 
 const INHERITED = new Set(['color', 'font-size', 'font-weight', 'font-family', 'font-style', 'line-height', 'white-space', 'text-align',
-  'visibility', 'pointer-events', 'letter-spacing', 'accent-color', 'cursor', 'text-transform', 'word-break', 'overflow-wrap', 'text-shadow']);
+  'visibility', 'pointer-events', 'letter-spacing', 'accent-color', 'cursor', 'text-transform', 'word-break', 'overflow-wrap', 'text-shadow',
+  'fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-opacity', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'stroke-dasharray', 'stroke-dashoffset']);
+const SVG_LENGTHS = ['stroke-width', 'stroke-dashoffset', 'cx', 'cy', 'r', 'x', 'y', 'rx', 'ry'], SVG_UNITS = ['fill-opacity', 'stroke-opacity', 'stop-opacity'];
 const SUPPORTED = new Set(['display', 'position', 'top', 'right', 'bottom', 'left', 'width', 'height', 'min-width', 'min-height', 'max-width',
   'max-height', 'margin-top', 'margin-right', 'margin-bottom', 'margin-left', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left',
   'border-top-width', 'border-right-width', 'border-bottom-width', 'border-left-width', 'border-top-color', 'border-right-color',
@@ -48,6 +52,7 @@ const SUPPORTED = new Set(['display', 'position', 'top', 'right', 'bottom', 'lef
   'align-content', 'justify-items', 'justify-self', 'grid-template-columns', 'grid-template-rows', 'grid-template-areas', 'grid-auto-columns',
   'grid-auto-rows', 'grid-auto-flow', 'grid-column-start', 'grid-column-end', 'grid-row-start', 'grid-row-end',
   'transition-property', 'transition-duration', 'transition-timing-function', 'transition-delay', 'transform', 'transform-origin', 'translate', 'rotate', 'scale',
+  'fill', 'fill-rule', 'stroke', 'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'stroke-dasharray', 'stop-color', 'vector-effect', 'transform-box', ...SVG_LENGTHS, ...SVG_UNITS,
   ...['name', 'duration', 'timing-function', 'delay', 'iteration-count', 'direction', 'fill-mode', 'play-state'].map(p => 'animation-' + p)]);
 // No visible effect in this surface, by design (documented in the spec, no note): the engine UI font is used for every text.
 const QUIET = new Set(['font-family', 'cursor', 'user-select', '-webkit-user-select', '-moz-user-select', '-ms-user-select', 'touch-action',
@@ -73,12 +78,12 @@ const WS = /[ \t\n\r\f]+/g;
 
 const TRANSFORMS = ['transform', 'translate', 'rotate', 'scale'];
 // CSS transitions: the properties that move, their initial values and the groups of transition-property.
-const COLORS = ['color', 'background-color', ...SIDES.map(s => `border-${s}-color`)];
+const COLORS = ['color', 'background-color', 'fill', 'stroke', 'stop-color', ...SIDES.map(s => `border-${s}-color`)];
 const LENGTHS = ['width', 'height', 'min-width', 'min-height', 'max-width', 'max-height', ...SIDES, ...SIDES.map(s => 'margin-' + s), ...SIDES.map(s => 'padding-' + s),
-  ...SIDES.map(s => `border-${s}-width`), 'border-radius', 'row-gap', 'column-gap', 'flex-basis', 'line-height'];
+  ...SIDES.map(s => `border-${s}-width`), 'border-radius', 'row-gap', 'column-gap', 'flex-basis', 'line-height', ...SVG_LENGTHS];
 const LAYERED = ['background-position', 'background-size'];
-const MOVING = [...COLORS, ...LENGTHS, ...LAYERED, 'font-size', 'letter-spacing', 'opacity', 'flex-grow', 'flex-shrink', 'box-shadow', 'text-shadow', 'visibility', ...TRANSFORMS];
-const INITIAL = {transform: 'none', translate: 'none', rotate: 'none', scale: 'none', opacity: '1', 'flex-grow': '0', 'flex-shrink': '1', 'background-color': 'transparent', 'border-radius': '0px', 'box-shadow': 'none', 'text-shadow': 'none', 'letter-spacing': 'normal', 'background-position': '0% 0%', 'background-size': 'auto',
+const MOVING = [...COLORS, ...LENGTHS, ...LAYERED, 'font-size', 'letter-spacing', 'opacity', ...SVG_UNITS, 'stroke-dasharray', 'flex-grow', 'flex-shrink', 'box-shadow', 'text-shadow', 'visibility', ...TRANSFORMS];
+const INITIAL = {fill: 'black', stroke: 'none', 'stop-color': 'black', 'fill-opacity': '1', 'stroke-opacity': '1', 'stop-opacity': '1', 'stroke-width': '1px', 'stroke-dashoffset': '0px', 'stroke-dasharray': 'none', cx: '0px', cy: '0px', r: '0px', x: '0px', y: '0px', rx: 'auto', ry: 'auto', transform: 'none', translate: 'none', rotate: 'none', scale: 'none', opacity: '1', 'flex-grow': '0', 'flex-shrink': '1', 'background-color': 'transparent', 'border-radius': '0px', 'box-shadow': 'none', 'text-shadow': 'none', 'letter-spacing': 'normal', 'background-position': '0% 0%', 'background-size': 'auto',
   'min-width': 'auto', 'min-height': 'auto', 'max-width': 'none', 'max-height': 'none', 'flex-basis': 'auto', width: 'auto', height: 'auto', 'row-gap': '0px', 'column-gap': '0px',
   ...Object.fromEntries(SIDES.flatMap(s => [[s, 'auto'], ['margin-' + s, '0px'], ['padding-' + s, '0px'], [`border-${s}-width`, 'medium'], [`border-${s}-color`, 'currentcolor']]))};
 const GROUPS = {all: MOVING, margin: SIDES.map(s => 'margin-' + s), padding: SIDES.map(s => 'padding-' + s), inset: SIDES, gap: ['row-gap', 'column-gap'],
@@ -383,6 +388,7 @@ export function installUi({document, win, measure, image, Element, Input, Select
   const SHORT = new Set(['margin', 'padding', 'inset', 'border', 'border-top', 'border-right', 'border-bottom', 'border-left', 'border-width',
     'border-color', 'border-style', 'background', 'font', 'flex', 'flex-flow', 'gap', 'grid-gap', 'overflow', 'place-content', 'place-items', 'place-self', 'grid-column', 'grid-row', 'grid-area', 'grid-template', 'grid', 'transition', 'animation']);
 
+  let restyle = null;
   function computeStyles(allRules, only) {
     const out = only ? styles : new Map();
     const active = {element: [], before: [], after: []};
@@ -390,9 +396,11 @@ export function installUi({document, win, measure, image, Element, Input, Select
     const root = {color: [0, 0, 0, 1], 'font-size': 16, 'font-weight': 400, 'line-height': 'normal', 'white-space': 'normal', 'text-align': 'start',
       visibility: 'visible', 'pointer-events': 'auto', 'letter-spacing': 'normal', 'accent-color': 'auto', 'text-shadow': 'none', vars: {}, 'font-style': 'normal', 'text-transform': 'none'};
     // el: an element, or one of its pseudo-elements (pseudoOf), whose rules match the element (null when there are none).
-    const cascade = (el, parent, kind, host) => {
+    // still: for a copy of the element (<use>), which has no transitions of its own.
+    const cascade = (el, parent, kind, host, still) => {
       const decls = [];
       for (const r of kind ? active[kind] : active.element) if (r.match(host)) for (const d of r.decls) decls.push({d, imp: d.important ? 1 : 0, origin: r.origin, spec: r.spec, order: r.order});
+      if (el._svg) for (const d of presented(el)) decls.push({d, imp: 0, origin: 1, spec: [-1, 0, 0], order: 0});
       if (kind && !decls.length) return null;
       let k = 1e9; if (!kind) for (const d of inlineDecls(el)) decls.push({d, imp: d.important ? 1 : 0, origin: 2, spec: [0, 0, 0], order: k++});
       decls.sort((a, b) => a.imp - b.imp || (a.imp ? b.origin - a.origin : a.origin - b.origin) || a.spec[0] - b.spec[0] || a.spec[1] - b.spec[1] || a.spec[2] - b.spec[2] || a.order - b.order);
@@ -425,11 +433,13 @@ export function installUi({document, win, measure, image, Element, Input, Select
       if (kind) { const t = contentOf(s.content, host); el.childNodes = t ? [{nodeType: 3, data: t}] : []; if (t == null) s.display = 'none'; }
       if (s['font-style'] && s['font-style'] !== 'normal') note('JS_UI_CSS_UNSUPPORTED', 'font-style: ' + s['font-style'] + ' (drawn upright)');
       s.gone = !!parent.gone || s.display === 'none';
+      if (still) return s;
       move(el, s, styles?.get(el));
       animate(el, s, styles?.get(el), parent, fixed);
       out.set(el, s);
       return s;
     };
+    restyle = (el, parent) => cascade(el, parent, null, el, true);
     const visit = (el, parent) => {
       const s = cascade(el, parent, null, el);
       if (active.before.length || active.after.length || shownPseudo) for (const kind of ['before', 'after']) if (active[kind].length || pseudos.has(el)) { const p = pseudoOf(el, kind); if (cascade(p, s, kind, el)) shownPseudo = true; else out.delete(p); }
@@ -525,8 +535,9 @@ export function installUi({document, win, measure, image, Element, Input, Select
       return x.map((v, k) => v.map((c, i) => betweenLengths(c, y[k][i], t, s)).join(' ')).join(', ');
     }
     const m = /^(-?[\d.]+)([a-z%]*)$/i.exec(a), n = /^(-?[\d.]+)([a-z%]*)$/i.exec(b);
-    if (p === 'opacity' || p.startsWith('flex-g') || p.startsWith('flex-s')) return m && n && !m[2] && !n[2] ? String(mix(+m[1], +n[1])) : undefined;
-    const floor = LENGTHS.indexOf(p) < 6 || p.startsWith('padding') || p.startsWith('border') ? 0 : -Infinity;
+    if (p === 'stroke-dasharray') { const x = splitValues(String(a).replace(/,/g, ' ')), y = splitValues(String(b).replace(/,/g, ' ')); if (a === 'none' || b === 'none' || !x.length || !y.length) return undefined; const n = x.length * y.length; return Array.from({length: x.length === y.length ? x.length : n}, (_, k) => betweenLengths(x[k % x.length], y[k % y.length], t, s)).join(' '); }
+    if (p === 'opacity' || SVG_UNITS.includes(p) || p.startsWith('flex-g') || p.startsWith('flex-s')) return m && n && !m[2] && !n[2] ? String(mix(+m[1], +n[1])) : undefined;
+    const floor = LENGTHS.indexOf(p) < 6 || p.startsWith('padding') || p.startsWith('border') || p === 'stroke-width' || /^r[xy]?$/.test(p) ? 0 : -Infinity;
     if (m && n && (m[2] === n[2] || !+m[1] || !+n[1]) && !(p === 'line-height' && m[2] !== n[2])) return Math.max(floor, mix(+m[1], +n[1])) + (+n[1] ? n[2] : m[2]);
     if (p === 'line-height' || [a, b].some(v => !/^(calc\(|-?[\d.]+[a-z%]*$|thin$|medium$|thick$)/.test(v))) return undefined;
     const part = v => /%/.test(v) ? v.replace(/^calc/, '') : String(len(v, 0, s['font-size'])); // only % waits for the box
@@ -739,7 +750,7 @@ export function installUi({document, win, measure, image, Element, Input, Select
     let m = [1, 0, 0, 1, 0, 0]; const fs = s['font-size'];
     for (const p of ['translate', 'rotate', 'scale']) if (s[p] && s[p] !== 'none') m = mul(m, matrixOf(single(p, s[p]), b.w, b.h, fs));
     if (s.transform) m = mul(m, matrixOf(s.transform, b.w, b.h, fs));
-    let [x = '50%', y = '50%'] = splitValues(s['transform-origin'] ?? ''); if (/^(top|bottom)$/.test(x) || /^(left|right)$/.test(y)) [x, y] = [y, x];
+    let [x = '50%', y = '50%'] = splitValues(s['transform-origin'] ?? b.origin ?? ''); if (/^(top|bottom)$/.test(x) || /^(left|right)$/.test(y)) [x, y] = [y, x];
     const at = (v, full) => ({left: 0, top: 0, center: full / 2, right: full, bottom: full})[v] ?? len(v, full, fs) ?? full / 2, ox = b.x + at(x, b.w), oy = b.y + at(y, b.h);
     return mul(mul([1, 0, 0, 1, ox, oy], m), [1, 0, 0, 1, -ox, -oy]);
   }
@@ -806,6 +817,25 @@ export function installUi({document, win, measure, image, Element, Input, Select
     const radius = Math.max(0, Math.min(rounding(b.s, b.w) ?? 0, b.w / 2, b.h / 2) - Math.max(b.bd[0] + b.pd[0], b.bd[3] + b.pd[3]));
     list.push(['i', ...to.map(R2), imageOf(el), from.map(R2), to[2] === w && to[3] === h ? R2(radius) : 0, R2(o), clip]);
   }
+  // <svg>: the picture of its shapes at the size it is shown, made again when a shape, a style or the size changes.
+  const drawings = new Map(); let sharp = 0; // svg -> {key, id, at}; the finest devicePixelRatio of the window (the page's may be lower to save time)
+  const svgEnv = {color: (v, c) => color(v, c), len: (v, base, fs) => len(v, base, fs), byId: id => document.getElementById(id), note,
+    local: (s, [x, y, w, h]) => transformOf({s, x, y, w, h, display: 'block', origin: '0px 0px'}), get styles() { return styles; }, restyle: (el, parent) => restyle(el, parent)};
+  const contentOfBox = b => [b.x + b.bd[3] + b.pd[3], b.y + b.bd[0] + b.pd[0], b.w - hpb(b), b.h - vpb(b)];
+  function vector(list, b, clip, o, k) {
+    const [x, y, w, h] = contentOfBox(b); if (!(w > 0 && h > 0)) return;
+    b.shapes = shapesOf(b.el, b.s, w, h, svgEnv); if (!image || o <= 0) return;
+    sharp = Math.max(sharp, win.devicePixelRatio || 1); const q = sharp * k, left = Math.round(x * q), top = Math.round(y * q), width = Math.round((x + w) * q) - left, height = Math.round((y + h) * q) - top;
+    const free = b.s['overflow-x'] === 'visible' && b.s['overflow-y'] === 'visible', key = JSON.stringify([w, h, width, height, free, b.shapes.items]); let d = drawings.get(b.el);
+    if (d?.key !== key) {
+      const p = width > 0 && height > 0 ? drawSvg(b.shapes.items, [width / w, 0, 0, height / h, 0, 0], q, free ? null : [width, height]) : null;
+      if (d?.id) image(d.id, 0, 0, null);
+      d = {key, id: p ? nextImage++ : 0, at: p && [p.x, p.y, p.width, p.height]}; if (p) image(d.id, p.width, p.height, p.pixels); drawings.set(b.el, d);
+    }
+    d.turn = turn; if (!d.id) return;
+    const [u, v, dw, dh] = d.at; list.push(['i', ...[(left + u) / q, (top + v) / q, dw / q, dh / q].map(R6), d.id, [0, 0, dw, dh], 0, R2(o), clip]);
+  }
+  function dropDrawings() { for (const [el, d] of drawings) if (!el.isConnected || turn - d.turn > 120) { if (d.id) image(d.id, 0, 0, null); drawings.delete(el); } }
   function substitute(value, vars) {
     let guard = 0;
     while (value.includes('var(') && guard++ < 16) {
@@ -955,12 +985,12 @@ export function installUi({document, win, measure, image, Element, Input, Select
 
   // ---------- boxes ----------
   const inner = d => d === 'flex' || d === 'inline-flex' ? 'flex' : d === 'grid' || d === 'inline-grid' ? 'grid' : 'block'; // how a box lays out what is in it
-  const REPLACED = new Set(['input', 'select', 'canvas', 'img', 'svg', 'video', 'textarea', 'iframe']);
+  const REPLACED = new Set(['input', 'select', 'canvas', 'img', 'video', 'textarea', 'iframe']);
   function build(el, styles, parent) {
     const s = styles.get(el);
     if (!s || s.display === 'none') return null;
     const tag = el.localName;
-    if (['svg', 'video', 'iframe', 'table', 'textarea'].includes(tag)) note('JS_UI_ELEMENT_UNSUPPORTED', '<' + tag + '> (' + (tag === 'table' ? 'laid out as blocks' : 'not drawn') + ')');
+    if (['video', 'iframe', 'table', 'textarea'].includes(tag)) note('JS_UI_ELEMENT_UNSUPPORTED', '<' + tag + '> (' + (tag === 'table' ? 'laid out as blocks' : 'not drawn') + ')');
     if (tag === 'input' && !['range', 'checkbox', 'button', 'submit', 'radio'].includes(el.type)) note('JS_UI_ELEMENT_UNSUPPORTED', '<input type=' + el.type + '> (drawn as a box with its value; not editable)');
     if (tag === 'canvas' && el._kind === '2d') note('JS_UI_ELEMENT_UNSUPPORTED', 'a visible 2D <canvas> (not drawn; use it as a texture)');
     const pos = s.position || 'static';
@@ -973,7 +1003,7 @@ export function installUi({document, win, measure, image, Element, Input, Select
     if (pos === 'absolute' || pos === 'fixed') display = inner(display);
     else if (parent && inner(parent.display) !== 'block') display = inner(display);
     if (pos === 'sticky') note('JS_UI_CSS_UNSUPPORTED', 'position: sticky (laid out as relative)');
-    const box = {el, s, display, pos: pos === 'sticky' ? 'relative' : pos, children: [], tag, replaced: REPLACED.has(tag) || tag === 'button' && false};
+    const box = {el, s, display, pos: pos === 'sticky' ? 'relative' : pos, children: [], tag, svg: tag === 'svg' && !!el._svg, replaced: REPLACED.has(tag) || tag === 'svg' && !!el._svg, pic: tag === 'img' || tag === 'svg' && !!el._svg};
     if (box.replaced) return box;
     const ws = s['white-space'];
     const generated = kind => { const p = shownPseudo && !el.pseudo && pseudos.get(el)?.[kind], c = p && build(p, styles, box); if (c) box.children.push(...c.display === 'contents' ? c.children : [c]); };
@@ -1022,6 +1052,13 @@ export function installUi({document, win, measure, image, Element, Input, Select
     const mx = declared(b, 'max-height', base), mn = declared(b, 'min-height', base);
     if (mx != null) h = Math.min(h, mx); if (mn != null) h = Math.max(h, mn); return h;
   }
+  // An <svg>'s own width, height (null: none) and shape: its attributes, else its viewBox (as wide as there is room: fluid), else 300 x 150.
+  function naturalSvg(el) {
+    const own = n => /^\s*[\d.]+(px)?\s*$/.test(el.getAttribute(n) ?? '') ? parseFloat(el.getAttribute(n)) : null, v = viewBox(el); let w = own('width'), h = own('height');
+    const shape = w && h ? w / h : v ? v[2] / v[3] : null; if (shape) { w ??= h == null ? null : h * shape; h ??= w == null ? null : w / shape; } return {w, h, shape};
+  }
+  const fluid = b => { if (!b.svg || declared(b, 'height', null) != null || b.stretched != null) return false; const n = naturalSvg(b.el); return n.w == null && n.shape != null; };
+  const widest = (b, w) => Math.max(0, w - b.m[1] - b.m[3]);
   // Intrinsic size of replaced elements and controls (border box).
   function intrinsic(b) {
     const el = b.el, s = b.s;
@@ -1035,10 +1072,10 @@ export function installUi({document, win, measure, image, Element, Input, Select
       if (el.type === 'button' || el.type === 'submit') return [textSize(el.value || ' ', s['font-size'], s['font-weight'])[0] + 12 + 4, lineHeightOf(s) + 4];
       return [153, lineHeightOf(s) + 6];
     }
-    if (b.tag === 'img') {
+    if (b.pic) {
       // The side without a size follows the other by the picture's shape (0 x 0 until it has loaded).
-      const nw = el.naturalWidth, nh = el.naturalHeight, ew = hpb(b), eh = vpb(b), declaredH = declared(b, 'height', null) ?? b.stretched;
-      if (!nw || !nh) return [ew, eh];
+      const v = b.svg && naturalSvg(el), nw = v ? v.w ?? 300 : el.naturalWidth, nh = v ? v.h ?? (v.shape ? nw / v.shape : 150) : el.naturalHeight, ew = hpb(b), eh = vpb(b), declaredH = declared(b, 'height', null) ?? b.stretched;
+      if (!nw || !nh) return [ew, eh]; if (v && !v.shape) return [nw + ew, nh + eh];
       const high = declaredH ?? clampH(b, nh + eh, null), wide = b.w ?? (declaredH == null && high === nh + eh ? nw + ew : (high - eh) * nw / nh + ew);
       return [(high - eh) * nw / nh + ew, clampH(b, (wide - ew) * nh / nw + eh, null)];
     }
@@ -1140,7 +1177,7 @@ export function installUi({document, win, measure, image, Element, Input, Select
   function sizeAtomic(b, avail) {
     edges(b, avail);
     let w = declared(b, 'width', avail);
-    if (w == null) w = b.replaced ? intrinsic(b)[0] : Math.min(maxContent(b), Math.max(0, avail - b.m[1] - b.m[3]));
+    if (w == null) w = fluid(b) && avail < 1e6 ? widest(b, avail) : b.replaced ? intrinsic(b)[0] : Math.min(maxContent(b), Math.max(0, avail - b.m[1] - b.m[3]));
     w = clampW(b, w, avail);
     b.w = w; b.mw = w + b.m[1] + b.m[3];
     let h = declared(b, 'height', null);
@@ -1222,7 +1259,7 @@ export function installUi({document, win, measure, image, Element, Input, Select
   // A block-level box at margin-box origin (x, y) in available width w.
   function layoutBlock(b, x, y, w, forcedW, forcedH) {
     edges(b, w);
-    let bw = forcedW ?? declared(b, 'width', w) ?? (b.tag === 'img' ? intrinsic(b)[0] : null);
+    let bw = forcedW ?? declared(b, 'width', w) ?? (b.pic && !fluid(b) ? intrinsic(b)[0] : null);
     const autoW = bw == null;
     if (autoW) bw = w - b.m[1] - b.m[3];
     bw = clampW(b, bw, w);
@@ -1255,9 +1292,10 @@ export function installUi({document, win, measure, image, Element, Input, Select
     for (const it of items) {
       edges(it, w);
       const al = alignOf(it); let basis = it.s['flex-basis'];
-      if (it.tag === 'img' && row && !wrap && high != null && (al === 'stretch' || al === 'normal')) it.stretched = clampH(it, high - it.m[0] - it.m[2], null);
+      if (it.pic && row && !wrap && high != null && (al === 'stretch' || al === 'normal')) it.stretched = clampH(it, high - it.m[0] - it.m[2], null);
       if (basis === 'auto' || basis === 'content' || basis && mainSize == null && basis.endsWith('%')) basis = null;
-      const content = once(() => row ? (it.replaced ? intrinsic(it)[0] : maxContent(it)) : it.replaced ? intrinsic(it)[1] : contentHeight(it, declared(it, 'width', w) ?? crossWidth(it, w))), own = declared(it, row ? 'width' : 'height', row ? w : null);
+      if (fluid(it) && w < 1e6 && !row) it.w = declared(it, 'width', w) ?? widest(it, w);
+      const content = once(() => row ? (fluid(it) && w < 1e6 ? widest(it, w) : it.replaced ? intrinsic(it)[0] : maxContent(it)) : it.replaced ? intrinsic(it)[1] : contentHeight(it, declared(it, 'width', w) ?? crossWidth(it, w))), own = declared(it, row ? 'width' : 'height', row ? w : null);
       it.base = basis ? Math.max(row ? hpb(it) : vpb(it), (len(basis, mainSize, it.s['font-size']) ?? 0) + (it.s['box-sizing'] === 'border-box' ? 0 : row ? hpb(it) : vpb(it))) : own ?? content();
       it.grow = +(it.s['flex-grow'] ?? 0) || 0; it.shrink = it.s['flex-shrink'] == null ? 1 : +it.s['flex-shrink'];
       // The automatic minimum is what the content needs, but not more than the item's own size; a box that clips has none.
@@ -1276,7 +1314,7 @@ export function installUi({document, win, measure, image, Element, Input, Select
     // Cross sizes.
     for (const it of items) {
       if (row) { it.w = it.base; it.h = declared(it, 'height', null) ?? (it.replaced ? intrinsic(it)[1] : contentHeight(it, it.w)); it.h = clampH(it, it.h, null); }
-      else { it.h = it.base; it.w = declared(it, 'width', w) ?? (it.replaced ? intrinsic(it)[0] : crossWidth(it, w)); it.w = clampW(it, it.w, w); }
+      else { it.h = it.base; it.w = declared(it, 'width', w) ?? (fluid(it) && w < 1e6 ? widest(it, w) : it.replaced ? intrinsic(it)[0] : crossWidth(it, w)); it.w = clampW(it, it.w, w); }
     }
     const crossOf = it => row ? it.h + it.m[0] + it.m[2] : it.w + it.m[1] + it.m[3], whole = row ? high : w;
     for (const l of lines) l.cross = wrap || whole == null ? Math.max(0, ...l.items.map(crossOf)) : whole;
@@ -1296,7 +1334,7 @@ export function installUi({document, win, measure, image, Element, Input, Select
       const from = up ? cross - at - l.cross : at; let pos = start;
       for (const it of l.items) {
         const al = side(alignOf(it), false), own = it.s[row ? 'height' : 'width'], aside = it.mAuto[near] || it.mAuto[far];
-        if ((al === 'stretch' || al === 'normal') && !aside && (own == null || own === 'auto') && (!it.replaced || it.tag === 'img')) { if (row) it.h = clampH(it, l.cross - it.m[0] - it.m[2], null); else it.w = clampW(it, l.cross - it.m[1] - it.m[3], w); }
+        if ((al === 'stretch' || al === 'normal') && !aside && (own == null || own === 'auto') && (!it.replaced || it.pic)) { if (row) it.h = clampH(it, l.cross - it.m[0] - it.m[2], null); else it.w = clampW(it, l.cross - it.m[1] - it.m[3], w); }
         const turned = !up || aside ? al : al === 'flex-end' ? 'flex-start' : al === 'center' || al === 'baseline' ? al : 'flex-end';
         const off = from + offset(turned === 'baseline' ? 'center' : turned, l.cross - crossOf(it), it.mAuto[near], it.mAuto[far]), size = it.base + it.mainM;
         pos += it.mAuto[reverse ? last : first] ? each : 0;
@@ -1355,7 +1393,7 @@ export function installUi({document, win, measure, image, Element, Input, Select
     const wants = items.map(i => {
       const it = i.it, [from] = g.columns[i.column.start], to = g.columns[i.column.start + i.column.span - 1][1], aw = to - from; edges(it, aw);
       const how = own(it, 'justify-self', 'justify-items'), room = aw - it.m[1] - it.m[3]; let iw = declared(it, 'width', aw);
-      if (iw == null && it.replaced) { it.w = null; if (!fills(it, how)) iw = intrinsic(it)[0]; }
+      if (iw == null && it.replaced) { it.w = null; if (!fills(it, how)) iw = fluid(it) ? room : intrinsic(it)[0]; }
       iw ??= fills(it, how) && !it.mAuto[1] && !it.mAuto[3] ? room : Math.min(maxContent(it), Math.max(room, minWidth(it))); edges(it, aw);
       it.w = iw = clampW(it, Math.max(0, iw), aw); Object.assign(i, {aw, iw, dx: from + offset(how, room - iw, it.mAuto[3], it.mAuto[1])});
       const h = clampH(it, declared(it, 'height', null) ?? (it.replaced ? intrinsic(it)[1] : contentHeight(it, iw)), null), size = () => h + it.m[0] + it.m[2]; i.h = h;
@@ -1415,14 +1453,14 @@ export function installUi({document, win, measure, image, Element, Input, Select
     const s = b.s, fs = s['font-size'];
     const L = len(s.left, cb.w, fs), R = len(s.right, cb.w, fs), T = len(s.top, cb.h, fs), B = len(s.bottom, cb.h, fs);
     let w = declared(b, 'width', cb.w);
-    if (w == null && b.tag === 'img') w = intrinsic(b)[0];
+    if (w == null && b.pic) w = fluid(b) ? widest(b, cb.w - (L ?? 0) - (R ?? 0)) : intrinsic(b)[0];
     if (w == null) w = L != null && R != null ? cb.w - L - R - b.m[1] - b.m[3] : Math.min(maxContent(b), Math.max(0, cb.w - (L ?? 0) - (R ?? 0) - b.m[1] - b.m[3]));
     w = clampW(b, w, cb.w);
     const x = L != null ? cb.x + L + b.m[3] : R != null ? cb.x + cb.w - R - b.m[1] - w : (b.staticPos ? b.staticPos[0] : cb.x) + b.m[3];
     let h = declared(b, 'height', cb.h);
-    if (b.tag === 'img') b.w = w;
-    const ch = b.tag === 'img' ? intrinsic(b)[1] : contentHeight(b, w);
-    if (h == null) h = b.tag === 'img' ? ch : T != null && B != null ? cb.h - T - B - b.m[0] - b.m[2] : ch;
+    if (b.pic) b.w = w;
+    const ch = b.pic ? intrinsic(b)[1] : contentHeight(b, w);
+    if (h == null) h = b.pic ? ch : T != null && B != null ? cb.h - T - B - b.m[0] - b.m[2] : ch;
     h = clampH(b, h, cb.h);
     const y = T != null ? cb.y + T + b.m[0] : B != null ? cb.y + cb.h - B - b.m[2] - h : (b.staticPos ? b.staticPos[1] : cb.y) + b.m[0];
     layoutBlock(b, x - b.m[3], y - b.m[0], w + b.m[1] + b.m[3], w, h);
@@ -1460,7 +1498,10 @@ export function installUi({document, win, measure, image, Element, Input, Select
         box(list, b, fr, clip, o, true);
         touch(fr, clip);
       }
-      if (visible && b.replaced) control(list, b, clip, o);
+      if (b.svg) {
+        vector(list, b, clip, visible ? o : 0, g.tag ? g.tag[6] : 1); const [x, y] = contentOfBox(b), free = s['overflow-x'] === 'visible';
+        for (const [el, one] of b.shapes?.owners ?? []) { hits.push({el, r: free ? [-1e6, -1e6, 2e6, 2e6] : rect, clip, g, on: (u, v) => onShape(one, u - x, v - y)}); if (!boxes.has(el)) boxes.set(el, shapeRect(b, one, x, y)); }
+      } else if (visible && b.replaced) control(list, b, clip, o);
       let inner = clip;
       // The overflow of <html> and <body> is the window's: it clips nothing here.
       if (b.el !== document.documentElement && b.el !== document.body && ((s['overflow-x'] && s['overflow-x'] !== 'visible') || (s['overflow-y'] && s['overflow-y'] !== 'visible'))) {
@@ -1491,6 +1532,8 @@ export function installUi({document, win, measure, image, Element, Input, Select
     // No WebGL2 canvas in the document: the engine still draws it under the UI; the page's own backgrounds would hide it.
     return {list: list.filter(i => !i.root), hits};
   }
+  // The box of a shape in an <svg>, worked out when it is asked for.
+  function shapeRect(b, one, x, y) { let r = null; const at = k => (r ??= shapeBox(one))[k]; return {m: b.m, s: styles.get(b.el), bd: [0, 0, 0, 0], pd: [0, 0, 0, 0], get x() { return x + at(0); }, get y() { return y + at(1); }, get w() { return at(2); }, get h() { return at(3); }}; }
   // A clip is [x, y, w, h] and, for each round box it is in, x, y, w, h and the two radii of its corners.
   const intersect = (a, b) => {
     const x = Math.max(a[0], b[0]), y = Math.max(a[1], b[1]), out = [x, y, Math.max(0, Math.min(a[0] + a[2], b[0] + b[2]) - x), Math.max(0, Math.min(a[1] + a[3], b[1] + b[3]) - y)];
@@ -1695,8 +1738,8 @@ export function installUi({document, win, measure, image, Element, Input, Select
   const inside = (r, x, y) => x >= r[0] && y >= r[1] && x < r[0] + r[2] && y < r[1] + r[3];
   function hit(x, y) {
     for (let k = hits.length - 1; k >= 0; k--) {
-      const {el, r, clip, g} = hits[k], [u, v] = back(g.drawn, x, y);
-      if (inside(r, u, v) && (!clip || inClip(clip, u, v)) && g.over.every(c => inClip([...c.slice(0, 4), ...c.slice(10)], ...back(c.slice(4, 10), x, y)))) return el;
+      const {el, r, clip, g, on} = hits[k], [u, v] = back(g.drawn, x, y);
+      if (inside(r, u, v) && (!on || on(u, v)) && (!clip || inClip(clip, u, v)) && g.over.every(c => inClip([...c.slice(0, 4), ...c.slice(10)], ...back(c.slice(4, 10), x, y)))) return el;
     }
     return null;
   }
@@ -1785,6 +1828,13 @@ export function installUi({document, win, measure, image, Element, Input, Select
     if (!Object.getOwnPropertyDescriptor(Element.prototype, name)) Object.defineProperty(Element.prototype, name, {get() { flush(this); const b = boxes.get(this); return b ? f(b) : 0; }, configurable: true});
   if (!Object.getOwnPropertyDescriptor(Input.prototype, 'checked')) Object.defineProperty(Input.prototype, 'checked', {get() { return this._checked ?? this.hasAttribute('checked'); }, set(v) { this._checked = !!v; }, configurable: true});
   for (const C of [Element, Select]) if (!Object.getOwnPropertyDescriptor(C.prototype, 'disabled')) Object.defineProperty(C.prototype, 'disabled', {get() { return this.hasAttribute('disabled'); }, set(v) { v ? this.setAttribute('disabled', '') : this.removeAttribute('disabled'); }, configurable: true});
+  // The measures of a shape in its own space.
+  const Shape = win.SVGElement?.prototype;
+  if (Shape) Object.assign(Shape, {
+    getBBox() { const c = geometryOf(this, styles?.get(this), svgEnv); let r = c && boxOf(c); if (!c) for (const e of this.children) { const q = e._svg && e.getBBox(); if (q && (q.width || q.height)) r = r ? [Math.min(r[0], q.x), Math.min(r[1], q.y), Math.max(r[0] + r[2], q.x + q.width) - Math.min(r[0], q.x), Math.max(r[1] + r[3], q.y + q.height) - Math.min(r[1], q.y)] : [q.x, q.y, q.width, q.height]; } const [x, y, width, height] = r ?? [0, 0, 0, 0]; return {x, y, width, height}; },
+    getTotalLength() { return lengthOf(geometryOf(this, styles?.get(this), svgEnv) ?? []); },
+    getPointAtLength(d) { const [x, y] = pointAt(geometryOf(this, styles?.get(this), svgEnv) ?? [], d); return {x, y}; },
+  });
   win.getComputedStyle = (el, pseudo) => {
     flush(el);
     const kind = pseudo && /^::?(before|after)$/i.exec(pseudo)?.[1].toLowerCase(), s = (styles && styles.get(kind ? pseudos.get(el)?.[kind] : el)) || {};
@@ -1805,7 +1855,7 @@ export function installUi({document, win, measure, image, Element, Input, Select
       now = time; turn++;
       const {list, hits: h} = layout(); hits = h;
       const all = list.concat(popupList());
-      if (images.size) dropImages();
+      if (images.size) dropImages(); if (drawings.size) dropDrawings();
       // After the frame's styles, so what a listener changes shows in the next frame.
       for (const [el, type, propertyName, elapsedTime] of ended.splice(0)) (el.host ?? el).dispatchEvent(d => d.makeEvent(type, {[type.startsWith('animation') ? 'animationName' : 'propertyName']: propertyName, elapsedTime, pseudoElement: el.pseudo ? '::' + el.pseudo : '', cancelable: false}));
       const json = JSON.stringify(all);

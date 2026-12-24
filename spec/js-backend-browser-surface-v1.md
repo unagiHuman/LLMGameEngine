@@ -21,7 +21,7 @@ J4 で A の鹿（ゲーム側 `src/shell.html` と `src/index.js`、一字も�
 | --- | --- |
 | HTML | タグ・属性・文字を木にする。`<script>`・`<style>` は文字のまま持ち、実行も適用もしない。html／head／body は文書自身のものへまとめる。描画・layout はしない |
 | ページの script（J9b-2） | JS のゲーム（`Engine.Js.Game`）と `Samples.ThreeJs j9b-example` は、ページの `<script>` をブラウザと同じ順に扱う（`js/engine/scripts.js`）。`<script type="importmap">` の `imports`・`scopes`（完全一致と `/` で終わる前置き、長い方を先、scope は import する側の URL）で specifier を解いてから Node の解決へ。`<script type="module">` は `src` も inline も文書の順に import する（inline の URL はページの URL ＋ `#inline-module-N`、相対 import はページから）。型の分からない `<script>`（`x-shader/x-vertex` 等）は data block として実行しない。古典的な script（type なし・JavaScript の型、J21b）は `src`（ページの傍の file）も inline も global の scope で実行する（`node:vm` の `runInThisContext`。最上位の `var`・`function` は window の property、`let`・`const` は script どうしと module から見える）。実行中は `document.currentScript` がその要素（module の中では null）。`nomodule` は実行しない。例外は `Uncaught …` として報告し、次の script へ進む（`src` の file が無い時は `JS_SCRIPT_LOAD_FAILED` と要素の `error`）。順はブラウザの parser と同じ：`defer`・`async` の無い古典的な script を文書の順に（`readyState` は `loading`）、次に `readyState` を `interactive` にして、遅らせる列（`defer` の古典的な script と `async` の無い module）を文書の順に、`DOMContentLoaded`、`async` の script（古典的・module）を文書の順に、最後に `readyState` を `complete` にして window の `load`。`defer`・`async` は `src` のある古典的な script だけに効く（inline では無視、ブラウザと同じ）。import map か inline の module がある時、`node_modules` の外の `.js`／`.mjs` は ES module として読む（ブラウザと同じ。Node の CommonJS の推測と警告をしない）。three.js の公式の例の形（importmap ＋ inline の module）がそのまま開く |
-| 要素 | `getElementById`、`querySelector(All)`。selector は tag、#id、.class、[attr]、[attr=v]、`:hover` と、その子孫（空白）・子（`>`）の組み合わせ、`,` の列（J9b-2）。構造の疑似 class（J21b）：`:empty`（子の要素も文字も無い。comment は木に無いので数えない。空白は文字、長さ 0 の文字は数えない：Chrome と同じ）、`:root`、`:first-child`・`:last-child`・`:only-child`、`:first-of-type`・`:last-of-type`・`:only-of-type`、`:nth-child()`・`:nth-last-child()`・`:nth-of-type()`・`:nth-last-of-type()`（`odd`・`even`・`an+b`。`of S` は無い）。<br>`append`、`appendChild`、`remove`、`hidden`、`textContent`、`classList`、`getAttribute` 系、`matches`、`closest`、`focus`／`blur`、`style`（値を持つだけ。`setProperty`／`getPropertyValue`／`removeProperty` も値を書き読みするだけ、J9b-2） |
+| 要素 | `getElementById`、`querySelector(All)`。selector は tag、#id、.class、[attr]、[attr=v]、`:hover` と、その子孫（空白）・子（`>`）の組み合わせ、`,` の列（J9b-2）。構造の疑似 class（J21b）：`:empty`（子の要素も文字も無い。comment は木に無いので数えない。空白は文字、長さ 0 の文字は数えない：Chrome と同じ）、`:root`、`:first-child`・`:last-child`・`:only-child`、`:first-of-type`・`:last-of-type`・`:only-of-type`、`:nth-child()`・`:nth-last-child()`・`:nth-of-type()`・`:nth-last-of-type()`（`odd`・`even`・`an+b`。`of S` は無い）。<br>`append`、`appendChild`、`remove`、`hidden`、`textContent`、`innerHTML`・`outerHTML`（読むだけ）・`insertAdjacentHTML`（中の script は実行しない）、`classList`、`getAttribute` 系、`matches`、`closest`、`focus`／`blur`、`style`（値を持つだけ。`setProperty`／`getPropertyValue`／`removeProperty` も値を書き読みするだけ、J9b-2） |
 | 属性の反映（J21b） | ブラウザの property の名前で、読み書きが属性と同じ値になる（`getAttribute` と同じ）。文字列：`id`、`className`（`class`）、`title`、`lang`、`accessKey`。真偽（属性の有無）：`hidden`、`autofocus`、`inert`。`dir`（`ltr`・`rtl`・`auto` 以外は ""）、`tabIndex`（属性の整数、無ければ a・area・button・frame・iframe・input・object・select・textarea・summary は 0、他は -1）、`draggable`（`"true"`／`"false"`、無ければ img と href のある a は true）。`input`：`type`（未知・無しは `"text"`）、`min`・`max`・`step`・`name`・`placeholder`、`defaultValue`（`value` 属性）、`disabled`・`readOnly`・`required`・`multiple`・`defaultChecked`（`checked` 属性）。`select`：`name`・`disabled`。`option`：`disabled`・`defaultSelected`（`selected` 属性）・`label`（無ければ文字）、`selected` の書き込みは select の選択を変える。Chrome と同じ値を test のページ（J21b）で確かめた |
 | フォーム | `input type=range` の `value` は HTML の規則どおり min・max・step に丸めた文字列。`type=number` は数の形でない値を ""（J21b）。`valueAsNumber` の読み書き（number・range、空は NaN）。<br>`select.add`、`value`、`selectedIndex`、`new Option(text, value)` |
 | canvas | 既定は 300×150。`getContext('webgl2')` は engine の WebGL2、`getContext('2d')` は下の部分集合を返す。<br>`width`／`height` を変えると drawing buffer、または 2D の bitmap を作り直す |
@@ -70,7 +70,7 @@ J4 で A の鹿（ゲーム側 `src/shell.html` と `src/index.js`、一字も�
 
 ## 見える HTML（J9a、JS のゲーム `Engine.Js.Game`）
 
-JS のゲーム（template `js-three`・`js-ecs`、`JsGameOptions.HtmlUi` が既定の true）では、ページの HTML を engine の UI で canvas の上に描く（`js/engine/ui.js` が CSS と layout、`grid.js` が grid の計算、`JsHtmlUi.cs` が `Engine.Rendering` の `HtmlUiPainter` で描く。`Engine.Three` の `THREE.document.page` も同じ規則の C# 版と同じ painter を使う：`ThreeHtmlLayout.cs`。片方を変えたら `tools/ts2cs/tests/html.mjs` で比べる。grid・背景の画像・斜めや円のグラデーション・`letter-spacing`・疑似要素・兄弟の selector は JS 版だけ。`flex-wrap` と角丸の切り取りは両方）。`Samples.ThreeJs` の入口（J4）は描かない（下の1〜4の「J4 の入口」）。
+JS のゲーム（template `js-three`・`js-ecs`、`JsGameOptions.HtmlUi` が既定の true）では、ページの HTML を engine の UI で canvas の上に描く（`js/engine/ui.js` が CSS と layout、`grid.js` が grid の計算、`JsHtmlUi.cs` が `Engine.Rendering` の `HtmlUiPainter` で描く。`Engine.Three` の `THREE.document.page` も同じ規則の C# 版と同じ painter を使う：`ThreeHtmlLayout.cs`。片方を変えたら `tools/ts2cs/tests/html.mjs` で比べる。grid・SVG・背景の画像・斜めや円のグラデーション・`letter-spacing`・疑似要素・兄弟の selector は JS 版だけ。`flex-wrap` と角丸の切り取りは両方）。`Samples.ThreeJs` の入口（J4）は描かない（下の1〜4の「J4 の入口」）。
 
 | 部品 | 中身 |
 | --- | --- |
@@ -81,6 +81,7 @@ JS のゲーム（template `js-three`・`js-ecs`、`JsGameOptions.HtmlUi` が既
 | pointer | panel の上の pointer はその要素へ、それ以外は canvas へ。`:hover` は pointer の下の要素とその祖先 |
 | grid | `grid-template-columns`・`rows`・`areas`（px、%、`fr`、`auto`、`min-content`、`max-content`、`minmax()`、`fit-content()`、`repeat()`、`auto-fill`・`auto-fit`、線の名前）、`grid-auto-*`、`grid-column`・`row`・`area` と `span`、gap、`align-*`・`justify-*`・`place-*`。`subgrid` はない |
 | 背景 | `url()` と `linear-gradient`（どの角度でも）・`radial-gradient`・`conic-gradient`・`repeating-` を何層でも。箱の向きに沿わないグラデーションは、描く大きさの絵にして貼る（大きさや色が毎 frame 変わると作り直す。`transform` と `opacity` の変化では作り直さない）。`background-position`・`size`（`cover`・`contain`）・`repeat`（`space`・`round`）・`origin`。多く並ぶ時は1枚の texture にまとめて描く |
+| SVG | `<svg>` の `path`・`rect`・`circle`・`ellipse`・`line`・`polyline`・`polygon`・`g`・`a`・`switch`・`use`・`symbol`・`defs`・入れ子の `svg`、`linearGradient`・`radialGradient`、破線、`fill-rule`、`viewBox`・`preserveAspectRatio`、`vector-effect: non-scaling-stroke`。表示属性は page の規則より弱い CSS として扱う（transition と `@keyframes` も効く）。図形ごとの click と `:hover`、`getBBox`・`getTotalLength`・`getPointAtLength`。`svg.js` が図形の一覧を作り、`canvas2d.js` の CPU の描画で、表示する大きさの絵にする。一覧が変わった時だけ作り直す。JS 版だけ |
 | 疑似要素 | `::before`・`::after`。`content` は文字列、escape、`attr()`。click は元の要素へ届く。transition と animation の事件は `pseudoElement` を持つ |
 | 影 | `box-shadow`（複数、広がり、`inset`）と `text-shadow`。ぼかしは CSS と同じ標準偏差（半径の半分）。箱の下には描かない |
 | 画像 | `<img>` を箱の大きさへ縮めて描く（premultiplied の sRGB で平均）。`width`・`height` 属性、片方だけの大きさ、`max-width`、`object-fit`、`border-radius`。`object-position` は中央だけ |
@@ -94,7 +95,7 @@ JS のゲーム（template `js-three`・`js-ecs`、`JsGameOptions.HtmlUi` が既
 
 - `JS_UI_CSS_UNSUPPORTED`：範囲外の性質（例：`filter`、`perspective`、`background-clip`、`mask`、複数の値の `border-radius`（最初の値を使う）、`content: url()`・`counter()`、`float`、`@font-face`、`<link rel=stylesheet>`、範囲外の色・長さ）。その性質は描かない、または注記の形で描く。
 - `JS_UI_SELECTOR_UNSUPPORTED`：`::before`・`::after` 以外の疑似要素、範囲外の疑似 class。その規則は使わない。
-- `JS_UI_ELEMENT_UNSUPPORTED`：svg、video、iframe、table、textarea、文字の input（値の箱だけ描き、入力はできない）、見えている 2D の canvas。
+- `JS_UI_ELEMENT_UNSUPPORTED`：`<svg>` の中の `text`・`image`・`foreignObject`・`<animate>` 等、video、iframe、table、textarea、文字の input（値の箱だけ描き、入力はできない）、見えている 2D の canvas。
 - `JS_UI_QUAD_LIMIT`：engine の UI の 512 quad を超えた分は描かない。
 
 ## 黙って違う所
@@ -106,6 +107,7 @@ JS のゲーム（template `js-three`・`js-ecs`、`JsGameOptions.HtmlUi` が既
    - 色の混ぜ方は Chrome と同じ（sRGB の値のまま）。文字の縁も、文字の色の明るさに応じた Chrome（Windows、灰色の antialias）の補正に合わせる。HTML の quad だけ同じ画像の UNORM view に描く。engine の UI（`UiCanvas`）は従来どおり linear で、1枚の overlay に両方を混ぜられる。
    - WebGL2 の canvas より前に描かれる物（html・body の背景、canvas より前の flow の物）は描かない（canvas の下になるため）。canvas は位置・大きさにかかわらず窓全体に出る。
    - range・checkbox・select・button の見た目は Chrome に似せた engine の絵。select の一覧は engine が描く（OS の一覧ではない）。
+   - `<svg>`：入れ子の `svg` と `symbol` は自分の箱で切らない。長さ0の破線の四角い端は線の向きに回らない。DOM の `localName` は小文字（`tagName` は元の綴り）。`<img>` と背景の `.svg` は読めない（`JS_IMAGE_LOAD_FAILED`）。
    - J4 の入口（`Samples.ThreeJs`）は今までどおり HTML を描かない。
 2. pointer：panel の上の pointer はその要素へ届く。それ以外は body の最後の canvas へ届く（canvas の箱の外でも）。J4 の入口は今までどおりいつも canvas へ。
 3. 既定の動作をしない：

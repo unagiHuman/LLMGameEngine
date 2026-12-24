@@ -1,6 +1,6 @@
 // node eng/verify-js-html.mjs   (no GPU, no .NET)
 // The page's visible HTML (js/engine/ui.js): CSS transitions, animations, transforms, shadows, <img> boxes, grids, pseudo-elements,
-// siblings, letter-spacing, backgrounds, flex-wrap, gradients and round clips, against values worked out from CSS.
+// siblings, letter-spacing, backgrounds, flex-wrap, gradients, round clips and <svg>, against values worked out from CSS.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -127,4 +127,18 @@ close(shape(1), [1, 25, 50, 90.14, 90.14, 0]); near(l[1][5][1][0][0], 10 / 90.13
 open('#a{position:absolute;left:10px;top:10px;width:100px;height:60px;border:2px solid;border-radius:20px;overflow:hidden}#b{width:100px;height:60px;background:red}.s{transform:scale(2)}.r{transform:rotate(90deg)}#c{border-radius:calc(4px + 6px) 3px;width:50px;height:50px;background:blue}', '<div id="c"></div><div id="a"><div id="b"></div></div>');
 const red = () => at(0).find(i => i[0] === 'f' && i[6].join() === '255,0,0,1'); assert.equal(at(0)[0][5], 10); assert.deepEqual(red()[7], [12, 12, 100, 60, 12, 12, 100, 60, 18, 18]); assert.deepEqual([ui.hit(60, 40).id, ui.hit(13, 13)?.id], ['b', 'a']);
 id('b').className = 's'; assert.deepEqual(red()[7].slice(4), red()[7].slice(0, 4).concat([9, 9])); id('b').className = 'r'; l = red(); assert.deepEqual([l[7], l[9][0].length, l[9][0].slice(10)], [null, 16, [12, 12, 100, 60, 18, 18]]);
+// <svg>: one picture of the shapes at the size shown, made again only when something changes; shapes take clicks; sizes, styles, <use> and lengths.
+open('#a{display:block;width:100px;height:50px}.on{fill:#00ff00}#p{transition:stroke-dashoffset 1s linear;stroke-dasharray:10;stroke-dashoffset:0}',
+  '<svg id="a" viewBox="0 0 10 5"><g id="g" fill="red"><rect id="r" width="5" height="5"/><circle id="c" cx="7.5" cy="2.5" r="2" class="on"/></g><path id="p" d="M0 5h10" fill="none" stroke="blue"/></svg><i id="after">x</i>');
+sent.length = 0; l = at(0); const pixel = (x, y) => [...sent.filter(q => q[3]).at(-1)[3].slice((y * 100 + x) * 4, (y * 100 + x) * 4 + 4)];
+assert.deepEqual([l[0][0], l[0].slice(1, 5), sent.length, sent[0].slice(1, 3)], ['i', [0, 0, 100, 50], 1, [100, 50]]); assert.deepEqual([pixel(20, 20), pixel(75, 25), pixel(52, 2), pixel(20, 48)], [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 0, 0], [0, 0, 255, 255]]);
+assert.deepEqual([ui.hit(20, 20).id, ui.hit(75, 25).id, ui.hit(52, 2).id, rect('c')], ['r', 'c', 'a', [55, 5, 40, 40]]); at(10); assert.equal(sent.length, 1);
+id('g').setAttribute('fill', '#0000ff'); at(20); assert.deepEqual([sent.length, sent[1], pixel(20, 20), pixel(75, 25)], [3, [1, 0, 0, null], [0, 0, 255, 255], [0, 255, 0, 255]]);
+id('p').style.strokeDashoffset = '10'; at(100); near(parseFloat(style('p', 'stroke-dashoffset')), 0); at(600); near(parseFloat(style('p', 'stroke-dashoffset')), 5); at(1200);
+near(id('p').getTotalLength(), 10); near(id('p').getPointAtLength(4).x, 4); assert.deepEqual({...id('c').getBBox()}, {x: 5.5, y: .5, width: 4, height: 4}); id('a').remove(); at(1300); assert.equal(sent.at(-1)[3], null);
+// Put in by script: innerHTML, insertAdjacentHTML and createElementNS; self-closing tags, capitals, a copy with the colour of its <use>, and what is not drawn is named.
+open('svg{width:20px;height:20px}', '<div id="d"></div>'); id('d').innerHTML = '<svg viewBox="0 0 2 2"><defs><path id="u" d="M0 0h2v2H0z"/></defs><use id="v" href="#u" fill="#0a0b0c"/><text>x</text></svg><b>a &amp; b</b>';
+sent.length = 0; at(0); assert.deepEqual([...sent[0][3].slice(0, 4)], [10, 11, 12, 255]); assert.equal(ui.hit(5, 5).id, 'v'); assert.ok([...document._notes].some(n => n.includes('<text> in <svg>')));
+assert.ok(id('d').innerHTML.startsWith('<svg viewBox="0 0 2 2"><defs><path id="u" d="M0 0h2v2H0z"></path></defs>') && id('d').innerHTML.endsWith('<b>a &amp; b</b>')); id('d').insertAdjacentHTML('afterbegin', '<i id="n"></i>'); assert.equal(id('d').firstChild.id, 'n');
+const made = document.createElementNS('http://www.w3.org/2000/svg', 'linearGradient'); assert.deepEqual([made.tagName, made instanceof SVGElement, id('v').ownerSVGElement.localName], ['linearGradient', true, 'svg']); id('d').innerHTML = ''; assert.equal(id('d').childNodes.length, 0);
 fs.rmSync(tmp, {recursive: true, force: true}); console.log('js html: all checks passed');

@@ -243,13 +243,21 @@ The page's HTML is drawn by the engine UI over the canvas, from a CSS subset; te
   with `auto-fill` / `auto-fit`, named lines), `grid-auto-*`, `grid-column` / `row` / `area` with `span`, gaps and alignment, as in a browser. No `subgrid`.
 - Gradients that are not along the box are made as a picture of its size: one whose size, position or colours change every frame costs
   more than one that is moved with `transform` or faded with `opacity`.
+- `<svg>` in the page (also put in with `innerHTML` or `createElementNS`): `path`, `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, `g`,
+  `use`, `symbol`, `defs`, nested `svg`, linear and radial gradients, dashes, `viewBox`, `preserveAspectRatio`, `currentColor`, `transform`, and CSS for all
+  of them (rules, transitions, `@keyframes`: `stroke-dashoffset`, `fill`, `r`, `transform` ...). Shapes take clicks and `:hover`; `getTotalLength()`,
+  `getPointAtLength()` and `getBBox()` are there. Not drawn, named in the log: `text` in an `svg`, `clip-path`, `mask`, `filter`, `marker`, `pattern`,
+  `image`, `<animate>`. Put labels over it as HTML. An `.svg` file as an `<img>` or a background does not load (`JS_IMAGE_LOAD_FAILED`).
+- An `<svg>` is drawn on the CPU at the size it is shown and kept until something in it changes: 60 still icons cost about 2 ms a frame, a 120 px gauge that
+  changes every frame about 1 ms, a 600 x 290 one about 6 ms of CPU time. To turn, move or fade a whole `<svg>`, use CSS `transform` / `opacity` on the
+  `<svg>` itself: the GPU does it without a new picture.
 - `::before` / `::after`: `content` of strings, escapes and `attr()`; `url()` and `counter()` are named in the log. Clicks go to the element.
 - Pointer over a panel goes to that element (with `:hover`); elsewhere to the canvas. A press and release on the same
   element fires `click`; button, range drag (`input`, then `change`), checkbox / radio, label → control, and select
   (an engine-drawn option list; `input` + `change`) work. The pressed element takes the focus.
 - Outside the subset is named once in the log, not dropped silently: `warn: JS_UI_CSS_UNSUPPORTED <property>`
   (e.g. filter, `perspective`, `background-clip`, `mask`, `border-radius` with several values: the first is used), `JS_UI_SELECTOR_UNSUPPORTED` (other
-  pseudo-elements and pseudo-classes: the rule is not used), `JS_UI_ELEMENT_UNSUPPORTED` (svg, video, table,
+  pseudo-elements and pseudo-classes: the rule is not used), `JS_UI_ELEMENT_UNSUPPORTED` (video, table,
   textarea, text inputs, a visible 2D canvas), `JS_UI_QUAD_LIMIT` (over 512 engine UI quads).
 - `transform` is 2D: `rotateX` / `rotateY` flatten the box as a browser does without `perspective`; `getBoundingClientRect`,
   clicks and `overflow` follow it. `animation` has every easing (also per keyframe), delay, count, direction, fill mode and

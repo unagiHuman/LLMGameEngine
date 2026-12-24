@@ -12,6 +12,8 @@ public sealed partial class HtmlUiPainter
     /// <summary>The pixels of an image of the page (RGBA8 sRGB, not premultiplied, top row first), or null to let go of it.</summary>
     public void SetImage(int image, int width, int height, byte[]? rgba)
     {
+        // Its textures too: a drawing that changes every frame has a new number each time.
+        string made = "i" + Key(image) + "|"; foreach (var key in textures.Keys.Where(k => k.StartsWith(made, StringComparison.Ordinal)).ToList()) textures.Remove(key);
         if (rgba is null) { images.Remove(image); return; }
         if (width < 1 || height < 1 || rgba.LongLength != (long)width * height * 4) throw new RenderContractException("UI_IMAGE");
         images[image] = (width, height, rgba);
@@ -281,6 +283,17 @@ public sealed partial class HtmlUiPainter
                 all[i] = (first, v);
             }
             return all;
+        }
+        // As large as it is drawn: the pixels as they are (clear ones as zero, like below).
+        if (!soft && radius <= 0 && s[0] == Math.Floor(s[0]) && s[1] == Math.Floor(s[1]) && s[2] == width && s[3] == height && s[0] + width <= image.Width && s[1] + height <= image.Height && s[0] >= 0 && s[1] >= 0)
+        {
+            var same = new byte[w * h * 4];
+            for (int j = 0; j < h; j++)
+            {
+                var row = image.Rgba.AsSpan((((int)s[1] + ty + j) * image.Width + (int)s[0] + tx) * 4, w * 4); var to = same.AsSpan(j * w * 4, w * 4); row.CopyTo(to);
+                for (int i = 3; i < row.Length; i += 4) if (row[i] == 0) to[i - 3] = to[i - 2] = to[i - 1] = 0;
+            }
+            return new Texture2DAsset(w, h, same, TextureColorSpace.Data, TextureSampler.Legacy(TextureFilter.Linear, TextureAddress.Clamp, false));
         }
         var xs = Weights(s[0], s[2], width, tx, w, image.Width); var ys = Weights(s[1], s[3], height, ty, h, image.Height);
         int top = ys.Min(v => v.First), rows = ys.Max(v => v.First + v.Weight.Length) - top;
