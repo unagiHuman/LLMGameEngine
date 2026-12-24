@@ -654,11 +654,11 @@ function sourceOf(img) {
   if (img && img._kind === '2d' && img._ctx) return {w: img.width, h: img.height, data: img._ctx.data};
   if (img && img._kind) throw Error('Canvas 2D drawImage of a ' + img._kind + ' canvas ' + SUBSET);
   if (img && typeof img.__pixels === 'function') {
-    const data = img.__pixels(), w = img.naturalWidth ?? img.width, h = img.naturalHeight ?? img.height;
+    const data = img.__pixels(), w = img.videoWidth ?? img.naturalWidth ?? img.width, h = img.videoHeight ?? img.naturalHeight ?? img.height;
     if (img._premultiplied) return {w, h, data};
     const p = new Uint8ClampedArray(data.length);
     for (let i = 0; i < data.length; i += 4) { const al = data[i + 3]; p[i] = Math.round(data[i] * al / 255); p[i + 1] = Math.round(data[i + 1] * al / 255); p[i + 2] = Math.round(data[i + 2] * al / 255); p[i + 3] = al; }
     return {w, h, data: p};
   }
-  throw Error('Canvas 2D drawImage of ' + (img?.constructor?.name ?? typeof img) + ' ' + SUBSET + ' (canvas, ImageBitmap, img)');
+  throw Error('Canvas 2D drawImage of ' + (img?.constructor?.name ?? typeof img) + ' ' + SUBSET + ' (canvas, ImageBitmap, img, video)');
 }

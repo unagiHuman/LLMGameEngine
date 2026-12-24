@@ -269,7 +269,7 @@ internal sealed class JsGameHost : IDisposable
     private readonly System.Collections.Concurrent.ConcurrentQueue<Action> input = new();
     private JsWebGl2Host js;
     // J22: the page's Web Audio (one per load; a reload disposes the old page's threads and devices).
-    private Audio.WebAudioHost audio, loadedAudio;
+    private Audio.WebAudioHost audio, loadedAudio; private Audio.MediaHost media, loadedMedia;
     private int generation;
     private readonly JsInputReplay replay;
     // J28: the page's saved values (localStorage), those of this run (sessionStorage), and its gamepads.
@@ -329,7 +329,7 @@ internal sealed class JsGameHost : IDisposable
         js = Load(1, out string failure);
         if (js == null) throw new JsGameException(failure);
         gamepads.Loaded();
-        audio = loadedAudio;
+        audio = loadedAudio; media = loadedMedia;
         dev?.Loaded(loadNotices);
     }
 
@@ -495,7 +495,7 @@ internal sealed class JsGameHost : IDisposable
         }, JsGameJson.Default.JsGameConfig);
         if (gen > 1) backend.BeginContext();
         var next = new JsWebGl2Host(backend, Submit, Path.Combine(root, JsWebGl2Host.LibNodeFileName), ringParts: presentOverlap ? 2 : 1, replacesPage: gen > 1);
-        var pageAudio = new Audio.WebAudioHost(args.Deterministic, gen);
+        var pageAudio = new Audio.WebAudioHost(args.Deterministic, gen); var pageMedia = new Audio.MediaHost(pageAudio, args.Deterministic);
         next.LoadTimeout = TimeSpan.FromMinutes(2);
         context.Reloading = gen > 1;
         try
@@ -503,7 +503,7 @@ internal sealed class JsGameHost : IDisposable
             next.Run(Path.Combine(root, "js", "engine", "game.js"), g =>
             {
                 g["__gameConfig"] = config;
-                g["__audio"] = pageAudio.Bind();
+                g["__audio"] = pageAudio.Bind(); g["__media"] = pageMedia.Bind();
                 g["__storage"] = storage.Bind(); g["__sessionStorage"] = sessionStorage.Bind();
                 g["__gamepads"] = gamepads.Bind();
                 // J23: the page's requestPointerLock / exitPointerLock (page.js); the answer comes as window.PointerLockChanged.
@@ -537,7 +537,7 @@ internal sealed class JsGameHost : IDisposable
             });
             PrintLogs(next);
             generation = gen;
-            loadedAudio = pageAudio;
+            loadedAudio = pageAudio; loadedMedia = pageMedia;
             return next;
         }
         catch (Exception e)
@@ -554,7 +554,7 @@ internal sealed class JsGameHost : IDisposable
                 .Where(l => !(l.TrimStart().StartsWith("at ", StringComparison.Ordinal) && l.Contains("node:", StringComparison.Ordinal))));
             try { PrintLogs(next); } catch { }
             next.Dispose();
-            pageAudio.Dispose();
+            pageMedia.Dispose(); pageAudio.Dispose();
             if (gen > 1) backend.AbandonContext();
             return null;
         }
@@ -935,7 +935,7 @@ internal sealed class JsGameHost : IDisposable
         window.RequestPointerLock(false); // J23: a new page starts unlocked, as after a navigation, and not in fullscreen
         if (window.Fullscreen) window.RequestFullscreen(false);
         window.RequestTextInput("cancel"); window.RequestTextInput("off");
-        audio?.Dispose(); audio = loadedAudio;
+        media?.Dispose(); media = loadedMedia; audio?.Dispose(); audio = loadedAudio;
         uiForce = true; current = placeholder; uiLayer = null;
         Guard(() => js.Resize(CssWidth, CssHeight, dpr));
         Console.WriteLine($"JS_GAME_RELOADED generation={generation} load={ms:F0} ms ({string.Join(", ", changed)})");
@@ -988,7 +988,7 @@ internal sealed class JsGameHost : IDisposable
             ["unsupported"] = backend.Unsupported(), ["linkNotes"] = backend.LinkNotes.Order().ToArray(), ["contextResets"] = backend.ContextResets, ["backendMemoryBytes"] = backend.LedgerBytes,
             ["page"] = JsonDocument.Parse(js.Call("finish")).RootElement,
         };
-        if (audio?.Stats() is { } a) o["audio"] = a;
+        if (audio?.Stats() is { } a) o["audio"] = a; if (media?.Stats() is { } m) o["media"] = m;
         if (backend.SharedTargetMemory is { Targets: > 0 } st) o["discardedTargets"] = new Dictionary<string, object> { ["targets"] = st.Targets, ["ownBytes"] = st.OwnBytes, ["bytes"] = st.Bytes, ["transient"] = st.Transient };
         // J23: the page's Workers, when it started any.
         if (js.WorkerStats() is { } ws && JsonDocument.Parse(ws).RootElement is var w && w.GetProperty("started").GetInt32() > 0) o["workers"] = w;
@@ -1006,7 +1006,7 @@ internal sealed class JsGameHost : IDisposable
         present.Invoke(() => { window.BeforeClose = null; presenter?.Dispose(); renderer?.Dispose(); });
         js?.Dispose();
         storage.Dispose(); sessionStorage.Dispose();
-        audio?.Dispose(); loadedAudio?.Dispose();
+        media?.Dispose(); loadedMedia?.Dispose(); audio?.Dispose(); loadedAudio?.Dispose();
         backend?.DisposeCompiler();
         dev?.Dispose();
         OnWindowThread(window.Dispose);

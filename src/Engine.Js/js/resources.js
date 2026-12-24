@@ -11,7 +11,7 @@ const types = new Map(Object.entries({
   txt: 'text/plain', html: 'text/html', js: 'text/javascript', css: 'text/css',
   png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', bmp: 'image/bmp', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml',
   bin: 'application/octet-stream', obj: 'text/plain', mtl: 'text/plain', hdr: 'application/octet-stream', exr: 'image/x-exr',
-  ktx2: 'image/ktx2', wasm: 'application/wasm', mp3: 'audio/mpeg', ogg: 'audio/ogg', wav: 'audio/wav', mp4: 'video/mp4',
+  ktx2: 'image/ktx2', wasm: 'application/wasm', mp3: 'audio/mpeg', ogg: 'audio/ogg', wav: 'audio/wav', mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', m4a: 'audio/mp4', aac: 'audio/aac',
   ttf: 'font/ttf', otf: 'font/otf', woff: 'font/woff', woff2: 'font/woff2',
 }));
 
@@ -74,6 +74,8 @@ async function createImageBitmap(source, options = {}) {
     ({width, height, data} = decodeImage(new Uint8Array(await source.arrayBuffer())));
   } else if (source instanceof HTMLImageElement) {
     width = source.naturalWidth; height = source.naturalHeight; data = source.__pixels();
+  } else if (source instanceof HTMLVideoElement) {
+    width = source.videoWidth; height = source.videoHeight; data = source.__pixels();
   } else if (source instanceof HTMLCanvasElement && source._kind === '2d') {
     width = source.width; height = source.height; data = source._ctx.data; premultiplied = true;
   } else if (source instanceof ImageBitmap) {

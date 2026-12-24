@@ -306,7 +306,7 @@ The page's HTML is drawn by the engine UI over the canvas, from a CSS subset; te
   the resize grip of a `<textarea>` (its scroll bar is thin and not dragged), the I-beam cursor, `navigator.clipboard.readText()`.
 - Outside the subset is named once in the log, not dropped silently: `warn: JS_UI_CSS_UNSUPPORTED <property>`
   (e.g. `backdrop-filter`, `perspective`, `background-clip`, `filter: url()`), `JS_UI_SELECTOR_UNSUPPORTED` (other
-  pseudo-elements and pseudo-classes: the rule is not used), `JS_UI_ELEMENT_UNSUPPORTED` (video, table,
+  pseudo-elements and pseudo-classes: the rule is not used), `JS_UI_ELEMENT_UNSUPPORTED` (`controls` of a video, table,
   a visible 2D canvas), `JS_UI_QUAD_LIMIT` (over 512 engine UI quads).
 - `transform` is 2D: `rotateX` / `rotateY` flatten the box as a browser does without `perspective`; `getBoundingClientRect`,
   clicks and `overflow` follow it. `animation` has every easing (also per keyframe), delay, count, direction, fill mode and
@@ -384,7 +384,7 @@ WebGL2 (three.js r174's use, multisampled renderbuffers, blit resolve, multiple 
   `element.style.setProperty` / `getPropertyValue` / `removeProperty` keep values (lil-gui works unchanged).
 Stops with a named diagnostic: Canvas 2D outside the subset (gradients, patterns, shadows, dashes, `drawImage` under a
 rotation), `requestPointerLock()` on macOS (`JS_POINTER_LOCK_UNSUPPORTED`),
-a second WebGL2 canvas, video, other `blitFramebuffer` forms, Web Audio nodes outside the built set,
+a second WebGL2 canvas, other `blitFramebuffer` forms, Web Audio nodes outside the built set,
 `SharedWorker` / `ServiceWorker` (absent), http(s) in workers.
 Silently different (full list: engine spec `js-backend-browser-surface-v1.md`): the visible HTML above, no
 `mouseover` / `mouseenter` family, Canvas 2D antialiasing differs (text edges are thinner than Chrome's hinted glyphs; no
@@ -409,6 +409,27 @@ The ECS bridge (`js-ecs`): C# writes three.js column-major matrices for each kin
 `EcsBridge` places objects (`define(kind, {parent, create})`) or InstancedMeshes (`{instanced: true, geometry, material}`).
 The page may send integer requests back (`ecs.request`); it never changes the world directly.
 
+## Video and audio elements
+
+`<video>`, `<audio>` and `new Audio(src)` play as in a browser, on Windows and in a browser build: `play()`, `pause()`, `currentTime`, `loop`, `muted`,
+`volume`, `playbackRate`, `autoplay`, `poster`, `<source>`, the events, `requestVideoFrameCallback`. three.js `VideoTexture` and `createMediaElementSource`
+work without changes; a video is also drawn in the page (`object-fit`, round corners, transforms) and by `drawImage` / `createImageBitmap`.
+
+```js
+const video = document.createElement('video');
+video.src = 'intro.mp4'; video.muted = true; video.loop = true; await video.play();
+const map = new THREE.VideoTexture(video); map.colorSpace = THREE.SRGBColorSpace;
+```
+
+- Files: use MP4 with H.264 and AAC (every Windows and every browser reads it). WebM (VP8, VP9, AV1) and HEVC need the Windows video extensions, which a
+  player may not have: `play()` then rejects and `JS_MEDIA_LOAD_FAILED` says why. Sound files as well: MP3, WAV, OGG Vorbis, M4A.
+- The file is read on a thread of its own, three pictures ahead. A 1920x1080 film costs the page thread about 1 ms for each new picture and 8 MB of upload,
+  and about 4 ms when it is drawn in the page as HTML; its five pictures stay in memory (40 MB). `removeAttribute('src')` with `load()` lets go of them, as does dropping the element.
+- A browser plays sound only after a click or a key; the engine plays at once. For a browser build start films with sound from a click.
+- In `--capture` and `--self-test` a film goes by the fixed steps: each run shows the same pictures.
+- Not there: macOS and iOS (`JS_MEDIA_UNSUPPORTED`: `play()` rejects, so catch it and go on), the `controls` bar (make buttons with HTML),
+  subtitles (`<track>`), `srcObject`, `captureStream()`, DRM. With `playbackRate` the pitch changes too (`JS_MEDIA_PITCH`; a browser keeps it).
+
 ## Web Audio (J22)
 
 A page's `AudioContext` plays through the engine: three.js `AudioListener`, `Audio`, `PositionalAudio`, `AudioAnalyser` and
@@ -416,7 +437,7 @@ A page's `AudioContext` plays through the engine: three.js `AudioListener`, `Aud
 analyser, biquad and IIR filter, delay, convolver, compressor, wave shaper, constant source, splitter, merger) renders on a
 C# audio thread, 128 frames at a time, into WASAPI shared mode; `currentTime` counts the frames rendered. Nothing starts until
 the page makes an `AudioContext`. `decodeAudioData` reads WAV, MP3 and AAC (M4A/MP4) and OGG Vorbis; Opus and FLAC are
-refused with `JS_AUDIO_FORMAT_UNSUPPORTED_OPUS` / `_FLAC`, and other nodes (`AudioWorklet`, `ScriptProcessor`, media sources)
+refused with `JS_AUDIO_FORMAT_UNSUPPORTED_OPUS` / `_FLAC`, and other nodes (`AudioWorklet`, `ScriptProcessor`, media streams)
 with `JS_AUDIO_UNSUPPORTED_<name>`. The graph carries two channels: a merger input past the second cannot be connected. There is no autoplay rule, and
 `HRTF` panning is equal-power.
 

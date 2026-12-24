@@ -34,6 +34,7 @@ sup{vertical-align:super;font-size:smaller}
 a{color:#0000ee;cursor:pointer}
 pre{white-space:pre;margin:1em 0}
 ul,ol{margin:1em 0;padding-left:40px}
+audio,source{display:none}
 button,select{display:inline-block;font-size:13.333px;color:#000;border:1px solid #767676;border-radius:2px;background-color:#efefef;padding:1px 6px;text-align:center;white-space:nowrap}
 button,select,input{letter-spacing:normal}
 button,select,input[type=search]{box-sizing:border-box}
@@ -471,7 +472,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
         s[p] = v;
       }
       // The width and height attributes of <img> are its size where no rule gives one.
-      if (el.localName === 'img') for (const p of ['width', 'height']) if (s[p] == null) { const v = /^\s*([\d.]+)(%?)/.exec(el.getAttribute(p) ?? ''); if (v) s[p] = v[1] + (v[2] || 'px'); }
+      if (el.localName === 'img' || el.localName === 'video') for (const p of ['width', 'height']) if (s[p] == null) { const v = /^\s*([\d.]+)(%?)/.exec(el.getAttribute(p) ?? ''); if (v) s[p] = v[1] + (v[2] || 'px'); }
       // Resolved here: font size (others resolve against their containing block during layout).
       s['font-size'] = fontSize(spec['font-size'] && spec['font-size'] !== 'inherit' ? spec['font-size'] : null, parent['font-size']);
       if (typeof s.color === 'string') s.color = color(s.color, parent.color) || parent.color;
@@ -944,15 +945,15 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     if (i && i.gen === el._gen) return i.id;
     if (i) image(i.id, 0, 0, null);
     i = {id: nextImage++, gen: el._gen};
-    image(i.id, el.naturalWidth, el.naturalHeight, el.__pixels()); el.__uploaded();
+    image(i.id, el.naturalWidth, el.naturalHeight, el.__pixels(), !!el.film); el.__uploaded();
     images.set(el, i); return i.id;
   }
   function dropImages() { for (const [el, i] of images) if (!el.isConnected && !(turn - el._shown <= 120) || i.gen !== el._gen) { image(i.id, 0, 0, null); images.delete(el); } }
   function picture(list, b, clip, o) {
-    const el = b.el, nw = el.naturalWidth, nh = el.naturalHeight;
+    const el = b.tag === 'video' ? b.el._face() : b.el; if (!el) return; if (el !== b.el) el._shown = turn; const nw = el.naturalWidth, nh = el.naturalHeight;
     const x = b.x + b.bd[3] + b.pd[3], y = b.y + b.bd[0] + b.pd[0], w = b.w - hpb(b), h = b.h - vpb(b);
     if (!image || !el.complete || !nw || !nh || w <= 0 || h <= 0 || o <= 0) return;
-    let to = [x, y, w, h], from = [0, 0, nw, nh], fit = b.s['object-fit'] || 'fill';
+    let to = [x, y, w, h], from = [0, 0, nw, nh], fit = b.s['object-fit'] || (b.tag === 'video' ? 'contain' : 'fill');
     if (fit === 'scale-down') fit = nw <= w && nh <= h ? 'none' : 'contain';
     if (fit !== 'fill') {
       const k = fit === 'contain' ? Math.min(w / nw, h / nh) : fit === 'cover' ? Math.max(w / nw, h / nh) : 1;
@@ -960,7 +961,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
       to = [x + (w - dw) / 2, y + (h - dh) / 2, dw, dh]; from = [(nw - dw / k) / 2, (nh - dh / k) / 2, dw / k, dh / k];
     }
     let radius = corners(b.s, b.w, b.h); const around = SIDES.map((_, k) => b.bd[k] + b.pd[k]);
-    if (Array.isArray(radius) || radius > 0 && around.some(v => v !== around[0])) { clip = roundOff([x, y, w, h], within1(radius, around), clip, 1); radius = 0; } else radius = Math.max(0, radius - around[0]);
+    if (Array.isArray(radius) || radius > 0 && (el.film || around.some(v => v !== around[0]))) { clip = roundOff([x, y, w, h], within1(radius, around), clip, 1); radius = 0; } else radius = Math.max(0, radius - around[0]);
     list.push(['i', ...to.map(R2), imageOf(el), from.map(R2), to[2] === w && to[3] === h ? R2(radius) : 0, R2(o), clip]);
   }
   // <svg>: the picture of its shapes at the size it is shown, made again when a shape, a style or the size changes.
@@ -1148,8 +1149,9 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     const s = styles.get(el);
     if (!s || s.display === 'none') return null;
     const tag = el.localName;
-    if (['video', 'iframe', 'table'].includes(tag)) note('JS_UI_ELEMENT_UNSUPPORTED', '<' + tag + '> (' + (tag === 'table' ? 'laid out as blocks' : 'not drawn') + ')');
+    if (['iframe', 'table'].includes(tag)) note('JS_UI_ELEMENT_UNSUPPORTED', '<' + tag + '> (' + (tag === 'table' ? 'laid out as blocks' : 'not drawn') + ')');
     if (tag === 'input' && !isField(el) && !['range', 'checkbox', 'button', 'submit', 'reset', 'radio', 'hidden'].includes(el.type)) note('JS_UI_ELEMENT_UNSUPPORTED', '<input type=' + el.type + '> (drawn as a box with its value; not editable)');
+    if ((tag === 'video' || tag === 'audio') && el.hasAttribute('controls')) note('JS_UI_ELEMENT_UNSUPPORTED', '<' + tag + ' controls> (the controls are not drawn; make them with HTML)');
     if (tag === 'canvas' && el._kind === '2d') note('JS_UI_ELEMENT_UNSUPPORTED', 'a visible 2D <canvas> (not drawn; use it as a texture)');
     const pos = s.position || 'static';
     let display = s.display;
@@ -1161,7 +1163,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     if (pos === 'absolute' || pos === 'fixed') display = inner(display);
     else if (parent && inner(parent.display) !== 'block') display = inner(display);
     if (pos === 'sticky') note('JS_UI_CSS_UNSUPPORTED', 'position: sticky (laid out as relative)');
-    const box = {el, s, display, pos: pos === 'sticky' ? 'relative' : pos, children: [], tag, svg: tag === 'svg' && !!el._svg, replaced: REPLACED.has(tag) || tag === 'svg' && !!el._svg, pic: tag === 'img' || tag === 'svg' && !!el._svg, field: isField(el)};
+    const box = {el, s, display, pos: pos === 'sticky' ? 'relative' : pos, children: [], tag, svg: tag === 'svg' && !!el._svg, replaced: REPLACED.has(tag) || tag === 'svg' && !!el._svg, pic: tag === 'img' || tag === 'video' || tag === 'svg' && !!el._svg, field: isField(el)};
     if (box.replaced) return box;
     const ws = s['white-space'];
     const generated = kind => { const p = shownPseudo && !el.pseudo && pseudos.get(el)?.[kind], c = p && build(p, styles, box); if (c) box.children.push(...c.display === 'contents' ? c.children : [c]); };
@@ -1236,7 +1238,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     if (b.tag === 'textarea') return [Math.round(s['font-size'] * .4593 * el.cols) + 15 + hpb(b), fieldLine(s) * el.rows + vpb(b)];
     if (b.pic) {
       // The side without a size follows the other by the picture's shape (0 x 0 until it has loaded).
-      const v = b.svg && naturalSvg(el), nw = v ? v.w ?? 300 : el.naturalWidth, nh = v ? v.h ?? (v.shape ? nw / v.shape : 150) : el.naturalHeight, ew = hpb(b), eh = vpb(b), declaredH = declared(b, 'height', null) ?? b.stretched;
+      const v = b.svg && naturalSvg(el), film = b.tag === 'video' && el._natural(), nw = film ? film[0] : v ? v.w ?? 300 : el.naturalWidth, nh = film ? film[1] : v ? v.h ?? (v.shape ? nw / v.shape : 150) : el.naturalHeight, ew = hpb(b), eh = vpb(b), declaredH = declared(b, 'height', null) ?? b.stretched;
       if (!nw || !nh) return [ew, eh]; if (v && !v.shape) return [nw + ew, nh + eh];
       const high = declaredH ?? clampH(b, nh + eh, null), wide = b.w ?? (declaredH == null && high === nh + eh ? nw + ew : (high - eh) * nw / nh + ew);
       return [(high - eh) * nw / nh + ew, clampH(b, (wide - ew) * nh / nw + eh, null)];
@@ -1920,7 +1922,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   function control(list, b, clip, o) {
     const el = b.el, s = b.s, r = [b.x, b.y, b.w, b.h];
     const accent = s['accent-color'] && s['accent-color'] !== 'auto' ? color(s['accent-color'], s.color) : [0, 117, 255, 1];
-    if (b.tag === 'img') return picture(list, b, clip, o);
+    if (b.tag === 'img' || b.tag === 'video') return picture(list, b, clip, o);
     if (b.tag === 'input' && el.type === 'range') {
       const min = parseFloat(el.min) || 0, max = el.max === '' ? 100 : parseFloat(el.max), v = parseFloat(el.value);
       const t = max > min ? (v - min) / (max - min) : 0, th = Math.min(16, Math.max(r[3], 12)), cy = r[1] + r[3] / 2;

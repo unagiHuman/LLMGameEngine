@@ -28,7 +28,7 @@ public sealed unsafe partial class ForwardRenderer
         internal QueryPool SharedPipelineQueries;
         internal NativeBuffer? OverlayVertices;
         internal NativeBuffer? HudUpload;
-        internal string? ReplacedOverlayKey;
+        internal Dictionary<string, (string Old, ulong Offset)>? ReplacedOverlays;
         internal OverlayResult? OverlayObservation;
         // Refilled only after the owning slot's previous submission has retired.
         internal readonly Dictionary<string, (NativeBuffer Read, NativeBuffer Write)> Histories = new(StringComparer.Ordinal);
@@ -254,7 +254,7 @@ public sealed unsafe partial class ForwardRenderer
     }
     private void PrepareGpuFrameOverlay(GpuFrameSlot slot,UiLayer? layer)
     {
-        slot.ReplacedOverlayKey = null;
+        slot.ReplacedOverlays = null;
         ValidateUiOverlay(layer);
         if(layer is null || layer.Quads.Count==0)return;
         // Only replacing images or descriptors requires retiring their users.
