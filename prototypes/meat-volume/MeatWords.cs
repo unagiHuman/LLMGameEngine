@@ -82,6 +82,15 @@ internal sealed class MeatWords
     public UiLayer Plate(MeatNight.Summary dish, float age)
     {
         var canvas = new UiCanvas(Width, Height); float a = Ease(age / .5f); canvas.AddPanel(new(0, 170, Width, 740), new(.004f, .003f, .003f, .80f * a)); canvas.AddPanel(new(0, 170, Width, 3), new(Gold, .8f * a)); canvas.AddPanel(new(0, 907, Width, 3), new(Gold, .8f * a));
+        if (dish.Photo is { } photo)
+        {
+            // The plate as it was served, like a print on the left; the words stand beside it.
+            const float mid = 1405; float p = Ease((age - .2f) / .6f); if (p > 0) { canvas.AddPanel(new(118, 222, 884, 598), new(new Vector3(.80f, .76f, .68f), p)); canvas.AddImage(photo, new(130, 234, 860, 574), new(1, 1, 1, p)); }
+            void Beside(string text, int size, float y, Vector3 colour, float show) { if (show <= 0) return; var t = Text(text, size); Put(canvas, t, mid - t.Width / 2f, y, colour, show); }
+            Beside("今夜の一皿", 32, 214, Dim * 1.6f, a); Beside(dish.Dish, 54, 266, Pale, Ease((age - .4f) / .5f)); Beside(new string('★', dish.Stars) + new string('☆', 3 - dish.Stars), 52, 356, dish.Stars > 0 ? Gold : Dim, Ease((age - 1.0f) / .4f));
+            for (int n = 0; n < dish.Lines.Count; n++) { float b = Ease((age - 1.4f - .2f * n) / .4f); if (b <= 0) continue; Put(canvas, Side(dish.Lines[n].Name, 28), 1110, 456 + n * 47, Dim * 1.6f, b); Put(canvas, Side(dish.Lines[n].Value, 28), 1380, 456 + n * 47, Pale, b); }
+            Beside(dish.Words, 30, 762, Pale, Ease((age - 2.8f) / .5f)); return canvas.Build();
+        }
         Middle(canvas, "今夜の一皿", 34, 200, Dim * 1.6f, a); Middle(canvas, dish.Dish, 80, 262, Pale, Ease((age - .4f) / .5f)); Middle(canvas, new string('★', dish.Stars) + new string('☆', 3 - dish.Stars), 56, 392, dish.Stars > 0 ? Gold : Dim, Ease((age - 1.0f) / .4f));
         for (int n = 0; n < dish.Lines.Count; n++) { float b = Ease((age - 1.4f - .2f * n) / .4f); if (b <= 0) continue; Put(canvas, Side(dish.Lines[n].Name, 32), 640, 510 + n * 56, Dim * 1.6f, b); Put(canvas, Side(dish.Lines[n].Value, 32), 980, 510 + n * 56, Pale, b); }
         Middle(canvas, dish.Words, 34, 764, Pale, Ease((age - 2.4f) / .5f)); return canvas.Build();

@@ -11,6 +11,8 @@ public static class MealChecks
         var text = new StringBuilder(); bool all = true; object gate = new();
         void Check(string name, bool ok, string detail) { lock (gate) { all &= ok; string s = $"{(ok ? "ok  " : "FAIL")} {name}: {detail}"; Console.WriteLine(s); text.AppendLine(s); } }
         Vector3 eye = new(0, .40f, .55f), target = new(0, 0, 0);
+        Taste Served(float core, float salt, float fibre) => new(30, core, .5f, 0, .6f, salt, fibre); var plain = new Taste(30, 56, .5f, 0, .6f);
+        Check("salt and the cut count at the plate only", plain.Stars == 3 && Served(56, 0, 25).Stars == 2 && Served(56, .8f, 25).Stars == 3 && Served(56, 3, 25).Stars == 2 && Served(62, .8f, 25).Stars == 2 && Served(62, .8f, 9).Stars == 3 && Served(62, 0, 9).Stars == 2 && Served(75, .8f, 9).Stars == 2 && Served(40, .8f, 9).Stars == 0, $"{plain.Words} | {Served(56, 0, 25).Words} | {Served(56, .8f, 9).Words} | {Served(56, 3, 9).Words} | {Served(75, .8f, 25).Words}");
         Parallel.Invoke(
         () => {
             // One mouthful out of a slice 20 mm thick.

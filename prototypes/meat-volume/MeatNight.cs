@@ -15,8 +15,12 @@ internal sealed class MeatNight(MeatVolume volume, MeatSoft soft, MeatScene scen
     public bool Serving => dish is { Out: true } && !Near && !Board; public bool Tasting { get; private set; }
     /// <summary>Lumps on the plate; seconds since the meat came from the fire.</summary>
     public int OnDish { get; private set; } public float Rest { get; private set; } private bool divided;
+    /// <summary>Salt on the meat of the plate, grams on 100 g.</summary>
+    public float Salted { get; private set; }
+    /// <summary>The plate as it was when the eating began.</summary>
+    public Engine.Rendering.Texture2DAsset? Photo { get; set; }
     public void Serve() { if (dish is null) return; dish.Out = serving = true; Rest = 0; Board = Tasting = divided = false; looked = 0; }
-    public void Taste() { Tasting = true; looked = 0; }
+    public void StartEating() { Tasting = true; looked = 0; }
     /// <summary>Grams: a smaller scrap does not count as a piece of meat for the fire.</summary>
     public const float Portion = 40;
     private const int Every = 7; private readonly float gram = (float)(volume.H * volume.H * volume.H * 1.06e6); private readonly int whole = scene.Skin?.Points ?? 0;
@@ -98,7 +102,7 @@ internal sealed class MeatNight(MeatVolume volume, MeatSoft soft, MeatScene scen
             if (on) continue; if (!lumps.TryGetValue(piece, out var l)) lumps[piece] = l = new(); l.Count++; l.Own.Add(i); l.Sum += soft.At(i); l.Peak.Add(heat.Peak[i]); int patch = i % volume.Nx / 15 + 64 * (i / (volume.Nx * volume.Ny) / 15); if (!l.Bites.TryGetValue(patch, out var b)) l.Bites[patch] = b = []; b.Add(heat.Peak[i]);
         }
         Astray = (-1, false); if (spit is not null && scene.Fire is { } pit && spit.Busy == false) foreach (var (p, l) in lumps) { if (l.Count * Every * gram < 4 || spit.Carries(p) || dish is { Out: true } && dish.Over(l.Middle, .03f) && l.Middle.Y > dish.Base || scene.Skin?.Covers(p) == true) continue; bool deep = l.Middle.Y < scene.BoardTop - .012f; if (deep || pit.Over(l.Middle) && l.Middle.Y < scene.BoardTop + .02f) { Astray = (l.Own[l.Own.Count / 2], pit.Over(l.Middle)); break; } }
-        serving &= this.frying; OnDish = dish is { Out: true } ? lumps.Values.Count(l => dish.Over(l.Middle, .03f) && l.Count * Every * gram >= 3) : 0; divided |= OnDish > 1;
+        serving &= this.frying; OnDish = dish is { Out: true } ? lumps.Values.Count(l => dish.Over(l.Middle, .03f) && l.Count * Every * gram >= 3) : 0; divided |= OnDish > 1; Salted = OnDish > 0 ? dish!.OnMeat * MeatDish.Pinch * 100 / Math.Max(1, lumps.Values.Where(l => dish.Over(l.Middle, .03f)).Sum(l => l.Count * Every * gram)) : 0;
         OffBone = lumps.Values.Sum(l => l.Count) * Every * gram; foreach (int small in lumps.Where(l => l.Value.Count * Every * gram < Portion).Select(l => l.Key).ToArray()) lumps.Remove(small);
         for (int kind = 1; kind <= MeatLeg.Muscles; kind++) if (all[kind] > 0 && off[kind] > .7f * all[kind] && freed.Add(kind) && !Done[4]) News = $"{MeatLeg.Names[kind]}が取れた　{off[kind] * Every * gram:F0} g";
         // Meat with the hide still on it is not ready for the fire.
@@ -119,7 +123,7 @@ internal sealed class MeatNight(MeatVolume volume, MeatSoft soft, MeatScene scen
         if (!Lit && !Away) Go(Aim.Fire); else if (!Done[1]) Go(Aim.Hide); else if (lumps.Count == 0 && !Done[4]) Go(Aim.Meat); else if (!Lit) Go(Aim.Fire); else Go(Done[3] ? Aim.Eat : Aim.Grill);
         if (Serving && Now is Aim.Grill or Aim.Eat && Serving)
         {
-            Hint = spit?.Busy == true ? "" : OnDish == 0 ? Done[4] ? "次の肉を焼くか、「ごちそうさま」で終える" : "皿が空になった。「台を見る」で戻る" : Tasting ? "食べたい肉をクリックする" : !divided ? Rest < 20 ? "少し休ませると、切った時に肉汁が逃げにくい" : "落ち着いた。肉の外からなぞって切り分ける" : dish!.OnMeat < 12 ? "肉をつまんで並べる。右の塩をつまんで振る" : "好きに盛れたら「いただきます」"; return;
+            Hint = spit?.Busy == true ? "" : OnDish == 0 ? Done[4] ? "次の肉を焼くか、「ごちそうさま」で終える" : "皿が空になった。「台を見る」で戻る" : Tasting ? "食べたい肉をクリックする" : !divided ? Rest < 20 ? "少し休ませると、切った時に肉汁が逃げにくい" : "落ち着いた。肉の外から、長い方を横切って薄く切る" : Salted > Taste.Salty ? "塩がかなり多い。このまま食べるなら「いただきます」" : Salted < .35f ? "肉をつまんで並べる。右の塩をつまんで振る" : "好きに盛れたら「いただきます」"; return;
         }
         Hint = Now switch
         {
@@ -154,13 +158,18 @@ internal sealed class MeatNight(MeatVolume volume, MeatSoft soft, MeatScene scen
     private static float Core(List<float> peak) { peak.Sort(); return peak.Take(Math.Max(1, peak.Count / 4)).Average(); }
 
     /// <summary>What the evening came to. Only after something was eaten.</summary>
-    public sealed record Summary(int Stars, string Dish, string Words, IReadOnlyList<(string Name, string Value)> Lines);
+    public sealed record Summary(int Stars, string Dish, string Words, IReadOnlyList<(string Name, string Value)> Lines, Engine.Rendering.Texture2DAsset? Photo = null);
+    private IEnumerable<(string, string)> Seasoned()
+    {
+        if (Photo is null) yield break; var all = eaten.Select(e => e.Taste).ToArray(); float Mean(Func<Taste, float> of) => all.Sum(t => of(t) * t.Grams) / Eaten; float salt = Mean(t => t.Salt ?? 0), fibre = Mean(t => t.Fibre);
+        yield return ("塩加減", salt < Taste.Bland ? "足りない" : salt > Taste.Salty ? "多すぎる" : "ちょうどいい"); yield return ("切り方", fibre < Taste.Short ? "薄くてやわらかい" : fibre < Taste.Long ? "やや厚い" : "厚くてかみごたえがある");
+    }
     public Summary? Result { get; private set; }
     public bool Finish()
     {
         if (!Playing || eaten.Count == 0 || meal.Active) return false; double burnt = 0; for (int i = 0; i < volume.Inside.Length; i++) if (volume.Inside[i] && !volume.IsBone(i) && scene.Heat.Brown[i] > 2.6f) burnt += gram; burnt += eaten.Sum(e => e.Taste.Burnt ? e.Taste.Grams : 0);
         var top = eaten.MaxBy(e => e.Taste.Stars * 1000 + e.Taste.Juice); int stars = (int)MathF.Round(eaten.Sum(e => e.Taste.Stars * e.Taste.Grams) / Eaten); int minutes = (int)Time / 60, seconds = (int)Time % 60;
         string words = stars == 0 ? "腹はふくれたが、次はもっとうまく焼きたい" : burnt > 60 ? "うまかった。でも、焦がした分がもったいない" : stars == 3 ? "言うことなし。火と肉に感謝して、眠ろう" : Eaten < 80 ? "うまい。もう少し食べてもよかった" : "いい夜だ。腹も心も温まった";
-        Result = new(stars, $"{top.Taste.Title}の{top.Name}", words, [("食べた量", $"{Eaten:F0} g（{Bites} 口）"), ("外した肉", $"{OffBone + Eaten:F0} g"), ("焦がした量", $"{burnt:F0} g"), ("かかった時間", minutes > 0 ? $"{minutes} 分 {seconds} 秒" : $"{seconds} 秒")]); Go(Aim.Plate); return true;
+        Result = new(stars, $"{top.Taste.Title}の{top.Name}", words, [("食べた量", $"{Eaten:F0} g（{Bites} 口）"), ("外した肉", $"{OffBone + Eaten:F0} g"), ("焦がした量", $"{burnt:F0} g"), ("かかった時間", minutes > 0 ? $"{minutes} 分 {seconds} 秒" : $"{seconds} 秒"), .. Seasoned()], Photo); Go(Aim.Plate); return true;
     }
 }

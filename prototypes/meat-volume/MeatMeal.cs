@@ -7,24 +7,31 @@ public enum Doneness { Raw, Rare, MediumRare, Medium, WellDone }
 /// <summary>
 /// What one mouthful was like. Core: the highest temperature its coolest quarter ever reached, which is what doneness means to a cook.
 /// Crust: how brown its outside is, in the units of <see cref="MeatHeat.Brown"/>. Charred: the share of the outside that is black.
+/// Salt: grams on 100 g, or null where no salt is at hand; only then do salt and the cut count. Fibre: millimetres that the usual fibre runs on inside the mouthful;
+/// a slice cut thin across the grain has short ones, and short fibres fall apart between the teeth.
 /// </summary>
-public readonly record struct Taste(float Grams, float Core, float Crust, float Charred, float Juice)
+public readonly record struct Taste(float Grams, float Core, float Crust, float Charred, float Juice, float? Salt = null, float Fibre = 0)
 {
+    public const float Bland = .25f, Salty = 1.6f, Short = 15, Long = 30;
+    public bool Unsalted => Salt < Bland; public bool TooSalty => Salt > Salty; public bool Tender => Salt is not null && Fibre < Short;
+    public string Seasoning => Salt is null ? "" : Unsalted ? "塩が足りない" : TooSalty ? "塩が多すぎる" : "塩はちょうどいい";
     // Between the temperatures that steak charts give: rare about 50, medium rare 55 to 57, medium 60 to 63, well done from 71.
     public Doneness Doneness => Core < 45 ? Doneness.Raw : Core < 54 ? Doneness.Rare : Core < 59 ? Doneness.MediumRare : Core < 67 ? Doneness.Medium : Doneness.WellDone;
     public bool Burnt => Charred > .35f;
     public bool Browned => Crust > .22f;
     /// <summary>0 to 3. Lean venison is best a little red inside, with a browned outside.</summary>
-    public int Stars => Burnt || Doneness == Doneness.Raw ? 0 : Math.Max(1, (Doneness switch { Doneness.MediumRare => 3, Doneness.WellDone => 1, _ => 2 }) - (Browned ? 0 : 1));
+    public int Stars => Burnt || Doneness == Doneness.Raw ? 0 : Math.Max(1, Math.Min(Unsalted ? 2 : 3, (Doneness switch { Doneness.MediumRare => 3, Doneness.WellDone => 1, _ => 2 }) - (Browned ? 0 : 1) + (Tender ? 1 : 0)) - (TooSalty ? 1 : 0));
     public string Title => Burnt ? "黒こげ" : Doneness switch { Doneness.Raw => "生焼け", Doneness.Rare => "レア", Doneness.MediumRare => "ミディアムレア", Doneness.Medium => "ミディアム", _ => "ウェルダン" };
-    public string Words => Burnt ? "苦い……。火に当てすぎた" : Doneness switch
+    public string Words => Salt is null || Burnt || Doneness == Doneness.Raw || !Browned && !TooSalty ? Plain : TooSalty ? "しょっぱい……。塩をかけすぎた" : Unsalted ? Tender ? "やわらかい。塩があれば、もっとうまい" : "塩があれば、もっとうまい"
+        : Doneness == Doneness.WellDone ? Tender ? "焼きすぎたが、薄く切ったので食べやすい" : "塩はちょうどいい。焼きすぎて、少しかたい" : Tender ? "うまい！　肉がほどけて、塩が甘みを引き出す" : Stars == 3 ? "うまい！　塩が肉の味を引き立てる" : "塩はちょうどいい。薄く切れば、もっとやわらかい";
+    private string Plain => Burnt ? "苦い……。火に当てすぎた" : Doneness switch
     {
         Doneness.Raw => Browned ? "外は香ばしいのに、中が冷たい" : "まだ冷たい。もっと焼こう", _ when !Browned => "やわらかい。焼き目がつけば、もっとうまい",
         Doneness.Rare => "しっとり。赤身の味が濃い", Doneness.MediumRare => "うまい！　肉汁があふれる", Doneness.Medium => "香ばしくて、かみごたえがある", _ => "かたい。少し焼きすぎた"
     };
 
     /// <summary>Call before the grains are taken out.</summary>
-    internal static Taste Of(IReadOnlyList<int> grains, MeatVolume volume, MeatHeat heat)
+    internal static Taste Of(IReadOnlyList<int> grains, MeatVolume volume, MeatHeat heat, MeatDish? dish = null)
     {
         if (grains.Count == 0) return default; var peak = grains.Select(i => heat.Peak[i]).Order().Take(Math.Max(1, grains.Count / 4)).Average(); double brown = 0, black = 0, water = 0; int skin = 0;
         foreach (int i in grains)
@@ -32,7 +39,9 @@ public readonly record struct Taste(float Grams, float Core, float Crust, float 
             water += heat.Water[i]; bool open = false; for (int axis = 0; axis < 3; axis++) { int s = volume.Step(axis); open |= !volume.Linked(i, axis) || !volume.Linked(i - s, axis); }
             if (open) { skin++; brown += Math.Min(heat.Brown[i], 3); if (heat.Brown[i] > 2.6f) black++; /* where the drawn crust is half way to black */ }
         }
-        double side = volume.H; return new((float)(grains.Count * side * side * side * 1.06e6), peak, skin > 0 ? (float)(brown / skin) : 0, skin > 0 ? (float)(black / skin) : 0, (float)(water / grains.Count));
+        double side = volume.H; float weight = (float)(grains.Count * side * side * side * 1.06e6); var mouth = grains.ToHashSet(); double run = 0; int step = volume.Step(0);
+        foreach (int i in grains) { if (mouth.Contains(i - step) && volume.Linked(i - step, 0)) continue; int n = 1; for (int j = i; volume.Linked(j, 0) && mouth.Contains(j + step); j += step) n++; run += (double)n * n; } // fibres run along x
+        return new((float)(grains.Count * side * side * side * 1.06e6), peak, skin > 0 ? (float)(brown / skin) : 0, skin > 0 ? (float)(black / skin) : 0, (float)(water / grains.Count), dish is null ? null : dish.SaltOn(mouth) / weight * 100, (float)(run / grains.Count * side * 1000));
     }
 }
 
@@ -44,7 +53,9 @@ public readonly record struct Taste(float Grams, float Core, float Crust, float 
 public sealed class MeatMeal(MeatVolume volume, MeatSoft soft, MeatHeat heat)
 {
     /// <summary>Meat on this stick is lifted by the stick.</summary>
-    public MeatSpit? Spit; private bool stick; private Quaternion raised = Quaternion.Identity, stickTurn = Quaternion.Identity;
+    public MeatSpit? Spit;
+    /// <summary>Where salt is at hand.</summary>
+    public MeatDish? Dish; private bool stick; private Quaternion raised = Quaternion.Identity, stickTurn = Quaternion.Identity;
     private Vector3 Grip => stick ? Spit!.At : soft.Hand; private Quaternion GripTurn => stick ? stickTurn : soft.HandTurn;
     private void Move(Vector3 to, Quaternion turn) { if (stick) { Spit!.At = to; stickTurn = turn; Spit.Lift = turn * raised; } else { soft.MoveHand(to); soft.TurnHand(turn); } }
     private void Free() { if (stick) { Spit!.Held = false; stick = false; } else soft.Release(); }
@@ -146,7 +157,7 @@ public sealed class MeatMeal(MeatVolume volume, MeatSoft soft, MeatHeat heat)
         Parallel.For(0, (own.Count + 1023) / 1024, part => { for (int n = part * 1024; n < Math.Min(own.Count, part * 1024 + 1024); n++) field[own[n]] = Mouth(own[n], soft.At(own[n]) - tip); });
         var taken = own.Where(i => field[i] < 0).ToList(); bool all = (own.Count - taken.Count) * (Kilograms(1) * 1000) < Morsel; if (all) { taken = own; foreach (int i in own) field[i] = -1; }
         if (taken.Count == 0) { Stop(); return null; }
-        var taste = Taste.Of(taken, volume, heat); soft.Bite(own, field); heat.Bitten = true; Last = taste; Bites++; Since = 0; Finished = all; again = false; if (all) { if (stick) Free(); phase = Phase.None; return taste; }
+        var taste = Taste.Of(taken, volume, heat, Dish); soft.Bite(own, field); heat.Bitten = true; Last = taste; Bites++; Since = 0; Finished = all; again = false; if (all) { if (stick) Free(); phase = Phase.None; return taste; }
         // What hangs together with the grip stays in the hand; a scrap torn loose falls.
         if (soft.PieceOf(hold) < 0) hold = own.FirstOrDefault(i => volume.Inside[i], -1); if (hold < 0) { if (stick) Free(); phase = Phase.None; return taste; } var rest = Own(soft.PieceOf(hold)); if (!Hold(rest)) { phase = Phase.None; return taste; } leaning = Lean;
         // The head pulls one way and the hand the other, with a twist.
