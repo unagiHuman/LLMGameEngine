@@ -1,3 +1,5 @@
+2026-12-24：[three.js のゲームの拡大を設定 1 つに](plans/engine-ios-port-progress.md#fsr-1-の拡大をエンジンの設定にする2026-12-24mac-で確認iphone-は未確認)。`JsGameOptions.Upscale`（FSR 1）。既定は使わない。iPhone と Windows は未確認。
+
 2026-12-23：[three.js のゲームの転送用メモリの削減](plans/engine-ios-port-progress.md#c-のメモリの持ち主と転送用メモリの削減2026-12-23mac-と-iphone-で確認)。C# の領域の外に置き、使い終わると返す。340 匹で Mac は約 95、iPhone は約 107 MiB 減。瞬間の最大は減っていない。Windows は未確認。
 
 2026-12-23：[Mac の GPU メモリ削減](plans/engine-mac-port-progress.md#2026-12-23threejs-のゲームの-gpu-メモリを減らす)。実体のない描画先と表示用の写し 2 枚。iPhone でも確認し、既定で有効。Windows は未確認。

@@ -13,6 +13,12 @@
     <PackageReference Include="Silk.NET.Shaderc" Version="[2.23.0]" />
     <PackageReference Include="Silk.NET.Shaderc.Native" Version="[2.23.0]" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Made by eng/build-canvas-upscale.sh. -->
+    <EmbeddedResource Include="Shaders/canvas-upscale.vert.spv" LogicalName="llmge/canvas-upscale.vert.spv" />
+    <EmbeddedResource Include="Shaders/canvas-upscale.easu.spv" LogicalName="llmge/canvas-upscale.easu.spv" />
+    <EmbeddedResource Include="Shaders/canvas-upscale.rcas.spv" LogicalName="llmge/canvas-upscale.rcas.spv" />
+  </ItemGroup>
   <ItemGroup Condition="'$(EngineSdkLibraries)' == ''">
     <ProjectReference Include="../Engine.Rendering.Vulkan/Engine.Rendering.Vulkan.csproj" />
   </ItemGroup>

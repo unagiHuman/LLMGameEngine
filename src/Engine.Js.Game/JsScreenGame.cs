@@ -13,7 +13,8 @@ public sealed record JsScreenGameOptions
 {
     /// <summary>The packed game (eng/ios/pack-js-game.sh): page.bundle.js, shaders.pkg, src/, js/ and shaders/.</summary>
     public string Folder { get; init; }
-    /// <summary>Pixels the game draws per CSS pixel (a point on iPhone), never more than the screen has. The presenter enlarges the image.</summary>
+    /// <summary>Pixels the game draws per CSS pixel (a point on iPhone), never more than the screen has. The image is enlarged to the
+    /// screen's pixels, evenly or by <see cref="JsGameOptions.Upscale"/> (in <see cref="Game"/>); with the latter the visible HTML has all the screen's pixels.</summary>
     public double PixelRatio { get; init; } = 2;
     /// <summary>More than 0: when the GPU makes frames late, the page draws fewer pixels, down to this many per CSS pixel, and more again
     /// when there is room (<see cref="JsResolution"/>). The page learns it as in a browser: devicePixelRatio changes and a resize event
@@ -65,7 +66,7 @@ public sealed class JsScreenGame : IDisposable
         if (!File.Exists(html)) throw new JsGameException("JS_GAME_HTML_MISSING: " + html);
         CollectDropped();
         JsWebGl2Host.AppRoot = root; JsWebGl2Host.Bundle = Path.Combine(root, "page.bundle.js");
-        backend = new WebGl2Backend(new WebGl2BackendOptions { CanvasWidth = 300, CanvasHeight = 150, DrawsWholeFrame = true, PassTimestamps = options.PassTimes, ShaderPackage = Path.Combine(root, "shaders.pkg") });
+        backend = new WebGl2Backend(new WebGl2BackendOptions { CanvasWidth = 300, CanvasHeight = 150, DrawsWholeFrame = true, Upscale = options.Game.Upscale, UpscaleSharpness = options.Game.UpscaleSharpness, PassTimestamps = options.PassTimes, ShaderPackage = Path.Combine(root, "shaders.pkg") });
         current = placeholder; presentFrame = PresentFrame;
         try
         {
@@ -95,11 +96,14 @@ public sealed class JsScreenGame : IDisposable
     private int resolutionCheck, canvasBefore;
     /// <summary>window.devicePixelRatio now: less than the game's own ratio while <see cref="JsScreenGameOptions.LeastPixelRatio"/> saves GPU time.</summary>
     public double PagePixelRatio => resolution?.Ratio ?? Ratio;
-    private double OutputScale => Ratio / scale;
+    // With an upscaler the engine's output has the screen's pixels and the canvas is enlarged into it.
+    private double OutputRatio => options.Game.Upscale != CanvasUpscale.Linear ? scale : Ratio;
+    private double OutputScale => OutputRatio / scale;
     private int Output(int pixels) => (int)Math.Round(pixels * OutputScale, MidpointRounding.AwayFromZero);
     private int CssWidth => (int)Math.Round(width / scale, MidpointRounding.AwayFromZero);
     private int CssHeight => (int)Math.Round(height / scale, MidpointRounding.AwayFromZero);
-    /// <summary>The size the game draws at.</summary>
+    /// <summary>The size of the picture before the display: what the page draws at <see cref="JsScreenGameOptions.PixelRatio"/>, with
+    /// <see cref="JsGameOptions.Upscale"/> the screen's.</summary>
     public (int Width, int Height) RenderSize => (Output(width), Output(height));
     public long Frames => context.Frame;
     /// <summary>The page's errors so far (console.error and uncaught exceptions).</summary>
@@ -251,7 +255,7 @@ public sealed class JsScreenGame : IDisposable
     {
         if (!options.Game.HtmlUi) return;
         string json = js.Call("uiTake", uiForce); uiForce = false;
-        if (json != null) { var (w, h) = RenderSize; current = placeholder.WithOverlay(ui.Build(json, w, h, Ratio)); }
+        if (json != null) { var (w, h) = RenderSize; current = placeholder.WithOverlay(ui.Build(json, w, h, OutputRatio)); }
     }
     private void PrintLogs()
     {

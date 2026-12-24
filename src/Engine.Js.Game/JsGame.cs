@@ -55,6 +55,12 @@ public sealed class JsGameOptions
     /// docs/js-backend.md) with the engine UI over the canvas, and send pointer events to the element under the pointer.
     /// false: only the canvas is drawn and every pointer event goes to the canvas.</summary>
     public bool HtmlUi { get; init; } = true;
+    /// <summary>How a canvas with fewer pixels than the window is enlarged. <c>CanvasUpscale.Fsr1</c>: along its edges and sharpened,
+    /// so that a page may draw half the pixels each way (<c>renderer.setPixelRatio(devicePixelRatio / 2)</c>; on an iPhone
+    /// JsScreenGameOptions.PixelRatio) and stay crisp. The page needs nothing else; its HTML keeps the window's pixels.</summary>
+    public Engine.Rendering.WebGL2.CanvasUpscale Upscale { get; init; }
+    /// <summary>0..1: how sharp <see cref="Upscale"/> makes the picture. Less when thin things flicker.</summary>
+    public double UpscaleSharpness { get; init; } = 0.8;
 }
 
 /// <summary>What the C# side of a JS game sees in its hooks.</summary>
@@ -299,7 +305,7 @@ internal sealed class JsGameHost : IDisposable
         string title = options.Title ?? TitleOf(File.ReadAllText(html)) ?? Path.GetFileNameWithoutExtension(Environment.ProcessPath ?? "game");
         int w = args.Width > 0 ? args.Width : options.Width, h = args.Height > 0 ? args.Height : options.Height;
         bool visible = !(args.Deterministic || args.Hidden);
-        backend = new WebGl2Backend(new WebGl2BackendOptions { CanvasWidth = 300, CanvasHeight = 150, DrawsWholeFrame = true, ShaderPackage = args.ShaderPackage });
+        backend = new WebGl2Backend(new WebGl2BackendOptions { CanvasWidth = 300, CanvasHeight = 150, DrawsWholeFrame = true, Upscale = options.Upscale, UpscaleSharpness = options.UpscaleSharpness, ShaderPackage = args.ShaderPackage });
         placeholder = current = Placeholder();
         ui = new JsHtmlUi { Note = n => Console.Error.WriteLine("warn: " + n) };
         presentOverlap = args.PresentOverlap;

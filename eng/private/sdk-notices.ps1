@@ -83,6 +83,7 @@ SOFTWARE.
         @('NVIDIA Image Scaling (compiled into shaders/nis-upscale.comp.spv)','MIT','shaders/nis-upscale.comp.spv',@('notices/nvidia-image-scaling-1.0.3/LICENSE.md'))
     )
     $js=@(
+        @('AMD FidelityFX Super Resolution 1 (inside Engine.Rendering.WebGL2.dll)','MIT','Engine.Rendering.WebGL2',@('notices/amd-fidelityfx-fsr1-1.0.2/LICENSE.md')),
         @('three.js r174','MIT','node_modules/three',@('js/three/r174/LICENSE')),
         @('Libraries shipped with three.js r174 (Draco, Basis Universal, Chevrotain: Apache-2.0; potpack: ISC; zstd: BSD; the others: MIT)','see the list','node_modules/three/examples/jsm/libs',@('js/three/r174/examples/jsm/libs/LICENSES.md','js/three/r174/examples/jsm/libs/Apache-2.0.txt')),
         @('Node.js 26.15.0 (libnode, built from microsoft/v8-jsi with V8 pointer compression: Engine.LibNode.win-x64 26.15.0-pc.1) with V8, ICU, OpenSSL, libuv and its other bundled components','Node.js license (MIT and the bundled components'' licenses) and v8-jsi''s MIT license','libnode.dll',@('notices/engine.libnode.win-x64-26.15.0-pc.1/LICENSE','notices/engine.libnode.win-x64-26.15.0-pc.1/LICENSE.v8-jsi.txt')),

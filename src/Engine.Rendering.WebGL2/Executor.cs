@@ -415,6 +415,8 @@ unsafe sealed partial class Executor : IDisposable {
 
     // ---------------- whole-frame mode: the default framebuffer is the engine output ----------------
     Image output; uint outputW, outputH;
+    /// <summary>For a canvas smaller than the output; null: enlarged evenly.</summary>
+    public CanvasUpscaler Upscaler { get; init; }
     /// <summary>True while the default framebuffer is the engine output (drawn directly, y flipped).</summary>
     public bool Direct => DefaultColor.External;
     GlTexture WrapOutput() {
@@ -443,6 +445,12 @@ unsafe sealed partial class Executor : IDisposable {
     }
     // End of a whole-frame engine frame: leave the output in ColorAttachmentOptimal for the overlay and publication.
     public void EndOutput() {
+        if (Upscaler != null && Width <= outputW && Height <= outputH && (Width < outputW || Height < outputH)) {
+            EndRendering(); FullBarrier(); Mark("canvas upscale");
+            Upscaler.Record(DefaultColor.View, Width, Height, output, outputW, outputH);
+            // What was bound before is gone, and the next frame's writes to the canvas wait for these reads.
+            boundPipeline = default; needBarrier = true; return;
+        }
         if (!DefaultColor.External) { CopyCanvasTo(output, outputW, outputH, ImageLayout.General); return; }
         EndRendering(); Mark("output end");
         var range = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, 1);
@@ -857,6 +865,7 @@ unsafe sealed partial class Executor : IDisposable {
     }
 
     public void Dispose() {
+        Upscaler?.Dispose();
         foreach (var p in pipelines.Values) vk.DestroyPipeline(g.Device, p, null);
         foreach (var s in samplers.Values) vk.DestroySampler(g.Device, s, null);
         foreach (var p in programs.Values) DestroyProgram(p);

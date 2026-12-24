@@ -55,6 +55,11 @@ public sealed record WebGl2BackendOptions
     /// WebGL default framebuffer is the engine output itself while the canvas has the output's size (else the canvas is
     /// scaled into it). Off (the default): the canvas is copied over the output after the engine's own passes.</summary>
     public bool DrawsWholeFrame { get; init; }
+    /// <summary>With <see cref="DrawsWholeFrame"/>: how a canvas smaller than the output is enlarged into it. A canvas of the
+    /// output's size, or larger, is never changed by it.</summary>
+    public CanvasUpscale Upscale { get; init; }
+    /// <summary>0..1: how sharp <see cref="CanvasUpscale.Fsr1"/> makes the picture.</summary>
+    public double UpscaleSharpness { get; init; } = 0.8;
     /// <summary>Optional folder for the translated GLSL of every program (diagnostics).</summary>
     public string GlslDirectory { get; init; }
     /// <summary>Optional SPIR-V disk cache folder (off by default). Keyed by the translated GLSL; see <see cref="SpirvDiskCache"/>.</summary>
@@ -158,6 +163,9 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
     public WebGl2Backend(WebGl2BackendOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
+        if (!Enum.IsDefined(options.Upscale) || !(options.UpscaleSharpness is >= 0 and <= 1)) throw new ArgumentOutOfRangeException(nameof(options), $"WEBGL2_UPSCALE: {options.Upscale}, sharpness {options.UpscaleSharpness} (0..1)");
+        if (options.Upscale != CanvasUpscale.Linear && !options.DrawsWholeFrame) throw new ArgumentException("WEBGL2_UPSCALE_WHOLE_FRAME: Upscale needs DrawsWholeFrame", nameof(options));
+        upscale = options.Upscale; sharpness = (float)options.UpscaleSharpness;
         breakdown = options.RecordBreakdown;
         timing = options.PassTimestamps; drawTiming = options.PassTimestamps && options.DrawTimestamps;
         wholePasses = options.WholePasses ?? (AppContext.TryGetSwitch("Engine.WebGL2.WholePasses", out bool whole) ? whole : AppleHost.IsCurrent);
@@ -171,6 +179,7 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
     }
 
     private readonly bool wholePasses, transientTargets;
+    private readonly CanvasUpscale upscale; private readonly float sharpness;
     /// <summary>Render passes recorded so far (every frame).</summary>
     public int RenderPasses => executor?.Passes ?? 0;
     internal override ForwardRecorderDeviceRequest DeviceRequest => request;
@@ -264,7 +273,7 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
         gpu.BeginSlot(slot, frame.Command);
         frames.TryDequeue(out var work);
         if (work != null && work.ResetContext) ResetContext(work.Programs);
-        executor ??= new Executor(gpu, id => programs[id], initialWidth, initialHeight) { UsesTransientTargets = transientTargets, Breakdown = breakdown ? new long[Executor.BreakdownNames.Length] : null };
+        executor ??= new Executor(gpu, id => programs[id], initialWidth, initialHeight) { UsesTransientTargets = transientTargets, Upscaler = upscale == CanvasUpscale.Fsr1 ? new CanvasUpscaler(gpu, sharpness) : null, Breakdown = breakdown ? new long[Executor.BreakdownNames.Length] : null };
         executor.NewCommands();
         if (wholeFrame) executor.BeginOutput(frame.Output, frame.Width, frame.Height, frame.OutputLayout);
         if (work != null)
