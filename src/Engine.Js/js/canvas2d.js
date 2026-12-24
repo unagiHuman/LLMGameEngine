@@ -440,7 +440,8 @@ export class Context2D {
   }
   // Exact-area coverage (signed area accumulation per row, then |winding| clamped to 1 = nonzero for these shapes),
   // composited source-over into the premultiplied 8-bit bitmap.
-  _paint(polys, color) {
+  // evenodd: the other fill rule; shade(x, y, out): the colour of a pixel instead (svg.js).
+  _paint(polys, color, evenodd = false, shade = null) {
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const p of polys) for (let k = 0; k < p.length; k += 2) {
       if (p[k] < x0) x0 = p[k]; if (p[k] > x1) x1 = p[k]; if (p[k + 1] < y0) y0 = p[k + 1]; if (p[k + 1] > y1) y1 = p[k + 1];
@@ -460,16 +461,18 @@ export class Context2D {
       }
     }
     const alpha = color[3] * this._state.alpha, d = this.data, W = this.width;
-    const r = color[0], g = color[1], b = color[2];
+    let r = color[0], g = color[1], b = color[2]; const tint = [0, 0, 0, 0];
     const rx0 = Math.max(bx, cx0), rx1 = Math.min(bx + bw, cx1), ry0 = Math.max(by, cy0), ry1 = Math.min(by + bh, cy1);
     for (let y = by; y < ry1; y++) {
       let acc = 0, row = (y - by) * bw;
       for (let x = bx; x < rx1; x++) {
         acc += a[row + x - bx];
         if (y < ry0 || x < rx0) continue;
-        let cov = Math.abs(acc); if (cov > 1) cov = 1;
+        let cov = Math.abs(acc); if (evenodd) { cov %= 2; if (cov > 1) cov = 2 - cov; } else if (cov > 1) cov = 1;
+        if (cov * 255 < .5) continue;
         cov = Math.round(cov * 255) / 255 * alpha; // 8-bit coverage like a raster backend
         if (cov <= 0) continue;
+        if (shade) { shade(x, y, tint); r = tint[0]; g = tint[1]; b = tint[2]; cov *= tint[3]; }
         const i = (y * W + x) * 4, k = 1 - cov;
         d[i] = r * cov + d[i] * k; d[i + 1] = g * cov + d[i + 1] * k; d[i + 2] = b * cov + d[i + 2] * k; d[i + 3] = 255 * cov + d[i + 3] * k;
       }
@@ -580,7 +583,7 @@ export class Context2D {
 
 function area(p) { let s = 0; for (let i = 0, n = p.length; i < n; i += 2) { const j = (i + 2) % n; s += p[i] * p[j + 1] - p[j] * p[i + 1]; } return s; }
 // A cubic Bezier from the last point of s, flattened (chord error under about 0.05 pixel).
-function cubic(s, c1x, c1y, c2x, c2y, x, y) {
+export function cubic(s, c1x, c1y, c2x, c2y, x, y) {
   const x0 = s[s.length - 2], y0 = s[s.length - 1];
   const dd = Math.max(Math.hypot(x0 - 2 * c1x + c2x, y0 - 2 * c1y + c2y), Math.hypot(c1x - 2 * c2x + x, c1y - 2 * c2y + y));
   const n = Math.max(1, Math.ceil(Math.sqrt(dd * 0.75 / 0.05)));

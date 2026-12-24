@@ -10,6 +10,11 @@ import {installWorkers, workerStats, shutdownWorkers} from './worker.js';
 
 const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
 const RAW = new Set(['script', 'style', 'textarea', 'title']);
+// SVG names the HTML parser gives back their capitals.
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const SVG_CASE = new Map(('viewBox preserveAspectRatio gradientUnits gradientTransform spreadMethod pathLength clipPathUnits maskUnits maskContentUnits patternUnits patternContentUnits ' +
+  'patternTransform markerWidth markerHeight markerUnits refX refY stdDeviation textLength lengthAdjust startOffset attributeName repeatCount keyTimes calcMode ' +
+  'linearGradient radialGradient clipPath textPath foreignObject animateTransform animateMotion').split(' ').map(n => [n.toLowerCase(), n]));
 const NO_BUBBLE = new Set(['focus', 'blur', 'load', 'resize', 'pointerenter', 'pointerleave', 'mouseenter', 'mouseleave']);
 const ENTITIES = {amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' '};
 const decode = s => s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e) => e[0] === '#'
@@ -190,6 +195,17 @@ export class Element extends Target {
   remove() { if (this.parentNode) this.parentNode.removeChild(this); }
   get textContent() { return this.childNodes.map(n => n.textContent).join(''); }
   set textContent(v) { for (const n of this.childNodes) n.parentNode = null; this.childNodes = []; if (v !== '' && v != null) this.appendChild(new Text(String(v))); }
+  get innerHTML() { return this.childNodes.map(n => serialize(n, RAW_TEXT.has(this.localName))).join(''); }
+  set innerHTML(v) { this.textContent = ''; v = v === null ? '' : String(v); if (RAW_TEXT.has(this.localName)) this.textContent = v; else parse(v, this.ownerDocument, this); }
+  get outerHTML() { return serialize(this); }
+  insertAdjacentHTML(position, html) {
+    const at = String(position).toLowerCase(), inside = at === 'afterbegin' || at === 'beforeend', to = inside ? this : this.parentNode;
+    if (!inside && at !== 'beforebegin' && at !== 'afterend') throw new DOMException('insertAdjacentHTML: ' + position, 'SyntaxError');
+    if (!(to instanceof Element)) throw new DOMException('insertAdjacentHTML: the element has no parent', 'NoModificationAllowedError');
+    const before = at === 'beforebegin' ? this : at === 'afterbegin' ? this.firstChild : at === 'afterend' ? to.childNodes[to.childNodes.indexOf(this) + 1] ?? null : null;
+    const box = to._svg ? new SvgElement(this.ownerDocument, to.localName) : new Element(this.ownerDocument, to.localName); parse(String(html), this.ownerDocument, box);
+    for (const n of [...box.childNodes]) to.insertBefore(n, before);
+  }
   get innerText() { return this.textContent; } set innerText(v) { this.textContent = v; }
   matches(selector) { return compile(selector).some(f => f(this)); }
   closest(selector) { const fs = compile(selector); for (let e = this; e instanceof Element; e = e.parentNode) if (fs.some(f => f(e))) return e; return null; }
@@ -204,6 +220,20 @@ export class Element extends Target {
   // No layout: an element has no box. Canvases report their CSS size at the window origin.
   getBoundingClientRect() { return {left: 0, top: 0, x: 0, y: 0, width: 0, height: 0, right: 0, bottom: 0}; }
   dispatchEvent(ev) { const d = this.ownerDocument; if (typeof ev === 'function') ev = ev(d); return d._dispatch(ev, this); }
+}
+
+// An element in an <svg> (from the page's HTML, innerHTML or createElementNS): ui.js draws the shapes.
+class SvgElement extends Element {
+  constructor(doc, tag) { super(doc, tag); this.tagName = this.nodeName = SVG_CASE.get(this.localName) ?? tag; this._svg = true; }
+  get namespaceURI() { return SVG_NS; }
+  get ownerSVGElement() { for (let n = this.parentNode; n?._svg; n = n.parentNode) if (n.localName === 'svg') return n; return null; }
+}
+const RAW_TEXT = new Set(['script', 'style']);
+const escape = (s, quote) => { s = s.replace(/&/g, '&amp;').replace(/\u00a0/g, '&nbsp;'); return quote ? s.replace(/"/g, '&quot;') : s.replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
+function serialize(n, raw = false) {
+  if (n.nodeType === 3) return raw ? n.data : escape(n.data);
+  const name = n._svg ? n.tagName : n.localName, attrs = [...n._attrs].map(([k, v]) => ` ${k}="${escape(v, true)}"`).join('');
+  return `<${name}${attrs}>` + (VOID.has(name) ? '' : n.innerHTML + `</${name}>`);
 }
 
 class Input extends Element {
@@ -372,7 +402,7 @@ class Document extends Target {
   // J21b: the page is parsed before its scripts run, so text written into the parser cannot land where a browser puts it.
   write() { throw Error('JS_DOCUMENT_WRITE_UNSUPPORTED: document.write() (the engine parses the whole page before its scripts run, so written text has no place in the parser; build the elements with createElement and appendChild)'); }
   writeln() { this.write(); }
-  createElementNS(ns, tag) { return this.createElement(tag); }
+  createElementNS(ns, tag) { return ns === SVG_NS ? new SvgElement(this, String(tag)) : this.createElement(tag); }
   createTextNode(t) { return new Text(String(t)); }
   getElementById(id) { for (const e of this.documentElement._walk()) if (e.id === id) return e; return null; }
   querySelectorAll(s) { const fs = compile(s); return [this.documentElement, ...this.documentElement._walk()].filter(e => fs.some(f => f(e))); }
@@ -412,8 +442,9 @@ class Document extends Target {
 
 // Minimal HTML parser: start/end tags with attributes, text, comments, doctype, void and raw-text elements.
 // html/head/body tags merge into the document's own. No implied end tags beyond the end-tag search.
-function parse(html, doc) {
-  const stack = [doc.documentElement];
+// into: the element whose content it is (innerHTML), whose scripts do not run.
+function parse(html, doc, into) {
+  const stack = [into ?? doc.documentElement];
   const top = () => stack[stack.length - 1];
   let i = 0;
   while (i < html.length) {
@@ -427,25 +458,26 @@ function parse(html, doc) {
     }
     if (html[i] === '<' && /[a-z]/i.test(html[i + 1] || '')) {
       const m = /^<([a-z][\w-]*)/i.exec(html.slice(i)); const name = m[1].toLowerCase(); i += m[0].length;
-      const attrs = [];
+      const attrs = [], svg = name === 'svg' || top()._svg && !['foreignobject', 'title', 'desc'].includes(top().localName); let empty = false;
       const re = /\s*([^\s=\/>]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s>]+))?|\s*(\/?>)/y;
       for (;;) {
         re.lastIndex = i; const a = re.exec(html); if (!a) throw Error('HTML: cannot read the tag <' + name + '> at ' + i);
         i = re.lastIndex;
-        if (a[3]) break;
-        attrs.push([a[1].toLowerCase(), a[2] === undefined ? '' : decode(a[2].replace(/^["']|["']$/g, ''))]);
+        if (a[3]) { empty = svg && a[3] === '/>'; break; }
+        attrs.push([svg ? SVG_CASE.get(a[1].toLowerCase()) ?? a[1].toLowerCase() : a[1].toLowerCase(), a[2] === undefined ? '' : decode(a[2].replace(/^["']|["']$/g, ''))]);
       }
-      let el = name === 'html' ? doc.documentElement : name === 'head' ? doc.head : name === 'body' ? doc.body : null;
-      if (!el) { el = doc.createElement(name); (name === 'meta' || name === 'title' || name === 'style' || name === 'link') && top() === doc.documentElement ? doc.head.appendChild(el) : top().appendChild(el); }
+      if (into && (name === 'html' || name === 'head' || name === 'body')) continue;
+      let el = svg ? null : name === 'html' ? doc.documentElement : name === 'head' ? doc.head : name === 'body' ? doc.body : null;
+      if (!el) { el = svg ? new SvgElement(doc, name) : doc.createElement(name); (name === 'meta' || name === 'title' || name === 'style' || name === 'link') && top() === doc.documentElement ? doc.head.appendChild(el) : top().appendChild(el); }
       for (const [n, v] of attrs) el.setAttribute(n, v);
-      if (RAW.has(name)) {
+      if (RAW.has(name) && !(svg && name === 'title')) {
         const e = html.toLowerCase().indexOf('</' + name, i), text = html.slice(i, e < 0 ? html.length : e);
         if (text) el.appendChild(new Text(name === 'title' || name === 'textarea' ? decode(text) : text));
         if (name === 'title') doc.title = el.textContent;
         i = e < 0 ? html.length : html.indexOf('>', e) + 1;
         continue;
       }
-      if (!VOID.has(name)) { if (name === 'html') stack.length = 1; else stack.push(el); }
+      if (svg ? !empty : !VOID.has(name)) { if (name === 'html') stack.length = 1; else stack.push(el); }
       continue;
     }
     const e = html.indexOf('<', i + 1), text = html.slice(i, e < 0 ? html.length : e); i = e < 0 ? html.length : e;
@@ -472,7 +504,7 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
   globalThis.__engineShutdown = () => shutdownWorkers();
   Object.assign(win, {window: win, self: win, document, devicePixelRatio, top: win, parent: win,
     location: {href: u.href, protocol: u.protocol, host: u.host, hostname: u.hostname, port: u.port, pathname: u.pathname, search: u.search, hash: u.hash, origin: u.origin, toString: () => u.href},
-    HTMLElement: Element, Element, HTMLCanvasElement: Canvas, HTMLInputElement: Input, HTMLSelectElement: Select, HTMLOptionElement: OptionElement,
+    HTMLElement: Element, Element, SVGElement: SvgElement, HTMLCanvasElement: Canvas, HTMLInputElement: Input, HTMLSelectElement: Select, HTMLOptionElement: OptionElement,
     HTMLImageElement: ImageElement, ImageData,
     // three.js's WebGPURenderer asks `source instanceof OffscreenCanvas` without a typeof guard: the name exists, making one stops.
     OffscreenCanvas: class OffscreenCanvas { constructor() { throw Error('OffscreenCanvas is not in the Engine.Js browser surface (use a <canvas>)'); } },
