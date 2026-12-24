@@ -47,7 +47,7 @@ internal void Hanging(Action<Vector3, float, float> see)
 
     public MeatJuice(MeatVolume volume, MeatSoft soft, MeatHeat heat)
     {
-        (this.volume, this.soft, this.heat) = (volume, soft, heat); Plate = new(soft.PlateMiddle - soft.PlateHalf, soft.PlateMiddle + soft.PlateHalf, .003f, true); Board = new(-soft.BoardHalf, soft.BoardHalf, .004f, false);
+        (this.volume, this.soft, this.heat) = (volume, soft, heat); Plate = new(soft.PlateMiddle - soft.PlateHalf, soft.PlateMiddle + soft.PlateHalf, .003f, true); Board = new(-soft.BoardHalf, soft.BoardHalf, .004f, false); if (soft.Dish is { } dish) Dish = new(dish.Middle - new Vector2(MeatDish.Level), dish.Middle + new Vector2(MeatDish.Level), .003f, false, true);
     }
 
     /// <summary>Call after every <see cref="MeatHeat.Advance"/> with the same seconds.</summary>
@@ -77,7 +77,7 @@ internal void Hanging(Action<Vector3, float, float> see)
         }
         int left = 0, running = 0; for (int n = 0; n < count; n++) { if (Move(ref beads[n], dt)) running++; if (beads[n].Grams > 0) beads[left++] = beads[n]; } count = left; Running = running;
         int stay = 0; for (int n = 0; n < spitCount; n++) { ref var s = ref spits[n]; s.Speed.Y -= 9.81f * dt; s.At += s.Speed * dt; if (s.At.Y > soft.PlateTop + .0004f) spits[stay++] = s; } spitCount = stay;
-        Join(); Plate.Flow(); Board.Flow();
+        Join(); Plate.Flow(); Board.Flow(); Dish?.Flow();
     }
 
     private float springs; private float cuts;
@@ -151,7 +151,7 @@ internal void Hanging(Action<Vector3, float, float> see)
         b.Shown += (b.Grams - b.Shown) * Math.Min(1, 7 * dt);
         if (b.Falls)
         {
-            b.Age += dt; b.Speed.Y -= 9.81f * dt; b.At += b.Speed * dt; if (Fire is not null && MathF.Abs(b.At.X) > soft.BoardHalf.X) { if (Fire.Over(b.At) ? b.At.Y < Fire.Embers(b.At.X, b.At.Z) : b.At.Y < Fire.Ground) { if (Fire.Over(b.At)) { Fire.Drop(b.At, b.Grams); Fallen++; } else Lost += b.Grams; b.Grams = 0; } return true; } if (Over(b.At) is { } pool) { if (b.At.Y < soft.PlateTop + .001f) { pool.Add(b.At, b.Grams); Fallen++; b.Grams = 0; } } else if (b.At.Y < soft.TableTop) { Lost += b.Grams; b.Grams = 0; } return true;
+            b.Age += dt; b.Speed.Y -= 9.81f * dt; b.At += b.Speed * dt; if (Hollow(b.At) is { } hollow) { if (b.At.Y < soft.Dish!.Floor + .001f) { hollow.Add(b.At, b.Grams); b.Grams = 0; } return true; } if (Fire is not null && MathF.Abs(b.At.X) > soft.BoardHalf.X) { if (Fire.Over(b.At) ? b.At.Y < Fire.Embers(b.At.X, b.At.Z) : b.At.Y < Fire.Ground) { if (Fire.Over(b.At)) { Fire.Drop(b.At, b.Grams); Fallen++; } else Lost += b.Grams; b.Grams = 0; } return true; } if (Over(b.At) is { } pool) { if (b.At.Y < soft.PlateTop + .001f) { pool.Add(b.At, b.Grams); Fallen++; b.Grams = 0; } } else if (b.At.Y < soft.TableTop) { Lost += b.Grams; b.Grams = 0; } return true;
         }
         if (soft.Carry(b.Grain, b.Rest, b.Normal) is not { } now || soft.PieceOf(b.Grain) is var piece && piece < 0) { Lost += b.Grams; b.Grams = 0; return true; } // it went with its mouthful or crumb
         b.Piece = piece; b.At = now.At; b.Way = now.Way; if (b.Let > 0) { b.Let += dt; if (b.Let >= Necking)
@@ -163,6 +163,7 @@ internal void Hanging(Action<Vector3, float, float> see)
         } if (b.Grams < .0009f) { float dry = Math.Min(b.Grams, b.Grams * .05f * dt + 1e-6f); b.Grams -= dry; Dried += dry; }
         var down = new Vector3(0, -1, 0); var along = down - b.Way * Vector3.Dot(down, b.Way); float steep = along.Length();
         // At the foot of the lump the bead joins the pool.
+        if (Hollow(b.At) is { } dish && b.At.Y < soft.Dish!.Top(b.At)!.Value.High + .0032f) { dish.Add(b.At + b.Way with { Y = 0 } * .004f, b.Grams); b.Grams = 0; return false; }
         if (b.At.Y < soft.PlateTop + .0032f && Over(b.At) is { } ground && (Fire is null || ground != Plate)) { ground.Add(b.At + b.Way with { Y = 0 } * .004f, b.Grams); b.Grams = 0; return false; }
         // Over the fire few heavy drops fall, one here and one there, each after it has swollen; no two places let go at the same weight.
         float hold = Hold(b); if (b.Way.Y < -.55f && b.Grams > (Fire is null ? .016f : .045f) * hold || b.Way.Y < -.1f && steep < .35f && b.Grams > (Fire is null ? .011f : .012f) * hold) { if (Fire is null) b.Falls = true; else b.Let = 1e-4f; b.Speed = default; return true; }
@@ -177,6 +178,9 @@ internal void Hanging(Action<Vector3, float, float> see)
     private readonly Spit[] spits = new Spit[60]; private int spitCount;
     private readonly Bead[] behind = new Bead[32]; private int left2;
 
+    /// <summary>What gathers in the wooden plate.</summary>
+    public Pool? Dish { get; }
+    private Pool? Hollow(Vector3 p) => Dish is not null && soft.Dish!.Over(p, -.006f) && p.Y < soft.BoardTop + .02f ? Dish : null;
     private Pool? Over(Vector3 p) => MathF.Abs(p.X - soft.PlateMiddle.X) < soft.PlateHalf.X && MathF.Abs(p.Z - soft.PlateMiddle.Y) < soft.PlateHalf.Y ? Plate : MathF.Abs(p.X) < soft.BoardHalf.X && MathF.Abs(p.Z) < soft.BoardHalf.Y ? Board : null;
 
     private void Join()
@@ -266,9 +270,12 @@ internal void Hanging(Action<Vector3, float, float> see)
     /// <summary>A thin layer of juice on a flat surface, kept as depths on a grid.</summary>
     public sealed class Pool
     {
-        public readonly bool Hot; private readonly Vector2 low; private readonly float cell; private readonly int nx, nz; private readonly float[] depth, glaze, hold, fat, fizz; private float[] next; private readonly uint[] quads; private int beat; private bool wet;
-        public Pool(Vector2 low, Vector2 high, float cell, bool hot)
+        public readonly bool Hot; private readonly Vector2 low; private readonly float cell; private readonly int nx, nz; private readonly float[] depth, glaze, hold, fat, fizz; private float[] next; private readonly uint[] quads; private int beat; private bool wet; private readonly Vector2 middle; private readonly float reach;
+        /// <summary>In a round hollow the rising wood holds the juice.</summary>
+        private bool Shut(int i) => reach > 0 && Vector2.DistanceSquared(low + new Vector2(i % nx, i / nx) * cell, middle) > reach * reach;
+        public Pool(Vector2 low, Vector2 high, float cell, bool hot, bool bowl = false)
         {
+            middle = (low + high) / 2; reach = bowl ? (high.X - low.X) / 2 - 1.5f * cell : 0;
             (this.low, this.cell, Hot) = (low, cell, hot); nx = (int)((high.X - low.X) / cell) + 1; nz = (int)((high.Y - low.Y) / cell) + 1; depth = new float[nx * nz]; next = new float[depth.Length]; fat = new float[depth.Length]; fizz = new float[depth.Length]; glaze = new float[depth.Length]; hold = new float[depth.Length]; var random = new Random(17);
             for (int n = 0; n < hold.Length; n++) hold[n] = random.NextSingle(); for (int round = 0; round < 2; round++) for (int z = 1; z < nz - 1; z++) for (int x = 1; x < nx - 1; x++) { int i = z * nx + x; hold[i] = (hold[i] * 2 + hold[i - 1] + hold[i + 1] + hold[i - nx] + hold[i + nx]) / 6; }
             var q = new List<uint>(); for (int z = 0; z < nz - 1; z++) for (int x = 0; x < nx - 1; x++) { uint i = (uint)(z * nx + x), r = i + 1, d = i + (uint)nx, e = d + 1; q.AddRange((x + z & 1) == 0 ? [i, d, r, r, d, e] : [i, d, e, i, e, r]); } quads = [.. q];
@@ -282,6 +289,7 @@ internal void Hanging(Action<Vector3, float, float> see)
         public float Brownest => glaze.Max();
         public void Add(Vector3 p, float grams, float boils = .6f)
         {
+            if (reach > 0) { var off = new Vector2(p.X, p.Z) - middle; float far = off.Length(); if (far > reach - cell) { off = middle + off * ((reach - cell) / far); p.X = off.X; p.Z = off.Y; } }
             float gx = Math.Clamp((p.X - low.X) / cell, 1, nx - 2.01f), gz = Math.Clamp((p.Z - low.Y) / cell, 1, nz - 2.01f); int x = (int)gx, z = (int)gz; float fx = gx - x, fz = gz - z, d = grams * 1e-6f / (cell * cell); int i = z * nx + x; if (Hot) for (int b = 0; b < 2; b++) for (int a = 0; a < 2; a++) fizz[i + b * nx + a] = Math.Min(1.2f, fizz[i + b * nx + a] + boils); if (Hot) { float o = d * Fat; d -= o; fat[i] += o * (1 - fx) * (1 - fz); fat[i + 1] += o * fx * (1 - fz); fat[i + nx] += o * (1 - fx) * fz; fat[i + nx + 1] += o * fx * fz; } depth[i] += d * (1 - fx) * (1 - fz); depth[i + 1] += d * fx * (1 - fz); depth[i + nx] += d * (1 - fx) * fz; depth[i + nx + 1] += d * fx * fz; wet = true;
         }
         /// <summary>Juice spreads into wet neighbours freely, but wets dry ground only once it stands high enough at the edge.</summary>
@@ -291,7 +299,7 @@ internal void Hanging(Action<Vector3, float, float> see)
             for (int z = 0; z < nz; z++) for (int x = 0; x < nx; x++)
             {
                 int i = z * nx + x; float d = depth[i]; if (d <= 1e-7f) continue; any = true; if (x + 1 < nx) Pass(i, i + 1); if (x > 0) Pass(i, i - 1); if (z + 1 < nz) Pass(i, i + nx); if (z > 0) Pass(i, i - nx);
-                void Pass(int a, int b) { float over = depth[a] - depth[b]; if (over <= 0 || depth[b] < 5e-5f && glaze[b] < .02f && depth[a] < .0007f + .0006f * hold[b]) return; float q = .13f * over; next[a] -= q; next[b] += q; }
+                void Pass(int a, int b) { float over = depth[a] - depth[b]; if (over <= 0 || Shut(b) || depth[b] < 5e-5f && glaze[b] < .02f && depth[a] < .0007f + .0006f * hold[b]) return; float q = .13f * over; next[a] -= q; next[b] += q; }
             }
             Array.Copy(next, depth, depth.Length); wet = any;
             if (!Hot) return; Array.Copy(fat, next, fat.Length); // hot fat is thin and creeps outward until it is a fifth of a millimetre deep
@@ -405,7 +413,7 @@ internal void Hanging(Action<Vector3, float, float> see)
         }
         void main() {
             // uv.y: beat * 4 + 1.2 + (brown stain where dry, minus boiling where wet).
-            float beat = floor(vUv.y / 4.0), state = vUv.y - 4.0 * beat - 1.2, time = beat / 60.0, depth = vUv.x, glaze = max(state, 0.0), fizz = clamp(-state, 0.0, 1.0); vec2 p = vWorldPosition.xz; bool hot = p.x > 0.29;
+            float beat = floor(vUv.y / 4.0), state = vUv.y - 4.0 * beat - 1.2, time = beat / 60.0, depth = vUv.x, glaze = max(state, 0.0), fizz = clamp(-state, 0.0, 1.0); vec2 p = vWorldPosition.xz; bool hot = p.x > 0.29, wood = p.y > 0.32;
             gl_FragColor = vec4(0.0);
             if (depth > 0.01 || glaze > 0.01) {
                 float rough = fast(vec3(p * 120.0, 3.0)), fine = fast(vec3(p * 900.0, 7.0));
@@ -423,6 +431,8 @@ internal void Hanging(Action<Vector3, float, float> see)
                 // Clear fat and juice: the black iron shows through, only thick or frothing juice has colour of its own.
                 vec3 juice = hot ? mix(vec3(0.120, 0.038, 0.006), vec3(0.150, 0.052, 0.010), fizz) : mix(vec3(0.36, 0.050, 0.030), vec3(0.20, 0.012, 0.008), clamp(depth * 0.5, 0.0, 1.0));
                 float cover = wet * (hot ? 0.20 + 0.36 * (1.0 - exp(-0.45 * depth)) : 1.0 - exp(-0.95 * (depth + 0.10)));
+                // Wood drinks the juice: a dark, clear, brownish wetness through which the grain still shows.
+                if (wood) { juice = mix(vec3(0.070, 0.017, 0.007), vec3(0.050, 0.007, 0.003), clamp(depth * 0.4, 0.0, 1.0)); cover = wet * (0.42 + 0.40 * (1.0 - exp(-0.8 * depth))) + 0.16 * smoothstep(0.02, 0.10, depth) * (1.0 - wet); }
                 juice = mix(juice, vec3(0.62, 0.33, 0.12), 0.8 * bubble.w * bubble.z); cover = max(cover, 0.55 * bubble.w * bubble.z);
                 float stain = hot ? smoothstep(0.05, 0.9, glaze * (0.45 + 0.9 * rough)) * 0.55 * (1.0 - wet) : 0.0; vec3 fond = mix(vec3(0.070, 0.024, 0.008), vec3(0.022, 0.008, 0.004), smoothstep(0.4, 1.3, glaze)) * (0.8 + 0.4 * fine);
                 float shown = clamp(max(shine.r, shine.b), 0.0, 1.0) * wet, alpha = clamp(cover + stain + shown, 0.0, 0.97);

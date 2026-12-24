@@ -55,6 +55,9 @@ public sealed class MeatSound : IDisposable
         var random = this.random; float crisp = Math.Clamp(crust * 1.3f, 0, 1.2f) * (first ? 1 : .45f), soft = (first ? .85f : .55f) * (.5f + .5f * juice) * (1 - .3f * Math.Clamp(crust, 0, 1));
         if (crisp > .05f) Mixer.Play(Teeth.Value.Crisp[random.Next(4)], new(GainPermille: (int)(1000 * crisp * .75f))); Mixer.Play((first ? Teeth.Value.Tear : Teeth.Value.Wet)[random.Next(4)], new(GainPermille: (int)(1000 * soft)));
     }
+    private static readonly Lazy<AudioClip[]> Stick = new(() => [Squash(21, .11, 520, .8, .34), Squash(22, .08, 760, .8, .26), Squash(23, .14, 170, .6, .42)]);
+    /// <summary>A pointed stick goes in through the skin (1), comes out (2), or is set into the ground (3).</summary>
+    public void Stab(int what) => Mixer.Play(Stick.Value[Math.Clamp(what, 1, 3) - 1], new(GainPermille: 850));
     /// <summary>Two warm notes for meat done just right.</summary>
     public void Praise() => Mixer.Play(Teeth.Value.Bell, new(GainPermille: 600));
     public void Dispose() => output?.Dispose();

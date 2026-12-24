@@ -52,13 +52,15 @@ internal sealed class MeatCamp(MeatFire fire)
 {
     private static float Range(Random r, float lo, float hi) => lo + (hi - lo) * r.NextSingle();
 
+    public MeatDish? Dish;
     /// <summary>What stands still.</summary>
     public ForwardMesh Still(string hash, Vector2 table)
     {
         var s = new CampShape(); var r = new Random(3); var (middle, half, top, ground) = (fire.Middle, fire.Half, fire.Top, fire.Ground); float x0 = middle.X - half.X + .006f, x1 = middle.X + half.X, z0 = middle.Y - half.Y + .010f, z1 = middle.Y + half.Y - .010f;
         s.Table(table.X, table.Y, top, ground);
         // The grate: green sticks side by side on two poles, the poles in forked stakes.
-        if (fire.Spit) foreach (float x in new[] { x0, x1 + .020f })
+        if (fire.Stake) { }
+        else if (fire.Spit) foreach (float x in new[] { x0, x1 + .020f })
         {
             float high = top + MeatSpit.High; var neck = new Vector3(x, high - MeatSpit.Thick - .010f, middle.Y); s.Rod(new(x + Range(r, -.010f, .010f), ground - .02f, middle.Y + Range(r, -.010f, .010f)), neck, .0095f, 11, 4, .3f, 8, 50 + (int)(x * 40), default, .15f);
             foreach (int side in new[] { -1, 1 }) s.Rod(neck - new Vector3(0, .006f, 0), neck + new Vector3(0, .030f + .014f * r.NextSingle(), side * .0175f), .0062f, 9, 4, .25f, 5, 70 + side, new(0, -.002f, side * .003f), .25f);
@@ -79,7 +81,7 @@ internal sealed class MeatCamp(MeatFire fire)
         foreach (var (a, wide, tall, lean) in new[] { (-1.95f, .105f, .060f, .20f), (-1.05f, .088f, .070f, .16f), (-.10f, .080f, .052f, .24f) }) { var o = new Vector3(MathF.Cos(a) * .200f, 0, MathF.Sin(a) * .235f); s.Chunk(new Vector3(middle.X, ground + tall * .85f, middle.Y) + o, new(wide, tall, .012f), Quaternion.CreateFromYawPitchRoll(MathF.Atan2(-o.X, -o.Z), -lean, Range(r, -.12f, .12f)), r, 2, Vector4.One, .42f); }
         for (int n = 0; n < 9; n++) { float a = .55f + n * .30f; if (MathF.Cos(a) < -.55f) continue; float size = Range(r, .8f, 1.25f); s.Stone(new(middle.X + MathF.Cos(a) * .200f, ground + .010f, middle.Y + MathF.Sin(a) * .232f), new Vector3(.034f, .024f, .030f) * size, n, 3.2f); }
         // Litter: dead leaves, broken twigs, chips, a few pebbles.
-        bool Free(float x, float z, float near) { float u = (x - middle.X) / .17f, w = (z - middle.Y) / .20f; return u * u + w * w > near && !(MathF.Abs(x) < table.X * 1.05f && MathF.Abs(z) < table.Y * 1.05f); }
+        bool Free(float x, float z, float near) { float u = (x - middle.X) / .17f, w = (z - middle.Y) / .20f; return u * u + w * w > near && !(MathF.Abs(x) < table.X * 1.05f && MathF.Abs(z) < table.Y * 1.05f) && !(Dish is { } d && Vector2.Distance(new(x, z), d.Trunk) < MeatDish.Stump * 1.12f); }
         (float X, float Z) Spot(float reach) { while (true) { float a = r.NextSingle() * MathF.Tau, d = .15f + reach * MathF.Pow(r.NextSingle(), .7f), x = middle.X * .7f + MathF.Cos(a) * d, z = MathF.Sin(a) * d; if (z < 1.3f && Free(x, z, 1.7f)) return (x, z); } }
         for (int n = 0; n < 900; n++)
         {
@@ -93,7 +95,7 @@ internal sealed class MeatCamp(MeatFire fire)
         for (int n = 0; n < 90; n++) { var (x, z) = Spot(1.2f); float a = r.NextSingle() * MathF.Tau, l = Range(r, .03f, .11f), w = Range(r, .0012f, .0040f); var u = new Vector3(MathF.Cos(a), 0, MathF.Sin(a)) * l; s.Rod(new Vector3(x, ground + w + Range(r, 0, .006f), z) - u, new Vector3(x, ground + w + Range(r, 0, .016f), z) + u, w, 6, 4, .3f, 4, n, new(Range(r, -.01f, .01f), 0, Range(r, -.01f, .01f)), .4f); }
         for (int n = 0; n < 70; n++) { var (x, z) = Spot(1.4f); s.Stone(new(x, ground, z), new Vector3(.005f, .003f, .006f) * Range(r, .7f, 2.4f), n + 40, 2, 9); }
         for (int n = 0; n < 24; n++) { float x = -2.6f + n * .23f + .2f * r.NextSingle(), z = -2.0f - 2.4f * r.NextSingle(), w = Range(r, .035f, .095f); s.Rod(new(x, ground - .02f, z), new(x + Range(r, -.15f, .15f), ground + 2.4f, z), w, 14, 1, .25f, 10, n + 20); }
-        s.Face(3, Vector4.One, new(-3, ground, -5), new(-3, ground, 1.5f), new(3, ground, 1.5f), new(3, ground, -5)); return s.Mesh("camp", hash);
+        s.Face(3, Vector4.One, new(-3, ground, -5), new(-3, ground, 1.5f), new(3, ground, 1.5f), new(3, ground, -5)); Dish?.Still(s); return s.Mesh("camp", hash);
     }
 
     private readonly record struct Piece(int From, int To, Vector3 Middle, float Heat, float Sink, float Burnt);
@@ -147,8 +149,11 @@ internal sealed class MeatCamp(MeatFire fire)
             }
             return sqrt(b) - sqrt(a);
         }
+        // The noise lives on a grid. Turned out of the world's axes, finer layers show no rows on a face that stands upright.
+        vec3 aslant(vec3 p) { return vec3(dot(p, vec3(0.36, 0.48, -0.80)), dot(p, vec3(-0.80, 0.60, 0.0)), dot(p, vec3(0.48, 0.64, 0.60))); }
         void main() {
-            vec3 p = vWorldPosition, n = normalize(vNormal), c = vec3(0.0), e = vec3(0.0); float kind = floor(vUv.x + 0.02), run = max(0.0, vUv.x - kind), rough = 0.88, big = fast(p * 38.0), mid = fast(p * 140.0), fine = fast(p * 520.0), far = length((p.xz - vec2(0.425, 0.0)) / vec2(0.125, 0.150));
+            vec3 p = vWorldPosition, t = aslant(p), n = normalize(vNormal), face = n, c = vec3(0.0), e = vec3(0.0); float kind = floor(vUv.x + 0.02), run = max(0.0, vUv.x - kind), rough = 0.88, big = 0.5, mid = 0.5, fine = 0.5, far = length((p.xz - vec2(0.425, 0.0)) / vec2(0.125, 0.150));
+            if (kind < 5.5 || kind > 6.5) { big = fast(p * 38.0); mid = fast(t * 140.0); if (kind < 4.5 || kind > 5.5) fine = fast(aslant(t) * 520.0); }
             if (kind < 0.5) {
                 // Coals: black blocks, grey ash where air cools them, light in the cracks.
                 float heat = vColor.r, gap = cracks(p.xz * 190.0 + p.y * 130.0), ash = smoothstep(0.35, 0.75, 0.45 * mid + 0.55 * fine + 0.32 * n.y);
@@ -158,39 +163,56 @@ internal sealed class MeatCamp(MeatFire fire)
             } else if (kind < 1.5) {
                 float here = vColor.g > 0.99 && vColor.r > 0.99 ? 0.0 : vColor.g, inner = 1.0 - smoothstep(0.35, 1.05, far + 0.5 * (big - 0.5)), burnt = here * (1.0 - smoothstep(0.95, 1.55, far + 0.8 * (big - 0.5)));
                 float ridge = fast(vec3(vUv.y * 40.0, run * 60.0 + 3.0 * mid, big * 3.0)), ring = 0.5 + 0.5 * sin(900.0 * length(p.xy) + 5.0 * big);
-                vec3 bark = mix(vec3(0.022, 0.015, 0.010), vec3(0.115, 0.082, 0.056), smoothstep(0.25, 0.8, 0.65 * ridge + 0.35 * fine)); if (vUv.y > 1.5) bark = mix(vec3(0.22, 0.145, 0.082), vec3(0.34, 0.235, 0.140), ring);
+                vec3 bark = mix(vec3(0.022, 0.015, 0.010), vec3(0.115, 0.082, 0.056), smoothstep(0.25, 0.8, 0.65 * ridge + 0.35 * fine)); if (vUv.y > 1.5) bark = mix(vec3(0.22, 0.145, 0.082), vec3(0.34, 0.235, 0.140), ring); if (vUv.y > 2.5) {
+                    // The sawn top of the stump: uneven yearly rings, greyed by weather, split from the heart outward.
+                    vec2 o = p.xz - vec2(0.015, 0.480); float r = length(o) * (1.0 + 0.10 * (fast(p * 11.0) - 0.5)), turn = atan(o.y, o.x) * 2.0690, year = 0.65 * fast(vec3(r * 330.0, 3.5, 5.5)) + 0.35 * fast(vec3(r * 900.0, 9.5, 2.5));
+                    float ray = floor(turn), lot = textureLod(noise, vec2(ray * 7.0 + 40.5, 11.5) / 256.0, 0.0).x, across = (fract(turn) - 0.3 - 0.4 * lot + 0.06 * (big - 0.5)) * length(o) * 0.4833, reach = smoothstep(0.03 + 0.10 * lot, 0.06 + 0.10 * lot, length(o));
+                    bark = mix(vec3(0.048, 0.042, 0.036), vec3(0.120, 0.104, 0.086), 0.45 * year + 0.30 * fine + 0.25 * big); bark = mix(bark, vec3(0.008), 0.9 * step(0.47, lot) * reach * (1.0 - smoothstep(0.0003, 0.0004 + 0.010 * length(o), abs(across))));
+                }
                 // Charcoal breaks across the grain into small blocks.
-                float gap = vUv.y > 1.5 ? cracks(p.zy * 150.0) : cracks(vec2(vUv.y * 9.0 + 1.6 * big, run * 120.0 + 2.2 * fast(p * 75.0))), open = 1.0 - smoothstep(0.01, 0.10 + 0.08 * mid, gap), dust = smoothstep(0.45, 0.85, 0.5 * fine + 0.5 * mid + 0.22 * n.y) * inner;
+                float gap = 1.0; if (burnt > 0.0 || here * inner > 0.0) { vec2 field = vUv.y > 1.5 ? p.zy * 150.0 : vec2(vUv.y * 9.0 + 1.6 * big, run * 120.0 + 2.2 * fast(p * 75.0)); gap = cracks(field); } float open = 1.0 - smoothstep(0.01, 0.10 + 0.08 * mid, gap), dust = smoothstep(0.45, 0.85, 0.5 * fine + 0.5 * mid + 0.22 * n.y) * inner;
                 vec3 coal = mix(vec3(0.007, 0.0065, 0.0065), vec3(0.17, 0.155, 0.145), 0.75 * dust) * (1.0 - 0.7 * open); c = mix(bark, coal, burnt); rough = mix(0.9, 0.66, burnt * (1.0 - dust)); materialMetallic = 0.85 * burnt * (1.0 - dust);
-                e = here * vColor.r * inner * (vec3(1.9, 0.20, 0.010) * open * smoothstep(0.30, 0.75, big) + vec3(0.55, 0.035, 0.002) * smoothstep(0.45, 0.9, big) * (1.0 - 0.6 * dust));
+                if (p.z < -1.5) e = bark * vec3(0.10, 0.15, 0.26) * (0.15 + max(0.0, dot(n, vec3(-0.75, 0.2, 0.62)))); else e = here * vColor.r * inner * (vec3(1.9, 0.20, 0.010) * open * smoothstep(0.30, 0.75, big) + vec3(0.55, 0.035, 0.002) * smoothstep(0.45, 0.9, big) * (1.0 - 0.6 * dust));
             } else if (kind < 2.5) {
-                float grit = fast(p * 900.0), speck = smoothstep(0.66, 0.78, fast(p * 330.0 + 4.0)), bed = fast(vec3(p.x * 12.0, p.y * 260.0, p.z * 12.0)), chip = 1.0 - smoothstep(0.0, 0.030, cracks(p.xz * 13.0 + p.y * 9.0 + 0.8 * big)), moss = smoothstep(0.60, 0.78, fast(p * 17.0 + 11.0)) * smoothstep(0.40, 0.65, mid);
-                c = mix(vec3(0.040, 0.041, 0.043), vec3(0.140, 0.141, 0.144), 0.25 * mid + 0.30 * big + 0.25 * grit + 0.20 * mix(bed, big, clamp(n.y, 0.0, 1.0))) * (0.65 + 0.7 * fine); c = mix(c, vec3(0.20, 0.20, 0.205), 0.40 * speck); c = mix(c, vec3(0.080, 0.115, 0.100), 0.4 * moss); c *= 1.0 - 0.5 * chip * smoothstep(0.5, 0.7, big);
+                float grit = fast(t * 900.0), speck = smoothstep(0.62, 0.86, 0.75 * fast(t * 330.0 + 4.0) + 0.25 * grit), bed = fast(vec3(p.x * 12.0, p.y * 260.0, p.z * 12.0)), chip = 0.0, moss = 0.0; if (big > 0.5) chip = 1.0 - smoothstep(0.0, 0.030, cracks(p.xz * 13.0 + p.y * 9.0 + 0.8 * big)); if (mid > 0.40) moss = smoothstep(0.60, 0.78, fast(p * 17.0 + 11.0)) * smoothstep(0.40, 0.65, mid); // both are looked up only where they show
+                c = mix(vec3(0.040, 0.041, 0.043), vec3(0.140, 0.141, 0.144), 0.25 * mid + 0.30 * big + 0.25 * grit + 0.20 * mix(bed, big, clamp(n.y, 0.0, 1.0))) * (0.76 + 0.48 * fine); c = mix(c, vec3(0.20, 0.20, 0.205), 0.40 * speck); c = mix(c, vec3(0.080, 0.115, 0.100), 0.4 * moss); c *= 1.0 - 0.5 * chip * smoothstep(0.5, 0.7, big);
                 float soot = (1.0 - smoothstep(1.35, 1.95, far)); c *= 1.0 - 0.72 * soot * (0.5 + 0.5 * mid); rough = 1.0; materialMetallic = 0.35;
             } else if (kind < 3.5) {
                 float ash = 1.0 - smoothstep(0.85, 1.5, far + 0.5 * (big - 0.5)); c = mix(vec3(0.030, 0.020, 0.013), vec3(0.092, 0.064, 0.042), 0.35 * big + 0.35 * mid + 0.30 * fine) * (0.65 + 0.7 * fast(p * 9.0)); c = mix(c, vec3(0.13, 0.115, 0.10) * (0.6 + 0.6 * fine), 0.8 * ash);
                 float under = 1.0 - smoothstep(0.80, 1.02, far); c *= 1.0 - 0.85 * under;
             } else if (kind < 4.5) {
                 // Green wood: thin smooth bark with pale spots, cut ends, browned where the fire reaches it.
-                float spot = smoothstep(0.74, 0.80, fast(vec3(vUv.y * 16.0, run * 700.0, p.x * 160.0))), low = clamp(0.35 - 0.65 * n.y, 0.0, 1.0) * (1.0 - smoothstep(0.55, 1.10, far)); c = mix(vec3(0.042, 0.038, 0.027), vec3(0.108, 0.096, 0.066), 0.45 * mid + 0.25 * big + 0.30 * fast(vec3(vUv.y * 30.0, run * 45.0, 1.0))) * (0.8 + 0.4 * fine); c = mix(c, vec3(0.26, 0.23, 0.17), 0.7 * spot);
+                float spot = smoothstep(0.66, 0.76, 0.78 * fast(vec3(vUv.y * 16.0, run * 700.0, p.x * 160.0)) + 0.22 * fine), low = clamp(0.35 - 0.65 * n.y, 0.0, 1.0) * (1.0 - smoothstep(0.55, 1.10, far)); c = mix(vec3(0.042, 0.038, 0.027), vec3(0.108, 0.096, 0.066), 0.45 * mid + 0.25 * big + 0.30 * fast(vec3(vUv.y * 30.0, run * 45.0, 1.0))) * (0.8 + 0.4 * fine); c = mix(c, vec3(0.26, 0.23, 0.17), 0.7 * spot);
                 if (vUv.y > 1.5) c = mix(vec3(0.36, 0.28, 0.16), vec3(0.46, 0.38, 0.235), mid); c = mix(c, vec3(0.012, 0.009, 0.007), smoothstep(0.25, 0.75, low + 0.35 * (mid - 0.5)) * 0.92); rough = 0.85; materialMetallic = smoothstep(0.25, 0.75, low);
             } else if (kind < 5.5) {
                 c = vColor.rgb * (0.65 + 0.7 * mid); rough = 0.8;
             } else if (kind < 6.5) {
                 materialMetallic = 1.0; rough = 1.0; // the last light between the trees
-                float high = clamp((p.y + 0.2) / 2.2, 0.0, 1.0), leaves = smoothstep(0.36, 0.66, 0.36 * fast(p * 2.3) + 0.26 * fast(p * 6.1) + 0.20 * fast(p * 17.0) + 0.18 * fast(p * 41.0) + 0.55 * abs(high - 0.16)); e = mix(vec3(0.030, 0.034, 0.046), vec3(0.008, 0.016, 0.038), smoothstep(0.0, 0.7, high)) * (1.0 - 0.9 * leaves);
+                // Every layer is turned against the last, so that no grid shows. Far off and out of focus, crowns have no hard edge.
+                vec2 a = vec2(p.x + p.z, p.y), b = vec2(0.80 * a.x - 0.60 * a.y, 0.60 * a.x + 0.80 * a.y), d = vec2(0.36 * a.x + 0.93 * a.y, -0.93 * a.x + 0.36 * a.y), g = vec2(0.62 * a.x - 0.78 * a.y, 0.78 * a.x + 0.62 * a.y);
+                float high = clamp((p.y + 0.2) / 2.2, 0.0, 1.0), crowns = 0.44 * fast(vec3(b * 1.7, 1.0)) + 0.28 * fast(vec3(d * 4.1, 2.0)) + 0.18 * fast(vec3(g * 9.3, 3.0)) + 0.10 * fast(vec3(b * 21.0, 4.0)), leaves = smoothstep(0.24, 0.70, crowns + 0.40 * abs(high - 0.16));
+                e = mix(vec3(0.024, 0.030, 0.044), vec3(0.007, 0.014, 0.034), smoothstep(0.0, 0.7, high)) * (1.0 - 0.88 * leaves) * smoothstep(-0.05, 0.36, p.y + 0.22 * crowns); // undergrowth hides the last light near the ground
             } else if (kind < 7.5) {
                 float heat = vColor.r, burnt = vColor.g, gap = cracks(vec2(vUv.y * 5.0, run * 330.0)), ash = smoothstep(0.30, 0.62, 0.5 * mid + 0.5 * fine + 0.20 * n.y), open = 1.0 - smoothstep(0.02, 0.20, gap);
                 vec3 raw = mix(vec3(0.065, 0.043, 0.026), vec3(0.20, 0.145, 0.092), 0.6 * mid + 0.4 * fine), gone = mix(vec3(0.010), vec3(0.34, 0.325, 0.31), ash) * (1.0 - 0.6 * open); c = mix(raw, gone * mix(1.0, 0.32, clamp(1.4 - far, 0.0, 1.0)), smoothstep(0.1, 0.8, burnt)); rough = 0.95;
                 e = burnt * heat * heat * (vec3(2.0, 0.24, 0.014) * open + vec3(0.75, 0.05, 0.003) * smoothstep(0.5, 0.8, big));
             } else if (kind < 9.0) {
                 // Dry split wood, scorched where vColor.g is low.
-                float grain = fast(vec3(vUv.y * 24.0, run * 14.0, 2.0) + p * vec3(12.0, 160.0, 160.0)), line = 0.5 + 0.5 * sin(p.z * 1500.0 + 6.0 * big); c = mix(vec3(0.23, 0.150, 0.082), vec3(0.42, 0.305, 0.185), 0.55 * grain + 0.25 * line + 0.2 * mid); c = mix(vec3(0.012, 0.009, 0.007), c, smoothstep(0.1, 0.9, vColor.g)); e = vec3(2.2, 0.28, 0.016) * smoothstep(0.1, 1.0, vColor.r) * step(vColor.r, 0.995) * (0.4 + 0.6 * fine);
+                float grain = fast(vec3(vUv.y * 24.0, run * 14.0, 2.0) + p * vec3(12.0, 160.0, 160.0)), line = 0.5 + 0.5 * sin(p.z * 1500.0 + 6.0 * big); c = mix(vec3(0.23, 0.150, 0.082), vec3(0.42, 0.305, 0.185), 0.55 * grain + 0.25 * line + 0.2 * mid); if (length(p.xz - vec2(-0.025, 0.480)) < 0.130) { float year = fast(vec3(p.x * 7.0, (p.z + 0.020 * big + 0.010 * sin(p.x * 21.0)) * 210.0, 4.0)); c = mix(vec3(0.33, 0.225, 0.125), vec3(0.56, 0.425, 0.265), 0.60 * year + 0.20 * mid + 0.20 * fine); } c = mix(vec3(0.012, 0.009, 0.007), c, smoothstep(0.1, 0.9, vColor.g)); e = vec3(2.2, 0.28, 0.016) * smoothstep(0.1, 1.0, vColor.r) * step(vColor.r, 0.995) * (0.4 + 0.6 * fine);
             } else {
-                bool wooden = vUv.x > 15.0; c = wooden ? vec3(0.075, 0.034, 0.015) : vec3(0.62, 0.64, 0.67); materialMetallic = wooden ? 0.0 : 0.6; rough = wooden ? 0.55 : 0.28;
+                // A hunter's knife. The second coordinate runs from the edge to the back; its slope in the world tells which way the ground face leans.
+                bool wooden = vUv.x > 15.0; float high = vUv.y; vec3 wx = dFdx(p), wy = dFdy(p); float hx = dFdx(high), hy = dFdy(high); vec3 r1 = cross(wy, n), r2 = cross(n, wx); vec3 rise = (hx * r1 + hy * r2) * sign(dot(wx, r1)); rise /= max(length(rise), 1e-9);
+                if (wooden) {
+                    float grain = fast(vec3(run * 9.0 + 0.6 * big, high * 26.0, 5.0)), pore = fast(vec3(run * 60.0, high * 90.0, 2.0)); c = mix(vec3(0.050, 0.021, 0.010), vec3(0.190, 0.092, 0.042), 0.7 * grain + 0.3 * pore); rough = 0.46; face = normalize(n + rise * clamp((high - 0.5) * 3.4, -1.6, 1.6));
+                    float pin = min(length(vec2((run - 0.105) * 5.2, high - 0.52)), length(vec2((run - 0.205) * 5.2, high - 0.52))); if (pin < 0.085) { c = vec3(0.50, 0.38, 0.20); materialMetallic = 0.8; rough = 0.35; face = n; }
+                } else {
+                    // Dark from the forge along the back, ground bright towards the edge, with fine scratches of the stone.
+                    float line = 0.36 + 0.02 * (big - 0.5), ground = 1.0 - smoothstep(line - 0.02, line + 0.02, high), keen = 1.0 - smoothstep(0.075, 0.105, high), scratch = fast(vec3(run * 260.0, high * 7.0, 1.0)), skin = 0.55 * mid + 0.45 * fine;
+                    c = mix(mix(vec3(0.060, 0.062, 0.068), vec3(0.165, 0.165, 0.172), skin), vec3(0.40, 0.41, 0.43) * (0.80 + 0.35 * scratch), ground); c = mix(c, vec3(0.74, 0.75, 0.77), keen); materialMetallic = 0.62; rough = mix(0.52, 0.30, ground); face = normalize(n - rise * (0.34 * ground + 0.25 * keen) + rise * 0.10 * (scratch - 0.5));
+                }
             }
             c /= 1.0 + pow(length(p.xz - vec2(0.425, 0.0)) / 1.1, 3.0);
-            materialBaseColor = c / max(vColor.rgb, vec3(0.05)); materialRoughness = rough; materialEmission = e;
+            materialBaseColor = c / max(vColor.rgb, vec3(0.05)); materialRoughness = rough; materialEmission = e; materialWorldNormal = face;
         }
         """;
 }

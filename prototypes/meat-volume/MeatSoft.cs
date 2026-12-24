@@ -40,6 +40,8 @@ public sealed class MeatSoft
     public float BoardTop = float.NegativeInfinity, TableTop = float.NegativeInfinity; public Vector2 BoardHalf = new(.27f, .18f);
     /// <summary>A second raised slab: the hot plate. Middle and half size along x and z, and its top.</summary>
     /// <summary>There is no plate or grate: what is let go there falls through.</summary>
+    /// <summary>The stump beside the board with the wooden plate on it; it lies lower than the board.</summary>
+    public MeatDish? Dish;
     public bool PlateOpen;
     public Vector2 PlateMiddle, PlateHalf; public float PlateTop = float.NegativeInfinity;
     /// <summary>No cell counts as emptier than this, so no corner becomes too light to stay calm.</summary>
@@ -48,6 +50,8 @@ public sealed class MeatSoft
     public float Grip { get; init; } = .5f;
     /// <summary>Lumps with fewer grains than this (64 grains = 0.5 cubic centimetres) disappear.</summary>
     public int Crumb { get; init; } = 64;
+    /// <summary>For checks: grains that went with such crumbs so far.</summary>
+    public int Swept { get; private set; }
     /// <summary>Lumps that came to rest stop being computed until something disturbs them.</summary>
     public bool Sleeps { get; init; } = true;
     public Blade? Knife; public bool SelfContact { get; init; } = true;
@@ -180,7 +184,7 @@ public sealed class MeatSoft
             if (!cells[n].Alive) continue; int root = Find(parent, n); cameFrom.TryAdd(root, cells[n].Piece); cells[n].Piece = root; if (weight[cells[n].Piece] >= Crumb) continue;
             int l = cells[n].Lattice, x0 = l % cx * Side, y0 = l / cx % cy * Side, z0 = l / (cx * cy) * Side;
             for (int z = z0; z < Math.Min(z0 + Side, volume.Nz); z++) for (int y = y0; y < Math.Min(y0 + Side, volume.Ny); y++) for (int px = x0; px < Math.Min(x0 + Side, volume.Nx); px++)
-            { int i = volume.Index(px, y, z); if (grainCell[i] == n) { volume.Remove(i); grainCell[i] = -1; } }
+            { int i = volume.Index(px, y, z); if (grainCell[i] == n) { volume.Remove(i); Swept++; grainCell[i] = -1; } }
             cells[n].Alive = false; copies[l].Remove(n); free.Push(n); for (int axis = 0; axis < 3; axis++) { joins[l * 3 + axis]?.RemoveAll(j => j.Low == n); if (Along(l, axis) > 0) joins[(l - step[axis]) * 3 + axis]?.RemoveAll(j => j.High == n); }
         }
         // A lump sleeps or wakes as a whole. Its number may have changed; what it rests on has not.
@@ -592,6 +596,7 @@ public sealed class MeatSoft
             if ((sub & 1) == 0) for (int k = 0; k < meetingCount; k++) Touch(meetings[k]); else for (int k = meetingCount - 1; k >= 0; k--) Touch(meetings[k]);
             if (Knife is { } blade) { Vector3 along = Vector3.Normalize(blade.B - blade.A), up = -blade.Travel; up = Vector3.Normalize(up - along * Vector3.Dot(up, along)); var side = Vector3.Cross(along, up); float length = Vector3.Distance(blade.A, blade.B); foreach (int n in onBlade) TouchBlade(n, blade.A, along, up, side, length); }
             foreach (var (n, offset, weight) in held) { var pull = (goal + Vector3.Transform(offset, handTurn) - Blend(x, samples[n].Cell, samples[n].Lo, samples[n].Hi)) * (.5f * weight); float l = pull.Length(), most = .003f * weight; if (l > most) pull *= most / l; Push(n, pull); }
+            if (poked.Count > 0 && pokedIn == Version) foreach (var (n, from, weight) in poked) { var pull = (from + pokedBy * weight - Blend(x, samples[n].Cell, samples[n].Lo, samples[n].Hi)) * (.4f * weight); float l = pull.Length(); if (l > .002f) pull *= .002f / l; Push(n, pull); }
             if (Spit is { Pins.Count: > 0 }) HoldOnStick();
             foreach (int n in onBoard) if (cells[samples[n].Cell].Bone == 0) TouchBoard(n);
             if (stiff) SettleBone(h);
@@ -752,6 +757,7 @@ public sealed class MeatSoft
         if (ex > 0 && ez > 0 && top > 0) { deep = top; if (top > .01f && Math.Min(ex, ez) < top) { deep = Math.Min(ex, ez); normal = ex < ez ? new Vector3(MathF.Sign(p.X), 0, 0) : new Vector3(0, 0, MathF.Sign(p.Z)); } }
         float qx = PlateHalf.X - MathF.Abs(p.X - PlateMiddle.X), qz = PlateHalf.Y - MathF.Abs(p.Z - PlateMiddle.Y), over = PlateTop - p.Y;
         if (!PlateOpen && qx > 0 && qz > 0 && over > 0) { deep = over; normal = Vector3.UnitY; if (over > .01f && Math.Min(qx, qz) < over) { deep = Math.Min(qx, qz); normal = qx < qz ? new Vector3(MathF.Sign(p.X - PlateMiddle.X), 0, 0) : new Vector3(0, 0, MathF.Sign(p.Z - PlateMiddle.Y)); } }
+        if (Dish?.Top(p) is { } wood && wood.High > p.Y && p.Y > wood.High - .05f) { deep = (wood.High - p.Y) * wood.Way.Y; normal = wood.Way; }
         return (deep, normal);
     }
     private void TouchBoard(int n)
@@ -823,6 +829,21 @@ public sealed class MeatSoft
         }
         foreach (var (_, grain, from, to) in best.Values) s.Pins.Add((grain, from, to)); if (Wake(piece)) Schedule(); return s.Pins.Count;
     }
+    /// <summary>Fixes a lump on a stick that was pushed through it: a ring of grains every centimetre of the way inside, each where it is now.</summary>
+    internal int PinAlong(int piece, Vector3 at, Quaternion turn, float half)
+    {
+        if (Spit is not { } s) return 0; s.Pins.Clear(); (s.At, s.Turn, s.Drawn) = (at, turn, 1); var back = Quaternion.Conjugate(turn); var best = new Dictionary<(int, int), (float Off, int Grain, Vector3 At)>();
+        for (int i = 0; i < volume.Inside.Length; i++) if (volume.Inside[i] && PieceOf(i) == piece) { var p = Vector3.Transform(At(i) - at, back); float r = MathF.Sqrt(p.Y * p.Y + p.Z * p.Z); if (r > .011f || MathF.Abs(p.X) > half) continue; var key = ((int)MathF.Floor(p.X / .010f), (p.Y > 0 ? 1 : 0) + (p.Z > 0 ? 2 : 0)); float off = MathF.Abs(r - .008f); if (!best.TryGetValue(key, out var was) || off < was.Off) best[key] = (off, i, p); }
+        foreach (var (_, grain, p) in best.Values) s.Pins.Add((grain, p, p)); if (Wake(piece)) Schedule(); return s.Pins.Count;
+    }
+    private readonly List<(int Sample, Vector3 From, float Weight)> poked = []; private Vector3 pokedBy; private int pokedIn;
+    /// <summary>Something pointed presses on the skin at a place. The hand that steadies the lump leaves that place free.</summary>
+    public void Poke(Vector3 at, float reach)
+    {
+        poked.Clear(); pokedBy = default; pokedIn = Version; Place(); for (int n = 0; n < sampleCount; n++) { float r = Vector3.Distance(samples[n].At, at); if (r < reach) poked.Add((n, samples[n].At, MathF.Exp(-r * r / (.16f * reach * reach)))); } held.RemoveAll(h => Vector3.Distance(samples[h.Sample].At, at) < reach * 1.6f);
+    }
+    public void PokeBy(Vector3 by) => pokedBy = by;
+    public void PokeEnd() => poked.Clear();
     public void MoveStick(Vector3 at, Quaternion turn)
     {
         if (Spit is not { } s) return; bool moved = Vector3.DistanceSquared(at, s.At) > 1e-10f || MathF.Abs(Quaternion.Dot(turn, s.Turn)) < .9999999f; (s.At, s.Turn) = (at, turn); if (s.Pins.Count == 0) return; s.Pins.RemoveAll(p => grainCell[p.Grain] < 0);
@@ -880,6 +901,17 @@ public sealed class MeatSoft
     {
         int cell = grainCell[grain]; if (cell < 0) return null; var (lo, hi) = Weights((rest - CellCorner(cells[cell].Lattice)) / size); Frame(cell, out var f0, out var f1, out var f2, x);
         var way = Vector3.Cross(f1, f2) * normal.X + Vector3.Cross(f2, f0) * normal.Y + Vector3.Cross(f0, f1) * normal.Z; float l = way.Length(); return (Blend(x, cell, lo, hi), l > 1e-9f ? way / l : Vector3.UnitY);
+    }
+    /// <summary>The open side of a grain that is nearest to a point: a place on it in the uncut shape, and which way it looks there.</summary>
+    internal (Vector3 Spot, Vector3 Normal)? Shell(int grain, Vector3 point)
+    {
+        (Vector3, Vector3)? found = null; float best = .006f * .006f; if (!volume.Inside[grain] || grainCell[grain] < 0) return null; int nx = volume.Nx, ny = volume.Ny; var middle = volume.Position(grain % nx, grain / nx % ny, grain / (nx * ny)).ToVector3();
+        for (int axis = 0; axis < 3; axis++) for (int way = -1; way <= 1; way += 2)
+        {
+            int other = grain + way * volume.Step(axis), low = Math.Min(grain, other); if (volume.Linked(low, axis) && volume.Inside[other]) continue; float depth = .5f; Vector3 n = default; n[axis] = way; if (volume.Crossed(low, axis)) { ref readonly var c = ref volume.SeenFrom(low, axis, way < 0); depth = way > 0 ? c.T : 1 - c.T; n = new(c.Nx, c.Ny, c.Nz); if (n[axis] * way < 0) n = -n; }
+            var rest = middle; rest[axis] += way * depth * (float)volume.H; if (Carry(grain, rest, n) is not { } now) continue; float far = Vector3.DistanceSquared(now.At, point); if (far < best) (best, found) = (far, (rest, n));
+        }
+        return found;
     }
     /// <summary>The step in the uncut shape that looks like this small step now.</summary>
     internal Vector3 Uncarry(int grain, Vector3 step)

@@ -45,6 +45,8 @@ public sealed class MeatHeat
     /// <summary>A place on an open face, in the uncut shape.</summary>
     internal readonly record struct Site(int Grain, int Axis, int Way, float Depth);
     public IReadOnlyList<Vent> Vents { get; private set; } = [];
+    /// <summary>0..1: how long the meat has lain away from the fire. Juice thickens meanwhile, and less of it runs out of a cut.</summary>
+    public float Rested = .35f;
     private readonly float[] boiled, oozed; private readonly bool[] watched; private readonly List<(Site Site, float Grams)> wounds = [];
 
     /// <summary>Where juice comes out: anywhere on the lump, but sooner where the meat below the skin is cooked.</summary>
@@ -111,6 +113,7 @@ public sealed class MeatHeat
     private void Watch()
     {
         var wanted = Bath is null ? soft.LumpsOnPlate(Fire is null ? .003f : MeatFire.Reach * .8f) : [.. Enumerable.Range(0, volume.Inside.Length).Where(i => volume.Inside[i]).Select(soft.PieceOf).Distinct()];
+        if (Fire is { Stake: true } && soft.Spit is { } stake) foreach (var pin in stake.Pins) if (soft.PieceOf(pin.Grain) is >= 0 and var on) wanted.Add(on);
         bool cut = seenVersion != soft.Version;
         if (cut) { for (int i = 0; i < Temperature.Length; i++) if (volume.Inside[i] && Temperature[i] > Room + 2) wanted.Add(soft.PieceOf(i)); }
         else { int last = int.MinValue; foreach (int i in active) if (Temperature[i] > Room + 2 && soft.PieceOf(i) is var piece && piece != last) wanted.Add(last = piece); }
@@ -136,7 +139,7 @@ public sealed class MeatHeat
         foreach (var f in open)
         {
             if (!cut || !watched[f.Grain] || Temperature[f.Grain] < 34 || Cooked[f.Grain] < .03f || Water[f.Grain] < .45f || dryness.ContainsKey((f.Grain, f.Axis * 2 + (f.Way > 0 ? 1 : 0)))) continue;
-            float loose = (Bitten ? .85f : .50f) * MathF.Sqrt(Cooked[f.Grain]) * f.Part * (Water[f.Grain] - .4f) / .6f; Water[f.Grain] -= loose; float grams = loose * WaterPerVolume * 1000 * (float)(volume.H * volume.H * volume.H); if (Bitten) for (int k = 0, i = f.Grain; k < 4; k++)
+            float loose = (Bitten ? .85f : .50f) * MathF.Sqrt(Cooked[f.Grain]) * f.Part * (Water[f.Grain] - .4f) / .6f * (Bitten ? 1 : 1.3f - .85f * Rested); Water[f.Grain] -= loose; float grams = loose * WaterPerVolume * 1000 * (float)(volume.H * volume.H * volume.H); if (Bitten) for (int k = 0, i = f.Grain; k < 4; k++)
             {
                 // Teeth squeeze the meat some millimetres deep.
                 int next = Inward(i, f.Axis, f.Way); if (next == i) break; i = next; if (Cooked[i] < .03f || Water[i] < .45f) continue; float more = .55f * MathF.Sqrt(Cooked[i]) * f.Part * (Water[i] - .4f) / .6f; Water[i] -= more; grams += more * WaterPerVolume * 1000 * (float)(volume.H * volume.H * volume.H);
@@ -183,7 +186,7 @@ public sealed class MeatHeat
                 else if (Fire is not null)
                 {
                     // Bars press on a few strips; everywhere else the embers shine on the meat and hot gas streams past it. Gap holds the pressure of the bar.
-                    float bar = 420 * f.Gap, gas = f.Glow > .02f ? MeatFire.GasContact : AirContact, around = f.Glow > .02f ? MeatFire.Gas : Room, wet = 1 - f.Dry, sum = bar + gas + inner, shine = MeatFire.Radiance * f.Glow * (1 - f.Gap), drive = bar * MeatFire.BarTemperature + gas * around + shine + inner * t;
+                    float bar = 420 * f.Gap, gas = f.Glow > .02f ? MeatFire.GasContact : AirContact, around = f.Glow > .02f ? Fire.Stake ? Room + (MeatFire.Gas - Room) * Math.Min(1, 1.6f * f.Glow) : MeatFire.Gas : Room, wet = 1 - f.Dry, sum = bar + gas + inner, shine = MeatFire.Radiance * f.Glow * (1 - f.Gap), drive = bar * MeatFire.BarTemperature + gas * around + shine + inner * t;
                     skin = f.Skin; float steam = AirContact * 8.8e-4f * BoilHeat * wet; for (int k = 0; k < 3; k++) { float v = Vapour(skin), slope = skin < 100 ? v * Cool * Shift / ((skin + Shift) * (skin + Shift)) : 0; skin -= (sum * skin - drive + steam * (v - room)) / (sum + steam * slope); }
                     const float deep = Conductivity / .003f; float below = now[f.Upper] + (now[f.Lower] - now[f.Upper]) * f.Between, even = bar + gas + deep, heatIn = bar * MeatFire.BarTemperature + gas * around + shine + deep * below; crust = heatIn / even;
                     // The hotter a crust, the more it shines back and the more steam pushes through it: it settles near 180 degrees. Only a flare drives it further.

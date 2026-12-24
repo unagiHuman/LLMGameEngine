@@ -46,7 +46,7 @@ internal sealed class MeatScene
         if (fire) { programs.Remove("iron"); programs.Remove("table"); /* at most eight programs; "camp" draws all that stands around the fire */ programs["camp"] = Lit("camp", MeatCamp.Glsl, "noise"); programs["flame"] = Clear("flame", MeatFire.FlameGlsl, true, "noise"); } return new(programs);
     }
 
-    public MeatScene(MeatVolume volume, MeatSurface surface, MeatSoft soft, bool plain = false, bool skin = false, bool hide = false, bool fire = false, bool kindle = false, bool spit = false)
+    public MeatScene(MeatVolume volume, MeatSurface surface, MeatSoft soft, bool plain = false, bool skin = false, bool hide = false, bool fire = false, bool kindle = false, bool spit = false, bool byHand = false)
     {
         (this.volume, this.surface, Soft) = (volume, surface, soft); tissue = MeatTissue.For(volume);
         float low = 0; foreach (var p in surface.Patches.Values) foreach (var c in p.Vertices) low = Math.Min(low, c.Position.Y);
@@ -54,10 +54,10 @@ internal sealed class MeatScene
         table = Slab("table", new(-3f, low - .065f, -5f), new(3f, low - .025f, 1.5f));
         walls = [Slab("wall-back", new(-3, low - .03f, -5.1f), new(3, 2.5f, -5)), Slab("wall-front", new(-3, low - .03f, 1.5f), new(3, 2.5f, 1.6f)), Slab("wall-left", new(-3.1f, low - .03f, -5), new(-3, 2.5f, 1.5f)), Slab("wall-right", new(3, low - .03f, -5), new(3.1f, 2.5f, 1.5f))];
         board = Slab("board", new(-.27f, low - .025f, -soft.BoardHalf.Y), new(.27f, low, soft.BoardHalf.Y));
-        soft.PlateMiddle = new(.425f, 0); soft.PlateHalf = new(.13f, .15f); soft.PlateTop = low; Heat = new(volume, soft); Smoke = new(Heat); Juice = new(volume, soft, Heat);
+        soft.PlateMiddle = new(.425f, 0); soft.PlateHalf = new(.13f, .15f); soft.PlateTop = low; if (byHand) soft.Dish = Dish = new(low, low - MeatFire.Deep); Heat = new(volume, soft); Smoke = new(Heat); Juice = new(volume, soft, Heat);
         plate = Slab("plate", new(.295f, low - .025f, -.15f), new(.555f, low, .15f));
         knife = Knife();
-        if (fire) { Heat.Fire = Juice.Fire = Fire = new(soft, spit); soft.TableTop = Fire.Ground; if (spit) { soft.PlateOpen = true; Spit = new(volume, soft, Fire, new(.17f, low + .055f, .15f)); } camp = Fire.Camp.Still(Hash, soft.BoardHalf); if (kindle) Kindle = new(Fire); }
+        if (fire) { Heat.Fire = Juice.Fire = Fire = new(soft, spit) { Stake = byHand }; soft.TableTop = Fire.Ground; if (spit) { soft.PlateOpen = true; Spit = new(volume, soft, Fire, new(.17f, low + .055f, .15f), byHand); } Fire.Camp.Dish = Dish; camp = Fire.Camp.Still(Hash, soft.BoardHalf); if (kindle) Kindle = new(Fire); }
         ForwardMaterial M(string id, float roughness, Dictionary<string, Texture2DAsset>? textures = null) =>
             new(id, Vector4.One, 0, roughness, [255, 255, 255, 255], Hash, "MeatScene") { ProgramBinding = new(id, textures: textures) };
         var meat = new Dictionary<string, Texture2DAsset> { ["fiber"] = Image("longitudinal"), ["grain"] = Image("cross-section") }; var wood = new Dictionary<string, Texture2DAsset>();
@@ -224,6 +224,7 @@ internal sealed class MeatScene
                 m.Up![n] = up; var (p, normal) = m.Hooks[n].Cell >= 0 ? Soft.Deform(m.Hooks[n], up) : (m.Rest[n].Position, up);
                 if (done > 0) p += done * (m.Hooks[n].Cell >= 0 ? Soft.Deform(m.Hooks[n], m.Pucker![n].Way).Normal : m.Pucker![n].Way) * m.Pucker[n].Far;
                 if (p.Y < floor && p.Y > floor - .003f && (MathF.Abs(p.X) < .27f && MathF.Abs(p.Z) < deep || !Soft.PlateOpen && MathF.Abs(p.X - .425f) < .13f && MathF.Abs(p.Z) < .15f)) p.Y = floor; // contact points are 6 mm apart; hide what lies between them
+                else if (p.Y < floor && Soft.Dish?.Top(p) is { } wood && p.Y < wood.High + .0001f && p.Y > wood.High - .004f) p.Y = wood.High + .0001f;
                 vertices[n] = new(p, normal, shown[n]);
             }
         }); moving.Clear();
@@ -247,10 +248,12 @@ internal sealed class MeatScene
         return new(far > 1e-7f ? d / far : Vector3.UnitY, far, (At(p + new Vector3(e, 0, 0)) - d) / e, (At(p + new Vector3(0, e, 0)) - d) / e, (At(p + new Vector3(0, 0, e)) - d) / e);
     }
 
+    /// <summary>The wooden plate on its stump, in an evening with the stick.</summary>
+    public MeatDish? Dish { get; private set; }
     /// <summary>Lets cooking time pass.</summary>
     public void Cook(float seconds) { Heat.Advance(seconds); Juice.Take(seconds); }
     /// <summary>Moves what floats and flows. Call after the meat moved, in real time.</summary>
-    public void Flow(float dt) { Juice.Step(dt); if (Fire is not null) { if (Kindle is { Active: true }) { Kindle.Advance(dt); foreach (var (at, thick, rise) in Kindle.Smoke) Smoke.Wisp(at, thick, rise); Kindle.Smoke.Clear(); } Fire.Step(dt); foreach (var (at, thick) in Fire.Fumes) Smoke.Burst(at, thick); Fire.Fumes.Clear(); } Smoke.Step(dt, Juice); }
+    public void Flow(float dt) { Juice.Step(dt); Dish?.Step(Soft, dt); if (Fire is not null) { if (Kindle is { Active: true }) { Kindle.Advance(dt); foreach (var (at, thick, rise) in Kindle.Smoke) Smoke.Wisp(at, thick, rise); Kindle.Smoke.Clear(); } Fire.Step(dt); foreach (var (at, thick) in Fire.Fumes) Smoke.Burst(at, thick); Fire.Fumes.Clear(); } Smoke.Step(dt, Juice); }
 
     public ForwardCamera Camera()
     {
@@ -288,7 +291,7 @@ internal sealed class MeatScene
 
     /// <summary>The wet coat: the triangles of the drawn meat that carry juice, a hair outside it.</summary>
     public int FilmMeshes => meshes.Values.Count(m => m.Film is not null);
-    private int wetTurn; private ForwardMesh? onPlate, onBoard;
+    private int wetTurn; private ForwardMesh? onPlate, onBoard, inDish;
     private IEnumerable<ForwardMesh> Film()
     {
         // Where the meat rests, its coat is made anew only every sixth picture; the meshes take turns.
@@ -324,14 +327,14 @@ internal sealed class MeatScene
     {
         var list = new List<ForwardMesh>(meshes.Count + 2); var instances = new List<ForwardInstance>(meshes.Count + 2);
         void Add(ForwardMesh mesh, int material, Matrix4x4 world, bool shadow = false) { list.Add(mesh); instances.Add(new((uint)list.Count, list.Count - 1, material, world, shadow || material is not (3 or > 4), mesh.Id)); }
-        int air0 = materials.Length - 1; if (Fire is null) { Add(board, 1, Matrix4x4.Identity); Add(table, 3, Matrix4x4.Identity); Add(plate, 4, Matrix4x4.Identity); } else { Add(camp!, air0 - 1, Matrix4x4.Identity); Add(Fire.Bed(Hash), air0 - 1, Matrix4x4.Identity); if (Spit is not null) { var (mesh, world) = Spit.Draw(Hash); Add(mesh, air0 - 1, world, true); } if (Kindle is not null) foreach (var (mesh, world) in Kindle.Draw(Hash)) Add(mesh, air0 - 1, world, true); } foreach (var w in walls) Add(w, 3, Matrix4x4.Identity);
+        int air0 = materials.Length - 1; if (Fire is null) { Add(board, 1, Matrix4x4.Identity); Add(table, 3, Matrix4x4.Identity); Add(plate, 4, Matrix4x4.Identity); } else { Add(camp!, air0 - 1, Matrix4x4.Identity); Add(Fire.Bed(Hash), air0 - 1, Matrix4x4.Identity); if (Spit is not null) { var (mesh, world) = Spit.Draw(Hash); Add(mesh, air0 - 1, world, true); } if (Dish?.Salt(Hash) is { } salt) Add(salt, air0 - 1, Matrix4x4.Identity, true); if (Kindle is not null) foreach (var (mesh, world) in Kindle.Draw(Hash)) Add(mesh, air0 - 1, world, true); } foreach (var w in walls) Add(w, 3, Matrix4x4.Identity);
         if (meat) foreach (var m in meshes.Values) Add(m.Drawn, 0, Matrix4x4.Identity); if (meat && Skin is not null) foreach (var m in Sheet()) Add(m, 2, Matrix4x4.Identity);
         if (blade is { } k)
         {
             Vector3 x = k.B - k.A, y = -Vector3.Normalize(k.Along) * .035f, z = Vector3.Normalize(Vector3.Cross(x, y)) * .0012f, o = (k.A + k.B) / 2 + y / 2;
             Add(knife, 3, new(x.X, x.Y, x.Z, 0, y.X, y.Y, y.Z, 0, z.X, z.Y, z.Z, 0, o.X, o.Y, o.Z, 1), true);
         }
-        var camera = Camera(); if (ShowsJuice) { bool now = Filmed || onPlate is null; if (now || (InTurns ? cool % 3 == 1 : tick % 3 == 0)) onPlate = Juice.Plate.Mesh("juice-plate", BoardTop, Hash); if (now || (InTurns ? cool % 3 == 2 : tick % 3 == 0)) onBoard = Juice.Board.Mesh("juice-board", BoardTop, Hash); if (onPlate is { } a) Add(a, 7, Matrix4x4.Identity); if (onBoard is { } b) Add(b, 7, Matrix4x4.Identity); if (meat) foreach (var f in Film()) Add(f, 6, Matrix4x4.Identity); if (Juice.Mesh(Eye, Hash) is { } c) Add(c, 6, Matrix4x4.Identity); }
+        var camera = Camera(); if (ShowsJuice) { bool now = Filmed || onPlate is null; if (now || (InTurns ? cool % 3 == 1 : tick % 3 == 0)) onPlate = Juice.Plate.Mesh("juice-plate", BoardTop, Hash); if (now || (InTurns ? cool % 3 == 2 : tick % 3 == 0)) { onBoard = Juice.Board.Mesh("juice-board", BoardTop, Hash); inDish = Dish is { Out: true } ? Juice.Dish!.Mesh("juice-dish", Dish.Floor, Hash) : null; } if (onPlate is { } a) Add(a, 7, Matrix4x4.Identity); if (onBoard is { } b) Add(b, 7, Matrix4x4.Identity); if (inDish is { } h) Add(h, 7, Matrix4x4.Identity); if (meat) foreach (var f in Film()) Add(f, 6, Matrix4x4.Identity); if (Juice.Mesh(Eye, Hash) is { } c) Add(c, 6, Matrix4x4.Identity); }
         if (Fire is not null) Add(Fire.Mesh(Eye, Hash, Juice), air0, Matrix4x4.Identity);
         if (ShowsSmoke && Smoke.Mesh(Eye, Target, Hash) is { } air) Add(air, 5, Matrix4x4.Identity);
         string state = $"tick={tick};pieces={Soft.Pieces.Count};cuts={volume.CutLinks}";
@@ -346,8 +349,8 @@ internal sealed class MeatScene
         return new ForwardMesh("knife", [.. v], [.. idx], Hash, "MeatScene") { VertexColors = [.. Enumerable.Repeat(Vector4.One, v.Count)] };
         void Shape(Vector2[] line, float thick, float mark)
         {
-            foreach (float side in new[] { 1f, -1f }) { uint s = (uint)v.Count; v.Add(new(new((line[0].X + line[^1].X + line[2].X) / 3, 0, thick * side), Vector3.UnitZ * side, new(mark, 0))); foreach (var p in line) v.Add(new(new(p, thick * side), Vector3.UnitZ * side, new(mark, 0))); for (uint n = 0; n < line.Length; n++) { uint a = s + 1 + n, b = s + 1 + (n + 1) % (uint)line.Length; idx.AddRange(side > 0 ? [s, a, b] : [s, b, a]); } }
-            for (int n = 0; n < line.Length; n++) { Vector2 p = line[n], q = line[(n + 1) % line.Length]; var normal = Vector3.Normalize(new(q.Y - p.Y, p.X - q.X, 0)); uint s = (uint)v.Count; foreach (var c in new[] { new Vector3(p, -thick), new(q, -thick), new(q, thick), new(p, thick) }) v.Add(new(c, normal, new(mark, 0))); idx.AddRange([s, s + 1, s + 2, s, s + 2, s + 3]); }
+            foreach (float side in new[] { 1f, -1f }) { uint s = (uint)v.Count; foreach (var p in line.Prepend(new((line[0].X + line[^1].X + line[2].X) / 3, 0))) v.Add(new(new(p, thick * side), Vector3.UnitZ * side, new(mark + .05f + .8f * (p.X + .5f), p.Y + .5f))); for (uint n = 0; n < line.Length; n++) { uint a = s + 1 + n, b = s + 1 + (n + 1) % (uint)line.Length; idx.AddRange(side > 0 ? [s, a, b] : [s, b, a]); } }
+            for (int n = 0; n < line.Length; n++) { Vector2 p = line[n], q = line[(n + 1) % line.Length]; var normal = Vector3.Normalize(new(q.Y - p.Y, p.X - q.X, 0)); uint s = (uint)v.Count; foreach (var c in new[] { new Vector3(p, -thick), new(q, -thick), new(q, thick), new(p, thick) }) v.Add(new(c, normal, new(mark + .05f + .8f * (c.X + .5f), c.Y + .5f))); idx.AddRange([s, s + 1, s + 2, s, s + 2, s + 3]); }
         }
     }
     private static ForwardMesh Slab(string id, Vector3 lo, Vector3 hi)
@@ -424,7 +427,7 @@ internal static class MeatGlsl
                 if (vUv.x < 0.0034 + pixel) {
                     float torn = fast(q * vec3(300.0, 620.0, 620.0) + 3.0), patchy = fast(q * vec3(60.0, 110.0, 110.0) + 11.0);
                     float reach = 0.0004 + 0.0022 * torn * smoothstep(0.25, 0.85, patchy);
-                    rim = 1.0 - smoothstep(reach, reach + 0.0004 + pixel, vUv.x);
+                    rim = (1.0 - smoothstep(reach, reach + 0.0004 + pixel, vUv.x)) * (1.0 - 0.85 * cooked);
                     vec3 edge = mix(vec3(0.340, 0.050, 0.038), vec3(0.420, 0.180, 0.165), smoothstep(0.55, 0.8, patchy));
                     color = mix(color, edge, rim * mix(0.25, 0.75, patchy));
                 }
@@ -461,8 +464,12 @@ internal static class MeatGlsl
             // Cooking: the red turns pink, then grey-brown. The crust starts on the ridges, turns golden, dark, and at last black.
             float crust = 0.0;
             if (cooked > 0.0) {
-                float light = 0.55 + 0.45 * clamp(dot(color, vec3(1.1, 1.6, 1.6)) / 0.34, 0.0, 1.6), fat = clamp(seam + 0.6 * film, 0.0, 1.0);
-                vec3 pink = vec3(0.440, 0.135, 0.105), grey = mix(vec3(0.310, 0.150, 0.075), vec3(0.335, 0.200, 0.135), cut);
+                // Where a cut meets an outside that was drawn off, the two reds differ, but heat makes them one brown: each is measured against its own red.
+                float light = 0.30 + 0.70 * clamp(dot(color, vec3(1.1, 1.6, 1.6)) / mix(0.26, 0.36, cut), 0.0, 1.25), fat = clamp(seam + 0.6 * film * (1.0 - 0.75 * cooked), 0.0, 1.0);
+                float blotch = fast(q * vec3(48.0, 92.0, 92.0) + 57.0), weave = fast(q * vec3(70.0, 420.0, 420.0) + 9.0); light *= mix(1.0, (0.62 + 0.55 * blotch) * (0.72 + 0.48 * weave), cooked);
+                // Heat tightens the fibres: the smooth face becomes pebbled long before it browns.
+                float pebble = fast(q * vec3(95.0, 250.0, 250.0) + 71.0); dome += cooked * (0.0010 * pebble + 0.0006 * weave + 0.0002 * fast(q * vec3(420.0, 760.0, 760.0) + 5.0)); light *= mix(1.0, 0.70 + 0.45 * smoothstep(0.15, 0.65, pebble), cooked);
+                vec3 pink = mix(vec3(0.360, 0.128, 0.100), vec3(0.440, 0.098, 0.086), cut), grey = mix(vec3(0.300, 0.150, 0.085), vec3(0.330, 0.185, 0.118), 0.35 * cut + 0.45 * blotch);
                 vec3 done = cooked < 0.5 ? mix(color, pink * light, smoothstep(0.0, 0.5, cooked)) : mix(pink, grey, smoothstep(0.5, 0.95, cooked)) * light;
                 color = mix(done, vec3(0.52, 0.40, 0.25) * (0.7 + 0.5 * uneven), fat * cooked * 0.7);
                 float spots = 0.6 * fast(q * vec3(130.0, 210.0, 210.0) + 31.0) + 0.4 * uneven; crust = max(0.0, brown * (0.45 + 1.1 * spots));
@@ -492,7 +499,7 @@ internal static class MeatGlsl
             lean *= min(1.0, 0.9 / max(length(lean), 1e-5));
             materialWorldNormal = normalize(n - lean);
             float rough = mix(mix(0.40, 0.24, film), mix(0.31, 0.38, seam), cut) + 0.10 * (cloud - 0.5);
-            rough = mix(rough, 0.50, cooked * (1.0 - smoothstep(0.1, 0.8, crust))); rough = mix(rough, 0.29, smoothstep(0.2, 0.9, crust)); rough = mix(rough, 0.75, smoothstep(1.9, 3.2, crust));
+            rough = mix(rough, 0.40, cooked * (1.0 - smoothstep(0.1, 0.8, crust))); rough = mix(rough, 0.29, smoothstep(0.2, 0.9, crust)); rough = mix(rough, 0.75, smoothstep(1.9, 3.2, crust));
             materialRoughness = clamp(sqrt(rough * rough + 0.045 * (1.0 - near) + 0.02 * (1.0 - mid)), 0.16, 0.8);
             // The engine multiplies by the vertex colour, which carries the position here; undo that.
             materialBaseColor = color / max(vColor.rgb, vec3(0.05));
@@ -555,7 +562,7 @@ internal static class MeatGlsl
         """;
     /// <summary>Meat just out of its hide still wears its membrane: darker, purple flesh under a blue-silver film with a white web.</summary>
     public static readonly string Skinned = Meat.Replace("color = mix(color, vec3(0.330, 0.205, 0.215) * (0.75 + 0.5 * strand), film * (0.22 + 0.30 * cloud));", """
-        float web = smoothstep(0.55, 0.90, 0.6 * fast(q * vec3(38.0, 260.0, 260.0) + 63.0) + 0.4 * strand); film = (1.0 - cut) * smoothstep(0.30, 0.56, membrane + 0.10 * (strand - 0.5)); color *= mix(vec3(1.0), vec3(0.62, 0.55, 0.85), 1.0 - cut);
+        float web = smoothstep(0.55, 0.90, 0.6 * fast(q * vec3(38.0, 260.0, 260.0) + 63.0) + 0.4 * strand); film = (1.0 - cut) * smoothstep(0.30, 0.56, membrane + 0.10 * (strand - 0.5)); color *= mix(vec3(1.0), vec3(0.80, 0.62, 0.72), 1.0 - cut);
             color = mix(color, vec3(0.250, 0.235, 0.330) * (0.70 + 0.6 * strand), film * (0.30 + 0.40 * cloud)); color = mix(color, vec3(0.430, 0.400, 0.460), (1.0 - cut) * web * 0.30 * film);
         """);
     /// <summary>
@@ -563,14 +570,14 @@ internal static class MeatGlsl
     /// </summary>
     public static string Leg()
     {
-        string s = Skinned.Replace("smoothstep(0.30, 0.56, membrane", "smoothstep(0.47, 0.66, membrane").Replace("film * (0.30 + 0.40 * cloud)", "film * (0.10 + 0.62 * smoothstep(0.30, 0.70, 0.6 * cloud + 0.4 * strand))").Replace("web * 0.30 * film", "web * 0.22 * film").Replace("vec3(0.250, 0.235, 0.330) *", "vec3(0.215, 0.180, 0.250) *"); int from = s.IndexOf("// Two sheets between muscles", StringComparison.Ordinal), to = s.IndexOf("// Silverskin: a thin", StringComparison.Ordinal);
+        string s = Skinned.Replace("smoothstep(0.30, 0.56, membrane", "smoothstep(0.47, 0.66, membrane").Replace("film * (0.30 + 0.40 * cloud)", "film * (0.10 + 0.62 * smoothstep(0.30, 0.70, 0.6 * cloud + 0.4 * strand))").Replace("web * 0.30 * film", "web * 0.22 * film").Replace("vec3(0.250, 0.235, 0.330) *", "vec3(0.255, 0.205, 0.225) *"); int from = s.IndexOf("// Two sheets between muscles", StringComparison.Ordinal), to = s.IndexOf("// Silverskin: a thin", StringComparison.Ordinal);
         s = s[..from] + """
-            float uneven = fast(q * 95.0), seam = 0.0; vec2 own = muscle(p); float bone = step(1.2, vUv.y) * (1.0 - cut);
+            float uneven = fast(q * 95.0), seam = 0.0; vec2 own = muscle(p); float steep = length(vec2(dFdx(own.y), dFdy(own.y))) / max(pixel, 1e-7); float bone = step(1.2, vUv.y) * (1.0 - cut);
                 // No two muscles have quite the same red.
                 float shade = fract(own.x * 0.618); color *= mix(vec3(0.60, 0.74, 1.00), vec3(0.82, 0.92, 1.12), shade) * mix(vec3(1.0), vec3(0.66, 0.60, 0.80), cut);
                 if (own.y < 0.012 + 2.0 * pixel) {
                     float life = fast(q * vec3(24.0, 42.0, 42.0) + 9.0), wide = mix(0.0022, 0.0014, cut) * (0.35 + 1.5 * uneven * smoothstep(0.15, 0.75, life)) + 0.0011 * (fast(q * vec3(150.0, 520.0, 520.0) + 2.0) - 0.5);
-                    seam = (1.0 - smoothstep(max(wide, 0.0), max(wide, 0.0) + 0.0012 + pixel, own.y));
+                    seam = (1.0 - smoothstep(max(wide, 0.0), max(wide, 0.0) + 0.0012 + pixel, own.y)) * mix(1.0, smoothstep(0.35, 0.95, steep), cut); // a cut that runs along the sheet does not show its edge
                     color = mix(color, mix(vec3(0.440, 0.200, 0.185), vec3(0.640, 0.500, 0.450), life) * (0.80 + 0.4 * uneven), seam * (0.25 + 0.60 * uneven) * mix(smoothstep(0.10, 0.45, life), 1.0, cut));
                 }
                 // Tendon: pale, tight and streaked.

@@ -110,6 +110,7 @@ public sealed class MeatSkin
         var root = Enumerable.Range(0, x.Count).ToArray(); int Find(int n) { while (root[n] != n) n = root[n] = root[root[n]]; return n; }
         foreach (var (a, b, c) in faces) { root[Find(a)] = Find(b); root[Find(b)] = Find(c); } var size = new int[x.Count]; for (int n = 0; n < x.Count; n++) size[Find(n)]++; sheet = [.. root.Select((_, n) => Find(n))];
         if (faces.RemoveAll(f => size[Find(f.A)] <= 12) > 0) { var used = faces.SelectMany(f => new[] { f.A, f.B, f.C }).ToHashSet(); for (int n = 0; n < x.Count; n++) if (!used.Contains(n)) stuck[n] = true; held.RemoveAll(p => !used.Contains(p.Point)); }
+        drawn = new bool[x.Count]; foreach (var (a, b, c) in faces) drawn[a] = drawn[b] = drawn[c] = true;
         var sides = new Dictionary<(int, int), (int First, int Second)>();
         foreach (var f in faces) foreach (var (a, b, c) in new[] { (f.A, f.B, f.C), (f.B, f.C, f.A), (f.C, f.A, f.B) }) { var key = a < b ? (a, b) : (b, a); sides[key] = sides.TryGetValue(key, out var s) ? (s.First, c) : (c, -1); }
         border.Clear(); foreach (var f in faces) foreach (var (a, b) in new[] { (f.A, f.B), (f.B, f.C), (f.C, f.A) }) if (sides[a < b ? (a, b) : (b, a)].Second < 0) border.Add((a, b));
@@ -272,7 +273,9 @@ public sealed class MeatSkin
 
     private float Outside(Vector3 p) => (float)(Leg ? MeatLeg.Outer(new(p.X, p.Y, p.Z)) : MeatShapes.Haunch(new(p.X, p.Y, p.Z)));
     /// <summary>Whether some of the sheet still sticks to this lump.</summary>
-    public bool Covers(int piece) { for (int n = 0; n < x.Count; n++) if (stuck[n] && hooks[n].Cell >= 0 && soft.PieceAt(rest[n].Anchor) == piece) return true; return false; }
+    /// <summary>Hide that can be seen still sticks to this lump. Shreds that are no longer drawn, and a patch as small as a finger tip, do not count.</summary>
+    public bool Covers(int piece) { int many = 0; for (int n = 0; n < x.Count; n++) if (stuck[n] && n < drawn.Length && drawn[n] && hooks[n].Cell >= 0 && soft.PieceAt(rest[n].Anchor) == piece && ++many > 5) return true; return false; }
+    private bool[] drawn = []; // points that some triangle uses
 
     /// <summary>Lays the hide around the lump from one side over the top to the other: columns along the fibres, rows of even spacing around them.</summary>
     private void Wrap(MeatSurface surface)
