@@ -67,7 +67,7 @@ public sealed class MeatSkin
         for (int n = 0; n < x.Count; n++)
         {
             if (hang || hooks[n] == default) hooks[n] = soft.Attach(rest[n]); if (hooks[n].Cell < 0) { if (stuck[n]) { stuck[n] = false; changed = true; } continue; }
-            (on[n], up[n]) = soft.Deform(hooks[n], rest[n].Normal);
+            (on[n], up[n]) = soft.DeformNow(hooks[n], rest[n].Normal);
         }
         // Thick hide bridges the small bends of the meat: neighbours stand off the same way, or the gap below would stretch it.
         for (int turn = 0; fur && turn < 3; turn++) { for (int n = 0; n < x.Count; n++) smooth[n] = up[n] * 2; foreach (var l in links) if (l.Firm == 1) { smooth[l.A] += up[l.B]; smooth[l.B] += up[l.A]; } for (int n = 0; n < x.Count; n++) if (smooth[n].LengthSquared() > 1e-6f) up[n] = Vector3.Normalize(smooth[n]); }
@@ -91,7 +91,7 @@ public sealed class MeatSkin
             var key = (odd, soft.PieceAt(rest[kept].Anchor)); if (!made.TryGetValue(key, out int copy))
             {
                 copy = Add(rest[odd] with { Anchor = rest[kept].Anchor }); made[key] = copy; hooks[copy] = soft.Attach(rest[copy]);
-                if (hooks[copy].Cell >= 0) { var (p, normal) = soft.Deform(hooks[copy], rest[copy].Normal); x[copy] = place[copy] = p + normal * Gap; up[copy] = normal; } else x[copy] = place[copy] = x[kept];
+                if (hooks[copy].Cell >= 0) { var (p, normal) = soft.DeformNow(hooks[copy], rest[copy].Normal); x[copy] = place[copy] = p + normal * Gap; up[copy] = normal; } else x[copy] = place[copy] = x[kept];
             }
             faces[f] = (t.A == odd ? copy : t.A, t.B == odd ? copy : t.B, t.C == odd ? copy : t.C);
         }
@@ -293,7 +293,7 @@ public sealed class MeatSkin
             Vector3 Mix(Vector3 i, Vector3 j, Vector3 k) => i + (j - i) * u + (k - i) * w;
             found = (rest[n] with { Position = Mix(rest[a].Position, rest[b].Position, rest[c].Position), Normal = Vector3.Normalize(Mix(rest[a].Normal, rest[b].Normal, rest[c].Normal)) }, Mix(x[a], x[b], x[c]));
         }
-        if (found is not { } now) return; rest[n] = now.Uncut; x[n] = now.At; hooks[n] = soft.Attach(rest[n]); if (hooks[n].Cell >= 0) { var (p, normal) = soft.Deform(hooks[n], rest[n].Normal); place[n] = p + normal * Gap; up[n] = normal; }
+        if (found is not { } now) return; rest[n] = now.Uncut; x[n] = now.At; hooks[n] = soft.Attach(rest[n]); if (hooks[n].Cell >= 0) { var (p, normal) = soft.DeformNow(hooks[n], rest[n].Normal); place[n] = p + normal * Gap; up[n] = normal; }
     }
 
     /// <summary>Pinches the sheet where the line of sight meets it, if an edge or a loose part is near enough to get hold of. Returns the distance.</summary>

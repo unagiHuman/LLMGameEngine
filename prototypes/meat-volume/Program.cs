@@ -9,13 +9,14 @@ using Engine.Rendering;
 using Engine.Rendering.Vulkan;
 using MeatVolumePrototype;
 
-// MeatVolume check [report.txt] | soft [report.txt] [--quick] | shot <new folder> | bench <new folder> [--hidden] [--serial] [--old] | cost <new folder> | drive <new folder> | film <new folder> | look <new folder> | grill <new folder> | sizzle <new folder> | juicy <new folder> | sound <new file.wav> | frybench <new folder> | play     options: --grain 2, --speed 10, --mute
+// MeatVolume check [report.txt] | soft [report.txt] [--quick] | pace | shot <new folder> | bench <new folder> [--hidden] [--serial] [--old] | cost <new folder> | drive <new folder> | film <new folder> | look <new folder> | grill <new folder> | sizzle <new folder> | juicy <new folder> | sound <new file.wav> | frybench <new folder> | play     options: --grain 2, --speed 10, --mute
 string mode = args.Length > 0 ? args[0] : "play"; double grain = .002; float speed = 10;
 for (int n = 1; n < args.Length - 1; n++) if (args[n] == "--grain") grain = double.Parse(args[n + 1], System.Globalization.CultureInfo.InvariantCulture) / 1000;
 for (int n = 1; n < args.Length - 1; n++) if (args[n] == "--speed") speed = float.Parse(args[n + 1], System.Globalization.CultureInfo.InvariantCulture);
 if (mode == "soft") return SoftChecks.Run(args.Length > 1 && args[1][0] != '-' ? args[1] : null, args.Contains("--quick")) ? 0 : 1;
 if (mode == "heat") return HeatChecks.Run(args.Length > 1 ? args[1] : null) ? 0 : 1;
 if (mode == "sound") return SoundChecks.Run(args[1]) ? 0 : 1;
+if (mode == "pace") return Pace.Run(args.Contains("--long")) ? 0 : 1;
 if (mode == "check") return MeatChecks.Run(args.Length > 1 ? args[1] : null) ? 0 : 1;
 
 bool hidden = mode is "grill" or "sizzle" or "juicy" or "shot" or "look" or "drive" or "knife" or "peel" or "skinning" or "film" || args.Contains("--hidden");
@@ -39,12 +40,21 @@ try { if (mode == "shot") Shots(); else if (mode == "look") LookAtMeat(); else i
 finally { sound?.Dispose(); presenter.Dispose(); renderer.Dispose(); if (Directory.Exists(cook)) Directory.Delete(cook, true); }
 var left = renderer.Resources(); Console.WriteLine($"GPU resources left: {left.Live}"); return passed && left.Live == 0 ? 0 : 1;
 
-void NewMeat() { (volume, surface) = MeatChecks.Make(MeatShapes.Size, grain, MeatShapes.Haunch); soft = new(volume, surface); var old = scene; scene = new(volume, surface, soft, args.Contains("--plain"), skinned, furred) { Yaw = old.Yaw, Pitch = old.Pitch, Distance = old.Distance, Target = old.Target }; }
+void NewMeat() { (volume, surface) = MeatChecks.Make(MeatShapes.Size, grain, MeatShapes.Haunch); soft = new(volume, surface); var old = scene; scene = new(volume, surface, soft, args.Contains("--plain"), skinned, furred) { InTurns = old.InTurns, Yaw = old.Yaw, Pitch = old.Pitch, Distance = old.Distance, Target = old.Target }; }
 void Picture(string name) { scene.Move(); presenter.Present(scene.Frame(tick++, Shown()), true); Png(Path.Combine(output!, name + ".png"), presenter.CaptureDiagnosticRgba(), 1920, 1080); Console.WriteLine($"{name}: {soft.Pieces.Count} lumps"); }
 (Vector3, Vector3, Vector3)? Shown() => flat ?? (soft.Knife is { } k ? Vector3.Distance(k.A, k.B) < .2f ? (k.B - Vector3.Normalize(k.B - k.A) * Math.Min(.16f, scene.Distance * .5f), k.B, k.Travel) : (Vector3.Lerp(k.A, k.B, .5f) - Vector3.Normalize(k.B - k.A) * .12f, Vector3.Lerp(k.A, k.B, .5f) + Vector3.Normalize(k.B - k.A) * .12f, k.Travel) : null);
 void Rest(int steps) { for (int n = 0; n < steps; n++) soft.Step(); }
 void Look(float yaw, float pitch, float distance, Vector3 target) => (scene.Yaw, scene.Pitch, scene.Distance, scene.Target) = (yaw, pitch, distance, target);
 void Stroke(float place, int stopAt = 99) { int n = 0; soft.LiftBlade(); Vector3 half = new(0, 0, .13f), travel = Vector3.Normalize(new(.12f, -1, 0)), at = new(place - .0072f, scene.BoardTop + .115f, 0); for (; n < 41 && n < stopAt; n++, at += travel * .003f) { soft.Slice(at - half, at + half); soft.Knife = new(at - half, at + half, travel); soft.Step(); } if (n < stopAt) soft.LiftBlade(); scene.Refresh(all: true); }
+
+// For the benches: the call without its waiting for the GPU, the waiting, and whether the picture was handed over beside the last one. --hash compares pictures instead of times.
+(double Work, double Wait, bool Beside) Show(ForwardFrameInput frame, List<string> hashes)
+{
+    bool overlap = !args.Contains("--wait"), hash = args.Contains("--hash") && tick % 30 == 0; long from = Stopwatch.GetTimestamp(); double before = presenter.InspectFramePacing().OwnerFenceWaitMilliseconds; if (overlap) presenter.BeginPresent(frame); else presenter.Present(frame, hash);
+    double all = Stopwatch.GetElapsedTime(from).TotalMilliseconds; var pacing = presenter.InspectFramePacing(); double wait = pacing.OwnerFenceWaitMilliseconds - before;
+    if (hash) { if (overlap) presenter.EndPresent(true); hashes.Add($"{tick} {Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(presenter.CaptureDiagnosticRgba()))[..16]}"); }
+    return (all - wait, wait, overlap && pacing.FallbackReason is null);
+}
 
 void Shots()
 {
@@ -108,7 +118,7 @@ static float Smooth(float t) { t = Math.Clamp(t, 0, 1); return t * t * (3 - 2 * 
 void Bench()
 {
     // Strokes at real speed. Every stage is timed; the meat moves in a second thread while the picture is presented.
-    var rows = new List<(double Cut, double Step, double Shape, double Present, double Interval, int Lumps)>(); if (args.Contains("--serial")) Console.WriteLine("steps are not run beside the picture"); int lumps = 0, points = 0; Rest(20);
+    var rows = new List<(double Cut, double Step, double Shape, double Gather, double Present, double Wait, double Interval, int Lumps, bool Beside, double Late, double Pause)>(); if (args.Contains("--serial")) Console.WriteLine("steps are not run beside the picture"); int lumps = 0, points = 0; var hashes = new List<string>(); Rest(20);
     long previous = Stopwatch.GetTimestamp(); var clock = Stopwatch.StartNew(); Vector3 half = new(0, 0, .13f), travel = Vector3.Normalize(new(.12f, -1, 0)), at = default; Task<double>? step = null;
     for (int frame = 0; frame < 1140 && window.IsOpen && clock.Elapsed.TotalSeconds < 45; frame++)
     {
@@ -116,19 +126,23 @@ void Bench()
         if (k >= 12) { } // let the pile come to rest
         else if (phase == 0) { at = new(.085f - k * .0056f - .0072f, scene.BoardTop + .115f, 0); soft.LiftBlade(); }
         if (k >= 12) phase = 60; if (phase < 41) { soft.Slice(at - half, at + half); soft.Knife = new(at - half, at + half, travel); at += travel * .003f; scene.Refresh(); } else if (phase == 41) soft.LiftBlade();
-        long t2 = Stopwatch.GetTimestamp(); scene.Move(); long t3 = Stopwatch.GetTimestamp(); var input = scene.Frame(tick++, Shown()) with { DepthPrepass = !args.Contains("--old") };
+        long t2 = Stopwatch.GetTimestamp(); scene.Ready();
         step = Task.Run(() => { long s = Stopwatch.GetTimestamp(); soft.Step(); return Ms(s, Stopwatch.GetTimestamp()); }); if (args.Contains("--serial")) step.Wait();
-        presenter.Present(input); long t4 = Stopwatch.GetTimestamp();
-        if (frame >= 30) rows.Add((Ms(t1, t2), moved, Ms(t2, t3), Ms(t3, t4), Ms(previous, t0), k)); previous = t0; lumps = soft.Pieces.Count; points = (int)scene.UploadedVertices;
+        scene.Follow(); long t3 = Stopwatch.GetTimestamp(); var input = scene.Frame(tick++, Shown()) with { DepthPrepass = !args.Contains("--old") }; double gather = Ms(t3, Stopwatch.GetTimestamp());
+        var shown = Show(input, hashes);
+        if (frame >= 30) rows.Add((Ms(t1, t2), moved, Ms(t2, t3), gather, shown.Work, shown.Wait, Ms(previous, t0), k, shown.Beside, Ms(t0, t1), GC.GetTotalPauseDuration().TotalMilliseconds)); previous = t0; lumps = soft.Pieces.Count; points = (int)scene.UploadedVertices;
     }
     step?.Wait(); if (rows.Count < 300) { string stop = $"NOT MEASURED: only {rows.Count} usable frames in {clock.Elapsed.TotalSeconds:F0} s.\n"; Console.Write(stop); File.WriteAllText(Path.Combine(output!, "bench.txt"), stop); return; }
     var text = new StringBuilder($"{(hidden ? "hidden window" : "visible window")}, grain {grain * 1000} mm, {rows.Count} frames, {renderer.DeviceInfo.Name}, 1920x1080, finally {lumps} lumps, {soft.CellCount} cells, {points} drawn points\n");
     foreach (var (name, set) in new[] { ("strokes 1-4", rows.Where(r => r.Lumps < 4).ToArray()), ("strokes 5-8", rows.Where(r => r.Lumps is >= 4 and < 8).ToArray()), ("strokes 9-12", rows.Where(r => r.Lumps is >= 8 and < 12).ToArray()), ("2-4 s after", rows.Where(r => r.Lumps >= 13).TakeLast(120).ToArray()) })
     {
-        if (set.Length == 0) continue; string Q(Func<(double Cut, double Step, double Shape, double Present, double Interval, int Lumps), double> f) { var v = set.Select(f).Order().ToArray(); return $"{v[v.Length / 2]:F2} / {v[(int)(v.Length * .95)]:F2} / {v[^1]:F2}"; }
-        text.AppendLine($"{name} median / p95 / worst ms: cut {Q(r => r.Cut)} | motion {Q(r => r.Step)} | shape {Q(r => r.Shape)} | present {Q(r => r.Present)} | frame interval {Q(r => r.Interval)} | over 20 ms: {set.Count(r => r.Interval > 20)} of {set.Length}");
+        if (set.Length == 0) continue; string Q(Func<(double Cut, double Step, double Shape, double Gather, double Present, double Wait, double Interval, int Lumps, bool Beside, double Late, double Pause), double> f) { var v = set.Select(f).Order().ToArray(); return $"{v[v.Length / 2]:F2} / {v[(int)(v.Length * .95)]:F2} / {v[^1]:F2}"; }
+        text.AppendLine($"{name} median / p95 / worst ms: cut {Q(r => r.Cut)} | motion {Q(r => r.Step)} | shape {Q(r => r.Shape)} | gathering {Q(r => r.Gather)} | present, own work {Q(r => r.Present)} | waiting for the GPU or screen {Q(r => r.Wait)} | handed over beside the last: {set.Count(r => r.Beside)} | frame interval {Q(r => r.Interval)} | over 20 ms: {set.Count(r => r.Interval > 20)} of {set.Length}");
     }
-    Console.Write(text); File.WriteAllText(Path.Combine(output!, "bench.txt"), text.ToString());
+    // An interval runs from one start to the next, so it belongs to the work of the row before it, and to the wait for the meat at its own start.
+    foreach (int n in Enumerable.Range(1, rows.Count - 1).Where(n => rows[n].Interval > 16.7).OrderByDescending(n => rows[n].Interval).Take(24)) { var r = rows[n - 1]; text.AppendLine($"  slow {rows[n].Interval:F1}, stroke {r.Lumps + 1}, picture {n}: meat late {r.Late:F1} (its step {r.Step:F1}), cut {r.Cut:F1}, shape {r.Shape:F1}, present {r.Present:F1}, wait {r.Wait:F1}, collecting {rows[n].Pause - r.Pause:F1} or before {r.Pause - rows[Math.Max(0, n - 2)].Pause:F1}"); }
+    text.AppendLine($"  waits: {string.Join(", ", (presenter.InspectFramePacing().OwnerFenceWaitReasons ?? []).Select(w => $"{w.Reason} {w.Count} times {w.Milliseconds:F0} ms"))}; collections {GC.CollectionCount(0)} {GC.CollectionCount(1)} {GC.CollectionCount(2)}, pauses {GC.GetTotalPauseDuration().TotalMilliseconds:F0} ms, allocated {GC.GetTotalAllocatedBytes() >> 20} MB");
+    if (hashes.Count > 0) File.WriteAllLines(Path.Combine(output!, "hashes.txt"), hashes); Console.Write(text); File.WriteAllText(Path.Combine(output!, "bench.txt"), text.ToString());
     static double Ms(long a, long b) => (b - a) * 1000.0 / Stopwatch.Frequency;
 }
 
@@ -163,10 +177,11 @@ void StartTurning(Hand hand)
 }
 
 // One sixtieth of a second for the meat, the turning and, ten times a second, the heat.
-void Live()
+// The meat moves while the picture is still being put together; what else the picture shows waits until it is.
+void Live(ManualResetEventSlim? gathered = null)
 {
     if (turning is { } t) { if (!soft.Holding || t.Tick > HeatChecks.Turning) { soft.Release(); turning = null; } else { var (to, turn) = HeatChecks.TurnAt(t.Tick, t.From, t.Axis); soft.MoveHand(to); soft.TurnHand(turn); turning = t with { Tick = t.Tick + 1 }; } }
-    soft.Step(); scene.Skin?.Step(); scene.Flow(MeatSoft.StepTime); cooking += MeatSoft.StepTime; if (cooking > .0999f) { scene.Cook(cooking * speed); cooking = 0; }
+    soft.Step(); gathered?.Wait(); scene.Skin?.Step(); scene.Flow(MeatSoft.StepTime); cooking += MeatSoft.StepTime; if (cooking > .0999f) { scene.Cook(cooking * speed); cooking = 0; }
 }
 
 // Three thick slices fry side by side while the picture is presented as in play.
@@ -178,24 +193,24 @@ void FryBench()
         int a = anchors[k]; if (!soft.GrabMiddle(a)) throw new InvalidOperationException("no slice"); var from = soft.Hand; var up = Vector3.Normalize(soft.At(a + 2) - soft.At(a - 2)); var axis = Vector3.Cross(up, Vector3.UnitY); var lay = axis.Length() < .05f ? Quaternion.Identity : Quaternion.CreateFromAxisAngle(Vector3.Normalize(axis), MathF.Acos(Math.Clamp(up.Y, -1, 1)));
         for (int n = 0; n < 110; n++) { float b = Smooth((n - 25) / 50f); var at = Vector3.Lerp(from + new Vector3(0, .12f * Smooth(n / 35f), 0), new Vector3(.36f + .065f * k, scene.BoardTop + .105f, (k - 1) * .09f), b); at.Y -= .095f * Smooth((n - 75) / 30f); soft.MoveHand(at); soft.TurnHand(Quaternion.Slerp(Quaternion.Identity, lay, b)); soft.Step(); } soft.Release(); Rest(20);
     }
-    sound = new(true, muted: true); scene.Refresh(all: true); Look(.30f, .55f, .62f, new(.24f, -.03f, 0)); var rows = new List<(double Move, double Shape, double Interval)>(); var build = new List<double>(); scene.ShowsJuice = !args.Contains("--dry"); long previous = Stopwatch.GetTimestamp(); Task<double>? step = null;
+    scene.InTurns = !args.Contains("--hash"); sound = new(true, muted: true); scene.Refresh(all: true); Look(.30f, .55f, .62f, new(.24f, -.03f, 0)); var rows = new List<(double Move, double Shape, double Present, double Wait, double Interval, bool Beside)>(); var build = new List<double>(); var hashes = new List<string>(); scene.ShowsJuice = !args.Contains("--dry"); long previous = Stopwatch.GetTimestamp(); Task<double>? step = null;
     for (int frame = 0; frame < 900 && window.IsOpen; frame++)
     {
-        window.PumpEvents(); double moved = step?.Result ?? 0; long t0 = Stopwatch.GetTimestamp(); scene.Move(); double shape = Stopwatch.GetElapsedTime(t0).TotalMilliseconds; sound.Step(scene.Heat.Vents, 1 / 60f, scene.Juice.Boiling); long t1 = Stopwatch.GetTimestamp(); var input = scene.Frame(tick++, null); if (frame >= 60) build.Add(Stopwatch.GetElapsedTime(t1).TotalMilliseconds); step = Task.Run(() => { long s = Stopwatch.GetTimestamp(); Live(); return Stopwatch.GetElapsedTime(s).TotalMilliseconds; }); presenter.Present(input);
-        long now = Stopwatch.GetTimestamp(); if (frame >= 60) rows.Add((moved, shape, (now - previous) * 1000.0 / Stopwatch.Frequency)); previous = now; if (args.Contains("--progress") && frame % 60 == 0) Console.WriteLine($"frame {frame}, {(rows.Count > 0 ? rows[^1].Interval : 0):F0} ms, collections {GC.CollectionCount(0)} {GC.CollectionCount(1)} {GC.CollectionCount(2)}, allocated {GC.GetTotalAllocatedBytes() >> 20} MB, live {GC.GetTotalMemory(false) >> 20} MB, film meshes {scene.FilmMeshes}, beads {scene.Juice.Count}");
+        window.PumpEvents(); double moved = step?.Result ?? 0; long t0 = Stopwatch.GetTimestamp(); scene.Ready(); sound.Step(scene.Heat.Vents, 1 / 60f, scene.Juice.Boiling); var gathered = new ManualResetEventSlim(); step = Task.Run(() => { long s = Stopwatch.GetTimestamp(); Live(gathered); return Stopwatch.GetElapsedTime(s).TotalMilliseconds; }); scene.Follow(); double shape = Stopwatch.GetElapsedTime(t0).TotalMilliseconds; long t1 = Stopwatch.GetTimestamp(); var input = scene.Frame(tick++, null); if (frame >= 60) build.Add(Stopwatch.GetElapsedTime(t1).TotalMilliseconds); gathered.Set(); var shown = Show(input, hashes);
+        long now = Stopwatch.GetTimestamp(); if (frame >= 60 && args.Contains("--slow") && Stopwatch.GetElapsedTime(previous, now).TotalMilliseconds > 20) Console.WriteLine($"  slow {frame}: moved {moved:F1}, shape {shape:F1}, gather {build[^1]:F1}, present {shown.Work:F1}, wait {shown.Wait:F1}, all {Stopwatch.GetElapsedTime(previous, now).TotalMilliseconds:F1}"); if (frame >= 60) rows.Add((moved, shape, shown.Work, shown.Wait, (now - previous) * 1000.0 / Stopwatch.Frequency, shown.Beside)); previous = now; if (args.Contains("--progress") && frame % 60 == 0) Console.WriteLine($"frame {frame}, {(rows.Count > 0 ? rows[^1].Interval : 0):F0} ms, collections {GC.CollectionCount(0)} {GC.CollectionCount(1)} {GC.CollectionCount(2)}, allocated {GC.GetTotalAllocatedBytes() >> 20} MB, live {GC.GetTotalMemory(false) >> 20} MB, film meshes {scene.FilmMeshes}, beads {scene.Juice.Count}");
     }
-    step?.Wait(); var gpu = new StringBuilder(); foreach (var (smoke, wet) in new[] { (true, true), (false, true), (true, false), (false, false) })
+    step?.Wait(); presenter.EndPresent(); if (hashes.Count > 0) File.WriteAllLines(Path.Combine(output!, "hashes.txt"), hashes); var gpu = new StringBuilder(); foreach (var (smoke, wet) in new[] { (true, true), (false, true), (true, false), (false, false) })
     {
         scene.ShowsSmoke = smoke; scene.ShowsJuice = wet; var sum = new Dictionary<string, List<double>>(); for (int n = 0; n < 16; n++) { var t = presenter.PresentWithTimings(scene.Frame(tick++, null)); if (n >= 4) foreach (var q in t.Passes) { if (!sum.TryGetValue(q.PassId, out var l)) sum[q.PassId] = l = []; l.Add(q.GpuMilliseconds ?? 0); } }
         gpu.AppendLine($"GPU ms {(smoke ? "with" : "without")} smoke, {(wet ? "with" : "without")} juice: " + string.Join(", ", sum.Select(q => (q.Key, q.Value.Order().ElementAt(q.Value.Count / 2))).Where(q => q.Item2 > .05).Select(q => $"{q.Key} {q.Item2:F2}")));
     }
-    scene.ShowsSmoke = scene.ShowsJuice = true; build.Sort(); string Q(Func<(double Move, double Shape, double Interval), double> f) { var v = rows.Select(f).Order().ToArray(); return $"{v[v.Length / 2]:F2} / {v[(int)(v.Length * .95)]:F2} / {v[^1]:F2}"; }
-    string text = $"three slices frying, {scene.Heat.ActiveGrains} warm grains, {rows.Count} frames, cooked for {scene.Heat.Seconds:F0} s, middles {string.Join(" ", anchors.Select(a => scene.Heat.Temperature[a].ToString("F0")))} degrees\nmedian / p95 / worst ms: motion and heat {Q(r => r.Move)} | shape and colour {Q(r => r.Shape)} | gathering the picture {build[build.Count / 2]:F2} / {build[(int)(build.Count * .95)]:F2} / {build[^1]:F2} | frame interval {Q(r => r.Interval)} | over 20 ms: {rows.Count(r => r.Interval > 20)} of {rows.Count}\n{JuiceNow()}\n{scene.Smoke.Count} clouds; sound (muted): {sound.Status}\n{gpu}"; Console.Write(text); File.WriteAllText(Path.Combine(output!, "fry.txt"), text);
+    scene.ShowsSmoke = scene.ShowsJuice = true; build.Sort(); string Q(Func<(double Move, double Shape, double Present, double Wait, double Interval, bool Beside), double> f) { var v = rows.Select(f).Order().ToArray(); return $"{v[v.Length / 2]:F2} / {v[(int)(v.Length * .95)]:F2} / {v[^1]:F2}"; }
+    string text = $"three slices frying, {scene.Heat.ActiveGrains} warm grains, {rows.Count} frames, cooked for {scene.Heat.Seconds:F0} s, middles {string.Join(" ", anchors.Select(a => scene.Heat.Temperature[a].ToString("F0")))} degrees\nmedian / p95 / worst ms: motion and heat {Q(r => r.Move)} | shape and colour {Q(r => r.Shape)} | gathering the picture {build[build.Count / 2]:F2} / {build[(int)(build.Count * .95)]:F2} / {build[^1]:F2} | present, own work {Q(r => r.Present)} | waiting for the GPU or screen {Q(r => r.Wait)} | handed over beside the last: {rows.Count(r => r.Beside)} | frame interval {Q(r => r.Interval)} | over 20 ms: {rows.Count(r => r.Interval > 20)} of {rows.Count}\n{JuiceNow()}\n{scene.Smoke.Count} clouds; sound (muted): {sound.Status}\n{gpu}"; Console.Write(text); File.WriteAllText(Path.Combine(output!, "fry.txt"), text);
 }
 
 void Play()
 {
-    sound = new(true, args.Contains("--mute")); var hand = new Hand(); float wheel = 0; window.PresentationWheel += d => wheel += d; double owed = 0; scene.Distance = .85f; scene.Target = new(.17f, -.03f, 0); scene.Yaw = .30f; long last = Stopwatch.GetTimestamp(); Task? moving = null;
+    scene.InTurns = true; sound = new(true, args.Contains("--mute")); var hand = new Hand(); float wheel = 0; window.PresentationWheel += d => wheel += d; double owed = 0; scene.Distance = .85f; scene.Target = new(.17f, -.03f, 0); scene.Yaw = .30f; long last = Stopwatch.GetTimestamp(); Task? moving = null;
     while (window.IsOpen)
     {
         var input = window.PumpEvents(); var pointers = window.TakePointerEvents(); moving?.Wait(); if (!window.IsOpen || input["exit"].Pressed) break;
@@ -206,14 +221,14 @@ void Play()
         if (input["turn"].Pressed) { hand.Lifted = null; StartTurning(hand); }
         if (wheel != 0) { scene.Distance = Math.Clamp(scene.Distance * MathF.Exp(-wheel * .0008f), .15f, 1.2f); wheel = 0; }
         foreach (var e in pointers) Pointer(hand, e.Kind, e.Button, new(e.Position.X / Math.Max(1, e.SurfaceWidth), e.Position.Y / Math.Max(1, e.SurfaceHeight)));
-        Finish(hand); scene.Move(); var frame = scene.Frame(tick++, Shown()) with { Ui = Gauge(hand) };
+        Finish(hand); scene.Ready(); var blade = Shown(); var gauge = Gauge(hand); var gathered = new ManualResetEventSlim();
         // The sound keeps up with the picture and plays on its own thread. The meat keeps real time; after a long pause it does not try to catch up.
         long now = Stopwatch.GetTimestamp(); owed = Math.Min(owed + Stopwatch.GetElapsedTime(last, now).TotalSeconds, 2.5 * MeatSoft.StepTime); last = now; int steps = 0; sound.Step(scene.Heat.Vents, 1 / 60f, scene.Juice.Boiling); while (owed >= MeatSoft.StepTime * .98) { owed -= MeatSoft.StepTime; steps++; }
         // Ten times a second the heat takes one step of cooking time. While a lump is turned over, the meat follows a fixed movement.
         moving = Task.Run(() =>
         {
-            for (int n = 0; n < steps; n++) Live();
-        }); presenter.BeginPresent(frame);
+            for (int n = 0; n < steps; n++) Live(gathered);
+        }); scene.Follow(); var frame = scene.Frame(tick++, blade) with { Ui = gauge }; gathered.Set(); presenter.BeginPresent(frame);
     }
     moving?.Wait();
 }

@@ -65,17 +65,20 @@ public sealed class MeatHeat
     }
 
     /// <summary>Lets the given cooking time pass. Call it after the meat moved.</summary>
-    public void Advance(float seconds)
+    public void Advance(float seconds) => Team.During(() => Pass(seconds));
+    private void Pass(float seconds)
     {
         if (seconds <= 0) return; Seconds += seconds; Watch(); if (active.Length == 0) { Vents = []; return; } Measure();
         int steps = (int)MathF.Ceiling(seconds / 1f); for (int n = 0; n < steps; n++) Step(seconds / steps);
         Tell(); Count(seconds); Version++;
     }
 
+    private bool[] foot = []; private Gather[] sums = [];
+
     /// <summary>Adds up what every lump gave off since the last call.</summary>
     private void Count(float seconds)
     {
-        var vents = new Dictionary<int, Vent>(); float side = (float)(volume.H * volume.H); Vent Of(int grain) { int piece = soft.PieceOf(grain); if (!vents.TryGetValue(piece, out var v)) vents[piece] = v = new() { Piece = piece }; return v; }
+        var vents = new Dictionary<int, Vent>(); float side = (float)(volume.H * volume.H); Vent? last = null; Vent Of(int grain) { int piece = soft.PieceOf(grain); if (last?.Piece == piece) return last; if (!vents.TryGetValue(piece, out last)) vents[piece] = last = new() { Piece = piece }; return last; }
         for (int n = 0; n < faces.Length; n++)
         {
             ref var f = ref faces[n]; var v = Of(f.Grain); float grams = f.Steam * f.Share * side * 1000 / seconds; v.Contact += f.Press * f.Share * side; v.Smoke += f.Smoke * f.Share * side / seconds;
@@ -85,7 +88,15 @@ public sealed class MeatHeat
         foreach (int i in active) { if (boiled[i] != 0) { Of(i).Boiling += boiled[i] * 1000 / seconds; boiled[i] = 0; } if (oozed[i] != 0) { Of(i).Juice += oozed[i] * 1000; oozed[i] = 0; } }
         foreach (var (site, grams) in wounds) { var v = Of(site.Grain); v.Wounds.Add(site); v.Bleeding += grams; } wounds.Clear();
         // Steam made under a lump comes out around its foot.
-        foreach (var v in vents.Values) if (v.Contact > 0) for (int n = 0; n < faces.Length; n++) { ref var f = ref faces[n]; if (f.Press <= .1f && soft.PieceOf(f.Grain) == v.Piece && soft.FaceAt(f.Grain, f.Axis, f.Way * f.Depth) is { } at && at.Point.Y < soft.PlateTop + .006f && at.Way.Y < .6f) v.Rim.Add(n); }
+        foreach (var v in vents.Values)
+        {
+            if (v.Contact <= 0 || !byPiece.TryGetValue(v.Piece, out var own)) continue; if (foot.Length < own.Count) foot = new bool[own.Count * 5 / 4];
+            Team.Each((own.Count + 511) / 512, part =>
+            {
+                for (int k = part * 512; k < Math.Min(own.Count, part * 512 + 512); k++) { ref var f = ref faces[own[k]]; foot[k] = f.Press <= .1f && soft.FaceAt(f.Grain, f.Axis, f.Way * f.Depth) is { } at && at.Point.Y < soft.PlateTop + .006f && at.Way.Y < .6f; }
+            });
+            for (int k = 0; k < own.Count; k++) if (foot[k]) v.Rim.Add(own[k]);
+        }
         Vents = [.. vents.Values];
     }
 
@@ -95,7 +106,7 @@ public sealed class MeatHeat
         var wanted = Bath is null ? soft.LumpsOnPlate() : [.. Enumerable.Range(0, volume.Inside.Length).Where(i => volume.Inside[i]).Select(soft.PieceOf).Distinct()];
         bool cut = seenVersion != soft.Version;
         if (cut) { for (int i = 0; i < Temperature.Length; i++) if (volume.Inside[i] && Temperature[i] > Room + 2) wanted.Add(soft.PieceOf(i)); }
-        else foreach (int i in active) if (Temperature[i] > Room + 2) wanted.Add(soft.PieceOf(i));
+        else { int last = int.MinValue; foreach (int i in active) if (Temperature[i] > Room + 2 && soft.PieceOf(i) is var piece && piece != last) wanted.Add(last = piece); }
         if (!cut && wanted.SetEquals(hot)) return;
         foreach (var f in faces) dryness[(f.Grain, f.Axis * 2 + (f.Way > 0 ? 1 : 0))] = f.Dry;
         hot = wanted; seenVersion = soft.Version; var grains = new List<int>(); var links = new List<byte>(); var open = new List<Face>();
@@ -127,7 +138,7 @@ public sealed class MeatHeat
     private int Inward(int grain, int axis, int way) { int next = grain - way * volume.Step(axis); return volume.Linked(Math.Min(grain, next), axis) && volume.Inside[next] ? next : grain; }
 
     /// <summary>How far each open face is from the plate. Infinite when it does not look at it.</summary>
-    private void Measure() => Parallel.For(0, (faces.Length + 1023) / 1024, part =>
+    private void Measure() => Team.Each((faces.Length + 1023) / 1024, part =>
     {
         for (int n = part * 1024; n < Math.Min(faces.Length, part * 1024 + 1024); n++) { ref var f = ref faces[n]; f.Height = float.PositiveInfinity; f.Gap = Bath is null ? soft.PlateGap(f.Grain, f.Axis, f.Way * f.Depth, out f.Height) : 0; }
     });
@@ -140,7 +151,7 @@ public sealed class MeatHeat
     private void Step(float dt)
     {
         float h = (float)volume.H, spread = Conductivity / HeatPerVolume / (h * h) * dt; int sy = volume.Step(1), sz = volume.Step(2); float[] now = Temperature, then = next;
-        Parallel.For(0, (active.Length + 2047) / 2048, part =>
+        Team.Each((active.Length + 2047) / 2048, part =>
         {
             for (int n = part * 2048; n < Math.Min(active.Length, part * 2048 + 2048); n++)
             {
@@ -150,7 +161,7 @@ public sealed class MeatHeat
             }
         });
         // Faces of one grain lie next to each other in the list, so a part may start only at a new grain.
-        int parts = Math.Max(1, faces.Length / 1024); Parallel.For(0, parts, part =>
+        int parts = Math.Max(1, faces.Length / 1024); Team.Each(parts, part =>
         {
             int start = Edge(part), stop = Edge(part + 1); float room = .5f * Vapour(Room);
             for (int n = start; n < stop; n++)
@@ -179,7 +190,7 @@ public sealed class MeatHeat
                 if (crust > 115) Brown[i] = Math.Min(4, Brown[i] + f.Part * f.Dry * dt / 420 * MathF.Pow(2, (crust - 160) / 11));
             }
         });
-        Parallel.For(0, (active.Length + 2047) / 2048, part =>
+        Team.Each((active.Length + 2047) / 2048, part =>
         {
             for (int n = part * 2048; n < Math.Min(active.Length, part * 2048 + 2048); n++)
             {
@@ -189,22 +200,23 @@ public sealed class MeatHeat
                 float quick = 1 - MathF.Exp(-dt / 12); float c = Ease(52, 74, t), s = Ease(58, 84, t); if (c > Cooked[i]) Cooked[i] += (c - Cooked[i]) * quick; if (s > Firm[i]) { float more = (s - Firm[i]) * quick; Firm[i] += more; Water[i] = Math.Max(.1f, Water[i] - .33f * more); float drop = .5f * .33f * more * WaterPerVolume * h * h * h; boiled[i] += drop; oozed[i] += drop; }
             }
         });
-        Parallel.For(0, (active.Length + 4095) / 4096, part => { for (int n = part * 4096; n < Math.Min(active.Length, part * 4096 + 4096); n++) now[active[n]] = then[active[n]]; });
+        Team.Each((active.Length + 4095) / 4096, part => { for (int n = part * 4096; n < Math.Min(active.Length, part * 4096 + 4096); n++) now[active[n]] = then[active[n]]; });
         int Edge(int part) { if (part >= parts) return faces.Length; int n = (int)((long)faces.Length * part / parts); while (n > 0 && n < faces.Length && faces[n].Grain == faces[n - 1].Grain) n++; return n; }
     }
 
     /// <summary>Tells every warm cell how firm it became and how far it should shrink, on its hot side more than on its cool side.</summary>
     private void Tell()
     {
-        var sums = new Dictionary<int, Gather>(); foreach (int i in active)
+        int cells = 0; foreach (int i in active) cells = Math.Max(cells, soft.CellOf(i) + 1); if (sums.Length < cells) sums = new Gather[cells * 5 / 4]; Array.Clear(sums); foreach (int i in active)
         {
-            int cell = soft.CellOf(i); if (cell < 0) continue; ref var g = ref System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(sums, cell, out _);
+            int cell = soft.CellOf(i); if (cell < 0) continue; ref var g = ref sums[cell];
             const int S = MeatSoft.Side; var u = (new Vector3(i % volume.Nx % S, i / volume.Nx % volume.Ny % S, i / (volume.Nx * volume.Ny) % S) - new Vector3((S - 1) / 2f)) * (2f / S);
             // Fibres run along x. They first grow thinner, then shorter.
             float across = .05f * Cooked[i] + .05f * Firm[i], along = .14f * Firm[i]; g.Count++; g.Place += u; g.Square += u * u; g.Across += across; g.Along += along; g.AcrossAt += u * across; g.AlongAt += u * along; g.Firm += Firm[i]; g.Cooked += Cooked[i];
         }
-        foreach (var (cell, g) in sums)
+        for (int cell = 0; cell < cells; cell++)
         {
+            ref readonly var g = ref sums[cell]; if (g.Count == 0) continue;
             float n = g.Count; Vector3 mid = g.Place / n, wide = g.Square / n - mid * mid + new Vector3(.08f); float across = g.Across / n, along = g.Along / n;
             Vector3 a = Vector3.Clamp((g.AcrossAt / n - mid * across) / wide, new(-.08f), new(.08f)), l = Vector3.Clamp((g.AlongAt / n - mid * along) / wide, new(-.08f), new(.08f));
             across -= Vector3.Dot(a, mid); along -= Vector3.Dot(l, mid); soft.Shape(cell, new(1 - Math.Clamp(along, 0, .2f), 1 - Math.Clamp(across, 0, .15f), 1 - Math.Clamp(across, 0, .15f)), a, l, 1 + .8f * g.Cooked / n + 2.6f * g.Firm / n);

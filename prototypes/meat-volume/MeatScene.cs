@@ -14,7 +14,7 @@ internal sealed class MeatScene
     private static readonly string Hash = Convert.ToHexStringLower(SHA256.HashData("meat-volume"u8));
     private readonly MeatVolume volume; private readonly MeatSurface surface; public readonly MeatSoft Soft;
     /// <summary>One GPU mesh: the uncut points, where they hang in the moving cells, and the copy drawn last.</summary>
-    private sealed class Piecewise { public required SurfaceVertex[] Rest; public required Vector2[] Tissue; public required ForwardMesh Base { get; set; } public MeatSoft.Hook[] Hooks = []; public ForwardMesh Drawn = null!; public int[] Cells = []; public bool Rests; public required SurfaceVertex[] Uncut; public required Vector4[] Color; public bool Touched, Fresh; public Vector2[]? Shown; public ForwardMesh? Film, FilmOf; public float[]? Cling; public Fold[]? Pucker; public Vector3[]? Up; }
+    private sealed class Piecewise { public required SurfaceVertex[] Rest; public required Vector2[] Tissue; public required ForwardMesh Base { get; set; } public MeatSoft.Hook[] Hooks = []; public ForwardMesh Drawn = null!; public int[]? Cells; public bool Rests; public required SurfaceVertex[] Uncut; public required Vector4[] Color; public bool Touched, Fresh; /* The renderer copies what it is given, so the same list serves every picture. */ public ForwardVertex[]? Points, Wet; public Vector4[]? Tint; public Vector2[]? Shown; public ForwardMesh? Film, FilmOf; public float[]? Cling; public Fold[]? Pucker; public Vector3[]? Up; }
     private readonly Dictionary<int, Piecewise> meshes = []; private int version = -1;
     private readonly ForwardMesh[] walls; private readonly ForwardMesh board, table, knife, plate; public readonly MeatHeat Heat; public readonly MeatSmoke Smoke; public readonly MeatJuice Juice; public bool ShowsSmoke = true, ShowsJuice = true, Filmed; private int looked = -1; private readonly MeatTissue tissue;
     private readonly ForwardMaterial[] materials;
@@ -108,15 +108,17 @@ internal sealed class MeatScene
     }
 
     /// <summary>Gathers the points of blocks that a cut changed.</summary>
-    public void Refresh(bool all = false)
+    public void Refresh(bool all = false) => Team.During(() => Gather(all));
+    private void Gather(bool all)
     {
         int cx = (volume.Bx + Chunk - 1) / Chunk, cy = (volume.By + Chunk - 1) / Chunk;
         int Key((int Block, int Piece) k) => k.Block % volume.Bx / Chunk + cx * (k.Block / volume.Bx % volume.By / Chunk + cy * (k.Block / (volume.Bx * volume.By) / Chunk));
         var dirty = (all ? surface.Patches.Keys : surface.Changed.AsEnumerable()).Select(Key).ToHashSet(); if (dirty.Count == 0) return;
         var parts = new Dictionary<int, List<SurfacePatch>>(); foreach (var (k, patch) in surface.Patches) { int key = Key(k); if (!dirty.Contains(key)) continue; if (!parts.TryGetValue(key, out var list)) parts[key] = list = []; list.Add(patch); }
         foreach (int key in dirty) if (!parts.ContainsKey(key)) meshes.Remove(key);
-        Parallel.ForEach(parts.Values.SelectMany(l => l).Where(p => p.Drawn is null), patch =>
+        SurfacePatch[] undrawn = [.. parts.Values.SelectMany(l => l).Where(p => p.Drawn is null)]; Team.Each(undrawn.Length, at =>
         {
+            var patch = undrawn[at];
             var points = new SurfaceVertex[patch.Vertices.Count]; var flesh = new Vector2[points.Length];
             for (int i = 0; i < points.Length; i++) { points[i] = tissue.Uneven(patch.Vertices[i]); flesh[i] = tissue.At(patch.Vertices[i].Position); if (Skin is { Fur: false } && !patch.Vertices[i].IsCut) flesh[i].Y = Math.Min(flesh[i].Y, .40f); }
             patch.Drawn = (points, flesh);
@@ -147,46 +149,69 @@ internal sealed class MeatScene
     /// Puts how cooked and how brown each point is into the drawn copy. The free places are few: cooked shares the
     /// alpha with "is a cut face" (0..0.49 and 0.5..0.99); brown takes the place of the skin depth outside and of the membrane on a cut face.
     /// </summary>
+    /// <summary>In play the colours of one step of heat spread over three pictures: new ones come only ten times a second. Otherwise a picture shows the state at once.</summary>
+    public bool InTurns; private readonly List<Piecewise> uncoloured = [];
     private void Colour()
     {
-        if (looked == Heat.Version) return; looked = Heat.Version; Parallel.ForEach(meshes.Values, m =>
+        cool++; if (looked != Heat.Version) { cool = 0; bool soon = looked < 0; looked = Heat.Version; uncoloured.Clear(); uncoloured.AddRange(meshes.Values); if (soon || !InTurns) share = uncoloured.Count; else share = (uncoloured.Count + 2) / 3; }
+        if (uncoloured.Count == 0) return; var list = uncoloured[..Math.Min(share, uncoloured.Count)]; uncoloured.RemoveRange(0, list.Count); var work = new List<(Piecewise Mesh, int From, Vector4[] Color, Vector2[] Tissue)>();
+        foreach (var m in list)
         {
-            bool any = m.Touched; for (int n = 0; n < m.Uncut.Length && !any; n++) any = Heat.Temperature[m.Uncut[n].Anchor] > Heat.Room + 15 || Heat.Cooked[m.Uncut[n].Anchor] > 0; if (!any) return;
-            var color = new Vector4[m.Color.Length]; var tissue = new Vector2[color.Length];
-            for (int n = 0; n < color.Length; n++)
+            bool any = m.Touched; for (int n = 0; n < m.Uncut.Length && !any; n++) any = Heat.Temperature[m.Uncut[n].Anchor] > Heat.Room + 15 || Heat.Cooked[m.Uncut[n].Anchor] > 0; if (!any) continue;
+            var color = new Vector4[m.Color.Length]; var tissue = new Vector2[color.Length]; for (int n = 0; n < color.Length; n += Bundle / 4) work.Add((m, n, color, tissue));
+        }
+        if (work.Count == 0) return; Parallel.For(0, work.Count, at =>
+        {
+            var (m, from, color, tissue) = work[at]; int to = Math.Min(color.Length, from + Bundle / 4);
+            for (int n = from; n < to; n++)
             {
                 ref readonly var c = ref m.Uncut[n]; var (cooked, brown) = Heat.Look(c, Soft.PieceOf(c.Anchor)); color[n] = m.Color[n] with { W = (c.IsCut ? .5f : 0) + .49f * Math.Clamp(cooked, 0, 1) };
                 tissue[n] = c.IsCut ? new(Math.Clamp(m.Tissue[n].X, 0, .02f), brown) : new(brown, m.Tissue[n].Y);
             }
-            m.Base = m.Base with { VertexColors = color }; m.Shown = tissue; m.Touched = true; m.Rests = false; m.Fresh = true;
         });
+        foreach (var (m, from, color, tissue) in work) if (from == 0) { m.Base = m.Base with { VertexColors = color }; m.Shown = tissue; m.Touched = true; m.Rests = false; m.Fresh = true; }
     }
+    private int share, cool; // pictures since the last step of heat, so that other rare work falls between two of them
 
     /// <summary>Lets every drawn point follow the moving cells.</summary>
     public int MeshCount => meshes.Count; private int turn;
-    public void Move(int every = 1)
+    public void Move(int every = 1) { Ready(every); Follow(); }
+    private readonly List<(Piecewise Mesh, int From)> moving = []; private bool hanging;
+    /// <summary>The first half: takes from the meat all that the picture needs of it. Afterwards <see cref="MeatSoft.Step"/> may run beside <see cref="Follow"/> and <see cref="Frame"/>; heat, juice, smoke and skin may not.</summary>
+    public void Ready(int every = 1)
     {
-        Colour(); Soft.PrepareDrawing(); Skin?.Follow(); bool hang = version != Soft.Version; version = Soft.Version; float floor = BoardTop + .0001f; UploadedVertices = meshes.Values.Sum(m => m.Rest.Length);
-        int only = turn++; Parallel.ForEach(meshes, pair =>
+        Colour(); Soft.PrepareDrawing(); Skin?.Follow(); bool hang = version != Soft.Version; version = Soft.Version; hanging = hang; UploadedVertices = meshes.Values.Sum(m => m.Rest.Length);
+        int only = turn++; moving.Clear();
+        foreach (var (key, m) in meshes)
         {
-            var m = pair.Value; bool fresh = m.Fresh; m.Fresh = false; if (every > 1 && !hang && (pair.Key + only) % every != 0) return;
-            // Sleeping meat keeps its last picture, so nothing is sent to the GPU again.
-            bool rests = !hang && m.Drawn is not null && Array.TrueForAll(m.Cells, Soft.Asleep); if (rests && m.Rests && !fresh && every == 1) return; // every = 0: send all, for the cost test
-            m.Rests = rests;
-            if (hang) { m.Hooks = new MeatSoft.Hook[m.Rest.Length]; for (int n = 0; n < m.Rest.Length; n++) m.Hooks[n] = Soft.Attach(m.Rest[n]); m.Cells = [.. m.Hooks.Select(h => h.Cell).Distinct()]; }
-            var vertices = new ForwardVertex[m.Rest.Length]; var shown = m.Shown ?? m.Tissue; if (m.Touched) m.Pucker ??= Array.ConvertAll(m.Uncut, c => Pucker(c.Position)); m.Up ??= new Vector3[m.Rest.Length]; var tint = m.Touched ? m.Base.VertexColors : null; // every reading of it copies the whole list
-            for (int n = 0; n < vertices.Length; n++)
+            bool fresh = m.Fresh; m.Fresh = false; if (every > 1 && !hang && (key + only) % every != 0) continue;
+            // Sleeping meat keeps its last picture, so nothing is sent to the GPU again. While cutting goes on, nobody asks which cells a mesh hangs on.
+            if (hang) m.Cells = null; else m.Cells ??= [.. m.Hooks.Select(h => h.Cell).Distinct()];
+            bool rests = !hang && m.Drawn is not null && Array.TrueForAll(m.Cells!, Soft.Asleep); if (rests && m.Rests && !fresh && every == 1) continue; // every = 0: send all, for the cost test
+            m.Rests = rests; if (hang && m.Hooks.Length != m.Rest.Length) m.Hooks = new MeatSoft.Hook[m.Rest.Length]; m.Points ??= new ForwardVertex[m.Rest.Length]; m.Up ??= new Vector3[m.Rest.Length];
+            if (m.Touched) m.Pucker ??= Array.ConvertAll(m.Uncut, c => Pucker(c.Position)); m.Tint = m.Touched ? m.Base.VertexColors : null; // every reading of it copies the whole list
+            for (int n = 0; n < m.Rest.Length; n += Bundle) moving.Add((m, n)); m.Drawn = m.Base with { Vertices = m.Points };
+        }
+    }
+    /// <summary>The second half: works out every drawn point.</summary>
+    public void Follow()
+    {
+        bool hang = hanging; float floor = BoardTop + .0001f; Parallel.For(0, moving.Count, at =>
+        {
+            var (m, from) = moving[at]; int to = Math.Min(m.Rest.Length, from + Bundle); if (hang) for (int n = from; n < to; n++) m.Hooks[n] = Soft.Attach(m.Rest[n]);
+            var vertices = m.Points!; var shown = m.Shown ?? m.Tissue; var tint = m.Tint;
+            for (int n = from; n < to; n++)
             {
                 var up = m.Rest[n].Normal; float done = 0;
                 if (m.Pucker is { } folds) { float alpha = tint![n].W; done = Math.Clamp((alpha - (m.Uncut[n].IsCut ? .5f : 0)) / .49f, 0, 1); if (done > 0) { ref readonly var f = ref folds[n]; up = Vector3.Normalize(up - done * new Vector3(Vector3.Dot(f.X, up), Vector3.Dot(f.Y, up), Vector3.Dot(f.Z, up))); } }
-                m.Up[n] = up; var (p, normal) = m.Hooks[n].Cell >= 0 ? Soft.Deform(m.Hooks[n], up) : (m.Rest[n].Position, up);
+                m.Up![n] = up; var (p, normal) = m.Hooks[n].Cell >= 0 ? Soft.Deform(m.Hooks[n], up) : (m.Rest[n].Position, up);
                 if (done > 0) p += done * (m.Hooks[n].Cell >= 0 ? Soft.Deform(m.Hooks[n], m.Pucker![n].Way).Normal : m.Pucker![n].Way) * m.Pucker[n].Far;
                 if (p.Y < floor && p.Y > floor - .003f && (MathF.Abs(p.X) < .27f && MathF.Abs(p.Z) < .18f || MathF.Abs(p.X - .425f) < .13f && MathF.Abs(p.Z) < .15f)) p.Y = floor; // contact points are 6 mm apart; hide what lies between them
                 vertices[n] = new(p, normal, shown[n]);
             }
-            m.Drawn = m.Base with { Vertices = vertices };
-        });
+        }); moving.Clear();
     }
+    private const int Bundle = 2048;
 
     /// <summary>
     /// Cooked meat is wrinkled along its fibres. The shift depends on the place alone, never on the face, so no gap opens at an edge or between two cut faces.
@@ -250,10 +275,10 @@ internal sealed class MeatScene
     private IEnumerable<ForwardMesh> Film()
     {
         // Where the meat rests, its coat is made anew only every sixth picture; the meshes take turns.
-        if (wetTurn++ % (Filmed ? 3 : 6) == 0) Juice.Spread(); var made = new ForwardMesh?[meshes.Count]; var list = meshes.ToArray();
+        if (wetTurn++ % (Filmed ? 3 : 6) == (InTurns ? -1 : 0) || InTurns && cool % 6 == 3) Juice.Spread(); var made = new ForwardMesh?[meshes.Count]; var list = meshes.ToArray();
         Parallel.For(0, list.Length, k =>
         {
-            var m = list[k].Value; if (!m.Touched) return; m.Cling ??= Array.ConvertAll(m.Uncut, c => MeatJuice.Patch(c.Position, 230)); if (ReferenceEquals(m.FilmOf, m.Drawn) && (wetTurn + k) % (Filmed ? 3 : 6) != 0) { made[k] = m.Film; return; } m.FilmOf = m.Drawn; m.Film = null; var from = m.Drawn.Vertices; var tint = m.Base.VertexColors!; var vertices = new ForwardVertex[from.Length]; bool any = false;
+            var m = list[k].Value; if (!m.Touched) return; m.Cling ??= Array.ConvertAll(m.Uncut, c => MeatJuice.Patch(c.Position, 230)); if (ReferenceEquals(m.FilmOf, m.Drawn) && (wetTurn + k) % (Filmed ? 3 : 6) != 0) { made[k] = m.Film; return; } m.FilmOf = m.Drawn; m.Film = null; var from = m.Drawn.Vertices; var tint = m.Base.VertexColors!; var vertices = m.Wet ??= new ForwardVertex[from.Length]; bool any = false;
             for (int n = 0; n < from.Length; n++)
             {
                 ref readonly var c = ref m.Uncut[n]; var (deep, rise) = Juice.FilmAt(c.Position); float brown = m.Shown is null ? 0 : c.IsCut ? m.Shown[n].Y : m.Shown[n].X; var normal = from[n].Normal;
@@ -283,7 +308,7 @@ internal sealed class MeatScene
             Vector3 x = k.B - k.A, y = -Vector3.Normalize(k.Along) * .035f, z = Vector3.Normalize(Vector3.Cross(x, y)) * .0012f, o = (k.A + k.B) / 2 + y / 2;
             Add(knife, 3, new(x.X, x.Y, x.Z, 0, y.X, y.Y, y.Z, 0, z.X, z.Y, z.Z, 0, o.X, o.Y, o.Z, 1), true);
         }
-        var camera = Camera(); if (ShowsJuice) { if (Filmed || tick % 3 == 0 || onPlate is null) { onPlate = Juice.Plate.Mesh("juice-plate", BoardTop, Hash); onBoard = Juice.Board.Mesh("juice-board", BoardTop, Hash); } if (onPlate is { } a) Add(a, 7, Matrix4x4.Identity); if (onBoard is { } b) Add(b, 7, Matrix4x4.Identity); if (meat) foreach (var f in Film()) Add(f, 6, Matrix4x4.Identity); if (Juice.Mesh(Eye, Hash) is { } c) Add(c, 6, Matrix4x4.Identity); }
+        var camera = Camera(); if (ShowsJuice) { bool now = Filmed || onPlate is null; if (now || (InTurns ? cool % 3 == 1 : tick % 3 == 0)) onPlate = Juice.Plate.Mesh("juice-plate", BoardTop, Hash); if (now || (InTurns ? cool % 3 == 2 : tick % 3 == 0)) onBoard = Juice.Board.Mesh("juice-board", BoardTop, Hash); if (onPlate is { } a) Add(a, 7, Matrix4x4.Identity); if (onBoard is { } b) Add(b, 7, Matrix4x4.Identity); if (meat) foreach (var f in Film()) Add(f, 6, Matrix4x4.Identity); if (Juice.Mesh(Eye, Hash) is { } c) Add(c, 6, Matrix4x4.Identity); }
         if (ShowsSmoke && Smoke.Mesh(Eye, Target, Hash) is { } air) Add(air, 5, Matrix4x4.Identity);
         string state = $"tick={tick};pieces={Soft.Pieces.Count};cuts={volume.CutLinks}";
         var binding = new ForwardBinding("meat-volume", Hash, state, Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(state))), Hash, tick, 1, 1);

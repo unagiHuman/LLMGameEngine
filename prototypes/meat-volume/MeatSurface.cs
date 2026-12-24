@@ -39,7 +39,7 @@ public sealed class MeatSurface(MeatVolume volume)
         Changed.Clear(); var list = new List<int>(); for (int n = 0; n < volume.DirtyBlocks.Length; n++) if (volume.DirtyBlocks[n]) list.Add(n);
         int[] blocks = [.. list]; Array.Clear(volume.DirtyBlocks);
         var built = new Dictionary<int, SurfacePatch>[blocks.Length];
-        Parallel.For(0, blocks.Length, n => built[n] = BuildBlock(blocks[n]));
+        Team.Each(blocks.Length, n => built[n] = BuildBlock(blocks[n]));
         for (int n = 0; n < blocks.Length; n++)
         {
             if (blockPieces.Remove(blocks[n], out var old)) foreach (int p in old) { patches.Remove((blocks[n], p)); Changed.Add((blocks[n], p)); }
