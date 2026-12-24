@@ -503,7 +503,8 @@ public sealed unsafe partial class ForwardRenderer
             bool attributes = UsesForwardVertexAttributes(pair.Value);
             if (attributes || MaterialShaderAuthoring.UsesDeviceAbi(pair.Value.Fragment) || pair.Value.Vertex.UsesGlslVertexFields ||
                 MaterialShaderAuthoring.IsGlslLit(pair.Value.Fragment) || pair.Value.Fragment.UsesImplicitImageSampling ||
-                pair.Value.UsesShadowProjectedMip && pair.Value.ImageSamplers().Length != 0)
+                // The shared layouts have no place for image samplers. Programs without per-value checks use one for every image.
+                pair.Value.ImageSamplers().Length != 0)
                 CreateDedicatedMaterialLayout(target);
             else target.Layout=target.HasCascades?_cascadeProgramPipelineLayout:target.HasShadow?_shadowProgramPipelineLayout:target.Bound?_programPipelineLayout:_pipelineLayout;
             // Read and validate the same products even when Deferred has no Forward
