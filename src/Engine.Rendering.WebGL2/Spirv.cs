@@ -10,7 +10,7 @@ sealed class Leaf {
     public string Name; public int GlType, Size = 1, Offset, ArrayStride, MatrixStride, Cols = 1, Rows = 1; public int Kind; // 0 float 1 int 2 uint 3 bool
     public int Extent => Offset + (Size - 1) * ArrayStride + (Cols - 1) * MatrixStride + Rows * 4;
 }
-sealed class BlockVar { public string Name; public int Size, Declared, BindingAt, SetAt; }
+sealed class BlockVar { public string Name; public int Size, Declared, BindingAt, SetAt; public bool Written; }
 sealed class IoVar { public string Name; public int Id, Location, LocAt, Type, GlType, Locations = 1, Kind; }
 sealed class SamplerVar { public string Name; public int GlType, Count = 1, BindingAt, SetAt; public int Dim; public bool Shadow, IsArray; }
 
@@ -138,7 +138,7 @@ sealed class Spirv {
             }
             Dec(v.Id, 33, out int declared, out int bAt); Dec(v.Id, 34, out _, out int sAt);
             if (bAt == 0 || sAt == 0) throw new Exception("unsupported interface block without binding/set decoration " + Name(st));
-            r.Add(new() { Name = Name(st), Size = size, Declared = declared, BindingAt = bAt, SetAt = sAt });
+            r.Add(new() { Name = Name(st), Size = size, Declared = declared, BindingAt = bAt, SetAt = sAt, Written = storage == 12 && !MemberDecs.ContainsKey((st, 0, 24)) && !Dec(v.Id, 24, out _, out _) });
         }
         return r;
     }

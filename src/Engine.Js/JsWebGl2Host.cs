@@ -124,6 +124,8 @@ public sealed class JsWebGl2Host : IDisposable
                 try { return JSValue.CreateStringUtf16(backend.LinkCompute(a[0].GetValueInt32(), (string)a[1])); }
                 finally { CallbackTicks += Stopwatch.GetTimestamp() - t; }
             });
+            host["linkUpscale"] = JSValue.CreateFunction("linkUpscale", a => { backend.LinkUpscale(); return JSValue.Undefined; });
+            host["linkMotion"] = JSValue.CreateFunction("linkMotion", a => JSValue.CreateStringUtf16(backend.LinkMotion(a[0].GetValueInt32(), (string)a[1], (string)a[2])));
             host["big"] = JSValue.CreateFunction("big", a =>
             {
                 long t = Stopwatch.GetTimestamp();

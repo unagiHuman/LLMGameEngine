@@ -72,6 +72,28 @@ export function environment({host, ring, partWords, info, width, height, canvas}
   // ENGINE_compute: GLSL ES 3.10 compute programs with the OpenGL ES 3.1 names (no browser has it; a page asks for the extension
   // and uses WebGPU in a browser). Storage blocks use layout(std430, binding = N) and gl.bindBufferBase(SHADER_STORAGE_BUFFER, N, b).
   extensions.ENGINE_compute = {COMPUTE_SHADER: 0x91B9, SHADER_STORAGE_BUFFER: 0x90D2, dispatchCompute(x, y, z) { w3(OP.DISPATCH, x, y, z); }};
+  // ENGINE_motion ('engine/motion'): a framebuffer that also takes the motion of its pixels. frame(framebuffer, texture) starts a
+  // frame; texture null ends it. A program is linked once more for it at its first opaque draw there.
+  let motionDraw = false, blendOn = false, current = null; const motionRefused = [];
+  extensions.ENGINE_motion = {
+    frame(fb, texture) { fb.motion = !!texture; w2(OP.MOTION_FRAME, id(fb), id(texture)); motionDraw = !!drawFramebuffer?.motion; },
+    still(on) { w1(OP.MOTION_STILL, on ? 1 : 0); },
+    stats: () => ({refused: motionRefused}),
+  };
+  // ENGINE_upscale ('engine/motion' upscalerOf): AMD FSR 2. One frame: the textures, the numbers of UpscaleFrame, the far matrix.
+  extensions.ENGINE_upscale = {
+    link() { host.linkUpscale(); },
+    run(color, depth, motion, output, numbers, reset, far) {
+      room(29); ops++; I[p++] = OP.UPSCALE; I[p++] = id(color); I[p++] = id(depth); I[p++] = id(motion); I[p++] = id(output);
+      for (let k = 0; k < 7; k++) F[p++] = numbers[k]; I[p++] = reset ? 1 : 0; for (let k = 0; k < 16; k++) F[p++] = far[k];
+    },
+  };
+  function linkMotion() {
+    const prog = current; if (!prog || blendOn || prog.motion !== undefined) return;
+    const of = type => prog.shaders.find(s => s.type === type).source, why = host.linkMotion(prog.id, of(GL.VERTEX_SHADER), of(GL.FRAGMENT_SHADER));
+    prog.motion = !why;
+    if (why) { motionRefused.push(why); console.warn('ENGINE_MOTION_PROGRAM: program ' + prog.id + ' writes no motion: ' + why); } else w1(OP.MOTION_PROGRAM, prog.id);
+  }
   const compressedFormats = [];
   for (const [family, [name, constants]] of Object.entries(COMPRESSED)) {
     if (!compressedFamilies.has(family)) continue;
@@ -206,7 +228,7 @@ export function environment({host, ring, partWords, info, width, height, canvas}
       w1(OP.DELETE_FRAMEBUFFER, o.id);
     },
     bindFramebuffer(t, o) {
-      if (t !== GL.READ_FRAMEBUFFER) drawFramebuffer = o || null;
+      if (t !== GL.READ_FRAMEBUFFER) { drawFramebuffer = o || null; motionDraw = !!o?.motion; }
       if (t !== GL.DRAW_FRAMEBUFFER) readFramebuffer = o || null;
       w2(OP.BIND_FRAMEBUFFER, t, id(o));
     },
@@ -274,7 +296,7 @@ export function environment({host, ring, partWords, info, width, height, canvas}
       w1(OP.LINK_PROGRAM, prog.id);
     },
     deleteProgram(prog) { if (prog) w1(OP.DELETE_PROGRAM, prog.id); },
-    useProgram(prog) { w1(OP.USE_PROGRAM, id(prog)); },
+    useProgram(prog) { current = prog; w1(OP.USE_PROGRAM, id(prog)); },
     getProgramParameter(prog, pname) {
       const i = linkInfo(prog);
       if (pname === GL.LINK_STATUS) return i.ok;
@@ -316,8 +338,8 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     vertexAttrib3fv(i, v) { gl.vertexAttrib4f(i, v[0], v[1], v[2], 1); },
     vertexAttrib4fv(i, v) { gl.vertexAttrib4f(i, v[0], v[1], v[2], v[3]); },
     // fixed-function state
-    enable(cap) { w1(OP.ENABLE, cap); },
-    disable(cap) { w1(OP.DISABLE, cap); },
+    enable(cap) { if (cap === GL.BLEND) blendOn = true; w1(OP.ENABLE, cap); },
+    disable(cap) { if (cap === GL.BLEND) blendOn = false; w1(OP.DISABLE, cap); },
     blendEquation(m) { w2(OP.BLEND_EQUATION, m, m); },
     blendEquationSeparate(a, b) { w2(OP.BLEND_EQUATION, a, b); },
     blendFunc(s, d) { w4(OP.BLEND_FUNC, s, d, s, d); },
@@ -375,10 +397,10 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     uniformMatrix3fv(l, t, v, o, n) { if (l) umat(l, 3, 3, t, v, o, n); },
     uniformMatrix4fv(l, t, v, o, n) { if (l) umat(l, 4, 4, t, v, o, n); },
     // draws
-    drawArrays(m, first, count) { w6(OP.DRAW, m, first, count, 0, -1, 1); },
-    drawArraysInstanced(m, first, count, inst) { w6(OP.DRAW, m, first, count, 0, -1, inst); },
-    drawElements(m, count, type, off) { w6(OP.DRAW, m, off, count, type, 1, 1); },
-    drawElementsInstanced(m, count, type, off, inst) { w6(OP.DRAW, m, off, count, type, 1, inst); },
+    drawArrays(m, first, count) { if (motionDraw) linkMotion(); w6(OP.DRAW, m, first, count, 0, -1, 1); },
+    drawArraysInstanced(m, first, count, inst) { if (motionDraw) linkMotion(); w6(OP.DRAW, m, first, count, 0, -1, inst); },
+    drawElements(m, count, type, off) { if (motionDraw) linkMotion(); w6(OP.DRAW, m, off, count, type, 1, 1); },
+    drawElementsInstanced(m, count, type, off, inst) { if (motionDraw) linkMotion(); w6(OP.DRAW, m, off, count, type, 1, inst); },
     readPixels(x, y, w, h, format, type, dst, dstOffset = 0) {
       if (format !== GL.RGBA || type !== GL.UNSIGNED_BYTE) throw Error('readPixels: only RGBA/UNSIGNED_BYTE');
       room(6); ops++; I[p++] = OP.READ_PIXELS; I[p++] = x; I[p++] = y; I[p++] = w; I[p++] = h; I[p++] = 0;

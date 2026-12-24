@@ -14,11 +14,17 @@ sealed class GlBuffer {
     /// them into the frame's uniform ring when they changed, so that three.js's per-object bufferData does not end the render pass.</summary>
     public byte[] Shadow; public bool ShadowDirty; public long ShadowGen = -1; public ulong ShadowOff;
     public long DrawnPass = -1, Written = -1; public ulong WrittenFrom, WrittenTo; // copied since barrier Written: this range
+    // ENGINE_motion: the last motion frame that read it, and a copy of what frame KeptFrame read.
+    public int Serial, MotionFrame = -1, KeptFrame = -1; public VkBuffer Kept; public DeviceMemory KeptMem;
 }
 /// <summary>A std140 uniform block or a std430 storage block: its Vulkan binding and the GL binding point it reads.</summary>
-sealed class BlockBinding { public string Name; public uint Binding; public int Size, Point; }
+sealed class BlockBinding { public string Name; public uint Binding; public int Size, Point;
+    /// <summary>A storage block the shader may write.</summary>
+    public bool Written;
+    /// <summary>ENGINE_motion: the block of the page's program it stands for, and for one of the last frame where its bytes are.</summary>
+    public BlockBinding Source; public bool Previous; public VkBuffer RingBuffer; public ulong RingOffset; }
 sealed class Attrib { public bool Enabled; public int Buffer, Size = 4, Type = 0x1406, Stride; public bool Norm, Integer; public long Offset; public int Divisor; }
-sealed class Vao { public Attrib[] A = Enumerable.Range(0, 16).Select(_ => new Attrib()).ToArray(); public int Element; public int Version; public int CacheProgram = -1, CacheVersion = -1, CacheLayout; }
+sealed class Vao { public Attrib[] A = Enumerable.Range(0, 16).Select(_ => new Attrib()).ToArray(); public int Id, Element; public int Version; public int CacheProgram = -1, CacheVersion = -1, CacheLayout; }
 sealed class GlTexture {
     public long DrawnPass = -1, Written = -1; // the last render pass that read or drew it; the barrier count at its last copy
     public int Id, Target; public Image Img; public DeviceMemory Mem; public ImageView View; public Format Fmt; public uint W, H, D, Layers, Levels;
@@ -48,6 +54,8 @@ sealed class Fbo {
     public readonly Attachment[] Colors = new Attachment[Executor.MaxColorAttachments]; public Attachment Depth, Stencil;
     /// <summary>gl.drawBuffers: bit i draws output i into Colors[i]. gl.readBuffer: the attachment read, -1 for NONE.</summary>
     public int DrawMask = 1, ReadIndex;
+    /// <summary>ENGINE_motion: the texture that takes the motion, and whether the next pass empties it.</summary>
+    public Attachment Motion; public bool MotionFresh;
 }
 sealed class SamplerBinding { public string Name; public uint Binding; public int Count, Dim; public bool Shadow; public int[] Units; public int GlType; }
 sealed class UniformInfo { public string Name; public int GlType, Size; public List<(int stage, Leaf leaf)> Targets = new(); public SamplerBinding Sampler; }
@@ -61,6 +69,8 @@ sealed class GlProgram {
     public List<BlockBinding> Blocks = new(), Storage = new();
     /// <summary>ENGINE_compute: the compute stage is Vs/VsWords/VsData (default block at binding 0) and there is no Fs.</summary>
     public bool IsCompute; public Pipeline ComputePipe;
+    /// <summary>ENGINE_motion: the program that also writes motion; in that one, the page's program and where its uniforms come from.</summary>
+    public GlProgram Motion, MotionOf; public bool MotionReady; public List<(int stage, bool before, int to, int from, int size)> MotionUniforms = new();
     public double CompileMs; public string VsFile, FsFile; public uint[] VsWords, FsWords; public long Epoch = -1;
     public bool UsesWindowY;
     /// <summary>Colour outputs the fragment stage writes (a bit per location), and those that are not float.</summary>
@@ -137,7 +147,7 @@ unsafe sealed partial class Executor : IDisposable {
             if (Breakdown != null) bt = Stopwatch.GetTimestamp();
             switch (op) {
                 case Op.CREATE_BUFFER: buffers[w[i++]] = new GlBuffer(); break;
-                case Op.DELETE_BUFFER: { if (buffers.Remove(w[i++], out var b) && b.Buf.Handle != 0) { var (bb, bm) = (b.Buf, b.Mem); g.Later(() => g.DestroyBuffer(bb, bm)); } break; }
+                case Op.DELETE_BUFFER: { if (buffers.Remove(w[i++], out var b) && b.Buf.Handle != 0) { ForgetMotion(b); var (bb, bm) = (b.Buf, b.Mem); g.Later(() => g.DestroyBuffer(bb, bm)); } break; }
                 case Op.BIND_BUFFER: {
                     int t = w[i++], id = w[i++];
                     if (t == 0x8893) { vao.Element = id; } else BindSlot(t, id);
@@ -154,6 +164,7 @@ unsafe sealed partial class Executor : IDisposable {
                         break;
                     }
                     if (b.Buf.Handle == 0 || b.Size != (ulong)size) {
+                        ForgetMotion(b);
                         if (b.Buf.Handle != 0) { var (bb, bm) = (b.Buf, b.Mem); g.Later(() => g.DestroyBuffer(bb, bm)); }
                         b.Shadow = null; // a uniform buffer that outgrew the shadow size
                         CreateGpuBuffer(b, (ulong)size);
@@ -183,7 +194,7 @@ unsafe sealed partial class Executor : IDisposable {
                 case Op.CLEAR_BUFFER: { int kind = w[i++], index = w[i++], type = w[i++]; var v = w.Slice(i, 4); i += 4; ClearBuffer(kind, index, type, v); break; }
                 case Op.COPY_BUFFER: {
                     int rt = w[i++], wt = w[i++], src = w[i++], dst = w[i++], size = w[i++];
-                    var a = buffers[BufferFor(rt)]; var b = buffers[BufferFor(wt)]; Materialize(a); Materialize(b);
+                    var a = buffers[BufferFor(rt)]; var b = buffers[BufferFor(wt)]; Materialize(a); Materialize(b); KeepForMotion(b);
                     if ((ulong)(src + size) > a.Size || (ulong)(dst + size) > b.Size) throw new Exception("copyBufferSubData out of range");
                     BeforeTransfer(); var region = new BufferCopy((ulong)src, (ulong)dst, (ulong)size);
                     if (size > 0) vk.CmdCopyBuffer(g.Cmd, a.Buf, b.Buf, 1, &region);
@@ -320,8 +331,12 @@ unsafe sealed partial class Executor : IDisposable {
                     break;
                 }
                 case Op.DELETE_PROGRAM: i++; break;
+                case Op.MOTION_PROGRAM: { var p = programs[w[i++]]; if (p.Motion is { MotionReady: false } m) { CreateProgramObjects(m); m.MotionReady = true; } break; }
+                case Op.UPSCALE: { int c = w[i++], d = w[i++], m = w[i++], o = w[i++]; Upscale(c, d, m, o, MemoryMarshal.Cast<int, UpscaleFrame>(w.Slice(i, UpscaleFrame.Words))[0]); i += UpscaleFrame.Words; break; }
+                case Op.MOTION_STILL: motionStill = w[i++] != 0; break;
+                case Op.MOTION_FRAME: { int fb = w[i++], tex = w[i++]; MotionFrame(fb, tex); break; }
                 case Op.USE_PROGRAM: { int id = w[i++]; program = id == 0 ? null : programs[id]; break; }
-                case Op.CREATE_VAO: vaos[w[i++]] = new Vao(); break;
+                case Op.CREATE_VAO: vaos[w[i]] = new Vao { Id = w[i] }; i++; break;
                 case Op.DELETE_VAO: vaos.Remove(w[i++]); break;
                 case Op.BIND_VAO: vao = vaos[w[i++]]; break;
                 case Op.ENABLE_VAA: vao.A[w[i++]].Enabled = true; vao.Version++; break;
@@ -577,6 +592,7 @@ unsafe sealed partial class Executor : IDisposable {
     void UploadBuffer(GlBuffer b, ulong dst, ReadOnlySpan<byte> data) {
         if (data.Length == 0) return;
         if (dst + (ulong)data.Length > b.Size) throw new Exception("bufferSubData out of range");
+        KeepForMotion(b);
         // Another part of a buffer copied since the last barrier: no barrier either.
         ulong end = dst + (ulong)data.Length; long before = barriers;
         bool apart = b.Written == barriers && (end <= b.WrittenFrom || dst >= b.WrittenTo);
@@ -865,6 +881,6 @@ unsafe sealed partial class Executor : IDisposable {
         foreach (var t in dummies) if (t != null) Destroy(t);
         foreach (var b in buffers.Values) if (b.Buf.Handle != 0) g.DestroyBuffer(b.Buf, b.Mem);
         if (readback.Handle != 0) g.DestroyBuffer(readback, readbackMem);
-        shared?.Dispose(); transient?.Dispose();
+        DisposeUpscale(); shared?.Dispose(); transient?.Dispose();
     }
 }

@@ -93,10 +93,11 @@ globalThis.finish = () => JSON.stringify({node: process.version, three, unknown:
 const scriptsOfPage = pageScripts(document, cfg.url, 'JS_GAME');
 const entries = scriptsOfPage.entries;
 if (!scriptsOfPage.steps.length) throw Error('JS_GAME_NO_ENTRY: ' + cfg.url + ' has no <script> to run (module or classic)');
-// 'engine/compute' (js/engine/compute.js): GPU compute for the page, from the same file a browser build carries.
+// 'engine/compute' (js/engine/compute.js): GPU compute for the page, from the same file a browser build carries. 'engine/motion' (motion.js) too.
 process.getBuiltinModule('node:module').registerHooks({
   resolve(specifier, context, next) {
-    return specifier === 'engine/compute' ? {url: new URL('./compute.js', import.meta.url).href, format: 'module', shortCircuit: true} : next(specifier, context);
+    const own = specifier === 'engine/compute' ? './compute.js' : specifier === 'engine/motion' ? './motion.js' : null;
+    return own ? {url: new URL(own, import.meta.url).href, format: 'module', shortCircuit: true} : next(specifier, context);
   },
 });
 // J18: a page extension (Engine.Js.Offload) may add text to the end of the page's own modules as they load

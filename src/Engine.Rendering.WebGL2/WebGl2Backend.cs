@@ -238,6 +238,18 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
         return Executor.ProgramInfo(p);
     }
 
+    /// <summary>Game thread, before a program's first draw into a target with motion (ENGINE_motion): "" or why it cannot write motion.</summary>
+    public string LinkMotion(int id, string vertexSource, string fragmentSource)
+    {
+        var p = (linking ?? programs)[id];
+        p.Motion = Executor.LinkMotion(compiler, p, vertexSource, fragmentSource, LinkNotes, ProgramLog, glslDirectory, out var why);
+        return p.Motion != null ? "" : why;
+    }
+
+    /// <summary>Game thread, before the first upscale (ENGINE_upscale): its shaders. Throws when they cannot be compiled.</summary>
+    public void LinkUpscale() => upscale ??= new UpscaleCode(compiler);
+    private volatile UpscaleCode upscale;
+
     /// <summary>Game thread: queue one frame's commands. Submit one engine frame per queued command frame.</summary>
     public void Enqueue(WebGl2CommandFrame frame)
     {
@@ -265,7 +277,7 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
         frames.TryDequeue(out var work);
         if (work != null && work.ResetContext) ResetContext(work.Programs);
         executor ??= new Executor(gpu, id => programs[id], initialWidth, initialHeight) { UsesTransientTargets = transientTargets, Breakdown = breakdown ? new long[Executor.BreakdownNames.Length] : null };
-        executor.NewCommands();
+        executor.NewCommands(); executor.UpscaleCode = upscale;
         if (wholeFrame) executor.BeginOutput(frame.Output, frame.Width, frame.Height, frame.OutputLayout);
         if (work != null)
         {
