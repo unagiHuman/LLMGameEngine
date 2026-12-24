@@ -109,7 +109,7 @@ node tools/ts2cs/tests/touch.mjs --typescript ... --three <three.js の package>
 
 Web Audio と three.js の音は同じ名前で写る。鳴らす計算は js-three と同じ物（`Engine.Rendering/AudioGraph`）。
 
-- three.js：`THREE.AudioListener`、`Audio`、`PositionalAudio`、`AudioAnalyser`、`AudioContext.getContext()`、`AudioLoader.load`（`assets/` の `.wav`・`.mp3`・`.m4a`・`.aac`。ファイルは製品に入る）。
+- three.js：`THREE.AudioListener`、`Audio`、`PositionalAudio`、`AudioAnalyser`、`AudioContext.getContext()`、`AudioLoader.load`（`assets/` の `.wav`・`.mp3`・`.m4a`・`.aac`・`.ogg`（Vorbis）。ファイルは製品に入る）。
 - `AudioContext`（`new AudioContext()`、`{ sampleRate, latencyHint }`）、`GainNode`、`AudioBufferSourceNode`、`OscillatorNode`、`PannerNode`、`AnalyserNode`、`BiquadFilterNode`、`AudioBuffer`、`AudioParam` の予約、`context.listener` は `THREE.WebAudio.*` になる。
 - `resume()`・`suspend()`・`close()` は文として呼ぶ。`void ctx.resume()` と `ctx.resume().catch(…)` は通す。ブラウザの「操作するまで鳴らない」決まりは無い。
 - `node.onended = () => …` と `addEventListener('ended', …)` は、event を読まない関数だけ。

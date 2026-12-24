@@ -265,7 +265,7 @@ internal sealed class BiquadNode : AudioNodeBase
         bool constant = Params[0].Constant && Params[1].Constant && Params[2].Constant && Params[3].Constant;
         for (int i = 0; i < WebAudioGraph.Quantum; i++)
         {
-            if (i == 0 || !constant) Coefficients(Params[0].Values[i], Params[1].Values[i], Params[2].Values[i], Params[3].Values[i]);
+            if (i == 0 || !constant) (b0, b1, b2, a1, a2) = Coefficients(type, G.SampleRate, Params[0].Values[i], Params[1].Values[i], Params[2].Values[i], Params[3].Values[i]);
             for (int c = 0; c < InChannels; c++)
             {
                 double x = In[c][i];
@@ -278,9 +278,10 @@ internal sealed class BiquadNode : AudioNodeBase
         for (int c = 0; c < 2; c++) { if (Math.Abs(y1[c]) < 1e-30) y1[c] = 0; if (Math.Abs(y2[c]) < 1e-30) y2[c] = 0; }
     }
 
-    private void Coefficients(double freq, double detune, double q, double gainDb)
+    /// <summary>b0, b1, b2, a1, a2 (a0 is 1).</summary>
+    public static (double, double, double, double, double) Coefficients(int type, double fs, double freq, double detune, double q, double gainDb)
     {
-        double fs = G.SampleRate, f0 = freq * Math.Pow(2, detune / 1200);
+        double f0 = freq * Math.Pow(2, detune / 1200);
         f0 = Math.Clamp(f0, 0, fs / 2);
         double w0 = 2 * Math.PI * f0 / fs, cos = Math.Cos(w0), sin = Math.Sin(w0);
         double A = Math.Pow(10, gainDb / 40);
@@ -298,7 +299,6 @@ internal sealed class BiquadNode : AudioNodeBase
             case 6: B0 = 1; B1 = -2 * cos; B2 = 1; A0 = 1 + aQ; A1 = -2 * cos; A2 = 1 - aQ; break;
             default: B0 = 1 - aQ; B1 = -2 * cos; B2 = 1 + aQ; A0 = 1 + aQ; A1 = -2 * cos; A2 = 1 - aQ; break;
         }
-        b0 = B0 / A0; b1 = B1 / A0; b2 = B2 / A0; a1 = A1 / A0; a2 = A2 / A0;
-        if (!double.IsFinite(b0 + b1 + b2 + a1 + a2)) { b0 = 1; b1 = b2 = a1 = a2 = 0; }
+        return double.IsFinite((B0 + B1 + B2 + A1 + A2) / A0) ? (B0 / A0, B1 / A0, B2 / A0, A1 / A0, A2 / A0) : (1, 0, 0, 0, 0);
     }
 }

@@ -297,7 +297,7 @@ try {
             $authorManifest=Get-Content -LiteralPath (Join-Path $authorCooked 'author-shaders.json') -Raw | ConvertFrom-Json
             foreach($image in @($authorManifest.threeImageInputs)+@($authorManifest.threeAddonInputs)){
                 if($null -eq $image){continue}
-                if($image -cnotmatch '\Aassets/(?!.*(?:^|/)\.\.?(?:/|$))[^:\\?*]+\.(?i:png|jpe?g|glb|gltf|hdr|wav|mp3|m4a|aac)\z'){throw 'GAME_SHADER_AUTHOR_TEXTURE_PATH'}
+                if($image -cnotmatch '\Aassets/(?!.*(?:^|/)\.\.?(?:/|$))[^:\\?*]+\.(?i:png|jpe?g|glb|gltf|hdr|wav|mp3|m4a|aac|ogg)\z'){throw 'GAME_SHADER_AUTHOR_TEXTURE_PATH'}
                 $imagePath=[IO.Path]::GetFullPath((Join-Path $output $image))
                 if(-not $imagePath.StartsWith((Join-Path $output 'assets')+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'GAME_SHADER_AUTHOR_TEXTURE_PATH'}
                 [IO.File]::Delete($imagePath)

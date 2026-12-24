@@ -67,6 +67,37 @@ internal sealed class WebAudioHost : IDisposable
             c.Graph.Post(new AudioCommand { Op = AudioOp.Attr, A = node, B = 0, Obj = data });
             return JSValue.Undefined;
         });
+        // What a node needs beside numbers, made ready here on the page's thread. kind 0: the impulse response of a convolver (channels
+        // or null; x: normalize); 1: a wave shaper's curve (or null); 2: IIR coefficients (feedforward then feedback; x: how many feedforward);
+        // 3: a periodic wave (real and imaginary parts one after the other; x: normalize); 4: a value curve of param i from time x for y seconds;
+        // 5: a wave shaper's oversampling (x: 1, 2 or 4).
+        o["data"] = JSValue.CreateFunction("data", a =>
+        {
+            var g = contexts[a[0].GetValueInt32()].Graph; int node = a[1].GetValueInt32(), kind = a[2].GetValueInt32(), i = a[4].GetValueInt32(); double x = a[5].GetValueDouble(), y = a[6].GetValueDouble();
+            var c = new AudioCommand { Op = AudioOp.Attr, A = node, X = x }; bool none = a[3].IsNull();
+            switch (kind)
+            {
+                case 0:
+                    if (none) break;
+                    var response = new float[a[3].GetArrayLength()][]; for (int k = 0; k < response.Length; k++) response[k] = a[3][k].GetTypedArrayData<float>().ToArray();
+                    c.Obj = new ConvolverNode.Kernel(response, g.SampleRate, x != 0); break;
+                case 1: if (!none) c.Obj = a[3].GetTypedArrayData<float>().ToArray(); break;
+                case 2: c.Obj = a[3].GetTypedArrayData<double>().ToArray(); break;
+                case 3: var all = a[3].GetTypedArrayData<float>(); c.B = 1; c.Obj = new WaveTable(all[..(all.Length / 2)].ToArray(), all[(all.Length / 2)..].ToArray(), g.SampleRate, x != 0); break;
+                case 4: c.Op = AudioOp.Param; c.B = i; c.C = (int)AudioEvent.Curve; c.Y = y; c.Obj = a[3].GetTypedArrayData<float>().ToArray(); break;
+                case 5: c.B = 1; c.Obj = WaveShaperNode.MakeStages((int)x); break;
+            }
+            g.Post(c);
+            return JSValue.Undefined;
+        });
+        // getFrequencyResponse of a biquad filter: b0, b1, b2, a1, a2 into the array.
+        o["biquad"] = JSValue.CreateFunction("biquad", a =>
+        {
+            var to = a[6].GetTypedArrayData<double>();
+            (to[0], to[1], to[2], to[3], to[4]) = BiquadNode.Coefficients(a[0].GetValueInt32(), a[1].GetValueDouble(), a[2].GetValueDouble(), a[3].GetValueDouble(), a[4].GetValueDouble(), a[5].GetValueDouble());
+            return JSValue.Undefined;
+        });
+        o["reduction"] = JSValue.CreateFunction("reduction", a => (double)((contexts[a[0].GetValueInt32()].Graph.Find(a[1].GetValueInt32()) as DynamicsCompressorNode)?.Reduction ?? 0));
         o["time"] = JSValue.CreateFunction("time", a => contexts[a[0].GetValueInt32()].Graph.CurrentTime);
         o["param"] = JSValue.CreateFunction("param", a =>
         {

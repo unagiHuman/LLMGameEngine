@@ -262,7 +262,7 @@ public static partial class THREE
     /// <summary>Reads a sound file under assets/. The author Cook puts the file in the product; call load inside Create().</summary>
     public class AudioLoader
     {
-        internal static readonly string[] Extensions = [".wav", ".mp3", ".m4a", ".aac"];
+        internal static readonly string[] Extensions = [".wav", ".mp3", ".m4a", ".aac", ".ogg"];
         public void load(string url, Action<WebAudio.AudioBuffer> onLoad, Action? onProgress = null, Action<Exception>? onError = null)
         {
             WebAudio.AudioBuffer buffer;

@@ -368,12 +368,17 @@ The page may send integer requests back (`ecs.request`); it never changes the wo
 ## Web Audio (J22)
 
 A page's `AudioContext` plays through the engine: three.js `AudioListener`, `Audio`, `PositionalAudio`, `AudioAnalyser` and
-`AudioLoader` work without changes. The graph (gain, buffer source, oscillator, panner, analyser, biquad filter) renders on a
+`AudioLoader` work without changes. The graph (gain, buffer source, oscillator with `setPeriodicWave`, panner, stereo panner,
+analyser, biquad and IIR filter, delay, convolver, compressor, wave shaper, constant source, splitter, merger) renders on a
 C# audio thread, 128 frames at a time, into WASAPI shared mode; `currentTime` counts the frames rendered. Nothing starts until
-the page makes an `AudioContext`. `decodeAudioData` reads WAV, MP3 and AAC (M4A/MP4); OGG is refused with
-`JS_AUDIO_FORMAT_UNSUPPORTED_OGG`, and other nodes with `JS_AUDIO_UNSUPPORTED_<name>`. There is no autoplay rule, and
+the page makes an `AudioContext`. `decodeAudioData` reads WAV, MP3 and AAC (M4A/MP4) and OGG Vorbis; Opus and FLAC are
+refused with `JS_AUDIO_FORMAT_UNSUPPORTED_OPUS` / `_FLAC`, and other nodes (`AudioWorklet`, `ScriptProcessor`, media sources)
+with `JS_AUDIO_UNSUPPORTED_<name>`. The graph carries two channels: a merger input past the second cannot be connected. There is no autoplay rule, and
 `HRTF` panning is equal-power.
 
+- Cost of one core per second of sound (one node, 48 kHz stereo): a 4 s reverb about 30 ms, a 4x wave shaper 25 ms, a compressor
+  5 ms. Share one reverb between sounds (a send gain for each) instead of one for each sound.
+- A long file decodes on the page thread (30 s of OGG: about 50 ms): load it before play starts.
 - macOS: the same thread writes an AudioQueue, and AudioToolbox decodes MP3 and AAC (`mode` in the summary is `audioqueue`).
 - `ENGINE_JS_AUDIO_PCM=<file.wav>`: what the first context sends to the device, as a float WAV (a reload writes `-gen2` etc.).
 - The `--stats` / `--capture` summary has an `audio` block (device, WASAPI writes, frames, allocation on the audio thread).
