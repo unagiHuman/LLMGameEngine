@@ -552,6 +552,8 @@ public static partial class THREE
             internal string Display = "block", Position = "static";
             internal string? Text;
             internal bool Break, Anonymous;
+            /// <summary>While its content is laid out: what its own height in % refers to.</summary>
+            internal (double? Height, bool Set) Outer;
             internal readonly List<Box> Children = [];
             internal List<Box> AnonymousItems = [];
             internal double[] Margin = [0, 0, 0, 0], Padding = [0, 0, 0, 0], Border = [0, 0, 0, 0];
@@ -607,9 +609,21 @@ public static partial class THREE
                 b.Border[k] = s[$"border-{side}-style"] is null or "none" or "hidden" ? 0 : Length(s[$"border-{side}-width"] ?? "medium", null, s.FontSize) ?? 0;
             }
         }
+        // What a height in % refers to: the content height of the box around, when it does not depend on what is in it (else null).
+        private double? within;
+        private double InHeight(Box b, double? height, double x, double y, double w, bool measureOnly)
+        {
+            var was = within; var outer = b.Outer;
+            b.Outer = (was, true);
+            if (!b.Anonymous) within = height is { } h ? Math.Max(0, h - b.Vertical) : null;
+            double content = LayoutContent(b, x, y, w, measureOnly);
+            within = was; b.Outer = outer;
+            return content;
+        }
         // A width / height declaration as a border-box size, or null.
         private double? Declared(Box b, string name, double? basis)
         {
+            if (basis is null && name.EndsWith("height", StringComparison.Ordinal)) basis = b.Outer.Set ? b.Outer.Height : within;
             if (Length(b.Style[name], basis, b.Style.FontSize) is not { } v) return null;
             return b.Style["box-sizing"] == "border-box" ? v : v + (name.Contains("width", StringComparison.Ordinal) ? b.Horizontal : b.Vertical);
         }
@@ -743,7 +757,7 @@ public static partial class THREE
             int run = runs.Count, absolute = absolutes.Count, fragment = fragments.Count;
             bool before = measuring;
             measuring = true;
-            double h = LayoutContent(b, 0, 0, w - b.Horizontal, true);
+            double h = InHeight(b, Declared(b, "height", null), 0, 0, w - b.Horizontal, true);
             measuring = before;
             runs.RemoveRange(run, runs.Count - run);
             absolutes.RemoveRange(absolute, absolutes.Count - absolute);
@@ -755,7 +769,7 @@ public static partial class THREE
         private void PlaceInline(Box b, double x, double y)
         {
             (b.X, b.Y) = (x, y);
-            double h = LayoutContent(b, b.ContentX, b.ContentY, b.W - b.Horizontal, false);
+            double h = InHeight(b, Declared(b, "height", null), b.ContentX, b.ContentY, b.W - b.Horizontal, false);
             if (b.Style["height"] is null or "auto") b.H = Clamp(b, "height", h + b.Vertical, null);
             placed[b.Element!] = b;
         }
@@ -862,8 +876,9 @@ public static partial class THREE
                 else if (b.Auto[3]) left = w - bw - b.Margin[1];
             }
             (b.X, b.Y, b.W) = (x + left, y + b.Margin[0], bw);
-            double content = LayoutContent(b, b.ContentX, b.ContentY, bw - b.Horizontal, false);
-            b.H = Clamp(b, "height", forcedHeight ?? Declared(b, "height", null) ?? content + b.Vertical, null);
+            double? given = forcedHeight ?? Declared(b, "height", null);
+            double content = InHeight(b, given, b.ContentX, b.ContentY, bw - b.Horizontal, false);
+            b.H = Clamp(b, "height", given ?? content + b.Vertical, null);
             if (!b.Anonymous) placed[b.Element!] = b;
         }
 
@@ -981,7 +996,9 @@ public static partial class THREE
             (runs, absolutes, fragments, placed, hits) = ([], [], [], [], []);
             if (Build(Root, new(null, [], []), null, applied) is not { } root) return [];
             root.Position = "relative";
+            within = height;
             LayoutBlock(root, 0, 0, width);
+            within = null;
             // Outermost first; the containing block is the nearest positioned ancestor's padding box (the viewport for fixed).
             for (int k = 0; k < absolutes.Count; k++)
             {
@@ -1096,7 +1113,7 @@ public static partial class THREE
             if (Color(s["background-color"] ?? "transparent", s.Color) is { } background && background[3] > 0)
                 list.Add(Item(HtmlDrawKind.Fill) with { Radius = radius, Colors = [Tint(background, opacity)] });
             if (s["background-image"] is { } image && image != "none" && Gradient(image, s.Color) is { } g)
-                list.Add(Item(HtmlDrawKind.Gradient) with { Horizontal = g.Horizontal, Stops = [.. g.Stops.Select(t => (double[])[Round(t[0]), .. Tint(t[1..], opacity)])] });
+                list.Add(Item(HtmlDrawKind.Gradient) with { Radius = radius, Horizontal = g.Horizontal, Stops = [.. g.Stops.Select(t => (double[])[Round(t[0]), .. Tint(t[1..], opacity)])] });
             if (!b.Border.Any(v => v > 0)) return;
             double[][] colors = [.. HtmlCss.Sides.Select(side => Color(s[$"border-{side}-color"] ?? "currentcolor", s.Color) ?? s.Color)];
             if (radius > 0 && b.Border.All(v => v == b.Border[0]) && colors.All(c => c.SequenceEqual(colors[0])))

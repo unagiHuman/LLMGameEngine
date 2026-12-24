@@ -42,6 +42,13 @@ game thread; its WebGL2 calls run on the engine's Vulkan device and draw the win
   (used again, it is decoded once more and then kept). To use less: compressed textures (KTX2; BC7 on Windows is a quarter
   of RGBA8), smaller render targets, targets that share memory (`discardTarget`, below), and no second copy of a geometry's
   arrays.
+- `gpuFrameMs` and `gpuPageMs` in `--stats` are GPU times from the device's own clock (`median`, `p95`, `p99`, `max`, `mean`;
+  the first 30 frames are left out, as everywhere in the summary). `gpuFrameMs` is the whole engine frame: the page's drawing,
+  its visible HTML and the output. `gpuPageMs` is the page's drawing (three.js) alone. The frame interval cannot fall below the
+  display's refresh, so `gpuFrameMs` is what tells how much room is left. The copy to the window and the desktop's
+  composition are in neither. A GPU with little to do lowers its clock, so a light scene at 60 Hz reads longer than the same
+  work takes under load (measured: about 1.6 times at 5 ms, 3 times at 2 ms): the room left is larger than it looks, and two
+  runs compare only with the same scene, size and power state. Empty (`{}`) on a device without timestamps.
 - `--stats` also writes `presentation` (the window's monitor and refresh rate, the share of measured frames the window
   was in front and who was in front otherwise, DWM's composition rate, and on `DxgiFlip` how many presents were composed,
   shown through an overlay or by independent flip) and `presenter` (present mode, present fence, queue depth). Compare
@@ -221,7 +228,8 @@ The page's HTML is drawn by the engine UI over the canvas, from a CSS subset; te
   display block / inline / inline-block / flex / none, `hidden` (as in a browser: a `display` rule of the page wins over it),
   opacity, visibility, pointer-events, text-align,
   white-space, flex-direction / grow / shrink / basis, gap, align-items, justify-content, overflow (clip), z-index,
-  accent-color, `box-shadow` (several, spread, `inset`), `text-shadow`, `transition`, `@media` width/height, `var()`. Selectors: tag, #id, .class, [attr], descendant, `>`, `:hover`,
+  accent-color, `box-shadow` (several, spread, `inset`), `text-shadow`, `transform` (with
+  `translate` / `rotate` / `scale`, `transform-origin`), `transition`, `animation` with `@keyframes`, `@media` width/height, `var()`. Selectors: tag, #id, .class, [attr], descendant, `>`, `:hover`,
   `:active`, `:focus`, `:checked`, `:disabled`, `:not()`, and the structural ones as `querySelector` has them
   (`:empty`, `:root`, `:first-child`, `:last-child`, `:only-child`, `:*-of-type`, `:nth-child()` and the other `:nth-*`).
   Element properties read and write their attributes as in a browser (`title`, `id`, `className`, `hidden`, `lang`,
@@ -230,13 +238,16 @@ The page's HTML is drawn by the engine UI over the canvas, from a CSS subset; te
   element fires `click`; button, range drag (`input`, then `change`), checkbox / radio, label → control, and select
   (an engine-drawn option list; `input` + `change`) work. The pressed element takes the focus.
 - Outside the subset is named once in the log, not dropped silently: `warn: JS_UI_CSS_UNSUPPORTED <property>`
-  (e.g. transform, animation, filter, letter-spacing, grid, `background-image: url()`), `JS_UI_SELECTOR_UNSUPPORTED` (`+`, `~`,
+  (e.g. filter, `perspective`, letter-spacing, grid, `background-image: url()`), `JS_UI_SELECTOR_UNSUPPORTED` (`+`, `~`,
   `::before`, other pseudo-classes: the rule is not used), `JS_UI_ELEMENT_UNSUPPORTED` (svg, video, table,
   textarea, text inputs, a visible 2D canvas), `JS_UI_QUAD_LIMIT` (over 512 engine UI quads).
-- `transition` moves lengths, colors, opacity, shadows, font-size and visibility on the `requestAnimationFrame` clock, with
+- `transform` is 2D: `rotateX` / `rotateY` flatten the box as a browser does without `perspective`; `getBoundingClientRect`,
+  clicks and `overflow` follow it. `animation` has every easing (also per keyframe), delay, count, direction, fill mode and
+  `animation-play-state`, and fires `animationstart` / `iteration` / `end` / `cancel`; `element.animate()` is not there.
+- `transition` moves transforms, lengths, colors, opacity, shadows, font-size and visibility on the `requestAnimationFrame` clock, with
   every easing, delay and reversal as in a browser, and fires `transitionrun` / `start` / `end` / `cancel`. Setting a value,
   reading `offsetWidth` or `getComputedStyle`, then setting another starts from the first, as in a browser. A moving
-  `font-size`, image size or blur makes new textures each frame: prefer moving `opacity`, `left` / `top` and colors.
+  `font-size`, image size or blur makes new textures each frame: prefer moving `transform`, `opacity` and colors.
 - Silently different: text metrics and wrapping, vertical centering instead of baselines, no parent/child margin
   collapsing, one stacking context, linear-light blending, what a browser paints before the WebGL2 canvas (html / body
   backgrounds) is not drawn, no keyboard default actions (Space/Enter on buttons, Tab, arrow keys on range/select),
