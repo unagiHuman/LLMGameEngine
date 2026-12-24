@@ -42,6 +42,11 @@ public sealed record HtmlDrawItem(HtmlDrawKind Kind, double X, double Y, double 
     public double Opacity { get; init; } = 1;
     /// <summary>x, y, width, height; null when nothing clips the item.</summary>
     public double[]? Clip { get; init; }
+    /// <summary>A CSS transform of the item and its Clip: the matrix a, b, c, d, e, f, then the scale at which the item's text and
+    /// corners are made. Null when there is none.</summary>
+    public double[]? Transform { get; init; }
+    /// <summary>With Transform: clips outside it, each x, y, width, height and the matrix of its own space.</summary>
+    public double[][] OuterClips { get; init; } = [];
 }
 
 /// <summary>Draws an HTML display list as one engine UI layer: rectangles, rounded corners, linear gradients, text, shadows and images.
@@ -57,7 +62,7 @@ public sealed partial class HtmlUiPainter(IHtmlTextRasterizer text)
     public UiLayer? Build(IReadOnlyList<HtmlDrawItem> items, int width, int height, double scale)
     {
         frame++;
-        var canvas = new UiCanvas(width, height);
+        var output = new UiCanvas(width, height); var flat = new Sink(output, null!);
         int quads = 0;
         bool Room(int n)
         {
@@ -65,9 +70,20 @@ public sealed partial class HtmlUiPainter(IHtmlTextRasterizer text)
             if (!quadLimitNoted) { quadLimitNoted = true; Note($"the page's visible HTML needs more than {UiCanvas.MaximumQuads} engine UI quads; the rest is not drawn"); }
             return false;
         }
+        double page = scale;
         float S(double v) => (float)(v * scale);
         foreach (var e in items)
         {
+            var canvas = flat; scale = page;
+            if (e.Transform is { } m)
+            {
+                if (Math.Abs(m[0] * m[3] - m[1] * m[2]) < 1e-7) continue; // seen from its side
+                double made = m[6];
+                // A long text at a large scale: made smaller, so that its texture stays within the limit.
+                if (e.Kind is HtmlDrawKind.Text or HtmlDrawKind.TextShadow) made = Math.Min(made, (MaximumSide - 24 - 6 * e.Blur * page) / (Math.Max(e.Width, e.Height) * page));
+                if (made <= 0) continue;
+                scale = page * made; canvas = new Sink(output, Room, m, e.OuterClips, scale, page);
+            }
             var r = new UiBounds(S(e.X), S(e.Y), S(e.Width), S(e.Height));
             var clip = Clip(e.Clip, scale);
             float radius = S(e.Radius);
@@ -77,6 +93,7 @@ public sealed partial class HtmlUiPainter(IHtmlTextRasterizer text)
                 {
                     var color = Color(e.Colors[0]);
                     if (color.W <= 0 || r.Width <= 0 || r.Height <= 0) break;
+                    if (canvas.Tilted) { Soft(canvas, r, radius, 0, color, clip, Room); break; }
                     if (radius < 0.75f) { if (Room(1)) canvas.AddPanel(r, color, clip); break; }
                     Rounded(canvas, r, radius, 0, color, clip, Room);
                     break;
@@ -86,6 +103,7 @@ public sealed partial class HtmlUiPainter(IHtmlTextRasterizer text)
                     var color = Color(e.Colors[0]);
                     float bw = S(e.Borders[0]);
                     if (color.W <= 0 || bw <= 0 || r.Width <= 0 || r.Height <= 0) break;
+                    if (canvas.Tilted) { Soft(canvas, r, radius, bw, color, clip, Room); break; }
                     if (radius < 0.75f) { Edges(canvas, r, [bw, bw, bw, bw], [color, color, color, color], clip, Room); break; }
                     Rounded(canvas, r, radius, bw, color, clip, Room);
                     break;
@@ -94,7 +112,9 @@ public sealed partial class HtmlUiPainter(IHtmlTextRasterizer text)
                     Edges(canvas, r, [.. e.Borders.Select(S)], [.. e.Colors.Select(Color)], clip, Room);
                     break;
                 case HtmlDrawKind.Gradient:
-                    if (r.Width <= 0 || r.Height <= 0 || !Room(1)) break;
+                    if (r.Width <= 0 || r.Height <= 0) break;
+                    if (canvas.Tilted || radius >= 0.75f) { Soft(canvas, r, radius, 0, Vector4.One, clip, Room, e); break; }
+                    if (!Room(1)) break;
                     canvas.AddImage(Gradient(e.Horizontal, e.Stops), r, Vector4.One, null, clip);
                     break;
                 case HtmlDrawKind.Shadow: Shadow(canvas, e, r, scale, clip, Room); break;
@@ -113,7 +133,7 @@ public sealed partial class HtmlUiPainter(IHtmlTextRasterizer text)
         }
         // Textures no layer used for 120 builds are dropped (the renderer frees its copies when a frame stops using them).
         foreach (var key in textures.Where(p => frame - p.Value.Used > 120).Select(p => p.Key).ToList()) textures.Remove(key);
-        return quads == 0 ? null : canvas.Build();
+        return quads == 0 ? null : output.Build();
     }
 
     private Texture2DAsset Cached(string key, Func<Texture2DAsset> make)
@@ -137,7 +157,7 @@ public sealed partial class HtmlUiPainter(IHtmlTextRasterizer text)
         return new Texture2DAsset(n, n, px, TextureColorSpace.Data, TextureSampler.Legacy(TextureFilter.Linear, TextureAddress.Clamp, false));
     });
 
-    private void Rounded(UiCanvas canvas, UiBounds r, float radius, float bw, Vector4 color, UiBounds? clip, Func<int, bool> room)
+    private void Rounded(Sink canvas, UiBounds r, float radius, float bw, Vector4 color, UiBounds? clip, Func<int, bool> room)
     {
         radius = Math.Min(radius, Math.Min(r.Width, r.Height) / 2);
         int R = Math.Max(1, (int)Math.Round(radius)), B = (int)Math.Round(bw);
@@ -166,8 +186,18 @@ public sealed partial class HtmlUiPainter(IHtmlTextRasterizer text)
         }
     }
 
-    private static void Edges(UiCanvas canvas, UiBounds r, float[] w, Vector4[] c, UiBounds? clip, Func<int, bool> room)
+    private void Edges(Sink canvas, UiBounds r, float[] w, Vector4[] c, UiBounds? clip, Func<int, bool> room)
     {
+        if (canvas.Tilted)
+        {
+            if (w.All(v => v == w[0]) && c.All(v => v == c[0])) { if (w[0] > 0 && c[0].W > 0) Soft(canvas, r, 0, w[0], c[0], clip, room); return; }
+            if (w[0] > 0 && c[0].W > 0) Soft(canvas, new(r.X, r.Y, r.Width, w[0]), 0, 0, c[0], clip, room);
+            if (w[2] > 0 && c[2].W > 0) Soft(canvas, new(r.X, r.Y + r.Height - w[2], r.Width, w[2]), 0, 0, c[2], clip, room);
+            float inner = r.Height - w[0] - w[2]; if (inner <= 0) return;
+            if (w[3] > 0 && c[3].W > 0) Soft(canvas, new(r.X, r.Y + w[0], w[3], inner), 0, 0, c[3], clip, room);
+            if (w[1] > 0 && c[1].W > 0) Soft(canvas, new(r.X + r.Width - w[1], r.Y + w[0], w[1], inner), 0, 0, c[1], clip, room);
+            return;
+        }
         float x0 = r.X, y0 = r.Y, x1 = r.X + r.Width, y1 = r.Y + r.Height;
         if (w[0] > 0 && c[0].W > 0 && room(1)) Panel(canvas, x0, y0, x1, y0 + w[0], c[0], clip);
         if (w[2] > 0 && c[2].W > 0 && room(1)) Panel(canvas, x0, y1 - w[2], x1, y1, c[2], clip);
@@ -175,32 +205,34 @@ public sealed partial class HtmlUiPainter(IHtmlTextRasterizer text)
         if (w[1] > 0 && c[1].W > 0 && room(1)) Panel(canvas, x1 - w[1], y0 + w[0], x1, y1 - w[2], c[1], clip);
     }
 
-    private static void Panel(UiCanvas canvas, float x0, float y0, float x1, float y1, Vector4 color, UiBounds? clip)
+    private static void Panel(Sink canvas, float x0, float y0, float x1, float y1, Vector4 color, UiBounds? clip)
     {
         if (x1 - x0 <= 0 || y1 - y0 <= 0) return;
         canvas.AddPanel(new(x0, y0, x1 - x0, y1 - y0), color, clip);
     }
 
+    private static string GradientKey(bool horizontal, double[][] stops) => "g|" + (horizontal ? "h" : "v") +
+        string.Join('|', stops.Select(s => string.Join(',', s.Select(v => v.ToString("R", CultureInfo.InvariantCulture)))));
     // sRGB stops in an sRGB texture (the GPU decodes to linear as it samples).
-    private Texture2DAsset Gradient(bool horizontal, double[][] stops) => Cached("g|" + (horizontal ? "h" : "v") +
-        string.Join('|', stops.Select(s => string.Join(',', s.Select(v => v.ToString("R", CultureInfo.InvariantCulture))))), () =>
+    private Texture2DAsset Gradient(bool horizontal, double[][] stops) => Cached(GradientKey(horizontal, stops), () =>
     {
         const int n = 256; var px = new byte[n * 4];
-        for (int i = 0; i < n; i++)
-        {
-            double t = (i + 0.5) / n; int k = 0;
-            while (k < stops.Length - 2 && t > stops[k + 1][0]) k++;
-            var a = stops[k]; var b = stops[Math.Min(k + 1, stops.Length - 1)];
-            double f = b[0] > a[0] ? Math.Clamp((t - a[0]) / (b[0] - a[0]), 0, 1) : t >= b[0] ? 1 : 0;
-            // Premultiplied interpolation (CSS), stored straight.
-            double alpha = a[4] + (b[4] - a[4]) * f;
-            for (int c = 0; c < 3; c++)
-                px[i * 4 + c] = (byte)Math.Round(alpha > 0 ? (a[c + 1] * a[4] + (b[c + 1] * b[4] - a[c + 1] * a[4]) * f) / alpha : 0);
-            px[i * 4 + 3] = (byte)Math.Round(255 * alpha);
-        }
+        for (int i = 0; i < n; i++) GradientAt(stops, (i + 0.5) / n, px.AsSpan(i * 4, 4));
         return new Texture2DAsset(horizontal ? n : 1, horizontal ? 1 : n, px, TextureColorSpace.Srgb,
             TextureSampler.Legacy(TextureFilter.Linear, TextureAddress.Clamp, false));
     });
+    private static void GradientAt(double[][] stops, double t, Span<byte> px)
+    {
+        int k = 0;
+        while (k < stops.Length - 2 && t > stops[k + 1][0]) k++;
+        var a = stops[k]; var b = stops[Math.Min(k + 1, stops.Length - 1)];
+        double f = b[0] > a[0] ? Math.Clamp((t - a[0]) / (b[0] - a[0]), 0, 1) : t >= b[0] ? 1 : 0;
+        // Premultiplied interpolation (CSS), stored straight.
+        double alpha = a[4] + (b[4] - a[4]) * f;
+        for (int c = 0; c < 3; c++)
+            px[c] = (byte)Math.Round(alpha > 0 ? (a[c + 1] * a[4] + (b[c + 1] * b[4] - a[c + 1] * a[4]) * f) / alpha : 0);
+        px[3] = (byte)Math.Round(255 * alpha);
+    }
 
     private static float Lin(double c) { c /= 255; return (float)(c <= 0.04045 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4)); }
     private static Vector4 Color(double[] c) => new(Lin(c[0]), Lin(c[1]), Lin(c[2]), (float)Math.Clamp(c[3], 0, 1));

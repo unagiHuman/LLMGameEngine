@@ -241,7 +241,12 @@ public sealed unsafe partial class ForwardRenderer
         {
             var quad = layer.Quads[i];
             var b = quad.Bounds; var uv = quad.Uv;
-            if (quad.Corners is { } c)
+            if (quad.UvCorners is { } t && quad.Corners is { } q)
+            {
+                WriteVertex(q.P0.X,q.P0.Y,t.P0.X,t.P0.Y); WriteVertex(q.P1.X,q.P1.Y,t.P1.X,t.P1.Y); WriteVertex(q.P2.X,q.P2.Y,t.P2.X,t.P2.Y);
+                WriteVertex(q.P0.X,q.P0.Y,t.P0.X,t.P0.Y); WriteVertex(q.P2.X,q.P2.Y,t.P2.X,t.P2.Y); WriteVertex(q.P3.X,q.P3.Y,t.P3.X,t.P3.Y);
+            }
+            else if (quad.Corners is { } c)
             {
                 WriteVertex(c.P0.X,c.P0.Y,uv.X,uv.Y); WriteVertex(c.P1.X,c.P1.Y,uv.Z,uv.Y); WriteVertex(c.P2.X,c.P2.Y,uv.Z,uv.W);
                 WriteVertex(c.P0.X,c.P0.Y,uv.X,uv.Y); WriteVertex(c.P2.X,c.P2.Y,uv.Z,uv.W); WriteVertex(c.P3.X,c.P3.Y,uv.X,uv.W);
