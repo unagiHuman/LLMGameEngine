@@ -56,6 +56,7 @@ public sealed class JsWebGl2Host : IDisposable
     private List<JsUploadMemory<byte>> pendingApart = [];
     private long sequence;
     private PointerButtons buttons;
+    private static int packSerial; // of the process: a reloaded page's must not meet the previous page's
     private bool inFrame, firstFrameKeepsPart, resetPending;
 
     /// <summary>Game-thread C# time spent inside gl callbacks (big-data copies, ring overflow, GLSL link), Stopwatch ticks.</summary>
@@ -145,10 +146,7 @@ public sealed class JsWebGl2Host : IDisposable
             host["overflow"] = JSValue.CreateFunction("overflow", a =>
             {
                 long t = Stopwatch.GetTimestamp();
-                int b = a[0].GetValueInt32(), p = a[1].GetValueInt32();
-                var buffer = RentOverflow(p - b);
-                ring.GetSpan().Slice(b, p - b).CopyTo(buffer.GetSpan());
-                overflow.Add(buffer.Memory[..(p - b)]); overflowBuffers.Add(buffer);
+                Overflow(a[0].GetValueInt32(), a[1].GetValueInt32());
                 CallbackTicks += Stopwatch.GetTimestamp() - t;
                 return JSValue.Undefined;
             });
@@ -178,10 +176,13 @@ public sealed class JsWebGl2Host : IDisposable
             // The page's own fonts (js/engine/fonts.js): a file's bytes give its number or why not; a list of looks gives the list's number.
             host["fontAdd"] = JSValue.CreateFunction("fontAdd", a => JSValue.CreateStringUtf16(Engine.Rendering.WebFonts.Add(a[0].GetTypedArrayData<byte>().ToArray())));
             host["fontList"] = JSValue.CreateFunction("fontList", a => Engine.Rendering.WebFonts.List((string)a[0]));
+            host["packSerial"] = JSValue.CreateFunction("packSerial", a => JSValue.CreateNumber(Interlocked.Increment(ref packSerial)));
+            host["takePacked"] = JSValue.CreateFunction("takePacked", a =>
+                JSValue.GetBoolean(backend.TakePacked(a[0].GetValueInt32(), a[1].GetValueInt32(), a[2].GetTypedArrayData<byte>())));
             host["readPixels"] = JSValue.CreateFunction("readPixels", a =>
             {
                 // Synchronous like WebGL: the frame so far goes to the engine, which completes it; then a new ring part.
-                var frame = Take(a[1].GetValueInt32());
+                var frame = TakeSoFar(a[0].GetValueInt32(), a[1].GetValueInt32());
                 submit(frame, true);
                 var dst = a[2].GetTypedArrayData<byte>();
                 frame.CopyReadback(dst);
@@ -218,9 +219,7 @@ public sealed class JsWebGl2Host : IDisposable
         // The first frame after the load stays in the load's ring part: its words and large data (arena) go with it.
         int b = firstFrameKeepsPart ? part * partWords : NextPart();
         firstFrameKeepsPart = false;
-        if (pending.Used > 0) arenas[part].Add(pending.Span); // the part's arena is empty here: the offsets stay
-        pending.Reset();
-        if (pendingApart.Count > 0) { apart[part].AddRange(pendingApart); pendingApart = []; } // the part's list is empty here
+        TakePending();
         using var scope = scopes.Enter();
         var argv = new JSValue[args.Length + 1];
         for (int i = 0; i < args.Length; i++) argv[i] = Value(args[i]);
@@ -425,6 +424,30 @@ public sealed class JsWebGl2Host : IDisposable
     {
         if (partBuffers[k] is { } buffers) { foreach (var b in buffers) freeBuffers.Add((b, turn)); buffers.Clear(); freeBufferLists.Push(buffers); partBuffers[k] = null; }
         if (partSegments[k] is { } segments) { segments.Clear(); freeSegmentLists.Push(segments); partSegments[k] = null; }
+    }
+    // The large data written between frames goes with the words that refer to it.
+    private void TakePending()
+    {
+        if (pending.Used > 0) arenas[part].Add(pending.Span); // the part's arena is empty here: the offsets stay
+        pending.Reset();
+        if (pendingApart.Count > 0) { apart[part].AddRange(pendingApart); pendingApart = []; } // the part's list is empty here
+    }
+    private void Overflow(int from, int to)
+    {
+        var buffer = RentOverflow(to - from);
+        ring.GetSpan()[from..to].CopyTo(buffer.GetSpan());
+        overflow.Add(buffer.Memory[..(to - from)]); overflowBuffers.Add(buffer);
+    }
+    // The commands up to a synchronous read. Inside a frame they are the part so far. Between frames (a timer, a promise) the part
+    // still begins with the last frame's words, which ran already, and large data waits in pending: only the words since then go,
+    // in a new part with that data.
+    private WebGl2CommandFrame TakeSoFar(int from, int to)
+    {
+        if (inFrame || firstFrameKeepsPart) return Take(to);
+        Overflow(from, to);
+        int b = NextPart();
+        TakePending();
+        return Take(b);
     }
     private WebGl2CommandFrame Take(int end)
     {

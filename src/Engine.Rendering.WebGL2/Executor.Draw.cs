@@ -892,7 +892,9 @@ unsafe sealed partial class Executor {
     }
     public int Resolves;
     bool UsedByPass(Attachment a) => (a.Rb ? rbs[a.Id] : textures[a.Id]).DrawnPass == Passes;
-    void ReadPixels(int x, int y, int w, int h) {
+    const int GlPackBuffer = 0x88EB;
+    public WebGl2CommandFrame Work; public System.Collections.Concurrent.ConcurrentDictionary<int, WebGl2Backend.PackedRead> Packed;
+    void ReadPixels(int x, int y, int w, int h, int pack, int serial) {
         var fb = fbos[readFb];
         var a = (fb.ReadIndex < 0 ? null : fb.Colors[fb.ReadIndex]) ?? throw new Exception("readPixels without color attachment (gl.readBuffer NONE or an index with nothing attached)");
         var t = a.Rb ? rbs[a.Id] : textures[a.Id];
@@ -901,19 +903,38 @@ unsafe sealed partial class Executor {
         if (t.Fmt != Format.R8G8B8A8Unorm && t.Fmt != Format.R8G8B8A8Srgb) throw new Exception("readPixels from " + t.Fmt);
         BeforeTransfer(); Mark("readPixels");
         ulong n = (ulong)(w * h * 4);
-        SizeReadback(n);
-        if (t.External) {
-            // The engine output is top row first: return GL rows (bottom first) by copying each row to its GL position.
-            var rows = new BufferImageCopy[h];
-            for (int k = 0; k < h; k++)
-                rows[k] = new BufferImageCopy { BufferOffset = (ulong)(k * w * 4), ImageSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1), ImageOffset = new Offset3D(x, (int)t.H - 1 - (y + k), 0), ImageExtent = new Extent3D((uint)w, 1, 1) };
-            fixed (BufferImageCopy* r = rows) vk.CmdCopyImageToBuffer(g.Cmd, t.Img, ImageLayout.General, readback, (uint)h, r);
-        } else {
-            var region = new BufferImageCopy { BufferOffset = 0, ImageSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, (uint)a.Level, (uint)a.Layer, 1), ImageOffset = new Offset3D(x, y, 0), ImageExtent = new Extent3D((uint)w, (uint)h, 1) };
-            vk.CmdCopyImageToBuffer(g.Cmd, t.Img, ImageLayout.General, readback, 1, &region);
-        }
         // GL order: first row returned is the bottom row == image row 0 here (no flip anywhere).
-        PublishReadback(n);
+        void Copy(VkBuffer into, ulong at) {
+            var layers = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, (uint)a.Level, (uint)a.Layer, 1);
+            if (t.External) {
+                // The engine output is top row first: return GL rows (bottom first) by copying each row to its GL position.
+                var rows = new BufferImageCopy[h];
+                for (int k = 0; k < h; k++)
+                    rows[k] = new BufferImageCopy { BufferOffset = at + (ulong)(k * w * 4), ImageSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1), ImageOffset = new Offset3D(x, (int)t.H - 1 - (y + k), 0), ImageExtent = new Extent3D((uint)w, 1, 1) };
+                fixed (BufferImageCopy* r = rows) vk.CmdCopyImageToBuffer(g.Cmd, t.Img, ImageLayout.General, into, (uint)h, r);
+            } else {
+                var region = new BufferImageCopy { BufferOffset = at, ImageSubresource = layers, ImageOffset = new Offset3D(x, y, 0), ImageExtent = new Extent3D((uint)w, (uint)h, 1) };
+                vk.CmdCopyImageToBuffer(g.Cmd, t.Img, ImageLayout.General, into, 1, &region);
+            }
+        }
+        if (pack < 0) { SizeReadback(n); Copy(readback, 0); PublishReadback(n); return; }
+        var b = buffers[packBuffer]; Materialize(b);
+        if ((ulong)pack + n > b.Size) throw new Exception($"readPixels: {n} bytes at {pack} do not fit the PIXEL_PACK_BUFFER of {b.Size} (GL: INVALID_OPERATION)");
+        Copy(b.Buf, (ulong)pack);
+        FreeHost(b); // a new one each time: the page may still be reading the last
+        (b.Host, b.HostMem, var ptr) = g.CreateBuffer(n, BufferUsageFlags.TransferDstBit, true); (b.HostPtr, b.HostSize, b.HostSerial) = ((nint)ptr, n, serial);
+        Copy(b.Host, 0); HostBarrier();
+        Packed[serial] = new(Work, b.HostPtr, n);
+        needBarrier = true; if (g.WholePasses) FullBarrier(); // as copyBufferSubData
+    }
+    void FreeHost(GlBuffer b) {
+        if (b.Host.Handle == 0) return;
+        Packed.TryRemove(b.HostSerial, out _);
+        var (hb, hm) = (b.Host, b.HostMem); b.Host = default; g.Later(() => g.DestroyBuffer(hb, hm));
+    }
+    void HostBarrier() {
+        var hb = new MemoryBarrier { SType = StructureType.MemoryBarrier, SrcAccessMask = AccessFlags.TransferWriteBit, DstAccessMask = AccessFlags.HostReadBit };
+        vk.CmdPipelineBarrier(g.Cmd, PipelineStageFlags.TransferBit, PipelineStageFlags.HostBit, 0, 1, &hb, 0, null, 0, null);
     }
     // Sized to the request (reused while it keeps its size), so a larger canvas's buffer does not stay behind.
     void SizeReadback(ulong n) {
@@ -922,8 +943,7 @@ unsafe sealed partial class Executor {
         (readback, readbackMem, var ptr) = g.CreateBuffer(n, BufferUsageFlags.TransferDstBit, true); readbackPtr = (byte*)ptr; readbackSize = n;
     }
     void PublishReadback(ulong n) {
-        var hb = new MemoryBarrier { SType = StructureType.MemoryBarrier, SrcAccessMask = AccessFlags.TransferWriteBit, DstAccessMask = AccessFlags.HostReadBit };
-        vk.CmdPipelineBarrier(g.Cmd, PipelineStageFlags.TransferBit, PipelineStageFlags.HostBit, 0, 1, &hb, 0, null, 0, null);
+        HostBarrier();
         ReadbackPtr = readbackPtr; ReadbackBytes = (int)n;
     }
     void ReadBufferData(GlBuffer b, int src, int size) {
