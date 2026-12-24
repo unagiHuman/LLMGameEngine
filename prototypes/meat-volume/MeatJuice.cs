@@ -24,6 +24,9 @@ public sealed class MeatJuice
     /// <summary>Grams that boil away on the open plate per second of cooking.</summary>
     public float Boiling { get; private set; }
     public float Ground => soft.PlateTop;
+    internal void Falling(Action<Vector3, Vector3, float> see) { for (int n = 0; n < count; n++) if (beads[n].Falls) see(beads[n].At, beads[n].Speed, Radius(beads[n].Grams)); }
+    /// <summary>Set: no plate catches the juice; it drips between the bars into the embers.</summary>
+    public MeatFire? Fire;
     public int Running { get; private set; }
     public int Fallen { get; private set; }
 
@@ -42,7 +45,7 @@ public sealed class MeatJuice
         }
         foreach (var v in heat.Vents)
         {
-            if (v.Boiling <= 0 || v.Rim.Count == 0) continue; float grams = v.Boiling * .3f * seconds; v.Boiling *= .7f; Received += grams;
+            if (v.Boiling <= 0 || v.Rim.Count == 0) continue; float grams = v.Boiling * .3f * seconds; v.Boiling *= .7f; Received += grams; if (Fire is not null) { if (!wells.TryGetValue(v.Piece, out var under)) wells[v.Piece] = under = new(); under.Skin += grams; continue; }
             float fierce = Math.Clamp(MathF.Sqrt(v.Boiling / .08f), 0, 1); const int Mouths = 24;
             for (int n = 0; n < Mouths; n++) { if (heat.Mouth(v, true, random) is { } at) { Plate.Add(at.Point + at.Way with { Y = 0 } * (.001f + .005f * random.NextSingle()), grams / Mouths, .25f + .75f * fierce); if (random.NextSingle() < .35f * fierce && spitCount < spits.Length) spits[spitCount++] = new() { At = at.Point + at.Way with { Y = 0 } * .002f, Speed = at.Way with { Y = 0 } * (.15f * random.NextSingle()) + new Vector3(random.NextSingle() - .5f, 0, random.NextSingle() - .5f) * .25f + new Vector3(0, .22f + .65f * MathF.Pow(random.NextSingle(), 2.5f), 0), Size = .00022f + .00032f * random.NextSingle() }; } else Lost += grams / Mouths; }
         }
@@ -131,14 +134,14 @@ public sealed class MeatJuice
         b.Shown += (b.Grams - b.Shown) * Math.Min(1, 7 * dt);
         if (b.Falls)
         {
-            b.Speed.Y -= 9.81f * dt; b.At += b.Speed * dt; if (Over(b.At) is { } pool) { if (b.At.Y < soft.PlateTop + .001f) { pool.Add(b.At, b.Grams); Fallen++; b.Grams = 0; } } else if (b.At.Y < soft.TableTop) { Lost += b.Grams; b.Grams = 0; } return true;
+            b.Speed.Y -= 9.81f * dt; b.At += b.Speed * dt; if (Fire is not null && MathF.Abs(b.At.X) > soft.BoardHalf.X) { if (Fire.Over(b.At) ? b.At.Y < Fire.Embers(b.At.X, b.At.Z) : b.At.Y < Fire.Ground) { if (Fire.Over(b.At)) { Fire.Drop(b.At, b.Grams); Fallen++; } else Lost += b.Grams; b.Grams = 0; } return true; } if (Over(b.At) is { } pool) { if (b.At.Y < soft.PlateTop + .001f) { pool.Add(b.At, b.Grams); Fallen++; b.Grams = 0; } } else if (b.At.Y < soft.TableTop) { Lost += b.Grams; b.Grams = 0; } return true;
         }
         if (soft.Carry(b.Grain, b.Rest, b.Normal) is not { } now || soft.PieceOf(b.Grain) is var piece && piece < 0) { b.Falls = true; b.Speed = default; return true; }
         b.Piece = piece; b.At = now.At; b.Way = now.Way; if (b.Grams < .0009f) { float dry = Math.Min(b.Grams, b.Grams * .05f * dt + 1e-6f); b.Grams -= dry; Dried += dry; }
         var down = new Vector3(0, -1, 0); var along = down - b.Way * Vector3.Dot(down, b.Way); float steep = along.Length();
         // At the foot of the lump the bead joins the pool.
-        if (b.At.Y < soft.PlateTop + .0032f && Over(b.At) is { } ground) { ground.Add(b.At + b.Way with { Y = 0 } * .004f, b.Grams); b.Grams = 0; return false; }
-        if (b.Way.Y < -.55f && b.Grams > .016f || b.Way.Y < -.1f && steep < .35f && b.Grams > .011f) { b.Falls = true; b.Speed = default; return true; }
+        if (b.At.Y < soft.PlateTop + .0032f && Over(b.At) is { } ground && (Fire is null || ground != Plate)) { ground.Add(b.At + b.Way with { Y = 0 } * .004f, b.Grams); b.Grams = 0; return false; }
+        if (b.Way.Y < -.55f && b.Grams > (Fire is null ? .016f : .045f) || b.Way.Y < -.1f && steep < .35f && b.Grams > .011f) { b.Falls = true; b.Speed = default; return true; }
         float drive = b.Grams * steep / Heavy; if (drive < 1 || steep < .02f) { b.Speed *= MathF.Exp(-9 * dt); return false; }
         var speed = along / steep * Math.Min(.085f, .006f + .022f * (drive - 1)); b.Speed += (speed - b.Speed) * Math.Min(1, 10 * dt); b.Rest += soft.Uncarry(b.Grain, b.Speed * dt); Settle(ref b);
         // A runner leaves a few small beads behind.
@@ -290,7 +293,7 @@ public sealed class MeatJuice
     }
 
     /// <summary>The kitchen of <see cref="MeatScene"/> as a wet surface mirrors it: lamp, window and the key light.</summary>
-    private const string Mirror = """
+    internal const string Mirror = """
         float panel(vec3 d, vec3 at, vec3 right, vec3 up, vec2 size, float edge) {
             float t = dot(d, at); vec3 o = d / max(t, 0.05);
             return step(0.05, t) * clamp((size.x - abs(dot(o, right))) * edge + 0.5, 0.0, 1.0) * clamp((size.y - abs(dot(o, up))) * edge + 0.5, 0.0, 1.0);

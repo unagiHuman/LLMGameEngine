@@ -1,0 +1,189 @@
+using System.Numerics;
+using Engine.Rendering;
+
+namespace MeatVolumePrototype;
+
+/// <summary>
+/// A hunter's camp built from what lies around: a flat rock to cut on, green sticks on four forked stakes as a grate, stones, charred branches
+/// and litter of the forest floor. Kinds, in whole steps of the first picture coordinate: 0 coal, 1 log, 2 stone, 3 soil, 4 green stick,
+/// 5 litter in its own colour, 6 the dark behind it all, 7 twig in the fire, 8 worked dry wood, 10 steel.
+/// </summary>
+internal sealed class CampShape
+{
+    public readonly List<ForwardVertex> V = []; public readonly List<uint> I = []; public readonly List<Vector4> C = [];
+    public void Face(float kind, Vector4 colour, params ReadOnlySpan<Vector3> p) { var n = Vector3.Normalize(Vector3.Cross(p[1] - p[0], p[2] - p[0])); uint s = (uint)V.Count; foreach (var q in p) { V.Add(new(q, n, new(kind, 0))); C.Add(colour); } for (uint k = 2; k < p.Length; k++) I.AddRange([s, s + k - 1, s + k]); }
+    /// <summary>A grid of points that share smooth normals; the first direction may close on itself.</summary>
+    public void Smooth(int across, int down, Func<int, int, Vector3> at, float kind, Vector4 colour, bool closed)
+    {
+        var p = new Vector3[(across + 1) * (down + 1)]; var n = new Vector3[p.Length]; for (int b = 0; b <= down; b++) for (int a = 0; a <= across; a++) p[b * (across + 1) + a] = at(closed ? a % across : a, b); uint s = (uint)V.Count;
+        for (int b = 0; b < down; b++) for (int a = 0; a < across; a++) { int i = b * (across + 1) + a, j = i + across + 1; foreach (var (x, y, z) in new[] { (i, i + 1, j + 1), (i, j + 1, j) }) { var f = Vector3.Cross(p[y] - p[x], p[z] - p[x]); n[x] += f; n[y] += f; n[z] += f; I.AddRange([s + (uint)x, s + (uint)y, s + (uint)z]); } }
+        if (closed) for (int b = 0; b <= down; b++) { int i = b * (across + 1), j = i + across; n[i] = n[j] = n[i] + n[j]; }
+        for (int i = 0; i < p.Length; i++) { V.Add(new(p[i], n[i].LengthSquared() > 1e-20f ? Vector3.Normalize(n[i]) : Vector3.UnitY, new(kind, 0))); C.Add(colour); }
+    }
+    /// <summary>A stick or log. Bend moves its middle, taper thins its far end, rough makes it knotty.</summary>
+    public void Rod(Vector3 a, Vector3 b, float radius, int around, float kind, float rough = 0, int along = 1, int seed = 0, Vector3 bend = default, float taper = 0, Vector4? colour = null)
+    {
+        var way = Vector3.Normalize(b - a); var x = Vector3.Normalize(Vector3.Cross(way, MathF.Abs(way.Y) < .9f ? Vector3.UnitY : Vector3.UnitX)); var y = Vector3.Cross(way, x); uint s = (uint)V.Count; var tint = colour ?? Vector4.One; float length = Vector3.Distance(a, b);
+        for (int k = 0; k <= along; k++) for (int n = 0; n <= around; n++) { float t = k / (float)along; var (si, co) = MathF.SinCos((n % around) * MathF.Tau / around); var o = x * co + y * si; float r = radius * (1 - taper * t) * (1 + rough * (MeatJuice.Patch(new Vector3(co * 1.3f + seed * 3.1f, si * 1.3f, k * .7f), 1) - .5f)); V.Add(new(Vector3.Lerp(a, b, t) + bend * (4 * t * (1 - t)) + o * r, o, new(kind + Math.Min(.45f, t * length), n / (float)around))); C.Add(tint); }
+        for (int k = 0; k < along; k++) for (int n = 0; n < around; n++) { uint i = s + (uint)(k * (around + 1) + n), j = i + (uint)around + 1; I.AddRange([i, i + 1, j + 1, i, j + 1, j]); }
+        for (int end = 0; end < 2; end++) { uint m = (uint)V.Count; var n0 = end == 0 ? -way : way; V.Add(new(end == 0 ? a : b, n0, new(kind, 2))); C.Add(tint); for (int n = 0; n <= around; n++) { V.Add(V[(int)(s + (end == 0 ? 0 : along * (around + 1)) + n)] with { Normal = n0, Uv = new(kind, 2) }); C.Add(tint); } for (uint n = 0; n < around; n++) I.AddRange(end == 0 ? [m, m + 2 + n, m + 1 + n] : [m, m + 1 + n, m + 2 + n]); }
+    }
+    /// <summary>A lump with flat broken faces.</summary>
+    public void Chunk(Vector3 at, Vector3 half, Quaternion turn, Random r, float kind, Vector4 colour, float broken = .5f)
+    {
+        Span<Vector3> c = stackalloc Vector3[8]; for (int n = 0; n < 8; n++) c[n] = at + Vector3.Transform(half * new Vector3((n & 1) * 2 - 1, (n >> 1 & 1) * 2 - 1, (n >> 2) * 2 - 1) * (new Vector3(1.05f - broken) + broken * new Vector3(r.NextSingle(), r.NextSingle(), r.NextSingle())), turn);
+        foreach (var (a, b, d, e) in new[] { (0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5) }) { Face(kind, colour, c[a], c[b], c[d]); Face(kind, colour, c[a], c[d], c[e]); }
+    }
+    /// <summary>A stone, round or, with a large power, blocky.</summary>
+    public void Stone(Vector3 at, Vector3 half, int seed, float power = 2, int fine = 14)
+    {
+        Smooth(fine, fine * 2 / 3, (a, b) => { var (sb, cb) = MathF.SinCos(b * MathF.PI / (fine * 2 / 3)); var (sa, ca) = MathF.SinCos(a * MathF.Tau / fine); var d = new Vector3(sb * ca, cb, sb * sa); float block = MathF.Pow(MathF.Pow(MathF.Abs(d.X), power) + MathF.Pow(MathF.Abs(d.Y), power) + MathF.Pow(MathF.Abs(d.Z), power), -1 / power); return at + d * half * block * (1 + .6f * (MeatJuice.Patch(d * 1.2f + new Vector3(seed * 3.7f, 0, 0), 1) - .5f)); }, 2, Vector4.One, true);
+    }
+    /// <summary>A rock with a level top, wide enough to work on.</summary>
+    public void Table(float halfX, float halfZ, float top, float ground)
+    {
+        var rings = new (float Out, float Down)[] { (0, 0), (.5f, 0), (.93f, 0), (.985f, .0015f), (1.005f, .007f), (1.02f, .022f), (1.0f, .045f), (1.03f, .075f), (1.02f, .110f), (1.05f, .160f) };
+        Smooth(96, rings.Length - 1, (a, b) => { var (s, c) = MathF.SinCos(a * MathF.Tau / 96); float r = MathF.Pow(MathF.Pow(MathF.Abs(c), 9) + MathF.Pow(MathF.Abs(s), 9), -1 / 9f); var (o, d) = rings[b]; float chip = b < 2 ? 0 : (MeatJuice.Patch(new Vector3(c * 5, d * 28, s * 5), 1) - .5f) * (c > .75f ? .022f : .05f) * Math.Min(1, b / 4f) + (MeatJuice.Patch(new Vector3(c * 17, d * 60, s * 17), 1) - .5f) * .016f * Math.Min(1, b / 4f); return new(c * r * halfX * (o + chip), Math.Max(ground - .02f, top - d), s * r * halfZ * (o + chip)); }, 2, Vector4.One, true);
+    }
+    public ForwardMesh Mesh(string id, string hash) => new(id, [.. V], [.. I], hash, "MeatCamp") { VertexColors = [.. C] };
+}
+
+internal sealed class MeatCamp(MeatFire fire)
+{
+    private static float Range(Random r, float lo, float hi) => lo + (hi - lo) * r.NextSingle();
+
+    /// <summary>What stands still.</summary>
+    public ForwardMesh Still(string hash, Vector2 table)
+    {
+        var s = new CampShape(); var r = new Random(3); var (middle, half, top, ground) = (fire.Middle, fire.Half, fire.Top, fire.Ground); float x0 = middle.X - half.X + .006f, x1 = middle.X + half.X, z0 = middle.Y - half.Y + .010f, z1 = middle.Y + half.Y - .010f;
+        s.Table(table.X, table.Y, top, ground);
+        // The grate: green sticks side by side on two poles, the poles in forked stakes.
+        int k = 0; for (float x = middle.X - MeatFire.Pitch * 5.5f; x < middle.X + half.X - .008f; x += MeatFire.Pitch, k++) { float a = .0040f + .0008f * r.NextSingle(); s.Rod(new(x + Range(r, -.002f, .002f), top - a, z0 - Range(r, .012f, .040f)), new(x + Range(r, -.002f, .002f), top - a * .9f, z1 + Range(r, .012f, .045f)), a, 9, 4, .22f, 14, k, new(Range(r, -.0014f, .0014f), 0, 0), .12f); }
+        foreach (float z in new[] { z0, z1 })
+        {
+            s.Rod(new(x0 - .012f, top - .0165f, z), new(x1 + .035f, top - .0170f, z), .0078f, 11, 4, .25f, 14, 30 + (int)(z * 90), new(0, -.0015f, 0), .1f);
+            foreach (float x in new[] { x0, x1 })
+            {
+                var neck = new Vector3(x + Range(r, -.003f, .003f), top - .036f, z); s.Rod(new(neck.X + Range(r, -.010f, .010f), ground - .02f, z + Range(r, -.010f, .010f)), neck, .0095f, 11, 4, .3f, 8, 50 + (int)(x * 40 + z * 70), default, .15f);
+                foreach (int side in new[] { -1, 1 }) s.Rod(neck - new Vector3(0, .006f, 0), neck + new Vector3(0, .027f + .016f * r.NextSingle(), side * .0165f), .0062f, 9, 4, .25f, 5, 70 + side, new(0, -.002f, side * .003f), .25f);
+            }
+        }
+        // Flat stones on edge throw the heat back; smaller ones close the ring.
+        foreach (var (a, wide, tall, lean) in new[] { (-1.95f, .105f, .060f, .20f), (-1.05f, .088f, .070f, .16f), (-.10f, .080f, .052f, .24f) }) { var o = new Vector3(MathF.Cos(a) * .200f, 0, MathF.Sin(a) * .235f); s.Chunk(new Vector3(middle.X, ground + tall * .85f, middle.Y) + o, new(wide, tall, .012f), Quaternion.CreateFromYawPitchRoll(MathF.Atan2(-o.X, -o.Z), -lean, Range(r, -.12f, .12f)), r, 2, Vector4.One, .42f); }
+        for (int n = 0; n < 9; n++) { float a = .55f + n * .30f; if (MathF.Cos(a) < -.55f) continue; float size = Range(r, .8f, 1.25f); s.Stone(new(middle.X + MathF.Cos(a) * .200f, ground + .010f, middle.Y + MathF.Sin(a) * .232f), new Vector3(.034f, .024f, .030f) * size, n, 3.2f); }
+        // Litter: dead leaves, broken twigs, chips, a few pebbles.
+        bool Free(float x, float z, float near) { float u = (x - middle.X) / .17f, w = (z - middle.Y) / .20f; return u * u + w * w > near && !(MathF.Abs(x) < table.X * 1.05f && MathF.Abs(z) < table.Y * 1.05f); }
+        (float X, float Z) Spot(float reach) { while (true) { float a = r.NextSingle() * MathF.Tau, d = .15f + reach * MathF.Pow(r.NextSingle(), .7f), x = middle.X * .7f + MathF.Cos(a) * d, z = MathF.Sin(a) * d; if (z < 1.3f && Free(x, z, 1.7f)) return (x, z); } }
+        for (int n = 0; n < 900; n++)
+        {
+            var (x, z) = Spot(1.5f); float size = Range(r, .012f, .030f), turn = r.NextSingle() * MathF.Tau, curl = Range(r, .1f, .55f), high = Range(r, .001f, .012f); var u = new Vector3(MathF.Cos(turn), Range(r, -.25f, .25f), MathF.Sin(turn)) * size; var w = new Vector3(-MathF.Sin(turn), Range(r, -.3f, .3f), MathF.Cos(turn)) * size * Range(r, .35f, .6f); var up = new Vector3(0, size * curl, 0); var at = new Vector3(x, ground + high, z);
+            float dry = r.NextSingle(); var colour = new Vector4(Vector3.Lerp(new(.105f, .050f, .024f), new(.25f, .165f, .085f), dry * dry) * Range(r, .6f, 1.1f), 1); float twist = Range(r, -.7f, .7f), skew = Range(r, .75f, 1.3f);
+            // A pointed oval, folded along its rib and rolled up towards tip and edge.
+            Vector3 On(int step, int side) { float t = step / 5f, wide = MathF.Sin(MathF.PI * MathF.Pow(t, skew)) * (step is 0 or 5 ? 0 : 1); var across = Vector3.Normalize(w) * w.Length() + new Vector3(0, twist * (t - .5f) * w.Length(), 0); return at + u * (2 * t - 1) + across * (wide * side) + up * ((2 * t - 1) * (2 * t - 1) * .7f + wide * .8f * MathF.Abs(side)); }
+            s.Smooth(2, 5, (a, b) => On(b, a - 1), 5, colour, false);
+        }
+        for (int n = 0; n < 650; n++) { var (x, z) = Spot(.95f); float a = r.NextSingle() * MathF.Tau, l = Range(r, .004f, .014f), w = Range(r, .001f, .0035f), h = Range(r, .0005f, .004f); var u = new Vector3(MathF.Cos(a), Range(r, -.2f, .2f), MathF.Sin(a)) * l; var v = new Vector3(-MathF.Sin(a), Range(r, -.3f, .3f), MathF.Cos(a)) * w; var o = new Vector3(x, ground + h + .001f, z); s.Face(5, new(new Vector3(.20f, .135f, .080f) * Range(r, .3f, 1), 1), o - u - v, o - u + v, o + u + v, o + u - v); }
+        for (int n = 0; n < 90; n++) { var (x, z) = Spot(1.2f); float a = r.NextSingle() * MathF.Tau, l = Range(r, .03f, .11f), w = Range(r, .0012f, .0040f); var u = new Vector3(MathF.Cos(a), 0, MathF.Sin(a)) * l; s.Rod(new Vector3(x, ground + w + Range(r, 0, .006f), z) - u, new Vector3(x, ground + w + Range(r, 0, .016f), z) + u, w, 6, 4, .3f, 4, n, new(Range(r, -.01f, .01f), 0, Range(r, -.01f, .01f)), .4f); }
+        for (int n = 0; n < 70; n++) { var (x, z) = Spot(1.4f); s.Stone(new(x, ground, z), new Vector3(.005f, .003f, .006f) * Range(r, .7f, 2.4f), n + 40, 2, 9); }
+        for (int n = 0; n < 24; n++) { float x = -2.6f + n * .23f + .2f * r.NextSingle(), z = -2.0f - 2.4f * r.NextSingle(), w = Range(r, .035f, .095f); s.Rod(new(x, ground - .02f, z), new(x + Range(r, -.15f, .15f), ground + 2.4f, z), w, 14, 1, .25f, 10, n + 20); }
+        s.Face(3, Vector4.One, new(-3, ground, -5), new(-3, ground, 1.5f), new(3, ground, 1.5f), new(3, ground, -5)); return s.Mesh("camp", hash);
+    }
+
+    private readonly record struct Piece(int From, int To, Vector3 Middle, float Heat, float Sink, float Burnt);
+    private CampShape? wood; private readonly List<Piece> pieces = []; private ForwardMesh? bed; private float drawn = -1; private int sent;
+    /// <summary>What burns: branches, twigs, coals. Colours carry heat and how far each piece is charred; they are sent again a few times a second.</summary>
+    public ForwardMesh Bed(string hash, int beat, Func<Vector3, float> flare, float time)
+    {
+        var (middle, ground, strength) = (fire.Middle, fire.Ground, fire.Strength);
+        if (wood is null)
+        {
+            wood = new(); var r = new Random(12); void Add(Vector3 at, float heat, float sink, float burnt, Action draw) { int from = wood.V.Count; draw(); pieces.Add(new(from, wood.V.Count, at, heat, sink, burnt)); } var m = new Vector3(middle.X, ground, middle.Y);
+            Vector3 On(float a, float d) => new(middle.X + MathF.Cos(a) * d * .125f, 0, middle.Y + MathF.Sin(a) * d * .150f);
+            for (int n = 0; n < 330; n++)
+            {
+                float a = r.NextSingle() * MathF.Tau, d = MathF.Sqrt(r.NextSingle()) * 1.06f, size = Range(r, .0040f, .0095f); var at = On(a, d); at.Y = fire.Embers(at.X, at.Z) - .005f + .008f * r.NextSingle(); var turn = Quaternion.Normalize(new(r.NextSingle() - .5f, r.NextSingle() - .5f, r.NextSingle() - .5f, r.NextSingle() - .5f));
+                Add(at, Math.Clamp(1.40f - d, .1f, 1) * Range(r, .5f, 1.05f), .055f, 1, () => wood.Chunk(at, new(size * Range(r, 1, 1.7f), size * .75f, size), turn, r, 0, Vector4.One));
+            }
+            // Twigs burnt to pale ash keep their shape until something touches them.
+            for (int n = 0; n < 120; n++)
+            {
+                float a = r.NextSingle() * MathF.Tau, d = MathF.Pow(r.NextSingle(), .3f) * 1.14f, turn = r.NextSingle() * MathF.Tau, l = Range(r, .012f, .036f), w = Range(r, .0014f, .0042f); var at = On(a, d); at.Y = fire.Embers(at.X, at.Z) + Range(r, .001f, .010f); var u = new Vector3(MathF.Cos(turn), Range(r, -.25f, .25f), MathF.Sin(turn)) * l;
+                Add(at, Math.Clamp(1.1f - d, .05f, 1) * Range(r, .25f, 1), .055f, 1, () => wood.Rod(at - u, at + u, w, 7, 7, .4f, 5, n, new(Range(r, -.006f, .006f), Range(r, 0, .006f), Range(r, -.006f, .006f)), .3f));
+            }
+            // Kindling set up like a tent.
+            for (int n = 0; n < 26; n++) { float a = n * 2.4f, d = Range(r, .45f, .75f); var foot = On(a, d) with { Y = ground + .002f }; var tip = On(a + Range(r, 2.7f, 3.5f), Range(r, .02f, .16f)) with { Y = ground + Range(r, .055f, .085f) }; Add(Vector3.Lerp(foot, tip, .6f), .7f, 0, .85f, () => wood.Rod(foot, tip, Range(r, .0018f, .0040f), 7, 7, .35f, 6, n + 200, new(0, .004f, 0), .3f)); }
+            foreach (var (a, near, far, thick) in new[] { (.35f, .045f, .29f, .019f), (1.95f, .070f, .27f, .016f), (2.65f, .055f, .20f, .015f), (-.75f, .050f, .20f, .020f), (-1.75f, .055f, .19f, .017f), (1.20f, .085f, .30f, .014f) })
+            {
+                var d = new Vector3(MathF.Cos(a), 0, MathF.Sin(a)); Vector3 p = m + d * near + new Vector3(0, .046f, 0), q = m + d * far + new Vector3(0, thick * .8f, 0); Add(p, .8f, 0, 1, () => wood.Rod(p, q, thick, 18, 1, .35f, 14, (int)(a * 10), new(0, .004f, 0)));
+            }
+        }
+        if (bed is not null && beat - sent < 5) return bed; sent = beat;
+        var tint = new Vector4[wood.V.Count]; float grown = Math.Clamp(strength * 1.25f - .15f, 0, 1); bool moved = drawn != grown; var v = moved ? wood.V.ToArray() : bed!.Vertices;
+        for (int n = 0; n < pieces.Count; n++)
+        {
+            var p = pieces[n]; float breath = .80f + .30f * MathF.Sin(time * 1.7f + p.Middle.X * 70) * MathF.Sin(time * 1.1f + p.Middle.Z * 55 + n), glow = Math.Clamp(p.Heat * breath * strength + .5f * flare(p.Middle), 0, 1); var c = new Vector4(Math.Max(.051f, glow), Math.Max(.051f, p.Sink > 0 ? 1 : p.Burnt * Math.Clamp(strength * 1.6f, 0, 1)), 1, 1); float down = p.Sink * (1 - grown), fold = p.Sink > 0 ? 1 : p.Burnt < 1 ? 1 - .55f * grown : 1;
+            for (int i = p.From; i < p.To; i++) { tint[i] = c; if (moved && (down > 0 || fold < 1)) { var q = v[i].Position; q.Y = ground + (q.Y - ground) * fold - down; v[i] = v[i] with { Position = q }; } }
+        }
+        drawn = grown; return bed = new ForwardMesh("embers", v, bed is null ? [.. wood.I] : bed.Indices, hash, "MeatCamp") { VertexColors = tint };
+    }
+
+    public static readonly string Glsl = """
+        varying vec3 vWorldPosition;
+        varying vec3 vNormal;
+        """ + "\n" + MeatFire.Fast + "\n" + """
+        // Distance to the nearest crack of a field of cells.
+        float cracks(vec2 p) {
+            vec2 i = floor(p), f = fract(p); float a = 9.0, b = 9.0;
+            for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+                vec2 g = vec2(float(x), float(y)), d = g + 0.12 + 0.76 * textureLod(noise, (i + g + 0.5) / 256.0, 0.0).xy - f; float s = dot(d, d);
+                if (s < a) { b = a; a = s; } else if (s < b) { b = s; }
+            }
+            return sqrt(b) - sqrt(a);
+        }
+        void main() {
+            vec3 p = vWorldPosition, n = normalize(vNormal), c = vec3(0.0), e = vec3(0.0); float kind = floor(vUv.x + 0.02), run = max(0.0, vUv.x - kind), rough = 0.88, big = fast(p * 38.0), mid = fast(p * 140.0), fine = fast(p * 520.0), far = length((p.xz - vec2(0.425, 0.0)) / vec2(0.125, 0.150));
+            if (kind < 0.5) {
+                // Coals: black blocks, grey ash where air cools them, light in the cracks.
+                float heat = vColor.r, gap = cracks(p.xz * 190.0 + p.y * 130.0), ash = smoothstep(0.35, 0.75, 0.45 * mid + 0.55 * fine + 0.32 * n.y);
+                float glow = clamp(heat * (1.15 - 0.85 * ash) + 0.35 * heat * (1.0 - smoothstep(0.0, 0.16, gap)) + 0.35 * (big - 0.5), 0.0, 1.0); glow *= glow;
+                c = mix(vec3(0.004), vec3(0.055, 0.050, 0.047), ash); rough = 1.0; materialMetallic = 1.0;
+                e = mix(vec3(1.4, 0.060, 0.003), vec3(3.2, 0.72, 0.075), smoothstep(0.20, 0.95, glow)) * glow * 1.3 + vec3(0.052, 0.040, 0.034) * ash * (0.3 + 0.7 * fine) * (0.3 + heat);
+            } else if (kind < 1.5) {
+                float here = vColor.g > 0.99 && vColor.r > 0.99 ? 0.0 : vColor.g, inner = 1.0 - smoothstep(0.35, 1.05, far + 0.5 * (big - 0.5)), burnt = here * (1.0 - smoothstep(0.95, 1.55, far + 0.8 * (big - 0.5)));
+                float ridge = fast(vec3(vUv.y * 40.0, run * 60.0 + 3.0 * mid, big * 3.0)), ring = 0.5 + 0.5 * sin(900.0 * length(p.xy) + 5.0 * big);
+                vec3 bark = mix(vec3(0.022, 0.015, 0.010), vec3(0.115, 0.082, 0.056), smoothstep(0.25, 0.8, 0.65 * ridge + 0.35 * fine)); if (vUv.y > 1.5) bark = mix(vec3(0.22, 0.145, 0.082), vec3(0.34, 0.235, 0.140), ring);
+                // Charcoal breaks across the grain into small blocks.
+                float gap = vUv.y > 1.5 ? cracks(p.zy * 150.0) : cracks(vec2(vUv.y * 9.0 + 1.6 * big, run * 120.0 + 2.2 * fast(p * 75.0))), open = 1.0 - smoothstep(0.01, 0.10 + 0.08 * mid, gap), dust = smoothstep(0.45, 0.85, 0.5 * fine + 0.5 * mid + 0.22 * n.y) * inner;
+                vec3 coal = mix(vec3(0.007, 0.0065, 0.0065), vec3(0.17, 0.155, 0.145), 0.75 * dust) * (1.0 - 0.7 * open); c = mix(bark, coal, burnt); rough = mix(0.9, 0.66, burnt * (1.0 - dust)); materialMetallic = 0.85 * burnt * (1.0 - dust);
+                e = here * vColor.r * inner * (vec3(1.9, 0.20, 0.010) * open * smoothstep(0.30, 0.75, big) + vec3(0.55, 0.035, 0.002) * smoothstep(0.45, 0.9, big) * (1.0 - 0.6 * dust));
+            } else if (kind < 2.5) {
+                float grit = fast(p * 900.0), speck = smoothstep(0.66, 0.78, fast(p * 330.0 + 4.0)), bed = fast(vec3(p.x * 12.0, p.y * 260.0, p.z * 12.0)), chip = 1.0 - smoothstep(0.0, 0.030, cracks(p.xz * 13.0 + p.y * 9.0 + 0.8 * big)), moss = smoothstep(0.60, 0.78, fast(p * 17.0 + 11.0)) * smoothstep(0.40, 0.65, mid);
+                c = mix(vec3(0.040, 0.041, 0.043), vec3(0.140, 0.141, 0.144), 0.25 * mid + 0.30 * big + 0.25 * grit + 0.20 * mix(bed, big, clamp(n.y, 0.0, 1.0))) * (0.65 + 0.7 * fine); c = mix(c, vec3(0.20, 0.20, 0.205), 0.40 * speck); c = mix(c, vec3(0.080, 0.115, 0.100), 0.4 * moss); c *= 1.0 - 0.5 * chip * smoothstep(0.5, 0.7, big);
+                float soot = (1.0 - smoothstep(1.35, 1.95, far)); c *= 1.0 - 0.72 * soot * (0.5 + 0.5 * mid); rough = 1.0; materialMetallic = 0.35;
+            } else if (kind < 3.5) {
+                float ash = 1.0 - smoothstep(0.85, 1.5, far + 0.5 * (big - 0.5)); c = mix(vec3(0.030, 0.020, 0.013), vec3(0.092, 0.064, 0.042), 0.35 * big + 0.35 * mid + 0.30 * fine) * (0.65 + 0.7 * fast(p * 9.0)); c = mix(c, vec3(0.13, 0.115, 0.10) * (0.6 + 0.6 * fine), 0.8 * ash);
+                float under = 1.0 - smoothstep(0.80, 1.02, far); c *= 1.0 - 0.85 * under;
+            } else if (kind < 4.5) {
+                // Green wood: thin smooth bark with pale spots, cut ends, browned where the fire reaches it.
+                float spot = smoothstep(0.74, 0.80, fast(vec3(vUv.y * 16.0, run * 700.0, p.x * 160.0))), low = clamp(0.35 - 0.65 * n.y, 0.0, 1.0) * (1.0 - smoothstep(0.55, 1.10, far)); c = mix(vec3(0.042, 0.038, 0.027), vec3(0.108, 0.096, 0.066), 0.45 * mid + 0.25 * big + 0.30 * fast(vec3(vUv.y * 30.0, run * 45.0, 1.0))) * (0.8 + 0.4 * fine); c = mix(c, vec3(0.26, 0.23, 0.17), 0.7 * spot);
+                if (vUv.y > 1.5) c = mix(vec3(0.36, 0.28, 0.16), vec3(0.46, 0.38, 0.235), mid); c = mix(c, vec3(0.012, 0.009, 0.007), smoothstep(0.25, 0.75, low + 0.35 * (mid - 0.5)) * 0.92); rough = 0.85; materialMetallic = smoothstep(0.25, 0.75, low);
+            } else if (kind < 5.5) {
+                c = vColor.rgb * (0.65 + 0.7 * mid); rough = 0.8;
+            } else if (kind < 6.5) {
+                materialMetallic = 1.0; rough = 1.0; // the last light between the trees
+                float high = clamp((p.y + 0.2) / 2.2, 0.0, 1.0), leaves = smoothstep(0.36, 0.66, 0.36 * fast(p * 2.3) + 0.26 * fast(p * 6.1) + 0.20 * fast(p * 17.0) + 0.18 * fast(p * 41.0) + 0.55 * abs(high - 0.16)); e = mix(vec3(0.030, 0.034, 0.046), vec3(0.008, 0.016, 0.038), smoothstep(0.0, 0.7, high)) * (1.0 - 0.9 * leaves);
+            } else if (kind < 7.5) {
+                float heat = vColor.r, burnt = vColor.g, gap = cracks(vec2(vUv.y * 5.0, run * 330.0)), ash = smoothstep(0.30, 0.62, 0.5 * mid + 0.5 * fine + 0.20 * n.y), open = 1.0 - smoothstep(0.02, 0.20, gap);
+                vec3 raw = mix(vec3(0.065, 0.043, 0.026), vec3(0.20, 0.145, 0.092), 0.6 * mid + 0.4 * fine), gone = mix(vec3(0.010), vec3(0.34, 0.325, 0.31), ash) * (1.0 - 0.6 * open); c = mix(raw, gone * mix(1.0, 0.32, clamp(1.4 - far, 0.0, 1.0)), smoothstep(0.1, 0.8, burnt)); rough = 0.95;
+                e = burnt * heat * heat * (vec3(2.0, 0.24, 0.014) * open + vec3(0.75, 0.05, 0.003) * smoothstep(0.5, 0.8, big));
+            } else if (kind < 9.0) {
+                // Dry split wood, scorched where vColor.g is low.
+                float grain = fast(vec3(vUv.y * 24.0, run * 14.0, 2.0) + p * vec3(12.0, 160.0, 160.0)), line = 0.5 + 0.5 * sin(p.z * 1500.0 + 6.0 * big); c = mix(vec3(0.23, 0.150, 0.082), vec3(0.42, 0.305, 0.185), 0.55 * grain + 0.25 * line + 0.2 * mid); c = mix(vec3(0.012, 0.009, 0.007), c, smoothstep(0.1, 0.9, vColor.g)); e = vec3(2.2, 0.28, 0.016) * smoothstep(0.1, 1.0, vColor.r) * step(vColor.r, 0.995) * (0.4 + 0.6 * fine);
+            } else {
+                c = vec3(0.62, 0.64, 0.67); materialMetallic = 0.6; rough = 0.28;
+            }
+            c /= 1.0 + pow(length(p.xz - vec2(0.425, 0.0)) / 1.1, 3.0);
+            materialBaseColor = c / max(vColor.rgb, vec3(0.05)); materialRoughness = rough; materialEmission = e;
+        }
+        """;
+}

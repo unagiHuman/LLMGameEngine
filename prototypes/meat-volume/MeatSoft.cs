@@ -627,11 +627,13 @@ public sealed class MeatSoft
     }
     /// <summary>Wakes lumps whose rest shape moved noticeably.</summary>
     internal void ShapesChanged() { bool any = false; foreach (int piece in restless) any |= Wake(piece); restless.Clear(); if (any) Schedule(); }
+    /// <summary>Every point of the skin that hangs between two heights.</summary>
+    internal void Below(float low, float high, Action<Vector3> see) { for (int n = 0; n < sampleCount; n++) { var p = Blend(x, samples[n].Cell, samples[n].Lo, samples[n].Hi); if (p.Y > low && p.Y < high) see(p); } }
     /// <summary>Lumps with a point close above the hot plate.</summary>
-    internal HashSet<int> LumpsOnPlate()
+    internal HashSet<int> LumpsOnPlate(float reach = .003f)
     {
         var found = new HashSet<int>(); if (float.IsNegativeInfinity(PlateTop)) return found;
-        for (int n = 0; n < sampleCount; n++) { var p = Blend(x, samples[n].Cell, samples[n].Lo, samples[n].Hi); if (p.Y < PlateTop + .003f && p.Y > PlateTop - .01f && MathF.Abs(p.X - PlateMiddle.X) < PlateHalf.X && MathF.Abs(p.Z - PlateMiddle.Y) < PlateHalf.Y) found.Add(cells[samples[n].Cell].Piece); }
+        for (int n = 0; n < sampleCount; n++) { var p = Blend(x, samples[n].Cell, samples[n].Lo, samples[n].Hi); if (p.Y < PlateTop + reach && p.Y > PlateTop - .01f && MathF.Abs(p.X - PlateMiddle.X) < PlateHalf.X && MathF.Abs(p.Z - PlateMiddle.Y) < PlateHalf.Y) found.Add(cells[samples[n].Cell].Piece); }
         return found;
     }
     /// <summary>Height above the plate of the open face at a distance, in grains, along an axis from a grain. Gap: only where the face looks down. Height: also for the sides, not for the top.</summary>

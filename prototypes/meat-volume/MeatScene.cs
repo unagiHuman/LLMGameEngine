@@ -20,16 +20,19 @@ internal sealed class MeatScene
     private readonly ForwardMaterial[] materials;
     public readonly float BoardTop; public MeatSkin? Skin { get; }
     public float Yaw = .55f, Pitch = .50f, Distance = .62f; public Vector3 Target = new(0, -.01f, 0);
+    public MeatFire? Fire { get; } public MeatKindle? Kindle { get; } private readonly ForwardMesh? camp;
     public long UploadedVertices { get; private set; }
     public Vector3 Eye { get; private set; }
 
-    public static MaterialProgramLibrary Cook(ShaderDevelopmentCooker cooker, bool plain, bool hide = false)
+    public static MaterialProgramLibrary Cook(ShaderDevelopmentCooker cooker, bool plain, bool hide = false, bool fire = false)
     {
+        // Beside the fire the light comes from the scene's own lamps.
+        MaterialShaderPackage Cook(ShaderProgram program) => (fire ? cooker.CookMaterial(program, default, sceneLighting: true) : cooker.CookMaterial(program)).Package;
         MaterialShaderPackage Lit(string name, string source, params string[] textures)
         {
             var graph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, ShaderNumericChecks.FinalOutput); var glsl = GlslInputs.Material(graph, graph.Constant(0f), vertexColors: true);
             foreach (string t in textures) glsl.BindResource(t, graph.Texture2D(t, t is "noise" or "bump" ? ShaderSemantic.None : ShaderSemantic.LinearColor));
-            return cooker.CookMaterial(graph.BuildSurface(name, glsl.CompileLitMaterial(source, name + ".frag.glsl"))).Package;
+            return Cook(graph.BuildSurface(name, glsl.CompileLitMaterial(source, name + ".frag.glsl")));
         }
         // The smoke lights itself, so its program leaves out the fixed light with the shadow, which added nothing to it. It also runs without the checks
         // of every step, which keep the Mac's compiler from simplifying.
@@ -37,12 +40,13 @@ internal sealed class MeatScene
         {
             var graph = new ShaderGraphBuilder(ShaderCapacity.DeviceBudget, quick ? ShaderNumericChecks.ThreeGpu : ShaderNumericChecks.FinalOutput); var glsl = GlslInputs.Material(graph, graph.Constant(0f)); foreach (string t in textures) glsl.BindResource(t, graph.Texture2D(t, ShaderSemantic.None));
             var surface = GlslOutputs.TranslucentMaterial(graph, glsl.CompileTranslucentMaterial(source, name + ".frag.glsl")); if (quick) surface = surface with { LightingRadiance = graph.Constant(Vector3.Zero, ShaderSemantic.LinearColor) };
-            return cooker.CookMaterial(graph.BuildSurface(name, surface)).Package;
+            return Cook(graph.BuildSurface(name, surface));
         }
-        return new(new Dictionary<string, MaterialShaderPackage> { ["smoke"] = Clear("smoke", MeatSmoke.Glsl, true, "noise"), ["beads"] = Clear("beads", MeatJuice.BeadGlsl, false, "noise"), ["pool"] = Clear("pool", MeatJuice.PoolGlsl, false, "noise"), ["meat"] = Lit("meat", plain ? MeatGlsl.Plain : hide ? MeatGlsl.Skinned : MeatGlsl.Meat, plain ? ["fiber", "grain"] : ["fiber", "grain", "noise", "bump"]), ["board"] = Lit("board", plain ? MeatGlsl.Steel : MeatGlsl.Board, plain ? [] : ["noise"]), ["skin"] = Lit("skin", MeatSkin.Glsl, "noise"), ["iron"] = Lit("iron", plain ? MeatGlsl.Steel : MeatGlsl.Iron, plain ? [] : ["noise"]), ["table"] = Lit("table", plain ? MeatGlsl.Steel : MeatGlsl.Table, plain ? [] : ["noise"]) });
+        string Night(string source) => fire ? source.Replace(MeatJuice.Mirror, MeatFire.Mirror) : source; var programs = new Dictionary<string, MaterialShaderPackage> { ["smoke"] = Clear("smoke", MeatSmoke.Glsl, true, "noise"), ["beads"] = Clear("beads", Night(MeatJuice.BeadGlsl), false, "noise"), ["pool"] = Clear("pool", Night(MeatJuice.PoolGlsl), false, "noise"), ["meat"] = Lit("meat", plain ? MeatGlsl.Plain : hide ? MeatGlsl.Skinned : MeatGlsl.Meat, plain ? ["fiber", "grain"] : ["fiber", "grain", "noise", "bump"]), ["board"] = Lit("board", plain ? MeatGlsl.Steel : MeatGlsl.Board, plain ? [] : ["noise"]), ["skin"] = Lit("skin", MeatSkin.Glsl, "noise"), ["iron"] = Lit("iron", plain ? MeatGlsl.Steel : MeatGlsl.Iron, plain ? [] : ["noise"]), ["table"] = Lit("table", plain ? MeatGlsl.Steel : MeatGlsl.Table, plain ? [] : ["noise"]) };
+        if (fire) { programs.Remove("iron"); programs.Remove("table"); /* at most eight programs; "camp" draws all that stands around the fire */ programs["camp"] = Lit("camp", MeatCamp.Glsl, "noise"); programs["flame"] = Clear("flame", MeatFire.FlameGlsl, true, "noise"); } return new(programs);
     }
 
-    public MeatScene(MeatVolume volume, MeatSurface surface, MeatSoft soft, bool plain = false, bool skin = false, bool hide = false)
+    public MeatScene(MeatVolume volume, MeatSurface surface, MeatSoft soft, bool plain = false, bool skin = false, bool hide = false, bool fire = false, bool kindle = false)
     {
         (this.volume, this.surface, Soft) = (volume, surface, soft); tissue = MeatTissue.For(volume);
         float low = 0; foreach (var p in surface.Patches.Values) foreach (var c in p.Vertices) low = Math.Min(low, c.Position.Y);
@@ -53,11 +57,14 @@ internal sealed class MeatScene
         soft.PlateMiddle = new(.425f, 0); soft.PlateHalf = new(.13f, .15f); soft.PlateTop = low; Heat = new(volume, soft); Smoke = new(Heat); Juice = new(volume, soft, Heat);
         plate = Slab("plate", new(.295f, low - .025f, -.15f), new(.555f, low, .15f));
         knife = Slab("knife", new(-.5f, -.5f, -.5f), new(.5f, .5f, .5f)); knife = knife with { Vertices = [.. knife.Vertices.ToArray().Select(c => new ForwardVertex(c.Position, c.Normal, new(10, 0)))] };
+        if (fire) { Heat.Fire = Juice.Fire = Fire = new(soft); soft.TableTop = Fire.Ground; camp = Fire.Camp.Still(Hash, soft.BoardHalf); if (kindle) Kindle = new(Fire); }
         ForwardMaterial M(string id, float roughness, Dictionary<string, Texture2DAsset>? textures = null) =>
             new(id, Vector4.One, 0, roughness, [255, 255, 255, 255], Hash, "MeatScene") { ProgramBinding = new(id, textures: textures) };
         var meat = new Dictionary<string, Texture2DAsset> { ["fiber"] = Image("longitudinal"), ["grain"] = Image("cross-section") }; var wood = new Dictionary<string, Texture2DAsset>();
         if (!plain) { meat["noise"] = wood["noise"] = Noise(); meat["bump"] = Slopes.Value; }
         materials = [M("meat", .4f, meat), M("board", .7f, wood), M("skin", .3f, new() { ["noise"] = plain ? Noise() : wood["noise"] }), M("table", .5f, plain ? [] : new() { ["noise"] = wood["noise"] }), M("iron", .5f, plain ? [] : new() { ["noise"] = wood["noise"] }), M("smoke", 1, new() { ["noise"] = plain ? Noise() : wood["noise"] }) with { Blend = ForwardMaterialBlend.Premultiplied, AuthorOrderedPremultiplied = true }, M("beads", 1, new() { ["noise"] = plain ? Noise() : wood["noise"] }) with { Blend = ForwardMaterialBlend.Premultiplied, AuthorOrderedPremultiplied = true }, M("pool", 1, new() { ["noise"] = plain ? Noise() : wood["noise"] }) with { Blend = ForwardMaterialBlend.Premultiplied, AuthorOrderedPremultiplied = true }];
+        if (fire) { materials[3] = M("camp", .8f, new() { ["noise"] = wood["noise"] }) with { Id = "camp-far" }; materials[4] = materials[3] with { Id = "camp-none" }; walls = [.. walls.Select(w => w with { Vertices = [.. w.Vertices.ToArray().Select(c => c with { Uv = new(6, 0), Position = c.Position.Y < low ? c.Position - new Vector3(0, .3f, 0) : c.Position })] })]; }
+        if (fire) materials = [.. materials, M("camp", .8f, new() { ["noise"] = wood["noise"] }), M("flame", 1, new() { ["noise"] = wood["noise"] }) with { Blend = ForwardMaterialBlend.Premultiplied, AuthorOrderedPremultiplied = true }];
         if (skin) { Soft.PrepareDrawing(); Skin = new(soft, surface, tissue, hide); } Refresh(all: true); Move();
     }
 
@@ -81,7 +88,8 @@ internal sealed class MeatScene
     });
 
     /// <summary>A dim kitchen with a window and a ceiling lamp. Wet meat looks wet only when it has something to reflect.</summary>
-    private static readonly Lazy<ForwardEnvironment> Room = new(() =>
+    private static readonly Lazy<ForwardEnvironment> Room = new(() => Surroundings(false)), Night = new(() => Surroundings(true));
+    private static ForwardEnvironment Surroundings(bool night)
     {
         const int size = 64; var faces = new float[6][];
         for (int face = 0; face < 6; face++)
@@ -97,11 +105,17 @@ internal sealed class MeatScene
                 c += new Vector3(3.2f, 2.2f, 1.3f) * Panel(window, side, Vector3.Cross(window, side), .15f, .17f);
                 c += new Vector3(4.2f, 3.2f, 2.1f) * Panel(Vector3.UnitY, Vector3.UnitX, Vector3.UnitZ, .42f, .10f);
                 c += new Vector3(1.25f, .88f, .57f) * MathF.Pow(Math.Max(0, Vector3.Dot(d, Vector3.Normalize(new(.62f, .30f, .72f)))), 3); // the lit room behind the cook
+                if (night)
+                {
+                    // Dark trees and sky, the fire below and around, and a faint warm glow from those who sit by it.
+                    c = Vector3.Lerp(new(.014f, .016f, .022f), new(.050f, .075f, .125f), Math.Clamp(d.Y * .8f + .35f, 0, 1)); float low = MathF.Exp(-MathF.Pow((d.Y + .05f) / .28f, 2)); c += new Vector3(.20f, .10f, .045f) * low * (.6f + .4f * MathF.Sin(d.X * 7 + 1) * MathF.Sin(d.Z * 6)) + new Vector3(.50f, .19f, .055f) * Math.Clamp((-d.Y - .1f) / .6f, 0, 1);
+                    c += new Vector3(1.3f, 1.5f, 2.0f) * Panel(window, side, Vector3.Cross(window, side), .10f, .10f) + new Vector3(.42f, .25f, .13f) * MathF.Pow(Math.Max(0, Vector3.Dot(d, Vector3.Normalize(new(.30f, .55f, .72f)))), 3);
+                }
                 int i = (y * size + x) * 4; (faces[face][i], faces[face][i + 1], faces[face][i + 2], faces[face][i + 3]) = (c.X, c.Y, c.Z, 1);
             }
         }
         return new ForwardEnvironment(EnvironmentLighting.Cook(new TextureCubeAsset(size, faces), new() { SpecularSize = size }).Lighting);
-    });
+    }
 
     private static Texture2DAsset Image(string name)
     {
@@ -236,7 +250,7 @@ internal sealed class MeatScene
     /// <summary>Lets cooking time pass.</summary>
     public void Cook(float seconds) { Heat.Advance(seconds); Juice.Take(seconds); }
     /// <summary>Moves what floats and flows. Call after the meat moved, in real time.</summary>
-    public void Flow(float dt) { Juice.Step(dt); Smoke.Step(dt, Juice); }
+    public void Flow(float dt) { Juice.Step(dt); if (Fire is not null) { if (Kindle is { Active: true }) { Kindle.Advance(dt); foreach (var (at, thick, rise) in Kindle.Smoke) Smoke.Wisp(at, thick, rise); Kindle.Smoke.Clear(); } Fire.Step(dt); foreach (var (at, thick) in Fire.Fumes) Smoke.Burst(at, thick); Fire.Fumes.Clear(); } Smoke.Step(dt, Juice); }
 
     public ForwardCamera Camera()
     {
@@ -244,7 +258,7 @@ internal sealed class MeatScene
         var projection = Matrix4x4.CreatePerspectiveFieldOfView(Fov, 16f / 9, .02f, 8); projection.M22 *= -1;
         var toLight = Vector3.Normalize(new Vector3(-.75f, .85f, -.38f)); var light = Matrix4x4.CreateOrthographic(1.05f, .8f, .1f, 2); light.M22 *= -1;
         return new(Matrix4x4.CreateLookAt(Eye, Target, Vector3.UnitY) * projection, Eye, Vector3.Normalize(Eye - Target), false,
-            Matrix4x4.CreateLookAt(toLight + new Vector3(.13f, 0, 0), new Vector3(.13f, 0, 0), Vector3.UnitZ) * light, toLight, new(1, .82f, .60f), 4.8f, 0, 1);
+            Matrix4x4.CreateLookAt(toLight + new Vector3(.13f, 0, 0), new Vector3(.13f, 0, 0), Vector3.UnitZ) * light, toLight, Fire is null ? new(1, .82f, .60f) : new(.55f, .72f, 1), Fire is null ? 4.8f : .75f + 3.6f * (1 - Fire.Strength), 0, 1);
     }
 
     /// <summary>The line of sight through a window position given as 0..1 from the top left.</summary>
@@ -295,6 +309,12 @@ internal sealed class MeatScene
         return made.Where(m => m is not null)!;
     }
 
+    /// <summary>The eye glides to where the fire is made, step by step.</summary>
+    public void Watch(float dt)
+    {
+        if (Kindle is not { } k) return; var (yaw, pitch, far, target) = k.View; float t = 1 - MathF.Exp(-dt / .9f); Yaw += (yaw - Yaw) * t; Pitch += (pitch - Pitch) * t; Distance += (far - Distance) * t; Target += (target - Target) * t;
+    }
+
     /// <summary>For the cost test: 0 as in play, 1 the last sheet again, 2 without hair, 3 no sheet.</summary>
     public int SheetTest; private ForwardMesh[]? lastSheet;
     private ForwardMesh[] Sheet() { Skin!.Unseen = Distance * .00018f; return Sheets(); }
@@ -304,7 +324,7 @@ internal sealed class MeatScene
     {
         var list = new List<ForwardMesh>(meshes.Count + 2); var instances = new List<ForwardInstance>(meshes.Count + 2);
         void Add(ForwardMesh mesh, int material, Matrix4x4 world, bool shadow = false) { list.Add(mesh); instances.Add(new((uint)list.Count, list.Count - 1, material, world, shadow || material is not (3 or > 4), mesh.Id)); }
-        Add(board, 1, Matrix4x4.Identity); Add(table, 3, Matrix4x4.Identity); foreach (var w in walls) Add(w, 3, Matrix4x4.Identity); Add(plate, 4, Matrix4x4.Identity);
+        int air0 = materials.Length - 1; if (Fire is null) { Add(board, 1, Matrix4x4.Identity); Add(table, 3, Matrix4x4.Identity); Add(plate, 4, Matrix4x4.Identity); } else { Add(camp!, air0 - 1, Matrix4x4.Identity); Add(Fire.Bed(Hash), air0 - 1, Matrix4x4.Identity); if (Kindle is not null) foreach (var (mesh, world) in Kindle.Draw(Hash)) Add(mesh, air0 - 1, world, true); } foreach (var w in walls) Add(w, 3, Matrix4x4.Identity);
         if (meat) foreach (var m in meshes.Values) Add(m.Drawn, 0, Matrix4x4.Identity); if (meat && Skin is not null) foreach (var m in Sheet()) Add(m, 2, Matrix4x4.Identity);
         if (blade is { } k)
         {
@@ -312,10 +332,11 @@ internal sealed class MeatScene
             Add(knife, 3, new(x.X, x.Y, x.Z, 0, y.X, y.Y, y.Z, 0, z.X, z.Y, z.Z, 0, o.X, o.Y, o.Z, 1), true);
         }
         var camera = Camera(); if (ShowsJuice) { bool now = Filmed || onPlate is null; if (now || (InTurns ? cool % 3 == 1 : tick % 3 == 0)) onPlate = Juice.Plate.Mesh("juice-plate", BoardTop, Hash); if (now || (InTurns ? cool % 3 == 2 : tick % 3 == 0)) onBoard = Juice.Board.Mesh("juice-board", BoardTop, Hash); if (onPlate is { } a) Add(a, 7, Matrix4x4.Identity); if (onBoard is { } b) Add(b, 7, Matrix4x4.Identity); if (meat) foreach (var f in Film()) Add(f, 6, Matrix4x4.Identity); if (Juice.Mesh(Eye, Hash) is { } c) Add(c, 6, Matrix4x4.Identity); }
+        if (Fire is not null) Add(Fire.Mesh(Eye, Hash, Juice), air0, Matrix4x4.Identity);
         if (ShowsSmoke && Smoke.Mesh(Eye, Target, Hash) is { } air) Add(air, 5, Matrix4x4.Identity);
         string state = $"tick={tick};pieces={Soft.Pieces.Count};cuts={volume.CutLinks}";
         var binding = new ForwardBinding("meat-volume", Hash, state, Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(state))), Hash, tick, 1, 1);
-        return new(binding, new([.. list], materials, [.. instances], camera) { Environment = Room.Value }, "Desktop", true, false, []) { DepthPrepass = true }; // without it every hidden cut face is shaded too
+        return new(binding, new([.. list], materials, [.. instances], camera) { Environment = Fire is null ? Room.Value : Night.Value, Lighting = Fire?.Lights() }, "Desktop", true, false, []) { DepthPrepass = true }; // without it every hidden cut face is shaded too
     }
 
     private static ForwardMesh Slab(string id, Vector3 lo, Vector3 hi)

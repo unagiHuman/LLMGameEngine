@@ -34,6 +34,21 @@ public sealed class MeatSound : IDisposable
         // Now and then a larger bubble or a drop of fat bursts.
         popDue -= dt * loud * 5; if (popDue < 0 && loud > .03f) { popDue = -MathF.Log(1 - random.NextSingle()); if (Mixer.Observation().Voices < 20) Mixer.Play(Clips.Value.Pops[random.Next(Clips.Value.Pops.Length)], new(GainPermille: (int)(1000 * Math.Min(1, .35f + loud) * (.25f + .75f * random.NextSingle())))); }
     }
+    private AudioVoiceHandle? blaze; private float roar;
+    /// <summary>The fire burns on its own; every drop that falls into it hisses.</summary>
+    public void Burn(MeatFire fire, float dt)
+    {
+        blaze ??= Mixer.Play(Camp.Value.Burning, new(Loop: true, GainPermille: 0)); float want = (.50f + .22f * Math.Min(2, fire.Blaze)) * MathF.Sqrt(fire.Strength); roar += (want - roar) * (1 - MathF.Exp(-dt / .12f)); Mixer.SetGain(blaze.Value, (int)(1000 * roar));
+        foreach (float grams in fire.Heard) if (Mixer.Observation().Voices < 18) Mixer.Play(Camp.Value.Hiss[random.Next(6)], new(GainPermille: (int)(1000 * Math.Min(1, .30f + grams * 14) * (.7f + .3f * random.NextSingle())))); fire.Heard.Clear();
+    }
+    private AudioVoiceHandle? rub, blow; private float rubs, blows; private MeatKindle.Step heardOf;
+    /// <summary>The spindle grates while it turns, breath rushes into the nest, and the nest bursts into flame.</summary>
+    internal void Kindle(MeatKindle k, float dt)
+    {
+        rub ??= Mixer.Play(Making.Value.Rub, new(Loop: true, GainPermille: 0)); blow ??= Mixer.Play(Making.Value.Breath, new(Loop: true, GainPermille: 0)); float ease = 1 - MathF.Exp(-dt / .03f);
+        rubs += ((k.Now == MeatKindle.Step.Drill ? Math.Min(1, MathF.Abs(k.Speed) / 1.3f) * (.55f + .45f * Math.Clamp((k.Tip - 100) / 300, 0, 1)) : 0) - rubs) * ease; blows += ((k.Now == MeatKindle.Step.Blow ? k.Breath : 0) - blows) * ease; Mixer.SetGain(rub.Value, (int)(1000 * rubs)); Mixer.SetGain(blow.Value, (int)(1000 * blows));
+        if (heardOf != k.Now) { if (k.Now == MeatKindle.Step.Lay) Mixer.Play(Making.Value.Catch, new(GainPermille: 900)); heardOf = k.Now; }
+    }
     /// <summary>Teeth: the first bite tears, later ones only chew. A browned outside crackles, the inside is soft and wet.</summary>
     public void Chew(bool first, float crust, float juice)
     {
@@ -105,6 +120,39 @@ public sealed class MeatSound : IDisposable
         for (int m = 0; m < 5; m++) Burst(ears, (int)(Rate * seconds * (.15 + .7 * random.NextDouble())), .25 * Rms(ears[0]) * 9 * random.NextDouble(), 500 + 1100 * random.NextDouble(), .003 + .004 * random.NextDouble(), .5, random);
         double peak = ears.Max(e => e.Max(Math.Abs)); return Clip(ears, level / peak * 1.6);
     }
+
+    private static readonly Lazy<(AudioClip Burning, AudioClip[] Hiss)> Camp = new(() => { AudioClip? fire = null; var hiss = new AudioClip[6]; Parallel.Invoke(() => fire = Embers(), () => { for (int n = 0; n < 6; n++) hiss[n] = Hiss(n); }); return (fire!, hiss); });
+
+    /// <summary>A small wood fire: a soft low flutter of flames, and dry wood that cracks now and then, often in little runs.</summary>
+    private static AudioClip Embers()
+    {
+        int n = Rate * 9; var random = new Random(61); var ears = new[] { new double[n], new double[n] }; var flap = new double[n]; for (int i = 0; i < n; i++) flap[i] = random.NextDouble() * 2 - 1; Low(flap, 7); Low(flap, 7); double rms = Rms(flap);
+        for (int ear = 0; ear < 2; ear++) { var noise = new double[n]; for (int i = 0; i < n; i++) noise[i] = random.NextDouble() * 2 - 1; Low(noise, 420); Band(noise, 170, .5); double k = .035 / Rms(noise); for (int i = 0; i < n; i++) ears[ear][i] = noise[i] * k * Math.Exp(.5 * flap[i] / rms); }
+        for (int run = 0; run < 26; run++) { int at = random.Next(n), many = 1 + (int)(5 * Math.Pow(random.NextDouble(), 2)); double loud = .30 * Math.Exp(.7 * Normal(random)); for (int m = 0; m < many; m++) { Burst(ears, at % n, loud * (.4 + .6 * random.NextDouble()), 1300 + 3600 * random.NextDouble(), .0006 + .0016 * random.NextDouble(), random.NextDouble(), random); at += (int)(Rate * (.012 + .09 * random.NextDouble())); } }
+        double gain = .075 / Math.Sqrt((Math.Pow(Rms(ears[0]), 2) + Math.Pow(Rms(ears[1]), 2)) / 2); return Clip(ears, gain);
+    }
+
+    /// <summary>A drop on an ember: it bursts at once, then the water leaves as a hiss that falls and dies away.</summary>
+    private static AudioClip Hiss(int seed)
+    {
+        var random = new Random(700 + seed); double last = .22 + .30 * random.NextDouble(); int n = (int)(Rate * (last * 2.2)); var ears = new[] { new double[n], new double[n] }; var spit = new double[n]; for (int i = 0; i < n; i++) spit[i] = random.NextDouble() * 2 - 1; Low(spit, 45); double rms = Rms(spit);
+        for (int ear = 0; ear < 2; ear++) { var noise = new double[n]; for (int i = 0; i < n; i++) noise[i] = random.NextDouble() * 2 - 1; Band(noise, 4300 + 1500 * random.NextDouble(), .8); for (int i = 0; i < n; i++) { double t = i / (double)Rate; ears[ear][i] = noise[i] * Math.Min(1, t / .006) * Math.Exp(-t / last * 2.6) * Math.Exp(.45 * spit[i] / rms) * Math.Min(1, (n - i) / 900.0); } }
+        double level = Rms(ears[0]); for (int m = 0; m < 9; m++) Burst(ears, (int)(Rate * last * .8 * Math.Pow(random.NextDouble(), 2)), level * 5 * random.NextDouble(), 2200 + 5000 * random.NextDouble(), .0006 + .001 * random.NextDouble(), random.NextDouble(), random);
+        double peak = ears.Max(e => e.Max(Math.Abs)); return Clip(ears, .42 / peak);
+    }
+
+    private static readonly Lazy<(AudioClip Rub, AudioClip Breath, AudioClip Catch)> Making = new(() =>
+    {
+        // Dry wood on dry wood: a hoarse low band with a grain that comes and goes.
+        AudioClip Rush(int seed, double seconds, double middle, double q, double second, double grain, double level)
+        {
+            var random = new Random(seed); int n = (int)(Rate * seconds), fade = Rate / 10; var rough = new double[n + fade]; for (int i = 0; i < rough.Length; i++) rough[i] = random.NextDouble() * 2 - 1; Low(rough, 60); double rms = Rms(rough); var ears = new[] { new double[n], new double[n] };
+            for (int ear = 0; ear < 2; ear++) { var a = new double[n + fade]; for (int i = 0; i < a.Length; i++) a[i] = random.NextDouble() * 2 - 1; var b = (double[])a.Clone(); Band(a, middle, q); Band(b, second, 1.1); double ka = 1 / Rms(a), kb = .55 / Rms(b); for (int i = 0; i < a.Length; i++) a[i] = (a[i] * ka + b[i] * kb) * Math.Exp(grain * rough[i] / rms); for (int i = 0; i < n; i++) { double t = i < fade ? i / (double)fade : 1; ears[ear][i] = a[i] * Math.Sqrt(t) + (i < fade ? a[n + i] * Math.Sqrt(1 - t) : 0); } }
+            return Clip(ears, level / Rms(ears[0]));
+        }
+        var burst = new Random(77); int m = (int)(Rate * 1.1); var wave = new[] { new double[m], new double[m] }; foreach (var ear in wave) { for (int i = 0; i < m; i++) ear[i] = burst.NextDouble() * 2 - 1; Low(ear, 520); double k = 1 / Rms(ear); for (int i = 0; i < m; i++) { double t = i / (double)Rate; ear[i] *= k * Math.Min(1, t / .07) * Math.Exp(-t / .26) * Math.Min(1, (m - i) / 2000.0); } }
+        return (Rush(71, 2.1, 640, .8, 2300, .55, .10), Rush(72, 2.7, 900, .6, 3400, .16, .055), Clip(wave, .16));
+    });
 
     private static AudioClip Chime()
     {

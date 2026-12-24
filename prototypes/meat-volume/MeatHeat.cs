@@ -18,6 +18,8 @@ public sealed class MeatHeat
     /// <summary>For checks: every surface is held against a bath of this temperature instead of plate and air.</summary>
     public float? Bath { get; init; }
     public float PlateTemperature = 210;
+    /// <summary>Set: the meat lies on an open grate over embers instead of on a plate.</summary>
+    public MeatFire? Fire;
     /// <summary>W/m2K from steam and fat to the sides just above the plate. Chosen by eye against films of griddled steak, not measured.</summary>
     private const float Wrap = 220;
 
@@ -27,7 +29,7 @@ public sealed class MeatHeat
     /// <summary>Share of a grain's cube that is meat: the blade may pass close to a grain or far from it.</summary>
     private readonly float[] filled;
     private readonly float[] next; private readonly bool[] exposed; private readonly MeatVolume volume; private readonly MeatSoft soft;
-    private struct Face { public int Grain, Upper, Lower; public float Between; public sbyte Axis, Way; public float Depth, Share, Part, Dry, Skin, Gap, Height, Press, Steam, Smoke; }
+    private struct Face { public int Grain, Upper, Lower; public float Between; public sbyte Axis, Way; public float Depth, Share, Part, Dry, Skin, Gap, Height, Press, Steam, Smoke, Glow; }
     private Face[] faces = []; private int[] active = []; private byte[] near = []; private int seenVersion = -1; private HashSet<int> hot = [];
     /// <summary>Changes whenever the look of the meat may have changed.</summary>
     public int Version { get; private set; }
@@ -95,7 +97,7 @@ public sealed class MeatHeat
             if (v.Contact <= 0 || !byPiece.TryGetValue(v.Piece, out var own)) continue; if (foot.Length < own.Count) foot = new bool[own.Count * 5 / 4];
             Team.Each((own.Count + 511) / 512, part =>
             {
-                for (int k = part * 512; k < Math.Min(own.Count, part * 512 + 512); k++) { ref var f = ref faces[own[k]]; foot[k] = f.Press <= .1f && soft.FaceAt(f.Grain, f.Axis, f.Way * f.Depth) is { } at && at.Point.Y < soft.PlateTop + .006f && at.Way.Y < .6f; }
+                for (int k = part * 512; k < Math.Min(own.Count, part * 512 + 512); k++) { ref var f = ref faces[own[k]]; foot[k] = (Fire is not null ? f.Glow > .05f : f.Press <= .1f) && soft.FaceAt(f.Grain, f.Axis, f.Way * f.Depth) is { } at && at.Point.Y < soft.PlateTop + .006f && at.Way.Y < .6f; }
             });
             for (int k = 0; k < own.Count; k++) if (foot[k]) v.Rim.Add(own[k]);
         }
@@ -108,7 +110,7 @@ public sealed class MeatHeat
     /// <summary>Lists the grains and open faces of every lump that is warm or lies on the plate.</summary>
     private void Watch()
     {
-        var wanted = Bath is null ? soft.LumpsOnPlate() : [.. Enumerable.Range(0, volume.Inside.Length).Where(i => volume.Inside[i]).Select(soft.PieceOf).Distinct()];
+        var wanted = Bath is null ? soft.LumpsOnPlate(Fire is null ? .003f : MeatFire.Reach * .8f) : [.. Enumerable.Range(0, volume.Inside.Length).Where(i => volume.Inside[i]).Select(soft.PieceOf).Distinct()];
         bool cut = seenVersion != soft.Version;
         if (cut) { for (int i = 0; i < Temperature.Length; i++) if (volume.Inside[i] && Temperature[i] > Room + 2) wanted.Add(soft.PieceOf(i)); }
         else { int last = int.MinValue; foreach (int i in active) if (Temperature[i] > Room + 2 && soft.PieceOf(i) is var piece && piece != last) wanted.Add(last = piece); }
@@ -150,7 +152,7 @@ public sealed class MeatHeat
     /// <summary>How far each open face is from the plate. Infinite when it does not look at it.</summary>
     private void Measure() => Team.Each((faces.Length + 1023) / 1024, part =>
     {
-        for (int n = part * 1024; n < Math.Min(faces.Length, part * 1024 + 1024); n++) { ref var f = ref faces[n]; f.Height = float.PositiveInfinity; f.Gap = Bath is null ? soft.PlateGap(f.Grain, f.Axis, f.Way * f.Depth, out f.Height) : 0; }
+        for (int n = part * 1024; n < Math.Min(faces.Length, part * 1024 + 1024); n++) { ref var f = ref faces[n]; if (Fire is not null) { (f.Glow, f.Gap) = soft.FaceAt(f.Grain, f.Axis, f.Way * f.Depth) is { } at ? Fire.At(at.Point, at.Way) : default; f.Height = 0; continue; } f.Height = float.PositiveInfinity; f.Gap = Bath is null ? soft.PlateGap(f.Grain, f.Axis, f.Way * f.Depth, out f.Height) : 0; }
     });
 
     private const float Cool = 17.27f, Shift = 237.3f;
@@ -178,6 +180,18 @@ public sealed class MeatHeat
             {
                 ref var f = ref faces[n]; int i = f.Grain; float inner = Conductivity / (f.Depth * h), t = now[i], skin, crust = 0, dryBefore = f.Dry;
                 if (Bath is { } bath) { skin = (PlateContact * bath + inner * t) / (PlateContact + inner); }
+                else if (Fire is not null)
+                {
+                    // Bars press on a few strips; everywhere else the embers shine on the meat and hot gas streams past it. Gap holds the pressure of the bar.
+                    float bar = 420 * f.Gap, gas = f.Glow > .02f ? MeatFire.GasContact : AirContact, around = f.Glow > .02f ? MeatFire.Gas : Room, wet = 1 - f.Dry, sum = bar + gas + inner, shine = MeatFire.Radiance * f.Glow * (1 - f.Gap), drive = bar * MeatFire.BarTemperature + gas * around + shine + inner * t;
+                    skin = f.Skin; float steam = AirContact * 8.8e-4f * BoilHeat * wet; for (int k = 0; k < 3; k++) { float v = Vapour(skin), slope = skin < 100 ? v * Cool * Shift / ((skin + Shift) * (skin + Shift)) : 0; skin -= (sum * skin - drive + steam * (v - room)) / (sum + steam * slope); }
+                    const float deep = Conductivity / .003f; float below = now[f.Upper] + (now[f.Lower] - now[f.Upper]) * f.Between, even = bar + gas + deep, heatIn = bar * MeatFire.BarTemperature + gas * around + shine + deep * below; crust = heatIn / even;
+                    // The hotter a crust, the more it shines back and the more steam pushes through it: it settles near 180 degrees. Only a flare drives it further.
+                    if (crust > 150) { float more = 30 + 45 * Math.Max(0, f.Glow - 1); crust = 150 + more * (1 - MathF.Exp((150 - crust) / more)); }
+                    if (skin > 100 && wet > 0) { f.Dry = Math.Min(1, f.Dry + Math.Max(0, heatIn - even * 100) * dt / (.25f * BoilHeat)); skin = 100 + (skin - 100) * f.Dry * f.Dry; }
+                    float mist = Math.Max(0, Vapour(skin) - room) * AirContact * 8.8e-4f * wet; f.Press = f.Gap; f.Steam += mist * dt + (f.Dry - dryBefore) * .25f; if (crust > 115) f.Smoke += f.Dry * Math.Min(1, f.Glow + f.Gap) * dt * MathF.Pow(2, (crust - 160) / 11);
+                    Water[i] = Math.Max(.1f, Water[i] - mist * f.Share * dt / (h * WaterPerVolume * filled[i]));
+                }
                 else
                 {
                     float plate = PlateContact * MathF.Exp(-Math.Max(0, f.Gap - .0006f) / .0011f), air = AirContact * (1 - plate / PlateContact), wet = Evaporates ? 1 - f.Dry : 0;

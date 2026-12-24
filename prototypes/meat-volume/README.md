@@ -14,6 +14,12 @@
 - `soft [報告.txt] [--quick]`：弾力の数値の検査。`--quick` は時間の計測を省く
 - `heat [報告.txt]`：熱と焼け方の数値の検査
 - `meal [報告.txt]`：かじった跡と焼き加減の判定の数値の検査
+- `fire [報告.txt]`：焚き火の熱、滴、炎、音の数値の検査
+- `campfire <新フォルダ> [--few]`：焚き火の網で両面を焼く連続撮影。`--few` は短い版
+- `kindle [報告.txt]`：火起こし（摩擦の熱、火種、息、燃え移り）の数値の検査
+- `spark <新フォルダ> [--few]`：火起こしから焚き火までの連続撮影
+- `--fire`：`play` と `drive` で、鉄板の代わりに焚き火を使う
+- `--kindle`：`play` と `drive` で、火のない所から火を起こす。左ドラッグで弓を引き、火種ができたら左ボタンを押して息を吹く
 - `eat <新フォルダ> [--done 48] [--once]`：切って焼いて食べる連続撮影。`--done` は肉のまん中が何度になるまで焼くか、`--once` は一口だけ。画像と `sound.wav`、`bites.txt`（一口ごとの判定）
 - `shot <新フォルダ>`：撮影
 - `grill <新フォルダ>`：切って、鉄板へ運び、両面を焼き、切って中を見せる連続撮影
@@ -32,6 +38,6 @@
 - `cost <新フォルダ>`：描画の費用の内訳
 - `--grain 3`：粒を 3 mm にする（`play` と `bench`）
 
-`MeatVolume` が粒と切り口、`MeatSoft` が弾力と接触、`MeatHeat` が熱と焼け具合、`MeatSmoke` が煙と湯気、`MeatSound` が焼ける音、`MeatJuice` が肉汁、`MeatSkin` がはがせる膜、`MeatMeal` がかじる動作と焼き加減の判定、`MeatWords` が画面の言葉、`MeatScene` が描画を受け持つ。
+`MeatVolume` が粒と切り口、`MeatSoft` が弾力と接触、`MeatHeat` が熱と焼け具合、`MeatSmoke` が煙と湯気、`MeatSound` が焼ける音、`MeatJuice` が肉汁、`MeatFire` が焚き火の熱と炎、`MeatCamp` が野外の場面の形、`MeatKindle` が火起こし、`MeatSkin` がはがせる膜、`MeatMeal` がかじる動作と焼き加減の判定、`MeatWords` が画面の言葉、`MeatScene` が描画を受け持つ。
 
 シェーダーは `artifacts/mac/meat-volume/shaders` に `eng/ios/compile-shaders.sh` で用意する。エンジンは公開 SDK の DLL を参照する。

@@ -46,6 +46,18 @@ public sealed class MeatSmoke(MeatHeat heat)
         if (owed.Count > 60) owed.Clear();
     }
 
+    /// <summary>One small cloud of wood smoke.</summary>
+    internal void Wisp(Vector3 at, float thick, float rise)
+    {
+        if (count < Most) puffs[count++] = new() { At = at, Speed = new((random.NextSingle() - .5f) * .05f, rise, (random.NextSingle() - .5f) * .05f), Life = 1.1f + .9f * random.NextSingle(), Size = .005f + .006f * thick, Grow = .022f + .030f * thick, Thick = .5f * thick, Seed = random.NextSingle(), Smoke = .7f };
+    }
+
+    /// <summary>A drop that burns in the embers.</summary>
+    internal void Burst(Vector3 at, float thick)
+    {
+        for (int n = 0; n < 2 && count < Most; n++) puffs[count++] = new() { At = at + new Vector3(random.NextSingle() - .5f, random.NextSingle(), random.NextSingle() - .5f) * .010f, Speed = new(0, .22f + .2f * random.NextSingle(), 0), Life = .8f + .8f * random.NextSingle(), Size = .008f, Grow = .040f, Thick = .42f * thick, Seed = random.NextSingle(), Smoke = .8f };
+    }
+
     private void Emit(MeatHeat.Vent vent, bool atPlate, float perSecond, float thick, float smoke, float dt)
     {
         float due = owed.GetValueOrDefault((vent.Piece, atPlate)) + perSecond * dt;
