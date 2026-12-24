@@ -5,12 +5,14 @@ namespace MeatVolumePrototype;
 /// <summary>What each grain is made of: depth below the uncut skin in metres (x), closeness to the outer membrane (y), and how unevenly it lies. Fixed for a lump's whole life.</summary>
 public sealed class MeatTissue
 {
-    private static readonly Dictionary<(int, int, int), MeatTissue> made = [];
+    private static readonly Dictionary<(int, int, int, bool), MeatTissue> made = [];
     private readonly MeatVolume volume; private readonly Vector2[] value; private readonly Vector3[] shift;
 
     /// <summary>The pattern depends only on the lattice, so equal lattices share it.</summary>
-    public static MeatTissue For(MeatVolume v) => made.TryGetValue((v.Nx, v.Ny, v.Nz), out var t) ? t : made[(v.Nx, v.Ny, v.Nz)] = new(v);
+    public static MeatTissue For(MeatVolume v) => made.TryGetValue((v.Nx, v.Ny, v.Nz, v.Kind is not null), out var t) ? t : made[(v.Nx, v.Ny, v.Nz, v.Kind is not null)] = new(v);
 
+    /// <summary>The volume whose lattice the pattern was made for.</summary>
+    internal MeatVolume Volume => volume;
     private MeatTissue(MeatVolume v)
     {
         volume = v; value = new Vector2[v.Nx * v.Ny * v.Nz]; shift = new Vector3[value.Length];
@@ -19,7 +21,7 @@ public sealed class MeatTissue
             for (int y = 0; y < v.Ny; y++) for (int x = 0; x < v.Nx; x++)
             {
                 Vector3 p = v.Position(x, y, z).ToVector3(), m = p * new Vector3(14, 22, 22) + new Vector3(21);
-                value[v.Index(x, y, z)] = new((float)-MeatShapes.Haunch(v.Position(x, y, z)),
+                value[v.Index(x, y, z)] = new((float)-(v.Kind is null ? MeatShapes.Haunch(v.Position(x, y, z)) : MeatLeg.Outer(v.Position(x, y, z))),
                     .55f * Noise(m) + .3f * Noise(m * 2.1f + new Vector3(7.3f)) + .15f * Noise(m * 4.3f + new Vector3(3.1f)));
                 // Bundles of fibres run along x: long that way, a few millimetres across.
                 Vector3 wide = p * new Vector3(26, 62, 62), small = p * new Vector3(48, 170, 170);

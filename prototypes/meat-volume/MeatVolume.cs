@@ -47,9 +47,10 @@ public sealed class MeatVolume
     internal readonly int Bx, By, Bz;
 
     /// <param name="distance">Signed distance to the uncut outer surface, negative inside.</param>
-    public MeatVolume(P3 size, double grain, Func<P3, double> distance)
+    /// <param name="kind">What each place is made of, when the meat has muscles and bone. Between two kinds the meat can part along the seam.</param>
+    public MeatVolume(P3 size, double grain, Func<P3, double> distance, Func<P3, byte>? kind = null)
     {
-        H = grain;
+        H = grain; Distance = distance;
         // Two empty layers around the meat, so every surface cell lies inside the lattice.
         Nx = (int)Math.Ceiling(size.X / H) + 4; Ny = (int)Math.Ceiling(size.Y / H) + 4; Nz = (int)Math.Ceiling(size.Z / H) + 4;
         Origin = new(-(Nx - 1) * H / 2, -(Ny - 1) * H / 2, -(Nz - 1) * H / 2);
@@ -79,8 +80,26 @@ public sealed class MeatVolume
                 int slot = NewSlot(i, axis); Set(slot, lo, g, false); Set(slot + 1, lo, g, false);
             }
         }
+        if (kind is not null) { Kind = new byte[Inside.Length]; Parallel.For(0, Nz, z => { for (int y = 0; y < Ny; y++) for (int x = 0; x < Nx; x++) { int i = Index(x, y, z); if (Inside[i]) Kind[i] = kind(Position(x, y, z)); } }); }
         FindPieces();
         Array.Fill(DirtyBlocks, true);
+    }
+    /// <summary>The uncut outer surface this lump was made from.</summary>
+    internal readonly Func<P3, double> Distance;
+    /// <summary>The muscle of each grain, or <see cref="MeatLeg.Bone"/>; none for a plain lump.</summary>
+    internal readonly byte[]? Kind;
+    /// <summary>How wide the place in a vertex colour reaches.</summary>
+    internal float ColourScale => Kind is null ? .4f : MeatLeg.Scale;
+    internal bool IsBone(int grain) => Kind is not null && Kind[grain] == MeatLeg.Bone;
+
+    /// <summary>Parts two grains of different kinds along the seam between them. Both sides keep a grown face, not a cut one.</summary>
+    internal bool Unseam(int i, int axis)
+    {
+        int j = i + Step(axis); if (Kind is null || !Linked(i, axis) || !Inside[j] || Kind[i] == Kind[j]) return false;
+        int x = i % Nx, y = i / Nx % Ny, z = i / (Nx * Ny), a = Kind[i], b = Kind[j]; P3 p = Position(x, y, z), way = Axis(axis) * H; double lo = 0, hi = 1;
+        for (int n = 0; n < 14; n++) { double m = (lo + hi) / 2; if (MeatLeg.Between(a, b, p + way * m) < 0) lo = m; else hi = m; }
+        double t = Math.Clamp((lo + hi) / 2, .02, .98); var g = MeatLeg.Slope(q => MeatLeg.Between(a, b, q), p + way * t); if (Get(g, axis) <= 0) g = Axis(axis);
+        int slot = NewSlot(i, axis); Set(slot, t, g, false); Set(slot + 1, t, g * -1, false); CutLinks++; MarkDirty(x, y, z); return true;
     }
 
     internal int Index(int x, int y, int z) => x + Nx * (y + Ny * z);
@@ -137,6 +156,11 @@ public sealed class MeatVolume
     {
         int i = Index(x, y, z), j = i + Step(axis); if (!Inside[i] && !Inside[j]) return false;
         bool low = Inside[i] && (only < 0 || Piece[i] == only) && (Allow is null || Allow(i)), high = Inside[j] && (only < 0 || Piece[j] == only) && (Allow is null || Allow(j)); if (!low && !high) return false;
+        if (Kind is not null && (Kind[i] == MeatLeg.Bone || Kind[j] == MeatLeg.Bone))
+        {
+            // No blade goes through bone. Between bone and meat it slides along the bone.
+            if (Kind[i] == Kind[j] || !Unseam(i, axis)) return false; if (Allow is not null) Severed.Add((i, axis)); return true;
+        }
         if (Get(normal, axis) < 0) normal *= -1; // from the low grain towards the high grain
         int slot = link[i * 3 + axis]; bool fresh = slot == 0;
         if (fresh) { slot = NewSlot(i, axis); Set(slot, t, normal, true); Set(slot + 1, t, normal, true); CutLinks++; if (Allow is not null) Severed.Add((i, axis)); }

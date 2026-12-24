@@ -106,6 +106,7 @@ public static class MeatChecks
         static string Stat(List<double> v) { v.Sort(); return $"{v[v.Count / 2]:F2} / {v[^1]:F2}"; }
     }
 
+    internal static (MeatVolume, MeatSurface) MakeLeg(double h) { var v = new MeatVolume(MeatLeg.Size, h, MeatLeg.Outer, MeatLeg.Kind); var s = new MeatSurface(v); s.Update(); return (v, s); }
     internal static (MeatVolume, MeatSurface) Make(P3 size, double h, Func<P3, double> f) { var v = new MeatVolume(size, h, f); var s = new MeatSurface(v); s.Update(); return (v, s); }
 
     /// <summary>Moves a straight blade edge from one place to another in small steps.</summary>

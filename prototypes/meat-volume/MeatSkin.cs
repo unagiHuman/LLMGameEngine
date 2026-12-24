@@ -10,7 +10,7 @@ namespace MeatVolumePrototype;
 /// </summary>
 public sealed class MeatSkin
 {
-    private const float Strength = 14; private readonly float Spacing = .0042f, Gap = .0010f, fold = .25f, Limit = .00045f, bond = .22f, yield = 1, grip = .010f; private readonly bool fur; private const int Substeps = 12;
+    private const float Strength = 14; private readonly float Spacing = .0042f, Gap = .0010f, fold = .25f, Limit = .00045f, bond = .22f, yield = 1, grip = .010f; private readonly bool fur; private readonly int hairs = 8; private bool Leg => tissue.Volume.Kind is not null; private const int Substeps = 12;
     private readonly MeatSoft soft; private readonly MeatTissue tissue; private int version = -1;
     private readonly List<SurfaceVertex> rest = []; private readonly List<Vector3> x = [], v = [], place = [], up = []; private readonly List<MeatSoft.Hook> hooks = [];
     private readonly List<bool> stuck = []; private readonly List<float> worn = []; private readonly List<(int A, int B, int C)> faces = [];
@@ -25,7 +25,7 @@ public sealed class MeatSkin
 
     public MeatSkin(MeatSoft soft, MeatSurface surface, MeatTissue tissue, bool hide = false)
     {
-        (this.soft, this.tissue, fur) = (soft, tissue, hide); if (hide) { (Spacing, Gap, fold, Limit, bond, yield, grip) = (.0052f, .0024f, .5f, .0016f, .4f, .04f, .026f); Wrap(surface); Follow(); for (int n = 0; n < x.Count; n++) x[n] = place[n]; Knit(); return; }
+        (this.soft, this.tissue, fur) = (soft, tissue, hide); if (hide) { (Spacing, Gap, fold, Limit, bond, yield, grip) = (.0052f, .0024f, .5f, .0016f, .4f, .04f, .026f); if (Leg) { Spacing = .0072f; hairs = 15; } Wrap(surface); Follow(); for (int n = 0; n < x.Count; n++) x[n] = place[n]; Knit(); return; }
         const int nx = 53, nz = 33; var slot = new int[nx * nz]; Array.Fill(slot, -1);
         var outside = surface.Patches.Values.SelectMany(p => p.Vertices).Where(c => c.Normal.Y > .1f).ToArray();
         var flat = new Vector2[nx * nz]; var inside = new bool[nx * nz];
@@ -179,16 +179,18 @@ public sealed class MeatSkin
     }
     public void LiftBlade() => sweeps.Clear();
 
-    private static float Outside(Vector3 p) => (float)MeatShapes.Haunch(new(p.X, p.Y, p.Z));
+    private float Outside(Vector3 p) => (float)(Leg ? MeatLeg.Outer(new(p.X, p.Y, p.Z)) : MeatShapes.Haunch(new(p.X, p.Y, p.Z)));
+    /// <summary>Whether some of the sheet still sticks to this lump.</summary>
+    public bool Covers(int piece) { for (int n = 0; n < x.Count; n++) if (stuck[n] && hooks[n].Cell >= 0 && soft.PieceAt(rest[n].Anchor) == piece) return true; return false; }
 
     /// <summary>Lays the hide around the lump from one side over the top to the other: columns along the fibres, rows of even spacing around them.</summary>
     private void Wrap(MeatSurface surface)
     {
-        const int nx = 39, nz = 61; const int turns = 300; var angle = new float[nx, nz]; var ends = new (float Low, float High)[nx];
-        static Vector3 Out(float px, float turn) { var way = new Vector3(0, MathF.Cos(turn), MathF.Sin(turn)); double lo = 0, hi = .12; for (int n = 0; n < 26; n++) { double mid = (lo + hi) / 2; if (Outside(new Vector3(px, 0, 0) + way * (float)mid) > 0) hi = mid; else lo = mid; } return new Vector3(px, 0, 0) + way * (float)hi; }
+        int nx = Leg ? 43 : 39, nz = Leg ? 47 : 61; float shift = Leg ? -.004f : 0; const int turns = 300; var angle = new float[nx, nz]; var ends = new (float Low, float High)[nx];
+        Vector3 Out(float px, float turn) { var way = new Vector3(0, MathF.Cos(turn), MathF.Sin(turn)); double lo = 0, hi = .12; for (int n = 0; n < 26; n++) { double mid = (lo + hi) / 2; if (Outside(new Vector3(px, 0, 0) + way * (float)mid) > 0) hi = mid; else lo = mid; } return new Vector3(px, 0, 0) + way * (float)hi; }
         Parallel.For(0, nx, i =>
         {
-            float px = (i - nx / 2) * Spacing; var length = new float[turns + 1]; var turn = new float[turns + 1]; int top = turns / 2; for (int n = 0; n <= turns; n++) turn[n] = (n - top) * (2.4f / top);
+            float px = (i - nx / 2) * Spacing + shift; var length = new float[turns + 1]; var turn = new float[turns + 1]; int top = turns / 2; for (int n = 0; n <= turns; n++) turn[n] = (n - top) * (2.4f / top);
             var line = turn.Select(t => Out(px, t)).ToArray(); for (int n = top + 1; n <= turns; n++) length[n] = length[n - 1] + Vector3.Distance(line[n], line[n - 1]); for (int n = top - 1; n >= 0; n--) length[n] = length[n + 1] - Vector3.Distance(line[n], line[n + 1]);
             int first = 0, last = turns; float hem = -.020f + .008f * (MeatJuice.Patch(new(px, 0, 0), 60) - .5f); while (line[first].Y < hem) first++; while (line[last].Y < hem) last--; ends[i] = (length[first], length[last]);
             for (int k = 0; k < nz; k++) { float s = (k - nz / 2) * Spacing; int n = Array.FindIndex(length, l => l >= s); if (n < 1) n = s < 0 ? 1 : turns; angle[i, k] = turn[n - 1] + (turn[n] - turn[n - 1]) * Math.Clamp((s - length[n - 1]) / (length[n] - length[n - 1]), 0, 1); }
@@ -196,7 +198,7 @@ public sealed class MeatSkin
         var outside = surface.Patches.Values.SelectMany(p => p.Vertices).ToArray(); var points = new SurfaceVertex[nx * nz]; var has = new bool[nx * nz];
         Parallel.For(0, nx * nz, n =>
         {
-            int i = n % nx, k = n / nx; float px = (i - nx / 2) * Spacing, s = (k - nz / 2) * Spacing; if (s < ends[i].Low || s > ends[i].High) return;
+            int i = n % nx, k = n / nx; float px = (i - nx / 2) * Spacing + shift, s = (k - nz / 2) * Spacing; if (s < ends[i].Low || s > ends[i].High) return;
             var p = Out(px, angle[i, k]); var near = outside.MinBy(c => Vector3.DistanceSquared(c.Position, p)); if (Vector3.Distance(near.Position, p) > .004f) return; const float e = .0005f;
             points[n] = tissue.Uneven(near with { Position = p, Normal = Vector3.Normalize(new(Outside(p + new Vector3(e, 0, 0)) - Outside(p - new Vector3(e, 0, 0)), Outside(p + new Vector3(0, e, 0)) - Outside(p - new Vector3(0, e, 0)), Outside(p + new Vector3(0, 0, e)) - Outside(p - new Vector3(0, 0, e)))) }); has[n] = true;
         });
@@ -336,8 +338,8 @@ public sealed class MeatSkin
     public float Unseen = .00004f; public int Coats => coats.Length;
     private ForwardMesh[] Pelt(string hash, Vector3[] normal)
     {
-        const int hairs = 8; const float half = .0011f; int count = x.Count, edge = count * 2, part = 320; var vertices = new ForwardVertex[edge + border.Count * 4]; var tint = new Vector4[vertices.Length]; var indices = new uint[faces.Count * 6 + border.Count * 6];
-        var ups = new Vector3[count]; Vector4 Place(Vector3 p) => new(p / .4f + new Vector3(.5f), 1);
+        const float half = .0011f; int count = x.Count, edge = count * 2, part = 320; var vertices = new ForwardVertex[edge + border.Count * 4]; var tint = new Vector4[vertices.Length]; var indices = new uint[faces.Count * 6 + border.Count * 6];
+        var ups = new Vector3[count]; float scale = tissue.Volume.ColourScale; Vector4 Place(Vector3 p) => new(p / scale + new Vector3(.5f), 1);
         for (int n = 0; n < count; n++)
         {
             float l = normal[n].Length(); var up = ups[n] = l > 1e-12f ? normal[n] / l : Vector3.UnitY; float loose = stuck[n] ? 0 : 1;
