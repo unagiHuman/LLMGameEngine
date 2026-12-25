@@ -15,7 +15,10 @@ const types = new Map(Object.entries({
   ttf: 'font/ttf', otf: 'font/otf', woff: 'font/woff', woff2: 'font/woff2',
 }));
 
-export async function resource(url) {
+/** What the page waits for from files and from its workers (game.js: a module that is still loading keeps the first frame waiting). */
+export const loads = {files: 0, workers: 0};
+export async function resource(url) { loads.files++; try { return await read(url); } finally { loads.files--; } }
+async function read(url) {
   if (url.protocol === 'blob:') {
     const blob = process.getBuiltinModule('node:buffer').resolveObjectURL(url.href);
     if (!blob) { console.error('JS_FETCH_NOT_FOUND ' + url.href + ' (unknown or revoked object URL)'); throw TypeError('Failed to fetch'); }

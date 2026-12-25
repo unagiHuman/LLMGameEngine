@@ -1,14 +1,15 @@
 // Engine.Js (J4, J9b): a CanvasRenderingContext2D subset drawn on the CPU. The bitmap is 8-bit sRGB RGBA, premultiplied
 // like a browser's canvas; WebGL receives it un-premultiplied (__pixels), as browsers hand a canvas to texImage2D.
-// The subset: save/restore; translate/scale/rotate/transform/setTransform/resetTransform/getTransform; beginPath/moveTo/
-// lineTo/quadraticCurveTo/bezierCurveTo/arc/ellipse/rect/closePath; fill (nonzero); stroke (lineCap butt/round/square,
-// lineJoin miter/round/bevel, miterLimit); fillRect/strokeRect/clearRect; clip (a rectangle on whole pixels);
-// fillStyle/strokeStyle as CSS colors (rgb()/rgba(), #rgb/#rgba/#rrggbb/#rrggbbaa, named colors); lineWidth;
-// globalAlpha; text (J9b): font (style, weight, px/pt size, family list), fillText/strokeText (maxWidth), measureText,
+// The subset: save/restore/reset; the transforms; paths (also arcTo, roundRect, Path2D); fill and clip (nonzero, evenodd); stroke (caps,
+// joins, miterLimit, dashes); fillRect/strokeRect/clearRect; isPointInPath/isPointInStroke; fillStyle/strokeStyle as CSS colors
+// (rgb()/rgba(), hsl(), #hex, named), gradients (linear, radial, conic) and patterns; lineWidth; globalAlpha;
+// globalCompositeOperation, shadows and filter (canvaspaint.js: drawn on a layer first, so slower); images; text (J9b): font (style, weight, px/pt size, family list), fillText/strokeText (maxWidth), measureText,
 // textAlign, textBaseline, direction ltr. Glyph outlines come from the OS fonts through DirectWrite (__host.font/glyphs)
 // and are filled with this rasterizer (no hinting, no kerning or ligatures). Coverage is the exact area of each pixel
 // (one antialiasing method; browsers differ from each other here). Anything else stops with its name.
 import {pageFonts} from './fonts.js';
+import {inverse, matrixOf, gradient, pattern, sampler, Path2D, CanvasGradient, CanvasPattern, parseFilter, filterReach, filtered, shadowOf, over, compose, operations, everywhere} from './canvaspaint.js';
+export {Path2D, CanvasGradient, CanvasPattern};
 const SUBSET = 'is not in the Engine.Js Canvas 2D subset';
 
 const NAMED = {
@@ -21,6 +22,13 @@ const NAMED = {
   ivory: 'fffff0', tan: 'd2b48c', chocolate: 'd2691e', firebrick: 'b22222', darkred: '8b0000', darkgreen: '006400',
   darkblue: '00008b', lightblue: 'add8e6', lightgreen: '90ee90', whitesmoke: 'f5f5f5', gainsboro: 'dcdcdc',
 };
+for (const c of ('aliceblue f0f8ff antiquewhite faebd7 aquamarine 7fffd4 azure f0ffff bisque ffe4c4 blanchedalmond ffebcd blueviolet 8a2be2 burlywood deb887 cadetblue 5f9ea0 chartreuse 7fff00 cornflowerblue 6495ed cornsilk fff8dc darkcyan 008b8b darkgoldenrod b8860b darkkhaki bdb76b '
+  + 'darkmagenta 8b008b darkolivegreen 556b2f darkorange ff8c00 darkorchid 9932cc darksalmon e9967a darkseagreen 8fbc8f darkslateblue 483d8b darkslategray 2f4f4f darkslategrey 2f4f4f darkturquoise 00ced1 darkviolet 9400d3 deeppink ff1493 deepskyblue 00bfff dodgerblue 1e90ff '
+  + 'floralwhite fffaf0 forestgreen 228b22 ghostwhite f8f8ff goldenrod daa520 greenyellow adff2f honeydew f0fff0 hotpink ff69b4 indianred cd5c5c lavender e6e6fa lavenderblush fff0f5 lawngreen 7cfc00 lemonchiffon fffacd lightcoral f08080 lightcyan e0ffff '
+  + 'lightgoldenrodyellow fafad2 lightpink ffb6c1 lightsalmon ffa07a lightseagreen 20b2aa lightskyblue 87cefa lightslategray 778899 lightslategrey 778899 lightsteelblue b0c4de lightyellow ffffe0 limegreen 32cd32 linen faf0e6 mediumaquamarine 66cdaa mediumblue 0000cd '
+  + 'mediumorchid ba55d3 mediumpurple 9370db mediumseagreen 3cb371 mediumslateblue 7b68ee mediumspringgreen 00fa9a mediumturquoise 48d1cc mediumvioletred c71585 midnightblue 191970 mintcream f5fffa mistyrose ffe4e1 moccasin ffe4b5 navajowhite ffdead oldlace fdf5e6 '
+  + 'olivedrab 6b8e23 orangered ff4500 orchid da70d6 palegoldenrod eee8aa palegreen 98fb98 paleturquoise afeeee palevioletred db7093 papayawhip ffefd5 peachpuff ffdab9 peru cd853f plum dda0dd powderblue b0e0e6 rebeccapurple 663399 rosybrown bc8f8f saddlebrown 8b4513 '
+  + 'sandybrown f4a460 seagreen 2e8b57 seashell fff5ee sienna a0522d slateblue 6a5acd slategray 708090 slategrey 708090 snow fffafa springgreen 00ff7f thistle d8bfd8 turquoise 40e0d0 wheat f5deb3 yellowgreen 9acd32').match(/[a-z]+ [0-9a-f]{6}/g)) NAMED[c.slice(0, -7)] = c.slice(-6);
 function parseColor(s) {
   if (typeof s !== 'string') throw Error('Canvas 2D style ' + (s && s.constructor ? s.constructor.name : typeof s) + ' ' + SUBSET + ' (colors only)');
   const t = s.trim().toLowerCase();
@@ -164,6 +172,7 @@ export class Context2D {
     this._stack = [];
     this._path = []; // subpaths: {pts: [x0, y0, x1, y1, ...] in device space, closed}
     this._acc = new Float32Array(0);
+    this.version = 0; // grows with every drawing: a page's picture of the canvas is sent again (ui.js)
     this._resize();
     this.calls = Object.create(null);
     return new Proxy(this, {
@@ -180,19 +189,46 @@ export class Context2D {
   }
   _fresh() {
     return {m: [1, 0, 0, 1, 0, 0], fill: [0, 0, 0, 1], stroke: [0, 0, 0, 1], lineWidth: 1, alpha: 1, clip: null,
+      dash: [], dashAt: 0, op: 'source-over', shadow: [0, 0, 0, 0], blur: 0, shadowX: 0, shadowY: 0, filter: 'none', filters: [], mask: null, smooth: true, quality: 'low', spacing: 0, words: 0, kerning: 'auto', rendering: 'auto',
       cap: 'butt', join: 'miter', miterLimit: 10, font: parseFont('10px sans-serif'), align: 'start', baseline: 'alphabetic'};
   }
   _resize() { // a new bitmap (transparent black) and a reset state, as setting canvas.width/height does
     this.width = this.canvas.width; this.height = this.canvas.height;
     this.data = new Uint8ClampedArray(this.width * this.height * 4);
     this._state = this._fresh();
-    this._stack = []; this._path = [];
+    this._stack = []; this._path = []; this.version++;
   }
+  reset() { this._count('reset'); this._resize(); }
+  getContextAttributes() { return {alpha: true, colorSpace: 'srgb', desynchronized: false, willReadFrequently: false}; }
+  isContextLost() { return false; }
   _count(name) { this.calls[name] = (this.calls[name] || 0) + 1; }
-  get fillStyle() { return hex(this._state.fill); }
-  set fillStyle(v) { this._state.fill = parseColor(v); }
-  get strokeStyle() { return hex(this._state.stroke); }
-  set strokeStyle(v) { this._state.stroke = parseColor(v); }
+  get fillStyle() { const v = this._state.fill; return Array.isArray(v) ? hex(v) : v; }
+  set fillStyle(v) { this._state.fill = v?._shader ? v : parseColor(v); }
+  get strokeStyle() { const v = this._state.stroke; return Array.isArray(v) ? hex(v) : v; }
+  set strokeStyle(v) { this._state.stroke = v?._shader ? v : parseColor(v); }
+  createLinearGradient(...a) { return gradient('linear', 'createLinearGradient', a.slice(0, 4), parseColor); }
+  createRadialGradient(...a) { return gradient('radial', 'createRadialGradient', a.slice(0, 6), parseColor); }
+  createConicGradient(...a) { return gradient('conic', 'createConicGradient', a.slice(0, 3), parseColor); }
+  createPattern(image, repetition) { return pattern(sourceOf(image), repetition); }
+  // Paints the polygons in a fillStyle.
+  _with(polys, style, evenodd = false) {
+    if (!polys.length) return; if (Array.isArray(style)) { this._paint(polys, style, evenodd); return; }
+    const shade = style._shader(this._state.m, this._state.smooth); if (shade) this._paint(polys, [0, 0, 0, 1], evenodd, shade); else if (everywhere.has(this._state.op)) this._paint(polys, [0, 0, 0, 0], evenodd);
+  }
+  getLineDash() { return [...this._state.dash]; }
+  setLineDash(v) { const d = [...v].map(Number); if (d.some(x => !Number.isFinite(x) || x < 0)) return; this._state.dash = d.length % 2 ? [...d, ...d] : d; }
+  get lineDashOffset() { return this._state.dashAt; }
+  set lineDashOffset(v) { if (Number.isFinite(+v)) this._state.dashAt = +v; }
+  get shadowColor() { return hex(this._state.shadow); }
+  set shadowColor(v) { this._state.shadow = parseColor(v); }
+  get shadowBlur() { return this._state.blur; }
+  set shadowBlur(v) { if (Number.isFinite(+v) && v >= 0) this._state.blur = +v; }
+  get shadowOffsetX() { return this._state.shadowX; }
+  set shadowOffsetX(v) { if (Number.isFinite(+v)) this._state.shadowX = +v; }
+  get shadowOffsetY() { return this._state.shadowY; }
+  set shadowOffsetY(v) { if (Number.isFinite(+v)) this._state.shadowY = +v; }
+  get filter() { return this._state.filter; }
+  set filter(v) { const list = parseFilter(v, parseColor); if (list) { this._state.filters = list; this._state.filter = String(v).trim(); } }
   get lineWidth() { return this._state.lineWidth; }
   set lineWidth(v) { if (Number.isFinite(v) && v > 0) this._state.lineWidth = v; }
   get globalAlpha() { return this._state.alpha; }
@@ -203,10 +239,21 @@ export class Context2D {
   set lineJoin(v) { if (['miter', 'round', 'bevel'].includes(v)) this._state.join = v; }
   get miterLimit() { return this._state.miterLimit; }
   set miterLimit(v) { if (Number.isFinite(v) && v > 0) this._state.miterLimit = v; }
-  get globalCompositeOperation() { return 'source-over'; }
-  set globalCompositeOperation(v) { if (v !== 'source-over') throw Error('Canvas 2D globalCompositeOperation ' + v + ' ' + SUBSET); }
-  get imageSmoothingEnabled() { return true; }
-  set imageSmoothingEnabled(v) { }
+  get globalCompositeOperation() { return this._state.op; }
+  set globalCompositeOperation(v) { if (operations.has(v)) this._state.op = v; }
+  get imageSmoothingEnabled() { return this._state.smooth; }
+  set imageSmoothingEnabled(v) { this._state.smooth = !!v; }
+  get imageSmoothingQuality() { return this._state.quality; }
+  set imageSmoothingQuality(v) { if (['low', 'medium', 'high'].includes(v)) this._state.quality = v; } // one method for all
+  get letterSpacing() { return this._state.spacing + 'px'; }
+  set letterSpacing(v) { const n = this._length(v); if (n != null) this._state.spacing = n; }
+  get wordSpacing() { return this._state.words + 'px'; }
+  set wordSpacing(v) { const n = this._length(v); if (n != null) this._state.words = n; }
+  _length(v) { const m = /^\s*([-+]?(?:\d+\.?\d*|\.\d+))(px|pt|em)\s*$/i.exec(v); return m && +m[1] * {px: 1, pt: 4 / 3, em: this._state.font.size}[m[2].toLowerCase()]; }
+  get fontKerning() { return this._state.kerning; }
+  set fontKerning(v) { if (['auto', 'normal', 'none'].includes(v)) this._state.kerning = v; } // no kerning either way
+  get textRendering() { return this._state.rendering; }
+  set textRendering(v) { if (['auto', 'optimizeSpeed', 'optimizeLegibility', 'geometricPrecision'].includes(v)) this._state.rendering = v; }
   get font() { return this._state.font.text; }
   set font(v) { const f = parseFont(v); if (f) this._state.font = f; }
   get textAlign() { return this._state.align; }
@@ -230,7 +277,7 @@ export class Context2D {
   setTransform(a, b, c, d, e, f) {
     this._count('setTransform');
     if (a === undefined) a = {a: 1, b: 0, c: 0, d: 1, e: 0, f: 0};
-    if (typeof a === 'object') ({a, b, c, d, e, f} = {a: 1, b: 0, c: 0, d: 1, e: 0, f: 0, ...a});
+    if (typeof a === 'object') [a, b, c, d, e, f] = matrixOf(a);
     this._state.m = [a, b, c, d, e, f];
   }
   resetTransform() { this._count('resetTransform'); this._state.m = [1, 0, 0, 1, 0, 0]; }
@@ -296,30 +343,70 @@ export class Context2D {
     this._path.push({pts: p, closed: true});
     this._path.push({pts: [p[0], p[1]], closed: false});
   }
-  clip() {
+  roundRect(x, y, w, h, radii = 0) {
+    this._count('roundRect'); if (![x, y, w, h].every(Number.isFinite)) return; const list = (Array.isArray(radii) ? radii : [radii]).map(r => typeof r === 'object' ? [r.x ?? 0, r.y ?? 0] : [+r, +r]);
+    if (list.length < 1 || list.length > 4) throw new RangeError("Failed to execute 'roundRect' on 'CanvasRenderingContext2D': " + list.length + ' radii provided. Between one and four radii are necessary.');
+    if (list.flat().some(r => !Number.isFinite(r))) return; if (list.flat().some(r => r < 0)) throw new RangeError("Failed to execute 'roundRect' on 'CanvasRenderingContext2D': Radius value is negative.");
+    const [p, q = p, r = p, s = q] = list; let c = [p, q, r, s]; if (w < 0) { x += w; w = -w; c = [c[1], c[0], c[3], c[2]]; } if (h < 0) { y += h; h = -h; c = [c[3], c[2], c[1], c[0]]; }
+    const k = Math.min(1, w / (c[0][0] + c[1][0]), w / (c[3][0] + c[2][0]), h / (c[0][1] + c[3][1]), h / (c[1][1] + c[2][1])), [a, b, d, e] = c.map(v => v.map(n => n * (k < 1 ? k : 1))), H = Math.PI / 2;
+    this._path.push({pts: this._pt(x + a[0], y), closed: false}); const turn = (cx, cy, r, from) => { if (r[0] && r[1]) this._ellipse(cx, cy, r[0], r[1], 0, from, from + H, false); };
+    this._lineDev(...this._pt(x + w - b[0], y)); if (!b[0] || !b[1]) this._lineDev(...this._pt(x + w, y)); turn(x + w - b[0], y + b[1], b, -H); this._lineDev(...this._pt(x + w, y + h - d[1])); turn(x + w - d[0], y + h - d[1], d, 0);
+    this._lineDev(...this._pt(x + e[0], y + h)); turn(x + e[0], y + h - e[1], e, H); this._lineDev(...this._pt(x, y + a[1])); turn(x + a[0], y + a[1], a, 2 * H); this._last().closed = true; this._path.push({pts: this._pt(x, y), closed: false});
+  }
+  arcTo(x1, y1, x2, y2, r) {
+    this._count('arcTo'); if (r < 0) throw new DOMException("Failed to execute 'arcTo' on 'CanvasRenderingContext2D': The radius provided (" + r + ') is negative.', 'IndexSizeError'); if (!this._path.length) { this.moveTo(x1, y1); return; }
+    const q = inverse(this._state.m), p = this._last().pts, X = p[p.length - 2], Y = p[p.length - 1]; if (!q) return; const x0 = q[0] * X + q[2] * Y + q[4], y0 = q[1] * X + q[3] * Y + q[5];
+    const ax = x0 - x1, ay = y0 - y1, bx = x2 - x1, by = y2 - y1, la = Math.hypot(ax, ay), lb = Math.hypot(bx, by), cross = ax * by - ay * bx; if (!r || la < 1e-9 || lb < 1e-9 || Math.abs(cross) < 1e-9 * la * lb) { this.lineTo(x1, y1); return; }
+    const half = Math.acos(Math.max(-1, Math.min(1, (ax * bx + ay * by) / la / lb))) / 2, t = r / Math.tan(half), sx = x1 + ax / la * t, sy = y1 + ay / la * t, ex = x1 + bx / lb * t, ey = y1 + by / lb * t, mx = ax / la + bx / lb, my = ay / la + by / lb, k = r / Math.sin(half) / Math.hypot(mx, my), cx = x1 + mx * k, cy = y1 + my * k;
+    this._lineDev(...this._pt(sx, sy)); this._ellipse(cx, cy, r, r, 0, Math.atan2(sy - cy, sx - cx), Math.atan2(ey - cy, ex - cx), cross > 0);
+  }
+  // The device subpaths of a Path2D under the transform of now; none given: the current path.
+  _pathOf(p) {
+    if (!p) return this._path; const keep = [this._path, this._state.m]; this._path = [];
+    const run = ops => { for (const [name, ...a] of ops) if (name) this[name](...a); else { const m = this._state.m; this._state.m = [...m]; this._mul(...a[1]); run(a[0]); this._state.m = m; } };
+    try { run(p._ops); return this._path; } finally { [this._path, this._state.m] = keep; }
+  }
+  // (path?, rule?) of fill, clip and isPointInPath.
+  _ruled(name, a) {
+    const p = a[0] instanceof Path2D ? a[0] : null, rule = p ? a[1] : a[0]; if (rule !== undefined && rule !== 'nonzero' && rule !== 'evenodd') throw TypeError(`Failed to execute '${name}' on 'CanvasRenderingContext2D': The provided value '${rule}' is not a valid enum value of type CanvasFillRule.`);
+    return [this._pathOf(p), rule === 'evenodd'];
+  }
+  isPointInPath(...a) {
+    const p = a[0] instanceof Path2D ? [a.shift()] : [], [x, y, rule] = a, [path, odd] = this._ruled('isPointInPath', [...p, rule]), n = winding(path.filter(s => s.pts.length >= 6).map(s => s.pts), x, y); return odd ? n % 2 !== 0 : n !== 0;
+  }
+  isPointInStroke(...a) { const p = a[0] instanceof Path2D ? a.shift() : null; return winding(this._strokePolys(this._pathOf(p)), a[0], a[1]) !== 0; }
+  clip(...a) {
     this._count('clip');
-    const r = this._path.filter(s => s.pts.length > 2);
-    if (r.length !== 1 || !r[0].rect) throw Error('Canvas 2D clip() of a path other than one rect() ' + SUBSET);
-    let [x, y, w, h] = r[0].rect;
+    const [path, odd] = this._ruled('clip', a), r = path.filter(s => s.pts.length > 2);
+    let [x, y, w, h] = r.length === 1 && r[0].rect || [.5, .5, 0, 0];
     if (w < 0) { x += w; w = -w; } if (h < 0) { y += h; h = -h; }
-    if (x !== Math.round(x) || y !== Math.round(y) || w !== Math.round(w) || h !== Math.round(h))
-      throw Error('Canvas 2D clip() of a rect off whole pixels ' + SUBSET);
+    if (x !== Math.round(x) || y !== Math.round(y) || w !== Math.round(w) || h !== Math.round(h)) { // any other shape: how much of each pixel is in it
+      const old = this._state.mask, m = this._mask(r.filter(s => s.pts.length >= 6).map(s => s.pts), odd); if (old && m.w > 0) for (let yy = 0, i = 0; yy < m.h; yy++) for (let xx = 0; xx < m.w; xx++, i++) m.data[i] *= old.data[(yy + m.y - old.y) * old.w + xx + m.x - old.x];
+      this._state.mask = m; this._state.clip = [m.x, m.y, m.x + m.w, m.y + m.h]; return;
+    }
     let c = [x, y, x + w, y + h];
     if (this._state.clip) { const o = this._state.clip; c = [Math.max(c[0], o[0]), Math.max(c[1], o[1]), Math.min(c[2], o[2]), Math.min(c[3], o[3])]; }
     this._state.clip = c;
   }
-  fill(rule) {
-    this._count('fill');
-    if (rule !== undefined && rule !== 'nonzero') throw Error('Canvas 2D fill("' + rule + '") ' + SUBSET);
-    const polys = this._path.filter(s => s.pts.length >= 6).map(s => s.pts);
-    if (polys.length) this._paint(polys, this._state.fill);
+  // The coverage of the polygons in the area that can be drawn on.
+  _mask(polys, odd) {
+    const c = this._state.clip ?? [0, 0, this.width, this.height], cv = {x: Math.max(0, c[0]), y: Math.max(0, c[1])}; cv.w = Math.max(0, Math.min(this.width, c[2]) - cv.x); cv.h = Math.max(0, Math.min(this.height, c[3]) - cv.y);
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const p of polys) for (let k = 0; k < p.length; k += 2) { x0 = Math.min(x0, p[k]); x1 = Math.max(x1, p[k]); y0 = Math.min(y0, p[k + 1]); y1 = Math.max(y1, p[k + 1]); }
+    const X0 = Math.max(cv.x, Math.floor(x0)), Y0 = Math.max(cv.y, Math.floor(y0)), X1 = Math.min(cv.x + cv.w, Math.ceil(x1)), Y1 = Math.min(cv.y + cv.h, Math.ceil(y1)); if (!(X1 > X0 && Y1 > Y0)) return {x: cv.x, y: cv.y, w: 0, h: 0, data: new Float32Array(0)};
+    const w = X1 - X0, h = Y1 - Y0, layer = new Uint8ClampedArray(w * h * 4), data = new Float32Array(w * h); this._onto(layer, w, h, () => this._raster(moved(polys, X0, Y0), [0, 0, 0, 1], odd)); for (let i = 0; i < data.length; i++) data[i] = layer[4 * i + 3] / 255; return {x: X0, y: Y0, w, h, data};
   }
-  stroke() {
+  // Draws on another bitmap, without the clip.
+  _onto(data, w, h, draw, alpha = 1) { const keep = [this.data, this.width, this.height, this._state]; this.data = data; this.width = w; this.height = h; this._state = {...this._state, clip: null, mask: null, alpha}; try { draw(); } finally { [this.data, this.width, this.height, this._state] = keep; } }
+  fill(...a) {
+    this._count('fill'); const [path, odd] = this._ruled('fill', a);
+    this._with(path.filter(s => s.pts.length >= 6).map(s => s.pts), this._state.fill, odd);
+  }
+  stroke(path) {
     this._count('stroke');
-    const polys = this._strokePolys(this._path);
-    if (polys.length) this._paint(polys, this._state.stroke);
+    this._with(this._strokePolys(this._pathOf(path)), this._state.stroke);
   }
   _strokePolys(path) {
+    if (this._state.dash.some(v => v > 0)) path = dashed(path, this._state.dash, this._state.dashAt, Math.sqrt(Math.abs(this._state.m[0] * this._state.m[3] - this._state.m[1] * this._state.m[2])));
     const st = this._state, m = st.m, half = st.lineWidth * Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) / 2, polys = [];
     const simple = st.cap === 'butt' && path.every(s => (s.pts.length >> 1) - 1 + (s.closed ? 1 : 0) <= 1);
     if (simple) { // J4: one segment per subpath, butt caps (kept as it was: the deer's atlas is drawn this way)
@@ -375,7 +462,8 @@ export class Context2D {
   clearRect(x, y, w, h) {
     this._count('clearRect');
     const m = this._state.m;
-    if (m[1] !== 0 || m[2] !== 0) throw Error('Canvas 2D clearRect under a rotation ' + SUBSET);
+    this.version++;
+    if (m[1] !== 0 || m[2] !== 0 || this._state.mask) { const keep = this._state; this._state = {...keep, op: 'destination-out', alpha: 1, shadow: [0, 0, 0, 0], filters: []}; try { this._paint([[...this._pt(x, y), ...this._pt(x + w, y), ...this._pt(x + w, y + h), ...this._pt(x, y + h)]], [0, 0, 0, 1]); } finally { this._state = keep; } return; }
     let x0 = m[0] * x + m[4], x1 = m[0] * (x + w) + m[4], y0 = m[3] * y + m[5], y1 = m[3] * (y + h) + m[5];
     if (x0 > x1) [x0, x1] = [x1, x0]; if (y0 > y1) [y0, y1] = [y1, y0];
     const c = this._state.clip || [0, 0, this.width, this.height];
@@ -401,8 +489,8 @@ export class Context2D {
     const spec = this._state.font, face = resolveFont(spec, this.canvas.ownerDocument?._notes);
     text = String(text).replace(/[\t\n\f\r]/g, ' ');
     const gs = glyphsOf(face, text), size = spec.size;
-    let width = 0;
-    for (const g of gs) width += g.glyph.advance * size / g.font.upem;
+    let width = 0; const {spacing, words} = this._state; if (spacing || words) { const chars = [...text]; gs.forEach((g, i) => { g.more = spacing + (chars[i] === ' ' ? words : 0); }); }
+    for (const g of gs) width += g.glyph.advance * size / g.font.upem + (g.more ?? 0);
     let sx = 1;
     if (maxWidth !== undefined) { if (!(maxWidth > 0) || !Number.isFinite(maxWidth)) return null; if (width > maxWidth) sx = maxWidth / width; }
     const a = this._state.align, shown = width * sx;
@@ -412,7 +500,7 @@ export class Context2D {
   _glyphPath(L, x, y) {
     const path = [];
     let pen = 0;
-    for (const {font, glyph} of L.gs) {
+    for (const {font, glyph, more = 0} of L.gs) {
       const k = L.size / font.upem;
       const P = (gx, gy) => this._pt(x + L.dx + (pen + gx * k) * L.sx, y + L.dy + gy * k);
       let cur = null;
@@ -422,33 +510,31 @@ export class Context2D {
         else if (c[0] === 'C') cubic(cur.pts, ...P(c[1], c[2]), ...P(c[3], c[4]), ...P(c[5], c[6]));
         else if (c[0] === 'Z') cur.closed = true;
       }
-      pen += glyph.advance * k;
+      pen += glyph.advance * k + more;
     }
     return path;
   }
   fillText(text, x, y, maxWidth) {
     this._count('fillText');
     const L = this._layout(text, maxWidth); if (!L) return;
-    const polys = this._glyphPath(L, x, y).filter(s => s.pts.length >= 6).map(s => s.pts);
-    if (polys.length) this._paint(polys, this._state.fill);
+    this._with(this._glyphPath(L, x, y).filter(s => s.pts.length >= 6).map(s => s.pts), this._state.fill);
   }
   strokeText(text, x, y, maxWidth) {
     this._count('strokeText');
     const L = this._layout(text, maxWidth); if (!L) return;
-    const polys = this._strokePolys(this._glyphPath(L, x, y).map(s => ({...s, closed: true})));
-    if (polys.length) this._paint(polys, this._state.stroke);
+    this._with(this._strokePolys(this._glyphPath(L, x, y).map(s => ({...s, closed: true}))), this._state.stroke);
   }
   measureText(text) {
     this._count('measureText');
     const L = this._layout(text);
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, pen = 0;
-    for (const {font, glyph} of L.gs) {
+    for (const {font, glyph, more = 0} of L.gs) {
       const k = L.size / font.upem;
       for (const c of glyph.path) for (let i = 1; i < c.length; i += 2) {
         const gx = pen + c[i] * k, gy = c[i + 1] * k;
         if (gx < x0) x0 = gx; if (gx > x1) x1 = gx; if (gy < y0) y0 = gy; if (gy > y1) y1 = gy;
       }
-      pen += glyph.advance * k;
+      pen += glyph.advance * k + more;
     }
     if (x0 === Infinity) x0 = x1 = y0 = y1 = 0;
     const f = L.face, k = L.size / f.upem, dy = L.dy, typo = f.typoAsc - f.typoDesc, ta = typo > 0 ? L.size * f.typoAsc / typo : f.ascent * k;
@@ -461,10 +547,25 @@ export class Context2D {
       hangingBaseline: Math.round(f.ascent * k) * 0.8 - dy, alphabeticBaseline: -dy, ideographicBaseline: -Math.round(f.descent * k) - dy,
     };
   }
+  // A shadow, a filter or another way to mix: the shape on a layer of its own first. box: [x0, y0, x1, y1] of the shape in pixels.
+  _layered(box, draw) {
+    const st = this._state, c = st.clip ?? [0, 0, this.width, this.height], area = [Math.max(0, c[0]), Math.max(0, c[1]), Math.min(this.width, c[2]), Math.min(this.height, c[3])]; if (area[2] <= area[0] || area[3] <= area[1]) return;
+    const shadow = st.shadow[3] > 0 && (st.blur > 0 || st.shadowX || st.shadowY), wide = filterReach(st.filters), far = shadow ? Math.ceil(1.5 * st.blur) + 1 : 0, all = everywhere.has(st.op);
+    let [x0, y0, x1, y1] = [area[0] - Math.max(0, shadow ? st.shadowX + far : 0), area[1] - Math.max(0, shadow ? st.shadowY + far : 0), area[2] + Math.max(0, shadow ? far - st.shadowX : 0), area[3] + Math.max(0, shadow ? far - st.shadowY : 0)];
+    x0 = Math.floor(Math.max(x0 - wide, box[0])); y0 = Math.floor(Math.max(y0 - wide, box[1])); x1 = Math.ceil(Math.min(x1 + wide, box[2])); y1 = Math.ceil(Math.min(y1 + wide, box[3])); if (!(x1 > x0 && y1 > y0)) { if (!all) return; x0 = area[0]; y0 = area[1]; x1 = x0 + 1; y1 = y0 + 1; draw = () => { }; }
+    let layer = {x: x0, y: y0, w: x1 - x0, h: y1 - y0, data: new Uint8ClampedArray((x1 - x0) * (y1 - y0) * 4)}; this._onto(layer.data, layer.w, layer.h, () => draw(x0, y0), st.alpha); if (st.filters.length) layer = filtered(layer, st.filters);
+    if (shadow) { const s = shadowOf(layer, st.shadowX, st.shadowY, st.blur / 2, st.shadow); if (all) { over(s, layer); layer = s; } else compose(this, s, st.op, area, st.mask); } compose(this, layer, st.op, area, st.mask);
+  }
+  get _simple() { const s = this._state; return s.op === 'source-over' && !s.filters.length && !(s.shadow[3] > 0 && (s.blur > 0 || s.shadowX || s.shadowY)); }
+  _paint(polys, color, evenodd = false, shade = null, weigh = null) {
+    this.version++; if (this._simple) { this._raster(polys, color, evenodd, shade, weigh); return; }
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const p of polys) for (let k = 0; k < p.length; k += 2) { x0 = Math.min(x0, p[k]); x1 = Math.max(x1, p[k]); y0 = Math.min(y0, p[k + 1]); y1 = Math.max(y1, p[k + 1]); }
+    this._layered([x0, y0, x1, y1], (ox, oy) => this._raster(moved(polys, ox, oy), color, evenodd, shade && ((x, y, out) => shade(x + ox, y + oy, out)), weigh));
+  }
   // Exact-area coverage (signed area accumulation per row, then |winding| clamped to 1 = nonzero for these shapes),
   // composited source-over into the premultiplied 8-bit bitmap.
   // evenodd: the other fill rule; shade(x, y, out): the colour of a pixel instead; weigh: another coverage for each of the 256 (svg.js).
-  _paint(polys, color, evenodd = false, shade = null, weigh = null) {
+  _raster(polys, color, evenodd = false, shade = null, weigh = null) {
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const p of polys) for (let k = 0; k < p.length; k += 2) {
       if (p[k] < x0) x0 = p[k]; if (p[k] > x1) x1 = p[k]; if (p[k + 1] < y0) y0 = p[k + 1]; if (p[k + 1] > y1) y1 = p[k + 1];
@@ -474,6 +575,8 @@ export class Context2D {
     const bx = Math.floor(x0), by = Math.floor(y0), bw = Math.ceil(x1) - bx + 2, bh = Math.ceil(y1) - by;
     if (bw <= 0 || bh <= 0 || Math.ceil(x1) <= cx0 || bx >= cx1 || Math.ceil(y1) <= cy0 || by >= cy1) return;
     const n = bw * bh;
+    // Far more of it outside than there is canvas: only the part inside is worked out.
+    if (n > 1 << 20 && n > 4 * (cx1 - cx0 + 4) * (cy1 - cy0 + 4)) { this._raster(polys.map(p => inside(p, cx0 - 1, cy0 - 1, cx1 + 1, cy1 + 1)).filter(p => p.length >= 6), color, evenodd, shade, weigh); return; }
     if (this._acc.length < n) this._acc = new Float32Array(Math.max(n, this._acc.length * 2));
     const a = this._acc; a.fill(0, 0, n);
     for (const p of polys) {
@@ -485,7 +588,7 @@ export class Context2D {
     }
     const alpha = color[3] * this._state.alpha, d = this.data, W = this.width;
     let r = color[0], g = color[1], b = color[2]; const tint = [0, 0, 0, 0];
-    const rx0 = Math.max(bx, cx0), rx1 = Math.min(bx + bw, cx1), ry0 = Math.max(by, cy0), ry1 = Math.min(by + bh, cy1);
+    const mask = this._state.mask, rx0 = Math.max(bx, cx0), rx1 = Math.min(bx + bw, cx1), ry0 = Math.max(by, cy0), ry1 = Math.min(by + bh, cy1);
     for (let y = by; y < ry1; y++) {
       let acc = 0, row = (y - by) * bw;
       for (let x = bx; x < rx1; x++) {
@@ -494,6 +597,7 @@ export class Context2D {
         let cov = Math.abs(acc); if (evenodd) { cov %= 2; if (cov > 1) cov = 2 - cov; } else if (cov > 1) cov = 1;
         if (cov * 255 < .5) continue;
         cov = (weigh ? weigh[Math.round(cov * 255)] : Math.round(cov * 255)) / 255 * alpha; // 8-bit coverage like a raster backend
+        if (mask) cov *= mask.data[(y - mask.y) * mask.w + x - mask.x];
         if (cov <= 0) continue;
         if (shade) { shade(x, y, tint); r = tint[0]; g = tint[1]; b = tint[2]; cov *= tint[3]; }
         const i = (y * W + x) * 4, k = 1 - cov;
@@ -501,7 +605,7 @@ export class Context2D {
       }
     }
   }
-  // ---- images (J9b-2): drawImage with an axis-aligned transform (bilinear, as with imageSmoothingEnabled), image data ----
+  // ---- images (J9b-2): drawImage (bilinear, or the nearest pixel without imageSmoothingEnabled), image data ----
   drawImage(img, ...a) {
     this._count('drawImage');
     const src = sourceOf(img);
@@ -514,13 +618,17 @@ export class Context2D {
     if (sw < 0) { sx += sw; sw = -sw; } if (sh < 0) { sy += sh; sh = -sh; }
     if (dw < 0) { dx += dw; dw = -dw; } if (dh < 0) { dy += dh; dh = -dh; }
     const m = this._state.m;
-    if (m[1] !== 0 || m[2] !== 0 || m[0] <= 0 || m[3] <= 0) throw Error('Canvas 2D drawImage with a rotated, skewed or mirrored transform ' + SUBSET);
+    this.version++;
     // The source rect is clipped to the image; the destination shrinks with it (the HTML rule).
     const cx0 = Math.max(sx, 0), cy0 = Math.max(sy, 0), cx1 = Math.min(sx + sw, src.w), cy1 = Math.min(sy + sh, src.h);
     if (cx1 <= cx0 || cy1 <= cy0) return;
     const kx = dw / sw, ky = dh / sh;
     dx += (cx0 - sx) * kx; dy += (cy0 - sy) * ky; dw = (cx1 - cx0) * kx; dh = (cy1 - cy0) * ky;
     sx = cx0; sy = cy0; sw = cx1 - cx0; sh = cy1 - cy0;
+    if (m[1] !== 0 || m[2] !== 0 || m[0] <= 0 || m[3] <= 0 || this._state.mask || !this._simple || !this._state.smooth) { // through the polygon of its corners
+      const q = inverse(m), at = sampler(src === this ? {...src, data: src.data.slice()} : src, [sx, sy, sw, sh], 0, 0, this._state.smooth); if (!q) return; const ku = sw / dw, kv = sh / dh;
+      this._paint([[...this._pt(dx, dy), ...this._pt(dx + dw, dy), ...this._pt(dx + dw, dy + dh), ...this._pt(dx, dy + dh)]], [0, 0, 0, 1], false, (x, y, out) => at(sx + (q[0] * (x + .5) + q[2] * (y + .5) + q[4] - dx) * ku, sy + (q[1] * (x + .5) + q[3] * (y + .5) + q[5] - dy) * kv, out)); return;
+    }
     const X0 = m[0] * dx + m[4], Y0 = m[3] * dy + m[5], X1 = X0 + m[0] * dw, Y1 = Y0 + m[3] * dh;
     let bx0 = 0, by0 = 0, bx1 = this.width, by1 = this.height;
     const c = this._state.clip; if (c) { bx0 = Math.max(bx0, c[0]); by0 = Math.max(by0, c[1]); bx1 = Math.min(bx1, c[2]); by1 = Math.min(by1, c[3]); }
@@ -578,7 +686,7 @@ export class Context2D {
   }
   // Writes the pixels as they are (premultiplied into the bitmap), ignoring transform, globalAlpha and clip (HTML rule).
   putImageData(img, dx, dy, rx = 0, ry = 0, rw = img.width, rh = img.height) {
-    this._count('putImageData');
+    this._count('putImageData'); this.version++;
     dx |= 0; dy |= 0; rx |= 0; ry |= 0; rw |= 0; rh |= 0;
     if (rw < 0) { rx += rw; rw = -rw; } if (rh < 0) { ry += rh; rh = -rh; }
     const x0 = Math.max(rx, 0), y0 = Math.max(ry, 0), x1 = Math.min(rx + rw, img.width), y1 = Math.min(ry + rh, img.height);
@@ -604,6 +712,28 @@ export class Context2D {
   }
 }
 
+const moved = (polys, x, y) => x || y ? polys.map(p => p.map((v, i) => v - (i % 2 ? y : x))) : polys;
+// How often the polygons go around a point.
+function winding(polys, x, y) { let n = 0; for (const p of polys) for (let i = 0, m = p.length; i < m; i += 2) { const j = (i + 2) % m, ay = p[i + 1], by = p[j + 1]; if ((ay <= y) !== (by <= y) && p[i] + (y - ay) / (by - ay) * (p[j] - p[i]) > x) n += by > ay ? 1 : -1; } return n; }
+// A polygon cut to a rectangle; the way it goes around the points inside stays.
+function inside(p, x0, y0, x1, y1) {
+  for (const [axis, at, sign] of [[0, x0, 1], [0, x1, -1], [1, y0, 1], [1, y1, -1]]) { const out = [], n = p.length; for (let i = 0; i < n; i += 2) { const j = (i + 2) % n, a = (p[i + axis] - at) * sign, b = (p[j + axis] - at) * sign; if (a >= 0) out.push(p[i], p[i + 1]); if ((a >= 0) !== (b >= 0)) { const t = a / (a - b); out.push(p[i] + (p[j] - p[i]) * t, p[i + 1] + (p[j + 1] - p[i + 1]) * t); } } p = out; if (!p.length) break; }
+  return p;
+}
+// The dashes of the subpaths; scale: a unit of the lengths in pixels.
+function dashed(path, dash, from, scale) {
+  const d = dash.map(v => v * scale), whole = d.reduce((a, b) => a + b), out = []; if (!(whole > .01)) return path; let first = from * scale % whole; if (first < 0) first += whole; let k0 = 0; while (first >= d[k0]) { first -= d[k0]; k0 = (k0 + 1) % d.length; }
+  for (const s of path) {
+    const p = s.closed ? [...s.pts, s.pts[0], s.pts[1]] : s.pts; if (p.length < 4) continue; let k = k0, left = d[k] - first, cur = k % 2 ? null : [p[0], p[1]];
+    for (let i = 0; i + 3 < p.length; i += 2) {
+      const dx = p[i + 2] - p[i], dy = p[i + 3] - p[i + 1], len = Math.hypot(dx, dy); let at = 0; if (!len) continue;
+      while (len - at > left) { at += left; const x = p[i] + dx * at / len, y = p[i + 1] + dy * at / len; if (cur) { cur.push(x, y); out.push({pts: cur, closed: false}); cur = null; } k = (k + 1) % d.length; left = d[k]; if (k % 2 === 0) cur = [x, y]; }
+      left -= len - at; if (cur) cur.push(p[i + 2], p[i + 3]);
+    }
+    if (cur && cur.length >= 4) out.push({pts: cur, closed: false});
+  }
+  return out;
+}
 function area(p) { let s = 0; for (let i = 0, n = p.length; i < n; i += 2) { const j = (i + 2) % n; s += p[i] * p[j + 1] - p[j] * p[i + 1]; } return s; }
 // A cubic Bezier from the last point of s, flattened (chord error under about 0.05 pixel).
 export function cubic(s, c1x, c1y, c2x, c2y, x, y) {
@@ -660,6 +790,7 @@ export class ImageData {
 // A drawImage source as premultiplied RGBA8: a 2D canvas, an ImageBitmap or a loaded <img>.
 function sourceOf(img) {
   if (img && img._kind === '2d' && img._ctx) return {w: img.width, h: img.height, data: img._ctx.data};
+  if (img && img.localName === 'canvas' && !img._kind) return {w: img.width, h: img.height, data: new Uint8ClampedArray(img.width * img.height * 4)}; // nothing drawn yet
   if (img && img._kind) throw Error('Canvas 2D drawImage of a ' + img._kind + ' canvas ' + SUBSET);
   if (img && typeof img.__pixels === 'function') {
     const data = img.__pixels(), w = img.videoWidth ?? img.naturalWidth ?? img.width, h = img.videoHeight ?? img.naturalHeight ?? img.height;

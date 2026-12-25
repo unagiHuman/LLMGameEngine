@@ -126,6 +126,13 @@ public sealed unsafe partial class GameWindow
         return bytes <= 0 ? "" : new string(text, 0, Math.Min(text.Length, bytes / 2));
     }
 
+    /// <summary>Owner thread, Windows: the system's message box over this window, which waits for the answer (window.alert, window.confirm). True: OK.</summary>
+    public bool ShowMessage(string text, string title, bool question)
+    {
+        Own(); if (window == 0 || replayInput || !OperatingSystem.IsWindows()) return false;
+        return ImeNative.MessageBox(window, text, title, question ? 0x21u : 0x30u) == 1; // MB_OKCANCEL | MB_ICONQUESTION, MB_ICONWARNING; IDOK
+    }
+
     // ---- the clipboard: text only ----
     /// <summary>Any thread. A write takes effect at the next event pump (the window owns what it copied); a read sees it at once.</summary>
     public void WriteClipboard(string text) { if (OwnClipboard || replayInput) clipboardOwn = text; else Volatile.Write(ref clipboardPending, text); }
@@ -169,6 +176,7 @@ internal static unsafe partial class ImeNative
     [StructLayout(LayoutKind.Sequential)] internal struct CompositionForm { internal uint Style; internal WindowNative.Point Point; internal WindowNative.Rect Area; }
     [StructLayout(LayoutKind.Sequential)] internal struct CandidateForm { internal uint Index, Style; internal WindowNative.Point Point; internal WindowNative.Rect Area; }
     [StructLayout(LayoutKind.Sequential)] internal struct CharPosition { internal uint Size, Character; internal WindowNative.Point Point; internal uint LineHeight; internal WindowNative.Rect Document; }
+    [LibraryImport("user32.dll", EntryPoint = "MessageBoxW", StringMarshalling = StringMarshalling.Utf16)] internal static partial int MessageBox(nint owner, string text, string title, uint kind);
     [LibraryImport("imm32.dll", EntryPoint = "ImmGetContext")] internal static partial nint Context(nint window);
     [LibraryImport("user32.dll", EntryPoint = "MapVirtualKeyW")] internal static partial uint VirtualKey(uint scan, uint how);
     [LibraryImport("imm32.dll", EntryPoint = "ImmReleaseContext")] internal static partial int Release(nint window, nint context);

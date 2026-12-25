@@ -1,6 +1,8 @@
 // MutationObserver for the page's DOM (page.js), whose nodes report here what changes in them. Nothing is recorded, and next to
 // nothing is spent, while no observer is at work (watching is 0).
 export let watching = 0;
+// Counts every change that can move a box or its look: the visible UI (ui.js) lays the page out again when a script asks for one after it.
+export const tree = {version: 0};
 let styles = 0, queued = false, made = 0;
 const pending = new Set(), marks = [];
 
@@ -46,7 +48,7 @@ function watchStyles(n, deep = true) {
   if (!watched.has(n)) {
     watched.add(n);
     const change = (t, k, act) => { if (!watching || typeof k !== 'string') return act(); const old = written(n), before = t[k] ?? '', done = act(); if ((t[k] ?? '') !== before) attributeChanged(n, 'style', old); return done; };
-    n.style = new Proxy(n.style, {set: (t, k, v) => change(t, k, () => { t[k] = v; return true; }), deleteProperty: (t, k) => change(t, k, () => delete t[k])});
+    n._style = new Proxy(n.style, {set: (t, k, v) => change(t, k, () => { t[k] = v; return true; }), deleteProperty: (t, k) => change(t, k, () => delete t[k])});
   }
   if (deep) for (const c of n.childNodes) watchStyles(c);
 }

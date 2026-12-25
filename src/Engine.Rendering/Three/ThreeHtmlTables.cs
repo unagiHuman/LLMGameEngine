@@ -15,19 +15,30 @@ public static partial class THREE
             h2{font-size:1.5em;font-weight:bold;margin:.83em 0}
             h3{font-size:1.17em;font-weight:bold;margin:1em 0}
             h4{font-weight:bold;margin:1.33em 0}
+            h5{font-size:.83em;font-weight:bold;margin:1.67em 0}
+            h6{font-size:.67em;font-weight:bold;margin:2.33em 0}
+            blockquote,figure{margin:1em 40px}
             b,strong{font-weight:bold}
             small{font-size:smaller}
             sub{vertical-align:sub;font-size:smaller}
             sup{vertical-align:super;font-size:smaller}
             pre{white-space:pre;margin:1em 0}
-            ul,ol{margin:1em 0;padding-left:40px}
-            button{display:inline-block;box-sizing:border-box;font-size:13.333px;color:#000;border:1px solid #767676;border-radius:2px;background-color:#efefef;padding:1px 6px;text-align:center;white-space:nowrap}
+            pre,code,kbd,samp,tt{font-size:.8125em}
+            pre code,pre kbd,pre samp,pre tt{font-size:1em}
+            ul,ol,menu{margin:1em 0;padding-left:40px}
+            ul ul,ul ol,ol ul,ol ol,menu ul,ul menu{margin-top:0;margin-bottom:0}
+            ul,menu{list-style-type:disc}
+            ol{list-style-type:decimal}
+            ul ul,ol ul{list-style-type:circle}
+            ul ul ul,ul ol ul,ol ul ul,ol ol ul{list-style-type:square}
+            button{display:inline-block;box-sizing:border-box;font-size:13.333px;color:#000;border:2px outset #000;background-color:#efefef;padding:1px 6px;text-align:center;white-space:nowrap}
+            button:disabled{color:rgba(16,16,16,.3);background-color:rgba(239,239,239,.3);border-color:rgba(118,118,118,.3)}
             label{cursor:default}
             """;
         internal static readonly HashSet<string> Inherited = new(StringComparer.Ordinal)
         {
             "color", "font-size", "font-weight", "font-family", "font-style", "line-height", "white-space", "text-align", "visibility",
-            "pointer-events", "letter-spacing", "accent-color", "cursor", "text-transform", "word-break", "overflow-wrap"
+            "pointer-events", "letter-spacing", "accent-color", "cursor", "text-transform", "word-break", "overflow-wrap", "list-style-type"
         };
         internal static readonly HashSet<string> Supported = new(StringComparer.Ordinal)
         {
@@ -39,7 +50,7 @@ public static partial class THREE
             "color", "font-size", "font-weight", "opacity", "visibility", "line-height", "white-space", "text-align", "box-sizing",
             "flex-direction", "flex-grow", "flex-shrink", "flex-basis", "align-items", "align-self", "align-content", "justify-content", "row-gap",
             "column-gap", "z-index", "pointer-events", "accent-color", "overflow-x", "overflow-y", "flex-wrap", "font-style",
-            "text-transform", "word-break", "overflow-wrap", "vertical-align"
+            "text-transform", "word-break", "overflow-wrap", "vertical-align", "list-style-type"
         };
         // No visible effect here, by design.
         internal static readonly HashSet<string> Quiet = new(StringComparer.Ordinal)
@@ -48,8 +59,7 @@ public static partial class THREE
             "outline", "outline-color", "outline-style", "outline-width", "outline-offset", "-webkit-font-smoothing",
             "-moz-osx-font-smoothing", "appearance", "-webkit-appearance", "-moz-appearance", "will-change", "resize",
             "scroll-behavior", "-webkit-tap-highlight-color", "caret-color", "tab-size", "-webkit-text-size-adjust", "text-size-adjust",
-            "text-rendering", "font-variant-numeric", "font-feature-settings", "overscroll-behavior", "content-visibility", "speak",
-            "list-style", "list-style-type"
+            "text-rendering", "font-variant-numeric", "font-feature-settings", "overscroll-behavior", "content-visibility", "speak"
         };
         internal static readonly Dictionary<string, double[]> Named = new(StringComparer.Ordinal)
         {

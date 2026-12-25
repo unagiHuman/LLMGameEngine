@@ -18,7 +18,7 @@ public static partial class THREE
         internal static readonly HashSet<string> Shorthands = new(StringComparer.Ordinal)
         {
             "border-radius", "margin", "padding", "inset", "border", "border-top", "border-right", "border-bottom", "border-left", "border-width", "border-color",
-            "border-style", "background", "font", "flex", "flex-flow", "gap", "grid-gap", "word-wrap", "overflow", "place-content", "place-items"
+            "border-style", "background", "font", "flex", "flex-flow", "gap", "grid-gap", "word-wrap", "overflow", "place-content", "place-items", "list-style"
         };
 
         internal static List<HtmlDeclaration> Declarations(string body)
@@ -248,6 +248,7 @@ public static partial class THREE
             internal double FontSize = 16;
             internal int FontWeight = 400;
             internal double[] Color = [0, 0, 0, 1];
+            internal bool Native; // a button the page has not styled: a browser draws its own box
             internal string? this[string name] => Values.TryGetValue(name, out var v) ? v : null;
             internal string Display => this["display"] ?? "inline";
 
@@ -284,6 +285,7 @@ public static partial class THREE
             }
             var own = parent.Values.Where(p => HtmlCss.Inherited.Contains(p.Key)).ToDictionary(StringComparer.Ordinal);
             var s = new Computed(e, own, variables) { FontSize = parent.FontSize, FontWeight = parent.FontWeight, Color = parent.Color };
+            s.Native = e.localName == "button" && !found.Exists(x => x.Origin > 0 && (x.D.Name.StartsWith("border", StringComparison.Ordinal) || x.D.Name.StartsWith("background", StringComparison.Ordinal)));
             foreach (var (name, raw) in declared)
             {
                 string value = raw.Trim();
@@ -353,6 +355,10 @@ public static partial class THREE
                     return;
                 }
                 case "inset": Four(""); return;
+                case "list-style":
+                    if (parts.Contains("inside")) Note("list-style-position: inside (drawn outside)");
+                    set["list-style-type"] = parts.Find(p => p is not ("inside" or "outside") && !p.StartsWith("url(", StringComparison.Ordinal)) ?? "disc";
+                    return;
                 case "border-width" or "border-color" or "border-style": Four("border-", name[6..]); return;
                 case "border" or "border-top" or "border-right" or "border-bottom" or "border-left":
                 {
@@ -1379,6 +1385,7 @@ public static partial class THREE
                         if (!b.Anonymous) Decorate(list, b, r, clip, opacity);
                         if (s["pointer-events"] != "none") hits.Add((b.Element!, r, clip));
                     }
+                if (visible && b.Element?.localName == "li" && !b.Anonymous && !inline && s.Color[3] != 0) Mark(list, b, clip, opacity);
                 var inner = clip;
                 // The overflow of <html> and <body> is the window's: it clips nothing here.
                 if (!inline && !page && ((s["overflow-x"] ?? "visible") != "visible" || (s["overflow-y"] ?? "visible") != "visible"))
@@ -1449,6 +1456,49 @@ public static partial class THREE
             return clip is null ? [.. cut] : Intersect(clip, [.. cut]);
         }
 
+        // The marker of a list item, outside of its box, as in ui.js.
+        private void Mark(List<HtmlDrawItem> list, Box b, double[]? clip, double opacity)
+        {
+            var s = b.Style;
+            string type = s["list-style-type"] ?? "disc";
+            if (type == "none") return;
+            var t = Stand(s);
+            double a = Math.Floor(t.Ascent + .5), stands = b.Y + (BaseOf(b, false) ?? b.Border[0] + b.Padding[0] + t.Up);
+            double[] ink = Tint(s.Color, opacity);
+            if (type is "disc" or "circle" or "square")
+            {
+                double third = Math.Floor(a * 2 / 3), d = Math.Floor((third + 1) / 2);
+                list.Add(new(type == "circle" ? HtmlDrawKind.Ring : HtmlDrawKind.Fill, Round(b.X - third - 8), Round(stands - a + Math.Floor(3 * (a - third) / 2)), d, d)
+                    { Radius = type == "square" ? 0 : Round(d / 2), Borders = type == "circle" ? [1] : [], Colors = [ink], Clip = clip });
+                return;
+            }
+            if (type != "decimal") Note($"list-style-type: {type} (drawn as decimal)");
+            int n = b.Element!.parentElement is { localName: "ol" } o && int.TryParse(o.getAttribute("start"), out int start) ? start : 1;
+            foreach (var item in b.Element.parentElement?.Elements.Where(c => c.localName == "li") ?? [])
+            {
+                if (int.TryParse(item.getAttribute("value"), out int own)) n = own;
+                if (item == b.Element) break;
+                n++;
+            }
+            string text = n + ".";
+            double w = TextSize(text, s.FontSize, s.FontWeight).W;
+            list.Add(new(HtmlDrawKind.Text, Round(b.X - w - SpaceWidth(s)), Round(stands - t.Ascent), Round(w), Round(t.Height))
+                { Text = text, FontSize = Round(s.FontSize), FontWeight = s.FontWeight, Colors = [ink], Clip = clip });
+        }
+        // The colour of a side (0 top, 1 right, 2 bottom, 3 left) of a raised or sunken border, as in Chrome (ui.js: shade).
+        private static double[] Shade(double[] c, string? style, int side)
+        {
+            if (style is not ("inset" or "outset")) return c;
+            bool dark = (style == "inset") == (side is 0 or 3);
+            static double Apart(double[] c, double v) => c.Take(3).Sum(x => (x - v) * (x - v));
+            static double[] Times(double[] c, double k) => [.. c.Take(3).Select(x => Math.Min(255, Math.Floor(x * k * 256 / 255))), c[3]];
+            static double Most(double[] c) => c.Take(3).Max() / 255;
+            static double[] Light(double[] c) => Most(c) > 0 ? Times(c, Math.Min(1, Most(c) + .33) / Most(c)) : [84, 84, 84, c[3]];
+            if (Apart(c, 0) <= 3072) c = Light(c); // near black: both sides lighter
+            else if (dark) return Times(c, Math.Max(0, (Most(c) - .33) / Most(c)));
+            return dark || Apart(c, 255) <= 1200 ? c : Light(c); // near white: no lighter
+        }
+
         private void Decorate(List<HtmlDrawItem> list, Box b, double[] r, double[]? clip, double opacity)
         {
             var s = b.Style;
@@ -1457,12 +1507,19 @@ public static partial class THREE
             bool many = radii.Length > 1; // corners of their own: a clip cuts them
             double radius = many ? 0 : Round(radii[0]);
             var own = many ? RoundOff(r, radii, clip, 1) : clip;
+            if (s.Native)
+            {
+                bool off = b.Style.Element!.disabled;
+                list.Add(Item(HtmlDrawKind.Fill) with { Radius = 2, Colors = [Tint(off ? [217, 217, 217, .443] : Color(s["background-color"]!, s.Color)!, opacity)] });
+                list.Add(Item(HtmlDrawKind.Ring) with { Radius = 2, Borders = [1], Colors = [Tint(off ? [118, 118, 118, .25] : [118, 118, 118, 1], opacity)] });
+                return;
+            }
             if (Color(s["background-color"] ?? "transparent", s.Color) is { } background && background[3] > 0)
                 list.Add(Item(HtmlDrawKind.Fill) with { Clip = own, Radius = radius, Colors = [Tint(background, opacity)] });
             if (s["background-image"] is { } image && image != "none" && Gradient(image, s.Color) is { } g)
                 list.Add(Item(HtmlDrawKind.Gradient) with { Clip = own, Radius = radius, Horizontal = g.Horizontal, Stops = [.. g.Stops.Select(t => (double[])[Round(t[0]), .. Tint(t[1..], opacity)])] });
             if (!b.Border.Any(v => v > 0)) return;
-            double[][] colors = [.. HtmlCss.Sides.Select(side => Color(s[$"border-{side}-color"] ?? "currentcolor", s.Color) ?? s.Color)];
+            double[][] colors = [.. HtmlCss.Sides.Select((side, k) => Shade(Color(s[$"border-{side}-color"] ?? "currentcolor", s.Color) ?? s.Color, s[$"border-{side}-style"], k))];
             if (radius > 0 && b.Border.All(v => v == b.Border[0]) && colors.All(c => c.SequenceEqual(colors[0])))
                 list.Add(Item(HtmlDrawKind.Ring) with { Radius = radius, Borders = [Round(b.Border[0])], Colors = [Tint(colors[0], opacity)] });
             else if (many || radius > 0 || Enumerable.Range(0, 4).Any(k => b.Border[k] > 0 && b.Border[(k + 1) % 4] > 0 && !colors[k].SequenceEqual(colors[(k + 1) % 4])))

@@ -1,6 +1,7 @@
 // Engine.Js: the page's own fonts. @font-face of its <style> sheets, FontFace and document.fonts, for the visible HTML
 // (Engine.Js.Game ui.js) and Canvas 2D text (canvas2d.js). C# reads the files (WebFonts, DirectWrite): TTF, OTF, WOFF, WOFF2.
 // A font is read when a character first needs it, and at once, where a browser shows another font until the file is there.
+import {pageSheets} from './sheets.js';
 import {resource} from './resources.js';
 
 const TOKEN = Symbol(), RESERVED = new Set(['serif', 'sans-serif', 'monospace', 'cursive', 'fantasy', 'system-ui', 'math', 'emoji', 'ui-serif', 'ui-sans-serif', 'ui-monospace', 'ui-rounded']);
@@ -137,12 +138,12 @@ function nearest(faces, weight, style) {
 
 const listeners = new Map();
 class FontFaceSet {
-  constructor() { this.version = 0; this._made = new Set(); this._sheet = []; this._text = ''; this._stacks = new Map(); this._refused = false; this.onloading = this.onloadingdone = this.onloadingerror = null; }
+  constructor() { this.version = 0; this._made = new Set(); this._sheet = []; this._sheets = null; this._text = ''; this._stacks = new Map(); this._refused = false; this.onloading = this.onloadingdone = this.onloadingerror = null; }
   _all() { this.sync(); return [...this._sheet, ...this._made]; }
-  // The @font-face rules of the page's <style> elements, read again when their text changed.
+  // The @font-face rules of the page's sheets (sheets.js), read again when their text changed.
   sync() {
-    const doc = globalThis.document; if (!doc?.getElementsByTagName) return;
-    let text = ''; for (const s of doc.getElementsByTagName('style')) { const t = s.textContent; if (/@font-face/i.test(t)) text += t + '\n'; }
+    const doc = globalThis.document; if (!doc?.documentElement?._walk) return; const sheets = pageSheets(doc); if (sheets === this._sheets) return; this._sheets = sheets;
+    let text = ''; for (const {text: t} of sheets) if (/@font-face/i.test(t)) text += t + '\n';
     if (text === this._text) return; this._text = text; this.version++;
     const old = new Map(this._sheet.map(f => [f._rule, f])); this._sheet = [];
     text = text.replace(/("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|\/\*[\s\S]*?\*\//g, (m, string) => string ?? '');
