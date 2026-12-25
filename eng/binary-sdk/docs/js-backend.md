@@ -460,17 +460,25 @@ WebGL2 (three.js r174's use, multisampled renderbuffers, blit resolve, multiple 
   `cs.dispatchCompute(x, y, z)`. The engine orders dispatches and draws: no barrier calls. The same buffer can be a vertex
   attribute, so results need not come back to JavaScript. Another point throws `WEBGL2_BUFFER_BINDING_POINT`.
 - Loading: `fetch` (GET of `file:`, `data:` and `blob:` URLs, relative to the page; a missing file rejects with
-  `TypeError: Failed to fetch` and `JS_FETCH_NOT_FOUND` on the console; http(s) rejects the same way with
-  `JS_FETCH_NETWORK`: there is no network), `Blob`, `URL.createObjectURL`, `<img>` (PNG, JPEG, BMP, GIF),
+  `TypeError: Failed to fetch` and `JS_FETCH_NOT_FOUND` on the console; http(s): see Network), `Blob`, `URL.createObjectURL`, `<img>` (PNG, JPEG, BMP, GIF),
   `createImageBitmap` / `ImageBitmap` (from a Blob, `<img>`, 2D canvas or ImageBitmap; `imageOrientation`,
   `premultiplyAlpha`). three.js `TextureLoader`, `ImageBitmapLoader`, `CubeTextureLoader`, `FileLoader` and
   `GLTFLoader` (`.glb`, `.gltf` with outside `.bin` and images) work unchanged. `DRACOLoader`, `KTX2Loader` (Basis
   transcoder) and `MeshoptDecoder` work unchanged too (Draco, `KHR_texture_basisu`, `EXT_meshopt_compression`): their
   wasm decoders are in the SDK's three at `three/examples/jsm/libs/` (wasm builds only; licenses in `libs/LICENSES.md`),
   e.g. `dracoLoader.setDecoderPath('../node_modules/three/examples/jsm/libs/draco/gltf/')` from `src/index.html`.
+- Network (Windows and the browser build), written as in a browser: `fetch` of http(s) (every method, headers, `FormData`, streams, `AbortSignal`),
+  `WebSocket` (text, Blob, ArrayBuffer), `XMLHttpRequest` (not synchronous), `EventSource`, `navigator.sendBeacon`; images, fonts, sounds and videos from http(s) too.
+  A failed request rejects with `TypeError: Failed to fetch` and `JS_FETCH_NETWORK` with the reason on the console (a `--capture` run then exits with 1, as for every console error).
+  Answers arrive between frames: a round trip takes one frame at least. The first frame does not wait for a server. Reload and closing the window end every request and socket.
+  - Different from a browser: no origin check, no cookies, the system's proxy settings are not used. `JS_NETWORK_BROWSER` names once per server what the browser build would
+    be refused: an answer without `Access-Control-Allow-Origin`, or `http:` / `ws:` from an https page (itch.io is one). A `content-type: application/json` or an own header
+    also makes a browser ask first with OPTIONS: the server has to answer that with `Access-Control-Allow-Headers`.
+  - Never put a secret key in the game: anyone can read it there. A score sent by a player can be made up; the server has to check what matters.
+  - Stop, named: modules and `importScripts` from http(s) (put the file in the game). On Mac and iOS builds with JavaScriptCore there is no network yet (`JS_FETCH_NETWORK`).
 - Workers: `new Worker(url, {type})` (classic or module; file:, data: or blob: URLs, so loaders' Blob workers work),
   `postMessage` with transfer, `onmessage` / `onerror`, `terminate()`; inside: `self`, `postMessage`, `close()`,
-  `importScripts`, `fetch`, `WebAssembly`, and `console` (it reaches the page's console). Each worker is a real thread.
+  `importScripts`, `fetch`, `WebSocket`, `WebAssembly`, and `console` (it reaches the page's console). Each worker is a real thread.
   Reload and closing the window stop them; `--stats` counts them under `workers`.
 - Compressed textures: `WEBGL_compressed_texture_s3tc` (and `_srgb`), `EXT_texture_compression_bptc`,
   `EXT_texture_compression_rgtc` when the GPU has BC formats (as Chrome on Windows), with `compressedTexImage2D` /
