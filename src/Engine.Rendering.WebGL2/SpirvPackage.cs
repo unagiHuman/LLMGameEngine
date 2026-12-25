@@ -37,11 +37,9 @@ internal sealed class SpirvPackage
         }
     }
 
-    public uint[] Find(string text)
-    {
-        if (!index.TryGetValue(Key(text), out var e)) return null;
-        return Words(e.At, e.Words);
-    }
+    public uint[] Find(string text, out string name) => FindName(name = Key(text));
+    /// <summary>By the key itself. Any thread.</summary>
+    public uint[] FindName(string name) => index.TryGetValue(name, out var e) ? Words(e.At, e.Words) : null;
     private uint[] Words(int at, int count) { var words = new uint[count]; Read(System.Runtime.InteropServices.MemoryMarshal.AsBytes(words.AsSpan()), at); return words; }
     private void Read(Span<byte> to, long at)
     {
