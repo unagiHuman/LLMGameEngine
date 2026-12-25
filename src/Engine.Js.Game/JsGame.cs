@@ -494,11 +494,11 @@ internal sealed class JsGameHost : IDisposable
     // Main thread: complete the presented frame (after the one in flight).
     private void EndPresent() => present.Invoke(endPresent);
 
-    // A page in a new Node runtime. A reload loads beside the running page, which is replaced only when this succeeds.
     // Made while the presenter was being made, for the first page.
     private JsWebGl2Host firstHost;
     private JsWebGl2Host NewHost(int gen) => new(backend, Submit, Path.Combine(root, JsWebGl2Host.LibNodeFileName), ringParts: presentOverlap ? 2 : 1, replacesPage: gen > 1);
 
+    // A page in a new Node runtime. A reload loads beside the running page, which is replaced only when this succeeds.
     private JsWebGl2Host Load(int gen, out string failure)
     {
         failure = null;
