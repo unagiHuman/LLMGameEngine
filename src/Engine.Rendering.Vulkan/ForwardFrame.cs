@@ -33,6 +33,15 @@ public sealed unsafe partial class ForwardRenderer
         EnsureMeshContent(mesh);
         if(owned)_meshes[mesh.Id].OwnedSource=mesh;
     }
+    private static string HashMeshContent(ReadOnlySpan<byte> vertices, ReadOnlySpan<byte> indices, ReadOnlySpan<byte> tangents, ForwardMesh? streams)
+    {
+        using var content = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        content.AppendData(vertices);
+        content.AppendData(indices);
+        if (!tangents.IsEmpty) { content.AppendData("tangents-v1"u8); content.AppendData(tangents); }
+        streams?.AppendVertexStreamsToHash(content);
+        return Convert.ToHexStringLower(content.GetHashAndReset());
+    }
     private void EnsureMeshContent(ForwardMesh mesh)
     {
         var vertexData=MemoryMarshal.AsBytes(mesh.Vertices.AsSpan());var indexData=MemoryMarshal.AsBytes(mesh.Indices.AsSpan());
@@ -50,41 +59,28 @@ public sealed unsafe partial class ForwardRenderer
         bool sameStreams = old is not null && SameVertexStreams(mesh, old);
         if(!_legacyCpuPreparation&&reuseStorage&&old is not null&&sameTangents&&sameStreams&&vertexData.SequenceEqual(old.VertexBytes)&&indexData.SequenceEqual(old.IndexBytes))
         {_cpuMeshByteReuses++;return;}
-        byte[]? vertices=null,indices=null;string hash;
-        if(_legacyCpuPreparation && tangentData.IsEmpty && !mesh.HasVertexStreams)
-        {vertices=vertexData.ToArray();indices=indexData.ToArray();hash=Convert.ToHexStringLower(SHA256.HashData(vertices.Concat(indices).ToArray()));}
-        else{using var content=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);content.AppendData(vertexData);content.AppendData(indexData);if(!tangentData.IsEmpty){content.AppendData("tangents-v1"u8);content.AppendData(tangentData);}mesh.AppendVertexStreamsToHash(content);hash=Convert.ToHexStringLower(content.GetHashAndReset());}
-        _cpuMeshHashes++;
+        bool borrowed = _developmentDonor is not null && old is not null && _developmentBorrowedBuffers.Contains(old.Vertices);
+        if (RecordingLocalFrame && !_legacyCpuPreparation && reuseStorage && old is not null && !borrowed &&
+            CanStageMeshVertices(mesh, old) && !vertexData.SequenceEqual(old.VertexBytes))
+        {
+            StageMeshVertices(mesh, old, vertexData);
+            return;
+        }
         if (!_legacyCpuPreparation && reuseStorage && old is not null && sameTangents && !sameStreams &&
             vertexData.SequenceEqual(old.VertexBytes) && indexData.SequenceEqual(old.IndexBytes))
         {
             _preparedPreview = null;
             old.VertexStreams = mesh.HasVertexStreams ? mesh : null;
-            old.Hash = hash;
+            old.DeferHash();
             return;
         }
+        byte[]? vertices=null,indices=null;string hash;
+        if(_legacyCpuPreparation && tangentData.IsEmpty && !mesh.HasVertexStreams)
+        {vertices=vertexData.ToArray();indices=indexData.ToArray();hash=Convert.ToHexStringLower(SHA256.HashData(vertices.Concat(indices).ToArray()));}
+        else hash = HashMeshContent(vertexData, indexData, tangentData, mesh);
+        _cpuMeshHashes++;
         if(reuseStorage&&old is not null&&old.Hash==hash)
         {if(!_legacyCpuPreparation){old.VertexBytes=vertexData.ToArray();old.IndexBytes=indexData.ToArray();}return;}
-        bool borrowed = _developmentDonor is not null && old is not null && _developmentBorrowedBuffers.Contains(old.Vertices);
-        if (RecordingLocalFrame && old is not null && !borrowed && CanStageMeshVertices(mesh, old))
-        {
-            // The command transfers new vertex bytes after the previous queue reader.
-            // Keep the previous receipt authoritative if recording is rejected.
-            Write(old.Vertices, vertexData);
-            var next = old.CopyReceipt();
-            next.VertexBytes = vertexData.ToArray();
-            next.Hash = hash;
-            next.ClipBounds = ForwardClipBounds.Capture(mesh.Vertices);
-            next.VertexStreams = mesh.HasVertexStreams ? mesh : null;
-            next.MutableGeometry = true;
-            _recordingGpuFrame!.PreviousMeshes.TryAdd(mesh.Id, old);
-            _meshes[mesh.Id] = next;
-            _preparedPreview = null;
-            _cpuMeshVertexOnlyUpdates++;
-            _cpuMeshVertexOnlyUploadBytes += vertexData.Length;
-            _cpuMeshIndexUploadReuses++;
-            return;
-        }
         // The synchronous owner has already observed its previous Fence before EnsureMesh.
         // A fixed-size deformation can therefore overwrite only the existing vertex buffer.
         // Pending/recording GPU slots, changed topology and legacy comparison keep the full
@@ -127,6 +123,28 @@ public sealed unsafe partial class ForwardRenderer
         bool mutable = old is not null || RequiresMutableMesh(mesh);
         var target = CreateMeshTarget(mesh, hash, vertices, indices, mutable);
         if(old is not null)FreeMeshTarget(old);_meshes[mesh.Id]=target;
+    }
+
+    private void StageMeshVertices(ForwardMesh mesh, MeshTarget old, ReadOnlySpan<byte> vertexData)
+    {
+        // The command transfers new vertex bytes after the previous queue reader.
+        // Keep the previous receipt authoritative if recording is rejected.
+        Write(old.Vertices, vertexData);
+        var next = old.CopyReceipt();
+        if (old.SpareVertexBytes is { } spare && spare.Length == vertexData.Length) { vertexData.CopyTo(spare); next.VertexBytes = spare; }
+        else next.VertexBytes = vertexData.ToArray();
+        next.OwnsVertexBytes = true;
+        next.SpareVertexBytes = null;
+        next.ClipBounds = ForwardClipBounds.Capture(mesh.Vertices);
+        next.VertexStreams = mesh.HasVertexStreams ? mesh : null;
+        next.DeferHash();
+        next.MutableGeometry = true;
+        _recordingGpuFrame!.PreviousMeshes.TryAdd(mesh.Id, old);
+        _meshes[mesh.Id] = next;
+        _preparedPreview = null;
+        _cpuMeshVertexOnlyUpdates++;
+        _cpuMeshVertexOnlyUploadBytes += vertexData.Length;
+        _cpuMeshIndexUploadReuses++;
     }
 
     private static bool CanStageMeshVertices(ForwardMesh mesh, MeshTarget previous) =>

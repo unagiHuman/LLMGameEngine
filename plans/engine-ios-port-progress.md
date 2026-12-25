@@ -1208,3 +1208,13 @@ TestFlight へ送信済み（版 1.0、ビルド 202612231213、内部テスタ�
 Mac と iPhone で使えない物：動画と音の要素、ページ自身のフォント、動き情報と FSR 2。どれも Windows 専用で、FSR 2 の見本は Mac では等倍の描画に戻って動いた。
 
 未確認：速さ（Mac で別の重い処理が動いていて、新旧とも測れなかった）。iPhone での動作、速さ、発熱。Windows での動作。
+
+### `claude/overlap-finish` の取り込み（2026-12-25、Mac で確認）
+
+描画の準備と GPU の仕事の重ね合わせ、形の変わるメッシュの待ちの削減、検査を省いた材質の画像と奥行きの修正（3 コミット、分岐元は `engine` の `95d3288c`）を `ios-compute` へ取り込んだ。ぶつかったのは `AGENTS.md` だけ。
+
+- `MacQueuedPresent.Probe`：52 件合格。
+- 魚群ゲームの写し：`JS_SCREEN PASS`、固定の歩みの絵 2 枚は取り込み前と全画素一致。
+- `QuickMaterial.Probe`：そのままでは Mac で動かない。Mac で RGBA16F の主画像を許す小さな変更（手元の SDK の `half-color-mac.patch`）が前提で、この変更は branch に入っていない。作業用の写しに当てて比べると、取り込み前は 2 件失敗（最大の差 133 と 143）、取り込み後は 24 件合格。
+
+未確認：Windows、iPhone。`half-color-mac.patch` をエンジンに入れるかは未定。

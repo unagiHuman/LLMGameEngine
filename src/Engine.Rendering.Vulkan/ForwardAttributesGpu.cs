@@ -235,9 +235,7 @@ public sealed unsafe partial class ForwardRenderer
         // incremental writes, but prefer device-local memory for vertex reads.
         bool profileHost = GpuProfileOutput.DirectoryPath is not null &&
             Environment.GetEnvironmentVariable("ENGINE_GPU_PROFILE_HOST_ATTRIBUTES") == "1";
-        var next = Buffer((ulong)bytes, BufferUsageFlags.StorageBufferBit | BufferUsageFlags.TransferDstBit,
-            profileHost ? BufferMemoryRole.CpuMapped : BufferMemoryRole.PreferLocalMapped,
-            memoryKind: RenderMemoryKind.GeometryAndInstances);
+        var next = Allocate();
         try
         {
             if (_attributeFramePool.Handle == 0)
@@ -291,6 +289,21 @@ public sealed unsafe partial class ForwardRenderer
         _attributeStorageDeviceLocal = IsDeviceLocal(next, properties);
         _profileAttributeMemory = null;
         _uploadedAttributeStorage = [];
+
+        NativeBuffer Allocate()
+        {
+            const BufferUsageFlags usage = BufferUsageFlags.StorageBufferBit | BufferUsageFlags.TransferDstBit;
+            var role = profileHost ? BufferMemoryRole.CpuMapped : BufferMemoryRole.PreferLocalMapped;
+            // Every growth waits for the frames in flight. Geometry that grew once usually keeps growing by a little.
+            if (_attributeStorage is not null && (ulong)bytes * 3 / 2 + 16 <= _deviceLimits.MaxStorageBufferRange)
+                try
+                {
+                    return Buffer(((ulong)bytes + (ulong)bytes / 2 + 15) & ~15ul, usage, role, recoverable: true,
+                        memoryKind: RenderMemoryKind.GeometryAndInstances);
+                }
+                catch (RenderContractException error) when (!_poisoned && ShadowOptionalAllocationUnavailable(error)) { }
+            return Buffer((ulong)bytes, usage, role, memoryKind: RenderMemoryKind.GeometryAndInstances);
+        }
     }
 
     private void WriteAttributeStorageBinding(DescriptorSet set, NativeBuffer storage)

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using Engine.Rendering;
 using Silk.NET.Vulkan;
 
@@ -33,6 +34,8 @@ public sealed unsafe partial class ForwardRenderer
         // Refilled only after the owning slot's previous submission has retired.
         internal readonly Dictionary<string, (NativeBuffer Read, NativeBuffer Write)> Histories = new(StringComparer.Ordinal);
         internal readonly List<NativeBuffer> RetainedUploads = [];
+        // Geometry replaced while earlier frames still read it. It is freed when this slot's own frame, submitted after them, completes.
+        internal readonly List<MeshTarget> RetiredMeshes = [];
         internal DescriptorPool EffectPool;
         internal readonly Dictionary<string,DescriptorSet> EffectSets=new(StringComparer.Ordinal);
         internal readonly Dictionary<string, NativeBuffer> RenderViewPostBuffers = new(StringComparer.Ordinal);
@@ -187,7 +190,7 @@ public sealed unsafe partial class ForwardRenderer
         var slot = _gpuFrames.First(s => !s.Busy);
         // Resource/layout replacement and new asset uploads run only with no pending native users.
         // Values-only updates below are captured into private bytes for this frame's GPU upload.
-        PrepareGpuFrameAssets(input, prepared, slot.Local, sharedPreparation);
+        PrepareGpuFrameAssets(input, prepared, slot, sharedPreparation);
         PrepareGpuFrameOverlay(slot,input.Overlay);
         slot.Uploads.BeginFrame();
         var command = _command; var fence = _fence;var overlayVertices=_overlayVertices;
@@ -210,9 +213,10 @@ public sealed unsafe partial class ForwardRenderer
             // CPU inspection ahead of the native buffer contents.
             if(_pipelineSettings is not null)
             {
-                var replayPasses=_pipelinePaths!.ColorPipeline!.Passes;
-                for(int passIndex=0;passIndex<replayPasses.Count;passIndex++)
-                    if(replayPasses[passIndex].Shader is not null)ReplayAcceptedUniforms(replayPasses[passIndex]);
+                // The built-in finish has no authored passes. Its values travel in push constants.
+                var replayPasses=_pipelinePaths?.ColorPipeline?.Passes;
+                for(int passIndex=0;passIndex<(replayPasses?.Count??0);passIndex++)
+                    if(replayPasses![passIndex].Shader is not null)ReplayAcceptedUniforms(replayPasses[passIndex]);
                 ExecutePipelineCore(input, false, true, false, slot.Publication, prepared, sharedPreparation);
             }
             else
@@ -223,7 +227,13 @@ public sealed unsafe partial class ForwardRenderer
                     slot.Local && CanPresentImageCandidate(input) ? slot.Publication : null);
             }
             if (!slot.Submitted || slot.Finish is null && slot.Pipeline is null) throw new RenderContractException("GPU_FRAMES_NOT_SUBMITTED");
+            if (localTicket is not null) localTicket.Submitted = slot.Publication.Info;
             slot.Uploads.MarkSubmitted();
+            // The new receipts are accepted. Their next deformation writes into the arrays of the old ones.
+            foreach (var (meshId, previous) in slot.PreviousMeshes)
+                if (previous.OwnsVertexBytes && _meshes.TryGetValue(meshId, out var accepted) && !ReferenceEquals(accepted, previous) &&
+                    !ReferenceEquals(accepted.VertexBytes, previous.VertexBytes))
+                    accepted.SpareVertexBytes = previous.VertexBytes;
             slot.PreviousMeshes.Clear();
             var ticket = slot.Completion?.Task;
             _pendingGpuFrames.Enqueue(slot); _gpuFramesSubmitted++;
@@ -269,8 +279,9 @@ public sealed unsafe partial class ForwardRenderer
         finally{slot.OverlayVertices=_overlayVertices;_overlayVertices=previous;}
     }
     private void PrepareGpuFrameAssets(ForwardFrameInput input, RenderSceneFrame.RenderInput? prepared,
-        bool local, PreparedSharedViewFrame? sharedPreparation)
+        GpuFrameSlot slot, PreparedSharedViewFrame? sharedPreparation)
     {
+        bool local = slot.Local;
         if (prepared is null) ForwardFrameValidation.Validate(input);
         else if (prepared.BorrowsSnapshot) prepared.Require(input);
         else prepared.Validate(input);
@@ -314,7 +325,12 @@ public sealed unsafe partial class ForwardRenderer
             && (!System.Runtime.InteropServices.MemoryMarshal.AsBytes(m.Vertices.AsSpan()).SequenceEqual(old.VertexBytes)
             || !System.Runtime.InteropServices.MemoryMarshal.AsBytes(m.Indices.AsSpan()).SequenceEqual(old.IndexBytes)
             || !System.Runtime.InteropServices.MemoryMarshal.AsBytes(m.TangentData).SequenceEqual(old.TangentBytes)
-            || !SameVertexStreams(m, old))) { replace = true; break; }
+            || !SameVertexStreams(m, old)))
+            {
+                if (old is not null && CanReplaceMeshBesidePending(slot, old)) { ReplaceMeshBesidePending(slot, m, old); continue; }
+                replace = true;
+                break;
+            }
         }
         for (int index = 0; !replace && index < input.Scene.Materials.Length; index++)
         {
@@ -466,7 +482,7 @@ public sealed unsafe partial class ForwardRenderer
         if(slot.MeshCopies is{} meshCopies)_ownedMeshCopies!.Commit(meshCopies);
         if(slot.MaterialCopies is{} materialCopies)_ownedMaterialCopies!.Commit(materialCopies);
         slot.MeshCopies=null;slot.MaterialCopies=null;
-        slot.Uploads.CompleteFence();ReleaseRetainedGpuUploads(slot);
+        slot.Uploads.CompleteFence();ReleaseRetainedGpuUploads(slot);ReleaseRetiredMeshes(slot);
         CompleteFrameRecorder(slot);
         slot.AppearanceReader = null;
         if (slot.Local)
@@ -498,6 +514,31 @@ public sealed unsafe partial class ForwardRenderer
         while (_pendingGpuFrames.TryDequeue(out var slot))
         { slot.FailTicket(error); slot.Finish = null; slot.Pipeline = null; slot.MeshCopies=null;slot.MaterialCopies=null;slot.Uploads.FailSubmitted(); }
     }
+    private bool CanReplaceMeshBesidePending(GpuFrameSlot slot, MeshTarget old) =>
+        slot.Local && !_legacyCpuPreparation && _developmentDonor is null && _gpuSkins.Count == 0 &&
+        !_developmentBorrowedBuffers.Contains(old.Vertices);
+
+    /// <summary>
+    /// Gives a mesh whose size or topology changed new buffers while a previous frame still draws the old ones.
+    /// The new geometry is host-mapped, so it needs no command of its own. A frame rejected afterwards keeps it:
+    /// it is an accepted copy of a validated input, and the old buffers stay alive until this slot completes a frame.
+    /// </summary>
+    private void ReplaceMeshBesidePending(GpuFrameSlot slot, ForwardMesh mesh, MeshTarget old)
+    {
+        var target = CreateMeshTarget(mesh, "", MemoryMarshal.AsBytes(mesh.Vertices.AsSpan()).ToArray(),
+            MemoryMarshal.AsBytes(mesh.Indices.AsSpan()).ToArray(), mutable: true);
+        target.DeferHash();
+        _meshes[mesh.Id] = target;
+        slot.RetiredMeshes.Add(old);
+        _preparedPreview = null;
+    }
+
+    private void ReleaseRetiredMeshes(GpuFrameSlot slot)
+    {
+        foreach (var mesh in slot.RetiredMeshes) FreeMeshTarget(mesh);
+        slot.RetiredMeshes.Clear();
+    }
+
     private void ReleaseRetainedGpuUploads(GpuFrameSlot slot)
     {foreach(var buffer in slot.RetainedUploads)Free(buffer);slot.RetainedUploads.Clear();}
     private void DestroyGpuFrameCommands()
@@ -508,7 +549,7 @@ public sealed unsafe partial class ForwardRenderer
             var uploads=slot.Uploads.Inspect();
             _retiredGpuUploadAppends+=uploads.Appends;_retiredGpuUploadReuses+=uploads.Reuses;
             _retiredGpuUploadGrowths+=uploads.Growths;_retiredGpuUploadCopiedBytes+=uploads.CopiedBytes;
-            slot.Uploads.Clear();ReleaseRetainedGpuUploads(slot);
+            slot.Uploads.Clear();ReleaseRetainedGpuUploads(slot);ReleaseRetiredMeshes(slot);
             if (slot.Upload is { } upload) Free(upload);
             if (slot.OverlayVertices is { } overlay) Free(overlay);
             if (slot.HudUpload is { } hud) Free(hud);

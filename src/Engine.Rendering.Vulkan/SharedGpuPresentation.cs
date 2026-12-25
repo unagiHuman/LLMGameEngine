@@ -46,6 +46,7 @@ public sealed unsafe partial class SharedGpuPresenter:IDisposable
     {
         internal VkSemaphore Rendered;internal Fence Fence;internal bool Pending,Countable;
         internal Guid ConnectionId;internal long Sequence;internal int SourceSlot;internal uint ImageIndex;internal Result PresentResult;
+        internal CommandBuffer Command;internal Fence CopyFence;internal VkSemaphore Acquired;internal bool CopyPending;internal long CopySubmit;
     }
     private Silk.NET.Vulkan.Buffer _diagnosticBuffer;private DeviceMemory _diagnosticMemory;private ulong _diagnosticAllocation;private byte[]? _diagnosticRgba;private long _diagnosticSequence,_diagnosticBytes,_diagnosticCaptures;
     private List<ConsumerSlot> _slots=[];
@@ -416,7 +417,7 @@ public sealed unsafe partial class SharedGpuPresenter:IDisposable
 
     private LocalGpuRelease PresentCore(LocalGpuFrame frame, bool captureDiagnostic, bool pipelined, int contextCount,
         SharedGpuRelease? exported, bool deferRetirement = false, Action<LocalGpuRelease>? startNext = null,
-        bool requirePresent = false, Action? recordNext = null)
+        bool requirePresent = false, Action? recordNext = null, bool queued = false)
     {
         Own(); ValidateFrame(frame);
         if(_dxgi is not null)return PresentDxgi(frame,captureDiagnostic,startNext,recordNext);
@@ -425,20 +426,22 @@ public sealed unsafe partial class SharedGpuPresenter:IDisposable
         var release = new LocalGpuRelease(_connection.Id, frame.Slot, frame.Sequence, Environment.ProcessId);
         System.Runtime.ExceptionServices.ExceptionDispatchInfo? rejectedNext = null;
         bool presentOutOfDate = false, imageAcquiredForCopy = false;
+        var synchronous = (_command, _fence, _acquired);
         try
         {
         ProfileStart();_lastPresentationPipelined=pipelined;
         if(pipelined||deferRetirement)PollPresentContexts();else DrainPresentContexts();
         int contextIndex=pipelined?_presentCursor:0;var context=_presentContexts[contextIndex];
         RetirePresentContext(context,contextIndex,true);if(pipelined)_presentCursor=(contextIndex+1)%_pipelinedContextCount;
+        if(queued){PrepareQueuedCopy(context);(_command,_fence,_acquired)=(context.Command,context.CopyFence,context.Acquired);}
         long contextReady=FrameTimingClock();ProfileMark("present-context-reuse");var slot=_slots[frame.Slot];uint imageIndex=0;var acquire=(delegate* unmanaged<Device,SwapchainKHR,ulong,VkSemaphore,Fence,uint*,Result>)(_acquireNextImage != 0 ? _acquireNextImage : _acquireNextImage = SharedGpuNative.DeviceProc(_vk,_device,"vkAcquireNextImageKHR"));Result acquired=acquire(_device,_swapchain,10_000_000_000,_acquired,default,&imageIndex);if(acquired==Result.ErrorOutOfDateKhr){Resize(_connection.Width,_connection.Height);acquired=acquire(_device,_swapchain,10_000_000_000,_acquired,default,&imageIndex);}if(acquired!=Result.Success&&acquired!=Result.SuboptimalKhr)SharedGpuNative.Check(acquired,"AcquireImage");
         imageAcquiredForCopy = true;
         long imageAcquired=FrameTimingClock();ProfileMark("acquire-image");SharedGpuNative.Check(_vk.ResetCommandBuffer(_command,0),"PresenterResetCommand");var begin=new CommandBufferBeginInfo{SType=StructureType.CommandBufferBeginInfo,Flags=CommandBufferUsageFlags.OneTimeSubmitBit};SharedGpuNative.Check(_vk.BeginCommandBuffer(_command,in begin),"PresenterBegin");
         SharedGpuNative.Barrier(_vk,_command,slot.Image,ImageLayout.General,ImageLayout.General,SlotAcquireFamily,SlotOwnerFamily,0,AccessFlags.TransferReadBit,PipelineStageFlags.TopOfPipeBit,PipelineStageFlags.TransferBit);SharedGpuNative.Barrier(_vk,_command,slot.Image,ImageLayout.General,ImageLayout.TransferSrcOptimal,SharedGpuNative.IgnoredFamily,SharedGpuNative.IgnoredFamily,0,AccessFlags.TransferReadBit,PipelineStageFlags.TopOfPipeBit,PipelineStageFlags.TransferBit);
         var destination=_swapImages[imageIndex];SharedGpuNative.Barrier(_vk,_command,destination,_swapInitialized[imageIndex]?ImageLayout.PresentSrcKhr:ImageLayout.Undefined,ImageLayout.TransferDstOptimal,SharedGpuNative.IgnoredFamily,SharedGpuNative.IgnoredFamily,0,AccessFlags.TransferWriteBit,PipelineStageFlags.TopOfPipeBit,PipelineStageFlags.TransferBit);SharedGpuNative.Blit(_vk,_command,slot.Image,_connection.Width,_connection.Height,destination,_extent.Width,_extent.Height,_fitOutputToSurface);SharedGpuNative.Barrier(_vk,_command,destination,ImageLayout.TransferDstOptimal,ImageLayout.PresentSrcKhr,SharedGpuNative.IgnoredFamily,SharedGpuNative.IgnoredFamily,AccessFlags.TransferWriteBit,0,PipelineStageFlags.TransferBit,PipelineStageFlags.BottomOfPipeBit);
-        if(captureDiagnostic){EnsureDiagnosticBuffer();var region=new BufferImageCopy{ImageSubresource=new(ImageAspectFlags.ColorBit,0,0,1),ImageExtent=new(_connection.Width,_connection.Height,1)};_vk.CmdCopyImageToBuffer(_command,slot.Image,ImageLayout.TransferSrcOptimal,_diagnosticBuffer,1,in region);var hostBarrier=new BufferMemoryBarrier{SType=StructureType.BufferMemoryBarrier,Buffer=_diagnosticBuffer,Size=Vk.WholeSize,SrcQueueFamilyIndex=SharedGpuNative.IgnoredFamily,DstQueueFamilyIndex=SharedGpuNative.IgnoredFamily,SrcAccessMask=AccessFlags.TransferWriteBit,DstAccessMask=AccessFlags.HostReadBit};_vk.CmdPipelineBarrier(_command,PipelineStageFlags.TransferBit,PipelineStageFlags.HostBit,0,0,null,1,&hostBarrier,0,null);}
+        if(captureDiagnostic){EnsureDiagnosticBuffer();RecordDiagnosticCopy(slot.Image);}
         SharedGpuNative.Barrier(_vk,_command,slot.Image,ImageLayout.TransferSrcOptimal,ImageLayout.General,SharedGpuNative.IgnoredFamily,SharedGpuNative.IgnoredFamily,AccessFlags.TransferReadBit,0,PipelineStageFlags.TransferBit,PipelineStageFlags.BottomOfPipeBit);SharedGpuNative.Barrier(_vk,_command,slot.Image,ImageLayout.General,ImageLayout.General,SlotOwnerFamily,SlotAcquireFamily,AccessFlags.TransferReadBit,0,PipelineStageFlags.TransferBit,PipelineStageFlags.BottomOfPipeBit);
-        long recorded=FrameTimingClock();ProfileMark("command-record");SharedGpuNative.Check(_vk.EndCommandBuffer(_command),"PresenterEnd");Fence fence=_fence;SharedGpuNative.Check(_vk.ResetFences(_device,1,in fence),"PresenterResetFence");VkSemaphore* waits=stackalloc VkSemaphore[2]{slot.Ready,_acquired};PipelineStageFlags* stages=stackalloc PipelineStageFlags[2]{PipelineStageFlags.AllCommandsBit,PipelineStageFlags.TransferBit};VkSemaphore* signals=stackalloc VkSemaphore[2]{context.Rendered,slot.Released};CommandBuffer command=_command;var submit=new SubmitInfo{SType=StructureType.SubmitInfo,WaitSemaphoreCount=2,PWaitSemaphores=waits,PWaitDstStageMask=stages,CommandBufferCount=1,PCommandBuffers=&command,SignalSemaphoreCount=2,PSignalSemaphores=signals};SharedGpuNative.Check(_vk.QueueSubmit(_queue,1,in submit,_fence),"PresenterSubmit");_submitted++;long submitted=FrameTimingClock();ProfileMark("queue-submit");
+        long recorded=FrameTimingClock();ProfileMark("command-record");SharedGpuNative.Check(_vk.EndCommandBuffer(_command),"PresenterEnd");Fence fence=_fence;SharedGpuNative.Check(_vk.ResetFences(_device,1,in fence),"PresenterResetFence");VkSemaphore* waits=stackalloc VkSemaphore[2]{slot.Ready,_acquired};PipelineStageFlags* stages=stackalloc PipelineStageFlags[2]{PipelineStageFlags.AllCommandsBit,PipelineStageFlags.TransferBit};VkSemaphore* signals=stackalloc VkSemaphore[2]{context.Rendered,slot.Released};CommandBuffer command=_command;var submit=new SubmitInfo{SType=StructureType.SubmitInfo,WaitSemaphoreCount=2,PWaitSemaphores=waits,PWaitDstStageMask=stages,CommandBufferCount=1,PCommandBuffers=&command,SignalSemaphoreCount=2,PSignalSemaphores=signals};SharedGpuNative.Check(_vk.QueueSubmit(_queue,1,in submit,_fence),"PresenterSubmit");_submitted++;if(queued){context.CopyPending=true;context.CopySubmit=_submitted;context.ConnectionId=frame.ConnectionId;context.Sequence=frame.Sequence;}long submitted=FrameTimingClock();ProfileMark("queue-submit");
         long copyFenceObserved = 0;
         if (recordNext is not null)
         {
@@ -460,7 +463,7 @@ public sealed unsafe partial class SharedGpuPresenter:IDisposable
         LatchFatalPresentFailure(result); // OOM may leave Rendered signalled and unconsumed; this owner can only be disposed.
         context.Pending=result is not(Result.ErrorOutOfHostMemory or Result.ErrorOutOfDeviceMemory or Result.ErrorDeviceLost);context.Countable=result is Result.Success or Result.SuboptimalKhr;context.ConnectionId=frame.ConnectionId;context.Sequence=frame.Sequence;context.SourceSlot=frame.Slot;context.ImageIndex=imageIndex;context.PresentResult=result;if(context.Countable)_queuedPresents++;
         int pending=0;foreach(var c in _presentContexts)if(c.Pending)pending++;_peakPendingPresents=Math.Max(_peakPendingPresents,pending);
-        if (startNext is null && recordNext is null) copyFenceObserved = CompletePresentCopy(fence);
+        if (startNext is null && recordNext is null && !queued) copyFenceObserved = CompletePresentCopy(fence);
         // The next call polls and waits only if the sole context is still busy.
         if (!deferRetirement)
         {
@@ -480,6 +483,7 @@ public sealed unsafe partial class SharedGpuPresenter:IDisposable
             if (!requirePresent || imageAcquiredForCopy) _fatalPresentFailure = true;
             throw;
         }
+        finally { (_command, _fence, _acquired) = synchronous; }
         if (requirePresent && presentOutOfDate)
             throw new RenderContractException("GPU_PRESENT_RESIZE_SURFACE_CHANGED", "The trial frame was rejected by the window surface.");
         // A rejected next draw still presents the already copied frame and leaves the presenter reusable.
@@ -557,7 +561,9 @@ public sealed unsafe partial class SharedGpuPresenter:IDisposable
     public SharedGpuPresentCompletion[] LastPresentCompletions()
     {int count=(int)Math.Min(_presentCompletionRecords,_presentCompletionRing.Length);var result=new SharedGpuPresentCompletion[count];long first=_presentCompletionRecords-count;for(int i=0;i<count;i++)result[i]=_presentCompletionRing[(int)((first+i)%_presentCompletionRing.Length)];return result;}
     private void DestroyPresentContext(PresentContext context)
-    {if(context.Rendered.Handle!=0){_vk.DestroySemaphore(_device,context.Rendered,null);Destroyed();context.Rendered=default;}if(context.Fence.Handle!=0){_vk.DestroyFence(_device,context.Fence,null);Destroyed();context.Fence=default;}}
+    {DestroyQueuedCopy(context);if(context.Rendered.Handle!=0){_vk.DestroySemaphore(_device,context.Rendered,null);Destroyed();context.Rendered=default;}if(context.Fence.Handle!=0){_vk.DestroyFence(_device,context.Fence,null);Destroyed();context.Fence=default;}}
+    private void RecordDiagnosticCopy(Image source)
+    {var region=new BufferImageCopy{ImageSubresource=new(ImageAspectFlags.ColorBit,0,0,1),ImageExtent=new(_connection.Width,_connection.Height,1)};_vk.CmdCopyImageToBuffer(_command,source,ImageLayout.TransferSrcOptimal,_diagnosticBuffer,1,in region);var hostBarrier=new BufferMemoryBarrier{SType=StructureType.BufferMemoryBarrier,Buffer=_diagnosticBuffer,Size=Vk.WholeSize,SrcQueueFamilyIndex=SharedGpuNative.IgnoredFamily,DstQueueFamilyIndex=SharedGpuNative.IgnoredFamily,SrcAccessMask=AccessFlags.TransferWriteBit,DstAccessMask=AccessFlags.HostReadBit};_vk.CmdPipelineBarrier(_command,PipelineStageFlags.TransferBit,PipelineStageFlags.HostBit,0,0,null,1,&hostBarrier,0,null);}
     private void EnsureDiagnosticBuffer()
     {
         if(_diagnosticBuffer.Handle!=0)return;ulong bytes=(ulong)_connection.Width*_connection.Height*4;var create=new BufferCreateInfo{SType=StructureType.BufferCreateInfo,Size=bytes,Usage=BufferUsageFlags.TransferDstBit,SharingMode=SharingMode.Exclusive};SharedGpuNative.Check(_vk.CreateBuffer(_device,in create,null,out _diagnosticBuffer),"DiagnosticBuffer");Created();_vk.GetBufferMemoryRequirements(_device,_diagnosticBuffer,out var requirements);_vk.GetPhysicalDeviceMemoryProperties(_physical,out var memory);uint selected=uint.MaxValue;for(uint i=0;i<memory.MemoryTypeCount;i++)if((requirements.MemoryTypeBits&(1u<<(int)i))!=0&&(memory.MemoryTypes[(int)i].PropertyFlags&(MemoryPropertyFlags.HostVisibleBit|MemoryPropertyFlags.HostCoherentBit))==(MemoryPropertyFlags.HostVisibleBit|MemoryPropertyFlags.HostCoherentBit)){selected=i;break;}if(selected==uint.MaxValue)throw new NotSupportedException("GPU_SHARED_DIAGNOSTIC_MEMORY");var allocate=new MemoryAllocateInfo{SType=StructureType.MemoryAllocateInfo,AllocationSize=requirements.Size,MemoryTypeIndex=selected};SharedGpuNative.Check(_vk.AllocateMemory(_device,in allocate,null,out _diagnosticMemory),"DiagnosticMemory");Created();_diagnosticAllocation=requirements.Size;_allocation+=(long)requirements.Size;_peakAllocation=Math.Max(_allocation,_peakAllocation);SharedGpuNative.Check(_vk.BindBufferMemory(_device,_diagnosticBuffer,_diagnosticMemory,0),"DiagnosticBind");
