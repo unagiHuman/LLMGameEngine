@@ -206,6 +206,21 @@ trees.update(camera, renderer);   // each frame, after the camera moved, before 
 `pixels` is the radius on the screen in CSS pixels from which a level is used. Not for transparent things (drawn near to far) nor
 for copies that all move every frame (use the ECS bridge). Wrong arguments stop with `JS_INSTANCED_LOD_*`.
 
+### What is behind walls and hills: `Occlusion`
+
+`import {Occlusion} from '../js/engine/occlusion.js'` leaves out meshes, and copies of an `InstancedLod`, that are completely hidden.
+Worth it in towns, rooms and valleys; not on open sea or plains.
+
+```js
+const occlusion = new Occlusion(scene);
+occlusion.add(hill); occlusion.add(house, {geometry: box});   // what hides; box: a simple shape INSIDE the real one
+```
+
+Then render as always. The test is made for the camera of each picture on the CPU, so nothing appears late, and shadows of hidden things
+stay. It leaves out only what `frustumCulled` may (same rule for shaders that move vertices: a larger `boundingSphere` or `frustumCulled = false`).
+A shape that sticks out of what is drawn makes visible things vanish: compare the picture with `occlusion.enabled = false`. `occlusion.stats` has
+`tested`, `hidden`, `triangles`, `ms`; `trees.hidden` the copies. Hiders must be opaque (`JS_OCCLUSION_SEE_THROUGH`: give `geometry`).
+
 ### Render targets that share memory: `discardTarget`
 
 Every render target keeps its memory for good, also while nothing needs what is in it: the multisampled buffers after three.js
