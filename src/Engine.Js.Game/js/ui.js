@@ -2243,14 +2243,15 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   }
   // A small shape in a colour as a picture: the markers of lists and of <summary>.
   const shapeSize = (kind, s) => { const px = s['font-size'], a = Math.round(textSize('Xg', s)[2] ?? px * 1.079); if (kind.startsWith('disclosure')) return [px * .66, px * .66]; const d = Math.floor((Math.floor(a * 2 / 3) + 1) / 2); return [d, Math.floor(3 * (a - Math.floor(a * 2 / 3)) / 2) + d - a < 0 ? a - Math.floor(3 * (a - Math.floor(a * 2 / 3)) / 2) : d]; };
-  const signs = new Map();
+  const signs = new Map(), POINTS = {'disclosure-open': [[0, .07], [1, .07], [.5, .93]], 'disclosure-closed': [[0, 0], [.86, .5], [0, 1]],
+    check: [[.244, .45], [.383, .605], [.731, .144], [.85, .256], [.394, .813], [.131, .556]]};
   function sign(list, kind, x, y, w, h, c, clip, o) {
     if (kind === 'square') { list.push(['f', ...[x, y, w, h].map(R2), 0, rgba(c, o), clip]); return; } if (kind === 'disc') { list.push(['f', ...[x, y, w, h].map(R2), R2(w / 2), rgba(c, o), clip]); return; } if (kind === 'circle') { list.push(['F', ...[x, y, w, h].map(R2), R2(w / 2), 1, rgba(c, o), clip]); return; }
     if (!image) return; sharp = Math.max(sharp, win.devicePixelRatio || 1); const q = sharp * grain, W = Math.max(1, Math.ceil(w * q)), H = Math.max(1, Math.ceil(h * q)), key = [kind, W, H, ...c].join(); let id = signs.get(key);
     if (!id) {
       if (signs.size > 200) { for (const i of signs.values()) image(i, 0, 0, null); signs.clear(); }
       const canvas = {width: W, height: H, _kind: '2d'}, ctx = new Context2D(canvas); ctx.fillStyle = `rgba(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])},${c[3]})`; ctx.scale(w * q, h * q); ctx.beginPath();
-      for (const [i, [u, v]] of (kind === 'disclosure-open' ? [[0, .07], [1, .07], [.5, .93]] : [[0, 0], [.86, .5], [0, 1]]).entries()) i ? ctx.lineTo(u, v) : ctx.moveTo(u, v); ctx.closePath(); ctx.fill(); signs.set(key, id = nextImage++); image(id, W, H, ctx.pixels());
+      for (const [i, [u, v]] of (POINTS[kind] ?? POINTS['disclosure-closed']).entries()) i ? ctx.lineTo(u, v) : ctx.moveTo(u, v); ctx.closePath(); ctx.fill(); signs.set(key, id = nextImage++); image(id, W, H, ctx.pixels());
     }
     list.push(['i', ...[x, y, W / q, H / q].map(R6), id, [0, 0, W, H], 0, R2(o), clip]);
   }
@@ -2260,6 +2261,10 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     if (m.shape) { const third = Math.floor(a * 2 / 3), d = Math.floor((third + 1) / 2); if (m.shape.startsWith('disclosure')) { const k = s['font-size'] * .66; sign(list, m.shape, b.x - k * 1.6, base - k, k, k, c, clip, o); } else sign(list, m.shape, b.x - third - 8, base - a + Math.floor(3 * (a - third) / 2), d, d, c, clip, o); }
     else if (m.text) { const x = m.text.replace(/ $/, ''), w = wordWidth(x, s), gap = m.text.endsWith(' ') ? spaceWidth(s) : 0; text(list, {x: b.x - w - gap, y: base - t.a, w, h: t.h, text: x, s}, clip, o); }
   }
+  // Chrome's controls turn dark where the accent colour would not stand out: the contrast of two opaque colours.
+  const light = c => { const f = v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; return .2126 * f(c[0]) + .7152 * f(c[1]) + .0722 * f(c[2]); };
+  const contrast = (a, b) => { const x = light(a), y = light(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
+  const DARK = [59, 59, 59, 1], WHITE = [255, 255, 255, 1], TRACK = [239, 239, 239, 1], trackOf = accent => contrast(accent, TRACK) < 3 ? DARK : TRACK, tickOf = accent => contrast(accent, WHITE) < 3 ? DARK : WHITE;
   // <progress> and <meter>.
   function gauge(list, b, clip, o) {
     const el = b.el, r = [b.x, b.y, b.w, b.h], s = b.s, bar = b.tag === 'progress', own = s['background-color'] || s['background-image'] || SIDES.some(k => s['border-' + k + '-style']), accent = bar && s['accent-color'] && s['accent-color'] !== 'auto' ? color(s['accent-color'], s.color) : null;
@@ -2268,7 +2273,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     else { const {min, max, value, low, high: up, optimum} = el, at = value < low ? 0 : value > up ? 2 : 1, best = optimum < low ? 0 : optimum > up ? 2 : 1, off = Math.abs(at - best); part = max > min ? (value - min) / (max - min) : 0; c = off === 0 ? [16, 124, 16, 1] : off === 1 ? [255, 185, 0, 1] : [216, 59, 1, 1]; }
     if (!own) track(); fill(r[0], r[2] * part);
     function edge(c) { list.push(['F', R2(r[0]), R2(y), R2(r[2]), R2(high), R2(rad), 1, rgba(c, o), clip]); }
-    function track() { list.push(['f', R2(r[0]), R2(y), R2(r[2]), R2(high), R2(rad), rgba([239, 239, 239, 1], o), clip]); if (!bar) edge([203, 203, 203, 1]); }
+    function track() { list.push(['f', R2(r[0]), R2(y), R2(r[2]), R2(high), R2(rad), rgba(accent ? trackOf(accent) : TRACK, o), clip]); if (!bar) edge([203, 203, 203, 1]); }
     function fill(x, w) { const q = own ? [r[0] + b.bd[3], r[1] + b.bd[0], r[2] - b.bd[1] - b.bd[3], r[3] - b.bd[0] - b.bd[2]] : bar ? [r[0], y, r[2], high] : [r[0] + 1, y + 1, r[2] - 2, high - 2], x0 = Math.max(x, q[0]), x1 = Math.min(x + w, q[0] + q[2]); if (x1 > x0) list.push(['f', R2(q[0]), R2(q[1]), R2(q[2]), R2(q[3]), own ? 0 : R2(rad), rgba(c, o), clip ? intersect(clip, [x0, q[1], x1 - x0, q[3]]) : [x0, q[1], x1 - x0, q[3]]]); if (bar && !own) edge([118, 118, 118, .5]); }
   }
   // The background of a row, a row group or a column, as far as it is in a cell (r).
@@ -2331,17 +2336,20 @@ export function installUi({document, win, measure, image, advances, clipboard, t
       const t = max > min ? (v - min) / (max - min) : 0, th = 16, cy = r[1] + r[3] / 2;
       const x0 = r[0] + th / 2, x1 = r[0] + r[2] - th / 2, xt = x0 + (x1 - x0) * t;
       const off = el.disabled, c = off ? [203, 203, 203, 1] : accent, bar = [R2(r[0] + 1), R2(cy - 4), R2(r[2] - 2), 8, 4], part = [r[0] + 1, cy - 4, Math.max(0, xt - r[0] - 1), 8];
-      list.push(['f', ...bar, rgba(off ? [250, 250, 250, 1] : [239, 239, 239, 1], o), clip], ['f', ...bar, rgba(c, o), clip ? intersect(clip, part) : part.map(R2)], ['F', ...bar, 1, rgba([118, 118, 118, off ? .3 : .5], o), clip]);
+      list.push(['f', ...bar, rgba(off ? [250, 250, 250, 1] : trackOf(accent), o), clip], ['f', ...bar, rgba(c, o), clip ? intersect(clip, part) : part.map(R2)], ['F', ...bar, 1, rgba([118, 118, 118, off ? .3 : .5], o), clip]);
       list.push(['f', R2(xt - 8), R2(cy - 8), 16, 16, 8, rgba(c, o), clip]);
       return;
     }
     if (b.tag === 'input' && (el.type === 'checkbox' || el.type === 'radio')) {
-      const rad = el.type === 'radio' ? r[2] / 2 : 2;
-      if (el.checked) {
-        list.push(['f', ...r.map(R2), R2(rad), rgba(accent, o), clip]);
-        if (el.type === 'radio') list.push(['f', R2(r[0] + r[2] * .3), R2(r[1] + r[3] * .3), R2(r[2] * .4), R2(r[3] * .4), R2(r[2] * .2), rgba([255, 255, 255, 1], o), clip]);
-        else list.push(['t', R2(r[0] + 1), R2(r[1] - 1), R2(r[2]), R2(r[3]), '✓', R2(r[3]), 700, rgba([255, 255, 255, 1], o), clip]);
-      } else list.push(['F', ...r.map(R2), R2(rad), 1, rgba([118, 118, 118, 1], o), clip]);
+      const rad = el.type === 'radio' ? r[2] / 2 : 2, off = el.disabled, mark = off ? [255, 255, 255, .58] : tickOf(accent), full = off ? [118, 118, 118, .3] : accent;
+      const disc = (d, c) => list.push(['f', R2(r[0] + d), R2(r[1] + d), R2(r[2] - 2 * d), R2(r[3] - 2 * d), R2(Math.max(0, rad - d)), rgba(c, o), clip]);
+      if (off || !el.checked) { disc(0, off ? [245, 245, 245, .68] : WHITE); }
+      if (el.checked && el.type === 'radio') { // a ring, a gap and a dot
+        if (off) list.push(['F', ...r.map(R2), R2(rad), 1, rgba([118, 118, 118, .3], o), clip]); else { disc(0, accent); disc(1, mark); } disc(r[2] * .2, full);
+      } else if (el.checked) {
+        disc(0, full);
+        sign(list, 'check', ...r, mark, clip, o);
+      } else list.push(['F', ...r.map(R2), R2(rad), 1, rgba([118, 118, 118, off ? .3 : 1], o), clip]);
       return;
     }
     if (b.tag === 'select') {

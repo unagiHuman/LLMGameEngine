@@ -353,6 +353,9 @@ open('summary{height:20px}p{margin:0;height:30px}', '<details id="d"><summary id
 { at(0); assert.deepEqual([id('d').offsetHeight, id('p').offsetHeight], [20, 0]); let told = 0; id('d').addEventListener('toggle', () => told++); id('s').click(); at(16); await new Promise(r => setTimeout(r, 1)); assert.deepEqual([id('d').open, id('d').offsetHeight, told], [true, 50, 1]);
   assert.deepEqual([id('g').position, id('g').offsetWidth, id('m').offsetWidth, id('m').value], [.4, 160, 80, 4]); id('o').value = 'z'; assert.equal(id('o').textContent, 'z'); id('g').removeAttribute('value'); assert.equal(id('g').position, -1); }
 
+// Where the accent colour would not stand out the groove and the marks are dark, as in Chrome.
+for (const [c, groove, mark] of [['#0075ff', '239, ?239, ?239', '255, ?255, ?255'], ['#30a060', '59, ?59, ?59', '255, ?255, ?255'], ['#c99a3a', '59, ?59, ?59', '59, ?59, ?59']]) {
+  open('progress,input{accent-color:' + c + '}', '<progress id="g" max="2" value="1"></progress>'); assert.match(JSON.stringify(at(0)), new RegExp(groove)); open('progress,input{accent-color:' + c + '}', '<input id="k" type="radio" checked>'); assert.match(JSON.stringify(at(0)), new RegExp(mark)); }
 // Floats and clear, columns, a fieldset's legend, aspect-ratio, min(), max(), clamp(), sizes by content, logical sides.
 open('*{margin:0}#w{width:300px}#l{float:left;width:100px;height:60px}#r{float:right;width:50px;height:30px}#c{clear:both;height:10px}', '<div id="w"><div id="l"></div><div id="r"></div><p id="t">aaaa</p><div id="c"></div></div>');
 { at(0); const x = i => { const q = id(i).getBoundingClientRect(); return [q.left, q.top, q.width, q.height]; }; assert.deepEqual([x('l'), x('r'), x('c')], [[0, 0, 100, 60], [250, 0, 50, 30], [0, 60, 300, 10]]); assert.equal(at(1).find(i => i[0] === 't')[1], 100); }
