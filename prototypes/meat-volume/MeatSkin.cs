@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.Arm;
 using System.Runtime.Intrinsics.X86;
@@ -19,7 +20,7 @@ public sealed class MeatSkin
     private readonly List<SurfaceVertex> rest = []; private readonly List<Vector3> x = [], v = [], place = [], up = []; private readonly List<MeatSoft.Hook> hooks = [];
     private readonly List<bool> stuck = []; private readonly List<float> worn = []; private readonly List<(int A, int B, int C)> faces = [];
     /// <summary>Sides that a blade went through. Kept between movements, for a corner parts only when the cut has reached both sides of it.</summary>
-    private readonly HashSet<(int, int)> cut = []; private readonly List<(Vector3 A0, Vector3 B0, Vector3 A1, Vector3 B1)> sweeps = [];
+    private readonly HashSet<(int, int)> cut = []; private readonly List<(Vector3 A0, Vector3 B0, Vector3 A1, Vector3 B1)> sweeps = []; private bool scored;
     private readonly record struct Link(int A, int B, float Length, float Firm);
     private Link[] links = [], busy = []; private bool[] rim = []; private int[] sheet = []; private bool changed = true;
     private readonly List<(int A, int B)> border = [];
@@ -185,7 +186,7 @@ public sealed class MeatSkin
     private void Rouse()
     {
         int count = x.Count; if (asleep.Length != count) { asleep = new bool[count]; seen = [.. x]; bed = new Vector3[count]; quiet.Clear(); idle = 0; changed = true; }
-        if (held.Count > 0 || sweeps.Count > 0) { Wake(); return; }
+        if (held.Count > 0 || scored) { Wake(); return; } // from the first cut in the hide to the end of the stroke; a blade in bare meat does not touch hide that lies beside it
         idle++; if (idle % 4 != 0 || !asleep.Any(a => a)) return;
         var moved = new int[1]; int lying = 0; for (int n = 0; n < count; n++) if (asleep[n]) lying++;
         Parallel.For(0, count, n => { if (!asleep[n]) return; bool off = stuck[n] ? Vector3.DistanceSquared(place[n], bed[n]) > .0008f * .0008f : soft.SkinNear(x[n]) is { Any: true } g ? bed[n] == default ? Vector3.Dot(x[n] - g.At, g.Up) < .0005f : Vector3.DistanceSquared(g.At, bed[n]) > .0040f * .0040f : bed[n] != default; if (off) Interlocked.Increment(ref moved[0]); });
@@ -269,7 +270,7 @@ public sealed class MeatSkin
         while (ready.TryDequeue(out int n)) { if (!stuck[n]) continue; stuck[n] = false; changed = true; v[n] = default; count++; foreach (int m in next[n]) ready.Enqueue(m); }
         return count;
     }
-    public void LiftBlade() => sweeps.Clear();
+    public void LiftBlade() { sweeps.Clear(); scored = false; }
 
     private float Outside(Vector3 p) => (float)(Leg ? MeatLeg.Outer(new(p.X, p.Y, p.Z)) : MeatShapes.Haunch(new(p.X, p.Y, p.Z)));
     /// <summary>Whether some of the sheet still sticks to this lump.</summary>
@@ -388,16 +389,27 @@ public sealed class MeatSkin
         return (Vector128.Create(a[0], b[0], c[0], d[0]), Vector128.Create(a[1], b[1], c[1], d[1]), Vector128.Create(a[2], b[2], c[2], d[2]), Vector128.Create(a[3], b[3], c[3], d[3]));
     }
 
+    private readonly List<(int A, int B, int First, int Second)> pairs = []; private int pairsOf = -1; // the sides between two triangles
     /// <summary>Cuts the sheet where the moving blade edge went through it. The cut runs along the sides of triangles, whose corners first move onto it.</summary>
     public int Cut(Vector3 a0, Vector3 b0, Vector3 a1, Vector3 b1)
     {
-        var sides = new Dictionary<(int, int), int>(); var cut = this.cut; var fresh = new List<(int A, int B)>(); var middle = new Vector3[faces.Count];
+        var cut = this.cut; var fresh = new List<(int A, int B)>(); var middle = new Vector3[faces.Count];
         // Moving the corners moves the triangles too, some of them past the blade, so the last few movements of the stroke are looked at again.
-        sweeps.Add((a0, b0, a1, b1)); if (sweeps.Count > 8) sweeps.RemoveAt(0); bool Crossed(Vector3 p, Vector3 q) { foreach (var w in sweeps) if (Through(p, q, w.A0, w.B0, w.B1) || Through(p, q, w.A0, w.B1, w.A1)) return true; return false; }
+        sweeps.Add((a0, b0, a1, b1)); if (sweeps.Count > 8) sweeps.RemoveAt(0); if (pairsOf != knitted) { pairsOf = knitted; var sides = new Dictionary<(int, int), int>(); pairs.Clear(); for (int f = 0; f < faces.Count; f++) { var t = faces[f]; Side(f, t.A, t.B); Side(f, t.B, t.C); Side(f, t.C, t.A); } void Side(int f, int a, int b) { var key = a < b ? (a, b) : (b, a); if (!sides.TryGetValue(key, out int g)) sides[key] = f; else pairs.Add((a < b ? a : b, a < b ? b : a, f, g)); } }
+        // Most of the hide is far from the blade: along the edge, along its way or beside it. Only the rest is worth the exact question.
+        Span<(Vector3 X, Vector3 Y, Vector3 Z, Vector3 Low, Vector3 High)> boxes = stackalloc (Vector3, Vector3, Vector3, Vector3, Vector3)[sweeps.Count]; for (int k = 0; k < sweeps.Count; k++)
+        {
+            var w = sweeps[k]; var e = w.B0 - w.A0; var ex = e.LengthSquared() > 1e-12f ? Vector3.Normalize(e) : Vector3.UnitX; var go = (w.A1 + w.B1 - w.A0 - w.B0) / 2; go -= ex * Vector3.Dot(go, ex); var ey = go.LengthSquared() > 1e-14f ? Vector3.Normalize(go) : Vector3.Normalize(Vector3.Cross(ex, MathF.Abs(ex.Y) < .9f ? Vector3.UnitY : Vector3.UnitX)); var ez = Vector3.Cross(ex, ey);
+            Vector3 low = new(9), high = new(-9); foreach (var p in new[] { w.A0, w.B0, w.A1, w.B1 }) { var q = new Vector3(Vector3.Dot(p, ex), Vector3.Dot(p, ey), Vector3.Dot(p, ez)); low = Vector3.Min(low, q); high = Vector3.Max(high, q); } boxes[k] = (ex, ey, ez, low - new Vector3(1e-5f), high + new Vector3(1e-5f));
+        }
+        static bool Near(Span<(Vector3 X, Vector3 Y, Vector3 Z, Vector3 Low, Vector3 High)> boxes, Vector3 p, Vector3 q)
+        {
+            foreach (ref readonly var b in boxes) { float a = Vector3.Dot(p, b.Z), c = Vector3.Dot(q, b.Z); if (Math.Max(a, c) < b.Low.Z || Math.Min(a, c) > b.High.Z) continue; a = Vector3.Dot(p, b.Y); c = Vector3.Dot(q, b.Y); if (Math.Max(a, c) < b.Low.Y || Math.Min(a, c) > b.High.Y) continue; a = Vector3.Dot(p, b.X); c = Vector3.Dot(q, b.X); if (Math.Max(a, c) < b.Low.X || Math.Min(a, c) > b.High.X) continue; return true; } return false;
+        }
+        bool Crossed(Vector3 p, Vector3 q) { foreach (var w in sweeps) if (Through(p, q, w.A0, w.B0, w.B1) || Through(p, q, w.A0, w.B1, w.A1)) return true; return false; }
         for (int f = 0; f < faces.Count; f++) middle[f] = (x[faces[f].A] + x[faces[f].B] + x[faces[f].C]) / 3;
-        for (int f = 0; f < faces.Count; f++) { var t = faces[f]; Side(f, t.A, t.B); Side(f, t.B, t.C); Side(f, t.C, t.A); }
-        void Side(int f, int a, int b) { var key = a < b ? (a, b) : (b, a); if (!sides.TryGetValue(key, out int g)) { sides[key] = f; return; } if (Crossed(middle[f], middle[g])) { cut.Add(key); fresh.Add(key); } }
-        if (fresh.Count == 0) return 0; var around = new Dictionary<int, List<int>>(); foreach (var (a, b) in fresh) { around.TryAdd(a, []); around.TryAdd(b, []); }
+        foreach (var (a, b, f, g) in pairs) if (Near(boxes, middle[f], middle[g]) && Crossed(middle[f], middle[g])) { cut.Add((a, b)); fresh.Add((a, b)); }
+        if (fresh.Count == 0) return 0; scored = true; var around = new Dictionary<int, List<int>>(); foreach (var (a, b) in fresh) { around.TryAdd(a, []); around.TryAdd(b, []); }
         for (int f = 0; f < faces.Count; f++) { var t = faces[f]; foreach (int c in new[] { t.A, t.B, t.C }) if (around.TryGetValue(c, out var l)) l.Add(f); }
         var plane = Vector3.Normalize(Vector3.Cross(b1 - a0, (a1 + b1 - a0 - b0) / 2));
         foreach (var (n, list) in around)
@@ -528,7 +540,7 @@ public sealed class MeatSkin
     }
     public Vector3 Hand => hand; public Vector3 Pinched => held.Count == 0 ? default : held.Aggregate(Vector3.Zero, (sum, p) => sum + x[p.Point] - p.Offset) / held.Count;
     public void MoveHand(Vector3 to) => hand = to;
-    public void Release() { held.Clear(); sweeps.Clear(); }
+    public void Release() { held.Clear(); sweeps.Clear(); scored = false; }
 
     /// <summary>For checks: separate sheets with their points and how many are free, the longest stretch, and how deep a free point lies in the meat.</summary>
     public (List<(int Points, int Free)> Sheets, float Stretch, float Deep, bool Finite) Measure()
@@ -560,6 +572,7 @@ public sealed class MeatSkin
     public float Unseen = .00004f; public int Coats => coats.Length;
     /// <summary>What the last picture of the hide took, milliseconds.</summary>
     public double PeltTime { get; private set; }
+    private ForwardMesh[]? lastPelt; private bool[] loosened = []; private float peltScale;
     private ForwardMesh[] Pelt(string hash, Vector3[] normal)
     {
         long began = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -611,7 +624,7 @@ public sealed class MeatSkin
         }
         coats[g] = (new ForwardMesh($"hair-{g}", vertices, indices, hash, "MeatSkin") { VertexColors = tint }, now); Interlocked.Increment(ref CoatsMade);
         });
-        PeltTime = System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds; return [new ForwardMesh("hide", vertices, indices, hash, "MeatSkin") { VertexColors = tint }, .. coats.Select(c => c!.Value.Mesh)];
+        PeltTime = System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds; loosened = [.. stuck]; peltScale = Unseen; return lastPelt = [new ForwardMesh("hide", vertices, indices, hash, "MeatSkin") { VertexColors = tint }, .. coats.Select(c => c!.Value.Mesh)];
     }
 
     /// <summary>Hairs of the last picture that go through leather: through the fold they grow on, and through another part of the hide that lies over it.</summary>
@@ -692,8 +705,14 @@ public sealed class MeatSkin
     }
 
     /// <summary>Both sides of the sheet. uv.x: 0 stuck to 1 loose; uv.y: 0 outside, 1 the side that lay on the meat; the colour carries the place in the uncut shape.</summary>
+    /// <summary>Makes the picture of the hide right after its step, beside the drawing of the last one. Hide that still sticks moves on with the meat before the next picture, so there it would be made in vain.</summary>
+    public void Prepare(string hash) { if (!fur || held.Count > 0 || stuck.Contains(true) || Lies) return; Mesh(hash); ready = true; }
+    // Hide that lies as it lay needs nothing new, unless the eye has come so near that smaller movements show.
+    private bool Lies => lastPelt is not null && coatOf == knitted && Unseen > peltScale * .8f && pictured.AsSpan().SequenceEqual(CollectionsMarshal.AsSpan(x)) && loosened.AsSpan().SequenceEqual(CollectionsMarshal.AsSpan(stuck)) && (ready || !Lay || Array.TrueForAll(looks, l => l >= Turns));
+    private bool ready; // made by Prepare for a picture that has not come yet
     public ForwardMesh[] Mesh(string hash)
     {
+        if (fur && Lies) { if (!ready) turn++; ready = false; return lastPelt!; } ready = false;
         int count = x.Count; var normal = new Vector3[count]; foreach (var (a, b, c) in faces) { var n = Vector3.Cross(x[b] - x[a], x[c] - x[a]); normal[a] += n; normal[b] += n; normal[c] += n; }
         if (fur) return Pelt(hash, normal);
         var vertices = new ForwardVertex[count * 2]; var tint = new Vector4[count * 2]; var indices = new uint[faces.Count * 6];

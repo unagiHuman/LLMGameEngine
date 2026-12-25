@@ -128,6 +128,16 @@ public sealed class MeatSoft
         return cellCount++;
     }
 
+    private int[] born = [];
+    /// <summary>Whether a cell is still the one it was at an earlier version. What hangs on it needs no new place then, whatever was cut elsewhere.</summary>
+    internal bool Lasts(int cell, int since) => cell < 0 || cells[cell].Alive && born[cell] <= since;
+    /// <summary>The cells that these places hang on, each once.</summary>
+    internal int[] CellsOf(Hook[] hooks)
+    {
+        if (told.Length < cells.Length) told = new int[cells.Length]; telling++; var list = new List<int>(); foreach (ref readonly var h in hooks.AsSpan()) if (h.Cell >= 0 && told[h.Cell] != telling) { told[h.Cell] = telling; list.Add(h.Cell); } return [.. list];
+    }
+    private int[] told = []; private int telling;
+
     /// <summary>Splits the grains of each given cell into the groups that still hold together.</summary>
     private void Regroup(HashSet<int> lattices)
     {
@@ -141,7 +151,7 @@ public sealed class MeatSoft
             {
                 int start = volume.Index(px, y, z); if (!volume.Inside[start]) { grainCell[start] = -1; continue; }
                 if (fresh.Contains(grainCell[start])) continue;
-                int from = grainCell[start], id = NewCell(), head = 0, tail = 0; fresh.Add(id); copies[lattice].Add(id); grainCell[start] = id; queue[tail++] = start;
+                int from = grainCell[start], id = NewCell(), head = 0, tail = 0; fresh.Add(id); if (born.Length < cells.Length) Array.Resize(ref born, cells.Length); born[id] = Version + 1; copies[lattice].Add(id); grainCell[start] = id; queue[tail++] = start;
                 while (head < tail)
                 {
                     int i = queue[head++], gx = i % volume.Nx, gy = i / volume.Nx % volume.Ny, gz = i / sz;
@@ -581,12 +591,14 @@ public sealed class MeatSoft
     // ---- motion ----------------------------------------------------------------------------------------------------
 
     /// <summary>Advances the meat by one sixtieth of a second.</summary>
-    public void Step() { Team.During(Advance); WatchSeams(); }
+    public void Step() { long t = System.Diagnostics.Stopwatch.GetTimestamp(); Team.During(Advance); WatchSeams(); StepTook = System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds; }
+    /// <summary>What the last step took, milliseconds.</summary>
+    public double StepTook { get; private set; }
     private void Advance()
     {
         if (Tugs.Count > 0 && TugVersion == Version) { float sum = 0; foreach (var t in Tugs) sum += t.Newton.Length(); if (sum > 2 && Tugs[0].At.Cell >= 0 && Wake(cells[Tugs[0].At.Cell].Piece)) Schedule(); }
         if (order.Length == 0 && held.Count == 0) { SearchTime = CellTime = 0; pairs.Clear(); return; } // everything sleeps, so nothing can disturb anything
-        long t0 = System.Diagnostics.Stopwatch.GetTimestamp(); FindContacts(); if (Settle()) FindContacts(); long t1 = System.Diagnostics.Stopwatch.GetTimestamp(); SearchTime = t1 - t0; Meet(); CellTime = 0; float h = StepTime / Substeps; var goal = Goal(); bool stiff = Bone.Any && !BoneSleeps; if (led) Bone.Held = (hand + Vector3.Transform(ledFrom.Centre - ledHand, handTurn), handTurn * ledFrom.Turn); else if ((Knife is not null || Braced) && held.Count == 0) { Bone.Held ??= Bone.Pose; steady = true; } else if (steady) { steady = false; if (held.Count == 0) Bone.Held = null; } // while the knife works the other hand keeps the bone in its place Spent[0] += SearchTime; Lap(-1);
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp(); FindContacts(); if (Settle()) FindContacts(); long t1 = System.Diagnostics.Stopwatch.GetTimestamp(); SearchTime = t1 - t0; Meet(); CellTime = 0; float h = StepTime / Substeps; var goal = Goal(); bool stiff = Bone.Any && !BoneSleeps; if (led) Bone.Held = (hand + Vector3.Transform(ledFrom.Centre - ledHand, handTurn), handTurn * ledFrom.Turn); else if ((Knife is not null || Braced) && held.Count == 0) { Bone.Held ??= Bone.Pose; steady = true; } else if (steady) { steady = false; if (held.Count == 0) Bone.Held = null; } /* while the knife works the other hand keeps the bone in its place */ Spent[0] += SearchTime; Lap(-1);
         for (int sub = 0; sub < Substeps; sub++)
         {
             for (int n = 0; n < nodeCount; n++) { before[n] = x[n]; if (!still[n]) x[n] += (v[n] + Gravity * h) * h; }
