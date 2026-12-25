@@ -73,7 +73,7 @@ game thread; its WebGL2 calls run on the engine's Vulkan device and draw the win
   gamepads and focus changes go through the window's own input path at fixed frames, without OS input. Version 1:
   `{"version":1,"events":[{"frame":5,"type":"pointerDown","button":"left","x":320,"y":180},{"frame":10,"type":"movement","dx":20,"dy":0},{"frame":20,"type":"keyDown","code":"Escape"}]}`.
   Types: `keyDown` / `keyUp` (`code`, optional `key`), `pointerDown` / `pointerUp` (`button`, `x`, `y`), `pointerMove`
-  (`x`, `y`), `movement` (`dx`, `dy`), `focus` (`focused`), `gamepadConnect` / `gamepadDisconnect` (`index` 0 to 3) and `gamepad`
+  (`x`, `y`), `wheel` (`x`, `y`, `deltaY`: 100 for a notch towards the user), `movement` (`dx`, `dy`), `focus` (`focused`), `gamepadConnect` / `gamepadDisconnect` (`index` 0 to 3) and `gamepad`
   (`{"frame":10,"type":"gamepad","index":0,"axes":[0,-1],"buttons":{"0":1}}`: the page's own values, what is left out stays). With `"finger"` (0 to 9) `pointerDown`, `pointerMove`,
   `pointerUp` and `pointerCancel` are that finger (`pointerType` `touch`) instead of the mouse. A `keyDown` whose `key` is one character also types it into the
   focused text field; `text` (`text`) types a string, `composition` (`text`, `caret`, `targetStart`, `targetEnd`) and `compositionEnd` play an input method. Pages log what they check with `console.log`.
@@ -286,7 +286,13 @@ The page's HTML is drawn by the engine UI over the canvas, from a CSS subset; te
 - Events the page makes: `dispatchEvent(new CustomEvent(...))`, `KeyboardEvent`, `PointerEvent` ..., also on `window`. `elementFromPoint()`, `scrollHeight` and
   `getBoundingClientRect()` right after a change give the new values. `alert()` and `confirm()` show a Windows message box (none in captures and
   replays, where `confirm()` is false); `prompt()` answers null and is named in the log: use an `<input>` in a `<dialog>`.
-- No element scrolls but a `<textarea>` (`JS_UI_SCROLL_UNSUPPORTED`): make pages of long lists.
+- Elements scroll as in Chrome on Windows (`overflow: auto` / `scroll`, and `hidden` from a script): the wheel (Shift: sideways), the bars, a finger, the
+  arrow / Page / Home / End / Space keys after a press in the box, `scrollTop` / `scrollLeft`, `scrollTo()` / `scrollBy()` / `scrollIntoView()`, `focus()`,
+  `scroll` / `scrollend`, `scroll-behavior`, `scroll-margin` / `padding`, `overscroll-behavior`, `touch-action`, `position: sticky`. A bar takes 15 px
+  (`scrollbar-width: thin` 10, `none` 0); style it with `scrollbar-color` or `::-webkit-scrollbar`, `-thumb` (`:hover`, `:active`), `-track`, `-corner`.
+  While the pointer is over a box the wheel goes to it, not to the canvas. The page is laid out again only when something in it changed or moves by itself (an animation, a video, a 2D canvas in the page, a text field with
+  the focus); scrolling only moves what is there. A layout of 500 rows takes about 35 ms: change long lists rarely, or keep them short.
+  Not there: scrolling of the page itself (`JS_UI_SCROLL_UNSUPPORTED`: put it in a box), `scroll-snap`, a sideways wheel or touchpad.
 - `display: grid`: `grid-template-columns` / `rows` / `areas` (px, %, `fr`, `auto`, `min-content`, `max-content`, `minmax()`, `fit-content()`, `repeat()`
   with `auto-fill` / `auto-fit`, named lines), `grid-auto-*`, `grid-column` / `row` / `area` with `span`, gaps and alignment, as in a browser. No `subgrid`.
 - Gradients that are not along the box are made as a picture of its size: one whose size, position or colours change every frame costs

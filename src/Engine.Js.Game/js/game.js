@@ -67,7 +67,7 @@ globalThis.errorCount = () => errors;
 globalThis.canvasWidth = () => env ? env.gl.drawingBufferWidth : 0;
 globalThis.frame = (t, frame, base) => {
   audio?.tick();
-  frameTime = cfg.realTime ? performance.now() : t;
+  frameTime = cfg.realTime ? performance.now() : t; if (ui) ui.stepped = !cfg.realTime;
   gamepads?.update(frameTime);
   if (!env) { pg.runAnimationFrame(frameTime); return base; }
   env.begin(base);

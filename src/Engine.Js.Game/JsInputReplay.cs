@@ -10,7 +10,7 @@ namespace Engine.Js.Game;
 /// (keys, mouse, focus, the pointer lock's Escape and relative movement), without synthesizing OS input. Version 1:
 /// <code>{"version":1,"events":[{"frame":0,"type":"pointerDown","button":"left","x":320,"y":180}, ...]}</code>
 /// Types: keyDown / keyUp (code, optional key and repeat), pointerDown / pointerUp (button left|right|middle, x, y: client
-/// pixels), pointerMove (x, y), movement (dx, dy: relative, as the mouse moves while the pointer is locked), focus
+/// pixels), pointerMove (x, y), wheel (x, y, deltaY: as the page gets it, 100 for one notch towards the user), movement (dx, dy: relative, as the mouse moves while the pointer is locked), focus
 /// (focused: true|false; the window starts focused), gamepadConnect / gamepadDisconnect (index 0 to 3) and gamepad (index,
 /// axes: up to 4 numbers -1 to 1 with down positive, buttons: {"0": 1, "7": 0.5} by the standard mapping's number; connects it; what an
 /// event leaves out stays; J28). A keyDown whose key is one character also types it into the text field that has the focus (not with
@@ -61,6 +61,7 @@ internal sealed class JsInputReplay
                     Str("key") ?? KeyOf(Str("code")), e.TryGetProperty("repeat", out var r) && r.GetBoolean(), 0, 0, 0, false),
                 "pointerDown" or "pointerUp" => new(frame, type, null, null, false, Button(Str("button") ?? "left", type == "pointerDown"), Int("x"), Int("y"), false),
                 "pointerMove" => new(frame, type, null, null, false, 0x200, Int("x"), Int("y"), false),
+                "wheel" => new(frame, type, null, null, false, (uint)Int("deltaY"), Int("x"), Int("y"), false),
                 "movement" => new(frame, type, null, null, false, 0, Int("dx"), Int("dy"), false),
                 "gamepadConnect" or "gamepadDisconnect" => new(frame, type, null, null, false, 0, PadIndex(Int("index"), frame), 0, false),
                 "gamepad" => new(frame, type, null, null, false, 0, PadIndex(Int("index"), frame), 0, false, -1, PadValues(e, frame)),
@@ -69,7 +70,7 @@ internal sealed class JsInputReplay
                     e.TryGetProperty("targetStart", out _) ? Int("targetStart") : 0, e.TryGetProperty("targetEnd", out _) ? Int("targetEnd") : 0)),
                 "compositionEnd" => new(frame, type, null, null, false, 0, 0, 0, false, Text: new("commit", Str("text") ?? "")),
                 "focus" => new(frame, type, null, null, false, 0, 0, 0, e.GetProperty("focused").GetBoolean()),
-                _ => throw new JsGameException("JS_GAME_INPUT_REPLAY_TYPE: " + type + " (keyDown, keyUp, pointerDown, pointerUp, pointerMove, pointerCancel with a finger, movement, focus, text, composition, compositionEnd, gamepadConnect, gamepadDisconnect, gamepad)"),
+                _ => throw new JsGameException("JS_GAME_INPUT_REPLAY_TYPE: " + type + " (keyDown, keyUp, pointerDown, pointerUp, pointerMove, wheel, pointerCancel with a finger, movement, focus, text, composition, compositionEnd, gamepadConnect, gamepadDisconnect, gamepad)"),
             };
             replay.events.Add(item);
         }
@@ -129,6 +130,7 @@ internal sealed class JsInputReplay
                     break;
                 case "text": case "composition": window.ReplayText(e.Text); break;
                 case "compositionEnd": if (e.Text.Text.Length > 0) window.ReplayText(e.Text); window.ReplayText(new("end")); break;
+                case "wheel": window.ReplayWheel(-(int)e.Message * 120 / 100, e.X, e.Y); break;
                 case "movement": window.ReplayMovement(e.X, e.Y); break;
                 // The values are let go with the focus, and come back only with the next event.
                 case "focus": window.ReplayFocus(e.Focused); if (!e.Focused) foreach (var p in pads) Array.Clear(p); break;
