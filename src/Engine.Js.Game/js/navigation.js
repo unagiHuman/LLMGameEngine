@@ -253,10 +253,16 @@ export class NavMesh {
       const corner = Math.abs(u - v) * (Math.abs(dx) + Math.abs(dz)) < EPS, sx = dx > 0 ? 0 : 2, sz = dz > 0 ? 1 : 3, side = u <= v ? sx : sz; x += t * dx; z += t * dz; let next = null;
       for (const l of a.links) { if (l.side !== side && !(corner && (l.side === sx || l.side === sz))) continue; const at = l.side & 1 ? x : z; if (at >= l.lo - EPS && at <= l.hi + EPS) { next = l; if (l.side === side) break; } }
       if (next) { a = next.to; if (next.side & 1) { z = next.at; x = clamp(x, a.left, a.right); } else { x = next.at; z = clamp(z, a.back, a.front); } continue; }
+      // Along the very edge of the area: the one beside it may go on where this one ends.
+      const flat = side & 1, p = flat ? x : z, q = flat ? z : x, more = b => side === 0 ? b.right > q + EPS : side === 1 ? b.front > q + EPS : side === 2 ? b.left < q - EPS : b.back < q - EPS;
+      for (const l of a.links) if ((l.side & 1) !== flat && Math.abs(l.at - p) < EPS && q >= l.lo - EPS && q <= l.hi + EPS && more(l.to)) { next = l; break; }
+      if (next) { a = next.to; if (flat) x = next.at; else z = next.at; continue; }
       to.blocked = true; if (!slide) break; if (side & 1) tz = z = side === 1 ? a.front : a.back; else tx = x = side === 0 ? a.right : a.left;
     }
     to.area = a; to.x = x; to.z = z; return false;
   }
+  /** Moves a position by (x, z) m over the floor: along walls, up stairs, not over an edge. For a player without a character controller. */
+  slide(position, x, z) { const a = this._near(position, 1), at = {}; if (!a) return position; this._walk(a.area, a.x, a.z, a.x + x, a.z + z, true, at); return position.set(at.x, this._height(at.area, at.x, at.z), at.z); }
   /** Whether one can walk straight from one place to the other. */
   clear(from, to) { const a = this._near(from, 1), b = this._near(to, 1), at = {}; return !!a && !!b && this._walk(a.area, a.x, a.z, b.x, b.z, false, at) && Math.abs(this._height(at.area, b.x, b.z) - b.y) < this.settings.height / 2; }
 

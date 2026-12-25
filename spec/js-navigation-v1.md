@@ -19,6 +19,7 @@ crowd.update(seconds); mesh.position.copy(guard.position); mesh.rotation.y = gua
 - mesh の `userData.navigation = false` は無い物として扱い、`'block'` は邪魔なだけで上を歩けない物にする。`InstancedMesh` も使える。`SkinnedMesh`・`BatchedMesh` は止まる（`JS_NAV_OBJECT`）。水や飾り、動く人物は `false` にするか、`level` に入れない。
 - 門や箱が動いたら `nav.refresh(gate)`、足す `nav.add(crate)`、除く `nav.remove(crate)`。その周りの升目だけを作り直し、全員が道を選び直す（数コマに分ける）。毎コマ動く物には向かない（人や車は `body` で）。
 - `nav.link(a, b, {both, cost, name})`：歩かずに渡る所（飛び移る、飛び降りる、はしご）。渡っている間は `agent.link`。`nav.unlink`。`name: 'ladder'` はまっすぐ、ほかは弧を描く。
+- `nav.slide(position, x, z)`：床の上を (x, z) m 動かす。壁に沿ってすべり、縁から落ちない（`Character` を使わないプレイヤー向け）。
 - `nearest(p, reach)`、`clear(a, b)`（まっすぐ歩けるか。低い壁の向こうは見えても false）、`random(random, {near, within})`。
 - `new NavMeshHelper(nav)` を scene に足すと床が線で見える。変えた後は `update()`。体の大きさが違う者には、別の `NavMesh` を作る。
 

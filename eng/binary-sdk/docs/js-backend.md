@@ -243,6 +243,27 @@ guard.follow(hero, 1.2);  // or goTo(point), halt()
 - With a character controller (`examples/js-character`): `crowd.add(p, {steer: true})`, each frame set `agent.position`, then use `agent.wish` as its input.
 - Large levels: `cell: .25` (default: a third of the radius). Somebody walks where they should not, or not where they should: add `new NavMeshHelper(nav)` to the scene.
 
+### Enemies that see, hear and decide: `Brains`
+
+`import {Brains, SightHelper} from '../js/engine/brain.js'`, on top of `Crowd`. Do not write your own line of sight or state machine.
+
+```js
+const brains = new Brains(level, crowd), hero = brains.watch(player, {height: 1.7});   // level: what hides; player: anything with a position
+const guard = brains.add(crowd.add(position, {speed: 4}), {patrol: [a, b, c]});
+guard.onAttack = target => player.hurt(10);
+// each frame:  hero.height = crouching ? .95 : 1.7; hero.noise = running ? 7 : 0; brains.update(seconds); crowd.update(seconds);
+```
+
+- `guard.state`: `patrol`, `suspicious`, `chase`, `attack`, `search`, `flee`; `onChange(state, before)`; `awareness` 0..1, `sure`, `sees`, `target`.
+- Settings: `sight: 18, angle: 110, near: 1.5, notice: 1.5, forget: 5, attack: 1.4` (12 for one that shoots), `before, every, search, call: 0` (m its shout
+  brings others), `flee: false` (`true` or `b => b.health < 3`), `walk, hurry, wait, back, team`. The chase has the agent's own speed.
+- `brains.noise(place, radius, hero)`: half as far through walls. `hero.visible` 0..1 for the dark, grass or a disguise. `guard.tell(hero)`: an alarm.
+- See-through materials do not hide; `userData.sight = false` for grass and fences. A door that moved: `brains.sight.refresh(door)`.
+  `brains.sight.blocked(a, b)` and `guard.canSee(point)` also serve bullets and cameras.
+- A state of your own: `{states: {sleep: {enter(b) {}, update(b, dt) { return b.time > 30 ? 'patrol' : b.react(); }}}}`, `guard.go('sleep')`; keep numbers in `b.data`.
+- Saved with `JSON.stringify(brains)` / `brains.fromJSON(text)`. `scene.add(new SightHelper(guard))` and `update()` each frame shows the view on the floor.
+- A player without a character controller: `nav.slide(player.position, x, z)` moves it along the floor and the walls.
+
 ### What is behind walls and hills: `Occlusion`
 
 `import {Occlusion} from '../js/engine/occlusion.js'` leaves out meshes, and copies of an `InstancedLod`, that are completely hidden.
