@@ -97,11 +97,11 @@ internal sealed class MeatWords
             void Beside(string text, int size, float y, Vector3 colour, float show) { if (show <= 0) return; var t = Text(text, size); Put(canvas, t, mid - t.Width / 2f, y, colour, show); }
             Beside("今夜の一皿", 32, 214, Dim * 1.6f, a); Beside(dish.Dish, 54, 266, Pale, Ease((age - .4f) / .5f)); Beside(new string('★', dish.Stars) + new string('☆', 3 - dish.Stars), 52, 356, dish.Stars > 0 ? Gold : Dim, Ease((age - 1.0f) / .4f));
             for (int n = 0; n < dish.Lines.Count; n++) { float b = Ease((age - 1.4f - .2f * n) / .4f); if (b <= 0) continue; Put(canvas, Side(dish.Lines[n].Name, 28), 1110, 456 + n * 47, Dim * 1.6f, b); Put(canvas, Side(dish.Lines[n].Value, 28), 1380, 456 + n * 47, Pale, b); }
-            Beside(dish.Words, 30, 762, Pale, Ease((age - 2.8f) / .5f)); return canvas.Build();
+            if (dish.Why.Length > 0) Beside(dish.Why, 26, 752, Gold, Ease((age - 2.6f) / .5f)); Beside(dish.Words, 28, dish.Why.Length > 0 ? 802 : 762, Pale, Ease((age - 2.8f) / .5f)); return canvas.Build();
         }
         Middle(canvas, "今夜の一皿", 34, 200, Dim * 1.6f, a); Middle(canvas, dish.Dish, 80, 262, Pale, Ease((age - .4f) / .5f)); Middle(canvas, new string('★', dish.Stars) + new string('☆', 3 - dish.Stars), 56, 392, dish.Stars > 0 ? Gold : Dim, Ease((age - 1.0f) / .4f));
         for (int n = 0; n < dish.Lines.Count; n++) { float b = Ease((age - 1.4f - .2f * n) / .4f); if (b <= 0) continue; Put(canvas, Side(dish.Lines[n].Name, 32), 640, 510 + n * 56, Dim * 1.6f, b); Put(canvas, Side(dish.Lines[n].Value, 32), 980, 510 + n * 56, Pale, b); }
-        Middle(canvas, dish.Words, 34, 764, Pale, Ease((age - 2.4f) / .5f)); return canvas.Build();
+        bool why = dish.Why.Length > 0; Middle(canvas, why ? dish.Why : dish.Words, 34, 764, why ? Gold : Pale, Ease((age - 2.4f) / .5f)); return canvas.Build();
     }
     private static float Ease(float t) { t = Math.Clamp(t, 0, 1); return t * t * (3 - 2 * t); }
 }

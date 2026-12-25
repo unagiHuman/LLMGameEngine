@@ -30,6 +30,28 @@ public readonly record struct Taste(float Grams, float Core, float Crust, float 
         Doneness.Rare => "しっとり。赤身の味が濃い", Doneness.MediumRare => "うまい！　肉汁があふれる", Doneness.Medium => "香ばしくて、かみごたえがある", _ => "かたい。少し焼きすぎた"
     };
 
+    /// <summary>What cost these mouthfuls the most stars, and what to do about it; empty when nothing did.</summary>
+    public static string Why(IReadOnlyList<Taste> all)
+    {
+        all = [.. all.Where(t => t.Stars < 3)]; if (all.Count == 0) return ""; // a mouthful that lost nothing is not blamed
+        var best = new Taste(10, 56, .5f, 0, 1, .8f, 20);
+        var faults = new (Func<Taste, bool> Has, Func<Taste, Taste> Mended, Func<Taste, Taste> Alone, string Name, string Advice)[]
+        {
+            (t => t.Burnt, t => t with { Charred = 0 }, t => best with { Charred = t.Charred }, "黒こげ", "火から離して焼こう"),
+            (t => t.Doneness == Doneness.Raw, t => t with { Core = 56 }, t => best with { Core = t.Core }, "生焼け", "中まで温めよう"),
+            (t => t.TooSalty, t => t with { Salt = .8f }, t => best with { Salt = t.Salt }, "塩のかけすぎ", "塩は少しずつ振ろう"),
+            (t => t.Unsalted, t => t with { Salt = .8f }, t => best with { Salt = t.Salt }, "塩不足", "全体に振ろう"),
+            (t => !t.Browned, t => t with { Crust = .5f }, t => best with { Crust = t.Crust }, "焼き目不足", "火に近づけて回そう"),
+            (t => t.Doneness == Doneness.WellDone, t => t with { Core = 56 }, t => best with { Core = t.Core }, "焼きすぎ", "早めに火から離そう"),
+            (t => t.Salt is not null && t.Doneness == Doneness.Medium && !t.Tender, t => t with { Fibre = 10 }, t => best with { Core = t.Core }, "厚くてかため", "薄く切ろう"),
+            (t => t.Doneness == Doneness.Medium, t => t with { Core = 56 }, t => best with { Core = t.Core }, "少し焼きすぎ", "早めに火から離そう"),
+            (t => t.Doneness == Doneness.Rare, t => t with { Core = 56 }, t => best with { Core = t.Core }, "レア", "もう少し焼こう"),
+        };
+        // Stars won back if only this were mended; where two faults hide each other, what this one costs alone decides.
+        var (fault, cost) = faults.Select(f => (f, all.Where(f.Has).Sum(t => t.Grams * (f.Mended(t).Stars - t.Stars + .1f * (3 - f.Alone(t).Stars))))).MaxBy(x => x.Item2);
+        return cost <= 0 ? "" : $"★が減った理由：{all.Where(fault.Has).Sum(t => t.Grams):F0} g が{fault.Name}。{fault.Advice}";
+    }
+
     /// <summary>Call before the grains are taken out.</summary>
     internal static Taste Of(IReadOnlyList<int> grains, MeatVolume volume, MeatHeat heat, MeatDish? dish = null)
     {

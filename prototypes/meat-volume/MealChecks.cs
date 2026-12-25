@@ -37,6 +37,16 @@ public static class MealChecks
             Check("eaten up", meal.Finished && less && open == 0 && inverted == 0 && meal.Bites is > 3 and < 20 && last * v.H * v.H * v.H * 1.06e6 < .15 * grams && eaten > .85 * grams, $"{meal.Bites} bites, {eaten:F0} of {grams:F0} g in the mouth, {last * v.H * v.H * v.H * 1.06e6:F1} g of scraps left, open edges {open}, inverted cells {inverted}, {steps} steps");
         },
         () => {
+            // One fault named, and the one that cost the most.
+            {
+                var good = new Taste(30, 56, .5f, 0, .7f, .8f, 20); var cases = new (Taste[] Eaten, string Has)[]
+                {
+                    ([good], ""), ([good with { Core = 39 }, good with { Core = 41 }, good], "60 g が生焼け"), ([good with { Charred = .6f }], "黒こげ"), ([good with { Salt = .1f }, good], "30 g が塩不足"), ([good with { Salt = 2.5f }], "塩のかけすぎ"),
+                    ([good with { Core = 59.5f, Fibre = 12 }, good with { Core = 60, Fibre = 30 }], "30 g が厚くてかため"),
+                    ([good with { Core = 75 }], "焼きすぎ"), ([good with { Core = 61, Fibre = 28 }], "厚くてかため"), ([good with { Crust = .05f }], "焼き目"), ([good with { Core = 49 }], "レア"), ([good with { Core = 61, Fibre = 28, Salt = null }], "少し焼きすぎ"), ([good with { Core = 61, Fibre = 28, Salt = .1f }], "塩不足"), ([good with { Core = 39 }, good with { Salt = .1f }], "生焼け"),
+                };
+                var wrong = cases.Where(c => c.Has.Length == 0 ? Taste.Why(c.Eaten).Length > 0 : !Taste.Why(c.Eaten).Contains(c.Has)).Select(c => $"{c.Has} <- {Taste.Why(c.Eaten)}").ToArray(); Check("the reason for lost stars", wrong.Length == 0, wrong.Length == 0 ? $"{cases.Length} cases" : string.Join(" | ", wrong));
+            }
             // The whole haunch is not lifted to the mouth.
             var (v, s) = MeatChecks.Make(MeatShapes.Size, .002, MeatShapes.Haunch); var soft = new MeatSoft(v, s); var meal = new MeatMeal(v, soft, new(v, soft)); var answer = meal.Begin(Middle(v), eye, target); Check("too big to bite", answer == MeatMeal.Answer.TooBig && !soft.Holding && !meal.Active, $"{answer}, {v.GrainCount * v.H * v.H * v.H * 1060:F1} kg");
         },
