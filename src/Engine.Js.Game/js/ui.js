@@ -75,6 +75,8 @@ ul ul,ol ul{list-style-type:circle}
 ul ul ul,ul ol ul,ol ul ul,ol ol ul{list-style-type:square}
 audio,source{display:none}
 button,select{display:inline-block;font-size:13.333px;font-weight:400;line-height:normal;text-shadow:none;text-transform:none;color:#000;border:2px outset #000;border-radius:0;background-color:#efefef;padding:1px 6px;text-align:center;white-space:nowrap}
+button:disabled{color:rgba(16,16,16,.3);background-color:rgba(239,239,239,.3);border-color:rgba(118,118,118,.3)}
+select:disabled{color:#6d6d6d;opacity:.7}
 button,select,input{letter-spacing:normal}
 button,select,input[type=search]{box-sizing:border-box}
 select{background-color:#fff;border:1px solid #767676;border-radius:0;padding:0;text-align:left}
@@ -567,7 +569,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
       if (el === document.documentElement && !kind) rootSize = 16; s.inert = !!parent.inert || !kind && el.hasAttribute('inert');
       s.unsized = !!parent.unsized && (spec['font-size'] == null || el === document.documentElement && !decls.some(({d, origin}) => origin && /^font(-size)?$/.test(d.prop)));
       s['font-size'] = fontSize(spec['font-size'] && spec['font-size'] !== 'inherit' ? spec['font-size'] : null, parent['font-size']);
-      if (s.unsized && spec['font-family'] && /^\s*monospace\s*$/i.test(spec['font-family'])) s['font-size'] *= 13 / 16; // a browser's own size of that family
+      { const mono = v => /^\s*monospace\s*$/i.test(v ?? ''), was = mono(parent['font-family']), is = mono(s['font-family']); if (s.unsized && was !== is) s['font-size'] *= is ? 13 / 16 : 16 / 13; } // a browser's own size of that family
       if (el === document.documentElement && !kind) rootSize = s['font-size'];
       if (typeof s.color === 'string') s.color = color(s.color, parent.color) || parent.color;
       s['font-weight'] = weight(s['font-weight'], parent['font-weight']);
@@ -575,8 +577,8 @@ export function installUi({document, win, measure, image, advances, clipboard, t
       if (kind && kind !== 'backdrop' && kind !== 'marker') { const t = contentOf(s.content, host); el.childNodes = t ? [{nodeType: 3, data: t}] : []; if (t == null) s.display = 'none'; }
       if (s['font-style'] && s['font-style'] !== 'normal' && !ownFont(s, ' ')) note('JS_UI_CSS_UNSUPPORTED', 'font-style: ' + s['font-style'] + ' (drawn upright)');
       s.gone = !!parent.gone || s.display === 'none';
+      if (!kind && (el.localName === 'button' || el.localName === 'select' || isField(el))) s.native = !decls.some(({d, origin}) => origin && /^(border|background)/.test(d.prop)); // Chrome draws its own box until the page styles it
       if (!kind && isField(el)) {
-        s.native = !decls.some(({d, origin}) => origin && /^(border|background)/.test(d.prop)); // Chrome draws its own box until the page styles it
         if (el.hasAttribute('placeholder')) s.hint = cascade(pseudoOf(el, 'placeholder'), s, 'placeholder', el, true);
         s.picked = active.selection.length ? cascade(pseudoOf(el, 'selection'), s, 'selection', el, true) : null;
       }
@@ -2189,11 +2191,14 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   }
   function box(list, b, r, clip, o, inline) {
     const s = b.s, cur = s.color;
-    if (b.field && s.native) { list.push(['f', ...r.map(R2), 2, rgba(b.el.hasAttribute('disabled') ? [246, 246, 246, .676] : color(s['background-color'], cur), o), clip], ['F', ...r.map(R2), 2, 1, rgba(color(s['border-top-color'], cur), o), clip]); return; }
     const bg = color(s['background-color'] ?? 'transparent', cur);
     const radius = corners(s, r[2], r[3]), many = Array.isArray(radius), full = many ? 0 : radius, own = many ? roundOff(r, radius, clip, 1) : clip; // corners of their own: a clip cuts them
     const cast = shadows(s['box-shadow'], s), shadow = (d, q, rad) => { if (d.color[3] * o > 0) list.push(['s', ...q.map(R2), R2s(rad), R2(d.x), R2(d.y), R2(d.blur), R2(d.spread), rgba(d.color, o), d.inset ? 1 : 0, clip]); };
     for (let k = cast.length - 1; k >= 0; k--) if (!cast[k].inset) shadow(cast[k], r, radius);
+    if (s.native) {
+      const off = b.el.hasAttribute('disabled'), press = b.tag === 'button';
+      list.push(['f', ...r.map(R2), 2, rgba(off ? press ? [217, 217, 217, .443] : [246, 246, 246, .676] : bg, o), clip], ['F', ...r.map(R2), 2, 1, rgba(off ? [118, 118, 118, press ? .25 : .3] : [118, 118, 118, 1], o), clip]); return;
+    }
     if (bg && bg[3] > 0) list.push(['f', ...r.map(R2), R2(full), rgba(bg, o), own]);
     const img = s['background-image'];
     if (img && img !== 'none') { const l = splitTop(img); for (let k = l.length - 1; k >= 0; k--) if (l[k] !== 'none') layer(list, b, l[k], k, r, full, own, o); }
@@ -2223,8 +2228,10 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   }
   // The colour of a side (0 top, 1 right, 2 bottom, 3 left) of a raised or sunken border.
   function shade(c, style, side) {
-    if (style !== 'inset' && style !== 'outset' || !c) return c; const dark = (style === 'inset') === (side === 0 || side === 3), v = Math.max(c[0], c[1], c[2]) / 255;
-    if (v < 48 / 255) return dark ? c : [84, 84, 84, c[3]]; if (!dark) return c; const k = Math.max(0, (v - .33) / v); return [c[0] * k, c[1] * k, c[2] * k, c[3]];
+    if (style !== 'inset' && style !== 'outset' || !c) return c; const dark = (style === 'inset') === (side === 0 || side === 3), apart = (c, v) => (c[0] - v) ** 2 + (c[1] - v) ** 2 + (c[2] - v) ** 2;
+    const times = (c, f) => { const v = Math.max(c[0], c[1], c[2]) / 255, k = f(v); return [...[0, 1, 2].map(i => Math.min(255, Math.floor(c[i] * k * 256 / 255))), c[3]]; };
+    const light = c => c[0] || c[1] || c[2] ? times(c, v => Math.min(1, v + .33) / v) : [84, 84, 84, c[3]]; if (apart(c, 0) <= 3072) c = light(c); else if (dark) return times(c, v => Math.max(0, (v - .33) / v));
+    return dark || apart(c, 255) <= 1200 ? c : light(c); // near black: both sides lighter; near white: no lighter
   }
   // The clips that leave out the <legend> in the upper border of a <fieldset>.
   function gapped(b, r, clip) {
@@ -2645,7 +2652,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
       if (p === 'border-radius') { const c = RADII.map(q => splitValues(String(s[q] ?? '0px'))), a = c.map(v => v[0]), b = c.map(v => v[1] ?? v[0]), few = ([w, x, y, z]) => (z !== x ? [w, x, y, z] : y !== w ? [w, x, y] : x !== w ? [w, x] : [w]).join(' '); return a.join() === b.join() ? few(a) : few(a) + ' / ' + few(b); }
       const v = s[p];
       if (p === 'transform' && v && v !== 'none') { const b = boxes.get(el); return `matrix(${matrixOf(v, b?.w ?? 0, b?.h ?? 0, s['font-size']).map(num).join(', ')})`; }
-      return v == null ? '' : Array.isArray(v) ? `rgba(${v[0]}, ${v[1]}, ${v[2]}, ${v[3]})` : p === 'font-size' || p === 'letter-spacing' && typeof v === 'number' ? v + 'px' : String(v); };
+      return v == null ? '' : Array.isArray(v) ? v[3] === 1 ? `rgb(${v[0]}, ${v[1]}, ${v[2]})` : `rgba(${v[0]}, ${v[1]}, ${v[2]}, ${v[3]})` : p === 'font-size' || p === 'letter-spacing' && typeof v === 'number' ? v + 'px' : String(v); };
     return new Proxy({getPropertyValue: get}, {get: (t, k) => k in t ? t[k] : typeof k === 'string' ? get(kebab(k)) : undefined});
   };
 
