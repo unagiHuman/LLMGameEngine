@@ -31,7 +31,7 @@ internal void Hanging(Action<Vector3, float, float> see)
     {
         for (int n = 0; n < count; n++)
         {
-            ref readonly var b = ref beads[n]; if (b.Falls) continue; float below = b.Let > 0 ? 1 : Math.Clamp((-b.Way.Y - .30f) / .35f, 0, 1) * Math.Clamp((b.Shown - .006f) / .010f, 0, 1); if (below < .02f) continue;
+            ref readonly var b = ref beads[n]; if (b.Falls || OnDish(b.At)) continue; float below = b.Let > 0 ? 1 : Math.Clamp((-b.Way.Y - .30f) / .35f, 0, 1) * Math.Clamp((b.Shown - .006f) / .010f, 0, 1); if (below < .02f) continue;
             // It swells from a low dome to a full bag; then its neck runs out. What stays behind after a drop fell springs back and trembles.
             float full = Math.Clamp(b.Shown / (.045f * Hold(b)), 0, 1.2f), radius = Ball(b.Shown), deep = (.30f + 1.55f * MathF.Pow(full, .8f)) * below; if (b.Left > 0) { float since = beat / 60f - b.Left; deep += (1.5f * MathF.Exp(-since * 16) + .30f * MathF.Exp(-since * 5) * MathF.Sin(since * 55)) * below; }
             see(b.At, radius * (1 + .45f * Math.Max(0, 1 - deep / 1.8f)), Math.Max(.12f, deep) + Sag(b) / radius);
@@ -47,7 +47,7 @@ internal void Hanging(Action<Vector3, float, float> see)
 
     public MeatJuice(MeatVolume volume, MeatSoft soft, MeatHeat heat)
     {
-        (this.volume, this.soft, this.heat) = (volume, soft, heat); Plate = new(soft.PlateMiddle - soft.PlateHalf, soft.PlateMiddle + soft.PlateHalf, .003f, true); Board = new(-soft.BoardHalf, soft.BoardHalf, .004f, false); if (soft.Dish is { } dish) Dish = new(dish.Middle - new Vector2(MeatDish.Level), dish.Middle + new Vector2(MeatDish.Level), .003f, false, true);
+        (this.volume, this.soft, this.heat) = (volume, soft, heat); Plate = new(soft.PlateMiddle - soft.PlateHalf, soft.PlateMiddle + soft.PlateHalf, .003f, true); Board = new(-soft.BoardHalf, soft.BoardHalf, .004f, false); if (soft.Dish is { } dish) Dish = new(dish.Middle - new Vector2(MeatDish.Level), dish.Middle + new Vector2(MeatDish.Level), .0022f, false, true);
     }
 
     /// <summary>Call after every <see cref="MeatHeat.Advance"/> with the same seconds.</summary>
@@ -64,12 +64,27 @@ internal void Hanging(Action<Vector3, float, float> see)
             float fierce = Math.Clamp(MathF.Sqrt(v.Boiling / .08f), 0, 1); const int Mouths = 24;
             for (int n = 0; n < Mouths; n++) { if (heat.Mouth(v, true, random) is { } at) { Plate.Add(at.Point + at.Way with { Y = 0 } * (.001f + .005f * random.NextSingle()), grams / Mouths, .25f + .75f * fierce); if (random.NextSingle() < .35f * fierce && spitCount < spits.Length) spits[spitCount++] = new() { At = at.Point + at.Way with { Y = 0 } * .002f, Speed = at.Way with { Y = 0 } * (.15f * random.NextSingle()) + new Vector3(random.NextSingle() - .5f, 0, random.NextSingle() - .5f) * .25f + new Vector3(0, .22f + .65f * MathF.Pow(random.NextSingle(), 2.5f), 0), Size = .00022f + .00032f * random.NextSingle() }; } else Lost += grams / Mouths; }
         }
+        if (Dish is not null) foreach (var v in heat.Vents) if (heat.Pore(v.Piece, random) is { } any && soft.FaceAt(any.Grain, any.Axis, any.Way * any.Depth) is { } lies && soft.Dish!.Over(lies.Point) && lies.Point.Y < soft.Dish.Floor + .07f && heat.Weep(v.Piece, seconds) is > 0 and var wept) { Received += wept; feet[v.Piece] = feet.GetValueOrDefault(v.Piece) + wept; }
         float flux = heat.PlateContact * (heat.PlateTemperature - 100) / MeatHeat.BoilHeat / 1000; // metres of water per second
         Boiling = Plate.Boil(flux * seconds) / seconds;
     }
 
+    private readonly Dictionary<int, float> feet = [];
+    /// <summary>What a resting lump lets go of comes out below it, all round its foot.</summary>
+    private void Seep(float dt)
+    {
+        foreach (var (piece, grams) in feet)
+        {
+            float a = Math.Min(grams, grams * dt * 1.2f + .001f * dt); if (a <= 0) continue;
+            for (int n = 0; n < 12; n++) { if (heat.Pore(piece, random) is not { } site || soft.FaceAt(site.Grain, site.Axis, site.Way * site.Depth) is not { } at || at.Point.Y > soft.Dish!.Floor + .009f || !soft.Dish.Over(at.Point, -.02f)) continue; Dish!.Add(at.Point + at.Way with { Y = 0 } * .003f, a); feet[piece] = grams - a; break; }
+        }
+    }
+    /// <summary>Over the plate a drop does not swell and hang as it does over the fire.</summary>
+    private bool OnDish(Vector3 p) => Hollow(p) is not null;
+
     public void Step(float dt)
     {
+        if (Dish is not null) Seep(dt);
         beat++; foreach (var (piece, w) in wells)
         {
             // What was pressed out reaches the skin within about a second; a cut bleeds for some seconds.
@@ -166,7 +181,7 @@ internal void Hanging(Action<Vector3, float, float> see)
         if (Hollow(b.At) is { } dish && b.At.Y < soft.Dish!.Top(b.At)!.Value.High + .0032f) { dish.Add(b.At + b.Way with { Y = 0 } * .004f, b.Grams); b.Grams = 0; return false; }
         if (b.At.Y < soft.PlateTop + .0032f && Over(b.At) is { } ground && (Fire is null || ground != Plate)) { ground.Add(b.At + b.Way with { Y = 0 } * .004f, b.Grams); b.Grams = 0; return false; }
         // Over the fire few heavy drops fall, one here and one there, each after it has swollen; no two places let go at the same weight.
-        float hold = Hold(b); if (b.Way.Y < -.55f && b.Grams > (Fire is null ? .016f : .045f) * hold || b.Way.Y < -.1f && steep < .35f && b.Grams > (Fire is null ? .011f : .012f) * hold) { if (Fire is null) b.Falls = true; else b.Let = 1e-4f; b.Speed = default; return true; }
+        bool open = Fire is null || OnDish(b.At); float hold = open ? 1 : Hold(b); if (b.Way.Y < -.55f && b.Grams > (open ? .016f : .045f) * hold || b.Way.Y < -.1f && steep < .35f && b.Grams > (open ? .011f : .012f) * hold) { if (open) b.Falls = true; else b.Let = 1e-4f; b.Speed = default; return true; }
         float drive = b.Grams * steep / Heavy; if (drive < 1 || steep < .02f) { b.Speed *= MathF.Exp(-9 * dt); return false; }
         var speed = along / steep * Math.Min(.085f, .006f + .022f * (drive - 1)); b.Speed += (speed - b.Speed) * Math.Min(1, 10 * dt); b.Rest += soft.Uncarry(b.Grain, b.Speed * dt); Settle(ref b);
         // A runner leaves a few small beads behind.
@@ -253,7 +268,7 @@ internal void Hanging(Action<Vector3, float, float> see)
                 continue;
             }
             if (n >= shown) continue;
-            ref readonly var b = ref beads[seen[n]]; float a = n < shown ? Radius(b.Shown) * (b.Falls ? 1 : Math.Clamp((b.Shown - .0025f) / .004f, 0, 1) * Math.Clamp((.62f - b.Way.Y) / .25f, 0, 1)) : 0, tall = Math.Min(.46f * a, .0019f); if (Fire is not null && !b.Falls) a *= 1 - Math.Clamp((-b.Way.Y - .30f) / .35f, 0, 1) * Math.Clamp((b.Shown - .006f) / .010f, 0, 1); /* below, it is drawn as a hanging drop */ Vector3 at = b.At, up = b.Way;
+            ref readonly var b = ref beads[seen[n]]; float a = n < shown ? Radius(b.Shown) * (b.Falls ? 1 : Math.Clamp((b.Shown - .0025f) / .004f, 0, 1) * Math.Clamp((.62f - b.Way.Y) / .25f, 0, 1)) : 0, tall = Math.Min(.46f * a, .0019f); if (Fire is not null && !b.Falls && !OnDish(b.At)) a *= 1 - Math.Clamp((-b.Way.Y - .30f) / .35f, 0, 1) * Math.Clamp((b.Shown - .006f) / .010f, 0, 1); /* below, it is drawn as a hanging drop */ Vector3 at = b.At, up = b.Way;
             if (b.Falls) { up = Vector3.Normalize(eye - at); a *= .8f; tall = a * .9f; }
             // Beads follow the skin that is drawn, which lies up to half a millimetre outside the smooth one.
             var side = b.Speed - up * Vector3.Dot(b.Speed, up); float fast = side.Length(), pull = Math.Min(1.7f, fast * 24); var x = fast > .001f ? side / fast : Vector3.Normalize(Vector3.Cross(up, MathF.Abs(up.X) < .8f ? Vector3.UnitX : Vector3.UnitZ)); var z = Vector3.Cross(x, up); at += up * .00025f;
@@ -286,6 +301,8 @@ internal void Hanging(Action<Vector3, float, float> see)
         public double Boiled { get; private set; }
         /// <summary>Square metres that look wet: water and fat, weighted as they are drawn.</summary>
         public double WetArea { get { int n = 0; for (int i = 0; i < depth.Length; i++) if (depth[i] + 2 * fat[i] > .00012f) n++; return n * (double)cell * cell; } }
+        /// <summary>Someone wiped it dry.</summary>
+        public void Wipe() { Array.Clear(depth); Array.Clear(fat); wet = false; }
         public float Brownest => glaze.Max();
         public void Add(Vector3 p, float grams, float boils = .6f)
         {
@@ -299,7 +316,7 @@ internal void Hanging(Action<Vector3, float, float> see)
             for (int z = 0; z < nz; z++) for (int x = 0; x < nx; x++)
             {
                 int i = z * nx + x; float d = depth[i]; if (d <= 1e-7f) continue; any = true; if (x + 1 < nx) Pass(i, i + 1); if (x > 0) Pass(i, i - 1); if (z + 1 < nz) Pass(i, i + nx); if (z > 0) Pass(i, i - nx);
-                void Pass(int a, int b) { float over = depth[a] - depth[b]; if (over <= 0 || Shut(b) || depth[b] < 5e-5f && glaze[b] < .02f && depth[a] < .0007f + .0006f * hold[b]) return; float q = .13f * over; next[a] -= q; next[b] += q; }
+                void Pass(int a, int b) { float over = depth[a] - depth[b]; if (over <= 0 || Shut(b) || depth[b] < 5e-5f && glaze[b] < .02f && depth[a] < (reach > 0 ? .0011f + .0008f * hold[b] : .0007f + .0006f * hold[b])) return; float q = .13f * over; next[a] -= q; next[b] += q; }
             }
             Array.Copy(next, depth, depth.Length); wet = any;
             if (!Hot) return; Array.Copy(fat, next, fat.Length); // hot fat is thin and creeps outward until it is a fifth of a millimetre deep
@@ -324,7 +341,7 @@ internal void Hanging(Action<Vector3, float, float> see)
             for (int z = 0; z < nz; z++) for (int x = 0; x < nx; x++)
             {
                 int i = z * nx + x; float D(int a, int b) { int k = Math.Clamp(z + b, 0, nz - 1) * nx + Math.Clamp(x + a, 0, nx - 1); return depth[k] + fat[k] * 2; } float soft = 0, boil = 0; for (int b = -2; b <= 2; b++) for (int a = -2; a <= 2; a++) { float w = Bell[a + 2] * Bell[b + 2]; soft += D(a, b) * w; boil += fizz[Math.Clamp(z + b, 0, nz - 1) * nx + Math.Clamp(x + a, 0, nx - 1)] * w; }
-                var slope = new Vector3(D(-1, 0) - D(1, 0), 2 * cell, D(0, -1) - D(0, 1)); slope.X *= 1.6f; slope.Z *= 1.6f; v[i] = new(new(low.X + x * cell, y + .0003f + .6f * soft, low.Y + z * cell), Vector3.Normalize(slope), new(Math.Min(4, soft * 1000), clock + 1.2f + (soft * 1000 > .12f ? -Math.Min(1, boil) : Math.Min(1.4f, glaze[i]))));
+                var slope = new Vector3(D(-1, 0) - D(1, 0), 2 * cell, D(0, -1) - D(0, 1)); float round = reach > 0 ? 3.2f : 1.6f; slope.X *= round; slope.Z *= round; v[i] = new(new(low.X + x * cell, y + .0003f + .6f * soft, low.Y + z * cell), Vector3.Normalize(slope), new(Math.Min(4, soft * 1000), clock + 1.2f + (soft * 1000 > .12f ? -Math.Min(1, boil) : Math.Min(1.4f, glaze[i]))));
             }
             return new ForwardMesh(id, v, quads, hash, "MeatJuice");
         }
@@ -391,6 +408,8 @@ internal void Hanging(Action<Vector3, float, float> see)
         varying vec3 vNormal;
         varying vec3 vWorldPosition;
         varying vec3 vViewDirection;
+        uniform sampler2D opaqueViewDepth;
+        uniform sampler2D opaqueColor;
         uniform sampler2D noise;
         float fast(vec3 x) {
             vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
@@ -398,6 +417,8 @@ internal void Hanging(Action<Vector3, float, float> see)
             return mix(two.x, two.y, f.z);
         }
         """ + "\n" + Mirror + "\n" + """
+        // How much of a way from a may be gone before it leaves a circle about c.
+        float within(vec2 a, vec2 s, vec2 c, float r) { vec2 o = a - c; float k = max(dot(s, s), 1e-12), b = dot(o, s), q = b * b - k * (dot(o, o) - r * r); return q <= 0.0 ? 0.0 : clamp((sqrt(q) - b) / k, 0.0, 1.0); }
         // Bubbles sit on a jittered grid; each swells, bursts and comes back elsewhere. x, y: lean of the dome; z: how much of a bubble; w: its wall.
         vec4 bubbles(vec2 p, float size, float time, float many) {
             vec2 g = p / size, id = floor(g), f = fract(g); vec4 best = vec4(0.0);
@@ -416,19 +437,47 @@ internal void Hanging(Action<Vector3, float, float> see)
             float beat = floor(vUv.y / 4.0), state = vUv.y - 4.0 * beat - 1.2, time = beat / 60.0, depth = vUv.x, glaze = max(state, 0.0), fizz = clamp(-state, 0.0, 1.0); vec2 p = vWorldPosition.xz; bool hot = p.x > 0.29, wood = p.y > 0.32;
             gl_FragColor = vec4(0.0);
             if (depth > 8.0) {
-                // Water in a pot, clear at first, then a golden broth with small eyes of fat. It trembles, and where it boils bubbles break.
-                float strong = clamp((depth - 10.0) / 0.9, 0.0, 1.0); vec3 v = normalize(vViewDirection); float quick = time * (0.5 + 2.5 * fizz);
-                vec2 ripple = vec2(fast(vec3(p * 60.0, 1.0 + quick)), fast(vec3(p * 60.0, 21.0 + quick))) + 0.5 * vec2(fast(vec3(p * 190.0, 5.0 + 2.0 * quick)), fast(vec3(p * 190.0, 31.0 + 2.0 * quick))) - 0.75; vec3 n = normalize(vNormal + vec3(ripple.x, 0.0, ripple.y) * (0.16 + 0.34 * fizz));
-                vec4 bubble = vec4(0.0); if (fizz > 0.05) { bubble = bubbles(p, 0.0125, time * 1.1, 0.62 * fizz); if (bubble.z < 0.01) bubble = bubbles(p + 3.1, 0.0062, time * 1.5, 0.8 * fizz); }
-                n = normalize(mix(n, vec3(bubble.x, 0.75, bubble.y), 0.9 * bubble.z)); float nv = clamp(dot(n, v), 0.0, 1.0), fresnel = 0.03 + 0.97 * pow(1.0 - nv, 5.0); vec3 shine = mirror(reflect(-v, n), 0.45) * min(fresnel, 0.30);
-                vec3 soup = mix(vec3(0.030, 0.050, 0.055), vec3(0.270, 0.118, 0.026), strong); float cover = mix(0.46, 0.62, strong), web = fast(vec3(p * 95.0 + 0.8 * ripple, 13.0 + 0.6 * quick)); web = 1.0 - smoothstep(0.0, 0.10, abs(web - 0.5)); soup += vec3(0.080, 0.065, 0.045) * web * (1.0 - 0.7 * strong); // light broken by the ripples lies on the bottom
-                float eyes = smoothstep(0.66, 0.70, fast(vec3(p * 330.0 + ripple * 0.6, 9.0))) * strong; soup = mix(soup, vec3(0.42, 0.22, 0.060), 0.6 * eyes); cover = max(cover, 0.7 * eyes); soup = mix(soup, vec3(0.50, 0.42, 0.30), 0.55 * bubble.w * bubble.z); cover = max(cover, 0.55 * bubble.w * bubble.z);
-                float shown = clamp(max(shine.r, shine.b), 0.0, 1.0), alpha = clamp(cover + shown, 0.0, 0.97); gl_FragColor = vec4((soup * cover + shine) / alpha, alpha);
+                // Water in a pot. What lies below is seen bent through its moving face; the wall of the pot and the night lie on it. It turns into a golden broth.
+                float deep = floor(depth) - 10.0, strong = clamp((depth - 10.0 - deep) / 0.9, 0.0, 1.0), full = deep * 0.001; vec2 at = vNormal.xz / max(vNormal.y, 0.1) * 0.084; float out1 = length(at) / 0.084; vec3 v = normalize(vViewDirection);
+                // Slopes of the face: slow swells that cross, finer ones on top; boiling, it heaves.
+                float quick = time * (0.45 + 2.2 * fizz); vec2 swell = vec2(fast(vec3(p * 42.0, 1.0 + quick)), fast(vec3(p * 42.0 + 9.0, 21.0 + quick))) - 0.5, small = vec2(fast(vec3(p * 130.0, 5.0 + 1.7 * quick)), fast(vec3(p * 130.0 + 5.0, 31.0 + 1.7 * quick))) - 0.5;
+                vec2 slope = swell * (0.36 + 0.14 * fizz) + small * (0.13 + 0.25 * fizz); float wall = smoothstep(0.955, 1.0, out1); slope -= at / 0.084 * wall * 0.75;
+                vec4 bubble = vec4(0.0); if (fizz > 0.05) { bubble = bubbles(p, 0.0125, time * 1.1, 0.62 * fizz); if (bubble.z < 0.01) bubble = bubbles(p + 3.1, 0.0062, time * 1.5, 0.8 * fizz); } slope = mix(slope, bubble.xy * 1.1, 0.9 * bubble.z);
+                vec3 n = normalize(vec3(slope.x, 1.0, slope.y)); float nv = clamp(dot(n, v), 0.02, 1.0), fresnel = 0.055 + 0.945 * pow(1.0 - nv, 5.0), high = max(v.y, 0.15);
+                // From a shift on the face of the water to a shift in the picture.
+                vec2 wx = dFdx(p), wy = dFdy(p), ux = dFdx(vScreenUv), uy = dFdy(vScreenUv); float det = wx.x * wy.y - wx.y * wy.x; det = abs(det) < 1e-12 ? 1e-12 : det;
+                float under = clamp((textureLod(opaqueViewDepth, vScreenUv, 0.0).r - vViewDepth) * high, 0.0, full); vec3 bent = refract(-v, n, 0.75); vec2 shift = bent.xz / max(-bent.y, 0.2) * under + v.xz / high * under;
+                // It stays on the face of the water, and on that part of it which the near rim does not hide.
+                shift *= min(within(at, shift, vec2(0.0), 0.0835), within(at, shift, -v.xz / high * (0.071 - full), 0.0825));
+                vec2 px = vec2(shift.x * wy.y - shift.y * wy.x, shift.y * wx.x - shift.x * wx.y) / det; vec2 uv = clamp(vScreenUv + ux * px.x + uy * px.y, vec2(0.002), vec2(0.998));
+                float there = textureLod(opaqueViewDepth, uv, 0.0).r - vViewDepth; if (there < 0.001) { uv = vScreenUv; there = under / high; } vec3 below = min(textureLod(opaqueColor, uv, 0.0).rgb, vec3(1.6)); float path = clamp(there, 0.0, 0.10);
+                // Light that the swells gather draws a moving net on the bottom.
+                vec2 q = p + shift * 0.5; float net1 = fast(vec3(q * 78.0 + 1.6 * swell, 13.0 + 0.8 * quick)), net2 = fast(vec3(q * 118.0 - 1.4 * swell, 43.0 + 0.9 * quick)), web = (1.0 - smoothstep(0.0, 0.13, abs(net1 - 0.5))) + 0.7 * (1.0 - smoothstep(0.0, 0.12, abs(net2 - 0.5)));
+                below *= 0.90 + 0.26 * web * smoothstep(0.004, 0.030, path) * (1.0 - 0.8 * strong) * (1.0 - 0.6 * fizz);
+                // Before it boils, small bubbles sit on the steel below.
+                float warm = fizz > 0.0 ? 1.0 - fizz : clamp(glaze / 0.9, 0.0, 1.0); for (int k = 0; k < 2; k++) {
+                    vec2 g = (q + float(k) * 0.37) / (k == 0 ? 0.0052 : 0.0029), id = floor(g); vec3 one = fract(sin(vec3(dot(id, vec2(127.1, 311.7)), dot(id, vec2(269.5, 183.3)), dot(id, vec2(419.2, 371.9)))) * 437.585); float crowd = fast(vec3(q * 55.0, 77.0)), radius = 0.07 + 0.13 * one.z * warm; vec2 lean = (fract(g) - 0.5 - (0.8 - 2.0 * radius) * (one.xy - 0.5)) / radius; float away = length(lean);
+                    if (fract(one.x * 91.7) < warm * smoothstep(0.35, 0.75, crowd) * 1.1 && away < 1.0 && path > 0.004) { below = below * (0.80 + 0.45 * away * away) + vec3(0.30, 0.27, 0.22) * smoothstep(0.55, 0.10, length(lean - vec2(-0.30, -0.35))); }
+                }
+                vec3 light = below * exp(-path * mix(vec3(5.5, 2.4, 2.8), vec3(7.0, 17.0, 46.0), strong)); float cloud = (1.0 - exp(-path * 30.0)) * strong; light = mix(light, vec3(0.200, 0.098, 0.024), 0.62 * cloud);
+                // Fat in small round eyes, and scum along the wall.
+                float eyes = smoothstep(0.66, 0.70, fast(vec3(p * 330.0 + small * 1.2, 9.0))) * strong; light = mix(light, light * 1.25 + vec3(0.075, 0.042, 0.010), 0.7 * eyes); float froth = smoothstep(0.86, 0.99, out1) * strong * smoothstep(0.35, 0.65, fast(vec3(p * 260.0, 2.0 + 0.3 * time))); light = mix(light, vec3(0.30, 0.21, 0.11), 0.65 * froth);
+                // Reflection: up to its rim the wall of the pot, where the picture shows it, above that the night.
+                vec3 r = reflect(-v, n); r.y = max(r.y, 0.03); float a = max(dot(r.xz, r.xz), 1e-5), b = dot(at, r.xz), hit = (-b + sqrt(max(0.0, b * b + a * (0.084 * 0.084 - dot(at, at))))) / a, climb = hit * r.y, rest = 0.071 - full; vec3 above = mirror(r, 0.70); // the flames stand behind the pot: long broken gleams on the swells
+                above += vec3(2.6, 1.25, 0.42) * pow(max(0.0, dot(normalize(vec3(r.x, r.y * 0.55, r.z)), normalize(vec3(0.15, 0.42, -0.90)))), 26.0) + vec3(0.34, 0.40, 0.52) * smoothstep(0.75, 1.0, r.y);
+                vec2 move = r.xz * hit - v.xz / high * climb; vec2 rx = vec2(move.x * wy.y - move.y * wy.x, move.y * wx.x - move.x * wx.y) / det; vec2 ruv = vScreenUv + ux * rx.x + uy * rx.y; vec3 steel = min(textureLod(opaqueColor, clamp(ruv, vec2(0.002), vec2(0.998)), 0.0).rgb, vec3(1.2)); above = mix(steel, above, smoothstep(rest - 0.004, rest + 0.004, climb));
+                light = light * (1.0 - fresnel) + above * min(1.6 * fresnel, 0.75); light += vec3(0.30, 0.27, 0.22) * wall * (0.45 + 0.55 * fast(vec3(p * 60.0, 3.0))) * 0.70; light = mix(light, light * 1.15 + vec3(0.105, 0.092, 0.070), 0.75 * bubble.w * bubble.z);
+                gl_FragColor = vec4(light, 0.97);
             } else if (depth > 0.01 || glaze > 0.01) {
                 float rough = fast(vec3(p * 120.0, 3.0)), fine = fast(vec3(p * 900.0, 7.0));
                 float edge = 0.09 + 0.26 * rough, wet = smoothstep(edge, edge + 0.07, depth), rim = wet * (1.0 - smoothstep(edge + 0.07, edge + 0.30, depth));
                 vec3 v = normalize(vViewDirection); vec2 ripple = vec2(fast(vec3(p * 75.0, 1.0 + time)), fast(vec3(p * 75.0, 21.0 + time))) + 0.5 * vec2(fast(vec3(p * 260.0, 5.0 + 2.0 * time)), fast(vec3(p * 260.0, 31.0 + 2.0 * time))) - 0.75;
-                vec3 n = normalize(vNormal + vec3(ripple.x, 0.0, ripple.y) * (0.22 + 0.35 * fizz));
+                vec3 n = normalize(vNormal + vec3(ripple.x, 0.0, ripple.y) * (wood ? 0.035 : 0.22 + 0.35 * fizz)); float eye = 0.0, ring = 0.0;
+                if (wood) {
+                    // Melted fat swims on the juice in small round lenses.
+                    vec2 g = p / 0.0052, id = floor(g); vec4 r = textureLod(noise, (id + 0.5) / 256.0, 0.0); vec2 d = fract(g) - 0.5 - 0.42 * (r.xy - 0.5); float size = 0.10 + 0.24 * r.w * r.w, far = length(d) / size;
+                    if (r.z > 0.40) { eye = (1.0 - smoothstep(0.90, 1.0, far)) * smoothstep(0.35, 0.70, depth); ring = eye * smoothstep(0.55, 0.92, far); n = normalize(n + vec3(d.x, 0.0, d.y) / size * 0.30 * eye); }
+                }
                 // Small clear bubbles crowd where the juice boils: thin bright walls, dark inside.
                 vec4 bubble = vec4(0.0);
                 if (hot && fizz > 0.05 && wet > 0.0) {
@@ -436,12 +485,12 @@ internal void Hanging(Action<Vector3, float, float> see)
                     bubble *= wet;
                 }
                 n = normalize(mix(n, vec3(bubble.x, 0.75, bubble.y), 0.9 * bubble.z));
-                float nv = clamp(dot(n, v), 0.0, 1.0), fresnel = 0.03 + 0.97 * pow(1.0 - nv, 5.0); vec3 shine = mirror(reflect(-v, n), 0.45) * min(fresnel, 0.24);
+                float nv = clamp(dot(n, v), 0.0, 1.0), fresnel = 0.03 + 0.97 * pow(1.0 - nv, 5.0); vec3 shine = mirror(reflect(-v, n), wood ? 1.0 : 0.45) * min(wood ? fresnel * 1.5 : fresnel, wood ? 0.60 : 0.24);
                 // Clear fat and juice: the black iron shows through, only thick or frothing juice has colour of its own.
                 vec3 juice = hot ? mix(vec3(0.120, 0.038, 0.006), vec3(0.150, 0.052, 0.010), fizz) : mix(vec3(0.36, 0.050, 0.030), vec3(0.20, 0.012, 0.008), clamp(depth * 0.5, 0.0, 1.0));
                 float cover = wet * (hot ? 0.20 + 0.36 * (1.0 - exp(-0.45 * depth)) : 1.0 - exp(-0.95 * (depth + 0.10)));
-                // Wood drinks the juice: a dark, clear, brownish wetness through which the grain still shows.
-                if (wood) { juice = mix(vec3(0.070, 0.017, 0.007), vec3(0.050, 0.007, 0.003), clamp(depth * 0.4, 0.0, 1.0)); cover = wet * (0.42 + 0.40 * (1.0 - exp(-0.8 * depth))) + 0.16 * smoothstep(0.02, 0.10, depth) * (1.0 - wet); }
+                // A clear liquid stands on the wood: amber where it is thin, deep red where it is deep, its edge drawn sharp; around it the grain is stained.
+                if (wood) { float full = 1.0 - exp(-1.7 * max(0.0, depth - 0.12)); juice = mix(vec3(0.210, 0.046, 0.008), vec3(0.120, 0.0060, 0.0030), full); cover = wet * (0.44 + 0.48 * full); juice *= 1.0 - 0.45 * rim; cover = max(cover, 0.60 * rim); juice = mix(juice, vec3(0.30, 0.135, 0.030), 0.45 * eye + 0.35 * ring); cover += 0.20 * smoothstep(0.02, 0.10, depth) * (1.0 - wet); }
                 juice = mix(juice, vec3(0.62, 0.33, 0.12), 0.8 * bubble.w * bubble.z); cover = max(cover, 0.55 * bubble.w * bubble.z);
                 float stain = hot ? smoothstep(0.05, 0.9, glaze * (0.45 + 0.9 * rough)) * 0.55 * (1.0 - wet) : 0.0; vec3 fond = mix(vec3(0.070, 0.024, 0.008), vec3(0.022, 0.008, 0.004), smoothstep(0.4, 1.3, glaze)) * (0.8 + 0.4 * fine);
                 float shown = clamp(max(shine.r, shine.b), 0.0, 1.0) * wet, alpha = clamp(cover + stain + shown, 0.0, 0.97);

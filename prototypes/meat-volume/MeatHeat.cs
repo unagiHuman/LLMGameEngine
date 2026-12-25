@@ -114,6 +114,14 @@ public sealed class MeatHeat
         Vents = [.. vents.Values];
     }
 
+    private float[] wept = [];
+    /// <summary>Cooked meat that rests lets go of a few hundredths of its water. Returns the grams that seep out of a lump in some seconds of cooking.</summary>
+    internal float Weep(int piece, float seconds)
+    {
+        if (wept.Length == 0) wept = new float[Water.Length]; float sum = 0, part = Math.Min(1, seconds / 110); foreach (int i in active) { if (Cooked[i] < .04f || Water[i] < .4f || soft.PieceOf(i) != piece) continue; float q = (.12f * MathF.Sqrt(Cooked[i]) - wept[i]) * part; if (q <= 0) continue; wept[i] += q; Water[i] -= q; sum += q; }
+        return sum * WaterPerVolume * 1000 * (float)(volume.H * volume.H * volume.H);
+    }
+
     /// <summary>The next new faces were made by teeth: they press more juice out than a blade, and it runs from a few places.</summary>
     public bool Bitten; private int mouths;
 

@@ -150,6 +150,7 @@ internal sealed class MeatCamp(MeatFire fire)
     public static readonly string Glsl = """
         varying vec3 vWorldPosition;
         varying vec3 vNormal;
+        varying vec3 vViewDirection;
         """ + "\n" + MeatFire.Fast + "\n" + """
         // Distance to the nearest crack of a field of cells.
         float cracks(vec2 p) {
@@ -211,11 +212,19 @@ internal sealed class MeatCamp(MeatFire fire)
                 // Dry split wood, scorched where vColor.g is low.
                 float grain = fast(vec3(vUv.y * 24.0, run * 14.0, 2.0) + p * vec3(12.0, 160.0, 160.0)), line = 0.5 + 0.5 * sin(p.z * 1500.0 + 6.0 * big); c = mix(vec3(0.23, 0.150, 0.082), vec3(0.42, 0.305, 0.185), 0.55 * grain + 0.25 * line + 0.2 * mid); if (length(p.xz - vec2(-0.025, 0.480)) < 0.130) { float year = fast(vec3(p.x * 7.0, (p.z + 0.020 * big + 0.010 * sin(p.x * 21.0)) * 210.0, 4.0)); c = mix(vec3(0.33, 0.225, 0.125), vec3(0.56, 0.425, 0.265), 0.60 * year + 0.20 * mid + 0.20 * fine); } c = mix(vec3(0.012, 0.009, 0.007), c, smoothstep(0.1, 0.9, vColor.g)); e = vec3(2.2, 0.28, 0.016) * smoothstep(0.1, 1.0, vColor.r) * step(vColor.r, 0.995) * (0.4 + 0.6 * fine);
             } else if (kind > 18.5) {
-                // A camp pot of thin steel, scoured and dull; soot where the flames have licked it.
-                float line = fast(vec3(atan(n.z, n.x) * 9.0, p.y * 900.0, 3.0)), soot = smoothstep(0.25, 0.75, vColor.g + 0.35 * (mid - 0.5)); c = mix(vec3(0.42, 0.42, 0.43) * (0.75 + 0.35 * line), vec3(0.014, 0.012, 0.011), 0.94 * soot); materialMetallic = 0.75 * (1.0 - soot); rough = mix(0.34 + 0.12 * fine, 0.85, soot);
+                // A camp pot of thin steel that has hung over many fires: black outside with baked soot, tinted by the heat above it, bare at the rim and inside.
+                bool inside = vColor.r > 0.75; float around = atan(n.z, n.x), high = clamp(vUv.y / 0.074, 0.0, 1.0), line = fast(vec3(around * 5.0, vUv.y * 1500.0, 3.0)), smear = fast(vec3(around * 2.6, 1.5, 4.0)), lick = fast(vec3(around * 7.0, high * 2.0, 8.0));
+                float soot = inside ? 0.0 : (1.0 - smoothstep(0.80, 0.93, high + 0.16 * (lick - 0.5) + 0.10 * (mid - 0.5))) * (1.0 - 0.55 * smoothstep(0.72, 0.84, 0.55 * smear + 0.45 * mid)); if (vColor.g > 0.10) soot = 0.35;
+                float hot = inside ? 0.0 : (1.0 - smoothstep(0.66, 0.90, high)) * (1.0 - soot); vec3 steel = vec3(0.30, 0.345, 0.41) * (0.86 + 0.20 * line); steel *= mix(vec3(1.0), mix(vec3(0.95, 0.66, 0.34), vec3(0.42, 0.46, 0.72), smoothstep(0.35, 0.75, lick)), 0.25 * hot); if (inside) steel *= 0.50 + 0.24 * smoothstep(0.10, 0.75, high);
+                // Rolled steel draws every reflection out along the wall: the night above, the fire on one side.
+                vec3 v = normalize(vViewDirection), r = reflect(-v, normalize(n + 0.05 * vec3(line - 0.5, 0.0, 0.5 - line))); float up = smoothstep(-0.25, 0.95, r.y), fire = pow(max(0.0, dot(normalize(vec3(r.x, 0.0, r.z) + 0.0001), normalize(vec3(0.35, 0.0, -0.94)))), 5.0);
+                vec3 seen = mix(vec3(0.020, 0.018, 0.017), vec3(0.120, 0.135, 0.165), up) * (0.35 + 1.30 * smear) + vec3(0.40, 0.21, 0.085) * fire * (inside ? 0.35 : 1.0) * (0.25 + 0.75 * smear) * (1.0 - 0.6 * up); float streak = smoothstep(0.62, 0.80, smear) * (0.6 + 0.4 * line); seen += vec3(0.150, 0.160, 0.185) * streak;
+                c = mix(steel, mix(vec3(0.009, 0.0088, 0.0088), vec3(0.028, 0.0225, 0.019), smoothstep(0.55, 0.85, big * 0.6 + lick * 0.4)), 0.96 * soot); materialMetallic = 1.0; /* soot: hardly a gleam of its own */ rough = mix(0.36 + 0.10 * fine, 0.78 + 0.18 * mid, soot); e = seen * steel * (1.0 - soot) * 1.15 + seen * 0.030 * soot;
             } else if (kind > 17.5) {
                 // Mushrooms and herbs carry their own colour.
-                c = vColor.rgb * (0.84 + 0.32 * fine); rough = clamp(2.0 * run, 0.24, 0.95);
+                c = min(vColor.rgb * (0.84 + 0.32 * fine), vec3(0.95)); rough = clamp(2.0 * run, 0.24, 0.95);
+                // They are thin or pale and moist: light goes about in them, so that the side away from the fire is not black.
+                float near = 1.0 / (1.0 + 7.0 * dot(p - vec3(0.425, 0.05, 0.0), p - vec3(0.425, 0.05, 0.0))); e = c * (vec3(0.045, 0.050, 0.055) * (0.6 + 0.4 * n.y) + vec3(0.110, 0.070, 0.036) * near);
             } else {
                 // A hunter's knife. The second coordinate runs from the edge to the back; its slope in the world tells which way the ground face leans.
                 bool wooden = vUv.x > 15.0; float high = vUv.y; vec3 wx = dFdx(p), wy = dFdy(p); float hx = dFdx(high), hy = dFdy(high); vec3 r1 = cross(wy, n), r2 = cross(n, wx); vec3 rise = (hx * r1 + hy * r2) * sign(dot(wx, r1)); rise /= max(length(rise), 1e-9);

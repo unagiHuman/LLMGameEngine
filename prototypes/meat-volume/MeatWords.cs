@@ -96,6 +96,27 @@ internal sealed class MeatWords
         string word = now < .02f ? "指で押さえている間、塩がかかる" : now < Taste.Bland ? "塩　もう少し" : now <= Taste.Salty ? "塩　ちょうどいい" : "塩　かけすぎ"; Middle(canvas, word, 32, y - 70, now < Taste.Bland ? Pale : now <= Taste.Salty ? Gold : new(1, .35f, .25f), 1);
         canvas.AddPanel(new(x, y, wide, 16), new(.16f, .14f, .12f, 1)); canvas.AddPanel(new(At(Taste.Bland), y, At(Taste.Salty) - At(Taste.Bland), 16), new(.50f, .33f, .10f, 1)); canvas.AddPanel(new(x, y + 4, Math.Max(1, At(now) - x), 8), new(.96f, .94f, .90f, 1)); canvas.AddPanel(new(At(now) - 3, y - 6, 6, 28), new(1, 1, 1, 1)); return canvas.Build();
     }
+    /// <summary>One thing over the fire. At and the ends of the stretches run from 0 to 1. Mood: 0 not yet, 1 good now, 2 too much. Without a bar it is one short line.</summary>
+    public readonly record struct Card(string Name, string State, int Mood, float At, float[] Ends, string Line, bool Call, Vector2 Where, bool Bar);
+    private static readonly Vector3[] Stretch = [new(.40f, .050f, .055f), new(.62f, .17f, .09f), new(1, .62f, .16f), new(.46f, .24f, .12f), new(.17f, .11f, .08f)];
+    private readonly Dictionary<(char, int), Texture2DAsset> glyphs = [];
+    /// <summary>Text whose numbers change all the time: letter by letter, each drawn once.</summary>
+    private float Row(UiCanvas? canvas, string text, int size, float x, float y, Vector3 colour) { foreach (char c in text) { if (canvas is not null) { if (!glyphs.TryGetValue((c, size), out var t)) glyphs[(c, size)] = t = WindowsTextRasterizer.Cook(c.ToString(), new(FontSize: size, Width: size * 2, Height: size * 3 / 2 + 16, Wrap: false, Alignment: TextAlignment.Leading, Weight: 700)).Texture; canvas.AddImage(t, new(x, y, t.Width, t.Height), new(colour, 1)); } x += c < 128 ? size * .62f : size; } return x; }
+    /// <summary>Beside everything that cooks: what it is, how far it is, and how long it still takes. Cards make room for each other.</summary>
+    public UiLayer? Labels(IReadOnlyList<Card> cards)
+    {
+        if (cards.Count == 0) return null; var canvas = new UiCanvas(Width, Height); var taken = new List<UiBounds>(); var ink = new Vector3(.008f, .006f, .005f);
+        foreach (var c in cards.OrderByDescending(c => c.Where.Y))
+        {
+            var tone = c.Mood == 1 ? Gold : c.Mood == 2 ? new Vector3(1, .34f, .22f) : Pale; float w, h; string brief = c.State + (c.Line.Length > 0 ? "　" + c.Line : ""); if (c.Bar) (w, h) = (Math.Max(300, Math.Max(Row(null, c.Name, 25, 0, 0, tone) + Row(null, c.State, 25, 0, 0, tone) + 62, Row(null, c.Line, 25, 0, 0, tone) + 36)), c.Line.Length > 0 ? 116 : 78); else (w, h) = (Row(null, brief, 25, 0, 0, tone) + 28, 42);
+            float x = Math.Clamp(c.Where.X * Width - w / 2, 30, Width - w - 30), y = Math.Clamp(c.Where.Y * Height - h - 14, 30, 880 - h); for (int n = 0; n < 12; n++) { int hit = taken.FindIndex(t => x < t.X + t.Width + 8 && x + w + 8 > t.X && y < t.Y + t.Height + 8 && y + h + 8 > t.Y); if (hit < 0) break; var o = taken[hit]; if (o.Y - h - 10 > 24) y = o.Y - h - 10; else x = o.X + o.Width + 10 + w < Width - 30 ? o.X + o.Width + 10 : Math.Max(30, o.X - w - 10); }
+            taken.Add(new(x, y, w, h)); canvas.AddPanel(new(x, y, w, h), new(ink, .80f)); canvas.AddPanel(new(x, y, 5, h), new(tone, c.Mood == 0 ? .45f : 1)); if (!c.Bar) { Row(canvas, brief, 25, x + 16, y - 6, tone); continue; }
+            Row(canvas, c.Name, 25, x + 18, y - 2, Pale); Row(canvas, c.State, 25, x + w - 16 - Row(null, c.State, 25, 0, 0, tone), y - 2, tone); float left = x + 18, wide = w - 36, from = 0;
+            for (int n = 0; n < c.Ends.Length; n++) { bool here = c.At >= from && (c.At < c.Ends[n] || n == c.Ends.Length - 1); canvas.AddPanel(new(left + wide * from + 1, y + 48, wide * (c.Ends[n] - from) - 2, 14), new(Stretch[c.Ends.Length switch { 5 => n, 4 => n == 3 ? 4 : n, _ => n }], here ? 1 : .55f)); from = c.Ends[n]; }
+            float at = left + wide * Math.Clamp(c.At, .01f, .99f); canvas.AddPanel(new(at - 5, y + 41, 10, 28), new(0, 0, 0, .85f)); canvas.AddPanel(new(at - 3, y + 43, 6, 24), new(1, 1, 1, 1)); if (c.Line.Length > 0) Row(canvas, c.Line, 25, x + 18, y + 66, c.Call ? Gold : Pale);
+        }
+        return canvas.Build();
+    }
     /// <summary>The finished dish: its name, stars and what is to be said of each part, beside it.</summary>
     public UiLayer Served(string title, string[] lines, int stars, float age)
     {
