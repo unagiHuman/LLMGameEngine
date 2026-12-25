@@ -10,6 +10,11 @@ const V = (x, y, z) => new THREE.Vector3(x, y, z), floor = (w, d) => new THREE.M
 let seed = 7; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
+{ // slide: along a wall, not through it, not over the edge
+  const nav = new NavMesh([floor(10, 10), box(0, 2, 10, .4)], {radius: .3}), p = V(-3, 0, 0); for (let i = 0; i < 100; i++) nav.slide(p, .05, .05); assert(Math.abs(p.x - 2) < 1e-6 && p.z > 1.3 && p.z < 1.55, `${p.toArray()}`); for (let i = 0; i < 100; i++) nav.slide(p, .1, 0); assert(p.x > 4.5 && p.x < 5); const far = V(50, 0, 0); assert.equal(nav.slide(far, 1, 0).x, 50);
+  // along the very line where two rectangles of the floor meet: as far in the one as in the other
+  const yard = new NavMesh([floor(20, 20), box(-3, 1, 7, .4), box(4, -5, 3, 3), box(5, 5, 2, 6)], {radius: .35}); let edges = 0; for (const t of yard.tiles.values()) for (const a of t.areas) for (const l of a.links) if (!(l.side & 1)) for (const dz of [-3, 3]) { const z = dz < 0 ? l.lo + .02 : l.hi - .02, go = b => { const at = {}; yard._walk(b, l.at, z, l.at, z + dz, true, at); return Math.abs(at.z - z); }; edges++; assert(Math.abs(go(a) - go(l.to)) < .01, `stuck on the edge at ${l.at}, ${z}`); } assert(edges > 200);
+}
 let longest = 0, sum = 0, paths = 0, least = Infinity;
 for (let round = 0; round < 12; round++) { // Boxes turned any way on a floor. The shortest way: Dijkstra over the corners of the boxes grown by the radius.
   const turned = round % 2, r = .4, boxes = Array.from({length: 14}, () => { const b = box(rnd() * 26 - 13, rnd() * 26 - 13, 1 + 6 * rnd(), 1 + 2 * rnd()); b.rotation.y = turned ? rnd() * 3 : 0; b.updateMatrixWorld(); return b; }), nav = new NavMesh([floor(34, 34), ...boxes], {radius: r, cell: .1});
