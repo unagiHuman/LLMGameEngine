@@ -205,7 +205,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
         const decls = parseDecls(body);
         for (const s of splitTop(sel)) {
           const c = compileSelector(s);
-          if (c) rules.push({match: c.match, spec: c.spec, pseudo: c.pseudo, decls, origin, order: order++, media});
+          if (c) rules.push({match: c.match, tag: c.tag, spec: c.spec, pseudo: c.pseudo, decls, origin, order: order++, media});
         }
       }
     }
@@ -248,18 +248,18 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   function compileSelector(s) {
     const parts = selectorParts(s);
     if (!parts) { note('JS_UI_SELECTOR_UNSUPPORTED', '"' + s + '" (the rule is not applied)'); return null; }
-    const chain = []; let spec = [0, 0, 0], pseudo = null;
+    const chain = []; let spec = [0, 0, 0], pseudo = null, last = null; // last: the tag the element itself must have, if the selector says one
     for (const p of parts) {
       const c = compound(p.text, s); if (!c) return null;
       if (pseudo) { note('JS_UI_SELECTOR_UNSUPPORTED', '"' + s + '" (the rule is not applied)'); return null; }
-      pseudo = c.pseudo; spec = spec.map((v, j) => v + c.spec[j]); chain.push({test: c.test, comb: p.comb});
+      pseudo = c.pseudo; last = c.tag; spec = spec.map((v, j) => v + c.spec[j]); chain.push({test: c.test, comb: p.comb});
     }
-    return {match: selectorMatch(chain), spec, pseudo};
+    return {match: selectorMatch(chain), spec, pseudo, tag: last};
   }
   function compound(t, whole) {
     const parts = simples(t);
     if (!parts) { note('JS_UI_SELECTOR_UNSUPPORTED', '"' + whole + '" (the rule is not applied)'); return null; }
-    const spec = [0, 0, 0], tests = []; let element = null;
+    const spec = [0, 0, 0], tests = []; let element = null, named = null;
     for (const p of parts) {
       if (p === '*') continue;
       if (/^::?(before|after)$/i.test(p) && !element) { element = p.replace(/:/g, '').toLowerCase(); spec[2]++; continue; }
@@ -288,9 +288,9 @@ export function installUi({document, win, measure, image, advances, clipboard, t
         spec[1]++; const t2 = pseudo(name, arg, whole); if (!t2) return null;
         tests.push(t2); continue;
       }
-      spec[2]++; const tag = p.toLowerCase(); tests.push(el => el.localName === tag);
+      spec[2]++; const tag = named = p.toLowerCase(); tests.push(el => el.localName === tag);
     }
-    return {spec, pseudo: element, test: el => tests.every(f => f(el))};
+    return {spec, pseudo: element, tag: named, test: el => tests.every(f => f(el))};
   }
   const selectorIn = s => { const c = compileSelector(s); return c && !c.pseudo ? {test: c.match, spec: c.spec} : null; };
   function pseudo(name, arg, whole) {
@@ -526,13 +526,14 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     const out = only ? styles : new Map();
     const active = {element: [], before: [], after: [], placeholder: [], selection: [], backdrop: [], marker: []}, wasRoot = rootSize; if (apart) rootSize = 16;
     for (const r of allRules) if (!r.media || matchMedia(r.media)) active[r.pseudo ?? 'element'].push(r);
+    const byTag = new Map(), rulesFor = tag => { let l = byTag.get(tag); if (!l) byTag.set(tag, l = active.element.filter(r => !r.tag || r.tag === tag)); return l; };
     const root = {color: [0, 0, 0, 1], 'font-size': 16, 'font-weight': 400, 'line-height': 'normal', 'white-space': 'normal', 'text-align': 'start',
       visibility: 'visible', 'list-style-type': 'disc', 'list-style-position': 'outside', unsized: true, 'pointer-events': 'auto', 'letter-spacing': 'normal', 'accent-color': 'auto', 'text-shadow': 'none', vars: {}, 'font-style': 'normal', 'text-transform': 'none'};
     // el: an element, or one of its pseudo-elements (pseudoOf), whose rules match the element (null when there are none).
     // still: for a copy of the element (<use>), which has no transitions of its own.
     const cascade = (el, parent, kind, host, still) => {
       const decls = [];
-      for (const r of kind ? active[kind] : active.element) if (r.match(host)) for (const d of r.decls) decls.push({d, imp: d.important ? 1 : 0, origin: r.origin, spec: r.spec, order: r.order});
+      for (const r of kind ? active[kind] : rulesFor(host.localName)) if (r.match(host)) for (const d of r.decls) decls.push({d, imp: d.important ? 1 : 0, origin: r.origin, spec: r.spec, order: r.order});
       if (el._svg) for (const d of presented(el)) decls.push({d, imp: 0, origin: 1, spec: [-1, 0, 0], order: 0});
       if (kind && !decls.length) return null;
       let k = 1e9; if (!kind) for (const d of inlineDecls(el)) decls.push({d, imp: d.important ? 1 : 0, origin: 2, spec: [0, 0, 0], order: k++});
