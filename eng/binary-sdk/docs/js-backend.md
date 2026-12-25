@@ -280,7 +280,22 @@ room.onLeave = p => scene.remove(p.object);
 - A moment (a shot, a word): `room.send(message, person?)` and `room.onMessage = (message, person) => ...`. A state (a door, a score): `room.set(key, value)`, `room.get(key)` and
   `room.onChange = (key, value) => ...` (your own changes too); the room keeps it for those who come later, until the last player has gone. Not `set` each frame: that is what `share` is for.
 - Who picks a thing up: `if (await room.claim('nut7')) ...` is true for one player only. `room.set('nut7', undefined)` gives it free again.
-- What nobody owns (enemies, the next round): only where `room.isHost` is true; it moves to another player when that one goes. `room.time` (seconds) is the same for all: moving platforms, countdowns.
+- What nobody owns (enemies, a ball, who was hit) one player looks after, the referee (`room.isHost`). They stay it while they are connected; then another player goes on:
+
+  ```js
+  const shared = room.hosted('wolf', wolf, () => ({hp, target}));   // everybody, with their own Object3D and the same name; null instead of it: gone
+  // each frame:  if (room.isHost) moveWolf(dt);  room.update();    // for the others update() moves it; shared.data is what the referee gave with it
+  room.onAsk = (question, person) => {                              // everybody sets it, it runs at the referee only. person: object, data, info, id (your own questions: room.me)
+    if (question.hit !== 'wolf' || person.object.position.distanceTo(wolf.position) > 20) return false;
+    hp -= 10; room.set('wolf hp', hp); return true;                 // the answer; a promise works too
+  };
+  if (await room.ask({hit: 'wolf'})) spark();                       // undefined: no answer (the connection was lost, 20 s)
+  room.onHost = (person, mine) => { if (mine) ({hp, target} = shared.data ?? {hp, target}); };   // you are the referee now: go on from what the last one said
+  ```
+
+  A question the referee did not answer before leaving goes to the next one: it can be judged twice, so write down what it changes (`room.set`) in the same turn as the answer.
+  Enemies that come and go: keep the list of their names in `room.set('enemies', [...])` and call `hosted` for each in `onChange`. 100 hosted things are the most.
+- `room.time` (seconds) is the same for all: moving platforms, countdowns.
 - `room.onState`: `'lost'` while it tries to come back (15 s keep the place: same `room.id`, nobody sees a leave; `p.away` is true for the others), then `'open'`. `room.close()` leaves.
 - The others are shown about 0.1 to 0.2 s late, more on an uneven connection: do not decide a hit between two fast players by it. Faster than 100 m/s counts as being put there (no drawing on the way).
   Each player decides where they are, so this is for playing together, not proof against cheating. `position` is sent as it is in the object's parent. One object for each player.
@@ -489,7 +504,7 @@ WebGL2 (three.js r174's use, multisampled renderbuffers, blit resolve, multiple 
   transcoder) and `MeshoptDecoder` work unchanged too (Draco, `KHR_texture_basisu`, `EXT_meshopt_compression`): their
   wasm decoders are in the SDK's three at `three/examples/jsm/libs/` (wasm builds only; licenses in `libs/LICENSES.md`),
   e.g. `dracoLoader.setDecoderPath('../node_modules/three/examples/jsm/libs/draco/gltf/')` from `src/index.html`.
-- Network (Windows and the browser build), written as in a browser: `fetch` of http(s) (every method, headers, `FormData`, streams, `AbortSignal`),
+- Network (every platform), written as in a browser: `fetch` of http(s) (every method, headers, `FormData`, streams, `AbortSignal`),
   `WebSocket` (text, Blob, ArrayBuffer), `XMLHttpRequest` (not synchronous), `EventSource`, `navigator.sendBeacon`; images, fonts, sounds and videos from http(s) too.
   A failed request rejects with `TypeError: Failed to fetch` and `JS_FETCH_NETWORK` with the reason on the console (a `--capture` run then exits with 1, as for every console error).
   Answers arrive between frames: a round trip takes one frame at least. The first frame does not wait for a server. Reload and closing the window end every request and socket.
@@ -497,7 +512,10 @@ WebGL2 (three.js r174's use, multisampled renderbuffers, blit resolve, multiple 
     be refused: an answer without `Access-Control-Allow-Origin`, or `http:` / `ws:` from an https page (itch.io is one). A `content-type: application/json` or an own header
     also makes a browser ask first with OPTIONS: the server has to answer that with `Access-Control-Allow-Headers`.
   - Never put a secret key in the game: anyone can read it there. A score sent by a player can be made up; the server has to check what matters.
-  - Stop, named: modules and `importScripts` from http(s) (put the file in the game). On Mac and iOS builds with JavaScriptCore there is no network yet (`JS_FETCH_NETWORK`).
+  - Stop, named: modules and `importScripts` from http(s) (put the file in the game).
+  - iPhone, and the Mac's page on JavaScriptCore: the same, with .NET's client instead of Node's. A server in the same Wi-Fi needs `NSLocalNetworkUsageDescription` in the app's
+    `Info.plist` (the player is asked once; what was asked before the answer fails). iOS closes the connections of an app in the background: `Room` comes back by itself, a `WebSocket` of
+    your own hears `close`. TLS up to 1.2. `close()` without a code reaches the server as 1000. No workers there, so none of theirs.
 - Workers: `new Worker(url, {type})` (classic or module; file:, data: or blob: URLs, so loaders' Blob workers work),
   `postMessage` with transfer, `onmessage` / `onerror`, `terminate()`; inside: `self`, `postMessage`, `close()`,
   `importScripts`, `fetch`, `WebSocket`, `WebAssembly`, and `console` (it reaches the page's console). Each worker is a real thread.

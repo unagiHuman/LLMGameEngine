@@ -1,7 +1,7 @@
 # js-online: several players in one place
 
 `src/index.js`: everybody gathers nuts on one lawn, written with `js/engine/room.js`. The others move smoothly, each nut goes to one
-player, scores and nuts are kept by the room, a lost connection comes back by itself, and without a server the game is played alone.
+player, a boar is moved and judged by one of the players (the referee; the next one goes on when they leave), scores and nuts are kept by the room, a lost connection comes back by itself, and without a server the game is played alone.
 
 ```powershell
 & "$sdk/new-game.ps1" -Template js-three -Name Online -OutputDirectory C:\games\Online
