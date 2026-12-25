@@ -46,6 +46,8 @@ internal sealed class MeatNight(MeatVolume volume, MeatSoft soft, MeatScene scen
     /// <summary>A grain of a loose lump that lies in the fire or beside the rock, or -1; and whether it lies in the fire.</summary>
     public (int Grain, bool Fire) Astray { get; private set; } = (-1, false);
     public float Heart { get; private set; }
+    /// <summary>Of the meat on each stick, or the largest over the fire: its coldest and its warmest mouthful. Neither changes when the meat is only turned.</summary>
+    public (float Cold, float Warm)[] Spans { get; } = new (float, float)[Math.Max(1, scene.Spits.Length)]; public (float Cold, float Warm) Span { get; private set; }
     /// <summary>How much slower the last stretch goes. Meat passes from rare to grey in a few seconds of play; from here on the hands have time to act.</summary>
     public float Pace
     {
@@ -140,10 +142,10 @@ internal sealed class MeatNight(MeatVolume volume, MeatSoft soft, MeatScene scen
         float core = 0; if (frying is not null)
         {
             float middle = frying.Middle.Y; for (int i = 0; i < volume.Inside.Length; i += Every) { if (!volume.Inside[i] || soft.PieceOf(i) != its) continue; bool skinned = false; for (int axis = 0; axis < 3; axis++) skinned |= !volume.Linked(i, axis) || !volume.Linked(i - volume.Step(axis), axis); if (!skinned) continue; frying.Skin++; if (heat.Brown[i] > 2.6f) frying.Black++; if (soft.At(i).Y < middle) { frying.Low++; frying.Under += heat.Brown[i]; } else { frying.High++; frying.Over += heat.Brown[i]; } }
-            core = (Coldest(frying) + Usual(frying)) / 2; // between the coldest mouthful and the usual one: the first alone called too late, and most of the slice was overdone
-            if (scene.Spits.Any(s => s.Carries(its))) core = meal.Foretaste(frying.Own, scene.Eye, scene.Target); // the words must agree with what the tongue says next
+            core = Whole(frying); // between the coldest mouthful and the usual one: the first alone called too late, and most of the slice was overdone
         }
-        if (!meal.Active) { Heart = core; for (int n = 0; n < Cores.Length; n++) Cores[n] = scene.Spits.Length == 0 || !scene.Spits[n].Roasting ? 0 : scene.Spits[n].Carries(its) ? core : lumps.FirstOrDefault(l => scene.Spits[n].Carries(l.Key)).Value is { } far ? meal.Foretaste(far.Own, scene.Eye, scene.Target) : 0; }
+        if (!meal.Active) { Heart = core; for (int n = 0; n < Cores.Length; n++) Cores[n] = scene.Spits.Length == 0 || !scene.Spits[n].Roasting ? 0 : scene.Spits[n].Carries(its) ? core : lumps.FirstOrDefault(l => scene.Spits[n].Carries(l.Key)).Value is { } far ? Whole(far) : 0;
+            Span = frying is null ? default : (Coldest(frying), Warmest(frying)); for (int n = 0; n < Spans.Length; n++) Spans[n] = Cores[n] <= 0 ? default : lumps.FirstOrDefault(l => scene.Spits[n].Carries(l.Key)).Value is { } one ? (Coldest(one), Warmest(one)) : Span; }
         float best = lumps.Count == 0 ? 0 : lumps.Values.Max(Coldest); for (int n = 0; n < scene.Spits.Length; n++) if (scene.Spits[n].ByHand) { if (!scene.Spits[n].Loaded) called[n] = false; else if (Cores[n] >= 54) called[n] = Done[3] = true; /* the words call it ready, so it is */ } Done[3] |= best >= 48;
         if (!Lit && !Away) Go(Aim.Fire); else if (!Done[1]) Go(Aim.Hide); else if (lumps.Count == 0 && !Done[4]) Go(Aim.Meat); else if (!Lit) Go(Aim.Fire); else Go(Done[3] ? Aim.Eat : Aim.Grill);
         bool handled = spit?.Handled == true; float hottest = Cores.Max();
@@ -176,6 +178,7 @@ internal sealed class MeatNight(MeatVolume volume, MeatSoft soft, MeatScene scen
             _ when spit is { ByHand: true, Far: > .145f } && core < 50 => "遠火。時間はかかるが、中までむらなく焼ける",
             _ when core is > 28 and < 45 && Spare => "焼ける間に「台を見る」で、もう 1 本の棒にも肉を刺せる",
             _ when core < 45 => "中はまだ冷たい。じっくり焼く",
+            _ when Span.Cold < 45 && core >= 50 => "まだ冷たい所がある。回しながら、もう少し焼く",
             _ when core < 54.5f => "中はレア。もう少しで、いちばんうまい",
             _ when core < (spit is not null ? 58.5f : 62) => spit is not null ? (spit.ByHand ? "今が食べごろ！　「皿に盛る」か、クリックでかじる" : "今が食べごろ！　肉をクリックしてかじる") : "今が食べごろ！　つかんで、手前へ引き寄せて食べる",
             _ => spit is not null ? (spit.ByHand ? "よく火が通った。「皿に盛る」か、クリックでかじる" : "よく火が通った。肉をクリックしてかじる") : "よく火が通った。つかんで、手前へ引き寄せて食べる",
@@ -183,6 +186,8 @@ internal sealed class MeatNight(MeatVolume volume, MeatSoft soft, MeatScene scen
     }
     // A bite is judged by the coolest quarter of its own meat, so the piece is ready when its coldest mouthful is: patches of 3 cm, scraps left out.
     private static float Coldest(Lump l) { var full = l.Bites.Values.Where(b => b.Count >= 60).ToList(); if (full.Count == 0) full = [l.Peak]; return full.Min(Core); }
+    private static float Warmest(Lump l) { var full = l.Bites.Values.Where(b => b.Count >= 60).ToList(); if (full.Count == 0) full = [l.Peak]; return full.Max(Core); }
+    private static float Whole(Lump l) => (Coldest(l) + Usual(l)) / 2;
     private static float Usual(Lump l) { var full = l.Bites.Values.Where(b => b.Count >= 60).Select(Core).Order().ToList(); return full.Count == 0 ? Core(l.Peak) : full[full.Count / 2]; }
     private static float Core(List<float> peak) { peak.Sort(); return peak.Take(Math.Max(1, peak.Count / 4)).Average(); }
 

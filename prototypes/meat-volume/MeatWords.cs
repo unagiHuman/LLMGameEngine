@@ -69,22 +69,22 @@ internal sealed class MeatWords
         var canvas = new UiCanvas(Width, Height); for (int n = 0; n < 8; n++) canvas.AddPanel(new(0, 908 + n * 12, Width, 172 - n * 12), new(here ? new Vector3(.36f, .17f, .02f) : new(0, 0, 0), here ? .10f : .06f)); Middle(canvas, here ? "離すと食べる" : "ここへ引き寄せて食べる", 36, 978, here ? new(1, .82f, .40f) : Pale, 1); return canvas.Build();
     }
     /// <summary>How done the meat is, from raw to grey, with the best stretch in gold. The mark is the mouthful that would be bitten now.</summary>
-    public UiLayer Doneness(float core, float show)
+    public UiLayer Doneness(float core, float cold, float warm, float show)
     {
         const float x = 560, y = 1000, wide = 800, low = 25, high = 75; float At(float t) => x + wide * Math.Clamp((t - low) / (high - low), 0, 1); var canvas = new UiCanvas(Width, Height); canvas.AddPanel(new(x - 24, y - 52, wide + 48, 100), new(.012f, .008f, .006f, .86f * show));
         foreach (var (from, to, colour, name) in new[] { (low, 45f, new Vector3(.34f, .035f, .045f), "生"), (45f, 54f, new(.56f, .10f, .07f), "レア"), (54f, 59f, new(1, .62f, .16f), "食べごろ"), (59f, 67f, new(.46f, .24f, .12f), ""), (67f, high, new(.20f, .13f, .09f), "焼きすぎ") })
         {
             bool here = core >= from && (core < to || to == high); float a = At(from), b = At(to); canvas.AddPanel(new(a + 1, y, b - a - 2, 16), new(colour, (here ? 1 : .62f) * show)); if (name.Length > 0) Put(canvas, Side(name, 24), (a + b) / 2 - name.Length * 12, y - 46, here ? from == 54 ? Gold : Pale : Dim * 1.5f, show);
         }
-        float at = At(core); canvas.AddPanel(new(at - 6, y - 10, 12, 36), new(0, 0, 0, .8f * show)); canvas.AddPanel(new(at - 3, y - 8, 6, 32), new(1, 1, 1, show)); return canvas.Build();
+        canvas.AddPanel(new(At(cold), y + 20, Math.Max(2, At(warm) - At(cold)), 5), new(1, .93f, .80f, .80f * show)); float at = At(core); canvas.AddPanel(new(at - 6, y - 10, 12, 36), new(0, 0, 0, .8f * show)); canvas.AddPanel(new(at - 3, y - 8, 6, 32), new(1, 1, 1, show)); return canvas.Build();
     }
     /// <summary>The same for one of several, small, above its meat. Here: it is the one the hands turn.</summary>
-    public UiLayer Small(float core, Vector2 at, bool here)
+    public UiLayer Small(float core, float cold, float warm, Vector2 at, bool here)
     {
         const float wide = 210, low = 25, high = 75; float x = Math.Clamp(at.X * Width - wide / 2, 40, Width - wide - 40), y = Math.Clamp(at.Y * Height - 70, 210, Height - 120); float At(float t) => x + wide * Math.Clamp((t - low) / (high - low), 0, 1); var canvas = new UiCanvas(Width, Height); canvas.AddPanel(new(x - 12, y - 42, wide + 24, 70), new(.012f, .008f, .006f, .80f));
         string name = core < 45 ? "生" : core < 54 ? "レア" : core < 59 ? "食べごろ" : core < 67 ? "焼けてきた" : "焼きすぎ"; Put(canvas, Side(name, 24), x + wide / 2 - name.Length * 12, y - 40, core is >= 54 and < 59 ? Gold : Pale, 1);
         foreach (var (from, to, colour) in new[] { (low, 45f, new Vector3(.34f, .035f, .045f)), (45f, 54f, new(.56f, .10f, .07f)), (54f, 59f, new(1, .62f, .16f)), (59f, 67f, new(.46f, .24f, .12f)), (67f, high, new(.20f, .13f, .09f)) }) canvas.AddPanel(new(At(from) + 1, y, At(to) - At(from) - 2, 10), new(colour, .9f));
-        float now = At(core); canvas.AddPanel(new(now - 4, y - 6, 8, 22), new(0, 0, 0, .8f)); canvas.AddPanel(new(now - 2, y - 5, 4, 20), new(1, 1, 1, 1)); if (here) canvas.AddPanel(new(x - 12, y + 25, wide + 24, 3), new(Gold, 1)); return canvas.Build();
+        canvas.AddPanel(new(At(cold), y + 13, Math.Max(2, At(warm) - At(cold)), 4), new(1, .93f, .80f, .80f)); float now = At(core); canvas.AddPanel(new(now - 4, y - 6, 8, 22), new(0, 0, 0, .8f)); canvas.AddPanel(new(now - 2, y - 5, 4, 20), new(1, 1, 1, 1)); if (here) canvas.AddPanel(new(x - 12, y + 25, wide + 24, 3), new(Gold, 1)); return canvas.Build();
     }
     /// <summary>The evening is over: one dish, and what it took.</summary>
     public UiLayer Plate(MeatNight.Summary dish, float age)

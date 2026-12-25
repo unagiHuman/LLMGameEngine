@@ -66,6 +66,7 @@ public sealed class MeatMeal(MeatVolume volume, MeatSoft soft, MeatHeat heat)
     public const float Heaviest = .65f, Morsel = 34;
     public const int Closing = 9, Tearing = 10, Settling = 34, Seen = 150, Lowering = 50; private const float Lean = .42f, Shown = .10f; // how far the near edge is raised: at the teeth, and afterwards so that the bite's curve shows
 
+    private const int Raising = 44; private const float Clear = .018f; private static float Smooth(float x) { x = Math.Clamp(x, 0, 1); return x * x * (3 - 2 * x); } // steps; metres above the straight way
     private enum Phase { None, Lift, Close, Due, Tear, Settle, Show, Lower }
     private Phase phase; private int tick, length, hold; private Vector3 fromHand, toHand, home, eye, forward, up, towards, side; private Quaternion fromTurn, toTurn; private float leaning, now; private bool again; // the lean when the grip was taken, and the present one
     public bool Active => phase != Phase.None;
@@ -85,7 +86,7 @@ public sealed class MeatMeal(MeatVolume volume, MeatSoft soft, MeatHeat heat)
         if (Active) { if (phase is Phase.Show or Phase.Lower) Next(); else again = true; return Answer.Yes; }
         int piece = soft.PieceOf(grain); if (piece < 0) return Answer.Nothing; var own = Own(piece); if (Kilograms(own.Count) > Heaviest) return Answer.TooBig;
         (this.eye, forward) = (eye, Vector3.Normalize(target - eye)); side = Vector3.Normalize(Vector3.Cross(forward, Vector3.UnitY)); up = Vector3.Cross(side, forward); towards = Vector3.Normalize(-(forward with { Y = 0 })); leaning = now = 0;
-        Finished = false; if (!Hold(own)) return Answer.Nothing; home = Grip - moved; ToMouth(own, 44); return Answer.Yes;
+        Finished = false; if (!Hold(own)) return Answer.Nothing; home = Grip - moved; ToMouth(own, Raising); return Answer.Yes;
     }
 
     /// <summary>Lets go of the lump where it is.</summary>
@@ -100,16 +101,6 @@ public sealed class MeatMeal(MeatVolume volume, MeatSoft soft, MeatHeat heat)
         Vector3 mean = default; foreach (int i in own) mean += soft.At(i); mean /= own.Count; float back = own.Max(i => Vector3.Dot(mean - soft.At(i), towards)); var want = mean - towards * back * .35f;
         if (Spits.FirstOrDefault(s => s.Carries(soft.PieceOf(own[0]))) is { } on) Spit = on; else if (!stick) Spit = null;
         if (Spit?.Carries(soft.PieceOf(own[0])) == true) { hold = Spit.Near(soft.PieceOf(own[0]), want); stick = Spit.Held = true; raised = Spit.Lift; stickTurn = Quaternion.Identity; return true; } if (stick) Free(); hold = own.MinBy(i => Vector3.DistanceSquared(soft.At(i), want)); return soft.Grab(soft.At(hold), hold, .045f);
-    }
-
-    /// <summary>The core of the mouthful that a bite would take now from meat on the stick, as <see cref="Taste.Core"/> will say; every seventh grain is looked at.</summary>
-    public float Foretaste(IReadOnlyList<int> own, Vector3 eye, Vector3 target)
-    {
-        if (own.Count == 0) return 0; var way = Vector3.Normalize(target - eye); var towards = Vector3.Normalize(-(way with { Y = 0 })); var side = Vector3.Normalize(Vector3.Cross(way, Vector3.UnitY)); Vector3 mean = default; foreach (int i in own) mean += soft.At(i); mean /= own.Count;
-        // It is lifted leaning, so the edge is sought in that pose.
-        var lean = Quaternion.CreateFromAxisAngle(Vector3.Cross(towards, Vector3.UnitY), Lean); var inward = -Vector3.Transform(towards, lean); var over = Vector3.Transform(Vector3.UnitY, lean); var at = own.Select(i => (Grain: i, P: Vector3.Transform(soft.At(i) - mean, lean))).ToArray();
-        var tip = at.MaxBy(a => Vector3.Dot(a.P, towards) - .3f * MathF.Abs(Vector3.Dot(a.P, side))).P; float low = float.MaxValue, high = float.MinValue; foreach (var a in at) { var p = a.P - tip; if (MathF.Abs(Vector3.Dot(p, side)) > .008f || Vector3.Dot(p, towards) < -.014f) continue; low = Math.Min(low, p.Y); high = Math.Max(high, p.Y); } if (low <= high) tip.Y += (low + high) / 2;
-        var peak = new List<float>(); foreach (var a in at) { var p = a.P - tip; float x = Vector3.Dot(p, side) / Wide, y = Math.Max(0, Vector3.Dot(p, inward)) / Deep; if (x * x + y * y < 1 && MathF.Abs(Vector3.Dot(p, over)) < .032f) peak.Add(heat.Peak[a.Grain]); } if (peak.Count == 0) return 0; peak.Sort(); return peak.Take(Math.Max(1, peak.Count / 4)).Average();
     }
 
     /// <summary>Where the teeth meet the lump: the edge nearest to the eater, rather in the middle than at the side.</summary>
@@ -133,6 +124,12 @@ public sealed class MeatMeal(MeatVolume volume, MeatSoft soft, MeatHeat heat)
     {
         if (Since < int.MaxValue / 2) Since++; if (phase is Phase.None or Phase.Due) return; if (stick ? !Spit!.Loaded : !soft.Holding) { Free(); phase = Phase.None; again = false; return; }
         tick++; float t = Math.Clamp(tick / (float)length, 0, 1), s = phase == Phase.Tear ? 1 - (1 - t) * (1 - t) : t * t * (3 - 2 * t); var hand = Vector3.Lerp(fromHand, toHand, s);
+        // Off the plate first and only then to the eater, and back the same way: drawn straight along, it swept the piece before it off the plate.
+        if (!stick && (phase == Phase.Lift && length == Raising || phase == Phase.Lower))
+        {
+            float way = phase == Phase.Lift ? t : 1 - t, high = Smooth(way / .5f), far = Smooth((way - .28f) / .72f); if (phase == Phase.Lower) (high, far) = (1 - high, 1 - far);
+            hand = Vector3.Lerp(fromHand, toHand, far) with { Y = float.Lerp(fromHand.Y, toHand.Y, high) + Clear * MathF.Sin(MathF.PI * Smooth(way)) };
+        }
         Move(hand, Quaternion.Slerp(fromTurn, toTurn, s)); if (tick < length) return;
         switch (phase)
         {
