@@ -61,9 +61,18 @@ internal sealed class MeatWords
     /// <summary>Words to click. The rectangles are in the picture's 1920 by 1080.</summary>
     public UiLayer? Buttons(IReadOnlyList<(string Text, UiBounds At)> list, Vector2 pointer)
     {
-        if (list.Count == 0) return null; var canvas = new UiCanvas(Width, Height); foreach (var (text, r) in list) { bool on = Inside(r, pointer); canvas.AddPanel(r, new(on ? new Vector3(.30f, .16f, .03f) : new(.03f, .025f, .02f), on ? .92f : .72f)); canvas.AddPanel(new(r.X, r.Y + r.Height - 3, r.Width, 3), new(Gold, on ? 1 : .55f)); Put(canvas, Side(text, 28), r.X + 24, r.Y + 4, on ? Pale : Gold, 1); } return canvas.Build();
+        if (list.Count == 0) return null; var canvas = new UiCanvas(Width, Height); foreach (var (text, r) in list) { bool on = Inside(r, pointer); canvas.AddPanel(r, new(on ? new Vector3(.30f, .16f, .03f) : new(.03f, .025f, .02f), on ? .92f : .72f)); canvas.AddPanel(new(r.X, r.Y + r.Height - 3, r.Width, 3), new(Gold, on ? 1 : .55f)); Put(canvas, Side(text, 28), r.X + 24, r.Y + (r.Height - 52) / 2, on ? Pale : Gold, 1); } return canvas.Build();
     }
     public static bool Inside(UiBounds r, Vector2 at) => at.X * Width >= r.X && at.X * Width < r.X + r.Width && at.Y * Height >= r.Y && at.Y * Height < r.Y + r.Height;
+    /// <summary>A shining line through places of the picture.</summary>
+    public UiLayer Shine(IReadOnlyList<Vector2> way, bool closed, float strong = 1, float thick = 4)
+    {
+        var canvas = new UiCanvas(Width, Height); var full = new Vector2(Width, Height);
+        foreach (var (wide, alpha, colour) in new[] { (thick * 3.2f, .20f, Gold), (thick, .95f, new Vector3(1, .80f, .42f)) })
+            for (int n = closed ? 0 : 1; n < way.Count; n++) { Vector2 a = way[(n + way.Count - 1) % way.Count] * full, b = way[n] * full, d = b - a; float l = d.Length(); if (l < .5f) continue; d /= l; var s = new Vector2(-d.Y, d.X) * (wide / 2); if (wide == thick) { a -= d * .5f; b += d * .5f; } canvas.AddImageQuad(White, new(a - s, b - s, b + s, a + s), new(colour, alpha * strong)); }
+        return canvas.Build();
+    }
+    private static readonly Texture2DAsset White = new(1, 1, [255, 255, 255, 255], TextureColorSpace.Data, TextureFilter.Linear, TextureAddress.Repeat, generateMips: false);
     /// <summary>Shown only when asked for: what the finger can do.</summary>
     public UiLayer Help(string[] lines)
     {

@@ -23,6 +23,8 @@ public sealed partial class MeatSpit
     public bool Eager { get; init; } private int driving; private bool close; private Hold raisedFrom;
     /// <summary>Back to where it was before it was raised, as when the meat on it is eaten.</summary>
     public void Return() { if (Now == Hold.Carried) Now = raisedFrom == Hold.Planted ? Hold.Planted : Hold.Laid; }
+    /// <summary>The blunt and the sharp end as drawn.</summary>
+    internal (Vector3 A, Vector3 B) Ends => (Vector3.Transform(new(-Length, 0, 0), shown), Vector3.Transform(default, shown));
     /// <summary>In the hand, with meat, and not over the fire.</summary>
     public bool Away => Now == Hold.Carried && !nearFire;
     /// <summary>How deep the point is in the meat, how long its way through is, metres; how much of that is enough to carry it.</summary>

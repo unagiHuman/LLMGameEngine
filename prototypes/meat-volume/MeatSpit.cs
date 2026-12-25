@@ -33,6 +33,8 @@ public sealed partial class MeatSpit
     public bool Busy => doing != Doing.Nothing || driving != 0;
     public bool Loaded => stick.Pins.Count > 0 && stick.Pins.Any(p => soft.PieceOf(p.Grain) >= 0);
     public bool Carries(int piece) => piece >= 0 && stick.Pins.Any(p => soft.PieceOf(p.Grain) == piece);
+    /// <summary>A grain of the meat on the stick, or -1.</summary>
+    internal int Pinned => stick.Pins.Where(p => soft.PieceOf(p.Grain) >= 0).Select(p => p.Grain).FirstOrDefault(-1);
     /// <summary>The grain on the stick, of this lump, that is nearest to a point.</summary>
     internal int Near(int piece, Vector3 at) => stick.Pins.Where(p => soft.PieceOf(p.Grain) == piece).MinBy(p => Vector3.DistanceSquared(soft.At(p.Grain), at)).Grain;
     /// <summary>Turns the stick by so much more; it follows as fast as a hand would turn it.</summary>

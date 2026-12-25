@@ -281,6 +281,9 @@ internal sealed class MeatScene
         float s = MathF.Tan(Fov / 2); return (Eye, Vector3.Normalize(forward + right * ((at.X * 2 - 1) * s * 16 / 9) + up * ((1 - at.Y * 2) * s)));
     }
 
+    /// <summary>The drawn surface of one lump, as in the last picture.</summary>
+    internal IEnumerable<Vector3> Shell(int piece) { foreach (var m in meshes.Values) { if (m.Drawn is null) continue; var v = m.Drawn.Vertices; for (int n = 0; n < v.Length; n++) if (Soft.PieceOf(m.Rest[n].Anchor) == piece) yield return v[n].Position; } }
+
     /// <summary>The meat under a window position: the point, and the grain it belongs to.</summary>
     public (int Grain, Vector3 Point)? Pick(Vector2 at)
     {
