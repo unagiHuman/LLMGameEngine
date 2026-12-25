@@ -21,6 +21,12 @@ public readonly record struct Taste(float Grams, float Core, float Crust, float 
     public bool Browned => Crust > .22f;
     /// <summary>0 to 3. Lean venison is best a little red inside, with a browned outside.</summary>
     public int Stars => Burnt || Doneness == Doneness.Raw ? 0 : Math.Max(1, Math.Min(Unsalted ? 2 : 3, (Doneness switch { Doneness.MediumRare => 3, Doneness.WellDone => 1, _ => 2 }) - (Browned ? 0 : 1) + (Tender ? 1 : 0)) - (TooSalty ? 1 : 0));
+    /// <summary>What the eater says, without marks and without advice.</summary>
+    public string Feel => TooSalty ? "しょっぱい！" : (Burnt ? "苦っ……。炭の味がする" : Doneness switch
+    {
+        Doneness.Raw => Browned ? "外はカリッ。中はひんやり" : "ぐにぐにする。生の味だ", _ when !Browned => "やわらかい。やさしい味",
+        Doneness.Rare => "しっとり。赤身の味が濃い", Doneness.MediumRare => "うまい！　肉汁があふれる", Doneness.Medium => "香ばしい。かむほど味が出る", _ => "かたい。あごが疲れる"
+    }) + (Salt >= Bland ? "　塩がきいてる" : "");
     public string Title => Burnt ? "黒こげ" : Doneness switch { Doneness.Raw => "生焼け", Doneness.Rare => "レア", Doneness.MediumRare => "ミディアムレア", Doneness.Medium => "ミディアム", _ => "ウェルダン" };
     public string Words => Salt is null || Burnt || Doneness == Doneness.Raw || !Browned && !TooSalty ? Plain : TooSalty ? "しょっぱい……。塩をかけすぎた" : Unsalted ? Tender ? "やわらかい。塩があれば、もっとうまい" : "塩があれば、もっとうまい"
         : Doneness == Doneness.WellDone ? Tender ? "焼きすぎたが、薄く切ったので食べやすい" : "塩はちょうどいい。焼きすぎて、少しかたい" : Tender ? "うまい！　肉がほどけて、塩が甘みを引き出す" : Stars == 3 ? "うまい！　塩が肉の味を引き立てる" : "塩はちょうどいい。薄く切れば、もっとやわらかい";

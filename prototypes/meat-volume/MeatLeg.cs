@@ -61,6 +61,20 @@ public static class MeatLeg
     public static double Between(int a, int b, P3 p) => a == Bone ? ToBone(p) : b == Bone ? -ToBone(p) : Muscle(a, p) - Muscle(b, p);
     public static P3 Slope(Func<P3, double> f, P3 p) { const double e = 2e-4; return new P3(f(p + new P3(e, 0, 0)) - f(p - new P3(e, 0, 0)), f(p + new P3(0, e, 0)) - f(p - new P3(0, e, 0)), f(p + new P3(0, 0, e)) - f(p - new P3(0, 0, e))).Unit(); }
 
+    // ---- the leg after the butcher: four pieces, each off the bone and apart from the others, still at the place it had in the leg ----
+    private const double Clear = .0030;
+    /// <summary>The muscle and, for a slice, between which two places along the leg it was sawn off.</summary>
+    private static readonly (int Muscle, double From, double To)[] portions = [(4, -1, 1), (2, .012, .040), (1, .018, .044), (3, .050, .098)];
+    /// <summary>The lowest point of the whole leg: the rock lies there, also below the pieces.</summary>
+    public const float Low = -.0553f;
+    public static double Portions(P3 p)
+    {
+        double best = 1; Span<double> d = stackalloc double[Muscles + 1]; for (int n = 1; n <= Muscles; n++) d[n] = Muscle(n, p); double bone = ToBone(p), rough = .0010 * Math.Sin(p.X * 41 + 1.3) * Math.Cos(p.Z * 47 - .4) + .0006 * Math.Sin(p.X * 73 - p.Y * 65 + p.Z * 51);
+        foreach (var (m, from, to) in portions) { double next = 1; for (int n = 1; n <= Muscles; n++) if (n != m) next = Math.Min(next, d[n]); best = Math.Min(best, Math.Max(-Join(Math.Min(-d[m] - rough, bone - Clear), (next - d[m]) / 2 - Clear, .006), Math.Max(from - p.X, p.X - to))); } return best;
+    }
+    public static byte Portion(P3 p) { int best = 1; double near = double.MaxValue; foreach (var (m, from, to) in portions) { double d = Math.Max(Muscle(m, p), Math.Max(from - p.X, p.X - to)); if (d < near) (near, best) = (d, m); } return (byte)best; }
+    public static bool Sawn(P3 p) { foreach (var (m, from, to) in portions) if (Muscle(m, p) < 0 && (Math.Abs(p.X - from) < 2e-5 || Math.Abs(p.X - to) < 2e-5)) return true; return false; }
+
     /// <summary>The same muscles for the picture: which one a place belongs to, and how far the nearest seam is.</summary>
     public static string Glsl()
     {

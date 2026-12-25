@@ -45,6 +45,14 @@ public sealed class MeatSoft
     public bool PlateOpen;
     /// <summary>A small grate at the height of the plate: middle and half size.</summary>
     public (Vector2 Middle, Vector2 Half)? Net;
+    /// <summary>What lies in the fire place: the height of embers and logs at a point, and the way out of them.</summary>
+    public Func<Vector3, (float High, Vector3 Way)?>? Bed;
+    /// <summary>Lays a whole lump somewhere else, turned, before anything moved: its lowest point comes to a height.</summary>
+    public void Put(int piece, Quaternion turn, Vector2 to, float low)
+    {
+        Vector3 mean = default; int many = 0; float down = float.MaxValue; for (int i = 0; i < volume.Inside.Length; i++) if (volume.Inside[i] && PieceOf(i) == piece) { mean += At(i); many++; } if (many == 0) return; mean /= many; for (int i = 0; i < volume.Inside.Length; i++) if (volume.Inside[i] && PieceOf(i) == piece) down = Math.Min(down, Vector3.Transform(At(i) - mean, turn).Y);
+        var done = new HashSet<int>(); var there = new Vector3(to.X, low - down, to.Y); for (int n = 0; n < cellCount; n++) if (cells[n].Alive && cells[n].Piece == piece) { cells[n].Turn = Quaternion.Normalize(turn * cells[n].Turn); cells[n].Asleep = false; for (int k = 0; k < 8; k++) if (done.Add(corners[n * 8 + k])) { ref var p = ref x[corners[n * 8 + k]]; p = there + Vector3.Transform(p - mean, turn); v[corners[n * 8 + k]] = default; } } Schedule();
+    }
     public Vector2 PlateMiddle, PlateHalf; public float PlateTop = float.NegativeInfinity;
     /// <summary>No cell counts as emptier than this, so no corner becomes too light to stay calm.</summary>
     public float LeastFill { get; init; } = .2f;
@@ -772,6 +780,7 @@ public sealed class MeatSoft
         float qx = PlateHalf.X - MathF.Abs(p.X - PlateMiddle.X), qz = PlateHalf.Y - MathF.Abs(p.Z - PlateMiddle.Y), over = PlateTop - p.Y;
         if (!PlateOpen && qx > 0 && qz > 0 && over > 0) { deep = over; normal = Vector3.UnitY; if (over > .01f && Math.Min(qx, qz) < over) { deep = Math.Min(qx, qz); normal = qx < qz ? new Vector3(MathF.Sign(p.X - PlateMiddle.X), 0, 0) : new Vector3(0, 0, MathF.Sign(p.Z - PlateMiddle.Y)); } }
         if (Net is { } net && over > 0 && over < .03f && MathF.Abs(p.X - net.Middle.X) < net.Half.X && MathF.Abs(p.Z - net.Middle.Y) < net.Half.Y) { deep = over; normal = Vector3.UnitY; }
+        if (over > 0 && Bed?.Invoke(p) is { } coals && coals.High > p.Y && p.Y > coals.High - .03f) { deep = (coals.High - p.Y) * coals.Way.Y; normal = coals.Way; }
         if (Dish?.Top(p) is { } wood && wood.High > p.Y && p.Y > wood.High - .05f) { deep = (wood.High - p.Y) * wood.Way.Y; normal = wood.Way; }
         return (deep, normal);
     }

@@ -80,11 +80,12 @@ public sealed class MeatHeat
     }
 
     /// <summary>Lumps that only rest. Cooking time runs fast; at that speed the heat of the crust would overcook them.</summary>
-    public Func<int, bool>? Rests; private const float Resting = .15f; private bool[] rests = []; private bool anyRests;
-    private float Slow(int grain) => anyRests && rests[grain] ? Resting : 1;
+    public Func<int, bool>? Rests; internal const float Resting = .15f; private float[] rests = []; /// <summary>How fast time passes for a lump, in place of the above.</summary>
+    public Func<int, float>? Tempo; private bool anyRests;
+    private float Slow(int grain) => anyRests ? rests[grain] : 1;
     private void Mark()
     {
-        anyRests = false; if (Rests is null) return; if (rests.Length == 0) rests = new bool[Temperature.Length]; int last = int.MinValue; bool now = false; foreach (int i in active) { int piece = soft.PieceOf(i); if (piece != last) { last = piece; now = piece >= 0 && Rests(piece); anyRests |= now; } rests[i] = now; }
+        anyRests = false; if (Rests is null && Tempo is null) return; if (rests.Length == 0) { rests = new float[Temperature.Length]; Array.Fill(rests, 1); } int last = int.MinValue; float now = 1; foreach (int i in active) { int piece = soft.PieceOf(i); if (piece != last) { last = piece; now = piece < 0 ? 1 : Tempo is { } tempo ? tempo(piece) : Rests!(piece) ? Resting : 1; anyRests |= now != 1; } rests[i] = now; }
     }
     private bool[] foot = []; private Gather[] sums = [];
 

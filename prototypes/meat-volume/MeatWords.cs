@@ -64,6 +64,12 @@ internal sealed class MeatWords
         if (list.Count == 0) return null; var canvas = new UiCanvas(Width, Height); foreach (var (text, r) in list) { bool on = Inside(r, pointer); canvas.AddPanel(r, new(on ? new Vector3(.30f, .16f, .03f) : new(.03f, .025f, .02f), on ? .92f : .72f)); canvas.AddPanel(new(r.X, r.Y + r.Height - 3, r.Width, 3), new(Gold, on ? 1 : .55f)); Put(canvas, Side(text, 28), r.X + 24, r.Y + 4, on ? Pale : Gold, 1); } return canvas.Build();
     }
     public static bool Inside(UiBounds r, Vector2 at) => at.X * Width >= r.X && at.X * Width < r.X + r.Width && at.Y * Height >= r.Y && at.Y * Height < r.Y + r.Height;
+    /// <summary>Shown only when asked for: what the finger can do.</summary>
+    public UiLayer Help(string[] lines)
+    {
+        var canvas = new UiCanvas(Width, Height); canvas.AddPanel(new(360, 190, 1200, 700), new(.012f, .009f, .007f, .90f)); canvas.AddPanel(new(360, 190, 1200, 3), new(Gold, .8f)); Middle(canvas, "手の使い方", 44, 220, Pale, 1);
+        for (int n = 0; n < lines.Length; n++) Put(canvas, Side(lines[n], 34), 450, 322 + n * 66, Pale, 1); return canvas.Build();
+    }
     /// <summary>Beside the pointer: what a press would do there.</summary>
     public UiLayer Mark(string text, Vector2 at)
     {

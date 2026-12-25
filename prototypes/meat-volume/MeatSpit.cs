@@ -30,7 +30,7 @@ public sealed partial class MeatSpit
     public bool Held { get; set; }
     /// <summary>The sharp end.</summary>
     public Vector3 Point => tip;
-    public bool Busy => doing != Doing.Nothing;
+    public bool Busy => doing != Doing.Nothing || driving != 0;
     public bool Loaded => stick.Pins.Count > 0 && stick.Pins.Any(p => soft.PieceOf(p.Grain) >= 0);
     public bool Carries(int piece) => piece >= 0 && stick.Pins.Any(p => soft.PieceOf(p.Grain) == piece);
     /// <summary>The grain on the stick, of this lump, that is nearest to a point.</summary>
@@ -58,7 +58,7 @@ public sealed partial class MeatSpit
         if (Busy || !soft.GrabMiddle(which)) return false; grain = which; from = soft.Hand; serve = dish; level = Quaternion.Identity; Go(Doing.Carry); if (dish is null) spot = there; return true;
     }
     /// <summary>Draws the stick out and lays the meat back on the board.</summary>
-    public void Off(MeatDish? dish = null) { if (Busy || !Loaded || Held) return; serve = dish; level = Quaternion.Identity; if (dish is not null) { var flat = dir with { Y = 0 }; float side = flat.X < 0 ? -1 : 1; level = Lead(Lift, Vector3.Normalize(new Vector3(.96f, 0, -.26f) * side)) * Quaternion.Inverse(Lift); } grain = stick.Pins.First(p => soft.PieceOf(p.Grain) >= 0).Grain; if (soft.GrabMiddle(grain)) { from = soft.Hand; stick.Pins.Clear(); if (ByHand) { tip = At + dir * ahead; Now = Hold.Back; } Go(ByHand ? Doing.Carry : Doing.Pull); } }
+    public void Off(MeatDish? dish = null, Vector3? there = null) { if (Busy || !Loaded || Held) return; serve = dish; level = Quaternion.Identity; if (dish is not null) { var flat = dir with { Y = 0 }; float side = flat.X < 0 ? -1 : 1; level = Lead(Lift, Vector3.Normalize(new Vector3(.96f, 0, -.26f) * side)) * Quaternion.Inverse(Lift); } grain = stick.Pins.First(p => soft.PieceOf(p.Grain) >= 0).Grain; if (soft.GrabMiddle(grain)) { from = soft.Hand; stick.Pins.Clear(); if (ByHand) { tip = At + dir * ahead; Now = Hold.Back; } Go(ByHand ? Doing.Carry : Doing.Pull); if (there is { } wanted) spot = wanted; } }
     private void Go(Doing next) { doing = next; tick = 0; if (next == Doing.Carry && ByHand) spot = serve is { } d ? Space(d, soft.PieceOf(grain)) : Room(soft.PieceOf(grain)); }
     private Vector3 spot; private MeatDish? serve; private Quaternion level = Quaternion.Identity;
     /// <summary>The same on the plate: in its middle, or beside what lies there already.</summary>

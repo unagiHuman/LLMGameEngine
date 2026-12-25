@@ -27,6 +27,18 @@ public sealed class MeatFire
     public float Embers(float x, float z) { float a = (x - Middle.X) / .125f, b = (z - Middle.Y) / .150f; return Ground + .042f * Math.Max(0, 1 - MathF.Pow(a * a + b * b, 1.4f)); }
     public bool Over(Vector3 p) { float a = (p.X - Middle.X) / .140f, b = (p.Z - Middle.Y) / .165f; return a * a + b * b < 1; }
 
+    /// <summary>The logs: direction, where the inner and the outer end lie, thickness.</summary>
+    internal static readonly (float Angle, float Near, float Far, float Thick)[] Logs = [(.35f, .045f, .29f, .019f), (1.95f, .070f, .27f, .016f), (2.65f, .055f, .20f, .015f), (-.75f, .050f, .20f, .020f), (-1.75f, .055f, .19f, .017f), (1.20f, .085f, .30f, .014f)];
+    /// <summary>Meat may be laid straight on the embers.</summary>
+    public bool Open { get; init; }
+    /// <summary>The height of embers and logs below a point, and the way out of them; null beside the fire.</summary>
+    public (float High, Vector3 Way)? Bed(Vector3 p)
+    {
+        float dx = p.X - Middle.X, dz = p.Z - Middle.Y; if (dx * dx + dz * dz > .32f * .32f) return null; float high = Over(p) ? Embers(p.X, p.Z) + .004f : Ground; var way = Vector3.UnitY;
+        foreach (var (angle, near, far, thick) in Logs) { var (s, c) = MathF.SinCos(angle); float along = dx * c + dz * s, aside = dz * c - dx * s; if (along < near || along > far || MathF.Abs(aside) >= thick) continue; float t = (along - near) / (far - near), rise = MathF.Sqrt(thick * thick - aside * aside), y = Ground + .046f + (thick * .8f - .046f) * t + rise; if (y > high) { high = y; way = Vector3.Normalize(new Vector3(-s * aside, Math.Max(rise, thick * .4f), c * aside)); } }
+        return high > Ground ? (high, way) : null;
+    }
+
     // ---- heat ------------------------------------------------------------------------------------------------------
     /// <summary>How much of the embers a face sees, 0..1.5, and how firmly a bar presses on it, 0..1.</summary>
     internal (float Glow, float Press) At(Vector3 p, Vector3 way)
@@ -36,6 +48,7 @@ public sealed class MeatFire
             // Glowing embers and the flames above them, seen from a distance: the square of it counts, and only faces turned to the fire are warmed.
             var to = new Vector3(Middle.X, Ground + .060f, Middle.Y) - p; float d2 = to.LengthSquared(), warm = Strength * Math.Min(1.35f, .0215f / (d2 + .004f)) * Math.Clamp(.28f + .72f * Vector3.Dot(way, to) / MathF.Sqrt(d2 + 1e-9f), 0, 1), flare = 0; if (warm < .004f) return default;
             for (int n = 0; n < flareCount; n++) { ref readonly var f = ref flares[n]; float dx = p.X - f.At.X, dz = p.Z - f.At.Z; flare += f.Now * MathF.Exp(-(dx * dx + dz * dz) / (.026f * .026f)); } float bar = 0; if (way.Y < -.3f && p.Y < Top + .02f && OnNet(p, 0)) { float over = Math.Max(0, p.Y - Top), aside = MathF.Abs(MathF.IEEERemainder(p.X - NetMiddle.X, Pitch)); warm *= 1 - .75f * Math.Clamp((Shade - aside) / .002f, 0, 1) * (1 - over / .02f); bar = Strength * MathF.Exp(-Math.Max(0, over - .0006f) / .0011f) * Math.Clamp((Bar - aside) / .001f + .5f, 0, 1); }
+            if (Open && Over(p) && p.Y - Embers(p.X, p.Z) is < .100f and var above) return (Math.Max(warm, Strength * (way.Y < .3f ? 2.1f : 1.1f) * Math.Clamp(1.25f - above / .08f, 0, 1)), 0); // laid on the embers it chars
             return (warm * (1 + Math.Min(.8f, .6f * flare)), bar);
         }
         float up = p.Y - Top, x = MathF.Abs(p.X - Middle.X) / Half.X, z = MathF.Abs(p.Z - Middle.Y) / Half.Y; if (up > Reach || up < -.1f || x > 1.15f || z > 1.15f) return default;

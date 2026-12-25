@@ -132,7 +132,7 @@ internal sealed class MeatCamp(MeatFire fire)
             }
             // Kindling set up like a tent.
             for (int n = 0; n < 26; n++) { float a = n * 2.4f, d = Range(r, .45f, .75f); var foot = On(a, d) with { Y = ground + .002f }; var tip = On(a + Range(r, 2.7f, 3.5f), Range(r, .02f, .16f)) with { Y = ground + Range(r, .055f, .085f) }; Add(Vector3.Lerp(foot, tip, .6f), .7f, 0, .85f, () => wood.Rod(foot, tip, Range(r, .0018f, .0040f), 7, 7, .35f, 6, n + 200, new(0, .004f, 0), .3f)); }
-            foreach (var (a, near, far, thick) in new[] { (.35f, .045f, .29f, .019f), (1.95f, .070f, .27f, .016f), (2.65f, .055f, .20f, .015f), (-.75f, .050f, .20f, .020f), (-1.75f, .055f, .19f, .017f), (1.20f, .085f, .30f, .014f) })
+            foreach (var (a, near, far, thick) in MeatFire.Logs)
             {
                 var d = new Vector3(MathF.Cos(a), 0, MathF.Sin(a)); Vector3 p = m + d * near + new Vector3(0, .046f, 0), q = m + d * far + new Vector3(0, thick * .8f, 0); Add(p, .8f, 0, 1, () => wood.Rod(p, q, thick, 18, 1, .35f, 14, (int)(a * 10), new(0, .004f, 0)));
             }

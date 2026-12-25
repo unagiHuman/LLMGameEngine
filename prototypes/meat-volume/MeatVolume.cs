@@ -48,7 +48,7 @@ public sealed class MeatVolume
 
     /// <param name="distance">Signed distance to the uncut outer surface, negative inside.</param>
     /// <param name="kind">What each place is made of, when the meat has muscles and bone. Between two kinds the meat can part along the seam.</param>
-    public MeatVolume(P3 size, double grain, Func<P3, double> distance, Func<P3, byte>? kind = null)
+    public MeatVolume(P3 size, double grain, Func<P3, double> distance, Func<P3, byte>? kind = null, Func<P3, bool>? sawn = null)
     {
         H = grain; Distance = distance;
         // Two empty layers around the meat, so every surface cell lies inside the lattice.
@@ -77,7 +77,7 @@ public sealed class MeatVolume
                 for (int n = 0; n < 24; n++) { double m = (lo + hi) / 2; if (distance(a + (b - a) * m) < 0 == Inside[i]) lo = m; else hi = m; }
                 P3 p = a + (b - a) * lo; const double e = 1e-5;
                 var g = new P3(distance(p + new P3(e, 0, 0)) - distance(p - new P3(e, 0, 0)), distance(p + new P3(0, e, 0)) - distance(p - new P3(0, e, 0)), distance(p + new P3(0, 0, e)) - distance(p - new P3(0, 0, e))).Unit();
-                int slot = NewSlot(i, axis); Set(slot, lo, g, false); Set(slot + 1, lo, g, false);
+                int slot = NewSlot(i, axis); bool cut = sawn?.Invoke(p) == true; if (cut && !Inside[i]) g *= -1; /* a blade's direction, not the way out */ Set(slot, lo, g, cut); Set(slot + 1, lo, g, cut);
             }
         }
         if (kind is not null) { Kind = new byte[Inside.Length]; Parallel.For(0, Nz, z => { for (int y = 0; y < Ny; y++) for (int x = 0; x < Nx; x++) { int i = Index(x, y, z); if (Inside[i]) Kind[i] = kind(Position(x, y, z)); } }); }

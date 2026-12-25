@@ -19,6 +19,12 @@ public sealed partial class MeatSpit
     /// <summary>Set: the player does it all by hand, and there are no forked stakes.</summary>
     public bool ByHand { get; init; }
     public Hold Now { get; private set; }
+    /// <summary>For play without lessons: a stick let go at the meat goes in by itself, it is laid down where the hand leaves it, and a finger finds it more easily.</summary>
+    public bool Eager { get; init; } private int driving; private bool close; private Hold raisedFrom;
+    /// <summary>Back to where it was before it was raised, as when the meat on it is eaten.</summary>
+    public void Return() { if (Now == Hold.Carried) Now = raisedFrom == Hold.Planted ? Hold.Planted : Hold.Laid; }
+    /// <summary>In the hand, with meat, and not over the fire.</summary>
+    public bool Away => Now == Hold.Carried && !nearFire;
     /// <summary>How deep the point is in the meat, how long its way through is, metres; how much of that is enough to carry it.</summary>
     public float Depth { get; private set; } public float Through { get; private set; }
     public bool Enough => Depth >= Math.Min(Shallow, .6f * Through);
@@ -44,7 +50,7 @@ public sealed partial class MeatSpit
     public float? Under(Vector3 eye, Vector3 way) => Under(eye, way, out _);
     public float? Under(Vector3 eye, Vector3 way, out float best)
     {
-        best = .013f; float? far = null; for (int n = 0; n <= 36; n++) { float s = n / 36f * Length; if (Loaded && MathF.Abs(s - ahead) < Through / 2 + .004f) continue; var p = tip - dir * s - eye; float along = Vector3.Dot(p, way), miss = (p - way * along).Length(); if (along > 0 && miss < best) (best, far) = (miss, along); }
+        best = Eager ? .021f : .013f; float? far = null; for (int n = 0; n <= 36; n++) { float s = n / 36f * Length; if (Loaded && MathF.Abs(s - ahead) < Through / 2 + .004f) continue; var p = tip - dir * s - eye; float along = Vector3.Dot(p, way), miss = (p - way * along).Length(); if (along > 0 && miss < best) (best, far) = (miss, along); }
         return far;
     }
     /// <summary>The height at which the hand moves the stick.</summary>
@@ -80,17 +86,17 @@ public sealed partial class MeatSpit
     {
         switch (Now)
         {
-            case Hold.Hand: Now = Hold.Back; return true;
+            case Hold.Hand: if (Eager && close && !Refused) { driving = 1; return true; } Now = Hold.Back; return true;
             case Hold.Press: case Hold.Inside:
-                soft.PokeEnd(); if (!Enough || Now == Hold.Press) { soft.Release(); Now = Hold.Back; return false; }
+                if (Eager && driving == 0 && Depth < Through) { driving = 1; return true; } soft.PokeEnd(); if (!Enough || Now == Hold.Press) { soft.Release(); Now = Hold.Back; return false; }
                 float inside = Math.Min(Depth, Through); ahead = Depth - inside / 2; At = tip - dir * ahead; Lift = Lead(Quaternion.Identity, dir); Roll = want = 0; int held = soft.PinAlong(stick, soft.PieceOf(lump), At, Lift, inside / 2); soft.Release(); if (held < 4) { stick.Pins.Clear(); Now = Hold.Back; return false; }
                 Through = inside; Now = Hold.Laid; (laidAt, laidWay) = (At, dir); return true;
-            case Hold.Carried: if (nearFire) { Now = Hold.Planted; Popped = 3; } else Now = Hold.Laid; return true;
+            case Hold.Carried: if (nearFire) { Now = Hold.Planted; Popped = 3; } else { Now = Hold.Laid; if (Eager) laidAt = new(Math.Clamp(At.X, -.20f, .19f), laidAt.Y, Math.Clamp(At.Z, -.19f, .19f)); } return true;
             default: return true;
         }
     }
     /// <summary>Lifts stick and meat, with the hand at a point.</summary>
-    public void Raise(Vector3 at) { if (Now is not (Hold.Laid or Hold.Planted) || Busy || Held) return; Now = Hold.Carried; carry = at - At; point = at; }
+    public void Raise(Vector3 at) { if (Now is not (Hold.Laid or Hold.Planted) || Busy || Held) return; raisedFrom = Now; Now = Hold.Carried; carry = at - At; point = at; }
     /// <summary>How far round the fire a stick may stand: from the edge of the rock, along the front, to the stones behind it.</summary>
     public const float Leftmost = -.62f, Rightmost = 1.75f; private Vector3 foot;
     /// <summary>Beside the fire: the hand takes the foot of the stick, and moves it over the ground, the meat with it.</summary>
@@ -134,6 +140,7 @@ public sealed partial class MeatSpit
     {
         if (side != 0 && Other?.AtFire != true) side = 0;
         const float dt = MeatSoft.StepTime; if (Now is Hold.Laid or Hold.Planted or Hold.Carried && !Loaded && !Busy && !Held) { Now = Hold.Back; stick.Pins.Clear(); tip = At + dir * ahead; }
+        if (driving > 0) { driving++; point += Vector3.Normalize(dir with { Y = 0 }) * (.24f * dt); if (Now == Hold.Inside && Depth >= Through + .012f || driving > 200) { driving = -1; LetGo(); driving = 0; } }
         switch (Now)
         {
             case Hold.Lying: tip = LyingTip; dir = Vector3.UnitX; break;
@@ -141,7 +148,7 @@ public sealed partial class MeatSpit
             {
                 run = Vector3.Lerp(run, (point - last) / dt, .18f); last = point;
                 var aim = Aim(point); var flat = (aim - point) with { Y = 0 }; float far = flat.Length(); if (far > .01f) { flat /= far; float turn = MathF.Atan2(Vector3.Cross(dir with { Y = 0 }, flat).Y, Vector3.Dot(dir with { Y = 0 }, flat)); dir = Vector3.Normalize(Vector3.Transform(dir, Quaternion.CreateFromAxisAngle(Vector3.UnitY, Math.Clamp(turn, -6 * dt, 6 * dt)))); }
-                flat = Vector3.Normalize(dir with { Y = 0 }); var chord = Chord(point, flat); Refused = false; var goal = point with { Y = table + .030f } + flat * grip; Vector3 way = flat;
+                flat = Vector3.Normalize(dir with { Y = 0 }); var chord = Chord(point, flat); Refused = false; close = chord is { } gate && Vector3.Distance(tip, gate.In) < .05f; var goal = point with { Y = table + .030f } + flat * grip; Vector3 way = flat;
                 if (chord is { } c && Vector3.Dot(c.In - point, flat) is var gap && gap - grip < .06f) { way = Vector3.Normalize(c.Out - c.In); goal = c.In + way * (grip - gap); if (tooHeavy.Contains(lump)) Refused = gap <= grip + .004f; else if (gap <= grip && Vector3.Distance(tip, c.In) < .02f && Vector3.Dot(run, flat) is > .012f and var ahead1 && ahead1 > .80f * (run with { Y = 0 }).Length()) /* pushed at, not brushed along */ { entry = c.In; Through = Vector3.Distance(c.In, c.Out); dir = way; tip = entry; Depth = inward = 0; off = Vector3.Dot(point, flat); pushed = point; Now = Hold.Press; if (soft.GrabMiddle(lump)) soft.Poke(entry, .016f); break; } if (gap < grip) goal = c.In - way * .002f; }
                 dir = Vector3.Normalize(Vector3.Lerp(dir, way, .25f)); tip += Limit((goal - tip) * .35f, 1.4f * dt); break;
             }
@@ -159,10 +166,10 @@ public sealed partial class MeatSpit
                 if (Depth > Through - .012f && left > -.005f) soft.PokeBy(dir * Math.Clamp(.007f - left * .58f, 0, .008f)); else if (Depth > Through - .012f) { if (was <= Through + .005f && Depth > Through + .005f) Popped = 2; soft.PokeBy(default); } else soft.PokeBy(dir * inward);
                 tip = entry + dir * Depth; if (Depth < .004f && push < 0) { soft.PokeEnd(); soft.Release(); tip -= dir * .01f; Now = Hold.Hand; } break;
             }
-            case Hold.Laid: At += Limit((laidAt - At) * .14f, .6f * dt); Lift = Lead(Lift, laidWay, .12f); break;
+            case Hold.Laid: if (Held) break; At += Limit((laidAt - At) * .14f, .6f * dt); Lift = Lead(Lift, laidWay, .12f); break;
             case Hold.Carried:
             {
-                var to = point - carry * .5f; var from = (to - middle) with { Y = 0 }; float far = from.Length(); nearFire = far < Fork && to.X > middle.X - .17f || to.X > middle.X - .10f; if (nearFire) Place(from, 0); else { if (side != 0 && Other is not null) Other.side = 0; side = 0; }
+                var to = point - carry * .5f; var from = (to - middle) with { Y = 0 }; float far = from.Length(); nearFire = Eager ? far < .33f && to.X > middle.X - .17f : far < Fork && to.X > middle.X - .17f || to.X > middle.X - .10f; if (nearFire) Place(Eager ? from * .6f : from, 0); else { if (side != 0 && Other is not null) Other.side = 0; side = 0; }
                 var (at, way) = Stood(); if (!nearFire) { at = to with { Y = table + .105f }; way = Vector3.Normalize(laidWay with { Y = 0 } * .92f + Vector3.UnitY * .38f); } At += Limit((at - At) * .13f, .75f * dt); Lift = Lead(Lift, way, .09f); break;
             }
             case Hold.Planted: { var (at, way) = Stood(); if (!Held) { At += Limit((at - At) * .12f, .5f * dt); Lift = Lead(Lift, way, .10f); } break; }
