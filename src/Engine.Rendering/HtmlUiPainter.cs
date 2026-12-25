@@ -80,7 +80,6 @@ public sealed partial class HtmlUiPainter(IHtmlTextRasterizer text)
 {
     private readonly Dictionary<string, (Texture2DAsset Texture, long Used)> textures = new(StringComparer.Ordinal);
     private long frame;
-    private bool quadLimitNoted;
     public Action<string> Note { get; init; } = _ => { };
 
     /// <summary>The layer for one display list (null when it draws nothing).</summary>
@@ -100,9 +99,7 @@ public sealed partial class HtmlUiPainter(IHtmlTextRasterizer text)
         int quads = 0, width = output.Width, height = output.Height; var flat = new Sink(output, Room) { Cached = Cached };
         bool Room(int n)
         {
-            if (quads + n <= UiCanvas.MaximumQuads) { quads += n; return true; }
-            if (!quadLimitNoted) { quadLimitNoted = true; Note($"the page's visible HTML needs more than {UiCanvas.MaximumQuads} engine UI quads; the rest is not drawn"); }
-            return false;
+            quads += n; return true; // a page has as many as it needs: the overlay's buffer grows (UiCanvas.Browser)
         }
         double page = scale;
         float S(double v) => (float)(v * scale);

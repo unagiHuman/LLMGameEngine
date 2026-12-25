@@ -4,13 +4,15 @@
 // the tree with capture and bubble phases and on<type> handlers, like a browser. What differs from a browser is
 // listed in spec/js-backend-browser-surface-v1.md ("黙って違う所").
 import {Target} from './dom.js';
-import {Context2D, ImageData} from './canvas2d.js';
+import {Context2D, ImageData, Path2D, CanvasGradient, CanvasPattern} from './canvas2d.js';
 import {installResources, resource, decodeImage} from './resources.js';
 import {installFonts} from './fonts.js';
 import {installWorkers, workerStats, shutdownWorkers} from './worker.js';
-import {watching, Nodes, childrenChanged, attributeChanged, textChanged, MutationObserver, MutationRecord} from './mutations.js';
+import {watching, tree, Nodes, childrenChanged, attributeChanged, textChanged, MutationObserver, MutationRecord} from './mutations.js';
 import {observers} from './observers.js';
 import {mediaElements, mediaFrame, TimeRanges, MediaError} from './media.js';
+import {plainElements} from './elements.js';
+import {eventClasses, dress, readied} from './events.js';
 import {parseXml, XML_NS, XLINK_NS, XMLNS_NS} from './xml.js';
 
 const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
@@ -28,7 +30,7 @@ const decode = s => s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e) => e[0] ==
 class Text {
   hasChildNodes() { return false; }
   constructor(data) { this._data = data; this.parentNode = null; this.nodeType = 3; this.nodeName = '#text'; }
-  get data() { return this._data; } set data(v) { const old = this._data; this._data = v === null ? '' : String(v); if (watching) textChanged(this, old); }
+  get data() { return this._data; } set data(v) { const old = this._data; this._data = v === null ? '' : String(v); tree.version++; if (watching) textChanged(this, old); }
   get nodeValue() { return this._data; } set nodeValue(v) { this.data = v; } get length() { return this._data.length; }
   get textContent() { return this.data; } set textContent(v) { this.data = v; }
   cloneNode() { return new Text(this.data); }
@@ -55,11 +57,12 @@ class ClassList {
 }
 
 // Selectors: compound selectors of tag, #id, .class, [attr], [attr=value], :hover (never: nothing is laid out) and the
-// structural pseudo-classes (J21b: :empty, :root, :first-child, :nth-child(an+b), ...; structuralPseudo), joined by the
+// structural pseudo-classes (J21b: :empty, :root, :first-child, :nth-child(an+b), ...; structuralPseudo), those with
+// selectors in them (:is, :where, :not, :has, :nth-child(... of S); selectorFunction), joined by the
 // descendant (space), child (>) and sibling (+ ~) combinators, in comma lists. Other pseudo-classes stop with a name.
 function compound(s) {
-  const parts = s.match(/(^[a-z][\w-]*|\*|#[\w-]+|\.[\w-]+|\[[^\]]+\]|:[\w-]+(\([^)]*\))?)/gi) || [];
-  if (!s || parts.join('') !== s) throw Error('selector "' + s + '" is not in the Engine.Js browser surface');
+  const parts = simples(s); if (!parts) throw Error('selector "' + s + '" is not in the Engine.Js browser surface');
+  const functions = new Map(); for (const p of parts) if (p[0] === ':' && p.endsWith(')')) { const f = selectorFunction(nameOf(p), argumentOf(p), one => { try { return {test: compileOne(one), spec: [0, 0, 0]}; } catch { return null; } }); if (f) functions.set(p, f.test); }
   return el => parts.every(p => {
     if (p === '*') return true;
     if (p[0] === '#') return el.id === p.slice(1);
@@ -71,6 +74,7 @@ function compound(s) {
     }
     if (p === ':hover') { const h = el.ownerDocument._hover; if (h) return h(el); el.ownerDocument._notes.add(':hover is always false (no layout, no pointer position over elements)'); return false; }
     if (STATES[p]) return STATES[p](el);
+    if (functions.has(p)) return functions.get(p)(el);
     if (p[0] === ':') {
       const t = structuralPseudo(p.slice(1).replace(/\(.*$/, '').toLowerCase(), (/\((.*)\)$/.exec(p) || [])[1]);
       if (typeof t === 'function') return t(el);
@@ -80,9 +84,47 @@ function compound(s) {
   });
 }
 
+// The simple selectors of a compound one, null when something is left over.
+const NESTED = '\\((?:[^()]|\\((?:[^()]|\\((?:[^()]|\\([^()]*\\))*\\))*\\))*\\)', SIMPLE = new RegExp('::?[\\w-]+(?:' + NESTED + ')?|^[a-z][\\w-]*|\\*|#[\\w-]+|\\.[\\w-]+|\\[[^\\]]+\\]', 'gi');
+export const simples = s => { const l = s.match(SIMPLE); return l && l.join('') === s ? l : null; };
+const nameOf = p => p.replace(/^:/, '').replace(/\([\s\S]*$/, '').toLowerCase(), argumentOf = p => /^[^(]*\(([\s\S]*)\)$/.exec(p)?.[1];
+// The selectors of a list, at its commas outside of brackets and quotes.
+export function selectorList(s) {
+  const out = []; let depth = 0, quote = '', start = 0;
+  for (let k = 0; k < s.length; k++) { const c = s[k]; if (quote) { if (c === quote) quote = ''; } else if (c === '"' || c === "'") quote = c; else if (c === '(' || c === '[') depth++; else if (c === ')' || c === ']') depth--; else if (c === ',' && !depth) { out.push(s.slice(start, k).trim()); start = k + 1; } }
+  out.push(s.slice(start).trim()); return out;
+}
+// :is(), :where(), :not(), :has() and :nth-child(an+b of S). one(selector) gives {test, spec} of a selector without commas, or null
+// when it is not one. Returns {test, spec}, or null for other names (or a selector in it that is not one).
+const more = (a, b) => (a[0] - b[0] || a[1] - b[1] || a[2] - b[2]) > 0 ? a : b;
+export function selectorFunction(name, arg, one) {
+  if (arg === undefined) return null; const most = l => l.reduce((a, c) => more(a, c.spec), [0, 0, 0]);
+  if (name === 'is' || name === 'where' || name === 'matches' || name === '-webkit-any') { const l = selectorList(arg).filter(Boolean).map(one).filter(Boolean); return {test: el => l.some(c => c.test(el)), spec: name === 'where' ? [0, 0, 0] : most(l)}; }
+  if (name === 'not') { const l = selectorList(arg).map(s => s && one(s)); return l.every(Boolean) ? {test: el => !l.some(c => c.test(el)), spec: most(l)} : null; }
+  if (name === 'has') {
+    let at = null; const l = selectorList(arg).map(s => {
+      const m = /^([>+~]?)\s*([\s\S]+)$/.exec(s), parts = m && selectorParts(m[2]); if (!parts) return null; const chain = [{test: e => e === at}], spec = [0, 0, 0];
+      for (const p of parts) { const c = one(p.text); if (!c) return null; c.spec.forEach((v, k) => { spec[k] += v; }); chain.push({test: c.test, comb: p.comb ?? (m[1] || ' ')}); }
+      return {beside: /[+~]/.test(m[1]), match: selectorMatch(chain), spec};
+    });
+    if (!l.length || !l.every(Boolean)) return null;
+    const around = function* (el, beside) { if (!beside) { for (const e of el._walk()) if (e !== el) yield e; return; } const c = el.parentNode?.children ?? []; for (let k = c.indexOf(el) + 1; k < c.length; k++) { yield c[k]; yield* c[k]._walk(); } };
+    return {spec: most(l), test: el => { const was = at; at = el; try { return l.some(c => { for (const e of around(el, c.beside)) if (c.match(e)) return true; return false; }); } finally { at = was; } }};
+  }
+  const of = /^(nth|nth-last)-child$/.test(name) && /^([\s\S]*?)\s+of\s+([\s\S]+)$/i.exec(arg);
+  if (of) {
+    const ab = anPlusB(of[1]), l = selectorList(of[2]).map(one); if (!ab || !l.every(Boolean)) return null; const on = el => l.some(c => c.test(el));
+    return {spec: most(l), test: el => { if (!on(el)) return false; const c = (el.parentNode?.children ?? [el]).filter(on), k = c.indexOf(el); return nthMatch(ab[0], ab[1], name === 'nth-child' ? k + 1 : c.length - k); }};
+  }
+  return null;
+}
+
 // The states of a control, for querySelector and the visible UI's CSS.
 const field = el => el.localName === 'textarea' || el.localName === 'input' && !['checkbox', 'radio', 'range', 'button', 'submit', 'reset', 'color', 'file', 'image', 'hidden'].includes(el.type);
 export const STATES = {
+  ':modal': el => !!el.ownerDocument._top?.includes(el), ':open': el => ['dialog', 'details'].includes(el.localName) && el.hasAttribute('open'),
+  ':focus-within': el => { for (let n = el.ownerDocument.activeElement; n; n = n.parentElement) if (n === el) return el !== el.ownerDocument.body && el !== el.ownerDocument.documentElement || el.ownerDocument.activeElement !== el.ownerDocument.body; return false; },
+  ':focus-visible': el => STATES[':focus'](el) && el._ring !== false, ':link': el => el.localName === 'a' && el.hasAttribute('href'), ':any-link': el => el.localName === 'a' && el.hasAttribute('href'), ':visited': () => false, ':active': el => !!el.ownerDocument._pressed?.(el),
   ':fullscreen': el => !!el.ownerDocument._full?.includes(el),
   ':checked': el => el.localName === 'option' ? el.selected : !!el.checked, ':disabled': el => el.hasAttribute('disabled'), ':enabled': el => ['input', 'button', 'select', 'textarea', 'option'].includes(el.localName) && !el.hasAttribute('disabled'),
   ':focus': el => el.ownerDocument.activeElement === el && el !== el.ownerDocument.body, ':required': el => el.hasAttribute('required'), ':optional': el => ['input', 'select', 'textarea'].includes(el.localName) && !el.hasAttribute('required'),
@@ -98,7 +140,7 @@ export function structuralPseudo(name, arg) {
   const ofType = el => { const c = siblings(el); return c && c.filter(x => x.localName === el.localName); };
   const nth = (list, back) => {
     const ab = anPlusB(arg);
-    if (!ab) return 'an+b argument "' + (arg ?? '') + '" (odd, even, an+b; no "of S")';
+    if (!ab) return 'an+b argument "' + (arg ?? '') + '" (odd, even, an+b)';
     return el => { const c = list(el); if (!c) return false; const i = back ? c.length - c.indexOf(el) : c.indexOf(el) + 1; return nthMatch(ab[0], ab[1], i); };
   };
   switch (name) {
@@ -156,13 +198,12 @@ export function selectorMatch(chain) {
   };
   return el => at(el, chain.length - 1);
 }
-function compile(selector) {
-  return selector.split(',').map(s => s.trim()).map(s => {
-    const parts = selectorParts(s);
-    if (!parts) throw Error('selector "' + s + '" is not in the Engine.Js browser surface');
-    return selectorMatch(parts.map(p => ({test: compound(p.text), comb: p.comb})));
-  });
+const compiled = new Map(); // a page asks for the same few again and again
+function compileOne(s) {
+  let f = compiled.get(s); if (f) return f; const parts = selectorParts(s); if (!parts) throw Error('selector "' + s + '" is not in the Engine.Js browser surface');
+  f = selectorMatch(parts.map(p => ({test: compound(p.text), comb: p.comb}))); if (compiled.size > 500) compiled.clear(); compiled.set(s, f); return f;
 }
+const compile = selector => selectorList(selector).map(compileOne);
 
 // element.style: values are kept as own properties (camelCase, custom properties as "--name"), as J4 / J9a read them.
 // setProperty / getPropertyValue / removeProperty (J9b-2, e.g. lil-gui) live on the prototype, so Object.keys sees values only.
@@ -172,7 +213,9 @@ function withClasses(elements, names) {
   const all = String(names).split(/\s+/).filter(Boolean);
   return all.length ? [...elements].filter(e => { const has = e.className.split(/\s+/); return all.every(n => has.includes(n)); }) : [];
 }
+const STYLE = {set(t, k, v) { if (t[k] !== v) { t[k] = v; tree.version++; } return true; }, deleteProperty(t, k) { tree.version++; return delete t[k]; }};
 class Style {
+  constructor() { return new Proxy(this, STYLE); }
   setProperty(name, value) { const k = camelCase(String(name)); if (value === null || value === '') delete this[k]; else this[k] = String(value); }
   getPropertyValue(name) { return this[camelCase(String(name))] ?? ''; }
   removeProperty(name) { const k = camelCase(String(name)), v = this[k] ?? ''; delete this[k]; return v; }
@@ -234,7 +277,7 @@ class ParentNode {
     if (n === ref) ref = n.nextSibling;
     const whole = n.nodeType === 11, nodes = whole ? n.childNodes.splice(0) : [n]; if (whole) { if (watching && nodes.length) childrenChanged(n, [], nodes, null, null); } else if (n.parentNode) n.parentNode.removeChild(n);
     const doc = this.ownerDocument; for (const c of nodes) { c.parentNode = this; if (doc && c.ownerDocument && c.ownerDocument !== doc) moveTo(c, doc); }
-    const before = watching ? ref ? ref.previousSibling : this.lastChild : null;
+    tree.version++; const before = watching ? ref ? ref.previousSibling : this.lastChild : null;
     if (ref) this.childNodes.splice(this.childNodes.indexOf(ref), 0, ...nodes); else for (const c of nodes) this.childNodes.push(c);
     if (watching && nodes.length && !quiet) childrenChanged(this, nodes, [], before, ref);
     return n;
@@ -252,11 +295,12 @@ class ParentNode {
     return n;
   }
   _cut(n, tell) {
-    const doc = this.ownerDocument; if (doc?._active && doc._active !== doc.body && n.contains?.(doc._active) && n.isConnected) { doc._focus(doc.body); if (n.parentNode !== this) throw missing('removeChild'); } // its blur listeners may move it
+    tree.version++; const doc = this.ownerDocument; if (doc?._active && doc._active !== doc.body && n.contains?.(doc._active) && n.isConnected) { doc._focus(doc.body); if (n.parentNode !== this) throw missing('removeChild'); } // its blur listeners may move it
     const at = this.childNodes.indexOf(n); this.childNodes.splice(at, 1); n.parentNode = null;
     if (tell) childrenChanged(this, [], [n], this.childNodes[at - 1] ?? null, this.childNodes[at] ?? null);
     const d = this.ownerDocument; if (d?._lockRemoved && d.pointerLockElement && n.contains?.(d.pointerLockElement)) d._lockRemoved(); // J23
     if (d?._full?.some(e => n.contains?.(e))) d._fullRemoved(n);
+    if (d?._top?.length && !d._inert) for (const e of [...d._top]) if (n.contains?.(e)) e._gone();
   }
   contains(n) { for (; n; n = n.parentNode) if (n === this) return true; return false; }
   get textContent() { return this.childNodes.map(n => n.textContent).join(''); }
@@ -265,7 +309,7 @@ class ParentNode {
   }
   // Other children in the place of all: one change to an observer.
   _replaceAll(nodes) {
-    const old = [...this.childNodes]; for (const n of old) if (n.nodeType !== 1) n.parentNode = null; else if (n.parentNode === this) this._cut(n, false);
+    tree.version++; const old = [...this.childNodes]; for (const n of old) if (n.nodeType !== 1) n.parentNode = null; else if (n.parentNode === this) this._cut(n, false);
     this.childNodes = new this.childNodes.constructor(); for (const n of nodes) { n.parentNode = this; this.childNodes.push(n); }
     if (watching && (old.length || nodes.length)) childrenChanged(this, nodes, old, null, null);
   }
@@ -304,15 +348,16 @@ export class Element extends Target {
   constructor(doc, tag) {
     super();
     this.ownerDocument = doc; this.localName = tag.toLowerCase(); this.tagName = this.nodeName = tag.toUpperCase();
-    this.nodeType = 1; this._attrs = new Map(); this.childNodes = []; this.parentNode = null; this.style = new Style();
+    this.nodeType = 1; this._attrs = new Map(); this.childNodes = []; this.parentNode = null; this._style = new Style();
     this.classList = new ClassList(this);
   }
+  get style() { return this._style; } set style(v) { this.setAttribute('style', String(v)); for (const k of Object.keys(this._style)) delete this._style[k]; }
   get id() { return this.getAttribute('id') || ''; } set id(v) { this.setAttribute('id', v); }
   get className() { return this.getAttribute('class') || ''; } set className(v) { this.setAttribute('class', v); }
   getAttribute(n) { return this._attrs.has(n) ? this._attrs.get(n) : null; }
-  setAttribute(n, v) { if (!watching) { this._attrs.set(n, String(v)); return; } const old = this._attrs.get(n) ?? null; this._attrs.set(n, String(v)); attributeChanged(this, n, old); }
+  setAttribute(n, v) { tree.version++; if (!watching) { this._attrs.set(n, String(v)); return; } const old = this._attrs.get(n) ?? null; this._attrs.set(n, String(v)); attributeChanged(this, n, old); }
   hasAttribute(n) { return this._attrs.has(n); }
-  removeAttribute(n) { const old = this._attrs.get(n); if (this._attrs.delete(n) && watching) attributeChanged(this, n, old); }
+  removeAttribute(n) { tree.version++; const old = this._attrs.get(n); if (this._attrs.delete(n) && watching) attributeChanged(this, n, old); }
   getAttributeNames() { return [...this._attrs.keys()]; } hasAttributes() { return this._attrs.size > 0; }
   get attributes() { return new Attributes(this); } getAttributeNode(n) { return this._attrs.has(n) ? new Attr(this, n) : null; }
   // By namespace: the attribute with this local name whose prefix stands for it here.
@@ -379,7 +424,10 @@ export class Element extends Target {
   getElementsByTagNameNS(ns, local) { return taggedNS(this._walk(), ns, local); }
   focus() { const d = this.ownerDocument; if (d._canFocus(this)) d._focus(this); }
   blur() { const d = this.ownerDocument; if (d.activeElement === this) d._focus(d.body); }
-  click() { this.dispatchEvent(d => d.makeEvent('click', {})); }
+  // With the visible UI (ui.js) it also does what a press does: a box is ticked, a form sent, a summary opened.
+  click() { if (this.hasAttribute('disabled') && FOCUSABLE.has(this.localName)) return; const d = this.ownerDocument; if (d._click && this.isConnected) d._click(this); else this.dispatchEvent(d => d.makeEvent('click', {pointerId: -1, pointerType: ''})); }
+  // Nothing scrolls here but the text of a <textarea>.
+  scrollIntoView() { this.ownerDocument._scrolled?.(this); } scrollTo() { } scroll() { } scrollBy() { }
   // No layout: an element has no box. Canvases report their CSS size at the window origin.
   getBoundingClientRect() { return {left: 0, top: 0, x: 0, y: 0, width: 0, height: 0, right: 0, bottom: 0}; }
   dispatchEvent(ev) { const d = this.ownerDocument; if (typeof ev === 'function') ev = ev(d); return d._dispatch(ev, this); }
@@ -469,7 +517,7 @@ class TextField {
   }
   // A value from the page: the cursor goes to its end when it is another one.
   _setValue(v) { const before = this.value; this._put(v); if (this.value !== before) { const n = this.value.length; this._sel = [n, n]; this._mouse = false; } }
-  _put(v) { this._value = v; this._typed = false; this.ownerDocument._valueSet?.(this); }
+  _put(v) { tree.version++; this._value = v; this._typed = false; this.ownerDocument._valueSet?.(this); }
   get textLength() { return this.value.length; }
 }
 // Constraint validation: what a form checks before it submits.
@@ -510,10 +558,13 @@ class Form extends Element {
     if (this._sending) return; this._sending = true;
     try {
       if (!this.hasAttribute('novalidate') && !submitter?.hasAttribute('formnovalidate') && !this.reportValidity()) { this.ownerDocument._notes.add('JS_FORM_INVALID: a form was not submitted because a field is not valid (no message is drawn; the first such field takes the focus)'); return; }
-      if (this.dispatchEvent(d => d.makeEvent('submit', {submitter}))) this.submit();
+      if (this.dispatchEvent(d => d.makeEvent('submit', {submitter}))) {
+        // <form method="dialog">: the dialog around it closes with the value of the button.
+        if ((submitter?.getAttribute('formmethod') ?? this.getAttribute('method') ?? '').toLowerCase() === 'dialog') this.closest('dialog')?.close(submitter?.getAttribute('value') ?? undefined); else this.submit();
+      }
     } finally { this._sending = false; }
   }
-  submit() { this.ownerDocument._notes.add('JS_FORM_SUBMIT_UNSUPPORTED: a form was submitted without preventDefault() (a browser would load another page; nothing happens here)'); }
+  submit() { if ((this.getAttribute('method') ?? '').toLowerCase() === 'dialog') { this.closest('dialog')?.close(); return; } this.ownerDocument._notes.add('JS_FORM_SUBMIT_UNSUPPORTED: a form was submitted without preventDefault() (a browser would load another page; nothing happens here)'); }
   reset() {
     if (!this.dispatchEvent(d => d.makeEvent('reset', {}))) return;
     for (const e of this._controls()) if (e.localName === 'select') { e._selected = null; } else if (e.localName !== 'button') { if (e._setValue) e._setValue(e.defaultValue); e._value = null; if (e.localName === 'input') e._checked = undefined; }
@@ -562,9 +613,9 @@ class Select extends Element {
     if (this._selected === null) return o.length ? 0 : -1; // a single-select shows its first option by default
     return o.indexOf(this._selected);
   }
-  set selectedIndex(i) { this._selected = this.options[i] || null; if (!this._selected) this._selected = undefined; }
+  set selectedIndex(i) { tree.version++; this._selected = this.options[i] || null; if (!this._selected) this._selected = undefined; }
   get value() { const i = this.selectedIndex; return i >= 0 ? this.options[i].value : ''; }
-  set value(v) { this._selected = this.options.find(o => o.value === String(v)) || undefined; }
+  set value(v) { tree.version++; this._selected = this.options.find(o => o.value === String(v)) || undefined; }
   add(option, before) { if (before == null) this.appendChild(option); else this.insertBefore(option, typeof before === 'number' ? this.options[before] : before); }
   get length() { return this.options.length; }
 }
@@ -618,7 +669,7 @@ class ImageElement extends Element {
         else { const r = decodeImage(bytes); this._data = r.data; this._w = r.width; this._h = r.height; this._bytes = bytes; }
       } catch (e) { error = e; }
       if (gen !== this._gen) return;
-      this._done = true;
+      this._done = true; tree.version++;
       if (error) console.error('JS_IMAGE_LOAD_FAILED: ' + this._src + ': ' + (error.message || error));
       this.dispatchEvent(d => d.makeEvent(error ? 'error' : 'load', {}));
     };
@@ -664,6 +715,7 @@ const FormFields = PlainFormData && class FormData extends PlainFormData {
   }
 };
 class Button extends Element { get form() { const id = this.getAttribute('form'); return id ? this.ownerDocument.getElementById(id) : this.closest('form'); } get value() { return this.getAttribute('value') ?? ''; } set value(v) { this.setAttribute('value', v); } }
+const PLAIN = plainElements(Element);
 const {HTMLMediaElement, HTMLVideoElement, HTMLAudioElement, HTMLSourceElement} = mediaElements(Element);
 // Tables from a script: rows, cells, insertRow, insertCell, createTHead...
 const kids = (el, ...names) => el.children.filter(c => names.includes(c.localName)), IndexError = () => new DOMException('The index is not in the table', 'IndexSizeError');
@@ -688,7 +740,7 @@ class Table extends Element {
   createTBody() { return this.insertBefore(this.ownerDocument.createElement('tbody'), this.tBodies.at(-1)?.nextSibling ?? null); }
   createTFoot() { return this.tFoot ?? this.appendChild(this.ownerDocument.createElement('tfoot')); } deleteTFoot() { this.tFoot?.remove(); }
 }
-const CLASSES = {table: Table, thead: TableSection, tbody: TableSection, tfoot: TableSection, tr: TableRow, td: TableCell, th: TableCell, video: HTMLVideoElement, audio: HTMLAudioElement, source: HTMLSourceElement, textarea: TextArea, form: Form, button: Button, input: Input, option: OptionElement, select: Select, canvas: Canvas, img: ImageElement, template: TemplateElement};
+const CLASSES = {...PLAIN.tags, table: Table, thead: TableSection, tbody: TableSection, tfoot: TableSection, tr: TableRow, td: TableCell, th: TableCell, video: HTMLVideoElement, audio: HTMLAudioElement, source: HTMLSourceElement, textarea: TextArea, form: Form, button: Button, input: Input, option: OptionElement, select: Select, canvas: Canvas, img: ImageElement, template: TemplateElement};
 
 // J21b: reflected attributes (HTML's IDL attributes): each property reads and writes its content attribute, with the
 // browser's name and conversion (a string, a boolean for presence, an enumerated or integer value with its default).
@@ -738,6 +790,7 @@ class Document extends Target {
     this.body = this.documentElement.appendChild(this.createElement('body'));
     this.pointerLockElement = null; this.exitPointerLock = () => { };
     this._full = []; // the elements in fullscreen, the last one on top
+    this._top = []; // the open modal dialogs, the last one on top
     this.contentType = 'text/html';
     this._active = this.body; this.hidden = false; this.visibilityState = 'visible'; this.readyState = 'loading'; this.title = '';
     this.currentScript = null; // J21b: the classic <script> element while it runs (scripts.js), else null (as for modules)
@@ -748,12 +801,15 @@ class Document extends Target {
   writeln() { this.write(); }
   get activeElement() { return this._active?.isConnected ? this._active : this.body; }
   // What takes the focus: a control that is not disabled, a link, or anything with a tabindex, when it is shown (_shown: ui.js).
-  _canFocus(el) { const t = el.localName; return el.isConnected && !el.hasAttribute('disabled') && el.type !== 'hidden' && (/^\s*[+-]?\d/.test(el.getAttribute('tabindex') ?? '') || (t === 'a' || t === 'area' ? el.hasAttribute('href') : FOCUSABLE.has(t))) && (!this._shown || this._shown(el)); }
+  _canFocus(el) { const t = el.localName; return el.isConnected && !this._isInert(el) && !el.hasAttribute('disabled') && el.type !== 'hidden' && (/^\s*[+-]?\d/.test(el.getAttribute('tabindex') ?? '') || (t === 'a' || t === 'area' ? el.hasAttribute('href') : FOCUSABLE.has(t))) && (!this._shown || this._shown(el)); }
+  // Behind a modal dialog, or in an element with 'inert': it takes no focus and no pointer.
+  _isInert(el) { const m = this._top.at(-1); if (m && !m.contains(el)) return true; for (; el?.nodeType === 1; el = el.parentNode) { if (el._attrs.has('inert')) return true; if (el === m) break; } return false; }
+  _changed() { tree.version++; }
   // Moves the focus (to the body: takes it away) with Chrome's events; _leave: what the visible UI does first (change, an open composition).
   _focus(el) {
     const old = this._active; if (old === el) return; this._leave?.(old); if (this._active !== old) return;
     const body = this.body, tell = (type, to, other) => this._dispatch(this.makeEvent(type, {cancelable: false, relatedTarget: other === body ? null : other}), to), here = to => this._active === el && to !== body;
-    this._active = el;
+    this._active = el; tree.version++;
     if (old !== body && old) { tell('blur', old, el); if (this._active === el) tell('focusout', old, el); }
     if (here(el)) { this._entered?.(el); tell('focus', el, old); if (here(el)) tell('focusin', el, old); }
   }
@@ -767,6 +823,7 @@ class Document extends Target {
     queueMicrotask(() => this._dispatch(this.makeEvent('fullscreenerror', {cancelable: false}), el.isConnected ? el : this));
     const p = Promise.reject(new TypeError('Fullscreen is not supported by Engine.Js here')); p.catch(() => { }); return p;
   }
+  dispatchEvent(ev) { return this._dispatch(typeof ev === 'function' ? ev(this) : ev, this); }
   createTextNode(t) { return new Text(String(t)); }
   createDocumentFragment() { return new Fragment(this); }
   importNode(n, deep = false) { const c = n.cloneNode(deep); moveTo(c, this); return c; }
@@ -780,17 +837,17 @@ class Document extends Target {
   getElementsByTagNameNS(ns, local) { return taggedNS(this._all(), ns, local); }
   get defaultView() { return this._inert ? null : globalThis; }
   makeEvent(type, props) {
-    return Object.assign({type, bubbles: !NO_BUBBLE.has(type), cancelable: true, defaultPrevented: false, _stopped: false, _immediate: false, timeStamp: performance.now(), isTrusted: true,
+    return dress(Object.assign({type, bubbles: !NO_BUBBLE.has(type), cancelable: true, defaultPrevented: false, _stopped: false, _immediate: false, timeStamp: performance.now(), isTrusted: true, target: null, currentTarget: null, eventPhase: 0, _path: null,
       preventDefault() { if (this.cancelable) this.defaultPrevented = true; }, stopPropagation() { this._stopped = true; }, stopImmediatePropagation() { this._stopped = this._immediate = true; },
       composedPath() { return this._path || []; },
       pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, buttons: 0, clientX: 0, clientY: 0, offsetX: 0, offsetY: 0, pageX: 0, pageY: 0, screenX: 0, screenY: 0,
       movementX: 0, movementY: 0, detail: 0, ctrlKey: false, shiftKey: false, altKey: false, metaKey: false,
-      key: '', code: '', repeat: false, location: 0}, type === 'wheel' ? {deltaX: 0, deltaY: 0, deltaZ: 0, deltaMode: 0} : null, props);
+      key: '', code: '', repeat: false, location: 0}, type === 'wheel' ? {deltaX: 0, deltaY: 0, deltaZ: 0, deltaMode: 0} : null, props));
   }
   // window -> document -> ancestors -> target (capture), the target, then back up (bubble). on<type> handlers run
   // with the listeners of their object (at the target and while bubbling).
   _dispatch(ev, target) {
-    const win = globalThis.__pageWindow, path = [];
+    ev = readied(ev); const win = globalThis.__pageWindow, path = [];
     for (let n = target; n; n = n.parentNode) path.push(n);
     if (path[path.length - 1] === this && !this._inert) path.push(win);
     ev.target = target === win ? globalThis : target; ev._path = path.map(n => n === win ? globalThis : n);
@@ -937,9 +994,10 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
   Object.assign(win, {window: win, self: win, document, devicePixelRatio, top: win, parent: win,
     location: {href: u.href, protocol: u.protocol, host: u.host, hostname: u.hostname, port: u.port, pathname: u.pathname, search: u.search, hash: u.hash, origin: u.origin, toString: () => u.href},
     ...(FormFields ? {FormData: FormFields} : null),
+    ...eventClasses, ...PLAIN.names,
     HTMLElement: Element, Element, SVGElement: SvgElement, DocumentFragment: Fragment, HTMLTemplateElement: TemplateElement, Text, HTMLCanvasElement: Canvas, HTMLInputElement: Input, HTMLTextAreaElement: TextArea, HTMLFormElement: Form, HTMLButtonElement: Button, HTMLSelectElement: Select, HTMLOptionElement: OptionElement,
     HTMLTableElement: Table, HTMLTableSectionElement: TableSection, HTMLTableRowElement: TableRow, HTMLTableCellElement: TableCell,
-    HTMLImageElement: ImageElement, ImageData, HTMLMediaElement, HTMLVideoElement, HTMLAudioElement, HTMLSourceElement, TimeRanges, MediaError,
+    HTMLImageElement: ImageElement, ImageData, Path2D, CanvasGradient, CanvasPattern, CanvasRenderingContext2D: Context2D, HTMLMediaElement, HTMLVideoElement, HTMLAudioElement, HTMLSourceElement, TimeRanges, MediaError,
     Audio: function Audio(src) { const a = document.createElement('audio'); a.setAttribute('preload', 'auto'); if (src !== undefined) a.src = src; return a; },
     DOMParser, MutationObserver, MutationRecord, Document, Attr,
     // three.js's WebGPURenderer asks `source instanceof OffscreenCanvas` without a typeof guard: the name exists, making one stops.
@@ -958,6 +1016,13 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
   win.dispatchEvent = ev => document._dispatch(ev, winTarget);
   Object.defineProperty(win, 'innerWidth', {get: () => cssW, configurable: true});
   Object.defineProperty(win, 'innerHeight', {get: () => cssH, configurable: true});
+  // After the frame, for as long as a task may take there.
+  win.requestIdleCallback = (fn, options) => { const asked = performance.now(); return setTimeout(() => { const t = performance.now(), wait = options?.timeout ?? 0; fn({didTimeout: wait > 0 && t - asked > wait + 50, timeRemaining: () => Math.max(0, 8 - (performance.now() - t))}); }, 1); };
+  win.cancelIdleCallback = id => clearTimeout(id);
+  // The system's message box, which stops the page as in a browser, where the host has one (__messageHost(kind, text) -> OK was pressed).
+  const ask = (kind, text) => { const f = globalThis.__messageHost; if (f) return f(kind, String(text ?? ''), document.title); console.log('JS_MESSAGE_BOX ' + kind + '(' + JSON.stringify(String(text ?? '')) + ') (not shown here' + (kind === 'confirm' ? '; answered false)' : ')')); return false; };
+  Object.assign(win, {alert: t => { ask('alert', t); }, confirm: t => ask('confirm', t) === true, prompt: t => { console.error('JS_PROMPT_UNSUPPORTED: prompt(' + JSON.stringify(String(t ?? '')) + ') (answered null; use an <input> in a <dialog>)'); return null; },
+    scrollTo() { }, scroll() { }, scrollBy() { }, scrollX: 0, scrollY: 0, pageXOffset: 0, pageYOffset: 0});
   if (!win.navigator) win.navigator = {userAgent: 'LLMGameEngine Engine.Js'};
 
   const mods = new Set(), last = new Map();
@@ -1007,10 +1072,14 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
     for (const {el, reject} of asked) { later('fullscreenerror', el); reject(new TypeError('Fullscreen request aborted')); }
   }
   // The element under the pointer: no layout, so the last canvas in the body (the page's full-window canvas).
-  const pointed = () => { const c = document.body.getElementsByTagName('canvas'); return c[c.length - 1] || document.body; };
+  // The game's canvas: the last one, a 2D canvas (a picture on the page) only where there is no other.
+  const pointed = () => { const c = document.body.getElementsByTagName('canvas'); return c.findLast(e => e._kind !== '2d') ?? (ui ? null : c.at(-1)) ?? document.body; };
+  const gameCanvas = el => el.localName === 'canvas' && !(ui && el._kind === '2d');
   // An optional visible UI (Engine.Js.Game ui.js): it hit-tests its boxes, may take the pointer (an open select list)
   // and runs the default actions of its controls after the event went through the DOM.
   let ui = null;
+  const seenAt = (x, y) => !(x >= 0 && y >= 0 && x < cssW && y < cssH) ? [] : ui?.under ? ui.under(x, y) : [...new Set([pointed(), document.body, document.documentElement])];
+  document.elementsFromPoint = (x, y) => seenAt(+x, +y); document.elementFromPoint = (x, y) => seenAt(+x, +y)[0] ?? null;
   // Mouse compatibility events from the pointer events, in Chrome's (Windows) order: pointermove, mousemove;
   // pointerdown, mousedown; pointerup, mouseup, then click (primary button) or auxclick (others), contextmenu after the
   // secondary button's auxclick, dblclick after the second click. preventDefault on pointerdown suppresses the mouse
@@ -1107,6 +1176,7 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
         if (type === 'pointermove' && p) { props.movementX = props.clientX - p[0]; props.movementY = props.clientY - p[1]; }
         last.set(id, [props.clientX, props.clientY]);
         props.offsetX = props.pageX = props.screenX = props.clientX; props.offsetY = props.pageY = props.screenY = props.clientY;
+        const own = ui?.corner?.(target)?.(props); if (own) [props.offsetX, props.offsetY] = own;
       }
     }
     // What a finger goes down on receives its events until it is lifted, as in browsers (implicit capture).
@@ -1130,6 +1200,7 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
     const result = document._dispatch(ev, target);
     let prevented = !result;
     if (targetName === 'document') ui?.key?.(ev, prevented);
+    if (type === 'keydown' && props.key === 'Escape' && !prevented && !document.fullscreenElement) document._top.at(-1)?.requestClose();
     if (mouse) {
       if (type === 'pointerdown') suppress = ev.defaultPrevented;
       if (!suppress) {
@@ -1145,7 +1216,7 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
       // click on the common ancestor of the down and up targets; the visible UI (ui.js) clicks its own elements.
       let common = downTarget;
       while (common && !(common === target || common.contains?.(target))) common = common.parentElement;
-      const canvasClick = common && (!ui || common.localName === 'canvas' || common === document.body);
+      const canvasClick = common && (!ui || gameCanvas(common) || common === document.body);
       if (canvasClick && downTarget && !interrupted.has(props.button)) {
         const click = props.button === 0 ? 'click' : 'auxclick';
         document._dispatch(document.makeEvent(click, {...modProps(), ...props}), common);
@@ -1161,11 +1232,11 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
         if (type === 'pointercancel' || Math.hypot(props.clientX - tap.x, props.clientY - tap.y) > 15) tap = null;
         else if (type === 'pointerup') {
           const {target: at, quiet, t} = tap; tap = null;
-          if (performance.now() - t < 700 && at === target && !(ui && ui.hit(props.clientX, props.clientY) && target.localName === 'canvas')) {
+          if (performance.now() - t < 700 && at === target && !(ui && ui.hit(props.clientX, props.clientY) && gameCanvas(target))) {
             const mouse = {...modProps(), ...props, pointerId: undefined, pointerType: undefined, isPrimary: undefined, button: 0};
             if (!quiet) for (const [name, buttons] of [['mousemove', 0], ['mousedown', 1], ['mouseup', 0]]) document._dispatch(document.makeEvent(name, {...mouse, buttons, detail: buttons || name === 'mouseup' ? 1 : 0}), target);
             // The visible UI (ui.js) clicks its own elements.
-            if (!ui || target.localName === 'canvas' || target === document.body) document._dispatch(document.makeEvent('click', {...modProps(), ...props, buttons: 0, detail: 1}), target);
+            if (!ui || gameCanvas(target) || target === document.body) document._dispatch(document.makeEvent('click', {...modProps(), ...props, buttons: 0, detail: 1}), target);
           }
         }
       }
@@ -1208,6 +1279,7 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
     resize(w, h, dpr) { cssW = w; cssH = h; if (dpr !== undefined) win.devicePixelRatio = dpr; document._dispatch(document.makeEvent('resize', {}), winTarget); },
     // With globalThis.__pageError (Engine.Js.Game), an exception in one callback is reported and the others still run.
     // The observers run after them, inside the frame.
+    waitsForFrame: () => rafs.size > 0,
     runAnimationFrame(t) {
       mediaFrame(t);
       for (const f of soon.splice(0)) { if (!globalThis.__pageError) f(); else try { f(); } catch (e) { globalThis.__pageError(e); } }

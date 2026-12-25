@@ -545,6 +545,13 @@ internal sealed class JsGameHost : IDisposable
                     g["__clipboardHost"] = JSValue.CreateFunction("clipboard", a =>
                     { if (a.Length == 0) return JSValue.CreateStringUtf16(window.ReadClipboard()); window.WriteClipboard((string)a[0]); return JSValue.Undefined; });
                 }
+                // alert and confirm: the system's box, on the window's thread; the page waits. A replay or a capture has nobody to answer.
+                if (OperatingSystem.IsWindows() && !args.Deterministic && args.InputReplay == null)
+                    g["__messageHost"] = JSValue.CreateFunction("message", a =>
+                    {
+                        string kind = (string)a[0], text = (string)a[1], title = a.Length > 2 && (string)a[2] is { Length: > 0 } t ? t : options.Title ?? ""; bool ok = false;
+                        OnWindowThread(() => ok = window.ShowMessage(text, title, kind == "confirm")); return ok;
+                    });
                 if (options.HtmlUi) g["__uiImage"] = JSValue.CreateFunction("uiImage", ui.Image);
                 loadNotices.Clear();
                 foreach (var x in JsPageExtensions.All) x.Setup(new JsPageExtensionContext(g, root, html, args.Dev != null, args.Deterministic, gen, args.Extension, loadNotices));

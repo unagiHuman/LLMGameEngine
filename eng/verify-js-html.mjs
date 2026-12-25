@@ -36,8 +36,8 @@ assert.ok(seen.includes('end opacity 0.5'));
 
 // Shown from display: none: no transition by itself; after a read of the layout, from the value read.
 open('div{background:#fff;width:10px;height:10px}.t{transition:opacity 1s linear}', '<div id="a" class="t" hidden></div><div id="b" class="t" hidden></div>');
-at(0); for (const i of ['a', 'b']) { id(i).hidden = false; id(i).style.opacity = '0'; } void id('b').offsetWidth; for (const i of ['a', 'b']) id(i).style.opacity = '1';
-at(10); near(+style('a', 'opacity'), 1); near(+style('b', 'opacity'), 0); at(510); near(+style('b', 'opacity'), .5);
+at(0); id('a').hidden = false; id('a').style.opacity = '0'; id('a').style.opacity = '1'; at(10); near(+style('a', 'opacity'), 1);
+id('b').hidden = false; id('b').style.opacity = '0'; void id('b').offsetWidth; id('b').style.opacity = '1'; at(20); near(+style('b', 'opacity'), 0, .011); at(510); near(+style('b', 'opacity'), .5);
 
 // Colors (premultiplied), shadows, mixed units, auto.
 open('#a{width:100px;height:20px;background:rgba(255,0,0,0);box-shadow:none;transition:all 1s linear}', '<div id="a"></div>');
