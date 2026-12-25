@@ -58,6 +58,28 @@ public sealed class MeatSound : IDisposable
     private static readonly Lazy<AudioClip[]> Stick = new(() => [Squash(21, .11, 520, .8, .34), Squash(22, .08, 760, .8, .26), Squash(23, .14, 170, .6, .42)]);
     /// <summary>A pointed stick goes in through the skin (1), comes out (2), or is set into the ground (3).</summary>
     public void Stab(int what) => Mixer.Play(Stick.Value[Math.Clamp(what, 1, 3) - 1], new(GainPermille: 850));
+    private static readonly Lazy<(AudioClip[] Draw, AudioClip Rock)> Knife = new(() => ([.. Enumerable.Range(0, 4).Select(Drawn)], Struck()));
+    /// <summary>A sharp blade drawn through raw meat, and its edge that comes to rest on the rock.</summary>
+    public void Slice() => Mixer.Play(Knife.Value.Draw[random.Next(4)], new(GainPermille: 900));
+    public void Rock() => Mixer.Play(Knife.Value.Rock, new(GainPermille: 750));
+    /// <summary>Two parts as the hand moves, a short push and a longer pull: a wet rub that rises and falls with the speed, thin steel over it, and small fibres that give way.</summary>
+    private static AudioClip Drawn(int seed)
+    {
+        var random = new Random(500 + seed); int n = (int)(Rate * .46); var ears = new[] { new double[n], new double[n] }; var stick = new double[n]; for (int i = 0; i < n; i++) stick[i] = random.NextDouble() * 2 - 1; Low(stick, 55); Low(stick, 55); double rms = Rms(stick);
+        double Speed(double t) => t < .05 ? 0 : t < .18 ? Math.Sin(Math.PI * (t - .05) / .13) * .75 : t < .42 ? Math.Sin(Math.PI * (t - .18) / .24) : 0;
+        for (int ear = 0; ear < 2; ear++)
+        {
+            var wet = new double[n]; var steel = new double[n]; for (int i = 0; i < n; i++) { wet[i] = random.NextDouble() * 2 - 1; steel[i] = random.NextDouble() * 2 - 1; } Band(wet, 950 * (.93 + .14 * random.NextDouble()), .7); Band(steel, 4300, .8); double kw = 1 / Rms(wet), ks = .38 / Rms(steel);
+            for (int i = 0; i < n; i++) { double v = Speed(i / (double)Rate); ears[ear][i] = (wet[i] * kw * Math.Exp(.5 * stick[i] / rms) + steel[i] * ks * v) * Math.Pow(v, 1.2); }
+        }
+        double level = Rms(ears[0]); for (int m = 0; m < 16; m++) { double t = .07 + .33 * random.NextDouble(); Burst(ears, (int)(Rate * t), level * 2.2 * random.NextDouble() * Speed(t), 700 + 1900 * random.NextDouble(), .0012 + .002 * random.NextDouble(), .35 + .3 * random.NextDouble(), random); }
+        double peak = ears.Max(e => e.Max(Math.Abs)); return Clip(ears, .75 / peak);
+    }
+    private static AudioClip Struck()
+    {
+        var random = new Random(540); int n = Rate / 5; var ears = new[] { new double[n], new double[n] }; Burst(ears, 10, 1, 210, .012, .5, random); foreach (var (pitch, strong, last) in new[] { (1730.0, .55, .009), (2960.0, .40, .014), (4870.0, .22, .010) }) Burst(ears, 10, strong, pitch, last, .5, random);
+        double peak = ears.Max(e => e.Max(Math.Abs)); return Clip(ears, .6 / peak);
+    }
     /// <summary>Two warm notes for meat done just right.</summary>
     public void Praise() => Mixer.Play(Teeth.Value.Bell, new(GainPermille: 600));
     /// <summary>The device in use, for an iPhone that has to pause it for a call.</summary>

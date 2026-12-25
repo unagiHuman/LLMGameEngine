@@ -27,6 +27,7 @@ internal sealed partial class MeatPhone(bool check, int seconds, string[] extra)
     public override void Start()
     {
         PhoneWindow.Show(Screen.Layer); UIApplication.SharedApplication.IdleTimerDisabled = true; // meat roasts for a while without a touch
+        var soft = new UIImpactFeedbackGenerator(UIImpactFeedbackStyle.Soft); var firm = new UIImpactFeedbackGenerator(UIImpactFeedbackStyle.Rigid); MeatProgram.Tap = strong => UIApplication.SharedApplication.BeginInvokeOnMainThread(() => { var hand = strong > .7f ? firm : soft; hand.ImpactOccurred(strong); hand.Prepare(); });
         thread = new(Play, 16 << 20) { IsBackground = true, Name = "game" }; thread.Start();
     }
     public override void Frame(IReadOnlyList<PointerSample> pointers, double passed)

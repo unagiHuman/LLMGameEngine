@@ -874,6 +874,11 @@ public sealed class MeatSoft
     {
         poked.Clear(); pokedBy = default; pokedIn = Version; Place(); for (int n = 0; n < sampleCount; n++) { float r = Vector3.Distance(samples[n].At, at); if (r < reach) poked.Add((n, samples[n].At, MathF.Exp(-r * r / (.16f * reach * reach)))); } held.RemoveAll(h => Vector3.Distance(samples[h.Sample].At, at) < reach * 1.6f);
     }
+    /// <summary>The same along a straight edge.</summary>
+    public void PokeLine(Vector3 a, Vector3 b, float reach)
+    {
+        poked.Clear(); pokedBy = default; pokedIn = Version; Place(); var d = b - a; float l = Math.Max(1e-9f, d.LengthSquared()); for (int n = 0; n < sampleCount; n++) { var p = samples[n].At; float r = Vector3.Distance(p, a + d * Math.Clamp(Vector3.Dot(p - a, d) / l, 0, 1)); if (r < reach) poked.Add((n, p, MathF.Exp(-r * r / (.16f * reach * reach)))); }
+    }
     public void PokeBy(Vector3 by) => pokedBy = by;
     public void PokeEnd() => poked.Clear();
     public void MoveStick(Stick s, Vector3 at, Quaternion turn)

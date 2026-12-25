@@ -25,6 +25,8 @@ public sealed partial class MeatSpit
     public void Return() { if (Now == Hold.Carried) Now = raisedFrom == Hold.Planted ? Hold.Planted : Hold.Laid; }
     /// <summary>The blunt and the sharp end as drawn.</summary>
     internal (Vector3 A, Vector3 B) Ends => (Vector3.Transform(new(-Length, 0, 0), shown), Vector3.Transform(default, shown));
+    /// <summary>In the hand and shown standing at the fire: let go now, it stays there.</summary>
+    public bool Standing => Now == Hold.Carried && nearFire;
     /// <summary>In the hand, with meat, and not over the fire.</summary>
     public bool Away => Now == Hold.Carried && !nearFire;
     /// <summary>How deep the point is in the meat, how long its way through is, metres; how much of that is enough to carry it.</summary>
