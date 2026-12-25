@@ -22,4 +22,4 @@
 
 - `node eng/verify-js-room.mjs`（約 20 秒、この PC の中だけ）：遅れとばらつき（片道 40〜80 ms が 2 回）、切断、黙った回線、サーバーの再起動、先着、規則外の通信。4 m/s の歩きは毎コマ 4±0.4〜0.75 m/s、見える遅れは約 0.26 秒（うち通信が約 0.12 秒）。
 - 16 人が動き続ける部屋：サーバーは 1 コアの 2.2%、1 人の受信 14 KB/s、`update()` 0.2 ms（Node で測定）。
-- Mac・iPhone は通信が無いので動かない（`ROOM_NO_NETWORK`。`join` が失敗するので、一人用に切り替えられる）。
+- Mac・iPhone でも同じ書き方で動く（`spec/js-network-v1.md` の「iPhone と、Mac の JavaScriptCore」）。実機では未確認。通信が無い所では `join` が `ROOM_NO_NETWORK` で失敗するので、一人用に切り替えられる。

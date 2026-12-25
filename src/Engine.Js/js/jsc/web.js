@@ -1,7 +1,7 @@
 // Engine.Js on JavaScriptCore (iOS stage 6): what the engine's page scripts and three.js take from Node and the browser,
 // for a context that has the language only. A classic script, run before the page's bundle (bundle.mjs). C# gives
 // globalThis.__native: read(path) -> ArrayBuffer | null, exists, write(path, bytes), now() ms, evaluate(code, url),
-// utf8(bytes) -> string, encode(string) -> ArrayBuffer, base64(string) -> ArrayBuffer | null, deflate(bytes), crc32(bytes), random(bytes).
+// utf8(bytes) -> string, encode(string) -> ArrayBuffer, base64(string) -> ArrayBuffer | null, deflate(bytes), crc32(bytes), random(bytes), network (JscNetwork.cs).
 // Not here, named when used: Worker (JS_WORKER_UNSUPPORTED). WebAssembly is removed on every platform: iPhone apps have none.
 (function () {
 'use strict';
@@ -21,19 +21,22 @@ class TextDecoder {
     this.fatal = fatal; this.ignoreBOM = ignoreBOM;
   }
   decode(input, options) {
-    if (options?.stream) throw Error('JS_TEXTDECODER_STREAM_UNSUPPORTED: decode({stream: true})');
-    if (input === undefined) return '';
-    const b = bytesOf(input);
-    let s = '';
+    // Pieces of one text ({stream: true}): a character cut in two waits for its rest.
+    const more = !!options?.stream, going = this._rest !== undefined; let b = input === undefined ? new Uint8Array(0) : bytesOf(input), s = '';
+    if (this._rest?.length) { const j = new Uint8Array(this._rest.length + b.length); j.set(this._rest); j.set(b, this._rest.length); b = j; }
+    if (more) { const n = this.encoding === 'utf-8' ? cutText(b) : this.encoding === 'utf-16le' ? b.length & ~1 : b.length; this._rest = b.slice(n); b = b.subarray(0, n); } else this._rest = undefined;
+    const first = !going || this._start; this._start = more && first && !b.length;
     if (this.encoding === 'utf-8') {
       s = b.length ? native().utf8(b) : '';
       if (this.fatal && s.includes('\ufffd') && !same(encodeText(s), b)) throw TypeError('The encoded data was not valid.');
     } else if (this.encoding === 'utf-16le') { for (let i = 0; i + 1 < b.length; i += 2) s += String.fromCharCode(b[i] | b[i + 1] << 8); }
     else for (let i = 0; i < b.length; i++) s += b[i] >= 0x80 && b[i] < 0xa0 ? CP1252[b[i] - 0x80] : String.fromCharCode(b[i]);
-    return !this.ignoreBOM && s.charCodeAt(0) === 0xfeff ? s.slice(1) : s;
+    return first && !this.ignoreBOM && s.charCodeAt(0) === 0xfeff ? s.slice(1) : s;
   }
 }
 const CP1252 = '\u20ac\x81\u201a\u0192\u201e\u2026\u2020\u2021\u02c6\u2030\u0160\u2039\u0152\x8d\u017d\x8f\x90\u2018\u2019\u201c\u201d\u2022\u2013\u2014\u02dc\u2122\u0161\u203a\u0153\x9d\u017e\u0178';
+// How much of b is whole UTF-8 characters.
+const cutText = b => { for (let i = b.length - 1; i >= 0 && i > b.length - 4; i--) { const c = b[i]; if (c < 0x80) break; if (c >= 0xc0) return i + (c >= 0xf0 ? 4 : c >= 0xe0 ? 3 : 2) > b.length ? i : b.length; } return b.length; };
 const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 class TextEncoder { get encoding() { return 'utf-8'; } encode(s = '') { return encodeText(s); } }
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
@@ -92,6 +95,8 @@ class Event {
   composedPath() { return this._path ?? (this.currentTarget ? [this.currentTarget] : []); }
 }
 class CustomEvent extends Event { constructor(type, init = {}) { super(type, init); this.detail = init.detail ?? null; } }
+class MessageEvent extends Event { constructor(type, init = {}) { super(type, init); this.data = init.data ?? null; this.origin = init.origin ?? ''; this.lastEventId = init.lastEventId ?? ''; this.source = init.source ?? null; this.ports = init.ports ?? []; } }
+class CloseEvent extends Event { constructor(type, init = {}) { super(type, init); this.wasClean = !!init.wasClean; this.code = init.code ?? 0; this.reason = init.reason ?? ''; } }
 class ErrorEvent extends Event { constructor(type, init = {}) { super(type, init); this.message = init.message ?? ''; this.filename = init.filename ?? ''; this.lineno = init.lineno ?? 0; this.colno = init.colno ?? 0; this.error = init.error ?? null; } }
 const report = e => { if (g.__pageError) g.__pageError(e); else console.error(g.__engineDescribe(e)); };
 const lists = new WeakMap();
@@ -126,6 +131,14 @@ class AbortSignal extends EventTarget {
   constructor() { super(); this.aborted = false; this.reason = undefined; this.onabort = null; }
   throwIfAborted() { if (this.aborted) throw this.reason; }
   static abort(reason) { const c = new AbortController(); c.abort(reason); return c.signal; }
+  // Listens to the others only while somebody listens to it: a signal that lives as long as the page does not gather listeners.
+  static any(list) {
+    const s = new AbortSignal(), all = [...list]; let gone = null, on = false, call = null, told = false; const {addEventListener, removeEventListener} = EventTarget.prototype;
+    const look = () => gone ??= all.find(x => x.aborted) ?? null, fire = () => { if (told) return; told = true; look(); const ev = new Event('abort'); s.dispatchEvent(ev); call?.call(s, ev); listen(); };
+    const listen = () => { const want = !told && !!(call || lists.get(s)?.get('abort')?.length); if (want !== on) { on = want; for (const x of all) on ? x.addEventListener('abort', fire) : x.removeEventListener('abort', fire); } };
+    Object.defineProperties(s, {aborted: {get: () => !!look()}, reason: {get: () => look()?.reason}, onabort: {get: () => call, set(f) { call = f; if (!look()) listen(); }}});
+    s.addEventListener = function (...a) { addEventListener.apply(s, a); if (!look()) listen(); }; s.removeEventListener = function (...a) { removeEventListener.apply(s, a); listen(); }; return s;
+  }
   static timeout(ms) { const c = new AbortController(); setTimeout(() => c.abort(new DOMException('The operation timed out.', 'TimeoutError')), ms); return c.signal; }
 }
 class AbortController {
@@ -242,10 +255,11 @@ class URL {
     return '/' + out.join('/');
   }
   get protocol() { return this._p; }
-  get username() { return this._user; } get password() { return this._pass; }
+  set protocol(v) { const p = /^([a-z][a-z0-9+.-]*)(:|$)/i.exec(String(v))?.[1].toLowerCase(); if (!p || p + ':' in PORTS !== this._p in PORTS || p === 'file' && (this._port || this._user || this._pass) || this._p === 'file:' && !this._host) return; this._p = p + ':'; if (this._port === PORTS[this._p]) this._port = ''; }
+  get username() { return this._user; } set username(v) { if (this._host) this._user = quote(String(v), PATH + '/:;=@[\\]|'); } get password() { return this._pass; } set password(v) { if (this._host) this._pass = quote(String(v), PATH + '/:;=@[\\]|'); }
   get hostname() { return this._host; } set hostname(v) { this._host = String(v).toLowerCase(); }
   get port() { return this._port; } set port(v) { v = String(v); this._port = v === PORTS[this._p] ? '' : v; }
-  get host() { return this._host + (this._port ? ':' + this._port : ''); }
+  get host() { return this._host + (this._port ? ':' + this._port : ''); } set host(v) { const m = /^(\[[^\]]*\]|[^:\/?#\\]+)(?::(\d*))?/.exec(String(v)); if (m && !this._opaque && !(this._p === 'file:' && m[2] !== undefined)) { this._host = m[1].toLowerCase(); if (m[2]) this.port = m[2]; } }
   get origin() { return this._p === 'blob:' ? (() => { try { return new URL(this._path).origin; } catch { return 'null'; } })() : this._p in PORTS && this._p !== 'file:' ? this._p + '//' + this.host : 'null'; }
   get pathname() { return this._path; } set pathname(v) { if (!this._opaque) { v = String(v); this._path = this._dots(v.startsWith('/') ? v : '/' + v, this._p in PORTS); } }
   get search() { return this._search.length > 1 ? this._search : ''; } set search(v) { v = String(v).replace(/^\?/, ''); this._search = v ? '?' + quote(v, this._p in PORTS ? QUERY : PLAINQUERY) : ''; if (this._params) this._params._parse(this._search); }
@@ -255,6 +269,7 @@ class URL {
     const user = this._user || this._pass ? this._user + (this._pass ? ':' + this._pass : '') + '@' : '';
     return this._p + (this._host || this._p === 'file:' ? '//' + user + this.host : '') + this._path + this._search + this._hash;
   }
+  set href(v) { const u = new URL(v); for (const k of ['_p', '_user', '_pass', '_host', '_port', '_path', '_search', '_hash', '_opaque']) this[k] = u[k]; if (this._params) this._params._parse(this._search); }
   toString() { return this.href; } toJSON() { return this.href; }
   static canParse(u, b) { try { new URL(u, b); return true; } catch { return false; } }
   static parse(u, b) { try { return new URL(u, b); } catch { return null; } }
@@ -270,6 +285,10 @@ class ReadableStream {
     this._c = {enqueue(v) { if (s.closed) throw TypeError('The stream is closed'); s.queue.push(v); settle(); }, close() { s.closed = true; settle(); }, error(e) { s.error ??= {e}; settle(); }, get desiredSize() { return s.closed ? 0 : 1 - s.queue.length; }};
     s.start = Promise.resolve(source.start?.(this._c)).catch(e => this._c.error(e));
   }
+  _pull() { // again while a reader still waits: it may have asked while the last pull was ending
+    const s = this._s; if (!s.source.pull || s.pulling || !s.waiting.length || s.closed || s.error) return;
+    s.pulling = true; s.start.then(() => s.source.pull(this._c)).then(() => { s.pulling = false; this._pull(); }, e => { s.pulling = false; this._c.error(e); });
+  }
   _read() {
     const s = this._s;
     return new Promise((resolve, reject) => {
@@ -277,7 +296,7 @@ class ReadableStream {
       if (s.error) return reject(s.error.e);
       if (s.closed) return resolve({done: true, value: undefined});
       s.waiting.push({resolve, reject});
-      if (s.source.pull && !s.pulling) { s.pulling = true; s.start.then(() => s.source.pull(this._c)).catch(e => this._c.error(e)).then(() => { s.pulling = false; }); }
+      this._pull();
     });
   }
   getReader(options) {
@@ -285,6 +304,13 @@ class ReadableStream {
     if (this.locked) throw TypeError('ReadableStream is locked');
     this.locked = true; const st = this;
     return {read: () => st._read(), releaseLock() { st.locked = false; }, cancel: async r => { st._s.queue.length = 0; st._s.closed = true; await st._s.source.cancel?.(r); }};
+  }
+  async cancel(reason) { if (this.locked) throw TypeError('ReadableStream is locked'); await this.getReader().cancel(reason); }
+  /** Two streams of the same pieces; each is read at its own pace. */
+  tee() {
+    const from = this.getReader(), to = []; let asked = null, left = 2;
+    const pull = () => asked ??= from.read().then(({done, value}) => { asked = null; for (const c of to) if (done) c.close(); else c.enqueue(value); }, e => { asked = null; for (const c of to) c.error(e); });
+    const one = () => new ReadableStream({start(c) { to.push(c); }, pull, cancel(r) { if (!--left) return from.cancel(r); }}); return [one(), one()];
   }
   async *[Symbol.asyncIterator]() { const r = this.getReader(); for (;;) { const {done, value} = await r.read(); if (done) return; yield value; } }
 }
@@ -310,7 +336,28 @@ class Headers {
   *entries() { yield* [...this._m].sort((a, b) => a[0] < b[0] ? -1 : 1); } *keys() { for (const e of this) yield e[0]; } *values() { for (const e of this) yield e[1]; }
   [Symbol.iterator]() { return this.entries(); }
 }
+// The fields of a form; as a request's body they go as multipart/form-data.
+class FormData {
+  constructor() { Object.defineProperty(this, '_f', {value: [], writable: true}); }
+  _entry(k, v, name) { return [String(k), v instanceof Blob ? v instanceof File && name === undefined ? v : new File([v], name ?? 'blob', {type: v.type}) : String(v)]; }
+  append(k, v, name) { this._f.push(this._entry(k, v, name)); } delete(k) { this._f = this._f.filter(e => e[0] !== String(k)); }
+  get(k) { return this._f.find(e => e[0] === String(k))?.[1] ?? null; } getAll(k) { return this._f.filter(e => e[0] === String(k)).map(e => e[1]); } has(k) { return this._f.some(e => e[0] === String(k)); }
+  set(k, v, name) { const e = this._entry(k, v, name), i = this._f.findIndex(x => x[0] === e[0]); if (i < 0) this._f.push(e); else { this._f = this._f.filter((x, n) => n <= i || x[0] !== e[0]); this._f[i] = e; } }
+  forEach(fn, self) { for (const [k, v] of this) fn.call(self, v, k, this); }
+  *entries() { for (const e of this._f) yield [...e]; } *keys() { for (const e of this._f) yield e[0]; } *values() { for (const e of this._f) yield e[1]; } [Symbol.iterator]() { return this.entries(); }
+  _encode() {
+    const line = '----engine' + crypto.randomUUID().replace(/-/g, ''), name = s => s.replace(/\r?\n|\r/g, '%0D%0A').replace(/"/g, '%22'), parts = [];
+    for (const [k, v] of this._f) if (typeof v === 'string') parts.push(`--${line}\r\nContent-Disposition: form-data; name="${name(k)}"\r\n\r\n${v.replace(/\r?\n|\r/g, '\r\n')}\r\n`); else parts.push(`--${line}\r\nContent-Disposition: form-data; name="${name(k)}"; filename="${name(v.name)}"\r\nContent-Type: ${v.type || 'application/octet-stream'}\r\n\r\n`, v, '\r\n');
+    return new Blob([...parts, `--${line}--\r\n`], {type: 'multipart/form-data; boundary=' + line});
+  }
+}
 class Body {
+  /** The body, and the content type it has by itself. */
+  _take(body) {
+    let type = null; if (body instanceof FormData) { body = body._encode(); type = body.type; } else if (body instanceof URLSearchParams) { body = body.toString(); type = 'application/x-www-form-urlencoded;charset=UTF-8'; }
+    else if (body instanceof Blob) type = body.type || null; else if (body !== undefined && body !== null && !(body instanceof ArrayBuffer) && !ArrayBuffer.isView(body) && !(body instanceof ReadableStream)) type = 'text/plain;charset=UTF-8';
+    this._init(body); if (type && !this.headers.has('content-type')) this.headers.set('content-type', type);
+  }
   _init(body) { this._body = body === undefined || body === null ? null : body; this._used = false; this._stream = null; }
   get body() { return this._stream ??= this._body === null ? null : this._body instanceof ReadableStream ? this._body : new Blob([this._body]).stream(); }
   get bodyUsed() { return this._used || !!this._stream?.locked; }
@@ -329,11 +376,13 @@ class Body {
 }
 class Response extends Body {
   constructor(body, {status = 200, statusText = '', headers} = {}) {
-    super(); this._init(body); this.status = status; this.statusText = statusText; this.headers = new Headers(headers); this.type = 'default'; this.redirected = false; this.url = '';
-    if (body instanceof Blob && body.type && !this.headers.has('content-type')) this.headers.set('content-type', body.type);
+    super(); this.headers = new Headers(headers); this._take(body); this.status = status; this.statusText = statusText; this.type = 'default'; this.redirected = false; this.url = '';
   }
   get ok() { return this.status >= 200 && this.status < 300; }
-  clone() { if (this.bodyUsed || this._body instanceof ReadableStream) throw TypeError('Response.clone: the body is used or is a stream'); const r = new Response(this._body, this); r.url = this.url; return r; }
+  clone() {
+    if (this.bodyUsed) throw TypeError('Response.clone: the body is used'); let body = this._body; if (body instanceof ReadableStream) { [this._body, body] = body.tee(); this._stream = null; }
+    const r = new Response(body, this); r.type = this.type; r.redirected = this.redirected; r.url = this.url; return r;
+  }
   static json(v, init) { const r = new Response(JSON.stringify(v), init); if (!r.headers.has('content-type')) r.headers.set('content-type', 'application/json'); return r; }
   static error() { const r = new Response(null, {status: 200}); r.status = 0; r.type = 'error'; return r; }
 }
@@ -342,10 +391,65 @@ class Request extends Body {
     super(); const from = input instanceof Request ? input : null;
     this.url = from ? from.url : new URL(input).href; this.method = String(init.method ?? from?.method ?? 'GET').toUpperCase(); this.headers = new Headers(init.headers ?? from?.headers);
     this.signal = init.signal ?? from?.signal ?? new AbortController().signal; this.credentials = init.credentials ?? from?.credentials ?? 'same-origin'; this.mode = init.mode ?? from?.mode ?? 'cors'; this.cache = init.cache ?? 'default';
-    this._init(init.body ?? from?._body);
+    this.redirect = init.redirect ?? from?.redirect ?? 'follow'; this.keepalive = !!(init.keepalive ?? from?.keepalive); if (init.body !== undefined && init.body !== null) this._take(init.body); else this._init(from?._body);
     if (this._body !== null && (this.method === 'GET' || this.method === 'HEAD')) throw TypeError('Request with GET/HEAD method cannot have body.');
   }
 }
+
+// ---- the network: .NET's client (JscNetwork.cs); network.js gives the page its fetch and WebSocket from these ----
+const net = () => native().network, asked = new Map(); // id -> (kind, value, more)
+g.__engineNetwork = (id, kind, value, more) => { try { asked.get(id)?.(kind, value, more); } catch (e) { report(e); } };
+async function fetch(input, init) {
+  const r = new Request(input, init), {signal} = r; signal.throwIfAborted(); const body = r._body === null ? null : await r.bytes(); signal.throwIfAborted();
+  if (!r.headers.has('accept')) r.headers.set('accept', '*/*');
+  return new Promise((resolve, reject) => {
+    const id = net().request(r.method, r.url, [...r.headers].flat(), body, r.redirect); let to = null, waits = 0; // waits: pieces the page has not read, which hold the next ones back
+    const done = () => { asked.delete(id); signal.removeEventListener('abort', stop); }, stop = () => { done(); net().stop(id); if (to) to.error(signal.reason); else reject(signal.reason); }; signal.addEventListener('abort', stop);
+    asked.set(id, (kind, value, more) => {
+      if (kind === 'head') {
+        const headers = new Headers(); for (let i = 3; i < more.length; i += 2) headers.append(more[i], more[i + 1]);
+        const none = r.method === 'HEAD' || value === 204 || value === 304, stream = none ? null : new ReadableStream({start(c) { to = c; }, cancel() { done(); net().stop(id); }}), read = stream?._read;
+        if (stream) stream._read = async function () { const v = await read.call(this); if (!v.done && waits) { waits--; net().taken(id); } return v; };
+        const answer = new Response(stream, {status: value, statusText: more[0], headers}); answer.url = more[1]; answer.redirected = more[2]; answer.type = 'basic'; if (none) { done(); net().stop(id); } resolve(answer);
+      } else if (kind === 'data') { waits++; to.enqueue(new Uint8Array(value)); } else if (kind === 'end') { done(); to.close(); }
+      else { done(); const e = TypeError('fetch failed', {cause: Error(value)}); if (to) to.error(e); else reject(e); }
+    });
+  });
+}
+class WebSocket extends EventTarget {
+  static CONNECTING = 0; static OPEN = 1; static CLOSING = 2; static CLOSED = 3;
+  constructor(address, protocols = []) {
+    super(); const list = typeof protocols === 'string' ? [protocols] : [...protocols].map(String);
+    if (list.some(p => !/^[!#$%&'*+.^_`|~\w-]+$/.test(p)) || new Set(list).size !== list.length) throw new DOMException("Failed to construct 'WebSocket': The subprotocol '" + list + "' is invalid.", 'SyntaxError');
+    this._u = new URL(address); this._u.hash = ''; this._state = 0; this._type = 'blob'; this._protocol = ''; this._on = {}; const id = this._id = net().socket(this._u.href, list);
+    asked.set(id, (kind, value, more) => {
+      if (kind === 'open') { this._state = 1; this._protocol = value; this.dispatchEvent(new Event('open')); }
+      else if (kind === 'message') { if (this._state === 1) this.dispatchEvent(new MessageEvent('message', {data: typeof value === 'string' ? value : this._type === 'blob' ? new Blob([value]) : value, origin: this._u.origin})); }
+      else if (kind === 'error') { this._state = 3; this.dispatchEvent(new ErrorEvent('error', {message: value, error: Error(value)})); }
+      else this._end(value, more[0], more[1]);
+    });
+  }
+  _end(code, reason, wasClean) { asked.delete(this._id); this._state = 3; this.dispatchEvent(new CloseEvent('close', {code, reason, wasClean})); }
+  get url() { return this._u.href; } get readyState() { return this._state; } get protocol() { return this._protocol; } get extensions() { return ''; }
+  get bufferedAmount() { return (this._lost ?? 0) + net().buffered(this._id); }
+  get binaryType() { return this._type; } set binaryType(v) { if (v === 'blob' || v === 'arraybuffer') this._type = v; }
+  send(data) {
+    if (this._state === 0) throw new DOMException("Failed to execute 'send' on 'WebSocket': Still in CONNECTING state.", 'InvalidStateError');
+    const binary = data instanceof Blob ? data._b : data instanceof ArrayBuffer || ArrayBuffer.isView(data) ? bytesOf(data) : null, b = binary ?? encodeText(data);
+    if (this._state === 1) net().send(this._id, b, !binary); else this._lost = (this._lost ?? 0) + b.length;
+  }
+  close(code, reason = '') {
+    if (code !== undefined && code !== 1000 && !(code >= 3000 && code <= 4999)) throw new DOMException(`Failed to execute 'close' on 'WebSocket': The close code must be either 1000, or between 3000 and 4999. ${code} is neither.`, 'InvalidAccessError');
+    if (encodeText(reason).length > 123) throw new DOMException("Failed to execute 'close' on 'WebSocket': The close reason must not be greater than 123 UTF-8 bytes.", 'SyntaxError');
+    if (this._state === 0) { this._state = 2; asked.delete(this._id); net().stop(this._id); setTimeout(() => { this._state = 3; this.dispatchEvent(new ErrorEvent('error', {message: 'closed before it was open', error: Error('closed before it was open')})); this._end(1006, '', false); }, 0); }
+    else if (this._state === 1) { this._state = 2; net().close(this._id, code ?? 1005, String(reason)); }
+  }
+}
+for (const [k, value] of [['CONNECTING', 0], ['OPEN', 1], ['CLOSING', 2], ['CLOSED', 3]]) Object.defineProperty(WebSocket.prototype, k, {value});
+// onopen = f: called in the place where it was first set, as a browser does.
+for (const k of ['open', 'message', 'error', 'close']) Object.defineProperty(WebSocket.prototype, 'on' + k, {configurable: true, get() { return this._on[k]?.f ?? null; }, set(f) {
+  f = typeof f === 'function' ? f : null; let o = this._on[k]; if (o) { if (f) { o.f = f; return; } this.removeEventListener(k, o.call); delete this._on[k]; } else if (f) { o = this._on[k] = {f, call: e => o.f.call(this, e)}; this.addEventListener(k, o.call); }
+}});
 
 function structuredClone(value, {transfer = []} = {}) {
   const seen = new Map();
@@ -372,8 +476,8 @@ function structuredClone(value, {transfer = []} = {}) {
 }
 const fill = a => { if (a.byteLength > 65536) throw new DOMException('The requested length exceeds 65536 bytes', 'QuotaExceededError'); bytesOf(a).set(new Uint8Array(native().random(a.byteLength))); return a; };
 const crypto = {getRandomValues: fill, randomUUID() { const b = fill(new Uint8Array(16)); b[6] = b[6] & 15 | 64; b[8] = b[8] & 63 | 128; const h = [...b].map(x => (x < 16 ? '0' : '') + x.toString(16)).join(''); return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`; }};
-define({TextDecoder, TextEncoder, atob, btoa, Buffer, DOMException, Event, CustomEvent, ErrorEvent, EventTarget, AbortSignal, AbortController, performance, setTimeout, setInterval, clearTimeout: clear, clearInterval: clear,
-  setImmediate: (fn, ...a) => setTimeout(fn, 0, ...a), queueMicrotask, URL, URLSearchParams, ReadableStream, Blob, File, Headers, Response, Request, structuredClone, crypto,
+define({TextDecoder, TextEncoder, atob, btoa, Buffer, DOMException, Event, CustomEvent, ErrorEvent, MessageEvent, CloseEvent, EventTarget, AbortSignal, AbortController, performance, setTimeout, setInterval, clearTimeout: clear, clearInterval: clear,
+  setImmediate: (fn, ...a) => setTimeout(fn, 0, ...a), queueMicrotask, URL, URLSearchParams, ReadableStream, Blob, File, Headers, Response, Request, FormData, fetch, WebSocket, structuredClone, crypto,
   navigator: {userAgent: 'LLMGameEngine Engine.Js (JavaScriptCore)', hardwareConcurrency: 4, language: 'en-US', languages: ['en-US']}});
 
 // ---- the Node modules the engine's own scripts ask for (process.getBuiltinModule) ----
@@ -392,6 +496,7 @@ const builtin = {
   'node:buffer': {Buffer, resolveObjectURL: u => blobs.get(String(u))},
   'node:zlib': {crc32: b => native().crc32(b), deflateSync: b => Buffer.from(native().deflate(b))},
   'node:vm': {constants: {}, Script: class { constructor(code, {filename}) { this.code = code; this.filename = filename; } runInThisContext() { return native().evaluate(this.code, this.filename); } }},
+  'node:tls': {getCACertificates: () => [], setDefaultCACertificates() { }}, // .NET trusts what the system trusts
   'node:worker_threads': {Worker: NoWorker, MessageChannel: NoWorker},
   // The bundle was resolved with the page's import map already (bundle.mjs); the loader hooks have nothing left to do.
   'node:module': {registerHooks() { return {deregister() { }}; }},

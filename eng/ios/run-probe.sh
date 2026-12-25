@@ -1,10 +1,10 @@
 #!/bin/bash
 # Build a check app with NativeAOT, install it on the connected iPhone and run its checks.
-#   eng/ios/run-probe.sh <output folder> [--app probe|scene|game|js|<iOS game project>] [--soak <seconds, game and js>] [--move, game only] [--update-lock] [--build-only] [--device <name or id>]
+#   eng/ios/run-probe.sh <output folder> [--app probe|scene|game|js|<iOS game project>] [--soak <seconds, game and js>] [--move, game only] [--query <"?a=1">, js only: opens the page with it, without checks] [--update-lock] [--build-only] [--device <name or id>]
 # Signing uses the development certificate and profile already on this Mac; nothing is created in the Apple account.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
-out=""; locked=true; build_only=false; soak=0; move=false; device=""; app_name=probe
+out=""; locked=true; build_only=false; soak=0; move=false; query=""; device=""; app_name=probe
 while [ $# -gt 0 ]; do
   case "$1" in
     --update-lock) locked=false; shift ;;
@@ -12,11 +12,13 @@ while [ $# -gt 0 ]; do
     --move) move=true; shift ;;
     --soak) soak="${2:?--soak needs seconds}"; shift 2 ;;
     --app) app_name="${2:?--app needs a value}"; shift 2 ;;
+    --query) query="${2:?--query needs a value}"; shift 2 ;;
     --device) device="${2:?--device needs a value}"; shift 2 ;;
     -*) echo "unknown option: $1" >&2; exit 2 ;;
     *) out="$1"; shift ;;
   esac
 done
+[ -z "$query" ] || [ "$app_name" = js ] || { echo "--query is for --app js" >&2; exit 2; }
 [ -n "$out" ] || { echo "usage: $0 <output folder> [--update-lock] [--build-only] [--device <name or id>]" >&2; exit 2; }
 export DOTNET_ROOT="$root/.tools/dotnet-ios" DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 [ -x "$DOTNET_ROOT/dotnet" ] || { echo "IOS_WORKLOAD_MISSING: run eng/ios/setup.sh first" >&2; exit 3; }
@@ -52,6 +54,10 @@ if [ -z "$device" ]; then
   [ -n "$device" ] || { echo "IOS_DEVICE: connect one paired iPhone or name it with --device" >&2; exit 5; }
 fi
 xcrun devicectl device install app --device "$device" "$app" --timeout 90 >"$out/install.log" 2>&1 || { tail -20 "$out/install.log" >&2; exit 6; }
+if [ -n "$query" ]; then
+  xcrun devicectl device process launch --terminate-existing --device "$device" "$bundle" --query "$query" >"$out/run.log" 2>&1 || { tail -20 "$out/run.log" >&2; exit 6; }
+  echo "opened with $query"; exit 0
+fi
 # The app stays open after its checks; stop watching when the last line appears or after a minute (plus the soak time).
 : >"$out/run.log"
 arguments=(); [[ "$app_name" != game && "$app_name" != js && "$app_name" != project ]] || arguments=(--self-test)

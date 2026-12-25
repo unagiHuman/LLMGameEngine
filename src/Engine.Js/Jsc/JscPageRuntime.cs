@@ -14,11 +14,11 @@ internal sealed class JscPageRuntime : JsPageRuntime
 {
     private readonly JscRuntime js;
     private readonly string bundle;
+    private readonly JscNetwork network = new();
     private JSReference? timer;
 
     public JscPageRuntime(string bundle)
     {
-        if (!OperatingSystem.IsMacOS() && !OperatingSystem.IsIOS()) throw new PlatformNotSupportedException("JS_JSC_PLATFORM: JavaScriptCore is part of macOS and iOS only");
         this.bundle = Path.GetFullPath(bundle);
         if (!File.Exists(this.bundle)) throw new FileNotFoundException("JS_BUNDLE_MISSING: " + this.bundle, this.bundle);
         js = new JscRuntime();
@@ -60,6 +60,7 @@ internal sealed class JscPageRuntime : JsPageRuntime
         });
         n["crc32"] = JSValue.CreateFunction("crc32", a => (double)Crc32(a[0].GetTypedArrayData<byte>()));
         n["random"] = JSValue.CreateFunction("random", a => Bytes(RandomNumberGenerator.GetBytes(a[0].GetValueInt32())));
+        n["network"] = network.Functions();
         var global = JSValue.Global; global["__native"] = n;
         string web = Path.Combine(JsWebGl2Host.AppRoot, "js", "engine", "jsc", "web.js");
         js.Evaluate(File.ReadAllText(web), "engine/web.js");
@@ -84,12 +85,12 @@ internal sealed class JscPageRuntime : JsPageRuntime
     private bool RunTimers()
     {
         js.RunPosted();
-        bool any = false;
+        bool any = network.Drain();
         for (int i = 0; i < 1000 && (bool)timer!.GetValue().Call(JSValue.Undefined); i++) any = true;
         return any;
     }
     public override void LoopOnce() { if (!RunTimers()) Thread.Sleep(1); }
     public override void LoopNoWait() => RunTimers();
-    public override void Dispose() => js.Dispose();
+    public override void Dispose() { network.Dispose(); js.Dispose(); }
     public override bool FinishedWhenDisposed => js.Finished;
 }

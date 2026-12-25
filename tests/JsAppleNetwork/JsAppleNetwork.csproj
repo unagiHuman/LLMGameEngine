@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The network of the iPhone's and the Mac's page host (Engine.Js/Jsc), without a GPU or a window: node eng/verify-js-network-apple.mjs.
+       On a Mac it runs on JavaScriptCore itself. On Windows V8Stand.cs takes the place of JscRuntime: the same page host, web.js and .NET client on V8. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType><Nullable>disable</Nullable><AllowUnsafeBlocks>true</AllowUnsafeBlocks><GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier><RuntimeIdentifier Condition="'$(OS)' != 'Windows_NT'">osx-arm64</RuntimeIdentifier>
+    <SelfContained Condition="'$(PublishAot)' != 'true'">false</SelfContained><JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+    <InvariantGlobalization>true</InvariantGlobalization><NoWarn>$(NoWarn);CS1591;CS1573</NoWarn><EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.JavaScript.NodeApi" Version="[0.9.47]" />
+    <PackageReference Include="Engine.LibNode.win-x64" Version="[26.15.0-pc.1]" Condition="'$(OS)' == 'Windows_NT'" />
+    <Compile Include="Program.cs" />
+    <Compile Include="V8Stand.cs" Condition="'$(OS)' == 'Windows_NT'" />
+    <Compile Include="../../src/Engine.Js/Jsc/*.cs" LinkBase="Jsc" />
+    <Compile Remove="../../src/Engine.Js/Jsc/JscRuntime.cs;../../src/Engine.Js/Jsc/JscNative.cs" Condition="'$(OS)' == 'Windows_NT'" />
+    <Compile Include="../../src/Engine.Js/JsPageRuntime.cs;../../src/Engine.Js/JsPageScope.cs" />
+  </ItemGroup>
+</Project>
