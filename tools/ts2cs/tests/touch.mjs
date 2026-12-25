@@ -14,7 +14,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ts2cs-touch-')), game = path.
 const ts = createRequire(import.meta.url)(path.resolve(opt('typescript'))), three = path.resolve(opt('three'));
 const url = f => JSON.stringify(pathToFileURL(f).href);
 for (const f of fs.readdirSync(path.join(root, 'src/Engine.Js/js'))) if (f.endsWith('.js')) fs.copyFileSync(path.join(root, 'src/Engine.Js/js', f), path.join(tmp, f));
-for (const f of ['ui.js', 'grid.js', 'svg.js', 'animate.js', 'edit.js', 'linebreak.js']) fs.copyFileSync(path.join(root, 'src/Engine.Js.Game/js', f), path.join(tmp, f));
+for (const f of ['ui.js', 'grid.js', 'svg.js', 'clip.js', 'table.js', 'animate.js', 'edit.js', 'linebreak.js']) fs.copyFileSync(path.join(root, 'src/Engine.Js.Game/js', f), path.join(tmp, f));
 fs.writeFileSync(path.join(tmp, 'package.json'), '{"type":"module"}');
 // three.js without a GPU: only the renderer's canvas is used.
 fs.writeFileSync(path.join(tmp, 'three.js'), `export * from ${url(path.join(three, 'build/three.module.js'))};

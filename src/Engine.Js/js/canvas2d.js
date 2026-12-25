@@ -141,6 +141,14 @@ function glyphsOf(font, text, only) { // only: no other font for a character thi
   }
   return out;
 }
+// The outlines of a text (svg.js): {font: its name, ascent, descent, x: the height of an x, chars: [[advance, path]]} in px.
+const specs = new Map();
+export function outlines(text, families, weight, style, size) {
+  const key = [families, weight, style, size].join('|'); let spec = specs.get(key); if (!spec) { if (specs.size > 500) specs.clear(); specs.set(key, spec = {families, weight, style, size}); }
+  spec._synced = false; const face = resolveFont(spec), sized = (g, font) => { const k = size / font.upem; return [g.advance * k, g.path.filter(c => c[0]).map(c => c.map((v, i) => i ? v * k : v))]; };
+  const tall = glyphsOf(face, 'x')[0], k = size / tall.font.upem; let x = 0; for (const c of tall.glyph.path) for (let i = 2; i < c.length; i += 2) x = Math.max(x, -c[i] * k);
+  return {font: key + '|' + (face.own ? pageFonts.version : face.family), ascent: face.ascent * size / face.upem, descent: face.descent * size / face.upem, x, chars: glyphsOf(face, text).map(({font, glyph}) => sized(glyph, font))};
+}
 function parsePath(tokens) {
   const cmds = [];
   for (let i = 0; i < tokens.length;) {
@@ -455,8 +463,8 @@ export class Context2D {
   }
   // Exact-area coverage (signed area accumulation per row, then |winding| clamped to 1 = nonzero for these shapes),
   // composited source-over into the premultiplied 8-bit bitmap.
-  // evenodd: the other fill rule; shade(x, y, out): the colour of a pixel instead (svg.js).
-  _paint(polys, color, evenodd = false, shade = null) {
+  // evenodd: the other fill rule; shade(x, y, out): the colour of a pixel instead; weigh: another coverage for each of the 256 (svg.js).
+  _paint(polys, color, evenodd = false, shade = null, weigh = null) {
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const p of polys) for (let k = 0; k < p.length; k += 2) {
       if (p[k] < x0) x0 = p[k]; if (p[k] > x1) x1 = p[k]; if (p[k + 1] < y0) y0 = p[k + 1]; if (p[k + 1] > y1) y1 = p[k + 1];
@@ -485,7 +493,7 @@ export class Context2D {
         if (y < ry0 || x < rx0) continue;
         let cov = Math.abs(acc); if (evenodd) { cov %= 2; if (cov > 1) cov = 2 - cov; } else if (cov > 1) cov = 1;
         if (cov * 255 < .5) continue;
-        cov = Math.round(cov * 255) / 255 * alpha; // 8-bit coverage like a raster backend
+        cov = (weigh ? weigh[Math.round(cov * 255)] : Math.round(cov * 255)) / 255 * alpha; // 8-bit coverage like a raster backend
         if (cov <= 0) continue;
         if (shade) { shade(x, y, tint); r = tint[0]; g = tint[1]; b = tint[2]; cov *= tint[3]; }
         const i = (y * W + x) * 4, k = 1 - cov;

@@ -1,6 +1,6 @@
 // node eng/verify-js-html.mjs   (no GPU, no .NET)
 // The page's visible HTML (js/engine/ui.js): CSS transitions, animations, transforms, shadows, <img> boxes, grids, pseudo-elements,
-// siblings, letter-spacing, backgrounds, flex-wrap, gradients, round clips, <svg>, nodes, element.animate(), text fields, @font-face, fullscreen, the observers and DOMParser, against values worked out from CSS
+// siblings, letter-spacing, backgrounds, flex-wrap, gradients, round clips, <svg>, nodes, element.animate(), text fields, @font-face, fullscreen, the observers, DOMParser, tables, clip-path, backdrop-filter and SVG files, against values worked out from CSS
 // or recorded in Chrome.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -162,8 +162,8 @@ id('g').setAttribute('fill', '#0000ff'); at(20); assert.deepEqual([sent.length, 
 id('p').style.strokeDashoffset = '10'; at(100); near(parseFloat(style('p', 'stroke-dashoffset')), 0); at(600); near(parseFloat(style('p', 'stroke-dashoffset')), 5); at(1200);
 near(id('p').getTotalLength(), 10); near(id('p').getPointAtLength(4).x, 4); assert.deepEqual({...id('c').getBBox()}, {x: 5.5, y: .5, width: 4, height: 4}); id('a').remove(); at(1300); assert.equal(sent.at(-1)[3], null);
 // Put in by script: innerHTML, insertAdjacentHTML and createElementNS; self-closing tags, capitals, a copy with the colour of its <use>, and what is not drawn is named.
-open('svg{width:20px;height:20px}', '<div id="d"></div>'); id('d').innerHTML = '<svg viewBox="0 0 2 2"><defs><path id="u" d="M0 0h2v2H0z"/></defs><use id="v" href="#u" fill="#0a0b0c"/><text>x</text></svg><b>a &amp; b</b>';
-sent.length = 0; at(0); assert.deepEqual([...sent[0][3].slice(0, 4)], [10, 11, 12, 255]); assert.equal(ui.hit(5, 5).id, 'v'); assert.ok([...document._notes].some(n => n.includes('<text> in <svg>')));
+open('svg{width:20px;height:20px}', '<div id="d"></div>'); id('d').innerHTML = '<svg viewBox="0 0 2 2"><defs><path id="u" d="M0 0h2v2H0z"/></defs><use id="v" href="#u" fill="#0a0b0c"/><image/></svg><b>a &amp; b</b>';
+sent.length = 0; at(0); assert.deepEqual([...sent[0][3].slice(0, 4)], [10, 11, 12, 255]); assert.equal(ui.hit(5, 5).id, 'v'); assert.ok([...document._notes].some(n => n.includes('<image> in <svg>')));
 assert.ok(id('d').innerHTML.startsWith('<svg viewBox="0 0 2 2"><defs><path id="u" d="M0 0h2v2H0z"></path></defs>') && id('d').innerHTML.endsWith('<b>a &amp; b</b>')); id('d').insertAdjacentHTML('afterbegin', '<i id="n"></i>'); assert.equal(id('d').firstChild.id, 'n');
 const made = document.createElementNS('http://www.w3.org/2000/svg', 'linearGradient'); assert.deepEqual([made.tagName, made instanceof SVGElement, id('v').ownerSVGElement.localName], ['linearGradient', true, 'svg']); id('d').innerHTML = ''; assert.equal(id('d').childNodes.length, 0);
 // Nodes: copies, neighbours, fragments, <template>, dataset; what a browser refuses is refused.
@@ -307,5 +307,25 @@ div{position:absolute;font-size:20px}`;
   v.volume = .5; assert.throws(() => { v.volume = 2; }, {name: 'IndexSizeError'}); v.muted = false; assert.equal(film.calls.at(-1), 'sound 0.5 1');
   const bad = document.createElement('video'); bad.src = 'none.mp4'; const say = console.error; console.error = () => { }; await assert.rejects(Promise.all([bad.play(), (async () => { await rest(); await frame(96); })()]), {name: 'NotSupportedError'}); console.error = say; assert.equal(bad.error.code, 4);
   assert.deepEqual(['video/mp4', 'audio/mpeg', 'text/plain'].map(t => v.canPlayType(t)), ['maybe', 'probably', '']); for (const e of [v, bad]) { e.removeAttribute('src'); e.load(); } await rest(); await frame(112); await frame(128); }
+
+// Tables: columns from their cells, spans, collapsed lines, rows and cells of the DOM; what the parser puts in.
+open('table{border-spacing:4px 2px;width:200px}td{padding:0;height:20px}#c{width:50px}', '<table id="t"><tr><td id="a">a</td><td id="b">b<tr><td id="c">c</td><td id="d">d</td></table>');
+{ at(0); const box = i => { const q = id(i).getBoundingClientRect(); return [q.left, q.top, q.width, q.height]; }, t = id('t');
+  assert.deepEqual([box('a'), box('b'), box('d')], [[4, 2, 50, 20], [58, 2, 138, 20], [58, 24, 138, 20]]); assert.deepEqual([t.tBodies.length, t.rows.length, id('d').cellIndex, id('d').parentNode.rowIndex, id('a').parentNode.parentNode.localName], [1, 2, 1, 1, 'tbody']);
+  id('a').colSpan = 2; id('b').remove(); at(16); assert.deepEqual(box('a'), [4, 2, 192, 20]); t.insertRow().insertCell().textContent = 'e'; at(32); assert.equal(t.rows.length, 3); near(t.getBoundingClientRect().height, 68);
+  t.style.borderCollapse = 'collapse'; at(48); assert.deepEqual(box('d').slice(0, 2), [50, 20]); }
+
+// clip-path: a round box or a shape, for the picture and for the pointer.
+open('div{width:100px;height:100px;background:#f00}#a{clip-path:circle(40px)}#b{clip-path:polygon(0 0,100% 0,0 100%)}', '<div id="a"></div><div id="b"></div>');
+at(0); assert.deepEqual([[50, 50], [15, 15], [10, 110], [90, 190]].map(p => ui.hit(...p)?.id ?? ''), ['a', '', 'b', '']);
+
+// backdrop-filter: the box under its background, the blur in CSS px, one step for each colour; not within an element with an opacity, and only the plain name.
+open('div{position:absolute;width:60px;height:40px}#a{backdrop-filter:blur(6px);background:#fff}#b{left:100px;backdrop-filter:blur(2px) invert(1) brightness(.5);border-radius:9px}#c{left:200px;opacity:.5}#d{backdrop-filter:blur(4px)}#e{left:300px;-webkit-backdrop-filter:blur(4px)}', '<div id="a"></div><div id="b"></div><div id="c"><div id="d"></div></div><div id="e"></div>');
+{ const l = at(0), d = l.filter(i => i[0] === 'D'); assert.deepEqual(d.map(i => [i[1], i[5], i[6], i[8]]), [[0, 0, 6, 1], [100, 9, 2, 1], [100, 9, 0, 1]]); assert.equal(l[0][0], 'D'); assert.equal(l[1][0], 'f'); near(d[1][7][1], -1); near(d[2][7][1], .5); }
+
+// An SVG file as an <img>: its own size, or its shape in the room there is.
+fs.writeFileSync(path.join(tmp, 'a.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20" viewBox="0 0 4 2"><path d="M0 0h4v2H0z" fill="#010203"/></svg>');
+open('img{display:block}', '<img id="a" src="a.svg"><img id="b" src="a.svg" style="width:80px">'); await Promise.all(['a', 'b'].map(i => id(i).decode())); sent.length = 0; at(0);
+assert.deepEqual([id('a').naturalWidth, id('a').height, id('b').getBoundingClientRect().height], [40, 20, 40]); assert.ok(sent.some(c => c[3] && [...c[3].slice(0, 4)].join() === '1,2,3,255'));
 
 fs.rmSync(tmp, {recursive: true, force: true}); console.log('js html: all checks passed');
