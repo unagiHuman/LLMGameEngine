@@ -2,29 +2,10 @@
 // A small game server: who is there and where (WebSocket /play), the best scores (GET and POST /scores), news (/news, EventSource).
 // It is meant to be read and changed: a server on the internet also needs https, limits for each address, and scores it has checked itself.
 import http from 'node:http';
-import crypto from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 
-/** A WebSocket on Node's own http server: text and binary messages, ping, close. */
-export function webSocket(request, socket, protocol = '') {
-  const key = request.headers['sec-websocket-key'], ws = {onmessage: null, onclose: null, open: true}; if (!key) { socket.end('HTTP/1.1 400 Bad Request\r\n\r\n'); return null; }
-  socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + crypto.createHash('sha1').update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64') + (protocol ? '\r\nSec-WebSocket-Protocol: ' + protocol : '') + '\r\n\r\n'); socket.setNoDelay(true);
-  const frame = (code, body) => { const n = body.length, head = n < 126 ? Buffer.from([128 | code, n]) : n < 65536 ? Buffer.from([128 | code, 126, n >> 8, n & 255]) : Buffer.alloc(10); if (n >= 65536) { head[0] = 128 | code; head[1] = 127; head.writeBigUInt64BE(BigInt(n), 2); } if (!socket.destroyed) socket.write(Buffer.concat([head, body])); };
-  const end = (code, reason) => { if (!ws.open) return; ws.open = false; ws.onclose?.(code, reason); };
-  ws.send = data => frame(typeof data === 'string' ? 1 : 2, Buffer.from(data)); ws.close = (code = 1000, reason = '') => { const b = Buffer.from('..' + reason); b.writeUInt16BE(code, 0); frame(8, b); socket.end(); end(code, reason); };
-  let left = Buffer.alloc(0), parts = [], kind = 0; const LIMIT = 1 << 24;
-  socket.on('data', d => {
-    left = Buffer.concat([left, d]);
-    while (left.length >= 2) {
-      let n = left[1] & 127, at = 2; if (n === 126) { if (left.length < 4) return; n = left.readUInt16BE(2); at = 4; } else if (n === 127) { if (left.length < 10) return; n = Number(left.readBigUInt64BE(2)); at = 10; }
-      if (n > LIMIT || !(left[1] & 128)) { ws.close(n > LIMIT ? 1009 : 1002); return; } if (left.length < at + 4 + n) return;
-      const mask = left.subarray(at, at + 4), body = Buffer.from(left.subarray(at + 4, at + 4 + n)), code = left[0] & 15, last = left[0] & 128; for (let i = 0; i < n; i++) body[i] ^= mask[i & 3]; left = left.subarray(at + 4 + n);
-      if (code === 8) { const c = n >= 2 ? body.readUInt16BE(0) : 1005; frame(8, body.subarray(0, 2)); socket.end(); end(c, body.subarray(2).toString()); return; } if (code === 9) { frame(10, body); continue; } if (code === 10) continue;
-      if (code) kind = code; parts.push(body); if (last) { const all = Buffer.concat(parts); parts = []; ws.onmessage?.(kind === 1 ? all.toString() : all); }
-    }
-  });
-  socket.on('error', () => { }); socket.on('close', () => end(1006, '')); return ws;
-}
+import {webSocket} from '../../../../../eng/binary-sdk/examples/js-online/rooms.mjs';
+export {webSocket};
 
 export function gameServer() {
   const people = new Map(), scores = [], readers = new Set(); let next = 1;
