@@ -597,7 +597,7 @@ public sealed class MeatSoft
             if (Knife is { } blade) { Vector3 along = Vector3.Normalize(blade.B - blade.A), up = -blade.Travel; up = Vector3.Normalize(up - along * Vector3.Dot(up, along)); var side = Vector3.Cross(along, up); float length = Vector3.Distance(blade.A, blade.B); foreach (int n in onBlade) TouchBlade(n, blade.A, along, up, side, length); }
             foreach (var (n, offset, weight) in held) { var pull = (goal + Vector3.Transform(offset, handTurn) - Blend(x, samples[n].Cell, samples[n].Lo, samples[n].Hi)) * (.5f * weight); float l = pull.Length(), most = .003f * weight; if (l > most) pull *= most / l; Push(n, pull); }
             if (poked.Count > 0 && pokedIn == Version) foreach (var (n, from, weight) in poked) { var pull = (from + pokedBy * weight - Blend(x, samples[n].Cell, samples[n].Lo, samples[n].Hi)) * (.4f * weight); float l = pull.Length(); if (l > .002f) pull *= .002f / l; Push(n, pull); }
-            if (Spit is { Pins.Count: > 0 }) HoldOnStick();
+            foreach (var stick in OnSticks) if (stick.Pins.Count > 0) HoldOnStick(stick);
             foreach (int n in onBoard) if (cells[samples[n].Cell].Bone == 0) TouchBoard(n);
             if (stiff) SettleBone(h);
             Lap(2); float keep = 1 - .15f * h; const float fastest = 4;
@@ -815,11 +815,12 @@ public sealed class MeatSoft
         /// <summary>0: every pin where it was taken; 1: in its place on the stick.</summary>
         public float Drawn; internal readonly List<(int Grain, Vector3 From, Vector3 To)> Pins = [];
     }
-    public Stick? Spit;
+    /// <summary>The sticks that may carry meat, each its own lump.</summary>
+    internal readonly List<Stick> OnSticks = [];
     /// <summary>Fixes a lump on the stick: a ring of grains every centimetre, far enough out that the lump cannot slip round. The stick goes through the middle of every slice, so a lump that hung bent is drawn straight, by <see cref="Stick.Drawn"/>.</summary>
-    internal int Pin(int piece, Vector3 at, Quaternion turn)
+    internal int Pin(Stick s, int piece, Vector3 at, Quaternion turn)
     {
-        const float Slice = .010f; if (Spit is not { } s) return 0; s.Pins.Clear(); (s.At, s.Turn, s.Drawn) = (at, turn, 0); var back = Quaternion.Conjugate(turn); var own = new List<(int Grain, Vector3 At)>(); var middles = new Dictionary<int, (Vector3 Sum, int Count)>();
+        const float Slice = .010f; s.Pins.Clear(); (s.At, s.Turn, s.Drawn) = (at, turn, 0); var back = Quaternion.Conjugate(turn); var own = new List<(int Grain, Vector3 At)>(); var middles = new Dictionary<int, (Vector3 Sum, int Count)>();
         for (int i = 0; i < volume.Inside.Length; i++) if (volume.Inside[i] && PieceOf(i) == piece) { var p = Vector3.Transform(At(i) - at, back); own.Add((i, p)); int k = (int)MathF.Floor(p.X / Slice); middles.TryGetValue(k, out var m); middles[k] = (m.Sum + p, m.Count + 1); }
         int most = middles.Values.Select(m => m.Count).DefaultIfEmpty(1).Max(); var best = new Dictionary<(int, int), (float Off, int Grain, Vector3 From, Vector3 To)>();
         foreach (var (grain, p) in own)
@@ -830,9 +831,9 @@ public sealed class MeatSoft
         foreach (var (_, grain, from, to) in best.Values) s.Pins.Add((grain, from, to)); if (Wake(piece)) Schedule(); return s.Pins.Count;
     }
     /// <summary>Fixes a lump on a stick that was pushed through it: a ring of grains every centimetre of the way inside, each where it is now.</summary>
-    internal int PinAlong(int piece, Vector3 at, Quaternion turn, float half)
+    internal int PinAlong(Stick s, int piece, Vector3 at, Quaternion turn, float half)
     {
-        if (Spit is not { } s) return 0; s.Pins.Clear(); (s.At, s.Turn, s.Drawn) = (at, turn, 1); var back = Quaternion.Conjugate(turn); var best = new Dictionary<(int, int), (float Off, int Grain, Vector3 At)>();
+        s.Pins.Clear(); (s.At, s.Turn, s.Drawn) = (at, turn, 1); var back = Quaternion.Conjugate(turn); var best = new Dictionary<(int, int), (float Off, int Grain, Vector3 At)>();
         for (int i = 0; i < volume.Inside.Length; i++) if (volume.Inside[i] && PieceOf(i) == piece) { var p = Vector3.Transform(At(i) - at, back); float r = MathF.Sqrt(p.Y * p.Y + p.Z * p.Z); if (r > .011f || MathF.Abs(p.X) > half) continue; var key = ((int)MathF.Floor(p.X / .010f), (p.Y > 0 ? 1 : 0) + (p.Z > 0 ? 2 : 0)); float off = MathF.Abs(r - .008f); if (!best.TryGetValue(key, out var was) || off < was.Off) best[key] = (off, i, p); }
         foreach (var (_, grain, p) in best.Values) s.Pins.Add((grain, p, p)); if (Wake(piece)) Schedule(); return s.Pins.Count;
     }
@@ -844,15 +845,15 @@ public sealed class MeatSoft
     }
     public void PokeBy(Vector3 by) => pokedBy = by;
     public void PokeEnd() => poked.Clear();
-    public void MoveStick(Vector3 at, Quaternion turn)
+    public void MoveStick(Stick s, Vector3 at, Quaternion turn)
     {
-        if (Spit is not { } s) return; bool moved = Vector3.DistanceSquared(at, s.At) > 1e-10f || MathF.Abs(Quaternion.Dot(turn, s.Turn)) < .9999999f; (s.At, s.Turn) = (at, turn); if (s.Pins.Count == 0) return; s.Pins.RemoveAll(p => grainCell[p.Grain] < 0);
+        bool moved = Vector3.DistanceSquared(at, s.At) > 1e-10f || MathF.Abs(Quaternion.Dot(turn, s.Turn)) < .9999999f; (s.At, s.Turn) = (at, turn); if (s.Pins.Count == 0) return; s.Pins.RemoveAll(p => grainCell[p.Grain] < 0);
         if (!moved) return; bool woke = false; foreach (int piece in s.Pins.Select(p => PieceOf(p.Grain)).Distinct().ToArray()) woke |= Wake(piece); if (woke) Schedule();
     }
     /// <summary>The meat may shrink along the stick, but it stays around it and turns with it.</summary>
-    private void HoldOnStick()
+    private void HoldOnStick(Stick s)
     {
-        var s = Spit!; var along = Vector3.Transform(Vector3.UnitX, s.Turn); float mean = 0; int count = 0;
+        var along = Vector3.Transform(Vector3.UnitX, s.Turn); float mean = 0; int count = 0;
         foreach (var (grain, near, to) in s.Pins) if (grainCell[grain] is >= 0 and var cell && !cells[cell].Asleep) { mean += Vector3.Dot(s.At + Vector3.Transform(Vector3.Lerp(near, to, s.Drawn), s.Turn) - At(grain), along); count++; }
         if (count == 0) return; mean /= count;
         foreach (var (grain, near, to) in s.Pins)

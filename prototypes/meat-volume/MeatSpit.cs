@@ -17,10 +17,10 @@ public sealed partial class MeatSpit
     private readonly MeatVolume volume; private readonly MeatSoft soft; private readonly MeatSoft.Stick stick = new();
     private enum Doing { Nothing, Bring, Steady, Thrust, Pull, Carry }
     private Doing doing; private int tick, grain; private Vector3 from, to, board; private Quaternion turnTo; private float slide, want; private ForwardMesh? mesh; private Matrix4x4 shown;
-    public MeatSpit(MeatVolume volume, MeatSoft soft, MeatFire fire, Vector3 board, bool byHand = false)
+    public MeatSpit(MeatVolume volume, MeatSoft soft, MeatFire fire, Vector3 board, bool byHand = false, int place = 0)
     {
-        ByHand = byHand;
-        (this.volume, this.soft, this.board) = (volume, soft, board); Rest = At = new(fire.Middle.X + .012f, fire.Top + High, fire.Middle.Y); soft.Spit = stick; if (byHand) Ready(fire, fire.Top); Show();
+        ByHand = byHand; this.place = place;
+        (this.volume, this.soft, this.board) = (volume, soft, board); Rest = At = new(fire.Middle.X + .012f, fire.Top + High, fire.Middle.Y); soft.OnSticks.Add(stick); if (byHand) Ready(fire, fire.Top); Show();
     }
 
     public Vector3 Rest { get; }
@@ -28,6 +28,8 @@ public sealed partial class MeatSpit
     public Vector3 At { get; set; } public Quaternion Lift { get; set; } = Quaternion.Identity; public float Roll { get; private set; }
     /// <summary>In the eater's hands.</summary>
     public bool Held { get; set; }
+    /// <summary>The sharp end.</summary>
+    public Vector3 Point => tip;
     public bool Busy => doing != Doing.Nothing;
     public bool Loaded => stick.Pins.Count > 0 && stick.Pins.Any(p => soft.PieceOf(p.Grain) >= 0);
     public bool Carries(int piece) => piece >= 0 && stick.Pins.Any(p => soft.PieceOf(p.Grain) == piece);
@@ -52,8 +54,14 @@ public sealed partial class MeatSpit
     public bool PickUp(int fallen) { if (Busy || !soft.GrabMiddle(fallen)) return false; grain = fallen; from = soft.Hand; serve = null; Go(Doing.Carry); return true; }
     /// <summary>Draws the stick out and lays the meat back on the board.</summary>
     public void Off(MeatDish? dish = null) { if (Busy || !Loaded || Held) return; serve = dish; level = Quaternion.Identity; if (dish is not null) { var flat = dir with { Y = 0 }; float side = flat.X < 0 ? -1 : 1; level = Lead(Lift, Vector3.Normalize(new Vector3(.96f, 0, -.26f) * side)) * Quaternion.Inverse(Lift); } grain = stick.Pins.First(p => soft.PieceOf(p.Grain) >= 0).Grain; if (soft.GrabMiddle(grain)) { from = soft.Hand; stick.Pins.Clear(); if (ByHand) { tip = At + dir * ahead; Now = Hold.Back; } Go(ByHand ? Doing.Carry : Doing.Pull); } }
-    private void Go(Doing next) { doing = next; tick = 0; if (next == Doing.Carry && ByHand) spot = serve is { } d ? new(d.Middle.X, d.Floor + .040f, d.Middle.Y) : Room(soft.PieceOf(grain)); }
+    private void Go(Doing next) { doing = next; tick = 0; if (next == Doing.Carry && ByHand) spot = serve is { } d ? Space(d, soft.PieceOf(grain)) : Room(soft.PieceOf(grain)); }
     private Vector3 spot; private MeatDish? serve; private Quaternion level = Quaternion.Identity;
+    /// <summary>The same on the plate: in its middle, or beside what lies there already.</summary>
+    private Vector3 Space(MeatDish dish, int piece)
+    {
+        float most = -1, best = 0; foreach (float z in new[] { 0, .052f, -.052f }) { float near = .052f; for (int i = 0; i < volume.Inside.Length; i += 7) if (volume.Inside[i] && soft.PieceOf(i) is >= 0 and var other && other != piece) { var p = soft.At(i); if (dish.Over(p) && p.Y < dish.Base + .08f) near = Math.Min(near, MathF.Abs(p.Z - dish.Middle.Y - z)); } if (near > most + .004f) (most, best) = (near, z); }
+        return new(dish.Middle.X, dish.Floor + .040f, dish.Middle.Y + best);
+    }
     /// <summary>Where a lump is laid down: the first place on the rock with room around it, or else the one with the most, so that lumps do not lie on each other.</summary>
     private Vector3 Room(int piece)
     {
@@ -75,13 +83,13 @@ public sealed partial class MeatSpit
         {
             case Doing.Nothing: slide += (0 - slide) * .12f; if (slide < .0005f) slide = 0; break;
             case Doing.Bring: { float t = tick / (float)Bringing, s = Ease(t); slide = Math.Max(slide, Out * Ease(t * 1.6f)); soft.MoveHand(Vector3.Lerp(from, to, s) + new Vector3(0, .05f * 4 * s * (1 - s), 0)); soft.TurnHand(Quaternion.Slerp(Quaternion.Identity, turnTo, s)); if (tick >= Bringing) Go(Doing.Steady); break; }
-            case Doing.Steady: if (tick < Steadying) break; Roll = want = 0; At = Rest; Lift = Quaternion.Identity; soft.Pin(soft.PieceOf(grain), At, Quaternion.Identity); soft.Release(); Go(Doing.Thrust); break;
+            case Doing.Steady: if (tick < Steadying) break; Roll = want = 0; At = Rest; Lift = Quaternion.Identity; soft.Pin(stick, soft.PieceOf(grain), At, Quaternion.Identity); soft.Release(); Go(Doing.Thrust); break;
             case Doing.Thrust: stick.Drawn = Ease(tick / (float)Thrusting); slide = Out * (1 - stick.Drawn); if (tick < Thrusting) break; slide = 0; stick.Drawn = 1; doing = Doing.Nothing; break;
             case Doing.Pull: slide = Out * Ease(tick / (float)Thrusting); if (tick >= Thrusting) { Go(Doing.Carry); from = soft.Hand; } break;
             case Doing.Carry: { float s = Ease(tick / (float)Carrying); soft.MoveHand(Vector3.Lerp(from, ByHand ? spot : board, s) + new Vector3(0, (serve is null ? .10f : .16f) * 4 * s * (1 - s), 0)); if (serve is not null) soft.TurnHand(Quaternion.Slerp(Quaternion.Identity, level, Ease(tick / (Carrying * .75f)))); if (tick >= Carrying + 25) { /* a heavy lump follows the hand a little later */ soft.Release(); doing = Doing.Nothing; serve = null; } break; }
         }
         if (ByHand) StepByHand(); else if (!Held) { At = Vector3.Lerp(At, Rest, .10f); if (Vector3.Distance(At, Rest) < .0002f) At = Rest; Lift = Quaternion.Slerp(Lift, Quaternion.Identity, .10f); if (Lift.W > .99999f) Lift = Quaternion.Identity; }
-        float most = Fastest * MeatSoft.StepTime; Roll += Math.Clamp((want - Roll) * .30f, -most, most); if (MathF.Abs(want - Roll) < .0005f) Roll = want; soft.MoveStick(At, Lift * Quaternion.CreateFromAxisAngle(Vector3.UnitX, Roll));
+        float most = Fastest * MeatSoft.StepTime; Roll += Math.Clamp((want - Roll) * .30f, -most, most); if (MathF.Abs(want - Roll) < .0005f) Roll = want; soft.MoveStick(stick, At, Lift * Quaternion.CreateFromAxisAngle(Vector3.UnitX, Roll));
     }
 
     /// <summary>Remembers the place for the next picture. The meat of that picture is the one before the next step.</summary>

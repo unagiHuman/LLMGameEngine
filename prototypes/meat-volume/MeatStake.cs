@@ -31,13 +31,20 @@ public sealed partial class MeatSpit
 
     private Vector3 tip, dir = Vector3.UnitX, point, entry, pressed; private Vector3 pushed; private float grip, ahead, off, inward; private int lump = -1; private Vector3 laidAt, laidWay, carry, last, run; private bool nearFire;
     private readonly List<(int Anchor, Vector3 Middle, Vector3 Way, float Half, int[] Own)> lumps = []; private Vector3 middle; private float ground, table; private ForwardMesh? whole;
-    private Vector3 LyingTip => new(.20f, table + Thick + .0006f, .222f);
+    private readonly int place; private Vector3 LyingTip => new(.20f - .035f * place, table + Thick + .0006f, .222f + .017f * place);
+    /// <summary>The other stick. When both stand at the fire they stand side by side and lean the same way, so that their upper ends do not meet.</summary>
+    public MeatSpit? Other; private int side; private const float Apart = .056f;
+    private bool AtFire => Loaded && (Now == Hold.Planted || Now == Hold.Carried && nearFire);
+    public bool Roasting => Now == Hold.Planted && Loaded;
+    /// <summary>In the hand, or on the rock with meat on it.</summary>
+    public bool Handled => ByHand && Now is Hold.Hand or Hold.Press or Hold.Inside or Hold.Laid or Hold.Carried;
     private void Ready(MeatFire fire, float top) { middle = new(fire.Middle.X, 0, fire.Middle.Y); (ground, table) = (fire.Ground, top); tip = LyingTip; At = tip; Lift = Quaternion.Identity; Pose(); Show(); }
 
     /// <summary>Where the ray passes the stick, or null. The bare stock only.</summary>
-    public float? Under(Vector3 eye, Vector3 way)
+    public float? Under(Vector3 eye, Vector3 way) => Under(eye, way, out _);
+    public float? Under(Vector3 eye, Vector3 way, out float best)
     {
-        float best = .013f; float? far = null; for (int n = 0; n <= 36; n++) { float s = n / 36f * Length; if (Loaded && MathF.Abs(s - ahead) < Through / 2 + .004f) continue; var p = tip - dir * s - eye; float along = Vector3.Dot(p, way), miss = (p - way * along).Length(); if (along > 0 && miss < best) (best, far) = (miss, along); }
+        best = .013f; float? far = null; for (int n = 0; n <= 36; n++) { float s = n / 36f * Length; if (Loaded && MathF.Abs(s - ahead) < Through / 2 + .004f) continue; var p = tip - dir * s - eye; float along = Vector3.Dot(p, way), miss = (p - way * along).Length(); if (along > 0 && miss < best) (best, far) = (miss, along); }
         return far;
     }
     /// <summary>The height at which the hand moves the stick.</summary>
@@ -76,7 +83,7 @@ public sealed partial class MeatSpit
             case Hold.Hand: Now = Hold.Back; return true;
             case Hold.Press: case Hold.Inside:
                 soft.PokeEnd(); if (!Enough || Now == Hold.Press) { soft.Release(); Now = Hold.Back; return false; }
-                float inside = Math.Min(Depth, Through); ahead = Depth - inside / 2; At = tip - dir * ahead; Lift = Lead(Quaternion.Identity, dir); Roll = want = 0; int held = soft.PinAlong(soft.PieceOf(lump), At, Lift, inside / 2); soft.Release(); if (held < 4) { stick.Pins.Clear(); Now = Hold.Back; return false; }
+                float inside = Math.Min(Depth, Through); ahead = Depth - inside / 2; At = tip - dir * ahead; Lift = Lead(Quaternion.Identity, dir); Roll = want = 0; int held = soft.PinAlong(stick, soft.PieceOf(lump), At, Lift, inside / 2); soft.Release(); if (held < 4) { stick.Pins.Clear(); Now = Hold.Back; return false; }
                 Through = inside; Now = Hold.Laid; (laidAt, laidWay) = (At, dir); return true;
             case Hold.Carried: if (nearFire) { Now = Hold.Planted; Popped = 3; } else Now = Hold.Laid; return true;
             default: return true;
@@ -87,11 +94,11 @@ public sealed partial class MeatSpit
     /// <summary>Beside the fire: moves the foot of the stick, and the meat with it, nearer or further away.</summary>
     public void Shift(float metres) => Far = Math.Clamp(Far + metres, Nearest, Furthest);
     /// <summary>The eye beside the fire sees the meat and the flames next to each other, not one behind the other.</summary>
-    public (float Yaw, float Pitch, float Distance, Vector3 Target) View(Vector3 meat) { var to = Vector3.Lerp(meat, middle with { Y = ground + .10f }, .42f); return (Angle >= 0 ? Angle - .80f : Angle + .80f, .23f, .54f, to); }
+    public (float Yaw, float Pitch, float Distance, Vector3 Target) View(Vector3 meat) { if (Other?.Roasting == true && Roasting) return (Angle >= 0 ? Angle - .46f : Angle + .46f, .27f, .60f, Vector3.Lerp(meat, middle with { Y = ground + .10f }, .30f)); var to = Vector3.Lerp(meat, middle with { Y = ground + .10f }, .42f); return (Angle >= 0 ? Angle - .80f : Angle + .80f, .23f, .54f, to); }
 
     private Vector3 Outward => new(MathF.Sin(Angle), 0, MathF.Cos(Angle));
     /// <summary>The pose at the fire: always about as high, so a stick with a long blunt end leans more.</summary>
-    private (Vector3 At, Vector3 Way) Stood() { float stock = Length - ahead - .02f, lean = MathF.Acos(Math.Clamp(Plunged / stock, .55f, .94f)); var way = Vector3.Normalize(Vector3.UnitY * MathF.Cos(lean) - Outward * MathF.Sin(lean)); return (middle with { Y = ground + stock * MathF.Cos(lean) } + Outward * Far, way); }
+    private (Vector3 At, Vector3 Way) Stood() { float stock = Length - ahead - .02f, lean = MathF.Acos(Math.Clamp(Plunged / stock, .55f, .94f)); var way = Vector3.Normalize(Vector3.UnitY * MathF.Cos(lean) - Outward * MathF.Sin(lean)); return (middle with { Y = ground + stock * MathF.Cos(lean) } + Outward * Far + new Vector3(MathF.Cos(Angle), 0, -MathF.Sin(Angle)) * (side * Apart), way); }
     /// <summary>The same turning, led on by the shortest way until the stick points where it should.</summary>
     private static Quaternion Lead(Quaternion turn, Vector3 to, float part = 1)
     {
@@ -101,6 +108,7 @@ public sealed partial class MeatSpit
 
     private void StepByHand()
     {
+        if (side != 0 && Other?.AtFire != true) side = 0;
         const float dt = MeatSoft.StepTime; if (Now is Hold.Laid or Hold.Planted or Hold.Carried && !Loaded && !Busy && !Held) { Now = Hold.Back; stick.Pins.Clear(); tip = At + dir * ahead; }
         switch (Now)
         {
@@ -131,6 +139,12 @@ public sealed partial class MeatSpit
             case Hold.Carried:
             {
                 var to = point - carry * .5f; var from = (to - middle) with { Y = 0 }; float far = from.Length(); nearFire = far < Fork && to.X > middle.X - .17f || to.X > middle.X - .10f; if (nearFire && far > .001f) { Angle = Math.Clamp(MathF.Atan2(from.X, from.Z), -.62f, 1.20f); Far = Math.Clamp(far, Nearest, Furthest); }
+                if (nearFire && Other?.Roasting == true)
+                {
+                    // Beside the one that stands there already, which makes room.
+                    Angle = Other.Angle; if (side == 0) { side = from.X * MathF.Cos(Angle) - from.Z * MathF.Sin(Angle) >= 0 ? 1 : -1; Other.side = -side; } Far = Math.Clamp(Vector3.Dot(from, Outward), Nearest, Furthest);
+                }
+                else side = 0;
                 var (at, way) = Stood(); if (!nearFire) { at = to with { Y = table + .105f }; way = Vector3.Normalize(laidWay with { Y = 0 } * .92f + Vector3.UnitY * .38f); } At += Limit((at - At) * .13f, .75f * dt); Lift = Lead(Lift, way, .09f); break;
             }
             case Hold.Planted: { var (at, way) = Stood(); if (!Held) { At += Limit((at - At) * .12f, .5f * dt); Lift = Lead(Lift, way, .10f); } break; }
@@ -141,6 +155,6 @@ public sealed partial class MeatSpit
     private void Pose() { if (Loaded) { dir = Vector3.Transform(Vector3.UnitX, Lift); tip = At + dir * ahead; } else if (!Held) { ahead = 0; At = tip; Lift = Lead(Quaternion.Identity, dir); } }
     private ForwardMesh Whole(string hash)
     {
-        if (whole is not null) return whole; var s = new CampShape(); s.Rod(new(-Length, 0, 0), new(-.030f, 0, 0), Thick, 12, 4, .14f, 14, 5, new(0, .0016f, 0)); s.Rod(new(-.030f, 0, 0), default, Thick * .97f, 12, 8, .05f, 5, 6, default, .93f); return whole = s.Mesh("stake", hash);
+        if (whole is not null) return whole; var s = new CampShape(); s.Rod(new(-Length, 0, 0), new(-.030f, 0, 0), Thick, 12, 4, .14f, 14, 5, new(0, .0016f, 0)); s.Rod(new(-.030f, 0, 0), default, Thick * .97f, 12, 8, .05f, 5, 6, default, .93f); return whole = s.Mesh("stake-" + place, hash);
     }
 }

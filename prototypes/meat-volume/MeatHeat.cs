@@ -74,11 +74,18 @@ public sealed class MeatHeat
     public void Advance(float seconds) => Team.During(() => Pass(seconds));
     private void Pass(float seconds)
     {
-        if (seconds <= 0) return; Seconds += seconds; Watch(); if (active.Length == 0) { Vents = []; return; } Measure();
+        if (seconds <= 0) return; Seconds += seconds; Watch(); if (active.Length == 0) { Vents = []; return; } Measure(); Mark();
         int steps = (int)MathF.Ceiling(seconds / 1f); for (int n = 0; n < steps; n++) Step(seconds / steps);
         Tell(); Count(seconds); Version++;
     }
 
+    /// <summary>Lumps that only rest. Cooking time runs fast; at that speed the heat of the crust would overcook them.</summary>
+    public Func<int, bool>? Rests; private const float Resting = .15f; private bool[] rests = []; private bool anyRests;
+    private float Slow(int grain) => anyRests && rests[grain] ? Resting : 1;
+    private void Mark()
+    {
+        anyRests = false; if (Rests is null) return; if (rests.Length == 0) rests = new bool[Temperature.Length]; int last = int.MinValue; bool now = false; foreach (int i in active) { int piece = soft.PieceOf(i); if (piece != last) { last = piece; now = piece >= 0 && Rests(piece); anyRests |= now; } rests[i] = now; }
+    }
     private bool[] foot = []; private Gather[] sums = [];
 
     /// <summary>Adds up what every lump gave off since the last call.</summary>
@@ -87,11 +94,11 @@ public sealed class MeatHeat
         var vents = new Dictionary<int, Vent>(); float side = (float)(volume.H * volume.H); Vent? last = null; Vent Of(int grain) { int piece = soft.PieceOf(grain); if (last?.Piece == piece) return last; if (!vents.TryGetValue(piece, out last)) vents[piece] = last = new() { Piece = piece }; return last; }
         for (int n = 0; n < faces.Length; n++)
         {
-            ref var f = ref faces[n]; var v = Of(f.Grain); float grams = f.Steam * f.Share * side * 1000 / seconds; v.Contact += f.Press * f.Share * side; v.Smoke += f.Smoke * f.Share * side / seconds;
+            ref var f = ref faces[n]; var v = Of(f.Grain); float past = seconds * Slow(f.Grain), grams = f.Steam * f.Share * side * 1000 / past; v.Contact += f.Press * f.Share * side; v.Smoke += f.Smoke * f.Share * side / past;
             if (f.Press > .1f) v.Boiling += grams; else { v.Steaming += grams; if (f.Skin > Room + 25) v.Open.Add(n); }
             f.Steam = f.Smoke = 0;
         }
-        foreach (int i in active) { if (boiled[i] != 0) { Of(i).Boiling += boiled[i] * 1000 / seconds; boiled[i] = 0; } if (oozed[i] != 0) { Of(i).Juice += oozed[i] * 1000; oozed[i] = 0; } }
+        foreach (int i in active) { if (boiled[i] != 0) { Of(i).Boiling += boiled[i] * 1000 / (seconds * Slow(i)); boiled[i] = 0; } if (oozed[i] != 0) { Of(i).Juice += oozed[i] * 1000; oozed[i] = 0; } }
         foreach (var (site, grams) in wounds) { var v = Of(site.Grain); v.Wounds.Add(site); v.Bleeding += grams; } wounds.Clear();
         // Steam made under a lump comes out around its foot.
         foreach (var v in vents.Values)
@@ -113,7 +120,7 @@ public sealed class MeatHeat
     private void Watch()
     {
         var wanted = Bath is null ? soft.LumpsOnPlate(Fire is null ? .003f : MeatFire.Reach * .8f) : [.. Enumerable.Range(0, volume.Inside.Length).Where(i => volume.Inside[i]).Select(soft.PieceOf).Distinct()];
-        if (Fire is { Stake: true } && soft.Spit is { } stake) foreach (var pin in stake.Pins) if (soft.PieceOf(pin.Grain) is >= 0 and var on) wanted.Add(on);
+        if (Fire is { Stake: true }) foreach (var stake in soft.OnSticks) foreach (var pin in stake.Pins) if (soft.PieceOf(pin.Grain) is >= 0 and var on) wanted.Add(on);
         bool cut = seenVersion != soft.Version;
         if (cut) { for (int i = 0; i < Temperature.Length; i++) if (volume.Inside[i] && Temperature[i] > Room + 2) wanted.Add(soft.PieceOf(i)); }
         else { int last = int.MinValue; foreach (int i in active) if (Temperature[i] > Room + 2 && soft.PieceOf(i) is var piece && piece != last) wanted.Add(last = piece); }
@@ -163,16 +170,16 @@ public sealed class MeatHeat
     private static float Vapour(float t) { t = Math.Min(t, 100); return 1.323f * MathF.Exp(Cool * t / (t + Shift)) / (t + 273) ; }
     private static float Ease(float low, float high, float t) { t = Math.Clamp((t - low) / (high - low), 0, 1); return t * t * (3 - 2 * t); }
 
-    private void Step(float dt)
+    private void Step(float whole)
     {
-        float h = (float)volume.H, spread = Conductivity / HeatPerVolume / (h * h) * dt; int sy = volume.Step(1), sz = volume.Step(2); float[] now = Temperature, then = next;
+        float h = (float)volume.H, spread = Conductivity / HeatPerVolume / (h * h); int sy = volume.Step(1), sz = volume.Step(2); float[] now = Temperature, then = next;
         Team.Each((active.Length + 2047) / 2048, part =>
         {
             for (int n = part * 2048; n < Math.Min(active.Length, part * 2048 + 2048); n++)
             {
-                int i = active[n], held = near[n]; float t = now[i], sum = 0;
+                int i = active[n], held = near[n]; float dt = whole * Slow(i); float t = now[i], sum = 0;
                 if ((held & 1) != 0) sum += now[i - 1] - t; if ((held & 2) != 0) sum += now[i + 1] - t; if ((held & 4) != 0) sum += now[i - sy] - t; if ((held & 8) != 0) sum += now[i + sy] - t; if ((held & 16) != 0) sum += now[i - sz] - t; if ((held & 32) != 0) sum += now[i + sz] - t;
-                then[i] = t + spread * sum / filled[i];
+                then[i] = t + spread * dt * sum / filled[i];
             }
         });
         // Faces of one grain lie next to each other in the list, so a part may start only at a new grain.
@@ -181,7 +188,7 @@ public sealed class MeatHeat
             int start = Edge(part), stop = Edge(part + 1); float room = .5f * Vapour(Room);
             for (int n = start; n < stop; n++)
             {
-                ref var f = ref faces[n]; int i = f.Grain; float inner = Conductivity / (f.Depth * h), t = now[i], skin, crust = 0, dryBefore = f.Dry;
+                ref var f = ref faces[n]; int i = f.Grain; float dt = whole * Slow(i), inner = Conductivity / (f.Depth * h), t = now[i], skin, crust = 0, dryBefore = f.Dry;
                 if (Bath is { } bath) { skin = (PlateContact * bath + inner * t) / (PlateContact + inner); }
                 else if (Fire is not null)
                 {
@@ -221,7 +228,7 @@ public sealed class MeatHeat
         {
             for (int n = part * 2048; n < Math.Min(active.Length, part * 2048 + 2048); n++)
             {
-                int i = active[n]; float t = then[i];
+                int i = active[n]; float t = then[i], dt = whole * Slow(i);
                 if (Evaporates && t > 100 && Water[i] > .15f) { Water[i] -= HeatPerVolume * (t - 100) / (WaterPerVolume * BoilHeat); boiled[i] += HeatPerVolume * (t - 100) / BoilHeat * h * h * h; then[i] = t = 100; }
                 if (t > Peak[i]) Peak[i] = t;
                 // The red pigment turns between about 52 and 74 degrees, the fibres tighten and lose juice a little later.

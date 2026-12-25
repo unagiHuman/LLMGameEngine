@@ -53,7 +53,7 @@ public readonly record struct Taste(float Grams, float Core, float Crust, float 
 public sealed class MeatMeal(MeatVolume volume, MeatSoft soft, MeatHeat heat)
 {
     /// <summary>Meat on this stick is lifted by the stick.</summary>
-    public MeatSpit? Spit;
+    public MeatSpit[] Spits = []; private MeatSpit? Spit;
     /// <summary>Where salt is at hand.</summary>
     public MeatDish? Dish; private bool stick; private Quaternion raised = Quaternion.Identity, stickTurn = Quaternion.Identity;
     private Vector3 Grip => stick ? Spit!.At : soft.Hand; private Quaternion GripTurn => stick ? stickTurn : soft.HandTurn;
@@ -98,6 +98,7 @@ public sealed class MeatMeal(MeatVolume volume, MeatSoft soft, MeatHeat heat)
     private bool Hold(List<int> own)
     {
         Vector3 mean = default; foreach (int i in own) mean += soft.At(i); mean /= own.Count; float back = own.Max(i => Vector3.Dot(mean - soft.At(i), towards)); var want = mean - towards * back * .35f;
+        if (Spits.FirstOrDefault(s => s.Carries(soft.PieceOf(own[0]))) is { } on) Spit = on; else if (!stick) Spit = null;
         if (Spit?.Carries(soft.PieceOf(own[0])) == true) { hold = Spit.Near(soft.PieceOf(own[0]), want); stick = Spit.Held = true; raised = Spit.Lift; stickTurn = Quaternion.Identity; return true; } if (stick) Free(); hold = own.MinBy(i => Vector3.DistanceSquared(soft.At(i), want)); return soft.Grab(soft.At(hold), hold, .045f);
     }
 
