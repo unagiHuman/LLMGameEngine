@@ -35,6 +35,8 @@ public sealed class MeatKindle
     public float Flame { get; private set; }
     public int Lost { get; private set; }
     public bool Active => Now != Step.Done;
+    /// <summary>The wood has taken the flame: it needs nobody any more, though it still grows for some seconds.</summary>
+    public bool Caught => Now == Step.Done || Now == Step.Grow && Since > 2.5f;
     /// <summary>Smoke that starts now: where, how dense, how fast.</summary>
     internal readonly List<(Vector3 At, float Thick, float Rise)> Smoke = [];
     private float rubbing; private bool turned;

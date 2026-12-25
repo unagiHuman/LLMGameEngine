@@ -68,7 +68,7 @@ internal sealed class MeatNight(MeatVolume volume, MeatSoft soft, MeatScene scen
     public float Since { get; private set; }
     /// <summary>The player left the fire place for the leg before the fire burned.</summary>
     public bool Away { get; private set; }
-    public bool Lit => scene.Kindle is not { Active: true };
+    public bool Lit => scene.Kindle is not { Caught: false };
     public bool Lighting => !Lit && !Away && Now is not (Aim.Title or Aim.Plate);
     public bool Playing => Now is not (Aim.Title or Aim.Plate);
     public string Hint { get; private set; } = "";
@@ -121,7 +121,7 @@ internal sealed class MeatNight(MeatVolume volume, MeatSoft soft, MeatScene scen
             if (!volume.Inside[i] || volume.IsBone(i)) continue; int piece = soft.PieceOf(i); if (piece < 0) continue; if (!bony.TryGetValue(piece, out bool on)) bony[piece] = on = soft.HasBone(piece); int kind = volume.Kind?[i] ?? 0; if (kind is > 0 and <= MeatLeg.Muscles) { all[kind]++; if (!on) off[kind]++; }
             if (on) continue; if (!lumps.TryGetValue(piece, out var l)) lumps[piece] = l = new(); l.Count++; l.Own.Add(i); l.Sum += soft.At(i); l.Peak.Add(heat.Peak[i]); int patch = i % volume.Nx / 15 + 64 * (i / (volume.Nx * volume.Ny) / 15); if (!l.Bites.TryGetValue(patch, out var b)) l.Bites[patch] = b = []; b.Add(heat.Peak[i]);
         }
-        Astray = (-1, false); if (spit is not null && scene.Fire is { } pit && !scene.Busy) foreach (var (p, l) in lumps) { if (l.Count * Every * gram < 4 || scene.Spits.Any(s => s.Carries(p)) || dish is { Out: true } && dish.Over(l.Middle, .03f) && l.Middle.Y > dish.Base || scene.Skin?.Covers(p) == true) continue; bool deep = l.Middle.Y < scene.BoardTop - .012f; if (deep || pit.Over(l.Middle) && l.Middle.Y < scene.BoardTop + .02f) { Astray = (l.Own[l.Own.Count / 2], pit.Over(l.Middle)); break; } }
+        Astray = (-1, false); if (spit is not null && scene.Fire is { } pit && !scene.Busy) foreach (var (p, l) in lumps) { if (l.Count * Every * gram < 4 || scene.Spits.Any(s => s.Carries(p)) || dish is { Out: true } && dish.Over(l.Middle, .03f) && l.Middle.Y > dish.Base || scene.Skin?.Covers(p) == true) continue; bool deep = l.Middle.Y < scene.BoardTop - .012f || MathF.Abs(l.Middle.X) > soft.BoardHalf.X + .01f || MathF.Abs(l.Middle.Z) > soft.BoardHalf.Y + .01f; /* also one that bridges the rock and the stump */ if (deep || pit.Over(l.Middle) && l.Middle.Y < scene.BoardTop + .02f) { Astray = (l.Own[l.Own.Count / 2], pit.Over(l.Middle)); break; } }
         serving &= this.frying; OnDish = dish is { Out: true } ? lumps.Values.Count(l => dish.Over(l.Middle, .03f) && l.Count * Every * gram >= 3) : 0; divided |= OnDish > 1; Salted = OnDish > 0 ? dish!.OnMeat * MeatDish.Pinch * 100 / Math.Max(1, lumps.Values.Where(l => dish.Over(l.Middle, .03f)).Sum(l => l.Count * Every * gram)) : 0;
         ready = [.. lumps.Where(l => Coldest(l.Value) >= 48).Select(l => l.Key)];
         // When the stick in question is put away while meat roasts on the other, that one becomes the one in question.
