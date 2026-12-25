@@ -51,6 +51,9 @@ function Export-SdkJsPayload([string]$Dotnet){
     Copy-SdkFile (Join-Path $taskRoot 'third_party/typescript-5.7.3/typescript.js') 'tools/compute/typescript.js'
     foreach($f in 'LICENSE.txt','ThirdPartyNoticeText.txt'){Copy-SdkFile (Join-Path $taskRoot "third_party/typescript-5.7.3/$f") "notices/typescript-5.7.3/$f"}
     Copy-SdkFile (Join-Path $PSScriptRoot '../binary-sdk/publish-js-web.ps1') 'publish-js-web.ps1'
+    # One large glTF file into the squares of js/engine/world.js (Node).
+    Copy-SdkFile (Join-Path $PSScriptRoot '../binary-sdk/split-world.ps1') 'split-world.ps1'
+    foreach($f in 'split.mjs','images.mjs'){Copy-SdkFile (Join-Path $PSScriptRoot "../../tools/world/$f") "tools/world/$f"}
     Write-SdkJsProps
     Write-SdkText 'NuGet.js.Config' @'
 <?xml version="1.0" encoding="utf-8"?>
