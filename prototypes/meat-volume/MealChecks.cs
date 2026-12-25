@@ -13,6 +13,7 @@ public static class MealChecks
         Vector3 eye = new(0, .40f, .55f), target = new(0, 0, 0);
         Taste Served(float core, float salt, float fibre) => new(30, core, .5f, 0, .6f, salt, fibre); var plain = new Taste(30, 56, .5f, 0, .6f);
         Check("salt and the cut count at the plate only", plain.Stars == 3 && Served(56, 0, 25).Stars == 2 && Served(56, .8f, 25).Stars == 3 && Served(56, 3, 25).Stars == 2 && Served(62, .8f, 25).Stars == 2 && Served(62, .8f, 9).Stars == 3 && Served(62, 0, 9).Stars == 2 && Served(75, .8f, 9).Stars == 2 && Served(40, .8f, 9).Stars == 0, $"{plain.Words} | {Served(56, 0, 25).Words} | {Served(56, .8f, 9).Words} | {Served(56, 3, 9).Words} | {Served(75, .8f, 25).Words}");
+        Book(Check);
         Parallel.Invoke(
         () => {
             // One mouthful out of a slice 20 mm thick.
@@ -64,6 +65,26 @@ public static class MealChecks
             Check("every doneness can be had, and too long burns", Enum.GetValues<Doneness>().All(kinds.Contains) && !tastes[4].Taste.Burnt && tastes[^1].Taste.Burnt && tastes[0].Taste.Stars == 0 && tastes[^1].Taste.Stars == 0 && tastes.Any(t => t.Taste.Stars == 3), string.Join(", ", tastes.Select(t => t.Taste.Title)));
         });
         if (report is not null) File.WriteAllText(report, text.ToString()); return all;
+        static void Book(Action<string, bool, string> check)
+        {
+            string at = Path.Combine(Path.GetTempPath(), $"meat-book-{Environment.ProcessId}-{Guid.NewGuid():N}");
+            try
+            {
+                var shot = new byte[860 * 574 * 4]; for (int i = 0; i < shot.Length; i++) shot[i] = i % 4 == 3 ? (byte)255 : (byte)(i * 7 % 251 / 8 + i / 9000); var photo = new Engine.Rendering.Texture2DAsset(860, 574, shot);
+                MeatBook.Page P(int stars, string part, bool? thin = false, int seconds = 600, float burnt = 5, params string[] kinds) => new(new(2026, 12, 25, 20, 0, 0), stars, "ミディアムの" + part, [part], kinds.Length > 0 ? kinds : ["ミディアム"], 60, 120, burnt, seconds, thin, "ちょうどいい");
+                var book = new MeatBook(at); var goals = new List<string>(); bool first = book.Pages.Count == 0 && !Directory.Exists(at), met = true;
+                // An evening that does what was asked, every time; none may be asked for again once it is done.
+                var nights = new[] { P(1, "シキンボ"), P(2, "シキンボ"), P(2, "シンタマ"), P(2, "シキンボ", true), P(3, "シキンボ"), P(1, "内モモ"), P(1, "外モモ"), P(2, "シキンボ", false, 600, 5, "レア", "ミディアム"), P(2, "ランプ"), P(2, "スネ"), P(3, "シキンボ", true, 600, 0), P(3, "シキンボ", true, 500, 0), P(3, "シキンボ", true, 400, 0) };
+                foreach (var night in nights) { string goal = book.Goal.Text; goals.Add(goal); var page = book.Add(night, goals.Count == 1 ? photo : null); met &= goals.Count == 1 ? page is { Goal: "", Met: false } : page.Met && page.Goal == goal; }
+                check("the book asks for one new thing after another", first && met && goals.Distinct().Count() == goals.Count && book.PartsEaten.Length == 6, string.Join(" > ", goals)); var missed = new MeatBook(Path.Combine(at, "missed")); missed.Add(P(2, "シキンボ"), null); string asked = missed.Goal.Text; check("a goal that was missed stays", !missed.Add(P(2, "シキンボ"), null).Met && missed.Goal.Text == asked, asked);
+                var again = new MeatBook(at); var a = book.Photo(book.Pages[0])!; var b = again.Photo(again.Pages[0]); check("the book is the same when it is opened again", JsonSame(book.Pages, again.Pages) && b is not null && a.Rgba.SequenceEqual(b.Rgba) && a.Rgba.Distinct().Count() > 20 && again.Goal.Text == book.Goal.Text, $"{again.Pages.Count} pages, photograph {b?.Width} x {b?.Height}");
+                File.WriteAllBytes(Path.Combine(at, again.Pages[0].Photo), File.ReadAllBytes(Path.Combine(at, again.Pages[0].Photo))[..900]); var torn = new MeatBook(at); bool gone = torn.Photo(torn.Pages[0]) is null; string index = Path.Combine(at, "book.json"); File.WriteAllText(index, "[{\"Stars\":"); var broken = new MeatBook(at); bool aside = Directory.GetFiles(at, "book-unreadable-*.json") is [var kept] && File.ReadAllText(kept) == "[{\"Stars\":"; broken.Add(P(2, "スネ"), photo);
+                check("a torn photograph or list does no harm", gone && broken.Pages.Count == 1 && aside && new MeatBook(at).Pages.Count == 1, $"photograph left out {gone}, the old list set aside {aside}");
+                string file = Path.Combine(at, "file"); File.WriteAllText(file, ""); var nowhere = new MeatBook(Path.Combine(file, "book")); nowhere.Add(P(2, "スネ"), photo); check("where nothing can be written the evening still counts", nowhere.Pages.Count == 1 && nowhere.Trouble.Length > 0 && nowhere.Photo(nowhere.Pages[0]) is not null, nowhere.Trouble);
+            }
+            finally { if (Directory.Exists(at)) Directory.Delete(at, true); }
+            static bool JsonSame(object x, object y) => System.Text.Json.JsonSerializer.Serialize(x) == System.Text.Json.JsonSerializer.Serialize(y);
+        }
         static int Middle(MeatVolume v) => v.Index(v.Nx / 2, v.Ny / 2, v.Nz / 2);
         static (int Open, double Volume) Surface(MeatSurface s) { int open = 0; double volume = 0; foreach (int piece in s.Patches.Keys.Select(k => k.Piece).Distinct()) { var m = MeatChecks.Measure(s, piece, _ => 0); open += m.Open; volume += m.Volume; } return (open, volume); }
     }

@@ -194,11 +194,17 @@ internal sealed class MeatNight(MeatVolume volume, MeatSoft soft, MeatScene scen
     private static float Core(List<float> peak) { peak.Sort(); return peak.Take(Math.Max(1, peak.Count / 4)).Average(); }
 
     /// <summary>What the evening came to. Only after something was eaten.</summary>
-    public sealed record Summary(int Stars, string Dish, string Words, IReadOnlyList<(string Name, string Value)> Lines, Engine.Rendering.Texture2DAsset? Photo = null, string Why = "");
+    public sealed record Summary(int Stars, string Dish, string Words, IReadOnlyList<(string Name, string Value)> Lines, Engine.Rendering.Texture2DAsset? Photo = null, string Why = "", MeatBook.Page? Page = null);
     private IEnumerable<(string, string)> Seasoned()
     {
         if (Photo is null) yield break; var all = eaten.Select(e => e.Taste).ToArray(); float Mean(Func<Taste, float> of) => all.Sum(t => of(t) * t.Grams) / Eaten; float fibre = Mean(t => t.Fibre), little = all.Where(t => t.Unsalted).Sum(t => t.Grams) / Eaten, much = all.Where(t => t.TooSalty).Sum(t => t.Grams) / Eaten;
         yield return ("塩加減", little > .75f ? "足りない" : much > .75f ? "多すぎる" : little + much > .25f ? "むらがある" : "ちょうどいい"); yield return ("切り方", fibre < Taste.Short ? "薄くてやわらかい" : fibre < Taste.Long ? "やや厚い" : "厚くてかみごたえがある");
+    }
+    // For the book. A muscle or a doneness counts from ten grams on, not for a crumb.
+    private MeatBook.Page Written(int stars, string dish, float burnt)
+    {
+        string[] Counted(Func<(Taste Taste, string Name), string> of) => [.. eaten.GroupBy(of).Where(g => g.Sum(e => e.Taste.Grams) >= Math.Min(10, Eaten / 2)).OrderByDescending(g => g.Sum(e => e.Taste.Grams)).Select(g => g.Key)]; var salted = Photo is null ? [] : Seasoned().ToArray();
+        return new(DateTime.Now, stars, dish, Counted(e => e.Name), Counted(e => e.Taste.Title), eaten.Sum(e => e.Taste.Core * e.Taste.Grams) / Eaten, Eaten, burnt, (int)Time, Photo is null ? null : eaten.Sum(e => e.Taste.Fibre * e.Taste.Grams) / Eaten < Taste.Short, salted.Length > 0 ? salted[0].Item2 : "");
     }
     public Summary? Result { get; private set; }
     public bool Finish()
@@ -207,6 +213,6 @@ internal sealed class MeatNight(MeatVolume volume, MeatSoft soft, MeatScene scen
         // The dish is called after what most of it was, not after its best mouthful.
         var top = eaten.GroupBy(e => e.Taste.Title).MaxBy(g => g.Sum(e => e.Taste.Grams))!.MaxBy(e => e.Taste.Stars * 1000 + e.Taste.Juice); int stars = (int)MathF.Round(eaten.Sum(e => e.Taste.Stars * e.Taste.Grams) / Eaten); int minutes = (int)Time / 60, seconds = (int)Time % 60;
         string words = stars <= 1 ? "腹はふくれたが、次はもっとうまく焼きたい" : burnt > 60 ? "うまかった。でも、焦がした分がもったいない" : stars == 3 ? "言うことなし。火と肉に感謝して、眠ろう" : Eaten < 80 ? "うまい。もう少し食べてもよかった" : "いい夜だ。腹も心も温まった";
-        Result = new(stars, $"{top.Taste.Title}の{top.Name}", words, [("食べた量", $"{Eaten:F0} g（{Bites} 口）"), ("外した肉", $"{OffBone + Eaten:F0} g"), ("焦がした量", $"{burnt:F0} g"), ("かかった時間", minutes > 0 ? $"{minutes} 分 {seconds} 秒" : $"{seconds} 秒"), .. Seasoned()], Photo, stars < 3 ? Taste.Why([.. eaten.Select(e => e.Taste)]) : ""); Go(Aim.Plate); return true;
+        Result = new(stars, $"{top.Taste.Title}の{top.Name}", words, [("食べた量", $"{Eaten:F0} g（{Bites} 口）"), ("外した肉", $"{OffBone + Eaten:F0} g"), ("焦がした量", $"{burnt:F0} g"), ("かかった時間", minutes > 0 ? $"{minutes} 分 {seconds} 秒" : $"{seconds} 秒"), .. Seasoned()], Photo, stars < 3 ? Taste.Why([.. eaten.Select(e => e.Taste)]) : "", Written(stars, $"{top.Taste.Title}の{top.Name}", (float)burnt)); Go(Aim.Plate); return true;
     }
 }
