@@ -373,7 +373,7 @@ export class Agent {
 const at = {area: null, x: 0, z: 0, blocked: false};
 export class Crowd {
   /** @param settings searches: how much may be searched in one update (areas); the rest of the agents wait for the next. */
-  constructor(nav, {searches = 4000} = {}) { this.nav = nav; this.searches = searches; this.agents = []; this.turn = 0; this.grid = new Map(); this.there = new Map(); this.lines = new Float64Array(4 * 64); this.extra = new Float64Array(4 * 64); this.out = [0, 0]; this.stats = {paths: 0, waiting: 0, ms: 0}; }
+  constructor(nav, {searches = 1500} = {}) { this.nav = nav; this.searches = searches; this.agents = []; this.turn = 0; this.grid = new Map(); this.there = new Map(); this.lines = new Float64Array(4 * 64); this.extra = new Float64Array(4 * 64); this.out = [0, 0]; this.stats = {paths: 0, waiting: 0, ms: 0}; }
   add(position, settings = {}) { const a = new Agent(this, position, settings); this.agents.push(a); return a; }
   remove(agent) { const k = this.agents.indexOf(agent); if (k >= 0) this.agents.splice(k, 1); }
 

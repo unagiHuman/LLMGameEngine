@@ -206,6 +206,26 @@ trees.update(camera, renderer);   // each frame, after the camera moved, before 
 `pixels` is the radius on the screen in CSS pixels from which a level is used. Not for transparent things (drawn near to far) nor
 for copies that all move every frame (use the ECS bridge). Wrong arguments stop with `JS_INSTANCED_LOD_*`.
 
+### Who walks by themselves: `NavMesh` and `Crowd`
+
+`import {NavMesh, NavMeshHelper, Crowd} from '../js/engine/navigation.js'`: enemies and passers-by that find their way around walls, up
+stairs and over bridges, and do not walk into each other. Do not write your own path search. Same results in a browser.
+
+```js
+const nav = new NavMesh(level, {radius: .35, height: 1.8});   // level: a Group or list of the ground, walls, stairs
+const crowd = new Crowd(nav), guard = crowd.add(position, {speed: 3}), hero = crowd.add(player.position, {body: true});
+guard.follow(hero, 1.2);  // or goTo(point), halt()
+// each frame:  hero.position.copy(player.position); crowd.update(seconds); mesh.position.copy(guard.position); mesh.rotation.y = guard.heading;
+```
+
+- `guard.state`: `idle`, `waiting` (for its way), `moving`, `arrived`; `guard.complete` false: the goal itself cannot be reached.
+- Leave out water, decoration and people with `mesh.userData.navigation = false`; `'block'`: in the way, but nobody walks on it (roofs, tables).
+- A door or crate that moved: `nav.refresh(door)`; also `nav.add`, `nav.remove`. Not for things that move every frame: those are `{body: true}`.
+- A jump, drop or ladder: `nav.link(from, to, {both, name})`. `nav.findPath(a, b)` → `{points, complete, length}` or null; `nav.clear(a, b)`:
+  can walk straight there; `nav.nearest(p)`; `nav.random(Math.random, {near, within})`.
+- With a character controller (`examples/js-character`): `crowd.add(p, {steer: true})`, each frame set `agent.position`, then use `agent.wish` as its input.
+- Large levels: `cell: .25` (default: a third of the radius). Somebody walks where they should not, or not where they should: add `new NavMeshHelper(nav)` to the scene.
+
 ### What is behind walls and hills: `Occlusion`
 
 `import {Occlusion} from '../js/engine/occlusion.js'` leaves out meshes, and copies of an `InstancedLod`, that are completely hidden.
