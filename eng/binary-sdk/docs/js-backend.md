@@ -280,7 +280,22 @@ room.onLeave = p => scene.remove(p.object);
 - A moment (a shot, a word): `room.send(message, person?)` and `room.onMessage = (message, person) => ...`. A state (a door, a score): `room.set(key, value)`, `room.get(key)` and
   `room.onChange = (key, value) => ...` (your own changes too); the room keeps it for those who come later, until the last player has gone. Not `set` each frame: that is what `share` is for.
 - Who picks a thing up: `if (await room.claim('nut7')) ...` is true for one player only. `room.set('nut7', undefined)` gives it free again.
-- What nobody owns (enemies, the next round): only where `room.isHost` is true; it moves to another player when that one goes. `room.time` (seconds) is the same for all: moving platforms, countdowns.
+- What nobody owns (enemies, a ball, who was hit) one player looks after, the referee (`room.isHost`). They stay it while they are connected; then another player goes on:
+
+  ```js
+  const shared = room.hosted('wolf', wolf, () => ({hp, target}));   // everybody, with their own Object3D and the same name; null instead of it: gone
+  // each frame:  if (room.isHost) moveWolf(dt);  room.update();    // for the others update() moves it; shared.data is what the referee gave with it
+  room.onAsk = (question, person) => {                              // everybody sets it, it runs at the referee only. person: object, data, info, id (your own questions: room.me)
+    if (question.hit !== 'wolf' || person.object.position.distanceTo(wolf.position) > 20) return false;
+    hp -= 10; room.set('wolf hp', hp); return true;                 // the answer; a promise works too
+  };
+  if (await room.ask({hit: 'wolf'})) spark();                       // undefined: no answer (the connection was lost, 20 s)
+  room.onHost = (person, mine) => { if (mine) ({hp, target} = shared.data ?? {hp, target}); };   // you are the referee now: go on from what the last one said
+  ```
+
+  A question the referee did not answer before leaving goes to the next one: it can be judged twice, so write down what it changes (`room.set`) in the same turn as the answer.
+  Enemies that come and go: keep the list of their names in `room.set('enemies', [...])` and call `hosted` for each in `onChange`. 100 hosted things are the most.
+- `room.time` (seconds) is the same for all: moving platforms, countdowns.
 - `room.onState`: `'lost'` while it tries to come back (15 s keep the place: same `room.id`, nobody sees a leave; `p.away` is true for the others), then `'open'`. `room.close()` leaves.
 - The others are shown about 0.1 to 0.2 s late, more on an uneven connection: do not decide a hit between two fast players by it. Faster than 100 m/s counts as being put there (no drawing on the way).
   Each player decides where they are, so this is for playing together, not proof against cheating. `position` is sent as it is in the object's parent. One object for each player.

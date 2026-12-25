@@ -10,7 +10,11 @@
 // room.send(message, person?)  -> room.onMessage = (message, person) => ...      a moment: a shot, a word of chat. Not kept
 // room.set('door', true)       -> room.onChange = (key, value) => ...            a state: kept by the room, also for those who come later; room.get('door')
 // await room.claim('nut7')     -> true for one player only: who picks a thing up
-// room.isHost: true for one player (the longest there): moves the enemies. room.time: seconds, the same for all: platforms, countdowns.
+// room.isHost: true for one player, the referee, who moves the enemies and decides. When they leave, another one goes on:
+//   room.hosted('wolf', wolf, () => ({angry}));      everybody, with their own Object3D. if (room.isHost) moveWolf(dt); for the others room.update() moves it
+//   room.onAsk = (question, person) => answer;       everybody sets it, it runs at the referee only: checks, room.set(...), answers
+//   const hit = await room.ask({shot: 'wolf'});      the referee's answer; undefined when there is none (the connection was lost)
+// room.time: seconds, the same for all: platforms, countdowns.
 // Each player decides where they are: good for playing together, not proof against cheating. Every on... is called inside update().
 // The server: examples/js-online/server.mjs (Node, nothing to install). Plain JavaScript, no three.js in it. Docs: spec/js-room-v1.md.
 const VERSION = 1, LIMIT = 16000, WARP = 100, AHEAD = 100, now = () => performance.now();
@@ -18,16 +22,17 @@ const fail = (code, text) => { throw Object.assign(Error(`${code}: ${text}`), {c
 const round = (v, n) => Math.round(v * n) / n, median = l => [...l].sort((a, b) => a - b)[l.length >> 1];
 const pack = (v, what) => { const s = JSON.stringify(v); if (s !== undefined && s.length > LIMIT) fail('ROOM_TOO_LARGE', `${what} is ${s.length} letters as JSON; ${LIMIT} are the most. Send what changed, not everything`); return s; };
 
-/** Somebody else in the room. `object`: give it an Object3D, room.update() moves it. */
-class Person {
-  object = null; data = null; away = false; #samples = []; #late = []; #gaps = []; #clock = null; #last = 0; #off = [0, 0, 0]; #ahead = null;
-  constructor(id, info) { this.id = id; this.info = info; }
+/** Something that moves on another player's computer. `object`: an Object3D, room.update() moves it. `data`: what they gave with it. */
+class Track {
+  object = null; data = null; #samples = []; #late = []; #gaps = []; #clock = null; #last = 0; #off = [0, 0, 0]; #ahead = null;
   // A sample is [their time in ms, x, y, z, qx, qy, qz, qw, data].
   _take(list, at, old) {
     for (const s of list) { const l = this.#samples.at(-1); if (l && s[0] <= l[0]) continue; if (l && s[0] - l[0] < 500) { this.#gaps.push(s[0] - l[0]); if (this.#gaps.length > 20) this.#gaps.shift(); } this.#samples.push(s); }
     if (this.#samples.length > 200) this.#samples.splice(0, 100); if (!old) { this.#late.push(at - list.at(-1)[0]); if (this.#late.length > 40) this.#late.shift(); }
   }
-  _restart() { this.#samples = []; this.#late = []; this.#gaps = []; this.#clock = null; this.#ahead = null; }
+  /** soft: somebody else moves it from now on; it goes from where it is seen to where they have it. */
+  _restart(soft = false) { this.#samples = []; this.#late = []; this.#gaps = []; this.#clock = null; this.#ahead = soft && this.object ? [0, 0, 0] : null; }
+  get _newest() { return this.#samples.at(-1) ?? null; }
   /** How far behind their own screen they are shown here, in ms, without the way through the network. */
   get delay() { if (!this.#late.length) return 100; const least = Math.min(...this.#late), sorted = [...this.#late].sort((a, b) => a - b); return Math.min(500, Math.max(50, sorted[Math.floor((sorted.length - 1) * .95)] - least + (this.#gaps.length ? median(this.#gaps) : 50) + 10)); }
   _show(at) {
@@ -42,6 +47,28 @@ class Person {
     const s = a[4] * b[4] + a[5] * b[5] + a[6] * b[6] + a[7] * b[7] < 0 ? -k : k, q = [4, 5, 6, 7].map(i => a[i] * (1 - k) + b[i] * s), n = Math.hypot(...q) || 1; o.quaternion.set(q[0] / n, q[1] / n, q[2] / n, q[3] / n);
   }
 }
+/** Somebody else in the room. */
+class Person extends Track { away = false; constructor(id, info) { super(); this.id = id; this.info = info; } }
+
+/** One object's way to the others: what to say of it now, or null. */
+class Sender {
+  #sent = null; #at = -Infinity; #still = false; #moved = false; #nan = false;
+  constructor(object, more, rate) {
+    if (object !== null && !(object?.position?.isVector3 && object.quaternion?.isQuaternion)) fail('ROOM_SHARE_OBJECT', 'an Object3D is shared (its position and quaternion are sent), or null'); if (more !== null && typeof more !== 'function') fail('ROOM_SHARE_DATA', 'what goes with the object is a function: () => ({running})');
+    if (!(rate >= 1 && rate <= 60)) fail('ROOM_RATE', 'rate is 1 to 60 a second'); this.object = object; this.more = more; this.rate = rate;
+  }
+  again() { this.#sent = null; }
+  next(at) {
+    const o = this.object; if (!o || at - this.#at < 1000 / this.rate - 4) return null;
+    const p = o.position, q = o.quaternion, s = [Math.round(at), round(p.x, 1000), round(p.y, 1000), round(p.z, 1000), round(q.x, 1e4), round(q.y, 1e4), round(q.z, 1e4), round(q.w, 1e4)]; if (!s.every(Number.isFinite)) { if (!this.#nan) console.error('ROOM_SHARE_NAN: the shared object is not at a place (NaN); nothing is sent until it is'); this.#nan = true; return null; } this.#nan = false;
+    if (this.more) { const d = this.more(); pack(d, 'what goes with the object'); if (d !== undefined && d !== null) s.push(d); }
+    const text = JSON.stringify(s.slice(1)), list = [s]; if (text === this.#sent?.text) { if (this.#still || !this.#moved) { this.#still = true; return null; } this.#still = true; this.#moved = false; } // stopped: said once, then nothing is sent
+    else { this.#moved = !!this.#sent; if (this.#still && this.#sent) { const before = [...this.#sent.s]; before[0] = Math.max(before[0] + 1, Math.round(this.#at), Math.round(at - 1000 / this.rate)); if (before[0] < s[0]) list.unshift(before); } this.#still = false; } // it stood there until just now
+    this.#sent = {text, s}; this.#at = at; return list;
+  }
+}
+/** Something the referee moves for everybody. */
+class Hosted extends Track { _send = null; }
 
 export class Room {
   /** Resolves when the player is in the room; rejects with error.code ROOM_NO_SERVER, ROOM_FULL or ROOM_REFUSED. `info`: anything small, the others read it as person.info. */
@@ -51,14 +78,18 @@ export class Room {
     await new Promise((ok, no) => { const end = f => v => { clearTimeout(timer); room.#first = null; f(v); }, timer = setTimeout(() => room.#first?.no(Object.assign(Error(`ROOM_NO_SERVER: ${url.origin} did not answer in ${timeout} s`), {code: 'ROOM_NO_SERVER'})), timeout * 1000); room.#first = {ok: end(ok), no: end(e => { room.close(); no(e); })}; room.#connect(); }); return room;
   }
   onJoin = null; onLeave = null; onMessage = null; onChange = null; onHost = null;
+  /** (question, person) => answer, or a promise of it. Runs at the referee only; the referee's own questions come as room.me. */
+  onAsk = null;
   /** (state): 'open', 'lost' (it is trying to come back), 'closed'. */
   onState = null;
   /** The others: id -> person. */
   people = new Map(); id = 0; hostId = 0; state = 'joining'; ping = 0; closedBy = null;
-  #url; #name; #info; #key = null; #run = null; #ws = null; #first = null; #tries = 0; #again = 0; #beat = 0; #silent = 0; #object = null; #more = null; #rate = 20; #sent = null; #sentAt = -Infinity; #still = false; #moved = false;
+  #url; #name; #info; #key = null; #run = null; #ws = null; #first = null; #tries = 0; #again = 0; #beat = 0; #silent = 0; #mine = null; #things = new Map(); #asks = new Map(); #ask = 0; #old = false;
   #values = new Map(); #own = new Map(); #unsent = new Set(); #claims = new Map(); #claim = 0; #events = []; #trips = []; #offset = null; #time = 0;
   constructor(url, name, info) { this.#url = url; this.#name = name; this.#info = info; }
   get name() { return this.#name; } get isHost() { return this.hostId === this.id && this.state === 'open'; }
+  /** You, as onAsk sees the others. */
+  get me() { return {id: this.id, info: this.#info, object: this.#mine?.object ?? null, data: this.#mine?.more?.() ?? null, away: false}; }
   /** Seconds, the same number for everyone in the room; never goes back. */
   get time() { return this.#time = Math.max(this.#time, this.#offset === null ? 0 : (now() + this.#offset) / 1000); }
 
@@ -67,20 +98,23 @@ export class Room {
     ws.onclose = () => { if (this.#ws === ws) this.#lost(why); };
   }
   #lost(why) {
-    this.#ws = null; clearInterval(this.#beat); for (const f of this.#claims.values()) f(false); this.#claims.clear(); if (this.state === 'closed') return;
+    this.#ws = null; clearInterval(this.#beat); this.#unanswered(); if (this.state === 'closed') return;
     const e = why ? Object.assign(Error(`${why.no}: ${why.text}`), {code: why.no}) : Object.assign(Error(`ROOM_NO_SERVER: no room server answers at ${this.#url} (start one: node server.mjs)`), {code: 'ROOM_NO_SERVER'}); if (this.#first) return this.#first.no(e);
     if (why && why.no !== 'ROOM_FULL') { console.error(e.message); this.closedBy = why.no; this.#state('closed'); return; } this.#state('lost'); const wait = Math.min(8000, 500 * 2 ** this.#tries++) * (.75 + Math.random() / 2); this.#again = setTimeout(() => this.#connect(), wait);
   }
+  #unanswered() { for (const f of this.#claims.values()) f(false); this.#claims.clear(); for (const f of [...this.#asks.values()]) f(undefined); }
   #state(s) { if (this.state === s) return; this.state = s; this.#tell(() => this.onState?.(s)); }
   #tell(f) { this.#events.push(f); if (this.#events.length > 20000) { this.#events.splice(0, 10000); console.warn('ROOM_NOT_UPDATED: 20000 events wait for room.update(); the older half is gone. Call it each frame'); } }
   #hear(m, at) {
     if (m.you) {
-      const again = m.run === this.#run && m.you === this.id; if (!again) for (const p of [...this.people.values()]) this.#leave(p); this.#run = m.run; this.id = m.you; this.#key = m.key; this.#tries = 0; this.#sent = null; this.#offset = null; this.#trips = []; this.#clockFrom(m.time, at, at);
+      const again = m.run === this.#run && m.you === this.id; if (!again) for (const p of [...this.people.values()]) this.#leave(p); this.#run = m.run; this.id = m.you; this.#key = m.key; this.#tries = 0; this.#mine?.again(); for (const t of this.#things.values()) t._send?.again(); this.#old = !m.things; this.#offset = null; this.#trips = []; this.#clockFrom(m.time, at, at);
       const here = new Set(m.people.map(p => p.id)); for (const p of [...this.people.values()]) if (!here.has(p.id)) this.#leave(p); for (const p of m.people) { this.#come(p, at); }
       const kept = new Map(Object.entries(m.values)); for (const k of this.#values.keys()) if (!kept.has(k) && !this.#unsent.has(k)) this.#value(k, undefined, null); this.#own.clear(); for (const [k, v] of kept) if (!this.#unsent.has(k) && JSON.stringify(v) !== JSON.stringify(this.#values.get(k))) this.#value(k, v, null);
-      this.#host(m.host); this.#state('open'); for (const k of [...this.#unsent]) { this.#unsent.delete(k); this.#give(k); } clearInterval(this.#beat); this.#silent = 0; const beat = () => { if (++this.#silent > 3) { const w = this.#ws; this.#lost(null); w?.close(4000); } else this.#write({p: now()}); }; this.#beat = setInterval(beat, 2000); beat(); this.#first?.ok(); return;
+      this.#host(m.host); if (m.host !== this.id) for (const [n, last] of m.things ?? []) { const t = this.#thing(n); t._restart(true); t._take([last], at, true); } this.#state('open'); for (const k of [...this.#unsent]) { this.#unsent.delete(k); this.#give(k); } clearInterval(this.#beat); this.#silent = 0; const beat = () => { if (++this.#silent > 3) { const w = this.#ws; this.#lost(null); w?.close(4000); } else this.#write({p: now()}); }; this.#beat = setInterval(beat, 2000); beat(); this.#first?.ok(); return;
     }
     if (m.at) for (const [id, list] of m.at) this.people.get(id)?._take(list, at, false);
+    if (m.hat && !this.isHost) for (const [n, list] of m.hat) this.#thing(n)._take(list, at, false); if (m.gone) this.#things.get(m.gone)?._restart();
+    if (m.ask) this.#judge(m.ask, m.from); if (m.answer) this.#asks.get(m.answer[0])?.(m.answer[1]);
     if (m.come) this.#come(m.come, at); if (m.left) { const p = this.people.get(m.left); if (p) this.#leave(p); } if (m.away) { const p = this.people.get(m.away[0]); if (p) { p.away = m.away[1]; if (!p.away) p._restart(); } } if (m.host) this.#host(m.host);
     if ('say' in m) { const p = this.people.get(m.from); if (p) this.#tell(() => this.onMessage?.(m.say, p)); }
     if (m.set) { const [k, v] = m.set, own = this.#own.get(k) ?? 0; if (m.from === this.id) own > 1 ? this.#own.set(k, own - 1) : this.#own.delete(k); else if (!own) this.#value(k, v, this.people.get(m.from) ?? null); } // while an own one is on its way, that one is the later
@@ -90,15 +124,37 @@ export class Room {
   #clockFrom(server, from, to) { this.#trips.push([to - from, server - (from + to) / 2]); if (this.#trips.length > 10) this.#trips.shift(); const l = this.#trips.length > 1 ? this.#trips.filter(t => t[0] > 0) : this.#trips; this.#offset = (l.length ? l : this.#trips).reduce((a, b) => b[0] < a[0] ? b : a)[1]; }
   #come({id, info, last, away}, at) { let p = this.people.get(id); if (!p) { p = new Person(id, info); this.people.set(id, p); this.#tell(() => this.onJoin?.(p)); } else p._restart(); p.away = !!away; if (last) p._take([last], at, true); }
   #leave(p) { this.people.delete(p.id); this.#tell(() => this.onLeave?.(p)); }
-  #host(id) { if (id === this.hostId) return; this.hostId = id; this.#tell(() => this.onHost?.(this.people.get(id) ?? null, this.isHost)); }
+  #thing(n) { let t = this.#things.get(n); if (!t) this.#things.set(n, t = new Hosted()); return t; }
+  #judge([n, question], from) {
+    this.#tell(() => {
+      const own = from === this.id, person = own ? this.me : this.people.get(from), answer = v => { if (v !== undefined) pack(v, 'the answer'); own ? this.#asks.get(n)?.(v) : this.#write({answer: v === undefined ? [from, n] : [from, n, v]}); }; if (!person) return; if (!this.isHost) { if (own) answer(undefined); return; } // the next referee gets it from the server
+      const wrong = e => { answer(undefined); globalThis.reportError ? globalThis.reportError(e) : console.error(e); }; if (!this.onAsk) { console.error('ROOM_NO_ONASK: a player asks and room.onAsk is not set; set it for everybody, anyone can become the referee'); return answer(undefined); }
+      try { const v = this.onAsk(question, person); typeof v?.then === 'function' ? v.then(answer).catch(wrong) : answer(v); } catch (e) { wrong(e); }
+    });
+  }
+  // The new referee has the things where the last one said, a little further than they were seen here. The others go on from where they see them.
+  #host(id) {
+    if (id === this.hostId) return; this.hostId = id; for (const t of this.#things.values()) { const s = id === this.id ? t._newest : null; t._restart(true); t._send?.again(); if (s) this.#tell(() => { const o = t.object; if (s[8] !== undefined) t.data = s[8]; if (o) { o.position.set(s[1], s[2], s[3]); o.quaternion.set(s[4], s[5], s[6], s[7]); } }); }
+    this.#tell(() => this.onHost?.(this.people.get(id) ?? null, this.isHost));
+  }
   #value(k, v, p) { v === undefined || v === null ? this.#values.delete(k) : this.#values.set(k, v); this.#tell(() => this.onChange?.(k, v ?? undefined, p)); }
   #write(m) { if (this.#ws?.readyState !== 1 || this.state !== 'open') return false; this.#ws.send(JSON.stringify(m)); return true; }
   #give(k) { if (this.#write({set: [k, this.#values.get(k) ?? null]})) this.#own.set(k, (this.#own.get(k) ?? 0) + 1); else this.#unsent.add(k); }
 
   /** Your own Object3D: its position and rotation go to the others `rate` times a second while they change. `more()`: anything small that goes with it. */
   share(object, more = null, {rate = 20} = {}) {
-    if (object !== null && !(object?.position?.isVector3 && object.quaternion?.isQuaternion)) fail('ROOM_SHARE_OBJECT', 'share() takes an Object3D (its position and quaternion are sent), or null'); if (more !== null && typeof more !== 'function') fail('ROOM_SHARE_DATA', 'the second argument is a function: () => ({running})');
-    if (!(rate >= 1 && rate <= 60)) fail('ROOM_RATE', 'rate is 1 to 60 a second'); this.#object = object; this.#more = more; this.#rate = rate; this.#sent = null;
+    this.#mine = new Sender(object, more, rate);
+  }
+  /** Something the referee moves: everybody calls this with the same name and their own Object3D. Returns {object, data}. null instead of the object: it is not there any more. */
+  hosted(name, object, more = null, {rate = 20} = {}) {
+    if (typeof name !== 'string' || !name || name.length > 64) fail('ROOM_KEY', 'a name is a text of 1 to 64 letters'); if (this.#old) fail('ROOM_SERVER_OLD', 'this room server knows no referee; take rooms.mjs of this SDK'); const send = new Sender(object, more, rate);
+    if (!object) { const t = this.#things.get(name); this.#things.delete(name); if (t && this.isHost) this.#write({gone: name}); return null; }
+    const t = this.#thing(name); if (!t._send && [...this.#things.values()].filter(t => t._send).length >= 100) fail('ROOM_THINGS', '100 hosted things are the most'); t.object = object; t._send = send; return t;
+  }
+  /** Asks the referee (room.onAsk there). Another referee is asked when this one leaves. undefined: no answer (connection lost, no onAsk, an error there, `timeout` seconds). */
+  ask(question, {timeout = 20} = {}) {
+    if (question === undefined) fail('ROOM_MESSAGE', 'undefined cannot be asked'); if (this.#old) fail('ROOM_SERVER_OLD', 'this room server knows no referee; take rooms.mjs of this SDK'); const text = pack(question, 'the question'), n = ++this.#ask; if (this.state !== 'open') return Promise.resolve(undefined);
+    return new Promise(go => { const timer = setTimeout(() => this.#asks.get(n)?.(undefined), timeout * 1000); this.#asks.set(n, v => { clearTimeout(timer); this.#asks.delete(n); go(v); }); if (this.isHost) this.#judge([n, JSON.parse(text)], this.id); else if (!this.#write({ask: [n, question]})) this.#asks.get(n)(undefined); });
   }
   /** To everyone else, or to one person. false: the connection is lost at the moment, it was not sent. */
   send(message, person = null) { if (message === undefined) fail('ROOM_MESSAGE', 'undefined cannot be sent'); pack(message, 'the message'); return this.#write({say: message, to: person ? person.id ?? person : 0}); }
@@ -112,13 +168,10 @@ export class Room {
   /** Each frame. Calls the on... functions, moves the others, sends your own place. */
   update() {
     const events = this.#events; this.#events = []; for (const f of events) try { f(); } catch (e) { globalThis.reportError ? globalThis.reportError(e) : console.error(e); }
-    const at = now(); for (const p of this.people.values()) p._show(at); const o = this.#object; if (!o || this.state !== 'open' || at - this.#sentAt < 1000 / this.#rate - 4) return;
-    const p = o.position, q = o.quaternion, s = [Math.round(at), round(p.x, 1000), round(p.y, 1000), round(p.z, 1000), round(q.x, 1e4), round(q.y, 1e4), round(q.z, 1e4), round(q.w, 1e4)]; if (!s.every(Number.isFinite)) { if (!this.nan) console.error('ROOM_SHARE_NAN: the shared object is not at a place (NaN); nothing is sent until it is'); this.nan = true; return; } this.nan = false;
-    if (this.#more) { const d = this.#more(); pack(d, 'what goes with the object'); if (d !== undefined && d !== null) s.push(d); }
-    const text = JSON.stringify(s.slice(1)); if (text === this.#sent?.text) { if (this.#still || !this.#moved) { this.#still = true; return; } this.#still = true; this.#moved = false; if (this.#write({at: [s]})) { this.#sent = {text, s}; this.#sentAt = at; } return; } // stopped: said once, then nothing is sent
-    const list = [s]; this.#moved = !!this.#sent; if (this.#still && this.#sent) { const before = [...this.#sent.s]; before[0] = Math.max(before[0] + 1, Math.round(this.#sentAt), Math.round(at - 1000 / this.#rate)); if (before[0] < s[0]) list.unshift(before); } // it stood there until just now
-    if (this.#write({at: list})) { this.#sent = {text, s}; this.#still = false; this.#sentAt = at; }
+    const at = now(); for (const p of this.people.values()) p._show(at); if (!this.isHost) for (const t of this.#things.values()) t._show(at);
+    if (this.state !== 'open') return; const list = this.#mine?.next(at); if (list) this.#write({at: list}); if (!this.isHost) return;
+    const things = []; for (const [n, t] of this.#things) { const l = t._send?.next(at); if (l) { things.push([n, l]); t.data = l.at(-1)[8] ?? null; } } if (things.length) this.#write({hat: things});
   }
   /** Leaves the room; the others see it at once. */
-  close() { const ws = this.#ws; this.#ws = null; clearTimeout(this.#again); clearInterval(this.#beat); this.state = 'closed'; for (const f of this.#claims.values()) f(false); this.#claims.clear(); if (ws) { ws.onmessage = ws.onclose = null; ws.close(1000); } }
+  close() { const ws = this.#ws; this.#ws = null; clearTimeout(this.#again); clearInterval(this.#beat); this.state = 'closed'; this.#unanswered(); if (ws) { ws.onmessage = ws.onclose = null; ws.close(1000); } }
 }

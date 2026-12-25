@@ -1,6 +1,7 @@
 // The rooms of room.js (js/engine/room.js) on Node's own http server; nothing to install. server.mjs starts it.
 //   const rooms = openRooms(http.createServer(...), {most: 16, allow(name, info, request) { return true; }});
 // It passes on what the players say about themselves and keeps the values of a room while somebody is in it. It does not check whether a move is possible.
+// One player is the referee (host) as long as they are connected; what is asked of them and not answered goes to the next one.
 import crypto from 'node:crypto';
 
 /** A WebSocket on Node's own http server: text and binary messages, ping, close. */
@@ -28,31 +29,38 @@ export function webSocket(request, socket, protocol = '', largest = 1 << 24) {
 export function openRooms(server, {most = 16, rate = 20, grace = 15, rooms: mostRooms = 1000, allow = () => true} = {}) {
   const rooms = new Map(), run = crypto.randomUUID(), start = performance.now(), time = () => performance.now() - start, sample = s => Array.isArray(s) && (s.length === 8 || s.length === 9) && s.slice(0, 8).every(Number.isFinite), isKey = k => typeof k === 'string' && k.length > 0 && k.length <= 64; let next = 1; const links = new Set();
   const all = (room, m, not = null) => { const text = JSON.stringify(m); for (const p of room.people.values()) if (p !== not && p.ws) p.ws.send(text); };
-  const host = room => { let h = 0; for (const p of room.people.values()) if (p.ws && (!h || p.id < h)) h = p.id; if (h && h !== room.host) { room.host = h; all(room, {host: h}); } };
+  const asks = room => { const h = room.people.get(room.host); for (const p of room.people.values()) for (const text of p.asks.values()) h.ws.send(text); };
+  const host = room => { if (room.people.get(room.host)?.ws) return; let h = 0; for (const p of room.people.values()) if (p.ws && (!h || p.id < h)) h = p.id; if (h && h !== room.host) { room.host = h; for (const t of room.things.values()) t.list = []; all(room, {host: h}); asks(room); } };
   const leave = (room, p) => { clearTimeout(p.timer); if (!room.people.delete(p.id)) return; all(room, {left: p.id}); if (room.people.size) host(room); else rooms.delete(room.name); };
   server.on('upgrade', (request, socket) => {
     const ws = webSocket(request, socket, '', 1 << 18); if (!ws) return; links.add(ws); let room = null, me = null, budget = 400, at = Date.now(); const hurry = setTimeout(() => me || ws.close(1008, 'no join'), 5000), no = (code, text) => { ws.send(JSON.stringify({no: code, text})); ws.close(1008, code); };
-    ws.onclose = code => { links.delete(ws); clearTimeout(hurry); if (!me || me.ws !== ws) return; me.ws = null; if (code === 1000 || code === 1001 || code === 1005) return leave(room, me); me.timer = setTimeout(() => leave(room, me), grace * 1000); all(room, {away: [me.id, true]}); host(room); }; // 1001: the page was closed. Else the line was cut: wait for them
+    ws.onclose = code => { links.delete(ws); clearTimeout(hurry); if (!me || me.ws !== ws) return; me.ws = null; me.asks.clear(); if (code === 1000 || code === 1001 || code === 1005) return leave(room, me); me.timer = setTimeout(() => leave(room, me), grace * 1000); all(room, {away: [me.id, true]}); host(room); }; // 1001: the page was closed. Else the line was cut: wait for them
     ws.onmessage = text => {
       const t = Date.now(); budget = Math.min(400, budget + (t - at) * .2); at = t; if (--budget < 0) return no('ROOM_TOO_MANY', 'more than 200 messages a second'); let m; try { m = JSON.parse(text); } catch { return no('ROOM_BROKEN', 'not JSON'); } if (!m || typeof m !== 'object') return no('ROOM_BROKEN', 'not an object');
       if (!me) {
         if (m.v !== 1) return no('ROOM_VERSION', `the server speaks version 1, the game ${m.v}`); if (!isKey(m.join)) return no('ROOM_NAME', 'no room is named'); room = rooms.get(m.join); const old = room?.people.get(m.id);
         if (old && old.key === m.key && old.key) { me = old; clearTimeout(me.timer); const before = me.ws; me.ws = ws; before?.cut(); all(room, {away: [me.id, false]}, me); }
         else {
-          if (!m.info || typeof m.info !== 'object') m.info = {}; let ok; try { ok = allow(m.join, m.info, request); } catch (e) { console.error(e); ok = 'the server could not answer'; } if (ok !== true) return no('ROOM_REFUSED', String(ok || 'not allowed')); if (room ? room.people.size >= most : rooms.size >= mostRooms) return no('ROOM_FULL', room ? `${most} players are in "${m.join}"` : 'no more rooms'); if (!room) rooms.set(m.join, room = {name: m.join, people: new Map(), values: new Map(), host: 0});
-          me = {id: next++, key: crypto.randomUUID(), info: m.info, ws, last: null, list: [], timer: 0}; room.people.set(me.id, me); all(room, {come: {id: me.id, info: me.info}}, me);
+          if (!m.info || typeof m.info !== 'object') m.info = {}; let ok; try { ok = allow(m.join, m.info, request); } catch (e) { console.error(e); ok = 'the server could not answer'; } if (ok !== true) return no('ROOM_REFUSED', String(ok || 'not allowed')); if (room ? room.people.size >= most : rooms.size >= mostRooms) return no('ROOM_FULL', room ? `${most} players are in "${m.join}"` : 'no more rooms'); if (!room) rooms.set(m.join, room = {name: m.join, people: new Map(), values: new Map(), things: new Map(), host: 0});
+          me = {id: next++, key: crypto.randomUUID(), info: m.info, ws, last: null, list: [], asks: new Map(), timer: 0}; room.people.set(me.id, me); all(room, {come: {id: me.id, info: me.info}}, me);
         }
-        clearTimeout(hurry); host(room); ws.send(JSON.stringify({you: me.id, key: me.key, run, time: time(), host: room.host, values: Object.fromEntries(room.values), people: [...room.people.values()].filter(p => p !== me).map(p => ({id: p.id, info: p.info, last: p.last, away: !p.ws}))})); return;
+        clearTimeout(hurry); host(room); ws.send(JSON.stringify({you: me.id, key: me.key, run, time: time(), host: room.host, values: Object.fromEntries(room.values), things: [...room.things].map(([n, t]) => [n, t.last]), people: [...room.people.values()].filter(p => p !== me).map(p => ({id: p.id, info: p.info, last: p.last, away: !p.ws}))})); if (room.host === me.id) asks(room); return;
       }
       if (me.ws !== ws) return;
       if (Array.isArray(m.at)) for (const s of m.at.slice(0, 4)) if (sample(s)) { me.last = s; me.list.push(s); if (me.list.length > 8) me.list.shift(); }
+      if (room.host === me.id) {
+        if (Array.isArray(m.hat)) for (const [n, list] of m.hat.slice(0, 100).filter(Array.isArray)) if (isKey(n) && Array.isArray(list)) for (const s of list.slice(0, 4)) if (sample(s)) { let t = room.things.get(n); if (!t) { if (room.things.size >= 200) return no('ROOM_THINGS', '200 things are the most'); room.things.set(n, t = {last: null, list: []}); } t.last = s; t.list.push(s); if (t.list.length > 8) t.list.shift(); }
+        if (isKey(m.gone) && room.things.delete(m.gone)) all(room, {gone: m.gone}, me);
+        if (Array.isArray(m.answer)) { const [id, n, v] = m.answer, p = room.people.get(id); if (p?.asks.delete(n)) p.ws?.send(JSON.stringify({answer: v === undefined ? [n] : [n, v]})); }
+      }
+      if (Array.isArray(m.ask) && Number.isFinite(m.ask[0]) && !me.asks.has(m.ask[0])) { if (me.asks.size >= 200) return no('ROOM_TOO_MANY', '200 questions wait for an answer'); const text = JSON.stringify({ask: m.ask.slice(0, 2), from: me.id}); me.asks.set(m.ask[0], text); room.people.get(room.host)?.ws?.send(text); }
       if ('say' in m) { const text = JSON.stringify({say: m.say, from: me.id}); if (m.to) room.people.get(m.to)?.ws?.send(text); else for (const p of room.people.values()) if (p !== me) p.ws?.send(text); }
       if (Array.isArray(m.set) && isKey(m.set[0])) { const [k, v] = m.set; if (v === null || v === undefined) room.values.delete(k); else if (room.values.size < 5000 || room.values.has(k)) room.values.set(k, v); else return no('ROOM_VALUES', '5000 values are the most'); all(room, {set: [k, v ?? null], from: me.id}); }
       if (Array.isArray(m.claim) && isKey(m.claim[1])) { const [n, k] = m.claim, ok = !room.values.has(k) && room.values.size < 5000; if (ok) { room.values.set(k, me.id); all(room, {set: [k, me.id], from: 0}); } ws.send(JSON.stringify({claim: [n, ok]})); }
       if (Number.isFinite(m.p)) ws.send(JSON.stringify({p: m.p, t: time()}));
     };
   });
-  const clock = setInterval(() => { for (const room of rooms.values()) { const moved = [...room.people.values()].filter(p => p.list.length); if (!moved.length) continue; for (const p of room.people.values()) { if (!p.ws || p.ws.waiting > 1 << 18) continue; const list = moved.filter(o => o !== p).map(o => [o.id, o.list]); if (list.length) p.ws.send(JSON.stringify({at: list})); } for (const p of moved) p.list = []; } }, 1000 / rate);
+  const clock = setInterval(() => { for (const room of rooms.values()) { const moved = [...room.people.values()].filter(p => p.list.length), things = [...room.things].filter(([, t]) => t.list.length), hat = things.length ? things.map(([n, t]) => [n, t.list]) : undefined; if (!moved.length && !hat) continue; for (const p of room.people.values()) { if (!p.ws || p.ws.waiting > 1 << 18) continue; const list = moved.filter(o => o !== p).map(o => [o.id, o.list]); if (list.length || hat && p.id !== room.host) p.ws.send(JSON.stringify({at: list.length ? list : undefined, hat: p.id !== room.host ? hat : undefined})); } for (const p of moved) p.list = []; for (const [, t] of things) t.list = []; } }, 1000 / rate);
   const watch = setInterval(() => { const t = Date.now(); for (const ws of links) if (t - ws.seen > 12000 || ws.waiting > 1 << 22) ws.cut(); else if (t - ws.seen > 4000) ws.ping(); }, 2000);
   const close = () => { clearInterval(clock); clearInterval(watch); for (const r of rooms.values()) for (const p of r.people.values()) clearTimeout(p.timer); for (const ws of [...links]) { ws.onclose = null; ws.cut(); } links.clear(); rooms.clear(); }; server.on('close', close); return {rooms, close};
 }

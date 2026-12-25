@@ -1,4 +1,4 @@
-// Several players gather nuts on one lawn. First: node server.mjs   Then start this as often as you like (WASD or arrows).
+// Several players gather nuts on one lawn and chase a boar away. First: node server.mjs   Then start this as often as you like (WASD or arrows, Space near the boar).
 // ?server=ws://localhost:8787  ?room=lawn  ?name=Mika  ?bot=1 walks by itself
 import * as THREE from 'three';
 import {Room} from '../js/engine/room.js';
@@ -21,6 +21,14 @@ function dress(person, running, dt) { // a hop while running, and the name above
   const u = person.userData; u.step = running ? u.step + dt * 12 : 0; u.body.position.y = Math.abs(Math.sin(u.step)) * .15; corner.copy(person.position).setY(1.9).project(camera); u.label.style.transform = `translate(${((corner.x + 1) / 2 * innerWidth).toFixed(1)}px, ${((1 - corner.y) / 2 * innerHeight).toFixed(1)}px) translate(-50%, -50%)`;
 }
 
+// The boar goes to whoever is nearest. One player moves it for all (the referee, room.isHost); alone, that is you.
+const boar = new THREE.Group(), fur = new THREE.MeshStandardMaterial({color: 0x6b4a35}); { const part = (g, x, y, z, m = fur) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.castShadow = true; boar.add(o); }; part(new THREE.CapsuleGeometry(.38, .7, 6, 16).rotateX(Math.PI / 2), 0, .62, 0); part(new THREE.CylinderGeometry(.13, .24, .45, 16).rotateX(Math.PI / 2), 0, .58, .85); for (const x of [-.2, .2]) { for (const z of [-.35, .35]) part(new THREE.CylinderGeometry(.07, .06, .4), x, .2, z, dark); part(new THREE.ConeGeometry(.09, .2), x, 1, .5); } }
+boar.position.set(0, 0, -6); scene.add(boar); let fleeing = 0; const from = new THREE.Vector3();
+function moveBoar(dt) {
+  const near = [me, ...room ? [...room.people.values()].filter(p => p.object && !p.away).map(p => p.object) : []].sort((a, b) => a.position.distanceToSquared(boar.position) - b.position.distanceToSquared(boar.position))[0]; fleeing = Math.max(0, fleeing - dt); from.subVectors(near.position, boar.position).setY(0); const far = from.length(); if (far < 1.1 && !fleeing || far < .01) return;
+  from.multiplyScalar((fleeing ? -6 : 1.6) * dt / far); boar.rotation.y = Math.atan2(from.x, from.z); boar.position.add(from); if (boar.position.length() > 8.3) boar.position.setLength(8.3);
+}
+
 // Alone when there is no server: the game goes on, room is null.
 const name = query.get('name') ?? 'Player ' + (100 + Math.floor(Math.random() * 900)); let room = null, words = '';
 try { room = await Room.join(query.get('server') ?? 'ws://localhost:8787', query.get('room') ?? 'lawn', {name}); } catch (e) { words = e.code === 'ROOM_FULL' ? '満員です。一人で遊びます' : 'サーバーがありません。一人で遊びます'; }
@@ -36,7 +44,7 @@ async function take(i) {
 }
 function show() {
   const scores = room ? Object.entries(room.values).filter(([k]) => k.startsWith('score ')).map(([, v]) => v) : [{name, taken}]; scores.sort((a, b) => b.taken - a.taken); $('list').replaceChildren(...scores.slice(0, 8).map(s => { const p = document.createElement('p'), a = document.createElement('span'), b = document.createElement('b'); a.textContent = s.name; b.textContent = s.taken; p.append(a, b); return p; }));
-  $('state').textContent = !room ? words : room.state === 'lost' ? 'つなぎ直しています' : `${room.people.size + 1} 人`;
+  $('state').textContent = !room ? words : room.state === 'lost' ? 'つなぎ直しています' : `${room.people.size + 1} 人　Space でイノシシを追い払う`;
 }
 if (room) {
   room.share(me, () => ({running})); room.onJoin = p => { p.object = makePerson(p.info.name ?? '?', p.id); show(); }; room.onLeave = p => { removePerson(p.object); if (room.isHost) room.set('score ' + p.id, undefined); show(); }; room.onState = show;
@@ -44,10 +52,16 @@ if (room) {
 }
 lay(); show();
 
+// Who was near enough to frighten it? One player decides, so that all see the same. Everybody sets this up: anyone can be the next referee.
+const shooed = (question, person) => { if (question !== 'shoo' || fleeing || person.object.position.distanceTo(boar.position) > 2.5) return false; fleeing = 2; return true; };
+const shared = room?.hosted('boar', boar, () => ({fleeing: Math.round(fleeing * 10) / 10})); let asking = false;
+if (room) { room.onAsk = shooed; room.onHost = (person, mine) => { if (mine) fleeing = shared.data?.fleeing ?? 0; }; } // the new referee goes on from what the last one said
+async function shoo() { if (asking) return; asking = true; const did = room ? await room.ask('shoo') : shooed('shoo', {object: me}); if (did) { taken += 3; room?.set('score ' + room.id, {name, taken}); show(); } setTimeout(() => { asking = false; }, 400); }
+
 // A beam that turns by the clock of the room: at the same angle on every screen.
 const beam = new THREE.Mesh(new THREE.BoxGeometry(5, .3, .3), new THREE.MeshStandardMaterial({color: 0xd8a24a})); beam.position.y = 2.6; beam.castShadow = true; scene.add(beam);
 
-const down = new Set(); addEventListener('keydown', e => down.add(e.code)); addEventListener('keyup', e => down.delete(e.code)); addEventListener('blur', () => down.clear());
+const down = new Set(); addEventListener('keydown', e => { down.add(e.code); if (e.code === 'Space' && !e.repeat) shoo(); }); addEventListener('keyup', e => down.delete(e.code)); addEventListener('blur', () => down.clear());
 const held = (...k) => k.some(c => down.has(c)) ? 1 : 0, way = new THREE.Vector3(); let last = null, frames = 0, clock = 0;
 renderer.setAnimationLoop(now => {
   const dt = last === null ? 1 / 60 : Math.min(.1, (now - last) / 1000); last = now; clock += dt;
@@ -55,8 +69,10 @@ renderer.setAnimationLoop(now => {
   way.y = 0; running = way.lengthSq() > .001; if (running) { way.normalize(); me.position.addScaledVector(way, 4 * dt); if (me.position.length() > 8.6) me.position.setLength(8.6); const turn = Math.atan2(way.x, way.z) - me.rotation.y; me.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, 12 * dt); }
   nuts.forEach((n, i) => { if (n.visible && Math.hypot(n.position.x - me.position.x, n.position.z - me.position.z) < .6) take(i); });
 
+  if (bot && !(shared?.data?.fleeing ?? fleeing) && boar.position.distanceTo(me.position) < 2) shoo();
+  if (room ? room.isHost : true) moveBoar(dt);
   room?.update();
   dress(me, running, dt); if (room) for (const p of room.people.values()) { p.object.visible = !p.away; p.object.userData.label.style.opacity = p.away ? .4 : 1; dress(p.object, p.data?.running, dt); }
   beam.rotation.y = room?.time ?? clock; renderer.render(scene, camera);
-  if (++frames % 120 === 0) console.log(`ONLINE frame ${frames} id ${room?.id} others ${room?.people.size} round ${round} taken ${taken} ping ${room?.ping} time ${(room?.time ?? clock).toFixed(2)}`);
+  if (++frames % 120 === 0) console.log(`ONLINE frame ${frames} id ${room?.id} others ${room?.people.size} round ${round} taken ${taken} referee ${room?.isHost ?? true} boar ${boar.position.x.toFixed(1)},${boar.position.z.toFixed(1)} ping ${room?.ping} time ${(room?.time ?? clock).toFixed(2)}`);
 });
