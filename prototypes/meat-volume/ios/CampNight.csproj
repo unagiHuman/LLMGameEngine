@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The evening on an iPhone. ios/build.sh cooks the materials on the Mac and builds this. EngineIosSdk: an iPhone SDK with the patches named in ../MeatVolume.csproj. -->
+  <PropertyGroup>
+    <EngineIosSdk Condition="'$(EngineIosSdk)' == ''">$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../../artifacts/ios/meat/sdk'))/</EngineIosSdk>
+    <CookedMeat>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../../artifacts/ios/meat/cooked'))/</CookedMeat>
+    <ApplicationId>dev.llmgameengine.campnight</ApplicationId>
+    <ApplicationTitle>キャンプの夜</ApplicationTitle>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
+  </PropertyGroup>
+  <Import Project="$(EngineIosSdk)build/Engine.Ios.props" />
+  <PropertyGroup>
+    <!-- These analyzers do not finish on the one long method of Program.cs. The native compiler still reports what it cannot build ahead of time. -->
+    <IsAotCompatible>false</IsAotCompatible><EnableTrimAnalyzer>false</EnableTrimAnalyzer><EnableAotAnalyzer>false</EnableAotAnalyzer><EnableSingleFileAnalyzer>false</EnableSingleFileAnalyzer><RunAnalyzers>false</RunAnalyzers>
+    <UseSharedCompilation>false</UseSharedCompilation>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../*.cs" Exclude="../Main.cs;../MealChecks.cs" />
+    <EmbeddedResource Include="../Assets/*.rgba" LogicalName="Assets.%(Filename)%(Extension)" />
+    <BundleResource Include="$(CookedMeat)**/*" LogicalName="meat/%(RecursiveDir)%(Filename)%(Extension)" />
+    <BundleResource Include="../../../artifacts/mac/meat-volume/shaders/*" Exclude="../../../artifacts/mac/meat-volume/shaders/ui-overlay.*.spv" LogicalName="shaders/%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

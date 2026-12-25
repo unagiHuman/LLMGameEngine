@@ -16,18 +16,22 @@ public sealed class MeatBook
     public sealed record Page(DateTime When, int Stars, string Dish, string[] Parts, string[] Doneness, float Core, float Grams, float Burnt, int Seconds, bool? Thin, string Salt, string Photo = "", string Goal = "", bool Met = false);
     public const int Wide = 430, High = 287, Muscles = 6;
     private static readonly string[] Order = ["シキンボ", "シンタマ", "内モモ", "外モモ", "ランプ", "スネ"];
-    private static readonly JsonSerializerOptions Style = new() { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    private static readonly BookJson Style = new(new JsonSerializerOptions { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
     private readonly string folder; private readonly List<Page> pages = []; private readonly Dictionary<string, Texture2DAsset?> photos = [];
     private readonly bool shut; /* an old book is there but could not be read: leave it alone */ private string Index => Path.Combine(folder, "book.json");
     public IReadOnlyList<Page> Pages => pages;
     /// <summary>Why the last page is not on the disk, or empty.</summary>
     public string Trouble { get; private set; } = "";
+#if IOS
+    public static string Home => Path.Combine(Engine.Platform.Ios.IosGameHost.SaveDirectory, "book");
+#else
     public static string Home => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify), "CampNight", "book");
+#endif
 
     public MeatBook(string folder)
     {
         this.folder = folder; if (!File.Exists(Index)) return;
-        try { pages.AddRange(JsonSerializer.Deserialize<Page[]>(File.ReadAllText(Index)) is { } read && read.All(p => p is { Dish: not null, Parts: not null, Doneness: not null, Salt: not null, Photo: not null, Goal: not null }) ? read : throw new JsonException("a page is incomplete")); }
+        try { pages.AddRange(JsonSerializer.Deserialize(File.ReadAllText(Index), Style.PageArray) is { } read && read.All(p => p is { Dish: not null, Parts: not null, Doneness: not null, Salt: not null, Photo: not null, Goal: not null }) ? read : throw new JsonException("a page is incomplete")); }
         catch (JsonException) { try { File.Move(Index, Path.Combine(folder, $"book-unreadable-{DateTime.Now:yyyyMMdd-HHmmss-fff}.json")); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Trouble = e.Message; shut = true; } }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Trouble = e.Message; shut = true; }
     }
@@ -60,7 +64,7 @@ public sealed class MeatBook
         var goal = Goal; page = page with { Goal = pages.Count == 0 ? "" : goal.Text, Met = pages.Count > 0 && goal.Met(page) }; Trouble = "";
         byte[]? print = null; if (photo is not null) { var small = Shrink(photo); page = page with { Photo = $"{page.When:yyyyMMdd-HHmmss-fff}.png" }; photos[page.Photo] = small; print = Encode(small); } pages.Add(page);
         if (shut) { Trouble = "the old book could not be opened"; return page; }
-        try { Directory.CreateDirectory(folder); if (print is not null) Whole(Path.Combine(folder, page.Photo), print); Whole(Index, JsonSerializer.SerializeToUtf8Bytes(pages, Style)); }
+        try { Directory.CreateDirectory(folder); if (print is not null) Whole(Path.Combine(folder, page.Photo), print); Whole(Index, JsonSerializer.SerializeToUtf8Bytes([.. pages], Style.PageArray)); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Trouble = e.Message; }
         return page;
         static void Whole(string path, byte[] bytes) { File.WriteAllBytes(path + ".new", bytes); File.Move(path + ".new", path, true); }
@@ -114,3 +118,7 @@ public sealed class MeatBook
         throw new InvalidDataException("no picture data");
     }
 }
+
+/// <summary>Reading and writing without reflection, which an iPhone app does not have.</summary>
+[System.Text.Json.Serialization.JsonSerializable(typeof(MeatBook.Page[]))]
+internal sealed partial class BookJson : System.Text.Json.Serialization.JsonSerializerContext;

@@ -52,6 +52,11 @@ public sealed partial class MeatSpit
     }
     /// <summary>Picks up a lump that fell off the rock and lays it back.</summary>
     public bool PickUp(int fallen) { if (Busy || !soft.GrabMiddle(fallen)) return false; grain = fallen; from = soft.Hand; serve = null; Go(Doing.Carry); return true; }
+    /// <summary>Carries a lump by hand to the grate, or from there to the plate.</summary>
+    internal bool Bring(int which, Vector3 there, MeatDish? dish = null)
+    {
+        if (Busy || !soft.GrabMiddle(which)) return false; grain = which; from = soft.Hand; serve = dish; level = Quaternion.Identity; Go(Doing.Carry); if (dish is null) spot = there; return true;
+    }
     /// <summary>Draws the stick out and lays the meat back on the board.</summary>
     public void Off(MeatDish? dish = null) { if (Busy || !Loaded || Held) return; serve = dish; level = Quaternion.Identity; if (dish is not null) { var flat = dir with { Y = 0 }; float side = flat.X < 0 ? -1 : 1; level = Lead(Lift, Vector3.Normalize(new Vector3(.96f, 0, -.26f) * side)) * Quaternion.Inverse(Lift); } grain = stick.Pins.First(p => soft.PieceOf(p.Grain) >= 0).Grain; if (soft.GrabMiddle(grain)) { from = soft.Hand; stick.Pins.Clear(); if (ByHand) { tip = At + dir * ahead; Now = Hold.Back; } Go(ByHand ? Doing.Carry : Doing.Pull); } }
     private void Go(Doing next) { doing = next; tick = 0; if (next == Doing.Carry && ByHand) spot = serve is { } d ? Space(d, soft.PieceOf(grain)) : Room(soft.PieceOf(grain)); }

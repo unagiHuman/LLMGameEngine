@@ -78,7 +78,7 @@ internal sealed class MeatCamp(MeatFire fire)
         }
         }
         // Flat stones on edge throw the heat back; smaller ones close the ring.
-        foreach (var (a, wide, tall, lean) in new[] { (-1.95f, .105f, .060f, .20f), (-1.05f, .088f, .070f, .16f), (-.10f, .080f, .052f, .24f) }) { var o = new Vector3(MathF.Cos(a) * .200f, 0, MathF.Sin(a) * .235f); s.Chunk(new Vector3(middle.X, ground + tall * .85f, middle.Y) + o, new(wide, tall, .012f), Quaternion.CreateFromYawPitchRoll(MathF.Atan2(-o.X, -o.Z), -lean, Range(r, -.12f, .12f)), r, 2, Vector4.One, .42f); }
+        foreach (var (a, wide, tall, lean) in new[] { (-1.95f, .105f, .060f, .20f), (-1.05f, .088f, .070f, .16f), fire.Stake ? (-.52f, .056f, .052f, .24f) /* the right side is free for the sticks */ : (-.10f, .080f, .052f, .24f) }) { var o = new Vector3(MathF.Cos(a) * .200f, 0, MathF.Sin(a) * .235f); s.Chunk(new Vector3(middle.X, ground + tall * .85f, middle.Y) + o, new(wide, tall, .012f), Quaternion.CreateFromYawPitchRoll(MathF.Atan2(-o.X, -o.Z), -lean, Range(r, -.12f, .12f)), r, 2, Vector4.One, .42f); }
         for (int n = 0; n < 9; n++) { float a = .55f + n * .30f; if (MathF.Cos(a) < -.55f) continue; float size = Range(r, .8f, 1.25f); s.Stone(new(middle.X + MathF.Cos(a) * .200f, ground + .010f, middle.Y + MathF.Sin(a) * .232f), new Vector3(.034f, .024f, .030f) * size, n, 3.2f); }
         // Litter: dead leaves, broken twigs, chips, a few pebbles.
         bool Free(float x, float z, float near) { float u = (x - middle.X) / .17f, w = (z - middle.Y) / .20f; return u * u + w * w > near && !(MathF.Abs(x) < table.X * 1.05f && MathF.Abs(z) < table.Y * 1.05f) && !(Dish is { } d && Vector2.Distance(new(x, z), d.Trunk) < MeatDish.Stump * 1.12f); }
@@ -95,7 +95,18 @@ internal sealed class MeatCamp(MeatFire fire)
         for (int n = 0; n < 90; n++) { var (x, z) = Spot(1.2f); float a = r.NextSingle() * MathF.Tau, l = Range(r, .03f, .11f), w = Range(r, .0012f, .0040f); var u = new Vector3(MathF.Cos(a), 0, MathF.Sin(a)) * l; s.Rod(new Vector3(x, ground + w + Range(r, 0, .006f), z) - u, new Vector3(x, ground + w + Range(r, 0, .016f), z) + u, w, 6, 4, .3f, 4, n, new(Range(r, -.01f, .01f), 0, Range(r, -.01f, .01f)), .4f); }
         for (int n = 0; n < 70; n++) { var (x, z) = Spot(1.4f); s.Stone(new(x, ground, z), new Vector3(.005f, .003f, .006f) * Range(r, .7f, 2.4f), n + 40, 2, 9); }
         for (int n = 0; n < 24; n++) { float x = -2.6f + n * .23f + .2f * r.NextSingle(), z = -2.0f - 2.4f * r.NextSingle(), w = Range(r, .035f, .095f); s.Rod(new(x, ground - .02f, z), new(x + Range(r, -.15f, .15f), ground + 2.4f, z), w, 14, 1, .25f, 10, n + 20); }
-        s.Face(3, Vector4.One, new(-3, ground, -5), new(-3, ground, 1.5f), new(3, ground, 1.5f), new(3, ground, -5)); Dish?.Still(s); return s.Mesh("camp", hash);
+        s.Face(3, Vector4.One, new(-3, ground, -5), new(-3, ground, 1.5f), new(3, ground, 1.5f), new(3, ground, -5));
+        if (fire.Net)
+        {
+            var own = new Random(41); var (c, h) = (fire.NetMiddle, MeatFire.NetHalf); int k = 0; // sticks from front to back on two poles, the poles in forked stakes
+            for (float x = c.X - MeatFire.Pitch * 5; x < c.X + h.X; x += MeatFire.Pitch, k++) { float a = .0038f + .0008f * own.NextSingle(); s.Rod(new(x + Range(own, -.0015f, .0015f), top - a, c.Y - h.Y - Range(own, .006f, .020f)), new(x + Range(own, -.0015f, .0015f), top - a, c.Y + h.Y + Range(own, .006f, .020f)), a, 9, 4, .22f, 8, k, new(Range(own, -.001f, .001f), 0, 0), .12f); }
+            foreach (float z in new[] { c.Y - h.Y + .008f, c.Y + h.Y - .008f })
+            {
+                s.Rod(new(c.X - h.X - .035f, top - .0155f, z), new(c.X + h.X + .035f, top - .0160f, z), .0070f, 11, 4, .25f, 12, 30 + (int)(z * 90), new(0, -.0012f, 0), .1f);
+                foreach (int way in new[] { -1, 1 }) { var neck = new Vector3(c.X + way * (h.X + .018f), top - .034f, z); s.Rod(new(neck.X + way * .012f, ground - .02f, z), neck, .0080f, 11, 4, .3f, 8, 60 + way, default, .15f); foreach (int side in new[] { -1, 1 }) s.Rod(neck - new Vector3(0, .006f, 0), neck + new Vector3(0, .026f + .012f * own.NextSingle(), side * .0145f), .0052f, 9, 4, .25f, 5, 70 + side, new(0, -.002f, side * .003f), .25f); }
+            }
+        }
+        Dish?.Still(s); return s.Mesh("camp", hash);
     }
 
     private readonly record struct Piece(int From, int To, Vector3 Middle, float Heat, float Sink, float Burnt);

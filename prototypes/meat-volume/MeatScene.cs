@@ -11,7 +11,7 @@ namespace MeatVolumePrototype;
 internal sealed class MeatScene
 {
     private const int Chunk = 4; // blocks per side of one GPU mesh, so a cut uploads only its neighbourhood
-    private const float Fov = .55f;
+    internal const float Fov = .55f;
     private static readonly string Hash = Convert.ToHexStringLower(SHA256.HashData("meat-volume"u8));
     private readonly MeatVolume volume; private readonly MeatSurface surface; public readonly MeatSoft Soft;
     /// <summary>One GPU mesh: the uncut points, where they hang in the moving cells, and the copy drawn last.</summary>
@@ -23,7 +23,8 @@ internal sealed class MeatScene
     public float Yaw = .55f, Pitch = .50f, Distance = .62f; public Vector3 Target = new(0, -.01f, 0);
     public MeatFire? Fire { get; } public MeatKindle? Kindle { get; } public MeatSpit? Spit { get; set; }
     /// <summary>How many sticks an evening has.</summary>
-    public static int Sticks = 2;
+    public static int Sticks = 2; /// <summary>A small grate stands over the same fire as the sticks.</summary>
+    public static bool Net;
     /// <summary>All sticks; <see cref="Spit"/> is the one the player is busy with.</summary>
     public MeatSpit[] Spits { get; } = []; public bool Busy => Spits.Any(s => s.Busy); private readonly ForwardMesh? camp;
     public long UploadedVertices { get; private set; }
@@ -62,7 +63,7 @@ internal sealed class MeatScene
         soft.PlateMiddle = new(.425f, 0); soft.PlateHalf = new(.13f, .15f); soft.PlateTop = low; if (byHand) soft.Dish = Dish = new(low, low - MeatFire.Deep); Heat = new(volume, soft); Smoke = new(Heat); Juice = new(volume, soft, Heat);
         plate = Slab("plate", new(.295f, low - .025f, -.15f), new(.555f, low, .15f));
         knife = Knife();
-        if (fire) { Heat.Fire = Juice.Fire = Fire = new(soft, spit) { Stake = byHand }; soft.TableTop = Fire.Ground; if (spit) { soft.PlateOpen = true; Spits = [.. Enumerable.Range(0, byHand ? Sticks : 1).Select(n => new MeatSpit(volume, soft, Fire, new(.17f, low + .055f, .15f), byHand, n))]; Spit = Spits[0]; if (Spits.Length > 1) (Spits[0].Other, Spits[1].Other) = (Spits[1], Spits[0]); } Fire.Camp.Dish = Dish; camp = Fire.Camp.Still(Hash, soft.BoardHalf); if (kindle) Kindle = new(Fire); }
+        if (fire) { Heat.Fire = Juice.Fire = Fire = new(soft, spit) { Stake = byHand, Net = byHand && Net }; if (Fire.Net) soft.Net = (Fire.NetMiddle, MeatFire.NetHalf); soft.TableTop = Fire.Ground; if (spit) { soft.PlateOpen = true; Spits = [.. Enumerable.Range(0, byHand ? Sticks : 1).Select(n => new MeatSpit(volume, soft, Fire, new(.17f, low + .055f, .15f), byHand, n))]; Spit = Spits[0]; if (Spits.Length > 1) (Spits[0].Other, Spits[1].Other) = (Spits[1], Spits[0]); } Fire.Camp.Dish = Dish; camp = Fire.Camp.Still(Hash, soft.BoardHalf); if (kindle) Kindle = new(Fire); }
         ForwardMaterial M(string id, float roughness, Dictionary<string, Texture2DAsset>? textures = null) =>
             new(id, Vector4.One, 0, roughness, [255, 255, 255, 255], Hash, "MeatScene") { ProgramBinding = new(id, textures: textures) };
         var meat = new Dictionary<string, Texture2DAsset> { ["fiber"] = Image("longitudinal"), ["grain"] = Image("cross-section") }; var wood = new Dictionary<string, Texture2DAsset>();

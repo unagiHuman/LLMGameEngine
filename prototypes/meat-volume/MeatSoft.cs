@@ -43,6 +43,8 @@ public sealed class MeatSoft
     /// <summary>The stump beside the board with the wooden plate on it; it lies lower than the board.</summary>
     public MeatDish? Dish;
     public bool PlateOpen;
+    /// <summary>A small grate at the height of the plate: middle and half size.</summary>
+    public (Vector2 Middle, Vector2 Half)? Net;
     public Vector2 PlateMiddle, PlateHalf; public float PlateTop = float.NegativeInfinity;
     /// <summary>No cell counts as emptier than this, so no corner becomes too light to stay calm.</summary>
     public float LeastFill { get; init; } = .2f;
@@ -769,6 +771,7 @@ public sealed class MeatSoft
         if (ex > 0 && ez > 0 && top > 0) { deep = top; if (top > .01f && Math.Min(ex, ez) < top) { deep = Math.Min(ex, ez); normal = ex < ez ? new Vector3(MathF.Sign(p.X), 0, 0) : new Vector3(0, 0, MathF.Sign(p.Z)); } }
         float qx = PlateHalf.X - MathF.Abs(p.X - PlateMiddle.X), qz = PlateHalf.Y - MathF.Abs(p.Z - PlateMiddle.Y), over = PlateTop - p.Y;
         if (!PlateOpen && qx > 0 && qz > 0 && over > 0) { deep = over; normal = Vector3.UnitY; if (over > .01f && Math.Min(qx, qz) < over) { deep = Math.Min(qx, qz); normal = qx < qz ? new Vector3(MathF.Sign(p.X - PlateMiddle.X), 0, 0) : new Vector3(0, 0, MathF.Sign(p.Z - PlateMiddle.Y)); } }
+        if (Net is { } net && over > 0 && over < .03f && MathF.Abs(p.X - net.Middle.X) < net.Half.X && MathF.Abs(p.Z - net.Middle.Y) < net.Half.Y) { deep = over; normal = Vector3.UnitY; }
         if (Dish?.Top(p) is { } wood && wood.High > p.Y && p.Y > wood.High - .05f) { deep = (wood.High - p.Y) * wood.Way.Y; normal = wood.Way; }
         return (deep, normal);
     }

@@ -17,6 +17,10 @@ public sealed class MeatFire
     public readonly bool Spit;
     /// <summary>The meat leans over the fire on a stick set into the ground beside it.</summary>
     public bool Stake { get; init; }
+    /// <summary>A small grate over the back of that fire, for meat that is laid down instead of speared. Its top is level with the rock.</summary>
+    public bool Net { get; init; } public Vector2 NetMiddle => Middle + new Vector2(0, -.100f); public static readonly Vector2 NetHalf = new(.110f, .056f);
+    /// <summary>Whether a lump with its middle here lies on that grate.</summary>
+    public bool OnNet(Vector3 p, float room = .012f) => Net && MathF.Abs(p.X - NetMiddle.X) < NetHalf.X + room && MathF.Abs(p.Z - NetMiddle.Y) < NetHalf.Y + room && p.Y > Top - .012f && p.Y < Top + .09f;
     public MeatFire(MeatSoft soft, bool spit = false) { this.soft = soft; Spit = spit; Middle = soft.PlateMiddle; Half = soft.PlateHalf; Top = soft.PlateTop; Ground = Top - Deep; Camp = new(this); var r = new Random(7); for (int n = 0; n < flames.Length; n++) flames[n] = Fresh(r, n); }
 
     /// <summary>Height of the embers. The bed is a flat heap.</summary>
@@ -31,7 +35,8 @@ public sealed class MeatFire
         {
             // Glowing embers and the flames above them, seen from a distance: the square of it counts, and only faces turned to the fire are warmed.
             var to = new Vector3(Middle.X, Ground + .060f, Middle.Y) - p; float d2 = to.LengthSquared(), warm = Strength * Math.Min(1.35f, .0215f / (d2 + .004f)) * Math.Clamp(.28f + .72f * Vector3.Dot(way, to) / MathF.Sqrt(d2 + 1e-9f), 0, 1), flare = 0; if (warm < .004f) return default;
-            for (int n = 0; n < flareCount; n++) { ref readonly var f = ref flares[n]; float dx = p.X - f.At.X, dz = p.Z - f.At.Z; flare += f.Now * MathF.Exp(-(dx * dx + dz * dz) / (.026f * .026f)); } return (warm * (1 + Math.Min(.8f, .6f * flare)), 0);
+            for (int n = 0; n < flareCount; n++) { ref readonly var f = ref flares[n]; float dx = p.X - f.At.X, dz = p.Z - f.At.Z; flare += f.Now * MathF.Exp(-(dx * dx + dz * dz) / (.026f * .026f)); } float bar = 0; if (way.Y < -.3f && p.Y < Top + .02f && OnNet(p, 0)) { float over = Math.Max(0, p.Y - Top), aside = MathF.Abs(MathF.IEEERemainder(p.X - NetMiddle.X, Pitch)); warm *= 1 - .75f * Math.Clamp((Shade - aside) / .002f, 0, 1) * (1 - over / .02f); bar = Strength * MathF.Exp(-Math.Max(0, over - .0006f) / .0011f) * Math.Clamp((Bar - aside) / .001f + .5f, 0, 1); }
+            return (warm * (1 + Math.Min(.8f, .6f * flare)), bar);
         }
         float up = p.Y - Top, x = MathF.Abs(p.X - Middle.X) / Half.X, z = MathF.Abs(p.Z - Middle.Y) / Half.Y; if (up > Reach || up < -.1f || x > 1.15f || z > 1.15f) return default;
         float sees = Math.Clamp(.36f - .64f * way.Y, 0, 1), far = .085f / (.085f + Math.Max(0, up)), edge = Math.Clamp((1.15f - Math.Max(x, z)) / .35f, 0, 1), blaze = 0;

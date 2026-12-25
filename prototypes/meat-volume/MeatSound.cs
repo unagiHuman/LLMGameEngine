@@ -20,7 +20,7 @@ public sealed class MeatSound : IDisposable
     {
         // The two endless sounds never stop; silence is a gain of zero.
         fierce = Mixer.Play(Clips.Value.Fierce, new(Loop: true, GainPermille: 0)); gentle = Mixer.Play(Clips.Value.Gentle, new(Loop: true, GainPermille: 0)); Mute(muted);
-        if (device) try { output = new(Mixer, new(512, 4)); } catch (Exception e) when (e is AudioOutputException or PlatformNotSupportedException) { Console.WriteLine("No sound: " + e.Message); }
+        if (device) try { Playing = output = new(Mixer, new(512, 4)); } catch (Exception e) when (e is AudioOutputException or PlatformNotSupportedException) { Console.WriteLine("No sound: " + e.Message); }
     }
     public void Mute(bool muted) { Muted = muted; Mixer.SetMuted(muted); }
 
@@ -60,7 +60,9 @@ public sealed class MeatSound : IDisposable
     public void Stab(int what) => Mixer.Play(Stick.Value[Math.Clamp(what, 1, 3) - 1], new(GainPermille: 850));
     /// <summary>Two warm notes for meat done just right.</summary>
     public void Praise() => Mixer.Play(Teeth.Value.Bell, new(GainPermille: 600));
-    public void Dispose() => output?.Dispose();
+    /// <summary>The device in use, for an iPhone that has to pause it for a call.</summary>
+    public static WindowsAudioOutput? Playing { get; private set; }
+    public void Dispose() { if (Playing == output) Playing = null; output?.Dispose(); }
 
     /// <summary>For checks and films: the next stretch of sound, without a device.</summary>
     public short[] Take(int frames) { var pcm = new short[frames * 2]; Mixer.Mix(pcm); return pcm; }

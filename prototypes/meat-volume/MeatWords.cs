@@ -8,8 +8,15 @@ namespace MeatVolumePrototype;
 internal sealed class MeatWords
 {
     private const int Width = 1920, Height = 1080; private readonly Dictionary<(string, int), Texture2DAsset> made = [];
+    /// <summary>There is nothing to click on a phone.</summary>
+    private static string Finger(string text) =>
+#if IOS
+        text.Replace("クリック", "タップ");
+#else
+        text;
+#endif
     private Texture2DAsset Text(string text, int size)
-    {
+    { text = Finger(text);
         if (made.TryGetValue((text, size), out var found)) return found; if (made.Count > 60) made.Clear();
         return made[(text, size)] = WindowsTextRasterizer.Cook(text, new(FontSize: size, Width: 1024, Height: size * 3 / 2 + 16, Wrap: false, Alignment: TextAlignment.Center, Weight: size > 50 ? 800 : 600)).Texture;
     }
@@ -27,7 +34,7 @@ internal sealed class MeatWords
         }
     }
     private Texture2DAsset Side(string text, int size)
-    {
+    { text = Finger(text);
         if (made.TryGetValue((text, -size), out var found)) return found; if (made.Count > 60) made.Clear();
         return made[(text, -size)] = WindowsTextRasterizer.Cook(text, new(FontSize: size, Width: 1024, Height: size * 3 / 2 + 16, Wrap: false, Alignment: TextAlignment.Leading, Weight: 600)).Texture;
     }

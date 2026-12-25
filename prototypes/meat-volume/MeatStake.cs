@@ -91,14 +91,38 @@ public sealed partial class MeatSpit
     }
     /// <summary>Lifts stick and meat, with the hand at a point.</summary>
     public void Raise(Vector3 at) { if (Now is not (Hold.Laid or Hold.Planted) || Busy || Held) return; Now = Hold.Carried; carry = at - At; point = at; }
-    /// <summary>Beside the fire: moves the foot of the stick, and the meat with it, nearer or further away.</summary>
-    public void Shift(float metres) => Far = Math.Clamp(Far + metres, Nearest, Furthest);
+    /// <summary>How far round the fire a stick may stand: from the edge of the rock, along the front, to the stones behind it.</summary>
+    public const float Leftmost = -.62f, Rightmost = 1.75f; private Vector3 foot;
+    /// <summary>Beside the fire: the hand takes the foot of the stick, and moves it over the ground, the meat with it.</summary>
+    public void Take() => foot = Outward * (Far + Reach) + Aside * (side * Apart);
+    public void Shift(Vector3 move) { foot += move with { Y = 0 }; float far = foot.Length(); if (far > Furthest + Reach + .04f) foot *= (Furthest + Reach + .04f) / far; Place(foot, Reach); }
+    /// <summary>Finds the place at the fire for a stick that is wanted there: its own, or, close to the other one, beside that.</summary>
+    private void Place(Vector3 want, float reach)
+    {
+        float far = want.Length(), angle = far > .001f ? Math.Clamp(MathF.Atan2(want.X, want.Z), Leftmost, Rightmost) : Angle; far = Math.Clamp(far - reach, Nearest, Furthest);
+        if (Other?.Roasting != true) { (Angle, Far, side) = (angle, far, 0); return; }
+        float apart = angle - Other.Angle; if (MathF.Abs(apart) > (side != 0 ? .44f : .34f))
+        {
+            // Each leans over the fire from its own side: as near as wanted, but never so that the points or the meats meet.
+            float least = .12f; (float Angle, float Far)? found = null; var (oa, ow) = Other.Stood(Other.Angle, Other.Far, 0); var (o0, o1) = (oa - ow * (Other.Through / 2), oa + ow * Other.ahead);
+            for (float turn = 0; turn < .8f && turn * .15f < least; turn += .04f) for (float more = 0; turn * .15f + more < least; more += .01f)
+            {
+                float a = angle + MathF.Sign(apart) * turn, f = far + more; if (a is < Leftmost or > Rightmost || f > Furthest + .0001f) break; var (at, way) = Stood(a, f, 0); if (Between(at - way * (Through / 2), at + way * ahead, o0, o1) >= Apart) { (found, least) = ((a, f), turn * .15f + more); break; }
+            }
+            if (found is { } free) { (Angle, Far) = free; side = Other.side = 0; return; }
+        }
+        Angle = Other.Angle; if (side == 0) { side = Vector3.Dot(want, Aside) >= 0 ? 1 : -1; Other.side = -side; } Far = Math.Clamp(Vector3.Dot(want, Outward) - reach, Nearest, Furthest);
+    }
+    /// <summary>The least distance between two straight pieces.</summary>
+    private static float Between(Vector3 a, Vector3 b, Vector3 c, Vector3 d) { float best = float.MaxValue; for (int n = 0; n <= 16; n++) { var p = Vector3.Lerp(a, b, n / 16f); var w = d - c; best = Math.Min(best, Vector3.Distance(p, c + w * Math.Clamp(Vector3.Dot(p - c, w) / Math.Max(1e-8f, w.LengthSquared()), 0, 1))); } return best; }
     /// <summary>The eye beside the fire sees the meat and the flames next to each other, not one behind the other.</summary>
-    public (float Yaw, float Pitch, float Distance, Vector3 Target) View(Vector3 meat) { if (Other?.Roasting == true && Roasting) return (Angle >= 0 ? Angle - .46f : Angle + .46f, .27f, .60f, Vector3.Lerp(meat, middle with { Y = ground + .10f }, .30f)); var to = Vector3.Lerp(meat, middle with { Y = ground + .10f }, .42f); return (Angle >= 0 ? Angle - .80f : Angle + .80f, .23f, .54f, to); }
+    public (float Yaw, float Pitch, float Distance, Vector3 Target) View(Vector3 meat) { if (Other?.Roasting == true && Roasting) { float mid = (Angle + Other.Angle) / 2, wide = Math.Clamp(MathF.Abs(Angle - Other.Angle) / .9f, 0, 1); return (mid + (mid >= 0 ? -.46f : .46f) * (1 - wide), .27f + .05f * wide, .60f + .06f * wide, Vector3.Lerp(meat, middle with { Y = ground + .10f }, .30f)); } var to = Vector3.Lerp(meat, middle with { Y = ground + .10f }, .42f); return (Angle >= 0 ? Angle - .80f : Angle + .80f, .23f, .54f, to); }
 
-    private Vector3 Outward => new(MathF.Sin(Angle), 0, MathF.Cos(Angle));
+    private Vector3 Outward => new(MathF.Sin(Angle), 0, MathF.Cos(Angle)); private Vector3 Aside => new(MathF.Cos(Angle), 0, -MathF.Sin(Angle));
+    private float Stock => Length - ahead - .02f; private float Lean => MathF.Acos(Math.Clamp(Plunged / Stock, .55f, .94f)); private float Reach => Stock * MathF.Sin(Lean);
     /// <summary>The pose at the fire: always about as high, so a stick with a long blunt end leans more.</summary>
-    private (Vector3 At, Vector3 Way) Stood() { float stock = Length - ahead - .02f, lean = MathF.Acos(Math.Clamp(Plunged / stock, .55f, .94f)); var way = Vector3.Normalize(Vector3.UnitY * MathF.Cos(lean) - Outward * MathF.Sin(lean)); return (middle with { Y = ground + stock * MathF.Cos(lean) } + Outward * Far + new Vector3(MathF.Cos(Angle), 0, -MathF.Sin(Angle)) * (side * Apart), way); }
+    private (Vector3 At, Vector3 Way) Stood() => Stood(Angle, Far, side);
+    private (Vector3 At, Vector3 Way) Stood(float angle, float far, int side) { float lean = Lean; var (s, c) = MathF.SinCos(angle); var outward = new Vector3(s, 0, c); var way = Vector3.Normalize(Vector3.UnitY * MathF.Cos(lean) - outward * MathF.Sin(lean)); return (middle with { Y = ground + Stock * MathF.Cos(lean) } + outward * far + new Vector3(c, 0, -s) * (side * Apart), way); }
     /// <summary>The same turning, led on by the shortest way until the stick points where it should.</summary>
     private static Quaternion Lead(Quaternion turn, Vector3 to, float part = 1)
     {
@@ -138,13 +162,7 @@ public sealed partial class MeatSpit
             case Hold.Laid: At += Limit((laidAt - At) * .14f, .6f * dt); Lift = Lead(Lift, laidWay, .12f); break;
             case Hold.Carried:
             {
-                var to = point - carry * .5f; var from = (to - middle) with { Y = 0 }; float far = from.Length(); nearFire = far < Fork && to.X > middle.X - .17f || to.X > middle.X - .10f; if (nearFire && far > .001f) { Angle = Math.Clamp(MathF.Atan2(from.X, from.Z), -.62f, 1.20f); Far = Math.Clamp(far, Nearest, Furthest); }
-                if (nearFire && Other?.Roasting == true)
-                {
-                    // Beside the one that stands there already, which makes room.
-                    Angle = Other.Angle; if (side == 0) { side = from.X * MathF.Cos(Angle) - from.Z * MathF.Sin(Angle) >= 0 ? 1 : -1; Other.side = -side; } Far = Math.Clamp(Vector3.Dot(from, Outward), Nearest, Furthest);
-                }
-                else side = 0;
+                var to = point - carry * .5f; var from = (to - middle) with { Y = 0 }; float far = from.Length(); nearFire = far < Fork && to.X > middle.X - .17f || to.X > middle.X - .10f; if (nearFire) Place(from, 0); else { if (side != 0 && Other is not null) Other.side = 0; side = 0; }
                 var (at, way) = Stood(); if (!nearFire) { at = to with { Y = table + .105f }; way = Vector3.Normalize(laidWay with { Y = 0 } * .92f + Vector3.UnitY * .38f); } At += Limit((at - At) * .13f, .75f * dt); Lift = Lead(Lift, way, .09f); break;
             }
             case Hold.Planted: { var (at, way) = Stood(); if (!Held) { At += Limit((at - At) * .12f, .5f * dt); Lift = Lead(Lift, way, .10f); } break; }
