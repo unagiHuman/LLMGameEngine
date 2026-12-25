@@ -52,6 +52,12 @@ public sealed class MeatSmoke(MeatHeat heat)
         if (count < Most) puffs[count++] = new() { At = at, Speed = new((random.NextSingle() - .5f) * .05f, rise, (random.NextSingle() - .5f) * .05f), Life = 1.1f + .9f * random.NextSingle(), Size = .005f + .006f * thick, Grow = .022f + .030f * thick, Thick = .5f * thick, Seed = random.NextSingle(), Smoke = .7f };
     }
 
+    /// <summary>One small cloud of clean steam.</summary>
+    internal void Steam(Vector3 at, float thick)
+    {
+        if (count < Most) puffs[count++] = new() { At = at, Speed = new((random.NextSingle() - .5f) * .05f, .06f + .08f * random.NextSingle(), (random.NextSingle() - .5f) * .05f), Life = .8f + .8f * random.NextSingle(), Size = .012f, Grow = .045f, Thick = thick, Seed = random.NextSingle() };
+    }
+
     /// <summary>A drop that burns in the embers.</summary>
     internal void Burst(Vector3 at, float thick)
     {

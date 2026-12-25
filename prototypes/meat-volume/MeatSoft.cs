@@ -42,6 +42,8 @@ public sealed class MeatSoft
     /// <summary>There is no plate or grate: what is let go there falls through.</summary>
     /// <summary>The stump beside the board with the wooden plate on it; it lies lower than the board.</summary>
     public MeatDish? Dish;
+    /// <summary>A pot that may stand anywhere and hold meat.</summary>
+    public MeatLarder? Larder;
     public bool PlateOpen;
     /// <summary>A small grate at the height of the plate: middle and half size.</summary>
     public (Vector2 Middle, Vector2 Half)? Net;
@@ -571,6 +573,7 @@ public sealed class MeatSoft
             {
                 ref readonly var s = ref samples[n]; keys[n] = Key(s.At); if (cells[s.Cell].Asleep) { marks[n] = 0; continue; } byte mark = 1;
                 if (s.At.Y < (pulled ? high : high - .038f + Math.Min(.038f, 1.5f * StepTime * MathF.Abs(Blend(v, s.Cell, s.Lo, s.Hi).Y)))) mark |= 2; // nothing higher comes down this far in one step
+                else if (Larder is { } larder && s.At.Y < larder.Rim + .02f && MathF.Abs(s.At.X - larder.Pot.X) < .11f && MathF.Abs(s.At.Z - larder.Pot.Z) < .11f) mark |= 2;
                 if (Knife is { } k && s.Cut && Vector3.DistanceSquared(s.At, k.A) + Vector3.DistanceSquared(s.At, k.B) < 1.2f * Vector3.DistanceSquared(k.A, k.B) + .01f) mark |= 4; marks[n] = mark;
             }
         });
@@ -649,7 +652,7 @@ public sealed class MeatSoft
         if (!leg)
         {
             for (int n = 0; n < sampleCount; n++) { ref readonly var s = ref samples[n]; if (cells[s.Cell].Alive && !cells[s.Cell].Asleep) bodies[cells[s.Cell].Piece].Points++; }
-            foreach (int n in onBoard) { ref readonly var s = ref samples[n]; if (cells[s.Cell].Asleep) continue; var p = Blend(x, s.Cell, s.Lo, s.Hi); if (Under(p with { Y = p.Y - .001f }).Deep > 0) bodies[cells[s.Cell].Piece].Touching++; }
+            foreach (int n in onBoard) { ref readonly var s = ref samples[n]; if (cells[s.Cell].Asleep) continue; var p = Blend(x, s.Cell, s.Lo, s.Hi); if (Under(p with { Y = p.Y - .001f }, cells[s.Cell].Piece).Deep > 0) bodies[cells[s.Cell].Piece].Touching++; }
         }
         for (int k = 0; k < most; k++) if (bodies[k].Mass > 0) { bodies[k].Middle /= bodies[k].Mass; bodies[k].Go /= bodies[k].Mass; }
         for (int n = 0; n < nodeCount; n++) if (bodyOf[n] >= 0 && w[n] > 0) { ref var b = ref bodies[bodyOf[n]]; float m = 1 / w[n]; var r = x[n] - b.Middle; b.Spin += Vector3.Cross(r, v[n] - b.Go) * m; b.Xx += (r.Y * r.Y + r.Z * r.Z) * m; b.Yy += (r.X * r.X + r.Z * r.Z) * m; b.Zz += (r.X * r.X + r.Y * r.Y) * m; b.Xy -= r.X * r.Y * m; b.Xz -= r.X * r.Z * m; b.Yz -= r.Y * r.Z * m; }
@@ -779,7 +782,7 @@ public sealed class MeatSoft
     }
 
     /// <summary>How deep a point lies in the board, the table or the plate, and the way out.</summary>
-    private (float Deep, Vector3 Way) Under(Vector3 p)
+    private (float Deep, Vector3 Way) Under(Vector3 p, int piece = -1)
     {
         Vector3 normal = Vector3.UnitY; float deep = TableTop - p.Y;
         float ex = BoardHalf.X - MathF.Abs(p.X), ez = BoardHalf.Y - MathF.Abs(p.Z), top = BoardTop - p.Y;
@@ -789,11 +792,12 @@ public sealed class MeatSoft
         if (Net is { } net && over > 0 && over < .03f && MathF.Abs(p.X - net.Middle.X) < net.Half.X && MathF.Abs(p.Z - net.Middle.Y) < net.Half.Y) { deep = over; normal = Vector3.UnitY; }
         if (over > 0 && Bed?.Invoke(p) is { } coals && coals.High > p.Y && p.Y > coals.High - .03f) { deep = (coals.High - p.Y) * coals.Way.Y; normal = coals.Way; }
         if (Dish?.Top(p) is { } wood && wood.High > p.Y && p.Y > wood.High - .05f) { deep = (wood.High - p.Y) * wood.Way.Y; normal = wood.Way; }
+        if (Larder?.Under(p, piece) is { } steel && steel.Deep > deep) (deep, normal) = steel;
         return (deep, normal);
     }
     private void TouchBoard(int n)
     {
-        ref readonly var s = ref samples[n]; if (Height(s.Cell, s.Lo, s.Hi) >= Math.Max(TableTop, Math.Max(BoardTop, PlateTop))) return; var p = Blend(x, s.Cell, s.Lo, s.Hi); var (deep, normal) = Under(p);
+        ref readonly var s = ref samples[n]; if (Height(s.Cell, s.Lo, s.Hi) >= Math.Max(TableTop, Math.Max(BoardTop, PlateTop)) && Larder is null) return; var p = Blend(x, s.Cell, s.Lo, s.Hi); var (deep, normal) = Under(p, cells[s.Cell].Piece);
         if (deep <= 0) return; var slide = p - Blend(before, s.Cell, s.Lo, s.Hi); float stop = Math.Min(deep, Math.Max(0, -Vector3.Dot(slide, normal))), give = 1 / s.Yield; slide -= normal * Vector3.Dot(slide, normal); float l = slide.Length();
         var move = normal * stop; if (l > 1e-9f) move -= slide * Math.Min(Grip, BoardFriction * stop / l); Shift(s, move * give); Ease(s, normal * (Math.Min(deep - stop, .001f) * .5f * give));
     }

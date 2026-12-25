@@ -89,10 +89,25 @@ internal sealed class MeatWords
     }
     private static readonly Texture2DAsset White = new(1, 1, [255, 255, 255, 255], TextureColorSpace.Data, TextureFilter.Linear, TextureAddress.Repeat, generateMips: false);
     /// <summary>Shown only when asked for: what the finger can do.</summary>
+    /// <summary>How much salt lies on what is under the finger, and where enough begins and ends.</summary>
+    public UiLayer Salt(float now)
+    {
+        const float x = 660, y = 118, wide = 600, most = 2.2f; float At(float t) => x + wide * Math.Clamp(t / most, 0, 1); var canvas = new UiCanvas(Width, Height); canvas.AddPanel(new(x - 30, y - 74, wide + 60, 118), new(.012f, .008f, .006f, .82f));
+        string word = now < .02f ? "指で押さえている間、塩がかかる" : now < Taste.Bland ? "塩　もう少し" : now <= Taste.Salty ? "塩　ちょうどいい" : "塩　かけすぎ"; Middle(canvas, word, 32, y - 70, now < Taste.Bland ? Pale : now <= Taste.Salty ? Gold : new(1, .35f, .25f), 1);
+        canvas.AddPanel(new(x, y, wide, 16), new(.16f, .14f, .12f, 1)); canvas.AddPanel(new(At(Taste.Bland), y, At(Taste.Salty) - At(Taste.Bland), 16), new(.50f, .33f, .10f, 1)); canvas.AddPanel(new(x, y + 4, Math.Max(1, At(now) - x), 8), new(.96f, .94f, .90f, 1)); canvas.AddPanel(new(At(now) - 3, y - 6, 6, 28), new(1, 1, 1, 1)); return canvas.Build();
+    }
+    /// <summary>The finished dish: its name, stars and what is to be said of each part, beside it.</summary>
+    public UiLayer Served(string title, string[] lines, int stars, float age)
+    {
+        float show = Ease(age / .4f); var canvas = new UiCanvas(Width, Height); canvas.AddPanel(new(0, 70, 820, 210 + lines.Length * 58), new(.012f, .009f, .007f, .74f * show)); canvas.AddPanel(new(0, 70, 8, 210 + lines.Length * 58), new(Gold, show));
+        Put(canvas, Side("できあがり", 28), 60, 86, Dim * 1.8f, show); Put(canvas, Side(title, title.Length > 15 ? 38 : 46), 60, 128, Pale, show); Put(canvas, Side(new string('★', stars) + new string('☆', 3 - stars), 40), 60, 200, Gold, show);
+        for (int n = 0; n < lines.Length; n++) Put(canvas, Side(lines[n], 30), 60, 268 + n * 58, new(.86f, .82f, .75f), show * Ease((age - .3f - n * .15f) / .3f)); return canvas.Build();
+    }
+
     public UiLayer Help(string[] lines)
     {
         var canvas = new UiCanvas(Width, Height); canvas.AddPanel(new(360, 190, 1200, 700), new(.012f, .009f, .007f, .90f)); canvas.AddPanel(new(360, 190, 1200, 3), new(Gold, .8f)); Middle(canvas, "手の使い方", 44, 220, Pale, 1);
-        for (int n = 0; n < lines.Length; n++) Put(canvas, Side(lines[n], 34), 450, 322 + n * 66, Pale, 1); return canvas.Build();
+        for (int n = 0; n < lines.Length; n++) Put(canvas, Side(lines[n], 34), 450, 312 + n * 58, Pale, 1); return canvas.Build();
     }
     /// <summary>Beside the pointer: what a press would do there.</summary>
     public UiLayer Mark(string text, Vector2 at)
@@ -149,19 +164,19 @@ internal sealed class MeatWords
     }
     public const int Cards = 8;
     /// <summary>The book of dishes, the newest first, eight to a leaf.</summary>
-    public UiLayer Book(MeatBook book, int leaf)
+    public UiLayer Book(MeatBook book, int leaf, bool free = false)
     {
         const float w = 400, h = 267, x0 = 100; var canvas = new UiCanvas(Width, Height); canvas.AddPanel(new(0, 0, Width, Height), new(.010f, .008f, .007f, .94f)); Put(canvas, Side("記録帳", 44), x0, 22, Pale, 1); Put(canvas, Side($"{book.Pages.Count} 皿", 28), x0 + 170, 38, Dim * 1.6f, 1);
-        var eaten = book.PartsEaten; Put(canvas, Side($"食べた部位 {eaten.Length}/{MeatBook.AllParts.Count}", 26), x0 + 620, 40, Dim * 1.6f, 1); float x = x0 + 880; foreach (string part in MeatBook.AllParts) { bool had = eaten.Contains(part); Put(canvas, Side(part, 26), x, 40, had ? Gold : Dim, 1); x += part.Length * 26 + 26; }
+        float x = x0; if (!free) { var eaten = book.PartsEaten; Put(canvas, Side($"食べた部位 {eaten.Length}/{MeatBook.AllParts.Count}", 26), x0 + 620, 40, Dim * 1.6f, 1); x = x0 + 880; foreach (string part in MeatBook.AllParts) { bool had = eaten.Contains(part); Put(canvas, Side(part, 26), x, 40, had ? Gold : Dim, 1); x += part.Length * 26 + 26; } }
         for (int n = 0; n < Cards; n++)
         {
             int k = book.Pages.Count - 1 - leaf * Cards - n; if (k < 0) break; var page = book.Pages[k]; x = x0 + n % 4 * (w + 40); float y = 108 + n / 4 * 402;
             canvas.AddPanel(new(x - 5, y - 5, w + 10, h + 10), new(new Vector3(.80f, .76f, .68f) * (book.Photo(page) is null ? .25f : 1), 1)); if (book.Photo(page) is { } photo) canvas.AddImage(photo, new(x, y, w, h), new(1, 1, 1, 1)); else { canvas.AddPanel(new(x, y, w, h), new(.03f, .025f, .02f, 1)); Put(canvas, Side("皿に盛ると、写真が残る", 22), x + 78, y + 108, Dim * 1.6f, 1); }
             if (page.Met) { canvas.AddPanel(new(x, y, 124, 38), new(new Vector3(.30f, .16f, .03f), .92f)); Put(canvas, Side("目標達成", 22), x + 18, y - 4, Gold, 1); }
             Put(canvas, Side(new string('★', page.Stars) + new string('☆', 3 - page.Stars), 26), x, y + h + 6, page.Stars > 0 ? Gold : Dim, 1); Put(canvas, Side(page.Dish, 25), x + 90, y + h + 7, Pale, 1);
-            Put(canvas, Side($"{page.When:M/d}　{page.Core:F0}℃" + (page.Thin is { } thin ? thin ? "　薄切り" : "　厚め" : "") + (page.Salt.Length > 0 ? "　塩" + page.Salt switch { "ちょうどいい" => "よし", "足りない" => "不足", "多すぎる" => "多い", _ => "むら" } : ""), 23), x, y + h + 46, Dim * 1.6f, 1);
+            Put(canvas, Side($"{page.When:M/d}" + (page.Core > 0 ? $"　{page.Core:F0}℃" : "") + (page.Thin is { } thin ? thin ? "　薄切り" : "　厚め" : "") + (page.Salt.Length > 0 ? "　塩" + page.Salt switch { "ちょうどいい" => "よし", "足りない" => "不足", "多すぎる" => "多い", _ => "むら" } : ""), 23), x, y + h + 46, Dim * 1.6f, 1);
         }
-        Middle(canvas, "次の夜の目標：" + book.Goal.Text, 32, 916, Gold, 1); return canvas.Build();
+        if (!free) Middle(canvas, "次の夜の目標：" + book.Goal.Text, 32, 916, Gold, 1); return canvas.Build();
     }
     private static float Ease(float t) { t = Math.Clamp(t, 0, 1); return t * t * (3 - 2 * t); }
 }

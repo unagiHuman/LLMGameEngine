@@ -78,11 +78,11 @@ public sealed class MeatDish
     internal float SaltOn(HashSet<int> meat) { int n = 0; foreach (var g in grains) if (g.Anchor >= 0 && meat.Contains(g.Anchor)) n++; return n * Pinch; }
     /// <summary>One grain begins to fall above a point. Anchor: the grain of meat there and the open side it lies on, or -1 for wood.</summary>
     internal void Strew(Vector3 point, int anchor, Vector3 rest, Vector3 normal) { if (grains.Count >= Most && grains.FindIndex(g => g.Anchor < 0) is >= 0 and var old) grains.RemoveAt(old); /* what lies on the wood makes room */ if (grains.Count < Most) grains.Add(new() { At = point + new Vector3(0, .055f + .02f * random.NextSingle(), 0), Rest = rest, Normal = normal, Anchor = anchor, To = point.Y, Size = .0008f + .0007f * random.NextSingle(), Seed = random.Next(1000) }); }
-    internal void Step(MeatSoft soft, float dt)
+    internal void Step(MeatSoft soft, float dt)  // anchor -2: what falls there melts
     {
         OnMeat = 0; for (int n = grains.Count - 1; n >= 0; n--)
         {
-            var g = grains[n]; if (g.Speed >= 0) { g.Speed += 9.81f * dt; g.At.Y -= g.Speed * dt; if (g.At.Y <= g.To) { g.At.Y = g.To; g.Speed = -1; } }
+            var g = grains[n]; if (g.Speed >= 0) { g.Speed += 9.81f * dt; g.At.Y -= g.Speed * dt; if (g.At.Y <= g.To) { g.At.Y = g.To; g.Speed = -1; if (g.Anchor == -2) { grains.RemoveAt(n); continue; } } }
             if (g.Speed < 0 && g.Anchor >= 0) { if (soft.PieceOf(g.Anchor) < 0 || soft.Carry(g.Anchor, g.Rest, g.Normal) is not { } now) { grains.RemoveAt(n); continue; } g.At = now.At + now.Way * g.Size * .45f; OnMeat++; }
             grains[n] = g;
         }

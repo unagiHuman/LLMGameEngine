@@ -415,7 +415,16 @@ internal void Hanging(Action<Vector3, float, float> see)
             // uv.y: beat * 4 + 1.2 + (brown stain where dry, minus boiling where wet).
             float beat = floor(vUv.y / 4.0), state = vUv.y - 4.0 * beat - 1.2, time = beat / 60.0, depth = vUv.x, glaze = max(state, 0.0), fizz = clamp(-state, 0.0, 1.0); vec2 p = vWorldPosition.xz; bool hot = p.x > 0.29, wood = p.y > 0.32;
             gl_FragColor = vec4(0.0);
-            if (depth > 0.01 || glaze > 0.01) {
+            if (depth > 8.0) {
+                // Water in a pot, clear at first, then a golden broth with small eyes of fat. It trembles, and where it boils bubbles break.
+                float strong = clamp((depth - 10.0) / 0.9, 0.0, 1.0); vec3 v = normalize(vViewDirection); float quick = time * (0.5 + 2.5 * fizz);
+                vec2 ripple = vec2(fast(vec3(p * 60.0, 1.0 + quick)), fast(vec3(p * 60.0, 21.0 + quick))) + 0.5 * vec2(fast(vec3(p * 190.0, 5.0 + 2.0 * quick)), fast(vec3(p * 190.0, 31.0 + 2.0 * quick))) - 0.75; vec3 n = normalize(vNormal + vec3(ripple.x, 0.0, ripple.y) * (0.16 + 0.34 * fizz));
+                vec4 bubble = vec4(0.0); if (fizz > 0.05) { bubble = bubbles(p, 0.0125, time * 1.1, 0.62 * fizz); if (bubble.z < 0.01) bubble = bubbles(p + 3.1, 0.0062, time * 1.5, 0.8 * fizz); }
+                n = normalize(mix(n, vec3(bubble.x, 0.75, bubble.y), 0.9 * bubble.z)); float nv = clamp(dot(n, v), 0.0, 1.0), fresnel = 0.03 + 0.97 * pow(1.0 - nv, 5.0); vec3 shine = mirror(reflect(-v, n), 0.45) * min(fresnel, 0.30);
+                vec3 soup = mix(vec3(0.030, 0.050, 0.055), vec3(0.270, 0.118, 0.026), strong); float cover = mix(0.46, 0.62, strong), web = fast(vec3(p * 95.0 + 0.8 * ripple, 13.0 + 0.6 * quick)); web = 1.0 - smoothstep(0.0, 0.10, abs(web - 0.5)); soup += vec3(0.080, 0.065, 0.045) * web * (1.0 - 0.7 * strong); // light broken by the ripples lies on the bottom
+                float eyes = smoothstep(0.66, 0.70, fast(vec3(p * 330.0 + ripple * 0.6, 9.0))) * strong; soup = mix(soup, vec3(0.42, 0.22, 0.060), 0.6 * eyes); cover = max(cover, 0.7 * eyes); soup = mix(soup, vec3(0.50, 0.42, 0.30), 0.55 * bubble.w * bubble.z); cover = max(cover, 0.55 * bubble.w * bubble.z);
+                float shown = clamp(max(shine.r, shine.b), 0.0, 1.0), alpha = clamp(cover + shown, 0.0, 0.97); gl_FragColor = vec4((soup * cover + shine) / alpha, alpha);
+            } else if (depth > 0.01 || glaze > 0.01) {
                 float rough = fast(vec3(p * 120.0, 3.0)), fine = fast(vec3(p * 900.0, 7.0));
                 float edge = 0.09 + 0.26 * rough, wet = smoothstep(edge, edge + 0.07, depth), rim = wet * (1.0 - smoothstep(edge + 0.07, edge + 0.30, depth));
                 vec3 v = normalize(vViewDirection); vec2 ripple = vec2(fast(vec3(p * 75.0, 1.0 + time)), fast(vec3(p * 75.0, 21.0 + time))) + 0.5 * vec2(fast(vec3(p * 260.0, 5.0 + 2.0 * time)), fast(vec3(p * 260.0, 31.0 + 2.0 * time))) - 0.75;

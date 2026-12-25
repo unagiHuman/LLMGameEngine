@@ -68,7 +68,7 @@ internal sealed class MeatScene
         soft.PlateMiddle = new(.425f, 0); soft.PlateHalf = new(.13f, .15f); soft.PlateTop = low; if (byHand) soft.Dish = Dish = new(low, low - MeatFire.Deep); Heat = new(volume, soft); Smoke = new(Heat); Juice = new(volume, soft, Heat);
         plate = Slab("plate", new(.295f, low - .025f, -.15f), new(.555f, low, .15f));
         knife = Knife();
-        if (fire) { Heat.Fire = Juice.Fire = Fire = new(soft, spit) { Stake = byHand, Net = byHand && (Net || free), Open = free }; if (free) soft.Bed = Fire.Bed; if (Fire.Net) soft.Net = (Fire.NetMiddle, MeatFire.NetHalf); soft.TableTop = Fire.Ground; if (spit) { soft.PlateOpen = true; Spits = [.. Enumerable.Range(0, byHand ? Sticks : 1).Select(n => new MeatSpit(volume, soft, Fire, new(.17f, low + .055f, .15f), byHand, n) { Eager = free })]; Spit = Spits[0]; if (Spits.Length > 1) (Spits[0].Other, Spits[1].Other) = (Spits[1], Spits[0]); } Fire.Camp.Dish = Dish; camp = Fire.Camp.Still(Hash, soft.BoardHalf); if (kindle) Kindle = new(Fire); }
+        if (fire) { Heat.Fire = Juice.Fire = Fire = new(soft, spit) { Stake = byHand, Net = byHand && (Net || free), Open = free }; if (free) soft.Bed = Fire.Bed; if (Fire.Net) soft.Net = (Fire.NetMiddle, MeatFire.NetHalf); soft.TableTop = Fire.Ground; if (spit) { soft.PlateOpen = true; Spits = [.. Enumerable.Range(0, byHand ? Sticks : 1).Select(n => new MeatSpit(volume, soft, Fire, new(.17f, low + .055f, .15f), byHand, n) { Eager = free })]; Spit = Spits[0]; if (Spits.Length > 1) (Spits[0].Other, Spits[1].Other) = (Spits[1], Spits[0]); } Fire.Camp.Dish = Dish; if (free && Dish is not null) soft.Larder = Fire.Camp.Larder = Larder = new(Fire, Dish); camp = Fire.Camp.Still(Hash, soft.BoardHalf); if (kindle) Kindle = new(Fire); }
         ForwardMaterial M(string id, float roughness, Dictionary<string, Texture2DAsset>? textures = null) =>
             new(id, Vector4.One, 0, roughness, [255, 255, 255, 255], Hash, "MeatScene") { ProgramBinding = new(id, textures: textures) };
         var meat = new Dictionary<string, Texture2DAsset> { ["fiber"] = Image("longitudinal"), ["grain"] = Image("cross-section") }; var wood = new Dictionary<string, Texture2DAsset>();
@@ -265,10 +265,12 @@ internal sealed class MeatScene
 
     /// <summary>The wooden plate on its stump, in an evening with the stick.</summary>
     public MeatDish? Dish { get; private set; }
+    /// <summary>Mushrooms, herbs and the pot, in the free camp.</summary>
+    public MeatLarder? Larder { get; private set; }
     /// <summary>Lets cooking time pass.</summary>
     public void Cook(float seconds) { Heat.Advance(seconds); Juice.Take(seconds); }
     /// <summary>Moves what floats and flows. Call after the meat moved, in real time.</summary>
-    public void Flow(float dt) { Juice.Step(dt); Dish?.Step(Soft, dt); if (Fire is not null) { if (Kindle is { Active: true }) { Kindle.Advance(dt); foreach (var (at, thick, rise) in Kindle.Smoke) Smoke.Wisp(at, thick, rise); Kindle.Smoke.Clear(); } Fire.Step(dt); foreach (var (at, thick) in Fire.Fumes) Smoke.Burst(at, thick); Fire.Fumes.Clear(); } Smoke.Step(dt, Juice); }
+    public void Flow(float dt) { Juice.Step(dt); Dish?.Step(Soft, dt); if (Fire is not null) { if (Kindle is { Active: true }) { Kindle.Advance(dt); foreach (var (at, thick, rise) in Kindle.Smoke) Smoke.Wisp(at, thick, rise); Kindle.Smoke.Clear(); } Fire.Step(dt); foreach (var (at, thick) in Fire.Fumes) Smoke.Burst(at, thick); Fire.Fumes.Clear(); Larder?.Step(Fire, Soft, Smoke, dt); } Smoke.Step(dt, Juice); }
 
     public ForwardCamera Camera()
     {
@@ -347,7 +349,7 @@ internal sealed class MeatScene
     {
         var list = new List<ForwardMesh>(meshes.Count + 2); var instances = new List<ForwardInstance>(meshes.Count + 2);
         void Add(ForwardMesh mesh, int material, Matrix4x4 world, bool shadow = false) { list.Add(mesh); instances.Add(new((uint)list.Count, list.Count - 1, material, world, shadow || material is not (3 or > 4), mesh.Id)); }
-        int air0 = materials.Length - 1; if (Fire is null) { Add(board, 1, Matrix4x4.Identity); Add(table, 3, Matrix4x4.Identity); Add(plate, 4, Matrix4x4.Identity); } else { Add(camp!, air0 - 1, Matrix4x4.Identity); Add(Fire.Bed(Hash), air0 - 1, Matrix4x4.Identity); foreach (var stick in Spits) { var (mesh, world) = stick.Draw(Hash); Add(mesh, air0 - 1, world, true); } if (Dish?.Salt(Hash) is { } salt) Add(salt, air0 - 1, Matrix4x4.Identity, true); if (Kindle is not null) foreach (var (mesh, world) in Kindle.Draw(Hash)) Add(mesh, air0 - 1, world, true); } foreach (var w in walls) Add(w, 3, Matrix4x4.Identity);
+        int air0 = materials.Length - 1; if (Fire is null) { Add(board, 1, Matrix4x4.Identity); Add(table, 3, Matrix4x4.Identity); Add(plate, 4, Matrix4x4.Identity); } else { Add(camp!, air0 - 1, Matrix4x4.Identity); Add(Fire.Bed(Hash), air0 - 1, Matrix4x4.Identity); foreach (var stick in Spits) { var (mesh, world) = stick.Draw(Hash); Add(mesh, air0 - 1, world, true); } if (Larder is not null) foreach (var (mesh, world) in Larder.Draw(Hash, Eye)) Add(mesh, air0 - 1, world, true); if (Dish?.Salt(Hash) is { } salt) Add(salt, air0 - 1, Matrix4x4.Identity, true); if (Kindle is not null) foreach (var (mesh, world) in Kindle.Draw(Hash)) Add(mesh, air0 - 1, world, true); } foreach (var w in walls) Add(w, 3, Matrix4x4.Identity);
         if (meat) foreach (var m in meshes.Values) Add(m.Drawn, 0, Matrix4x4.Identity); if (meat && Skin is not null) foreach (var m in Sheet()) Add(m, 2, Matrix4x4.Identity);
         if (blade is { } k)
         {
@@ -355,6 +357,7 @@ internal sealed class MeatScene
             Add(knife, 3, new(x.X, x.Y, x.Z, 0, y.X, y.Y, y.Z, 0, z.X, z.Y, z.Z, 0, o.X, o.Y, o.Z, 1), true);
         }
         var camera = Camera(); if (ShowsJuice) { bool now = Filmed || onPlate is null; if (now || (InTurns ? cool % 3 == 1 : tick % 3 == 0)) onPlate = Juice.Plate.Mesh("juice-plate", BoardTop, Hash); if (now || (InTurns ? cool % 3 == 2 : tick % 3 == 0)) { onBoard = Juice.Board.Mesh("juice-board", BoardTop, Hash); inDish = Dish is { Out: true } ? Juice.Dish!.Mesh("juice-dish", Dish.Floor, Hash) : null; } if (onPlate is { } a) Add(a, 7, Matrix4x4.Identity); if (onBoard is { } b) Add(b, 7, Matrix4x4.Identity); if (inDish is { } h) Add(h, 7, Matrix4x4.Identity); if (meat) { long t = Stopwatch.GetTimestamp(); foreach (var f in Film()) Add(f, 6, Matrix4x4.Identity); Took[6] = Stopwatch.GetElapsedTime(t).TotalMilliseconds; } if (Juice.Mesh(Eye, Hash) is { } c) Add(c, 6, Matrix4x4.Identity); }
+        if (Larder?.Broth(Hash) is { } broth) Add(broth, 7, Matrix4x4.Identity);
         if (Fire is not null) Add(Fire.Mesh(Eye, Hash, Juice), air0, Matrix4x4.Identity);
         if (ShowsSmoke && Smoke.Mesh(Eye, Target, Hash) is { } air) Add(air, 5, Matrix4x4.Identity);
         string state = $"tick={tick};pieces={Soft.Pieces.Count};cuts={volume.CutLinks}";

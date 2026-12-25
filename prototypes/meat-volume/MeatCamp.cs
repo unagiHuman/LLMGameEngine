@@ -52,7 +52,7 @@ internal sealed class MeatCamp(MeatFire fire)
 {
     private static float Range(Random r, float lo, float hi) => lo + (hi - lo) * r.NextSingle();
 
-    public MeatDish? Dish;
+    public MeatDish? Dish; public MeatLarder? Larder;
     /// <summary>What stands still.</summary>
     public ForwardMesh Still(string hash, Vector2 table)
     {
@@ -81,7 +81,7 @@ internal sealed class MeatCamp(MeatFire fire)
         foreach (var (a, wide, tall, lean) in new[] { (-1.95f, .105f, .060f, .20f), (-1.05f, .088f, .070f, .16f), fire.Stake ? (-.52f, .056f, .052f, .24f) /* the right side is free for the sticks */ : (-.10f, .080f, .052f, .24f) }) { var o = new Vector3(MathF.Cos(a) * .200f, 0, MathF.Sin(a) * .235f); s.Chunk(new Vector3(middle.X, ground + tall * .85f, middle.Y) + o, new(wide, tall, .012f), Quaternion.CreateFromYawPitchRoll(MathF.Atan2(-o.X, -o.Z), -lean, Range(r, -.12f, .12f)), r, 2, Vector4.One, .42f); }
         for (int n = 0; n < 9; n++) { float a = .55f + n * .30f; if (MathF.Cos(a) < -.55f) continue; float size = Range(r, .8f, 1.25f); s.Stone(new(middle.X + MathF.Cos(a) * .200f, ground + .010f, middle.Y + MathF.Sin(a) * .232f), new Vector3(.034f, .024f, .030f) * size, n, 3.2f); }
         // Litter: dead leaves, broken twigs, chips, a few pebbles.
-        bool Free(float x, float z, float near) { float u = (x - middle.X) / .17f, w = (z - middle.Y) / .20f; return u * u + w * w > near && !(MathF.Abs(x) < table.X * 1.05f && MathF.Abs(z) < table.Y * 1.05f) && !(Dish is { } d && Vector2.Distance(new(x, z), d.Trunk) < MeatDish.Stump * 1.12f); }
+        bool Free(float x, float z, float near) { float u = (x - middle.X) / .17f, w = (z - middle.Y) / .20f; return u * u + w * w > near && !(MathF.Abs(x) < table.X * 1.05f && MathF.Abs(z) < table.Y * 1.05f) && !(Larder is { } finds && Vector2.Distance(new(x, z), finds.Leaves) < .13f) && !(Larder is { } steel && Vector2.Distance(new(x, z), new(steel.Pot.X, steel.Pot.Z)) < .12f) && !(Dish is { } d && Vector2.Distance(new(x, z), d.Trunk) < MeatDish.Stump * 1.12f); }
         (float X, float Z) Spot(float reach) { while (true) { float a = r.NextSingle() * MathF.Tau, d = .15f + reach * MathF.Pow(r.NextSingle(), .7f), x = middle.X * .7f + MathF.Cos(a) * d, z = MathF.Sin(a) * d; if (z < 1.3f && Free(x, z, 1.7f)) return (x, z); } }
         for (int n = 0; n < 900; n++)
         {
@@ -210,6 +210,12 @@ internal sealed class MeatCamp(MeatFire fire)
             } else if (kind < 9.0) {
                 // Dry split wood, scorched where vColor.g is low.
                 float grain = fast(vec3(vUv.y * 24.0, run * 14.0, 2.0) + p * vec3(12.0, 160.0, 160.0)), line = 0.5 + 0.5 * sin(p.z * 1500.0 + 6.0 * big); c = mix(vec3(0.23, 0.150, 0.082), vec3(0.42, 0.305, 0.185), 0.55 * grain + 0.25 * line + 0.2 * mid); if (length(p.xz - vec2(-0.025, 0.480)) < 0.130) { float year = fast(vec3(p.x * 7.0, (p.z + 0.020 * big + 0.010 * sin(p.x * 21.0)) * 210.0, 4.0)); c = mix(vec3(0.33, 0.225, 0.125), vec3(0.56, 0.425, 0.265), 0.60 * year + 0.20 * mid + 0.20 * fine); } c = mix(vec3(0.012, 0.009, 0.007), c, smoothstep(0.1, 0.9, vColor.g)); e = vec3(2.2, 0.28, 0.016) * smoothstep(0.1, 1.0, vColor.r) * step(vColor.r, 0.995) * (0.4 + 0.6 * fine);
+            } else if (kind > 18.5) {
+                // A camp pot of thin steel, scoured and dull; soot where the flames have licked it.
+                float line = fast(vec3(atan(n.z, n.x) * 9.0, p.y * 900.0, 3.0)), soot = smoothstep(0.25, 0.75, vColor.g + 0.35 * (mid - 0.5)); c = mix(vec3(0.42, 0.42, 0.43) * (0.75 + 0.35 * line), vec3(0.014, 0.012, 0.011), 0.94 * soot); materialMetallic = 0.75 * (1.0 - soot); rough = mix(0.34 + 0.12 * fine, 0.85, soot);
+            } else if (kind > 17.5) {
+                // Mushrooms and herbs carry their own colour.
+                c = vColor.rgb * (0.84 + 0.32 * fine); rough = clamp(2.0 * run, 0.24, 0.95);
             } else {
                 // A hunter's knife. The second coordinate runs from the edge to the back; its slope in the world tells which way the ground face leans.
                 bool wooden = vUv.x > 15.0; float high = vUv.y; vec3 wx = dFdx(p), wy = dFdy(p); float hx = dFdx(high), hy = dFdy(high); vec3 r1 = cross(wy, n), r2 = cross(n, wx); vec3 rise = (hx * r1 + hy * r2) * sign(dot(wx, r1)); rise /= max(length(rise), 1e-9);

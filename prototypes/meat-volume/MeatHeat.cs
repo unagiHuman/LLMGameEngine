@@ -163,7 +163,7 @@ public sealed class MeatHeat
     /// <summary>How far each open face is from the plate. Infinite when it does not look at it.</summary>
     private void Measure() => Team.Each((faces.Length + 1023) / 1024, part =>
     {
-        for (int n = part * 1024; n < Math.Min(faces.Length, part * 1024 + 1024); n++) { ref var f = ref faces[n]; if (Fire is not null) { (f.Glow, f.Gap) = soft.FaceAt(f.Grain, f.Axis, f.Way * f.Depth) is { } at ? Fire.At(at.Point, at.Way) : default; f.Height = 0; continue; } f.Height = float.PositiveInfinity; f.Gap = Bath is null ? soft.PlateGap(f.Grain, f.Axis, f.Way * f.Depth, out f.Height) : 0; }
+        for (int n = part * 1024; n < Math.Min(faces.Length, part * 1024 + 1024); n++) { ref var f = ref faces[n]; if (Fire is not null) { (f.Glow, f.Gap) = soft.FaceAt(f.Grain, f.Axis, f.Way * f.Depth) is { } at ? soft.Larder is { } pot && pot.InPot(at.Point, .01f) && at.Point.Y < pot.Rim ? at.Point.Y < pot.Surface ? (-1, pot.Temperature) : default : Fire.At(at.Point, at.Way) : default; f.Height = 0; continue; } f.Height = float.PositiveInfinity; f.Gap = Bath is null ? soft.PlateGap(f.Grain, f.Axis, f.Way * f.Depth, out f.Height) : 0; }
     });
 
     private const float Cool = 17.27f, Shift = 237.3f;
@@ -191,6 +191,7 @@ public sealed class MeatHeat
             {
                 ref var f = ref faces[n]; int i = f.Grain; float dt = whole * Slow(i), inner = Conductivity / (f.Depth * h), t = now[i], skin, crust = 0, dryBefore = f.Dry;
                 if (Bath is { } bath) { skin = (PlateContact * bath + inner * t) / (PlateContact + inner); }
+                else if (Fire is not null && f.Glow < 0) { skin = (700 * f.Gap + inner * t) / (700 + inner); f.Dry = Math.Max(0, f.Dry - dt * .02f); f.Press = 0; } // in water: as hot as that, always wet, and never brown
                 else if (Fire is not null)
                 {
                     // Bars press on a few strips; everywhere else the embers shine on the meat and hot gas streams past it. Gap holds the pressure of the bar.
