@@ -320,7 +320,13 @@ internal sealed class JsGameHost : IDisposable
         // macOS keeps windows and their events on the process's main thread: there this thread owns the window and pumps it
         // between frames, and the present thread owns the renderer and the presenter.
         if (MainThreadWindow) { CreateWindow(title, w, h, visible); present.Invoke(CreatePresenter); }
-        else present.Invoke(() => { CreateWindow(title, w, h, visible); CreatePresenter(); });
+        else
+        {
+            present.Invoke(() => CreateWindow(title, w, h, visible));
+            // The GPU's driver and the script runtime take about as long to start: at the same time.
+            present.Begin(CreatePresenter);
+            try { firstHost = NewHost(1); } finally { try { present.Wait(); } catch { firstHost?.Dispose(); throw; } }
+        }
         if (args.Dev != null && JsWebGl2Host.Bundle != null) throw new JsGameException("JS_GAME_DEV_BUNDLE: --dev reloads the game's module files; it does not work with --js-bundle (a file made from them)");
         if (args.Dev != null) dev = new JsDevWatcher(args.Dev, root, options.Html, args.ComputeTools);
         if (args.InputReplay != null)
@@ -489,6 +495,10 @@ internal sealed class JsGameHost : IDisposable
     private void EndPresent() => present.Invoke(endPresent);
 
     // A page in a new Node runtime. A reload loads beside the running page, which is replaced only when this succeeds.
+    // Made while the presenter was being made, for the first page.
+    private JsWebGl2Host firstHost;
+    private JsWebGl2Host NewHost(int gen) => new(backend, Submit, Path.Combine(root, JsWebGl2Host.LibNodeFileName), ringParts: presentOverlap ? 2 : 1, replacesPage: gen > 1);
+
     private JsWebGl2Host Load(int gen, out string failure)
     {
         failure = null;
@@ -499,7 +509,7 @@ internal sealed class JsGameHost : IDisposable
             Ui = options.HtmlUi,
         }, JsGameJson.Default.JsGameConfig);
         if (gen > 1) backend.BeginContext();
-        var next = new JsWebGl2Host(backend, Submit, Path.Combine(root, JsWebGl2Host.LibNodeFileName), ringParts: presentOverlap ? 2 : 1, replacesPage: gen > 1);
+        var next = firstHost ?? NewHost(gen); firstHost = null;
         var pageAudio = new Audio.WebAudioHost(args.Deterministic, gen); var pageMedia = new Audio.MediaHost(pageAudio, args.Deterministic);
         next.LoadTimeout = TimeSpan.FromMinutes(2);
         context.Reloading = gen > 1;

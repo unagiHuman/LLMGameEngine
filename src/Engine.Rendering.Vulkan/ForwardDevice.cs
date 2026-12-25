@@ -43,7 +43,7 @@ public sealed unsafe partial class ForwardRenderer
                 fixed (nint* names = surfaceNames)
                 {
                     create.EnabledExtensionCount = (uint)surfaceNames.Length; create.PpEnabledExtensionNames = surfaceNames.Length == 0 ? null : (byte**)names;
-                    Check(_vk.CreateInstance(in create, null, out _instance), "CreateInstance");
+                    Check(CreateInstance(in create, required), "CreateInstance");
                 }
             }
             finally { foreach (var n in surfaceNames) Marshal.FreeHGlobal(n); }
@@ -214,6 +214,33 @@ public sealed unsafe partial class ForwardRenderer
         Capabilities.StageThreeViewColors = StageThreeViewColors;
     }
 
+
+    // Windows' compatibility pack brings a Vulkan driver on top of Direct3D 12 (Dozen). The loader starts every driver there is, and
+    // this one starts Direct3D 12 on every GPU (0.13 s on a laptop with two), to offer the same GPUs a second time. It is left out
+    // while the instance is made, unless nothing else can run the renderer, a device was asked for by its number, or the user
+    // chose drivers with the loader's own variables. A loader too old to know the variable starts them all, as before.
+    private Result CreateInstance(in InstanceCreateInfo create, uint required)
+    {
+        const string variable = "VK_LOADER_DRIVERS_DISABLE";
+        if (OperatingSystem.IsWindows() && _requestedPhysicalDeviceIndex is null &&
+            new[] { variable, "VK_LOADER_DRIVERS_SELECT", "VK_DRIVER_FILES", "VK_ICD_FILENAMES", "VK_ADD_DRIVER_FILES" }.All(n => string.IsNullOrEmpty(Environment.GetEnvironmentVariable(n))))
+        {
+            Result result;
+            Environment.SetEnvironmentVariable(variable, "*dzn*");
+            try { result = _vk.CreateInstance(in create, null, out _instance); }
+            finally { Environment.SetEnvironmentVariable(variable, null); }
+            if (result == Result.Success)
+            {
+                uint count = 0;
+                if (_vk.EnumeratePhysicalDevices(_instance, ref count, null) == Result.Success && count > 0 &&
+                    SelectPhysicalDevice(_vk, _instance, required, null, _pipelineSettings is not null, _defaultFxaaShaderPath is not null,
+                        _usesMotion, _usesSurfaceData, (ulong)_renderWidth * _renderHeight * 4, Check).Rank >= 0) return result;
+                _vk.DestroyInstance(_instance, null);
+            }
+            _instance = default;
+        }
+        return _vk.CreateInstance(in create, null, out _instance);
+    }
 
     private static (PhysicalDevice Device, PhysicalDeviceProperties Properties, Format Depth, uint Family,
         QueueFamilyProperties Queue, int Rank) SelectPhysicalDevice(Vk vk, Instance instance, uint required,

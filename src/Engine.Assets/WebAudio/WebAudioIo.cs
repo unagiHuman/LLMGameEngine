@@ -63,11 +63,13 @@ internal sealed unsafe partial class WasapiOutput : IWebAudioOutput
         finally { Release(client); Release(device); Release(enumerator); if (hr >= 0) CoUninitialize(); }
     }
 
-    public static WasapiOutput Start(WebAudioGraph graph, string tapPath)
+    // wait: until the device is open (some 70 ms), so that its error and latency are known on return. Without it
+    // they come when the output's thread has opened the device; the graph already takes commands.
+    public static WasapiOutput Start(WebAudioGraph graph, string tapPath, bool wait = true)
     {
         var o = new WasapiOutput(graph, tapPath);
         o.thread.Start();
-        o.ready.Wait(TimeSpan.FromSeconds(5));
+        if (wait) o.ready.Wait(TimeSpan.FromSeconds(5));
         return o;
     }
 
