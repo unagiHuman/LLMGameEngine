@@ -264,6 +264,28 @@ guard.onAttack = target => player.hurt(10);
 - Saved with `JSON.stringify(brains)` / `brains.fromJSON(text)`. `scene.add(new SightHelper(guard))` and `update()` each frame shows the view on the floor.
 - A player without a character controller: `nav.slide(player.position, x, z)` moves it along the floor and the walls.
 
+### Several players: `Room`
+
+`import {Room} from '../js/engine/room.js'`. Do not write your own positions over `WebSocket`: the smoothing, the way back after a lost connection and who was first are done here.
+The server is `examples/js-online/server.mjs` (`node server.mjs`, nothing to install); that example is a whole game.
+
+```js
+const room = await Room.join('ws://localhost:8787', 'lawn', {name});    // rejects with error.code: ROOM_NO_SERVER, ROOM_FULL, ROOM_REFUSED. Play alone then
+room.share(player, () => ({running}));                                  // your own Object3D, and anything small that goes with it (which clip plays)
+room.onJoin = p => { p.object = makePerson(p.info.name); scene.add(p.object); };   // also for those who are there already
+room.onLeave = p => scene.remove(p.object);
+// each frame, after your own movement:  room.update();  then p.object stands where p is, p.data is what they gave: for (const p of room.people.values()) ...
+```
+
+- A moment (a shot, a word): `room.send(message, person?)` and `room.onMessage = (message, person) => ...`. A state (a door, a score): `room.set(key, value)`, `room.get(key)` and
+  `room.onChange = (key, value) => ...` (your own changes too); the room keeps it for those who come later, until the last player has gone. Not `set` each frame: that is what `share` is for.
+- Who picks a thing up: `if (await room.claim('nut7')) ...` is true for one player only. `room.set('nut7', undefined)` gives it free again.
+- What nobody owns (enemies, the next round): only where `room.isHost` is true; it moves to another player when that one goes. `room.time` (seconds) is the same for all: moving platforms, countdowns.
+- `room.onState`: `'lost'` while it tries to come back (15 s keep the place: same `room.id`, nobody sees a leave; `p.away` is true for the others), then `'open'`. `room.close()` leaves.
+- The others are shown about 0.1 to 0.2 s late, more on an uneven connection: do not decide a hit between two fast players by it. Faster than 100 m/s counts as being put there (no drawing on the way).
+  Each player decides where they are, so this is for playing together, not proof against cheating. `position` is sent as it is in the object's parent. One object for each player.
+- On the internet: `wss:`, and `allow(name, info, request)` in the server. In `info`, messages and values come from other people: put them on the page with `textContent`, not `innerHTML`.
+
 ### What is behind walls and hills: `Occlusion`
 
 `import {Occlusion} from '../js/engine/occlusion.js'` leaves out meshes, and copies of an `InstancedLod`, that are completely hidden.
