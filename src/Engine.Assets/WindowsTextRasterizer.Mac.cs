@@ -21,14 +21,16 @@ public static unsafe partial class WindowsTextRasterizer
         if (font == 0 && options.FontFamily.Equals("Yu Gothic UI", StringComparison.OrdinalIgnoreCase))
             font = Native.CreateFont("Hiragino Sans", options.Weight, italic, options.FontSize);
         if (font == 0) throw new TextAssetException("TEXT_FONT_FAMILY_NOT_FOUND");
-        nint content = 0, style = 0, attributes = 0, attributed = 0, typesetter = 0; var lines = new List<MacLine>();
+        nint content = 0, style = 0, attributes = 0, attributed = 0, typesetter = 0, kern = 0; var lines = new List<MacLine>();
         try
         {
             sbyte direction = rightToLeft ? (sbyte)1 : (sbyte)0;
             var setting = new MacParagraphSetting { Specifier = 13 /* base writing direction */, Size = 1, Value = &direction };
             style = CTParagraphStyleCreate(&setting, 1);
+            double spacing = options.CharacterSpacing; if (spacing != 0) kern = Native.CFNumberCreate(0, 13 /* double */, &spacing);
             attributes = Native.Dictionary((Native.Constant(Native.CT, "kCTFontAttributeName"), font),
                 (Native.Constant(Native.CT, "kCTParagraphStyleAttributeName"), style),
+                (Native.Constant(Native.CT, kern != 0 ? "kCTKernAttributeName" : "kCTParagraphStyleAttributeName"), kern != 0 ? kern : style),
                 (Native.Constant(Native.CT, "kCTForegroundColorFromContextAttributeName"), Native.Constant(Native.CF, "kCFBooleanTrue")));
             content = Native.Text(text);
             attributed = CFAttributedStringCreate(0, content, attributes);
@@ -114,7 +116,7 @@ public static unsafe partial class WindowsTextRasterizer
         finally
         {
             foreach (var l in lines) if (l.Line != 0) Native.CFRelease(l.Line);
-            foreach (nint value in (ReadOnlySpan<nint>)[typesetter, attributed, content, attributes, style, font]) if (value != 0) Native.CFRelease(value);
+            foreach (nint value in (ReadOnlySpan<nint>)[typesetter, attributed, content, attributes, kern, style, font]) if (value != 0) Native.CFRelease(value);
         }
     }
 

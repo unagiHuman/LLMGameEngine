@@ -1,0 +1,117 @@
+{
+  "repository": "https://github.com/GPUOpen-Effects/FidelityFX-FSR2",
+  "tag": "v2.2.1",
+  "commit": "1680d1edd5c034f88ebbbb793d8b88f8842cf804",
+  "license": "MIT",
+  "sourceFiles": [
+    {
+      "file": "ffx_common_types.h",
+      "sha256": "f9a7a02cee9a0a1459d98f7aca8a9af311566144863d8f8819c61a12c965c995"
+    },
+    {
+      "file": "ffx_core.h",
+      "sha256": "d03a262146dea523dfda24b727d05d3cfcc903131724fb035e43c29531c30812"
+    },
+    {
+      "file": "ffx_core_glsl.h",
+      "sha256": "b3a4f96ba3eb7731b0315f5313efc902f5c17431397505fc919e307176512387"
+    },
+    {
+      "file": "ffx_core_gpu_common.h",
+      "sha256": "95350878809995767b77b1adfc1340be8273c4bd751904b300d91edd559ad745"
+    },
+    {
+      "file": "ffx_core_gpu_common_half.h",
+      "sha256": "d8070a7314d8a4b5225d81d9c4ae76258134ae4b64aac1eadd196e02241ef00e"
+    },
+    {
+      "file": "ffx_core_portability.h",
+      "sha256": "9e7c12a635f18a0164330a2aab1edb10df187f694a14a56ed702a087fa4e76a4"
+    },
+    {
+      "file": "ffx_fsr1.h",
+      "sha256": "3ff4089cdfc23e051316171ee1df417287d0222819a0c08b07178a3ef1ca6178"
+    },
+    {
+      "file": "ffx_fsr2_accumulate.h",
+      "sha256": "ac8dab4ebc97946ae03b9cc0fdfb0144d27bb8c628ce7a5add5003847403c1d7"
+    },
+    {
+      "file": "ffx_fsr2_accumulate_pass.glsl",
+      "sha256": "b1733f13de09873b2ffcccf7a8f4f27c17facee6b1033af7c1772fa23cd410c2"
+    },
+    {
+      "file": "ffx_fsr2_callbacks_glsl.h",
+      "sha256": "a02164f1a9650f335db7d1641675e3d9dbee17101dec49d45abea55dcd6f1306"
+    },
+    {
+      "file": "ffx_fsr2_common.h",
+      "sha256": "53ee4c2e3e5607f693e45fa6866b1103b21c9f416accf77bac47c5ed2212eb66"
+    },
+    {
+      "file": "ffx_fsr2_compute_luminance_pyramid.h",
+      "sha256": "06a34dce5b0f4d7f34a28423e96a7ca2c80d22d6330ee44040ca2fb90dcb53b7"
+    },
+    {
+      "file": "ffx_fsr2_compute_luminance_pyramid_pass.glsl",
+      "sha256": "748f87761f77629459efbdc9395ee980c0d064ae3457f3f201e4ec8245f1f8be"
+    },
+    {
+      "file": "ffx_fsr2_depth_clip.h",
+      "sha256": "b58005a04bb263f27f77f486962944ca80ca35deef9c7451979e60f110421c4f"
+    },
+    {
+      "file": "ffx_fsr2_depth_clip_pass.glsl",
+      "sha256": "45a3ae17285e5d97d3879f0abce87552a2959a83a68cc24aec4c39bd66b3f2b4"
+    },
+    {
+      "file": "ffx_fsr2_lock.h",
+      "sha256": "944223dcb885f27675a270ff2a906549c3d86f9c87eb33d9f6d8ad24326ec517"
+    },
+    {
+      "file": "ffx_fsr2_lock_pass.glsl",
+      "sha256": "d59fe288db3e3f687bca80c1254f0345d208623f01aa5dddefcb480d08284a16"
+    },
+    {
+      "file": "ffx_fsr2_postprocess_lock_status.h",
+      "sha256": "1cadf5056f569bdcfd6fce7b3e91b9ea2a0032bf926cf6316d69565a4db68c59"
+    },
+    {
+      "file": "ffx_fsr2_rcas.h",
+      "sha256": "117c3379aaaea95bee91b09a0ce516ee26a6f00679bbb1f381b9e9abca22d76e"
+    },
+    {
+      "file": "ffx_fsr2_rcas_pass.glsl",
+      "sha256": "a741d7bb01f192594f76263fddc43f85595e454acb86a48076edcd07b1988e3b"
+    },
+    {
+      "file": "ffx_fsr2_reconstruct_dilated_velocity_and_previous_depth.h",
+      "sha256": "4e326ed18e631682c4aeab85344c712e66dad24388f897fba08fb74b20c0d399"
+    },
+    {
+      "file": "ffx_fsr2_reconstruct_previous_depth_pass.glsl",
+      "sha256": "b5e2db8d792868163b14d64e2223492123989e8dd311ddf2c4c95ddbdc20a4c4"
+    },
+    {
+      "file": "ffx_fsr2_reproject.h",
+      "sha256": "82972bb863fcb8f523493e87731814ae188afd444c09d4783023909cfa057ed3"
+    },
+    {
+      "file": "ffx_fsr2_resources.h",
+      "sha256": "5ff3dbeb6e7db23bc610f98fa613b54569ba75078548e788967bdebcee704098"
+    },
+    {
+      "file": "ffx_fsr2_sample.h",
+      "sha256": "f5cae872474964ab644df1ee10db8cbcb41ebc471fd2710f5bc789b46bbd54e4"
+    },
+    {
+      "file": "ffx_fsr2_upsample.h",
+      "sha256": "3325f4a91093e45bb1c040fa93972ec3ba2a8bebbeedfb817fa77f369f15d298"
+    },
+    {
+      "file": "ffx_spd.h",
+      "sha256": "114f08ccbfc1ce07a1a7124e71a025fb7de7b63fe03569d3da390e3bda5e0d3e"
+    }
+  ],
+  "note": "GLSL of src/ffx-fsr2-api/shaders, unchanged. Executor.Upscale.cs is a C# port of what ffx_fsr2.cpp does per frame; it adapts binding numbers and image formats when it compiles them."
+}

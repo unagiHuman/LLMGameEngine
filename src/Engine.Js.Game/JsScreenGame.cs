@@ -147,7 +147,8 @@ public sealed class JsScreenGame : IDisposable
             {
                 g["__gameConfig"] = config;
                 g["__audio"] = audio.Bind();
-                if (options.Game.HtmlUi) g["__uiMeasure"] = JSValue.CreateFunction("uiMeasure", a => JSValue.CreateStringUtf16(JsHtmlUi.Measure((string)a[0], a[1].GetValueDouble(), a[2].GetValueInt32())));
+                if (options.Game.HtmlUi) g["__uiMeasure"] = JSValue.CreateFunction("uiMeasure", a => JSValue.CreateStringUtf16(JsHtmlUi.Measure((string)a[0], a[1].GetValueDouble(), a[2].GetValueInt32(), a.Length > 3 ? a[3].GetValueInt32() : 0)));
+                if (options.Game.HtmlUi) g["__uiImage"] = JSValue.CreateFunction("uiImage", ui.Image);
                 foreach (var x in JsPageExtensions.All) x.Setup(Extension(g));
                 if (options.Game.Setup is { } setup) { context.Enter(g); try { setup(context); } finally { context.Leave(); } }
             });

@@ -1,12 +1,14 @@
 // Engine.Js.Game (J22): Web Audio on the engine. The names and behaviour are the browser's (AudioContext,
-// OfflineAudioContext, GainNode, AudioBufferSourceNode, OscillatorNode, PannerNode, AnalyserNode, BiquadFilterNode,
-// AudioBuffer, AudioParam, AudioListener); the graph renders in C# (Engine.Rendering/AudioGraph/WebAudioGraph.cs) on an audio thread into
+// OfflineAudioContext, GainNode, AudioBufferSourceNode, OscillatorNode, PannerNode, AnalyserNode, BiquadFilterNode, DelayNode,
+// ConvolverNode, DynamicsCompressorNode, StereoPannerNode, WaveShaperNode, IIRFilterNode, ConstantSourceNode, channel splitter and
+// merger, PeriodicWave, AudioBuffer, AudioParam, AudioListener); the graph renders in C# (Engine.Rendering/AudioGraph/WebAudioGraph.cs) on an audio thread into
 // WASAPI, 128 frames at a time, apart from the page's frames. This file only keeps the page's view of the nodes and
 // posts what the page does (__audio.post). Other nodes and methods stop with JS_AUDIO_UNSUPPORTED_<name>.
 // Differences from a browser: spec/js-backend-browser-surface-v1.md (Web Audio).
 
 const OP = {create: 0, connect: 1, disconnect: 2, param: 3, attr: 4, start: 5, stop: 6, release: 7};
-const KIND = {gain: 1, source: 2, oscillator: 3, panner: 4, analyser: 5, biquad: 6};
+const KIND = {gain: 1, source: 2, oscillator: 3, panner: 4, analyser: 5, biquad: 6, delay: 7, convolver: 8, compressor: 9, stereoPanner: 10, shaper: 11, constant: 12, splitter: 13, merger: 14, iir: 15};
+const DATA = {response: 0, curve: 1, iir: 2, wave: 3, paramCurve: 4, oversample: 5};
 const EV = {set: 0, linear: 1, exponential: 2, target: 3, cancel: 4, hold: 5, now: 6};
 const FLT = 3.4028234663852886e38;
 
@@ -18,7 +20,7 @@ export function installAudio(win, A) {
   const released = new FinalizationRegistry(({ctx, id}) => { if (ctx._state !== 'closed') A.post(ctx._id, OP.release, id, 0, 0, 0, 0, 0, 0); });
 
   class AudioParam {
-    #ctx; #node; #index; #def; #min; #max; #rate; #v; #vt = -1;
+    #ctx; #node; #index; #def; #min; #max; #rate; #v; #vt = -1; #events = []; #curves = [];
     constructor(ctx, node, index, def, min, max, rate) { this.#ctx = ctx; this.#node = node; this.#index = index; this.#def = def; this.#min = min; this.#max = max; this.#rate = rate; }
     get defaultValue() { return this.#def; }
     get minValue() { return this.#min; }
@@ -33,7 +35,7 @@ export function installAudio(win, A) {
       return Number.isNaN(v) ? this.#def : v;
     }
     set value(v) {
-      finite(v, 'AudioParam.value');
+      finite(v, 'AudioParam.value'); this.#free('value', this.#ctx.currentTime, false);
       this.#v = Math.fround(Math.min(Math.max(v, this.#min), this.#max)); this.#vt = A.time(this.#ctx._id);
       this.#post(EV.now, this.#vt, v);
     }
@@ -41,32 +43,50 @@ export function installAudio(win, A) {
     _post(ev, x, y, z, w) { A.post(this.#ctx._id, OP.param, this.#node, this.#index, ev, x, y, z, w); }
     _target() { return [this.#node, this.#index]; }
     #time(t, what) { finite(t, what); if (t < 0) throw new RangeError(`${what}: the time is negative`); return t; }
-    setValueAtTime(v, t) { finite(v, 'setValueAtTime'); this.#post(EV.set, this.#time(t, 'setValueAtTime'), v); return this; }
-    linearRampToValueAtTime(v, t) { finite(v, 'linearRampToValueAtTime'); this.#post(EV.linear, this.#time(t, 'linearRampToValueAtTime'), v, this.#ctx.currentTime, this.value); return this; }
+    // Like a browser, no event may lie inside a value curve (kept only while a curve or an event is ahead).
+    #free(what, t, keep = true) {
+      if (this.#curves.length && this.#curves.some(([a, b]) => t >= a && t < b)) throw domError(`${what}: the time ${t} is inside a setValueCurveAtTime`, 'NotSupportedError');
+      if (!keep) return t;
+      this.#events.push(t);
+      if (this.#events.length > 32) { const now = this.#ctx.currentTime; this.#events = this.#events.filter(e => e >= now); this.#curves = this.#curves.filter(c => c[1] >= now); }
+      return t;
+    }
+    #drop(t) { this.#events = this.#events.filter(e => e < t); return t; }
+    setValueAtTime(v, t) { finite(v, 'setValueAtTime'); this.#post(EV.set, this.#free('setValueAtTime', this.#time(t, 'setValueAtTime')), v); return this; }
+    linearRampToValueAtTime(v, t) { finite(v, 'linearRampToValueAtTime'); this.#post(EV.linear, this.#free('linearRampToValueAtTime', this.#time(t, 'linearRampToValueAtTime')), v, this.#ctx.currentTime, this.value); return this; }
     exponentialRampToValueAtTime(v, t) {
       finite(v, 'exponentialRampToValueAtTime');
       if (v === 0) throw new RangeError('exponentialRampToValueAtTime: the value is 0');
-      this.#post(EV.exponential, this.#time(t, 'exponentialRampToValueAtTime'), v, this.#ctx.currentTime, this.value); return this;
+      this.#post(EV.exponential, this.#free('exponentialRampToValueAtTime', this.#time(t, 'exponentialRampToValueAtTime')), v, this.#ctx.currentTime, this.value); return this;
     }
     setTargetAtTime(v, t, tau) {
       finite(v, 'setTargetAtTime'); finite(tau, 'setTargetAtTime');
       if (tau < 0) throw new RangeError('setTargetAtTime: the time constant is negative');
-      this.#post(EV.target, this.#time(t, 'setTargetAtTime'), v, tau); return this;
+      this.#post(EV.target, this.#free('setTargetAtTime', this.#time(t, 'setTargetAtTime')), v, tau); return this;
     }
-    setValueCurveAtTime() { unsupported('setValueCurveAtTime', 'AudioParam.setValueCurveAtTime'); }
-    cancelScheduledValues(t) { this.#post(EV.cancel, this.#time(t, 'cancelScheduledValues'), 0); return this; }
-    cancelAndHoldAtTime(t) { this.#post(EV.hold, this.#time(t, 'cancelAndHoldAtTime'), 0); return this; }
+    setValueCurveAtTime(values, t, duration) {
+      const curve = Float32Array.from(values);
+      if (curve.length < 2) throw domError('setValueCurveAtTime: the curve has fewer than 2 values', 'InvalidStateError');
+      curve.forEach(v => finite(v, 'setValueCurveAtTime'));
+      this.#time(t, 'setValueCurveAtTime'); if (!(finite(duration, 'setValueCurveAtTime') > 0)) throw new RangeError('setValueCurveAtTime: the duration is not positive');
+      t = Math.max(t, this.#ctx.currentTime); const end = t + duration;
+      if (this.#events.some(e => e > t && e < end) || this.#curves.some(([a, b]) => a < end && b > t)) throw domError('setValueCurveAtTime: another event is inside the curve', 'NotSupportedError');
+      this.#curves.push([t, end]);
+      A.data(this.#ctx._id, this.#node, DATA.paramCurve, curve, this.#index, t, duration); return this;
+    }
+    cancelScheduledValues(t) { this.#post(EV.cancel, this.#drop(this.#time(t, 'cancelScheduledValues')), 0); this.#curves = this.#curves.filter(c => c[1] <= t); return this; }
+    cancelAndHoldAtTime(t) { this.#post(EV.hold, this.#drop(this.#time(t, 'cancelAndHoldAtTime')), 0); this.#curves = this.#curves.filter(c => c[0] < t).map(([a, b]) => [a, Math.min(b, t)]); return this; }
   }
 
   const MODES = ['max', 'clamped-max', 'explicit'], INTERP = ['speakers', 'discrete'];
   class AudioNode extends EventTarget {
     #ctx; #count; #mode; #interp; #ins; #outs;
-    constructor(ctx, kind, ins, outs, count = 2, mode = 'max', interp = 'speakers', id) {
+    constructor(ctx, kind, ins, outs, count = 2, mode = 'max', interp = 'speakers', id, arg = 0) {
       super();
       if (!(ctx instanceof BaseAudioContext)) throw new TypeError('the first argument is not a BaseAudioContext');
       this.#ctx = ctx; this.#ins = ins; this.#outs = outs; this.#count = count; this.#mode = mode; this.#interp = interp;
       this._id = id ?? ctx._nextId++;
-      if (kind) { A.post(ctx._id, OP.create, this._id, kind, 0, 0, 0, 0, 0); released.register(this, {ctx, id: this._id}); }
+      if (kind) { A.post(ctx._id, OP.create, this._id, kind, 0, arg, 0, 0, 0); released.register(this, {ctx, id: this._id}); }
     }
     get context() { return this.#ctx; }
     get numberOfInputs() { return this.#ins; }
@@ -88,19 +108,24 @@ export function installAudio(win, A) {
       if (dest instanceof AudioParam) {
         const [node, index] = dest._target();
         if (node < 0) unsupported('connect', 'connecting to an AudioListener param');
-        A.post(this.#ctx._id, OP.connect, this._id, node, index, 0, 0, 0, 0);
+        A.post(this.#ctx._id, OP.connect, this._id, node, index, output, 0, 0, 0);
         return undefined;
       }
       if (!(dest instanceof AudioNode)) throw new TypeError('connect: the destination is not an AudioNode or AudioParam');
       if (dest.context !== this.#ctx) throw domError('connect: the destination is in another context', 'InvalidAccessError');
       if (input >= dest.numberOfInputs) throw domError(`input ${input} is out of range`, 'IndexSizeError');
-      A.post(this.#ctx._id, OP.connect, this._id, dest._id, -1, 0, 0, 0, 0);
+      dest._input?.(input);
+      A.post(this.#ctx._id, OP.connect, this._id, dest._id, -1, output, input, 0, 0);
       return dest;
     }
-    disconnect(dest) {
-      if (dest === undefined || typeof dest === 'number') A.post(this.#ctx._id, OP.disconnect, this._id, -1, -2, 0, 0, 0, 0);
-      else if (dest instanceof AudioParam) { const [node, index] = dest._target(); A.post(this.#ctx._id, OP.disconnect, this._id, node, index, 0, 0, 0, 0); }
-      else A.post(this.#ctx._id, OP.disconnect, this._id, dest._id, -1, 0, 0, 0, 0);
+    disconnect(dest, output, input) {
+      if (typeof dest === 'number') { output = dest; dest = undefined; }
+      if (output >= this.#outs || output < 0) throw domError(`output ${output} is out of range`, 'IndexSizeError');
+      // Which output and input: 0 is all.
+      const o = output === undefined ? 0 : output + 1, i = input === undefined ? 0 : input + 1;
+      if (dest === undefined) A.post(this.#ctx._id, OP.disconnect, this._id, -1, -2, o, 0, 0, 0);
+      else if (dest instanceof AudioParam) { const [node, index] = dest._target(); A.post(this.#ctx._id, OP.disconnect, this._id, node, index, o, 0, 0, 0); }
+      else A.post(this.#ctx._id, OP.disconnect, this._id, dest._id, -1, o, i, 0, 0);
     }
   }
   const handler = (proto, name) => {
@@ -150,6 +175,18 @@ export function installAudio(win, A) {
   }
   handler(AudioScheduledSourceNode.prototype, 'ended');
 
+  // The sound of an <audio> or <video> (media.js); from then on it is heard only through this node.
+  class MediaElementAudioSourceNode extends AudioNode {
+    #el;
+    constructor(ctx, o) {
+      const el = o?.mediaElement; if (!(el instanceof win.HTMLMediaElement)) throw new TypeError('MediaElementAudioSourceNode: mediaElement is not an <audio> or <video>');
+      if (el._node && !el._node._own) throw domError('createMediaElementSource: the element is already connected to a different MediaElementSourceNode', 'InvalidStateError');
+      super(ctx, 0, 0, 1); this.#el = el; el._node?.disconnect(); el._node = this;
+      if (!el._id) el._prepare(); win.__media.attach(el._id, ctx._id, this._id); released.register(this, {ctx, id: this._id});
+    }
+    get mediaElement() { return this.#el; }
+  }
+
   class AudioBufferSourceNode extends AudioScheduledSourceNode {
     #buffer = null; #rate; #detune; #loop = false; #ls = 0; #le = 0;
     constructor(ctx, o = {}) {
@@ -186,8 +223,8 @@ export function installAudio(win, A) {
       super(ctx, KIND.oscillator, 0, 1);
       const ny = ctx.sampleRate / 2;
       this.#freq = this._param(0, 440, -ny, ny); this.#detune = this._param(1, 0, -153600, 153600);
-      if (o.periodicWave) unsupported('PeriodicWave', 'OscillatorNode with a PeriodicWave');
-      init(this, o, ['type', 'frequency', 'detune']);
+      if (o.periodicWave) this.setPeriodicWave(o.periodicWave); else if (o.type === 'custom') throw domError("type: 'custom' needs a periodicWave", 'InvalidStateError');
+      init(this, o, o.periodicWave ? ['frequency', 'detune'] : ['type', 'frequency', 'detune']);
     }
     get type() { return this.#type; }
     set type(v) {
@@ -197,7 +234,133 @@ export function installAudio(win, A) {
     }
     get frequency() { return this.#freq; }
     get detune() { return this.#detune; }
-    setPeriodicWave() { unsupported('PeriodicWave', 'OscillatorNode.setPeriodicWave'); }
+    setPeriodicWave(w) {
+      if (!(w instanceof PeriodicWave)) throw new TypeError('setPeriodicWave: not a PeriodicWave');
+      this.#type = 'custom'; A.data(this.context._id, this._id, DATA.wave, w._parts, 0, w._normalize ? 1 : 0, 0);
+    }
+  }
+  class PeriodicWave {
+    constructor(ctx, o = {}) {
+      if (!(ctx instanceof BaseAudioContext)) throw new TypeError('PeriodicWave: the first argument is not a BaseAudioContext');
+      const real = o.real && Float32Array.from(o.real), imag = o.imag && Float32Array.from(o.imag), n = (real ?? imag)?.length ?? 2;
+      if (real && imag && real.length !== imag.length) throw domError('PeriodicWave: real and imag have different lengths', 'IndexSizeError');
+      if (n < 2) throw domError('PeriodicWave: fewer than 2 coefficients', 'IndexSizeError');
+      Object.defineProperties(this, {_parts: {value: new Float32Array(2 * n)}, _normalize: {value: !o.disableNormalization}});
+      if (real) this._parts.set(real); if (imag) this._parts.set(imag, n); else if (!real) this._parts[3] = 1; // a sine
+    }
+  }
+  class ConstantSourceNode extends AudioScheduledSourceNode {
+    #offset;
+    constructor(ctx, o = {}) { super(ctx, KIND.constant, 0, 1); this.#offset = this._param(0, 1); init(this, o, ['offset']); }
+    get offset() { return this.#offset; }
+  }
+
+  class DelayNode extends AudioNode {
+    #time;
+    constructor(ctx, o = {}) {
+      const max = o?.maxDelayTime ?? 1;
+      if (!(max > 0 && max < 180)) throw domError(`maxDelayTime ${max} is outside (0, 180)`, 'NotSupportedError');
+      super(ctx, KIND.delay, 1, 1, 2, 'max', 'speakers', undefined, max); this.#time = this._param(0, 0, 0, max); init(this, o, ['delayTime']);
+    }
+    get delayTime() { return this.#time; }
+  }
+
+  class StereoPannerNode extends AudioNode {
+    #pan;
+    constructor(ctx, o = {}) { super(ctx, KIND.stereoPanner, 1, 1, 2, 'clamped-max'); this.#pan = this._param(0, 0, -1, 1); init(this, o, ['pan']); }
+    get pan() { return this.#pan; }
+  }
+
+  class ConvolverNode extends AudioNode {
+    #buffer = null; #normalize = true;
+    constructor(ctx, o = {}) { super(ctx, KIND.convolver, 1, 1, 2, 'clamped-max'); this.#normalize = !o?.disableNormalization; init(this, o, ['buffer']); }
+    get buffer() { return this.#buffer; }
+    set buffer(b) {
+      if (b !== null && !(b instanceof AudioBuffer)) throw new TypeError('buffer: not an AudioBuffer');
+      if (b && ![1, 2, 4].includes(b.numberOfChannels)) throw domError(`buffer: a response has 1, 2 or 4 channels, not ${b.numberOfChannels}`, 'NotSupportedError');
+      if (b && b.sampleRate !== this.context.sampleRate) throw domError(`buffer: its rate ${b.sampleRate} is not the context's ${this.context.sampleRate}`, 'NotSupportedError');
+      this.#buffer = b; A.data(this.context._id, this._id, DATA.response, b ? b._channels(4) : null, 0, this.#normalize ? 1 : 0, 0);
+    }
+    get normalize() { return this.#normalize; }
+    set normalize(v) { this.#normalize = !!v; } // of the next buffer set
+  }
+
+  class DynamicsCompressorNode extends AudioNode {
+    #p;
+    constructor(ctx, o = {}) {
+      super(ctx, KIND.compressor, 1, 1, 2, 'clamped-max');
+      this.#p = [[-24, -100, 0], [30, 0, 40], [12, 1, 20], [0.003, 0, 1], [0.25, 0, 1]].map(([v, a, b], i) => this._param(i, v, a, b, 'k-rate'));
+      init(this, o, ['threshold', 'knee', 'ratio', 'attack', 'release']);
+    }
+    get threshold() { return this.#p[0]; } get knee() { return this.#p[1]; } get ratio() { return this.#p[2]; }
+    get attack() { return this.#p[3]; } get release() { return this.#p[4]; }
+    get reduction() { return A.reduction(this.context._id, this._id); }
+  }
+  // Nodes that take at most 2 channels, never 'max'.
+  for (const C of [StereoPannerNode, ConvolverNode, DynamicsCompressorNode]) limit(C, {
+    channelCount: v => { if (v > 2) throw domError(`${C.name} channelCount is 1 or 2`, 'NotSupportedError'); },
+    channelCountMode: v => { if (v === 'max') throw domError(`${C.name} channelCountMode is not 'max'`, 'NotSupportedError'); }});
+  function limit(C, checks) {
+    for (const [name, check] of Object.entries(checks)) {
+      const d = Object.getOwnPropertyDescriptor(AudioNode.prototype, name);
+      Object.defineProperty(C.prototype, name, {configurable: true, enumerable: true, get: d.get, set(v) { check.call(this, v); d.set.call(this, v); }});
+    }
+  }
+
+  const OVERSAMPLE = {none: 1, '2x': 2, '4x': 4};
+  class WaveShaperNode extends AudioNode {
+    #curve = null; #over = 'none';
+    constructor(ctx, o = {}) { super(ctx, KIND.shaper, 1, 1); init(this, o, ['curve', 'oversample']); }
+    get curve() { return this.#curve; }
+    set curve(v) {
+      const c = v === null ? null : Float32Array.from(v);
+      if (c && c.length < 2) throw domError('curve: fewer than 2 values', 'InvalidAccessError');
+      this.#curve = c; A.data(this.context._id, this._id, DATA.curve, c, 0, 0, 0);
+    }
+    get oversample() { return this.#over; }
+    set oversample(v) { if (!Object.hasOwn(OVERSAMPLE, v)) return; this.#over = v; A.data(this.context._id, this._id, DATA.oversample, null, 0, OVERSAMPLE[v], 0); }
+  }
+
+  // The engine mixes 2 channels: a splitter's outputs past the second are silent, a merger's inputs past the second stop.
+  class ChannelSplitterNode extends AudioNode {
+    constructor(ctx, o = {}) { const n = ports(o?.numberOfOutputs); super(ctx, KIND.splitter, 1, n, n, 'explicit', 'discrete'); }
+  }
+  class ChannelMergerNode extends AudioNode {
+    constructor(ctx, o = {}) {
+      const n = ports(o?.numberOfInputs);
+      if (n === 4) unsupported('ChannelMergerNode', 'a merger of 4 channels (quad; make one of 2)');
+      super(ctx, KIND.merger, n, 1, 1, 'explicit', 'speakers', undefined, n);
+    }
+    _input(i) { if (i > 1) unsupported('ChannelMergerNode', `input ${i} of a ChannelMergerNode (the engine mixes 1 or 2 channels)`); }
+  }
+  const ports = (n = 6) => { if (!(n >= 1 && n <= 32)) throw domError(`${n} channels is out of range`, 'IndexSizeError'); return n | 0; };
+  for (const C of [ChannelSplitterNode, ChannelMergerNode]) limit(C, {
+    channelCount: function (v) { if (v !== this.channelCount) throw domError(`${C.name} channelCount cannot change`, 'InvalidStateError'); },
+    channelCountMode: v => { if (v !== 'explicit') throw domError(`${C.name} channelCountMode is 'explicit'`, 'InvalidStateError'); }});
+
+  // The response of a filter with these coefficients (feedback[0] is 1) at each frequency, as getFrequencyResponse.
+  function response(ctx, b, a, hz, mag, phase) {
+    if (![hz, mag, phase].every(x => x instanceof Float32Array)) throw new TypeError('getFrequencyResponse: the arrays are not Float32Array');
+    if (mag.length !== hz.length || phase.length !== hz.length) throw domError('getFrequencyResponse: the arrays have different lengths', 'InvalidAccessError');
+    const sum = (c, w) => { let re = 0, im = 0; for (let k = 0; k < c.length; k++) { re += c[k] * Math.cos(w * k); im -= c[k] * Math.sin(w * k); } return [re, im]; };
+    for (let i = 0; i < hz.length; i++) {
+      const w = 2 * Math.PI * hz[i] / ctx.sampleRate;
+      if (!(w >= 0 && w <= Math.PI)) { mag[i] = phase[i] = NaN; continue; }
+      const [br, bi] = sum(b, w), [ar, ai] = sum(a, w), d = ar * ar + ai * ai, re = (br * ar + bi * ai) / d, im = (bi * ar - br * ai) / d;
+      mag[i] = Math.hypot(re, im); phase[i] = Math.atan2(im, re);
+    }
+  }
+  class IIRFilterNode extends AudioNode {
+    #b; #a;
+    constructor(ctx, o) {
+      const b = Float64Array.from(o?.feedforward ?? []), a = Float64Array.from(o?.feedback ?? []);
+      for (const [c, name] of [[b, 'feedforward'], [a, 'feedback']]) { if (c.length < 1 || c.length > 20) throw domError(`IIRFilterNode: ${name} has ${c.length} coefficients (1 to 20)`, 'NotSupportedError'); c.forEach(v => finite(v, name)); }
+      if (b.every(v => v === 0) || a[0] === 0) throw domError('IIRFilterNode: every feedforward coefficient or the first feedback one is 0', 'InvalidStateError');
+      super(ctx, KIND.iir, 1, 1);
+      this.#b = b.map(v => v / a[0]); this.#a = a.map(v => v / a[0]);
+      A.data(this.context._id, this._id, DATA.iir, Float64Array.of(...this.#b, ...this.#a), 0, b.length, 0); init(this, o, []);
+    }
+    getFrequencyResponse(hz, mag, phase) { response(this.context, this.#b, this.#a, hz, mag, phase); }
   }
 
   const MODELS = ['linear', 'inverse', 'exponential'];
@@ -272,7 +435,10 @@ export function installAudio(win, A) {
     get type() { return this.#type; }
     set type(v) { if (!FILTERS.includes(v)) return; this.#type = v; this._attr(0, FILTERS.indexOf(v)); }
     get frequency() { return this.#f; } get detune() { return this.#d; } get Q() { return this.#q; } get gain() { return this.#g; }
-    getFrequencyResponse() { unsupported('getFrequencyResponse', 'BiquadFilterNode.getFrequencyResponse'); }
+    getFrequencyResponse(hz, mag, phase) {
+      const c = new Float64Array(5); A.biquad(FILTERS.indexOf(this.#type), this.context.sampleRate, this.#f.value, this.#d.value, this.#q.value, this.#g.value, c);
+      response(this.context, c.subarray(0, 3), [1, c[3], c[4]], hz, mag, phase);
+    }
   }
 
   // Options of a node constructor: params take their value, attributes are set.
@@ -305,7 +471,7 @@ export function installAudio(win, A) {
     copyFromChannel(dst, c, start = 0) { const s = this.getChannelData(c); dst.set(s.subarray(start, start + Math.min(dst.length, s.length - start))); }
     copyToChannel(src, c, start = 0) { const d = this.getChannelData(c); d.set(src.subarray(0, Math.min(src.length, d.length - start)), start); }
     // Sources up-mix more than 2 channels by dropping them (listed): the engine mixes stereo.
-    _channels() { return this.#data.slice(0, 2); }
+    _channels(most = 2) { return this.#data.slice(0, most); }
   }
 
   let nextContext = 0;
@@ -344,6 +510,16 @@ export function installAudio(win, A) {
     createPanner() { return new PannerNode(this); }
     createAnalyser() { return new AnalyserNode(this); }
     createBiquadFilter() { return new BiquadFilterNode(this); }
+    createDelay(maxDelayTime = 1) { return new DelayNode(this, {maxDelayTime}); }
+    createConvolver() { return new ConvolverNode(this); }
+    createDynamicsCompressor() { return new DynamicsCompressorNode(this); }
+    createStereoPanner() { return new StereoPannerNode(this); }
+    createWaveShaper() { return new WaveShaperNode(this); }
+    createConstantSource() { return new ConstantSourceNode(this); }
+    createChannelSplitter(numberOfOutputs = 6) { return new ChannelSplitterNode(this, {numberOfOutputs}); }
+    createChannelMerger(numberOfInputs = 6) { return new ChannelMergerNode(this, {numberOfInputs}); }
+    createIIRFilter(feedforward, feedback) { return new IIRFilterNode(this, {feedforward, feedback}); }
+    createPeriodicWave(real, imag, o) { return new PeriodicWave(this, {real, imag, ...o}); }
     createBuffer(numberOfChannels, length, sampleRate) { return new AudioBuffer({numberOfChannels, length, sampleRate}); }
     decodeAudioData(data, ok, err) {
       return new Promise((resolve, reject) => {
@@ -363,10 +539,7 @@ export function installAudio(win, A) {
     }
   }
   handler(BaseAudioContext.prototype, 'statechange');
-  for (const [m, n] of [['createConvolver', 'ConvolverNode'], ['createDelay', 'DelayNode'], ['createDynamicsCompressor', 'DynamicsCompressorNode'],
-    ['createWaveShaper', 'WaveShaperNode'], ['createStereoPanner', 'StereoPannerNode'], ['createChannelSplitter', 'ChannelSplitterNode'],
-    ['createChannelMerger', 'ChannelMergerNode'], ['createConstantSource', 'ConstantSourceNode'], ['createIIRFilter', 'IIRFilterNode'],
-    ['createScriptProcessor', 'ScriptProcessorNode'], ['createPeriodicWave', 'PeriodicWave'], ['createMediaElementSource', 'MediaElementAudioSourceNode'],
+  for (const [m, n] of [['createScriptProcessor', 'ScriptProcessorNode'],
     ['createMediaStreamSource', 'MediaStreamAudioSourceNode'], ['createMediaStreamDestination', 'MediaStreamAudioDestinationNode'],
     ['createMediaStreamTrackSource', 'MediaStreamTrackAudioSourceNode']])
     BaseAudioContext.prototype[m] = function () { unsupported(n, `${m} (${n})`); };
@@ -377,7 +550,8 @@ export function installAudio(win, A) {
       if (o.sinkId) unsupported('sinkId', 'AudioContext sinkId');
       super(A.context(o.sampleRate ?? 0, false), 2);
       const info = A.info(this._id);
-      if (info.error) console.warn(info.error);
+      // The device opens on the audio thread meanwhile (Windows): what went wrong there is known a little later.
+      if (info.error) console.warn(info.error); else setTimeout(() => { const late = A.info(this._id).error; if (late) console.warn(late); }, 1000);
       this._latency = info;
     }
     // No autoplay rule: the context runs from the start (a browser starts it 'suspended' until a user gesture).
@@ -396,7 +570,7 @@ export function installAudio(win, A) {
       A.state(this._id, op);
       return new Promise(r => setTimeout(() => { this._setState(s); r(); }, 0));
     }
-    createMediaElementSource() { unsupported('MediaElementAudioSourceNode', 'createMediaElementSource (an <audio> or <video> element as a source)'); }
+    createMediaElementSource(el) { return new MediaElementAudioSourceNode(this, {mediaElement: el}); }
   }
 
   // Renders on the page's thread when startRendering is called (the J22 check against Chrome's OfflineAudioContext),
@@ -461,9 +635,11 @@ export function installAudio(win, A) {
   handler(OfflineAudioContext.prototype, 'complete');
 
   Object.assign(win, {AudioContext, OfflineAudioContext, BaseAudioContext, AudioNode, AudioParam, AudioBuffer, AudioListener, AudioDestinationNode,
-    AudioScheduledSourceNode, GainNode, AudioBufferSourceNode, OscillatorNode, PannerNode, AnalyserNode, BiquadFilterNode});
-  for (const n of ['ConvolverNode', 'DelayNode', 'DynamicsCompressorNode', 'WaveShaperNode', 'StereoPannerNode', 'ChannelSplitterNode', 'ChannelMergerNode',
-    'ConstantSourceNode', 'IIRFilterNode', 'ScriptProcessorNode', 'PeriodicWave', 'MediaElementAudioSourceNode', 'MediaStreamAudioSourceNode',
+    AudioScheduledSourceNode, GainNode, AudioBufferSourceNode, OscillatorNode, PannerNode, AnalyserNode, BiquadFilterNode, DelayNode, ConvolverNode,
+    DynamicsCompressorNode, StereoPannerNode, WaveShaperNode, ConstantSourceNode, ChannelSplitterNode, ChannelMergerNode, IIRFilterNode, PeriodicWave, MediaElementAudioSourceNode});
+  // Elements that no graph took: one context of their own, made by the first that is heard.
+  let own = null; win.__mediaAudio = {speakers(el) { own ??= new AudioContext(); const n = new MediaElementAudioSourceNode(own, {mediaElement: el}); n._own = true; n.connect(own.destination); return n; }};
+  for (const n of ['ScriptProcessorNode', 'MediaStreamAudioSourceNode',
     'MediaStreamAudioDestinationNode', 'AudioWorkletNode'])
     win[n] = function () { unsupported(n); };
   return {tick() { for (const c of contexts) if (c._playing.size) c._poll(); }};

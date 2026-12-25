@@ -45,14 +45,18 @@ const audio = globalThis.__audio ? installAudio(globalThis, globalThis.__audio) 
 if (globalThis.__storage) installStorage(globalThis, globalThis.__storage, globalThis.__sessionStorage);
 const gamepads = globalThis.__gamepads ? installGamepads(globalThis, globalThis.__gamepads) : null;
 // The page's visible HTML through the engine UI (JsGameOptions.HtmlUi): C# takes the display list after each frame.
-let ui = null, notesShown = 0;
+let ui = null, notesShown = 0, frameTime = 0;
 if (cfg.ui) {
-  ui = installUi({document, win: globalThis, measure: globalThis.__uiMeasure, Element: globalThis.HTMLElement, Input: globalThis.HTMLInputElement, Select: globalThis.HTMLSelectElement});
+  const clip = globalThis.__clipboardHost;
+  ui = installUi({document, win: globalThis, measure: globalThis.__uiMeasure, image: globalThis.__uiImage, advances: globalThis.__uiAdvances, textInput: globalThis.__textInputHost,
+    clipboard: clip && {read: () => clip(), write: t => { clip(t); }}, Element: globalThis.HTMLElement, Input: globalThis.HTMLInputElement, Select: globalThis.HTMLSelectElement});
   pg.setUi(ui);
+  // navigator.clipboard: writing; a browser asks the user before a page reads.
+  if (clip && !navigator.clipboard) Object.defineProperty(navigator, 'clipboard', {value: {writeText: async t => { clip(String(t)); }, readText: async () => { throw new DOMException('Read permission denied.', 'NotAllowedError'); }}, configurable: true});
 }
 globalThis.uiTake = force => {
   if (!ui) return null;
-  const json = ui.frame(force);
+  const json = ui.frame(force, frameTime);
   const notes = pg.notes();
   for (; notesShown < notes.length; notesShown++) console.warn(notes[notesShown]);
   return json;
@@ -62,10 +66,11 @@ globalThis.errorCount = () => errors;
 globalThis.canvasWidth = () => env ? env.gl.drawingBufferWidth : 0;
 globalThis.frame = (t, frame, base) => {
   audio?.tick();
-  gamepads?.update(cfg.realTime ? performance.now() : t);
-  if (!env) { pg.runAnimationFrame(cfg.realTime ? performance.now() : t); return base; }
+  frameTime = cfg.realTime ? performance.now() : t;
+  gamepads?.update(frameTime);
+  if (!env) { pg.runAnimationFrame(frameTime); return base; }
   env.begin(base);
-  pg.runAnimationFrame(cfg.realTime ? performance.now() : t);
+  pg.runAnimationFrame(frameTime);
   return env.endFrame();
 };
 // readPixels of the page's WebGL2 canvas through the command ring, written as a PNG.
@@ -88,10 +93,11 @@ globalThis.finish = () => JSON.stringify({node: process.version, three, unknown:
 const scriptsOfPage = pageScripts(document, cfg.url, 'JS_GAME');
 const entries = scriptsOfPage.entries;
 if (!scriptsOfPage.steps.length) throw Error('JS_GAME_NO_ENTRY: ' + cfg.url + ' has no <script> to run (module or classic)');
-// 'engine/compute' (js/engine/compute.js): GPU compute for the page, from the same file a browser build carries.
+// 'engine/compute' (js/engine/compute.js): GPU compute for the page, from the same file a browser build carries. 'engine/motion' (motion.js) too.
 process.getBuiltinModule('node:module').registerHooks({
   resolve(specifier, context, next) {
-    return specifier === 'engine/compute' ? {url: new URL('./compute.js', import.meta.url).href, format: 'module', shortCircuit: true} : next(specifier, context);
+    const own = specifier === 'engine/compute' ? './compute.js' : specifier === 'engine/motion' ? './motion.js' : null;
+    return own ? {url: new URL(own, import.meta.url).href, format: 'module', shortCircuit: true} : next(specifier, context);
   },
 });
 // J18: a page extension (Engine.Js.Offload) may add text to the end of the page's own modules as they load

@@ -8,6 +8,11 @@ export function environment({host, ring, partWords, info, width, height, canvas}
   const I = new Int32Array(ring), F = new Float32Array(ring), U8 = new Uint8Array(ring);
   const INLINE_MAX = 256 * 1024;
   let base = 0, end = partWords - 64, p = 0, ops = 0, ringBytes = 0, extBytes = 0, syncCalls = 0;
+  // packBuffer.packed: its last readPixels, as long as nothing else wrote to it; .mixed: it was bound elsewhere too, where writes are not followed
+  let packBuffer = null;
+  // three.js's readRenderTargetPixelsAsync never deletes its buffer; a browser frees it with the object, so here too.
+  const forgotten = new FinalizationRegistry(n => w1(OP.DELETE_BUFFER, n));
+  const unpacked = () => { if (packBuffer) packBuffer.packed = null; };
   const unknown = new Set(), stats = Object.create(null);
   let nextId = 1, frameCount = 0;
   const room = n => { if (p + n > end) flush(); };
@@ -72,6 +77,31 @@ export function environment({host, ring, partWords, info, width, height, canvas}
   // ENGINE_compute: GLSL ES 3.10 compute programs with the OpenGL ES 3.1 names (no browser has it; a page asks for the extension
   // and uses WebGPU in a browser). Storage blocks use layout(std430, binding = N) and gl.bindBufferBase(SHADER_STORAGE_BUFFER, N, b).
   extensions.ENGINE_compute = {COMPUTE_SHADER: 0x91B9, SHADER_STORAGE_BUFFER: 0x90D2, dispatchCompute(x, y, z) { w3(OP.DISPATCH, x, y, z); }};
+  // ENGINE_motion ('engine/motion'): a framebuffer that also takes the motion of its pixels. frame(framebuffer, texture) starts a
+  // frame; texture null ends it. A program is linked once more for it at its first opaque draw there.
+  let motionDraw = false, blendOn = false, current = null, object = 0, objectSent = 0; const motionRefused = [];
+  if (info.motion) extensions.ENGINE_motion = {
+    frame(fb, texture) { fb.motion = !!texture; w2(OP.MOTION_FRAME, id(fb), id(texture)); objectSent = 0; motionDraw = !!drawFramebuffer?.motion; },
+    // whose draws come next: the same number in the next frame is the same thing (0: told apart by buffers alone)
+    object(number) { object = number; },
+    still(on) { w1(OP.MOTION_STILL, on ? 1 : 0); },
+    stats: () => ({refused: motionRefused}),
+  };
+  // ENGINE_upscale ('engine/motion' upscalerOf): AMD FSR 2. One frame: the textures, the numbers of UpscaleFrame, the far matrix.
+  if (info.motion) extensions.ENGINE_upscale = {
+    link() { host.linkUpscale(); },
+    run(color, depth, motion, output, numbers, reset, far) {
+      room(29); ops++; I[p++] = OP.UPSCALE; I[p++] = id(color); I[p++] = id(depth); I[p++] = id(motion); I[p++] = id(output);
+      for (let k = 0; k < 7; k++) F[p++] = numbers[k]; I[p++] = reset ? 1 : 0; for (let k = 0; k < 16; k++) F[p++] = far[k];
+    },
+  };
+  function motionProgram() {
+    if (object !== objectSent) w1(OP.MOTION_OBJECT, objectSent = object);
+    const prog = current; if (!prog || blendOn || prog.motion !== undefined) return;
+    const of = type => prog.shaders.find(s => s.type === type).source, why = host.linkMotion(prog.id, of(GL.VERTEX_SHADER), of(GL.FRAGMENT_SHADER));
+    prog.motion = !why;
+    if (why) { motionRefused.push(why); console.warn('ENGINE_MOTION_PROGRAM: program ' + prog.id + ' writes no motion: ' + why); } else w1(OP.MOTION_PROGRAM, prog.id);
+  }
   const compressedFormats = [];
   for (const [family, [name, constants]] of Object.entries(COMPRESSED)) {
     if (!compressedFamilies.has(family)) continue;
@@ -131,18 +161,23 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     getShaderPrecisionFormat: () => ({rangeMin: 127, rangeMax: 127, precision: 23}),
     // objects
     createBuffer() { const o = new Obj('buffer'); w1(OP.CREATE_BUFFER, o.id); return o; },
-    deleteBuffer(o) { if (o) w1(OP.DELETE_BUFFER, o.id); },
-    bindBuffer(t, o) { w2(OP.BIND_BUFFER, t, id(o)); },
+    deleteBuffer(o) { if (o === packBuffer) packBuffer = null; if (o) w1(OP.DELETE_BUFFER, o.id); },
+    bindBuffer(t, o) { if (t === GL.PIXEL_PACK_BUFFER) packBuffer = o; else if (o) o.mixed = true; w2(OP.BIND_BUFFER, t, id(o)); },
     bufferData(t, src, usage, srcOffset = 0, length = 0) {
+      if (t === GL.PIXEL_PACK_BUFFER) unpacked();
       if (typeof src === 'number') withData(OP.BUFFER_DATA, [t, src], null);
       else { const b = u8of(src, srcOffset, length); withData(OP.BUFFER_DATA, [t, b.length], b); }
     },
-    bufferSubData(t, dst, src, srcOffset = 0, length = 0) { const b = u8of(src, srcOffset, length); withData(OP.BUFFER_SUB_DATA, [t, dst], b); },
-    copyBufferSubData(rt, wt, src, dst, size) { wN(OP.COPY_BUFFER, rt, wt, src, dst, size); },
-    // Synchronous, as readPixels is.
-    getBufferSubData(t, src, dst, dstOffset = 0, length = 0) { const b = u8of(dst, dstOffset, length); w3(OP.READ_BUFFER_DATA, t, src, b.length); readback(b); },
-    bindBufferBase(t, index, o) { wN(OP.BIND_BUFFER_RANGE, bufferPoint(t, index), index, id(o), 0, -1); },
-    bindBufferRange(t, index, o, offset, size) { wN(OP.BIND_BUFFER_RANGE, bufferPoint(t, index), index, id(o), offset, size); },
+    bufferSubData(t, dst, src, srcOffset = 0, length = 0) { if (t === GL.PIXEL_PACK_BUFFER) unpacked(); const b = u8of(src, srcOffset, length); withData(OP.BUFFER_SUB_DATA, [t, dst], b); },
+    copyBufferSubData(rt, wt, src, dst, size) { if (wt === GL.PIXEL_PACK_BUFFER) unpacked(); wN(OP.COPY_BUFFER, rt, wt, src, dst, size); },
+    // Synchronous, as readPixels is. Pixels that readPixels put there in a frame the GPU has finished are taken without a wait.
+    getBufferSubData(t, src, dst, dstOffset = 0, length = 0) {
+      const b = u8of(dst, dstOffset, length), q = t === GL.PIXEL_PACK_BUFFER && packBuffer && !packBuffer.mixed && packBuffer.packed;
+      if (q && src >= q.offset && src + b.length <= q.offset + q.size && host.takePacked(q.serial, src - q.offset, b)) return;
+      w3(OP.READ_BUFFER_DATA, t, src, b.length); readback(b);
+    },
+    bindBufferBase(t, index, o) { if (o) o.mixed = true; wN(OP.BIND_BUFFER_RANGE, bufferPoint(t, index), index, id(o), 0, -1); },
+    bindBufferRange(t, index, o, offset, size) { if (o) o.mixed = true; wN(OP.BIND_BUFFER_RANGE, bufferPoint(t, index), index, id(o), offset, size); },
     // The commands of a frame finish at most a few frames later: a sync object counts as signalled three frames on.
     fenceSync() { return {frame: frameCount}; },
     deleteSync() {},
@@ -163,7 +198,7 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     texImage2D(t, level, ifmt, w, h, border, format, type, pixels, srcOffset = 0) {
       if (arguments.length === 6) { // (target, level, internalformat, format, type, source)
         const src = imageSource(border), f = w, ty = h;
-        return upload(OP.TEX_IMAGE, [t, level, ifmt, src.naturalWidth ?? src.width, src.naturalHeight ?? src.height, 1, f, ty], src, f, ty);
+        return upload(OP.TEX_IMAGE, [t, level, ifmt, wide(src), high(src), 1, f, ty], src, f, ty);
       }
       if (pixels instanceof ImageBitmap) return upload(OP.TEX_IMAGE, [t, level, ifmt, w, h, 1, format, type], pixels, format, type);
       const b = pixels ? u8of(pixels, srcOffset) : null;
@@ -176,7 +211,7 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     texSubImage2D(t, level, x, y, w, h, format, type, pixels, srcOffset = 0) {
       if (arguments.length === 7) { // (target, level, x, y, format, type, source)
         const src = imageSource(format), f = w, ty = h;
-        return upload(OP.TEX_SUB_IMAGE, [t, level, x, y, 0, src.naturalWidth ?? src.width, src.naturalHeight ?? src.height, 1, f, ty], src, f, ty);
+        return upload(OP.TEX_SUB_IMAGE, [t, level, x, y, 0, wide(src), high(src), 1, f, ty], src, f, ty);
       }
       if (pixels instanceof ImageBitmap) return upload(OP.TEX_SUB_IMAGE, [t, level, x, y, 0, w, h, 1, format, type], pixels, format, type);
       withData(OP.TEX_SUB_IMAGE, [t, level, x, y, 0, w, h, 1, format, type], u8of(pixels, srcOffset));
@@ -206,7 +241,7 @@ export function environment({host, ring, partWords, info, width, height, canvas}
       w1(OP.DELETE_FRAMEBUFFER, o.id);
     },
     bindFramebuffer(t, o) {
-      if (t !== GL.READ_FRAMEBUFFER) drawFramebuffer = o || null;
+      if (t !== GL.READ_FRAMEBUFFER) { drawFramebuffer = o || null; motionDraw = !!o?.motion; }
       if (t !== GL.DRAW_FRAMEBUFFER) readFramebuffer = o || null;
       w2(OP.BIND_FRAMEBUFFER, t, id(o));
     },
@@ -274,7 +309,7 @@ export function environment({host, ring, partWords, info, width, height, canvas}
       w1(OP.LINK_PROGRAM, prog.id);
     },
     deleteProgram(prog) { if (prog) w1(OP.DELETE_PROGRAM, prog.id); },
-    useProgram(prog) { w1(OP.USE_PROGRAM, id(prog)); },
+    useProgram(prog) { current = prog; w1(OP.USE_PROGRAM, id(prog)); },
     getProgramParameter(prog, pname) {
       const i = linkInfo(prog);
       if (pname === GL.LINK_STATUS) return i.ok;
@@ -316,8 +351,8 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     vertexAttrib3fv(i, v) { gl.vertexAttrib4f(i, v[0], v[1], v[2], 1); },
     vertexAttrib4fv(i, v) { gl.vertexAttrib4f(i, v[0], v[1], v[2], v[3]); },
     // fixed-function state
-    enable(cap) { w1(OP.ENABLE, cap); },
-    disable(cap) { w1(OP.DISABLE, cap); },
+    enable(cap) { if (cap === GL.BLEND) blendOn = true; w1(OP.ENABLE, cap); },
+    disable(cap) { if (cap === GL.BLEND) blendOn = false; w1(OP.DISABLE, cap); },
     blendEquation(m) { w2(OP.BLEND_EQUATION, m, m); },
     blendEquationSeparate(a, b) { w2(OP.BLEND_EQUATION, a, b); },
     blendFunc(s, d) { w4(OP.BLEND_FUNC, s, d, s, d); },
@@ -375,28 +410,39 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     uniformMatrix3fv(l, t, v, o, n) { if (l) umat(l, 3, 3, t, v, o, n); },
     uniformMatrix4fv(l, t, v, o, n) { if (l) umat(l, 4, 4, t, v, o, n); },
     // draws
-    drawArrays(m, first, count) { w6(OP.DRAW, m, first, count, 0, -1, 1); },
-    drawArraysInstanced(m, first, count, inst) { w6(OP.DRAW, m, first, count, 0, -1, inst); },
-    drawElements(m, count, type, off) { w6(OP.DRAW, m, off, count, type, 1, 1); },
-    drawElementsInstanced(m, count, type, off, inst) { w6(OP.DRAW, m, off, count, type, 1, inst); },
+    drawArrays(m, first, count) { if (motionDraw) motionProgram(); w6(OP.DRAW, m, first, count, 0, -1, 1); },
+    drawArraysInstanced(m, first, count, inst) { if (motionDraw) motionProgram(); w6(OP.DRAW, m, first, count, 0, -1, inst); },
+    drawElements(m, count, type, off) { if (motionDraw) motionProgram(); w6(OP.DRAW, m, off, count, type, 1, 1); },
+    drawElementsInstanced(m, count, type, off, inst) { if (motionDraw) motionProgram(); w6(OP.DRAW, m, off, count, type, 1, inst); },
     readPixels(x, y, w, h, format, type, dst, dstOffset = 0) {
       if (format !== GL.RGBA || type !== GL.UNSIGNED_BYTE) throw Error('readPixels: only RGBA/UNSIGNED_BYTE');
-      room(6); ops++; I[p++] = OP.READ_PIXELS; I[p++] = x; I[p++] = y; I[p++] = w; I[p++] = h; I[p++] = 0;
+      // With a PIXEL_PACK_BUFFER bound dst is an offset in it: a copy on the GPU, nothing waits (WebGL2; three.js readRenderTargetPixelsAsync).
+      const pack = typeof dst === 'number';
+      if (pack !== !!packBuffer) throw Error(pack ? 'readPixels: an offset needs a buffer bound to PIXEL_PACK_BUFFER' : 'readPixels: a buffer is bound to PIXEL_PACK_BUFFER, so the destination is an offset in it');
+      if (pack && (dst < 0 || dst % 4)) throw Error('readPixels: the PIXEL_PACK_BUFFER offset must be a multiple of 4, not ' + dst);
+      const serial = pack ? host.packSerial() : 0; if (pack && !packBuffer.followed) { packBuffer.followed = true; forgotten.register(packBuffer, packBuffer.id); }
+      if (pack) packBuffer.packed = {serial, offset: dst, size: w * h * 4};
+      room(7); ops++; I[p++] = OP.READ_PIXELS; I[p++] = x; I[p++] = y; I[p++] = w; I[p++] = h; I[p++] = pack ? dst : -1; I[p++] = serial;
+      if (pack) return;
       readback(u8of(dst, dstOffset, w * h * 4 / (dst.BYTES_PER_ELEMENT || 1)));
     },
     flush() {}, finish() {},
   };
-  // DOM image sources: a canvas with a 2D context or a loaded <img> (their pixels, top row first, not premultiplied, as a
+  const wide = s => s.videoWidth ?? s.naturalWidth ?? s.width, high = s => s.videoHeight ?? s.naturalHeight ?? s.height;
+  // DOM image sources: a <video> (its picture now), a canvas with a 2D context or a loaded <img> (their pixels, top row first, not premultiplied, as a
   // browser hands them to WebGL; UNPACK_FLIP_Y / UNPACK_PREMULTIPLY_ALPHA then apply as to array data).
   function imageSource(src) {
     if (src && typeof src.__pixels === 'function') return src;
     const name = src && src.constructor ? src.constructor.name : typeof src;
-    throw Error('tex(Sub)Image2D from ' + name + ' is not in the Engine.Js browser surface (a canvas with a 2D context or an <img>)');
+    throw Error('tex(Sub)Image2D from ' + name + ' is not in the Engine.Js browser surface (a canvas with a 2D context, an <img> or a <video>)');
   }
+  const sizeless = new WeakSet(); // SVG files that were named
   function upload(op, header, src, format, type) {
     const bitmap = src instanceof ImageBitmap;
-    const kind = bitmap ? 'bitmap' : src.localName === 'img' ? 'img' : 'canvas2d';
-    if (format !== GL.RGBA || type !== GL.UNSIGNED_BYTE) throw Error('tex(Sub)Image2D from ' + (kind === 'img' ? 'an <img>' : 'a canvas') + ': only RGBA/UNSIGNED_BYTE in the Engine.Js browser surface');
+    const kind = bitmap ? 'bitmap' : src.localName === 'img' || src.localName === 'video' ? src.localName : 'canvas2d';
+    if (format !== GL.RGBA || type !== GL.UNSIGNED_BYTE) throw Error('tex(Sub)Image2D from ' + (kind === 'img' ? 'an <img>' : kind === 'video' ? 'a <video>' : 'a canvas') + ': only RGBA/UNSIGNED_BYTE in the Engine.Js browser surface');
+    if (kind === 'video' && !(src._shown >= 0)) { stats['image:video before its first picture'] = (stats['image:video before its first picture'] || 0) + 1; return; } // as in a browser: nothing is uploaded
+    if (kind === 'img' && src._vector && (src._vector.n.w == null || src._vector.n.h == null) && !sizeless.has(src)) { sizeless.add(src); console.warn('JS_SVG_TEXTURE_SIZE: ' + src.src + ' has no width and height of its own: drawn here at ' + src.naturalWidth + ' x ' + src.naturalHeight + ', but a browser uploads nothing for it (give the <svg> both)'); }
     stats['image:' + kind] = (stats['image:' + kind] || 0) + 1;
     const data = src.__pixels();
     // ImageBitmap already has its final orientation and alpha. Scope the overrides to

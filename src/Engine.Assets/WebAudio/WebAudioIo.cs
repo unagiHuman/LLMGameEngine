@@ -63,11 +63,13 @@ internal sealed unsafe partial class WasapiOutput : IWebAudioOutput
         finally { Release(client); Release(device); Release(enumerator); if (hr >= 0) CoUninitialize(); }
     }
 
-    public static WasapiOutput Start(WebAudioGraph graph, string tapPath)
+    // wait: until the device is open (some 70 ms), so that its error and latency are known on return. Without it
+    // they come when the output's thread has opened the device; the graph already takes commands.
+    public static WasapiOutput Start(WebAudioGraph graph, string tapPath, bool wait = true)
     {
         var o = new WasapiOutput(graph, tapPath);
         o.thread.Start();
-        o.ready.Wait(TimeSpan.FromSeconds(5));
+        if (wait) o.ready.Wait(TimeSpan.FromSeconds(5));
         return o;
     }
 
@@ -213,8 +215,8 @@ internal sealed unsafe partial class WasapiOutput : IWebAudioOutput
 }
 
 /// <summary>decodeAudioData (J22): WAV through the engine's import (Engine.Assets WaveAudioImport), MP3 and AAC (ADTS,
-/// MP4 / M4A) through Windows Media Foundation, resampled to the context's rate (as browsers do). OGG and other formats
-/// are refused with a named reason.</summary>
+/// MP4 / M4A) through Windows Media Foundation, Ogg Vorbis through <see cref="OggVorbis"/>, resampled to the context's rate (as
+/// browsers do). Ogg Opus, FLAC and other formats are refused with a named reason.</summary>
 internal static unsafe partial class AudioDecode
 {
     public static AudioBufferData Decode(byte[] bytes, double contextRate)
@@ -245,11 +247,11 @@ internal static unsafe partial class AudioDecode
             }
             rate = clip.SampleRate;
         }
-        else if (bytes.AsSpan(0, 4).SequenceEqual("OggS"u8)) throw new AudioDecodeException("JS_AUDIO_FORMAT_UNSUPPORTED_OGG: Ogg (Vorbis / Opus) has no decoder in the engine (Windows has none; use WAV, MP3 or AAC/M4A)");
-        else if (bytes.AsSpan(0, 4).SequenceEqual("fLaC"u8)) throw new AudioDecodeException("JS_AUDIO_FORMAT_UNSUPPORTED_FLAC: FLAC is not decoded by the engine (use WAV, MP3 or AAC/M4A)");
+        else if (bytes.AsSpan(0, 4).SequenceEqual("OggS"u8)) (ch, rate) = OggVorbis.Decode(bytes);
+        else if (bytes.AsSpan(0, 4).SequenceEqual("fLaC"u8)) throw new AudioDecodeException("JS_AUDIO_FORMAT_UNSUPPORTED_FLAC: FLAC is not decoded by the engine (use WAV, OGG, MP3 or AAC/M4A)");
         else
         {
-            string mime = Mime(bytes) ?? throw new AudioDecodeException("JS_AUDIO_FORMAT_UNKNOWN: not WAV, MP3, AAC or M4A (first bytes " + Convert.ToHexString(bytes, 0, 8) + ")");
+            string mime = Mime(bytes) ?? throw new AudioDecodeException("JS_AUDIO_FORMAT_UNKNOWN: not WAV, OGG, MP3, AAC or M4A (first bytes " + Convert.ToHexString(bytes, 0, 8) + ")");
             (ch, rate) = MediaFoundation(bytes, mime);
         }
         if (ch.Length == 0 || ch[0].Length == 0) throw new AudioDecodeException("JS_AUDIO_DECODE_FAILED: no audio frames");
@@ -290,21 +292,36 @@ internal static unsafe partial class AudioDecode
         const int half = 16;
         double sf = 0.9 * Math.Min(1, to / from), step = from / to;
         const double a0 = 0.42, a1 = 0.5, a2 = 0.08;
+        // Whole rates come back to the same fractions every to / gcd frames: their taps are made once (44100 to 48000: 160 of them).
+        long period = 0, stride = 0;
+        if (from == Math.Floor(from) && to == Math.Floor(to)) { long g = (long)System.Numerics.BigInteger.GreatestCommonDivisor((long)from, (long)to); period = (long)to / g; stride = (long)from / g; }
+        bool kept = period is > 0 and <= 4096; var taps = new float[2 * half * (kept ? (int)period : 1)];
+        void Taps(double fraction, int at)
+        {
+            for (int j = 0; j < 2 * half; j++)
+            {
+                double d = j - half + 1 - fraction, x = Math.PI * sf * d, u = (d + half) / (2 * half);
+                taps[at + j] = (float)((x == 0 ? sf : sf * Math.Sin(x) / x) * (a0 - a1 * Math.Cos(2 * Math.PI * u) + a2 * Math.Cos(4 * Math.PI * u)));
+            }
+        }
+        if (kept) for (int p = 0; p < period; p++) Taps((double)(p * stride % period) / period, p * 2 * half);
         for (int i = 0; i < n; i++)
         {
-            double pos = i * step; int c = (int)Math.Floor(pos);
-            double sum = 0;
-            for (int k = c - half + 1; k <= c + half; k++)
-            {
-                if (k < 0 || k >= src.Length) continue;
-                double d = k - pos, x = Math.PI * sf * d;
-                double sinc = x == 0 ? sf : sf * Math.Sin(x) / x;
-                double u = (d + half) / (2 * half);
-                sum += src[k] * sinc * (a0 - a1 * Math.Cos(2 * Math.PI * u) + a2 * Math.Cos(4 * Math.PI * u));
-            }
-            dst[i] = (float)sum;
+            int c, at = 0;
+            if (kept) { c = (int)(i * stride / period); at = (int)(i % period) * 2 * half; }
+            else { double pos = i * step; c = (int)Math.Floor(pos); Taps(pos - c, 0); }
+            int first = Math.Max(0, c - half + 1), last = Math.Min(src.Length, c + half + 1); if (first >= last) continue;
+            dst[i] = Dot(src.AsSpan(first, last - first), taps.AsSpan(at + first - (c - half + 1), last - first));
         }
         return dst;
+    }
+
+    private static float Dot(ReadOnlySpan<float> a, ReadOnlySpan<float> b)
+    {
+        var va = MemoryMarshal.Cast<float, System.Numerics.Vector<float>>(a); var vb = MemoryMarshal.Cast<float, System.Numerics.Vector<float>>(b);
+        var s = System.Numerics.Vector<float>.Zero; for (int i = 0; i < va.Length; i++) s += va[i] * vb[i];
+        float sum = System.Numerics.Vector.Sum(s); for (int i = va.Length * System.Numerics.Vector<float>.Count; i < a.Length; i++) sum += a[i] * b[i];
+        return sum;
     }
 
     private static int mfStarted;

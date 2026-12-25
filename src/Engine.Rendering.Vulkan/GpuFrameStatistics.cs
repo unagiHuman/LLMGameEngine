@@ -35,6 +35,10 @@ public sealed class GpuFrameStatistics
         return (intervalSummary.Mean, intervalSummary.P95, gpuSummary.Mean, gpuSummary.P95);
     }
 
+    /// <summary>GPU milliseconds of each frame whose completion was observed from <paramref name="start"/> on (a Stopwatch
+    /// timestamp), in order. Read after the presenter drained its submitted frames.</summary>
+    public List<double> Durations(long start) => [.. samples.Where(s => s.Observed >= start).Select(s => s.Duration)];
+
     private static (double? Mean, double? P95) Summary(List<double> values)
     {
         if (values.Count == 0) return (null, null);

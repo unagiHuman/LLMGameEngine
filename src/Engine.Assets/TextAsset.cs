@@ -33,6 +33,8 @@ public sealed record TextCookOptions(string FontFamily = "Yu Gothic UI", float F
     /// <summary>Opt into larger raster coverage. The explicit policy is supplied again when loading a large asset.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public RenderBudgetPolicy? DeviceBudget { get; init; }
+    /// <summary>Pixels added after each character (CSS letter-spacing). Not saved with a cooked asset.</summary>
+    internal float CharacterSpacing { get; init; }
     internal int CanvasLimit => DeviceBudget is null ? MaximumCanvasDimension : MaximumBudgetedCanvasDimension;
     /// <summary>Validate canvas/font/padding options before Measure/Fit/Cook, with no native layout or texture allocation.
     /// The default canvas limit is 1024 pixels per axis. A device budget permits up to 4096.</summary>

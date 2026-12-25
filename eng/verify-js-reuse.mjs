@@ -3,8 +3,9 @@
 //  js/engine/matrices.js (skipStillObjects) against three.js, and the page's HTML (js/engine/ui.js) against a second one that keeps nothing.
 import {registerHooks} from 'node:module';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 const three = new URL('../third_party/three/r174/build/three.module.js', import.meta.url).href;
-registerHooks({resolve: (s, c, next) => s === 'three' ? {url: three, shortCircuit: true} : next(s === './page.js' ? new URL('../src/Engine.Js/js/page.js', import.meta.url).href : s, c)});
+registerHooks({resolve: (s, c, next) => s === 'three' ? {url: three, shortCircuit: true} : next(s.startsWith('./') && c.parentURL?.includes('/Engine.Js.Game/') && !fs.existsSync(new URL(s, c.parentURL)) ? new URL('../src/Engine.Js/js/' + s.slice(2), import.meta.url).href : s, c)}); // the two folders are one in a game
 const THREE = await import('three'), {skipStillObjects} = await import('../src/Engine.Js.Game/js/matrices.js');
 let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, pick = a => a[Math.floor(rnd() * a.length)];
 
@@ -65,4 +66,31 @@ assert.ok(nulls > 1000 && lists > 1000);
 console.log(`HTML: ${lists} display lists equal, ${nulls} frames without a change`);
 const time = u => { const t = performance.now(); for (let i = 0; i < 2000; i++) { $('a').style.left = i % 100 + 'px'; u.frame(); } return (performance.now() - t) / 2000; }, still1 = u => { const t = performance.now(); for (let i = 0; i < 2000; i++) u.frame(); return (performance.now() - t) / 2000; };
 time(full); time(kept); console.log(`one place moves: all ${time(full).toFixed(3)} ms, kept ${time(kept).toFixed(3)} ms; nothing moves: all ${still1(full).toFixed(3)} ms, kept ${still1(kept).toFixed(3)} ms`);
+// ---- what moves by itself: the same pages and the same steps twice, with and without reuse. Each page has its own seed.
+globalThis.__host = {decodeImage: b => ({width: 20 + b.length % 7, height: 10, data: new Uint8Array(4 * 10 * (20 + b.length % 7))})};
+const png = k => 'data:image/png;base64,' + Buffer.from('x'.repeat(k + 1)).toString('base64');
+const moving = `<!doctype html><html><head><style>body{margin:0;color:#fff;font-size:16px} .p{position:absolute;padding:4px;background:rgba(0,0,0,.5)} .t{transition:opacity 200ms linear,left .1s ease-in 50ms} .w{animation:w .3s ease-out 2} .s{animation:w 1s infinite alternate} .f{animation:w .1s forwards}
+@keyframes w{from{transform:translate(0,0)}to{transform:translate(20px,5px) scale(1.5)}} .q::before{content:attr(data-n) "!";color:red} .q.on::after{content:"after"} .g{background-image:url("${png(3)}")} .r{transform:rotate(10deg)} .h{display:none} input:placeholder-shown{opacity:.5} .c{clip-path:circle(40%)}</style></head>
+<body><canvas id="c"></canvas><div class="p t" id="a" style="left:10px">Hello <b>world</b></div><div class="p q" id="b" data-n="1">text<i id="i">inner</i></div><img id="m" src="${png(1)}"><div class="p" id="d"><input id="n" placeholder="name"><button id="k">push</button></div><svg id="v" width="40" height="40"><circle id="o" cx="20" cy="20" r="10" fill="red"/></svg></body></html>`;
+const play = (seed0, reuse) => {
+  seed = seed0; for (const k of ['offsetWidth', 'offsetHeight', 'clientWidth', 'clientHeight', 'offsetLeft', 'offsetTop']) delete win.HTMLElement.prototype[k];
+  const pg = page({html: moving, url: 'http://localhost/', width: 800, height: 600, makeGl: () => ({})}), document = pg.document ?? globalThis.document, $ = id => document.getElementById(id), out = [], sent = new Map(), log = [];
+  const ui = installUi({document, win, measure, image: (id, w, h, px) => { if (px) sent.set(id, w + 'x' + h); else sent.delete(id); }, Element: win.HTMLElement, Input: win.HTMLInputElement, Select: win.HTMLSelectElement, reuse}); pg.setUi?.(ui);
+  for (const t of ['transitionrun', 'transitionend', 'transitioncancel', 'animationstart', 'animationiteration', 'animationend', 'animationcancel']) document.addEventListener(t, e => log.push(t + (e.propertyName ?? e.animationName)));
+  let now = 0, nulls = 0, last = null; const step = async k => {
+    if (rnd() < .25) for (let n = 1 + Math.floor(rnd() * 2); n > 0; n--) { const el = $(pick(['a', 'b', 'i', 'd', 'm', 'k', 'v'])), v = Math.floor(rnd() * 40); switch (Math.floor(rnd() * 22)) {
+      case 0: el.style.opacity = String(v / 40); break; case 1: el.style.left = v + 'px'; break; case 2: el.classList.toggle(pick(['t', 'w', 's', 'f'])); break; case 3: el.classList.toggle('h'); break; case 4: $('b').setAttribute('data-n', v); break;
+      case 5: $('b').classList.toggle('on'); break; case 6: $('i').textContent = 'n' + v; break; case 7: $('m').src = png(v % 9); break; case 8: el.classList.toggle('g'); break; case 9: el.style.transform = v < 20 ? '' : `scale(${1 + v / 40})`; break;
+      case 10: $('o').setAttribute('r', String(v / 3)); break; case 11: log.push(el.offsetWidth); break; case 12: { const was = el.style.opacity; el.style.opacity = '0'; log.push(getComputedStyle(el).opacity); el.style.opacity = was; break; }
+      case 13: $(pick(['n', 'k'])).focus(); break; case 14: document.activeElement?.blur?.(); break; case 15: $('n').value = v < 20 ? '' : 'v' + v; break; case 16: el.animate([{opacity: 0}, {opacity: 1}], {duration: 100 + v}); break; case 17: el.classList.toggle('c'); break;
+      case 18: el.style.animationPlayState = v < 20 ? 'paused' : 'running'; break; case 19: { const m = document.createElement('img'); m.src = png(v % 5); m.id = 'new'; $('d').appendChild(m); break; } case 20: $('new')?.remove(); break; case 21: pg.resize(v < 20 ? 700 : 800, 600, 1); break; } }
+    now += rnd() < .02 ? 3000 : 16; if (k % 3 === 0) await new Promise(r => setImmediate(r)); // files arrive
+    const a = ui.frame(rnd() < .01, now); if (a === null) nulls++; else last = a; const e = ui.hit(rnd() * 800, rnd() * 60);
+    // The numbers of the pictures depend on when they are made: their sizes are compared.
+    out.push(JSON.stringify(JSON.parse(last).map(q => q[0] === 'i' ? [...q.slice(0, 5), sent.get(q[5]) ?? null, ...q.slice(6)] : q)) + (e?.id ?? '-') + log.splice(0).join());
+  };
+  return (async () => { for (let k = 0; k < 700; k++) await step(k); return {out, nulls, held: sent.size}; })();
+};
+let whole = 0; for (let k = 1; k <= 12; k++) { const a = await play(k * 1000 + 1, false), b = await play(k * 1000 + 1, true); a.out.forEach((v, i) => assert.equal(b.out[i], v, `page ${k} step ${i}`)); assert.ok(b.held <= a.held + 2, 'pictures are kept too long'); whole += a.out.length; }
+console.log(`HTML that moves: ${whole} frames equal`);
 console.log('JS_REUSE PASS'); process.exit(0);

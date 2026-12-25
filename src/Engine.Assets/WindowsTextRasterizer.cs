@@ -56,7 +56,7 @@ public static unsafe partial class WindowsTextRasterizer
     }
 
     private static (TextAsset? Asset, TextMeasurement Measurement) LayoutCore(ReadOnlySpan<char> text, string? original,
-        TextCookOptions options, bool measureOnly, DrawContext? live)
+        TextCookOptions options, bool measureOnly, DrawContext? live, float[]? advances = null)
     {
         if (!TextAsset.ValidString(text, 16_384, true)) throw new TextAssetException("TEXT_STRING");
         if (OperatingSystem.IsMacOS() || OperatingSystem.IsIOS()) return LayoutMac(text, original, options, measureOnly, live);
@@ -84,6 +84,8 @@ public static unsafe partial class WindowsTextRasterizer
                 Check(((delegate* unmanaged[Stdcall]<nint, char*, uint, nint, float, float, nint*, int>)Table(factory)[18])(
                     factory, content, (uint)text.Length, format, options.Width - 2 * options.Padding, options.Height - 2 * options.Padding, &layout));
             Own(layout);
+            if (options.CharacterSpacing != 0) SetSpacing(layout, options.CharacterSpacing, text.Length);
+            if (advances is not null) { ReadAdvances(layout, text, advances); return default; }
             Check(((delegate* unmanaged[Stdcall]<nint, TextMetrics*, int>)Table(layout)[60])(layout, &metrics));
             bool clipped = metrics.Height > options.Height - 2 * options.Padding + .01f
                 || metrics.WidthIncludingTrailingWhitespace > options.Width - 2 * options.Padding + .01f;
@@ -160,6 +162,36 @@ public static unsafe partial class WindowsTextRasterizer
         }
     }
 
+    /// <summary>The right edge of each UTF-16 unit of a line, from DirectWrite's clusters; null where they are not read (macOS).</summary>
+    internal static float[]? Advances(string text, TextCookOptions options)
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        options.Validate(); var edges = new float[text.Length]; LayoutCore(text, text, options, true, null, edges); return edges;
+    }
+    // IDWriteTextLayout.GetClusterMetrics.
+    private static void ReadAdvances(nint layout, ReadOnlySpan<char> text, float[] edges)
+    {
+        var clusters = new ClusterMetrics[text.Length]; uint count = 0;
+        fixed (ClusterMetrics* p = clusters) Check(((delegate* unmanaged[Stdcall]<nint, ClusterMetrics*, uint, uint*, int>)Table(layout)[62])(layout, p, (uint)clusters.Length, &count));
+        float x = 0; int at = 0;
+        for (int i = 0; i < count; i++)
+        {
+            int n = clusters[i].Length; bool shape = n > 1; for (int k = 0; k < n && shape; k++) shape = char.IsAsciiLetter(text[at + k]);
+            for (int k = 0; k < n && at + k < edges.Length; k++) edges[at + k] = x + (shape ? clusters[i].Width * (k + 1) / n : clusters[i].Width);
+            x += clusters[i].Width; at += n;
+        }
+    }
+    [StructLayout(LayoutKind.Sequential)] private struct ClusterMetrics { public float Width; public ushort Length, Flags; }
+
+    // IDWriteTextLayout1.SetCharacterSpacing(leading, trailing, minimum advance, range).
+    private static void SetSpacing(nint layout, float trailing, int length)
+    {
+        Guid iid = new("9064d822-80a7-465c-a986-df65f78b8feb"); nint layout1 = 0;
+        Check(((delegate* unmanaged[Stdcall]<nint, Guid*, nint*, int>)Table(layout)[0])(layout, &iid, &layout1)); Own(layout1);
+        try { Check(((delegate* unmanaged[Stdcall]<nint, float, float, float, ulong, int>)Table(layout1)[69])(layout1, 0, trailing, 0, (ulong)(uint)length << 32)); }
+        finally { Close(layout1); }
+    }
+
     private static void DrawLayout(nint layout, LayoutDrawContext context, float x, float y,
         delegate* unmanaged[Stdcall]<Renderer*, nint, float, float, uint, GlyphRun*, nint, nint, int> glyphCallback)
     {
@@ -226,6 +258,7 @@ public static unsafe partial class WindowsTextRasterizer
         try
         {
             if (run == null || run->Count > 65_536 || !float.IsFinite(x) || !float.IsFinite(y)) throw new TextAssetException("TEXT_GLYPH_RUN");
+            GlyphRun own; if (effect != 0) { own = *run; own.FontFace = effect; run = &own; } // a page's own font (WindowsTextRasterizer.Web.cs)
             context.Runs++; context.Glyphs = checked(context.Glyphs + (int)run->Count);
             // Factory2 supports grayscale AA directly. DWRITE_TEXTURE_ALIASED_1x1 carries its 8-bit coverage.
             Check(((delegate* unmanaged[Stdcall]<nint, GlyphRun*, Matrix*, uint, uint, uint, uint, float, float, nint*, int>)Table(context.Factory)[30])(

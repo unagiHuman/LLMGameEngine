@@ -78,10 +78,7 @@ public sealed unsafe partial class ForwardRenderer
             throw;
         }
         if (_overlayTargets.Remove(_color, out var overlay))
-        {
-            _vk.DestroyFramebuffer(_device, overlay.Framebuffer, null); Destroyed();
-            _vk.DestroyImageView(_device, overlay.View, null); Destroyed();
-        }
+            DestroyOverlayViews(overlay);
         if (_forwardFramebuffer.Handle != 0) { _vk.DestroyFramebuffer(_device, _forwardFramebuffer, null); Destroyed(); }
         Free(_depth); Free(_ids); Free(_color);
         _color = color; _ids = ids; _depth = depth; _forwardFramebuffer = framebuffer;

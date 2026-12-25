@@ -7,6 +7,7 @@ public static partial class THREE
     {
         internal const string UserAgent = """
             html,body,div,p,h1,h2,h3,h4,h5,h6,nav,section,header,footer,main,article,aside,figure,figcaption,address,blockquote,center,menu,ul,ol,li,pre{display:block}
+            [hidden]{display:none}
             html{color:#000;font-size:16px}
             body{margin:8px}
             p{margin:1em 0}
@@ -16,9 +17,11 @@ public static partial class THREE
             h4{font-weight:bold;margin:1.33em 0}
             b,strong{font-weight:bold}
             small{font-size:smaller}
+            sub{vertical-align:sub;font-size:smaller}
+            sup{vertical-align:super;font-size:smaller}
             pre{white-space:pre;margin:1em 0}
             ul,ol{margin:1em 0;padding-left:40px}
-            button{display:inline-block;font-size:13.333px;color:#000;border:1px solid #767676;border-radius:2px;background-color:#efefef;padding:1px 6px;text-align:center;white-space:nowrap}
+            button{display:inline-block;box-sizing:border-box;font-size:13.333px;color:#000;border:1px solid #767676;border-radius:2px;background-color:#efefef;padding:1px 6px;text-align:center;white-space:nowrap}
             label{cursor:default}
             """;
         internal static readonly HashSet<string> Inherited = new(StringComparer.Ordinal)
@@ -32,11 +35,11 @@ public static partial class THREE
             "max-height", "margin-top", "margin-right", "margin-bottom", "margin-left", "padding-top", "padding-right",
             "padding-bottom", "padding-left", "border-top-width", "border-right-width", "border-bottom-width", "border-left-width",
             "border-top-color", "border-right-color", "border-bottom-color", "border-left-color", "border-top-style",
-            "border-right-style", "border-bottom-style", "border-left-style", "border-radius", "background-color", "background-image",
+            "border-right-style", "border-bottom-style", "border-left-style", "border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius", "background-color", "background-image",
             "color", "font-size", "font-weight", "opacity", "visibility", "line-height", "white-space", "text-align", "box-sizing",
-            "flex-direction", "flex-grow", "flex-shrink", "flex-basis", "align-items", "align-self", "justify-content", "row-gap",
+            "flex-direction", "flex-grow", "flex-shrink", "flex-basis", "align-items", "align-self", "align-content", "justify-content", "row-gap",
             "column-gap", "z-index", "pointer-events", "accent-color", "overflow-x", "overflow-y", "flex-wrap", "font-style",
-            "text-transform"
+            "text-transform", "word-break", "overflow-wrap", "vertical-align"
         };
         // No visible effect here, by design.
         internal static readonly HashSet<string> Quiet = new(StringComparer.Ordinal)
@@ -46,7 +49,7 @@ public static partial class THREE
             "-moz-osx-font-smoothing", "appearance", "-webkit-appearance", "-moz-appearance", "will-change", "resize",
             "scroll-behavior", "-webkit-tap-highlight-color", "caret-color", "tab-size", "-webkit-text-size-adjust", "text-size-adjust",
             "text-rendering", "font-variant-numeric", "font-feature-settings", "overscroll-behavior", "content-visibility", "speak",
-            "list-style", "list-style-type", "word-break", "overflow-wrap", "word-wrap"
+            "list-style", "list-style-type"
         };
         internal static readonly Dictionary<string, double[]> Named = new(StringComparer.Ordinal)
         {
@@ -109,6 +112,10 @@ public static partial class THREE
         public string borderRightStyle { get => Get("border-right-style"); set => Set("border-right-style", value); }
         public string borderBottomStyle { get => Get("border-bottom-style"); set => Set("border-bottom-style", value); }
         public string borderLeftStyle { get => Get("border-left-style"); set => Set("border-left-style", value); }
+        public string borderTopLeftRadius { get => Get("border-top-left-radius"); set => Set("border-top-left-radius", value); }
+        public string borderTopRightRadius { get => Get("border-top-right-radius"); set => Set("border-top-right-radius", value); }
+        public string borderBottomRightRadius { get => Get("border-bottom-right-radius"); set => Set("border-bottom-right-radius", value); }
+        public string borderBottomLeftRadius { get => Get("border-bottom-left-radius"); set => Set("border-bottom-left-radius", value); }
         public string borderRadius { get => Get("border-radius"); set => Set("border-radius", value); }
         public string backgroundColor { get => Get("background-color"); set => Set("background-color", value); }
         public string backgroundImage { get => Get("background-image"); set => Set("background-image", value); }
@@ -126,6 +133,7 @@ public static partial class THREE
         public string flexShrink { get => Get("flex-shrink"); set => Set("flex-shrink", value); }
         public string flexBasis { get => Get("flex-basis"); set => Set("flex-basis", value); }
         public string alignItems { get => Get("align-items"); set => Set("align-items", value); }
+        public string alignContent { get => Get("align-content"); set => Set("align-content", value); }
         public string alignSelf { get => Get("align-self"); set => Set("align-self", value); }
         public string justifyContent { get => Get("justify-content"); set => Set("justify-content", value); }
         public string rowGap { get => Get("row-gap"); set => Set("row-gap", value); }

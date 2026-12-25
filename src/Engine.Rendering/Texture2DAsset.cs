@@ -67,6 +67,17 @@ public sealed partial class Texture2DAsset
         if (sampler.Anisotropy != 1) BinaryPrimitives.WriteInt32LittleEndian(header[36..],sampler.Anisotropy);
         hash.AppendData(header[..headerBytes]);foreach(var level in mips)hash.AppendData(level);ContentSha256=Convert.ToHexStringLower(hash.GetHashAndReset());
     }
+    private static long passing;
+    /// <summary>A picture that is shown for a frame or two (a film's): opaque, one level, kept without a copy, and named by a number instead of the hash of
+    /// its bytes, which would take longer than drawing it.</summary>
+    internal static Texture2DAsset Passing(int width,int height,byte[] rgba,TextureColorSpace colorSpace,TextureSampler sampler)=>new(width,height,rgba,colorSpace,sampler,0L);
+    private Texture2DAsset(int width,int height,byte[] rgba,TextureColorSpace colorSpace,TextureSampler sampler,long _)
+    {
+        RenderSceneBudget.TextureBytes(width,height,1,4,false,null,1024);
+        if(rgba.LongLength!=(long)width*height*4)throw new RenderContractException("TEXTURE_SHAPE");
+        Width=width;Height=height;ColorSpace=colorSpace;Sampler=sampler;mips=[rgba];LogicalBytes=rgba.Length;Opaque=true;
+        ContentSha256=Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.ASCII.GetBytes("passing "+Interlocked.Increment(ref passing))));
+    }
     public byte[] CopyMip(int level)
     {
         RequireRgba();

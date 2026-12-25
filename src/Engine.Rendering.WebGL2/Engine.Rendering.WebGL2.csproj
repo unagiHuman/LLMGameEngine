@@ -19,6 +19,9 @@
     <EmbeddedResource Include="Shaders/canvas-upscale.easu.spv" LogicalName="llmge/canvas-upscale.easu.spv" />
     <EmbeddedResource Include="Shaders/canvas-upscale.rcas.spv" LogicalName="llmge/canvas-upscale.rcas.spv" />
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="../../third_party/amd-fidelityfx-fsr2-2.2.1/shaders/*" LogicalName="fsr2/%(Filename)%(Extension)" />
+  </ItemGroup>
   <ItemGroup Condition="'$(EngineSdkLibraries)' == ''">
     <ProjectReference Include="../Engine.Rendering.Vulkan/Engine.Rendering.Vulkan.csproj" />
   </ItemGroup>

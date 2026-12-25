@@ -33,7 +33,15 @@ public readonly record struct UiQuadCorners(Vector2 P0, Vector2 P1, Vector2 P2, 
 public sealed record UiImageQuad(Texture2DAsset Texture, UiBounds Bounds, Vector4 Uv, Vector4 ColorLinear)
 {
     public UiQuadCorners? Corners { get; init; }
+    /// <summary>The texture coordinates of the corners, where they are not those of a whole rectangle (Uv).</summary>
+    internal UiQuadCorners? UvCorners { get; init; }
+    /// <summary>Blended as a browser does: the colour and the texture hold sRGB values, and are mixed with what is below as such.</summary>
+    internal bool Browser { get; init; }
+    /// <summary>What is under the quad is drawn blurred in its shape (the alpha of the texture and colour). Quads one after the other can share it.</summary>
+    internal UiBackdrop? Backdrop { get; init; }
 }
+/// <summary>CSS backdrop-filter: an area of the page in pixels, the deviation of its blur and a colour matrix (what each colour is made of, and what is added).</summary>
+internal sealed record UiBackdrop(UiBounds Area, double Deviation, Vector4 Red, Vector4 Green, Vector4 Blue);
 
 /// <summary>Owned UI display list; order is painter's order. It never changes world Depth/ObjectIds or performs input routing.</summary>
 public sealed class UiLayer
@@ -70,10 +78,14 @@ public sealed class UiCanvas
     public const int MaximumQuads = 512;
     /// <summary>Structural bound for a standard canvas (one texture per quad). No separate texture slot limit.</summary>
     public const int MaximumTextures = MaximumQuads;
-    private static readonly Texture2DAsset white = new(1, 1, [255, 255, 255, 255], TextureColorSpace.Data);
+    internal static readonly Texture2DAsset White = new(1, 1, [255, 255, 255, 255], TextureColorSpace.Data);
     private readonly List<UiImageQuad> quads = [];
     private readonly HashSet<string> textures = new(StringComparer.Ordinal);
     private readonly RenderBudgetPolicy? deviceBudget;
+    /// <summary>Quads of an HTML page: see <see cref="UiImageQuad.Browser"/>.</summary>
+    internal bool Browser { get; init; }
+    /// <summary>For the quads that are added now.</summary>
+    internal UiBackdrop? Backdrop { get; set; }
     private long textureBytes;
     public int Count => quads.Count;
     /// <summary>Remaining fixed quad capacity, or null when an explicit device budget is used.</summary>
@@ -109,7 +121,7 @@ public sealed class UiCanvas
         if (width is < 1 or > 32768 || height is < 1 or > 32768) throw new RenderContractException("UI_CANVAS_EXTENT");
         Width = width; Height = height;this.deviceBudget=deviceBudget;
     }
-    public UiCanvas AddPanel(UiBounds bounds, Vector4 colorLinear, UiBounds? clip = null) => AddImage(white, bounds, colorLinear, clip: clip);
+    public UiCanvas AddPanel(UiBounds bounds, Vector4 colorLinear, UiBounds? clip = null) => AddImage(White, bounds, colorLinear, clip: clip);
     public UiCanvas AddImage(Texture2DAsset texture, UiBounds bounds, Vector4? colorLinear = null, Vector4? uv = null, UiBounds? clip = null)
     {
         ArgumentNullException.ThrowIfNull(texture); bounds.Validate();
@@ -128,7 +140,7 @@ public sealed class UiCanvas
         float v0 = coordinates.Y + (coordinates.W - coordinates.Y) * ((visible.Y - bounds.Y) / bounds.Height);
         float u1 = coordinates.X + (coordinates.Z - coordinates.X) * ((visible.X + visible.Width - bounds.X) / bounds.Width);
         float v1 = coordinates.Y + (coordinates.W - coordinates.Y) * ((visible.Y + visible.Height - bounds.Y) / bounds.Height);
-        quads.Add(new(texture, visible, new(u0, v0, u1, v1), color)); textures.Add(texture.ContentSha256); return this;
+        quads.Add(new(texture, visible, new(u0, v0, u1, v1), color) { Browser = Browser, Backdrop = Backdrop }); textures.Add(texture.ContentSha256); return this;
     }
     public UiLayer Build() => new(Width, Height, quads.ToArray(),deviceBudget);
     /// <summary>Unclipped convex geometry; the GPU clips to the viewport. UV endpoints may be reversed for Flip or equal for a one-texel region.</summary>
@@ -142,7 +154,27 @@ public sealed class UiCanvas
         if (bounds.X+bounds.Width<=0 || bounds.Y+bounds.Height<=0 || bounds.X>=Width || bounds.Y>=Height || color.W==0) return this;
         if (deviceBudget is null) ValidateCapacityCore((long)quads.Count + 1, "UiCanvas.AddImageQuad", texture.ContentSha256);
         Charge(texture);
-        quads.Add(new(texture,bounds,coordinates,color){Corners=corners}); textures.Add(texture.ContentSha256); return this;
+        quads.Add(new(texture,bounds,coordinates,color){Corners=corners,Browser=Browser,Backdrop=Backdrop}); textures.Add(texture.ContentSha256); return this;
+    }
+    /// <summary>A convex polygon as quads of two triangles (HtmlUiPainter: transformed boxes cut by their clips).</summary>
+    internal void AddPolygon(Texture2DAsset texture, ReadOnlySpan<(Vector2 P, Vector2 Uv)> points, Vector4 colorLinear)
+    {
+        if (points.Length < 3 || colorLinear.W == 0) return;
+        float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
+        foreach (var (p, _) in points)
+        {
+            if (!float.IsFinite(p.X) || !float.IsFinite(p.Y)) throw new RenderContractException("UI_QUAD_CORNERS");
+            x0 = Math.Min(x0, p.X); y0 = Math.Min(y0, p.Y); x1 = Math.Max(x1, p.X); y1 = Math.Max(y1, p.Y);
+        }
+        if (x1 <= 0 || y1 <= 0 || x0 >= Width || y0 >= Height) return;
+        for (int i = 1; i + 1 < points.Length; i += 2)
+        {
+            if (deviceBudget is null) ValidateCapacityCore((long)quads.Count + 1, "UiCanvas.AddPolygon", texture.ContentSha256);
+            Charge(texture);
+            var (a, b, c, d) = (points[0], points[i], points[i + 1], points[Math.Min(i + 2, points.Length - 1)]);
+            quads.Add(new(texture, new(x0, y0, x1 - x0, y1 - y0), new(0, 0, 1, 1), colorLinear) { Corners = new(a.P, b.P, c.P, d.P), UvCorners = new(a.Uv, b.Uv, c.Uv, d.Uv), Browser = Browser, Backdrop = Backdrop });
+            textures.Add(texture.ContentSha256);
+        }
     }
     private static UiBounds Intersect(UiBounds a, UiBounds b)
     {

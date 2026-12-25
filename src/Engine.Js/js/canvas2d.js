@@ -8,6 +8,7 @@
 // textAlign, textBaseline, direction ltr. Glyph outlines come from the OS fonts through DirectWrite (__host.font/glyphs)
 // and are filled with this rasterizer (no hinting, no kerning or ligatures). Coverage is the exact area of each pixel
 // (one antialiasing method; browsers differ from each other here). Anything else stops with its name.
+import {pageFonts} from './fonts.js';
 const SUBSET = 'is not in the Engine.Js Canvas 2D subset';
 
 const NAMED = {
@@ -74,6 +75,7 @@ function parseFont(v) {
   const families = m[4].split(',').map(f => f.trim().replace(/^["']|["']$/g, '')).filter(Boolean);
   return {style, weight, size, families, text: s};
 }
+// The page's own fonts (fonts.js) come first; C# knows one by '\u0001' and its look.
 const fonts = new Map(); // "family|weight|style" -> {family, upem, ascent, descent, typoAsc, typoDesc, glyphs: Map}
 function openFont(family, weight, style) {
   const key = family.toLowerCase() + '|' + weight + '|' + style;
@@ -87,9 +89,15 @@ function openFont(family, weight, style) {
   fonts.set(key, f);
   return f;
 }
+export const installed = family => family.toLowerCase() in GENERIC || !!openFont(family, 400, 0);
+const STYLES = ['normal', 'oblique', 'italic'], openLook = (p, size) => openFont('\u0001' + p.look + '/' + (p.face._sized ? Math.round(size) : 16), 0, 0);
 // The first family of the list the OS has (generic names mapped as Chrome maps them), else Yu Gothic UI with a note.
 function resolveFont(spec, notes) {
-  if (spec._face) return spec._face;
+  if (!spec._synced) { spec._synced = true; pageFonts.sync(); }
+  if (spec._face && spec._version === pageFonts.version) return spec._face;
+  spec._face = null; const own = pageFonts.stack(spec.families, spec.weight, STYLES[spec.style], installed), ready = own?.ready ?? [];
+  spec._version = pageFonts.version;
+  if (ready.length) return (spec._face = {...openLook(ready.find(p => p.face._covers(32)) ?? ready[0], spec.size), size: spec.size, weight: spec.weight, style: spec.style, own});
   const first = names => { for (const n of names) { const f = openFont(n, spec.weight, spec.style); if (f) return f; } return null; };
   for (const name of spec.families) {
     const f = first(GENERIC[name.toLowerCase()] || [name]);
@@ -101,7 +109,14 @@ function resolveFont(spec, notes) {
 }
 // The glyphs of a string: [{font, gid, advance (design units), path: [[op, ...coords]]}], with a per-character fallback
 // to Yu Gothic UI for characters the font lacks (as browsers fall back per character).
-function glyphsOf(font, text) {
+function glyphsOf(font, text, only) { // only: no other font for a character this one lacks
+  if (font.own) {
+    font.own.need(text); const looks = font.own.ready, rest = {...font, own: null};
+    return [...text].flatMap(c => {
+      for (const p of looks) if (p.face._covers(c.codePointAt(0))) { const g = glyphsOf(openLook(p, font.size), c, true)[0]; if (g.glyph.gid !== 0) return [g]; }
+      return glyphsOf(rest, c);
+    });
+  }
   const cps = [...text];
   const need = cps.filter(c => !font.glyphs.has(c));
   if (need.length) {
@@ -115,7 +130,7 @@ function glyphsOf(font, text) {
   const out = [];
   for (const c of cps) {
     let g = font.glyphs.get(c), f = font;
-    if (g.gid === 0 && !/\s/.test(c)) {
+    if (g.gid === 0 && !only && !/\s/.test(c)) {
       for (const name of [...GENERIC['sans-serif'], ...FALLBACKS]) {
         if (name === font.family) continue;
         const fb = openFont(name, font.weight, font.style), h = fb && glyphsOf(fb, c)[0];
@@ -125,6 +140,14 @@ function glyphsOf(font, text) {
     out.push({font: f, glyph: g});
   }
   return out;
+}
+// The outlines of a text (svg.js): {font: its name, ascent, descent, x: the height of an x, chars: [[advance, path]]} in px.
+const specs = new Map();
+export function outlines(text, families, weight, style, size) {
+  const key = [families, weight, style, size].join('|'); let spec = specs.get(key); if (!spec) { if (specs.size > 500) specs.clear(); specs.set(key, spec = {families, weight, style, size}); }
+  spec._synced = false; const face = resolveFont(spec), sized = (g, font) => { const k = size / font.upem; return [g.advance * k, g.path.filter(c => c[0]).map(c => c.map((v, i) => i ? v * k : v))]; };
+  const tall = glyphsOf(face, 'x')[0], k = size / tall.font.upem; let x = 0; for (const c of tall.glyph.path) for (let i = 2; i < c.length; i += 2) x = Math.max(x, -c[i] * k);
+  return {font: key + '|' + (face.own ? pageFonts.version : face.family), ascent: face.ascent * size / face.upem, descent: face.descent * size / face.upem, x, chars: glyphsOf(face, text).map(({font, glyph}) => sized(glyph, font))};
 }
 function parsePath(tokens) {
   const cmds = [];
@@ -440,7 +463,8 @@ export class Context2D {
   }
   // Exact-area coverage (signed area accumulation per row, then |winding| clamped to 1 = nonzero for these shapes),
   // composited source-over into the premultiplied 8-bit bitmap.
-  _paint(polys, color) {
+  // evenodd: the other fill rule; shade(x, y, out): the colour of a pixel instead; weigh: another coverage for each of the 256 (svg.js).
+  _paint(polys, color, evenodd = false, shade = null, weigh = null) {
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const p of polys) for (let k = 0; k < p.length; k += 2) {
       if (p[k] < x0) x0 = p[k]; if (p[k] > x1) x1 = p[k]; if (p[k + 1] < y0) y0 = p[k + 1]; if (p[k + 1] > y1) y1 = p[k + 1];
@@ -460,16 +484,18 @@ export class Context2D {
       }
     }
     const alpha = color[3] * this._state.alpha, d = this.data, W = this.width;
-    const r = color[0], g = color[1], b = color[2];
+    let r = color[0], g = color[1], b = color[2]; const tint = [0, 0, 0, 0];
     const rx0 = Math.max(bx, cx0), rx1 = Math.min(bx + bw, cx1), ry0 = Math.max(by, cy0), ry1 = Math.min(by + bh, cy1);
     for (let y = by; y < ry1; y++) {
       let acc = 0, row = (y - by) * bw;
       for (let x = bx; x < rx1; x++) {
         acc += a[row + x - bx];
         if (y < ry0 || x < rx0) continue;
-        let cov = Math.abs(acc); if (cov > 1) cov = 1;
-        cov = Math.round(cov * 255) / 255 * alpha; // 8-bit coverage like a raster backend
+        let cov = Math.abs(acc); if (evenodd) { cov %= 2; if (cov > 1) cov = 2 - cov; } else if (cov > 1) cov = 1;
+        if (cov * 255 < .5) continue;
+        cov = (weigh ? weigh[Math.round(cov * 255)] : Math.round(cov * 255)) / 255 * alpha; // 8-bit coverage like a raster backend
         if (cov <= 0) continue;
+        if (shade) { shade(x, y, tint); r = tint[0]; g = tint[1]; b = tint[2]; cov *= tint[3]; }
         const i = (y * W + x) * 4, k = 1 - cov;
         d[i] = r * cov + d[i] * k; d[i + 1] = g * cov + d[i + 1] * k; d[i + 2] = b * cov + d[i + 2] * k; d[i + 3] = 255 * cov + d[i + 3] * k;
       }
@@ -580,7 +606,7 @@ export class Context2D {
 
 function area(p) { let s = 0; for (let i = 0, n = p.length; i < n; i += 2) { const j = (i + 2) % n; s += p[i] * p[j + 1] - p[j] * p[i + 1]; } return s; }
 // A cubic Bezier from the last point of s, flattened (chord error under about 0.05 pixel).
-function cubic(s, c1x, c1y, c2x, c2y, x, y) {
+export function cubic(s, c1x, c1y, c2x, c2y, x, y) {
   const x0 = s[s.length - 2], y0 = s[s.length - 1];
   const dd = Math.max(Math.hypot(x0 - 2 * c1x + c2x, y0 - 2 * c1y + c2y), Math.hypot(c1x - 2 * c2x + x, c1y - 2 * c2y + y));
   const n = Math.max(1, Math.ceil(Math.sqrt(dd * 0.75 / 0.05)));
@@ -636,11 +662,11 @@ function sourceOf(img) {
   if (img && img._kind === '2d' && img._ctx) return {w: img.width, h: img.height, data: img._ctx.data};
   if (img && img._kind) throw Error('Canvas 2D drawImage of a ' + img._kind + ' canvas ' + SUBSET);
   if (img && typeof img.__pixels === 'function') {
-    const data = img.__pixels(), w = img.naturalWidth ?? img.width, h = img.naturalHeight ?? img.height;
+    const data = img.__pixels(), w = img.videoWidth ?? img.naturalWidth ?? img.width, h = img.videoHeight ?? img.naturalHeight ?? img.height;
     if (img._premultiplied) return {w, h, data};
     const p = new Uint8ClampedArray(data.length);
     for (let i = 0; i < data.length; i += 4) { const al = data[i + 3]; p[i] = Math.round(data[i] * al / 255); p[i + 1] = Math.round(data[i + 1] * al / 255); p[i + 2] = Math.round(data[i + 2] * al / 255); p[i + 3] = al; }
     return {w, h, data: p};
   }
-  throw Error('Canvas 2D drawImage of ' + (img?.constructor?.name ?? typeof img) + ' ' + SUBSET + ' (canvas, ImageBitmap, img)');
+  throw Error('Canvas 2D drawImage of ' + (img?.constructor?.name ?? typeof img) + ' ' + SUBSET + ' (canvas, ImageBitmap, img, video)');
 }

@@ -15,7 +15,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ts2cs-html-'));
 const measure = (t, px, w) => [...t].reduce((a, c) => a + (c > '\u2e7f' ? 1 : c === ' ' ? .25 : .5), 0) * px * (w >= 600 ? 1.125 : 1) + ',' + Math.round(px * 1.25);
 
 for (const f of fs.readdirSync(path.join(root, 'src/Engine.Js/js'))) if (f.endsWith('.js')) fs.copyFileSync(path.join(root, 'src/Engine.Js/js', f), path.join(tmp, f));
-fs.copyFileSync(path.join(root, 'src/Engine.Js.Game/js/ui.js'), path.join(tmp, 'ui.js'));
+for (const f of ['ui.js', 'grid.js', 'svg.js', 'clip.js', 'table.js', 'animate.js', 'edit.js', 'linebreak.js']) fs.copyFileSync(path.join(root, 'src/Engine.Js.Game/js', f), path.join(tmp, f));
 fs.writeFileSync(path.join(tmp, 'package.json'), '{"type":"module"}');
 fs.writeFileSync(path.join(tmp, 'pages.json'), JSON.stringify(pages));
 fs.writeFileSync(path.join(tmp, 'one.mjs'), `import fs from 'node:fs';
@@ -48,7 +48,8 @@ foreach (var p in JsonDocument.Parse(File.ReadAllText(args[0])).RootElement.Enum
         HtmlDrawKind.Fill => ["f", i.X, i.Y, i.Width, i.Height, i.Radius, i.Colors[0], i.Clip],
         HtmlDrawKind.Ring => ["F", i.X, i.Y, i.Width, i.Height, i.Radius, i.Borders[0], i.Colors[0], i.Clip],
         HtmlDrawKind.Edges => ["b", i.X, i.Y, i.Width, i.Height, i.Borders, i.Colors, i.Clip],
-        HtmlDrawKind.Gradient => ["g", i.X, i.Y, i.Width, i.Height, i.Horizontal ? "h" : "v", i.Stops, i.Clip],
+        HtmlDrawKind.RoundEdges => ["B", i.X, i.Y, i.Width, i.Height, i.Borders, i.Colors, i.Radii, i.Clip],
+        HtmlDrawKind.Gradient => ["g", i.X, i.Y, i.Width, i.Height, i.Horizontal ? "h" : "v", i.Stops, i.Radius, i.Clip],
         _ => ["t", i.X, i.Y, i.Width, i.Height, i.Text, i.FontSize, i.FontWeight, i.Colors[0], i.Clip]
     })).ToList());
 }
@@ -58,7 +59,7 @@ sealed class Font : IHtmlTextRasterizer
 {
     public int Padding => 2;
     public (double Width, double Height) Measure(string t, double px, int weight)
-        => (t.Sum(c => c > '\\u2e7f' ? 1 : c == ' ' ? .25 : .5) * px * (weight >= 600 ? 1.125 : 1), Math.Floor(px * 1.25 + .5));
+        => (t.EnumerateRunes().Sum(c => c.Value > 0x2e7f ? 1 : c.Value == ' ' ? .25 : .5) * px * (weight >= 600 ? 1.125 : 1), Math.Floor(px * 1.25 + .5));
     public Texture2DAsset Cook(string t, double px, int weight) => new(1, 1, new byte[4], TextureColorSpace.Data, TextureSampler.Legacy(TextureFilter.Linear, TextureAddress.Clamp, false));
 }
 `);

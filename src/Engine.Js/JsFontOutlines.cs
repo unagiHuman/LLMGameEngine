@@ -45,6 +45,7 @@ internal static unsafe partial class JsFontOutlines
         if (OperatingSystem.IsMacOS() || OperatingSystem.IsIOS()) return MacGlyphs(family, weight, style, text);
         nint face = Face(family, weight, style);
         if (face == 0) throw new InvalidOperationException("JS_FONT_MISSING: " + family);
+        nint wide = family.StartsWith('\u0001') ? Engine.Rendering.WebFonts.CanvasFace(family, true) : face; // a simulated bold is no wider, as in Chrome
         FontMetrics m;
         ((delegate* unmanaged[Stdcall]<nint, FontMetrics*, void>)Table(face)[8])(face, &m);
         var result = new StringBuilder();
@@ -70,7 +71,7 @@ internal static unsafe partial class JsFontOutlines
                 ushort glyph = 0;
                 Check(((delegate* unmanaged[Stdcall]<nint, uint*, uint, ushort*, int>)Table(face)[11])(face, &cp, 1, &glyph));
                 GlyphMetrics gm;
-                Check(((delegate* unmanaged[Stdcall]<nint, ushort*, uint, GlyphMetrics*, int, int>)Table(face)[10])(face, &glyph, 1, &gm, 0));
+                Check(((delegate* unmanaged[Stdcall]<nint, ushort*, uint, GlyphMetrics*, int, int>)Table(wide)[10])(wide, &glyph, 1, &gm, 0));
                 sink.Path.Clear();
                 float advance = 0; GlyphOffset offset = default;
                 if (glyph != 0)
@@ -87,6 +88,7 @@ internal static unsafe partial class JsFontOutlines
 
     private static nint Face(string family, int weight, int style)
     {
+        if (family.StartsWith('\u0001')) return Engine.Rendering.WebFonts.CanvasFace(family); // a font of the page's own
         string key = family.ToLowerInvariant() + "|" + weight.ToString(CultureInfo.InvariantCulture) + "|" + style.ToString(CultureInfo.InvariantCulture);
         if (faces.TryGetValue(key, out var cached)) return cached;
         if (factory == 0)

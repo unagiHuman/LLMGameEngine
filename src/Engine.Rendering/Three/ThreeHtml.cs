@@ -67,7 +67,7 @@ public static partial class THREE
         {
             "html", "body", "div", "p", "h1", "h2", "h3", "h4", "h5", "h6", "nav", "section", "header", "footer", "main", "article", "aside",
             "figure", "figcaption", "address", "blockquote", "center", "menu", "ul", "ol", "li", "pre",
-            "span", "b", "strong", "i", "em", "small", "label", "button", "br", "kbd", "code"
+            "span", "b", "strong", "i", "em", "small", "sub", "sup", "label", "button", "br", "wbr", "kbd", "code"
         };
         private readonly Dictionary<string, string> attributes = new(StringComparer.Ordinal);
         private readonly Dictionary<(string, Action), Action<PointerEvent>> callbacks = [];
@@ -268,7 +268,7 @@ public static partial class THREE
                 var element = name == "body" && page is not null ? page.body : new HtmlElement(name);
                 Attributes(tag[n..], element);
                 if (!ReferenceEquals(element, into)) stack.Peek().Add(element);
-                if (name != "br" && !ReferenceEquals(element, into)) stack.Push(element);
+                if (name is not ("br" or "wbr") && !ReferenceEquals(element, into)) stack.Push(element);
             }
         }
 
@@ -326,9 +326,19 @@ public static partial class THREE
             {
                 var (e, r, c) = hits[k];
                 if (x >= r[0] && y >= r[1] && x < r[0] + r[2] && y < r[1] + r[3] &&
-                    (c is null || x >= c[0] && y >= c[1] && x < c[0] + c[2] && y < c[1] + c[3])) return e;
+                    (c is null || x >= c[0] && y >= c[1] && x < c[0] + c[2] && y < c[1] + c[3] && Round(c, x, y))) return e;
             }
             return null;
+            // Not in a corner that a round box cuts off.
+            static bool Round(double[] c, double x, double y)
+            {
+                for (int k = 4; k < c.Length; k += 6)
+                {
+                    double u = Math.Max(0, Math.Max(c[k] + c[k + 4] - x, x - c[k] - c[k + 2] + c[k + 4])) / c[k + 4], v = Math.Max(0, Math.Max(c[k + 1] + c[k + 5] - y, y - c[k + 1] - c[k + 3] + c[k + 5])) / c[k + 5];
+                    if (u * u + v * v > 1) return false;
+                }
+                return true;
+            }
         }
 
         internal void Hover(HtmlElement? target, PointerEvent e)
