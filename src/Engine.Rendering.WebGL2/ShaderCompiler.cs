@@ -8,8 +8,8 @@ namespace Engine.Rendering.WebGL2;
 // GLSL ES 3.00 (as three.js builds it at run time) -> SPIR-V for Vulkan, inside the product, via shaderc.
 unsafe sealed class ShaderCompiler : IDisposable {
     // Null with a required shader package: systems without shaderc (iOS) only read what a Mac translated.
-    // With an optional one they are made at the first shader that is not in it (StartTranslator).
-    Shaderc sc;
+    // With an optional one they are made on another thread (warming), and waited for at the first shader that is not in it.
+    Shaderc sc; Task warming;
     Compiler* compiler;
     CompileOptions* options;
     readonly SpirvPackage package; readonly bool packageOptional;
@@ -32,10 +32,19 @@ unsafe sealed class ShaderCompiler : IDisposable {
         if (OperatingSystem.IsIOS()) throw new InvalidOperationException("WEBGL2_SHADER_PACKAGE_REQUIRED: iOS has no GLSL translator; set WebGl2BackendOptions.ShaderPackage to a package made on a Mac");
         if (cacheDirectory != null) disk = new SpirvDiskCache(cacheDirectory, cacheMaxBytes, unfused ? SpirvDiskCache.RulesVersion : SpirvDiskCache.RulesVersion + ", but arithmetic may be fused");
         if (package == null) StartTranslator();
+        else warming = Task.Run(() => {
+            StartTranslator();
+            // The first translation prepares the compiler's own tables (tens of milliseconds): not in the middle of the game.
+            foreach (var (kind, text) in new[] { (ShaderKind.VertexShader, "gl_Position = vec4(0.0);"), (ShaderKind.FragmentShader, "") }) {
+                var bytes = Encoding.UTF8.GetBytes("#version 310 es\nvoid main() { " + text + " }\n");
+                fixed (byte* p = bytes) sc.ResultRelease(sc.CompileIntoSpv(compiler, p, (nuint)bytes.Length, kind, "warm", "main", options));
+            }
+        });
     }
 
+    void WaitForTranslator() { if (warming is { } w) { w.GetAwaiter().GetResult(); warming = null; } }
+
     void StartTranslator() {
-        if (sc != null) return;
         sc = Shaderc.GetApi();
         compiler = sc.CompilerInitialize();
         options = sc.CompileOptionsInitialize();
@@ -82,7 +91,7 @@ unsafe sealed class ShaderCompiler : IDisposable {
             PackageMisses++;
         }
         if (disk?.TryRead(key) is { } stored) { cache[key] = stored; ms = Stopwatch.GetElapsedTime(t).TotalMilliseconds; return stored; }
-        StartTranslator();
+        WaitForTranslator();
         var bytes = Encoding.UTF8.GetBytes(src);
         CompilationResult* r;
         fixed (byte* p = bytes) r = sc.CompileIntoSpv(compiler, p, (nuint)bytes.Length, compute ? ShaderKind.ComputeShader : vertex ? ShaderKind.VertexShader : ShaderKind.FragmentShader, compute ? "three.comp" : vertex ? "three.vert" : "three.frag", "main", options);
@@ -108,7 +117,7 @@ unsafe sealed class ShaderCompiler : IDisposable {
     /// <summary>The GLSL ES 3.00 text as the compiler sees it: without #if, #define and the like.</summary>
     public string Preprocess(string source, bool vertex) {
         if (package != null && !packageOptional) throw new ShaderError("a shader package has no preprocessor");
-        StartTranslator();
+        WaitForTranslator();
         var bytes = Encoding.UTF8.GetBytes("#version 310 es\n#define average j2_average\n#define sampler j2_sampler\n" + source["#version 300 es".Length..]);
         CompilationResult* r;
         fixed (byte* p = bytes) r = sc.CompileIntoPreprocessedText(compiler, p, (nuint)bytes.Length, vertex ? ShaderKind.VertexShader : ShaderKind.FragmentShader, "three", "main", options);
@@ -136,7 +145,7 @@ unsafe sealed class ShaderCompiler : IDisposable {
     static string Marshal_PtrToString(byte* p) { if (p == null) return ""; int n = 0; while (p[n] != 0) n++; return Encoding.UTF8.GetString(p, n); }
     /// <summary>Adds every shader used so far to a package file. Returns the number of shaders in it.</summary>
     public int WritePackage(string path) => SpirvPackage.Write(path, unfused, cache);
-    public void Dispose() { if (sc == null) return; sc.CompileOptionsRelease(options); sc.CompilerRelease(compiler); sc.Dispose(); }
+    public void Dispose() { try { WaitForTranslator(); } catch (Exception) { return; } if (sc == null) return; sc.CompileOptionsRelease(options); sc.CompilerRelease(compiler); sc.Dispose(); }
 }
 sealed class ShaderError(string m) : Exception(m);
 
