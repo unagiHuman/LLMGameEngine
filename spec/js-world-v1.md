@@ -32,7 +32,7 @@ world.update(camera);                         // 毎コマ、render の前
 ## 含まない物
 
 - `build` の中の重い計算の分割。`await` で区切るか Worker に回す。
-- 1 つの大きな GLB を区画の file に分ける道具。
+- （1 つの大きな GLB を分ける道具は別にある：`spec/js-world-split-v1.md`。）
 - 高さ方向の区画、大きさの違う区画、原点の移動（数 km を超えると float の誤差が出る）。
 - 区画をまたいで歩く者の管理。区画と一緒に消すか残すかは `entered` / `left` に書く。
 - `three/webgpu`：区画の出入りは同じ。GPU へ少しずつ送る作業はせず、最初に描くコマで送る。

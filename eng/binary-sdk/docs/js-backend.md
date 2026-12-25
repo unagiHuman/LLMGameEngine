@@ -221,6 +221,8 @@ world.update(camera);                // each frame, before render
 
 Squares nearer than `distance` are made, sent to the GPU in parts of about 3 ms per frame and then seen; those left behind give back the geometries, materials and textures no other square uses. Put an `await` between the heavy parts of `build` (`JS_WORLD_SLOW_BUILD` tells when it held the picture up). `InstancedLod`s in a square are updated by the world. `userData.occluder = true` (or a simple geometry) on a mesh registers it with `occlusion`; `userData.navigation = false` keeps it out of `nav`. A saved game takes `JSON.stringify(world)` and `world.fromJSON(...)`.
 
+A town that is one large `.glb`: `engine split town.glb src\town` (`split-world.ps1`, Node.js; `-Size 64 -Far 2.5`) cuts it into squares, with a simple shape of each for far away; then `await world.open('./town/', new GLTFLoader())` instead of `build` and `far`. Meshes larger than a square are cut at the borders; what an animation or a skeleton moves stays whole, and its clips are in `group.animations` (start them in `world.entered`). Shapes used in several squares, materials and pictures are loaded once. Suns and cameras are in `world.common`. Names and extras stay; the parents of things that do not move are gone. Leave the `.glb` itself outside `src`.
+
 ### Who walks by themselves: `NavMesh` and `Crowd`
 
 `import {NavMesh, NavMeshHelper, Crowd} from '../js/engine/navigation.js'`: enemies and passers-by that find their way around walls, up

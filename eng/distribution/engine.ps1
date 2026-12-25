@@ -5,6 +5,7 @@
 #   engine build [...]                       build-game.ps1
 #   engine check [...]                       check-game.ps1
 #   engine web <folder>                      publish-js-web.ps1: a JS game as a static folder for a browser
+#   engine split <file.glb> <folder>         split-world.ps1: one large glTF file into squares that load as the player goes
 #   engine release [...]                     release-game.ps1 -Deliver deliverables (NativeAOT product + 30 s run)
 #   engine sdk | doctor | uninstall | help
 # Options after the verb go to the script unchanged (-Capture shot.png, -Runtime NativeAOT, ...).
@@ -20,6 +21,7 @@ engine dev stop                         close the development window
 engine build [-Runtime NativeAOT]       build the game into a folder
 engine check -Gpu                       build and run the game's self-check
 engine web <new folder>                 a js-three game as a folder for a browser (itch.io, any web server)
+engine split <file.glb> <new folder>    one large world into squares that load as the player goes (-Size 64)
 engine release                          native product in deliverables\ (needs the Visual Studio C++ tools)
 engine sdk                              print the SDK folder
 engine doctor                           check this PC again (PowerShell, .NET, Vulkan)
@@ -87,6 +89,7 @@ switch ($verb) {
         Set-Default 'Project' '.'
         Invoke-Sdk 'publish-js-web.ps1'
     }
+    'split' { Invoke-Sdk 'split-world.ps1' }
     'check' { Set-Default 'Project' '.'; Invoke-Sdk 'check-game.ps1' }
     'release' {
         Set-Default 'Project' '.'

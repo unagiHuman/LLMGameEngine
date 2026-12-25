@@ -4,6 +4,7 @@
 //   const world = new World(scene, {size: 64, distance: 200});
 //   world.build = async (x, z, saved) => group;    // square (x, z), made with plain three.js, its middle at (0, 0, 0)
 //   await world.load(camera.position);             // before the game starts
+// or, of one large file cut by `engine split town.glb src/town`: await world.open('./town/', new GLTFLoader());
 //   each frame: world.update(camera);
 //
 // A new square is sent to the GPU in parts of a few ms and seen when all of it is there; one that is left gives its memory back.
@@ -29,6 +30,24 @@ function resourcesOf(root) {
     for (const m of [o.material, o.customDepthMaterial, o.customDistanceMaterial].flat()) if (m) { found.add(m); for (const k in m) texture(m[k]); for (const k in m.uniforms ?? {}) [m.uniforms[k]?.value].flat().forEach(texture); }
   });
   return found;
+}
+
+// Squares of one file name their materials, pictures and shapes: a loader makes each once, for as long as a square uses it.
+const sharing = new WeakSet();
+function share(loader) {
+  if (sharing.has(loader)) return; sharing.add(loader); const cache = new Map();
+  loader.register(parser => {
+    const names = parser.json.asset?.extras?.engineWorld, base = parser.options.path; if (!names) return {name: 'ENGINE_world'};
+    const once = (kind, index, make, parts) => { const name = names[kind][index]; if (!name) return null; const key = base + '|' + name; let p = cache.get(key); if (!p) { cache.set(key, p = make()); const drop = () => { if (cache.get(key) === p) cache.delete(key); }; p.then(made => { if (!made) return drop(); for (const r of parts(made)) r.addEventListener('dispose', drop); }, drop); } return p; };
+    const self = {
+      name: 'ENGINE_world',
+      loadTexture: i => once('textures', i, () => { for (const p of Object.values(parser.plugins)) { const r = p !== self && p.loadTexture?.(i); if (r) return r; } return parser.loadTexture(i); }, t => [t]),
+      loadMaterial: i => once('materials', i, () => parser.loadMaterial(i), m => [m, ...Object.values(m).filter(v => v?.isTexture)]),
+      loadMesh: i => { if (parser.json.meshes[i].isSkinnedMesh) return null; const p = once('meshes', i, () => parser.loadMesh(i), m => { const r = new Set(); m.traverse(o => { if (o.geometry) r.add(o.geometry); }); return r; }); return p && p.then(m => m.clone()); },
+    };
+    return self;
+  });
+  loader.pluginCallbacks.unshift(loader.pluginCallbacks.pop()); // before the loaders of KTX2 and WebP pictures
 }
 
 export class World {
@@ -65,6 +84,16 @@ export class World {
   }
   /** Geometries, materials, textures or objects that squares share and that are never given back. */
   keep(...things) { for (const t of things) for (const r of t.isObject3D ? resourcesOf(t) : [t]) this.uses.set(r, (this.uses.get(r) ?? 0) + 1); return this; }
+  /** A folder that `engine split <file.glb> <folder>` made of one large file: sets size, build and far. loader: a GLTFLoader (with its DRACOLoader or KTX2Loader when the file needs them). */
+  async open(folder, loader) {
+    if (typeof loader?.register !== 'function') fail('JS_WORLD_LOADER', 'open(folder, loader) needs a GLTFLoader'); const base = String(folder).replace(/\/?$/, '/'), answer = await fetch(base + 'world.json'); if (!answer.ok) fail('JS_WORLD_OPEN', `${base}world.json: ${answer.status}`);
+    const info = await answer.json(); if (info.engineWorld !== 1) fail('JS_WORLD_OPEN', `${base}world.json is not a world of this version; run engine split again`); if (Math.max(this.distance, this.farDistance) / info.size > 64) fail('JS_WORLD_SETTING', `more than 64 squares of ${info.size} m to one side; split with a larger --size`);
+    this.rebuild(); this.size = info.size; share(loader); const plain = {}; const get = async file => { const gltf = await loader.loadAsync(base + file), g = gltf.scene; g.animations = gltf.animations; return g; };
+    this.build = (x, z) => info.squares[keyOf(x, z)] ? get(`${x}_${z}.glb`) : null;
+    this.far = Object.values(info.squares).includes(2) ? async (x, z) => { if (info.squares[keyOf(x, z)] !== 2) return null; const g = await get(`far/${x}_${z}.glb`); g.traverse(o => { if (o.isMesh) { const {side} = o.material; if (!plain[side]) this.keep(plain[side] = new THREE.MeshStandardMaterial({vertexColors: true, flatShading: true, roughness: 1, side})); o.material = plain[side]; } }); return g; } : null;
+    /** What belongs to no square (the sun, cameras), in the scene already; null when there is none. */
+    this.common = info.common ? await get(info.common) : null; if (this.common) this.scene.add(this.common); return this;
+  }
   /** The square of a place: {x, z, group (null when it is not there), local: the place seen from its middle}. */
   at(place) { const x = Math.round(place.x / this.size), z = Math.round(place.z / this.size), n = this.squares.get(keyOf(x, z))?.near; return {x, z, group: n?.state === 'there' ? n.group : null, local: new THREE.Vector3(place.x - x * this.size, place.y, place.z - z * this.size)}; }
   /** What save returned of all squares, also of those that are there now; for a saved game. */
@@ -98,7 +127,7 @@ export class World {
     for (const p of waiting) { if (p.state !== 'sending') continue; while (p.jobs.length && (first || performance.now() < until)) { first = false; p.jobs.shift()(); } if (performance.now() >= until) break; }
     while (this.trash.length && (first || performance.now() < until)) { first = false; this.trash.shift()(); }
     if (this.nav?.pending.size && (first || performance.now() < until)) this.nav.work(Math.max(.5, until - performance.now()));
-    if (!this.nav?.pending.size) for (const s of this.squares.values()) if (s.near?.state === 'there' && !s.near.told) { s.near.told = true; this.entered?.(s.near.group, s.x, s.z); }
+    if (!this.nav?.pending.size) for (const s of this.squares.values()) if (s.near?.state === 'there' && !s.near.told) { s.near.told = true; if (s.near.group) this.entered?.(s.near.group, s.x, s.z); }
     const ms = performance.now() - start; Object.assign(this.stats, {near, far, failed, waiting: waiting.length, ms}); if (budget === this.budget) this.stats.worst = Math.max(this.stats.worst, ms);
   }
   _part(square, kind) { return {square, kind, state: 'waiting', group: null, jobs: [], tries: 0, retry: 0, gone: false, shown: false, told: false, wanted: true, order: 0}; }
