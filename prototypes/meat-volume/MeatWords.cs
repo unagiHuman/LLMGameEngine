@@ -72,6 +72,21 @@ internal sealed class MeatWords
             for (int n = closed ? 0 : 1; n < way.Count; n++) { Vector2 a = way[(n + way.Count - 1) % way.Count] * full, b = way[n] * full, d = b - a; float l = d.Length(); if (l < .5f) continue; d /= l; var s = new Vector2(-d.Y, d.X) * (wide / 2); if (wide == thick) { a -= d * .5f; b += d * .5f; } canvas.AddImageQuad(White, new(a - s, b - s, b + s, a + s), new(colour, alpha * strong)); }
         return canvas.Build();
     }
+    /// <summary>The line the finger draws, with a dot at either end; bright where meat will part, and the weight of either side.</summary>
+    public UiLayer Cut(Vector2 a, Vector2 b, IReadOnlyList<(Vector2 A, Vector2 B)> marks, IReadOnlyList<(int Grams, Vector2 At)> weights)
+    {
+        var canvas = new UiCanvas(Width, Height); var full = new Vector2(Width, Height); a *= full; b *= full; var colour = marks.Count > 0 ? new Vector3(1, .80f, .42f) : new Vector3(.55f, .53f, .50f);
+        void Bar(Vector2 p, Vector2 q, float wide, Vector4 c) { var d = q - p; float l = d.Length(); if (l < .5f) return; d /= l; var s = new Vector2(-d.Y, d.X) * (wide / 2); canvas.AddImageQuad(White, new(p - s, q - s, q + s, p + s), c); }
+        void Dot(Vector2 p) { foreach (var (r, c) in new[] { (11f, new Vector4(0, 0, 0, .5f)), (8f, new Vector4(colour, 1)) }) for (int n = 0; n < 4; n++) { var (s0, c0) = MathF.SinCos(n * MathF.PI / 8); var u = new Vector2(c0, s0) * r; Bar(p - u, p + u, r * .84f, c); } }
+        float length = Vector2.Distance(a, b); if (length > 1) { var d = (b - a) / length; float step = Math.Max(30, length / 40); Bar(a, b, 9, new(0, 0, 0, .35f)); for (float s = 0; s < length; s += step) Bar(a + d * s, a + d * Math.Min(length, s + step * .62f), 5, new(colour, 1)); }
+        foreach (var (p, q) in marks) { Bar(p * full, q * full, 14, new(1, .62f, .16f, .30f)); Bar(p * full, q * full, 6, new(1, .90f, .62f, 1)); } Dot(a); Dot(b);
+        foreach (var (grams, at) in weights)
+        {
+            string text = $"{grams}g"; const int size = 46; const float step = 28; float x = Math.Clamp(at.X * Width, 90, Width - 90) - text.Length * step / 2, y = Math.Clamp(at.Y * Height, 60, Height - 60) - size * .75f; canvas.AddPanel(new(x - 14, y + 2, text.Length * step + 28, size * 1.4f), new(0, 0, 0, .55f));
+            for (int n = 0; n < text.Length; n++) { var t = Side(text[n].ToString(), size); canvas.AddImage(t, new(x + n * step, y, t.Width, t.Height), new(Pale, 1)); }
+        }
+        return canvas.Build();
+    }
     private static readonly Texture2DAsset White = new(1, 1, [255, 255, 255, 255], TextureColorSpace.Data, TextureFilter.Linear, TextureAddress.Repeat, generateMips: false);
     /// <summary>Shown only when asked for: what the finger can do.</summary>
     public UiLayer Help(string[] lines)

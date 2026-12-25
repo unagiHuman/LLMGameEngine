@@ -53,6 +53,13 @@ public sealed class MeatSoft
         Vector3 mean = default; int many = 0; float down = float.MaxValue; for (int i = 0; i < volume.Inside.Length; i++) if (volume.Inside[i] && PieceOf(i) == piece) { mean += At(i); many++; } if (many == 0) return; mean /= many; for (int i = 0; i < volume.Inside.Length; i++) if (volume.Inside[i] && PieceOf(i) == piece) down = Math.Min(down, Vector3.Transform(At(i) - mean, turn).Y);
         var done = new HashSet<int>(); var there = new Vector3(to.X, low - down, to.Y); for (int n = 0; n < cellCount; n++) if (cells[n].Alive && cells[n].Piece == piece) { cells[n].Turn = Quaternion.Normalize(turn * cells[n].Turn); cells[n].Asleep = false; for (int k = 0; k < 8; k++) if (done.Add(corners[n * 8 + k])) { ref var p = ref x[corners[n * 8 + k]]; p = there + Vector3.Transform(p - mean, turn); v[corners[n * 8 + k]] = default; } } Schedule();
     }
+    /// <summary>Moves a whole lump a little aside.</summary>
+    public void Shift(int piece, Vector3 by)
+    {
+        if (piece < 0) return; if (Wake(piece)) Schedule(); var done = new HashSet<int>(); for (int n = 0; n < cellCount; n++) if (cells[n].Alive && cells[n].Piece == piece) for (int k = 0; k < 8; k++) if (done.Add(corners[n * 8 + k])) x[corners[n * 8 + k]] += by;
+    }
+    /// <summary>When set, the blade cuts only these grains.</summary>
+    public bool[]? Chosen;
     public Vector2 PlateMiddle, PlateHalf; public float PlateTop = float.NegativeInfinity;
     /// <summary>No cell counts as emptier than this, so no corner becomes too light to stay calm.</summary>
     public float LeastFill { get; init; } = .2f;
@@ -421,7 +428,7 @@ public sealed class MeatSoft
             {
                 if (!trails.TryGetValue(piece, out var from)) continue; Vector3 origin = a1; int only = piece, last = Math.Min(EdgePoints - 1, (int)MathF.Ceiling(Math.Min(end, endBefore) * (EdgePoints - 1)));
                 // One lump may be folded: the places must also lie near the blade in the world.
-                volume.Allow = i => grainCell[i] >= 0 && cells[grainCell[i]].Piece == only && MathF.Abs(Vector3.Dot(At(i) - origin, normal)) < .008f;
+                volume.Allow = i => grainCell[i] >= 0 && (Chosen is null || Chosen[i]) && cells[grainCell[i]].Piece == only && MathF.Abs(Vector3.Dot(At(i) - origin, normal)) < .008f;
                 for (int k = 0; k < last; k++) severed += volume.CutSweep(from[k], from[k + 1], to[k], to[k + 1]);
             }
             Lap(4); volume.Allow = null; severed += Scrape(a1, b1, end); endBefore = end; trails = next; (a0, b0) = (a1, b1); if (volume.Severed.Count == 0) continue;

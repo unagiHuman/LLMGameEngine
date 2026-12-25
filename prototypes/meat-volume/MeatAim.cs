@@ -3,7 +3,7 @@ using System.Numerics;
 namespace MeatVolumePrototype;
 
 /// <summary>
-/// What the eye needs before a finger acts: the outline of a lump in the picture, and the stretch of a drawn line that lies on it.
+/// What the eye needs before a finger acts: the outline of a lump in the picture.
 /// Places are parts of the picture, 0 to 1 across and down.
 /// </summary>
 internal sealed class MeatAim
@@ -35,22 +35,27 @@ internal sealed class MeatAim
         for (int round = 0; round < 4; round++) { var from = path.ToArray(); for (int n = 0; n < from.Length; n++) path[n] = (from[(n + from.Length - 1) % from.Length] + from[n] * 2 + from[(n + 1) % from.Length]) / 4; }
         int step = Math.Max(2, (path.Count + 119) / 120); return [.. path.Where((_, n) => n % step == 0).Select(At)];
     }
-    public bool Has(Vector2 p) { int x = (int)MathF.Floor(p.X * Wide) + Rim, y = (int)MathF.Floor(p.Y * High) + Rim; return x >= 0 && y >= 0 && x < Nx && y < Ny && on[y * Nx + x]; }
-    /// <summary>How far a place is from the lump, in heights of the picture.</summary>
-    public float Far(Vector2 p)
+}
+
+/// <summary>What a drawn line would do to the lumps it meets, seen from above. Lengths in metres.</summary>
+internal sealed class MeatLine
+{
+    /// <summary>One lump: some of its grains, how much each stands for, and between which heights it lies.</summary>
+    internal sealed record Lump(int Grain, Vector2[] At, float Each, float Low, float High);
+    /// <summary>A lump that parts: from where to where along the line, the weight on either side and the middle of either side.</summary>
+    internal readonly record struct Part(Lump Of, float From, float To, float Left, float Right, Vector2 LeftAt, Vector2 RightAt);
+    public Vector2 Start { get; } public Vector2 Way { get; } public Vector2 Side { get; } public float Length { get; } public List<Part> Parts { get; } = [];
+    /// <summary>Every lump that the line really enters is parted from edge to edge; one that it only grazes is left alone.</summary>
+    public MeatLine(Vector2 a, Vector2 b, IEnumerable<Lump> lumps)
     {
-        float least = 9; for (int y = 0; y < Ny; y++) for (int x = 0; x < Nx; x++) if (on[y * Nx + x]) least = Math.Min(least, ((At(new(x + .5f, y + .5f)) - p) * Tall).LengthSquared()); return MathF.Sqrt(least);
+        Start = a; Length = Vector2.Distance(a, b); if (Length < .004f) return; Way = (b - a) / Length; Side = new(-Way.Y, Way.X);
+        foreach (var lump in lumps)
+        {
+            float from = float.MaxValue, to = float.MinValue; int left = 0, right = 0; Vector2 l = default, r = default;
+            foreach (var p in lump.At) { var d = p - a; float off = Vector2.Dot(d, Side); if (off > 0) { left++; l += p; } else { right++; r += p; } if (MathF.Abs(off) < .003f) { float along = Vector2.Dot(d, Way); from = Math.Min(from, along); to = Math.Max(to, along); } }
+            if (left * lump.Each < 1 || right * lump.Each < 1 || to <= from) continue; float on = Math.Min(to, Length) - Math.Max(from, 0); if (on < Math.Min(.010f, (to - from) * .3f)) continue;
+            Parts.Add(new(lump, from, to, left * lump.Each, right * lump.Each, l / left, r / right));
+        }
     }
-    private static readonly Vector2 Tall = new(16f / 9, 1);
-    /// <summary>
-    /// The cut that a drawn line means. An end that stops short of the edge by less than <paramref name="reach"/> heights of the picture is led to the edge, so that no bridge of meat stays;
-    /// one that stops deep inside stays there. Null when the line does not meet the lump.
-    /// </summary>
-    public (Vector2 A, Vector2 B)? Cut(Vector2 a, Vector2 b, float reach = .13f)
-    {
-        const float step = .003f, over = .025f; var way = (b - a) * Tall; float length = way.Length(); if (length < .01f) return null; way /= length; Vector2 On(float s) => a + way * s / Tall; float first = float.NaN, last = float.NaN;
-        for (float s = 0; s <= length; s += step) if (Has(On(s))) { if (float.IsNaN(first)) first = s; last = s; }
-        if (float.IsNaN(first)) return null; float Lead(float from, float sign) { for (float s = 0; s <= reach; s += step) if (!Has(On(from + sign * s))) return from + sign * (s + over); return from; }
-        return (On(Lead(first, -1)), On(Lead(last, 1)));
-    }
+    public Vector2 At(float along) => Start + Way * along;
 }
