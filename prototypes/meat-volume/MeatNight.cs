@@ -42,6 +42,8 @@ internal sealed class MeatNight(MeatVolume volume, MeatSoft soft, MeatScene scen
     public bool Cutting { get; set; }
     /// <summary>The hide was opened far enough to be drawn off.</summary>
     public bool Open => open;
+    /// <summary>The knife is in the hand: every drag cuts, wherever it begins.</summary>
+    public bool Armed { get; set; }
     /// <summary>Degrees in the coolest part of what is over the fire, or 0 without meat there. On the stick: of the mouthful that would be bitten now.</summary>
     /// <summary>A grain of a loose lump that lies in the fire or beside the rock, or -1; and whether it lies in the fire.</summary>
     public (int Grain, bool Fire) Astray { get; private set; } = (-1, false);
@@ -112,7 +114,7 @@ internal sealed class MeatNight(MeatVolume volume, MeatSoft soft, MeatScene scen
     /// <summary>Call between two steps of the meat, sixty times a second. Looks at the meat four times a second.</summary>
     public void Step(float dt)
     {
-        Since += dt; if (!Playing) return; Time += dt; Rest += dt; scene.Heat.Rests = dish is { Out: true } ? piece => !scene.Spits.Any(s => s.Carries(piece)) : null; scene.Heat.Rested = dish is { Out: true } ? Math.Clamp(Rest / 20, 0, 1) : .35f; if (looked-- > 0) return; looked = 15;
+        Since += dt; if (!Playing || Near || Tasting || Lighting) Armed = false; if (!Playing) return; Time += dt; Rest += dt; scene.Heat.Rests = dish is { Out: true } ? piece => !scene.Spits.Any(s => s.Carries(piece)) : null; scene.Heat.Rested = dish is { Out: true } ? Math.Clamp(Rest / 20, 0, 1) : .35f; if (looked-- > 0) return; looked = 15;
         var lumps = new Dictionary<int, Lump>(); var heat = scene.Heat; var all = new int[MeatLeg.Muscles + 1]; var off = new int[MeatLeg.Muscles + 1]; var bony = new Dictionary<int, bool>();
         for (int i = 0; i < volume.Inside.Length; i += Every)
         {
@@ -128,7 +130,7 @@ internal sealed class MeatNight(MeatVolume volume, MeatSoft soft, MeatScene scen
         for (int kind = 1; kind <= MeatLeg.Muscles; kind++) if (all[kind] > 0 && off[kind] > .7f * all[kind] && freed.Add(kind) && !Done[4]) News = $"{MeatLeg.Names[kind]}が取れた　{off[kind] * Every * gram:F0} g";
         // Meat with the hide still on it is not ready for the fire.
         foreach (int covered in lumps.Keys.Where(p => scene.Skin?.Covers(p) == true).ToArray()) lumps.Remove(covered);
-        float bare = scene.Skin is { } skin ? skin.Free / (float)skin.Points : 1; Done[0] = Lit; Done[1] |= bare > .85f || lumps.Count > 0; Done[2] |= lumps.Count > 0; open |= Slit >= 30;
+        float bare = scene.Skin is { } skin ? skin.Free / (float)skin.Points : 1; Done[0] = Lit; Done[1] |= bare > .85f || lumps.Count > 0; Done[2] |= lumps.Count > 0; if (Slit >= 30 && !Cutting && !open) Armed = false; open |= Slit >= 30;
         // The largest piece over the fire: how far each side has browned.
         Lump? frying = null; int its = -1; if (scene.Fire is { } fire) foreach (var (p, l) in lumps) if ((spit is { ByHand: true } ? (spit.Roasting ? spit : scene.Spits.FirstOrDefault(s => s.Roasting))?.Carries(p) == true : fire.Over(l.Middle) && l.Middle.Y < fire.Top + .07f) && (frying is null || l.Count > frying.Count)) (frying, its) = (l, p);
         // For a moment without meat, as while it is turned or bitten, the eye stays.
@@ -152,7 +154,7 @@ internal sealed class MeatNight(MeatVolume volume, MeatSoft soft, MeatScene scen
         if (this.frying && spit is { ByHand: true } && !Near && !handled && Now is Aim.Grill or Aim.Eat && hottest >= 52) { Hint = hottest < 58.5f ? "火の肉が食べごろ！　「火に寄る」で見に行く" : "火の肉が焼けすぎる！　「火に寄る」で見に行く"; return; }
         if (Serving && Now is Aim.Grill or Aim.Eat && Serving)
         {
-            Hint = scene.Busy ? "" : OnDish == 0 ? Done[4] ? "次の肉を焼くか、「ごちそうさま」で終える" : "皿が空になった。「台を見る」で戻る" : Tasting ? "食べたい肉をクリックする" : !divided ? Rest < 20 ? "少し休ませると、切った時に肉汁が逃げにくい" : "落ち着いた。肉の外から、長い方を横切って薄く切る" : Salted > Taste.Salty ? "塩がかなり多い。このまま食べるなら「いただきます」" : Salted < .35f ? "肉をつまんで並べる。右の塩をつまんで振る" : "好きに盛れたら「いただきます」"; return;
+            Hint = scene.Busy ? "" : OnDish == 0 ? Done[4] ? "次の肉を焼くか、「ごちそうさま」で終える" : "皿が空になった。「台を見る」で戻る" : Tasting ? "食べたい肉をクリックする" : !divided ? Rest < 20 ? "少し休ませると、切った時に肉汁が逃げにくい" : Armed ? "長い方を横切って、薄く切る" : "落ち着いた。手前の包丁を取って、薄く切る" : Salted > Taste.Salty ? "塩がかなり多い。このまま食べるなら「いただきます」" : Salted < .35f ? "肉をつまんで並べる。右の塩をつまんで振る" : "好きに盛れたら「いただきます」"; return;
         }
         Hint = Now switch
         {
@@ -161,7 +163,7 @@ internal sealed class MeatNight(MeatVolume volume, MeatSoft soft, MeatScene scen
             Aim.Hide when !open => Slit > 0 && !Cutting ? "切れ目が短い。脚の端から端まで、続けてなぞる" : "脚の外から、端から端まで長くなぞって切る",
             Aim.Hide when bare < .10f => "切れ目の端をつまんで、外へ引く",
             Aim.Hide => "引き続けると、包丁が付け根をはがしていく。反対側もめくる",
-            Aim.Meat => "筋肉をつかんで引き離す。肉の外からなぞると切れる",
+            Aim.Meat => "筋肉をつかんで引き離す。切る時は、岩の奥の包丁を取る",
             _ when lumps.Count == 0 => Done[4] ? "肉をもっと外すか、「ごちそうさま」で終える" : "",
             _ when spit is { ByHand: true, Now: MeatSpit.Hold.Hand } => spit.Refused ? "この肉は棒には大きすぎる。切り分けよう" : "棒の先を肉に当てて押し込む。端から縦に刺すと安定する",
             _ when spit is { ByHand: true, Now: MeatSpit.Hold.Press } => "ぐっと押し込む",
@@ -169,7 +171,7 @@ internal sealed class MeatNight(MeatVolume volume, MeatSoft soft, MeatScene scen
             _ when handled && spit is { ByHand: true, Loaded: true } => spit.Now == MeatSpit.Hold.Carried ? "火のそばで離すと、棒が地面に立つ" : "刺した肉をつかんで、火のそばへ運ぶ",
             _ when frying is not null && Board && Spare => More(lumps) ? "もう 1 本の棒にも肉を刺すと、並べて焼ける" : "焼ける間に、次の肉を外して、もう 1 本の棒に刺せる",
             _ when frying is null && spit is { ByHand: true } && !Done[4] && best < 48 && lumps.Values.Any(l => l.Count * Every * gram <= MeatSpit.Heaviest) => "手前の木の棒をつかみ、肉に刺す",
-            _ when frying is null => Done[4] ? spit is { ByHand: true } ? "次の肉を棒に刺すか、「ごちそうさま」で終える" : spit is not null ? "次の肉を焚き火へ運ぶか、「ごちそうさま」で終える" : "次の肉を網へ運ぶか、「ごちそうさま」で終える" : best >= 48 ? "肉をつかみ、手前へ引き寄せて食べる" : spit is not null && lumps.Values.All(l => l.Count * Every * gram > MeatSpit.Heaviest) ? (spit.ByHand ? "棒" : "串") + "には大きすぎる。肉の外からなぞって切り分ける" : spit is not null ? "肉をつかんで焚き火の上へ運ぶ。串に刺して焼く" : "肉をつかんで網へ運ぶ。外からなぞって薄く切ると早く焼ける",
+            _ when frying is null => Done[4] ? spit is { ByHand: true } ? "次の肉を棒に刺すか、「ごちそうさま」で終える" : spit is not null ? "次の肉を焚き火へ運ぶか、「ごちそうさま」で終える" : "次の肉を網へ運ぶか、「ごちそうさま」で終える" : best >= 48 ? "肉をつかみ、手前へ引き寄せて食べる" : spit is not null && lumps.Values.All(l => l.Count * Every * gram > MeatSpit.Heaviest) ? spit.ByHand ? Armed ? "肉をなぞって切り分ける" : "棒には大きすぎる。岩の奥の包丁を取って、切り分ける" : "串には大きすぎる。肉の外からなぞって切り分ける" : spit is not null ? "肉をつかんで焚き火の上へ運ぶ。串に刺して焼く" : "肉をつかんで網へ運ぶ。外からなぞって薄く切ると早く焼ける",
             _ when frying.Black > .30f * frying.Skin => spit is { ByHand: true } ? "焦げてきた！　棒をつかんで、火から離す" : "焦げてきた！　火から離そう",
             _ when frying.Low > 0 && frying.High > 0 && frying.Under / frying.Low > .28f && frying.Over / frying.High < .12f => spit is not null ? "下の面に焼き目がついた。串を回す" : "下の面に焼き目がついた。肉をクリックして裏返す",
             _ when spit is { ByHand: true } && core < 48 && Since < 14 => "肉を左右になぞって回す。棒をつかむと、火に近づけたり離したりできる",
