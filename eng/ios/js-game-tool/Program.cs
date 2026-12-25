@@ -128,7 +128,7 @@ internal static partial class Screen
         }
         // 2. An iPhone's screen: three pixels per point, drawn at two; fingers, pause, a new size, real sound.
         (width, height) = (2868, 1320); layer = Layer(width, height, 3);
-        using (var game = new JsScreenGame(layer, width, height, 3, new() { Folder = folder, Query = query, Game = Tool.Game(query) }))
+        using (var game = new JsScreenGame(layer, width, height, 3, new() { Folder = folder, Query = query, Game = Tool.Game(query), RecordPipelines = true }))
         {
             Check($"draws {game.RenderSize}", game.RenderSize == (1912, 880));
             var script = new List<double>(); byte[] before = null;
@@ -154,6 +154,8 @@ internal static partial class Screen
             for (int i = 0; i < 8; i++) { Play(30); Between(.3); } // garbage collections happen here
             script.Sort(); Console.WriteLine($"script {script[script.Count / 2]:F2} ms median, {script[(int)(script.Count * .95)]:F2} ms 95 %, GPU {game.GpuMilliseconds:F2} ms");
             Check($"no page errors ({game.Errors})", game.Errors == 0);
+            // What the app makes ready while it loads (build-js-game-package.sh puts it into the packed game).
+            string list = Path.Combine(output, "pipelines.txt"); File.Delete(list); Console.WriteLine($"JS_PIPELINES {game.WritePipelineList(list)}{(game.PipelineListSummary is { } made ? ", " + made : "")}");
         }
         Console.WriteLine(bad == 0 ? "JS_SCREEN PASS" : $"JS_SCREEN FAIL {bad}"); return bad == 0 ? 0 : 1;
     }

@@ -198,14 +198,15 @@ unsafe sealed class Gpu {
         else pushKhr.CmdPushDescriptorSet(Cmd, point, layout, 0, count, writes);
     }
     public double PipelineMs; public bool UsesDriverCache;
-    public Pipeline CreatePipeline(GraphicsPipelineCreateInfo* ci) {
+    /// <summary>counted: the render thread. Others may call it at the same time; their time is not part of a frame.</summary>
+    public Pipeline CreatePipeline(GraphicsPipelineCreateInfo* ci, bool counted = true) {
         Pipeline pipe;
         long t = System.Diagnostics.Stopwatch.GetTimestamp();
         var cache = Renderer.RecorderPipelineCache;
-        UsesDriverCache = cache.Handle != 0;
+        if (counted) UsesDriverCache = cache.Handle != 0;
         if (cache.Handle == 0) Check(vk.CreateGraphicsPipelines(Device, default, 1, ci, null, &pipe));
         else lock (Renderer.RecorderPipelineCacheAccess) Check(vk.CreateGraphicsPipelines(Device, cache, 1, ci, null, &pipe));
-        PipelineMs += System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds;
+        if (counted) PipelineMs += System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds;
         return pipe;
     }
     public Pipeline CreateComputePipeline(ComputePipelineCreateInfo* ci) {

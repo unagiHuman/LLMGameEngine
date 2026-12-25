@@ -34,12 +34,14 @@ unsafe sealed partial class Executor {
             var vs = (uint[])vs0.Clone(); var fs = (uint[])fs0.Clone();
             BuildProgram(p, vs, fs, notes);
             p.VsWords = vs; p.FsWords = fs;
+            if (compiler.PackageName(vs0) is { } vn && compiler.PackageName(fs0) is { } fn) p.PackageName = vn + " " + fn;
             p.UsesWindowY = UsesWindowY(fs);
             (p.FsOutputs, p.FsNotFloat) = new Spirv(fs).FragmentOutputs();
             if (p.UsesWindowY) {
                 // A second fragment stage for drawing straight into the y-flipped engine output; same interface, so the
                 // same reflection patches apply (BuildProgram on copies).
-                var ff = (uint[])compiler.Compile(FlipWindowY(fsSrc), false, out double flipMs, out _).Clone();
+                var ff0 = compiler.Compile(FlipWindowY(fsSrc), false, out double flipMs, out _); var ff = (uint[])ff0.Clone();
+                if (p.PackageName != null) p.PackageName = compiler.PackageName(ff0) is { } n ? p.PackageName + " " + n : null;
                 fms += flipMs;
                 BuildProgram(new GlProgram { Id = id }, (uint[])vs0.Clone(), ff, new HashSet<string>());
                 p.FsFlipWords = ff;
@@ -102,7 +104,7 @@ unsafe sealed partial class Executor {
             "#define gl_FragCoord vec4(gl_FragCoord.x, j2_windowHeight - gl_FragCoord.y, gl_FragCoord.z, gl_FragCoord.w)\n#define dFdy(x) (-dFdy(x))");
         return string.Join('\n', lines);
     }
-    static void BuildProgram(GlProgram p, uint[] vsw, uint[] fsw, HashSet<string> Unsupported) {
+    internal static void BuildProgram(GlProgram p, uint[] vsw, uint[] fsw, HashSet<string> Unsupported) {
         var vs = new Spirv(vsw); var fs = new Spirv(fsw);
         // varyings: match fragment inputs to vertex outputs by name, patch locations
         var vouts = vs.Io(3);
@@ -172,7 +174,9 @@ unsafe sealed partial class Executor {
         }
     }
     // Render thread: modules and layouts for a linked program.
-    void CreateProgramObjects(GlProgram p) {
+    void CreateProgramObjects(GlProgram p) => CreateProgramObjects(g, p);
+    internal static void CreateProgramObjects(Gpu g, GlProgram p) {
+        var vk = g.vk; ShaderModule Module(uint[] words) => Executor.Module(g, words);
         p.Vs = Module(p.VsWords); if (!p.IsCompute) p.Fs = Module(p.FsWords);
         var both = p.IsCompute ? ShaderStageFlags.ComputeBit : ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit;
         if (p.FsFlipWords != null) p.FsFlip = Module(p.FsFlipWords);
@@ -196,15 +200,19 @@ unsafe sealed partial class Executor {
         p.LocByName[name] = p.Id * 65536 + p.Locs.Count;
         p.Locs.Add((u, element));
     }
-    ShaderModule Module(uint[] words) {
+    static ShaderModule Module(Gpu g, uint[] words) {
         fixed (uint* pw = words) {
             var ci = new ShaderModuleCreateInfo { SType = StructureType.ShaderModuleCreateInfo, CodeSize = (nuint)(words.Length * 4), PCode = pw };
-            ShaderModule m; Gpu.Check(vk.CreateShaderModule(g.Device, &ci, null, &m)); return m;
+            ShaderModule m; Gpu.Check(g.vk.CreateShaderModule(g.Device, &ci, null, &m)); return m;
         }
     }
     void DestroyProgram(GlProgram p) {
         if (p.Motion is { MotionReady: true } motion) DestroyProgram(motion);
         if (p.ComputePipe.Handle != 0) vk.DestroyPipeline(g.Device, p.ComputePipe, null);
+        DestroyProgramObjects(g, p);
+    }
+    internal static void DestroyProgramObjects(Gpu g, GlProgram p) {
+        var vk = g.vk;
         if (p.Vs.Handle != 0) vk.DestroyShaderModule(g.Device, p.Vs, null);
         if (p.Fs.Handle != 0) vk.DestroyShaderModule(g.Device, p.Fs, null);
         if (p.FsFlip.Handle != 0) vk.DestroyShaderModule(g.Device, p.FsFlip, null);
@@ -613,9 +621,20 @@ unsafe sealed partial class Executor {
                 }
             }
         var key = sbKey.ToString();
-        if (!layoutIds.TryGetValue(key, out int id)) { id = layouts.Count; layouts.Add((bs.ToArray(), at.ToArray())); layoutIds[key] = id; }
+        if (!layoutIds.TryGetValue(key, out int id)) { id = layouts.Count; layouts.Add((bs.ToArray(), at.ToArray())); layoutNames.Add(key); layoutIds[key] = id; }
         vao.CacheProgram = p.Id; vao.CacheVersion = vao.Version; vao.CacheLayout = id;
         return id;
+    }
+    readonly List<string> layoutNames = new();
+    /// <summary>The vertex layout from the name <see cref="VertexLayout"/> gives it.</summary>
+    internal static (VertexInputBindingDescription[], VertexInputAttributeDescription[]) ParseLayout(string name) {
+        var bs = new List<VertexInputBindingDescription>(); var at = new List<VertexInputAttributeDescription>();
+        foreach (string item in name.Split(';', StringSplitOptions.RemoveEmptyEntries)) {
+            var v = item.Split(':'); uint loc = uint.Parse(v[0]); bool off = v[1] == "g";
+            bs.Add(new VertexInputBindingDescription(loc, off ? 0 : uint.Parse(v[2]), !off && int.Parse(v[3]) > 0 ? VertexInputRate.Instance : VertexInputRate.Vertex));
+            at.Add(new VertexInputAttributeDescription(loc, loc, off ? Format.R32G32B32A32Sfloat : (Format)int.Parse(v[1]), 0));
+        }
+        return (bs.ToArray(), at.ToArray());
     }
     static BlendFactor Factor(int f) => f switch {
         0 => BlendFactor.Zero, 1 => BlendFactor.One, 0x300 => BlendFactor.SrcColor, 0x301 => BlendFactor.OneMinusSrcColor, 0x302 => BlendFactor.SrcAlpha,
@@ -637,57 +656,70 @@ unsafe sealed partial class Executor {
                  | (FrontFaceCw ? 0 : 1) << 7 | colorMask << 8 | (polyOffset ? 1 : 0) << 12 | (alphaToCoverage && renderSamples > 1 ? 1 : 0) << 13;
         var key = new PipeKey(p.Id, layout, blendBits, funcs, dr, renderColorFmts, (int)renderDepthFmt, mode, renderSamples, p.MotionOf != null ? (int)(renderExtent.Width << 16 | renderExtent.Height) : renderFlip && p.FsFlip.Handle != 0 ? (int)renderExtent.Height : 0);
         if (pipelines.TryGetValue(key, out var pipe)) return pipe;
-        var (bs, at) = layouts[layout];
+        var state = new PipeState(blend, srcRgb, dstRgb, srcA, dstA, eqRgb, eqA, depthTest, depthMask, depthFunc, cull, cullMode, FrontFaceCw, colorMask, polyOffset, alphaToCoverage, renderColorFmts, renderDrawMask, (int)renderDepthFmt, mode, renderSamples);
+        // The app's own list of pipelines, being made since its start (PipelineList).
+        string name = p.PackageName != null && !renderMotion ? PipelineList.Name(p.PackageName, layoutNames[layout], state, key.FlipHeight != 0) : null;
+        if (name != null) PipelineNames?.Add(name);
+        if (name != null && Prepared != null) pipe = Prepared.Take(name, key.FlipHeight);
+        bool flipped = pipe.Handle != 0 && key.FlipHeight != 0;
+        if (pipe.Handle == 0) pipe = MakePipeline(g, p, layouts[layout].b, layouts[layout].a, state, p.MotionOf == null ? key.FlipHeight : 0, renderExtent, out flipped, renderMotion, true);
+        if (flipped) FlippedPipelines++;
+        pipelines[key] = pipe; PipelinesCreated++;
+        return pipe;
+    }
+    /// <summary>The pipelines made before they are needed; the names of those needed, in order, for a list of them.</summary>
+    public PipelineList Prepared; public List<string> PipelineNames;
+    /// <summary>Any thread. flip: the height of the engine output for the stage that draws straight into it, else 0; counted: the render thread's own time.</summary>
+    internal static Pipeline MakePipeline(Gpu g, GlProgram p, VertexInputBindingDescription[] bs, VertexInputAttributeDescription[] at, PipeState s, int flip, Extent2D size0, out bool flipped, bool motion = false, bool counted = false) {
+        flipped = false; var depth = (Format)s.DepthFmt;
         var stages = stackalloc PipelineShaderStageCreateInfo[2];
         stages[0] = new PipelineShaderStageCreateInfo { SType = StructureType.PipelineShaderStageCreateInfo, Stage = ShaderStageFlags.VertexBit, Module = p.Vs, PName = (byte*)Main };
         stages[1] = new PipelineShaderStageCreateInfo { SType = StructureType.PipelineShaderStageCreateInfo, Stage = ShaderStageFlags.FragmentBit, Module = p.Fs, PName = (byte*)Main };
-        float flipHeight = key.FlipHeight;
+        float flipHeight = flip;
         var flipEntry = new SpecializationMapEntry(7, 0, 4);
         var flipSpec = new SpecializationInfo(1, &flipEntry, 4, &flipHeight);
         // A motion program computes where the pixel is from the size of the target.
-        var sizeEntries = stackalloc SpecializationMapEntry[2] { new(8, 0, 4), new(9, 4, 4) }; var size = stackalloc float[2] { renderExtent.Width, renderExtent.Height };
+        var sizeEntries = stackalloc SpecializationMapEntry[2] { new(8, 0, 4), new(9, 4, 4) }; var size = stackalloc float[2] { size0.Width, size0.Height };
         var sizeSpec = new SpecializationInfo(2, sizeEntries, 8, size);
         if (p.MotionOf != null) stages[1].PSpecializationInfo = &sizeSpec;
-        else if (key.FlipHeight != 0) { stages[1].Module = p.FsFlip; stages[1].PSpecializationInfo = &flipSpec; FlippedPipelines++; }
+        else if (flip != 0) { stages[1].Module = p.FsFlip; stages[1].PSpecializationInfo = &flipSpec; flipped = true; }
         fixed (VertexInputBindingDescription* pb = bs) fixed (VertexInputAttributeDescription* pa = at) {
             var vi = new PipelineVertexInputStateCreateInfo { SType = StructureType.PipelineVertexInputStateCreateInfo, VertexBindingDescriptionCount = (uint)bs.Length, PVertexBindingDescriptions = pb, VertexAttributeDescriptionCount = (uint)at.Length, PVertexAttributeDescriptions = pa };
-            var ia = new PipelineInputAssemblyStateCreateInfo { SType = StructureType.PipelineInputAssemblyStateCreateInfo, Topology = Topology(mode) };
+            var ia = new PipelineInputAssemblyStateCreateInfo { SType = StructureType.PipelineInputAssemblyStateCreateInfo, Topology = Topology(s.Mode) };
             var clip = new PipelineViewportDepthClipControlCreateInfoEXT { SType = StructureType.PipelineViewportDepthClipControlCreateInfoExt, NegativeOneToOne = true };
             var vp = new PipelineViewportStateCreateInfo { SType = StructureType.PipelineViewportStateCreateInfo, ViewportCount = 1, ScissorCount = 1, PNext = g.ClipControl ? &clip : null };
             var rs = new PipelineRasterizationStateCreateInfo {
-                SType = StructureType.PipelineRasterizationStateCreateInfo, PolygonMode = PolygonMode.Fill, LineWidth = 1, DepthBiasEnable = polyOffset,
-                CullMode = !cull ? CullModeFlags.None : cullMode == 0x404 ? CullModeFlags.FrontBit : cullMode == 0x405 ? CullModeFlags.BackBit : CullModeFlags.FrontAndBack,
+                SType = StructureType.PipelineRasterizationStateCreateInfo, PolygonMode = PolygonMode.Fill, LineWidth = 1, DepthBiasEnable = s.PolyOffset,
+                CullMode = !s.Cull ? CullModeFlags.None : s.CullMode == 0x404 ? CullModeFlags.FrontBit : s.CullMode == 0x405 ? CullModeFlags.BackBit : CullModeFlags.FrontAndBack,
                 // GL window y == framebuffer y (no flip), so GL's CCW is Vulkan's clockwise; the flipped engine output inverts it.
-                FrontFace = FrontFaceCw ? FrontFace.Clockwise : FrontFace.CounterClockwise
+                FrontFace = s.FrontFaceCw ? FrontFace.Clockwise : FrontFace.CounterClockwise
             };
             // GL: alpha to coverage only acts on a multisampled framebuffer (with one sample it has no effect).
-            var msaa = new PipelineMultisampleStateCreateInfo { SType = StructureType.PipelineMultisampleStateCreateInfo, RasterizationSamples = (SampleCountFlags)renderSamples, AlphaToCoverageEnable = alphaToCoverage && renderSamples > 1 };
-            var ds = new PipelineDepthStencilStateCreateInfo { SType = StructureType.PipelineDepthStencilStateCreateInfo, DepthTestEnable = depthTest, DepthWriteEnable = depthTest && depthMask, DepthCompareOp = (CompareOp)(depthFunc - 0x200) };
+            var msaa = new PipelineMultisampleStateCreateInfo { SType = StructureType.PipelineMultisampleStateCreateInfo, RasterizationSamples = (SampleCountFlags)s.Samples, AlphaToCoverageEnable = s.AlphaToCoverage && s.Samples > 1 };
+            var ds = new PipelineDepthStencilStateCreateInfo { SType = StructureType.PipelineDepthStencilStateCreateInfo, DepthTestEnable = s.DepthTest, DepthWriteEnable = s.DepthTest && s.DepthMask, DepthCompareOp = (CompareOp)(s.DepthFunc - 0x200) };
             // GL has one blend state and one colour mask for all draw buffers.
             var blendState = new PipelineColorBlendAttachmentState {
-                BlendEnable = blend, SrcColorBlendFactor = blend ? Factor(srcRgb) : BlendFactor.One, DstColorBlendFactor = blend ? Factor(dstRgb) : BlendFactor.Zero, ColorBlendOp = Eq(eqRgb),
-                SrcAlphaBlendFactor = blend ? Factor(srcA) : BlendFactor.One, DstAlphaBlendFactor = blend ? Factor(dstA) : BlendFactor.Zero, AlphaBlendOp = Eq(eqA),
-                ColorWriteMask = (ColorComponentFlags)colorMask
+                BlendEnable = s.Blend, SrcColorBlendFactor = s.Blend ? Factor(s.SrcRgb) : BlendFactor.One, DstColorBlendFactor = s.Blend ? Factor(s.DstRgb) : BlendFactor.Zero, ColorBlendOp = Eq(s.EqRgb),
+                SrcAlphaBlendFactor = s.Blend ? Factor(s.SrcA) : BlendFactor.One, DstAlphaBlendFactor = s.Blend ? Factor(s.DstA) : BlendFactor.Zero, AlphaBlendOp = Eq(s.EqA),
+                ColorWriteMask = (ColorComponentFlags)s.ColorMask
             };
-            uint colors = 32u - (uint)System.Numerics.BitOperations.LeadingZeroCount((uint)renderDrawMask);
+            uint colors = 32u - (uint)System.Numerics.BitOperations.LeadingZeroCount((uint)s.DrawMask);
             var cba = stackalloc PipelineColorBlendAttachmentState[MaxColorAttachments]; var cf = stackalloc Format[MaxColorAttachments];
-            for (int k = 0; k < colors; k++) { cba[k] = blendState; cf[k] = (Format)(byte)(renderColorFmts >> 8 * k); }
-            if (renderMotion) cba[MotionShaders.Slot] = new() { ColorWriteMask = p.MotionOf != null ? ColorComponentFlags.RBit | ColorComponentFlags.GBit : 0 };
+            for (int k = 0; k < colors; k++) { cba[k] = blendState; cf[k] = (Format)(byte)(s.ColorFmts >> 8 * k); }
+            if (motion) cba[MotionShaders.Slot] = new() { ColorWriteMask = p.MotionOf != null ? ColorComponentFlags.RBit | ColorComponentFlags.GBit : 0 };
             var cb = new PipelineColorBlendStateCreateInfo { SType = StructureType.PipelineColorBlendStateCreateInfo, AttachmentCount = colors, PAttachments = cba };
             var dyn = stackalloc DynamicState[] { DynamicState.Viewport, DynamicState.Scissor, DynamicState.DepthBias, DynamicState.BlendConstants };
             var dy = new PipelineDynamicStateCreateInfo { SType = StructureType.PipelineDynamicStateCreateInfo, DynamicStateCount = 4, PDynamicStates = dyn };
             var rinfo = new PipelineRenderingCreateInfo {
                 SType = StructureType.PipelineRenderingCreateInfo, ColorAttachmentCount = colors, PColorAttachmentFormats = cf,
-                DepthAttachmentFormat = renderDepthFmt, StencilAttachmentFormat = HasStencil(renderDepthFmt) ? renderDepthFmt : Format.Undefined
+                DepthAttachmentFormat = depth, StencilAttachmentFormat = HasStencil(depth) ? depth : Format.Undefined
             };
             var ci = new GraphicsPipelineCreateInfo {
                 SType = StructureType.GraphicsPipelineCreateInfo, PNext = &rinfo, StageCount = 2, PStages = stages, PVertexInputState = &vi, PInputAssemblyState = &ia,
                 PViewportState = &vp, PRasterizationState = &rs, PMultisampleState = &msaa, PDepthStencilState = &ds, PColorBlendState = &cb, PDynamicState = &dy, Layout = p.Layout
             };
-            pipe = g.CreatePipeline(&ci);
+            return g.CreatePipeline(&ci, counted);
         }
-        pipelines[key] = pipe; PipelinesCreated++;
-        return pipe;
     }
     void Draw(int mode, int first, int count, int type, bool indexed, int instances) {
         var p = program;

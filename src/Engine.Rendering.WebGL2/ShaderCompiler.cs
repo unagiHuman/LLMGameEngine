@@ -14,7 +14,10 @@ unsafe sealed class ShaderCompiler : IDisposable {
     CompileOptions* options;
     readonly SpirvPackage package; readonly bool packageOptional;
     public readonly string PackageNote; public int PackageHits, PackageMisses; public int PackageCount => package?.Count ?? 0;
-    readonly Dictionary<string, uint[]> cache = new();
+    readonly Dictionary<string, uint[]> cache = new(); readonly Dictionary<uint[], string> names = new(); // by reference
+    public SpirvPackage Package => package;
+    /// <summary>What a shader from <see cref="Compile"/> is called in the package, null when it did not come from there.</summary>
+    public string PackageName(uint[] words) => names.GetValueOrDefault(words);
     public int Compiled, CacheHits, ZeroInitialized, NoContraction; public double TotalMs;
     public readonly List<string> Rewrites = new();
     readonly SpirvDiskCache disk;
@@ -86,7 +89,7 @@ unsafe sealed class ShaderCompiler : IDisposable {
         if (cache.TryGetValue(key, out var hit)) { CacheHits++; ms = 0; return hit; }
         ms = 0;
         if (package != null) {
-            if (package.Find(key) is { } packed) { PackageHits++; cache[key] = packed; ms = Stopwatch.GetElapsedTime(t).TotalMilliseconds; return packed; }
+            if (package.Find(key, out string name) is { } packed) { PackageHits++; names[packed] = name; cache[key] = packed; ms = Stopwatch.GetElapsedTime(t).TotalMilliseconds; return packed; }
             if (!packageOptional) throw SpirvPackage.Missing(key, vertex, package.Path);
             PackageMisses++;
         }
