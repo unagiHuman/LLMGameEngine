@@ -24,7 +24,8 @@ internal sealed class WebAudioHost : IDisposable
     private readonly List<Context> contexts = [];
     private readonly bool stepped;
     private readonly string tapPath;
-    private static (double Rate, string Device)? probed;
+    // The device's rate is asked for while the page loads (opening Windows' audio takes some 70 ms); a page without sound does not wait for it.
+    private static Task<(double Rate, string Device)> probed;
     public int Decoded, DecodeFailures, OfflineRenders;
     private readonly float[] stepLeft = new float[WebAudioGraph.Quantum], stepRight = new float[WebAudioGraph.Quantum], stepMix = new float[WebAudioGraph.Quantum * 2];
 
@@ -32,6 +33,7 @@ internal sealed class WebAudioHost : IDisposable
     public WebAudioHost(bool stepped, int generation = 1)
     {
         this.stepped = stepped;
+        if (!stepped) probed ??= Task.Run(WasapiOutput.Probe);
         string tap = Environment.GetEnvironmentVariable("ENGINE_JS_AUDIO_PCM");
         tapPath = string.IsNullOrEmpty(tap) || generation <= 1 ? tap : Path.ChangeExtension(tap, null) + "-gen" + generation + Path.GetExtension(tap);
     }
@@ -177,13 +179,13 @@ internal sealed class WebAudioHost : IDisposable
             if (rate <= 0)
             {
                 // Chrome: the device's mix rate. A fixed-step run does not open the device; it still asks for its rate.
-                probed ??= WasapiOutput.Probe();
-                rate = probed.Value.Rate;
+                probed ??= Task.Run(WasapiOutput.Probe);
+                rate = probed.GetAwaiter().GetResult().Rate;
             }
             c.Graph = new WebAudioGraph(rate);
             bool first = !contexts.Exists(x => !x.Offline);
             if (stepped) { c.Stepped = true; if (first && !string.IsNullOrEmpty(tapPath)) c.Tap = new PcmTap(tapPath) { Rate = (int)rate }; }
-            else { c.Output = WasapiOutput.Start(c.Graph, first ? tapPath : null); if (held) c.Output.Hold(true); }
+            else { c.Output = WasapiOutput.Start(c.Graph, first ? tapPath : null, wait: !OperatingSystem.IsWindows()); if (held) c.Output.Hold(true); }
         }
         else c.Graph = new WebAudioGraph(rate);
         contexts.Add(c);

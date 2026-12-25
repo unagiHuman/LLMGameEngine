@@ -304,7 +304,12 @@ internal sealed class JsGameHost : IDisposable
         string title = options.Title ?? TitleOf(File.ReadAllText(html)) ?? Path.GetFileNameWithoutExtension(Environment.ProcessPath ?? "game");
         int w = args.Width > 0 ? args.Width : options.Width, h = args.Height > 0 ? args.Height : options.Height;
         bool visible = !(args.Deterministic || args.Hidden);
-        backend = new WebGl2Backend(new WebGl2BackendOptions { CanvasWidth = 300, CanvasHeight = 150, DrawsWholeFrame = true, ShaderPackage = args.ShaderPackage });
+        // build-game.ps1 puts the game's translated shaders here (shader-package.json): they only save time, so a shader that is
+        // not among them is translated now. --shader-package names a file that must have them all.
+        string packed = Path.Combine(root, "shaders.pkg");
+        bool ownPackage = args.ShaderPackage == null && args.ShaderPackageOut == null && File.Exists(packed);
+        backend = new WebGl2Backend(new WebGl2BackendOptions { CanvasWidth = 300, CanvasHeight = 150, DrawsWholeFrame = true, ShaderPackage = ownPackage ? packed : args.ShaderPackage, ShaderPackageOptional = ownPackage });
+        if (backend.ShaderPackageSummary() is { } package && package.TryGetValue("notUsed", out object why)) Console.Error.WriteLine("warn: JS_GAME_SHADER_PACKAGE_NOT_USED " + why);
         placeholder = current = Placeholder();
         ui = new JsHtmlUi { Note = n => Console.Error.WriteLine("warn: " + n) };
         if (args.Stats != null) gpuStatistics = new GpuFrameStatistics();
@@ -315,7 +320,13 @@ internal sealed class JsGameHost : IDisposable
         // macOS keeps windows and their events on the process's main thread: there this thread owns the window and pumps it
         // between frames, and the present thread owns the renderer and the presenter.
         if (MainThreadWindow) { CreateWindow(title, w, h, visible); present.Invoke(CreatePresenter); }
-        else present.Invoke(() => { CreateWindow(title, w, h, visible); CreatePresenter(); });
+        else
+        {
+            present.Invoke(() => CreateWindow(title, w, h, visible));
+            // The GPU's driver and the script runtime take about as long to start: at the same time.
+            present.Begin(CreatePresenter);
+            try { firstHost = NewHost(1); } finally { try { present.Wait(); } catch { firstHost?.Dispose(); throw; } }
+        }
         if (args.Dev != null && JsWebGl2Host.Bundle != null) throw new JsGameException("JS_GAME_DEV_BUNDLE: --dev reloads the game's module files; it does not work with --js-bundle (a file made from them)");
         if (args.Dev != null) dev = new JsDevWatcher(args.Dev, root, options.Html, args.ComputeTools);
         if (args.InputReplay != null)
@@ -483,6 +494,10 @@ internal sealed class JsGameHost : IDisposable
     // Main thread: complete the presented frame (after the one in flight).
     private void EndPresent() => present.Invoke(endPresent);
 
+    // Made while the presenter was being made, for the first page.
+    private JsWebGl2Host firstHost;
+    private JsWebGl2Host NewHost(int gen) => new(backend, Submit, Path.Combine(root, JsWebGl2Host.LibNodeFileName), ringParts: presentOverlap ? 2 : 1, replacesPage: gen > 1);
+
     // A page in a new Node runtime. A reload loads beside the running page, which is replaced only when this succeeds.
     private JsWebGl2Host Load(int gen, out string failure)
     {
@@ -494,7 +509,7 @@ internal sealed class JsGameHost : IDisposable
             Ui = options.HtmlUi,
         }, JsGameJson.Default.JsGameConfig);
         if (gen > 1) backend.BeginContext();
-        var next = new JsWebGl2Host(backend, Submit, Path.Combine(root, JsWebGl2Host.LibNodeFileName), ringParts: presentOverlap ? 2 : 1, replacesPage: gen > 1);
+        var next = firstHost ?? NewHost(gen); firstHost = null;
         var pageAudio = new Audio.WebAudioHost(args.Deterministic, gen); var pageMedia = new Audio.MediaHost(pageAudio, args.Deterministic);
         next.LoadTimeout = TimeSpan.FromMinutes(2);
         context.Reloading = gen > 1;
@@ -984,7 +999,7 @@ internal sealed class JsGameHost : IDisposable
         {
             ["runtime"] = System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported ? "CoreCLR" : "NativeAOT",
             ["output"] = $"{presenter.OutputExtent.Width}x{presenter.OutputExtent.Height}", ["devicePixelRatio"] = dpr, ["presentPath"] = args.PresentPath.ToString(), ["presentPathFallback"] = presentPathFallback ?? "", ["powerThrottling"] = args.PowerThrottling,
-            ["draws"] = backend.Draws, ["pipelines"] = backend.PipelinesCreated, ["pipelineCreateMs"] = backend.PipelineCreateMilliseconds, ["pipelineCache"] = PipelineCache(), ["shadersCompiled"] = backend.ShadersCompiled, ["unfusedArithmetic"] = backend.UnfusedArithmetic,
+            ["draws"] = backend.Draws, ["pipelines"] = backend.PipelinesCreated, ["pipelineCreateMs"] = backend.PipelineCreateMilliseconds, ["pipelineCache"] = PipelineCache(), ["shadersCompiled"] = backend.ShadersCompiled, ["shaderPackage"] = backend.ShaderPackageSummary(), ["unfusedArithmetic"] = backend.UnfusedArithmetic,
             ["unsupported"] = backend.Unsupported(), ["linkNotes"] = backend.LinkNotes.Order().ToArray(), ["contextResets"] = backend.ContextResets, ["backendMemoryBytes"] = backend.LedgerBytes,
             ["page"] = JsonDocument.Parse(js.Call("finish")).RootElement,
         };

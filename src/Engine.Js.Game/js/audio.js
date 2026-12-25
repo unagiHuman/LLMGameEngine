@@ -550,7 +550,8 @@ export function installAudio(win, A) {
       if (o.sinkId) unsupported('sinkId', 'AudioContext sinkId');
       super(A.context(o.sampleRate ?? 0, false), 2);
       const info = A.info(this._id);
-      if (info.error) console.warn(info.error);
+      // The device opens on the audio thread meanwhile (Windows): what went wrong there is known a little later.
+      if (info.error) console.warn(info.error); else setTimeout(() => { const late = A.info(this._id).error; if (late) console.warn(late); }, 1000);
       this._latency = info;
     }
     // No autoplay rule: the context runs from the start (a browser starts it 'suspended' until a user gesture).
