@@ -93,22 +93,27 @@ export class NavMesh {
     if (!(s.cell > 0) || s.cell > most * 1.0001) fail('JS_NAV_CELL', `cell ${s.cell} is too large: at most stepHeight / tan(maxSlope) = ${most.toFixed(3)}, or slopes and steps cannot be told apart`);
     this.cell = s.cell; this.tiles = new Map(); this.sources = new Map(); this.byTile = new Map(); this.jumps = []; this.stamp = 0; this.islands = false;
     /** Goes up when the floor changes. */
-    this.version = 0; this.stats = {triangles: 0, tiles: 0, areas: 0, ms: 0};
+    this.version = 0; this.epoch = 0; this.pending = new Set(); this.stats = {triangles: 0, tiles: 0, areas: 0, ms: 0};
     this.add(...[level].flat());
   }
 
   /** More of the level, or something put in the way (a crate, a closed door). Only the floor around it is made again. */
-  add(...objects) { const dirty = new Set(); for (const o of objects) { if (!o?.isObject3D) fail('JS_NAV_OBJECT', 'needs an Object3D'); if (this.sources.has(o)) this._take(o, dirty); this._put(o, dirty); } this._build(dirty); return this; }
+  add(...objects) { const dirty = new Set(); for (const o of objects) { if (!o?.isObject3D) fail('JS_NAV_OBJECT', 'needs an Object3D'); if (this.sources.has(o)) this._take(o, dirty); this._put(o, dirty); } this.epoch++; this._build(dirty); return this; }
   /** After an object given before has moved, or changed its shape. */
   refresh(...objects) { return this.add(...objects); }
-  remove(...objects) { const dirty = new Set(); for (const o of objects) if (this.sources.has(o)) this._take(o, dirty); this._build(dirty); return this; }
+  remove(...objects) { const dirty = new Set(); for (const o of objects) if (this.sources.has(o)) this._take(o, dirty); this.epoch++; this._build(dirty); return this; }
+  /** As add and remove, but the floor is made by the next calls of work(ms), a part each time (world.js does that). Only who walks there looks for another way. */
+  addLater(...objects) { for (const o of objects) { if (this.sources.has(o)) this._take(o, this.pending); this._put(o, this.pending); } return this; }
+  removeLater(...objects) { for (const o of objects) if (this.sources.has(o)) this._take(o, this.pending); return this; }
+  /** Makes floor for about `ms`; true when there is no more to do. */
+  work(ms = 2) { if (this.pending.size) this._build(this.pending, performance.now() + ms); return !this.pending.size; }
 
   /** A way that is not walked: a jump over a gap, a drop from a wall, a ladder. both: also back. cost: in m, instead of the distance.
    * Agents of a Crowd go straight across it and have it in `agent.link` meanwhile. */
   link(from, to, {both = false, cost = null, name = ''} = {}) {
-    const jump = {from: new Vector3().copy(from), to: new Vector3().copy(to), both, cost: cost ?? from.distanceTo(to), name}; this.jumps.push(jump); this._bind(); this.version++; return jump;
+    const jump = {from: new Vector3().copy(from), to: new Vector3().copy(to), both, cost: cost ?? from.distanceTo(to), name}; this.jumps.push(jump); this._bind(); this.version++; this.epoch++; return jump;
   }
-  unlink(jump) { const k = this.jumps.indexOf(jump); if (k >= 0) { this._loose(jump); this.jumps.splice(k, 1); this._bind(); this.version++; } }
+  unlink(jump) { const k = this.jumps.indexOf(jump); if (k >= 0) { this._loose(jump); this.jumps.splice(k, 1); this._bind(); this.version++; this.epoch++; } }
 
   _around(box, call) { const r = this.settings.radius + 2 * this.cell, s = TILE * this.cell; if (box.isEmpty()) return; for (let x = Math.floor((box.min.x - r) / s); x <= Math.floor((box.max.x + r) / s); x++) for (let z = Math.floor((box.min.z - r) / s); z <= Math.floor((box.max.z + r) / s); z++) call(x, z); }
   _put(object, dirty) {
@@ -122,10 +127,11 @@ export class NavMesh {
   }
   _take(object, dirty) { const t = this.sources.get(object); this.sources.delete(object); this.stats.triangles -= t.flags.length / 2; for (const k of t.tiles.keys()) { this.byTile.get(k).sources.delete(t); dirty.add(k); } }
 
-  _build(dirty) {
+  _build(dirty, until = Infinity) {
     if (!dirty.size) return; const start = performance.now(), relink = new Map();
     for (const k of dirty) {
-      const {x, z, sources} = this.byTile.get(k), old = this.tiles.get(k); if (old) for (const a of old.areas) a.dead = true;
+      if (until < Infinity && relink.size && performance.now() > until) break; dirty.delete(k); this.pending.delete(k);
+      const at = this.byTile.get(k); if (!at) continue; const {x, z, sources} = at, old = this.tiles.get(k); if (old) for (const a of old.areas) a.dead = true;
       const tile = sources.size ? this._tile(x, z, k, sources) : null; if (tile) this.tiles.set(k, tile); else this.tiles.delete(k); if (!sources.size) this.byTile.delete(k);
       for (const [dx, dz] of [[0, 0], ...SIDES]) relink.set(keyOf(x + dx, z + dz), 1);
     }
@@ -305,7 +311,7 @@ export class NavMesh {
     this._connect(); let complete = true;
     if (start.area.island !== goal.area.island && !this.jumps.length) { complete = false; goal = this._closest(start.area.island, goal); }
     let way = this._search(start, goal); if (!way) { complete = false; goal = this._closest(start.area.island, goal); way = this._search(start, goal); }
-    return {corners: this._shorten(start, this._corners(way, start, goal)), complete, goal};
+    return {corners: this._shorten(start, this._corners(way, start, goal)), complete, goal, way};
   }
   _closest(island, p) { let best = Infinity, found = null; for (const t of this.tiles.values()) for (const a of t.areas) { if (a.island !== island) continue; const x = clamp(p.x, a.left, a.right), z = clamp(p.z, a.back, a.front), d = (x - p.x) ** 2 + (z - p.z) ** 2 + (a.y - p.y) ** 2; if (d < best) { best = d; found = {area: a, x, z}; } } found.y = this._height(found.area, found.x, found.z); return found; }
 
@@ -355,7 +361,7 @@ export class Agent {
     this.position = new Vector3().copy(position); this.velocity = new Vector3(); this.heading = 0; this.wish = {x: 0, z: 0};
     /** 'idle', 'moving', 'arrived' (as near as it can get), 'waiting' for its way. complete: whether the goal itself can be reached. link: the jump it is on. */
     this.state = 'idle'; this.complete = true; this.link = null; this.goal = null; this.target = null; this.corners = null; this.at = 0; this.area = null;
-    this.wx = 0; this.wz = 0; this.nx = 0; this.nz = 0; this.px = position.x; this.pz = position.z; this.asked = false; this.aim = new Vector3(); this.seen = -1; this.wait = 0; this.stuck = 0; this.slow = 0; this.near = 0; this.hx = this.hz = null; this.distance = Infinity;
+    this.wx = 0; this.wz = 0; this.nx = 0; this.nz = 0; this.px = position.x; this.pz = position.z; this.asked = false; this.aim = new Vector3(); this.seen = this.known = -1; this.way = []; this.again = 0; this.wait = 0; this.stuck = 0; this.slow = 0; this.near = 0; this.hx = this.hz = null; this.distance = Infinity;
     this._place();
   }
   /** Goes to a place. */
@@ -383,7 +389,9 @@ export class Crowd {
       if (a.body || a.steer) { if (a.body) { a.velocity.set((a.position.x - a.px) / dt, 0, (a.position.z - a.pz) / dt); if (a.velocity.lengthSq() > 400) a.velocity.set(0, 0, 0); } a.px = a.position.x; a.pz = a.position.z; if (a.steer) this._track(a); }
       else if (!a.area || a.area.dead) a._place();
       if (a.target) { const t = a.target.position, d = (t.x - a.goal.x) ** 2 + (t.y - a.goal.y) ** 2 + (t.z - a.goal.z) ** 2, far = (a.position.x - t.x) ** 2 + (a.position.z - t.z) ** 2; if (d > .01 && d > far * .01 && a.wait <= 0) { a.goal.copy(t); a._ask(); a.wait = .15; } a.wait -= dt; }
-      if (a.goal && a.seen !== nav.version && !a.asked) a._ask();
+      if (a.goal && !a.asked) { // the floor changed: everybody looks again, or (work) who walks there, and now and then who could not get there
+        if (a.seen !== nav.epoch) a._ask(); else if (a.known !== nav.version) { if (a.complete ? a.way.some(w => w.area.dead) : (a.again -= dt) <= 0) a._ask(); else if (a.complete) a.known = nav.version; }
+      }
     }
     this._paths(); this._sort(); const there = this.there; there.clear(); // how many have settled at each place
     for (const a of agents) if (a.state === 'arrived' && a.goal) { a.spot = keyOf(Math.round(a.goal.x), Math.round(a.goal.z)); there.set(a.spot, (there.get(a.spot) ?? 0) + 1); }
@@ -398,9 +406,9 @@ export class Crowd {
     const {nav, agents, stats} = this; let left = this.searches, waiting = 0; stats.paths = 0; const n = agents.length; this.first ??= 0; let last = this.first;
     for (let i = 0; i < n; i++) {
       const k = (this.first + i) % n, a = agents[k]; if (!a.asked) continue; if (left <= 0) { if (!waiting++) last = k; continue; }
-      const from = a.steer && a.area ? nav._near(a.position, 2) : a.area && !a.area.dead ? {area: a.area, x: a.position.x, y: a.position.y, z: a.position.z} : null, to = nav._near(a.goal, 2) ?? nav._near(a.goal, 8); a.asked = false; a.seen = nav.version;
+      const from = a.steer && a.area ? nav._near(a.position, 2) : a.area && !a.area.dead ? {area: a.area, x: a.position.x, y: a.position.y, z: a.position.z} : null, to = nav._near(a.goal, 2) ?? nav._near(a.goal, 8); a.asked = false; a.seen = nav.epoch; a.known = nav.version; a.again = 1;
       if (!from || !to) { a.corners = null; a.complete = false; a.state = 'arrived'; continue; }
-      const r = nav._route(from, to); left -= nav.expanded + 10; stats.paths++; a.corners = r.corners; a.complete = r.complete && (to.x - a.goal.x) ** 2 + (to.z - a.goal.z) ** 2 < 1; a.at = 0; a.hx = null; if (a.state !== 'arrived' || Math.sqrt((r.goal.x - a.position.x) ** 2 + (r.goal.z - a.position.z) ** 2) > this._end(a) + .3) a.state = 'moving';
+      const r = nav._route(from, to); left -= nav.expanded + 10; stats.paths++; a.corners = r.corners; a.way = r.way; a.complete = r.complete && (to.x - a.goal.x) ** 2 + (to.z - a.goal.z) ** 2 < 1; a.at = 0; a.hx = null; if (a.state !== 'arrived' || Math.sqrt((r.goal.x - a.position.x) ** 2 + (r.goal.z - a.position.z) ** 2) > this._end(a) + .3) a.state = 'moving';
     }
     if (waiting) this.first = last; stats.waiting = waiting;
   }

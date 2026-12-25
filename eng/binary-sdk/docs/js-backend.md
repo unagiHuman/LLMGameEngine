@@ -206,6 +206,21 @@ trees.update(camera, renderer);   // each frame, after the camera moved, before 
 `pixels` is the radius on the screen in CSS pixels from which a level is used. Not for transparent things (drawn near to far) nor
 for copies that all move every frame (use the ECS bridge). Wrong arguments stop with `JS_INSTANCED_LOD_*`.
 
+### A world larger than the memory: `World`
+
+```js
+import {World} from '../js/engine/world.js';
+const world = new World(scene, {size: 64, distance: 200, farDistance: 600, nav, occlusion});   // m; nav and occlusion are optional
+world.build = async (x, z, saved) => { const g = new THREE.Group(); /* plain three.js around (0, 0, 0) */ return g; };
+world.far = (x, z) => new THREE.Mesh(simpleGeometry(x, z), material);   // optional: seen until farDistance
+world.save = group => ({open: group.userData.open});                    // optional: comes back as `saved`
+world.keep(material, treeGeometry);                                     // shared by squares, never given back
+await world.load(camera.position);   // before the start, and before a jump
+world.update(camera);                // each frame, before render
+```
+
+Squares nearer than `distance` are made, sent to the GPU in parts of about 3 ms per frame and then seen; those left behind give back the geometries, materials and textures no other square uses. Put an `await` between the heavy parts of `build` (`JS_WORLD_SLOW_BUILD` tells when it held the picture up). `InstancedLod`s in a square are updated by the world. `userData.occluder = true` (or a simple geometry) on a mesh registers it with `occlusion`; `userData.navigation = false` keeps it out of `nav`. A saved game takes `JSON.stringify(world)` and `world.fromJSON(...)`.
+
 ### Who walks by themselves: `NavMesh` and `Crowd`
 
 `import {NavMesh, NavMeshHelper, Crowd} from '../js/engine/navigation.js'`: enemies and passers-by that find their way around walls, up
