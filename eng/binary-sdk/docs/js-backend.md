@@ -291,8 +291,17 @@ The page's HTML is drawn by the engine UI over the canvas, from a CSS subset; te
 - `<svg>` in the page (also put in with `innerHTML` or `createElementNS`): `path`, `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, `g`,
   `use`, `symbol`, `defs`, nested `svg`, linear and radial gradients, dashes, `viewBox`, `preserveAspectRatio`, `currentColor`, `transform`, and CSS for all
   of them (rules, transitions, `@keyframes`: `stroke-dashoffset`, `fill`, `r`, `transform` ...). Shapes take clicks and `:hover`; `getTotalLength()`,
-  `getPointAtLength()` and `getBBox()` are there. Not drawn, named in the log: `text` in an `svg`, `clip-path`, `mask`, `filter`, `marker`, `pattern`,
-  `image`, `<animate>`. Put labels over it as HTML. An `.svg` file as an `<img>` or a background does not load (`JS_IMAGE_LOAD_FAILED`).
+  `getPointAtLength()` and `getBBox()` are there. `<text>`, `<tspan>`, `<textPath>`,
+  `<clipPath>` and `<mask>` work. Not drawn, named in the log: `filter`, `marker`, `textLength`, `pattern`, `image`, `<animate>`.
+- `.svg` files work as `<img>`, backgrounds, masks and WebGL textures, drawn at the size they are shown. Give the `<svg>` a `width` and a `height` when it is a
+  texture: without them a browser uploads nothing (`JS_SVG_TEXTURE_SIZE`). As in a browser, the page's CSS and fonts do not reach into the file.
+- Tables: `<table>` with `caption`, `thead` / `tbody` / `tfoot`, `colspan` / `rowspan`, `border-collapse`, `border-spacing`, `table-layout: fixed`, and the DOM
+  (`insertRow()`, `rows`, `cells` ...). Style them with CSS: the old attributes (`border`, `cellpadding` ...) are named in the log.
+- `clip-path`: `circle()`, `ellipse()`, `inset()`, `polygon()`, `path()`, `url(#id)`; clicks follow it. `circle()`, `ellipse()` and `inset()` are cheap; other shapes
+  are made on the CPU like a mask, so animate them only on small elements.
+- `backdrop-filter` (`blur()`, `brightness()`, `saturate()` ...) blurs the game and the HTML under a panel on the GPU: 13 panels, one nearly the whole window,
+  cost about 0.7 ms a frame at 1280 x 720 on the PC it was measured on. As in Chrome it shows nothing inside an element with `opacity` below 1 or another `backdrop-filter`: fade the panel
+  itself. Not drawn inside a `filter` or a mask (named in the log). Write it without `-webkit-`.
 - An `<svg>` is drawn on the CPU at the size it is shown and kept until something in it changes: 60 still icons cost about 2 ms a frame, a 120 px gauge that
   changes every frame about 1 ms, a 600 x 290 one about 6 ms of CPU time. To turn, move or fade a whole `<svg>`, use CSS `transform` / `opacity` on the
   `<svg>` itself: the GPU does it without a new picture.
@@ -311,9 +320,9 @@ The page's HTML is drawn by the engine UI over the canvas, from a CSS subset; te
 - Not there: text fields on macOS and iOS (`JS_TEXT_INPUT_UNSUPPORTED` in the log), in C# `Engine.Three` pages, types date / time / color / file, `contenteditable`,
   the resize grip of a `<textarea>` (its scroll bar is thin and not dragged), the I-beam cursor, `navigator.clipboard.readText()`.
 - Outside the subset is named once in the log, not dropped silently: `warn: JS_UI_CSS_UNSUPPORTED <property>`
-  (e.g. `backdrop-filter`, `perspective`, `background-clip`, `filter: url()`), `JS_UI_SELECTOR_UNSUPPORTED` (other
-  pseudo-elements and pseudo-classes: the rule is not used), `JS_UI_ELEMENT_UNSUPPORTED` (`controls` of a video, table,
-  a visible 2D canvas), `JS_UI_QUAD_LIMIT` (over 512 engine UI quads).
+  (e.g. `perspective`, `background-clip`, `filter: url()`), `JS_UI_SELECTOR_UNSUPPORTED` (other
+  pseudo-elements and pseudo-classes: the rule is not used), `JS_UI_ELEMENT_UNSUPPORTED` (`controls` of a video, a visible
+  2D canvas), `JS_UI_QUAD_LIMIT` (over 512 engine UI quads).
 - `transform` is 2D: `rotateX` / `rotateY` flatten the box as a browser does without `perspective`; `getBoundingClientRect`,
   clicks and `overflow` follow it. `animation` has every easing (also per keyframe), delay, count, direction, fill mode and
   `animation-play-state`, and fires `animationstart` / `iteration` / `end` / `cancel`.

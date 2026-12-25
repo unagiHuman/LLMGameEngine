@@ -19,7 +19,7 @@ public interface IHtmlTextRasterizer
     int PaddingOf(int font, double pixels) => Padding;
 }
 
-public enum HtmlDrawKind { Fill, Ring, Edges, Gradient, Text, Shadow, TextShadow, Image, Pattern, RoundEdges, Group }
+public enum HtmlDrawKind { Fill, Ring, Edges, Gradient, Text, Shadow, TextShadow, Image, Pattern, RoundEdges, Group, Backdrop }
 
 /// <summary>One item of an HTML display list. Lengths are CSS pixels, colours are sRGB 0-255 with alpha 0-1.</summary>
 public sealed record HtmlDrawItem(HtmlDrawKind Kind, double X, double Y, double Width, double Height)
@@ -31,6 +31,7 @@ public sealed record HtmlDrawItem(HtmlDrawKind Kind, double X, double Y, double 
     /// what alpha is multiplied by), 1 and a blur (deviation across and down), 2 and a shadow (moved across and down, deviations, colour); then the masks, the first on top.</summary>
     public IReadOnlyList<HtmlDrawItem> Items { get; init; } = [];
     public double[][] Effects { get; init; } = [];
+    /// <summary>Backdrop: a box in which what is under it is drawn blurred (Blur: the deviation) and with the first of Effects, a colour matrix as above.</summary>
     public HtmlMask[] Masks { get; init; } = [];
     /// <summary>Ring: one border width. Edges: top, right, bottom, left.</summary>
     public double[] Borders { get; init; } = [];
@@ -122,6 +123,14 @@ public sealed partial class HtmlUiPainter(IHtmlTextRasterizer text)
             float radius = S(e.Radius);
             switch (e.Kind)
             {
+                case HtmlDrawKind.Backdrop when Behind(e, r, scale, page, width, height) is { } behind:
+                {
+                    var solid = new Vector4(1, 1, 1, (float)Math.Clamp(e.Opacity, 0, 1)); if (solid.W <= 0) break;
+                    output.Backdrop = behind;
+                    try { if (canvas.Tilted) Soft(canvas, r, radius, 0, solid, clip, Room); else if (radius < .75f) { if (Room(1)) canvas.AddPanel(r, solid, clip); } else Rounded(canvas, r, radius, 0, solid, clip, Room); }
+                    finally { output.Backdrop = null; }
+                    break;
+                }
                 case HtmlDrawKind.Fill:
                 {
                     var color = Color(e.Colors[0]);
@@ -170,6 +179,21 @@ public sealed partial class HtmlUiPainter(IHtmlTextRasterizer text)
             }
         }
         counted = quads;
+    }
+
+    // The area of a backdrop: the box, or what a turned one reaches, in the page. null: it is outside.
+    private static UiBackdrop? Behind(HtmlDrawItem e, UiBounds r, double scale, double page, int width, int height)
+    {
+        float x0 = r.X, y0 = r.Y, x1 = r.X + r.Width, y1 = r.Y + r.Height;
+        if (e.Transform is { } m)
+        {
+            var to = new Matrix3x2((float)m[0], (float)m[1], (float)m[2], (float)m[3], (float)(m[4] * page), (float)(m[5] * page)); float k = (float)(page / scale);
+            Vector2[] c = [.. ((Vector2[])[new(x0, y0), new(x1, y0), new(x1, y1), new(x0, y1)]).Select(p => Vector2.Transform(p * k, to))];
+            (x0, y0, x1, y1) = (c.Min(p => p.X), c.Min(p => p.Y), c.Max(p => p.X), c.Max(p => p.Y));
+        }
+        x0 = Math.Max(0, x0); y0 = Math.Max(0, y0); x1 = Math.Min(width, x1); y1 = Math.Min(height, y1); if (!(x1 - x0 >= .5f && y1 - y0 >= .5f)) return null;
+        var f = e.Effects.Length > 0 ? e.Effects[0] : [0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1]; Vector4 Row(int k) => new((float)f[k], (float)f[k + 1], (float)f[k + 2], (float)f[10]);
+        return new(new(x0, y0, x1 - x0, y1 - y0), Math.Max(0, e.Blur) * scale, Row(1), Row(4), Row(7));
     }
 
     // Chrome (Skia) draws the edges of light text stronger and those of dark text a little weaker, by the lightness of its colour in 8 steps:

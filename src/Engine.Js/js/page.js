@@ -606,16 +606,16 @@ class ImageElement extends Element {
   _load(v) {
     const gen = ++this._gen, doc = this.ownerDocument; if (doc._inert) { this._src = String(v); return; }
     let url; try { url = new URL(String(v), doc._baseUrl); } catch { url = null; }
-    this._src = url ? url.href : String(v); this._done = false; this._data = this._bytes = this._encoded = null; this._again = false; this._w = this._h = 0;
+    this._src = url ? url.href : String(v); this._done = false; this._vector = null; this._data = this._bytes = this._encoded = null; this._again = false; this._w = this._h = 0;
     const pending = url && resource(url);
     const load = async () => {
       let error = null;
       try {
         if (!pending) throw Error('not a URL');
-        const {bytes} = await pending;
+        const {bytes, type} = await pending;
         if (gen !== this._gen) return;
-        const r = decodeImage(bytes);
-        this._data = r.data; this._w = r.width; this._h = r.height; this._bytes = bytes;
+        if (/^image\/svg\+xml/i.test(type)) this._draw(new TextDecoder().decode(bytes));
+        else { const r = decodeImage(bytes); this._data = r.data; this._w = r.width; this._h = r.height; this._bytes = bytes; }
       } catch (e) { error = e; }
       if (gen !== this._gen) return;
       this._done = true;
@@ -624,15 +624,22 @@ class ImageElement extends Element {
     };
     queueMicrotask(load);
   }
+  // An SVG file: a document of its own, drawn by ui.js at the size it is shown, and at its natural one for a texture.
+  _draw(text) {
+    if (!this.ownerDocument._drawSvg) throw Error('an SVG file is drawn by the HTML screen (JsGameOptions.HtmlUi), which is off');
+    const xml = new XmlDocument(text, 'image/svg+xml'), root = xml.documentElement; if (xml._error || !root._svg || root.localName !== 'svg') throw Error('not an SVG file: ' + (xml._error ?? 'its root is <' + root.nodeName + '>' + (root.localName === 'svg' ? ' without xmlns="http://www.w3.org/2000/svg"' : '')));
+    this._vector = this.ownerDocument._drawSvg(root); this._w = this._vector.width; this._h = this._vector.height;
+  }
   _moved() { if (this.hasAttribute('src') && !this.ownerDocument._inert) this._load(this.getAttribute('src')); }
   get complete() { return this._done; }
   get naturalWidth() { return this._w; } get naturalHeight() { return this._h; }
   get width() { return this.hasAttribute('width') ? +this.getAttribute('width') : this._w; } set width(v) { this.setAttribute('width', v); }
   get height() { return this.hasAttribute('height') ? +this.getAttribute('height') : this._h; } set height(v) { this.setAttribute('height', v); }
-  decode() { return this._done ? (this._data || this._encoded ? Promise.resolve() : Promise.reject(Error('EncodingError'))) : new Promise((ok, no) => {
+  decode() { return this._done ? (this._data || this._encoded || this._vector ? Promise.resolve() : Promise.reject(Error('EncodingError'))) : new Promise((ok, no) => {
     const f = ev => { this.removeEventListener('load', f); this.removeEventListener('error', f); ev.type === 'load' ? ok() : no(Error('EncodingError')); };
     this.addEventListener('load', f); this.addEventListener('error', f); }); }
   __pixels() {
+    if (this._vector) return this._vector.pixels(this._w, this._h);
     if (!this._data && this._encoded) {
       const r = decodeImage(this._encoded);
       this._data = r.data; this._encoded = null; this._again = true; // used again: kept from now on
@@ -658,7 +665,30 @@ const FormFields = PlainFormData && class FormData extends PlainFormData {
 };
 class Button extends Element { get form() { const id = this.getAttribute('form'); return id ? this.ownerDocument.getElementById(id) : this.closest('form'); } get value() { return this.getAttribute('value') ?? ''; } set value(v) { this.setAttribute('value', v); } }
 const {HTMLMediaElement, HTMLVideoElement, HTMLAudioElement, HTMLSourceElement} = mediaElements(Element);
-const CLASSES = {video: HTMLVideoElement, audio: HTMLAudioElement, source: HTMLSourceElement, textarea: TextArea, form: Form, button: Button, input: Input, option: OptionElement, select: Select, canvas: Canvas, img: ImageElement, template: TemplateElement};
+// Tables from a script: rows, cells, insertRow, insertCell, createTHead...
+const kids = (el, ...names) => el.children.filter(c => names.includes(c.localName)), IndexError = () => new DOMException('The index is not in the table', 'IndexSizeError');
+const insertAt = (el, list, tag, at) => { if (at < -1 || at > list.length) throw IndexError(); const n = el.ownerDocument.createElement(tag), to = at === -1 ? null : list[at]; if (to) to.parentNode.insertBefore(n, to); else (list.at(-1)?.parentNode ?? el).appendChild(n); return n; };
+const deleteAt = (list, at) => { if (at < -1 || at >= list.length) throw IndexError(); list.at(at)?.remove(); };
+const listed = a => Object.defineProperty(a, 'item', {value: i => a[i] ?? null});
+class TableSection extends Element { get rows() { return listed(kids(this, 'tr')); } insertRow(at = -1) { return insertAt(this, this.rows, 'tr', at); } deleteRow(at) { deleteAt(this.rows, at); } }
+class TableRow extends Element {
+  get cells() { return listed(kids(this, 'td', 'th')); } insertCell(at = -1) { return insertAt(this, this.cells, 'td', at); } deleteCell(at) { deleteAt(this.cells, at); }
+  get sectionRowIndex() { return this.parentNode?.rows?.indexOf(this) ?? -1; } get rowIndex() { const t = this.closest('table'); return t ? t.rows.indexOf(this) : -1; }
+}
+const spans = name => ({get() { const v = parseInt(this.getAttribute(name)); return v > 0 || v === 0 && name === 'rowspan' ? v : 1; }, set(v) { this.setAttribute(name, v); }, enumerable: true, configurable: true});
+class TableCell extends Element { get cellIndex() { return this.parentNode?.cells?.indexOf(this) ?? -1; } }
+Object.defineProperties(TableCell.prototype, {colSpan: spans('colspan'), rowSpan: spans('rowspan')});
+class Table extends Element {
+  get tBodies() { return listed(kids(this, 'tbody')); } get tHead() { return kids(this, 'thead')[0] ?? null; } get tFoot() { return kids(this, 'tfoot')[0] ?? null; } get caption() { return kids(this, 'caption')[0] ?? null; }
+  get rows() { const own = l => l.flatMap(c => c.localName === 'tr' ? [c] : c.rows); return listed([...own(kids(this, 'thead')), ...own(kids(this, 'tbody', 'tr')), ...own(kids(this, 'tfoot'))]); }
+  insertRow(at = -1) { const l = this.rows; return l.length || at > 0 || at < -1 ? insertAt(this, l, 'tr', at) : (this.tBodies.at(-1) ?? this.createTBody()).insertRow(); }
+  deleteRow(at) { deleteAt(this.rows, at); }
+  createCaption() { return this.caption ?? this.insertBefore(this.ownerDocument.createElement('caption'), this.firstChild); } deleteCaption() { this.caption?.remove(); }
+  createTHead() { return this.tHead ?? this.insertBefore(this.ownerDocument.createElement('thead'), this.children.find(c => !['caption', 'colgroup'].includes(c.localName)) ?? null); } deleteTHead() { this.tHead?.remove(); }
+  createTBody() { return this.insertBefore(this.ownerDocument.createElement('tbody'), this.tBodies.at(-1)?.nextSibling ?? null); }
+  createTFoot() { return this.tFoot ?? this.appendChild(this.ownerDocument.createElement('tfoot')); } deleteTFoot() { this.tFoot?.remove(); }
+}
+const CLASSES = {table: Table, thead: TableSection, tbody: TableSection, tfoot: TableSection, tr: TableRow, td: TableCell, th: TableCell, video: HTMLVideoElement, audio: HTMLAudioElement, source: HTMLSourceElement, textarea: TextArea, form: Form, button: Button, input: Input, option: OptionElement, select: Select, canvas: Canvas, img: ImageElement, template: TemplateElement};
 
 // J21b: reflected attributes (HTML's IDL attributes): each property reads and writes its content attribute, with the
 // browser's name and conversion (a string, a boolean for presence, an enumerated or integer value with its default).
@@ -798,6 +828,7 @@ class XmlDocument extends Document {
       return el;
     };
     let {root, error} = parseXml(text, {element, text: t => new Text(t), cdata: t => new CData(t)});
+    this._error = error;
     if (error) { // Chrome's report: in the root as far as it was read, or in a page of its own
       const report = element('parsererror', [['style', 'display: block; white-space: pre; border: 2px solid #c77; padding: 0 1em 0 1em; margin: 1em; background-color: #fdd; color: black']], HTML_NS);
       for (const [tag, t] of [['h3', 'This page contains the following errors:'], ['div', error + '\n'], ['h3', 'Below is a rendering of the page up to the first error.']]) report.appendChild(element(tag, tag === 'div' ? [['style', 'font-family:monospace;font-size:12px']] : [], HTML_NS)).textContent = t;
@@ -812,6 +843,7 @@ class XmlDocument extends Document {
 // Minimal HTML parser: start/end tags with attributes, text, comments, doctype, void and raw-text elements.
 // html/head/body tags merge into the document's own; without them <head> and <body> are implied, as in a browser. No implied end tags beyond the end-tag search.
 // into: the element whose content it is (innerHTML), whose scripts do not run.
+const TABLE_PARTS = new Set(['caption', 'colgroup', 'col', 'thead', 'tbody', 'tfoot', 'tr', 'td', 'th']);
 const HEAD = new Set(['meta', 'title', 'style', 'link', 'script', 'base', 'template', 'noscript']);
 function parse(html, doc, into) {
   const stack = [into ?? doc.documentElement];
@@ -821,6 +853,19 @@ function parse(html, doc, into) {
   const place = name => {
     if (into || top() !== doc.documentElement && top() !== doc.head || name === 'html' || name === 'head') return;
     if (name === 'body' || inBody || !HEAD.has(name)) { inBody = true; stack.length = 1; if (name !== 'body') stack.push(doc.body); } else if (top() !== doc.head) { stack.length = 1; stack.push(doc.head); }
+  };
+  // The parts of a table: a part ends the ones it cannot be in, gets the <tbody> and <tr> it needs, and is left out where there is no table.
+  const part = name => {
+    if (into?.localName === 'template' && stack.length === 1 || top() instanceof TemplateElement) return true;
+    let k = stack.length - 1; while (k >= 0 && !(TABLE_PARTS.has(stack[k].localName) || stack[k].localName === 'table' || stack[k] instanceof TemplateElement)) k--;
+    if (k < 0) return false;
+    const cell = name === 'td' || name === 'th', home = cell ? ['tr'] : name === 'tr' ? ['tbody', 'thead', 'tfoot'] : name === 'col' ? ['colgroup', 'table'] : ['table'];
+    let n = k; while (n > 0 && !home.includes(stack[n].localName) && stack[n].localName !== 'table' && !(cell && ['tbody', 'thead', 'tfoot'].includes(stack[n].localName)) && !(stack[n] instanceof TemplateElement)) n--;
+    stack.length = n + 1;
+    const add = tag => { const e = doc.createElement(tag); put(e); stack.push(e); };
+    if ((cell || name === 'tr') && top().localName === 'table') add('tbody');
+    if (cell && ['tbody', 'thead', 'tfoot'].includes(top().localName)) add('tr');
+    return true;
   };
   while (i < html.length) {
     if (html.startsWith('<!--', i)) { const e = html.indexOf('-->', i + 4); i = e < 0 ? html.length : e + 3; continue; }
@@ -842,6 +887,7 @@ function parse(html, doc, into) {
         attrs.push([svg ? SVG_CASE.get(a[1].toLowerCase()) ?? a[1].toLowerCase() : a[1].toLowerCase(), a[2] === undefined ? '' : decode(a[2].replace(/^["']|["']$/g, ''))]);
       }
       if (into && (name === 'html' || name === 'head' || name === 'body')) continue;
+      if (!svg && TABLE_PARTS.has(name) && !part(name)) continue;
       place(name); let el = svg ? null : name === 'html' ? doc.documentElement : name === 'head' ? doc.head : name === 'body' ? doc.body : null;
       if (!el) { el = svg ? new SvgElement(doc, name) : doc.createElement(name); put(el); }
       for (const [n, v] of attrs) el.setAttribute(n, v);
@@ -892,6 +938,7 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
     location: {href: u.href, protocol: u.protocol, host: u.host, hostname: u.hostname, port: u.port, pathname: u.pathname, search: u.search, hash: u.hash, origin: u.origin, toString: () => u.href},
     ...(FormFields ? {FormData: FormFields} : null),
     HTMLElement: Element, Element, SVGElement: SvgElement, DocumentFragment: Fragment, HTMLTemplateElement: TemplateElement, Text, HTMLCanvasElement: Canvas, HTMLInputElement: Input, HTMLTextAreaElement: TextArea, HTMLFormElement: Form, HTMLButtonElement: Button, HTMLSelectElement: Select, HTMLOptionElement: OptionElement,
+    HTMLTableElement: Table, HTMLTableSectionElement: TableSection, HTMLTableRowElement: TableRow, HTMLTableCellElement: TableCell,
     HTMLImageElement: ImageElement, ImageData, HTMLMediaElement, HTMLVideoElement, HTMLAudioElement, HTMLSourceElement, TimeRanges, MediaError,
     Audio: function Audio(src) { const a = document.createElement('audio'); a.setAttribute('preload', 'auto'); if (src !== undefined) a.src = src; return a; },
     DOMParser, MutationObserver, MutationRecord, Document, Attr,

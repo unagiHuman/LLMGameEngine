@@ -91,7 +91,11 @@ JS のゲーム（template `js-three`・`js-ecs`、`JsGameOptions.HtmlUi` が既
 | pointer | panel の上の pointer はその要素へ、それ以外は canvas へ。`:hover` は pointer の下の要素とその祖先 |
 | grid | `grid-template-columns`・`rows`・`areas`（px、%、`fr`、`auto`、`min-content`、`max-content`、`minmax()`、`fit-content()`、`repeat()`、`auto-fill`・`auto-fit`、線の名前）、`grid-auto-*`、`grid-column`・`row`・`area` と `span`、gap、`align-*`・`justify-*`・`place-*`。`subgrid` はない |
 | 背景 | `url()` と `linear-gradient`（どの角度でも）・`radial-gradient`・`conic-gradient`・`repeating-` を何層でも。箱の向きに沿わないグラデーションは、描く大きさの絵にして貼る（大きさや色が毎 frame 変わると作り直す。`transform` と `opacity` の変化では作り直さない）。`background-position`・`size`（`cover`・`contain`）・`repeat`（`space`・`round`）・`origin`。多く並ぶ時は1枚の texture にまとめて描く |
-| SVG | `<svg>` の `path`・`rect`・`circle`・`ellipse`・`line`・`polyline`・`polygon`・`g`・`a`・`switch`・`use`・`symbol`・`defs`・入れ子の `svg`、`linearGradient`・`radialGradient`、破線、`fill-rule`、`viewBox`・`preserveAspectRatio`、`vector-effect: non-scaling-stroke`。表示属性は page の規則より弱い CSS として扱う（transition と `@keyframes` も効く）。図形ごとの click と `:hover`、`getBBox`・`getTotalLength`・`getPointAtLength`。`svg.js` が図形の一覧を作り、`canvas2d.js` の CPU の描画で、表示する大きさの絵にする。一覧が変わった時だけ作り直す。JS 版だけ |
+| SVG | `<svg>` の `path`・`rect`・`circle`・`ellipse`・`line`・`polyline`・`polygon`・`g`・`a`・`switch`・`use`・`symbol`・`defs`・入れ子の `svg`、`linearGradient`・`radialGradient`、破線、`fill-rule`、`viewBox`・`preserveAspectRatio`、`vector-effect: non-scaling-stroke`。表示属性は page の規則より弱い CSS として扱う（transition と `@keyframes` も効く）。図形ごとの click と `:hover`、`getBBox`・`getTotalLength`・`getPointAtLength`。`svg.js` が図形の一覧を作り、`canvas2d.js` の CPU の描画で、表示する大きさの絵にする。一覧が変わった時だけ作り直す。`<text>`・`<tspan>`・`textPath` は字形の輪郭で描き（`text-anchor`・`dominant-baseline`・`x`／`y`／`dx`／`dy`／`rotate`。`textLength` は名前を出す）、`clipPath` と `mask` も使える。JS 版だけ |
+| `.svg` のファイル | `<img>`・背景・`mask`・WebGL の texture。別の文書として読み、表示する大きさで描く（拡大しても鮮明）。`width`・`height` の無いファイルは `viewBox` の比に従う。ページの CSS と font は中に届かない（Chrome と同じ）。`font-family` を書かない文字は engine の UI の font。JS 版だけ |
+| 表 | `<table>`・`caption`・`colgroup`・`thead`・`tbody`・`tfoot`・`tr`・`td`・`th` と `display: table-*`。列の幅（`auto`・`fixed`、%、px）、`colspan`・`rowspan`、`border-spacing`、`border-collapse`、`caption-side`、`empty-cells`、`vertical-align`。`rows`・`cells`・`insertRow`・`insertCell`・`createTHead` 等の DOM。parser は `tbody` を補い、閉じていない `tr`・`td` を閉じる。`border`・`cellpadding` 等の古い属性は使わず名前を出す。JS 版だけ |
+| clip-path | `circle()`・`ellipse()`・`inset()`・`rect()`・`xywh()`・`polygon()`・`path()` と `url(#clipPath)`、基準の箱。click も形に従う。transition と `@keyframes` も効く。円・楕円・角丸の箱は切り取り、他の形は CPU の mask（`filter` と同じ費用）。JS 版だけ |
+| backdrop-filter | `filter` と同じ関数（`drop-shadow` を除く）。下にある物（WebGL の絵と、先に描いた HTML）を GPU で写し、縮小してからぼかし、箱の角丸・切り取り・変形の形で戻す。`UiBackdropGpu.cs`。1つにつき HTML の描画を1回区切る。`opacity` が1未満の祖先や、他の `backdrop-filter` の中では、Chrome と同じく下の絵は見えない（描かない）。`filter`・`mask`・箱でない `clip-path` の中では描けず、名前を出す。`-webkit-backdrop-filter` は Chrome も読まないので使わない。JS 版だけ |
 | 疑似要素 | `::before`・`::after`。`content` は文字列、escape、`attr()`。click は元の要素へ届く。transition と animation の事件は `pseudoElement` を持つ |
 | 影 | `box-shadow`（複数、広がり、`inset`）と `text-shadow`。ぼかしは CSS と同じ標準偏差（半径の半分）。箱の下には描かない |
 | 角と枠 | 角ごとの半径は、大きな丸い箱を最大4つ重ねた切り取りで描く。辺の幅・色・角が違う枠は1枚の絵にし、角は斜めに継ぐ（幅0の箱の三角形も）。`box-shadow`・`outline`・`overflow` も同じ角に従う |
@@ -108,10 +112,11 @@ JS のゲーム（template `js-three`・`js-ecs`、`JsGameOptions.HtmlUi` が既
 
 範囲の外のもの（名前を出す。止めない）：ページの notes に1回ずつ入り、起動時の log に `warn: JS_UI_...` と出る。
 
-- `JS_UI_CSS_UNSUPPORTED`：範囲外の性質（例：`backdrop-filter`、`perspective`、`background-clip`、`filter: url()`、`content: url()`・`counter()`、`float`、`@font-face` の `size-adjust`・`ascent-override` 等、`<link rel=stylesheet>`、範囲外の色・長さ）。その性質は描かない、または注記の形で描く。
+- `JS_UI_CSS_UNSUPPORTED`：範囲外の性質（例：`perspective`、`background-clip`、`filter: url()`、`content: url()`・`counter()`、`float`、`@font-face` の `size-adjust`・`ascent-override` 等、`<link rel=stylesheet>`、範囲外の色・長さ）。その性質は描かない、または注記の形で描く。
 - `JS_UI_SELECTOR_UNSUPPORTED`：`::before`・`::after` 以外の疑似要素、範囲外の疑似 class。その規則は使わない。
-- `JS_UI_ELEMENT_UNSUPPORTED`：`<svg>` の中の `text`・`image`・`foreignObject`・`<animate>` 等、`<video>`・`<audio>` の `controls`、iframe、table、見えている 2D の canvas。
+- `JS_UI_ELEMENT_UNSUPPORTED`：`<svg>` の中の `image`・`foreignObject`・`<animate>` 等、`<video>`・`<audio>` の `controls`、iframe、見えている 2D の canvas。
 - `JS_TEXT_INPUT_UNSUPPORTED`：窓が文字を渡さない所（macOS・iOS）で文字の欄に focus が移った。
+- `JS_SVG_TEXTURE_SIZE`：`width` か `height` の無い `.svg` を WebGL の texture にした。engine は描くが、ブラウザは何も送らない。
 - `JS_UI_QUAD_LIMIT`：engine の UI の 512 quad を超えた分は描かない。
 
 ## 黙って違う所
@@ -125,7 +130,9 @@ JS のゲーム（template `js-three`・`js-ecs`、`JsGameOptions.HtmlUi` が既
    - 色の混ぜ方は Chrome と同じ（sRGB の値のまま）。文字の縁も、文字の色の明るさに応じた Chrome（Windows、灰色の antialias）の補正に合わせる。HTML の quad だけ同じ画像の UNORM view に描く。engine の UI（`UiCanvas`）は従来どおり linear で、1枚の overlay に両方を混ぜられる。
    - WebGL2 の canvas より前に描かれる物（html・body の背景、canvas より前の flow の物）は描かない（canvas の下になるため）。canvas は位置・大きさにかかわらず窓全体に出る。
    - range・checkbox・select・button の見た目は Chrome に似せた engine の絵。select の一覧は engine が描く（OS の一覧ではない）。
-   - `<svg>`：入れ子の `svg` と `symbol` は自分の箱で切らない。長さ0の破線の四角い端は線の向きに回らない。DOM の `localName` は小文字（`tagName` は元の綴り）。`<img>` と背景の `.svg` は読めない（`JS_IMAGE_LOAD_FAILED`）。
+   - `<svg>`：入れ子の `svg` と `symbol` は自分の箱で切らない。長さ0の破線の四角い端は線の向きに回らない。DOM の `localName` は小文字（`tagName` は元の綴り）。
+   - 表：`border-collapse` の破線・点線は実線になる。行（`tr`）の `box-shadow` は未確認。
+   - `backdrop-filter`：回した箱は、縁の近くのぼかしが Chrome と少し違う（回した箱を囲む四角の範囲で折り返す）。
    - J4 の入口（`Samples.ThreeJs`）は今までどおり HTML を描かない。
 2. pointer：panel の上の pointer はその要素へ届く。それ以外は body の最後の canvas へ届く（canvas の箱の外でも）。J4 の入口は今までどおりいつも canvas へ。
 3. 既定の動作をしない：

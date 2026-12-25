@@ -1,7 +1,7 @@
 // Engine.Js.Game: <svg> in the page's visible HTML. ui.js gives the computed styles and the size; this makes a list of shapes
-// (path, rect, circle, ellipse, line, polyline, polygon; g, use, symbol and nested svg; linear and radial gradients) and draws
+// (path, rect, circle, ellipse, line, polyline, polygon, text; g, use, symbol and nested svg; linear and radial gradients; clip-path and mask) and draws
 // it with the Canvas 2D rasterizer (canvas2d.js) at the size it is shown. ui.js keeps the picture until the list changes.
-// Everything else (text, clip-path, mask, filter, marker, pattern, image, <animate>) is named once in the page notes.
+// Text is the outlines of its glyphs. Everything else (filter, marker, pattern, image, <animate>) is named once in the page notes.
 import {Context2D, cubic} from './canvas2d.js';
 
 export const mul = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
@@ -64,6 +64,7 @@ function arc(out, x0, y0, rx, ry, turn, large, sweep, x, y) {
 const ROUND = 4 / 3 * Math.tan(Math.PI / 8);
 function commands(g) {
   const [kind, ...a] = g;
+  if (kind === 'glyphs') return g.cmds;
   if (kind === 'd') return pathOf(a[0]);
   if (kind === 'poly') { const p = numbers(a[0]), out = []; for (let k = 0; k + 1 < p.length; k += 2) out.push([k ? 'L' : 'M', p[k], p[k + 1]]); if (a[1] && out.length) out.push(['Z']); return out; }
   if (kind === 'line') return [['M', a[0], a[1]], ['L', a[2], a[3]]];
@@ -103,6 +104,7 @@ export function boxOf(cmds) {
   }
   return l > r ? [0, 0, 0, 0] : [l, t, r - l, b - t];
 }
+const boxOfShape = geo => geo[0] === 'glyphs' ? geo[2] : boxOf(commands(geo)); // of a text: all of its characters' cells
 const walked = s => { const p = s.pts, q = s.closed ? [...p, p[0], p[1]] : p, at = [0]; for (let k = 2; k < q.length; k += 2) at.push(at.at(-1) + Math.hypot(q[k] - q[k - 2], q[k + 1] - q[k - 1])); return {q, at, length: at.at(-1)}; };
 // Lengths are measured on a large copy, as finely as they are drawn.
 function measured(cmds) { const [, , w, h] = boxOf(cmds), k = 1000 / Math.max(w, h, 1e-6); return {k, parts: flatten(cmds, [k, 0, 0, k, 0, 0]).map(walked)}; }
@@ -159,8 +161,8 @@ export function transformText(v) {
 const LENGTHS = new Set(['width', 'height', 'x', 'y', 'cx', 'cy', 'r', 'rx', 'ry']);
 const ASIDE = new Set(['defs', 'symbol', 'lineargradient', 'radialgradient', 'clippath', 'mask', 'marker', 'pattern', 'filter', 'title', 'desc', 'metadata', 'style', 'script', 'stop', 'view']);
 const PRESENTED = new Set(['fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-opacity', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'stroke-dasharray', 'stroke-dashoffset',
-  'stop-color', 'stop-opacity', 'opacity', 'color', 'display', 'visibility', 'pointer-events', 'overflow', 'vector-effect', 'transform', 'transform-origin', 'font-size', 'font-weight',
-  'clip-path', 'mask', 'filter', 'marker-start', 'marker-mid', 'marker-end', 'mix-blend-mode', 'paint-order', ...LENGTHS]);
+  'stop-color', 'stop-opacity', 'opacity', 'color', 'display', 'visibility', 'pointer-events', 'overflow', 'vector-effect', 'transform', 'transform-origin', 'font-size', 'font-weight', 'font-family', 'font-style',
+  'text-anchor', 'dominant-baseline', 'baseline-shift', 'letter-spacing', 'word-spacing', 'text-decoration', 'writing-mode', 'clip-rule', 'mask-type', 'clip-path', 'mask', 'filter', 'marker-start', 'marker-mid', 'marker-end', 'mix-blend-mode', 'paint-order', ...LENGTHS]);
 const SIZED = new Set(['svg', 'rect', 'use', 'image', 'symbol', 'foreignobject']), PLACED = new Set(['circle', 'ellipse', 'rect', 'use', 'svg', 'image', 'foreignobject']);
 // The attributes that are CSS declarations, weaker than any rule of the page.
 export function presented(el) {
@@ -177,7 +179,15 @@ export function presented(el) {
 // ---------- the list of shapes ----------
 // env: styles (element -> style), restyle(el, parent style), color(v, current), len(v, base, font size), local(style, box) -> matrix or null, byId, note.
 export function shapesOf(svg, style, w, h, env) {
-  const owners = [], {m, vp} = fit(svg, w, h);
+  const owners = [], {m, vp} = fit(svg, w, h), items = [], {visit} = scene(env, owners);
+  for (const c of svg.children) visit(c, env.styles.get(c), m, vp, items, false, null, 0);
+  return {items, owners};
+}
+// What the <clipPath> id leaves of the box w x h of an element of the page: lists of shapes that all have to cover a point; null: there is none.
+export function clipShapes(id, w, h, env) { return scene(env, []).cutBy(id, [1, 0, 0, 1, 0, 0], {w, h}, [0, 0, w, h], 0); }
+const cuts = new WeakMap(); // shape -> the lists of shapes that cut it
+function scene(env, owners) {
+  let plain = 0; // in a <clipPath>: every shape is solid
   const number = (v, d) => { const n = parseFloat(v); return Number.isFinite(n) ? /%\s*$/.test(v) ? n / 100 : n : d; }, unit = (v, d) => Math.max(0, Math.min(1, number(v, d)));
   function gradient(id, vp) {
     let el = env.byId(id); const chain = []; while (el && /^(linear|radial)gradient$/.test(el.localName) && !chain.includes(el)) { chain.push(el); const next = link(el); el = next && env.byId(next); }
@@ -217,23 +227,35 @@ export function shapesOf(svg, style, w, h, env) {
   }
   function visit(el, s, m, vp, out, inUse, owner, depth) {
     if (!s || s.display === 'none' || ASIDE.has(el.localName)) return;
-    const tag = el.localName, geo = shape(el, s, vp), fs = s['font-size'], box = s['transform-box'] === 'fill-box' && geo ? boxOf(commands(geo)) : [0, 0, vp.w, vp.h];
-    const t = env.local(s, box); if (t) m = mul(m, t);
-    const o = Math.max(0, Math.min(1, number(s.opacity, 1))); let into = out; if (o < 1) out.push({o, items: into = []});
-    const inside = (e, st, m, vp) => { for (const c of e.children) visit(c, inUse ? env.restyle(c, st) : env.styles.get(c), m, vp, into, inUse, owner ?? null, depth); };
-    if (geo) {
-      if (s.visibility === 'hidden' || s.visibility === 'collapse') return;
-      const fill = tag === 'line' ? null : paint(s.fill ?? 'black', s, vp), diagonal = Math.sqrt((vp.w ** 2 + vp.h ** 2) / 2), width = s['stroke-width'] == null ? 1 : env.len(s['stroke-width'], diagonal, fs) ?? 1, stroke = width > 0 ? paint(s.stroke, s, vp) : null;
-      if (!fill && !stroke) return;
-      const one = {geo, m}; if (fill) { one.fill = fill; one.fo = unit(s['fill-opacity'], 1); if (s['fill-rule'] === 'evenodd') one.odd = 1; }
-      if (stroke) {
-        Object.assign(one, {stroke, so: unit(s['stroke-opacity'], 1), w: width, cap: s['stroke-linecap'] ?? 'butt', join: s['stroke-linejoin'] ?? 'miter', miter: number(s['stroke-miterlimit'], 4)}); if (s['vector-effect'] === 'non-scaling-stroke') one.fixed = 1;
-        const dash = s['stroke-dasharray']; if (dash && dash !== 'none') { const a = dash.split(/[\s,]+/).filter(Boolean).map(v => env.len(v, diagonal, fs) ?? -1); if (a.every(v => v >= 0)) { one.dash = a.length % 2 ? [...a, ...a] : a; one.off = L0(s['stroke-dashoffset'], diagonal, fs); one.whole = number(el.getAttribute('pathLength'), 0); } }
-      }
-      if (s['pointer-events'] !== 'none') owners.push([owner ?? el, one]);
-      into.push(one); return;
+    const geo = shape(el, s, vp), box = s['transform-box'] === 'fill-box' && geo ? boxOf(commands(geo)) : [0, 0, vp.w, vp.h], t = env.local(s, box); if (t) m = mul(m, t);
+    if (s.filter && s.filter !== 'none') env.note('JS_UI_CSS_UNSUPPORTED', 'filter of a shape in <svg> (not applied; the filter of the <svg> is)');
+    const clip = s['clip-path'] && s['clip-path'] !== 'none', mask = !plain && s['mask-image'] && s['mask-image'] !== 'none'; if (!clip && !mask) return content(el, s, geo, m, vp, out, inUse, owner, depth);
+    const held = [], first = owners.length; content(el, s, geo, m, vp, held, inUse, owner, depth); if (!held.length) return;
+    const room = extent(held, m), cut = clip && cutOf(s, m, vp, room, depth), veil = mask && veilOf(s, m, vp, room, depth); if (!cut && !veil) { out.push(...held); return; }
+    if (cut) for (const [, one] of owners.slice(first)) cuts.set(one, [...cuts.get(one) ?? [], ...cut]);
+    out.push({o: 1, items: held, ...cut && {cut}, ...veil && {veil}});
+  }
+  // One shape with the paints of its style.
+  function put(el, geo, s, m, vp, into, owner) {
+    if (plain) { const one = {geo, m, fill: [0, 0, 0, 1], fo: 1}; if (s['clip-rule'] === 'evenodd') one.odd = 1; into.push(one); return; }
+    const fs = s['font-size'], fill = el.localName === 'line' ? null : paint(s.fill ?? 'black', s, vp), diagonal = Math.sqrt((vp.w ** 2 + vp.h ** 2) / 2), width = s['stroke-width'] == null ? 1 : env.len(s['stroke-width'], diagonal, fs) ?? 1, stroke = width > 0 ? paint(s.stroke, s, vp) : null;
+    if (!fill && !stroke) return;
+    const one = {geo, m}; if (fill) { one.fill = fill; one.fo = unit(s['fill-opacity'], 1); if (s['fill-rule'] === 'evenodd' && geo[0] !== 'glyphs') one.odd = 1; }
+    if (stroke) {
+      Object.assign(one, {stroke, so: unit(s['stroke-opacity'], 1), w: width, cap: s['stroke-linecap'] ?? 'butt', join: s['stroke-linejoin'] ?? 'miter', miter: number(s['stroke-miterlimit'], 4)}); if (s['vector-effect'] === 'non-scaling-stroke') one.fixed = 1;
+      const order = (s['paint-order'] ?? '').split(/\s+/), at = order.indexOf('stroke'); if (at >= 0 && (order.indexOf('fill') < 0 || order.indexOf('fill') > at)) one.under = 1;
+      const dash = s['stroke-dasharray']; if (dash && dash !== 'none') { const a = dash.split(/[\s,]+/).filter(Boolean).map(v => env.len(v, diagonal, fs) ?? -1); if (a.every(v => v >= 0)) { one.dash = a.length % 2 ? [...a, ...a] : a; one.off = L0(s['stroke-dashoffset'], diagonal, fs); one.whole = number(el.getAttribute('pathLength'), 0); } }
     }
-    if (tag === 'g' || tag === 'a') inside(el, s, m, vp);
+    if (s['pointer-events'] !== 'none') owners.push([owner ?? el, one]);
+    into.push(one);
+  }
+  function content(el, s, geo, m, vp, out, inUse, owner, depth) {
+    const tag = el.localName, fs = s['font-size'];
+    const o = plain ? 1 : Math.max(0, Math.min(1, number(s.opacity, 1))); let into = out; if (o < 1) out.push({o, items: into = []});
+    const inside = (e, st, m, vp) => { for (const c of e.children) visit(c, inUse ? env.restyle(c, st) : env.styles.get(c), m, vp, into, inUse, owner ?? null, depth); };
+    if (geo) { if (s.visibility !== 'hidden' && s.visibility !== 'collapse') put(el, geo, s, m, vp, into, owner); return; }
+    if (tag === 'text') text(el, s, m, vp, into, inUse, owner);
+    else if (tag === 'g' || tag === 'a') inside(el, s, m, vp);
     else if (tag === 'switch') { const c = el.children[0]; if (c) visit(c, inUse ? env.restyle(c, s) : env.styles.get(c), m, vp, into, inUse, owner, depth); }
     else if (tag === 'svg') { const w = env.len(s.width ?? '100%', vp.w, fs) ?? vp.w, h = env.len(s.height ?? '100%', vp.h, fs) ?? vp.h, f = fit(el, w, h); if (w > 0 && h > 0) inside(el, s, mul(mul(m, [1, 0, 0, 1, L0(s.x, vp.w, fs), L0(s.y, vp.h, fs)]), f.m), f.vp); }
     else if (tag === 'use') {
@@ -245,13 +267,110 @@ export function shapesOf(svg, style, w, h, env) {
       } else visit(to, st, at, vp, into, true, owner ?? el, depth + 1);
     } else if (!['path', 'polyline', 'polygon', 'circle', 'ellipse', 'rect'].includes(tag)) env.note('JS_UI_ELEMENT_UNSUPPORTED', '<' + el.tagName + '> in <svg> (not drawn)');
   }
-  const L0 = (v, base, fs) => env.len(v, base, fs) ?? 0, items = [];
-  for (const c of svg.children) visit(c, env.styles.get(c), m, vp, items, false, null, 0);
-  return {items, owners};
+  const L0 = (v, base, fs) => env.len(v, base, fs) ?? 0;
+  // [x, y, w, h] around the shapes, in the space whose matrix is m.
+  function extent(list, m) {
+    const q = inverse(m); let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity; if (!q) return [0, 0, 0, 0];
+    const add = i => { if (i.items) return i.items.forEach(add); const [x, y, w, h] = boxOfShape(i.geo), n = mul(q, i.m); for (const [u, v] of [[x, y], [x + w, y], [x, y + h], [x + w, y + h]]) { const X = n[0] * u + n[2] * v + n[4], Y = n[1] * u + n[3] * v + n[5]; l = Math.min(l, X); r = Math.max(r, X); t = Math.min(t, Y); b = Math.max(b, Y); } };
+    list.forEach(add); return l > r ? [0, 0, 0, 0] : [l, t, r - l, b - t];
+  }
+  function cutBy(id, m, vp, box, depth) {
+    const el = env.byId(id), s = el && env.styles.get(el); if (el?.localName !== 'clippath' || !s || s.gone || depth > 7) return null;
+    const list = []; if (el.getAttribute('clipPathUnits') === 'objectBoundingBox') { m = mul(m, [box[2], 0, 0, box[3], box[0], box[1]]); vp = {w: 1, h: 1}; }
+    const t = env.local(s, [0, 0, vp.w, vp.h]); if (t) m = mul(m, t);
+    plain++; for (const c of el.children) if (c.localName !== 'g') visit(c, env.styles.get(c), m, vp, list, true, null, depth + 1); plain--;
+    return [list, ...cutOf(s, m, vp, box, depth + 1) ?? []];
+  }
+  function cutOf(s, m, vp, box, depth) {
+    const c = env.clip.parse(s['clip-path']); if (!c) return null; if (c.url) return cutBy(c.url, m, vp, box, depth);
+    const p = env.clip.place(c.shape, c.box === 'view-box' ? [0, 0, vp.w, vp.h] : box, s['font-size']), one = {m, fill: [0, 0, 0, 1], fo: 1}; if (p.odd) one.odd = 1;
+    if (p.geo) { one.geo = p.geo; one.m = mul(m, [1, 0, 0, 1, ...p.at]); } else { const [x, y, w, h] = p.box, q = Array.isArray(p.radius) ? p.radius : [0, 1].map(k => Math.min((k ? h : w) / 2, env.len(p.radius.split(/[\s/]+/)[0], k ? h : w, s['font-size']) ?? 0)); one.geo = ['rect', x, y, w, h, ...q]; }
+    return [[one]];
+  }
+  // mask: {items, light, region}: what shows through, by its light or its alpha.
+  function veilOf(s, m, vp, box, depth) {
+    const v = s['mask-image']; if (!v || v === 'none') return null; const id = /^url\(\s*["']?#([^"')]+)["']?\s*\)$/i.exec(v.trim())?.[1], el = id && env.byId(id), st = el && env.styles.get(el);
+    if (el?.localName !== 'mask' || !st || st.gone || depth > 7) { if (!id) env.note('JS_UI_CSS_UNSUPPORTED', 'mask: ' + v.slice(0, 60) + ' of a shape in <svg> (not applied; a <mask> is)'); return null; }
+    const part = (n, k, d) => { const own = el.getAttribute(n) ?? d, f = parseFloat(own) || 0; return el.getAttribute('maskUnits') === 'userSpaceOnUse' ? /%\s*$/.test(own) ? f / 100 * (k ? vp.h : vp.w) : f : (k > 1 ? 0 : box[k]) + (/%\s*$/.test(own) ? f / 100 : f) * box[2 + k % 2]; };
+    const at = [part('x', 0, '-10%'), part('y', 1, '-10%'), part('width', 2, '120%'), part('height', 3, '120%')], list = [], inner = el.getAttribute('maskContentUnits') === 'objectBoundingBox' ? mul(m, [box[2], 0, 0, box[3], box[0], box[1]]) : m;
+    for (const c of el.children) visit(c, env.styles.get(c), inner, inner === m ? vp : {w: 1, h: 1}, list, true, null, depth + 1);
+    return {items: list, light: st['mask-type'] !== 'alpha', region: {geo: ['rect', ...at, 0, 0], m, fill: [0, 0, 0, 1], fo: 1}};
+  }
+  // Text: each run of characters of one style as the outlines of its glyphs, with the matrix of its element.
+  function text(el, s, m, vp, out, inUse, owner) {
+    for (const r of layText(el, s, vp, env, inUse)) {
+      if (r.s.visibility === 'hidden' || r.s.visibility === 'collapse') continue;
+      const geo = ['glyphs', r.key, r.box]; Object.defineProperty(geo, 'cmds', {value: r.cmds}); put(r.el, geo, r.s, m, vp, out, owner);
+    }
+  }
+  return {visit, cutBy};
+}
+
+// ---------- text ----------
+const written = new Map(); // a run of glyphs -> its outlines
+// The runs [{el, s, key, cmds, box}] of a <text>, with where = the cells of its characters [{x, y, w, turn}] and its length. env.glyphs(text, style):
+// {ascent, descent, x height, chars: [[advance, path]]} in px.
+export function layText(root, style, vp, env, inUse) {
+  let chars = [], space = true; const spans = [], keep = s => /^(pre|pre-wrap|break-spaces)$/.test(s['white-space'] ?? '');
+  const read = (el, s) => {
+    const from = chars.length;
+    for (const n of el.childNodes) {
+      if (n.nodeType === 3 || n.nodeType === 4) { let t = env.cased(String(n.data).replace(/[\t\n\r\f]/g, ' '), s); if (el.getAttribute('xml:space') !== 'preserve' && !keep(s)) t = t.replace(/ +/g, ' '); for (const c of t) { if (c === ' ' && space && !keep(s) && el.getAttribute('xml:space') !== 'preserve') continue; space = c === ' '; chars.push({c, s, el}); } }
+      else if (n.nodeType === 1 && /^(tspan|a|textpath)$/.test(n.localName)) { const st = inUse ? env.restyle(n, s) : env.styles.get(n); if (st && st.display !== 'none') read(n, st); }
+      else if (n.nodeType === 1 && !ASIDE.has(n.localName)) env.note('JS_UI_ELEMENT_UNSUPPORTED', '<' + n.tagName + '> in <text> (not drawn)');
+    }
+    spans.push([el, s, from, chars.length]);
+  };
+  read(root, style); if (chars.at(-1)?.c === ' ' && !keep(chars.at(-1).s)) chars.pop();
+  for (const [el, s, from, to] of spans.reverse()) { // the outer ones first, so that the inner ones have the last word
+    for (const n of ['x', 'y', 'dx', 'dy']) { const v = (el.getAttribute(n) ?? '').split(/[\s,]+/).filter(Boolean); for (let k = 0; k < v.length && from + k < to && from + k < chars.length; k++) chars[from + k][n] = env.len(v[k], n.endsWith('x') ? vp.w : vp.h, s['font-size']) ?? 0; }
+    const turn = numbers(el.getAttribute('rotate')); if (turn.length) for (let k = from; k < to && k < chars.length; k++) chars[k].turn = turn[Math.min(k - from, turn.length - 1)];
+    if (el.localName === 'textpath') {
+      const to2 = env.byId(link(el) ?? ''), cmds = to2 && geometryOf(to2, env.styles.get(to2), env); const all = cmds ? lengthOf(cmds) : 0, o = el.getAttribute('startOffset') ?? '0', at = /%\s*$/.test(o) ? parseFloat(o) / 100 * all : env.len(o, 0, s['font-size']) ?? 0;
+      for (let k = from; k < to && k < chars.length; k++) { chars[k].along = cmds ?? []; chars[k].long = all; if (k === from) { chars[k].x = at; chars[k].y = 0; } } if (chars[to]) { chars[to].x ??= 0; chars[to].y ??= 0; }
+    }
+    if (el.hasAttribute('textLength')) env.note('JS_UI_CSS_UNSUPPORTED', 'textLength in <svg> (the text has its own length)');
+  }
+  const runs = []; for (const c of chars) { const r = runs.at(-1); if (r && r.el === c.el && r.along === c.along) r.chars.push(c); else runs.push({el: c.el, s: c.s, along: c.along, chars: [c]}); }
+  let x = 0, y = 0, chunk = []; const chunks = [chunk];
+  for (const r of runs) {
+    const g = r.g = env.glyphs(r.chars.map(c => c.c).join(''), r.s), gap = typeof r.s['letter-spacing'] === 'number' ? r.s['letter-spacing'] : 0;
+    const line = r.s['dominant-baseline'], up = {middle: g.x / 2, central: (g.ascent - g.descent) / 2, hanging: g.ascent * .8, mathematical: g.ascent / 2, 'text-before-edge': g.ascent, 'text-top': g.ascent, 'text-after-edge': -g.descent, 'text-bottom': -g.descent, ideographic: -g.descent}[line] ?? 0;
+    const shift = r.s['baseline-shift'], lift = up - (shift === 'super' ? (g.ascent + g.descent) / 2 : shift === 'sub' ? -(g.ascent + g.descent) / 2 : shift && shift !== 'baseline' ? env.len(shift, r.s['font-size'], r.s['font-size']) ?? 0 : 0);
+    r.chars.forEach((c, k) => {
+      if (c.x != null || c.y != null) { if (chunk.length) chunks.push(chunk = []); x = c.x ?? x; y = c.y ?? y; }
+      x += c.dx ?? 0; y += c.dy ?? 0; const [w, path] = g.chars[k]; Object.assign(c, {px: x, py: y + lift, w: w + gap, path}); x += c.w; c.end = x; chunk.push(c);
+    });
+  }
+  for (const l of chunks) { const how = l[0]?.s['text-anchor'], from = l[0] ? l[0].px : 0, off = how === 'middle' ? (l.at(-1).end - from) / 2 : how === 'end' ? l.at(-1).end - from : 0; if (off) for (const c of l) c.px -= off; }
+  const where = []; let l = Infinity, t = Infinity, right = -Infinity, b = -Infinity;
+  for (const r of runs) for (const c of r.chars) {
+    let turn = (c.turn ?? 0) * Math.PI / 180; c.at = [Math.cos(turn), Math.sin(turn), -Math.sin(turn), Math.cos(turn), c.px, c.py];
+    if (c.along) { // the middle of the character stands on the path
+      const mid = c.px + c.w / 2; if (!(c.long > 0) || mid < 0 || mid > c.long) { c.gone = true; continue; }
+      const e = c.long / 1000, p = pointAt(c.along, mid), q = pointAt(c.along, Math.min(c.long, mid + e)), o = pointAt(c.along, Math.max(0, mid - e)), a = Math.atan2(q[1] - o[1], q[0] - o[0]), u = Math.cos(a), v = Math.sin(a);
+      c.at = mul([u, v, -v, u, p[0], p[1]], [1, 0, 0, 1, -c.w / 2, c.py]); if (turn) c.at = mul(c.at, [Math.cos(turn), Math.sin(turn), -Math.sin(turn), Math.cos(turn), 0, 0]);
+    }
+    const n = c.at; for (const [u, v] of [[0, -r.g.ascent], [c.w, -r.g.ascent], [0, r.g.descent], [c.w, r.g.descent]]) { const X = n[0] * u + n[2] * v + n[4], Y = n[1] * u + n[3] * v + n[5]; l = Math.min(l, X); right = Math.max(right, X); t = Math.min(t, Y); b = Math.max(b, Y); }
+    where.push({x: n[4], y: n[5], w: c.w, turn: Math.atan2(n[1], n[0]) * 180 / Math.PI});
+  }
+  const box = l > right ? [0, 0, 0, 0] : [l, t, right - l, b - t], six = v => +v.toFixed(4);
+  const out = runs.map(r => {
+    const shown = r.chars.filter(c => !c.gone), key = r.g.font + '|' + shown.map(c => c.c + c.at.map(six).join(',')).join(';'); let cmds = written.get(key);
+    if (!cmds) {
+      if (written.size > 1000) written.clear(); cmds = [];
+      for (const {at: n, path} of shown) for (const c of path) { const o = [c[0]]; for (let k = 1; k < c.length; k += 2) o.push(n[0] * c[k] + n[2] * c[k + 1] + n[4], n[1] * c[k] + n[3] * c[k + 1] + n[5]); cmds.push(o); }
+      written.set(key, cmds);
+    }
+    return {el: r.el, s: r.s, key, cmds, box};
+  });
+  out.where = where; out.long = chars.reduce((n, c) => n + c.w + (c.dx ?? 0), 0); out.box = box; return out;
 }
 
 // Whether a point (in px from the corner of the svg) is on the shape.
 export function onShape(one, x, y) {
+  if (cuts.get(one)?.some(list => !list.some(q => onShape(q, x, y)))) return false;
+  if (one.geo[0] === 'glyphs') { const q = inverse(one.m), [l, t, w, h] = one.geo[2]; if (!q) return false; const u = q[0] * x + q[2] * y + q[4], v = q[1] * x + q[3] * y + q[5]; return u >= l && v >= t && u <= l + w && v <= t + h; }
   const subs = flatten(commands(one.geo), one.m); let turns = 0, near = Infinity;
   for (const s of subs) {
     const p = s.pts, n = p.length;
@@ -266,7 +385,7 @@ export function onShape(one, x, y) {
 }
 // The box of a shape, in px from the corner of the svg.
 export function shapeBox(one) {
-  const [x, y, w, h] = boxOf(commands(one.geo)), {m} = one, p = [[x, y], [x + w, y], [x, y + h], [x + w, y + h]].map(([a, b]) => [m[0] * a + m[2] * b + m[4], m[1] * a + m[3] * b + m[5]]);
+  const [x, y, w, h] = boxOfShape(one.geo), {m} = one, p = [[x, y], [x + w, y], [x, y + h], [x + w, y + h]].map(([a, b]) => [m[0] * a + m[2] * b + m[4], m[1] * a + m[3] * b + m[5]]);
   const xs = p.map(q => q[0]), ys = p.map(q => q[1]), l = Math.min(...xs), t = Math.min(...ys); return [l, t, Math.max(...xs) - l, Math.max(...ys) - t];
 }
 
@@ -304,6 +423,14 @@ function strokePolys(subs, half, cap, join, limit) {
   }
   return polys;
 }
+// The edges of text as Chrome draws them, stronger for light and weaker for dark text (HtmlUiPainter.Weighed); with a gradient as for grey.
+const weights = [];
+function weighed(one, paint) {
+  if (one.geo[0] !== 'glyphs') return null;
+  const c = Array.isArray(paint) ? paint : [127, 127, 127], light = Math.max(0, Math.min(255, Math.floor(.2126 * c[0] + .7152 * c[1] + .0722 * c[2] + .5))) >> 5; if (weights[light]) return weights[light];
+  const text = light / 7, under = 1 - text, a = text ** 2.2, b = under ** 2.2;
+  return weights[light] = Uint8Array.from({length: 256}, (_, i) => { let x = i / 255; x += (1 - x) * x * b; return Math.max(0, Math.min(255, 255 * ((a * x + b * (1 - x)) ** (1 / 2.2) - under) / (text - under) + .5)); });
+}
 const canvasOf = (width, height) => { const c = {width, height, _kind: '2d'}; c._ctx = new Context2D(c); return c; };
 function strokeOf(one, D, scale) {
   const m = mul(D, one.m), cmds = commands(one.geo), k = one.fixed ? 1 : Math.max(Math.hypot(m[0], m[1]), Math.hypot(m[2], m[3])); if (!(k > 0)) return [];
@@ -315,7 +442,7 @@ function strokeOf(one, D, scale) {
   return polys;
 }
 function shader(g, one, D) {
-  let m = mul(D, one.m); if (g.box) { const b = boxOf(commands(one.geo)); if (!b[2] || !b[3]) return null; m = mul(m, [b[2], 0, 0, b[3], b[0], b[1]]); } if (g.t) m = mul(m, g.t);
+  let m = mul(D, one.m); if (g.box) { const b = boxOfShape(one.geo); if (!b[2] || !b[3]) return null; m = mul(m, [b[2], 0, 0, b[3], b[0], b[1]]); } if (g.t) m = mul(m, g.t);
   const q = inverse(m), last = g.st.at(-1); if (!q) return null;
   const color = (t, out) => {
     if (g.spread === 'repeat') t -= Math.floor(t); else if (g.spread === 'reflect') { t = Math.abs(t) % 2; if (t > 1) t = 2 - t; }
@@ -338,8 +465,8 @@ function shader(g, one, D) {
 export function draw(items, D, scale, clip) {
   let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
   const ready = list => list.map(i => {
-    if (i.items) return i.o > 0 ? {o: i.o, items: ready(i.items)} : {o: 0, items: []};
-    const out = []; if (i.fill) out.push([flatten(commands(i.geo), mul(D, i.m)).filter(s => s.pts.length >= 6).map(s => s.pts), i.fill, i.fo, !!i.odd, i]); if (i.stroke) out.push([strokeOf(i, D, scale), i.stroke, i.so, false, i]);
+    if (i.items) return i.o > 0 ? {o: i.o, items: ready(i.items), cut: i.cut?.map(ready), veil: i.veil && {items: ready(i.veil.items), light: i.veil.light, region: ready([i.veil.region])}} : {o: 0, items: []};
+    const out = []; if (i.fill) out.push([flatten(commands(i.geo), mul(D, i.m)).filter(s => s.pts.length >= 6).map(s => s.pts), i.fill, i.fo, !!i.odd, i]); if (i.stroke) out[i.under ? 'unshift' : 'push']([strokeOf(i, D, scale), i.stroke, i.so, false, i]);
     for (const [polys] of out) for (const p of polys) for (let k = 0; k < p.length; k += 2) { if (p[k] < l) l = p[k]; if (p[k] > r) r = p[k]; if (p[k + 1] < t) t = p[k + 1]; if (p[k + 1] > b) b = p[k + 1]; }
     return {parts: out};
   }), all = ready(items);
@@ -350,14 +477,17 @@ export function draw(items, D, scale, clip) {
     for (const i of list) {
       if (i.items) {
         if (!i.o) continue;
-        if (i.items.length === 1 && i.items[0].parts?.length === 1) { render(i.items, to, o * i.o); continue; } // nothing lies on anything
-        const layer = canvasOf(w, h); render(i.items, layer._ctx, 1); to.globalAlpha = o * i.o; to.drawImage(layer, 0, 0); to.globalAlpha = 1; continue;
+        if (!i.cut && !i.veil && i.items.length === 1 && i.items[0].parts?.length === 1) { render(i.items, to, o * i.o); continue; } // nothing lies on anything
+        const layer = canvasOf(w, h); render(i.items, layer._ctx, 1);
+        const keep = (list, light) => { const c = canvasOf(w, h); render(list, c._ctx, 1); const a = c._ctx.data, d = layer._ctx.data; for (let k = 0; k < d.length; k += 4) { if (!d[k + 3]) continue; const f = light ? (.2126 * a[k] + .7152 * a[k + 1] + .0722 * a[k + 2]) / 255 : a[k + 3] / 255; if (f < 1) for (let j = 0; j < 4; j++) d[k + j] *= f; } };
+        for (const list of i.cut ?? []) keep(list); if (i.veil) { keep(i.veil.items, i.veil.light); keep(i.veil.region); }
+        to.globalAlpha = o * i.o; to.drawImage(layer, 0, 0); to.globalAlpha = 1; continue;
       }
       for (const [polys, paint, alpha, odd, one] of i.parts) {
         for (const p of polys) for (let k = 0; k < p.length; k += 2) { p[k] -= l; p[k + 1] -= t; }
         if (!polys.length) continue;
-        if (Array.isArray(paint)) { if (paint[3] > 0) to._paint(polys, [paint[0], paint[1], paint[2], paint[3] * alpha * o], odd); }
-        else { const s = shader(paint, one, at); if (s) to._paint(polys, [0, 0, 0, alpha * o], odd, (x, y, out) => s(x + .5, y + .5, out)); }
+        if (Array.isArray(paint)) { if (paint[3] > 0) to._paint(polys, [paint[0], paint[1], paint[2], paint[3] * alpha * o], odd, null, weighed(one, paint)); }
+        else { const s = shader(paint, one, at); if (s) to._paint(polys, [0, 0, 0, alpha * o], odd, (x, y, out) => s(x + .5, y + .5, out), weighed(one, paint)); }
       }
     }
   };

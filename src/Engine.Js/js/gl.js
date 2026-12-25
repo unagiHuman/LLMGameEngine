@@ -436,11 +436,13 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     const name = src && src.constructor ? src.constructor.name : typeof src;
     throw Error('tex(Sub)Image2D from ' + name + ' is not in the Engine.Js browser surface (a canvas with a 2D context, an <img> or a <video>)');
   }
+  const sizeless = new WeakSet(); // SVG files that were named
   function upload(op, header, src, format, type) {
     const bitmap = src instanceof ImageBitmap;
     const kind = bitmap ? 'bitmap' : src.localName === 'img' || src.localName === 'video' ? src.localName : 'canvas2d';
     if (format !== GL.RGBA || type !== GL.UNSIGNED_BYTE) throw Error('tex(Sub)Image2D from ' + (kind === 'img' ? 'an <img>' : kind === 'video' ? 'a <video>' : 'a canvas') + ': only RGBA/UNSIGNED_BYTE in the Engine.Js browser surface');
     if (kind === 'video' && !(src._shown >= 0)) { stats['image:video before its first picture'] = (stats['image:video before its first picture'] || 0) + 1; return; } // as in a browser: nothing is uploaded
+    if (kind === 'img' && src._vector && (src._vector.n.w == null || src._vector.n.h == null) && !sizeless.has(src)) { sizeless.add(src); console.warn('JS_SVG_TEXTURE_SIZE: ' + src.src + ' has no width and height of its own: drawn here at ' + src.naturalWidth + ' x ' + src.naturalHeight + ', but a browser uploads nothing for it (give the <svg> both)'); }
     stats['image:' + kind] = (stats['image:' + kind] || 0) + 1;
     const data = src.__pixels();
     // ImageBitmap already has its final orientation and alpha. Scope the overrides to

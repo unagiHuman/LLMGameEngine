@@ -48,7 +48,9 @@ try{
             @{name='ui.vert.spv';source='assets/shaders/w66-forward/ui.slang';entry='vertexMain';stage='vertex'},
             @{name='ui.frag.spv';source='assets/shaders/w66-forward/ui.slang';entry='fragmentMain';stage='fragment'},
             @{name='ui-overlay.vert.spv';source='assets/shaders/ui-overlay/ui.slang';entry='vertexMain';stage='vertex'},
-            @{name='ui-overlay.frag.spv';source='assets/shaders/ui-overlay/ui.slang';entry='fragmentMain';stage='fragment'}
+            @{name='ui-overlay.frag.spv';source='assets/shaders/ui-overlay/ui.slang';entry='fragmentMain';stage='fragment'},
+            @{name='ui-overlay.blur.frag.spv';source='assets/shaders/ui-overlay/backdrop.slang';entry='blurMain';stage='fragment'},
+            @{name='ui-overlay.backdrop.frag.spv';source='assets/shaders/ui-overlay/backdrop.slang';entry='backdropMain';stage='fragment'}
         )){
             $taskSource=Join-Path $taskRoot $taskShader.source
             $taskRelative=$taskPass+'/'+$taskShader.name
