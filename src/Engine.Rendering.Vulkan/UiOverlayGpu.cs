@@ -229,13 +229,14 @@ public sealed unsafe partial class ForwardRenderer
     {
         ValidateUiOverlay(layer);
         if (layer is null || layer.Quads.Count == 0) return;
-        int required=checked(layer.Quads.Count*192);
+        int required=checked(layer.Quads.Count*192+192); // and a square over everything (RecordBackdrop)
         if(required>_overlayBytes.Length || required>(long)_overlayVertices!.Bytes)
         {
             var candidate=Buffer((ulong)required,BufferUsageFlags.VertexBufferBit);
             try{var staging=new byte[Math.Max(required,_overlayBytes.Length)];BudgetManagedFrameScratchDelta(staging.Length-_overlayBytes.Length);var old=_overlayVertices;_overlayVertices=candidate;_overlayBytes=staging;if(old is not null)Free(old);}
             catch{Free(candidate);throw;}
         }
+        PrepareBackdrops(layer, () => { if (slot is not null) DrainGpuFrames("overlay-backdrop"); });
         if (slot?.ReplacedOverlays is null) PrepareOverlayTextures(layer, slot);
         WriteOverlayVertices(layer);
     }
@@ -294,6 +295,11 @@ public sealed unsafe partial class ForwardRenderer
                 Vector(values, 2, quad.ColorLinear); values[6] = u; values[7] = v;
             }
         }
+        if (_backdropCopy is not null)
+            foreach (var (x, y) in ((float, float)[])[(-1, -1), (1, -1), (1, 1), (-1, -1), (1, 1), (-1, 1)])
+            {
+                var values = MemoryMarshal.Cast<byte, float>(_overlayBytes.AsSpan(vertex++ * 32, 32)); values.Clear(); values[0] = x; values[1] = y;
+            }
         Write(_overlayVertices!, _overlayBytes.AsSpan(0, vertex * 32));
     }
     private static CompiledRenderGraph CompileOverlay(string initial, bool readback)
@@ -353,6 +359,7 @@ public sealed unsafe partial class ForwardRenderer
                     _vk.CmdBeginRenderPass(_command, in begin, SubpassContents.Inline); Viewport(target.Width, target.Height);
                     _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, browser ? _overlayBrowserPipeline : _overlayPipeline);
                 }
+                UiBackdrop? behind = null; BackdropDraw backdrop = default;
                 bool asBrowser = layer.Quads[0].Browser; BeginOverlay(asBrowser);
                 VkBuffer buffer = _overlayVertices!.Handle; ulong offset = 0; _vk.CmdBindVertexBuffers(_command, 0, 1, in buffer, in offset);
                 for (int q = 0; q < layer.Quads.Count; q++)
@@ -366,8 +373,19 @@ public sealed unsafe partial class ForwardRenderer
                             AccessFlags.ColorAttachmentWriteBit, AccessFlags.ColorAttachmentReadBit | AccessFlags.ColorAttachmentWriteBit);
                         BeginOverlay(asBrowser = !asBrowser);
                     }
+                    if (layer.Quads[q].Backdrop is { } under && !ReferenceEquals(under, behind))
+                    {
+                        _vk.CmdEndRenderPass(_command); backdrop = RecordBackdrop(under, layer, target, (uint)layer.Quads.Count * 6); behind = under;
+                        BeginOverlay(asBrowser); _vk.CmdBindVertexBuffers(_command, 0, 1, in buffer, in offset);
+                    }
                     string shown = layer.Quads[q].Texture.ContentSha256;
                     var set = _overlayTextures[replaced is not null && replaced.TryGetValue(shown, out var taken) ? taken.Old : shown].Target.Set;
+                    if (layer.Quads[q].Backdrop is not null)
+                    {
+                        _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, _backdropDraw); BindBackdrop(backdrop.Source, set, backdrop.Push);
+                        _vk.CmdDraw(_command, 6, 1, (uint)q * 6, 0); CountGpuWorkDraw();
+                        _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, asBrowser ? _overlayBrowserPipeline : _overlayPipeline); continue;
+                    }
                     _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, _overlayLayout, 0, 1, in set, 0, null);
                     _vk.CmdDraw(_command, 6, 1, (uint)q * 6, 0);
                     CountGpuWorkDraw();
@@ -414,6 +432,7 @@ public sealed unsafe partial class ForwardRenderer
     }
     private void DestroyUiOverlay()
     {
+        DestroyBackdrops();
         if (_hudUpload is not null) { Free(_hudUpload); _hudUpload = null; }
         _liveHud = null;
         foreach (var texture in _overlayTextures.Values) FreeMaterialDescriptors(texture.Target); _overlayTextures.Clear();

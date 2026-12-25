@@ -125,10 +125,10 @@ function Confirm-EngineP6ShaderReport {
     if ($taskReport.schemaVersion -ne 1 -or $taskReport.suiteVersion -cne 'p6-slang-fixed-shaders-v1' -or $taskReport.status -cne 'passed' -or
         $taskReport.repeatedBuildBytesEqual -ne $true -or $taskReport.toolchainLockSha256 -cne $Inputs.LockSha256 -or
         $taskReport.archiveSha256 -cne $Inputs.Lock.sha256 -or $taskReport.target -cne $Inputs.Lock.target -or $taskReport.profile -cne $Inputs.Lock.profile -or
-        @($taskReport.products).Count -ne 14 -or @($taskReport.commands).Count -ne 15 -or @($taskReport.commands | Where-Object { $_.passed -ne $true -or $_.exitCode -ne 0 }).Count -ne 0) { throw 'P6 shader report is not the accepted independent a/b build.' }
+        @($taskReport.products).Count -ne 18 -or @($taskReport.commands).Count -ne 19 -or @($taskReport.commands | Where-Object { $_.passed -ne $true -or $_.exitCode -ne 0 }).Count -ne 0) { throw 'P6 shader report is not the accepted independent a/b build.' }
     $taskExpectedPaths = @('report.json', 'compiler-version.log')
     foreach ($taskPass in @('a', 'b')) {
-        foreach ($taskName in @('forward.vert.spv', 'forward.frag.spv', 'shadow.vert.spv', 'ui.vert.spv', 'ui.frag.spv', 'ui-overlay.vert.spv', 'ui-overlay.frag.spv')) {
+        foreach ($taskName in @('forward.vert.spv', 'forward.frag.spv', 'shadow.vert.spv', 'ui.vert.spv', 'ui.frag.spv', 'ui-overlay.vert.spv', 'ui-overlay.frag.spv', 'ui-overlay.blur.frag.spv', 'ui-overlay.backdrop.frag.spv')) {
             $taskPath = $taskPass + '/' + $taskName
             $taskExpectedPaths += @($taskPath, ($taskPath + '.reflection.json'))
             # The existing build script creates no log file for an empty compiler

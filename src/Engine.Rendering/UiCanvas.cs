@@ -37,7 +37,11 @@ public sealed record UiImageQuad(Texture2DAsset Texture, UiBounds Bounds, Vector
     internal UiQuadCorners? UvCorners { get; init; }
     /// <summary>Blended as a browser does: the colour and the texture hold sRGB values, and are mixed with what is below as such.</summary>
     internal bool Browser { get; init; }
+    /// <summary>What is under the quad is drawn blurred in its shape (the alpha of the texture and colour). Quads one after the other can share it.</summary>
+    internal UiBackdrop? Backdrop { get; init; }
 }
+/// <summary>CSS backdrop-filter: an area of the page in pixels, the deviation of its blur and a colour matrix (what each colour is made of, and what is added).</summary>
+internal sealed record UiBackdrop(UiBounds Area, double Deviation, Vector4 Red, Vector4 Green, Vector4 Blue);
 
 /// <summary>Owned UI display list; order is painter's order. It never changes world Depth/ObjectIds or performs input routing.</summary>
 public sealed class UiLayer
@@ -80,6 +84,8 @@ public sealed class UiCanvas
     private readonly RenderBudgetPolicy? deviceBudget;
     /// <summary>Quads of an HTML page: see <see cref="UiImageQuad.Browser"/>.</summary>
     internal bool Browser { get; init; }
+    /// <summary>For the quads that are added now.</summary>
+    internal UiBackdrop? Backdrop { get; set; }
     private long textureBytes;
     public int Count => quads.Count;
     /// <summary>Remaining fixed quad capacity, or null when an explicit device budget is used.</summary>
@@ -134,7 +140,7 @@ public sealed class UiCanvas
         float v0 = coordinates.Y + (coordinates.W - coordinates.Y) * ((visible.Y - bounds.Y) / bounds.Height);
         float u1 = coordinates.X + (coordinates.Z - coordinates.X) * ((visible.X + visible.Width - bounds.X) / bounds.Width);
         float v1 = coordinates.Y + (coordinates.W - coordinates.Y) * ((visible.Y + visible.Height - bounds.Y) / bounds.Height);
-        quads.Add(new(texture, visible, new(u0, v0, u1, v1), color) { Browser = Browser }); textures.Add(texture.ContentSha256); return this;
+        quads.Add(new(texture, visible, new(u0, v0, u1, v1), color) { Browser = Browser, Backdrop = Backdrop }); textures.Add(texture.ContentSha256); return this;
     }
     public UiLayer Build() => new(Width, Height, quads.ToArray(),deviceBudget);
     /// <summary>Unclipped convex geometry; the GPU clips to the viewport. UV endpoints may be reversed for Flip or equal for a one-texel region.</summary>
@@ -148,7 +154,7 @@ public sealed class UiCanvas
         if (bounds.X+bounds.Width<=0 || bounds.Y+bounds.Height<=0 || bounds.X>=Width || bounds.Y>=Height || color.W==0) return this;
         if (deviceBudget is null) ValidateCapacityCore((long)quads.Count + 1, "UiCanvas.AddImageQuad", texture.ContentSha256);
         Charge(texture);
-        quads.Add(new(texture,bounds,coordinates,color){Corners=corners,Browser=Browser}); textures.Add(texture.ContentSha256); return this;
+        quads.Add(new(texture,bounds,coordinates,color){Corners=corners,Browser=Browser,Backdrop=Backdrop}); textures.Add(texture.ContentSha256); return this;
     }
     /// <summary>A convex polygon as quads of two triangles (HtmlUiPainter: transformed boxes cut by their clips).</summary>
     internal void AddPolygon(Texture2DAsset texture, ReadOnlySpan<(Vector2 P, Vector2 Uv)> points, Vector4 colorLinear)
@@ -166,7 +172,7 @@ public sealed class UiCanvas
             if (deviceBudget is null) ValidateCapacityCore((long)quads.Count + 1, "UiCanvas.AddPolygon", texture.ContentSha256);
             Charge(texture);
             var (a, b, c, d) = (points[0], points[i], points[i + 1], points[Math.Min(i + 2, points.Length - 1)]);
-            quads.Add(new(texture, new(x0, y0, x1 - x0, y1 - y0), new(0, 0, 1, 1), colorLinear) { Corners = new(a.P, b.P, c.P, d.P), UvCorners = new(a.Uv, b.Uv, c.Uv, d.Uv), Browser = Browser });
+            quads.Add(new(texture, new(x0, y0, x1 - x0, y1 - y0), new(0, 0, 1, 1), colorLinear) { Corners = new(a.P, b.P, c.P, d.P), UvCorners = new(a.Uv, b.Uv, c.Uv, d.Uv), Browser = Browser, Backdrop = Backdrop });
             textures.Add(texture.ContentSha256);
         }
     }

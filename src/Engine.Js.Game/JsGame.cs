@@ -443,7 +443,7 @@ internal sealed class JsGameHost : IDisposable
         string S(string name) => Path.Combine(dir, name);
         if (!File.Exists(S("forward.vert.spv"))) throw new JsGameException("JS_GAME_SHADERS_MISSING: " + dir + " (the SDK copies its fixed shaders into the product)");
         return new ForwardShaderPaths(S("forward.vert.spv"), S("forward.frag.spv"), S("shadow.vert.spv"), S("ui.vert.spv"), S("ui.frag.spv"), S("forward.frag.spv.reflection.json"))
-        { MaterialPackage = MaterialShaderPackage.Load(S("material-default/package.json")), OverlayShaders = new(S("ui-overlay.vert.spv"), S("ui-overlay.frag.spv")) };
+        { MaterialPackage = MaterialShaderPackage.Load(S("material-default/package.json")), OverlayShaders = new(S("ui-overlay.vert.spv"), S("ui-overlay.frag.spv")) { Blur = S("ui-overlay.blur.frag.spv"), Backdrop = S("ui-overlay.backdrop.frag.spv") } };
     }
 
     // The engine scene of a JS game is empty: the WebGL2 backend draws the whole frame into the engine output.

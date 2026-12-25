@@ -10,7 +10,12 @@ using VkBuffer=Silk.NET.Vulkan.Buffer;
 
 namespace Engine.Rendering.Vulkan;
 
-public sealed record UiOverlayShaderPaths(string Vertex,string Fragment);
+public sealed record UiOverlayShaderPaths(string Vertex,string Fragment)
+{
+    /// <summary>For CSS backdrop-filter: ui-overlay.blur.frag.spv and ui-overlay.backdrop.frag.spv.</summary>
+    public string? Blur { get; init; }
+    public string? Backdrop { get; init; }
+}
 public sealed record ForwardShaderPaths(string Vertex,string Fragment,string ShadowVertex,string UiVertex,string UiFragment,string ReflectionJson)
 { public DriverPipelineCacheBudget? PipelineCacheBudget {get;init;} internal string? PipelineCacheIdentity {get;init;} public uint? PhysicalDeviceIndex {get;init;} public UiOverlayShaderPaths? OverlayShaders {get;init;} public MaterialShaderPackage? MaterialPackage { get; init; } public MaterialProgramLibrary? MaterialPrograms { get; init; } internal SpirvAsset? OwnedUiVertex { get; init; } internal SpirvAsset? OwnedUiFragment { get; init; } public byte[]? InitialForwardFragmentPayload{get;init;} public string? InitialForwardFragmentSourceSha256{get;init;} public bool HardwareSrgbTextures=>MaterialPackage is not null;
   /// <summary>Opt in to the fixed Forward FXAA compute product. Null retains the original direct Forward path.</summary>
