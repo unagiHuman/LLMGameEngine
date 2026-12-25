@@ -53,7 +53,7 @@ try{
     $scripts=(Get-ChildItem -LiteralPath (Join-Path $output 'src') -File -Recurse -Include '*.js','*.mjs','*.html' | ForEach-Object {[IO.File]::ReadAllText($_.FullName)}) -join "`n"
     if($scripts -match "['""]engine/physics['""]"){Write-Warning "JS_WEB_ENGINE_ONLY: the page imports 'engine/physics', which a browser does not have."}
     # The engine's helpers that also run in a browser, for a page that imports them ('../js/engine/targets.js').
-    foreach($helper in 'instances.js','occlusion.js','targets.js'){
+    foreach($helper in 'instances.js','navigation.js','occlusion.js','targets.js'){
         if($scripts -notmatch ('js/engine/'+[regex]::Escape($helper))){continue}
         $null=[IO.Directory]::CreateDirectory((Join-Path $output 'js/engine'))
         Copy-Item -LiteralPath (Join-Path $from "js/engine/$helper") -Destination (Join-Path $output "js/engine/$helper")
