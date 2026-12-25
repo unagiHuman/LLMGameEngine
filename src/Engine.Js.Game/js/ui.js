@@ -5,9 +5,11 @@
 // element under the pointer (the canvas when no panel is there); buttons, range, checkbox and select get their
 // default actions. What is outside this subset is named once in the page notes (JS_UI_*), never silently dropped.
 // The list of what differs from a browser is in spec/js-backend-browser-surface-v1.md.
-import {structuralPseudo, selectorParts, selectorMatch, STATES} from './page.js';
+import {structuralPseudo, selectorParts, selectorMatch, selectorFunction, simples, STATES} from './page.js';
+import {pageSheets} from './sheets.js';
+import {tree} from './mutations.js';
 import {pageFonts, familiesOf} from './fonts.js';
-import {installed, outlines} from './canvas2d.js';
+import {installed, outlines, Context2D} from './canvas2d.js';
 import {editor, isField} from './edit.js';
 import {shapesOf, clipShapes, layText, draw as drawSvg, onShape, shapeBox, presented, viewBox, geometryOf, boxOf, lengthOf, pointAt} from './svg.js';
 import {clipper} from './clip.js';
@@ -18,7 +20,8 @@ import {words, slashes, parseTracks, parseAreas, lines, place, sizeTracks, posit
 
 const UA = `
 html,body,div,p,h1,h2,h3,h4,h5,h6,nav,section,header,footer,main,article,aside,form,fieldset,figure,figcaption,
-details,summary,address,blockquote,center,dl,dt,dd,hr,legend,menu,ul,ol,li,pre{display:block}
+details,summary,address,blockquote,center,dl,dt,dd,hr,legend,menu,ul,ol,pre,hgroup,search,dialog{display:block}
+li,summary{display:list-item}
 head,script,style,title,meta,link,template,option,optgroup,datalist,noscript,base{display:none}
 [hidden]{display:none}
 :not(:root):fullscreen{position:fixed!important;inset:0!important;margin:0!important;box-sizing:border-box!important;min-width:0!important;max-width:none!important;min-height:0!important;max-height:none!important;width:100%!important;height:100%!important;transform:none!important}
@@ -29,6 +32,25 @@ h1{font-size:2em;font-weight:bold;margin:.67em 0}
 h2{font-size:1.5em;font-weight:bold;margin:.83em 0}
 h3{font-size:1.17em;font-weight:bold;margin:1em 0}
 h4{font-weight:bold;margin:1.33em 0}
+h5{font-size:.83em;font-weight:bold;margin:1.67em 0}
+h6{font-size:.67em;font-weight:bold;margin:2.33em 0}
+blockquote,figure{margin:1em 40px}
+dl{margin:1em 0}
+dd{margin-left:40px}
+hr{color:gray;border:1px inset;margin:.5em auto;overflow:hidden}
+fieldset{margin:0 2px;padding:.35em .75em .625em;border:2px groove #c0c0c0;min-width:min-content}
+legend{padding:0 2px}
+code,kbd,samp,tt{font-family:monospace}
+rt{display:block;font-size:50%;text-align:center;line-height:normal;white-space:nowrap}
+rp{display:none}
+summary{list-style:disclosure-closed inside}
+details[open]>summary{list-style-type:disclosure-open}
+progress,meter{display:inline-block;box-sizing:border-box;width:10em;height:1em;vertical-align:-.2em}
+meter{width:5em}
+dialog{position:absolute;left:0;right:0;width:fit-content;height:fit-content;margin:auto;border:medium solid;padding:1em;background-color:#fff;color:#000}
+dialog:not([open]){display:none}
+dialog:modal{position:fixed;top:0;bottom:0;max-width:calc(100% - 6px - 2em);max-height:calc(100% - 6px - 2em);overflow:auto}
+dialog::backdrop{background-color:rgba(0,0,0,.1)}
 b,strong,th{font-weight:bold}
 table{display:table;box-sizing:border-box;border-spacing:2px;border-collapse:separate}
 thead{display:table-header-group;vertical-align:middle}
@@ -44,13 +66,20 @@ small{font-size:smaller}
 sub{vertical-align:sub;font-size:smaller}
 sup{vertical-align:super;font-size:smaller}
 a{color:#0000ee;cursor:pointer}
-pre{white-space:pre;margin:1em 0}
-ul,ol{margin:1em 0;padding-left:40px}
+pre{font-family:monospace;white-space:pre;margin:1em 0}
+ul,ol,menu{margin:1em 0;padding-left:40px}
+ul,menu{list-style-type:disc}
+ol{list-style-type:decimal}
+ul ul,ul ol,ol ul,ol ol,menu ul,ul menu{margin-top:0;margin-bottom:0}
+ul ul,ol ul{list-style-type:circle}
+ul ul ul,ul ol ul,ol ul ul,ol ol ul{list-style-type:square}
 audio,source{display:none}
-button,select{display:inline-block;font-size:13.333px;color:#000;border:1px solid #767676;border-radius:2px;background-color:#efefef;padding:1px 6px;text-align:center;white-space:nowrap}
+button,select{display:inline-block;font-size:13.333px;font-weight:400;line-height:normal;text-shadow:none;text-transform:none;color:#000;border:2px outset #000;border-radius:0;background-color:#efefef;padding:1px 6px;text-align:center;white-space:nowrap}
+button:disabled{color:rgba(16,16,16,.3);background-color:rgba(239,239,239,.3);border-color:rgba(118,118,118,.3)}
+select:disabled{color:#6d6d6d;opacity:.7}
 button,select,input{letter-spacing:normal}
 button,select,input[type=search]{box-sizing:border-box}
-select{background-color:#fff;padding:1px 2px 1px 4px;text-align:left}
+select{background-color:#fff;border:1px solid #767676;border-radius:0;padding:0;text-align:left}
 input,textarea{display:inline-block;font-size:13.333px;font-weight:400;line-height:normal;text-transform:none;text-align:start;text-shadow:none;color:#000;background-color:#fff;border:2px inset #767676;padding:1px 2px;white-space:pre}
 textarea{border:1px solid #767676;padding:2px;white-space:pre-wrap;letter-spacing:normal}
 input:disabled,textarea:disabled{color:#545454;background-color:rgba(239,239,239,.3);border-color:rgba(118,118,118,.3)}
@@ -67,18 +96,18 @@ svg{overflow:hidden}
 const INHERITED = new Set(['color', 'font-size', 'font-weight', 'font-family', 'font-style', 'line-height', 'white-space', 'text-align',
   'visibility', 'pointer-events', 'letter-spacing', 'accent-color', 'caret-color', 'cursor', 'text-transform', 'word-break', 'overflow-wrap', 'text-shadow',
   'fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-opacity', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit', 'stroke-dasharray', 'stroke-dashoffset', 'clip-rule', 'paint-order', 'text-anchor', 'dominant-baseline',
-  'border-collapse', 'border-spacing', 'caption-side', 'empty-cells']);
+  'border-collapse', 'border-spacing', 'caption-side', 'empty-cells', 'list-style-type', 'list-style-position']);
 const RADII = ['top-left', 'top-right', 'bottom-right', 'bottom-left'].map(c => `border-${c}-radius`), MASK = ['image', 'position', 'size', 'repeat', 'origin', 'clip', 'composite', 'mode'];
 const SVG_LENGTHS = ['stroke-width', 'stroke-dashoffset', 'cx', 'cy', 'r', 'x', 'y', 'rx', 'ry'], SVG_UNITS = ['fill-opacity', 'stroke-opacity', 'stop-opacity'];
 const SUPPORTED = new Set(['display', 'position', 'top', 'right', 'bottom', 'left', 'width', 'height', 'min-width', 'min-height', 'max-width',
-  'max-height', 'margin-top', 'margin-right', 'margin-bottom', 'margin-left', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left',
+  'max-height', 'aspect-ratio', 'float', 'clear', 'column-count', 'column-width', 'column-rule-width', 'column-rule-style', 'column-rule-color', 'column-fill', 'break-inside', 'list-style-type', 'list-style-position', 'font-family', 'margin-top', 'margin-right', 'margin-bottom', 'margin-left', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left',
   'border-top-width', 'border-right-width', 'border-bottom-width', 'border-left-width', 'border-top-color', 'border-right-color',
   'border-bottom-color', 'border-left-color', 'border-top-style', 'border-right-style', 'border-bottom-style', 'border-left-style',
   ...RADII, 'filter', 'backdrop-filter', 'clip-path', 'clip-rule', 'mask-type', 'paint-order', 'text-anchor', 'dominant-baseline', 'baseline-shift', ...MASK.map(p => 'mask-' + p), 'background-color', 'background-image', 'color', 'font-size', 'font-weight', 'opacity', 'visibility', 'line-height',
   'white-space', 'text-align', 'box-sizing', 'flex-direction', 'flex-grow', 'flex-shrink', 'flex-basis', 'align-items', 'align-self',
   'justify-content', 'row-gap', 'column-gap', 'z-index', 'pointer-events', 'accent-color', 'overflow-x', 'overflow-y', 'flex-wrap',
   'font-style', 'font-family', 'text-transform', 'box-shadow', 'text-shadow', 'object-fit', 'letter-spacing', 'word-break', 'overflow-wrap', 'vertical-align', 'content', 'order',
-  'background-position', 'background-size', 'background-repeat', 'background-origin',
+  'background-position', 'background-size', 'background-repeat', 'background-origin', 'appearance', // appearance: only the room for a number's arrows
   'border-collapse', 'border-spacing', 'caption-side', 'empty-cells', 'table-layout', 'align-content', 'justify-items', 'justify-self', 'grid-template-columns', 'grid-template-rows', 'grid-template-areas', 'grid-auto-columns',
   'grid-auto-rows', 'grid-auto-flow', 'grid-column-start', 'grid-column-end', 'grid-row-start', 'grid-row-end',
   'transition-property', 'transition-duration', 'transition-timing-function', 'transition-delay', 'transform', 'transform-origin', 'translate', 'rotate', 'scale',
@@ -87,9 +116,17 @@ const SUPPORTED = new Set(['display', 'position', 'top', 'right', 'bottom', 'lef
 // No visible effect in this surface, by design (documented in the spec, no note): text is in the engine's UI font or the page's own fonts (fonts.js).
 const QUIET = new Set(['cursor', 'user-select', '-webkit-user-select', '-moz-user-select', '-ms-user-select', 'touch-action',
   '-webkit-font-smoothing', '-moz-osx-font-smoothing', '-webkit-backdrop-filter', // which Chrome does not read either
-  'appearance', '-webkit-appearance', '-moz-appearance', 'will-change', 'backface-visibility', '-webkit-backface-visibility', 'transform-style', 'resize', 'scroll-behavior', '-webkit-tap-highlight-color',
+  '-moz-appearance', 'will-change', 'backface-visibility', '-webkit-backface-visibility', 'transform-style', 'resize', 'scroll-behavior', '-webkit-tap-highlight-color',
   'tab-size', '-webkit-text-size-adjust', 'text-size-adjust', 'text-rendering', 'font-variant-numeric', 'font-feature-settings',
-  'overscroll-behavior', 'content-visibility', 'speak', 'list-style', 'list-style-type']);
+  'overscroll-behavior', 'content-visibility', 'speak', 'scroll-margin', 'scroll-padding', 'scroll-margin-top', 'scroll-snap-type', 'scroll-snap-align', 'scrollbar-width', 'scrollbar-color', 'scrollbar-gutter', 'color-scheme', 'orphans', 'widows']);
+// The properties by the direction of the text, which here goes to the right and down: [for both ends or the start, for the end].
+const LOGICAL = {'inline-size': ['width'], 'block-size': ['height'], 'min-inline-size': ['min-width'], 'min-block-size': ['min-height'], 'max-inline-size': ['max-width'], 'max-block-size': ['max-height'], 'overflow-inline': ['overflow-x'], 'overflow-block': ['overflow-y'],
+  'border-start-start-radius': ['border-top-left-radius'], 'border-start-end-radius': ['border-top-right-radius'], 'border-end-start-radius': ['border-bottom-left-radius'], 'border-end-end-radius': ['border-bottom-right-radius'], 'page-break-inside': ['break-inside'], 'grid-row-gap': ['row-gap'], 'grid-column-gap': ['column-gap']};
+for (const [way, a, b] of [['block', 'top', 'bottom'], ['inline', 'left', 'right']]) {
+  for (const [name, of] of [['margin', s => 'margin-' + s], ['padding', s => 'padding-' + s], ['inset', s => s], ['border', s => 'border-' + s]]) Object.assign(LOGICAL, {[`${name}-${way}`]: [of(a), of(b)], [`${name}-${way}-start`]: [of(a)], [`${name}-${way}-end`]: [of(b)]});
+  for (const p of ['width', 'style', 'color']) Object.assign(LOGICAL, {[`border-${way}-${p}`]: [`border-${a}-${p}`, `border-${b}-${p}`], [`border-${way}-start-${p}`]: [`border-${a}-${p}`], [`border-${way}-end-${p}`]: [`border-${b}-${p}`]});
+}
+const WHOLE = new Set(['border-block', 'border-inline']); // one value for both ends
 const SIDES = ['top', 'right', 'bottom', 'left'];
 const NAMED = {transparent: [0, 0, 0, 0], black: [0, 0, 0], white: [255, 255, 255], gray: [128, 128, 128], grey: [128, 128, 128],
   silver: [192, 192, 192], red: [255, 0, 0], maroon: [128, 0, 0], orange: [255, 165, 0], yellow: [255, 255, 0], olive: [128, 128, 0],
@@ -122,7 +159,7 @@ const GROUPS = {all: MOVING, margin: SIDES.map(s => 'margin-' + s), padding: SID
 // The functions of filter: what a missing value stands for, the value that changes nothing, and the highest one.
 const FILTERS = {blur: ['0px', '0px'], 'drop-shadow': [null, '0px 0px 0px transparent'], 'hue-rotate': ['0deg', '0deg'], brightness: [1, 1], contrast: [1, 1], saturate: [1, 1], opacity: [1, 1, 1], grayscale: [1, 0, 1], sepia: [1, 0, 1], invert: [1, 0, 1]};
 // The older names with a prefix (style.webkitFilter has no dash before it).
-const plainName = p => /^-?webkit-(filter|clip-path|mask|border)/.test(p) ? p.replace(/^-?webkit-/, '') : p;
+const plainName = p => /^-?webkit-(appearance|filter|clip-path|mask|border)/.test(p) ? p.replace(/^-?webkit-/, '') : p;
 const EASE = {ease: [.25, .1, .25, 1], linear: [0, 0, 1, 1], 'ease-in': [.42, 0, 1, 1], 'ease-out': [0, 0, .58, 1], 'ease-in-out': [.42, 0, .58, 1]};
 
 export function installUi({document, win, measure, image, advances, clipboard, textInput, Element, Input, Select, reuse = true}) { // reuse: false works everything out in every frame (for checking)
@@ -168,7 +205,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
         const decls = parseDecls(body);
         for (const s of splitTop(sel)) {
           const c = compileSelector(s);
-          if (c) rules.push({match: c.match, spec: c.spec, pseudo: c.pseudo, decls, origin, order: order++, media});
+          if (c) rules.push({match: c.match, tag: c.tag, spec: c.spec, pseudo: c.pseudo, decls, origin, order: order++, media});
         }
       }
     }
@@ -211,21 +248,22 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   function compileSelector(s) {
     const parts = selectorParts(s);
     if (!parts) { note('JS_UI_SELECTOR_UNSUPPORTED', '"' + s + '" (the rule is not applied)'); return null; }
-    const chain = []; let spec = [0, 0, 0], pseudo = null;
+    const chain = []; let spec = [0, 0, 0], pseudo = null, last = null; // last: the tag the element itself must have, if the selector says one
     for (const p of parts) {
       const c = compound(p.text, s); if (!c) return null;
       if (pseudo) { note('JS_UI_SELECTOR_UNSUPPORTED', '"' + s + '" (the rule is not applied)'); return null; }
-      pseudo = c.pseudo; spec = spec.map((v, j) => v + c.spec[j]); chain.push({test: c.test, comb: p.comb});
+      pseudo = c.pseudo; last = c.tag; spec = spec.map((v, j) => v + c.spec[j]); chain.push({test: c.test, comb: p.comb});
     }
-    return {match: selectorMatch(chain), spec, pseudo};
+    return {match: selectorMatch(chain), spec, pseudo, tag: last};
   }
   function compound(t, whole) {
-    const parts = t.match(/(::?[\w-]+(\([^)]*\))?|^[a-z][\w-]*|\*|#[\w-]+|\.[\w-]+|\[[^\]]+\])/gi) || [];
-    if (parts.join('') !== t) { note('JS_UI_SELECTOR_UNSUPPORTED', '"' + whole + '" (the rule is not applied)'); return null; }
-    const spec = [0, 0, 0], tests = []; let element = null;
+    const parts = simples(t);
+    if (!parts) { note('JS_UI_SELECTOR_UNSUPPORTED', '"' + whole + '" (the rule is not applied)'); return null; }
+    const spec = [0, 0, 0], tests = []; let element = null, named = null;
     for (const p of parts) {
       if (p === '*') continue;
       if (/^::?(before|after)$/i.test(p) && !element) { element = p.replace(/:/g, '').toLowerCase(); spec[2]++; continue; }
+      if (/^::(backdrop|marker|-webkit-details-marker)$/i.test(p) && !element) { element = /backdrop/i.test(p) ? 'backdrop' : 'marker'; spec[2]++; continue; }
       if (element) { note('JS_UI_SELECTOR_UNSUPPORTED', '"' + whole + '" (after ::' + element + '; the rule is not applied)'); return null; }
       if (/^::(-webkit-input-)?placeholder$/i.test(p) || /^::selection$/i.test(p)) { element = /selection/i.test(p) ? 'selection' : 'placeholder'; spec[2]++; continue; }
       if (p.startsWith('::')) { note('JS_UI_SELECTOR_UNSUPPORTED', '"' + whole + '" (pseudo-element ' + p + '; the rule is not applied)'); return null; }
@@ -244,23 +282,22 @@ export function installUi({document, win, measure, image, advances, clipboard, t
         continue;
       }
       if (p[0] === ':') {
-        spec[1]++;
-        const name = p.slice(1).replace(/\(.*$/, '').toLowerCase();
-        const arg = (/\((.*)\)$/.exec(p) || [])[1];
-        const t2 = pseudo(name, arg, whole); if (!t2) return null;
+        const name = p.slice(1).replace(/\([\s\S]*$/, '').toLowerCase(), arg = (/^[^(]*\(([\s\S]*)\)$/.exec(p) || [])[1];
+        const f = selectorFunction(name, arg, selectorIn);
+        if (f) { const own = name.startsWith('nth') ? 1 : 0; spec.forEach((v, j) => { spec[j] = v + f.spec[j] + (j === 1 ? own : 0); }); tests.push(f.test); continue; }
+        spec[1]++; const t2 = pseudo(name, arg, whole); if (!t2) return null;
         tests.push(t2); continue;
       }
-      spec[2]++; const tag = p.toLowerCase(); tests.push(el => el.localName === tag);
+      spec[2]++; const tag = named = p.toLowerCase(); tests.push(el => el.localName === tag);
     }
-    return {spec, pseudo: element, test: el => tests.every(f => f(el))};
+    return {spec, pseudo: element, tag: named, test: el => tests.every(f => f(el))};
   }
+  const selectorIn = s => { const c = compileSelector(s); return c && !c.pseudo ? {test: c.match, spec: c.spec} : null; };
   function pseudo(name, arg, whole) {
     switch (name) {
       case 'hover': return el => hover.has(el);
       case 'active': return el => active.has(el);
-      case 'focus': return STATES[':focus']; case 'focus-visible': return el => STATES[':focus'](el) && !!el._ring;
-      case 'focus-within': return el => { for (let n = document.activeElement; n; n = n.parentElement) if (n === el) return true; return false; };
-      case 'not': { const c = arg && compound(arg.trim(), whole); return c ? el => !c.test(el) : null; }
+      case 'focus-visible': return el => STATES[':focus'](el) && !!el._ring;
     }
     // J21b: :empty, :root, :first-child, :nth-child(an+b), :checked, :disabled, :invalid, ... as querySelector matches them (page.js).
     if (arg === undefined && STATES[':' + name]) return STATES[':' + name];
@@ -269,30 +306,55 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     note('JS_UI_SELECTOR_UNSUPPORTED', '"' + whole + '" (:' + name + (arg !== undefined ? '(' + arg + ')' : '') + (t ? ': ' + t : '') + '; the rule is not applied)');
     return null;
   }
-  function matchMedia(q) {
-    const w = win.innerWidth, h = win.innerHeight;
-    return q.split(',').some(alt => alt.split(/\band\b/i).every(part => {
-      const s = part.trim().toLowerCase();
-      if (!s || s === 'screen' || s === 'all' || s === 'only screen') return true;
-      if (s === 'print') return false;
-      const m = /^\(\s*(min|max)-(width|height)\s*:\s*([\d.]+)(px|em|rem)?\s*\)$/.exec(s);
-      if (m) { const v = +m[3] * (m[4] === 'em' || m[4] === 'rem' ? 16 : 1), x = m[2] === 'width' ? w : h; return m[1] === 'min' ? x >= v : x <= v; }
-      const o = /^\(\s*orientation\s*:\s*(landscape|portrait)\s*\)$/.exec(s); if (o) return (w >= h) === (o[1] === 'landscape');
-      const c = /^\(\s*prefers-color-scheme\s*:\s*(light|dark)\s*\)$/.exec(s); if (c) return c[1] === 'light';
-      note('JS_UI_CSS_UNSUPPORTED', '@media ' + s + ' (treated as not matching)'); return false;
-    }));
+  // Media queries: a list of types and features joined by and, not and or, with ranges (400px <= width < 900px).
+  const touch = /iPhone|iPad|Android/.test(win.navigator?.userAgent ?? '') || win.navigator?.maxTouchPoints > 0;
+  const FEATURES = {'prefers-color-scheme': 'light', 'prefers-reduced-motion': 'no-preference', 'prefers-reduced-transparency': 'no-preference', 'prefers-reduced-data': 'no-preference', 'prefers-contrast': 'no-preference', 'forced-colors': 'none', 'inverted-colors': 'none', scripting: 'enabled', update: 'fast', scan: 'progressive',
+    'display-mode': 'browser', 'overflow-block': 'scroll', 'overflow-inline': 'scroll', hover: touch ? 'none' : 'hover', 'any-hover': touch ? 'none' : 'hover', pointer: touch ? 'coarse' : 'fine', 'any-pointer': touch ? 'coarse' : 'fine', 'color-gamut': 'srgb', 'dynamic-range': 'standard', 'video-dynamic-range': 'standard'};
+  const amount = v => { v = v.trim(); const r = /^([\d.]+)\s*\/\s*([\d.]+)$/.exec(v), d = /^([\d.]+)(dppx|x|dpi|dpcm)$/.exec(v); return r ? r[1] / r[2] : d ? d[1] / {dppx: 1, x: 1, dpi: 96, dpcm: 96 / 2.54}[d[2]] : math(v, null, 16, 16); };
+  function feature(s) {
+    const w = win.innerWidth, h = win.innerHeight, dpr = win.devicePixelRatio || 1, sizes = {width: w, height: h, 'device-width': w, 'device-height': h, 'aspect-ratio': w / h, 'device-aspect-ratio': w / h, resolution: dpr, '-webkit-device-pixel-ratio': dpr, color: 8, 'color-index': 0, monochrome: 0, grid: 0};
+    const no = () => { note('JS_UI_CSS_UNSUPPORTED', '@media (' + s + ') (treated as not matching)'); return false; }, test = (a, how, b) => how === '<' ? a < b : how === '>' ? a > b : how === '<=' ? a <= b + 1e-6 : how === '>=' ? a >= b - 1e-6 : Math.abs(a - b) < 1e-3;
+    const m = /^([\w-]+)\s*:\s*(.+)$/.exec(s);
+    if (m) {
+      const [, name, v] = m, side = /^(-webkit-)?(min|max)-(.+)$/.exec(name), k = side ? (side[1] ?? '') + side[3] : name;
+      if (k in sizes) { const n = amount(v); return n == null ? no() : test(sizes[k], side ? side[2] === 'min' ? '>=' : '<=' : '=', n); }
+      if (k === 'orientation') return (w > h) === (v === 'landscape'); if (name === 'any-hover' || name === 'any-pointer' || name === 'color-gamut') return FEATURES[name] === v; return name in FEATURES ? FEATURES[name] === v : no();
+    }
+    if (/[<>=]/.test(s)) {
+      const p = s.split(/\s*(<=|>=|<|>|=)\s*/), value = v => v in sizes ? sizes[v] : amount(v); if (p.length !== 3 && p.length !== 5) return no();
+      const n = p.map((v, k) => k % 2 ? v : value(v)); return n.some(v => v == null) ? no() : test(n[0], n[1], n[2]) && (p.length === 3 || test(n[2], n[3], n[4]));
+    }
+    return s in sizes ? sizes[s] > 0 : s in FEATURES ? !['none', 'no-preference'].includes(FEATURES[s]) : s === 'orientation' || no();
   }
-  if (!win.matchMedia) win.matchMedia = q => ({matches: matchMedia(q.replace(/^\s*\(?/, '(').replace(/\)?\s*$/, ')')), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}});
+  // At the words of a condition outside of its brackets.
+  const joined = (s, word) => { const out = []; let depth = 0, from = 0; for (let k = 0; k < s.length; k++) { if (s[k] === '(') depth++; else if (s[k] === ')') depth--; else if (!depth && /[\s)]/.test(s[k - 1] ?? '') && s.startsWith(word, k) && /[\s(]/.test(s[k + word.length] ?? '')) { out.push(s.slice(from, k)); from = k + word.length; k = from - 1; } } out.push(s.slice(from)); return out.map(v => v.trim()); };
+  function condition(s) {
+    s = s.trim(); if (!s) return true; const either = joined(s, 'or'); if (either.length > 1) return either.some(condition); const both = joined(s, 'and'); if (both.length > 1) return both.every(condition);
+    if (/^not[\s(]/.test(s)) return !condition(s.slice(3)); if (/^only\s/.test(s)) return condition(s.slice(5));
+    if (s[0] === '(' && s.endsWith(')')) { const v = s.slice(1, -1).trim(); return /^(\(|not[\s(])/.test(v) ? condition(v) : feature(v); }
+    return s === 'screen' || s === 'all';
+  }
+  const answers = new Map(); let answered = ''; // the last answers: they change with the window only
+  function matchMedia(q) {
+    const at = win.innerWidth + 'x' + win.innerHeight + '@' + win.devicePixelRatio; if (at !== answered) { answered = at; answers.clear(); } let r = answers.get(q);
+    if (r === undefined) answers.set(q, r = splitTop(q.toLowerCase()).some(one => { const m = /^not\s+(?!\()([\s\S]*)$/.exec(one); return m ? !condition(m[1]) : condition(one); }) || !q.trim()); return r;
+  }
+  const asked = new Set(); // the lists a page listens to
+  class MediaQueryList extends (globalThis.EventTarget) {
+    constructor(q) { super(); this.media = q; this.onchange = null; this._was = this.matches; }
+    get matches() { return matchMedia(this.media); }
+    addEventListener(type, fn, o) { asked.add(this); super.addEventListener(type, fn, o); } addListener(fn) { this.addEventListener('change', fn); } removeListener(fn) { this.removeEventListener('change', fn); }
+    set onchange(f) { this._on = f; if (f) asked.add(this); } get onchange() { return this._on; }
+  }
+  const askedFrame = () => { for (const l of asked) if (l.matches !== l._was) { l._was = l.matches; const e = new Event('change'); e.matches = l._was; e.media = l.media; l.dispatchEvent(e); try { l._on?.call(l, e); } catch (x) { if (!globalThis.__pageError) throw x; globalThis.__pageError(x); } } };
+  win.matchMedia = q => new MediaQueryList(String(q));
 
   const uaRules = parseSheet(UA, 0);
-  let sheetMoves = false, sheetKey = null, pageRules = [];
+  let sheetMoves = false, sheetKey = null, pageRules = [], allRules = null;
   function rules() {
-    pageFonts.sync();
-    const styles = document.getElementsByTagName('style');
-    const key = styles.map(s => s.textContent).join('\u0000');
-    if (key !== sheetKey) { sheetKey = key; keyframes.clear(); pageRules = styles.flatMap(s => parseSheet(s.textContent, 1)); sheetMoves = /transition|animation/.test(key); }
-    for (const l of document.getElementsByTagName('link')) if ((l.getAttribute('rel') || '').toLowerCase() === 'stylesheet') note('JS_UI_CSS_UNSUPPORTED', '<link rel="stylesheet" href="' + l.getAttribute('href') + '"> (not loaded)');
-    return [...uaRules, ...pageRules];
+    pageFonts.sync(); const sheets = pageSheets(document);
+    if (sheets !== sheetKey) { sheetKey = sheets; keyframes.clear(); pageRules = sheets.flatMap(s => parseSheet(s.media ? `@media ${s.media}{${s.text}}` : s.text, 1)); sheetMoves = sheets.some(s => /transition|animation/.test(s.text)); allRules = [...uaRules, ...pageRules]; }
+    return allRules ??= [...uaRules, ...pageRules];
   }
 
   // ---------- computed style ----------
@@ -331,7 +393,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
             if (q === '/') sized = true; else if (/^(url|image-set|[\w-]*gradient)\(/.test(q)) picture = p; else if (q === 'none') continue;
             else if (/^(no-repeat|repeat|repeat-x|repeat-y|space|round)$/.test(q)) repeat.push(q); else if (/-box$|^no-clip$/.test(q)) box.push(q);
             else if (/^(add|subtract|intersect|exclude)$/.test(q)) how = q; else if (/^(alpha|luminance|match-source)$/.test(q)) mode = q;
-            else if (sized && size.length < 2 && /^(cover|contain|auto|[-+.\d]|calc\()/.test(q)) size.push(q); else if (/^(left|right|top|bottom|center|[-+.\d]|calc\()/.test(q)) at.push(q);
+            else if (sized && size.length < 2 && /^(cover|contain|auto|[-+.\d]|(?:calc|min|max|clamp)\()/.test(q)) size.push(q); else if (/^(left|right|top|bottom|center|[-+.\d]|(?:calc|min|max|clamp)\()/.test(q)) at.push(q);
           }
           const v = {image: picture, position: at.join(' ') || '0% 0%', size: size.join(' ') || 'auto', repeat: repeat.join(' ') || 'repeat', origin: box.find(b => b !== 'no-clip') ?? 'border-box', clip: box.at(-1) ?? 'border-box', composite: how, mode};
           for (const p of MASK) l[p].push(v[p]);
@@ -356,8 +418,8 @@ export function installUi({document, win, measure, image, advances, clipboard, t
             if (q === '/') sized = true; else if (/^(url|image-set|[\w-]*gradient)\(/.test(q)) picture = p; else if (q === 'none') continue;
             else if (/^(no-repeat|repeat|repeat-x|repeat-y|space|round)$/.test(q)) repeat.push(q); else if (/^(fixed|scroll|local)$/.test(q)) continue;
             else if (/^(border|padding|content)-box$/.test(q)) box.push(q);
-            else if (sized && size.length < 2 && /^(cover|contain|auto|[-+.\d]|calc\()/.test(q)) size.push(q);
-            else if (/^(left|right|top|bottom|center|[-+.\d]|calc\()/.test(q)) at.push(q); else c = p;
+            else if (sized && size.length < 2 && /^(cover|contain|auto|[-+.\d]|(?:calc|min|max|clamp)\()/.test(q)) size.push(q);
+            else if (/^(left|right|top|bottom|center|[-+.\d]|(?:calc|min|max|clamp)\()/.test(q)) at.push(q); else c = p;
           }
           l.image.push(picture); l.position.push(at.join(' ') || '0% 0%'); l.size.push(size.join(' ') || 'auto'); l.repeat.push(repeat.join(' ') || 'repeat'); l.origin.push(box[0] ?? 'padding-box');
           last = c ?? 'transparent';
@@ -385,6 +447,13 @@ export function installUi({document, win, measure, image, advances, clipboard, t
       case 'flex-flow': for (const p of parts) set(/wrap/.test(p) ? 'flex-wrap' : 'flex-direction', p); return;
       case 'gap': set('row-gap', parts[0]); set('column-gap', parts[1] ?? parts[0]); return;
       case 'word-wrap': set('overflow-wrap', value.trim()); return;
+      case 'list-style': {
+        let type = 'disc', at = 'outside';
+        for (const p of parts) if (/^(inside|outside)$/i.test(p)) at = p.toLowerCase(); else if (/^(url|[\w-]*gradient)\(/i.test(p)) note('JS_UI_CSS_UNSUPPORTED', 'list-style-image'); else type = p;
+        set('list-style-type', type); set('list-style-position', at); return;
+      }
+      case 'columns': { set('column-count', 'auto'); set('column-width', 'auto'); for (const p of parts) if (p !== 'auto') set(/^\d+$/.test(p) ? 'column-count' : 'column-width', p); return; }
+      case 'column-rule': { let w = 'medium', st = 'none', c = 'currentcolor'; for (const p of parts) if (/^(none|hidden|solid|dashed|dotted|double|groove|ridge|inset|outset)$/i.test(p)) st = p.toLowerCase(); else if (/^([\d.]+(px|em|rem)?|thin|medium|thick)$/i.test(p)) w = p; else c = p; set('column-rule-width', w); set('column-rule-style', st); set('column-rule-color', c); return; }
       case 'grid-gap': set('row-gap', parts[0]); set('column-gap', parts[1] ?? parts[0]); return;
       case 'overflow': set('overflow-x', parts[0]); set('overflow-y', parts[1] ?? parts[0]); return;
       case 'transition': {
@@ -446,7 +515,8 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   }
   const splitValues = words;
   const named = v => /^-?\d|^span\b|^auto$/i.test(v.trim()) ? 'auto' : v;
-  const SHORT = new Set(['border-radius', 'mask', 'outline', 'margin', 'padding', 'inset', 'border', 'border-top', 'border-right', 'border-bottom', 'border-left', 'border-width',
+  const UNITLESS = new Set(['opacity', 'flex-grow', 'flex-shrink', 'z-index', 'order', 'font-weight', 'column-count', ...SVG_UNITS]);
+  const SHORT = new Set(['list-style', 'columns', 'column-rule', 'border-radius', 'mask', 'outline', 'margin', 'padding', 'inset', 'border', 'border-top', 'border-right', 'border-bottom', 'border-left', 'border-width',
     'border-color', 'border-style', 'background', 'font', 'flex', 'flex-flow', 'gap', 'grid-gap', 'word-wrap', 'overflow', 'place-content', 'place-items', 'place-self', 'grid-column', 'grid-row', 'grid-area', 'grid-template', 'grid', 'transition', 'animation']);
 
   // ---------- what changed since the last frame ----------
@@ -455,14 +525,14 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   let seen = [], seenTexts = [], seenInline = new Map(), restyled = new Set();
   function changes() {
     pageFonts.sync();
-    const now = [win.innerWidth, win.innerHeight, win.devicePixelRatio, document.activeElement, document.activeElement?._ring, pageFonts.version, ...document._full ?? []], texts = [], inline = new Map();
+    const now = [win.innerWidth, win.innerHeight, win.devicePixelRatio, document.activeElement, document.activeElement?._ring, pageFonts.version, ...document._full ?? [], document._top.length, ...document._top], texts = [], inline = new Map();
     const picture = el => now.push(el.complete, el._gen, el.naturalWidth, el.naturalHeight, el._vector);
     let level = 0; restyled = new Set();
     const visit = el => {
       const nodes = el.childNodes, st = el.style, tag = el.localName;
       now.push(el, nodes.length, hover.has(el), active.has(el), el._checked, el._value, el._selected, el._kind, el._custom);
       for (const [k, v] of el._attrs) now.push(k, v);
-      if (tag === 'img') picture(el); else if (tag === 'canvas') now.push(el.width, el.height); else if (tag === 'select') now.push(el.selectedIndex);
+      if (tag === 'img') picture(el); else if (tag === 'canvas') now.push(el.width, el.height, el._kind === '2d' ? el._ctx?.version : 0); else if (tag === 'select') now.push(el.selectedIndex);
       else if (tag === 'video' || tag === 'textarea') level = 2; // their pictures and places are not in the tree
       if (st) {
         const was = seenInline.get(el), mine = [];
@@ -489,20 +559,22 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   const calm = () => reuse && last !== null && !clocked && !unsettled && !dirty && !aging && !popup && !hadPopup && !ended.length && !scripted.any() && !scripted.news.length
     && !isField(document.activeElement) && !(pageFonts.used && pageFonts.status === 'loading');
 
-  let restyle = null;
+  let restyle = null, rootSize = 16; // the root's font size, which a rem is
+  const MATHS = /^(calc|min|max|clamp|abs|round|mod|rem|sqrt|pow|hypot|sin|cos|tan|sign)\(/i;
   // apart: {root}: an SVG file, a tree of its own where nothing moves; it gets its restyle.
   // kept: the styles of the last frame when the same rules match as then. An element whose own and parent's style is as before keeps its style.
   function computeStyles(allRules, only, apart, kept) {
     const out = only ? styles : new Map();
-    const active = {element: [], before: [], after: [], placeholder: [], selection: []};
+    const active = {element: [], before: [], after: [], placeholder: [], selection: [], backdrop: [], marker: []}, wasRoot = rootSize; if (apart) rootSize = 16;
     for (const r of allRules) if (!r.media || matchMedia(r.media)) active[r.pseudo ?? 'element'].push(r);
+    const byTag = new Map(), rulesFor = tag => { let l = byTag.get(tag); if (!l) byTag.set(tag, l = active.element.filter(r => !r.tag || r.tag === tag)); return l; };
     const root = {color: [0, 0, 0, 1], 'font-size': 16, 'font-weight': 400, 'line-height': 'normal', 'white-space': 'normal', 'text-align': 'start',
-      visibility: 'visible', 'pointer-events': 'auto', 'letter-spacing': 'normal', 'accent-color': 'auto', 'text-shadow': 'none', vars: {}, 'font-style': 'normal', 'text-transform': 'none'};
+      visibility: 'visible', 'list-style-type': 'disc', 'list-style-position': 'outside', unsized: true, 'pointer-events': 'auto', 'letter-spacing': 'normal', 'accent-color': 'auto', 'text-shadow': 'none', vars: {}, 'font-style': 'normal', 'text-transform': 'none'};
     // el: an element, or one of its pseudo-elements (pseudoOf), whose rules match the element (null when there are none).
     // still: for a copy of the element (<use>), which has no transitions of its own.
     const cascade = (el, parent, kind, host, still) => {
       const decls = [];
-      for (const r of kind ? active[kind] : active.element) if (r.match(host)) for (const d of r.decls) decls.push({d, imp: d.important ? 1 : 0, origin: r.origin, spec: r.spec, order: r.order});
+      for (const r of kind ? active[kind] : rulesFor(host.localName)) if (r.match(host)) for (const d of r.decls) decls.push({d, imp: d.important ? 1 : 0, origin: r.origin, spec: r.spec, order: r.order});
       if (el._svg) for (const d of presented(el)) decls.push({d, imp: 0, origin: 1, spec: [-1, 0, 0], order: 0});
       if (kind && !decls.length) return null;
       let k = 1e9; if (!kind) for (const d of inlineDecls(el)) decls.push({d, imp: d.important ? 1 : 0, origin: 2, spec: [0, 0, 0], order: k++});
@@ -514,7 +586,9 @@ export function installUi({document, win, measure, image, advances, clipboard, t
         let value = d.value;
         if (value.includes('var(')) { value = substitute(value, vars); if (value == null) { note('JS_UI_CSS_UNSUPPORTED', d.prop + ': ' + d.value + ' (an undefined var())'); continue; } }
         const set = (p, v) => { spec[p] = v; if (d.important) (fixed ??= new Set()).add(p); };
-        if (SHORT.has(d.prop)) expand(d.prop, value, set); else set(d.prop, value);
+        const l = LOGICAL[d.prop];
+        if (l) { const v = l.length > 1 && !WHOLE.has(d.prop) ? splitValues(value) : [value]; l.forEach((p, i) => { const one = v[i] ?? v[0]; if (SHORT.has(p)) expand(p, one, set); else set(p, one); }); }
+        else if (SHORT.has(d.prop)) expand(d.prop, value, set); else set(d.prop, UNITLESS.has(d.prop) && MATHS.test(value) ? String(math(value, null, 16) ?? value) : value);
       }
       const s = {el, vars};
       for (const p of INHERITED) s[p] = parent[p];
@@ -534,15 +608,19 @@ export function installUi({document, win, measure, image, advances, clipboard, t
       }
       if (s['text-align'] === '-internal-center') s['text-align'] = parent['text-align'] == null || parent['text-align'] === 'start' ? 'center' : parent['text-align'];
       // Resolved here: font size (others resolve against their containing block during layout).
+      if (el === document.documentElement && !kind) rootSize = 16; s.inert = !!parent.inert || !kind && el.hasAttribute('inert');
+      s.unsized = !!parent.unsized && (spec['font-size'] == null || el === document.documentElement && !decls.some(({d, origin}) => origin && /^font(-size)?$/.test(d.prop)));
       s['font-size'] = fontSize(spec['font-size'] && spec['font-size'] !== 'inherit' ? spec['font-size'] : null, parent['font-size']);
+      { const mono = v => /^\s*monospace\s*$/i.test(v ?? ''), was = mono(parent['font-family']), is = mono(s['font-family']); if (s.unsized && was !== is) s['font-size'] *= is ? 13 / 16 : 16 / 13; } // a browser's own size of that family
+      if (el === document.documentElement && !kind) rootSize = s['font-size'];
       if (typeof s.color === 'string') s.color = color(s.color, parent.color) || parent.color;
       s['font-weight'] = weight(s['font-weight'], parent['font-weight']);
       if (typeof s['letter-spacing'] === 'string' && s['letter-spacing'] !== 'normal') s['letter-spacing'] = spacing(s['letter-spacing'], s['font-size']);
-      if (kind) { const t = contentOf(s.content, host); el.childNodes = t ? [{nodeType: 3, data: t}] : []; if (t == null) s.display = 'none'; }
+      if (kind && kind !== 'backdrop' && kind !== 'marker') { const t = contentOf(s.content, host); el.childNodes = t ? [{nodeType: 3, data: t}] : []; if (t == null) s.display = 'none'; }
       if (s['font-style'] && s['font-style'] !== 'normal' && !ownFont(s, ' ')) note('JS_UI_CSS_UNSUPPORTED', 'font-style: ' + s['font-style'] + ' (drawn upright)');
       s.gone = !!parent.gone || s.display === 'none';
+      if (!kind && (el.localName === 'button' || el.localName === 'select' || isField(el))) s.native = !decls.some(({d, origin}) => origin && /^(border|background)/.test(d.prop)); // Chrome draws its own box until the page styles it
       if (!kind && isField(el)) {
-        s.native = !decls.some(({d, origin}) => origin && /^(border|background)/.test(d.prop)); // Chrome draws its own box until the page styles it
         if (el.hasAttribute('placeholder')) s.hint = cascade(pseudoOf(el, 'placeholder'), s, 'placeholder', el, true);
         s.picked = active.selection.length ? cascade(pseudoOf(el, 'selection'), s, 'selection', el, true) : null;
       }
@@ -555,7 +633,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     };
     if (apart) {
       const still = (el, parent) => { const s = cascade(el, parent, null, el, true); out.set(el, s); for (const c of el.children) still(c, s); };
-      apart.restyle = (el, parent) => cascade(el, parent, null, el, true); still(apart.root, root); return out;
+      apart.restyle = (el, parent) => cascade(el, parent, null, el, true); still(apart.root, root); rootSize = wasRoot; return out;
     }
     restyle = (el, parent) => cascade(el, parent, null, el, true);
     const visit = (el, parent) => {
@@ -566,6 +644,8 @@ export function installUi({document, win, measure, image, advances, clipboard, t
       }
       const s = cascade(el, parent, null, el);
       if (active.before.length || active.after.length || shownPseudo) for (const kind of ['before', 'after']) if (active[kind].length || pseudos.has(el)) { const p = pseudoOf(el, kind); if (cascade(p, s, kind, el)) shownPseudo = true; else out.delete(p); }
+      if (el.localName === 'dialog' && document._top.includes(el)) s.back = cascade(pseudoOf(el, 'backdrop'), s, 'backdrop', el);
+      if (active.marker.length && s.display === 'list-item') s.mark = cascade(pseudoOf(el, 'marker'), s, 'marker', el, true);
       if (!only) for (const c of el.children) visit(c, s);
       return s;
     };
@@ -666,7 +746,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     if (p === 'opacity' || SVG_UNITS.includes(p) || p.startsWith('flex-g') || p.startsWith('flex-s')) return m && n && !m[2] && !n[2] ? String(mix(+m[1], +n[1])) : undefined;
     const floor = LENGTHS.indexOf(p) < 6 || p.startsWith('padding') || p.startsWith('border') || p === 'stroke-width' || /^r[xy]?$/.test(p) ? 0 : -Infinity;
     if (m && n && (m[2] === n[2] || !+m[1] || !+n[1]) && !(p === 'line-height' && m[2] !== n[2])) return Math.max(floor, mix(+m[1], +n[1])) + (+n[1] ? n[2] : m[2]);
-    if (p === 'line-height' || [a, b].some(v => !/^(calc\(|-?[\d.]+[a-z%]*$|thin$|medium$|thick$)/.test(v))) return undefined;
+    if (p === 'line-height' || [a, b].some(v => !/^((?:calc|min|max|clamp)\(|-?[\d.]+[a-z%]*$|thin$|medium$|thick$)/.test(v))) return undefined;
     const part = v => /%/.test(v) ? v.replace(/^calc/, '') : String(len(v, 0, s['font-size'])); // only % waits for the box
     return `calc((${part(a)}) * ${(1 - t).toFixed(6)} + (${part(b)}) * ${t.toFixed(6)})`;
   }
@@ -713,8 +793,9 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     if (!runs.size) moving.delete(el); else clocked = true;
   }
   // The boxes are those of the last layout; one for another window size, or none yet, is made first.
-  function flush(el) {
-    if (!laying && (laid[0] !== win.innerWidth || laid[1] !== win.innerHeight)) layout();
+  // light: for the game's canvas, whose size a page asks for in every frame: no layout after a change of the page (it is a frame late).
+  function flush(el, light) {
+    if (!laying && (laid[0] !== win.innerWidth || laid[1] !== win.innerHeight || !light && laid[2] !== tree.version)) { layoutNow(); if (styles.has(el)) return; }
     const all = rules();
     if (styles?.has(el) && !sheetMoves && !scripted.any() && !el.style?.transition && !el.style?.animation && !el.style?.animationName && !/transition|animation/.test(el.getAttribute?.('style') ?? '')) return;
     const line = []; for (let n = el; n && n.nodeType === 1; n = n.parentNode) line.unshift(n);
@@ -919,7 +1000,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
       r = [];
       for (const one of splitTop(v)) {
         const lengths = []; let c = s.color, inset = false;
-        for (const p of splitValues(one)) { if (/^inset$/i.test(p)) inset = true; else if (/^([-+.\d]|calc\()/.test(p)) lengths.push(len(p.replace(/^\+/, ''), null, s['font-size']) ?? 0); else c = color(p, s.color); }
+        for (const p of splitValues(one)) { if (/^inset$/i.test(p)) inset = true; else if (/^([-+.\d]|(?:calc|min|max|clamp)\()/.test(p)) lengths.push(len(p.replace(/^\+/, ''), null, s['font-size']) ?? 0); else c = color(p, s.color); }
         if (lengths.length < 2 || !c) { if (c) note('JS_UI_CSS_UNSUPPORTED', 'the shadow ' + one); continue; }
         r.push({x: lengths[0], y: lengths[1], blur: Math.max(0, lengths[2] ?? 0), spread: lengths[3] ?? 0, color: c, inset});
       }
@@ -1053,8 +1134,13 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     images.set(el, i); return i.id;
   }
   function dropImages() { for (const [el, i] of images) if (!el.isConnected && !(turn - el._shown <= 120) || i.gen !== el._gen) { image(i.id, 0, 0, null); images.delete(el); } }
+  // A 2D canvas on the page: its pixels as a picture, sent again after it was drawn on.
+  const faces = new WeakMap();
+  function faceOf(el) {
+    let f = faces.get(el); if (!f) faces.set(el, f = {complete: true, get naturalWidth() { return el.width; }, get naturalHeight() { return el.height; }, get _gen() { return el._ctx?.version ?? 0; }, get isConnected() { return el.isConnected; }, __pixels: () => el._ctx?.pixels() ?? new Uint8Array(el.width * el.height * 4), __uploaded() { }}); return f;
+  }
   function picture(list, b, clip, o) {
-    const el = b.tag === 'video' ? b.el._face() : b.el; if (!el) return; if (el !== b.el) el._shown = turn; const nw = el.naturalWidth, nh = el.naturalHeight;
+    const el = b.tag === 'video' ? b.el._face() : b.tag === 'canvas' ? faceOf(b.el) : b.el; if (!el) return; if (el !== b.el) el._shown = turn; const nw = el.naturalWidth, nh = el.naturalHeight;
     const x = b.x + b.bd[3] + b.pd[3], y = b.y + b.bd[0] + b.pd[0], w = b.w - hpb(b), h = b.h - vpb(b);
     if (!image || !el.complete || !nw || !nh || w <= 0 || h <= 0 || o <= 0) return;
     let to = [x, y, w, h], from = [0, 0, nw, nh], fit = b.s['object-fit'] || (b.tag === 'video' ? 'contain' : 'fill');
@@ -1157,24 +1243,38 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     if (typeof v === 'number') return v;
     const m = /^(-?[\d.]+)(px|%|em|rem|vw|vh|vmin|vmax|pt|ch|ex)?$/.exec(v.trim());
     if (!m) {
-      if (/^calc\(/.test(v)) return calc(v, base, fs);
+      if (MATHS.test(v)) return math(v, base, fs);
       if (v === 'thin') return 1; if (v === 'medium') return 3; if (v === 'thick') return 5;
       note('JS_UI_CSS_UNSUPPORTED', 'the length ' + v); return null;
     }
     const n = +m[1];
     switch (m[2]) {
       case '%': return base == null ? null : n * base / 100;
-      case 'em': return n * fs; case 'rem': return n * 16; case 'pt': return n * 4 / 3; case 'ch': case 'ex': return n * fs / 2;
+      case 'em': return n * fs; case 'rem': return n * rootSize; case 'pt': return n * 4 / 3; case 'ch': case 'ex': return n * fs / 2;
       case 'vw': return n * win.innerWidth / 100; case 'vh': return n * win.innerHeight / 100;
       case 'vmin': return n * Math.min(win.innerWidth, win.innerHeight) / 100; case 'vmax': return n * Math.max(win.innerWidth, win.innerHeight) / 100;
       default: return n;
     }
   }
-  // calc() with + - * / over lengths (no nesting beyond parentheses of the same kind).
-  function calc(v, base, fs) {
-    const expr = v.replace(/^calc/, '').replace(/(-?[\d.]+)(px|%|em|rem|vw|vh|vmin|vmax|pt)?/g, (m) => { const x = len(m, base, fs); return x == null ? 'NaN' : String(x); });
-    if (!/^[\d\s.+\-*/()eNa]+$/.test(expr)) { note('JS_UI_CSS_UNSUPPORTED', 'the length ' + v); return null; }
-    try { const r = Function('return ' + expr)(); return Number.isFinite(r) ? r : null; } catch { return null; }
+  // calc(), min(), max(), clamp() and the other functions over lengths, in CSS pixels; null: not known (a % of nothing) or not one.
+  // rem: what a rem is, where it is not the root's font size (media queries).
+  const FUNCTIONS = {calc: a => a, min: Math.min, max: Math.max, clamp: (a, b, c) => Math.max(a, Math.min(b, c)), abs: Math.abs, sign: Math.sign, sqrt: Math.sqrt, pow: Math.pow, hypot: Math.hypot, exp: Math.exp, log: (a, b) => b === undefined ? Math.log(a) : Math.log(a) / Math.log(b),
+    sin: Math.sin, cos: Math.cos, tan: Math.tan, mod: (a, b) => a - b * Math.floor(a / b), rem: (a, b) => a % b, round: (a, b = 1) => Math.round(a / b) * b};
+  function math(v, base, fs, rem) {
+    const parts = String(v).toLowerCase().match(/[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?(?:%|[a-z]+)?|[a-z][a-z-]*\(?|[-+*/(),]/g) ?? []; let k = 0, bad = false;
+    const wrong = () => { bad = true; return NaN; }, spaced = String(v).toLowerCase();
+    const atom = () => {
+      const p = parts[k++]; if (p === undefined) return wrong();
+      if (p === '(') { const r = sum(); if (parts[k++] !== ')') return wrong(); return r; }
+      if (p.endsWith('(')) { const f = FUNCTIONS[p.slice(0, -1)], a = []; if (!f) return wrong(); if (p === 'round(' && /^(nearest|up|down|to-zero)$/.test(parts[k] ?? '')) k += 2; do a.push(sum()); while (parts[k] === ',' && ++k); if (parts[k++] !== ')') return wrong(); return f(...a); }
+      if (p === '-') return -atom(); if (p === '+') return atom(); const m = /^([-+]?[\d.]+(?:e[-+]?\d+)?)(.*)$/.exec(p); if (!m) return p === 'pi' ? Math.PI : p === 'e' ? Math.E : p === 'infinity' ? Infinity : wrong();
+      const n = +m[1]; switch (m[2]) { case '': return n; case 'deg': return n * Math.PI / 180; case 'turn': return n * 2 * Math.PI; case 'rad': return n; case 'rem': if (rem) return n * rem; }
+      const r = len(m[1] + m[2], base, fs); if (r == null) return m[2] === '%' ? NaN : wrong(); return r;
+    };
+    const product = () => { let r = atom(); while (parts[k] === '*' || parts[k] === '/') r = parts[k++] === '*' ? r * atom() : r / atom(); return r; };
+    // "a -b" comes as two parts without a sign of their own between them: a sum (calc() asks for spaces around it, so it is rare).
+    const sum = () => { let r = product(); for (;;) { const p = parts[k]; if (p === '+' || p === '-') { k++; const b = product(); r = p === '+' ? r + b : r - b; } else if (p !== undefined && /^[-+][\d.]/.test(p)) r += product(); else return r; } };
+    const r = sum(); if (bad || k < parts.length) { note('JS_UI_CSS_UNSUPPORTED', 'the length ' + spaced); return null; } return Number.isNaN(r) ? null : Math.max(-1e7, Math.min(1e7, r));
   }
   function color(v, current) {
     if (v == null) return null;
@@ -1231,8 +1331,8 @@ export function installUi({document, win, measure, image, advances, clipboard, t
       const at = /(?:^|\s)at\s+(.*)$/.exec(first)?.[1], p = placeOf(at ?? 'center'), x = len(p[0], w, fs) ?? w / 2, y = len(p[1], h, fs) ?? h / 2, own = first.replace(/(?:^|\s)at\s+.*$/, '').trim();
       if (kind === 'conic') { const from = /^from\s+(\S+)$/.exec(own); if (from || at) args.shift(); size = 0; dir = [2, x, y, from ? turns(from[1]) ?? 0 : 0, 0, repeat]; }
       else {
-        const shaped = /^(circle|ellipse|closest-|farthest-|[-+.\d]|calc\()/.test(own); if (shaped || at) args.shift();
-        const l = shaped ? words(own) : [], how = l.find(q => /^(closest|farthest)-/.test(q)) ?? 'farthest-corner', sizes = l.filter(q => /^([-+.\d]|calc\()/.test(q)), circle = l.includes('circle') || sizes.length === 1;
+        const shaped = /^(circle|ellipse|closest-|farthest-|[-+.\d]|(?:calc|min|max|clamp)\()/.test(own); if (shaped || at) args.shift();
+        const l = shaped ? words(own) : [], how = l.find(q => /^(closest|farthest)-/.test(q)) ?? 'farthest-corner', sizes = l.filter(q => /^([-+.\d]|(?:calc|min|max|clamp)\()/.test(q)), circle = l.includes('circle') || sizes.length === 1;
         const pick = how.startsWith('closest') ? Math.min : Math.max, sx = pick(Math.abs(x), Math.abs(w - x)), sy = pick(Math.abs(y), Math.abs(h - y)); let rx, ry;
         if (sizes.length) { rx = len(sizes[0], w, fs) ?? 0; ry = sizes.length > 1 ? len(sizes[1], h, fs) ?? 0 : rx; }
         else if (circle) rx = ry = how.endsWith('side') ? pick(sx, sy) : Math.hypot(sx, sy); else { const k = how.endsWith('side') ? 1 : Math.SQRT2; rx = sx * k; ry = sy * k; }
@@ -1291,7 +1391,23 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   // ---------- boxes ----------
   const TABLED = new Set(['table', 'td', 'th', 'col', 'colgroup', 'tr', 'thead', 'tbody', 'tfoot']);
   const inner = d => d === 'table' || d === 'inline-table' ? 'table' : d === 'flex' || d === 'inline-flex' ? 'flex' : d === 'grid' || d === 'inline-grid' ? 'grid' : 'block'; // how a box lays out what is in it
-  const REPLACED = new Set(['input', 'select', 'canvas', 'img', 'video', 'textarea', 'iframe']);
+  const REPLACED = new Set(['input', 'select', 'canvas', 'img', 'video', 'textarea', 'iframe', 'progress', 'meter', '::marker']);
+  const drawnCanvas = el => el.localName === 'canvas' && !gameOf(el), gameOf = el => el.localName === 'canvas' && el._kind !== '2d' && (el._kind != null || !document.body.getElementsByTagName('canvas').some(c => c._kind === 'webgl2')); // a 2D canvas, or one still without a context beside the game's, is a picture on the page
+  // The marker of a list item: a shape with its size, or a text.
+  const letters = (n, from, count) => { let t = ''; for (; n > 0; n = Math.floor((n - 1) / count)) t = String.fromCodePoint(from + (n - 1) % count) + t; return t; };
+  const roman = n => { let t = ''; for (const [v, c] of [[1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']]) while (n >= v) { t += c; n -= v; } return t; };
+  function markOf(el, s) {
+    const type = s['list-style-type']; if (!type || type === 'none' || s.mark?.display === 'none' || s.mark?.content === 'none') return null;
+    if (s.mark?.content && s.mark.content !== 'normal') return {text: contentOf(s.mark.content, el) ?? ''}; if (/^["']/.test(type)) return {text: type.slice(1, -1)};
+    if (/^(disc|circle|square|disclosure-open|disclosure-closed)$/.test(type)) return {shape: type};
+    const list = el.parentElement, back = list?.localName === 'ol' && list.hasAttribute('reversed'), items = list ? list.children.filter(c => c.localName === 'li') : [el], start = parseInt(list?.localName === 'ol' ? list.getAttribute('start') : ''); let n = Number.isFinite(start) ? start : back ? items.length : 1;
+    for (const c of items) { const own = parseInt(c.getAttribute('value')); if (Number.isFinite(own)) n = own; if (c === el) break; n += back ? -1 : 1; }
+    const t = {decimal: n, 'decimal-leading-zero': String(n).padStart(2, '0'), 'lower-alpha': letters(n, 97, 26), 'lower-latin': letters(n, 97, 26), 'upper-alpha': letters(n, 65, 26), 'upper-latin': letters(n, 65, 26), 'lower-greek': letters(n, 0x3b1, 24), 'lower-roman': roman(n), 'upper-roman': roman(n).toUpperCase()}[type];
+    if (t === undefined) note('JS_UI_CSS_UNSUPPORTED', 'list-style-type: ' + type + ' (drawn as decimal)'); return {text: (t || n) + '. '};
+  }
+  const ratioOf = b => { const v = b.anon ? null : b.s['aspect-ratio']; if (!v || v === 'auto') return null; const m = /([\d.]+)(?:\s*\/\s*([\d.]+))?/.exec(v); return m && +m[1] > 0 && !(m[2] && !+m[2]) ? {r: m[1] / (m[2] ?? 1), auto: /auto/.test(v)} : null; };
+  const ratioH = (b, w) => { const r = ratioOf(b); if (!r) return null; return b.s['box-sizing'] === 'border-box' ? w / r.r : Math.max(0, w - hpb(b)) / r.r + vpb(b); };
+  const KEYWORD = /^(fit-content|min-content|max-content|stretch|-webkit-fill-available|-webkit-fit-content|-moz-fit-content)$/;
   function build(el, styles, parent) {
     const s = styles.get(el);
     if (!s || s.display === 'none') return null;
@@ -1299,20 +1415,27 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     if (tag === 'iframe') note('JS_UI_ELEMENT_UNSUPPORTED', '<iframe> (not drawn)');
     if (tag === 'input' && !isField(el) && !['range', 'checkbox', 'button', 'submit', 'reset', 'radio', 'hidden'].includes(el.type)) note('JS_UI_ELEMENT_UNSUPPORTED', '<input type=' + el.type + '> (drawn as a box with its value; not editable)');
     if ((tag === 'video' || tag === 'audio') && el.hasAttribute('controls')) note('JS_UI_ELEMENT_UNSUPPORTED', '<' + tag + ' controls> (the controls are not drawn; make them with HTML)');
-    if (tag === 'canvas' && el._kind === '2d') note('JS_UI_ELEMENT_UNSUPPORTED', 'a visible 2D <canvas> (not drawn; use it as a texture)');
     const pos = s.position || 'static';
     let display = s.display;
-    if (display === 'list-item') display = 'block';
-    if (s.float && s.float !== 'none') note('JS_UI_CSS_UNSUPPORTED', 'float');
+    const item = display === 'list-item', flows = parent && /^(flex|grid)$/.test(inner(parent.display)), float = !flows && pos !== 'absolute' && pos !== 'fixed' && /^(left|right|inline-start|inline-end)$/.test(s.float ?? '') ? /left|start/.test(s.float) ? 'left' : 'right' : null;
+    if (item) display = 'block'; if (float) display = inner(display);
     if (pos === 'absolute' || pos === 'fixed') display = inner(display);
     else if (parent && /^(flex|grid)$/.test(inner(parent.display))) display = inner(display);
-    if (pos === 'sticky') note('JS_UI_CSS_UNSUPPORTED', 'position: sticky (laid out as relative)');
-    const box = {el, s, display, pos: pos === 'sticky' ? 'relative' : pos, children: [], tag, svg: tag === 'svg' && !!el._svg, replaced: REPLACED.has(tag) || tag === 'svg' && !!el._svg, pic: tag === 'img' || tag === 'video' || tag === 'svg' && !!el._svg, field: isField(el)};
+    const box = {el, s, display, pos: pos === 'sticky' ? 'relative' : pos, children: [], tag, svg: tag === 'svg' && !!el._svg, replaced: REPLACED.has(tag) || tag === 'svg' && !!el._svg, pic: tag === 'img' || tag === 'video' || tag === 'svg' && !!el._svg || drawnCanvas(el), field: isField(el), float, clear: s.clear && s.clear !== 'none' ? s.clear : null, sticky: pos === 'sticky', top: tag === 'dialog' && document._top.includes(el)};
     if (box.replaced) return box;
     box.part = partOf(display); const ws = s['white-space'];
     const generated = kind => { const p = shownPseudo && !el.pseudo && pseudos.get(el)?.[kind], c = p && build(p, styles, box); if (c) box.children.push(...c.display === 'contents' ? c.children : [c]); };
-    generated('before');
-    for (const n of el.childNodes) {
+    if (item) {
+      const m = markOf(el, s); if (m && s['list-style-position'] !== 'inside') box.mark = m;
+      else if (m?.shape) box.children.push({el: pseudoOf(el, 'marker'), s: {...bare(box), display: 'inline-block', 'margin-left': m.shape.startsWith('disc') && m.shape !== 'disc' ? '0' : '-1px', 'margin-right': m.shape.startsWith('disclosure') ? '.4em' : '.5em', color: s.mark?.color ?? s.color}, display: 'inline-block', pos: 'static', children: [], tag: '::marker', shape: m.shape, replaced: true});
+      else if (m) box.children.push({text: m.text.replace(/ $/, '\u00a0'), s: s.mark ?? s, parent: box});
+    }
+    generated('before'); const shut = tag === 'details' && !el.hasAttribute('open'), head = tag === 'details' ? el._summary : null;
+    if (head) { const c = build(head, styles, box); if (c) box.children.push(c); } else if (tag === 'details') note('JS_UI_ELEMENT_UNSUPPORTED', '<details> without a <summary>');
+    const ruby = tag === 'ruby' && el.children.some(c => c.localName === 'rt'); let under = [];
+    for (const n of shut ? [] : el.childNodes) {
+      if (n === head) continue;
+      if (ruby) { if (n.localName === 'rt') { const c = build(n, styles, box); if (c) box.children.push(annotated(box, under, c)); under = []; } else if (n.nodeType === 3 ? n.data.trim() : n.nodeType === 1 && n.localName !== 'rp') { const c = n.nodeType === 3 ? {text: n.data, s, parent: box} : build(n, styles, box); if (c) under.push(c); } continue; }
       if (n.nodeType === 3) { if (n.data) box.children.push({text: n.data, s, parent: box}); continue; }
       if (n.nodeType !== 1) continue;
       if (n.localName === 'br') { box.children.push({br: true, s, parent: box}); continue; }
@@ -1320,12 +1443,18 @@ export function installUi({document, win, measure, image, advances, clipboard, t
       if (c.display === 'contents') { box.children.push(...c.children); continue; }
       box.children.push(c);
     }
-    generated('after');
+    if (under.length) box.children.push(...under); generated('after');
     box.ws = ws; tables.complete(box);
     return box;
   }
+  // A piece of <ruby>: the text with its reading over it, both in the middle, one box of the line.
+  function annotated(box, under, rt) {
+    const base = {anon: true, el: box.el, s: {...bare(box), display: 'block', 'text-align': 'center'}, display: 'block', pos: 'static', children: under, tag: '#anon'}, up = rt.s['font-size'], px = box.s['font-size'];
+    rt.s = {...rt.s, height: up + 'px', 'margin-bottom': -.199 * px + 'px', 'line-height': up + 'px'};
+    return {anon: true, el: box.el, s: {...bare(box), display: 'inline-block', 'white-space': 'nowrap'}, display: 'inline-block', pos: 'static', children: [rt, base], tag: '#anon', ruby: true};
+  }
   const inFlow = b => !b.text && !b.br && (b.pos === 'absolute' || b.pos === 'fixed') ? false : true;
-  const isInline = b => b.text != null || b.br || b.display === 'inline' || b.display === 'inline-block' || b.display === 'inline-flex' || b.display === 'inline-grid' || b.display === 'inline-table' || (b.replaced && b.display !== 'block');
+  const isInline = b => b.float ? false : b.text != null || b.br || b.display === 'inline' || b.display === 'inline-block' || b.display === 'inline-flex' || b.display === 'inline-grid' || b.display === 'inline-table' || (b.replaced && b.display !== 'block');
   const sides = (s, name, suffix, base) => SIDES.map(side => len(s[name + '-' + side + suffix], base, s['font-size']) ?? 0);
   function edges(b, cbW) {
     const s = b.s;
@@ -1348,7 +1477,13 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   function declared(b, prop, base) {
     if (b.part === 'cell' && prop === 'width') return null; // its table gives it one
     if (base == null && prop.endsWith('height')) base = b.outer !== undefined ? b.outer : within;
-    const v = len(b.s[prop], base, b.s['font-size']); if (v == null) return null;
+    const said = b.s[prop], word = typeof said === 'string' && KEYWORD.test(said);
+    if (word) {
+      if (prop.endsWith('height') || b.sizing) return null; b.sizing = true; // its own width is not asked for while it is worked out
+      try { if (b.replaced) return null; if (/stretch|available/.test(said)) return base == null ? null : widest(b, base); const most = () => maxContent(b), least = () => minWidth(b); return said === 'max-content' ? most() : said === 'min-content' ? least() : base == null ? most() : Math.min(most(), Math.max(least(), widest(b, base))); } finally { b.sizing = false; }
+    }
+    if (prop === 'width' && (said == null || said === 'auto') && !b.replaced && b.s['aspect-ratio']) { const r = ratioOf(b), h = r && declared(b, 'height', null); if (h != null) return b.s['box-sizing'] === 'border-box' ? h * r.r : Math.max(0, h - vpb(b)) * r.r + hpb(b); }
+    const v = len(said, base, b.s['font-size']); if (v == null) return null;
     return b.s['box-sizing'] === 'border-box' ? v : v + (prop.includes('width') ? hpb(b) : vpb(b));
   }
   function clampW(b, w, base) {
@@ -1373,7 +1508,9 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   // Intrinsic size of replaced elements and controls (border box).
   function intrinsic(b) {
     const el = b.el, s = b.s;
-    if (b.tag === 'canvas') return [parseFloat(el.style.width) || el.width, parseFloat(el.style.height) || el.height];
+    if (b.tag === '::marker') { const [w, h] = shapeSize(b.shape, s); return [w, h]; }
+    if (b.tag === 'progress' || b.tag === 'meter') return [s['font-size'] * (b.tag === 'meter' ? 5 : 10), s['font-size']];
+    if (b.tag === 'canvas' && !b.pic) return [parseFloat(el.style.width) || el.width, parseFloat(el.style.height) || el.height];
     if (b.tag === 'select') {
       let w = 0; for (const o of el.options) w = Math.max(w, textSize(o.text || ' ', s)[0]);
       return [w + 20 + hpb(b), lineHeightOf(s) + vpb(b)];
@@ -1386,7 +1523,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     if (b.tag === 'textarea') return [Math.round(s['font-size'] * .4593 * el.cols) + 15 + hpb(b), fieldLine(s) * el.rows + vpb(b)];
     if (b.pic) {
       // The side without a size follows the other by the picture's shape (0 x 0 until it has loaded).
-      const v = vectorOf(b), film = b.tag === 'video' && el._natural(), nw = film ? film[0] : v ? v.w ?? 300 : el.naturalWidth, nh = film ? film[1] : v ? v.h ?? (v.shape ? nw / v.shape : 150) : el.naturalHeight, ew = hpb(b), eh = vpb(b), declaredH = declared(b, 'height', null) ?? b.stretched;
+      const v = vectorOf(b), film = b.tag === 'video' ? el._natural() : b.tag === 'canvas' ? [el.width, el.height] : null, own = ratioOf(b), nw = film ? film[0] : v ? v.w ?? 300 : el.naturalWidth, nh = own && !(own.auto && nw) ? (nw || 1) / own.r : film ? film[1] : v ? v.h ?? (v.shape ? nw / v.shape : 150) : el.naturalHeight, ew = hpb(b), eh = vpb(b), declaredH = declared(b, 'height', null) ?? b.stretched;
       if (!nw || !nh) return [ew, eh]; if (v && !v.shape) return [nw + ew, nh + eh];
       const high = declaredH ?? clampH(b, nh + eh, null), wide = b.w ?? (declaredH == null && high === nh + eh ? nw + ew : (high - eh) * nw / nh + ew);
       return [(high - eh) * nw / nh + ew, clampH(b, (wide - ew) * nh / nw + eh, null)];
@@ -1417,6 +1554,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
         });
         continue;
       }
+      if (it.float) note('JS_UI_CSS_UNSUPPORTED', 'float in an inline element (stands in the line)');
       if (it.display === 'inline' && !it.replaced) {
         edges(it, 0);
         const o = [...owners, it];
@@ -1453,7 +1591,13 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   function layoutInline(items, x, y, w, container, measureOnly) {
     const atoms = broken(atomsOf(items, [], []), container.s);
     if (pageFonts.used) atoms.forEach((a, i) => { const p = atoms[i - 1], n = atoms[i + 1]; if (a.space && p?.word && n?.word && p.s === a.s && n.s === a.s) { a.before = [...p.word].at(-1); a.after = [...n.word][0]; } });
-    const lines = []; let line = {atoms: [], w: 0}; lines.push(line);
+    const lines = [], beside = !measureOnly && floats?.length > 0, lh = beside ? lineHeightOf(container.s) : 0; let line = null;
+    // A line beside floats is as wide as they leave room where it starts (as if the lines over it were of the block's own height).
+    const start = (at, atoms = [], wide = 0) => { line = {atoms, w: wide, room: w, left: 0, of: container}; if (beside) { line.at = line.y = at; roomFor(line); } lines.push(line); };
+    const roomFor = l => { const [a, b] = besides(l.y, lh, x, w); l.left = a; l.room = w - a - b; }, next = () => beside ? line.y + lh : 0;
+    // A word that has no room there goes under the floats.
+    const under = need => { while (beside && line.room < w && line.room + .01 < need) { const to = Math.min(...floats.filter(f => f.y1 > line.y + .01).map(f => f.y1)); if (!(to < Infinity)) break; line.y = to; roomFor(line); } };
+    start(y);
     const widthOf = a => {
       const ls = +a.s?.['letter-spacing'] || 0;
       if (a.word) return wordWidth(a.word, a.s);
@@ -1462,29 +1606,30 @@ export function installUi({document, win, measure, image, advances, clipboard, t
       return a.w || 0;
     };
     for (const a of atoms) {
-      if (a.br) { line.br = a; line = {atoms: [], w: 0}; lines.push(line); continue; }
+      if (a.br) { line.br = a; start(next()); continue; }
       if (a.space && !a.keep && (!line.atoms.length || line.atoms[line.atoms.length - 1].space)) continue;
       a.aw = widthOf(a);
       if (a.close && !a.aw && !line.atoms.length && lines.at(-2)?.br) { lines.at(-2).atoms.push(a); continue; } // it ends with the line break before it
-      if (!measureOnly && line.atoms.length && (a.word || a.box || a.close && a.aw > 0) && line.w + a.aw > w + 0.01) {
+      if (!measureOnly && line.atoms.length && (a.word || a.box || a.close && a.aw > 0) && line.w + a.aw > line.room + 0.01) {
         // The new line starts at the last place a line can break: here, or before what this belongs to, with the inline boxes that start there.
         const l = line.atoms; let k = l.length; if (!a.brk) { k--; while (k > 0 && !l[k].brk) k--; }
         while (k > 0 && l[k - 1].open) k--;
         if (k > 0) {
           const moved = l.splice(k), wide = moved.reduce((n, o) => n + o.aw, 0); line.w -= wide;
           while (l.length && l[l.length - 1].space && !l[l.length - 1].keep) line.w -= l.pop().aw;
-          line = {atoms: moved, w: wide}; lines.push(line);
+          start(next(), moved, wide);
         }
       }
-      if (!measureOnly && a.word && a.wrap && line.w + a.aw > w + 0.01 && anywhere(a.s)) {
+      if (beside && (a.word || a.box)) under(line.w + a.aw);
+      if (!measureOnly && a.word && a.wrap && line.w + a.aw > line.room + 0.01 && anywhere(a.s)) {
         const all = characters(a.word);
         for (let from = 0; from < all.length;) {
-          let n = 0; while (from + n < all.length && line.w + wordWidth(all.slice(from, from + n + 1).join(''), a.s) <= w + 0.01) n++;
+          let n = 0; while (from + n < all.length && line.w + wordWidth(all.slice(from, from + n + 1).join(''), a.s) <= line.room + 0.01) n++;
           if (n || line.atoms.every(o => o.open)) {
             const word = all.slice(from, from += Math.max(n, 1)).join(''), part = {...a, word, aw: wordWidth(word, a.s)};
             line.atoms.push(part); line.w += part.aw;
           }
-          if (from < all.length) { line = {atoms: [], w: 0}; lines.push(line); }
+          if (from < all.length) start(next());
         }
         continue;
       }
@@ -1496,9 +1641,9 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     const align = container.s['text-align'];
     for (const l of lines) {
       if (!l.atoms.length && !l.br) continue;
-      const stand = standLine(l, container), lh = stand.high;
+      const stand = standLine(l, container), lh = stand.high; if (l.y > l.at) cy = Math.max(cy, l.y);
       if (!l.empty) { first ??= cy + stand.up; last = cy + stand.up; }
-      let cx = x + (align === 'center' ? (w - l.w) / 2 : align === 'right' || align === 'end' ? w - l.w : 0);
+      let cx = x + l.left + (align === 'center' ? (l.room - l.w) / 2 : align === 'right' || align === 'end' ? l.room - l.w : 0);
       for (const a of l.atoms) {
         if (a.box) {
           placeAtomic(a.box, cx + a.box.m[3], cy + stand.top(a.box) + a.box.m[0]);
@@ -1520,6 +1665,18 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     }
     lineBases = [first, last];
     return cy - y;
+  }
+  // The floats of the block formatting context being laid out: {side, x0, x1, y0, y1} (margin boxes), null outside of one.
+  let floats = null;
+  // How far the floats reach into [x, x + w] from the left and the right, between y and y + h.
+  function besides(y, h, x, w) {
+    let a = 0, b = 0; for (const f of floats ?? []) if (f.y1 > y + .01 && f.y0 < y + Math.max(h, .1) - .01) { if (f.side === 'left') a = Math.max(a, f.x1 - x); else b = Math.max(b, x + w - f.x0); } return [Math.min(a, w), Math.min(b, w)];
+  }
+  const clearing = (side, y) => { for (const f of floats ?? []) if (side === 'both' || side === f.side || side === 'inline-start' && f.side === 'left' || side === 'inline-end' && f.side === 'right') y = Math.max(y, f.y1); return y; };
+  function layFloat(b, x, y, w) {
+    sizeAtomic(b, w); if (b.clear) y = clearing(b.clear, y); for (const f of floats) y = Math.max(y, f.y0); // not over one before it
+    let a, c; for (;;) { [a, c] = besides(y, b.mh, x, w); if (a + c === 0 || b.mw <= w - a - c + .01) break; const to = Math.min(...floats.filter(f => f.y1 > y + .01).map(f => f.y1)); if (!(to < Infinity)) break; y = to; }
+    const at = b.float === 'left' ? x + a : x + w - c - b.mw; floats.push({side: b.float, x0: at, x1: at + b.mw, y0: y, y1: y + b.mh}); layoutBlock(b, at, y, b.mw, b.w, b.h);
   }
   let lineBases = [null, null]; // where the first and the last line of the inline content just laid out stand
   // How the texts and boxes of a line stand: high: its height, up: its baseline from its top, top(o): the top of the text of an inline element
@@ -1567,25 +1724,28 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   // Width of an atomic inline (inline-block, replaced) from its content: margin-box width in a.box.mw.
   function sizeAtomic(b, avail) {
     edges(b, avail);
-    let w = declared(b, 'width', avail); if (b.part === 'table') w = tables.widthOf(b, w, Math.max(0, avail - b.m[1] - b.m[3]));
+    const of = avail < 1e6 ? avail : null; // a % has nothing to be of while the widest content is measured
+    let w = declared(b, 'width', of); if (b.part === 'table') w = tables.widthOf(b, w, Math.max(0, avail - b.m[1] - b.m[3]));
     if (w == null) w = fluid(b) && avail < 1e6 ? widest(b, avail) : b.replaced ? intrinsic(b)[0] : Math.min(maxContent(b), Math.max(0, avail - b.m[1] - b.m[3]));
-    w = clampW(b, w, avail);
+    w = clampW(b, w, of);
     b.w = w; b.mw = w + b.m[1] + b.m[3];
     let h = declared(b, 'height', null);
     if (h == null) h = b.replaced ? intrinsic(b)[1] : contentHeight(b, w);
     b.h = clampH(b, h, null); b.mh = b.h + b.m[0] + b.m[2];
   }
-  function contentHeight(b, w) {
+  function contentHeight(b, w) { const was = floats; floats = null; try { return contentTall(b, w); } finally { floats = was; } }
+  function contentTall(b, w) {
     const save = runs.length, saveAbs = absolutes.length, saveFrags = fragLog.length;
     const h = inHeight(b, declared(b, 'height', null), () => layoutContent(b, 0, 0, w - hpb(b), true));
     runs.length = save; absolutes.length = saveAbs;
     for (const [o, l] of fragLog.splice(saveFrags)) o.frags.delete(l);
-    b.inside = h; return h + vpb(b);
+    b.inside = h; const shaped = b.s['aspect-ratio'] && !measuring ? ratioH(b, w) : null; return shaped != null ? b.s['overflow-x'] && b.s['overflow-x'] !== 'visible' ? shaped : Math.max(shaped, h + vpb(b)) : h + vpb(b);
   }
+  let measuring = false; const naturalH = (b, w) => { const was = measuring; measuring = true; try { return contentHeight(b, w); } finally { measuring = was; } }; // without its aspect-ratio
   function placeAtomic(b, x, y) {
     b.x = x; b.y = y;
-    if (!b.replaced) { const h = inHeight(b, declared(b, 'height', null), () => layoutContent(b, x + b.bd[3] + b.pd[3], y + b.bd[0] + b.pd[0], b.w - hpb(b))); b.inside = h; if (b.s.height == null || b.s.height === 'auto') b.h = clampH(b, h + vpb(b), null); }
-    placed.set(b.el, b);
+    if (!b.replaced) { const h = inHeight(b, declared(b, 'height', null), () => layoutContent(b, x + b.bd[3] + b.pd[3], y + b.bd[0] + b.pd[0], b.w - hpb(b))); b.inside = h; if ((b.s.height == null || b.s.height === 'auto') && !b.s['aspect-ratio']) b.h = clampH(b, h + vpb(b), null); }
+    if (!b.anon) placed.set(b.el, b);
   }
   let placed = new Map();
   // A box that is missing in a table (display), with these children and the inherited style of b.
@@ -1594,7 +1754,8 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     anon: (b, display, children) => ({anon: true, el: b.el, s: {...bare(b), display}, display, part: partOf(display), pos: 'static', children, tag: '#anon', ws: b.s['white-space']}),
     borderOf: (s, side) => { const style = s['border-' + side + '-style'] || 'none'; return {style, w: style === 'none' || style === 'hidden' ? 0 : len(s['border-' + side + '-width'] ?? 'medium', null, s['font-size']) ?? 0, color: color(s['border-' + side + '-color'] ?? 'currentcolor', s.color) || s.color}; }});
   // max-content width (border box) of a box.
-  function maxContent(b) {
+  function maxContent(b) { return b.text != null || b.part === 'table' ? contentWidth(b) : clampW(b, contentWidth(b), null); }
+  function contentWidth(b) {
     if (b.text != null) return layoutInline([b], 0, 0, Infinity, {s: b.s}, true);
     edges(b, 0);
     if (b.part === 'table') return tables.widthOf(b, declared(b, 'width', null), null);
@@ -1610,10 +1771,11 @@ export function installUi({document, win, measure, image, advances, clipboard, t
       for (const it of items) { const iw = maxContent(it) + (it.m ? it.m[1] + it.m[3] : 0); w = row ? w + iw : Math.max(w, iw); }
       if (row && items.length > 1) w += gap * (items.length - 1);
     } else {
-      let run = [];
-      const flush = () => { if (run.length) w = Math.max(w, layoutInline(run, 0, 0, Infinity, b, true)); run = []; };
-      for (const c of kids) { if (isInline(c)) run.push(c); else { flush(); edges(c, 0); w = Math.max(w, maxContent(c) + c.m[1] + c.m[3]); } }
+      let run = [], aside = 0; // aside: the floats, side by side with the text after them
+      const flush = () => { if (run.length) w = Math.max(w, aside + layoutInline(run, 0, 0, Infinity, b, true)); run = []; };
+      for (const c of kids) { if (isInline(c)) run.push(c); else if (c.float) { if (c.clear) aside = 0; edges(c, 0); aside += maxContent(c) + c.m[1] + c.m[3]; w = Math.max(w, aside); } else { flush(); edges(c, 0); w = Math.max(w, maxContent(c) + c.m[1] + c.m[3]); } }
       flush();
+      const n = b.anon ? 0 : parseInt(b.s['column-count']) || 0; if (n > 1) { const gap = len(b.s['column-gap'] === 'normal' ? null : b.s['column-gap'], 0, b.s['font-size']) ?? b.s['font-size']; w = w * n + gap * (n - 1); }
     }
     return w + hpb(b);
   }
@@ -1638,19 +1800,62 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     if (inner(b.display) === 'flex') return layoutFlex(b, x, y, w, measureOnly);
     if (inner(b.display) === 'grid') return layoutGrid(b, x, y, w, measureOnly);
     if (b.part === 'table') return tables.layout(b, x, y, w, within, measureOnly);
-    let cy = y, run = [], prevMargin = 0;
+    const n = b.anon ? 0 : columnsOf(b, w); b.columns = null; if (n) return layoutColumns(b, x, y, w, n, measureOnly);
+    if (b.flow && floats) return layoutFlow(b, x, y, w, stands);
+    const was = floats; floats = []; try { const h = layoutFlow(b, x, y, w, stands); return Math.max(h, ...floats.map(f => f.y1 - y)); } finally { floats = was; }
+  }
+  // Text in columns: [how many, how wide, the gap], or null.
+  function columnsOf(b, w) {
+    const s = b.s, count = parseInt(s['column-count']) || 0, fs = s['font-size'], wide = s['column-width'] && s['column-width'] !== 'auto' ? len(s['column-width'], null, fs) : null; if (!count && !wide || !(w < 1e6)) return null;
+    const gap = s['column-gap'] == null || s['column-gap'] === 'normal' ? fs : len(s['column-gap'], w, fs) ?? fs, fit = wide ? Math.max(1, Math.floor((w + gap) / (wide + gap))) : Infinity, n = Math.max(1, Math.min(count || Infinity, fit)); return [n, (w - gap * (n - 1)) / n, gap];
+  }
+  // The space under a block that is its last child's margin: a column does not end with it.
+  const tail = b => { const c = b.children?.at(-1); return !b.replaced && c && c.text == null && !c.br && inFlow(c) && !isInline(c) && inner(b.display) === 'block' && !b.pd[2] && !b.bd[2] && (b.s.height ?? 'auto') === 'auto' ? Math.max(0, c.m[2]) + tail(c) : 0; };
+  // Laid out as one column, then cut between lines (never one line of a paragraph alone: orphans and widows are 2) and between blocks that hold more than text; the pieces go to their columns after the layout (moveColumns).
+  function layoutColumns(b, x, y, w, [n, wide, gap], measureOnly) {
+    const from = runs.length, was = floats; floats = []; let all; try { all = layoutFlow(b, x, y, wide, () => {}); } finally { floats = was; }
+    const units = new Map(), put = (key, y0, y1) => { const u = units.get(key); if (u) { u.y0 = Math.min(u.y0, y0); u.y1 = Math.max(u.y1, y1); } else units.set(key, {key, y0, y1}); }, lineOf = new Map(); for (const r of runs.slice(from)) (lineOf.get(r.line.of) ?? lineOf.set(r.line.of, new Set()).get(r.line.of)).add(r.line);
+    const extent = l => { let y0 = Infinity, y1 = -Infinity; for (const a of l.atoms) if (a.box) { y0 = Math.min(y0, a.box.y - a.box.m[0]); y1 = Math.max(y1, a.box.y + a.box.h + a.box.m[2]); } else if (a.h) { y0 = Math.min(y0, a.y); y1 = Math.max(y1, a.y + a.h); } return [y0, y1]; };
+    const parts = [], cut = b => { const own = [...lineOf.get(b) ?? []]; own.forEach((l, i) => { put(l, ...extent(l)); units.get(l).hold = i === 1 || i > 0 && i === own.length - 1; }); for (const c of b.children) { if (c.text != null || c.br || !inFlow(c) || isInline(c)) continue; if (!c.replaced && inner(c.display) === 'block' && !c.part && !/avoid/.test(c.s['break-inside'] ?? '') && !c.children.some(d => d.float)) { const from = units.size; cut(c); parts.push([c, from, units.size]); } else put(c, c.y - Math.max(0, c.m[0]), c.y + c.h - tail(c)); } }; cut(b);
+    const list = [...units.values()].sort((a, b) => a.y0 - b.y0), groups = []; for (const u of list) { const g = groups.at(-1); if (u.hold && g) { g.y1 = Math.max(g.y1, u.y1); g.of.push(u); } else groups.push({y0: u.y0, y1: u.y1, of: [u]}); }
+    const fill = high => { let k = 0, top = list[0]?.y0 ?? y, more = Infinity, tall = 0; for (const u of groups) { if (u.y1 - top > high + .01 && u.y0 > top) { more = Math.min(more, u.y1 - top - high); k++; top = u.y0; } for (const o of u.of) { o.k = k; o.top = top; } tall = Math.max(tall, u.y1 - (k ? top : y)); } return {k: k + 1, more, tall}; };
+    const own = within != null && b.s['column-fill'] === 'auto' ? within : null; let high = own ?? Math.max(all / n, ...groups.map(u => u.y1 - u.y0)), r = fill(high); if (own == null) for (let i = 0; i < 500 && r.k > n && r.more < Infinity; i++) r = fill(high += r.more + .02);
+    // A block that is cut goes with its pieces when they are all in one column; else it is around them.
+    const keys = [...units.values()]; for (const p of parts) { const own = keys.slice(p[1], p[2]), u = own[0]; p.splice(1, 2, !u || own.some(v => v.k !== u.k) ? null : [u.k * (wide + gap), u.k ? y - u.top : 0]); }
+    if (!measureOnly) b.columns = {moves: list.map(u => [u.key, u.k * (wide + gap), u.k ? y - u.top : 0]), parts, rules: Array.from({length: r.k - 1}, (_, i) => [x + (i + 1) * (wide + gap) - gap / 2, y, r.tall])}; return own ?? r.tall;
+  }
+  function moveColumns() {
+    const lines = new Map(), whole = [], split = []; for (const b of placed.values()) if (b.columns) { for (const [k, dx, dy] of b.columns.moves) if (dx || dy) k.atoms ? lines.set(k, [dx, dy]) : whole.push([k, dx, dy]); split.push(...b.columns.parts); } if (!lines.size && !whole.length) return;
+    for (const b of new Set([...placed.values(), ...fragLog.map(f => f[0])])) for (const r of b.textRuns ?? []) { const m = lines.get(r.line); if (m) { r.x += m[0]; r.y += m[1]; } }
+    for (const [o, l] of fragLog) { const m = lines.get(l), r = m && o.frags.get(l); if (r) { r.x0 += m[0]; r.x1 += m[0]; r.y0 += m[1]; r.y1 += m[1]; } } for (const [l, [dx, dy]] of lines) for (const a of l.atoms) if (a.box) shift(a.box, dx, dy); for (const [c, dx, dy] of whole) shift(c, dx, dy);
+    // The box of a block that was cut is around its pieces.
+    for (const [p, by] of split) { if (by) { p.x += by[0]; p.y += by[1]; continue; } const r = [...(p.textRuns ?? []).map(t => [t.x, t.y, t.w, t.h]), ...p.children.filter(c => c.x != null).map(c => [c.x, c.y, c.w, c.h])]; if (!r.length) continue; const [x, y, w, h] = around(r), x0 = Math.min(...p.children.concat(p).filter(c => c.x != null).map(c => c.x), x); if (Math.abs(y - p.y) > p.h || x > p.x + p.w || x + w > p.x + p.w + 1) { p.x = Math.min(x0, x); p.y = y; p.w = Math.max(p.w, x + w - p.x); p.h = h; } }
+  }
+  // <legend> stands in the upper border of its <fieldset>.
+  const legendOf = b => b.tag === 'fieldset' ? b.children.find(c => c.tag === 'legend' && inFlow(c) && !c.float && !isInline(c)) ?? null : null;
+  function layoutFlow(b, x, y, w, stands) {
+    let cy = y, run = [], prevMargin = 0; const legend = legendOf(b); b.raised = 0;
+    if (legend) { edges(legend, w); const lw = declared(legend, 'width', w) ?? Math.min(maxContent(legend), Math.max(0, w - legend.m[1] - legend.m[3])); layoutBlock(legend, x, y - b.pd[0] - b.bd[0], w, lw); const high = legend.h + legend.m[0] + legend.m[2]; if (high > b.bd[0]) { b.raised = (high - b.bd[0]) / 2; cy += high - b.bd[0]; } }
     const flush = () => {
       if (!run.length) return;
       if (run.some(r => !(r.text != null && !r.text.trim() && (b.ws || 'normal') !== 'pre'))) { cy += prevMargin; prevMargin = 0; cy += layoutInline(run, x, cy, w, b); stands(...lineBases); }
       run = [];
     };
     for (const c of b.children) {
+      if (c === legend) continue;
       if (!inFlow(c)) { c.staticPos = [x, cy + (run.length ? 0 : prevMargin)]; absolutes.push(c); continue; }
+      if (c.float) { layFloat(c, x, cy + prevMargin, w); continue; }
       if (isInline(c)) { run.push(c); continue; }
       flush();
       edges(c, w);
-      const collapse = Math.max(prevMargin, c.m[0], 0) + Math.min(prevMargin, c.m[0], 0);
-      layoutBlock(c, x, cy + collapse - c.m[0], w);
+      let collapse = Math.max(prevMargin, c.m[0], 0) + Math.min(prevMargin, c.m[0], 0), left = 0, room = w;
+      if (c.clear) collapse = Math.max(collapse, clearing(c.clear, -Infinity) - cy);
+      c.flow = !c.replaced && !c.part && inner(c.display) === 'block' && c.display !== 'flow-root' && !/^(hidden|auto|scroll|clip)$/.test(c.s['overflow-x'] ?? '') && !c.s['column-count'] && !c.s['column-width'];
+      if (!c.flow && floats.length) for (let k = 0; k < 50; k++) { // a box that holds its own floats stands beside these, or under them
+        const [a, z] = besides(cy + collapse, 1, x, w), need = declared(c, 'width', w) ?? (c.replaced ? intrinsic(c)[0] : minWidth(c)); left = a; room = w - a - z; if (a + z === 0 || need + c.m[1] + c.m[3] <= room + .01) break;
+        const to = Math.min(...floats.filter(f => f.y1 > cy + collapse + .01).map(f => f.y1)); if (!(to < Infinity)) break; collapse = to - cy; edges(c, w);
+      }
+      layoutBlock(c, x + left, cy + collapse - c.m[0], room);
       if (!c.replaced) { const f = b.first == null ? baseOf(c) : null, at = c.y - y, was = b.last; if (f != null) b.first = at + f; b.last = () => { const t = baseOf(c, true); return t != null ? at + t : typeof was === 'function' ? was() : was; }; }
       cy += collapse - c.m[0] + c.m[0] + c.h; prevMargin = c.m[2];
     }
@@ -1664,7 +1869,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     const table = b.part === 'table', autoW = bw == null && !table;
     if (table) { bw = tables.widthOf(b, bw, clampW(b, w - b.m[1] - b.m[3], w)); edges(b, w); const least = declared(b, 'min-width', w); if (least > bw) bw = least; }
     if (autoW) bw = w - b.m[1] - b.m[3];
-    if (!table) bw = clampW(b, bw, w);
+    if (!table && !(forcedW != null && (b.pos === 'absolute' || b.pos === 'fixed'))) bw = clampW(b, bw, w); // an absolute box is clamped before, by the box it stands in
     let mx = b.m[3];
     if (!autoW && forcedW == null) {
       const free = w - bw - b.m[1] - b.m[3];
@@ -1674,10 +1879,12 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     b.x = x + mx; b.y = y + b.m[0]; b.w = bw;
     let bh = forcedH ?? declared(b, 'height', null);
     // A min-height that is more than the content is a height the items fill and are centred in.
+    if (bh == null && b.s['aspect-ratio'] && !b.replaced) { const h = ratioH(b, bw); if (h != null) bh = b.s['overflow-x'] && b.s['overflow-x'] !== 'visible' ? h : Math.max(h, naturalH(b, bw)); }
     if (bh == null && inner(b.display) !== 'block' && b.s['min-height'] != null) { const high = contentHeight(b, bw), least = clampH(b, high, null); if (least > high) bh = least; }
     const ch = b.replaced ? intrinsic(b)[1] - vpb(b) : inHeight(b, bh, () => layoutContent(b, b.x + b.bd[3] + b.pd[3], b.y + b.bd[0] + b.pd[0] + (b.drop ?? 0), bw - hpb(b)));
     b.inside = ch; if (bh == null || table) bh = ch + vpb(b);
     b.h = clampH(b, bh, null);
+    if (b.columns) { b.columns.x = b.x; b.columns.y = b.y; }
     if (!b.anon) placed.set(b.el, b);
     return b;
   }
@@ -1697,7 +1904,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
       if (it.pic && row && !wrap && high != null && (al === 'stretch' || al === 'normal')) it.stretched = clampH(it, high - it.m[0] - it.m[2], null);
       if (basis === 'auto' || basis === 'content' || basis && mainSize == null && basis.endsWith('%')) basis = null;
       if (fluid(it) && w < 1e6 && !row) it.w = declared(it, 'width', w) ?? widest(it, w);
-      const content = once(() => row ? (fluid(it) && w < 1e6 ? widest(it, w) : it.replaced ? intrinsic(it)[0] : maxContent(it)) : it.replaced ? intrinsic(it)[1] : contentHeight(it, declared(it, 'width', w) ?? crossWidth(it, w))), own = declared(it, row ? 'width' : 'height', row ? w : null);
+      const content = once(() => row ? (fluid(it) && w < 1e6 ? widest(it, w) : it.replaced ? intrinsic(it)[0] : maxContent(it)) : it.replaced ? intrinsic(it)[1] : contentHeight(it, declared(it, 'width', w) ?? (!wrap && w < 1e6 && (al === 'stretch' || al === 'normal') && !it.mAuto[1] && !it.mAuto[3] ? clampW(it, Math.max(0, w - it.m[1] - it.m[3]), w) : crossWidth(it, w)))), own = declared(it, row ? 'width' : 'height', row ? w : null);
       it.base = basis ? Math.max(row ? hpb(it) : vpb(it), (len(basis, mainSize, it.s['font-size']) ?? 0) + (it.s['box-sizing'] === 'border-box' ? 0 : row ? hpb(it) : vpb(it))) : own ?? content();
       it.grow = +(it.s['flex-grow'] ?? 0) || 0; it.shrink = it.s['flex-shrink'] == null ? 1 : +it.s['flex-shrink'];
       // The automatic minimum is what the content needs, but not more than the item's own size; a box that clips has none.
@@ -1873,14 +2080,17 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     if (b.part === 'table') w = tables.widthOf(b, w ?? (L != null && R != null ? cb.w - L - R - b.m[1] - b.m[3] : null), Math.max(0, cb.w - (L ?? 0) - (R ?? 0) - b.m[1] - b.m[3]));
     if (w == null) w = L != null && R != null ? cb.w - L - R - b.m[1] - b.m[3] : Math.min(maxContent(b), Math.max(0, cb.w - (L ?? 0) - (R ?? 0) - b.m[1] - b.m[3]));
     w = clampW(b, w, cb.w);
-    const x = L != null ? cb.x + L + b.m[3] : R != null ? cb.x + cb.w - R - b.m[1] - w : (b.staticPos ? b.staticPos[0] : cb.x) + b.m[3];
+    if (L != null && R != null) { const free = cb.w - L - R - b.m[1] - b.m[3] - w; if (b.mAuto[1] && b.mAuto[3]) b.m[3] = Math.max(0, free / 2); else if (b.mAuto[3]) b.m[3] = free; }
+    const left = b.m[3], x = L != null ? cb.x + L + left : R != null ? cb.x + cb.w - R - b.m[1] - w : (b.staticPos ? b.staticPos[0] : cb.x) + b.m[3];
     let h = declared(b, 'height', cb.h);
     if (own) b.w = w;
     const ch = own ? intrinsic(b)[1] : contentHeight(b, w);
-    if (h == null) h = own ? ch : T != null && B != null ? cb.h - T - B - b.m[0] - b.m[2] : ch;
+    const fits = KEYWORD.test(s.height ?? '') && !/stretch|available/.test(s.height), shaped = h == null && !own ? ratioH(b, w) : null; if (h == null && shaped != null && !(T != null && B != null)) h = Math.max(shaped, 0);
+    if (h == null) h = own || fits ? ch : T != null && B != null ? cb.h - T - B - b.m[0] - b.m[2] : ch;
     h = clampH(b, h, cb.h);
-    const y = T != null ? cb.y + T + b.m[0] : B != null ? cb.y + cb.h - B - b.m[2] - h : (b.staticPos ? b.staticPos[1] : cb.y) + b.m[0];
-    layoutBlock(b, x - b.m[3], y - b.m[0], w + b.m[1] + b.m[3], w, h);
+    if (T != null && B != null) { const free = cb.h - T - B - b.m[0] - b.m[2] - h; if (b.mAuto[0] && b.mAuto[2]) b.m[0] = Math.max(0, free / 2); else if (b.mAuto[0]) b.m[0] = free; }
+    const up = b.m[0], y = T != null ? cb.y + T + b.m[0] : B != null ? cb.y + cb.h - B - b.m[2] - h : (b.staticPos ? b.staticPos[1] : cb.y) + b.m[0];
+    edges(b, cb.w); layoutBlock(b, x - b.m[3], y - b.m[0], w + b.m[1] + b.m[3], w, h); // edges() again: an auto margin is 0 in it
   }
 
   // ---------- paint ----------
@@ -1906,14 +2116,14 @@ export function installUi({document, win, measure, image, advances, clipboard, t
       if (snip?.clip) { const c = snip.clip, and = v => v ? intersect(v, c) : c; clip = and(clip); outer = and(outer); g = {...g, clip: and(g.clip)}; }
       if (!whole && (filtered(b) || masked(b) || snip?.items) && group(b, clip, op, g, snip?.items && snip)) return;
       b.m = g.m; grain = (g.tag ? g.tag[6] : 1) * g.k;
-      const first = list.length, touch = (r, c) => { if (s['pointer-events'] !== 'none') hits.push({el: b.el.host ?? b.el, r, clip: c, g}); };
+      const first = list.length, touch = (r, c) => { if (s['pointer-events'] !== 'none' && !s.inert) hits.push({el: b.el.host ?? b.el, r, clip: c, g}); };
       const tag = from => { if (g.tag) for (let k = from; k < list.length; k++) g.over.length ? list[k].push(g.tag, g.over) : list[k].push(g.tag); };
       const o = whole ? op : op * (s.opacity == null ? 1 : Math.max(0, Math.min(1, +s.opacity)));
       const visible = s.visibility !== 'hidden' && s.visibility !== 'collapse';
       if (b.x == null && b.display !== 'inline') return;
       // The WebGL2 canvas is drawn under the whole UI: what a browser paints before it is behind it.
       if (b.tag === 'canvas' && b.el._kind === 'webgl2') { cut = list.length; cutHits = hits.length; }
-      const rect = b.part === 'table' ? [b.x, b.y + b.above, b.w, b.tall] : [b.x, b.y, b.w, b.h], empty = b.part === 'cell' && !b.half && s['empty-cells'] === 'hide' && !b.children.some(c => c.text == null || c.text.trim()), plain = empty || b.part === 'row' || b.part === 'group' || b.part === 'col'; // whose background is in the cells
+      const rect = b.part === 'table' ? [b.x, b.y + b.above, b.w, b.tall] : b.raised ? [b.x, b.y + b.raised, b.w, b.h - b.raised] : [b.x, b.y, b.w, b.h], empty = b.part === 'cell' && !b.half && s['empty-cells'] === 'hide' && !b.children.some(c => c.text == null || c.text.trim()), plain = empty || b.part === 'row' || b.part === 'group' || b.part === 'col'; // whose background is in the cells
       if (visible && behind(b) && b.display !== 'inline') {
         if (g.within) note('JS_UI_CSS_UNSUPPORTED', 'backdrop-filter in an element with a filter, a mask or a clip-path that is not a box (not drawn)');
         else if (op === 1 && !g.sealed) backdropOf(list, b, rect, clip, o); g = {...g, sealed: true}; // inside one with an opacity or a backdrop-filter Chrome shows only what is in that
@@ -1926,9 +2136,11 @@ export function installUi({document, win, measure, image, advances, clipboard, t
         box(list, b, fr, clip, o, true);
         touch(fr, clip);
       }
+      if (b.mark && visible) mark(list, b, clip, o);
+      if (b.columns && visible && s['column-rule-style'] && !/^(none|hidden)$/.test(s['column-rule-style'])) { const w = len(s['column-rule-width'] ?? 'medium', null, s['font-size']) ?? 0, c = color(s['column-rule-color'] ?? 'currentcolor', s.color); if (w > 0 && c) for (const [x, y, h] of b.columns.rules) list.push(['f', R2(x + b.x - b.columns.x - w / 2), R2(y + b.y - b.columns.y), R2(w), R2(h), 0, rgba(c, o), clip]); }
       if (b.svg) {
         vector(list, b, clip, visible ? o : 0, (g.tag ? g.tag[6] : 1) * g.k); const [x, y] = contentOfBox(b), free = s['overflow-x'] === 'visible';
-        for (const [el, one] of b.shapes?.owners ?? []) { hits.push({el, r: free ? [-1e6, -1e6, 2e6, 2e6] : rect, clip, g, on: (u, v) => onShape(one, u - x, v - y)}); if (!boxes.has(el)) boxes.set(el, shapeRect(b, one, x, y)); }
+        for (const [el, one] of b.shapes?.owners ?? []) { if (!s.inert) hits.push({el, r: free ? [-1e6, -1e6, 2e6, 2e6] : rect, clip, g, on: (u, v) => onShape(one, u - x, v - y)}); if (!boxes.has(el)) boxes.set(el, shapeRect(b, one, x, y)); }
       } else if (visible && b.replaced) control(list, b, clip, o);
       let inner = clip;
       // The overflow of <html> and <body> is the window's: it clips nothing here.
@@ -1941,13 +2153,13 @@ export function installUi({document, win, measure, image, advances, clipboard, t
       for (const r of b.textRuns || []) if (r.s.visibility !== 'hidden') text(list, r, inner, o);
       tag(first);
       for (const c of [...b.children, ...(b.anons || [])]) {
-        if (c.text != null || c.br) continue;
+        if (c.text != null || c.br || c.top) continue;
         const flow = c.pos === 'static' || c.pos == null;
         if (!flow || moves(c) || filtered(c) || masked(c) || clipped(c) || behind(c)) { positioned.push({b: c, clip: c.pos === 'fixed' ? g.clip : c.pos === 'absolute' ? forAbsolute : inner, op: o, g, z: flow ? 0 : parseInt(c.s['z-index']) || 0, order: positioned.length}); continue; }
         visit(c, inner, forAbsolute, o, g);
       }
       if (b.lines && visible) { const from = list.length, cutBy = /^(hidden|clip|auto|scroll)$/.test(s['overflow-x'] ?? '') ? roundOff(rect, corners(s, rect[2], rect[3]), clip) : clip; for (const [x, y, w, h, v] of b.lines) if (v.color[3] !== 0) list.push(['f', ...[x, y, w, h].map(R2), 0, rgba(v.color, o), cutBy]); tag(from); }
-      if (visible && s['outline-style'] && s['outline-style'] !== 'none' && b.tag !== 'canvas' && b.el !== document.body) {
+      if (visible && s['outline-style'] && s['outline-style'] !== 'none' && !gameOf(b.el) && b.el !== document.body) {
         const from = list.length; for (const q of b.display === 'inline' && b.frags ? [...b.frags.values()].map(f => [f.x0, f.y0, f.x1 - f.x0, f.y1 - f.y0]) : [rect]) outline(list, b, q, clip, o); tag(from);
       }
     };
@@ -1960,6 +2172,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
         const p = positioned[k];
         visit(p.b, p.clip, p.clip, p.op, p.g);
       }
+      positioned.length = 0;
     };
     // A box with a filter or a mask: ["G", effects, masks, opacity, what is in it, clip], drawn as one picture. In it nothing is clipped from
     // outside (a blur would show the cut), so a hit looks at that clip too. False: nothing to do to the picture.
@@ -1992,6 +2205,12 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     const game = b => b.tag === 'canvas' && b.el._kind === 'webgl2' || (b.children ?? []).some(game);
     if (on !== root && !(on && game(on))) list.push(['f', 0, 0, R2(vw), R2(vh), 0, [0, 0, 0, 1], null]);
     if (on) visit(on, null, null, 1, {m: null, here: null, drawn: null, tag: null, over: [], clip: null, from: null, k: 1}); stack();
+    // The open modal dialogs over everything, each on its ::backdrop, which takes the pointer from what is behind it.
+    for (const el of document._top) {
+      const d = placed.get(el), back = d?.s.back; if (!d) continue; const g = {m: null, here: null, drawn: null, tag: null, over: [], clip: null, from: null, k: 1}; hits.push({el, r: [0, 0, vw, vh], clip: null, g});
+      if (back && back.display !== 'none') visit({el: pseudoOf(el, 'backdrop'), s: {...back, inert: true, 'overflow-x': null}, display: 'block', pos: 'fixed', children: [], tag: '::backdrop', x: 0, y: 0, w: vw, h: vh, bd: [0, 0, 0, 0], pd: [0, 0, 0, 0], m: [0, 0, 0, 0]}, null, null, 1, g);
+      visit(d, null, null, 1, g); stack();
+    }
     if (cut >= 0) return {list: list.slice(cut), hits: hits.slice(cutHits)};
     // No WebGL2 canvas in the document: the engine still draws it under the UI; the page's own backgrounds would hide it.
     return {list: list.filter(i => !i.root), hits};
@@ -2023,11 +2242,14 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   }
   function box(list, b, r, clip, o, inline) {
     const s = b.s, cur = s.color;
-    if (b.field && s.native) { list.push(['f', ...r.map(R2), 2, rgba(b.el.hasAttribute('disabled') ? [246, 246, 246, .676] : color(s['background-color'], cur), o), clip], ['F', ...r.map(R2), 2, 1, rgba(color(s['border-top-color'], cur), o), clip]); return; }
     const bg = color(s['background-color'] ?? 'transparent', cur);
     const radius = corners(s, r[2], r[3]), many = Array.isArray(radius), full = many ? 0 : radius, own = many ? roundOff(r, radius, clip, 1) : clip; // corners of their own: a clip cuts them
     const cast = shadows(s['box-shadow'], s), shadow = (d, q, rad) => { if (d.color[3] * o > 0) list.push(['s', ...q.map(R2), R2s(rad), R2(d.x), R2(d.y), R2(d.blur), R2(d.spread), rgba(d.color, o), d.inset ? 1 : 0, clip]); };
     for (let k = cast.length - 1; k >= 0; k--) if (!cast[k].inset) shadow(cast[k], r, radius);
+    if (s.native) {
+      const off = b.el.hasAttribute('disabled'), press = b.tag === 'button';
+      list.push(['f', ...r.map(R2), 2, rgba(off ? press ? [217, 217, 217, .443] : [246, 246, 246, .676] : bg, o), clip], ['F', ...r.map(R2), 2, 1, rgba(off ? [118, 118, 118, press ? .25 : .3] : [118, 118, 118, 1], o), clip]); return;
+    }
     if (bg && bg[3] > 0) list.push(['f', ...r.map(R2), R2(full), rgba(bg, o), own]);
     const img = s['background-image'];
     if (img && img !== 'none') { const l = splitTop(img); for (let k = l.length - 1; k >= 0; k--) if (l[k] !== 'none') layer(list, b, l[k], k, r, full, own, o); }
@@ -2038,14 +2260,68 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     if (!inline || true) {
       const bw = b.bd || [0, 0, 0, 0];
       if (!b.half && bw.some(v => v > 0)) {
-        const cols = SIDES.map(side => color(s['border-' + side + '-color'] ?? 'currentcolor', cur) || cur);
+        const styles3 = SIDES.map(side => s['border-' + side + '-style']), flat = SIDES.map(side => color(s['border-' + side + '-color'] ?? 'currentcolor', cur) || cur);
+        // groove, ridge and double are two borders, one in the other.
+        if (!inline && /^(groove|ridge|double)$/.test(styles3[0]) && styles3.every(v => v === styles3[0]) && bw.every(v => v === bw[0]) && bw[0] >= (styles3[0] === 'double' ? 3 : 2)) {
+          const v = styles3[0], a = v === 'double' ? Math.ceil(bw[0] / 3) : bw[0] / 2, at = bw[0] - a, ring = (e, how) => { const q = [r[0] + e, r[1] + e, r[2] - 2 * e, r[3] - 2 * e], c = SIDES.map((_, k) => rgba(shade(flat[k], how, k), o)), rad = eight(radius).map(x => R2(Math.max(0, x - e)));
+            for (const one of gapped(b, r, clip)) list.push(['B', ...q.map(R2), Array(4).fill(R2(a)), c, rad, one]); };
+          ring(0, v === 'groove' ? 'inset' : v === 'ridge' ? 'outset' : ''); ring(at, v === 'groove' ? 'outset' : v === 'ridge' ? 'inset' : ''); return;
+        }
+        const cols = flat.map((c, k) => shade(c, styles3[k], k));
         const uniform = bw.every(v => v === bw[0]) && cols.every(c => c.join() === cols[0].join());
         const mitred = bw.some((v, k) => v > 0 && bw[(k + 1) % 4] > 0 && cols[k].join() !== cols[(k + 1) % 4].join());
-        if (full > 0 && uniform) list.push(['F', ...r.map(R2), R2(radius), R2(bw[0]), rgba(cols[0], o), clip]);
+        if (b.raised != null && b.tag === 'fieldset' && legendOf(b)) for (const one of gapped(b, r, clip)) list.push(['B', ...r.map(R2), bw.map(R2), cols.map(c => rgba(c, o)), eight(radius).map(R2), one]);
+        else if (full > 0 && uniform) list.push(['F', ...r.map(R2), R2(radius), R2(bw[0]), rgba(cols[0], o), clip]);
         else if (many || full > 0 || mitred) list.push(['B', ...r.map(R2), bw.map(R2), cols.map(c => rgba(c, o)), eight(radius).map(R2), clip]);
         else list.push(['b', ...r.map(R2), bw.map(R2), cols.map(c => rgba(c, o)), clip]);
       }
     }
+  }
+  // The colour of a side (0 top, 1 right, 2 bottom, 3 left) of a raised or sunken border.
+  function shade(c, style, side) {
+    if (style !== 'inset' && style !== 'outset' || !c) return c; const dark = (style === 'inset') === (side === 0 || side === 3), apart = (c, v) => (c[0] - v) ** 2 + (c[1] - v) ** 2 + (c[2] - v) ** 2;
+    const times = (c, f) => { const v = Math.max(c[0], c[1], c[2]) / 255, k = f(v); return [...[0, 1, 2].map(i => Math.min(255, Math.floor(c[i] * k * 256 / 255))), c[3]]; };
+    const light = c => c[0] || c[1] || c[2] ? times(c, v => Math.min(1, v + .33) / v) : [84, 84, 84, c[3]]; if (apart(c, 0) <= 3072) c = light(c); else if (dark) return times(c, v => Math.max(0, (v - .33) / v));
+    return dark || apart(c, 255) <= 1200 ? c : light(c); // near black: both sides lighter; near white: no lighter
+  }
+  // The clips that leave out the <legend> in the upper border of a <fieldset>.
+  function gapped(b, r, clip) {
+    const l = b.tag === 'fieldset' && legendOf(b); if (!l) return [clip]; const y = r[1] + b.bd[0], x0 = l.x, x1 = l.x + l.w, cut = q => clip ? intersect(clip, q) : q; return [cut([r[0], r[1], Math.max(0, x0 - r[0]), y - r[1]]), cut([x1, r[1], Math.max(0, r[0] + r[2] - x1), y - r[1]]), cut([r[0], y, r[2], r[3] - b.bd[0]])];
+  }
+  // A small shape in a colour as a picture: the markers of lists and of <summary>.
+  const shapeSize = (kind, s) => { const px = s['font-size'], a = Math.round(textSize('Xg', s)[2] ?? px * 1.079); if (kind.startsWith('disclosure')) return [px * .66, px * .66]; const d = Math.floor((Math.floor(a * 2 / 3) + 1) / 2); return [d, Math.floor(3 * (a - Math.floor(a * 2 / 3)) / 2) + d - a < 0 ? a - Math.floor(3 * (a - Math.floor(a * 2 / 3)) / 2) : d]; };
+  const signs = new Map(), POINTS = {'disclosure-open': [[0, .07], [1, .07], [.5, .93]], 'disclosure-closed': [[0, 0], [.86, .5], [0, 1]],
+    check: [[.244, .45], [.383, .605], [.731, .144], [.85, .256], [.394, .813], [.131, .556]]};
+  function sign(list, kind, x, y, w, h, c, clip, o) {
+    if (kind === 'square') { list.push(['f', ...[x, y, w, h].map(R2), 0, rgba(c, o), clip]); return; } if (kind === 'disc') { list.push(['f', ...[x, y, w, h].map(R2), R2(w / 2), rgba(c, o), clip]); return; } if (kind === 'circle') { list.push(['F', ...[x, y, w, h].map(R2), R2(w / 2), 1, rgba(c, o), clip]); return; }
+    if (!image) return; sharp = Math.max(sharp, win.devicePixelRatio || 1); const q = sharp * grain, W = Math.max(1, Math.ceil(w * q)), H = Math.max(1, Math.ceil(h * q)), key = [kind, W, H, ...c].join(); let id = signs.get(key);
+    if (!id) {
+      if (signs.size > 200) { for (const i of signs.values()) image(i, 0, 0, null); signs.clear(); }
+      const canvas = {width: W, height: H, _kind: '2d'}, ctx = new Context2D(canvas); ctx.fillStyle = `rgba(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])},${c[3]})`; ctx.scale(w * q, h * q); ctx.beginPath();
+      for (const [i, [u, v]] of (POINTS[kind] ?? POINTS['disclosure-closed']).entries()) i ? ctx.lineTo(u, v) : ctx.moveTo(u, v); ctx.closePath(); ctx.fill(); signs.set(key, id = nextImage++); image(id, W, H, ctx.pixels());
+    }
+    list.push(['i', ...[x, y, W / q, H / q].map(R6), id, [0, 0, W, H], 0, R2(o), clip]);
+  }
+  // The marker of a list item, outside of its box.
+  function mark(list, b, clip, o) {
+    const m = b.mark, s = b.s.mark ?? b.s, t = standing(s), a = Math.round(t.a), c = s.color, base = b.y + (baseOf(b) ?? b.bd[0] + b.pd[0] + t.up); if (!c) return;
+    if (m.shape) { const third = Math.floor(a * 2 / 3), d = Math.floor((third + 1) / 2); if (m.shape.startsWith('disclosure')) { const k = s['font-size'] * .66; sign(list, m.shape, b.x - k * 1.6, base - k, k, k, c, clip, o); } else sign(list, m.shape, b.x - third - 8, base - a + Math.floor(3 * (a - third) / 2), d, d, c, clip, o); }
+    else if (m.text) { const x = m.text.replace(/ $/, ''), w = wordWidth(x, s), gap = m.text.endsWith(' ') ? spaceWidth(s) : 0; text(list, {x: b.x - w - gap, y: base - t.a, w, h: t.h, text: x, s}, clip, o); }
+  }
+  // Chrome's controls turn dark where the accent colour would not stand out: the contrast of two opaque colours.
+  const light = c => { const f = v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; return .2126 * f(c[0]) + .7152 * f(c[1]) + .0722 * f(c[2]); };
+  const contrast = (a, b) => { const x = light(a), y = light(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
+  const DARK = [59, 59, 59, 1], WHITE = [255, 255, 255, 1], TRACK = [239, 239, 239, 1], trackOf = accent => contrast(accent, TRACK) < 3 ? DARK : TRACK, tickOf = accent => contrast(accent, WHITE) < 3 ? DARK : WHITE;
+  // <progress> and <meter>.
+  function gauge(list, b, clip, o) {
+    const el = b.el, r = [b.x, b.y, b.w, b.h], s = b.s, bar = b.tag === 'progress', own = s['background-color'] || s['background-image'] || SIDES.some(k => s['border-' + k + '-style']), accent = bar && s['accent-color'] && s['accent-color'] !== 'auto' ? color(s['accent-color'], s.color) : null;
+    const high = bar ? Math.min(r[3], Math.max(6, r[3] / 2)) : r[3] / 2, y = r[1] + (r[3] - high) / 2, rad = high / 2; let part, c;
+    if (bar) { part = el.position; c = accent ?? [0, 117, 255, 1]; if (part < 0) { const k = now / 1500 % 1, w = r[2] / 4; part = 0; if (!own) track(); fill(r[0] + (r[2] + w) * k - w, w); return; } }
+    else { const {min, max, value, low, high: up, optimum} = el, at = value < low ? 0 : value > up ? 2 : 1, best = optimum < low ? 0 : optimum > up ? 2 : 1, off = Math.abs(at - best); part = max > min ? (value - min) / (max - min) : 0; c = off === 0 ? [16, 124, 16, 1] : off === 1 ? [255, 185, 0, 1] : [216, 59, 1, 1]; }
+    if (!own) track(); fill(r[0], r[2] * part);
+    function edge(c) { list.push(['F', R2(r[0]), R2(y), R2(r[2]), R2(high), R2(rad), 1, rgba(c, o), clip]); }
+    function track() { list.push(['f', R2(r[0]), R2(y), R2(r[2]), R2(high), R2(rad), rgba(accent ? trackOf(accent) : TRACK, o), clip]); if (!bar) edge([203, 203, 203, 1]); }
+    function fill(x, w) { const q = own ? [r[0] + b.bd[3], r[1] + b.bd[0], r[2] - b.bd[1] - b.bd[3], r[3] - b.bd[0] - b.bd[2]] : bar ? [r[0], y, r[2], high] : [r[0] + 1, y + 1, r[2] - 2, high - 2], x0 = Math.max(x, q[0]), x1 = Math.min(x + w, q[0] + q[2]); if (x1 > x0) list.push(['f', R2(q[0]), R2(q[1]), R2(q[2]), R2(q[3]), own ? 0 : R2(rad), rgba(c, o), clip ? intersect(clip, [x0, q[1], x1 - x0, q[3]]) : [x0, q[1], x1 - x0, q[3]]]); if (bar && !own) edge([118, 118, 118, .5]); }
   }
   // The background of a row, a row group or a column, as far as it is in a cell (r).
   function under(list, b, r, clip, o) {
@@ -2099,23 +2375,28 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   function control(list, b, clip, o) {
     const el = b.el, s = b.s, r = [b.x, b.y, b.w, b.h];
     const accent = s['accent-color'] && s['accent-color'] !== 'auto' ? color(s['accent-color'], s.color) : [0, 117, 255, 1];
-    if (b.tag === 'img' || b.tag === 'video') return picture(list, b, clip, o);
+    if (b.tag === 'img' || b.tag === 'video' || b.tag === 'canvas' && b.pic) return picture(list, b, clip, o);
+    if (b.tag === '::marker') { const [w] = shapeSize(b.shape, s), d = b.shape.startsWith('disclosure') ? w : Math.min(w, b.h); sign(list, b.shape, b.x, b.y, d, d, s.color, clip, o); return; }
+    if (b.tag === 'progress' || b.tag === 'meter') return gauge(list, b, clip, o);
     if (b.tag === 'input' && el.type === 'range') {
       const min = parseFloat(el.min) || 0, max = el.max === '' ? 100 : parseFloat(el.max), v = parseFloat(el.value);
-      const t = max > min ? (v - min) / (max - min) : 0, th = Math.min(16, Math.max(r[3], 12)), cy = r[1] + r[3] / 2;
+      const t = max > min ? (v - min) / (max - min) : 0, th = 16, cy = r[1] + r[3] / 2;
       const x0 = r[0] + th / 2, x1 = r[0] + r[2] - th / 2, xt = x0 + (x1 - x0) * t;
-      list.push(['f', R2(r[0]), R2(cy - 2), R2(r[2]), 4, 2, rgba([239, 239, 239, 1], o), clip]);
-      list.push(['f', R2(r[0]), R2(cy - 2), R2(xt - r[0]), 4, 2, rgba(accent, o), clip]);
-      list.push(['f', R2(xt - th / 2), R2(cy - th / 2), R2(th), R2(th), R2(th / 2), rgba(accent, o), clip]);
+      const off = el.disabled, c = off ? [203, 203, 203, 1] : accent, bar = [R2(r[0] + 1), R2(cy - 4), R2(r[2] - 2), 8, 4], part = [r[0] + 1, cy - 4, Math.max(0, xt - r[0] - 1), 8];
+      list.push(['f', ...bar, rgba(off ? [250, 250, 250, 1] : trackOf(accent), o), clip], ['f', ...bar, rgba(c, o), clip ? intersect(clip, part) : part.map(R2)], ['F', ...bar, 1, rgba([118, 118, 118, off ? .3 : .5], o), clip]);
+      list.push(['f', R2(xt - 8), R2(cy - 8), 16, 16, 8, rgba(c, o), clip]);
       return;
     }
     if (b.tag === 'input' && (el.type === 'checkbox' || el.type === 'radio')) {
-      const rad = el.type === 'radio' ? r[2] / 2 : 2;
-      if (el.checked) {
-        list.push(['f', ...r.map(R2), R2(rad), rgba(accent, o), clip]);
-        if (el.type === 'radio') list.push(['f', R2(r[0] + r[2] * .3), R2(r[1] + r[3] * .3), R2(r[2] * .4), R2(r[3] * .4), R2(r[2] * .2), rgba([255, 255, 255, 1], o), clip]);
-        else list.push(['t', R2(r[0] + 1), R2(r[1] - 1), R2(r[2]), R2(r[3]), '✓', R2(r[3]), 700, rgba([255, 255, 255, 1], o), clip]);
-      } else list.push(['F', ...r.map(R2), R2(rad), 1, rgba([118, 118, 118, 1], o), clip]);
+      const rad = el.type === 'radio' ? r[2] / 2 : 2, off = el.disabled, mark = off ? [255, 255, 255, .58] : tickOf(accent), full = off ? [118, 118, 118, .3] : accent;
+      const disc = (d, c) => list.push(['f', R2(r[0] + d), R2(r[1] + d), R2(r[2] - 2 * d), R2(r[3] - 2 * d), R2(Math.max(0, rad - d)), rgba(c, o), clip]);
+      if (off || !el.checked) { disc(0, off ? [245, 245, 245, .68] : WHITE); }
+      if (el.checked && el.type === 'radio') { // a ring, a gap and a dot
+        if (off) list.push(['F', ...r.map(R2), R2(rad), 1, rgba([118, 118, 118, .3], o), clip]); else { disc(0, accent); disc(1, mark); } disc(r[2] * .2, full);
+      } else if (el.checked) {
+        disc(0, full);
+        sign(list, 'check', ...r, mark, clip, o);
+      } else list.push(['F', ...r.map(R2), R2(rad), 1, rgba([118, 118, 118, off ? .3 : 1], o), clip]);
       return;
     }
     if (b.tag === 'select') {
@@ -2174,8 +2455,10 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   // ---------- one frame ----------
   let hover = new Set(), active = new Set(), hits = [], boxes = new Map(), last = null, popup = null, styles = null, laid = [], laying = false, usedRules = null;
   function layout(level = 2) { laying = true; try { return layoutPage(level); } finally { laying = false; } }
+  // Between two frames, for a script that asks: the next frame is worked out whole, as its comparison is with the frame before.
+  function layoutNow() { hits = layout().hits; dirty = true; }
   function layoutPage(level) {
-    const vw = win.innerWidth, vh = win.innerHeight; laid = [vw, vh];
+    const vw = win.innerWidth, vh = win.innerHeight; laid = [vw, vh, tree.version];
     clocked = unsettled = dirty = false;
     styles = computeStyles(level < 2 ? usedRules : usedRules = rules(), null, null, level < 2 ? styles : null);
     const root = build(document.documentElement, styles, null);
@@ -2191,7 +2474,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     for (let k = 0; k < absolutes.length; k++) {
       const b = absolutes[k];
       let cb = viewport;
-      if (b.el !== document.fullscreenElement) for (let a = b.el.parentElement; a; a = a.parentElement) {
+      if (b.el !== document.fullscreenElement && !b.top) for (let a = b.el.parentElement; a; a = a.parentElement) {
         const ab = placed.get(a) ?? inlineOf(a); if (!ab || b.pos === 'fixed' && !holds(ab)) continue;
         if (ab.pos !== 'static' || holds(ab) || a === document.documentElement) { cb = a === document.documentElement ? viewport : insideOf(ab); b.within = ab; break; }
       }
@@ -2213,13 +2496,24 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     }
     // A button higher than what is in it has it in the middle.
     for (const b of placed.values()) if (b.tag === 'button' && inner(b.display) === 'block') { const free = b.h - vpb(b) - b.inside; if (free > .01) { shift(b, 0, free / 2); b.y -= free / 2; } }
+    moveColumns(); stick(root, viewport);
     // Relative offsets move a box and its content (with the text runs above).
-    for (const b of [...placed.values(), ...new Set(fragLog.map(f => f[0]))]) if (b.pos === 'relative' && b !== root) {
+    for (const b of [...placed.values(), ...new Set(fragLog.map(f => f[0]))]) if (b.pos === 'relative' && b !== root && !b.sticky) {
       const fs = b.s['font-size'], dx = len(b.s.left, 0, fs) ?? -(len(b.s.right, 0, fs) ?? 0), dy = len(b.s.top, 0, fs) ?? -(len(b.s.bottom, 0, fs) ?? 0);
       if (dx || dy) shift(b, dx, dy);
     }
     boxes = placed;
     return paint(root, vw, vh);
+  }
+  // position: sticky: nothing scrolls, so it only keeps a box that would be outside in the window (or in the box around that clips), as far as its parent goes.
+  function stick(root, viewport) {
+    for (const b of placed.values()) if (b.sticky && b.x != null) {
+      let port = viewport, a = b.el.parentElement; for (let e = a; e; e = e.parentElement) { const q = placed.get(e); if (q && e !== document.body && e !== document.documentElement && q.s['overflow-x'] && q.s['overflow-x'] !== 'visible') { port = {x: q.x + q.bd[3], y: q.y + q.bd[0], w: q.w - q.bd[1] - q.bd[3], h: q.h - q.bd[0] - q.bd[2]}; break; } }
+      const q = placed.get(a); if (!q) continue; const fs = b.s['font-size'], in0 = q.x + q.bd[3] + q.pd[3], in1 = q.x + q.w - q.bd[1] - q.pd[1], up0 = q.y + q.bd[0] + q.pd[0], up1 = q.y + q.h - q.bd[2] - q.pd[2], L = len(b.s.left, port.w, fs), R = len(b.s.right, port.w, fs), T = len(b.s.top, port.h, fs), B = len(b.s.bottom, port.h, fs); let dx = 0, dy = 0;
+      if (B != null && b.y + b.h > port.y + port.h - B) dy = Math.min(0, Math.max(port.y + port.h - B - b.h, up0 + b.m[0]) - b.y); if (T != null && b.y + dy < port.y + T) dy += Math.max(0, Math.min(port.y + T, up1 - b.m[2] - b.h) - b.y - dy);
+      if (R != null && b.x + b.w > port.x + port.w - R) dx = Math.min(0, Math.max(port.x + port.w - R - b.w, in0 + b.m[3]) - b.x); if (L != null && b.x + dx < port.x + L) dx += Math.max(0, Math.min(port.x + L, in1 - b.m[1] - b.w) - b.x - dx);
+      if (dx || dy) shift(b, dx, dy);
+    }
   }
   // An absolute box in b moves with it when b, or a box in b, is what it is placed in, or where it has no offset of its own.
   function shift(b, dx, dy, top = b) {
@@ -2257,13 +2551,13 @@ export function installUi({document, win, measure, image, advances, clipboard, t
 
   // ---------- pointer and controls ----------
   const inside = (r, x, y) => x >= r[0] && y >= r[1] && x < r[0] + r[2] && y < r[1] + r[3];
-  function hit(x, y) {
+  function hit(x, y, all) {
     for (let k = hits.length - 1; k >= 0; k--) {
       const {el, r, clip, g, on} = hits[k], [u, v] = back(g.drawn, x, y);
       if (!inside(r, u, v) || on && !on(u, v)) continue;
       let shown = true;
       for (let c = {clip, g}; c && shown; c = c.g.within) shown = (!c.cut || (([a, d]) => c.cut.lists.every(l => l.some(i => onShape(i, a - c.cut.x, d - c.cut.y))))(back(c.g.drawn, x, y))) && (!c.clip || inClip(c.clip, ...back(c.g.drawn, x, y))) && c.g.over.every(q => inClip([...q.slice(0, 4), ...q.slice(10)], ...back(c.g.from ? mul(c.g.from, q.slice(4, 10)) : q.slice(4, 10), x, y)));
-      if (shown) return el;
+      if (shown) { if (!all) return el; all.push(el); }
     }
     return null;
   }
@@ -2296,7 +2590,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   }
   // After a pointer event went through the DOM: hover, focus, click and the controls' default actions.
   function after(type, target, ev, p) {
-    if (type === 'pointermove' || type === 'pointerdown' || type === 'pointerup') { const h = chain(target); if (target.localName === 'canvas' && !hits.some(x => x.el === target)) h.clear(); hover = h; }
+    if (type === 'pointermove' || type === 'pointerdown' || type === 'pointerup') { const h = chain(target); if (gameOf(target) && !hits.some(x => x.el === target)) h.clear(); hover = h; }
     if (type === 'pointerleave' || type === 'pointercancel') hover = new Set();
     if (type === 'pointercancel') { downs.delete(p.pointerId ?? 1); active = new Set(); if (drag?.id === (p.pointerId ?? 1)) drag = null; }
     if (type === 'pointermove' && edit.dragging()) edit.pull(...back(boxes.get(document.activeElement)?.m, p.clientX, p.clientY));
@@ -2324,14 +2618,15 @@ export function installUi({document, win, measure, image, advances, clipboard, t
       if (drag && drag.id === (p.pointerId ?? 1)) { const d = drag; drag = null; if (d.el.value !== d.start) fire(d.el, 'change'); }
       // A finger keeps its first element until it is lifted; the click needs the finger still there.
       const at = p.pointerType === 'touch' ? hit(p.clientX, p.clientY) : target;
-      if (down && at && at.localName !== 'canvas' && !selected) {
+      if (down && at && !gameOf(at) && !selected) {
         let common = at; const a = chain(down); while (common && !a.has(common)) common = common.parentElement;
-        if (common && common.localName !== 'canvas' && common !== document.documentElement) click(common, p);
+        if (common && !gameOf(common) && common !== document.documentElement) click(common, p);
       }
     }
   }
   // click, with the checkbox's toggle before the listeners (undone when a listener cancels), then input and change.
   function click(el, p, detail = 1) {
+    let own = el; while (own && !['summary', 'a', 'button', 'input', 'select', 'textarea', 'label'].includes(own.localName)) own = own.parentElement;
     let control = el.closest ? el.closest('input,button,select,textarea,label') : null; if (control && control.localName !== 'label' && control.hasAttribute('disabled')) return;
     const isBox = control && control.localName === 'input' && (control.type === 'checkbox' || control.type === 'radio');
     if (isBox && control.hasAttribute('disabled')) return;
@@ -2349,8 +2644,19 @@ export function installUi({document, win, measure, image, advances, clipboard, t
       if (target && target !== el) { if (document._canFocus(target)) document._focus(target); click(target, p, detail); }
     }
     // A button of a form sends it or resets it.
+    // The <summary> that shows opens and closes its <details>.
+    if (ok && own?.localName === 'summary' && own.parentElement?.localName === 'details' && own.parentElement._summary === own) { own.parentElement.open = !own.parentElement.open; return; }
+    if (ok && own?.localName === 'a' && own.hasAttribute('href')) follow(own.getAttribute('href'));
     if (ok && control && (control.localName === 'button' || control.localName === 'input') && control.form) { if (control.type === 'submit') control.form.requestSubmit(control); else if (control.type === 'reset') control.form.reset(); }
   }
+
+  // A link: to a place in the page it changes location.hash; others are named (a game has no other page here).
+  function follow(href) {
+    if (/^javascript:/i.test(href)) return; if (href[0] !== '#') { note('JS_UI_LINK_UNSUPPORTED', '<a href="' + href.slice(0, 80) + '"> (not opened)'); return; }
+    const to = decodeURIComponent(href.slice(1)), e = to && document.getElementById(to); if (e && document._canFocus(e)) document._focus(e);
+  }
+  document._click = el => { const b = boxes.get(el), [x, y, w, h] = b ? around(partsOf(b)) : [0, 0, 0, 0]; click(el, {clientX: Math.round(x + w / 2), clientY: Math.round(y + h / 2)}, 1); };
+  document._pressed = el => active.has(el); document._hover ??= el => hover.has(el);
 
   // ---------- DOM additions (boxes, checked, computed style) ----------
   // The boxes [x, y, w, h] of an element on the page before its transforms: one for each line it is on when it is inline.
@@ -2361,15 +2667,17 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   const rectsOf = el => { const b = boxes.get(el); return b ? partsOf(b).map(r => b.m ? bounds(b.m, ...r) : r) : null; };
   const rectOf = el => { const l = rectsOf(el); return l && rectFrom(l.length === 1 ? l[0] : around(l)); };
   const baseRect = Element.prototype.getBoundingClientRect;
-  Element.prototype.getBoundingClientRect = function () { flush(this); return this.localName !== 'canvas' && rectOf(this) || baseRect.call(this); };
+  Element.prototype.getBoundingClientRect = function () { flush(this); return !gameOf(this) && rectOf(this) || baseRect.call(this); };
   // A canvas whose size the page's CSS gives: [width, height] of its box, null for one that has the size of its picture.
   const Game = win.HTMLCanvasElement?.prototype;
+  if (Game) { const own = Game.getBoundingClientRect; Game.getBoundingClientRect = function () { return gameOf(this) ? own.call(this) : Element.prototype.getBoundingClientRect.call(this); }; }
   if (Game) Game._cssSize = function (i) {
-    if (!this.isConnected || laying) return null; flush(this);
+    if (!this.isConnected || laying) return null; flush(this, gameOf(this));
+    if (!gameOf(this)) { const b = boxes.get(this); return b?.x == null ? 0 : Math.round(i ? b.h - b.bd[0] - b.bd[2] : b.w - b.bd[1] - b.bd[3]); }
     const v = styles?.get(this)?.[i ? 'height' : 'width'], b = v != null && v !== 'auto' ? boxes.get(this) : null;
     return b?.x == null ? null : Math.round(i ? b.h - b.bd[0] - b.bd[2] : b.w - b.bd[1] - b.bd[3]);
   };
-  Element.prototype.getClientRects = function () { flush(this); const l = this.localName === 'canvas' ? [baseRect.call(this)] : (rectsOf(this) ?? []).map(rectFrom); l.item = i => l[i] ?? null; return l; };
+  Element.prototype.getClientRects = function () { flush(this); const l = gameOf(this) ? [baseRect.call(this)] : (rectsOf(this) ?? []).map(rectFrom); l.item = i => l[i] ?? null; return l; };
   // The element offsetLeft and offsetTop count from: the nearest positioned one around it, else <body>.
   const parentOf = el => {
     const b = boxes.get(el); if (!b || b.pos === 'fixed' || el === document.body || el === document.documentElement) return null;
@@ -2379,8 +2687,16 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   const fromParent = (b, i) => { const p = b.el && parentOf(b.el), q = p && p !== document.body && boxes.get(p); return partsOf(b)[0][i] - (q ? partsOf(q)[0][i] + (inline(q) ? 0 : q.bd[i ? 0 : 3]) : 0); };
   for (const [name, f] of [['offsetWidth', b => whole(b)[2]], ['offsetHeight', b => whole(b)[3]], ['clientWidth', b => inline(b) ? 0 : b.w - b.bd[1] - b.bd[3]], ['clientHeight', b => inline(b) ? 0 : b.h - b.bd[0] - b.bd[2]], ['offsetLeft', b => fromParent(b, 0)], ['offsetTop', b => fromParent(b, 1)]])
     if (!Object.getOwnPropertyDescriptor(Element.prototype, name)) Object.defineProperty(Element.prototype, name, {get() { flush(this); const b = boxes.get(this); return b ? Math.round(f(b)) : 0; }, configurable: true});
+  // The size of what is in a box, which can be more than the box shows.
+  const reach = (el, i) => {
+    flush(el); const b = boxes.get(el); if (!b || b.x == null || gameOf(el)) return 0; const x = b.x + b.bd[3], y = b.y + b.bd[0]; let far = i ? b.h - b.bd[0] - b.bd[2] : b.w - b.bd[1] - b.bd[3]; const put = (l, t, w, h) => { far = Math.max(far, i ? t + h - y : l + w - x); };
+    const walk = q => { for (const r of q.textRuns ?? []) put(r.x, r.y, r.w, r.h); for (const c of [...q.children ?? [], ...q.anons ?? []]) { if (c.text != null || c.br || c.pos === 'fixed' || c.top) continue; if (c.x != null) put(c.x, c.y, c.w, c.h + (i && q === b && inner(b.display) === 'block' && !c.replaced ? Math.max(0, c.m?.[2] ?? 0) : 0)); if (c.x == null || !c.s['overflow-x'] || c.s['overflow-x'] === 'visible') walk(c); } };
+    walk(b); if (b.s['overflow-x'] && b.s['overflow-x'] !== 'visible' || i) { const end = b.inside != null && i ? b.inside + b.pd[0] + b.pd[2] : 0; far = Math.max(far, end); } return Math.round(far);
+  };
+  for (const [name, i] of [['scrollWidth', 0], ['scrollHeight', 1]]) if (!Object.getOwnPropertyDescriptor(Element.prototype, name)) Object.defineProperty(Element.prototype, name, {get() { return reach(this, i); }, configurable: true});
+  for (const name of ['scrollTop', 'scrollLeft']) if (!Object.getOwnPropertyDescriptor(Element.prototype, name)) Object.defineProperty(Element.prototype, name, {get() { return 0; }, set(v) { if (+v) note('JS_UI_SCROLL_UNSUPPORTED', name + ' of <' + this.localName + '> (nothing scrolls but the text of a <textarea>)'); }, configurable: true});
   Object.defineProperty(Element.prototype, 'offsetParent', {get() { flush(this); return parentOf(this); }, configurable: true});
-  if (!Object.getOwnPropertyDescriptor(Input.prototype, 'checked')) Object.defineProperty(Input.prototype, 'checked', {get() { return this._checked ?? this.hasAttribute('checked'); }, set(v) { this._checked = !!v; }, configurable: true});
+  if (!Object.getOwnPropertyDescriptor(Input.prototype, 'checked')) Object.defineProperty(Input.prototype, 'checked', {get() { return this._checked ?? this.hasAttribute('checked'); }, set(v) { this._checked = !!v; tree.version++; }, configurable: true});
   for (const C of [Element, Select]) if (!Object.getOwnPropertyDescriptor(C.prototype, 'disabled')) Object.defineProperty(C.prototype, 'disabled', {get() { return this.hasAttribute('disabled'); }, set(v) { v ? this.setAttribute('disabled', '') : this.removeAttribute('disabled'); }, configurable: true});
   // The measures of a shape in its own space.
   const Shape = win.SVGElement?.prototype, laidText = el => { flush(el); const s = styles?.get(el), svg = el.ownerSVGElement, v = svg && viewBox(svg), b = svg && boxes.get(svg); return s && !s.gone ? layText(el, s, v ? {w: v[2], h: v[3]} : {w: b?.w ?? 300, h: b?.h ?? 150}, svgEnv, false) : null; };
@@ -2394,10 +2710,11 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     flush(el);
     const kind = pseudo && /^::?(before|after)$/i.exec(pseudo)?.[1].toLowerCase(), s = (styles && styles.get(kind ? pseudos.get(el)?.[kind] : el)) || {};
     const get = p => {
+      if (p.startsWith('--')) { const v = s.vars?.[p]; return v == null ? '' : v.includes('var(') ? substitute(v, s.vars) ?? '' : v; }
       if (p === 'border-radius') { const c = RADII.map(q => splitValues(String(s[q] ?? '0px'))), a = c.map(v => v[0]), b = c.map(v => v[1] ?? v[0]), few = ([w, x, y, z]) => (z !== x ? [w, x, y, z] : y !== w ? [w, x, y] : x !== w ? [w, x] : [w]).join(' '); return a.join() === b.join() ? few(a) : few(a) + ' / ' + few(b); }
       const v = s[p];
       if (p === 'transform' && v && v !== 'none') { const b = boxes.get(el); return `matrix(${matrixOf(v, b?.w ?? 0, b?.h ?? 0, s['font-size']).map(num).join(', ')})`; }
-      return v == null ? '' : Array.isArray(v) ? `rgba(${v[0]}, ${v[1]}, ${v[2]}, ${v[3]})` : p === 'font-size' || p === 'letter-spacing' && typeof v === 'number' ? v + 'px' : String(v); };
+      return v == null ? '' : Array.isArray(v) ? v[3] === 1 ? `rgb(${v[0]}, ${v[1]}, ${v[2]})` : `rgba(${v[0]}, ${v[1]}, ${v[2]}, ${v[3]})` : p === 'font-size' || p === 'letter-spacing' && typeof v === 'number' ? v + 'px' : String(v); };
     return new Proxy({getPropertyValue: get}, {get: (t, k) => k in t ? t[k] : typeof k === 'string' ? get(kebab(k)) : undefined});
   };
 
@@ -2418,12 +2735,19 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     },
     intercept, after,
     hit(x, y) { return hit(x, y); },
+    // For elementsFromPoint: with what a script just changed, from the top, each once; at the end what the hits leave out.
+    under(x, y) {
+      if (!laying && (laid[2] !== tree.version || !styles)) layoutNow(); const l = []; hit(x, y, l); const all = document.body.getElementsByTagName('canvas').filter(gameOf), game = all.at(-1); if (game && !document._isInert(game) && !l.includes(game) && styles.get(game) && !styles.get(game).gone && styles.get(game)['pointer-events'] !== 'none') l.push(game);
+      return [...new Set([...l, document.body, document.documentElement])].filter(e => e === document.documentElement || !document._top.length || document._top.at(-1).contains(e));
+    },
+    // Where offsetX and offsetY count from: the padding box; null for the game's canvas and the page itself.
+    corner(el) { const b = gameOf(el) || el === document.body || el === document.documentElement ? null : boxes.get(el); return b?.x == null ? null : p => { const [x, y] = back(b.m, p.clientX, p.clientY); return [x - b.x - b.bd[3], y - b.y - b.bd[0]]; }; },
     hovered: el => hover.has(el),
     key: (ev, prevented) => edit.key(ev, prevented), text: t => edit.text(t), composition: m => edit.compose(m), composing: () => edit.composing(), windowFocus: on => edit.setWindow(on),
     // After the frame's animation callbacks: the display list as JSON when it changed, else null.
     // time: the frame's requestAnimationFrame time in ms, the clock of the transitions.
     frame(force, time = now) {
-      now = time; scripted.step(); edit.tick(now);
+      now = time; askedFrame(); scripted.step(); edit.tick(now);
       const level = calm() ? changes() : 2; if (level === 2 && !calm()) seen = []; // not compared: the next frame is worked out whole
       if (level === 0 && !force) return null;
       turn++; hadPopup = !!popup;

@@ -18,7 +18,7 @@ export function editor({document, win, box, advances, height, rest, font = () =>
   const editable = el => !el.hasAttribute('readonly') && !el.hasAttribute('disabled');
   const selection = el => { const n = raw(el).length, [a, b] = el._sel ?? [0, 0]; return [Math.min(a, n), Math.min(b, n)]; };
   const send = (el, type, props) => el.dispatchEvent(d => d.makeEvent(type, props));
-  let since = 0, clock = 0, comp = null, deaf = false, blocked = false, keyboard = false, space = null, drag = null, windowOn = true;
+  let since = 0, clock = 0, comp = null, deaf = false, blocked = false, keyboard = true, space = null, drag = null, windowOn = true;
   const active = () => { const el = document.activeElement; return el && isField(el) ? el : null; };
   const awake = el => { since = clock; stateOf(el).reveal = true; };
   function select(el, a, b, {goal = null, up = false, mouse = false} = {}) {
@@ -64,8 +64,9 @@ export function editor({document, win, box, advances, height, rest, font = () =>
     return l.to;
   }
   // Where the text is: the content box, the line height, the lines and how far a short line is moved by text-align.
+  // spin: the room a browser keeps for a number's arrows.
   function geometry(el) {
-    const b = box(el); if (!b) return null; const s = b.s, lh = height(s), x = b.x + b.bd[3] + b.pd[3], w = Math.max(0, b.w - b.bd[1] - b.bd[3] - b.pd[1] - b.pd[3]), y = b.y + b.bd[0] + b.pd[0], h = Math.max(0, b.h - b.bd[0] - b.bd[2] - b.pd[0] - b.pd[2]);
+    const b = box(el); if (!b) return null; const s = b.s, lh = height(s), x = b.x + b.bd[3] + b.pd[3], spin = el.type === 'number' && !/textfield|none/.test(s.appearance ?? '') ? 15 : 0, w = Math.max(0, b.w - b.bd[1] - b.bd[3] - b.pd[1] - b.pd[3] - spin), y = b.y + b.bd[0] + b.pd[0], h = Math.max(0, b.h - b.bd[0] - b.bd[2] - b.pd[0] - b.pd[2]);
     const bar = many(el) ? 15 : 0; let lines = linesOf(el, s, w); const over = many(el) && lines.length * lh > h + .5; if (over) lines = linesOf(el, s, Math.max(1, w - bar));
     const room = over ? w - bar : w, align = s['text-align'], top = many(el) ? y : y + (h - lh) / 2;
     const shift = l => { const free = room - xIn(l, l.to); return free <= 0 ? 0 : align === 'center' ? free / 2 : align === 'right' || align === 'end' ? free : 0; };

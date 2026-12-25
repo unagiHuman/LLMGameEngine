@@ -1,6 +1,6 @@
 // node eng/verify-js-html.mjs   (no GPU, no .NET)
 // The page's visible HTML (js/engine/ui.js): CSS transitions, animations, transforms, shadows, <img> boxes, grids, pseudo-elements,
-// siblings, letter-spacing, backgrounds, flex-wrap, gradients, round clips, <svg>, nodes, element.animate(), text fields, @font-face, fullscreen, the observers, DOMParser, tables, clip-path, backdrop-filter and SVG files, against values worked out from CSS
+// siblings, letter-spacing, backgrounds, flex-wrap, gradients, round clips, <svg>, nodes, element.animate(), text fields, @font-face, fullscreen, the observers, DOMParser, tables, clip-path, backdrop-filter, SVG files, style sheet files, dialogs, floats, columns and Canvas 2D, against values worked out from CSS
 // or recorded in Chrome.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -14,7 +14,7 @@ globalThis.__host = {decodeImage: () => ({width: 200, height: 100, data: new Uin
 const {page} = await import(pathToFileURL(path.join(tmp, 'page.js')).href), {installUi} = await import(pathToFileURL(path.join(tmp, 'ui.js')).href);
 const measure = (t, px) => t.length * px / 2 + ',' + px * 1.25;
 let now = 0, ui, sent;
-const forget = () => { for (const k of ['offsetWidth', 'offsetHeight', 'clientWidth', 'clientHeight', 'offsetLeft', 'offsetTop']) delete HTMLElement.prototype[k]; }; // of the page before
+const forget = () => { for (const k of ['offsetWidth', 'offsetHeight', 'clientWidth', 'clientHeight', 'offsetLeft', 'offsetTop', 'scrollWidth', 'scrollHeight', 'scrollTop', 'scrollLeft']) delete HTMLElement.prototype[k]; }; // of the page before
 function open(css, body) {
   page({html: `<style>body{margin:0}${css}</style>${body}`, url: pathToFileURL(path.join(tmp, 'index.html')).href, width: 1000, height: 500});
   sent = []; now = 0;
@@ -36,8 +36,8 @@ assert.ok(seen.includes('end opacity 0.5'));
 
 // Shown from display: none: no transition by itself; after a read of the layout, from the value read.
 open('div{background:#fff;width:10px;height:10px}.t{transition:opacity 1s linear}', '<div id="a" class="t" hidden></div><div id="b" class="t" hidden></div>');
-at(0); for (const i of ['a', 'b']) { id(i).hidden = false; id(i).style.opacity = '0'; } void id('b').offsetWidth; for (const i of ['a', 'b']) id(i).style.opacity = '1';
-at(10); near(+style('a', 'opacity'), 1); near(+style('b', 'opacity'), 0); at(510); near(+style('b', 'opacity'), .5);
+at(0); id('a').hidden = false; id('a').style.opacity = '0'; id('a').style.opacity = '1'; at(10); near(+style('a', 'opacity'), 1);
+id('b').hidden = false; id('b').style.opacity = '0'; void id('b').offsetWidth; id('b').style.opacity = '1'; at(20); near(+style('b', 'opacity'), 0, .011); at(510); near(+style('b', 'opacity'), .5);
 
 // Colors (premultiplied), shadows, mixed units, auto.
 open('#a{width:100px;height:20px;background:rgba(255,0,0,0);box-shadow:none;transition:all 1s linear}', '<div id="a"></div>');
@@ -185,7 +185,7 @@ for (let k = 0; k < 5; k++) { el.animate({opacity: [0, 1]}, {duration: 10, fill:
 let pg, held = '', wanted = [];
 function fields(css, body) {
   pg = page({html: `<style>body{margin:0}input,textarea{position:absolute;left:0;top:0;width:160px;height:20px;font-size:16px;line-height:20px;padding:0;border:0}${css}</style>${body}`, url: pathToFileURL(path.join(tmp, 'index.html')).href, width: 1000, height: 500});
-  for (const k of ['offsetWidth', 'offsetHeight', 'clientWidth', 'clientHeight', 'offsetLeft', 'offsetTop']) delete HTMLElement.prototype[k];
+  for (const k of ['offsetWidth', 'offsetHeight', 'clientWidth', 'clientHeight', 'offsetLeft', 'offsetTop', 'scrollWidth', 'scrollHeight', 'scrollTop', 'scrollLeft']) delete HTMLElement.prototype[k];
   held = ''; wanted = []; now = 0; ui = installUi({document, win: globalThis, measure, image() {}, clipboard: {read: () => held, write: t => { held = t; }}, textInput: (...a) => wanted.push(a.join(' ')), Element: HTMLElement, Input: HTMLInputElement, Select: HTMLSelectElement}); pg.setUi(ui); at(0);
 }
 const key = (k, mods = {}, code = /^[a-z]$/.test(k) ? 'Key' + k.toUpperCase() : k) => { const j = JSON.stringify({key: k, code, ...mods}); pg.dispatch('keydown', 'document', j); if (k.length === 1 && !mods.ctrlKey) pg.text(k); pg.dispatch('keyup', 'document', j); };
@@ -327,5 +327,62 @@ open('div{position:absolute;width:60px;height:40px}#a{backdrop-filter:blur(6px);
 fs.writeFileSync(path.join(tmp, 'a.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20" viewBox="0 0 4 2"><path d="M0 0h4v2H0z" fill="#010203"/></svg>');
 open('img{display:block}', '<img id="a" src="a.svg"><img id="b" src="a.svg" style="width:80px">'); await Promise.all(['a', 'b'].map(i => id(i).decode())); sent.length = 0; at(0);
 assert.deepEqual([id('a').naturalWidth, id('a').height, id('b').getBoundingClientRect().height], [40, 20, 40]); assert.ok(sent.some(c => c[3] && [...c[3].slice(0, 4)].join() === '1,2,3,255'));
+
+// An ordinary page: style sheet files, events a page makes, and rem.
+{ fs.writeFileSync(path.join(tmp, 'b.css'), 'html{font-size:20px}#a{width:2rem;height:1em}'); fs.writeFileSync(path.join(tmp, 'c.css'), '@import url("b.css");#a{color:rgb(1,2,3)}');
+  page({html: '<link rel="stylesheet" href="c.css"><div id="a"></div>', url: pathToFileURL(path.join(tmp, 'index.html')).href, width: 1000, height: 500}); sent = []; now = 0; forget();
+  ui = installUi({document, win: globalThis, measure, image: (...a) => sent.push(a), Element: HTMLElement, Input: HTMLInputElement, Select: HTMLSelectElement});
+  at(0); assert.deepEqual([id('a').offsetWidth, id('a').offsetHeight, style('a', 'color')], [40, 20, 'rgb(1, 2, 3)']);
+  const heard = []; id('a').addEventListener('x', e => { heard.push(e.detail, e.bubbles, e.isTrusted); e.preventDefault(); }); assert.equal(id('a').dispatchEvent(new CustomEvent('x', {detail: 7, bubbles: true, cancelable: true})), false); assert.deepEqual(heard, [7, true, false]);
+  document.addEventListener('keydown', e => heard.push(e.key, e.code, e.target.id)); id('a').dispatchEvent(new KeyboardEvent('keydown', {key: 'k', code: 'KeyK', bubbles: true})); assert.deepEqual(heard.slice(3), ['k', 'KeyK', 'a']); }
+
+// <dialog>: above the page whatever its z-index, once; its backdrop takes the pointer; the page behind is out of reach; close, cancel and form method=dialog.
+open('*{box-sizing:border-box}#p{position:absolute;z-index:9;width:100px;height:100px;background:#111}dialog{width:200px;height:100px;border:0;padding:0;background:#eee}dialog::backdrop{background:#123}', '<button id="p"></button><dialog id="d"><form method="dialog"><button id="ok" value="yes" style="width:50px;height:20px">x</button></form></dialog>');
+{ const d = id('d'), said = []; for (const k of ['close', 'cancel']) d.addEventListener(k, () => said.push(k)); at(0); assert.equal(d.offsetWidth, 0);
+  d.showModal(); const l = at(16), fill = c => l.map((i, k) => i[0] === 'f' && JSON.stringify(i).includes(JSON.stringify(c).slice(1, -1)) ? k : -1).filter(k => k >= 0); assert.equal(l.filter(i => i[0] === 'f' && i[3] === 1000 && i[4] === 500).length, 1);
+  assert.ok(l.findIndex(i => i[0] === 'f' && i[3] === 100) < l.findIndex(i => i[0] === 'f' && i[3] === 1000) && l.findIndex(i => i[0] === 'f' && i[3] === 1000) < l.findIndex(i => i[0] === 'f' && i[3] === 200)); void fill;
+  assert.equal(l.filter(i => i[0] === 'f' && i[3] === 200).length, 1); assert.deepEqual([d.getBoundingClientRect().left, d.getBoundingClientRect().top], [400, 200]); // in the middle
+  assert.equal(document.activeElement, id('ok')); assert.ok(id('ok').matches(':focus-visible')); assert.equal(ui.hit(50, 50)?.id, 'd'); assert.throws(() => { d.close(); d.show(); d.showModal(); }, {name: 'InvalidStateError'}); d.close(); d.returnValue = '';
+  d.showModal(); id('ok').click(); await new Promise(r => setTimeout(r, 1)); assert.deepEqual([d.open, d.returnValue, said.at(-1)], [false, 'yes', 'close']); }
+// The widest content has nothing a % could be of, and max-width counts the box around, not the dialog's own width.
+open('dialog{border:0;padding:0;min-width:100px}canvas{display:block}button{width:100%}', '<dialog id="d" open><canvas id="c" width="440" height="180"></canvas><p style="margin:0"><button>next</button></p></dialog>');
+document.body.append(Object.assign(document.createElement('canvas'), {_kind: 'webgl2'})); at(0); assert.deepEqual([id('d').offsetWidth, id('c').getBoundingClientRect().left], [440, 280]); id('d').style.display = 'none'; assert.equal(id('c').getBoundingClientRect().width, 0);
+
+// <details>, <progress>, <meter>, <output>.
+open('summary{height:20px}p{margin:0;height:30px}', '<details id="d"><summary id="s">a</summary><p id="p">b</p></details><progress id="g" max="50" value="20"></progress><meter id="m" max="10" value="4"></meter><output id="o">1</output>');
+{ at(0); assert.deepEqual([id('d').offsetHeight, id('p').offsetHeight], [20, 0]); let told = 0; id('d').addEventListener('toggle', () => told++); id('s').click(); at(16); await new Promise(r => setTimeout(r, 1)); assert.deepEqual([id('d').open, id('d').offsetHeight, told], [true, 50, 1]);
+  assert.deepEqual([id('g').position, id('g').offsetWidth, id('m').offsetWidth, id('m').value], [.4, 160, 80, 4]); id('o').value = 'z'; assert.equal(id('o').textContent, 'z'); id('g').removeAttribute('value'); assert.equal(id('g').position, -1); }
+
+// Where the accent colour would not stand out the groove and the marks are dark, as in Chrome.
+for (const [c, groove, mark] of [['#0075ff', '239, ?239, ?239', '255, ?255, ?255'], ['#30a060', '59, ?59, ?59', '255, ?255, ?255'], ['#c99a3a', '59, ?59, ?59', '59, ?59, ?59']]) {
+  open('progress,input{accent-color:' + c + '}', '<progress id="g" max="2" value="1"></progress>'); assert.match(JSON.stringify(at(0)), new RegExp(groove)); open('progress,input{accent-color:' + c + '}', '<input id="k" type="radio" checked>'); assert.match(JSON.stringify(at(0)), new RegExp(mark)); }
+// Floats and clear, columns, a fieldset's legend, aspect-ratio, min(), max(), clamp(), sizes by content, logical sides.
+open('*{margin:0}#w{width:300px}#l{float:left;width:100px;height:60px}#r{float:right;width:50px;height:30px}#c{clear:both;height:10px}', '<div id="w"><div id="l"></div><div id="r"></div><p id="t">aaaa</p><div id="c"></div></div>');
+{ at(0); const x = i => { const q = id(i).getBoundingClientRect(); return [q.left, q.top, q.width, q.height]; }; assert.deepEqual([x('l'), x('r'), x('c')], [[0, 0, 100, 60], [250, 0, 50, 30], [0, 60, 300, 10]]); assert.equal(at(1).find(i => i[0] === 't')[1], 100); }
+open('*{margin:0;padding:0}#w{width:320px;column-count:3;column-gap:10px}#w div{height:20px;break-inside:avoid}#q{width:200px;aspect-ratio:4/1}#m{width:min(50vw,120px);height:clamp(10px,5vh,30px)}#n{width:max(10px,2em);padding-inline:3px 5px;padding-block:7px}#f{width:fit-content}', '<div id="w"><div></div><div></div><div></div><div></div><div></div><div id="z"></div></div><div id="q"></div><div id="m"></div><div id="n"></div><div id="f">aaaa</div>');
+{ at(0); const z = id('z').getBoundingClientRect(); assert.deepEqual([id('w').offsetHeight, z.left, z.top, z.width], [40, 220, 20, 100]); assert.deepEqual(['q', 'm', 'n', 'f'].map(i => [id(i).offsetWidth, id(i).offsetHeight]).slice(0, 3), [[200, 50], [120, 25], [40, 14]]); assert.equal(id('f').offsetWidth, 32); }
+// No line of a paragraph stands alone in a column, and a column does not end with a margin.
+open('*{margin:0}#w{width:90px;column-count:2;column-gap:10px;line-height:20px}p{margin:0 0 10px}', '<div id="w"><p id="a">aaaa bbbb</p><p id="b">aaaa bbbb</p><p id="c">aaaa bbbb</p></div>');
+{ at(0); const x = i => { const q = id(i).getBoundingClientRect(); return [q.left, q.top, q.width, q.height]; }; assert.deepEqual([x('a'), x('b'), x('c')], [[0, 0, 40, 40], [0, 50, 40, 40], [50, 0, 40, 40]]); }
+// An auto-fit grid in a column is as high as with the width it gets; the rows are not pulled.
+open('ul{margin:0;padding:0;list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(80px,1fr))}li{display:grid;height:auto}b{height:20px}.a{display:flex;flex-direction:column;height:300px}', '<div class="a"><ul id="u"><li id="a"><b></b></li><li><b></b></li><li><b></b></li></ul></div>');
+at(0); assert.deepEqual([id('u').offsetHeight, id('a').offsetHeight], [20, 20]);
+
+// position: sticky keeps its place in a box that does not scroll; reads after a change see it; --x; scrollHeight.
+open('#a{--k: 7px ;width:100px;height:50px;overflow:hidden}#b{height:200px}#s{position:sticky;top:0;height:10px}', '<div id="a"><div id="s"></div><div id="b"></div></div>');
+{ at(0); assert.deepEqual([id('a').scrollHeight, id('a').clientHeight, style('a', '--k').trim(), id('s').offsetHeight], [210, 50, '7px', 10]); const n = document.createElement('div'); n.style.cssText = 'width:33px;height:5px'; document.body.append(n); assert.equal(n.getBoundingClientRect().width, 33); }
+
+// Selectors and media queries.
+open('div:has(> i){width:10px}:is(#b,#c){width:20px}:where(#c){width:30px}li:nth-child(1 of .x){width:40px}@media (prefers-reduced-motion:no-preference) and (min-width:600px){#e{width:50px}}@media (max-width:600px){#e{width:60px}}div{height:10px}', '<div id="a"><i></i></div><div id="b"></div><div id="c"></div><ul><li></li><li class="x" id="d"></li></ul><div id="e"></div>');
+at(0); assert.deepEqual(['a', 'b', 'c', 'd', 'e'].map(i => id(i).offsetWidth), [10, 20, 20, 40, 50]); assert.deepEqual(ui.under(5, 1).map(e => e.id || e.localName), ['a', 'body', 'html']);
+
+// Canvas 2D: gradient, pattern, Path2D, dashes, composite, clip, and the canvas as a picture of the page.
+open('canvas{display:block}', '<canvas id="v"></canvas><canvas id="c" width="40" height="20"></canvas>');
+{ id('v')._kind = 'webgl2'; const c = id('c'), g = c.getContext('2d'), px = (x, y) => [...g.getImageData(x, y, 1, 1).data], G = g.createLinearGradient(0, 0, 40, 0); G.addColorStop(0, '#000'); G.addColorStop(1, '#fff');
+  g.fillStyle = G; g.fillRect(0, 0, 40, 20); near(px(20, 5)[0], 131, 3); near(px(39, 5)[0], 252, 3); g.globalCompositeOperation = 'multiply'; g.fillStyle = 'rgb(255,0,0)'; g.fillRect(0, 0, 40, 20); assert.equal(px(39, 5)[1], 0); g.globalCompositeOperation = 'destination-out'; g.fill(new Path2D('M0 0h10v20h-10z')); assert.equal(px(5, 5)[3], 0); assert.equal(px(15, 5)[3], 255);
+  g.reset(); const s = document.createElement('canvas'); s.width = s.height = 2; const q = s.getContext('2d'); q.fillStyle = '#0f0'; q.fillRect(0, 0, 1, 2); g.imageSmoothingEnabled = false; g.fillStyle = g.createPattern(s, 'repeat'); g.fillRect(0, 0, 40, 20); assert.deepEqual([px(4, 4), px(5, 4)], [[0, 255, 0, 255], [0, 0, 0, 0]]);
+  g.reset(); g.setLineDash([4, 4]); g.lineWidth = 2; g.beginPath(); g.moveTo(0, 5); g.lineTo(40, 5); g.stroke(); assert.deepEqual([px(1, 5)[3], px(6, 5)[3], px(9, 5)[3]], [255, 0, 255]); g.beginPath(); g.roundRect(0, 0, 20, 20, 8); assert.deepEqual([g.isPointInPath(1, 1), g.isPointInPath(10, 1)], [false, true]);
+  g.save(); g.beginPath(); g.arc(30, 10, 5, 0, 7); g.clip(); g.fillStyle = '#00f'; g.fillRect(20, 0, 20, 20); g.restore(); assert.deepEqual([px(30, 10)[2], px(22, 1)[3]], [255, 0]);
+  sent.length = 0; const l = at(0).find(i => i[0] === 'i'); assert.deepEqual(l.slice(1, 5), [0, id('v').getBoundingClientRect().height, 40, 20]); assert.equal(sent.length, 1); at(16); assert.equal(sent.length, 1); g.fillRect(0, 0, 1, 1); at(32); assert.deepEqual(sent.map(c => c[1]), [40, 0, 40]); }
 
 fs.rmSync(tmp, {recursive: true, force: true}); console.log('js html: all checks passed');

@@ -1,31 +1,35 @@
 // Engine.Js (J3): the minimum browser surface three.js and its examples touch: window, document, one canvas,
 // requestAnimationFrame (driven by the C# frame loop), and DOM-shaped input events fed from GameWindow by C#.
+import {readied} from './events.js';
 export class Target {
   constructor() { this._l = new Map(); }
   addEventListener(type, fn, opts) {
     if (!fn) return;
     const capture = typeof opts === 'boolean' ? opts : !!(opts && opts.capture);
-    const list = this._l.get(type) || []; if (!list.some(e => e.fn === fn && e.capture === capture)) list.push({fn, capture});
-    this._l.set(type, list);
+    const signal = typeof opts === 'object' && opts ? opts.signal : null; if (signal?.aborted) return;
+    const list = this._l.get(type) || []; if (list.some(e => e.fn === fn && e.capture === capture)) return;
+    list.push({fn, capture, once: typeof opts === 'object' && !!opts?.once}); this._l.set(type, list);
+    signal?.addEventListener('abort', () => this.removeEventListener(type, fn, capture), {once: true});
   }
   removeEventListener(type, fn, opts) {
     const capture = typeof opts === 'boolean' ? opts : !!(opts && opts.capture);
     const list = this._l.get(type); if (!list) return;
-    const i = list.findIndex(e => e.fn === fn && e.capture === capture); if (i >= 0) list.splice(i, 1);
+    const i = list.findIndex(e => e.fn === fn && e.capture === capture); if (i >= 0) list.splice(i, 1)[0].gone = true;
   }
   // capturePhase: true / false for those phases, null at the target (every listener).
   _fire(ev, capturePhase) {
     const list = this._l.get(ev.type); if (!list) return;
     for (const e of [...list]) {
       if (capturePhase !== null && e.capture !== capturePhase) continue;
+      if (e.gone) continue; if (e.once) { e.gone = true; const l = this._l.get(ev.type), k = l.indexOf(e); if (k >= 0) l.splice(k, 1); }
       ev.currentTarget = this;
       // With globalThis.__pageError (Engine.Js.Game) a listener's exception is reported and dispatch goes on (a browser's way).
       if (!globalThis.__pageError) { if (typeof e.fn === 'function') e.fn.call(this, ev); else e.fn.handleEvent(ev); }
       else try { if (typeof e.fn === 'function') e.fn.call(this, ev); else e.fn.handleEvent(ev); } catch (err) { globalThis.__pageError(err); }
-      if (ev._stopped) return;
+      if (ev._immediate) return; // stopPropagation() lets the others of this object still hear it
     }
   }
-  dispatchEvent(ev) { ev.target = ev.target || this; ev.currentTarget = this; this._fire(ev, null); return !ev.defaultPrevented; }
+  dispatchEvent(ev) { ev = readied(ev); ev.target = ev.target || this; ev.currentTarget = this; this._fire(ev, null); return !ev.defaultPrevented; }
 }
 
 export function browser({width, height}) {
@@ -67,8 +71,8 @@ export function browser({width, height}) {
   win.cancelAnimationFrame = id => { rafs.delete(id); };
 
   function makeEvent(type, props) {
-    return Object.assign({type, bubbles: true, cancelable: true, defaultPrevented: false, _stopped: false, timeStamp: performance.now(),
-      preventDefault() { this.defaultPrevented = true; }, stopPropagation() { this._stopped = true; }, stopImmediatePropagation() { this._stopped = true; },
+    return Object.assign({type, bubbles: true, cancelable: true, defaultPrevented: false, _stopped: false, _immediate: false, timeStamp: performance.now(),
+      preventDefault() { this.defaultPrevented = true; }, stopPropagation() { this._stopped = true; }, stopImmediatePropagation() { this._stopped = this._immediate = true; },
       pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, buttons: 0, clientX: 0, clientY: 0, offsetX: 0, offsetY: 0, pageX: 0, pageY: 0,
       movementX: 0, movementY: 0, deltaX: 0, deltaY: 0, deltaZ: 0, deltaMode: 0, ctrlKey: false, shiftKey: false, altKey: false, metaKey: false,
       key: '', code: '', repeat: false}, props);

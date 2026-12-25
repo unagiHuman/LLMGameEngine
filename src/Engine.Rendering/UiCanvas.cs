@@ -65,7 +65,7 @@ public sealed class UiLayer
         if (layers.Any(l=>l.Width!=width||l.Height!=height)) throw new RenderContractException("UI_LAYER_EXTENT");
         var policy=layers[0].DeviceBudget;if(layers.Any(l=>l.DeviceBudget!=policy))throw new RenderContractException("UI_LAYER_BUDGET_MISMATCH");
         long count = layers.Sum(l => (long)l.Quads.Count);
-        if (policy is null) UiCanvas.ValidateCapacityCore(count, "composed UI layers");
+        if (policy is null) UiCanvas.ValidateCapacityCore(layers.Sum(l => (long)l.Quads.Count(q => !q.Browser)), "composed UI layers");
         else UiCanvas.ValidateBytes(policy, checked(count * 192 + layers.SelectMany(l => l.Quads)
             .DistinctBy(q => q.Texture.ContentSha256).Sum(q => (long)q.Texture.LogicalBytes)));
         return new(width,height,layers.SelectMany(l=>l.Quads).ToArray(),policy);
@@ -82,14 +82,15 @@ public sealed class UiCanvas
     private readonly List<UiImageQuad> quads = [];
     private readonly HashSet<string> textures = new(StringComparer.Ordinal);
     private readonly RenderBudgetPolicy? deviceBudget;
-    /// <summary>Quads of an HTML page: see <see cref="UiImageQuad.Browser"/>.</summary>
+    /// <summary>Quads of an HTML page: see <see cref="UiImageQuad.Browser"/>. Their number has no fixed limit.</summary>
     internal bool Browser { get; init; }
+    private bool Fixed => deviceBudget is null && !Browser;
     /// <summary>For the quads that are added now.</summary>
     internal UiBackdrop? Backdrop { get; set; }
     private long textureBytes;
     public int Count => quads.Count;
     /// <summary>Remaining fixed quad capacity, or null when an explicit device budget is used.</summary>
-    public int? RemainingQuadCapacity => deviceBudget is null ? MaximumQuads - quads.Count : null;
+    public int? RemainingQuadCapacity => Fixed ? MaximumQuads - quads.Count : null;
     /// <summary>Always null. Texture capacity depends on payload bytes and the rendering device.</summary>
     public int? RemainingTextureCapacity => null;
     /// <summary>Check nonnegative counts and standard quad capacity. Texture bytes are checked with the actual images.</summary>
@@ -134,7 +135,7 @@ public sealed class UiCanvas
         if (clip is { } requested) { requested.Validate(); area = Intersect(area, requested); }
         var visible = Intersect(area, bounds);
         if (visible.Width <= 0 || visible.Height <= 0 || color.W == 0) return this;
-        if (deviceBudget is null) ValidateCapacityCore((long)quads.Count + 1, "UiCanvas.AddImage", texture.ContentSha256);
+        if (Fixed) ValidateCapacityCore((long)quads.Count + 1, "UiCanvas.AddImage", texture.ContentSha256);
         Charge(texture);
         float u0 = coordinates.X + (coordinates.Z - coordinates.X) * ((visible.X - bounds.X) / bounds.Width);
         float v0 = coordinates.Y + (coordinates.W - coordinates.Y) * ((visible.Y - bounds.Y) / bounds.Height);
@@ -152,7 +153,7 @@ public sealed class UiCanvas
             || !RenderMath.Finite(coordinates) || coordinates.X is <0 or >1 || coordinates.Y is <0 or >1 || coordinates.Z is <0 or >1 || coordinates.W is <0 or >1 || texture.MipCount!=1)
             throw new RenderContractException("UI_IMAGE");
         if (bounds.X+bounds.Width<=0 || bounds.Y+bounds.Height<=0 || bounds.X>=Width || bounds.Y>=Height || color.W==0) return this;
-        if (deviceBudget is null) ValidateCapacityCore((long)quads.Count + 1, "UiCanvas.AddImageQuad", texture.ContentSha256);
+        if (Fixed) ValidateCapacityCore((long)quads.Count + 1, "UiCanvas.AddImageQuad", texture.ContentSha256);
         Charge(texture);
         quads.Add(new(texture,bounds,coordinates,color){Corners=corners,Browser=Browser,Backdrop=Backdrop}); textures.Add(texture.ContentSha256); return this;
     }
@@ -169,7 +170,7 @@ public sealed class UiCanvas
         if (x1 <= 0 || y1 <= 0 || x0 >= Width || y0 >= Height) return;
         for (int i = 1; i + 1 < points.Length; i += 2)
         {
-            if (deviceBudget is null) ValidateCapacityCore((long)quads.Count + 1, "UiCanvas.AddPolygon", texture.ContentSha256);
+            if (Fixed) ValidateCapacityCore((long)quads.Count + 1, "UiCanvas.AddPolygon", texture.ContentSha256);
             Charge(texture);
             var (a, b, c, d) = (points[0], points[i], points[i + 1], points[Math.Min(i + 2, points.Length - 1)]);
             quads.Add(new(texture, new(x0, y0, x1 - x0, y1 - y0), new(0, 0, 1, 1), colorLinear) { Corners = new(a.P, b.P, c.P, d.P), UvCorners = new(a.Uv, b.Uv, c.Uv, d.Uv), Browser = Browser, Backdrop = Backdrop });

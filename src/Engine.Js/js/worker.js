@@ -10,7 +10,7 @@
 // Blob URLs made on the page are read through the page thread (Node keeps object URLs per thread): fetch asks it, and
 // importScripts waits for it (Atomics.wait), so a worker's blob: script or data reads as in a browser.
 // Stops, named: http(s) scripts and fetches (no network, JS_FETCH_NETWORK); SharedWorker / ServiceWorker are absent.
-import {resource} from './resources.js';
+import {resource, loads} from './resources.js';
 
 const {Worker: NodeWorker, MessageChannel} = process.getBuiltinModule('node:worker_threads');
 const {resolveObjectURL} = process.getBuiltinModule('node:buffer');
@@ -122,7 +122,8 @@ function handler(proto, type) {
 }
 
 export class Worker extends EventTarget {
-  #port; #node = null; #closed = false;
+  #port; #node = null; #closed = false; #waits = false;
+  #wait(on) { if (this.#waits !== on) { this.#waits = on; loads.workers += on ? 1 : -1; } } // for an answer
   constructor(scriptURL, options = {}) {
     super();
     if (arguments.length === 0) throw TypeError("Failed to construct 'Worker': 1 argument required, but only 0 present.");
@@ -134,7 +135,7 @@ export class Worker extends EventTarget {
     const name = String(options?.name ?? '');
     const {port1, port2} = new MessageChannel();
     this.#port = port1;
-    port1.on('message', data => this.dispatchEvent(new MessageEvent('message', {data})));
+    port1.on('message', data => { this.#wait(false); this.dispatchEvent(new MessageEvent('message', {data})); });
     port1.on('messageerror', data => this.dispatchEvent(new MessageEvent('messageerror', {data})));
     port1.unref();
     counts.started++; live.add(this);
@@ -145,10 +146,10 @@ export class Worker extends EventTarget {
       node.unref();
       node.on('message', m => this.#control(m));
       node.on('error', e => this.#control({error: {message: 'Uncaught ' + (e?.message ?? e), filename: url.href, lineno: 0, colno: 0, stack: e?.stack ?? ''}}));
-      node.on('exit', () => live.delete(this));
+      node.on('exit', () => { this.#wait(false); live.delete(this); });
     }, () => {
       // The script did not load: an 'error' Event (not an ErrorEvent), as Chrome fires it.
-      counts.scriptErrors++; live.delete(this); this.#closed = true; port1.close();
+      counts.scriptErrors++; live.delete(this); this.#closed = true; this.#wait(false); port1.close();
       this.dispatchEvent(new Event('error'));
     });
   }
@@ -163,7 +164,7 @@ export class Worker extends EventTarget {
     if (m.console) { (console[m.console] ?? console.log)(m.text); return; }
     if (m.scriptError) { counts.scriptErrors++; console.error(m.scriptError); this.dispatchEvent(new Event('error')); return; }
     if (m.error) {
-      counts.uncaught++;
+      counts.uncaught++; this.#wait(false);
       const ev = new ErrorEventClass('error', {cancelable: true, message: m.error.message, filename: m.error.filename, lineno: m.error.lineno, colno: m.error.colno});
       this.dispatchEvent(ev);
       if (!ev.defaultPrevented) console.error(m.error.stack ? m.error.message + '\n' + m.error.stack.split('\n').slice(1).join('\n') : m.error.message);
@@ -172,11 +173,11 @@ export class Worker extends EventTarget {
   postMessage(message, transfer) {
     if (arguments.length === 0) throw TypeError("Failed to execute 'postMessage' on 'Worker': 1 argument required, but only 0 present.");
     if (this.#closed) return;
-    this.#port.postMessage(message, Array.isArray(transfer) ? transfer : transfer?.transfer ?? []);
+    this.#wait(true); this.#port.postMessage(message, Array.isArray(transfer) ? transfer : transfer?.transfer ?? []);
   }
   terminate() {
     if (this.#closed) return;
-    this.#closed = true; counts.terminated++; live.delete(this);
+    this.#closed = true; counts.terminated++; live.delete(this); this.#wait(false);
     this.#port.close();
     this.#node?.terminate();
   }

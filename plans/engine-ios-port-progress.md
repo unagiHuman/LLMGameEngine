@@ -1218,3 +1218,18 @@ Mac と iPhone で使えない物：動画と音の要素、ページ自身の�
 - `QuickMaterial.Probe`：そのままでは Mac で動かない。Mac で RGBA16F の主画像を許す小さな変更（手元の SDK の `half-color-mac.patch`）が前提で、この変更は branch に入っていない。作業用の写しに当てて比べると、取り込み前は 2 件失敗（最大の差 133 と 143）、取り込み後は 24 件合格。
 
 未確認：Windows、iPhone。`half-color-mac.patch` をエンジンに入れるかは未定。
+
+### engine の続きの取り込み（2026-12-25、Mac で確認）
+
+`engine` の `00217b79` まで、9 コミットを `ios-compute` へ取り込んだ。普通の Web ページの部品（dialog、details、段組、progress、Canvas 2D の追加など）が入った。
+
+ぶつかったのは `ui.js` の 3 か所。並べ直しの省略が新しい状態を見落とさないように、開いているモーダルの dialog、2D canvas に描いた回数、コマの外で行われた並べ直しを判定に加えた。
+
+- `verify-js-reuse.mjs`：動く HTML に dialog、details、progress、2D canvas、`rem`、`inert`、途中での寸法の読み取りを足し、絵の中身も比べる。8,400 コマ合格。canvas の回数を見ない版では失敗する。残る 2 つの判定は、外しても失敗しない念のための備え。
+- `verify-js-html.mjs`、`verify-js-instances.mjs`、照合のページ 5 つ：合格。
+- 魚群ゲームの写し：`JS_SCREEN PASS`、固定の歩みの絵 2 枚は取り込み前と全画素一致。iPhone 用アプリ（NativeAOT）のビルドと中身の検査も合格。
+- 別のアクションゲーム：`JS_SCREEN PASS`。同じ時刻の絵の差は、同じ版を 2 回動かした時の揺れと同じ程度。
+
+`alert` と `confirm` の箱は Windows だけで出る。Mac と iPhone では記録を残し、`confirm` は「いいえ」で続く。
+
+未確認：速さ、iPhone での動作、Windows。

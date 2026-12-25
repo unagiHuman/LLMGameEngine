@@ -6,6 +6,7 @@ import {environment} from './gl.js';
 import {png} from './png.js';
 import {installUi} from './ui.js';
 import {pageScripts} from './scripts.js';
+import {loads} from './resources.js';
 import {installAudio} from './audio.js';
 import {installStorage} from './storage.js';
 import {installGamepads} from './gamepad.js';
@@ -114,8 +115,16 @@ if (typeof globalThis.__pageModuleAppend === 'function') {
     },
   });
 }
-try { await scriptsOfPage.run(u => import(u)); }
-catch (e) { throw located(e); }
+// A module that waits at its top level (await) for a picture frame or for the player: the frames begin meanwhile, as in a browser. The
+// loading of files, and workers that have not answered, are waited for, so that the first frame shows a loaded game as before.
+let started = false;
+const running = scriptsOfPage.run(u => import(u)).then(() => { started = true; }, e => { if (!started) throw located(e); globalThis.__pageError(located(e)); });
+await Promise.race([running, new Promise(go => {
+  let still = 0, silent = 0; const step = 50, look = () => { // a worker that never answers (it was only told something) is waited for 20 s
+    if (started) return; const frames = pg.waitsForFrame(); silent = loads.workers && !loads.files ? silent + step : 0; still = loads.files || loads.workers && silent < 20000 ? 0 : still + step;
+    if (still >= (frames ? 500 : 3000)) { started = true; go(); } else setTimeout(look, step);
+  }; setTimeout(look, step);
+})]);
 
 // Node reports a module's syntax error without its file and line: find them by parsing the page's .js files as
 // scripts (import/export lines blanked, the body inside an async function so top-level await parses).

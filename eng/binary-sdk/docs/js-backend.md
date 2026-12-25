@@ -263,13 +263,13 @@ The page's HTML is drawn by the engine UI over the canvas, from a CSS subset; te
   Canvas 2D use them, with widths and line heights as in Chrome. The nearest weight is taken; bold and slant are simulated when the font has none.
   A font is read when it is first needed, in that frame (11 MB of WOFF2: about 0.2 s): `await document.fonts.load('20px Name')` while loading avoids the pause.
   - Put the page's font first in `font-family`: the list ends at the first name that is a font of Windows or generic. Characters no font of the page has are in the engine's font.
-  - Not read: `local()`, `size-adjust`, `ascent-override` and the like, `font-feature-settings`, `<link rel=stylesheet>` (a Google Fonts link: put the file in the game).
+  - Not read: `local()`, `size-adjust`, `ascent-override` and the like, `font-feature-settings`, a style sheet from the network (a Google Fonts link: put the file in the game).
   - macOS and iOS: `JS_FONT_UNSUPPORTED` once, and the engine's font. Check the licence of a font before it goes into a game.
   - Errors: `JS_FETCH_NOT_FOUND ... (a font)`, `JS_FONT_INVALID` (not a font DirectWrite reads), `JS_FONT_SOURCE_UNSUPPORTED`, `JS_FONT_FACE_INVALID`.
 
 - Elements: div, span, p, a, button, `form`, `input` (text fields, range / checkbox / radio / button), `textarea`, select, label, h1–h3, b, small, nav, br, and
   `img` (PNG, JPEG, BMP, GIF; `width` / `height` attributes, `object-fit`, rounded corners; the missing side follows the shape).
-- CSS from `<style>`, `style=""` and `element.style`: position static / relative / absolute / fixed, top / left / right /
+- CSS from `<style>`, `<link rel="stylesheet">` and `@import` (files of the game), `style=""` and `element.style`: position static / relative / absolute / fixed / sticky, top / left / right /
   bottom / inset, width / height (min / max), margin, padding, box-sizing, border, border-radius (each corner, `across / down`, %), `filter`, `mask`,
   background-color, `background` in layers of `url()` and gradients (`linear` at any angle, `radial`, `conic`, `repeating-`) with `background-position` / `size`
   (`cover`, `contain`) / `repeat` (`space`, `round`) / `origin`, color, font-size, font-weight, `font`, line-height, letter-spacing,
@@ -278,10 +278,19 @@ The page's HTML is drawn by the engine UI over the canvas, from a CSS subset; te
   white-space, word-break, overflow-wrap (lines break where Chrome breaks them, Japanese punctuation too; `<wbr>`), vertical-align (texts, pictures, buttons and inline boxes stand on one baseline as in Chrome), flex-direction / grow / shrink / basis, flex-wrap, gap, align-* / justify-* / place-*, order, overflow (clip, with the round corners of the box), z-index,
   accent-color, `box-shadow` (several, spread, `inset`), `text-shadow`, `transform` (with
   `translate` / `rotate` / `scale`, `transform-origin`), `transition`, `animation` with `@keyframes`, `@media` width/height, `var()`. Selectors: tag, #id, .class, [attr], descendant, `>`, `+`, `~`, `::before` / `::after`, `:hover`,
-  `:active`, `:focus`, `:checked`, `:disabled`, `:not()`, and the structural ones as `querySelector` has them
+  `:active`, `:focus`, `:focus-visible`, `:focus-within`, `:checked`, `:disabled`, `:not()`, `:is()`, `:where()`, `:has()`, and the structural ones as `querySelector` has them
   (`:empty`, `:root`, `:first-child`, `:last-child`, `:only-child`, `:*-of-type`, `:nth-child()` and the other `:nth-*`).
   Element properties read and write their attributes as in a browser (`title`, `id`, `className`, `hidden`, `lang`,
   `dir`, `tabIndex`, input `type` / `name` / `disabled`, ...).
+- Also `float` / `clear`, columns (`column-count`, `column-width`, `column-rule`), `aspect-ratio`, `rem`, `min()` / `max()` / `clamp()`, `fit-content`,
+  `padding-block` and the other logical sides, `list-style`, `@media (prefers-reduced-motion)`.
+- `<dialog>` (`show()`, `showModal()`, `close()`, `returnValue`, `cancel`, `<form method="dialog">`, `::backdrop`; the page behind takes no input),
+  `<details>`, `<progress>`, `<meter>`, `<output>`, `<fieldset>`, lists with their markers, `<ruby>`, and 2D canvases as pictures of the page. Margins, sizes
+  and plain buttons look as in Chrome.
+- Events the page makes: `dispatchEvent(new CustomEvent(...))`, `KeyboardEvent`, `PointerEvent` ..., also on `window`. `elementFromPoint()`, `scrollHeight` and
+  `getBoundingClientRect()` right after a change give the new values. `alert()` and `confirm()` show a Windows message box (none in captures and
+  replays, where `confirm()` is false); `prompt()` answers null and is named in the log: use an `<input>` in a `<dialog>`.
+- No element scrolls but a `<textarea>` (`JS_UI_SCROLL_UNSUPPORTED`): make pages of long lists.
 - `display: grid`: `grid-template-columns` / `rows` / `areas` (px, %, `fr`, `auto`, `min-content`, `max-content`, `minmax()`, `fit-content()`, `repeat()`
   with `auto-fill` / `auto-fit`, named lines), `grid-auto-*`, `grid-column` / `row` / `area` with `span`, gaps and alignment, as in a browser. No `subgrid`.
 - Gradients that are not along the box are made as a picture of its size: one whose size, position or colours change every frame costs
@@ -325,8 +334,7 @@ The page's HTML is drawn by the engine UI over the canvas, from a CSS subset; te
   the resize grip of a `<textarea>` (its scroll bar is thin and not dragged), the I-beam cursor, `navigator.clipboard.readText()`.
 - Outside the subset is named once in the log, not dropped silently: `warn: JS_UI_CSS_UNSUPPORTED <property>`
   (e.g. `perspective`, `background-clip`, `filter: url()`), `JS_UI_SELECTOR_UNSUPPORTED` (other
-  pseudo-elements and pseudo-classes: the rule is not used), `JS_UI_ELEMENT_UNSUPPORTED` (`controls` of a video, a visible
-  2D canvas), `JS_UI_QUAD_LIMIT` (over 512 engine UI quads).
+  pseudo-elements and pseudo-classes: the rule is not used), `JS_UI_ELEMENT_UNSUPPORTED` (`controls` of a video).
 - `transform` is 2D: `rotateX` / `rotateY` flatten the box as a browser does without `perspective`; `getBoundingClientRect`,
   clicks and `overflow` follow it. `animation` has every easing (also per keyframe), delay, count, direction, fill mode and
   `animation-play-state`, and fires `animationstart` / `iteration` / `end` / `cancel`.
@@ -392,17 +400,17 @@ WebGL2 (three.js r174's use, multisampled renderbuffers, blit resolve, multiple 
 - Compressed textures: `WEBGL_compressed_texture_s3tc` (and `_srgb`), `EXT_texture_compression_bptc`,
   `EXT_texture_compression_rgtc` when the GPU has BC formats (as Chrome on Windows), with `compressedTexImage2D` /
   `compressedTexSubImage2D` (and 3D).
-- Canvas 2D subset: paths (lines, quadratic and cubic curves, arcs, ellipses, rects), transforms, fill (nonzero), stroke
-  (caps, joins), `fillRect` / `strokeRect` / `clearRect`, rect clips, CSS colors, and text: `font`, `fillText`,
+- Canvas 2D: paths (with `arcTo`, `roundRect`, `Path2D`), transforms, fill (nonzero, evenodd), stroke (caps, joins, dashes), `fillRect` / `strokeRect` /
+  `clearRect`, clips of any shape, CSS colors, gradients (linear, radial, conic), patterns, shadows, `filter`, all `globalCompositeOperation`s,
+  `isPointInPath()`, and text: `font`, `fillText`,
   `strokeText` (with `maxWidth`), `measureText`, `textAlign`, `textBaseline`. Fonts are the page's own (`@font-face`, `FontFace`) and the Windows fonts found by family
   name; the generic families map as Chrome (Japanese) maps them on Windows 11 (sans-serif → Noto Sans JP, serif → Noto
   Serif JP, monospace → MS Gothic, system-ui → Yu Gothic UI). A family Windows lacks uses the sans-serif font and is
-  named once: `JS_FONT_FALLBACK <name>`. `drawImage` (2D canvas, `<img>`, ImageBitmap; scale and move only),
+  named once: `JS_FONT_FALLBACK <name>`. `drawImage` (2D canvas, `<img>`, ImageBitmap; any transform),
   `getImageData` / `putImageData` / `createImageData`. 2D canvases, `<img>` and ImageBitmaps upload as textures.
-- `querySelector(All)`: tag, #id, .class, [attr], descendant, `>`, `+` and `~` combinators, comma lists.
+- `querySelector(All)`: tag, #id, .class, [attr], descendant, `>`, `+` and `~` combinators, comma lists, `:is()` / `:where()` / `:has()` / `:not()`.
   `element.style.setProperty` / `getPropertyValue` / `removeProperty` keep values (lil-gui works unchanged).
-Stops with a named diagnostic: Canvas 2D outside the subset (gradients, patterns, shadows, dashes, `drawImage` under a
-rotation), `requestPointerLock()` on macOS (`JS_POINTER_LOCK_UNSUPPORTED`),
+Stops with a named diagnostic: Canvas 2D outside the subset (`drawImage` of the WebGL canvas, `direction: rtl`), `requestPointerLock()` on macOS (`JS_POINTER_LOCK_UNSUPPORTED`),
 a second WebGL2 canvas, other `blitFramebuffer` forms, Web Audio nodes outside the built set,
 `SharedWorker` / `ServiceWorker` (absent), http(s) in workers.
 Silently different (full list: engine spec `js-backend-browser-surface-v1.md`): the visible HTML above, no
