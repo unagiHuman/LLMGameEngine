@@ -144,7 +144,7 @@ export class InstancedLod extends THREE.Group {
     for (let i = 0; i < count; i++) identity.toArray(choice.sources[0], 16 * i);
     if (colors) choice.sources[1].fill(1);
     this.count = count; this.maxDistance = maxDistance; this.maxTriangles = maxTriangles; this.shadowDistance = shadow ? shadow.distance ?? maxDistance : 0;
-    this.sphere = new THREE.Sphere();
+    this.sphere = new THREE.Sphere(); this.levels = levels;
     const mesh = (level, arrays) => {
       // The geometry's own data stays shared; the attributes of the copies are this mesh's.
       let geometry = level.geometry;
@@ -227,6 +227,7 @@ export class InstancedLod extends THREE.Group {
     return true;
   }
   /** Lets go of the GPU's instance data. The geometries and materials belong to the caller. */
+  get isInstancedLod() { return true; }
   dispose() {
     for (const m of this.children) {
       m.dispose?.();

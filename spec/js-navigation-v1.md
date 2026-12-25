@@ -41,3 +41,7 @@ crowd.update(seconds); mesh.position.copy(guard.position); mesh.rotation.y = gua
 ## 無いもの
 
 視界と音の判定、行動の選び方（巡回・追跡・攻撃はゲーム側で書く。見本に最小の形）、場所ごとの歩きにくさ、動く床の上の道、泳ぐ・飛ぶ、別 thread での作成、C#（`Engine.Three`）の入口。C# の `NavigationGraph` とは別の物。
+
+## 少しずつ作る
+
+`nav.addLater(...)`・`nav.removeLater(...)` は印だけを付け、`nav.work(ms)` が呼ばれるたびに約 `ms` だけ床を作る（終われば true）。道を選び直すのは、作り直した所を通る人と、行けずに待つ人（1 秒おき）だけ。`add`・`refresh`・`remove` は今まで通り、その場で作り、全員が選び直す。分割読み込み（`world.js`）が使う。
