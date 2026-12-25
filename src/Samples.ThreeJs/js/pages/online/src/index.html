@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="ja">
+<head><meta charset="utf-8"><title>みんなで木の実集め</title>
+<style>
+body{margin:0;overflow:hidden;background:#cfe6ee;font-family:sans-serif;color:#1f2d2a}canvas{display:block}
+.card{position:absolute;padding:12px 16px;border-radius:10px;background:rgba(255,255,255,.86)}
+#me{left:20px;top:20px;font-size:18px}#best{right:20px;top:20px;width:200px;font-size:15px}#best h2{margin:0 0 6px;font-size:15px}#best p{margin:3px 0;display:flex;justify-content:space-between}
+#send{left:20px;bottom:20px}#send input{width:120px;padding:5px;font-size:15px}#send button{padding:6px 12px;font-size:15px}
+#news{left:50%;bottom:28px;transform:translateX(-50%);font-size:16px}#news[hidden]{display:none}
+</style>
+<script type="importmap">{"imports":{"three":"../node_modules/three/build/three.module.js","three/addons/":"../node_modules/three/examples/jsm/"}}</script></head>
+<body><div id="me" class="card"></div><div id="best" class="card"><h2>ランキング</h2><div id="list"></div></div>
+<form id="send" class="card"><input id="name" value="なまえ" maxlength="12"> <button>記録を送る</button></form><div id="news" class="card" hidden></div>
+<script type="module" src="./index.js"></script></body>
+</html>

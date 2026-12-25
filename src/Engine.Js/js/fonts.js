@@ -82,7 +82,7 @@ export class FontFace {
     const next = k => {
       for (; k < this._sources.length; k++) {
         const s = this._sources[k], name = s.url?.protocol === 'data:' ? 'a data: URL' : s.url?.href; if (!s.usable) continue;
-        if (s.url.protocol === 'blob:') { resource(s.url).then(r => { if (!this._take(r.bytes, name)) next(k + 1); }, () => next(k + 1)); return; }
+        if (/^(blob|https?):$/.test(s.url.protocol)) { resource(s.url).then(r => { if (!this._take(r.bytes, name)) next(k + 1); }, () => next(k + 1)); return; }
         const bytes = read(s.url); if (bytes && this._take(bytes, name)) return;
       }
       const passed = this._sources.filter(s => !s.usable).map(s => s.text.slice(0, 80));
@@ -102,7 +102,7 @@ function read(url) {
     const raw = m[3].replace(/%([0-9a-f]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16)));
     return m[2] ? Uint8Array.from(atob(raw), c => c.charCodeAt(0)) : Uint8Array.from(raw, c => c.charCodeAt(0));
   }
-  if (url.protocol !== 'file:' || url.host) { say('JS_FETCH_NETWORK', url.href + ' (a font; Engine.Js reads file:, data: and blob: URLs only. Put the file in the game)'); return null; }
+  if (url.protocol !== 'file:' || url.host) { say('JS_FETCH_NETWORK', url.href + ' (a font; file:, data:, blob:, http: and https: are read)'); return null; }
   const file = new URL(url); file.search = file.hash = '';
   try { return process.getBuiltinModule('node:fs').readFileSync(process.getBuiltinModule('node:url').fileURLToPath(file)); }
   catch { say('JS_FETCH_NOT_FOUND', url.href + ' (a font)'); return null; }

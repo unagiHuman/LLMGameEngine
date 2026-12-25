@@ -9,7 +9,7 @@
 // ("Uncaught ..."); the worker keeps running. The page's reload and close end every worker (__engineShutdown).
 // Blob URLs made on the page are read through the page thread (Node keeps object URLs per thread): fetch asks it, and
 // importScripts waits for it (Atomics.wait), so a worker's blob: script or data reads as in a browser.
-// Stops, named: http(s) scripts and fetches (no network, JS_FETCH_NETWORK); SharedWorker / ServiceWorker are absent.
+// fetch of http(s) and WebSocket are Node's own (network.js has the page's). Stops, named: http(s) scripts (JS_FETCH_NETWORK); SharedWorker / ServiceWorker are absent.
 import {resource, loads} from './resources.js';
 
 const {Worker: NodeWorker, MessageChannel} = process.getBuiltinModule('node:worker_threads');
@@ -83,9 +83,11 @@ function readSync(url) {
   throw new DOMException("Failed to execute 'importScripts' on 'WorkerGlobalScope': The script at '" + url.href + "' failed to load.", 'NetworkError');
 }
 g.importScripts = (...urls) => { for (const s of urls) { const url = new URL(String(s), u); vm.runInThisContext(readSync(url), {filename: url.href}); } };
-const nodeFetch = g.fetch;
+const nodeFetch = g.fetch, tls = process.getBuiltinModule('node:tls'); let trusted = false;
+const trust = () => { if (trusted) return; trusted = true; try { tls.setDefaultCACertificates([...new Set([...tls.getCACertificates('default'), ...tls.getCACertificates('system')])]); } catch { } };
 g.fetch = async (input, init) => {
   const url = new URL(input instanceof Request ? input.url : String(input), u); url.hash = '';
+  if (/^https?:$/.test(url.protocol)) { trust(); try { return await nodeFetch(input instanceof Request ? input : url, init); } catch (e) { if (e?.name === 'AbortError' || e?.name === 'TimeoutError') throw e; console.error('JS_FETCH_NETWORK ' + url.origin + url.pathname + ' (' + (e.cause?.code ?? e.cause?.message ?? e.message) + ')'); throw TypeError('Failed to fetch', {cause: e}); } }
   let bytes, type = 'application/octet-stream';
   if (url.protocol === 'blob:') {
     const own = resolveObjectURL(url.href), b = own ? {bytes: new Uint8Array(await own.arrayBuffer()), type: own.type} : await pageBlob(url, false);
@@ -97,7 +99,6 @@ g.fetch = async (input, init) => {
   else { console.error('JS_FETCH_NETWORK ' + url.href + ' (Engine.Js reads file:, data: and blob: URLs only)'); throw TypeError('Failed to fetch'); }
   const r = new Response(bytes, {status: 200, statusText: 'OK', headers: {'content-type': type}}); Object.defineProperty(r, 'url', {value: url.href}); return r;
 };
-void nodeFetch;
 // Buffer stays: Node's own fetch / Response use it.
 // localStorage: a browser's workers have none either (J28).
 for (const k of ['localStorage', 'sessionStorage', 'Storage', 'process', 'require', 'module', 'exports', '__filename', '__dirname', 'global']) { try { delete g[k]; } catch { } }

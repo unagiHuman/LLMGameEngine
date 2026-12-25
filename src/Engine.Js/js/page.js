@@ -6,6 +6,7 @@
 import {Target} from './dom.js';
 import {Context2D, ImageData, Path2D, CanvasGradient, CanvasPattern} from './canvas2d.js';
 import {installResources, resource, decodeImage} from './resources.js';
+import {installNetwork, networkStats, shutdownNetwork} from './network.js';
 import {installFonts} from './fonts.js';
 import {installWorkers, workerStats, shutdownWorkers} from './worker.js';
 import {watching, tree, Nodes, childrenChanged, attributeChanged, textChanged, MutationObserver, MutationRecord} from './mutations.js';
@@ -990,7 +991,8 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
   let cssW = width, cssH = height, rafId = 0, rafs = new Map();
   installWorkers(); // J23
   globalThis.__workerStats = () => JSON.stringify(workerStats());
-  globalThis.__engineShutdown = () => shutdownWorkers();
+  globalThis.__networkStats = networkStats;
+  globalThis.__engineShutdown = () => { shutdownNetwork(); shutdownWorkers(); };
   Object.assign(win, {window: win, self: win, document, devicePixelRatio, top: win, parent: win,
     location: {href: u.href, protocol: u.protocol, host: u.host, hostname: u.hostname, port: u.port, pathname: u.pathname, search: u.search, hash: u.hash, origin: u.origin, toString: () => u.href},
     ...(FormFields ? {FormData: FormFields} : null),
@@ -1024,6 +1026,7 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
   Object.assign(win, {alert: t => { ask('alert', t); }, confirm: t => ask('confirm', t) === true, prompt: t => { console.error('JS_PROMPT_UNSUPPORTED: prompt(' + JSON.stringify(String(t ?? '')) + ') (answered null; use an <input> in a <dialog>)'); return null; },
     scrollTo() { }, scroll() { }, scrollBy() { }, scrollX: 0, scrollY: 0, pageXOffset: 0, pageYOffset: 0});
   if (!win.navigator) win.navigator = {userAgent: 'LLMGameEngine Engine.Js'};
+  installNetwork(u.href);
 
   const mods = new Set(), last = new Map();
   const modProps = () => ({shiftKey: mods.has('ShiftLeft') || mods.has('ShiftRight'), ctrlKey: mods.has('ControlLeft') || mods.has('ControlRight'),
