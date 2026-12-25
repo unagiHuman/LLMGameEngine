@@ -1073,7 +1073,7 @@ export function page({html, url, width, height, devicePixelRatio = 1, makeGl}) {
   }
   // The element under the pointer: no layout, so the last canvas in the body (the page's full-window canvas).
   // The game's canvas: the last one, a 2D canvas (a picture on the page) only where there is no other.
-  const pointed = () => { const c = document.body.getElementsByTagName('canvas'); return c.findLast(e => e._kind !== '2d') ?? (ui ? null : c.at(-1)) ?? document.body; };
+  const pointed = () => { const c = document.body.getElementsByTagName('canvas'); return c.findLast(e => e._kind === 'webgl2') ?? c.findLast(e => e._kind !== '2d') ?? (ui ? null : c.at(-1)) ?? document.body; };
   const gameCanvas = el => el.localName === 'canvas' && !(ui && el._kind === '2d');
   // An optional visible UI (Engine.Js.Game ui.js): it hit-tests its boxes, may take the pointer (an open select list)
   // and runs the default actions of its controls after the event went through the DOM.

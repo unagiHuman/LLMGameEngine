@@ -105,7 +105,7 @@ const SUPPORTED = new Set(['display', 'position', 'top', 'right', 'bottom', 'lef
   'white-space', 'text-align', 'box-sizing', 'flex-direction', 'flex-grow', 'flex-shrink', 'flex-basis', 'align-items', 'align-self',
   'justify-content', 'row-gap', 'column-gap', 'z-index', 'pointer-events', 'accent-color', 'overflow-x', 'overflow-y', 'flex-wrap',
   'font-style', 'font-family', 'text-transform', 'box-shadow', 'text-shadow', 'object-fit', 'letter-spacing', 'word-break', 'overflow-wrap', 'vertical-align', 'content', 'order',
-  'background-position', 'background-size', 'background-repeat', 'background-origin',
+  'background-position', 'background-size', 'background-repeat', 'background-origin', 'appearance', // appearance: only the room for a number's arrows
   'border-collapse', 'border-spacing', 'caption-side', 'empty-cells', 'table-layout', 'align-content', 'justify-items', 'justify-self', 'grid-template-columns', 'grid-template-rows', 'grid-template-areas', 'grid-auto-columns',
   'grid-auto-rows', 'grid-auto-flow', 'grid-column-start', 'grid-column-end', 'grid-row-start', 'grid-row-end',
   'transition-property', 'transition-duration', 'transition-timing-function', 'transition-delay', 'transform', 'transform-origin', 'translate', 'rotate', 'scale',
@@ -114,7 +114,7 @@ const SUPPORTED = new Set(['display', 'position', 'top', 'right', 'bottom', 'lef
 // No visible effect in this surface, by design (documented in the spec, no note): text is in the engine's UI font or the page's own fonts (fonts.js).
 const QUIET = new Set(['cursor', 'user-select', '-webkit-user-select', '-moz-user-select', '-ms-user-select', 'touch-action',
   '-webkit-font-smoothing', '-moz-osx-font-smoothing', '-webkit-backdrop-filter', // which Chrome does not read either
-  'appearance', '-webkit-appearance', '-moz-appearance', 'will-change', 'backface-visibility', '-webkit-backface-visibility', 'transform-style', 'resize', 'scroll-behavior', '-webkit-tap-highlight-color',
+  '-moz-appearance', 'will-change', 'backface-visibility', '-webkit-backface-visibility', 'transform-style', 'resize', 'scroll-behavior', '-webkit-tap-highlight-color',
   'tab-size', '-webkit-text-size-adjust', 'text-size-adjust', 'text-rendering', 'font-variant-numeric', 'font-feature-settings',
   'overscroll-behavior', 'content-visibility', 'speak', 'scroll-margin', 'scroll-padding', 'scroll-margin-top', 'scroll-snap-type', 'scroll-snap-align', 'scrollbar-width', 'scrollbar-color', 'scrollbar-gutter', 'color-scheme', 'orphans', 'widows']);
 // The properties by the direction of the text, which here goes to the right and down: [for both ends or the start, for the end].
@@ -157,7 +157,7 @@ const GROUPS = {all: MOVING, margin: SIDES.map(s => 'margin-' + s), padding: SID
 // The functions of filter: what a missing value stands for, the value that changes nothing, and the highest one.
 const FILTERS = {blur: ['0px', '0px'], 'drop-shadow': [null, '0px 0px 0px transparent'], 'hue-rotate': ['0deg', '0deg'], brightness: [1, 1], contrast: [1, 1], saturate: [1, 1], opacity: [1, 1, 1], grayscale: [1, 0, 1], sepia: [1, 0, 1], invert: [1, 0, 1]};
 // The older names with a prefix (style.webkitFilter has no dash before it).
-const plainName = p => /^-?webkit-(filter|clip-path|mask|border)/.test(p) ? p.replace(/^-?webkit-/, '') : p;
+const plainName = p => /^-?webkit-(appearance|filter|clip-path|mask|border)/.test(p) ? p.replace(/^-?webkit-/, '') : p;
 const EASE = {ease: [.25, .1, .25, 1], linear: [0, 0, 1, 1], 'ease-in': [.42, 0, 1, 1], 'ease-out': [0, 0, .58, 1], 'ease-in-out': [.42, 0, .58, 1]};
 
 export function installUi({document, win, measure, image, advances, clipboard, textInput, Element, Input, Select}) {
@@ -1087,7 +1087,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   // A 2D canvas on the page: its pixels as a picture, sent again after it was drawn on.
   const faces = new WeakMap();
   function faceOf(el) {
-    let f = faces.get(el); if (!f) faces.set(el, f = {complete: true, get naturalWidth() { return el.width; }, get naturalHeight() { return el.height; }, get _gen() { return el._ctx.version; }, get isConnected() { return el.isConnected; }, __pixels: () => el._ctx.pixels(), __uploaded() { }}); return f;
+    let f = faces.get(el); if (!f) faces.set(el, f = {complete: true, get naturalWidth() { return el.width; }, get naturalHeight() { return el.height; }, get _gen() { return el._ctx?.version ?? 0; }, get isConnected() { return el.isConnected; }, __pixels: () => el._ctx?.pixels() ?? new Uint8Array(el.width * el.height * 4), __uploaded() { }}); return f;
   }
   function picture(list, b, clip, o) {
     const el = b.tag === 'video' ? b.el._face() : b.tag === 'canvas' ? faceOf(b.el) : b.el; if (!el) return; if (el !== b.el) el._shown = turn; const nw = el.naturalWidth, nh = el.naturalHeight;
@@ -1342,7 +1342,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   const TABLED = new Set(['table', 'td', 'th', 'col', 'colgroup', 'tr', 'thead', 'tbody', 'tfoot']);
   const inner = d => d === 'table' || d === 'inline-table' ? 'table' : d === 'flex' || d === 'inline-flex' ? 'flex' : d === 'grid' || d === 'inline-grid' ? 'grid' : 'block'; // how a box lays out what is in it
   const REPLACED = new Set(['input', 'select', 'canvas', 'img', 'video', 'textarea', 'iframe', 'progress', 'meter', '::marker']);
-  const drawnCanvas = el => el.localName === 'canvas' && el._kind === '2d', gameOf = el => el.localName === 'canvas' && el._kind !== '2d'; // a 2D canvas is a picture on the page
+  const drawnCanvas = el => el.localName === 'canvas' && !gameOf(el), gameOf = el => el.localName === 'canvas' && el._kind !== '2d' && (el._kind != null || !document.body.getElementsByTagName('canvas').some(c => c._kind === 'webgl2')); // a 2D canvas, or one still without a context beside the game's, is a picture on the page
   // The marker of a list item: a shape with its size, or a text.
   const letters = (n, from, count) => { let t = ''; for (; n > 0; n = Math.floor((n - 1) / count)) t = String.fromCodePoint(from + (n - 1) % count) + t; return t; };
   const roman = n => { let t = ''; for (const [v, c] of [[1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']]) while (n >= v) { t += c; n -= v; } return t; };
@@ -1674,9 +1674,10 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   // Width of an atomic inline (inline-block, replaced) from its content: margin-box width in a.box.mw.
   function sizeAtomic(b, avail) {
     edges(b, avail);
-    let w = declared(b, 'width', avail); if (b.part === 'table') w = tables.widthOf(b, w, Math.max(0, avail - b.m[1] - b.m[3]));
+    const of = avail < 1e6 ? avail : null; // a % has nothing to be of while the widest content is measured
+    let w = declared(b, 'width', of); if (b.part === 'table') w = tables.widthOf(b, w, Math.max(0, avail - b.m[1] - b.m[3]));
     if (w == null) w = fluid(b) && avail < 1e6 ? widest(b, avail) : b.replaced ? intrinsic(b)[0] : Math.min(maxContent(b), Math.max(0, avail - b.m[1] - b.m[3]));
-    w = clampW(b, w, avail);
+    w = clampW(b, w, of);
     b.w = w; b.mw = w + b.m[1] + b.m[3];
     let h = declared(b, 'height', null);
     if (h == null) h = b.replaced ? intrinsic(b)[1] : contentHeight(b, w);
@@ -1694,7 +1695,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   function placeAtomic(b, x, y) {
     b.x = x; b.y = y;
     if (!b.replaced) { const h = inHeight(b, declared(b, 'height', null), () => layoutContent(b, x + b.bd[3] + b.pd[3], y + b.bd[0] + b.pd[0], b.w - hpb(b))); b.inside = h; if ((b.s.height == null || b.s.height === 'auto') && !b.s['aspect-ratio']) b.h = clampH(b, h + vpb(b), null); }
-    placed.set(b.el, b);
+    if (!b.anon) placed.set(b.el, b);
   }
   let placed = new Map();
   // A box that is missing in a table (display), with these children and the inherited style of b.
@@ -1703,7 +1704,8 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     anon: (b, display, children) => ({anon: true, el: b.el, s: {...bare(b), display}, display, part: partOf(display), pos: 'static', children, tag: '#anon', ws: b.s['white-space']}),
     borderOf: (s, side) => { const style = s['border-' + side + '-style'] || 'none'; return {style, w: style === 'none' || style === 'hidden' ? 0 : len(s['border-' + side + '-width'] ?? 'medium', null, s['font-size']) ?? 0, color: color(s['border-' + side + '-color'] ?? 'currentcolor', s.color) || s.color}; }});
   // max-content width (border box) of a box.
-  function maxContent(b) {
+  function maxContent(b) { return b.text != null || b.part === 'table' ? contentWidth(b) : clampW(b, contentWidth(b), null); }
+  function contentWidth(b) {
     if (b.text != null) return layoutInline([b], 0, 0, Infinity, {s: b.s}, true);
     edges(b, 0);
     if (b.part === 'table') return tables.widthOf(b, declared(b, 'width', null), null);
@@ -1762,9 +1764,11 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     const from = runs.length, was = floats; floats = []; let all; try { all = layoutFlow(b, x, y, wide, () => {}); } finally { floats = was; }
     const units = new Map(), put = (key, y0, y1) => { const u = units.get(key); if (u) { u.y0 = Math.min(u.y0, y0); u.y1 = Math.max(u.y1, y1); } else units.set(key, {key, y0, y1}); }, lineOf = new Map(); for (const r of runs.slice(from)) (lineOf.get(r.line.of) ?? lineOf.set(r.line.of, new Set()).get(r.line.of)).add(r.line);
     const extent = l => { let y0 = Infinity, y1 = -Infinity; for (const a of l.atoms) if (a.box) { y0 = Math.min(y0, a.box.y - a.box.m[0]); y1 = Math.max(y1, a.box.y + a.box.h + a.box.m[2]); } else if (a.h) { y0 = Math.min(y0, a.y); y1 = Math.max(y1, a.y + a.h); } return [y0, y1]; };
-    const parts = [], cut = b => { for (const l of lineOf.get(b) ?? []) put(l, ...extent(l)); for (const c of b.children) { if (c.text != null || c.br || !inFlow(c) || isInline(c)) continue; if (!c.replaced && inner(c.display) === 'block' && !c.part && !/avoid/.test(c.s['break-inside'] ?? '') && !c.children.some(d => d.float)) { cut(c); parts.push(c); } else put(c, c.y - Math.max(0, c.m[0]), c.y + c.h); } }; cut(b);
+    const parts = [], cut = b => { for (const l of lineOf.get(b) ?? []) put(l, ...extent(l)); for (const c of b.children) { if (c.text != null || c.br || !inFlow(c) || isInline(c)) continue; if (!c.replaced && inner(c.display) === 'block' && !c.part && !/avoid/.test(c.s['break-inside'] ?? '') && !c.children.some(d => d.float)) { const from = units.size; cut(c); parts.push([c, from, units.size]); } else put(c, c.y - Math.max(0, c.m[0]), c.y + c.h); } }; cut(b);
     const list = [...units.values()].sort((a, b) => a.y0 - b.y0), fill = high => { let k = 0, top = list[0]?.y0 ?? y, more = Infinity, tall = 0; for (const u of list) { if (u.y1 - top > high + .01 && u.y0 > top) { more = Math.min(more, u.y1 - top - high); k++; top = u.y0; } u.k = k; u.top = top; tall = Math.max(tall, u.y1 - (k ? top : y)); } return {k: k + 1, more, tall}; };
     const own = within != null && b.s['column-fill'] === 'auto' ? within : null; let high = own ?? Math.max(all / n, ...list.map(u => u.y1 - u.y0)), r = fill(high); if (own == null) for (let i = 0; i < 500 && r.k > n && r.more < Infinity; i++) r = fill(high += r.more + .02);
+    // A block that is cut goes with its pieces when they are all in one column; else it is around them.
+    const keys = [...units.values()]; for (const p of parts) { const own = keys.slice(p[1], p[2]), u = own[0]; p.splice(1, 2, !u || own.some(v => v.k !== u.k) ? null : [u.k * (wide + gap), u.k ? y - u.top : 0]); }
     if (!measureOnly) b.columns = {moves: list.map(u => [u.key, u.k * (wide + gap), u.k ? y - u.top : 0]), parts, rules: Array.from({length: r.k - 1}, (_, i) => [x + (i + 1) * (wide + gap) - gap / 2, y, r.tall])}; return own ?? r.tall;
   }
   function moveColumns() {
@@ -1772,7 +1776,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     for (const b of new Set([...placed.values(), ...fragLog.map(f => f[0])])) for (const r of b.textRuns ?? []) { const m = lines.get(r.line); if (m) { r.x += m[0]; r.y += m[1]; } }
     for (const [o, l] of fragLog) { const m = lines.get(l), r = m && o.frags.get(l); if (r) { r.x0 += m[0]; r.x1 += m[0]; r.y0 += m[1]; r.y1 += m[1]; } } for (const [l, [dx, dy]] of lines) for (const a of l.atoms) if (a.box) shift(a.box, dx, dy); for (const [c, dx, dy] of whole) shift(c, dx, dy);
     // The box of a block that was cut is around its pieces.
-    for (const p of split) { const r = [...(p.textRuns ?? []).map(t => [t.x, t.y, t.w, t.h]), ...p.children.filter(c => c.x != null).map(c => [c.x, c.y, c.w, c.h])]; if (!r.length) continue; const [x, y, w, h] = around(r), x0 = Math.min(...p.children.concat(p).filter(c => c.x != null).map(c => c.x), x); if (Math.abs(y - p.y) > p.h || x > p.x + p.w || x + w > p.x + p.w + 1) { p.x = Math.min(x0, x); p.y = y; p.w = Math.max(p.w, x + w - p.x); p.h = h; } }
+    for (const [p, by] of split) { if (by) { p.x += by[0]; p.y += by[1]; continue; } const r = [...(p.textRuns ?? []).map(t => [t.x, t.y, t.w, t.h]), ...p.children.filter(c => c.x != null).map(c => [c.x, c.y, c.w, c.h])]; if (!r.length) continue; const [x, y, w, h] = around(r), x0 = Math.min(...p.children.concat(p).filter(c => c.x != null).map(c => c.x), x); if (Math.abs(y - p.y) > p.h || x > p.x + p.w || x + w > p.x + p.w + 1) { p.x = Math.min(x0, x); p.y = y; p.w = Math.max(p.w, x + w - p.x); p.h = h; } }
   }
   // <legend> stands in the upper border of its <fieldset>.
   const legendOf = b => b.tag === 'fieldset' ? b.children.find(c => c.tag === 'legend' && inFlow(c) && !c.float && !isInline(c)) ?? null : null;
@@ -1812,7 +1816,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     const table = b.part === 'table', autoW = bw == null && !table;
     if (table) { bw = tables.widthOf(b, bw, clampW(b, w - b.m[1] - b.m[3], w)); edges(b, w); const least = declared(b, 'min-width', w); if (least > bw) bw = least; }
     if (autoW) bw = w - b.m[1] - b.m[3];
-    if (!table) bw = clampW(b, bw, w);
+    if (!table && !(forcedW != null && (b.pos === 'absolute' || b.pos === 'fixed'))) bw = clampW(b, bw, w); // an absolute box is clamped before, by the box it stands in
     let mx = b.m[3];
     if (!autoW && forcedW == null) {
       const free = w - bw - b.m[1] - b.m[3];
@@ -1847,7 +1851,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
       if (it.pic && row && !wrap && high != null && (al === 'stretch' || al === 'normal')) it.stretched = clampH(it, high - it.m[0] - it.m[2], null);
       if (basis === 'auto' || basis === 'content' || basis && mainSize == null && basis.endsWith('%')) basis = null;
       if (fluid(it) && w < 1e6 && !row) it.w = declared(it, 'width', w) ?? widest(it, w);
-      const content = once(() => row ? (fluid(it) && w < 1e6 ? widest(it, w) : it.replaced ? intrinsic(it)[0] : maxContent(it)) : it.replaced ? intrinsic(it)[1] : contentHeight(it, declared(it, 'width', w) ?? crossWidth(it, w))), own = declared(it, row ? 'width' : 'height', row ? w : null);
+      const content = once(() => row ? (fluid(it) && w < 1e6 ? widest(it, w) : it.replaced ? intrinsic(it)[0] : maxContent(it)) : it.replaced ? intrinsic(it)[1] : contentHeight(it, declared(it, 'width', w) ?? (!wrap && w < 1e6 && (al === 'stretch' || al === 'normal') && !it.mAuto[1] && !it.mAuto[3] ? clampW(it, Math.max(0, w - it.m[1] - it.m[3]), w) : crossWidth(it, w)))), own = declared(it, row ? 'width' : 'height', row ? w : null);
       it.base = basis ? Math.max(row ? hpb(it) : vpb(it), (len(basis, mainSize, it.s['font-size']) ?? 0) + (it.s['box-sizing'] === 'border-box' ? 0 : row ? hpb(it) : vpb(it))) : own ?? content();
       it.grow = +(it.s['flex-grow'] ?? 0) || 0; it.shrink = it.s['flex-shrink'] == null ? 1 : +it.s['flex-shrink'];
       // The automatic minimum is what the content needs, but not more than the item's own size; a box that clips has none.
@@ -2115,6 +2119,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
         const p = positioned[k];
         visit(p.b, p.clip, p.clip, p.op, p.g);
       }
+      positioned.length = 0;
     };
     // A box with a filter or a mask: ["G", effects, masks, opacity, what is in it, clip], drawn as one picture. In it nothing is clipped from
     // outside (a blur would show the cut), so a hit looks at that clip too. False: nothing to do to the picture.
@@ -2251,8 +2256,9 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     if (bar) { part = el.position; c = accent ?? [0, 117, 255, 1]; if (part < 0) { const k = now / 1500 % 1, w = r[2] / 4; part = 0; if (!own) track(); fill(r[0] + (r[2] + w) * k - w, w); return; } }
     else { const {min, max, value, low, high: up, optimum} = el, at = value < low ? 0 : value > up ? 2 : 1, best = optimum < low ? 0 : optimum > up ? 2 : 1, off = Math.abs(at - best); part = max > min ? (value - min) / (max - min) : 0; c = off === 0 ? [16, 124, 16, 1] : off === 1 ? [255, 185, 0, 1] : [216, 59, 1, 1]; }
     if (!own) track(); fill(r[0], r[2] * part);
-    function track() { list.push(['f', R2(r[0]), R2(y), R2(r[2]), R2(high), R2(rad), rgba([239, 239, 239, 1], o), clip], ['F', R2(r[0]), R2(y), R2(r[2]), R2(high), R2(rad), 1, rgba([bar ? 118 : 118, 118, 118, bar ? .3 : .3], o), clip]); }
-    function fill(x, w) { const q = own ? [r[0] + b.bd[3], r[1] + b.bd[0], r[2] - b.bd[1] - b.bd[3], r[3] - b.bd[0] - b.bd[2]] : [r[0], y, r[2], high], x0 = Math.max(x, q[0]), x1 = Math.min(x + w, q[0] + q[2]); if (x1 > x0) list.push(['f', R2(q[0]), R2(q[1]), R2(q[2]), R2(q[3]), own ? 0 : R2(rad), rgba(c, o), clip ? intersect(clip, [x0, q[1], x1 - x0, q[3]]) : [x0, q[1], x1 - x0, q[3]]]); }
+    function edge(c) { list.push(['F', R2(r[0]), R2(y), R2(r[2]), R2(high), R2(rad), 1, rgba(c, o), clip]); }
+    function track() { list.push(['f', R2(r[0]), R2(y), R2(r[2]), R2(high), R2(rad), rgba([239, 239, 239, 1], o), clip]); if (!bar) edge([203, 203, 203, 1]); }
+    function fill(x, w) { const q = own ? [r[0] + b.bd[3], r[1] + b.bd[0], r[2] - b.bd[1] - b.bd[3], r[3] - b.bd[0] - b.bd[2]] : bar ? [r[0], y, r[2], high] : [r[0] + 1, y + 1, r[2] - 2, high - 2], x0 = Math.max(x, q[0]), x1 = Math.min(x + w, q[0] + q[2]); if (x1 > x0) list.push(['f', R2(q[0]), R2(q[1]), R2(q[2]), R2(q[3]), own ? 0 : R2(rad), rgba(c, o), clip ? intersect(clip, [x0, q[1], x1 - x0, q[3]]) : [x0, q[1], x1 - x0, q[3]]]); if (bar && !own) edge([118, 118, 118, .5]); }
   }
   // The background of a row, a row group or a column, as far as it is in a cell (r).
   function under(list, b, r, clip, o) {
@@ -2311,11 +2317,11 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     if (b.tag === 'progress' || b.tag === 'meter') return gauge(list, b, clip, o);
     if (b.tag === 'input' && el.type === 'range') {
       const min = parseFloat(el.min) || 0, max = el.max === '' ? 100 : parseFloat(el.max), v = parseFloat(el.value);
-      const t = max > min ? (v - min) / (max - min) : 0, th = Math.min(16, Math.max(r[3], 12)), cy = r[1] + r[3] / 2;
+      const t = max > min ? (v - min) / (max - min) : 0, th = 16, cy = r[1] + r[3] / 2;
       const x0 = r[0] + th / 2, x1 = r[0] + r[2] - th / 2, xt = x0 + (x1 - x0) * t;
-      list.push(['f', R2(r[0]), R2(cy - 2), R2(r[2]), 4, 2, rgba([239, 239, 239, 1], o), clip]);
-      list.push(['f', R2(r[0]), R2(cy - 2), R2(xt - r[0]), 4, 2, rgba(accent, o), clip]);
-      list.push(['f', R2(xt - th / 2), R2(cy - th / 2), R2(th), R2(th), R2(th / 2), rgba(accent, o), clip]);
+      const off = el.disabled, c = off ? [203, 203, 203, 1] : accent, bar = [R2(r[0] + 1), R2(cy - 4), R2(r[2] - 2), 8, 4], part = [r[0] + 1, cy - 4, Math.max(0, xt - r[0] - 1), 8];
+      list.push(['f', ...bar, rgba(off ? [250, 250, 250, 1] : [239, 239, 239, 1], o), clip], ['f', ...bar, rgba(c, o), clip ? intersect(clip, part) : part.map(R2)], ['F', ...bar, 1, rgba([118, 118, 118, off ? .3 : .5], o), clip]);
+      list.push(['f', R2(xt - 8), R2(cy - 8), 16, 16, 8, rgba(c, o), clip]);
       return;
     }
     if (b.tag === 'input' && (el.type === 'checkbox' || el.type === 'radio')) {
@@ -2595,9 +2601,10 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   Element.prototype.getBoundingClientRect = function () { flush(this); return !gameOf(this) && rectOf(this) || baseRect.call(this); };
   // A canvas whose size the page's CSS gives: [width, height] of its box, null for one that has the size of its picture.
   const Game = win.HTMLCanvasElement?.prototype;
+  if (Game) { const own = Game.getBoundingClientRect; Game.getBoundingClientRect = function () { return gameOf(this) ? own.call(this) : Element.prototype.getBoundingClientRect.call(this); }; }
   if (Game) Game._cssSize = function (i) {
     if (!this.isConnected || laying) return null; flush(this, gameOf(this));
-    if (!gameOf(this)) { const b = boxes.get(this); return b?.x == null ? null : Math.round(i ? b.h - b.bd[0] - b.bd[2] : b.w - b.bd[1] - b.bd[3]); }
+    if (!gameOf(this)) { const b = boxes.get(this); return b?.x == null ? 0 : Math.round(i ? b.h - b.bd[0] - b.bd[2] : b.w - b.bd[1] - b.bd[3]); }
     const v = styles?.get(this)?.[i ? 'height' : 'width'], b = v != null && v !== 'auto' ? boxes.get(this) : null;
     return b?.x == null ? null : Math.round(i ? b.h - b.bd[0] - b.bd[2] : b.w - b.bd[1] - b.bd[3]);
   };

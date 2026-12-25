@@ -790,6 +790,7 @@ export class ImageData {
 // A drawImage source as premultiplied RGBA8: a 2D canvas, an ImageBitmap or a loaded <img>.
 function sourceOf(img) {
   if (img && img._kind === '2d' && img._ctx) return {w: img.width, h: img.height, data: img._ctx.data};
+  if (img && img.localName === 'canvas' && !img._kind) return {w: img.width, h: img.height, data: new Uint8ClampedArray(img.width * img.height * 4)}; // nothing drawn yet
   if (img && img._kind) throw Error('Canvas 2D drawImage of a ' + img._kind + ' canvas ' + SUBSET);
   if (img && typeof img.__pixels === 'function') {
     const data = img.__pixels(), w = img.videoWidth ?? img.naturalWidth ?? img.width, h = img.videoHeight ?? img.naturalHeight ?? img.height;
