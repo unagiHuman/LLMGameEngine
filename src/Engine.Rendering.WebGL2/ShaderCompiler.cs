@@ -7,11 +7,13 @@ namespace Engine.Rendering.WebGL2;
 
 // GLSL ES 3.00 (as three.js builds it at run time) -> SPIR-V for Vulkan, inside the product, via shaderc.
 unsafe sealed class ShaderCompiler : IDisposable {
-    // Null with a shader package: systems without shaderc (iOS) only read what a Mac translated.
-    readonly Shaderc sc;
-    readonly Compiler* compiler;
-    readonly CompileOptions* options;
-    readonly SpirvPackage package;
+    // Null with a required shader package: systems without shaderc (iOS) only read what a Mac translated.
+    // With an optional one they are made at the first shader that is not in it (StartTranslator).
+    Shaderc sc;
+    Compiler* compiler;
+    CompileOptions* options;
+    readonly SpirvPackage package; readonly bool packageOptional;
+    public readonly string PackageNote; public int PackageHits, PackageMisses; public int PackageCount => package?.Count ?? 0;
     readonly Dictionary<string, uint[]> cache = new();
     public int Compiled, CacheHits, ZeroInitialized, NoContraction; public double TotalMs;
     public readonly List<string> Rewrites = new();
@@ -19,12 +21,22 @@ unsafe sealed class ShaderCompiler : IDisposable {
     readonly bool unfused;
     public SpirvDiskCache Disk => disk;
 
-    public ShaderCompiler(string cacheDirectory, long cacheMaxBytes, bool unfusedArithmetic, string packagePath = null) {
-        unfused = unfusedArithmetic;
-        if (packagePath != null) { package = new SpirvPackage(packagePath, unfused); return; }
+    public ShaderCompiler(string cacheDirectory, long cacheMaxBytes, bool unfusedArithmetic, string packagePath = null, bool packageOptional = false) {
+        unfused = unfusedArithmetic; this.packageOptional = packageOptional;
+        if (packagePath != null) {
+            // An optional package that cannot be used (damaged, another engine version) costs time, not the game.
+            try { package = new SpirvPackage(packagePath, unfused); }
+            catch (Exception e) when (packageOptional && e is InvalidOperationException or IOException or UnauthorizedAccessException) { PackageNote = e.Message; }
+            if (package != null && !packageOptional) return;
+        }
         if (OperatingSystem.IsIOS()) throw new InvalidOperationException("WEBGL2_SHADER_PACKAGE_REQUIRED: iOS has no GLSL translator; set WebGl2BackendOptions.ShaderPackage to a package made on a Mac");
-        sc = Shaderc.GetApi();
         if (cacheDirectory != null) disk = new SpirvDiskCache(cacheDirectory, cacheMaxBytes, unfused ? SpirvDiskCache.RulesVersion : SpirvDiskCache.RulesVersion + ", but arithmetic may be fused");
+        if (package == null) StartTranslator();
+    }
+
+    void StartTranslator() {
+        if (sc != null) return;
+        sc = Shaderc.GetApi();
         compiler = sc.CompilerInitialize();
         options = sc.CompileOptionsInitialize();
         sc.CompileOptionsSetSourceLanguage(options, SourceLanguage.Glsl);
@@ -64,8 +76,13 @@ unsafe sealed class ShaderCompiler : IDisposable {
         string key = (compute ? "c:" : vertex ? "v:" : "f:") + src;
         if (cache.TryGetValue(key, out var hit)) { CacheHits++; ms = 0; return hit; }
         ms = 0;
-        if (package != null) return cache[key] = package.Find(key) ?? throw SpirvPackage.Missing(key, vertex, package.Path);
+        if (package != null) {
+            if (package.Find(key) is { } packed) { PackageHits++; cache[key] = packed; ms = Stopwatch.GetElapsedTime(t).TotalMilliseconds; return packed; }
+            if (!packageOptional) throw SpirvPackage.Missing(key, vertex, package.Path);
+            PackageMisses++;
+        }
         if (disk?.TryRead(key) is { } stored) { cache[key] = stored; ms = Stopwatch.GetElapsedTime(t).TotalMilliseconds; return stored; }
+        StartTranslator();
         var bytes = Encoding.UTF8.GetBytes(src);
         CompilationResult* r;
         fixed (byte* p = bytes) r = sc.CompileIntoSpv(compiler, p, (nuint)bytes.Length, compute ? ShaderKind.ComputeShader : vertex ? ShaderKind.VertexShader : ShaderKind.FragmentShader, compute ? "three.comp" : vertex ? "three.vert" : "three.frag", "main", options);
@@ -90,7 +107,8 @@ unsafe sealed class ShaderCompiler : IDisposable {
     }
     /// <summary>The GLSL ES 3.00 text as the compiler sees it: without #if, #define and the like.</summary>
     public string Preprocess(string source, bool vertex) {
-        if (sc == null) throw new ShaderError("a shader package has no preprocessor");
+        if (package != null && !packageOptional) throw new ShaderError("a shader package has no preprocessor");
+        StartTranslator();
         var bytes = Encoding.UTF8.GetBytes("#version 310 es\n#define average j2_average\n#define sampler j2_sampler\n" + source["#version 300 es".Length..]);
         CompilationResult* r;
         fixed (byte* p = bytes) r = sc.CompileIntoPreprocessedText(compiler, p, (nuint)bytes.Length, vertex ? ShaderKind.VertexShader : ShaderKind.FragmentShader, "three", "main", options);

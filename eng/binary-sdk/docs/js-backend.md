@@ -105,6 +105,12 @@ if (pad) { move(pad.axes[0], pad.axes[1]); if (pad.buttons[0].pressed) jump(); }
   so that the next start does not create them again in the first frame. It holds no player data and can be deleted; a damaged file or
   one of another GPU or driver is not used. The first start on a PC still creates them. `--stats` shows `pipelineCreateMs` and
   `pipelineCache`; to measure a second start, run it twice with the same `--storage <folder>`. Not on iOS.
+- A game with many materials starts faster with its shaders already translated: put `shader-package.json` in the game's folder,
+  `{"runs":[{"query":"","frames":120}]}`. A NativeAOT `build-game.ps1` then runs the finished product hidden once per run (a
+  self-test, on the GPU; `query` is the page's `location.search`) and keeps what it translated in `shaders.pkg` beside the exe.
+  Choose runs that draw every material. The game uses the file by itself: a shader that is not in it is translated at that moment, as
+  without the file, and a file that cannot be used is named by `JS_GAME_SHADER_PACKAGE_NOT_USED`. `--stats` shows `shaderPackage`
+  (`notInPackage` should be 0). Not for browser builds: a browser always translates shaders itself.
 - Gamepads are the XInput ones (Xbox and compatible; Steam Input makes others look like one), up to 4, with the standard
   mapping, `gamepadconnected` / `gamepaddisconnected` and `vibrationActuator.playEffect('dual-rumble', ...)`. No dead zone is applied:
   ignore small stick values yourself. While the window has no focus nothing is pressed and the motors stop. The Guide button is never
