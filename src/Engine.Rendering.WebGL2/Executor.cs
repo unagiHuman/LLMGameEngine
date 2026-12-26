@@ -28,7 +28,9 @@ sealed class BlockBinding { public string Name; public uint Binding; public int 
     public BlockBinding Source; public bool Previous; public VkBuffer RingBuffer; public ulong RingOffset; }
 sealed class Attrib { public bool Enabled; public int Buffer, Size = 4, Type = 0x1406, Stride; public bool Norm, Integer; public long Offset; public int Divisor; }
 sealed class Vao { public Attrib[] A = Enumerable.Range(0, 16).Select(_ => new Attrib()).ToArray(); public int Id, Element; public int Version; public int CacheProgram = -1, CacheVersion = -1, CacheLayout; }
-sealed class GlTexture {
+// How a texture is read: its own, or a sampler object's (gl.createSampler).
+class SamplerState { public int MinF = 0x2702, MagF = 0x2601, WrapS = 0x2901, WrapT = 0x2901, WrapR = 0x2901, CompareMode, CompareFunc = 0x203, Aniso = 1, MinLod = -256000, MaxLod = 256000; } // LODs in 1/256
+sealed class GlTexture : SamplerState {
     public long DrawnPass = -1, Written = -1; // the last render pass that read or drew it; the barrier count at its last copy
     /// <summary>The GL internal format: what the page's data for a part of it is converted to.</summary>
     public int IFmt;
@@ -36,14 +38,29 @@ sealed class GlTexture {
     public ImageViewType ViewType; public bool Depth, Stencil;
     /// <summary>texStorage: the number of levels never changes.</summary>
     public bool Immutable;
-    /// <summary>A mipmapped minification filter on a texture whose other levels were never defined: it samples as black, as in WebGL.</summary>
-    public bool Incomplete => Levels == 1 && !Immutable && !External && MinF >= 0x2700 && Math.Max(W, H) > 1 && (ViewType is ImageViewType.Type2D or ImageViewType.TypeCube);
+    /// <summary>gl.TEXTURE_BASE_LEVEL and MAX_LEVEL, and a bit per level the page has given an image. A write to one of them clears Judged.</summary>
+    public int BaseLevel, MaxLevel = 1000; public ulong Filled; public bool Judged;
+    /// <summary>The levels a shader sees; NoBase, NoMips: it samples as black, as in WebGL, at all or with a mipmapped filter.</summary>
+    public int First, Last; bool noBase, noMips;
+    public bool Incomplete(int minFilter) { if (!Judged) Judge(); return minFilter >= 0x2700 ? noMips : noBase; }
+    void Judge() {
+        Judged = true; noBase = noMips = false; First = 0; Last = (int)Levels - 1;
+        if (External) return;
+        if (Immutable) { First = Math.Clamp(BaseLevel, 0, Last); Last = Math.Clamp(MaxLevel, First, Last); return; }
+        noBase = BaseLevel > MaxLevel || BaseLevel >= Levels || (Filled >> BaseLevel & 1) == 0;
+        if (noBase) { noMips = true; return; }
+        First = BaseLevel;
+        int size = (int)Math.Max(1, Math.Max(Math.Max(W, H), ViewType == ImageViewType.Type3D ? D : 1) >> First);
+        int last = Math.Min(MaxLevel, First + System.Numerics.BitOperations.Log2((uint)size)); ulong need = (2UL << last) - (1UL << First);
+        noMips = (Filled & need) != need; Last = !noMips ? last : First > 0 ? First : (int)Levels - 1; // read without mips then
+    }
     /// <summary>Samples per pixel (renderbufferStorageMultisample); 1 otherwise.</summary>
     public int Samples = 1;
     /// <summary>The engine output (not owned): only views are destroyed.</summary>
     public bool External;
-    public int MinF = 0x2702, MagF = 0x2601, WrapS = 0x2901, WrapT = 0x2901, WrapR = 0x2901, CompareMode, CompareFunc = 0x203, Aniso = 1;
     public Dictionary<long, ImageView> AttViews = new();
+    /// <summary>3D: a 2D image for each layer that was drawn into (Flat).</summary>
+    public Dictionary<long, GlTexture> Flats;
     /// <summary>The page gave its contents up (invalidateFramebuffer): it has no image until it is drawn into again (Revive).</summary>
     public bool Discarded;
     /// <summary>Its image lies in memory shared with other discarded targets; null when it has memory of its own.</summary>
@@ -113,6 +130,7 @@ unsafe sealed partial class Executor : IDisposable {
     int arrayBuffer, uniformBuffer, copyReadBuffer, copyWriteBuffer, storageBuffer, packBuffer, otherBuffer;
     const int GlUniformBuffer = 0x8A11, GlStorageBuffer = 0x90D2, MaxShadow = 65536;
     readonly (int id, ulong offset, ulong size)[] uniformPoints = new (int, ulong, ulong)[24], storagePoints = new (int, ulong, ulong)[16]; Vao vao; GlProgram program; int drawFb, readFb, boundRb;
+    readonly Dictionary<int, SamplerState> samplerObjects = new(); readonly SamplerState[] unitSamplers = new SamplerState[32]; // null: the texture's own
     int activeUnit; readonly int[,] units = new int[32, 4]; // 0=2D 1=cube 2=3D 3=2DArray
     bool blend, depthTest, cull, scissorTest, polyOffset, stencilTest, alphaToCoverage;
     int eqRgb = 0x8006, eqA = 0x8006, srcRgb = 1, dstRgb = 0, srcA = 1, dstA = 0, depthFunc = 0x201, cullMode = 0x405, frontFace = 0x901, colorMask = 15;
@@ -133,7 +151,7 @@ unsafe sealed partial class Executor : IDisposable {
     int renderDrawMask; ulong renderColorFmts;
     Pipeline boundPipeline; readonly Dictionary<PipeKey, Pipeline> pipelines = new();
     readonly Dictionary<string, int> layoutIds = new(); readonly List<(VertexInputBindingDescription[] b, VertexInputAttributeDescription[] a, VertexInputBindingDivisorDescription[] d)> layouts = new();
-    readonly Dictionary<(int, int, int, int, int, int, int, int), Sampler> samplers = new();
+    readonly Dictionary<(int, int, int, int, int, int, int, int, int, int), Sampler> samplers = new();
     readonly GlTexture[] dummies = new GlTexture[13];
     readonly Dictionary<Format, FormatFeatureFlags> formatFeatures = new();
     VkBuffer readback; DeviceMemory readbackMem; byte* readbackPtr; ulong readbackSize;
@@ -236,17 +254,16 @@ unsafe sealed partial class Executor : IDisposable {
                     if (textures.Remove(id, out var t)) Destroy(t); break;
                 }
                 case Op.BIND_TEXTURE: { int t = w[i++], id = w[i++]; units[activeUnit, TargetSlot(t)] = id; break; }
+                case Op.BIND_SAMPLER: { int unit = w[i++], id = w[i++]; if (unit is < 0 or >= 32) break; if (id != 0 && !samplerObjects.ContainsKey(id)) samplerObjects[id] = new(); unitSamplers[unit] = id == 0 ? null : samplerObjects[id]; break; }
+                case Op.SAMPLER_PARAMETER: { int id = w[i++], pname = w[i++], v = w[i++]; if (!samplerObjects.TryGetValue(id, out var s)) samplerObjects[id] = s = new(); SamplerParameter(s, pname, v); break; }
+                case Op.DELETE_SAMPLER: { if (samplerObjects.Remove(w[i++], out var s)) for (int u = 0; u < 32; u++) if (unitSamplers[u] == s) unitSamplers[u] = null; break; }
                 case Op.ACTIVE_TEXTURE: activeUnit = w[i++]; break;
                 case Op.TEX_PARAMETER: {
                     int t = w[i++], pname = w[i++], v = w[i++];
                     var tex = Bound(t);
                     switch (pname) {
-                        case 0x2800: tex.MagF = v; break; case 0x2801: tex.MinF = v; break;
-                        case 0x2802: tex.WrapS = v; break; case 0x2803: tex.WrapT = v; break; case 0x8072: tex.WrapR = v; break;
-                        case 0x884C: tex.CompareMode = v; break; case 0x884D: tex.CompareFunc = v; break;
-                        case 0x84FE: tex.Aniso = v; break;
-                        case 0x813C: if (v != 0) Unsupported.Add("TEXTURE_BASE_LEVEL other than 0"); break; case 0x813D: if (v < 1000 && v < (int)tex.Levels - 1) Unsupported.Add("TEXTURE_MAX_LEVEL below the texture's levels"); break;
-                        default: Unsupported.Add("texParameter 0x" + pname.ToString("X")); break;
+                        case 0x813C: tex.BaseLevel = Math.Max(0, v); tex.Judged = false; break; case 0x813D: tex.MaxLevel = Math.Max(0, v); tex.Judged = false; break;
+                        default: SamplerParameter(tex, pname, v); break;
                     }
                     break;
                 }
@@ -257,7 +274,7 @@ unsafe sealed partial class Executor : IDisposable {
                         case 0x0CF5: unpackAlign = v; break; case 0x0CF2: unpackRowLength = v; break;
                         case 0x0CF3: unpackSkipRows = v; break; case 0x0CF4: unpackSkipPixels = v; break;
                         case 0x806E: unpackImageHeight = v; break; case 0x806D: unpackSkipImages = v; break;
-                        case 0x0D05: if (v == 8) Unsupported.Add("PACK_ALIGNMENT 8"); break; case 0x9243: break; // colorspace conversion
+                        case 0x0D05: case 0x9243: break; // colorspace conversion
                         default: Unsupported.Add("pixelStorei 0x" + pname.ToString("X")); break;
                     }
                     break;
@@ -265,7 +282,7 @@ unsafe sealed partial class Executor : IDisposable {
                 case Op.TEX_STORAGE: {
                     int t = w[i++], levels = w[i++], ifmt = w[i++], tw = w[i++], th = w[i++], td = w[i++];
                     Define(Bound(t), t, ifmt, 0, 0, (uint)tw, (uint)th, (uint)td, (uint)levels);
-                    Bound(t).Immutable = true;
+                    Bound(t).Immutable = true; Bound(t).Judged = false;
                     break;
                 }
                 case Op.TEX_IMAGE: {
@@ -285,6 +302,7 @@ unsafe sealed partial class Executor : IDisposable {
                         tex.IFmt = ifmt;
                     }
                     else if (level >= tex.Levels) AllLevels(tex);
+                    Given(tex, level, tw, th);
                     if (data.Length > 0) Upload(tex, level, 0, 0, layer, tw, th, td, fmt, type, data);
                     break;
                 }
@@ -309,7 +327,7 @@ unsafe sealed partial class Executor : IDisposable {
                                     (dt == 0x0DE1 || dt == 0x8513 || tex.D == td || tex.Layers == td);
                         if (!same) Define(tex, dt, ifmt, 0, 0, (uint)tw, (uint)th, (uint)td, lv);
                     }
-                    UploadCompressed(tex, level, 0, 0, layer, tw, th, td, data);
+                    Given(tex, level, tw, th); UploadCompressed(tex, level, 0, 0, layer, tw, th, td, data);
                     break;
                 }
                 case Op.COMPRESSED_TEX_SUB_IMAGE: {
@@ -445,8 +463,8 @@ unsafe sealed partial class Executor : IDisposable {
                     break;
                 }
                 case Op.READ_PIXELS: {
-                    int x = w[i++], y = w[i++], rw = w[i++], rh = w[i++], type = w[i++], pack = w[i++], serial = w[i++]; // pack: -1 to the page, else the byte offset in the PIXEL_PACK_BUFFER
-                    ReadPixels(x, y, rw, rh, type, pack, serial);
+                    int x = w[i++], y = w[i++], rw = w[i++], rh = w[i++], type = w[i++], pack = w[i++], serial = w[i++], row = w[i++]; // pack: -1 to the page, else the byte offset in the PIXEL_PACK_BUFFER; row: bytes from one row to the next
+                    ReadPixels(x, y, rw, rh, type, pack, serial, row);
                     break;
                 }
                 case Op.BLIT_FRAMEBUFFER: {
@@ -617,13 +635,14 @@ unsafe sealed partial class Executor : IDisposable {
             for (int k = 0; k < passColorCount; k++) GiveUp(Attached(passAttachments[k]), 3);
             GiveUp(Attached(passDepthAttachment), 3);
         }
-        inRendering = false; renderFb = -1;
+        inRendering = false; renderFb = -1; passLayers.Clear();
     }
     public void EndRendering() {
         if (!inRendering) return;
         if (g.WholePasses) ReplayPass(); else vk.CmdEndRendering(g.Cmd);
         inRendering = false; renderFb = -1;
         FullBarrier();
+        if (passLayers.Count > 0) { foreach (var l in passLayers) CopyLayer(l, back: true); passLayers.Clear(); FullBarrier(); }
     }
     void BeforeTransfer() { EndRendering(); if (needBarrier) FullBarrier(); }
     // A write to something the open render pass has not used goes before that pass (WholePasses); any other ends the pass.
@@ -773,12 +792,26 @@ unsafe sealed partial class Executor : IDisposable {
     Format DeviceDepthFormat(Format f) =>
         f is not (Format.D24UnormS8Uint or Format.X8D24UnormPack32) || (Features(f) & FormatFeatureFlags.DepthStencilAttachmentBit) != 0 ? f
         : f == Format.D24UnormS8Uint ? Format.D32SfloatS8Uint : Format.D32Sfloat;
+    // The page gave this level an image. (A cube map's level counts with its first face.)
+    static void Given(GlTexture t, int level, int w, int h) {
+        if (level < 0 || level >= t.Levels || w != Math.Max(1, t.W >> level) || h != Math.Max(1, t.H >> level)) return;
+        t.Filled |= 1UL << level; t.Judged = false;
+    }
+    void SamplerParameter(SamplerState s, int pname, int v) {
+        switch (pname) {
+            case 0x2800: s.MagF = v; break; case 0x2801: s.MinF = v; break;
+            case 0x2802: s.WrapS = v; break; case 0x2803: s.WrapT = v; break; case 0x8072: s.WrapR = v; break;
+            case 0x884C: s.CompareMode = v; break; case 0x884D: s.CompareFunc = v; break;
+            case 0x84FE: s.Aniso = v; break; case 0x813A: s.MinLod = v; break; case 0x813B: s.MaxLod = v; break;
+            default: Unsupported.Add("texParameter 0x" + pname.ToString("X")); break;
+        }
+    }
     void Define(GlTexture t, int target, int ifmt, int fmt, int type, uint w, uint h, uint d, uint levels) {
         var (vf, _, _, _) = MapFormat(ifmt, fmt, type);
         var n = NewImage(ifmt, vf, target, w, h, d, levels);
         Destroy(t);
         t.Img = n.Img; t.Mem = n.Mem; t.View = n.View; t.Fmt = n.Fmt; t.W = n.W; t.H = n.H; t.D = n.D; t.Layers = n.Layers; t.Levels = n.Levels;
-        t.Immutable = false; t.DrawnPass = -1; t.Written = n.Written; t.ViewType = n.ViewType; t.Depth = n.Depth; t.Stencil = n.Stencil; t.Target = target; t.IFmt = ifmt; t.AttViews = new();
+        t.Immutable = false; t.Filled = 0; t.Judged = false; t.DrawnPass = -1; t.Written = n.Written; t.ViewType = n.ViewType; t.Depth = n.Depth; t.Stencil = n.Stencil; t.Target = target; t.IFmt = ifmt; t.AttViews = new();
     }
     // GL samples -> a Vulkan count the device offers for this attachment format (GL: at least the request, up to MAX_SAMPLES).
     int SampleCount(Format vf, int requested) {
@@ -822,6 +855,7 @@ unsafe sealed partial class Executor : IDisposable {
         if (t.Kept is { } kept) { t.Kept = null; t.MotionFrame = t.KeptFrame = -1; Destroy(kept); }
         if (t.Transient) EndRendering(); // now it has a place
         t.Discarded = false;
+        if (t.Flats is { } flats) { if (passLayers.Count > 0) EndRendering(); t.Flats = null; foreach (var f in flats.Values) Destroy(f); }
         if (t.Img.Handle == 0) return;
         if (t.Place != null) {
             if (inRendering) EndRendering(); // the open pass may use it, and the next owner of the memory may be written before that pass
@@ -976,17 +1010,18 @@ unsafe sealed partial class Executor : IDisposable {
     // A texture defined without pixels has one level (most render targets never use another): give it the whole chain, level 0 kept.
     void AllLevels(GlTexture t) {
         Revive(t, true);
-        uint levels = (uint)(BitOperations_Log2((int)Math.Max(t.W, t.H)) + 1);
-        if (t.Img.Handle == 0 || t.External || t.Immutable || t.Levels != 1 || levels == 1 || t.ViewType is not (ImageViewType.Type2D or ImageViewType.TypeCube) || t.Samples > 1) return;
+        bool is3d = t.ViewType == ImageViewType.Type3D; uint d = is3d ? t.D : t.ViewType == ImageViewType.Type2DArray ? t.Layers : 1;
+        uint levels = (uint)(BitOperations_Log2((int)Math.Max(Math.Max(t.W, t.H), is3d ? t.D : 1)) + 1);
+        if (t.Img.Handle == 0 || t.External || t.Immutable || t.Levels != 1 || levels == 1 || t.Samples > 1) return;
         EndRendering();
-        var n = NewImage(0, t.Fmt, t.Target, (uint)t.W, (uint)t.H, 1, levels);
+        var n = NewImage(0, t.Fmt, t.Target, (uint)t.W, (uint)t.H, d, levels);
         BeforeTransfer();
         var aspect = t.Depth ? ImageAspectFlags.DepthBit | (t.Stencil ? ImageAspectFlags.StencilBit : 0) : ImageAspectFlags.ColorBit;
-        var region = new ImageCopy { SrcSubresource = new(aspect, 0, 0, t.Layers), DstSubresource = new(aspect, 0, 0, t.Layers), Extent = new Extent3D((uint)t.W, (uint)t.H, 1) };
+        var region = new ImageCopy { SrcSubresource = new(aspect, 0, 0, t.Layers), DstSubresource = new(aspect, 0, 0, t.Layers), Extent = new Extent3D((uint)t.W, (uint)t.H, is3d ? t.D : 1) };
         vk.CmdCopyImage(g.Cmd, t.Img, ImageLayout.General, n.Img, ImageLayout.General, 1, &region);
         needBarrier = true;
         Destroy(t);
-        t.Img = n.Img; t.Mem = n.Mem; t.View = n.View; t.Levels = n.Levels; t.DrawnPass = -1; t.Written = barriers; t.AttViews = new();
+        t.Img = n.Img; t.Mem = n.Mem; t.View = n.View; t.Levels = n.Levels; t.Judged = false; t.DrawnPass = -1; t.Written = barriers; t.AttViews = new();
     }
     void GenerateMipmap(GlTexture t) {
         if (t.Levels <= 1) AllLevels(t);
@@ -994,7 +1029,10 @@ unsafe sealed partial class Executor : IDisposable {
         if (BlockBytes(t.Fmt) != 0) { Unsupported.Add("generateMipmap of a compressed texture (INVALID_OPERATION in WebGL)"); return; }
         BeforeTransfer();
         if (g.Timing) Mark($"mipmap {t.W}x{t.H} {t.Fmt} {t.Levels} levels");
-        for (uint l = 1; l < t.Levels; l++) {
+        int from = Math.Min(t.BaseLevel, (int)t.Levels - 1), to = Math.Min(t.MaxLevel, (int)t.Levels - 1);
+        for (int k = from + 1; k <= to; k++) t.Filled |= 1UL << k;
+        t.Judged = false;
+        for (uint l = (uint)from + 1; l <= to; l++) {
             var b = new ImageBlit {
                 SrcSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, l - 1, 0, t.Layers),
                 DstSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, l, 0, t.Layers)
@@ -1002,7 +1040,7 @@ unsafe sealed partial class Executor : IDisposable {
             b.SrcOffsets[1] = new Offset3D((int)Math.Max(1, t.W >> (int)(l - 1)), (int)Math.Max(1, t.H >> (int)(l - 1)), (int)Math.Max(1, t.D >> (int)(l - 1)));
             b.DstOffsets[1] = new Offset3D((int)Math.Max(1, t.W >> (int)l), (int)Math.Max(1, t.H >> (int)l), (int)Math.Max(1, t.D >> (int)l));
             vk.CmdBlitImage(g.Cmd, t.Img, ImageLayout.General, t.Img, ImageLayout.General, 1, &b, Filter.Linear);
-            if (l + 1 == t.Levels) { FullBarrier(); break; }
+            if (l == to) { FullBarrier(); break; }
             // The next blit reads only the level just written: a transfer-to-transfer barrier on that level
             // (J6: 11 levels of 1920x1080 RGBA16F 0.135 -> 0.112 ms against a full barrier per level).
             var lb = new ImageMemoryBarrier {
@@ -1013,12 +1051,20 @@ unsafe sealed partial class Executor : IDisposable {
             vk.CmdPipelineBarrier(g.Cmd, PipelineStageFlags.TransferBit, PipelineStageFlags.TransferBit, 0, 0, null, 0, null, 1, &lb);
         }
     }
-    Sampler SamplerFor(GlTexture t) {
+    // The levels of it that the shader sees, as a view of its own when they are not all.
+    ImageView SampledView(GlTexture t) {
+        if (t.First == 0 && t.Last >= t.Levels - 1) return t.View;
+        long key = -2 - (t.First * 64 + t.Last);
+        if (!t.AttViews.TryGetValue(key, out var v)) t.AttViews[key] = v = g.CreateView(t.Img, t.ViewType, t.Fmt, t.Depth ? ImageAspectFlags.DepthBit : ImageAspectFlags.ColorBit, (uint)t.First, (uint)Math.Min(t.Last, t.Levels - 1) - (uint)t.First + 1, 0, t.Layers);
+        return v;
+    }
+    Sampler SamplerFor(GlTexture image, SamplerState t) {
         // Integers are never filtered (a linear filter would be an incomplete texture in WebGL and an error in Vulkan).
-        bool whole = IntegerKind(t.Fmt) != 0; int minF = whole ? t.MinF < 0x2700 ? 0x2600 : 0x2700 : t.MinF, magF = whole ? 0x2600 : t.MagF;
-        var key = (minF, magF, t.WrapS, t.WrapT, t.WrapR, t.CompareMode, t.CompareFunc, t.Aniso);
+        bool whole = IntegerKind(image.Fmt) != 0; int minF = whole ? t.MinF < 0x2700 ? 0x2600 : 0x2700 : t.MinF, magF = whole ? 0x2600 : t.MagF;
+        var key = (minF, magF, t.WrapS, t.WrapT, t.WrapR, t.CompareMode, t.CompareFunc, t.Aniso, t.MinLod, t.MaxLod);
         if (samplers.TryGetValue(key, out var s)) return s;
         static SamplerAddressMode Wrap(int w) => w switch { 0x812F => SamplerAddressMode.ClampToEdge, 0x8370 => SamplerAddressMode.MirroredRepeat, _ => SamplerAddressMode.Repeat };
+        float lod0 = Math.Max(0, t.MinLod / 256f);
         bool mip = minF is 0x2700 or 0x2701 or 0x2702 or 0x2703;
         var ci = new SamplerCreateInfo {
             SType = StructureType.SamplerCreateInfo,
@@ -1028,7 +1074,7 @@ unsafe sealed partial class Executor : IDisposable {
             AddressModeU = Wrap(t.WrapS), AddressModeV = Wrap(t.WrapT), AddressModeW = Wrap(t.WrapR),
             AnisotropyEnable = t.Aniso > 1, MaxAnisotropy = Math.Min(t.Aniso, 16),
             CompareEnable = t.CompareMode == 0x884E, CompareOp = (CompareOp)(t.CompareFunc - 0x200),
-            MinLod = 0, MaxLod = mip ? 1000 : 0.25f, BorderColor = BorderColor.FloatOpaqueBlack
+            MinLod = mip ? lod0 : 0, MaxLod = mip ? Math.Max(lod0, t.MaxLod / 256f) : 0.25f, BorderColor = BorderColor.FloatOpaqueBlack
         };
         Gpu.Check(vk.CreateSampler(g.Device, &ci, null, &s));
         samplers[key] = s; return s;
@@ -1049,10 +1095,10 @@ unsafe sealed partial class Executor : IDisposable {
         foreach (var p in programs.Values) DestroyProgram(p);
         foreach (var t in textures.Values) Destroy(t);
         foreach (var t in rbs.Values) Destroy(t);
-        Destroy(nothingBound); if (noBuffer.Buf.Handle != 0) g.DestroyBuffer(noBuffer.Buf, noBuffer.Mem);
+        Destroy(nothingBound); if (partColor != null) Destroy(partColor); if (partDepth != null) Destroy(partDepth); if (noBuffer.Buf.Handle != 0) g.DestroyBuffer(noBuffer.Buf, noBuffer.Mem);
         foreach (var t in dummies) if (t != null) Destroy(t);
         foreach (var b in buffers.Values) { if (b.Buf.Handle != 0) g.DestroyBuffer(b.Buf, b.Mem); if (b.Host.Handle != 0) { Packed?.TryRemove(b.HostSerial, out _); g.DestroyBuffer(b.Host, b.HostMem); } }
         if (readback.Handle != 0) g.DestroyBuffer(readback, readbackMem);
-        DisposeUpscale(); shared?.Dispose(); transient?.Dispose();
+        DisposeMaskedClear(); DisposeUpscale(); shared?.Dispose(); transient?.Dispose();
     }
 }

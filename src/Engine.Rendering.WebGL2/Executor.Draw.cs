@@ -119,11 +119,12 @@ unsafe sealed partial class Executor {
         var vs = new Spirv(vsw); var fs = new Spirv(fsw);
         // varyings: match fragment inputs to vertex outputs by name, patch locations
         var vouts = vs.Io(3);
-        var outs = vouts.ToDictionary(v => v.Name);
+        var outs = vouts.ToDictionary(v => v.Name); HashSet<int> used = null;
         int spare = vouts.Count == 0 ? 0 : vouts.Max(v => v.Location + v.Locations);
         foreach (var inp in fs.Io(1)) {
             if (!outs.TryGetValue(inp.Name, out var o)) {
-                // GL only requires statically used inputs to match; an unmatched one gets its own location (value undefined, as in GL).
+                // GL only requires statically used inputs to match; one that is only declared gets its own location.
+                if ((used ??= fs.Touched()).Contains(inp.Id)) throw new ShaderError("FRAGMENT varying " + inp.Name + " does not match any VERTEX varying");
                 fsw[inp.LocAt] = (uint)spare; spare += inp.Locations;
                 Unsupported.Add("note: fragment input without vertex output (left unmatched): " + inp.Name);
                 continue;
@@ -321,6 +322,7 @@ unsafe sealed partial class Executor {
         var t = Attached(a);
         if (t == null || t.Img.Handle == 0) return default;
         uint w = Math.Max(1, t.W >> a.Level), h = Math.Max(1, t.H >> a.Level);
+        if (t.ViewType == ImageViewType.Type3D) return (Flat(t, a.Level, a.Layer).View, t.Fmt, w, h, false, 1);
         if (a.Rb || t.Levels == 1 && t.Layers == 1 && t.ViewType == ImageViewType.Type2D) {
             if (t.Levels == 1 && t.Layers == 1) {
                 long key = -1;
@@ -331,6 +333,21 @@ unsafe sealed partial class Executor {
         long k = ((long)a.Level << 32) | (uint)a.Layer;
         if (!t.AttViews.TryGetValue(k, out var v)) t.AttViews[k] = v = g.CreateView(t.Img, ImageViewType.Type2D, t.Fmt, t.Depth ? ImageAspectFlags.DepthBit | (t.Stencil ? ImageAspectFlags.StencilBit : 0) : ImageAspectFlags.ColorBit, (uint)a.Level, 1, (uint)a.Layer, 1);
         return (v, t.Fmt, w, h, t.Stencil, t.Samples);
+    }
+    // A layer of a 3D image is drawn into as a 2D image, copied there before the pass and back after it: Vulkan has a 2D view of a 3D
+    // image only where the image was made for it, and Metal has none.
+    readonly List<(GlTexture volume, GlTexture flat, int level, int layer)> passLayers = new();
+    GlTexture Flat(GlTexture t, int level, int layer) {
+        long key = ((long)level << 32) | (uint)layer;
+        if (!(t.Flats ??= new()).TryGetValue(key, out var f)) t.Flats[key] = f = NewImage(0, t.Fmt, 0x0DE1, Math.Max(1, t.W >> level), Math.Max(1, t.H >> level), 1, 1);
+        return f;
+    }
+    void CopyLayer((GlTexture volume, GlTexture flat, int level, int layer) l, bool back) {
+        var flat = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1); var volume = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, (uint)l.level, 0, 1);
+        var z = new Offset3D(0, 0, l.layer); var size = new Extent3D(l.flat.W, l.flat.H, 1);
+        var region = back ? new ImageCopy { SrcSubresource = flat, DstSubresource = volume, DstOffset = z, Extent = size } : new ImageCopy { SrcSubresource = volume, SrcOffset = z, DstSubresource = flat, Extent = size };
+        vk.CmdCopyImage(g.Cmd, back ? l.flat.Img : l.volume.Img, ImageLayout.General, back ? l.volume.Img : l.flat.Img, ImageLayout.General, 1, &region);
+        needBarrier = true;
     }
     // ---------------- discarded targets (gl.invalidateFramebuffer) ----------------
     SharedTargets shared; const int FreshDepth = 1 << MaxColorAttachments;
@@ -419,7 +436,9 @@ unsafe sealed partial class Executor {
         EndRendering();
         var fb = fbos[drawFb];
         int fresh = shared == null ? 0 : ReviveAttachments(fb);
+        foreach (var a in fb.Colors) if (a != null && Attached(a) is { ViewType: ImageViewType.Type3D } volume && volume.Img.Handle != 0) passLayers.Add((volume, Flat(volume, a.Level, a.Layer), a.Level, a.Layer));
         if (needBarrier) FullBarrier();
+        if (passLayers.Count > 0) { foreach (var l in passLayers) CopyLayer(l, back: false); FullBarrier(); }
         var d = Resolve(fb.Depth ?? fb.Stencil);
         // GL draws into the intersection of the attached images, drawn into (gl.drawBuffers) or not.
         uint w = uint.MaxValue, h = uint.MaxValue, count = 0; int samples = 0, drawMask = 0; ulong formats = 0; Format first = Format.Undefined;
@@ -537,16 +556,21 @@ unsafe sealed partial class Executor {
     }
     void Clear(int bits) {
         EnsureRendering();
-        var atts = stackalloc ClearAttachment[MaxColorAttachments + 1]; uint n = 0;
+        var atts = stackalloc ClearAttachment[MaxColorAttachments + 1]; uint n = 0; bool some = false;
         if ((bits & 0x4000) != 0 && renderDrawMask != 0 && colorMask != 0) {
-            if (colorMask != 15) Unsupported.Add("clear with partial colorMask");
-            for (int k = 0; k < MaxColorAttachments; k++)
+            some = colorMask != 15 && MaskedColors(-1);
+            for (int k = 0; !some && k < MaxColorAttachments; k++)
                 if ((((renderDrawMask & ~renderIntegers) >> k) & 1) != 0 && !(renderMotion && k == MotionShaders.Slot)) atts[n++] = new ClearAttachment(ImageAspectFlags.ColorBit, (uint)k, new ClearValue(new ClearColorValue(clearColor[0], clearColor[1], clearColor[2], clearColor[3])));
         }
         var aspect = (ImageAspectFlags)0;
         if ((bits & 0x100) != 0 && depthMask && renderDepthFmt != Format.Undefined) aspect |= ImageAspectFlags.DepthBit;
         if ((bits & 0x400) != 0 && StencilWritten()) aspect |= ImageAspectFlags.StencilBit;
         if (aspect != 0) atts[n++] = new ClearAttachment(aspect, 0, new ClearValue(depthStencil: new ClearDepthStencilValue(clearDepth, (uint)clearStencil)));
+        ClearWhole(n, atts, aspect);
+        int bitsOfStencil = (bits & 0x400) != 0 ? PartOfStencil() : 0;
+        if (some || bitsOfStencil != 0) MaskedClear(some ? colorMask : 0, -1, new(clearColor[0], clearColor[1], clearColor[2], clearColor[3]), bitsOfStencil, clearStencil);
+    }
+    void ClearWhole(uint n, ClearAttachment* atts, ImageAspectFlags aspect) {
         if (n == 0) return;
         var rect = new ClearRect(ScissorRect(), 0, 1);
         if (rect.Rect.Extent.Width == 0 || rect.Rect.Extent.Height == 0) return;
@@ -568,26 +592,66 @@ unsafe sealed partial class Executor {
         // MoltenVK does not restore all draw state after a clear inside a pass (seen as wrong shadow edges): the next draw starts a new pass.
         if (g.WholePasses) EndRendering();
     }
-    // Whether a clear writes the stencil buffer (gl.stencilMask of the front face).
-    bool StencilWritten() {
-        uint mask = stencil[0].Write & 0xFF;
-        if (!HasStencil(renderDepthFmt) || mask == 0) return false;
-        if (mask != 0xFF) Unsupported.Add("clear with partial stencilMask");
-        return true;
+    // Whether a clear writes every bit of the stencil buffer (gl.stencilMask of the front face), and which when only some.
+    bool StencilWritten() => HasStencil(renderDepthFmt) && (stencil[0].Write & 0xFF) == 0xFF;
+    int PartOfStencil() => HasStencil(renderDepthFmt) && (stencil[0].Write & 0xFF) is var mask and not 0xFF ? (int)mask : 0;
+    // A clear under a mask is a triangle over the whole target: Vulkan's clears know no masks.
+    bool MaskedColors(int only) {
+        if (((only < 0 ? renderDrawMask : 1 << only) & renderIntegers) == 0) return true;
+        Unsupported.Add("clear of an integer image with partial colorMask"); return false;
+    }
+    GlProgram maskedClear; readonly Dictionary<(int, int, ulong, int, int, int, int, bool), Pipeline> maskedClears = new();
+    // only: one attachment, or -1 for all; stencilMask 0: the stencil stays.
+    void MaskedClear(int mask, int only, (float r, float g, float b, float a) color, int stencilMask, int stencilValue) {
+        EnsureRendering();
+        var sc = ScissorRect(); if (sc.Extent.Width == 0 || sc.Extent.Height == 0) return;
+        if (maskedClear == null) {
+            var p = new GlProgram { Vs = Module(g, MaskedClearShaders.Vertex), Fs = Module(g, MaskedClearShaders.Fragment) };
+            var dsl = new DescriptorSetLayoutCreateInfo { SType = StructureType.DescriptorSetLayoutCreateInfo }; DescriptorSetLayout none; Gpu.Check(vk.CreateDescriptorSetLayout(g.Device, &dsl, null, &none)); p.SetLayout = none;
+            var range = new PushConstantRange(ShaderStageFlags.FragmentBit, 0, 16);
+            var li = new PipelineLayoutCreateInfo { SType = StructureType.PipelineLayoutCreateInfo, SetLayoutCount = 1, PSetLayouts = &none, PushConstantRangeCount = 1, PPushConstantRanges = &range };
+            PipelineLayout layout; Gpu.Check(vk.CreatePipelineLayout(g.Device, &li, null, &layout)); p.Layout = layout; maskedClear = p;
+        }
+        const int replace = 7 | 2 << 3 | 2 << 6 | 2 << 9; int st = stencilMask != 0 ? 1 << 24 | replace | replace << 12 : 0;
+        var key = (mask, only, renderColorFmts, renderDrawMask, (int)renderDepthFmt, renderSamples, st, renderMotion);
+        if (!maskedClears.TryGetValue(key, out var pipe)) {
+            var state = new PipeState(false, 1, 0, 1, 0, 0x8006, 0x8006, false, false, 0x207, false, 0x405, false, mask, false, false, renderColorFmts, renderDrawMask, (int)renderDepthFmt, 4, renderSamples, st);
+            maskedClears[key] = pipe = MakePipeline(g, maskedClear, ([], [], []), state, 0, renderExtent, out _, renderMotion, true, only); PipelinesCreated++;
+        }
+        var cmd = g.Cmd; passEmpty = false; Mark("masked clear");
+        vk.CmdBindPipeline(cmd, PipelineBindPoint.Graphics, pipe);
+        var viewport = new Viewport(0, 0, renderExtent.Width, renderExtent.Height, 0, 1); vk.CmdSetViewport(cmd, 0, 1, &viewport); vk.CmdSetScissor(cmd, 0, 1, &sc);
+        var zero = stackalloc float[4] { 0, 0, 0, 0 }; vk.CmdSetDepthBias(cmd, 0, 0, 0); vk.CmdSetBlendConstants(cmd, zero);
+        if (st != 0) {
+            vk.CmdSetStencilReference(cmd, StencilFaceFlags.FaceFrontAndBack, (uint)stencilValue & 0xFF); vk.CmdSetStencilCompareMask(cmd, StencilFaceFlags.FaceFrontAndBack, 0xFF);
+            vk.CmdSetStencilWriteMask(cmd, StencilFaceFlags.FaceFrontAndBack, (uint)stencilMask);
+        }
+        vk.CmdPushConstants(cmd, maskedClear.Layout, ShaderStageFlags.FragmentBit, 0, 16, &color);
+        vk.CmdDraw(cmd, 3, 1, 0, 0);
+        boundPipeline = default; ForgetCommandState();
+        if (g.Timing) Mark(passLabel + " draws");
+    }
+    void DisposeMaskedClear() {
+        foreach (var p in maskedClears.Values) vk.DestroyPipeline(g.Device, p, null);
+        if (maskedClear != null) DestroyProgramObjects(g, maskedClear);
     }
     // gl.clearBufferfv/iv/uiv/fi: one attachment, or depth and stencil together. type: 0 float, 1 int, 2 uint words.
     void ClearBuffer(int kind, int index, int type, ReadOnlySpan<int> v) {
+        static float F(int bits) => BitConverter.Int32BitsToSingle(bits);
         EnsureRendering();
         ClearAttachment att;
         if (kind == 0x1800) {
             if (((renderDrawMask >> index) & 1) == 0 || colorMask == 0) return;
-            if (colorMask != 15) Unsupported.Add("clearBuffer with partial colorMask");
+            if (colorMask != 15 && type == 0 && MaskedColors(index)) { MaskedClear(colorMask, index, (F(v[0]), F(v[1]), F(v[2]), F(v[3])), 0, 0); return; }
+            if (colorMask != 15) Unsupported.Add("clear of an integer image with partial colorMask");
             var c = new ClearColorValue(); for (int k = 0; k < 4; k++) (&c.Int32_0)[k] = v[k];
             att = new ClearAttachment(ImageAspectFlags.ColorBit, (uint)index, new ClearValue(c));
         } else {
             var aspect = (ImageAspectFlags)0;
             if (kind != 0x1802 && depthMask && renderDepthFmt != Format.Undefined) aspect |= ImageAspectFlags.DepthBit;
             if (kind != 0x1801 && StencilWritten()) aspect |= ImageAspectFlags.StencilBit;
+            int some = kind != 0x1801 ? PartOfStencil() : 0, value = kind == 0x1802 ? v[0] : v.Length > 1 ? v[1] : 0;
+            if (some != 0) { if (aspect != 0) { var depth = new ClearAttachment(aspect, 0, new ClearValue(depthStencil: new ClearDepthStencilValue(F(v[0]), 0))); ClearWhole(1, &depth, aspect); } MaskedClear(0, -1, default, some, value); return; }
             if (aspect == 0) return;
             att = new ClearAttachment(aspect, 0, new ClearValue(depthStencil: new ClearDepthStencilValue(kind == 0x1802 ? 0 : BitConverter.Int32BitsToSingle(v[0]), (uint)(kind == 0x1802 ? v[0] : v[1]))));
         }
@@ -723,7 +787,7 @@ unsafe sealed partial class Executor {
     /// <summary>The pipelines made before they are needed; the names of those needed, in order, for a list of them.</summary>
     public PipelineList Prepared; public List<string> PipelineNames;
     /// <summary>Any thread. flip: the height of the engine output for the stage that draws straight into it, else 0; counted: the render thread's own time.</summary>
-    internal static Pipeline MakePipeline(Gpu g, GlProgram p, (VertexInputBindingDescription[] b, VertexInputAttributeDescription[] a, VertexInputBindingDivisorDescription[] d) inputs, PipeState s, int flip, Extent2D size0, out bool flipped, bool motion = false, bool counted = false) {
+    internal static Pipeline MakePipeline(Gpu g, GlProgram p, (VertexInputBindingDescription[] b, VertexInputAttributeDescription[] a, VertexInputBindingDivisorDescription[] d) inputs, PipeState s, int flip, Extent2D size0, out bool flipped, bool motion = false, bool counted = false, int only = -1) {
         flipped = false; var depth = (Format)s.DepthFmt; var (bs, at, ds0) = inputs;
         var stages = stackalloc PipelineShaderStageCreateInfo[2];
         stages[0] = new PipelineShaderStageCreateInfo { SType = StructureType.PipelineShaderStageCreateInfo, Stage = ShaderStageFlags.VertexBit, Module = p.Vs, PName = (byte*)Main };
@@ -761,6 +825,7 @@ unsafe sealed partial class Executor {
             uint colors = 32u - (uint)System.Numerics.BitOperations.LeadingZeroCount((uint)s.DrawMask);
             var cba = stackalloc PipelineColorBlendAttachmentState[MaxColorAttachments]; var cf = stackalloc Format[MaxColorAttachments];
             for (int k = 0; k < colors; k++) { cba[k] = blendState; cf[k] = (Format)(byte)(s.ColorFmts >> 8 * k); if (IntegerKind(cf[k]) != 0) cba[k].BlendEnable = false; }
+            if (only >= 0) for (int k = 0; k < colors; k++) if (k != only) cba[k].ColorWriteMask = 0;
             if (motion) cba[MotionShaders.Slot] = new() { ColorWriteMask = p.MotionOf != null ? ColorComponentFlags.RBit | ColorComponentFlags.GBit : 0 };
             var cb = new PipelineColorBlendStateCreateInfo { SType = StructureType.PipelineColorBlendStateCreateInfo, AttachmentCount = colors, PAttachments = cba };
             var dyn = stackalloc DynamicState[] { DynamicState.Viewport, DynamicState.Scissor, DynamicState.DepthBias, DynamicState.BlendConstants, DynamicState.StencilCompareMask, DynamicState.StencilWriteMask, DynamicState.StencilReference };
@@ -923,9 +988,10 @@ unsafe sealed partial class Executor {
                 int tid = unit >= 0 && unit < 32 ? units[unit, slot] : 0;
                 var t = tid != 0 ? textures.GetValueOrDefault(tid) : null;
                 if (t is { Discarded: true }) NoteDiscarded(t, "a draw binds");
-                if (t == null || t.Img.Handle == 0 || t.Incomplete) t = Dummy(s.Dim, s.Shadow, s.GlType switch { >= 0x8DCA and <= 0x8DCF => 1, >= 0x8DD2 and <= 0x8DD7 => 2, _ => 0 });
+                SamplerState how = (uint)unit < 32 ? unitSamplers[unit] : null;
+                if (t == null || t.Img.Handle == 0 || t.Incomplete((how ?? t).MinF)) (t, how) = (Dummy(s.Dim, s.Shadow, s.GlType switch { >= 0x8DCA and <= 0x8DCF => 1, >= 0x8DD2 and <= 0x8DD7 => 2, _ => 0 }), null);
                 t.DrawnPass = Passes;
-                ii[ic++] = new DescriptorImageInfo(SamplerFor(t), MotionView(s, t), ImageLayout.General);
+                ii[ic++] = new DescriptorImageInfo(SamplerFor(t, how ?? t), MotionView(s, t), ImageLayout.General);
             }
             writes[wc++] = new WriteDescriptorSet { SType = StructureType.WriteDescriptorSet, DstBinding = s.Binding, DescriptorCount = (uint)s.Count, DescriptorType = DescriptorType.CombinedImageSampler, PImageInfo = &ii[start] };
         }
@@ -1000,7 +1066,10 @@ unsafe sealed partial class Executor {
             if (rest && !straight) throw new Exception("blitFramebuffer of depth or stencil with another size is not in the Engine.WebGL2 surface");
             CopyPart(src, dst, color, (depth ? ImageAspectFlags.DepthBit : 0) | (sten ? ImageAspectFlags.StencilBit : 0), area, ox, oy, straight, System.Numerics.BitOperations.TrailingZeroCount(targets), new(s0, s1, s2, s3), new(d0, d1, d2, d3), filter); return;
         }
-        if (g.WholePasses && whole && inRendering && !passResolved && passGiven == 0 && renderFb == readFb && w == renderExtent.Width && h == renderExtent.Height
+        // A resolve writes all of an image on Metal: for a part, another size or a layer of a 3D image it goes to an image of its own first.
+        var colorTo = color ? Attached(dst.Colors[System.Numerics.BitOperations.TrailingZeroCount(targets)]) : null;
+        bool part = !whole || ct.w != cs.w || ct.h != cs.h || colorTo?.ViewType == ImageViewType.Type3D;
+        if (g.WholePasses && !part && inRendering && !passResolved && passGiven == 0 && renderFb == readFb && w == renderExtent.Width && h == renderExtent.Height
             && (!color || sc.view.Handle == passColors[src.ReadIndex].Handle && !UsedByPass(dst.Colors[System.Numerics.BitOperations.TrailingZeroCount(targets)])) && (!rest || sd.view.Handle == passDepth.Handle && !UsedByPass(dst.Depth ?? dst.Stencil))) {
             passColorTo = dc.view; passColorToIndex = color ? src.ReadIndex : 0; passDepthTo = dd.view;
             if (color) Use(dst.Colors[System.Numerics.BitOperations.TrailingZeroCount(targets)]);
@@ -1013,6 +1082,14 @@ unsafe sealed partial class Executor {
             EndRendering();
             sc = color ? Resolve(src.Colors[src.ReadIndex]) : default; sd = rest ? Resolve(src.Depth ?? src.Stencil) : default;
         }
+        if (part) {
+            if (color) dc.view = Part(ref partColor, sc.fmt); if (rest) dd.view = Part(ref partDepth, sd.fmt);
+            ImageView Part(ref GlTexture t, Format f) {
+                if (t == null || t.Fmt != f || t.W != w || t.H != h) { if (t != null) Destroy(t); t = NewImage(0, f, 0x0DE1, w, h, 1, 1); }
+                if (!t.AttViews.TryGetValue(-1, out var v)) t.AttViews[-1] = v = g.CreateView(t.Img, ImageViewType.Type2D, f, t.Depth ? ImageAspectFlags.DepthBit | (t.Stencil ? ImageAspectFlags.StencilBit : 0) : ImageAspectFlags.ColorBit, 0, 1, 0, 1);
+                return v;
+            }
+        }
         if (needBarrier) FullBarrier();
         if (g.Timing) Mark($"resolve {w}x{h} {(color ? sc.fmt.ToString() : "")}{(rest ? " depth " + sd.fmt : "")}");
         // An empty dynamic-rendering instance whose attachments resolve at its end.
@@ -1022,7 +1099,7 @@ unsafe sealed partial class Executor {
             ResolveMode = ResolveModeFlags.SampleZeroBit, ResolveImageView = dd.view, ResolveImageLayout = ImageLayout.General };
         var sa = da; if (!sten) sa.ResolveMode = 0; if (!depth) da.ResolveMode = 0;
         var ri = new RenderingInfo {
-            SType = StructureType.RenderingInfo, RenderArea = area, LayerCount = 1,
+            SType = StructureType.RenderingInfo, RenderArea = part ? new Rect2D(default, new Extent2D(w, h)) : area, LayerCount = 1,
             ColorAttachmentCount = color ? 1u : 0u, PColorAttachments = &ca,
             PDepthAttachment = rest ? &da : null, PStencilAttachment = rest && sd.stencil ? &sa : null
         };
@@ -1030,7 +1107,18 @@ unsafe sealed partial class Executor {
         vk.CmdEndRendering(g.Cmd);
         FullBarrier();
         Resolves++;
+        if (!part) return;
+        if (color) Copy(partColor, dst.Colors[System.Numerics.BitOperations.TrailingZeroCount(targets)], ImageAspectFlags.ColorBit);
+        if (rest) Copy(partDepth, dst.Depth ?? dst.Stencil, (depth ? ImageAspectFlags.DepthBit : 0) | (sten ? ImageAspectFlags.StencilBit : 0));
+        FullBarrier();
+        void Copy(GlTexture t, Attachment a, ImageAspectFlags aspect) {
+            var to = Attached(a); bool volume = to.ViewType == ImageViewType.Type3D;
+            var region = new ImageCopy { SrcSubresource = new(aspect, 0, 0, 1), DstSubresource = new(aspect, (uint)a.Level, volume ? 0 : (uint)a.Layer, 1), SrcOffset = new Offset3D(area.Offset.X, area.Offset.Y, 0),
+                DstOffset = new Offset3D(area.Offset.X, area.Offset.Y, volume ? a.Layer : 0), Extent = new Extent3D(area.Extent.Width, area.Extent.Height, 1) };
+            vk.CmdCopyImage(g.Cmd, t.Img, ImageLayout.General, to.Img, ImageLayout.General, 1, &region);
+        }
     }
+    GlTexture partColor, partDepth;
     // Images of one sample. area: the target's pixels that are written; ox, oy: from there to the source, when the rectangles are of one size.
     void CopyPart(Fbo src, Fbo dst, bool color, ImageAspectFlags rest, Rect2D area, int ox, int oy, bool straight, int target, (int a, int b, int c, int d) s, (int a, int b, int c, int d) d, int filter) {
         BeforeTransfer(); Mark($"copy {area.Extent.Width}x{area.Extent.Height}");
@@ -1069,7 +1157,7 @@ unsafe sealed partial class Executor {
     public WebGl2CommandFrame Work; public System.Collections.Concurrent.ConcurrentDictionary<int, WebGl2Backend.PackedRead> Packed;
     /// <summary>The part of a readback the image has (bytes, rows, bytes of a whole row), null for all of it. The page's bytes for the rest stay.</summary>
     public (int x, int y, int w, int h, int row)? ReadbackPart;
-    void ReadPixels(int x, int y, int w, int h, int type, int pack, int serial) {
+    void ReadPixels(int x, int y, int w, int h, int type, int pack, int serial, int row) {
         var fb = fbos[readFb];
         var a = (fb.ReadIndex < 0 ? null : fb.Colors[fb.ReadIndex]) ?? throw new Exception("readPixels without color attachment (gl.readBuffer NONE or an index with nothing attached)");
         var t = Attached(a) ?? throw new Exception("readPixels from a deleted image");
@@ -1079,24 +1167,24 @@ unsafe sealed partial class Executor {
             (0x1401, Format.R8G8B8A8Unorm or Format.R8G8B8A8Srgb) => 4, (0x1406, Format.R32G32B32A32Sfloat) => 16, (0x140B, Format.R16G16B16A16Sfloat) => 8,
             _ => throw new Exception($"readPixels from {t.Fmt} as type 0x{type:X}: RGBA8 as UNSIGNED_BYTE, RGBA16F as HALF_FLOAT or RGBA32F as FLOAT in the Engine.WebGL2 surface") };
         BeforeTransfer(); Mark("readPixels");
-        ulong n = (ulong)w * (ulong)h * (ulong)size;
+        ulong n = (ulong)row * (ulong)(h - 1) + (ulong)w * (ulong)size;
         int iw = (int)Math.Max(1, t.W >> a.Level), ih = (int)Math.Max(1, t.H >> a.Level);
         int x0 = Math.Max(0, x), y0 = Math.Max(0, y), x1 = (int)Math.Min(iw, (long)x + w), y1 = (int)Math.Min(ih, (long)y + h);
-        bool nothing = x1 <= x0 || y1 <= y0, all = x0 == x && y0 == y && x1 - x0 == w && y1 - y0 == h;
+        bool nothing = x1 <= x0 || y1 <= y0, all = x0 == x && y0 == y && x1 - x0 == w && y1 - y0 == h && row == w * size;
         // GL order: first row returned is the bottom row == image row 0 here (no flip anywhere).
         void Copy(VkBuffer into, ulong at) {
             if (nothing) return;
             bool is3d = t.ViewType == ImageViewType.Type3D; int z = is3d ? a.Layer : 0;
             var layers = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, (uint)a.Level, is3d ? 0 : (uint)a.Layer, 1);
-            at += ((ulong)(y0 - y) * (ulong)w + (ulong)(x0 - x)) * (ulong)size;
+            at += (ulong)(y0 - y) * (ulong)row + (ulong)(x0 - x) * (ulong)size;
             if (t.External) {
                 // The engine output is top row first: return GL rows (bottom first) by copying each row to its GL position.
                 var rows = new BufferImageCopy[y1 - y0];
                 for (int k = 0; k < rows.Length; k++)
-                    rows[k] = new BufferImageCopy { BufferOffset = at + (ulong)k * (ulong)w * (ulong)size, ImageSubresource = layers, ImageOffset = new Offset3D(x0, ih - 1 - (y0 + k), 0), ImageExtent = new Extent3D((uint)(x1 - x0), 1, 1) };
+                    rows[k] = new BufferImageCopy { BufferOffset = at + (ulong)k * (ulong)row, ImageSubresource = layers, ImageOffset = new Offset3D(x0, ih - 1 - (y0 + k), 0), ImageExtent = new Extent3D((uint)(x1 - x0), 1, 1) };
                 fixed (BufferImageCopy* r = rows) vk.CmdCopyImageToBuffer(g.Cmd, t.Img, ImageLayout.General, into, (uint)rows.Length, r);
             } else {
-                var region = new BufferImageCopy { BufferOffset = at, BufferRowLength = (uint)w, ImageSubresource = layers, ImageOffset = new Offset3D(x0, y0, z), ImageExtent = new Extent3D((uint)(x1 - x0), (uint)(y1 - y0), 1) };
+                var region = new BufferImageCopy { BufferOffset = at, BufferRowLength = (uint)(row / size), ImageSubresource = layers, ImageOffset = new Offset3D(x0, y0, z), ImageExtent = new Extent3D((uint)(x1 - x0), (uint)(y1 - y0), 1) };
                 vk.CmdCopyImageToBuffer(g.Cmd, t.Img, ImageLayout.General, into, 1, &region);
             }
         }
