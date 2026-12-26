@@ -74,6 +74,7 @@ public sealed partial class SoftWorld
         if (!any) return;
         scratch.Reserve(b.Capacity);
         int solved = solvedPairs == c.Count ? solvedPairs : 0;
+        ReserveParts(b);
         SoftManifoldOut m = default;
         for (int k = 0; k < c.Count; k++)
         {
@@ -81,13 +82,14 @@ public sealed partial class SoftWorld
             ulong key = c.Keys[k];
             uint high = (uint)(key >> 32), low = (uint)key;
             int plane = PairPlane(high);   // J24d: a mesh triangle too
-            int ib = Find(low), ia = plane != -1 ? n : Find(high);
+            int ib = FindOwner(low), ia = plane != -1 ? n : FindOwner(high);
             if (ia < 0 || ib < 0) continue;
             bool frozenA = ia == n || b.Static[ia] != 0 || b.Asleep[ia] != 0, frozenB = b.Static[ib] != 0 || b.Asleep[ib] != 0;
             if (!frozenA || !frozenB) continue;
-            if (ia < n) scratch.Shape[ia] = ShapeAt(b, ia);
+            if (ia < n) { scratch.Shape[ia] = ShapeAt(b, ia); if (b.Compound[ia] is not null) PlaceParts(b, ia, scratch.Shape[ia].Rotation); }
             scratch.Shape[ib] = ShapeAt(b, ib);
-            Collide(ia, ib, plane, settings.SpeculativeDistance, ref m, -1);
+            if (b.Compound[ib] is not null) PlaceParts(b, ib, scratch.Shape[ib].Rotation);
+            Collide(ShapeOf(b, ia, high), ShapeOf(b, ib, low), plane, settings.SpeculativeDistance, ref m, -1);
             var f = b.F;
             SoftVector3 pa = ia < n ? new(f[SoftBodyColumns.Px][ia], f[SoftBodyColumns.Py][ia], f[SoftBodyColumns.Pz][ia]) : default;
             for (int q = 0; q < m.Count; q++)
@@ -96,7 +98,7 @@ public sealed partial class SoftWorld
                 for (int r = 0; r < c.PointCount[k]; r++)
                     if (c.Points[k * 4 + r].Feature == m.Feature[q]) { impulse = c.Points[k * 4 + r].NormalImpulse; break; }
                 float sep = m.Separation[q];
-                list.Add(new(high, low, m.Feature[q], m.Normal, m.Point[q] - pa, sep, impulse, sep > 0f, sep));
+                list.Add(new(OwnerId(high, out _), OwnerId(low, out _), m.Feature[q], m.Normal, m.Point[q] - pa, sep, impulse, sep > 0f, sep));
             }
         }
     }

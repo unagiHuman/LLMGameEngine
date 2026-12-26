@@ -40,7 +40,7 @@
 | `SOFT_CONVEX_NOT_CLOSED` | どの辺も 2 つの面に逆向きで 1 回ずつ、になっていない（穴、向きの混ざった面） | 体積・重心・慣性と、内外の判定が閉じた形を要るため |
 | `SOFT_CONVEX_WINDING` | 全体が時計回り（法線が内向き） | cannon-es の約束と逆。黙って裏返さない |
 | `SOFT_CONVEX_NOT_PLANAR` | 面の頂点が 1 つの平面に無い（許す差は最大寸法の 2e-4） | 面の平面で接触点を切るため |
-| `SOFT_CONVEX_NOT_CONVEX` | 面の平面の外に頂点がある（同じ許す差） | 凹んだ形は当たりを求められない（凹んだ物は凸な部分に分けて別の体にする。複数の形の体は `COMPOUND` で止まる） |
+| `SOFT_CONVEX_NOT_CONVEX` | 面の平面の外に頂点がある（同じ許す差） | 凹んだ形は当たりを求められない（凹んだ物は凸な部分に分けて、1 つの体の複数の形にする） |
 | `SOFT_CONVEX_DEGENERATE` | 面積の無い面、体積の無い形 | |
 | `SOFT_SHAPE_RANGE`・`SOFT_INPUT_NOT_FINITE` | 重心からの各軸の半分の大きさが 0.005〜100 m の外、有限でない値 | 箱・円柱と同じ範囲 |
 - `Material`（`friction`・`restitution`、既定 −1）、`ContactMaterial`（`friction`・`restitution`）。組の値の決め方は cannon-es と同じ：両方の material に値（0 以上）があればその積、無ければ 2 つの `ContactMaterial`、それも無ければ `world.defaultContactMaterial`（friction 0.3、restitution 0）。値を後から変えてもよい（次の step から）。
@@ -48,6 +48,11 @@
 - `NaiveBroadphase`・`SAPBroadphase`・`GridBroadphase`・`GSSolver`・`SplitSolver` は作れるが何もしない（下の違い 9）。
 - メッシュ（J24d）：`new CANNON.Trimesh(vertices, indices)`（数の平らな配列、cannon-es と同じ）と `new CANNON.Heightfield(data, {elementSize})`（`data[x][y]` が local の (x·elementSize, y·elementSize) の高さ、表は local の +z。地面にするには体を x 軸の周りに −90° 回す。cannon-es と同じ）。質量 0（`Body.STATIC`）の体にだけ付けられる。作った時に engine が検査し、名前で止まる（`SOFT_MESH_VERTEX_COUNT`：頂点 3〜262,144・高さの場は 1 辺 2〜4,096 点、`SOFT_MESH_TRIANGLE_COUNT`：三角形 1〜262,144、`SOFT_MESH_INDEX`、`SOFT_MESH_DEGENERATE`：面積のある三角形が無い、`SOFT_SHAPE_RANGE`：座標 ±100,000 m の外・要素の大きさ 0.005〜100 m の外、`SOFT_INPUT_NOT_FINITE`。上限の理由は spec/physics-softstep-world-v1.md §18）。world 全体の三角形は 1,048,576、メッシュは 1,024 個まで（足す時に `SOFT_MESH_TRIANGLE_COUNT`・`SOFT_MESH_COUNT`）。箱・球・円柱・凸多面体の全てと当たり、ray も当たる。三角形の継ぎ目（平ら・へこんだ所）を滑る体は引っかからない。`Trimesh` の `setScale`・`getTrianglesInAABB`・`getVertex`・`getNormal`・`computeNormal`・`createTorus`・`calculateWorldAABB` など、`Heightfield` の `getHeightAt`・`getIndexOfPosition`・`getRectMinMax`・`setHeightValueAtIndex`・`update`・`updateMinValue/MaxValue` が使える。`setScale`・`setHeightValueAtIndex` の後は次の step（か ray）で engine の形を作り直し、体を足し直す（載っていた体は起きる）。three.js の `BufferGeometry` は `new CANNON.Trimesh(geometry.attributes.position.array, geometry.index.array)` で渡せる（index の無い geometry は `indices` に 0,1,2,… を渡す。同じ位置の頂点は engine がつなぐ）。
 - 拘束（J24d 段 3、SoftStep の joint）：`PointToPointConstraint(a, pivotA, b, pivotB, maxForce)`、`HingeConstraint(a, b, {pivotA, axisA, pivotB, axisB, maxForce, collideConnected})`（`enableMotor`・`disableMotor`・`setMotorSpeed`・`setMotorMaxForce`、`motorEquation`）、`DistanceConstraint(a, b, distance, maxForce)`（既定の距離は今の位置の距離）、`LockConstraint(a, b, {maxForce, collideConnected})`、`world.addConstraint`／`removeConstraint`、`enable`／`disable`、`collideConnected`、`equations[i].maxForce`・`minForce`・`enabled`（書く）と `multiplier`（前の tick のその行の力、読む）。pivot・軸・距離・力・motor は step の間に変えてよい（次の tick に送る）。`Spring(a, b, {restLength, stiffness, damping, localAnchorA/B, worldAnchorA/B})` は拘束ではなく、page が呼ぶ `applyForce()` が 2 体に力を掛ける（cannon-es と同じ使い方：`postStep` などで毎 step 呼ぶ）。
+- 1 つの体に複数の形：`body.addShape(shape, offset, orientation)`（球・箱・円柱・凸多面体、1 体に 1,024 個まで）。体の位置が重心（形をずらして重心を決める。cannon-es と同じ）、慣性は全ての形を包む箱の値（cannon-es と同じ）。形ごとの `material` と `collisionResponse = false`（その形だけ知らせる）が効く。`contact.si`・`sj`、`beginShapeContact` の `shapeA`・`shapeB`、ray の `result.shape` はその形。1 つの形の offset・向きも同じ。平面・メッシュは 1 つだけなら offset・向きを付けられる。
+- `ConeTwistConstraint(a, b, {pivotA, axisA, pivotB, axisB, angle, twistAngle, maxForce, collideConnected})`：点の拘束に、軸の開き `angle` とねじれ `twistAngle` の限界を足した物。`constraint.angle`・`twistAngle`（または `coneEquation.angle`・`twistEquation.maxAngle`）は後から変えてよい。
+- `RaycastVehicle({chassisBody, indexRightAxis, indexForwardAxis, indexUpAxis})`・`WheelInfo`・`Transform`：車輪が光線の車。`addWheel`・`setSteeringValue`・`applyEngineForce`・`setBrake`・`addToWorld`・`removeFromWorld`・`updateWheelTransform`・`wheelInfos[i].worldTransform` など、cannon-es の見本の書き方のまま。計算は Bullet の `btRaycastVehicle` の形。1 つの world の全ての車の光線は、1 step に 1 回の呼び出しでまとめて調べる。
+- `RigidVehicle({chassisBody})`：車輪も体の車（`HingeConstraint` でつなぐ）。`addWheel({body, position, axis})`・`setSteeringValue`・`setWheelForce`・`setMotorSpeed`・`disableMotor`・`getWheelSpeed`。
+- 見本 `pages/drive`（丘を走る車、椅子と机、看板、荷車）、試験 `eng/verify-js-vehicle.mjs <product>`。
 - engine だけの物：`CANNON.engineInfo(world)` → `{hash, stepMs, threads, describe}`。`CANNON.engineProfile(world, true)`（J24c）の後は `jsMs` も付く：page の thread が `world.step` の中で使った時間の部分ごとの合計（ms）。flush（preStep と page の変更の命令化、新しい体の追加を含む）、tick（native の step と状態の書き戻し）、read（状態を体へ）、events（接触の event、clearForces、postStep）、add（native への追加、flush の内数）、interpolate（frame の時間を渡した step の補間）。時計の呼び出しが確保するので既定は切る。
 
 ## 止まる所（`JS_PHYSICS_UNSUPPORTED_<名前>: ...`、使った所で例外）
@@ -59,19 +64,19 @@
 | `MESH_INTERNAL`・`HEIGHTFIELD_IMAGE` | cannon-es 内部の当たりの関数（`getConvexTrianglePillar`・`getTriangle`・`getLocalVertex` など）、`setHeightsFromImage`（page で画像を読んで `data` にする） |
 | `CONVEX_INTERNAL`・`CONVEX_CHANGE` | `ConvexPolyhedron` の cannon-es 内部の当たりの関数（`clipAgainstHull`・`findSeparatingAxis` など）、作った後の `transformAllPoints`（engine の形は作った時の頂点のまま） |
 | `CONE`・`CYLINDER_SEGMENTS` | 半径が 0.005 m 未満の `Cylinder`（円錐）、`numSegments` が 3〜32 以外（step の時） |
-| `COMPOUND`・`SHAPE_OFFSET` | 1 つの体に 2 つ目の形、形の offset・向き |
 | `DYNAMIC_PLANE`・`NO_SHAPE` | 質量のある平面、形の無い体（step の時） |
-| `CONE_TWIST_CONSTRAINT` | 円錐とねじれの限界の拘束（SoftStep に無い種類の joint。`HingeConstraint` か `PointToPointConstraint` を使う） |
 | `CONSTRAINT` | `new Constraint()`（自分の式の拘束）、拘束でない物の `world.addConstraint`（J24d） |
 | `EQUATION` | 式の `stiffness`・`relaxation`・`setSpookParams`（SoftStep の joint の硬さは 1 つ）、1 つの拘束の行で `maxForce` が違う・`minForce` が `-maxForce` でない・`enabled` が混ざる（joint の力の上限は 1 つ。step の時。J24d） |
-| `RAYCAST_VEHICLE`・`RIGID_VEHICLE`・`WHEEL_INFO`・`SPH_SYSTEM` | 乗り物・流体 |
-| `SHAPE_COLLISION_FILTER` | 形の `collisionFilterGroup/Mask` を既定から変えた（体は 1 つの形と 1 つの filter。体に設定する） |
+| `SPH_SYSTEM` | 流体 |
+| `COMPOUND_SHAPE` | 複数の形の体の中の `Plane`・`Trimesh`・`Heightfield`（step の時。別の静的な体にする） |
+| `VEHICLE_WORLD` | 体を world に入れる前の `vehicle.updateVehicle` |
+| `SHAPE_COLLISION_FILTER` | 形の `collisionFilterGroup/Mask` を既定から変えた（1 つの体の filter は 1 つ。体に設定する） |
 | `LINEAR_FACTOR`・`ANGULAR_FACTOR` | (1,1,1) 以外の linearFactor、(1,1,1)・(0,0,0) 以外の angularFactor |
 | `BODY_SLEEP`・`BODY_INTEGRATE` | `body.sleep()`（島ごとに自分で眠る）、`body.integrate()` |
 | `TIME_STEP`・`TIME_STEP_CHANGE`・`ALLOW_SLEEP_CHANGE` | 1/n 秒（n = 1〜1024）でない固定の時間、最初の step の後の固定の時間・`allowSleep` の変更 |
 | `MATERIAL_COUNT` | 1 つの world に 64 個以上の material |
 | `EULER_ORDER` | `toEuler` の YZX 以外 |
-| `EQUATION`・`FRICTION_EQUATION`・`NARROWPHASE`・`COLLISION_MATRIX`・`POOL`・`TRANSFORM` ほか | cannon-es の内部の部品 |
+| `EQUATION`・`FRICTION_EQUATION`・`NARROWPHASE`・`COLLISION_MATRIX`・`POOL` ほか | cannon-es の内部の部品 |
 
 SoftStep 自身の範囲外の値（大きすぎる箱、無限大など）は SoftStep の符号（`SOFT_SHAPE_RANGE` など）で止まる。
 `JS_PHYSICS_NOT_ENABLED`：C# 側で `JsPhysics.Enable()` していない game（SDK の game は js.props がする）。
@@ -113,6 +118,13 @@ SoftStep 自身の範囲外の値（大きすぎる箱、無限大など）は S
 33. **world から外した体の拘束は効かない**。`removeBody` で engine の joint は消え、拘束は `world.constraints` に残る。体を `addBody` で戻すと、次の step で joint を作り直す（累積の力は 0 から）。体を足し直す変更（形・質量・material の class を変える、平面・メッシュを動かす）でも joint は作り直す。
 34. **`Spring` の力は次の tick に掛かる**。`applyForce()` は体の `force`・`torque` に足すだけで、engine へは次の step の始めに送る（`postStep` で呼べば次の tick、cannon-es と同じ）。計算は page の float64。
 35. **拘束の 2 体は同じ島として眠り、起きる**（動的な体どうし。静的・kinematic の体とはつながない）。
+36. **接触の event は体の組ごと**。複数の形の体どうしが何か所で触れても `beginShapeContact` は 1 回で、形は最初に触れた組の物（cannon-es は形の組ごと）。
+37. **凸多面体を複数の形の 1 つにすると、体の位置の周りに回る**（1 つだけの時は 20 のとおり自分の重心の周り）。
+38. **`body.shapeOffsets`・`shapeOrientations` の直接の書き換え**は、複数の形の体とずれた形の体では次の step で効く。形が 1 つでずれの無い体では、`body.updateMassProperties()` を呼ぶと効く。
+39. **`ConeTwistConstraint` のねじれの 0** は、2 つの軸の接線（`Vec3.tangents`）が合う向き。`axisA` と `axisB` が違う時、接線の選び方が cannon-es と違うことがある。
+40. **車の力は次の step の力として掛かる**（cannon-es は速さに直接足す。1 step の結果は同じで、途中の substep に分かれる）。重力の分を先に打ち消すので、ブレーキを掛けた車や横向きの車は坂で滑り出さない（cannon-es は少しずつ滑る）。ブレーキの力は接地した車輪で分ける。
+41. **止めた車は眠る**（`allowSleep` の world）。エンジンの力・ハンドル・車輪の下の地面が変わると起きる。cannon-es の車は眠らない。
+42. **`RigidVehicle.setSteeringValue` は車軸を体の y 軸の周りに回す**（どの向きの軸でも同じ。cannon-es は軸が z の時の式）。
 
 ## SoftStep に足した入口（J24）
 

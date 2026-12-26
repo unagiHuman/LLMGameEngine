@@ -38,6 +38,7 @@ public sealed partial class SoftWorld
 
         // Wake (spec §10.1): the removed bodies' own islands, the sleeping islands of the bodies they
         // touched, and for a removed static body every sleeping island its box reaches.
+        int keyIds = AddRemovedParts(count);   // the pairs name a compound body by its shapes
         wakeCount = 0;
         for (int i = 0; i < n; i++)
             if (removeMark[i] != 0 && b.Asleep[i] != 0) MarkWake(b.Island[i]);
@@ -47,9 +48,9 @@ public sealed partial class SoftWorld
             if (c.PointCount[k] == 0) continue;
             ulong key = c.Keys[k];
             uint hiId = (uint)(key >> 32), loId = (uint)key;
-            bool hiGone = Array.BinarySearch(removeIds, 0, count, hiId) >= 0, loGone = Array.BinarySearch(removeIds, 0, count, loId) >= 0;
+            bool hiGone = Array.BinarySearch(removeIds, 0, keyIds, hiId) >= 0, loGone = Array.BinarySearch(removeIds, 0, keyIds, loId) >= 0;
             if (hiGone == loGone) continue;
-            int o = Find(hiGone ? loId : hiId);
+            int o = FindOwner(hiGone ? loId : hiId);
             if (o >= 0 && b.Asleep[o] != 0) MarkWake(b.Island[o]);
         }
         var f = b.F;
@@ -72,7 +73,8 @@ public sealed partial class SoftWorld
         int shift = 0;
         for (int i = 0; i < n; i++) { removeShift[i] = shift; if (removeMark[i] != 0) shift++; }
         b.RemoveMarked(removeMark);
-        c.RemoveIds(removeIds, count);
+        c.RemoveIds(removeIds, keyIds);
+        DropPartRanges(count);
         int w = 0;
         for (int r = 0; r < n; r++)
         {

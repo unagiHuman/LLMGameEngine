@@ -10,11 +10,19 @@ public readonly record struct SoftTouchingPair(ulong Key, SoftVector3 Normal, So
 {
     public uint IdA => (uint)(Key >> 32);
     public uint IdB => (uint)Key;
+    /// <summary>The first touching shape of a compound body A (its index; 0 for a body of one shape).</summary>
+    public int PartA { get; init; }
+    /// <summary>The first touching shape of a compound body B.</summary>
+    public int PartB { get; init; }
 }
 
 /// <summary>A ray hit (<see cref="SoftWorld.Raycast"/>): the body or plane id, the fraction of the segment (0..1) and the
 /// surface normal at the hit point.</summary>
-public readonly record struct SoftRayHit(uint Id, float Fraction, SoftVector3 Normal, bool IsPlane);
+public readonly record struct SoftRayHit(uint Id, float Fraction, SoftVector3 Normal, bool IsPlane)
+{
+    /// <summary>The shape of a compound body that was hit (its index; 0 for a body of one shape). Each shape hit is a hit.</summary>
+    public int Part { get; init; }
+}
 
 /// <summary>J24: changes between ticks that the JS physics entry (cannon-es shaped) needs: teleport, planes after
 /// construction, gravity, the touching pairs and rays. Each keeps the rules of the other author entries (checked
@@ -197,6 +205,7 @@ public sealed partial class SoftWorld
         if (plane.Id == 0) throw new SoftPhysicsException("SOFT_BODY_ID_ZERO", "body id 0 is reserved.");
         if (Find(plane.Id) >= 0 || PlaneIndex(plane.Id) >= 0) throw new SoftPhysicsException("SOFT_BODY_DUPLICATE", $"plane id {plane.Id} already exists.");
         CheckNotMeshId(plane.Id, "plane");   // J24d
+        CheckNotPartId(plane.Id, "plane");
         if (!plane.Normal.IsFinite() || !SoftMath.IsFinite(plane.Offset))
             throw new SoftPhysicsException("SOFT_INPUT_NOT_FINITE", $"plane {plane.Id} has a non-finite normal or offset.");
         float l2 = plane.Normal.LengthSquared();
@@ -243,7 +252,7 @@ public sealed partial class SoftWorld
         for (int k = 0; k < c.Count; k++)
         {
             if ((uint)(c.Keys[k] >> 32) != id) continue;
-            int i = Find((uint)c.Keys[k]);
+            int i = FindOwner((uint)c.Keys[k]);
             if (i < 0 || bodies.Asleep[i] == 0) continue;
             islands ??= [];
             if (!islands.Contains(bodies.Island[i])) islands.Add(bodies.Island[i]);
@@ -294,6 +303,12 @@ public sealed partial class SoftWorld
             if (count < pairs.Length) pairs[count] = new(c.Keys[k], n, point, pc);
             count++;
         }
+        if (HasCompounds && count <= pairs.Length)
+        {
+            // Pairs of shapes become pairs of their bodies; the mesh pairs stay last (the highest ids).
+            count = CollapsePartPairs(pairs, count);
+            if (meshStart >= 0) for (meshStart = 0; meshStart < count && pairs[meshStart].IdA < MeshTriangleIds;) meshStart++;
+        }
         // J24d: the pairs of mesh triangles become pairs of their mesh (when the span holds them all; else the raw count asks for more).
         if (meshStart >= 0 && count <= pairs.Length) count = CollapseMeshPairs(pairs, meshStart, count);
         return count;
@@ -330,6 +345,7 @@ public sealed partial class SoftWorld
                 || !Slab(from.Y, d.Y, f[SoftBodyColumns.FatMinY][i], f[SoftBodyColumns.FatMaxY][i], ref tmin, ref tmax)
                 || !Slab(from.Z, d.Z, f[SoftBodyColumns.FatMinZ][i], f[SoftBodyColumns.FatMaxZ][i], ref tmin, ref tmax)) continue;
             SoftVector3 c = new(f[SoftBodyColumns.Px][i], f[SoftBodyColumns.Py][i], f[SoftBodyColumns.Pz][i]);
+            if (b.Compound[i] is { } parts) { count = RaycastParts(parts, b.Id[i], c, SoftMatrix3.FromRotation(Rotation(b, i)), from, d, hits, count); continue; }
             float t; SoftVector3 normal;
             if (b.Kind[i] == (byte)SoftShapeKind.Sphere)
             {

@@ -65,6 +65,7 @@ public sealed partial class SoftWorld
         tickBodies = b; tickN = n; tickDt = 1f / settings.TickRate;
         integrateTicks = solveTicks = refreshTicks = 0;
         solvedPairs = 0;   // the manifold arrays are rewritten now: no diagnostics from them until accepted
+        ReserveParts(b);
         WakeJointed(b);   // J24d: before the frozen marks (a joint to a moving body wakes a sleeping island)
         SetSoftness();   // S7: before the workers (the in-place preparation reads it while one worker colours)
         BeginSleep(n);
@@ -121,6 +122,7 @@ public sealed partial class SoftWorld
             int s = blk * BodyBlock, e = Math2.Min(s + BodyBlock, n + 1);
             BeginTick(b, s, e);
             Refit(b, s, Math2.Min(e, n), dt, w);
+            if (partRanges.Length != 0) BeginParts(b, s, Math2.Min(e, n), dt);
         }
         Barrier(ref phase);
         if (w == 0) tBegin = Stopwatch.GetTimestamp();
@@ -684,7 +686,7 @@ public sealed partial class SoftWorld
         byte[] kin = scratch.Kin, asleep = b.Asleep;
         uint[] ids = b.Id, group = b.Group, mask = b.Mask;
         SweepBox[] boxes = sweepBoxes;
-        bool strips = stripCount > 1;
+        bool strips = stripCount > 1, parts = HasCompounds;
         for (int oi = start; oi < end; oi++)
         {
             ref readonly SweepBox bi = ref boxes[oi];
@@ -701,6 +703,7 @@ public sealed partial class SoftWorld
                 if (bj.MinY > bi.MaxY || bi.MinY > bj.MaxY || bj.MinZ > bi.MaxZ || bi.MinZ > bj.MaxZ) continue;
                 if (strips && Strip(SoftMath.Max(bi.MinZ, bj.MinZ)) != strip) continue;   // reported in its home strip only
                 if ((group[i] & mask[j]) == 0 || (group[j] & mask[i]) == 0) continue;   // J24b: collision filter
+                if (parts && (b.Compound[i] is not null || b.Compound[j] is not null)) { AddPartPairs(b, i, j, list); continue; }
                 int lowA = ids[i] < ids[j] ? i : j, highB = ids[i] < ids[j] ? j : i;
                 list.Add(((ulong)ids[lowA] << 32) | ids[highB], lowA, highB, -1);
             }
@@ -716,6 +719,7 @@ public sealed partial class SoftWorld
         float[] maxX = f[SoftBodyColumns.FatMaxX], maxY = f[SoftBodyColumns.FatMaxY], maxZ = f[SoftBodyColumns.FatMaxZ];
         byte[] frozen = scratch.Frozen;
         uint[] ids = b.Id, group = b.Group, mask = b.Mask;
+        bool parts = HasCompounds;
         for (int p = 0; p < planes.Length; p++)
         {
             SoftPlane plane = planes[p];
@@ -728,6 +732,7 @@ public sealed partial class SoftWorld
                 float ex = (maxX[i] - minX[i]) * 0.5f, ey = (maxY[i] - minY[i]) * 0.5f, ez = (maxZ[i] - minZ[i]) * 0.5f;
                 float lowest = pn.X * cx + pn.Y * cy + pn.Z * cz - (SoftMath.Abs(pn.X) * ex + SoftMath.Abs(pn.Y) * ey + SoftMath.Abs(pn.Z) * ez);
                 if (lowest > plane.Offset) continue;
+                if (parts && b.Compound[i] is not null) { AddPartPlanes(b, n, i, p, list); continue; }
                 list.Add(((ulong)plane.Id << 32) | ids[i], n, i, p);
             }
         }
@@ -769,14 +774,14 @@ public sealed partial class SoftWorld
             if (plane != -1) ia = n;
             else
             {
-                if (!haveLast || high != lastHigh) { lastHigh = high; lastA = Find(high); haveLast = true; }
+                if (!haveLast || high != lastHigh) { lastHigh = high; lastA = FindOwner(high); haveLast = true; }
                 ia = lastA;
             }
             int ib = -1;
             bool carried = false;
             if (ia >= 0 && frozen[ia] != 0)
             {
-                ib = Find(low);
+                ib = FindOwner(low);
                 carried = ib >= 0 && frozen[ib] != 0 && ((kin[ia] & asleep[ib]) | (kin[ib] & asleep[ia])) == 0
                     && Passes(ia, ib, plane);   // J24b: a filter changed since (SetCollision wakes, so this is only a guard)
             }
@@ -961,19 +966,21 @@ public sealed partial class SoftWorld
             pairActive[k] = 0;
             return;
         }
-        if (noCollide.Length != 0 && plane == -1 && NoCollide(key)) { next.PointCount[k] = 0; pairActive[k] = 0; return; }   // J24d
+        if (noCollide.Length != 0 && plane == -1 && NoCollide(b, ia, ib, key)) { next.PointCount[k] = 0; pairActive[k] = 0; return; }   // J24d
 
         SoftManifoldOut m = default;
-        if ((b.Sensor[ia] | b.Sensor[ib]) != 0 || (plane >= 0 && planes[plane].IsSensor))
+        ref readonly SoftShapeInfo sa = ref ShapeOf(b, ia, (uint)(key >> 32));
+        ref readonly SoftShapeInfo sb = ref ShapeOf(b, ib, (uint)key);
+        if ((b.Sensor[ia] | b.Sensor[ib]) != 0 || (plane >= 0 && planes[plane].IsSensor) || PartSensor(b, ia, ib, key))
         {
-            SensorPair(k, ia, ib, plane, ref m);
+            SensorPair(k, ia, ib, sa, sb, plane, ref m);
             return;
         }
         float margin = SoftMath.Min(settings.SpeculativeDistance + PairMotion(f, ia, ib) * dt, 1f);
         int prefer = previous >= 0 && old.PointCount[previous] > 0 ? Preferred(old.Points[previous * 4].Feature) : -1;
         HeldFeatures held = default;   // J24d: the last points' features (hull pairs keep near-tied choices)
         if (previous >= 0) for (int r = 0; r < old.PointCount[previous]; r++) held.Add(old.Points[previous * 4 + r].Feature);
-        int reference = Collide(ia, ib, plane, margin, ref m, prefer, held);
+        int reference = Collide(sa, sb, plane, margin, ref m, prefer, held);
         next.PointCount[k] = (byte)m.Count;
         if (m.Count == 0) { pairActive[k] = 0; return; }
         if (asleep[ia] != 0) pairWake[k] |= 1;
@@ -982,7 +989,7 @@ public sealed partial class SoftWorld
 
         int si = cursor++;
         pairSlot[k] = si;
-        FillManifold(f, k, ia, ib, plane, ref m, reference, w, manifolds, points, si);
+        FillManifold(b, k, ia, ib, sa, sb, plane, ref m, reference, w, manifolds, points, si);
         if (previous < 0) return;
         ref SoftSolverManifold sm = ref manifolds[si];
         // Warm start: impulses of the previous tick with the same feature id.
@@ -1017,10 +1024,10 @@ public sealed partial class SoftWorld
     // overlap wakes a sleeping side as a contact does. A pair whose sensor flag is cleared later starts from zero
     // impulses (HasAnchor 2 is not an anchor).
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    private void SensorPair(int k, int ia, int ib, int plane, ref SoftManifoldOut m)
+    private void SensorPair(int k, int ia, int ib, in SoftShapeInfo sa, in SoftShapeInfo sb, int plane, ref SoftManifoldOut m)
     {
         pairActive[k] = 0;
-        Collide(ia, ib, plane, 0f, ref m, -1);
+        Collide(sa, sb, plane, 0f, ref m, -1);
         var next = nextContacts;
         int count = 0;
         for (int q = 0; q < m.Count; q++)
@@ -1097,10 +1104,9 @@ public sealed partial class SoftWorld
         (feature & SoftCollide.FlagEdge) != 0 ? -1 : (feature & SoftCollide.FlagReferenceB) != 0 ? 1 : 0;
 
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    private int Collide(int ia, int ib, int plane, float margin, ref SoftManifoldOut m, int prefer, in HeldFeatures held = default)
+    private int Collide(in SoftShapeInfo sa, in SoftShapeInfo sb, int plane, float margin, ref SoftManifoldOut m, int prefer, in HeldFeatures held = default)
     {
-        ref readonly SoftShapeInfo sb = ref scratch.Shape[ib];
-        if (plane < -1) { CollideTriangle(plane, ib, margin, ref m, held); return 0; }   // J24d: a mesh triangle
+        if (plane < -1) { CollideTriangle(plane, sb, margin, ref m, held); return 0; }   // J24d: a mesh triangle
         if (plane >= 0)
         {
             SoftPlane p = planes[plane];
@@ -1109,7 +1115,6 @@ public sealed partial class SoftWorld
             else SoftCollide.PlaneSphere(p.Normal, p.Offset, sb, margin, ref m);
             return 0;
         }
-        ref readonly SoftShapeInfo sa = ref scratch.Shape[ia];
         if (sa.Kind == SoftShapeKind.Convex || sb.Kind == SoftShapeKind.Convex)
         {
             // J24c: pairs with a convex polyhedron.
@@ -1141,10 +1146,11 @@ public sealed partial class SoftWorld
     // The depth terms are relative to the current delta positions, so the same code serves
     // the start of the tick (delta 0) and a refresh within the substeps.
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    private void FillManifold(float[][] f, int k, int ia, int ib, int plane, ref SoftManifoldOut m, int reference, int w,
+    private void FillManifold(SoftBodyColumns b, int k, int ia, int ib, in SoftShapeInfo sa, in SoftShapeInfo sb, int plane, ref SoftManifoldOut m, int reference, int w,
         SoftSolverManifold[] manifolds, SoftSolverPoint[] points, int at)
     {
         var sc = scratch;
+        var f = b.F;
         float friction, restitution, rolling;
         if (plane >= 0)
         {
@@ -1170,7 +1176,7 @@ public sealed partial class SoftWorld
         if (pairFriction is { } pf)
         {
             // J24: the pair table replaces the combined friction and restitution (classes are fixed during the tick).
-            int e = (plane >= 0 ? planes[plane].MaterialClass : plane < -1 ? MeshOfPair(plane).MaterialClass : bodies.Material[ia]) * PairClasses + bodies.Material[ib];
+            int e = (plane >= 0 ? planes[plane].MaterialClass : plane < -1 ? MeshOfPair(plane).MaterialClass : MaterialClassOf(b, ia, (uint)(candidateKeys[k] >> 32))) * PairClasses + MaterialClassOf(b, ib, (uint)candidateKeys[k]);
             friction = pf[e];
             restitution = pairRestitution![e];
         }
@@ -1180,12 +1186,12 @@ public sealed partial class SoftWorld
         sm.Nx = m.Normal.X; sm.Ny = m.Normal.Y; sm.Nz = m.Normal.Z;
         sm.Friction = friction; sm.Restitution = restitution;
         sm.Reference = reference;
-        sm.Anchored = sc.Shape[ib].Kind != SoftShapeKind.Sphere && (plane != -1 || sc.Shape[ia].Kind != SoftShapeKind.Sphere) ? 1 : 0;
+        sm.Anchored = sb.Kind != SoftShapeKind.Sphere && (plane != -1 || sa.Kind != SoftShapeKind.Sphere) ? 1 : 0;
         // Rolling radius: the sphere's (the mean of both for two spheres).
-        bool sphereA = plane == -1 && sc.Shape[ia].Kind == SoftShapeKind.Sphere, sphereB = sc.Shape[ib].Kind == SoftShapeKind.Sphere;
+        bool sphereA = plane == -1 && sa.Kind == SoftShapeKind.Sphere, sphereB = sb.Kind == SoftShapeKind.Sphere;
         sm.Rolling = sphereA || sphereB ? rolling : 0f;
         pairActive[k] = (byte)(sm.Rolling > 0f ? 5 : m.Count);   // S7: 1..4 points, 5 rolling (the colour order, spec §16)
-        sm.RollRadius = sphereA && sphereB ? 0.5f * (sc.Radius[ia] + sc.Radius[ib]) : sphereA ? sc.Radius[ia] : sphereB ? sc.Radius[ib] : 0f;
+        sm.RollRadius = sphereA && sphereB ? 0.5f * (sa.Extent.X + sb.Extent.X) : sphereA ? sa.Extent.X : sphereB ? sb.Extent.X : 0f;
         sm.RollImpulse1 = 0f; sm.RollImpulse2 = 0f; sm.SpinImpulse = 0f;
         float ddx = sc.Dx[ib] - sc.Dx[ia], ddy = sc.Dy[ib] - sc.Dy[ia], ddz = sc.Dz[ib] - sc.Dz[ia];
         sm.BaseX = (f[SoftBodyColumns.Px][ib] - f[SoftBodyColumns.Px][ia]) - ddx;
@@ -1234,6 +1240,7 @@ public sealed partial class SoftWorld
             ref SoftShapeInfo s = ref sc.Shape[i];
             s.Center = new(f[SoftBodyColumns.Px][i], f[SoftBodyColumns.Py][i], f[SoftBodyColumns.Pz][i]);
             s.Rotation = new SoftMatrix3(sc.R00[i], sc.R01[i], sc.R02[i], sc.R10[i], sc.R11[i], sc.R12[i], sc.R20[i], sc.R21[i], sc.R22[i]);
+            if (partRanges.Length != 0 && b.Compound[i] is not null) PlaceParts(b, i, s.Rotation);
         }
     }
 
@@ -1268,7 +1275,8 @@ public sealed partial class SoftWorld
             float sweep = PairMotion(f, ia, ib) * dt;
             if (!(sweep > limit) && limit != 0f) continue;
             if ((b.Sensor[ia] | b.Sensor[ib]) != 0 || (plane >= 0 && planes[plane].IsSensor)) continue;   // J24b: sensors are tested once a tick
-            if (noCollide.Length != 0 && plane == -1 && NoCollide(candidateKeys[k])) continue;   // J24d: the two bodies of a joint that does not collide
+            if (PartSensor(b, ia, ib, candidateKeys[k])) continue;
+            if (noCollide.Length != 0 && plane == -1 && NoCollide(b, ia, ib, candidateKeys[k])) continue;   // J24d: the two bodies of a joint that does not collide
             float margin = SoftMath.Min(spec + PairMotion(f, ia, ib) * remaining, 1f);
             var manifolds = solveManifolds;
             var points = solvePoints;
@@ -1280,7 +1288,9 @@ public sealed partial class SoftWorld
             HeldFeatures held = default;
             for (int r = 0; r < kept; r++) held.Add(points[old.First + r].Feature);
             SoftManifoldOut m = default;
-            int reference = Collide(ia, ib, plane, margin, ref m, prefer, held);
+            ref readonly SoftShapeInfo sa = ref ShapeOf(b, ia, (uint)(candidateKeys[k] >> 32));
+            ref readonly SoftShapeInfo sb = ref ShapeOf(b, ib, (uint)candidateKeys[k]);
+            int reference = Collide(sa, sb, plane, margin, ref m, prefer, held);
             if (kept == 0 && m.Count == 0) continue;
             float roll1 = 0f, roll2 = 0f, rollZ = 0f, spin = 0f;
             if (kept > 0)
@@ -1301,7 +1311,7 @@ public sealed partial class SoftWorld
             refreshed++;
             next.PointCount[k] = (byte)m.Count;
             if (m.Count == 0) { manifolds[at].Count = 0; pairActive[k] = 0; if (wl >= 0) PackLane(wl >> 2, wl & 3, at); continue; }
-            FillManifold(f, k, ia, ib, plane, ref m, reference, w, manifolds, points, at);
+            FillManifold(b, k, ia, ib, sa, sb, plane, ref m, reference, w, manifolds, points, at);
             ref SoftSolverManifold sm = ref manifolds[at];
             SoftVector3 t1 = new(sm.T1x, sm.T1y, sm.T1z), t2 = new(sm.T2x, sm.T2y, sm.T2z);
             PrepareManifold(f, manifolds, points, at);

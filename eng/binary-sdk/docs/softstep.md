@@ -158,9 +158,16 @@ in id order (the result does not depend on the worker count), join the bodies' i
 At most 65,536 joints per world (4,096 awake joints take about 5–8 ms per tick on one worker). Stops: `SOFT_JOINT_ID`,
 `SOFT_JOINT_DUPLICATE`, `SOFT_JOINT_UNKNOWN`, `SOFT_JOINT_KIND`, `SOFT_JOINT_BODY`, `SOFT_JOINT_RANGE`, `SOFT_JOINT_CHANGE`,
 `SOFT_JOINT_COUNT`. A world with joints saves as `PHYSOFT5` (a joint table with the warm-start impulses after the
-`PHYSOFT4` layout); other worlds keep their bytes. No cone-twist joints, angle or distance limits, or springs.
+`PHYSOFT4` layout); other worlds keep their bytes. `ConeTwist` is a point joint
+whose axes may lean apart by `SwingLimit` and turn about each other by `TwistLimit` (radians; 0 = held, π = free). No hinge
+angle limits, distance limits, or springs.
 
-Not supported: cone-twist joints and joint limits, capsules, dynamic meshes, CCD, controllers, several threads; through `SoftRigidSession` also cylinders, kinematic
+Several shapes in one body: `SoftBodyDefinition.Shapes(id, SoftCompoundShape.Create(parts), mass, material)`, each
+`SoftCompoundPart(shape, halfExtents, offset, rotation)` a box, sphere, cylinder or convex polyhedron with its own material class
+and sensor flag (1..1,024 of them; body ids stay below 0x40000000). The body position is the centre of mass; the inertia is that of the box around
+all shapes. Worlds with either save as `PHYSOFT6`.
+
+Not supported: hinge limits, capsules, dynamic meshes, CCD, controllers, several threads; through `SoftRigidSession` also cylinders, kinematic
 bodies, triggers and collision filters. A shape other than box or sphere stops with `SOFT_SOLVER_UNSUPPORTED_SHAPE`; through
 `SoftRigidSession` each stops with its own `SOFT_SOLVER_UNSUPPORTED_<feature>` code (below).
 
