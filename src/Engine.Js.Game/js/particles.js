@@ -131,10 +131,13 @@ float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f)
 void main() {
   #include <logdepthbuf_fragment>
   vec4 color = vColor; vec2 p = vAt; float r = length(p);
+#ifdef PICTURE
+  float frame = floor(vFrame * 64. + .5) / 64.; // the same for all pixels: 11.9999 beside 12 would be another picture, and the smallest mip between them
+#endif
 #ifdef PACE
-  vec3 film = filmAt(vFrame, p * .5 + .5); float heat = filmHeat(film), burns = filmHides(heat);
+  vec3 film = filmAt(frame, p * .5 + .5); float heat = filmHeat(film), burns = filmHides(heat);
 #elif defined(PICTURE)
-  vec2 cell = vec2(mod(vFrame, grid.x), floor(vFrame / grid.x)), uv = p * .5 + .5; color *= texture2D(map, vec2((cell.x + uv.x) / grid.x, 1. - (cell.y + 1. - uv.y) / grid.y));
+  vec2 cell = vec2(mod(frame, grid.x), floor(frame / grid.x)), uv = p * .5 + .5; color *= texture2D(map, vec2((cell.x + uv.x) / grid.x, 1. - (cell.y + 1. - uv.y) / grid.y));
 #elif SHAPE == 0
   float s = max(0., 1. - r * r); color.a *= s * s;
 #elif SHAPE == 1
