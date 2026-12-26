@@ -93,7 +93,7 @@ export class World {
     this.build = (x, z) => info.squares[keyOf(x, z)] ? get(`${x}_${z}.glb`) : null;
     this.far = Object.values(info.squares).includes(2) ? async (x, z) => { if (info.squares[keyOf(x, z)] !== 2) return null; const g = await get(`far/${x}_${z}.glb`); g.traverse(o => { if (o.isMesh) { const {side} = o.material; if (!plain[side]) this.keep(plain[side] = new THREE.MeshStandardMaterial({vertexColors: true, flatShading: true, roughness: 1, side})); o.material = plain[side]; } }); return g; } : null;
     /** What belongs to no square (the sun, cameras), in the scene already; null when there is none. */
-    const common = info.common ? await get(info.common) : null; if (this.ended) { if (common) for (const r of resourcesOf(common)) r.dispose?.(); return this; } this.common = common; if (common) this.scene.add(common); return this;
+    const common = info.common ? await get(info.common) : null; if (this.ended) { this.common = common; this._common(); return this; } this._common(); this.common = common; if (common) this.scene.add(common); return this;
   }
   /** The square of a place: {x, z, group (null when it is not there), local: the place seen from its middle}. */
   at(place) { const x = Math.round(place.x / this.size), z = Math.round(place.z / this.size), n = this.squares.get(keyOf(x, z))?.near; return {x, z, group: n?.state === 'there' ? n.group : null, local: new THREE.Vector3(place.x - x * this.size, place.y, place.z - z * this.size)}; }
@@ -104,8 +104,12 @@ export class World {
   /** Makes a square again (all: without x and z), with what was saved. */
   rebuild(x = null, z = null) { for (const s of [...this.squares.values()]) if (x === null || s.x === x && s.z === z) for (const kind of ['near', 'far']) this._drop(s, kind); }
   /** The end of this world, also in the middle of load, open or a build: what they still bring is given back at once, load and open return. update does nothing any more. */
-  dispose() { if (this.ended) return; this.ended = true; this.rebuild(); this._empty(); this.nav?.work(Infinity); this.squares.clear(); if (this.probe) { this.probe.removeFromParent(); this.probe = null; } this.target?.dispose(); this.plain?.dispose(); }
+  dispose() { if (this.ended) return; this.ended = true; this.rebuild(); this._common(); this._empty(); this._unpin(); this.nav?.work(Infinity); this.squares.clear(); if (this.probe) { this.probe.removeFromParent(); this.probe = null; } this.target?.dispose(); this.plain?.dispose(); }
 
+  // What open brought for no square goes with the next open or the end.
+  _common() { const c = this.common; this.common = null; if (!c) return; this.scene.remove(c); for (const r of resourcesOf(c)) if (!this.uses.has(r)) r.dispose?.(); }
+  // The shaders kept for the next square (_free) are given up as three.js does it with the last material (WebGLPrograms.releaseProgram).
+  _unpin() { const all = this.renderer?.info?.programs; for (const q of this.pinned ?? []) if (--q.usedTimes === 0 && all) { const k = all.indexOf(q); if (k >= 0) { all[k] = all[all.length - 1]; all.pop(); } q.destroy?.(); } this.pinned = null; }
   _empty() { while (this.trash.length) this.trash.shift()(); }
 
   _step(at, look, budget, starts) {
@@ -189,7 +193,7 @@ export class World {
   // Gives back what no other square uses.
   _free(group, held) {
     // three.js would throw away a shader with its last material, and make it again for the next square: each is counted once more.
-    this.trash.push(() => { this.pinned ??= new WeakSet(); for (const q of this.renderer?.info?.programs ?? []) if (!this.pinned.has(q)) { this.pinned.add(q); q.usedTimes++; } });
+    this.trash.push(() => { if (this.ended) return; this.pinned ??= new Set(); for (const q of this.renderer?.info?.programs ?? []) if (!this.pinned.has(q)) { this.pinned.add(q); q.usedTimes++; } });
     for (const r of held) this.trash.push(() => { const n = this.uses.get(r) - 1; if (n > 0) { this.uses.set(r, n); return; } this.uses.delete(r); this.sent.delete(r); r.dispose?.(); });
   }
 }

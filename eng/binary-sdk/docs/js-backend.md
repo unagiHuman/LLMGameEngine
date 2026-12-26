@@ -155,13 +155,25 @@ antialiasing. Copy `examples/js-upscale/src/picture.js` and call `picture.render
 ## Browser build
 
 `publish-js-web.ps1 -Project <game> -OutputDirectory <new folder>` (`engine web <folder>`) writes the game as static files with
-relative paths: upload the folder as it is (itch.io, any web server; no special headers). The page's import map gets the
-entries it lacks (`three`, `three/webgpu`, `three/tsl`, `three/addons/`, `engine/compute`, `engine/motion`, and the game's npm packages). What only the engine has does not
+relative paths: upload the folder as it is (itch.io, any web server; no special headers). The import map of every page gets the
+entries it lacks (`three`, `three/webgpu`, `three/tsl`, `three/addons`, `three/addons/`, `engine/compute`, `engine/motion`, and the game's npm packages). What only the engine has does not
 run there: C# (`Step`, `Tick`, offload falls back to its JavaScript), `engine/physics`. A page with kernels needs a browser
 with WebGPU (`JS_COMPUTE_UNAVAILABLE` otherwise).
 Everything in `src` becomes public, except what only the making of the game needs: source maps, TypeScript, `.md` notes, keys, sources of
 pictures (`.psd`, `.blend` ...), names that start with a dot. `JS_WEB_LEFT_OUT` names them; `-Include 'src/data/*.md'` takes some along.
 Look through the folder before you upload it: a secret in a `.js`, `.json` or `.txt` file is not noticed. `-Html` is a page in `src`.
+
+- What the pages import is followed, and a warning names what a browser would not find: `JS_WEB_IMPORT` (a name that is in no import map),
+  `JS_WEB_FILE_MISSING` (also a file whose name differs in capitals), `JS_WEB_EXTERNAL` (loaded from another server). Names that a script puts
+  together (`import('./' + name)`) and files it fetches are not followed.
+- `-Product <folder>` takes a product of `build-game.ps1` instead of building one; it has to be of this game as it is now
+  (`JS_WEB_PRODUCT_OTHER`, `JS_WEB_PRODUCT_OLD`). When something stops, no folder is left.
+- `-Slim` leaves out what no page imports of three.js (358 files, 9.4 MB in all; the js-online example keeps 4). Decoders and fonts stay when a script names
+  their folder (`examples/jsm/libs/draco/`). Try such a game to its end before you publish it. Without `-Slim` all of three.js goes along.
+- What a browser does differently, for every game: sound starts only after a click or a key; `requestFullscreen` and `requestPointerLock`
+  work only there too, and both and `navigator.getGamepads` may be refused in a frame of another site (itch.io), so catch it and keep the
+  keyboard; a hidden page gets no animation frames, and the first one after it a long time step, so limit the step; and
+  `devicePixelRatio` changes with the monitor and the zoom, so set it in `resize` too. The examples do these.
 
 ## three.js
 
@@ -355,7 +367,7 @@ for (const t of [sceneRT, small, null]) discardTarget(renderer, t);   // null: t
   (ping-pong), a shadow map or mirror that is not drawn every frame, and a target that several `render()` calls still add to.
 - It is `gl.invalidateFramebuffer`, which raw WebGL2 code may call itself; browsers accept it too. three.js calls it for the
   samples on its own only on Quest. Cube, array, 3D and mipmapped targets keep their memory.
-- A draw, `readPixels` or `blitFramebuffer` that uses a target between the call and the next drawing gets zeros, and the
+- Only the engine says so when it was wrong; a browser shows what its driver left there. A draw, `readPixels` or `blitFramebuffer` that uses a target between the call and the next drawing gets zeros, and the
   `unsupported` list and stderr name it (`WEBGL2_DISCARDED_TARGET_READ`, with its size and format).
 - The engine finds places as the targets come; when a frame's order has been the same for 30 frames it computes the smallest
   arrangement and moves to it, so memory is briefly higher then. What nothing used for 120 frames is freed.

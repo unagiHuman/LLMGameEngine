@@ -62,4 +62,15 @@ assert(unseen > 300 && left > unseen * .6, `${left} of ${unseen}`);
   const glass = new THREE.Mesh(new THREE.BoxGeometry(12, 8, 1), new THREE.MeshBasicMaterial({transparent: true})); scene.add(glass); assert.throws(() => occlusion.add(glass), /JS_OCCLUSION_SEE_THROUGH/); occlusion.add(glass, {geometry: new THREE.BoxGeometry(12, 7, .5)}); assert(!render(scene, camera).drawn.has(behind));
   assert.throws(() => new Occlusion(scene), /JS_OCCLUSION_TWICE/); assert.throws(() => new Occlusion(new THREE.Group()), /JS_OCCLUSION_SCENE/); assert.throws(() => occlusion.add(new THREE.Group()), /JS_OCCLUSION_OBJECT/);
 }
+{ // A wall that is not drawn, or turned to glass, hides nothing from then on, and one with other points stands where they are.
+  const scene = new THREE.Scene(), occlusion = new Occlusion(scene), camera = new THREE.PerspectiveCamera(50, 1.5, .1, 100), skin = new THREE.MeshBasicMaterial(), wall = new THREE.Mesh(new THREE.BoxGeometry(8, 8, 1), skin), behind = new THREE.Mesh(new THREE.SphereGeometry(1), solid); camera.position.z = 10; behind.position.z = -5; scene.add(wall, behind); occlusion.add(wall);
+  const hidden = () => !render(scene, camera).drawn.has(behind); assert(hidden()); for (const [name, off, on] of [['visible', false, true], ['transparent', true, false], ['alphaTest', .5, 0], ['depthWrite', false, true], ['colorWrite', false, true]]) { skin[name] = off; assert(!hidden(), name); skin[name] = on; assert(hidden(), name); }
+  wall.material = [skin, solid]; assert(hidden()); skin.visible = false; assert(!hidden()); skin.visible = true; wall.material = skin; assert(hidden());
+  const old = wall.geometry.attributes.position, moved = old.clone().translate?.(0, 0, 0) ?? old.clone(); for (let i = 0; i < moved.count; i++) moved.setX(i, moved.getX(i) + 40); moved.version = old.version; wall.geometry.setAttribute('position', moved); wall.geometry.computeBoundingSphere(); assert(!hidden(), 'other points, same version'); wall.geometry.setAttribute('position', old); wall.geometry.computeBoundingSphere(); assert(hidden());
+  const box = {geometry: new THREE.BoxGeometry(8, 8, .5)}; skin.transparent = true; occlusion.add(wall, box); assert(hidden()); skin.visible = false; assert(!hidden(), 'a shape given for what is not drawn');
+}
+{ // discardTarget: what is given up, and which targets stay.
+  const {discardTarget} = await import('../src/Engine.Js.Game/js/targets.js'), log = [], gl = {READ_FRAMEBUFFER: 1, READ_FRAMEBUFFER_BINDING: 2, COLOR_ATTACHMENT0: 10, DEPTH_ATTACHMENT: 4, DEPTH_STENCIL_ATTACHMENT: 5, getParameter: () => 'before', bindFramebuffer: (t, b) => { gl.now = b; }, invalidateFramebuffer: (t, l) => log.push(gl.now + ':' + l)}, give = t => { log.length = 0; discardTarget({getContext: () => gl, properties: {get: () => ({__webglFramebuffer: 'f'})}}, t); return log.join(); };
+  assert.equal(give(new THREE.WebGLRenderTarget(2, 2)), 'f:10,4'); assert.equal(give(new THREE.WebGLArrayRenderTarget(2, 2, 3)), ''); assert.equal(give(new THREE.WebGL3DRenderTarget(2, 2, 3)), '');
+}
 console.log(`JS_OCCLUSION PASS ${tested} things in view: ${left} of the ${unseen} out of sight were left out, none in sight`);
