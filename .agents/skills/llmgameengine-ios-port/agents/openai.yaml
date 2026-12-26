@@ -1,0 +1,4 @@
+interface:
+  display_name: "iPhone への移植"
+  short_description: "JIT が効く環境のゲームを iPhone で動かし、軽くする"
+  default_prompt: "$llmgameengine-ios-port このゲームを iPhone に対応させてください。"
