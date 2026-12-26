@@ -1,3 +1,4 @@
+using Engine.Rendering.WebGL2;
 #nullable disable
 using System.Globalization;
 using System.Numerics;
@@ -24,7 +25,12 @@ switch (args.FirstOrDefault())
 }
 
 /// <summary>The game's C# hooks for a page query, one set for each page that starts.</summary>
-internal static class Tool { public static Func<string, JsGameOptions> Game = _ => new(); public static Action Dropped = () => { }; }
+internal static class Tool { public static Func<string, JsGameOptions> Game = _ => new() { Upscale = Upscale, UpscaleSharpness = Sharpness };
+    // UPSCALE=fsr1 or fsr1:<sharpness 0..1>: JsGameOptions.Upscale of a game without C# hooks of its own.
+    static readonly string[] upscale = Environment.GetEnvironmentVariable("UPSCALE")?.Split(':');
+    public static CanvasUpscale Upscale => upscale is null ? CanvasUpscale.Linear : Enum.Parse<CanvasUpscale>(upscale[0], true);
+    public static double Sharpness => upscale is { Length: > 1 } ? double.Parse(upscale[1], CultureInfo.InvariantCulture) : 0.8;
+    public static Action Dropped = () => { }; }
 
 internal static partial class Screen
 {
@@ -128,9 +134,11 @@ internal static partial class Screen
         }
         // 2. An iPhone's screen: three pixels per point, drawn at two; fingers, pause, a new size, real sound.
         (width, height) = (2868, 1320); layer = Layer(width, height, 3);
-        using (var game = new JsScreenGame(layer, width, height, 3, new() { Folder = folder, Query = query, Game = Tool.Game(query), RecordPipelines = true }))
+        // With an upscaler (JsGameOptions.Upscale) the picture has the screen's size.
+        var hooks = Tool.Game(query); bool whole = hooks.Upscale != CanvasUpscale.Linear;
+        using (var game = new JsScreenGame(layer, width, height, 3, new() { Folder = folder, Query = query, Game = hooks, RecordPipelines = true }))
         {
-            Check($"draws {game.RenderSize}", game.RenderSize == (1912, 880));
+            Check($"draws {game.RenderSize}", game.RenderSize == (whole ? (2868, 1320) : (1912, 880)));
             var script = new List<double>(); byte[] before = null;
             void Play(int count, Func<int, List<PointerSample>> fingers = null)
             { for (int i = 0; i < count; i++) { game.Frame(fingers?.Invoke(i) ?? none, 1 / 60.0); script.Add(game.ScriptMilliseconds); Between(.004); } }
@@ -150,7 +158,7 @@ internal static partial class Screen
             game.Resume(); game.SoundAllowed(true); Thread.Sleep(300); if (hasSound) Check($"the sound comes back ({game.SoundFrames - sound})", game.SoundFrames > sound);
             game.SoundLost(); Thread.Sleep(300); if (hasSound) Check($"a new sound device ({game.SoundFrames})", game.SoundFrames > 0);
             (width, height) = (2400, 1200); Layer(width, height, 3, layer); game.Resize(width, height, 3); Play(30); Shot("phone-resized");
-            Check($"a new size draws {game.RenderSize}", game.RenderSize == (1600, 800));
+            Check($"a new size draws {game.RenderSize}", game.RenderSize == (whole ? (2400, 1200) : (1600, 800)));
             for (int i = 0; i < 8; i++) { Play(30); Between(.3); } // garbage collections happen here
             script.Sort(); Console.WriteLine($"script {script[script.Count / 2]:F2} ms median, {script[(int)(script.Count * .95)]:F2} ms 95 %, GPU {game.GpuMilliseconds:F2} ms");
             Check($"no page errors ({game.Errors})", game.Errors == 0);

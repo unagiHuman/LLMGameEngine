@@ -684,7 +684,8 @@ public sealed unsafe partial class ForwardRenderer
 #if SHADER_DEVELOPMENT_WORKER
         using (FirstFrameStage(DevelopmentFirstFrameTiming.Stage.InputValidation))
 #endif
-        if(preparedFrame is null){if(preparedSource)ValidateIsolatedVertices(input);else ForwardFrameValidation.Validate(input);_cpuFrameValidations++;}
+        // PrepareGpuFrameAssets has just validated the same value input of a local frame.
+        if(preparedFrame is null&&!RecordingLocalFrame){if(preparedSource)ValidateIsolatedVertices(input);else ForwardFrameValidation.Validate(input);_cpuFrameValidations++;}
         var viewInput = input;
         string? taaViewReset = UsesForwardTaa && TemporalMotionPrevious is not null
             ? ForwardTaaViewDiscontinuity(input.Scene.Views)

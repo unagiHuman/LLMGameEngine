@@ -12,7 +12,9 @@ internal sealed class SpirvPackage
     // magic(8) rules sha256(32) count(4), then per shader key(32) words(4) payload; sha256 of all before it(32).
     private static readonly byte[] Magic = "WGL2PKG1"u8.ToArray();
     private readonly Dictionary<string, (int At, int Words)> index = new(StringComparer.Ordinal);
-    private readonly Microsoft.Win32.SafeHandles.SafeFileHandle file; // read again for each shader: the whole package need not stay in memory
+    // Read again for each shader: the whole package need not stay in memory. Open only while reading: .NET locks every file it holds open,
+    // and iOS ends an app that is put to sleep with a file lock (0xDEAD10CC).
+    private readonly (long Length, DateTime Written) state;
     public int Count => index.Count;
     public string Path { get; }
 
@@ -24,7 +26,7 @@ internal sealed class SpirvPackage
     {
         Path = System.IO.Path.GetFullPath(path);
         if (!File.Exists(Path)) throw new InvalidOperationException("WEBGL2_SHADER_PACKAGE_MISSING: " + Path);
-        file = File.OpenHandle(Path, share: FileShare.Read | FileShare.Delete); var b = new byte[checked((int)RandomAccess.GetLength(file))]; Read(b, 0);
+        byte[] b; using (var file = Open()) { state = State(file); b = new byte[checked((int)state.Length)]; Read(file, b, 0); }
         InvalidOperationException Bad(string why) => new("WEBGL2_SHADER_PACKAGE_REFUSED: " + Path + ": " + why);
         if (b.Length < 76 || !b.AsSpan(0, 8).SequenceEqual(Magic)) throw Bad("not a shader package");
         if (!SHA256.HashData(b.AsSpan(0, b.Length - 32)).AsSpan().SequenceEqual(b.AsSpan(b.Length - 32))) throw Bad("damaged (checksum)");
@@ -40,8 +42,15 @@ internal sealed class SpirvPackage
     public uint[] Find(string text, out string name) => FindName(name = Key(text));
     /// <summary>By the key itself. Any thread.</summary>
     public uint[] FindName(string name) => index.TryGetValue(name, out var e) ? Words(e.At, e.Words) : null;
-    private uint[] Words(int at, int count) { var words = new uint[count]; Read(System.Runtime.InteropServices.MemoryMarshal.AsBytes(words.AsSpan()), at); return words; }
-    private void Read(Span<byte> to, long at)
+    private uint[] Words(int at, int count)
+    {
+        using var file = Open(); var words = new uint[count];
+        if (State(file) != state) throw new InvalidOperationException("WEBGL2_SHADER_PACKAGE_REFUSED: " + Path + ": the file changed while the game runs; start the game again");
+        Read(file, System.Runtime.InteropServices.MemoryMarshal.AsBytes(words.AsSpan()), at); return words;
+    }
+    private Microsoft.Win32.SafeHandles.SafeFileHandle Open() => File.OpenHandle(Path, share: FileShare.Read | FileShare.Delete);
+    private static (long, DateTime) State(Microsoft.Win32.SafeHandles.SafeFileHandle file) => (RandomAccess.GetLength(file), File.GetLastWriteTimeUtc(file));
+    private void Read(Microsoft.Win32.SafeHandles.SafeFileHandle file, Span<byte> to, long at)
     {
         for (int n; to.Length > 0; to = to[n..], at += n)
             if ((n = RandomAccess.Read(file, to, at)) == 0) throw new InvalidOperationException("WEBGL2_SHADER_PACKAGE_REFUSED: " + Path + ": the file became shorter while the game runs");
@@ -64,7 +73,6 @@ internal sealed class SpirvPackage
         {
             var old = new SpirvPackage(path, unfused);
             foreach (var (key, e) in old.index) all[key] = old.Words(e.At, e.Words);
-            old.file.Dispose();
         }
         foreach (var (text, words) in shaders) all[Key(text)] = words;
         using var to = new MemoryStream(); var number = new byte[4];

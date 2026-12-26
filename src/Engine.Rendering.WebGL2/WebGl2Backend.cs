@@ -57,6 +57,11 @@ public sealed record WebGl2BackendOptions
     /// WebGL default framebuffer is the engine output itself while the canvas has the output's size (else the canvas is
     /// scaled into it). Off (the default): the canvas is copied over the output after the engine's own passes.</summary>
     public bool DrawsWholeFrame { get; init; }
+    /// <summary>With <see cref="DrawsWholeFrame"/>: how a canvas smaller than the output is enlarged into it. A canvas of the
+    /// output's size, or larger, is never changed by it.</summary>
+    public CanvasUpscale Upscale { get; init; }
+    /// <summary>0..1: how sharp <see cref="CanvasUpscale.Fsr1"/> makes the picture.</summary>
+    public double UpscaleSharpness { get; init; } = 0.8;
     /// <summary>Optional folder for the translated GLSL of every program (diagnostics).</summary>
     public string GlslDirectory { get; init; }
     /// <summary>Optional SPIR-V disk cache folder (off by default). Keyed by the translated GLSL; see <see cref="SpirvDiskCache"/>.</summary>
@@ -151,6 +156,8 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
     /// <see cref="WebGl2BackendOptions.PipelineList"/> (an existing one at that path is kept and extended). Returns how many are in it.</summary>
     public int WritePipelineList(string path) { lock (frames) return Engine.Rendering.WebGL2.PipelineList.Write(path, used ?? throw new InvalidOperationException("WEBGL2_PIPELINES_NOT_RECORDED: set WebGl2BackendOptions.RecordPipelines")); }
     private readonly List<string> used; private readonly string listPath; private readonly int outputHeight; private PipelineList prepared;
+    /// <summary>Any thread: no new pipeline of <see cref="WebGl2BackendOptions.PipelineList"/> is begun while the app is away; those being made are finished.</summary>
+    public void HoldPipelineList(bool hold) => prepared?.Hold(hold);
     /// <summary>The work of <see cref="WebGl2BackendOptions.PipelineList"/> so far, or null without one.</summary>
     public string PipelineListSummary => prepared is not { } l ? null : string.Create(System.Globalization.CultureInfo.InvariantCulture,
         $"{l.Made}/{l.Count} made{(l.Seconds > 0 ? $" in {l.Seconds:F1} s" : "")}, {l.Taken} taken, {l.Waited} waited for ({l.WaitedMilliseconds:F0} ms), {l.Failed} failed{(l.Problem != null ? ": " + l.Problem : "")}; on demand {PipelineCreateMilliseconds:F0} ms");
@@ -180,6 +187,9 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
     public WebGl2Backend(WebGl2BackendOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
+        if (!Enum.IsDefined(options.Upscale) || !(options.UpscaleSharpness is >= 0 and <= 1)) throw new ArgumentOutOfRangeException(nameof(options), $"WEBGL2_UPSCALE: {options.Upscale}, sharpness {options.UpscaleSharpness} (0..1)");
+        if (options.Upscale != CanvasUpscale.Linear && !options.DrawsWholeFrame) throw new ArgumentException("WEBGL2_UPSCALE_WHOLE_FRAME: Upscale needs DrawsWholeFrame", nameof(options));
+        canvasUpscale = options.Upscale; sharpness = (float)options.UpscaleSharpness;
         breakdown = options.RecordBreakdown;
         timing = options.PassTimestamps; drawTiming = options.PassTimestamps && options.DrawTimestamps;
         wholePasses = options.WholePasses ?? (AppContext.TryGetSwitch("Engine.WebGL2.WholePasses", out bool whole) ? whole : AppleHost.IsCurrent);
@@ -194,6 +204,7 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
     }
 
     private readonly bool wholePasses, transientTargets;
+    private readonly CanvasUpscale canvasUpscale; private readonly float sharpness;
     /// <summary>Render passes recorded so far (every frame).</summary>
     public int RenderPasses => executor?.Passes ?? 0;
     internal override ForwardRecorderDeviceRequest DeviceRequest => request;
@@ -295,9 +306,26 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
 
     /// <summary>Game thread: a new page loads beside the drawing one. Its programs link into a separate map, which its
     /// first frame (<see cref="WebGl2CommandFrame.ResetContext"/>) makes current. <see cref="AbandonContext"/> if it fails.</summary>
-    public void BeginContext() => linking = new();
-    /// <summary>Game thread: the loading page failed; the drawing page keeps its programs and state.</summary>
-    public void AbandonContext() => linking = null;
+    public void BeginContext() { linking = new(); trial = true; }
+    /// <summary>Game thread, no frame in flight: the loading page failed; the drawing page goes on with its programs and state, also when
+    /// the other one drew while it loaded (a readPixels in its module).</summary>
+    public void AbandonContext()
+    {
+        linking = null; trial = false;
+        if (previous is not { } kept) return;
+        if (executor != null) retired.Enqueue(executor);
+        (executor, programs) = kept; previous = null;
+    }
+    /// <summary>Game thread, no frame in flight: the loaded page takes over; nothing goes back to the one before.</summary>
+    public void CommitContext()
+    {
+        trial = false;
+        if (previous is { } old && old.Executor != null) retired.Enqueue(old.Executor);
+        previous = null;
+    }
+    // While a page loads (trial): the state it replaced, if it drew already.
+    private bool trial; private (Executor Executor, ConcurrentDictionary<int, GlProgram> Programs)? previous;
+    private readonly ConcurrentQueue<Executor> retired = new();
 
     /// <summary>Native bytes currently recorded under <see cref="Owner"/> in the engine device ledger.</summary>
     public long LedgerBytes => deviceKey is null ? 0 : ForwardRenderer.RecorderLedgerBytes(deviceKey, Owner);
@@ -311,8 +339,9 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
         int slot = Slot(frame.Slot);
         gpu.BeginSlot(slot, frame.Command);
         frames.TryDequeue(out var work);
+        while (retired.TryDequeue(out var done)) gpu.Later(done.Dispose);
         if (work != null && work.ResetContext) ResetContext(work.Programs);
-        executor ??= new Executor(gpu, id => programs[id], initialWidth, initialHeight) { Forgotten = p => ((ICollection<KeyValuePair<int, GlProgram>>)programs).Remove(new(p.Id, p)), UsesTransientTargets = transientTargets, Breakdown = breakdown ? new long[Executor.BreakdownNames.Length] : null };
+        if (executor == null) { var own = programs; executor = new Executor(gpu, id => own[id], initialWidth, initialHeight) { Forgotten = p => ((ICollection<KeyValuePair<int, GlProgram>>)own).Remove(new(p.Id, p)), UsesTransientTargets = transientTargets, CanvasScaler = canvasUpscale == CanvasUpscale.Fsr1 ? new CanvasUpscaler(gpu, sharpness) : null, Breakdown = breakdown ? new long[Executor.BreakdownNames.Length] : null }; }
         executor.NewCommands(); executor.UpscaleCode = upscale; executor.Prepared = prepared; executor.PipelineNames = used;
         if (wholeFrame) executor.BeginOutput(frame.Output, frame.Width, frame.Height, frame.OutputLayout);
         if (work != null)
@@ -338,7 +367,7 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
     {
         var old = executor;
         executor = null;
-        if (old != null) gpu.Later(old.Dispose);
+        if (trial) previous = (old, programs); else if (old != null) gpu.Later(old.Dispose);
         programs = next;
         ContextResets++;
     }
@@ -360,6 +389,8 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
     {
         if (Detached) return;
         prepared?.Dispose();
+        while (retired.TryDequeue(out var done)) done.Dispose();
+        previous?.Executor?.Dispose(); previous = null;
         executor?.Dispose();
         gpu?.Dispose();
         executor = null;

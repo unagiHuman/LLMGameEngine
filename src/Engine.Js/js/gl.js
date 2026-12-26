@@ -28,6 +28,7 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     const count = len || (v.length - off);
     return new Uint8Array(v.buffer, v.byteOffset + off * es, count * es);
   };
+  // A command counts from its last word on (p = q): an argument that throws half way (null for an array) leaves none of it.
   // op + header words + byte payload (inline when small, else passed by reference on a flush)
   function withData(op, header, bytes) {
     ops++;
@@ -35,22 +36,23 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     if (bytes && n > INLINE_MAX) { // copied by C# into this frame's arena now; JS may change the array afterwards
       room(header.length + 4);
       const off = host.big(bytes);
-      I[p++] = op; for (const h of header) I[p++] = h; I[p++] = -1; I[p++] = off; I[p++] = n;
+      let q = p; I[q++] = op; for (const h of header) I[q++] = h; I[q++] = -1; I[q++] = off; I[q++] = n; p = q;
       extBytes += n;
       return;
     }
     room(header.length + 2 + words);
-    I[p++] = op; for (const h of header) I[p++] = h; I[p++] = bytes ? n : -2;
-    if (n) { U8.set(bytes, p * 4); p += words; }
+    let q = p; I[q++] = op; for (const h of header) I[q++] = h; I[q++] = bytes ? n : -2;
+    if (n) { U8.set(bytes, q * 4); q += words; }
+    p = q;
   }
-  const w1 = (op, a) => { if (p + 2 > end) flush(); ops++; I[p++] = op; I[p++] = a; };
-  const w2 = (op, a, b) => { if (p + 3 > end) flush(); ops++; I[p++] = op; I[p++] = a; I[p++] = b; };
-  const w3 = (op, a, b, c) => { if (p + 4 > end) flush(); ops++; I[p++] = op; I[p++] = a; I[p++] = b; I[p++] = c; };
-  const w4 = (op, a, b, c, d) => { if (p + 5 > end) flush(); ops++; I[p++] = op; I[p++] = a; I[p++] = b; I[p++] = c; I[p++] = d; };
+  const w1 = (op, a) => { if (p + 2 > end) flush(); ops++; let q = p; I[q++] = op; I[q++] = a; p = q; };
+  const w2 = (op, a, b) => { if (p + 3 > end) flush(); ops++; let q = p; I[q++] = op; I[q++] = a; I[q++] = b; p = q; };
+  const w3 = (op, a, b, c) => { if (p + 4 > end) flush(); ops++; let q = p; I[q++] = op; I[q++] = a; I[q++] = b; I[q++] = c; p = q; };
+  const w4 = (op, a, b, c, d) => { if (p + 5 > end) flush(); ops++; let q = p; I[q++] = op; I[q++] = a; I[q++] = b; I[q++] = c; I[q++] = d; p = q; };
   // A draw is per object: fixed arity, no rest array (J20: wN's array was ~100 B of garbage per draw).
-  const w6 = (op, a, b, c, d, e, f) => { if (p + 7 > end) flush(); ops++; I[p++] = op; I[p++] = a; I[p++] = b; I[p++] = c; I[p++] = d; I[p++] = e; I[p++] = f; };
-  const wN = (op, ...a) => { room(a.length + 1); ops++; I[p++] = op; for (const x of a) I[p++] = x; };
-  const f4 = (op, a, b, c, d) => { if (p + 5 > end) flush(); ops++; I[p++] = op; F[p++] = a; F[p++] = b; F[p++] = c; F[p++] = d; };
+  const w6 = (op, a, b, c, d, e, f) => { if (p + 7 > end) flush(); ops++; let q = p; I[q++] = op; I[q++] = a; I[q++] = b; I[q++] = c; I[q++] = d; I[q++] = e; I[q++] = f; p = q; };
+  const wN = (op, ...a) => { room(a.length + 1); ops++; let q = p; I[q++] = op; for (const x of a) I[q++] = x; p = q; };
+  const f4 = (op, a, b, c, d) => { if (p + 5 > end) flush(); ops++; let q = p; I[q++] = op; F[q++] = a; F[q++] = b; F[q++] = c; F[q++] = d; p = q; };
   const id = o => (o ? o.id : 0);
 
   class Obj { constructor(kind) { this.id = nextId++; this.kind = kind; } }
@@ -94,14 +96,14 @@ export function environment({host, ring, partWords, info, width, height, canvas}
   if (info.motion) extensions.ENGINE_upscale = {
     link() { host.linkUpscale(); },
     run(color, depth, motion, output, numbers, reset, far) {
-      room(29); ops++; I[p++] = OP.UPSCALE; I[p++] = id(color); I[p++] = id(depth); I[p++] = id(motion); I[p++] = id(output);
-      for (let k = 0; k < 7; k++) F[p++] = numbers[k]; I[p++] = reset ? 1 : 0; for (let k = 0; k < 16; k++) F[p++] = far[k];
+      room(29); ops++; let q = p; I[q++] = OP.UPSCALE; I[q++] = id(color); I[q++] = id(depth); I[q++] = id(motion); I[q++] = id(output);
+      for (let k = 0; k < 7; k++) F[q++] = numbers[k]; I[q++] = reset ? 1 : 0; for (let k = 0; k < 16; k++) F[q++] = far[k]; p = q;
     },
   };
   function motionProgram() {
     if (object !== objectSent) w1(OP.MOTION_OBJECT, objectSent = object);
     const prog = current; if (!prog || blendOn || prog.motion !== undefined) return;
-    const of = type => prog.shaders.find(s => s.type === type).source, why = host.linkMotion(prog.id, of(GL.VERTEX_SHADER), of(GL.FRAGMENT_SHADER));
+    const why = host.linkMotion(prog.id, prog.sources[0], prog.sources[1]);
     prog.motion = !why;
     if (why) { motionRefused.push(why); console.warn('ENGINE_MOTION_PROGRAM: program ' + prog.id + ' writes no motion: ' + why); } else w1(OP.MOTION_PROGRAM, prog.id);
   }
@@ -341,20 +343,22 @@ export function environment({host, ring, partWords, info, width, height, canvas}
       const o = new Obj('program'); o.id = nextProgram++; o.shaders = []; return o;
     },
     attachShader(prog, s) { prog.shaders.push(s); },
-    detachShader() {},
+    detachShader(prog, s) { const k = prog.shaders.indexOf(s); if (k >= 0) prog.shaders.splice(k, 1); },
     bindAttribLocation() { unknown.add('bindAttribLocation'); },
     linkProgram(prog) {
+      if (prog.deleted) return;
       const cs = prog.shaders.find(s => s.type === extensions.ENGINE_compute.COMPUTE_SHADER);
       const vs = prog.shaders.find(s => s.type === GL.VERTEX_SHADER), fs = prog.shaders.find(s => s.type === GL.FRAGMENT_SHADER);
       // GLSL -> SPIR-V and reflection run now on this (game) thread in C#; the render thread makes the Vulkan objects.
       syncCalls++;
       prog.info = JSON.parse(cs ? host.linkCompute(prog.id, cs.source) : host.link(prog.id, vs.source, fs.source));
+      prog.sources = cs ? null : [vs.source, fs.source]; prog.motion = undefined; // as linked, also when the shaders are taken off or changed afterwards
       prog.locs = new Map();
-      for (const [name, loc] of Object.entries(prog.info.locs)) prog.locs.set(name, {id: loc, program: prog});
+      for (const [name, loc] of Object.entries(prog.info.locs)) prog.locs.set(name, {id: loc, name, program: prog});
       w1(OP.LINK_PROGRAM, prog.id);
     },
-    deleteProgram(prog) { if (prog) w1(OP.DELETE_PROGRAM, prog.id); },
-    useProgram(prog) { current = prog; w1(OP.USE_PROGRAM, id(prog)); },
+    deleteProgram(prog) { if (!prog || prog.deleted) return; prog.deleted = true; w1(OP.DELETE_PROGRAM, prog.id); },
+    useProgram(prog) { if (prog && prog.deleted && prog !== current) return; /* INVALID_VALUE */ current = prog; w1(OP.USE_PROGRAM, id(prog)); },
     getProgramParameter(prog, pname) {
       const i = linkInfo(prog);
       if (pname === GL.LINK_STATUS) return i.ok;
@@ -377,7 +381,7 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     getActiveUniformBlockName(prog, k) { const b = linkInfo(prog).blocks[k]; return b ? b[0] : null; },
     getActiveUniformBlockParameter(prog, k, pname) { if (pname === GL.UNIFORM_BLOCK_DATA_SIZE) return linkInfo(prog).blocks[k][1]; unknown.add('getActiveUniformBlockParameter:' + pname); return null; },
     // A block the linker dropped has no index: WebGL reports INVALID_VALUE and goes on.
-    uniformBlockBinding(prog, k, point) { if (k === GL.INVALID_INDEX) return; bufferPoint(GL.UNIFORM_BUFFER, point); w3(OP.UNIFORM_BLOCK_BINDING, prog.id, k, point); },
+    uniformBlockBinding(prog, k, point) { if (k === GL.INVALID_INDEX || prog.deleted && prog !== current) return; bufferPoint(GL.UNIFORM_BUFFER, point); w3(OP.UNIFORM_BLOCK_BINDING, prog.id, k, point); },
     // vertex arrays
     createVertexArray() { const o = new Obj('vao'); w1(OP.CREATE_VAO, o.id); return o; },
     deleteVertexArray(o) { if (o) w1(OP.DELETE_VAO, o.id); },
@@ -390,7 +394,7 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     vertexAttrib1f(i, x) { gl.vertexAttrib4f(i, x, 0, 0, 1); },
     vertexAttrib2f(i, x, y) { gl.vertexAttrib4f(i, x, y, 0, 1); },
     vertexAttrib3f(i, x, y, z) { gl.vertexAttrib4f(i, x, y, z, 1); },
-    vertexAttrib4f(i, x, y, z, w) { room(6); ops++; I[p++] = OP.VERTEX_ATTRIB; I[p++] = i; F[p++] = x; F[p++] = y; F[p++] = z; F[p++] = w; },
+    vertexAttrib4f(i, x, y, z, w) { room(6); ops++; let q = p; I[q++] = OP.VERTEX_ATTRIB; I[q++] = i; F[q++] = x; F[q++] = y; F[q++] = z; F[q++] = w; p = q; },
     vertexAttrib1fv(i, v) { gl.vertexAttrib4f(i, v[0], 0, 0, 1); },
     vertexAttrib2fv(i, v) { gl.vertexAttrib4f(i, v[0], v[1], 0, 1); },
     vertexAttrib3fv(i, v) { gl.vertexAttrib4f(i, v[0], v[1], v[2], 1); },
@@ -408,7 +412,7 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     colorMask(r, g, b, a) { w1(OP.COLOR_MASK, (r ? 1 : 0) | (g ? 2 : 0) | (b ? 4 : 0) | (a ? 8 : 0)); },
     cullFace(m) { w1(OP.CULL_FACE, m); },
     frontFace(m) { w1(OP.FRONT_FACE, m); },
-    polygonOffset(f, u) { room(3); ops++; I[p++] = OP.POLYGON_OFFSET; F[p++] = f; F[p++] = u; },
+    polygonOffset(f, u) { room(3); ops++; let q = p; I[q++] = OP.POLYGON_OFFSET; F[q++] = f; F[q++] = u; p = q; },
     lineWidth() {},
     // what (0 function, 1 operations, 2 write mask, 3 the canvas has a stencil buffer), which faces, up to three values
     stencilMask(m) { wN(OP.STENCIL, 2, GL.FRONT_AND_BACK, m, 0, 0); },
@@ -420,19 +424,19 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     viewport(x, y, w, h) { viewport = new Int32Array([x, y, w, h]); w4(OP.VIEWPORT, x, y, w, h); },
     scissor(x, y, w, h) { scissor = new Int32Array([x, y, w, h]); w4(OP.SCISSOR, x, y, w, h); },
     clearColor(r, g, b, a) { f4(OP.CLEAR_COLOR, r, g, b, a); },
-    clearDepth(d) { room(2); ops++; I[p++] = OP.CLEAR_DEPTH; F[p++] = d; },
+    clearDepth(d) { room(2); ops++; let q = p; I[q++] = OP.CLEAR_DEPTH; F[q++] = d; p = q; },
     clearStencil(s) { w1(OP.CLEAR_STENCIL, s); },
     clear(bits) { w1(OP.CLEAR, bits); },
     clearBufferfv(kind, k, v, o = 0) { clearBuffer(kind, k, 0, F, v, o); },
     clearBufferiv(kind, k, v, o = 0) { clearBuffer(kind, k, 1, I, v, o); },
     clearBufferuiv(kind, k, v, o = 0) { clearBuffer(kind, k, 2, I, v, o); },
-    clearBufferfi(kind, k, depth, stencil) { room(8); ops++; I[p++] = OP.CLEAR_BUFFER; I[p++] = kind; I[p++] = k; I[p++] = 0; F[p++] = depth; I[p++] = stencil; p += 2; },
+    clearBufferfi(kind, k, depth, stencil) { room(8); ops++; let q = p; I[q++] = OP.CLEAR_BUFFER; I[q++] = kind; I[q++] = k; I[q++] = 0; F[q++] = depth; I[q++] = stencil; q += 2; p = q; },
     // uniforms: loc.id; values copied into the ring
-    uniform1f(l, x) { if (!l) return; room(5); ops++; I[p++] = OP.UNIFORM_F; I[p++] = l.id; I[p++] = 1; I[p++] = 1; F[p++] = x; },
-    uniform2f(l, x, y) { if (!l) return; room(6); ops++; I[p++] = OP.UNIFORM_F; I[p++] = l.id; I[p++] = 2; I[p++] = 1; F[p++] = x; F[p++] = y; },
-    uniform3f(l, x, y, z) { if (!l) return; room(7); ops++; I[p++] = OP.UNIFORM_F; I[p++] = l.id; I[p++] = 3; I[p++] = 1; F[p++] = x; F[p++] = y; F[p++] = z; },
-    uniform4f(l, x, y, z, w) { if (!l) return; room(8); ops++; I[p++] = OP.UNIFORM_F; I[p++] = l.id; I[p++] = 4; I[p++] = 1; F[p++] = x; F[p++] = y; F[p++] = z; F[p++] = w; },
-    uniform1i(l, x) { if (!l) return; room(5); ops++; I[p++] = OP.UNIFORM_I; I[p++] = l.id; I[p++] = 1; I[p++] = 1; I[p++] = x; },
+    uniform1f(l, x) { if (!l) return; room(5); ops++; let q = p; I[q++] = OP.UNIFORM_F; I[q++] = l.id; I[q++] = 1; I[q++] = 1; F[q++] = x; p = q; },
+    uniform2f(l, x, y) { if (!l) return; room(6); ops++; let q = p; I[q++] = OP.UNIFORM_F; I[q++] = l.id; I[q++] = 2; I[q++] = 1; F[q++] = x; F[q++] = y; p = q; },
+    uniform3f(l, x, y, z) { if (!l) return; room(7); ops++; let q = p; I[q++] = OP.UNIFORM_F; I[q++] = l.id; I[q++] = 3; I[q++] = 1; F[q++] = x; F[q++] = y; F[q++] = z; p = q; },
+    uniform4f(l, x, y, z, w) { if (!l) return; room(8); ops++; let q = p; I[q++] = OP.UNIFORM_F; I[q++] = l.id; I[q++] = 4; I[q++] = 1; F[q++] = x; F[q++] = y; F[q++] = z; F[q++] = w; p = q; },
+    uniform1i(l, x) { if (!l) return; room(5); ops++; let q = p; I[q++] = OP.UNIFORM_I; I[q++] = l.id; I[q++] = 1; I[q++] = 1; I[q++] = x; p = q; },
     uniform2i(l, x, y) { if (!l) return; uvec(OP.UNIFORM_I, l, 2, [x, y]); },
     uniform3i(l, x, y, z) { if (!l) return; uvec(OP.UNIFORM_I, l, 3, [x, y, z]); },
     uniform4i(l, x, y, z, w) { if (!l) return; uvec(OP.UNIFORM_I, l, 4, [x, y, z, w]); },
@@ -537,22 +541,34 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     return t;
   }
   function clearBuffer(kind, k, type, view, v, o) {
-    room(8); ops++; I[p++] = OP.CLEAR_BUFFER; I[p++] = kind; I[p++] = k; I[p++] = type;
-    for (let c = 0; c < 4; c++) view[p++] = v[o + c] ?? 0;
+    room(8); ops++; let q = p; I[q++] = OP.CLEAR_BUFFER; I[q++] = kind; I[q++] = k; I[q++] = type;
+    for (let c = 0; c < 4; c++) view[q++] = v[o + c] ?? 0;
+    p = q;
+  }
+  // As a browser: values that are no whole number of vectors (INVALID_VALUE) set nothing. Said once for each.
+  const refusedCounts = new Set();
+  function whole(l, size, v, o, n) {
+    const len = n || (v.length - o);
+    if (len > 0 && len % size === 0 && o + len <= v.length) return len;
+    const what = l.name + ' ' + size + ' ' + len;
+    if (!refusedCounts.has(what)) { refusedCounts.add(what); console.warn('WEBGL2_UNIFORM_LENGTH: ' + l.name + ': ' + len + ' numbers from ' + o + ' of ' + v.length + ' are not a whole number of ' + size + ': not set (INVALID_VALUE)'); }
+    return 0;
   }
   function uvec(op, l, comps, v, o = 0, n = 0) {
-    const len = n || (v.length - o), count = (len / comps) | 0;
-    room(4 + len); ops++;
-    I[p++] = op; I[p++] = l.id; I[p++] = comps; I[p++] = count;
-    if (op === OP.UNIFORM_F) { for (let k = 0; k < len; k++) F[p++] = v[o + k]; }
-    else { for (let k = 0; k < len; k++) I[p++] = +v[o + k]; }
+    const len = whole(l, comps, v, o, n); if (!len) return;
+    room(4 + len); ops++; let q = p;
+    I[q++] = op; I[q++] = l.id; I[q++] = comps; I[q++] = len / comps;
+    if (op === OP.UNIFORM_F) { for (let k = 0; k < len; k++) F[q++] = v[o + k]; }
+    else { for (let k = 0; k < len; k++) I[q++] = +v[o + k]; }
+    p = q;
   }
   function umat(l, c, r, transpose, v, o = 0, n = 0) {
     if (transpose) throw Error('uniformMatrix transpose=true');
-    const len = n || (v.length - o), count = (len / (c * r)) | 0;
-    room(5 + len); ops++;
-    I[p++] = OP.UNIFORM_MAT; I[p++] = l.id; I[p++] = c; I[p++] = r; I[p++] = count;
-    for (let k = 0; k < len; k++) F[p++] = v[o + k];
+    const len = whole(l, c * r, v, o, n); if (!len) return;
+    room(5 + len); ops++; let q = p;
+    I[q++] = OP.UNIFORM_MAT; I[q++] = l.id; I[q++] = c; I[q++] = r; I[q++] = len / (c * r);
+    for (let k = 0; k < len; k++) F[q++] = v[o + k];
+    p = q;
   }
   // A name the surface lacks reaches this proxy at the end of the chain (after Object.prototype's names): recorded, undefined.
   Object.setPrototypeOf(api, new Proxy(Object.prototype, {get(t, k, r) {
@@ -583,6 +599,7 @@ export function environment({host, ring, partWords, info, width, height, canvas}
     endFrame() {
       frameCount++; ringBytes += (p - base) * 4; const last = p;
       if (globalThis.__spareWords) { base = p = spare; end = I.length - 64; } else base = p;
+      host.endFrame?.(last);
       return last;
     },
     take() { const r = {ops, ringBytes, extBytes, syncCalls}; ops = ringBytes = extBytes = syncCalls = 0; return r; },

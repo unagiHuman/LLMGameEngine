@@ -55,6 +55,12 @@ public sealed class JsGameOptions
     /// docs/js-backend.md) with the engine UI over the canvas, and send pointer events to the element under the pointer.
     /// false: only the canvas is drawn and every pointer event goes to the canvas.</summary>
     public bool HtmlUi { get; init; } = true;
+    /// <summary>How a canvas with fewer pixels than the window is enlarged. <c>CanvasUpscale.Fsr1</c>: along its edges and sharpened,
+    /// so that a page may draw half the pixels each way (<c>renderer.setPixelRatio(devicePixelRatio / 2)</c>; on an iPhone
+    /// JsScreenGameOptions.PixelRatio) and stay crisp. The page needs nothing else; its HTML keeps the window's pixels.</summary>
+    public Engine.Rendering.WebGL2.CanvasUpscale Upscale { get; init; }
+    /// <summary>0..1: how sharp <see cref="Upscale"/> makes the picture. Less when thin things flicker.</summary>
+    public double UpscaleSharpness { get; init; } = 0.8;
 }
 
 /// <summary>What the C# side of a JS game sees in its hooks.</summary>
@@ -318,7 +324,7 @@ internal sealed class JsGameHost : IDisposable
         // not among them is translated now. --shader-package names a file that must have them all.
         string packed = Path.Combine(root, "shaders.pkg");
         bool ownPackage = args.ShaderPackage == null && args.ShaderPackageOut == null && File.Exists(packed);
-        backend = new WebGl2Backend(new WebGl2BackendOptions { CanvasWidth = 300, CanvasHeight = 150, DrawsWholeFrame = true, ShaderPackage = ownPackage ? packed : args.ShaderPackage, ShaderPackageOptional = ownPackage });
+        backend = new WebGl2Backend(new WebGl2BackendOptions { CanvasWidth = 300, CanvasHeight = 150, DrawsWholeFrame = true, Upscale = options.Upscale, UpscaleSharpness = options.UpscaleSharpness, ShaderPackage = ownPackage ? packed : args.ShaderPackage, ShaderPackageOptional = ownPackage });
         if (backend.ShaderPackageSummary() is { } package && package.TryGetValue("notUsed", out object why)) Console.Error.WriteLine("warn: JS_GAME_SHADER_PACKAGE_NOT_USED " + why);
         placeholder = current = Placeholder();
         ui = new JsHtmlUi { Note = n => Console.Error.WriteLine("warn: " + n) };
@@ -568,6 +574,7 @@ internal sealed class JsGameHost : IDisposable
                 if (options.Setup is { } setup) { context.Enter(g); try { setup(context); } finally { context.Leave(); } }
             });
             PrintLogs(next);
+            if (gen > 1) backend.CommitContext();
             generation = gen;
             loadedAudio = pageAudio; loadedMedia = pageMedia;
             return next;
@@ -698,7 +705,8 @@ internal sealed class JsGameHost : IDisposable
         long script = Stopwatch.GetTimestamp();
         var f = js.CallFrame("frame", timeMs, frame);
         lastScriptMs = Stopwatch.GetElapsedTime(script).TotalMilliseconds;
-        UpdateUi();
+        // What the page drew goes to the GPU also when its HTML fails: later frames build on it.
+        try { UpdateUi(); } catch when (dev != null) { Submit(f, false); throw; }
         Submit(f, false);
         if (gpuStatistics != null && f != null) { CollectPageGpu(); pageGpu.Enqueue((f, gpuFrom != long.MaxValue)); }
         js.RunEventLoop();
@@ -839,7 +847,12 @@ internal sealed class JsGameHost : IDisposable
             long t0 = Stopwatch.GetTimestamp();
             lastBeforeFrameMs = 0; lastPresentMs = 0; lastPresentWaitMs = 0;
             try { Step(frame, now, alpha, false); }
-            catch (Exception e) when (dev != null) { Console.Error.WriteLine("JS_GAME_FRAME_FAILED: " + dev.SourcePaths(e.Message)); }
+            catch (Exception e) when (dev != null)
+            {
+                Console.Error.WriteLine("JS_GAME_FRAME_FAILED: " + dev.SourcePaths(e.Message));
+                // The page's next words go into the part of the frame before this one, which may still be read.
+                try { present.Wait(); } catch (Exception late) { Console.Error.WriteLine("JS_GAME_FRAME_FAILED: " + dev.SourcePaths(late.Message)); }
+            }
             double page = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
             dev?.Presented(clock, context.Frame, generation);
             frame++;
@@ -1035,14 +1048,18 @@ internal sealed class JsGameHost : IDisposable
         gamepads?.StopVibration();
         tickThread?.Dispose();
         try { present.Invoke(() => { if (window.IsOpen) presenter.EndPresent(); }); } catch { }
-        present.Invoke(() => { window.BeforeClose = null; presenter?.Dispose(); renderer?.Dispose(); });
-        js?.Dispose();
-        storage.Dispose(); sessionStorage.Dispose();
-        media?.Dispose(); loadedMedia?.Dispose(); audio?.Dispose(); loadedAudio?.Dispose();
-        backend?.DisposeCompiler();
-        dev?.Dispose();
-        OnWindowThread(window.Dispose);
-        present.Dispose();
+        // Each by itself: after a lost device the saves are still written and the rest is let go. The first failure is thrown at the end.
+        Exception first = null;
+        void Close(Action part) { try { part(); } catch (Exception e) { if (first == null) first = e; else Console.Error.WriteLine("JS_GAME_CLOSE: " + e.Message); } }
+        Close(() => present.Invoke(() => { window.BeforeClose = null; presenter?.Dispose(); })); Close(() => present.Invoke(() => renderer?.Dispose()));
+        Close(() => js?.Dispose());
+        Close(storage.Dispose); Close(sessionStorage.Dispose);
+        Close(() => media?.Dispose()); Close(() => loadedMedia?.Dispose()); Close(() => audio?.Dispose()); Close(() => loadedAudio?.Dispose());
+        Close(() => backend?.DisposeCompiler());
+        Close(() => dev?.Dispose());
+        Close(() => OnWindowThread(window.Dispose));
+        Close(present.Dispose);
+        if (first != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(first).Throw();
     }
 }
 

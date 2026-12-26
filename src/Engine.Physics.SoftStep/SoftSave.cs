@@ -257,6 +257,7 @@ public sealed partial class SoftWorld
             SleepTime = r.F(),
         };
         long tick = r.L();
+        if (tick < 0) throw new SoftPhysicsException("SOFT_SAVE_INVALID", $"tick {tick} is negative.");
         int planeCount = r.Count(32 + extra);
         var planes = new SoftPlane[planeCount];
         for (int i = 0; i < planeCount; i++)
@@ -332,7 +333,7 @@ public sealed partial class SoftWorld
         world.RebuildLookup();
         for (int i = 1; i < count; i++)
             if (world.lookupIds[i - 1] == world.lookupIds[i]) throw new SoftPhysicsException("SOFT_SAVE_INVALID", $"body id {world.lookupIds[i]} appears twice.");
-        if (v4)
+        if (world.meshes.Length > 0)
         {
             // J24d: mesh ids unique among bodies and planes; no body or plane id in the triangle range.
             foreach (var mi in world.meshes)
@@ -356,8 +357,12 @@ public sealed partial class SoftWorld
         {
             c.Keys[k] = r.UL();
             if (k > 0 && c.Keys[k] <= c.Keys[k - 1]) throw new SoftPhysicsException("SOFT_SAVE_INVALID", "pairs are not in ascending key order.");
-            if (v4 && (uint)(c.Keys[k] >> 32) >= SoftWorld.MeshTriangleIds && world.MeshOfKey((uint)(c.Keys[k] >> 32), out _) < 0)
+            uint high = (uint)(c.Keys[k] >> 32), low = (uint)c.Keys[k];
+            if (world.meshes.Length > 0 && high >= SoftWorld.MeshTriangleIds && world.MeshOfKey(high, out _) < 0)
                 throw new SoftPhysicsException("SOFT_SAVE_INVALID", "a pair names a mesh triangle that does not exist.");
+            // Side A is a plane, a mesh triangle or the body with the lower id; side B is a body.
+            if (world.Find(low) < 0 || (world.PairPlane(high) == -1 && (high >= low || world.Find(high) < 0)))
+                throw new SoftPhysicsException("SOFT_SAVE_INVALID", $"a pair names the ids {high} and {low}, which are not a pair of this world.");
             int pc = r.B();
             if (pc > 4) throw new SoftPhysicsException("SOFT_SAVE_INVALID", "a pair has more than four points.");
             c.PointCount[k] = (byte)pc;
@@ -375,6 +380,8 @@ public sealed partial class SoftWorld
                 if (sp.HasAnchor > (v2 ? 2 : 1)) throw new SoftPhysicsException("SOFT_SAVE_INVALID", "a friction anchor flag is out of range.");
                 sp.AnchorA = new(r.F(), r.F(), r.F());
                 sp.AnchorB = new(r.F(), r.F(), r.F());
+                if (!SoftMath.IsFinite(sp.NormalImpulse) || sp.NormalImpulse < 0f || !sp.FrictionImpulse.IsFinite() || !sp.AnchorA.IsFinite() || !sp.AnchorB.IsFinite())
+                    throw new SoftPhysicsException("SOFT_SAVE_INVALID", $"a contact point of the pair {high}, {low} has a non-finite value or a negative normal impulse.");
             }
         }
         if (v5) ReadJoints(ref r, world);

@@ -205,7 +205,7 @@ unsafe sealed partial class Executor : IDisposable {
                     }
                     if (b.Buf.Handle == 0 || b.Size != (ulong)size) {
                         ForgetMotion(b);
-                        if (b.Buf.Handle != 0) { var (bb, bm) = (b.Buf, b.Mem); g.Later(() => g.DestroyBuffer(bb, bm)); }
+                        if (b.Buf.Handle != 0) { var (bb, bm) = (b.Buf, b.Mem); (b.Buf, b.Mem, b.Size) = (default, default, 0); g.Later(() => g.DestroyBuffer(bb, bm)); }
                         b.Shadow = null; // a uniform buffer that outgrew the shadow size
                         CreateGpuBuffer(b, (ulong)size);
                         if (data.Length < size && g.InBlock(b.Buf)) Zero(b, (ulong)data.Length);
@@ -498,6 +498,8 @@ unsafe sealed partial class Executor : IDisposable {
 
     // ---------------- whole-frame mode: the default framebuffer is the engine output ----------------
     Image output; uint outputW, outputH;
+    /// <summary>For a canvas smaller than the output; null: enlarged evenly.</summary>
+    public CanvasUpscaler CanvasScaler { get; init; }
     /// <summary>True while the default framebuffer is the engine output (drawn directly, y flipped).</summary>
     public bool Direct => DefaultColor.External;
     GlTexture WrapOutput() {
@@ -526,6 +528,12 @@ unsafe sealed partial class Executor : IDisposable {
     }
     // End of a whole-frame engine frame: leave the output in ColorAttachmentOptimal for the overlay and publication.
     public void EndOutput() {
+        if (CanvasScaler != null && Width <= outputW && Height <= outputH && (Width < outputW || Height < outputH)) {
+            EndRendering(); FullBarrier(); Mark("canvas upscale");
+            CanvasScaler.Record(DefaultColor.View, Width, Height, output, outputW, outputH);
+            // What was bound before is gone, and the next frame's writes to the canvas wait for these reads.
+            boundPipeline = default; needBarrier = true; return;
+        }
         if (!DefaultColor.External) { CopyCanvasTo(output, outputW, outputH, ImageLayout.General); return; }
         EndRendering(); Mark("output end");
         var range = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, 1);
@@ -838,7 +846,8 @@ unsafe sealed partial class Executor : IDisposable {
         var (img, mem) = g.CreateImage(is3d ? ImageType.Type3D : ImageType.Type2D, vf, w, h, is3d ? d : 1, layers, levels, usage, cube ? ImageCreateFlags.CreateCubeCompatibleBit : 0, (SampleCountFlags)samples);
         var aspect = depth ? ImageAspectFlags.DepthBit : ImageAspectFlags.ColorBit;
         var vt = cube ? ImageViewType.TypeCube : is3d ? ImageViewType.Type3D : arr ? ImageViewType.Type2DArray : ImageViewType.Type2D;
-        var view = g.CreateView(img, vt, vf, aspect, 0, levels, 0, layers);
+        ImageView view;
+        try { view = g.CreateView(img, vt, vf, aspect, 0, levels, 0, layers); } catch { vk.DestroyImage(g.Device, img, null); g.FreeMemory(mem); throw; }
         // UNDEFINED -> GENERAL, then initialize like WebGL (colour and stencil 0, depth clearDepthTo)
         var full = depth ? ImageAspectFlags.DepthBit | (HasStencil(vf) ? ImageAspectFlags.StencilBit : 0) : ImageAspectFlags.ColorBit;
         var range = new ImageSubresourceRange(full, 0, levels, 0, layers);
@@ -1090,6 +1099,7 @@ unsafe sealed partial class Executor : IDisposable {
     }
 
     public void Dispose() {
+        CanvasScaler?.Dispose();
         foreach (var p in pipelines.Values) vk.DestroyPipeline(g.Device, p, null);
         foreach (var s in samplers.Values) vk.DestroySampler(g.Device, s, null);
         foreach (var p in programs.Values) DestroyProgram(p);

@@ -263,6 +263,8 @@ public sealed unsafe partial class ForwardRenderer
             !MemoryMarshal.AsBytes(mesh.TangentData).SequenceEqual(existing.TangentBytes))
             return null;
 
+        _ = existing.Hash;
+        existing.OwnsVertexBytes = false;
         var target = existing.CopyReceipt();
         target.OwnedSource = null;
         target.LocalShadowBounds = null;

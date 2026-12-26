@@ -54,3 +54,42 @@ protected override JsScreenGameOptions Options => base.Options with { LeastPixel
 - 下げる条件は、1 秒の間に「コマが遅れた」と「GPU 時間が 1 コマの 8 割を超えた」の両方。暇な GPU は遅く動くので、GPU 時間だけでは判断しない。スクリプトが遅い時は下げない。
 - 余裕が 10 秒続くと 1 段（最大の 1/12）戻す。戻してすぐまた遅れたら、次に戻すまでの時間を倍にする（最長 160 秒）。
 - 窓で動く `JsGame`（Windows・Mac）には無い。
+
+## 少ない画素で描いて、くっきり拡大する（`JsGameOptions.Upscale`）
+
+ページは普通の three.js のまま、描く画素だけを減らす。拡大はエンジンが、ページの絵を画面へ写す時に行う。既定は `Linear`（これまでと同じ、均等に伸ばす）。
+
+```csharp
+using Engine.Rendering.WebGL2;
+// iPhone：1 ポイントあたり 1.5 画素で描き、画面の 3 画素へ拡大する
+protected override JsScreenGameOptions Options => base.Options with { PixelRatio = 1.5, Game = new() { Upscale = CanvasUpscale.Fsr1 } };
+// 窓（Mac・Windows）
+JsGame.Run(args, new() { Upscale = CanvasUpscale.Fsr1 });   // ページは renderer.setPixelRatio(devicePixelRatio / 2)
+```
+
+- 方式は AMD FidelityFX Super Resolution 1（輪郭に沿って拡大する EASU と、くっきりさせる RCAS）。動きの情報も、前のコマも使わない。ページは何も渡さない。
+- `UpscaleSharpness`（0〜1、既定 0.8）：くっきりさせる強さ。細い物がちらつく時は下げる。
+- HTML の文字とボタンは、画面の画素のまま描く。`LeastPixelRatio` と一緒に使える（下がるのはページの絵だけ）。
+- ページの絵は仕上がった色（トーンマップ済みの sRGB、three.js の既定の出力）であること。拡大は縦横 2 倍まで。それ以上も動くが、ぼやける。
+- 細すぎて描かれなかった物は戻らない。ページが自分で付けた粒子のノイズは、くっきりさせる時に強く見える。
+- ページの絵が画面と同じ大きさか、それより大きければ、何もしない。
+- シェーダーは `Engine.Rendering.WebGL2.dll` の中にある。ゲームが集めたり、同梱したりする物はない。直した時は `eng/build-canvas-upscale.sh`（`--check` は比べるだけ）。
+
+Mac の道具では、環境変数 `UPSCALE=fsr1`（`fsr1:0.5` は強さ付き）で、自分の C# を持たないゲームにも試せる。
+
+## 動いていない物の行列を省く（`js/engine/matrices.js`）
+
+three.js は、描くたびに全部の物の `matrix` と `matrixWorld` を計算し直す。JIT の無い iPhone では、これが重い。
+次の 1 行で、位置・向き・大きさと親が前と同じ物の計算を省く。計算は three.js の関数のままなので、結果は最後のビットまで同じになる。
+
+```js
+import {skipStillObjects} from '../js/engine/matrices.js';
+skipStillObjects(THREE.Object3D);                  // ページで 1 回
+skipStillObjects(THREE.Object3D, {check: true});   // 省かずに確かめ、違いがあれば JS_STILL_MATRIX_WRITTEN で名前を出して直す
+```
+
+- 呼ばないページは、これまでと同じ動き。
+- three.js と違う所：`matrixAutoUpdate` が true のまま `matrix` や `matrixWorld` を直接書き換えると、その物か親が動くまで書いた値が残る（three.js は次の描画で元へ戻す）。直接書く物は `matrixAutoUpdate = false` にする。その物は three.js と同じ手順で扱う。
+- `updateMatrix` や `updateMatrixWorld` を上書きした物も、three.js と同じ手順で扱う。
+
+確認：`node eng/verify-js-reuse.mjs`。

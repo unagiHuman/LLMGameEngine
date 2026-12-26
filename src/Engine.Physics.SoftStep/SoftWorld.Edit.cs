@@ -147,7 +147,25 @@ public sealed partial class SoftWorld
     /// anything: per-body damping applied by the caller between ticks. Returns the bodies changed.</summary>
     public int ScaleVelocities(ReadOnlySpan<float> linear, ReadOnlySpan<float> angular)
     {
-        var b = bodies;
+        CheckVelocityFactors(bodies, linear, angular);
+        return ScaleVelocities(bodies, linear, angular);
+    }
+
+    // Every factor is checked before any velocity changes.
+    private static void CheckVelocityFactors(SoftBodyColumns b, ReadOnlySpan<float> linear, ReadOnlySpan<float> angular)
+    {
+        int n = Math2.Min(b.Count, Math2.Min(linear.Length, angular.Length));
+        for (int i = 0; i < n; i++)
+        {
+            if ((b.Static[i] | b.Asleep[i]) != 0) continue;
+            float l = linear[i], a = angular[i];
+            if (!(l >= 0f && l <= 1f && a >= 0f && a <= 1f))
+                throw new SoftPhysicsException("SOFT_INPUT_RANGE", $"body {b.Id[i]}: velocity factors must be 0..1.");
+        }
+    }
+
+    private static int ScaleVelocities(SoftBodyColumns b, ReadOnlySpan<float> linear, ReadOnlySpan<float> angular)
+    {
         int n = Math2.Min(b.Count, Math2.Min(linear.Length, angular.Length));
         var f = b.F;
         float[] vx = f[SoftBodyColumns.Vx], vy = f[SoftBodyColumns.Vy], vz = f[SoftBodyColumns.Vz];
@@ -157,8 +175,6 @@ public sealed partial class SoftWorld
         {
             if ((b.Static[i] | b.Asleep[i]) != 0) continue;
             float l = linear[i], a = angular[i];
-            if (!(l >= 0f && l <= 1f && a >= 0f && a <= 1f))
-                throw new SoftPhysicsException("SOFT_INPUT_RANGE", $"body {b.Id[i]}: velocity factors must be 0..1.");
             if (l == 1f && a == 1f) continue;
             vx[i] *= l; vy[i] *= l; vz[i] *= l;
             wx[i] *= a; wy[i] *= a; wz[i] *= a;

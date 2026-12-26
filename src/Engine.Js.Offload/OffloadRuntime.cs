@@ -68,15 +68,22 @@ public static class OffloadRuntime
 
     private sealed class Extension : IJsPageExtension
     {
-        private readonly List<OffloadMethod> active = [];
         private string? verifyOut, scanOut;
-        // jobs zero-alloc: managed bytes per converted call (the calling thread plus the offload pool's workers), for --stats.
-        private long[] callAlloc = [], callAllocMax = [];
-        private int[] callCount = [], callAllocating = [];
+        // What one page calls: a page that goes on after a failed reload keeps its own.
+        private sealed class Page
+        {
+            public readonly List<OffloadMethod> Active = [];
+            // jobs zero-alloc: managed bytes per converted call (the calling thread plus the offload pool's workers), for --stats.
+            public long[] Alloc = [], AllocMax = [];
+            public int[] Count = [], Allocating = [];
+        }
+        private readonly Dictionary<int, Page> pages = []; // by generation
 
         public void Setup(JsPageExtensionContext context)
         {
-            active.Clear();
+            var page = new Page(); var active = page.Active;
+            foreach (int g in pages.Keys) if (g < context.Generation - 1) pages.Remove(g);
+            pages[context.Generation] = page;
             var o = context.Options;
             if (o.TryGetValue("offload-threads", out var th)) poolThreads = int.Parse(th, CultureInfo.InvariantCulture);
             if (o.TryGetValue("offload-profile", out var pr)) OffloadLoop.Profile = pr is "on" or "1" or "true";
@@ -136,8 +143,8 @@ public static class OffloadRuntime
             if (active.Count > 0)
                 Console.WriteLine($"JS_OFFLOAD {(verifyOut != null ? "verify" : "on")}: {string.Join(", ", active.Select(a => a.Key))} (C#, {Pool.Threads} threads)");
             foreach (var n in notes) Console.WriteLine("JS_OFFLOAD " + n);
-            callAlloc = new long[active.Count]; callAllocMax = new long[active.Count];
-            callCount = new int[active.Count]; callAllocating = new int[active.Count];
+            page.Alloc = new long[active.Count]; page.AllocMax = new long[active.Count];
+            page.Count = new int[active.Count]; page.Allocating = new int[active.Count];
             var native = JSValue.CreateFunction("offloadCall", a =>
             {
                 int index = a[0].GetValueInt32();
@@ -145,9 +152,9 @@ public static class OffloadRuntime
                 long m0 = GC.GetAllocatedBytesForCurrentThread(), w0 = pool?.WorkerAllocatedBytes ?? 0;
                 var result = method.Call(new OffloadCall(a[2], a[3], a[1].GetValueInt32(), JSValue.Global["__offload"]["modules"]));
                 long bytes = GC.GetAllocatedBytesForCurrentThread() - m0 + (pool?.WorkerAllocatedBytes ?? 0) - w0;
-                callAlloc[index] += bytes; callCount[index]++;
-                if (bytes != 0) callAllocating[index]++;
-                if (bytes > callAllocMax[index]) callAllocMax[index] = bytes;
+                page.Alloc[index] += bytes; page.Count[index]++;
+                if (bytes != 0) page.Allocating[index]++;
+                if (bytes > page.AllocMax[index]) page.AllocMax[index] = bytes;
                 return result;
             });
             var install = context.Global.CallMethod("eval", Script());
@@ -162,9 +169,10 @@ public static class OffloadRuntime
             var node = JsonNode.Parse(json)!.AsObject();
             node["threads"] = Pool.Threads;
             var alloc = new JsonArray();
-            for (int i = 0; i < callCount.Length; i++)
-                alloc.Add((JsonNode?)new JsonObject { ["key"] = active[i].Key, ["calls"] = callCount[i], ["bytes"] = callAlloc[i],
-                    ["callsThatAllocated"] = callAllocating[i], ["maxBytesPerCall"] = callAllocMax[i] });
+            var page = pages.GetValueOrDefault(context.Generation) ?? new Page();
+            for (int i = 0; i < page.Count.Length; i++)
+                alloc.Add((JsonNode?)new JsonObject { ["key"] = page.Active[i].Key, ["calls"] = page.Count[i], ["bytes"] = page.Alloc[i],
+                    ["callsThatAllocated"] = page.Allocating[i], ["maxBytesPerCall"] = page.AllocMax[i] });
             node["callAllocation"] = alloc;
             if (OffloadLoop.Profile)
             {

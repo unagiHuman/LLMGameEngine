@@ -173,7 +173,7 @@ public sealed class ForwardWindowPresenter : IDisposable
     public void BeginPresent(RenderSceneFrame frame, string sceneId)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
-        if (TryBeginLocalFrame(frame, sceneId, out var fallback)) return;
+        if (TryBeginLocalFrame(new(frame, null), sceneId, out var fallback)) return;
         BeginSplitFrame(frame, sceneId, fallback);
     }
 
@@ -253,13 +253,27 @@ public sealed class ForwardWindowPresenter : IDisposable
     public void BeginPresent(RenderSceneFrame frame)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
-        if (TryBeginLocalFrame(frame, null, out var fallback)) return;
+        if (TryBeginLocalFrame(new(frame, null), null, out var fallback)) return;
         Present(frame);
         localFrameFallback = pacing.MaxFramesInFlight == 1 ? "frames-in-flight-limit-one" : fallback;
         renderer.RecordLocalFrameFallback(fallback);
     }
 
-    private bool TryBeginLocalFrame(RenderSceneFrame frame, string? sceneId, out string? fallback)
+    /// <summary>Submit a value input on a renderer without a target declaration and return before the GPU
+    /// finishes it. The input is validated and its bytes are copied before this returns, so its arrays may be
+    /// edited afterwards. EndPresent shows the outstanding frames. Frames that cannot overlap are drawn and shown
+    /// here as Present does; InspectFramePacing().FallbackReason names the cause.</summary>
+    public void BeginPresent(ForwardFrameInput frame)
+    {
+        ArgumentNullException.ThrowIfNull(frame);
+        ObjectDisposedException.ThrowIf(disposed, this);
+        if (TryBeginLocalFrame(new(null, frame), null, out var fallback)) return;
+        Present(frame);
+        localFrameFallback = pacing.MaxFramesInFlight == 1 ? "frames-in-flight-limit-one" : fallback;
+        renderer.RecordLocalFrameFallback(fallback);
+    }
+
+    private bool TryBeginLocalFrame(ForwardRenderer.LocalFrameSource frame, string? sceneId, out string? fallback)
     {
         fallback = null;
         if (pacing.MaxFramesInFlight == 1) return false;
@@ -269,6 +283,15 @@ public sealed class ForwardWindowPresenter : IDisposable
         if (renderer.TryCreateLocalFrameSlots())
         {
             if (pendingPresent) CompletePresent(captureDiagnostic: false, nextFrame: true);
+            if (presenter.QueuesLocalFrames)
+            {
+                // Every earlier copy is queued behind its own draw. Only slot reuse waits for the older one.
+                if (localFrames.Count == 2) CompleteQueuedFrame("local-slot-reuse", checked(sequence + 1));
+                if (!SubmitLocalFrame(frame, sceneId, started)) return BudgetFallback(out fallback);
+                presenter.QueueLocalFrame(submittedFrame);
+                if (localFrames.Count == 2 && renderer.HasLocalDeformation) CompleteQueuedFrame("skin-frame-present", sequence);
+                return true;
+            }
             if (localFrames.Count < 2)
             {
                 if (!SubmitLocalFrame(frame, sceneId, started)) return BudgetFallback(out fallback);
@@ -305,7 +328,7 @@ public sealed class ForwardWindowPresenter : IDisposable
     // PresentCore calls back synchronously on this owner. Reuse the delegate
     // and drop the borrowed scene even when presentation or submission fails.
     private Action? recordNext;
-    private RenderSceneFrame? nextFrame;
+    private ForwardRenderer.LocalFrameSource nextFrame;
     private string? nextScene;
     private long nextStarted;
     private bool submittedNext;
@@ -313,11 +336,11 @@ public sealed class ForwardWindowPresenter : IDisposable
 
     private void RecordNext()
     {
-        try { submittedNext = SubmitLocalFrame(nextFrame!, nextScene, nextStarted); }
+        try { submittedNext = SubmitLocalFrame(nextFrame, nextScene, nextStarted); }
         catch (Exception error) { rejectedNext = ExceptionDispatchInfo.Capture(error); }
     }
 
-    private bool SubmitOverlapping(LocalGpuFrame previous, RenderSceneFrame frame, string? sceneId, long started)
+    private bool SubmitOverlapping(LocalGpuFrame previous, ForwardRenderer.LocalFrameSource frame, string? sceneId, long started)
     {
         nextFrame = frame;
         nextScene = sceneId;
@@ -332,13 +355,13 @@ public sealed class ForwardWindowPresenter : IDisposable
         }
         finally
         {
-            nextFrame = null;
+            nextFrame = default;
             nextScene = null;
             rejectedNext = null;
         }
     }
 
-    private bool SubmitLocalFrame(RenderSceneFrame frame, string? sceneId, long started)
+    private bool SubmitLocalFrame(ForwardRenderer.LocalFrameSource frame, string? sceneId, long started)
     {
         var completion = receipts[nextReceipt];
         if (!renderer.SubmitLocalFrame(frame, sceneId, checked(sequence + 1), started, completion)) return false;
@@ -346,7 +369,18 @@ public sealed class ForwardWindowPresenter : IDisposable
         localFrameFallback = null;
         sequence++;
         localFrames.Enqueue(completion);
+        submittedFrame = completion.Submitted;
         return true;
+    }
+
+    private LocalGpuFrame submittedFrame;
+
+    private void CompleteQueuedFrame(string reason, long requestingSequence = 0, bool capture = false)
+    {
+        var frame = TakeLocalFrame(reason, requestingSequence);
+        var release = presenter.CompleteQueuedFrame(frame);
+        if (capture) presenter.CaptureQueuedFrame(frame);
+        renderer.AcknowledgeLocalFrameRelease(release);
     }
 
     private LocalGpuFrame TakeLocalFrame(string reason, long requestingSequence = 0)
@@ -357,6 +391,11 @@ public sealed class ForwardWindowPresenter : IDisposable
         if (localFrames.Count == 0) return null;
         while (localFrames.Count != 0)
         {
+            if (presenter.QueuesLocalFrames)
+            {
+                CompleteQueuedFrame(captureDiagnostic ? "capture-readback" : "present-drain", capture: captureDiagnostic && localFrames.Count == 1);
+                continue;
+            }
             var publication = TakeLocalFrame(captureDiagnostic ? "capture-readback" : "present-drain");
             var release = presenter.PresentLocal(publication, captureDiagnostic && localFrames.Count == 0);
             renderer.AcknowledgeLocalFrameRelease(release);
@@ -388,6 +427,14 @@ public sealed class ForwardWindowPresenter : IDisposable
     public void DrainForPause()
     {
         EndPresent();
+        presenter.DrainPresents();
+    }
+
+    /// <summary>Before an app loses the screen: finish the GPU work that was submitted, show nothing more. Unlike
+    /// <see cref="DrainForPause"/> it waits for no image of the display, which gives none while the app leaves.</summary>
+    public void DiscardForPause()
+    {
+        DiscardPendingFrames();
         presenter.DrainPresents();
     }
 
@@ -551,7 +598,11 @@ public sealed class ForwardWindowPresenter : IDisposable
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         while (localFrames.Count != 0)
-            renderer.AcknowledgeLocalFrameRelease(presenter.Discard(TakeLocalFrame("discard-drain").Export()));
+        {
+            // A queued frame's copy and present were submitted with its draw: only its end is awaited, no further image is taken.
+            if (presenter.QueuesLocalFrames) CompleteQueuedFrame("discard-drain");
+            else renderer.AcknowledgeLocalFrameRelease(presenter.Discard(TakeLocalFrame("discard-drain").Export()));
+        }
         renderer.PauseLocalFrames();
         if (pendingPresent)
         {
@@ -696,7 +747,7 @@ public sealed class ForwardWindowPresenter : IDisposable
             else EndPresent();
             renderer.TraceLocalFramePacing(pacing.MaxFramesInFlight, localFrameFallback);
         }
-        finally { presenter.Dispose(); renderer.DisconnectGpuSharing(); disposed = true; }
+        finally { disposed = true; try { presenter.Dispose(); } finally { renderer.DisconnectGpuSharingForDisposal(); } }
         if(distributionAuditRegistered){var audit=presenter.Resources();DistributionResourceAudit.PresenterFinished(audit.Live,audit.AllocationBytes,audit.NtHandlesOpened,audit.NtHandlesClosed,audit.DeviceDestroyed,audit.IdleResult);}
     }
 }

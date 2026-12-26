@@ -55,8 +55,8 @@ public sealed unsafe partial class ForwardRenderer
             layout.PushConstantRangeCount = 1;
             layout.PPushConstantRanges = &environmentRange;
         }
-        else if(target.Package.Vertex.UsesGlslVertexFields ||
-            UsesMultisampledTransparentPass && MaterialSceneSampling.UsesFrame(program))
+        // BindMaterialProgram pushes the frame values to every program that reads the opaque depth or its place on the screen.
+        else if(target.Package.Vertex.UsesGlslVertexFields || MaterialSceneSampling.UsesFrame(program))
             ConfigureSceneReadPushRange(ref layout,&sceneRange);
         Check(CreateBudgetPipelineLayout(_device,in layout,null,out target.Layout,threeInputs),"CreateDeviceMaterialPipelineLayout");Created();
         if (target.Package.HasSceneLights) RememberForwardLightLayout(target.Layout, in layout);

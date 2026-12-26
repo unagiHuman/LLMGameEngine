@@ -11,9 +11,10 @@ namespace Engine.Js.Game;
 /// <summary>A game's files and hooks for <see cref="JsScreenGame"/>.</summary>
 public sealed record JsScreenGameOptions
 {
-    /// <summary>The packed game (eng/ios/pack-js-game.sh): page.bundle.js, shaders.pkg, src/, js/ and shaders/.</summary>
+    /// <summary>The packed game (eng/ios/build-js-game-package.sh): page.bundle.js, shaders.pkg, src/, js/ and shaders/.</summary>
     public string Folder { get; init; }
-    /// <summary>Pixels the game draws per CSS pixel (a point on iPhone), never more than the screen has. The presenter enlarges the image.</summary>
+    /// <summary>Pixels the game draws per CSS pixel (a point on iPhone), never more than the screen has. The image is enlarged to the
+    /// screen's pixels, evenly or by <see cref="JsGameOptions.Upscale"/> (in <see cref="Game"/>); with the latter the visible HTML has all the screen's pixels.</summary>
     public double PixelRatio { get; init; } = 2;
     /// <summary>More than 0: when the GPU makes frames late, the page draws fewer pixels, down to this many per CSS pixel, and more again
     /// when there is room (<see cref="JsResolution"/>). The page learns it as in a browser: devicePixelRatio changes and a resize event
@@ -70,7 +71,7 @@ public sealed class JsScreenGame : IDisposable
         if (!File.Exists(html)) throw new JsGameException("JS_GAME_HTML_MISSING: " + html);
         CollectDropped();
         JsWebGl2Host.AppRoot = root; JsWebGl2Host.Bundle = Path.Combine(root, "page.bundle.js");
-        backend = new WebGl2Backend(new WebGl2BackendOptions { CanvasWidth = 300, CanvasHeight = 150, DrawsWholeFrame = true, PassTimestamps = options.PassTimes, ShaderPackage = Path.Combine(root, "shaders.pkg"), PipelineList = Path.Combine(root, "pipelines.txt"), OutputHeight = Output(height), RecordPipelines = options.RecordPipelines });
+        backend = new WebGl2Backend(new WebGl2BackendOptions { CanvasWidth = 300, CanvasHeight = 150, DrawsWholeFrame = true, Upscale = options.Game.Upscale, UpscaleSharpness = options.Game.UpscaleSharpness, PassTimestamps = options.PassTimes, ShaderPackage = Path.Combine(root, "shaders.pkg"), PipelineList = Path.Combine(root, "pipelines.txt"), OutputHeight = Output(height), RecordPipelines = options.RecordPipelines });
         current = placeholder; presentFrame = PresentFrame;
         try
         {
@@ -100,11 +101,14 @@ public sealed class JsScreenGame : IDisposable
     private int resolutionCheck, canvasBefore;
     /// <summary>window.devicePixelRatio now: less than the game's own ratio while <see cref="JsScreenGameOptions.LeastPixelRatio"/> saves GPU time.</summary>
     public double PagePixelRatio => resolution?.Ratio ?? Ratio;
-    private double OutputScale => Ratio / scale;
+    // With an upscaler the engine's output has the screen's pixels and the canvas is enlarged into it.
+    private double OutputRatio => options.Game.Upscale != CanvasUpscale.Linear ? scale : Ratio;
+    private double OutputScale => OutputRatio / scale;
     private int Output(int pixels) => (int)Math.Round(pixels * OutputScale, MidpointRounding.AwayFromZero);
     private int CssWidth => (int)Math.Round(width / scale, MidpointRounding.AwayFromZero);
     private int CssHeight => (int)Math.Round(height / scale, MidpointRounding.AwayFromZero);
-    /// <summary>The size the game draws at.</summary>
+    /// <summary>The size of the picture before the display: what the page draws at <see cref="JsScreenGameOptions.PixelRatio"/>, with
+    /// <see cref="JsGameOptions.Upscale"/> the screen's.</summary>
     public (int Width, int Height) RenderSize => (Output(width), Output(height));
     public long Frames => context.Frame;
     /// <summary>The page's errors so far (console.error and uncaught exceptions).</summary>
@@ -238,9 +242,18 @@ public sealed class JsScreenGame : IDisposable
     }
 
     /// <summary>Before the app loses the screen: the page gets blur, its localStorage is written (the system may end the app without a word), and all GPU work is finished when this returns.</summary>
-    public void Suspend() { Guard(() => { js.Touch(new(0, new(InputSource.Touch, "touch0"), PointerEventKind.CancelAll, default)); js.Focus(false); js.RunEventLoop(); }); PrintLogs(); storage.Flush(); present.Invoke(presenter.DrainForPause); }
+    public void Suspend()
+    {
+        held.Clear(); heldSeconds = 0; waited = sinceSkip = 0; patience = MinimumPatience; WaitMilliseconds = 0; // fingers and time of before the pause
+        backend.HoldPipelineList(true);
+        Guard(() => { js.Touch(new(0, new(InputSource.Touch, "touch0"), PointerEventKind.CancelAll, default)); js.Focus(false); js.RunEventLoop(); });
+        PrintLogs(); storage.Flush();
+        long t = System.Diagnostics.Stopwatch.GetTimestamp();
+        present.Invoke(presenter.DiscardForPause);
+        if (System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds is > 500 and var ms) Console.WriteLine($"warn: JS_SCREEN_PAUSE_SLOW: the GPU needed {ms:F0} ms to finish");
+    }
     /// <summary>The app is back; the page gets focus.</summary>
-    public void Resume() => Guard(() => { js.Focus(true); js.RunEventLoop(); });
+    public void Resume() { backend.HoldPipelineList(false); Guard(() => { js.Focus(true); js.RunEventLoop(); }); }
     /// <summary>Stops or restarts the device's sound; the page's audio time waits meanwhile.</summary>
     public void SoundAllowed(bool allowed) { int status = audio?.Hold(!allowed) ?? 0; if (status != 0) Console.WriteLine("JS_AUDIO_HOLD " + status); }
     /// <summary>The system's sound service restarted: open the device again for the same sound.</summary>
@@ -262,7 +275,7 @@ public sealed class JsScreenGame : IDisposable
     {
         if (!options.Game.HtmlUi) return;
         string json = js.Call("uiTake", uiForce); uiForce = false;
-        if (json != null) { var (w, h) = RenderSize; current = placeholder.WithOverlay(ui.Build(json, w, h, Ratio)); }
+        if (json != null) { var (w, h) = RenderSize; current = placeholder.WithOverlay(ui.Build(json, w, h, OutputRatio)); }
     }
     private void PrintLogs()
     {
@@ -278,10 +291,12 @@ public sealed class JsScreenGame : IDisposable
     {
         if (disposed) return; disposed = true;
         try { present.Invoke(() => presenter?.EndPresent()); } catch (Exception e) { Console.WriteLine("JS_SCREEN_LAST_FRAME: " + e.Message); }
-        present.Invoke(() => { presenter?.Dispose(); renderer?.Dispose(); });
+        // Each by itself: after a lost device the rest is still let go.
+        Close(() => present.Invoke(() => presenter?.Dispose())); Close(() => present.Invoke(() => renderer?.Dispose()));
         // As JsGame does at its end: extensions let go of what they hold of the page.
         if (js != null && folder != null) foreach (var x in JsPageExtensions.All) try { js.InScope(() => x.Finish(Extension(JSValue.Global), [])); } catch (Exception e) { Console.WriteLine("JS_SCREEN_EXTENSION: " + e.Message); }
-        js?.Dispose(); storage?.Dispose(); sessionStorage?.Dispose(); audio?.Dispose(); backend.DisposeCompiler(); present.Dispose();
+        Close(() => js?.Dispose()); Close(() => storage?.Dispose()); Close(() => sessionStorage?.Dispose()); Close(() => audio?.Dispose()); Close(backend.DisposeCompiler); Close(present.Dispose);
         Volatile.Write(ref dropped, 1);
     }
+    private static void Close(Action part) { try { part(); } catch (Exception e) { Console.WriteLine("JS_SCREEN_CLOSE: " + e.Message); } }
 }

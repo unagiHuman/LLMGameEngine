@@ -21,7 +21,11 @@ game thread; its WebGL2 calls run on the engine's Vulkan device and draw the win
 
 - `JsGameOptions`: `Title`, `Html` (default `src/index.html`), `Width`/`Height` (initial client size), `Setup` (before
   each page load: `ctx.SetGlobal`, `ctx.ExposeEcs(bridge)`), `Tick` (fixed steps, `TicksPerSecond`), `BeforeFrame(ctx, alpha)`,
-  `HtmlUi` (default true: draw the page's visible HTML, below).
+  `HtmlUi` (default true: draw the page's visible HTML, below), `Upscale` (default `Linear`; `CanvasUpscale.Fsr1` of
+  `Engine.Rendering.WebGL2` enlarges a canvas with fewer pixels than the window along its edges and sharpens it) and
+  `UpscaleSharpness` (0..1, default 0.8). For fewer GPU milliseconds: set `Upscale`, and in the page
+  `renderer.setPixelRatio(devicePixelRatio / 2)`. Nothing else changes in the page, and its HTML stays at the window's
+  pixels. The canvas must hold the finished picture (tone mapped, sRGB: what three.js draws by default).
 - Product command line: none (play) · `--capture out.png [--frames N] [--size WxH]` (hidden window, fixed time steps
   t = frame × 1000/60, writes out.png and out.png.json; the window image with the visible HTML when the page shows any,
   else the canvas) · `--query "?a=1"` (`location.search`) · `--self-test [--frames 120]` (fails on a load error, an

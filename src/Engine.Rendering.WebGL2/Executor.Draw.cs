@@ -473,7 +473,7 @@ unsafe sealed partial class Executor {
                 passAttachments[k] = drawn ? ColorOf(fb, k) : null;
                 if (drawn) Use(ColorOf(fb, k));
             }
-            passColorCount = count; passDepth = d.view; passStencil = d.stencil; passFresh = fresh; passClears = 0; passEmpty = true; passColorTo = passDepthTo = default;
+            passColorCount = count; passDepth = d.view; passStencil = d.stencil; passFresh = fresh; passClears = 0; passColorClears = 0; passEmpty = true; passColorTo = passDepthTo = default;
             passDepthAttachment = d.view.Handle != 0 ? fb.Depth ?? fb.Stencil : null; passGiven = 0; passResolved = false;
             Use(fb.Depth ?? fb.Stencil);
             g.OpenPass(count, formatsOf, d.view.Handle != 0 ? d.fmt : Format.Undefined, d.stencil, samples);
@@ -500,7 +500,7 @@ unsafe sealed partial class Executor {
     bool StencilOn => stencilTest && HasStencil(renderDepthFmt) && (renderFb != 0 || canvasStencil);
     // WholePasses: the open pass (its draws are in g.Cmd). Passes numbers the passes, from the first frame on.
     public int Passes; readonly ImageView[] passColors = new ImageView[MaxColorAttachments]; uint passColorCount; int passColorToIndex; ImageView passDepth, passColorTo, passDepthTo; bool passStencil, passEmpty; ImageAspectFlags passClears; int passFresh;
-    ClearColorValue passClearColor; ClearDepthStencilValue passClearDepth;
+    readonly ClearColorValue[] passClearColors = new ClearColorValue[MaxColorAttachments]; int passColorClears; ClearDepthStencilValue passClearDepth; // passClears: depth and stencil
     // passGiven: attachments (as passFresh) the page gave up while the pass was open. passResolved: the pass is over, and waits for
     // the next command to say what becomes of its attachments.
     readonly Attachment[] passAttachments = new Attachment[MaxColorAttachments]; Attachment passDepthAttachment; int passGiven; bool passResolved;
@@ -519,9 +519,8 @@ unsafe sealed partial class Executor {
         if ((passGiven & FreshDepth) == 0) passDepth = Keep(passDepthAttachment, passDepth);
         AttachmentLoadOp Load(ImageAspectFlags aspect) => (passClears & aspect) != 0 ? AttachmentLoadOp.Clear : AttachmentLoadOp.Load;
         var ca = stackalloc RenderingAttachmentInfo[MaxColorAttachments];
-        for (int k = 0; k < passColorCount; k++) ca[k] = new RenderingAttachmentInfo { SType = StructureType.RenderingAttachmentInfo, ImageView = passColors[k], ImageLayout = ImageLayout.General, LoadOp = Load(ImageAspectFlags.ColorBit), StoreOp = ((passGiven >> k) & 1) != 0 ? AttachmentStoreOp.DontCare : AttachmentStoreOp.Store, ClearValue = new ClearValue(passClearColor) };
-        if ((passClears & ImageAspectFlags.ColorBit) == 0)
-            for (int k = 0; k < passColorCount; k++) if (((passFresh >> k) & 1) != 0) { ca[k].LoadOp = AttachmentLoadOp.Clear; ca[k].ClearValue = default; }
+        for (int k = 0; k < passColorCount; k++) ca[k] = new RenderingAttachmentInfo { SType = StructureType.RenderingAttachmentInfo, ImageView = passColors[k], ImageLayout = ImageLayout.General, LoadOp = ((passColorClears >> k) & 1) != 0 ? AttachmentLoadOp.Clear : AttachmentLoadOp.Load, StoreOp = ((passGiven >> k) & 1) != 0 ? AttachmentStoreOp.DontCare : AttachmentStoreOp.Store, ClearValue = new ClearValue(passClearColors[k]) };
+        for (int k = 0; k < passColorCount; k++) if (((passFresh & ~passColorClears) >> k & 1) != 0) { ca[k].LoadOp = AttachmentLoadOp.Clear; ca[k].ClearValue = default; }
         if (renderMotion) { ref var c = ref ca[MotionShaders.Slot]; c.LoadOp = ((passFresh >> MotionShaders.Slot) & 1) != 0 ? AttachmentLoadOp.Clear : AttachmentLoadOp.Load; c.ClearValue = new ClearValue(new ClearColorValue(NoMotion, NoMotion, 0, 0)); }
         if (passColorTo.Handle != 0) { ref var c = ref ca[passColorToIndex]; c.ResolveMode = ResolveModeFlags.AverageBit; c.ResolveImageView = passColorTo; c.ResolveImageLayout = ImageLayout.General; }
         var da = new RenderingAttachmentInfo { SType = StructureType.RenderingAttachmentInfo, ImageView = passDepth, ImageLayout = ImageLayout.General, LoadOp = Load(ImageAspectFlags.DepthBit), StoreOp = (passGiven & FreshDepth) != 0 ? AttachmentStoreOp.DontCare : AttachmentStoreOp.Store, ClearValue = new ClearValue(depthStencil: passClearDepth) };
@@ -575,15 +574,7 @@ unsafe sealed partial class Executor {
         var rect = new ClearRect(ScissorRect(), 0, 1);
         if (rect.Rect.Extent.Width == 0 || rect.Rect.Extent.Height == 0) return;
         if (g.WholePasses) {
-            if (passEmpty && rect.Rect.Offset.X == 0 && rect.Rect.Offset.Y == 0 && rect.Rect.Extent.Width == renderExtent.Width && rect.Rect.Extent.Height == renderExtent.Height) {
-                for (int k = 0; k < n; k++) {
-                    passClears |= atts[k].AspectMask;
-                    if (atts[k].AspectMask == ImageAspectFlags.ColorBit) { passClearColor = atts[k].ClearValue.Color; continue; }
-                    if ((atts[k].AspectMask & ImageAspectFlags.DepthBit) != 0) passClearDepth.Depth = atts[k].ClearValue.DepthStencil.Depth;
-                    if ((atts[k].AspectMask & ImageAspectFlags.StencilBit) != 0) passClearDepth.Stencil = atts[k].ClearValue.DepthStencil.Stencil;
-                }
-                return;
-            }
+            if (StartsCleared(atts, n, rect.Rect)) return;
             passEmpty = false;
         }
         if (g.Timing) Mark("clear " + (aspect != 0 && n > 1 ? "color+depth" : atts[0].AspectMask == ImageAspectFlags.ColorBit ? "color" : "depth") + " in " + passLabel);
@@ -591,6 +582,17 @@ unsafe sealed partial class Executor {
         if (g.Timing) Mark(passLabel + " draws");
         // MoltenVK does not restore all draw state after a clear inside a pass (seen as wrong shadow edges): the next draw starts a new pass.
         if (g.WholePasses) EndRendering();
+    }
+    // WholePasses: a clear of everything before the first draw is how the pass starts. Else false.
+    bool StartsCleared(ClearAttachment* atts, uint n, Rect2D rect) {
+        if (!passEmpty || rect.Offset.X != 0 || rect.Offset.Y != 0 || rect.Extent.Width != renderExtent.Width || rect.Extent.Height != renderExtent.Height) return false;
+        for (int k = 0; k < n; k++) {
+            if (atts[k].AspectMask == ImageAspectFlags.ColorBit) { int c = (int)atts[k].ColorAttachment; passColorClears |= 1 << c; passClearColors[c] = atts[k].ClearValue.Color; continue; }
+            passClears |= atts[k].AspectMask;
+            if ((atts[k].AspectMask & ImageAspectFlags.DepthBit) != 0) passClearDepth.Depth = atts[k].ClearValue.DepthStencil.Depth;
+            if ((atts[k].AspectMask & ImageAspectFlags.StencilBit) != 0) passClearDepth.Stencil = atts[k].ClearValue.DepthStencil.Stencil;
+        }
+        return true;
     }
     // Whether a clear writes every bit of the stencil buffer (gl.stencilMask of the front face), and which when only some.
     bool StencilWritten() => HasStencil(renderDepthFmt) && (stencil[0].Write & 0xFF) == 0xFF;
@@ -657,6 +659,7 @@ unsafe sealed partial class Executor {
         }
         var rect = new ClearRect(ScissorRect(), 0, 1);
         if (rect.Rect.Extent.Width == 0 || rect.Rect.Extent.Height == 0) return;
+        if (g.WholePasses && StartsCleared(&att, 1, rect.Rect)) return; // three.js clears each attachment of a render target with a call of its own
         passEmpty = false;
         vk.CmdClearAttachments(g.Cmd, 1, &att, 1, &rect);
         if (g.WholePasses) EndRendering(); // as in Clear
@@ -1217,7 +1220,7 @@ unsafe sealed partial class Executor {
     // Sized to the request (reused while it keeps its size), so a larger canvas's buffer does not stay behind.
     void SizeReadback(ulong n) {
         if (readbackSize == n) return;
-        if (readback.Handle != 0) { var (ob, om) = (readback, readbackMem); g.Later(() => g.DestroyBuffer(ob, om)); }
+        if (readback.Handle != 0) { var (ob, om) = (readback, readbackMem); readback = default; readbackMem = default; readbackPtr = null; readbackSize = 0; g.Later(() => g.DestroyBuffer(ob, om)); }
         (readback, readbackMem, var ptr) = g.CreateBuffer(n, BufferUsageFlags.TransferDstBit, true); readbackPtr = (byte*)ptr; readbackSize = n;
     }
     void PublishReadback(ulong n) {

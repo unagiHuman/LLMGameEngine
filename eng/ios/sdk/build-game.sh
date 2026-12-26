@@ -1,12 +1,14 @@
 #!/bin/bash
 # Build a game made by new-game.sh into a signed iPhone app.
 #   ./build-game.sh <game folder> [--run] [--self-test] [--device <name or id>]
+#   ./build-game.sh <game folder> --testflight [options of testflight.sh, such as --upload]
 #   --run installs and opens it on the connected iPhone; --self-test opens it with that argument and waits for its result.
 # Signing uses the development certificate and profile on this Mac.
 set -euo pipefail
-sdk="$(cd "$(dirname "$0")" && pwd)"; game=""; run=false; check=false; device=""
+sdk="$(cd "$(dirname "$0")" && pwd)"; game=""; run=false; check=false; device=""; testflight=false; send=()
 while [ $# -gt 0 ]; do
   case "$1" in
+    --testflight) testflight=true; shift; send=("$@"); break ;;
     --run) run=true; shift ;;
     --self-test) run=true; check=true; shift ;;
     --device) device="${2:?--device needs a value}"; shift 2 ;;
@@ -25,6 +27,7 @@ rm -rf "$out/game"; mv "$out/game.new" "$out/game"
 "$dotnet" publish App/App.csproj -c Release --artifacts-path "$out/build" -v q -nologo
 app="$(find "$out/build/bin/App" -maxdepth 2 -name '*.app' -type d | head -1)"; [ -n "$app" ] || { echo "IOS_APP_MISSING" >&2; exit 4; }
 codesign --verify --strict "$app"; "$sdk/check-app.sh" "$app"; echo "$app"
+[ "$testflight" = false ] || exec "$sdk/testflight.sh" "$app" "$out/testflight" "${send[@]+"${send[@]}"}"
 [ "$run" = true ] || exit 0
 if [ -z "$device" ]; then
   xcrun devicectl list devices --json-output "$out/devices.json" >/dev/null

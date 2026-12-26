@@ -1,10 +1,16 @@
 2026-12-26：[iPhone の初回の起動の短縮](plans/engine-ios-port-progress.md#更新後の初回の起動を短くするパイプラインの一覧2026-12-26mac-と-iphone-で確認)。three.js のゲームのパイプラインを、一覧から読み込みの裏で並列に作る。Windows は未確認。
 
+2026-12-25：[engine の最新を iOS の枝へ取り込み](plans/engine-ios-port-progress.md#engine-の最新の取り込み2026-12-25mac-で確認iphone-は未確認)。HTML の半透明がブラウザと同じ濃さになる。Mac で 2 本のゲームを確認。速さ、iPhone、Windows は未確認。
+
+2026-12-24：[three.js のゲームの拡大を設定 1 つに](plans/engine-ios-port-progress.md#fsr-1-の拡大をエンジンの設定にする2026-12-24mac-で確認iphone-は未確認)。`JsGameOptions.Upscale`（FSR 1）。既定は使わない。iPhone と Windows は未確認。
+
+2026-12-24：[描画の準備と GPU の仕事を重ねる](plans/engine-mac-queued-present-progress.md)。組み込みの仕上げと `ForwardFrameInput` でも `BeginPresent` が重なる。Mac は写す命令を描画の直後に並べる。Mac だけで確認、Windows と iOS は未確認。
+
 2026-12-23：[three.js のゲームの転送用メモリの削減](plans/engine-ios-port-progress.md#c-のメモリの持ち主と転送用メモリの削減2026-12-23mac-と-iphone-で確認)。C# の領域の外に置き、使い終わると返す。340 匹で Mac は約 95、iPhone は約 107 MiB 減。瞬間の最大は減っていない。Windows は未確認。
 
 2026-12-23：[Mac の GPU メモリ削減](plans/engine-mac-port-progress.md#2026-12-23threejs-のゲームの-gpu-メモリを減らす)。実体のない描画先と表示用の写し 2 枚。iPhone でも確認し、既定で有効。Windows は未確認。
 
-2026-12-22：[iOS 対応の段 1〜6-5](plans/engine-ios-port-progress.md)。Mac の窓で C# の場面を NativeAOT で表示し、iPhone の画面に C# の場面を MoltenVK で表示して負荷を計測。指の操作・音・保存・中断と復帰を足し、C# のゲーム 1 本を iPhone で実行し、10 分の動作で 60 fps とメモリを確認。iPhone 用 SDK の生成（`eng/ios/build-sdk.sh`）、ライセンス画面、プライバシーの申告を追加し、Mac とシミュレーターで確認。three.js のゲームは JavaScriptCore で動くアプリにまとめ、小さな見本を iPhone で 10 分 60 fps で確認。魚群ゲームの写しも iPhone で動いたが、340 匹は GPU の軽量化後に 10 分 60 fps、2 万匹は止まったカメラで短時間なら 60 fps、群れが密集すると約 18 fps。340 匹で泳ぎ続けても 10 分ほぼ 60 fps。大量の物の描き分け（`InstancedLod`）と解像度の自動調整をエンジンに追加（6-6 の途中）。描画の途中の転送を前へ回して描画を 1 回にまとめ、340 匹・720 行で 10 分遅れなし。メモリを削減し、iPhone の 340 匹で約 1.80 → 1.36 GB、60 fps のまま。ASTC の画像に対応し、小さい C# のゲームの作業用メモリも削減（Mac だけで確認）。続きは[引き継ぎメモ](plans/engine-ios-handoff-2026-12-23.md)。Windows での再確認と残作業は専用報告を参照。
+2026-12-22：[iOS 対応の段 1〜6-5](plans/engine-ios-port-progress.md)。Mac の窓で C# の場面を NativeAOT で表示し、iPhone の画面に C# の場面を MoltenVK で表示して負荷を計測。指の操作・音・保存・中断と復帰を足し、C# のゲーム 1 本を iPhone で実行し、10 分の動作で 60 fps とメモリを確認。iPhone 用 SDK の生成（`eng/ios/build-sdk.sh`）、ライセンス画面、プライバシーの申告を追加し、Mac とシミュレーターで確認。three.js のゲームは JavaScriptCore で動くアプリにまとめ、小さな見本を iPhone で 10 分 60 fps で確認。魚群ゲームの写しも iPhone で動いたが、340 匹は GPU の軽量化後に 10 分 60 fps、2 万匹は止まったカメラで短時間なら 60 fps、群れが密集すると約 18 fps。340 匹で泳ぎ続けても 10 分ほぼ 60 fps。大量の物の描き分け（`InstancedLod`）と解像度の自動調整をエンジンに追加（6-6 の途中）。描画の途中の転送を前へ回して描画を 1 回にまとめ、340 匹・720 行で 10 分遅れなし。メモリを削減し、iPhone の 340 匹で約 1.80 → 1.36 GB、60 fps のまま。ASTC の画像に対応し、小さい C# のゲームの作業用メモリも削減（Mac だけで確認）。[TestFlight へ送る仕組み](plans/engine-ios-testflight.md)を追加し、魚群ゲームの公開版 `sim-62` を送信（iPhone で遊べることを確認、速さとメモリは未計測）。続けてゲームの main も送信（iPhone では未確認）。別の three.js のゲームも移植して送信し、影の描画の区切りを減らして GPU を軽量化（2026-12-24、iPhone は未計測）。続きは[引き継ぎメモ](plans/engine-ios-handoff-2026-12-23.md)。Windows での再確認と残作業は専用報告を参照。
 
 2026-12-20：[SoftStep の凸多面体と箱のすり抜け修正](plans/physics-softstep-convex-box-fix-progress.md)。箱の辺の表の誤りを修正。確認と未確認は専用報告を参照。
 
@@ -139,6 +145,7 @@ Unityのプロフェッショナル
 - 物理Controllerの試遊・通常テスト・詳細調査のログ切替: [llmgameengine-physics-logging](.agents/skills/llmgameengine-physics-logging/SKILL.md)。Console／Lab／SDK9のログ運用に適用する。
 - Nsight Graphicsの接続・GPU負荷計測・結果照合: [llmgameengine-gpu-profiling](.agents/skills/llmgameengine-gpu-profiling/SKILL.md)。接続確認、Shader分析、同条件の速度比較を目的に応じて選ぶ。
 - ゲームの面白さの机上診断・改善仮説・試遊計画: [game-design-critique](.agents/skills/game-design-critique/SKILL.md)。人間のプレイテストの代わりにはしない。
+- 「TestFlightでビルドして」「TestFlightに上げて」と頼まれた時の、iPhone用のビルド・検査・送信: [llmgameengine-testflight](.agents/skills/llmgameengine-testflight/SKILL.md)。送信はユーザーがそのゲームについて頼んだ時だけ行う。
 - スキルの配置先と実装checkoutは別に確認する。別作業中のbranchを切り替えず、対応する既存worktreeを再利用する。スキル文書は全手順の実行許可を意味しない。
 
 ## 計画書の参照

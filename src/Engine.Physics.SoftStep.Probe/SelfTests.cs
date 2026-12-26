@@ -159,6 +159,35 @@ internal static partial class SelfTests
         Check("nonfinite-state-kept", before.AsSpan().SequenceEqual(w.Save()) && w.Tick == tick && w.LastStatistics == stats);
         try { w.Step(); code = ""; } catch (SoftPhysicsException e) { code = e.Code; }
         Check("nonfinite-retry-same", code == "SOFT_INTERNAL_NONFINITE" && before.AsSpan().SequenceEqual(w.Save()));
+        VelocityFactors();
+    }
+
+    // Damping factors: a refused factor or a rejected tick leaves every velocity; accepted ones give the bits of a scaling before the tick.
+    private static void VelocityFactors()
+    {
+        SoftWorld Two()
+        {
+            var w = Small();
+            for (uint id = 5; id < 7; id++)
+                w.AddBody(SoftBodyDefinition.Box(id, new(0.2f, 0.2f, 0.2f), 0.001f, SoftMaterial.Default), new SoftBodyState(new(id, 1f, 0f), SoftQuaternion.Identity, new(1f, 0f, 0f), new(0f, 1f, 0f)));
+            return w;
+        }
+        var w = Two();
+        byte[] before = w.Save();
+        foreach (float bad in new[] { 1.5f, -0.1f, float.NaN })
+        {
+            Expect("factors-range", "SOFT_INPUT_RANGE", () => w.ScaleVelocities([0.5f, bad], [0.5f, 1f]));
+            Expect("factors-range-step", "SOFT_INPUT_RANGE", () => w.StepScaled([0.5f, 1f], [0.5f, bad]));
+        }
+        Check("factors-range-state-kept", before.AsSpan().SequenceEqual(w.Save()));
+        var a = Two();
+        var b = Two();
+        for (int i = 0; i < 60; i++) { a.ScaleVelocities([0.99f, 0.7f], [0.98f, 0.6f]); a.Step(); b.StepScaled([0.99f, 0.7f], [0.98f, 0.6f]); }
+        Check("factors-step-same-bits", a.Save().AsSpan().SequenceEqual(b.Save()));
+        w.ApplyForce(5, new(3.4e38f, 0f, 0f));
+        before = w.Save();
+        Expect("factors-rejected-tick", "SOFT_INTERNAL_NONFINITE", () => w.StepScaled([0.5f, 0.5f], [0.5f, 0.5f]));
+        Check("factors-rejected-tick-state-kept", before.AsSpan().SequenceEqual(w.Save()));
     }
 
     private static void SaveLoad()
@@ -199,6 +228,51 @@ internal static partial class SelfTests
         int offset = 8 + 32 + 64 + 9 + 8 + 4 + 28 + 4 + 6 + SoftBodyColumnsPx * 4;
         BitConverter.GetBytes(float.NaN).CopyTo(bad, offset);
         Expect("invalid", "SOFT_SAVE_INVALID", () => SoftWorld.Load(bad));
+        SaveContacts();
+        SaveHighIds();
+    }
+
+    // A box resting on a plane: its save ends with one pair (8-byte key, count, colour) of four 45-byte points.
+    private static void SaveContacts()
+    {
+        var w = Small();
+        w.AddBody(SoftBodyDefinition.Box(6, new(0.2f, 0.2f, 0.2f), 1f, SoftMaterial.Default), SoftBodyState.At(new(0f, 0.2f, 0f)));
+        for (int i = 0; i < 10; i++) w.Step();
+        byte[] save = w.Save();
+        int point = save.Length - 45, pair = save.Length - 4 * 45 - 10;
+        Check("save-contact-layout", save[pair + 8] == 4 && BitConverter.ToUInt64(save, pair) == (1UL << 32 | 6) && SoftWorld.Load(save).Save().AsSpan().SequenceEqual(save));
+        void Damaged(string name, int at, byte[] value)
+        {
+            var bad = (byte[])save.Clone();
+            value.CopyTo(bad, at);
+            Expect(name, "SOFT_SAVE_INVALID", () => SoftWorld.Load(bad));
+        }
+        for (int at = 4; at < 45; at += at == 16 ? 5 : 4)   // normal impulse, friction impulse, then the anchors after the flag
+        {
+            Damaged("save-contact-nan-" + at, point + at, BitConverter.GetBytes(float.NaN));
+            Damaged("save-contact-infinite-" + at, point + at, BitConverter.GetBytes(float.PositiveInfinity));
+        }
+        Damaged("save-contact-negative-impulse", point + 4, BitConverter.GetBytes(-1f));
+        Damaged("save-contact-unknown-body", pair, BitConverter.GetBytes(7u));
+        Damaged("save-contact-unknown-plane", pair + 4, BitConverter.GetBytes(2u));
+        Damaged("save-tick-negative", 8 + 32 + 64 + 9, BitConverter.GetBytes(-1L));
+    }
+
+    // Ids of the mesh triangle range are free in a world without a mesh: bodies, a plane, their pairs and a joint.
+    private static void SaveHighIds()
+    {
+        const uint high = SoftWorld.MeshTriangleIds;
+        var w = new SoftWorld(new SoftWorldSettings { Gravity = new(0f, -5f, 0f) }, [new SoftPlane(high + 9, SoftVector3.UnitY, 0f, SoftMaterial.Default)]);
+        w.AddBody(SoftBodyDefinition.Box(1, new(0.2f, 0.2f, 0.2f), 1f, SoftMaterial.Default), SoftBodyState.At(new(0f, 0.2f, 0f)));
+        w.AddBody(SoftBodyDefinition.Box(high, new(0.2f, 0.2f, 0.2f), 1f, SoftMaterial.Default), SoftBodyState.At(new(0.6f, 0.2f, 0f)));
+        w.AddBody(SoftBodyDefinition.Box(high + 1, new(0.2f, 0.2f, 0.2f), 1f, SoftMaterial.Default), SoftBodyState.At(new(0.6f, 0.6f, 0f)));
+        w.AddJoint(new SoftJoint(1, SoftJointKind.Point, 1, high) { AnchorA = new(0.3f, 0f, 0f), AnchorB = new(-0.3f, 0f, 0f) });
+        for (int i = 0; i < 30; i++) w.Step();
+        byte[] save = w.Save();
+        var loaded = SoftWorld.Load(save);
+        bool same = loaded.Save().AsSpan().SequenceEqual(save);
+        for (int i = 0; i < 60; i++) { w.Step(); loaded.Step(); same &= w.Save().AsSpan().SequenceEqual(loaded.Save()); }
+        Check("save-high-ids-with-joint", System.Text.Encoding.ASCII.GetString(save, 0, 8) == "PHYSOFT5" && w.RememberedContactPoints > 0 && same);
     }
 
     private const int SoftBodyColumnsPx = 10;

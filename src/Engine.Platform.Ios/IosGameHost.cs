@@ -148,8 +148,17 @@ internal sealed class EngineSceneDelegate : UIWindowSceneDelegate
         link.AddToRunLoop(NSRunLoop.Main, NSRunLoopMode.Common);
     }
 
-    public override void DidBecomeActive(UIScene scene) { foreground = true; Activate(); }
-    public override void WillResignActive(UIScene scene) { foreground = false; Deactivate(); }
+    public override void DidBecomeActive(UIScene scene) { EndGrace(); foreground = true; Activate(); }
+    public override void WillResignActive(UIScene scene) { Grace(); foreground = false; Deactivate(); }
+    // iOS ends an app that still holds a file lock when it is put to sleep (0xDEAD10CC): two seconds for what is being written, such as the
+    // system's own store of compiled shaders.
+    public override void DidEnterBackground(UIScene scene)
+    {
+        nint mine = grace; CoreFoundation.DispatchQueue.MainQueue.DispatchAfter(new CoreFoundation.DispatchTime(CoreFoundation.DispatchTime.Now, TimeSpan.FromSeconds(2)), () => { if (grace == mine) EndGrace(); });
+    }
+    private nint grace = UIApplication.BackgroundTaskInvalid;
+    private void Grace() { EndGrace(); grace = UIApplication.SharedApplication.BeginBackgroundTask("finish writing", EndGrace); }
+    private void EndGrace() { nint old = grace; grace = UIApplication.BackgroundTaskInvalid; if (old != UIApplication.BackgroundTaskInvalid) UIApplication.SharedApplication.EndBackgroundTask(old); }
     // Later, not inside the frame that asked for it: the pause finishes the GPU work of that frame.
     internal void ShowText(string title, string text, string close) => UIApplication.SharedApplication.BeginInvokeOnMainThread(() =>
     {
@@ -164,18 +173,18 @@ internal sealed class EngineSceneDelegate : UIWindowSceneDelegate
         if (game is not null) { Session(); Sound(); game.Resume(); }
         if (link is not null) link.Paused = failed;
     });
-    private void Deactivate() => Guard(() =>
+    private void Deactivate()
     {
         if (!active) return;
         active = false; if (link is not null) link.Paused = true;
-        view.Forget(); pointers.Clear(); Add(new(InputSource.Touch, "touch0"), PointerEventKind.CancelAll, Vector2.Zero);
-        Sound(); game?.Suspend();
-    });
+        Clean(() => { view.Forget(); pointers.Clear(); Add(new(InputSource.Touch, "touch0"), PointerEventKind.CancelAll, Vector2.Zero); });
+        Clean(Sound); Clean(() => game?.Suspend());
+    }
     public override void DidDisconnect(UIScene scene)
     {
         link?.Invalidate(); link = null; foreach (var observer in observers) NSNotificationCenter.DefaultCenter.RemoveObserver(observer);
         if (IosGameHost.Active == this) IosGameHost.Active = null;
-        Guard(() => { var old = game; game = null; old?.Stop(); });
+        Clean(() => { var old = game; game = null; old?.Stop(); });
     }
 
     internal void Touch(int finger, PointerEventKind kind, Vector2 position)
@@ -236,12 +245,21 @@ internal sealed class EngineSceneDelegate : UIWindowSceneDelegate
     {
         if (failed) return;
         try { action(); }
-        catch (Exception error)
-        {
-            failed = true; if (link is not null) link.Paused = true;
-            Console.WriteLine("IOS_GAME_FAILED " + error);
-            var label = new UILabel(view.Superview!.Bounds) { Text = "ゲームを続けられません。アプリを開き直してください。\n" + error.Message, Lines = 0, TextAlignment = UITextAlignment.Center, TextColor = UIColor.White, BackgroundColor = UIColor.Black };
-            view.Superview.AddSubview(label);
-        }
+        catch (Exception error) { Fail(error); }
+    }
+    // Pausing and ending also run after a failure: the sound stops, the GPU work is finished, saves are written.
+    private void Clean(Action action)
+    {
+        try { action(); }
+        catch (Exception error) { if (failed) Console.WriteLine("IOS_GAME_CLEAN_UP " + error); else Fail(error); }
+    }
+    private void Fail(Exception error)
+    {
+        failed = true; if (link is not null) link.Paused = true;
+        Console.WriteLine("IOS_GAME_FAILED " + error);
+        var label = new UILabel(view.Superview!.Bounds) { Text = "ゲームを続けられません。アプリを開き直してください。\n" + error.Message, Lines = 0, TextAlignment = UITextAlignment.Center, TextColor = UIColor.White, BackgroundColor = UIColor.Black };
+        view.Superview.AddSubview(label);
+        if (!active) return;
+        active = false; Clean(Sound); Clean(() => game?.Suspend());
     }
 }

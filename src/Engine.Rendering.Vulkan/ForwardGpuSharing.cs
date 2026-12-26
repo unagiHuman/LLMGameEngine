@@ -333,6 +333,14 @@ public sealed unsafe partial class ForwardRenderer
         if(_sharedCopySubmitted>publication.BeforeSubmitted&&!_poisoned)Poison("Shared publication failed after QueueSubmit; consumer connection must retire");
     }
     public void DisconnectGpuSharing(){Own();Check(_vk.DeviceWaitIdle(_device),"SharedDisconnectIdle");DestroyGpuSharing();}
+    /// <summary>For closing: also after a failure, when every other call is refused. When the device neither finished nor was lost
+    /// nothing is freed here, and <see cref="Dispose"/> says so.</summary>
+    internal void DisconnectGpuSharingForDisposal()
+    {
+        if(!_poisoned){DisconnectGpuSharing();return;}
+        if(_disposed||_device.Handle==0||_ownerThread!=Environment.CurrentManagedThreadId)return;
+        if(_vk.DeviceWaitIdle(_device) is Result.Success or Result.ErrorDeviceLost)DestroyGpuSharing();
+    }
     private void DestroyGpuSharing()
     {
         DestroyPresentation();

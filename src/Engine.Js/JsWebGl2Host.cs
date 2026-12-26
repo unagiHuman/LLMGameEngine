@@ -60,6 +60,9 @@ public sealed class JsWebGl2Host : IDisposable
     private PointerButtons buttons;
     private static int packSerial; // of the process: a reloaded page's must not meet the previous page's
     private bool inFrame, firstFrameKeepsPart, resetPending;
+    // The frame as the script ended it. JavaScriptCore runs the promise jobs that wait before CallMethod returns: what they
+    // write comes after this frame, like everything else between two frames.
+    private WebGl2CommandFrame ended;
 
     /// <summary>Game-thread C# time spent inside gl callbacks (big-data copies, ring overflow, GLSL link), Stopwatch ticks.</summary>
     public long CallbackTicks { get; private set; }
@@ -177,6 +180,12 @@ public sealed class JsWebGl2Host : IDisposable
             host["font"] = JSValue.CreateFunction("font", a => JSValue.CreateStringUtf16(JsFontOutlines.Font((string)a[0], a[1].GetValueInt32(), a[2].GetValueInt32())));
             host["glyphs"] = JSValue.CreateFunction("glyphs", a =>
                 JSValue.CreateStringUtf16(JsFontOutlines.Glyphs((string)a[0], a[1].GetValueInt32(), a[2].GetValueInt32(), (string)a[3])));
+            host["endFrame"] = JSValue.CreateFunction("endFrame", a =>
+            {
+                if (!inFrame || firstFrameKeepsPart) return JSValue.Undefined; // a page that draws while its module loads
+                ended = Take(a[0].GetValueInt32()); inFrame = false;
+                return JSValue.Undefined;
+            });
             // The page's own fonts (js/engine/fonts.js): a file's bytes give its number or why not; a list of looks gives the list's number.
             host["fontAdd"] = JSValue.CreateFunction("fontAdd", a => JSValue.CreateStringUtf16(Engine.Rendering.WebFonts.Add(a[0].GetTypedArrayData<byte>().ToArray())));
             host["fontList"] = JSValue.CreateFunction("fontList", a => Engine.Rendering.WebFonts.List((string)a[0]));
@@ -186,6 +195,7 @@ public sealed class JsWebGl2Host : IDisposable
             host["readPixels"] = JSValue.CreateFunction("readPixels", a =>
             {
                 // Synchronous like WebGL: the frame so far goes to the engine, which completes it; then a new ring part.
+                if (ended is { } before) { submit(before, true); ended = null; } // a promise job right after the frame: the frame comes first
                 var frame = TakeSoFar(a[0].GetValueInt32(), a[1].GetValueInt32());
                 submit(frame, true);
                 var dst = a[2].GetTypedArrayData<byte>();
@@ -228,9 +238,14 @@ public sealed class JsWebGl2Host : IDisposable
         var argv = new JSValue[args.Length + 1];
         for (int i = 0; i < args.Length; i++) argv[i] = Value(args[i]);
         argv[^1] = b;
-        inFrame = true;
-        try { return Take(JSValue.Global.CallMethod(function, argv).GetValueInt32()); }
-        finally { inFrame = false; }
+        inFrame = true; ended = null;
+        try
+        {
+            int end = JSValue.Global.CallMethod(function, argv).GetValueInt32();
+            if (inFrame) return Take(end); // a function that does not call endFrame
+            return ended ?? Take(part * partWords); // submitted already by a readPixels: nothing is left of the frame
+        }
+        finally { inFrame = false; ended = null; }
     }
 
     /// <summary>Call a script function with string/number arguments (no drawing). Returns its result as a string.</summary>

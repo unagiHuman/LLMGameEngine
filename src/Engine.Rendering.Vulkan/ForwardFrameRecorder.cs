@@ -218,10 +218,12 @@ public sealed unsafe partial class ForwardRenderer
     internal void FreeRecorderMemory(DeviceMemory memory)
     {
         if (memory.Handle == 0) return;
-        _vk.FreeMemory(_device, memory, null);
         lock (RenderDeviceMemoryLedger.Sync)
-            if (_recorderAllocations.Remove(memory.Handle, out var entry))
-                RenderDeviceMemoryLedger.Add(_memoryDeviceKey, entry.Owner, entry.Allocation, remove: true);
+        {
+            if (!_recorderAllocations.Remove(memory.Handle, out var entry)) throw new RenderContractException("DEVICE_MEMORY_NOT_ALLOCATED", $"{_frameRecorder?.DeviceRequest.Name}: memory 0x{memory.Handle:X} is not (or no longer) allocated");
+            RenderDeviceMemoryLedger.Add(_memoryDeviceKey, entry.Owner, entry.Allocation, remove: true);
+        }
+        _vk.FreeMemory(_device, memory, null);
     }
     /// <summary>Native bytes recorded for <paramref name="owner"/> in the device ledger (all renderers of this process).</summary>
     internal static long RecorderLedgerBytes(string deviceKey, Guid owner)

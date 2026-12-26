@@ -44,7 +44,7 @@ public sealed unsafe partial class WindowsGameView:IDisposable
     private void Refresh()
     {
         string uiShape=string.Join("|",session.Ui().Select(x=>x.Id+":"+x.Label));if(uiShape!=lastUi){foreach(nint child in buttons.Values)NativeGame.DestroyWindow(child);buttons.Clear();int y=90;foreach(var element in session.Ui()){nint button=NativeGame.Create(0,"BUTTON",element.Label,0x50010000,550,y,230,34,window,element.Id,instance,0);if(button==0)throw new GameException("WINDOW_BUTTON");buttons[element.Id]=button;y+=44;}foreach(var item in new[]{(201,"Select sphere"),(202,"Select gate"),(203,"Select goal"),(204,"Jump to game source")}){nint button=NativeGame.Create(0,"BUTTON",item.Item2,0x50010000,550,450+(item.Item1-201)*36,230,30,window,item.Item1,instance,0);buttons[item.Item1]=button;}lastUi=uiShape;}
-        string phase=session.State.Phase;NativeGame.Text(heading,(phase=="title"?"GRAVITY GATE":phase=="goal"?"CLEAR!":"Gravity Gate — "+phase)+"\r\nMove: Left / "+(session.State.Settings.MoveKey==68?"D":"Right")+"   G: open gate   P / Escape: pause   Reach the blue goal.");
+        string phase=session.State.Phase;NativeGame.Text(heading,(phase=="title"?"GRAVITY GATE":phase=="goal"?"CLEAR!":"Gravity Gate — "+phase)+"\r\nMove: Left / "+(session.State.Settings.MoveKey==68?"D":"Right")+"   G: open gate   P / Escape: pause   Reach the blue goal."+(phase is not ("title" or "goal")&&session.RecordingFull?"\r\nThe input recording is full: save, load or restart.":""));
         image=render(session);NativeGame.Invalidate(window,0,1);NativeGame.Update(window);
     }
     private void Route(int id,uint message)
@@ -52,7 +52,7 @@ public sealed unsafe partial class WindowsGameView:IDisposable
         if(id is >=201 and <=204){string canonical=GameFormat.Canonical(session.State);if(id<204)selected=id==201?1u:id==202?3u:4u;string? text=inspect?.Invoke(selected,id==204);if(text is not null)NativeGame.Text(inspector,text);ui.Add(new(message,id,id==204?"code-jump":"select",canonical,GameFormat.Canonical(session.State),true,null));Refresh();return;}
         var element=session.Ui().SingleOrDefault(x=>x.Id==id);if(element is null)throw new GameException("UI_CONTROL_UNKNOWN");string before=GameFormat.Canonical(session.State);GameResult result;
         if(element.Action=="load") {if(!File.Exists(savePath))result=new(false,"SAVE_MISSING",before,GameFormat.Hash(before));else{try{var save=GameSaveStore.Read(savePath);result=session.Restore(save);if(result.Applied){router=new(save.InputTape.Profile);foreach(var packet in save.InputTape.RawPackets)router.Route(packet);frames=save.InputTape.Frames.ToList();left=right=false;priorAxis=0;}}catch(GameException e){result=new(false,e.Code,before,GameFormat.Hash(before));}}}
-        else {result=session.Handle(new(session.NextUiSequence,element.Action,element.Value));if(result.Applied&&element.Action=="save")GameSaveStore.Write(savePath,session.Snapshot());if(result.Applied&&element.Action=="reset"){var empty=new InputTape(1,InputRouter.Default,new InputRouter(InputRouter.Default).BindingSha256,[],[]);session=new(module,empty,true);router=new(empty.Profile);frames=[];left=right=false;priorAxis=0;}}
+        else {result=session.Handle(new(session.NextUiSequence,element.Action,element.Value));if(result.Applied&&element.Action=="save")try{GameSaveStore.Write(savePath,session.Snapshot());}catch(GameException e){result=result with{Applied=false,Code=e.Code};}if(result.Applied&&element.Action=="reset"){var empty=new InputTape(1,InputRouter.Default,new InputRouter(InputRouter.Default).BindingSha256,[],[]);session=new(module,empty,true);router=new(empty.Profile);frames=[];left=right=false;priorAxis=0;}}
         ui.Add(new(message,id,element.Action,before,GameFormat.Canonical(session.State),result.Applied,result.Code));Refresh();RebaseFixedClock(Stopwatch.GetTimestamp());
     }
     public void Click(int id){if(!buttons.TryGetValue(id,out var button))throw new GameException("UI_CONTROL_MISSING");NativeGame.Send(button,NativeGame.ButtonClick,0,0);if(error is not null)throw new GameException(error);}
@@ -71,7 +71,7 @@ public sealed unsafe partial class WindowsGameView:IDisposable
     public void SyntheticTouch(int axis,bool gate){Record("touch","explicit-synthetic-touch","drive",axis,"sample");if(gate)Record("touch","explicit-synthetic-touch","gate",1,"down");}
     private void Record(string source,string device,string control,int value,string edge,int nativeFlags=0,int repeats=1,int pointer=0,int x=0,int y=0,int nativeCode=0,int nativeValue=0)
     {
-        if(session.State.Phase is "title" or "goal"||session.State.Tick>=4096)return;
+        if(session.State.Phase is "title" or "goal"||session.RecordingFull)return;
         long tick=session.State.Tick+1;var packet=new RawInputPacket(router.Sequence+1,tick,source,device,control,value,edge,nativeFlags,repeats,pointer,x,y,nativeCode,nativeValue);var action=router.Route(packet);
         while(frames.Count<tick)frames.Add(new(frames.Count+1,[]));if(action is not null)frames[(int)tick-1]=frames[(int)tick-1] with{Events=[..frames[(int)tick-1].Events,action]};
         var tape=new InputTape(1,InputRouter.Default,router.BindingSha256,router.CaptureRaw(),frames.ToArray());var result=session.BindRecording(tape);if(!result.Applied)throw new GameException(result.Code!);
@@ -86,11 +86,14 @@ public sealed unsafe partial class WindowsGameView:IDisposable
         if(session.State.Phase!="playing")return;
         FixedTick();Refresh();RebaseFixedClock(Stopwatch.GetTimestamp());
     }
-    private void FixedTick()
+    private bool FixedTick()
     {
-        if(session.State.Phase!="playing")return;var old=session.State;
+        if(session.State.Phase!="playing")return false;
+        // A full recording pauses the game (as the browser host does); saving, loading and restarting stay available.
+        if(session.RecordingFull){session.Handle(new(session.NextUiSequence,"pause"));return false;}
+        var old=session.State;
         if(frames.Count==old.Tick)frames.Add(new(old.Tick+1,[]));var bind=session.BindRecording(new(1,InputRouter.Default,router.BindingSha256,router.CaptureRaw(),frames.ToArray()));if(!bind.Applied)throw new GameException(bind.Code!);var step=session.Advance();if(!step.Applied)throw new GameException(step.Code!);
-        Cue(old,session.State);
+        Cue(old,session.State);return true;
     }
     private void RebaseFixedClock(long timestamp)
     {
@@ -100,7 +103,7 @@ public sealed unsafe partial class WindowsGameView:IDisposable
     private bool TryFixedUpdate()
     {
         if(window==0||session.State.Phase!="playing")return false;
-        PollController();FixedTick();return true;
+        PollController();return FixedTick();
     }
     private void Cue(GameState before,GameState after){if(!before.Body.Grounded&&after.Body.Grounded)sounds.Add(WindowsAudio.Play("floor",220,after.Settings));if(before.GateOpen!=after.GateOpen)sounds.Add(WindowsAudio.Play("gate",660,after.Settings));if(before.Phase!="goal"&&after.Phase=="goal")sounds.Add(WindowsAudio.Play("clear",880,after.Settings));}
     public void Run()
@@ -125,7 +128,7 @@ public sealed unsafe partial class WindowsGameView:IDisposable
             {
                 var frame=fixedLoop.Advance(timestamp,session.FixedTicksPerSecond,fixedUpdate);
                 // A catch-up batch renders its final accepted pose once.
-                if(frame.StepCount>0)Refresh();
+                if(frame.StepCount>0||session.State.Phase!="playing")Refresh();
                 if(session.State.Phase!="playing")RebaseFixedClock(Stopwatch.GetTimestamp());
             }
             Thread.Sleep(1);

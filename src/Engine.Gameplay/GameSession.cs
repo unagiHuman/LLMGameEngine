@@ -53,6 +53,8 @@ public sealed class GameSession
     public GameScene Scene { get { Owner(); return ScenePrefab.ValidateAndClone(scene); } }
     public InputFrame[] Pending { get { Owner(); return pending.Select(Clone).ToArray(); } }
     public InputTape InputTape { get { Owner(); return CloneTape(tape); } }
+    /// <summary>The recorded input holds no further frame, or no further packet. A live game stops here; its state stays valid and can be saved.</summary>
+    public bool RecordingFull { get { Owner(); return state.Tick >= InputRouter.MaximumFrames || tape.RawPackets.Length >= InputRouter.MaximumPackets; } }
     public long NextUiSequence { get { Owner(); return state.UiSequence + 1; } }
     private void Owner() { if (Environment.CurrentManagedThreadId != owner) throw new GameException("GAME_WRONG_EXECUTION_THREAD"); }
     private GameState Initial(string binding, string input, int tickHz) => new(2, module.GameId, module.LogicId, SpherePhysics.ContractForRate(tickHz), scene.Id, scene.SceneSha256, scene.AssetManifestSha256,
@@ -200,19 +202,27 @@ public sealed class GameSession
 }
 public static class GameSaveStore
 {
+    /// <summary>Most bytes of a save. A full tape (16384 packets of at most about 630 bytes plus the device name, their events and 4096 frames) fits with device names up to about 200 characters.</summary>
+    public const int MaximumBytes = 16 * 1024 * 1024;
     public static void Write(string path, GameSave save)
     {
         if (save.ContentSha256 != GameFormat.SaveHash(save)) throw new GameException("SAVE_HASH");
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(save, GameJson.Default.GameSave); string temp = path + ".pending-" + Guid.NewGuid().ToString("N");
+        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(save, GameJson.Default.GameSave);
+        _ = Parse(bytes); // a save that Read refuses never replaces the previous file
+        string temp = path + ".pending-" + Guid.NewGuid().ToString("N");
         try { using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None)) { file.Write(bytes); file.Flush(true); } File.Move(temp, path, true); }
         finally { if (File.Exists(temp)) File.Delete(temp); }
     }
     public static GameSave Read(string path)
     {
-        byte[] bytes = File.ReadAllBytes(path); if (bytes.Length > 1_048_576) throw new GameException("SAVE_BOUNDS");
+        return Parse(File.ReadAllBytes(path));
+    }
+    private static GameSave Parse(byte[] bytes)
+    {
+        if (bytes.Length > MaximumBytes) throw new GameException("SAVE_BOUNDS");
         try
         {
-            using var document = GameFormat.ParseStrict(bytes); int version = document.RootElement.GetProperty("schemaVersion").GetInt32();
+            using var document = GameFormat.ParseStrict(bytes, MaximumBytes); int version = document.RootElement.GetProperty("schemaVersion").GetInt32();
             if (version == 2) return JsonSerializer.Deserialize(bytes, GameJson.Default.GameSave) ?? throw new GameException("SAVE_JSON");
             if (version == 1)
             {

@@ -173,7 +173,7 @@ internal class TrailPhone : IosGame
     }
 
     // ---- pauses, window changes and saves
-    public override void Suspend() { Presenter.DrainForPause(); Save(); }
+    public override void Suspend() { Presenter.DiscardForPause(); Save(); }
     public override void Resized() { Disconnect(); Connect(); stick = null; stickPush = default; Interaction.CancelAll(); BuildUi(); }
     public override void AudioLost() { try { Audio?.Dispose(); } catch (GameException) { } Audio = new(Mixer); }
     public override void Stop() { Save(); try { Mixer.StopAll(); Audio?.Dispose(); } finally { Disconnect(); } }
