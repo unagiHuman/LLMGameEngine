@@ -298,6 +298,10 @@ guard.onAttack = target => player.hurt(10);
 - `brains.noise(place, radius, hero)`: half as far through walls. `hero.visible` 0..1 for the dark, grass or a disguise. `guard.tell(hero)`: an alarm.
 - See-through materials do not hide; `userData.sight = false` for grass and fences. A door that moved: `brains.sight.refresh(door)`.
   `brains.sight.blocked(a, b)` and `guard.canSee(point)` also serve bullets and cameras.
+- Several that act together: `const pack = brains.squad([a, b, c], {patrol: [p, q], formation: 'wedge'})`. They march in formation (one behind the other through
+  gates), tell each other whom they see, stand around the target (state `surround`) and go in `attackers: 2` at a time; nothing else to write.
+  Also `blows: 1, pause: .5, distance: 3.5, voice: 30, spacing: 1.4`; formations `column`, `line`, `wedge`, `square`, `circle` or `(i, n, spacing) => ({x, z})`.
+  `pack.goTo(place)`, `pack.arrived`, `pack.follow(player)` for companions (give them `team` and `brains.watch(player, {team})` the same), `pack.target`, `pack.attacking`, `pack.add/remove`.
 - A state of your own: `{states: {sleep: {enter(b) {}, update(b, dt) { return b.time > 30 ? 'patrol' : b.react(); }}}}`, `guard.go('sleep')`; keep numbers in `b.data`.
 - Saved with `JSON.stringify(brains)` / `brains.fromJSON(text)`. `scene.add(new SightHelper(guard))` and `update()` each frame shows the view on the floor.
 - A player without a character controller: `nav.slide(player.position, x, z)` moves it along the floor and the walls.
