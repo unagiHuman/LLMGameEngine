@@ -125,8 +125,9 @@ public sealed unsafe partial class ForwardRenderer
         else if(_pipelineStatsRequested)_pipelineStatsUnavailable=PipelineStatisticsUnavailable(true,false,false);
         // An attached frame recorder (opt-in) adds its features here. Without one nothing below changes.
         PhysicalDeviceVulkan13Features recorder13 = default; PhysicalDeviceVulkan14Features recorder14 = default; PhysicalDeviceDepthClipControlFeaturesEXT recorderClip = default;
+        PhysicalDeviceVertexAttributeDivisorFeaturesKHR recorderDivisor = default; PhysicalDeviceIndexTypeUint8FeaturesKHR recorderUint8 = default;
         string[] recorderExtensions = _frameRecorder is null ? [] : FrameRecorderDeviceFeatures(Math.Min(loaderVersion, selectedProperties.ApiVersion),
-            extensions.ToHashSet(StringComparer.Ordinal), &recorder13, &recorder14, &recorderClip, ref deviceCreate, Marshal.PtrToStringUTF8((nint)selectedProperties.DeviceName)!);
+            extensions.ToHashSet(StringComparer.Ordinal), &recorder13, &recorder14, &recorderClip, &recorderDivisor, &recorderUint8, ref deviceCreate, Marshal.PtrToStringUTF8((nint)selectedProperties.DeviceName)!);
         // J7: the renderer-device window presenter needs the swapchain and its present fence (maintenance1).
         var swapchainMaintenance = new PhysicalDeviceSwapchainMaintenance1FeaturesKHR { SType = StructureType.PhysicalDeviceSwapchainMaintenance1FeaturesKhr };
         string[] presentExtensions = _windowPresentPath == WindowPresentPath.RendererDevice ? RendererPresentDeviceExtensions(extensions, &swapchainMaintenance, ref deviceCreate) : [];

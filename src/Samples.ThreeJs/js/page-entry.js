@@ -19,7 +19,7 @@ const pg = page({html: cfg.html, url: cfg.url, width: cfg.width, height: cfg.hei
   // The backend's canvas starts at 300x150: a page that sized its canvas before getContext (WebGPURenderer does) tells it here.
   canvas.resizeDrawingBuffer(canvas.width, canvas.height);
   env.attributes = attrs || {};
-  return env.gl;
+  return env.context(attrs);
 }});
 globalThis.__dom = pg;
 // The page's console goes to C# (and to stdout as before).
@@ -39,7 +39,7 @@ globalThis.frame = (t, frame, base) => {
 globalThis.capture = (file, base) => {
   env.begin(base);
   const w = env.gl.drawingBufferWidth, h = env.gl.drawingBufferHeight, px = new Uint8Array(w * h * 4);
-  env.gl.readPixels(0, 0, w, h, env.gl.RGBA, env.gl.UNSIGNED_BYTE, px);
+  env.readCanvas(w, h, px);
   if (file) fs.writeFileSync(file, png(px, w, h, zlib));
   return env.endFrame();
 };

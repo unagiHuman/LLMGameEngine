@@ -645,7 +645,11 @@ The page's HTML is drawn by the engine UI over the canvas, from a CSS subset; te
 
 Supported: HTML parsed into a DOM tree, events with capture/bubble (mouse events and `click` from pointers),
 `requestAnimationFrame`, `innerWidth`, `resize`, `focus` / `blur`, `location`, `console`, range/select form values,
-WebGL2 (three.js r174's use, multisampled renderbuffers, blit resolve, multiple render targets).
+WebGL2 (three.js r174's use, multisampled renderbuffers, `blitFramebuffer`, stencil, line loops, multiple render targets).
+- Stencil needs `new THREE.WebGLRenderer({stencil: true})` for the canvas or `stencilBuffer: true` on a target, as in a browser.
+- Not built in raw WebGL2: queries, transform feedback, sampler objects (the methods are absent). Named once under `unsupported`: a clear under a
+  partial color or stencil mask (it writes everything), `TEXTURE_BASE_LEVEL` / `TEXTURE_MAX_LEVEL`. Silently different: a texture whose mip chain
+  is incomplete draws its level 0 (black in a browser), and `checkFramebufferStatus` always says complete.
 - Multiple render targets: `new THREE.WebGLRenderTarget(w, h, {count: n})` with `layout(location = i) out` in a GLSL3
   `ShaderMaterial`, up to `MAX_DRAW_BUFFERS` / `MAX_COLOR_ATTACHMENTS` (8, or the GPU's limit if lower). Each texture may have
   its own type (RGBA8, half, float); depth, `samples` (each target is resolved), mipmaps, blending, `clear()` and the color mask
@@ -656,7 +660,7 @@ WebGL2 (three.js r174's use, multisampled renderbuffers, blit resolve, multiple 
     (e.g. a `MeshBasicMaterial` drawn into a `count: 2` target) or `WEBGL2_DRAW_BUFFER_OUTPUT_TYPE`.
   - Throws where it is called: `WEBGL2_DRAW_BUFFERS_INVALID` (an entry other than `NONE` or its own `COLOR_ATTACHMENTi`),
     `WEBGL2_DRAW_BUFFERS_LIMIT`, `WEBGL2_COLOR_ATTACHMENT_LIMIT`, `WEBGL2_READ_BUFFER_INVALID`.
-  - Not built: integer color targets, a blend state per target
+  - Not built: a blend state per target
     (`OES_draw_buffers_indexed` is not offered), `gl_FragData` in GLSL ES 1.00, one `blitFramebuffer` into several targets.
 - Uniform blocks (`bindBufferBase` / `bindBufferRange`, 24 points), `copyBufferSubData`, `getBufferSubData` (waits for the GPU, except for pixels that
   `readPixels` put into a `PIXEL_PACK_BUFFER` in a frame the GPU has finished: `readRenderTargetPixelsAsync`; RGBA/UNSIGNED_BYTE only)
@@ -707,7 +711,7 @@ WebGL2 (three.js r174's use, multisampled renderbuffers, blit resolve, multiple 
 - `querySelector(All)`: tag, #id, .class, [attr], descendant, `>`, `+` and `~` combinators, comma lists, `:is()` / `:where()` / `:has()` / `:not()`.
   `element.style.setProperty` / `getPropertyValue` / `removeProperty` keep values (lil-gui works unchanged).
 Stops with a named diagnostic: Canvas 2D outside the subset (`drawImage` of the WebGL canvas, `direction: rtl`), `requestPointerLock()` on macOS (`JS_POINTER_LOCK_UNSUPPORTED`),
-a second WebGL2 canvas, other `blitFramebuffer` forms, Web Audio nodes outside the built set,
+a second WebGL2 canvas, Web Audio nodes outside the built set,
 `SharedWorker` / `ServiceWorker` (absent), http(s) in workers.
 Silently different (full list: engine spec `js-backend-browser-surface-v1.md`): the visible HTML above, no
 `mouseover` / `mouseenter` family, Canvas 2D antialiasing differs (text edges are thinner than Chrome's hinted glyphs; no

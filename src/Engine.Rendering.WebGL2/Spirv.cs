@@ -32,8 +32,8 @@ sealed class Spirv {
             int op = (int)(w[i] & 0xFFFF), n = (int)(w[i] >> 16);
             if (n == 0) throw new Exception("bad SPIR-V");
             switch (op) {
-                case 5: Names[(int)w[i + 1]] = Str(i + 2); break;
-                case 6: MemberNames[((int)w[i + 1], (int)w[i + 2])] = Str(i + 3); break;
+                case 5: Names[(int)w[i + 1]] = Page(Str(i + 2)); break;
+                case 6: MemberNames[((int)w[i + 1], (int)w[i + 2])] = Page(Str(i + 3)); break;
                 case 71: {
                     int t = (int)w[i + 1];
                     if (!Decs.TryGetValue(t, out var l)) Decs[t] = l = new();
@@ -62,6 +62,8 @@ sealed class Spirv {
             i += n;
         }
     }
+    // The names ShaderCompiler gives two words that GLSL for Vulkan reserves are the page's again.
+    static string Page(string name) => name switch { "j2_average" => "average", "j2_sampler" => "sampler", _ => name };
     string Str(int at) {
         var b = MemoryMarshal.AsBytes(W.AsSpan(at));
         int len = b.IndexOf((byte)0);

@@ -50,7 +50,7 @@ globalThis.capture = (file, base) => { // readPixels through the command-ring gl
   env.begin(base);
   const w = env.gl.drawingBufferWidth, h = env.gl.drawingBufferHeight;
   const px = new Uint8Array(w * h * 4);
-  env.gl.readPixels(0, 0, w, h, env.gl.RGBA, env.gl.UNSIGNED_BYTE, px);
+  env.readCanvas(w, h, px);
   if (file) fs.writeFileSync(file, png(px, w, h, zlib));
   globalThis.__lastPixels = px;
   return env.endFrame();
