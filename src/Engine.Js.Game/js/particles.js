@@ -21,7 +21,7 @@ const START = 3, SPEED = 4, LIFE = 7, SIZE = 8, ANGLE = 9, SPIN = 10, CHANCE = 1
 
 /** Looks to begin with: `new Particles({...looks.fire, rate: 80})`. Lengths in metres; `scale` makes all of it larger. */
 export const looks = {
-  fire: {rate: 45, life: [.5, 1.1], from: {disc: .22}, direction: [0, 1, 0], spread: .25, speed: [.5, 1.1], rise: 1.6, drag: 1, size: [.34, .5, .3, .08], color: ['#fff0b0', '#ffb040', '#ff6a18', '#a82408'], opacity: [0, .5, .45, 0], brightness: .75, glow: 1, shape: 'flame', facing: 'upright', turbulence: .12, vary: .35, soft: .12},
+  fire: {rate: 55, life: [.5, 1.1], from: {disc: .22}, direction: [0, 1, 0], spread: .25, speed: [.5, 1.1], rise: 1.6, drag: 1, size: [.3, .52, .42, .2], color: ['#ff9028', '#ff9430', '#ff6014', '#b02406'], opacity: [0, .42, .36, 0], brightness: .7, glow: 1, shape: 'flame', facing: 'upright', turbulence: .12, vary: .35, soft: .12},
   smoke: {rate: 9, life: [3, 5], from: {disc: .15}, direction: [0, 1, 0], spread: .2, speed: [.4, .8], rise: .35, drag: .5, size: [.35, 1.1, 1.9, 2.5], color: ['#5c5a58', '#77767a', '#8d8f96'], opacity: [0, .38, .22, 0], shape: 'smoke', spin: [-.35, .35], turbulence: .35, vary: .3, lit: true, soft: .5},
   sparks: {rate: 0, life: [.4, 1.1], spread: 1.1, speed: [2.5, 7], gravity: 9.8, drag: .6, size: .035, stretch: .035, color: ['#ffd890', '#ff9a30', '#ff4a08'], opacity: [1, 1, 0], brightness: 2.5, glow: 1, shape: 'streak', vary: .4, bounce: .4},
   embers: {rate: 14, life: [1.5, 3.5], from: {disc: .25}, spread: .5, speed: [.5, 1.3], rise: .5, drag: .7, size: .028, color: ['#ffd890', '#ff8020', '#c02808'], opacity: [0, 1, 1, 0], brightness: 3, glow: 1, shape: 'dot', turbulence: .5, vary: .5, flicker: .6},
@@ -82,12 +82,15 @@ void main() {
 #ifdef STRETCH
   vec3 seen = speed - eye * dot(speed, eye) / max(dot(eye, eye), 1e-9); float fast = length(seen); if (fast > 1e-4) { up = seen / fast; across = normalize(cross(up, eye) + vec3(0., 0., 1e-9)); longer = 1. + fast * stretch / max(size, 1e-6); }
 #endif
+#if SHAPE == 3 && !defined(PICTURE)
+  corner.y += .75; // a flame stands on its place
+#endif
   vec3 world = place + (across * corner.x + up * corner.y * longer) * size * .5;
 #if FACING == 2
   world.y += .004 + .004 * c.w;
 #endif
   vec4 view = viewMatrix * vec4(world, 1.); gl_Position = projectionMatrix * view; if (now - e.w >= b.w || size <= 0.) gl_Position = vec4(2., 2., 2., 1.);
-  vAt = corner; vMore = vec3(c.w, age, longer); vFar = -view.z; vGround = world.y - d.z; vFrame = d.w;
+  vAt = position.xy; vMore = vec3(c.w, age, longer); vFar = -view.z; vGround = world.y - d.z; vFrame = d.w;
 #ifdef LIT
   vec3 normal = normalize(mat3(viewMatrix) * normalize(eye) * .7 + mat3(viewMatrix) * (across * corner.x + up * corner.y)), light = ambientLightColor;
   #if NUM_HEMI_LIGHTS > 0
@@ -123,7 +126,7 @@ void main() {
 #elif SHAPE == 2
   if (r >= 1.) discard; vec2 q = p * 1.7 + vMore.x * 91.; float n = noise(q) * .55 + noise(q * 2.3 + 7.) * .3 + noise(q * 5.1 + 3.) * .15, body = 1. - r * r; color.a *= smoothstep(.0, .75, body * (.55 + n) - .25 * vMore.y * n); color.rgb *= .82 + .36 * n;
 #elif SHAPE == 3
-  float y = p.y * .5 + .5, seed = vMore.x * 37., sway = (noise(vec2(y * 2.2 - vMore.y * 3. + seed, seed)) - .5) * y * 1.1, wide = sqrt(max(0., y)) * (1. - y) * 2.1 + .02, edge = abs(p.x + sway) / max(wide, .02), n = noise(vec2(p.x * 2.5 + seed, y * 3.2 - vMore.y * 5.)); float body = clamp((1. - edge) * 1.6 + (n - .5) * .9 * y, 0., 1.) * smoothstep(0., .12, y); color.a *= body; color.rgb *= mix(.75, 1.45, body * (1. - y));
+  float y = p.y * .5 + .5, seed = vMore.x * 37., sway = (noise(vec2(y * 2.2 - vMore.y * 3. + seed, seed)) - .5) * y * 1.3, n = noise(vec2(p.x * 2.6 + seed, y * 2.8 - vMore.y * 4.)) * .65 + noise(vec2(p.x * 6. - seed, y * 6. - vMore.y * 7.)) * .35, wide = .62 * smoothstep(-.05, .34, y) * pow(1. - y, .7); float body = clamp((wide - abs(p.x + sway)) * 2.2 + (n - .5) * (.5 + 1.6 * y), 0., 1.) * smoothstep(0., .22, y) * smoothstep(1., .75, y); body *= body * (3. - 2. * body); color.a *= body; color.rgb *= mix(vec3(1., .5, .3), vec3(1.15, 1.05, .95), body);
 #elif SHAPE == 4
   float l = max(vMore.z, 1.), y = max(0., abs(p.y) * l - (l - 1.)); color.a *= max(0., 1. - p.x * p.x - y * y) * (.35 + .65 * (p.y * .5 + .5));
 #else

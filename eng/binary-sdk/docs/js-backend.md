@@ -358,6 +358,27 @@ for (const p of [smoke, sparks, rain]) p.update(seconds, camera);
 - Not there: collisions with objects (only the ground), shadows of particles, particles that light the scene (add a `PointLight`), trails, an editor. The order between two `Particles`
   is that of their positions (`renderOrder`). `depth` does not work with `logarithmicDepthBuffer`. `WebGPURenderer` does not draw them.
 
+### Looking at one effect: `engine effect`
+
+Keep each effect in a file of its own and look at it alone while making it, not only inside the game:
+
+```js
+// src/effects/fire.js: the game imports it too
+import {looks} from '../../js/engine/particles.js';
+export default [{...looks.fire, scale: 1.5}, looks.embers];
+```
+
+`engine effect src\effects\fire.js` (or `view-effect.ps1 -Game . -File src\effects\fire.js`) draws it at some moments, by night and by day, beside a person of 1.7 m and
+a cube of 10 cm on tiles of 1 m, into one picture (`EFFECT_PICTURE`), and prints numbers. About 5 s, and 10 s more for the GPU time (`-NoGpu` leaves it out); the first time it builds the game.
+
+- An export is: options of `Particles` (with `rate: 0` it gets a `burst` of `-Burst 40`), an Object3D, `{object, update(seconds, camera)}`, a list of these, or a function
+  `({scene, camera, renderer}) => ...` that returns one or adds to `scene`. So an effect made of own shaders, or a class of the game, is shown as well. A function starts afresh for each showing.
+- `-Name smoke` another export, `-Times 0.1,0.2,0.3` (seconds; close together to judge a motion), `-Box -1,0,1,2` the part to look at (left, bottom, right, top in metres; else it is found),
+  `-Tone aces|agx|neutral|none` as the game's, `-Out fire.png`.
+- `EFFECT_SIZE`: metres. `EFFECT_AT`: particles, `covers` % of the picture, `white` % of its bright part that is plain white, `contrast` to what is behind it (0..255). `EFFECT_HINT` names
+  what is likely wrong: `WHITE`, `FAINT_BY_DAY`, `FAINT_BY_NIGHT`, `UNDER` the floor, `LARGE`, `MOST`. `EFFECT_UNSEEN`: nothing is seen. `EFFECT_GPU`: the time of the GPU over a screen of 1920x1080.
+- The numbers find what is broken, not what is ugly: look at the picture.
+
 ### A saved game: `Save`
 
 `import {Save} from '../js/engine/save.js'`. `JSON.stringify` of a game loses vectors, `Map`, `Set` and what points to what, and gives back other objects than the ones on
