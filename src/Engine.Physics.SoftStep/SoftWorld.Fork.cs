@@ -12,6 +12,7 @@ public sealed partial class SoftWorld
         var w = new SoftWorld(settings);
         w.planes = planes;   // never changed after construction
         w.meshes = meshes;   // J24d: a new array on every change
+        w.partRanges = partRanges;   // a new array on every change
         w.joints = (SoftJointInstance[])joints.Clone(); w.jointCount = jointCount; w.jointImpulse = (float[])jointImpulse.Clone();   // J24d
         w.noCollide = noCollide; w.noCollideDirty = noCollideDirty;
         w.tick = tick;
@@ -45,6 +46,7 @@ public sealed partial class SoftWorld
             throw new SoftPhysicsException("SOFT_COPY_SETTINGS", "CopyStateFrom needs two worlds with equal settings.");
         planes = source.planes;
         meshes = source.meshes;
+        partRanges = source.partRanges;
         if (joints.Length < source.joints.Length) joints = new SoftJointInstance[source.joints.Length];   // J24d
         Array.Copy(source.joints, joints, source.joints.Length);
         if (joints.Length > source.joints.Length) Array.Clear(joints, source.joints.Length, joints.Length - source.joints.Length);

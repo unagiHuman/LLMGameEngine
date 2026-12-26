@@ -132,6 +132,7 @@ public sealed partial class SoftWorld
         foreach (var p in planes) if (p.Id == id) throw new SoftPhysicsException("SOFT_BODY_DUPLICATE", $"body id {id} is a plane id.");
         CheckNotMeshId(id, "body");   // J24d
         ValidateBodyValues(definition, state);
+        if (definition.Compound is { } c) CheckPartRange(id, c.Count, out _); else CheckNotPartId(id, "body");
     }
 
     /// <summary>Adds a body at the tick boundary. Ids are unique across bodies and planes.</summary>
@@ -147,8 +148,10 @@ public sealed partial class SoftWorld
     private void ValidateBodyValues(SoftBodyDefinition definition, SoftBodyState state)
     {
         uint id = definition.Id;
-        if (definition.Shape is not (SoftShapeKind.Box or SoftShapeKind.Sphere or SoftShapeKind.Cylinder or SoftShapeKind.Convex))
-            throw new SoftPhysicsException("SOFT_SOLVER_UNSUPPORTED_SHAPE", $"body {id}: shape {(int)definition.Shape} is not supported by SoftStep (box, sphere, cylinder, convex).");
+        if (definition.Shape is not (SoftShapeKind.Box or SoftShapeKind.Sphere or SoftShapeKind.Cylinder or SoftShapeKind.Convex or SoftShapeKind.Compound))
+            throw new SoftPhysicsException("SOFT_SOLVER_UNSUPPORTED_SHAPE", $"body {id}: shape {(int)definition.Shape} is not supported by SoftStep (box, sphere, cylinder, convex, compound).");
+        if ((definition.Shape == SoftShapeKind.Compound) != (definition.Compound is not null))
+            throw new SoftPhysicsException("SOFT_SHAPE_RANGE", $"body {id}: a compound body has a SoftCompoundShape (Compound), other shapes none.");
         if ((definition.Shape == SoftShapeKind.Convex) != (definition.Convex is not null))
             throw new SoftPhysicsException("SOFT_SHAPE_RANGE", $"body {id}: a convex body has a SoftConvexShape (Convex), other shapes none.");
         SoftVector3 h = definition.HalfExtents;
@@ -156,7 +159,7 @@ public sealed partial class SoftWorld
             || !state.LinearVelocity.IsFinite() || !state.AngularVelocity.IsFinite())
             throw new SoftPhysicsException("SOFT_INPUT_NOT_FINITE", $"body {id}: every value must be finite.");
         bool sphere = definition.Shape == SoftShapeKind.Sphere;
-        if (definition.Shape == SoftShapeKind.Convex)
+        if (definition.Shape is SoftShapeKind.Convex or SoftShapeKind.Compound)
         {
             if (definition.Segments != 0) throw new SoftPhysicsException("SOFT_SHAPE_RANGE", $"body {id}: Segments is only for cylinders.");
         }
@@ -206,6 +209,14 @@ public sealed partial class SoftWorld
         b.Segments[i] = definition.Segments;
         b.Convex[i] = definition.Convex;
         if (definition.Convex is not null) h = definition.Convex.HalfExtents;
+        b.Compound[i] = definition.Compound;
+        b.PartFirst[i] = 0;
+        if (definition.Compound is { } parts)
+        {
+            h = parts.HalfExtents;
+            b.PartFirst[i] = CheckPartRange(id, parts.Count, out int slot);
+            InsertPartRange(slot, new(b.PartFirst[i], parts.Count, id));
+        }
         var f = b.F;
         f[SoftBodyColumns.HalfX][i] = h.X; f[SoftBodyColumns.HalfY][i] = h.Y; f[SoftBodyColumns.HalfZ][i] = h.Z;
         bool solid = definition.IsStatic || definition.IsKinematic;
@@ -218,6 +229,11 @@ public sealed partial class SoftWorld
         {
             float k = 0.4f * mass * h.X * h.X;
             inertia = new(1f / k, 1f / k, 1f / k);
+        }
+        else if (definition.Compound is not null)
+        {
+            SoftVector3 u = definition.Compound.UnitInertia;
+            inertia = new(1f / (mass * u.X), 1f / (mass * u.Y), 1f / (mass * u.Z));
         }
         else if (definition.Convex is not null)
         {
@@ -455,9 +471,9 @@ public sealed partial class SoftWorld
         s.Append(",\"workers\":").Append((Scheduler?.WorkerCount ?? 1).ToString(c)).Append(",\"maxColors\":").Append(MaxColors.ToString(c));
         s.Append(",\"sleep\":{\"enabled\":").Append(settings.SleepEnabled ? "true" : "false").Append(",\"speed\":").Append(settings.SleepSpeed.ToString("R", c))
             .Append(",\"time\":").Append(settings.SleepTime.ToString("R", c)).Append(",\"awake\":").Append(CountAwakeDynamic(bodies).ToString(c)).Append('}');
-        s.Append(",\"shapes\":[\"box\",\"sphere\",\"cylinder\",\"convex polyhedron\",\"static plane\",\"static box\"]");
-        s.Append(",\"unsupported\":[\"capsule\",\"dynamic mesh\",\"cone-twist joint\",\"joint limits\",\"CCD\",\"controller\",\"ragdoll\"]");
-        s.Append(",\"codes\":[\"SOFT_INPUT_NOT_FINITE\",\"SOFT_BODY_ID_ZERO\",\"SOFT_BODY_DUPLICATE\",\"SOFT_BODY_UNKNOWN\",\"SOFT_BODY_STATIC\",\"SOFT_SOLVER_UNSUPPORTED_SHAPE\",\"SOFT_SHAPE_RANGE\",\"SOFT_MASS_RANGE\",\"SOFT_MATERIAL_RANGE\",\"SOFT_ROTATION_NOT_UNIT\",\"SOFT_POSITION_RANGE\",\"SOFT_VELOCITY_RANGE\",\"SOFT_STATIC_VELOCITY\",\"SOFT_PLANE_NORMAL_NOT_UNIT\",\"SOFT_SETTINGS_RANGE\",\"SOFT_INTERNAL_NONFINITE\",\"SOFT_SAVE_MAGIC\",\"SOFT_SAVE_OLD_SOLVER\",\"SOFT_SAVE_CONTRACT\",\"SOFT_SAVE_TRUNCATED\",\"SOFT_SAVE_INVALID\",\"SOFT_CONVEX_VERTEX_COUNT\",\"SOFT_CONVEX_FACE_COUNT\",\"SOFT_CONVEX_FACE\",\"SOFT_CONVEX_NOT_CLOSED\",\"SOFT_CONVEX_DEGENERATE\",\"SOFT_CONVEX_WINDING\",\"SOFT_CONVEX_NOT_PLANAR\",\"SOFT_CONVEX_NOT_CONVEX\"]}");
+        s.Append(",\"shapes\":[\"box\",\"sphere\",\"cylinder\",\"convex polyhedron\",\"compound\",\"static plane\",\"static box\"]");
+        s.Append(",\"unsupported\":[\"capsule\",\"dynamic mesh\",\"hinge limits\",\"CCD\",\"controller\",\"ragdoll\"]");
+        s.Append(",\"codes\":[\"SOFT_INPUT_NOT_FINITE\",\"SOFT_BODY_ID_ZERO\",\"SOFT_BODY_DUPLICATE\",\"SOFT_BODY_UNKNOWN\",\"SOFT_BODY_STATIC\",\"SOFT_SOLVER_UNSUPPORTED_SHAPE\",\"SOFT_SHAPE_RANGE\",\"SOFT_MASS_RANGE\",\"SOFT_MATERIAL_RANGE\",\"SOFT_ROTATION_NOT_UNIT\",\"SOFT_POSITION_RANGE\",\"SOFT_VELOCITY_RANGE\",\"SOFT_STATIC_VELOCITY\",\"SOFT_PLANE_NORMAL_NOT_UNIT\",\"SOFT_SETTINGS_RANGE\",\"SOFT_INTERNAL_NONFINITE\",\"SOFT_SAVE_MAGIC\",\"SOFT_SAVE_OLD_SOLVER\",\"SOFT_SAVE_CONTRACT\",\"SOFT_SAVE_TRUNCATED\",\"SOFT_SAVE_INVALID\",\"SOFT_CONVEX_VERTEX_COUNT\",\"SOFT_CONVEX_FACE_COUNT\",\"SOFT_CONVEX_FACE\",\"SOFT_CONVEX_NOT_CLOSED\",\"SOFT_CONVEX_DEGENERATE\",\"SOFT_CONVEX_WINDING\",\"SOFT_CONVEX_NOT_PLANAR\",\"SOFT_CONVEX_NOT_CONVEX\",\"SOFT_COMPOUND_COUNT\",\"SOFT_BODY_ID_RANGE\"]}");
         return s.ToString();
     }
 
@@ -500,6 +516,7 @@ public sealed partial class SoftWorld
     {
         var f = b.F;
         SoftVector3 c = new(f[SoftBodyColumns.Px][i], f[SoftBodyColumns.Py][i], f[SoftBodyColumns.Pz][i]);
+        if (b.Compound[i] is { } parts) { PartsBox(parts, c, r, out lo, out hi); return; }
         float hx = f[SoftBodyColumns.HalfX][i], hy = f[SoftBodyColumns.HalfY][i], hz = f[SoftBodyColumns.HalfZ][i];
         SoftVector3 e;
         if (b.Kind[i] == (byte)SoftShapeKind.Sphere) e = new(hx, hx, hx);

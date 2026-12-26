@@ -21,7 +21,7 @@ namespace Engine.Js.Physics;
 internal sealed class JsPhysicsWorld
 {
     public const int Stride = 16;
-    public const int EventStride = 10;
+    public const int EventStride = 12;
     public const int CommandStride = 12;
 
     private readonly SoftWorld world;
@@ -34,6 +34,9 @@ internal sealed class JsPhysicsWorld
     // the centre of mass; the velocity is the centre of mass' in both); slotOffset[slot] is 1 when it is not zero.
     private float[] slotCom = [];
     private byte[] slotOffset = [];
+    // Vehicles: what a wheel's ray skips without asking the page (filter group and mask, sensors).
+    private uint[] slotGroup = [], slotMask = [];
+    private bool[] slotSensor = [];
     private readonly Func<int, SoftConvexShape>? hull;
     private readonly Func<int, SoftMeshShape>? meshShape;
     private int[] denseSlot = new int[16];   // slot of each dense index (SoftWorld insertion order, compacted on removal)
@@ -105,6 +108,9 @@ internal sealed class JsPhysicsWorld
         Array.Resize(ref slotAngular, c);
         Array.Resize(ref slotCom, 3 * c);
         Array.Resize(ref slotOffset, c);
+        Array.Resize(ref slotGroup, c);
+        Array.Resize(ref slotMask, c);
+        Array.Resize(ref slotSensor, c);
         capacity = c;
         meta[0]++;
     }
@@ -138,8 +144,12 @@ internal sealed class JsPhysicsWorld
     /// [15..17] velocity, [18..20] angular velocity, [21] linear and [22] angular velocity factor per tick (damping),
     /// [23] collision filter group and [24] mask (int32 values), [25] 1 for a sensor (no response), [26] a cylinder's
     /// segments, [27] a convex polyhedron's id (native.convex) or (J24d, shape 5) a static mesh's id (native.mesh). Returns the slot.
+    /// Shape 6 is a compound: [27] parts from io[<see cref="PartsAt"/>], <see cref="PartStride"/> values each: [0] shape (0, 1, 3 or 4 as above),
+    /// [1..3] extents, [4] segments, [5] a convex polyhedron's id, [6..8] offset and [9..12] orientation in the body, [13] material
+    /// class, [14] 1 for a sensor. A plane or a mesh may sit at an offset [28..30] and orientation [31..34] of its body.
     /// A convex body's position in io and in the state is its vertex frame's origin (its velocity the centre of mass').
     /// </summary>
+    public const int PartsAt = 40, PartStride = 16;
     public int Add()
     {
         int shape = (int)io[0];
@@ -152,12 +162,19 @@ internal sealed class JsPhysicsWorld
         byte material = (byte)io[7];
         uint group = (uint)(int)io[23], mask = (uint)(int)io[24];
         bool sensor = io[25] != 0;
+        // a plane's or mesh's own place in its body: the solver gets the shape's pose, the page keeps the body's
+        SoftVector3 sp = p; SoftQuaternion sq = q;
+        if (shape is 2 or 5 && (io[28] != 0 || io[29] != 0 || io[30] != 0 || io[31] != 0 || io[32] != 0 || io[33] != 0))
+        {
+            sp = p + q.Normalize().Rotate(V(io, 28));
+            sq = (q.Normalize() * Q(io, 31).Normalize()).Normalize();
+        }
         try
         {
             if (shape == 2)
             {
-                SoftVector3 n = q.Normalize().Rotate(new(0f, 0f, 1f)).NormalizeOr(SoftVector3.UnitY);
-                world.AddPlane(new SoftPlane(id, n, SoftVector3.Dot(n, p), SoftMaterial.Default)
+                SoftVector3 n = sq.Normalize().Rotate(new(0f, 0f, 1f)).NormalizeOr(SoftVector3.UnitY);
+                world.AddPlane(new SoftPlane(id, n, SoftVector3.Dot(n, sp), SoftMaterial.Default)
                 { MaterialClass = material, FilterGroup = group, FilterMask = mask, IsSensor = sensor });
                 slotKind[slot] = 3;
             }
@@ -167,13 +184,17 @@ internal sealed class JsPhysicsWorld
                 var ms = (meshShape ?? throw new InvalidOperationException("JS_PHYSICS_MESH_UNKNOWN: no meshes"))((int)io[27]);
                 if (!isStatic) throw new InvalidOperationException("JS_PHYSICS_UNSUPPORTED_DYNAMIC_MESH: SoftStep meshes are static");
                 if (sensor) throw new InvalidOperationException("JS_PHYSICS_UNSUPPORTED_MESH_TRIGGER: SoftStep meshes always push");
-                world.AddMesh(new SoftMesh(id, ms, p, q, SoftMaterial.Default) { MaterialClass = material, FilterGroup = group, FilterMask = mask });
+                world.AddMesh(new SoftMesh(id, ms, sp, sq, SoftMaterial.Default) { MaterialClass = material, FilterGroup = group, FilterMask = mask });
                 slotKind[slot] = 5;
             }
             else
             {
                 SoftConvexShape? convex = shape == 4 ? (hull ?? throw new InvalidOperationException("JS_PHYSICS_CONVEX_UNKNOWN: no shapes"))((int)io[27]) : null;
-                var d = new SoftBodyDefinition(id, shape == 1 ? SoftShapeKind.Sphere : shape == 3 ? SoftShapeKind.Cylinder : shape == 4 ? SoftShapeKind.Convex : SoftShapeKind.Box,
+                var d = shape == 6 ? SoftBodyDefinition.Shapes(id, Compound(), isStatic || kinematic ? 0f : (float)io[6], SoftMaterial.Default) with
+                {
+                    IsStatic = isStatic, FixedRotation = io[2] != 0, MaterialClass = material, IsKinematic = kinematic, FilterGroup = group, FilterMask = mask, IsSensor = sensor,
+                }
+                : new SoftBodyDefinition(id, shape == 1 ? SoftShapeKind.Sphere : shape == 3 ? SoftShapeKind.Cylinder : shape == 4 ? SoftShapeKind.Convex : SoftShapeKind.Box,
                     shape == 1 ? new((float)io[3], 0f, 0f) : convex is not null ? convex.HalfExtents : V(io, 3), isStatic || kinematic ? 0f : (float)io[6], SoftMaterial.Default, isStatic)
                 {
                     FixedRotation = io[2] != 0, MaterialClass = material, IsKinematic = kinematic, FilterGroup = group, FilterMask = mask, IsSensor = sensor,
@@ -198,8 +219,28 @@ internal sealed class JsPhysicsWorld
         }
         if (slotOffset[slot] != 0) { var pose = world.GetPose(id); var vel = world.GetVelocity(id); WriteSlot(slot, pose.Position, pose.Rotation, vel.Linear, vel.Angular, false); }
         else WriteSlot(slot, p, q.Normalize(), shape == 2 || isStatic ? default : V(io, 15), shape == 2 || isStatic ? default : V(io, 18), false);
+        slotGroup[slot] = group; slotMask[slot] = mask; slotSensor[slot] = sensor;
         MaxBodies = Math.Max(MaxBodies, denseCount);
         return slot;
+    }
+
+    // The shapes of a compound body from io (see Add). The body's position is its centre of mass, as in cannon-es: a part is
+    // placed by its own centre of mass, so a convex polyhedron's part moves from its vertices' origin to there.
+    private SoftCompoundShape Compound()
+    {
+        var parts = new SoftCompoundPart[(int)io[27]];
+        for (int i = 0; i < parts.Length; i++)
+        {
+            int o = PartsAt + i * PartStride, kind = (int)io[o];
+            SoftVector3 offset = V(io, o + 6);
+            SoftQuaternion turn = Q(io, o + 9).Normalize();
+            SoftConvexShape? convex = kind == 4 ? (hull ?? throw new InvalidOperationException("JS_PHYSICS_CONVEX_UNKNOWN: no shapes"))((int)io[o + 5]) : null;
+            if (convex is not null) offset = offset + turn.Rotate(convex.CenterOfMass);
+            parts[i] = new SoftCompoundPart(kind == 1 ? SoftShapeKind.Sphere : kind == 3 ? SoftShapeKind.Cylinder : kind == 4 ? SoftShapeKind.Convex : SoftShapeKind.Box,
+                kind == 1 ? new((float)io[o + 1], 0f, 0f) : convex is not null ? convex.HalfExtents : V(io, o + 1), offset, turn)
+            { Segments = kind == 3 ? (byte)io[o + 4] : (byte)0, Convex = convex, MaterialClass = (byte)io[o + 13], IsSensor = io[o + 14] != 0 };
+        }
+        return SoftCompoundShape.Create(parts);
     }
 
     private void SetOffset(int slot, SoftConvexShape? convex)
@@ -351,6 +392,7 @@ internal sealed class JsPhysicsWorld
                 case 8:
                     // collision filter group, mask (int32 values) and sensor flag
                     world.SetCollision(id, (uint)(int)a[o + 2], (uint)(int)a[o + 3], a[o + 4] != 0);
+                    slotGroup[slot] = (uint)(int)a[o + 2]; slotMask[slot] = (uint)(int)a[o + 3]; slotSensor[slot] = a[o + 4] != 0;
                     if (slotKind[slot] != 3 && slotKind[slot] != 5) definitions[slot] = definitions[slot] with { FilterGroup = (uint)(int)a[o + 2], FilterMask = (uint)(int)a[o + 3], IsSensor = a[o + 4] != 0 };
                     break;
                 default: throw new InvalidOperationException("JS_PHYSICS_COMMAND: op " + op);
@@ -367,9 +409,10 @@ internal sealed class JsPhysicsWorld
 
     /// <summary>
     /// J24d: adds a joint, or changes the joint with that id, from io at <paramref name="o"/>: [0] id, [1] kind (1 point, 2 hinge,
-    /// 3 distance, 4 lock), [2] slot A, [3] slot B, [4..6] pivot A and [7..9] pivot B in the bodies' page frames, [10..12] axis A,
+    /// 3 distance, 4 lock, 5 cone and twist), [2] slot A, [3] slot B, [4..6] pivot A and [7..9] pivot B in the bodies' page frames, [10..12] axis A,
     /// [13..15] axis B, [16..19] the lock's rotation of B in A's frame, [20] distance, [21] max force, [22] collide connected,
-    /// [23] enabled, [24] motor enabled, [25] motor speed, [26] motor max force.
+    /// [23] enabled, [24] motor enabled, [25] motor speed, [26] motor max force,
+    /// [27] the largest swing and [28] twist of a cone and twist joint (its rotation [16..19] is B's in A's frame at no swing and twist).
     /// </summary>
     public void Joint(int o)
     {
@@ -385,6 +428,7 @@ internal sealed class JsPhysicsWorld
             Distance = (float)a[o + 20], MaxForce = (float)a[o + 21],
             CollideConnected = a[o + 22] != 0, Enabled = a[o + 23] != 0,
             MotorEnabled = a[o + 24] != 0, MotorSpeed = (float)a[o + 25], MotorMaxForce = (float)a[o + 26],
+            SwingLimit = (float)a[o + 27], TwistLimit = (float)a[o + 28],
         };
         if (world.ContainsJoint(j.Id)) world.SetJoint(j); else world.AddJoint(j);
     }
@@ -489,6 +533,7 @@ internal sealed class JsPhysicsWorld
             impact = SoftVector3.Dot(p.Normal, va - vb);
         }
         ev[o + 9] = impact;
+        ev[o + 10] = p.PartA; ev[o + 11] = p.PartB;
         e++;
     }
 
@@ -502,28 +547,57 @@ internal sealed class JsPhysicsWorld
         return v + SoftVector3.Cross(w, point - c);
     }
 
-    /// <summary>Ray hits written to io: [slot, fraction, nx, ny, nz] each, nearest first. Returns the count.</summary>
+    /// <summary>Ray hits written to io: [slot, fraction, nx, ny, nz, shape of the body] each, nearest first. Returns the count.</summary>
     public int Raycast(double fx, double fy, double fz, double tx, double ty, double tz)
     {
-        var from = new SoftVector3((float)fx, (float)fy, (float)fz);
-        var to = new SoftVector3((float)tx, (float)ty, (float)tz);
+        int n = Hits(new((float)fx, (float)fy, (float)fz), new((float)tx, (float)ty, (float)tz));
+        Reserve(n * HitStride);
+        for (int i = 0; i < n; i++) WriteHit(i * HitStride, hits[i]);
+        return n;
+    }
+
+    public const int HitStride = 6, WheelRayStride = 7;
+
+    /// <summary>A vehicle's wheels: <paramref name="rays"/> rays from io ([0..2] from, [3..5] to, [6] the chassis' slot, which is
+    /// skipped), answered in place: the nearest body that pushes, as <see cref="Raycast"/> writes a hit, or slot -1. Sensors and
+    /// bodies whose filter group or mask is 0 are skipped, as the page's own rays do.</summary>
+    public int WheelRays(int rays)
+    {
+        for (int r = 0; r < rays; r++)
+        {
+            int o = r * WheelRayStride, own = (int)io[o + 6];
+            int n = Hits(V(io, o), V(io, o + 3));
+            io[o] = -1;
+            for (int i = 0; i < n; i++)
+            {
+                int s = (int)hits[i].Id - 1;
+                if (s == own || slotSensor[s] || slotGroup[s] == 0 || slotMask[s] == 0) continue;
+                if (slotKind[s] is 1 or 2 or 4 && definitions[s].Compound is { } c && c.Part(hits[i].Part).IsSensor) continue;
+                WriteHit(o, hits[i]);
+                break;
+            }
+        }
+        return rays;
+    }
+
+    // Every body a ray meets, nearest first (insertion sort: few hits; ties by slot).
+    private int Hits(SoftVector3 from, SoftVector3 to)
+    {
         int n = world.Raycast(from, to, hits);
         if (n > hits.Length) { hits = new SoftRayHit[n * 2]; n = world.Raycast(from, to, hits); }
-        // nearest first (insertion sort: few hits; ties by slot)
         for (int i = 1; i < n; i++)
         {
             var h = hits[i]; int k = i - 1;
             while (k >= 0 && (hits[k].Fraction > h.Fraction || (hits[k].Fraction == h.Fraction && hits[k].Id > h.Id))) { hits[k + 1] = hits[k]; k--; }
             hits[k + 1] = h;
         }
-        Reserve(n * 5);
-        for (int i = 0; i < n; i++)
-        {
-            var h = hits[i];
-            io[i * 5] = h.Id - 1; io[i * 5 + 1] = h.Fraction;
-            io[i * 5 + 2] = h.Normal.X; io[i * 5 + 3] = h.Normal.Y; io[i * 5 + 4] = h.Normal.Z;
-        }
         return n;
+    }
+
+    private void WriteHit(int o, in SoftRayHit h)
+    {
+        io[o] = h.Id - 1; io[o + 1] = h.Fraction;
+        io[o + 2] = h.Normal.X; io[o + 3] = h.Normal.Y; io[o + 4] = h.Normal.Z; io[o + 5] = h.Part;
     }
 
     /// <summary>FNV-1a of the state of every slot in use (the page's determinism check).</summary>

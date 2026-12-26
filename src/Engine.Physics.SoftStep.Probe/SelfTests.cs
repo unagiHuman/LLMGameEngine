@@ -39,6 +39,7 @@ internal static partial class SelfTests
         ConvexPileSleeps();
         Meshes();
         Joints();   // J24d
+        Compounds();
         Spins();
         Check("example", Example.Run() == 0);
         string fingerprint = NumericFingerprint();

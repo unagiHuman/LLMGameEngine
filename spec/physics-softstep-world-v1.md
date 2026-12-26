@@ -451,4 +451,17 @@ floor3000fric-flat には §7 の基準を緩めずにそのまま当てる（Q1
 
 ### 19.4 無い物
 
-円錐とねじれの限界（cone-twist）、角度・距離の限界、ばね（cannon-es の `Spring` は page が力を掛ける）、ragdoll、joint の break（page が `GetJointForce` を見て取る）。
+Hinge の角度の限界、距離の限界、ばね（cannon-es の `Spring` は page が力を掛ける）、ragdoll、joint の break（page が `GetJointForce` を見て取る）。
+
+### 19.5 円錐とねじれ（`SoftJointKind.ConeTwist`、2026-12-26）
+
+- 点の 3 行に、振れ（A の軸と B の軸の開きが `SwingLimit` 以下）とねじれ（`Relative` からの軸の周りの回りが ±`TwistLimit` 以内）の行を足す。限界に届いた時だけ押す片側の行。限界 0（0.001 rad 未満）は両側の行で保つ。π 以上は自由。範囲は 0〜2π（`SOFT_JOINT_RANGE`）。
+- `GetJointForce` の Angular は X が振れ、Z がねじれ（振れの限界 0 では X・Y が 2 行）。
+
+## 20. 1 つの体の複数の形（`SoftShapeKind.Compound`、2026-12-26）
+
+- `SoftCompoundShape.Create(parts)`（`SoftCompoundPart(shape, halfExtents, offset, rotation)`：箱・球・円柱・凸多面体、`MaterialClass`・`IsSensor` は形ごと、1〜1,024 個）と `SoftBodyDefinition.Shapes(id, shape, mass, material)`。形は何体で共有してもよい。体の位置が重心、慣性は全ての形を包む箱の値（cannon-es と同じ）。凸多面体の offset はその重心の位置。
+- 当たり：broadphase は体ごとの箱、届いた組だけを形ごとの箱で絞り、形の組ごとにいつもの narrowphase を使う。形の番号は `0x40000000` から取るので、体の id はそれより小さい（`SOFT_BODY_ID_RANGE`）。
+- `CopyTouchingPairs` は体の組ごとに 1 つ（`PartA`・`PartB` は最初に触れた形）、`Raycast` は当たった形ごとに 1 つ（`SoftRayHit.Part`）。
+- 保存：複数の形の体か ConeTwist がある world だけ `PHYSOFT6`。無い world は byte も計算も前と同じ（P2fric・spheres・tower10・floor3000fric の 200 tick の hash が一致）。
+- 自己試験 `compound-*`・`cone-*`。

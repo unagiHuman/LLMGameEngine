@@ -9,6 +9,8 @@ internal sealed class SoftJointInstance
     internal readonly SoftVector3 AxisA, AxisB;   // unit
     internal readonly SoftVector3 P, Q;           // hinge: two unit axes perpendicular to AxisA, in A's space
     internal readonly SoftMatrix3 Rel;            // lock: rotation of B in A's space
+    internal readonly SoftVector3 TwistB;         // cone-twist: P in B's space at zero swing and twist, perpendicular to AxisB
+    internal readonly float SwingSin, SwingCos, TwistSin, TwistCos;
 
     internal SoftJointInstance(SoftJoint j)
     {
@@ -21,6 +23,14 @@ internal sealed class SoftJointInstance
         P = SoftVector3.Cross(a, other).NormalizeOr(new(0f, 1f, 0f));
         Q = SoftVector3.Cross(a, P).NormalizeOr(new(0f, 0f, 1f));
         Rel = SoftMatrix3.FromRotation(j.Relative.Normalize());
+        if (j.Kind != SoftJointKind.ConeTwist) return;
+        SoftVector3 t = Rel.TransposeTransform(P);
+        t = t - AxisB * SoftVector3.Dot(t, AxisB);
+        SoftVector3 e = AxisB.Abs();
+        other = e.X <= e.Y && e.X <= e.Z ? new(1f, 0f, 0f) : e.Y <= e.Z ? new(0f, 1f, 0f) : new(0f, 0f, 1f);
+        TwistB = t.LengthSquared() > 1e-6f ? t.NormalizeOr(P) : SoftVector3.Cross(AxisB, other).NormalizeOr(P);
+        SoftMath.SinCos(j.SwingLimit, out SwingSin, out SwingCos);
+        SoftMath.SinCos(j.TwistLimit, out TwistSin, out TwistCos);
     }
 }
 
@@ -32,7 +42,7 @@ public sealed partial class SoftWorld
 {
     /// <summary>J24d: most joints of a world.</summary>
     public const int MaxJoints = 1 << 16;
-    private const int JointSlots = 8;   // impulses per joint: 0-2 linear, 3-5 angular, 6 motor
+    private const int JointSlots = 8;   // impulses per joint: 0-2 linear, 3-5 angular (cone-twist: 3-4 swing, 5 twist), 6 motor
     // Joint stiffness: the contact rule's quarter of the substep rate (the cap), damping ratio 5 (spec §19.2).
     private const float JointDampingRatio = 5f;
 
@@ -132,7 +142,7 @@ public sealed partial class SoftWorld
     {
         ArgumentNullException.ThrowIfNull(j);
         if (j.Id == 0) throw new SoftPhysicsException("SOFT_JOINT_ID", "joint id 0 is reserved.");
-        if (j.Kind < SoftJointKind.Point || j.Kind > SoftJointKind.Lock) throw new SoftPhysicsException("SOFT_JOINT_KIND", $"joint {j.Id}: unknown kind {(int)j.Kind}.");
+        if (j.Kind < SoftJointKind.Point || j.Kind > SoftJointKind.ConeTwist) throw new SoftPhysicsException("SOFT_JOINT_KIND", $"joint {j.Id}: unknown kind {(int)j.Kind}.");
         if (j.BodyA == j.BodyB) throw new SoftPhysicsException("SOFT_JOINT_BODY", $"joint {j.Id}: body A and body B are the same body {j.BodyA}.");
         if (Find(j.BodyA) < 0) throw new SoftPhysicsException("SOFT_JOINT_BODY", $"joint {j.Id}: body {j.BodyA} does not exist.");
         if (Find(j.BodyB) < 0) throw new SoftPhysicsException("SOFT_JOINT_BODY", $"joint {j.Id}: body {j.BodyB} does not exist.");
@@ -145,9 +155,11 @@ public sealed partial class SoftWorld
             throw new SoftPhysicsException("SOFT_JOINT_RANGE", $"joint {j.Id}: anchors and distance must be within {reach} m (twice the world half extent).");
         if (!(j.MaxForce > 0f) || !(j.MotorMaxForce > 0f)) throw new SoftPhysicsException("SOFT_JOINT_RANGE", $"joint {j.Id}: MaxForce and MotorMaxForce must be above 0.");
         if (SoftMath.Abs(j.MotorSpeed) > settings.MaxAngularSpeed) throw new SoftPhysicsException("SOFT_JOINT_RANGE", $"joint {j.Id}: |MotorSpeed| is above the angular speed limit {settings.MaxAngularSpeed} rad/s.");
-        if (j.Kind == SoftJointKind.Hinge && (j.AxisA.LengthSquared() < 1e-12f || j.AxisB.LengthSquared() < 1e-12f))
-            throw new SoftPhysicsException("SOFT_JOINT_RANGE", $"joint {j.Id}: a hinge axis has no direction.");
-        if (j.Kind == SoftJointKind.Lock && j.Relative.LengthSquared() < 1e-12f)
+        if (j.Kind is SoftJointKind.Hinge or SoftJointKind.ConeTwist && (j.AxisA.LengthSquared() < 1e-12f || j.AxisB.LengthSquared() < 1e-12f))
+            throw new SoftPhysicsException("SOFT_JOINT_RANGE", $"joint {j.Id}: an axis has no direction.");
+        if (j.Kind == SoftJointKind.ConeTwist && !(j.SwingLimit >= 0f && j.SwingLimit <= SoftMath.TwoPi && j.TwistLimit >= 0f && j.TwistLimit <= SoftMath.TwoPi))
+            throw new SoftPhysicsException("SOFT_JOINT_RANGE", $"joint {j.Id}: SwingLimit and TwistLimit must be 0..2π rad (π and above: free).");
+        if (j.Kind is SoftJointKind.Lock or SoftJointKind.ConeTwist && j.Relative.LengthSquared() < 1e-12f)
             throw new SoftPhysicsException("SOFT_JOINT_RANGE", $"joint {j.Id}: the relative rotation has no direction.");
     }
 
@@ -331,6 +343,7 @@ public sealed partial class SoftWorld
         SoftVector3 ra = Rotate(PA, ji.J.AnchorA), rb = Rotate(PB, ji.J.AnchorB);
         ApplyPair(ref A, ref B, ra.X, ra.Y, ra.Z, rb.X, rb.Y, rb.Z, acc[o], acc[o + 1], acc[o + 2]);
         if (ji.J.Kind == SoftJointKind.Lock) AddAngular(ref A, ref B, acc[o + 3], acc[o + 4], acc[o + 5]);
+        else if (ji.J.Kind == SoftJointKind.ConeTwist) WarmStartCone(ji, o, ref A, ref B, PA, PB);
         else if (ji.J.Kind == SoftJointKind.Hinge)
         {
             HingeAxes(ji, PA, PB, out _, out SoftVector3 u1, out SoftVector3 u2, out _, out _);
@@ -408,6 +421,7 @@ public sealed partial class SoftWorld
                 AddAngular(ref A, ref B, l.X, l.Y, l.Z);
             }
         }
+        else if (j.Kind == SoftJointKind.ConeTwist) SolveCone(ji, o, h, useBias, lim, ref A, ref B, PA, PB);
         else if (j.Kind == SoftJointKind.Lock)
         {
             // The rotation error: E = RB (RA Rel)ᵀ ≈ I + [e]×, e the small rotation from the kept rotation to B's.
@@ -434,7 +448,7 @@ public sealed partial class SoftWorld
             }
         }
 
-        // The point rows (Point, Hinge, Lock): the anchors' velocity difference and position difference to zero.
+        // The point rows (Point, Hinge, Lock, ConeTwist): the anchors' velocity difference and position difference to zero.
         {
             SoftVector3 ra = Rotate(PA, j.AnchorA), rb = Rotate(PB, j.AnchorB);
             float dvx = (B.Vx + (B.Wy * rb.Z - B.Wz * rb.Y)) - (A.Vx + (A.Wy * ra.Z - A.Wz * ra.Y));
@@ -570,5 +584,13 @@ public sealed partial class SoftWorld
     }
 
     // NarrowPair: true when the pair key belongs to two bodies of a joint with CollideConnected false.
-    private bool NoCollide(ulong key) => Array.BinarySearch(noCollide, key) >= 0;
+    private bool NoCollide(SoftBodyColumns b, int ia, int ib, ulong key)
+    {
+        if (partRanges.Length != 0)
+        {
+            uint x = b.Id[ia], y = b.Id[ib];   // the key may name shapes of a compound body
+            key = x < y ? ((ulong)x << 32) | y : ((ulong)y << 32) | x;
+        }
+        return Array.BinarySearch(noCollide, key) >= 0;
+    }
 }

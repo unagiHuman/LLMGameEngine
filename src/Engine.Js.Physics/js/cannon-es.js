@@ -10,7 +10,7 @@ const native = globalThis.__enginePhysics;
 if (!native) throw new Error("JS_PHYSICS_NOT_ENABLED: this game's C# does not enable the engine physics (Engine.Js.Physics.JsPhysics.Enable(); SDK games get it from build/js.props)");
 
 export const ENGINE_PHYSICS = 'softstep';
-const STRIDE = 16, EVENT_STRIDE = 10, COMMAND_STRIDE = 12;
+const STRIDE = 16, EVENT_STRIDE = 12, COMMAND_STRIDE = 12;
 const now = () => performance.now();
 const unsupported = (name, text) => { throw new Error(`JS_PHYSICS_UNSUPPORTED_${name}: ${text}`); };
 const notes = new Set();
@@ -734,7 +734,7 @@ export const Particle = stub('Particle', 'PARTICLE', shapeText);
 // J24d: constraints are SoftStep joints (spec/js-physics-cannon-v1.md「拘束」). The page keeps the cannon-es objects; before
 // every tick World._joints sends the joints whose values changed (native.joint), and the engine solves them inside its
 // substeps (soft rows, spec/physics-softstep-world-v1.md §19). The joint id is the constraint id + 1.
-const JOINT_POINT = 1, JOINT_HINGE = 2, JOINT_DISTANCE = 3, JOINT_LOCK = 4, JOINT_VALUES = 27;
+const JOINT_POINT = 1, JOINT_HINGE = 2, JOINT_DISTANCE = 3, JOINT_LOCK = 4, JOINT_CONE = 5, JOINT_VALUES = 29;
 // One row of a constraint as cannon-es shows it: maxForce / minForce (one limit per joint in the engine: every row of a
 // constraint must have the same, minForce = -maxForce), enabled, and multiplier: the row's force in the last tick.
 class JointEquation {
@@ -754,7 +754,7 @@ class JointEquation {
 }
 export class Constraint {
   constructor(bodyA, bodyB, options = {}) {
-    if (new.target === Constraint) unsupported('CONSTRAINT', 'new Constraint(): a constraint of your own equations (SoftStep has PointToPoint, Hinge, Distance and Lock joints)');
+    if (new.target === Constraint) unsupported('CONSTRAINT', 'new Constraint(): a constraint of your own equations (SoftStep has PointToPoint, Hinge, Distance, Lock and ConeTwist joints)');
     if (!(bodyA instanceof Body) || !(bodyB instanceof Body)) throw new Error('JS_PHYSICS_JOINT_BODY: a constraint needs two bodies');
     if (bodyA === bodyB) throw new Error('JS_PHYSICS_JOINT_BODY: a constraint between a body and itself');
     this.id = Constraint.idCounter++;
@@ -785,7 +785,7 @@ export class Constraint {
     o[10] = 1; o[11] = 0; o[12] = 0; o[13] = 1; o[14] = 0; o[15] = 0;
     o[16] = 0; o[17] = 0; o[18] = 0; o[19] = 1; o[20] = 0;
     o[21] = this._maxForce(); o[22] = this.collideConnected ? 1 : 0; o[23] = this.equations[0].enabled ? 1 : 0;
-    o[24] = 0; o[25] = 0; o[26] = 1e6;
+    o[24] = 0; o[25] = 0; o[26] = 1e6; o[27] = 0; o[28] = 0;
     this._values(o);
   }
   _force(row) {
@@ -857,7 +857,52 @@ export class DistanceConstraint extends Constraint {
   _values(o) { o[20] = this.distance; }
   _forces(f, g) { f[0] = g[0]; }
 }
-export const ConeTwistConstraint = stub('ConeTwistConstraint', 'CONE_TWIST_CONSTRAINT', 'is not in the engine physics (a cone and twist limit is a kind of joint SoftStep does not have; use HingeConstraint or PointToPointConstraint)');
+// A point joint with limits, as for a shoulder or a hip: the axis of B leans at most angle from the axis of A, and B turns at
+// most twistAngle about it, either way. No turn is where the tangents (Vec3.tangents) of the two axes meet.
+const coneT = [new Vec3(), new Vec3(), new Vec3(), new Vec3(), new Vec3(), new Vec3()];
+export class ConeTwistConstraint extends PointToPointConstraint {
+  constructor(bodyA, bodyB, options = {}) {
+    const maxForce = typeof options.maxForce !== 'undefined' ? options.maxForce : 1e6;
+    super(bodyA, options.pivotA ? options.pivotA.clone() : new Vec3(), bodyB, options.pivotB ? options.pivotB.clone() : new Vec3(), maxForce);
+    this.collideConnected = !!options.collideConnected;   // cannon-es: off unless asked for
+    this._kind = JOINT_CONE;
+    this.axisA = options.axisA ? options.axisA.clone() : new Vec3();
+    this.axisB = options.axisB ? options.axisB.clone() : new Vec3();
+    this.angle = options.angle !== undefined ? options.angle : 0;
+    this.twistAngle = options.twistAngle !== undefined ? options.twistAngle : 0;
+    this._rows(2, maxForce);
+    this.equations[3]._row = 3; this.equations[4]._row = 4;
+    this.coneEquation = this.equations[3]; this.twistEquation = this.equations[4];
+    const own = (e, name, key) => Object.defineProperty(e, name, {get: () => this[key], set: (v) => { this[key] = v; }});
+    own(this.coneEquation, 'angle', 'angle'); own(this.twistEquation, 'maxAngle', 'twistAngle');
+    this._axes = new Float64Array(6).fill(NaN); this._relative = new Quaternion();
+  }
+  // B's rotation in A's frame with the axes and their tangents together.
+  _rest() {
+    const a = this.axisA, b = this.axisB, k = this._axes;
+    if (k[0] === a.x && k[1] === a.y && k[2] === a.z && k[3] === b.x && k[4] === b.y && k[5] === b.z) return this._relative;
+    setV(k, 0, a); setV(k, 3, b);
+    const [ua, a1, a2, ub, b1, b2] = coneT;
+    a.unit(ua); b.unit(ub); ua.tangents(a1, a2); ub.tangents(b1, b2);
+    const m = (i, j) => ua[i] * ub[j] + a1[i] * b1[j] + a2[i] * b2[j];
+    const xx = m('x', 'x'), yy = m('y', 'y'), zz = m('z', 'z'), q = this._relative;
+    const w2 = 1 + xx + yy + zz, x2 = 1 + xx - yy - zz, y2 = 1 - xx + yy - zz, z2 = 1 - xx - yy + zz, most = Math.max(w2, x2, y2, z2);
+    if (most === w2) q.set(m('z', 'y') - m('y', 'z'), m('x', 'z') - m('z', 'x'), m('y', 'x') - m('x', 'y'), w2);
+    else if (most === x2) q.set(x2, m('x', 'y') + m('y', 'x'), m('x', 'z') + m('z', 'x'), m('z', 'y') - m('y', 'z'));
+    else if (most === y2) q.set(m('x', 'y') + m('y', 'x'), y2, m('y', 'z') + m('z', 'y'), m('x', 'z') - m('z', 'x'));
+    else q.set(m('x', 'z') + m('z', 'x'), m('y', 'z') + m('z', 'y'), z2, m('y', 'x') - m('x', 'y'));
+    q.normalize();
+    return q;
+  }
+  _values(o) {
+    super._values(o);
+    const q = this._rest(), a = coneT[0], b = coneT[3], within = (x) => Math.min(Math.PI, Math.max(0, x));
+    this.axisA.unit(a); this.axisB.unit(b); setV(o, 10, a); setV(o, 13, b);
+    o[16] = q.x; o[17] = q.y; o[18] = q.z; o[19] = q.w;
+    o[27] = within(this.angle); o[28] = within(this.twistAngle);
+  }
+  _forces(f, g) { f[0] = g[0]; f[1] = g[1]; f[2] = g[2]; f[3] = Math.sqrt(g[3] * g[3] + g[4] * g[4]); f[4] = g[5]; }
+}
 // Not a constraint: the page calls spring.applyForce() (usually on world postStep / preStep); it becomes the bodies'
 // forces of the next tick (engine ApplyForce). Hooke's law along the anchors plus damping of the speed along them.
 export class Spring {
@@ -889,9 +934,6 @@ export class Spring {
     A.applyForce(f.negate(), ra);
   }
 }
-export const RaycastVehicle = stub('RaycastVehicle', 'RAYCAST_VEHICLE', 'is not in the engine physics');
-export const RigidVehicle = stub('RigidVehicle', 'RIGID_VEHICLE', 'is not in the engine physics');
-export const WheelInfo = stub('WheelInfo', 'WHEEL_INFO', 'is not in the engine physics');
 export const SPHSystem = stub('SPHSystem', 'SPH_SYSTEM', 'is not in the engine physics');
 export const Trimesh_ = undefined;
 const innerText = 'is an internal part of cannon-es that the engine physics does not have (SoftStep solves contacts itself)';
@@ -907,7 +949,6 @@ export const ArrayCollisionMatrix = stub('ArrayCollisionMatrix', 'COLLISION_MATR
 export const OverlapKeeper = stub('OverlapKeeper', 'OVERLAP_KEEPER', innerText);
 export const Pool = stub('Pool', 'POOL', innerText);
 export const Vec3Pool = stub('Vec3Pool', 'POOL', innerText);
-export const Transform = stub('Transform', 'TRANSFORM', 'is not in the engine physics (use Body.pointToWorldFrame / vectorToWorldFrame)');
 
 export class Material {
   constructor(options = {}) {
@@ -950,7 +991,34 @@ export class SplitSolver extends Solver { constructor(subsolver) { super(); this
 export const BODY_TYPES = {DYNAMIC: 1, STATIC: 2, KINEMATIC: 4};
 export const BODY_SLEEP_STATES = {AWAKE: 0, SLEEPY: 1, SLEEPING: 2};
 
-const tmpA = new Vec3(), tmpB = new Vec3(), tmpC = new Vec3(), tmpQ = new Quaternion();
+const tmpA = new Vec3(), tmpB = new Vec3(), tmpC = new Vec3(), tmpQ = new Quaternion(), tmpQ2 = new Quaternion();
+
+const placed = (offset, turn) => (offset !== undefined && (offset.x !== 0 || offset.y !== 0 || offset.z !== 0)) || (turn !== undefined && (turn.x !== 0 || turn.y !== 0 || turn.z !== 0));
+const shapeKind = (s) => (s instanceof Sphere ? 1 : s instanceof Plane ? 2 : s instanceof Cylinder ? 3 : s instanceof ConvexPolyhedron ? 4 : isMesh(s) ? 5 : 0);
+// What the solver has of a shape's size, into o at i.
+const shapeSize = (s, o, i) => {
+  if (s instanceof Sphere) { o[i] = s.radius; o[i + 1] = 0; o[i + 2] = 0; }
+  else if (s instanceof Box) setV(o, i, s.halfExtents);
+  else if (s instanceof Cylinder) { o[i] = s.radiusTop; o[i + 1] = s.height / 2; o[i + 2] = s.radiusBottom; }
+  else { o[i] = 0; o[i + 1] = 0; o[i + 2] = 0; }
+};
+// The box around a shape at a place, joined to lo..hi.
+const boxA = new Vec3(), boxB = new Vec3(), boxC = new Vec3();
+const joinBox = (s, p, q, lo, hi) => {
+  let ex, ey, ez;
+  if (s instanceof Sphere) ex = ey = ez = s.radius;
+  else if (s instanceof Box || s instanceof Cylinder) {
+    const r = s instanceof Cylinder ? Math.max(s.radiusTop, s.radiusBottom) : 0, h = s.halfExtents;
+    if (r === 0) { boxA.set(h.x, 0, 0); boxB.set(0, h.y, 0); boxC.set(0, 0, h.z); } else { boxA.set(r, 0, 0); boxB.set(0, s.height / 2, 0); boxC.set(0, 0, r); }
+    q.vmult(boxA, boxA); q.vmult(boxB, boxB); q.vmult(boxC, boxC);
+    ex = Math.abs(boxA.x) + Math.abs(boxB.x) + Math.abs(boxC.x); ey = Math.abs(boxA.y) + Math.abs(boxB.y) + Math.abs(boxC.y); ez = Math.abs(boxA.z) + Math.abs(boxB.z) + Math.abs(boxC.z);
+  } else if (s instanceof ConvexPolyhedron || isMesh(s)) {
+    s.calculateWorldAABB(p, q, boxA, boxB);
+    lo.set(Math.min(lo.x, boxA.x), Math.min(lo.y, boxA.y), Math.min(lo.z, boxA.z)); hi.set(Math.max(hi.x, boxB.x), Math.max(hi.y, boxB.y), Math.max(hi.z, boxB.z));
+    return;
+  } else ex = ey = ez = Number.MAX_VALUE;
+  lo.set(Math.min(lo.x, p.x - ex), Math.min(lo.y, p.y - ey), Math.min(lo.z, p.z - ez)); hi.set(Math.max(hi.x, p.x + ex), Math.max(hi.y, p.y + ey), Math.max(hi.z, p.z + ez));
+};
 
 export class Body extends EventTarget {
   constructor(options = {}) {
@@ -1005,12 +1073,10 @@ export class Body extends EventTarget {
   }
 
   addShape(shape, offset, orientation) {
-    if (this.shapes.length > 0) unsupported('COMPOUND', 'a body with more than one shape (SoftStep bodies have one box or sphere)');
-    if ((offset && (offset.x !== 0 || offset.y !== 0 || offset.z !== 0)) || (orientation && (orientation.x !== 0 || orientation.y !== 0 || orientation.z !== 0 || orientation.w !== 1)))
-      unsupported('SHAPE_OFFSET', 'addShape with an offset or orientation (the shape is at the body centre in SoftStep)');
     if (!(shape instanceof Box || shape instanceof Sphere || shape instanceof Plane || shape instanceof ConvexPolyhedron || isMesh(shape)))
       unsupported('SHAPE', `addShape: ${shape && shape.constructor ? shape.constructor.name : typeof shape} (SoftStep has Box, Sphere, Cylinder, ConvexPolyhedron, Plane, Trimesh and Heightfield)`);
     this.shapes.push(shape); this.shapeOffsets.push(offset ? offset.clone() : new Vec3()); this.shapeOrientations.push(orientation ? orientation.clone() : new Quaternion());
+    this.shapeOrientations[this.shapes.length - 1].normalize();
     shape.body = this;
     this.updateMassProperties(); this.updateBoundingRadius(); this.aabbNeedsUpdate = true;
     if (this.world) this.world._reAdd(this);
@@ -1025,30 +1091,30 @@ export class Body extends EventTarget {
     if (this.world) this.world._reAdd(this);
     return this;
   }
-  updateBoundingRadius() { this.boundingRadius = this.shapes.reduce((r, s) => Math.max(r, s.boundingSphereRadius), 0); }
+  updateBoundingRadius() { this.boundingRadius = this.shapes.reduce((r, s, i) => Math.max(r, this.shapeOffsets[i].length() + s.boundingSphereRadius), 0); }
   updateAABB() {
-    const s = this.shapes[0];
-    if (!s) { this.aabb.lowerBound.copy(this.position); this.aabb.upperBound.copy(this.position); return; }
-    let ex, ey, ez;
-    if (s instanceof Sphere) { ex = ey = ez = s.radius; }
-    else if (s instanceof Box || s instanceof Cylinder) {
-      const q = this.quaternion, r = s instanceof Cylinder ? Math.max(s.radiusTop, s.radiusBottom) : 0;
-      const h = s instanceof Box ? s.halfExtents : {x: r, y: s.height / 2, z: r};
-      const c0 = q.vmult(new Vec3(h.x, 0, 0), tmpA), c1 = q.vmult(new Vec3(0, h.y, 0)), c2 = q.vmult(new Vec3(0, 0, h.z));
-      ex = Math.abs(c0.x) + Math.abs(c1.x) + Math.abs(c2.x); ey = Math.abs(c0.y) + Math.abs(c1.y) + Math.abs(c2.y); ez = Math.abs(c0.z) + Math.abs(c1.z) + Math.abs(c2.z);
-    } else if (isMesh(s)) {
-      s.calculateWorldAABB(this.position, this.quaternion, this.aabb.lowerBound, this.aabb.upperBound);
-      this.aabbNeedsUpdate = false;
-      return;
-    } else { ex = ey = ez = Number.MAX_VALUE; }
-    const p = this.position;
-    this.aabb.lowerBound.set(p.x - ex, p.y - ey, p.z - ez); this.aabb.upperBound.set(p.x + ex, p.y + ey, p.z + ez);
+    const lo = this.aabb.lowerBound, hi = this.aabb.upperBound, n = this.shapes.length;
+    if (n === 0) { lo.copy(this.position); hi.copy(this.position); return; }
+    lo.set(Infinity, Infinity, Infinity); hi.set(-Infinity, -Infinity, -Infinity);
+    for (let i = 0; i < n; i++) {
+      this.quaternion.vmult(this.shapeOffsets[i], tmpA); this.position.vadd(tmpA, tmpA);
+      this.quaternion.mult(this.shapeOrientations[i], tmpQ2);
+      joinBox(this.shapes[i], tmpA, tmpQ2, lo, hi);
+    }
     this.aabbNeedsUpdate = false;
   }
+  // More than one shape, or one that is not at the body's place: the engine's compound (a plane or a mesh alone only moves).
+  _compound() { const s = this.shapes; return s.length > 1 || (s.length === 1 && placed(this.shapeOffsets[0], this.shapeOrientations[0]) && !(s[0] instanceof Plane || isMesh(s[0]))); }
   updateMassProperties() {
     this.invMass = this.mass > 0 ? 1 / this.mass : 0;
     const s = this.shapes[0];
-    if (s) s.calculateLocalInertia(this.mass, this.inertia); else this.inertia.set(0, 0, 0);
+    if (this._compound()) {
+      // the box around all shapes, as cannon-es (the engine computes the same)
+      tmpA.set(Infinity, Infinity, Infinity); tmpB.set(-Infinity, -Infinity, -Infinity);
+      for (let i = 0; i < this.shapes.length; i++) joinBox(this.shapes[i], this.shapeOffsets[i], this.shapeOrientations[i], tmpA, tmpB);
+      const x = tmpB.x - tmpA.x, y = tmpB.y - tmpA.y, z = tmpB.z - tmpA.z, m = this.mass / 12;
+      this.inertia.set(m * (y * y + z * z), m * (x * x + z * z), m * (x * x + y * y));
+    } else if (s) s.calculateLocalInertia(this.mass, this.inertia); else this.inertia.set(0, 0, 0);
     const fixed = this.fixedRotation;
     this.invInertia.set(this.inertia.x > 0 && !fixed ? 1 / this.inertia.x : 0, this.inertia.y > 0 && !fixed ? 1 / this.inertia.y : 0, this.inertia.z > 0 && !fixed ? 1 / this.inertia.z : 0);
     if (this.world) this.world._reAdd(this);
@@ -1060,7 +1126,7 @@ export class Body extends EventTarget {
   // A point relative to the body position (a convex polyhedron's vertex origin) as the arm about the centre of mass.
   _arm(relativePoint) {
     const s = this.shapes[0];
-    if (!s || !s._com) return relativePoint;
+    if (!s || !s._com || this._compound()) return relativePoint;   // a compound turns about the body's position
     const c = this.quaternion.vmult(s._com, tmpC);
     return tmpC.set(relativePoint.x - c.x, relativePoint.y - c.y, relativePoint.z - c.z);
   }
@@ -1101,15 +1167,24 @@ export class Body extends EventTarget {
     const im = this.invMass;
     this.velocity.x += impulse.x * im; this.velocity.y += impulse.y * im; this.velocity.z += impulse.z * im;
     // angular: the world inverse inertia (R diag(invInertia) R^T) times r x impulse; a convex polyhedron's full tensor
-    const r = this._arm(relativePoint).cross(impulse, tmpA);
+    const w = this._turned(this._arm(relativePoint).cross(impulse, tmpA));
+    this.angularVelocity.x += w.x; this.angularVelocity.y += w.y; this.angularVelocity.z += w.z;
+  }
+  // The world inverse inertia times an angular impulse (into a shared vector).
+  _turned(r) {
     const local = this.quaternion.conjugate(tmpQ).vmult(r, tmpB);
-    const k = this.shapes[0] && this.shapes[0]._invUnit;
+    const k = this.shapes[0] && !this._compound() && this.shapes[0]._invUnit;
     if (k && this.invMass > 0 && !this.fixedRotation) {
       const f = this.shapes[0]._props.volume * this.invMass, x = local.x, y = local.y, z = local.z;
       local.x = f * (k[0] * x + k[1] * y + k[2] * z); local.y = f * (k[3] * x + k[4] * y + k[5] * z); local.z = f * (k[6] * x + k[7] * y + k[8] * z);
     } else { local.x *= this.invInertia.x; local.y *= this.invInertia.y; local.z *= this.invInertia.z; }
-    const w = this.quaternion.vmult(local, tmpA);
-    this.angularVelocity.x += w.x; this.angularVelocity.y += w.y; this.angularVelocity.z += w.z;
+    return this.quaternion.vmult(local, tmpA);
+  }
+  // The speed along a direction that a unit impulse along it at a world point gives that point.
+  _pushed(point, direction) {
+    const r = this._arm(point.vsub(this.position, tmpB)), x = r.x, y = r.y, z = r.z;
+    const w = this._turned(r.cross(direction, tmpA));
+    return this.invMass + direction.x * (w.y * z - w.z * y) + direction.y * (w.z * x - w.x * z) + direction.z * (w.x * y - w.y * x);
   }
   applyLocalImpulse(localImpulse, localPoint = new Vec3()) {
     if (this.type !== Body.DYNAMIC) return;
@@ -1129,7 +1204,7 @@ Body.sleepEvent = {type: 'sleep'};
 // The contact of a 'collide' event (cannon-es: a ContactEquation): bi, bj, the normal ni from bi towards bj, the contact
 // point relative to each body (ri, rj) and the approach speed along the normal before the step.
 export class ContactEquation {
-  constructor(bi, bj) { this.bi = bi; this.bj = bj; this.si = bi && bi.shapes[0]; this.sj = bj && bj.shapes[0]; this.ni = new Vec3(); this.ri = new Vec3(); this.rj = new Vec3(); this.restitution = 0; this.enabled = true; this._impact = 0; }
+  constructor(bi, bj, si = 0, sj = 0) { this.bi = bi; this.bj = bj; this.si = bi && bi.shapes[si]; this.sj = bj && bj.shapes[sj]; this.ni = new Vec3(); this.ri = new Vec3(); this.rj = new Vec3(); this.restitution = 0; this.enabled = true; this._impact = 0; }
   getImpactVelocityAlongNormal() { return this._impact; }
 }
 
@@ -1175,11 +1250,373 @@ export class Ray {
 }
 Ray.CLOSEST = RAY_MODES.CLOSEST; Ray.ANY = RAY_MODES.ANY; Ray.ALL = RAY_MODES.ALL;
 
+// ---------------------------------------------------------------- vehicles
+
+// A position and a rotation (a wheel's worldTransform).
+export class Transform {
+  constructor(options = {}) {
+    this.position = new Vec3(); this.quaternion = new Quaternion();
+    if (options.position) this.position.copy(options.position);
+    if (options.quaternion) this.quaternion.copy(options.quaternion);
+  }
+  pointToLocal(worldPoint, result) { return Transform.pointToLocalFrame(this.position, this.quaternion, worldPoint, result); }
+  pointToWorld(localPoint, result) { return Transform.pointToWorldFrame(this.position, this.quaternion, localPoint, result); }
+  vectorToWorldFrame(localVector, result = new Vec3()) { this.quaternion.vmult(localVector, result); return result; }
+  static pointToLocalFrame(position, quaternion, worldPoint, result = new Vec3()) { worldPoint.vsub(position, result); quaternion.conjugate(tmpQ).vmult(result, result); return result; }
+  static pointToWorldFrame(position, quaternion, localPoint, result = new Vec3()) { quaternion.vmult(localPoint, result); result.vadd(position, result); return result; }
+  static vectorToWorldFrame(quaternion, localVector, result = new Vec3()) { quaternion.vmult(localVector, result); return result; }
+  static vectorToLocalFrame(position, quaternion, worldVector, result = new Vec3()) { quaternion.conjugate(tmpQ).vmult(worldVector, result); return result; }
+}
+
+// One wheel of a RaycastVehicle: the author's settings and what the last update found.
+export class WheelInfo {
+  constructor(options = {}) {
+    const v = (x) => (x ? new Vec3(x.x, x.y, x.z) : new Vec3()), n = (x, d) => (x === undefined ? d : x);
+    this.chassisConnectionPointLocal = v(options.chassisConnectionPointLocal); this.chassisConnectionPointWorld = v(options.chassisConnectionPointWorld);
+    this.directionLocal = v(options.directionLocal); this.directionWorld = v(options.directionWorld);
+    this.axleLocal = v(options.axleLocal); this.axleWorld = v(options.axleWorld);
+    this.maxSuspensionTravel = n(options.maxSuspensionTravel, 1);
+    this.customSlidingRotationalSpeed = n(options.customSlidingRotationalSpeed, -0.1);
+    this.useCustomSlidingRotationalSpeed = n(options.useCustomSlidingRotationalSpeed, false);
+    this.sliding = false;
+    this.suspensionRestLength = n(options.suspensionRestLength, 1); this.suspensionMaxLength = n(options.suspensionMaxLength, 2);
+    this.radius = n(options.radius, 1);
+    this.suspensionStiffness = n(options.suspensionStiffness, 100);
+    this.dampingCompression = n(options.dampingCompression, 10); this.dampingRelaxation = n(options.dampingRelaxation, 10);
+    this.frictionSlip = n(options.frictionSlip, 10.5);
+    this.forwardAcceleration = n(options.forwardAcceleration, 1); this.sideAcceleration = n(options.sideAcceleration, 1);
+    this.steering = 0; this.rotation = 0; this.deltaRotation = 0;
+    this.rollInfluence = n(options.rollInfluence, 0.01);
+    this.maxSuspensionForce = n(options.maxSuspensionForce, Number.MAX_VALUE);
+    this.isFrontWheel = n(options.isFrontWheel, true);
+    this.clippedInvContactDotSuspension = 1; this.suspensionRelativeVelocity = 0; this.suspensionForce = 0; this.suspensionLength = 0;
+    this.slipInfo = 0; this.skidInfo = 0; this.sideImpulse = 0; this.forwardImpulse = 0;
+    this.engineForce = 0; this.brake = 0;
+    this.raycastResult = new RaycastResult();
+    this.worldTransform = new Transform();
+    this.isInContact = false;
+    this._forward = new Vec3(); this._axle = new Vec3();
+  }
+  // What the ray of this update means for the spring: how fast it closes, and how much the ground leans from its direction.
+  updateWheel(chassis) {
+    const hit = this.raycastResult;
+    this.clippedInvContactDotSuspension = 1; this.suspensionRelativeVelocity = 0;
+    if (!this.isInContact) { this.suspensionLength = this.suspensionRestLength; this.directionWorld.negate(hit.hitNormalWorld); return; }
+    const lean = hit.hitNormalWorld.dot(hit.directionWorld || this.directionWorld);
+    if (lean >= -0.1) { this.clippedInvContactDotSuspension = 10; return; }   // nearly along the ground: no speed is read from it
+    chassis.getVelocityAtWorldPoint(hit.hitPointWorld, vehV);
+    this.clippedInvContactDotSuspension = -1 / lean;
+    this.suspensionRelativeVelocity = hit.hitNormalWorld.dot(vehV) * this.clippedInvContactDotSuspension;
+  }
+}
+
+const vehV = new Vec3(), vehW = new Vec3(), vehF = new Vec3(), vehR = new Vec3(), vehA = new Vec3(), vehB = new Vec3(), vehQ = new Quaternion(), vehQ2 = new Quaternion();
+const AXES = [new Vec3(1, 0, 0), new Vec3(0, 1, 0), new Vec3(0, 0, 1)], AXIS_NAME = ['x', 'y', 'z'];
+const RAY = 7, RAY_HIT = 6;
+
+// A car on rays (the model of Bullet's btRaycastVehicle, which cannon-es follows too): the wheels are not bodies; each is a ray
+// from the chassis with a spring, and tyre friction where it meets the ground. The rays of every vehicle of a world are cast
+// in one call per step (World._wheelHits), however many cars there are.
+export class RaycastVehicle {
+  constructor(options = {}) {
+    if (!(options.chassisBody instanceof Body)) throw new Error('RaycastVehicle: options.chassisBody must be a Body');
+    this.chassisBody = options.chassisBody;
+    this.wheelInfos = [];
+    this.sliding = false;
+    this.world = null;
+    this.indexRightAxis = options.indexRightAxis !== undefined ? options.indexRightAxis : 2;
+    this.indexForwardAxis = options.indexForwardAxis !== undefined ? options.indexForwardAxis : 0;
+    this.indexUpAxis = options.indexUpAxis !== undefined ? options.indexUpAxis : 1;
+    this.constraints = [];
+    this.currentVehicleSpeedKmHour = 0;
+    this.numWheelsOnGround = 0;
+    this.preStepCallback = () => { this.updateVehicle(this.world.dt); };
+    this._rays = new Float64Array(0); this._hits = new Float64Array(0); this._tick = -1;   // see World._wheelHits
+    this._rest = null;   // where the wheels stood when the chassis went to sleep
+  }
+  addWheel(options = {}) { this.wheelInfos.push(new WheelInfo(options)); return this.wheelInfos.length - 1; }
+  setSteeringValue(value, wheelIndex) { this.wheelInfos[wheelIndex].steering = value; }
+  applyEngineForce(value, wheelIndex) { this.wheelInfos[wheelIndex].engineForce = value; }
+  setBrake(brake, wheelIndex) { this.wheelInfos[wheelIndex].brake = brake; }
+  addToWorld(world) {
+    world.addBody(this.chassisBody);
+    if (this.world === world) return;
+    this.world = world;
+    world._vehicles.push(this);
+    world.addEventListener('preStep', this.preStepCallback);
+  }
+  removeFromWorld(world) {
+    world.removeEventListener('preStep', this.preStepCallback);
+    world.removeBody(this.chassisBody);
+    const i = world._vehicles.indexOf(this);
+    if (i !== -1) world._vehicles.splice(i, 1);
+    this.world = null;
+  }
+  getVehicleAxisWorld(axisIndex, result) { result.set(axisIndex === 0 ? 1 : 0, axisIndex === 1 ? 1 : 0, axisIndex === 2 ? 1 : 0); this.chassisBody.vectorToWorldFrame(result, result); return result; }
+  getWheelTransformWorld(wheelIndex) { return this.wheelInfos[wheelIndex].worldTransform; }
+
+  updateVehicle(timeStep) {
+    const chassis = this.chassisBody, wheels = this.wheelInfos, n = wheels.length;
+    for (let i = 0; i < n; i++) this.updateWheelTransform(i);
+    this.currentVehicleSpeedKmHour = 3.6 * chassis.velocity.length();
+    if (this.getVehicleAxisWorld(this.indexForwardAxis, vehV).dot(chassis.velocity) < 0) this.currentVehicleSpeedKmHour *= -1;
+    if (n === 0) return;
+    this._cast();
+    if (this._sleeps()) return;
+    this.updateSuspension(timeStep);
+    for (let i = 0; i < n; i++) {
+      const w = wheels[i], hit = w.raycastResult;
+      if (w.suspensionForce > w.maxSuspensionForce) w.suspensionForce = w.maxSuspensionForce;
+      if (w.suspensionForce > 0) chassis.applyForce(hit.hitNormalWorld.scale(w.suspensionForce, vehF), hit.hitPointWorld.vsub(chassis.position, vehR));
+    }
+    this.updateFriction(timeStep);
+    // the turn each wheel makes for the way it rolled: about the axle, so that its lowest point stays on the ground
+    const sign = this.indexUpAxis === 1 ? -1 : 1;
+    for (let i = 0; i < n; i++) {
+      const w = wheels[i];
+      if (w.isInContact) {
+        chassis.getVelocityAtWorldPoint(w.chassisConnectionPointWorld, vehV);
+        const f = this.getVehicleAxisWorld(this.indexForwardAxis, vehF), g = w.raycastResult.hitNormalWorld;
+        f.addScaledVector(-f.dot(g), g, f);
+        w.deltaRotation = (sign * f.dot(vehV) * timeStep) / w.radius;
+      }
+      if ((w.sliding || !w.isInContact) && w.engineForce !== 0 && w.useCustomSlidingRotationalSpeed)
+        w.deltaRotation = Math.sign(w.engineForce) * w.customSlidingRotationalSpeed * timeStep;
+      if (Math.abs(w.brake) > Math.abs(w.engineForce)) w.deltaRotation = 0;   // the brakes hold the wheel
+      w.rotation += w.deltaRotation;
+      w.deltaRotation *= 0.99;   // in the air it goes on turning, a little slower each step
+    }
+  }
+
+  // A parked car: while the chassis sleeps and nothing asks it to move, its springs are left alone. It wakes when a wheel's
+  // ground changes (cannon-es: a car pushes its own chassis each step and so never sleeps).
+  _sleeps() {
+    const wheels = this.wheelInfos, chassis = this.chassisBody;
+    if (chassis.sleepState !== Body.SLEEPING) { this._rest = null; return false; }
+    let same = true;
+    if (this._rest === null) this._rest = wheels.map((w) => ({body: w.raycastResult.body, length: w.suspensionLength, steering: w.steering}));
+    for (let i = 0; i < wheels.length && same; i++) {
+      const w = wheels[i], r = this._rest[i];
+      same = w.engineForce === 0 && r !== undefined && r.body === w.raycastResult.body && r.steering === w.steering && Math.abs(r.length - w.suspensionLength) < 1e-3;
+    }
+    if (same) return true;
+    this._rest = null;
+    chassis.wakeUp();
+    return false;
+  }
+
+  updateSuspension() {
+    const mass = this.chassisBody.mass;
+    this.numWheelsOnGround = 0;
+    for (const w of this.wheelInfos) {
+      if (!w.isInContact) { w.suspensionForce = 0; continue; }
+      this.numWheelsOnGround++;
+      const v = w.suspensionRelativeVelocity;
+      const f = w.suspensionStiffness * (w.suspensionRestLength - w.suspensionLength) * w.clippedInvContactDotSuspension - (v < 0 ? w.dampingCompression : w.dampingRelaxation) * v;
+      w.suspensionForce = Math.max(0, f * mass);
+    }
+  }
+
+  // The rays of all wheels: this step's, already cast with those of the world's other vehicles, or now.
+  _cast() {
+    const world = this.world || this.chassisBody.world, wheels = this.wheelInfos;
+    if (!world) unsupported('VEHICLE_WORLD', 'updateVehicle: the chassis is in no world (vehicle.addToWorld(world))');
+    world._wheelHits(this);
+    for (let i = 0; i < wheels.length; i++) this._found(world, wheels[i], i);
+  }
+  // Each wheel's ray from the pose the chassis has now, into this._rays; false when that changes nothing.
+  _aim() {
+    const wheels = this.wheelInfos, n = wheels.length * 6;
+    let changed = false;
+    if (this._rays.length !== n) { this._rays = new Float64Array(n); this._hits = new Float64Array(wheels.length * RAY_HIT); changed = true; }
+    const r = this._rays;
+    for (let i = 0, o = 0; i < wheels.length; i++, o += 6) {
+      const w = wheels[i];
+      this.updateWheelTransformWorld(w);
+      const p = w.chassisConnectionPointWorld, d = w.directionWorld, len = w.suspensionRestLength + w.radius;
+      const x = p.x + d.x * len, y = p.y + d.y * len, z = p.z + d.z * len;
+      if (r[o] !== p.x || r[o + 1] !== p.y || r[o + 2] !== p.z || r[o + 3] !== x || r[o + 4] !== y || r[o + 5] !== z) {
+        r[o] = p.x; r[o + 1] = p.y; r[o + 2] = p.z; r[o + 3] = x; r[o + 4] = y; r[o + 5] = z;
+        changed = true;
+      }
+    }
+    return changed;
+  }
+  _found(world, w, i) {
+    const r = this._rays, h = this._hits, o = i * 6, k = i * RAY_HIT, hit = w.raycastResult, len = w.suspensionRestLength + w.radius;
+    const body = h[k] >= 0 ? world._slots[h[k]] : undefined;
+    hit.reset();
+    hit.rayFromWorld.set(r[o], r[o + 1], r[o + 2]); hit.rayToWorld.set(r[o + 3], r[o + 4], r[o + 5]);
+    hit.directionWorld = w.directionWorld;
+    w.isInContact = body !== undefined;
+    if (body !== undefined) {
+      const f = h[k + 1];
+      hit.hasHit = true; hit.body = body; hit.groundObject = body; hit.shape = body.shapes[h[k + 5]];
+      hit.hitNormalWorld.set(h[k + 2], h[k + 3], h[k + 4]);
+      hit.hitPointWorld.set(r[o] + (r[o + 3] - r[o]) * f, r[o + 1] + (r[o + 4] - r[o + 1]) * f, r[o + 2] + (r[o + 5] - r[o + 2]) * f);
+      hit.distance = f * len;
+      w.suspensionLength = Math.min(w.suspensionRestLength + w.maxSuspensionTravel, Math.max(w.suspensionRestLength - w.maxSuspensionTravel, hit.distance - w.radius));
+    } else hit.groundObject = null;
+    w.updateWheel(this.chassisBody);
+    return body !== undefined ? hit.distance : -1;
+  }
+  // One wheel's ray now: the distance to the ground, or -1.
+  castRay(wheel) {
+    const i = this.wheelInfos.indexOf(wheel), world = this.world || this.chassisBody.world;
+    if (i === -1 || !world) return -1;
+    this._tick = -1;
+    world._wheelHits(this);
+    return this._found(world, wheel, i);
+  }
+
+  updateWheelTransformWorld(wheel) {
+    wheel.isInContact = false;
+    const c = this.chassisBody;
+    c.pointToWorldFrame(wheel.chassisConnectionPointLocal, wheel.chassisConnectionPointWorld);
+    c.vectorToWorldFrame(wheel.directionLocal, wheel.directionWorld);
+    c.vectorToWorldFrame(wheel.axleLocal, wheel.axleWorld);
+  }
+  // Where the wheel is drawn: on its spring, steered about the suspension and turned about the axle.
+  updateWheelTransform(wheelIndex) {
+    const w = this.wheelInfos[wheelIndex], t = w.worldTransform, contact = w.isInContact;
+    this.updateWheelTransformWorld(w);
+    w.isInContact = contact;
+    vehQ.setFromAxisAngle(w.directionLocal.negate(vehV), w.steering);
+    vehQ2.setFromAxisAngle(w.axleLocal, w.rotation);
+    vehQ.mult(vehQ2, vehQ);
+    this.chassisBody.quaternion.mult(vehQ, t.quaternion);
+    t.quaternion.normalize();
+    w.chassisConnectionPointWorld.addScaledVector(w.suspensionLength, w.directionWorld, t.position);
+  }
+  resetSuspension() {
+    for (const w of this.wheelInfos) { w.suspensionLength = w.suspensionRestLength; w.suspensionRelativeVelocity = 0; w.raycastResult.hitNormalWorld.copy(w.directionWorld).negate(w.raycastResult.hitNormalWorld); w.clippedInvContactDotSuspension = 1; }
+  }
+
+  // Tyres: a side impulse against the speed along the axle, and along the wheel the engine's push or the brake; together no
+  // more than the load on the wheel times frictionSlip.
+  updateFriction(timeStep) {
+    const wheels = this.wheelInfos, chassis = this.chassisBody, world = this.world || chassis.world, n = this.numWheelsOnGround;
+    this.sliding = false;
+    // what gravity adds in this step: a car that stands across a slope, or with its brakes on, stays where it is
+    const g = world.gravity, gravity = chassis.invMass > 0 && n > 0 ? timeStep * chassis.mass / n : 0;
+    for (const w of wheels) {
+      w.sideImpulse = 0; w.forwardImpulse = 0; w.skidInfo = 1; w.sliding = false;
+      if (!w.isInContact) continue;
+      const hit = w.raycastResult, up = hit.hitNormalWorld, ground = hit.body, axle = w._axle, forward = w._forward;
+      w.worldTransform.quaternion.vmult(AXES[this.indexRightAxis], axle);
+      axle.addScaledVector(-axle.dot(up), up, axle); axle.normalize();
+      up.cross(axle, forward); forward.normalize();
+      chassis.getVelocityAtWorldPoint(hit.hitPointWorld, vehV);
+      ground.getVelocityAtWorldPoint(hit.hitPointWorld, vehW);
+      vehV.vsub(vehW, vehV);
+      const groundInv = ground.type === Body.DYNAMIC ? ground.invMass : 0;
+      w.sideImpulse = (-0.2 * axle.dot(vehV)) / (chassis.invMass + groundInv) - g.dot(axle) * gravity;
+      if (w.brake) {
+        const stop = -forward.dot(vehV) / (n * (chassis._pushed(hit.hitPointWorld, forward) + (groundInv > 0 ? ground._pushed(hit.hitPointWorld, forward) : 0))) - g.dot(forward) * gravity;
+        w.forwardImpulse = Math.min(w.brake, Math.max(-w.brake, stop));
+      }
+      w.forwardImpulse += w.engineForce * timeStep;
+      const most = w.suspensionForce * timeStep * w.frictionSlip;
+      const along = (w.forwardImpulse * 0.5) / w.forwardAcceleration, across = w.sideImpulse / w.sideAcceleration, both = Math.sqrt(along * along + across * across);
+      if (both > most) { this.sliding = true; w.sliding = true; w.skidInfo = most / both; }
+      w.slipInfo = w.skidInfo;
+    }
+    const step = 1 / timeStep, up = AXIS_NAME[this.indexUpAxis];
+    for (const w of wheels) {
+      if (!w.isInContact) continue;
+      if (w.skidInfo < 1) { w.forwardImpulse *= w.skidInfo; w.sideImpulse *= w.skidInfo; }
+      const hit = w.raycastResult, ground = hit.body;
+      hit.hitPointWorld.vsub(chassis.position, vehR);
+      if (w.forwardImpulse !== 0) chassis.applyForce(w._forward.scale(w.forwardImpulse * step, vehF), vehR);
+      if (w.sideImpulse !== 0) {
+        // the side push is moved up towards the centre of mass, so that a quick turn does not roll the car over
+        chassis.vectorToLocalFrame(vehR, vehR); vehR[up] *= w.rollInfluence; chassis.vectorToWorldFrame(vehR, vehR);
+        w._axle.scale(w.sideImpulse * step, vehF);
+        chassis.applyForce(vehF, vehR);
+        if (ground.type === Body.DYNAMIC) ground.applyForce(vehF.negate(vehF), hit.hitPointWorld.vsub(ground.position, vehR));
+      }
+    }
+  }
+}
+
+// A car of bodies: each wheel is a body on a hinge of the chassis (steered by turning the hinge's axis on the chassis).
+export class RigidVehicle {
+  constructor(options = {}) {
+    this.wheelBodies = [];
+    this.coordinateSystem = options.coordinateSystem !== undefined ? options.coordinateSystem.clone() : new Vec3(1, 2, 3);
+    this.chassisBody = options.chassisBody || new Body({mass: 1, shape: new Box(new Vec3(5, 0.5, 2))});
+    this.constraints = [];
+    this.wheelAxes = [];
+    this.wheelForces = [];
+    this.world = null;
+    this._onStep = () => this._update();
+  }
+  addWheel(options = {}) {
+    const body = options.body || new Body({mass: 1, shape: new Sphere(1.2)});
+    const position = options.position ? options.position.clone() : new Vec3(), axis = options.axis ? options.axis.clone() : new Vec3(0, 0, 1);
+    axis.normalize();
+    this.chassisBody.pointToWorldFrame(position, body.position);
+    this.wheelBodies.push(body); this.wheelForces.push(0); this.wheelAxes.push(axis);
+    this.constraints.push(new HingeConstraint(this.chassisBody, body, {pivotA: position, axisA: axis, pivotB: new Vec3(), axisB: axis, collideConnected: false}));
+    return this.wheelBodies.length - 1;
+  }
+  // A turn of the axle about the chassis' own up axis (y).
+  setSteeringValue(value, wheelIndex) {
+    const a = this.wheelAxes[wheelIndex], c = Math.cos(value), s = Math.sin(value);
+    this.constraints[wheelIndex].axisA.set(c * a.x + s * a.z, a.y, -s * a.x + c * a.z);
+  }
+  setMotorSpeed(value, wheelIndex) { const h = this.constraints[wheelIndex]; h.enableMotor(); h.setMotorSpeed(value); }
+  disableMotor(wheelIndex) { this.constraints[wheelIndex].disableMotor(); }
+  setWheelForce(value, wheelIndex) { this.wheelForces[wheelIndex] = value; }
+  applyWheelForce(value, wheelIndex) {
+    const b = this.wheelBodies[wheelIndex];
+    if (value !== 0) b.applyTorque(b.vectorToWorldFrame(this.wheelAxes[wheelIndex], vehF).scale(value, vehF));
+  }
+  addToWorld(world) {
+    for (const b of this.wheelBodies) world.addBody(b);
+    world.addBody(this.chassisBody);
+    for (const c of this.constraints) world.addConstraint(c);
+    if (this.world !== world) world.addEventListener('preStep', this._onStep);
+    this.world = world;
+  }
+  _update() { for (let i = 0; i < this.wheelForces.length; i++) this.applyWheelForce(this.wheelForces[i], i); }
+  removeFromWorld(world) {
+    world.removeEventListener('preStep', this._onStep);
+    for (const c of this.constraints) world.removeConstraint(c);
+    for (const b of this.wheelBodies) world.removeBody(b);
+    world.removeBody(this.chassisBody);
+    this.world = null;
+  }
+  getWheelSpeed(wheelIndex) { return this.wheelBodies[wheelIndex].angularVelocity.dot(this.chassisBody.vectorToWorldFrame(this.wheelAxes[wheelIndex], vehF)); }
+}
+
 // ---------------------------------------------------------------- the world
 
 const unitQ = q => {
   const l = Math.sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
   return l > 0 ? [q.x / l, q.y / l, q.z / l, q.w / l] : [0, 0, 0, 1];
+};
+
+const PARTS_AT = 40, PART_STRIDE = 16;   // JsPhysicsWorld.Compound
+// The shapes of a body as they were sent, and whether they are other now: 0 no, 1 only a material, 2 the shapes.
+const partSize = new Float64Array(3);
+const partsOf = (b) => b.shapes.map((s, i) => {
+  const size = new Float64Array(3), p = b.shapeOffsets[i], q = b.shapeOrientations[i];
+  shapeSize(s, size, 0);
+  return {s, size, x: p.x, y: p.y, z: p.z, qx: q.x, qy: q.y, qz: q.z, qw: q.w, material: s.material, response: s.collisionResponse};
+});
+const partsChange = (b, parts) => {
+  const n = parts.length;
+  if (b.shapes.length !== n) return 2;
+  let change = 0;
+  for (let i = 0; i < n; i++) {
+    const s = b.shapes[i], c = parts[i], p = b.shapeOffsets[i], q = b.shapeOrientations[i];
+    shapeSize(s, partSize, 0);
+    if (s !== c.s || p.x !== c.x || p.y !== c.y || p.z !== c.z || q.x !== c.qx || q.y !== c.qy || q.z !== c.qz || q.w !== c.qw || s.collisionResponse !== c.response
+      || partSize[0] !== c.size[0] || partSize[1] !== c.size[1] || partSize[2] !== c.size[2]) return 2;
+    if (s.material !== c.material) change = 1;
+  }
+  return change;
 };
 
 export class World extends EventTarget {
@@ -1227,6 +1664,8 @@ export class World extends EventTarget {
     this._matDirty = true;
     this._matList = [];
     this._resync = [];
+    this._vehicles = [];       // RaycastVehicles whose rays are cast together
+    this._tick = 0; this._wheelTick = -1;
     this._jsMs = null;         // engineProfile(world, true): the page thread's time in world.step by part
   }
 
@@ -1249,7 +1688,7 @@ export class World extends EventTarget {
   collisionMatrixTick() {}
   // J24d: a constraint becomes a SoftStep joint at the next step (_joints), once both bodies are in the world.
   addConstraint(c) {
-    if (!(c instanceof Constraint)) unsupported('CONSTRAINT', 'world.addConstraint: not a PointToPoint, Hinge, Distance or Lock constraint');
+    if (!(c instanceof Constraint)) unsupported('CONSTRAINT', 'world.addConstraint: not a PointToPoint, Hinge, Distance, Lock or ConeTwist constraint');
     if (this.constraints.includes(c)) return;
     if (c._world && c._world !== this) throw new Error(`JS_PHYSICS_JOINT_WORLD: constraint ${c.id} is in another world`);
     c._world = this; c._last[0] = NaN;
@@ -1472,21 +1911,30 @@ export class World extends EventTarget {
     const d = this.defaultContactMaterial;
     return d.friction !== d._f || d.restitution !== d._r;
   }
-  _classOf(b) { const m = (b.shapes[0] && b.shapes[0].material) || b.material; return this._classes.get(m) ?? 0; }
+  // The class of a body's contacts; with several shapes each has its own, and this is all of them (a change adds the body again).
+  _classOf(b) {
+    if (b.shapes.length > 1) { let k = ''; for (const s of b.shapes) k += (this._classes.get(s.material || b.material) ?? 0) + ' '; return k; }
+    return this._shapeClass(b);
+  }
+  _shapeClass(b) { const m = (b.shapes[0] && b.shapes[0].material) || b.material; return this._classes.get(m) ?? 0; }
 
   // A trigger: isTrigger, or no collision response on the body or its shape (SoftStep sensors: overlaps give events, never
   // forces). The collision filter is the body's (group, mask as int32); a shape's own filter stops (one shape per body).
-  _sensor(b) { const s = b.shapes[0]; return b.isTrigger || !b.collisionResponse || (s !== undefined && s.collisionResponse === false); }
+  // One shape of several without a response is a sensor on its own (the others push).
+  _sensor(b) { const s = b.shapes[0]; return b.isTrigger || !b.collisionResponse || (s !== undefined && s.collisionResponse === false && !b._compound()); }
   _shapeFilter(s) {
     if (s && ((s.collisionFilterGroup | 0) !== 1 || (s.collisionFilterMask | 0) !== -1))
-      unsupported('SHAPE_COLLISION_FILTER', `shape.collisionFilterGroup/Mask (${s.collisionFilterGroup}/${s.collisionFilterMask}): set the filter on the Body (SoftStep bodies have one shape and one filter)`);
+      unsupported('SHAPE_COLLISION_FILTER', `shape.collisionFilterGroup/Mask (${s.collisionFilterGroup}/${s.collisionFilterMask}): set the filter on the Body (a SoftStep body has one filter for all its shapes)`);
   }
   _check(b) {
     if (b.linearFactor.x !== 1 || b.linearFactor.y !== 1 || b.linearFactor.z !== 1) unsupported('LINEAR_FACTOR', 'linearFactor other than (1, 1, 1)');
     const af = b.angularFactor;
     if (!((af.x === 1 && af.y === 1 && af.z === 1) || (af.x === 0 && af.y === 0 && af.z === 0))) unsupported('ANGULAR_FACTOR', 'angularFactor other than (1, 1, 1) or (0, 0, 0) (= fixedRotation)');
     if (b.shapes.length === 0) unsupported('NO_SHAPE', 'a body without a shape (add a Box, Sphere or Plane)');
-    const s = b.shapes[0];
+    for (const s of b.shapes) this._checkShape(b, s);
+  }
+  _checkShape(b, s) {
+    if (b.shapes.length > 1 && (s instanceof Plane || isMesh(s))) unsupported('COMPOUND_SHAPE', `a ${s.constructor.name} among the ${b.shapes.length} shapes of one body (give it a static Body of its own: planes and meshes are static)`);
     if (s instanceof Plane && b.type !== Body.STATIC) unsupported('DYNAMIC_PLANE', 'a Plane on a body with mass (SoftStep planes are static)');
     if (isMesh(s) && b.type !== Body.STATIC) unsupported('DYNAMIC_MESH', `a ${s.constructor.name} on a body that is not static (SoftStep meshes are static: mass 0 or type STATIC)`);
     if (isMesh(s) && this._sensor(b)) unsupported('MESH_TRIGGER', `a ${s.constructor.name} as a trigger (isTrigger or collisionResponse false): SoftStep meshes always push`);
@@ -1502,18 +1950,26 @@ export class World extends EventTarget {
     this._check(b);
     this._drain();   // the add's values start at io[0]
     if (b.type === Body.DYNAMIC && b.allowSleep === false && this.allowSleep) note('JS_PHYSICS_BODY_ALLOW_SLEEP', 'body.allowSleep = false: the body is woken every step (its island stays awake)');
-    const io = this._buffers().io, s = b.shapes[0], st = b.type === Body.STATIC;
+    const s = b.shapes[0], st = b.type === Body.STATIC, parts = b._compound() ? b.shapes.length : 0;
+    if (this._buffers().io.length < PARTS_AT + parts * PART_STRIDE) this._n.reserve(PARTS_AT + parts * PART_STRIDE);
+    const io = this._buffers().io;
     const q = unitQ(b.quaternion);
     const mesh = isMesh(s);
-    io[0] = s instanceof Sphere ? 1 : s instanceof Plane ? 2 : s instanceof Cylinder ? 3 : s instanceof ConvexPolyhedron ? 4 : mesh ? 5 : 0;
+    io[0] = parts ? 6 : shapeKind(s);
     io[1] = st ? 1 : b.type === Body.KINEMATIC ? 2 : 0;
     io[2] = b.fixedRotation || (b.angularFactor.x === 0 && b.angularFactor.y === 0 && b.angularFactor.z === 0) ? 1 : 0;
-    if (s instanceof Sphere) { io[3] = s.radius; io[4] = 0; io[5] = 0; } else if (s instanceof Box) { io[3] = s.halfExtents.x; io[4] = s.halfExtents.y; io[5] = s.halfExtents.z; }
-    else if (s instanceof Cylinder) { io[3] = s.radiusTop; io[4] = s.height / 2; io[5] = s.radiusBottom; }
+    shapeSize(s, io, 3);
     io[26] = s instanceof Cylinder ? s.numSegments : 0;
-    io[27] = s._hull ? s._hull.id : mesh ? meshShape(s).id : 0;
-    if (io[0] === 4) { io[3] = 0; io[4] = 0; io[5] = 0; }
-    io[6] = b.mass; b._class = io[7] = this._classOf(b);
+    io[27] = parts || (s._hull ? s._hull.id : mesh ? meshShape(s).id : 0);
+    const so = b.shapeOffsets[0], sq = b.shapeOrientations[0];
+    setV(io, 28, so); setV(io, 31, sq); io[34] = sq.w;   // where a plane or a mesh is in its body
+    for (let i = 0; i < parts; i++) {
+      const o = PARTS_AT + i * PART_STRIDE, p = b.shapes[i], q = b.shapeOrientations[i];
+      io[o] = shapeKind(p); shapeSize(p, io, o + 1); io[o + 4] = p instanceof Cylinder ? p.numSegments : 0; io[o + 5] = p._hull ? p._hull.id : 0;
+      setV(io, o + 6, b.shapeOffsets[i]); setV(io, o + 9, q); io[o + 12] = q.w;
+      io[o + 13] = this._classes.get(p.material || b.material) ?? 0; io[o + 14] = p.collisionResponse === false ? 1 : 0;
+    }
+    io[6] = b.mass; b._class = this._classOf(b); io[7] = this._shapeClass(b);
     io[8] = b.position.x; io[9] = b.position.y; io[10] = b.position.z;
     io[11] = q[0]; io[12] = q[1]; io[13] = q[2]; io[14] = q[3];
     io[15] = b.velocity.x; io[16] = b.velocity.y; io[17] = b.velocity.z;
@@ -1525,7 +1981,7 @@ export class World extends EventTarget {
     const a0 = this._jsMs ? now() : 0, slot = this._n.add();
     if (this._jsMs) this._jsMs[4] += now() - a0;
     b._slot = slot; this._slots[slot] = b;
-    b._sent = {type: b.type, mass: b.mass, fixed: io[2], shape: s, hx: io[3], hy: io[4], hz: io[5], ld: b.linearDamping, ad: b.angularDamping,
+    b._sent = {type: b.type, mass: b.mass, fixed: io[2], shape: s, hx: io[3], hy: io[4], hz: io[5], parts: parts || placed(so, sq) ? partsOf(b) : null, ld: b.linearDamping, ad: b.angularDamping,
       material: b.material, shapeMaterial: s.material, box: s instanceof Box, plane: s instanceof Plane || mesh, mesh, version: s._version, fg, fm, sensor};
     this._read(b, this._buffers().state, slot * STRIDE);
     if (b.type !== Body.STATIC || s instanceof Plane || mesh) b.previousPosition.copy(b.position);
@@ -1569,6 +2025,11 @@ export class World extends EventTarget {
       const b = bodies[i], sent = b._sent;
       if (b._slot < 0) { this._native(b); continue; }
       const s0 = b.shapes[0];
+      if (sent.parts !== null) {   // several shapes, or one at an offset
+        const change = partsChange(b, sent.parts);
+        if (change === 2) { this._matDirty = true; this._materials(); if (b._sent === sent) this._reAdd(b); continue; }
+        if (change === 1) { this._matDirty = true; this._materials(); if (b._sent !== sent) continue; sent.parts = partsOf(b); }
+      }
       if (b.material !== sent.material || (s0 && s0.material !== sent.shapeMaterial)) {
         sent.material = b.material; sent.shapeMaterial = s0 && s0.material; this._matDirty = true;
         this._materials();   // adds again the bodies whose material class changed (this one too)
@@ -1578,7 +2039,7 @@ export class World extends EventTarget {
         || (sent.box ? s0.halfExtents.x !== sent.hx || s0.halfExtents.y !== sent.hy || s0.halfExtents.z !== sent.hz : s0.radius !== undefined && s0.radius !== sent.hx)
         || (sent.mesh && s0._version !== sent.version)) { this._reAdd(b); continue; }
       // collision filter and trigger flags: next tick (a plane is added again)
-      const fg = b.collisionFilterGroup | 0, fm = b.collisionFilterMask | 0, sensor = b.isTrigger || !b.collisionResponse || s0.collisionResponse === false;
+      const fg = b.collisionFilterGroup | 0, fm = b.collisionFilterMask | 0, sensor = b.isTrigger || !b.collisionResponse || (s0.collisionResponse === false && (sent.parts === null || !b._compound()));
       if (fg !== sent.fg || fm !== sent.fm || sensor !== sent.sensor) {
         if (sent.plane) { this._reAdd(b); continue; }
         sent.fg = fg; sent.fm = fm; sent.sensor = sensor;
@@ -1617,13 +2078,6 @@ export class World extends EventTarget {
       if (sleep && b.allowSleep === false && st[o + 13] !== 0) this._command(5, b._slot);
     }
   }
-  _shapeChanged(b, sent) {
-    const s = b.shapes[0];
-    if (s instanceof Sphere) return s.radius !== sent.hx;
-    if (s instanceof Box) return s.halfExtents.x !== sent.hx || s.halfExtents.y !== sent.hy || s.halfExtents.z !== sent.hz;
-    return false;
-  }
-
   _read(b, st, o) {
     b.position.x = st[o]; b.position.y = st[o + 1]; b.position.z = st[o + 2];
     b.quaternion.x = st[o + 3]; b.quaternion.y = st[o + 4]; b.quaternion.z = st[o + 5]; b.quaternion.w = st[o + 6];
@@ -1634,6 +2088,7 @@ export class World extends EventTarget {
   _internalStep(dt) {
     const ms = this._jsMs, t0 = ms ? now() : 0;
     this.dt = dt;
+    this._tick++;
     this.dispatchEvent(World_preStep);
     for (const b of this.bodies) if (b.preStep) b.preStep.call(b);
     this._flush();
@@ -1684,7 +2139,7 @@ export class World extends EventTarget {
       if (ev[o] === 1) {
         const ci = bi.hasAnyEventListener('collide'), cj = bj.hasAnyEventListener('collide');
         if (ci || cj) {
-          const c = new ContactEquation(bi, bj);
+          const c = new ContactEquation(bi, bj, ev[o + 10], ev[o + 11]);
           c.ni.set(ev[o + 3], ev[o + 4], ev[o + 5]);
           c.ri.set(ev[o + 6] - bi.position.x, ev[o + 7] - bi.position.y, ev[o + 8] - bi.position.z);
           c.rj.set(ev[o + 6] - bj.position.x, ev[o + 7] - bj.position.y, ev[o + 8] - bj.position.z);
@@ -1693,10 +2148,10 @@ export class World extends EventTarget {
           if (cj) bj.dispatchEvent({type: 'collide', body: bi, contact: c});
         }
         if (wb) this.dispatchEvent({type: 'beginContact', bodyA: bi, bodyB: bj});
-        if (wbs) this.dispatchEvent({type: 'beginShapeContact', bodyA: bi, bodyB: bj, shapeA: bi.shapes[0], shapeB: bj.shapes[0]});
+        if (wbs) this.dispatchEvent({type: 'beginShapeContact', bodyA: bi, bodyB: bj, shapeA: bi.shapes[ev[o + 10]], shapeB: bj.shapes[ev[o + 11]]});
       } else {
         if (we) this.dispatchEvent({type: 'endContact', bodyA: bi, bodyB: bj});
-        if (wes) this.dispatchEvent({type: 'endShapeContact', bodyA: bi, bodyB: bj, shapeA: bi.shapes[0], shapeB: bj.shapes[0]});
+        if (wes) this.dispatchEvent({type: 'endShapeContact', bodyA: bi, bodyB: bj, shapeA: bi.shapes[ev[o + 10]], shapeB: bj.shapes[ev[o + 11]]});
       }
     }
   }
@@ -1711,14 +2166,15 @@ export class World extends EventTarget {
     let hit = false;
     result.reset();
     for (let i = 0; i < n; i++) {
-      const b = this._slots[io[i * 5]];
+      const b = this._slots[io[i * 6]];
       if (!b) continue;
-      if (ray.checkCollisionResponse && (!b.collisionResponse || b.shapes[0].collisionResponse === false)) continue;
+      const shape = b.shapes[io[i * 6 + 5]];
+      if (ray.checkCollisionResponse && (!b.collisionResponse || shape.collisionResponse === false)) continue;
       if ((ray.collisionFilterGroup & b.collisionFilterMask) === 0 || (b.collisionFilterGroup & ray.collisionFilterMask) === 0) continue;
-      const f = io[i * 5 + 1];
+      const f = io[i * 6 + 1];
       const point = new Vec3(from.x + (to.x - from.x) * f, from.y + (to.y - from.y) * f, from.z + (to.z - from.z) * f);
-      const normal = new Vec3(io[i * 5 + 2], io[i * 5 + 3], io[i * 5 + 4]);
-      result.set(from, to, normal, point, b.shapes[0], b, f * len);
+      const normal = new Vec3(io[i * 6 + 2], io[i * 6 + 3], io[i * 6 + 4]);
+      result.set(from, to, normal, point, shape, b, f * len);
       result.hasHit = true;
       hit = true;
       if (mode === Ray.ALL) { callback(result); if (result.shouldStop) break; result.hasHit = false; continue; }
@@ -1726,6 +2182,31 @@ export class World extends EventTarget {
     }
     if (mode === Ray.ALL && hit) result.hasHit = true;
     return hit;
+  }
+  // The rays of a vehicle's wheels (vehicle._rays, answered in vehicle._hits). The first vehicle of a step has those of all
+  // vehicles cast in one call; a vehicle that moved since, or asks again, has its own cast now.
+  _wheelHits(vehicle) {
+    this._ensure(this._tickDt || 1 / 60);
+    let list = null;
+    if (this._wheelTick !== this._tick && this._vehicles.includes(vehicle)) {
+      this._wheelTick = this._tick;
+      list = this._vehicles;
+      for (const v of list) { v._aim(); v._tick = this._tick; }
+    } else if (vehicle._aim() || vehicle._tick !== this._tick) list = [vehicle];
+    vehicle._tick = -1;
+    if (list === null) return;
+    this._flushPoses();
+    let n = 0;
+    for (const v of list) n += v.wheelInfos.length;
+    if (this._buffers().io.length < n * RAY) this._n.reserve(n * RAY);
+    let io = this._buffers().io, o = 0;
+    for (const v of list) for (let i = 0, r = v._rays; i < r.length; i += 6, o += RAY) {
+      for (let k = 0; k < 6; k++) io[o + k] = r[i + k];
+      io[o + 6] = v.chassisBody._slot;
+    }
+    this._n.wheelRays(n);
+    io = this._buffers().io; o = 0;
+    for (const v of list) for (let i = 0, h = v._hits; i < h.length; i += RAY_HIT, o += RAY) for (let k = 0; k < RAY_HIT; k++) h[i + k] = io[o + k];
   }
   // Poses the page set since the last step reach SoftStep before a ray (without stepping).
   _flushPoses() {

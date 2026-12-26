@@ -905,9 +905,15 @@ gets the same module (the engine has no network); one that points at a file of t
   and input give the same `CANNON.engineInfo(world).hash` (after `CANNON.engineProfile(world, true)` it also has `jsMs`: the
   page thread's time in `world.step` by part, ms: flush, tick, read, events, add, interpolate); `--capture` / `--self-test` step once per `fixedStep()` call.
 - For static bodies also `Trimesh(vertices, indices)` and `Heightfield(data, {elementSize})`. Joints: `PointToPointConstraint`,
-  `HingeConstraint` (with its motor), `DistanceConstraint` and the others the spec lists.
+  `HingeConstraint` (with its motor), `DistanceConstraint`, `ConeTwistConstraint` (limits of lean and turn: a shoulder, a hanging sign) and the others the spec lists.
+- Several shapes in one body: `body.addShape(shape, offset, orientation)`, as many as you like (a table with legs, a car's body
+  and cabin). Each may have its own `material` and `collisionResponse`; `contact.si` / `sj` and a ray's `result.shape` name it.
+- Vehicles, written as in the cannon-es examples: `new CANNON.RaycastVehicle({chassisBody})` with `addWheel`, `applyEngineForce`,
+  `setSteeringValue`, `setBrake`, `addToWorld(world)`, and for drawing `updateWheelTransform(i)` then
+  `wheelInfos[i].worldTransform`; `new CANNON.RigidVehicle({chassisBody})` for wheels that are bodies. With the default axes a
+  negative engine force drives towards -x. Set `world.defaultContactMaterial.friction` as you need: the tyres use `frictionSlip` instead.
 - Stops with `JS_PHYSICS_UNSUPPORTED_<NAME>` where used: meshes and height fields on moving bodies or as triggers, `Particle`, cones,
-  cylinders of more than 32 segments, a second shape or a shape offset on a body, `ConeTwistConstraint`, own equations, vehicles,
+  cylinders of more than 32 segments, a plane or a mesh among several shapes of a body, own equations,
   collision filters on shapes (set them on the body),
   linear/angular factors other than all-1 (angular all-0 = `fixedRotation`), `body.sleep()`, a changed fixed time step.
 - Silently different (full list in the spec `js-physics-cannon-v1`): a different solver (trajectories differ from cannon-es),

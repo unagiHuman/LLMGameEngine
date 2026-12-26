@@ -35,6 +35,9 @@ internal sealed class SoftBodyColumns
     internal byte[] Segments;
     // J24c: the shape of a convex polyhedron (null for other shapes). Saved in PHYSOFT3.
     internal SoftConvexShape?[] Convex;
+    // Spec §20: the shapes of a compound body (null for others) and the pair-key id of its first shape. Saved in PHYSOFT6.
+    internal SoftCompoundShape?[] Compound;
+    internal uint[] PartFirst;
     internal readonly float[][] F = new float[FloatColumns][];
 
     internal SoftBodyColumns(int capacity)
@@ -52,6 +55,8 @@ internal sealed class SoftBodyColumns
         Sensor = new byte[capacity];
         Segments = new byte[capacity];
         Convex = new SoftConvexShape?[capacity];
+        Compound = new SoftCompoundShape?[capacity];
+        PartFirst = new uint[capacity];
         for (int c = 0; c < FloatColumns; c++) F[c] = new float[capacity];
     }
 
@@ -75,6 +80,8 @@ internal sealed class SoftBodyColumns
         Array.Resize(ref Sensor, capacity);
         Array.Resize(ref Segments, capacity);
         Array.Resize(ref Convex, capacity);
+        Array.Resize(ref Compound, capacity);
+        Array.Resize(ref PartFirst, capacity);
         for (int c = 0; c < FloatColumns; c++) Array.Resize(ref F[c], capacity);
     }
 
@@ -96,6 +103,8 @@ internal sealed class SoftBodyColumns
         Array.Copy(source.Sensor, Sensor, n);
         Array.Copy(source.Segments, Segments, n);
         Array.Copy(source.Convex, Convex, n);
+        Array.Copy(source.Compound, Compound, n);
+        Array.Copy(source.PartFirst, PartFirst, n);
         for (int c = 0; c < FloatColumns; c++) Array.Copy(source.F[c], F[c], n);
     }
 
@@ -115,6 +124,8 @@ internal sealed class SoftBodyColumns
         Sensor[w] = 0;
         Segments[w] = 0;
         Convex[w] = null;
+        Compound[w] = null;
+        PartFirst[w] = 0;
         for (int c = 0; c < FloatColumns; c++) F[c][w] = 0f;
         F[Qw][w] = 1f;
     }
@@ -129,7 +140,7 @@ internal sealed class SoftBodyColumns
             if (w != r)
             {
                 Id[w] = Id[r]; Kind[w] = Kind[r]; Static[w] = Static[r]; Asleep[w] = Asleep[r]; Quiet[w] = Quiet[r]; Island[w] = Island[r]; Material[w] = Material[r];
-                Group[w] = Group[r]; Mask[w] = Mask[r]; Sensor[w] = Sensor[r]; Segments[w] = Segments[r]; Convex[w] = Convex[r];
+                Group[w] = Group[r]; Mask[w] = Mask[r]; Sensor[w] = Sensor[r]; Segments[w] = Segments[r]; Convex[w] = Convex[r]; Compound[w] = Compound[r]; PartFirst[w] = PartFirst[r];
                 for (int c = 0; c < FloatColumns; c++) F[c][w] = F[c][r];
             }
             w++;
@@ -154,6 +165,8 @@ internal sealed class SoftBodyColumns
         Array.Copy(Sensor, index + 1, Sensor, index, tail);
         Array.Copy(Segments, index + 1, Segments, index, tail);
         Array.Copy(Convex, index + 1, Convex, index, tail);
+        Array.Copy(Compound, index + 1, Compound, index, tail);
+        Array.Copy(PartFirst, index + 1, PartFirst, index, tail);
         for (int c = 0; c < FloatColumns; c++) Array.Copy(F[c], index + 1, F[c], index, tail);
         Count--;
         ClearWorldSlot();

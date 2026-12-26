@@ -114,6 +114,7 @@ public static class JsPhysics
                 double fx = a[0].GetValueDouble(), fy = a[1].GetValueDouble(), fz = a[2].GetValueDouble(), tx = a[3].GetValueDouble(), ty = a[4].GetValueDouble(), tz = a[5].GetValueDouble();
                 return Guard(() => w.Raycast(fx, fy, fz, tx, ty, tz));
             });
+            h["wheelRays"] = JSValue.CreateFunction("wheelRays", a => { int n = a[0].GetValueInt32(); return Guard(() => w.WheelRays(n)); });
             h["hash"] = JSValue.CreateFunction("hash", _ => JSValue.CreateStringUtf16(w.Hash()));
             h["describe"] = JSValue.CreateFunction("describe", _ => JSValue.CreateStringUtf16(w.World.Describe()));
             h["stepMs"] = JSValue.CreateFunction("stepMs", _ => w.Ticks == 0 ? 0 : w.StepTicks * 1000.0 / Stopwatch.Frequency / w.Ticks);

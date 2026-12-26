@@ -63,7 +63,7 @@ player's PC. See the [distribution checklist](docs/distribution-checklist.md).
 
 | What | How |
 | --- | --- |
-| Physics | `import * as CANNON from 'cannon-es'`: the engine's deterministic solver in cannon-es spelling (bodies, boxes, spheres, cylinders, convex shapes, contact events, rays). [Physics](docs/js-backend.md#physics-cannon-es-on-softstep-j24) |
+| Physics | `import * as CANNON from 'cannon-es'`: the engine's deterministic solver in cannon-es spelling (bodies, boxes, spheres, cylinders, convex shapes, several shapes per body, joints, vehicles (`RaycastVehicle`), contact events, rays). [Physics](docs/js-backend.md#physics-cannon-es-on-softstep-j24) |
 | Walking character | Copy `examples/js-character/src/character.js`: walking, running, jumping, slopes, steps, walls, lifts, moving platforms, doors, other characters, on any level of three.js meshes; an animated model (`model.js`: stand, walk, run, jump, fall, land, blended), its feet on steps and slopes, its look and lean (`pose.js`). [Guide](examples/js-character/README.md) |
 | Enemies, guards, companions | `import {Brains} from '../js/engine/brain.js'`: they see and hear, patrol, chase, attack, search, flee; `brains.squad([a, b, c])` makes them march in formation, surround and take turns. [Enemies](docs/js-backend.md#enemies-that-see-hear-and-decide-brains) |
 | Finding a way, crowds | `import {NavMesh, Crowd} from '../js/engine/navigation.js'`: the floor is found from the level's meshes; many walk without bumping into each other. [Ways](docs/js-backend.md#who-walks-by-themselves-navmesh-and-crowd) |

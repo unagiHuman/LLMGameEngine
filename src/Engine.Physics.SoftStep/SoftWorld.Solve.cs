@@ -399,7 +399,7 @@ public sealed partial class SoftWorld
             for (int k = m.First; k < m.First + m.Count; k++)
             {
                 ref readonly SoftSolverPoint p = ref solvePoints[k];
-                list.Add(new((uint)(key >> 32), (uint)key, p.Feature, new(m.Nx, m.Ny, m.Nz), new(p.RAx, p.RAy, p.RAz),
+                list.Add(new(OwnerId((uint)(key >> 32), out _), OwnerId((uint)key, out _), p.Feature, new(m.Nx, m.Ny, m.Nz), new(p.RAx, p.RAy, p.RAz),
                     Separation(m, p), p.NormalImpulse, p.InitialSeparation > 0f, p.InitialSeparation));
             }
         }

@@ -199,6 +199,7 @@ public sealed partial class SoftWorld
         uint id = mesh.Id;
         if (id == 0) throw new SoftPhysicsException("SOFT_BODY_ID_ZERO", "body id 0 is reserved.");
         if (Find(id) >= 0 || PlaneIndex(id) >= 0 || MeshIndex(id) >= 0) throw new SoftPhysicsException("SOFT_BODY_DUPLICATE", $"mesh id {id} already exists.");
+        CheckNotPartId(id, "mesh");
         if (id >= MeshTriangleIds) throw new SoftPhysicsException("SOFT_BODY_ID_RESERVED", $"mesh id {id}: ids from {MeshTriangleIds} up name mesh triangles.");
         if (meshes.Length == 0)
         {
@@ -251,7 +252,7 @@ public sealed partial class SoftWorld
         {
             uint high = (uint)(c.Keys[k] >> 32);
             if (high < lo || high >= hi) continue;
-            int b = Find((uint)c.Keys[k]);
+            int b = FindOwner((uint)c.Keys[k]);
             if (b < 0 || bodies.Asleep[b] == 0) continue;
             islands ??= [];
             if (!islands.Contains(bodies.Island[b])) islands.Add(bodies.Island[b]);
@@ -306,6 +307,7 @@ public sealed partial class SoftWorld
         float[] maxX = f[SoftBodyColumns.FatMaxX], maxY = f[SoftBodyColumns.FatMaxY], maxZ = f[SoftBodyColumns.FatMaxZ];
         byte[] frozen = scratch.Frozen;
         uint[] ids = b.Id, group = b.Group, mask = b.Mask;
+        bool parts = HasCompounds;
         Span<int> stack = stackalloc int[64];
         foreach (var mi in meshes)
         {
@@ -316,6 +318,12 @@ public sealed partial class SoftWorld
             {
                 if (frozen[i] != 0) continue;
                 if ((mesh.FilterGroup & mask[i]) == 0 || (group[i] & mesh.FilterMask) == 0) continue;
+                if (parts && b.Compound[i] is { } compound)
+                {
+                    for (int k = 0, o = partAt[i]; k < compound.Count; k++, o++)
+                        AddPartTriangles(mi, partLo[o], partHi[o], b.PartFirst[i] + (uint)k, n, i, list);
+                    continue;
+                }
                 float x0 = minX[i], y0 = minY[i], z0 = minZ[i], x1 = maxX[i], y1 = maxY[i], z1 = maxZ[i];
                 int top = 0;
                 stack[top++] = 0;
@@ -343,12 +351,11 @@ public sealed partial class SoftWorld
         }
     }
 
-    // J24d: a body (ib) against a mesh triangle (plane <= -2); normal from the mesh to the body.
+    // J24d: a shape against a mesh triangle (plane <= -2); normal from the mesh to the body.
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    private void CollideTriangle(int plane, int ib, float margin, ref SoftManifoldOut m, in HeldFeatures held)
+    private void CollideTriangle(int plane, in SoftShapeInfo sb, float margin, ref SoftManifoldOut m, in HeldFeatures held)
     {
         var mi = MeshOfPlane(plane, out int k);
-        ref readonly SoftShapeInfo sb = ref scratch.Shape[ib];
         mi.Triangle(k, sb.Center, out SoftTriangle t);
         if (sb.Kind == SoftShapeKind.Sphere) SoftHull.TriangleSphere(t, sb, margin, ref m);
         else SoftHull.TriangleHull(t, sb, margin, ref m, held);

@@ -15,6 +15,9 @@ public enum SoftShapeKind : byte
     /// of mass (<see cref="SoftConvexShape.CenterOfMass"/> in the input frame), its rotation that of the input frame;
     /// HalfExtents are the shape's (<see cref="SoftConvexShape.HalfExtents"/>, set by the engine).</summary>
     Convex = 3,
+    /// <summary>Several shapes, or one off the body position (<see cref="SoftBodyDefinition.Compound"/>, spec §20). The body
+    /// position is the centre of mass; HalfExtents are the shape's (<see cref="SoftCompoundShape.HalfExtents"/>).</summary>
+    Compound = 4,
 }
 
 /// <summary>
@@ -74,6 +77,9 @@ public readonly record struct SoftBodyDefinition(
     /// mass and inertia tensor give the body's inertia (uniform density, the full tensor). Saved (PHYSOFT3).</summary>
     public SoftConvexShape? Convex { get; init; }
 
+    /// <summary>The shapes of a <see cref="SoftShapeKind.Compound"/> body (null for other shapes). Saved (PHYSOFT6).</summary>
+    public SoftCompoundShape? Compound { get; init; }
+
     /// <summary>Dynamic box.</summary>
     public static SoftBodyDefinition Box(uint id, SoftVector3 halfExtents, float mass, SoftMaterial material) =>
         new(id, SoftShapeKind.Box, halfExtents, mass, material);
@@ -86,6 +92,9 @@ public readonly record struct SoftBodyDefinition(
     /// <summary>J24c: dynamic convex polyhedron; the body position is the shape's centre of mass.</summary>
     public static SoftBodyDefinition ConvexHull(uint id, SoftConvexShape shape, float mass, SoftMaterial material) =>
         new(id, SoftShapeKind.Convex, shape.HalfExtents, mass, material) { Convex = shape };
+    /// <summary>Dynamic body of several shapes.</summary>
+    public static SoftBodyDefinition Shapes(uint id, SoftCompoundShape shape, float mass, SoftMaterial material) =>
+        new(id, SoftShapeKind.Compound, shape.HalfExtents, mass, material) { Compound = shape };
     /// <summary>Static box (never moves, infinite mass).</summary>
     public static SoftBodyDefinition StaticBox(uint id, SoftVector3 halfExtents, SoftMaterial material) =>
         new(id, SoftShapeKind.Box, halfExtents, 0f, material, true);
