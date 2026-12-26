@@ -29,7 +29,7 @@ export function discardTarget(renderer, target, {keepTextures = false} = {}) {
   const drawn = target ? renderer.properties.get(target) : null;
   if (target && !drawn.__webglFramebuffer) return; // never drawn into
   if (target?.textures.some(t => t.isDataArrayTexture || t.isData3DTexture || t.isArrayTexture)) return; // one framebuffer goes round their layers: nothing says which are done with
-  const before = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
+  let before; // asked for only when there is something to give up: some browsers answer slowly
   const give = (framebuffer, colours, depth) => {
     const key = (framebuffer ? 0 : 1) | (depth ? target?.stencilBuffer ? 4 : 2 : 0) | colours << 3;
     let list = lists.get(key);
@@ -39,6 +39,7 @@ export function discardTarget(renderer, target, {keepTextures = false} = {}) {
       lists.set(key, list);
     }
     if (!list.length) return;
+    if (before === undefined) before = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, framebuffer);
     gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, list);
   };
@@ -49,5 +50,5 @@ export function discardTarget(renderer, target, {keepTextures = false} = {}) {
     // The framebuffer three.js reads from: the textures, and the depth texture or buffer. A cube target (a list) stays.
     if (!Array.isArray(drawn.__webglFramebuffer)) give(drawn.__webglFramebuffer, keepTextures ? 0 : count, target.depthBuffer && !(keepTextures && target.depthTexture));
   }
-  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, before);
+  if (before !== undefined) gl.bindFramebuffer(gl.READ_FRAMEBUFFER, before);
 }

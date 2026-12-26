@@ -101,13 +101,18 @@ const numberOf = a => { if (!a) return 0; let n = numbers.get(a); if (!n) number
 /** Whether nothing shows through a material, and it is drawn at all. */
 const solid = m => m.visible !== false && !(m.transparent || m.alphaTest > 0 || m.alphaHash || m.wireframe || m.transmission > 0 || m.depthWrite === false || m.colorWrite === false);
 const solidAll = m => { if (!Array.isArray(m)) return solid(m); for (const x of m) if (!solid(x)) return false; return true; }, anyDrawn = m => !m || (Array.isArray(m) ? m.some(x => x.visible !== false) : m.visible !== false);
-const shapes = new WeakMap(); // geometry -> what is read of it: {version, points, index, min, max, own}
+const shapes = new WeakMap(); // geometry -> what is read of it: {version, min, max, half, center}, and once it hides something points and index
 function shapeOf(g) {
   const p = g.attributes.position, index = g.index, version = versionOf(p); let s = shapes.get(g); if (s && s.position === p && s.version === version && s.count === p.count && s.from === index && s.indexVersion === (index?.version ?? 0)) return s;
-  const points = new Float32Array(3 * p.count), v = new THREE.Vector3(), min = new THREE.Vector3(Infinity, Infinity, Infinity), max = min.clone().negate();
-  for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).toArray(points, 3 * i); min.min(v); max.max(v); }
-  for (const m of g.morphAttributes?.position ?? []) for (let i = 0; i < m.count; i++) { v.fromBufferAttribute(m, i); if (g.morphTargetsRelative) { min.min(new THREE.Vector3().fromArray(points, 3 * i).add(v)); max.max(new THREE.Vector3().fromArray(points, 3 * i).add(v)); } else { min.min(v); max.max(v); } }
-  s = {position: p, version, count: p.count, from: index, indexVersion: index?.version ?? 0, points, index: g.index ? Uint32Array.from(g.index.array.subarray(0, g.index.count)) : null, min, max, half: min.distanceTo(max) / 2, center: min.clone().add(max).multiplyScalar(.5)}; shapes.set(g, s); return s;
+  const v = new THREE.Vector3(), w = new THREE.Vector3(), min = new THREE.Vector3(Infinity, Infinity, Infinity), max = min.clone().negate();
+  for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); min.min(v); max.max(v); }
+  for (const m of g.morphAttributes?.position ?? []) for (let i = 0; i < m.count; i++) { v.fromBufferAttribute(m, i); if (g.morphTargetsRelative) { w.fromBufferAttribute(p, i).add(v); min.min(w); max.max(w); } else { min.min(v); max.max(v); } }
+  s = {position: p, version, count: p.count, from: index, indexVersion: index?.version ?? 0, points: null, index: null, min, max, half: min.distanceTo(max) / 2, center: min.clone().add(max).multiplyScalar(.5)}; shapes.set(g, s); return s;
+}
+// The triangles too: only what hides needs them, not what is looked for behind it.
+function trianglesOf(g) {
+  const s = shapeOf(g); if (s.points) return s; const p = g.attributes.position, points = new Float32Array(3 * p.count), v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) v.fromBufferAttribute(p, i).toArray(points, 3 * i); s.index = g.index ? g.index.array.slice(0, g.index.count) : null; s.points = points; return s;
 }
 const local = new THREE.Matrix4(), projection = new THREE.Matrix4(), instance = new THREE.Matrix4(), norms = new Float64Array(5);
 
@@ -162,10 +167,10 @@ export class Occlusion {
       const e = all[used] ??= {}; e.h = h; e.s = s; e.i = i; e.size = size; used++;
     };
     for (const h of this.hiders) if (h.shown) {
-      const o = h.object, s = shapeOf(h.geometry ?? o.geometry);
+      const o = h.object, s = trianglesOf(h.geometry ?? o.geometry);
       if (o.isInstancedMesh) for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, instance); offer(h, s, instance.premultiply(o.matrixWorld), i); } else offer(h, s, o.matrixWorld, -1);
     }
-    for (let i = used; i < all.length; i++) all[i].size = -1; all.sort((a, b) => b.size - a.size);
+    for (let i = used; i < all.length; i++) { const e = all[i]; e.size = -1; e.h = e.s = null; } all.sort((a, b) => b.size - a.size); if (all.length > 2 * used + 64) all.length = used;
     let room = this.maxTriangles, drawnFor = 0; const near = camera.coordinateSystem === THREE.WebGPUCoordinateSystem ? 0 : 1;
     for (let k = 0; k < used; k++) {
       const {h, s, i} = all[k], o = h.object, g = h.geometry ?? o.geometry, index = s.index, end = Math.min(index ? index.length : s.points.length / 3, g.drawRange.start + g.drawRange.count), cost = Math.max(0, end - g.drawRange.start) / 3;

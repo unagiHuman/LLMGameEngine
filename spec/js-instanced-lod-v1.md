@@ -37,6 +37,9 @@ trees.update(camera, renderer);
 - 1 つの物を動かしても、全部を測り直して送り直す。全部が毎コマ動く物には向かない（`Engine.Js.Ecs.Fast` を使う）。
 - 誤った指定は `JS_INSTANCED_LOD_*` で止まる。
 
+GPU の置き場は、段ごとに「いま描く数の 1.25 倍」（最少 256 個）で取り、足りなくなったら取り直す。数の計算に使う配列は全数分の広さだが、書かない所は実メモリを使わない。
+色・属性・表示の有無だけを変えた時は、球の測り直しをしない（`input[25]`：1 = 行列、2 = 色と属性、4 = 表示の有無。足して入れる）。
+
 確認：`node eng/verify-js-instances.mjs`（three.js の frustum・行列・raycast と比べる）、見本 `src/Samples.ThreeJs/js/pages/forest`（`?mode=check` は C# と JavaScript を毎コマ比べる）。
 
 ## 解像度の自動調整（`JsScreenGameOptions.LeastPixelRatio`）

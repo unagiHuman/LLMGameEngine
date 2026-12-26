@@ -305,8 +305,8 @@ export class Particles extends Mesh {
   /** Small numbers for the time, so that a float still knows the thousandths of a second. */
   _shift(by) { const d = this._data; for (let i = 0; i < this.alive; i++) { d[i * STRIDE + START] -= by; d[i * STRIDE + BORN] -= by; } this.time -= by; this._ends -= by; this._heard -= by; this._low = 0; this._high = this.alive - 1; }
   _grow(n) {
-    const data = new Float32Array(n * STRIDE); data.set(this._data.subarray(0, this.alive * STRIDE)); this._data = data; this._capacity = n; const shown = this._shown = this.sort ? new Float32Array(n * STRIDE) : data; if (this.sort) { this._keys = new Float64Array(n); }
-    if (this._buffer) this.geometry.dispose(); const b = this._buffer = new InstancedInterleavedBuffer(shown, STRIDE); b.setUsage(DynamicDrawUsage); b.onUpload(() => { this._low = Infinity; this._high = -1; }); ['a', 'b', 'c', 'd', 'e'].forEach((name, i) => this.geometry.setAttribute(name, new InterleavedBufferAttribute(b, 4, 4 * i))); this._low = 0; this._high = this.alive - 1; this._ends ??= Infinity; this._heard ??= -Infinity;
+    const data = new Float32Array(n * STRIDE); data.set(this._data.subarray(0, this.alive * STRIDE)); this._data = data; this._capacity = n; const shown = this._shown = this.sort ? new Float32Array(n * STRIDE) : data; if (this.sort) { this._keys = new Float64Array(n); this._order = new Int32Array(n).fill(-1); this._first = Infinity; this._final = -1; }
+    if (this._buffer) this.geometry.dispose(); const b = this._buffer = new InstancedInterleavedBuffer(shown, STRIDE); b.setUsage(DynamicDrawUsage); b.onUpload(() => { if (this.sort) { this._first = Infinity; this._final = -1; } else { this._low = Infinity; this._high = -1; } }); ['a', 'b', 'c', 'd', 'e'].forEach((name, i) => this.geometry.setAttribute(name, new InterleavedBufferAttribute(b, 4, 4 * i))); this._low = 0; this._high = this.alive - 1; this._ends ??= Infinity; this._heard ??= -Infinity;
   }
 
   // -------------------------------------------------------------- to the GPU. three.js sends the numbers before onBeforeRender, so they are ready at the end of update()
@@ -318,7 +318,10 @@ export class Particles extends Mesh {
   _sorted() {
     const n = this.alive, d = this._data, to = this._shown, keys = this._keys, camera = this._camera; if (!n) return; let e = null; if (camera) { camera.updateWorldMatrix(true, false); _m.copy(camera.matrixWorld).invert(); if (this.local) _m.multiply(this.matrixWorld); e = _m.elements; }
     if (e) { for (let i = 0; i < n; i++) { this.positionOf(i, _l); keys[i] = Math.round((Math.min(Math.max(e[2] * _l.x + e[6] * _l.y + e[10] * _l.z, -1e5), 1e5) + 1e5) * 1000) * 131072 + i; } keys.subarray(0, n).sort(); }
-    for (let i = 0; i < n; i++) { const from = (e ? keys[i] % 131072 : i) * STRIDE, at = i * STRIDE; for (let k = 0; k < STRIDE; k++) to[at + k] = d[from + k]; } this._buffer.clearUpdateRanges(); this._buffer.addUpdateRange(0, n * STRIDE); this._buffer.needsUpdate = true;
+    // Only the places that show another particle than before, or one whose numbers changed, are written and sent.
+    const order = this._order, low = this._low, high = this._high; this._low = Infinity; this._high = -1;
+    for (let i = 0; i < n; i++) { const who = e ? keys[i] % 131072 : i; if (order[i] === who && (who < low || who > high)) continue; order[i] = who; if (i < this._first) this._first = i; if (i > this._final) this._final = i; const from = who * STRIDE, at = i * STRIDE; for (let k = 0; k < STRIDE; k++) to[at + k] = d[from + k]; }
+    if (this._final >= n) { order.fill(-1, n, this._final + 1); this._final = n - 1; } const final = this._final; if (final < this._first) return; this._buffer.clearUpdateRanges(); this._buffer.addUpdateRange(this._first * STRIDE, (final - this._first + 1) * STRIDE); this._buffer.needsUpdate = true;
   }
   onBeforeRender(renderer, scene, camera) {
     if (!camera.isArrayCamera) this._camera = camera; const u = this.material.uniforms, target = renderer.getRenderTarget(); u.nearest.value = camera.near; if (target) u.screen.value.set(target.width, target.height); else renderer.getDrawingBufferSize(u.screen.value);
