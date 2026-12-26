@@ -20,6 +20,8 @@ public sealed class JsWebGl2Host : IDisposable
     private readonly WebGl2Backend backend;
     private readonly WebGl2FrameSubmitter submit;
     private readonly int parts, partWords;
+    // Behind the parts: what the page writes between two frames. The last frame's part may be full, and its words may still be read.
+    private const int SpareWords = 256 * 1024 / 4 + 32 * 1024;
     private readonly JsUploadMemory<int> ring;
     private readonly JsUploadArena[] arenas;
     private readonly JsPageRuntime runtime;
@@ -56,6 +58,7 @@ public sealed class JsWebGl2Host : IDisposable
     private List<JsUploadMemory<byte>> pendingApart = [];
     private long sequence;
     private PointerButtons buttons;
+    private static int packSerial; // of the process: a reloaded page's must not meet the previous page's
     private bool inFrame, firstFrameKeepsPart, resetPending;
 
     /// <summary>Game-thread C# time spent inside gl callbacks (big-data copies, ring overflow, GLSL link), Stopwatch ticks.</summary>
@@ -75,7 +78,7 @@ public sealed class JsWebGl2Host : IDisposable
         if (ringParts < 1) throw new ArgumentOutOfRangeException(nameof(ringParts));
         this.backend = backend; this.submit = submit;
         parts = ringParts; partWords = partBytes / 4;
-        ring = new(parts * partWords, zeroed: true); // the parts of it that no frame reaches cost nothing
+        ring = new(parts * partWords + SpareWords, zeroed: true); // the parts of it that no frame reaches cost nothing
         arenas = new JsUploadArena[parts];
         partBuffers = new List<JsUploadMemory<int>>[parts]; partSegments = new List<ReadOnlyMemory<int>>[parts];
         apart = new List<JsUploadMemory<byte>>[parts]; apartFree = new List<JsUploadMemory<byte>>[parts];
@@ -124,6 +127,8 @@ public sealed class JsWebGl2Host : IDisposable
                 try { return JSValue.CreateStringUtf16(backend.LinkCompute(a[0].GetValueInt32(), (string)a[1])); }
                 finally { CallbackTicks += Stopwatch.GetTimestamp() - t; }
             });
+            host["linkUpscale"] = JSValue.CreateFunction("linkUpscale", a => { backend.LinkUpscale(); return JSValue.Undefined; });
+            host["linkMotion"] = JSValue.CreateFunction("linkMotion", a => JSValue.CreateStringUtf16(backend.LinkMotion(a[0].GetValueInt32(), (string)a[1], (string)a[2])));
             host["big"] = JSValue.CreateFunction("big", a =>
             {
                 long t = Stopwatch.GetTimestamp();
@@ -145,10 +150,7 @@ public sealed class JsWebGl2Host : IDisposable
             host["overflow"] = JSValue.CreateFunction("overflow", a =>
             {
                 long t = Stopwatch.GetTimestamp();
-                int b = a[0].GetValueInt32(), p = a[1].GetValueInt32();
-                var buffer = RentOverflow(p - b);
-                ring.GetSpan().Slice(b, p - b).CopyTo(buffer.GetSpan());
-                overflow.Add(buffer.Memory[..(p - b)]); overflowBuffers.Add(buffer);
+                Overflow(a[0].GetValueInt32(), a[1].GetValueInt32());
                 CallbackTicks += Stopwatch.GetTimestamp() - t;
                 return JSValue.Undefined;
             });
@@ -175,10 +177,16 @@ public sealed class JsWebGl2Host : IDisposable
             host["font"] = JSValue.CreateFunction("font", a => JSValue.CreateStringUtf16(JsFontOutlines.Font((string)a[0], a[1].GetValueInt32(), a[2].GetValueInt32())));
             host["glyphs"] = JSValue.CreateFunction("glyphs", a =>
                 JSValue.CreateStringUtf16(JsFontOutlines.Glyphs((string)a[0], a[1].GetValueInt32(), a[2].GetValueInt32(), (string)a[3])));
+            // The page's own fonts (js/engine/fonts.js): a file's bytes give its number or why not; a list of looks gives the list's number.
+            host["fontAdd"] = JSValue.CreateFunction("fontAdd", a => JSValue.CreateStringUtf16(Engine.Rendering.WebFonts.Add(a[0].GetTypedArrayData<byte>().ToArray())));
+            host["fontList"] = JSValue.CreateFunction("fontList", a => Engine.Rendering.WebFonts.List((string)a[0]));
+            host["packSerial"] = JSValue.CreateFunction("packSerial", a => JSValue.CreateNumber(Interlocked.Increment(ref packSerial)));
+            host["takePacked"] = JSValue.CreateFunction("takePacked", a =>
+                JSValue.GetBoolean(backend.TakePacked(a[0].GetValueInt32(), a[1].GetValueInt32(), a[2].GetTypedArrayData<byte>())));
             host["readPixels"] = JSValue.CreateFunction("readPixels", a =>
             {
                 // Synchronous like WebGL: the frame so far goes to the engine, which completes it; then a new ring part.
-                var frame = Take(a[1].GetValueInt32());
+                var frame = TakeSoFar(a[0].GetValueInt32(), a[1].GetValueInt32());
                 submit(frame, true);
                 var dst = a[2].GetTypedArrayData<byte>();
                 frame.CopyReadback(dst);
@@ -188,7 +196,7 @@ public sealed class JsWebGl2Host : IDisposable
             var global = JSValue.Global;
             global["__host"] = host;
             global["__ring"] = JSValue.CreateExternalArrayBuffer<int>(ring.Memory);
-            global["__partWords"] = partWords;
+            global["__partWords"] = partWords; global["__spareWords"] = SpareWords;
             globals?.Invoke(global);
             runtime.Import(url);
         }
@@ -215,9 +223,7 @@ public sealed class JsWebGl2Host : IDisposable
         // The first frame after the load stays in the load's ring part: its words and large data (arena) go with it.
         int b = firstFrameKeepsPart ? part * partWords : NextPart();
         firstFrameKeepsPart = false;
-        if (pending.Used > 0) arenas[part].Add(pending.Span); // the part's arena is empty here: the offsets stay
-        pending.Reset();
-        if (pendingApart.Count > 0) { apart[part].AddRange(pendingApart); pendingApart = []; } // the part's list is empty here
+        TakePending();
         using var scope = scopes.Enter();
         var argv = new JSValue[args.Length + 1];
         for (int i = 0; i < args.Length; i++) argv[i] = Value(args[i]);
@@ -317,6 +323,20 @@ public sealed class JsWebGl2Host : IDisposable
     /// <summary>keydown / keyup on the document (key and code as the DOM names them).</summary>
     public bool Key(bool down, string key, string code, bool repeat = false)
         => Dispatch(down ? "keydown" : "keyup", "document", $"{{\"key\":{Q(key)},\"code\":{Q(code)},\"repeat\":{(repeat ? "true" : "false")}}}");
+    /// <summary>What a key typed, for the text field that has the focus (after its keydown).</summary>
+    public void Text(string text)
+    {
+        Own();
+        using var scope = scopes.Enter();
+        JSValue.Global["__dom"].CallMethod("text", JSValue.CreateStringUtf16(text));
+    }
+    /// <summary>The input method's text (js/edit.js): kind start, update, commit or end; the caret in it and the part being converted.</summary>
+    public void Composition(string kind, string text, int caret, int targetStart, int targetEnd)
+    {
+        Own();
+        using var scope = scopes.Enter();
+        JSValue.Global["__dom"].CallMethod("composition", $"{{\"kind\":{Q(kind)},\"text\":{Q(text)},\"caret\":{caret}{(targetEnd > targetStart ? $",\"target\":[{targetStart},{targetEnd}]" : "")}}}");
+    }
     /// <summary>The window gained or lost the OS focus: window focus/blur (and blur/focus of the focused element) and
     /// document.hasFocus(), as a browser does when its window is activated or deactivated. Only changes fire events.</summary>
     public void Focus(bool focused)
@@ -332,6 +352,14 @@ public sealed class JsWebGl2Host : IDisposable
         Own();
         using var scope = scopes.Enter();
         JSValue.Global["__dom"].CallMethod("pointerLock", locked, error is null ? JSValue.Null : (JSValue)error);
+    }
+    /// <summary>The window's fullscreen state (the answer to the page's __fullscreenHost request, or Escape): fullscreenchange /
+    /// fullscreenerror and the promises. Sent after the window's new size. <paramref name="error"/>: the refusal's code.</summary>
+    public void Fullscreen(bool on, string error)
+    {
+        Own();
+        using var scope = scopes.Enter();
+        JSValue.Global["__dom"].CallMethod("fullscreen", on, error is null ? JSValue.Null : (JSValue)error);
     }
     /// <summary>J23: relative mouse movement while the pointer is locked (CSS pixels): pointermove and mousemove with
     /// movementX/Y on the locked element.</summary>
@@ -409,6 +437,30 @@ public sealed class JsWebGl2Host : IDisposable
         if (partBuffers[k] is { } buffers) { foreach (var b in buffers) freeBuffers.Add((b, turn)); buffers.Clear(); freeBufferLists.Push(buffers); partBuffers[k] = null; }
         if (partSegments[k] is { } segments) { segments.Clear(); freeSegmentLists.Push(segments); partSegments[k] = null; }
     }
+    // The large data written between frames goes with the words that refer to it.
+    private void TakePending()
+    {
+        if (pending.Used > 0) arenas[part].Add(pending.Span); // the part's arena is empty here: the offsets stay
+        pending.Reset();
+        if (pendingApart.Count > 0) { apart[part].AddRange(pendingApart); pendingApart = []; } // the part's list is empty here
+    }
+    private void Overflow(int from, int to)
+    {
+        var buffer = RentOverflow(to - from);
+        ring.GetSpan()[from..to].CopyTo(buffer.GetSpan());
+        overflow.Add(buffer.Memory[..(to - from)]); overflowBuffers.Add(buffer);
+    }
+    // The commands up to a synchronous read. Inside a frame they are the part so far. Between frames (a timer, a promise) the part
+    // still begins with the last frame's words, which ran already, and large data waits in pending: only the words since then go,
+    // in a new part with that data.
+    private WebGl2CommandFrame TakeSoFar(int from, int to)
+    {
+        if (inFrame || firstFrameKeepsPart) return Take(to);
+        Overflow(from, to);
+        int b = NextPart();
+        TakePending();
+        return Take(b);
+    }
     private WebGl2CommandFrame Take(int end)
     {
         int b = part * partWords;
@@ -455,6 +507,9 @@ public sealed class JsWebGl2Host : IDisposable
             using var scope = scopes.Enter();
             var shutdown = JSValue.Global["__engineShutdown"];
             if (shutdown.IsFunction()) shutdown.Call();
+            // WebSockets say good-bye: until the servers have answered, at most 300 ms.
+            var closing = JSValue.Global["__engineClosing"];
+            for (long end = Environment.TickCount64 + 300; closing.IsFunction() && (bool)closing.Call() && Environment.TickCount64 < end; Thread.Sleep(2)) { RunTicks(); runtime.LoopNoWait(); }
         }
         catch (Exception e) { Console.Error.WriteLine("JS_WORKER_SHUTDOWN_FAILED: " + e.Message); }
         if (tickCallback != null) { using (scopes.Enter()) tickCallback.Dispose(); tickCallback = null; }

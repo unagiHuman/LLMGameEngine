@@ -11,6 +11,9 @@
 // Only for a target that is cleared, or drawn over whole, before it is read again. A shadow map or mirror that is not redrawn
 // every frame, the previous frame of an effect, and a target drawn by several render() calls that is not finished yet must stay.
 //
+// What is read of a target after that is nothing to rely on: the engine gives zeros and names it (WEBGL2_DISCARDED_TARGET_READ), a
+// browser gives what its driver left there and says nothing. Array and 3D targets are left as they are.
+//
 // Docs: js-backend.md, "Render targets that share memory".
 
 const lists = new Map(); // the lists of attachments, one per kind of target
@@ -25,6 +28,7 @@ export function discardTarget(renderer, target, {keepTextures = false} = {}) {
   const gl = renderer.getContext();
   const drawn = target ? renderer.properties.get(target) : null;
   if (target && !drawn.__webglFramebuffer) return; // never drawn into
+  if (target?.textures.some(t => t.isDataArrayTexture || t.isData3DTexture || t.isArrayTexture)) return; // one framebuffer goes round their layers: nothing says which are done with
   const before = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
   const give = (framebuffer, colours, depth) => {
     const key = (framebuffer ? 0 : 1) | (depth ? target?.stencilBuffer ? 4 : 2 : 0) | colours << 3;

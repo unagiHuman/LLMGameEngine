@@ -102,7 +102,7 @@ public sealed class JsGameContext
 /// (and out.png.json): the canvas, with the page's visible HTML over it when there is any.</item>
 /// <item><c>--query "?a=1"</c>: the page's location.search (and hash).</item>
 /// <item><c>--self-test [--frames 120]</c>: hidden; fails on a load error, an uncaught exception, console.error or no draw.</item>
-/// <item><c>--storage folder</c>: where the page's localStorage is saved. Without it, play and --dev use the game's own
+/// <item><c>--storage folder</c>: where the page's localStorage and the driver's compiled pipelines are saved. Without it, play and --dev use the game's own
 /// folder (<see cref="JsGameOptions.StorageId"/>); --capture, --self-test and --stats start empty and save nothing.</item>
 /// <item><c>--stats out.json [--seconds 10]</c>: shown, real time; frame intervals, the page's frame time, the GPU time
 /// of the whole engine frame (gpuFrameMs) and of the page's drawing in it (gpuPageMs), the time in
@@ -138,6 +138,11 @@ public static class JsGame
             try { return JsCompute.Main(a.ComputeConvert, a.ComputeTools); }
             catch (Exception e) { Console.Error.WriteLine(e is InvalidOperationException or IOException or JsGameException ? e.Message : e.ToString()); return 1; }
         }
+        if (a.Packages != null)
+        {
+            try { return JsPackages.Main(a.Packages, a.PackagesTools); }
+            catch (Exception e) { Console.Error.WriteLine(e is InvalidOperationException or IOException or JsGameException ? e.Message : e.ToString()); return 1; }
+        }
         a.PowerThrottling = a.AllowPowerThrottling ? "allowed (--allow-power-throttling)" : JsProcessPower.KeepExecutionSpeed();
         try
         {
@@ -165,6 +170,9 @@ internal sealed class JsGameArgs
     /// <summary>GPU kernels in TypeScript (JsCompute): --compute-convert &lt;game&gt; converts them into this product and exits;
     /// --compute-tools &lt;dir&gt; is the SDK's converter (with it or with --dev).</summary>
     public string ComputeConvert, ComputeTools;
+    /// <summary>npm packages (JsPackages): --packages &lt;game&gt; puts them into this product and exits; --packages-tools &lt;dir&gt; is
+    /// the SDK's tool (with it or with --dev).</summary>
+    public string Packages, PackagesTools;
     public string ShaderPackage, ShaderPackageOut;
     /// <summary>J28: --storage folder for localStorage, in every mode.</summary>
     public string Storage;
@@ -196,6 +204,8 @@ internal sealed class JsGameArgs
                 case "--dev": a.Dev = Path.GetFullPath(Next(ref i, "--dev")); break;
                 case "--compute-convert": a.ComputeConvert = Path.GetFullPath(Next(ref i, "--compute-convert")); break;
                 case "--compute-tools": a.ComputeTools = Path.GetFullPath(Next(ref i, "--compute-tools")); break;
+                case "--packages": a.Packages = Path.GetFullPath(Next(ref i, "--packages")); break;
+                case "--packages-tools": a.PackagesTools = Path.GetFullPath(Next(ref i, "--packages-tools")); break;
                 case "--input-replay": a.InputReplay = Path.GetFullPath(Next(ref i, "--input-replay")); break;
                 case "--storage": a.Storage = Path.GetFullPath(Next(ref i, "--storage")); break;
                 case "--hidden": a.Hidden = true; break;
@@ -269,11 +279,13 @@ internal sealed class JsGameHost : IDisposable
     private readonly System.Collections.Concurrent.ConcurrentQueue<Action> input = new();
     private JsWebGl2Host js;
     // J22: the page's Web Audio (one per load; a reload disposes the old page's threads and devices).
-    private Audio.WebAudioHost audio, loadedAudio;
+    private Audio.WebAudioHost audio, loadedAudio; private Audio.MediaHost media, loadedMedia;
     private int generation;
     private readonly JsInputReplay replay;
     // J28: the page's saved values (localStorage), those of this run (sessionStorage), and its gamepads.
     private readonly JsStorage storage, sessionStorage;
+    // Where the driver's compiled pipelines are kept for the next start (beside the saved values), or null.
+    private readonly string pipelineFolder;
     private readonly JsGamepads gamepads;
     // What the page extensions said while the page loaded (dev status shows them).
     private readonly List<string> loadNotices = [];
@@ -292,7 +304,9 @@ internal sealed class JsGameHost : IDisposable
         this.options = options; this.args = args;
         if (options.Step != null) tickThread = new JsTickThread(options.Step, context);
         string storageId = JsStorage.CheckId(options.StorageId ?? System.Reflection.Assembly.GetEntryAssembly()?.GetName().Name ?? Path.GetFileNameWithoutExtension(Environment.ProcessPath ?? "game"));
-        storage = new JsStorage(args.Storage ?? (args.Deterministic || args.Stats != null ? null : JsStorage.DefaultFolder(storageId, args.Dev != null)));
+        string saved = args.Storage ?? (args.Deterministic || args.Stats != null ? null : JsStorage.DefaultFolder(storageId, args.Dev != null));
+        storage = new JsStorage(saved);
+        pipelineFolder = saved == null ? null : Path.Combine(saved, "pipelines");
         sessionStorage = new JsStorage(null);
         root = AppContext.BaseDirectory;
         html = Path.GetFullPath(Path.Combine(root, options.Html));
@@ -300,7 +314,12 @@ internal sealed class JsGameHost : IDisposable
         string title = options.Title ?? TitleOf(File.ReadAllText(html)) ?? Path.GetFileNameWithoutExtension(Environment.ProcessPath ?? "game");
         int w = args.Width > 0 ? args.Width : options.Width, h = args.Height > 0 ? args.Height : options.Height;
         bool visible = !(args.Deterministic || args.Hidden);
-        backend = new WebGl2Backend(new WebGl2BackendOptions { CanvasWidth = 300, CanvasHeight = 150, DrawsWholeFrame = true, ShaderPackage = args.ShaderPackage });
+        // build-game.ps1 puts the game's translated shaders here (shader-package.json): they only save time, so a shader that is
+        // not among them is translated now. --shader-package names a file that must have them all.
+        string packed = Path.Combine(root, "shaders.pkg");
+        bool ownPackage = args.ShaderPackage == null && args.ShaderPackageOut == null && File.Exists(packed);
+        backend = new WebGl2Backend(new WebGl2BackendOptions { CanvasWidth = 300, CanvasHeight = 150, DrawsWholeFrame = true, ShaderPackage = ownPackage ? packed : args.ShaderPackage, ShaderPackageOptional = ownPackage });
+        if (backend.ShaderPackageSummary() is { } package && package.TryGetValue("notUsed", out object why)) Console.Error.WriteLine("warn: JS_GAME_SHADER_PACKAGE_NOT_USED " + why);
         placeholder = current = Placeholder();
         ui = new JsHtmlUi { Note = n => Console.Error.WriteLine("warn: " + n) };
         if (args.Stats != null) gpuStatistics = new GpuFrameStatistics();
@@ -311,9 +330,15 @@ internal sealed class JsGameHost : IDisposable
         // macOS keeps windows and their events on the process's main thread: there this thread owns the window and pumps it
         // between frames, and the present thread owns the renderer and the presenter.
         if (MainThreadWindow) { CreateWindow(title, w, h, visible); present.Invoke(CreatePresenter); }
-        else present.Invoke(() => { CreateWindow(title, w, h, visible); CreatePresenter(); });
+        else
+        {
+            present.Invoke(() => CreateWindow(title, w, h, visible));
+            // The GPU's driver and the script runtime take about as long to start: at the same time.
+            present.Begin(CreatePresenter);
+            try { firstHost = NewHost(1); } finally { try { present.Wait(); } catch { firstHost?.Dispose(); throw; } }
+        }
         if (args.Dev != null && JsWebGl2Host.Bundle != null) throw new JsGameException("JS_GAME_DEV_BUNDLE: --dev reloads the game's module files; it does not work with --js-bundle (a file made from them)");
-        if (args.Dev != null) dev = new JsDevWatcher(args.Dev, root, options.Html, args.ComputeTools);
+        if (args.Dev != null) dev = new JsDevWatcher(args.Dev, root, options.Html, args.ComputeTools, args.PackagesTools);
         if (args.InputReplay != null)
         {
             if (!args.Deterministic) throw new JsGameException("JS_GAME_INPUT_REPLAY_MODE: --input-replay runs with --capture or --self-test");
@@ -325,7 +350,7 @@ internal sealed class JsGameHost : IDisposable
         js = Load(1, out string failure);
         if (js == null) throw new JsGameException(failure);
         gamepads.Loaded();
-        audio = loadedAudio;
+        audio = loadedAudio; media = loadedMedia;
         dev?.Loaded(loadNotices);
     }
 
@@ -341,13 +366,23 @@ internal sealed class JsGameHost : IDisposable
         dpr = args.Deterministic ? 1 : WindowScale();
         sizeRevision = window.SizeRevision;
         window.BeforeClose = MainThreadWindow ? () => present.Invoke(endPresent) : endPresent;
-        // J23: Escape ends the pointer lock (the browser's unlock gesture) and does not reach the page.
+        // J23: Escape ends the pointer lock and fullscreen (the browser's gesture for both) and does not reach the page.
         window.Keyboard += k =>
         {
-            if (k.Down && k.Code == "Escape" && window.PointerLocked) { window.RequestPointerLock(false); return; }
+            if (k.Down && k.Code == "Escape" && (window.PointerLocked || window.Fullscreen))
+            {
+                if (window.PointerLocked) window.RequestPointerLock(false);
+                if (window.Fullscreen) window.RequestFullscreen(false);
+                return;
+            }
             input.Enqueue(() => js?.Key(k.Down, k.Key, k.Code, k.Repeat));
         };
+        window.FullscreenChanged += (on, error) => fullscreenAnswers.Enqueue((on, error));
         window.PointerLockChanged += (locked, error) => input.Enqueue(() => js?.PointerLock(locked, error));
+        // Text fields (js/edit.js): typed text and the input method, which stays off until a field has the focus.
+        window.OwnClipboard = args.Deterministic || args.Hidden;
+        window.RequestTextInput("off");
+        window.TextInput += t => input.Enqueue(() => { if (t.Kind == "text") js?.Text(t.Text); else js?.Composition(t.Kind, t.Text, t.Caret, t.TargetStart, t.TargetEnd); });
         window.PointerMovement += (dx, dy) => input.Enqueue(() => js?.Movement(dx / dpr, dy / dpr));
         window.PresentationPointer += p => input.Enqueue(() =>
         {
@@ -359,6 +394,19 @@ internal sealed class JsGameHost : IDisposable
         window.PresentationWheel += d => { var (x, y) = window.PointerPosition; input.Enqueue(() => js?.Wheel(d, (float)(x / dpr), (float)(y / dpr))); };
     }
 
+    // The window's fullscreen answers go to the page after its new size, as in a browser (resize, then fullscreenchange): they are
+    // taken before the size is looked at.
+    private readonly System.Collections.Concurrent.ConcurrentQueue<(bool On, string Error)> fullscreenAnswers = new();
+    private readonly List<(bool On, string Error)> fullscreenTaken = [];
+    private void TakeFullscreenAnswers() { while (fullscreenAnswers.TryDequeue(out var a)) fullscreenTaken.Add(a); }
+    private void TellFullscreen()
+    {
+        if (fullscreenTaken.Count == 0) return;
+        foreach (var (on, error) in fullscreenTaken) Guard(() => js.Fullscreen(on, error));
+        fullscreenTaken.Clear();
+        Guard(js.RunMicrotasks);
+    }
+
     // --stats: GPU times (gpuFrom: when the measured frames begin).
     private readonly GpuFrameStatistics gpuStatistics;
     private long gpuFrom = long.MaxValue;
@@ -368,9 +416,12 @@ internal sealed class JsGameHost : IDisposable
     // Present thread: the renderer and the window presenter (their owner thread).
     private void CreatePresenter()
     {
+        // The driver's compiled pipelines from the game's last run: without them the first frame creates them one by one (about
+        // 0.5 s in a game with 28). Four files (a file is of one GPU and driver version), the oldest goes first.
+        var shaders = Shaders(AppContext.BaseDirectory) with { PipelineCacheBudget = new(64 << 20, 128 << 20, 4) };
         try
         {
-            renderer = ForwardRenderer.CreateWindowRenderer(Shaders(AppContext.BaseDirectory), window.Width, window.Height, backend, args.PresentPath);
+            renderer = ForwardRenderer.CreateWindowRenderer(shaders, window.Width, window.Height, backend, args.PresentPath, pipelineFolder);
             presenter = renderer.CreateWindowPresenter(hwnd, RenderPresentMode.Fifo, WindowOutputSize.FollowClient, 1);
         }
         catch (RenderContractException e) when (!args.PresentPathGiven && args.PresentPath == WindowPresentPath.DxgiFlip)
@@ -380,7 +431,7 @@ internal sealed class JsGameHost : IDisposable
             Console.Error.WriteLine("warn: JS_GAME_PRESENT_PATH_FALLBACK DxgiFlip -> RendererDevice (" + presentPathFallback + ")");
             renderer?.Dispose(); renderer = null;
             args.PresentPath = WindowPresentPath.RendererDevice;
-            renderer = ForwardRenderer.CreateWindowRenderer(Shaders(AppContext.BaseDirectory), window.Width, window.Height, backend, args.PresentPath);
+            renderer = ForwardRenderer.CreateWindowRenderer(shaders, window.Width, window.Height, backend, args.PresentPath, pipelineFolder);
             presenter = renderer.CreateWindowPresenter(hwnd, RenderPresentMode.Fifo, WindowOutputSize.FollowClient, 1);
         }
         if (gpuStatistics != null) presenter.MeasureGpuFrames(gpuStatistics);
@@ -402,7 +453,7 @@ internal sealed class JsGameHost : IDisposable
         string S(string name) => Path.Combine(dir, name);
         if (!File.Exists(S("forward.vert.spv"))) throw new JsGameException("JS_GAME_SHADERS_MISSING: " + dir + " (the SDK copies its fixed shaders into the product)");
         return new ForwardShaderPaths(S("forward.vert.spv"), S("forward.frag.spv"), S("shadow.vert.spv"), S("ui.vert.spv"), S("ui.frag.spv"), S("forward.frag.spv.reflection.json"))
-        { MaterialPackage = MaterialShaderPackage.Load(S("material-default/package.json")), OverlayShaders = new(S("ui-overlay.vert.spv"), S("ui-overlay.frag.spv")) };
+        { MaterialPackage = MaterialShaderPackage.Load(S("material-default/package.json")), OverlayShaders = new(S("ui-overlay.vert.spv"), S("ui-overlay.frag.spv")) { Blur = S("ui-overlay.blur.frag.spv"), Backdrop = S("ui-overlay.backdrop.frag.spv") } };
     }
 
     // The engine scene of a JS game is empty: the WebGL2 backend draws the whole frame into the engine output.
@@ -453,6 +504,10 @@ internal sealed class JsGameHost : IDisposable
     // Main thread: complete the presented frame (after the one in flight).
     private void EndPresent() => present.Invoke(endPresent);
 
+    // Made while the presenter was being made, for the first page.
+    private JsWebGl2Host firstHost;
+    private JsWebGl2Host NewHost(int gen) => new(backend, Submit, Path.Combine(root, JsWebGl2Host.LibNodeFileName), ringParts: presentOverlap ? 2 : 1, replacesPage: gen > 1);
+
     // A page in a new Node runtime. A reload loads beside the running page, which is replaced only when this succeeds.
     private JsWebGl2Host Load(int gen, out string failure)
     {
@@ -464,8 +519,8 @@ internal sealed class JsGameHost : IDisposable
             Ui = options.HtmlUi,
         }, JsGameJson.Default.JsGameConfig);
         if (gen > 1) backend.BeginContext();
-        var next = new JsWebGl2Host(backend, Submit, Path.Combine(root, JsWebGl2Host.LibNodeFileName), ringParts: presentOverlap ? 2 : 1, replacesPage: gen > 1);
-        var pageAudio = new Audio.WebAudioHost(args.Deterministic, gen);
+        var next = firstHost ?? NewHost(gen); firstHost = null;
+        var pageAudio = new Audio.WebAudioHost(args.Deterministic, gen); var pageMedia = new Audio.MediaHost(pageAudio, args.Deterministic);
         next.LoadTimeout = TimeSpan.FromMinutes(2);
         context.Reloading = gen > 1;
         try
@@ -473,7 +528,7 @@ internal sealed class JsGameHost : IDisposable
             next.Run(Path.Combine(root, "js", "engine", "game.js"), g =>
             {
                 g["__gameConfig"] = config;
-                g["__audio"] = pageAudio.Bind();
+                g["__audio"] = pageAudio.Bind(); g["__media"] = pageMedia.Bind();
                 g["__storage"] = storage.Bind(); g["__sessionStorage"] = sessionStorage.Bind();
                 g["__gamepads"] = gamepads.Bind();
                 // J23: the page's requestPointerLock / exitPointerLock (page.js); the answer comes as window.PointerLockChanged.
@@ -483,7 +538,30 @@ internal sealed class JsGameHost : IDisposable
                     window.RequestPointerLock(kind != "unlock", kind == "unadjusted");
                     return JSValue.Undefined;
                 });
-                if (options.HtmlUi) g["__uiMeasure"] = JSValue.CreateFunction("uiMeasure", a => JSValue.CreateStringUtf16(JsHtmlUi.Measure((string)a[0], a[1].GetValueDouble(), a[2].GetValueInt32())));
+                // requestFullscreen / exitFullscreen (page.js); the answer comes as window.FullscreenChanged. Not where the window's image
+                // cannot follow its size: the page then sees document.fullscreenEnabled false.
+                if (!OperatingSystem.IsMacOS() && args.PresentPath != WindowPresentPath.SeparateDevice)
+                    g["__fullscreenHost"] = JSValue.CreateFunction("fullscreen", a => { window.RequestFullscreen((bool)a[0]); return JSValue.Undefined; });
+                if (options.HtmlUi) g["__uiMeasure"] = JSValue.CreateFunction("uiMeasure", a => JSValue.CreateStringUtf16(JsHtmlUi.Measure((string)a[0], a[1].GetValueDouble(), a[2].GetValueInt32(), a.Length > 3 ? a[3].GetValueInt32() : 0)));
+                if (options.HtmlUi && !OperatingSystem.IsMacOS())
+                {
+                    g["__uiAdvances"] = JSValue.CreateFunction("uiAdvances", a => JSValue.CreateStringUtf16(JsHtmlUi.Advances((string)a[0], a[1].GetValueDouble(), a[2].GetValueInt32(), a.Length > 3 ? a[3].GetValueInt32() : 0)));
+                    // The kind and the caret's place in CSS pixels (js/edit.js); its text comes as window.TextInput.
+                    g["__textInputHost"] = JSValue.CreateFunction("textInput", a =>
+                    {
+                        window.RequestTextInput((string)a[0], (int)Math.Round(a[1].GetValueDouble() * dpr), (int)Math.Round(a[2].GetValueDouble() * dpr), (int)Math.Round(a[3].GetValueDouble() * dpr));
+                        return JSValue.Undefined;
+                    });
+                    g["__clipboardHost"] = JSValue.CreateFunction("clipboard", a =>
+                    { if (a.Length == 0) return JSValue.CreateStringUtf16(window.ReadClipboard()); window.WriteClipboard((string)a[0]); return JSValue.Undefined; });
+                }
+                // alert and confirm: the system's box, on the window's thread; the page waits. A replay or a capture has nobody to answer.
+                if (OperatingSystem.IsWindows() && !args.Deterministic && args.InputReplay == null)
+                    g["__messageHost"] = JSValue.CreateFunction("message", a =>
+                    {
+                        string kind = (string)a[0], text = (string)a[1], title = a.Length > 2 && (string)a[2] is { Length: > 0 } t ? t : options.Title ?? ""; bool ok = false;
+                        OnWindowThread(() => ok = window.ShowMessage(text, title, kind == "confirm")); return ok;
+                    });
                 if (options.HtmlUi) g["__uiImage"] = JSValue.CreateFunction("uiImage", ui.Image);
                 loadNotices.Clear();
                 foreach (var x in JsPageExtensions.All) x.Setup(new JsPageExtensionContext(g, root, html, args.Dev != null, args.Deterministic, gen, args.Extension, loadNotices));
@@ -491,7 +569,7 @@ internal sealed class JsGameHost : IDisposable
             });
             PrintLogs(next);
             generation = gen;
-            loadedAudio = pageAudio;
+            loadedAudio = pageAudio; loadedMedia = pageMedia;
             return next;
         }
         catch (Exception e)
@@ -508,7 +586,7 @@ internal sealed class JsGameHost : IDisposable
                 .Where(l => !(l.TrimStart().StartsWith("at ", StringComparison.Ordinal) && l.Contains("node:", StringComparison.Ordinal))));
             try { PrintLogs(next); } catch { }
             next.Dispose();
-            pageAudio.Dispose();
+            pageMedia.Dispose(); pageAudio.Dispose();
             if (gen > 1) backend.AbandonContext();
             return null;
         }
@@ -649,6 +727,7 @@ internal sealed class JsGameHost : IDisposable
             }
             while (input.TryDequeue(out var a)) Guard(a);
             Guard(js.RunMicrotasks); // J23: the promise jobs the input events queued, before the frame (as in a browser)
+            TakeFullscreenAnswers(); TellFullscreen(); // the size stays in fixed steps
             Step(i, i * 1000.0 / 60, 1, true); // Submit pumps the window's messages
             // Fixed steps: the page's sound renders here, 1/60 s a frame (no device; ENGINE_JS_AUDIO_PCM gets it).
             audio?.Step(1 / 60.0);
@@ -713,6 +792,7 @@ internal sealed class JsGameHost : IDisposable
             // J9b: the window's focus as the page's window focus/blur and document.hasFocus() (shown windows only: a hidden
             // capture or self-test window never has the OS focus, and the page keeps hasFocus() true like a headless browser).
             if (!(args.Deterministic || args.Hidden) && window.Focused != pageFocused) { pageFocused = window.Focused; Guard(() => js.Focus(pageFocused)); }
+            TakeFullscreenAnswers();
             if (window.SizeRevision != sizeRevision)
             {
                 sizeRevision = window.SizeRevision;
@@ -721,6 +801,7 @@ internal sealed class JsGameHost : IDisposable
                 uiForce = true;
                 Guard(() => js.Resize(CssWidth, CssHeight, dpr));
             }
+            TellFullscreen();
             if (dev != null && dev.Changed(out var changed)) { FinishStep(); Reload(changed); }
             double now = clock.Elapsed.TotalMilliseconds;
             bool any = false;
@@ -883,8 +964,10 @@ internal sealed class JsGameHost : IDisposable
         var old = js; js = next;
         old.Dispose();
         gamepads.Loaded(); storage.Flush();
-        window.RequestPointerLock(false); // J23: a new page starts unlocked, as after a navigation
-        audio?.Dispose(); audio = loadedAudio;
+        window.RequestPointerLock(false); // J23: a new page starts unlocked, as after a navigation, and not in fullscreen
+        if (window.Fullscreen) window.RequestFullscreen(false);
+        window.RequestTextInput("cancel"); window.RequestTextInput("off");
+        media?.Dispose(); media = loadedMedia; audio?.Dispose(); audio = loadedAudio;
         uiForce = true; current = placeholder; uiLayer = null;
         Guard(() => js.Resize(CssWidth, CssHeight, dpr));
         Console.WriteLine($"JS_GAME_RELOADED generation={generation} load={ms:F0} ms ({string.Join(", ", changed)})");
@@ -920,17 +1003,24 @@ internal sealed class JsGameHost : IDisposable
         return new() { ["median"] = P(0.5), ["p95"] = P(0.95), ["p99"] = P(0.99), ["max"] = s[^1], ["mean"] = s.Average() };
     }
 
+    private Dictionary<string, object> PipelineCache()
+    {
+        DriverPipelineCacheObservation c = null;
+        present.Invoke(() => c = renderer.DriverPipelineCacheObservation());
+        return new() { ["enabled"] = c.Enabled, ["loadedBytes"] = c.LoadedBytes, ["rejected"] = c.Rejected, ["diagnostic"] = c.Diagnostic ?? "" };
+    }
+
     private string Summary(Dictionary<string, object> extra)
     {
         var o = new Dictionary<string, object>
         {
             ["runtime"] = System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported ? "CoreCLR" : "NativeAOT",
             ["output"] = $"{presenter.OutputExtent.Width}x{presenter.OutputExtent.Height}", ["devicePixelRatio"] = dpr, ["presentPath"] = args.PresentPath.ToString(), ["presentPathFallback"] = presentPathFallback ?? "", ["powerThrottling"] = args.PowerThrottling,
-            ["draws"] = backend.Draws, ["pipelines"] = backend.PipelinesCreated, ["shadersCompiled"] = backend.ShadersCompiled, ["unfusedArithmetic"] = backend.UnfusedArithmetic,
+            ["draws"] = backend.Draws, ["pipelines"] = backend.PipelinesCreated, ["pipelineCreateMs"] = backend.PipelineCreateMilliseconds, ["pipelineCache"] = PipelineCache(), ["shadersCompiled"] = backend.ShadersCompiled, ["shaderPackage"] = backend.ShaderPackageSummary(), ["unfusedArithmetic"] = backend.UnfusedArithmetic,
             ["unsupported"] = backend.Unsupported(), ["linkNotes"] = backend.LinkNotes.Order().ToArray(), ["contextResets"] = backend.ContextResets, ["backendMemoryBytes"] = backend.LedgerBytes,
             ["page"] = JsonDocument.Parse(js.Call("finish")).RootElement,
         };
-        if (audio?.Stats() is { } a) o["audio"] = a;
+        if (audio?.Stats() is { } a) o["audio"] = a; if (media?.Stats() is { } m) o["media"] = m;
         if (backend.SharedTargetMemory is { Targets: > 0 } st) o["discardedTargets"] = new Dictionary<string, object> { ["targets"] = st.Targets, ["ownBytes"] = st.OwnBytes, ["bytes"] = st.Bytes, ["transient"] = st.Transient };
         // J23: the page's Workers, when it started any.
         if (js.WorkerStats() is { } ws && JsonDocument.Parse(ws).RootElement is var w && w.GetProperty("started").GetInt32() > 0) o["workers"] = w;
@@ -948,7 +1038,7 @@ internal sealed class JsGameHost : IDisposable
         present.Invoke(() => { window.BeforeClose = null; presenter?.Dispose(); renderer?.Dispose(); });
         js?.Dispose();
         storage.Dispose(); sessionStorage.Dispose();
-        audio?.Dispose(); loadedAudio?.Dispose();
+        media?.Dispose(); loadedMedia?.Dispose(); audio?.Dispose(); loadedAudio?.Dispose();
         backend?.DisposeCompiler();
         dev?.Dispose();
         OnWindowThread(window.Dispose);
@@ -983,6 +1073,7 @@ internal sealed class JsGameConfig
 [System.Text.Json.Serialization.JsonSerializable(typeof(bool))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(JsDevStatus))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(JsComputeResult))]
+[System.Text.Json.Serialization.JsonSerializable(typeof(JsPackagesResult))]
 internal sealed partial class JsGameJson : System.Text.Json.Serialization.JsonSerializerContext { }
 
 /// <summary>J17b: the thread that runs <see cref="JsGameOptions.Step"/>. One step at a time: Start, then Wait on the main

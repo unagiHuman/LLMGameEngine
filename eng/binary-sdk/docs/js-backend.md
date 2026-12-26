@@ -64,17 +64,23 @@ game thread; its WebGL2 calls run on the engine's Vulkan device and draw the win
   `pointerlockchange` and `movementX/Y` work, so three.js `PointerLockControls` (shipped as
   `three/addons/controls/PointerLockControls.js`) turns the camera with the mouse. The cursor is hidden and kept in the
   window; Esc, a focus loss or a reload ends the lock. macOS refuses with `JS_POINTER_LOCK_UNSUPPORTED`.
+- Fullscreen (Windows): `element.requestFullscreen()` (after a click or key, as in a browser), `document.exitFullscreen()`, `fullscreenElement`,
+  `fullscreenchange`, `:fullscreen` and the `webkit...` names. The window covers its display without a frame (the display mode stays), `resize` fires, then
+  `fullscreenchange`. Esc leaves it (with the pointer lock) and does not reach the page. Ask `document.documentElement` for the whole page: any other
+  element is alone in the window, as in a browser. macOS, iOS and `--present-path separatedevice`: `document.fullscreenEnabled` is false and a request
+  is refused with `JS_FULLSCREEN_UNSUPPORTED`; hide the button there.
 - `--input-replay input.json` with `--capture` or `--self-test`: keys, mouse buttons and moves, relative mouse movement
   gamepads and focus changes go through the window's own input path at fixed frames, without OS input. Version 1:
   `{"version":1,"events":[{"frame":5,"type":"pointerDown","button":"left","x":320,"y":180},{"frame":10,"type":"movement","dx":20,"dy":0},{"frame":20,"type":"keyDown","code":"Escape"}]}`.
   Types: `keyDown` / `keyUp` (`code`, optional `key`), `pointerDown` / `pointerUp` (`button`, `x`, `y`), `pointerMove`
-  (`x`, `y`), `movement` (`dx`, `dy`), `focus` (`focused`), `gamepadConnect` / `gamepadDisconnect` (`index` 0 to 3) and `gamepad`
+  (`x`, `y`), `wheel` (`x`, `y`, `deltaY`: 100 for a notch towards the user), `movement` (`dx`, `dy`), `focus` (`focused`), `gamepadConnect` / `gamepadDisconnect` (`index` 0 to 3) and `gamepad`
   (`{"frame":10,"type":"gamepad","index":0,"axes":[0,-1],"buttons":{"0":1}}`: the page's own values, what is left out stays). With `"finger"` (0 to 9) `pointerDown`, `pointerMove`,
-  `pointerUp` and `pointerCancel` are that finger (`pointerType` `touch`) instead of the mouse. Pages log what they check with `console.log`.
+  `pointerUp` and `pointerCancel` are that finger (`pointerType` `touch`) instead of the mouse. A `keyDown` whose `key` is one character also types it into the
+  focused text field; `text` (`text`) types a string, `composition` (`text`, `caret`, `targetStart`, `targetEnd`) and `compositionEnd` play an input method. Pages log what they check with `console.log`.
 
 ## Saved data and gamepads
 
-Written as for a browser; a browser build uses the browser's own.
+Written as for a browser; a browser build uses the browser's own. For the state of a whole game: [`Save`](#a-saved-game-save).
 
 ```js
 const best = Number(localStorage.getItem('best') ?? 0);
@@ -94,11 +100,23 @@ if (pad) { move(pad.axes[0], pad.axes[1]); if (pad.buttons[0].pressed) jump(); }
 - Named on stderr, while the game goes on: `JS_STORAGE_CORRUPT` (the `.bak` is used, the damaged file is kept),
   `JS_STORAGE_IN_USE` (a second copy of the game reads but does not save), `JS_STORAGE_VERSION`, `JS_STORAGE_READ_FAILED`,
   `JS_STORAGE_WRITE_FAILED`. `JS_STORAGE_ID_INVALID` stops the start.
+- iPhone: `localStorage` is a file of the app, kept across updates and in the owner's backup, and written before the app leaves the screen. A game whose `Options` are
+  not `base.Options with {...}` sets `StorageFolder = StorageFolder` itself.
 - `sessionStorage` lasts for the run, development reloads included.
+- The `pipelines` folder beside `local-storage.bin` is the engine's: the driver's compiled pipelines, written when the game closes,
+  so that the next start does not create them again in the first frame. It holds no player data and can be deleted; a damaged file or
+  one of another GPU or driver is not used. The first start on a PC still creates them. `--stats` shows `pipelineCreateMs` and
+  `pipelineCache`; to measure a second start, run it twice with the same `--storage <folder>`. Not on iOS.
+- A game with many materials starts faster with its shaders already translated: put `shader-package.json` in the game's folder,
+  `{"runs":[{"query":"","frames":120}]}`. A NativeAOT `build-game.ps1` then runs the finished product hidden once per run (a
+  self-test, on the GPU; `query` is the page's `location.search`) and keeps what it translated in `shaders.pkg` beside the exe.
+  Choose runs that draw every material. The game uses the file by itself: a shader that is not in it is translated at that moment, as
+  without the file, and a file that cannot be used is named by `JS_GAME_SHADER_PACKAGE_NOT_USED`. `--stats` shows `shaderPackage`
+  (`notInPackage` should be 0). Not for browser builds: a browser always translates shaders itself.
 - Gamepads are the XInput ones (Xbox and compatible; Steam Input makes others look like one), up to 4, with the standard
   mapping, `gamepadconnected` / `gamepaddisconnected` and `vibrationActuator.playEffect('dual-rumble', ...)`. No dead zone is applied:
   ignore small stick values yourself. While the window has no focus nothing is pressed and the motors stop. The Guide button is never
-  pressed. macOS and iOS: `getGamepads()` has no gamepads yet, and iOS has no `localStorage` yet.
+  pressed. macOS and iOS: `getGamepads()` has no gamepads yet.
 
 ## Development reload
 
@@ -118,19 +136,52 @@ convert stops the build, or keeps the previous page in a development session, wi
 and what to write instead. No Node.js installation. The language and the page's side: [tools/compute](../tools/compute/README.md);
 example: `examples/js-compute`.
 
+## Motion and upscaling (`engine/motion`)
+
+`upscalerOf` draws a scene with fewer pixels and makes the full picture from the frames before it (AMD FSR 2.2.1), in place of
+antialiasing. Copy `examples/js-upscale/src/picture.js` and call `picture.render(scene, camera, seconds)` instead of
+`renderer.render(scene, camera)`. Nothing changes for a page that does not import `engine/motion`.
+
+- The engine makes the motion of every pixel from the page's own shaders (`motionOf`; also for a motion blur or an antialiasing
+  of your own): matrices, bones, instances, wind in a vertex shader, buffers written by a kernel. `WebGLRenderer` and
+  `WebGPURenderer({forceWebGL: true})`. Each program is compiled once more at its first draw there.
+- Not in the motion: transparent materials, textures that flow, moving shadows, morph targets, GLSL ES 1.00 shaders
+  (`ENGINE_MOTION_PROGRAM` names a program that has none). These, and crowds of thin fast things, get a trail or a blur.
+- It pays where the pixels are the cost. Compare `gpuFrameMs` in `--stats` with and without. At 2400x1350 on a GeForce RTX 4070
+  Laptop, scale 0.67: `examples/js-upscale` with 200 lights 10.3 -> 6.5 ms, a light game 3.4 -> 4.9 ms. It took about 220 MB there.
+- `picture.js` tone maps the whole picture, as three.js' `OutputPass` does: a plain `scene.background` colour and shader materials
+  that did without tone mapping look a little different.
+- The target has one HalfFloat texture, a `depthTexture` and samples 0; a perspective camera. After a jump of the camera pass `reset`.
+- Windows only so far. Elsewhere (a browser, a Mac) both return null and `picture.js` draws at full size.
+
 ## Browser build
 
 `publish-js-web.ps1 -Project <game> -OutputDirectory <new folder>` (`engine web <folder>`) writes the game as static files with
-relative paths: upload the folder as it is (itch.io, any web server; no special headers). The page's import map gets the
-entries it lacks (`three`, `three/webgpu`, `three/tsl`, `three/addons/`, `engine/compute`). What only the engine has does not
+relative paths: upload the folder as it is (itch.io, any web server; no special headers). The import map of every page gets the
+entries it lacks (`three`, `three/webgpu`, `three/tsl`, `three/addons`, `three/addons/`, `engine/compute`, `engine/motion`, and the game's npm packages). What only the engine has does not
 run there: C# (`Step`, `Tick`, offload falls back to its JavaScript), `engine/physics`. A page with kernels needs a browser
 with WebGPU (`JS_COMPUTE_UNAVAILABLE` otherwise).
+Everything in `src` becomes public, except what only the making of the game needs: source maps, TypeScript, `.md` notes, keys, sources of
+pictures (`.psd`, `.blend` ...), names that start with a dot. `JS_WEB_LEFT_OUT` names them; `-Include 'src/data/*.md'` takes some along.
+Look through the folder before you upload it: a secret in a `.js`, `.json` or `.txt` file is not noticed. `-Html` is a page in `src`.
+
+- What the pages import is followed, and a warning names what a browser would not find: `JS_WEB_IMPORT` (a name that is in no import map),
+  `JS_WEB_FILE_MISSING` (also a file whose name differs in capitals), `JS_WEB_EXTERNAL` (loaded from another server). Names that a script puts
+  together (`import('./' + name)`) and files it fetches are not followed.
+- `-Product <folder>` takes a product of `build-game.ps1` instead of building one; it has to be of this game as it is now
+  (`JS_WEB_PRODUCT_OTHER`, `JS_WEB_PRODUCT_OLD`). When something stops, no folder is left.
+- `-Slim` leaves out what no page imports of three.js (358 files, 9.4 MB in all; the js-online example keeps 4). Decoders and fonts stay when a script names
+  their folder (`examples/jsm/libs/draco/`). Try such a game to its end before you publish it. Without `-Slim` all of three.js goes along.
+- What a browser does differently, for every game: sound starts only after a click or a key; `requestFullscreen` and `requestPointerLock`
+  work only there too, and both and `navigator.getGamepads` may be refused in a frame of another site (itch.io), so catch it and keep the
+  keyboard; a hidden page gets no animation frames, and the first one after it a long time step, so limit the step; and
+  `devicePixelRatio` changes with the monitor and the zoom, so set it in `resize` too. The examples do these.
 
 ## three.js
 
 The SDK carries three.js r174 (`js/three/r174`, MIT, with its LICENSE and SHA256SUMS), with `three/webgpu` and `three/tsl`. A product gets it as
-`node_modules/three` unless the game folder has its own `node_modules/three/package.json`; then the game's whole
-`node_modules` is copied and used (Node's resolver, `three/addons/*` included). Only r174 is checked; other versions
+`node_modules/three` unless the game folder has its own `node_modules/three/package.json`; then that one
+is copied and used (`three/addons/*` included). Only r174 is checked; other versions
 may work but are unconfirmed. The product prints `[engine] three.js r<REVISION> (<version>) from <path>` at start.
 All of three.js' add-ons are there (`three/addons/...`, `import {...} from 'three/addons'`), except the large libraries nothing
 else needs (`libs/ammo`, `rhino3dm`, the Draco encoder). Being importable is not the same as working on the engine:
@@ -142,11 +193,28 @@ else needs (`libs/ammo`, `rhino3dm`, the Draco encoder). Being importable is not
   `webxr/*`. Files for `WebGPURenderer` need `three/webgpu`.
 - The others are unchecked.
 
+### npm packages
+
+`npm install <package>` in the game's folder, then `import {Client} from '@colyseus/sdk'` in the page, as with a bundler. No import map and no
+bundler are needed: the build follows the page's imports and puts the files a browser would run into the product, and `engine dev`, the product,
+the browser build and the iPhone's page file all run those same files. Example: `examples/js-colyseus`.
+
+- Picked as bundlers pick for a browser: `browser`, `import`, `module`, `default` in a package's `exports`, its `browser` and `module` fields.
+  CommonJS packages and JSON work. `process.env.NODE_ENV` is `"production"`.
+- Only what the page imports goes into the product, with the licences and the packages' wasm, images, fonts and sounds. The list with names, versions
+  and licences is `node_modules/packages.json` in the product. A game's server can keep its own packages in the same folder.
+- Said when the game is built or saved: `JS_PACKAGE_MISSING` (install it), `JS_PACKAGE_NO_ENTRY`, `JS_PACKAGE_NOT_SCRIPT` (a style sheet: use `<link>`), and
+  `JS_PACKAGE_NODE_ONLY`: the package needs a part of Node.js such as `fs`. On a PC that is a warning and the game runs; a browser build and an iPhone refuse it.
+- Not followed: `import(name)` with a computed name, and folders made of links (pnpm; use npm). CommonJS files run in strict mode.
+- A worker of the game (`new Worker(new URL('./w.js', import.meta.url), {type: 'module'})`) can import packages by name on the engine only: browsers have no
+  import map in workers (`JS_PACKAGE_WORKER`). Import a relative path there.
+- `cannon-es` is the engine's own physics on a PC, installed or not; a browser build uses the npm package.
+
 A walking character, with an animated model (`GLTFLoader`, `AnimationMixer`, blended clips, feet on steps and slopes): `examples/js-character`.
 
 The page's scripts run as in a browser: `<script type="importmap">` (`imports` and `scopes`) maps specifiers first,
 then `<script type="module">` with `src` or inline runs in document order (relative imports resolve against the page).
-A bare specifier the map does not name still resolves from `node_modules`. Scripts of other types (`x-shader/x-vertex`,
+A bare specifier the map does not name comes from `node_modules` ([npm packages](#npm-packages)). Scripts of other types (`x-shader/x-vertex`,
 ...) are data blocks and do not run. Classic scripts (no `type`, or a JavaScript type) run in the global scope with
 `document.currentScript` set: those without `defer` / `async` first, in document order; then the deferred list
 (`defer` classic scripts and modules without `async`) in document order; `DOMContentLoaded`; then `async` scripts;
@@ -172,6 +240,255 @@ trees.update(camera, renderer);   // each frame, after the camera moved, before 
 `pixels` is the radius on the screen in CSS pixels from which a level is used. Not for transparent things (drawn near to far) nor
 for copies that all move every frame (use the ECS bridge). Wrong arguments stop with `JS_INSTANCED_LOD_*`.
 
+### A world larger than the memory: `World`
+
+```js
+import {World} from '../js/engine/world.js';
+const world = new World(scene, {size: 64, distance: 200, farDistance: 600, nav, occlusion});   // m; nav and occlusion are optional
+world.build = async (x, z, saved) => { const g = new THREE.Group(); /* plain three.js around (0, 0, 0) */ return g; };
+world.far = (x, z) => new THREE.Mesh(simpleGeometry(x, z), material);   // optional: seen until farDistance
+world.save = group => ({open: group.userData.open});                    // optional: comes back as `saved`
+world.keep(material, treeGeometry);                                     // shared by squares, never given back
+await world.load(camera.position);   // before the start, and before a jump
+world.update(camera);                // each frame, before render
+```
+
+Squares nearer than `distance` are made, sent to the GPU in parts of about 3 ms per frame and then seen; those left behind give back the geometries, materials and textures no other square uses. Put an `await` between the heavy parts of `build` (`JS_WORLD_SLOW_BUILD` tells when it held the picture up). `InstancedLod`s in a square are updated by the world. `userData.occluder = true` (or a simple geometry) on a mesh registers it with `occlusion`; `userData.navigation = false` keeps it out of `nav`. A saved game takes `JSON.stringify(world)` and `world.fromJSON(...)`.
+
+A town that is one large `.glb`: `engine split town.glb src\town` (`split-world.ps1`, Node.js; `-Size 64 -Far 2.5`) cuts it into squares, with a simple shape of each for far away; then `await world.open('./town/', new GLTFLoader())` instead of `build` and `far`. Meshes larger than a square are cut at the borders; what an animation or a skeleton moves stays whole, and its clips are in `group.animations` (start them in `world.entered`). Shapes used in several squares, materials and pictures are loaded once. Suns and cameras are in `world.common`. Names and extras stay; the parents of things that do not move are gone. Leave the `.glb` itself outside `src`.
+
+### Who walks by themselves: `NavMesh` and `Crowd`
+
+`import {NavMesh, NavMeshHelper, Crowd} from '../js/engine/navigation.js'`: enemies and passers-by that find their way around walls, up
+stairs and over bridges, and do not walk into each other. Do not write your own path search. Same results in a browser.
+
+```js
+const nav = new NavMesh(level, {radius: .35, height: 1.8});   // level: a Group or list of the ground, walls, stairs
+const crowd = new Crowd(nav), guard = crowd.add(position, {speed: 3}), hero = crowd.add(player.position, {body: true});
+guard.follow(hero, 1.2);  // or goTo(point), halt()
+// each frame:  hero.position.copy(player.position); crowd.update(seconds); mesh.position.copy(guard.position); mesh.rotation.y = guard.heading;
+```
+
+- `guard.state`: `idle`, `waiting` (for its way), `moving`, `arrived`; `guard.complete` false: the goal itself cannot be reached.
+- Leave out water, decoration and people with `mesh.userData.navigation = false`; `'block'`: in the way, but nobody walks on it (roofs, tables).
+- A door or crate that moved: `nav.refresh(door)`; also `nav.add`, `nav.remove`. Not for things that move every frame: those are `{body: true}`.
+- A jump, drop or ladder: `nav.link(from, to, {both, name})`. `nav.findPath(a, b)` → `{points, complete, length}` or null; `nav.clear(a, b)`:
+  can walk straight there; `nav.nearest(p)`; `nav.random(Math.random, {near, within})`.
+- With a character controller (`examples/js-character`): `crowd.add(p, {steer: true})`, each frame set `agent.position`, then use `agent.wish` as its input.
+- Large levels: `cell: .25` (default: a third of the radius). Somebody walks where they should not, or not where they should: add `new NavMeshHelper(nav)` to the scene.
+
+### Enemies that see, hear and decide: `Brains`
+
+`import {Brains, SightHelper} from '../js/engine/brain.js'`, on top of `Crowd`. Do not write your own line of sight or state machine.
+
+```js
+const brains = new Brains(level, crowd), hero = brains.watch(player, {height: 1.7});   // level: what hides; player: anything with a position
+const guard = brains.add(crowd.add(position, {speed: 4}), {patrol: [a, b, c]});
+guard.onAttack = target => player.hurt(10);
+// each frame:  hero.height = crouching ? .95 : 1.7; hero.noise = running ? 7 : 0; brains.update(seconds); crowd.update(seconds);
+```
+
+- `guard.state`: `patrol`, `suspicious`, `chase`, `attack`, `search`, `flee`; `onChange(state, before)`; `awareness` 0..1, `sure`, `sees`, `target`.
+- Settings: `sight: 18, angle: 110, near: 1.5, notice: 1.5, forget: 5, attack: 1.4` (12 for one that shoots), `before, every, search, call: 0` (m its shout
+  brings others), `flee: false` (`true` or `b => b.health < 3`), `walk, hurry, wait, back, team`. The chase has the agent's own speed.
+- `brains.noise(place, radius, hero)`: half as far through walls. `hero.visible` 0..1 for the dark, grass or a disguise. `guard.tell(hero)`: an alarm.
+- See-through materials do not hide; `userData.sight = false` for grass and fences. A door that moved: `brains.sight.refresh(door)`.
+  `brains.sight.blocked(a, b)` and `guard.canSee(point)` also serve bullets and cameras.
+- A state of your own: `{states: {sleep: {enter(b) {}, update(b, dt) { return b.time > 30 ? 'patrol' : b.react(); }}}}`, `guard.go('sleep')`; keep numbers in `b.data`.
+- Saved with `JSON.stringify(brains)` / `brains.fromJSON(text)`. `scene.add(new SightHelper(guard))` and `update()` each frame shows the view on the floor.
+- A player without a character controller: `nav.slide(player.position, x, z)` moves it along the floor and the walls.
+
+### A cutscene: `Cutscene`
+
+`import {Cutscene} from '../js/engine/cutscene.js'`. Do not write a chain of `await` or timers: a skip in the middle would leave the door half open. Here everything that would have
+happened has happened after `skip()`, and the frame rate makes no difference.
+
+```js
+const intro = new Cutscene(camera, {bars: .1, hide: ['#hud']});
+intro.shot({from: [0, 6, 14], to: [0, 2, 6], look: gate, duration: 4})
+     .to(gate.position, {y: 4, duration: 2, ease: 'power2.inOut'}, '<1')            // 1 s after the shot began
+     .shot({on: elder, from: [1, 1.7, 2], look: [0, 1.5, 0], fov: 35})              // numbers as seen from the elder
+     .say('長老', 'よく来たな。', {voice}, '<').act(elderMixer, wave, {}, '<.3')      // voice: a loaded THREE.Audio
+     .call(() => quest.start())
+     .back({duration: 1});                                                          // to the game's own view
+await intro.play();                                                                 // {skipped}
+// each frame, after the game's camera and mixers, before render:  intro.update(seconds);
+// keys: Escape: intro.skip();  a click: intro.next();   while intro.playing the player does not steer (controls.enabled = false)
+```
+
+- When: the last argument, as in GSAP. Nothing: after everything so far. `2`: a second. `'<'`, `'>'`: start, end of the one before; `'<.5'`, `'>-.2'`, `'+=1'`, `'-=.5'`; `label('open')`, then `'open'`, `'open+=1'`.
+- `to(target, {…, duration: .5, ease: 'power1.out'})`: numbers, vectors, rotations, colours, `{position: {y: 3}}`, `'+=1'`, a list of targets; `fromTo(target, from, to)`; `set(target, values)` at once, any value
+  (`{visible: true}`). Eases: `none`, `sine power1 power2 power3 power4 expo circ back elastic bounce` with `.in .out .inOut`, or a function. `along(object, points, {duration, turn: true})` walks a way.
+- `shot({from, to, path, look, lookTo, fov, fovTo, roll, shake, blend, on, duration: 3, ease})`: a cut, or `blend` seconds from the view before. Places are `[x, y, z]`, a `Vector3`, an `Object3D` that may
+  move (its origin: often the feet) or a function. What is left out stays as it was. The camera itself is only moved with `shot`; afterwards the game has its own view again, also without `back`.
+- `act(mixer, clip, {fade: .25, loop, duration, speed, from, hold, weight})` lays a clip over what the game plays there and goes back to it. The game's actions keep their weights and times. An `Object3D`
+  without a mixer works too. Inverse kinematics of the game: after `update`.
+- `say(who, text, {duration, voice, wait})`: as long as the voice, or as it takes to read. `wait: true`: the scene waits there for `next()`; loops and shaking go on. `next()` ends any line that is shown.
+  CSS: `.cutscene-text`, `.cutscene-who` (`!important`). Your own box: `new Cutscene(camera, {text: line => …})` gets `{who, text, wait}` or null.
+- `sound(audio, {volume, fade: .5, duration})` does not make the scene longer; at the end it fades out. `fadeOut(1)`, `fadeIn(1)` (`{duration, color}`), `wait(1)`.
+- `call(run)`: `run` also runs in a skip, with `{skipped: true}`; it may `pause()` the scene until something is loaded and `resume()` it.
+- `stay: true`: the last view, bars and fade stay until `clear()`, for a change of level. `play()` again starts again; it does not put moved things back.
+- While making it: `intro.seek(6.5)` or `intro.seek('open')` shows that moment; also backwards, but functions that ran are not undone. A page with `?at=6.5` and `--capture` gives a picture of it.
+- Saved games: `if (!seen.has('intro')) await intro.play(); else intro.play(), intro.skip();` leaves the same world. Do not save while a scene plays.
+
+### Fire, smoke, sparks, rain: `Particles`
+
+```js
+import {Particles, looks} from '../js/engine/particles.js';
+const smoke = new Particles({...looks.smoke, ground: 0}); chimney.add(smoke);            // a Mesh: goes with what it is in
+const sparks = new Particles({...looks.sparks, ground: 0}); scene.add(sparks);
+const rain = new Particles({...looks.rain, from: {box: [30, 0, 30]}, ground: heightAt, onLand: p => splash.burst(2, p)}); rain.position.y = 12; scene.add(rain);
+sparks.burst(40, hitPoint, {direction: normal});      // at a place of the world; also speed, spread, color, size
+// each frame:
+for (const p of [smoke, sparks, rain]) p.update(seconds, camera);
+```
+
+- `looks`: `fire smoke sparks embers dust rain snow splash ripple`, plain options to spread and change; `scale: 2` makes a look twice as large.
+  Looks with `rate: 0` (`sparks`, `dust`, `splash`, `ripple`) wait for `burst()`.
+- Options: `rate` (per second), `life`, `speed`, `spin` (one number, or `[from, to]` by chance), `from` (`'point'`, `{sphere} {ball} {disc} {ring}`
+  with a radius, `{box: [x, y, z]}`, `{mesh}` also a moving or skinned one, or a function filling a Vector3), `direction` (`'out'`: away from the middle, or the
+  normal of the mesh), `spread` (radians), `gravity` (9.8 pulls down), `rise`, `wind`, `drag`, `turbulence`, `vary` (0..1, sizes),
+  `size`, `color`, `opacity` (one value, or several over the life; `[when, value]` for a time of its own), `brightness`, `glow` (0 covers, 1 adds light), `flicker`, `lit` (by the lights of the scene),
+  `shape` (`soft dot smoke flame streak ring`) or `map` with `frames: [columns, rows]`, `facing` (`camera upright flat`), `stretch` (longer when fast), `local` (all of them go along),
+  `ground` (a height or `(x, z) => height`), `bounce`, `dies` (on landing), `onLand(place)`, `soft`, `depth`, `sort`, `warm` (begins as if it had run for long), `max`, `seed`, `playing`. An unknown name stops with `PARTICLES_SETTING`.
+- `rate`, `playing`, `wind`, `gravity` (a Vector3), `drag`, `position` may change at any time; those in the air go on from where they are. A wind that changes every frame costs a new
+  flight for each particle: change it a few times a second when there are thousands. `positionOf(i)` gives a place, `alive` how many, `clear()`, `dispose()`.
+- `soft: .3` fades the last 0.3 m above `ground`. For walls too: draw the scene without the particles into a target with a `depthTexture` first and give that as `depth`.
+- Cost of `update` with 20,000: 0.4 ms, with `sort` (from the far to the near; on unless `glow` is 1) 3.7 ms. Large ones that cover much of the screen cost the GPU far more than many small ones.
+- Not there: collisions with objects (only the ground), shadows of particles, particles that light the scene (add a `PointLight`), trails, an editor. The order between two `Particles`
+  is that of their positions (`renderOrder`). `depth` does not work with `logarithmicDepthBuffer`. `WebGPURenderer` does not draw them.
+
+### Fire, smoke, explosions that look real: `engine bake` and `Film`
+
+Flames, smoke and explosions made of soft dots or noise do not look like the real thing, however long their numbers are tuned: the motion is missing. So compute it once as a fluid and play it as a film:
+
+`engine bake fire src\campfire.json -Wide 1.3 -Tall 1.25` (also `smoke`, `explosion`) writes `src\campfire.json` and `src\campfire.png` and shows eight moments in one picture (`EFFECT_LOOK`).
+One to three minutes on the processor (Node 22 or later); **choose with `-Draft`** (about 10 to 30 s, coarse), then run it once without. No downloads, no pictures by others: the result is yours.
+
+```js
+import {Film, loadFilm} from '../js/engine/film.js';
+const fire = new Film(await loadFilm('./campfire.json'), {height: 1.9}); fire.position.set(0, .1, 0); scene.add(fire);   // stands on its place
+const boom = new Film(await loadFilm('./boom.json'), {height: 6}); scene.add(boom);                                      // not seen before play()
+boom.play(hitPoint);                                 // once; for several at a time have several Films of the same file
+fire.power = .4;                                     // 0..1: burns low; 0 is out
+fire.update(seconds); boom.update(seconds);          // each frame
+```
+
+- Bake: `-Wide` how broad the foot is, `-Tall`, `-Wind -1..1` (to the right of the picture when above 0), `-Wild 0..2` how torn and whirled, `-Seed` another one of the same kind. `EFFECT_HINT CUT`: too large for the picture.
+- `height` (m) is that of the whole picture; the flames of a fire reach about two thirds of it. Twice as large moves 1.4 times slower, as in nature; `speed` changes that.
+- Options: `power`, `smoke` (its colour), `colors: {edge, body, core}` of the flames, `brightness`, `opacity`, `lit` (smoke takes the light of the scene; true), `layers` (a fire is two pictures behind each other; 1 is cheaper), `start` (s): give fires side by side different ones.
+- Many small ones, each playing it over its life: `new Particles({film: await loadFilm('./boom.json'), size: 2, life: 1.5, ...})`; `color` and `lit` are for its smoke. A picture turns to the camera: from every side it looks the same.
+- A fire gives no light by itself: add a `PointLight` whose intensity flickers a little, and `looks.embers` or `looks.sparks` for sparks. Those, rain, dust and leaves are what `Particles` alone does well.
+- Memory on the GPU: a fire about 9 MB, an explosion or smoke about 27 MB; files 0.7 to 2 MB.
+
+### Looking at one effect: `engine effect`
+
+Keep each effect in a file of its own (its textures and films are waited for) and look at it alone while making it, not only inside the game:
+
+```js
+// src/effects/fire.js: the game imports it too
+import {looks} from '../../js/engine/particles.js';
+export default [{...looks.fire, scale: 1.5}, looks.embers];
+```
+
+`engine effect src\effects\fire.js` (or `view-effect.ps1 -Game . -File src\effects\fire.js`) draws it at some moments, by night and by day, beside a person of 1.7 m and
+a cube of 10 cm on tiles of 1 m, into one picture (`EFFECT_PICTURE`), and prints numbers. About 5 s, and 10 s more for the GPU time (`-NoGpu` leaves it out); the first time it builds the game.
+
+- An export is: options of `Particles` (with `rate: 0` it gets a `burst` of `-Burst 40`), an Object3D, `{object, update(seconds, camera)}`, a list of these, or a function
+  `({scene, camera, renderer}) => ...` that returns one or adds to `scene`. So an effect made of own shaders, or a class of the game, is shown as well. A function starts afresh for each showing.
+- `-Name smoke` another export, `-Times 0.1,0.2,0.3` (seconds; close together to judge a motion), `-Box -1,0,1,2` the part to look at (left, bottom, right, top in metres; else it is found),
+  `-Tone aces|agx|neutral|none` as the game's, `-Out fire.png`.
+- `EFFECT_SIZE`: metres. `EFFECT_AT`: particles, `covers` % of the picture, `white` % of its bright part that is plain white, `contrast` to what is behind it (0..255). `EFFECT_HINT` names
+  what is likely wrong: `WHITE`, `FAINT_BY_DAY`, `FAINT_BY_NIGHT`, `UNDER` the floor, `LARGE`, `MOST`. `EFFECT_UNSEEN`: nothing is seen. `EFFECT_GPU`: the time of the GPU over a screen of 1920x1080.
+- The numbers find what is broken, not what is ugly: look at the picture.
+
+### A saved game: `Save`
+
+`import {Save} from '../js/engine/save.js'`. `JSON.stringify` of a game loses vectors, `Map`, `Set` and what points to what, and gives back other objects than the ones on
+the screen. `Save` writes what the game has as it is, and puts it back into the same objects.
+
+```js
+const save = new Save('garden', {version: 2, upgrade: {1: data => { data.player.coins = data.player.money; delete data.player.money; }}});
+save.keep('player', player);                                   // an object: a mesh, a Map, an array, a class of your own
+save.keep('score', () => score, v => { score = v; });          // a variable (`let`), also one that gets a new array: enemies = enemies.filter(...)
+save.keep('trees', trees, {make: d => plant(d.kind, d.mesh ?? spot), drop: t => scene.remove(t.mesh)});   // things that come and go; also for a variable that holds one thing or null
+
+if (!save.read('auto')) startNewGame();                        // false: there is no such slot, or it cannot be used (save.problem says why); nothing has changed then
+save.write('auto', {day: 3});                                  // the second is for the list
+for (const {slot, at, info, broken} of save.list()) addButton(slot, at, info);   // the newest first
+save.reset();                                                  // everything as it was at keep(): a new game
+```
+
+- Call `keep` once the things exist, and `read` after it. What is kept after a `read` gets its saved value at that moment (`keep` returns true), so models may still be loading.
+- Saved: numbers (`NaN`, `Infinity` too), texts, `null`, `undefined`, arrays, plain objects, `Map`, `Set`, `Date`, typed arrays, the vectors, colours, boxes and matrices of three.js; of an
+  `Object3D` its position, rotation, scale, `visible`, `userData`, the fields the game added, and whether it is in its group; of a cannon-es body its place and speeds; the fields of your own
+  classes. Two things that point to the same one do so again (`player.target = enemies[2]`).
+- Left as they are, because the game's code makes them: functions, geometries, materials, textures, animations, sounds, controls, HTML, the children of a mesh, the colour or strength of a light
+  (keep them as values if they change), the copies of an `InstancedMesh`.
+- `Brains`, `World` and an `Agent` of the engine can be kept as they are (a `Brains` after its brains were added). After a `read` in the middle of a game: `await world.load(camera.position)`.
+- A list whose things have meshes needs `make` and `drop`. `read` drops everything that is there and calls `make(data, key)` for each saved thing; what it returns then gets all saved values,
+  so `make` only needs what the thing is built from. `data.mesh` is undefined. A field that is not in the save stays as `make` gave it. Vectors and plain objects in it are replaced, not filled.
+- What cannot be made again (a mesh that came after `keep`, a shot enemy that is still somebody's target) is `null` in the save, and an error names it: `SAVE_NEW`, `SAVE_FUNCTION`, `SAVE_MADE`.
+- Constants that things point to: `new Save(name, {tables: {ITEMS}})`; then `player.weapon` is `ITEMS.bow` itself again, with the numbers of today's version. Without it, it is a copy.
+- `skip: ['keys', 'game']` leaves fields of that name alone everywhere. A class with `#fields` needs `toJSON()` and `fromJSON(data)`; other classes may have them.
+- A new field that an old save does not have gets the value it had at `keep`. When something changed its name or meaning, raise `version` and add an `upgrade`. It sees the save as JSON: a vector is
+  `{"$": "Vector3", "v": [1, 2, 3]}`. A slot that this game cannot read (`SAVE_NEWER`, `SAVE_UPGRADE`, `SAVE_DAMAGED`) stays in the list with `broken`; the next `write` puts its text aside, not over it.
+- The slots are in `localStorage`: 5 million letters for all of them (about 25,000 small things). Full: `write` returns false, `problem` is `SAVE_FULL`, and the old slot is still there. 5,000 things take
+  about 0.1 s to write and 0.15 s to read, so do not write each frame.
+- `renderer`-level state, timers and animations in progress are not saved. After a `read` things may be drawn in another order (three.js orders by material number).
+
+### Several players: `Room`
+
+`import {Room} from '../js/engine/room.js'`. Do not write your own positions over `WebSocket`: the smoothing, the way back after a lost connection and who was first are done here.
+The server is `examples/js-online/server.mjs` (`node server.mjs`, nothing to install); that example is a whole game. For a shooter whose hits a server has to judge: Colyseus, `examples/js-colyseus`.
+
+```js
+const room = await Room.join('ws://localhost:8787', 'lawn', {name});    // rejects with error.code: ROOM_NO_SERVER, ROOM_FULL, ROOM_REFUSED. Play alone then
+room.share(player, () => ({running}));                                  // your own Object3D, and anything small that goes with it (which clip plays)
+room.onJoin = p => { p.object = makePerson(p.info.name); scene.add(p.object); };   // also for those who are there already
+room.onLeave = p => scene.remove(p.object);
+// each frame, after your own movement:  room.update();  then p.object stands where p is, p.data is what they gave: for (const p of room.people.values()) ...
+```
+
+- A moment (a shot, a word): `room.send(message, person?)` and `room.onMessage = (message, person) => ...`. A state (a door, a score): `room.set(key, value)`, `room.get(key)` and
+  `room.onChange = (key, value) => ...` (your own changes too); the room keeps it for those who come later, until the last player has gone. Not `set` each frame: that is what `share` is for.
+- Who picks a thing up: `if (await room.claim('nut7')) ...` is true for one player only. `room.set('nut7', undefined)` gives it free again.
+- What nobody owns (enemies, a ball, who was hit) one player looks after, the referee (`room.isHost`). They stay it while they are connected; then another player goes on:
+
+  ```js
+  const shared = room.hosted('wolf', wolf, () => ({hp, target}));   // everybody, with their own Object3D and the same name; null instead of it: gone
+  // each frame:  if (room.isHost) moveWolf(dt);  room.update();    // for the others update() moves it; shared.data is what the referee gave with it
+  room.onAsk = (question, person) => {                              // everybody sets it, it runs at the referee only. person: object, data, info, id (your own questions: room.me)
+    if (question.hit !== 'wolf' || person.object.position.distanceTo(wolf.position) > 20) return false;
+    hp -= 10; room.set('wolf hp', hp); return true;                 // the answer; a promise works too
+  };
+  if (await room.ask({hit: 'wolf'})) spark();                       // undefined: no answer (the connection was lost, 20 s)
+  room.onHost = (person, mine) => { if (mine) ({hp, target} = shared.data ?? {hp, target}); };   // you are the referee now: go on from what the last one said
+  ```
+
+  A question the referee did not answer before leaving goes to the next one: it can be judged twice, so write down what it changes (`room.set`) in the same turn as the answer.
+  Enemies that come and go: keep the list of their names in `room.set('enemies', [...])` and call `hosted` for each in `onChange`. 100 hosted things are the most.
+- `room.time` (seconds) is the same for all: moving platforms, countdowns.
+- `room.onState`: `'lost'` while it tries to come back (15 s keep the place: same `room.id`, nobody sees a leave; `p.away` is true for the others), then `'open'`. `room.close()` leaves.
+- The others are shown about 0.1 to 0.2 s late, more on an uneven connection: do not decide a hit between two fast players by it. Faster than 100 m/s counts as being put there (no drawing on the way).
+  Each player decides where they are, so this is for playing together, not proof against cheating. `position` is sent as it is in the object's parent. One object for each player.
+- On the internet: `wss:`, and `allow(name, info, request)` in the server. In `info`, messages and values come from other people: put them on the page with `textContent`, not `innerHTML`.
+
+### What is behind walls and hills: `Occlusion`
+
+`import {Occlusion} from '../js/engine/occlusion.js'` leaves out meshes, and copies of an `InstancedLod`, that are completely hidden.
+Worth it in towns, rooms and valleys; not on open sea or plains.
+
+```js
+const occlusion = new Occlusion(scene);
+occlusion.add(hill); occlusion.add(house, {geometry: box});   // what hides; box: a simple shape INSIDE the real one
+```
+
+Then render as always. The test is made for the camera of each picture on the CPU, so nothing appears late, and shadows of hidden things
+stay. It leaves out only what `frustumCulled` may (same rule for shaders that move vertices: a larger `boundingSphere` or `frustumCulled = false`).
+A shape that sticks out of what is drawn makes visible things vanish: compare the picture with `occlusion.enabled = false`. `occlusion.stats` has
+`tested`, `hidden`, `triangles`, `ms`; `trees.hidden` the copies. Hiders must be opaque (`JS_OCCLUSION_SEE_THROUGH`: give `geometry`).
+
 ### Render targets that share memory: `discardTarget`
 
 Every render target keeps its memory for good, also while nothing needs what is in it: the multisampled buffers after three.js
@@ -191,7 +508,7 @@ for (const t of [sceneRT, small, null]) discardTarget(renderer, t);   // null: t
   (ping-pong), a shadow map or mirror that is not drawn every frame, and a target that several `render()` calls still add to.
 - It is `gl.invalidateFramebuffer`, which raw WebGL2 code may call itself; browsers accept it too. three.js calls it for the
   samples on its own only on Quest. Cube, array, 3D and mipmapped targets keep their memory.
-- A draw, `readPixels` or `blitFramebuffer` that uses a target between the call and the next drawing gets zeros, and the
+- Only the engine says so when it was wrong; a browser shows what its driver left there. A draw, `readPixels` or `blitFramebuffer` that uses a target between the call and the next drawing gets zeros, and the
   `unsupported` list and stderr name it (`WEBGL2_DISCARDED_TARGET_READ`, with its size and format).
 - The engine finds places as the targets come; when a frame's order has been the same for 30 frames it computes the smallest
   arrangement and moves to it, so memory is briefly higher then. What nothing used for 120 frames is freed.
@@ -218,46 +535,123 @@ contain `libnode.dll` and run when copied elsewhere. Games of other templates ne
 ## Visible HTML (panels, info text, controls)
 
 The page's HTML is drawn by the engine UI over the canvas, from a CSS subset; text uses the engine UI font
-(Yu Gothic UI), not the CSS font-family.
+(Yu Gothic UI), or the page's own fonts (`@font-face`, below). A `font-family` that names a Windows or generic font changes nothing.
 
-- Elements: div, span, p, a, button, `input` range / checkbox / radio / button, select, label, h1–h3, b, small, nav, br, and
+- The page's own fonts (Windows): `@font-face` in `<style>` with `url()` of a TTF, OTF, WOFF or WOFF2 file of the game (put it under `src`), a `data:` or `blob:`
+  URL; `font-weight` (a range for variable fonts), `font-style`, `unicode-range`; `FontFace`, `document.fonts` (`add`, `load`, `ready`, `check`). HTML and
+  Canvas 2D use them, with widths and line heights as in Chrome. The nearest weight is taken; bold and slant are simulated when the font has none.
+  A font is read when it is first needed, in that frame (11 MB of WOFF2: about 0.2 s): `await document.fonts.load('20px Name')` while loading avoids the pause.
+  - Put the page's font first in `font-family`: the list ends at the first name that is a font of Windows or generic. Characters no font of the page has are in the engine's font.
+  - Not read: `local()`, `size-adjust`, `ascent-override` and the like, `font-feature-settings`, a style sheet from the network (a Google Fonts link: put the file in the game).
+  - macOS and iOS: `JS_FONT_UNSUPPORTED` once, and the engine's font. Check the licence of a font before it goes into a game.
+  - Errors: `JS_FETCH_NOT_FOUND ... (a font)`, `JS_FONT_INVALID` (not a font DirectWrite reads), `JS_FONT_SOURCE_UNSUPPORTED`, `JS_FONT_FACE_INVALID`.
+
+- Elements: div, span, p, a, button, `form`, `input` (text fields, range / checkbox / radio / button), `textarea`, select, label, h1–h3, b, small, nav, br, and
   `img` (PNG, JPEG, BMP, GIF; `width` / `height` attributes, `object-fit`, rounded corners; the missing side follows the shape).
-- CSS from `<style>`, `style=""` and `element.style`: position static / relative / absolute / fixed, top / left / right /
-  bottom / inset, width / height (min / max), margin, padding, box-sizing, border, border-radius (one value),
-  background-color, `linear-gradient` (vertical / horizontal), color, font-size, font-weight, `font`, line-height,
-  display block / inline / inline-block / flex / none, `hidden` (as in a browser: a `display` rule of the page wins over it),
+- CSS from `<style>`, `<link rel="stylesheet">` and `@import` (files of the game), `style=""` and `element.style`: position static / relative / absolute / fixed / sticky, top / left / right /
+  bottom / inset, width / height (min / max), margin, padding, box-sizing, border, border-radius (each corner, `across / down`, %), `filter`, `mask`,
+  background-color, `background` in layers of `url()` and gradients (`linear` at any angle, `radial`, `conic`, `repeating-`) with `background-position` / `size`
+  (`cover`, `contain`) / `repeat` (`space`, `round`) / `origin`, color, font-size, font-weight, `font`, line-height, letter-spacing,
+  display block / inline / inline-block / flex / inline-flex / grid / none, `hidden` (as in a browser: a `display` rule of the page wins over it),
   opacity, visibility, pointer-events, text-align,
-  white-space, flex-direction / grow / shrink / basis, gap, align-items, justify-content, overflow (clip), z-index,
+  white-space, word-break, overflow-wrap (lines break where Chrome breaks them, Japanese punctuation too; `<wbr>`), vertical-align (texts, pictures, buttons and inline boxes stand on one baseline as in Chrome), flex-direction / grow / shrink / basis, flex-wrap, gap, align-* / justify-* / place-*, order, overflow (clip, with the round corners of the box), z-index,
   accent-color, `box-shadow` (several, spread, `inset`), `text-shadow`, `transform` (with
-  `translate` / `rotate` / `scale`, `transform-origin`), `transition`, `animation` with `@keyframes`, `@media` width/height, `var()`. Selectors: tag, #id, .class, [attr], descendant, `>`, `:hover`,
-  `:active`, `:focus`, `:checked`, `:disabled`, `:not()`, and the structural ones as `querySelector` has them
+  `translate` / `rotate` / `scale`, `transform-origin`), `transition`, `animation` with `@keyframes`, `@media` width/height, `var()`. Selectors: tag, #id, .class, [attr], descendant, `>`, `+`, `~`, `::before` / `::after`, `:hover`,
+  `:active`, `:focus`, `:focus-visible`, `:focus-within`, `:checked`, `:disabled`, `:not()`, `:is()`, `:where()`, `:has()`, and the structural ones as `querySelector` has them
   (`:empty`, `:root`, `:first-child`, `:last-child`, `:only-child`, `:*-of-type`, `:nth-child()` and the other `:nth-*`).
   Element properties read and write their attributes as in a browser (`title`, `id`, `className`, `hidden`, `lang`,
   `dir`, `tabIndex`, input `type` / `name` / `disabled`, ...).
+- Also `float` / `clear`, columns (`column-count`, `column-width`, `column-rule`), `aspect-ratio`, `rem`, `min()` / `max()` / `clamp()`, `fit-content`,
+  `padding-block` and the other logical sides, `list-style`, `@media (prefers-reduced-motion)`.
+- `<dialog>` (`show()`, `showModal()`, `close()`, `returnValue`, `cancel`, `<form method="dialog">`, `::backdrop`; the page behind takes no input),
+  `<details>`, `<progress>`, `<meter>`, `<output>`, `<fieldset>`, lists with their markers, `<ruby>`, and 2D canvases as pictures of the page. Margins, sizes
+  and plain buttons look as in Chrome.
+- Events the page makes: `dispatchEvent(new CustomEvent(...))`, `KeyboardEvent`, `PointerEvent` ..., also on `window`. `elementFromPoint()`, `scrollHeight` and
+  `getBoundingClientRect()` right after a change give the new values. `alert()` and `confirm()` show a Windows message box (none in captures and
+  replays, where `confirm()` is false); `prompt()` answers null and is named in the log: use an `<input>` in a `<dialog>`.
+- Elements scroll as in Chrome on Windows (`overflow: auto` / `scroll`, and `hidden` from a script): the wheel (Shift: sideways), the bars, a finger, the
+  arrow / Page / Home / End / Space keys after a press in the box, `scrollTop` / `scrollLeft`, `scrollTo()` / `scrollBy()` / `scrollIntoView()`, `focus()`,
+  `scroll` / `scrollend`, `scroll-behavior`, `scroll-margin` / `padding`, `overscroll-behavior`, `touch-action`, `position: sticky`. A bar takes 15 px
+  (`scrollbar-width: thin` 10, `none` 0); style it with `scrollbar-color` or `::-webkit-scrollbar`, `-thumb` (`:hover`, `:active`), `-track`, `-corner`.
+  While the pointer is over a box the wheel goes to it, not to the canvas. The page is laid out again only when something in it changed or moves by itself (an animation, a video, a 2D canvas in the page, a text field with
+  the focus); scrolling only moves what is there. A layout of 500 rows takes about 35 ms: change long lists rarely, or keep them short.
+  Not there: scrolling of the page itself (`JS_UI_SCROLL_UNSUPPORTED`: put it in a box), `scroll-snap`, a sideways wheel or touchpad.
+- `display: grid`: `grid-template-columns` / `rows` / `areas` (px, %, `fr`, `auto`, `min-content`, `max-content`, `minmax()`, `fit-content()`, `repeat()`
+  with `auto-fill` / `auto-fit`, named lines), `grid-auto-*`, `grid-column` / `row` / `area` with `span`, gaps and alignment, as in a browser. No `subgrid`.
+- Gradients that are not along the box are made as a picture of its size: one whose size, position or colours change every frame costs
+  more than one that is moved with `transform` or faded with `opacity`.
+- `filter` (`blur`, `brightness`, `contrast`, `grayscale`, `sepia`, `saturate`, `hue-rotate`, `invert`, `opacity`, `drop-shadow`) and `mask` (layers of
+  `url()` and gradients with size, position, repeat, `composite`, `mode`) work on an element with all in it. Not applied, and named in the log: on the
+  game's canvas or an element around it (use a three.js pass), on an inline element (give it `display: inline-block`), `url()` filters.
+- A filter or a mask is made on the CPU once and kept: a still one costs nothing more, and neither does moving or fading it with `transform` / `opacity`.
+  One that changes every frame costs CPU time by its size: for a 400 x 200 panel (window at 125 %) about 2 ms a frame for colours, 4 for a mask or a
+  `blur`, 6 for a `drop-shadow`; a `blur` of the whole 1280 x 720 page about 22 ms, too much for 60 FPS: fade in a still blurred copy with `opacity` instead.
+- `<svg>` in the page (also put in with `innerHTML` or `createElementNS`): `path`, `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, `g`,
+  `use`, `symbol`, `defs`, nested `svg`, linear and radial gradients, dashes, `viewBox`, `preserveAspectRatio`, `currentColor`, `transform`, and CSS for all
+  of them (rules, transitions, `@keyframes`: `stroke-dashoffset`, `fill`, `r`, `transform` ...). Shapes take clicks and `:hover`; `getTotalLength()`,
+  `getPointAtLength()` and `getBBox()` are there. `<text>`, `<tspan>`, `<textPath>`,
+  `<clipPath>` and `<mask>` work. Not drawn, named in the log: `filter`, `marker`, `textLength`, `pattern`, `image`, `<animate>`.
+- `.svg` files work as `<img>`, backgrounds, masks and WebGL textures, drawn at the size they are shown. Give the `<svg>` a `width` and a `height` when it is a
+  texture: without them a browser uploads nothing (`JS_SVG_TEXTURE_SIZE`). As in a browser, the page's CSS and fonts do not reach into the file.
+- Tables: `<table>` with `caption`, `thead` / `tbody` / `tfoot`, `colspan` / `rowspan`, `border-collapse`, `border-spacing`, `table-layout: fixed`, and the DOM
+  (`insertRow()`, `rows`, `cells` ...). Style them with CSS: the old attributes (`border`, `cellpadding` ...) are named in the log.
+- `clip-path`: `circle()`, `ellipse()`, `inset()`, `polygon()`, `path()`, `url(#id)`; clicks follow it. `circle()`, `ellipse()` and `inset()` are cheap; other shapes
+  are made on the CPU like a mask, so animate them only on small elements.
+- `backdrop-filter` (`blur()`, `brightness()`, `saturate()` ...) blurs the game and the HTML under a panel on the GPU: 13 panels, one nearly the whole window,
+  cost about 0.7 ms a frame at 1280 x 720 on the PC it was measured on. As in Chrome it shows nothing inside an element with `opacity` below 1 or another `backdrop-filter`: fade the panel
+  itself. Not drawn inside a `filter` or a mask (named in the log). Write it without `-webkit-`.
+- An `<svg>` is drawn on the CPU at the size it is shown and kept until something in it changes: 60 still icons cost about 2 ms a frame, a 120 px gauge that
+  changes every frame about 1 ms, a 600 x 290 one about 6 ms of CPU time. To turn, move or fade a whole `<svg>`, use CSS `transform` / `opacity` on the
+  `<svg>` itself: the GPU does it without a new picture.
+- `::before` / `::after`: `content` of strings, escapes and `attr()`; `url()` and `counter()` are named in the log. Clicks go to the element.
 - Pointer over a panel goes to that element (with `:hover`); elsewhere to the canvas. A press and release on the same
   element fires `click`; button, range drag (`input`, then `change`), checkbox / radio, label → control, and select
   (an engine-drawn option list; `input` + `change`) work. The pressed element takes the focus.
+- Text fields (`<input>` of type text, search, password, number, email, tel, url, and `<textarea>`) on Windows: typing, the input method (Japanese
+  conversion in the field, the candidates beside the caret, `composition*` events, `isComposing`), selection with keys and mouse, words, undo / redo, copy / cut /
+  paste, `maxlength`, `readonly`, `disabled`, `placeholder`, `autofocus`, `selectionStart` / `setSelectionRange()` / `select()`, `beforeinput` / `input` /
+  `change`, `::placeholder`, `::selection`, `caret-color`, `outline`, `:focus-visible`. The input method is on only while a text field has the focus,
+  so game keys are never taken by it. Ignore game keys while typing: `if (e.target.matches?.('input, textarea')) return;`.
+- Forms: Enter and a `<button>` (its type is `submit` unless you write `type="button"`) send `submit`; `required`, `min`, `pattern` ... are checked,
+  `FormData(form)`, `reset()`. The page never leaves: handle `submit` in the page (otherwise `JS_FORM_SUBMIT_UNSUPPORTED`). An invalid field takes the
+  focus and `JS_FORM_INVALID` is logged; there is no message bubble. Tab moves the focus (with a visible ring; `outline: none` removes it), Enter and Space press buttons.
+- Not there: text fields on macOS and iOS (`JS_TEXT_INPUT_UNSUPPORTED` in the log), in C# `Engine.Three` pages, types date / time / color / file, `contenteditable`,
+  the resize grip of a `<textarea>` (its scroll bar is thin and not dragged), the I-beam cursor, `navigator.clipboard.readText()`.
 - Outside the subset is named once in the log, not dropped silently: `warn: JS_UI_CSS_UNSUPPORTED <property>`
-  (e.g. filter, `perspective`, letter-spacing, grid, `background-image: url()`), `JS_UI_SELECTOR_UNSUPPORTED` (`+`, `~`,
-  `::before`, other pseudo-classes: the rule is not used), `JS_UI_ELEMENT_UNSUPPORTED` (svg, video, table,
-  textarea, text inputs, a visible 2D canvas), `JS_UI_QUAD_LIMIT` (over 512 engine UI quads).
+  (e.g. `perspective`, `background-clip`, `filter: url()`), `JS_UI_SELECTOR_UNSUPPORTED` (other
+  pseudo-elements and pseudo-classes: the rule is not used), `JS_UI_ELEMENT_UNSUPPORTED` (`controls` of a video).
 - `transform` is 2D: `rotateX` / `rotateY` flatten the box as a browser does without `perspective`; `getBoundingClientRect`,
   clicks and `overflow` follow it. `animation` has every easing (also per keyframe), delay, count, direction, fill mode and
-  `animation-play-state`, and fires `animationstart` / `iteration` / `end` / `cancel`; `element.animate()` is not there.
+  `animation-play-state`, and fires `animationstart` / `iteration` / `end` / `cancel`.
+- `element.animate(keyframes, options)` as in browsers: both keyframe forms, offsets, easings, delay, count, direction, fill; `finished`, `onfinish`,
+  `play()`, `pause()`, `reverse()`, `finish()`, `cancel()`, `currentTime`, `playbackRate`, `commitStyles()`, `getAnimations()`. It needs no `transition` or
+  `@keyframes` in the page. Not there: `composite: 'add'` (named in the log, drawn as replace), scroll timelines; `getAnimations()` lists only these.
+- Building lists and menus: `cloneNode`, `<template>` with `.content`, `createDocumentFragment`, `replaceChildren`, `prepend`, `before`, `after`,
+  `replaceWith`, `replaceChild`, `firstElementChild`, `nextElementSibling` ... and `dataset`.
+- `ResizeObserver` and `IntersectionObserver` run after the frame's `requestAnimationFrame` callbacks and before it is drawn, so a renderer resized (and
+  drawn) in the callback shows in that frame; while one observes, the HTML is laid out twice a frame (a HUD of 60 boxes: about 2 ms more on the CPU; `disconnect()` ends it, and the `resize` event costs nothing). `MutationObserver` as in browsers. A canvas whose size the page's CSS gives (`width: 100%`)
+  reports it as `clientWidth` / `clientHeight`; the engine still draws the WebGL canvas over the whole window.
+- `DOMParser` reads XML, SVG and HTML, so three.js `SVGLoader`, `ColladaLoader`, `KMZLoader`, `3MFLoader`, `AMFLoader` and XML `VTKLoader` files load.
+  Not there: `XMLSerializer` (use `outerHTML`), XPath, comments in the tree.
 - `transition` moves transforms, lengths, colors, opacity, shadows, font-size and visibility on the `requestAnimationFrame` clock, with
   every easing, delay and reversal as in a browser, and fires `transitionrun` / `start` / `end` / `cancel`. Setting a value,
   reading `offsetWidth` or `getComputedStyle`, then setting another starts from the first, as in a browser. A moving
   `font-size`, image size or blur makes new textures each frame: prefer moving `transform`, `opacity` and colors.
-- Silently different: text metrics and wrapping, vertical centering instead of baselines, no parent/child margin
-  collapsing, one stacking context, linear-light blending, what a browser paints before the WebGL2 canvas (html / body
-  backgrounds) is not drawn, no keyboard default actions (Space/Enter on buttons, Tab, arrow keys on range/select),
-  no text input. `JsGameOptions.HtmlUi = false` draws only the canvas and sends every pointer event to it.
+- Silently different: text metrics, letter-spacing not drawn in the text of select / input, no parent/child margin
+  collapsing, one stacking context, what a browser paints before the WebGL2 canvas (html / body
+  backgrounds) is not drawn, no arrow keys on range / select. `JsGameOptions.HtmlUi = false` draws only the canvas and sends every pointer event to it.
 
 ## Browser surface
 
 Supported: HTML parsed into a DOM tree, events with capture/bubble (mouse events and `click` from pointers),
 `requestAnimationFrame`, `innerWidth`, `resize`, `focus` / `blur`, `location`, `console`, range/select form values,
-WebGL2 (three.js r174's use, multisampled renderbuffers, blit resolve, multiple render targets).
+WebGL2 (three.js r174's use, multisampled renderbuffers, `blitFramebuffer`, stencil, line loops, multiple render targets).
+- Stencil needs `new THREE.WebGLRenderer({stencil: true})` for the canvas or `stencilBuffer: true` on a target, as in a browser.
+- Not built in raw WebGL2: queries and transform feedback (the methods are absent). Named once under `unsupported`: a clear of an integer target
+  under a partial color mask (it writes every channel). Silently different: `checkFramebufferStatus` does not look at formats that cannot be drawn
+  into, and a cube map's mip level counts as given with its first face.
+- As in a browser, a texture with a mipmapped filter and missing mip levels draws black, and a program whose fragment shader reads a varying
+  that its vertex shader does not write fails to link.
 - Multiple render targets: `new THREE.WebGLRenderTarget(w, h, {count: n})` with `layout(location = i) out` in a GLSL3
   `ShaderMaterial`, up to `MAX_DRAW_BUFFERS` / `MAX_COLOR_ATTACHMENTS` (8, or the GPU's limit if lower). Each texture may have
   its own type (RGBA8, half, float); depth, `samples` (each target is resolved), mipmaps, blending, `clear()` and the color mask
@@ -268,9 +662,10 @@ WebGL2 (three.js r174's use, multisampled renderbuffers, blit resolve, multiple 
     (e.g. a `MeshBasicMaterial` drawn into a `count: 2` target) or `WEBGL2_DRAW_BUFFER_OUTPUT_TYPE`.
   - Throws where it is called: `WEBGL2_DRAW_BUFFERS_INVALID` (an entry other than `NONE` or its own `COLOR_ATTACHMENTi`),
     `WEBGL2_DRAW_BUFFERS_LIMIT`, `WEBGL2_COLOR_ATTACHMENT_LIMIT`, `WEBGL2_READ_BUFFER_INVALID`.
-  - Not built: integer color targets, a blend state per target
+  - Not built: a blend state per target
     (`OES_draw_buffers_indexed` is not offered), `gl_FragData` in GLSL ES 1.00, one `blitFramebuffer` into several targets.
-- Uniform blocks (`bindBufferBase` / `bindBufferRange`, 24 points), `copyBufferSubData`, `getBufferSubData` (waits for the GPU)
+- Uniform blocks (`bindBufferBase` / `bindBufferRange`, 24 points), `copyBufferSubData`, `getBufferSubData` (waits for the GPU, except for pixels that
+  `readPixels` put into a `PIXEL_PACK_BUFFER` in a frame the GPU has finished: `readRenderTargetPixelsAsync`; RGBA/UNSIGNED_BYTE only)
   and `clearBufferfv/iv/uiv/fi`. three.js's `WebGPURenderer({forceWebGL: true})` and TSL node materials (`three/webgpu`,
   `three/tsl`) run on these; there is no `navigator.gpu`. A block without a buffer of its size is not drawn and is named once:
   `WEBGL2_BLOCK_WITHOUT_BUFFER`. three.js r174's WebGL2 path resolves only the color of a multisampled target, so its
@@ -281,33 +676,44 @@ WebGL2 (three.js r174's use, multisampled renderbuffers, blit resolve, multiple 
   `cs.dispatchCompute(x, y, z)`. The engine orders dispatches and draws: no barrier calls. The same buffer can be a vertex
   attribute, so results need not come back to JavaScript. Another point throws `WEBGL2_BUFFER_BINDING_POINT`.
 - Loading: `fetch` (GET of `file:`, `data:` and `blob:` URLs, relative to the page; a missing file rejects with
-  `TypeError: Failed to fetch` and `JS_FETCH_NOT_FOUND` on the console; http(s) rejects the same way with
-  `JS_FETCH_NETWORK`: there is no network), `Blob`, `URL.createObjectURL`, `<img>` (PNG, JPEG, BMP, GIF),
+  `TypeError: Failed to fetch` and `JS_FETCH_NOT_FOUND` on the console; http(s): see Network), `Blob`, `URL.createObjectURL`, `<img>` (PNG, JPEG, BMP, GIF),
   `createImageBitmap` / `ImageBitmap` (from a Blob, `<img>`, 2D canvas or ImageBitmap; `imageOrientation`,
   `premultiplyAlpha`). three.js `TextureLoader`, `ImageBitmapLoader`, `CubeTextureLoader`, `FileLoader` and
   `GLTFLoader` (`.glb`, `.gltf` with outside `.bin` and images) work unchanged. `DRACOLoader`, `KTX2Loader` (Basis
   transcoder) and `MeshoptDecoder` work unchanged too (Draco, `KHR_texture_basisu`, `EXT_meshopt_compression`): their
   wasm decoders are in the SDK's three at `three/examples/jsm/libs/` (wasm builds only; licenses in `libs/LICENSES.md`),
   e.g. `dracoLoader.setDecoderPath('../node_modules/three/examples/jsm/libs/draco/gltf/')` from `src/index.html`.
+- Network (every platform), written as in a browser: `fetch` of http(s) (every method, headers, `FormData`, streams, `AbortSignal`),
+  `WebSocket` (text, Blob, ArrayBuffer), `XMLHttpRequest` (not synchronous), `EventSource`, `navigator.sendBeacon`; images, fonts, sounds and videos from http(s) too.
+  A failed request rejects with `TypeError: Failed to fetch` and `JS_FETCH_NETWORK` with the reason on the console (a `--capture` run then exits with 1, as for every console error).
+  Answers arrive between frames: a round trip takes one frame at least. The first frame does not wait for a server. Reload and closing the window end every request and socket.
+  - Different from a browser: no origin check, no cookies, the system's proxy settings are not used. `JS_NETWORK_BROWSER` names once per server what the browser build would
+    be refused: an answer without `Access-Control-Allow-Origin`, or `http:` / `ws:` from an https page (itch.io is one). A `content-type: application/json` or an own header
+    also makes a browser ask first with OPTIONS: the server has to answer that with `Access-Control-Allow-Headers`.
+  - Never put a secret key in the game: anyone can read it there. A score sent by a player can be made up; the server has to check what matters.
+  - Stop, named: modules and `importScripts` from http(s) (put the file in the game).
+  - iPhone, and the Mac's page on JavaScriptCore: the same, with .NET's client instead of Node's. A server in the same Wi-Fi needs `NSLocalNetworkUsageDescription` in the app's
+    `Info.plist` (the player is asked once; what was asked before the answer fails). iOS closes the connections of an app in the background: `Room` comes back by itself, a `WebSocket` of
+    your own hears `close`. TLS up to 1.2. `close()` without a code reaches the server as 1000. No workers there, so none of theirs.
 - Workers: `new Worker(url, {type})` (classic or module; file:, data: or blob: URLs, so loaders' Blob workers work),
   `postMessage` with transfer, `onmessage` / `onerror`, `terminate()`; inside: `self`, `postMessage`, `close()`,
-  `importScripts`, `fetch`, `WebAssembly`, and `console` (it reaches the page's console). Each worker is a real thread.
+  `importScripts`, `fetch`, `WebSocket`, `WebAssembly`, and `console` (it reaches the page's console). Each worker is a real thread.
   Reload and closing the window stop them; `--stats` counts them under `workers`.
 - Compressed textures: `WEBGL_compressed_texture_s3tc` (and `_srgb`), `EXT_texture_compression_bptc`,
   `EXT_texture_compression_rgtc` when the GPU has BC formats (as Chrome on Windows), with `compressedTexImage2D` /
   `compressedTexSubImage2D` (and 3D).
-- Canvas 2D subset: paths (lines, quadratic and cubic curves, arcs, ellipses, rects), transforms, fill (nonzero), stroke
-  (caps, joins), `fillRect` / `strokeRect` / `clearRect`, rect clips, CSS colors, and text: `font`, `fillText`,
-  `strokeText` (with `maxWidth`), `measureText`, `textAlign`, `textBaseline`. Fonts are the Windows fonts found by family
+- Canvas 2D: paths (with `arcTo`, `roundRect`, `Path2D`), transforms, fill (nonzero, evenodd), stroke (caps, joins, dashes), `fillRect` / `strokeRect` /
+  `clearRect`, clips of any shape, CSS colors, gradients (linear, radial, conic), patterns, shadows, `filter`, all `globalCompositeOperation`s,
+  `isPointInPath()`, and text: `font`, `fillText`,
+  `strokeText` (with `maxWidth`), `measureText`, `textAlign`, `textBaseline`. Fonts are the page's own (`@font-face`, `FontFace`) and the Windows fonts found by family
   name; the generic families map as Chrome (Japanese) maps them on Windows 11 (sans-serif → Noto Sans JP, serif → Noto
   Serif JP, monospace → MS Gothic, system-ui → Yu Gothic UI). A family Windows lacks uses the sans-serif font and is
-  named once: `JS_FONT_FALLBACK <name>`. `drawImage` (2D canvas, `<img>`, ImageBitmap; scale and move only),
+  named once: `JS_FONT_FALLBACK <name>`. `drawImage` (2D canvas, `<img>`, ImageBitmap; any transform),
   `getImageData` / `putImageData` / `createImageData`. 2D canvases, `<img>` and ImageBitmaps upload as textures.
-- `querySelector(All)`: tag, #id, .class, [attr], descendant and `>` combinators, comma lists.
+- `querySelector(All)`: tag, #id, .class, [attr], descendant, `>`, `+` and `~` combinators, comma lists, `:is()` / `:where()` / `:has()` / `:not()`.
   `element.style.setProperty` / `getPropertyValue` / `removeProperty` keep values (lil-gui works unchanged).
-Stops with a named diagnostic: Canvas 2D outside the subset (gradients, patterns, shadows, dashes, `drawImage` under a
-rotation), sibling combinators (`+`, `~`) in `querySelector`, `requestPointerLock()` on macOS (`JS_POINTER_LOCK_UNSUPPORTED`),
-a second WebGL2 canvas, video, other `blitFramebuffer` forms, Web Audio nodes outside the built set,
+Stops with a named diagnostic: Canvas 2D outside the subset (`drawImage` of the WebGL canvas, `direction: rtl`), `requestPointerLock()` on macOS (`JS_POINTER_LOCK_UNSUPPORTED`),
+a second WebGL2 canvas, Web Audio nodes outside the built set,
 `SharedWorker` / `ServiceWorker` (absent), http(s) in workers.
 Silently different (full list: engine spec `js-backend-browser-surface-v1.md`): the visible HTML above, no
 `mouseover` / `mouseenter` family, Canvas 2D antialiasing differs (text edges are thinner than Chrome's hinted glyphs; no
@@ -332,15 +738,41 @@ The ECS bridge (`js-ecs`): C# writes three.js column-major matrices for each kin
 `EcsBridge` places objects (`define(kind, {parent, create})`) or InstancedMeshes (`{instanced: true, geometry, material}`).
 The page may send integer requests back (`ecs.request`); it never changes the world directly.
 
+## Video and audio elements
+
+`<video>`, `<audio>` and `new Audio(src)` play as in a browser, on Windows and in a browser build: `play()`, `pause()`, `currentTime`, `loop`, `muted`,
+`volume`, `playbackRate`, `autoplay`, `poster`, `<source>`, the events, `requestVideoFrameCallback`. three.js `VideoTexture` and `createMediaElementSource`
+work without changes; a video is also drawn in the page (`object-fit`, round corners, transforms) and by `drawImage` / `createImageBitmap`.
+
+```js
+const video = document.createElement('video');
+video.src = 'intro.mp4'; video.muted = true; video.loop = true; await video.play();
+const map = new THREE.VideoTexture(video); map.colorSpace = THREE.SRGBColorSpace;
+```
+
+- Files: use MP4 with H.264 and AAC (every Windows and every browser reads it). WebM (VP8, VP9, AV1) and HEVC need the Windows video extensions, which a
+  player may not have: `play()` then rejects and `JS_MEDIA_LOAD_FAILED` says why. Sound files as well: MP3, WAV, OGG Vorbis, M4A.
+- The file is read on a thread of its own, three pictures ahead. A 1920x1080 film costs the page thread about 1 ms for each new picture and 8 MB of upload,
+  and about 4 ms when it is drawn in the page as HTML; its five pictures stay in memory (40 MB). `removeAttribute('src')` with `load()` lets go of them, as does dropping the element.
+- A browser plays sound only after a click or a key; the engine plays at once. For a browser build start films with sound from a click.
+- In `--capture` and `--self-test` a film goes by the fixed steps: each run shows the same pictures.
+- Not there: macOS and iOS (`JS_MEDIA_UNSUPPORTED`: `play()` rejects, so catch it and go on), the `controls` bar (make buttons with HTML),
+  subtitles (`<track>`), `srcObject`, `captureStream()`, DRM. With `playbackRate` the pitch changes too (`JS_MEDIA_PITCH`; a browser keeps it).
+
 ## Web Audio (J22)
 
 A page's `AudioContext` plays through the engine: three.js `AudioListener`, `Audio`, `PositionalAudio`, `AudioAnalyser` and
-`AudioLoader` work without changes. The graph (gain, buffer source, oscillator, panner, analyser, biquad filter) renders on a
+`AudioLoader` work without changes. The graph (gain, buffer source, oscillator with `setPeriodicWave`, panner, stereo panner,
+analyser, biquad and IIR filter, delay, convolver, compressor, wave shaper, constant source, splitter, merger) renders on a
 C# audio thread, 128 frames at a time, into WASAPI shared mode; `currentTime` counts the frames rendered. Nothing starts until
-the page makes an `AudioContext`. `decodeAudioData` reads WAV, MP3 and AAC (M4A/MP4); OGG is refused with
-`JS_AUDIO_FORMAT_UNSUPPORTED_OGG`, and other nodes with `JS_AUDIO_UNSUPPORTED_<name>`. There is no autoplay rule, and
+the page makes an `AudioContext`. `decodeAudioData` reads WAV, MP3 and AAC (M4A/MP4) and OGG Vorbis; Opus and FLAC are
+refused with `JS_AUDIO_FORMAT_UNSUPPORTED_OPUS` / `_FLAC`, and other nodes (`AudioWorklet`, `ScriptProcessor`, media streams)
+with `JS_AUDIO_UNSUPPORTED_<name>`. The graph carries two channels: a merger input past the second cannot be connected. There is no autoplay rule, and
 `HRTF` panning is equal-power.
 
+- Cost of one core per second of sound (one node, 48 kHz stereo): a 4 s reverb about 30 ms, a 4x wave shaper 25 ms, a compressor
+  5 ms. Share one reverb between sounds (a send gain for each) instead of one for each sound.
+- A long file decodes on the page thread (30 s of OGG: about 50 ms): load it before play starts.
 - macOS: the same thread writes an AudioQueue, and AudioToolbox decodes MP3 and AAC (`mode` in the summary is `audioqueue`).
 - `ENGINE_JS_AUDIO_PCM=<file.wav>`: what the first context sends to the device, as a float WAV (a reload writes `-gen2` etc.).
 - The `--stats` / `--capture` summary has an `audio` block (device, WASAPI writes, frames, allocation on the audio thread).

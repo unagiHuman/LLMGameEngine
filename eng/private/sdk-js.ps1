@@ -51,6 +51,16 @@ function Export-SdkJsPayload([string]$Dotnet){
     Copy-SdkFile (Join-Path $taskRoot 'third_party/typescript-5.7.3/typescript.js') 'tools/compute/typescript.js'
     foreach($f in 'LICENSE.txt','ThirdPartyNoticeText.txt'){Copy-SdkFile (Join-Path $taskRoot "third_party/typescript-5.7.3/$f") "notices/typescript-5.7.3/$f"}
     Copy-SdkFile (Join-Path $PSScriptRoot '../binary-sdk/publish-js-web.ps1') 'publish-js-web.ps1'
+    # The npm packages a game imports, as a browser would load them (development tool, on the engine's own libnode).
+    foreach($f in 'run.mjs','trace.mjs'){Copy-SdkFile (Join-Path $taskRoot "tools/packages/$f") "tools/packages/$f"}
+    # One effect of a game alone, as a picture with numbers (js/engine/effect.js).
+    Copy-SdkFile (Join-Path $PSScriptRoot '../binary-sdk/view-effect.ps1') 'view-effect.ps1'
+    # A fire, a smoke or an explosion computed as a fluid into the film of js/engine/film.js (Node).
+    Copy-SdkFile (Join-Path $PSScriptRoot '../binary-sdk/bake-effect.ps1') 'bake-effect.ps1'
+    Copy-SdkFile (Join-Path $PSScriptRoot '../../tools/effect/bake.mjs') 'tools/effect/bake.mjs'
+    # One large glTF file into the squares of js/engine/world.js (Node).
+    Copy-SdkFile (Join-Path $PSScriptRoot '../binary-sdk/split-world.ps1') 'split-world.ps1'
+    foreach($f in 'split.mjs','images.mjs'){Copy-SdkFile (Join-Path $PSScriptRoot "../../tools/world/$f") "tools/world/$f"}
     Write-SdkJsProps
     Write-SdkText 'NuGet.js.Config' @'
 <?xml version="1.0" encoding="utf-8"?>
@@ -111,7 +121,8 @@ function Write-SdkJsProps {
     <Content Include="src/**" Exclude="src/**/*.compute.ts" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="$(EngineBinarySdkRoot)js/engine/**" Link="js/engine/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="$(_EngineJsThree)**" Exclude="$(_EngineJsThree)README.md;$(_EngineJsThree)SHA256SUMS.txt" Condition="'$(_EngineJsThree)' != ''" Link="node_modules/three/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="node_modules/**" Condition="'$(_EngineJsThree)' == ''" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- the game's other npm packages: build-game.ps1 puts what its pages import into the product (tools/packages). -->
+    <Content Include="node_modules/three/**" Condition="'$(_EngineJsThree)' == ''" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="$(EngineBinarySdkRoot)shaders/forward.*;$(EngineBinarySdkRoot)shaders/shadow.*;$(EngineBinarySdkRoot)shaders/ui.*;$(EngineBinarySdkRoot)shaders/ui-overlay.*" Link="shaders/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="$(EngineBinarySdkRoot)shaders/material-default/**" Link="shaders/material-default/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>

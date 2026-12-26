@@ -1,0 +1,12 @@
+import {g, R, G, Z, px, check} from '../common.js';
+const b=g.createBuffer();g.bindBuffer(g.ARRAY_BUFFER,b);
+g.bufferData(g.ARRAY_BUFFER,new Uint8Array(G),g.DYNAMIC_DRAW);
+g.bufferData(g.ARRAY_BUFFER,4,g.DYNAMIC_DRAW);
+const rgba=new Uint8Array(4);g.getBufferSubData(g.ARRAY_BUFFER,0,rgba);
+check('same-size bufferData',[...rgba],Z);
+const t=g.createTexture();g.bindTexture(g.TEXTURE_2D,t);
+const define=a=>g.texImage2D(g.TEXTURE_2D,0,g.RGBA8,1,1,0,g.RGBA,g.UNSIGNED_BYTE,a);
+define(new Uint8Array(R));define(null);
+g.bindFramebuffer(g.FRAMEBUFFER,g.createFramebuffer());
+g.framebufferTexture2D(g.FRAMEBUFFER,g.COLOR_ATTACHMENT0,g.TEXTURE_2D,t,0);
+check('same-size texImage2D null',px(),Z);

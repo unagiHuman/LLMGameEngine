@@ -10,7 +10,12 @@ using VkBuffer=Silk.NET.Vulkan.Buffer;
 
 namespace Engine.Rendering.Vulkan;
 
-public sealed record UiOverlayShaderPaths(string Vertex,string Fragment);
+public sealed record UiOverlayShaderPaths(string Vertex,string Fragment)
+{
+    /// <summary>For CSS backdrop-filter: ui-overlay.blur.frag.spv and ui-overlay.backdrop.frag.spv.</summary>
+    public string? Blur { get; init; }
+    public string? Backdrop { get; init; }
+}
 public sealed record ForwardShaderPaths(string Vertex,string Fragment,string ShadowVertex,string UiVertex,string UiFragment,string ReflectionJson)
 { public DriverPipelineCacheBudget? PipelineCacheBudget {get;init;} internal string? PipelineCacheIdentity {get;init;} public uint? PhysicalDeviceIndex {get;init;} public UiOverlayShaderPaths? OverlayShaders {get;init;} public MaterialShaderPackage? MaterialPackage { get; init; } public MaterialProgramLibrary? MaterialPrograms { get; init; } internal SpirvAsset? OwnedUiVertex { get; init; } internal SpirvAsset? OwnedUiFragment { get; init; } public byte[]? InitialForwardFragmentPayload{get;init;} public string? InitialForwardFragmentSourceSha256{get;init;} public bool HardwareSrgbTextures=>MaterialPackage is not null;
   /// <summary>Opt in to the fixed Forward FXAA compute product. Null retains the original direct Forward path.</summary>
@@ -461,7 +466,7 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             if(_timestampBits>0){var create=new QueryPoolCreateInfo{SType=StructureType.QueryPoolCreateInfo,QueryType=QueryType.Timestamp,QueryCount=_defaultFxaaShaderPath is null?8u:12u};Check(_vk.CreateQueryPool(_device,in create,null,out _queries),"CreateQueryPool");Created();}
             if(settings is not null)CreateRenderPipeline();if(_defaultFxaaShaderPath is not null)CreateDefaultFxaa();CreateUiOverlay();
             InitializationStage("render-pipeline",ref initializationStage);
-            SaveDriverPipelineCache();
+            if(_frameRecorder is null)SaveDriverPipelineCache(); // With a recorder: at the end, with the recorder's own pipelines (Dispose).
             InitializationStage("driver-cache-save",ref initializationStage);_initializing=false;
             if(DistributionResourceAudit.Enabled){DistributionResourceAudit.RendererStarted();_distributionAuditRegistered=true;}
             _frameRecorder?.Attach(this);
@@ -776,6 +781,8 @@ public sealed unsafe partial class ForwardRenderer:IDisposable
             if(_fence.Handle!=0){_vk.DestroyFence(_device,_fence,null);Destroyed();}if(_commandPool.Handle!=0){_vk.DestroyCommandPool(_device,_commandPool,null);Destroyed();}
             foreach(var buffer in _buffers.ToArray())Free(buffer);
             foreach(var image in _images.ToArray())Free(image);
+            // A frame recorder creates its pipelines while it draws, long after the constructor: they are kept here.
+            if(_frameRecorder is not null&&result==Result.Success)SaveDriverPipelineCache();
             DestroyDriverPipelineCache();
             if (_developmentDevice is null)
             {

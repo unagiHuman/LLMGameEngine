@@ -2,7 +2,8 @@
 
 Plain three.js; the same files run in a browser. `src/character.js` is the movement (copy it into a game), `src/model.js` an
 animated model on it, `src/pose.js` its feet on steps and slopes, its look and its lean, `src/hero.glb` that model,
-`src/index.js` the keyboard, mouse and gamepad and the camera, `src/level.js` a small test level.
+`src/index.js` the keyboard, mouse and gamepad and the camera, `src/touch.js` a stick, a look area and a jump button for fingers,
+`src/level.js` a small test level.
 
 ```powershell
 & "$sdk/new-game.ps1" -Template js-three -Name Walker -OutputDirectory C:\games\Walker

@@ -32,16 +32,18 @@ public sealed class WebGl2CommandFrame
     public double GpuMilliseconds { get; internal set; }
     /// <summary>GPU time of each section of this frame in record order (label, ms), when <see cref="WebGl2BackendOptions.PassTimestamps"/> is on.</summary>
     public IReadOnlyList<KeyValuePair<string, double>> GpuSections { get; internal set; } = [];
-    public bool Completed { get; internal set; }
+    public bool Completed { get => completed; internal set => completed = value; }
+    private volatile bool completed; // the game thread also polls it (TakePacked)
     /// <summary>Render thread: when the engine observed this frame's fence (Stopwatch ticks).</summary>
     public long CompletedTicks { get; internal set; }
     internal unsafe byte* ReadbackPointer;
-    internal int ReadbackBytes;
+    internal int ReadbackBytes; internal (int x, int y, int w, int h, int row)? ReadbackPart;
     /// <summary>Copies the readPixels result of this frame (valid after its completion).</summary>
     public unsafe void CopyReadback(Span<byte> destination)
     {
         if (!Completed || ReadbackPointer == null) throw new InvalidOperationException("WEBGL2_READBACK_NOT_READY");
-        new ReadOnlySpan<byte>(ReadbackPointer, ReadbackBytes).CopyTo(destination);
+        if (ReadbackPart is not { } part) { new ReadOnlySpan<byte>(ReadbackPointer, ReadbackBytes).CopyTo(destination); return; }
+        for (int r = 0; r < part.h; r++) { int at = (part.y + r) * part.row + part.x; new ReadOnlySpan<byte>(ReadbackPointer + at, part.w).CopyTo(destination[at..]); }
     }
 }
 
@@ -64,6 +66,16 @@ public sealed record WebGl2BackendOptions
     /// <summary>A shader package (<see cref="WebGl2Backend.WriteShaderPackage"/>) to read instead of translating GLSL. Required on iOS.
     /// A shader that is not in it fails to link with WEBGL2_SHADER_NOT_PACKAGED. The SPIR-V disk cache is not used with it.</summary>
     public string ShaderPackage { get; init; }
+    /// <summary>Windows and macOS: <see cref="ShaderPackage"/> only saves time. A shader that is not in it is translated as without
+    /// one, and a package that cannot be read or is of another engine version is not used (<see cref="WebGl2Backend.ShaderPackageSummary"/>).</summary>
+    public bool ShaderPackageOptional { get; init; }
+    /// <summary>With <see cref="ShaderPackage"/>: a list of the game's pipelines (<see cref="WebGl2Backend.WritePipelineList"/>). They are made on
+    /// several threads from the start on, while the page loads. Not there: each is made when it is first drawn with.</summary>
+    public string PipelineList { get; init; }
+    /// <summary>With <see cref="PipelineList"/>: the engine output's height, which is part of the pipelines that draw straight into it. With another one they are made on demand.</summary>
+    public int OutputHeight { get; init; }
+    /// <summary>Remember the pipelines in use for <see cref="WebGl2Backend.WritePipelineList"/>.</summary>
+    public bool RecordPipelines { get; init; }
     /// <summary>Diagnostics: a GPU timestamp at every section of the frame (render pass, clear, resolve, mipmap, upload,
     /// output), read into <see cref="WebGl2CommandFrame.GpuSections"/>. Off by default. Timestamps serialize the sections.</summary>
     public bool PassTimestamps { get; init; }
@@ -135,6 +147,16 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
     /// <summary>Game thread: adds the SPIR-V of every shader linked so far to a package file for <see cref="WebGl2BackendOptions.ShaderPackage"/>
     /// (an existing package at that path is kept and extended). Returns the number of shaders in the file.</summary>
     public int WriteShaderPackage(string path) => compiler.WritePackage(path);
+    /// <summary>With <see cref="WebGl2BackendOptions.RecordPipelines"/>, between two frames: adds the pipelines used so far to a list for
+    /// <see cref="WebGl2BackendOptions.PipelineList"/> (an existing one at that path is kept and extended). Returns how many are in it.</summary>
+    public int WritePipelineList(string path) { lock (frames) return Engine.Rendering.WebGL2.PipelineList.Write(path, used ?? throw new InvalidOperationException("WEBGL2_PIPELINES_NOT_RECORDED: set WebGl2BackendOptions.RecordPipelines")); }
+    private readonly List<string> used; private readonly string listPath; private readonly int outputHeight; private PipelineList prepared;
+    /// <summary>The work of <see cref="WebGl2BackendOptions.PipelineList"/> so far, or null without one.</summary>
+    public string PipelineListSummary => prepared is not { } l ? null : string.Create(System.Globalization.CultureInfo.InvariantCulture,
+        $"{l.Made}/{l.Count} made{(l.Seconds > 0 ? $" in {l.Seconds:F1} s" : "")}, {l.Taken} taken, {l.Waited} waited for ({l.WaitedMilliseconds:F0} ms), {l.Failed} failed{(l.Problem != null ? ": " + l.Problem : "")}; on demand {PipelineCreateMilliseconds:F0} ms");
+    /// <summary>Shaders in the shader package, those read from it and those that were not in it, or null without one.</summary>
+    public Dictionary<string, object> ShaderPackageSummary() => compiler.PackageNote is { } note ? new() { ["notUsed"] = note }
+        : compiler.PackageCount == 0 ? null : new() { ["shaders"] = compiler.PackageCount, ["read"] = compiler.PackageHits, ["notInPackage"] = compiler.PackageMisses };
     /// <summary>SPIR-V disk cache counters, or null when it is off.</summary>
     public Dictionary<string, object> SpirvCacheSummary() => compiler.Disk is not { } d ? null : new()
     {
@@ -165,7 +187,8 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
         initialWidth = options.CanvasWidth; initialHeight = options.CanvasHeight; glslDirectory = options.GlslDirectory; wholeFrame = options.DrawsWholeFrame;
         UnfusedArithmetic = options.UnfusedArithmetic
             ?? (AppContext.TryGetSwitch("Engine.WebGL2.AllowContraction", out bool fused) ? !fused : !AppleHost.IsCurrent);
-        compiler = new ShaderCompiler(options.SpirvCacheDirectory, options.SpirvCacheMaxBytes, UnfusedArithmetic, options.ShaderPackage);
+        compiler = new ShaderCompiler(options.SpirvCacheDirectory, options.SpirvCacheMaxBytes, UnfusedArithmetic, options.ShaderPackage, options.ShaderPackageOptional);
+        listPath = options.PipelineList; outputHeight = options.OutputHeight; used = options.RecordPipelines ? [] : null;
         request = new("WebGL2 backend", true, true, true, options.AdditionalDeviceExtensions?.ToArray());
         if (glslDirectory != null) Directory.CreateDirectory(glslDirectory);
     }
@@ -184,10 +207,12 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
         {
             gpu = new Gpu(renderer, Owner) { Timing = timing, DrawTiming = drawTiming, WholePasses = wholePasses };
             deviceKey = renderer.RecorderDeviceKey;
+            // Half of the processors, and one for the page. The graphics system's own compiler does most of it, in its own process.
+            if (compiler.Package != null && File.Exists(listPath)) prepared = new(gpu, compiler.Package, listPath, outputHeight, Math.Clamp(Environment.ProcessorCount - 2, 1, 4));
             var lim = gpu.Props.Limits;
             info = Json(new()
             {
-                ["device"] = gpu.DeviceName,
+                ["device"] = gpu.DeviceName, ["motion"] = SupportsMotion(gpu),
                 ["driver"] = gpu.Driver,
                 // J23: the compressed texture families the device samples (WEBGL_compressed_texture_s3tc, ..._s3tc_srgb,
                 // EXT_texture_compression_bptc, ..._rgtc, WEBGL_compressed_texture_astc), comma separated.
@@ -238,6 +263,29 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
         return Executor.ProgramInfo(p);
     }
 
+    /// <summary>Game thread, before a program's first draw into a target with motion (ENGINE_motion): "" or why it cannot write motion.</summary>
+    public string LinkMotion(int id, string vertexSource, string fragmentSource)
+    {
+        var p = (linking ?? programs)[id];
+        p.Motion = Executor.LinkMotion(compiler, p, vertexSource, fragmentSource, LinkNotes, ProgramLog, glslDirectory, out var why);
+        return p.Motion != null ? "" : why;
+    }
+
+    /// <summary>Game thread, before the first upscale (ENGINE_upscale): its shaders. Throws when they cannot be compiled.</summary>
+    public void LinkUpscale() => upscale ??= new UpscaleCode(compiler);
+    private volatile UpscaleCode upscale;
+
+    /// <summary>Game thread: the pixels of a readPixels into a PIXEL_PACK_BUFFER (its serial), from byte <paramref name="from"/> of
+    /// them. False while the GPU has not finished that frame: getBufferSubData then waits, as in WebGL2.</summary>
+    public unsafe bool TakePacked(int serial, int from, Span<byte> destination)
+    {
+        if (!packed.TryGetValue(serial, out var p) || !p.Frame.Completed || (ulong)from + (ulong)destination.Length > p.Size) return false;
+        new ReadOnlySpan<byte>((byte*)p.Pointer + from, destination.Length).CopyTo(destination);
+        return true;
+    }
+    internal readonly record struct PackedRead(WebGl2CommandFrame Frame, nint Pointer, ulong Size);
+    private readonly ConcurrentDictionary<int, PackedRead> packed = new();
+
     /// <summary>Game thread: queue one frame's commands. Submit one engine frame per queued command frame.</summary>
     public void Enqueue(WebGl2CommandFrame frame)
     {
@@ -264,19 +312,19 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
         gpu.BeginSlot(slot, frame.Command);
         frames.TryDequeue(out var work);
         if (work != null && work.ResetContext) ResetContext(work.Programs);
-        executor ??= new Executor(gpu, id => programs[id], initialWidth, initialHeight) { UsesTransientTargets = transientTargets, Breakdown = breakdown ? new long[Executor.BreakdownNames.Length] : null };
-        executor.NewCommands();
+        executor ??= new Executor(gpu, id => programs[id], initialWidth, initialHeight) { Forgotten = p => ((ICollection<KeyValuePair<int, GlProgram>>)programs).Remove(new(p.Id, p)), UsesTransientTargets = transientTargets, Breakdown = breakdown ? new long[Executor.BreakdownNames.Length] : null };
+        executor.NewCommands(); executor.UpscaleCode = upscale; executor.Prepared = prepared; executor.PipelineNames = used;
         if (wholeFrame) executor.BeginOutput(frame.Output, frame.Width, frame.Height, frame.OutputLayout);
         if (work != null)
         {
             work.Slot = slot; work.RecordStartTicks = start;
-            executor.ReadbackPtr = null; executor.ReadbackBytes = 0;
+            executor.ReadbackPtr = null; executor.ReadbackBytes = 0; executor.Work = work; executor.Packed = packed;
             lock (frames)
             {
                 foreach (var segment in work.Overflow) executor.Execute(segment.Span, work.Arena.Span, work.ArenaApart);
                 executor.Execute(work.Words.Span, work.Arena.Span, work.ArenaApart);
             }
-            work.ReadbackPointer = executor.ReadbackPtr; work.ReadbackBytes = executor.ReadbackBytes;
+            work.ReadbackPointer = executor.ReadbackPtr; work.ReadbackBytes = executor.ReadbackBytes; work.ReadbackPart = executor.ReadbackPart;
         }
         if (wholeFrame) executor.EndOutput(); else executor.CopyCanvasTo(frame.Output, frame.Width, frame.Height);
         executor.EndFrame(partOfFrame: work is null or { ReadbackBytes: > 0 });
@@ -311,6 +359,7 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
     internal override void Detach(ForwardRenderer renderer)
     {
         if (Detached) return;
+        prepared?.Dispose();
         executor?.Dispose();
         gpu?.Dispose();
         executor = null;
@@ -320,6 +369,13 @@ public sealed class WebGl2Backend : ForwardFrameRecorder
     /// <summary>Releases the shader compiler (after the presenter is disposed).</summary>
     public void DisposeCompiler() => compiler.Dispose();
 
+    // ENGINE_motion and ENGINE_upscale: checked on Windows only so far. 16 more vertex attributes; FSR 2 writes r8, rg8, r16f and rg16f images.
+    private static unsafe bool SupportsMotion(Gpu gpu)
+    {
+        if (!OperatingSystem.IsWindows() || gpu.Props.Limits.MaxVertexInputAttributes < 32 || gpu.Props.Limits.MaxVertexInputBindings < 32) return false;
+        PhysicalDeviceFeatures f; gpu.vk.GetPhysicalDeviceFeatures(gpu.Phys, &f);
+        return f.ShaderStorageImageExtendedFormats;
+    }
     private static int MaxColorTargets(in PhysicalDeviceLimits lim) =>
         (int)Math.Min(Executor.MaxColorAttachments, Math.Min(lim.MaxColorAttachments, lim.MaxFragmentOutputAttachments));
 

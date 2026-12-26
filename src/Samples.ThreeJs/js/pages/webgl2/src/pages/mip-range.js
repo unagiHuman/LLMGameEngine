@@ -1,0 +1,15 @@
+import {g, R, G, B, K, check, px, program, draw} from '../common.js';
+const T = g.TEXTURE_2D, solid = (n, c) => new Uint8Array(n * n * 4).map((_, i) => c[i % 4]), read = lod => { g.uniform1f(at, lod); draw(); return px(); };
+const p = program('uniform sampler2D u;uniform float l;out vec4 o;void main(){o=textureLod(u,vec2(.5),l);}'), at = g.getUniformLocation(p, 'l');
+const make = () => { g.bindTexture(T, g.createTexture()); g.texParameteri(T, g.TEXTURE_MIN_FILTER, g.NEAREST_MIPMAP_NEAREST); g.texParameteri(T, g.TEXTURE_MAG_FILTER, g.NEAREST); }, image = (l, n, c) => g.texImage2D(T, l, g.RGBA8, n, n, 0, g.RGBA, g.UNSIGNED_BYTE, c && solid(n, c));
+make(); [[4, R], [2, G], [1, B]].forEach(([n, c], l) => image(l, n, c)); check('whole chain', [0, 1, 2].map(read), [R, G, B]);
+g.texParameteri(T, g.TEXTURE_BASE_LEVEL, 1); check('from level 1', [0, 1, 2].map(read), [G, B, B]);
+g.texParameteri(T, g.TEXTURE_MAX_LEVEL, 1); check('level 1 only', [0, 2].map(read), [G, G]);
+g.texParameteri(T, g.TEXTURE_BASE_LEVEL, 0); check('up to level 1', [0, 2].map(read), [R, G]);
+make(); image(0, 4, R); image(1, 2, G); check('a level missing', read(0), K); g.texParameteri(T, g.TEXTURE_MAX_LEVEL, 1); check('not asked for', [0, 1].map(read), [R, G]);
+make(); image(0, 4, R); g.texParameteri(T, g.TEXTURE_MIN_FILTER, g.LINEAR); check('no mipmaps wanted', read(0), R);
+make(); image(0, 4, R); g.generateMipmap(T); check('generated', [0, 2].map(read), [R, R]);
+make(); g.texStorage2D(T, 3, g.RGBA8, 4, 4); [[4, R], [2, G], [1, B]].forEach(([n, c], l) => g.texSubImage2D(T, l, 0, 0, n, n, g.RGBA, g.UNSIGNED_BYTE, solid(n, c))); g.texParameteri(T, g.TEXTURE_BASE_LEVEL, 1); check('storage from level 1', [0, 1].map(read), [G, B]);
+g.texParameterf(T, g.TEXTURE_BASE_LEVEL, 0); g.texParameterf(T, g.TEXTURE_MIN_LOD, 1); check('no finer than 1', read(0), G);
+const q = program('uniform highp sampler2DArray u;out vec4 o;void main(){o=textureLod(u,vec3(.5,.5,1.),1.);}'), A = g.TEXTURE_2D_ARRAY; g.bindTexture(A, g.createTexture());
+g.texImage3D(A, 0, g.RGBA8, 2, 2, 2, 0, g.RGBA, g.UNSIGNED_BYTE, new Uint8Array([...solid(2, R), ...solid(2, G)])); g.generateMipmap(A); draw(); check('array with mipmaps', px(), G);

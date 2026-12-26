@@ -16,7 +16,9 @@ internal static class App
 
 internal class FoxForest : JsIosGame
 {
-    protected override JsScreenGameOptions Options => base.Options with { Game = new() { Setup = page => page.SetGlobal("showLicenses", JSValue.CreateFunction("showLicenses", _ =>
+    // --query "?server=ws://192.168.1.5:8787": the page's location.search, for another page than the forest (run-probe.sh --query).
+    private static string Query() { string[] all = Foundation.NSProcessInfo.ProcessInfo.Arguments; int at = Array.IndexOf(all, "--query"); return at > 0 && at + 1 < all.Length ? all[at + 1] : ""; }
+    protected override JsScreenGameOptions Options => base.Options with { Query = Query(), Game = new() { Setup = page => page.SetGlobal("showLicenses", JSValue.CreateFunction("showLicenses", _ =>
     {
         IosGameHost.ShowText("ライセンス", File.ReadAllText(Path.Combine(IosGameHost.BundleDirectory, "THIRD-PARTY-NOTICES.txt")), "閉じる");
         return JSValue.Undefined;

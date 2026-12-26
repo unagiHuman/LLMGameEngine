@@ -30,6 +30,7 @@ trees.update(camera, renderer);
 
 - `meshes[level]` は `InstancedMesh`。`receiveShadow` や `renderOrder` はここに指定する。
 - `setVisibleAt(i, bool)`。当たり判定は `indexOf(raycast の結果)` で元の番号が分かる（描いている物にだけ当たる）。
+- 壁や丘の裏の物を省くには、scene に `Occlusion`（[js-occlusion-v1](js-occlusion-v1.md)）を置く。
 - 近い物から順に描く。半透明の重なり順には向かない。
 - 細かさの切り替えは、行き来でちらつかないよう 13 % の幅を持つ。切り替えを徐々に混ぜる機能は無い。
 - group の移動・回転・均一な拡大に対応。均一でない拡大は、1 個ごとの行列で行う。

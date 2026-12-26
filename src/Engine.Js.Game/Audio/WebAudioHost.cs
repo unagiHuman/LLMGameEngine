@@ -24,7 +24,8 @@ internal sealed class WebAudioHost : IDisposable
     private readonly List<Context> contexts = [];
     private readonly bool stepped;
     private readonly string tapPath;
-    private static (double Rate, string Device)? probed;
+    // The device's rate is asked for while the page loads (opening Windows' audio takes some 70 ms); a page without sound does not wait for it.
+    private static Task<(double Rate, string Device)> probed;
     public int Decoded, DecodeFailures, OfflineRenders;
     private readonly float[] stepLeft = new float[WebAudioGraph.Quantum], stepRight = new float[WebAudioGraph.Quantum], stepMix = new float[WebAudioGraph.Quantum * 2];
 
@@ -32,6 +33,7 @@ internal sealed class WebAudioHost : IDisposable
     public WebAudioHost(bool stepped, int generation = 1)
     {
         this.stepped = stepped;
+        if (!stepped) probed ??= Task.Run(WasapiOutput.Probe);
         string tap = Environment.GetEnvironmentVariable("ENGINE_JS_AUDIO_PCM");
         tapPath = string.IsNullOrEmpty(tap) || generation <= 1 ? tap : Path.ChangeExtension(tap, null) + "-gen" + generation + Path.GetExtension(tap);
     }
@@ -67,6 +69,37 @@ internal sealed class WebAudioHost : IDisposable
             c.Graph.Post(new AudioCommand { Op = AudioOp.Attr, A = node, B = 0, Obj = data });
             return JSValue.Undefined;
         });
+        // What a node needs beside numbers, made ready here on the page's thread. kind 0: the impulse response of a convolver (channels
+        // or null; x: normalize); 1: a wave shaper's curve (or null); 2: IIR coefficients (feedforward then feedback; x: how many feedforward);
+        // 3: a periodic wave (real and imaginary parts one after the other; x: normalize); 4: a value curve of param i from time x for y seconds;
+        // 5: a wave shaper's oversampling (x: 1, 2 or 4).
+        o["data"] = JSValue.CreateFunction("data", a =>
+        {
+            var g = contexts[a[0].GetValueInt32()].Graph; int node = a[1].GetValueInt32(), kind = a[2].GetValueInt32(), i = a[4].GetValueInt32(); double x = a[5].GetValueDouble(), y = a[6].GetValueDouble();
+            var c = new AudioCommand { Op = AudioOp.Attr, A = node, X = x }; bool none = a[3].IsNull();
+            switch (kind)
+            {
+                case 0:
+                    if (none) break;
+                    var response = new float[a[3].GetArrayLength()][]; for (int k = 0; k < response.Length; k++) response[k] = a[3][k].GetTypedArrayData<float>().ToArray();
+                    c.Obj = new ConvolverNode.Kernel(response, g.SampleRate, x != 0); break;
+                case 1: if (!none) c.Obj = a[3].GetTypedArrayData<float>().ToArray(); break;
+                case 2: c.Obj = a[3].GetTypedArrayData<double>().ToArray(); break;
+                case 3: var all = a[3].GetTypedArrayData<float>(); c.B = 1; c.Obj = new WaveTable(all[..(all.Length / 2)].ToArray(), all[(all.Length / 2)..].ToArray(), g.SampleRate, x != 0); break;
+                case 4: c.Op = AudioOp.Param; c.B = i; c.C = (int)AudioEvent.Curve; c.Y = y; c.Obj = a[3].GetTypedArrayData<float>().ToArray(); break;
+                case 5: c.B = 1; c.Obj = WaveShaperNode.MakeStages((int)x); break;
+            }
+            g.Post(c);
+            return JSValue.Undefined;
+        });
+        // getFrequencyResponse of a biquad filter: b0, b1, b2, a1, a2 into the array.
+        o["biquad"] = JSValue.CreateFunction("biquad", a =>
+        {
+            var to = a[6].GetTypedArrayData<double>();
+            (to[0], to[1], to[2], to[3], to[4]) = BiquadNode.Coefficients(a[0].GetValueInt32(), a[1].GetValueDouble(), a[2].GetValueDouble(), a[3].GetValueDouble(), a[4].GetValueDouble(), a[5].GetValueDouble());
+            return JSValue.Undefined;
+        });
+        o["reduction"] = JSValue.CreateFunction("reduction", a => (double)((contexts[a[0].GetValueInt32()].Graph.Find(a[1].GetValueInt32()) as DynamicsCompressorNode)?.Reduction ?? 0));
         o["time"] = JSValue.CreateFunction("time", a => contexts[a[0].GetValueInt32()].Graph.CurrentTime);
         o["param"] = JSValue.CreateFunction("param", a =>
         {
@@ -131,6 +164,13 @@ internal sealed class WebAudioHost : IDisposable
         return o;
     }
 
+    /// <summary>A media element's sound becomes a node of a context (js/engine/audio.js made its number).</summary>
+    public void Attach(int context, int node, MediaTrack track)
+    {
+        var c = contexts[context]; if (c.Closed) return;
+        var n = new MediaStreamNode(c.Graph, node, track); c.Graph.Post(new AudioCommand { Op = AudioOp.Create, A = node, Obj = n }); track.Reader = n;
+    }
+
     private JSValue Create(double rate, bool offline)
     {
         var c = new Context { Offline = offline };
@@ -139,13 +179,13 @@ internal sealed class WebAudioHost : IDisposable
             if (rate <= 0)
             {
                 // Chrome: the device's mix rate. A fixed-step run does not open the device; it still asks for its rate.
-                probed ??= WasapiOutput.Probe();
-                rate = probed.Value.Rate;
+                probed ??= Task.Run(WasapiOutput.Probe);
+                rate = probed.GetAwaiter().GetResult().Rate;
             }
             c.Graph = new WebAudioGraph(rate);
             bool first = !contexts.Exists(x => !x.Offline);
             if (stepped) { c.Stepped = true; if (first && !string.IsNullOrEmpty(tapPath)) c.Tap = new PcmTap(tapPath) { Rate = (int)rate }; }
-            else { c.Output = WasapiOutput.Start(c.Graph, first ? tapPath : null); if (held) c.Output.Hold(true); }
+            else { c.Output = WasapiOutput.Start(c.Graph, first ? tapPath : null, wait: !OperatingSystem.IsWindows()); if (held) c.Output.Hold(true); }
         }
         else c.Graph = new WebAudioGraph(rate);
         contexts.Add(c);

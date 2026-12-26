@@ -36,26 +36,38 @@ public sealed unsafe partial class ForwardRenderer
         return upload;
     }
 
-    // A baked label has a new content key but normally keeps its sampler and image layout.
-    // Only the retired slot's staging bytes change here. Keep the old key until submission
+    // A baked label or the picture of a film has a new content key but normally keeps its sampler and image layout: each new
+    // texture takes the image of one that is no longer wanted, when all of both pair up.
+    // Only the retired slot's staging bytes change here. Keep the old keys until submission
     // so a rejected frame cannot claim that its pixels are already on the device.
     private bool TryStageOverlayReplacement(GpuFrameSlot slot, UiLayer layer)
     {
-        if (layer.LiveCoverage is not null || _overlayWanted.Count != 1 || _overlayTextures.Count != 1)
-            return false;
-        var next = layer.Quads[0].Texture;
-        if (next.IsBlockCompressed || next.MipCount != 1) return false;
-        foreach (var (key, old) in _overlayTextures)
+        if (layer.LiveCoverage is not null || _overlayWanted.Count != _overlayTextures.Count) return false;
+        bool live = _liveHud is not null; // its image holds other pixels than its key says
+        var free = new List<string>();
+        foreach (string key in _overlayTextures.Keys) if (live || !_overlayWanted.Contains(key)) free.Add(key);
+        var pairs = new Dictionary<string, (string Old, Texture2DAsset Next, ulong Offset)>(StringComparer.Ordinal);
+        ulong bytes = 0;
+        foreach (var quad in layer.Quads)
         {
-            var image = old.Target.Image;
-            if (image.Width != next.Width || image.Height != next.Height || image.MipLevels != 1 ||
-                image.Format != TextureFormat(next, next.ColorSpace == TextureColorSpace.Srgb) ||
-                old.Sampler != next.Sampler) return false;
-            Write(HudUpload(slot, (ulong)next.LogicalBytes), next.Mip(0));
-            slot.ReplacedOverlayKey = key;
-            return true;
+            var next = quad.Texture;
+            if (!live && _overlayTextures.ContainsKey(next.ContentSha256) || pairs.ContainsKey(next.ContentSha256)) continue;
+            if (next.IsBlockCompressed || next.MipCount != 1) return false;
+            int found = free.FindIndex(key =>
+            {
+                var old = _overlayTextures[key]; var image = old.Target.Image;
+                return image.Width == next.Width && image.Height == next.Height && image.MipLevels == 1 &&
+                    image.Format == TextureFormat(next, next.ColorSpace == TextureColorSpace.Srgb) && old.Sampler == next.Sampler;
+            });
+            if (found < 0) return false;
+            pairs.Add(next.ContentSha256, (free[found], next, bytes)); free.RemoveAt(found);
+            bytes = checked((bytes + (ulong)next.LogicalBytes + 15) & ~15ul);
         }
-        return false;
+        if (pairs.Count == 0) return false;
+        var upload = HudUpload(slot, bytes);
+        foreach (var (_, next, offset) in pairs.Values) Write(upload, next.Mip(0), offset);
+        slot.ReplacedOverlays = pairs.ToDictionary(p => p.Key, p => (p.Value.Old, p.Value.Offset), StringComparer.Ordinal);
+        return true;
     }
 
     private void PrepareHud(UiLayer layer, GpuFrameSlot? slot)
@@ -81,24 +93,25 @@ public sealed unsafe partial class ForwardRenderer
         _hudRevision = layer.CoverageRevision;
     }
 
-    private void RecordHudCopy(string key, NativeBuffer upload)
+    private void RecordHudCopy(string key, NativeBuffer upload, ulong offset = 0)
     {
         // The fragment read can belong to a previous submission on this queue.
         // Finish it before overwriting the image, then expose the copy to this draw.
         var image = _overlayTextures[key].Target.Image;
         Transition(image, ImageLayout.ShaderReadOnlyOptimal, ImageLayout.TransferDstOptimal,
             PipelineStageFlags.FragmentShaderBit, PipelineStageFlags.TransferBit, AccessFlags.ShaderReadBit, AccessFlags.TransferWriteBit);
-        var copy = new BufferImageCopy { ImageSubresource = new(ImageAspectFlags.ColorBit, 0, 0, 1),
+        var copy = new BufferImageCopy { BufferOffset = offset, ImageSubresource = new(ImageAspectFlags.ColorBit, 0, 0, 1),
             ImageExtent = new(image.Width, image.Height, 1) };
         _vk.CmdCopyBufferToImage(_command, upload.Handle, image.Handle, ImageLayout.TransferDstOptimal, 1, in copy);
         Transition(image, ImageLayout.TransferDstOptimal, ImageLayout.ShaderReadOnlyOptimal,
             PipelineStageFlags.TransferBit, PipelineStageFlags.FragmentShaderBit, AccessFlags.TransferWriteBit, AccessFlags.ShaderReadBit);
     }
-    private readonly Dictionary<NativeImage, (ImageView View, Framebuffer Framebuffer)> _overlayTargets =
-        new(ReferenceEqualityComparer.Instance);
-    private RenderPass _overlayPass;
+    private sealed record OverlayView(ImageView View, Framebuffer Framebuffer);
+    // For each image: its sRGB view (blends in linear light) and its plain one (blends the stored values, as a browser does).
+    private readonly Dictionary<NativeImage, OverlayView?[]> _overlayTargets = new(ReferenceEqualityComparer.Instance);
+    private RenderPass _overlayPass, _overlayBrowserPass;
     private PipelineLayout _overlayLayout;
-    private Pipeline _overlayPipeline;
+    private Pipeline _overlayPipeline, _overlayBrowserPipeline;
     private readonly record struct OverlayResult(int Quads, int Textures, ulong Bytes, long Serial, CompiledRenderGraph? Graph, string Scope);
     private readonly Dictionary<(string Access, bool Readback), CompiledRenderGraph> _overlayGraphs = new();
     private readonly HashSet<string> _overlayWanted = new(StringComparer.Ordinal);
@@ -127,26 +140,35 @@ public sealed unsafe partial class ForwardRenderer
         if (_overlayShaderPaths is null) return;
         _vk.GetPhysicalDeviceFormatProperties(_physical, Format.R8G8B8A8Srgb, out var properties);
         if ((properties.OptimalTilingFeatures & FormatFeatureFlags.ColorAttachmentBlendBit) == 0) throw new RenderContractException("UI_SRGB_BLEND_UNAVAILABLE");
-        var attachment = Attachment(Format.R8G8B8A8Srgb, ImageLayout.ColorAttachmentOptimal); attachment.LoadOp = AttachmentLoadOp.Load;
-        var color = new AttachmentReference(0, ImageLayout.ColorAttachmentOptimal);
-        var subpass = new SubpassDescription { PipelineBindPoint = PipelineBindPoint.Graphics, ColorAttachmentCount = 1, PColorAttachments = &color };
-        var pass = new RenderPassCreateInfo { SType = StructureType.RenderPassCreateInfo, AttachmentCount = 1, PAttachments = &attachment, SubpassCount = 1, PSubpasses = &subpass };
-        Check(_vk.CreateRenderPass(_device, in pass, null, out _overlayPass), "UiCreatePass"); Created();
+        _overlayPass = CreateOverlayPass(Format.R8G8B8A8Srgb); _overlayBrowserPass = CreateOverlayPass(Format.R8G8B8A8Unorm);
         var descriptor = _materialLayout;
         var layout = new PipelineLayoutCreateInfo { SType = StructureType.PipelineLayoutCreateInfo, SetLayoutCount = 1, PSetLayouts = &descriptor };
         Check(CreateBudgetPipelineLayout(_device, in layout, null, out _overlayLayout), "UiCreateLayout"); Created();
         _overlayPipeline = Pipeline(SpirvAsset.Read(_overlayShaderPaths.Vertex, 0), SpirvAsset.Read(_overlayShaderPaths.Fragment, 4),
             _overlayPass, _overlayLayout, false, true, imageUi: true);
+        _overlayBrowserPipeline = Pipeline(SpirvAsset.Read(_overlayShaderPaths.Vertex, 0), SpirvAsset.Read(_overlayShaderPaths.Fragment, 4),
+            _overlayBrowserPass, _overlayLayout, false, true, imageUi: true);
         _overlayVertices = Buffer((ulong)_overlayBytes.Length, BufferUsageFlags.VertexBufferBit);
+    }
+
+    private RenderPass CreateOverlayPass(Format format)
+    {
+        var attachment = Attachment(format, ImageLayout.ColorAttachmentOptimal); attachment.LoadOp = AttachmentLoadOp.Load;
+        var color = new AttachmentReference(0, ImageLayout.ColorAttachmentOptimal);
+        var subpass = new SubpassDescription { PipelineBindPoint = PipelineBindPoint.Graphics, ColorAttachmentCount = 1, PColorAttachments = &color };
+        var pass = new RenderPassCreateInfo { SType = StructureType.RenderPassCreateInfo, AttachmentCount = 1, PAttachments = &attachment, SubpassCount = 1, PSubpasses = &subpass };
+        Check(_vk.CreateRenderPass(_device, in pass, null, out var created), "UiCreatePass"); Created();
+        return created;
     }
 
     // The shared pipeline allocates its output lazily. Bind the image actually
     // being published, retaining both targets across direct/fallback switches.
-    private Framebuffer OverlayFramebuffer(NativeImage target)
+    private Framebuffer OverlayFramebuffer(NativeImage target, bool browser)
     {
-        if (_overlayTargets.TryGetValue(target, out var cached)) return cached.Framebuffer;
+        if (!_overlayTargets.TryGetValue(target, out var views)) _overlayTargets.Add(target, views = new OverlayView?[2]);
+        if (views[browser ? 1 : 0] is { } cached) return cached.Framebuffer;
         var view = new ImageViewCreateInfo { SType = StructureType.ImageViewCreateInfo, Image = target.Handle, ViewType = ImageViewType.Type2D,
-            Format = Format.R8G8B8A8Srgb, SubresourceRange = new(ImageAspectFlags.ColorBit, 0, 1, 0, 1) };
+            Format = browser ? Format.R8G8B8A8Unorm : Format.R8G8B8A8Srgb, SubresourceRange = new(ImageAspectFlags.ColorBit, 0, 1, 0, 1) };
         // A shared UNORM slot can also be a storage image. Its sRGB view is attachment-only.
         var usage = new ImageViewUsageCreateInfo { SType = StructureType.ImageViewUsageCreateInfo, Usage = ImageUsageFlags.ColorAttachmentBit };
         if (_presentation is { Tiled: true }) view.PNext = &usage;
@@ -154,10 +176,10 @@ public sealed unsafe partial class ForwardRenderer
         Framebuffer framebuffer = default;
         try
         {
-            var create = new FramebufferCreateInfo { SType = StructureType.FramebufferCreateInfo, RenderPass = _overlayPass, AttachmentCount = 1,
+            var create = new FramebufferCreateInfo { SType = StructureType.FramebufferCreateInfo, RenderPass = browser ? _overlayBrowserPass : _overlayPass, AttachmentCount = 1,
                 PAttachments = &imageView, Width = target.Width, Height = target.Height, Layers = 1 };
             Check(_vk.CreateFramebuffer(_device, in create, null, out framebuffer), "UiCreateFramebuffer"); Created();
-            _overlayTargets.Add(target, (imageView, framebuffer));
+            views[browser ? 1 : 0] = new(imageView, framebuffer);
             return framebuffer;
         }
         catch
@@ -165,6 +187,15 @@ public sealed unsafe partial class ForwardRenderer
             if (framebuffer.Handle != 0) { _vk.DestroyFramebuffer(_device, framebuffer, null); Destroyed(); }
             _vk.DestroyImageView(_device, imageView, null); Destroyed();
             throw;
+        }
+    }
+    private void DestroyOverlayViews(OverlayView?[] views)
+    {
+        foreach (var view in views)
+        {
+            if (view is null) continue;
+            _vk.DestroyFramebuffer(_device, view.Framebuffer, null); Destroyed();
+            _vk.DestroyImageView(_device, view.View, null); Destroyed();
         }
     }
     private void ValidateUiOverlay(UiLayer? layer)
@@ -198,14 +229,15 @@ public sealed unsafe partial class ForwardRenderer
     {
         ValidateUiOverlay(layer);
         if (layer is null || layer.Quads.Count == 0) return;
-        int required=checked(layer.Quads.Count*192);
+        int required=checked(layer.Quads.Count*192+192); // and a square over everything (RecordBackdrop)
         if(required>_overlayBytes.Length || required>(long)_overlayVertices!.Bytes)
         {
             var candidate=Buffer((ulong)required,BufferUsageFlags.VertexBufferBit);
             try{var staging=new byte[Math.Max(required,_overlayBytes.Length)];BudgetManagedFrameScratchDelta(staging.Length-_overlayBytes.Length);var old=_overlayVertices;_overlayVertices=candidate;_overlayBytes=staging;if(old is not null)Free(old);}
             catch{Free(candidate);throw;}
         }
-        if (slot?.ReplacedOverlayKey is null) PrepareOverlayTextures(layer, slot);
+        PrepareBackdrops(layer, () => { if (slot is not null) DrainGpuFrames("overlay-backdrop"); });
+        if (slot?.ReplacedOverlays is null) PrepareOverlayTextures(layer, slot);
         WriteOverlayVertices(layer);
     }
 
@@ -263,6 +295,11 @@ public sealed unsafe partial class ForwardRenderer
                 Vector(values, 2, quad.ColorLinear); values[6] = u; values[7] = v;
             }
         }
+        if (_backdropCopy is not null)
+            foreach (var (x, y) in ((float, float)[])[(-1, -1), (1, -1), (1, 1), (-1, -1), (1, 1), (-1, 1)])
+            {
+                var values = MemoryMarshal.Cast<byte, float>(_overlayBytes.AsSpan(vertex++ * 32, 32)); values.Clear(); values[0] = x; values[1] = y;
+            }
         Write(_overlayVertices!, _overlayBytes.AsSpan(0, vertex * 32));
     }
     private static CompiledRenderGraph CompileOverlay(string initial, bool readback)
@@ -296,9 +333,10 @@ public sealed unsafe partial class ForwardRenderer
         int overlayWork = BeginGpuWork("image-ui-overlay");
         int timing = BeginGpuProfileDetail("image-ui-pass", afterExistingCommands: !standalone);
         bool copyHud = _recordingGpuFrame is not null && layer.LiveCoverage is not null && HudChanged(layer);
-        string? replaced = _recordingGpuFrame?.ReplacedOverlayKey;
-        if (copyHud || replaced is not null)
-            RecordHudCopy(replaced ?? layer.Quads[0].Texture.ContentSha256, _recordingGpuFrame!.HudUpload!);
+        var replaced = _recordingGpuFrame?.ReplacedOverlays;
+        if (copyHud) RecordHudCopy(layer.Quads[0].Texture.ContentSha256, _recordingGpuFrame!.HudUpload!);
+        else if (replaced is not null)
+            foreach (var (old, offset) in replaced.Values) RecordHudCopy(old, _recordingGpuFrame!.HudUpload!, offset);
         foreach (var pass in graph.Passes)
         {
             foreach (var barrier in graph.Barriers)
@@ -314,14 +352,40 @@ public sealed unsafe partial class ForwardRenderer
             }
             if (pass.Id == "image-ui-pass")
             {
-                var begin = new RenderPassBeginInfo { SType = StructureType.RenderPassBeginInfo, RenderPass = _overlayPass, Framebuffer = OverlayFramebuffer(target),
-                    RenderArea = new(new(0, 0), new(target.Width, target.Height)) };
-                _vk.CmdBeginRenderPass(_command, in begin, SubpassContents.Inline); Viewport(target.Width, target.Height);
-                _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, _overlayPipeline);
+                void BeginOverlay(bool browser)
+                {
+                    var begin = new RenderPassBeginInfo { SType = StructureType.RenderPassBeginInfo, RenderPass = browser ? _overlayBrowserPass : _overlayPass,
+                        Framebuffer = OverlayFramebuffer(target, browser), RenderArea = new(new(0, 0), new(target.Width, target.Height)) };
+                    _vk.CmdBeginRenderPass(_command, in begin, SubpassContents.Inline); Viewport(target.Width, target.Height);
+                    _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, browser ? _overlayBrowserPipeline : _overlayPipeline);
+                }
+                UiBackdrop? behind = null; BackdropDraw backdrop = default;
+                bool asBrowser = layer.Quads[0].Browser; BeginOverlay(asBrowser);
                 VkBuffer buffer = _overlayVertices!.Handle; ulong offset = 0; _vk.CmdBindVertexBuffers(_command, 0, 1, in buffer, in offset);
                 for (int q = 0; q < layer.Quads.Count; q++)
                 {
-                    var set = _overlayTextures[replaced ?? layer.Quads[q].Texture.ContentSha256].Target.Set;
+                    if (layer.Quads[q].Browser != asBrowser)
+                    {
+                        // The other way of blending: through the other view of the same image, after what is drawn so far.
+                        _vk.CmdEndRenderPass(_command);
+                        Transition(target, ImageLayout.ColorAttachmentOptimal, ImageLayout.ColorAttachmentOptimal,
+                            PipelineStageFlags.ColorAttachmentOutputBit, PipelineStageFlags.ColorAttachmentOutputBit,
+                            AccessFlags.ColorAttachmentWriteBit, AccessFlags.ColorAttachmentReadBit | AccessFlags.ColorAttachmentWriteBit);
+                        BeginOverlay(asBrowser = !asBrowser);
+                    }
+                    if (layer.Quads[q].Backdrop is { } under && !ReferenceEquals(under, behind))
+                    {
+                        _vk.CmdEndRenderPass(_command); backdrop = RecordBackdrop(under, layer, target, (uint)layer.Quads.Count * 6); behind = under;
+                        BeginOverlay(asBrowser); _vk.CmdBindVertexBuffers(_command, 0, 1, in buffer, in offset);
+                    }
+                    string shown = layer.Quads[q].Texture.ContentSha256;
+                    var set = _overlayTextures[replaced is not null && replaced.TryGetValue(shown, out var taken) ? taken.Old : shown].Target.Set;
+                    if (layer.Quads[q].Backdrop is not null)
+                    {
+                        _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, _backdropDraw); BindBackdrop(backdrop.Source, set, backdrop.Push);
+                        _vk.CmdDraw(_command, 6, 1, (uint)q * 6, 0); CountGpuWorkDraw();
+                        _vk.CmdBindPipeline(_command, PipelineBindPoint.Graphics, asBrowser ? _overlayBrowserPipeline : _overlayPipeline); continue;
+                    }
                     _vk.CmdBindDescriptorSets(_command, PipelineBindPoint.Graphics, _overlayLayout, 0, 1, in set, 0, null);
                     _vk.CmdDraw(_command, 6, 1, (uint)q * 6, 0);
                     CountGpuWorkDraw();
@@ -354,9 +418,9 @@ public sealed unsafe partial class ForwardRenderer
         if (copyHud) { _liveHud = layer; _hudRevision = layer.CoverageRevision; }
         if (replaced is not null)
         {
-            var texture = _overlayTextures[replaced];
-            _overlayTextures.Remove(replaced);
-            _overlayTextures.Add(layer.Quads[0].Texture.ContentSha256, texture);
+            var moved = replaced.Select(r => (r.Key, _overlayTextures[r.Value.Old])).ToArray();
+            foreach (var (old, _) in replaced.Values) _overlayTextures.Remove(old);
+            foreach (var (key2, texture) in moved) _overlayTextures.Add(key2, texture);
             _liveHud = null;
         }
         var observation = new OverlayResult(layer.Quads.Count, _overlayTextures.Count, OverlayTextureBytes(), _submitted, graph,
@@ -368,17 +432,16 @@ public sealed unsafe partial class ForwardRenderer
     }
     private void DestroyUiOverlay()
     {
+        DestroyBackdrops();
         if (_hudUpload is not null) { Free(_hudUpload); _hudUpload = null; }
         _liveHud = null;
         foreach (var texture in _overlayTextures.Values) FreeMaterialDescriptors(texture.Target); _overlayTextures.Clear();
-        if (_overlayPipeline.Handle != 0) { _vk.DestroyPipeline(_device, _overlayPipeline, null); Destroyed(); }
-        foreach (var target in _overlayTargets.Values)
-        {
-            _vk.DestroyFramebuffer(_device, target.Framebuffer, null); Destroyed();
-            _vk.DestroyImageView(_device, target.View, null); Destroyed();
-        }
+        foreach (var pipeline in (Pipeline[])[_overlayPipeline, _overlayBrowserPipeline])
+            if (pipeline.Handle != 0) { _vk.DestroyPipeline(_device, pipeline, null); Destroyed(); }
+        foreach (var views in _overlayTargets.Values) DestroyOverlayViews(views);
         _overlayTargets.Clear();
-        if (_overlayPass.Handle != 0) { _vk.DestroyRenderPass(_device, _overlayPass, null); Destroyed(); }
+        foreach (var pass in (RenderPass[])[_overlayPass, _overlayBrowserPass])
+            if (pass.Handle != 0) { _vk.DestroyRenderPass(_device, pass, null); Destroyed(); }
         if (_overlayLayout.Handle != 0) { _vk.DestroyPipelineLayout(_device, _overlayLayout, null); Destroyed(); }
     }
 }

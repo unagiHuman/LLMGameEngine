@@ -9,8 +9,8 @@
 // ("Uncaught ..."); the worker keeps running. The page's reload and close end every worker (__engineShutdown).
 // Blob URLs made on the page are read through the page thread (Node keeps object URLs per thread): fetch asks it, and
 // importScripts waits for it (Atomics.wait), so a worker's blob: script or data reads as in a browser.
-// Stops, named: http(s) scripts and fetches (no network, JS_FETCH_NETWORK); SharedWorker / ServiceWorker are absent.
-import {resource} from './resources.js';
+// fetch of http(s) and WebSocket are Node's own (network.js has the page's). Stops, named: http(s) scripts (JS_FETCH_NETWORK); SharedWorker / ServiceWorker are absent.
+import {resource, loads} from './resources.js';
 
 const {Worker: NodeWorker, MessageChannel} = process.getBuiltinModule('node:worker_threads');
 const {resolveObjectURL} = process.getBuiltinModule('node:buffer');
@@ -29,7 +29,7 @@ const counts = {started: 0, terminated: 0, scriptErrors: 0, uncaught: 0};
 // The worker thread's first script (CommonJS, eval). d = {port, source, url, type, name}.
 const BOOT = String.raw`
 const {workerData: d, parentPort, MessageChannel: Channel, receiveMessageOnPort} = require('node:worker_threads');
-const vm = require('node:vm'), fs = require('node:fs'), util = require('node:util'), {fileURLToPath} = require('node:url');
+const vm = require('node:vm'), fs = require('node:fs'), util = require('node:util'), {fileURLToPath} = require('node:url'), {registerHooks} = require('node:module');
 const {resolveObjectURL} = require('node:buffer'); const Buf = Buffer, proc = process;
 const port = d.port, g = globalThis, send = (m, t) => { try { parentPort.postMessage(m, t); } catch { } };
 for (const level of ['log', 'info', 'warn', 'error', 'debug', 'trace'])
@@ -83,9 +83,11 @@ function readSync(url) {
   throw new DOMException("Failed to execute 'importScripts' on 'WorkerGlobalScope': The script at '" + url.href + "' failed to load.", 'NetworkError');
 }
 g.importScripts = (...urls) => { for (const s of urls) { const url = new URL(String(s), u); vm.runInThisContext(readSync(url), {filename: url.href}); } };
-const nodeFetch = g.fetch;
+const nodeFetch = g.fetch, tls = process.getBuiltinModule('node:tls'); let trusted = false;
+const trust = () => { if (trusted) return; trusted = true; try { tls.setDefaultCACertificates([...new Set([...tls.getCACertificates('default'), ...tls.getCACertificates('system')])]); } catch { } };
 g.fetch = async (input, init) => {
   const url = new URL(input instanceof Request ? input.url : String(input), u); url.hash = '';
+  if (/^https?:$/.test(url.protocol)) { trust(); try { return await nodeFetch(input instanceof Request ? input : url, init); } catch (e) { if (e?.name === 'AbortError' || e?.name === 'TimeoutError') throw e; console.error('JS_FETCH_NETWORK ' + url.origin + url.pathname + ' (' + (e.cause?.code ?? e.cause?.message ?? e.message) + ')'); throw TypeError('Failed to fetch', {cause: e}); } }
   let bytes, type = 'application/octet-stream';
   if (url.protocol === 'blob:') {
     const own = resolveObjectURL(url.href), b = own ? {bytes: new Uint8Array(await own.arrayBuffer()), type: own.type} : await pageBlob(url, false);
@@ -97,11 +99,18 @@ g.fetch = async (input, init) => {
   else { console.error('JS_FETCH_NETWORK ' + url.href + ' (Engine.Js reads file:, data: and blob: URLs only)'); throw TypeError('Failed to fetch'); }
   const r = new Response(bytes, {status: 200, statusText: 'OK', headers: {'content-type': type}}); Object.defineProperty(r, 'url', {value: url.href}); return r;
 };
-void nodeFetch;
 // Buffer stays: Node's own fetch / Response use it.
 // localStorage: a browser's workers have none either (J28).
 for (const k of ['localStorage', 'sessionStorage', 'Storage', 'process', 'require', 'module', 'exports', '__filename', '__dirname', 'global']) { try { delete g[k]; } catch { } }
 function listen() { port.on('message', data => { if (!closing) target.dispatchEvent(new MessageEvent('message', {data})); }); port.on('messageerror', data => { if (!closing) target.dispatchEvent(new MessageEvent('messageerror', {data})); }); }
+// npm packages, as in the page (scripts.js): the names the game's scripts import, and files that are all ES modules.
+if (d.packages) {
+  const {root, imports} = d.packages, dir = root + 'node_modules/';
+  registerHooks({resolve(specifier, context, next) {
+    const r = Object.hasOwn(imports, specifier) ? {url: new URL(imports[specifier], root).href, shortCircuit: true} : next(specifier, context);
+    return r.url.startsWith(dir) && r.url.endsWith('.js') && !r.url.startsWith(dir + 'three/') ? {...r, format: 'module'} : r;
+  }});
+}
 if (d.type === 'module') {
   const src = u.protocol === 'file:' ? u.href : 'data:text/javascript;base64,' + Buf.from(d.source).toString('base64');
   import(src).then(listen, e => { send({scriptError: String(e?.stack ?? e)}); listen(); });
@@ -122,7 +131,8 @@ function handler(proto, type) {
 }
 
 export class Worker extends EventTarget {
-  #port; #node = null; #closed = false;
+  #port; #node = null; #closed = false; #waits = false;
+  #wait(on) { if (this.#waits !== on) { this.#waits = on; loads.workers += on ? 1 : -1; } } // for an answer
   constructor(scriptURL, options = {}) {
     super();
     if (arguments.length === 0) throw TypeError("Failed to construct 'Worker': 1 argument required, but only 0 present.");
@@ -134,21 +144,21 @@ export class Worker extends EventTarget {
     const name = String(options?.name ?? '');
     const {port1, port2} = new MessageChannel();
     this.#port = port1;
-    port1.on('message', data => this.dispatchEvent(new MessageEvent('message', {data})));
+    port1.on('message', data => { this.#wait(false); this.dispatchEvent(new MessageEvent('message', {data})); });
     port1.on('messageerror', data => this.dispatchEvent(new MessageEvent('messageerror', {data})));
     port1.unref();
     counts.started++; live.add(this);
     resource(url).then(({bytes}) => {
       if (this.#closed) return;
       const node = this.#node = new NodeWorker(BOOT, {eval: true, name, stdout: false, stderr: false,
-        workerData: {port: port2, source: bytes.toString('utf8'), url: url.href, type, name}, transferList: [port2]});
+        workerData: {port: port2, source: bytes.toString('utf8'), url: url.href, type, name, packages: globalThis.__npmPackages}, transferList: [port2]});
       node.unref();
       node.on('message', m => this.#control(m));
       node.on('error', e => this.#control({error: {message: 'Uncaught ' + (e?.message ?? e), filename: url.href, lineno: 0, colno: 0, stack: e?.stack ?? ''}}));
-      node.on('exit', () => live.delete(this));
+      node.on('exit', () => { this.#wait(false); live.delete(this); });
     }, () => {
       // The script did not load: an 'error' Event (not an ErrorEvent), as Chrome fires it.
-      counts.scriptErrors++; live.delete(this); this.#closed = true; port1.close();
+      counts.scriptErrors++; live.delete(this); this.#closed = true; this.#wait(false); port1.close();
       this.dispatchEvent(new Event('error'));
     });
   }
@@ -163,7 +173,7 @@ export class Worker extends EventTarget {
     if (m.console) { (console[m.console] ?? console.log)(m.text); return; }
     if (m.scriptError) { counts.scriptErrors++; console.error(m.scriptError); this.dispatchEvent(new Event('error')); return; }
     if (m.error) {
-      counts.uncaught++;
+      counts.uncaught++; this.#wait(false);
       const ev = new ErrorEventClass('error', {cancelable: true, message: m.error.message, filename: m.error.filename, lineno: m.error.lineno, colno: m.error.colno});
       this.dispatchEvent(ev);
       if (!ev.defaultPrevented) console.error(m.error.stack ? m.error.message + '\n' + m.error.stack.split('\n').slice(1).join('\n') : m.error.message);
@@ -172,11 +182,11 @@ export class Worker extends EventTarget {
   postMessage(message, transfer) {
     if (arguments.length === 0) throw TypeError("Failed to execute 'postMessage' on 'Worker': 1 argument required, but only 0 present.");
     if (this.#closed) return;
-    this.#port.postMessage(message, Array.isArray(transfer) ? transfer : transfer?.transfer ?? []);
+    this.#wait(true); this.#port.postMessage(message, Array.isArray(transfer) ? transfer : transfer?.transfer ?? []);
   }
   terminate() {
     if (this.#closed) return;
-    this.#closed = true; counts.terminated++; live.delete(this);
+    this.#closed = true; counts.terminated++; live.delete(this); this.#wait(false);
     this.#port.close();
     this.#node?.terminate();
   }

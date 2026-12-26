@@ -13,7 +13,8 @@ unsafe sealed class Gpu {
     public readonly Guid Owner;
     public Instance Instance; public PhysicalDevice Phys; public Device Device;
     public PhysicalDeviceProperties Props; PhysicalDeviceMemoryProperties mem;
-    public bool ClipControl = true, Core14; KhrPushDescriptor pushKhr;
+    public bool ClipControl = true, Core14; /// <summary>Vertex attribute divisors above 1 and 8-bit indices.</summary>
+    public bool Divisors, Uint8Indices; KhrPushDescriptor pushKhr;
     public string DeviceName, Driver;
     public CommandBuffer Cmd;
     // WebGl2BackendOptions.WholePasses: the draws of a render pass go into a secondary command buffer (Cmd while the pass is
@@ -69,7 +70,7 @@ unsafe sealed class Gpu {
         PhysicalDeviceMemoryProperties mp; vk.GetPhysicalDeviceMemoryProperties(Phys, &mp); mem = mp;
         DeviceName = Silk.NET.Core.Native.SilkMarshal.PtrToString((nint)p.DeviceName);
         Driver = $"{p.DriverVersion >> 22}.{(p.DriverVersion >> 14) & 0xFF} api {p.ApiVersion >> 22}.{(p.ApiVersion >> 12) & 0x3FF}.{p.ApiVersion & 0xFFF}";
-        Core14 = renderer.RecorderPushDescriptorCore;
+        Core14 = renderer.RecorderPushDescriptorCore; Divisors = renderer.RecorderDivisors; Uint8Indices = renderer.RecorderUint8Indices;
         if (!Core14 && !vk.TryGetDeviceExtension(Instance, Device, out pushKhr)) throw new Exception("VK_KHR_push_descriptor entry points");
     }
     public static void Check(Result r) { if (r != Result.Success) throw new Exception("Vulkan " + r); }
@@ -80,7 +81,7 @@ unsafe sealed class Gpu {
         if (passPools[slot].Handle != 0) Check(vk.ResetCommandPool(Device, passPools[slot], 0));
         if (staging[slot] == null) {
             staging[slot] = new HostRing(this, 8 << 20, BufferUsageFlags.TransferSrcBit, 16);
-            uniforms[slot] = new HostRing(this, 4 << 20, BufferUsageFlags.UniformBufferBit | BufferUsageFlags.VertexBufferBit, Math.Max(16, Props.Limits.MinUniformBufferOffsetAlignment));
+            uniforms[slot] = new HostRing(this, 4 << 20, BufferUsageFlags.UniformBufferBit | BufferUsageFlags.VertexBufferBit | BufferUsageFlags.IndexBufferBit, Math.Max(16, Props.Limits.MinUniformBufferOffsetAlignment));
             var qpci = new QueryPoolCreateInfo { SType = StructureType.QueryPoolCreateInfo, QueryType = QueryType.Timestamp, QueryCount = QueryCount };
             QueryPool qp; Check(vk.CreateQueryPool(Device, &qpci, null, &qp)); queries[slot] = qp;
         }
@@ -198,14 +199,15 @@ unsafe sealed class Gpu {
         else pushKhr.CmdPushDescriptorSet(Cmd, point, layout, 0, count, writes);
     }
     public double PipelineMs; public bool UsesDriverCache;
-    public Pipeline CreatePipeline(GraphicsPipelineCreateInfo* ci) {
+    /// <summary>counted: the render thread. Others may call it at the same time; their time is not part of a frame.</summary>
+    public Pipeline CreatePipeline(GraphicsPipelineCreateInfo* ci, bool counted = true) {
         Pipeline pipe;
         long t = System.Diagnostics.Stopwatch.GetTimestamp();
         var cache = Renderer.RecorderPipelineCache;
-        UsesDriverCache = cache.Handle != 0;
+        if (counted) UsesDriverCache = cache.Handle != 0;
         if (cache.Handle == 0) Check(vk.CreateGraphicsPipelines(Device, default, 1, ci, null, &pipe));
         else lock (Renderer.RecorderPipelineCacheAccess) Check(vk.CreateGraphicsPipelines(Device, cache, 1, ci, null, &pipe));
-        PipelineMs += System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds;
+        if (counted) PipelineMs += System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds;
         return pipe;
     }
     public Pipeline CreateComputePipeline(ComputePipelineCreateInfo* ci) {
@@ -248,8 +250,8 @@ unsafe sealed class HostRing : IDisposable {
     // method that declares them (about 40 bytes per call, even when the buffer is not replaced).
     void Grow(ulong n) {
         var (ob, om) = (Buffer, mem);
+        Alloc(Math.Max(Size * 2, (n + align) * 2)); // first: without memory for it the old one stays
         gpu.Later(() => gpu.DestroyBuffer(ob, om));
-        Alloc(Math.Max(Size * 2, (n + align) * 2));
         gpu.Generation++;
     }
     public ulong TryAlloc(ulong n) {

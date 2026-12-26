@@ -7,10 +7,10 @@ namespace Engine.Rendering.WebGL2;
 sealed class SpvType { public int Op, A, B, C, D; public int[] Members; }
 sealed class SpvVar { public int Id, Type, Storage; }
 sealed class Leaf {
-    public string Name; public int GlType, Size = 1, Offset, ArrayStride, MatrixStride, Cols = 1, Rows = 1; public int Kind; // 0 float 1 int 2 uint 3 bool
-    public int Extent => Offset + (Size - 1) * ArrayStride + (Cols - 1) * MatrixStride + Rows * 4;
+    public string Name; public int GlType, Size = 1, Offset, ArrayStride, MatrixStride, Cols = 1, Rows = 1; public bool RowMajor; public int Kind; // 0 float 1 int 2 uint 3 bool
+    public int Extent => Offset + (Size - 1) * ArrayStride + (RowMajor ? (Rows - 1) * MatrixStride + Cols * 4 : (Cols - 1) * MatrixStride + Rows * 4);
 }
-sealed class BlockVar { public string Name; public int Size, Declared, BindingAt, SetAt; }
+sealed class BlockVar { public string Name; public int Size, Declared, BindingAt, SetAt; public bool Written; }
 sealed class IoVar { public string Name; public int Id, Location, LocAt, Type, GlType, Locations = 1, Kind; }
 sealed class SamplerVar { public string Name; public int GlType, Count = 1, BindingAt, SetAt; public int Dim; public bool Shadow, IsArray; }
 
@@ -32,8 +32,8 @@ sealed class Spirv {
             int op = (int)(w[i] & 0xFFFF), n = (int)(w[i] >> 16);
             if (n == 0) throw new Exception("bad SPIR-V");
             switch (op) {
-                case 5: Names[(int)w[i + 1]] = Str(i + 2); break;
-                case 6: MemberNames[((int)w[i + 1], (int)w[i + 2])] = Str(i + 3); break;
+                case 5: Names[(int)w[i + 1]] = Page(Str(i + 2)); break;
+                case 6: MemberNames[((int)w[i + 1], (int)w[i + 2])] = Page(Str(i + 3)); break;
                 case 71: {
                     int t = (int)w[i + 1];
                     if (!Decs.TryGetValue(t, out var l)) Decs[t] = l = new();
@@ -62,6 +62,8 @@ sealed class Spirv {
             i += n;
         }
     }
+    // The names ShaderCompiler gives two words that GLSL for Vulkan reserves are the page's again.
+    static string Page(string name) => name switch { "j2_average" => "average", "j2_sampler" => "sampler", _ => name };
     string Str(int at) {
         var b = MemoryMarshal.AsBytes(W.AsSpan(at));
         int len = b.IndexOf((byte)0);
@@ -111,7 +113,7 @@ sealed class Spirv {
         for (int m = 0; m < ty.Members.Length; m++) {
             MemberDecs.TryGetValue((st, m, 35), out int off);
             MemberDecs.TryGetValue((st, m, 7), out int ms);
-            Flatten(ty.Members[m], off, MemberNames.GetValueOrDefault((st, m), "m" + m), ms, leaves);
+            Flatten(ty.Members[m], off, MemberNames.GetValueOrDefault((st, m), "m" + m), ms, MemberDecs.ContainsKey((st, m, 4)), leaves);
         }
         int size = 0; foreach (var lf in leaves) size = Math.Max(size, lf.Extent);
         Dec(found.Id, 33, out _, out int bAt); Dec(found.Id, 34, out _, out int sAt);
@@ -131,37 +133,37 @@ sealed class Spirv {
                 var leaves = new List<Leaf>(); var ty = Types[st];
                 for (int m = 0; m < ty.Members.Length; m++) {
                     MemberDecs.TryGetValue((st, m, 35), out int off); MemberDecs.TryGetValue((st, m, 7), out int ms);
-                    Flatten(ty.Members[m], off, "m" + m, ms, leaves);
+                    Flatten(ty.Members[m], off, "m" + m, ms, MemberDecs.ContainsKey((st, m, 4)), leaves);
                 }
                 foreach (var lf in leaves) size = Math.Max(size, lf.Extent);
                 size = (size + 15) & ~15;
             }
             Dec(v.Id, 33, out int declared, out int bAt); Dec(v.Id, 34, out _, out int sAt);
             if (bAt == 0 || sAt == 0) throw new Exception("unsupported interface block without binding/set decoration " + Name(st));
-            r.Add(new() { Name = Name(st), Size = size, Declared = declared, BindingAt = bAt, SetAt = sAt });
+            r.Add(new() { Name = Name(st), Size = size, Declared = declared, BindingAt = bAt, SetAt = sAt, Written = storage == 12 && !MemberDecs.ContainsKey((st, 0, 24)) && !Dec(v.Id, 24, out _, out _) });
         }
         return r;
     }
-    void Flatten(int t, int offset, string name, int mstride, List<Leaf> outp) {
+    void Flatten(int t, int offset, string name, int mstride, bool rowMajor, List<Leaf> outp) {
         var ty = Types[t];
         if (ty.Op == 28) {
             int len = (int)Consts[ty.B], stride = DecVal(t, 6);
             var e = Types[ty.A];
-            if (e.Op == 30 || e.Op == 28) { for (int k = 0; k < len; k++) Flatten(ty.A, offset + k * stride, name + "[" + k + "]", mstride, outp); return; }
+            if (e.Op == 30 || e.Op == 28) { for (int k = 0; k < len; k++) Flatten(ty.A, offset + k * stride, name + "[" + k + "]", mstride, rowMajor, outp); return; }
             var (gl, kind, cols, rows) = GlType(ty.A);
-            outp.Add(new() { Name = name + "[0]", GlType = gl, Kind = kind, Cols = cols, Rows = rows, Size = len, Offset = offset, ArrayStride = stride, MatrixStride = mstride });
+            outp.Add(new() { Name = name + "[0]", GlType = gl, Kind = kind, Cols = cols, Rows = rows, Size = len, Offset = offset, ArrayStride = stride, MatrixStride = mstride, RowMajor = rowMajor });
             return;
         }
         if (ty.Op == 30) {
             for (int m = 0; m < ty.Members.Length; m++) {
                 MemberDecs.TryGetValue((t, m, 35), out int off);
                 MemberDecs.TryGetValue((t, m, 7), out int ms);
-                Flatten(ty.Members[m], offset + off, name + "." + MemberNames.GetValueOrDefault((t, m), "m" + m), ms, outp);
+                Flatten(ty.Members[m], offset + off, name + "." + MemberNames.GetValueOrDefault((t, m), "m" + m), ms, MemberDecs.ContainsKey((t, m, 4)), outp);
             }
             return;
         }
         var g = GlType(t);
-        outp.Add(new() { Name = name, GlType = g.gl, Kind = g.kind, Cols = g.cols, Rows = g.rows, Offset = offset, MatrixStride = mstride });
+        outp.Add(new() { Name = name, GlType = g.gl, Kind = g.kind, Cols = g.cols, Rows = g.rows, Offset = offset, MatrixStride = mstride, RowMajor = rowMajor });
     }
 
     public List<SamplerVar> Samplers() {
@@ -210,6 +212,15 @@ sealed class Spirv {
     // MRT: the fragment outputs the shader statically uses (WebGL's active outputs; a declared but unused one stays an
     // OpVariable in the SPIR-V), as a bit per location, and those of them that are not float.
     public (int used, int notFloat) FragmentOutputs() {
+        var touched = Touched(); int used = 0, notFloat = 0;
+        foreach (var o in Io(3)) {
+            if (!touched.Contains(o.Id)) continue;
+            for (int k = 0; k < o.Locations && o.Location + k < 32; k++) { used |= 1 << (o.Location + k); if (o.Kind != 0) notFloat |= 1 << (o.Location + k); }
+        }
+        return (used, notFloat);
+    }
+    /// <summary>The variables the code uses, not only declares.</summary>
+    public HashSet<int> Touched() {
         var touched = new HashSet<int>();
         for (int i = 5; i < W.Length;) {
             int op = (int)(W[i] & 0xFFFF), n = (int)(W[i] >> 16);
@@ -221,11 +232,6 @@ sealed class Spirv {
             }
             i += n;
         }
-        int used = 0, notFloat = 0;
-        foreach (var o in Io(3)) {
-            if (!touched.Contains(o.Id)) continue;
-            for (int k = 0; k < o.Locations && o.Location + k < 32; k++) { used |= 1 << (o.Location + k); if (o.Kind != 0) notFloat |= 1 << (o.Location + k); }
-        }
-        return (used, notFloat);
+        return touched;
     }
 }

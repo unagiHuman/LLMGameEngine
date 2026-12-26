@@ -5,12 +5,12 @@ namespace Engine.Rendering;
 // CSS transforms: an item is laid out in its own space as without one, and its quads are moved, cut and drawn as polygons.
 public sealed partial class HtmlUiPainter
 {
-    private sealed class Sink
+    private sealed partial class Sink
     {
         private readonly UiCanvas canvas;
         private readonly Func<int, bool> room;
         private readonly Matrix3x2 matrix;
-        private readonly (Matrix3x2 Inverse, float[] Area)[] outer = [];
+        private readonly (Matrix3x2 Inverse, Vector3[] Sides)[] outer = [];
         public bool Transformed { get; }
         /// <summary>The edges are not along the pixels: they need smooth ones.</summary>
         public bool Tilted { get; }
@@ -24,18 +24,25 @@ public sealed partial class HtmlUiPainter
             double k = page / scale;
             Transformed = true; Tilted = Math.Abs(m[1]) + Math.Abs(m[2]) > 1e-6;
             matrix = new((float)(m[0] * k), (float)(m[1] * k), (float)(m[2] * k), (float)(m[3] * k), (float)(m[4] * page), (float)(m[5] * page));
-            outer = new (Matrix3x2, float[])[clips.Length];
+            outer = new (Matrix3x2, Vector3[])[clips.Length];
             for (int i = 0; i < clips.Length; i++)
             {
                 var c = clips[i];
                 var space = new Matrix3x2((float)(c[4] * page), (float)(c[5] * page), (float)(c[6] * page), (float)(c[7] * page), (float)(c[8] * page), (float)(c[9] * page));
                 // A clip in a space seen from its side leaves nothing.
-                outer[i] = Matrix3x2.Invert(space, out var inverse) ? (inverse, [(float)c[0], (float)c[1], (float)(c[0] + c[2]), (float)(c[1] + c[3])]) : (default, [1, 1, 0, 0]);
+                outer[i] = Matrix3x2.Invert(space, out var inverse) ? (inverse, Sides(c, page)) : (default, [new(0, 0, -1)]);
             }
         }
 
-        public void AddPanel(UiBounds r, Vector4 color, UiBounds? clip) => AddImage(UiCanvas.White, r, color, null, clip);
-        public void AddImage(Texture2DAsset texture, UiBounds r, Vector4? color, Vector4? uv, UiBounds? clip)
+        /// <summary>The part of the space the items are laid out in that the canvas shows; null: none, or too much to tell.</summary>
+        public UiBounds? Shown()
+        {
+            if (!Matrix3x2.Invert(matrix, out var back)) return null;
+            var p = (Vector2[])[Vector2.Transform(default, back), Vector2.Transform(new(Width, 0), back), Vector2.Transform(new(0, Height), back), Vector2.Transform(new(Width, Height), back)];
+            float x = p.Min(v => v.X), y = p.Min(v => v.Y), w = p.Max(v => v.X) - x, h = p.Max(v => v.Y) - y; return w < 16384 && h < 16384 ? new(x, y, w, h) : null;
+        }
+
+        private void Put(Texture2DAsset texture, UiBounds r, Vector4? color, Vector4? uv, UiBounds? clip)
         {
             if (!Transformed) { canvas.AddImage(texture, r, color, uv, clip); return; }
             float x0 = r.X, y0 = r.Y, x1 = r.X + r.Width, y1 = r.Y + r.Height; var t = uv ?? new(0, 0, 1, 1);
@@ -43,10 +50,11 @@ public sealed partial class HtmlUiPainter
             if (x1 <= x0 || y1 <= y0) return;
             (Vector2, Vector2) At(float x, float y) => (Vector2.Transform(new(x, y), matrix), new(t.X + (t.Z - t.X) * ((x - r.X) / r.Width), t.Y + (t.W - t.Y) * ((y - r.Y) / r.Height)));
             List<(Vector2 P, Vector2 Uv)> points = [At(x0, y0), At(x1, y0), At(x1, y1), At(x0, y1)];
-            foreach (var (inverse, area) in outer)
-                for (int side = 0; side < 4 && points.Count > 0; side++)
+            foreach (var (inverse, sides) in outer)
+                foreach (var side in sides)
                 {
-                    float Inside(Vector2 p) { p = Vector2.Transform(p, inverse); return side switch { 0 => p.X - area[0], 1 => p.Y - area[1], 2 => area[2] - p.X, _ => area[3] - p.Y }; }
+                    float Inside(Vector2 p) { p = Vector2.Transform(p, inverse); return side.X * p.X + side.Y * p.Y + side.Z; }
+                    if (points.Count == 0 || points.TrueForAll(p => Inside(p.P) >= 0)) continue;
                     var kept = new List<(Vector2, Vector2)>(points.Count + 1);
                     for (int i = 0; i < points.Count; i++)
                     {
@@ -94,7 +102,7 @@ public sealed partial class HtmlUiPainter
                     GradientAt(gradient.Stops, Math.Clamp(gradient.Horizontal ? (i + x.From + .5) / x.Size : (j + y.From + .5) / y.Size, 0, 1), o);
                     o[3] = (byte)Math.Round(o[3] * a[j * w + i]);
                 }
-            return new Texture2DAsset(w, h, bytes, TextureColorSpace.Srgb, TextureSampler.Legacy(TextureFilter.Linear, TextureAddress.Clamp, false));
+            return new Texture2DAsset(w, h, bytes, TextureColorSpace.Data, TextureSampler.Legacy(TextureFilter.Linear, TextureAddress.Clamp, false));
         });
         foreach (var v in y.Parts(height, stepY))
             foreach (var u in x.Parts(width, stepX))

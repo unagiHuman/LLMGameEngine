@@ -21,11 +21,15 @@ public sealed record JsScreenGameOptions
     public double LeastPixelRatio { get; init; }
     /// <summary>The page's location.search, with its "?".</summary>
     public string Query { get; init; } = "";
+    /// <summary>Where the page's localStorage is saved (<see cref="JsStorage"/>); null, or with <see cref="FixedSteps"/>: it starts empty and is gone with the game.</summary>
+    public string StorageFolder { get; init; }
     /// <summary>Checks: the page's clock is the frame count (60 a second) and its sound renders into no device.</summary>
     public bool FixedSteps { get; init; }
     /// <summary>One long frame leaves an extra image waiting for the display, and it never leaves by itself while the game keeps the
     /// display's pace: every later frame waits and touches show one image later. true: skip one frame when that wait lasts.</summary>
     public bool CatchUp { get; init; } = true;
+    /// <summary>On the developer's machine: remember the pipelines for <see cref="JsScreenGame.WritePipelineList"/>.</summary>
+    public bool RecordPipelines { get; init; }
     /// <summary>Diagnostics: <see cref="JsScreenGame.PassTimes"/> gets the GPU time of each pass. The measuring itself slows the GPU.</summary>
     public bool PassTimes { get; init; }
     /// <summary>The page file, HtmlUi and the C# simulation hooks. Step runs on the calling thread between Tick and AfterStep.</summary>
@@ -48,6 +52,7 @@ public sealed class JsScreenGame : IDisposable
     private ForwardWindowPresenter presenter;
     private JsWebGl2Host js;
     private Audio.WebAudioHost audio;
+    private JsStorage storage, sessionStorage;
     private RenderSceneFrame current, frameScene;
     private bool frameWait, uiForce = true, disposed;
     private double scale, lastTick, clock;
@@ -65,7 +70,7 @@ public sealed class JsScreenGame : IDisposable
         if (!File.Exists(html)) throw new JsGameException("JS_GAME_HTML_MISSING: " + html);
         CollectDropped();
         JsWebGl2Host.AppRoot = root; JsWebGl2Host.Bundle = Path.Combine(root, "page.bundle.js");
-        backend = new WebGl2Backend(new WebGl2BackendOptions { CanvasWidth = 300, CanvasHeight = 150, DrawsWholeFrame = true, PassTimestamps = options.PassTimes, ShaderPackage = Path.Combine(root, "shaders.pkg") });
+        backend = new WebGl2Backend(new WebGl2BackendOptions { CanvasWidth = 300, CanvasHeight = 150, DrawsWholeFrame = true, PassTimestamps = options.PassTimes, ShaderPackage = Path.Combine(root, "shaders.pkg"), PipelineList = Path.Combine(root, "pipelines.txt"), OutputHeight = Output(height), RecordPipelines = options.RecordPipelines });
         current = placeholder; presentFrame = PresentFrame;
         try
         {
@@ -105,6 +110,11 @@ public sealed class JsScreenGame : IDisposable
     /// <summary>The page's errors so far (console.error and uncaught exceptions).</summary>
     public int Errors => int.Parse(js.Call("errorCount"), System.Globalization.CultureInfo.InvariantCulture);
     public int Draws => backend.Draws;
+    /// <summary>With <see cref="JsScreenGameOptions.RecordPipelines"/>: writes the pipelines used so far. As pipelines.txt in the packed game they
+    /// are made on several threads from the app's start on, while the page loads, instead of one by one when they are first drawn with. Returns how many are in the list.</summary>
+    public int WritePipelineList(string path) { present.Wait(); return backend.WritePipelineList(path); }
+    /// <summary>What came of the packed game's pipelines.txt so far, null without one.</summary>
+    public string PipelineListSummary => backend.PipelineListSummary;
     /// <summary>The page's animation frame alone (JavaScript with its gl calls), last frame, ms.</summary>
     public double ScriptMilliseconds { get; private set; }
     /// <summary>The game's own C# before the page's frame (Tick, Step, AfterStep, BeforeFrame), last frame, ms.</summary>
@@ -136,14 +146,14 @@ public sealed class JsScreenGame : IDisposable
             RealTime = !options.FixedSteps, Ui = options.Game.HtmlUi,
         }, JsGameJson.Default.JsGameConfig);
         js = new JsWebGl2Host(backend, Submit, null, ringParts: 2, partBytes: 2 << 20) { LoadTimeout = TimeSpan.FromMinutes(5) };
-        audio = new Audio.WebAudioHost(options.FixedSteps);
+        audio = new Audio.WebAudioHost(options.FixedSteps); storage = new JsStorage(options.FixedSteps ? null : options.StorageFolder); sessionStorage = new JsStorage(null);
         try
         {
             js.Run(Path.Combine(root, "js", "engine", "game.js"), g =>
             {
                 g["__gameConfig"] = config;
-                g["__audio"] = audio.Bind();
-                if (options.Game.HtmlUi) g["__uiMeasure"] = JSValue.CreateFunction("uiMeasure", a => JSValue.CreateStringUtf16(JsHtmlUi.Measure((string)a[0], a[1].GetValueDouble(), a[2].GetValueInt32())));
+                g["__audio"] = audio.Bind(); g["__storage"] = storage.Bind(); g["__sessionStorage"] = sessionStorage.Bind();
+                if (options.Game.HtmlUi) g["__uiMeasure"] = JSValue.CreateFunction("uiMeasure", a => JSValue.CreateStringUtf16(JsHtmlUi.Measure((string)a[0], a[1].GetValueDouble(), a[2].GetValueInt32(), a.Length > 3 ? a[3].GetValueInt32() : 0)));
                 if (options.Game.HtmlUi) g["__uiImage"] = JSValue.CreateFunction("uiImage", ui.Image);
                 foreach (var x in JsPageExtensions.All) x.Setup(Extension(g));
                 if (options.Game.Setup is { } setup) { context.Enter(g); try { setup(context); } finally { context.Leave(); } }
@@ -227,8 +237,8 @@ public sealed class JsScreenGame : IDisposable
         uiForce = true; Guard(() => js.Resize(CssWidth, CssHeight, PagePixelRatio));
     }
 
-    /// <summary>Before the app loses the screen: the page gets blur, and all GPU work is finished when this returns.</summary>
-    public void Suspend() { Guard(() => { js.Touch(new(0, new(InputSource.Touch, "touch0"), PointerEventKind.CancelAll, default)); js.Focus(false); js.RunEventLoop(); }); PrintLogs(); present.Invoke(presenter.DrainForPause); }
+    /// <summary>Before the app loses the screen: the page gets blur, its localStorage is written (the system may end the app without a word), and all GPU work is finished when this returns.</summary>
+    public void Suspend() { Guard(() => { js.Touch(new(0, new(InputSource.Touch, "touch0"), PointerEventKind.CancelAll, default)); js.Focus(false); js.RunEventLoop(); }); PrintLogs(); storage.Flush(); present.Invoke(presenter.DrainForPause); }
     /// <summary>The app is back; the page gets focus.</summary>
     public void Resume() => Guard(() => { js.Focus(true); js.RunEventLoop(); });
     /// <summary>Stops or restarts the device's sound; the page's audio time waits meanwhile.</summary>
@@ -271,7 +281,7 @@ public sealed class JsScreenGame : IDisposable
         present.Invoke(() => { presenter?.Dispose(); renderer?.Dispose(); });
         // As JsGame does at its end: extensions let go of what they hold of the page.
         if (js != null && folder != null) foreach (var x in JsPageExtensions.All) try { js.InScope(() => x.Finish(Extension(JSValue.Global), [])); } catch (Exception e) { Console.WriteLine("JS_SCREEN_EXTENSION: " + e.Message); }
-        js?.Dispose(); audio?.Dispose(); backend.DisposeCompiler(); present.Dispose();
+        js?.Dispose(); storage?.Dispose(); sessionStorage?.Dispose(); audio?.Dispose(); backend.DisposeCompiler(); present.Dispose();
         Volatile.Write(ref dropped, 1);
     }
 }

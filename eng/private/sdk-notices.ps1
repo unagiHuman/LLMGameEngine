@@ -63,8 +63,8 @@ SOFTWARE.
     Write-SdkText 'notices/microsoft.javascript.nodeapi-0.9.47/LICENSE.txt' ($nodeApiMit.Replace("`r`n","`n"))
     # DependencyModel and PlatformAbstractions: the package notices above (LICENSE.TXT, THIRD-PARTY-NOTICES.TXT) already carry them.
 
-    # FSR 1 and NIS: the surface cook export copies the same notices; copy them here when it has not.
-    foreach($spatial in 'amd-fidelityfx-fsr1-1.0.2','nvidia-image-scaling-1.0.3'){
+    # FSR 1, NIS and FSR 2 (js-three): the surface cook export copies the same notices; copy them here when it has not.
+    foreach($spatial in 'amd-fidelityfx-fsr1-1.0.2','nvidia-image-scaling-1.0.3','amd-fidelityfx-fsr2-2.2.1'){
         if(-not(Test-Path -LiteralPath (Join-Path $script:SdkOutput "notices/$spatial/LICENSE.md"))){Copy-SdkFile (Join-Path $taskRoot "third_party/$spatial/LICENSE.md") "notices/$spatial/LICENSE.md"}
     }
     $runtime="notices/microsoft.netcore.app.runtime.win-x64-$RuntimeVersion"
@@ -83,6 +83,7 @@ SOFTWARE.
         @('NVIDIA Image Scaling (compiled into shaders/nis-upscale.comp.spv)','MIT','shaders/nis-upscale.comp.spv',@('notices/nvidia-image-scaling-1.0.3/LICENSE.md'))
     )
     $js=@(
+        @('AMD FidelityFX Super Resolution 2 (shader sources embedded in Engine.Rendering.WebGL2)','MIT','Engine.Rendering.WebGL2',@('notices/amd-fidelityfx-fsr2-2.2.1/LICENSE.md')),
         @('three.js r174','MIT','node_modules/three',@('js/three/r174/LICENSE')),
         @('Libraries shipped with three.js r174 (Draco, Basis Universal, Chevrotain: Apache-2.0; potpack: ISC; zstd: BSD; the others: MIT)','see the list','node_modules/three/examples/jsm/libs',@('js/three/r174/examples/jsm/libs/LICENSES.md','js/three/r174/examples/jsm/libs/Apache-2.0.txt')),
         @('Node.js 26.15.0 (libnode, built from microsoft/v8-jsi with V8 pointer compression: Engine.LibNode.win-x64 26.15.0-pc.1) with V8, ICU, OpenSSL, libuv and its other bundled components','Node.js license (MIT and the bundled components'' licenses) and v8-jsi''s MIT license','libnode.dll',@('notices/engine.libnode.win-x64-26.15.0-pc.1/LICENSE','notices/engine.libnode.win-x64-26.15.0-pc.1/LICENSE.v8-jsi.txt')),
@@ -94,7 +95,7 @@ SOFTWARE.
         $null=$b.Append("THIRD-PARTY SOFTWARE NOTICES`n`nThis program contains the following parts. Their licenses follow the list.`n`n")
         $i=0
         foreach($part in $set.Parts){$i++;$null=$b.Append("$i. $($part[0])`n   License: $($part[1])`n   In this program: $($part[2])`n")}
-        if($set.Name -eq 'js'){$null=$b.Append("`nA game with its own node_modules folder ships those packages instead of three.js r174; their licenses are in their folders.`n")}
+        if($set.Name -eq 'js'){$null=$b.Append("`nThe npm packages a game imports are listed with their licenses in node_modules/packages.json; their license files are in their folders. A game with its own node_modules/three ships that instead of three.js r174.`n")}
         $i=0
         foreach($part in $set.Parts){
             $i++

@@ -34,6 +34,10 @@ wait $shaders; rm "$out"/shaders/{hdr.frag,effects.comp}.spv*
 # The page as a Mac game runs it.
 mkdir -p "$out/run/node_modules"; cp -R "$three" "$out/run/node_modules/three"; cp -R "$game" "$out/run/src"; cp -R "$out/shaders" "$out/run/shaders"
 for asset in "${assets[@]+"${assets[@]}"}"; do cp "$asset" "$out/run/src/"; done
+# npm packages: what the page imports from the node_modules beside the --game folder, as a browser would load it.
+if [ -d "$game/../node_modules" ]; then
+  node tools/packages/run.mjs "$out/run/src" "$game/../node_modules" "$out/run/node_modules" || { echo "JS_PACKAGES_FAILED: see above" >&2; exit 4; }
+fi
 packed="$out/game"; mkdir -p "$packed/js/engine/jsc"
 node --experimental-import-meta-resolve src/Engine.Js/bundle/bundle.mjs --root "$out/run" --html src/index.html --out "$packed/page.bundle.js"
 for query in "${queries[@]}"; do
@@ -46,4 +50,6 @@ cp -R "$out/shaders" "$packed/shaders"; cp "$out/run/js/engine/jsc/web.js" "$pac
 (cd "$out/run" && find src -type f ! -name '*.js' ! -name '*.mjs' ! -name '*.ts' ! -name '*.map' ! -name '.*' | cpio -pdm --quiet "$packed")
 eng/ios/write-notices.sh "$out/THIRD-PARTY-NOTICES.txt" "three.js (the game's version) - MIT=$three/LICENSE" "node-api-dotnet 0.9.47 - MIT=$root/eng/ios/licenses/node-api-dotnet-LICENSE.txt" "${notices[@]+"${notices[@]}"}"
 "$out/run/JsGameTool" screen "$packed" "$out/check" 1280x720 120 "${queries[1]:-}" | tee "$out/check.log" | grep -E 'ok  |FAIL|WEBGL2_|JS_|TOUCH|script|error' ; grep -q 'JS_SCREEN PASS' "$out/check.log"
+# The graphics pipelines the check used: the app makes them on several threads while the page loads (after each update a phone compiles them anew).
+cp "$out/check/pipelines.txt" "$packed/pipelines.txt"; grep JS_PIPELINES "$out/check.log"
 echo "JS_GAME_PACKAGE $(du -sh "$packed" | cut -f1) $packed"

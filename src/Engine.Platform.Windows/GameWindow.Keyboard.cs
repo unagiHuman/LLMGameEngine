@@ -15,7 +15,8 @@ public sealed unsafe partial class GameWindow
         if (Keyboard is not { } listener) return;
         int scan = (int)(flags >> 16) & 255;
         bool extended = (flags & (1u << 24)) != 0;
-        var code = KeyCode(virtualKey, scan, extended);
+        // A key the input method took (VK_PROCESSKEY): the key value "Process", the code from its place on the keyboard.
+        var code = KeyCode(virtualKey == 0xe5 ? (int)ImeNative.VirtualKey((uint)(extended ? 0xe000 | scan : scan), 3) : virtualKey, scan, extended);
         listener(new(down, code, KeyValue(virtualKey, scan), down && (flags & (1u << 30)) != 0));
     }
 
@@ -79,7 +80,7 @@ public sealed unsafe partial class GameWindow
         0x1b => "Escape", 0x21 => "PageUp", 0x22 => "PageDown", 0x23 => "End", 0x24 => "Home",
         0x25 => "ArrowLeft", 0x26 => "ArrowUp", 0x27 => "ArrowRight", 0x28 => "ArrowDown",
         0x2c => "PrintScreen", 0x2d => "Insert", 0x2e => "Delete", 0x5d => "ContextMenu",
-        0x90 => "NumLock", 0x91 => "ScrollLock", _ => null
+        0x90 => "NumLock", 0x91 => "ScrollLock", 0xe5 => "Process", _ => null
     };
 }
 

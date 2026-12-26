@@ -6,6 +6,7 @@ import {environment} from './gl.js';
 import {png} from './png.js';
 import {installUi} from './ui.js';
 import {pageScripts} from './scripts.js';
+import {loads} from './resources.js';
 import {installAudio} from './audio.js';
 import {installStorage} from './storage.js';
 import {installGamepads} from './gamepad.js';
@@ -36,7 +37,7 @@ const pg = page({html: cfg.html, url: cfg.url, width: cfg.width, height: cfg.hei
   // The backend's canvas starts at 300x150: a page that sized its canvas before getContext (WebGPURenderer does) tells it here.
   canvas.resizeDrawingBuffer(canvas.width, canvas.height);
   env.attributes = attrs || {};
-  return env.gl;
+  return env.context(attrs);
 }});
 globalThis.__dom = pg;
 // Web Audio (J22): C# renders the graph; nothing starts until the page makes an AudioContext.
@@ -47,8 +48,12 @@ const gamepads = globalThis.__gamepads ? installGamepads(globalThis, globalThis.
 // The page's visible HTML through the engine UI (JsGameOptions.HtmlUi): C# takes the display list after each frame.
 let ui = null, notesShown = 0, frameTime = 0;
 if (cfg.ui) {
-  ui = installUi({document, win: globalThis, measure: globalThis.__uiMeasure, image: globalThis.__uiImage, Element: globalThis.HTMLElement, Input: globalThis.HTMLInputElement, Select: globalThis.HTMLSelectElement});
+  const clip = globalThis.__clipboardHost;
+  ui = installUi({document, win: globalThis, measure: globalThis.__uiMeasure, image: globalThis.__uiImage, advances: globalThis.__uiAdvances, textInput: globalThis.__textInputHost,
+    clipboard: clip && {read: () => clip(), write: t => { clip(t); }}, Element: globalThis.HTMLElement, Input: globalThis.HTMLInputElement, Select: globalThis.HTMLSelectElement});
   pg.setUi(ui);
+  // navigator.clipboard: writing; a browser asks the user before a page reads.
+  if (clip && !navigator.clipboard) Object.defineProperty(navigator, 'clipboard', {value: {writeText: async t => { clip(String(t)); }, readText: async () => { throw new DOMException('Read permission denied.', 'NotAllowedError'); }}, configurable: true});
 }
 globalThis.uiTake = force => {
   if (!ui) return null;
@@ -62,7 +67,7 @@ globalThis.errorCount = () => errors;
 globalThis.canvasWidth = () => env ? env.gl.drawingBufferWidth : 0;
 globalThis.frame = (t, frame, base) => {
   audio?.tick();
-  frameTime = cfg.realTime ? performance.now() : t;
+  frameTime = cfg.realTime ? performance.now() : t; if (ui) ui.stepped = !cfg.realTime;
   gamepads?.update(frameTime);
   if (!env) { pg.runAnimationFrame(frameTime); return base; }
   env.begin(base);
@@ -74,7 +79,7 @@ globalThis.capture = (file, base) => {
   if (!env) throw Error('JS_GAME_NO_WEBGL2_CANVAS: the page made no WebGL2 canvas to capture');
   env.begin(base);
   const w = env.gl.drawingBufferWidth, h = env.gl.drawingBufferHeight, px = new Uint8Array(w * h * 4);
-  env.gl.readPixels(0, 0, w, h, env.gl.RGBA, env.gl.UNSIGNED_BYTE, px);
+  env.readCanvas(w, h, px);
   fs.mkdirSync(path.dirname(file), {recursive: true});
   fs.writeFileSync(file, png(px, w, h, zlib));
   return env.endFrame();
@@ -89,10 +94,11 @@ globalThis.finish = () => JSON.stringify({node: process.version, three, unknown:
 const scriptsOfPage = pageScripts(document, cfg.url, 'JS_GAME');
 const entries = scriptsOfPage.entries;
 if (!scriptsOfPage.steps.length) throw Error('JS_GAME_NO_ENTRY: ' + cfg.url + ' has no <script> to run (module or classic)');
-// 'engine/compute' (js/engine/compute.js): GPU compute for the page, from the same file a browser build carries.
+// 'engine/compute' (js/engine/compute.js): GPU compute for the page, from the same file a browser build carries. 'engine/motion' (motion.js) too.
 process.getBuiltinModule('node:module').registerHooks({
   resolve(specifier, context, next) {
-    return specifier === 'engine/compute' ? {url: new URL('./compute.js', import.meta.url).href, format: 'module', shortCircuit: true} : next(specifier, context);
+    const own = specifier === 'engine/compute' ? './compute.js' : specifier === 'engine/motion' ? './motion.js' : null;
+    return own ? {url: new URL(own, import.meta.url).href, format: 'module', shortCircuit: true} : next(specifier, context);
   },
 });
 // J18: a page extension (Engine.Js.Offload) may add text to the end of the page's own modules as they load
@@ -109,8 +115,16 @@ if (typeof globalThis.__pageModuleAppend === 'function') {
     },
   });
 }
-try { await scriptsOfPage.run(u => import(u)); }
-catch (e) { throw located(e); }
+// A module that waits at its top level (await) for a picture frame or for the player: the frames begin meanwhile, as in a browser. The
+// loading of files, and workers that have not answered, are waited for, so that the first frame shows a loaded game as before.
+let started = false;
+const running = scriptsOfPage.run(u => import(u)).then(() => { started = true; }, e => { if (!started) throw located(e); globalThis.__pageError(located(e)); });
+await Promise.race([running, new Promise(go => {
+  let still = 0, silent = 0; const step = 50, look = () => { // a worker that never answers (it was only told something) is waited for 20 s
+    if (started) return; const frames = pg.waitsForFrame(); silent = loads.workers && !loads.files ? silent + step : 0; still = loads.files || loads.workers && silent < 20000 ? 0 : still + step;
+    if (still >= (frames ? 500 : 3000)) { started = true; go(); } else setTimeout(look, step);
+  }; setTimeout(look, step);
+})]);
 
 // Node reports a module's syntax error without its file and line: find them by parsing the page's .js files as
 // scripts (import/export lines blanked, the body inside an async function so top-level await parses).
