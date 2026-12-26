@@ -122,4 +122,7 @@ export function installNetwork(base) {
   if (win.navigator) for (const [k, value] of [['sendBeacon', (address, data) => { win.fetch(address, {method: 'POST', body: data ?? null, keepalive: true, mode: 'no-cors'}).catch(() => { }); return true; }], ['onLine', true]]) try { Object.defineProperty(win.navigator, k, {value, configurable: true, writable: true}); } catch { }
 }
 
-export function shutdownNetwork() { const old = life; life = new AbortController(); told.clear(); old.abort(); for (const s of sockets) try { s.close(); } catch { } sockets.clear(); }
+let closing = [];
+export function shutdownNetwork() { const old = life; life = new AbortController(); told.clear(); closing = [...sockets].filter(s => s.readyState === 1); old.abort(); for (const s of sockets) try { s.close(); } catch { } sockets.clear(); }
+/** true while a server has not answered the good-bye. A process that ends before that may cut the line instead (data it has not read yet), and the others see it as lost. */
+export const networkClosing = () => (closing = closing.filter(s => s.readyState !== 3)).length > 0;

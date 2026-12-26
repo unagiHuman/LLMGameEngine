@@ -53,6 +53,11 @@ function Export-SdkJsPayload([string]$Dotnet){
     Copy-SdkFile (Join-Path $PSScriptRoot '../binary-sdk/publish-js-web.ps1') 'publish-js-web.ps1'
     # The npm packages a game imports, as a browser would load them (development tool, on the engine's own libnode).
     foreach($f in 'run.mjs','trace.mjs'){Copy-SdkFile (Join-Path $taskRoot "tools/packages/$f") "tools/packages/$f"}
+    # One effect of a game alone, as a picture with numbers (js/engine/effect.js).
+    Copy-SdkFile (Join-Path $PSScriptRoot '../binary-sdk/view-effect.ps1') 'view-effect.ps1'
+    # A fire, a smoke or an explosion computed as a fluid into the film of js/engine/film.js (Node).
+    Copy-SdkFile (Join-Path $PSScriptRoot '../binary-sdk/bake-effect.ps1') 'bake-effect.ps1'
+    Copy-SdkFile (Join-Path $PSScriptRoot '../../tools/effect/bake.mjs') 'tools/effect/bake.mjs'
     # One large glTF file into the squares of js/engine/world.js (Node).
     Copy-SdkFile (Join-Path $PSScriptRoot '../binary-sdk/split-world.ps1') 'split-world.ps1'
     foreach($f in 'split.mjs','images.mjs'){Copy-SdkFile (Join-Path $PSScriptRoot "../../tools/world/$f") "tools/world/$f"}
