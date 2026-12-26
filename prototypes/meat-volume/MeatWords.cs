@@ -118,12 +118,33 @@ internal sealed class MeatWords
         return canvas.Build();
     }
     /// <summary>The finished dish: its name, stars and what is to be said of each part, beside it.</summary>
-    public UiLayer Served(string title, string[] lines, int stars, float age)
+    public UiLayer Served(string head, string title, string[] lines, int stars, float age)
     {
         float show = Ease(age / .4f); var canvas = new UiCanvas(Width, Height); canvas.AddPanel(new(0, 70, 820, 210 + lines.Length * 58), new(.012f, .009f, .007f, .74f * show)); canvas.AddPanel(new(0, 70, 8, 210 + lines.Length * 58), new(Gold, show));
-        Put(canvas, Side("できあがり", 28), 60, 86, Dim * 1.8f, show); Put(canvas, Side(title, title.Length > 15 ? 38 : 46), 60, 128, Pale, show); Put(canvas, Side(new string('★', stars) + new string('☆', 3 - stars), 40), 60, 200, Gold, show);
+        Put(canvas, Side(head, 28), 60, 86, Dim * 1.8f, show); Put(canvas, Side(title, title.Length > 15 ? 38 : 46), 60, 128, Pale, show); if (stars >= 0) Put(canvas, Side(new string('★', stars) + new string('☆', 3 - stars), 40), 60, 200, Gold, Ease((age - .5f) / .4f));
         for (int n = 0; n < lines.Length; n++) Put(canvas, Side(lines[n], 30), 60, 268 + n * 58, new(.86f, .82f, .75f), show * Ease((age - .3f - n * .15f) / .3f)); return canvas.Build();
     }
+
+    /// <summary>Who waits at the fire, and what they feel like.</summary>
+    public UiLayer Order(string name, string wish, float x, float age)
+    {
+        float show = Ease(age / .5f); var canvas = new UiCanvas(Width, Height); float wide = Math.Max(300, 24 + wish.Length * 27 + 60); canvas.AddPanel(new(x, 40, wide, 104), new(.012f, .009f, .007f, .66f * show)); canvas.AddPanel(new(x, 40, 5, 104), new(Gold, show)); Put(canvas, Side("お客：" + name, 23), x + 22, 50, Dim * 2.0f, show); Put(canvas, Side($"「{wish}」", 27), x + 14, 90, Pale, show); return canvas.Build();
+    }
+    /// <summary>The first page: the restaurant large, and below it what was built on the way.</summary>
+    public UiLayer Stages(IReadOnlyList<MeatStage> list, Vector2 pointer, bool begun)
+    {
+        var canvas = new UiCanvas(Width, Height); canvas.AddPanel(new(0, 0, Width, Height), new(.008f, .006f, .005f, .62f)); Put(canvas, Side("ワイルドクッキング", 56), 260, 60, Pale, 1); Put(canvas, Side("本ステージ", 26), 262, 160, Gold, 1); Put(canvas, Side("試作ステージ", 26), 262, 456, Gold, 1);
+        for (int n = 0; n < list.Count; n++)
+        {
+            var r = MeatStage.Place(n); bool on = Inside(r, pointer), main = n == 0; canvas.AddPanel(r, new(on ? new Vector3(.30f, .16f, .03f) : main ? new(.13f, .070f, .022f) : new(.045f, .036f, .028f), .90f)); canvas.AddPanel(new(r.X, r.Y, main ? 8 : 5, r.Height), new(Gold, on || main ? 1 : .5f));
+            Put(canvas, Side(list[n].Name, main ? 52 : 34), r.X + 28, r.Y + (main ? 26 : 18), Pale, 1); string about = main && begun ? "続きから料理する" : list[n].About; int per = main ? 60 : 17; for (int k = 0; k * per < about.Length; k++) Put(canvas, Side(about.Substring(k * per, Math.Min(per, about.Length - k * per)), main ? 28 : 23), r.X + 28, r.Y + (main ? 122 : 82 + k * 38), new(.74f, .69f, .62f), 1);
+        }
+        return canvas.Build();
+    }
+    /// <summary>The tool in hand is underlined.</summary>
+    public UiLayer Chosen(UiBounds r) { var canvas = new UiCanvas(Width, Height); canvas.AddPanel(new(r.X, r.Y - 6, r.Width, 6), new(Gold, 1)); return canvas.Build(); }
+    public UiLayer Wait() { var canvas = new UiCanvas(Width, Height); canvas.AddPanel(new(0, 0, Width, Height), new(0, 0, 0, .72f)); Middle(canvas, "準備しています", 40, 500, Pale, 1); return canvas.Build(); }
+    public UiLayer Curtain(float dark) { var canvas = new UiCanvas(Width, Height); canvas.AddPanel(new(0, 0, Width, Height), new(0, 0, 0, Math.Clamp(1.15f * dark, .001f, 1))); return canvas.Build(); }
 
     public UiLayer Help(string[] lines)
     {

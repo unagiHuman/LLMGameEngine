@@ -289,6 +289,23 @@ internal sealed class MeatScene
     }
 
     /// <summary>The drawn surface of one lump, as in the last picture.</summary>
+    /// <summary>For every lump the grain that the picture shows nearest to a place, how far from it that is and how far the middle of the lump is, in heights of the picture.</summary>
+    internal Dictionary<int, (int Grain, Vector3 Point, float Far, float Middle)> Beside(Vector2 at, float aspect)
+    {
+        var eye = Camera().ViewProjection; var full = new Vector2(aspect, 1); var found = new Dictionary<int, (int, Vector3, float, float)>(); var sums = new Dictionary<int, (Vector2 Sum, int Many)>();
+        foreach (var m in meshes.Values)
+        {
+            if (m.Drawn is null) continue; var v = m.Drawn.Vertices;
+            for (int n = 0; n < v.Length; n += 3)
+            {
+                int grain = m.Rest[n].Anchor, piece = Soft.PieceOf(grain); if (piece < 0) continue; var c = Vector4.Transform(new Vector4(v[n].Position, 1), eye); if (c.W <= 0) continue;
+                var p = new Vector2(c.X / c.W * .5f + .5f, c.Y / c.W * .5f + .5f); float far = ((p - at) * full).Length(); var s = sums.GetValueOrDefault(piece); sums[piece] = (s.Sum + p, s.Many + 1);
+                if (!found.TryGetValue(piece, out var best) || far < best.Item3) found[piece] = (grain, v[n].Position, far, 0);
+            }
+        }
+        foreach (var (piece, s) in sums) { var b = found[piece]; found[piece] = (b.Item1, b.Item2, b.Item3, ((s.Sum / s.Many - at) * full).Length()); }
+        return found;
+    }
     internal IEnumerable<Vector3> Shell(int piece) { foreach (var m in meshes.Values) { if (m.Drawn is null) continue; var v = m.Drawn.Vertices; for (int n = 0; n < v.Length; n++) if (Soft.PieceOf(m.Rest[n].Anchor) == piece) yield return v[n].Position; } }
 
     /// <summary>The meat under a window position: the point, and the grain it belongs to.</summary>

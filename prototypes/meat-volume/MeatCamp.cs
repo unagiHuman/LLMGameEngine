@@ -219,12 +219,17 @@ internal sealed class MeatCamp(MeatFire fire)
                 // Rolled steel draws every reflection out along the wall: the night above, the fire on one side.
                 vec3 v = normalize(vViewDirection), r = reflect(-v, normalize(n + 0.05 * vec3(line - 0.5, 0.0, 0.5 - line))); float up = smoothstep(-0.25, 0.95, r.y), fire = pow(max(0.0, dot(normalize(vec3(r.x, 0.0, r.z) + 0.0001), normalize(vec3(0.35, 0.0, -0.94)))), 5.0);
                 vec3 seen = mix(vec3(0.020, 0.018, 0.017), vec3(0.120, 0.135, 0.165), up) * (0.35 + 1.30 * smear) + vec3(0.40, 0.21, 0.085) * fire * (inside ? 0.35 : 1.0) * (0.25 + 0.75 * smear) * (1.0 - 0.6 * up); float streak = smoothstep(0.62, 0.80, smear) * (0.6 + 0.4 * line); seen += vec3(0.150, 0.160, 0.185) * streak;
-                c = mix(steel, mix(vec3(0.009, 0.0088, 0.0088), vec3(0.028, 0.0225, 0.019), smoothstep(0.55, 0.85, big * 0.6 + lick * 0.4)), 0.96 * soot); materialMetallic = 1.0; /* soot: hardly a gleam of its own */ rough = mix(0.36 + 0.10 * fine, 0.78 + 0.18 * mid, soot); e = seen * steel * (1.0 - soot) * 1.15 + seen * 0.030 * soot;
+                if (inside) {
+                    // The wall keeps the fire out: what lights the inside comes in over the rim, from the lantern and the sky. The lamps of the scene know no walls, so it is worked out here.
+                    vec3 lamp = normalize(vec3(-0.20, 0.62, 0.36) - p); float open = 0.45 + 0.55 * high, turned = 0.45 + 0.55 * max(0.0, dot(n, lamp)), gleam = pow(max(0.0, dot(normalize(vec3(r.x, 0.35 * r.y, r.z) + 0.0001), normalize(vec3(lamp.x, 0.35 * lamp.y, lamp.z)))), 9.0);
+                    e = vec3(0.250, 0.244, 0.232) * open * turned * (0.80 + 0.30 * line) + vec3(0.34, 0.32, 0.29) * gleam * (0.5 + 0.7 * smear) + vec3(0.070, 0.038, 0.016) * high * high * max(0.0, dot(n, normalize(vec3(0.425, 0.2, 0.0) - p)));
+                }
+                c = mix(steel, mix(vec3(0.009, 0.0088, 0.0088), vec3(0.028, 0.0225, 0.019), smoothstep(0.55, 0.85, big * 0.6 + lick * 0.4)), 0.96 * soot); materialMetallic = 1.0; /* soot: hardly a gleam of its own */ rough = mix(0.36 + 0.10 * fine, 0.78 + 0.18 * mid, soot); if (inside) c *= 0.10; else e = seen * steel * (1.0 - soot) * 1.15 + seen * 0.030 * soot;
             } else if (kind > 17.5) {
                 // Mushrooms and herbs carry their own colour.
                 c = min(vColor.rgb * (0.84 + 0.32 * fine), vec3(0.95)); rough = clamp(2.0 * run, 0.24, 0.95);
                 // They are thin or pale and moist: light goes about in them, so that the side away from the fire is not black.
-                float near = 1.0 / (1.0 + 7.0 * dot(p - vec3(0.425, 0.05, 0.0), p - vec3(0.425, 0.05, 0.0))); e = c * (vec3(0.045, 0.050, 0.055) * (0.6 + 0.4 * n.y) + vec3(0.110, 0.070, 0.036) * near);
+                float near = 1.0 / (1.0 + 7.0 * dot(p - vec3(0.425, 0.05, 0.0), p - vec3(0.425, 0.05, 0.0))); e = c * (vec3(0.110, 0.115, 0.110) * (0.45 + 0.55 * n.y) + vec3(0.110, 0.080, 0.050) * near);
             } else {
                 // A hunter's knife. The second coordinate runs from the edge to the back; its slope in the world tells which way the ground face leans.
                 bool wooden = vUv.x > 15.0; float high = vUv.y; vec3 wx = dFdx(p), wy = dFdy(p); float hx = dFdx(high), hy = dFdy(high); vec3 r1 = cross(wy, n), r2 = cross(n, wx); vec3 rise = (hx * r1 + hy * r2) * sign(dot(wx, r1)); rise /= max(length(rise), 1e-9);

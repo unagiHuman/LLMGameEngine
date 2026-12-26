@@ -130,6 +130,8 @@ public sealed class MeatFire
             // The faces of those who sit around the fire throw a little of it back: food lit only from below looks dull.
             P("back", .10f, Top + .42f, .50f, Vector3.Lerp(new(.72f, .84f, 1), new(1, .86f, .74f), Math.Min(1, Strength * 2)), .050f + .075f * f + .11f * (1 - Strength)) };
         if (AtBoard > .01f) lights.Add(P("board", -.34f, Top + .50f, .30f, new(1, .82f, .64f), .115f * AtBoard * (.92f + .08f * f) * Math.Max(.35f, Strength)));
+        // A lantern hangs over the place where the cook works, whiter than the fire: under firelight alone green leaves are black and everything else is orange.
+        if (AtBoard > 1.5f) lights.Add(RenderLight.Point("lantern", new(Middle.X - .625f, Top + .56f, Middle.Y + .46f), new(1, .93f, .80f), .38f, 4f));
         if (Torch.Power > 1e-5f) lights.Add(RenderLight.Point("torch", Torch.At, new(1, .55f, .22f), Torch.Power * Flicker, 2.5f));
         if (b > .05f) lights.Add(RenderLight.Point("flare", center + new Vector3(0, .07f, 0), new(1, .52f, .18f), .045f * b, 1.6f)); return new(new RenderLighting(lights));
     }

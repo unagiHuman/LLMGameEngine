@@ -19,7 +19,7 @@ public sealed class MeatLarder
         public readonly Kind What = what; public readonly int Seed = seed; public Vector3 At; public float Yaw = seed * 1.9f, Fall, Cooked, Brown, Salt, Below = float.NegativeInfinity; public bool Held, Over, Wet; /// <summary>The heat it feels now: glow on the grate, or the share of a full boil in the pot.</summary>
         public float Heat; public int Eaten = -1; internal float Roll;
         /// <summary>Metres: how far it reaches sideways, and how high it is.</summary>
-        public float Wide => What switch { Kind.Shiitake => .025f, Kind.Maitake => .034f, Kind.Nobiru => .022f, _ => .030f }; public float High => What switch { Kind.Shiitake => .033f, Kind.Maitake => .040f, Kind.Nobiru => .016f, _ => .022f } * (Mushroom(What) ? 1 : 1 - .5f * Cooked);
+        public float Wide => What switch { Kind.Shiitake => .025f, Kind.Maitake => .034f, Kind.Nobiru => .022f, _ => .030f }; public float High => What switch { Kind.Shiitake => .032f, Kind.Maitake => .036f, Kind.Nobiru => .016f, _ => .022f } * (Mushroom(What) ? 1 : 1 - .5f * Cooked);
         public bool Burnt => Brown > 1.5f; public bool Browned => Brown > .35f;
         /// <summary>What the eater says.</summary>
         public string Feel => Burnt ? "苦い。炭になってる" : What switch
@@ -41,14 +41,19 @@ public sealed class MeatLarder
     public Func<Vector3, float> Ground = _ => 0;
     /// <summary>Lumps of meat that are in the pot now, and their grams.</summary>
     public readonly HashSet<int> Potted = []; public float MeatGrams;
-    public readonly Vector2 Leaves; private readonly float ground; private int beat; private float time, steam;
+    public readonly Vector2 Leaves; private readonly float ground; private int beat, seeds = 1; private float time, steam; private readonly List<(Kind What, float X, float Z, float Yaw)> store = [];
 
     public MeatLarder(MeatFire fire, MeatDish dish)
     {
-        ground = fire.Ground; Leaves = new(-.345f, .335f); Pot = new(.300f, ground, .345f); int seed = 1;
-        void Lay(Kind k, float x, float z, float yaw) => Things.Add(new(k, seed++) { At = new(Leaves.X + x, ground + .004f, Leaves.Y + z), Yaw = yaw });
-        Lay(Kind.Shiitake, -.055f, -.045f, 0); Lay(Kind.Shiitake, .003f, -.060f, 1); Lay(Kind.Shiitake, -.030f, .008f, 2.2f); Lay(Kind.Maitake, .055f, -.010f, .4f); Lay(Kind.Nobiru, -.045f, .075f, .15f); Lay(Kind.Nobiru, -.012f, .108f, -.1f); Lay(Kind.Cress, .058f, .062f, .7f); Lay(Kind.Cress, .075f, .112f, 2.6f);
+        ground = fire.Ground; Leaves = new(-.345f, .335f); Pot = new(.300f, ground, .345f);
+        void Lay(Kind k, float x, float z, float yaw) => store.Add((k, x, z, yaw));
+        Lay(Kind.Shiitake, -.055f, -.045f, 0); Lay(Kind.Shiitake, .003f, -.060f, 1); Lay(Kind.Shiitake, -.030f, .008f, 2.2f); Lay(Kind.Maitake, .055f, -.010f, .4f); Lay(Kind.Nobiru, -.045f, .075f, .15f); Lay(Kind.Nobiru, -.012f, .108f, -.1f); Lay(Kind.Cress, .058f, .062f, .7f); Lay(Kind.Cress, .075f, .112f, 2.6f); Restock(); Things[2].Over = true; Things[2].Roll = MathF.PI; /* one shows its gills */
     }
+
+    /// <summary>Emptied, wiped, filled with fresh water and put back beside the fire.</summary>
+    public void Rinse() { Water = Full; Temperature = 15; Flavour = Salt = Boiled = 0; MeatGrams = 0; PotHeld = false; Pot = new(.300f, ground, .345f); }
+    /// <summary>Whatever was used up lies fresh on the leaves again.</summary>
+    public void Restock() { foreach (var (k, x, z, yaw) in store) if (Things.Count(t => t.What == k) < store.Count(q => q.What == k)) { var at = new Vector3(Leaves.X + x, ground + .004f, Leaves.Y + z); if (Things.All(t => t.Held || Vector2.Distance(new(t.At.X, t.At.Z), new(at.X, at.Z)) > .02f)) Things.Add(new(k, seeds++) { At = at, Yaw = yaw }); } }
 
     public bool InPot(Vector3 p, float room = 0) { float x = p.X - Pot.X, z = p.Z - Pot.Z, r = Inner + room; return x * x + z * z < r * r && p.Y > Pot.Y - .01f && p.Y < Rim + .05f; }
     public bool Inside(Thing t) => !t.Held && t.Eaten < 0 && InPot(t.At);
@@ -121,6 +126,16 @@ public sealed class MeatLarder
         }
         return best;
     }
+    /// <summary>For every find how far its picture is from a place, and how far its middle is, in heights of the picture.</summary>
+    public IEnumerable<(Thing Thing, float Far, float Middle)> Beside(Matrix4x4 view, Vector2 at, float aspect)
+    {
+        foreach (var t in Things)
+        {
+            if (t.Held || t.Eaten >= 0 || t.Drawn is not { } drawn) continue; var all = drawn.World * view; float far = float.MaxValue; Vector2 low = new(9), high = new(-9);
+            foreach (var v in drawn.Mesh.Vertices) { var c = Vector4.Transform(new Vector4(v.Position, 1), all); if (c.W <= 0) continue; var p = (new Vector2(c.X / c.W * .5f + .5f, c.Y / c.W * .5f + .5f) - at) * new Vector2(aspect, 1); far = Math.Min(far, p.Length()); low = Vector2.Min(low, p); high = Vector2.Max(high, p); }
+            if (far < 9) yield return (t, far, ((low + high) / 2).Length());
+        }
+    }
     /// <summary>The pot on a line of sight. Open: the line goes in between its rims.</summary>
     public (float Far, bool Open)? PickPot(Vector3 eye, Vector3 way)
     {
@@ -136,7 +151,7 @@ public sealed class MeatLarder
         {
             float turn = n * 1.257f + .3f, l = .155f + .012f * (n % 3); var u = new Vector3(MathF.Cos(turn), 0, MathF.Sin(turn)); var w = new Vector3(-u.Z, 0, u.X); var foot = new Vector3(Leaves.X, ground + .0012f + n * .0006f, Leaves.Y + .025f) - u * .035f; float seed = n * 7.3f; int from = s.V.Count;
             s.Smooth(10, 18, (a, b) => { float t = b / 18f, side = a / 5f - 1, wide = .058f * MathF.Pow(Math.Max(0, MathF.Sin(MathF.PI * MathF.Pow(t, .8f))), .7f) * (1 + .10f * MathF.Sin(t * 21 + seed)); return foot + u * (l * t) + w * (side * wide) + new Vector3(0, .006f * side * side * (.4f + MathF.Abs(MathF.Sin(t * 9 + seed))) + .0016f * MathF.Abs(MathF.Sin(t * 40)) + .010f * t * t * t, 0); }, 18.42f, Vector4.One, false);
-            for (int k = from; k < s.V.Count; k++) { int a = (k - from) % 11, b = (k - from) / 11; float vein = a == 5 ? 1 : b % 2 == 0 ? .55f : 0, old = MeatJuice.Patch(s.V[k].Position * 40 + new Vector3(seed), 1); s.C[k] = new(Vector3.Lerp(Vector3.Lerp(new(.085f, .120f, .030f), new(.23f, .150f, .055f), Math.Clamp(old * 1.6f - .3f + .15f * (n % 2), 0, 1)), new(.30f, .27f, .13f), .5f * vein), 1); }
+            for (int k = from; k < s.V.Count; k++) { int a = (k - from) % 11, b = (k - from) / 11; float vein = a == 5 ? 1 : b % 2 == 0 ? .55f : 0, old = MeatJuice.Patch(s.V[k].Position * 40 + new Vector3(seed), 1); s.C[k] = new(Vector3.Lerp(Vector3.Lerp(new(.125f, .185f, .050f), new(.28f, .190f, .075f), Math.Clamp(old * 1.6f - .3f + .15f * (n % 2), 0, 1)), new(.30f, .27f, .13f), .5f * vein), 1); }
         }
     }
     private ForwardMesh? pot, leaves; private uint[]? waterWay;
@@ -150,34 +165,50 @@ public sealed class MeatLarder
     /// <summary>A thin blade that is seen from both sides.</summary>
     private static void Blade(CampShape s, int across, int down, Func<int, int, Vector3> at, float kind, Func<int, int, Vector4> colour)
     {
-        for (int side = 0; side < 2; side++) { int from = s.V.Count, turned = side; s.Smooth(across, down, (a, b) => at(turned == 0 ? a : across - a, b) + new Vector3(0, turned * .0002f, 0), kind, Vector4.One, false); for (int n = from; n < s.V.Count; n++) { int a = (n - from) % (across + 1); s.C[n] = colour(turned == 0 ? a : across - a, (n - from) / (across + 1)); } }
+        for (int side = 0; side < 2; side++) { int from = s.V.Count, turned = side; s.Smooth(across, down, (a, b) => at(turned == 0 ? a : across - a, b), kind, Vector4.One, false); for (int n = from; n < s.V.Count; n++) { s.V[n] = s.V[n] with { Position = s.V[n].Position + s.V[n].Normal * .00016f }; /* the two sides stand apart, however steep the blade */ int a = (n - from) % (across + 1); s.C[n] = colour(turned == 0 ? a : across - a, (n - from) / (across + 1)); } }
     }
+    private static float Ease(float t) { t = Math.Clamp(t, 0, 1); return t * t * (3 - 2 * t); }
     private static ForwardMesh Shape(Thing t, string hash)
     {
         var s = new CampShape(); float done = t.Cooked, brown = Math.Clamp(t.Brown, 0, 1.2f), black = Math.Clamp(t.Brown - .9f, 0, 1), wet = t.Wet ? 1 : 0, shine = 18 + .5f * Math.Clamp(.72f - (t.What == Kind.Shiitake ? .14f : .28f) * done - .16f * wet + .3f * black, .16f, .9f); var r = new Random(t.Seed * 77); float R(float a, float b) => a + (b - a) * r.NextSingle();
         Vector4 Fry(Vector3 raw, Vector3 cooked, float where = 1, float shade = 1) { var c = Vector3.Lerp(raw, cooked, done); c = Vector3.Lerp(c, new(.150f, .055f, .016f), Math.Clamp(brown * .75f * where, 0, .85f)); c = Vector3.Lerp(c, new(.012f, .009f, .007f), Math.Clamp(black * where, 0, .95f)); return new(Vector3.Clamp(c * shade, new(.004f), Vector3.One), 1); }
         float Spot(Vector3 p) => MeatJuice.Patch(p + new Vector3(t.Seed * 3.1f), 1);
-        // The star that a cook cuts into the cap: three strokes through the middle.
-        static bool Star(float a, float r) { float turn = a * 6 - MathF.Round(a * 6); return MathF.Abs(turn) * MathF.Tau / 6 * r < .0017f; }
         if (t.What == Kind.Shiitake)
         {
-            float k = 1 - .13f * done, wide = .0255f * k * (1 + .06f * MathF.Sin(t.Seed * 2.3f)), sag = .003f * done; float Oval(float a) => 1 + .035f * MathF.Sin(a * 2 + t.Seed) + .02f * MathF.Sin(a * 5 + t.Seed * 2);
-            Turned(s, 14, [(.0001f, 0), (.0050f, .0006f), (.0056f, .004f), (.0046f, .012f), (.0052f, .021f)], shine + .1f, (b, a, _) => Fry(new(.58f, .47f, .32f), new(.42f, .28f, .14f), .5f, .75f + .35f * Spot(new(a * 9, b * 3, 0))), null, new(.001f, 0, -.001f));
-            // Gills below, then over the rolled edge the brown skin, paler and flecked near the edge.
-            Turned(s, 96, [(.0050f, .0205f), (wide * .55f, .0190f), (wide * .90f, .0172f - sag), (wide * .985f, .0168f - sag), (wide, .0188f - sag), (wide * .965f, .0225f - sag), (wide * .86f, .0265f - sag * .7f), (wide * .76f, .0285f - sag * .5f), (wide * .66f, .0300f - sag * .4f), (wide * .53f, .0312f), (wide * .40f, .0322f), (wide * .28f, .0327f), (wide * .18f, .0330f), (wide * .08f, .0332f), (.0001f, .0332f)], shine, (b, a, r) =>
+            // A domed cap whose edge rolls in under itself, wool on the rim, cream gills, a stout bent stem. It lies as it was put down: leaning on its rim.
+            float k = 1 - .12f * done, wide = .0262f * k * (1 + .07f * MathF.Sin(t.Seed * 2.3f)), tall = (.0168f - .0034f * done) * (1 + .10f * MathF.Cos(t.Seed * 1.7f)), foot = .0125f, lean = .30f + .10f * MathF.Sin(t.Seed * 3.3f), way = t.Seed * 2.1f;
+            float Round(float a) => 1 + .045f * MathF.Sin(a * 2 + t.Seed) + .025f * MathF.Sin(a * 3 + t.Seed * 2) + .010f * MathF.Sin(a * 7 + t.Seed * 5);
+            int stem = s.V.Count; s.Smooth(16, 10, (a, b) => { float f = b / 10f, turn = -a * MathF.Tau / 16, r = (b == 0 ? .0001f : .0050f + .0016f * MathF.Pow(1 - f, 3) + .0022f * MathF.Pow(f, 6)) * k * (1 + .08f * MathF.Sin(turn * 3 + f * 5 + t.Seed)); float bend = .0070f * (1 - f) * (1 - f); return new(MathF.Cos(turn) * r + bend, b == 0 ? .0002f : f * (foot + .0015f), MathF.Sin(turn) * r); }, shine + .15f, Vector4.One, true);
+            for (int n = stem; n < s.V.Count; n++) { int a = (n - stem) % 17, b = (n - stem) / 17; float f = b / 10f; s.C[n] = Fry(Vector3.Lerp(new(.40f, .29f, .17f), new(.74f, .65f, .50f), Math.Clamp(f * 2.2f + .3f * Spot(new(a, b * 2, 3)), 0, 1)), new(.50f, .36f, .19f), .6f, .80f + .30f * Spot(new(a * 5, b, 0))); }
+            (float R, float Y)[] cap = [(.0050f, foot), (wide * .30f, foot + .0004f), (wide * .60f, foot - .0002f), (wide * .80f, foot - .0014f), (wide * .885f, foot - .0030f), (wide * .915f, foot - .0046f), (wide * .950f, foot - .0052f), (wide * .985f, foot - .0040f), .. Enumerable.Range(0, 25).Select(q => { var (up, in1) = MathF.SinCos(q / 24f * MathF.PI / 2); return (Math.Max(.0001f, wide * MathF.Pow(Math.Max(0, in1), .80f)), foot - .0016f + (tall + .0016f) * MathF.Pow(up, .92f)); })];
+            int from = s.V.Count; Turned(s, 120, cap, shine, (b, a, r) =>
             {
-                if (b < .28f) return Fry(new(.66f, .56f, .40f), new(.44f, .30f, .15f), .8f, (int)MathF.Round(a * 96) % 2 == 0 ? .62f : 1); float edge = 1 - b, fleck = MathF.Max(0, Spot(new(MathF.Cos(a * MathF.Tau) * 26 * edge, MathF.Sin(a * MathF.Tau) * 26 * edge, 4)) - .60f) * 5;
-                return Fry(r < wide * .74f && Star(a, r) ? new(.70f, .58f, .40f) : Vector3.Lerp(Vector3.Lerp(new(.330f, .175f, .085f), new(.210f, .104f, .048f), (b - .4f) * 1.7f), new(.55f, .42f, .27f), Math.Clamp(fleck * (edge > .12f ? .8f : .25f), 0, .8f)), r < wide * .74f && Star(a, r) ? new(.46f, .30f, .14f) : new(.185f, .088f, .036f), .7f, .85f + .3f * Spot(new(a * 30, b * 12, 1)));
-            }, Oval);
+                int ring = (int)MathF.Round(b * (cap.Length - 1)); float turn = a * MathF.Tau; var at = new Vector3(MathF.Cos(turn) * r, cap[ring].Y, MathF.Sin(turn) * r) * 1000;
+                if (ring <= 4) return Fry(new(.80f, .70f, .52f), new(.55f, .40f, .21f), .7f, ((int)MathF.Round(a * 120) % 2 == 0 ? .66f : 1.02f) * (ring == 4 ? .85f : 1)); // the gills
+                float rim = Math.Clamp((r / wide - .60f) / .38f, 0, 1), wool = ring is >= 5 and <= 8 ? .65f : Math.Clamp((Spot(at * .30f) - .62f) * 5, 0, 1) * rim * .50f, tone = Spot(at * .16f + new Vector3(9)); var skin = Vector3.Lerp(Vector3.Lerp(new(.170f, .086f, .040f), new(.270f, .150f, .075f), tone), new(.350f, .215f, .115f), rim * .60f);
+                return Fry(Vector3.Lerp(skin, new(.70f, .59f, .43f), wool * (1 - .5f * done)), new(.215f, .105f, .045f), .8f, .90f + .20f * Spot(at * .25f));
+            }, Round);
+            // Dents, and the lean.
+            for (int n = from; n < s.V.Count; n++) { var p = s.V[n].Position; float up = Math.Clamp((p.Y - foot) / tall, 0, 1); p.Y += up * .0024f * (Spot(new(p.X * 70, 5, p.Z * 70)) - .5f) + .0011f * (1 - up) * MathF.Sin(MathF.Atan2(p.Z, p.X) * 3 + t.Seed); s.V[n] = s.V[n] with { Position = p }; }
+            var tip = Quaternion.CreateFromAxisAngle(new(MathF.Cos(way), 0, MathF.Sin(way)), lean); float low = float.MaxValue; for (int n = 0; n < s.V.Count; n++) { var p = Vector3.Transform(s.V[n].Position - new Vector3(0, foot, 0), tip); low = Math.Min(low, p.Y); s.V[n] = s.V[n] with { Position = p, Normal = Vector3.Transform(s.V[n].Normal, tip) }; }
+            for (int n = 0; n < s.V.Count; n++) s.V[n] = s.V[n] with { Position = s.V[n].Position - new Vector3(0, low, 0) };
         }
         else if (t.What == Kind.Maitake)
         {
-            float k = 1 - .16f * done; s.Stone(new(0, .009f, 0), new Vector3(.013f, .010f, .012f) * k, t.Seed, 2, 12); for (int n = 0; n < s.V.Count; n++) { s.V[n] = s.V[n] with { Uv = new(shine, 0) }; s.C[n] = Fry(new(.62f, .54f, .43f), new(.40f, .27f, .15f), .6f); }
-            // Fans that overlap like tiles: grey-brown, their thin edges pale.
-            for (int n = 0; n < 24; n++)
+            // White stalks part from one foot and each ends in a broad thin fan; the fans lie over each other like tiles, grey-brown with fine rays and a pale edge.
+            float k = 1 - .15f * done; s.Stone(new(0, .008f, 0), new Vector3(.013f, .009f, .012f) * k, t.Seed, 2, 14); for (int n = 0; n < s.V.Count; n++) { s.V[n] = s.V[n] with { Uv = new(shine + .1f, 0) }; s.C[n] = Fry(new(.74f, .68f, .56f), new(.50f, .37f, .21f), .5f); }
+            for (int n = 0; n < 27; n++)
             {
-                float turn = n * 2.4f + R(-.2f, .2f), up = n / 24f, long1 = R(.018f, .024f) * k * (1.05f - .25f * up), rise = float.Lerp(.05f, 1.05f, up), open = R(.75f, 1.05f), wave = R(0, 6), tilt = R(-.25f, .25f); var o = new Vector3(MathF.Cos(turn), 0, MathF.Sin(turn)); var side = new Vector3(-o.Z, tilt, o.X); var foot = new Vector3(0, .006f + .012f * up, 0) + o * (.007f * (1 - up));
-                float shade = R(.8f, 1.15f); Blade(s, 8, 5, (a, b) => { float f = b / 5f, w = (a / 4f - 1) * open; var way = Vector3.Normalize(o * MathF.Cos(w) + side * MathF.Sin(w)); float l = long1 * f * (1 + .07f * MathF.Sin(w * 7 + wave)); return foot + way * (l * MathF.Cos(rise * .8f)) + new Vector3(0, l * MathF.Sin(rise * .8f) + .0022f * f * MathF.Sin(w * 6 + wave) - .005f * f * f * (1 + done), 0); }, shine, (a, b) => Fry(Vector3.Lerp(Vector3.Lerp(new(.60f, .52f, .42f), new(.215f, .160f, .118f), Math.Clamp(b / 3f, 0, 1)), new(.52f, .43f, .33f), b == 5 ? .75f : 0), new(.150f, .085f, .042f), b >= 4 ? 1.25f : .6f, shade * (a % 2 == 0 ? .90f : 1.05f)));
+                int tier = n < 11 ? 0 : n < 20 ? 1 : 2; int many = tier == 0 ? 11 : tier == 1 ? 9 : 7, one = n - (tier == 0 ? 0 : tier == 1 ? 11 : 20); float turn = (one + .5f * tier + R(-.38f, .38f)) * MathF.Tau / many, length = R(.025f, .038f) * k * (tier == 0 ? 1 : tier == 1 ? .84f : .62f), rise = tier == 0 ? R(.15f, .40f) : tier == 1 ? R(.45f, .72f) : R(.72f, 1.05f), wide = R(.0110f, .0185f) * k * (tier == 2 ? .85f : 1), wave = R(0, 6), roll = R(-.35f, .35f), droop = R(.9f, 1.7f), shade = R(.82f, 1.18f);
+                var o = new Vector3(MathF.Cos(turn), 0, MathF.Sin(turn)); var side = new Vector3(-o.Z, roll, o.X); var foot = new Vector3(0, .004f + .005f * tier, 0) + o * (.004f * (2 - tier));
+                Blade(s, 12, 10, (a, b) =>
+                {
+                    float f = b / 10f, w = a / 6f - 1, open = .24f + .76f * Ease((f - .22f) / .42f), end = f < .74f ? 1 : MathF.Sqrt(Math.Max(0, 1 - MathF.Pow((f - .74f) / .26f, 2) * .62f)); float across = w * wide * open * end, l = length * f * (1 + .13f * MathF.Sin(w * 6 + wave) * f);
+                    return foot + o * (l * MathF.Cos(rise * (1 - .35f * f))) + side * across + new Vector3(0, l * MathF.Sin(rise * (1 - .35f * f)) - .0085f * droop * f * f * f * (1 + .5f * done) - .0030f * f * w * w + .0030f * f * f * MathF.Sin(w * 6 + wave), 0);
+                }, shine + .05f, (a, b) =>
+                {
+                    float f = b / 10f, ray = a % 2 == 0 ? .88f : 1.08f; var top = Vector3.Lerp(new(.172f, .128f, .090f), new(.318f, .250f, .180f), Spot(new(n * 3, a * .7f, b * .5f))); var c = Vector3.Lerp(new(.78f, .71f, .58f), top, Math.Clamp((f - .25f) / .30f, 0, 1)); c = Vector3.Lerp(c, new(.56f, .47f, .36f), b == 10 || a is 0 or 12 && f > .5f ? .55f : 0); return Fry(c, new(.260f, .150f, .070f), f > .7f ? 1.2f : .6f, shade * ray);
+                });
             }
         }
         else if (t.What == Kind.Nobiru)
@@ -187,18 +218,18 @@ public sealed class MeatLarder
             {
                 float z = (n - 2.5f) * .0085f + R(-.002f, .002f), x = -.062f + R(-.008f, .008f), size = R(.0052f, .0068f), y = size * .8f + (n % 2) * .0035f * (1 - .5f * done); int from = s.V.Count; s.Stone(new(x, y, z), new(size * 1.25f, size * .92f, size), t.Seed + n, 2, 14); for (int v = from; v < s.V.Count; v++) { float along = (s.V[v].Position.X - x) / size; s.V[v] = s.V[v] with { Uv = new(shine - .08f, 0) }; s.C[v] = Fry(Vector3.Lerp(new(.82f, .79f, .68f), new(.55f, .62f, .34f), along * .6f - .1f), new(.72f, .60f, .34f), .9f); }
                 for (int m = 0; m < 4; m++) s.Rod(new(x - size, y, z), new(x - size - R(.006f, .012f), .001f + R(0, .003f), z + R(-.005f, .005f)), .00028f, 4, 18.4f, 0, 2, m, default, .5f, Fry(new(.42f, .34f, .22f), new(.25f, .15f, .08f)));
-                for (int m = 0; m < 2; m++) { float l = R(.105f, .150f), bend = R(-.018f, .018f); s.Rod(new(x + size * .8f, y, z), new(x + l, .0025f + R(0, .010f) * (1 - done), z * .55f + bend), .00125f + .0004f * r.NextSingle(), 6, shine, .1f, 9, n * 3 + m, new(0, R(.002f, .012f) * (1 - .9f * done), bend * -.9f), .75f, Fry(Vector3.Lerp(new(.150f, .345f, .070f), new(.250f, .470f, .130f), r.NextSingle()), new(.150f, .270f, .045f), .8f)); }
+                for (int m = 0; m < 2; m++) { float l = R(.105f, .150f), bend = R(-.018f, .018f); s.Rod(new(x + size * .8f, y, z), new(x + l, .0025f + R(0, .010f) * (1 - done), z * .55f + bend), .00125f + .0004f * r.NextSingle(), 6, shine, .1f, 9, n * 3 + m, new(0, R(.002f, .012f) * (1 - .9f * done), bend * -.9f), .75f, Fry(Vector3.Lerp(new(.120f, .335f, .050f), new(.225f, .465f, .100f), r.NextSingle()), new(.210f, .360f, .070f), .8f)); }
             }
         }
         else
         {
             float down = 1 - .62f * done; for (int n = 0; n < 6; n++)
             {
-                float turn = R(-.55f, .55f), l = R(.056f, .074f), y0 = .003f + n * .0022f * down; var o = new Vector3(MathF.Cos(turn), 0, MathF.Sin(turn)); var from = new Vector3(-.034f + R(-.006f, .006f), y0, R(-.010f, .010f)); var to = from + o * l + new Vector3(0, R(.004f, .013f) * down, 0); s.Rod(from, to, .0013f, 7, shine, .1f, 6, n, new(0, .004f * down, 0), .4f, Fry(new(.250f, .370f, .130f), new(.190f, .260f, .070f), .8f));
+                float turn = R(-.55f, .55f), l = R(.056f, .074f), y0 = .003f + n * .0022f * down; var o = new Vector3(MathF.Cos(turn), 0, MathF.Sin(turn)); var from = new Vector3(-.034f + R(-.006f, .006f), y0, R(-.010f, .010f)); var to = from + o * l + new Vector3(0, R(.004f, .013f) * down, 0); s.Rod(from, to, .0013f, 7, shine, .1f, 6, n, new(0, .004f * down, 0), .4f, Fry(new(.330f, .480f, .180f), new(.260f, .360f, .110f), .8f));
                 for (int m = 0; m < 9; m++)
                 {
                     float f = .22f + m * .098f, wide = (m == 8 ? .0100f : R(.0062f, .0088f)) * (1 - .15f * done), side = m == 8 ? 0 : (m % 2 * 2 - 1) * R(.8f, 1.3f); var way = Vector3.Normalize(Vector3.Transform(o, Quaternion.CreateFromAxisAngle(Vector3.UnitY, side)) + new Vector3(0, R(-.05f, .5f) * down, 0)); var across = Vector3.Normalize(Vector3.Cross(Vector3.UnitY, way) + new Vector3(0, R(-.4f, .4f) * down, 0)); var foot = Vector3.Lerp(from, to, f) + new Vector3(0, .004f * down * 4 * f * (1 - f), 0) + way * .003f; float shade = R(.75f, 1.2f), cup = R(.1f, .4f);
-                    Blade(s, 6, 6, (a, b) => { float g = b / 6f, w = (a / 3f - 1) * MathF.Sqrt(Math.Max(0, 1 - (2 * g - 1) * (2 * g - 1))); return foot + way * (wide * 2 * g) + across * (wide * w) + new Vector3(0, wide * cup * (w * w - .5f * g * g) * (1 + done), 0); }, shine - .05f, (a, b) => Fry(Vector3.Lerp(new(.105f, .290f, .050f), new(.260f, .460f, .130f), a == 3 ? .8f : .15f), new(.120f, .235f, .038f), .9f, shade));
+                    Blade(s, 6, 6, (a, b) => { float g = b / 6f, w = (a / 3f - 1) * MathF.Sqrt(Math.Max(0, 1 - (2 * g - 1) * (2 * g - 1))); return foot + way * (wide * 2 * g) + across * (wide * w) + new Vector3(0, wide * cup * (w * w - .5f * g * g) * (1 + done), 0); }, shine - .05f, (a, b) => Fry(Vector3.Lerp(new(.080f, .270f, .032f), new(.230f, .450f, .100f), a == 3 ? .8f : .15f), new(.180f, .345f, .058f), .9f, shade));
                 }
             }
         }

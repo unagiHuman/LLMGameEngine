@@ -22,6 +22,8 @@ internal sealed class MeatGauge(MeatVolume volume, MeatSoft soft, MeatHeat heat)
     public List<(float Said, float Took, float Grams)> Kept { get; } = [];
     public List<double> Took { get; } = [];
     private const int Every = 5, Beats = 15;
+    /// <summary>These lumps are gone: their cards go at once.</summary>
+    public void Forget(HashSet<int> pieces) => lumps.RemoveAll(l => pieces.Contains(l.Piece));
     public Lump? Of(int piece) => lumps.Find(l => l.Piece == piece);
 
     /// <summary>Call once every sixtieth of a second. Cooking: whether a lump with this middle is over the fire. Speed: seconds of cooking in one second.</summary>

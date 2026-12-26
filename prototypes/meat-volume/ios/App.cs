@@ -46,7 +46,7 @@ internal sealed partial class MeatPhone(bool check, int seconds, string[] extra)
         try
         {
             pthread_set_qos_class_self_np(0x21, 0); // what the player waits for
-            if (!check) { while (PhoneWindow.Running) { string next = MeatProgram.Next ?? "camp"; MeatProgram.Next = null; MeatProgram.Run([next, .. extra]); } return; } // leaving a game leads back to the camp
+            if (!check) { while (PhoneWindow.Running) { string next = MeatProgram.Next ?? "menu"; MeatProgram.Next = null; MeatProgram.Run([.. next.Split(' '), .. extra]); } return; } // leaving a game leads back to the choice of stages
             string documents = NSSearchPath.GetDirectories(NSSearchPathDirectory.DocumentDirectory, NSSearchPathDomain.User)[0], home = Path.Combine(documents, "check");
             if (Directory.Exists(home)) Directory.Delete(home, true); Directory.CreateDirectory(home);
             long began = Stopwatch.GetTimestamp(); bool ok = true; int round = 0;

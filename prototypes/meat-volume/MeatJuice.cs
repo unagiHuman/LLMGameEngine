@@ -453,18 +453,20 @@ internal void Hanging(Action<Vector3, float, float> see)
                 float there = textureLod(opaqueViewDepth, uv, 0.0).r - vViewDepth; if (there < 0.001) { uv = vScreenUv; there = under / high; } vec3 below = min(textureLod(opaqueColor, uv, 0.0).rgb, vec3(1.6)); float path = clamp(there, 0.0, 0.10);
                 // Light that the swells gather draws a moving net on the bottom.
                 vec2 q = p + shift * 0.5; float net1 = fast(vec3(q * 78.0 + 1.6 * swell, 13.0 + 0.8 * quick)), net2 = fast(vec3(q * 118.0 - 1.4 * swell, 43.0 + 0.9 * quick)), web = (1.0 - smoothstep(0.0, 0.13, abs(net1 - 0.5))) + 0.7 * (1.0 - smoothstep(0.0, 0.12, abs(net2 - 0.5)));
-                below *= 0.90 + 0.26 * web * smoothstep(0.004, 0.030, path) * (1.0 - 0.8 * strong) * (1.0 - 0.6 * fizz);
+                below *= 0.94 + 0.12 * web * smoothstep(0.004, 0.030, path) * (1.0 - 0.8 * strong) * (1.0 - 0.6 * fizz);
                 // Before it boils, small bubbles sit on the steel below.
                 float warm = fizz > 0.0 ? 1.0 - fizz : clamp(glaze / 0.9, 0.0, 1.0); for (int k = 0; k < 2; k++) {
                     vec2 g = (q + float(k) * 0.37) / (k == 0 ? 0.0052 : 0.0029), id = floor(g); vec3 one = fract(sin(vec3(dot(id, vec2(127.1, 311.7)), dot(id, vec2(269.5, 183.3)), dot(id, vec2(419.2, 371.9)))) * 437.585); float crowd = fast(vec3(q * 55.0, 77.0)), radius = 0.07 + 0.13 * one.z * warm; vec2 lean = (fract(g) - 0.5 - (0.8 - 2.0 * radius) * (one.xy - 0.5)) / radius; float away = length(lean);
                     if (fract(one.x * 91.7) < warm * smoothstep(0.35, 0.75, crowd) * 1.1 && away < 1.0 && path > 0.004) { below = below * (0.80 + 0.45 * away * away) + vec3(0.30, 0.27, 0.22) * smoothstep(0.55, 0.10, length(lean - vec2(-0.30, -0.35))); }
                 }
-                vec3 light = below * exp(-path * mix(vec3(5.5, 2.4, 2.8), vec3(7.0, 17.0, 46.0), strong)); float cloud = (1.0 - exp(-path * 30.0)) * strong; light = mix(light, vec3(0.200, 0.098, 0.024), 0.62 * cloud);
+                vec3 light = below * exp(-path * mix(vec3(5.5, 2.4, 2.8), vec3(4.0, 9.0, 24.0), strong)); float cloud = (1.0 - exp(-path * 30.0)) * strong; light = mix(light, vec3(0.230, 0.150, 0.058), 0.50 * cloud);
                 // Fat in small round eyes, and scum along the wall.
                 float eyes = smoothstep(0.66, 0.70, fast(vec3(p * 330.0 + small * 1.2, 9.0))) * strong; light = mix(light, light * 1.25 + vec3(0.075, 0.042, 0.010), 0.7 * eyes); float froth = smoothstep(0.86, 0.99, out1) * strong * smoothstep(0.35, 0.65, fast(vec3(p * 260.0, 2.0 + 0.3 * time))); light = mix(light, vec3(0.30, 0.21, 0.11), 0.65 * froth);
                 // Reflection: up to its rim the wall of the pot, where the picture shows it, above that the night.
-                vec3 r = reflect(-v, n); r.y = max(r.y, 0.03); float a = max(dot(r.xz, r.xz), 1e-5), b = dot(at, r.xz), hit = (-b + sqrt(max(0.0, b * b + a * (0.084 * 0.084 - dot(at, at))))) / a, climb = hit * r.y, rest = 0.071 - full; vec3 above = mirror(r, 0.70); // the flames stand behind the pot: long broken gleams on the swells
-                above += vec3(2.6, 1.25, 0.42) * pow(max(0.0, dot(normalize(vec3(r.x, r.y * 0.55, r.z)), normalize(vec3(0.15, 0.42, -0.90)))), 26.0) + vec3(0.34, 0.40, 0.52) * smoothstep(0.75, 1.0, r.y);
+                vec3 r = reflect(-v, n); r.y = max(r.y, 0.03); float a = max(dot(r.xz, r.xz), 1e-5), b = dot(at, r.xz), hit = (-b + sqrt(max(0.0, b * b + a * (0.084 * 0.084 - dot(at, at))))) / a, climb = hit * r.y, rest = 0.071 - full; vec3 above = mix(vec3(0.030, 0.034, 0.042), vec3(0.075, 0.095, 0.130), clamp(r.y, 0.0, 1.0)); // the trees and the night above them
+                // The flames are seen in the water only where they really stand, over the rim, and the lantern as one soft gleam.
+                vec3 flames = vec3(0.425, 0.10, 0.0) - vWorldPosition; float beside = clamp(length(flames.xz) / max(flames.y + 0.25, 0.05), 0.0, 1.0); above += vec3(1.5, 0.80, 0.34) * beside * beside * pow(max(0.0, dot(r, normalize(flames))), 40.0);
+                above += vec3(5.0, 4.5, 3.7) * pow(max(0.0, dot(r, normalize(vec3(-0.20, 0.62, 0.36) - vWorldPosition))), 260.0);
                 vec2 move = r.xz * hit - v.xz / high * climb; vec2 rx = vec2(move.x * wy.y - move.y * wy.x, move.y * wx.x - move.x * wx.y) / det; vec2 ruv = vScreenUv + ux * rx.x + uy * rx.y; vec3 steel = min(textureLod(opaqueColor, clamp(ruv, vec2(0.002), vec2(0.998)), 0.0).rgb, vec3(1.2)); above = mix(steel, above, smoothstep(rest - 0.004, rest + 0.004, climb));
                 light = light * (1.0 - fresnel) + above * min(1.6 * fresnel, 0.75); light += vec3(0.30, 0.27, 0.22) * wall * (0.45 + 0.55 * fast(vec3(p * 60.0, 3.0))) * 0.70; light = mix(light, light * 1.15 + vec3(0.105, 0.092, 0.070), 0.75 * bubble.w * bubble.z);
                 gl_FragColor = vec4(light, 0.97);
