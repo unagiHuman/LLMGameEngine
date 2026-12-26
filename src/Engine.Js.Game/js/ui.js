@@ -1637,7 +1637,8 @@ export function installUi({document, win, measure, image, advances, clipboard, t
       if (!l.atoms.length && !l.br) continue;
       const stand = standLine(l, container), lh = stand.high; if (l.y > l.at) cy = Math.max(cy, l.y);
       if (!l.empty) { first ??= cy + stand.up; last = cy + stand.up; }
-      let cx = x + l.left + (align === 'center' ? (l.room - l.w) / 2 : align === 'right' || (align ?? 'start') === over ? l.room - l.w : 0);
+      const free = l.room - l.w, turned = container.s.direction === 'rtl'; // a line that is too long starts at its beginning, whatever its alignment
+      let cx = x + l.left + (free < 0 ? turned ? free : 0 : align === 'center' ? free / 2 : align === 'right' || (align ?? 'start') === over ? free : 0);
       const from = runs.length; let order = 0; if (container.s.direction === 'rtl' || l.atoms.length) for (const a of l.atoms) logical.set(a, order++);
       for (const a of visual(l, container)) {
         if (a.box) {
@@ -2473,6 +2474,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   // For the tests: what was kept must be what a new layout gives.
   function checked(out) { const was = JSON.stringify(out.list), now = layoutPage(); const is = JSON.stringify(now.list); if (is !== was) { let i = 0; while (is[i] === was[i]) i++; throw Error(`JS_UI_KEPT: a change was missed: kept ...${was.slice(Math.max(0, i - 60), i + 40)}, now ...${is.slice(Math.max(0, i - 60), i + 40)}`); } kept = {...kept, ...basis, out: now}; return now; }
   let basis = null, stuck = [];
+  let owners = new Map(); // the boxes with text of their own
   function layoutPage() {
     const vw = win.innerWidth, vh = win.innerHeight; laid = [vw, vh, tree.version];
     styles = computeStyles(rules());
@@ -2513,7 +2515,7 @@ export function installUi({document, win, measure, image, advances, clipboard, t
       return out.flatMap(woven);
     };
     // Text runs belong to the box that owns their line (merged per line and style).
-    const byOwner = new Map();
+    const byOwner = owners = new Map();
     for (const r of runs) { const o = r.owner; (byOwner.get(o) || byOwner.set(o, []).get(o)).push(r); }
     for (const [o, list] of byOwner) {
       const merged = [];
@@ -2757,6 +2759,12 @@ export function installUi({document, win, measure, image, advances, clipboard, t
   for (const [name, more] of [['scrollTo', false], ['scroll', false], ['scrollBy', true]]) Element.prototype[name] = function (x, y) { const o = x !== null && typeof x === 'object', get = v => v === undefined ? null : finite(v); if (arguments.length) send(this, get(o ? x.left : x), get(o ? x.top : y), more, o ? x.behavior : undefined); };
   const show = (el, ways, behavior) => { flush(el); const b = boxes.get(el); if (b && !gameOf(el)) scrolls.reveal(el, around(partsOf(b)), ways, behavior); };
   Element.prototype.scrollIntoView = function (o) { const way = o !== null && typeof o === 'object' ? o : {}; show(this, [way.inline ?? 'nearest', way.block ?? (o === false ? 'end' : 'start')], way.behavior); };
+  // The texts on the page, a line each, where they are drawn (language.js looks for those that do not fit).
+  document._texts = () => {
+    flush(document.body); const out = [];
+    for (const b of owners.keys()) for (const r of b.textRuns ?? []) { const [x, y, w, h] = b.m && b.margin ? bounds(b.m, r.x, r.y, r.w, r.h) : [r.x, r.y, r.w, r.h]; if (b.el?.isConnected) out.push({element: b.el, text: r.text, left: x, top: y, right: x + w, bottom: y + h}); }
+    return out;
+  };
   document._reveal = el => show(el, ['needed', 'needed']);
   Object.defineProperty(Element.prototype, 'offsetParent', {get() { flush(this); return parentOf(this); }, configurable: true});
   if (!Object.getOwnPropertyDescriptor(Input.prototype, 'checked')) Object.defineProperty(Input.prototype, 'checked', {get() { return this._checked ?? this.hasAttribute('checked'); }, set(v) { this._checked = !!v; tree.version++; }, configurable: true});
@@ -2769,15 +2777,58 @@ export function installUi({document, win, measure, image, advances, clipboard, t
     getTotalLength() { return lengthOf(geometryOf(this, styles?.get(this), svgEnv) ?? []); },
     getPointAtLength(d) { const [x, y] = pointAt(geometryOf(this, styles?.get(this), svgEnv) ?? [], d); return {x, y}; },
   });
+  // What getComputedStyle gives, as in Chrome: colours as rgb(), sizes, margins and places in px as laid out, the initial value of what nothing sets.
+  const START = {display: 'inline', position: 'static', visibility: 'visible', 'overflow-x': 'visible', 'overflow-y': 'visible', 'background-image': 'none', 'background-repeat': 'repeat', 'z-index': 'auto', float: 'none', clear: 'none', 'text-decoration-line': 'none',
+    'word-break': 'normal', 'transition-property': 'all', 'transition-duration': '0s', 'transition-delay': '0s', 'transition-timing-function': 'ease', 'animation-name': 'none', 'animation-duration': '0s', 'box-sizing': 'content-box', cursor: 'auto', 'user-select': 'auto', 'pointer-events': 'auto',
+    'flex-direction': 'row', 'flex-wrap': 'nowrap', 'justify-content': 'normal', 'align-items': 'normal', 'align-content': 'normal', 'align-self': 'auto', 'justify-items': 'normal', 'justify-self': 'auto', 'grid-template-columns': 'none', 'grid-template-rows': 'none', 'mix-blend-mode': 'normal',
+    'object-fit': 'fill', 'object-position': '50% 50%', 'outline-style': 'none', 'outline-offset': '0px', 'vertical-align': 'baseline', order: '0', 'aspect-ratio': 'auto', content: 'normal', 'will-change': 'auto', 'row-gap': 'normal', 'column-gap': 'normal', direction: 'ltr', 'font-style': 'normal',
+    'text-align': 'start', 'white-space': 'normal', 'text-transform': 'none', 'line-height': 'normal', isolation: 'auto', 'text-overflow': 'clip', 'touch-action': 'auto', appearance: 'none', resize: 'none'};
+  const FOURS = {margin: x => 'margin-' + x, padding: x => 'padding-' + x, 'border-width': x => `border-${x}-width`, 'border-style': x => `border-${x}-style`, 'border-color': x => `border-${x}-color`, inset: x => x};
+  const pxOf = v => +(+v).toFixed(4) + 'px', rgbOf = c => c[3] === 1 ? `rgb(${c[0]}, ${c[1]}, ${c[2]})` : `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${+(+c[3]).toFixed(3)})`;
+  const shortest = ([a, b, c, d]) => (d !== b ? [a, b, c, d] : c !== a ? [a, b, c] : b !== a ? [a, b] : [a]).join(' ');
+  function usedValue(el, s, p, b) {
+    if (!s['font-size']) return ''; // not on the page
+    const get = q => usedValue(el, s, q, b), fs = s['font-size'], laid = b && b.x != null && !b.svg ? b : null, inside = b && !laid;
+    if (FOURS[p]) return shortest(SIDES.map(x => get(FOURS[p](x))));
+    switch (p) {
+      case 'overflow': { const x = get('overflow-x'), y = get('overflow-y'); return x === y ? x : x + ' ' + y; }
+      case 'gap': { const x = get('row-gap'), y = get('column-gap'); return x === y ? x : x + ' ' + y; }
+      case 'flex': return ['flex-grow', 'flex-shrink', 'flex-basis'].map(get).join(' ');
+      case 'transition': return get('transition-property') === 'all' && get('transition-duration') === '0s' ? 'all' : [get('transition-property'), get('transition-duration'), get('transition-timing-function')].filter(v => v !== 'ease').join(' ');
+      case 'border': case 'border-top': case 'border-right': case 'border-bottom': case 'border-left': case 'outline': { const x = p === 'border' ? 'border-top' : p; return ['width', 'style', 'color'].map(k => get(`${x}-${k}`)).join(' '); }
+      case 'border-radius': { const c = RADII.map(q => splitValues(get(q))), x = c.map(v => v[0]), y = c.map(v => v[1] ?? v[0]); return x.join() === y.join() ? shortest(x) : shortest(x) + ' / ' + shortest(y); }
+      case 'background': return `${get('background-color')} ${get('background-image')} ${get('background-repeat')} scroll ${get('background-position')} / ${get('background-size')} padding-box border-box`;
+    }
+    const v = s[p], side = SIDES.findIndex(x => p.endsWith(x) || p.startsWith(`border-${x}-`)), length = x => { const n = typeof x === 'number' ? x : len(x, NaN, fs); return n == null || Number.isNaN(n) ? String(x) : pxOf(n); };
+    if (/(^|-)color$/.test(p) || p === 'fill' || p === 'stroke') { const c = Array.isArray(v) ? v : v === 'none' || (p === 'fill' || p === 'stroke') && v == null && p === 'stroke' ? null : color(v == null ? p === 'background-color' ? 'transparent' : p === 'fill' || p === 'stop-color' ? 'black' : 'currentcolor' : v, s.color); return c ? rgbOf(c) : v ?? 'none'; }
+    if (p === 'width' || p === 'height') { const w = p === 'width'; if (inside && !b.svg) return 'auto'; if (laid) { const n = w ? b.w : b.h, off = s['box-sizing'] === 'border-box' ? 0 : w ? b.bd[1] + b.bd[3] + b.pd[1] + b.pd[3] : b.bd[0] + b.bd[2] + b.pd[0] + b.pd[2]; return pxOf(Math.max(0, n - off)); } }
+    if (/^border-\w+-width$/.test(p)) return !v && !b?.bd || !/^(?!none|hidden)./.test(s[p.replace('width', 'style')] ?? 'none') ? '0px' : laid ? pxOf(b.bd[side]) : length(v ?? '3px');
+    if (/^border-\w+-style$/.test(p)) return v ?? 'none';
+    if (p === 'outline-width') return length(v ?? '3px');
+    if (/^padding-(top|right|bottom|left)$/.test(p)) return laid ? pxOf(b.pd[side]) : length(v ?? '0px');
+    if (/^margin-(top|right|bottom|left)$/.test(p)) { const m = b?.margin ?? b?.m; if (laid && b.mAuto?.[side] && el.parentElement && (b.pos ?? 'static') === 'static') { const q = boxes.get(el.parentElement); if (q?.x != null && (side === 1 || side === 3)) return pxOf(Math.max(0, side === 3 ? b.x - q.x - q.bd[3] - q.pd[3] : q.x + q.w - q.bd[1] - q.pd[1] - b.x - b.w)); return '0px'; } return laid && m ? pxOf(m[side]) : length(v ?? '0px'); }
+    if (SIDES.includes(p)) {
+      const pos = s.position ?? 'static'; if (!laid || pos === 'static') return v == null ? 'auto' : length(v);
+      if (pos !== 'absolute' && pos !== 'fixed') { const o = s[{left: 'right', right: 'left', top: 'bottom', bottom: 'top'}[p]], n = v == null || v === 'auto' ? null : len(v, NaN, fs); if (n != null && !Number.isNaN(n)) return pxOf(n); const k = o == null || o === 'auto' ? 0 : len(o, NaN, fs); return pos !== 'relative' || Number.isNaN(k) || k == null ? v ?? 'auto' : pxOf(-k); }
+      const h = parentOf(el), whole = !h || h === document.body && (boxes.get(h)?.s.position ?? 'static') === 'static', m = b.margin ?? b.m, at = {left: el.offsetLeft - m[3], top: el.offsetTop - m[0]};
+      if (p === 'left' || p === 'top') return pxOf(at[p]); return pxOf(p === 'right' ? (whole ? win.innerWidth : h.clientWidth) - at.left - b.w - m[1] - m[3] : (whole ? win.innerHeight : h.clientHeight) - at.top - b.h - m[0] - m[2]);
+    }
+    if (p === 'display' && v && !/^(none|contents)$/.test(v)) { const q = boxes.get(el.parentElement)?.s.display ?? ''; if (/flex|grid/.test(q) || /^(absolute|fixed)$/.test(s.position) || s.float && s.float !== 'none') return v === 'inline' || v === 'inline-block' ? 'block' : v.replace(/^inline-/, ''); return v; }
+    if (p === 'transform') return !v || v === 'none' ? 'none' : `matrix(${matrixOf(v, b?.w ?? 0, b?.h ?? 0, fs).map(num).join(', ')})`;
+    if (p === 'transform-origin') { let [x = '50%', y = '50%'] = splitValues(v ?? ''); if (/^(top|bottom)$/.test(x) || /^(left|right)$/.test(y)) [x, y] = [y, x]; const w = laid?.w ?? 0, h = laid?.h ?? 0, at = {left: '0%', top: '0%', center: '50%', right: '100%', bottom: '100%'}; return laid || inside ? `${pxOf(len(at[x] ?? x, w, fs) ?? 0)} ${pxOf(len(at[y] ?? y, h, fs) ?? 0)}` : `${at[x] ?? x} ${at[y] ?? y}`; }
+    if (p === 'line-height') return v == null || v === 'normal' ? 'normal' : pxOf(typeof v === 'string' && !/^[\d.]+$/.test(v) ? lineHeightOf(s) : v * fs);
+    if (p === 'font-size') return +(+v).toFixed(4) + 'px'; if (p === 'letter-spacing' && typeof v === 'number') return v + 'px';
+    if (p === 'min-width' || p === 'min-height') return v == null || v === 'auto' ? /flex|grid/.test(boxes.get(el.parentElement)?.s.display ?? '') ? 'auto' : '0px' : length(v);
+    if (v == null) return START[p] ?? INITIAL[p] ?? '';
+    return LENGTHS.includes(p) ? length(v) : String(v).replace(/(^|[\s,(-])\.(?=\d)/g, '$10.');
+  }
   win.getComputedStyle = (el, pseudo) => {
     flush(el);
     const kind = pseudo && /^::?(before|after)$/i.exec(pseudo)?.[1].toLowerCase(), s = (styles && styles.get(kind ? pseudos.get(el)?.[kind] : el)) || {};
     const get = p => {
       if (p.startsWith('--')) { const v = s.vars?.[p]; return v == null ? '' : v.includes('var(') ? substitute(v, s.vars) ?? '' : v; }
-      if (p === 'border-radius') { const c = RADII.map(q => splitValues(String(s[q] ?? '0px'))), a = c.map(v => v[0]), b = c.map(v => v[1] ?? v[0]), few = ([w, x, y, z]) => (z !== x ? [w, x, y, z] : y !== w ? [w, x, y] : x !== w ? [w, x] : [w]).join(' '); return a.join() === b.join() ? few(a) : few(a) + ' / ' + few(b); }
-      const v = s[p];
-      if (p === 'transform' && v && v !== 'none') { const b = boxes.get(el); return `matrix(${matrixOf(v, b?.w ?? 0, b?.h ?? 0, s['font-size']).map(num).join(', ')})`; }
-      return v == null ? '' : Array.isArray(v) ? v[3] === 1 ? `rgb(${v[0]}, ${v[1]}, ${v[2]})` : `rgba(${v[0]}, ${v[1]}, ${v[2]}, ${v[3]})` : p === 'font-size' || p === 'letter-spacing' && typeof v === 'number' ? v + 'px' : String(v); };
+      return usedValue(el, s, p, kind ? null : boxes.get(el));
+    };
     return new Proxy({getPropertyValue: get}, {get: (t, k) => k in t ? t[k] : typeof k === 'string' ? get(kebab(k)) : undefined});
   };
 

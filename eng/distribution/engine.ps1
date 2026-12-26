@@ -8,6 +8,7 @@
 #   engine split <file.glb> <folder>         split-world.ps1: one large glTF file into squares that load as the player goes
 #   engine bake <kind> <out.json> [...]     bake-effect.ps1: a fire, a smoke or an explosion computed as a fluid, as a film for js/engine/film.js
 #   engine effect <file> [...]               view-effect.ps1: one effect of a js-three game alone, as a picture with numbers
+#   engine languages [...]                   view-languages.ps1: a js-three game in each of its languages, with the texts that do not fit
 #   engine release [...]                     release-game.ps1 -Deliver deliverables (NativeAOT product + 30 s run)
 #   engine sdk | doctor | uninstall | help
 # Options after the verb go to the script unchanged (-Capture shot.png, -Runtime NativeAOT, ...).
@@ -26,6 +27,7 @@ engine web <new folder>                 a js-three game as a folder for a browse
 engine split <file.glb> <new folder>    one large world into squares that load as the player goes (-Size 64)
 engine bake <kind> <src\fire.json>     fire, smoke or explosion computed as a fluid into a film (-Wide 1.2 -Tall 1 -Wind .3 -Wild 1 -Seed 2 -Draft)
 engine effect <src\effects\fire.js>     one effect alone: a picture at some moments, night and day, with numbers
+engine languages                        the game in each of its languages: a picture, and the texts that do not fit (-Click '#options')
 engine release                          native product in deliverables\ (needs the Visual Studio C++ tools)
 engine sdk                              print the SDK folder
 engine doctor                           check this PC again (PowerShell, .NET, Vulkan)
@@ -99,6 +101,7 @@ switch ($verb) {
         if ($positional.Count -gt 0) { $named['File'] = $positional[0]; $positional = @() }
         Invoke-Sdk 'view-effect.ps1'
     }
+    'languages' { Invoke-Sdk 'view-languages.ps1' }
     'check' { Set-Default 'Project' '.'; Invoke-Sdk 'check-game.ps1' }
     'release' {
         Set-Default 'Project' '.'

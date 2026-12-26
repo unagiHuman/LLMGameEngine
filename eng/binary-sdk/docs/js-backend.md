@@ -471,6 +471,44 @@ a cube of 10 cm on tiles of 1 m, into one picture (`EFFECT_PICTURE`), and prints
   what is likely wrong: `WHITE`, `FAINT_BY_DAY`, `FAINT_BY_NIGHT`, `UNDER` the floor, `LARGE`, `MOST`. `EFFECT_UNSEEN`: nothing is seen. `EFFECT_GPU`: the time of the GPU over a screen of 1920x1080.
 - The numbers find what is broken, not what is ugly: look at the picture.
 
+### A game in several languages: `Language`, `engine languages`
+
+HTML is shown as in Chrome in any language without doing anything for it: Thai, Lao, Khmer and Burmese break between words, Arabic and Hebrew run from the right (`dir="rtl"` or `dir="auto"`, with
+flex, grid, tables, lists and `margin-inline-start` turned), Chinese and Korean get their own letter shapes from `lang`. `Intl` and `navigator.languages` are there. `Language` adds the table of texts:
+
+```js
+import {Language} from '../js/engine/language.js';
+const language = new Language({
+  en: {start: 'Start', menu: {quit: 'Quit'}, found: {one: '{n} shell', other: '{n} shells'}},      // the first one stands in for a text that is missing
+  ja: {start: 'はじめる', menu: {quit: 'やめる'}, found: '貝 {n} 個'},
+}, {name: 'shell-garden'}), {t} = language;
+t('menu.quit');  t('found', {n: 1200});                        // '1,200 shells': numbers and dates as the language writes them
+language.put(label, 'found', {n: 3});                          // a text that stays right when the language changes; again with other values when they change
+for (const {code, name, current} of language.list) addButton(name, () => language.use(code));   // names in the language itself; the choice is remembered
+language.onChange(code => { drawSign(t('start')); });          // texts in pictures, on a canvas or in the 3D scene are the game's own to draw again
+```
+
+- In the HTML: `<button data-text="start"></button>`, `data-text-placeholder="name"` (any attribute). For elements added later: `language.fill(panel)`.
+- The language: the option `language`, `?lang=de`, what the player chose before, the languages of the PC or the browser, the first of the table. `zh-TW` finds `zh-Hant`, `pt-PT` finds `pt-BR`.
+- `<html>` gets `lang` and `dir`. For a page that turns with the language write `inset-inline-start`, `margin-inline-start`, `text-align: start` instead of `left`.
+- Forms by number are those of `Intl.PluralRules`: `one`, `other` in English; `one`, `few`, `many`, `other` in Russian; Japanese, Chinese, Korean and Thai need one text only.
+- Named once: `LANGUAGE_MISSING`, `LANGUAGE_VALUE` (a place without a value), `LANGUAGE_NUMBER` (forms, but no `n`).
+
+`engine languages` runs the game in every language and gives one picture of all and what is wrong; the player's own choice stays as it is:
+
+```text
+> engine languages -Click '#options'
+LANGUAGE_TABLE ru 'found': no text for the number form(s) few, many
+LANGUAGE_FIT de button: 40 px over the edge of its box: 'Tastenbelegung'
+LANGUAGE_PICTURE ...\.cache\languages\languages.png (one by one: languages-<language>.png)
+```
+
+- `-Click`: what is clicked first, in this order, to come to another screen; `-Query '?level=2'`, `-Languages de,ar`, `-Size 1280x720`, `-Frames 200` for a game that shows its screen late.
+- It finds texts that are cut off, stand over the edge of their button or panel or of the window, or lie on another text. It sees the HTML of the screen it is on: not a canvas or the 3D scene, not what scrolls.
+  `misfits()` of the same file gives the same list in a running page.
+- To make room: `min-width` instead of `width` for buttons, `flex-wrap: wrap`, no `white-space: nowrap`. German and Russian are the long ones, Thai and Arabic the high ones.
+- Not as in Chrome: from right to left the columns of `column-count`, sliders, `<select>`, text fields and scroll bars; Canvas 2D takes no letter shapes from `lang`; `font-style: italic` is upright without a font of your own.
+
 ### A saved game: `Save`
 
 `import {Save} from '../js/engine/save.js'`. `JSON.stringify` of a game loses vectors, `Map`, `Set` and what points to what, and gives back other objects than the ones on
