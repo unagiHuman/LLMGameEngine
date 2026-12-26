@@ -110,7 +110,7 @@ SoftStep 自身の範囲外の値（大きすぎる箱、無限大など）は S
 25. **メッシュへの ray は 1 つのメッシュに 1 点**（最も近い三角形）。`Trimesh` は両面、`Heightfield` は上からだけ（cannon-es は `skipBackfaces` に従う）。`hitFaceIndex` は −1。
 26. **メッシュを動かす・形を変えると、内部で作り直す**（静的な体の移動と同じ）。触れていた島は起きる。`collide`・`beginContact` の相手はメッシュの体で、メッシュ 1 つにつき 1 組（三角形ごとではない）。
 27. **メッシュのある world の保存は PHYSOFT4**（前の SoftStep では読めない）。メッシュの無い world は今までと同じ byte。
-28. **本物の cannon-es との数値の比較は未実施**（手元に無く、download は承認が要るため）。上の違いは仕様から書いた物で、測った物ではない。
+28. **本物の cannon-es 0.20.0 と乗り物・`ConeTwistConstraint` を比べた**（2026-12-27、同じ場面を Node と engine で各 40〜300 歩、結果だけを比較）。平地の停車・直進・曲がる・後退は、位置と速さがほぼ 1% 以内。急な全力ブレーキ、起伏、車体が地面や物に触れる場面は軌跡が離れる。ほかの形・拘束の数値の比較はまだ。
 29. **拘束の硬さの作りが違う**（J24d）。SoftStep の joint は soft step の行（hertz は substep の速さの 1/4、減衰比 5）で、cannon-es の SPOOK の式（stiffness・relaxation）ではない。強い衝突の瞬間は cannon-es より少し伸びる（Lock の 2 体が 3 m 落ちて角で着地した時の最大の誤差 0.9 cm、止まった後 0.1 mm 以下）。
 30. **maxForce は substep ごとの impulse の上限**（±maxForce·h、h は substep の時間）。1 つの joint の全ての行で同じ（違えば `EQUATION` で止まる）。motor の行は `motorEquation.maxForce` で別。
 31. **`equations[i].multiplier` は前の tick の値**（engine が行の impulse を substep の時間で割った力）。行の向きは engine の物：点の 3 行は world の x・y・z（B に掛かる力）、`HingeConstraint` の角の 2 行は軸に直交する 2 つの向き（cannon-es と軸の選び方が違う）、`LockConstraint` の角の 3 行は world の x・y・z、`DistanceConstraint` は 2 体を離す向きが正。
@@ -125,6 +125,12 @@ SoftStep 自身の範囲外の値（大きすぎる箱、無限大など）は S
 40. **車の力は次の step の力として掛かる**（cannon-es は速さに直接足す。1 step の結果は同じで、途中の substep に分かれる）。重力の分を先に打ち消すので、ブレーキを掛けた車や横向きの車は坂で滑り出さない（cannon-es は少しずつ滑る）。ブレーキの力は接地した車輪で分ける。
 41. **止めた車は眠る**（`allowSleep` の world）。エンジンの力・ハンドル・車輪の下の地面が変わると起きる。cannon-es の車は眠らない。
 42. **`RigidVehicle.setSteeringValue` は車軸を体の y 軸の周りに回す**（どの向きの軸でも同じ。cannon-es は軸が z の時の式）。
+43. **坂に止めた車は動かない**。cannon-es はブレーキを掛けても少しずつ滑る（11° の坂で毎秒 約 0.25 m）。
+44. **`ConeTwistConstraint` の角度 0** はほぼたわまない（同じ力で 0.05°以下、cannon-es は約 5°）。
+45. **`RigidVehicle.setMotorSpeed(値, 車輪)`** は engine ではその速さで回す。cannon-es 0.20.0 は値を使わず車輪を止める（ブラウザ版はこちら）。両方で同じに動く書き方は `setWheelForce`、または `vehicle.constraints[i].enableMotor()` と `setMotorSpeed(値)`。
+46. **回した地面への ray**。cannon-es は、`new Body({mass: 0, shape: new Plane()})` の後で `quaternion` を回すと、地面の範囲が古いままで、ray（`RaycastVehicle` の車輪も）が地面の半分に当たらない。engine は当たる。ブラウザ版のために `body.aabbNeedsUpdate = true` を足すか、`quaternion` を option で渡すか、`addShape` で足す。
+47. **複数の形の体の慣性**は体の向きによらない。cannon-es は `updateMassProperties()` の時の向きの、世界の軸に沿う箱から計算する。
+48. **`equationX`・`equationY`・`equationZ`**（点の拘束）は無い。`equations[0]`〜`[2]` を使う。
 
 ## SoftStep に足した入口（J24）
 
