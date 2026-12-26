@@ -17,7 +17,7 @@
 // room.time: seconds, the same for all: platforms, countdowns.
 // Each player decides where they are: good for playing together, not proof against cheating. Every on... is called inside update().
 // The server: examples/js-online/server.mjs (Node, nothing to install). Plain JavaScript, no three.js in it. Docs: spec/js-room-v1.md.
-const VERSION = 1, LIMIT = 16000, WARP = 100, AHEAD = 100, now = () => performance.now();
+const VERSION = 1, LIMIT = 16000, WARP = 100, AHEAD = 100, LETTERS = 64000, PARTS = 6, now = () => performance.now();
 const fail = (code, text) => { throw Object.assign(Error(`${code}: ${text}`), {code}); };
 const round = (v, n) => Math.round(v * n) / n, median = l => [...l].sort((a, b) => a - b)[l.length >> 1];
 const pack = (v, what) => { const s = JSON.stringify(v); if (s !== undefined && s.length > LIMIT) fail('ROOM_TOO_LARGE', `${what} is ${s.length} letters as JSON; ${LIMIT} are the most. Send what changed, not everything`); return s; };
@@ -85,7 +85,7 @@ export class Room {
   /** The others: id -> person. */
   people = new Map(); id = 0; hostId = 0; state = 'joining'; ping = 0; closedBy = null;
   #url; #name; #info; #key = null; #run = null; #ws = null; #first = null; #tries = 0; #again = 0; #beat = 0; #silent = 0; #mine = null; #things = new Map(); #asks = new Map(); #ask = 0; #old = false;
-  #values = new Map(); #own = new Map(); #unsent = new Set(); #claims = new Map(); #claim = 0; #events = []; #trips = []; #offset = null; #time = 0;
+  #values = new Map(); #own = new Map(); #unsent = new Set(); #claims = new Map(); #claim = 0; #judged = new Set(); #turn = 0; #parts = PARTS; #sentAt = 0; #events = []; #trips = []; #offset = null; #time = 0;
   constructor(url, name, info) { this.#url = url; this.#name = name; this.#info = info; }
   get name() { return this.#name; } get isHost() { return this.hostId === this.id && this.state === 'open'; }
   /** You, as onAsk sees the others. */
@@ -114,7 +114,7 @@ export class Room {
     }
     if (m.at) for (const [id, list] of m.at) this.people.get(id)?._take(list, at, false);
     if (m.hat && !this.isHost) for (const [n, list] of m.hat) this.#thing(n)._take(list, at, false); if (m.gone) this.#things.get(m.gone)?._restart();
-    if (m.ask) this.#judge(m.ask, m.from); if (m.answer) this.#asks.get(m.answer[0])?.(m.answer[1]);
+    if (m.ask) this.#judge(m.ask, m.from, true); if (m.drop) this.#judged.delete(m.drop.join()); if (m.answer) this.#asks.get(m.answer[0])?.(m.answer[1]);
     if (m.come) this.#come(m.come, at); if (m.left) { const p = this.people.get(m.left); if (p) this.#leave(p); } if (m.away) { const p = this.people.get(m.away[0]); if (p) { p.away = m.away[1]; if (!p.away) p._restart(); } } if (m.host) this.#host(m.host);
     if ('say' in m) { const p = this.people.get(m.from); if (p) this.#tell(() => this.onMessage?.(m.say, p)); }
     if (m.set) { const [k, v] = m.set, own = this.#own.get(k) ?? 0; if (m.from === this.id) own > 1 ? this.#own.set(k, own - 1) : this.#own.delete(k); else if (!own) this.#value(k, v, this.people.get(m.from) ?? null); } // while an own one is on its way, that one is the later
@@ -125,9 +125,11 @@ export class Room {
   #come({id, info, last, away}, at) { let p = this.people.get(id); if (!p) { p = new Person(id, info); this.people.set(id, p); this.#tell(() => this.onJoin?.(p)); } else p._restart(); p.away = !!away; if (last) p._take([last], at, true); }
   #leave(p) { this.people.delete(p.id); this.#tell(() => this.onLeave?.(p)); }
   #thing(n) { let t = this.#things.get(n); if (!t) this.#things.set(n, t = new Hosted()); return t; }
-  #judge([n, question], from) {
+  // A question waits here for update(). Who asked may have given up by then (`timeout`): it is not judged any more. asked: it came from the server, which keeps it until it is answered.
+  #judge([n, question], from, asked) {
+    const key = from + ',' + n; this.#judged.add(key);
     this.#tell(() => {
-      const own = from === this.id, person = own ? this.me : this.people.get(from), answer = v => { if (v !== undefined) pack(v, 'the answer'); own ? this.#asks.get(n)?.(v) : this.#write({answer: v === undefined ? [from, n] : [from, n, v]}); }; if (!person) return; if (!this.isHost) { if (own) answer(undefined); return; } // the next referee gets it from the server
+      const own = from === this.id; if (!this.#judged.delete(key) || own && !this.#asks.has(n)) return; const person = own ? this.me : this.people.get(from), answer = v => { if (v !== undefined) pack(v, 'the answer'); if (own) this.#asks.get(n)?.(v); if (asked) this.#write({answer: v === undefined ? [from, n] : [from, n, v]}); }; if (!person) return; if (!this.isHost) { if (own) answer(undefined); return; } // the next referee gets it from the server
       const wrong = e => { answer(undefined); globalThis.reportError ? globalThis.reportError(e) : console.error(e); }; if (!this.onAsk) { console.error('ROOM_NO_ONASK: a player asks and room.onAsk is not set; set it for everybody, anyone can become the referee'); return answer(undefined); }
       try { const v = this.onAsk(question, person); typeof v?.then === 'function' ? v.then(answer).catch(wrong) : answer(v); } catch (e) { wrong(e); }
     });
@@ -154,7 +156,7 @@ export class Room {
   /** Asks the referee (room.onAsk there). Another referee is asked when this one leaves. undefined: no answer (connection lost, no onAsk, an error there, `timeout` seconds). */
   ask(question, {timeout = 20} = {}) {
     if (question === undefined) fail('ROOM_MESSAGE', 'undefined cannot be asked'); if (this.#old) fail('ROOM_SERVER_OLD', 'this room server knows no referee; take rooms.mjs of this SDK'); const text = pack(question, 'the question'), n = ++this.#ask; if (this.state !== 'open') return Promise.resolve(undefined);
-    return new Promise(go => { const timer = setTimeout(() => this.#asks.get(n)?.(undefined), timeout * 1000); this.#asks.set(n, v => { clearTimeout(timer); this.#asks.delete(n); go(v); }); if (this.isHost) this.#judge([n, JSON.parse(text)], this.id); else if (!this.#write({ask: [n, question]})) this.#asks.get(n)(undefined); });
+    return new Promise(go => { const timer = setTimeout(() => { this.#asks.get(n)?.(undefined); this.#write({drop: n}); }, timeout * 1000); this.#asks.set(n, v => { clearTimeout(timer); this.#asks.delete(n); go(v); }); if (this.isHost) this.#judge([n, JSON.parse(text)], this.id, false); else if (!this.#write({ask: [n, question]})) this.#asks.get(n)(undefined); });
   }
   /** To everyone else, or to one person. false: the connection is lost at the moment, it was not sent. */
   send(message, person = null) { if (message === undefined) fail('ROOM_MESSAGE', 'undefined cannot be sent'); pack(message, 'the message'); return this.#write({say: message, to: person ? person.id ?? person : 0}); }
@@ -170,7 +172,10 @@ export class Room {
     const events = this.#events; this.#events = []; for (const f of events) try { f(); } catch (e) { globalThis.reportError ? globalThis.reportError(e) : console.error(e); }
     const at = now(); for (const p of this.people.values()) p._show(at); if (!this.isHost) for (const t of this.#things.values()) t._show(at);
     if (this.state !== 'open') return; const list = this.#mine?.next(at); if (list) this.#write({at: list}); if (!this.isHost) return;
-    const things = []; for (const [n, t] of this.#things) { const l = t._send?.next(at); if (l) { things.push([n, l]); t.data = l.at(-1)[8] ?? null; } } if (things.length) this.#write({hat: things});
+    // The server takes 256 KB in one message and 200 messages a second: much data goes in parts, and what finds no place waits for a next update.
+    this.#parts = Math.min(PARTS, this.#parts + (at - this.#sentAt) * .1); this.#sentAt = at; const all = [...this.#things], send = l => { this.#write({hat: l}); this.#parts = Math.max(0, this.#parts - 1); }; let things = [], size = 0, i = 0;
+    for (; i < all.length; i++) { const [n, t] = all[(this.#turn + i) % all.length], l = size > LETTERS / 2 && this.#parts < 1 ? null : t._send?.next(at); if (size > LETTERS / 2 && this.#parts < 1) break; if (!l) continue; t.data = l.at(-1)[8] ?? null; const s = l.length > 1 || l[0].length > 8 ? JSON.stringify(l).length : 100; if (things.length && size + s > LETTERS) { send(things); things = []; size = 0; } things.push([n, l]); size += s; }
+    if (all.length) this.#turn = (this.#turn + i) % all.length; if (things.length) send(things);
   }
   /** Leaves the room; the others see it at once. */
   close() { const ws = this.#ws; this.#ws = null; clearTimeout(this.#again); clearInterval(this.#beat); this.state = 'closed'; this.#unanswered(); if (ws) { ws.onmessage = ws.onclose = null; ws.close(1000); } }

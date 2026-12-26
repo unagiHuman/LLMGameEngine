@@ -159,6 +159,9 @@ relative paths: upload the folder as it is (itch.io, any web server; no special 
 entries it lacks (`three`, `three/webgpu`, `three/tsl`, `three/addons/`, `engine/compute`, `engine/motion`). What only the engine has does not
 run there: C# (`Step`, `Tick`, offload falls back to its JavaScript), `engine/physics`. A page with kernels needs a browser
 with WebGPU (`JS_COMPUTE_UNAVAILABLE` otherwise).
+Everything in `src` becomes public, except what only the making of the game needs: source maps, TypeScript, `.md` notes, keys, sources of
+pictures (`.psd`, `.blend` ...), names that start with a dot. `JS_WEB_LEFT_OUT` names them; `-Include 'src/data/*.md'` takes some along.
+Look through the folder before you upload it: a secret in a `.js`, `.json` or `.txt` file is not noticed. `-Html` is a page in `src`.
 
 ## three.js
 

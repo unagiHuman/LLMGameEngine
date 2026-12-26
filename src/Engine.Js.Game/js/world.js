@@ -64,7 +64,7 @@ export class World {
     this.save = null;
     /** (group, x, z): a square is there, with its floor to walk on; it goes away. */
     this.entered = null; this.left = null;
-    this.squares = new Map(); this.saved = new Map(); this.uses = new Map(); this.sent = new WeakMap(); this.jobs = []; this.trash = []; this.building = 0; this.lods = new Set(); this.slow = false;
+    this.squares = new Map(); this.saved = new Map(); this.uses = new Map(); this.sent = new WeakMap(); this.jobs = []; this.trash = []; this.building = 0; this.ended = false; this.lods = new Set(); this.slow = false;
     this.stats = {near: 0, far: 0, waiting: 0, failed: 0, ms: 0, worst: 0};
     if (!this.renderer) this._find();
   }
@@ -73,6 +73,7 @@ export class World {
 
   /** Each frame, before the picture. */
   update(camera) {
+    if (this.ended) return;
     camera.updateWorldMatrix(true, false); eye.setFromMatrixPosition(camera.matrixWorld); way.set(0, 0, -1).transformDirection(camera.matrixWorld); this.camera = camera;
     if (this.probe && this.renderer) { this.probe.removeFromParent(); this.probe.geometry.dispose(); this.probe.material.dispose(); this.probe = null; }
     this._step(eye, way, this.budget, 1); for (const l of this.lods) l.update(camera, this.renderer ?? globalThis.innerHeight ?? 720);
@@ -80,19 +81,19 @@ export class World {
   /** Makes everything around a place at once; for a loading screen, or before a jump there. progress: (done, all) => {}. */
   async load(place, progress = null) {
     const at = new THREE.Vector3().copy(place.isObject3D ? place.getWorldPosition(new THREE.Vector3()) : place);
-    for (;;) { this._step(at, null, 25, 16); let all = 0, done = 0; for (const s of this.squares.values()) for (const p of [s.near, s.far]) if (p && p.wanted) { all++; if (p.state === 'there' || p.state === 'failed') done++; } progress?.(done, all); if (done === all && !this.nav?.pending.size && !this.building) return this; await new Promise(r => setTimeout(r, 0)); }
+    for (;;) { if (this.ended) return this; this._step(at, null, 25, 16); let all = 0, done = 0; for (const s of this.squares.values()) for (const p of [s.near, s.far]) if (p && p.wanted) { all++; if (p.state === 'there' || p.state === 'failed') done++; } progress?.(done, all); if (done === all && !this.nav?.pending.size && !this.building) return this; await new Promise(r => setTimeout(r, 0)); }
   }
   /** Geometries, materials, textures or objects that squares share and that are never given back. */
   keep(...things) { for (const t of things) for (const r of t.isObject3D ? resourcesOf(t) : [t]) this.uses.set(r, (this.uses.get(r) ?? 0) + 1); return this; }
   /** A folder that `engine split <file.glb> <folder>` made of one large file: sets size, build and far. loader: a GLTFLoader (with its DRACOLoader or KTX2Loader when the file needs them). */
   async open(folder, loader) {
     if (typeof loader?.register !== 'function') fail('JS_WORLD_LOADER', 'open(folder, loader) needs a GLTFLoader'); const base = String(folder).replace(/\/?$/, '/'), answer = await fetch(base + 'world.json'); if (!answer.ok) fail('JS_WORLD_OPEN', `${base}world.json: ${answer.status}`);
-    const info = await answer.json(); if (info.engineWorld !== 1) fail('JS_WORLD_OPEN', `${base}world.json is not a world of this version; run engine split again`); if (Math.max(this.distance, this.farDistance) / info.size > 64) fail('JS_WORLD_SETTING', `more than 64 squares of ${info.size} m to one side; split with a larger --size`);
+    const info = await answer.json(); if (this.ended) return this; if (info.engineWorld !== 1) fail('JS_WORLD_OPEN', `${base}world.json is not a world of this version; run engine split again`); if (Math.max(this.distance, this.farDistance) / info.size > 64) fail('JS_WORLD_SETTING', `more than 64 squares of ${info.size} m to one side; split with a larger --size`);
     this.rebuild(); this.size = info.size; share(loader); const plain = {}; const get = async file => { const gltf = await loader.loadAsync(base + file), g = gltf.scene; g.animations = gltf.animations; return g; };
     this.build = (x, z) => info.squares[keyOf(x, z)] ? get(`${x}_${z}.glb`) : null;
     this.far = Object.values(info.squares).includes(2) ? async (x, z) => { if (info.squares[keyOf(x, z)] !== 2) return null; const g = await get(`far/${x}_${z}.glb`); g.traverse(o => { if (o.isMesh) { const {side} = o.material; if (!plain[side]) this.keep(plain[side] = new THREE.MeshStandardMaterial({vertexColors: true, flatShading: true, roughness: 1, side})); o.material = plain[side]; } }); return g; } : null;
     /** What belongs to no square (the sun, cameras), in the scene already; null when there is none. */
-    this.common = info.common ? await get(info.common) : null; if (this.common) this.scene.add(this.common); return this;
+    const common = info.common ? await get(info.common) : null; if (this.ended) { if (common) for (const r of resourcesOf(common)) r.dispose?.(); return this; } this.common = common; if (common) this.scene.add(common); return this;
   }
   /** The square of a place: {x, z, group (null when it is not there), local: the place seen from its middle}. */
   at(place) { const x = Math.round(place.x / this.size), z = Math.round(place.z / this.size), n = this.squares.get(keyOf(x, z))?.near; return {x, z, group: n?.state === 'there' ? n.group : null, local: new THREE.Vector3(place.x - x * this.size, place.y, place.z - z * this.size)}; }
@@ -102,7 +103,10 @@ export class World {
   fromJSON(data) { this.saved = new Map(Object.entries(data ?? {})); return this; }
   /** Makes a square again (all: without x and z), with what was saved. */
   rebuild(x = null, z = null) { for (const s of [...this.squares.values()]) if (x === null || s.x === x && s.z === z) for (const kind of ['near', 'far']) this._drop(s, kind); }
-  dispose() { this.rebuild(); while (this.trash.length) this.trash.shift()(); this.nav?.work(Infinity); this.squares.clear(); if (this.probe) { this.probe.removeFromParent(); this.probe = null; } this.target?.dispose(); this.plain?.dispose(); }
+  /** The end of this world, also in the middle of load, open or a build: what they still bring is given back at once, load and open return. update does nothing any more. */
+  dispose() { if (this.ended) return; this.ended = true; this.rebuild(); this._empty(); this.nav?.work(Infinity); this.squares.clear(); if (this.probe) { this.probe.removeFromParent(); this.probe = null; } this.target?.dispose(); this.plain?.dispose(); }
+
+  _empty() { while (this.trash.length) this.trash.shift()(); }
 
   _step(at, look, budget, starts) {
     const start = performance.now(), {size, distance} = this, farthest = this.far && this.farDistance > 0 ? this.farDistance : -Infinity, reach = Math.max(distance, farthest); if (!this.build) fail('JS_WORLD_BUILD', 'set world.build = async (x, z, saved) => group');
@@ -137,7 +141,7 @@ export class World {
     const over = () => { this.building--; }, bad = e => { over(); if (p.gone) return; p.state = 'failed'; p.retry = performance.now() + 3000; console.error(`JS_WORLD_BUILD: ${near ? 'build' : 'far'}(${x}, ${z}) failed (${p.tries} of ${TRIES}): ${e?.stack ?? e}`); };
     const made = group => {
       over(); if (group && !group.isObject3D) return bad(Error('it must return an Object3D or null')), this.building++; if (group?.parent) return bad(Error('the object it returned is in the scene already; leave that to the world')), this.building++;
-      if (p.gone) { if (group) this._free(group, this._hold(group)); return; } if (!group) { p.state = 'there'; return; }
+      if (p.gone) { if (group) this._free(group, this._hold(group)); if (this.ended) this._empty(); return; } if (!group) { p.state = 'there'; return; }
       p.group = group; p.held = this._hold(group); p.state = 'sending'; p.jobs = this._jobs(p);
     };
     try { result = near ? this.build(x, z, this.saved.get(keyOf(x, z))) : this.far(x, z); } catch (e) { return bad(e); }
