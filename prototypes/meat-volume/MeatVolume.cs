@@ -123,6 +123,17 @@ public sealed class MeatVolume
     }
 
     internal int Index(int x, int y, int z) => x + Nx * (y + Ny * z);
+    /// <summary>Metres: how thick a lump is, measured across its flattest way whatever way it was cut. Exact for a slice with parallel faces.</summary>
+    internal float Thick(IReadOnlyList<int> grains)
+    {
+        if (grains.Count < 2) return (float)H; Vector3 At(int i) => new(i % Nx, i / Nx % Ny, i / (Nx * Ny)); var mean = Vector3.Zero; foreach (int i in grains) mean += At(i) / grains.Count;
+        double xx = 0, yy = 0, zz = 0, xy = 0, xz = 0, yz = 0; foreach (int i in grains) { var d = At(i) - mean; xx += d.X * d.X; yy += d.Y * d.Y; zz += d.Z * d.Z; xy += d.X * d.Y; xz += d.X * d.Z; yz += d.Y * d.Z; }
+        double n = grains.Count; (xx, yy, zz, xy, xz, yz) = (xx / n, yy / n, zz / n, xy / n, xz / n, yz / n);
+        // The smallest spread of a symmetric matrix, in closed form.
+        double q = (xx + yy + zz) / 3, p = Math.Sqrt(((xx - q) * (xx - q) + (yy - q) * (yy - q) + (zz - q) * (zz - q) + 2 * (xy * xy + xz * xz + yz * yz)) / 6); if (p < 1e-9) return (float)(Math.Sqrt(12 * q) * H);
+        double a = (xx - q) / p, b = (yy - q) / p, c = (zz - q) / p, d2 = xy / p, e = xz / p, f = yz / p, r = Math.Clamp((a * (b * c - f * f) - d2 * (d2 * c - f * e) + e * (d2 * f - b * e)) / 2, -1, 1);
+        return (float)(Math.Sqrt(12 * Math.Max(0, q + 2 * p * Math.Cos(Math.Acos(r) / 3 + Math.Tau / 3))) * H);
+    }
     internal int Step(int axis) => axis == 0 ? 1 : axis == 1 ? Nx : Nx * Ny;
     internal P3 Position(int x, int y, int z) => new(Origin.X + x * H, Origin.Y + y * H, Origin.Z + z * H);
     internal static P3 Axis(int axis) => axis == 0 ? new(1, 0, 0) : axis == 1 ? new(0, 1, 0) : new(0, 0, 1);

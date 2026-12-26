@@ -214,7 +214,7 @@ internal sealed class MeatWords
         {
             int k = book.Pages.Count - 1 - leaf * Cards - n; if (k < 0) break; var page = book.Pages[k]; x = x0 + n % 4 * (w + 40); float y = 108 + n / 4 * 402;
             canvas.AddPanel(new(x - 5, y - 5, w + 10, h + 10), new(new Vector3(.80f, .76f, .68f) * (book.Photo(page) is null ? .25f : 1), 1)); if (book.Photo(page) is { } photo) canvas.AddImage(photo, new(x, y, w, h), new(1, 1, 1, 1)); else { canvas.AddPanel(new(x, y, w, h), new(.03f, .025f, .02f, 1)); Put(canvas, Side("皿に盛ると、写真が残る", 22), x + 78, y + 108, Dim * 1.6f, 1); }
-            if (page.Met) { canvas.AddPanel(new(x, y, 124, 38), new(new Vector3(.30f, .16f, .03f), .92f)); Put(canvas, Side("目標達成", 22), x + 18, y - 4, Gold, 1); }
+            if (page.Met) { canvas.AddPanel(new(x, y, 124, 38), new(new Vector3(.30f, .16f, .03f), .92f)); Put(canvas, Side(free ? "注文どおり" : "目標達成", 22), x + (free ? 7 : 18), y - 4, Gold, 1); }
             Put(canvas, Side(new string('★', page.Stars) + new string('☆', 3 - page.Stars), 26), x, y + h + 6, page.Stars > 0 ? Gold : Dim, 1); Put(canvas, Side(page.Dish, 25), x + 90, y + h + 7, Pale, 1);
             Put(canvas, Side($"{page.When:M/d}" + (page.Core > 0 ? $"　{page.Core:F0}℃" : "") + (page.Thin is { } thin ? thin ? "　薄切り" : "　厚め" : "") + (page.Salt.Length > 0 ? "　塩" + page.Salt switch { "ちょうどいい" => "よし", "足りない" => "不足", "多すぎる" => "多い", _ => "むら" } : ""), 23), x, y + h + 46, Dim * 1.6f, 1);
         }

@@ -8,6 +8,9 @@ public sealed record MeatGuest(string Name, string Wish, string Glad, Func<MeatG
     /// <summary>What was brought. Core: degrees in the middle of the meat.</summary>
     public readonly record struct Dish(bool Pot, bool Venison, bool Mushroom, bool Herb, bool Sliced, float Core, float Grams);
 
+    /// <summary>Metres: a slice thinner than this counts as cut thin.</summary>
+    public const float Thin = .018f;
+
     public static readonly MeatGuest[] All =
     [
         new("腹ぺこの猟師", "肉だ。腹にたまるやつを頼む", "これだよ、これ。かぶりつけるのがいい", d => d.Venison && !d.Pot && d.Grams >= 60),

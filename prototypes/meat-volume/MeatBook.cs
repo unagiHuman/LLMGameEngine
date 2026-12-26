@@ -61,7 +61,8 @@ public sealed class MeatBook
     /// <summary>Writes the evening down: the photograph first, then the list, each put in place only when it is whole.</summary>
     public Page Add(Page page, Texture2DAsset? photo)
     {
-        var goal = Goal; page = page with { Goal = pages.Count == 0 ? "" : goal.Text, Met = pages.Count > 0 && goal.Met(page) }; Trouble = "";
+        // A page that already says what was asked for keeps it: at the restaurant that is the guest's wish.
+        if (page.Goal.Length == 0) { var goal = Goal; page = page with { Goal = pages.Count == 0 ? "" : goal.Text, Met = pages.Count > 0 && goal.Met(page) }; } Trouble = "";
         byte[]? print = null; if (photo is not null) { var small = Shrink(photo); page = page with { Photo = $"{page.When:yyyyMMdd-HHmmss-fff}.png" }; photos[page.Photo] = small; print = Encode(small); } pages.Add(page);
         if (shut) { Trouble = "the old book could not be opened"; return page; }
         try { Directory.CreateDirectory(folder); if (print is not null) Whole(Path.Combine(folder, page.Photo), print); Whole(Index, JsonSerializer.SerializeToUtf8Bytes([.. pages], Style.PageArray)); }

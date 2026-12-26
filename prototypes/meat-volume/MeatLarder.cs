@@ -21,6 +21,8 @@ public sealed class MeatLarder
         /// <summary>Metres: how far it reaches sideways, and how high it is.</summary>
         public float Wide => What switch { Kind.Shiitake => .025f, Kind.Maitake => .034f, Kind.Nobiru => .022f, _ => .030f }; public float High => What switch { Kind.Shiitake => .032f, Kind.Maitake => .036f, Kind.Nobiru => .016f, _ => .022f } * (Mushroom(What) ? 1 : 1 - .5f * Cooked);
         public bool Burnt => Brown > 1.5f; public bool Browned => Brown > .35f;
+        /// <summary>0 to 3: how good it is on a plate of its own. Mushrooms want to be browned; herbs are fine raw, and better wilted.</summary>
+        public float Good => Burnt ? .4f : Mushroom(What) ? Cooked < .5f ? .6f : Browned ? 2.7f : 2.1f : Cooked < .4f ? 1.3f : 1.9f;
         /// <summary>What the eater says.</summary>
         public string Feel => Burnt ? "苦い。炭になってる" : What switch
         {
@@ -32,6 +34,8 @@ public sealed class MeatLarder
 
     /// <summary>Metres: the inner radius of the pot, its wall, its height, its floor above what it stands on, and how high the water stands when it is full.</summary>
     public const float Inner = .084f, Wall = .003f, Tall = .074f, Bottom = .003f, Full = .050f;
+    /// <summary>Nothing cooks while this is set; steam and bubbles go on.</summary>
+    public bool Waits;
     public Vector3 Pot; public bool PotHeld; private float potFall; public float Water = Full, Temperature = 15, Flavour, Salt, Boiled; public float Fizz => Water < .004f || !Hot ? 0 : Math.Clamp((Temperature - 82) / 16, 0, 1);
     public float Rim => Pot.Y + Tall; public float Surface => Pot.Y + Bottom + Water; public bool Hot { get; private set; }
     /// <summary>Grams of water, and of salt on 100 g of it.</summary>
@@ -68,10 +72,10 @@ public sealed class MeatLarder
     /// <summary>One step in real time.</summary>
     public void Step(MeatFire fire, MeatSoft soft, MeatSmoke smoke, float dt)
     {
-        time += dt; beat++; if (!PotHeld) { float low = PotFloor(); potFall += 9.81f * dt; float y = Math.Max(low, Pot.Y - potFall * dt); if (y <= low) potFall = 0; if (y != Pot.Y) Carry(soft, Pot with { Y = y }); }
+        float heat = Waits ? 0 : dt; time += dt; beat++; if (!PotHeld) { float low = PotFloor(); potFall += 9.81f * dt; float y = Math.Max(low, Pot.Y - potFall * dt); if (y <= low) potFall = 0; if (y != Pot.Y) Carry(soft, Pot with { Y = y }); }
         Hot = !PotHeld && fire.Strength > .2f && Vector2.Distance(new(Pot.X, Pot.Z), fire.NetMiddle) < .06f && Pot.Y > fire.Top - .01f;
-        if (Hot) Temperature = Math.Min(100, Temperature + (130 - Temperature) * dt / 20 * fire.Strength * Math.Min(2, Full / Math.Max(.01f, Water))); else Temperature += (15 - Temperature) * dt / 240;
-        float inside = MeatGrams / 200; foreach (var t in Things) if (Inside(t)) inside += Mushroom(t.What) ? .35f : .15f; if (Fizz > 0) { Flavour = Math.Min(1, Flavour + Fizz * inside * dt / 38); if (inside > 0) Boiled += Fizz * dt; Water = Math.Max(Full * .35f, Water - Fizz * dt * Full / 900); }
+        if (Hot) Temperature = Math.Min(100, Temperature + (130 - Temperature) * heat / 20 * fire.Strength * Math.Min(2, Full / Math.Max(.01f, Water))); else Temperature += (15 - Temperature) * heat / 240;
+        float inside = MeatGrams / 200; foreach (var t in Things) if (Inside(t)) inside += Mushroom(t.What) ? .35f : .15f; if (Fizz > 0) { Flavour = Math.Min(1, Flavour + Fizz * inside * heat / 38); if (inside > 0) Boiled += Fizz * heat; Water = Math.Max(Full * .35f, Water - Fizz * heat * Full / 900); }
         for (steam += Math.Clamp((Temperature - 45) / 55, 0, 1) * (Hot ? 13 : 5) * dt * Math.Sign(Water); steam >= 1; steam--) { float a = Random.Shared.NextSingle() * MathF.Tau, r = Inner * .8f * MathF.Sqrt(Random.Shared.NextSingle()); smoke.Steam(new(Pot.X + MathF.Cos(a) * r, Surface + .004f, Pot.Z + MathF.Sin(a) * r), .13f + .15f * Fizz); }
         if (beat % 8 == 0) { foreach (var t in Things) t.Below = float.NegativeInfinity; float dug = soft.Holding ? .012f : .045f; /* what meat has come to lie on works its way out again */ soft.Below(ground, fire.Top + .16f, p => { foreach (var t in Things) if ((t.Held || p.Y < t.At.Y + dug) && MathF.Abs(p.X - t.At.X) < t.Wide * .6f && MathF.Abs(p.Z - t.At.Z) < t.Wide * .6f && !Inside(t)) t.Below = Math.Max(t.Below, p.Y); }); }
         for (int n = Things.Count - 1; n >= 0; n--)
@@ -82,12 +86,12 @@ public sealed class MeatLarder
             {
                 float x = t.At.X - Pot.X, z = t.At.Z - Pot.Z, r = MathF.Sqrt(x * x + z * z), most = Inner - t.Wide * .85f; if (r > most) { t.At.X = Pot.X + x / r * most; t.At.Z = Pot.Z + z / r * most; }
                 floor = Math.Max(Pot.Y + Bottom, Surface - t.High * (.62f + .15f * t.Cooked)) + (Water > .01f ? .0012f * MathF.Sin(time * (2 + 5 * Fizz) + t.Seed * 2) * (1 + Fizz) : 0); if (Fizz > .1f) { t.At.X += MathF.Sin(time * 1.3f + t.Seed * 5) * .006f * Fizz * dt; t.At.Z += MathF.Cos(time * 1.1f + t.Seed * 3) * .006f * Fizz * dt; t.Yaw += MathF.Sin(time * .7f + t.Seed) * .25f * Fizz * dt; }
-                if (t.At.Y < Surface + .01f && Water > .004f) { t.Wet = true; t.Heat = Math.Max(0, (Temperature - 60) / 40); if (Temperature > 65) t.Cooked = Math.Min(1, t.Cooked + (Temperature - 60) / 40 * dt / (Mushroom(t.What) ? 24 : 9)); }
+                if (t.At.Y < Surface + .01f && Water > .004f) { t.Wet = true; t.Heat = Math.Max(0, (Temperature - 60) / 40); if (Temperature > 65) t.Cooked = Math.Min(1, t.Cooked + (Temperature - 60) / 40 * heat / (Mushroom(t.What) ? 24 : 9)); }
             }
             else
             {
                 floor = Math.Max(Ground(t.At), t.Below); float glow = t.At.Y - floor < .01f ? fire.At(t.At + new Vector3(0, .003f, 0), -Vector3.UnitY).Glow : 0;
-                if (glow > .20f) { t.Heat = glow; t.Cooked = Math.Min(1, t.Cooked + glow * dt / (Mushroom(t.What) ? 11 : 6)); if (t.Cooked > .45f) t.Brown = Math.Min(2, t.Brown + glow * dt / (Mushroom(t.What) ? 25 : 16)); }
+                if (glow > .20f) { t.Heat = glow; t.Cooked = Math.Min(1, t.Cooked + glow * heat / (Mushroom(t.What) ? 11 : 6)); if (t.Cooked > .45f) t.Brown = Math.Min(2, t.Brown + glow * heat / (Mushroom(t.What) ? 25 : 16)); }
             }
             t.Fall += 9.81f * dt; t.At.Y -= t.Fall * dt; if (t.At.Y <= floor) { t.At.Y = pot || floor - t.At.Y < .004f ? floor : t.At.Y + Math.Min(floor - t.At.Y, .25f * dt); t.Fall = 0; }
             // Nothing lies in another thing.
