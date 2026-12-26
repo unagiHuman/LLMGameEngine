@@ -566,7 +566,7 @@ public sealed class MeatSoft
     private void FindContacts(bool all = false)
     {
         Place(); pairs.Clear(); onBoard.Clear(); onBlade.Clear(); if (partner.Length < sampleCount) { gridItem = new int[samples.Length]; partner = new int[samples.Length]; keys = new int[samples.Length]; marks = new byte[samples.Length]; spots = new Spot[samples.Length]; }
-        float high = Math.Max(BoardTop, Math.Max(TableTop, PlateTop)) + .05f; bool pulled = Holding; // a hand can speed meat up within the step
+        float high = Math.Max(BoardTop, Math.Max(TableTop, PlateTop)) + .05f; if (Dish is { Held: true } plate) high = Math.Max(high, plate.Base + MeatDish.Rim + .05f); /* carried high, the plate still holds what lies on it */ bool pulled = Holding; // a hand can speed meat up within the step
         Team.Each((sampleCount + 1023) / 1024, part =>
         {
             for (int n = part * 1024; n < Math.Min(sampleCount, part * 1024 + 1024); n++)
@@ -791,7 +791,7 @@ public sealed class MeatSoft
         if (!PlateOpen && qx > 0 && qz > 0 && over > 0) { deep = over; normal = Vector3.UnitY; if (over > .01f && Math.Min(qx, qz) < over) { deep = Math.Min(qx, qz); normal = qx < qz ? new Vector3(MathF.Sign(p.X - PlateMiddle.X), 0, 0) : new Vector3(0, 0, MathF.Sign(p.Z - PlateMiddle.Y)); } }
         if (Net is { } net && over > 0 && over < .03f && MathF.Abs(p.X - net.Middle.X) < net.Half.X && MathF.Abs(p.Z - net.Middle.Y) < net.Half.Y) { deep = over; normal = Vector3.UnitY; }
         if (over > 0 && Bed?.Invoke(p) is { } coals && coals.High > p.Y && p.Y > coals.High - .03f) { deep = (coals.High - p.Y) * coals.Way.Y; normal = coals.Way; }
-        if (Dish?.Top(p) is { } wood && wood.High > p.Y && p.Y > wood.High - .05f) { deep = (wood.High - p.Y) * wood.Way.Y; normal = wood.Way; }
+        if (Dish?.Rest(p, piece) is { } wood && wood.High > p.Y && p.Y > wood.High - .05f) { deep = (wood.High - p.Y) * wood.Way.Y; normal = wood.Way; }
         if (Larder?.Under(p, piece) is { } steel && steel.Deep > deep) (deep, normal) = steel;
         return (deep, normal);
     }

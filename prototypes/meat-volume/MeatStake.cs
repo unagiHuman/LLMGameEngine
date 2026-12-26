@@ -63,7 +63,7 @@ public sealed partial class MeatSpit
     /// <summary>Takes up the stick at a point. The lumps are those that may be skewered: a grain of each.</summary>
     public bool Seize(Vector3 at, IEnumerable<int> anchors, IEnumerable<int> heavy)
     {
-        if (Now != Hold.Lying || Busy) return false; lumps.Clear(); Refused = false; tooHeavy = [.. heavy];
+        if (Now != Hold.Lying || Busy) return false; lumps.Clear(); close = Missed = Refused = false; tooHeavy = [.. heavy];
         foreach (int anchor in anchors.Concat(tooHeavy))
         {
             int piece = soft.PieceOf(anchor); var own = Own(piece).Where((_, n) => n % 7 == 0).ToArray(); if (own.Length < 40) continue; Vector3 mean = default; foreach (int i in own) mean += soft.At(i); mean /= own.Length; float xx = 0, xz = 0, zz = 0; foreach (int i in own) { var p = soft.At(i) - mean; xx += p.X * p.X; xz += p.X * p.Z; zz += p.Z * p.Z; }
@@ -85,12 +85,29 @@ public sealed partial class MeatSpit
         if (n < 5) return null; float slope = Math.Clamp((n * sy - s1 * y1) / Math.Max(1e-6f, n * s2 - s1 * s1), -.25f, .25f), mid = y1 / n - slope * s1 / n; Vector3 On(float s) => from + flat * s + new Vector3(0, mid + slope * s, 0); return (On(low), On(high));
     }
 
+    internal bool Missed;
+    // The last pointer event may come before the next physics step.
+    internal void SetDown(Vector3 at, bool plant)
+    {
+        if (Now != Hold.Carried) return;
+        if (!nearFire && plant) Place(((at - middle) with { Y = 0 }) * .6f, 0);
+        nearFire = plant;
+        LetGo();
+        if (!plant) laidAt = new(Math.Clamp(at.X, -.20f, .19f), laidAt.Y, Math.Clamp(at.Z, -.19f, .19f));
+    }
+    internal void CancelHand()
+    {
+        if (Now == Hold.Carried) { Return(); return; }
+        if (Now is Hold.Press or Hold.Inside) { soft.PokeEnd(); soft.Release(); }
+        if (Now is Hold.Hand or Hold.Press or Hold.Inside) { driving = 0; Now = Hold.Back; }
+    }
+
     /// <summary>The hand opens. False: the point was not deep enough, and the stick goes back.</summary>
     public bool LetGo()
     {
         switch (Now)
         {
-            case Hold.Hand: if (Eager && close && !Refused) { driving = 1; return true; } Now = Hold.Back; return true;
+            case Hold.Hand: if (Eager && driving == 0 && close && !Refused) { driving = 1; return true; } Now = Hold.Back; return true;
             case Hold.Press: case Hold.Inside:
                 if (Eager && driving == 0 && Depth < Through) { driving = 1; return true; } soft.PokeEnd(); if (!Enough || Now == Hold.Press) { soft.Release(); Now = Hold.Back; return false; }
                 float inside = Math.Min(Depth, Through); ahead = Depth - inside / 2; At = tip - dir * ahead; Lift = Lead(Quaternion.Identity, dir); Roll = want = 0; int held = soft.PinAlong(stick, soft.PieceOf(lump), At, Lift, inside / 2); soft.Release(); if (held < 4) { stick.Pins.Clear(); Now = Hold.Back; return false; }
@@ -103,13 +120,15 @@ public sealed partial class MeatSpit
     public void Raise(Vector3 at) { if (Now is not (Hold.Laid or Hold.Planted) || Busy || Held) return; raisedFrom = Now; Now = Hold.Carried; carry = at - At; point = at; }
     /// <summary>How far round the fire a stick may stand: from the edge of the rock, along the front, to the stones behind it.</summary>
     public const float Leftmost = -.62f, Rightmost = 1.75f; private Vector3 foot;
+    /// <summary>How far to the right there is room now: less while a pot stands on its stones there.</summary>
+    public float Right { get; set; } = Rightmost;
     /// <summary>Beside the fire: the hand takes the foot of the stick, and moves it over the ground, the meat with it.</summary>
     public void Take() => foot = Outward * (Far + Reach) + Aside * (side * Apart);
     public void Shift(Vector3 move) { foot += move with { Y = 0 }; float far = foot.Length(); if (far > Furthest + Reach + .04f) foot *= (Furthest + Reach + .04f) / far; Place(foot, Reach); }
     /// <summary>Finds the place at the fire for a stick that is wanted there: its own, or, close to the other one, beside that.</summary>
     private void Place(Vector3 want, float reach)
     {
-        float far = want.Length(), angle = far > .001f ? Math.Clamp(MathF.Atan2(want.X, want.Z), Leftmost, Rightmost) : Angle; far = Math.Clamp(far - reach, Nearest, Furthest);
+        float far = want.Length(), angle = far > .001f ? Math.Clamp(MathF.Atan2(want.X, want.Z), Leftmost, Right) : Angle; far = Math.Clamp(far - reach, Nearest, Furthest);
         if (Other?.Roasting != true) { (Angle, Far, side) = (angle, far, 0); return; }
         float apart = angle - Other.Angle; if (MathF.Abs(apart) > (side != 0 ? .44f : .34f))
         {
@@ -117,7 +136,7 @@ public sealed partial class MeatSpit
             float least = .12f; (float Angle, float Far)? found = null; var (oa, ow) = Other.Stood(Other.Angle, Other.Far, 0); var (o0, o1) = (oa - ow * (Other.Through / 2), oa + ow * Other.ahead);
             for (float turn = 0; turn < .8f && turn * .15f < least; turn += .04f) for (float more = 0; turn * .15f + more < least; more += .01f)
             {
-                float a = angle + MathF.Sign(apart) * turn, f = far + more; if (a is < Leftmost or > Rightmost || f > Furthest + .0001f) break; var (at, way) = Stood(a, f, 0); if (Between(at - way * (Through / 2), at + way * ahead, o0, o1) >= Apart) { (found, least) = ((a, f), turn * .15f + more); break; }
+                float a = angle + MathF.Sign(apart) * turn, f = far + more; if (a < Leftmost || a > Right || f > Furthest + .0001f) break; var (at, way) = Stood(a, f, 0); if (Between(at - way * (Through / 2), at + way * ahead, o0, o1) >= Apart) { (found, least) = ((a, f), turn * .15f + more); break; }
             }
             if (found is { } free) { (Angle, Far) = free; side = Other.side = 0; return; }
         }
@@ -144,7 +163,7 @@ public sealed partial class MeatSpit
     {
         if (side != 0 && Other?.AtFire != true) side = 0;
         const float dt = MeatSoft.StepTime; if (Now is Hold.Laid or Hold.Planted or Hold.Carried && !Loaded && !Busy && !Held) { Now = Hold.Back; stick.Pins.Clear(); tip = At + dir * ahead; }
-        if (driving > 0) { driving++; point += Vector3.Normalize(dir with { Y = 0 }) * (.24f * dt); if (Now == Hold.Inside && Depth >= Through + .012f || driving > 200) { driving = -1; LetGo(); driving = 0; } }
+        if (driving > 0) { driving++; point += Vector3.Normalize(dir with { Y = 0 }) * (.24f * dt); if (Now == Hold.Inside && Depth >= Through + .012f || driving > 200) { driving = -1; Missed = !LetGo() || Now == Hold.Back; driving = 0; } }
         switch (Now)
         {
             case Hold.Lying: tip = LyingTip; dir = Vector3.UnitX; break;
@@ -176,7 +195,7 @@ public sealed partial class MeatSpit
                 var to = point - carry * .5f; var from = (to - middle) with { Y = 0 }; float far = from.Length(); nearFire = Eager ? far < .33f && to.X > middle.X - .17f : far < Fork && to.X > middle.X - .17f || to.X > middle.X - .10f; if (nearFire) Place(Eager ? from * .6f : from, 0); else { if (side != 0 && Other is not null) Other.side = 0; side = 0; }
                 var (at, way) = Stood(); if (!nearFire) { at = to with { Y = table + .105f }; way = Vector3.Normalize(laidWay with { Y = 0 } * .92f + Vector3.UnitY * .38f); } At += Limit((at - At) * .13f, .75f * dt); Lift = Lead(Lift, way, .09f); break;
             }
-            case Hold.Planted: { var (at, way) = Stood(); if (!Held) { At += Limit((at - At) * .12f, .5f * dt); Lift = Lead(Lift, way, .10f); } break; }
+            case Hold.Planted: { if (Angle > Right + .001f && Loaded) Place(Outward * Far, 0); var (at, way) = Stood(); if (!Held) { At += Limit((at - At) * .12f, .5f * dt); Lift = Lead(Lift, way, .10f); } break; }
             case Hold.Back: tip += Limit((LyingTip - tip) * .12f, .9f * dt); dir = Vector3.Transform(Vector3.UnitX, Lead(Lead(Quaternion.Identity, dir), Vector3.UnitX, .12f)); if (Vector3.Distance(tip, LyingTip) < .002f) { Now = Hold.Lying; Roll = want = 0; } break;
         }
         Pose();

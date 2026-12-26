@@ -13,7 +13,7 @@ namespace MeatVolumePrototype;
 public sealed class MeatBook
 {
     /// <param name="Thin">Cut thin across the grain; null where the cut did not count, away from the plate.</param>
-    public sealed record Page(DateTime When, int Stars, string Dish, string[] Parts, string[] Doneness, float Core, float Grams, float Burnt, int Seconds, bool? Thin, string Salt, string Photo = "", string Goal = "", bool Met = false);
+    public sealed record Page(DateTime When, int Stars, string Dish, string[] Parts, string[] Doneness, float Core, float Grams, float Burnt, int Seconds, bool? Thin, string Salt, string Photo = "", string Goal = "", bool Met = false, string Guest = "", string Review = "");
     public const int Wide = 430, High = 287, Muscles = 6;
     private static readonly string[] Order = ["シキンボ", "シンタマ", "内モモ", "外モモ", "ランプ", "スネ"];
     private static readonly BookJson Style = new(new JsonSerializerOptions { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
@@ -31,7 +31,7 @@ public sealed class MeatBook
     public MeatBook(string folder)
     {
         this.folder = folder; if (!File.Exists(Index)) return;
-        try { pages.AddRange(JsonSerializer.Deserialize(File.ReadAllText(Index), Style.PageArray) is { } read && read.All(p => p is { Dish: not null, Parts: not null, Doneness: not null, Salt: not null, Photo: not null, Goal: not null }) ? read : throw new JsonException("a page is incomplete")); }
+        try { pages.AddRange(JsonSerializer.Deserialize(File.ReadAllText(Index), Style.PageArray) is { } read && read.All(p => p is { Dish: not null, Parts: not null, Doneness: not null, Salt: not null, Photo: not null, Goal: not null, Guest: not null, Review: not null }) ? read : throw new JsonException("a page is incomplete")); }
         catch (JsonException) { try { File.Move(Index, Path.Combine(folder, $"book-unreadable-{DateTime.Now:yyyyMMdd-HHmmss-fff}.json")); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Trouble = e.Message; shut = true; } }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Trouble = e.Message; shut = true; }
     }

@@ -16,10 +16,12 @@ public sealed class MeatLarder
 
     public sealed class Thing(Kind what, int seed)
     {
-        public readonly Kind What = what; public readonly int Seed = seed; public Vector3 At; public float Yaw = seed * 1.9f, Fall, Cooked, Brown, Salt, Below = float.NegativeInfinity; public bool Held, Over, Wet; /// <summary>The heat it feels now: glow on the grate, or the share of a full boil in the pot.</summary>
-        public float Heat; public int Eaten = -1; internal float Roll;
+        public readonly Kind What = what; public readonly int Seed = seed; public Vector3 At; public float Yaw = seed * 1.9f, Fall, Cooked, Brown, Salt, Miso, Sansho, Below = float.NegativeInfinity; public bool Held, Over, Wet; /// <summary>The heat it feels now: glow on the grate, or the share of a full boil in the pot.</summary>
+        public float Heat; /// <summary>How much sooner it browns with miso on it.</summary>
+        public float Rush => 1 + 1.0f * Math.Min(1, Miso / 1.2f); /// <summary>Grams of salt, that in the miso included.</summary>
+        public float Salted => Salt + Miso * MeatPantry.MisoSalt; public int Eaten = -1; internal float Roll;
         /// <summary>Metres: how far it reaches sideways, and how high it is.</summary>
-        public float Wide => What switch { Kind.Shiitake => .025f, Kind.Maitake => .034f, Kind.Nobiru => .022f, _ => .030f }; public float High => What switch { Kind.Shiitake => .032f, Kind.Maitake => .036f, Kind.Nobiru => .016f, _ => .022f } * (Mushroom(What) ? 1 : 1 - .5f * Cooked);
+        public float Wide => Cuts.Count > 0 ? Reach : What switch { Kind.Shiitake => .025f, Kind.Maitake => .034f, Kind.Nobiru => .022f, _ => .030f }; public float High => What switch { Kind.Shiitake => .032f, Kind.Maitake => .036f, Kind.Nobiru => .016f, _ => .022f } * (Mushroom(What) ? 1 : 1 - .5f * Cooked);
         public bool Burnt => Brown > 1.5f; public bool Browned => Brown > .35f;
         /// <summary>0 to 3: how good it is on a plate of its own. Mushrooms want to be browned; herbs are fine raw, and better wilted.</summary>
         public float Good => Burnt ? .4f : Mushroom(What) ? Cooked < .5f ? .6f : Browned ? 2.7f : 2.1f : Cooked < .4f ? 1.3f : 1.9f;
@@ -29,6 +31,9 @@ public sealed class MeatLarder
             Kind.Shiitake => Cooked < .5f ? "まだ生だ。かたい" : Wet ? "つるん。だしを吸ってる" : "じゅわっ。香りが強い", Kind.Maitake => Cooked < .5f ? "まだ生だ。ぼそぼそする" : Wet ? "しゃきしゃき。いいだしが出てる" : "カリッ。香ばしい",
             Kind.Nobiru => Cooked < .4f ? "ぴりっと辛い" : "甘い。とろっとする", _ => Cooked < .4f ? "しゃきっ。少し辛い" : "やわらかい。ほろ苦い"
         };
+        /// <summary>A name of its own, also for each half of what was one. What is left of the whole lies on the far side of these planes; Off: the middle of what is left.</summary>
+        internal readonly int Id = Interlocked.Increment(ref ids); private static int ids; internal List<(Vector3 Way, float From)> Cuts = []; internal Vector3 Off; internal float Reach; /// <summary>It lies on the plate that somebody carries: no pot catches it. Slot: its place among the drawn things, used again when it is gone.</summary>
+        public bool Borne; internal int Slot = -1;
         internal ForwardMesh? Mesh, Bent; internal int Key = -1; internal (Vector3 At, float Yaw) BentAt; internal (ForwardMesh Mesh, Matrix4x4 World)? Drawn;
     }
 
@@ -36,10 +41,12 @@ public sealed class MeatLarder
     public const float Inner = .084f, Wall = .003f, Tall = .074f, Bottom = .003f, Full = .050f;
     /// <summary>Nothing cooks while this is set; steam and bubbles go on.</summary>
     public bool Waits;
-    public Vector3 Pot; public bool PotHeld; private float potFall; public float Water = Full, Temperature = 15, Flavour, Salt, Boiled; public float Fizz => Water < .004f || !Hot ? 0 : Math.Clamp((Temperature - 82) / 16, 0, 1);
+    public Vector3 Pot; public bool PotHeld; private float potFall; public float Water = Full, Temperature = 15, Flavour, Salt, Miso, Sansho, Boiled; public float Fizz => Water < .004f || !Hot ? 0 : Math.Clamp((Temperature - 82) / 16, 0, 1);
     public float Rim => Pot.Y + Tall; public float Surface => Pot.Y + Bottom + Water; public bool Hot { get; private set; }
     /// <summary>Grams of water, and of salt on 100 g of it.</summary>
-    public float Grams => 520 * Water / Full; public float Seasoned => Water < .004f ? 0 : Salt / Grams * 100;
+    public float Grams => 520 * Water / Full; public float Seasoned => Water < .004f ? 0 : (Salt + Miso * MeatPantry.MisoSalt) / Grams * 100; public float Per(float grams) => Water < .004f ? 0 : grams / Grams * 100;
+    /// <summary>Something is stirred into the water.</summary>
+    public void Take(Season s, float grams) { if (s == Season.Miso) Miso += grams; else if (s == Season.Sansho) Sansho += grams; else Salt += grams; }
     public readonly List<Thing> Things = [];
     /// <summary>The height of the ground, the rock, the grate or the plate below a point.</summary>
     public Func<Vector3, float> Ground = _ => 0;
@@ -47,20 +54,30 @@ public sealed class MeatLarder
     public readonly HashSet<int> Potted = []; public float MeatGrams;
     public readonly Vector2 Leaves; private readonly float ground; private int beat, seeds = 1; private float time, steam; private readonly List<(Kind What, float X, float Z, float Yaw)> store = [];
 
+    private readonly Vector3 stood;
+    internal Vector2 Home => new(stood.X, stood.Z);
+    private readonly HashSet<Thing> aboard = [];
+    // Only the ingredients in the pot when it is picked up go along.
+    internal void LiftPot()
+    {
+        aboard.Clear();
+        foreach (var t in Things) if (Inside(t)) aboard.Add(t);
+        PotHeld = true;
+    }
     public MeatLarder(MeatFire fire, MeatDish dish)
     {
-        ground = fire.Ground; Leaves = new(-.345f, .335f); Pot = new(.300f, ground, .345f);
+        hearth = fire; ground = fire.Ground; Leaves = new(-.345f, .335f); Pot = stood = new(.300f, ground, .345f);
         void Lay(Kind k, float x, float z, float yaw) => store.Add((k, x, z, yaw));
         Lay(Kind.Shiitake, -.055f, -.045f, 0); Lay(Kind.Shiitake, .003f, -.060f, 1); Lay(Kind.Shiitake, -.030f, .008f, 2.2f); Lay(Kind.Maitake, .055f, -.010f, .4f); Lay(Kind.Nobiru, -.045f, .075f, .15f); Lay(Kind.Nobiru, -.012f, .108f, -.1f); Lay(Kind.Cress, .058f, .062f, .7f); Lay(Kind.Cress, .075f, .112f, 2.6f); Restock(); Things[2].Over = true; Things[2].Roll = MathF.PI; /* one shows its gills */
     }
 
     /// <summary>Emptied, wiped, filled with fresh water and put back beside the fire.</summary>
-    public void Rinse() { Water = Full; Temperature = 15; Flavour = Salt = Boiled = 0; MeatGrams = 0; PotHeld = false; Pot = new(.300f, ground, .345f); }
+    public void Rinse() { Water = Full; Temperature = 15; Flavour = Salt = Miso = Sansho = Boiled = 0; MeatGrams = 0; PotHeld = false; Pot = stood; }
     /// <summary>Whatever was used up lies fresh on the leaves again.</summary>
     public void Restock() { foreach (var (k, x, z, yaw) in store) if (Things.Count(t => t.What == k) < store.Count(q => q.What == k)) { var at = new Vector3(Leaves.X + x, ground + .004f, Leaves.Y + z); if (Things.All(t => t.Held || Vector2.Distance(new(t.At.X, t.At.Z), new(at.X, at.Z)) > .02f)) Things.Add(new(k, seeds++) { At = at, Yaw = yaw }); } }
 
     public bool InPot(Vector3 p, float room = 0) { float x = p.X - Pot.X, z = p.Z - Pot.Z, r = Inner + room; return x * x + z * z < r * r && p.Y > Pot.Y - .01f && p.Y < Rim + .05f; }
-    public bool Inside(Thing t) => !t.Held && t.Eaten < 0 && InPot(t.At);
+    public bool Inside(Thing t) => !t.Held && !t.Borne && t.Eaten < 0 && (PotHeld ? aboard.Contains(t) : InPot(t.At));
     /// <summary>How deep a point of a lump lies in the pot, and the way out. A lump in the pot is held by floor and wall; for all others the pot is a solid block.</summary>
     public (float Deep, Vector3 Way)? Under(Vector3 p, int piece)
     {
@@ -73,33 +90,37 @@ public sealed class MeatLarder
     public void Step(MeatFire fire, MeatSoft soft, MeatSmoke smoke, float dt)
     {
         float heat = Waits ? 0 : dt; time += dt; beat++; if (!PotHeld) { float low = PotFloor(); potFall += 9.81f * dt; float y = Math.Max(low, Pot.Y - potFall * dt); if (y <= low) potFall = 0; if (y != Pot.Y) Carry(soft, Pot with { Y = y }); }
-        Hot = !PotHeld && fire.Strength > .2f && Vector2.Distance(new(Pot.X, Pot.Z), fire.NetMiddle) < .06f && Pot.Y > fire.Top - .01f;
+        Hot = !PotHeld && fire.Strength > .2f && (Vector2.Distance(new(Pot.X, Pot.Z), fire.NetMiddle) < .06f && Pot.Y > fire.Top - .01f || AtHearth(Pot));
         if (Hot) Temperature = Math.Min(100, Temperature + (130 - Temperature) * heat / 20 * fire.Strength * Math.Min(2, Full / Math.Max(.01f, Water))); else Temperature += (15 - Temperature) * heat / 240;
-        float inside = MeatGrams / 200; foreach (var t in Things) if (Inside(t)) inside += Mushroom(t.What) ? .35f : .15f; if (Fizz > 0) { Flavour = Math.Min(1, Flavour + Fizz * inside * heat / 38); if (inside > 0) Boiled += Fizz * heat; Water = Math.Max(Full * .35f, Water - Fizz * heat * Full / 900); }
+        float inside = MeatGrams / 200; foreach (var t in Things) if (Inside(t)) inside += Mushroom(t.What) ? .35f : .15f; if (Fizz > 0) { Sansho *= 1 - Math.Min(1, Fizz * heat / 60); Flavour = Math.Min(1, Flavour + Fizz * inside * heat / 38); if (inside > 0) Boiled += Fizz * heat; Water = Math.Max(Full * .35f, Water - Fizz * heat * Full / 900); }
         for (steam += Math.Clamp((Temperature - 45) / 55, 0, 1) * (Hot ? 13 : 5) * dt * Math.Sign(Water); steam >= 1; steam--) { float a = Random.Shared.NextSingle() * MathF.Tau, r = Inner * .8f * MathF.Sqrt(Random.Shared.NextSingle()); smoke.Steam(new(Pot.X + MathF.Cos(a) * r, Surface + .004f, Pot.Z + MathF.Sin(a) * r), .13f + .15f * Fizz); }
         if (beat % 8 == 0) { foreach (var t in Things) t.Below = float.NegativeInfinity; float dug = soft.Holding ? .012f : .045f; /* what meat has come to lie on works its way out again */ soft.Below(ground, fire.Top + .16f, p => { foreach (var t in Things) if ((t.Held || p.Y < t.At.Y + dug) && MathF.Abs(p.X - t.At.X) < t.Wide * .6f && MathF.Abs(p.Z - t.At.Z) < t.Wide * .6f && !Inside(t)) t.Below = Math.Max(t.Below, p.Y); }); }
         for (int n = Things.Count - 1; n >= 0; n--)
         {
             var t = Things[n]; t.Roll += ((t.Over ? MathF.PI : 0) - t.Roll) * Math.Min(1, 9 * dt); if (t.Eaten >= 0) { if (++t.Eaten > 34) Things.RemoveAt(n); continue; } if (t.Held) continue;
-            bool pot = InPot(t.At); float floor; t.Heat = 0;
+            if (t.Borne) { t.Heat = t.Fall = 0; continue; } // it goes where the plate goes
+            bool pot = Inside(t); float floor; t.Heat = 0;
             if (pot)
             {
-                float x = t.At.X - Pot.X, z = t.At.Z - Pot.Z, r = MathF.Sqrt(x * x + z * z), most = Inner - t.Wide * .85f; if (r > most) { t.At.X = Pot.X + x / r * most; t.At.Z = Pot.Z + z / r * most; }
+                float x = t.At.X - Pot.X, z = t.At.Z - Pot.Z, r = MathF.Sqrt(x * x + z * z), most = Math.Max(0, Inner - t.Wide * .85f); if (r > most) { t.At.X = Pot.X + x / r * most; t.At.Z = Pot.Z + z / r * most; }
                 floor = Math.Max(Pot.Y + Bottom, Surface - t.High * (.62f + .15f * t.Cooked)) + (Water > .01f ? .0012f * MathF.Sin(time * (2 + 5 * Fizz) + t.Seed * 2) * (1 + Fizz) : 0); if (Fizz > .1f) { t.At.X += MathF.Sin(time * 1.3f + t.Seed * 5) * .006f * Fizz * dt; t.At.Z += MathF.Cos(time * 1.1f + t.Seed * 3) * .006f * Fizz * dt; t.Yaw += MathF.Sin(time * .7f + t.Seed) * .25f * Fizz * dt; }
-                if (t.At.Y < Surface + .01f && Water > .004f) { t.Wet = true; t.Heat = Math.Max(0, (Temperature - 60) / 40); if (Temperature > 65) t.Cooked = Math.Min(1, t.Cooked + (Temperature - 60) / 40 * heat / (Mushroom(t.What) ? 24 : 9)); }
+                if (t.At.Y < Surface + .01f && Water > .004f) { t.Wet = true; if (t.Miso > 0 || t.Sansho > 0) { Miso += t.Miso; Sansho += t.Sansho; t.Miso = t.Sansho = 0; } t.Heat = Math.Max(0, (Temperature - 60) / 40); if (Temperature > 65) t.Cooked = Math.Min(1, t.Cooked + (Temperature - 60) / 40 * heat / (Mushroom(t.What) ? 24 : 9)); }
             }
             else
             {
-                floor = Math.Max(Ground(t.At), t.Below); float glow = t.At.Y - floor < .01f ? fire.At(t.At + new Vector3(0, .003f, 0), -Vector3.UnitY).Glow : 0;
-                if (glow > .20f) { t.Heat = glow; t.Cooked = Math.Min(1, t.Cooked + glow * heat / (Mushroom(t.What) ? 11 : 6)); if (t.Cooked > .45f) t.Brown = Math.Min(2, t.Brown + glow * heat / (Mushroom(t.What) ? 25 : 16)); }
+                floor = Math.Max(Ground(t.At), t.Below); float glow = 0; if (t.At.Y - floor < .01f) for (int k = 0; k < 4; k++) glow += fire.At(t.At + new Vector3((k - 1.5f) * MeatFire.Pitch / 4, .003f, 0), -Vector3.UnitY).Glow / 4; /* it lies across several bars: their shade counts by its share, wherever its middle is */
+                if (glow > .20f) { t.Heat = glow; t.Sansho *= 1 - Math.Min(1, glow * heat / 35); t.Cooked = Math.Min(1, t.Cooked + glow * heat / (Mushroom(t.What) ? 11 : 6)); if (t.Cooked > .45f) t.Brown = Math.Min(2, t.Brown + t.Rush * glow * heat / (Mushroom(t.What) ? 25 : 16)); }
             }
             t.Fall += 9.81f * dt; t.At.Y -= t.Fall * dt; if (t.At.Y <= floor) { t.At.Y = pot || floor - t.At.Y < .004f ? floor : t.At.Y + Math.Min(floor - t.At.Y, .25f * dt); t.Fall = 0; }
             // Nothing lies in another thing.
-            for (int m = 0; m < n; m++) { var o = Things[m]; if (o.Held || o.Eaten >= 0 || InPot(o.At) != pot || MathF.Abs(o.At.Y - t.At.Y) > .02f) continue; var d = new Vector2(t.At.X - o.At.X, t.At.Z - o.At.Z); float near = (t.Wide + o.Wide) * .86f, l = d.Length(); if (l >= near) continue; var push = (l > 1e-5f ? d / l : Vector2.UnitX) * Math.Min((near - l) / 2, .12f * dt); t.At += new Vector3(push.X, 0, push.Y); o.At -= new Vector3(push.X, 0, push.Y); }
-            if (!pot && !PotHeld && new Vector2(t.At.X - Pot.X, t.At.Z - Pot.Z) is var side && side.Length() < Inner + t.Wide * .8f && t.At.Y < Rim) { var out2 = Vector2.Normalize(side + new Vector2(1e-5f, 0)) * (.2f * dt); t.At += new Vector3(out2.X, 0, out2.Y); }
+            for (int m = 0; m < n; m++) { var o = Things[m]; if (o.Held || o.Eaten >= 0 || t.Borne || o.Borne || Inside(o) != pot || MathF.Abs(o.At.Y - t.At.Y) > .02f) continue; var d = new Vector2(t.At.X - o.At.X, t.At.Z - o.At.Z); float near = (t.Wide + o.Wide) * .86f, l = d.Length(); if (l >= near) continue; var push = (l > 1e-5f ? d / l : Vector2.UnitX) * Math.Min((near - l) / 2, .12f * dt); t.At += new Vector3(push.X, 0, push.Y); o.At -= new Vector3(push.X, 0, push.Y); }
+            if (!pot && !PotHeld && !t.Borne && new Vector2(t.At.X - Pot.X, t.At.Z - Pot.Z) is var side && side.Length() < Inner + t.Wide * .8f && t.At.Y < Rim) { var out2 = Vector2.Normalize(side + new Vector2(1e-5f, 0)) * (.2f * dt); t.At += new Vector3(out2.X, 0, out2.Y); }
         }
     }
-    private float PotFloor() { float high = Ground(Pot); for (int n = 0; n < 8; n++) { var (s, c) = MathF.SinCos(n * MathF.PI / 4); high = Math.Max(high, Ground(Pot + new Vector3(c, 0, s) * (Inner * .85f))); } return high < ground + .004f ? ground + .007f /* over the litter */ : high; }
+    private readonly MeatFire hearth;
+    /// <summary>Whether a pot there stands on the stones beside the grate.</summary>
+    public bool AtHearth(Vector3 at) => Vector2.Distance(new(at.X, at.Z), hearth.Hearth) < .02f;
+    private float PotFloor() { if (AtHearth(Pot)) return hearth.HearthTop; float high = Ground(Pot); for (int n = 0; n < 8; n++) { var (s, c) = MathF.SinCos(n * MathF.PI / 4); high = Math.Max(high, Ground(Pot + new Vector3(c, 0, s) * (Inner * .85f))); } return high < ground + .004f ? ground + .007f /* over the litter */ : high; }
     public float PotFloorAt(Vector3 at) { var was = Pot; Pot = at; float y = PotFloor(); Pot = was; return y; }
     /// <summary>The pot goes somewhere, and all that is in it goes along.</summary>
     public void Carry(MeatSoft soft, Vector3 to) { var by = to - Pot; foreach (var t in Things) if (Inside(t)) t.At += by; foreach (int piece in Potted) soft.Shift(piece, by); Pot = to; }
@@ -108,7 +129,7 @@ public sealed class MeatLarder
     /// <summary>Seconds until the water boils; less than 0 when it does not come to that. Strength: that of the fire.</summary>
     public float ToBoil(float strength) => !Hot || Water < .004f ? -1 : Temperature >= 98 ? 0 : 20 / Math.Max(.05f, strength * Math.Min(2, Full / Math.Max(.01f, Water))) * MathF.Log((130 - Temperature) / 32);
     /// <summary>Seconds a thing still needs to be good: soft in the pot, browned on the grate.</summary>
-    public static float ToReady(Thing t, bool pot) { if (t.Heat < .05f) return -1; bool m = Mushroom(t.What); if (pot) return Math.Max(0, .9f - t.Cooked) * (m ? 24 : 9) / t.Heat; float soft = Math.Max(0, .9f - t.Cooked) * (m ? 11 : 6), brown = Math.Max(0, .45f - t.Cooked) * (m ? 11 : 6) + Math.Max(0, .35f - t.Brown) * (m ? 25 : 16); return Math.Max(soft, brown) / t.Heat; }
+    public static float ToReady(Thing t, bool pot) { if (t.Heat < .05f) return -1; bool m = Mushroom(t.What); if (pot) return Math.Max(0, .9f - t.Cooked) * (m ? 24 : 9) / t.Heat; float soft = Math.Max(0, .9f - t.Cooked) * (m ? 11 : 6), brown = Math.Max(0, .45f - t.Cooked) * (m ? 11 : 6) + Math.Max(0, .35f - t.Brown) * (m ? 25 : 16) / t.Rush; return Math.Max(soft, brown) / t.Heat; }
     /// <summary>Seconds until the broth is good.</summary>
     public float ToBroth() { float inside = MeatGrams / 200; foreach (var t in Things) if (Inside(t)) inside += Mushroom(t.What) ? .35f : .15f; return Flavour >= .56f ? 0 : inside <= 0 || Fizz <= .05f ? -1 : (.56f - Flavour) * 38 / (Fizz * inside); }
     public void Refill() { float was = Water / Full; Water = Full; Temperature = float.Lerp(15, Temperature, was); Flavour *= was; }
@@ -119,12 +140,12 @@ public sealed class MeatLarder
         (Thing, float)? best = null; float least = 9; foreach (var t in Things) { if (t.Held || t.Eaten >= 0) continue; var to = t.At + new Vector3(0, t.High * .45f, 0) - eye; float far = Vector3.Dot(to, way), off = (to - way * far).Length(); if (off < t.Wide * (t.What == Kind.Nobiru ? 1.7f : 1) + more && off / t.Wide < least) { least = off / t.Wide; best = (t, far); } } return best;
     }
     /// <summary>The thing a finger touches, by its drawn shape: a long leaf is as good a handle as the bulb. Off: metres beside it.</summary>
-    public (Thing Thing, float Far, float Off)? Touch(Vector3 eye, Vector3 way, float finger = .012f)
+    public (Thing Thing, float Far, float Off)? Touch(Vector3 eye, Vector3 way, float finger = .012f, bool includeHeld = false)
     {
         (Thing, float, float)? best = null; float least = 9;
         foreach (var t in Things)
         {
-            if (t.Held || t.Eaten >= 0 || t.Drawn is not { } drawn) continue; var to = t.At - eye; if ((to - way * Vector3.Dot(to, way)).Length() > .20f) continue; float off = 9, far = 0;
+            if (t.Held && !includeHeld || t.Eaten >= 0 || t.Drawn is not { } drawn) continue; var to = t.At - eye; if ((to - way * Vector3.Dot(to, way)).Length() > .20f) continue; float off = 9, far = 0;
             foreach (var v in drawn.Mesh.Vertices) { to = Vector3.Transform(v.Position, drawn.World) - eye; float f = Vector3.Dot(to, way), o = (to - way * f).Length(); if (o < off - .003f || o < .005f && f < far) (off, far) = (o, f); }
             float cost = Math.Max(0, off - .005f) + far * .02f; if (off < finger && cost < least) { least = cost; best = (t, far, off); }
         }
@@ -161,7 +182,7 @@ public sealed class MeatLarder
     private ForwardMesh? pot, leaves; private uint[]? waterWay;
     private static Vector4 Tone(Vector3 a, Vector3 b, float t, float shade = 1) => new(Vector3.Max(Vector3.Lerp(a, b, Math.Clamp(t, 0, 1)) * shade, new(.004f)), 1);
     /// <summary>A round body turned from a profile that runs from below over the edge to the top.</summary>
-    private static void Turned(CampShape s, int around, (float R, float Y)[] way, float kind, Func<float, float, float, Vector4> colour, Func<float, float>? oval = null, Vector3 at = default)
+    internal static void Turned(CampShape s, int around, (float R, float Y)[] way, float kind, Func<float, float, float, Vector4> colour, Func<float, float>? oval = null, Vector3 at = default)
     {
         int from = s.V.Count; s.Smooth(around, way.Length - 1, (a, b) => { float turn = -a * MathF.Tau / around, r = Math.Max(way[b].R, .00001f) * (oval?.Invoke(turn) ?? 1); return at + new Vector3(MathF.Cos(turn) * r, way[b].Y, MathF.Sin(turn) * r); }, kind, Vector4.One, true);
         for (int n = from; n < s.V.Count; n++) { int a = (n - from) % (around + 1), b = (n - from) / (around + 1); s.C[n] = colour(b / (way.Length - 1f), a / (float)around, way[b].R); if (kind == 19) s.V[n] = s.V[n] with { Uv = new(19, way[b].Y) }; /* height above its own foot */ }
@@ -237,7 +258,22 @@ public sealed class MeatLarder
                 }
             }
         }
-        return s.Mesh("find-" + t.Seed, hash);
+        foreach (var (cut, from) in t.Cuts) s.Part(cut, from, t.What == Kind.Cress ? null : t.What == Kind.Nobiru ? Fry(new(.62f, .70f, .42f), new(.55f, .55f, .28f), .3f) : Fry(new(.80f, .73f, .58f), new(.60f, .46f, .27f), .15f), shine, t.What == Kind.Shiitake); if (t.Cuts.Count > 0) for (int n = 0; n < s.V.Count; n++) s.V[n] = s.V[n] with { Position = s.V[n].Position - t.Off };
+        return s.Mesh("find-" + t.Slot, hash);
+    }
+    /// <summary>So many things at most: each has its own place on the graphics card.</summary>
+    public const int Most = 44;
+    /// <summary>Grams, for the words beside the line of the knife.</summary>
+    public static float Weigh(Thing t) { float whole = t.What switch { Kind.Shiitake => 22, Kind.Maitake => 40, Kind.Nobiru => 24, _ => 18 }; return whole * MathF.Pow(.5f, t.Cuts.Count); }
+    /// <summary>The knife goes plumb through a thing along a line on the ground: two take its place, to the left and to the right.</summary>
+    public (Thing Left, Thing Right)? Part(Thing t, Vector3 at, Vector3 side, string hash)
+    {
+        if (Things.Count >= Most || t.Drawn is not { } drawn || !Matrix4x4.Invert(drawn.World, out var back)) return null; var way = Vector3.Normalize(Vector3.TransformNormal(side, back)); float from = Vector3.Dot(way, Vector3.Transform(at, back) + t.Off); Thing? Half(int sign)
+        {
+            var h = new Thing(t.What, t.Seed) { At = t.At, Yaw = t.Yaw, Cooked = t.Cooked, Brown = t.Brown, Salt = t.Salt / 2, Miso = t.Miso / 2, Sansho = t.Sansho / 2, Over = t.Over, Wet = t.Wet, Roll = t.Roll, Below = t.Below, Off = t.Off, Reach = .01f, Cuts = [.. t.Cuts, (way * sign, from * sign)] };
+            var all = Shape(h, hash).Vertices; if (all.Length < 3) return null; Vector3 low = new(9), high = new(-9); foreach (var v in all) { low = Vector3.Min(low, v.Position); high = Vector3.Max(high, v.Position); } var move = ((low + high) / 2) with { Y = 0 }; h.Off += move; h.At += Vector3.TransformNormal(move, drawn.World) with { Y = 0 }; h.Reach = Math.Clamp((high.X - low.X + high.Z - low.Z) / 4, .006f, .034f); return h;
+        }
+        if (Half(1) is not { } left || Half(-1) is not { } right) return null; Things.Remove(t); Things.Add(left); Things.Add(right); return (left, right);
     }
     private static ForwardMesh Steel(string hash)
     {
@@ -254,7 +290,7 @@ public sealed class MeatLarder
         yield return (pot ??= Steel(hash), Matrix4x4.CreateTranslation(Pot));
         foreach (var t in Things.ToArray())
         {
-            int key = (int)(t.Cooked * 12) + 16 * (int)(t.Brown * 10) + (t.Wet ? 1024 : 0); if (t.Mesh is null || key != t.Key) (t.Mesh, t.Key, t.Bent) = (Shape(t, hash), key, null); if (t.Eaten < 0 && !t.Held && !Mushroom(t.What) && InPot(t.At)) { var curled = Curl(t); t.Drawn = curled; yield return curled; continue; }
+            if (t.Slot < 0) { int free = 0; while (Things.Any(o => o.Slot == free)) free++; t.Slot = free; } int key = (int)(t.Cooked * 12) + 16 * (int)(t.Brown * 10) + (t.Wet ? 1024 : 0); if (t.Mesh is null || key != t.Key) (t.Mesh, t.Key, t.Bent) = (Shape(t, hash), key, null); if (t.Eaten < 0 && !t.Held && !Mushroom(t.What) && Inside(t)) { var curled = Curl(t); t.Drawn = curled; yield return curled; continue; }
             var at = t.At; float size = 1; if (t.Eaten >= 0) { float f = Math.Clamp(t.Eaten / 30f, 0, 1); f = f * f * (3 - 2 * f); at = Vector3.Lerp(at, eye - new Vector3(0, .05f, 0), f * .9f); size = 1 - .5f * f; if (t.Eaten > 30) continue; }
             float mid = t.High / 2; var world = Matrix4x4.CreateScale(size) * Matrix4x4.CreateTranslation(0, -mid, 0) * Matrix4x4.CreateRotationX(t.Roll) * Matrix4x4.CreateRotationY(t.Yaw) * Matrix4x4.CreateTranslation(at + new Vector3(0, mid, 0)); t.Drawn = (t.Mesh, world); yield return (t.Mesh, world);
         }
@@ -280,7 +316,7 @@ public sealed class MeatLarder
     internal ForwardMesh? Broth(string hash)
     {
         if (Water < .004f) return null; const int around = 48, rings = 12; waterWay ??= [.. Enumerable.Range(0, rings).SelectMany(b => Enumerable.Range(0, around).SelectMany(a => { uint i = (uint)(b * (around + 1) + a), j = i + around + 1; return new[] { i, j, j + 1, i, j + 1, i + 1 }; }))];
-        var v = new ForwardVertex[(rings + 1) * (around + 1)]; float clock = 4 * ((int)(time * 60) & 2047) + 1.2f + (Fizz > 0 ? -.98f * Fizz : .9f * Math.Clamp((Temperature - 40) / 45, 0, 1)) /* warm, but not boiling yet */; for (int b = 0; b <= rings; b++) for (int a = 0; a <= around; a++) { var (s, c) = MathF.SinCos(-(a % around) * MathF.Tau / around); float r = Inner * b / rings; v[b * (around + 1) + a] = new(new(Pot.X + c * r, Surface, Pot.Z + s * r), Vector3.Normalize(new(c * r / Inner, 1, s * r / Inner)) /* the place in the pot */, new(10 + MathF.Round(Water * 1000) + .9f * Flavour, clock)); }
+        var v = new ForwardVertex[(rings + 1) * (around + 1)]; float clock = 4 * ((int)(time * 60) & 2047) + 1.2f + (Fizz > 0 ? -.98f * Fizz : .9f * Math.Clamp((Temperature - 40) / 45, 0, 1)) /* warm, but not boiling yet */; float cloudy = MathF.Ceiling(20 * Math.Clamp(Per(Miso) / 7, 0, 1)) /* miso, in twentieths */; for (int b = 0; b <= rings; b++) for (int a = 0; a <= around; a++) { var (s, c) = MathF.SinCos(-(a % around) * MathF.Tau / around); float r = Inner * b / rings; v[b * (around + 1) + a] = new(new(Pot.X + c * r, Surface, Pot.Z + s * r), Vector3.Normalize(new(c * r / Inner, 1, s * r / Inner)) /* the place in the pot */, new(10 + MathF.Round(Water * 1000) + .9f * Flavour + 100 * cloudy, clock)); }
         return new("broth", v, waterWay, hash, "MeatLarder");
     }
 }

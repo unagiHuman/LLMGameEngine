@@ -10,7 +10,7 @@ public enum Doneness { Raw, Rare, MediumRare, Medium, WellDone }
 /// Salt: grams on 100 g, or null where no salt is at hand; only then do salt and the cut count. Fibre: millimetres that the usual fibre runs on inside the mouthful;
 /// a slice cut thin across the grain has short ones, and short fibres fall apart between the teeth.
 /// </summary>
-public readonly record struct Taste(float Grams, float Core, float Crust, float Charred, float Juice, float? Salt = null, float Fibre = 0)
+public readonly record struct Taste(float Grams, float Core, float Crust, float Charred, float Juice, float? Salt = null, float Fibre = 0, float Miso = 0, float Sansho = 0)
 {
     public const float Bland = .25f, Salty = 1.6f, Short = 15, Long = 30;
     public bool Unsalted => Salt < Bland; public bool TooSalty => Salt > Salty; public bool Tender => Salt is not null && Fibre < Short;
@@ -69,7 +69,7 @@ public readonly record struct Taste(float Grams, float Core, float Crust, float 
         }
         double side = volume.H; float weight = (float)(grains.Count * side * side * side * 1.06e6); var mouth = grains.ToHashSet(); double run = 0; int step = volume.Step(0);
         foreach (int i in grains) { if (mouth.Contains(i - step) && volume.Linked(i - step, 0)) continue; int n = 1; for (int j = i; volume.Linked(j, 0) && mouth.Contains(j + step); j += step) n++; run += (double)n * n; } // fibres run along x
-        return new((float)(grains.Count * side * side * side * 1.06e6), peak, skin > 0 ? (float)(brown / skin) : 0, skin > 0 ? (float)(black / skin) : 0, (float)(water / grains.Count), dish is null ? null : dish.SaltOn(mouth) / weight * 100, (float)(run / grains.Count * side * 1000));
+        return new((float)(grains.Count * side * side * side * 1.06e6), peak, skin > 0 ? (float)(brown / skin) : 0, skin > 0 ? (float)(black / skin) : 0, (float)(water / grains.Count), dish is null ? null : dish.SaltOn(mouth) / weight * 100, (float)(run / grains.Count * side * 1000), (dish?.On(mouth, Season.Miso) ?? 0) / weight * 100, (dish?.On(mouth, Season.Sansho) ?? 0) / weight * 100);
     }
 }
 

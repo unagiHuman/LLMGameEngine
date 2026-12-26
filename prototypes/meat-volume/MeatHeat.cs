@@ -114,6 +114,13 @@ public sealed class MeatHeat
         Vents = [.. vents.Values];
     }
 
+    private float[]? glazed;
+    internal float Glazed(int grain) => glazed is null ? 0 : glazed[grain];
+    /// <summary>Miso was dabbed on there. Its sugar browns, and burns, sooner than bare meat.</summary>
+    internal void Spread(int grain)
+    {
+        glazed ??= new float[Brown.Length]; int nx = volume.Nx, ny = volume.Ny, nz = volume.Nz, x = grain % nx, y = grain / nx % ny, z = grain / (nx * ny); for (int c = -2; c <= 2; c++) for (int b = -2; b <= 2; b++) for (int a = -2; a <= 2; a++) if (x + a is >= 0 and var i && i < nx && y + b is >= 0 and var j && j < ny && z + c is >= 0 and var k && k < nz) { int n = i + nx * (j + ny * k); glazed[n] = Math.Min(1, glazed[n] + .45f); }
+    }
     private float[] wept = [];
     /// <summary>Cooked meat that rests lets go of a few hundredths of its water. Returns the grams that seep out of a lump in some seconds of cooking.</summary>
     internal float Weep(int piece, float seconds)
@@ -231,7 +238,7 @@ public sealed class MeatHeat
                     if (steam > 0) Water[i] = Math.Max(.1f, Water[i] - Math.Max(0, Vapour(skin) - room) * air * 8.8e-4f * wet * open * f.Share * dt / (h * WaterPerVolume * filled[i]));
                 }
                 f.Skin = skin; then[i] += (skin - t) * inner * f.Share * dt / (HeatPerVolume * h * filled[i]);
-                if (crust > 115) Brown[i] = Math.Min(4, Brown[i] + f.Part * f.Dry * dt / 420 * MathF.Pow(2, (crust - 160) / 11));
+                if (crust > 115) Brown[i] = Math.Min(4, Brown[i] + (glazed is null ? 1 : 1 + 1.2f * glazed[i]) * f.Part * f.Dry * dt / 420 * MathF.Pow(2, (crust - 160) / 11));
             }
         });
         Team.Each((active.Length + 2047) / 2048, part =>

@@ -12,10 +12,23 @@ public sealed class MeatDish
     /// <summary>Metres: the stump, the plate to its outer edge, the level floor, the thickness of the wood below it and the height of the rim.</summary>
     public const float Stump = .195f, Edge = .122f, Level = .078f, Thick = .008f, Rim = .021f;
     /// <summary>The middle of the plate over the ground, the top of the stump, the foot of the stump.</summary>
-    public readonly Vector2 Middle; public readonly float Base, Ground; public readonly Vector2 Trunk; public readonly Vector3 Heap;
+    public Vector2 Middle { get; private set; } public float Base { get; private set; } public readonly float Ground, Top0; public readonly Vector2 Trunk, Home; public readonly Vector3 Heap;
+    /// <summary>Where the guest sits: a lower stump, to which the plate or the pot is carried. Its middle, its radius and the height of its top.</summary>
+    public Vector2? Seat { get; init; } public const float SeatWide = .150f; public float SeatTop => Ground + .075f;
+    public bool AtSeat(Vector3 p, float more = 0) => Seat is { } s && Vector2.Distance(new(p.X, p.Z), s) < SeatWide + more;
+    /// <summary>The plate is in somebody's hand.</summary>
+    public bool Held;
+    /// <summary>The lumps that lie on it while it is carried. Everything else stays below, however near it passes.</summary>
+    public HashSet<int> Riding = [];
+    /// <summary>How far the plate is from where it stood at first.</summary>
+    public Vector3 Moved => new(Middle.X - Home.X, Base - Top0, Middle.Y - Home.Y);
+    /// <summary>The plate goes a little way, and the salt on its wood goes along.</summary>
+    public void Carry(Vector3 by) { for (int n = 0; n < grains.Count; n++) if (grains[n] is { OnPlate: true } g) { g.At += by; g.To += by.Y; grains[n] = g; } Middle += new Vector2(by.X, by.Z); Base += by.Y; }
+    /// <summary>Wiped and back on its stump.</summary>
+    public void Return() { grains.RemoveAll(g => g.OnPlate); Held = false; Middle = Home; Base = Top0; }
     /// <summary>The plate is in use: something was laid on it.</summary>
     public bool Out { get; set; }
-    public MeatDish(float board, float ground) { Trunk = new(.015f, .480f); Middle = Trunk + new Vector2(-.040f, 0); Base = board - .050f; Ground = ground; Heap = new(Trunk.X + .137f, Base + .006f, Trunk.Y + .040f); }
+    public MeatDish(float board, float ground) { Trunk = new(.015f, .480f); Home = Middle = Trunk + new Vector2(-.040f, 0); Top0 = Base = board - .050f; Ground = ground; Heap = new(Trunk.X + .137f, Top0 + .006f, Trunk.Y + .040f); }
 
     public float Floor => Base + Thick;
     public bool Over(Vector3 p, float more = 0) => Vector2.DistanceSquared(new(p.X, p.Z), Middle) < (Edge + more) * (Edge + more);
@@ -29,24 +42,38 @@ public sealed class MeatDish
     public (float High, Vector3 Way)? Top(Vector3 p)
     {
         var d = new Vector2(p.X, p.Z) - Middle; float r = d.Length(); if (r < Edge) { var (high, slope) = Bowl(r); return (Base + high, r > 1e-5f ? Vector3.Normalize(new(-slope * d.X / r, 1, -slope * d.Y / r)) : Vector3.UnitY); }
-        return OnStump(p) ? (Base, Vector3.UnitY) : null;
+        return Stands(p);
     }
+    private (float High, Vector3 Way)? Stands(Vector3 p) => OnStump(p) ? (Top0, Vector3.UnitY) : AtSeat(p) ? (SeatTop, Vector3.UnitY) : null;
+    /// <summary>What a thing that does not ride on the plate can rest on: a plate in the air is no floor.</summary>
+    public (float High, Vector3 Way)? Rest(Vector3 p, int piece = -1) => Held && !Riding.Contains(piece) ? Stands(p) : Top(p);
 
     /// <summary>The stump and the flat stone with the salt stand still; so does the plate, which waits there from the beginning.</summary>
     internal void Still(CampShape s)
     {
-        float Wave(float a, float f, float shift) => MeatJuice.Patch(new Vector3(MathF.Cos(a) * f + shift, MathF.Sin(a) * f, shift), 1) - .5f; int from = s.V.Count; const int Around = 72;
-        // The trunk: bark, then a sawn top with rings, darkened by weather, so that the plate stands out from it.
-        s.Smooth(Around, 7, (a, b) => { float t = b / 7f, turn = -a * MathF.Tau / Around, r = Stump * (1 + .10f * (1 - t) * (1 - t)) + (b == 7 ? -.004f : 0) + .012f * Wave(turn, 2.2f, 3) + (b == 7 ? .3f : 1) * .010f * Wave(turn, 9, 7 + t * .6f); return new(Trunk.X + MathF.Cos(turn) * r, Ground - .02f + (Base - Ground + .02f) * MathF.Min(1, t * 1.05f), Trunk.Y + MathF.Sin(turn) * r); }, 1, Vector4.One, true);
-        for (int n = from; n < s.V.Count; n++) { var p = s.V[n].Position; float turn = MathF.Atan2(p.Z - Trunk.Y, p.X - Trunk.X); s.V[n] = s.V[n] with { Uv = new(1 + .9f * Math.Clamp((p.Y - Ground) / .3f, 0, 1), (turn / MathF.Tau + .5f)) }; }
-        from = s.V.Count; s.Smooth(Around, 6, (a, b) => { float turn = -a * MathF.Tau / Around, r = Stump - .004f + .012f * Wave(turn, 2.2f, 3) + .003f * Wave(turn, 9, 7.6f); r *= 1 - b / 6f * .999f; return new(Trunk.X + MathF.Cos(turn) * r, Base, Trunk.Y + MathF.Sin(turn) * r); }, 1, Vector4.One, true);
-        for (int n = from; n < s.V.Count; n++) s.V[n] = s.V[n] with { Normal = Vector3.UnitY, Uv = new(1, 3) };
-        Plate(s);
+        Log(s, Trunk, Stump, Top0); if (Seat is { } seat) { Log(s, seat, SeatWide, SeatTop); Spoon(s, new(seat.X + SeatWide * .90f, SeatTop, seat.Y)); Jars(s); }
         s.Stone(Heap - new Vector3(0, .003f, 0), new(.031f, .0055f, .026f), 91, 2.6f, 22);
         // Coarse salt.
         s.Smooth(20, 6, (a, b) => { float turn = -a * MathF.Tau / 20, t = b / 6f, r = .0185f * (1 - t) * (1 + .22f * Wave(turn, 2, 5)); return Heap + new Vector3(MathF.Cos(turn) * r, .0015f + .0085f * t * (2 - t) + .0012f * Wave(turn + t * 9, 6, 2), MathF.Sin(turn) * r); }, 5, new(.86f, .85f, .83f, 1), true);
         var random = new Random(8); for (int n = 0; n < 120; n++) { float a = random.NextSingle() * MathF.Tau, d = .021f * MathF.Sqrt(random.NextSingle()), t = 1 - d / .0185f; Crystal(s, Heap + new Vector3(MathF.Cos(a) * d, .0022f + .0085f * Math.Max(0, t * (2 - t)), MathF.Sin(a) * d), .0011f + .0008f * random.NextSingle(), n); }
     }
+    private static float Wave(float a, float f, float shift) => MeatJuice.Patch(new Vector3(MathF.Cos(a) * f + shift, MathF.Sin(a) * f, shift), 1) - .5f;
+    private void Log(CampShape s, Vector2 at, float wide, float top)
+    {
+        int from = s.V.Count; const int Around = 72;
+        // The trunk: bark, then a sawn top with rings, darkened by weather, so that the plate stands out from it.
+        s.Smooth(Around, 7, (a, b) => { float t = b / 7f, turn = -a * MathF.Tau / Around, r = wide * (1 + .10f * (1 - t) * (1 - t)) + (b == 7 ? -.004f : 0) + .012f * Wave(turn, 2.2f, 3) + (b == 7 ? .3f : 1) * .010f * Wave(turn, 9, 7 + t * .6f); return new(at.X + MathF.Cos(turn) * r, Ground - .02f + (top - Ground + .02f) * MathF.Min(1, t * 1.05f), at.Y + MathF.Sin(turn) * r); }, 1, Vector4.One, true);
+        for (int n = from; n < s.V.Count; n++) { var p = s.V[n].Position; float turn = MathF.Atan2(p.Z - at.Y, p.X - at.X); s.V[n] = s.V[n] with { Uv = new(1 + .9f * Math.Clamp((p.Y - Ground) / .3f, 0, 1), (turn / MathF.Tau + .5f)) }; }
+        from = s.V.Count; s.Smooth(Around, 6, (a, b) => { float turn = -a * MathF.Tau / Around, r = wide - .004f + .012f * Wave(turn, 2.2f, 3) + .003f * Wave(turn, 9, 7.6f); r *= 1 - b / 6f * .999f; return new(at.X + MathF.Cos(turn) * r, top, at.Y + MathF.Sin(turn) * r); }, 1, Vector4.One, true);
+        for (int n = from; n < s.V.Count; n++) s.V[n] = s.V[n] with { Normal = Vector3.UnitY, Uv = new(1, 3) };
+    }
+    /// <summary>A carved spoon lies ready beside the place of the plate.</summary>
+    private static void Spoon(CampShape s, Vector3 at)
+    {
+        int from = s.V.Count; s.Rod(at + new Vector3(-.004f, .0050f, .075f), at + new Vector3(.002f, .0050f, -.022f), .0042f, 10, 8, .1f, 8, 5, new(.003f, .0015f, 0), .25f); s.Stone(at + new Vector3(.002f, .0052f, -.040f), new(.0145f, .0050f, .0220f), 12, 2, 18);
+        for (int n = from; n < s.V.Count; n++) { s.V[n] = s.V[n] with { Uv = new(8.3f, s.V[n].Position.X * 3) }; s.C[n] = Vector4.One; }
+    }
+    private ForwardMesh? wood; internal ForwardMesh Wood(string hash) { if (wood is null) { var s = new CampShape(); Plate(s); wood = s.Mesh("plate-wood", hash); } return wood; }
     private void Plate(CampShape s)
     {
         const int Around = 144, Down = 44; int from = s.V.Count;
@@ -62,35 +89,89 @@ public sealed class MeatDish
         s.Smooth(Around, Down, At, 8, Vector4.One, true);
         for (int n = from; n < s.V.Count; n++)
         {
-            var p = s.V[n].Position; float turn = MathF.Atan2(p.Z - Middle.Y, p.X - Middle.X), r = Vector2.Distance(new(p.X, p.Z), Middle); s.V[n] = s.V[n] with { Uv = new(8.3f, p.X * 3) }; if (r < Edge - .006f) { var way = s.V[n].Normal; var smooth = Top(p)!.Value.Way; s.V[n] = s.V[n] with { Normal = Vector3.Normalize(smooth + 2.6f * (way - smooth)) }; } // low light, so that every scoop is seen
+            var p = s.V[n].Position; float turn = MathF.Atan2(p.Z - Middle.Y, p.X - Middle.X), r = Vector2.Distance(new(p.X, p.Z), Middle); s.V[n] = s.V[n] with { Uv = new(8.2f + p.Z - Home.Y, (p.X - Home.X - .025f) * 3) }; if (r < Edge - .006f) { var way = s.V[n].Normal; var smooth = Top(p)!.Value.Way; s.V[n] = s.V[n] with { Normal = Vector3.Normalize(smooth + 2.6f * (way - smooth)) }; } // low light, so that every scoop is seen
             // The edge was held in the fire to harden it.
-            float scorch = Math.Clamp((r - Edge + .010f) / .008f, 0, 1) * Math.Clamp(.25f + 1.5f * (MeatJuice.Patch(new Vector3(MathF.Cos(turn) * 3, MathF.Sin(turn) * 3, 9), 1) - .35f), 0, .8f); float foot = .30f * Math.Clamp(1 - MathF.Abs(r - Level - .012f) / .016f, 0, 1); s.C[n] = new(1, 1 - .62f * scorch - foot, 1, 1);
+            float scorch = Math.Clamp((r - Edge + .010f) / .008f, 0, 1) * Math.Clamp(.25f + 1.5f * (MeatJuice.Patch(new Vector3(MathF.Cos(turn) * 3, MathF.Sin(turn) * 3, 9), 1) - .35f), 0, .8f); float foot = .30f * Math.Clamp(1 - MathF.Abs(r - Level - .012f) / .016f, 0, 1); s.C[n] = new(1, 1 - .62f * scorch - foot, .9f, 1);
         }
     }
 
+    // ---- miso and sansho beside the salt, in two small bowls ------------------------------------------------------
+    public Vector3 Miso => new(Trunk.X + .105f, Top0, Trunk.Y - .105f); public Vector3 Sansho => new(Trunk.X + .137f, Top0, Trunk.Y - .026f);
+    /// <summary>What a finger at a place of the stump would take. Only the free camp has more than salt.</summary>
+    public Season? Jar(Func<float, Vector3> at)
+    {
+        Season? best = null; float least = 1; void Try(Season s, Vector3 heap, float reach) { var p = at(heap.Y + (s == Season.Salt ? 0 : .012f)); float far = Vector2.Distance(new(p.X, p.Z), new(heap.X, heap.Z)) / reach; if (far < least) (least, best) = (far, s); }
+        Try(Season.Salt, Heap, .030f); if (Seat is not null) { Try(Season.Miso, Miso, .036f); Try(Season.Sansho, Sansho, .028f); } return best;
+    }
+    private void Jars(CampShape s)
+    {
+        void Bowl2(Vector3 at, float r, float h) => MeatLarder.Turned(s, 40, [(.0001f, .0004f), (r * .50f, .0004f), (r * .56f, .0030f), (r * .84f, h * .45f), (r * .97f, h * .8f), (r, h), (r * .965f, h + .0010f), (r * .92f, h), (r * .87f, h * .75f), (r * .70f, h * .42f), (.0001f, h * .30f)], 8, (_, _, _) => Vector4.One, turn => 1 + .012f * MathF.Sin(turn * 2 + r * 900), at);
+        // Miso: heaped by a spatula into a blunt peak, moist, with crushed beans in it.
+        Bowl2(Miso, .031f, .017f); MeatLarder.Turned(s, 48, [.. Enumerable.Range(0, 15).Select(n => { float t = n / 14f; return (Math.Max(.0001f, .0278f * (1 - t)), .0135f + .0205f * MathF.Pow(t, 1.25f)); })], 18.24f, (b, a, _) => { float q = MeatJuice.Patch(new Vector3(MathF.Cos(a * MathF.Tau) * (1 - b) * 9, b * 9, MathF.Sin(a * MathF.Tau) * (1 - b) * 9), 1); return new(Vector3.Lerp(new(.082f, .0205f, .0080f), new(.165f, .046f, .0165f), Math.Clamp(q * 1.7f - .35f, 0, 1)), 1); }, turn => 1 + .012f * MathF.Sin(turn * 7) + .10f * Wave(turn, 5, 3), Miso);
+        // Ground sansho: dull green with brown husk in it.
+        Bowl2(Sansho, .023f, .013f); MeatLarder.Turned(s, 32, [.. Enumerable.Range(0, 9).Select(n => { float t = n / 8f; return (Math.Max(.0001f, .0205f * (1 - t)), .0102f + .0046f * t * (2 - t)); })], 18.47f, (b, a, _) => new(Leafy((int)(a * 32) * 7 + (int)(b * 8) * 13, 0), 1), null, Sansho);
+        var random = new Random(4); for (int n = 0; n < 130; n++) { float a = random.NextSingle() * MathF.Tau, t = MathF.Sqrt(random.NextSingle()); Bit(s, Sansho + new Vector3(MathF.Cos(a) * .0195f * t, .0106f + .0046f * (1 - t * t), MathF.Sin(a) * .0195f * t), .0007f + .0009f * random.NextSingle(), n, new(Leafy(n, 0), 1), 18.47f); }
+    }
+    private static Vector3 Leafy(int seed, float faint) { float q = (seed * 7919 % 97) / 97f; var c = q > .74f ? new Vector3(.100f, .060f, .022f) : Vector3.Lerp(new(.088f, .112f, .022f), new(.165f, .188f, .044f), q); return Vector3.Lerp(c, new(.062f, .040f, .016f), faint * .85f); }
+
     // ---- salt ------------------------------------------------------------------------------------------------------
-    private struct Grain { public Vector3 At, Rest, Normal; public int Anchor; public float Speed, To, Size; public int Seed; }
+    private struct Grain { public bool OnPlate; public Season Of; public float Faint; /* how much of its scent the heat took */ public MeatLarder.Thing? On, Or; public ForwardMesh? Mesh; public int Vertex; public Vector3 Spot; public Vector3 At, Rest, Normal; public int Anchor; public float Speed, To, Size; public int Seed; }
     private const int Most = 420; private readonly List<Grain> grains = []; private readonly Random random = new(31);
     /// <summary>Grains that lie on meat; all that were strewn.</summary>
-    public int OnMeat { get; private set; } public int Strewn => grains.Count;
+    public int OnMeat { get; private set; } public int Strewn => grains.Count; public int Lying(Season s) => grains.Count(g => g.Of == s && (g.Anchor >= 0 || g.On is not null)); private static int Room(Season s) => s switch { Season.Miso => 260, Season.Sansho => 420, _ => Most };
     /// <summary>Grams that one drawn grain stands for: a few of the real, finer ones.</summary>
     public const float Pinch = .015f;
-    internal float SaltOn(HashSet<int> meat) { int n = 0; foreach (var g in grains) if (g.Anchor >= 0 && meat.Contains(g.Anchor)) n++; return n * Pinch; }
+    /// <summary>Grams of something on these grains of meat; of sansho what the heat left of its scent.</summary>
+    internal float On(HashSet<int> meat, Season s) { float n = 0; foreach (var g in grains) if (g.Of == s && g.Anchor >= 0 && meat.Contains(g.Anchor)) n += 1 - g.Faint; return n * MeatPantry.Grams(s); }
+    internal float SaltOn(HashSet<int> meat) => On(meat, Season.Salt) + On(meat, Season.Miso) * MeatPantry.MisoSalt;
     /// <summary>One grain begins to fall above a point. Anchor: the grain of meat there and the open side it lies on, or -1 for wood.</summary>
-    internal void Strew(Vector3 point, int anchor, Vector3 rest, Vector3 normal) { if (grains.Count >= Most && grains.FindIndex(g => g.Anchor < 0) is >= 0 and var old) grains.RemoveAt(old); /* what lies on the wood makes room */ if (grains.Count < Most) grains.Add(new() { At = point + new Vector3(0, .055f + .02f * random.NextSingle(), 0), Rest = rest, Normal = normal, Anchor = anchor, To = point.Y, Size = .0008f + .0007f * random.NextSingle(), Seed = random.Next(1000) }); }
-    internal void Step(MeatSoft soft, float dt)  // anchor -2: what falls there melts
+    internal bool Strew(Vector3 point, int anchor, Vector3 rest, Vector3 normal, Season of = Season.Salt, MeatLarder.Thing? on = null)
+    {
+        int room = Room(of), many = 0; foreach (var g in grains) if (g.Of == of) many++; if (many >= room && grains.FindIndex(g => g.Of == of && g.Anchor < 0 && g.On is null) is >= 0 and var old) { grains.RemoveAt(old); many--; } /* what lies on the wood makes room */ if (many >= room) return false;
+        // Miso is dabbed on; the others are let fall.
+        float high = of == Season.Miso ? .010f : .055f + .02f * random.NextSingle(), size = .0008f + .0007f * random.NextSingle(); if (of == Season.Miso) size = .0050f + .0022f * random.NextSingle(); grains.Add(new() { Of = of, OnPlate = anchor == -1 && Over(point), On = on, Vertex = -1, Spot = point, At = point + new Vector3(0, high, 0), Rest = rest, Normal = normal, Anchor = anchor, To = point.Y, Size = size, Seed = random.Next(1000) }); return true;
+    }
+    /// <summary>A mushroom was cut in two: what lay on it lies on the nearer half.</summary>
+    internal void Halved(MeatLarder.Thing whole, MeatLarder.Thing left, MeatLarder.Thing right) { for (int n = 0; n < grains.Count; n++) if (grains[n] is var g && g.On == whole) grains[n] = g with { On = left, Or = right, Mesh = null, Vertex = -1 }; }
+    private static (int Vertex, float Far) Nearest(ForwardMesh mesh, Vector3 at) { int best = 0; float least = float.MaxValue; for (int i = 0; i < mesh.Vertices.Length; i++) { float far = Vector3.DistanceSquared(mesh.Vertices[i].Position, at); if (far < least) (least, best) = (far, i); } return (best, least); }
+    internal void Step(MeatSoft soft, float dt, MeatHeat? heat = null, MeatLarder? larder = null)  // anchor -2: what falls there melts
     {
         OnMeat = 0; for (int n = grains.Count - 1; n >= 0; n--)
         {
-            var g = grains[n]; if (g.Speed >= 0) { g.Speed += 9.81f * dt; g.At.Y -= g.Speed * dt; if (g.At.Y <= g.To) { g.At.Y = g.To; g.Speed = -1; if (g.Anchor == -2) { grains.RemoveAt(n); continue; } } }
-            if (g.Speed < 0 && g.Anchor >= 0) { if (soft.PieceOf(g.Anchor) < 0 || soft.Carry(g.Anchor, g.Rest, g.Normal) is not { } now) { grains.RemoveAt(n); continue; } g.At = now.At + now.Way * g.Size * .45f; OnMeat++; }
+            var g = grains[n]; if (g.Speed >= 0) { g.Speed += 9.81f * dt; g.At.Y -= g.Speed * dt; if (g.At.Y <= g.To) { g.At.Y = g.To; g.Speed = -1; if (g.Anchor == -2 && g.On is null) { grains.RemoveAt(n); continue; } if (g is { Of: Season.Miso, Anchor: >= 0 }) heat?.Spread(g.Anchor); } }
+            if (g.Speed < 0 && g.Anchor >= 0)
+            {
+                int piece = soft.PieceOf(g.Anchor); if (piece < 0 || soft.Carry(g.Anchor, g.Rest, g.Normal) is not { } now) { grains.RemoveAt(n); continue; }
+                // Water washes miso and sansho off.
+                if (g.Of != Season.Salt && larder is { Water: > .004f } && larder.Potted.Contains(piece) && now.At.Y < larder.Surface) { larder.Take(g.Of, MeatPantry.Grams(g.Of) * (1 - g.Faint)); grains.RemoveAt(n); continue; }
+                g.At = now.At + (g.Of == Season.Miso ? default : now.Way * g.Size * .45f); g.Spot = now.Way; if (g.Of == Season.Salt) OnMeat++; if (g.Of == Season.Sansho && heat is not null && larder is not { Waits: true }) g.Faint = Math.Min(1, g.Faint + Math.Clamp((heat.Temperature[g.Anchor] - 70) / 30, 0, 1) * dt / 35);
+            }
+            else if (g.Speed < 0 && g.On is { } on)
+            {
+                if (g.Or is { } or) { if (on.Drawn is not { } a || or.Drawn is not { } b) continue; if (Off(b) < Off(a)) g.On = on = or; g.Or = null; float Off((ForwardMesh Mesh, Matrix4x4 World) d) => Matrix4x4.Invert(d.World, out var back) ? Nearest(d.Mesh, Vector3.Transform(g.At, back)).Far : 9; }
+                if (larder is null || on.Eaten >= 0 || !larder.Things.Contains(on) || larder.Inside(on) && on.Wet) { grains.RemoveAt(n); continue; } if (on.Drawn is not { } drawn) continue;
+                if (g.Mesh != drawn.Mesh) { if (g.Mesh is null) { if (!Matrix4x4.Invert(drawn.World, out var back)) continue; g.Spot = Vector3.Transform(g.At, back); } else if (g.Vertex >= 0) g.Spot = g.Mesh.Vertices[g.Vertex].Position; (g.Mesh, g.Vertex) = (drawn.Mesh, Nearest(drawn.Mesh, g.Spot).Vertex); }
+                var v = drawn.Mesh.Vertices[g.Vertex]; g.Normal = Vector3.Normalize(Vector3.TransformNormal(v.Normal, drawn.World)); g.At = Vector3.Transform(v.Position, drawn.World) + (g.Of == Season.Miso ? default : g.Normal * g.Size * .45f); if (g.Of == Season.Sansho) g.Faint = Math.Min(1, g.Faint + on.Heat * dt / 35);
+            }
             grains[n] = g;
         }
     }
-    private static void Crystal(CampShape s, Vector3 at, float size, int seed)
+    private static void Crystal(CampShape s, Vector3 at, float size, int seed) => Bit(s, at, size, seed, new(.95f, .94f, .92f, 1), 5);
+    private static void Bit(CampShape s, Vector3 at, float size, int seed, Vector4 colour, float kind)
     {
-        var turn = Quaternion.CreateFromYawPitchRoll(seed * 1.7f, seed * 2.9f, seed * .7f); var colour = new Vector4(.95f, .94f, .92f, 1); float h = size / 2; Span<Vector3> c = stackalloc Vector3[8]; for (int n = 0; n < 8; n++) c[n] = at + Vector3.Transform(new Vector3((n & 1) * 2 - 1, (n >> 1 & 1) * 2 - 1, (n >> 2) * 2 - 1) * h, turn);
-        foreach (var (a, b, d, e) in new[] { (0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5) }) s.Face(5, colour, c[a], c[b], c[d], c[e]);
+        var turn = Quaternion.CreateFromYawPitchRoll(seed * 1.7f, seed * 2.9f, seed * .7f); float h = size / 2; Span<Vector3> c = stackalloc Vector3[8]; for (int n = 0; n < 8; n++) c[n] = at + Vector3.Transform(new Vector3((n & 1) * 2 - 1, (n >> 1 & 1) * 2 - 1, (n >> 2) * 2 - 1) * h, turn);
+        foreach (var (a, b, d, e) in new[] { (0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5) }) s.Face(kind, colour, c[a], c[b], c[d], c[e]);
     }
-    internal ForwardMesh? Salt(string hash) { if (grains.Count == 0) return null; var s = new CampShape(); foreach (var g in grains) Crystal(s, g.At, g.Size, g.Seed); return s.Mesh("salt", hash); }
+    /// <summary>A dab of miso, pressed flat by a finger: moist and grainy, then baked to a dark lacquer, at last black.</summary>
+    private static void Dab(CampShape s, Vector3 at, Vector3 up, float size, int seed, float brown)
+    {
+        var u = Vector3.Normalize(Vector3.Cross(up, MathF.Abs(up.X) < .8f ? Vector3.UnitX : Vector3.UnitZ)); var w = Vector3.Cross(u, up); float Lump(float a) => 1 + .22f * MathF.Sin(a * 2 + seed) + .13f * MathF.Sin(a * 3 + seed * 2.7f); int from = s.V.Count;
+        s.Smooth(10, 4, (a, b) => { float turn = -a * MathF.Tau / 10, t = b / 4f, r = size * Lump(turn) * (1 - t * .999f), high = b == 0 ? -.0009f : .00115f * MathF.Pow(t, .6f) * (1 + .30f * MathF.Sin(a * 2.1f + seed + b * 1.7f) * (1 - t)); return at + u * (MathF.Cos(turn) * r) + w * (MathF.Sin(turn) * r) + up * high; }, 18 + .5f * (brown < .9f ? .36f - .10f * brown : .30f + .3f * Math.Min(1, brown - .9f)), Vector4.One, true);
+        for (int n = from; n < s.V.Count; n++) { float q = ((n * 31 + seed * 17) % 53) / 53f, b = brown * (.75f + .5f * q); var c = Vector3.Lerp(new(.112f, .032f, .0090f), new(.205f, .070f, .0185f), q); c = Vector3.Lerp(c, new(.036f, .0085f, .0032f), Math.Clamp(b / .8f, 0, 1)); s.C[n] = new(Vector3.Lerp(c, new(.0075f, .006f, .005f), Math.Clamp((b - 1.2f) / 1.2f, 0, 1)), 1); }
+    }
+    /// <summary>For measuring what the grains cost.</summary>
+    internal bool Hidden;
+    internal ForwardMesh? Strewing(string hash, MeatHeat heat)
+    {
+        if (grains.Count == 0 || Hidden) return null; var s = new CampShape(); foreach (var g in grains) if (g.Of == Season.Salt) Crystal(s, g.At, g.Size, g.Seed); else if (g.Of == Season.Sansho) Bit(s, g.At, g.Size, g.Seed, new(Leafy(g.Seed, g.Faint), 1), 18.45f); else Dab(s, g.At, g.Speed >= 0 ? Vector3.UnitY : g.On is not null ? g.Normal : g.Anchor >= 0 ? g.Spot : Vector3.UnitY, g.Size, g.Seed, g.Anchor >= 0 ? heat.Brown[g.Anchor] : 1.5f * (g.On?.Brown ?? 0)); return s.Mesh("salt", hash); }
 }

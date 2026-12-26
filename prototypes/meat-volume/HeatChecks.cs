@@ -31,6 +31,11 @@ public static class HeatChecks
             Check("heat kept, and stopped by a cut", soft.Pieces.Count == 2 && Math.Abs(after / before - 1) < .001 && left < 20.01 && right > 25, $"lumps {soft.Pieces.Count}, heat after 300 s {after / before * 100:F3} %, warmest grain beyond the cut {left:F2}, near the cut on the warm side {right:F1}");
         },
         () => {
+            // The same steak fried twice, once with miso under it: it browns sooner there, and nothing else differs.
+            (float Below, float Beside, float Core) Fried(bool dabbed, float seconds) { var (v, _, soft) = Steak(.007); var heat = new MeatHeat(v, soft); int x = v.Nx / 2, z = v.Nz / 2, low = Enumerable.Range(0, v.Ny).First(j => v.Inside[v.Index(x, j, z)]), at = v.Index(x, low, z); if (dabbed) for (int n = 0; n < 3; n++) heat.Spread(at); Fry(soft, heat, seconds); return (heat.Brown[at], heat.Brown[v.Index(x + 8, low, z)], heat.Temperature[v.Index(x, v.Ny / 2, z)]); }
+            var bare = Fried(false, 60); var miso = Fried(true, 60); Check("miso browns sooner", miso.Below > bare.Below * 1.8f && miso.Below < bare.Below * 2.4f && miso.Beside == bare.Beside && miso.Core == bare.Core, $"after 60 s {miso.Below:F2} where it was dabbed, {bare.Below:F2} without; beside it {miso.Beside:F2} and {bare.Beside:F2}, core {miso.Core:F1} and {bare.Core:F1}");
+        },
+        () => {
             // A 14 mm steak: two minutes, turned over, two minutes more. Then one left on for ten.
             var (v, _, soft) = Steak(.007); var heat = new MeatHeat(v, soft); int anchor = v.Index(v.Nx / 2, v.Ny / 2, v.Nz / 2); Fry(soft, heat, 120); float side = Mean(v, heat, heat.Brown, true), top = Mean(v, heat, heat.Brown, false), middle = heat.Temperature[anchor]; int inverted = soft.Measure().Inverted;
             float up = Up(soft, v); bool held = Turn(soft, anchor); for (int n = 0; n < 60; n++) soft.Step(); float over = Up(soft, v); Fry(soft, heat, 120); float second = Mean(v, heat, heat.Brown, false); var end = soft.Measure();

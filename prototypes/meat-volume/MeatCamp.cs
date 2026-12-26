@@ -28,6 +28,28 @@ internal sealed class CampShape
         for (int k = 0; k < along; k++) for (int n = 0; n < around; n++) { uint i = s + (uint)(k * (around + 1) + n), j = i + (uint)around + 1; I.AddRange([i, i + 1, j + 1, i, j + 1, j]); }
         for (int end = 0; end < 2; end++) { uint m = (uint)V.Count; var n0 = end == 0 ? -way : way; V.Add(new(end == 0 ? a : b, n0, new(kind, 2))); C.Add(tint); for (int n = 0; n <= around; n++) { V.Add(V[(int)(s + (end == 0 ? 0 : along * (around + 1)) + n)] with { Normal = n0, Uv = new(kind, 2) }); C.Add(tint); } for (uint n = 0; n < around; n++) I.AddRange(end == 0 ? [m, m + 2 + n, m + 1 + n] : [m, m + 1 + n, m + 2 + n]); }
     }
+    /// <summary>Takes away everything before a plane and closes the cut with a colour, if there is one. Mend: also where the outline has a gap.</summary>
+    public void Part(Vector3 way, float from, Vector4? inside, float kind, bool mend)
+    {
+        var v = V.ToArray(); var c = C.ToArray(); var idx = I.ToArray(); V.Clear(); C.Clear(); I.Clear(); var kept = new Dictionary<uint, uint>(); var next = new Dictionary<(int, int, int), (Vector3 From, Vector3 To)>();
+        static (int, int, int) Key(Vector3 p) => ((int)MathF.Round(p.X * 2e5f), (int)MathF.Round(p.Y * 2e5f), (int)MathF.Round(p.Z * 2e5f)); float Off(uint i) => Vector3.Dot(way, v[i].Position) - from;
+        uint Keep(uint i) { if (kept.TryGetValue(i, out uint k)) return k; k = (uint)V.Count; V.Add(v[i]); C.Add(c[i]); return kept[i] = k; }
+        uint Between(uint a, uint b) { if (a > b) (a, b) = (b, a); float x = Off(a), y = Off(b), t = x / (x - y); uint k = (uint)V.Count; V.Add(new(Vector3.Lerp(v[a].Position, v[b].Position, t), Vector3.Normalize(Vector3.Lerp(v[a].Normal, v[b].Normal, t) + new Vector3(0, 1e-6f, 0)), Vector2.Lerp(v[a].Uv, v[b].Uv, t))); C.Add(Vector4.Lerp(c[a], c[b], t)); return k; }
+        for (int n = 0; n < idx.Length; n += 3)
+        {
+            var t = new[] { idx[n], idx[n + 1], idx[n + 2] }; var into = new List<uint>(4); uint? leaves = null, enters = null;
+            for (int k = 0; k < 3; k++) { uint a = t[k], b = t[(k + 1) % 3]; bool ina = Off(a) > 0, inb = Off(b) > 0; if (ina) into.Add(Keep(a)); if (ina != inb) { uint m = Between(a, b); into.Add(m); if (ina) leaves = m; else enters = m; } }
+            for (int k = 2; k < into.Count; k++) I.AddRange([into[0], into[k - 1], into[k]]); if (leaves is { } l && enters is { } e && Key(V[(int)l].Position) != Key(V[(int)e].Position)) next.TryAdd(Key(V[(int)e].Position), (V[(int)e].Position, V[(int)l].Position)); // the face lies on the other side of that edge
+        }
+        if (inside is not { } colour) return;
+        while (next.Count > 0)
+        {
+            // Begin where nothing leads to, so that an open outline is walked from its end.
+            var ends = next.Values.Select(p => Key(p.To)).ToHashSet(); var at = next.Keys.Where(k => !ends.Contains(k)).Cast<(int, int, int)?>().FirstOrDefault() ?? next.Keys.First(); var first = at; var ring = new List<Vector3>(); while (next.Remove(at, out var step)) { ring.Add(step.From); at = Key(step.To); if (!next.ContainsKey(at) && at != first) ring.Add(step.To); }
+            if (ring.Count < 4 || at != first && !mend) continue; var middle = ring.Aggregate(Vector3.Zero, (s, p) => s + p) / ring.Count; uint m = (uint)V.Count; V.Add(new(middle, -way, new(kind, 0))); C.Add(colour); foreach (var p in ring) { V.Add(new(p, -way, new(kind, 0))); C.Add(colour with { X = colour.X * .80f, Y = colour.Y * .78f, Z = colour.Z * .75f }); }
+            for (uint k = 0; k < ring.Count; k++) { uint a = m + 1 + k, b = m + 1 + (k + 1) % (uint)ring.Count; bool front = Vector3.Dot(Vector3.Cross(V[(int)a].Position - middle, V[(int)b].Position - middle), -way) > 0; I.AddRange(front ? [m, a, b] : [m, b, a]); }
+        }
+    }
     /// <summary>A lump with flat broken faces.</summary>
     public void Chunk(Vector3 at, Vector3 half, Quaternion turn, Random r, float kind, Vector4 colour, float broken = .5f)
     {
@@ -79,9 +101,9 @@ internal sealed class MeatCamp(MeatFire fire)
         }
         // Flat stones on edge throw the heat back; smaller ones close the ring.
         foreach (var (a, wide, tall, lean) in new[] { (-1.95f, .105f, .060f, .20f), (-1.05f, .088f, .070f, .16f), fire.Stake ? (-.52f, .056f, .052f, .24f) /* the right side is free for the sticks */ : (-.10f, .080f, .052f, .24f) }) { var o = new Vector3(MathF.Cos(a) * .200f, 0, MathF.Sin(a) * .235f); s.Chunk(new Vector3(middle.X, ground + tall * .85f, middle.Y) + o, new(wide, tall, .012f), Quaternion.CreateFromYawPitchRoll(MathF.Atan2(-o.X, -o.Z), -lean, Range(r, -.12f, .12f)), r, 2, Vector4.One, .42f); }
-        for (int n = 0; n < 9; n++) { float a = .55f + n * .30f; if (MathF.Cos(a) < -.55f) continue; float size = Range(r, .8f, 1.25f); s.Stone(new(middle.X + MathF.Cos(a) * .200f, ground + .010f, middle.Y + MathF.Sin(a) * .232f), new Vector3(.034f, .024f, .030f) * size, n, 3.2f); }
+        for (int n = 0; n < 9; n++) { float a = .55f + n * .30f; if (MathF.Cos(a) < -.55f) continue; float size = Range(r, .8f, 1.25f); if (fire.Open && Vector2.Distance(new(middle.X + MathF.Cos(a) * .200f, middle.Y + MathF.Sin(a) * .232f), fire.Hearth) < .115f) continue; s.Stone(new(middle.X + MathF.Cos(a) * .200f, ground + .010f, middle.Y + MathF.Sin(a) * .232f), new Vector3(.034f, .024f, .030f) * size, n, 3.2f); }
         // Litter: dead leaves, broken twigs, chips, a few pebbles.
-        bool Free(float x, float z, float near) { float u = (x - middle.X) / .17f, w = (z - middle.Y) / .20f; return u * u + w * w > near && !(MathF.Abs(x) < table.X * 1.05f && MathF.Abs(z) < table.Y * 1.05f) && !(Larder is { } finds && Vector2.Distance(new(x, z), finds.Leaves) < .13f) && !(Larder is { } steel && Vector2.Distance(new(x, z), new(steel.Pot.X, steel.Pot.Z)) < .12f) && !(Dish is { } d && Vector2.Distance(new(x, z), d.Trunk) < MeatDish.Stump * 1.12f); }
+        bool Free(float x, float z, float near) { float u = (x - middle.X) / .17f, w = (z - middle.Y) / .20f; return u * u + w * w > near && !(MathF.Abs(x) < table.X * 1.05f && MathF.Abs(z) < table.Y * 1.05f) && !(Larder is { } finds && Vector2.Distance(new(x, z), finds.Leaves) < .13f) && !(Larder is { } steel && Vector2.Distance(new(x, z), new(steel.Pot.X, steel.Pot.Z)) < .12f) && !(Dish is { } d && Vector2.Distance(new(x, z), d.Trunk) < MeatDish.Stump * 1.12f) && !(Dish is { Seat: { } seat } && Vector2.Distance(new(x, z), seat) < MeatDish.SeatWide * 1.12f); }
         (float X, float Z) Spot(float reach) { while (true) { float a = r.NextSingle() * MathF.Tau, d = .15f + reach * MathF.Pow(r.NextSingle(), .7f), x = middle.X * .7f + MathF.Cos(a) * d, z = MathF.Sin(a) * d; if (z < 1.3f && Free(x, z, 1.7f)) return (x, z); } }
         for (int n = 0; n < 900; n++)
         {
@@ -96,6 +118,7 @@ internal sealed class MeatCamp(MeatFire fire)
         for (int n = 0; n < 70; n++) { var (x, z) = Spot(1.4f); s.Stone(new(x, ground, z), new Vector3(.005f, .003f, .006f) * Range(r, .7f, 2.4f), n + 40, 2, 9); }
         for (int n = 0; n < 24; n++) { float x = -2.6f + n * .23f + .2f * r.NextSingle(), z = -2.0f - 2.4f * r.NextSingle(), w = Range(r, .035f, .095f); s.Rod(new(x, ground - .02f, z), new(x + Range(r, -.15f, .15f), ground + 2.4f, z), w, 14, 1, .25f, 10, n + 20); }
         s.Face(3, Vector4.One, new(-3, ground, -5), new(-3, ground, 1.5f), new(3, ground, 1.5f), new(3, ground, -5));
+        if (fire.Open) for (int n = 0; n < 4; n++) { var at = fire.Stone(n); float rise = (fire.HearthTop - ground) / 2 + .003f; s.Stone(new(at.X, ground + rise - .006f, at.Y), new(.025f, rise, .024f), n + 20, 3.4f); }
         if (fire.Net)
         {
             var own = new Random(41); var (c, h) = (fire.NetMiddle, MeatFire.NetHalf); int k = 0; // sticks from front to back on two poles, the poles in forked stakes
@@ -164,7 +187,7 @@ internal sealed class MeatCamp(MeatFire fire)
         // The noise lives on a grid. Turned out of the world's axes, finer layers show no rows on a face that stands upright.
         vec3 aslant(vec3 p) { return vec3(dot(p, vec3(0.36, 0.48, -0.80)), dot(p, vec3(-0.80, 0.60, 0.0)), dot(p, vec3(0.48, 0.64, 0.60))); }
         void main() {
-            vec3 p = vWorldPosition, t = aslant(p), n = normalize(vNormal), face = n, c = vec3(0.0), e = vec3(0.0); float kind = floor(vUv.x + 0.02), run = max(0.0, vUv.x - kind), rough = 0.88, big = 0.5, mid = 0.5, fine = 0.5, far = length((p.xz - vec2(0.425, 0.0)) / vec2(0.125, 0.150));
+            vec3 p = vWorldPosition; bool own = vColor.b < 0.95 && vUv.x > 7.9 && vUv.x < 8.6; /* the plate and the board are carried: their grain goes along */ if (own) p = vec3(vUv.y / 3.0, 0.02, vUv.x - 8.2 + 0.480); vec3 t = aslant(p), n = normalize(vNormal), face = n, c = vec3(0.0), e = vec3(0.0); float kind = floor(vUv.x + 0.02), run = max(0.0, vUv.x - kind), rough = 0.88, big = 0.5, mid = 0.5, fine = 0.5, far = length((p.xz - vec2(0.425, 0.0)) / vec2(0.125, 0.150));
             if (kind < 5.5 || kind > 6.5) { big = fast(p * 38.0); mid = fast(t * 140.0); if (kind < 4.5 || kind > 5.5) fine = fast(aslant(t) * 520.0); }
             if (kind < 0.5) {
                 // Coals: black blocks, grey ash where air cools them, light in the cracks.
@@ -210,7 +233,7 @@ internal sealed class MeatCamp(MeatFire fire)
                 e = burnt * heat * heat * (vec3(2.0, 0.24, 0.014) * open + vec3(0.75, 0.05, 0.003) * smoothstep(0.5, 0.8, big));
             } else if (kind < 9.0) {
                 // Dry split wood, scorched where vColor.g is low.
-                float grain = fast(vec3(vUv.y * 24.0, run * 14.0, 2.0) + p * vec3(12.0, 160.0, 160.0)), line = 0.5 + 0.5 * sin(p.z * 1500.0 + 6.0 * big); c = mix(vec3(0.23, 0.150, 0.082), vec3(0.42, 0.305, 0.185), 0.55 * grain + 0.25 * line + 0.2 * mid); if (length(p.xz - vec2(-0.025, 0.480)) < 0.130) { float year = fast(vec3(p.x * 7.0, (p.z + 0.020 * big + 0.010 * sin(p.x * 21.0)) * 210.0, 4.0)); c = mix(vec3(0.33, 0.225, 0.125), vec3(0.56, 0.425, 0.265), 0.60 * year + 0.20 * mid + 0.20 * fine); } c = mix(vec3(0.012, 0.009, 0.007), c, smoothstep(0.1, 0.9, vColor.g)); e = vec3(2.2, 0.28, 0.016) * smoothstep(0.1, 1.0, vColor.r) * step(vColor.r, 0.995) * (0.4 + 0.6 * fine);
+                float grain = fast(vec3(vUv.y * 24.0, run * 14.0, 2.0) + p * vec3(12.0, 160.0, 160.0)), line = 0.5 + 0.5 * sin(p.z * 1500.0 + 6.0 * big); c = mix(vec3(0.23, 0.150, 0.082), vec3(0.42, 0.305, 0.185), 0.55 * grain + 0.25 * line + 0.2 * mid); if (own) { float year = fast(vec3(p.x * 7.0, (p.z + 0.020 * big + 0.010 * sin(p.x * 21.0)) * 210.0, 4.0)); c = mix(vec3(0.33, 0.225, 0.125), vec3(0.56, 0.425, 0.265), 0.60 * year + 0.20 * mid + 0.20 * fine); } c = mix(vec3(0.012, 0.009, 0.007), c, smoothstep(0.1, 0.9, vColor.g)); e = vec3(2.2, 0.28, 0.016) * smoothstep(0.1, 1.0, vColor.r) * step(vColor.r, 0.995) * (0.4 + 0.6 * fine);
             } else if (kind > 18.5) {
                 // A camp pot of thin steel that has hung over many fires: black outside with baked soot, tinted by the heat above it, bare at the rim and inside.
                 bool inside = vColor.r > 0.75; float around = atan(n.z, n.x), high = clamp(vUv.y / 0.074, 0.0, 1.0), line = fast(vec3(around * 5.0, vUv.y * 1500.0, 3.0)), smear = fast(vec3(around * 2.6, 1.5, 4.0)), lick = fast(vec3(around * 7.0, high * 2.0, 8.0));
@@ -242,7 +265,7 @@ internal sealed class MeatCamp(MeatFire fire)
                     c = mix(mix(vec3(0.060, 0.062, 0.068), vec3(0.165, 0.165, 0.172), skin), vec3(0.40, 0.41, 0.43) * (0.80 + 0.35 * scratch), ground); c = mix(c, vec3(0.74, 0.75, 0.77), keen); materialMetallic = 0.62; rough = mix(0.52, 0.30, ground); face = normalize(n - rise * (0.34 * ground + 0.25 * keen) + rise * 0.10 * (scratch - 0.5));
                 }
             }
-            c /= 1.0 + pow(length(p.xz - vec2(0.425, 0.0)) / 1.1, 3.0);
+            c /= 1.0 + pow(length(vWorldPosition.xz - vec2(0.425, 0.0)) / 1.1, 3.0);
             materialBaseColor = c / max(vColor.rgb, vec3(0.05)); materialRoughness = rough; materialEmission = e; materialWorldNormal = face;
         }
         """;

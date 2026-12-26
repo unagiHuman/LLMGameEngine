@@ -11,6 +11,8 @@ internal sealed class PhoneWindow(InputActionMap actions) : IDisposable
     private static bool open = true, paused, parked;
     private static PointerKey? finger;
     private static nint layer;
+    /// <summary>All fingers count, not only the first; millimetres across the picture, on a panel with 460 points to the inch.</summary>
+    public static volatile bool Both; 
 
     /// <summary>Finishes the picture under way before a pause: iOS stops an app that draws in the background.</summary>
     public Action? Parking;
@@ -43,10 +45,10 @@ internal sealed class PhoneWindow(InputActionMap actions) : IDisposable
         lock (gate) foreach (var s in samples)
         {
             if (s.Kind == PointerEventKind.CancelAll) { finger = null; waiting.Add(s); continue; }
-            if (s.Kind == PointerEventKind.Down && finger is null) finger = s.Pointer; else if (s.Pointer != finger) continue;
+            if (s.Kind == PointerEventKind.Down && finger is null) finger = s.Pointer; else if (s.Pointer != finger && !Both) continue;
             var own = s with { Position = Vector2.Clamp(s.Position - corner, Vector2.Zero, new(wide - 1, high - 1)), SurfaceWidth = (int)wide, SurfaceHeight = (int)high };
             if (s.Kind == PointerEventKind.Down) waiting.Add(own with { Kind = PointerEventKind.Move }); // the place is known before the press, as with a mouse
-            waiting.Add(own); if (s.Kind is PointerEventKind.Up or PointerEventKind.Cancel) finger = null;
+            waiting.Add(own); if (s.Kind is PointerEventKind.Up or PointerEventKind.Cancel && s.Pointer == finger) finger = null;
         }
     }
     /// <summary>Returns when the game stands still. While it is still loading it can take longer; then iOS decides.</summary>

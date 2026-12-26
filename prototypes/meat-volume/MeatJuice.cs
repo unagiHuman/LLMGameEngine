@@ -76,7 +76,7 @@ internal void Hanging(Action<Vector3, float, float> see)
         foreach (var (piece, grams) in feet)
         {
             float a = Math.Min(grams, grams * dt * 1.2f + .001f * dt); if (a <= 0) continue;
-            for (int n = 0; n < 12; n++) { if (heat.Pore(piece, random) is not { } site || soft.FaceAt(site.Grain, site.Axis, site.Way * site.Depth) is not { } at || at.Point.Y > soft.Dish!.Floor + .009f || !soft.Dish.Over(at.Point, -.02f)) continue; Dish!.Add(at.Point + at.Way with { Y = 0 } * .003f, a); feet[piece] = grams - a; break; }
+            for (int n = 0; n < 12; n++) { if (heat.Pore(piece, random) is not { } site || soft.FaceAt(site.Grain, site.Axis, site.Way * site.Depth) is not { } at || at.Point.Y > soft.Dish!.Floor + .009f || !soft.Dish.Over(at.Point, -.02f)) continue; Dish!.Add(at.Point - soft.Dish.Moved + at.Way with { Y = 0 } * .003f, a); feet[piece] = grams - a; break; }
         }
     }
     /// <summary>Over the plate a drop does not swell and hang as it does over the fire.</summary>
@@ -166,7 +166,7 @@ internal void Hanging(Action<Vector3, float, float> see)
         b.Shown += (b.Grams - b.Shown) * Math.Min(1, 7 * dt);
         if (b.Falls)
         {
-            b.Age += dt; b.Speed.Y -= 9.81f * dt; b.At += b.Speed * dt; if (Hollow(b.At) is { } hollow) { if (b.At.Y < soft.Dish!.Floor + .001f) { hollow.Add(b.At, b.Grams); b.Grams = 0; } return true; } if (Fire is not null && MathF.Abs(b.At.X) > soft.BoardHalf.X) { if (Fire.Over(b.At) ? b.At.Y < Fire.Embers(b.At.X, b.At.Z) : b.At.Y < Fire.Ground) { if (Fire.Over(b.At)) { Fire.Drop(b.At, b.Grams); Fallen++; } else Lost += b.Grams; b.Grams = 0; } return true; } if (Over(b.At) is { } pool) { if (b.At.Y < soft.PlateTop + .001f) { pool.Add(b.At, b.Grams); Fallen++; b.Grams = 0; } } else if (b.At.Y < soft.TableTop) { Lost += b.Grams; b.Grams = 0; } return true;
+            b.Age += dt; b.Speed.Y -= 9.81f * dt; b.At += b.Speed * dt; if (Hollow(b.At) is { } hollow) { if (b.At.Y < soft.Dish!.Floor + .001f) { hollow.Add(b.At - soft.Dish!.Moved, b.Grams); b.Grams = 0; } return true; } if (Fire is not null && MathF.Abs(b.At.X) > soft.BoardHalf.X) { if (Fire.Over(b.At) ? b.At.Y < Fire.Embers(b.At.X, b.At.Z) : b.At.Y < Fire.Ground) { if (Fire.Over(b.At)) { Fire.Drop(b.At, b.Grams); Fallen++; } else Lost += b.Grams; b.Grams = 0; } return true; } if (Over(b.At) is { } pool) { if (b.At.Y < soft.PlateTop + .001f) { pool.Add(b.At, b.Grams); Fallen++; b.Grams = 0; } } else if (b.At.Y < soft.TableTop) { Lost += b.Grams; b.Grams = 0; } return true;
         }
         if (soft.Carry(b.Grain, b.Rest, b.Normal) is not { } now || soft.PieceOf(b.Grain) is var piece && piece < 0) { Lost += b.Grams; b.Grams = 0; return true; } // it went with its mouthful or crumb
         b.Piece = piece; b.At = now.At; b.Way = now.Way; if (b.Let > 0) { b.Let += dt; if (b.Let >= Necking)
@@ -178,7 +178,7 @@ internal void Hanging(Action<Vector3, float, float> see)
         } if (b.Grams < .0009f) { float dry = Math.Min(b.Grams, b.Grams * .05f * dt + 1e-6f); b.Grams -= dry; Dried += dry; }
         var down = new Vector3(0, -1, 0); var along = down - b.Way * Vector3.Dot(down, b.Way); float steep = along.Length();
         // At the foot of the lump the bead joins the pool.
-        if (Hollow(b.At) is { } dish && b.At.Y < soft.Dish!.Top(b.At)!.Value.High + .0032f) { dish.Add(b.At + b.Way with { Y = 0 } * .004f, b.Grams); b.Grams = 0; return false; }
+        if (Hollow(b.At) is { } dish && b.At.Y < soft.Dish!.Top(b.At)!.Value.High + .0032f) { dish.Add(b.At - soft.Dish!.Moved + b.Way with { Y = 0 } * .004f, b.Grams); b.Grams = 0; return false; }
         if (b.At.Y < soft.PlateTop + .0032f && Over(b.At) is { } ground && (Fire is null || ground != Plate)) { ground.Add(b.At + b.Way with { Y = 0 } * .004f, b.Grams); b.Grams = 0; return false; }
         // Over the fire few heavy drops fall, one here and one there, each after it has swollen; no two places let go at the same weight.
         bool open = Fire is null || OnDish(b.At); float hold = open ? 1 : Hold(b); if (b.Way.Y < -.55f && b.Grams > (open ? .016f : .045f) * hold || b.Way.Y < -.1f && steep < .35f && b.Grams > (open ? .011f : .012f) * hold) { if (open) b.Falls = true; else b.Let = 1e-4f; b.Speed = default; return true; }
@@ -195,7 +195,7 @@ internal void Hanging(Action<Vector3, float, float> see)
 
     /// <summary>What gathers in the wooden plate.</summary>
     public Pool? Dish { get; }
-    private Pool? Hollow(Vector3 p) => Dish is not null && soft.Dish!.Over(p, -.006f) && p.Y < soft.BoardTop + .02f ? Dish : null;
+    private Pool? Hollow(Vector3 p) => Dish is not null && soft.Dish!.Over(p, -.006f) && p.Y < soft.Dish.Floor + .062f ? Dish : null;
     private Pool? Over(Vector3 p) => MathF.Abs(p.X - soft.PlateMiddle.X) < soft.PlateHalf.X && MathF.Abs(p.Z - soft.PlateMiddle.Y) < soft.PlateHalf.Y ? Plate : MathF.Abs(p.X) < soft.BoardHalf.X && MathF.Abs(p.Z) < soft.BoardHalf.Y ? Board : null;
 
     private void Join()
@@ -438,7 +438,7 @@ internal void Hanging(Action<Vector3, float, float> see)
             gl_FragColor = vec4(0.0);
             if (depth > 8.0) {
                 // Water in a pot. What lies below is seen bent through its moving face; the wall of the pot and the night lie on it. It turns into a golden broth.
-                float deep = floor(depth) - 10.0, strong = clamp((depth - 10.0 - deep) / 0.9, 0.0, 1.0), full = deep * 0.001; vec2 at = vNormal.xz / max(vNormal.y, 0.1) * 0.084; float out1 = length(at) / 0.084; vec3 v = normalize(vViewDirection);
+                float miso = floor((depth - 10.0) / 100.0); depth -= 100.0 * miso; miso /= 20.0; float deep = floor(depth) - 10.0, strong = clamp((depth - 10.0 - deep) / 0.9, 0.0, 1.0), full = deep * 0.001; vec2 at = vNormal.xz / max(vNormal.y, 0.1) * 0.084; float out1 = length(at) / 0.084; vec3 v = normalize(vViewDirection);
                 // Slopes of the face: slow swells that cross, finer ones on top; boiling, it heaves.
                 float quick = time * (0.45 + 2.2 * fizz); vec2 swell = vec2(fast(vec3(p * 42.0, 1.0 + quick)), fast(vec3(p * 42.0 + 9.0, 21.0 + quick))) - 0.5, small = vec2(fast(vec3(p * 130.0, 5.0 + 1.7 * quick)), fast(vec3(p * 130.0 + 5.0, 31.0 + 1.7 * quick))) - 0.5;
                 vec2 slope = swell * (0.36 + 0.14 * fizz) + small * (0.13 + 0.25 * fizz); float wall = smoothstep(0.955, 1.0, out1); slope -= at / 0.084 * wall * 0.75;
@@ -460,6 +460,8 @@ internal void Hanging(Action<Vector3, float, float> see)
                     if (fract(one.x * 91.7) < warm * smoothstep(0.35, 0.75, crowd) * 1.1 && away < 1.0 && path > 0.004) { below = below * (0.80 + 0.45 * away * away) + vec3(0.30, 0.27, 0.22) * smoothstep(0.55, 0.10, length(lean - vec2(-0.30, -0.35))); }
                 }
                 vec3 light = below * exp(-path * mix(vec3(5.5, 2.4, 2.8), vec3(4.0, 9.0, 24.0), strong)); float cloud = (1.0 - exp(-path * 30.0)) * strong; light = mix(light, vec3(0.230, 0.150, 0.058), 0.50 * cloud);
+                // Miso does not dissolve: it hangs in the water in clouds that rise and sink, and hides the bottom.
+                if (miso > 0.0) { float drift = 0.6 * fast(vec3(p * 34.0 + 1.5 * swell, 60.0 + 0.5 * quick)) + 0.4 * fast(vec3(p * 85.0, 66.0 + 0.8 * quick)), thick = 1.0 - exp(-path * miso * mix(160.0, 420.0, drift)); light = mix(light * mix(vec3(1.0), vec3(0.95, 0.70, 0.40), thick), mix(vec3(0.185, 0.088, 0.027), vec3(0.310, 0.168, 0.060), drift), thick * 0.94); }
                 // Fat in small round eyes, and scum along the wall.
                 float eyes = smoothstep(0.66, 0.70, fast(vec3(p * 330.0 + small * 1.2, 9.0))) * strong; light = mix(light, light * 1.25 + vec3(0.075, 0.042, 0.010), 0.7 * eyes); float froth = smoothstep(0.86, 0.99, out1) * strong * smoothstep(0.35, 0.65, fast(vec3(p * 260.0, 2.0 + 0.3 * time))); light = mix(light, vec3(0.30, 0.21, 0.11), 0.65 * froth);
                 // Reflection: up to its rim the wall of the pot, where the picture shows it, above that the night.

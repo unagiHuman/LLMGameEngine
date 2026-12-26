@@ -19,6 +19,9 @@ public sealed class MeatFire
     public bool Stake { get; init; }
     /// <summary>A small grate over the back of that fire, for meat that is laid down instead of speared. Its top is level with the rock.</summary>
     public bool Net { get; init; } public Vector2 NetMiddle => Middle + new Vector2(0, -.100f); public static readonly Vector2 NetHalf = new(.110f, .056f);
+    /// <summary>Stones at the right edge of the embers that carry a pot over the end of a burning log, so that the grate stays free.</summary>
+    public Vector2 Hearth => Middle + new Vector2(.155f, .060f); public float HearthTop => Ground + .058f; private const float HearthOut = .066f, HearthStone = .024f;
+    internal Vector2 Stone(int n) { var (s, c) = MathF.SinCos(.37f + (n < 2 ? -1 : 1) * (n % 2 == 0 ? .96f : 2.18f)); return Hearth + new Vector2(c, s) * HearthOut; }
     /// <summary>Whether a lump with its middle here lies on that grate.</summary>
     public bool OnNet(Vector3 p, float room = .012f) => Net && MathF.Abs(p.X - NetMiddle.X) < NetHalf.X + room && MathF.Abs(p.Z - NetMiddle.Y) < NetHalf.Y + room && p.Y > Top - .012f && p.Y < Top + .09f;
     public MeatFire(MeatSoft soft, bool spit = false) { this.soft = soft; Spit = spit; Middle = soft.PlateMiddle; Half = soft.PlateHalf; Top = soft.PlateTop; Ground = Top - Deep; Camp = new(this); var r = new Random(7); for (int n = 0; n < flames.Length; n++) flames[n] = Fresh(r, n); }
@@ -36,6 +39,7 @@ public sealed class MeatFire
     {
         float dx = p.X - Middle.X, dz = p.Z - Middle.Y; if (dx * dx + dz * dz > .32f * .32f) return null; float high = Over(p) ? Embers(p.X, p.Z) + .004f : Ground; var way = Vector3.UnitY;
         foreach (var (angle, near, far, thick) in Logs) { var (s, c) = MathF.SinCos(angle); float along = dx * c + dz * s, aside = dz * c - dx * s; if (along < near || along > far || MathF.Abs(aside) >= thick) continue; float t = (along - near) / (far - near), rise = MathF.Sqrt(thick * thick - aside * aside), y = Ground + .046f + (thick * .8f - .046f) * t + rise; if (y > high) { high = y; way = Vector3.Normalize(new Vector3(-s * aside, Math.Max(rise, thick * .4f), c * aside)); } }
+        if (Open) for (int n = 0; n < 4; n++) { var by = new Vector2(p.X, p.Z) - Stone(n); float off = by.Length() / HearthStone; if (off >= 1) continue; float y = Ground + .010f + (HearthTop - Ground - .010f) * MathF.Sqrt(1 - off * off * off); if (y > high) { high = y; way = Vector3.Normalize(new Vector3(by.X, HearthStone * (1.3f - off), by.Y)); } }
         return high > Ground ? (high, way) : null;
     }
 
