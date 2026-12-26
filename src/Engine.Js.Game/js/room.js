@@ -182,3 +182,6 @@ export class Room {
   /** Leaves the room; the others see it at once. */
   close() { const ws = this.#ws; clearTimeout(this.#patience); this.#ws = null; clearTimeout(this.#again); clearInterval(this.#beat); this.state = 'closed'; this.#unanswered(); if (ws) { ws.onmessage = ws.onclose = null; ws.close(1000); } }
 }
+
+// save.js: made by the game's code, not by a saved game.
+Room.prototype[Symbol.for('engine.part')] = true;

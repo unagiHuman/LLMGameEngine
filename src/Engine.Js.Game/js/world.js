@@ -99,8 +99,11 @@ export class World {
   at(place) { const x = Math.round(place.x / this.size), z = Math.round(place.z / this.size), n = this.squares.get(keyOf(x, z))?.near; return {x, z, group: n?.state === 'there' ? n.group : null, local: new THREE.Vector3(place.x - x * this.size, place.y, place.z - z * this.size)}; }
   /** What save returned of all squares, also of those that are there now; for a saved game. */
   toJSON() { if (this.save) for (const s of this.squares.values()) if (s.near?.group && s.near.shown) this._save(s, s.near.group); return Object.fromEntries(this.saved); }
-  /** Before load: what toJSON gave. */
-  fromJSON(data) { this.saved = new Map(Object.entries(data ?? {})); return this; }
+  /** What toJSON gave. Before load; or later: the squares that are there and were saved otherwise are made again by the next updates (or await load). */
+  fromJSON(data) {
+    const now = this.squares.size ? this.toJSON() : {}; this.saved = new Map(Object.entries(data ?? {})); const {save} = this; this.save = null; // what they are now is not saved any more
+    try { for (const s of [...this.squares.values()]) { const k = keyOf(s.x, s.z); if (s.near && JSON.stringify(now[k]) !== JSON.stringify(this.saved.get(k))) this._drop(s, 'near'); } } finally { this.save = save; } return this;
+  }
   /** Makes a square again (all: without x and z), with what was saved. */
   rebuild(x = null, z = null) { for (const s of [...this.squares.values()]) if (x === null || s.x === x && s.z === z) for (const kind of ['near', 'far']) this._drop(s, kind); }
   /** The end of this world, also in the middle of load, open or a build: what they still bring is given back at once, load and open return. update does nothing any more. */

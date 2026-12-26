@@ -167,7 +167,7 @@ JS のゲーム（template `js-three`・`js-ecs`、`JsGameOptions.HtmlUi` が既
 23. promise の job（J23 で修正）：input の event の後に 1 回、frame の `requestAnimationFrame` の callback の後に 1 回まとめて実行する（ブラウザは callback ごと）。前は Node の loop の callback（timer・I/O）の後にしか実行されず、frame や input の中の `.then`・`queueMicrotask` が次の timer まで止まっていた。
 24. Worker（J23）：worker の global に Node の `Buffer` が残る（Node の fetch・Response が使う）。`navigator` は Node のもの（`hardwareConcurrency` は CPU の数）。`self.onerror` へ渡す filename・行は Node の stack から読むので、Chrome の数と違う事がある。ページの物（`ImageBitmap` 等、engine の JS の型）は worker へ送れない（`DataCloneError`）。`--capture`／`--self-test` の固定 frame でも、worker の返事が何 frame 目に届くかは決まらない（decode の時間による。比べる時は返事を待つ shim を使った）。worker の console はページの console へ 1 行の文字にして送る（object の展開は Node の `util.format`）。
 25. 圧縮 texture（J23）：Windows の Chrome（ANGLE、D3D11）と同じ BC の組を出すが、device が BC を持たない GPU（Vulkan の `textureCompressionBC` が無い）では拡張を出さない（KTX2Loader は RGBA32 に戻る）。
-26. 保存（J28）：key の順は入れた順（Chrome は別の順。仕様は決めていない）。`storage` 事件は出さない（ブラウザでも書いた本人のページには出ない）。`sessionStorage` は process の終わりまで。`indexedDB` は無い。iOS には `localStorage` も無い。
+26. 保存（J28）：key の順は入れた順（Chrome は別の順。仕様は決めていない）。`storage` 事件は出さない（ブラウザでも書いた本人のページには出ない）。`sessionStorage` は process の終わりまで。`indexedDB` は無い。iPhone の `localStorage` は app の file（`JsScreenGameOptions.StorageFolder`、2026-12-26）。
 27. ゲームパッド（J28）：軸の 0 はちょうど 0（Chrome は約 0.000015）、右端・上端はちょうど ±1。Guide（button 16）は常に離した状態。`id` は種類によらず GAMEPAD。1 台ずつ、その台のボタンで見えるようになる。focus が無い間は全て 0 で、振動も止める。macOS・iOS では常に null が 4 つ。
 28. `getElementsByClassName`（J29）は、呼んだ時の配列を返す（Chrome は後から変わる一覧）。
 29. 全画面：イベント `webkitfullscreenchange` は出さない。`::backdrop` は書けない（黒）。要求の `navigationUI` は無視する。全画面の間は、利用者の操作が無くても `requestPointerLock()` を受ける。replay と隠れた窓では状態だけが変わり、窓の大きさは変わらない。

@@ -80,7 +80,7 @@ game thread; its WebGL2 calls run on the engine's Vulkan device and draw the win
 
 ## Saved data and gamepads
 
-Written as for a browser; a browser build uses the browser's own.
+Written as for a browser; a browser build uses the browser's own. For the state of a whole game: [`Save`](#a-saved-game-save).
 
 ```js
 const best = Number(localStorage.getItem('best') ?? 0);
@@ -100,6 +100,8 @@ if (pad) { move(pad.axes[0], pad.axes[1]); if (pad.buttons[0].pressed) jump(); }
 - Named on stderr, while the game goes on: `JS_STORAGE_CORRUPT` (the `.bak` is used, the damaged file is kept),
   `JS_STORAGE_IN_USE` (a second copy of the game reads but does not save), `JS_STORAGE_VERSION`, `JS_STORAGE_READ_FAILED`,
   `JS_STORAGE_WRITE_FAILED`. `JS_STORAGE_ID_INVALID` stops the start.
+- iPhone: `localStorage` is a file of the app, kept across updates and in the owner's backup, and written before the app leaves the screen. A game whose `Options` are
+  not `base.Options with {...}` sets `StorageFolder = StorageFolder` itself.
 - `sessionStorage` lasts for the run, development reloads included.
 - The `pipelines` folder beside `local-storage.bin` is the engine's: the driver's compiled pipelines, written when the game closes,
   so that the next start does not create them again in the first frame. It holds no player data and can be deleted; a damaged file or
@@ -114,7 +116,7 @@ if (pad) { move(pad.axes[0], pad.axes[1]); if (pad.buttons[0].pressed) jump(); }
 - Gamepads are the XInput ones (Xbox and compatible; Steam Input makes others look like one), up to 4, with the standard
   mapping, `gamepadconnected` / `gamepaddisconnected` and `vibrationActuator.playEffect('dual-rumble', ...)`. No dead zone is applied:
   ignore small stick values yourself. While the window has no focus nothing is pressed and the motors stop. The Guide button is never
-  pressed. macOS and iOS: `getGamepads()` has no gamepads yet, and iOS has no `localStorage` yet.
+  pressed. macOS and iOS: `getGamepads()` has no gamepads yet.
 
 ## Development reload
 
@@ -295,6 +297,41 @@ guard.onAttack = target => player.hurt(10);
 - A state of your own: `{states: {sleep: {enter(b) {}, update(b, dt) { return b.time > 30 ? 'patrol' : b.react(); }}}}`, `guard.go('sleep')`; keep numbers in `b.data`.
 - Saved with `JSON.stringify(brains)` / `brains.fromJSON(text)`. `scene.add(new SightHelper(guard))` and `update()` each frame shows the view on the floor.
 - A player without a character controller: `nav.slide(player.position, x, z)` moves it along the floor and the walls.
+
+### A saved game: `Save`
+
+`import {Save} from '../js/engine/save.js'`. `JSON.stringify` of a game loses vectors, `Map`, `Set` and what points to what, and gives back other objects than the ones on
+the screen. `Save` writes what the game has as it is, and puts it back into the same objects.
+
+```js
+const save = new Save('garden', {version: 2, upgrade: {1: data => { data.player.coins = data.player.money; delete data.player.money; }}});
+save.keep('player', player);                                   // an object: a mesh, a Map, an array, a class of your own
+save.keep('score', () => score, v => { score = v; });          // a variable (`let`), also one that gets a new array: enemies = enemies.filter(...)
+save.keep('trees', trees, {make: d => plant(d.kind, d.mesh ?? spot), drop: t => scene.remove(t.mesh)});   // things that come and go; also for a variable that holds one thing or null
+
+if (!save.read('auto')) startNewGame();                        // false: there is no such slot, or it cannot be used (save.problem says why); nothing has changed then
+save.write('auto', {day: 3});                                  // the second is for the list
+for (const {slot, at, info, broken} of save.list()) addButton(slot, at, info);   // the newest first
+save.reset();                                                  // everything as it was at keep(): a new game
+```
+
+- Call `keep` once the things exist, and `read` after it. What is kept after a `read` gets its saved value at that moment (`keep` returns true), so models may still be loading.
+- Saved: numbers (`NaN`, `Infinity` too), texts, `null`, `undefined`, arrays, plain objects, `Map`, `Set`, `Date`, typed arrays, the vectors, colours, boxes and matrices of three.js; of an
+  `Object3D` its position, rotation, scale, `visible`, `userData`, the fields the game added, and whether it is in its group; of a cannon-es body its place and speeds; the fields of your own
+  classes. Two things that point to the same one do so again (`player.target = enemies[2]`).
+- Left as they are, because the game's code makes them: functions, geometries, materials, textures, animations, sounds, controls, HTML, the children of a mesh, the colour or strength of a light
+  (keep them as values if they change), the copies of an `InstancedMesh`.
+- `Brains`, `World` and an `Agent` of the engine can be kept as they are (a `Brains` after its brains were added). After a `read` in the middle of a game: `await world.load(camera.position)`.
+- A list whose things have meshes needs `make` and `drop`. `read` drops everything that is there and calls `make(data, key)` for each saved thing; what it returns then gets all saved values,
+  so `make` only needs what the thing is built from. `data.mesh` is undefined. A field that is not in the save stays as `make` gave it. Vectors and plain objects in it are replaced, not filled.
+- What cannot be made again (a mesh that came after `keep`, a shot enemy that is still somebody's target) is `null` in the save, and an error names it: `SAVE_NEW`, `SAVE_FUNCTION`, `SAVE_MADE`.
+- Constants that things point to: `new Save(name, {tables: {ITEMS}})`; then `player.weapon` is `ITEMS.bow` itself again, with the numbers of today's version. Without it, it is a copy.
+- `skip: ['keys', 'game']` leaves fields of that name alone everywhere. A class with `#fields` needs `toJSON()` and `fromJSON(data)`; other classes may have them.
+- A new field that an old save does not have gets the value it had at `keep`. When something changed its name or meaning, raise `version` and add an `upgrade`. It sees the save as JSON: a vector is
+  `{"$": "Vector3", "v": [1, 2, 3]}`. A slot that this game cannot read (`SAVE_NEWER`, `SAVE_UPGRADE`, `SAVE_DAMAGED`) stays in the list with `broken`; the next `write` puts its text aside, not over it.
+- The slots are in `localStorage`: 5 million letters for all of them (about 25,000 small things). Full: `write` returns false, `problem` is `SAVE_FULL`, and the old slot is still there. 5,000 things take
+  about 0.1 s to write and 0.15 s to read, so do not write each frame.
+- `renderer`-level state, timers and animations in progress are not saved. After a `read` things may be drawn in another order (three.js orders by material number).
 
 ### Several players: `Room`
 
