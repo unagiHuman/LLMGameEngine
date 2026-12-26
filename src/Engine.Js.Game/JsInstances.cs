@@ -82,7 +82,6 @@ internal sealed class LodChoice
         reach = sum > 0 ? 40 * sum / count : 1;
         double dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
         Whole[0] = (x0 + x1) / 2; Whole[1] = (y0 + y1) / 2; Whole[2] = (z0 + z1) / 2; Whole[3] = Math.Sqrt(dx * dx + dy * dy + dz * dz) / 2;
-        foreach (var s in Slots) Array.Fill(s, -1);
     }
 
     private void Add(int l, int i)
@@ -130,8 +129,8 @@ internal sealed class LodChoice
     public bool Update()
     {
         double[] input = Input, p = planes;
-        if (input[Changed] != 0) Measure();
-        else { bool same = true; for (int k = 0; k < Changed && same; k++) if (input[k] != previous[k]) same = false; if (same) return false; }
+        int changed = (int)input[Changed]; if ((changed & 1) != 0) Measure(); if ((changed & 3) != 0) foreach (var s in Slots) Array.Fill(s, -1);
+        if (changed == 0) { bool same = true; for (int k = 0; k < Changed && same; k++) if (input[k] != previous[k]) same = false; if (same) return false; }
         input[Changed] = 0; input.CopyTo(previous, 0);
         for (int k = 0; k < 6; k++)
         {

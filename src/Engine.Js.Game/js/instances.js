@@ -14,9 +14,9 @@
 // Docs: spec/js-instanced-lod-v1.md.
 import * as THREE from 'three';
 
-const KEYS = 256, KEEP = .87;
+const KEYS = 256, KEEP = .87, FEW = 256;
 // Of `input`: the matrix from the group to the screen 0..15, the eye in the group 16..18, pixels per radius at distance 1 19,
-// orthographic 20, farthest distance 21, triangles 22, distance of shadows 23, which picture of what hides (0: none) 24, the sources changed 25.
+// orthographic 20, farthest distance 21, triangles 22, distance of shadows 23, which picture of what hides (0: none) 24, what changed 25 (1: places, 2: colours or attributes, 4: which are shown; added up).
 const EYE = 16, FOCAL = 19, FLAT = 20, FARTHEST = 21, BUDGET = 22, SHADOWS = 23, OCCLUSION = 24, CHANGED = 25, INPUTS = 26, HIDING = Symbol.for('engine.occlusion');
 
 /** The choice, step for step as LodChoice in JsInstances.cs. Change both. */
@@ -54,7 +54,6 @@ class Choice {
     this.reach = sum > 0 ? 40 * sum / count : 1;
     const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
     whole[0] = (x0 + x1) / 2; whole[1] = (y0 + y1) / 2; whole[2] = (z0 + z1) / 2; whole[3] = Math.sqrt(dx * dx + dy * dy + dz * dz) / 2;
-    for (const s of this.slots) s.fill(-1);
   }
   add(l, i) {
     const n = this.counts[l]; this.counts[l] = n + 1;
@@ -66,8 +65,8 @@ class Choice {
   /** false: nothing changed since the last call. */
   update() {
     const {input, previous, balls, planes: p, heads, next, wanted, shown, costs, pixels, levels, count, shadowLevel} = this;
-    if (input[CHANGED] !== 0) this.measure();
-    else { let same = true; for (let k = 0; k < CHANGED && same; k++) if (input[k] !== previous[k]) same = false; if (same) return false; }
+    const changed = input[CHANGED]; if (changed & 1) this.measure(); if (changed & 3) for (const s of this.slots) s.fill(-1);
+    if (changed === 0) { let same = true; for (let k = 0; k < CHANGED && same; k++) if (input[k] !== previous[k]) same = false; if (same) return false; }
     input[CHANGED] = 0; for (let k = 0; k < INPUTS; k++) previous[k] = input[k];
     for (let k = 0; k < 6; k++) {
       const row = k >> 1, sign = (k & 1) === 0 ? 1 : -1;
@@ -151,13 +150,9 @@ export class InstancedLod extends THREE.Group {
       if (this.names.length && arrays.length > 1) {
         geometry = new THREE.BufferGeometry(); geometry.index = level.geometry.index; Object.assign(geometry.attributes, level.geometry.attributes);
         geometry.groups = level.geometry.groups; geometry.morphAttributes = level.geometry.morphAttributes; geometry.morphTargetsRelative = level.geometry.morphTargetsRelative; geometry.drawRange = level.geometry.drawRange;
-        this.names.forEach((n, k) => geometry.setAttribute(n, new THREE.InstancedBufferAttribute(arrays[1 + this.colorAt + k], attributes[n])));
       }
       const m = new THREE.InstancedMesh(geometry, level.material, 0);
-      m.instanceMatrix = new THREE.InstancedBufferAttribute(arrays[0], 16);
-      if (colors && arrays.length > 1) m.instanceColor = new THREE.InstancedBufferAttribute(arrays[1], 3);
-      m.userData.copies = [m.instanceMatrix, ...(m.instanceColor ? [m.instanceColor] : []), ...(arrays.length > 1 ? this.names.map(n => geometry.attributes[n]) : [])];
-      for (const a of m.userData.copies) a.setUsage(THREE.DynamicDrawUsage);
+      this._room(m, arrays, Math.min(count, FEW));
       // Chosen here, not by three.js; the sphere of all copies saves it measuring them for its sorting.
       m.frustumCulled = false; m.boundingSphere = this.sphere; m.visible = false;
       this.add(m); return m;
@@ -172,21 +167,32 @@ export class InstancedLod extends THREE.Group {
       if (shadow.distanceMaterial) m.customDistanceMaterial = shadow.distanceMaterial;
     }
   }
+  /** Room on the GPU for so many copies of a level. The arrays have room for all of them; what is never written takes no memory there. */
+  _room(m, arrays, room) {
+    const g = m.geometry, old = m.userData.copies, own = this.names.length && arrays.length > 1;
+    if (old) { // the buffers of the copies alone: what the geometry shares with others stays
+      m.dispose(); if (own) { const shared = {}, {index} = g; for (const n of Object.keys(g.attributes)) if (!this.names.includes(n)) { shared[n] = g.attributes[n]; delete g.attributes[n]; } g.index = null; g.dispose(); g.index = index; Object.assign(g.attributes, shared); }
+    }
+    const part = (k, size) => new THREE.InstancedBufferAttribute(room < this.count ? arrays[k].subarray(0, room * size) : arrays[k], size).setUsage(THREE.DynamicDrawUsage);
+    m.instanceMatrix = part(0, 16); if (this.colorAt && arrays.length > 1) m.instanceColor = part(1, 3);
+    const extra = own ? this.names.map((n, k) => { const a = part(1 + this.colorAt + k, arrays[1 + this.colorAt + k].length / this.count); g.setAttribute(n, a); return a; }) : [];
+    m.userData.copies = [m.instanceMatrix, ...(m.instanceColor ? [m.instanceColor] : []), ...extra]; m.userData.room = room;
+  }
   _index(i) { if (!(i >= 0 && i < this.count)) throw Error(`JS_INSTANCED_LOD_INDEX: ${i} of ${this.count}`); return i; }
-  setMatrixAt(i, matrix) { matrix.toArray(this.choice.sources[0], 16 * this._index(i)); this.choice.input[CHANGED] = 1; }
+  setMatrixAt(i, matrix) { matrix.toArray(this.choice.sources[0], 16 * this._index(i)); this.choice.input[CHANGED] |= 1; }
   getMatrixAt(i, matrix) { return matrix.fromArray(this.choice.sources[0], 16 * this._index(i)); }
   setColorAt(i, color) {
     if (!this.colorAt) throw Error('JS_INSTANCED_LOD_COLORS: make it with {colors: true}');
-    color.toArray(this.choice.sources[1], 3 * this._index(i)); this.choice.input[CHANGED] = 1;
+    color.toArray(this.choice.sources[1], 3 * this._index(i)); this.choice.input[CHANGED] |= 2;
   }
   /** The values of one of options.attributes for copy i. */
   setAttributeAt(i, name, ...values) {
     const k = this.names.indexOf(name); if (k < 0) throw Error('JS_INSTANCED_LOD_ATTRIBUTE: not in options.attributes: ' + name);
     const to = this.choice.sources[1 + this.colorAt + k], n = to.length / this.count;
     if (values.length !== n) throw Error(`JS_INSTANCED_LOD_ATTRIBUTE: ${name} has ${n} values per copy, got ${values.length}`);
-    to.set(values, this._index(i) * n); this.choice.input[CHANGED] = 1;
+    to.set(values, this._index(i) * n); this.choice.input[CHANGED] |= 2;
   }
-  setVisibleAt(i, visible) { this.choice.shown[this._index(i)] = visible ? 1 : 0; this.choice.input[CHANGED] = 1; }
+  setVisibleAt(i, visible) { this.choice.shown[this._index(i)] = visible ? 1 : 0; this.choice.input[CHANGED] |= 4; }
   /** The copy a raycast hit: {object, instanceId} of the intersection. -1: not one of these. */
   indexOf(hit) { const l = this.meshes.indexOf(hit.object); return l < 0 ? -1 : this.choice.slots[l][hit.instanceId]; }
   /** How many copies in view were left out by the scene's Occlusion (occlusion.js) at the last update. */
@@ -217,6 +223,8 @@ export class InstancedLod extends THREE.Group {
       if (l >= c.counts.length) return;
       m.count = c.counts[l]; m.visible = m.count > 0;
       const start = c.starts[l], end = c.ends[l];
+      // New buffers are sent whole. A quarter more than needed, so that a moving camera seldom asks again.
+      if (m.count > m.userData.room) { this._room(m, c.outputs[l], Math.min(this.count, Math.ceil(m.count * 1.25))); return; }
       if (end > start) for (const a of m.userData.copies) {
         // A range three.js has not sent yet (the mesh was not drawn) stays part of the new one.
         let from = start * a.itemSize, to = end * a.itemSize;

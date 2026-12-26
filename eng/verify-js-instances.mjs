@@ -69,5 +69,21 @@ const camera = new THREE.PerspectiveCamera(55, 16 / 9, .1, 300); camera.position
   lod.shadowMesh.onBeforeRender(); assert.equal(lod.shadowMesh.count, 0); lod.shadowMesh.onBeforeShadow(); assert.equal(lod.shadowMesh.count, casts.size);
   let freed = 0; const shared = geometries[0]; shared.addEventListener('dispose', () => freed++); lod.dispose(); assert.equal(freed, 0); assert(shared.attributes.position && shared.index); assert.equal(lod.children.length, 0);
 }
+{ // The GPU has room for the copies a level draws, not for all; what it was sent is always what is to be drawn, also after a change of colours or of what is shown.
+  const lod = make({shadow: {level: 2, distance: 30}}), gpu = new Map(), c = camera.clone(); let grown = 0, sent = 0;
+  for (let k = 0; k < 60; k++) {
+    c.position.set(40 * Math.sin(k / 9), 20 + k, 60 + k); c.lookAt(0, 0, 0); const i = Math.floor(rnd() * N);
+    if (k % 7 === 3) lod.setColorAt(i, new THREE.Color(rnd(), 1, 0)); if (k % 7 === 4) lod.setVisibleAt(i, false); if (k % 7 === 5) lod.setAttributeAt(i, 'tag', k, 9);
+    lod.update(c, HEIGHT);
+    lod.children.forEach((mesh, l) => {
+      const n = lod.choice.counts[l]; if (!n || k % 4 === 2) return; assert(mesh.instanceMatrix.count >= n && mesh.instanceMatrix.count <= Math.max(256, Math.ceil(n * 1.25), mesh.userData.most ?? 0)); mesh.userData.most = mesh.instanceMatrix.count;
+      mesh.userData.copies.forEach((a, s) => {
+        const had = gpu.get(a); if (!had) { gpu.set(a, {version: a.version, data: a.array.slice()}); grown++; } else if (had.version !== a.version) { for (const r of a.updateRanges) { had.data.set(a.array.subarray(r.start, r.start + r.count), r.start); sent += r.count; } a.clearUpdateRanges(); had.version = a.version; }
+        const own = lod.choice.sources[s], {data} = gpu.get(a); for (let j = 0; j < n; j++) { const from = lod.choice.slots[l][j]; for (let q = 0; q < a.itemSize; q++) assert.equal(data[j * a.itemSize + q], own[from * a.itemSize + q]); }
+      });
+    });
+  }
+  assert(grown > lod.children.length * 3 - 2 && sent > 0, `${grown} buffers, ${sent} numbers`); const [mesh] = lod.meshes, {geometry} = mesh; assert.equal(geometry.attributes.position, geometries[0].attributes.position); assert.equal(geometry.index, geometries[0].index);
+}
 for (const [f, code] of [[() => new InstancedLod(0, []), 'COUNT'], [() => new InstancedLod(1, []), 'LEVELS'], [() => new InstancedLod(1, [{geometry: geometries[0], material, pixels: 5}, {geometry: geometries[1], material, pixels: 9}]), 'PIXELS'], [() => make({}).setMatrixAt(N, new THREE.Matrix4()), 'INDEX'], [() => make({}).setAttributeAt(0, 'x', 1), 'ATTRIBUTE'], [() => make({}).setAttributeAt(0, 'tag', 1, 2, 3), 'ATTRIBUTE']]) assert.throws(f, e => e.message.includes('JS_INSTANCED_LOD_' + code), code);
 console.log(`JS_INSTANCED_LOD PASS ${checks} copies compared with three.js`);

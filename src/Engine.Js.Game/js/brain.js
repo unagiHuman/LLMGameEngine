@@ -67,13 +67,13 @@ export class Sight {
     const g = o.geometry, many = Array.isArray(o.material); if (!all && (many ? o.material.every(seeThrough) : seeThrough(o.material))) return null;
     const key = many && !all ? o.material.map(m => seeThrough(m) ? 0 : 1).join('') : ''; let by = this.shapes.get(g); if (!by) this.shapes.set(g, by = new Map());
     const p = g.attributes.position, stamp = `${p.version ?? p.data?.version} ${g.index?.version} ${p.count} ${g.drawRange.start} ${g.drawRange.count}`, old = by.get(key); if (old?.stamp === stamp) return old;
-    const index = g.index, end = Math.min((index ?? p).count, g.drawRange.start + g.drawRange.count), out = [], boxes = [], v = new Vector3();
-    for (let i = g.drawRange.start; i + 2 < end; i += 3) {
+    const index = g.index, end = Math.min((index ?? p).count, g.drawRange.start + g.drawRange.count), out = new ((p.data ?? p).array instanceof Float32Array ? Float32Array : Float64Array)(3 * Math.max(0, end - g.drawRange.start)), boxes = [], v = new Vector3();
+    let filled = 0; for (let i = g.drawRange.start; i + 2 < end; i += 3) {
       if (key && key[g.groups.find(q => i >= q.start && i < q.start + q.count)?.materialIndex ?? 0] === '0') continue; const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
-      for (let e = 0; e < 3; e++) { v.fromBufferAttribute(p, index ? index.getX(i + e) : i + e); out.push(v.x, v.y, v.z); b[0] = Math.min(b[0], v.x); b[1] = Math.min(b[1], v.y); b[2] = Math.min(b[2], v.z); b[3] = Math.max(b[3], v.x); b[4] = Math.max(b[4], v.y); b[5] = Math.max(b[5], v.z); }
+      for (let e = 0; e < 3; e++) { v.fromBufferAttribute(p, index ? index.getX(i + e) : i + e); out[filled++] = v.x; out[filled++] = v.y; out[filled++] = v.z; b[0] = Math.min(b[0], v.x); b[1] = Math.min(b[1], v.y); b[2] = Math.min(b[2], v.z); b[3] = Math.max(b[3], v.x); b[4] = Math.max(b[4], v.y); b[5] = Math.max(b[5], v.z); }
       boxes.push(...b);
     }
-    const s = {stamp, points: Float64Array.from(out), tree: treeOf(boxes)}; by.set(key, s); return s;
+    const s = {stamp, points: filled < out.length ? out.slice(0, filled) : out, tree: treeOf(boxes)}; by.set(key, s); return s;
   }
   _mesh(o, all) {
     const shape = this._shape(o, all), out = []; if (!shape?.tree.n) return out; const b = shape.tree.box, m = new Matrix4();

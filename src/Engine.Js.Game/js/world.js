@@ -64,7 +64,7 @@ export class World {
     this.save = null;
     /** (group, x, z): a square is there, with its floor to walk on; it goes away. */
     this.entered = null; this.left = null;
-    this.squares = new Map(); this.saved = new Map(); this.uses = new Map(); this.sent = new WeakMap(); this.jobs = []; this.trash = []; this.building = 0; this.ended = false; this.lods = new Set(); this.slow = false;
+    this.squares = new Map(); this.saved = new Map(); this.uses = new Map(); this.sent = new WeakMap(); this.jobs = []; this.trash = []; this.building = 0; this.ended = false; this.lods = new Map(); this.slow = false;
     this.stats = {near: 0, far: 0, waiting: 0, failed: 0, ms: 0, worst: 0};
     if (!this.renderer) this._find();
   }
@@ -76,7 +76,7 @@ export class World {
     if (this.ended) return;
     camera.updateWorldMatrix(true, false); eye.setFromMatrixPosition(camera.matrixWorld); way.set(0, 0, -1).transformDirection(camera.matrixWorld); this.camera = camera;
     if (this.probe && this.renderer) { this.probe.removeFromParent(); this.probe.geometry.dispose(); this.probe.material.dispose(); this.probe = null; }
-    this._step(eye, way, this.budget, 1); for (const l of this.lods) l.update(camera, this.renderer ?? globalThis.innerHeight ?? 720);
+    this._step(eye, way, this.budget, 1); for (const [l, group] of this.lods) if (group.visible) l.update(camera, this.renderer ?? globalThis.innerHeight ?? 720);
   }
   /** Makes everything around a place at once; for a loading screen, or before a jump there. progress: (done, all) => {}. */
   async load(place, progress = null) {
@@ -173,7 +173,7 @@ export class World {
     jobs.push(() => {
       this.scene.add(group); p.shown = true; p.state = 'there'; p.hiders = [];
       if (near) { if (p.square.far?.group) p.square.far.group.visible = false; } else if (p.square.near?.state === 'there') group.visible = false;
-      group.traverse(o => { if (o.isInstancedLod) this.lods.add(o); const h = o.userData.occluder; if (h && this.occlusion && near) { this.occlusion.add(o, h === true ? {} : {geometry: h}); p.hiders.push(o); } });
+      group.traverse(o => { if (o.isInstancedLod) this.lods.set(o, group); const h = o.userData.occluder; if (h && this.occlusion && near) { this.occlusion.add(o, h === true ? {} : {geometry: h}); p.hiders.push(o); } });
       if (this.nav && near) this.nav.addLater(group);
     });
     return jobs;
@@ -196,7 +196,7 @@ export class World {
   // Gives back what no other square uses.
   _free(group, held) {
     // three.js would throw away a shader with its last material, and make it again for the next square: each is counted once more.
-    this.trash.push(() => { if (this.ended) return; this.pinned ??= new Set(); for (const q of this.renderer?.info?.programs ?? []) if (!this.pinned.has(q)) { this.pinned.add(q); q.usedTimes++; } });
+    this.trash.push(() => { const {properties} = this.renderer ?? {}; if (this.ended || !properties) return; this.pinned ??= new Set(); for (const r of held) if (r.isMaterial) for (const q of properties.get(r).programs?.values() ?? []) if (!this.pinned.has(q)) { this.pinned.add(q); q.usedTimes++; } });
     for (const r of held) this.trash.push(() => { const n = this.uses.get(r) - 1; if (n > 0) { this.uses.set(r, n); return; } this.uses.delete(r); this.sent.delete(r); r.dispose?.(); });
   }
 }

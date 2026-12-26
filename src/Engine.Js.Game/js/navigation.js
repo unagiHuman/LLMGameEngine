@@ -34,13 +34,14 @@ class Heap {
 
 // ---------------------------------------------------------------- the triangles of an object, in the world
 function trianglesOf(object) {
-  const out = [], flags = [], a = new Vector3(), b = new Vector3(), c = new Vector3(), n = new Vector3(), m = new Matrix4(), box = new Box3();
+  let out = new Float64Array(0), flags = out, filled = 0; const a = new Vector3(), b = new Vector3(), c = new Vector3(), n = new Vector3(), m = new Matrix4(), box = new Box3();
   object.updateWorldMatrix(true, true);
   const visit = (o, block) => {
     const how = o.userData.navigation; if (how === false) return; block ||= how === 'block';
     if (o.isMesh && o.geometry.attributes.position) {
       if (o.isSkinnedMesh || o.isBatchedMesh) fail('JS_NAV_OBJECT', `'${o.name}': a SkinnedMesh or BatchedMesh cannot be ground or wall; set userData.navigation = false, or give a simple Mesh`);
       const g = o.geometry, p = g.attributes.position, index = g.index, end = Math.min((index ?? p).count, g.drawRange.start + g.drawRange.count), many = Array.isArray(o.material);
+      { const room = filled + Math.max(0, Math.ceil((end - g.drawRange.start) / 3)) * (o.isInstancedMesh ? o.count : 1); if (room * 9 > out.length) { const more = Math.max(room, Math.min(2 * filled, filled + 1e5)), now = new Float64Array(9 * more), then = new Float64Array(2 * more); now.set(out.subarray(0, 9 * filled)); then.set(flags.subarray(0, 2 * filled)); out = now; flags = then; } }
       for (let k = 0, count = o.isInstancedMesh ? o.count : 1; k < count; k++) {
         if (o.isInstancedMesh) { o.getMatrixAt(k, m); m.premultiply(o.matrixWorld); } else m.copy(o.matrixWorld);
         const flip = m.determinant() < 0 ? -1 : 1;
@@ -50,14 +51,14 @@ function trianglesOf(object) {
           const l = n.length(); if (!(l > 0) || !Number.isFinite(l)) continue;
           const material = many ? o.material[g.groups.find(q => i >= q.start && i < q.start + q.count)?.materialIndex ?? 0] : o.material, side = material?.side;
           let ny = flip * n.y / l, single = 1; if (side === BackSide) ny = -ny; else if (side === DoubleSide) { ny = Math.abs(ny); single = 0; }
-          out.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z); flags.push(block ? 0 : ny, single && ny > EPS ? 1 : 0);
+          { const k = 9 * filled; out[k] = a.x; out[k + 1] = a.y; out[k + 2] = a.z; out[k + 3] = b.x; out[k + 4] = b.y; out[k + 5] = b.z; out[k + 6] = c.x; out[k + 7] = c.y; out[k + 8] = c.z; flags[2 * filled] = block ? 0 : ny; flags[2 * filled + 1] = single && ny > EPS ? 1 : 0; filled++; }
           box.expandByPoint(a); box.expandByPoint(b); box.expandByPoint(c);
         }
       }
     }
     for (const child of o.children) visit(child, block);
   };
-  visit(object, false); return {points: Float64Array.from(out), flags: Float64Array.from(flags), box};
+  visit(object, false); return 9 * filled === out.length ? {points: out, flags, box} : {points: out.slice(0, 9 * filled), flags: flags.slice(0, 2 * filled), box};
 }
 
 // A convex polygon (x, y, z ...) cut at v = at on one axis; the part where sign * (v - at) >= 0. Returns the number of points.
